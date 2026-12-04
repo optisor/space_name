@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fbm2, valueNoise2 } from '../../src/world/noise';
+import { fbm2, fbm3, valueNoise2, valueNoise3 } from '../../src/world/noise';
 
 describe('valueNoise2', () => {
   it('is deterministic and in [0, 1]', () => {
@@ -26,5 +26,33 @@ describe('fbm2', () => {
       if (v !== fbm2(i * 0.13, i * 0.07, 12)) differs = true;
     }
     expect(differs).toBe(true);
+  });
+});
+
+describe('valueNoise3', () => {
+  it('stays in [0, 1] and repeats for the same input', () => {
+    for (let i = 0; i < 500; i++) {
+      const x = i * 0.37, y = i * 0.11 - 7, z = i * 0.73 + 3;
+      const v = valueNoise3(x, y, z, 5);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+      expect(valueNoise3(x, y, z, 5)).toBe(v);
+    }
+  });
+  it('is continuous and depends on every axis and the seed', () => {
+    const a = valueNoise3(1.3, 2.7, 4.1, 9);
+    expect(Math.abs(valueNoise3(1.3001, 2.7, 4.1, 9) - a)).toBeLessThan(0.01);
+    expect(valueNoise3(1.3, 2.7, 9.6, 9)).not.toBe(a);
+    expect(valueNoise3(1.3, 2.7, 4.1, 10)).not.toBe(a);
+  });
+});
+
+describe('fbm3', () => {
+  it('stays in [0, 1]', () => {
+    for (let i = 0; i < 200; i++) {
+      const v = fbm3(i * 0.5, i * 0.25, -i * 0.3, 2, 4);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+    }
   });
 });

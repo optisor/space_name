@@ -10,6 +10,23 @@ export const TUNING = {
     plainEase: 100,      // m over which the terrain eases into the plain past the edge
     nearbyRadius: 150,   // m, ore counted as "near" a landing area
   },
+  geology: {
+    cell: 4,                // m, size of one voxel cell
+    depth: 500,             // m below the lowest surface point
+    tile: 64,               // columns per tile side
+    weathered: 6,           // m below the surface marked weathered
+    faultDamage: 8,         // m either side of a fault marked fractured
+    veinHalfWidth: 2.5,     // m, half width of the vein zone along a fault
+    aureole: 12,            // m around an intrusion marked altered
+    skarn: 12,              // m from an intrusion where altered limestone holds rare ore
+    gasColumn: 8,           // m of gas under a cap rock
+    gasFaultClearance: 16,  // m, no gas this close to a fault (gas escapes along faults)
+    gasIntrusionClearance: 40, // m, no gas this close to an intrusion
+    highPressureDepth: 150, // m, fluids deeper than this are under high pressure
+    brineDepth: 200,        // m, water deeper than this is brine
+    tonnesPerGrade: 11.5,   // t of ore per grade point in one 4 m cell
+    maxTiles: 32,           // decoded tiles kept in memory by default
+  },
   landing: { maxDown: 3.5, maxSide: 2.5, maxTilt: 14, maxSlope: 22 },
   lander: {
     minThrust: 5, thrustPerG: 2.4, fuelBurn: 5, fuelRefillLanded: 5,
