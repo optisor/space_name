@@ -37,8 +37,9 @@ Mothership in orbit
 | Platform | Web browser, no install |
 | Landing | Player-flown thruster landing with a chase camera (playable prototype approved) |
 | Places to land | Planets, moons, asteroids and special objects, each with its own gravity, wind, terrain and loot |
-| Digging | Smooth terrain carving (No Man's Sky style), not blocks |
-| Ore | Buried 1 to 11 m deep. Surface pebbles hint at it, and the scanner shows it through the ground |
+| Digging | Smooth terrain carving (No Man's Sky style), not blocks. Mines go down to 500 m with four tools bought as upgrades: hand laser, shaft borer, mining vehicle and charges |
+| Underground | A real generated volume: rock layers, ore veins and bodies, caves and hazards from real geological processes ([underground-geology.md](underground-geology.md)) |
+| Ore | Part of the rock, formed where real ore forms. Outcrop colours and rust stains hint at it, and the scanner shows it through the rock |
 | Takeoff | Ends when escape velocity is reached, followed by a docking animation with the mothership |
 | Survival | Oxygen, water and food. Outside you only have your suit tank. Inside the base you use base air, food and water |
 | Base | Modules placed on the surface. You walk around inside in 3D. Expanding increases how long you can stay |
@@ -57,7 +58,7 @@ Prototype artifacts that show the approved feel (for reference while building):
 - **Rendering:** WebGL through Three.js. Flat-shaded low-poly look comes from non-indexed geometry (each triangle has its own normal). Vertex colours, no textures in milestone 1.
 - **Heavy work off the main thread:** terrain density sampling and meshing run in a Web Worker so the game keeps a steady frame rate while you dig.
 - **Determinism:** one seeded random generator and seeded noise functions. The same seed always gives the same galaxy, system, planet, terrain and ore.
-- **Planet blobs:** each planet is generated once and stored as a binary blob (section 5.16). The game downloads the blob when you arrive and plays from a local copy. A viewer page can open any blob.
+- **Planet blobs:** each planet is generated once, surface and underground, and stored as a binary blob (section 5.16 and [underground-geology.md](underground-geology.md)). The game downloads the blob when you arrive and plays from a local copy. A viewer page can open any blob.
 - **Saving:** IndexedDB in the browser. It stores the current planet id, terrain edits, mined lumps, inventory, positions and progress. Planet blobs themselves are never modified by play.
 
 ### Code structure
@@ -125,6 +126,8 @@ A planet is a 4 × 4 km surveyed area. Beyond its edge the ground continues as a
 
 ### 5.4 Terrain
 
+> **Replaced** by [underground-geology.md](underground-geology.md) sections 4 and 6: the ground is a 4 m voxel volume under the 2 m surface grid, built into 32 m chunks sampled every 1 m, with digging stored as per-chunk voxel grids and no 60 m depth limit. The points below are kept for the parts that still apply (mesher, colours, horizon).
+
 - **Density field:** `density(x, y, z) = height(x, z) − y`, combined with carving edits as `min(density, distance_to_edit_centre − edit_radius)`. Positive means solid rock.
 - **Height:** read from the planet blob's height grid (2 m spacing, bilinear between samples). The generator builds it from 4-octave fbm value noise scaled by the planet type, with every landing pad smoothly flattened.
 - **Chunks:** 16 × 16 × 16 cells with 1.5 m cells (24 m per chunk). Chunks load within about 120 m of the player and unload beyond about 160 m. Only chunks that cross the surface, or contain edits, are meshed.
@@ -153,6 +156,8 @@ A planet is a 4 × 4 km surveyed area. Beyond its edge the ground continues as a
 - **Suit oxygen:** a simple tank (150 s in milestone 1). It drains outside and refills in the lander. If it runs out, a rescue drone carries you to the lander and you drop your backpack. Milestone 2 replaces this with the full survival system.
 
 ### 5.7 Digging and ore
+
+> **Replaced in part** by [underground-geology.md](underground-geology.md) sections 6.3 and 6.4: ore is part of the rock (cells with a grade) instead of lumps, pebbles are removed, and the hand laser is joined by the shaft borer, mining vehicle and charges. The laser's feel below still applies.
 
 - **Tool:** hold the left mouse button (or F) to fire a laser at the crosshair, up to 7 m away. Every 0.11 s it carves a 1.3 m sphere just past the hit point. Sparks use the colour of the material being cut.
 - **Ore lumps:** clusters of glowing crystals buried in rock. Placement comes from the planet seed:
@@ -195,7 +200,7 @@ A planet is a 4 × 4 km surveyed area. Beyond its edge the ground continues as a
 ### 5.12 Saving
 
 - Saves automatically on landing, boarding, docking, and every 30 s while on foot.
-- **Stored:** current planet seed and type, lander and astronaut state, inventories, and terrain edits per planet. Edits are stored as lists of spheres per chunk, so digging on a planet persists between visits.
+- **Stored:** current planet seed and type, lander and astronaut state, inventories, and terrain edits per planet. Digging is stored as compressed per-chunk voxel grids ([underground-geology.md](underground-geology.md) section 6.5), so it persists between visits.
 - **Load:** on start, load the save if one exists, otherwise start fresh. If the save is corrupt or from an incompatible version, keep a backup copy, start fresh, and say so on screen.
 
 ### 5.13 Error handling
@@ -228,6 +233,8 @@ Manual playtest checklist per milestone (written in the plan), covering how each
 - First playable frame within 3 s of opening the page.
 
 ### 5.16 Planet blobs, stores and the viewer
+
+> **Blob format version 2, geology and the underground viewer** are in [underground-geology.md](underground-geology.md) sections 5, 7 and 8. The stores and the viewer layout below still apply.
 
 **Generator** (`src/planetgen/`). Pure TypeScript with no browser or Node dependencies, so the same code runs in a command line (`npm run gen -- --type storm --seed 48213`), in the viewer's "Generate new" button, and in the dev game when it asks for a planet that does not exist yet. Same seed, type and generator version → identical blob. Steps:
 
