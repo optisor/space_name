@@ -3,6 +3,8 @@ import type { ColumnContext } from '../../src/geology/column';
 import { ORE_SOURCE, newCellInfo } from '../../src/geology/column';
 import { ALTERED, BASALT, LIMESTONE, SALT, SHALE, VOID, oreTier } from '../../src/geology/materials';
 import { saltDome, sinkholes, spires, vents } from '../../src/landforms/anchored';
+import { evalCell, newColumn, prepareColumn } from '../../src/geology/column';
+import { generateParts } from '../../src/planetgen/generate';
 import { checkContract, ctxFor } from './helpers';
 
 const col = (base: number, surface: number) => ({ base, surface }) as ColumnContext;
@@ -67,6 +69,35 @@ describe('vents', () => {
     vents.cell!(l, l.x + 1, -30, l.z, col(0, -2), out);
     expect(out.material).toBe(SHALE);
   });
+});
+
+describe('spires and vents on ground earlier landforms moved', () => {
+  it('skip anchors a crater has cut away', () => {
+    const ctx = ctxFor('storm', 3);
+    ctx.anchors.gas = [at(900, 900, 18, SHALE), at(1300, 1300, 18, SHALE)];
+    ctx.anchors.rareOre = [at(900, 900, 12, BASALT), at(1300, 1300, 12, BASALT)];
+    ctx.placed = [{ id: 'crater', x: 900, z: 900, radius: 160, size: 40, angle: 0, seed: 1, data: [100, 5] }];
+    expect(vents.place(ctx).map((l) => [l.x, l.z])).toEqual([[1300, 1300]]);
+    expect(spires.place(ctx).map((l) => [l.x, l.z])).toEqual([[1300, 1300]]);
+  });
+
+  it('leave every vent shaft reaching its gas on storm worlds', () => {
+    let vents = 0;
+    for (let k = 1; k <= 6; k++) {
+      const p = generateParts(7919 * k, 'storm', { grid: { size: 4000, spacing: 8 }, depth: 40 }), g = p.geology, c = newColumn(g), info = newCellInfo();
+      for (const l of g.landforms) {
+        if (l.id !== 'vents') continue;
+        vents++;
+        prepareColumn(g, p.heights, l.x + 1, l.z, c);
+        // The open shaft reaches a cell centre at the depth its gas was found (sampled at 4 m steps, so within 2 m of it) or deeper.
+        let reaches = false;
+        for (let y = g.grid.yTop - g.grid.cell / 2; y > g.grid.yBottom; y -= g.grid.cell)
+          if (y < c.surface && y <= c.base - l.data[0] + 2 && evalCell(g, c, y, info).material === VOID) reaches = true;
+        expect(reaches, `seed ${7919 * k} vent at ${l.x}, ${l.z}`).toBe(true);
+      }
+    }
+    expect(vents).toBeGreaterThan(0);
+  }, 120_000);
 });
 
 describe('sinkholes', () => {
