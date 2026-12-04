@@ -20,8 +20,11 @@ export function moduleSeed(seed: number, id: string): number {
   return (h ^ (h >>> 15)) >>> 0;
 }
 
-/** Most the landforms' height changes may be scaled up to reach a type's relief. */
-export const MAX_GROWTH = 4;
+/**
+ * Most the landforms' height changes may be scaled up to reach a type's relief. Craters are true size and unscaled, so
+ * relief comes mainly from base terrain; a higher cap makes the scaled landforms (spires, rilles) absurdly large.
+ */
+export const MAX_GROWTH = 3;
 
 function reliefAt(base: Float64Array, final: Float64Array, k: number): number {
   let lo = Infinity, hi = -Infinity;

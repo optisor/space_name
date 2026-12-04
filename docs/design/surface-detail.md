@@ -90,7 +90,8 @@ Craters are stored oldest first, so younger craters cut into older ones.
 ### 4.4 Existing craters
 
 - The **crater** landform module is extended, not duplicated. Its record keeps the crater radius and rim height and gains the age: data = [radius, rim, age]. The record's radius is 2 crater radii, where the ejecta ends.
-- **Glassed craters** are unchanged. They are the freshest craters on the moon and keep their rays.
+- **Glassed craters** are now true size (depth 0.2 D, capped at 0.3 x relief) and unscaled like the crater population. They are the freshest craters on the moon and keep their rays.
+- Moon `macroAmp` is 100 and `MAX_GROWTH` is 3: craters are true size, so the moon's relief has to come from the base terrain, and a higher growth cap makes spires and rilles absurd.
 - **Buried craters** in the geology (`src/geology/craters.ts`) are old impacts under the layers. They are unchanged, and ring structures still sit over the largest of them. Surface craters are younger than every layer, so they never duplicate a buried crater.
 - The crater module now runs on every storm world and ice moon (weight 1 instead of 0.2 and 0.4). Its count comes from the curve.
 
@@ -234,7 +235,7 @@ The user was away and authorised the project to go ahead. These decisions were m
 | The wind direction moves into the planet type, one per type | Dunes and sand ripples must agree; the generator must not import the renderer |
 | Rim boulders scale as (1 − age)³, need a crater over about 20–80 m, and thin as (r / R)⁻³ to 2 radii | The research rule for young lunar craters, and it lands inside 50–500 boulders per crater |
 | A new per-type scree density for talus ground (moon 40, storm 60, giant 60, ice 15) | Keeps the existing slope rule's look values, and gives aprons real boulder fields |
-| Glassed craters unchanged | They are already the freshest craters and keep their full rim boulders |
+| Glassed craters true size, rays and rim boulders kept | They are already the freshest craters; depth 0.2 D capped at 0.3 x relief |
 | No new map layer | The Landforms layer already outlines every crater, and the rocks show the boulders; a boulder map would need the volume and the render presets in the map |
 | Generator version 5; development planets regenerated with seeds 1001 to 1005 | Output changes for the same seed; same seeds keep comparisons easy |
 | Time budget of 1.5 times today's measured generation | The bound the project brief set |

@@ -113,14 +113,14 @@ const RAY_HEIGHT = 1.5;
 
 /** Fresh craters with bright splash rays. data: [crater radius, rim height, ray count]; angle turns the rays. */
 export const glassCrater: LandformModule = {
-  id: 'glassCrater', name: 'Glassed crater', kind: 'cut',
+  id: 'glassCrater', name: 'Glassed crater', kind: 'cut', unscaled: true,
   place(ctx) {
     const p = ctx.geology.params, size = ctx.base.size;
     const count = Math.max(1, Math.round(ctx.weight * (1 + p.impacts * 4) * (size / AREA_UNIT) ** 2));
     const out = [];
     for (let i = 0; i < count; i++) {
       const r = 40 + 80 * ctx.rand();
-      const depth = Math.min(ctx.relief * 0.3, r * 0.3);
+      const depth = Math.min(0.2 * 2 * r, ctx.relief * 0.3);
       const rays = 5 + Math.floor(ctx.rand() * 5);
       out.push(landform('glassCrater', spot(ctx.rand, size, r * RAY_OUT), spot(ctx.rand, size, r * RAY_OUT), r * RAY_OUT, depth, seedFrom(ctx.rand),
         ctx.rand() * Math.PI * 2, [r, depth * 0.35, rays]));

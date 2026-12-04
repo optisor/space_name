@@ -43,7 +43,7 @@ export interface PlanetType {
 
 export const PLANET_TYPES: Record<PlanetTypeId, PlanetType> = {
   moon: {
-    id: 'moon', name: 'Calm moon', gravity: 1.6, wind: 0, amp: 11, freq: 1 / 70, macroAmp: 40, macroFreq: 1 / 700, padRadius: [5, 9], landingAreas: [4, 6], orePerKm2: 260,
+    id: 'moon', name: 'Calm moon', gravity: 1.6, wind: 0, amp: 11, freq: 1 / 70, macroAmp: 100, macroFreq: 1 / 700, padRadius: [5, 9], landingAreas: [4, 6], orePerKm2: 260,
     surface: [0x4f5460, 0x6f7480, 0x8f94a0, 0xb8bcc6], rock: [0x3b3f4a, 0x2c2f38],
     resources: ['iron', 'silicon', 'moonglass'],
     geology: { composition: 'rocky', age: [3.5, 4.5], tectonics: [0, 0.1], volcanism: [0, 0.2], water: ['none'], impacts: [0.7, 1], heatGradient: [1, 2], surfaceTemp: [-40, -10] },
