@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Planet viewer · Deepcore</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="v-app">
+    <header class="v-top">
+      <span class="v-brand">Planet viewer</span>
+      <span class="v-current" id="current">No planet open</span>
+      <span class="v-status" id="status" role="status"></span>
+      <div class="v-grow"></div>
+      <div class="v-seg" role="group" aria-label="Blob source">
+        <button class="on" id="src-local" type="button">Local files</button>
+        <button id="src-cloud" type="button" disabled title="Cloud storage is not configured yet">Cloud blobs</button>
+      </div>
+      <form class="v-gen" id="gen-form">
+        <label class="v-sr" for="gen-type">Planet type</label>
+        <select id="gen-type">
+          <option value="">Random type</option>
+          <option value="moon">Calm moon</option>
+          <option value="storm">Storm world</option>
+          <option value="asteroid">Asteroid</option>
+          <option value="giant">Heavy giant</option>
+        </select>
+        <label class="v-sr" for="gen-seed">Seed</label>
+        <input id="gen-seed" inputmode="numeric" placeholder="Seed (optional)" size="14">
+        <button class="v-primary" type="submit">Generate new</button>
+      </form>
+    </header>
+    <div class="v-body">
+      <aside class="v-left">
+        <label class="v-label" for="search">Blobs in ./planets</label>
+        <input id="search" placeholder="Search seed or type">
+        <ul class="v-list" id="blob-list"></ul>
+        <div class="v-drop" id="drop">Drop a .planet file anywhere to open it</div>
+      </aside>
+      <main class="v-centre">
+        <div class="v-tabs" role="tablist">
+          <button class="on" id="tab-map" role="tab" type="button">Map</button>
+          <button id="tab-table" role="tab" type="button">Table</button>
+        </div>
+        <section class="v-map" id="map-panel">
+          <canvas id="map" aria-label="Top-down map of the planet"></canvas>
+          <div class="v-layers">
+            <span class="v-label">Layers</span>
+            <label><input type="checkbox" id="layer-shading" checked> Height shading</label>
+            <label><input type="checkbox" id="layer-areas" checked> Landing areas</label>
+            <label><input type="checkbox" id="layer-ore" checked> Ore by tier</label>
+            <label><input type="checkbox" id="layer-slope"> Slope over 22°</label>
+            <label title="Player edits come with saves, in a later step"><input type="checkbox" id="layer-edits" disabled> Player edits</label>
+          </div>
+          <div class="v-readout" id="readout">Move over the map</div>
+          <div class="v-mapbtns">
+            <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+            <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+            <button id="zoom-fit" type="button">Fit</button>
+            <button id="open-3d" type="button">Open in 3D</button>
+          </div>
+          <div class="v-empty" id="empty">Pick a blob on the left, generate a new planet, or drop a .planet file.</div>
+        </section>
+        <section class="v-table" id="table-panel" hidden></section>
+        <section class="v-3d" id="panel-3d" hidden>
+          <div class="v-3dbar">
+            <span id="title-3d">3D view</span>
+            <label><input type="checkbox" id="xray" checked> X-ray ore through ground</label>
+            <div class="v-grow"></div>
+            <button id="close-3d" type="button">Close 3D</button>
+          </div>
+          <div class="v-3dview" id="view-3d"></div>
+        </section>
+      </main>
+      <aside class="v-right" id="inspector"></aside>
+    </div>
+  </div>
+  <script type="module" src="/src/viewer/main.ts"></script>
+</body>
+</html>
