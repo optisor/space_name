@@ -126,6 +126,7 @@ function survey(typeId: PlanetTypeId, seed: number, fresh = false): Report {
         if (info.oreSource === ORE_SOURCE.horizon) r.horizon++;
       }
     }
+  if (!fresh) reports.set(key, r);
   return r;
 }
 
