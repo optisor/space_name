@@ -106,7 +106,7 @@ Rocks are instanced low-poly meshes: four irregular shapes per planet type, buil
 | Ice moon | 0.3 | Ice plates at chaos edges +40 |
 | Asteroid | 260 | Larger rocks allowed, up to 14 m |
 
-Rocks are drawn within 300 m of the camera at High quality and 150 m at Low. Beyond that, the gravel pattern stands in for them. Rocks cast and receive shadows. The full boulder fields of project 2 will feed this same system.
+Rocks are drawn within 300 m of the camera at High quality and 150 m at Low. The smallest rock drawn as a mesh is 0.5 m at High and 0.8 m at Low, which keeps rubble worlds to a sane triangle count. Beyond that, the gravel pattern stands in for them. Rocks cast and receive shadows. The full boulder fields of project 2 will feed this same system.
 
 ## 6. Light and sky
 
