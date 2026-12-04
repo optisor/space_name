@@ -1,3 +1,5 @@
+import type { GeologyRanges } from '../geology/params';
+
 export type PlanetTypeId = 'moon' | 'storm' | 'asteroid' | 'giant';
 
 export interface PlanetType {
@@ -20,6 +22,7 @@ export interface PlanetType {
   surface: [number, number, number, number]; // low to high
   rock: [number, number];                    // alternating strata below the surface
   resources: [string, string, string];       // common, uncommon, rare
+  geology: GeologyRanges;
 }
 
 export const PLANET_TYPES: Record<PlanetTypeId, PlanetType> = {
@@ -28,24 +31,28 @@ export const PLANET_TYPES: Record<PlanetTypeId, PlanetType> = {
     sky: 0x07080f, fog: [150, 420], stars: true, sun: 0xffffff, ambient: 0x8890a8,
     surface: [0x4f5460, 0x6f7480, 0x8f94a0, 0xb8bcc6], rock: [0x3b3f4a, 0x2c2f38],
     resources: ['iron', 'silicon', 'moonglass'],
+    geology: { composition: 'rocky', age: [3.5, 4.5], tectonics: [0, 0.1], volcanism: [0, 0.2], water: ['none'], impacts: [0.7, 1], heatGradient: [1, 2], surfaceTemp: [-40, -10] },
   },
   storm: {
     id: 'storm', name: 'Storm world', gravity: 3.8, wind: 2.6, amp: 16, freq: 1 / 60, macroAmp: 55, macroFreq: 1 / 600, padRadius: [4.5, 8], landingAreas: [3, 5], orePerKm2: 300,
     sky: 0x3a2550, fog: [50, 190], stars: false, sun: 0xffd6f0, ambient: 0x8a6aa8,
     surface: [0x3a2546, 0x5c3b6e, 0x7a5390, 0xa77fb8], rock: [0x2c1a36, 0x3d2549],
     resources: ['copper', 'ionsalt', 'stormpearl'],
+    geology: { composition: 'rocky', age: [2, 4], tectonics: [0.3, 0.6], volcanism: [0.1, 0.4], water: ['ancient'], impacts: [0.1, 0.3], heatGradient: [2.5, 4], surfaceTemp: [10, 30] },
   },
   asteroid: {
     id: 'asteroid', name: 'Asteroid', gravity: 0.6, wind: 0, amp: 26, freq: 1 / 38, macroAmp: 90, macroFreq: 1 / 450, padRadius: [3.5, 6], landingAreas: [3, 4], orePerKm2: 380,
     sky: 0x000000, fog: [160, 440], stars: true, sun: 0xfff2dd, ambient: 0x6a6258,
     surface: [0x3e352c, 0x5a4d40, 0x7a6a58, 0x9a8a76], rock: [0x2e261f, 0x3d3229],
     resources: ['nickel', 'waterice', 'voidcrystal'],
+    geology: { composition: 'iron', age: [4, 4.6], tectonics: [0, 0], volcanism: [0, 0], water: ['none'], impacts: [0.8, 1], heatGradient: [0.5, 1], surfaceTemp: [-80, -50] },
   },
   giant: {
     id: 'giant', name: 'Heavy giant', gravity: 7, wind: 0.8, amp: 30, freq: 1 / 55, macroAmp: 70, macroFreq: 1 / 650, padRadius: [4, 7.5], landingAreas: [5, 8], orePerKm2: 320,
     sky: 0xb0562a, fog: [60, 240], stars: false, sun: 0xffe0b0, ambient: 0xa0603a,
     surface: [0x3a1a0a, 0x6a3015, 0x8a4a22, 0xc07a40], rock: [0x2a1206, 0x3d1c0c],
     resources: ['carbon', 'sulfur', 'corediamond'],
+    geology: { composition: 'rocky', age: [1, 3], tectonics: [0.6, 1], volcanism: [0.5, 1], water: ['none', 'ancient'], impacts: [0.1, 0.3], heatGradient: [4, 7], surfaceTemp: [30, 60] },
   },
 };
 

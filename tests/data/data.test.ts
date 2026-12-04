@@ -36,3 +36,17 @@ describe('tuning', () => {
     expect(T.planet.size % T.planet.spacing).toBe(0);
   });
 });
+
+describe('planet type geology', () => {
+  it('has sensible ranges for every type', () => {
+    for (const id of PLANET_TYPE_IDS) {
+      const g = PLANET_TYPES[id].geology;
+      expect(g.water.length).toBeGreaterThan(0);
+      for (const k of ['age', 'tectonics', 'volcanism', 'impacts', 'heatGradient', 'surfaceTemp'] as const) expect(g[k][0]).toBeLessThanOrEqual(g[k][1]);
+      for (const k of ['tectonics', 'volcanism', 'impacts'] as const) {
+        expect(g[k][0]).toBeGreaterThanOrEqual(0);
+        expect(g[k][1]).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+});
