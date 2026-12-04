@@ -145,4 +145,27 @@ describe('boulder fields', () => {
     expect(scatterRocks(7, 0, 0, 200, st, flat(), [...far, near])).toEqual(a);
     expect(count1m(a)).toBeGreaterThan(count1m(scatterRocks(7, 0, 0, 200, st, flat(), [])) + 20);
   });
+
+  it('reach a chunk from a crater centred outside it, within 3 radii', () => {
+    const out: Landform = { ...fresh, x: -150, z: 100, data: [100, 8, 0] };
+    const st = WORLD_LOOKS.moon.rocks;
+    const with_ = scatterRocks(7, 0, 0, 200, st, flat(), [out]);
+    const without = scatterRocks(7, 0, 0, 200, st, flat(), []);
+    expect(rimStrength([out], 0, 100)).toBeGreaterThan(0.1);
+    expect(with_.length / ROCK_STRIDE).toBeGreaterThan(without.length / ROCK_STRIDE + 20);
+  });
+
+  it('keep full rim strength on glassed craters whatever the age', () => {
+    const g: Landform = { ...fresh, id: 'glassCrater', data: [60, 4.8, 0.9] };
+    expect(rimStrength([g], 63, 0)).toBeCloseTo(Math.exp(-(((1.05 - 1.05) / 0.35) ** 2)) * Math.exp(-(((63 / 60 - 1.05) / 0.35) ** 2)), 6);
+    expect(rimStrength([g], 63, 0)).toBeGreaterThan(0.99);
+  });
+
+  it('fade the ejecta out between 1.7 and 2 radii', () => {
+    const at = (d: number) => rimStrength([fresh], 60 * d, 0);
+    expect(at(1.85)).toBeLessThan(at(1.7));
+    expect(at(1.85)).toBeGreaterThan(at(2));
+    expect(at(1.85)).toBeGreaterThan(0);
+    expect(at(2)).toBeCloseTo(0, 6);
+  });
 });
