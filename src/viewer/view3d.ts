@@ -71,6 +71,14 @@ export class View3D {
     this.planet = p;
     this.ghost = ghost;
     const type = typeOf(p);
+    // Temporary: the old per-type sky, ambient and sun colours, until the viewer uses AtmosphereRig (Task 7).
+    const legacy = ({
+      moon: { sky: 0x07080f, ambient: 0x8890a8, sun: 0xffffff },
+      storm: { sky: 0x3a2550, ambient: 0x8a6aa8, sun: 0xffd6f0 },
+      asteroid: { sky: 0x000000, ambient: 0x6a6258, sun: 0xfff2dd },
+      giant: { sky: 0xb0562a, ambient: 0xa0603a, sun: 0xffe0b0 },
+      ice: { sky: 0x0a1020, ambient: 0x8fa8c8, sun: 0xe8f4ff },
+    } as const)[type.id];
     const f = p.heights;
     const { min } = f.minMax();
 
@@ -81,12 +89,12 @@ export class View3D {
     this.resizeObs.observe(this.host);
 
     this.scene = new THREE.Scene();
-    this.skyColour.set(type.sky);
+    this.skyColour.set(legacy.sky);
     this.fogRange = [1200, 4800];
     this.scene.fog = this.fog;
-    this.hemi = new THREE.HemisphereLight(0xffffff, type.ambient ?? 0x404050, 1.1);
+    this.hemi = new THREE.HemisphereLight(0xffffff, legacy.ambient, 1.1);
     this.scene.add(this.hemi);
-    const sun = new THREE.DirectionalLight(type.sun, 1.7);
+    const sun = new THREE.DirectionalLight(legacy.sun, 1.7);
     sun.position.set(-1, 1.4, -0.8);
     this.scene.add(sun);
     this.lamp = new THREE.PointLight(0xfff2dd, 0, 60, 1.2);
