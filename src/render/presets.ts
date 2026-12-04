@@ -95,7 +95,7 @@ export const WORLD_LOOKS: Record<PlanetTypeId, WorldLook> = {
   giant: {
     tint: 0xa8968a, tiny: 0, bump: 1.2, wind: [1, 0],
     rocks: { colour: 0x2b292b, round: false, plain: 25, rim: 0, talus: 60, lava: 70, chaos: 0, maxSize: 6 },
-    atmosphere: { sky: 0x3a2014, haze: 0.0028, stars: false, sun: 0xffc890, sunIntensity: 2.0, sunDir: [0.5, 0.42, -0.6], ambientSky: 0x8a4a2a, ambientGround: 0x1a0c06, ambient: 0.5, curveRadius: 0 },
+    atmosphere: { sky: 0x3a2014, haze: 0.0028, stars: false, sun: 0xffc890, sunIntensity: 2.0, sunDir: [0.5, 0.42, -0.6], ambientSky: 0x8a4a2a, ambientGround: 0x1a0c06, ambient: 0.8, curveRadius: 0 },
   },
   ice: {
     tint: 0xffffff, tiny: 0.3, bump: 0.8, wind: [1, 0],

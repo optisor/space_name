@@ -116,7 +116,7 @@ Each planet type gets an atmosphere preset. The preset replaces today's `sky`, `
 |---|---|---|---|---|
 | Moon | Black, stars | None | White, hard, low (about 22° up) | Very low (0.12) |
 | Storm world | Ochre, #9a6a48 | Dust, exponential 0.0022 /m | Warm white | Warm (0.55) |
-| Giant | Dark rust, #3a2014 | Volcanic, 0.0028 /m | Orange-white | Rust (0.5) |
+| Giant | Dark rust, #3a2014 | Volcanic, 0.0028 /m | Orange-white | Rust (0.8; 0.5 left shaded slopes almost black) |
 | Ice moon | Black, stars | None | Cold white | Low blue (0.25) |
 | Asteroid | Black, stars | None | White, hard | Very low (0.10) |
 

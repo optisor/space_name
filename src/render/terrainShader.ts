@@ -74,8 +74,8 @@ if(pat < 0.5){ col = mix(col, vUnder, 0.18); col *= 0.88 + 0.24*fbm(P*0.7);
   col *= 1.0 - 0.3*peb*has*near; bumpH = fbm(P*0.9)*0.25 + fbm(P*6.0)*0.03*near; }
 else if(pat < 1.5){ float r1 = sin(dot(P, uWind)*6.0 + 2.0*fbm(P*0.3)); float r2 = sin(dot(P, uWind)*1.6 + 3.0*fbm(P*0.06));
   col *= 0.95 + 0.05*r2*mid + 0.03*r1*near; bumpH = r1*0.02*near + r2*0.08*mid; }
-else if(pat < 2.5){ vec2 v = vor(P*0.45); float crack = 1.0-smoothstep(0.02,0.1,v.y);
-  col *= 0.8 + 0.4*h21(floor(P*0.45)+v.x); col = mix(col, col*0.35, crack); col += 0.06*pow(vn(P*7.0),8.0)*near;
+else if(pat < 2.5){ vec2 v = vor(P*0.45 + 0.8*vec2(fbm(P*0.08), fbm(P.yx*0.08 + 3.7))); float crack = (1.0-smoothstep(0.02, 0.1 + px*0.45, v.y)) * (1.0 - smoothstep(0.15, 0.6, px));
+  col *= 0.8 + 0.4*h21(floor(P*0.45)+v.x)*mid + 0.2*(1.0-mid); col = mix(col, col*0.35, crack*mid); col *= mix(0.85, 1.0, mid); col += 0.06*pow(vn(P*7.0),8.0)*near;
   bumpH = -crack*0.35*mid + vn(P*1.5)*0.5*mid + fbm(P*4.0)*0.08*near; }
 else if(pat < 3.5){ vec2 v = vor(P*0.18 + 0.4*vec2(fbm(P*0.05),fbm(P.yx*0.05))); float rimL = 1.0-smoothstep(0.0,0.07,v.y);
   col = mix(col, col*0.72, rimL*0.8); col *= 0.96 + 0.06*fbm(P*1.2); bumpH = rimL*0.12 + fbm(P*3.0)*0.02; }
