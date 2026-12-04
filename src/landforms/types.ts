@@ -71,6 +71,11 @@ export interface LandformModule {
    */
   fill?(l: Landform, x: number, z: number): number;
   /**
+   * Metres of broken rock (impact breccia) under the surface this landform leaves at (x, z), before the landform scale.
+   * The lens hangs from that surface, so later cuts wear it from the top. Crater floors use it.
+   */
+  rubble?(l: Landform, x: number, z: number): number;
+  /**
    * Edits a solid cell after the geology has decided it: throats, shafts, ore in spires. Plan 2 adds arches here.
    * `band` is this landform's own band of fill in the column, or null when it has none.
    */

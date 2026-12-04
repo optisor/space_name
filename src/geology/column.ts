@@ -9,7 +9,7 @@ import { bowlDepth } from './craters';
 import { intrusionAt, newIntrusionHit } from './intrusions';
 import {
   AIR, ALTERED, BASALT, BRECCIA, BRINE, FLAG_ALTERED, FLAG_FRACTURED, FLAG_PRESSURE, FLAG_WEATHERED, GAS, ICE, ICY_ROCK,
-  INTRUSION, LIMESTONE, METHANE_ICE, REGOLITH, VOID, WATER, material, packOre,
+  INTRUSION, LIMESTONE, METHANE_ICE, REGOLITH, TALUS, VOID, WATER, material, packOre,
 } from './materials';
 import type { GeologyMeta } from './model';
 import type { WaterHistory } from './params';
@@ -20,8 +20,8 @@ const G = T.geology;
 /** Degrees of slope at which regolith has all slid off. */
 const STEEP = 45;
 
-import { BRECCIA_LAYER, BUILT_LAYER, CAVE, INTRUSION_LAYER, ORE_SOURCE } from './codes';
-export { BRECCIA_LAYER, BUILT_LAYER, CAVE, INTRUSION_LAYER, ORE_SOURCE };
+import { BRECCIA_LAYER, BUILT_LAYER, CAVE, INTRUSION_LAYER, ORE_SOURCE, RUBBLE_LAYER } from './codes';
+export { BRECCIA_LAYER, BUILT_LAYER, CAVE, INTRUSION_LAYER, ORE_SOURCE, RUBBLE_LAYER };
 
 /** Values that depend only on (x, z), worked out once per column. */
 export interface ColumnContext {
@@ -33,6 +33,10 @@ export interface ColumnContext {
   /** Metres raised landforms lift the layers at the surface, and the depth over which the lift fades out. */
   lift: number;
   liftDepth: number;
+  /** Metres of talus on top of the column, from the talus grid; 0 for none. */
+  talus: number;
+  /** Height above which cells lie in a breccia lens under a crater floor; Infinity for none. */
+  rubbleBottom: number;
   /** Built landforms here, top first, each holding its own band of material; `bandCount` of them are in use. */
   bands: Band[];
   bandCount: number;
@@ -79,7 +83,7 @@ export interface CellInfo {
   flags: number;
   /** The rock before caves and fluids replaced it. */
   host: number;
-  /** Stack index, −1 basement, BRECCIA_LAYER or INTRUSION_LAYER. */
+  /** Stack index, −1 basement, BRECCIA_LAYER, INTRUSION_LAYER, BUILT_LAYER or RUBBLE_LAYER. */
   layer: number;
   /** Restored height. */
   yr: number;
@@ -91,7 +95,7 @@ export interface CellInfo {
 
 export function newColumn(g: GeologyMeta): ColumnContext {
   return {
-    x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, bands: [], bandCount: 0, hooks: [], hookCount: 0, fold: 0, bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
+    x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, talus: 0, rubbleBottom: Infinity, bands: [], bandCount: 0, hooks: [], hookCount: 0, fold: 0, bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
     channel: false, tube: false, horizon: 0, capOk: new Array<boolean>(g.stack.length).fill(false),
   };
 }
@@ -100,7 +104,7 @@ export const newCellInfo = (): CellInfo => ({
   material: AIR, ore: 0, flags: 0, host: AIR, layer: -1, yr: 0, cave: 0, oreSource: 0, faultDist: Infinity, intrusionDist: Infinity,
 });
 
-export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z: number, c: ColumnContext): void {
+export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z: number, c: ColumnContext, talus = 0): void {
   const p = g.params;
   c.x = x;
   c.z = z;
@@ -109,11 +113,14 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
   c.lift = 0;
   c.liftDepth = 0;
   c.hookCount = 0;
+  c.talus = talus;
+  c.rubbleBottom = Infinity;
   // Replays the landforms' height changes here, the way applyLandforms does, to stack the built ones' bands:
   // each built landform adds its own height in its material, and anything that lowers the ground wears bands
   // away from the top. Thicknesses are kept bottom first in `thick` while the stack is built.
   const scale = g.landformScale;
-  let h = c.base, n = 0;
+  // hs follows the surface after each landform, in final metres, so a crater's breccia lens hangs from its own floor.
+  let h = c.base, hs = c.base, n = 0;
   for (const l of landformsNear(g, x, z)) {
     const m = landformModule(l.id);
     const ks = m.unscaled ? 1 : scale;
@@ -134,6 +141,11 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
     if (Math.abs(x - l.x) > l.radius || Math.abs(z - l.z) > l.radius) continue;
     const next = m.height(l, x, z, h), dh = (next - h) * ks;
     h = next;
+    hs += dh;
+    if (m.rubble) {
+      const r = m.rubble(l, x, z) * ks;
+      if (r > 0) c.rubbleBottom = Math.min(c.rubbleBottom, hs - r);
+    }
     const f = dh > 0 && m.fill ? m.fill(l, x, z) : 0;
     if (f) {
       const b = c.bands[n] ?? (c.bands[n] = { landform: l, fill: 0, top: 0, bottom: 0 });
@@ -149,12 +161,12 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
       }
     }
   }
-  // Top first, hung from the final surface.
+  // Top first, hung from the final surface under any talus.
   for (let i = 0, j = n - 1; i < j; i++, j--) {
     [c.bands[i], c.bands[j]] = [c.bands[j], c.bands[i]];
     [thick[i], thick[j]] = [thick[j], thick[i]];
   }
-  let top = c.surface;
+  let top = c.surface - c.talus;
   for (let i = 0; i < n; i++) {
     const b = c.bands[i];
     b.top = top;
@@ -223,6 +235,12 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
     layer = BRECCIA_LAYER;
   }
 
+  // Breccia lenses under the floors of surface craters.
+  if (y > c.rubbleBottom) {
+    mat = BRECCIA;
+    layer = RUBBLE_LAYER;
+  }
+
   // Intrusions, and the rock their heat altered.
   intrusionAt(g.intrusions, x, y, z, yr, c.bounds, hit);
   out.intrusionDist = hit.dist;
@@ -235,15 +253,20 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
     if (mat === LIMESTONE) mat = ALTERED;
   }
 
-  // Built landforms: each one's own material in its own band under the surface.
+  // Talus on top, then built landforms: each one's own material in its own band under it.
   let built = false;
-  for (let i = 0; i < c.bandCount; i++)
-    if (y > c.bands[i].bottom) {
-      mat = c.bands[i].fill;
-      layer = BUILT_LAYER;
-      built = true;
-      break;
-    }
+  if (d < c.talus) {
+    mat = TALUS;
+    layer = BUILT_LAYER;
+    built = true;
+  } else
+    for (let i = 0; i < c.bandCount; i++)
+      if (y > c.bands[i].bottom) {
+        mat = c.bands[i].fill;
+        layer = BUILT_LAYER;
+        built = true;
+        break;
+      }
 
   // Faults.
   nearestFault(g.faults, x, y, z, fault);
@@ -259,7 +282,7 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
 
   // Ore, where real ore forms.
   let ore = 0, source: number = ORE_SOURCE.none;
-  if (!inRegolith && !built) {
+  if (!inRegolith && !built && layer !== RUBBLE_LAYER) {
     const basementTop = g.stack.length ? c.bounds[g.stack.length - 1] : g.datum;
     if (layer === g.oreLayer && (layer >= 0 || yr > basementTop - G.basementOreBand)) {
       const grade = (c.horizon - 0.55) * 60 + (valueNoise3(x / 12, y / 6, z / 12, g.seed + 611) - 0.5) * 12;
@@ -318,7 +341,7 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
 
   // Caves.
   let cave: number = CAVE.none;
-  if (!built && d > c.regolith + 4) {
+  if (!built && layer !== RUBBLE_LAYER && d > c.regolith + 4) {
     if (p.water !== 'none' && mat === LIMESTONE && Math.abs(y - g.waterTable) < 40) {
       if (Math.abs(valueNoise3(x / 45, y / 18, z / 45, g.seed + 1401) - 0.5) < 0.05) cave = CAVE.karst;
     } else if (mat === BASALT && c.tube && li >= 0 && layer === li) {
@@ -365,10 +388,17 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   return out;
 }
 
-/** Fills `out` with the column's cells, top first, three bytes each: material, ore, flags. */
-export function fillColumn(g: GeologyMeta, heights: HeightField, ci: number, ck: number, c: ColumnContext, info: CellInfo, out: Uint8Array): void {
+/**
+ * Fills `out` with the column's cells, top first, three bytes each: material, ore, flags.
+ * `talus` is the talus thickness per height sample (row by row, z then x), or null for none.
+ */
+export function fillColumn(
+  g: GeologyMeta, heights: HeightField, ci: number, ck: number, c: ColumnContext, info: CellInfo, out: Uint8Array, talus: Float32Array | null = null,
+): void {
   const { cell, ny, yTop } = g.grid;
-  prepareColumn(g, heights, Math.min(heights.size, (ci + 0.5) * cell), Math.min(heights.size, (ck + 0.5) * cell), c);
+  const x = Math.min(heights.size, (ci + 0.5) * cell), z = Math.min(heights.size, (ck + 0.5) * cell);
+  const t = talus ? talus[Math.round(z / heights.spacing) * heights.n + Math.round(x / heights.spacing)] : 0;
+  prepareColumn(g, heights, x, z, c, t);
   for (let j = 0; j < ny; j++) {
     evalCell(g, c, yTop - (j + 0.5) * cell, info);
     out[j * 3] = info.material;

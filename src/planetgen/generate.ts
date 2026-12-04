@@ -58,6 +58,8 @@ export interface PlanetParts {
   heights: HeightField;
   landingAreas: LandingArea[];
   geology: GeologyMeta;
+  /** Talus thickness per height sample in metres (row by row, z then x); null where the type has no landforms. */
+  talus: Float32Array | null;
 }
 
 /** Everything before the volume, so a caller can build the tiles its own way. */
@@ -77,7 +79,7 @@ export function generateParts(seed: number, typeId?: PlanetTypeId, opts: Generat
   const { min, max } = heights.minMax();
   geology.grid = volumeGrid(heights.size, min, max, opts.depth);
   for (const it of geology.intrusions) if (it.kind === 'dike') it.bottom = geology.grid.yBottom;
-  return { id, heights, landingAreas, geology };
+  return { id, heights, landingAreas, geology, talus: null };
 }
 
 export function assemblePlanet(seed: number, parts: PlanetParts, tiles: Uint8Array[], stats: VolumeStats, generatedAt?: string): PlanetData {
@@ -102,6 +104,6 @@ export function assemblePlanet(seed: number, parts: PlanetParts, tiles: Uint8Arr
 
 export function generatePlanet(seed: number, typeId?: PlanetTypeId, opts: GenerateOptions = {}): PlanetData {
   const parts = generateParts(seed, typeId, opts);
-  const { tiles, stats } = buildVolume(parts.geology, parts.heights, parts.landingAreas, opts.onProgress);
+  const { tiles, stats } = buildVolume(parts.geology, parts.heights, parts.landingAreas, opts.onProgress, parts.talus);
   return assemblePlanet(seed, parts, tiles, stats, opts.generatedAt);
 }

@@ -2,7 +2,7 @@
 export const AIR = 0, VOID = 1, WATER = 2, BRINE = 3, GAS = 4, ICE = 5;
 export const REGOLITH = 16, SALT = 17, SILTSTONE = 18, SANDSTONE = 19, SHALE = 20, LIMESTONE = 21, BRECCIA = 22;
 export const BASALT = 23, ALTERED = 24, GRANITE = 25, INTRUSION = 26, IRON_NICKEL = 27, ICY_ROCK = 28, CARBONACEOUS = 29;
-export const ICE_CRUST = 30, METHANE_ICE = 31, SAND = 32;
+export const ICE_CRUST = 30, METHANE_ICE = 31, SAND = 32, TALUS = 33;
 
 export interface MaterialDef {
   id: number;
@@ -52,6 +52,7 @@ export const MATERIALS: Record<number, MaterialDef> = Object.fromEntries(
     def(ICE_CRUST, 'icecrust', 'Ice crust', 0xcfe3f0, 1, { cap: true }),
     def(METHANE_ICE, 'methaneice', 'Methane ice', 0x8ec5d6, 1, { porous: true }),
     def(SAND, 'sand', 'Sand', 0xd9b77a, 1, { porous: true }),
+    def(TALUS, 'talus', 'Talus', 0x8f8a84, 1, { porous: true }),
   ].map((m) => [m.id, m]),
 );
 

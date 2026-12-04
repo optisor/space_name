@@ -108,6 +108,7 @@ export interface PartialStats {
 /** Fills tiles [from, to) and counts what each holds, one entry per tile, so totals never depend on how tiles were split. */
 export function buildTiles(
   g: GeologyMeta, heights: HeightField, areas: LandingArea[], from: number, to: number, onTile?: () => void,
+  talus: Float32Array | null = null,
 ): { tiles: Uint8Array[]; stats: PartialStats[] } {
   const { cell, ny, yTop } = g.grid;
   const c = newColumn(g), info = newCellInfo();
@@ -124,7 +125,7 @@ export function buildTiles(
     const out = new ByteWriter();
     for (let ck = ck0; ck < ck0 + h; ck++)
       for (let ci = ci0; ci < ci0 + w; ci++) {
-        fillColumn(g, heights, ci, ck, c, info, cells);
+        fillColumn(g, heights, ci, ck, c, info, cells, talus);
         encodeColumn(cells, ny, out);
         const near = areas.filter((a) => Math.hypot(a.x - c.x, a.z - c.z) <= T.planet.nearbyRadius);
         for (let j = 0; j < ny; j++) {
@@ -165,10 +166,11 @@ export function finishStats(parts: PartialStats[]): VolumeStats {
 /** Fills every column of the volume, tile by tile, and counts what it holds. */
 export function buildVolume(
   g: GeologyMeta, heights: HeightField, areas: LandingArea[], onTile?: (done: number, total: number) => void,
+  talus: Float32Array | null = null,
 ): { tiles: Uint8Array[]; stats: VolumeStats } {
   const total = tileCount(g.grid);
   let done = 0;
-  const { tiles, stats } = buildTiles(g, heights, areas, 0, total, () => onTile?.(++done, total));
+  const { tiles, stats } = buildTiles(g, heights, areas, 0, total, () => onTile?.(++done, total), talus);
   return { tiles, stats: finishStats(stats) };
 }
 

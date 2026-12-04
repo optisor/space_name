@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MATERIALS, REGOLITH, SAND, BASALT, SALT, SANDSTONE, ICE_CRUST } from '../../src/geology/materials';
+import { MATERIALS, REGOLITH, SAND, BASALT, SALT, SANDSTONE, ICE_CRUST, TALUS } from '../../src/geology/materials';
 import { PLANET_TYPES, PLANET_TYPE_IDS } from '../../src/data/planetTypes';
 import { srgbToLinear, mulHex } from '../../src/render/colour';
 import { MATERIAL_LOOKS, PATTERN, WORLD_LOOKS, lookOf } from '../../src/render/presets';
@@ -18,6 +18,9 @@ describe('colour', () => {
 });
 
 describe('material looks', () => {
+  it('draws talus with the gravel pattern', () => {
+    expect(MATERIAL_LOOKS[TALUS].pattern).toBe(PATTERN.gravel);
+  });
   it('has a look for every material', () => {
     for (const id of Object.keys(MATERIALS).map(Number)) expect(MATERIAL_LOOKS[id], `material ${id}`).toBeDefined();
   });

@@ -1,7 +1,7 @@
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import {
   AIR, ALTERED, BASALT, BRECCIA, BRINE, CARBONACEOUS, GAS, GRANITE, ICE, ICE_CRUST, ICY_ROCK, INTRUSION, IRON_NICKEL,
-  LIMESTONE, MATERIALS, METHANE_ICE, REGOLITH, SALT, SAND, SANDSTONE, SHALE, SILTSTONE, VOID, WATER,
+  LIMESTONE, MATERIALS, METHANE_ICE, REGOLITH, SALT, SAND, SANDSTONE, SHALE, SILTSTONE, TALUS, VOID, WATER,
 } from '../geology/materials';
 import { mulHex } from './colour';
 
@@ -24,6 +24,7 @@ const PATTERN_OF: Record<number, Pattern> = {
   [BRECCIA]: PATTERN.gravel, [BASALT]: PATTERN.lava, [ALTERED]: PATTERN.gravel, [GRANITE]: PATTERN.gravel,
   [INTRUSION]: PATTERN.gravel, [IRON_NICKEL]: PATTERN.gravel, [ICY_ROCK]: PATTERN.ice, [CARBONACEOUS]: PATTERN.gravel,
   [ICE_CRUST]: PATTERN.ice, [METHANE_ICE]: PATTERN.ice, [SAND]: PATTERN.ripples,
+  [TALUS]: PATTERN.gravel,
 };
 
 /** Every material's look. Colours start from the material table; patterns from PATTERN_OF. */
