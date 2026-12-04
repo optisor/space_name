@@ -1,13 +1,15 @@
 import { hash3 } from '../core/random';
-import { PLANET_TYPES, PLANET_TYPE_IDS, type PlanetTypeId } from '../data/planetTypes';
-import { buildGeology, type GeologyMeta } from '../geology/model';
+import { PLANET_TYPES, PLANET_TYPE_IDS, type PlanetType, type PlanetTypeId } from '../data/planetTypes';
+import { buildGeology, volumeGrid, type GeologyMeta } from '../geology/model';
 import { buildVolume, MemoryTileSource, VolumeReader, type VolumeStats } from '../geology/volume';
+import { landformModule, landformsNear } from '../landforms';
+import { applyLandforms } from '../landforms/apply';
 import type { HeightField } from './heightField';
 import { chooseLandingAreas, flattenPads, type LandingArea } from './landing';
 import { generateHeights, type GridOptions } from './terrain';
 
 /** Bump when generation output changes for the same seed. */
-export const GENERATOR_VERSION = 2;
+export const GENERATOR_VERSION = 3;
 
 export interface PlanetStats extends VolumeStats {
   minHeight: number;
@@ -46,6 +48,8 @@ export interface GenerateOptions {
   generatedAt?: string;
   /** Metres of volume below the lowest surface point (default TUNING.geology.depth). */
   depth?: number;
+  /** Replaces the built-in planet type with this one: for tests. */
+  type?: PlanetType;
   onProgress?: (done: number, total: number) => void;
 }
 
@@ -58,12 +62,22 @@ export interface PlanetParts {
 
 /** Everything before the volume, so a caller can build the tiles its own way. */
 export function generateParts(seed: number, typeId?: PlanetTypeId, opts: GenerateOptions = {}): PlanetParts {
-  const id = typeId ?? typeForSeed(seed);
-  const type = PLANET_TYPES[id];
-  const heights = generateHeights(seed, type, opts.grid);
-  const landingAreas = chooseLandingAreas(heights, seed, type);
+  const id = opts.type?.id ?? typeId ?? typeForSeed(seed);
+  const type = opts.type ?? PLANET_TYPES[id];
+  // The geology hangs from the base terrain, so a tall landform does not lift every layer on the planet.
+  const base = generateHeights(seed, type, opts.grid);
+  const geology = buildGeology(seed, type, base, opts.depth);
+  const { heights, landforms, scale } = applyLandforms(seed, type, geology, base);
+  geology.landforms = landforms;
+  geology.landformScale = scale;
+  const noPads = (x: number, z: number) => landformsNear(geology, x, z).some((l) => landformModule(l.id).noPads?.(l, x, z) ?? false);
+  const landingAreas = chooseLandingAreas(heights, seed, type, noPads);
   flattenPads(heights, landingAreas);
-  return { id, heights, landingAreas, geology: buildGeology(seed, type, heights, opts.depth) };
+  // The volume spans the final surface; dikes reach its new bottom.
+  const { min, max } = heights.minMax();
+  geology.grid = volumeGrid(heights.size, min, max, opts.depth);
+  for (const it of geology.intrusions) if (it.kind === 'dike') it.bottom = geology.grid.yBottom;
+  return { id, heights, landingAreas, geology };
 }
 
 export function assemblePlanet(seed: number, parts: PlanetParts, tiles: Uint8Array[], stats: VolumeStats, generatedAt?: string): PlanetData {

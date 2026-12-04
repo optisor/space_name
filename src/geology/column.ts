@@ -1,5 +1,9 @@
+import { PLANET_TYPES } from '../data/planetTypes';
 import { TUNING as T } from '../data/tuning';
+import { landformModule, landformsNear } from '../landforms';
+import type { Landform } from '../landforms/types';
 import type { HeightField } from '../planetgen/heightField';
+import { terrainHeight } from '../planetgen/terrain';
 import { fbm2, valueNoise3 } from '../world/noise';
 import { bowlDepth } from './craters';
 import { intrusionAt, newIntrusionHit } from './intrusions';
@@ -13,9 +17,11 @@ import { columnBoundaries, layerAt } from './stack';
 import { domeLevel, foldAt, nearestFault, restoredY } from './structure';
 
 const G = T.geology;
+/** Degrees of slope at which regolith has all slid off. */
+const STEEP = 45;
 
 /** Layer codes besides stack indices (0 and up) and the basement (−1). */
-export const BRECCIA_LAYER = -2, INTRUSION_LAYER = -3;
+export const BRECCIA_LAYER = -2, INTRUSION_LAYER = -3, BUILT_LAYER = -4;
 export const CAVE = { none: 0, karst: 1, lavaTube: 2, faultOpening: 3, iceCave: 4 } as const;
 export const ORE_SOURCE = { none: 0, horizon: 1, placer: 2, faultVein: 3, intrusionVein: 4, skarn: 5, denseMetal: 6, impact: 7 } as const;
 
@@ -24,6 +30,15 @@ export interface ColumnContext {
   x: number;
   z: number;
   surface: number;
+  /** Base terrain height here, before any landform. */
+  base: number;
+  /** Metres raised landforms lift the layers at the surface, and the depth over which the lift fades out. */
+  lift: number;
+  liftDepth: number;
+  /** Material of a built landform between the base and final surface, or 0. */
+  fill: number;
+  /** Landforms here that edit cells. */
+  hooks: Landform[];
   fold: number;
   /** Restored height of the bottom of each layer. */
   bounds: Float64Array;
@@ -58,7 +73,7 @@ export interface CellInfo {
 
 export function newColumn(g: GeologyMeta): ColumnContext {
   return {
-    x: 0, z: 0, surface: 0, fold: 0, bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
+    x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, fill: 0, hooks: [], fold: 0, bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
     channel: false, tube: false, horizon: 0, capOk: new Array<boolean>(g.stack.length).fill(false),
   };
 }
@@ -72,9 +87,30 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
   c.x = x;
   c.z = z;
   c.surface = heights.height(x, z);
+  c.base = terrainHeight(g.seed, PLANET_TYPES[g.typeId], x, z);
+  c.lift = 0;
+  c.liftDepth = 0;
+  c.fill = 0;
+  c.hooks.length = 0;
+  for (const l of landformsNear(g, x, z)) {
+    const m = landformModule(l.id);
+    if (m.uplift) {
+      const u = m.uplift(l, x, z) * g.landformScale;
+      if (u !== 0) {
+        c.lift += u;
+        c.liftDepth = Math.max(c.liftDepth, l.radius);
+      }
+    }
+    if (m.fill) {
+      const f = m.fill(l, x, z);
+      if (f) c.fill = f;
+    }
+    if (m.cell) c.hooks.push(l);
+  }
   c.fold = foldAt(p, g.seed, x, z);
   columnBoundaries(g.stack, g.datum, x, z, c.bounds);
   c.regolith = (1 + p.age * 0.8 + p.impacts * 4) * (0.6 + 0.8 * fbm2(x / 300, z / 300, g.seed + 401, 3));
+  c.regolith *= Math.max(0, 1 - heights.slopeDeg(x, z) / STEEP);
   c.bowl = bowlDepth(g.craters, x, z);
   c.channel = p.water === 'ancient' && Math.abs(fbm2(x / 500, z / 500, g.seed + 501, 4) - 0.5) < 0.012;
   c.tube = Math.abs(fbm2(x / 250, z / 250, g.seed + 701, 3) - 0.5) < 0.01;
@@ -111,7 +147,8 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   const p = g.params;
   const { x, z } = c;
   const d = c.surface - y;
-  const yr = restoredY(g.faults, c.fold, x, y, z);
+  const lift = c.lift !== 0 ? c.lift * Math.max(0, 1 - d / c.liftDepth) : 0;
+  const yr = restoredY(g.faults, c.fold, x, y, z) - lift;
   out.yr = yr;
 
   // Layers, folded and faulted.
@@ -137,13 +174,20 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
     if (mat === LIMESTONE) mat = ALTERED;
   }
 
+  // Built landforms: their own material between the base and the final surface.
+  const built = c.fill !== 0 && y > c.base;
+  if (built) {
+    mat = c.fill;
+    layer = BUILT_LAYER;
+  }
+
   // Faults.
   nearestFault(g.faults, x, y, z, fault);
   out.faultDist = fault.dist;
   if (fault.dist < G.faultDamage) flags |= FLAG_FRACTURED;
 
   // Regolith and weathering.
-  const inRegolith = d < c.regolith;
+  const inRegolith = !built && d < c.regolith;
   if (inRegolith) mat = REGOLITH;
   if (d < G.weathered) flags |= FLAG_WEATHERED;
   out.host = mat;
@@ -151,7 +195,7 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
 
   // Ore, where real ore forms.
   let ore = 0, source: number = ORE_SOURCE.none;
-  if (!inRegolith) {
+  if (!inRegolith && !built) {
     const basementTop = g.stack.length ? c.bounds[g.stack.length - 1] : g.datum;
     if (layer === g.oreLayer && (layer >= 0 || yr > basementTop - G.basementOreBand)) {
       const grade = (c.horizon - 0.55) * 60 + (valueNoise3(x / 12, y / 6, z / 12, g.seed + 611) - 0.5) * 12;
@@ -203,7 +247,7 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
 
   // Caves.
   let cave: number = CAVE.none;
-  if (d > c.regolith + 4) {
+  if (!built && d > c.regolith + 4) {
     if (p.water !== 'none' && mat === LIMESTONE && Math.abs(y - g.waterTable) < 40) {
       if (Math.abs(valueNoise3(x / 45, y / 18, z / 45, g.seed + 1401) - 0.5) < 0.05) cave = CAVE.karst;
     } else if (mat === BASALT && c.tube && li >= 0 && layer === li) {
@@ -243,6 +287,7 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   out.flags = flags;
   out.cave = cave;
   out.oreSource = source;
+  for (let i = 0; i < c.hooks.length; i++) landformModule(c.hooks[i].id).cell!(c.hooks[i], x, y, z, c, out);
   return out;
 }
 

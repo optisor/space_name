@@ -38,7 +38,7 @@ function roughness(field: HeightField, x: number, z: number): number {
   return sum / n;
 }
 
-export function chooseLandingAreas(field: HeightField, seed: number, type: PlanetType): LandingArea[] {
+export function chooseLandingAreas(field: HeightField, seed: number, type: PlanetType, excluded?: (x: number, z: number) => boolean): LandingArea[] {
   const rand = mulberry32(Math.floor(hash3(seed, 17, 3) * 4294967296));
   const [lo, hi] = type.landingAreas;
   const count = lo + Math.floor(rand() * (hi - lo + 1));
@@ -51,12 +51,15 @@ export function chooseLandingAreas(field: HeightField, seed: number, type: Plane
     const elevation = (field.height(x, z) - min) / span;
     // Windy worlds are harder to land on high ground.
     const score = roughness(field, x, z) + elevation * type.wind * 4;
-    return { x, z, score };
+    return { x, z, score, bad: excluded ? excluded(x, z) : false };
   });
 
-  const flattest = candidates.reduce((a, b) => (b.score < a.score ? b : a));
+  // Allowed ground first; forbidden ground only if there is not enough allowed ground.
+  const good = candidates.filter((c) => !c.bad);
+  const pool = [...good, ...candidates.filter((c) => c.bad)];
+  const flattest = (good.length ? good : pool).reduce((a, b) => (b.score < a.score ? b : a));
   const chosen = [flattest];
-  for (const c of candidates) {
+  for (const c of pool) {
     if (chosen.length >= count) break;
     if (chosen.every((o) => Math.hypot(o.x - c.x, o.z - c.z) >= P.padSpacing)) chosen.push(c);
   }
