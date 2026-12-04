@@ -1,6 +1,7 @@
 import { hash3 } from '../core/random';
 import type { PlanetTypeId } from '../data/planetTypes';
 import type { HeightField } from '../planetgen/heightField';
+import { fbm2 } from '../world/noise';
 import { srgbToLinear } from './colour';
 import { lookOf } from './presets';
 import type { SurfaceSample, SurfaceSampler } from './surfaceSampler';
@@ -11,11 +12,17 @@ export const MAX_SLOTS = 8;
  * At 0.2 no grid triangle can invert in plan view: the jitter cannot cross a triangle's sign, so normals keep their direction.
  */
 const JITTER = 0.2;
+/**
+ * Materials are sampled at a point pushed aside by noise (up to about WARP metres), so boundaries drawn on the 4 m
+ * volume cells become wavy lines instead of staircases. The warp depends on world position only, so chunks agree.
+ */
+const WARP = 3.5;
+const WARP_SCALE = 1 / 14;
 
 export interface ChunkData {
   positions: Float32Array;
   index: Uint32Array;
-  /** One-hot slot weights: slots 0–3 and 4–7, four floats per vertex each. */
+  /** Slot weights, blurred over neighbouring vertices and summing to 1: slots 0–3 and 4–7, four floats per vertex each. */
   weights0: Float32Array;
   weights1: Float32Array;
   /** Linear RGB of the rock under regolith, per vertex. */
@@ -46,9 +53,24 @@ export function buildChunkData(heights: HeightField, sampler: SurfaceSampler, ty
       pos[v * 3] = x;
       pos[v * 3 + 1] = y;
       pos[v * 3 + 2] = z;
-      sampler.sample(x, y, z, sample);
-      mats[v] = sample.material;
-      unders[v] = sample.under;
+    }
+  // Materials on the vertex grid plus a one-vertex apron outside the chunk, so the blur below sees the same
+  // neighbours on both sides of a chunk edge and neighbouring chunks agree there.
+  const ap = per + 2;
+  const gridMat = new Int32Array(ap * ap), gridUnder = new Int32Array(ap * ap);
+  for (let b = -1; b <= per; b++)
+    for (let a = -1; a <= per; a++) {
+      const gx = (i0 + a * step) * s, gz = (k0 + b * step) * s;
+      const wx = Math.max(0, Math.min(heights.size, gx + warp(gx, gz, 0)));
+      const wz = Math.max(0, Math.min(heights.size, gz + warp(gx, gz, 1)));
+      sampler.sample(wx, heights.height(wx, wz), wz, sample);
+      gridMat[(b + 1) * ap + a + 1] = sample.material;
+      gridUnder[(b + 1) * ap + a + 1] = sample.under;
+    }
+  for (let b = 0; b < per; b++)
+    for (let a = 0; a < per; a++) {
+      mats[b * per + a] = gridMat[(b + 1) * ap + a + 1];
+      unders[b * per + a] = gridUnder[(b + 1) * ap + a + 1];
     }
   const index: number[] = [];
   for (let b = 0; b < per - 1; b++)
@@ -96,18 +118,43 @@ export function buildChunkData(heights: HeightField, sampler: SurfaceSampler, ty
     });
     return best;
   };
+  const slotFor = (m: number): number => {
+    let slot = slotOf.get(m);
+    if (slot === undefined) {
+      slot = nearest(m);
+      slotOf.set(m, slot);
+    }
+    return slot;
+  };
   const weights0 = new Float32Array(count * 4), weights1 = new Float32Array(count * 4), under = new Float32Array(count * 3);
+  // Slot weights blurred with a 1-2-1 kernel over the vertex and its eight neighbours (apron included), so the
+  // shader's edge noise has a soft gradient to work with and boundaries do not follow triangle edges.
+  const KERNEL = [1, 2, 1];
+  const blurInto = (v: number, a: number, b: number) => {
+    for (let db = -1; db <= 1; db++)
+      for (let da = -1; da <= 1; da++) {
+        const slot = slotFor(gridMat[(b + 1 + db) * ap + a + 1 + da]);
+        (slot < 4 ? weights0 : weights1)[v * 4 + (slot % 4)] += (KERNEL[da + 1] * KERNEL[db + 1]) / 16;
+      }
+  };
+  for (let b = 0; b < per; b++) for (let a = 0; a < per; a++) blurInto(b * per + a, a, b);
+  edge.forEach((v, n) => {
+    const w = per * per + n;
+    for (let c = 0; c < 4; c++) {
+      weights0[w * 4 + c] = weights0[v * 4 + c];
+      weights1[w * 4 + c] = weights1[v * 4 + c];
+    }
+  });
   const underCache = new Map<number, [number, number, number]>();
   for (let v = 0; v < count; v++) {
-    let slot = slotOf.get(mats[v]);
-    if (slot === undefined) {
-      slot = nearest(mats[v]);
-      slotOf.set(mats[v], slot);
-    }
-    (slot < 4 ? weights0 : weights1)[v * 4 + (slot % 4)] = 1;
     let u = underCache.get(unders[v]);
     if (!u) underCache.set(unders[v], (u = rgb(unders[v])));
     under.set(u, v * 3);
   }
   return { positions: pos, index: Uint32Array.from(index), weights0, weights1, under, slots, surfaceCount };
+}
+
+/** Sideways push for material sampling, metres; axis 0 is x, 1 is z. */
+function warp(x: number, z: number, axis: number): number {
+  return (fbm2(x * WARP_SCALE, z * WARP_SCALE, 4241 + axis * 31, 3) - 0.5) * 2 * WARP;
 }

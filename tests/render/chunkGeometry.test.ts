@@ -20,7 +20,7 @@ describe('buildChunkData', () => {
     expect(d.under.length).toBe(verts * 3);
     expect(d.surfaceCount).toBe((per - 1) * (per - 1) * 6);
   });
-  it('gives every vertex exactly one slot', () => {
+  it('gives every vertex weights that sum to 1', () => {
     for (let v = 0; v < verts; v++) {
       let sum = 0;
       for (let c = 0; c < 4; c++) sum += d.weights0[v * 4 + c] + d.weights1[v * 4 + c];
@@ -54,11 +54,12 @@ describe('buildChunkData', () => {
       let sum = 0;
       for (let c = 0; c < 4; c++) {
         for (const w of [m.weights0[v * 4 + c], m.weights1[v * 4 + c]]) {
-          expect(w === 0 || w === 1).toBe(true);
+          expect(w).toBeGreaterThanOrEqual(0);
+          expect(w).toBeLessThanOrEqual(1);
           sum += w;
         }
       }
-      expect(sum).toBe(1);
+      expect(sum).toBeCloseTo(1, 6);
     }
   });
   it('keeps interior jitter within 0.2 of a cell in x and z', () => {
@@ -79,6 +80,33 @@ describe('buildChunkData', () => {
       const a1 = area(live[0], live[1], live[2]);
       expect(a0).not.toBe(0);
       expect(Math.sign(a1)).toBe(Math.sign(a0));
+    }
+  });
+  it('draws a straight material line as a wavy one', () => {
+    // The fake boundary is the straight line x = 100. Where along z does the dominant slot flip, row by row?
+    const c = buildChunkData(hf, sampler, 'storm', 0, 0, 1, 100);
+    const sandSlot = c.slots.indexOf(SAND);
+    const w = (v: number) => (sandSlot < 4 ? c.weights0[v * 4 + sandSlot] : c.weights1[v * 4 + sandSlot - 4]);
+    const flips = new Set<number>();
+    for (let b = 0; b < per; b++) {
+      let a = 0;
+      while (a < per - 1 && w(b * per + a) < 0.5) a++;
+      flips.add(a);
+    }
+    expect(flips.size).toBeGreaterThan(2);
+  });
+  it('gives both chunks the same material weights on a shared edge', () => {
+    const many = [REGOLITH, SAND, BASALT, SALT];
+    const pick = fake((x, z) => many[(Math.floor(x / 4) * 7 + Math.floor(z / 4) * 3) % many.length]);
+    const L = buildChunkData(hf, pick, 'moon', 0, 0, 1, 100), R = buildChunkData(hf, pick, 'moon', 1, 0, 1, 100);
+    const byMaterial = (c: typeof L, v: number) => {
+      const out = new Map<number, number>();
+      c.slots.forEach((m, i) => out.set(m, i < 4 ? c.weights0[v * 4 + i] : c.weights1[v * 4 + i - 4]));
+      return out;
+    };
+    for (let b = 0; b < per; b += 7) {
+      const l = byMaterial(L, b * per + per - 1), r = byMaterial(R, b * per);
+      for (const m of many) expect(l.get(m) ?? 0).toBeCloseTo(r.get(m) ?? 0, 6);
     }
   });
 });

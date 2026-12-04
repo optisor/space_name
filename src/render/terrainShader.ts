@@ -33,10 +33,12 @@ export const FRAGMENT_HEAD = /* glsl */ `
 uniform vec3 uSlotCol[8]; uniform float uSlotPat[8]; uniform float uSlotRelief[8];
 uniform float uTiny; uniform float uBump; uniform vec2 uWind;
 varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec3 vUnder;
-float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
+// Hash that stays precise at planet coordinates (thousands of metres): the first fract keeps the numbers small.
+float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 h22(vec2 p){ float n = h21(p); return vec2(n, h21(p+n+17.0)); }
 float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
-float fbm(vec2 p){ float s=0.0,a=0.5; for(int i=0;i<4;i++){ s+=a*vn(p); p=p*2.03+17.1; a*=0.5; } return s/0.9375; }
+// Each octave is rotated so value-noise contours do not line up with the axes.
+float fbm(vec2 p){ float s=0.0,a=0.5; mat2 r = mat2(1.6,1.2,-1.2,1.6); for(int i=0;i<4;i++){ s+=a*vn(p); p=r*p+17.1; a*=0.5; } return s/0.9375; }
 vec2 vor(vec2 p){ vec2 i=floor(p), f=fract(p); float d1=8.0,d2=8.0;
   for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 o=vec2(x,y); vec2 r=o+h22(i+o)*0.9-f; float d=dot(r,r); if(d<d1){ d2=d1; d1=d; } else if(d<d2) d2=d; }
   return vec2(sqrt(d1), sqrt(d2)-sqrt(d1)); }
@@ -55,12 +57,16 @@ export const FRAGMENT_COLOUR = /* glsl */ `
 float wts[8]; wts[0]=vW0.x; wts[1]=vW0.y; wts[2]=vW0.z; wts[3]=vW0.w; wts[4]=vW1.x; wts[5]=vW1.y; wts[6]=vW1.z; wts[7]=vW1.w;
 vec2 P = vWp.xz; float px = length(fwidth(P));
 float near = 1.0 - smoothstep(0.04, 0.25, px); float mid = 1.0 - smoothstep(0.3, 1.5, px);
-int m = 0; float best = -9.0;
+int m = 0, m2 = 0; float best = -9.0, best2 = -9.0;
 // Only materials present at this vertex compete; each gets its own noise so every boundary is ragged.
-for(int i=0;i<8;i++){ if(wts[i] < 0.001) continue; float fi = float(i);
-  float s = wts[i] + (fbm(P*0.22 + fi*7.31)-0.5)*0.7 + (vn(P*1.3 + fi*3.17)-0.5)*0.25; if(s>best){ best=s; m=i; } }
+for(int i=0;i<8;i++){ if(wts[i] < 0.001) continue; float fi = fract(dot(uSlotCol[i], vec3(91.7, 37.3, 17.9))) * 13.0; // seeded by the material's colour, not the slot number, so neighbouring chunks agree
+  float s = wts[i] + (fbm(P*0.22 + fi*7.31)-0.5)*0.6 + (fbm(P*0.7 + fi*5.11)-0.5)*0.4 + (vn(mat2(0.8,0.6,-0.6,0.8)*P*2.3 + fi*3.17)-0.5)*0.2; if(s>best){ best2=best; m2=m; best=s; m=i; } else if(s>best2){ best2=s; m2=i; } }
 vec3 col = vec3(0.5); float pat = 0.0; float relief = 1.0;
 for(int i=0;i<8;i++){ if(i==m){ col = uSlotCol[i]; pat = uSlotPat[i]; relief = uSlotRelief[i]; } }
+// Antialias the edge: within about a pixel of the boundary, blend half-way toward the runner-up's base colour.
+float gap = best - best2; float edgeMix = best2 > -8.0 && gap < 0.06 ? 0.5 * (1.0 - clamp(gap / max(min(fwidth(gap), 0.06), 1e-4), 0.0, 1.0)) : 0.0;
+vec3 col2 = col; for(int i=0;i<8;i++){ if(i==m2) col2 = uSlotCol[i]; }
+col = mix(col, col2, edgeMix);
 float bumpH = 0.0;
 if(pat < 0.5){ col = mix(col, vUnder, 0.18); col *= 0.88 + 0.24*fbm(P*0.7);
   vec2 v = vor(P*7.0); float peb = 1.0-smoothstep(0.05,0.16,v.x);
