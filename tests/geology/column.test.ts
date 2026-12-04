@@ -17,7 +17,7 @@ const ALLOWED_ORE: Record<number, number[]> = {
   3: [ORE_SOURCE.skarn, ORE_SOURCE.denseMetal, ORE_SOURCE.impact],
 };
 
-type Rule = 'air' | 'sediment' | 'cave' | 'ore' | 'oreRegolith' | 'oreHorizon' | 'gas' | 'gasIntrusion' | 'order';
+type Rule = 'air' | 'sediment' | 'cave' | 'ore' | 'oreRegolith' | 'oreHorizon' | 'oreBand' | 'gas' | 'gasIntrusion' | 'order';
 
 interface Report {
   /** First violation of each rule, or null. */
@@ -47,7 +47,7 @@ function survey(typeId: PlanetTypeId, seed: number, fresh = false): Report {
   const c = newColumn(g), info = newCellInfo();
   const { cell, nx, nz, ny, yTop } = g.grid;
   const r: Report = {
-    bad: { air: null, sediment: null, cave: null, ore: null, oreRegolith: null, oreHorizon: null, gas: null, gasIntrusion: null, order: null },
+    bad: { air: null, sediment: null, cave: null, ore: null, oreRegolith: null, oreHorizon: null, oreBand: null, gas: null, gasIntrusion: null, order: null },
     gas: 0, karst: 0, faultVein: 0, tier3: 0, impact: 0, horizon: 0, sum: [],
   };
   const fail = (rule: Rule, y: number) => {
@@ -99,6 +99,7 @@ function survey(typeId: PlanetTypeId, seed: number, fresh = false): Report {
           if (info.host === REGOLITH) fail('oreRegolith', y);
         }
         if (info.oreSource === ORE_SOURCE.horizon && info.layer !== g.oreLayer) fail('oreHorizon', y);
+        if (info.oreSource === ORE_SOURCE.horizon && info.layer === -1 && !(info.yr > (g.stack.length ? c.bounds[g.stack.length - 1] : g.datum) - G.basementOreBand)) fail('oreBand', y);
 
         // Gas.
         if (m === GAS) {
@@ -151,8 +152,8 @@ describe('evalCell', () => {
     expectRules(['cave'], [['storm', 1], ['storm', 2], ['giant', 3], ['moon', 4]]);
   });
 
-  it('forms ore only where real ore forms, never in regolith, and horizon ore only in the ore layer', () => {
-    expectRules(['ore', 'oreRegolith', 'oreHorizon'], [['storm', 1], ['giant', 2], ['moon', 3], ['asteroid', 4]]);
+  it('forms ore only where real ore forms, never in regolith, and horizon ore only in the ore layer (in the basement, only in a band under the stack)', () => {
+    expectRules(['ore', 'oreRegolith', 'oreHorizon', 'oreBand'], [['storm', 1], ['giant', 2], ['moon', 3], ['asteroid', 4]]);
   });
 
   it('traps gas only in porous rock directly under a cap rock, away from faults and intrusions', () => {
@@ -173,6 +174,7 @@ describe('evalCell', () => {
     expect(total('giant', [1, 2, 3], (r) => r.tier3)).toBeGreaterThan(0);
     expect(total('moon', [1, 2, 3], (r) => r.impact)).toBeGreaterThan(0);
     expect(total('asteroid', [1, 2], (r) => r.horizon)).toBeGreaterThan(0);
+    expect(total('moon', [1, 2, 3], (r) => r.horizon)).toBeGreaterThan(0);
   });
 
   it('gives the same answer every time', () => {

@@ -14,7 +14,7 @@ npm run build    # type-check and production build
 
 ## Planets
 
-Each planet is a 4 × 4 km world generated from a seed, with a 500 m deep underground of real geology. It is stored as one blob, a gzipped `.planet` file of about 10 to 45 MB, which holds:
+Each planet is a 4 × 4 km world generated from a seed, with a 500 m deep underground of real geology. It is stored as one blob, a gzipped `.planet` file of about 9 to 15 MB, which holds:
 
 - the height grid
 - the geology: layers, faults, intrusions, buried craters

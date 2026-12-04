@@ -244,4 +244,4 @@ In the browser: a headless Chrome run of the viewer on real blobs, opening each 
 - Unpacking one tile: under 30 ms.
 - Building and meshing one 32 m chunk: under 25 ms in the worker; rebuilding after a dig (reusing the chunk's sampled grid): under 10 ms.
 - Memory: under 200 MB for the planet data, tile cache and chunks together.
-- Measured (generator version 2, tiles built on 11 worker threads): moon 1001: 20 s, 35 MB; storm 1002: 14 s, 15 MB; asteroid 1003: 24 s, 42 MB; giant 1004: 17 s, 9 MB. One tile unpacks in about 3 ms. Built on one thread, storm 1002 took 78 s.
+- Measured (generator version 2, tiles built on 11 worker threads): moon 1001: 7 s, 9 MB; storm 1002: 14 s, 15 MB; asteroid 1003: 7 s, 9 MB; giant 1004: 17 s, 9 MB. One tile unpacks in about 3 ms. Built on one thread, storm 1002 took 78 s.

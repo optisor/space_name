@@ -12,6 +12,7 @@ export const TUNING = {
   geology: {
     cell: 4,                // m, size of one voxel cell
     depth: 500,             // m below the lowest surface point
+    basementOreBand: 30,    // m below the bottom of the layer stack holding basement-hosted layered ore
     tile: 64,               // columns per tile side
     weathered: 6,           // m below the surface marked weathered
     faultDamage: 8,         // m either side of a fault marked fractured

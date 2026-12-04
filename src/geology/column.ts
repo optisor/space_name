@@ -152,7 +152,8 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   // Ore, where real ore forms.
   let ore = 0, source: number = ORE_SOURCE.none;
   if (!inRegolith) {
-    if (layer === g.oreLayer) {
+    const basementTop = g.stack.length ? c.bounds[g.stack.length - 1] : g.datum;
+    if (layer === g.oreLayer && (layer >= 0 || yr > basementTop - G.basementOreBand)) {
       const grade = (c.horizon - 0.55) * 60 + (valueNoise3(x / 12, y / 6, z / 12, g.seed + 611) - 0.5) * 12;
       if (grade >= 1) {
         ore = packOre(1, grade);
