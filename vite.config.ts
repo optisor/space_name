@@ -1,9 +1,19 @@
-import { defineConfig } from 'vitest/config';
+import { resolve } from 'node:path';
+import { defineConfig } from 'vite';
+import { devBlobPlugin } from './src/store/devBlobPlugin';
 
 export default defineConfig({
+  plugins: [devBlobPlugin()],
   worker: { format: 'es' },
-  test: {
-    environment: 'node',
-    include: ['tests/**/*.test.ts'],
+  build: {
+    rollupOptions: {
+      input: {
+        game: resolve(__dirname, 'index.html'),
+        viewer: resolve(__dirname, 'viewer.html'),
+      },
+    },
+  },
+  server: {
+    watch: { ignored: ['**/planets/**'] },
   },
 });
