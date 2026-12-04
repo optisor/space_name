@@ -6,8 +6,11 @@ import { lookOf } from './presets';
 import type { SurfaceSample, SurfaceSampler } from './surfaceSampler';
 
 export const MAX_SLOTS = 8;
-/** Interior vertices move up to this fraction of a cell, so the triangle grid does not show. */
-const JITTER = 0.3;
+/**
+ * Interior vertices move up to this fraction of a cell in x and z, so the triangle grid does not show.
+ * At 0.2 no grid triangle can invert in plan view: the jitter cannot cross a triangle's sign, so normals keep their direction.
+ */
+const JITTER = 0.2;
 
 export interface ChunkData {
   positions: Float32Array;

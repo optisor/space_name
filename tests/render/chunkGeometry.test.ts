@@ -50,5 +50,35 @@ describe('buildChunkData', () => {
     const many = [REGOLITH, SAND, BASALT, SALT, SANDSTONE, SHALE, LIMESTONE, SILTSTONE, GRANITE, BRECCIA];
     const m = buildChunkData(hf, fake((x, z) => many[Math.floor((x + z * 3) / 7) % many.length]), 'moon', 0, 0, 1, 100);
     expect(m.slots.length).toBe(MAX_SLOTS);
+    for (let v = 0; v < m.positions.length / 3; v++) {
+      let sum = 0;
+      for (let c = 0; c < 4; c++) {
+        for (const w of [m.weights0[v * 4 + c], m.weights1[v * 4 + c]]) {
+          expect(w === 0 || w === 1).toBe(true);
+          sum += w;
+        }
+      }
+      expect(sum).toBe(1);
+    }
+  });
+  it('keeps interior jitter within 0.2 of a cell in x and z', () => {
+    for (let b = 1; b < per - 1; b++)
+      for (let a = 1; a < per - 1; a++) {
+        const v = b * per + a;
+        expect(Math.abs(d.positions[v * 3] - a * 2)).toBeLessThanOrEqual(0.2 * 2 + 1e-9);
+        expect(Math.abs(d.positions[v * 3 + 2] - b * 2)).toBeLessThanOrEqual(0.2 * 2 + 1e-9);
+      }
+  });
+  it('never folds a surface triangle in plan view', () => {
+    const area = (p: number[], q: number[], r: number[]) => (q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1]);
+    for (let t = 0; t < d.surfaceCount; t += 3) {
+      const ids = [d.index[t], d.index[t + 1], d.index[t + 2]];
+      const grid = ids.map((v) => [(v % per) * 2, Math.floor(v / per) * 2]);
+      const live = ids.map((v) => [d.positions[v * 3], d.positions[v * 3 + 2]]);
+      const a0 = area(grid[0], grid[1], grid[2]);
+      const a1 = area(live[0], live[1], live[2]);
+      expect(a0).not.toBe(0);
+      expect(Math.sign(a1)).toBe(Math.sign(a0));
+    }
   });
 });
