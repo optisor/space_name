@@ -32,9 +32,10 @@ export function makeIntrusions(
     const top = surfaceMin - (40 + r() * 200);
     list.push({ kind: 'pluton', x: size * (0.15 + 0.7 * r()), y: top - ry, z: size * (0.15 + 0.7 * r()), rx, ry, rz, mafic: r() < 0.5, seed: seed + 2000 + i });
   }
+  const plutonCount = list.length;
   const dikes = Math.round(p.volcanism * 5);
   for (let i = 0; i < dikes; i++) {
-    const anchor = list.length ? list[i % list.length] : { x: size * r(), z: size * r() };
+    const anchor = plutonCount ? list[i % plutonCount] : { x: size * r(), z: size * r() };
     list.push({
       kind: 'dike', x: anchor.x + (r() - 0.5) * 200, z: anchor.z + (r() - 0.5) * 200, angle: r() * Math.PI,
       half: 2 + r() * 4, length: 200 + r() * 500, top: surfaceMax - r() * 150, bottom: bottomY, seed: seed + 3000 + i,
@@ -67,9 +68,13 @@ export function intrusionAt(list: Intrusion[], x: number, y: number, z: number, 
       const c = Math.cos(it.angle), s = Math.sin(it.angle);
       const u = (x - it.x) * c + (z - it.z) * s;
       const v = -(x - it.x) * s + (z - it.z) * c;
-      d = Math.abs(u) <= it.length / 2 && y <= it.top && y >= it.bottom ? Math.abs(v) - it.half : Infinity;
+      const du = Math.abs(u) - it.length / 2, dv = Math.abs(v) - it.half;
+      const dy = Math.max(y - it.top, it.bottom - y);
+      d = Math.hypot(Math.max(du, 0), Math.max(dv, 0), Math.max(dy, 0)) + Math.min(Math.max(du, dv, dy), 0);
     } else {
-      d = Math.hypot(x - it.x, z - it.z) <= it.radius ? Math.abs(yr - bounds[it.layer]) - it.half : Infinity;
+      const dr = Math.hypot(x - it.x, z - it.z) - it.radius;
+      const dh = Math.abs(yr - bounds[it.layer]) - it.half;
+      d = Math.hypot(Math.max(dr, 0), Math.max(dh, 0)) + Math.min(Math.max(dr, dh), 0);
     }
     if (d < 0 && out.inside < 0) out.inside = i;
     if (d < out.dist) {
