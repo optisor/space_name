@@ -31,7 +31,8 @@ describe('generation with landforms', () => {
   it('fills a built landform with its own material above the base surface', () => {
     const p = parts(), g = p.geology, c = newColumn(g), info = newCellInfo();
     prepareColumn(g, p.heights, 552, 522, c);
-    expect(c.fill).toBe(BASALT);
+    expect(c.bandCount).toBe(1);
+    expect(c.bands[0].fill).toBe(BASALT);
     expect(c.surface).toBeGreaterThan(c.base + 4);
     evalCell(g, c, c.surface - 1, info);
     expect(info.material).toBe(BASALT);
@@ -43,7 +44,7 @@ describe('generation with landforms', () => {
   it('runs cell hooks: the pipe through the cone is intrusion rock', () => {
     const p = parts(), g = p.geology, c = newColumn(g), info = newCellInfo();
     prepareColumn(g, p.heights, 514, 514, c);
-    expect(c.hooks.length).toBe(1);
+    expect(c.hookCount).toBe(1);
     evalCell(g, c, c.surface - 2, info);
     expect(info.material).toBe(INTRUSION);
   });
@@ -62,7 +63,7 @@ describe('generation with landforms', () => {
     const p = parts(), g = p.geology, c = newColumn(g), info = newCellInfo();
     prepareColumn(g, p.heights, 768, 768, c);
     expect(c.surface).toBeLessThan(c.base - 8);
-    expect(c.fill).toBe(0);
+    expect(c.bandCount).toBe(0);
     evalCell(g, c, c.surface - 6, info);
     expect(info.layer).not.toBe(BUILT_LAYER);
   });

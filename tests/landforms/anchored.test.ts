@@ -29,9 +29,15 @@ describe('crystal spires', () => {
     expect(peak.h).toBeGreaterThan(l.size * 0.3);
     expect(spires.fill!(l, peak.x, peak.z)).toBe(BASALT);
     const out = newCellInfo();
-    spires.cell!(l, peak.x, 5, peak.z, col(0, peak.h), out);
+    const band = { landform: l, fill: BASALT, top: peak.h, bottom: 0 };
+    spires.cell!(l, peak.x, 5, peak.z, col(0, peak.h), out, band);
     expect(oreTier(out.ore)).toBe(3);
     expect(out.oreSource).toBe(ORE_SOURCE.spire);
+    // Nothing below the spire's own band, nor where it has none.
+    const below = newCellInfo();
+    spires.cell!(l, peak.x, -1, peak.z, col(0, peak.h), below, band);
+    spires.cell!(l, peak.x, 5, peak.z, col(0, peak.h), below, null);
+    expect(below.oreSource).toBe(ORE_SOURCE.none);
   });
 
   it('are absent without rare ore near the surface', () => {

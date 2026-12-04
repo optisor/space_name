@@ -1,5 +1,5 @@
 import type { PlanetType } from '../data/planetTypes';
-import type { CellInfo, ColumnContext } from '../geology/column';
+import type { Band, CellInfo, ColumnContext } from '../geology/column';
 import type { GeologyMeta } from '../geology/model';
 import type { HeightField } from '../planetgen/heightField';
 import type { Anchors } from './anchors';
@@ -58,10 +58,16 @@ export interface LandformModule {
   height(l: Landform, x: number, z: number, h: number): number;
   /** Raised landforms that bend the layers: metres the layers are lifted at (x, z), equal to the height it adds. */
   uplift?(l: Landform, x: number, z: number): number;
-  /** Built landforms: material between the base and final surface at (x, z), or 0 for none here. */
+  /**
+   * Built landforms: their material at (x, z), or 0 for none here. It fills only the landform's own band, as thick as
+   * the height it adds (times the planet's landform scale), less whatever later landforms cut away.
+   */
   fill?(l: Landform, x: number, z: number): number;
-  /** Edits a solid cell after the geology has decided it: throats, shafts, ore in spires. Plan 2 adds arches here. */
-  cell?(l: Landform, x: number, y: number, z: number, c: ColumnContext, out: CellInfo): void;
+  /**
+   * Edits a solid cell after the geology has decided it: throats, shafts, ore in spires. Plan 2 adds arches here.
+   * `band` is this landform's own band of fill in the column, or null when it has none.
+   */
+  cell?(l: Landform, x: number, y: number, z: number, c: ColumnContext, out: CellInfo, band?: Band | null): void;
   /** True where no landing pad may go. */
   noPads?(l: Landform, x: number, z: number): boolean;
   /** True where a point counts as being on this landform, for labels in the viewer. */

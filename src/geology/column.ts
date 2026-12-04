@@ -1,7 +1,7 @@
 import { PLANET_TYPES } from '../data/planetTypes';
 import { TUNING as T } from '../data/tuning';
 import { landformModule, landformsNear } from '../landforms';
-import type { Landform } from '../landforms/types';
+import type { Landform, LandformModule } from '../landforms/types';
 import type { HeightField } from '../planetgen/heightField';
 import { terrainHeight } from '../planetgen/terrain';
 import { fbm2, valueNoise3 } from '../world/noise';
@@ -33,10 +33,12 @@ export interface ColumnContext {
   /** Metres raised landforms lift the layers at the surface, and the depth over which the lift fades out. */
   lift: number;
   liftDepth: number;
-  /** Material of a built landform between the base and final surface, or 0. */
-  fill: number;
-  /** Landforms here that edit cells. */
-  hooks: Landform[];
+  /** Built landforms here, top first, each holding its own band of material; `bandCount` of them are in use. */
+  bands: Band[];
+  bandCount: number;
+  /** Landforms here that edit cells, with their modules; `hookCount` of them are in use. */
+  hooks: Hook[];
+  hookCount: number;
   fold: number;
   /** Restored height of the bottom of each layer. */
   bounds: Float64Array;
@@ -51,6 +53,24 @@ export interface ColumnContext {
   horizon: number;
   /** capOk[i]: layer i is porous with a cap rock at least two cells thick directly above it here. */
   capOk: boolean[];
+}
+
+/**
+ * One built landform's own material in a column, from `top` down to (not including) `bottom`, in metres of height.
+ * The bands sit one under the next from the surface down: the last landform laid is on top.
+ */
+export interface Band {
+  landform: Landform;
+  fill: number;
+  top: number;
+  bottom: number;
+}
+
+export interface Hook {
+  landform: Landform;
+  module: LandformModule;
+  /** The landform's own band here, or null when it has none (not built, or worn away). */
+  band: Band | null;
 }
 
 export interface CellInfo {
@@ -71,7 +91,7 @@ export interface CellInfo {
 
 export function newColumn(g: GeologyMeta): ColumnContext {
   return {
-    x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, fill: 0, hooks: [], fold: 0, bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
+    x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, bands: [], bandCount: 0, hooks: [], hookCount: 0, fold: 0, bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
     channel: false, tube: false, horizon: 0, capOk: new Array<boolean>(g.stack.length).fill(false),
   };
 }
@@ -88,22 +108,61 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
   c.base = terrainHeight(g.seed, PLANET_TYPES[g.typeId], x, z);
   c.lift = 0;
   c.liftDepth = 0;
-  c.fill = 0;
-  c.hooks.length = 0;
+  c.hookCount = 0;
+  // Replays the landforms' height changes here, the way applyLandforms does, to stack the built ones' bands:
+  // each built landform adds its own height in its material, and anything that lowers the ground wears bands
+  // away from the top. Thicknesses are kept bottom first in `thick` while the stack is built.
+  const scale = g.landformScale;
+  let h = c.base, n = 0;
   for (const l of landformsNear(g, x, z)) {
     const m = landformModule(l.id);
     if (m.uplift) {
-      const u = m.uplift(l, x, z) * g.landformScale;
+      const u = m.uplift(l, x, z) * scale;
       if (u !== 0) {
         c.lift += u;
         c.liftDepth = Math.max(c.liftDepth, l.radius);
       }
     }
-    if (m.fill) {
-      const f = m.fill(l, x, z);
-      if (f) c.fill = f;
+    if (m.cell) {
+      const k = c.hooks[c.hookCount] ?? (c.hooks[c.hookCount] = { landform: l, module: m, band: null });
+      k.landform = l;
+      k.module = m;
+      k.band = null;
+      c.hookCount++;
     }
-    if (m.cell) c.hooks.push(l);
+    if (Math.abs(x - l.x) > l.radius || Math.abs(z - l.z) > l.radius) continue;
+    const next = m.height(l, x, z, h), dh = (next - h) * scale;
+    h = next;
+    const f = dh > 0 && m.fill ? m.fill(l, x, z) : 0;
+    if (f) {
+      const b = c.bands[n] ?? (c.bands[n] = { landform: l, fill: 0, top: 0, bottom: 0 });
+      b.landform = l;
+      b.fill = f;
+      thick[n++] = dh;
+    } else if (dh < 0) {
+      for (let e = -dh; n > 0 && e > 0; ) {
+        if (thick[n - 1] > e) {
+          thick[n - 1] -= e;
+          e = 0;
+        } else e -= thick[--n];
+      }
+    }
+  }
+  // Top first, hung from the final surface.
+  for (let i = 0, j = n - 1; i < j; i++, j--) {
+    [c.bands[i], c.bands[j]] = [c.bands[j], c.bands[i]];
+    [thick[i], thick[j]] = [thick[j], thick[i]];
+  }
+  let top = c.surface;
+  for (let i = 0; i < n; i++) {
+    const b = c.bands[i];
+    b.top = top;
+    b.bottom = top -= thick[i];
+  }
+  c.bandCount = n;
+  for (let i = 0; i < c.hookCount; i++) {
+    const k = c.hooks[i];
+    for (let j = 0; j < n; j++) if (c.bands[j].landform === k.landform) k.band = c.bands[j];
   }
   c.fold = foldAt(p, g.seed, x, z);
   columnBoundaries(g.stack, g.datum, x, z, c.bounds);
@@ -123,6 +182,9 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
     c.capOk[i] = ok;
   }
 }
+
+/** Scratch for prepareColumn: band thicknesses, bottom first. */
+const thick: number[] = [];
 
 const liquid = (water: WaterHistory, depth: number) => (water === 'frozen' ? ICE : depth > G.brineDepth ? BRINE : WATER);
 
@@ -172,12 +234,15 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
     if (mat === LIMESTONE) mat = ALTERED;
   }
 
-  // Built landforms: their own material between the base and the final surface.
-  const built = c.fill !== 0 && y > c.base;
-  if (built) {
-    mat = c.fill;
-    layer = BUILT_LAYER;
-  }
+  // Built landforms: each one's own material in its own band under the surface.
+  let built = false;
+  for (let i = 0; i < c.bandCount; i++)
+    if (y > c.bands[i].bottom) {
+      mat = c.bands[i].fill;
+      layer = BUILT_LAYER;
+      built = true;
+      break;
+    }
 
   // Faults.
   nearestFault(g.faults, x, y, z, fault);
@@ -292,7 +357,10 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   out.flags = flags;
   out.cave = cave;
   out.oreSource = source;
-  for (let i = 0; i < c.hooks.length; i++) landformModule(c.hooks[i].id).cell!(c.hooks[i], x, y, z, c, out);
+  for (let i = 0; i < c.hookCount; i++) {
+    const k = c.hooks[i];
+    k.module.cell!(k.landform, x, y, z, c, out, k.band);
+  }
   return out;
 }
 

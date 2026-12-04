@@ -41,8 +41,9 @@ export const spires: LandformModule = {
   },
   height: (l, x, z, h) => h + needle(l, x, z),
   fill: (l, x, z) => (needle(l, x, z) > 0.05 ? l.data[0] : 0),
-  cell(l, x, y, z, c, out) {
-    if (y > c.base && needle(l, x, z) > 0.05) {
+  cell(_l, _x, y, _z, _c, out, band) {
+    // Only the spire itself, never the ground or other landforms under it.
+    if (band && y > band.bottom && y <= band.top) {
       out.ore = packOre(3, 12);
       out.oreSource = ORE_SOURCE.spire;
     }
