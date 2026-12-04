@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { REGOLITH } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
 import type { HeightField } from '../planetgen/heightField';
 import { AtmosphereRig } from '../render/atmosphere';
@@ -163,6 +164,7 @@ export class View3D {
     this.pitch = -0.4;
     this.updateLod(Infinity);
     this.applyMode(true);
+    this.prewarm();
     this.bindInput(r.domElement);
     this.resize();
     this.running = true;
@@ -176,6 +178,49 @@ export class View3D {
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+  }
+
+  /** Stand-in materials that keep the see-through shader variants compiled; freed in close. */
+  private warm: THREE.Material[] = [];
+
+  /**
+   * Compiles the see-through (ghost and underground) shader variants in the background. Compiled on first use
+   * instead, they froze the view for seconds on Windows the first time the camera went under the ground.
+   */
+  private prewarm(): void {
+    const r = this.renderer, p = this.planet;
+    if (!r || !p) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+    g.setAttribute('aW0', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4));
+    g.setAttribute('aW1', new THREE.BufferAttribute(new Float32Array(12), 4));
+    g.setAttribute('aUnder', new THREE.BufferAttribute(new Float32Array(9), 3));
+    g.setIndex([0, 1, 2]);
+    const slots = [REGOLITH]; // any material: the slot uniforms do not change the compiled program
+    const terrain = (under: boolean) => {
+      const m = createTerrainMaterial(this.world, slots, p.meta.typeId);
+      m.transparent = true;
+      m.depthWrite = false;
+      m.opacity = under ? 0.16 : 0.4;
+      m.side = under ? THREE.DoubleSide : THREE.FrontSide;
+      this.warm.push(m);
+      const mesh = new THREE.Mesh(g, m);
+      mesh.receiveShadow = true;
+      return mesh;
+    };
+    const fog = this.scene.fog;
+    const compile = (fogNow: THREE.Scene['fog'], meshes: THREE.Object3D[]) => {
+      const stand = new THREE.Scene();
+      stand.add(...meshes);
+      this.scene.fog = fogNow;
+      r.compileAsync(stand, this.camera, this.scene).catch(() => undefined);
+    };
+    const underMeshes: THREE.Object3D[] = [terrain(true)];
+    if (this.ore) underMeshes.push(new THREE.InstancedMesh(g, this.ore.material, 1));
+    compile(this.underFog, underMeshes);
+    compile(this.rigFog, [terrain(false)]);
+    this.scene.fog = fog;
   }
 
   setGhost(on: boolean): void {
@@ -200,6 +245,8 @@ export class View3D {
     this.curveDepth?.dispose();
     this.curveDepth = null;
     this.skirtMat.dispose();
+    for (const m of this.warm) m.dispose();
+    this.warm = [];
     this.scene.background = null;
     this.scene.fog = null;
     this.scene.traverse((o) => {
