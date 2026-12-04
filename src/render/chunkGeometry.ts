@@ -21,6 +21,12 @@ const WARP_SCALE = 1 / 14;
 
 export interface ChunkData {
   positions: Float32Array;
+  /**
+   * Unit normals, three floats per vertex, from the height field's slope at each vertex's own (x, z). Computed from the
+   * field rather than from triangles, so neighbouring chunks agree on a shared edge and skirts do not bend edge normals.
+   * Skirt vertices copy their edge vertex.
+   */
+  normals: Float32Array;
   index: Uint32Array;
   /** Slot weights, blurred over neighbouring vertices and summing to 1: slots 0–3 and 4–7, four floats per vertex each. */
   weights0: Float32Array;
@@ -38,6 +44,7 @@ export function buildChunkData(heights: HeightField, sampler: SurfaceSampler, ty
   const last = heights.size / s / chunk - 1;
   const { min } = heights.minMax();
   const pos = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
   const mats = new Int32Array(count);
   const unders = new Int32Array(count);
   const sample: SurfaceSample = { material: 0, under: 0 };
@@ -53,6 +60,12 @@ export function buildChunkData(heights: HeightField, sampler: SurfaceSampler, ty
       pos[v * 3] = x;
       pos[v * 3 + 1] = y;
       pos[v * 3 + 2] = z;
+      const e = step * s, hx = (heights.height(x + e, z) - heights.height(x - e, z)) / (2 * e);
+      const hz = (heights.height(x, z + e) - heights.height(x, z - e)) / (2 * e);
+      const len = Math.hypot(hx, 1, hz);
+      normals[v * 3] = -hx / len;
+      normals[v * 3 + 1] = 1 / len;
+      normals[v * 3 + 2] = -hz / len;
     }
   // Materials on the vertex grid plus a one-vertex apron outside the chunk, so the blur below sees the same
   // neighbours on both sides of a chunk edge and neighbouring chunks agree there.
@@ -90,6 +103,7 @@ export function buildChunkData(heights: HeightField, sampler: SurfaceSampler, ty
     pos[w * 3] = pos[v * 3];
     pos[w * 3 + 1] = border ? Math.min(y - drop, min - 0.3) : y - drop;
     pos[w * 3 + 2] = pos[v * 3 + 2];
+    normals.copyWithin(w * 3, v * 3, v * 3 + 3);
     mats[w] = mats[v];
     unders[w] = unders[v];
   });
@@ -151,7 +165,7 @@ export function buildChunkData(heights: HeightField, sampler: SurfaceSampler, ty
     if (!u) underCache.set(unders[v], (u = rgb(unders[v])));
     under.set(u, v * 3);
   }
-  return { positions: pos, index: Uint32Array.from(index), weights0, weights1, under, slots, surfaceCount };
+  return { positions: pos, normals, index: Uint32Array.from(index), weights0, weights1, under, slots, surfaceCount };
 }
 
 /** Sideways push for material sampling, metres; axis 0 is x, 1 is z. */

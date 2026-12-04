@@ -51,6 +51,11 @@ describe('terrain material', () => {
     expect(out.split('uniform vec3 uEye').length - 1).toBe(1);
     expect(out.split('uniform float uCurve').length - 1).toBe(1);
   });
+  it('curveVertex drops in world space and keeps instancing', () => {
+    const out = curveVertex(THREE.ShaderLib.standard.vertexShader);
+    expect(out).toContain('viewMatrix * wp');
+    expect(out).toContain('instanceMatrix');
+  });
   it('curveVertex also works on the depth shader used for shadows', () => {
     const out = curveVertex(THREE.ShaderLib.depth.vertexShader);
     expect(out).toContain('instanceMatrix * mvPosition');

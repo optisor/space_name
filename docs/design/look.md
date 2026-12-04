@@ -103,10 +103,10 @@ Rocks are instanced low-poly meshes: four irregular shapes per planet type, buil
 | Moon | 0.6 | Fresh crater rims up to +60; steep slopes +8 |
 | Storm world | 22 | Below cliffs +60; almost none on sand and salt |
 | Giant | 25 | Lava flows +70; below cliffs +60 |
-| Ice moon | 0.3 | Ice plates at chaos edges +40 |
+| Ice moon | 0.3 | Fresh crater rims +8; below steep slopes +10; ice plates in chaos fields +40 |
 | Asteroid | 260 | Larger rocks allowed, up to 14 m |
 
-Rocks are drawn within 300 m of the camera at High quality and 150 m at Low. The smallest rock drawn as a mesh is 0.5 m at High and 0.8 m at Low, which keeps rubble worlds to a sane triangle count. Beyond that, the gravel pattern stands in for them. Rocks cast and receive shadows. The full boulder fields of project 2 will feed this same system.
+Rocks are drawn within 300 m of the camera at High quality and 150 m at Low, measured to the nearest point of each chunk. Rocks follow distance, not the chunk's detail level. The smallest rock drawn as a mesh is 0.5 m at High and 0.8 m at Low, which keeps rubble worlds to a sane triangle count. Beyond that, the gravel pattern stands in for them. Rocks cast and receive shadows. The full boulder fields of project 2 will feed this same system.
 
 ## 6. Light and sky
 
@@ -155,6 +155,13 @@ Two stalls showed up only on a real Windows GPU, because D3D compiles shaders sl
 
 - The terrain shader took about 20 s to compile. Loops over the eight slots and separate noise calls in every pattern are now unrolled or shared, and it compiles in about 2 s.
 - The first dive under the ground froze for about 3 s while the see-through variants compiled. The view now compiles them in the background as it opens.
+
+### Implementation notes
+
+- Materials are sampled at a point warped by up to 3.5 m of noise and blurred over neighbouring vertices, so edges are wavy. A drill exactly on a boundary can therefore find the neighbouring material within a few metres.
+- Interior vertices are jittered by up to 0.2 of a cell.
+- The ice moon also has rocks on fresh crater rims (8) and below steep slopes (10).
+- Ice plates are densest inside chaos fields and fade over the outer 15% of their radius. The spec says "at chaos edges"; this is the implemented behaviour.
 
 ## 9. Research notes
 

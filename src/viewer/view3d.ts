@@ -4,7 +4,7 @@ import type { PlanetData } from '../planetgen/generate';
 import type { HeightField } from '../planetgen/heightField';
 import { AtmosphereRig } from '../render/atmosphere';
 import { buildChunkData } from '../render/chunkGeometry';
-import { WORLD_LOOKS } from '../render/presets';
+import { lookOf, WORLD_LOOKS } from '../render/presets';
 import { loadQuality, QUALITY, saveQuality, type Quality } from '../render/quality';
 import { buildRockMeshes, createRockKit, scatterRocks, type RockKit, type SiteFn } from '../render/rocks';
 import { SurfaceSampler, type SurfaceSample } from '../render/surfaceSampler';
@@ -75,6 +75,10 @@ export class View3D {
   private rigFog: THREE.Scene["fog"] = null;
   private underFog = new THREE.Fog(0x000000, 15, 220);
   private hemiNormal = 1;
+  private hemiSky = new THREE.Color();
+  private hemiGround = new THREE.Color();
+  private readonly hemiUnderSky = new THREE.Color(0xffffff);
+  private readonly hemiUnderGround = new THREE.Color(0x888888);
   private see = false;
   private readonly fwd = new THREE.Vector3();
   private readonly rightV = new THREE.Vector3();
@@ -130,7 +134,9 @@ export class View3D {
     this.rig = new AtmosphereRig(this.scene, look.atmosphere, q);
     this.rigFog = this.scene.fog;
     this.hemiNormal = this.rig.hemi.intensity;
-    this.skirtMat.color.set(type.surface[0]);
+    this.hemiSky.copy(this.rig.hemi.color);
+    this.hemiGround.copy(this.rig.hemi.groundColor);
+    this.skirtMat.color.set(lookOf(REGOLITH, type.id).color);
     this.skirtMat.onBeforeCompile = () => {};
     this.skirtMat.customProgramCacheKey = () => 'skirt-flat';
     if (this.world.uCurve.value > 0) this.curve(this.skirtMat, 'skirt-curve');
@@ -143,7 +149,7 @@ export class View3D {
     // Plain around the survey area, matching the height field's flat surroundings.
     const plain = (this.plain = new THREE.Mesh(
       new THREE.PlaneGeometry(f.size + 16000, f.size + 16000),
-      new THREE.MeshLambertMaterial({ color: type.surface[0] }),
+      new THREE.MeshLambertMaterial({ color: lookOf(REGOLITH, type.id).color }),
     ));
     plain.rotation.x = -Math.PI / 2;
     plain.position.set(f.size / 2, min - 0.3, f.size / 2);
@@ -182,6 +188,8 @@ export class View3D {
 
   /** Stand-in materials that keep the see-through shader variants compiled; freed in close. */
   private warm: THREE.Material[] = [];
+  private warmGeo: THREE.BufferGeometry | null = null;
+  private warmOre: THREE.InstancedMesh | null = null;
 
   /**
    * Compiles the see-through (ghost and underground) shader variants in the background. Compiled on first use
@@ -190,7 +198,7 @@ export class View3D {
   private prewarm(): void {
     const r = this.renderer, p = this.planet;
     if (!r || !p) return;
-    const g = new THREE.BufferGeometry();
+    const g = (this.warmGeo = new THREE.BufferGeometry());
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
     g.setAttribute('aW0', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4));
@@ -217,7 +225,7 @@ export class View3D {
       r.compileAsync(stand, this.camera, this.scene).catch(() => undefined);
     };
     const underMeshes: THREE.Object3D[] = [terrain(true)];
-    if (this.ore) underMeshes.push(new THREE.InstancedMesh(g, this.ore.material, 1));
+    if (this.ore) underMeshes.push((this.warmOre = new THREE.InstancedMesh(g, this.ore.material, 1)));
     compile(this.underFog, underMeshes);
     compile(this.rigFog, [terrain(false)]);
     this.scene.fog = fog;
@@ -247,6 +255,10 @@ export class View3D {
     this.skirtMat.dispose();
     for (const m of this.warm) m.dispose();
     this.warm = [];
+    this.warmOre?.dispose();
+    this.warmOre = null;
+    this.warmGeo?.dispose();
+    this.warmGeo = null;
     this.scene.background = null;
     this.scene.fog = null;
     this.scene.traverse((o) => {
@@ -276,13 +288,13 @@ export class View3D {
     const d = buildChunkData(p.heights, this.sampler, typeId, c.ci, c.ck, step, CHUNK);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(d.positions, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(d.normals, 3));
     g.setAttribute('aW0', new THREE.BufferAttribute(d.weights0, 4));
     g.setAttribute('aW1', new THREE.BufferAttribute(d.weights1, 4));
     g.setAttribute('aUnder', new THREE.BufferAttribute(d.under, 3));
     g.setIndex(new THREE.BufferAttribute(d.index, 1));
     g.addGroup(0, d.surfaceCount, 0);
     g.addGroup(d.surfaceCount, d.index.length - d.surfaceCount, 1);
-    g.computeVertexNormals();
     g.computeBoundingSphere();
     const mat = createTerrainMaterial(this.world, d.slots, typeId);
     this.styleTerrain(mat);
@@ -327,11 +339,12 @@ export class View3D {
     const q = QUALITY[this.quality];
     const cam = this.camera.position;
     const span = CHUNK * p.heights.spacing;
-    const reach = q.rockRange + span * 0.71;
     let budget = this.rockBudget;
     this.rockBudget = 2;
     for (const c of this.chunks) {
-      const near = Math.hypot(cam.x - (c.ci + 0.5) * span, cam.z - (c.ck + 0.5) * span) < reach;
+      const nx = Math.max(c.ci * span, Math.min((c.ci + 1) * span, cam.x));
+      const nz = Math.max(c.ck * span, Math.min((c.ck + 1) * span, cam.z));
+      const near = Math.hypot(cam.x - nx, cam.z - nz) <= q.rockRange;
       if (!near) {
         if (c.rocks.length) this.freeRocks(c);
         continue;
@@ -461,7 +474,10 @@ export class View3D {
       this.scene.fog = this.rigFog;
     }
     this.lamp.intensity = under ? 40 : 0;
-    this.rig!.hemi.intensity = under ? 1.6 : this.hemiNormal;
+    const hemi = this.rig!.hemi;
+    hemi.intensity = under ? 1.6 : this.hemiNormal;
+    hemi.color.copy(under ? this.hemiUnderSky : this.hemiSky);
+    hemi.groundColor.copy(under ? this.hemiUnderGround : this.hemiGround);
   }
 
   // ---------- input and movement ----------
@@ -546,7 +562,10 @@ export class View3D {
     this.world.uEye.value.copy(cam);
     const ahead = QUALITY[this.quality].shadowRange * 0.4;
     const gx = cam.x - Math.sin(this.yaw) * ahead, gz = cam.z - Math.cos(this.yaw) * ahead;
-    this.rig!.follow(this.focus.set(gx, f.height(gx, gz), gz));
+    let gy = f.height(gx, gz);
+    const curve = this.world.uCurve.value;
+    if (curve > 0) gy -= ((gx - cam.x) ** 2 + (gz - cam.z) ** 2) / (2 * curve);
+    this.rig!.follow(this.focus.set(gx, gy, gz));
 
     this.applyMode();
     this.sinceLod += dt;

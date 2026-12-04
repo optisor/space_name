@@ -5,7 +5,10 @@ attribute vec4 aW0; attribute vec4 aW1; attribute vec3 aUnder;
 varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec3 vUnder;
 uniform float uCurve; uniform vec3 uEye;`;
 
-/** Horizon drop for the terrain, applied at begin_vertex (before instancing) and measured from the main camera. */
+/**
+ * Horizon drop for the terrain, applied at begin_vertex (before instancing) and measured from the main camera.
+ * It lowers object-space y, so it relies on chunk meshes having no rotation or scale.
+ */
 export const CURVE = /* glsl */ `
 if (uCurve > 0.0) {
   vec4 wp = modelMatrix * vec4(transformed, 1.0);
@@ -13,17 +16,15 @@ if (uCurve > 0.0) {
   transformed.y -= dot(d, d) / (2.0 * uCurve);
 }`;
 
-/** Full replacement for #include <project_vertex>: drops each instance from its own position, measured from the main camera. */
+/** Full replacement for #include <project_vertex>: drops each vertex in world space (so rotated meshes drop straight down), measured from the main camera. */
 export const PROJECT_CURVED = /* glsl */ `
 vec4 mvPosition = vec4( transformed, 1.0 );
 #ifdef USE_INSTANCING
 	mvPosition = instanceMatrix * mvPosition;
 #endif
-if ( uCurve > 0.0 ) {
-	vec2 cd = ( modelMatrix * mvPosition ).xz - uEye.xz;
-	mvPosition.y -= dot( cd, cd ) / ( 2.0 * uCurve );
-}
-mvPosition = modelViewMatrix * mvPosition;
+vec4 wp = modelMatrix * mvPosition;
+if ( uCurve > 0.0 ) { vec2 cd = wp.xz - uEye.xz; wp.y -= dot( cd, cd ) / ( 2.0 * uCurve ); }
+mvPosition = viewMatrix * wp;
 gl_Position = projectionMatrix * mvPosition;`;
 
 export const VERTEX_BODY = /* glsl */ `
@@ -75,7 +76,8 @@ if(sc > best){ best2 = best; m2 = m; best = sc; m = ${i}; } else if(sc > best2){
 vec3 col = vec3(0.5); vec3 col2 = vec3(0.5); float pat = 0.0; float relief = 1.0;
 ${SLOTS.map((i) => `if(m == ${i}){ col = uSlotCol[${i}]; pat = uSlotPat[${i}]; relief = uSlotRelief[${i}]; } if(m2 == ${i}) col2 = uSlotCol[${i}];`).join('\n')}
 // Antialias the edge: within about a pixel of the boundary, blend half-way toward the runner-up's base colour.
-float gap = best - best2; float edgeMix = best2 > -8.0 && gap < 0.06 ? 0.5 * (1.0 - clamp(gap / max(min(fwidth(gap), 0.06), 1e-4), 0.0, 1.0)) : 0.0;
+float gap = best - best2; float gapW = fwidth(gap);
+float edgeMix = best2 > -8.0 && gap < 0.06 ? 0.5 * (1.0 - clamp(gap / max(min(gapW, 0.06), 1e-4), 0.0, 1.0)) : 0.0;
 if(best2 <= -8.0) col2 = col;
 col = mix(col, col2, edgeMix);
 float bumpH = 0.0;

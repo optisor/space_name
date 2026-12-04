@@ -109,4 +109,28 @@ describe('buildChunkData', () => {
       for (const m of many) expect(l.get(m) ?? 0).toBeCloseTo(r.get(m) ?? 0, 6);
     }
   });
+  it('gives flat ground an upward normal everywhere, edges and corners included', () => {
+    const flat = new HeightField(400, 2);
+    for (let j = 0; j < flat.data.length; j++) flat.data[j] = 500;
+    const f = buildChunkData(flat, sampler, 'storm', 1, 1, 1, 100);
+    expect(f.normals.length).toBe(f.positions.length);
+    for (const v of [0, per - 1, (per - 1) * per, per * per - 1, 50 * per, 50 * per + per - 1, 7, 50 * per + 50, per * per + 3]) {
+      expect(f.normals[v * 3]).toBeCloseTo(0, 6);
+      expect(f.normals[v * 3 + 1]).toBeCloseTo(1, 6);
+      expect(f.normals[v * 3 + 2]).toBeCloseTo(0, 6);
+    }
+  });
+  it('gives neighbouring chunks the same normals on their shared edge', () => {
+    const L = buildChunkData(hf, sampler, 'storm', 0, 0, 1, 100), R = buildChunkData(hf, sampler, 'storm', 1, 0, 1, 100);
+    let tilted = false;
+    for (let b = 0; b < per; b++) {
+      const lv = b * per + per - 1, rv = b * per;
+      for (let c = 0; c < 3; c++) expect(L.normals[lv * 3 + c]).toBeCloseTo(R.normals[rv * 3 + c], 6);
+      if (Math.abs(L.normals[lv * 3]) > 1e-3) tilted = true;
+    }
+    expect(tilted).toBe(true);
+  });
+  it('copies edge normals onto the skirt', () => {
+    expect(Array.from(d.normals.slice(per * per * 3, per * per * 3 + 3))).toEqual(Array.from(d.normals.slice(0, 3)));
+  });
 });
