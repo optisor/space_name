@@ -48,6 +48,31 @@ describe('dunes', () => {
   });
 });
 
+describe('dune crests', () => {
+  it('wander and break up instead of running as parallel lines', () => {
+    const [l] = dunes.place(ctxFor('storm', 6));
+    const h = (x: number, z: number) => dunes.height(l, x, z, 0);
+    const c = Math.cos(l.angle), s = Math.sin(l.angle), lam = l.data[0];
+    const at = (u: number, v: number) => h(l.x + c * u - s * v, l.z + s * u + c * v);
+    // Crest height along v: best height within one wavelength at each station.
+    const crestAt = (v: number, u0: number) => {
+      let best = 0, bu = u0;
+      for (let u = u0 - lam / 2; u <= u0 + lam / 2; u += lam / 60) { const y = at(u, v); if (y > best) { best = y; bu = u; } }
+      return [best, bu];
+    };
+    const hs: number[] = [];
+    for (let v = -300; v <= 300; v += 10) hs.push(crestAt(v, 0)[0]);
+    expect(Math.max(...hs) / Math.max(Math.min(...hs), 1e-6)).toBeGreaterThan(2);
+    // Crest position across the wind drifts over 1 km (fixed window per station, so track the crest).
+    let u0 = 0, lo = 0, hi = 0, prevU = crestAt(-500, 0)[1];
+    for (let v = -500; v <= 500; v += 10) {
+      const [, bu] = crestAt(v, prevU);
+      prevU = bu; u0 = bu; lo = Math.min(lo || u0, u0); hi = Math.max(hi || u0, u0);
+    }
+    expect(hi - lo).toBeGreaterThan(0.3 * lam);
+  });
+});
+
 describe('blade fields', () => {
   it('are ice on the ice moon, at least 8 m apart', () => {
     const [l] = checkContract(blades, () => ctxFor('ice', 6));
