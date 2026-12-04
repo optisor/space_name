@@ -24,8 +24,10 @@ export class SurfaceSampler {
   sample(x: number, y: number, z: number, out: SurfaceSample): SurfaceSample {
     const g = this.src.grid;
     out.material = out.under = REGOLITH;
-    const ci = Math.floor(x / g.cell), ck = Math.floor(z / g.cell);
-    if (ci < 0 || ck < 0 || ci >= g.nx || ck >= g.nz) return out;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return out;
+    // Clamp so terrain on the far edge (x or z = nx·cell) reads the last column, not the fallback.
+    const ci = Math.max(0, Math.min(g.nx - 1, Math.floor(x / g.cell)));
+    const ck = Math.max(0, Math.min(g.nz - 1, Math.floor(z / g.cell)));
     const col = this.columnOf(ci, ck);
     if (!col) return out;
     let j = Math.max(0, Math.min(g.ny - 1, Math.floor((g.yTop - (y - 0.5)) / g.cell)));

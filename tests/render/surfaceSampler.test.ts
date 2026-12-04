@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AIR, BASALT, REGOLITH, SANDSTONE, SHALE, VOID, WATER } from '../../src/geology/materials';
+import { generatePlanet } from '../../src/planetgen/generate';
+import { AIR, BASALT, material, REGOLITH, SANDSTONE, SHALE, VOID, WATER } from '../../src/geology/materials';
 import type { VolumeGrid } from '../../src/geology/model';
 import { SurfaceSampler, type ColumnSource, type SurfaceSample } from '../../src/render/surfaceSampler';
 
@@ -26,6 +27,7 @@ describe('SurfaceSampler', () => {
     '0,0': [AIR, AIR, REGOLITH, SANDSTONE, SANDSTONE, SHALE, SHALE, SHALE, SHALE, SHALE],
     '1,0': [AIR, AIR, SANDSTONE, SANDSTONE, SHALE, SHALE, SHALE, SHALE, SHALE, SHALE],
     '0,1': [AIR, VOID, VOID, WATER, BASALT, BASALT, BASALT, BASALT, BASALT, BASALT],
+    '1,1': [AIR, AIR, SHALE, SHALE, SHALE, SHALE, SHALE, SHALE, SHALE, SHALE],
   };
   it('tints regolith by the first solid rock below it', () => {
     const r = new SurfaceSampler(source(cols)).sample(2, 31.9, 2, s()); // y − 0.5 = 31.4 → cell 2
@@ -35,6 +37,9 @@ describe('SurfaceSampler', () => {
     const sm = new SurfaceSampler(source(cols));
     expect(sm.sample(6, 30, 2, s())).toEqual({ material: SANDSTONE, under: SANDSTONE }); // cell 2
     expect(sm.sample(6, 22, 2, s())).toEqual({ material: SHALE, under: SHALE }); // cell 4
+  });
+  it('reads the far-edge column at x = z = size instead of falling back to regolith', () => {
+    expect(new SurfaceSampler(source(cols)).sample(8, 30, 8, s())).toEqual({ material: SHALE, under: SHALE });
   });
   it('steps down through caves and fluids to the first solid cell', () => {
     expect(new SurfaceSampler(source(cols)).sample(2, 34, 6, s())).toEqual({ material: BASALT, under: BASALT });
@@ -59,9 +64,6 @@ describe('SurfaceSampler', () => {
     expect(src.calls).toBe(3);
   });
 });
-
-import { generatePlanet } from '../../src/planetgen/generate';
-import { material } from '../../src/geology/materials';
 
 const planet = generatePlanet(7, 'storm', { grid: { size: 512, spacing: 8 }, depth: 40, generatedAt: '2026-12-04T12:00:00.000Z' });
 await planet.volume.loadAll();
