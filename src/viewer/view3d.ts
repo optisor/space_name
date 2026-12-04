@@ -200,11 +200,11 @@ export class View3D {
     // Without parallel compiling, compiling ahead would itself block, so leave it to first use.
     if (!r || !p || !r.extensions.has('KHR_parallel_shader_compile')) return;
     const g = (this.warmGeo = new THREE.BufferGeometry());
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 4));
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
     g.setAttribute('aW0', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4));
     g.setAttribute('aW1', new THREE.BufferAttribute(new Float32Array(12), 4));
-    g.setAttribute('aUnder', new THREE.BufferAttribute(new Float32Array(9), 3));
+    g.setAttribute('aUnder', new THREE.BufferAttribute(new Float32Array(12), 4));
     g.setIndex([0, 1, 2]);
     const slots = [REGOLITH]; // any material: the slot uniforms do not change the compiled program
     const terrain = (under: boolean) => {
