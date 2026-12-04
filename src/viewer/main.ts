@@ -202,6 +202,7 @@ function renderInspector(): void {
   el.innerHTML = `
     <div><h2>${esc(type.name)}</h2><div class="v-muted">Seed ${p.meta.seed} · generator v${p.meta.generatorVersion}</div>
       <div class="v-muted">Generated ${new Date(p.meta.generatedAt).toLocaleString()}</div></div>
+    ${selectionCard(p)}
     <div class="v-stats">
       <div><small>Gravity</small><b>${type.gravity} m/s²</b></div>
       <div><small>Wind</small><b>${type.wind ? `up to ${type.wind}` : 'none'}</b></div>
@@ -216,8 +217,7 @@ function renderInspector(): void {
     <div><div class="v-label" style="margin-bottom:4px">Geology</div>
       <div class="v-muted" style="margin-bottom:4px">${gp.age.toFixed(1)} billion years · ${water} · ${g.faults.length} faults · ${g.intrusions.length} intrusions · ${g.craters.length} buried craters</div>
       ${layers}</div>
-    <div><div class="v-label" style="margin-bottom:4px">Landing areas</div>${areas}</div>
-    ${selectionCard(p)}`;
+    <div><div class="v-label" style="margin-bottom:4px">Landing areas</div>${areas}</div>`;
   el.querySelector<HTMLButtonElement>('[data-3d]')?.addEventListener('click', open3d);
   el.querySelector<HTMLButtonElement>('[data-section]')?.addEventListener('click', () => {
     const pt = selectionPoint(p, selection);
