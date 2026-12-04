@@ -206,11 +206,11 @@ The volume's height grows with relief, but air above the surface costs one run p
 
 | | Planet file (MB) | Generation (parallel) | Save |
 |---|---|---|---|
-| Moon | 9.0 MB | 9 s | 1.1 s |
+| Moon | 9.0 MB | 9 s | 1.2 s |
 | Storm world | 15.5 MB | 27 s | 2.6 s |
 | Asteroid | 9.2 MB | 8 s | 1.0 s |
-| Heavy giant | 10.1 MB | 29 s | 1.0 s |
-| Ice moon | 26.1 MB | 33 s | 4.9 s |
+| Heavy giant | 10.1 MB | 29 s | 0.9 s |
+| Ice moon | 26.1 MB | 33 s | 4.4 s |
 
 Landform placement and heights should add under a second. If a planet goes over 60 MB or 60 s, we revisit before going further.
 
