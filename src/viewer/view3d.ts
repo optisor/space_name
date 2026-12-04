@@ -197,7 +197,8 @@ export class View3D {
    */
   private prewarm(): void {
     const r = this.renderer, p = this.planet;
-    if (!r || !p) return;
+    // Without parallel compiling, compiling ahead would itself block, so leave it to first use.
+    if (!r || !p || !r.extensions.has('KHR_parallel_shader_compile')) return;
     const g = (this.warmGeo = new THREE.BufferGeometry());
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
