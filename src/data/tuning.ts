@@ -27,6 +27,15 @@ export const TUNING = {
     tonnesPerGrade: 11.5,   // t of ore per grade point in one 4 m cell
     maxTiles: 32,           // decoded tiles kept in memory by default
   },
+  detail: {
+    repose: 35,          // degrees, slope of talus aprons (dry scree rests at 33 to 37)
+    cliff: 45,           // degrees, ground steeper than this sheds scree
+    minDrop: 8,          // m, cliffs lower than this above their toe shed none
+    talusReach: 0.4,     // share of a cliff's height its apron climbs
+    toeWindow: 64,       // m, a cliff's toe is the lowest ground within this distance
+    reliefAllowance: 5,  // m, the relief fit aims this far above a type's lowest relief, as talus can fill low ground
+    slipFace: 32,        // degrees, dune lee faces (dry sand avalanches at 30 to 34)
+  },
   landing: { maxDown: 3.5, maxSide: 2.5, maxTilt: 14, maxSlope: 22 },
   lander: {
     minThrust: 5, thrustPerG: 2.4, fuelBurn: 5, fuelRefillLanded: 5,

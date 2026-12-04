@@ -23,7 +23,7 @@ describe('generation with landforms', () => {
 
   it('stores the landforms and their scale in the geology', () => {
     const g = parts().geology;
-    expect(GENERATOR_VERSION).toBe(4);
+    expect(GENERATOR_VERSION).toBe(5);
     expect(g.landforms.map((l) => l.id).sort()).toEqual(['testBuilt', 'testCut', 'testRaised']);
     expect(g.landformScale).toBeGreaterThan(0);
   });

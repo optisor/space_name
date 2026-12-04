@@ -1,4 +1,5 @@
 import { mulberry32 } from '../core/random';
+import { TUNING as T } from '../data/tuning';
 import type { PlanetType } from '../data/planetTypes';
 import type { GeologyMeta } from '../geology/model';
 import { HeightField } from '../planetgen/heightField';
@@ -79,15 +80,27 @@ export function applyLandforms(seed: number, type: PlanetType, geology: GeologyM
   if (!placed.length) return { heights, landforms: [], scale: 1 };
 
   const n = base.n, sp = base.spacing;
-  const b = new Float64Array(n * n), f = new Float64Array(n * n);
-  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) b[k * n + i] = f[k * n + i] = base.get(i, k);
+  // f: every landform applied in turn; fixed: the base plus the true-size landforms' changes, which are never scaled.
+  const f = new Float64Array(n * n), fixed = new Float64Array(n * n);
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) f[k * n + i] = fixed[k * n + i] = base.get(i, k);
   for (const { m, list } of runs)
     for (const l of list) {
       const i0 = Math.max(0, Math.floor((l.x - l.radius) / sp)), i1 = Math.min(n - 1, Math.ceil((l.x + l.radius) / sp));
       const k0 = Math.max(0, Math.floor((l.z - l.radius) / sp)), k1 = Math.min(n - 1, Math.ceil((l.z + l.radius) / sp));
-      for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) f[k * n + i] = m.height(l, i * sp, k * sp, f[k * n + i]);
+      for (let k = k0; k <= k1; k++)
+        for (let i = i0; i <= i1; i++) {
+          const j = k * n + i, next = m.height(l, i * sp, k * sp, f[j]);
+          if (m.unscaled) fixed[j] += next - f[j];
+          f[j] = next;
+        }
     }
-  const scale = fitScale(b, f, type.relief);
-  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) heights.setHeight(i, k, b[k * n + i] + scale * (f[k * n + i] - b[k * n + i]));
+  // Talus later fills some low ground, so the fit aims a little above the type's lowest relief.
+  const [lo, hi] = type.relief;
+  const scale = fitScale(fixed, f, [lo + T.detail.reliefAllowance, hi]);
+  for (let k = 0; k < n; k++)
+    for (let i = 0; i < n; i++) {
+      const j = k * n + i;
+      heights.setHeight(i, k, fixed[j] + scale * (f[j] - fixed[j]));
+    }
   return { heights, landforms: placed, scale };
 }

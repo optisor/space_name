@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MATERIALS, REGOLITH, SAND, BASALT, SALT, SANDSTONE, ICE_CRUST } from '../../src/geology/materials';
-import { PLANET_TYPE_IDS } from '../../src/data/planetTypes';
+import { PLANET_TYPES, PLANET_TYPE_IDS } from '../../src/data/planetTypes';
 import { srgbToLinear, mulHex } from '../../src/render/colour';
 import { MATERIAL_LOOKS, PATTERN, WORLD_LOOKS, lookOf } from '../../src/render/presets';
 
@@ -36,6 +36,10 @@ describe('material looks', () => {
 });
 
 describe('world looks', () => {
+  it('takes the wind direction from the planet type', () => {
+    for (const id of PLANET_TYPE_IDS) expect(WORLD_LOOKS[id].wind).toEqual(PLANET_TYPES[id].windDir);
+    expect(WORLD_LOOKS.storm.wind).toEqual([0.6, -0.8]);
+  });
   it('has a look for every planet type with the spec values', () => {
     for (const id of PLANET_TYPE_IDS) expect(WORLD_LOOKS[id]).toBeDefined();
     expect(WORLD_LOOKS.moon.tiny).toBe(1.0);

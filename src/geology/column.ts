@@ -116,8 +116,9 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
   let h = c.base, n = 0;
   for (const l of landformsNear(g, x, z)) {
     const m = landformModule(l.id);
+    const ks = m.unscaled ? 1 : scale;
     if (m.uplift) {
-      const u = m.uplift(l, x, z) * scale;
+      const u = m.uplift(l, x, z) * ks;
       if (u !== 0) {
         c.lift += u;
         c.liftDepth = Math.max(c.liftDepth, l.radius);
@@ -131,7 +132,7 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
       c.hookCount++;
     }
     if (Math.abs(x - l.x) > l.radius || Math.abs(z - l.z) > l.radius) continue;
-    const next = m.height(l, x, z, h), dh = (next - h) * scale;
+    const next = m.height(l, x, z, h), dh = (next - h) * ks;
     h = next;
     const f = dh > 0 && m.fill ? m.fill(l, x, z) : 0;
     if (f) {

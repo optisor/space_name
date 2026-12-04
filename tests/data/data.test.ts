@@ -50,3 +50,22 @@ describe('planet type geology', () => {
     }
   });
 });
+
+describe('planet type surface detail', () => {
+  it('gives every type a unit wind direction and a sensible crater population', () => {
+    for (const id of PLANET_TYPE_IDS) {
+      const t = PLANET_TYPES[id];
+      expect(Math.hypot(t.windDir[0], t.windDir[1])).toBeCloseTo(1, 6);
+      const c = t.craters;
+      expect(c === null).toBe(id === 'asteroid' || id === 'giant');
+      if (!c) continue;
+      expect(c.f).toBeGreaterThan(0);
+      expect(c.f).toBeLessThanOrEqual(0.05);
+      expect(c.d[0]).toBeGreaterThanOrEqual(16);
+      expect(c.d[0]).toBeLessThan(c.d[1]);
+      expect(c.ds[0]).toBeLessThanOrEqual(c.ds[1]);
+      expect(c.wear).toBeGreaterThanOrEqual(0);
+      expect(c.wear).toBeLessThan(1);
+    }
+  });
+});

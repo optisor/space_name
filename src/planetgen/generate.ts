@@ -9,7 +9,7 @@ import { chooseLandingAreas, flattenPads, type LandingArea } from './landing';
 import { generateHeights, type GridOptions } from './terrain';
 
 /** Bump when generation output changes for the same seed. */
-export const GENERATOR_VERSION = 4;
+export const GENERATOR_VERSION = 5;
 
 export interface PlanetStats extends VolumeStats {
   minHeight: number;

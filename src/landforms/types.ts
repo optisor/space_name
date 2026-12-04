@@ -55,6 +55,11 @@ export interface LandformModule {
   /** For counts other than one, where adding an "s" to the name is wrong. */
   plural?: string;
   kind: LandformKind;
+  /**
+   * True-size landforms (craters, dunes) keep measured proportions: their height changes are never scaled to fit the
+   * type's relief. The fit scales the other landforms with these held fixed.
+   */
+  unscaled?: boolean;
   place(ctx: PlaceContext): Landform[];
   /** New surface height at (x, z), given the height so far. Only called inside the instance's bounding square. */
   height(l: Landform, x: number, z: number, h: number): number;
