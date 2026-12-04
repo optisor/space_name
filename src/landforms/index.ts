@@ -1,9 +1,10 @@
 import { impactLandforms } from './impact';
 import { registerLandform } from './registry';
+import { tectonicLandforms } from './tectonic';
 import type { LandformModule } from './types';
 
 /** Every landform module. Each later task adds its group here. */
-const groups: LandformModule[][] = [impactLandforms];
+const groups: LandformModule[][] = [impactLandforms, tectonicLandforms];
 for (const group of groups) for (const m of group) registerLandform(m);
 
 export { ORDER, landformModule, orderedModules, registerLandform, unregisterLandform } from './registry';

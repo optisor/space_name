@@ -113,3 +113,15 @@ export function spread<T extends { x: number; z: number }>(list: readonly T[], c
   }
   return out;
 }
+
+/** True when the layer stack holds any of these materials. */
+export const hasLayer = (stack: readonly { material: number }[], ...m: number[]) => stack.some((s) => m.includes(s.material));
+
+/** Fades a round landform out over its outer edge: 1 inside `inner` of the radius, 0 at the radius. */
+export const edge = (l: Landform, x: number, z: number, inner = 0.6) => 1 - sstep(inner, 1, dist(l, x, z) / l.radius);
+
+/** (x, z) turned into the landform's own frame: u along its angle, v across. */
+export function local(l: Landform, x: number, z: number): [number, number] {
+  const dx = x - l.x, dz = z - l.z, c = Math.cos(l.angle), s = Math.sin(l.angle);
+  return [dx * c + dz * s, -dx * s + dz * c];
+}
