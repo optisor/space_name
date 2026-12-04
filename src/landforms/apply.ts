@@ -11,6 +11,15 @@ export interface LandformResult {
   heights: HeightField;
   landforms: Landform[];
   scale: number;
+  /** The landforms' height changes kept for refitting, or null when none were placed. */
+  fit: LandformFit | null;
+}
+
+/** `fixed` is the base plus the true-size landforms' changes; `f` is every landform applied in turn. */
+export interface LandformFit {
+  fixed: Float64Array;
+  f: Float64Array;
+  relief: [number, number];
 }
 
 /** A seed for one module from the planet seed and the module's name, so adding a module never moves another. */
@@ -65,7 +74,7 @@ export function fitScale(base: Float64Array, final: Float64Array, [lo, hi]: [num
 /** Places every eligible module's landforms on the base terrain and builds the final heights. */
 export function applyLandforms(seed: number, type: PlanetType, geology: GeologyMeta, base: HeightField): LandformResult {
   const heights = new HeightField(base.size, base.spacing, base.data.slice());
-  if (!type.relief || !Object.keys(type.landforms).length) return { heights, landforms: [], scale: 1 };
+  if (!type.relief || !Object.keys(type.landforms).length) return { heights, landforms: [], scale: 1, fit: null };
 
   const relief = type.relief[0] + (type.relief[1] - type.relief[0]) * mulberry32(moduleSeed(seed, 'relief'))();
   const anchors = findAnchors(geology, base);
@@ -80,7 +89,7 @@ export function applyLandforms(seed: number, type: PlanetType, geology: GeologyM
     placed.push(...list);
     runs.push({ m, list });
   }
-  if (!placed.length) return { heights, landforms: [], scale: 1 };
+  if (!placed.length) return { heights, landforms: [], scale: 1, fit: null };
 
   const n = base.n, sp = base.spacing;
   // f: every landform applied in turn; fixed: the base plus the true-size landforms' changes, which are never scaled.
@@ -97,13 +106,20 @@ export function applyLandforms(seed: number, type: PlanetType, geology: GeologyM
           f[j] = next;
         }
     }
-  // Talus later fills some low ground, so the fit aims a little above the type's lowest relief.
-  const [lo, hi] = type.relief;
-  const scale = fitScale(fixed, f, [lo + T.detail.reliefAllowance, hi]);
+  // Talus later fills some low ground, so the first fit aims a little above the type's lowest relief.
+  const fit: LandformFit = { fixed, f, relief: type.relief };
+  const scale = fitHeights(heights, fit, T.detail.reliefAllowance);
+  return { heights, landforms: placed, scale, fit };
+}
+
+/** Fits the landforms' scale so the relief reaches the type's range plus `allowance` metres at the bottom, writes `heights`, and returns the scale. */
+export function fitHeights(heights: HeightField, { fixed, f, relief: [lo, hi] }: LandformFit, allowance: number): number {
+  const scale = fitScale(fixed, f, [lo + allowance, hi]);
+  const n = heights.n;
   for (let k = 0; k < n; k++)
     for (let i = 0; i < n; i++) {
       const j = k * n + i;
       heights.setHeight(i, k, fixed[j] + scale * (f[j] - fixed[j]));
     }
-  return { heights, landforms: placed, scale };
+  return scale;
 }

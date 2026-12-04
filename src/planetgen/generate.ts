@@ -3,10 +3,11 @@ import { PLANET_TYPES, PLANET_TYPE_IDS, type PlanetType, type PlanetTypeId } fro
 import { buildGeology, volumeGrid, type GeologyMeta } from '../geology/model';
 import { buildVolume, MemoryTileSource, VolumeReader, type VolumeStats } from '../geology/volume';
 import { landformModule, landformsNear } from '../landforms';
-import { applyLandforms } from '../landforms/apply';
+import { MAX_GROWTH, applyLandforms, fitHeights } from '../landforms/apply';
 import type { HeightField } from './heightField';
 import { chooseLandingAreas, flattenPads, type LandingArea } from './landing';
-import { addTalus, trimTalus } from './talus';
+import { TUNING as T } from '../data/tuning';
+import { TALUS_DEFAULTS, addTalus, trimTalus } from './talus';
 import { generateHeights, type GridOptions } from './terrain';
 
 /** Bump when generation output changes for the same seed. */
@@ -70,11 +71,25 @@ export function generateParts(seed: number, typeId?: PlanetTypeId, opts: Generat
   // The geology hangs from the base terrain, so a tall landform does not lift every layer on the planet.
   const base = generateHeights(seed, type, opts.grid);
   const geology = buildGeology(seed, type, base, opts.depth);
-  const { heights, landforms, scale } = applyLandforms(seed, type, geology, base);
+  const applied = applyLandforms(seed, type, geology, base);
+  const { heights, landforms } = applied;
+  let scale = applied.scale;
+  // Scree at the foot of every cliff, once the landforms have cut their cliffs and before pads look for flat ground.
+  const talusOpts = { ...TALUS_DEFAULTS, seed };
+  let talus = type.relief && Object.keys(type.landforms).length ? addTalus(heights, talusOpts) : null;
+  // Talus fills low ground, so the relief can end under the floor: refit with more allowance and lay it again.
+  if (talus && applied.fit) {
+    let allowance = T.detail.reliefAllowance;
+    for (let retry = 0; retry < 2 && scale < MAX_GROWTH; retry++) {
+      const { min, max } = heights.minMax();
+      if (max - min >= applied.fit.relief[0]) break;
+      allowance += applied.fit.relief[0] - (max - min) + 1;
+      scale = fitHeights(heights, applied.fit, allowance);
+      talus = addTalus(heights, talusOpts);
+    }
+  }
   geology.landforms = landforms;
   geology.landformScale = scale;
-  // Scree at the foot of every cliff, once the landforms have cut their cliffs and before pads look for flat ground.
-  const talus = type.relief && Object.keys(type.landforms).length ? addTalus(heights) : null;
   const noPads = (x: number, z: number) => landformsNear(geology, x, z).some((l) => landformModule(l.id).noPads?.(l, x, z) ?? false);
   const landingAreas = chooseLandingAreas(heights, seed, type, noPads);
   const unflattened = talus ? heights.data.slice() : null;

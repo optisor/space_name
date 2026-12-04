@@ -34,6 +34,12 @@ describe('landforms per planet type', () => {
     }, 120_000);
   }
 
+  it('keeps storm 15838 at its relief floor on the production grid, where talus used to push it under', () => {
+    const p = generateParts(15838, 'storm', { grid: { size: 4000, spacing: 2 }, depth: 40 });
+    const { min, max } = p.heights.minMax();
+    expect(max - min).toBeGreaterThanOrEqual(PLANET_TYPES.storm.relief![0]);
+  }, 120_000);
+
   it('gives each type its signature landforms', () => {
     expect(ids(generateParts(1, 'moon', { grid, depth: 40 }))).toContain('crater');
     expect(ids(generateParts(1, 'storm', { grid, depth: 40 }))).toContain('canyon');
