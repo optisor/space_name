@@ -121,18 +121,22 @@ function renderList(): void {
 }
 
 async function openBlob(id: string): Promise<void> {
+  const token = ++loadToken;
   status(`Loading ${id}…`);
   try {
     const bytes = await store.get(id);
+    if (token !== loadToken) return;
     if (!bytes) throw new Error('not found');
-    await show(await blobToPlanet(bytes), id, bytes.length);
+    const p = await blobToPlanet(bytes);
+    if (token !== loadToken) return;
+    await show(p, id, bytes.length, token);
   } catch (err) {
-    status(`Could not open ${id}: ${errText(err)}`, true);
+    if (token === loadToken) status(`Could not open ${id}: ${errText(err)}`, true);
   }
 }
 
-async function show(p: PlanetData, id: string | null, size: number): Promise<void> {
-  const token = ++loadToken;
+/** Shows a planet and unpacks its underground. Resolves true when it finished, false when a newer open took over. */
+async function show(p: PlanetData, id: string | null, size: number, token: number): Promise<boolean> {
   planet = p;
   openId = id;
   selection = null;
@@ -153,13 +157,14 @@ async function show(p: PlanetData, id: string | null, size: number): Promise<voi
   await p.volume.loadAll((done, total) => {
     if (token === loadToken) status(`Unpacking the underground… ${Math.round((done / total) * 100)}%`);
   });
-  if (token !== loadToken) return;
+  if (token !== loadToken) return false;
   const colors = oreColors(p);
   map.setOverlays({ ore: rasterCanvas(oreOverview(p.volume, colors)), geology: rasterCanvas(bedrockMap(p.volume)) });
   geoReady = true;
   setGeoTabs(true);
   renderInspector();
   status('');
+  return true;
 }
 
 function setGeoTabs(on: boolean): void {
@@ -223,21 +228,25 @@ function renderInspector(): void {
   });
 }
 
+function drillLog(p: PlanetData, x: number, z: number): string {
+  const log = geoReady ? columnLog(p.volume, p.heights, x, z, names(p)) : [];
+  const logHtml = log
+    .map((e) => `<div><span class="v-muted">${e.top}–${e.bottom} m</span><span>${esc(e.rock)}${e.ore ? ` · <b>${esc(e.ore)}</b>` : ''}</span></div>`)
+    .join('');
+  return `<div class="v-label" style="margin-top:6px">Drill log</div>
+      <div class="v-log">${logHtml || '<span class="v-muted">Still unpacking…</span>'}</div>`;
+}
+
 function selectionCard(p: PlanetData): string {
   if (!selection) return '<div class="v-muted">Click a landing area or any point on the map.</div>';
   const buttons = `<button type="button" data-3d>Open in 3D</button> <button type="button" data-section ${geoReady ? '' : 'disabled'}>Section through here</button>`;
   if (selection.kind === 'point') {
     const { x, z } = selection;
     const near = nearestArea(p, x, z);
-    const log = geoReady ? columnLog(p.volume, p.heights, x, z, names(p)) : [];
-    const logHtml = log
-      .map((e) => `<div><span class="v-muted">${e.top}–${e.bottom} m</span><span>${esc(e.rock)}${e.ore ? ` · <b>${esc(e.ore)}</b>` : ''}</span></div>`)
-      .join('');
     return `<div class="v-card"><div class="v-label">Selected point</div>
       <b>${x.toFixed(0)}, ${z.toFixed(0)}</b> · height ${p.heights.height(x, z).toFixed(1)} m<br>
       ${near ? `Nearest landing area: ${esc(near.area.name)} (${DIFFICULTY_LABELS[near.area.difficulty].toLowerCase()}), ${near.dist.toFixed(0)} m<br>` : ''}
-      <div class="v-label" style="margin-top:6px">Drill log</div>
-      <div class="v-log">${logHtml || '<span class="v-muted">Still unpacking…</span>'}</div>
+      ${drillLog(p, x, z)}
       ${buttons}</div>`;
   }
   const id = selection.id;
@@ -249,6 +258,7 @@ function selectionCard(p: PlanetData): string {
     Pad radius ${a.radius} m · height ${a.y.toFixed(1)} m<br>
     Slope around the pad ${p.heights.slopeDeg(a.x + a.radius + 10, a.z).toFixed(0)}°<br>
     Within 150 m: ${formatTonnes(n[2])} rare, ${formatTonnes(n[1])} uncommon, ${formatTonnes(n[0])} common<br>
+    ${drillLog(p, a.x, a.z)}
     ${buttons}</div>`;
 }
 
@@ -374,13 +384,20 @@ function generate(e: Event): void {
     w.terminate();
     if (worker === w) worker = null;
     if (m.kind === 'error') return status(`Generation failed: ${m.message}`, true);
+    const token = ++loadToken;
+    let stored = false;
     try {
       await store.put(m.id, m.bytes);
+      stored = true;
+      if (token !== loadToken) return;
       await refreshList();
-      await show(await blobToPlanet(m.bytes), m.id, m.bytes.length);
-      status(`Generated and stored ${m.id}.`);
+      if (token !== loadToken) return;
+      const p = await blobToPlanet(m.bytes);
+      if (token !== loadToken) return;
+      if (await show(p, m.id, m.bytes.length, token)) status(`Generated and stored ${m.id}.`);
     } catch (err) {
-      status(`Generation failed: ${errText(err)}`, true);
+      if (token !== loadToken) return;
+      status(stored ? `Generated and stored ${m.id}, but it could not be opened: ${errText(err)}` : `Generation failed: ${errText(err)}`, true);
     }
   };
   w.onerror = (ev) => {
@@ -392,12 +409,16 @@ function generate(e: Event): void {
 }
 
 async function openFile(file: File): Promise<void> {
+  const token = ++loadToken;
   status(`Reading ${file.name}…`);
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    await show(await blobToPlanet(bytes), null, bytes.length);
+    if (token !== loadToken) return;
+    const p = await blobToPlanet(bytes);
+    if (token !== loadToken) return;
+    await show(p, null, bytes.length, token);
   } catch (err) {
-    status(`Could not open ${file.name}: ${errText(err)}`, true);
+    if (token === loadToken) status(`Could not open ${file.name}: ${errText(err)}`, true);
   }
 }
 
@@ -416,7 +437,10 @@ function setTab(t: Tab): void {
   map.setLine(t === 'section' ? line : null);
   if (t === 'slice') updateSlice();
   else map.setSlice(null);
-  if (t === 'section') requestAnimationFrame(drawSection);
+  if (t === 'section') {
+    if (line) renderSectionNow();
+    requestAnimationFrame(drawSection);
+  }
 }
 
 $('tab-map').onclick = () => setTab('map');
