@@ -26,7 +26,7 @@ function duneAt(l: Landform, x: number, z: number): number {
   const [u, v] = local(l, x, z), s = noiseSeed(l);
   const p0 = phaseAt(l, u, v, s), k = Math.floor(p0);
   // Crest defects: each crest fades out and restarts along its length. Height is 0 at both troughs, so the per-crest factor has no seam.
-  const defect = 0.15 + 0.85 * smooth(Math.min(1, Math.max(0, (fbm2(v / 220 + 17.3 * k, k * 3.1, s + 11, 2) - 0.25) / 0.3)));
+  const defect = 0.15 + 0.85 * smooth(Math.min(1, Math.max(0, (fbm2(v / 220 + 17.3 * k, k * 3.1, s + 11, 2) - 0.35) / 0.3))); // about a quarter of crest length fades
   const a = l.size * e * defect * (0.75 + 0.25 * fbm2(x / 400, z / 400, s + 7, 2));
   const grad = Math.hypot(phaseAt(l, u + 1, v, s) - p0, phaseAt(l, u, v + 1, s) - p0);
   const lee = Math.min(0.5, (a * grad) / SLIP);
