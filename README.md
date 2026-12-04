@@ -14,7 +14,7 @@ npm run build    # type-check and production build
 
 ## Planets
 
-Each planet is a 4 × 4 km world generated from a seed, with a 500 m deep underground of real geology. It is stored as one `.planet` blob of about 9 to 15 MB (a small header, then each part gzipped on its own, not the file as a whole), which holds:
+Each planet is a 4 × 4 km world generated from a seed, with a 500 m deep underground of real geology. There are five planet types: calm moon, storm world, asteroid, heavy giant and ice moon. A planet is stored as one `.planet` blob of about 9 to 26 MB (a small header, then each part gzipped on its own, not the file as a whole), which holds:
 
 - the height grid
 - the geology: layers, faults, intrusions, buried craters
@@ -23,6 +23,16 @@ Each planet is a 4 × 4 km world generated from a seed, with a 500 m deep underg
 
 Generating the same seed and type always gives the same planet.
 
+### Landforms
+
+On top of the base terrain, each planet gets landforms: craters, canyons, volcanoes, mesas, dunes and more. They are placed after the geology, and each sits where the underground says it should, so reading the surface tells you something about what is below. Fault cliffs stand on real faults, volcanoes over real magma bodies, vents over real gas pockets, crystal spires over rare ore near the surface and sinkholes over limestone caves. Built landforms such as cones, dunes and spires have their own material (a drill into a cone hits basalt), cuts such as canyons and craters show the real layers in their walls, and raised landforms such as ridges and salt domes bend the layers up with them. Each type's landform heights are scaled to fit its range of relief. By type:
+
+- **Calm moon:** craters, glassed craters, ring structures, crystal spires, low fault cliffs, lava-tube channels
+- **Storm world:** canyons, debris fans, dry lakes, mesas, fault cliffs, dune fields, sinkholes, gas vents, cracked plates, salt blade fields, salt domes, a few craters
+- **Heavy giant:** volcanoes with lava flows and a caldera, mountain ridges, fault cliffs, lava plateaus, column fields, crystal spires, canyons
+- **Ice moon:** glacial troughs, doubled ridges, chaos blocks, pitted plains, cracked plates, ice blade fields, ice geysers, softened craters
+- **Asteroid:** none; the surface stays as it is
+
 Generate planets from the command line:
 
 ```bash
@@ -30,7 +40,9 @@ npm run gen -- --type storm --seed 48213   # one planet
 npm run gen -- --count 5                   # five random planets
 ```
 
-`npm run gen` prints the geology (composition, age, layers, faults, intrusions, buried craters), the ore tonnes per tier and the deepest ore, the volume of caves, gas and water, and the ore within 150 m of each landing area. A planet takes up to about half a minute to generate: the tiles are built in parallel on worker threads.
+`--type` takes `moon`, `storm`, `asteroid`, `giant` or `ice`; `--out DIR` writes somewhere other than `./planets`.
+
+`npm run gen` prints the geology (composition, age, layers, faults, intrusions, buried craters), the landforms and how much their heights were scaled, the ore tonnes per tier and the deepest ore, the volume of caves, gas and water, and the ore within 150 m of each landing area. A planet takes up to about half a minute to generate: the tiles are built in parallel on worker threads.
 
 Blobs made before this change (format version 1) no longer open and need generating again.
 
@@ -44,7 +56,7 @@ The left column lists the blobs in `./planets`. To open a blob someone sent you,
 
 The viewer has four tabs:
 
-- **Map:** a top-down map. Its layers are height shading, landing areas, the richest ore below each 4 m column, bedrock geology (the first solid rock under the loose surface), slopes over 22° and player edits. Click a landing area or any point to see a drill log of the rock layers and ore under it, with buttons for a 3D view and a section.
+- **Map:** a top-down map. Its layers are height shading, landing areas, the richest ore below each 4 m column, bedrock geology (the first solid rock under the loose surface), slopes over 22°, landforms and player edits. The **Landforms** layer outlines each landform and labels it, coloured by kind: built, cut or raised. Click a landing area or any point to see a drill log of the rock layers and ore under it, with buttons for a 3D view and a section.
 - **Section:** click two points on the map to cut a vertical slice through the ground between them, down to 500 m. Thin layers would be hard to see at true scale, so the vertical scale is stretched up to 4 times, and the bar shows the factor.
 - **Depth slice:** shows the ground at a fixed depth below the local surface. A slider sets the depth from 4 to 500 m.
 - **Table:** sortable tables of the ore and the landing areas.
@@ -55,7 +67,9 @@ Section and Depth slice have three modes:
 - **Ore:** ore by tier and grade
 - **Hazards:** gas, water, open caves and fractured rock
 
-Hover over either view to see a card with the rock, depth, ore and grade, hazards, the drill tier needed and the temperature.
+Hover over either view to see a card with the rock, depth, ore and grade, hazards, the drill tier needed and the temperature. The card, and the line under the map, also name the landform under the cursor.
+
+The inspector on the right shows the planet's type, seed and generator version, its resources and geology, a **Landforms** list with how many of each kind the planet has, and its landing areas.
 
 The 3D view covers 300 m around the selected point. Turn on **Ghost ground** to see buried ore as boxes.
 

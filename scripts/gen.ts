@@ -92,7 +92,7 @@ for (let n = 0; n < count; n++) {
   const res = PLANET_TYPES[m.typeId].resources;
   const kinds = (k: string) => g.intrusions.filter((i) => i.kind === k).length;
   console.log(`\n${m.id}  (${PLANET_TYPES[m.typeId].name})`);
-  console.log(`  ${(blob.length / 1024 / 1024).toFixed(2)} MB → ${out}\\${m.id}.planet   generated in ${((t1 - t0) / 1000).toFixed(1)} s, saved in ${((t2 - t1) / 1000).toFixed(1)} s`);
+  console.log(`  ${(blob.length / 1e6).toFixed(2)} MB → ${out}\\${m.id}.planet   generated in ${((t1 - t0) / 1000).toFixed(1)} s, saved in ${((t2 - t1) / 1000).toFixed(1)} s`);
   console.log(`  heights ${st.minHeight.toFixed(1)} to ${st.maxHeight.toFixed(1)} m, volume down to ${g.grid.yBottom} m (${g.grid.nx} × ${g.grid.nz} × ${g.grid.ny} cells)`);
   console.log(`  geology: ${p.composition}, ${p.age} billion years, tectonics ${p.tectonics}, volcanism ${p.volcanism}, water ${p.water}, impacts ${p.impacts}, ${p.heatGradient} °C per 100 m from ${p.surfaceTemp} °C`);
   console.log(`  layers, top down: ${g.stack.map((l) => `${material(l.material).name.toLowerCase()} ${l.thickness.toFixed(0)} m`).join(', ')}, then ${material(g.basement).name.toLowerCase()}`);

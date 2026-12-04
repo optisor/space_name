@@ -139,11 +139,20 @@ Weights are the chance a planet of that type gets the landform, and how much of 
 
 No landforms. The surface stays as it is.
 
+### Simplifications
+
+The generator departs from the tables in section 5 in a few places:
+
+- The caldera sits on the tallest volcano, not on the largest pluton.
+- Rings sit over the largest buried crater, not the oldest.
+- Ice geysers ignore brine pockets; they form over gas only.
+- Blade fields are not aligned with the wind.
+
 ## 6. Landforms and the underground
 
 ### 6.1 Built landforms
 
-Volcanoes, lava flows, dunes, spires, vents, debris fans and blades sit on top of the base surface. The layers do not move. Cells between the base surface and the final surface get the landform's fill material:
+Volcanoes, lava flows, dunes, spires, vents, debris fans and blades sit on top of the ground they were laid on. The layers do not move. Each built landform owns a band of cells under the final surface as thick as the height it adds; where built landforms overlap, each keeps its own band (a spire's needle, then the cone's basalt below it), and later cuts wear the bands away from the top. The cells in a band get the landform's fill material:
 
 - volcanoes and lava flows: basalt, with a column of intrusion rock from the cone's throat down to its pluton
 - dunes: a new material, **sand** (hardness 1, porous)
@@ -193,15 +202,15 @@ New materials: ice crust (hardness 1, can be cut with the hand laser) and methan
 
 ## 10. Size and speed
 
-The volume's height grows with relief, but air above the surface costs one run per column. Measured on one planet of each type:
+The volume's height grows with relief, but air above the surface costs one run per column. Measured on one planet of each type (generator version 4, seeds 1001 to 1005), with MB = 10^6 bytes:
 
-| | Planet file (MB) | Generation (parallel) |
-|---|---|---|
-| Moon | 8.6 MB | 9 s |
-| Storm world | 14.8 MB | 26 s |
-| Asteroid | 8.8 MB | 8 s |
-| Heavy giant | 9.6 MB | 27 s |
-| Ice moon | 24.9 MB | 35 s |
+| | Planet file (MB) | Generation (parallel) | Save |
+|---|---|---|---|
+| Moon | 9.0 MB | 9 s | 1.1 s |
+| Storm world | 15.5 MB | 27 s | 2.6 s |
+| Asteroid | 9.2 MB | 8 s | 1.0 s |
+| Heavy giant | 10.1 MB | 29 s | 1.0 s |
+| Ice moon | 26.1 MB | 33 s | 4.9 s |
 
 Landform placement and heights should add under a second. If a planet goes over 60 MB or 60 s, we revisit before going further.
 
@@ -213,7 +222,7 @@ Landform placement and heights should add under a second. If a planet goes over 
 - Landing areas: no pad on excluded ground.
 - Determinism: same seed gives identical bytes, however the tiles are split between workers.
 - Browser check: screenshots of each type's map, a section through a canyon and a volcano, and the 3D view, shown on an artifact page.
-- `GENERATOR_VERSION` goes to 3 and all development planets are generated again, including an ice moon.
+- `GENERATOR_VERSION` goes to 3 and all development planets are generated again, including an ice moon. The final fixes (built-landform bands, undisturbed anchors for spires and vents, fault traces on the base surface) take it to 4.
 
 ## 12. Not in this plan
 
