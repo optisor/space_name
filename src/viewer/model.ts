@@ -41,3 +41,30 @@ export function selectionPoint(p: PlanetData, sel: Selection): { x: number; z: n
   const a = p.meta.landingAreas.find((l) => l.id === sel.id);
   return a ? { x: a.x, z: a.z } : null;
 }
+
+/**
+ * The ore lump closest to a line of sight: within maxDist metres and maxAngle radians of the direction.
+ * `dir` must be a unit vector. Returns the lump index, or -1.
+ */
+export function aimedLump(
+  ore: readonly OreRecord[],
+  eye: { x: number; y: number; z: number },
+  dir: { x: number; y: number; z: number },
+  maxDist: number,
+  maxAngle: number,
+): number {
+  const minCos = Math.cos(maxAngle);
+  let best = -1, bestCos = minCos;
+  ore.forEach((o, i) => {
+    const dx = o.x - eye.x, dy = o.y - eye.y, dz = o.z - eye.z;
+    if (Math.abs(dx) > maxDist || Math.abs(dz) > maxDist) return;
+    const d = Math.hypot(dx, dy, dz);
+    if (d > maxDist || d < 1e-6) return;
+    const cos = (dx * dir.x + dy * dir.y + dz * dir.z) / d;
+    if (cos > bestCos) {
+      bestCos = cos;
+      best = i;
+    }
+  });
+  return best;
+}

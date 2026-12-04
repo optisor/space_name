@@ -1,134 +1,423 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { PlanetData } from '../planetgen/generate';
-import { DIFFICULTY_COLORS, resourceOf, typeOf } from './model';
+import type { OreRecord } from '../planetgen/ore';
+import { aimedLump, DIFFICULTY_COLORS, depthOf, resourceOf, TIER_NAMES, typeOf } from './model';
 
-const HALF = 150; // metres around the chosen point
+/** Chunks are CHUNK × CHUNK grid cells; every LOD step below divides CHUNK. */
+const CHUNK = 100;
+/** Level of detail by distance from the camera: [max distance in metres, cell step]. */
+const LODS: [number, number][] = [[260, 1], [600, 2], [1300, 4], [Infinity, 10]];
+const BASE_SPEED = 40; // m/s
+const LOOK = 0.0022; // radians per pixel
+const TURN = 1.6; // radians per second with the arrow keys
 
-/** A fly-around 3D view of a 300 × 300 m window of the planet, with buried ore visible through the ground. */
+export interface FlyStatus {
+  x: number;
+  z: number;
+  /** Height above the ground (negative when underground). */
+  above: number;
+  speed: number;
+  underground: boolean;
+  target: { name: string; tier: string; units: number; depth: number; dist: number } | null;
+}
+
+interface Chunk {
+  ci: number;
+  ck: number;
+  step: number;
+  mesh: THREE.Mesh | null;
+}
+
+/**
+ * Free-flight 3D view of the whole planet. The terrain is split into chunks whose detail follows the camera.
+ * Flying below the surface turns the ground into a faint ceiling so the buried ore can be seen.
+ */
 export class View3D {
+  onStatus: (s: FlyStatus) => void = () => {};
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(55, 1, 0.5, 3000);
-  private controls: OrbitControls | null = null;
-  private oreMaterials: THREE.Material[] = [];
+  private camera = new THREE.PerspectiveCamera(65, 1, 0.2, 9000);
+  private planet: PlanetData | null = null;
+  private chunks: Chunk[] = [];
+  private terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  /** Skirts hide cracks between detail levels; they are hidden whenever the ground is see-through. */
+  private skirtMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  private ore: THREE.InstancedMesh | null = null;
+  private hemi = new THREE.HemisphereLight(0xffffff, 0x404050, 1.1);
+  private lamp = new THREE.PointLight(0xfff2dd, 0, 60, 1.2);
+  private fog = new THREE.Fog(0x000000, 1, 2);
+  private plain: THREE.Mesh | null = null;
+  private ghost = false;
+  private underground = false;
+  private yaw = 0;
+  private pitch = -0.35;
+  private speedMul = 1;
+  private keys = new Set<string>();
+  private dragging = false;
   private running = false;
-  private resizeObs: ResizeObserver;
+  private last = 0;
+  private sinceLod = 0;
+  private sinceStatus = 0;
+  private resizeObs = new ResizeObserver(() => this.resize());
+  private skyColour = new THREE.Color();
+  private fogRange: [number, number] = [1500, 5000];
 
-  constructor(private host: HTMLElement) {
-    this.resizeObs = new ResizeObserver(() => this.resize());
-  }
+  constructor(private host: HTMLElement) {}
 
-  open(p: PlanetData, cx: number, cz: number, xray: boolean): void {
+  open(p: PlanetData, cx: number, cz: number, ghost: boolean): void {
     this.close();
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
-    this.host.appendChild(this.renderer.domElement);
+    this.planet = p;
+    this.ghost = ghost;
+    const type = typeOf(p);
+    const f = p.heights;
+    const { min } = f.minMax();
+
+    const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true }));
+    r.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    this.host.appendChild(r.domElement);
+    r.domElement.tabIndex = 0;
     this.resizeObs.observe(this.host);
 
-    const type = typeOf(p);
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(type.sky);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 1.1));
-    const sun = new THREE.DirectionalLight(type.sun, 1.6);
-    sun.position.set(-1, 1.6, -1);
+    this.skyColour.set(type.sky);
+    this.fogRange = [1200, 4800];
+    this.scene.fog = this.fog;
+    this.hemi = new THREE.HemisphereLight(0xffffff, type.ambient ?? 0x404050, 1.1);
+    this.scene.add(this.hemi);
+    const sun = new THREE.DirectionalLight(type.sun, 1.7);
+    sun.position.set(-1, 1.4, -0.8);
     this.scene.add(sun);
+    this.lamp = new THREE.PointLight(0xfff2dd, 0, 60, 1.2);
+    this.scene.add(this.lamp);
 
-    const f = p.heights, s = f.spacing;
-    const x0 = Math.max(0, cx - HALF), x1 = Math.min(f.size, cx + HALF);
-    const z0 = Math.max(0, cz - HALF), z1 = Math.min(f.size, cz + HALF);
-    const i0 = Math.floor(x0 / s), i1 = Math.ceil(x1 / s), k0 = Math.floor(z0 / s), k1 = Math.ceil(z1 / s);
-    const { min, max } = f.minMax();
-    const pal = type.surface.map((c) => new THREE.Color(c));
-    const colourAt = (h: number, out: THREE.Color) => {
-      const t = Math.max(0, Math.min(0.999, (h - min) / Math.max(1e-6, max - min))) * (pal.length - 1);
-      const a = Math.floor(t);
-      return out.copy(pal[a]).lerp(pal[a + 1], t - a);
-    };
-    const pos: number[] = [], col: number[] = [];
-    const c = new THREE.Color();
-    const v = (i: number, k: number) => [i * s - cx, f.get(i, k), k * s - cz] as const;
-    for (let k = k0; k < k1; k++)
-      for (let i = i0; i < i1; i++) {
-        const a = v(i, k), b = v(i + 1, k), d = v(i, k + 1), e = v(i + 1, k + 1);
-        for (const tri of [[a, d, b], [b, d, e]]) {
-          colourAt((tri[0][1] + tri[1][1] + tri[2][1]) / 3, c);
-          for (const p3 of tri) {
-            pos.push(...p3);
-            col.push(c.r, c.g, c.b);
-          }
-        }
-      }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.computeVertexNormals();
-    this.scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })));
+    // Plain around the survey area, matching the height field's flat surroundings.
+    const plain = (this.plain = new THREE.Mesh(
+      new THREE.PlaneGeometry(f.size + 16000, f.size + 16000),
+      new THREE.MeshLambertMaterial({ color: type.surface[0] }),
+    ));
+    plain.rotation.x = -Math.PI / 2;
+    plain.position.set(f.size / 2, min - 0.3, f.size / 2);
+    this.scene.add(plain);
 
-    const crystal = new THREE.OctahedronGeometry(1, 0);
-    for (const o of p.ore) {
-      if (o.x < x0 || o.x > x1 || o.z < z0 || o.z > z1) continue;
-      const colour = resourceOf(p, o).color;
-      const mat = new THREE.MeshBasicMaterial({ color: colour, depthTest: !xray, transparent: true, opacity: 0.9 });
-      this.oreMaterials.push(mat);
-      const m = new THREE.Mesh(crystal, mat);
-      m.position.set(o.x - cx, o.y, o.z - cz);
-      m.scale.setScalar(0.9 + o.tier * 0.3);
-      m.renderOrder = 2;
-      this.scene.add(m);
-    }
-    for (const a of p.meta.landingAreas) {
-      if (a.x < x0 || a.x > x1 || a.z < z0 || a.z > z1) continue;
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(a.radius - 0.4, a.radius, 32),
-        new THREE.MeshBasicMaterial({ color: DIFFICULTY_COLORS[a.difficulty], side: THREE.DoubleSide }),
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(a.x - cx, a.y + 0.08, a.z - cz);
-      this.scene.add(ring);
-    }
+    const per = f.size / f.spacing / CHUNK;
+    for (let ck = 0; ck < per; ck++) for (let ci = 0; ci < per; ci++) this.chunks.push({ ci, ck, step: 0, mesh: null });
 
-    const ground = f.height(cx, cz);
-    this.camera.position.set(-90, ground + 80, 110);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(0, ground, 0);
-    this.controls.enableDamping = true;
-    this.controls.update();
+    this.buildOre(p);
+    this.buildPads(p);
+
+    this.camera.position.set(cx - 60, f.height(cx, cz) + 45, cz + 60);
+    this.yaw = -Math.PI / 4; // looking towards the chosen point
+    this.pitch = -0.4;
+    this.updateLod(Infinity);
+    this.applyMode(true);
+    this.bindInput(r.domElement);
     this.resize();
     this.running = true;
-    const loop = () => {
+    this.last = performance.now();
+    const loop = (now: number) => {
       if (!this.running || !this.renderer) return;
-      this.controls?.update();
+      const dt = Math.min(0.1, (now - this.last) / 1000);
+      this.last = now;
+      this.tick(dt);
       this.renderer.render(this.scene, this.camera);
       requestAnimationFrame(loop);
     };
-    loop();
+    requestAnimationFrame(loop);
   }
 
-  setXray(on: boolean): void {
-    for (const m of this.oreMaterials) {
-      m.depthTest = !on;
-      m.needsUpdate = true;
-    }
+  setGhost(on: boolean): void {
+    this.ghost = on;
+    this.applyMode(true);
   }
 
   close(): void {
     this.running = false;
     this.resizeObs.disconnect();
-    this.controls?.dispose();
-    this.controls = null;
+    this.unbind?.();
+    this.unbind = null;
+    if (document.pointerLockElement) document.exitPointerLock();
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
-        (o.material as THREE.Material).dispose();
+        if (!Array.isArray(o.material)) (o.material as THREE.Material).dispose();
       }
     });
-    this.oreMaterials = [];
+    this.chunks = [];
+    this.ore = null;
+    this.planet = null;
+    this.keys.clear();
     if (this.renderer) {
       this.renderer.dispose();
       this.renderer.domElement.remove();
       this.renderer = null;
     }
+  }
+
+  // ---------- building ----------
+
+  private buildChunk(c: Chunk, step: number): void {
+    const p = this.planet!;
+    const f = p.heights, s = f.spacing;
+    const type = typeOf(p);
+    const { min, max } = f.minMax();
+    const pal = type.surface.map((v) => new THREE.Color(v));
+    const per = CHUNK / step + 1;
+    const i0 = c.ci * CHUNK, k0 = c.ck * CHUNK;
+    const last = f.size / s / CHUNK - 1;
+    // Grid vertices, then a skirt ring hanging below the edges to hide cracks between detail levels.
+    const ring = 4 * (per - 1);
+    const pos = new Float32Array((per * per + ring) * 3);
+    const col = new Float32Array((per * per + ring) * 3);
+    const tmp = new THREE.Color();
+    const put = (idx: number, x: number, y: number, z: number, h: number) => {
+      pos.set([x, y, z], idx * 3);
+      const t = Math.max(0, Math.min(0.999, (h - min) / Math.max(1e-6, max - min))) * (pal.length - 1);
+      const a = Math.floor(t);
+      tmp.copy(pal[a]).lerp(pal[a + 1], t - a);
+      col.set([tmp.r, tmp.g, tmp.b], idx * 3);
+    };
+    for (let b = 0; b < per; b++)
+      for (let a = 0; a < per; a++) {
+        const i = i0 + a * step, k = k0 + b * step;
+        const h = f.get(i, k);
+        put(b * per + a, i * s, h, k * s, h);
+      }
+    const index: number[] = [];
+    for (let b = 0; b < per - 1; b++)
+      for (let a = 0; a < per - 1; a++) {
+        const v = b * per + a;
+        index.push(v, v + per, v + 1, v + 1, v + per, v + per + 1);
+      }
+    // Edge loop in order, clockwise round the chunk.
+    const edge: number[] = [];
+    for (let a = 0; a < per - 1; a++) edge.push(a);
+    for (let b = 0; b < per - 1; b++) edge.push(b * per + per - 1);
+    for (let a = per - 1; a > 0; a--) edge.push((per - 1) * per + a);
+    for (let b = per - 1; b > 0; b--) edge.push(b * per);
+    const border = c.ci === 0 || c.ck === 0 || c.ci === last || c.ck === last;
+    const drop = step * s * 3;
+    edge.forEach((v, n) => {
+      const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
+      put(per * per + n, x, border ? Math.min(y - drop, min - 0.3) : y - drop, z, y);
+    });
+    const surfaceCount = index.length;
+    for (let n = 0; n < edge.length; n++) {
+      const a = edge[n], b = edge[(n + 1) % edge.length];
+      const sa = per * per + n, sb = per * per + ((n + 1) % edge.length);
+      index.push(a, b, sa, b, sb, sa);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setIndex(index);
+    g.addGroup(0, surfaceCount, 0);
+    g.addGroup(surfaceCount, index.length - surfaceCount, 1);
+    g.computeBoundingSphere();
+    if (c.mesh) {
+      c.mesh.geometry.dispose();
+      c.mesh.geometry = g;
+    } else {
+      c.mesh = new THREE.Mesh(g, [this.terrainMat, this.skirtMat]);
+      this.scene.add(c.mesh);
+    }
+    c.step = step;
+  }
+
+  private updateLod(budget: number): void {
+    const f = this.planet!.heights;
+    const cam = this.camera.position;
+    const span = CHUNK * f.spacing;
+    const wanted = this.chunks.map((c) => {
+      const dx = Math.max(0, Math.abs(cam.x - (c.ci + 0.5) * span) - span / 2);
+      const dz = Math.max(0, Math.abs(cam.z - (c.ck + 0.5) * span) - span / 2);
+      const d = Math.hypot(dx, dz);
+      return { c, d, step: LODS.find(([lim]) => d < lim)![1] };
+    });
+    wanted.sort((a, b) => a.d - b.d);
+    for (const w of wanted) {
+      if (budget <= 0) break;
+      if (w.c.step !== w.step) {
+        this.buildChunk(w.c, w.step);
+        budget--;
+      }
+    }
+  }
+
+  private buildOre(p: PlanetData): void {
+    const geo = new THREE.IcosahedronGeometry(1, 0);
+    const mat = new THREE.MeshLambertMaterial({ flatShading: true, emissive: 0x222222 });
+    const mesh = new THREE.InstancedMesh(geo, mat, p.ore.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), at = new THREE.Vector3();
+    const e = new THREE.Euler();
+    const colour = new THREE.Color();
+    p.ore.forEach((o, i) => {
+      const size = 0.45 + o.tier * 0.3 + o.units * 0.035;
+      e.set(i * 1.7, i * 2.3, i * 0.9);
+      q.setFromEuler(e);
+      sc.set(size * 1.25, size, size * 0.9);
+      at.set(o.x, o.y, o.z);
+      mesh.setMatrixAt(i, m.compose(at, q, sc));
+      mesh.setColorAt(i, colour.set(resourceOf(p, o).color));
+    });
+    mesh.renderOrder = 3;
+    this.ore = mesh;
+    this.scene.add(mesh);
+  }
+
+  private buildPads(p: PlanetData): void {
+    for (const a of p.meta.landingAreas) {
+      const colour = DIFFICULTY_COLORS[a.difficulty];
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(a.radius - 0.5, a.radius, 40),
+        new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(a.x, a.y + 0.1, a.z);
+      this.scene.add(ring);
+      // Beacon so pads can be found from the air.
+      const beacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.4, 0.4, 120, 6, 1, true),
+        new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.35, depthWrite: false }),
+      );
+      beacon.position.set(a.x, a.y + 60, a.z);
+      this.scene.add(beacon);
+    }
+  }
+
+  // ---------- modes ----------
+
+  private applyMode(force = false): void {
+    const p = this.planet;
+    if (!p) return;
+    const cam = this.camera.position;
+    const under = cam.y < p.heights.height(cam.x, cam.z) - 0.3;
+    if (under === this.underground && !force) return;
+    this.underground = under;
+    const type = typeOf(p);
+    const see = under || this.ghost;
+    this.terrainMat.transparent = see;
+    this.terrainMat.opacity = under ? 0.16 : this.ghost ? 0.4 : 1;
+    this.terrainMat.depthWrite = !see;
+    this.terrainMat.side = under ? THREE.DoubleSide : THREE.FrontSide;
+    this.terrainMat.needsUpdate = true;
+    this.skirtMat.visible = !see;
+    // The plain sits at the lowest ground height, above the deepest ore, so it would hide that ore.
+    if (this.plain) this.plain.visible = !see;
+    const bg = under ? new THREE.Color(type.rock[1]).multiplyScalar(0.35) : this.skyColour;
+    this.scene.background = bg;
+    this.fog.color.copy(bg);
+    [this.fog.near, this.fog.far] = under ? [15, 220] : this.fogRange;
+    this.lamp.intensity = under ? 40 : 0;
+    this.hemi.intensity = under ? 1.6 : 1.1;
+  }
+
+  // ---------- input and movement ----------
+
+  private unbind: (() => void) | null = null;
+
+  private bindInput(el: HTMLCanvasElement): void {
+    const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+    const down = (e: KeyboardEvent) => {
+      if (typing(e)) return;
+      this.keys.add(e.code);
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    };
+    const up = (e: KeyboardEvent) => this.keys.delete(e.code);
+    const look = (dx: number, dy: number) => {
+      this.yaw -= dx * LOOK;
+      this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - dy * LOOK));
+    };
+    const move = (e: MouseEvent) => {
+      if (document.pointerLockElement === el || this.dragging) look(e.movementX, e.movementY);
+    };
+    const press = (e: MouseEvent) => {
+      el.focus();
+      if (e.button === 0 && document.pointerLockElement !== el) {
+        this.dragging = true;
+        Promise.resolve(el.requestPointerLock?.()).catch(() => {});
+      }
+    };
+    const release = () => (this.dragging = false);
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      this.speedMul = Math.max(0.1, Math.min(10, this.speedMul * Math.exp(-e.deltaY * 0.001)));
+    };
+    const blur = () => this.keys.clear();
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', release);
+    el.addEventListener('mousedown', press);
+    el.addEventListener('wheel', wheel, { passive: false });
+    this.unbind = () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', release);
+      el.removeEventListener('mousedown', press);
+      el.removeEventListener('wheel', wheel);
+    };
+  }
+
+  private tick(dt: number): void {
+    const p = this.planet!;
+    const f = p.heights;
+    const k = this.keys;
+    const fwd = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
+    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const v = new THREE.Vector3();
+    if (k.has('KeyW')) v.add(fwd);
+    if (k.has('KeyS')) v.sub(fwd);
+    if (k.has('KeyD')) v.add(right);
+    if (k.has('KeyA')) v.sub(right);
+    // Arrow keys look around, for use without the mouse.
+    if (k.has('ArrowLeft')) this.yaw += TURN * dt;
+    if (k.has('ArrowRight')) this.yaw -= TURN * dt;
+    if (k.has('ArrowUp')) this.pitch = Math.min(1.5, this.pitch + TURN * dt);
+    if (k.has('ArrowDown')) this.pitch = Math.max(-1.5, this.pitch - TURN * dt);
+    if (k.has('Space') || k.has('KeyE')) v.y += 1;
+    if (k.has('KeyC') || k.has('KeyQ')) v.y -= 1;
+    // Slower underground, where everything is close.
+    const speed = BASE_SPEED * this.speedMul * (k.has('ShiftLeft') || k.has('ShiftRight') ? 5 : 1) * (this.underground ? 0.25 : 1);
+    if (v.lengthSq() > 0) this.camera.position.addScaledVector(v.normalize(), speed * dt);
+    const cam = this.camera.position;
+    const { min } = f.minMax();
+    const pad = 3000;
+    cam.x = Math.max(-pad, Math.min(f.size + pad, cam.x));
+    cam.z = Math.max(-pad, Math.min(f.size + pad, cam.z));
+    cam.y = Math.max(min - 40, Math.min(3000, cam.y));
+    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    this.lamp.position.copy(cam);
+
+    this.applyMode();
+    this.sinceLod += dt;
+    if (this.sinceLod > 0.2) {
+      this.sinceLod = 0;
+      this.updateLod(8);
+    }
+    this.sinceStatus += dt;
+    if (this.sinceStatus > 0.1) {
+      this.sinceStatus = 0;
+      this.onStatus(this.status(speed));
+    }
+  }
+
+  private status(speed: number): FlyStatus {
+    const p = this.planet!;
+    const cam = this.camera.position;
+    let target: FlyStatus['target'] = null;
+    if (this.underground || this.ghost) {
+      const dir = this.camera.getWorldDirection(new THREE.Vector3());
+      const i = aimedLump(p.ore, cam, dir, 80, 0.06);
+      if (i >= 0) {
+        const o: OreRecord = p.ore[i];
+        const dist = Math.hypot(o.x - cam.x, o.y - cam.y, o.z - cam.z);
+        target = { name: resourceOf(p, o).name, tier: TIER_NAMES[o.tier], units: o.units, depth: depthOf(p, o), dist };
+      }
+    }
+    return { x: cam.x, z: cam.z, above: cam.y - p.heights.height(cam.x, cam.z), speed, underground: this.underground, target };
   }
 
   private resize(): void {

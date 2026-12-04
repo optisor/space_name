@@ -38,6 +38,14 @@ const map = new MapView(
 );
 const table = new PlanetTable($('table-panel'), (s) => pick(s, true));
 const view3d = new View3D($('view-3d'));
+view3d.onStatus = (f) => {
+  const hud = $('fly-hud');
+  hud.classList.toggle('under', f.underground);
+  hud.textContent = `x ${f.x.toFixed(0)} · z ${f.z.toFixed(0)} · ${f.underground ? `inside the ground, ${(-f.above).toFixed(1)} m deep` : `${f.above.toFixed(0)} m above the ground`} · ${f.speed.toFixed(0)} m/s`;
+  const t = $('fly-target');
+  t.hidden = !f.target;
+  if (f.target) t.textContent = `${f.target.name} · ${f.target.tier.toLowerCase()} · ${f.target.units} units · ${f.target.depth.toFixed(1)} m deep · ${f.target.dist.toFixed(0)} m away`;
+};
 
 function pick(s: Selection, centre: boolean): void {
   selection = s;
@@ -164,7 +172,7 @@ function open3d(): void {
   if (!planet) return;
   const pt = selectionPoint(planet, selection) ?? map.centre();
   $('panel-3d').hidden = false;
-  $('title-3d').textContent = `3D view · 300 × 300 m around ${pt.x.toFixed(0)}, ${pt.z.toFixed(0)}`;
+  $('title-3d').textContent = `Flying over ${planet.meta.id} · started at ${pt.x.toFixed(0)}, ${pt.z.toFixed(0)}`;
   view3d.open(planet, pt.x, pt.z, $<HTMLInputElement>('xray').checked);
 }
 
@@ -222,7 +230,7 @@ $('close-3d').onclick = () => {
   view3d.close();
   $('panel-3d').hidden = true;
 };
-$<HTMLInputElement>('xray').onchange = (e) => view3d.setXray((e.target as HTMLInputElement).checked);
+$<HTMLInputElement>('xray').onchange = (e) => view3d.setGhost((e.target as HTMLInputElement).checked);
 for (const [id, key] of [['layer-shading', 'shading'], ['layer-areas', 'areas'], ['layer-ore', 'ore'], ['layer-slope', 'slope']] as const) {
   $<HTMLInputElement>(id).onchange = (e) => map.setLayers({ [key]: (e.target as HTMLInputElement).checked });
 }

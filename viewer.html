@@ -68,11 +68,16 @@
         <section class="v-3d" id="panel-3d" hidden>
           <div class="v-3dbar">
             <span id="title-3d">3D view</span>
-            <label><input type="checkbox" id="xray" checked> X-ray ore through ground</label>
+            <label><input type="checkbox" id="xray"> Ghost ground (see ore from above)</label>
             <div class="v-grow"></div>
             <button id="close-3d" type="button">Close 3D</button>
           </div>
-          <div class="v-3dview" id="view-3d"></div>
+          <div class="v-3dview" id="view-3d">
+            <div class="v-cross" aria-hidden="true"></div>
+            <div class="v-hud" id="fly-hud"></div>
+            <div class="v-hud v-keys">Click to look around (Esc frees the mouse) · <b>W A S D</b> fly · <b>Space</b> / <b>C</b> up and down · <b>Arrows</b> look · <b>Shift</b> fast · wheel sets speed · fly below the ground to go inside</div>
+            <div class="v-target" id="fly-target" hidden></div>
+          </div>
         </section>
       </main>
       <aside class="v-right" id="inspector"></aside>
