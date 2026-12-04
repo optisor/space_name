@@ -82,7 +82,7 @@ export const doubleRidge: LandformModule = {
     const count = Math.max(1, Math.round(ctx.weight * (2 + ctx.geology.params.tectonics * 6) * (size / 4000) ** 2));
     for (let i = 0; i < count; i++) {
       const half = 200 + 400 * ctx.rand(), gap = 12;
-      out.push(landform('doubleRidge', spot(ctx.rand, size, half), spot(ctx.rand, size, half), half + 40, ctx.relief * (0.05 + 0.05 * ctx.rand()),
+      out.push(landform('doubleRidge', spot(ctx.rand, size, half), spot(ctx.rand, size, half), half + 40, ctx.relief * (0.1 + 0.08 * ctx.rand()),
         seedFrom(ctx.rand), ctx.rand() * Math.PI, [half, gap]));
     }
     return out;

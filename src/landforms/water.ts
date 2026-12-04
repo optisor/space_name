@@ -145,7 +145,7 @@ export const trough: LandformModule = {
     for (let i = 0; i < count; i++) {
       const pts = wander(ctx.rand, spot(ctx.rand, size, 300), spot(ctx.rand, size, 300), ctx.rand() * Math.PI * 2, 1500 + 1500 * ctx.rand(), 60, 0.15, size);
       if (pts.length < 2 * (END / 60) + 4) continue;
-      const depth = ctx.relief * (0.25 + 0.15 * ctx.rand());
+      const depth = ctx.relief * (0.4 + 0.2 * ctx.rand());
       out.push(channel('trough', pts, depth * 2.5 + 40, depth, seedFrom(ctx.rand)));
     }
     return out;

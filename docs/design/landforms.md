@@ -193,14 +193,15 @@ New materials: ice crust (hardness 1, can be cut with the hand laser) and methan
 
 ## 10. Size and speed
 
-The volume's height grows with relief, but air above the surface costs one run per column. Estimates from today's planets:
+The volume's height grows with relief, but air above the surface costs one run per column. Measured on one planet of each type:
 
 | | Planet file | Generation (parallel) |
 |---|---|---|
-| Moon | about 10 MB | about 8 s |
-| Storm world | about 15 to 20 MB | about 18 s |
-| Heavy giant | about 15 to 25 MB | about 25 to 30 s |
-| Ice moon | about 10 to 15 MB | about 10 s |
+| Moon | 8.5 MB | 12 s |
+| Storm world | 14.8 MB | 31 s |
+| Asteroid | 8.8 MB | 8 s |
+| Heavy giant | 9.6 MB | 27 s |
+| Ice moon | 25.2 MB | 41 s |
 
 Landform placement and heights should add under a second. If a planet goes over 60 MB or 60 s, we revisit before going further.
 
