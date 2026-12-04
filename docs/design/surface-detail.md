@@ -40,7 +40,7 @@ Today every landform's height change is scaled by one factor so the planet's rel
 
 So a module can now say it keeps its **true size**. Its height changes are added as they are. The relief fit scales only the other landforms, with the true-size part held fixed. Craters and dunes are true size. The replay that builds each column (bands, lift) uses the same rule, so the volume still matches the surface.
 
-The fit aims 5 m above the type's lowest relief, because talus fills low ground at cliff feet and can pull the relief down a little.
+The fit aims 16 m above the type's lowest relief, because talus fills low ground at cliff feet after the fit and pulls the relief down (storm seed 47514 lost 13 m; 5 m, the first value, was not enough).
 
 ## 4. Craters
 
@@ -219,7 +219,7 @@ The user was away and authorised the project to go ahead. These decisions were m
 | Talus is a cone pass at 35° from cliffs over 45° and 8 m, climbing 40% of the cliff | Matches measured repose angles (33–37°), costs two sweeps, and leaves blades and columns (under 8 m) alone |
 | The talus grid is not stored; the volume carries it | The baked cells are the truth the viewer reads; storing it again would need a format change |
 | Craters and dunes keep their true size; the relief fit scales only the rest | Scaling would break measured depth-to-diameter ratios and slip-face angles |
-| The relief fit aims 5 m above the type's lowest relief | Talus can raise the lowest ground a little and must not push a planet out of its range |
+| The relief fit aims 16 m above the type's lowest relief | Talus can raise the lowest ground a little and must not push a planet out of its range |
 | Crater counts use equilibrium f · 1.54 · D⁻² below D_s and slope −3 above, with the per-type values in section 4.1 | The research notes' recommended model, with values inside the measured ranges per body |
 | Smallest grid crater 24 m (40 m on the storm world) | The smallest bowl the 2 m grid and 4 m cells show; the storm world loses small craters to sand |
 | Each crater is stored as its own landform record (about 1,300 on a moon) | Reuses the landform index, map outlines and hover names; about 150 kB is affordable |

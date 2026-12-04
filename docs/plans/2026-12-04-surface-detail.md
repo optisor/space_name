@@ -30,7 +30,7 @@
 | Modify `src/data/planetTypes.ts` | Wind direction and crater population per type; crater weights |
 | Modify `src/data/tuning.ts` | `detail` block: repose and slip angles, cliff rules, relief allowance |
 | Modify `src/landforms/types.ts` | `unscaled` flag and `rubble` hook on landform modules |
-| Modify `src/landforms/apply.ts` | Relief fit holds true-size landforms fixed, aims 5 m above the lowest relief |
+| Modify `src/landforms/apply.ts` | Relief fit holds true-size landforms fixed, aims 16 m above the lowest relief |
 | Modify `src/geology/codes.ts`, `src/geology/column.ts` | Talus band, breccia lens, true-size replay |
 | Modify `src/geology/materials.ts` | New material: Talus |
 | Modify `src/geology/volume.ts`, `scripts/genTiles.ts` | Talus grid reaches the column builder |
@@ -55,7 +55,7 @@
 - Produces:
   - `interface CraterPopulation { f: number; ds: [number, number]; d: [number, number]; wear: number }` exported from `src/data/planetTypes.ts`
   - `PlanetType.windDir: [number, number]` and `PlanetType.craters: CraterPopulation | null`
-  - `TUNING.detail: { repose: 35; cliff: 45; minDrop: 8; talusReach: 0.4; toeWindow: 64; reliefAllowance: 5; slipFace: 32 }`
+  - `TUNING.detail: { repose: 35; cliff: 45; minDrop: 8; talusReach: 0.4; toeWindow: 64; reliefAllowance: 16; slipFace: 32 }`
   - `LandformModule.unscaled?: boolean`
   - `GENERATOR_VERSION = 5`
 
@@ -209,7 +209,7 @@ In `src/data/tuning.ts`, add after the `geology` block:
     minDrop: 8,          // m, cliffs lower than this above their toe shed none
     talusReach: 0.4,     // share of a cliff's height its apron climbs
     toeWindow: 64,       // m, a cliff's toe is the lowest ground within this distance
-    reliefAllowance: 5,  // m, the relief fit aims this far above a type's lowest relief, as talus can fill low ground
+    reliefAllowance: 16, // m, the relief fit aims this far above a type's lowest relief, as talus can fill low ground
     slipFace: 32,        // degrees, dune lee faces (dry sand avalanches at 30 to 34)
   },
 ```
@@ -274,7 +274,7 @@ In `src/planetgen/generate.ts`, set `export const GENERATOR_VERSION = 5;`.
 Run: `npx vitest run tests/landforms/trueSize.test.ts tests/data/data.test.ts tests/render/presets.test.ts`
 Expected: PASS.
 Run: `npx vitest run && npx tsc --noEmit`
-Expected: all pass. `tests/landforms/types.test.ts` checks that final relief stays in each type's range with the 5 m allowance.
+Expected: all pass. `tests/landforms/types.test.ts` checks that final relief stays in each type's range with the 16 m allowance.
 
 - [ ] **Step 10: Commit**
 
