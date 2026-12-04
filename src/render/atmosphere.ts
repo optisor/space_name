@@ -11,6 +11,9 @@ export class AtmosphereRig {
   readonly hemi: THREE.HemisphereLight;
   readonly stars: THREE.Points;
   private dir: THREE.Vector3;
+  /** The shadow camera's right and up axes in world space; texel snapping happens along these. */
+  private right = new THREE.Vector3();
+  private up = new THREE.Vector3();
   private range = 600;
   private mapSize = 4096;
 
@@ -18,6 +21,10 @@ export class AtmosphereRig {
     scene.background = new THREE.Color(a.sky);
     scene.fog = a.haze > 0 ? new THREE.FogExp2(a.sky, a.haze) : null;
     this.dir = new THREE.Vector3(...a.sunDir).normalize();
+    // Same basis Object3D.lookAt gives the shadow camera: z toward the sun, x = up × z, y = z × x.
+    const worldUp = Math.abs(this.dir.y) > 0.999 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+    this.right.crossVectors(worldUp, this.dir).normalize();
+    this.up.crossVectors(this.dir, this.right);
     this.sun = new THREE.DirectionalLight(a.sun, a.sunIntensity);
     this.sun.castShadow = true;
     this.sun.shadow.bias = -0.0015;
@@ -48,15 +55,23 @@ export class AtmosphereRig {
     c.updateProjectionMatrix();
     if (this.sun.shadow.mapSize.x !== q.shadowMap) {
       this.sun.shadow.mapSize.set(q.shadowMap, q.shadowMap);
-      this.sun.shadow.map?.dispose();
-      this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget;
+      this.sun.shadow.dispose(); // frees map and mapPass; three recreates them at the new size
+      this.sun.shadow.map = null;
     }
   }
 
-  /** Centres the shadow box on target; stars stay centred on it too. */
+  /**
+   * Centres the shadow box on target; stars stay centred on it too. The target is snapped to whole shadow texels
+   * along the light's own right and up axes (the along-light part is kept), so shadows do not shimmer as it moves.
+   */
   follow(target: THREE.Vector3): void {
     const texel = this.range / this.mapSize;
-    const t = new THREE.Vector3(Math.round(target.x / texel) * texel, Math.round(target.y / texel) * texel, Math.round(target.z / texel) * texel);
+    const snap = (v: number) => Math.round(v / texel) * texel;
+    const along = target.dot(this.dir);
+    const t = new THREE.Vector3()
+      .addScaledVector(this.right, snap(target.dot(this.right)))
+      .addScaledVector(this.up, snap(target.dot(this.up)))
+      .addScaledVector(this.dir, along);
     this.sun.target.position.copy(t);
     this.sun.position.copy(t).addScaledVector(this.dir, SUN_DISTANCE);
     this.sun.target.updateMatrixWorld();
@@ -71,6 +86,6 @@ export class AtmosphereRig {
     this.scene.remove(this.sun, this.sun.target, this.hemi, this.stars);
     this.stars.geometry.dispose();
     (this.stars.material as THREE.Material).dispose();
-    this.sun.shadow.map?.dispose();
+    this.sun.shadow.dispose();
   }
 }

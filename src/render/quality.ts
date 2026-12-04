@@ -18,18 +18,19 @@ export const QUALITY: Record<Quality, QualitySettings> = {
 
 const KEY = 'look.quality';
 
-export function loadQuality(store: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): Quality {
+export function loadQuality(store?: Pick<Storage, 'getItem'>): Quality {
   try {
-    const v = store?.getItem(KEY);
+    // Reading localStorage itself can throw (blocked cookies, sandboxed frames), so it stays inside the try.
+    const v = (store ?? globalThis.localStorage)?.getItem(KEY);
     return v === 'low' || v === 'high' ? v : 'high';
   } catch {
     return 'high';
   }
 }
 
-export function saveQuality(q: Quality, store: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage): void {
+export function saveQuality(q: Quality, store?: Pick<Storage, 'setItem'>): void {
   try {
-    store?.setItem(KEY, q);
+    (store ?? globalThis.localStorage)?.setItem(KEY, q);
   } catch {
     // Private mode or storage disabled: the choice lasts for this visit only.
   }
