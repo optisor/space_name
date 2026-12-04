@@ -1,0 +1,79 @@
+import { mulberry32 } from '../core/random';
+import type { PlanetType } from '../data/planetTypes';
+import { TUNING as T } from '../data/tuning';
+import type { HeightField } from '../planetgen/heightField';
+import { makeCraters, type Crater } from './craters';
+import { makeIntrusions, type Intrusion } from './intrusions';
+import { BASALT, SANDSTONE, SHALE } from './materials';
+import { geologyParams, type GeologyParams } from './params';
+import { basementFor, buildStack, type Layer } from './stack';
+import { makeFaults, type Fault } from './structure';
+
+/** The 4 m cell grid. Cell j of a column (0 = top) spans heights yTop − (j+1)·cell to yTop − j·cell. */
+export interface VolumeGrid {
+  cell: number;
+  nx: number;
+  nz: number;
+  ny: number;
+  yTop: number;
+  yBottom: number;
+  tile: number;
+  tilesX: number;
+  tilesZ: number;
+}
+
+/** Everything that decides a planet's underground. Plain JSON, stored in the blob metadata. */
+export interface GeologyMeta {
+  seed: number;
+  params: GeologyParams;
+  /** Youngest layer first. */
+  stack: Layer[];
+  basement: number;
+  /** Restored height of the top of the stack. */
+  datum: number;
+  /** Old water table: karst forms around it, and caves and porous rock below it hold water. */
+  waterTable: number;
+  /** Stack index of the layer holding layered (common) ore, or −1 for the basement. */
+  oreLayer: number;
+  faults: Fault[];
+  intrusions: Intrusion[];
+  craters: Crater[];
+  grid: VolumeGrid;
+}
+
+export function volumeGrid(size: number, minHeight: number, maxHeight: number, depth: number = T.geology.depth): VolumeGrid {
+  const { cell, tile } = T.geology;
+  const nx = Math.ceil(size / cell);
+  const yTop = Math.ceil(maxHeight / cell) * cell;
+  const yBottom = Math.floor((minHeight - depth) / cell) * cell;
+  const tiles = Math.ceil(nx / tile);
+  return { cell, nx, nz: nx, ny: Math.round((yTop - yBottom) / cell), yTop, yBottom, tile, tilesX: tiles, tilesZ: tiles };
+}
+
+export function buildGeology(seed: number, type: PlanetType, heights: HeightField, depth: number = T.geology.depth): GeologyMeta {
+  const params = geologyParams(seed, type);
+  const { min, max } = heights.minMax();
+  const grid = volumeGrid(heights.size, min, max, depth);
+  const stack = buildStack(params, seed);
+  const r = mulberry32((seed ^ 0x6c8e9cf5) >>> 0);
+  const datum = max + 10 + r() * 30;
+  const waterTable = min - (20 + r() * 60);
+  const pick = (materials: number[]): number | null => {
+    const found = stack.flatMap((l, i) => (materials.includes(l.material) ? [i] : []));
+    return found.length ? found[Math.floor(r() * found.length)] : null;
+  };
+  const oreLayer = pick([SHALE, SANDSTONE]) ?? pick([BASALT]) ?? -1;
+  return {
+    seed,
+    params,
+    stack,
+    basement: basementFor(params),
+    datum,
+    waterTable,
+    oreLayer,
+    faults: makeFaults(params, seed, heights.size, min - 100),
+    intrusions: makeIntrusions(params, seed, heights.size, stack.length, min, max, grid.yBottom),
+    craters: makeCraters(params, seed, heights.size),
+    grid,
+  };
+}
