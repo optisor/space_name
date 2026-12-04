@@ -21,7 +21,7 @@ export function moduleSeed(seed: number, id: string): number {
 }
 
 /** Most the landforms' height changes may be scaled up to reach a type's relief. */
-export const MAX_GROWTH = 2;
+export const MAX_GROWTH = 4;
 
 function reliefAt(base: Float64Array, final: Float64Array, k: number): number {
   let lo = Infinity, hi = -Infinity;

@@ -57,7 +57,7 @@ export const PLANET_TYPES: Record<PlanetTypeId, PlanetType> = {
     resources: ['copper', 'ionsalt', 'stormpearl'],
     geology: { composition: 'rocky', age: [2, 4], tectonics: [0.3, 0.6], volcanism: [0.1, 0.4], water: ['ancient'], impacts: [0.1, 0.3], heatGradient: [2.5, 4], surfaceTemp: [10, 30] },
     relief: [250, 350],
-    landforms: { canyon: 1, mesas: 0.7, faultCliff: 0.8, dunes: 0.8, sinkholes: 0.6, vents: 0.7, cracks: 0.5, blades: 0.4, crater: 0.2, saltDome: 0.5, fan: 0.6, dryLake: 0.5 },
+    landforms: { canyon: 1, mesas: 0.7, faultCliff: 0.8, dunes: 0.8, sinkholes: 0.6, vents: 0.7, cracks: 0.5, blades: 0.4, crater: 1, saltDome: 0.5, fan: 0.6, dryLake: 0.5 },
     windDir: [0.6, -0.8], craters: { f: 0.02, ds: [40, 40], d: [40, 400], wear: 0.5 },
   },
   asteroid: {
@@ -83,7 +83,7 @@ export const PLANET_TYPES: Record<PlanetTypeId, PlanetType> = {
     resources: ['glacierice', 'methaneice', 'frostopal'],
     geology: { composition: 'icy', age: [1, 4], tectonics: [0.2, 0.5], volcanism: [0, 0.2], water: ['frozen'], impacts: [0.3, 0.6], heatGradient: [0.5, 1.5], surfaceTemp: [-180, -140] },
     relief: [200, 300],
-    landforms: { pits: 0.8, cracks: 0.8, blades: 0.6, trough: 1, vents: 0.6, doubleRidge: 1, chaos: 0.5, crater: 0.4 },
+    landforms: { pits: 0.8, cracks: 0.8, blades: 0.6, trough: 1, vents: 0.6, doubleRidge: 1, chaos: 0.5, crater: 1 },
     windDir: [1, 0], craters: { f: 0.003, ds: [24, 24], d: [24, 400], wear: 0.3 },
   },
 };

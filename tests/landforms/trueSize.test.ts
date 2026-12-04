@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { PLANET_TYPES, type PlanetType } from '../../src/data/planetTypes';
 import { newColumn, prepareColumn } from '../../src/geology/column';
 import { SAND } from '../../src/geology/materials';
+import { MAX_GROWTH } from '../../src/landforms/apply';
 import { registerLandform, unregisterLandform } from '../../src/landforms';
 import type { Landform, LandformId, LandformModule } from '../../src/landforms/types';
 import { generateParts } from '../../src/planetgen/generate';
@@ -36,10 +37,10 @@ describe('true-size landforms', () => {
   const p = generateParts(11, 'storm', { grid: { size: 1024, spacing: 8 }, depth: 40, type });
 
   it('scale the other landforms but keep their own height', () => {
-    expect(p.geology.landformScale).toBe(2);
+    expect(p.geology.landformScale).toBe(MAX_GROWTH);
     const c = newColumn(p.geology);
     prepareColumn(p.geology, p.heights, 256, 256, c);
-    expect(c.lift).toBeCloseTo(80, 6);
+    expect(c.lift).toBeCloseTo(40 * MAX_GROWTH, 6);
     prepareColumn(p.geology, p.heights, 768, 768, c);
     expect(c.surface - c.base).toBeCloseTo(10, 1);
   });
