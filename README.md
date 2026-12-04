@@ -25,13 +25,23 @@ Generating the same seed and type always gives the same planet.
 
 ### Landforms
 
-On top of the base terrain, each planet gets landforms: craters, canyons, volcanoes, mesas, dunes and more. They are placed after the geology, and each sits where the underground says it should, so reading the surface tells you something about what is below. Fault cliffs stand on real faults, volcanoes over real magma bodies, vents over real gas pockets, crystal spires over rare ore near the surface and sinkholes over limestone caves. Built landforms such as cones, dunes and spires have their own material (a drill into a cone hits basalt), cuts such as canyons and craters show the real layers in their walls, and raised landforms such as ridges and salt domes bend the layers up with them. Each type's landform heights are scaled to fit its range of relief. By type:
+On top of the base terrain, each planet gets landforms: craters, canyons, volcanoes, mesas, dunes and more. They are placed after the geology, and each sits where the underground says it should, so reading the surface tells you something about what is below. Fault cliffs stand on real faults, volcanoes over real magma bodies, vents over real gas pockets, crystal spires over rare ore near the surface and sinkholes over limestone caves. Built landforms such as cones, dunes and spires have their own material (a drill into a cone hits basalt), cuts such as canyons and craters show the real layers in their walls, and raised landforms such as ridges and salt domes bend the layers up with them. Each type's landform heights are scaled, up to three times, to fit its range of relief; craters and dunes are never scaled, because their shapes follow real rules. By type:
 
 - **Calm moon:** craters, glassed craters, ring structures, crystal spires, low fault cliffs, lava-tube channels
 - **Storm world:** canyons, debris fans, dry lakes, mesas, fault cliffs, dune fields, sinkholes, gas vents, cracked plates, salt blade fields, salt domes, a few craters
 - **Heavy giant:** volcanoes with lava flows and a caldera, mountain ridges, fault cliffs, lava plateaus, column fields, crystal spires, canyons
 - **Ice moon:** glacial troughs, doubled ridges, chaos blocks, pitted plains, cracked plates, ice blade fields, ice geysers, softened craters
 - **Asteroid:** none; the surface stays as it is
+
+### Surface detail
+
+Three kinds of detail follow the rules real surfaces obey ([docs/design/surface-detail.md](docs/design/surface-detail.md)):
+
+- **Crater fields.** Craters are true size, about a fifth as deep as they are wide, and their numbers follow the real size spread: many small, few large. Each has an age. Fresh craters are sharp, with boulders on the rim and bright rubble around them; old ones are worn shallow and soft. The calm moon has over a thousand, the smallest 24 m across. Storm and ice craters are always worn, and the giant and the asteroid get none. Crater rims are breccia, with a lens of it under the floor.
+- **Talus.** Rock that falls from a cliff piles at its foot at 35°, the angle loose rock rests at, and reaches about 40% of the way up the cliff. The pile is talus in the ground too, and boulders cover it.
+- **Dunes.** Dune fields face their planet's wind. Each dune rises gently on the windward side and drops at 32° on the lee side; crests bend and fade out and restart.
+
+`npm run gen` reports the number of fresh craters and the area of talus.
 
 Generate planets from the command line:
 
@@ -71,7 +81,7 @@ Hover over either view to see a card with the rock, depth, ore and grade, hazard
 
 The inspector on the right shows the planet's type, seed and generator version, its resources and geology, a **Landforms** list with how many of each kind the planet has, and its landing areas.
 
-The 3D view covers 300 m around the selected point. The ground is drawn from what it is made of: each material has its own colour and surface pattern (gravel, sand ripples, lava blocks, salt polygons, rock layers, ice), loose regolith takes a tint from the rock under it, and edges between materials are ragged rather than straight. Rocks, small craters, the sky, haze and sun shadows are set per planet type. The asteroid's horizon curves away because the body is small. Turn on **Ghost ground** to see buried ore as boxes.
+The 3D view covers 300 m around the selected point. The ground is drawn from what it is made of: each material has its own colour and surface pattern (gravel, sand ripples, lava blocks, salt polygons, rock layers, ice), loose regolith takes a tint from the rock under it, and edges between materials are ragged rather than straight. Rocks, small craters, the sky, haze and sun shadows are set per planet type. Boulders gather on fresh crater rims, thinning with distance and with the crater's age, and cover talus slopes. The asteroid's horizon curves away because the body is small. Turn on **Ghost ground** to see buried ore as boxes.
 
 **Quality** in the 3D view's top bar switches between High and Low, and the choice is remembered. Low draws rocks within 150 m instead of 300 m, skips rocks under 0.8 m, and uses a smaller shadow map. The rendering code lives in `src/render/`, so the game can reuse it; [docs/design/look.md](docs/design/look.md) describes it.
 
