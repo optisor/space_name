@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MATERIALS, REGOLITH, SAND, BASALT, SALT, SANDSTONE, ICE_CRUST, TALUS } from '../../src/geology/materials';
 import { PLANET_TYPES, PLANET_TYPE_IDS } from '../../src/data/planetTypes';
 import { srgbToLinear, mulHex } from '../../src/render/colour';
+import { ALTERATION, BIF, GRANITE, POTASH, STAINED_ICE } from '../../src/geology/materials';
 import { MATERIAL_LOOKS, PATTERN, WORLD_LOOKS, lookOf } from '../../src/render/presets';
 
 describe('colour', () => {
@@ -18,6 +19,13 @@ describe('colour', () => {
 });
 
 describe('material looks', () => {
+  it('tints regolith strongly over halos and lightly over plain rock', () => {
+    for (const id of ALTERATION) expect(MATERIAL_LOOKS[id].stain).toBeGreaterThanOrEqual(0.4);
+    expect(MATERIAL_LOOKS[GRANITE].stain).toBeCloseTo(0.18, 6);
+    expect(MATERIAL_LOOKS[BIF].pattern).toBe(PATTERN.layered);
+    expect(MATERIAL_LOOKS[POTASH].pattern).toBe(PATTERN.polygons);
+    expect(MATERIAL_LOOKS[STAINED_ICE].pattern).toBe(PATTERN.ice);
+  });
   it('draws talus with the gravel pattern', () => {
     expect(MATERIAL_LOOKS[TALUS].pattern).toBe(PATTERN.gravel);
   });

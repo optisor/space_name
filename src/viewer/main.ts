@@ -11,7 +11,7 @@ import { HttpBlobStore } from '../store/httpBlobStore';
 import type { GenMessage } from './genWorker';
 import { KIND_COLORS, landformSummary } from './landformMap';
 import {
-  bedrockMap, collectOreCells, columnLog, describeCell, oreOverview, renderDepthSlice, renderSection,
+  alterationMap, bedrockMap, collectOreCells, columnLog, describeCell, oreOverview, renderDepthSlice, renderSection,
   type SectionLine, type SliceMode,
 } from './geoRender';
 import { MapView, rasterCanvas } from './mapView';
@@ -161,7 +161,7 @@ async function show(p: PlanetData, id: string | null, size: number, token: numbe
     if (token === loadToken) status(`Unpacking the underground… ${Math.round((done / total) * 100)}%`);
   });
   if (token !== loadToken) return false;
-  map.setOverlays({ ore: rasterCanvas(oreOverview(p.volume, palette(p))), geology: rasterCanvas(bedrockMap(p.volume)) });
+  map.setOverlays({ ore: rasterCanvas(oreOverview(p.volume, palette(p))), geology: rasterCanvas(bedrockMap(p.volume)), alteration: rasterCanvas(alterationMap(p.volume)) });
   geoReady = true;
   setGeoTabs(true);
   renderInspector();
@@ -467,7 +467,7 @@ $('close-3d').onclick = () => {
 $<HTMLSelectElement>('quality').value = loadQuality();
 $<HTMLSelectElement>('quality').onchange = (e) => view3d.setQuality((e.target as HTMLSelectElement).value as Quality);
 $<HTMLInputElement>('xray').onchange = (e) => view3d.setGhost((e.target as HTMLInputElement).checked);
-for (const [id, key] of [['layer-shading', 'shading'], ['layer-areas', 'areas'], ['layer-ore', 'ore'], ['layer-geology', 'geology'], ['layer-slope', 'slope'], ['layer-landforms', 'landforms']] as const) {
+for (const [id, key] of [['layer-shading', 'shading'], ['layer-areas', 'areas'], ['layer-ore', 'ore'], ['layer-geology', 'geology'], ['layer-alteration', 'alteration'], ['layer-slope', 'slope'], ['layer-landforms', 'landforms']] as const) {
   $<HTMLInputElement>(id).onchange = (e) => map.setLayers({ [key]: (e.target as HTMLInputElement).checked });
 }
 $<HTMLInputElement>('slice-depth').oninput = (e) => {

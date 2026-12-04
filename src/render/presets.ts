@@ -1,7 +1,9 @@
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import {
   AIR, ALTERED, BASALT, BRECCIA, BRINE, CARBONACEOUS, GAS, GRANITE, ICE, ICE_CRUST, ICY_ROCK, INTRUSION, IRON_NICKEL,
-  LIMESTONE, MATERIALS, METHANE_ICE, REGOLITH, SALT, SAND, SANDSTONE, SHALE, SILTSTONE, TALUS, VOID, WATER,
+  LIMESTONE, MATERIALS, ALTERATION,
+  POTASSIC, PHYLLIC, PROPYLITIC, GOSSAN, SKARN, GABBRO, PERIDOTITE, DOLERITE, LEUCOGRANITE, BIF, POTASH, LATERITE, IMPACT_MELT,
+  KIMBERLITE, VEIN_QUARTZ, CRYO_ICE, STAINED_ICE, PALLASITE, METHANE_ICE, REGOLITH, SALT, SAND, SANDSTONE, SHALE, SILTSTONE, TALUS, VOID, WATER,
 } from '../geology/materials';
 import { mulHex } from './colour';
 
@@ -15,6 +17,8 @@ export interface MaterialLook {
   pattern: Pattern;
   /** How strongly the pattern catches light, 0 to 1.5. */
   relief: number;
+  /** How strongly regolith or talus over this rock takes its colour, 0 to 1. */
+  stain: number;
 }
 
 const PATTERN_OF: Record<number, Pattern> = {
@@ -25,11 +29,22 @@ const PATTERN_OF: Record<number, Pattern> = {
   [INTRUSION]: PATTERN.gravel, [IRON_NICKEL]: PATTERN.gravel, [ICY_ROCK]: PATTERN.ice, [CARBONACEOUS]: PATTERN.gravel,
   [ICE_CRUST]: PATTERN.ice, [METHANE_ICE]: PATTERN.ice, [SAND]: PATTERN.ripples,
   [TALUS]: PATTERN.gravel,
+  [POTASSIC]: PATTERN.gravel, [PHYLLIC]: PATTERN.gravel, [PROPYLITIC]: PATTERN.gravel, [GOSSAN]: PATTERN.gravel,
+  [SKARN]: PATTERN.gravel, [GABBRO]: PATTERN.gravel, [PERIDOTITE]: PATTERN.gravel, [DOLERITE]: PATTERN.gravel,
+  [LEUCOGRANITE]: PATTERN.gravel, [BIF]: PATTERN.layered, [POTASH]: PATTERN.polygons, [LATERITE]: PATTERN.gravel,
+  [IMPACT_MELT]: PATTERN.gravel, [KIMBERLITE]: PATTERN.gravel, [VEIN_QUARTZ]: PATTERN.gravel, [CRYO_ICE]: PATTERN.ice,
+  [STAINED_ICE]: PATTERN.ice, [PALLASITE]: PATTERN.gravel,
+};
+
+/** Regolith tint over each rock: 18% by default, stronger over halos, as alteration shows through thin soil. */
+const STAIN: Record<number, number> = {
+  [POTASSIC]: 0.4, [PHYLLIC]: 0.4, [PROPYLITIC]: 0.4, [SKARN]: 0.4, [STAINED_ICE]: 0.4,
+  [GOSSAN]: 0.45, [LATERITE]: 0.45, [BIF]: 0.3, [VEIN_QUARTZ]: 0.3, [KIMBERLITE]: 0.25, [PALLASITE]: 0.25,
 };
 
 /** Every material's look. Colours start from the material table; patterns from PATTERN_OF. */
 export const MATERIAL_LOOKS: Record<number, MaterialLook> = Object.fromEntries(
-  Object.values(MATERIALS).map((m) => [m.id, { color: m.color, pattern: PATTERN_OF[m.id] ?? PATTERN.gravel, relief: 1 }]),
+  Object.values(MATERIALS).map((m) => [m.id, { color: m.color, pattern: PATTERN_OF[m.id] ?? PATTERN.gravel, relief: 1, stain: STAIN[m.id] ?? 0.18 }]),
 );
 
 export interface RockStyle {

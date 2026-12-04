@@ -1,6 +1,6 @@
 import { evalCell, newCellInfo, newColumn, prepareColumn } from '../geology/column';
 import {
-  AIR, BRINE, FLAG_FRACTURED, FLAG_PRESSURE, GAS, REGOLITH, VOID, WATER, material, oreGrade, oreSlot,
+  AIR, ALTERATION, BRINE, FLAG_FRACTURED, FLAG_PRESSURE, GAS, REGOLITH, TALUS, VOID, WATER, material, oreGrade, oreSlot,
 } from '../geology/materials';
 import { realGrade, type ResourceDef } from '../data/resources';
 import type { GeologyMeta } from '../geology/model';
@@ -94,6 +94,24 @@ export function bedrockMap(vol: VolumeReader): Raster {
           put(r, ci, ck, material(m).color);
           break;
         }
+      }
+    }
+  return r;
+}
+
+/** One pixel per column: the first rock below regolith and talus where it is a halo rock, transparent elsewhere. */
+export function alterationMap(vol: VolumeReader): Raster {
+  const { nx, nz, ny } = vol.grid;
+  const r = raster(nx, nz);
+  const col = new Uint8Array(ny * 3);
+  for (let ck = 0; ck < nz; ck++)
+    for (let ci = 0; ci < nx; ci++) {
+      if (!vol.column(ci, ck, col)) continue;
+      for (let j = 0; j < ny; j++) {
+        const m = col[j * 3];
+        if (m === REGOLITH || m === TALUS || !material(m).solid) continue;
+        if (ALTERATION.has(m)) put(r, ci, ck, material(m).color);
+        break;
       }
     }
   return r;

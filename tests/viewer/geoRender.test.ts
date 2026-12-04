@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { AIR, GAS, FLAG_FRACTURED, REGOLITH, SANDSTONE, material, oreGrade, oreSlot, packOre } from '../../src/geology/materials';
+import type { VolumeReader } from '../../src/geology/volume';
+import { GRANITE, PHYLLIC, AIR, GAS, FLAG_FRACTURED, REGOLITH, SANDSTONE, material, oreGrade, oreSlot, packOre } from '../../src/geology/materials';
 import { generatePlanet } from '../../src/planetgen/generate';
 import type { Raster } from '../../src/viewer/mapRender';
 import {
-  BACKGROUND, bedrockMap, cellColor, collectOreCells, columnLog, describeCell, oreOverview, renderDepthSlice, renderSection,
+  BACKGROUND, alterationMap, bedrockMap, cellColor, collectOreCells, columnLog, describeCell, oreOverview, renderDepthSlice, renderSection,
   type OrePalette,
 } from '../../src/viewer/geoRender';
 import { commoditiesOf } from '../../src/viewer/model';
@@ -123,5 +124,23 @@ describe('describeCell', () => {
     expect(d.hardness).toBe(material(one[0]).hardness);
     expect(d.depth).toBeCloseTo(30, 6);
     expect(d.temperature).toBeGreaterThanOrEqual(Math.floor(p.meta.geology.params.surfaceTemp));
+  });
+});
+
+describe('alterationMap', () => {
+  it('paints the halo rock under regolith and leaves plain rock transparent', () => {
+    const fake = {
+      grid: { nx: 2, nz: 1, ny: 4 },
+      column: (ci: number, _ck: number, out: Uint8Array) => {
+        out.fill(0);
+        out[0] = REGOLITH;
+        out[3] = ci === 0 ? PHYLLIC : GRANITE;
+        return true;
+      },
+    } as unknown as VolumeReader;
+    const r = alterationMap(fake);
+    expect(px(r, 0, 0)).toBe(material(PHYLLIC).color);
+    expect(alpha(r, 0, 0)).toBe(255);
+    expect(alpha(r, 1, 0)).toBe(0);
   });
 });

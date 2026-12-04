@@ -31,7 +31,7 @@ export interface ChunkData {
   /** Slot weights, blurred over neighbouring vertices and summing to 1: slots 0–3 and 4–7, four floats per vertex each. */
   weights0: Float32Array;
   weights1: Float32Array;
-  /** Linear RGB of the rock under regolith, per vertex. */
+  /** Linear RGB of the rock under regolith, then how strongly it tints the regolith, per vertex. */
   under: Float32Array;
   /** Material id of each slot. */
   slots: number[];
@@ -119,6 +119,7 @@ export function buildChunkData(heights: HeightField, sampler: SurfaceSampler, ty
   for (let v = 0; v < per * per; v++) tally.set(mats[v], (tally.get(mats[v]) ?? 0) + 1);
   const slots = [...tally.entries()].sort((p, q) => q[1] - p[1] || p[0] - q[0]).slice(0, MAX_SLOTS).map((e) => e[0]);
   const rgb = (m: number) => srgbToLinear(lookOf(m, typeId).color);
+  const underOf = (m: number): [number, number, number, number] => [...rgb(m), lookOf(m, typeId).stain];
   const slotOf = new Map<number, number>(slots.map((m, i) => [m, i]));
   const nearest = (m: number): number => {
     const c = rgb(m);
@@ -140,7 +141,7 @@ export function buildChunkData(heights: HeightField, sampler: SurfaceSampler, ty
     }
     return slot;
   };
-  const weights0 = new Float32Array(count * 4), weights1 = new Float32Array(count * 4), under = new Float32Array(count * 3);
+  const weights0 = new Float32Array(count * 4), weights1 = new Float32Array(count * 4), under = new Float32Array(count * 4);
   // Slot weights blurred with a 1-2-1 kernel over the vertex and its eight neighbours (apron included), so the
   // shader's edge noise has a soft gradient to work with and boundaries do not follow triangle edges.
   const KERNEL = [1, 2, 1];
@@ -159,11 +160,11 @@ export function buildChunkData(heights: HeightField, sampler: SurfaceSampler, ty
       weights1[w * 4 + c] = weights1[v * 4 + c];
     }
   });
-  const underCache = new Map<number, [number, number, number]>();
+  const underCache = new Map<number, [number, number, number, number]>();
   for (let v = 0; v < count; v++) {
     let u = underCache.get(unders[v]);
-    if (!u) underCache.set(unders[v], (u = rgb(unders[v])));
-    under.set(u, v * 3);
+    if (!u) underCache.set(unders[v], (u = underOf(unders[v])));
+    under.set(u, v * 4);
   }
   return { positions: pos, normals, index: Uint32Array.from(index), weights0, weights1, under, slots, surfaceCount };
 }

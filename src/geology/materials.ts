@@ -3,6 +3,9 @@ export const AIR = 0, VOID = 1, WATER = 2, BRINE = 3, GAS = 4, ICE = 5;
 export const REGOLITH = 16, SALT = 17, SILTSTONE = 18, SANDSTONE = 19, SHALE = 20, LIMESTONE = 21, BRECCIA = 22;
 export const BASALT = 23, ALTERED = 24, GRANITE = 25, INTRUSION = 26, IRON_NICKEL = 27, ICY_ROCK = 28, CARBONACEOUS = 29;
 export const ICE_CRUST = 30, METHANE_ICE = 31, SAND = 32, TALUS = 33;
+export const POTASSIC = 34, PHYLLIC = 35, PROPYLITIC = 36, GOSSAN = 37, SKARN = 38, GABBRO = 39, PERIDOTITE = 40, DOLERITE = 41;
+export const LEUCOGRANITE = 42, BIF = 43, POTASH = 44, LATERITE = 45, IMPACT_MELT = 46, KIMBERLITE = 47, VEIN_QUARTZ = 48;
+export const CRYO_ICE = 49, STAINED_ICE = 50, PALLASITE = 51;
 
 export interface MaterialDef {
   id: number;
@@ -45,16 +48,37 @@ export const MATERIALS: Record<number, MaterialDef> = Object.fromEntries(
     def(BASALT, 'basalt', 'Basalt', 0x3d4350, 3),
     def(ALTERED, 'altered', 'Altered rock', 0x8a6f8f, 3),
     def(GRANITE, 'granite', 'Granite', 0x9c7b72, 4),
-    def(INTRUSION, 'intrusion', 'Intrusion rock', 0xb2475d, 4),
+    def(INTRUSION, 'intrusion', 'Granodiorite porphyry', 0xb2475d, 4),
     def(IRON_NICKEL, 'ironnickel', 'Iron-nickel', 0x8c8f94, 5),
     def(ICY_ROCK, 'icyrock', 'Icy rock', 0x9fb8c8, 2),
     def(CARBONACEOUS, 'carbonaceous', 'Carbon-rich rock', 0x2f2a28, 2),
     def(ICE_CRUST, 'icecrust', 'Ice crust', 0xcfe3f0, 1, { cap: true }),
-    def(METHANE_ICE, 'methaneice', 'Methane ice', 0x8ec5d6, 1, { porous: true }),
+    def(METHANE_ICE, 'methaneice', 'Methane clathrate', 0x8ec5d6, 1, { porous: true }),
     def(SAND, 'sand', 'Sand', 0xd9b77a, 1, { porous: true }),
     def(TALUS, 'talus', 'Talus', 0x8f8a84, 1, { porous: true }),
+    def(POTASSIC, 'potassic', 'Potassic rock', 0xc98a78, 4),
+    def(PHYLLIC, 'phyllic', 'Bleached rock', 0xe4dcc4, 3),
+    def(PROPYLITIC, 'propylitic', 'Green altered rock', 0x6f8a5e, 3),
+    def(GOSSAN, 'gossan', 'Gossan', 0xa5532a, 2, { porous: true }),
+    def(SKARN, 'skarn', 'Skarn', 0x7a4a3a, 4),
+    def(GABBRO, 'gabbro', 'Gabbro', 0x3f4a44, 4),
+    def(PERIDOTITE, 'peridotite', 'Peridotite', 0x5d6b3a, 4),
+    def(DOLERITE, 'dolerite', 'Dolerite', 0x33373d, 4),
+    def(LEUCOGRANITE, 'leucogranite', 'Leucogranite', 0xd9cfc6, 4),
+    def(BIF, 'bif', 'Banded iron formation', 0x8a3b32, 4),
+    def(POTASH, 'potash', 'Potash salt', 0xd98a6a, 1, { soluble: true, cap: true }),
+    def(LATERITE, 'laterite', 'Laterite', 0xb4552e, 2, { porous: true }),
+    def(IMPACT_MELT, 'impactmelt', 'Impact melt rock', 0x4a4644, 3),
+    def(KIMBERLITE, 'kimberlite', 'Kimberlite', 0x4f6470, 2),
+    def(VEIN_QUARTZ, 'veinquartz', 'Vein quartz', 0xf2f0ea, 4),
+    def(CRYO_ICE, 'cryoice', 'Ammonia ice', 0xa9d8d0, 1),
+    def(STAINED_ICE, 'stainedice', 'Salt-stained ice', 0xb08a6a, 1),
+    def(PALLASITE, 'pallasite', 'Pallasite', 0x8c8a4a, 5),
   ].map((m) => [m.id, m]),
 );
+
+/** Rocks made by alteration around ore systems: the halos (real-geology.md, section 9). */
+export const ALTERATION: ReadonlySet<number> = new Set([POTASSIC, PHYLLIC, PROPYLITIC, GOSSAN, SKARN, LATERITE, STAINED_ICE]);
 
 export function material(id: number): MaterialDef {
   const m = MATERIALS[id];

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HeightField } from '../../src/planetgen/heightField';
 import { BASALT, REGOLITH, SAND, SALT, SANDSTONE, SHALE, LIMESTONE, SILTSTONE, GRANITE, BRECCIA } from '../../src/geology/materials';
 import type { SurfaceSampler, SurfaceSample } from '../../src/render/surfaceSampler';
+import { MATERIAL_LOOKS } from '../../src/render/presets';
 import { buildChunkData, MAX_SLOTS } from '../../src/render/chunkGeometry';
 
 const hf = new HeightField(400, 2);
@@ -17,7 +18,8 @@ describe('buildChunkData', () => {
     expect(d.positions.length).toBe(verts * 3);
     expect(d.weights0.length).toBe(verts * 4);
     expect(d.weights1.length).toBe(verts * 4);
-    expect(d.under.length).toBe(verts * 3);
+    expect(d.under.length).toBe(verts * 4);
+    expect(d.under[3]).toBeCloseTo(MATERIAL_LOOKS[SANDSTONE].stain, 6);
     expect(d.surfaceCount).toBe((per - 1) * (per - 1) * 6);
   });
   it('gives every vertex weights that sum to 1', () => {

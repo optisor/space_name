@@ -1,8 +1,8 @@
 /** GLSL for the ground. Ported from the approved look C prototype; see docs/design/look.md section 4. */
 
 export const VERTEX_HEAD = /* glsl */ `
-attribute vec4 aW0; attribute vec4 aW1; attribute vec3 aUnder;
-varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec3 vUnder;
+attribute vec4 aW0; attribute vec4 aW1; attribute vec4 aUnder;
+varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec4 vUnder;
 uniform float uCurve; uniform vec3 uEye;`;
 
 /**
@@ -33,7 +33,7 @@ vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vW0 = aW0; vW1 = aW1; vUnder =
 export const FRAGMENT_HEAD = /* glsl */ `
 uniform vec3 uSlotCol[8]; uniform float uSlotPat[8]; uniform float uSlotRelief[8];
 uniform float uTiny; uniform float uBump; uniform vec2 uWind;
-varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec3 vUnder;
+varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec4 vUnder;
 // Hash that stays precise at planet coordinates (thousands of metres): the first fract keeps the numbers small.
 float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 h22(vec2 p){ float n = h21(p); return vec2(n, h21(p+n+17.0)); }
@@ -94,7 +94,7 @@ vec2 vin = pat < 0.5 ? P*7.0
   : pat < 3.5 ? P*0.18 + 0.4*L
   : P*0.05 + 0.6*L;
 vec2 v = vor(vin);
-if(pat < 0.5){ col = mix(col, vUnder, 0.18); col *= 0.88 + 0.24*B1;
+if(pat < 0.5){ col = mix(col, vUnder.rgb, vUnder.a); col *= 0.88 + 0.24*B1;
   float peb = 1.0-smoothstep(0.05,0.16,v.x);
   float has = step(0.7,h21(floor(P*7.0))) * (h21(floor(P*7.0)+3.0) > 0.5 ? -0.6 : 1.0);
   col *= 1.0 - 0.3*peb*has*near; bumpH = A1*0.25 + H*0.03*near; }

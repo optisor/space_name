@@ -10,6 +10,7 @@ export interface MapLayers {
   areas: boolean;
   ore: boolean;
   geology: boolean;
+  alteration: boolean;
   slope: boolean;
   landforms: boolean;
 }
@@ -36,13 +37,14 @@ export function rasterCanvas(r: Raster): HTMLCanvasElement {
  * Drag to pan, wheel to zoom, click to pick (or, in line mode, to set the ends of the section line).
  */
 export class MapView {
-  layers: MapLayers = { shading: true, areas: true, ore: true, geology: false, slope: false, landforms: false };
+  layers: MapLayers = { shading: true, areas: true, ore: true, geology: false, alteration: false, slope: false, landforms: false };
   onLine: (l: SectionLine) => void = () => {};
   private planet: PlanetData | null = null;
   private base: HTMLCanvasElement | null = null;
   private slope: HTMLCanvasElement | null = null;
   private oreLayer: HTMLCanvasElement | null = null;
   private geoLayer: HTMLCanvasElement | null = null;
+  private altLayer: HTMLCanvasElement | null = null;
   private slice: HTMLCanvasElement | null = null;
   private selection: Selection = null;
   private lineMode = false;
@@ -105,16 +107,17 @@ export class MapView {
   setPlanet(p: PlanetData | null): void {
     this.planet = p;
     this.selection = null;
-    this.slope = this.oreLayer = this.geoLayer = this.slice = null;
+    this.slope = this.oreLayer = this.geoLayer = this.altLayer = this.slice = null;
     this.line = this.lineStart = null;
     this.base = p ? rasterCanvas(shadeHeights(p.heights, typeOf(p).surface)) : null;
     this.fit();
   }
 
   /** Per-column rasters covering the volume grid: richest ore and bedrock geology. */
-  setOverlays(o: { ore: HTMLCanvasElement | null; geology: HTMLCanvasElement | null }): void {
+  setOverlays(o: { ore: HTMLCanvasElement | null; geology: HTMLCanvasElement | null; alteration: HTMLCanvasElement | null }): void {
     this.oreLayer = o.ore;
     this.geoLayer = o.geology;
+    this.altLayer = o.alteration;
     this.draw();
   }
 
@@ -274,6 +277,11 @@ export class MapView {
       if (this.layers.geology && this.geoLayer) {
         ctx.globalAlpha = 0.85;
         ctx.drawImage(this.geoLayer, sx(0), sy(0), vs * this.scale, vs * this.scale);
+        ctx.globalAlpha = 1;
+      }
+      if (this.layers.alteration && this.altLayer) {
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(this.altLayer, sx(0), sy(0), vs * this.scale, vs * this.scale);
         ctx.globalAlpha = 1;
       }
       if (this.layers.ore && this.oreLayer) ctx.drawImage(this.oreLayer, sx(0), sy(0), vs * this.scale, vs * this.scale);

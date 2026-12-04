@@ -72,6 +72,6 @@ export function createTerrainMaterial(world: WorldUniforms, slots: number[], typ
   const own = { uSlotCol: { value: col }, uSlotPat: { value: pat }, uSlotRelief: { value: relief } };
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   mat.onBeforeCompile = (shader) => injectTerrain(shader as unknown as Shader, { ...world, ...own });
-  mat.customProgramCacheKey = () => 'terrain-look-1';
+  mat.customProgramCacheKey = () => 'terrain-look-2';
   return mat;
 }
