@@ -7,7 +7,7 @@ This document replaces the thin-shell underground of the main design ([space-min
 - The ground is really there. Every point under the surface has a rock type, and may have ore, a cave, gas, water or fractured rock, decided when the planet is generated and stored in its blob.
 - Mines go deep: down to **500 m below the lowest point of the surface**. Depth is a main axis of progression, gated by rock hardness and by the digging tools you buy.
 - Geology is as close to real as the planet's parameters allow. Ore, caves and hazards appear where real processes would put them, not where a random roll says.
-- Everything stays deterministic: the same seed, type and generator version give the same planet, byte for byte.
+- Everything stays deterministic: the same seed, type and generator version give the same planet, byte for byte. This is guaranteed within one JavaScript engine (V8: Node and Chrome). `Math.sin`, `Math.cos` and `Math.hypot` are not bit-exact across engines, so "Generate new" in Firefox or Safari may produce different bytes.
 
 ## 2. Decisions
 
@@ -90,7 +90,7 @@ A tool can only cut a material whose hardness tier is at or below the tool's tie
 - Each column is stored top to bottom as **runs**: material, ore, flags and a length in cells (1 to 255; longer stretches split into several runs). Four bytes per run.
 - Columns are grouped into **tiles of 64 × 64 columns (256 m)**. A 4 km side needs 16 tiles (the last tile in each row is partly empty), so a planet has 256 tiles.
 - Each tile is compressed on its own, so the game and the viewer unpack only the tiles they need.
-- **Target size:** 25 to 45 MB per planet, compressed. Task 2 of the plan measures it on all four types. Over 60 MB means we revisit the encoding (for example, delta-coding runs against the column next to them) before going further.
+- **Target size:** about 10 to 20 MB per planet, compressed (measured 9 to 15 MB on all four types, see section 11). Over 60 MB means we revisit the encoding (for example, delta-coding runs against the column next to them) before going further.
 
 ### 4.5 Fine detail
 

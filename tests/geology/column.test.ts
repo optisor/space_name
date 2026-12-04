@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { firstDiff } from '../helpers';
 import { PLANET_TYPES, type PlanetTypeId } from '../../src/data/planetTypes';
 import { TUNING as T } from '../../src/data/tuning';
 import { BRECCIA_LAYER, CAVE, ORE_SOURCE, evalCell, newCellInfo, newColumn, prepareColumn } from '../../src/geology/column';
@@ -180,6 +181,6 @@ describe('evalCell', () => {
   it('gives the same answer every time', () => {
     const a = survey('giant', 9, true).sum;
     const b = survey('giant', 9, true).sum;
-    expect(b).toEqual(a);
+    expect(firstDiff(b, a)).toBe(-1);
   });
 });

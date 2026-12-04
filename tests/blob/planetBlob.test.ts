@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decodePlanet, encodePlanet, FORMAT_VERSION } from '../../src/blob/codec';
 import { gunzip, gzip } from '../../src/blob/compress';
 import { blobToPlanet, planetToBlob } from '../../src/blob/planetBlob';
+import { firstDiff } from '../helpers';
 import { generatePlanet } from '../../src/planetgen/generate';
 
 const small = generatePlanet(48213, 'storm', { grid: { size: 512, spacing: 8 }, depth: 30, generatedAt: '2026-12-04T12:00:00.000Z' });
@@ -13,7 +14,7 @@ describe('codec', () => {
   it('round-trips the metadata, heights and every cell', async () => {
     const back = await decodePlanet(encoded);
     expect(back.meta).toEqual(small.meta);
-    expect(back.heights.data).toEqual(small.heights.data);
+    expect(firstDiff(back.heights.data, small.heights.data)).toBe(-1);
     await back.volume.loadAll();
     const { nx, nz, ny } = small.meta.geology.grid;
     const a = new Uint8Array(ny * 3), b = new Uint8Array(ny * 3);
@@ -59,6 +60,24 @@ describe('codec', () => {
     await expect(decodePlanet(encoded.slice(0, 10))).rejects.toThrow(/truncated or corrupt/i);
   });
 
+  it('rejects metadata whose grid is inconsistent', async () => {
+    const metaLen = u32(encoded, 8);
+    const rewrite = (change: (g: Record<string, number>) => void) => {
+      const meta = JSON.parse(new TextDecoder().decode(encoded.subarray(24, 24 + metaLen)));
+      change(meta.geology.grid);
+      const json = new TextEncoder().encode(JSON.stringify(meta));
+      const out = new Uint8Array(24 + json.length + (encoded.length - 24 - metaLen));
+      out.set(encoded.subarray(0, 24));
+      new DataView(out.buffer).setUint32(8, json.length, true);
+      out.set(json, 24);
+      out.set(encoded.subarray(24 + metaLen), 24 + json.length);
+      return out;
+    };
+    await expect(decodePlanet(rewrite(() => {}))).resolves.toBeDefined();
+    await expect(decodePlanet(rewrite((g) => { g.ny += 1; }))).rejects.toThrow(/truncated or corrupt.*grid/i);
+    await expect(decodePlanet(rewrite((g) => { g.tilesX += 1; }))).rejects.toThrow(/truncated or corrupt.*grid/i);
+  });
+
   it('reports a damaged tile when it is unpacked', async () => {
     const b = encoded.slice();
     const tiles = 24 + u32(b, 8) + u32(b, 12) + u32(b, 16);
@@ -73,14 +92,14 @@ describe('compression', () => {
     const raw = new Uint8Array(5000).map((_, i) => i % 7);
     const z = await gzip(raw);
     expect(z.length).toBeLessThan(raw.length);
-    expect(await gunzip(z)).toEqual(raw);
+    expect(firstDiff(await gunzip(z), raw)).toBe(-1);
   });
 });
 
 describe('planet blobs', () => {
   it('stores version 2 planets as encoded and reads them back', async () => {
     const blob = await planetToBlob(small);
-    expect(blob).toEqual(encoded);
+    expect(firstDiff(blob, encoded)).toBe(-1);
     expect((await blobToPlanet(blob)).meta).toEqual(small.meta);
   });
 });

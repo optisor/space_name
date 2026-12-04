@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { PLANET_TYPE_IDS } from '../../src/data/planetTypes';
-import { generatePlanet, planetId, typeForSeed } from '../../src/planetgen/generate';
-import { tileCount } from '../../src/geology/volume';
+import { assemblePlanet, generateParts, generatePlanet, planetId, typeForSeed } from '../../src/planetgen/generate';
+import { buildTiles, finishStats, tileCount } from '../../src/geology/volume';
+import { encodePlanet } from '../../src/blob/codec';
+import { firstDiff } from '../helpers';
 
 const grid = { size: 1024, spacing: 8 };
 const at = '2026-12-04T12:00:00.000Z';
@@ -23,12 +25,16 @@ describe('generatePlanet', () => {
     expect(generatePlanet(5, undefined, { grid: { size: 400, spacing: 8 }, depth: 8, generatedAt: at }).meta.typeId).toBe(typeForSeed(5));
   });
 
-  it('is deterministic apart from the generation time', async () => {
-    const a = generatePlanet(9, 'giant', { grid, depth: 40, generatedAt: at });
-    const b = generatePlanet(9, 'giant', { grid, depth: 40, generatedAt: at });
+  it('gives the same bytes on every run, however the tiles are split between workers', async () => {
+    const opts = { grid, depth: 40, generatedAt: at };
+    const a = generatePlanet(9, 'giant', opts);
+    const parts = generateParts(9, 'giant', opts);
+    const n = tileCount(parts.geology.grid);
+    const cuts = [0, 1, Math.floor(n / 2), n];
+    const rs = cuts.slice(0, -1).map((c, i) => buildTiles(parts.geology, parts.heights, parts.landingAreas, c, cuts[i + 1]));
+    const b = assemblePlanet(9, parts, rs.flatMap((r) => r.tiles), finishStats(rs.flatMap((r) => r.stats)), at);
     expect(b.meta).toEqual(a.meta);
-    expect(b.heights.data).toEqual(a.heights.data);
-    for (let t = 0; t < a.volume.source.count; t++) expect(await b.volume.source.raw(t)).toEqual(await a.volume.source.raw(t));
+    expect(firstDiff(await encodePlanet(b), await encodePlanet(a))).toBe(-1);
   });
 
   it('builds the volume under the whole surface', async () => {

@@ -9,6 +9,7 @@ import {
 } from '../../src/geology/volume';
 import type { LandingArea } from '../../src/planetgen/landing';
 import { generateHeights } from '../../src/planetgen/terrain';
+import { firstDiff } from '../helpers';
 
 const type = PLANET_TYPES.giant;
 const heights = generateHeights(7, type, { size: 512, spacing: 8 });
@@ -112,7 +113,8 @@ describe('buildVolume and VolumeReader', () => {
 
   it('builds the same bytes every time', () => {
     const again = buildVolume(g, heights, [area]);
-    again.tiles.forEach((t, i) => expect(t).toEqual(built.tiles[i]));
+    expect(again.tiles.length).toBe(built.tiles.length);
+    again.tiles.forEach((t, i) => expect(firstDiff(t, built.tiles[i])).toBe(-1));
   });
 
   it('gives the same tiles and stats however the tiles are split between builders', () => {
@@ -121,7 +123,9 @@ describe('buildVolume and VolumeReader', () => {
     const a = buildTiles(g, heights, [area], 0, mid);
     const b = buildTiles(g, heights, [area], mid, total);
     expect(a.stats.length).toBe(mid);
-    expect([...a.tiles, ...b.tiles]).toEqual(built.tiles);
+    const split = [...a.tiles, ...b.tiles];
+    expect(split.length).toBe(built.tiles.length);
+    split.forEach((t, i) => expect(firstDiff(t, built.tiles[i])).toBe(-1));
     expect(finishStats([...a.stats, ...b.stats])).toEqual(built.stats);
   });
 });

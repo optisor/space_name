@@ -389,7 +389,6 @@ function generate(e: Event): void {
     try {
       await store.put(m.id, m.bytes);
       stored = true;
-      if (token !== loadToken) return;
       await refreshList();
       if (token !== loadToken) return;
       const p = await blobToPlanet(m.bytes);

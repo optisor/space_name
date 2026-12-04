@@ -10,7 +10,7 @@
 
 **Spec:** `docs/design/underground-geology.md` (main design: `docs/design/space-mining-game.md`).
 
-**Scope.** This is plan 1 of 3. Plan 2 is the shared voxel engine (chunks, fine detail, mesher, dig grid), the 3D cutaway, flying through solid rock, and test digging. Plan 3 is the milestone 1 revision. Spec sections 4.5, 6 and the 3D parts of section 8 belong to those plans.
+**Scope.** This is plan 1 of 3. Plan 2 is the shared voxel engine (chunks, fine detail, mesher, dig grid), the 3D cutaway, flying through solid rock, and test digging. Plan 3 is the milestone 1 revision. Spec sections 4.5, 6 and the 3D parts of section 8 belong to those plans. Spec section 5 step 6 surface hints (surface tinting by outcropping layer, rust stains from veins) also belong to plan 2.
 
 ## Global Constraints
 

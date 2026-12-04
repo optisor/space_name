@@ -88,6 +88,9 @@ function checkMeta(m: unknown): PlanetMeta {
   if (!(meta.size > 0) || !(meta.spacing > 0)) corrupt('bad size or spacing');
   if (!Array.isArray(meta.landingAreas) || !meta.stats) corrupt('missing landing areas or stats');
   if (!meta.geology?.grid || !Array.isArray(meta.geology.stack)) corrupt('missing geology');
+  const g = meta.geology.grid;
+  if (g.tilesX !== Math.ceil(g.nx / g.tile) || g.tilesZ !== Math.ceil(g.nz / g.tile)) corrupt('grid grid tile counts do not match its size');
+  if (!(g.ny > 0) || g.ny !== Math.round((g.yTop - g.yBottom) / g.cell)) corrupt('grid layer count does not match its height');
   return meta;
 }
 
