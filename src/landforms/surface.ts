@@ -1,6 +1,7 @@
 import { ICE_CRUST, SALT, SAND } from '../geology/materials';
+import { TUNING as T } from '../data/tuning';
 import { fbm2 } from '../world/noise';
-import { cells, dist, edge, hasLayer, landform, local, seedFrom, smooth, spot, type CellHit } from './shape';
+import { cells, dist, edge, hasLayer, landform, local, r2, seedFrom, smooth, spot, type CellHit } from './shape';
 import type { Landform, LandformModule, PlaceContext } from './types';
 
 const noiseSeed = (l: Landform) => l.seed % 100000;
@@ -9,23 +10,38 @@ const salty = (ctx: PlaceContext) => ctx.anchors.salt.length > 0 || hasLayer(ctx
 /** Spacing of the grid searched for low ground, metres. */
 const LOW_STEP = 128;
 
+/** Lee faces stand at the slip angle of dry sand. */
+const SLIP = Math.tan((T.detail.slipFace * Math.PI) / 180);
+
+/** Phase along the wind, in wavelengths. Crest lines wander with noise mostly across the wind, so the slip face keeps its angle. */
+const phaseAt = (l: Landform, u: number, v: number, s: number) => u / l.data[0] + 0.25 * fbm2(v / 400, u / 2000, s, 2);
+
+/**
+ * Height of a dune at (x, z): a long smooth rise facing the wind, then a straight lee face that drops the full crest
+ * height at the slip angle. The lee takes whatever share of a wavelength that needs, measured along the phase gradient.
+ */
 function duneAt(l: Landform, x: number, z: number): number {
   const e = edge(l, x, z);
   if (e <= 0) return 0;
   const [u, v] = local(l, x, z), s = noiseSeed(l);
-  const p0 = u / l.data[0] + 0.3 * fbm2(v / 200, u / 400, s, 2);
-  const p = p0 - Math.floor(p0);
-  // Long gentle slope facing the wind, short steep slope behind the crest.
-  const rise = p < 0.75 ? p / 0.75 : (1 - p) / 0.25;
-  return l.size * smooth(rise) * e * (0.6 + 0.4 * fbm2(x / 250, z / 250, s + 7, 2));
+  const a = l.size * e * (0.75 + 0.25 * fbm2(x / 400, z / 400, s + 7, 2));
+  const p0 = phaseAt(l, u, v, s);
+  const grad = Math.hypot(phaseAt(l, u + 1, v, s) - p0, phaseAt(l, u, v + 1, s) - p0);
+  const lee = Math.min(0.5, (a * grad) / SLIP);
+  if (lee <= 0) return 0;
+  const p = p0 - Math.floor(p0), crest = 1 - lee;
+  return p < crest ? a * smooth(p / crest) : (a * (1 - p)) / lee;
 }
 
-/** Dune fields in low ground on windy worlds. data: [crest spacing]; angle is the wind direction. */
+/**
+ * Dune fields in low ground on windy worlds, facing the planet type's wind. True size, so the slip face keeps its angle.
+ * data: [crest spacing, metres], set so the crest height is 9 to 12% of it; angle is the direction the wind blows towards.
+ */
 export const dunes: LandformModule = {
-  id: 'dunes', name: 'Dune field', kind: 'built',
+  id: 'dunes', name: 'Dune field', kind: 'built', unscaled: true,
   place(ctx) {
     if (ctx.type.wind < 1) return [];
-    const b = ctx.base, size = b.size, wind = ctx.rand() * Math.PI * 2;
+    const b = ctx.base, size = b.size, [wx, wz] = ctx.type.windDir, wind = Math.atan2(wz, wx);
     const lows: { x: number; z: number; h: number }[] = [];
     for (let z = LOW_STEP * 3; z <= size - LOW_STEP * 3; z += LOW_STEP)
       for (let x = LOW_STEP * 3; x <= size - LOW_STEP * 3; x += LOW_STEP) lows.push({ x, z, h: b.height(x, z) });
@@ -35,7 +51,8 @@ export const dunes: LandformModule = {
       if (out.length >= count) break;
       if (out.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 700)) continue;
       const r = Math.min(300 + 300 * ctx.rand(), p.x, p.z, size - p.x, size - p.z);
-      out.push(landform('dunes', p.x, p.z, r, ctx.relief * (0.03 + 0.02 * ctx.rand()) + 4, seedFrom(ctx.rand), wind, [60 + 30 * ctx.rand()]));
+      const height = ctx.relief * (0.03 + 0.02 * ctx.rand()) + 4;
+      out.push(landform('dunes', p.x, p.z, r, height, seedFrom(ctx.rand), wind, [r2(height / (0.09 + 0.03 * ctx.rand()))]));
     }
     return out;
   },

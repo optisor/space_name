@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { PLANET_TYPES } from '../../src/data/planetTypes';
 import { ICE_CRUST, SALT, SAND } from '../../src/geology/materials';
 import { blades, cracks, dunes, pits } from '../../src/landforms/surface';
 import { local } from '../../src/landforms/shape';
 import { checkContract, ctxFor } from './helpers';
 
 describe('dunes', () => {
-  it('need wind and pile sand in asymmetric crests', () => {
+  it('need wind, face the type\'s wind and pile sand in asymmetric crests', () => {
     const [l] = checkContract(dunes, () => ctxFor('storm', 6));
+    const [wx, wz] = PLANET_TYPES.storm.windDir;
+    expect(l.angle).toBeCloseTo(Math.atan2(wz, wx), 2);
+    expect(dunes.unscaled).toBe(true);
     let up = 0, down = 0, prev = dunes.height(l, l.x, l.z, 0);
     for (let s = 1; s < 200; s++) {
       const h = dunes.height(l, l.x + Math.cos(l.angle) * s, l.z + Math.sin(l.angle) * s, 0);
@@ -18,6 +22,29 @@ describe('dunes', () => {
     const sandy = [...Array(100)].some((_, i) => dunes.fill!(l, l.x + i * 3, l.z) === SAND);
     expect(sandy).toBe(true);
     expect(dunes.place(ctxFor('moon', 6))).toEqual([]);
+  });
+
+  it('stand their slip faces at 32 degrees and keep the windward side gentle', () => {
+    const [l] = dunes.place(ctxFor('storm', 6));
+    const h = (x: number, z: number) => dunes.height(l, x, z, 0);
+    const c = Math.cos(l.angle), s = Math.sin(l.angle);
+    const lee: number[] = [], stoss: number[] = [];
+    for (let v = -0.4 * l.radius; v <= 0.4 * l.radius; v += 37)
+      for (let u = -0.5 * l.radius; u <= 0.5 * l.radius; u += 0.5) {
+        const x = l.x + c * u - s * v, z = l.z + s * u + c * v;
+        const gx = (h(x + 0.25, z) - h(x - 0.25, z)) / 0.5, gz = (h(x, z + 0.25) - h(x, z - 0.25)) / 0.5;
+        const slope = (Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI;
+        const downwind = gx * c + gz * s;
+        if (downwind < 0 && slope > 20) lee.push(slope);
+        else if (downwind > 0) stoss.push(slope);
+      }
+    lee.sort((a, b) => a - b);
+    expect(lee.length).toBeGreaterThan(50);
+    const median = lee[Math.floor(lee.length / 2)];
+    expect(median).toBeGreaterThan(30);
+    expect(median).toBeLessThan(34);
+    expect(lee[Math.floor(lee.length * 0.95)]).toBeLessThan(37);
+    expect(Math.max(...stoss)).toBeLessThan(16);
   });
 });
 
