@@ -1,4 +1,5 @@
 import { TUNING as T } from '../data/tuning';
+import { fbm2 } from '../world/noise';
 import { HEIGHT_STEPS_PER_METRE, type HeightField } from './heightField';
 
 export interface TalusOptions {
@@ -12,10 +13,14 @@ export interface TalusOptions {
   reach: number;
   /** A cliff's toe is the lowest ground within this many metres. */
   toeWindow: number;
+  /** The repose varies by up to this many degrees either way with low-frequency noise. */
+  reposeNoise: number;
+  /** Seed of that noise. */
+  seed: number;
 }
 
 export const TALUS_DEFAULTS: TalusOptions = {
-  repose: T.detail.repose, cliff: T.detail.cliff, minDrop: T.detail.minDrop, reach: T.detail.talusReach, toeWindow: T.detail.toeWindow,
+  repose: T.detail.repose, cliff: T.detail.cliff, minDrop: T.detail.minDrop, reach: T.detail.talusReach, toeWindow: T.detail.toeWindow, reposeNoise: T.detail.reposeNoise, seed: 0,
 };
 
 /** Deposits thinner than this are left out, metres. */
@@ -58,7 +63,12 @@ export function addTalus(heights: HeightField, o: TalusOptions = TALUS_DEFAULTS)
   slidingMin(g, rows, n, w, true);
   slidingMin(rows, toe, n, w, false);
 
-  const steep = Math.tan((o.cliff * Math.PI) / 180), fall = Math.tan((o.repose * Math.PI) / 180);
+  const steep = Math.tan((o.cliff * Math.PI) / 180), rad = Math.PI / 180;
+  // Repose at each cell, 35 +- a little: nothing in nature rests at one perfect angle.
+  const fall = new Float32Array(N);
+  for (let k = 0; k < n; k++)
+    for (let i = 0; i < n; i++)
+      fall[k * n + i] = Math.tan((o.repose + o.reposeNoise * 2 * (fbm2((i * sp) / 80, (k * sp) / 80, o.seed + 1301, 2) - 0.5)) * rad);
   const top = new Float32Array(N).fill(-Infinity);
   for (let k = 1; k < n - 1; k++)
     for (let i = 1; i < n - 1; i++) {
@@ -69,15 +79,15 @@ export function addTalus(heights: HeightField, o: TalusOptions = TALUS_DEFAULTS)
       if (drop >= o.minDrop) top[j] = toe[j] + o.reach * drop;
     }
 
-  // The highest cone surface: two sweeps, each step losing `fall` per metre of its length.
-  const cost = STEPS.map(([di, dk]) => fall * sp * Math.hypot(di, dk));
+  // The highest cone surface: two sweeps, each step losing the destination cell's repose slope per metre of its length.
+  const len = STEPS.map(([di, dk]) => sp * Math.hypot(di, dk));
   const relax = (i: number, k: number, s: number) => {
     const j = k * n + i;
     let best = top[j];
     for (let m = 0; m < STEPS.length; m++) {
       const ii = i + s * STEPS[m][0], kk = k + s * STEPS[m][1];
       if (ii < 0 || kk < 0 || ii >= n || kk >= n) continue;
-      const v = top[kk * n + ii] - cost[m];
+      const v = top[kk * n + ii] - fall[j] * len[m];
       if (v > best) best = v;
     }
     top[j] = best;

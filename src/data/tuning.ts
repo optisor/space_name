@@ -29,6 +29,7 @@ export const TUNING = {
   },
   detail: {
     repose: 35,          // degrees, slope of talus aprons (dry scree rests at 33 to 37)
+    reposeNoise: 2,      // degrees, aprons vary this much either way across the ground
     cliff: 45,           // degrees, ground steeper than this sheds scree
     minDrop: 8,          // m, cliffs lower than this above their toe shed none
     talusReach: 0.4,     // share of a cliff's height its apron climbs
