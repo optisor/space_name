@@ -1,6 +1,7 @@
 import { mulberry32 } from '../core/random';
-import type { PlanetType } from '../data/planetTypes';
+import type { PlanetType, PlanetTypeId } from '../data/planetTypes';
 import { TUNING as T } from '../data/tuning';
+import type { Landform } from '../landforms/types';
 import type { HeightField } from '../planetgen/heightField';
 import { makeCraters, type Crater } from './craters';
 import { makeIntrusions, type Intrusion } from './intrusions';
@@ -25,6 +26,7 @@ export interface VolumeGrid {
 /** Everything that decides a planet's underground. Plain JSON, stored in the blob metadata. */
 export interface GeologyMeta {
   seed: number;
+  typeId: PlanetTypeId;
   params: GeologyParams;
   /** Youngest layer first. */
   stack: Layer[];
@@ -38,6 +40,10 @@ export interface GeologyMeta {
   faults: Fault[];
   intrusions: Intrusion[];
   craters: Crater[];
+  /** Landforms on the surface, in the order they were applied. */
+  landforms: Landform[];
+  /** Factor the landforms' height changes were scaled by to fit the type's relief; uplift is scaled the same way. */
+  landformScale: number;
   grid: VolumeGrid;
 }
 
@@ -65,6 +71,7 @@ export function buildGeology(seed: number, type: PlanetType, heights: HeightFiel
   const oreLayer = pick([SHALE, SANDSTONE]) ?? pick([BASALT]) ?? -1;
   return {
     seed,
+    typeId: type.id,
     params,
     stack,
     basement: basementFor(params),
@@ -74,6 +81,8 @@ export function buildGeology(seed: number, type: PlanetType, heights: HeightFiel
     faults: makeFaults(params, seed, heights.size, min - 100),
     intrusions: makeIntrusions(params, seed, heights.size, stack.length, min, max, grid.yBottom),
     craters: makeCraters(params, seed, heights.size),
+    landforms: [],
+    landformScale: 1,
     grid,
   };
 }

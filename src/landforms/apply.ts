@@ -1,0 +1,90 @@
+import { mulberry32 } from '../core/random';
+import type { PlanetType } from '../data/planetTypes';
+import type { GeologyMeta } from '../geology/model';
+import { HeightField } from '../planetgen/heightField';
+import { findAnchors } from './anchors';
+import { orderedModules } from './index';
+import type { Landform, LandformModule } from './types';
+
+export interface LandformResult {
+  heights: HeightField;
+  landforms: Landform[];
+  scale: number;
+}
+
+/** A seed for one module from the planet seed and the module's name, so adding a module never moves another. */
+export function moduleSeed(seed: number, id: string): number {
+  let h = seed | 0;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+  return (h ^ (h >>> 15)) >>> 0;
+}
+
+function reliefAt(base: Float64Array, final: Float64Array, k: number): number {
+  let lo = Infinity, hi = -Infinity;
+  for (let j = 0; j < base.length; j++) {
+    const v = base[j] + k * (final[j] - base[j]);
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return hi - lo;
+}
+
+/**
+ * Factor for the landforms' height changes that brings the relief into [lo, hi]. It is 1 when the relief is already
+ * inside, searched between 0 and 1 when too tall, and between 1 and 1.6 when too flat. Rounded to 0.001 so it can be stored.
+ */
+export function fitScale(base: Float64Array, final: Float64Array, [lo, hi]: [number, number]): number {
+  const r1 = reliefAt(base, final, 1);
+  if (r1 >= lo && r1 <= hi) return 1;
+  if (r1 > hi) {
+    let a = 0, b = 1;
+    for (let it = 0; it < 20; it++) {
+      const m = (a + b) / 2;
+      if (reliefAt(base, final, m) <= hi) a = m;
+      else b = m;
+    }
+    return Math.floor(a * 1000) / 1000;
+  }
+  let a = 1, b = 1.6;
+  if (reliefAt(base, final, b) < lo) return b;
+  for (let it = 0; it < 20; it++) {
+    const m = (a + b) / 2;
+    if (reliefAt(base, final, m) >= lo) b = m;
+    else a = m;
+  }
+  return Math.ceil(b * 1000) / 1000;
+}
+
+/** Places every eligible module's landforms on the base terrain and builds the final heights. */
+export function applyLandforms(seed: number, type: PlanetType, geology: GeologyMeta, base: HeightField): LandformResult {
+  const heights = new HeightField(base.size, base.spacing, base.data.slice());
+  if (!type.relief || !Object.keys(type.landforms).length) return { heights, landforms: [], scale: 1 };
+
+  const relief = type.relief[0] + (type.relief[1] - type.relief[0]) * mulberry32(moduleSeed(seed, 'relief'))();
+  const anchors = findAnchors(geology, base);
+  const placed: Landform[] = [];
+  const runs: { m: LandformModule; list: Landform[] }[] = [];
+  for (const m of orderedModules()) {
+    const weight = type.landforms[m.id] ?? 0;
+    if (weight <= 0) continue;
+    const rand = mulberry32(moduleSeed(seed, m.id));
+    if (rand() >= weight) continue;
+    const list = m.place({ seed, type, geology, base, anchors, relief, weight, rand, placed });
+    placed.push(...list);
+    runs.push({ m, list });
+  }
+  if (!placed.length) return { heights, landforms: [], scale: 1 };
+
+  const n = base.n, sp = base.spacing;
+  const b = new Float64Array(n * n), f = new Float64Array(n * n);
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) b[k * n + i] = f[k * n + i] = base.get(i, k);
+  for (const { m, list } of runs)
+    for (const l of list) {
+      const i0 = Math.max(0, Math.floor((l.x - l.radius) / sp)), i1 = Math.min(n - 1, Math.ceil((l.x + l.radius) / sp));
+      const k0 = Math.max(0, Math.floor((l.z - l.radius) / sp)), k1 = Math.min(n - 1, Math.ceil((l.z + l.radius) / sp));
+      for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) f[k * n + i] = m.height(l, i * sp, k * sp, f[k * n + i]);
+    }
+  const scale = fitScale(b, f, type.relief);
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) heights.setHeight(i, k, b[k * n + i] + scale * (f[k * n + i] - b[k * n + i]));
+  return { heights, landforms: placed, scale };
+}
