@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ColumnContext } from '../../src/geology/column';
 import { ORE_SOURCE, newCellInfo } from '../../src/geology/column';
-import { ALTERED, BASALT, LIMESTONE, SALT, SHALE, VOID, oreTier } from '../../src/geology/materials';
+import { ALTERED, BASALT, LIMESTONE, SALT, SHALE, VOID, oreSlot, packOre } from '../../src/geology/materials';
 import { saltDome, sinkholes, spires, vents } from '../../src/landforms/anchored';
 import { evalCell, newColumn, prepareColumn } from '../../src/geology/column';
 import { generateParts } from '../../src/planetgen/generate';
 import { checkContract, ctxFor } from './helpers';
 
 const col = (base: number, surface: number) => ({ base, surface }) as ColumnContext;
-const at = (x: number, z: number, depth: number, material: number) => ({ x, z, depth, material });
+const at = (x: number, z: number, depth: number, material: number) => ({ x, z, depth, material, ore: packOre(3, 9) });
 
 describe('crystal spires', () => {
   const make = () => {
@@ -17,7 +17,7 @@ describe('crystal spires', () => {
     return ctx;
   };
 
-  it('grow over rare ore, made of its host rock and full of rare ore', () => {
+  it('grow over exotic ore, made of its host rock and full of that exotic', () => {
     const list = checkContract(spires, make);
     expect(list.length).toBe(2);
     expect(list.map((l) => [l.x, l.z]).sort()).toEqual([[1400, 1400], [600, 600]]);
@@ -33,7 +33,7 @@ describe('crystal spires', () => {
     const out = newCellInfo();
     const band = { landform: l, fill: BASALT, top: peak.h, bottom: 0 };
     spires.cell!(l, peak.x, 5, peak.z, col(0, peak.h), out, band);
-    expect(oreTier(out.ore)).toBe(3);
+    expect(oreSlot(out.ore)).toBe(3);
     expect(out.oreSource).toBe(ORE_SOURCE.spire);
     // Nothing below the spire's own band, nor where it has none.
     const below = newCellInfo();

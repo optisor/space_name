@@ -11,7 +11,7 @@ import {
   AIR, ALTERED, BASALT, BRECCIA, BRINE, FLAG_ALTERED, FLAG_FRACTURED, FLAG_PRESSURE, FLAG_WEATHERED, GAS, ICE, ICY_ROCK,
   INTRUSION, LIMESTONE, METHANE_ICE, REGOLITH, TALUS, VOID, WATER, material, packOre,
 } from './materials';
-import type { GeologyMeta } from './model';
+import { LEGACY_ORE, slotOf, type GeologyMeta } from './model';
 import type { WaterHistory } from './params';
 import { columnBoundaries, layerAt } from './stack';
 import { domeLevel, foldAt, nearestFault, restoredY } from './structure';
@@ -59,6 +59,8 @@ export interface ColumnContext {
   horizon: number;
   /** capOk[i]: layer i is porous with a cap rock at least two cells thick directly above it here. */
   capOk: boolean[];
+  /** Until Task 5: the palette slots of the type's old common, uncommon and rare ore. */
+  legacy: number[];
 }
 
 /**
@@ -99,6 +101,7 @@ export function newColumn(g: GeologyMeta): ColumnContext {
   return {
     x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, talus: 0, rubbleBottom: Infinity, rubbleTop: -Infinity, bands: [], bandCount: 0, hooks: [], hookCount: 0, fold: 0, bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
     channel: false, tube: false, horizon: 0, capOk: new Array<boolean>(g.stack.length).fill(false),
+    legacy: LEGACY_ORE[g.typeId].map((id) => slotOf(g, id)),
   };
 }
 
@@ -298,37 +301,37 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
     if (layer === g.oreLayer && (layer >= 0 || yr > basementTop - G.basementOreBand)) {
       const grade = (c.horizon - 0.55) * 60 + (valueNoise3(x / 12, y / 6, z / 12, g.seed + 611) - 0.5) * 12;
       if (grade >= 1) {
-        ore = packOre(1, grade);
+        ore = packOre(c.legacy[0], grade);
         source = ORE_SOURCE.horizon;
       }
     }
     if (c.channel && d < c.regolith + 12) {
-      ore = packOre(1, 6 + 8 * valueNoise3(x / 8, y / 8, z / 8, g.seed + 801));
+      ore = packOre(c.legacy[0], 6 + 8 * valueNoise3(x / 8, y / 8, z / 8, g.seed + 801));
       source = ORE_SOURCE.placer;
     }
     if (mat === METHANE_ICE) {
       const v = valueNoise3(x / 20, y / 10, z / 20, g.seed + 1701);
       if (v > 0.6) {
-        ore = packOre(2, (v - 0.6) * 40);
+        ore = packOre(c.legacy[1], (v - 0.6) * 40);
         source = ORE_SOURCE.methane;
       }
     }
     if (fault.index >= 0 && fault.dist < G.veinHalfWidth && d > 8) {
       const v = valueNoise3(x / 30, y / 30, z / 30, g.seed + 901 + fault.index * 7);
       if (v > 0.55) {
-        ore = packOre(2, (v - 0.55) * 60);
+        ore = packOre(c.legacy[1], (v - 0.55) * 60);
         source = ORE_SOURCE.faultVein;
       }
     }
     if (hit.inside < 0 && hit.nearest >= 0 && hit.dist < 40 && g.intrusions[hit.nearest].kind === 'pluton') {
       const v = Math.abs(valueNoise3(x / 25, y / 25, z / 25, g.seed + 1001) - 0.5);
       if (v < 0.03) {
-        ore = packOre(2, 4 + (0.03 - v) * 300);
+        ore = packOre(c.legacy[1], 4 + (0.03 - v) * 300);
         source = ORE_SOURCE.intrusionVein;
       }
     }
     if (mat === ALTERED && hit.dist < G.skarn) {
-      ore = packOre(3, 6 + 9 * valueNoise3(x / 10, y / 10, z / 10, g.seed + 1101));
+      ore = packOre(c.legacy[2], 6 + 9 * valueNoise3(x / 10, y / 10, z / 10, g.seed + 1101));
       source = ORE_SOURCE.skarn;
     }
     if (hit.inside >= 0) {
@@ -336,7 +339,7 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
       if (it.kind === 'pluton' && it.mafic && y - (it.y - it.ry) < 0.3 * it.ry) {
         const v = valueNoise3(x / 15, y / 15, z / 15, g.seed + 1201);
         if (v > 0.45) {
-          ore = packOre(3, (v - 0.45) * 30);
+          ore = packOre(c.legacy[2], (v - 0.45) * 30);
           source = ORE_SOURCE.denseMetal;
         }
       }
@@ -344,7 +347,7 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
     if (layer === BRECCIA_LAYER && d > c.bowl * 0.6) {
       const v = valueNoise3(x / 10, y / 10, z / 10, g.seed + 1301);
       if (v > 0.5) {
-        ore = packOre(3, (v - 0.5) * 30);
+        ore = packOre(c.legacy[2], (v - 0.5) * 30);
         source = ORE_SOURCE.impact;
       }
     }

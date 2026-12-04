@@ -1,18 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { PLANET_TYPES, PLANET_TYPE_IDS } from '../../src/data/planetTypes';
-import { RESOURCES, resource } from '../../src/data/resources';
+import { COMMODITY_IDS, COMMODITY_LIST, RESOURCES, realGrade, resource } from '../../src/data/resources';
 import { TUNING as T } from '../../src/data/tuning';
 
 describe('planet types', () => {
-  it('reference known resources, one per tier', () => {
-    for (const id of PLANET_TYPE_IDS) {
-      const t = PLANET_TYPES[id];
-      t.resources.forEach((r, tier) => {
-        expect(RESOURCES[r]).toBeDefined();
-        expect(resource(r).tier).toBe(tier);
-      });
-    }
-  });
   it('have valid landing area and pad ranges', () => {
     for (const id of PLANET_TYPE_IDS) {
       const t = PLANET_TYPES[id];
@@ -27,7 +18,29 @@ describe('planet types', () => {
 
 describe('resource', () => {
   it('throws on unknown ids', () => {
-    expect(() => resource('gold')).toThrow('Unknown resource: gold');
+    expect(() => resource('silicon')).toThrow('Unknown resource: silicon');
+  });
+});
+
+describe('commodities', () => {
+  it('lists 28 commodities, six of them exotic, with the old exotic names', () => {
+    expect(COMMODITY_LIST.length).toBe(28);
+    expect(COMMODITY_LIST.filter((d) => d.exotic).map((d) => d.id).sort()).toEqual(
+      ['corediamond', 'frostopal', 'ionsalt', 'moonglass', 'stormpearl', 'voidcrystal'],
+    );
+    expect(new Set(COMMODITY_IDS).size).toBe(28);
+    for (const d of COMMODITY_LIST) {
+      expect(RESOURCES[d.id]).toBe(d);
+      expect(d.value).toBe([4, 12, 60][d.tier]);
+      expect(d.grade[0]).toBeLessThan(d.grade[1]);
+    }
+    expect(() => resource('silicon')).toThrow();
+  });
+  it('shows grades on a log scale between the two ends', () => {
+    const cu = resource('copper');
+    expect(realGrade(cu, 1)).toBe('0.10% Cu');
+    expect(realGrade(cu, 15)).toBe('5.0% Cu');
+    expect(realGrade(resource('gold'), 8)).toBe('3.0 g/t Au');
   });
 });
 

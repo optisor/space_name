@@ -15,7 +15,7 @@ import {
   type SectionLine, type SliceMode,
 } from './geoRender';
 import { MapView, rasterCanvas } from './mapView';
-import { DIFFICULTY_COLORS, hex, nearestArea, oreColors, resourcesOf, selectionPoint, TIER_NAMES, typeOf, type Selection } from './model';
+import { commoditiesOf, DIFFICULTY_COLORS, hex, nearestArea, selectionPoint, TIER_NAMES, tierTonnes, typeOf, type Selection } from './model';
 import { PlanetTable } from './table';
 import { loadQuality, type Quality } from '../render/quality';
 import { View3D } from './view3d';
@@ -48,7 +48,7 @@ function status(text: string, error = false): void {
   el.classList.toggle('err', error);
 }
 
-const names = (p: PlanetData) => resourcesOf(p).map((r) => r.name);
+const palette = (p: PlanetData) => commoditiesOf(p);
 
 const map = new MapView(
   $<HTMLCanvasElement>('map'),
@@ -86,7 +86,7 @@ function pick(s: Selection, centre: boolean): void {
 function cursorCard(at: [number, number, number] | null): void {
   const el = $('cursor-card');
   const p = planet;
-  const d = p && geoReady && at ? describeCell(p.meta.geology, p.volume, p.heights, names(p), at[0], at[1], at[2]) : null;
+  const d = p && geoReady && at ? describeCell(p.meta.geology, p.volume, p.heights, palette(p), at[0], at[1], at[2]) : null;
   el.hidden = !d;
   if (!d) return;
   el.innerHTML = `<b>${esc(d.rock)}</b> · ${d.depth.toFixed(0)} m deep<br>
@@ -161,8 +161,7 @@ async function show(p: PlanetData, id: string | null, size: number, token: numbe
     if (token === loadToken) status(`Unpacking the underground… ${Math.round((done / total) * 100)}%`);
   });
   if (token !== loadToken) return false;
-  const colors = oreColors(p);
-  map.setOverlays({ ore: rasterCanvas(oreOverview(p.volume, colors)), geology: rasterCanvas(bedrockMap(p.volume)) });
+  map.setOverlays({ ore: rasterCanvas(oreOverview(p.volume, palette(p))), geology: rasterCanvas(bedrockMap(p.volume)) });
   geoReady = true;
   setGeoTabs(true);
   renderInspector();
@@ -193,9 +192,10 @@ function renderInspector(): void {
   const s = p.meta.stats;
   const g = p.meta.geology;
   const gp = g.params;
-  const res = resourcesOf(p);
-  const resources = [2, 1, 0]
-    .map((i) => row(`<span class="v-dot" style="background:${hex(res[i].color)}"></span>${esc(res[i].name)} <span class="v-muted">(${TIER_NAMES[i].toLowerCase()})</span>`, formatTonnes(s.oreTonnes[i])))
+  const resources = palette(p)
+    .map((d, i) => ({ d, i }))
+    .sort((a, b) => b.d.tier - a.d.tier || a.i - b.i)
+    .map(({ d, i }) => row(`<span class="v-dot" style="background:${hex(d.color)}"></span>${esc(d.name)} <span class="v-muted">(${TIER_NAMES[d.tier].toLowerCase()})</span>`, formatTonnes(s.oreTonnes[i] ?? 0)))
     .join('');
   const layers = g.stack.map((l) => row(esc(material(l.material).name), `${l.thickness.toFixed(0)} m`)).join('') + row(esc(material(g.basement).name), 'below');
   const water = { none: 'no water history', ancient: 'ancient water', frozen: 'frozen water' }[gp.water];
@@ -237,7 +237,7 @@ function renderInspector(): void {
 }
 
 function drillLog(p: PlanetData, x: number, z: number): string {
-  const log = geoReady ? columnLog(p.volume, p.heights, x, z, names(p)) : [];
+  const log = geoReady ? columnLog(p.volume, p.heights, x, z, palette(p)) : [];
   const logHtml = log
     .map((e) => `<div><span class="v-muted">${e.top}–${e.bottom} m</span><span>${esc(e.rock)}${e.ore ? ` · <b>${esc(e.ore)}</b>` : ''}</span></div>`)
     .join('');
@@ -260,7 +260,7 @@ function selectionCard(p: PlanetData): string {
   const id = selection.id;
   const a = p.meta.landingAreas.find((l) => l.id === id);
   if (!a) return '';
-  const n = p.meta.stats.nearby[a.id];
+  const n = tierTonnes(palette(p), p.meta.stats.nearby[a.id]);
   return `<div class="v-card"><div class="v-label">Selected landing area</div>
     <b>${esc(a.name)} · ${DIFFICULTY_LABELS[a.difficulty]}</b><br>
     Pad radius ${a.radius} m · height ${a.y.toFixed(1)} m<br>
@@ -280,7 +280,7 @@ function updateSlice(): void {
     sliceQueued = false;
     const p = planet;
     if (!p || !geoReady || tab !== 'slice') return;
-    map.setSlice(rasterCanvas(renderDepthSlice(p.volume, p.heights, sliceDepth, mode, oreColors(p))));
+    map.setSlice(rasterCanvas(renderDepthSlice(p.volume, p.heights, sliceDepth, mode, palette(p))));
   });
 }
 
@@ -289,7 +289,7 @@ function renderSectionNow(): void {
   if (!p || !line || !geoReady) {
     section = null;
   } else {
-    const r = renderSection(p.volume, line, mode, oreColors(p));
+    const r = renderSection(p.volume, line, mode, palette(p));
     section = { canvas: rasterCanvas(r.raster), length: r.length, samples: r.samples };
   }
   map.setLine(tab === 'section' ? line : null);
@@ -372,7 +372,7 @@ function open3d(): void {
   $('panel-3d').hidden = false;
   $('title-3d').textContent = `Flying over ${p.meta.id} · started at ${pt.x.toFixed(0)}, ${pt.z.toFixed(0)}`;
   const ore = geoReady ? collectOreCells(p.volume, pt.x, pt.z, 300) : [];
-  view3d.open(p, pt.x, pt.z, $<HTMLInputElement>('xray').checked, ore, oreColors(p), names(p));
+  view3d.open(p, pt.x, pt.z, $<HTMLInputElement>('xray').checked, ore, palette(p));
 }
 
 // ---------- generate and drop ----------

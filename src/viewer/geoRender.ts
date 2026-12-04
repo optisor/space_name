@@ -1,7 +1,8 @@
 import { evalCell, newCellInfo, newColumn, prepareColumn } from '../geology/column';
 import {
-  AIR, BRINE, FLAG_FRACTURED, FLAG_PRESSURE, GAS, REGOLITH, VOID, WATER, material, oreGrade, oreTier,
+  AIR, BRINE, FLAG_FRACTURED, FLAG_PRESSURE, GAS, REGOLITH, VOID, WATER, material, oreGrade, oreSlot,
 } from '../geology/materials';
+import { realGrade, type ResourceDef } from '../data/resources';
 import type { GeologyMeta } from '../geology/model';
 import { temperatureAt } from '../geology/temperature';
 import type { VolumeReader } from '../geology/volume';
@@ -9,8 +10,8 @@ import type { HeightField } from '../planetgen/heightField';
 import { landformNameAt } from './landformMap';
 import type { Raster } from './mapRender';
 
-/** Colours of the planet's common, uncommon and rare resources. */
-export type OreColors = readonly [number, number, number];
+/** The planet's commodities by slot − 1. */
+export type OrePalette = readonly ResourceDef[];
 export type SliceMode = 'rock' | 'ore' | 'hazard';
 export const BACKGROUND = 0x0d111c;
 
@@ -28,13 +29,13 @@ function mix(a: number, b: number, t: number): number {
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
 
-export function cellColor(m: number, ore: number, flags: number, mode: SliceMode, colors: OreColors): number {
+export function cellColor(m: number, ore: number, flags: number, mode: SliceMode, palette: OrePalette): number {
   if (m === AIR) return BACKGROUND;
   const base = material(m).color;
-  const tier = oreTier(ore);
-  if (mode === 'rock') return tier ? mix(base, colors[tier - 1], 0.45 + (oreGrade(ore) / 15) * 0.55) : base;
+  const slot = oreSlot(ore);
+  if (mode === 'rock') return slot ? mix(base, palette[slot - 1].color, 0.45 + (oreGrade(ore) / 15) * 0.55) : base;
   const grey = mix(base, GREY, 0.8);
-  if (mode === 'ore') return tier ? colors[tier - 1] : material(m).solid ? grey : mix(base, BACKGROUND, 0.6);
+  if (mode === 'ore') return slot ? palette[slot - 1].color : material(m).solid ? grey : mix(base, BACKGROUND, 0.6);
   if (m === VOID) return 0x000000;
   if (m === GAS || m === WATER || m === BRINE) return flags & FLAG_PRESSURE ? mix(base, 0xff3355, 0.45) : base;
   if (flags & FLAG_FRACTURED) return mix(grey, 0xff9a62, 0.5);
@@ -53,22 +54,28 @@ function put(r: Raster, i: number, k: number, rgb: number, a = 255): void {
   r.data[o + 3] = a;
 }
 
-const ALPHA = [0, 170, 220, 255];
+/** Opacity by value class: common, uncommon, rare. */
+const ALPHA = [170, 220, 255];
 
-/** One pixel per column: the colour of its richest ore (highest tier, then grade), transparent where it has none. */
-export function oreOverview(vol: VolumeReader, colors: OreColors): Raster {
+/** One pixel per column: the colour of its richest ore (highest value class, then grade), transparent where it has none. */
+export function oreOverview(vol: VolumeReader, palette: OrePalette): Raster {
   const { nx, nz, ny } = vol.grid;
   const r = raster(nx, nz);
   const col = new Uint8Array(ny * 3);
   for (let ck = 0; ck < nz; ck++)
     for (let ci = 0; ci < nx; ci++) {
       if (!vol.column(ci, ck, col)) continue;
-      let best = 0;
+      let best = -1, def: ResourceDef | null = null;
       for (let j = 0; j < ny; j++) {
         const o = col[j * 3 + 1];
-        if (o) best = Math.max(best, oreTier(o) * 16 + oreGrade(o));
+        if (!o) continue;
+        const d = palette[oreSlot(o) - 1], rank = d.tier * 16 + oreGrade(o);
+        if (rank > best) {
+          best = rank;
+          def = d;
+        }
       }
-      if (best) put(r, ci, ck, colors[(best >> 4) - 1], ALPHA[best >> 4]);
+      if (def) put(r, ci, ck, def.color, ALPHA[def.tier]);
     }
   return r;
 }
@@ -93,7 +100,7 @@ export function bedrockMap(vol: VolumeReader): Raster {
 }
 
 /** A horizontal map of the cells `depth` metres below the local surface. */
-export function renderDepthSlice(vol: VolumeReader, heights: HeightField, depth: number, mode: SliceMode, colors: OreColors): Raster {
+export function renderDepthSlice(vol: VolumeReader, heights: HeightField, depth: number, mode: SliceMode, palette: OrePalette): Raster {
   const { nx, nz, cell } = vol.grid;
   const r = raster(nx, nz);
   const one = new Uint8Array(3);
@@ -101,13 +108,13 @@ export function renderDepthSlice(vol: VolumeReader, heights: HeightField, depth:
     for (let ci = 0; ci < nx; ci++) {
       const x = (ci + 0.5) * cell, z = (ck + 0.5) * cell;
       const ok = vol.cellAt(x, heights.height(x, z) - depth, z, one);
-      put(r, ci, ck, ok ? cellColor(one[0], one[1], one[2], mode, colors) : BACKGROUND);
+      put(r, ci, ck, ok ? cellColor(one[0], one[1], one[2], mode, palette) : BACKGROUND);
     }
   return r;
 }
 
 /** A vertical cut along a line: one pixel column per cell length, one row per cell, top row at grid.yTop. */
-export function renderSection(vol: VolumeReader, line: SectionLine, mode: SliceMode, colors: OreColors): { raster: Raster; length: number; samples: number } {
+export function renderSection(vol: VolumeReader, line: SectionLine, mode: SliceMode, palette: OrePalette): { raster: Raster; length: number; samples: number } {
   const { ny, cell } = vol.grid;
   const length = Math.hypot(line.bx - line.ax, line.bz - line.az);
   const samples = Math.max(2, Math.round(length / cell) + 1);
@@ -117,7 +124,7 @@ export function renderSection(vol: VolumeReader, line: SectionLine, mode: SliceM
     const t = s / (samples - 1);
     const ci = Math.floor((line.ax + (line.bx - line.ax) * t) / cell), ck = Math.floor((line.az + (line.bz - line.az) * t) / cell);
     const ok = vol.column(ci, ck, col);
-    for (let j = 0; j < ny; j++) put(r, s, j, ok ? cellColor(col[j * 3], col[j * 3 + 1], col[j * 3 + 2], mode, colors) : BACKGROUND);
+    for (let j = 0; j < ny; j++) put(r, s, j, ok ? cellColor(col[j * 3], col[j * 3 + 1], col[j * 3 + 2], mode, palette) : BACKGROUND);
   }
   return { raster: r, length, samples };
 }
@@ -131,24 +138,24 @@ export interface LogEntry {
   ore: string | null;
 }
 
-/** The column under (x, z) as a drill log: runs of the same rock and ore tier, in whole metres below the surface. */
-export function columnLog(vol: VolumeReader, heights: HeightField, x: number, z: number, names: readonly string[]): LogEntry[] {
+/** The column under (x, z) as a drill log: runs of the same rock and commodity, in whole metres below the surface. */
+export function columnLog(vol: VolumeReader, heights: HeightField, x: number, z: number, palette: OrePalette): LogEntry[] {
   const { ny, cell, yTop } = vol.grid;
   const col = new Uint8Array(ny * 3);
   if (!vol.column(Math.floor(x / cell), Math.floor(z / cell), col)) return [];
   const surface = heights.height(x, z);
-  const out: (LogEntry & { m: number; tier: number; grade: number })[] = [];
+  const out: (LogEntry & { m: number; slot: number; grade: number })[] = [];
   for (let j = 0; j < ny; j++) {
     const m = col[j * 3];
     if (m === AIR) continue;
-    const tier = oreTier(col[j * 3 + 1]), grade = oreGrade(col[j * 3 + 1]);
+    const slot = oreSlot(col[j * 3 + 1]), grade = oreGrade(col[j * 3 + 1]);
     const bottom = Math.round(surface - (yTop - (j + 1) * cell));
     const last = out.at(-1);
-    if (last && last.m === m && last.tier === tier) {
+    if (last && last.m === m && last.slot === slot) {
       last.bottom = bottom;
       last.grade = Math.max(last.grade, grade);
     } else {
-      out.push({ top: last ? last.bottom : 0, bottom, rock: material(m).name, ore: null, m, tier, grade });
+      out.push({ top: last ? last.bottom : 0, bottom, rock: material(m).name, ore: null, m, slot, grade });
     }
   }
   return out
@@ -157,7 +164,7 @@ export function columnLog(vol: VolumeReader, heights: HeightField, x: number, z:
       top: i === 0 ? 0 : all[i - 1].bottom,
       bottom: e.bottom,
       rock: e.rock,
-      ore: e.tier ? `${names[e.tier - 1]} up to grade ${e.grade}` : null,
+      ore: e.slot ? `${palette[e.slot - 1].name} up to grade ${e.grade}` : null,
     }));
 }
 
@@ -165,7 +172,8 @@ export interface OreCell {
   x: number;
   y: number;
   z: number;
-  tier: number;
+  /** Commodity slot in the planet's palette, 1 to 15. */
+  slot: number;
   grade: number;
 }
 
@@ -182,11 +190,11 @@ export function collectOreCells(vol: VolumeReader, cx: number, cz: number, radiu
       if (Math.hypot(x - cx, z - cz) > radius || !vol.column(ci, ck, col)) continue;
       for (let j = 0; j < ny; j++) {
         const o = col[j * 3 + 1];
-        if (o) out.push({ x, y: yTop - (j + 0.5) * cell, z, tier: oreTier(o), grade: oreGrade(o) });
+        if (o) out.push({ x, y: yTop - (j + 0.5) * cell, z, slot: oreSlot(o), grade: oreGrade(o) });
       }
     }
   if (out.length <= limit) return out;
-  return out.sort((a, b) => b.tier * 16 + b.grade - (a.tier * 16 + a.grade)).slice(0, limit);
+  return out.sort((a, b) => b.grade - a.grade).slice(0, limit);
 }
 
 export interface CellDescription {
@@ -203,7 +211,7 @@ export interface CellDescription {
 
 /** What is at a point: rock, ore, hazards, drill tier and temperature. Null in the air or where the tile is not loaded. */
 export function describeCell(
-  g: GeologyMeta, vol: VolumeReader, heights: HeightField, names: readonly string[], x: number, y: number, z: number,
+  g: GeologyMeta, vol: VolumeReader, heights: HeightField, palette: OrePalette, x: number, y: number, z: number,
 ): CellDescription | null {
   const one = new Uint8Array(3);
   if (!vol.cellAt(x, y, z, one) || one[0] === AIR) return null;
@@ -219,10 +227,10 @@ export function describeCell(
   if (m === VOID) hazards.push('Open cave');
   if (flags & FLAG_PRESSURE) hazards.push('High pressure');
   if (flags & FLAG_FRACTURED) hazards.push('Fractured rock, may collapse');
-  const tier = oreTier(ore);
+  const slot = oreSlot(ore), def = slot ? palette[slot - 1] : null, grade = oreGrade(ore);
   return {
     rock: material(m).name,
-    ore: tier ? `${names[tier - 1]} · grade ${oreGrade(ore)}` : null,
+    ore: def ? `${def.name} · grade ${grade} (about ${realGrade(def, grade)})` : null,
     hazards,
     hardness: material(m).hardness,
     temperature: Math.round(temperatureAt(g.params, depth, info.intrusionDist)),

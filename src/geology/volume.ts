@@ -2,20 +2,19 @@ import { TUNING as T } from '../data/tuning';
 import type { HeightField } from '../planetgen/heightField';
 import type { LandingArea } from '../planetgen/landing';
 import { fillColumn, newCellInfo, newColumn } from './column';
-import { BRINE, GAS, VOID, WATER, oreGrade, oreTier } from './materials';
+import { BRINE, GAS, VOID, WATER, oreGrade, oreSlot } from './materials';
 import type { GeologyMeta, VolumeGrid } from './model';
 
-export type TierTonnes = [number, number, number];
-
 export interface VolumeStats {
-  oreTonnes: TierTonnes;
+  /** Ore tonnes per commodity slot − 1. */
+  oreTonnes: number[];
   /** Deepest ore below the surface, m. */
   deepestOre: number;
   caveVolume: number;
   gasVolume: number;
   waterVolume: number;
-  /** Ore tonnes within TUNING.planet.nearbyRadius of each landing area. */
-  nearby: Record<string, TierTonnes>;
+  /** Ore tonnes within TUNING.planet.nearbyRadius of each landing area, per commodity slot − 1. */
+  nearby: Record<string, number[]>;
 }
 
 export const tileCount = (g: VolumeGrid) => g.tilesX * g.tilesZ;
@@ -116,9 +115,10 @@ export function buildTiles(
   const cellVolume = cell ** 3;
   const tiles: Uint8Array[] = [];
   const stats: PartialStats[] = [];
+  const n = g.commodities.length;
   for (let t = from; t < to; t++) {
     const s: PartialStats = {
-      oreTonnes: [0, 0, 0], nearby: Object.fromEntries(areas.map((a) => [a.id, [0, 0, 0]])),
+      oreTonnes: new Array<number>(n).fill(0), nearby: Object.fromEntries(areas.map((a) => [a.id, new Array<number>(n).fill(0)])),
       deepestOre: 0, caveVolume: 0, gasVolume: 0, waterVolume: 0,
     };
     const { ci0, ck0, w, h } = tileRect(g.grid, t);
@@ -131,10 +131,10 @@ export function buildTiles(
         for (let j = 0; j < ny; j++) {
           const m = cells[j * 3], o = cells[j * 3 + 1];
           if (o) {
-            const tier = oreTier(o) - 1;
+            const i = oreSlot(o) - 1;
             const tonnes = oreGrade(o) * T.geology.tonnesPerGrade;
-            s.oreTonnes[tier] += tonnes;
-            for (const a of near) s.nearby[a.id][tier] += tonnes;
+            s.oreTonnes[i] += tonnes;
+            for (const a of near) s.nearby[a.id][i] += tonnes;
             s.deepestOre = Math.max(s.deepestOre, c.surface - (yTop - (j + 0.5) * cell));
           }
           if (m === VOID) s.caveVolume += cellVolume;
@@ -151,7 +151,9 @@ export function buildTiles(
 
 /** Adds per-tile stats in tile order and rounds them. */
 export function finishStats(parts: PartialStats[]): VolumeStats {
-  const sum = (pick: (p: PartialStats) => number[]) => [0, 1, 2].map((i) => Math.round(parts.reduce((n, p) => n + pick(p)[i], 0))) as TierTonnes;
+  const slots = parts[0]?.oreTonnes.length ?? 0;
+  const sum = (pick: (p: PartialStats) => number[]) =>
+    Array.from({ length: slots }, (_, i) => Math.round(parts.reduce((n, p) => n + pick(p)[i], 0)));
   const ids = Object.keys(parts[0]?.nearby ?? {});
   return {
     oreTonnes: sum((p) => p.oreTonnes),

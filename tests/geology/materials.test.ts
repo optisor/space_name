@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AIR, GAS, GRANITE, LIMESTONE, MATERIALS, SANDSTONE, SHALE, material, oreGrade, oreTier, packOre } from '../../src/geology/materials';
+import { AIR, GAS, GRANITE, LIMESTONE, MATERIALS, SANDSTONE, SHALE, material, ORE_SLOTS, oreGrade, oreSlot, packOre } from '../../src/geology/materials';
 
 describe('materials', () => {
   it('describes every code and rejects unknown ones', () => {
@@ -12,13 +12,19 @@ describe('materials', () => {
     expect(() => material(250)).toThrow('Unknown material: 250');
     for (const [id, m] of Object.entries(MATERIALS)) expect(m.id).toBe(Number(id));
   });
-  it('packs ore tier and grade into one byte', () => {
+});
+
+describe('ore byte', () => {
+  it('packs a commodity slot and a grade and unpacks them again', () => {
+    expect(ORE_SLOTS).toBe(15);
     expect(packOre(0, 9)).toBe(0);
-    const b = packOre(3, 11);
-    expect(oreTier(b)).toBe(3);
-    expect(oreGrade(b)).toBe(11);
-    expect(oreGrade(packOre(2, 40))).toBe(15);
-    expect(oreGrade(packOre(1, 0.2))).toBe(1);
-    expect(b).toBeLessThan(256);
+    for (let s = 1; s <= 15; s++)
+      for (let g = 1; g <= 15; g++) {
+        const b = packOre(s, g);
+        expect(oreSlot(b)).toBe(s);
+        expect(oreGrade(b)).toBe(g);
+      }
+    expect(oreGrade(packOre(3, 40))).toBe(15);
+    expect(oreGrade(packOre(3, 0.2))).toBe(1);
   });
 });

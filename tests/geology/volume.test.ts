@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PLANET_TYPES } from '../../src/data/planetTypes';
 import { TUNING as T } from '../../src/data/tuning';
 import { fillColumn, newCellInfo, newColumn } from '../../src/geology/column';
-import { BRINE, GAS, VOID, WATER, oreGrade, oreTier } from '../../src/geology/materials';
+import { BRINE, GAS, VOID, WATER, oreGrade, oreSlot } from '../../src/geology/materials';
 import { buildGeology } from '../../src/geology/model';
 import {
   ByteWriter, MemoryTileSource, VolumeReader, buildTiles, buildVolume, finishStats, decodeColumn, encodeColumn, tileCount, tileOf, tileRect,
@@ -83,7 +83,8 @@ describe('buildVolume and VolumeReader', () => {
     await reader.loadAll();
     const { cell, nx, nz, ny, yTop } = g.grid;
     const col = new Uint8Array(ny * 3);
-    const tonnes = [0, 0, 0], near = [0, 0, 0];
+    const n = g.commodities.length;
+    const tonnes = new Array<number>(n).fill(0), near = new Array<number>(n).fill(0);
     let cave = 0, gas = 0, water = 0, deepest = 0;
     for (let ck = 0; ck < nz; ck++)
       for (let ci = 0; ci < nx; ci++) {
@@ -94,8 +95,8 @@ describe('buildVolume and VolumeReader', () => {
           const m = col[j * 3], o = col[j * 3 + 1];
           if (o) {
             const t = oreGrade(o) * T.geology.tonnesPerGrade;
-            tonnes[oreTier(o) - 1] += t;
-            if (isNear) near[oreTier(o) - 1] += t;
+            tonnes[oreSlot(o) - 1] += t;
+            if (isNear) near[oreSlot(o) - 1] += t;
             deepest = Math.max(deepest, heights.height(x, z) - (yTop - (j + 0.5) * cell));
           }
           if (m === VOID) cave += cell ** 3;
@@ -108,7 +109,8 @@ describe('buildVolume and VolumeReader', () => {
     expect(s.nearby['la-0']).toEqual(near.map(Math.round));
     expect([s.caveVolume, s.gasVolume, s.waterVolume]).toEqual([cave, gas, water]);
     expect(s.deepestOre).toBeCloseTo(Math.round(deepest * 10) / 10, 6);
-    expect(s.oreTonnes[0] + s.oreTonnes[1] + s.oreTonnes[2]).toBeGreaterThan(0);
+    expect(s.oreTonnes.length).toBe(g.commodities.length);
+    expect(s.oreTonnes.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
   });
 
   it('builds the same bytes every time', () => {

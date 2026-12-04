@@ -1,7 +1,7 @@
 import { formatTonnes } from '../core/format';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
-import { DIFFICULTY_COLORS, hex, resourcesOf, TIER_NAMES, type Selection } from './model';
+import { commoditiesOf, DIFFICULTY_COLORS, hex, TIER_NAMES, tierTonnes, type Selection } from './model';
 
 type Cell = string | number;
 interface Row {
@@ -26,8 +26,9 @@ export class PlanetTable {
     this.rows = { areas: [], resources: [] };
     if (p) {
       const near = p.meta.stats.nearby;
+      const palette = commoditiesOf(p);
       this.rows.areas = p.meta.landingAreas.map((a) => {
-        const n = near[a.id];
+        const n = tierTonnes(palette, near[a.id]);
         return {
           sel: { kind: 'area', id: a.id },
           cells: [a.name, a.difficulty, a.radius, a.x, a.z, a.y, n[2], n[1], n[0]],
@@ -44,17 +45,17 @@ export class PlanetTable {
           ],
         } satisfies Row;
       });
-      const res = resourcesOf(p);
-      this.rows.resources = [2, 1, 0].map((i) => {
-        const best = [...p.meta.landingAreas].sort((a, b) => near[b.id][i] - near[a.id][i])[0];
-        const bestTonnes = best ? near[best.id][i] : 0;
+      this.rows.resources = palette.map((d, i) => {
+        const best = [...p.meta.landingAreas].sort((a, b) => (near[b.id][i] ?? 0) - (near[a.id][i] ?? 0))[0];
+        const bestTonnes = best ? near[best.id][i] ?? 0 : 0;
+        const total = p.meta.stats.oreTonnes[i] ?? 0;
         return {
           sel: best && bestTonnes > 0 ? { kind: 'area', id: best.id } : null,
-          cells: [res[i].name, i, p.meta.stats.oreTonnes[i], bestTonnes],
+          cells: [d.name, d.tier, total, bestTonnes],
           html: [
-            `<span class="v-dot" style="background:${hex(res[i].color)}"></span>${res[i].name}`,
-            TIER_NAMES[i],
-            formatTonnes(p.meta.stats.oreTonnes[i]),
+            `<span class="v-dot" style="background:${hex(d.color)}"></span>${d.name}`,
+            TIER_NAMES[d.tier],
+            formatTonnes(total),
             best && bestTonnes > 0 ? `${best.name} · ${formatTonnes(bestTonnes)} within 150 m` : 'none near a landing area',
           ],
         } satisfies Row;

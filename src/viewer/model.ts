@@ -2,11 +2,10 @@ import { PLANET_TYPES, type PlanetType } from '../data/planetTypes';
 import { resource, type ResourceDef } from '../data/resources';
 import type { PlanetData } from '../planetgen/generate';
 import type { LandingArea } from '../planetgen/landing';
-import type { OreColors } from './geoRender';
 
 export type Selection = { kind: 'area'; id: string } | { kind: 'point'; x: number; z: number } | null;
 
-/** Indexed by ore tier − 1. */
+/** Value classes, indexed by ResourceDef.tier. */
 export const TIER_NAMES = ['Common', 'Uncommon', 'Rare'] as const;
 export const DIFFICULTY_COLORS = ['#7dff9a', '#ffd166', '#ff9a62', '#ff5c7a'] as const;
 
@@ -16,15 +15,16 @@ export function typeOf(p: PlanetData): PlanetType {
   return PLANET_TYPES[p.meta.typeId];
 }
 
-/** The planet's common, uncommon and rare resources. */
-export function resourcesOf(p: PlanetData): [ResourceDef, ResourceDef, ResourceDef] {
-  const [a, b, c] = typeOf(p).resources.map((id) => resource(id));
-  return [a, b, c];
+/** The planet's commodities, by ore byte slot − 1. */
+export function commoditiesOf(p: PlanetData): ResourceDef[] {
+  return p.meta.geology.commodities.map((id) => resource(id));
 }
 
-export function oreColors(p: PlanetData): OreColors {
-  const [a, b, c] = resourcesOf(p);
-  return [a.color, b.color, c.color];
+/** Tonnes per value class [common, uncommon, rare] from tonnes per slot. */
+export function tierTonnes(palette: readonly ResourceDef[], tonnes: readonly number[]): [number, number, number] {
+  const out: [number, number, number] = [0, 0, 0];
+  palette.forEach((d, i) => (out[d.tier] += tonnes[i] ?? 0));
+  return out;
 }
 
 export function nearestArea(p: PlanetData, x: number, z: number): { area: LandingArea; dist: number } | null {

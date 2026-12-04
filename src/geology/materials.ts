@@ -65,12 +65,13 @@ export function material(id: number): MaterialDef {
 /** Bits of the third cell byte. */
 export const FLAG_FRACTURED = 1, FLAG_PRESSURE = 2, FLAG_ALTERED = 4, FLAG_WEATHERED = 8;
 
-export type OreTier = 1 | 2 | 3;
+/** Commodity slots a planet's palette can hold: what 4 bits allow. */
+export const ORE_SLOTS = 15;
 
-/** Ore byte: top 2 bits tier (0 none, 1 common, 2 uncommon, 3 rare), low 4 bits grade 1 to 15. */
-export function packOre(tier: 0 | OreTier, grade: number): number {
-  if (tier === 0) return 0;
-  return (tier << 6) | Math.max(1, Math.min(15, Math.round(grade)));
+/** Ore byte: top 4 bits the planet's commodity slot (1 to 15, 0 none), low 4 bits the grade, 1 to 15. */
+export function packOre(slot: number, grade: number): number {
+  if (slot <= 0) return 0;
+  return (Math.min(ORE_SLOTS, slot) << 4) | Math.max(1, Math.min(15, Math.round(grade)));
 }
-export const oreTier = (b: number) => (b >> 6) as 0 | OreTier;
+export const oreSlot = (b: number) => b >> 4;
 export const oreGrade = (b: number) => b & 15;

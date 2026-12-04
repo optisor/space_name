@@ -5,13 +5,14 @@ import { TUNING as T } from '../../src/data/tuning';
 import { BRECCIA_LAYER, CAVE, ORE_SOURCE, evalCell, newCellInfo, newColumn, prepareColumn } from '../../src/geology/column';
 import {
   AIR, ALTERED, BASALT, BRINE, GAS, ICE, ICY_ROCK, INTRUSION, LIMESTONE, REGOLITH, SALT, SANDSTONE, SHALE, SILTSTONE, VOID, WATER,
-  material, oreTier,
+  material, oreSlot,
 } from '../../src/geology/materials';
 import { buildGeology } from '../../src/geology/model';
 import { generateHeights } from '../../src/planetgen/terrain';
 
 const G = T.geology;
 const SEDIMENTS = [SALT, SILTSTONE, SANDSTONE, SHALE, LIMESTONE];
+/** Allowed ore sources by old tier t, whose ore is in palette slot c.legacy[t − 1]. */
 const ALLOWED_ORE: Record<number, number[]> = {
   1: [ORE_SOURCE.horizon, ORE_SOURCE.placer],
   2: [ORE_SOURCE.faultVein, ORE_SOURCE.intrusionVein],
@@ -85,12 +86,13 @@ function survey(typeId: PlanetTypeId, seed: number, fresh = false): Report {
           if (!ok) fail('cave', y);
         }
 
-        // Ore.
+        // Ore. The old tier t of an ore byte is the t whose slot c.legacy[t − 1] it carries.
+        const tier = info.ore ? c.legacy.indexOf(oreSlot(info.ore)) + 1 : 0;
         if (info.ore) {
           const src = info.oreSource;
           const ok =
             !material(m).fluid && m !== VOID &&
-            ALLOWED_ORE[oreTier(info.ore)]?.includes(src) &&
+            ALLOWED_ORE[tier]?.includes(src) &&
             (src !== ORE_SOURCE.faultVein || info.faultDist < G.veinHalfWidth) &&
             (src !== ORE_SOURCE.intrusionVein || info.intrusionDist < 40) &&
             (src !== ORE_SOURCE.skarn || (info.host === ALTERED && info.intrusionDist < G.skarn)) &&
@@ -123,7 +125,7 @@ function survey(typeId: PlanetTypeId, seed: number, fresh = false): Report {
         if (m === GAS) r.gas++;
         if (info.cave === CAVE.karst) r.karst++;
         if (info.oreSource === ORE_SOURCE.faultVein) r.faultVein++;
-        if (oreTier(info.ore) === 3) r.tier3++;
+        if (tier === 3) r.tier3++;
         if (info.oreSource === ORE_SOURCE.impact) r.impact++;
         if (info.oreSource === ORE_SOURCE.horizon) r.horizon++;
       }

@@ -4,8 +4,8 @@ import type { PlanetData, PlanetMeta } from '../planetgen/generate';
 import { HeightField } from '../planetgen/heightField';
 import { gunzip, gzip } from './compress';
 
-/** Bump when the byte layout changes. */
-export const FORMAT_VERSION = 3;
+/** Bump when the byte layout or the meaning of a cell byte changes. */
+export const FORMAT_VERSION = 4;
 
 const MAGIC = [0x44, 0x43, 0x50, 0x4c]; // "DCPL"
 const HEADER = 24;

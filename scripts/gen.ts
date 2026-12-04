@@ -17,6 +17,7 @@ import { finishStats, tileCount, type PartialStats } from '../src/geology/volume
 import { NodeFileStore } from '../src/store/nodeFileStore';
 import { formatTonnes, formatVolume } from '../src/core/format';
 import { material } from '../src/geology/materials';
+import { commoditiesOf, tierTonnes } from '../src/viewer/model';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -90,7 +91,7 @@ for (let n = 0; n < count; n++) {
   const g = m.geology;
   const p = g.params;
   const st = m.stats;
-  const res = PLANET_TYPES[m.typeId].resources;
+  const palette = commoditiesOf(planet);
   const kinds = (k: string) => g.intrusions.filter((i) => i.kind === k).length;
   console.log(`\n${m.id}  (${PLANET_TYPES[m.typeId].name})`);
   console.log(`  ${(blob.length / 1e6).toFixed(2)} MB → ${out}\\${m.id}.planet   generated in ${((t1 - t0) / 1000).toFixed(1)} s, saved in ${((t2 - t1) / 1000).toFixed(1)} s`);
@@ -104,10 +105,14 @@ for (let n = 0; n < count; n++) {
   let scree = 0;
   if (made.talus) for (let j = 0; j < made.talus.length; j++) if (made.talus[j] >= 0.5) scree++;
   console.log(`  surface detail: ${fresh} fresh craters, talus on ${((scree * m.spacing ** 2) / 1e4).toFixed(1)} ha`);
-  console.log(`  ore: ${formatTonnes(st.oreTonnes[2])} ${res[2]} (rare), ${formatTonnes(st.oreTonnes[1])} ${res[1]}, ${formatTonnes(st.oreTonnes[0])} ${res[0]} · deepest ${st.deepestOre.toFixed(0)} m`);
+  const ore = palette
+    .map((d, i) => ({ d, i }))
+    .sort((a, b) => b.d.tier - a.d.tier || a.i - b.i)
+    .map(({ d, i }) => `${formatTonnes(st.oreTonnes[i] ?? 0)} ${d.name.toLowerCase()}${d.tier === 2 ? ' (rare)' : ''}`);
+  console.log(`  ore: ${ore.length ? ore.join(', ') : 'none'} · deepest ${st.deepestOre.toFixed(0)} m`);
   console.log(`  caves ${formatVolume(st.caveVolume)} · gas ${formatVolume(st.gasVolume)} · water ${formatVolume(st.waterVolume)}`);
   for (const a of m.landingAreas) {
-    const near = st.nearby[a.id];
+    const near = tierTonnes(palette, st.nearby[a.id]);
     console.log(`  · ${a.name.padEnd(13)} ${DIFFICULTY_LABELS[a.difficulty].padEnd(9)} pad ${a.radius} m at (${a.x.toFixed(0)}, ${a.z.toFixed(0)})  within 150 m: ${formatTonnes(near[2])} rare, ${formatTonnes(near[1])} uncommon, ${formatTonnes(near[0])} common`);
   }
 }

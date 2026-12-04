@@ -1,5 +1,6 @@
 import { mulberry32 } from '../core/random';
 import type { PlanetType, PlanetTypeId } from '../data/planetTypes';
+import { COMMODITY_IDS, type CommodityId } from '../data/resources';
 import { TUNING as T } from '../data/tuning';
 import type { Landform } from '../landforms/types';
 import type { HeightField } from '../planetgen/heightField';
@@ -37,6 +38,8 @@ export interface GeologyMeta {
   waterTable: number;
   /** Stack index of the layer holding layered (common) ore, or −1 for the basement. */
   oreLayer: number;
+  /** The planet's commodities in table order; the ore byte's slot s means commodities[s − 1]. */
+  commodities: CommodityId[];
   faults: Fault[];
   intrusions: Intrusion[];
   craters: Crater[];
@@ -46,6 +49,24 @@ export interface GeologyMeta {
   landformScale: number;
   grid: VolumeGrid;
 }
+
+/** A palette from a set of commodities, in table order. */
+export function paletteOf(ids: Iterable<CommodityId>): CommodityId[] {
+  const s = new Set(ids);
+  return COMMODITY_IDS.filter((id) => s.has(id));
+}
+
+/** The ore byte slot of a commodity on this planet, 0 when it is not in the palette. */
+export const slotOf = (g: Pick<GeologyMeta, 'commodities'>, id: CommodityId) => g.commodities.indexOf(id) + 1;
+
+/** Until the deposit systems replace them (Task 5): each type's old common, uncommon and rare ore as real commodities. */
+export const LEGACY_ORE: Record<PlanetTypeId, [CommodityId, CommodityId, CommodityId]> = {
+  moon: ['iron', 'titanium', 'moonglass'],
+  storm: ['copper', 'ionsalt', 'stormpearl'],
+  asteroid: ['nickel', 'water', 'voidcrystal'],
+  giant: ['sulfur', 'copper', 'corediamond'],
+  ice: ['water', 'methane', 'frostopal'],
+};
 
 export function volumeGrid(size: number, minHeight: number, maxHeight: number, depth: number = T.geology.depth): VolumeGrid {
   const { cell, tile } = T.geology;
@@ -78,6 +99,7 @@ export function buildGeology(seed: number, type: PlanetType, heights: HeightFiel
     datum,
     waterTable,
     oreLayer,
+    commodities: paletteOf(LEGACY_ORE[type.id]),
     faults: makeFaults(params, seed, heights.size, min - 100),
     intrusions: makeIntrusions(params, seed, heights.size, stack.length, min, max, grid.yBottom),
     craters: makeCraters(params, seed, heights.size),

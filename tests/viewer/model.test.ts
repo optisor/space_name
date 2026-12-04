@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanetData } from '../../src/planetgen/generate';
-import { aimedPoint, selectionPoint } from '../../src/viewer/model';
+import { resource } from '../../src/data/resources';
+import { aimedPoint, commoditiesOf, selectionPoint, tierTonnes } from '../../src/viewer/model';
 
 const pt = (x: number, y: number, z: number) => ({ x, y, z });
 const eye = { x: 0, y: 0, z: 0 };
@@ -29,5 +30,16 @@ describe('selectionPoint', () => {
     expect(selectionPoint(p, { kind: 'area', id: 'nope' })).toBeNull();
     expect(selectionPoint(p, { kind: 'point', x: 5, z: 6 })).toEqual({ x: 5, z: 6 });
     expect(selectionPoint(p, null)).toBeNull();
+  });
+});
+
+describe('commodities', () => {
+  const p = { meta: { geology: { commodities: ['iron', 'titanium', 'moonglass'] } } } as unknown as PlanetData;
+  it('reads the palette by slot and sums tonnes per value class', () => {
+    const palette = commoditiesOf(p);
+    expect(palette.map((d) => d.id)).toEqual(['iron', 'titanium', 'moonglass']);
+    expect(palette[2]).toBe(resource('moonglass'));
+    expect(tierTonnes(palette, [5, 7, 11])).toEqual([5, 7, 11]);
+    expect(tierTonnes([resource('copper'), resource('nickel'), resource('water')], [1, 2, 4])).toEqual([4, 3, 0]);
   });
 });

@@ -9,7 +9,7 @@ import { loadQuality, QUALITY, saveQuality, type Quality } from '../render/quali
 import { buildRockMeshes, createRockKit, scatterRocks, type RockKit, type SiteFn } from '../render/rocks';
 import { SurfaceSampler, type SurfaceSample } from '../render/surfaceSampler';
 import { createCurveDepthMaterial, createTerrainMaterial, curveVertex, createWorldUniforms, type WorldUniforms } from '../render/terrainMaterial';
-import type { OreCell, OreColors } from './geoRender';
+import type { OreCell, OrePalette } from './geoRender';
 import { aimedPoint, DIFFICULTY_COLORS, TIER_NAMES, typeOf } from './model';
 
 /** Chunks are CHUNK × CHUNK grid cells; every LOD step below divides CHUNK. */
@@ -89,7 +89,7 @@ export class View3D {
   private rockBudget = 2;
   private ore: THREE.InstancedMesh | null = null;
   private oreCells: OreCell[] = [];
-  private oreNames: readonly string[] = [];
+  private orePalette: OrePalette = [];
   private lamp = new THREE.PointLight(0xfff2dd, 0, 60, 1.2);
   private plain: THREE.Mesh | null = null;
   private ghost = false;
@@ -107,7 +107,7 @@ export class View3D {
 
   constructor(private host: HTMLElement) {}
 
-  open(p: PlanetData, cx: number, cz: number, ghost: boolean, ore: OreCell[], colors: OreColors, names: readonly string[]): void {
+  open(p: PlanetData, cx: number, cz: number, ghost: boolean, ore: OreCell[], palette: OrePalette): void {
     this.close();
     this.planet = p;
     this.ghost = ghost;
@@ -161,8 +161,8 @@ export class View3D {
     for (let ck = 0; ck < per; ck++) for (let ci = 0; ci < per; ci++) this.chunks.push({ ci, ck, step: 0, mesh: null, rocks: [], material: null });
 
     this.oreCells = ore;
-    this.oreNames = names;
-    this.buildOre(ore, colors, p.meta.geology.grid.cell);
+    this.orePalette = palette;
+    this.buildOre(ore, palette, p.meta.geology.grid.cell);
     this.buildPads(p);
 
     this.camera.position.set(cx - 60, f.height(cx, cz) + 45, cz + 60);
@@ -408,7 +408,7 @@ export class View3D {
   }
 
   /** One box per ore cell, sized by grade and coloured by resource. */
-  private buildOre(ore: OreCell[], colors: OreColors, cell: number): void {
+  private buildOre(ore: OreCell[], palette: OrePalette, cell: number): void {
     const geo = new THREE.BoxGeometry(1, 1, 1);
     let mat: THREE.Material = new THREE.MeshLambertMaterial({ emissive: 0x222222 });
     if (this.world.uCurve.value > 0) mat = this.curve(mat, 'ore-curve');
@@ -421,7 +421,7 @@ export class View3D {
       sc.set(size, size, size);
       at.set(o.x, o.y, o.z);
       mesh.setMatrixAt(i, m.compose(at, q, sc));
-      mesh.setColorAt(i, colour.set(colors[o.tier - 1]));
+      mesh.setColorAt(i, colour.set(palette[o.slot - 1].color));
     });
     mesh.renderOrder = 3;
     this.ore = mesh;
@@ -591,8 +591,8 @@ export class View3D {
       if (i >= 0) {
         const o = this.oreCells[i];
         target = {
-          name: this.oreNames[o.tier - 1],
-          tier: TIER_NAMES[o.tier - 1],
+          name: this.orePalette[o.slot - 1].name,
+          tier: TIER_NAMES[this.orePalette[o.slot - 1].tier],
           grade: o.grade,
           depth: p.heights.height(o.x, o.z) - o.y,
           dist: Math.hypot(o.x - cam.x, o.y - cam.y, o.z - cam.z),

@@ -1,5 +1,5 @@
 import { ORE_SOURCE } from '../geology/codes';
-import { ALTERED, LIMESTONE, SALT, VOID, packOre } from '../geology/materials';
+import { ALTERED, LIMESTONE, SALT, VOID, oreSlot, packOre } from '../geology/materials';
 import type { AnchorPoint } from './anchors';
 import { landformModule } from './registry';
 import { cells, dist, hasLayer, landform, seedFrom, spot, spread, sstep, type CellHit } from './shape';
@@ -50,19 +50,19 @@ function needle(l: Landform, x: number, z: number): number {
   return t > 0 ? l.size * (0.4 + (0.6 * hit.id) / NEEDLE_SHARE) * t ** 0.7 : 0;
 }
 
-/** Crystal spires over rare ore near the surface, made of the ore's host rock and full of rare ore. Skip ground earlier landforms moved. */
+/** Crystal spires over exotic ore near the surface, made of the ore's host rock and full of that exotic. Skip ground earlier landforms moved. */
 export const spires: LandformModule = {
   id: 'spires', name: 'Crystal spires', plural: 'Crystal spires', kind: 'built',
   place(ctx) {
     return pick(ctx, undisturbed(ctx, ctx.anchors.rareOre), 6, 150).map((p) =>
-      landform('spires', p.x, p.z, 40 + 40 * ctx.rand(), ctx.relief * (0.1 + 0.08 * ctx.rand()), seedFrom(ctx.rand), 0, [p.material, p.depth]));
+      landform('spires', p.x, p.z, 40 + 40 * ctx.rand(), ctx.relief * (0.1 + 0.08 * ctx.rand()), seedFrom(ctx.rand), 0, [p.material, p.depth, oreSlot(p.ore ?? 0)]));
   },
   height: (l, x, z, h) => h + needle(l, x, z),
   fill: (l, x, z) => (needle(l, x, z) > 0.05 ? l.data[0] : 0),
-  cell(_l, _x, y, _z, _c, out, band) {
+  cell(l, _x, y, _z, _c, out, band) {
     // Only the spire itself, never the ground or other landforms under it.
     if (band && y > band.bottom && y <= band.top) {
-      out.ore = packOre(3, 12);
+      out.ore = packOre(l.data[2] ?? 0, 12);
       out.oreSource = ORE_SOURCE.spire;
     }
   },

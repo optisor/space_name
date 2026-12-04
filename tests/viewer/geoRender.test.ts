@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { AIR, GAS, FLAG_FRACTURED, REGOLITH, SANDSTONE, material, oreGrade, oreTier, packOre } from '../../src/geology/materials';
+import { AIR, GAS, FLAG_FRACTURED, REGOLITH, SANDSTONE, material, oreGrade, oreSlot, packOre } from '../../src/geology/materials';
 import { generatePlanet } from '../../src/planetgen/generate';
 import type { Raster } from '../../src/viewer/mapRender';
 import {
   BACKGROUND, bedrockMap, cellColor, collectOreCells, columnLog, describeCell, oreOverview, renderDepthSlice, renderSection,
-  type OreColors,
+  type OrePalette,
 } from '../../src/viewer/geoRender';
+import { commoditiesOf } from '../../src/viewer/model';
 
 const p = generatePlanet(7, 'giant', { grid: { size: 512, spacing: 8 }, depth: 60, generatedAt: '2026-12-04T12:00:00.000Z' });
 await p.volume.loadAll();
 const g = p.meta.geology.grid;
-const colors: OreColors = [0x112233, 0x445566, 0x778899];
-const names = ['Carbon', 'Sulfur', 'Core diamond'] as const;
+const colors: OrePalette = commoditiesOf(p);
 const px = (r: Raster, i: number, k: number) => {
   const o = (k * r.width + i) * 4;
   return (r.data[o] << 16) | (r.data[o + 1] << 8) | r.data[o + 2];
@@ -23,7 +23,7 @@ describe('cellColor', () => {
   it('colours rock, ore and hazards by mode', () => {
     expect(cellColor(AIR, 0, 0, 'rock', colors)).toBe(BACKGROUND);
     expect(cellColor(SANDSTONE, 0, 0, 'rock', colors)).toBe(material(SANDSTONE).color);
-    expect(cellColor(SANDSTONE, packOre(3, 15), 0, 'ore', colors)).toBe(colors[2]);
+    expect(cellColor(SANDSTONE, packOre(3, 15), 0, 'ore', colors)).toBe(colors[2].color);
     expect(cellColor(GAS, 0, 0, 'hazard', colors)).not.toBe(cellColor(SANDSTONE, 0, 0, 'hazard', colors));
     expect(cellColor(SANDSTONE, 0, FLAG_FRACTURED, 'hazard', colors)).not.toBe(cellColor(SANDSTONE, 0, 0, 'hazard', colors));
   });
@@ -36,10 +36,15 @@ describe('maps', () => {
     for (let ck = 0; ck < g.nz; ck += 5)
       for (let ci = 0; ci < g.nx; ci += 5) {
         p.volume.column(ci, ck, col);
-        let best = 0;
-        for (let j = 0; j < g.ny; j++) best = Math.max(best, oreTier(col[j * 3 + 1]));
-        expect(alpha(r, ci, ck) > 0).toBe(best > 0);
-        if (best) expect(px(r, ci, ck)).toBe(colors[best - 1]);
+        let best = -1, color = 0;
+        for (let j = 0; j < g.ny; j++) {
+          const o = col[j * 3 + 1];
+          if (!o) continue;
+          const d = colors[oreSlot(o) - 1], rank = d.tier * 16 + oreGrade(o);
+          if (rank > best) [best, color] = [rank, d.color];
+        }
+        expect(alpha(r, ci, ck) > 0).toBe(best >= 0);
+        if (best >= 0) expect(px(r, ci, ck)).toBe(color);
       }
   });
 
@@ -81,7 +86,7 @@ describe('renderSection', () => {
 
 describe('columnLog', () => {
   it('lists the column from the surface down without gaps', () => {
-    const log = columnLog(p.volume, p.heights, 200, 200, names);
+    const log = columnLog(p.volume, p.heights, 200, 200, colors);
     expect(log[0].top).toBe(0);
     for (let i = 1; i < log.length; i++) expect(log[i].top).toBe(log[i - 1].bottom);
     expect(log.at(-1)!.bottom).toBeGreaterThanOrEqual(60);
@@ -97,11 +102,11 @@ describe('collectOreCells', () => {
     for (const c of all.slice(0, 200)) {
       expect(Math.hypot(c.x - 256, c.z - 256)).toBeLessThanOrEqual(200 + g.cell);
       p.volume.cellAt(c.x, c.y, c.z, one);
-      expect([oreTier(one[1]), oreGrade(one[1])]).toEqual([c.tier, c.grade]);
+      expect([oreSlot(one[1]), oreGrade(one[1])]).toEqual([c.slot, c.grade]);
     }
     const few = collectOreCells(p.volume, 256, 256, 200, 10);
     expect(few.length).toBe(Math.min(10, all.length));
-    const rank = (c: { tier: number; grade: number }) => c.tier * 16 + c.grade;
+    const rank = (c: { grade: number }) => c.grade;
     const cutoff = [...all].map(rank).sort((a, b) => b - a)[few.length - 1];
     for (const c of few) expect(rank(c)).toBeGreaterThanOrEqual(cutoff);
   });
@@ -110,8 +115,8 @@ describe('collectOreCells', () => {
 describe('describeCell', () => {
   it('describes the rock under the cursor and nothing in the air', () => {
     const x = 300, z = 220, surface = p.heights.height(x, z);
-    expect(describeCell(p.meta.geology, p.volume, p.heights, names, x, surface + 20, z)).toBeNull();
-    const d = describeCell(p.meta.geology, p.volume, p.heights, names, x, surface - 30, z)!;
+    expect(describeCell(p.meta.geology, p.volume, p.heights, colors, x, surface + 20, z)).toBeNull();
+    const d = describeCell(p.meta.geology, p.volume, p.heights, colors, x, surface - 30, z)!;
     const one = new Uint8Array(3);
     p.volume.cellAt(x, surface - 30, z, one);
     expect(d.rock).toBe(material(one[0]).name);
