@@ -1,7 +1,7 @@
 import { hash3, mulberry32 } from '../core/random';
 import type { PlanetType } from '../data/planetTypes';
 import { TUNING as T } from '../data/tuning';
-import type { HeightField } from './heightField';
+import { HEIGHT_STEPS_PER_METRE, type HeightField } from './heightField';
 
 export type Difficulty = 0 | 1 | 2 | 3;
 
@@ -77,7 +77,7 @@ export function chooseLandingAreas(field: HeightField, seed: number, type: Plane
       name: names[idx % names.length],
       x: Math.round(c.x * 10) / 10,
       z: Math.round(c.z * 10) / 10,
-      y: Math.round(field.height(c.x, c.z) * 100) / 100,
+      y: Math.round(field.height(c.x, c.z) * HEIGHT_STEPS_PER_METRE) / HEIGHT_STEPS_PER_METRE,
       radius: Math.round(radius * 10) / 10,
       difficulty,
     };

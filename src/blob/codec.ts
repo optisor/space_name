@@ -5,7 +5,7 @@ import { HeightField } from '../planetgen/heightField';
 import { gunzip, gzip } from './compress';
 
 /** Bump when the byte layout changes. */
-export const FORMAT_VERSION = 2;
+export const FORMAT_VERSION = 3;
 
 const MAGIC = [0x44, 0x43, 0x50, 0x4c]; // "DCPL"
 const HEADER = 24;
@@ -36,7 +36,7 @@ export class BlobTileSource implements TileSource {
 /**
  * Layout, little-endian: 0 magic "DCPL" · 4 u16 format version · 6 u16 reserved · 8 u32 metadata bytes ·
  * 12 u32 height bytes · 16 u32 index bytes · 20 u32 tile bytes, then UTF-8 JSON metadata (space-padded to a
- * multiple of 4), gzipped Int16 heights in cm (row by row, z then x), the tile index (u32 offset from the
+ * multiple of 4), gzipped Int16 heights in 2 cm steps (row by row, z then x), the tile index (u32 offset from the
  * start of the tiles, u32 length, per tile) and the tiles, each gzipped on its own.
  */
 export async function encodePlanet(p: PlanetData): Promise<Uint8Array> {

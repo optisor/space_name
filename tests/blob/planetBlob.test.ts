@@ -37,7 +37,7 @@ describe('codec', () => {
   it('starts with the magic and version and is not gzipped as a whole', () => {
     expect(String.fromCharCode(...encoded.slice(0, 4))).toBe('DCPL');
     expect(new DataView(encoded.buffer, encoded.byteOffset).getUint16(4, true)).toBe(FORMAT_VERSION);
-    expect(FORMAT_VERSION).toBe(2);
+    expect(FORMAT_VERSION).toBe(3);
   });
 
   it('rejects other files and other versions', async () => {
@@ -45,8 +45,8 @@ describe('codec', () => {
     b[0] = 0x58;
     await expect(decodePlanet(b)).rejects.toThrow(/not a planet blob/i);
     const newer = encoded.slice();
-    new DataView(newer.buffer).setUint16(4, 3, true);
-    await expect(decodePlanet(newer)).rejects.toThrow(/format version 3 is not supported/);
+    new DataView(newer.buffer).setUint16(4, 4, true);
+    await expect(decodePlanet(newer)).rejects.toThrow(/format version 4 is not supported/);
   });
 
   it('rejects an old version 1 file with a message to regenerate it', async () => {
@@ -97,7 +97,7 @@ describe('compression', () => {
 });
 
 describe('planet blobs', () => {
-  it('stores version 2 planets as encoded and reads them back', async () => {
+  it('stores version 3 planets as encoded and reads them back', async () => {
     const blob = await planetToBlob(small);
     expect(firstDiff(blob, encoded)).toBe(-1);
     expect((await blobToPlanet(blob)).meta).toEqual(small.meta);

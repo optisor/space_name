@@ -1,9 +1,12 @@
 import { TUNING as T } from '../data/tuning';
 
+/** Height samples are stored as whole steps of 2 cm, so an Int16 holds about ±655 m. */
+export const HEIGHT_STEPS_PER_METRE = 50;
+
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /**
- * A square height grid in centimetres. Samples sit `spacing` metres apart and cover x and z from 0 to `size`.
+ * A square height grid, stored in steps of 2 cm. Samples sit `spacing` metres apart and cover x and z from 0 to `size`.
  * Past the edge the surface eases into a flat plain at the grid's lowest height.
  */
 export class HeightField {
@@ -19,11 +22,11 @@ export class HeightField {
 
   /** Height in metres of sample (i, k). */
   get(i: number, k: number): number {
-    return this.data[k * this.n + i] / 100;
+    return this.data[k * this.n + i] / HEIGHT_STEPS_PER_METRE;
   }
 
   setHeight(i: number, k: number, metres: number): void {
-    this.data[k * this.n + i] = Math.max(-32768, Math.min(32767, Math.round(metres * 100)));
+    this.data[k * this.n + i] = Math.max(-32768, Math.min(32767, Math.round(metres * HEIGHT_STEPS_PER_METRE)));
     this.range = null;
   }
 
@@ -35,7 +38,7 @@ export class HeightField {
         if (v < min) min = v;
         if (v > max) max = v;
       }
-      this.range = { min: min / 100, max: max / 100 };
+      this.range = { min: min / HEIGHT_STEPS_PER_METRE, max: max / HEIGHT_STEPS_PER_METRE };
     }
     return this.range;
   }

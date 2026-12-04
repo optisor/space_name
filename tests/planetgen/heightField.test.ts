@@ -15,10 +15,15 @@ describe('HeightField', () => {
     expect(new HeightField(8, 2).n).toBe(5);
     expect(new HeightField(4000, 2).data.length).toBe(2001 * 2001);
   });
-  it('stores heights to the centimetre', () => {
+  it('stores heights in 2 cm steps, up to about 655 m either way', () => {
     const f = new HeightField(8, 2);
     f.setHeight(1, 1, 12.3456);
-    expect(f.get(1, 1)).toBeCloseTo(12.35, 6);
+    expect(f.get(1, 1)).toBeCloseTo(12.34, 6);
+    f.setHeight(2, 2, 600);
+    f.setHeight(3, 3, -600);
+    expect(f.get(2, 2)).toBe(600);
+    expect(f.get(3, 3)).toBe(-600);
+    expect(f.minMax()).toEqual({ min: -600, max: 600 });
   });
   it('matches grid points and interpolates between them', () => {
     const f = ramp();
