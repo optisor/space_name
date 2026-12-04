@@ -5,11 +5,12 @@ import type { Landform } from '../landforms/types';
 import { valueNoise3 } from '../world/noise';
 import { srgbToLinear } from './colour';
 import type { RockStyle } from './presets';
-import { curveVertex, type WorldUniforms } from './terrainMaterial';
+import { createCurveDepthMaterial, curveVertex, type WorldUniforms } from './terrainMaterial';
 
 export interface RockSite { material: number; slope: number; height: number }
 export type SiteFn = (x: number, z: number) => RockSite;
-export const ROCK_STRIDE = 7;
+/** Floats per rock: [x, y, z, diameter, yaw, tilt, shade, shape]. Shape is an integer 0 to 3. */
+export const ROCK_STRIDE = 8;
 
 const SIZE_EXP = 2.6;
 
@@ -54,20 +55,27 @@ export function scatterRocks(seed: number, x0: number, z0: number, size: number,
   const tries = Math.ceil(size * size * perM2 * 1.5);
   const out: number[] = [];
   for (let t = 0; t < tries; t++) {
-    const x = x0 + r() * size, z = z0 + r() * size, u = r(), a = r(), b = r(), c = r(), keep = r();
+    // Every random value is drawn on every try, before the keep test, so the result is deterministic.
+    const x = x0 + r() * size, z = z0 + r() * size, u = r(), a = r(), b = r(), c = r(), keep = r(), shadeR = r(), shapeR = r();
     const s = site(x, z);
     const dens = densityAt(style, s, style.rim ? rimStrength(landforms, x, z) : 0, style.chaos ? chaosStrength(landforms, x, z) : 0);
     if (keep >= (dens * ALL_PER_1M) / 10000 / (perM2 * 1.5)) continue;
     const d = Math.min(style.maxSize, minSize * Math.pow(1 - u, -1 / SIZE_EXP));
-    out.push(x, s.height - d * 0.5 * (0.15 + 0.3 * a), z, d, b * Math.PI * 2, c, 0.75 + 0.5 * a);
+    // Nominal height H = d / 2. The buried fraction f is 15 to 45%, so the centre sits at H × (0.5 − f) above the ground.
+    const H = 0.5 * d;
+    const f = 0.15 + 0.3 * a;
+    out.push(x, s.height + H * (0.5 - f), z, d, b * Math.PI * 2, c, 0.75 + 0.5 * shadeR, Math.min(3, Math.floor(shapeR * 4)));
   }
   return Float32Array.from(out);
 }
 
-/** Four irregular low-poly rock shapes with axis ratios near 1 : 0.7 : 0.5. */
+/**
+ * Eight irregular low-poly rock shapes. Indices 0–3 are the four shapes at icosahedron detail 1;
+ * indices 4–7 are the same four shapes at detail 0 (20 triangles), used for rocks under 1 m.
+ */
 export function rockGeometries(seed: number, round: boolean): THREE.BufferGeometry[] {
-  return [0, 1, 2, 3].map((n) => {
-    const g = new THREE.IcosahedronGeometry(1, 1);
+  const shape = (n: number, detail: number) => {
+    const g = new THREE.IcosahedronGeometry(1, detail);
     const p = g.attributes.position;
     const rr = mulberry32(seed * 31 + n + 1);
     const ax = [1, 0.62 + 0.25 * rr(), 0.42 + 0.2 * rr()];
@@ -79,24 +87,57 @@ export function rockGeometries(seed: number, round: boolean): THREE.BufferGeomet
     // PolyhedronGeometry is already non-indexed, so the normals are per face (flat shading).
     g.computeVertexNormals();
     return g;
-  });
+  };
+  return [1, 0].flatMap((detail) => [0, 1, 2, 3].map((n) => shape(n, detail)));
 }
 
-export function buildRockMeshes(rocks: Float32Array, geos: THREE.BufferGeometry[], style: RockStyle, world: WorldUniforms): THREE.InstancedMesh[] {
-  const n = rocks.length / ROCK_STRIDE;
-  const groups: number[][] = geos.map(() => []);
-  for (let i = 0; i < n; i++) groups[Math.floor(rocks[i * ROCK_STRIDE + 5] * 997) % geos.length].push(i);
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, flatShading: true });
-  mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uCurve: world.uCurve });
+/**
+ * Shared rock assets for one world: geometries, one material, the optional shadow depth material and the base colour.
+ * Make one kit per planet. Callers dispose a chunk's meshes with mesh.dispose(), which frees only instance buffers;
+ * dispose() here frees the geometries and materials, and is called when the planet changes.
+ */
+export interface RockKit {
+  geos: THREE.BufferGeometry[];
+  material: THREE.MeshStandardMaterial;
+  /** Shadow depth material for curved worlds; null on flat ones. */
+  depth: THREE.MeshDepthMaterial | null;
+  base: THREE.Color;
+  dispose(): void;
+}
+
+export function createRockKit(seed: number, style: RockStyle, world: WorldUniforms): RockKit {
+  const geos = rockGeometries(seed, style.round);
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, flatShading: true });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uCurve: world.uCurve, uEye: world.uEye });
     shader.vertexShader = curveVertex(shader.vertexShader);
   };
-  mat.customProgramCacheKey = () => 'rock-look-1';
+  material.customProgramCacheKey = () => 'rock-look-2';
+  const depth = world.uCurve.value > 0 ? createCurveDepthMaterial(world) : null;
   const base = new THREE.Color().setRGB(...srgbToLinear(style.colour), THREE.LinearSRGBColorSpace);
+  return {
+    geos, material, depth, base,
+    dispose() {
+      for (const g of geos) g.dispose();
+      material.dispose();
+      depth?.dispose();
+    },
+  };
+}
+
+/** Instanced meshes for the rocks, sharing the kit's geometries and material. Rocks under 1 m use the detail-0 shapes. */
+export function buildRockMeshes(rocks: Float32Array, kit: RockKit): THREE.InstancedMesh[] {
+  const n = rocks.length / ROCK_STRIDE;
+  const groups: number[][] = kit.geos.map(() => []);
+  for (let i = 0; i < n; i++) {
+    const o = i * ROCK_STRIDE;
+    const small = rocks[o + 3] < 1 ? 4 : 0;
+    groups[small + rocks[o + 7]].push(i);
+  }
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), at = new THREE.Vector3(), c = new THREE.Color();
   return groups.flatMap((ids, gi) => {
     if (!ids.length) return [];
-    const mesh = new THREE.InstancedMesh(geos[gi], mat, ids.length);
+    const mesh = new THREE.InstancedMesh(kit.geos[gi], kit.material, ids.length);
     ids.forEach((i, slot) => {
       const o = i * ROCK_STRIDE, tilt = rocks[o + 5] - 0.5;
       e.set(tilt * 0.5, rocks[o + 4], tilt * 0.4);
@@ -104,9 +145,10 @@ export function buildRockMeshes(rocks: Float32Array, geos: THREE.BufferGeometry[
       sc.setScalar(rocks[o + 3] / 2);
       at.set(rocks[o], rocks[o + 1], rocks[o + 2]);
       mesh.setMatrixAt(slot, m4.compose(at, q, sc));
-      mesh.setColorAt(slot, c.copy(base).multiplyScalar(rocks[o + 6]));
+      mesh.setColorAt(slot, c.copy(kit.base).multiplyScalar(rocks[o + 6]));
     });
     mesh.castShadow = mesh.receiveShadow = true;
+    if (kit.depth) mesh.customDepthMaterial = kit.depth;
     return [mesh];
   });
 }

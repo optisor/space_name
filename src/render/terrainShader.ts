@@ -3,15 +3,28 @@
 export const VERTEX_HEAD = /* glsl */ `
 attribute vec4 aW0; attribute vec4 aW1; attribute vec3 aUnder;
 varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec3 vUnder;
-uniform float uCurve;`;
+uniform float uCurve; uniform vec3 uEye;`;
 
-/** Horizon drop for small bodies; also used by the rock material. */
+/** Horizon drop for the terrain, applied at begin_vertex (before instancing) and measured from the main camera. */
 export const CURVE = /* glsl */ `
 if (uCurve > 0.0) {
   vec4 wp = modelMatrix * vec4(transformed, 1.0);
-  vec2 d = wp.xz - cameraPosition.xz;
+  vec2 d = wp.xz - uEye.xz;
   transformed.y -= dot(d, d) / (2.0 * uCurve);
 }`;
+
+/** Full replacement for #include <project_vertex>: drops each instance from its own position, measured from the main camera. */
+export const PROJECT_CURVED = /* glsl */ `
+vec4 mvPosition = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+	mvPosition = instanceMatrix * mvPosition;
+#endif
+if ( uCurve > 0.0 ) {
+	vec2 cd = ( modelMatrix * mvPosition ).xz - uEye.xz;
+	mvPosition.y -= dot( cd, cd ) / ( 2.0 * uCurve );
+}
+mvPosition = modelViewMatrix * mvPosition;
+gl_Position = projectionMatrix * mvPosition;`;
 
 export const VERTEX_BODY = /* glsl */ `
 vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vW0 = aW0; vW1 = aW1; vUnder = aUnder;`;

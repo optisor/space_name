@@ -3,13 +3,15 @@ import type { PlanetTypeId } from '../data/planetTypes';
 import { MAX_SLOTS } from './chunkGeometry';
 import { srgbToLinear } from './colour';
 import { lookOf, type WorldLook } from './presets';
-import { CURVE, FRAGMENT_COLOUR, FRAGMENT_HEAD, FRAGMENT_NORMAL, VERTEX_BODY, VERTEX_HEAD } from './terrainShader';
+import { CURVE, FRAGMENT_COLOUR, FRAGMENT_HEAD, FRAGMENT_NORMAL, PROJECT_CURVED, VERTEX_BODY, VERTEX_HEAD } from './terrainShader';
 
 export interface WorldUniforms {
   uTiny: { value: number };
   uBump: { value: number };
   uWind: { value: THREE.Vector2 };
   uCurve: { value: number };
+  /** Main camera position; the viewer updates it every frame. */
+  uEye: { value: THREE.Vector3 };
 }
 
 export function createWorldUniforms(look: WorldLook): WorldUniforms {
@@ -18,6 +20,7 @@ export function createWorldUniforms(look: WorldLook): WorldUniforms {
     uBump: { value: look.bump },
     uWind: { value: new THREE.Vector2(...look.wind).normalize() },
     uCurve: { value: look.atmosphere.curveRadius },
+    uEye: { value: new THREE.Vector3() },
   };
 }
 
@@ -28,9 +31,26 @@ function put(src: string, at: string, add: string): string {
   return src.replace(at, `${at}\n${add}`);
 }
 
-/** Vertex shader text with the horizon drop added after begin_vertex; used by rocks too. */
+/**
+ * Vertex shader text with the horizon drop applied at project_vertex, so each instance drops from its own position.
+ * For rocks and depth materials. The terrain does not use this; it drops at begin_vertex instead (see CURVE).
+ */
 export function curveVertex(vertexShader: string): string {
-  return put(put(vertexShader, '#include <common>', 'uniform float uCurve;'), '#include <begin_vertex>', CURVE);
+  const withUniforms = put(vertexShader, '#include <common>', 'uniform float uCurve;\nuniform vec3 uEye;');
+  const at = '#include <project_vertex>';
+  if (!withUniforms.includes(at)) throw new Error(`Terrain shader injection point missing: ${at}`);
+  return withUniforms.replace(at, () => PROJECT_CURVED);
+}
+
+/** Depth material for shadow maps of curved worlds. Terrain and instanced rocks both use it. */
+export function createCurveDepthMaterial(world: WorldUniforms): THREE.MeshDepthMaterial {
+  const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uCurve: world.uCurve, uEye: world.uEye });
+    shader.vertexShader = curveVertex(shader.vertexShader);
+  };
+  mat.customProgramCacheKey = () => 'curve-depth-1';
+  return mat;
 }
 
 export function injectTerrain(shader: Shader, uniforms: Record<string, THREE.IUniform>): void {
