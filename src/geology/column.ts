@@ -37,6 +37,8 @@ export interface ColumnContext {
   talus: number;
   /** Height above which cells lie in a breccia lens under a crater floor; Infinity for none. */
   rubbleBottom: number;
+  /** Top of the breccia lens: the crater floor, lifted with any later raised ground. */
+  rubbleTop: number;
   /** Built landforms here, top first, each holding its own band of material; `bandCount` of them are in use. */
   bands: Band[];
   bandCount: number;
@@ -95,7 +97,7 @@ export interface CellInfo {
 
 export function newColumn(g: GeologyMeta): ColumnContext {
   return {
-    x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, talus: 0, rubbleBottom: Infinity, bands: [], bandCount: 0, hooks: [], hookCount: 0, fold: 0, bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
+    x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, talus: 0, rubbleBottom: Infinity, rubbleTop: -Infinity, bands: [], bandCount: 0, hooks: [], hookCount: 0, fold: 0, bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
     channel: false, tube: false, horizon: 0, capOk: new Array<boolean>(g.stack.length).fill(false),
   };
 }
@@ -115,6 +117,7 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
   c.hookCount = 0;
   c.talus = talus;
   c.rubbleBottom = Infinity;
+  c.rubbleTop = -Infinity;
   // Replays the landforms' height changes here, the way applyLandforms does, to stack the built ones' bands:
   // each built landform adds its own height in its material, and anything that lowers the ground wears bands
   // away from the top. Thicknesses are kept bottom first in `thick` while the stack is built.
@@ -142,11 +145,19 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
     const next = m.height(l, x, z, h), dh = (next - h) * ks;
     h = next;
     hs += dh;
+    const f = dh > 0 && m.fill ? m.fill(l, x, z) : 0;
+    // Raised ground with no fill lifts an earlier lens with the layers.
+    if (dh > 0 && !f && c.rubbleBottom !== Infinity) {
+      c.rubbleBottom += dh;
+      c.rubbleTop += dh;
+    }
     if (m.rubble) {
       const r = m.rubble(l, x, z) * ks;
-      if (r > 0) c.rubbleBottom = Math.min(c.rubbleBottom, hs - r);
+      if (r > 0) {
+        c.rubbleBottom = Math.min(c.rubbleBottom, hs - r);
+        c.rubbleTop = Math.max(c.rubbleTop, hs);
+      }
     }
-    const f = dh > 0 && m.fill ? m.fill(l, x, z) : 0;
     if (f) {
       const b = c.bands[n] ?? (c.bands[n] = { landform: l, fill: 0, top: 0, bottom: 0 });
       b.landform = l;
@@ -236,7 +247,7 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   }
 
   // Breccia lenses under the floors of surface craters.
-  if (y > c.rubbleBottom) {
+  if (y > c.rubbleBottom && y <= c.rubbleTop) {
     mat = BRECCIA;
     layer = RUBBLE_LAYER;
   }

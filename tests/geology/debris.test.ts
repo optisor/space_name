@@ -27,10 +27,21 @@ const testMound: LandformModule = {
   inside: (l, x, z) => q(l, x, z) < 1,
 };
 
+/** Ground raised `size` with no fill of its own, lifting the layers under it. */
+const testLift: LandformModule = {
+  id: 'testLift' as LandformId, name: 'Test lift', kind: 'built',
+  place: () => [],
+  height: (l, x, z, h) => (q(l, x, z) < 1 ? h + l.size * (1 - q(l, x, z) ** 2) : h),
+  uplift: (l, x, z) => (q(l, x, z) < 1 ? l.size * (1 - q(l, x, z) ** 2) : 0),
+  inside: (l, x, z) => q(l, x, z) < 1,
+};
+
 registerLandform(testBowl);
+registerLandform(testLift);
 registerLandform(testMound);
 afterAll(() => {
   unregisterLandform('testBowl');
+  unregisterLandform('testLift');
   unregisterLandform('testMound');
 });
 
@@ -108,5 +119,17 @@ describe('breccia lenses', () => {
     const { g, heights, c } = world([one('testBowl', 512, 512, 150, 20), one('testMound', 512, 512, 60, 12)]);
     prepareColumn(g, heights, 512, 512, c);
     expect(c.rubbleBottom).toBeCloseTo(c.surface - 12 - 30, 1);
+  });
+
+  it('move up with ground a later landform raises, instead of filling it', () => {
+    const { g, heights, c, info } = world([one('testBowl', 512, 512, 150, 20), one('testLift', 512, 512, 60, 20)]);
+    prepareColumn(g, heights, 512, 512, c);
+    // The 30 m lens rides up with the 20 m of new ground, so it stays 30 m thick and ends at the surface.
+    expect(c.rubbleTop).toBeCloseTo(c.surface, 1);
+    expect(c.rubbleBottom).toBeCloseTo(c.surface - 30, 1);
+    evalCell(g, c, c.surface - 40, info);
+    expect(info.layer).not.toBe(RUBBLE_LAYER);
+    evalCell(g, c, c.surface - 15, info);
+    expect(info.layer).toBe(RUBBLE_LAYER);
   });
 });
