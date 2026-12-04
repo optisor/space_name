@@ -9,7 +9,7 @@ import {
 } from '../../src/viewer/geoRender';
 import { commoditiesOf } from '../../src/viewer/model';
 
-const p = generatePlanet(7, 'giant', { grid: { size: 512, spacing: 8 }, depth: 60, generatedAt: '2026-12-04T12:00:00.000Z' });
+const p = generatePlanet(7, 'moon', { grid: { size: 512, spacing: 8 }, depth: 60, generatedAt: '2026-12-04T12:00:00.000Z' });
 await p.volume.loadAll();
 const g = p.meta.geology.grid;
 const colors: OrePalette = commoditiesOf(p);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ColumnContext } from '../../src/geology/column';
-import { ORE_SOURCE, newCellInfo } from '../../src/geology/column';
+import { SPIRE_DEPOSIT, newCellInfo } from '../../src/geology/column';
 import { ALTERED, BASALT, LIMESTONE, SALT, SHALE, VOID, oreSlot, packOre } from '../../src/geology/materials';
 import { saltDome, sinkholes, spires, vents } from '../../src/landforms/anchored';
 import { evalCell, newColumn, prepareColumn } from '../../src/geology/column';
@@ -34,12 +34,12 @@ describe('crystal spires', () => {
     const band = { landform: l, fill: BASALT, top: peak.h, bottom: 0 };
     spires.cell!(l, peak.x, 5, peak.z, col(0, peak.h), out, band);
     expect(oreSlot(out.ore)).toBe(3);
-    expect(out.oreSource).toBe(ORE_SOURCE.spire);
+    expect(out.deposit).toBe(SPIRE_DEPOSIT);
     // Nothing below the spire's own band, nor where it has none.
     const below = newCellInfo();
     spires.cell!(l, peak.x, -1, peak.z, col(0, peak.h), below, band);
     spires.cell!(l, peak.x, 5, peak.z, col(0, peak.h), below, null);
-    expect(below.oreSource).toBe(ORE_SOURCE.none);
+    expect(below.deposit).toBe(-1);
   });
 
   it('are absent without rare ore near the surface', () => {

@@ -9,19 +9,21 @@ import { bowlDepth } from './craters';
 import { intrusionAt, intrusionMaterial, newIntrusionColumn, newIntrusionHit, prepareIntrusions, type IntrusionColumn } from './intrusions';
 import {
   AIR, ALTERED, BASALT, BRECCIA, BRINE, FLAG_ALTERED, FLAG_FRACTURED, FLAG_PRESSURE, FLAG_WEATHERED, GAS, ICE, ICY_ROCK,
-  LIMESTONE, METHANE_ICE, REGOLITH, TALUS, VOID, WATER, material, packOre,
+  LIMESTONE, REGOLITH, TALUS, VOID, WATER, material,
 } from './materials';
-import { LEGACY_ORE, slotOf, type GeologyMeta } from './model';
+import type { GeologyMeta } from './model';
 import type { WaterHistory } from './params';
 import { columnBoundaries, layerAt } from './stack';
 import { domeLevel, foldAt, nearestFault, newFaultColumn, prepareFaults, restoredY, type FaultColumn } from './structure';
+import { systemModule, type SystemModule } from './systems';
+import { SCRATCH } from './systems/helpers';
 
 const G = T.geology;
 /** Degrees of slope at which regolith has all slid off. */
 const STEEP = 45;
 
-import { BRECCIA_LAYER, BUILT_LAYER, CAVE, INTRUSION_LAYER, ORE_SOURCE, RUBBLE_LAYER } from './codes';
-export { BRECCIA_LAYER, BUILT_LAYER, CAVE, INTRUSION_LAYER, ORE_SOURCE, RUBBLE_LAYER };
+import { BRECCIA_LAYER, BUILT_LAYER, CAVE, COVER, INTRUSION_LAYER, RUBBLE_LAYER, SPIRE_DEPOSIT } from './codes';
+export { BRECCIA_LAYER, BUILT_LAYER, CAVE, COVER, INTRUSION_LAYER, RUBBLE_LAYER, SPIRE_DEPOSIT };
 
 /** Values that depend only on (x, z), worked out once per column. */
 export interface ColumnContext {
@@ -58,12 +60,21 @@ export interface ColumnContext {
   channel: boolean;
   /** A lava tube runs here, inside any basalt flow. */
   tube: boolean;
-  /** Noise deciding how rich the ore horizon is here. */
-  horizon: number;
   /** capOk[i]: layer i is porous with a cap rock at least two cells thick directly above it here. */
   capOk: boolean[];
-  /** Until Task 5: the palette slots of the type's old common, uncommon and rare ore. */
-  legacy: number[];
+  /** Ground slope here, degrees. */
+  slope: number;
+  /** How fresh the youngest crater ejecta here is: 0 none or worn out, 1 a fresh crater floor (project 2 crater ages). */
+  fresh: number;
+  /** Deposits that reach this column, by id, in age order; `depCount` of them are in use. */
+  deps: Int32Array;
+  depCount: number;
+  /** Per-deposit numbers for this column, indexed by deposit id. */
+  scratch: Float64Array[];
+  /** Each deposit's system module, indexed by deposit id: looked up once, not per cell. */
+  mods: SystemModule[];
+  /** Per deposit id: the depth below the surface at and below which it writes nothing in this column. */
+  floor: Float64Array;
 }
 
 /**
@@ -95,7 +106,14 @@ export interface CellInfo {
   /** Restored height. */
   yr: number;
   cave: number;
-  oreSource: number;
+  /** Deposit that wrote the ore or halo, −1 for none, SPIRE_DEPOSIT inside a crystal spire. */
+  deposit: number;
+  /** Zone code within that deposit's system, index + 1 of its zones; 0 for none. */
+  zone: number;
+  /** Metres below the surface. */
+  depth: number;
+  /** What covers the cell: COVER.rock, regolith, built (bands and talus) or rubble (the breccia lens). */
+  cover: number;
   faultDist: number;
   intrusionDist: number;
   /** Index of the nearest intrusion, −1 for none. */
@@ -105,13 +123,14 @@ export interface CellInfo {
 export function newColumn(g: GeologyMeta): ColumnContext {
   return {
     x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, talus: 0, rubbleBottom: Infinity, rubbleTop: -Infinity, bands: [], bandCount: 0, hooks: [], hookCount: 0, fold: 0, faults: newFaultColumn(g.faults.length), intr: newIntrusionColumn(g.intrusions.length), bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
-    channel: false, tube: false, horizon: 0, capOk: new Array<boolean>(g.stack.length).fill(false),
-    legacy: LEGACY_ORE[g.typeId].map((id) => slotOf(g, id)),
+    channel: false, tube: false, capOk: new Array<boolean>(g.stack.length).fill(false),
+    slope: 0, fresh: 0, deps: new Int32Array(g.deposits.length), depCount: 0, scratch: g.deposits.map(() => new Float64Array(SCRATCH)),
+    mods: g.deposits.map((d) => systemModule(d.kind)), floor: new Float64Array(g.deposits.length),
   };
 }
 
 export const newCellInfo = (): CellInfo => ({
-  material: AIR, ore: 0, flags: 0, host: AIR, layer: -1, yr: 0, cave: 0, oreSource: 0, faultDist: Infinity, intrusionDist: Infinity, intrusion: -1,
+  material: AIR, ore: 0, flags: 0, host: AIR, layer: -1, yr: 0, cave: 0, deposit: -1, zone: 0, depth: 0, cover: 0, faultDist: Infinity, intrusionDist: Infinity, intrusion: -1,
 });
 
 export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z: number, c: ColumnContext, talus = 0): void {
@@ -126,6 +145,7 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
   c.talus = talus;
   c.rubbleBottom = Infinity;
   c.rubbleTop = -Infinity;
+  c.fresh = 0;
   // Replays the landforms' height changes here, the way applyLandforms does, to stack the built ones' bands:
   // each built landform adds its own height in its material, and anything that lowers the ground wears bands
   // away from the top. Thicknesses are kept bottom first in `thick` while the stack is built.
@@ -150,6 +170,11 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
       c.hookCount++;
     }
     if (Math.abs(x - l.x) > l.radius || Math.abs(z - l.z) > l.radius) continue;
+    // Fresh ejecta: a crater's age fades it; a glassed crater is the freshest kind and has no age, so counts as 0 (P36).
+    if ((l.id === 'crater' && l.data.length >= 3) || l.id === 'glassCrater') {
+      const q = Math.hypot(x - l.x, z - l.z) / l.data[0];
+      if (q < 2) c.fresh = Math.max(c.fresh, (l.id === 'crater' ? 1 - l.data[2] : 1) * (q < 1 ? 1 : 2 - q));
+    }
     const next = m.height(l, x, z, h), dh = (next - h) * ks;
     h = next;
     hs += dh;
@@ -201,11 +226,11 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
   prepareIntrusions(g.intrusions, x, z, c.intr);
   columnBoundaries(g.stack, g.datum, x, z, c.bounds);
   c.regolith = (1 + p.age * 0.8 + p.impacts * 4) * (0.6 + 0.8 * fbm2(x / 300, z / 300, g.seed + 401, 3));
-  c.regolith *= Math.max(0, 1 - heights.slopeDeg(x, z) / STEEP);
+  c.slope = heights.slopeDeg(x, z);
+  c.regolith *= Math.max(0, 1 - c.slope / STEEP);
   c.bowl = bowlDepth(g.craters, x, z);
   c.channel = p.water === 'ancient' && Math.abs(fbm2(x / 500, z / 500, g.seed + 501, 4) - 0.5) < 0.012;
   c.tube = Math.abs(fbm2(x / 250, z / 250, g.seed + 701, 3) - 0.5) < 0.01;
-  c.horizon = fbm2(x / 120, z / 120, g.seed + 601, 3);
   for (let i = 0; i < g.stack.length; i++) {
     let ok = false;
     if (i >= 1 && material(g.stack[i].material).porous && material(g.stack[i - 1].material).cap) {
@@ -214,6 +239,17 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
       ok = capTop - top >= 2 * G.cell && top - c.bounds[i] > 0;
     }
     c.capOk[i] = ok;
+  }
+  // Deposits that reach this column, in age order, with their per-column numbers. The reach test is the cheap
+  // rejection before any noise; a module's column step may reject the column too (it returns false).
+  c.depCount = 0;
+  for (const d of g.deposits) {
+    if (d.reach > 0 && (x - d.x) ** 2 + (z - d.z) ** 2 > d.reach * d.reach) continue;
+    const m = c.mods[d.id];
+    const r = m.column ? m.column(d, g, c, c.scratch[d.id]) : undefined;
+    if (r === false) continue;
+    c.floor[d.id] = r === undefined ? Infinity : r;
+    c.deps[c.depCount++] = d.id;
   }
 }
 
@@ -233,7 +269,10 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   out.layer = -1;
   out.yr = y;
   out.cave = CAVE.none;
-  out.oreSource = ORE_SOURCE.none;
+  out.deposit = -1;
+  out.zone = 0;
+  out.depth = 0;
+  out.cover = COVER.rock;
   out.faultDist = Infinity;
   out.intrusionDist = Infinity;
   out.intrusion = -1;
@@ -257,8 +296,9 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
     layer = BRECCIA_LAYER;
   }
 
-  // Breccia lenses under the floors of surface craters.
-  if (y > c.rubbleBottom && y <= c.rubbleTop) {
+  // Breccia lenses under the floors of surface craters. The flag outlives an intrusion found later (P36).
+  const rubble = y > c.rubbleBottom && y <= c.rubbleTop;
+  if (rubble) {
     mat = BRECCIA;
     layer = RUBBLE_LAYER;
   }
@@ -303,64 +343,19 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   out.host = mat;
   out.layer = layer;
 
-  // Ore, where real ore forms.
-  let ore = 0, source: number = ORE_SOURCE.none;
-  if (!inRegolith && !built && layer !== RUBBLE_LAYER) {
-    const basementTop = g.stack.length ? c.bounds[g.stack.length - 1] : g.datum;
-    if (layer === g.oreLayer && (layer >= 0 || yr > basementTop - G.basementOreBand)) {
-      const grade = (c.horizon - 0.55) * 60 + (valueNoise3(x / 12, y / 6, z / 12, g.seed + 611) - 0.5) * 12;
-      if (grade >= 1) {
-        ore = packOre(c.legacy[0], grade);
-        source = ORE_SOURCE.horizon;
-      }
-    }
-    if (c.channel && d < c.regolith + 12) {
-      ore = packOre(c.legacy[0], 6 + 8 * valueNoise3(x / 8, y / 8, z / 8, g.seed + 801));
-      source = ORE_SOURCE.placer;
-    }
-    if (mat === METHANE_ICE) {
-      const v = valueNoise3(x / 20, y / 10, z / 20, g.seed + 1701);
-      if (v > 0.6) {
-        ore = packOre(c.legacy[1], (v - 0.6) * 40);
-        source = ORE_SOURCE.methane;
-      }
-    }
-    if (fault.index >= 0 && fault.dist < G.veinHalfWidth && d > 8) {
-      const v = valueNoise3(x / 30, y / 30, z / 30, g.seed + 901 + fault.index * 7);
-      if (v > 0.55) {
-        ore = packOre(c.legacy[1], (v - 0.55) * 60);
-        source = ORE_SOURCE.faultVein;
-      }
-    }
-    if (hit.inside < 0 && hit.nearest >= 0 && hit.dist < 40 && g.intrusions[hit.nearest].kind === 'pluton') {
-      const v = Math.abs(valueNoise3(x / 25, y / 25, z / 25, g.seed + 1001) - 0.5);
-      if (v < 0.03) {
-        ore = packOre(c.legacy[1], 4 + (0.03 - v) * 300);
-        source = ORE_SOURCE.intrusionVein;
-      }
-    }
-    if (mat === ALTERED && hit.dist < G.skarn) {
-      ore = packOre(c.legacy[2], 6 + 9 * valueNoise3(x / 10, y / 10, z / 10, g.seed + 1101));
-      source = ORE_SOURCE.skarn;
-    }
-    if (hit.inside >= 0) {
-      const it = g.intrusions[hit.inside];
-      if (it.kind === 'pluton' && it.suite === 'mafic' && y - (it.y - it.ry) < 0.3 * it.ry) {
-        const v = valueNoise3(x / 15, y / 15, z / 15, g.seed + 1201);
-        if (v > 0.45) {
-          ore = packOre(c.legacy[2], (v - 0.45) * 30);
-          source = ORE_SOURCE.denseMetal;
-        }
-      }
-    }
-    if (layer === BRECCIA_LAYER && d > c.bowl * 0.6) {
-      const v = valueNoise3(x / 10, y / 10, z / 10, g.seed + 1301);
-      if (v > 0.5) {
-        ore = packOre(c.legacy[2], (v - 0.5) * 30);
-        source = ORE_SOURCE.impact;
-      }
-    }
+  // Deposit systems: halos and ore, oldest first, so younger systems overprint.
+  out.material = mat;
+  out.ore = 0;
+  out.deposit = -1;
+  out.zone = 0;
+  out.depth = d;
+  out.cover = built ? COVER.built : inRegolith ? COVER.regolith : rubble ? COVER.rubble : COVER.rock;
+  for (let k = 0; k < c.depCount; k++) {
+    const id = c.deps[k];
+    if (d < c.floor[id]) c.mods[id].cell(g.deposits[id], g, c, y, out, c.scratch[id]);
   }
+  mat = out.material;
+  let ore = out.ore;
 
   // Caves.
   let cave: number = CAVE.none;
@@ -379,7 +374,8 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   if (cave !== CAVE.none) {
     mat = VOID;
     ore = 0;
-    source = ORE_SOURCE.none;
+    out.deposit = -1;
+    out.zone = 0;
   }
 
   // Fluids.
@@ -394,8 +390,11 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
     else if (y < g.waterTable) mat = liquid(p.water, d);
   }
   if (material(mat).fluid) {
-    ore = 0;
-    source = ORE_SOURCE.none;
+    if (ore) {
+      ore = 0;
+      out.deposit = -1;
+      out.zone = 0;
+    }
     if (d > G.highPressureDepth) flags |= FLAG_PRESSURE;
   }
 
@@ -403,7 +402,6 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   out.ore = ore;
   out.flags = flags;
   out.cave = cave;
-  out.oreSource = source;
   for (let i = 0; i < c.hookCount; i++) {
     const k = c.hooks[i];
     k.module.cell!(k.landform, x, y, z, c, out, k.band);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLANET_TYPES } from '../../src/data/planetTypes';
-import { BUILT_LAYER, ORE_SOURCE, evalCell, newCellInfo, newColumn, prepareColumn } from '../../src/geology/column';
+import { BUILT_LAYER, SPIRE_DEPOSIT, evalCell, newCellInfo, newColumn, prepareColumn } from '../../src/geology/column';
 import { ALTERED, BASALT, INTRUSION, LIMESTONE, SAND, VOID } from '../../src/geology/materials';
 import { buildGeology } from '../../src/geology/model';
 import { landformModule } from '../../src/landforms';
@@ -53,12 +53,12 @@ describe('built landform bands', () => {
 
     evalCell(g, c, c.surface - p.h / 2, info);
     expect(info.material).toBe(LIMESTONE);
-    expect(info.oreSource).toBe(ORE_SOURCE.spire);
+    expect(info.deposit).toBe(SPIRE_DEPOSIT);
 
     let spireOre = 0, basalt = 0;
     for (let y = c.bands[0].bottom - 0.5; y > c.bands[1].bottom; y -= 4) {
       evalCell(g, c, y, info);
-      if (info.oreSource === ORE_SOURCE.spire) spireOre++;
+      if (info.deposit === SPIRE_DEPOSIT) spireOre++;
       if (info.material === BASALT && info.layer === BUILT_LAYER) basalt++;
     }
     expect(spireOre).toBe(0);

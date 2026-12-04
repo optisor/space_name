@@ -95,7 +95,8 @@ export const ORE_SLOTS = 15;
 /** Ore byte: top 4 bits the planet's commodity slot (1 to 15, 0 none), low 4 bits the grade, 1 to 15. */
 export function packOre(slot: number, grade: number): number {
   if (slot <= 0) return 0;
-  return (Math.min(ORE_SLOTS, slot) << 4) | Math.max(1, Math.min(15, Math.round(grade)));
+  if (slot > ORE_SLOTS) throw new Error(`Ore slot ${slot} past the palette's ${ORE_SLOTS}`);
+  return (slot << 4) | Math.max(1, Math.min(15, Math.round(grade)));
 }
 export const oreSlot = (b: number) => b >> 4;
 export const oreGrade = (b: number) => b & 15;

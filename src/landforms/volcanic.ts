@@ -1,4 +1,4 @@
-import { INTRUSION_LAYER, ORE_SOURCE } from '../geology/codes';
+import { INTRUSION_LAYER } from '../geology/codes';
 import type { Pluton } from '../geology/intrusions';
 import { BASALT, INTRUSION } from '../geology/materials';
 import { cells, dist, edge, landform, pathDistance, seedFrom, sstep, type CellHit, type PathHit } from './shape';
@@ -49,7 +49,8 @@ export const volcano: LandformModule = {
       out.host = INTRUSION;
       out.layer = INTRUSION_LAYER;
       out.ore = 0;
-      out.oreSource = ORE_SOURCE.none;
+      out.deposit = -1;
+      out.zone = 0;
     }
   },
   noPads: (l, x, z) => dist(l, x, z) < l.radius * 0.8,

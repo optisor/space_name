@@ -1,4 +1,4 @@
-import { ORE_SOURCE } from '../geology/codes';
+import { SPIRE_DEPOSIT } from '../geology/codes';
 import { ALTERED, LIMESTONE, SALT, VOID, oreSlot, packOre } from '../geology/materials';
 import type { AnchorPoint } from './anchors';
 import { landformModule } from './registry';
@@ -63,7 +63,8 @@ export const spires: LandformModule = {
     // Only the spire itself, never the ground or other landforms under it.
     if (band && y > band.bottom && y <= band.top) {
       out.ore = packOre(l.data[2] ?? 0, 12);
-      out.oreSource = ORE_SOURCE.spire;
+      out.deposit = SPIRE_DEPOSIT;
+      out.zone = 0;
     }
   },
   noPads: (l, x, z) => dist(l, x, z) < l.radius,

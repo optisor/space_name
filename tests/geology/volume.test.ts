@@ -11,7 +11,7 @@ import type { LandingArea } from '../../src/planetgen/landing';
 import { generateHeights } from '../../src/planetgen/terrain';
 import { firstDiff } from '../helpers';
 
-const type = PLANET_TYPES.giant;
+const type = PLANET_TYPES.moon;
 const heights = generateHeights(7, type, { size: 512, spacing: 8 });
 const g = buildGeology(7, type, heights, 60);
 const area: LandingArea = { id: 'la-0', name: 'Test', x: 256, z: 256, y: 0, radius: 6, difficulty: 0 };
