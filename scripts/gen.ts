@@ -100,7 +100,7 @@ for (let n = 0; n < count; n++) {
   console.log(`  ${g.faults.length} faults, ${kinds('pluton')} plutons, ${kinds('dike')} dikes, ${kinds('sill')} sills, ${g.craters.length} buried craters`);
   const forms = landformSummary(g.landforms);
   console.log(`  landforms: ${forms.length ? forms.map((f) => countLabel(f.id, f.count)).join(', ') : 'none'}${forms.length ? ` (heights scaled ×${g.landformScale})` : ''}`);
-  const fresh = g.landforms.filter((l) => l.id === 'crater' && l.data[2] < 0.2).length;
+  const fresh = g.landforms.filter((l) => l.id === 'crater' && l.data[2] < 0.1).length;
   let scree = 0;
   if (made.talus) for (let j = 0; j < made.talus.length; j++) if (made.talus[j] >= 0.5) scree++;
   console.log(`  surface detail: ${fresh} fresh craters, talus on ${((scree * m.spacing ** 2) / 1e4).toFixed(1)} ha`);
