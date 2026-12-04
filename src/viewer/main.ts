@@ -9,6 +9,7 @@ import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import type { BlobInfo, BlobStore } from '../store/blobStore';
 import { HttpBlobStore } from '../store/httpBlobStore';
 import type { GenMessage } from './genWorker';
+import { KIND_COLORS, landformSummary } from './landformMap';
 import {
   bedrockMap, collectOreCells, columnLog, describeCell, oreOverview, renderDepthSlice, renderSection,
   type SectionLine, type SliceMode,
@@ -52,7 +53,7 @@ const map = new MapView(
   $<HTMLCanvasElement>('map'),
   (h) => {
     $('readout').textContent = h
-      ? `x ${h.x.toFixed(0)} m · z ${h.z.toFixed(0)} m · height ${h.height.toFixed(1)} m · slope ${h.slope.toFixed(0)}°${h.inside ? '' : ' · outside the survey area'}`
+      ? `x ${h.x.toFixed(0)} m · z ${h.z.toFixed(0)} m · height ${h.height.toFixed(1)} m · slope ${h.slope.toFixed(0)}°${h.landform ? ` · ${h.landform}` : ''}${h.inside ? '' : ' · outside the survey area'}`
       : tab === 'section' ? 'Click two points to draw a section line' : 'Move over the map';
     if (tab === 'slice') cursorCard(h && h.inside ? [h.x, h.height - sliceDepth, h.z] : null);
   },
@@ -88,6 +89,7 @@ function cursorCard(at: [number, number, number] | null): void {
   el.hidden = !d;
   if (!d) return;
   el.innerHTML = `<b>${esc(d.rock)}</b> · ${d.depth.toFixed(0)} m deep<br>
+    ${d.landform ? `Under: ${esc(d.landform)}<br>` : ''}
     ${d.ore ? `Ore: ${esc(d.ore)}<br>` : ''}
     ${d.hazards.length ? `<span class="v-warn">${d.hazards.map(esc).join(' · ')}</span><br>` : ''}
     Drill tier ${d.hardness} · ${d.temperature} °C`;
@@ -199,6 +201,10 @@ function renderInspector(): void {
   const areas = p.meta.landingAreas
     .map((a) => row(`<span class="v-dot" style="background:${DIFFICULTY_COLORS[a.difficulty]}"></span>${esc(a.name)}`, DIFFICULTY_LABELS[a.difficulty]))
     .join('');
+  const forms = landformSummary(g.landforms);
+  const landforms = forms.length
+    ? forms.map((f) => row(`<span class="v-dot" style="background:${KIND_COLORS[f.kind]}"></span>${esc(f.name)}`, String(f.count))).join('')
+    : '<div class="v-muted">None: the surface is smooth</div>';
   el.innerHTML = `
     <div><h2>${esc(type.name)}</h2><div class="v-muted">Seed ${p.meta.seed} · generator v${p.meta.generatorVersion}</div>
       <div class="v-muted">Generated ${new Date(p.meta.generatedAt).toLocaleString()}</div></div>
@@ -217,6 +223,7 @@ function renderInspector(): void {
     <div><div class="v-label" style="margin-bottom:4px">Geology</div>
       <div class="v-muted" style="margin-bottom:4px">${gp.age.toFixed(1)} billion years · ${water} · ${g.faults.length} faults · ${g.intrusions.length} intrusions · ${g.craters.length} buried craters</div>
       ${layers}</div>
+    <div><div class="v-label" style="margin-bottom:4px">Landforms</div>${landforms}</div>
     <div><div class="v-label" style="margin-bottom:4px">Landing areas</div>${areas}</div>`;
   el.querySelector<HTMLButtonElement>('[data-3d]')?.addEventListener('click', open3d);
   el.querySelector<HTMLButtonElement>('[data-section]')?.addEventListener('click', () => {
@@ -457,7 +464,7 @@ $('close-3d').onclick = () => {
   $('panel-3d').hidden = true;
 };
 $<HTMLInputElement>('xray').onchange = (e) => view3d.setGhost((e.target as HTMLInputElement).checked);
-for (const [id, key] of [['layer-shading', 'shading'], ['layer-areas', 'areas'], ['layer-ore', 'ore'], ['layer-geology', 'geology'], ['layer-slope', 'slope']] as const) {
+for (const [id, key] of [['layer-shading', 'shading'], ['layer-areas', 'areas'], ['layer-ore', 'ore'], ['layer-geology', 'geology'], ['layer-slope', 'slope'], ['layer-landforms', 'landforms']] as const) {
   $<HTMLInputElement>(id).onchange = (e) => map.setLayers({ [key]: (e.target as HTMLInputElement).checked });
 }
 $<HTMLInputElement>('slice-depth').oninput = (e) => {

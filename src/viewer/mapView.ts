@@ -1,6 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import type { PlanetData } from '../planetgen/generate';
 import type { SectionLine } from './geoRender';
+import { landformNameAt, outline } from './landformMap';
 import { shadeHeights, slopeMask, type Raster } from './mapRender';
 import { DIFFICULTY_COLORS, selectionPoint, typeOf, type Selection } from './model';
 
@@ -10,6 +11,7 @@ export interface MapLayers {
   ore: boolean;
   geology: boolean;
   slope: boolean;
+  landforms: boolean;
 }
 
 export interface HoverInfo {
@@ -18,6 +20,7 @@ export interface HoverInfo {
   height: number;
   slope: number;
   inside: boolean;
+  landform: string | null;
 }
 
 export function rasterCanvas(r: Raster): HTMLCanvasElement {
@@ -33,7 +36,7 @@ export function rasterCanvas(r: Raster): HTMLCanvasElement {
  * Drag to pan, wheel to zoom, click to pick (or, in line mode, to set the ends of the section line).
  */
 export class MapView {
-  layers: MapLayers = { shading: true, areas: true, ore: true, geology: false, slope: false };
+  layers: MapLayers = { shading: true, areas: true, ore: true, geology: false, slope: false, landforms: false };
   onLine: (l: SectionLine) => void = () => {};
   private planet: PlanetData | null = null;
   private base: HTMLCanvasElement | null = null;
@@ -202,7 +205,7 @@ export class MapView {
     this.cursor = { x, z };
     if (this.lineStart) this.draw();
     const f = this.planet.heights;
-    this.onHover({ x, z, height: f.height(x, z), slope: f.slopeDeg(x, z), inside: x >= 0 && z >= 0 && x <= f.size && z <= f.size });
+    this.onHover({ x, z, height: f.height(x, z), slope: f.slopeDeg(x, z), inside: x >= 0 && z >= 0 && x <= f.size && z <= f.size, landform: landformNameAt(this.planet.meta.geology, x, z) });
   }
 
   private pick(e: PointerEvent): void {
@@ -281,6 +284,34 @@ export class MapView {
     ctx.lineWidth = dpr;
     ctx.strokeRect(sx(0), sy(0), size * this.scale, size * this.scale);
 
+    if (this.layers.landforms) {
+      ctx.font = `${11 * dpr}px Inter, sans-serif`;
+      for (const l of p.meta.geology.landforms) {
+        const o = outline(l, size);
+        ctx.strokeStyle = o.color;
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.beginPath();
+        if (o.shape === 'circle') ctx.arc(sx(o.x), sy(o.z), o.radius * this.scale, 0, Math.PI * 2);
+        else
+          for (let i = 0; i < o.points.length; i += 2) {
+            if (i === 0) ctx.moveTo(sx(o.points[i]), sy(o.points[i + 1]));
+            else ctx.lineTo(sx(o.points[i]), sy(o.points[i + 1]));
+          }
+        if (o.shape === 'path') {
+          // Translucent band as wide as the channel, then a thin centre line.
+          ctx.globalAlpha = 0.3;
+          ctx.lineWidth = Math.max(2 * dpr, o.width * 2 * this.scale);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          ctx.lineWidth = 1.5 * dpr;
+        }
+        ctx.stroke();
+        if (o.shape === 'line' || o.radius * this.scale > 14 * dpr || o.shape === 'path') {
+          ctx.fillStyle = o.color;
+          ctx.fillText(o.name, sx(o.x) + 4 * dpr, sy(o.z) - 4 * dpr);
+        }
+      }
+    }
     if (this.layers.areas) {
       ctx.font = `${12 * dpr}px Inter, sans-serif`;
       for (const a of p.meta.landingAreas) {

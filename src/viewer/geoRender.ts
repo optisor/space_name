@@ -6,6 +6,7 @@ import type { GeologyMeta } from '../geology/model';
 import { temperatureAt } from '../geology/temperature';
 import type { VolumeReader } from '../geology/volume';
 import type { HeightField } from '../planetgen/heightField';
+import { landformNameAt } from './landformMap';
 import type { Raster } from './mapRender';
 
 /** Colours of the planet's common, uncommon and rare resources. */
@@ -197,6 +198,7 @@ export interface CellDescription {
   /** °C, rounded. */
   temperature: number;
   depth: number;
+  landform: string | null;
 }
 
 /** What is at a point: rock, ore, hazards, drill tier and temperature. Null in the air or where the tile is not loaded. */
@@ -225,5 +227,6 @@ export function describeCell(
     hardness: material(m).hardness,
     temperature: Math.round(temperatureAt(g.params, depth, info.intrusionDist)),
     depth,
+    landform: landformNameAt(g, x, z),
   };
 }
