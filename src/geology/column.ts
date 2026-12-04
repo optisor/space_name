@@ -20,10 +20,8 @@ const G = T.geology;
 /** Degrees of slope at which regolith has all slid off. */
 const STEEP = 45;
 
-/** Layer codes besides stack indices (0 and up) and the basement (−1). */
-export const BRECCIA_LAYER = -2, INTRUSION_LAYER = -3, BUILT_LAYER = -4;
-export const CAVE = { none: 0, karst: 1, lavaTube: 2, faultOpening: 3, iceCave: 4 } as const;
-export const ORE_SOURCE = { none: 0, horizon: 1, placer: 2, faultVein: 3, intrusionVein: 4, skarn: 5, denseMetal: 6, impact: 7, methane: 8 } as const;
+import { BRECCIA_LAYER, BUILT_LAYER, CAVE, INTRUSION_LAYER, ORE_SOURCE } from './codes';
+export { BRECCIA_LAYER, BUILT_LAYER, CAVE, INTRUSION_LAYER, ORE_SOURCE };
 
 /** Values that depend only on (x, z), worked out once per column. */
 export interface ColumnContext {
