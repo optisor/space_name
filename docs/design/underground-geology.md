@@ -240,7 +240,7 @@ In the browser: a headless Chrome run of the viewer on real blobs, opening each 
 ## 11. Performance targets
 
 - Generation: under 30 s per planet in the command line tool.
-- Blob: 25 to 45 MB compressed.
+- Blob: about 10 to 20 MB compressed (measured 9 to 15 MB).
 - Unpacking one tile: under 30 ms.
 - Building and meshing one 32 m chunk: under 25 ms in the worker; rebuilding after a dig (reusing the chunk's sampled grid): under 10 ms.
 - Memory: under 200 MB for the planet data, tile cache and chunks together.

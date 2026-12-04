@@ -45,24 +45,40 @@ async function generateFast(s: number, typeId: PlanetTypeId | undefined) {
   const per = Math.ceil(total / workers);
   let done = 0;
   const ranges = Array.from({ length: workers }, (_, w) => [w * per, Math.min(total, (w + 1) * per)]).filter(([a, b]) => a < b);
-  const results = await Promise.all(ranges.map(([from, to]) => new Promise<{ tiles: Uint8Array[]; stats: PartialStats }>((ok, fail) => {
-    const w = new Worker(new URL('./genTiles.ts', import.meta.url), {
-      workerData: { seed: s, typeId: parts.id, from, to },
-      execArgv: ['--import', 'tsx'],
-    });
-    w.on('message', (m) => {
-      if (m.tile) process.stdout.write(`\r  building the underground: tile ${++done} of ${total}   `);
-      if (m.done) ok({ tiles: m.done.tiles.map((t: Uint8Array) => new Uint8Array(t)), stats: m.done.stats });
-    });
-    w.on('error', fail);
-  })));
-  return assemblePlanet(s, parts, results.flatMap((r) => r.tiles), finishStats(results.map((r) => r.stats)));
+  const running: Worker[] = [];
+  const stopAll = () => { for (const w of running) void w.terminate(); };
+  let results: { tiles: Uint8Array[]; stats: PartialStats[] }[];
+  try {
+    results = await Promise.all(ranges.map(([from, to]) => new Promise<{ tiles: Uint8Array[]; stats: PartialStats[] }>((ok, reject) => {
+      const w = new Worker(new URL('./genTiles.ts', import.meta.url), {
+        workerData: { seed: s, typeId: parts.id, from, to },
+        execArgv: ['--import', 'tsx'],
+      });
+      running.push(w);
+      let finished = false;
+      w.on('message', (m) => {
+        if (m.tile) process.stdout.write(`\r  building the underground: tile ${++done} of ${total}   `);
+        if (m.done) {
+          finished = true;
+          ok({ tiles: m.done.tiles.map((t: Uint8Array) => new Uint8Array(t)), stats: m.done.stats });
+        }
+      });
+      w.on('error', reject);
+      w.on('exit', (code) => {
+        if (!finished) reject(new Error(`worker for tiles ${from} to ${to - 1} exited with code ${code} before finishing`));
+      });
+    })));
+  } catch (e) {
+    stopAll();
+    throw e;
+  }
+  return assemblePlanet(s, parts, results.flatMap((r) => r.tiles), finishStats(results.flatMap((r) => r.stats)));
 }
 
 for (let n = 0; n < count; n++) {
   const s = seed ?? randomSeed();
   const t0 = performance.now();
-  const planet = await generateFast(s, type);
+  const planet = await generateFast(s, type).catch((e) => fail(`\nGeneration failed: ${e instanceof Error ? e.message : e}`));
   process.stdout.write('\r' + ' '.repeat(50) + '\r');
   const t1 = performance.now();
   const blob = await planetToBlob(planet);

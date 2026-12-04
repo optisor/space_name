@@ -105,20 +105,21 @@ export interface PartialStats {
   waterVolume: number;
 }
 
-/** Fills tiles [from, to) and counts what they hold. */
+/** Fills tiles [from, to) and counts what each holds, one entry per tile, so totals never depend on how tiles were split. */
 export function buildTiles(
   g: GeologyMeta, heights: HeightField, areas: LandingArea[], from: number, to: number, onTile?: () => void,
-): { tiles: Uint8Array[]; stats: PartialStats } {
+): { tiles: Uint8Array[]; stats: PartialStats[] } {
   const { cell, ny, yTop } = g.grid;
   const c = newColumn(g), info = newCellInfo();
   const cells = new Uint8Array(ny * 3);
-  const s: PartialStats = {
-    oreTonnes: [0, 0, 0], nearby: Object.fromEntries(areas.map((a) => [a.id, [0, 0, 0]])),
-    deepestOre: 0, caveVolume: 0, gasVolume: 0, waterVolume: 0,
-  };
   const cellVolume = cell ** 3;
   const tiles: Uint8Array[] = [];
+  const stats: PartialStats[] = [];
   for (let t = from; t < to; t++) {
+    const s: PartialStats = {
+      oreTonnes: [0, 0, 0], nearby: Object.fromEntries(areas.map((a) => [a.id, [0, 0, 0]])),
+      deepestOre: 0, caveVolume: 0, gasVolume: 0, waterVolume: 0,
+    };
     const { ci0, ck0, w, h } = tileRect(g.grid, t);
     const out = new ByteWriter();
     for (let ck = ck0; ck < ck0 + h; ck++)
@@ -141,12 +142,13 @@ export function buildTiles(
         }
       }
     tiles.push(out.bytes());
+    stats.push(s);
     onTile?.();
   }
-  return { tiles, stats: s };
+  return { tiles, stats };
 }
 
-/** Adds partial stats in tile order and rounds them. */
+/** Adds per-tile stats in tile order and rounds them. */
 export function finishStats(parts: PartialStats[]): VolumeStats {
   const sum = (pick: (p: PartialStats) => number[]) => [0, 1, 2].map((i) => Math.round(parts.reduce((n, p) => n + pick(p)[i], 0))) as TierTonnes;
   const ids = Object.keys(parts[0]?.nearby ?? {});
@@ -167,7 +169,7 @@ export function buildVolume(
   const total = tileCount(g.grid);
   let done = 0;
   const { tiles, stats } = buildTiles(g, heights, areas, 0, total, () => onTile?.(++done, total));
-  return { tiles, stats: finishStats([stats]) };
+  return { tiles, stats: finishStats(stats) };
 }
 
 /** Where uncompressed tiles come from: memory after generation, or a blob. */

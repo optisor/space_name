@@ -9,6 +9,14 @@ describe('formatTonnes', () => {
     expect(formatTonnes(4_560_000)).toBe('4.56 Mt');
     expect(formatTonnes(3_090_000_000)).toBe('3.09 Gt');
   });
+
+  it('picks the unit after rounding at the boundaries', () => {
+    expect(formatTonnes(999_999)).toBe('1.00 Mt');
+    expect(formatTonnes(999_400)).toBe('999 kt');
+    expect(formatTonnes(999_999_999)).toBe('1.00 Gt');
+    expect(formatTonnes(9_999.6)).toBe('10.0 kt');
+    expect(formatTonnes(9_999)).toBe('9,999 t');
+  });
 });
 
 describe('formatVolume', () => {

@@ -5,7 +5,7 @@ import { fillColumn, newCellInfo, newColumn } from '../../src/geology/column';
 import { BRINE, GAS, VOID, WATER, oreGrade, oreTier } from '../../src/geology/materials';
 import { buildGeology } from '../../src/geology/model';
 import {
-  ByteWriter, MemoryTileSource, VolumeReader, buildVolume, decodeColumn, encodeColumn, tileCount, tileOf, tileRect,
+  ByteWriter, MemoryTileSource, VolumeReader, buildTiles, buildVolume, finishStats, decodeColumn, encodeColumn, tileCount, tileOf, tileRect,
 } from '../../src/geology/volume';
 import type { LandingArea } from '../../src/planetgen/landing';
 import { generateHeights } from '../../src/planetgen/terrain';
@@ -113,5 +113,15 @@ describe('buildVolume and VolumeReader', () => {
   it('builds the same bytes every time', () => {
     const again = buildVolume(g, heights, [area]);
     again.tiles.forEach((t, i) => expect(t).toEqual(built.tiles[i]));
+  });
+
+  it('gives the same tiles and stats however the tiles are split between builders', () => {
+    const total = tileCount(g.grid);
+    const mid = Math.floor(total / 3);
+    const a = buildTiles(g, heights, [area], 0, mid);
+    const b = buildTiles(g, heights, [area], mid, total);
+    expect(a.stats.length).toBe(mid);
+    expect([...a.tiles, ...b.tiles]).toEqual(built.tiles);
+    expect(finishStats([...a.stats, ...b.stats])).toEqual(built.stats);
   });
 });
