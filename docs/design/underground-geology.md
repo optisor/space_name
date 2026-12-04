@@ -190,14 +190,14 @@ One file, `.planet`:
 | Part | Content |
 |---|---|
 | Header | magic `DCPL`, format version 2, byte lengths of the parts |
-| Metadata | UTF-8 JSON: id, seed, type id, generator version, generated time, size, spacing, planet parameters, stats, landing areas, layer list, legend of materials |
+| Metadata | UTF-8 JSON: id, seed, type id, generator version, generated time, size, spacing, planet parameters, stats, landing areas, the planet's whole geology (layers, faults, intrusions, buried craters, water table, volume grid) |
 | Surface grid | Int16 heights in centimetres, compressed |
 | Tile index | for each of the 256 tiles: byte offset and length |
 | Tiles | each tile compressed on its own: for each column, a run count then its runs |
 
 Version 1 blobs are rejected with a message to regenerate them. The planets folder holds only development planets, so nothing needs migrating.
 
-**Stats** change from lump counts to: tonnes of ore per resource, the deepest ore, number of cave systems, gas and water pockets, and the ore within 150 m of each landing area.
+**Stats** change from lump counts to: tonnes of ore per tier, the deepest ore, the volume of open caves, of gas and of water (m³), and the ore tonnes within 150 m of each landing area. Material codes are fixed in `src/geology/materials.ts` and change only with the format version, so the blob carries no legend.
 
 ## 8. Viewer
 
@@ -228,7 +228,7 @@ Automated (Vitest):
   - gas only in porous rock directly under a cap of shale or salt;
   - karst caves only in limestone or salt, lava tubes only in basalt;
   - veins only near faults or intrusions;
-  - average ore grade higher near intrusions than far from them;
+  - rare ore only in contact with intrusions (skarn, the base of mafic plutons) or in impact breccia;
   - layers in each column keep their deposition order, except where a fault or intrusion cuts them.
 - **Blob:** encode then decode gives back the same cells; tiles decode independently; a version 1 blob is rejected with a clear message.
 - **Fine detail:** the same sample always gives the same value; it never turns a solid cell's centre into void or a void cell's centre into rock.
@@ -244,3 +244,4 @@ In the browser: a headless Chrome run of the viewer on real blobs, opening each 
 - Unpacking one tile: under 30 ms.
 - Building and meshing one 32 m chunk: under 25 ms in the worker; rebuilding after a dig (reusing the chunk's sampled grid): under 10 ms.
 - Memory: under 200 MB for the planet data, tile cache and chunks together.
+- Measured (generator version 2, tiles built on 11 worker threads): moon 1001: 20 s, 35 MB; storm 1002: 14 s, 15 MB; asteroid 1003: 24 s, 42 MB; giant 1004: 17 s, 9 MB. One tile unpacks in about 3 ms. Built on one thread, storm 1002 took 78 s.

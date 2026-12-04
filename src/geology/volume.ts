@@ -95,20 +95,30 @@ export function decodeColumn(bytes: Uint8Array, offset: number, ny: number, out:
   return o;
 }
 
-/** Fills every column of the volume, tile by tile, and counts what it holds. */
-export function buildVolume(
-  g: GeologyMeta, heights: HeightField, areas: LandingArea[], onTile?: (done: number, total: number) => void,
-): { tiles: Uint8Array[]; stats: VolumeStats } {
+/** Raw stats for a range of tiles, before rounding, so ranges can be added together. */
+export interface PartialStats {
+  oreTonnes: number[];
+  nearby: Record<string, number[]>;
+  deepestOre: number;
+  caveVolume: number;
+  gasVolume: number;
+  waterVolume: number;
+}
+
+/** Fills tiles [from, to) and counts what they hold. */
+export function buildTiles(
+  g: GeologyMeta, heights: HeightField, areas: LandingArea[], from: number, to: number, onTile?: () => void,
+): { tiles: Uint8Array[]; stats: PartialStats } {
   const { cell, ny, yTop } = g.grid;
   const c = newColumn(g), info = newCellInfo();
   const cells = new Uint8Array(ny * 3);
-  const oreTonnes = [0, 0, 0];
-  const nearby: Record<string, number[]> = Object.fromEntries(areas.map((a) => [a.id, [0, 0, 0]]));
-  let deepestOre = 0, caveVolume = 0, gasVolume = 0, waterVolume = 0;
+  const s: PartialStats = {
+    oreTonnes: [0, 0, 0], nearby: Object.fromEntries(areas.map((a) => [a.id, [0, 0, 0]])),
+    deepestOre: 0, caveVolume: 0, gasVolume: 0, waterVolume: 0,
+  };
   const cellVolume = cell ** 3;
-  const total = tileCount(g.grid);
   const tiles: Uint8Array[] = [];
-  for (let t = 0; t < total; t++) {
+  for (let t = from; t < to; t++) {
     const { ci0, ck0, w, h } = tileRect(g.grid, t);
     const out = new ByteWriter();
     for (let ck = ck0; ck < ck0 + h; ck++)
@@ -121,30 +131,43 @@ export function buildVolume(
           if (o) {
             const tier = oreTier(o) - 1;
             const tonnes = oreGrade(o) * T.geology.tonnesPerGrade;
-            oreTonnes[tier] += tonnes;
-            for (const a of near) nearby[a.id][tier] += tonnes;
-            deepestOre = Math.max(deepestOre, c.surface - (yTop - (j + 0.5) * cell));
+            s.oreTonnes[tier] += tonnes;
+            for (const a of near) s.nearby[a.id][tier] += tonnes;
+            s.deepestOre = Math.max(s.deepestOre, c.surface - (yTop - (j + 0.5) * cell));
           }
-          if (m === VOID) caveVolume += cellVolume;
-          else if (m === GAS) gasVolume += cellVolume;
-          else if (m === WATER || m === BRINE) waterVolume += cellVolume;
+          if (m === VOID) s.caveVolume += cellVolume;
+          else if (m === GAS) s.gasVolume += cellVolume;
+          else if (m === WATER || m === BRINE) s.waterVolume += cellVolume;
         }
       }
     tiles.push(out.bytes());
-    onTile?.(t + 1, total);
+    onTile?.();
   }
-  const round = (v: number[]) => v.map(Math.round) as TierTonnes;
+  return { tiles, stats: s };
+}
+
+/** Adds partial stats in tile order and rounds them. */
+export function finishStats(parts: PartialStats[]): VolumeStats {
+  const sum = (pick: (p: PartialStats) => number[]) => [0, 1, 2].map((i) => Math.round(parts.reduce((n, p) => n + pick(p)[i], 0))) as TierTonnes;
+  const ids = Object.keys(parts[0]?.nearby ?? {});
   return {
-    tiles,
-    stats: {
-      oreTonnes: round(oreTonnes),
-      deepestOre: Math.round(deepestOre * 10) / 10,
-      caveVolume,
-      gasVolume,
-      waterVolume,
-      nearby: Object.fromEntries(Object.entries(nearby).map(([id, v]) => [id, round(v)])),
-    },
+    oreTonnes: sum((p) => p.oreTonnes),
+    deepestOre: Math.round(Math.max(0, ...parts.map((p) => p.deepestOre)) * 10) / 10,
+    caveVolume: parts.reduce((n, p) => n + p.caveVolume, 0),
+    gasVolume: parts.reduce((n, p) => n + p.gasVolume, 0),
+    waterVolume: parts.reduce((n, p) => n + p.waterVolume, 0),
+    nearby: Object.fromEntries(ids.map((id) => [id, sum((p) => p.nearby[id])])),
   };
+}
+
+/** Fills every column of the volume, tile by tile, and counts what it holds. */
+export function buildVolume(
+  g: GeologyMeta, heights: HeightField, areas: LandingArea[], onTile?: (done: number, total: number) => void,
+): { tiles: Uint8Array[]; stats: VolumeStats } {
+  const total = tileCount(g.grid);
+  let done = 0;
+  const { tiles, stats } = buildTiles(g, heights, areas, 0, total, () => onTile?.(++done, total));
+  return { tiles, stats: finishStats([stats]) };
 }
 
 /** Where uncompressed tiles come from: memory after generation, or a blob. */

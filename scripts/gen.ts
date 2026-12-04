@@ -9,8 +9,13 @@ import { planetToBlob } from '../src/blob/planetBlob';
 import { randomSeed } from '../src/core/random';
 import { PLANET_TYPE_IDS, PLANET_TYPES, type PlanetTypeId } from '../src/data/planetTypes';
 import { DIFFICULTY_LABELS } from '../src/planetgen/landing';
-import { generatePlanet } from '../src/planetgen/generate';
+import { assemblePlanet, generateParts } from '../src/planetgen/generate';
+import { availableParallelism } from 'node:os';
+import { Worker } from 'node:worker_threads';
+import { finishStats, tileCount, type PartialStats } from '../src/geology/volume';
 import { NodeFileStore } from '../src/store/nodeFileStore';
+import { formatTonnes, formatVolume } from '../src/core/format';
+import { material } from '../src/geology/materials';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -33,22 +38,52 @@ if (seed !== undefined && count > 1) fail(`Use either --seed or --count, not bot
 const out = resolve(arg('out') ?? 'planets');
 const store = new NodeFileStore(out);
 
+async function generateFast(s: number, typeId: PlanetTypeId | undefined) {
+  const parts = generateParts(s, typeId);
+  const total = tileCount(parts.geology.grid);
+  const workers = Math.max(1, Math.min(availableParallelism() - 1, 16));
+  const per = Math.ceil(total / workers);
+  let done = 0;
+  const ranges = Array.from({ length: workers }, (_, w) => [w * per, Math.min(total, (w + 1) * per)]).filter(([a, b]) => a < b);
+  const results = await Promise.all(ranges.map(([from, to]) => new Promise<{ tiles: Uint8Array[]; stats: PartialStats }>((ok, fail) => {
+    const w = new Worker(new URL('./genTiles.ts', import.meta.url), {
+      workerData: { seed: s, typeId: parts.id, from, to },
+      execArgv: ['--import', 'tsx'],
+    });
+    w.on('message', (m) => {
+      if (m.tile) process.stdout.write(`\r  building the underground: tile ${++done} of ${total}   `);
+      if (m.done) ok({ tiles: m.done.tiles.map((t: Uint8Array) => new Uint8Array(t)), stats: m.done.stats });
+    });
+    w.on('error', fail);
+  })));
+  return assemblePlanet(s, parts, results.flatMap((r) => r.tiles), finishStats(results.map((r) => r.stats)));
+}
+
 for (let n = 0; n < count; n++) {
   const s = seed ?? randomSeed();
   const t0 = performance.now();
-  const planet = generatePlanet(s, type);
+  const planet = await generateFast(s, type);
+  process.stdout.write('\r' + ' '.repeat(50) + '\r');
   const t1 = performance.now();
   const blob = await planetToBlob(planet);
   await store.put(planet.meta.id, blob);
   const t2 = performance.now();
   const m = planet.meta;
+  const g = m.geology;
+  const p = g.params;
+  const st = m.stats;
   const res = PLANET_TYPES[m.typeId].resources;
+  const kinds = (k: string) => g.intrusions.filter((i) => i.kind === k).length;
   console.log(`\n${m.id}  (${PLANET_TYPES[m.typeId].name})`);
-  console.log(`  ${(blob.length / 1024 / 1024).toFixed(2)} MB → ${out}\\${m.id}.planet   generated in ${(t1 - t0).toFixed(0)} ms, saved in ${(t2 - t1).toFixed(0)} ms`);
-  console.log(`  heights ${m.stats.minHeight.toFixed(1)} to ${m.stats.maxHeight.toFixed(1)} m`);
-  console.log(`  ore: ${m.stats.lumps[2]} ${res[2]} (rare), ${m.stats.lumps[1]} ${res[1]}, ${m.stats.lumps[0]} ${res[0]}  · total value ${m.stats.totalValue}`);
+  console.log(`  ${(blob.length / 1024 / 1024).toFixed(2)} MB → ${out}\\${m.id}.planet   generated in ${((t1 - t0) / 1000).toFixed(1)} s, saved in ${((t2 - t1) / 1000).toFixed(1)} s`);
+  console.log(`  heights ${st.minHeight.toFixed(1)} to ${st.maxHeight.toFixed(1)} m, volume down to ${g.grid.yBottom} m (${g.grid.nx} × ${g.grid.nz} × ${g.grid.ny} cells)`);
+  console.log(`  geology: ${p.composition}, ${p.age} billion years, tectonics ${p.tectonics}, volcanism ${p.volcanism}, water ${p.water}, impacts ${p.impacts}, ${p.heatGradient} °C per 100 m from ${p.surfaceTemp} °C`);
+  console.log(`  layers, top down: ${g.stack.map((l) => `${material(l.material).name.toLowerCase()} ${l.thickness.toFixed(0)} m`).join(', ')}, then ${material(g.basement).name.toLowerCase()}`);
+  console.log(`  ${g.faults.length} faults, ${kinds('pluton')} plutons, ${kinds('dike')} dikes, ${kinds('sill')} sills, ${g.craters.length} buried craters`);
+  console.log(`  ore: ${formatTonnes(st.oreTonnes[2])} ${res[2]} (rare), ${formatTonnes(st.oreTonnes[1])} ${res[1]}, ${formatTonnes(st.oreTonnes[0])} ${res[0]} · deepest ${st.deepestOre.toFixed(0)} m`);
+  console.log(`  caves ${formatVolume(st.caveVolume)} · gas ${formatVolume(st.gasVolume)} · water ${formatVolume(st.waterVolume)}`);
   for (const a of m.landingAreas) {
-    const near = m.stats.nearby[a.id];
-    console.log(`  · ${a.name.padEnd(13)} ${DIFFICULTY_LABELS[a.difficulty].padEnd(9)} pad ${a.radius} m at (${a.x.toFixed(0)}, ${a.z.toFixed(0)})  nearby ore: ${near[2]} rare, ${near[1]} uncommon, ${near[0]} common`);
+    const near = st.nearby[a.id];
+    console.log(`  · ${a.name.padEnd(13)} ${DIFFICULTY_LABELS[a.difficulty].padEnd(9)} pad ${a.radius} m at (${a.x.toFixed(0)}, ${a.z.toFixed(0)})  within 150 m: ${formatTonnes(near[2])} rare, ${formatTonnes(near[1])} uncommon, ${formatTonnes(near[0])} common`);
   }
 }

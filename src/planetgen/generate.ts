@@ -49,29 +49,45 @@ export interface GenerateOptions {
   onProgress?: (done: number, total: number) => void;
 }
 
-export function generatePlanet(seed: number, typeId?: PlanetTypeId, opts: GenerateOptions = {}): PlanetData {
+export interface PlanetParts {
+  id: PlanetTypeId;
+  heights: HeightField;
+  landingAreas: LandingArea[];
+  geology: GeologyMeta;
+}
+
+/** Everything before the volume, so a caller can build the tiles its own way. */
+export function generateParts(seed: number, typeId?: PlanetTypeId, opts: GenerateOptions = {}): PlanetParts {
   const id = typeId ?? typeForSeed(seed);
   const type = PLANET_TYPES[id];
   const heights = generateHeights(seed, type, opts.grid);
   const landingAreas = chooseLandingAreas(heights, seed, type);
   flattenPads(heights, landingAreas);
-  const geology = buildGeology(seed, type, heights, opts.depth);
-  const { tiles, stats } = buildVolume(geology, heights, landingAreas, opts.onProgress);
-  const { min, max } = heights.minMax();
+  return { id, heights, landingAreas, geology: buildGeology(seed, type, heights, opts.depth) };
+}
+
+export function assemblePlanet(seed: number, parts: PlanetParts, tiles: Uint8Array[], stats: VolumeStats, generatedAt?: string): PlanetData {
+  const { min, max } = parts.heights.minMax();
   return {
     meta: {
-      id: planetId(id, seed),
+      id: planetId(parts.id, seed),
       seed,
-      typeId: id,
+      typeId: parts.id,
       generatorVersion: GENERATOR_VERSION,
-      generatedAt: opts.generatedAt ?? new Date().toISOString(),
-      size: heights.size,
-      spacing: heights.spacing,
+      generatedAt: generatedAt ?? new Date().toISOString(),
+      size: parts.heights.size,
+      spacing: parts.heights.spacing,
       stats: { minHeight: min, maxHeight: max, ...stats },
-      landingAreas,
-      geology,
+      landingAreas: parts.landingAreas,
+      geology: parts.geology,
     },
-    heights,
-    volume: new VolumeReader(geology.grid, new MemoryTileSource(tiles), Infinity),
+    heights: parts.heights,
+    volume: new VolumeReader(parts.geology.grid, new MemoryTileSource(tiles), Infinity),
   };
+}
+
+export function generatePlanet(seed: number, typeId?: PlanetTypeId, opts: GenerateOptions = {}): PlanetData {
+  const parts = generateParts(seed, typeId, opts);
+  const { tiles, stats } = buildVolume(parts.geology, parts.heights, parts.landingAreas, opts.onProgress);
+  return assemblePlanet(seed, parts, tiles, stats, opts.generatedAt);
 }
