@@ -25,6 +25,9 @@ export const RESOURCES: Record<string, ResourceDef> = Object.fromEntries(
     def('carbon', 'Carbon', 0, 0x3a3a3a),
     def('sulfur', 'Sulfur', 1, 0xffe04a),
     def('corediamond', 'Core diamond', 2, 0xffffff),
+    def('glacierice', 'Glacier ice', 0, 0xcfeeff),
+    def('methaneice', 'Methane ice', 1, 0x7fd0c8),
+    def('frostopal', 'Frost opal', 2, 0xb8f4ff),
   ].map((d) => [d.id, d]),
 );
 

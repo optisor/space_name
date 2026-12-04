@@ -5,7 +5,7 @@ import type { Landform } from '../landforms/types';
 import type { HeightField } from '../planetgen/heightField';
 import { makeCraters, type Crater } from './craters';
 import { makeIntrusions, type Intrusion } from './intrusions';
-import { BASALT, SANDSTONE, SHALE } from './materials';
+import { BASALT, ICE_CRUST, SANDSTONE, SHALE } from './materials';
 import { geologyParams, type GeologyParams } from './params';
 import { basementFor, buildStack, type Layer } from './stack';
 import { makeFaults, type Fault } from './structure';
@@ -68,7 +68,7 @@ export function buildGeology(seed: number, type: PlanetType, heights: HeightFiel
     const found = stack.flatMap((l, i) => (materials.includes(l.material) ? [i] : []));
     return found.length ? found[Math.floor(r() * found.length)] : null;
   };
-  const oreLayer = pick([SHALE, SANDSTONE]) ?? pick([BASALT]) ?? -1;
+  const oreLayer = pick([SHALE, SANDSTONE]) ?? pick([BASALT]) ?? pick([ICE_CRUST]) ?? -1;
   return {
     seed,
     typeId: type.id,

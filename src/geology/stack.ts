@@ -1,7 +1,7 @@
 import { mulberry32 } from '../core/random';
 import { fbm2 } from '../world/noise';
 import {
-  BASALT, BRECCIA, CARBONACEOUS, GRANITE, ICY_ROCK, IRON_NICKEL, LIMESTONE, SALT, SANDSTONE, SHALE, SILTSTONE,
+  BASALT, BRECCIA, CARBONACEOUS, GRANITE, ICE_CRUST, ICY_ROCK, IRON_NICKEL, LIMESTONE, METHANE_ICE, SALT, SANDSTONE, SHALE, SILTSTONE,
 } from './materials';
 import type { GeologyParams } from './params';
 
@@ -30,6 +30,15 @@ export function buildStack(p: GeologyParams, seed: number): Layer[] {
   const r = mulberry32((seed ^ 0x51ed270b) >>> 0);
   const layers: Layer[] = [];
   const add = (material: number, thickness: number) => layers.push({ material, thickness, seed: seed + 1000 + layers.length * 17 });
+  if (p.composition === 'icy') {
+    // Thick sheets of ice crust, with porous methane ice between some of them.
+    const sheets = 3 + Math.round(p.age);
+    for (let i = 0; i < sheets; i++) {
+      add(ICE_CRUST, 15 + r() * 30);
+      if (r() < 0.7) add(METHANE_ICE, 6 + r() * 12);
+    }
+    return layers;
+  }
   if (p.water !== 'none') {
     const cycles = 2 + Math.round(p.age);
     for (let c = 0; c < cycles; c++) {

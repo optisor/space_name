@@ -1,7 +1,7 @@
 import type { GeologyRanges } from '../geology/params';
 import type { LandformId } from '../landforms/types';
 
-export type PlanetTypeId = 'moon' | 'storm' | 'asteroid' | 'giant';
+export type PlanetTypeId = 'moon' | 'storm' | 'asteroid' | 'giant' | 'ice';
 
 export interface PlanetType {
   id: PlanetTypeId;
@@ -61,6 +61,14 @@ export const PLANET_TYPES: Record<PlanetTypeId, PlanetType> = {
     surface: [0x3a1a0a, 0x6a3015, 0x8a4a22, 0xc07a40], rock: [0x2a1206, 0x3d1c0c],
     resources: ['carbon', 'sulfur', 'corediamond'],
     geology: { composition: 'rocky', age: [1, 3], tectonics: [0.6, 1], volcanism: [0.5, 1], water: ['none', 'ancient'], impacts: [0.1, 0.3], heatGradient: [4, 7], surfaceTemp: [30, 60] },
+    relief: null, landforms: {},
+  },
+  ice: {
+    id: 'ice', name: 'Ice moon', gravity: 1.2, wind: 0.3, amp: 9, freq: 1 / 70, macroAmp: 35, macroFreq: 1 / 700, padRadius: [4.5, 8], landingAreas: [3, 6], orePerKm2: 280,
+    sky: 0x0a1020, fog: [140, 400], stars: true, sun: 0xe8f4ff, ambient: 0x8fa8c8,
+    surface: [0x9fb4c8, 0xbcd0e0, 0xd8e6f0, 0xf2f8ff], rock: [0x7d93a8, 0x5f7488],
+    resources: ['glacierice', 'methaneice', 'frostopal'],
+    geology: { composition: 'icy', age: [1, 4], tectonics: [0.2, 0.5], volcanism: [0, 0.2], water: ['frozen'], impacts: [0.3, 0.6], heatGradient: [0.5, 1.5], surfaceTemp: [-180, -140] },
     relief: null, landforms: {},
   },
 };

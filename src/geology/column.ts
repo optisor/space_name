@@ -9,7 +9,7 @@ import { bowlDepth } from './craters';
 import { intrusionAt, newIntrusionHit } from './intrusions';
 import {
   AIR, ALTERED, BASALT, BRECCIA, BRINE, FLAG_ALTERED, FLAG_FRACTURED, FLAG_PRESSURE, FLAG_WEATHERED, GAS, ICE, ICY_ROCK,
-  INTRUSION, LIMESTONE, REGOLITH, VOID, WATER, material, packOre,
+  INTRUSION, LIMESTONE, METHANE_ICE, REGOLITH, VOID, WATER, material, packOre,
 } from './materials';
 import type { GeologyMeta } from './model';
 import type { WaterHistory } from './params';
@@ -23,7 +23,7 @@ const STEEP = 45;
 /** Layer codes besides stack indices (0 and up) and the basement (−1). */
 export const BRECCIA_LAYER = -2, INTRUSION_LAYER = -3, BUILT_LAYER = -4;
 export const CAVE = { none: 0, karst: 1, lavaTube: 2, faultOpening: 3, iceCave: 4 } as const;
-export const ORE_SOURCE = { none: 0, horizon: 1, placer: 2, faultVein: 3, intrusionVein: 4, skarn: 5, denseMetal: 6, impact: 7 } as const;
+export const ORE_SOURCE = { none: 0, horizon: 1, placer: 2, faultVein: 3, intrusionVein: 4, skarn: 5, denseMetal: 6, impact: 7, methane: 8 } as const;
 
 /** Values that depend only on (x, z), worked out once per column. */
 export interface ColumnContext {
@@ -207,6 +207,13 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
     if (c.channel && d < c.regolith + 12) {
       ore = packOre(1, 6 + 8 * valueNoise3(x / 8, y / 8, z / 8, g.seed + 801));
       source = ORE_SOURCE.placer;
+    }
+    if (mat === METHANE_ICE) {
+      const v = valueNoise3(x / 20, y / 10, z / 20, g.seed + 1701);
+      if (v > 0.6) {
+        ore = packOre(2, (v - 0.6) * 40);
+        source = ORE_SOURCE.methane;
+      }
     }
     if (fault.index >= 0 && fault.dist < G.veinHalfWidth && d > 8) {
       const v = valueNoise3(x / 30, y / 30, z / 30, g.seed + 901 + fault.index * 7);

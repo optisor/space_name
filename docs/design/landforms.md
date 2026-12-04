@@ -179,7 +179,7 @@ A fault cliff sits exactly where a fault plane meets the base surface. Its heigh
 | Composition | icy (`ICY_ROCK` basement under an ice crust) |
 | Water history | frozen |
 | Look | pale blue-white palette |
-| Resources | water ice (common), methane ice (uncommon), frost opal (rare) |
+| Resources | glacier ice (common), methane ice (uncommon), frost opal (rare) |
 | Base terrain | gentle, like the calm moon |
 
 New materials: ice crust (hardness 1, can be cut with the hand laser) and methane ice, hosting the uncommon ore. Exact palette, layer stack and ore rules are set in the plan, following the patterns of the other types.
