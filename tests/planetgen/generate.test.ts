@@ -31,7 +31,7 @@ describe('generatePlanet', () => {
     const parts = generateParts(9, 'giant', opts);
     const n = tileCount(parts.geology.grid);
     const cuts = [0, 1, Math.floor(n / 2), n];
-    const rs = cuts.slice(0, -1).map((c, i) => buildTiles(parts.geology, parts.heights, parts.landingAreas, c, cuts[i + 1]));
+    const rs = cuts.slice(0, -1).map((c, i) => buildTiles(parts.geology, parts.heights, parts.landingAreas, c, cuts[i + 1], undefined, parts.talus));
     const b = assemblePlanet(9, parts, rs.flatMap((r) => r.tiles), finishStats(rs.flatMap((r) => r.stats)), at);
     expect(b.meta).toEqual(a.meta);
     expect(firstDiff(await encodePlanet(b), await encodePlanet(a))).toBe(-1);

@@ -6,6 +6,7 @@ import { landformModule, landformsNear } from '../landforms';
 import { applyLandforms } from '../landforms/apply';
 import type { HeightField } from './heightField';
 import { chooseLandingAreas, flattenPads, type LandingArea } from './landing';
+import { addTalus, trimTalus } from './talus';
 import { generateHeights, type GridOptions } from './terrain';
 
 /** Bump when generation output changes for the same seed. */
@@ -72,14 +73,18 @@ export function generateParts(seed: number, typeId?: PlanetTypeId, opts: Generat
   const { heights, landforms, scale } = applyLandforms(seed, type, geology, base);
   geology.landforms = landforms;
   geology.landformScale = scale;
+  // Scree at the foot of every cliff, once the landforms have cut their cliffs and before pads look for flat ground.
+  const talus = type.relief && Object.keys(type.landforms).length ? addTalus(heights) : null;
   const noPads = (x: number, z: number) => landformsNear(geology, x, z).some((l) => landformModule(l.id).noPads?.(l, x, z) ?? false);
   const landingAreas = chooseLandingAreas(heights, seed, type, noPads);
+  const unflattened = talus ? heights.data.slice() : null;
   flattenPads(heights, landingAreas);
+  if (talus && unflattened) trimTalus(talus, unflattened, heights.data);
   // The volume spans the final surface; dikes reach its new bottom.
   const { min, max } = heights.minMax();
   geology.grid = volumeGrid(heights.size, min, max, opts.depth);
   for (const it of geology.intrusions) if (it.kind === 'dike') it.bottom = geology.grid.yBottom;
-  return { id, heights, landingAreas, geology, talus: null };
+  return { id, heights, landingAreas, geology, talus };
 }
 
 export function assemblePlanet(seed: number, parts: PlanetParts, tiles: Uint8Array[], stats: VolumeStats, generatedAt?: string): PlanetData {

@@ -33,7 +33,7 @@ export const TUNING = {
     minDrop: 8,          // m, cliffs lower than this above their toe shed none
     talusReach: 0.4,     // share of a cliff's height its apron climbs
     toeWindow: 64,       // m, a cliff's toe is the lowest ground within this distance
-    reliefAllowance: 5,  // m, the relief fit aims this far above a type's lowest relief, as talus can fill low ground
+    reliefAllowance: 16, // m, the relief fit aims this far above a type's lowest relief, as talus can fill low ground
     slipFace: 32,        // degrees, dune lee faces (dry sand avalanches at 30 to 34)
   },
   landing: { maxDown: 3.5, maxSide: 2.5, maxTilt: 14, maxSlope: 22 },

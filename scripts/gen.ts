@@ -73,13 +73,14 @@ async function generateFast(s: number, typeId: PlanetTypeId | undefined) {
     stopAll();
     throw e;
   }
-  return assemblePlanet(s, parts, results.flatMap((r) => r.tiles), finishStats(results.flatMap((r) => r.stats)));
+  return { planet: assemblePlanet(s, parts, results.flatMap((r) => r.tiles), finishStats(results.flatMap((r) => r.stats))), talus: parts.talus };
 }
 
 for (let n = 0; n < count; n++) {
   const s = seed ?? randomSeed();
   const t0 = performance.now();
-  const planet = await generateFast(s, type).catch((e) => fail(`\nGeneration failed: ${e instanceof Error ? e.message : e}`));
+  const made = await generateFast(s, type).catch((e) => fail(`\nGeneration failed: ${e instanceof Error ? e.message : e}`));
+  const planet = made.planet;
   process.stdout.write('\r' + ' '.repeat(50) + '\r');
   const t1 = performance.now();
   const blob = await planetToBlob(planet);
@@ -99,6 +100,10 @@ for (let n = 0; n < count; n++) {
   console.log(`  ${g.faults.length} faults, ${kinds('pluton')} plutons, ${kinds('dike')} dikes, ${kinds('sill')} sills, ${g.craters.length} buried craters`);
   const forms = landformSummary(g.landforms);
   console.log(`  landforms: ${forms.length ? forms.map((f) => countLabel(f.id, f.count)).join(', ') : 'none'}${forms.length ? ` (heights scaled ×${g.landformScale})` : ''}`);
+  const fresh = g.landforms.filter((l) => l.id === 'crater' && l.data[2] < 0.2).length;
+  let scree = 0;
+  if (made.talus) for (let j = 0; j < made.talus.length; j++) if (made.talus[j] >= 0.5) scree++;
+  console.log(`  surface detail: ${fresh} fresh craters, talus on ${((scree * m.spacing ** 2) / 1e4).toFixed(1)} ha`);
   console.log(`  ore: ${formatTonnes(st.oreTonnes[2])} ${res[2]} (rare), ${formatTonnes(st.oreTonnes[1])} ${res[1]}, ${formatTonnes(st.oreTonnes[0])} ${res[0]} · deepest ${st.deepestOre.toFixed(0)} m`);
   console.log(`  caves ${formatVolume(st.caveVolume)} · gas ${formatVolume(st.gasVolume)} · water ${formatVolume(st.waterVolume)}`);
   for (const a of m.landingAreas) {
