@@ -4,7 +4,7 @@ import { PLANET_TYPES } from '../../src/data/planetTypes';
 import { buildGeology } from '../../src/geology/model';
 import { findAnchors } from '../../src/landforms/anchors';
 import { applyLandforms, fitScale, moduleSeed } from '../../src/landforms/apply';
-import { landformModule, landformsNear, orderedModules, registerLandform, unregisterLandform } from '../../src/landforms';
+import { ORDER, landformModule, landformsNear, orderedModules, registerLandform, unregisterLandform } from '../../src/landforms';
 import { cells, pathDistance, spread, sstep, wander, type CellHit, type PathHit } from '../../src/landforms/shape';
 import { generateHeights } from '../../src/planetgen/terrain';
 import { testModules, testType } from './fakes';
@@ -52,6 +52,10 @@ describe('shape helpers', () => {
 });
 
 describe('registry', () => {
+  it('registers every landform in ORDER exactly once', () => {
+    const ids = orderedModules().map((m) => m.id).filter((id) => !id.startsWith('test'));
+    expect(ids).toEqual([...ORDER]);
+  });
   it('orders modules, with unknown ids last, and rejects unknown lookups', () => {
     const ids = orderedModules().map((m) => m.id);
     expect(ids.slice(-3)).toEqual(['testBuilt', 'testCut', 'testRaised']);
