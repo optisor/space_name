@@ -14,7 +14,7 @@ button, input, select { font: inherit; color: inherit; }
 .v-seg button.on { background: #2a3550; color: #e6e9f2; }
 .v-seg button:disabled { cursor: not-allowed; opacity: 0.6; }
 .v-gen { display: flex; gap: 6px; }
-.v-gen select, .v-gen input, .v-left input { background: #161b28; border: 1px solid #2a3142; border-radius: 6px; padding: 6px 8px; }
+.v-gen select, .v-gen input, .v-left input, .v-3dbar select { background: #161b28; border: 1px solid #2a3142; border-radius: 6px; padding: 6px 8px; }
 .v-primary { border: 1px solid #7cc4ff; border-radius: 6px; padding: 6px 14px; background: transparent; color: #7cc4ff; cursor: pointer; }
 .v-primary:hover { background: #13223a; }
 .v-body { flex-grow: 1; display: flex; min-height: 0; }

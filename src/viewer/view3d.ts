@@ -7,7 +7,7 @@ import { WORLD_LOOKS } from '../render/presets';
 import { loadQuality, QUALITY, saveQuality, type Quality } from '../render/quality';
 import { buildRockMeshes, createRockKit, scatterRocks, type RockKit, type SiteFn } from '../render/rocks';
 import { SurfaceSampler, type SurfaceSample } from '../render/surfaceSampler';
-import { createCurveDepthMaterial, createTerrainMaterial, createWorldUniforms, type WorldUniforms } from '../render/terrainMaterial';
+import { createCurveDepthMaterial, createTerrainMaterial, curveVertex, createWorldUniforms, type WorldUniforms } from '../render/terrainMaterial';
 import type { OreCell, OreColors } from './geoRender';
 import { aimedPoint, DIFFICULTY_COLORS, TIER_NAMES, typeOf } from './model';
 
@@ -75,6 +75,13 @@ export class View3D {
   private underFog = new THREE.Fog(0x000000, 15, 220);
   private hemiNormal = 1;
   private see = false;
+  private readonly fwd = new THREE.Vector3();
+  private readonly rightV = new THREE.Vector3();
+  private readonly move = new THREE.Vector3();
+  private readonly focus = new THREE.Vector3();
+  private readonly aim = new THREE.Vector3();
+  /** Number of chunks updateRocks may build on its next call; reset to 2 after each call. */
+  private rockBudget = 2;
   private ore: THREE.InstancedMesh | null = null;
   private oreCells: OreCell[] = [];
   private oreNames: readonly string[] = [];
@@ -123,6 +130,10 @@ export class View3D {
     this.rigFog = this.scene.fog;
     this.hemiNormal = this.rig.hemi.intensity;
     this.skirtMat.color.set(type.surface[0]);
+    this.skirtMat.onBeforeCompile = () => {};
+    this.skirtMat.customProgramCacheKey = () => 'skirt-flat';
+    if (this.world.uCurve.value > 0) this.curve(this.skirtMat, 'skirt-curve');
+    this.skirtMat.needsUpdate = true;
     this.rockKit = createRockKit(p.meta.seed, look.rocks, this.world);
     this.curveDepth = this.world.uCurve.value > 0 ? createCurveDepthMaterial(this.world) : null;
     this.lamp = new THREE.PointLight(0xfff2dd, 0, 60, 1.2);
@@ -135,6 +146,8 @@ export class View3D {
     ));
     plain.rotation.x = -Math.PI / 2;
     plain.position.set(f.size / 2, min - 0.3, f.size / 2);
+    // A flat quad cannot follow the curved horizon, so curved worlds go without it.
+    plain.visible = this.world.uCurve.value <= 0;
     this.scene.add(plain);
 
     const per = f.size / f.spacing / CHUNK;
@@ -196,6 +209,7 @@ export class View3D {
       }
     });
     this.chunks = [];
+    if (this.ore) this.ore.dispose();
     this.ore = null;
     this.oreCells = [];
     this.planet = null;
@@ -267,7 +281,8 @@ export class View3D {
     const cam = this.camera.position;
     const span = CHUNK * p.heights.spacing;
     const reach = q.rockRange + span * 0.71;
-    let budget = 2;
+    let budget = this.rockBudget;
+    this.rockBudget = 2;
     for (const c of this.chunks) {
       const near = Math.hypot(cam.x - (c.ci + 0.5) * span, cam.z - (c.ck + 0.5) * span) < reach;
       if (!near) {
@@ -293,6 +308,21 @@ export class View3D {
     this.renderer.setPixelRatio(Math.min(QUALITY[qn].pixelRatio, window.devicePixelRatio));
     this.resize();
     for (const c of this.chunks) this.freeRocks(c);
+    this.rockBudget = 12;
+  }
+
+  private curved<M extends THREE.Material>(mat: M, key: string): M {
+    return this.world.uCurve.value > 0 ? this.curve(mat, key) : mat;
+  }
+
+  /** Gives a material the horizon drop of the curved world, with its own shader program key. */
+  private curve<M extends THREE.Material>(mat: M, key: string): M {
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, { uCurve: this.world.uCurve, uEye: this.world.uEye });
+      shader.vertexShader = curveVertex(shader.vertexShader);
+    };
+    mat.customProgramCacheKey = () => key;
+    return mat;
   }
 
   private updateLod(budget: number): void {
@@ -319,7 +349,8 @@ export class View3D {
   /** One box per ore cell, sized by grade and coloured by resource. */
   private buildOre(ore: OreCell[], colors: OreColors, cell: number): void {
     const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mat = new THREE.MeshLambertMaterial({ emissive: 0x222222 });
+    let mat: THREE.Material = new THREE.MeshLambertMaterial({ emissive: 0x222222 });
+    if (this.world.uCurve.value > 0) mat = this.curve(mat, 'ore-curve');
     const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, ore.length));
     mesh.count = ore.length;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), at = new THREE.Vector3();
@@ -341,7 +372,7 @@ export class View3D {
       const colour = DIFFICULTY_COLORS[a.difficulty];
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(a.radius - 0.5, a.radius, 40),
-        new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide }),
+        this.curved(new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide }), 'pad-ring-curve'),
       );
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(a.x, a.y + 0.1, a.z);
@@ -349,7 +380,7 @@ export class View3D {
       // Beacon so pads can be found from the air.
       const beacon = new THREE.Mesh(
         new THREE.CylinderGeometry(0.4, 0.4, 120, 6, 1, true),
-        new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.35, depthWrite: false }),
+        this.curved(new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.35, depthWrite: false }), 'pad-beacon-curve'),
       );
       beacon.position.set(a.x, a.y + 60, a.z);
       this.scene.add(beacon);
@@ -372,7 +403,7 @@ export class View3D {
     for (const c of this.chunks) for (const m of c.rocks) m.visible = !see;
     this.skirtMat.visible = !see;
     // The plain sits at the lowest ground height, above the deepest ore, so it would hide that ore.
-    if (this.plain) this.plain.visible = !see;
+    if (this.plain) this.plain.visible = !see && this.world.uCurve.value <= 0;
     if (under) {
       const bg = new THREE.Color(type.rock[1]).multiplyScalar(0.35);
       this.scene.background = bg;
@@ -440,9 +471,9 @@ export class View3D {
     const p = this.planet!;
     const f = p.heights;
     const k = this.keys;
-    const fwd = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
-    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-    const v = new THREE.Vector3();
+    const fwd = this.fwd.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
+    const right = this.rightV.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const v = this.move.set(0, 0, 0);
     if (k.has('KeyW')) v.add(fwd);
     if (k.has('KeyS')) v.sub(fwd);
     if (k.has('KeyD')) v.add(right);
@@ -468,7 +499,7 @@ export class View3D {
     this.world.uEye.value.copy(cam);
     const ahead = QUALITY[this.quality].shadowRange * 0.4;
     const gx = cam.x - Math.sin(this.yaw) * ahead, gz = cam.z - Math.cos(this.yaw) * ahead;
-    this.rig!.follow(new THREE.Vector3(gx, f.height(gx, gz), gz));
+    this.rig!.follow(this.focus.set(gx, f.height(gx, gz), gz));
 
     this.applyMode();
     this.sinceLod += dt;
@@ -488,7 +519,7 @@ export class View3D {
     const cam = this.camera.position;
     let target: FlyStatus['target'] = null;
     if (this.underground || this.ghost) {
-      const dir = this.camera.getWorldDirection(new THREE.Vector3());
+      const dir = this.camera.getWorldDirection(this.aim);
       const i = aimedPoint(this.oreCells, cam, dir, 80, 0.06);
       if (i >= 0) {
         const o = this.oreCells[i];
