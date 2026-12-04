@@ -42,9 +42,11 @@ describe('landforms per planet type', () => {
     expect(ice.has('doubleRidge') || ice.has('pits') || ice.has('cracks')).toBe(true);
   }, 120_000);
 
-  it('generates the same bytes every time', async () => {
-    const opts = { grid: { size: 1024, spacing: 8 }, depth: 40, generatedAt: '2026-12-04T12:00:00.000Z' };
-    const a = await encodePlanet(generatePlanet(9, 'giant', opts)), b = await encodePlanet(generatePlanet(9, 'giant', opts));
-    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
-  }, 120_000);
+  for (const id of ['giant', 'ice'] as const) {
+    it(`${id}: generates the same bytes every time`, async () => {
+      const opts = { grid: { size: 1024, spacing: 8 }, depth: 40, generatedAt: '2026-12-04T12:00:00.000Z' };
+      const a = await encodePlanet(generatePlanet(9, id, opts)), b = await encodePlanet(generatePlanet(9, id, opts));
+      expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
+    }, 120_000);
+  }
 });

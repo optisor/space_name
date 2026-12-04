@@ -15,7 +15,7 @@ describe('generatePlanet', () => {
     expect(p.meta.id).toBe('storm-48213');
     expect(p.meta.typeId).toBe('storm');
     expect(p.meta.generatedAt).toBe(at);
-    expect(p.meta.generatorVersion).toBe(3);
+    expect(p.meta.generatorVersion).toBe(4);
   });
 
   it('picks a type from the seed when none is given', () => {

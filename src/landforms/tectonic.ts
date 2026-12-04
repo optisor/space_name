@@ -159,7 +159,7 @@ const keepAt = (l: Landform, x: number, z: number) => sstep(KEEP, KEEP + 0.05, f
 
 /** Valleys cut around flat-topped blocks that keep the base surface. Needs a hard layer. */
 export const mesas: LandformModule = {
-  id: 'mesas', name: 'Mesas', kind: 'cut',
+  id: 'mesas', name: 'Mesas', plural: 'Mesas', kind: 'cut',
   place(ctx) {
     if (!hasLayer(ctx.geology.stack, LIMESTONE, BASALT)) return [];
     const size = ctx.base.size, count = 1 + Math.round(ctx.weight), out = [];

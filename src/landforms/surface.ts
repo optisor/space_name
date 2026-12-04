@@ -84,7 +84,7 @@ function crackCut(l: Landform, x: number, z: number): number {
 
 /** Plates of salt or ice crust split by narrow cracks. */
 export const cracks: LandformModule = {
-  id: 'cracks', name: 'Cracked plates', kind: 'cut',
+  id: 'cracks', name: 'Cracked plates', plural: 'Cracked plates', kind: 'cut',
   place(ctx) {
     const icy = ctx.geology.params.composition === 'icy';
     if (icy ? !hasLayer(ctx.geology.stack, ICE_CRUST) : !salty(ctx)) return [];

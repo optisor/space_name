@@ -24,7 +24,7 @@ function volcanoAt(l: Landform, x: number, z: number): number {
 
 /** Volcanic cones of basalt, one over each chosen pluton. */
 export const volcano: LandformModule = {
-  id: 'volcano', name: 'Volcano', kind: 'built',
+  id: 'volcano', name: 'Volcano', plural: 'Volcanoes', kind: 'built',
   place(ctx) {
     const size = ctx.base.size, out = [];
     for (const it of ctx.geology.intrusions) {
@@ -142,7 +142,7 @@ function chaosLift(l: Landform, x: number, z: number): number {
 
 /** Jumbled, tilted slabs of ice crust over warm intrusions. */
 export const chaos: LandformModule = {
-  id: 'chaos', name: 'Chaos blocks', kind: 'raised',
+  id: 'chaos', name: 'Chaos blocks', plural: 'Chaos blocks', kind: 'raised',
   place(ctx) {
     const its = ctx.geology.intrusions;
     if (!its.length) return [];

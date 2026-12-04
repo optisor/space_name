@@ -56,6 +56,12 @@ export interface SummaryRow {
   count: number;
 }
 
+/** "32 craters", "1 caldera": a count with the landform's name, plural when it is not one, in lower case. */
+export function countLabel(id: LandformId, count: number): string {
+  const m = landformModule(id);
+  return `${count} ${(count === 1 ? m.name : m.plural ?? `${m.name}s`).toLowerCase()}`;
+}
+
 /** How many of each landform, in application order. */
 export function landformSummary(list: readonly Landform[]): SummaryRow[] {
   const counts = new Map<LandformId, number>();

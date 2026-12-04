@@ -52,7 +52,7 @@ function needle(l: Landform, x: number, z: number): number {
 
 /** Crystal spires over rare ore near the surface, made of the ore's host rock and full of rare ore. Skip ground earlier landforms moved. */
 export const spires: LandformModule = {
-  id: 'spires', name: 'Crystal spires', kind: 'built',
+  id: 'spires', name: 'Crystal spires', plural: 'Crystal spires', kind: 'built',
   place(ctx) {
     return pick(ctx, undisturbed(ctx, ctx.anchors.rareOre), 6, 150).map((p) =>
       landform('spires', p.x, p.z, 40 + 40 * ctx.rand(), ctx.relief * (0.1 + 0.08 * ctx.rand()), seedFrom(ctx.rand), 0, [p.material, p.depth]));

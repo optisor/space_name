@@ -6,7 +6,7 @@ import type { Landform } from '../../src/landforms/types';
 import { generateHeights } from '../../src/planetgen/terrain';
 import { faultSide } from '../../src/geology/structure';
 import { faultCliff } from '../../src/landforms/tectonic';
-import { landformAt, landformSummary, outline } from '../../src/viewer/landformMap';
+import { countLabel, landformAt, landformSummary, outline } from '../../src/viewer/landformMap';
 import { ctxFor } from '../landforms/helpers';
 
 const rec = (id: string, x: number, z: number, radius: number, data: number[] = []): Landform =>
@@ -59,6 +59,15 @@ describe('landform summary', () => {
       { id: 'volcano', name: 'Volcano', kind: 'built', count: 1 },
       { id: 'crater', name: 'Crater', kind: 'cut', count: 2 },
     ]);
+  });
+});
+
+describe('count labels', () => {
+  it('use proper plurals', () => {
+    expect(countLabel('crater', 32)).toBe('32 craters');
+    expect(countLabel('caldera', 1)).toBe('1 caldera');
+    expect(countLabel('volcano', 3)).toBe('3 volcanoes');
+    expect(countLabel('mesas', 2)).toBe('2 mesas');
   });
 });
 

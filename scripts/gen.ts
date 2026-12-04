@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { planetToBlob } from '../src/blob/planetBlob';
 import { randomSeed } from '../src/core/random';
 import { PLANET_TYPE_IDS, PLANET_TYPES, type PlanetTypeId } from '../src/data/planetTypes';
-import { landformSummary } from '../src/viewer/landformMap';
+import { countLabel, landformSummary } from '../src/viewer/landformMap';
 import { DIFFICULTY_LABELS } from '../src/planetgen/landing';
 import { assemblePlanet, generateParts } from '../src/planetgen/generate';
 import { availableParallelism } from 'node:os';
@@ -98,7 +98,7 @@ for (let n = 0; n < count; n++) {
   console.log(`  layers, top down: ${g.stack.map((l) => `${material(l.material).name.toLowerCase()} ${l.thickness.toFixed(0)} m`).join(', ')}, then ${material(g.basement).name.toLowerCase()}`);
   console.log(`  ${g.faults.length} faults, ${kinds('pluton')} plutons, ${kinds('dike')} dikes, ${kinds('sill')} sills, ${g.craters.length} buried craters`);
   const forms = landformSummary(g.landforms);
-  console.log(`  landforms: ${forms.length ? forms.map((f) => `${f.count} ${f.name.toLowerCase()}`).join(', ') : 'none'}${forms.length ? ` (heights scaled ×${g.landformScale})` : ''}`);
+  console.log(`  landforms: ${forms.length ? forms.map((f) => countLabel(f.id, f.count)).join(', ') : 'none'}${forms.length ? ` (heights scaled ×${g.landformScale})` : ''}`);
   console.log(`  ore: ${formatTonnes(st.oreTonnes[2])} ${res[2]} (rare), ${formatTonnes(st.oreTonnes[1])} ${res[1]}, ${formatTonnes(st.oreTonnes[0])} ${res[0]} · deepest ${st.deepestOre.toFixed(0)} m`);
   console.log(`  caves ${formatVolume(st.caveVolume)} · gas ${formatVolume(st.gasVolume)} · water ${formatVolume(st.waterVolume)}`);
   for (const a of m.landingAreas) {

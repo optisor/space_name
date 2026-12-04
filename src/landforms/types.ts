@@ -52,6 +52,8 @@ export interface LandformModule {
   id: LandformId;
   /** Shown in the viewer, singular: "Canyon". */
   name: string;
+  /** For counts other than one, where adding an "s" to the name is wrong. */
+  plural?: string;
   kind: LandformKind;
   place(ctx: PlaceContext): Landform[];
   /** New surface height at (x, z), given the height so far. Only called inside the instance's bounding square. */

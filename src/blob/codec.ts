@@ -14,7 +14,7 @@ function corrupt(why: string): never {
   throw new Error(`Planet blob is truncated or corrupt: ${why}`);
 }
 
-/** Tiles read straight out of a version 2 blob, unzipped when asked for. */
+/** Tiles read straight out of a blob of the current format version, unzipped when asked for. */
 export class BlobTileSource implements TileSource {
   constructor(private readonly bytes: Uint8Array, private readonly index: Uint32Array, private readonly base: number) {}
 
