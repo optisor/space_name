@@ -13,16 +13,22 @@ describe('fault cliffs', () => {
       const f = ctx.geology.faults.find((g) => Math.abs(g.x - l.data[3]) < 0.01 && Math.abs(g.z - l.data[5]) < 0.01)!;
       expect(f).toBeDefined();
       expect(l.size).toBeLessThanOrEqual(f.throw);
-      // Step 40 m either side of the trace, along the fault's horizontal normal.
+      // Find where the plane meets the base surface, then step 40 m either side along the fault's horizontal normal.
       const hx = f.nx / Math.hypot(f.nx, f.nz), hz = f.nz / Math.hypot(f.nx, f.nz);
+      const side = (x: number, z: number) => faultSide(f, x, ctx.base.height(x, z), z);
       let x = f.x, z = f.z;
-      for (let i = 0; i < 40 && Math.abs(faultSide(f, x, 0, z)) > 1; i++) {
-        const s = faultSide(f, x, 0, z);
+      for (let i = 0; i < 40 && Math.abs(side(x, z)) > 0.5; i++) {
+        const s = side(x, z);
         x -= hx * s;
         z -= hz * s;
       }
+      expect(Math.abs(side(x, z))).toBeLessThan(0.5);
+      // The cliff is about half up right on that trace (the stored trace is sampled every 32 m), whatever the running height.
+      expect(faultCliff.height(l, x, z, 0)).toBeGreaterThan(l.size * 0.3);
+      expect(faultCliff.height(l, x, z, 0)).toBeLessThan(l.size * 0.7);
+      expect(faultCliff.height(l, x, z, 250) - 250).toBeCloseTo(faultCliff.height(l, x, z, 0), 6);
       const up = faultCliff.height(l, x - hx * 40, z - hz * 40, 0), down = faultCliff.height(l, x + hx * 40, z + hz * 40, 0);
-      expect(faultSide(f, x + hx * 40, 0, z + hz * 40)).toBeGreaterThan(0);
+      expect(side(x + hx * 40, z + hz * 40)).toBeGreaterThan(0);
       expect(up - down).toBeGreaterThan(l.size * 0.8);
     }
   });

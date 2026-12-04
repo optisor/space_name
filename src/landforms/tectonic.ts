@@ -1,39 +1,97 @@
 import { BASALT, LIMESTONE } from '../geology/materials';
 import { fbm2 } from '../world/noise';
-import { cells, clamp01, dist, edge, hasLayer, landform, local, seedFrom, spot, sstep, type CellHit } from './shape';
+import { cells, clamp01, dist, edge, hasLayer, landform, local, r2, seedFrom, spot, sstep, type CellHit } from './shape';
 import type { Landform, LandformModule } from './types';
-
 
 /** How far erosion has worn a fault cliff back into the raised side, metres. */
 const CLIFF_WEAR = 300;
 
+/** Spacing of the stored fault trace, metres along strike. */
+const TRACE_STEP = 32;
+/** Index of the first trace offset in a fault cliff's data; the first u sits just before it. */
+const TRACE_AT = 8;
+
 /**
- * A cliff where a fault meets the surface. The fault already offsets the layers, so this only adds height.
- * data: [nx, ny, nz, fault x, fault refY, fault z, cliff width].
+ * Where the fault plane meets the base surface, as offsets across the strike every TRACE_STEP metres along it.
+ * At each step, solves for the offset t at which the plane's height equals the base surface there.
+ * Returns [first u, ...offsets], with u and t measured from the fault point along the strike and the horizontal normal.
+ */
+function traceOffsets(nx: number, ny: number, nz: number, fx: number, fy: number, fz: number, base: (x: number, z: number) => number, size: number): number[] {
+  const nh = Math.hypot(nx, nz), ax = nx / nh, az = nz / nh, dx = -az, dz = ax;
+  let u0 = Infinity, u1 = -Infinity;
+  for (const [cx, cz] of [[0, 0], [size, 0], [0, size], [size, size]]) {
+    const u = dx * (cx - fx) + dz * (cz - fz);
+    u0 = Math.min(u0, u);
+    u1 = Math.max(u1, u);
+  }
+  u0 = Math.floor(u0 / TRACE_STEP) * TRACE_STEP - TRACE_STEP;
+  u1 = Math.ceil(u1 / TRACE_STEP) * TRACE_STEP + TRACE_STEP;
+  const out = [u0];
+  let t = 0;
+  for (let u = u0; u <= u1; u += TRACE_STEP) {
+    // Damped fixed-point steps: the plane dips at least 60 degrees, so this settles in a few rounds.
+    for (let it = 0; it < 24; it++) {
+      const x = fx + dx * u + ax * t, z = fz + dz * u + az * t;
+      t = 0.5 * t + 0.5 * ((-ny * (base(x, z) - fy)) / nh);
+    }
+    out.push(r2(t));
+  }
+  return out;
+}
+
+/** Signed horizontal distance from the fault trace, positive on the side that dropped; scaled like distance to the plane. */
+function traceSide(l: Landform, x: number, z: number): number {
+  const [nx, , nz, fx, , fz] = l.data;
+  const nh = Math.hypot(nx, nz), ax = nx / nh, az = nz / nh;
+  const u = -az * (x - fx) + ax * (z - fz), v = ax * (x - fx) + az * (z - fz);
+  if (l.data.length < TRACE_AT + 2) return nh * v;
+  const last = l.data.length - 1, p = (u - l.data[TRACE_AT - 1]) / TRACE_STEP;
+  const i = Math.max(TRACE_AT, Math.min(last - 1, TRACE_AT + Math.floor(p)));
+  const f = Math.max(0, Math.min(1, p - (i - TRACE_AT)));
+  const t = l.data[i] + (l.data[i + 1] - l.data[i]) * f;
+  return nh * (v - t);
+}
+
+/**
+ * The fault trace as map points [x0, z0, x1, z1, …]: where the fault plane meets the base surface.
+ * A record without a stored trace gets a straight line through the fault point, `size` long each way.
+ */
+export function faultTrace(l: Landform, size: number): number[] {
+  const [nx, , nz, fx, , fz] = l.data;
+  const nh = Math.hypot(nx, nz) || 1, ax = nx / nh, az = nz / nh, dx = -az, dz = ax;
+  if (l.data.length < TRACE_AT + 2) return [fx - dx * size, fz - dz * size, fx + dx * size, fz + dz * size];
+  const out: number[] = [];
+  for (let i = TRACE_AT; i < l.data.length; i++) {
+    const u = l.data[TRACE_AT - 1] + (i - TRACE_AT) * TRACE_STEP, t = l.data[i];
+    out.push(fx + dx * u + ax * t, fz + dz * u + az * t);
+  }
+  return out;
+}
+
+/**
+ * A cliff where a fault meets the base surface. The fault already offsets the layers, so this only adds height.
+ * data: [nx, ny, nz, fault x, fault refY, fault z, cliff width, first u, ...trace offsets] (see traceOffsets).
  */
 export const faultCliff: LandformModule = {
   id: 'faultCliff', name: 'Fault cliff', kind: 'raised',
   place(ctx) {
     const size = ctx.base.size, out = [];
+    const base = (x: number, z: number) => ctx.base.height(x, z);
     for (const f of ctx.geology.faults) {
       if (ctx.rand() >= ctx.weight) continue;
       const height = Math.min(f.throw * (0.4 + 0.5 * ctx.rand()), ctx.relief * 0.25);
       const w = 6 + 9 * ctx.rand();
+      const trace = traceOffsets(f.nx, f.ny, f.nz, f.x, f.refY, f.z, base, size);
       // The cliff can run right across the planet, so its square covers all of it.
-      out.push(landform('faultCliff', size / 2, size / 2, size * 0.75, height, seedFrom(ctx.rand), 0, [f.nx, f.ny, f.nz, f.x, f.refY, f.z, w]));
+      out.push(landform('faultCliff', size / 2, size / 2, size * 0.75, height, seedFrom(ctx.rand), 0, [f.nx, f.ny, f.nz, f.x, f.refY, f.z, w, ...trace]));
     }
     return out;
   },
   height(l, x, z, h) {
-    const [nx, ny, nz, fx, fy, fz, w] = l.data;
-    // Signed distance to the fault plane at the current surface; positive on the side that dropped.
-    const s = nx * (x - fx) + ny * (h - fy) + nz * (z - fz);
+    const w = l.data[6], s = traceSide(l, x, z);
     return h + l.size * sstep(w / 2, -w / 2, s) * Math.exp(-Math.max(0, -s - w / 2) / CLIFF_WEAR);
   },
-  inside(l, x, z) {
-    const [nx, , nz, fx, , fz, w] = l.data;
-    return Math.abs(nx * (x - fx) + nz * (z - fz)) < Math.max(w, 30);
-  },
+  inside: (l, x, z) => Math.abs(traceSide(l, x, z)) < Math.max(l.data[6], 30),
 };
 
 function ridgeLift(l: Landform, x: number, z: number): number {

@@ -1,5 +1,6 @@
 import type { GeologyMeta } from '../geology/model';
 import { ORDER, landformModule, landformsNear } from '../landforms';
+import { faultTrace } from '../landforms/tectonic';
 import type { Landform, LandformId, LandformKind } from '../landforms/types';
 
 export const KIND_COLORS: Record<LandformKind, string> = { built: '#ffb347', cut: '#5ec8ff', raised: '#c49bff' };
@@ -35,13 +36,15 @@ export function outline(l: Landform, size: number): Outline {
     o.x = o.points[mid];
     o.z = o.points[mid + 1];
   } else if (l.id === 'faultCliff') {
-    // The trace where the fault plane meets its own reference height: through the fault point, along its strike.
-    const [nx, , nz, fx, , fz] = l.data;
-    const len = Math.hypot(nx, nz) || 1, dx = -nz / len, dz = nx / len;
+    // The trace where the fault plane meets the base surface, the same line the cliff stands on.
     o.shape = 'line';
-    o.points = [fx - dx * size * 1.5, fz - dz * size * 1.5, fx + dx * size * 1.5, fz + dz * size * 1.5];
-    o.x = fx;
-    o.z = fz;
+    o.points = faultTrace(l, size * 1.5);
+    // Label at the trace point nearest the fault's own point.
+    let best = Infinity;
+    for (let i = 0; i < o.points.length; i += 2) {
+      const d = Math.hypot(o.points[i] - l.data[3], o.points[i + 1] - l.data[5]);
+      if (d < best) [best, o.x, o.z] = [d, o.points[i], o.points[i + 1]];
+    }
   } else if (l.id === 'crater' || l.id === 'glassCrater') o.radius = l.data[0];
   return o;
 }

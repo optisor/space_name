@@ -4,7 +4,10 @@ import { BASALT } from '../../src/geology/materials';
 import { buildGeology } from '../../src/geology/model';
 import type { Landform } from '../../src/landforms/types';
 import { generateHeights } from '../../src/planetgen/terrain';
+import { faultSide } from '../../src/geology/structure';
+import { faultCliff } from '../../src/landforms/tectonic';
 import { landformAt, landformSummary, outline } from '../../src/viewer/landformMap';
+import { ctxFor } from '../landforms/helpers';
 
 const rec = (id: string, x: number, z: number, radius: number, data: number[] = []): Landform =>
   ({ id: id as Landform['id'], x, z, radius, size: 10, angle: 0, seed: 1, data });
@@ -25,6 +28,27 @@ describe('landform outlines', () => {
     const k = outline(rec('crater', 500, 500, 80, [50, 5]), 4000);
     expect(k.shape).toBe('circle');
     expect(k.radius).toBe(50);
+  });
+});
+
+describe('fault cliff outlines', () => {
+  it('follow the trace the cliff stands on, where the fault meets the base surface', () => {
+    const ctx = ctxFor('storm', 4);
+    const list = faultCliff.place(ctx);
+    expect(list.length).toBeGreaterThan(0);
+    for (const l of list) {
+      const f = ctx.geology.faults.find((g) => Math.abs(g.x - l.data[3]) < 0.01 && Math.abs(g.z - l.data[5]) < 0.01)!;
+      const o = outline(l, ctx.base.size);
+      let inside = 0;
+      for (let i = 0; i < o.points.length; i += 2) {
+        const x = o.points[i], z = o.points[i + 1];
+        if (x < 0 || z < 0 || x > ctx.base.size || z > ctx.base.size) continue;
+        inside++;
+        expect(Math.abs(faultSide(f, x, ctx.base.height(x, z), z))).toBeLessThan(1);
+        expect(Math.abs(faultCliff.height(l, x, z, 0) - l.size / 2)).toBeLessThan(l.size * 0.2);
+      }
+      expect(inside).toBeGreaterThan(10);
+    }
   });
 });
 
