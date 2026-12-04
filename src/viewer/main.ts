@@ -1,25 +1,44 @@
 import './viewer.css';
-import { blobToPlanet, planetToBlob } from '../blob/planetBlob';
+import { blobToPlanet } from '../blob/planetBlob';
+import { formatTonnes, formatVolume } from '../core/format';
 import { randomSeed } from '../core/random';
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
-import { generatePlanet, type PlanetData } from '../planetgen/generate';
+import { material } from '../geology/materials';
+import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import type { BlobInfo, BlobStore } from '../store/blobStore';
 import { HttpBlobStore } from '../store/httpBlobStore';
-import { MapView } from './mapView';
-import { depthOf, DIFFICULTY_COLORS, hex, nearestArea, resourceOf, selectionPoint, TIER_NAMES, typeOf, type Selection } from './model';
+import type { GenMessage } from './genWorker';
+import {
+  bedrockMap, collectOreCells, columnLog, describeCell, oreOverview, renderDepthSlice, renderSection,
+  type SectionLine, type SliceMode,
+} from './geoRender';
+import { MapView, rasterCanvas } from './mapView';
+import { DIFFICULTY_COLORS, hex, nearestArea, oreColors, resourcesOf, selectionPoint, TIER_NAMES, typeOf, type Selection } from './model';
 import { PlanetTable } from './table';
 import { View3D } from './view3d';
+
+type Tab = 'map' | 'section' | 'slice' | 'table';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 const store: BlobStore = new HttpBlobStore('/api/blobs');
 let blobs: BlobInfo[] = [];
 let planet: PlanetData | null = null;
 let openId: string | null = null;
 let selection: Selection = null;
+let tab: Tab = 'map';
+/** True once every tile of the open planet is unpacked. */
+let geoReady = false;
+let loadToken = 0;
+let mode: SliceMode = 'rock';
+let sliceDepth = 52;
+let line: SectionLine | null = null;
+let section: { canvas: HTMLCanvasElement; length: number; samples: number } | null = null;
+let worker: Worker | null = null;
 
 function status(text: string, error = false): void {
   const el = $('status');
@@ -27,15 +46,22 @@ function status(text: string, error = false): void {
   el.classList.toggle('err', error);
 }
 
+const names = (p: PlanetData) => resourcesOf(p).map((r) => r.name);
+
 const map = new MapView(
   $<HTMLCanvasElement>('map'),
   (h) => {
     $('readout').textContent = h
       ? `x ${h.x.toFixed(0)} m · z ${h.z.toFixed(0)} m · height ${h.height.toFixed(1)} m · slope ${h.slope.toFixed(0)}°${h.inside ? '' : ' · outside the survey area'}`
-      : 'Move over the map';
+      : tab === 'section' ? 'Click two points to draw a section line' : 'Move over the map';
+    if (tab === 'slice') cursorCard(h && h.inside ? [h.x, h.height - sliceDepth, h.z] : null);
   },
   (s) => pick(s, false),
 );
+map.onLine = (l) => {
+  line = l;
+  renderSectionNow();
+};
 const table = new PlanetTable($('table-panel'), (s) => pick(s, true));
 const view3d = new View3D($('view-3d'));
 view3d.onStatus = (f) => {
@@ -44,7 +70,7 @@ view3d.onStatus = (f) => {
   hud.textContent = `x ${f.x.toFixed(0)} · z ${f.z.toFixed(0)} · ${f.underground ? `inside the ground, ${(-f.above).toFixed(1)} m deep` : `${f.above.toFixed(0)} m above the ground`} · ${f.speed.toFixed(0)} m/s`;
   const t = $('fly-target');
   t.hidden = !f.target;
-  if (f.target) t.textContent = `${f.target.name} · ${f.target.tier.toLowerCase()} · ${f.target.units} units · ${f.target.depth.toFixed(1)} m deep · ${f.target.dist.toFixed(0)} m away`;
+  if (f.target) t.textContent = `${f.target.name} · ${f.target.tier.toLowerCase()} · grade ${f.target.grade} · ${f.target.depth.toFixed(0)} m deep · ${f.target.dist.toFixed(0)} m away`;
 };
 
 function pick(s: Selection, centre: boolean): void {
@@ -54,6 +80,19 @@ function pick(s: Selection, centre: boolean): void {
   renderInspector();
 }
 
+/** The card describing the cell under the cursor in the depth slice and the section. */
+function cursorCard(at: [number, number, number] | null): void {
+  const el = $('cursor-card');
+  const p = planet;
+  const d = p && geoReady && at ? describeCell(p.meta.geology, p.volume, p.heights, names(p), at[0], at[1], at[2]) : null;
+  el.hidden = !d;
+  if (!d) return;
+  el.innerHTML = `<b>${esc(d.rock)}</b> · ${d.depth.toFixed(0)} m deep<br>
+    ${d.ore ? `Ore: ${esc(d.ore)}<br>` : ''}
+    ${d.hazards.length ? `<span class="v-warn">${d.hazards.map(esc).join(' · ')}</span><br>` : ''}
+    Drill tier ${d.hardness} · ${d.temperature} °C`;
+}
+
 // ---------- blob list ----------
 
 async function refreshList(): Promise<void> {
@@ -61,7 +100,7 @@ async function refreshList(): Promise<void> {
     blobs = await store.list();
     renderList();
   } catch (err) {
-    status(`Could not list blobs: ${err instanceof Error ? err.message : err}. Is the dev server running?`, true);
+    status(`Could not list blobs: ${errText(err)}. Is the dev server running?`, true);
   }
 }
 
@@ -86,28 +125,54 @@ async function openBlob(id: string): Promise<void> {
   try {
     const bytes = await store.get(id);
     if (!bytes) throw new Error('not found');
-    show(await blobToPlanet(bytes), id, bytes.length);
-    status('');
+    await show(await blobToPlanet(bytes), id, bytes.length);
   } catch (err) {
-    status(`Could not open ${id}: ${err instanceof Error ? err.message : err}`, true);
+    status(`Could not open ${id}: ${errText(err)}`, true);
   }
 }
 
-function show(p: PlanetData, id: string | null, size: number): void {
+async function show(p: PlanetData, id: string | null, size: number): Promise<void> {
+  const token = ++loadToken;
   planet = p;
   openId = id;
   selection = null;
+  geoReady = false;
+  line = null;
+  section = null;
   view3d.close();
   $('panel-3d').hidden = true;
   $('empty').hidden = true;
   $('current').textContent = `${p.meta.id}.planet · ${p.meta.size / 1000} × ${p.meta.size / 1000} km · ${mb(size)}${id ? '' : ' · opened from file, not stored'}`;
   map.setPlanet(p);
   table.setPlanet(p);
+  setGeoTabs(false);
+  setTab(tab === 'table' ? 'table' : 'map');
   renderList();
   renderInspector();
+  status('Unpacking the underground… 0%');
+  await p.volume.loadAll((done, total) => {
+    if (token === loadToken) status(`Unpacking the underground… ${Math.round((done / total) * 100)}%`);
+  });
+  if (token !== loadToken) return;
+  const colors = oreColors(p);
+  map.setOverlays({ ore: rasterCanvas(oreOverview(p.volume, colors)), geology: rasterCanvas(bedrockMap(p.volume)) });
+  geoReady = true;
+  setGeoTabs(true);
+  renderInspector();
+  status('');
+}
+
+function setGeoTabs(on: boolean): void {
+  for (const id of ['tab-section', 'tab-slice']) {
+    const b = $<HTMLButtonElement>(id);
+    b.disabled = !on;
+    b.title = on ? '' : 'Available once the underground is unpacked';
+  }
 }
 
 // ---------- inspector ----------
+
+const row = (left: string, right: string) => `<div class="v-row"><span>${left}</span><span class="v-muted">${right}</span></div>`;
 
 function renderInspector(): void {
   const el = $('inspector');
@@ -118,14 +183,16 @@ function renderInspector(): void {
   }
   const type = typeOf(p);
   const s = p.meta.stats;
+  const g = p.meta.geology;
+  const gp = g.params;
+  const res = resourcesOf(p);
   const resources = [2, 1, 0]
-    .map((tier) => {
-      const def = resourceOf(p, { x: 0, y: 0, z: 0, resource: tier, tier: tier as 0 | 1 | 2, units: 0 });
-      return `<div class="v-row"><span><span class="v-dot" style="background:${hex(def.color)}"></span>${esc(def.name)} <span class="v-muted">(${TIER_NAMES[tier].toLowerCase()})</span></span><span>${s.lumps[tier]} lumps</span></div>`;
-    })
+    .map((i) => row(`<span class="v-dot" style="background:${hex(res[i].color)}"></span>${esc(res[i].name)} <span class="v-muted">(${TIER_NAMES[i].toLowerCase()})</span>`, formatTonnes(s.oreTonnes[i])))
     .join('');
+  const layers = g.stack.map((l) => row(esc(material(l.material).name), `${l.thickness.toFixed(0)} m`)).join('') + row(esc(material(g.basement).name), 'below');
+  const water = { none: 'no water history', ancient: 'ancient water', frozen: 'frozen water' }[gp.water];
   const areas = p.meta.landingAreas
-    .map((a) => `<div class="v-row"><span><span class="v-dot" style="background:${DIFFICULTY_COLORS[a.difficulty]}"></span>${esc(a.name)}</span><span class="v-muted">${DIFFICULTY_LABELS[a.difficulty]}</span></div>`)
+    .map((a) => row(`<span class="v-dot" style="background:${DIFFICULTY_COLORS[a.difficulty]}"></span>${esc(a.name)}`, DIFFICULTY_LABELS[a.difficulty]))
     .join('');
   el.innerHTML = `
     <div><h2>${esc(type.name)}</h2><div class="v-muted">Seed ${p.meta.seed} · generator v${p.meta.generatorVersion}</div>
@@ -134,94 +201,230 @@ function renderInspector(): void {
       <div><small>Gravity</small><b>${type.gravity} m/s²</b></div>
       <div><small>Wind</small><b>${type.wind ? `up to ${type.wind}` : 'none'}</b></div>
       <div><small>Height range</small><b>${s.minHeight.toFixed(0)} to ${s.maxHeight.toFixed(0)} m</b></div>
-      <div><small>Total value</small><b>${s.totalValue.toLocaleString()}</b></div>
+      <div><small>Deepest ore</small><b>${s.deepestOre.toFixed(0)} m</b></div>
+      <div><small>Open caves</small><b>${formatVolume(s.caveVolume)}</b></div>
+      <div><small>Gas pockets</small><b>${formatVolume(s.gasVolume)}</b></div>
+      <div><small>Water</small><b>${formatVolume(s.waterVolume)}</b></div>
+      <div><small>Rock heat</small><b>${gp.surfaceTemp.toFixed(0)} °C, +${gp.heatGradient.toFixed(1)} per 100 m</b></div>
     </div>
     <div><div class="v-label" style="margin-bottom:4px">Resources</div>${resources}</div>
+    <div><div class="v-label" style="margin-bottom:4px">Geology</div>
+      <div class="v-muted" style="margin-bottom:4px">${gp.age.toFixed(1)} billion years · ${water} · ${g.faults.length} faults · ${g.intrusions.length} intrusions · ${g.craters.length} buried craters</div>
+      ${layers}</div>
     <div><div class="v-label" style="margin-bottom:4px">Landing areas</div>${areas}</div>
     ${selectionCard(p)}`;
   el.querySelector<HTMLButtonElement>('[data-3d]')?.addEventListener('click', open3d);
+  el.querySelector<HTMLButtonElement>('[data-section]')?.addEventListener('click', () => {
+    const pt = selectionPoint(p, selection);
+    if (!pt || !geoReady) return;
+    line = { ax: pt.x - 300, az: pt.z, bx: pt.x + 300, bz: pt.z };
+    setTab('section');
+    renderSectionNow();
+  });
 }
 
 function selectionCard(p: PlanetData): string {
-  if (!selection) return '<div class="v-muted">Click a lump or landing area on the map or in the table.</div>';
-  if (selection.kind === 'ore') {
-    const o = p.ore[selection.index];
-    const res = resourceOf(p, o);
-    const near = nearestArea(p, o.x, o.z);
-    return `<div class="v-card"><div class="v-label">Selected lump #${selection.index}</div>
-      <b>${esc(res.name)} · ${o.units} units</b><br>
-      ${TIER_NAMES[o.tier]} · depth ${depthOf(p, o).toFixed(1)} m · value ${o.units * res.value}<br>
-      Position ${o.x.toFixed(0)}, ${o.z.toFixed(0)}<br>
-      ${near ? `Nearest landing area: ${esc(near.area.name)} (${DIFFICULTY_LABELS[near.area.difficulty].toLowerCase()}), ${near.dist.toFixed(0)} m` : ''}<br>
-      <button type="button" data-3d>Open in 3D</button></div>`;
+  if (!selection) return '<div class="v-muted">Click a landing area or any point on the map.</div>';
+  const buttons = `<button type="button" data-3d>Open in 3D</button> <button type="button" data-section ${geoReady ? '' : 'disabled'}>Section through here</button>`;
+  if (selection.kind === 'point') {
+    const { x, z } = selection;
+    const near = nearestArea(p, x, z);
+    const log = geoReady ? columnLog(p.volume, p.heights, x, z, names(p)) : [];
+    const logHtml = log
+      .map((e) => `<div><span class="v-muted">${e.top}–${e.bottom} m</span><span>${esc(e.rock)}${e.ore ? ` · <b>${esc(e.ore)}</b>` : ''}</span></div>`)
+      .join('');
+    return `<div class="v-card"><div class="v-label">Selected point</div>
+      <b>${x.toFixed(0)}, ${z.toFixed(0)}</b> · height ${p.heights.height(x, z).toFixed(1)} m<br>
+      ${near ? `Nearest landing area: ${esc(near.area.name)} (${DIFFICULTY_LABELS[near.area.difficulty].toLowerCase()}), ${near.dist.toFixed(0)} m<br>` : ''}
+      <div class="v-label" style="margin-top:6px">Drill log</div>
+      <div class="v-log">${logHtml || '<span class="v-muted">Still unpacking…</span>'}</div>
+      ${buttons}</div>`;
   }
   const id = selection.id;
-  const a = p.meta.landingAreas.find((l) => l.id === id)!;
+  const a = p.meta.landingAreas.find((l) => l.id === id);
+  if (!a) return '';
   const n = p.meta.stats.nearby[a.id];
   return `<div class="v-card"><div class="v-label">Selected landing area</div>
     <b>${esc(a.name)} · ${DIFFICULTY_LABELS[a.difficulty]}</b><br>
     Pad radius ${a.radius} m · height ${a.y.toFixed(1)} m<br>
     Slope around the pad ${p.heights.slopeDeg(a.x + a.radius + 10, a.z).toFixed(0)}°<br>
-    Within 150 m: ${n[2]} rare, ${n[1]} uncommon, ${n[0]} common<br>
-    <button type="button" data-3d>Open in 3D</button></div>`;
+    Within 150 m: ${formatTonnes(n[2])} rare, ${formatTonnes(n[1])} uncommon, ${formatTonnes(n[0])} common<br>
+    ${buttons}</div>`;
+}
+
+// ---------- depth slice and section ----------
+
+let sliceQueued = false;
+function updateSlice(): void {
+  if (sliceQueued) return;
+  sliceQueued = true;
+  requestAnimationFrame(() => {
+    sliceQueued = false;
+    const p = planet;
+    if (!p || !geoReady || tab !== 'slice') return;
+    map.setSlice(rasterCanvas(renderDepthSlice(p.volume, p.heights, sliceDepth, mode, oreColors(p))));
+  });
+}
+
+function renderSectionNow(): void {
+  const p = planet;
+  if (!p || !line || !geoReady) {
+    section = null;
+  } else {
+    const r = renderSection(p.volume, line, mode, oreColors(p));
+    section = { canvas: rasterCanvas(r.raster), length: r.length, samples: r.samples };
+  }
+  map.setLine(tab === 'section' ? line : null);
+  drawSection();
+}
+
+/** Where the section image sits in its canvas: stretched to the full width, and vertically by up to 4 times that scale. */
+function sectionFit(cv: HTMLCanvasElement, img: HTMLCanvasElement) {
+  const sx = cv.width / img.width;
+  const sy = Math.min(cv.height / img.height, sx * 4);
+  return { sx, sy };
+}
+
+function drawSection(): void {
+  const cv = $<HTMLCanvasElement>('section');
+  if ($('section-panel').hidden) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== w || cv.height !== h) {
+    cv.width = w;
+    cv.height = h;
+  }
+  const ctx = cv.getContext('2d')!;
+  ctx.fillStyle = '#0d111c';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  const p = planet;
+  if (!section || !p) {
+    $('section-info').textContent = 'Click two points on the map to draw a section line.';
+    return;
+  }
+  const img = section.canvas;
+  const { sx, sy } = sectionFit(cv, img);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0, img.width * sx, img.height * sy);
+  // Height marks every 100 m.
+  const g = p.meta.geology.grid;
+  ctx.fillStyle = '#8a93a8';
+  ctx.strokeStyle = 'rgba(138,147,168,0.25)';
+  ctx.font = `${11 * dpr}px Inter, sans-serif`;
+  for (let y = Math.floor(g.yTop / 100) * 100; y > g.yBottom; y -= 100) {
+    const py = ((g.yTop - y) / g.cell) * sy;
+    ctx.beginPath();
+    ctx.moveTo(0, py);
+    ctx.lineTo(cv.width, py);
+    ctx.stroke();
+    ctx.fillText(`${y} m`, 6 * dpr, py - 3 * dpr);
+  }
+  $('section-info').textContent = `A to B, ${section.length.toFixed(0)} m · heights ${g.yTop} to ${g.yBottom} m · vertical scale ×${(sy / sx).toFixed(1)}`;
+}
+
+$('section').addEventListener('pointermove', (e) => {
+  const p = planet;
+  if (!p || !section || !line) return cursorCard(null);
+  const cv = $<HTMLCanvasElement>('section');
+  const r = cv.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const { sx, sy } = sectionFit(cv, section.canvas);
+  const s = Math.floor(((e.clientX - r.left) * dpr) / sx), j = Math.floor(((e.clientY - r.top) * dpr) / sy);
+  const g = p.meta.geology.grid;
+  if (s < 0 || s >= section.samples || j < 0 || j >= g.ny) return cursorCard(null);
+  const t = s / (section.samples - 1);
+  cursorCard([line.ax + (line.bx - line.ax) * t, g.yTop - (j + 0.5) * g.cell, line.az + (line.bz - line.az) * t]);
+});
+$('section').addEventListener('pointerleave', () => cursorCard(null));
+new ResizeObserver(() => drawSection()).observe($('section'));
+
+function setMode(m: SliceMode): void {
+  mode = m;
+  document.querySelectorAll<HTMLButtonElement>('.v-modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
+  if (tab === 'slice') updateSlice();
+  if (tab === 'section') renderSectionNow();
 }
 
 // ---------- 3D ----------
 
 function open3d(): void {
-  if (!planet) return;
-  const pt = selectionPoint(planet, selection) ?? map.centre();
+  const p = planet;
+  if (!p) return;
+  const pt = selectionPoint(p, selection) ?? map.centre();
   $('panel-3d').hidden = false;
-  $('title-3d').textContent = `Flying over ${planet.meta.id} · started at ${pt.x.toFixed(0)}, ${pt.z.toFixed(0)}`;
-  view3d.open(planet, pt.x, pt.z, $<HTMLInputElement>('xray').checked);
+  $('title-3d').textContent = `Flying over ${p.meta.id} · started at ${pt.x.toFixed(0)}, ${pt.z.toFixed(0)}`;
+  const ore = geoReady ? collectOreCells(p.volume, pt.x, pt.z, 300) : [];
+  view3d.open(p, pt.x, pt.z, $<HTMLInputElement>('xray').checked, ore, oreColors(p), names(p));
 }
 
 // ---------- generate and drop ----------
 
-async function generate(e: Event): Promise<void> {
+function generate(e: Event): void {
   e.preventDefault();
   const typeId = ($<HTMLSelectElement>('gen-type').value || undefined) as PlanetTypeId | undefined;
   const seedText = $<HTMLInputElement>('gen-seed').value.trim();
   const seed = seedText ? Number(seedText) : randomSeed();
   if (!Number.isInteger(seed) || seed <= 0) return status('The seed must be a positive whole number.', true);
-  status('Generating… (about 2 seconds)');
-  await new Promise((r) => setTimeout(r, 30)); // let the status paint before the heavy work
-  try {
-    const p = generatePlanet(seed, typeId);
-    const bytes = await planetToBlob(p);
-    await store.put(p.meta.id, bytes);
-    await refreshList();
-    show(p, p.meta.id, bytes.length);
-    status(`Generated and stored ${p.meta.id}.`);
-  } catch (err) {
-    status(`Generation failed: ${err instanceof Error ? err.message : err}`, true);
-  }
+  worker?.terminate();
+  const w = (worker = new Worker(new URL('./genWorker.ts', import.meta.url), { type: 'module' }));
+  status('Generating… 0%');
+  w.onmessage = async (ev: MessageEvent<GenMessage>) => {
+    const m = ev.data;
+    if (m.kind === 'progress') return status(`Generating… ${Math.round((m.done / m.total) * 100)}%`);
+    w.terminate();
+    if (worker === w) worker = null;
+    if (m.kind === 'error') return status(`Generation failed: ${m.message}`, true);
+    try {
+      await store.put(m.id, m.bytes);
+      await refreshList();
+      await show(await blobToPlanet(m.bytes), m.id, m.bytes.length);
+      status(`Generated and stored ${m.id}.`);
+    } catch (err) {
+      status(`Generation failed: ${errText(err)}`, true);
+    }
+  };
+  w.onerror = (ev) => {
+    status(`Generation failed: ${ev.message}`, true);
+    w.terminate();
+    if (worker === w) worker = null;
+  };
+  w.postMessage({ seed, typeId });
 }
 
 async function openFile(file: File): Promise<void> {
   status(`Reading ${file.name}…`);
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    show(await blobToPlanet(bytes), null, bytes.length);
-    status('');
+    await show(await blobToPlanet(bytes), null, bytes.length);
   } catch (err) {
-    status(`Could not open ${file.name}: ${err instanceof Error ? err.message : err}`, true);
+    status(`Could not open ${file.name}: ${errText(err)}`, true);
   }
 }
 
 // ---------- wiring ----------
 
-function setTab(t: 'map' | 'table'): void {
-  $('tab-map').classList.toggle('on', t === 'map');
-  $('tab-table').classList.toggle('on', t === 'table');
-  $('map-panel').hidden = t !== 'map';
+function setTab(t: Tab): void {
+  if ((t === 'section' || t === 'slice') && !geoReady) return;
+  tab = t;
+  for (const k of ['map', 'section', 'slice', 'table'] as const) $(`tab-${k}`).classList.toggle('on', k === t);
+  $('map-panel').hidden = t === 'table';
   $('table-panel').hidden = t !== 'table';
+  $('section-panel').hidden = t !== 'section';
+  $('slice-bar').hidden = t !== 'slice';
+  $('cursor-card').hidden = true;
+  map.setLineMode(t === 'section');
+  map.setLine(t === 'section' ? line : null);
+  if (t === 'slice') updateSlice();
+  else map.setSlice(null);
+  if (t === 'section') requestAnimationFrame(drawSection);
 }
 
 $('tab-map').onclick = () => setTab('map');
+$('tab-section').onclick = () => setTab('section');
+$('tab-slice').onclick = () => setTab('slice');
 $('tab-table').onclick = () => setTab('table');
 $('search').oninput = renderList;
-$('gen-form').onsubmit = (e) => void generate(e);
+$('gen-form').onsubmit = generate;
 $('zoom-in').onclick = () => map.zoom(1.6);
 $('zoom-out').onclick = () => map.zoom(1 / 1.6);
 $('zoom-fit').onclick = () => map.fit();
@@ -231,9 +434,15 @@ $('close-3d').onclick = () => {
   $('panel-3d').hidden = true;
 };
 $<HTMLInputElement>('xray').onchange = (e) => view3d.setGhost((e.target as HTMLInputElement).checked);
-for (const [id, key] of [['layer-shading', 'shading'], ['layer-areas', 'areas'], ['layer-ore', 'ore'], ['layer-slope', 'slope']] as const) {
+for (const [id, key] of [['layer-shading', 'shading'], ['layer-areas', 'areas'], ['layer-ore', 'ore'], ['layer-geology', 'geology'], ['layer-slope', 'slope']] as const) {
   $<HTMLInputElement>(id).onchange = (e) => map.setLayers({ [key]: (e.target as HTMLInputElement).checked });
 }
+$<HTMLInputElement>('slice-depth').oninput = (e) => {
+  sliceDepth = Number((e.target as HTMLInputElement).value);
+  $('slice-value').textContent = `${sliceDepth} m`;
+  updateSlice();
+};
+document.querySelectorAll<HTMLButtonElement>('.v-modes button').forEach((b) => (b.onclick = () => setMode(b.dataset.mode as SliceMode)));
 window.addEventListener('dragover', (e) => {
   e.preventDefault();
   document.body.classList.add('dragging');

@@ -2,10 +2,11 @@ import { PLANET_TYPES, type PlanetType } from '../data/planetTypes';
 import { resource, type ResourceDef } from '../data/resources';
 import type { PlanetData } from '../planetgen/generate';
 import type { LandingArea } from '../planetgen/landing';
-import type { OreRecord } from '../planetgen/ore';
+import type { OreColors } from './geoRender';
 
-export type Selection = { kind: 'ore'; index: number } | { kind: 'area'; id: string } | null;
+export type Selection = { kind: 'area'; id: string } | { kind: 'point'; x: number; z: number } | null;
 
+/** Indexed by ore tier − 1. */
 export const TIER_NAMES = ['Common', 'Uncommon', 'Rare'] as const;
 export const DIFFICULTY_COLORS = ['#7dff9a', '#ffd166', '#ff9a62', '#ff5c7a'] as const;
 
@@ -15,8 +16,15 @@ export function typeOf(p: PlanetData): PlanetType {
   return PLANET_TYPES[p.meta.typeId];
 }
 
-export function resourceOf(p: PlanetData, o: OreRecord): ResourceDef {
-  return resource(typeOf(p).resources[o.resource]);
+/** The planet's common, uncommon and rare resources. */
+export function resourcesOf(p: PlanetData): [ResourceDef, ResourceDef, ResourceDef] {
+  const [a, b, c] = typeOf(p).resources.map((id) => resource(id));
+  return [a, b, c];
+}
+
+export function oreColors(p: PlanetData): OreColors {
+  const [a, b, c] = resourcesOf(p);
+  return [a.color, b.color, c.color];
 }
 
 export function nearestArea(p: PlanetData, x: number, z: number): { area: LandingArea; dist: number } | null {
@@ -28,34 +36,26 @@ export function nearestArea(p: PlanetData, x: number, z: number): { area: Landin
   return best;
 }
 
-export function depthOf(p: PlanetData, o: OreRecord): number {
-  return p.heights.height(o.x, o.z) - o.y;
-}
-
 export function selectionPoint(p: PlanetData, sel: Selection): { x: number; z: number } | null {
   if (!sel) return null;
-  if (sel.kind === 'ore') {
-    const o = p.ore[sel.index];
-    return o ? { x: o.x, z: o.z } : null;
-  }
+  if (sel.kind === 'point') return { x: sel.x, z: sel.z };
   const a = p.meta.landingAreas.find((l) => l.id === sel.id);
   return a ? { x: a.x, z: a.z } : null;
 }
 
 /**
- * The ore lump closest to a line of sight: within maxDist metres and maxAngle radians of the direction.
- * `dir` must be a unit vector. Returns the lump index, or -1.
+ * The point closest to a line of sight: within maxDist metres and maxAngle radians of the direction.
+ * `dir` must be a unit vector. Returns the point's index, or -1.
  */
-export function aimedLump(
-  ore: readonly OreRecord[],
+export function aimedPoint(
+  points: readonly { x: number; y: number; z: number }[],
   eye: { x: number; y: number; z: number },
   dir: { x: number; y: number; z: number },
   maxDist: number,
   maxAngle: number,
 ): number {
-  const minCos = Math.cos(maxAngle);
-  let best = -1, bestCos = minCos;
-  ore.forEach((o, i) => {
+  let best = -1, bestCos = Math.cos(maxAngle);
+  points.forEach((o, i) => {
     const dx = o.x - eye.x, dy = o.y - eye.y, dz = o.z - eye.z;
     if (Math.abs(dx) > maxDist || Math.abs(dz) > maxDist) return;
     const d = Math.hypot(dx, dy, dz);

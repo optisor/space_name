@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { PlanetData } from '../planetgen/generate';
-import type { OreRecord } from '../planetgen/ore';
-import { aimedLump, DIFFICULTY_COLORS, depthOf, resourceOf, TIER_NAMES, typeOf } from './model';
+import type { OreCell, OreColors } from './geoRender';
+import { aimedPoint, DIFFICULTY_COLORS, TIER_NAMES, typeOf } from './model';
 
 /** Chunks are CHUNK × CHUNK grid cells; every LOD step below divides CHUNK. */
 const CHUNK = 100;
@@ -18,7 +18,7 @@ export interface FlyStatus {
   above: number;
   speed: number;
   underground: boolean;
-  target: { name: string; tier: string; units: number; depth: number; dist: number } | null;
+  target: { name: string; tier: string; grade: number; depth: number; dist: number } | null;
 }
 
 interface Chunk {
@@ -43,6 +43,8 @@ export class View3D {
   /** Skirts hide cracks between detail levels; they are hidden whenever the ground is see-through. */
   private skirtMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   private ore: THREE.InstancedMesh | null = null;
+  private oreCells: OreCell[] = [];
+  private oreNames: readonly string[] = [];
   private hemi = new THREE.HemisphereLight(0xffffff, 0x404050, 1.1);
   private lamp = new THREE.PointLight(0xfff2dd, 0, 60, 1.2);
   private fog = new THREE.Fog(0x000000, 1, 2);
@@ -64,7 +66,7 @@ export class View3D {
 
   constructor(private host: HTMLElement) {}
 
-  open(p: PlanetData, cx: number, cz: number, ghost: boolean): void {
+  open(p: PlanetData, cx: number, cz: number, ghost: boolean, ore: OreCell[], colors: OreColors, names: readonly string[]): void {
     this.close();
     this.planet = p;
     this.ghost = ghost;
@@ -102,7 +104,9 @@ export class View3D {
     const per = f.size / f.spacing / CHUNK;
     for (let ck = 0; ck < per; ck++) for (let ci = 0; ci < per; ci++) this.chunks.push({ ci, ck, step: 0, mesh: null });
 
-    this.buildOre(p);
+    this.oreCells = ore;
+    this.oreNames = names;
+    this.buildOre(ore, colors, p.meta.geology.grid.cell);
     this.buildPads(p);
 
     this.camera.position.set(cx - 60, f.height(cx, cz) + 45, cz + 60);
@@ -144,6 +148,7 @@ export class View3D {
     });
     this.chunks = [];
     this.ore = null;
+    this.oreCells = [];
     this.planet = null;
     this.keys.clear();
     if (this.renderer) {
@@ -243,21 +248,20 @@ export class View3D {
     }
   }
 
-  private buildOre(p: PlanetData): void {
-    const geo = new THREE.IcosahedronGeometry(1, 0);
-    const mat = new THREE.MeshLambertMaterial({ flatShading: true, emissive: 0x222222 });
-    const mesh = new THREE.InstancedMesh(geo, mat, p.ore.length);
+  /** One box per ore cell, sized by grade and coloured by resource. */
+  private buildOre(ore: OreCell[], colors: OreColors, cell: number): void {
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const mat = new THREE.MeshLambertMaterial({ emissive: 0x222222 });
+    const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, ore.length));
+    mesh.count = ore.length;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), at = new THREE.Vector3();
-    const e = new THREE.Euler();
     const colour = new THREE.Color();
-    p.ore.forEach((o, i) => {
-      const size = 0.45 + o.tier * 0.3 + o.units * 0.035;
-      e.set(i * 1.7, i * 2.3, i * 0.9);
-      q.setFromEuler(e);
-      sc.set(size * 1.25, size, size * 0.9);
+    ore.forEach((o, i) => {
+      const size = cell * (0.3 + (o.grade / 15) * 0.6);
+      sc.set(size, size, size);
       at.set(o.x, o.y, o.z);
       mesh.setMatrixAt(i, m.compose(at, q, sc));
-      mesh.setColorAt(i, colour.set(resourceOf(p, o).color));
+      mesh.setColorAt(i, colour.set(colors[o.tier - 1]));
     });
     mesh.renderOrder = 3;
     this.ore = mesh;
@@ -410,11 +414,16 @@ export class View3D {
     let target: FlyStatus['target'] = null;
     if (this.underground || this.ghost) {
       const dir = this.camera.getWorldDirection(new THREE.Vector3());
-      const i = aimedLump(p.ore, cam, dir, 80, 0.06);
+      const i = aimedPoint(this.oreCells, cam, dir, 80, 0.06);
       if (i >= 0) {
-        const o: OreRecord = p.ore[i];
-        const dist = Math.hypot(o.x - cam.x, o.y - cam.y, o.z - cam.z);
-        target = { name: resourceOf(p, o).name, tier: TIER_NAMES[o.tier], units: o.units, depth: depthOf(p, o), dist };
+        const o = this.oreCells[i];
+        target = {
+          name: this.oreNames[o.tier - 1],
+          tier: TIER_NAMES[o.tier - 1],
+          grade: o.grade,
+          depth: p.heights.height(o.x, o.z) - o.y,
+          dist: Math.hypot(o.x - cam.x, o.y - cam.y, o.z - cam.z),
+        };
       }
     }
     return { x: cam.x, z: cam.z, above: cam.y - p.heights.height(cam.x, cam.z), speed, underground: this.underground, target };

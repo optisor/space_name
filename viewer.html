@@ -43,6 +43,8 @@
       <main class="v-centre">
         <div class="v-tabs" role="tablist">
           <button class="on" id="tab-map" role="tab" type="button">Map</button>
+          <button id="tab-section" role="tab" type="button" disabled title="Available once the underground is unpacked">Section</button>
+          <button id="tab-slice" role="tab" type="button" disabled title="Available once the underground is unpacked">Depth slice</button>
           <button id="tab-table" role="tab" type="button">Table</button>
         </div>
         <section class="v-map" id="map-panel">
@@ -51,9 +53,20 @@
             <span class="v-label">Layers</span>
             <label><input type="checkbox" id="layer-shading" checked> Height shading</label>
             <label><input type="checkbox" id="layer-areas" checked> Landing areas</label>
-            <label><input type="checkbox" id="layer-ore" checked> Ore by tier</label>
+            <label><input type="checkbox" id="layer-ore" checked> Richest ore below</label>
+            <label><input type="checkbox" id="layer-geology"> Bedrock geology</label>
             <label><input type="checkbox" id="layer-slope"> Slope over 22°</label>
             <label title="Player edits come with saves, in a later step"><input type="checkbox" id="layer-edits" disabled> Player edits</label>
+          </div>
+          <div class="v-slicebar" id="slice-bar" hidden>
+            <label for="slice-depth">Depth below the surface</label>
+            <input type="range" id="slice-depth" min="4" max="500" step="4" value="52">
+            <span id="slice-value">52 m</span>
+            <div class="v-seg v-modes" role="group" aria-label="What to show">
+              <button type="button" data-mode="rock" class="on">Rock</button>
+              <button type="button" data-mode="ore">Ore</button>
+              <button type="button" data-mode="hazard">Hazards</button>
+            </div>
           </div>
           <div class="v-readout" id="readout">Move over the map</div>
           <div class="v-mapbtns">
@@ -64,7 +77,20 @@
           </div>
           <div class="v-empty" id="empty">Pick a blob on the left, generate a new planet, or drop a .planet file.</div>
         </section>
+        <section class="v-section" id="section-panel" hidden>
+          <div class="v-sectionbar">
+            <span id="section-info">Click two points on the map to draw a section line.</span>
+            <div class="v-grow"></div>
+            <div class="v-seg v-modes" role="group" aria-label="What to show">
+              <button type="button" data-mode="rock" class="on">Rock</button>
+              <button type="button" data-mode="ore">Ore</button>
+              <button type="button" data-mode="hazard">Hazards</button>
+            </div>
+          </div>
+          <canvas id="section" aria-label="Vertical section through the ground"></canvas>
+        </section>
         <section class="v-table" id="table-panel" hidden></section>
+        <div class="v-cursor" id="cursor-card" hidden></div>
         <section class="v-3d" id="panel-3d" hidden>
           <div class="v-3dbar">
             <span id="title-3d">3D view</span>

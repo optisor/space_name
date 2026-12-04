@@ -1,55 +1,33 @@
+import { formatTonnes } from '../core/format';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
-import { depthOf, DIFFICULTY_COLORS, hex, nearestArea, resourceOf, TIER_NAMES, type Selection } from './model';
+import { DIFFICULTY_COLORS, hex, resourcesOf, TIER_NAMES, type Selection } from './model';
 
 type Cell = string | number;
 interface Row {
   sel: Selection;
   cells: Cell[];
   html: string[];
-  tier?: number;
 }
+type Tab = 'areas' | 'resources';
 
-const MAX_ROWS = 400;
-
-/** Sortable tables of every ore lump and every landing area. Clicking a row selects it. */
+/** Sortable tables of the landing areas and the planet's resources. Clicking a row selects a landing area. */
 export class PlanetTable {
   private planet: PlanetData | null = null;
-  private tab: 'ore' | 'areas' = 'ore';
-  private tier: 'all' | 0 | 1 | 2 = 'all';
-  private sort = { col: 2, dir: -1 };
-  private oreRows: Row[] = [];
-  private areaRows: Row[] = [];
+  private tab: Tab = 'areas';
+  private sort = { col: 1, dir: 1 };
+  private rows: Record<Tab, Row[]> = { areas: [], resources: [] };
   private selected: Selection = null;
 
   constructor(private root: HTMLElement, private onPick: (s: Selection) => void) {}
 
   setPlanet(p: PlanetData | null): void {
     this.planet = p;
-    this.oreRows = [];
-    this.areaRows = [];
+    this.rows = { areas: [], resources: [] };
     if (p) {
-      this.oreRows = p.ore.map((o, i) => {
-        const res = resourceOf(p, o);
-        const near = nearestArea(p, o.x, o.z);
-        const depth = depthOf(p, o);
-        return {
-          sel: { kind: 'ore', index: i },
-          tier: o.tier,
-          cells: [res.name, TIER_NAMES[o.tier], o.tier, o.units, depth, o.x, o.z, near ? near.dist : 0],
-          html: [
-            `<span class="v-dot" style="background:${hex(res.color)}"></span>${res.name}`,
-            TIER_NAMES[o.tier],
-            String(o.units),
-            `${depth.toFixed(1)} m`,
-            o.x.toFixed(0),
-            o.z.toFixed(0),
-            near ? `${near.area.name} · ${near.dist.toFixed(0)} m` : '–',
-          ],
-        } satisfies Row;
-      });
-      this.areaRows = p.meta.landingAreas.map((a) => {
-        const n = p.meta.stats.nearby[a.id];
+      const near = p.meta.stats.nearby;
+      this.rows.areas = p.meta.landingAreas.map((a) => {
+        const n = near[a.id];
         return {
           sel: { kind: 'area', id: a.id },
           cells: [a.name, a.difficulty, a.radius, a.x, a.z, a.y, n[2], n[1], n[0]],
@@ -60,9 +38,24 @@ export class PlanetTable {
             a.x.toFixed(0),
             a.z.toFixed(0),
             `${a.y.toFixed(1)} m`,
-            String(n[2]),
-            String(n[1]),
-            String(n[0]),
+            formatTonnes(n[2]),
+            formatTonnes(n[1]),
+            formatTonnes(n[0]),
+          ],
+        } satisfies Row;
+      });
+      const res = resourcesOf(p);
+      this.rows.resources = [2, 1, 0].map((i) => {
+        const best = [...p.meta.landingAreas].sort((a, b) => near[b.id][i] - near[a.id][i])[0];
+        const bestTonnes = best ? near[best.id][i] : 0;
+        return {
+          sel: best && bestTonnes > 0 ? { kind: 'area', id: best.id } : null,
+          cells: [res[i].name, i, p.meta.stats.oreTonnes[i], bestTonnes],
+          html: [
+            `<span class="v-dot" style="background:${hex(res[i].color)}"></span>${res[i].name}`,
+            TIER_NAMES[i],
+            formatTonnes(p.meta.stats.oreTonnes[i]),
+            best && bestTonnes > 0 ? `${best.name} · ${formatTonnes(bestTonnes)} within 150 m` : 'none near a landing area',
           ],
         } satisfies Row;
       });
@@ -81,44 +74,29 @@ export class PlanetTable {
       this.root.innerHTML = '<p class="v-note">No planet open.</p>';
       return;
     }
-    const isOre = this.tab === 'ore';
-    // Ore columns sort by the hidden numeric tier instead of the tier name.
-    const headers = isOre
-      ? [['Resource', 0], ['Tier', 2], ['Units', 3], ['Depth', 4], ['X', 5], ['Z', 6], ['Nearest landing area', 7]]
-      : [['Name', 0], ['Difficulty', 1], ['Pad', 2], ['X', 3], ['Z', 4], ['Height', 5], ['Rare near', 6], ['Uncommon near', 7], ['Common near', 8]];
-    let rows = isOre ? this.oreRows : this.areaRows;
-    if (isOre && this.tier !== 'all') rows = rows.filter((r) => r.tier === this.tier);
+    const isAreas = this.tab === 'areas';
+    const headers: [string, number][] = isAreas
+      ? [['Name', 0], ['Difficulty', 1], ['Pad', 2], ['X', 3], ['Z', 4], ['Height', 5], ['Rare near', 6], ['Uncommon near', 7], ['Common near', 8]]
+      : [['Resource', 0], ['Tier', 1], ['On the planet', 2], ['Best landing area', 3]];
     const { col, dir } = this.sort;
-    rows = [...rows].sort((a, b) => {
+    const rows = [...this.rows[this.tab]].sort((a, b) => {
       const x = a.cells[col], y = b.cells[col];
       return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))) * dir;
     });
-    const shown = rows.slice(0, MAX_ROWS);
-    const same = (s: Selection) => JSON.stringify(s) === JSON.stringify(this.selected);
+    const same = (s: Selection) => s !== null && JSON.stringify(s) === JSON.stringify(this.selected);
     this.root.innerHTML = `
       <div class="v-tabs">
-        <button type="button" data-tab="ore" class="${isOre ? 'on' : ''}">Ore lumps (${p.ore.length})</button>
-        <button type="button" data-tab="areas" class="${isOre ? '' : 'on'}">Landing areas (${p.meta.landingAreas.length})</button>
-        ${isOre ? `<label style="margin-left:16px">Tier <select data-tier>
-          <option value="all">All</option><option value="2">Rare</option><option value="1">Uncommon</option><option value="0">Common</option>
-        </select></label>` : ''}
+        <button type="button" data-tab="areas" class="${isAreas ? 'on' : ''}">Landing areas (${p.meta.landingAreas.length})</button>
+        <button type="button" data-tab="resources" class="${isAreas ? '' : 'on'}">Resources</button>
       </div>
       <table>
         <thead><tr>${headers.map(([h, c]) => `<th><button type="button" data-col="${c}">${h}${c === col ? (dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`).join('')}</tr></thead>
-        <tbody>${shown.map((r, i) => `<tr data-i="${i}" class="${same(r.sel) ? 'on' : ''}">${r.html.map((h) => `<td>${h}</td>`).join('')}</tr>`).join('')}</tbody>
+        <tbody>${rows.map((r, i) => `<tr data-i="${i}" class="${isAreas && same(r.sel) ? 'on' : ''}">${r.html.map((h) => `<td>${h}</td>`).join('')}</tr>`).join('')}</tbody>
       </table>
-      ${rows.length > MAX_ROWS ? `<p class="v-note">Showing ${MAX_ROWS} of ${rows.length}. Sort or filter to see others.</p>` : ''}`;
-    const tierSel = this.root.querySelector<HTMLSelectElement>('[data-tier]');
-    if (tierSel) {
-      tierSel.value = String(this.tier);
-      tierSel.onchange = () => {
-        this.tier = tierSel.value === 'all' ? 'all' : (Number(tierSel.value) as 0 | 1 | 2);
-        this.render();
-      };
-    }
+      ${isAreas ? '' : '<p class="v-note">Ore tonnes are estimates from the 4 m volume. Click a resource to go to the landing area with the most of it nearby.</p>'}`;
     this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => (b.onclick = () => {
-      this.tab = b.dataset.tab as 'ore' | 'areas';
-      this.sort = { col: this.tab === 'ore' ? 2 : 1, dir: this.tab === 'ore' ? -1 : 1 };
+      this.tab = b.dataset.tab as Tab;
+      this.sort = this.tab === 'areas' ? { col: 1, dir: 1 } : { col: 1, dir: -1 };
       this.render();
     }));
     this.root.querySelectorAll<HTMLButtonElement>('[data-col]').forEach((b) => (b.onclick = () => {
@@ -127,7 +105,8 @@ export class PlanetTable {
       this.render();
     }));
     this.root.querySelectorAll<HTMLTableRowElement>('tbody tr').forEach((tr) => (tr.onclick = () => {
-      const r = shown[Number(tr.dataset.i)];
+      const r = rows[Number(tr.dataset.i)];
+      if (!r.sel) return;
       this.selected = r.sel;
       this.onPick(r.sel);
       this.render();
