@@ -23,7 +23,7 @@ type Tab = 'map' | 'section' | 'slice' | 'table';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+const mb = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 const store: BlobStore = new HttpBlobStore('/api/blobs');
