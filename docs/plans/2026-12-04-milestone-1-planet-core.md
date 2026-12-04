@@ -2,6 +2,8 @@
 
 > Work through the tasks in order. Each task ends with passing tests (or a passing build for visual-only tasks) and a commit. Steps use checkboxes (`- [ ]`) for tracking.
 
+> **Revision pending:** planets are now generated once and stored as blobs (spec section 5.16). Build `2026-12-04-planet-blobs.md` first. Afterwards, Tasks 2, 4–6 and 13 of this plan are revised to read heights, landing areas and ore from a blob instead of generating them from a seed on the fly; Task 1 is already covered by that plan.
+
 **Goal:** A complete, saved planet visit in the browser. You arrive above a procedural planet, land it yourself, walk out, scan, carve down to buried ore, haul it to the lander, take off past escape velocity, and watch the docking cutscene.
 
 **Architecture:** TypeScript and Three.js, built with Vite. Pure game logic (noise, planets, density field, mesher, physics, inventory, ore, scanner, docking timeline, save validation) lives in small modules with Vitest tests. Terrain meshing runs in a Web Worker that owns the chunk store; the main thread keeps an analytic copy of the edits for physics. A single `Game` class wires the logic to the Three.js scene, the DOM HUD and the input.

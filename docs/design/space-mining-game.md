@@ -57,7 +57,8 @@ Prototype artifacts that show the approved feel (for reference while building):
 - **Rendering:** WebGL through Three.js. Flat-shaded low-poly look comes from non-indexed geometry (each triangle has its own normal). Vertex colours, no textures in milestone 1.
 - **Heavy work off the main thread:** terrain density sampling and meshing run in a Web Worker so the game keeps a steady frame rate while you dig.
 - **Determinism:** one seeded random generator and seeded noise functions. The same seed always gives the same galaxy, system, planet, terrain and ore.
-- **Saving:** IndexedDB in the browser. It stores seeds, terrain edits, inventory, positions and progress.
+- **Planet blobs:** each planet is generated once and stored as a binary blob (section 5.16). The game downloads the blob when you arrive and plays from a local copy. A viewer page can open any blob.
+- **Saving:** IndexedDB in the browser. It stores the current planet id, terrain edits, mined lumps, inventory, positions and progress. Planet blobs themselves are never modified by play.
 
 ### Code structure
 
@@ -109,7 +110,7 @@ Base building, water and food, trade posts, credits, crafting, galaxy map, mothe
 
 ### 5.3 Planets
 
-A planet is generated from a seed and has a **type** that sets its parameters. Milestone 1 ships the four types from the prototypes:
+A planet is generated once from a seed and a **type** that sets its parameters, then stored as a blob (section 5.16). Milestone 1 ships the four types from the prototypes:
 
 | Type | Gravity (m/s²) | Wind (m/s²) | Terrain height (m) | Terrain scale | Look |
 |---|---|---|---|---|---|
@@ -120,12 +121,12 @@ A planet is generated from a seed and has a **type** that sets its parameters. M
 
 Each type also defines its palette (four surface colours plus two rock-layer colours) and its three resources (common, uncommon and rare), for example Iron, Silicon and Moon glass on the calm moon.
 
-A planet's surface is endless in practice: terrain is generated around the player as they move. One flattened landing pad with a beacon is placed near the arrival point as a safe first target.
+A planet is a 4 × 4 km surveyed area. Beyond its edge the ground continues as a flat, empty plain and the HUD warns that you are leaving the survey area. Each planet has 3 to 8 **landing areas** of different difficulty, each with a flattened pad and a beacon. On arrival you choose which one to fly to.
 
 ### 5.4 Terrain
 
 - **Density field:** `density(x, y, z) = height(x, z) − y`, combined with carving edits as `min(density, distance_to_edit_centre − edit_radius)`. Positive means solid rock.
-- **Height:** 4-octave fbm value noise, scaled by the planet type, with the pad area smoothly flattened.
+- **Height:** read from the planet blob's height grid (2 m spacing, bilinear between samples). The generator builds it from 4-octave fbm value noise scaled by the planet type, with every landing pad smoothly flattened.
 - **Chunks:** 16 × 16 × 16 cells with 1.5 m cells (24 m per chunk). Chunks load within about 120 m of the player and unload beyond about 160 m. Only chunks that cross the surface, or contain edits, are meshed.
 - **Mesher:** naive surface nets. Each chunk samples one cell of margin on each side so neighbouring chunks join without seams. Each edge is owned by exactly one chunk.
 - **Colours:** surface triangles are coloured by height from the palette. Triangles deeper than about 1 m below the original surface use alternating rock-layer colours every 2.5 m, so carved walls show strata. Brightness jitter comes from a hash of the triangle position, so colours don't flicker when a chunk is re-meshed.
@@ -225,6 +226,43 @@ Manual playtest checklist per milestone (written in the plan), covering how each
 - 60 frames per second on a mid-range laptop with integrated graphics, at 1080p.
 - Re-meshing one chunk after a carve takes under 5 ms in the worker, and a carve shows on screen within 2 frames.
 - First playable frame within 3 s of opening the page.
+
+### 5.16 Planet blobs, stores and the viewer
+
+**Generator** (`src/planetgen/`). Pure TypeScript with no browser or Node dependencies, so the same code runs in a command line (`npm run gen -- --type storm --seed 48213`), in the viewer's "Generate new" button, and in the dev game when it asks for a planet that does not exist yet. Same seed, type and generator version → identical blob. Steps:
+
+1. **Height grid:** 2001 × 2001 samples, 2 m apart, covering x and z from 0 to 4000 m.
+2. **Landing areas:** 3 to 8, at least 400 m apart and 150 m from the edge. Each gets a name, a flattened pad (radius by difficulty) blended into the terrain, and a difficulty from easy to very hard. Difficulty comes from pad size, the slope of the ground around it, the height (wind is stronger up high on windy worlds) and how rough the approach is.
+3. **Ore:** lumps placed over the whole planet at a density set by the planet type. Rarity rises with distance from the easiest landing area and with height on rough ground. Depth, units and pebble counts per tier as in section 5.7. No lump within 6 m of a pad.
+4. **Stats:** height range, lump counts per tier, total value, and the lumps near each landing area.
+
+**Blob format** (`.planet`). One gzip-compressed binary file:
+
+| Part | Content |
+|---|---|
+| Header | Magic `DCPL`, format version, byte lengths of the three sections |
+| Metadata | UTF-8 JSON: id, seed, type id, generator version, generated time, size, grid spacing, stats, landing areas |
+| Height grid | Int16 heights in centimetres, row by row (z then x) |
+| Ore table | One fixed-size record per lump: x, y, z (float32), resource index, tier, units |
+
+Expected size is roughly 4 to 6 MB per planet. Surface pebbles are not stored: they are recreated from each lump's id when the planet loads. Decoding rejects an unknown magic or format version with a clear error.
+
+**Blob stores.** One interface, `BlobStore { list(); get(id); put(id, bytes) }`, with these implementations:
+
+- **Dev file store:** a Vite dev-server plugin serves `/api/blobs`, reading and writing `./planets/*.planet` (not committed).
+- **Node file store:** used by the command line and tests.
+- **Cloud blob store:** later; same interface, the browser only changes its base URL.
+- **Local cache:** the game copies each downloaded blob into IndexedDB and plays from the copy, so a visit works offline once loaded.
+
+**Ownership.** Planet blobs are read-only and can be shared by every player. Digging and mined lumps live in the player's save, keyed by planet id, so moving blobs to shared cloud storage later needs no format change.
+
+**Viewer** (`viewer.html`, a second page in the same Vite project). Layout A from the viewer mockups, plus a table tab:
+
+- **Left:** list of blobs from the current source (local files or cloud), search, "Generate new", drop a `.planet` file to open it.
+- **Centre:** hill-shaded top-down map of the height grid, with pan and zoom, and layers for height shading, landing areas, ore by tier, slopes over 22° and player edits. A readout shows position, height and slope under the cursor.
+- **Right:** planet stats, resources per tier, and details of the selected lump or landing area.
+- **Table tab:** every lump and every landing area, sortable and filterable.
+- **Open in 3D:** a fly-around view of the area around the selected point, built from the height grid.
 
 ## 6. Later milestones (outline)
 
