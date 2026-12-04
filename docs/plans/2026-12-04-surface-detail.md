@@ -1,7 +1,5 @@
 # Surface Detail Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Give planets real crater fields that age, talus aprons under cliffs, dunes with 32° slip faces, and boulder fields on fresh crater rims and talus, with honest materials in the volume and the boulders showing in the 3D view's rocks.
 
 **Architecture:** Craters and dunes stay landform modules, now flagged as true size so the relief fit does not scale them. Craters come from a size-frequency curve and carry an age in their record. A new talus pass on the height grid lays scree cones at 35° below cliffs, after the landforms and before the pads. Its thickness grid goes to the volume builder, which lays a talus band on top of each column; crater floors get a breccia lens through a new `rubble` module hook. The rock scatter reads crater ages and the talus material, so no blob format change is needed.

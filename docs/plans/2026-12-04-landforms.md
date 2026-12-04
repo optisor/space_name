@@ -1,7 +1,5 @@
 # Landforms Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Give planets real landforms (canyons, cliffs, mesas, craters, volcanoes, dunes, ridges, sinkholes and alien forms), each anchored to the planet's underground. Also add an ice moon as a fifth planet type.
 
 **Architecture:**

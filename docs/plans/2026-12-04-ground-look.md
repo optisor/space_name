@@ -1,7 +1,5 @@
 # Ground Look Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Draw planet ground by its real material, with a texture for each material, scattered rocks, small craters, and light and sky for each planet type, in a reusable `src/render/` module used by the viewer's 3D view.
 
 **Architecture:** A `SurfaceSampler` reads the baked volume to find the material under each terrain vertex. A chunk geometry builder packs up to 8 material slots per chunk as vertex weights. A `MeshStandardMaterial`, extended with `onBeforeCompile`, draws each material's pattern, small craters and the regolith tint, lit as relief. Rocks are deterministic instanced meshes scattered per chunk. Atmosphere presets per planet type set the sky, stars, haze, sun, shadows and horizon curve. `View3D` keeps its chunks, level of detail, flight and ore display, and hands chunk building and lighting to `src/render/`.

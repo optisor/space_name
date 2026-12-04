@@ -1,7 +1,5 @@
 # Underground Geology (Plan 1 of 3) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Generate every planet's underground as a 4 m voxel volume from real geological processes, store it in blob format version 2, and inspect it in the viewer with a section view and a depth slice.
 
 **Architecture:** A pure TypeScript geology model (`src/geology/`) builds a compact description of the planet: layers, folds, faults, intrusions, buried craters and water table. A cell evaluator turns that description into the material, ore and flags of any 4 m cell. The volume is filled column by column into tiles of run-length-encoded columns, which the blob stores compressed one tile at a time. A `VolumeReader` unpacks tiles on demand for the viewer, and later for the game.
