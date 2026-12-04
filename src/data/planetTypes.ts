@@ -73,7 +73,7 @@ export const PLANET_TYPES: Record<PlanetTypeId, PlanetType> = {
     resources: ['glacierice', 'methaneice', 'frostopal'],
     geology: { composition: 'icy', age: [1, 4], tectonics: [0.2, 0.5], volcanism: [0, 0.2], water: ['frozen'], impacts: [0.3, 0.6], heatGradient: [0.5, 1.5], surfaceTemp: [-180, -140] },
     relief: [200, 300],
-    landforms: { pits: 0.8, cracks: 0.8, blades: 0.6, trough: 0.7, vents: 0.6, doubleRidge: 0.8, chaos: 0.5, crater: 0.4 },
+    landforms: { pits: 0.8, cracks: 0.8, blades: 0.6, trough: 1, vents: 0.6, doubleRidge: 1, chaos: 0.5, crater: 0.4 },
   },
 };
 

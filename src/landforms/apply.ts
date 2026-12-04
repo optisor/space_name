@@ -19,6 +19,9 @@ export function moduleSeed(seed: number, id: string): number {
   return (h ^ (h >>> 15)) >>> 0;
 }
 
+/** Most the landforms' height changes may be scaled up to reach a type's relief. */
+export const MAX_GROWTH = 2;
+
 function reliefAt(base: Float64Array, final: Float64Array, k: number): number {
   let lo = Infinity, hi = -Infinity;
   for (let j = 0; j < base.length; j++) {
@@ -31,7 +34,7 @@ function reliefAt(base: Float64Array, final: Float64Array, k: number): number {
 
 /**
  * Factor for the landforms' height changes that brings the relief into [lo, hi]. It is 1 when the relief is already
- * inside, searched between 0 and 1 when too tall, and between 1 and 1.6 when too flat. Rounded to 0.001 so it can be stored.
+ * inside, searched between 0 and 1 when too tall, and between 1 and MAX_GROWTH when too flat. Rounded to 0.001 so it can be stored.
  */
 export function fitScale(base: Float64Array, final: Float64Array, [lo, hi]: [number, number]): number {
   const r1 = reliefAt(base, final, 1);
@@ -45,7 +48,7 @@ export function fitScale(base: Float64Array, final: Float64Array, [lo, hi]: [num
     }
     return Math.floor(a * 1000) / 1000;
   }
-  let a = 1, b = 1.6;
+  let a = 1, b = MAX_GROWTH;
   if (reliefAt(base, final, b) < lo) return b;
   for (let it = 0; it < 20; it++) {
     const m = (a + b) / 2;

@@ -28,7 +28,7 @@ export const crater: LandformModule = {
     const count = Math.round(ctx.weight * (2 + p.impacts * 30) * (size / AREA_UNIT) ** 2);
     const out = [];
     for (let i = 0; i < count; i++) {
-      const r = 15 + 160 * ctx.rand() ** 3;
+      const r = 15 + 220 * ctx.rand() ** 3;
       const depth = Math.min(ctx.relief * 0.4, r * 0.4 * soft);
       const rim = depth * 0.35 * soft;
       out.push(landform('crater', spot(ctx.rand, size, r * RIM_OUT), spot(ctx.rand, size, r * RIM_OUT), r * RIM_OUT, depth, seedFrom(ctx.rand), 0, [r, rim]));

@@ -3,7 +3,7 @@ import { mulberry32 } from '../../src/core/random';
 import { PLANET_TYPES } from '../../src/data/planetTypes';
 import { buildGeology } from '../../src/geology/model';
 import { findAnchors } from '../../src/landforms/anchors';
-import { applyLandforms, fitScale, moduleSeed } from '../../src/landforms/apply';
+import { applyLandforms, fitScale, MAX_GROWTH, moduleSeed } from '../../src/landforms/apply';
 import { ORDER, landformModule, landformsNear, orderedModules, registerLandform, unregisterLandform } from '../../src/landforms';
 import { cells, pathDistance, spread, sstep, wander, type CellHit, type PathHit } from '../../src/landforms/shape';
 import { generateHeights } from '../../src/planetgen/terrain';
@@ -77,7 +77,7 @@ describe('fitScale', () => {
     expect(20 + down * 200).toBeLessThanOrEqual(120.001);
     const up = fitScale(base, final, [300, 400]);
     expect(20 + up * 200).toBeGreaterThanOrEqual(299.999);
-    expect(fitScale(base, final, [900, 1000])).toBe(1.6);
+    expect(fitScale(base, final, [900, 1000])).toBe(MAX_GROWTH);
   });
 });
 
@@ -91,11 +91,11 @@ describe('applyLandforms', () => {
   it('places each module once and fits the relief', () => {
     expect(result.landforms.map((l) => l.id).sort()).toEqual(['testBuilt', 'testCut', 'testRaised']);
     expect(result.scale).toBeGreaterThan(0);
-    expect(result.scale).toBeLessThanOrEqual(1.6);
+    expect(result.scale).toBeLessThanOrEqual(MAX_GROWTH);
     const { min, max } = result.heights.minMax();
     expect(max - min).toBeLessThanOrEqual(200.1);
-    // Below the 1.6 cap the fit must reach the range; at the cap this small test planet may stay flatter.
-    if (result.scale < 1.6) expect(max - min).toBeGreaterThanOrEqual(149.9);
+    // Below the growth cap the fit must reach the range; at the cap this small test planet may stay flatter.
+    if (result.scale < MAX_GROWTH) expect(max - min).toBeGreaterThanOrEqual(149.9);
   });
 
   it('changes heights only inside the landforms', () => {

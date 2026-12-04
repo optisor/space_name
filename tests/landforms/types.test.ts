@@ -24,8 +24,9 @@ describe('landforms per planet type', () => {
   for (const id of ['moon', 'storm', 'giant', 'ice'] as const) {
     it(`${id}: final relief lands in the type's range`, () => {
       const [lo, hi] = PLANET_TYPES[id].relief!;
-      for (const seed of [1, 2, 3]) {
-        const p = generateParts(seed, id, { grid, depth: 40 });
+      for (let k = 1; k <= 10; k++) {
+        const seed = 7919 * k;
+        const p = generateParts(seed, id, { grid: { size: 4000, spacing: 8 }, depth: 40 });
         const { min, max } = p.heights.minMax();
         expect(max - min, `seed ${seed}`).toBeGreaterThanOrEqual(lo - 2);
         expect(max - min, `seed ${seed}`).toBeLessThanOrEqual(hi + 0.5);
