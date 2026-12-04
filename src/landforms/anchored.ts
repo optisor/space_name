@@ -6,6 +6,8 @@ import type { Landform, LandformModule, PlaceContext } from './types';
 
 /** Radius of an open shaft down a vent or sinkhole, metres. Wide enough to always hold a 4 m cell centre. */
 const SHAFT = 3;
+/** A roof thinner than this, two cells, has collapsed. */
+const ROOF = 8;
 
 /** Up to `most` anchor points, at least `gap` apart; at least one when there are any. */
 function pick(ctx: PlaceContext, list: AnchorPoint[], most: number, gap: number): AnchorPoint[] {
@@ -70,7 +72,7 @@ export const vents: LandformModule = {
   inside: (l, x, z) => dist(l, x, z) < l.radius,
 };
 
-/** Sinkholes over limestone caves; a shaft from the floor opens into the cave. */
+/** Sinkholes over limestone caves; a sinkhole whose floor reaches its cave (roof under ROOF thick) opens into it with a shaft. */
 export const sinkholes: LandformModule = {
   id: 'sinkholes', name: 'Sinkhole', kind: 'cut',
   place(ctx) {
@@ -83,7 +85,7 @@ export const sinkholes: LandformModule = {
     return q < 1 ? h - l.size * (1 - sstep(0.5, 1, q)) : h;
   },
   cell(l, x, y, z, c, out) {
-    if (dist(l, x, z) < SHAFT && y > c.base - l.data[0] - 1) out.material = VOID;
+    if (dist(l, x, z) < SHAFT && c.surface - (c.base - l.data[0]) <= ROOF && y > c.base - l.data[0] - 1) out.material = VOID;
   },
   noPads: (l, x, z) => dist(l, x, z) < l.radius,
   inside: (l, x, z) => dist(l, x, z) < l.radius,

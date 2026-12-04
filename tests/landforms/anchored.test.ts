@@ -75,8 +75,19 @@ describe('sinkholes', () => {
     const l = list[0];
     expect(sinkholes.height(l, l.x, l.z, 0)).toBeCloseTo(-l.size, 6);
     const out = newCellInfo();
-    sinkholes.cell!(l, l.x, -26, l.z, col(0, -l.size), out);
+    out.material = LIMESTONE;
+    sinkholes.cell!(l, l.x, -26, l.z, col(0, -20), out);
     expect(out.material).toBe(VOID);
+  });
+
+  it('stay closed when the floor stops well above the cave', () => {
+    const ctx = ctxFor('storm', 3);
+    ctx.anchors.caves = [at(700, 700, 26, LIMESTONE)];
+    const [l] = sinkholes.place(ctx);
+    const out = newCellInfo();
+    out.material = LIMESTONE;
+    sinkholes.cell!(l, l.x, -26, l.z, col(0, -5), out);
+    expect(out.material).toBe(LIMESTONE);
   });
 });
 
