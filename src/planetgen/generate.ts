@@ -79,11 +79,13 @@ export function generateParts(seed: number, typeId?: PlanetTypeId, opts: Generat
   let talus = type.relief && Object.keys(type.landforms).length ? addTalus(heights, talusOpts) : null;
   // Talus fills low ground, so the relief can end under the floor: refit with more allowance and lay it again.
   if (talus && applied.fit) {
-    let allowance = T.detail.reliefAllowance;
-    for (let retry = 0; retry < 2 && scale < MAX_GROWTH; retry++) {
+    let allowance: number = T.detail.reliefAllowance;
+    // A shrunk fit (scale under 1) cannot gain relief by refitting, so it is left as it is.
+    for (let retry = 0; retry < 2 && scale >= 1 && scale < MAX_GROWTH; retry++) {
       const { min, max } = heights.minMax();
       if (max - min >= applied.fit.relief[0]) break;
-      allowance += applied.fit.relief[0] - (max - min) + 1;
+      const [lo, hi] = applied.fit.relief;
+      allowance = Math.min(allowance + lo - (max - min) + 1, hi - lo); // never aim above the type's highest relief
       scale = fitHeights(heights, applied.fit, allowance);
       talus = addTalus(heights, talusOpts);
     }

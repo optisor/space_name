@@ -40,7 +40,7 @@ Today every landform's height change is scaled by one factor so the planet's rel
 
 So a module can now say it keeps its **true size**. Its height changes are added as they are. The relief fit scales only the other landforms, with the true-size part held fixed. Craters and dunes are true size. The replay that builds each column (bands, lift) uses the same rule, so the volume still matches the surface.
 
-The fit aims 16 m above the type's lowest relief, because talus fills low ground at cliff feet after the fit and pulls the relief down (storm seed 47514 lost 13 m; 5 m, the first value, was not enough).
+The fit aims 16 m above the type's lowest relief, because talus fills low ground at cliff feet after the fit and pulls the relief down (storm seed 47514 lost 13 m; 5 m, the first value, was not enough). If the relief still ends under the floor, the generator refits with a larger allowance (never above the type's highest relief) and lays the talus again, at most twice. Talus repose varies between 33° and 37° with low-frequency noise, so aprons are not perfect planes.
 
 ## 4. Craters
 
