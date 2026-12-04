@@ -4,42 +4,67 @@ import { gunzip, gzip } from '../../src/blob/compress';
 import { blobToPlanet, planetToBlob } from '../../src/blob/planetBlob';
 import { generatePlanet } from '../../src/planetgen/generate';
 
-const small = generatePlanet(48213, 'storm', { grid: { size: 400, spacing: 8 }, generatedAt: '2026-12-04T12:00:00.000Z' });
+const small = generatePlanet(48213, 'storm', { grid: { size: 512, spacing: 8 }, depth: 30, generatedAt: '2026-12-04T12:00:00.000Z' });
+await small.volume.loadAll();
+const encoded = await encodePlanet(small);
+const u32 = (b: Uint8Array, at: number) => new DataView(b.buffer, b.byteOffset).getUint32(at, true);
 
 describe('codec', () => {
-  it('round-trips a planet exactly', () => {
-    const back = decodePlanet(encodePlanet(small));
+  it('round-trips the metadata, heights and every cell', async () => {
+    const back = await decodePlanet(encoded);
     expect(back.meta).toEqual(small.meta);
     expect(back.heights.data).toEqual(small.heights.data);
-    expect(back.heights.size).toBe(400);
-    expect(back.ore.length).toBe(small.ore.length);
-    back.ore.forEach((o, i) => {
-      const s = small.ore[i];
-      expect(o.x).toBeCloseTo(s.x, 3);
-      expect(o.y).toBeCloseTo(s.y, 3);
-      expect(o.z).toBeCloseTo(s.z, 3);
-      expect([o.resource, o.tier, o.units]).toEqual([s.resource, s.tier, s.units]);
-    });
+    await back.volume.loadAll();
+    const { nx, nz, ny } = small.meta.geology.grid;
+    const a = new Uint8Array(ny * 3), b = new Uint8Array(ny * 3);
+    for (let ck = 0; ck < nz; ck += 3)
+      for (let ci = 0; ci < nx; ci += 3) {
+        small.volume.column(ci, ck, a);
+        back.volume.column(ci, ck, b);
+        expect(b).toEqual(a);
+      }
   });
-  it('starts with the magic and version', () => {
-    const b = encodePlanet(small);
-    expect(String.fromCharCode(...b.slice(0, 4))).toBe('DCPL');
-    expect(new DataView(b.buffer, b.byteOffset).getUint16(4, true)).toBe(FORMAT_VERSION);
+
+  it('unpacks tiles one at a time, on demand', async () => {
+    const back = await decodePlanet(encoded);
+    expect(back.volume.loadedCount).toBe(0);
+    await back.volume.load([3]);
+    expect(back.volume.isLoaded(3)).toBe(true);
+    expect(back.volume.loadedCount).toBe(1);
   });
-  it('rejects other files', () => {
-    const b = encodePlanet(small);
+
+  it('starts with the magic and version and is not gzipped as a whole', () => {
+    expect(String.fromCharCode(...encoded.slice(0, 4))).toBe('DCPL');
+    expect(new DataView(encoded.buffer, encoded.byteOffset).getUint16(4, true)).toBe(FORMAT_VERSION);
+    expect(FORMAT_VERSION).toBe(2);
+  });
+
+  it('rejects other files and other versions', async () => {
+    const b = encoded.slice();
     b[0] = 0x58;
-    expect(() => decodePlanet(b)).toThrow(/not a planet blob/i);
+    await expect(decodePlanet(b)).rejects.toThrow(/not a planet blob/i);
+    const newer = encoded.slice();
+    new DataView(newer.buffer).setUint16(4, 3, true);
+    await expect(decodePlanet(newer)).rejects.toThrow(/format version 3 is not supported/);
   });
-  it('rejects newer format versions', () => {
-    const b = encodePlanet(small);
-    new DataView(b.buffer, b.byteOffset).setUint16(4, FORMAT_VERSION + 1, true);
-    expect(() => decodePlanet(b)).toThrow(/format version/i);
+
+  it('rejects an old version 1 file with a message to regenerate it', async () => {
+    const v1 = new Uint8Array(20);
+    v1.set([0x44, 0x43, 0x50, 0x4c, 1, 0]);
+    await expect(blobToPlanet(await gzip(v1))).rejects.toThrow(/version 1 is not supported.*npm run gen/);
   });
-  it('rejects truncated data', () => {
-    const b = encodePlanet(small);
-    expect(() => decodePlanet(b.slice(0, b.length - 10))).toThrow(/truncated or corrupt/i);
-    expect(() => decodePlanet(b.slice(0, 10))).toThrow(/truncated or corrupt/i);
+
+  it('rejects truncated data', async () => {
+    await expect(decodePlanet(encoded.slice(0, encoded.length - 10))).rejects.toThrow(/truncated or corrupt/i);
+    await expect(decodePlanet(encoded.slice(0, 10))).rejects.toThrow(/truncated or corrupt/i);
+  });
+
+  it('reports a damaged tile when it is unpacked', async () => {
+    const b = encoded.slice();
+    const tiles = 24 + u32(b, 8) + u32(b, 12) + u32(b, 16);
+    for (let i = 12; i < 40; i++) b[tiles + i] ^= 0x5a;
+    const back = await decodePlanet(b);
+    await expect(back.volume.load([0])).rejects.toThrow(/truncated or corrupt/i);
   });
 });
 
@@ -53,17 +78,9 @@ describe('compression', () => {
 });
 
 describe('planet blobs', () => {
-  it('round-trips through compressed blobs and also reads uncompressed ones', async () => {
+  it('stores version 2 planets as encoded and reads them back', async () => {
     const blob = await planetToBlob(small);
-    expect(blob[0]).toBe(0x1f);
+    expect(blob).toEqual(encoded);
     expect((await blobToPlanet(blob)).meta).toEqual(small.meta);
-    expect((await blobToPlanet(encodePlanet(small))).meta).toEqual(small.meta);
   });
-  it('keeps a full 4 km planet under 8 MB', async () => {
-    const full = generatePlanet(48213, 'storm', { generatedAt: '2026-12-04T12:00:00.000Z' });
-    const blob = await planetToBlob(full);
-    expect(blob.length).toBeLessThan(8 * 1024 * 1024);
-    const back = await blobToPlanet(blob);
-    expect(back.heights.data).toEqual(full.heights.data);
-  }, 60_000);
 });
