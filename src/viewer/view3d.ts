@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import type { PlanetData } from '../planetgen/generate';
+import type { HeightField } from '../planetgen/heightField';
+import { AtmosphereRig } from '../render/atmosphere';
+import { buildChunkData } from '../render/chunkGeometry';
+import { WORLD_LOOKS } from '../render/presets';
+import { loadQuality, QUALITY, saveQuality, type Quality } from '../render/quality';
+import { buildRockMeshes, createRockKit, scatterRocks, type RockKit, type SiteFn } from '../render/rocks';
+import { SurfaceSampler, type SurfaceSample } from '../render/surfaceSampler';
+import { createCurveDepthMaterial, createTerrainMaterial, createWorldUniforms, type WorldUniforms } from '../render/terrainMaterial';
 import type { OreCell, OreColors } from './geoRender';
 import { aimedPoint, DIFFICULTY_COLORS, TIER_NAMES, typeOf } from './model';
 
@@ -26,6 +34,22 @@ interface Chunk {
   ck: number;
   step: number;
   mesh: THREE.Mesh | null;
+  rocks: THREE.InstancedMesh[];
+  material: THREE.MeshStandardMaterial | null;
+}
+
+/** What the rock scatterer needs to know about a ground point: height, slope in degrees and surface material. */
+export function rockSite(p: PlanetData, sampler: SurfaceSampler): SiteFn {
+  const tmp: SurfaceSample = { material: 0, under: 0 };
+  const f: HeightField = p.heights;
+  return (x, z) => {
+    const height = f.height(x, z);
+    const dx = (f.height(x + 1, z) - f.height(x - 1, z)) / 2;
+    const dz = (f.height(x, z + 1) - f.height(x, z - 1)) / 2;
+    const slope = (Math.atan(Math.hypot(dx, dz)) * 180) / Math.PI;
+    sampler.sample(x, height, z, tmp);
+    return { material: tmp.material, slope, height };
+  };
 }
 
 /**
@@ -39,15 +63,22 @@ export class View3D {
   private camera = new THREE.PerspectiveCamera(65, 1, 0.2, 9000);
   private planet: PlanetData | null = null;
   private chunks: Chunk[] = [];
-  private terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   /** Skirts hide cracks between detail levels; they are hidden whenever the ground is see-through. */
-  private skirtMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  private skirtMat = new THREE.MeshStandardMaterial({ roughness: 1 });
+  private rig: AtmosphereRig | null = null;
+  private world: WorldUniforms = createWorldUniforms(WORLD_LOOKS.moon);
+  private sampler!: SurfaceSampler;
+  private rockKit: RockKit | null = null;
+  private curveDepth: THREE.MeshDepthMaterial | null = null;
+  private quality: Quality = 'high';
+  private rigFog: THREE.Scene["fog"] = null;
+  private underFog = new THREE.Fog(0x000000, 15, 220);
+  private hemiNormal = 1;
+  private see = false;
   private ore: THREE.InstancedMesh | null = null;
   private oreCells: OreCell[] = [];
   private oreNames: readonly string[] = [];
-  private hemi = new THREE.HemisphereLight(0xffffff, 0x404050, 1.1);
   private lamp = new THREE.PointLight(0xfff2dd, 0, 60, 1.2);
-  private fog = new THREE.Fog(0x000000, 1, 2);
   private plain: THREE.Mesh | null = null;
   private ghost = false;
   private underground = false;
@@ -61,8 +92,6 @@ export class View3D {
   private sinceLod = 0;
   private sinceStatus = 0;
   private resizeObs = new ResizeObserver(() => this.resize());
-  private skyColour = new THREE.Color();
-  private fogRange: [number, number] = [1500, 5000];
 
   constructor(private host: HTMLElement) {}
 
@@ -71,32 +100,31 @@ export class View3D {
     this.planet = p;
     this.ghost = ghost;
     const type = typeOf(p);
-    // Temporary: the old per-type sky, ambient and sun colours, until the viewer uses AtmosphereRig (Task 7).
-    const legacy = ({
-      moon: { sky: 0x07080f, ambient: 0x8890a8, sun: 0xffffff },
-      storm: { sky: 0x3a2550, ambient: 0x8a6aa8, sun: 0xffd6f0 },
-      asteroid: { sky: 0x000000, ambient: 0x6a6258, sun: 0xfff2dd },
-      giant: { sky: 0xb0562a, ambient: 0xa0603a, sun: 0xffe0b0 },
-      ice: { sky: 0x0a1020, ambient: 0x8fa8c8, sun: 0xe8f4ff },
-    } as const)[type.id];
+    const look = WORLD_LOOKS[type.id];
+    this.quality = loadQuality();
+    const q = QUALITY[this.quality];
+    this.world = createWorldUniforms(look);
+    this.sampler = new SurfaceSampler(p.volume);
+    this.underground = false;
+    this.see = false;
     const f = p.heights;
     const { min } = f.minMax();
 
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true }));
-    r.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    r.setPixelRatio(Math.min(q.pixelRatio, window.devicePixelRatio));
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
     this.host.appendChild(r.domElement);
     r.domElement.tabIndex = 0;
     this.resizeObs.observe(this.host);
 
     this.scene = new THREE.Scene();
-    this.skyColour.set(legacy.sky);
-    this.fogRange = [1200, 4800];
-    this.scene.fog = this.fog;
-    this.hemi = new THREE.HemisphereLight(0xffffff, legacy.ambient, 1.1);
-    this.scene.add(this.hemi);
-    const sun = new THREE.DirectionalLight(legacy.sun, 1.7);
-    sun.position.set(-1, 1.4, -0.8);
-    this.scene.add(sun);
+    this.rig = new AtmosphereRig(this.scene, look.atmosphere, q);
+    this.rigFog = this.scene.fog;
+    this.hemiNormal = this.rig.hemi.intensity;
+    this.skirtMat.color.set(type.surface[0]);
+    this.rockKit = createRockKit(p.meta.seed, look.rocks, this.world);
+    this.curveDepth = this.world.uCurve.value > 0 ? createCurveDepthMaterial(this.world) : null;
     this.lamp = new THREE.PointLight(0xfff2dd, 0, 60, 1.2);
     this.scene.add(this.lamp);
 
@@ -110,7 +138,7 @@ export class View3D {
     this.scene.add(plain);
 
     const per = f.size / f.spacing / CHUNK;
-    for (let ck = 0; ck < per; ck++) for (let ci = 0; ci < per; ci++) this.chunks.push({ ci, ck, step: 0, mesh: null });
+    for (let ck = 0; ck < per; ck++) for (let ci = 0; ci < per; ci++) this.chunks.push({ ci, ck, step: 0, mesh: null, rocks: [], material: null });
 
     this.oreCells = ore;
     this.oreNames = names;
@@ -148,6 +176,19 @@ export class View3D {
     this.unbind?.();
     this.unbind = null;
     if (document.pointerLockElement) document.exitPointerLock();
+    for (const c of this.chunks) {
+      this.freeRocks(c);
+      c.material?.dispose();
+    }
+    this.rig?.dispose();
+    this.rig = null;
+    this.rockKit?.dispose();
+    this.rockKit = null;
+    this.curveDepth?.dispose();
+    this.curveDepth = null;
+    this.skirtMat.dispose();
+    this.scene.background = null;
+    this.scene.fog = null;
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
@@ -170,70 +211,88 @@ export class View3D {
 
   private buildChunk(c: Chunk, step: number): void {
     const p = this.planet!;
-    const f = p.heights, s = f.spacing;
-    const type = typeOf(p);
-    const { min, max } = f.minMax();
-    const pal = type.surface.map((v) => new THREE.Color(v));
-    const per = CHUNK / step + 1;
-    const i0 = c.ci * CHUNK, k0 = c.ck * CHUNK;
-    const last = f.size / s / CHUNK - 1;
-    // Grid vertices, then a skirt ring hanging below the edges to hide cracks between detail levels.
-    const ring = 4 * (per - 1);
-    const pos = new Float32Array((per * per + ring) * 3);
-    const col = new Float32Array((per * per + ring) * 3);
-    const tmp = new THREE.Color();
-    const put = (idx: number, x: number, y: number, z: number, h: number) => {
-      pos.set([x, y, z], idx * 3);
-      const t = Math.max(0, Math.min(0.999, (h - min) / Math.max(1e-6, max - min))) * (pal.length - 1);
-      const a = Math.floor(t);
-      tmp.copy(pal[a]).lerp(pal[a + 1], t - a);
-      col.set([tmp.r, tmp.g, tmp.b], idx * 3);
-    };
-    for (let b = 0; b < per; b++)
-      for (let a = 0; a < per; a++) {
-        const i = i0 + a * step, k = k0 + b * step;
-        const h = f.get(i, k);
-        put(b * per + a, i * s, h, k * s, h);
-      }
-    const index: number[] = [];
-    for (let b = 0; b < per - 1; b++)
-      for (let a = 0; a < per - 1; a++) {
-        const v = b * per + a;
-        index.push(v, v + per, v + 1, v + 1, v + per, v + per + 1);
-      }
-    // Edge loop in order, clockwise round the chunk.
-    const edge: number[] = [];
-    for (let a = 0; a < per - 1; a++) edge.push(a);
-    for (let b = 0; b < per - 1; b++) edge.push(b * per + per - 1);
-    for (let a = per - 1; a > 0; a--) edge.push((per - 1) * per + a);
-    for (let b = per - 1; b > 0; b--) edge.push(b * per);
-    const border = c.ci === 0 || c.ck === 0 || c.ci === last || c.ck === last;
-    const drop = step * s * 3;
-    edge.forEach((v, n) => {
-      const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
-      put(per * per + n, x, border ? Math.min(y - drop, min - 0.3) : y - drop, z, y);
-    });
-    const surfaceCount = index.length;
-    for (let n = 0; n < edge.length; n++) {
-      const a = edge[n], b = edge[(n + 1) % edge.length];
-      const sa = per * per + n, sb = per * per + ((n + 1) % edge.length);
-      index.push(a, b, sa, b, sb, sa);
-    }
+    const typeId = p.meta.typeId;
+    const d = buildChunkData(p.heights, this.sampler, typeId, c.ci, c.ck, step, CHUNK);
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.setIndex(index);
-    g.addGroup(0, surfaceCount, 0);
-    g.addGroup(surfaceCount, index.length - surfaceCount, 1);
+    g.setAttribute('position', new THREE.BufferAttribute(d.positions, 3));
+    g.setAttribute('aW0', new THREE.BufferAttribute(d.weights0, 4));
+    g.setAttribute('aW1', new THREE.BufferAttribute(d.weights1, 4));
+    g.setAttribute('aUnder', new THREE.BufferAttribute(d.under, 3));
+    g.setIndex(new THREE.BufferAttribute(d.index, 1));
+    g.addGroup(0, d.surfaceCount, 0);
+    g.addGroup(d.surfaceCount, d.index.length - d.surfaceCount, 1);
+    g.computeVertexNormals();
     g.computeBoundingSphere();
+    const mat = createTerrainMaterial(this.world, d.slots, typeId);
+    this.styleTerrain(mat);
     if (c.mesh) {
       c.mesh.geometry.dispose();
+      c.material?.dispose();
       c.mesh.geometry = g;
+      c.mesh.material = [mat, this.skirtMat];
     } else {
-      c.mesh = new THREE.Mesh(g, [this.terrainMat, this.skirtMat]);
+      c.mesh = new THREE.Mesh(g, [mat, this.skirtMat]);
+      c.mesh.castShadow = c.mesh.receiveShadow = true;
+      if (this.curveDepth) c.mesh.customDepthMaterial = this.curveDepth;
       this.scene.add(c.mesh);
     }
+    c.material = mat;
     c.step = step;
+    this.sampler.clear();
+  }
+
+  /** Applies the current see-through state to a terrain material. */
+  private styleTerrain(mat: THREE.MeshStandardMaterial): void {
+    mat.transparent = this.see;
+    mat.opacity = this.underground ? 0.16 : this.ghost ? 0.4 : 1;
+    mat.depthWrite = !this.see;
+    mat.side = this.underground ? THREE.DoubleSide : THREE.FrontSide;
+    mat.needsUpdate = true;
+  }
+
+  private freeRocks(c: Chunk): void {
+    for (const m of c.rocks) {
+      this.scene.remove(m);
+      m.dispose();
+    }
+    c.rocks = [];
+  }
+
+  /** Builds rocks for chunks near the camera (at most 2 per call) and frees those that are far. */
+  private updateRocks(): void {
+    const p = this.planet!, kit = this.rockKit;
+    if (!kit) return;
+    const look = WORLD_LOOKS[p.meta.typeId];
+    const q = QUALITY[this.quality];
+    const cam = this.camera.position;
+    const span = CHUNK * p.heights.spacing;
+    const reach = q.rockRange + span * 0.71;
+    let budget = 2;
+    for (const c of this.chunks) {
+      const near = Math.hypot(cam.x - (c.ci + 0.5) * span, cam.z - (c.ck + 0.5) * span) < reach;
+      if (!near) {
+        if (c.rocks.length) this.freeRocks(c);
+        continue;
+      }
+      if (c.rocks.length || budget <= 0 || !c.mesh) continue;
+      budget--;
+      const rocks = scatterRocks(p.meta.seed, c.ci * span, c.ck * span, span, look.rocks, rockSite(p, this.sampler), p.meta.geology.landforms, q.rockMin);
+      c.rocks = buildRockMeshes(rocks, kit);
+      for (const m of c.rocks) {
+        m.visible = !this.see;
+        this.scene.add(m);
+      }
+    }
+  }
+
+  setQuality(qn: Quality): void {
+    saveQuality(qn);
+    this.quality = qn;
+    if (!this.renderer || !this.rig) return;
+    this.rig.setQuality(QUALITY[qn]);
+    this.renderer.setPixelRatio(Math.min(QUALITY[qn].pixelRatio, window.devicePixelRatio));
+    this.resize();
+    for (const c of this.chunks) this.freeRocks(c);
   }
 
   private updateLod(budget: number): void {
@@ -254,6 +313,7 @@ export class View3D {
         budget--;
       }
     }
+    this.updateRocks();
   }
 
   /** One box per ore cell, sized by grade and coloured by resource. */
@@ -307,20 +367,23 @@ export class View3D {
     this.underground = under;
     const type = typeOf(p);
     const see = under || this.ghost;
-    this.terrainMat.transparent = see;
-    this.terrainMat.opacity = under ? 0.16 : this.ghost ? 0.4 : 1;
-    this.terrainMat.depthWrite = !see;
-    this.terrainMat.side = under ? THREE.DoubleSide : THREE.FrontSide;
-    this.terrainMat.needsUpdate = true;
+    this.see = see;
+    for (const c of this.chunks) if (c.material) this.styleTerrain(c.material);
+    for (const c of this.chunks) for (const m of c.rocks) m.visible = !see;
     this.skirtMat.visible = !see;
     // The plain sits at the lowest ground height, above the deepest ore, so it would hide that ore.
     if (this.plain) this.plain.visible = !see;
-    const bg = under ? new THREE.Color(type.rock[1]).multiplyScalar(0.35) : this.skyColour;
-    this.scene.background = bg;
-    this.fog.color.copy(bg);
-    [this.fog.near, this.fog.far] = under ? [15, 220] : this.fogRange;
+    if (under) {
+      const bg = new THREE.Color(type.rock[1]).multiplyScalar(0.35);
+      this.scene.background = bg;
+      this.underFog.color.copy(bg);
+      this.scene.fog = this.underFog;
+    } else {
+      this.scene.background = this.rig!.skyColour();
+      this.scene.fog = this.rigFog;
+    }
     this.lamp.intensity = under ? 40 : 0;
-    this.hemi.intensity = under ? 1.6 : 1.1;
+    this.rig!.hemi.intensity = under ? 1.6 : this.hemiNormal;
   }
 
   // ---------- input and movement ----------
@@ -402,6 +465,10 @@ export class View3D {
     cam.y = Math.max(min - 40, Math.min(3000, cam.y));
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     this.lamp.position.copy(cam);
+    this.world.uEye.value.copy(cam);
+    const ahead = QUALITY[this.quality].shadowRange * 0.4;
+    const gx = cam.x - Math.sin(this.yaw) * ahead, gz = cam.z - Math.cos(this.yaw) * ahead;
+    this.rig!.follow(new THREE.Vector3(gx, f.height(gx, gz), gz));
 
     this.applyMode();
     this.sinceLod += dt;

@@ -1,0 +1,20 @@
+import { describe, expect, it } from 'vitest';
+import { generatePlanet } from '../../src/planetgen/generate';
+import { material } from '../../src/geology/materials';
+import { SurfaceSampler } from '../../src/render/surfaceSampler';
+import { rockSite } from '../../src/viewer/view3d';
+
+describe('rockSite', async () => {
+  const p = generatePlanet(9, 'giant', { grid: { size: 512, spacing: 8 }, depth: 40, generatedAt: '2026-12-04T12:00:00.000Z' });
+  await p.volume.loadAll();
+  const site = rockSite(p, new SurfaceSampler(p.volume));
+  it('reports ground height, slope in degrees and a solid material', () => {
+    for (let x = 20; x < 500; x += 61) {
+      const s = site(x, 250);
+      expect(s.height).toBeCloseTo(p.heights.height(x, 250), 5);
+      expect(s.slope).toBeGreaterThanOrEqual(0);
+      expect(s.slope).toBeLessThan(90);
+      expect(material(s.material).solid).toBe(true);
+    }
+  });
+});

@@ -17,6 +17,7 @@ import {
 import { MapView, rasterCanvas } from './mapView';
 import { DIFFICULTY_COLORS, hex, nearestArea, oreColors, resourcesOf, selectionPoint, TIER_NAMES, typeOf, type Selection } from './model';
 import { PlanetTable } from './table';
+import { loadQuality, type Quality } from '../render/quality';
 import { View3D } from './view3d';
 
 type Tab = 'map' | 'section' | 'slice' | 'table';
@@ -463,6 +464,8 @@ $('close-3d').onclick = () => {
   view3d.close();
   $('panel-3d').hidden = true;
 };
+$<HTMLSelectElement>('quality').value = loadQuality();
+$<HTMLSelectElement>('quality').onchange = (e) => view3d.setQuality((e.target as HTMLSelectElement).value as Quality);
 $<HTMLInputElement>('xray').onchange = (e) => view3d.setGhost((e.target as HTMLInputElement).checked);
 for (const [id, key] of [['layer-shading', 'shading'], ['layer-areas', 'areas'], ['layer-ore', 'ore'], ['layer-geology', 'geology'], ['layer-slope', 'slope'], ['layer-landforms', 'landforms']] as const) {
   $<HTMLInputElement>(id).onchange = (e) => map.setLayers({ [key]: (e.target as HTMLInputElement).checked });
