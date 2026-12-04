@@ -24,8 +24,8 @@ export interface Outline {
 
 const CHANNELS: readonly LandformId[] = ['canyon', 'trough', 'rille', 'lavaFlow'];
 
-/** What to draw on the map for one landform. `size` is the planet width, used to run fault traces across it. */
-export function outline(l: Landform, size: number): Outline {
+/** What to draw on the map for one landform. */
+export function outline(l: Landform): Outline {
   const m = landformModule(l.id);
   const o: Outline = { id: l.id, name: m.name, kind: m.kind, color: KIND_COLORS[m.kind], shape: 'circle', x: l.x, z: l.z, radius: l.radius, points: [], width: 0 };
   if (CHANNELS.includes(l.id)) {
@@ -36,13 +36,13 @@ export function outline(l: Landform, size: number): Outline {
     o.x = o.points[mid];
     o.z = o.points[mid + 1];
   } else if (l.id === 'faultCliff') {
-    // The trace where the fault plane meets the base surface, the same line the cliff stands on.
+    // The trace where the segment's curved surface meets the base surface, the same line the cliff stands on.
     o.shape = 'line';
-    o.points = faultTrace(l, size * 1.5);
-    // Label at the trace point nearest the fault's own point.
+    o.points = faultTrace(l);
+    // Label at the trace point nearest the segment's centre.
     let best = Infinity;
     for (let i = 0; i < o.points.length; i += 2) {
-      const d = Math.hypot(o.points[i] - l.data[3], o.points[i + 1] - l.data[5]);
+      const d = Math.hypot(o.points[i] - l.data[0], o.points[i + 1] - l.data[1]);
       if (d < best) [best, o.x, o.z] = [d, o.points[i], o.points[i + 1]];
     }
   } else if (l.id === 'crater' || l.id === 'glassCrater') o.radius = l.data[0];

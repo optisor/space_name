@@ -1,4 +1,5 @@
 import { BASALT, LIMESTONE } from '../geology/materials';
+import { traceOffset, type FaultSegment } from '../geology/structure';
 import { fbm2 } from '../world/noise';
 import { cells, clamp01, dist, edge, hasLayer, landform, local, r2, seedFrom, spot, sstep, type CellHit } from './shape';
 import type { Landform, LandformModule } from './types';
@@ -6,92 +7,102 @@ import type { Landform, LandformModule } from './types';
 /** How far erosion has worn a fault cliff back into the raised side, metres. */
 const CLIFF_WEAR = 300;
 
-/** Spacing of the stored fault trace, metres along strike. */
-const TRACE_STEP = 32;
+/** Spacing of a stored trace, metres along strike. */
+const TRACE_STEP = 16;
 /** Index of the first trace offset in a fault cliff's data; the first u sits just before it. */
-const TRACE_AT = 8;
+const TRACE_AT = 6;
+/** How far past the trace the worn raised side reaches before it is cut to nothing, so the record square holds it all. */
+const WEAR_REACH = 6 * CLIFF_WEAR;
 
 /**
- * Where the fault plane meets the base surface, as offsets across the strike every TRACE_STEP metres along it.
- * At each step, solves for the offset t at which the plane's height equals the base surface there.
- * Returns [first u, ...offsets], with u and t measured from the fault point along the strike and the horizontal normal.
+ * Offsets across the strike where the segment's own curved surface meets the base surface, every TRACE_STEP m
+ * from −half to half. Returns [first u, ...offsets].
  */
-function traceOffsets(nx: number, ny: number, nz: number, fx: number, fy: number, fz: number, base: (x: number, z: number) => number, size: number): number[] {
-  const nh = Math.hypot(nx, nz), ax = nx / nh, az = nz / nh, dx = -az, dz = ax;
-  let u0 = Infinity, u1 = -Infinity;
-  for (const [cx, cz] of [[0, 0], [size, 0], [0, size], [size, size]]) {
-    const u = dx * (cx - fx) + dz * (cz - fz);
-    u0 = Math.min(u0, u);
-    u1 = Math.max(u1, u);
-  }
-  u0 = Math.floor(u0 / TRACE_STEP) * TRACE_STEP - TRACE_STEP;
-  u1 = Math.ceil(u1 / TRACE_STEP) * TRACE_STEP + TRACE_STEP;
-  const out = [u0];
-  let t = 0;
-  for (let u = u0; u <= u1; u += TRACE_STEP) {
-    // Damped fixed-point steps: the plane dips at least 60 degrees, so this settles in a few rounds.
-    for (let it = 0; it < 24; it++) {
-      const x = fx + dx * u + ax * t, z = fz + dz * u + az * t;
-      t = 0.5 * t + 0.5 * ((-ny * (base(x, z) - fy)) / nh);
-    }
-    out.push(r2(t));
+function solveTrace(f: FaultSegment, base: (x: number, z: number) => number): number[] {
+  const c = Math.cos(f.strike), s = Math.sin(f.strike), cot = 1 / Math.tan(f.dip);
+  const out = [-f.half];
+  for (let u = -f.half; u <= f.half + 1e-6; u += TRACE_STEP) {
+    const t = traceOffset(f, u);
+    let w = t;
+    // Damped fixed-point steps: the surface dips 55° or more, so this settles in a few rounds.
+    for (let it = 0; it < 24; it++) w = 0.5 * w + 0.5 * (t + (f.refY - base(f.x + c * u - s * w, f.z + s * u + c * w)) * cot);
+    out.push(r2(w));
   }
   return out;
 }
 
-/** Signed horizontal distance from the fault trace, positive on the side that dropped; scaled like distance to the plane. */
-function traceSide(l: Landform, x: number, z: number): number {
-  const [nx, , nz, fx, , fz] = l.data;
-  const nh = Math.hypot(nx, nz), ax = nx / nh, az = nz / nh;
-  const u = -az * (x - fx) + ax * (z - fz), v = ax * (x - fx) + az * (z - fz);
-  if (l.data.length < TRACE_AT + 2) return nh * v;
+/** Horizontal distance from the stored trace, positive on the dropped side, and the taper along strike (0 past the tips). */
+function traceSide(l: Landform, x: number, z: number, out: { side: number; taper: number }): void {
+  const [fx, fz, strike, half] = l.data;
+  const c = Math.cos(strike), s = Math.sin(strike);
+  const u = (x - fx) * c + (z - fz) * s, v = -(x - fx) * s + (z - fz) * c;
+  out.taper = Math.max(0, 1 - (u / half) ** 2);
   const last = l.data.length - 1, p = (u - l.data[TRACE_AT - 1]) / TRACE_STEP;
   const i = Math.max(TRACE_AT, Math.min(last - 1, TRACE_AT + Math.floor(p)));
   const f = Math.max(0, Math.min(1, p - (i - TRACE_AT)));
-  const t = l.data[i] + (l.data[i + 1] - l.data[i]) * f;
-  return nh * (v - t);
+  out.side = v - (l.data[i] + (l.data[i + 1] - l.data[i]) * f);
 }
 
-/**
- * The fault trace as map points [x0, z0, x1, z1, …]: where the fault plane meets the base surface.
- * A record without a stored trace gets a straight line through the fault point, `size` long each way.
- */
-export function faultTrace(l: Landform, size: number): number[] {
-  const [nx, , nz, fx, , fz] = l.data;
-  const nh = Math.hypot(nx, nz) || 1, ax = nx / nh, az = nz / nh, dx = -az, dz = ax;
-  if (l.data.length < TRACE_AT + 2) return [fx - dx * size, fz - dz * size, fx + dx * size, fz + dz * size];
+/** The trace as map points [x0, z0, x1, z1, …], the same line the cliff stands on. */
+export function faultTrace(l: Landform): number[] {
+  const [fx, fz, strike] = l.data;
+  const c = Math.cos(strike), s = Math.sin(strike);
   const out: number[] = [];
   for (let i = TRACE_AT; i < l.data.length; i++) {
-    const u = l.data[TRACE_AT - 1] + (i - TRACE_AT) * TRACE_STEP, t = l.data[i];
-    out.push(fx + dx * u + ax * t, fz + dz * u + az * t);
+    const u = l.data[TRACE_AT - 1] + (i - TRACE_AT) * TRACE_STEP, w = l.data[i];
+    out.push(fx + c * u - s * w, fz + s * u + c * w);
   }
   return out;
 }
 
+const side = { side: 0, taper: 0 };
+
 /**
- * A cliff where a fault meets the base surface. The fault already offsets the layers, so this only adds height.
- * data: [nx, ny, nz, fault x, fault refY, fault z, cliff width, first u, ...trace offsets] (see traceOffsets).
+ * A cliff where one fault segment meets the base surface. The fault already offsets the layers, so this only adds height.
+ * It tapers to nothing at the segment's tips, so the cliffs of a fault overlap with relay ramps between.
+ * data: [segment x, segment z, strike, half length, cliff width, first u, ...trace offsets] (see solveTrace).
+ * The record sits on the middle of the band the cliff and its worn slope cover, which can lie well off the segment's centre.
  */
 export const faultCliff: LandformModule = {
   id: 'faultCliff', name: 'Fault cliff', kind: 'raised',
   place(ctx) {
-    const size = ctx.base.size, out = [];
+    const out = [];
     const base = (x: number, z: number) => ctx.base.height(x, z);
     for (const f of ctx.geology.faults) {
       if (ctx.rand() >= ctx.weight) continue;
-      const height = Math.min(f.throw * (0.4 + 0.5 * ctx.rand()), ctx.relief * 0.25);
+      const trace = solveTrace(f, base);
+      const mid = trace[1 + Math.floor((trace.length - 1) / 2)];
+      const c = Math.cos(f.strike), s = Math.sin(f.strike);
+      const y0 = base(f.x - s * mid, f.z + c * mid);
+      const e0 = 1 - ((y0 - f.refY) / f.halfHeight) ** 2;
+      if (e0 <= 0.05) continue; // blind: its tip line stays below the surface
+      const height = Math.min(f.throw * e0 * (0.4 + 0.5 * ctx.rand()), ctx.relief * 0.25);
       const w = 6 + 9 * ctx.rand();
-      const trace = traceOffsets(f.nx, f.ny, f.nz, f.x, f.refY, f.z, base, size);
-      // The cliff can run right across the planet, so its square covers all of it.
-      out.push(landform('faultCliff', size / 2, size / 2, size * 0.75, height, seedFrom(ctx.rand), 0, [f.nx, f.ny, f.nz, f.x, f.refY, f.z, w, ...trace]));
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 1; i < trace.length; i++) {
+        lo = Math.min(lo, trace[i]);
+        hi = Math.max(hi, trace[i]);
+      }
+      // Nonzero only for |u| < half and v from lo − WEAR_REACH to hi + w / 2.
+      const v0 = lo - WEAR_REACH, v1 = hi + w / 2, vm = (v0 + v1) / 2;
+      const radius = Math.hypot(f.half, (v1 - v0) / 2) + 1;
+      out.push(landform('faultCliff', f.x - s * vm, f.z + c * vm, radius, height, seedFrom(ctx.rand), f.strike,
+        [f.x, f.z, f.strike, f.half, w, ...trace]));
     }
     return out;
   },
   height(l, x, z, h) {
-    const w = l.data[6], s = traceSide(l, x, z);
-    return h + l.size * sstep(w / 2, -w / 2, s) * Math.exp(-Math.max(0, -s - w / 2) / CLIFF_WEAR);
+    traceSide(l, x, z, side);
+    if (side.taper <= 0) return h;
+    const w = l.data[4], s = side.side;
+    if (s >= w / 2 || s <= -WEAR_REACH) return h;
+    const wear = Math.exp(-Math.max(0, -s - w / 2) / CLIFF_WEAR) * (1 - sstep(4 * CLIFF_WEAR, WEAR_REACH, -s));
+    return h + l.size * side.taper * sstep(w / 2, -w / 2, s) * wear;
   },
-  inside: (l, x, z) => Math.abs(traceSide(l, x, z)) < Math.max(l.data[6], 30),
+  inside(l, x, z) {
+    traceSide(l, x, z, side);
+    return side.taper > 0.2 && Math.abs(side.side) < Math.max(l.data[4], 30);
+  },
 };
 
 function ridgeLift(l: Landform, x: number, z: number): number {

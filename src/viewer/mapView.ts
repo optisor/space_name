@@ -295,7 +295,7 @@ export class MapView {
     if (this.layers.landforms) {
       ctx.font = `${11 * dpr}px Inter, sans-serif`;
       for (const l of p.meta.geology.landforms) {
-        const o = outline(l, size);
+        const o = outline(l);
         ctx.strokeStyle = o.color;
         ctx.lineWidth = 1.5 * dpr;
         ctx.beginPath();

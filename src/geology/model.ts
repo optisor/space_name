@@ -9,7 +9,7 @@ import { makeIntrusions, type Intrusion } from './intrusions';
 import { BASALT, ICE_CRUST, SANDSTONE, SHALE } from './materials';
 import { geologyParams, type GeologyParams } from './params';
 import { basementFor, buildStack, type Layer } from './stack';
-import { makeFaults, type Fault } from './structure';
+import { makeFaults, type FaultSegment } from './structure';
 
 /** The 4 m cell grid. Cell j of a column (0 = top) spans heights yTop − (j+1)·cell to yTop − j·cell. */
 export interface VolumeGrid {
@@ -40,7 +40,8 @@ export interface GeologyMeta {
   oreLayer: number;
   /** The planet's commodities in table order; the ore byte's slot s means commodities[s − 1]. */
   commodities: CommodityId[];
-  faults: Fault[];
+  /** Fault segments, a fault's segments together. */
+  faults: FaultSegment[];
   intrusions: Intrusion[];
   craters: Crater[];
   /** Landforms on the surface, in the order they were applied. */
@@ -100,7 +101,7 @@ export function buildGeology(seed: number, type: PlanetType, heights: HeightFiel
     waterTable,
     oreLayer,
     commodities: paletteOf(LEGACY_ORE[type.id]),
-    faults: makeFaults(params, seed, heights.size, min - 100),
+    faults: makeFaults(params, seed, heights.size, min),
     intrusions: makeIntrusions(params, seed, heights.size, stack.length, min, max, grid.yBottom),
     craters: makeCraters(params, seed, heights.size),
     landforms: [],

@@ -56,7 +56,7 @@ describe('generation with landforms', () => {
     expect(c.liftDepth).toBe(120);
     const y = c.surface - 30;
     evalCell(g, c, y, info);
-    expect(info.yr).toBeCloseTo(restoredY(g.faults, c.fold, 256, y, 256) - c.lift * (1 - 30 / 120), 6);
+    expect(info.yr).toBeCloseTo(restoredY(g.faults, c.faults, c.fold, y) - c.lift * (1 - 30 / 120), 6);
   });
 
   it('cuts without changing the rock: pit walls are ordinary layers', () => {

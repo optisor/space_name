@@ -4,6 +4,7 @@ import { formatTonnes, formatVolume } from '../core/format';
 import { randomSeed } from '../core/random';
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import { material } from '../geology/materials';
+import { faultCount } from '../geology/structure';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import type { BlobInfo, BlobStore } from '../store/blobStore';
@@ -222,7 +223,7 @@ function renderInspector(): void {
     </div>
     <div><div class="v-label" style="margin-bottom:4px">Resources</div>${resources}</div>
     <div><div class="v-label" style="margin-bottom:4px">Geology</div>
-      <div class="v-muted" style="margin-bottom:4px">${gp.age.toFixed(1)} billion years · ${water} · ${g.faults.length} faults · ${g.intrusions.length} intrusions · ${g.craters.length} buried craters</div>
+      <div class="v-muted" style="margin-bottom:4px">${gp.age.toFixed(1)} billion years · ${water} · ${faultCount(g.faults)} faults (${g.faults.length} segments) · ${g.intrusions.length} intrusions · ${g.craters.length} buried craters</div>
       ${layers}</div>
     <div><div class="v-label" style="margin-bottom:4px">Landforms</div>${landforms}</div>
     <div><div class="v-label" style="margin-bottom:4px">Landing areas</div>${areas}</div>`;

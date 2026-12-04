@@ -14,7 +14,7 @@ import {
 import { LEGACY_ORE, slotOf, type GeologyMeta } from './model';
 import type { WaterHistory } from './params';
 import { columnBoundaries, layerAt } from './stack';
-import { domeLevel, foldAt, nearestFault, restoredY } from './structure';
+import { domeLevel, foldAt, nearestFault, newFaultColumn, prepareFaults, restoredY, type FaultColumn } from './structure';
 
 const G = T.geology;
 /** Degrees of slope at which regolith has all slid off. */
@@ -46,6 +46,8 @@ export interface ColumnContext {
   hooks: Hook[];
   hookCount: number;
   fold: number;
+  /** This column's fault terms. */
+  faults: FaultColumn;
   /** Restored height of the bottom of each layer. */
   bounds: Float64Array;
   regolith: number;
@@ -99,7 +101,7 @@ export interface CellInfo {
 
 export function newColumn(g: GeologyMeta): ColumnContext {
   return {
-    x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, talus: 0, rubbleBottom: Infinity, rubbleTop: -Infinity, bands: [], bandCount: 0, hooks: [], hookCount: 0, fold: 0, bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
+    x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, talus: 0, rubbleBottom: Infinity, rubbleTop: -Infinity, bands: [], bandCount: 0, hooks: [], hookCount: 0, fold: 0, faults: newFaultColumn(g.faults.length), bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
     channel: false, tube: false, horizon: 0, capOk: new Array<boolean>(g.stack.length).fill(false),
     legacy: LEGACY_ORE[g.typeId].map((id) => slotOf(g, id)),
   };
@@ -192,6 +194,7 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
     for (let j = 0; j < n; j++) if (c.bands[j].landform === k.landform) k.band = c.bands[j];
   }
   c.fold = foldAt(p, g.seed, x, z);
+  prepareFaults(g.faults, x, z, c.faults);
   columnBoundaries(g.stack, g.datum, x, z, c.bounds);
   c.regolith = (1 + p.age * 0.8 + p.impacts * 4) * (0.6 + 0.8 * fbm2(x / 300, z / 300, g.seed + 401, 3));
   c.regolith *= Math.max(0, 1 - heights.slopeDeg(x, z) / STEEP);
@@ -235,7 +238,7 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   const { x, z } = c;
   const d = c.surface - y;
   const lift = c.lift !== 0 ? c.lift * Math.max(0, 1 - d / c.liftDepth) : 0;
-  const yr = restoredY(g.faults, c.fold, x, y, z) - lift;
+  const yr = restoredY(g.faults, c.faults, c.fold, y) - lift;
   out.yr = yr;
 
   // Layers, folded and faulted.
@@ -283,7 +286,7 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
       }
 
   // Faults.
-  nearestFault(g.faults, x, y, z, fault);
+  nearestFault(g.faults, c.faults, y, fault);
   out.faultDist = fault.dist;
   if (fault.dist < G.faultDamage) flags |= FLAG_FRACTURED;
 

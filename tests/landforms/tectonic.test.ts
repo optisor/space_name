@@ -1,36 +1,52 @@
 import { describe, expect, it } from 'vitest';
 import { BASALT, LIMESTONE } from '../../src/geology/materials';
-import { faultSide } from '../../src/geology/structure';
-import { columns, doubleRidge, faultCliff, mesas, plateau, ridges } from '../../src/landforms/tectonic';
+import { newFaultColumn, prepareFaults } from '../../src/geology/structure';
+import { columns, doubleRidge, faultCliff, faultTrace, mesas, plateau, ridges } from '../../src/landforms/tectonic';
 import { checkContract, ctxFor } from './helpers';
 
 describe('fault cliffs', () => {
-  it('follow a real fault and raise the side that did not drop', () => {
-    const list = checkContract(faultCliff, () => ctxFor('storm', 4), { bounded: false });
-    expect(list.length).toBeGreaterThan(0);
+  it("stand on their segment's own trace, taper to its tips, and raise the side that did not drop", () => {
     const ctx = ctxFor('storm', 4);
+    const list = checkContract(faultCliff, () => ctxFor('storm', 4));
+    expect(list.length).toBeGreaterThan(0);
+    const fc = newFaultColumn(ctx.geology.faults.length);
     for (const l of list) {
-      const f = ctx.geology.faults.find((g) => Math.abs(g.x - l.data[3]) < 0.01 && Math.abs(g.z - l.data[5]) < 0.01)!;
+      const f = ctx.geology.faults.find((g) => Math.abs(g.x - l.data[0]) < 0.01 && Math.abs(g.z - l.data[1]) < 0.01)!;
       expect(f).toBeDefined();
       expect(l.size).toBeLessThanOrEqual(f.throw);
-      // Find where the plane meets the base surface, then step 40 m either side along the fault's horizontal normal.
-      const hx = f.nx / Math.hypot(f.nx, f.nz), hz = f.nz / Math.hypot(f.nx, f.nz);
-      const side = (x: number, z: number) => faultSide(f, x, ctx.base.height(x, z), z);
-      let x = f.x, z = f.z;
-      for (let i = 0; i < 40 && Math.abs(side(x, z)) > 0.5; i++) {
-        const s = side(x, z);
-        x -= hx * s;
-        z -= hz * s;
+      const pts = faultTrace(l);
+      let checked = 0;
+      for (let i = 0; i < pts.length; i += 6) {
+        const x = pts[i], z = pts[i + 1];
+        prepareFaults([f], x, z, fc);
+        if (!fc.count) continue;
+        checked++;
+        // The trace is where the segment's surface meets the base terrain.
+        expect(Math.abs(fc.s0[0] + ctx.base.height(x, z) * fc.ds[0])).toBeLessThan(0.5);
       }
-      expect(Math.abs(side(x, z))).toBeLessThan(0.5);
-      // The cliff is about half up right on that trace (the stored trace is sampled every 32 m), whatever the running height.
-      expect(faultCliff.height(l, x, z, 0)).toBeGreaterThan(l.size * 0.3);
-      expect(faultCliff.height(l, x, z, 0)).toBeLessThan(l.size * 0.7);
+      expect(checked).toBeGreaterThan(5);
+      const mid = 2 * Math.floor(pts.length / 4), x = pts[mid], z = pts[mid + 1];
+      const c = Math.cos(f.strike), s = Math.sin(f.strike);
+      const up = faultCliff.height(l, x + s * 40, z - c * 40, 0), down = faultCliff.height(l, x - s * 40, z + c * 40, 0);
+      expect(up - down).toBeGreaterThan(l.size * 0.5);
       expect(faultCliff.height(l, x, z, 250) - 250).toBeCloseTo(faultCliff.height(l, x, z, 0), 6);
-      const up = faultCliff.height(l, x - hx * 40, z - hz * 40, 0), down = faultCliff.height(l, x + hx * 40, z + hz * 40, 0);
-      expect(side(x + hx * 40, z + hz * 40)).toBeGreaterThan(0);
-      expect(up - down).toBeGreaterThan(l.size * 0.8);
+      // Towards the tips the cliff shrinks; past them, nothing.
+      const [x0, z0] = pts, near = faultCliff.height(l, x0 + s * 40, z0 - c * 40, 0) - faultCliff.height(l, x0 - s * 40, z0 + c * 40, 0);
+      expect(near).toBeLessThan(l.size * 0.2);
+      expect(faultCliff.height(l, f.x + c * (f.half + 20), f.z + s * (f.half + 20), 7)).toBe(7);
+      expect(faultCliff.height(l, f.x - c * (f.half + 20), f.z - s * (f.half + 20), 7)).toBe(7);
     }
+  });
+
+  it("come one per segment that reaches the surface, so a fault's cliffs overlap and step", () => {
+    let cliffs = 0, faults = 0;
+    for (let seed = 4; seed < 8; seed++) {
+      const ctx = ctxFor('storm', seed);
+      const list = faultCliff.place(ctx);
+      cliffs += list.length;
+      faults += new Set(list.map((l) => ctx.geology.faults.find((g) => g.x === l.data[0] && g.z === l.data[1])!.fault)).size;
+    }
+    expect(cliffs).toBeGreaterThan(faults);
   });
 });
 
