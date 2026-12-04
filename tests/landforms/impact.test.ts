@@ -40,6 +40,19 @@ describe('glassed craters', () => {
   });
 });
 
+describe('glassed crater continuity', () => {
+  it('has no step at the rim, where the rays begin', () => {
+    const l = glassCrater.place(ctxFor("moon", 8))[0], r = l.data[0];
+    let worst = 0;
+    for (let a = 0; a < Math.PI * 2; a += 0.01) {
+      const at = (q: number) => glassCrater.height(l, l.x + Math.cos(a) * r * q, l.z + Math.sin(a) * r * q, 0);
+      const bowl = craterProfile(0.999, l.size, l.data[1]) - craterProfile(1.001, l.size, l.data[1]);
+      worst = Math.max(worst, Math.abs(at(0.999) - at(1.001) - bowl));
+    }
+    expect(worst).toBeLessThan(0.05);
+  });
+});
+
 describe('ring structures', () => {
   it('sit on the largest buried crater and lift the layers in rings', () => {
     let seed = 1;

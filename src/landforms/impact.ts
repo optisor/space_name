@@ -66,7 +66,7 @@ export const glassCrater: LandformModule = {
     let v = craterProfile(q, l.size, rim);
     if (q >= 1 && q < RAY_OUT) {
       const a = Math.atan2(z - l.z, x - l.x) - l.angle;
-      v += RAY_HEIGHT * Math.abs(Math.cos((rays / 2) * a)) ** 8 * (1 - (q - 1) / (RAY_OUT - 1));
+      v += RAY_HEIGHT * Math.abs(Math.cos((rays / 2) * a)) ** 8 * sstep(1, 1.15, q) * (1 - (q - 1) / (RAY_OUT - 1));
     }
     return h + v;
   },
