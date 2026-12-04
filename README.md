@@ -71,7 +71,9 @@ Hover over either view to see a card with the rock, depth, ore and grade, hazard
 
 The inspector on the right shows the planet's type, seed and generator version, its resources and geology, a **Landforms** list with how many of each kind the planet has, and its landing areas.
 
-The 3D view covers 300 m around the selected point. Turn on **Ghost ground** to see buried ore as boxes.
+The 3D view covers 300 m around the selected point. The ground is drawn from what it is made of: each material has its own colour and surface pattern (gravel, sand ripples, lava blocks, salt polygons, rock layers, ice), loose regolith takes a tint from the rock under it, and edges between materials are ragged rather than straight. Rocks, small craters, the sky, haze and sun shadows are set per planet type. The asteroid's horizon curves away because the body is small. Turn on **Ghost ground** to see buried ore as boxes.
+
+**Quality** in the 3D view's top bar switches between High and Low, and the choice is remembered. Low draws rocks within 150 m instead of 300 m, skips rocks under 0.8 m, and uses a smaller shadow map. The rendering code lives in `src/render/`, so the game can reuse it; [docs/design/look.md](docs/design/look.md) describes it.
 
 **Generate new** builds a planet in a background worker, so the page stays responsive. In the browser this can take a minute or two. `npm run gen` is faster.
 

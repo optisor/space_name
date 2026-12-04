@@ -141,6 +141,21 @@ Each planet type gets an atmosphere preset. The preset replaces today's `sky`, `
 - **Browser check:** open each development planet in the 3D view at High and Low and fly over it. There must be no console errors. Screenshots of every planet type (overview, close, on the ground) go into an artifact for review.
 - **Performance:** on the storm world at Low, measure frame time while flying, and record it in this document.
 
+Measured on 2026-12-04, Chrome (D3D11) on a laptop GeForce GTX 1650 Ti at 1400 × 900, flying for 10 s:
+
+| Planet | Quality | Median frame | 95th percentile | Worst |
+|---|---|---|---|---|
+| Storm world | Low | 17.9 ms | 18.1 ms | 71 ms (going under the ground) |
+| Storm world | High | 17.9 ms | 18.1 ms | 72 ms |
+| Asteroid | High | 18.0 ms | 18.1 ms | 88 ms |
+
+High and Low measure the same here, so this machine is not the limit. Laptop integrated graphics, the Low target, has not been measured yet.
+
+Two stalls showed up only on a real Windows GPU, because D3D compiles shaders slowly. Both are fixed:
+
+- The terrain shader took about 20 s to compile. Loops over the eight slots and separate noise calls in every pattern are now unrolled or shared, and it compiles in about 2 s.
+- The first dive under the ground froze for about 3 s while the see-through variants compiled. The view now compiles them in the background as it opens.
+
 ## 9. Research notes
 
 These are the numbers the look tables use. Sources are cited in the research files kept with the project notes.
