@@ -6,10 +6,10 @@ import type { HeightField } from '../planetgen/heightField';
 import { terrainHeight } from '../planetgen/terrain';
 import { fbm2, valueNoise3 } from '../world/noise';
 import { bowlDepth } from './craters';
-import { intrusionAt, newIntrusionHit } from './intrusions';
+import { intrusionAt, intrusionMaterial, newIntrusionColumn, newIntrusionHit, prepareIntrusions, type IntrusionColumn } from './intrusions';
 import {
   AIR, ALTERED, BASALT, BRECCIA, BRINE, FLAG_ALTERED, FLAG_FRACTURED, FLAG_PRESSURE, FLAG_WEATHERED, GAS, ICE, ICY_ROCK,
-  INTRUSION, LIMESTONE, METHANE_ICE, REGOLITH, TALUS, VOID, WATER, material, packOre,
+  LIMESTONE, METHANE_ICE, REGOLITH, TALUS, VOID, WATER, material, packOre,
 } from './materials';
 import { LEGACY_ORE, slotOf, type GeologyMeta } from './model';
 import type { WaterHistory } from './params';
@@ -48,6 +48,7 @@ export interface ColumnContext {
   fold: number;
   /** This column's fault terms. */
   faults: FaultColumn;
+  intr: IntrusionColumn;
   /** Restored height of the bottom of each layer. */
   bounds: Float64Array;
   regolith: number;
@@ -97,18 +98,20 @@ export interface CellInfo {
   oreSource: number;
   faultDist: number;
   intrusionDist: number;
+  /** Index of the nearest intrusion, −1 for none. */
+  intrusion: number;
 }
 
 export function newColumn(g: GeologyMeta): ColumnContext {
   return {
-    x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, talus: 0, rubbleBottom: Infinity, rubbleTop: -Infinity, bands: [], bandCount: 0, hooks: [], hookCount: 0, fold: 0, faults: newFaultColumn(g.faults.length), bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
+    x: 0, z: 0, surface: 0, base: 0, lift: 0, liftDepth: 0, talus: 0, rubbleBottom: Infinity, rubbleTop: -Infinity, bands: [], bandCount: 0, hooks: [], hookCount: 0, fold: 0, faults: newFaultColumn(g.faults.length), intr: newIntrusionColumn(g.intrusions.length), bounds: new Float64Array(g.stack.length), regolith: 0, bowl: 0,
     channel: false, tube: false, horizon: 0, capOk: new Array<boolean>(g.stack.length).fill(false),
     legacy: LEGACY_ORE[g.typeId].map((id) => slotOf(g, id)),
   };
 }
 
 export const newCellInfo = (): CellInfo => ({
-  material: AIR, ore: 0, flags: 0, host: AIR, layer: -1, yr: 0, cave: 0, oreSource: 0, faultDist: Infinity, intrusionDist: Infinity,
+  material: AIR, ore: 0, flags: 0, host: AIR, layer: -1, yr: 0, cave: 0, oreSource: 0, faultDist: Infinity, intrusionDist: Infinity, intrusion: -1,
 });
 
 export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z: number, c: ColumnContext, talus = 0): void {
@@ -195,6 +198,7 @@ export function prepareColumn(g: GeologyMeta, heights: HeightField, x: number, z
   }
   c.fold = foldAt(p, g.seed, x, z);
   prepareFaults(g.faults, x, z, c.faults);
+  prepareIntrusions(g.intrusions, x, z, c.intr);
   columnBoundaries(g.stack, g.datum, x, z, c.bounds);
   c.regolith = (1 + p.age * 0.8 + p.impacts * 4) * (0.6 + 0.8 * fbm2(x / 300, z / 300, g.seed + 401, 3));
   c.regolith *= Math.max(0, 1 - heights.slopeDeg(x, z) / STEEP);
@@ -232,6 +236,7 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   out.oreSource = ORE_SOURCE.none;
   out.faultDist = Infinity;
   out.intrusionDist = Infinity;
+  out.intrusion = -1;
   if (y > c.surface) return out;
 
   const p = g.params;
@@ -259,11 +264,12 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   }
 
   // Intrusions, and the rock their heat altered.
-  intrusionAt(g.intrusions, x, y, z, yr, c.bounds, hit);
+  intrusionAt(g.intrusions, c.intr, x, y, z, yr, c.bounds, hit);
+  out.intrusion = hit.nearest;
   out.intrusionDist = hit.dist;
   let flags = 0;
   if (hit.inside >= 0) {
-    mat = INTRUSION;
+    mat = intrusionMaterial(g.intrusions[hit.inside], y);
     layer = INTRUSION_LAYER;
   } else if (hit.dist < G.aureole) {
     flags |= FLAG_ALTERED;
@@ -339,7 +345,7 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
     }
     if (hit.inside >= 0) {
       const it = g.intrusions[hit.inside];
-      if (it.kind === 'pluton' && it.mafic && y - (it.y - it.ry) < 0.3 * it.ry) {
+      if (it.kind === 'pluton' && it.suite === 'mafic' && y - (it.y - it.ry) < 0.3 * it.ry) {
         const v = valueNoise3(x / 15, y / 15, z / 15, g.seed + 1201);
         if (v > 0.45) {
           ore = packOre(c.legacy[2], (v - 0.45) * 30);

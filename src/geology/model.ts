@@ -90,6 +90,7 @@ export function buildGeology(seed: number, type: PlanetType, heights: HeightFiel
     const found = stack.flatMap((l, i) => (materials.includes(l.material) ? [i] : []));
     return found.length ? found[Math.floor(r() * found.length)] : null;
   };
+  const faults = makeFaults(params, seed, heights.size, min);
   const oreLayer = pick([SHALE, SANDSTONE]) ?? pick([BASALT]) ?? pick([ICE_CRUST]) ?? -1;
   return {
     seed,
@@ -101,8 +102,8 @@ export function buildGeology(seed: number, type: PlanetType, heights: HeightFiel
     waterTable,
     oreLayer,
     commodities: paletteOf(LEGACY_ORE[type.id]),
-    faults: makeFaults(params, seed, heights.size, min),
-    intrusions: makeIntrusions(params, seed, heights.size, stack.length, min, max, grid.yBottom),
+    faults,
+    intrusions: makeIntrusions(params, seed, heights.size, stack.length, min, max, grid.yBottom, faults),
     craters: makeCraters(params, seed, heights.size),
     landforms: [],
     landformScale: 1,

@@ -81,7 +81,7 @@ describe('chaos blocks', () => {
   it('jumble the ground over intrusions into tilted blocks', () => {
     const make = () => {
       const ctx = ctxFor('ice', 5);
-      ctx.geology.intrusions = [{ kind: 'sill', x: 1000, z: 1000, radius: 200, layer: 0, half: 3, seed: 1 }];
+      ctx.geology.intrusions = [{ kind: 'sill', x: 1000, z: 1000, radius: 200, layer: 0, half: 3, suite: 'mafic', seed: 1 }];
       return ctx;
     };
     const [l] = checkContract(chaos, make);

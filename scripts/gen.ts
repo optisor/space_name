@@ -94,12 +94,15 @@ for (let n = 0; n < count; n++) {
   const st = m.stats;
   const palette = commoditiesOf(planet);
   const kinds = (k: string) => g.intrusions.filter((i) => i.kind === k).length;
+  const plutonSuites = g.intrusions.flatMap((i) => (i.kind === 'pluton' ? [i.suite] : []));
+  const plutonSummary = `${plutonSuites.length} plutons${plutonSuites.length ? ` (${plutonSuites.join(', ')})` : ''}`;
+  const dikeGroups = new Set(g.intrusions.flatMap((i) => (i.kind === 'dike' ? [i.group] : []))).size;
   console.log(`\n${m.id}  (${PLANET_TYPES[m.typeId].name})`);
   console.log(`  ${(blob.length / 1e6).toFixed(2)} MB → ${out}\\${m.id}.planet   generated in ${((t1 - t0) / 1000).toFixed(1)} s, saved in ${((t2 - t1) / 1000).toFixed(1)} s`);
   console.log(`  heights ${st.minHeight.toFixed(1)} to ${st.maxHeight.toFixed(1)} m, volume down to ${g.grid.yBottom} m (${g.grid.nx} × ${g.grid.nz} × ${g.grid.ny} cells)`);
   console.log(`  geology: ${p.composition}, ${p.age} billion years, tectonics ${p.tectonics}, volcanism ${p.volcanism}, water ${p.water}, impacts ${p.impacts}, ${p.heatGradient} °C per 100 m from ${p.surfaceTemp} °C`);
   console.log(`  layers, top down: ${g.stack.map((l) => `${material(l.material).name.toLowerCase()} ${l.thickness.toFixed(0)} m`).join(', ')}, then ${material(g.basement).name.toLowerCase()}`);
-  console.log(`  ${faultCount(g.faults)} faults (${g.faults.length} segments), ${kinds('pluton')} plutons, ${kinds('dike')} dikes, ${kinds('sill')} sills, ${g.craters.length} buried craters`);
+  console.log(`  ${faultCount(g.faults)} faults (${g.faults.length} segments), ${plutonSummary}, ${kinds('dike')} dikes in ${dikeGroups} groups, ${kinds('sill')} sills, ${g.craters.length} buried craters`);
   const forms = landformSummary(g.landforms);
   console.log(`  landforms: ${forms.length ? forms.map((f) => countLabel(f.id, f.count)).join(', ') : 'none'}${forms.length ? ` (heights scaled ×${g.landformScale})` : ''}`);
   const fresh = g.landforms.filter((l) => l.id === 'crater' && l.data[2] < 0.1).length;
