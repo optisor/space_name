@@ -1,4 +1,4 @@
-import { material as materialDef, REGOLITH } from '../geology/materials';
+import { material as materialDef, REGOLITH, TALUS } from '../geology/materials';
 import type { VolumeGrid } from '../geology/model';
 
 export interface ColumnSource {
@@ -9,7 +9,7 @@ export interface ColumnSource {
 export interface SurfaceSample {
   /** What the ground at this point is made of. */
   material: number;
-  /** The solid rock under regolith; the material itself for anything else. */
+  /** The solid rock under regolith or talus; the material itself for anything else. */
   under: number;
 }
 
@@ -34,10 +34,10 @@ export class SurfaceSampler {
     while (j < g.ny && !solid(col[j * 3])) j++;
     if (j >= g.ny) return out;
     out.material = out.under = col[j * 3];
-    if (out.material === REGOLITH) {
+    if (out.material === REGOLITH || out.material === TALUS) {
       for (let k = j + 1; k < g.ny; k++) {
         const m = col[k * 3];
-        if (m !== REGOLITH && solid(m)) {
+        if (m !== REGOLITH && m !== TALUS && solid(m)) {
           out.under = m;
           break;
         }

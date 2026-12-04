@@ -41,8 +41,10 @@ export interface RockStyle {
   plain: number;
   /** Extra per hectare at full strength on fresh crater rims. */
   rim: number;
-  /** Extra per hectare below steep slopes. */
+  /** Extra per hectare on steep ground that is not talus. */
   talus: number;
+  /** Rocks of 1 m or more per hectare on talus aprons. */
+  scree: number;
   /** Extra per hectare on lava (basalt at the surface). */
   lava: number;
   /** Extra per hectare inside chaos fields. */
@@ -85,27 +87,27 @@ export interface WorldLook {
 export const WORLD_LOOKS: Record<PlanetTypeId, WorldLook> = {
   moon: {
     tint: 0xffffff, tiny: 1.0, bump: 1.0, wind: PLANET_TYPES.moon.windDir,
-    rocks: { colour: 0x807d78, round: false, plain: 0.6, rim: 60, talus: 8, lava: 0, chaos: 0, maxSize: 6 },
+    rocks: { colour: 0x807d78, round: false, plain: 0.6, rim: 60, talus: 8, scree: 40, lava: 0, chaos: 0, maxSize: 6 },
     atmosphere: { sky: 0x000000, haze: 0, stars: true, sun: 0xffffff, sunIntensity: 3.2, sunDir: [-0.9, 0.4, 0.25], ambientSky: 0x202430, ambientGround: 0x050505, ambient: 0.12, curveRadius: 0 },
   },
   storm: {
     tint: 0xffdcb4, tiny: 0, bump: 1.0, wind: PLANET_TYPES.storm.windDir,
-    rocks: { colour: 0x856147, round: true, plain: 22, rim: 0, talus: 60, lava: 0, chaos: 0, maxSize: 6 },
+    rocks: { colour: 0x856147, round: true, plain: 22, rim: 0, talus: 60, scree: 60, lava: 0, chaos: 0, maxSize: 6 },
     atmosphere: { sky: 0x9a6a48, haze: 0.0022, stars: false, sun: 0xffe2c0, sunIntensity: 2.2, sunDir: [-0.6, 0.5, 0.35], ambientSky: 0xc89a78, ambientGround: 0x3a2418, ambient: 0.55, curveRadius: 0 },
   },
   giant: {
     tint: 0xa8968a, tiny: 0, bump: 1.2, wind: PLANET_TYPES.giant.windDir,
-    rocks: { colour: 0x2b292b, round: false, plain: 25, rim: 0, talus: 60, lava: 70, chaos: 0, maxSize: 6 },
+    rocks: { colour: 0x2b292b, round: false, plain: 25, rim: 0, talus: 60, scree: 60, lava: 70, chaos: 0, maxSize: 6 },
     atmosphere: { sky: 0x3a2014, haze: 0.0028, stars: false, sun: 0xffc890, sunIntensity: 2.0, sunDir: [0.5, 0.42, -0.6], ambientSky: 0x8a4a2a, ambientGround: 0x1a0c06, ambient: 0.8, curveRadius: 0 },
   },
   ice: {
     tint: 0xffffff, tiny: 0.3, bump: 0.8, wind: PLANET_TYPES.ice.windDir,
-    rocks: { colour: 0xc7d6e6, round: false, plain: 0.3, rim: 8, talus: 10, lava: 0, chaos: 40, maxSize: 6 },
+    rocks: { colour: 0xc7d6e6, round: false, plain: 0.3, rim: 8, talus: 10, scree: 15, lava: 0, chaos: 40, maxSize: 6 },
     atmosphere: { sky: 0x000000, haze: 0, stars: true, sun: 0xf2f6ff, sunIntensity: 2.4, sunDir: [-0.7, 0.35, -0.4], ambientSky: 0x2a3550, ambientGround: 0x080a10, ambient: 0.25, curveRadius: 0 },
   },
   asteroid: {
     tint: 0x6e6e6e, tiny: 1.2, bump: 1.0, wind: PLANET_TYPES.asteroid.windDir,
-    rocks: { colour: 0x33302e, round: false, plain: 260, rim: 0, talus: 0, lava: 0, chaos: 0, maxSize: 14 },
+    rocks: { colour: 0x33302e, round: false, plain: 260, rim: 0, talus: 0, scree: 0, lava: 0, chaos: 0, maxSize: 14 },
     atmosphere: { sky: 0x000000, haze: 0, stars: true, sun: 0xffffff, sunIntensity: 3.0, sunDir: [0.75, 0.38, 0.5], ambientSky: 0x1a1a22, ambientGround: 0x040404, ambient: 0.1, curveRadius: 900 },
   },
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generatePlanet } from '../../src/planetgen/generate';
-import { AIR, BASALT, material, REGOLITH, SANDSTONE, SHALE, VOID, WATER } from '../../src/geology/materials';
+import { AIR, BASALT, material, REGOLITH, SANDSTONE, SHALE, TALUS, VOID, WATER } from '../../src/geology/materials';
 import type { VolumeGrid } from '../../src/geology/model';
 import { SurfaceSampler, type ColumnSource, type SurfaceSample } from '../../src/render/surfaceSampler';
 
@@ -22,6 +22,10 @@ function source(cols: Record<string, number[]>, loaded = true): ColumnSource & {
 const s = (): SurfaceSample => ({ material: -1, under: -1 });
 
 describe('SurfaceSampler', () => {
+  it('tints talus by the rock under it, like regolith', () => {
+    const talus = { '0,0': [AIR, AIR, TALUS, TALUS, SANDSTONE, SHALE, SHALE, SHALE, SHALE, SHALE] };
+    expect(new SurfaceSampler(source(talus)).sample(2, 31.9, 2, s())).toEqual({ material: TALUS, under: SANDSTONE });
+  });
   // Column 0,0: air, air, regolith, sandstone, sandstone, shale...
   const cols = {
     '0,0': [AIR, AIR, REGOLITH, SANDSTONE, SANDSTONE, SHALE, SHALE, SHALE, SHALE, SHALE],

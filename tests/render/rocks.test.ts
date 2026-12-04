@@ -1,6 +1,6 @@
 // tests/render/rocks.test.ts
 import { describe, expect, it } from 'vitest';
-import { BASALT, REGOLITH, SAND } from '../../src/geology/materials';
+import { BASALT, REGOLITH, SAND, TALUS } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { createWorldUniforms } from '../../src/render/terrainMaterial';
 import { buildRockMeshes, chaosStrength, createRockKit, densityAt, rimStrength, ROCK_STRIDE, scatterRocks } from '../../src/render/rocks';
@@ -111,5 +111,38 @@ describe('rocks', () => {
     const fr = scatterRocks(8, 0, 0, 100, WORLD_LOOKS.giant.rocks, flat(), []);
     expect(buildRockMeshes(fr, flatKit).every((m) => m.customDepthMaterial === undefined)).toBe(true);
     flatKit.dispose();
+  });
+});
+
+describe('boulder fields', () => {
+  const fresh: Landform = { id: 'crater', x: 0, z: 0, radius: 120, size: 24, angle: 0, seed: 1, data: [60, 4.8, 0] };
+
+  it('crowd fresh crater rims, thin out over the ejecta and fade with age', () => {
+    expect(rimStrength([fresh], 60, 0)).toBeCloseTo(1, 6);
+    expect(rimStrength([fresh], 90, 0)).toBeCloseTo(1.5 ** -3, 6);
+    expect(rimStrength([fresh], 0, 0)).toBeCloseTo(0.3, 6);
+    expect(rimStrength([fresh], 125, 0)).toBe(0);
+    expect(rimStrength([{ ...fresh, data: [60, 2.4, 0.5] }], 60, 0)).toBeCloseTo(0.125, 6);
+    expect(rimStrength([{ ...fresh, radius: 20, data: [10, 0.8, 0] }], 10, 0)).toBe(0);
+  });
+
+  it('keep the old rule for crater records without an age', () => {
+    expect(rimStrength([{ ...fresh, data: [60, 4.8] }], 63, 0)).toBeCloseTo(0.6, 1);
+  });
+
+  it('cover talus, even where it is flat', () => {
+    const st = WORLD_LOOKS.moon.rocks;
+    expect(densityAt(st, { material: TALUS, slope: 0, height: 0 }, 0, 0)).toBe(st.plain + st.scree);
+    expect(densityAt(st, { material: TALUS, slope: 35, height: 0 }, 0, 0)).toBe(st.plain + st.scree);
+    expect(densityAt(st, { material: REGOLITH, slope: 0, height: 0 }, 0, 0)).toBe(st.plain);
+  });
+
+  it('scatter the same rocks whether or not far landforms are passed in, and more of them near a fresh rim', () => {
+    const near = { ...fresh, x: 100, z: 100 };
+    const far = Array.from({ length: 50 }, (_, i): Landform => ({ ...fresh, x: 2000 + i * 30, z: 3000 }));
+    const st = WORLD_LOOKS.moon.rocks;
+    const a = scatterRocks(7, 0, 0, 200, st, flat(), [near]);
+    expect(scatterRocks(7, 0, 0, 200, st, flat(), [...far, near])).toEqual(a);
+    expect(count1m(a)).toBeGreaterThan(count1m(scatterRocks(7, 0, 0, 200, st, flat(), [])) + 20);
   });
 });

@@ -39,6 +39,9 @@ describe('material looks', () => {
 });
 
 describe('world looks', () => {
+  it('sets scree boulders per type', () => {
+    expect(['moon', 'storm', 'giant', 'ice', 'asteroid'].map((t) => WORLD_LOOKS[t as 'moon'].rocks.scree)).toEqual([40, 60, 60, 15, 0]);
+  });
   it('takes the wind direction from the planet type', () => {
     for (const id of PLANET_TYPE_IDS) expect(WORLD_LOOKS[id].wind).toEqual(PLANET_TYPES[id].windDir);
     expect(WORLD_LOOKS.storm.wind).toEqual([0.6, -0.8]);

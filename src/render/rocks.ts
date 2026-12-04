@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/random';
-import { BASALT, SALT, SAND } from '../geology/materials';
+import { BASALT, SALT, SAND, TALUS } from '../geology/materials';
 import type { Landform } from '../landforms/types';
 import { valueNoise3 } from '../world/noise';
 import { srgbToLinear } from './colour';
@@ -16,6 +16,12 @@ const SIZE_EXP = 2.6;
 
 const ss = (a: number, b: number, t: number) => { const k = Math.max(0, Math.min(1, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
 
+/**
+ * How strongly crater boulder fields cover (x, z), 0 to 1. Craters with an age carry blocks thrown out from bedrock:
+ * some on the floor, most at the rim, thinning as (r / R)⁻³ over the ejecta to 2 radii, fading as (1 − age)³, and only
+ * for craters big enough to reach bedrock (20 to 80 m across). Glassed craters and older records without an age keep
+ * the first rule: a ring at the rim, full on glassed craters and 0.6 on others.
+ */
 export function rimStrength(landforms: readonly Landform[], x: number, z: number): number {
   let best = 0;
   for (const l of landforms) {
@@ -24,7 +30,12 @@ export function rimStrength(landforms: readonly Landform[], x: number, z: number
     if (!(r > 0)) continue;
     const d = Math.hypot(x - l.x, z - l.z) / r;
     if (d > 3) continue;
-    best = Math.max(best, (l.id === 'glassCrater' ? 1 : 0.6) * Math.exp(-(((d - 1.05) / 0.35) ** 2)));
+    let v: number;
+    if (l.id === 'crater' && l.data.length >= 3) {
+      const shape = d < 1 ? 0.3 + 0.7 * ss(0.7, 1, d) : d < 2 ? d ** -3 * (1 - ss(1.7, 2, d)) : 0;
+      v = (1 - l.data[2]) ** 3 * ss(20, 80, 2 * r) * shape;
+    } else v = (l.id === 'glassCrater' ? 1 : 0.6) * Math.exp(-(((d - 1.05) / 0.35) ** 2));
+    if (v > best) best = v;
   }
   return best;
 }
@@ -38,9 +49,10 @@ export function chaosStrength(landforms: readonly Landform[], x: number, z: numb
 /** Rocks of 1 m or more per hectare at a site. */
 export function densityAt(style: RockStyle, s: RockSite, rim: number, chaos: number): number {
   const soft = s.material === SAND || s.material === SALT ? 0.03 : 1;
+  const steep = ss(18, 30, s.slope) * (1 - ss(44, 55, s.slope));
   return style.plain * soft
     + style.rim * rim
-    + style.talus * ss(18, 30, s.slope) * (1 - ss(44, 55, s.slope))
+    + (s.material === TALUS ? style.scree : style.talus * steep)
     + (s.material === BASALT ? style.lava : 0)
     + style.chaos * chaos;
 }
@@ -50,15 +62,22 @@ export function scatterRocks(seed: number, x0: number, z0: number, size: number,
   /** All rocks from minSize up, per rock of 1 m or more. */
   const ALL_PER_1M = 1 / Math.pow(minSize, SIZE_EXP);
   const r = mulberry32((seed ^ Math.imul(Math.round(x0) + 7919, 73856093) ^ Math.imul(Math.round(z0) + 104729, 19349663)) >>> 0);
-  const maxDensity = style.plain + style.rim + style.talus + style.lava + style.chaos;
+  const maxDensity = style.plain + style.rim + Math.max(style.talus, style.scree) + style.lava + style.chaos;
   const perM2 = (maxDensity * ALL_PER_1M) / 10000;
   const tries = Math.ceil(size * size * perM2 * 1.5);
   const out: number[] = [];
+  // Only landforms that can reach this square: rim boulders reach 3 crater radii, chaos fields their own radius.
+  const cx = x0 + size / 2, cz = z0 + size / 2;
+  const near = landforms.filter((l) => {
+    if (l.id !== 'crater' && l.id !== 'glassCrater' && l.id !== 'chaos') return false;
+    const reach = (l.id === 'chaos' ? l.radius : 3 * (l.data[0] || 0)) + size / 2;
+    return Math.abs(l.x - cx) <= reach && Math.abs(l.z - cz) <= reach;
+  });
   for (let t = 0; t < tries; t++) {
     // Every random value is drawn on every try, before the keep test, so the result is deterministic.
     const x = x0 + r() * size, z = z0 + r() * size, u = r(), a = r(), b = r(), c = r(), keep = r(), shadeR = r(), shapeR = r();
     const s = site(x, z);
-    const dens = densityAt(style, s, style.rim ? rimStrength(landforms, x, z) : 0, style.chaos ? chaosStrength(landforms, x, z) : 0);
+    const dens = densityAt(style, s, style.rim ? rimStrength(near, x, z) : 0, style.chaos ? chaosStrength(near, x, z) : 0);
     if (keep >= (dens * ALL_PER_1M) / 10000 / (perM2 * 1.5)) continue;
     const d = Math.min(style.maxSize, minSize * Math.pow(1 - u, -1 / SIZE_EXP));
     // Nominal height H = d / 2. The buried fraction f is 15 to 45%, so the centre sits at H × (0.5 − f) above the ground.
