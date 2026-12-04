@@ -108,7 +108,8 @@ else if(pat < 3.5){ float lw = 0.07 + 3.0*px*0.18; float rimL = (1.0-smoothstep(
 else if(pat < 4.5){ float lam = sin((vWp.y + 0.035*P.x + 6.0*L.x)*5.0);
   col *= 0.94 + 0.03*lam*near + 0.12*fbm(P*0.4 + vWp.y*0.1);
   float jw = 0.05 + 3.0*px*0.09; float joint = (1.0-smoothstep(0.0,jw,abs(fract((P.x*0.7+P.y*0.7)/11.0 + 0.3*L.y + vWp.y*0.006)-0.5))) * (0.05/jw);
-  col *= 1.0 - joint*0.18*mid; bumpH = -joint*0.2*mid + 0.012*lam*near + fbm(vec2(P.x+P.y, vWp.y)*0.5)*0.35; }
+  col *= 1.0 - joint*0.18*mid; // Bedding shows in colour only: a bump that follows height jumps at every triangle edge, and one of x + z alone draws straight streaks.
+  bumpH = -joint*0.2*mid + (fbm(rot*P*0.5 + 0.3*L) - 0.5)*0.35*mid; }
 else { float fw = 0.012 + 3.0*px*0.05; float fr = (1.0-smoothstep(0.0,fw,v.y)) * (0.012/fw) * step(0.55, L.y) * mid;
   col *= 0.95 + 0.07*B1; col = mix(col, col*0.75, fr*0.7); col += 0.25*pow(vn(P*9.0),14.0)*near; bumpH = -fr*0.08 + B2*0.2; }
 vec2 tc = tiny(P, px); float tiw = uTiny * (pat > 0.5 && pat < 2.5 ? 0.0 : 1.0) * (pat > 3.5 && pat < 4.5 ? 0.0 : 1.0);
