@@ -100,7 +100,7 @@ The first pluton on a world that allows arc magmas is an arc stock. The rest are
 
 | Suite | Size | Top |
 |---|---|---|
-| Mafic | 60 to 220 m across, flattened (height 0.5 to 0.8 of width), as layered intrusions are | 40 to 240 m below the lowest surface |
+| Mafic | 60 to 220 m in radius, flattened (height 0.5 to 0.8 of width), as layered intrusions are | 40 to 240 m below the lowest surface |
 | Arc | A stock 150 to 300 m in radius, 1.5 to 2.5 times as tall as wide | Set by the planet's age (section 6.2): 600 m deep on a 1 billion year old world, 60 m on a 4 billion year old one |
 | S-type | 150 to 350 m in radius | 40 to 300 m below the lowest surface |
 | Cryo | as today | as today |

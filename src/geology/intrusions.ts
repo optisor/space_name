@@ -2,7 +2,7 @@ import { mulberry32 } from '../core/random';
 import { valueNoise2, valueNoise3 } from '../world/noise';
 import { CRYO_ICE, DOLERITE, GABBRO, INTRUSION, LEUCOGRANITE, PERIDOTITE } from './materials';
 import type { GeologyParams } from './params';
-import { segmentFrame, traceOffset, type FaultSegment } from './structure';
+import { traceOffset, type FaultSegment } from './structure';
 
 /** Which magma family an intrusion belongs to: mafic (iron and magnesium rich), arc (subduction), sType (melted crust) or cryo (water and ammonia). */
 export type Suite = 'mafic' | 'arc' | 'sType' | 'cryo';
@@ -153,13 +153,27 @@ export interface IntrusionColumn {
 
 export const newIntrusionColumn = (n: number): IntrusionColumn => ({ u: new Float64Array(n), w: new Float64Array(n), edge: new Float64Array(n) });
 
+/** Trig of a dike that never changes, worked out once per dike. */
+interface DikeTrig { cos: number; sin: number; cot: number; sinDip: number }
+const trigCache = new WeakMap<Dike, DikeTrig>();
+function trigOf(it: Dike): DikeTrig {
+  let t = trigCache.get(it);
+  if (!t) {
+    t = { cos: Math.cos(it.strike), sin: Math.sin(it.strike), cot: 1 / Math.tan(it.dip), sinDip: Math.abs(Math.sin(it.dip)) };
+    trigCache.set(it, t);
+  }
+  return t;
+}
+
 export function prepareIntrusions(list: readonly Intrusion[], x: number, z: number, out: IntrusionColumn): void {
   for (let i = 0; i < list.length; i++) {
     const it = list[i];
     if (it.kind === 'dike') {
-      const [u, v] = segmentFrame(it, x, z);
+      const t = trigOf(it);
+      const u = (x - it.x) * t.cos + (z - it.z) * t.sin;
       out.u[i] = u;
-      out.w[i] = Math.abs(u) > it.half + 60 ? v : v - traceOffset(it, u);
+      // Past the tips plus the 60 m anyone cares about, the trace is not needed.
+      out.w[i] = Math.abs(u) > it.half + 60 ? 0 : -(x - it.x) * t.sin + (z - it.z) * t.cos - traceOffset(it, u);
     } else if (it.kind === 'sill') {
       out.edge[i] = it.radius * (1 + 0.5 * (valueNoise2(x / 90, z / 90, it.seed) - 0.5));
     }
@@ -193,16 +207,23 @@ export function intrusionAt(
       d = (e - 1) * Math.min(it.rx, it.ry, it.rz);
     } else if (it.kind === 'dike') {
       const u = col.u[i];
-      const off = col.w[i] - (it.top - y) / Math.tan(it.dip);
-      const hw = Math.abs(off) < 1.8 * it.width + 60 ? dikeHalf(it, u, y) : it.width;
-      const du = Math.abs(u) - it.half, dv = (Math.abs(off) - hw) * Math.abs(Math.sin(it.dip));
-      const dy = Math.max(y - it.top, it.bottom - y);
-      d = Math.hypot(Math.max(du, 0), Math.max(dv, 0), Math.max(dy, 0)) + Math.min(Math.max(du, dv, dy), 0);
-      if (hw <= 0 && d < 0) d = 0;
+      const du = Math.abs(u) - it.half;
+      if (du > 60) {
+        d = du;
+      } else {
+        const t = trigOf(it);
+        const off = col.w[i] - (it.top - y) * t.cot;
+        const hw = Math.abs(off) < 1.8 * it.width + 60 ? dikeHalf(it, u, y) : it.width;
+        const dv = (Math.abs(off) - hw) * t.sinDip;
+        const dy = Math.max(y - it.top, it.bottom - y);
+        const a = Math.max(du, 0), b = Math.max(dv, 0), e = Math.max(dy, 0);
+        d = Math.sqrt(a * a + b * b + e * e) + Math.min(Math.max(du, dv, dy), 0);
+      }
     } else {
-      const dr = Math.hypot(x - it.x, z - it.z) - col.edge[i];
+      const dr = Math.sqrt((x - it.x) * (x - it.x) + (z - it.z) * (z - it.z)) - col.edge[i];
       const dh = Math.abs(yr - bounds[it.layer]) - it.half;
-      d = Math.hypot(Math.max(dr, 0), Math.max(dh, 0)) + Math.min(Math.max(dr, dh), 0);
+      const a = Math.max(dr, 0), b = Math.max(dh, 0);
+      d = Math.sqrt(a * a + b * b) + Math.min(Math.max(dr, dh), 0);
     }
     if (d < 0 && out.inside < 0) out.inside = i;
     if (d < out.dist) {
