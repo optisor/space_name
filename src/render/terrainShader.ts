@@ -66,7 +66,7 @@ else if(pat < 4.5){ float lam = sin((vWp.y + 0.035*P.x + 6.0*fbm(P*0.03))*5.0);
   col *= 1.0 - joint*0.18*mid; bumpH = -joint*0.2*mid + 0.012*lam*near + fbm(vec2(P.x+P.y, vWp.y)*0.5)*0.35; }
 else { vec2 v = vor(P*0.05 + 0.6*vec2(fbm(P*0.03), fbm(P.yx*0.03+5.0))); float fr = (1.0-smoothstep(0.0,0.012,v.y)) * step(0.55, fbm(P*0.02)) * mid;
   col *= 0.95 + 0.07*fbm(P*0.5); col = mix(col, col*0.75, fr*0.7); col += 0.25*pow(vn(P*9.0),14.0)*near; bumpH = -fr*0.08 + fbm(P*0.6)*0.2; }
-vec2 tc = tiny(P, px); float tiw = uTiny * (pat > 0.5 && pat < 2.5 ? 0.2 : 1.0) * (pat > 3.5 && pat < 4.5 ? 0.0 : 1.0);
+vec2 tc = tiny(P, px); float tiw = uTiny * (pat > 0.5 && pat < 2.5 ? 0.0 : 1.0) * (pat > 3.5 && pat < 4.5 ? 0.0 : 1.0);
 bumpH = (bumpH + tc.x * tiw) * relief; col *= 1.0 + 0.35*tc.y*tiw;
 diffuseColor.rgb = col;`;
 
