@@ -1,132 +1,182 @@
 import { describe, expect, it } from 'vitest';
 import { PLANET_TYPES, type PlanetTypeId } from '../../src/data/planetTypes';
 import { TUNING as T } from '../../src/data/tuning';
-import { BRECCIA_LAYER, CAVE, ORE_SOURCE, evalCell, newCellInfo, newColumn, prepareColumn, type CellInfo, type ColumnContext } from '../../src/geology/column';
+import { BRECCIA_LAYER, CAVE, ORE_SOURCE, evalCell, newCellInfo, newColumn, prepareColumn } from '../../src/geology/column';
 import {
   AIR, ALTERED, BASALT, BRINE, GAS, ICE, ICY_ROCK, INTRUSION, LIMESTONE, REGOLITH, SALT, SANDSTONE, SHALE, SILTSTONE, VOID, WATER,
   material, oreTier,
 } from '../../src/geology/materials';
-import { buildGeology, type GeologyMeta } from '../../src/geology/model';
+import { buildGeology } from '../../src/geology/model';
 import { generateHeights } from '../../src/planetgen/terrain';
 
 const G = T.geology;
 const SEDIMENTS = [SALT, SILTSTONE, SANDSTONE, SHALE, LIMESTONE];
+const ALLOWED_ORE: Record<number, number[]> = {
+  1: [ORE_SOURCE.horizon, ORE_SOURCE.placer],
+  2: [ORE_SOURCE.faultVein, ORE_SOURCE.intrusionVein],
+  3: [ORE_SOURCE.skarn, ORE_SOURCE.denseMetal, ORE_SOURCE.impact],
+};
 
-type Visit = (info: CellInfo, g: GeologyMeta, c: ColumnContext, y: number, j: number) => void;
+type Rule = 'air' | 'sediment' | 'cave' | 'ore' | 'oreRegolith' | 'oreHorizon' | 'gas' | 'gasIntrusion' | 'order';
 
-/** Evaluates every cell of every 4th column of a 1 km test planet. `onColumn` runs before each column. */
-function survey(typeId: PlanetTypeId, seed: number, visit: Visit, onColumn?: () => void): GeologyMeta {
+interface Report {
+  /** First violation of each rule, or null. */
+  bad: Record<Rule, string | null>;
+  gas: number;
+  karst: number;
+  faultVein: number;
+  tier3: number;
+  impact: number;
+  horizon: number;
+  sum: number[];
+}
+
+/**
+ * Evaluates every cell of every 4th column of a 1 km test planet, checking every rule with plain code and
+ * keeping only the first violation of each. Results are memoised so planets shared between tests are surveyed once.
+ */
+const reports = new Map<string, Report>();
+function survey(typeId: PlanetTypeId, seed: number, fresh = false): Report {
+  const key = `${typeId} ${seed}`;
+  const known = reports.get(key);
+  if (known && !fresh) return known;
+
   const type = PLANET_TYPES[typeId];
   const heights = generateHeights(seed, type, { size: 1024, spacing: 8 });
   const g = buildGeology(seed, type, heights, 160);
   const c = newColumn(g), info = newCellInfo();
   const { cell, nx, nz, ny, yTop } = g.grid;
+  const r: Report = {
+    bad: { air: null, sediment: null, cave: null, ore: null, oreRegolith: null, oreHorizon: null, gas: null, gasIntrusion: null, order: null },
+    gas: 0, karst: 0, faultVein: 0, tier3: 0, impact: 0, horizon: 0, sum: [],
+  };
+  const fail = (rule: Rule, y: number) => {
+    r.bad[rule] ??= `${key} ${rule} y=${y} ${JSON.stringify(info)}`;
+  };
+  const waterWorld = typeId !== 'moon' && typeId !== 'asteroid';
+
   for (let ck = 0; ck < nz; ck += 4)
     for (let ci = 0; ci < nx; ci += 4) {
       prepareColumn(g, heights, (ci + 0.5) * cell, (ck + 0.5) * cell, c);
-      onColumn?.();
+      let last = -Infinity;
       for (let j = 0; j < ny; j++) {
         const y = yTop - (j + 0.5) * cell;
-        visit(evalCell(g, c, y, info), g, c, y, j);
+        evalCell(g, c, y, info);
+        r.sum.push(info.material, info.ore, info.flags);
+        const m = info.material;
+
+        // Air above the ground, regolith just under it.
+        if (y > c.surface ? m !== AIR : c.surface - y < c.regolith && info.host !== REGOLITH) fail('air', y);
+        if (y > c.surface) continue;
+
+        // Sedimentary rock and karst only on worlds that had water.
+        if (!waterWorld && (SEDIMENTS.includes(info.host) || info.cave === CAVE.karst)) fail('sediment', y);
+
+        // Caves.
+        if (info.cave !== CAVE.none) {
+          const ok =
+            (info.cave !== CAVE.karst || info.host === LIMESTONE) &&
+            (info.cave !== CAVE.lavaTube || info.host === BASALT) &&
+            (info.cave !== CAVE.faultOpening || info.faultDist < 1.5) &&
+            (info.cave !== CAVE.iceCave || info.host === ICY_ROCK) &&
+            (m === VOID || m === WATER || m === BRINE || m === ICE) &&
+            (m === VOID || y < g.waterTable);
+          if (!ok) fail('cave', y);
+        }
+
+        // Ore.
+        if (info.ore) {
+          const src = info.oreSource;
+          const ok =
+            !material(m).fluid && m !== VOID &&
+            ALLOWED_ORE[oreTier(info.ore)]?.includes(src) &&
+            (src !== ORE_SOURCE.faultVein || info.faultDist < G.veinHalfWidth) &&
+            (src !== ORE_SOURCE.intrusionVein || info.intrusionDist < 40) &&
+            (src !== ORE_SOURCE.skarn || (info.host === ALTERED && info.intrusionDist < G.skarn)) &&
+            (src !== ORE_SOURCE.denseMetal || info.host === INTRUSION) &&
+            (src !== ORE_SOURCE.impact || info.layer === BRECCIA_LAYER);
+          if (!ok) fail('ore', y);
+          if (info.host === REGOLITH) fail('oreRegolith', y);
+        }
+        if (info.oreSource === ORE_SOURCE.horizon && info.layer !== g.oreLayer) fail('oreHorizon', y);
+
+        // Gas.
+        if (m === GAS) {
+          const ok =
+            material(info.host).porous && info.layer >= 1 &&
+            material(g.stack[info.layer - 1].material).cap &&
+            c.bounds[info.layer - 1] - info.yr < G.gasColumn &&
+            info.faultDist >= G.gasFaultClearance;
+          if (!ok) fail('gas', y);
+          if (!(info.intrusionDist > G.gasIntrusionClearance)) fail('gasIntrusion', y);
+        }
+
+        // Layers keep their deposition order down the column.
+        if (info.host !== REGOLITH && info.layer >= -1) {
+          const order = info.layer === -1 ? g.stack.length : info.layer;
+          if (order < last) fail('order', y);
+          last = order;
+        }
+
+        if (m === GAS) r.gas++;
+        if (info.cave === CAVE.karst) r.karst++;
+        if (info.oreSource === ORE_SOURCE.faultVein) r.faultVein++;
+        if (oreTier(info.ore) === 3) r.tier3++;
+        if (info.oreSource === ORE_SOURCE.impact) r.impact++;
+        if (info.oreSource === ORE_SOURCE.horizon) r.horizon++;
       }
     }
-  return g;
+  return r;
+}
+
+/** Every rule must hold on every given planet. */
+function expectRules(rules: Rule[], planets: [PlanetTypeId, number][]): void {
+  for (const [typeId, seed] of planets) {
+    const { bad } = survey(typeId, seed);
+    for (const rule of rules) expect(bad[rule]).toBeNull();
+  }
 }
 
 describe('evalCell', () => {
   it('leaves air above the ground and regolith just under it', () => {
-    survey('moon', 1, (info, _g, c, y) => {
-      if (y > c.surface) expect(info.material).toBe(AIR);
-      else if (c.surface - y < c.regolith) expect(info.host).toBe(REGOLITH);
-    });
+    expectRules(['air'], [['moon', 1]]);
   });
 
   it('keeps sedimentary rock and karst to worlds that had water', () => {
-    for (const typeId of ['moon', 'asteroid'] as const)
-      for (const seed of [1, 2, 3])
-        survey(typeId, seed, (info) => {
-          expect(SEDIMENTS).not.toContain(info.host);
-          expect(info.cave).not.toBe(CAVE.karst);
-        });
+    expectRules(['sediment'], [1, 2, 3].flatMap((s) => [['moon', s], ['asteroid', s]] as [PlanetTypeId, number][]));
   });
 
   it('opens caves only where they form, and floods only below the water table', () => {
-    for (const [typeId, seed] of [['storm', 1], ['storm', 2], ['giant', 3], ['moon', 4]] as const)
-      survey(typeId, seed, (info, g, _c, y) => {
-        if (info.cave === CAVE.none) return;
-        if (info.cave === CAVE.karst) expect(info.host).toBe(LIMESTONE);
-        if (info.cave === CAVE.lavaTube) expect(info.host).toBe(BASALT);
-        if (info.cave === CAVE.faultOpening) expect(info.faultDist).toBeLessThan(1.5);
-        if (info.cave === CAVE.iceCave) expect(info.host).toBe(ICY_ROCK);
-        expect([VOID, WATER, BRINE, ICE]).toContain(info.material);
-        if (info.material !== VOID) expect(y).toBeLessThan(g.waterTable);
-      });
+    expectRules(['cave'], [['storm', 1], ['storm', 2], ['giant', 3], ['moon', 4]]);
   });
 
-  it('forms ore only where real ore forms', () => {
-    const allowed: Record<number, number[]> = {
-      1: [ORE_SOURCE.horizon, ORE_SOURCE.placer],
-      2: [ORE_SOURCE.faultVein, ORE_SOURCE.intrusionVein],
-      3: [ORE_SOURCE.skarn, ORE_SOURCE.denseMetal, ORE_SOURCE.impact],
-    };
-    for (const [typeId, seed] of [['storm', 1], ['giant', 2], ['moon', 3], ['asteroid', 4]] as const)
-      survey(typeId, seed, (info) => {
-        if (!info.ore) return;
-        expect(material(info.material).fluid).toBe(false);
-        expect(info.material).not.toBe(VOID);
-        expect(allowed[oreTier(info.ore)]).toContain(info.oreSource);
-        if (info.oreSource === ORE_SOURCE.faultVein) expect(info.faultDist).toBeLessThan(G.veinHalfWidth);
-        if (info.oreSource === ORE_SOURCE.intrusionVein) expect(info.intrusionDist).toBeLessThan(40);
-        if (info.oreSource === ORE_SOURCE.skarn) {
-          expect(info.host).toBe(ALTERED);
-          expect(info.intrusionDist).toBeLessThan(G.skarn);
-        }
-        if (info.oreSource === ORE_SOURCE.denseMetal) expect(info.host).toBe(INTRUSION);
-        if (info.oreSource === ORE_SOURCE.impact) expect(info.layer).toBe(BRECCIA_LAYER);
-      });
+  it('forms ore only where real ore forms, never in regolith, and horizon ore only in the ore layer', () => {
+    expectRules(['ore', 'oreRegolith', 'oreHorizon'], [['storm', 1], ['giant', 2], ['moon', 3], ['asteroid', 4]]);
   });
 
-  it('traps gas only in porous rock directly under a cap rock, away from faults', () => {
-    for (const seed of [1, 2, 3, 4, 5, 6])
-      survey('storm', seed, (info, g, c) => {
-        if (info.material !== GAS) return;
-        expect(material(info.host).porous).toBe(true);
-        expect(info.layer).toBeGreaterThanOrEqual(1);
-        expect(material(g.stack[info.layer - 1].material).cap).toBe(true);
-        expect(c.bounds[info.layer - 1] - info.yr).toBeLessThan(G.gasColumn);
-        expect(info.faultDist).toBeGreaterThanOrEqual(G.gasFaultClearance);
-      });
+  it('traps gas only in porous rock directly under a cap rock, away from faults and intrusions', () => {
+    expectRules(['gas', 'gasIntrusion'], [1, 2, 3, 4, 5, 6].map((s) => ['storm', s] as [PlanetTypeId, number]));
   });
 
   it('keeps the layers in deposition order down every column', () => {
-    let last = -Infinity;
-    survey('giant', 5, (info, g) => {
-      if (info.host === REGOLITH || info.layer < -1 || info.material === AIR) return;
-      const order = info.layer === -1 ? g.stack.length : info.layer;
-      expect(order).toBeGreaterThanOrEqual(last);
-      last = order;
-    }, () => (last = -Infinity));
+    expectRules(['order'], [['giant', 5]]);
   });
 
   it('produces each kind of feature on the planets that should have it', () => {
-    const count = (typeId: PlanetTypeId, seeds: number[], test: (i: CellInfo) => boolean) => {
-      let n = 0;
-      for (const s of seeds) survey(typeId, s, (info) => { if (test(info)) n++; });
-      return n;
-    };
+    const total = (typeId: PlanetTypeId, seeds: number[], pick: (r: Report) => number) =>
+      seeds.reduce((n, s) => n + pick(survey(typeId, s)), 0);
     const storms = [1, 2, 3, 4, 5, 6];
-    expect(count('storm', storms, (i) => i.material === GAS)).toBeGreaterThan(0);
-    expect(count('storm', storms, (i) => i.cave === CAVE.karst)).toBeGreaterThan(0);
-    expect(count('storm', storms, (i) => i.oreSource === ORE_SOURCE.faultVein)).toBeGreaterThan(0);
-    expect(count('giant', [1, 2, 3], (i) => oreTier(i.ore) === 3)).toBeGreaterThan(0);
-    expect(count('moon', [1, 2, 3], (i) => i.oreSource === ORE_SOURCE.impact)).toBeGreaterThan(0);
-    expect(count('asteroid', [1, 2], (i) => i.oreSource === ORE_SOURCE.horizon)).toBeGreaterThan(0);
+    expect(total('storm', storms, (r) => r.gas)).toBeGreaterThan(0);
+    expect(total('storm', storms, (r) => r.karst)).toBeGreaterThan(0);
+    expect(total('storm', storms, (r) => r.faultVein)).toBeGreaterThan(0);
+    expect(total('giant', [1, 2, 3], (r) => r.tier3)).toBeGreaterThan(0);
+    expect(total('moon', [1, 2, 3], (r) => r.impact)).toBeGreaterThan(0);
+    expect(total('asteroid', [1, 2], (r) => r.horizon)).toBeGreaterThan(0);
   });
 
   it('gives the same answer every time', () => {
-    const a: number[] = [], b: number[] = [];
-    survey('giant', 9, (i) => a.push(i.material, i.ore, i.flags));
-    survey('giant', 9, (i) => b.push(i.material, i.ore, i.flags));
+    const a = survey('giant', 9, true).sum;
+    const b = survey('giant', 9, true).sum;
     expect(b).toEqual(a);
   });
 });
