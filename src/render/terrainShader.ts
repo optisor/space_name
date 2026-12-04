@@ -69,9 +69,11 @@ vec2 nA = vec2(fbm(P*0.22), fbm(P*0.22 + 41.3)) - 0.5;
 vec2 nB = vec2(fbm(P*0.7 + 13.1), fbm(P*0.7 + 77.7)) - 0.5;
 mat2 rot = mat2(0.8,0.6,-0.6,0.8);
 vec2 nC = vec2(vn(rot*P*2.3), vn(rot*P*2.3 + 29.9)) - 0.5;
+// Fine edge noise fades out once it is smaller than a pixel, or the boundary breaks into speckled steps.
+float fB = 1.0 - smoothstep(0.35, 1.4, px), fC = 1.0 - smoothstep(0.1, 0.45, px);
 int m = 0, m2 = 0; float best = -9.0, best2 = -9.0; float sc; float th;
 ${SLOTS.map((i) => `th = fract(dot(uSlotCol[${i}], vec3(91.7, 37.3, 17.9))) * 6.2832;
-sc = ${W(i)} < 0.001 ? -9.0 : ${W(i)} + 0.85*dot(nA, vec2(cos(th), sin(th))) + 0.55*dot(nB, vec2(cos(th*1.7+1.0), sin(th*1.7+1.0))) + 0.28*dot(nC, vec2(cos(th*2.3+2.0), sin(th*2.3+2.0)));
+sc = ${W(i)} < 0.001 ? -9.0 : ${W(i)} + 0.85*dot(nA, vec2(cos(th), sin(th))) + 0.55*fB*dot(nB, vec2(cos(th*1.7+1.0), sin(th*1.7+1.0))) + 0.28*fC*dot(nC, vec2(cos(th*2.3+2.0), sin(th*2.3+2.0)));
 if(sc > best){ best2 = best; m2 = m; best = sc; m = ${i}; } else if(sc > best2){ best2 = sc; m2 = ${i}; }`).join('\n')}
 vec3 col = vec3(0.5); vec3 col2 = vec3(0.5); float pat = 0.0; float relief = 1.0;
 ${SLOTS.map((i) => `if(m == ${i}){ col = uSlotCol[${i}]; pat = uSlotPat[${i}]; relief = uSlotRelief[${i}]; } if(m2 == ${i}) col2 = uSlotCol[${i}];`).join('\n')}
@@ -101,19 +103,25 @@ else if(pat < 1.5){ float r1 = sin(dot(P, uWind)*6.0 + 2.0*A2); float r2 = sin(d
 else if(pat < 2.5){ float crack = (1.0-smoothstep(0.02, 0.1 + px*0.45, v.y)) * (1.0 - smoothstep(0.15, 0.6, px));
   col *= 0.8 + 0.4*h21(floor(vin)+v.x)*mid + 0.2*(1.0-mid); col = mix(col, col*0.35, crack*mid); col *= mix(0.85, 1.0, mid); col += 0.06*pow(vn(P*7.0),8.0)*near;
   bumpH = -crack*0.35*mid + vn(P*1.5)*0.5*mid + H*0.08*near; }
-else if(pat < 3.5){ float rimL = 1.0-smoothstep(0.0,0.07,v.y);
+else if(pat < 3.5){ float lw = 0.07 + 3.0*px*0.18; float rimL = (1.0-smoothstep(0.0,lw,v.y)) * (0.07/lw); // widen thin lines to a pixel and dim them to match, so they never break into dots
   col = mix(col, col*0.72, rimL*0.8); col *= 0.96 + 0.06*B2; bumpH = rimL*0.12 + H*0.02; }
 else if(pat < 4.5){ float lam = sin((vWp.y + 0.035*P.x + 6.0*L.x)*5.0);
   col *= 0.94 + 0.03*lam*near + 0.12*fbm(P*0.4 + vWp.y*0.1);
-  float joint = 1.0-smoothstep(0.0,0.05,abs(fract((P.x*0.7+P.y*0.7)/11.0 + 0.3*L.y + vWp.y*0.006)-0.5));
+  float jw = 0.05 + 3.0*px*0.09; float joint = (1.0-smoothstep(0.0,jw,abs(fract((P.x*0.7+P.y*0.7)/11.0 + 0.3*L.y + vWp.y*0.006)-0.5))) * (0.05/jw);
   col *= 1.0 - joint*0.18*mid; bumpH = -joint*0.2*mid + 0.012*lam*near + fbm(vec2(P.x+P.y, vWp.y)*0.5)*0.35; }
-else { float fr = (1.0-smoothstep(0.0,0.012,v.y)) * step(0.55, L.y) * mid;
+else { float fw = 0.012 + 3.0*px*0.05; float fr = (1.0-smoothstep(0.0,fw,v.y)) * (0.012/fw) * step(0.55, L.y) * mid;
   col *= 0.95 + 0.07*B1; col = mix(col, col*0.75, fr*0.7); col += 0.25*pow(vn(P*9.0),14.0)*near; bumpH = -fr*0.08 + B2*0.2; }
 vec2 tc = tiny(P, px); float tiw = uTiny * (pat > 0.5 && pat < 2.5 ? 0.0 : 1.0) * (pat > 3.5 && pat < 4.5 ? 0.0 : 1.0);
-bumpH = (bumpH + tc.x * tiw) * relief; col *= 1.0 + 0.35*tc.y*tiw;
+// Each material has its own bumps, so bump height jumps at a boundary; fade it to zero over a few pixels there,
+// or the lighting draws a dark stepped outline along the edge.
+float edgeFlat = best2 > -8.0 ? clamp(gap / max(8.0 * gapW, 1e-4), 0.0, 1.0) : 1.0;
+bumpH = (bumpH + tc.x * tiw) * relief * edgeFlat; col *= 1.0 + 0.35*tc.y*tiw;
 diffuseColor.rgb = col;`;
 
 export const FRAGMENT_NORMAL = /* glsl */ `
 { vec3 dpdx = dFdx(-vViewPosition), dpdy = dFdy(-vViewPosition); float bx = dFdx(bumpH), by = dFdy(bumpH);
   vec3 r1 = cross(dpdy, normal), r2 = cross(normal, dpdx); float det = dot(dpdx, r1);
-  vec3 gr = sign(det) * (bx * r1 + by * r2); normal = normalize(abs(det) * normal - gr * uBump); }`;
+  vec3 gr = sign(det) * (bx * r1 + by * r2) * uBump;
+  // Cap the tilt at about 30 degrees: a sharp bump edge inside one 2x2 pixel block otherwise turns into black dots.
+  float cap = 0.6 * abs(det), gl = length(gr); if (gl > cap) gr *= cap / gl;
+  normal = normalize(abs(det) * normal - gr); }`;
