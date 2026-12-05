@@ -97,6 +97,8 @@ function porphyrySurvey(): PorphyrySurvey {
     let overprinted = false;
     for (let k = 0; k < c.depCount; k++) overprinted ||= c.deps[k] > d!.id && OVERPRINTS.includes(g.deposits[c.deps[k]].kind);
     if (info.zone === 1 && !overprinted) potassic++;
+    // An older skarn keeps its own ore and zone: the porphyry never claims a skarn cell.
+    f.check(info.material !== SKARN, () => `porphyry claims skarn ${at()}`);
     if (info.zone === 1 && !overprinted) f.check([POTASSIC, LIMESTONE, ALTERED, SKARN].includes(info.material), () => `potassic ${at()}`);
     if (info.zone === 3) f.check(info.material === PHYLLIC && q >= 1 && q < 2.6, () => `phyllic ${at()}`);
     if (info.zone === 4) f.check(info.material === PROPYLITIC && q >= 2.6 && q < 6, () => `propylitic ${at()}`);
@@ -191,6 +193,8 @@ describe('skarn', () => {
         f.check(!!s, () => `seed ${seed}: skarn beside intrusion ${info.intrusion}, which has no skarn deposit`);
         f.check(g.stack[info.layer]?.material === LIMESTONE, () => `seed ${seed}: skarn in layer ${info.layer}`);
         f.check(info.intrusionDist > 0 && info.intrusionDist < 78 + 1e-6, () => `seed ${seed}: skarn ${info.intrusionDist} m out`);
+        // A younger porphyry leaves the skarn's own ore and zone alone.
+        f.check(info.deposit < 0 || g.deposits[info.deposit].kind === 'skarn', () => `seed ${seed}: skarn cell claimed by ${g.deposits[info.deposit].kind}`);
         if (s && info.deposit === s.id && info.ore) {
           ore++;
           const metal = commodity(g, info.ore)!;

@@ -84,6 +84,8 @@ export const porphyry: SystemModule = {
   },
   cell(d, g, c, y, out, s) {
     if (!isRock(out) || NO_HALO.has(out.material)) return;
+    // An older skarn (its garnet and pyroxene rock and its marble front) keeps its own ore and zone.
+    if (out.material === SKARN || (out.deposit >= 0 && g.deposits[out.deposit].kind === 'skarn')) return;
     const dy = (y - d.y) / (STRETCH * d.size);
     const q0 = Math.sqrt(s[0] + dy * dy) * s[1];
     const lo = q0 * (1 - LOBE / 2), hi = q0 * (1 + LOBE / 2);
