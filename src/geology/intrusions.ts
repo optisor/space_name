@@ -187,6 +187,17 @@ export function dikeHalf(it: { width: number; half: number; seed: number }, u: n
   return it.width * Math.sqrt(t) * Math.exp(0.6 * (2 * valueNoise3(u / 40, y / 40, 0.5, it.seed) - 1));
 }
 
+/**
+ * A pluton's lobed shape number at (x, y, z): under 1 inside. The ellipsoid's e plus lobes a few hundred metres
+ * across and fine roughness (±0.275 in all), so no pluton is an ellipsoid; past e = 1.4 the lobes are left out.
+ */
+export function plutonE(it: Pluton, x: number, y: number, z: number): number {
+  const dx = (x - it.x) / it.rx, dy = (y - it.y) / it.ry, dz = (z - it.z) / it.rz;
+  const e = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (e >= 1.4) return e;
+  return e + (valueNoise3(x / 40, y / 40, z / 40, it.seed) - 0.5) * 0.25 + (valueNoise3(x / 140, y / 140, z / 140, it.seed + 77) - 0.5) * 0.3;
+}
+
 /** Where (x, y, z) is relative to the intrusions. `yr` is its restored height and `bounds` its column's layer boundaries. */
 export function intrusionAt(
   list: readonly Intrusion[], col: IntrusionColumn, x: number, y: number, z: number, yr: number, bounds: ArrayLike<number>, out: IntrusionHit,
@@ -198,13 +209,7 @@ export function intrusionAt(
     const it = list[i];
     let d: number;
     if (it.kind === 'pluton') {
-      const dx = (x - it.x) / it.rx, dy = (y - it.y) / it.ry, dz = (z - it.z) / it.rz;
-      let e = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (e < 1.4) {
-        // Lobes a few hundred metres across plus fine roughness: no pluton is an ellipsoid.
-        e += (valueNoise3(x / 40, y / 40, z / 40, it.seed) - 0.5) * 0.25 + (valueNoise3(x / 140, y / 140, z / 140, it.seed + 77) - 0.5) * 0.3;
-      }
-      d = (e - 1) * Math.min(it.rx, it.ry, it.rz);
+      d = (plutonE(it, x, y, z) - 1) * Math.min(it.rx, it.ry, it.rz);
     } else if (it.kind === 'dike') {
       const u = col.u[i];
       const du = Math.abs(u) - it.half;

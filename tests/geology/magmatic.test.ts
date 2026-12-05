@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanetType } from '../../src/data/planetTypes';
 import type { CommodityId } from '../../src/data/resources';
-import { ageFrac, type Pluton } from '../../src/geology/intrusions';
+import { ageFrac, plutonE, type Pluton } from '../../src/geology/intrusions';
 import {
   ALTERED, GABBRO, GOSSAN, LIMESTONE, PERIDOTITE, PHYLLIC, POTASSIC, PROPYLITIC, SKARN, material, oreGrade, oreSlot,
 } from '../../src/geology/materials';
@@ -288,6 +288,8 @@ describe('magmatic nickel', () => {
         if (k === nickelSlot) {
           nickel++;
           f.check(inHost && s[0] < 0.64 && h < 30 && [1, 2, 3].includes(info.zone) && (info.zone !== 1 || h < 4), at);
+          // The pool lies on the real, lobed floor: 5 m below a massive-sulfide cell is outside the pluton.
+          if (info.zone === 1) f.check(plutonE(g.intrusions[d.host] as Pluton, x, y - 5, z) >= 1, () => `${at()}: floor more than 5 m down`);
         } else if (k === crSlot) {
           chromium++;
           f.check(info.material === PERIDOTITE && info.zone === 5, at);

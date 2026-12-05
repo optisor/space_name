@@ -1,6 +1,6 @@
 import type { CommodityId } from '../../data/resources';
 import { fbm2, valueNoise2, valueNoise3 } from '../../world/noise';
-import type { Pluton } from '../intrusions';
+import { plutonE, type Pluton } from '../intrusions';
 import type { GeologyMeta } from '../model';
 import type { HeightField } from '../../planetgen/heightField';
 import { columnBoundaries } from '../stack';
@@ -220,7 +220,8 @@ export const greisen: SystemModule = {
       const r = Math.max(it.rx, it.rz);
       // data: vein strike and spacing.
       out.push({
-        kind: 'greisen', x: it.x, z: it.z, reach: r + 900, host: i, y: it.y + it.ry, size: r, seed: seedFrom(rand),
+        // The reach: pegmatite dike centres go out to r + 800 m, with half-lengths up to 300 m, plus a margin.
+        kind: 'greisen', x: it.x, z: it.z, reach: r + 800 + 300 + 20, host: i, y: it.y + it.ry, size: r, seed: seedFrom(rand),
         ores: [...GREISEN_ORES], data: [rand() * Math.PI, 30 + 30 * rand()],
       });
     }
@@ -289,6 +290,23 @@ export const greisen: SystemModule = {
 
 // ---------------------------------------------------------------- magmatic Ni-Cu-PGE
 
+/**
+ * Height of the pluton's real, lobed floor in a column at ρ² `s0`, by bisection between a height the lobes cannot
+ * reach (ellipsoid e 1.3) and one they cannot leave (e 0.72): 8 steps, under a metre. Where even the column's
+ * middle can be outside the lobed body, the ellipsoid floor stands in.
+ */
+function lobedFloor(it: Pluton, x: number, z: number, s0: number): number {
+  let lo = it.y - it.ry * Math.sqrt(1.69 - s0);
+  let hi = it.y - it.ry * Math.sqrt(Math.max(0, 0.5184 - s0));
+  if (plutonE(it, x, hi, z) >= 1) return it.y - it.ry * Math.sqrt(Math.max(0, 1 - s0));
+  for (let k = 0; k < 8; k++) {
+    const mid = 0.5 * (lo + hi);
+    if (plutonE(it, x, mid, z) < 1) hi = mid;
+    else lo = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
 // Iron last, so its palette slot is the deposit's last cost.
 const NICU_ORES: CommodityId[] = ['nickel', 'pgm', 'chromium', 'iron'];
 
@@ -318,7 +336,7 @@ export const nicu: SystemModule = {
     const it = pluton(g, d.host);
     s[0] = rho2(it, c.x, c.z);
     if (s[0] >= 0.64) return false;
-    s[1] = it.y - it.ry * Math.sqrt(1 - s[0]);
+    s[1] = lobedFloor(it, c.x, c.z, s[0]);
     // Embayments in the floor, where the sulfide pools. Sulfide liquid is dense and runs down to the lowest part
     // of the floor, so the gate leans towards the floor's centre: every pluton has a central pool, and
     // embayments elsewhere where the noise is high.
