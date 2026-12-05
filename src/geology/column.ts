@@ -390,11 +390,10 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
     else if (y < g.waterTable) mat = liquid(p.water, d);
   }
   if (material(mat).fluid) {
-    if (ore) {
-      ore = 0;
-      out.deposit = -1;
-      out.zone = 0;
-    }
+    // Fluid fills the cell: no ore, and no halo either (a halo-only cell keeps no deposit), as for caves.
+    ore = 0;
+    out.deposit = -1;
+    out.zone = 0;
     if (d > G.highPressureDepth) flags |= FLAG_PRESSURE;
   }
 

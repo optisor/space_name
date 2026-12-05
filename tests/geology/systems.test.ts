@@ -1,35 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { COMMODITY_IDS } from '../../src/data/resources';
-import { PLANET_TYPES, PLANET_TYPE_IDS, type PlanetType, type PlanetTypeId } from '../../src/data/planetTypes';
+import { PLANET_TYPE_IDS } from '../../src/data/planetTypes';
 import { COVER } from '../../src/geology/codes';
-import { evalCell, newCellInfo, newColumn, prepareColumn, type CellInfo } from '../../src/geology/column';
 import { BIF, LATERITE, POTASH, SALT, SANDSTONE, material, oreSlot } from '../../src/geology/materials';
-import { buildGeology, type GeologyMeta } from '../../src/geology/model';
+import type { GeologyMeta } from '../../src/geology/model';
 import { AGE_ORDER } from '../../src/geology/systems';
-import type { HeightField } from '../../src/planetgen/heightField';
 import { generateParts } from '../../src/planetgen/generate';
-import { generateHeights } from '../../src/planetgen/terrain';
+import { cells, withGeo, world } from './systemHelpers';
 
-function world(id: PlanetTypeId, seed: number, type: PlanetType = PLANET_TYPES[id]) {
-  const heights = generateHeights(seed, type, { size: 1024, spacing: 8 });
-  return { g: buildGeology(seed, type, heights, 160), heights };
-}
 const kinds = (g: GeologyMeta) => g.deposits.map((d) => d.kind);
-const withGeo = (id: PlanetTypeId, geo: Partial<PlanetType['geology']>): PlanetType =>
-  ({ ...PLANET_TYPES[id], geology: { ...PLANET_TYPES[id].geology, ...geo } });
-
-/** Every cell of every 8th column, with its column context. */
-function* cells(g: GeologyMeta, heights: HeightField) {
-  const c = newColumn(g), info = newCellInfo();
-  for (let ck = 0; ck < g.grid.nz; ck += 8)
-    for (let ci = 0; ci < g.grid.nx; ci += 8) {
-      prepareColumn(g, heights, (ci + 0.5) * g.grid.cell, (ck + 0.5) * g.grid.cell, c);
-      for (let j = 0; j < g.grid.ny; j++) {
-        evalCell(g, c, g.grid.yTop - (j + 0.5) * g.grid.cell, info);
-        yield { c, info: info as CellInfo };
-      }
-    }
-}
 
 describe('deposit planning', () => {
   it('keeps the palette at 15 or fewer, in table order, matching every deposit\'s slots', () => {

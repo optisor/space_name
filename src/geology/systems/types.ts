@@ -71,6 +71,9 @@ export interface SystemModule {
    * The cheap per-column rejection for systems that cover the whole planet (reach 0) but touch little of it:
    * return false where the deposit writes nothing in this column (its `cell` is never called here), or a depth in
    * metres below the surface at and below which it writes nothing (its `cell` is skipped there). Nothing: no limit.
+   * Column steps run in AGE_ORDER, and some rewrite `c.regolith` (porphyry gossan thins it; laterite caps it at 1 m,
+   * and laterite is late in AGE_ORDER). A module earlier in AGE_ORDER sees the value before those later changes,
+   * so it must not rely on `c.regolith` being final; its `cell` should read `out.cover` instead.
    */
   column?(d: Deposit, g: GeologyMeta, c: ColumnContext, s: Float64Array): number | false | void;
   /** Halo and ore for one cell. Runs after the host rock is decided, before caves and fluids. */

@@ -152,7 +152,12 @@ export const redox: SystemModule = {
   },
 };
 
-/** Rocks deep weathering turns to laterite. Alteration rocks stay visible, so they are not parents. */
+/**
+ * Rocks deep weathering turns to laterite: bauxite forms from any aluminium-bearing rock (real-geology.md 6.3).
+ * The alteration halo materials (the ALTERATION group: potassic, phyllic, propylitic, gossan, skarn) are not
+ * parents, so halos stay visible at the surface (9.2). ALTERED (24) is not in that group: it is baked host rock
+ * and the marble front (9.1), ordinary rock that weathers like any other, so it is a parent.
+ */
 const PARENTS: ReadonlySet<number> = new Set([BASALT, GRANITE, SHALE, SILTSTONE, SANDSTONE, LIMESTONE, GABBRO, PERIDOTITE, DOLERITE, INTRUSION, LEUCOGRANITE, ALTERED, BRECCIA]);
 
 export const laterite: SystemModule = {

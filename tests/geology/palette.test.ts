@@ -23,8 +23,9 @@ describe('the 15-commodity cap', () => {
     const type = PLANET_TYPES.moon;
     const heights = generateHeights(7, type, { size: 512, spacing: 8 });
     const g = buildGeology(7, type, heights, 60);
-    // A composition no layered system accepts, so only the test module below places deposits.
+    // A composition no layered system accepts and no intrusions for the magmatic ones, so only the test module below places deposits.
     g.params = { ...g.params, composition: 'carbon' };
+    g.intrusions = [];
     const ids = COMMODITY_IDS;
     const draft = (ores: readonly CommodityId[]): DepositDraft =>
       ({ kind: 'metal', x: 0, z: 0, reach: 0, host: -1, y: 0, size: 0, seed: 1, ores: [...ores], data: [] });

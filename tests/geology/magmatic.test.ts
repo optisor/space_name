@@ -1,0 +1,268 @@
+import { describe, expect, it } from 'vitest';
+import type { PlanetType } from '../../src/data/planetTypes';
+import type { CommodityId } from '../../src/data/resources';
+import { ageFrac, type Pluton } from '../../src/geology/intrusions';
+import {
+  ALTERED, GOSSAN, LIMESTONE, PERIDOTITE, PHYLLIC, POTASSIC, PROPYLITIC, SKARN, oreGrade, oreSlot,
+} from '../../src/geology/materials';
+import type { GeologyMeta } from '../../src/geology/model';
+import type { Deposit } from '../../src/geology/systems';
+import { MIN_WARP, porphyryShell } from '../../src/geology/systems/magmatic';
+import { cells, slot, withGeo, world } from './systemHelpers';
+
+/** Keeps the first few failures of each rule, so one survey can check many rules and still report clearly. */
+class Faults {
+  list: string[] = [];
+  check(ok: boolean, what: () => string) {
+    if (!ok && this.list.length < 8) this.list.push(what());
+  }
+}
+
+const commodity = (g: GeologyMeta, ore: number): CommodityId | undefined => g.commodities[oreSlot(ore) - 1];
+const near = (d: { x: number; z: number }, r: number) => (x: number, z: number) => (x - d.x) ** 2 + (z - d.z) ** 2 < r * r;
+
+// ---------------------------------------------------------------- porphyry
+
+/** The porphyry test planet: a 4 km giant (P11), so the 6R propylitic halo is not clipped by the planet's edge. */
+const porphyryType = (geo: Partial<PlanetType['geology']>) =>
+  withGeo('giant', { age: [2, 2], volcanism: [0.9, 0.9], water: ['ancient'], ...geo });
+
+const porphyryWorlds = new Map<string, ReturnType<typeof makePorphyryWorld>>();
+function makePorphyryWorld(seed: number, geo: Partial<PlanetType['geology']>) {
+  const w = world('giant', seed, porphyryType(geo), 4096, 16, 600);
+  return { ...w, d: w.g.deposits.find((k) => k.kind === 'porphyry') };
+}
+function porphyryWorld(seed: number, geo: Partial<PlanetType['geology']> = {}) {
+  const key = `${seed} ${JSON.stringify(geo)}`;
+  if (!porphyryWorlds.has(key)) porphyryWorlds.set(key, makePorphyryWorld(seed, geo));
+  return porphyryWorlds.get(key)!;
+}
+/**
+ * The first seed from 1 to 30 with a porphyry deposit whose molybdenum shell (q = 1.25, unwarped) rises at least
+ * 50 m above the water table, so the window holds both the gossan and the supergene blanket.
+ */
+function porphyrySeed(): number {
+  for (let seed = 1; seed <= 30; seed++) {
+    const { g, d } = porphyryWorld(seed);
+    if (d && d.y + 2.5 * 1.25 * d.size > g.waterTable + 50) return seed;
+  }
+  return Infinity;
+}
+
+/** Younger systems that write halo rock over older ore. */
+const OVERPRINTS = ['porphyry', 'greisen', 'laterite'];
+
+interface PorphyrySurvey {
+  seed: number;
+  g: GeologyMeta;
+  d: Deposit;
+  faults: Faults;
+  ore: number;
+  halo: number;
+  gossan: number;
+  blanket: number;
+  /** Zone 1 cells whose rock was checked (not overprinted by a younger halo). */
+  potassic: number;
+}
+let porphyrySurveyed: PorphyrySurvey | null = null;
+/** One pass over every 8th column within the deposit's reach, checking every zoning rule. */
+function porphyrySurvey(): PorphyrySurvey {
+  if (porphyrySurveyed) return porphyrySurveyed;
+  const seed = porphyrySeed();
+  const { g, heights, d } = porphyryWorld(seed);
+  const f = new Faults();
+  const cu = slot(g, 'copper'), mo = slot(g, 'molybdenum'), au = slot(g, 'gold');
+  let ore = 0, halo = 0, gossan = 0, blanket = 0, potassic = 0;
+  for (const { c, info, x, y, z } of cells(g, heights, 8, near(d!, d!.reach))) {
+    if (info.deposit !== d!.id) continue;
+    const q = porphyryShell(d!, c.scratch[d!.id], x, y, z);
+    const at = () => `(${x}, ${y}, ${z}) q ${q.toFixed(3)} zone ${info.zone} material ${info.material}`;
+    const s = oreSlot(info.ore);
+    if (info.ore) ore++;
+    if (s === cu) f.check((info.zone === 1 || info.zone === 6) && q < 1.25 + 1e-9, () => `copper ${at()}`);
+    if (s === mo) f.check(info.zone === 2 && q >= 0.95 - 1e-9 && q < 1.25, () => `molybdenum ${at()}`);
+    if (s === au) f.check(info.zone === 1 && q < 0.6, () => `gold ${at()}`);
+    // A younger halo keeps d's ore and zone but changes the rock (putHalo), so rock checks skip overprinted columns.
+    let overprinted = false;
+    for (let k = 0; k < c.depCount; k++) overprinted ||= c.deps[k] > d!.id && OVERPRINTS.includes(g.deposits[c.deps[k]].kind);
+    if (info.zone === 1 && !overprinted) potassic++;
+    if (info.zone === 1 && !overprinted) f.check([POTASSIC, LIMESTONE, ALTERED, SKARN].includes(info.material), () => `potassic ${at()}`);
+    if (info.zone === 3) f.check(info.material === PHYLLIC && q >= 1 && q < 2.6, () => `phyllic ${at()}`);
+    if (info.zone === 4) f.check(info.material === PROPYLITIC && q >= 2.6 && q < 6, () => `propylitic ${at()}`);
+    if ((info.zone === 3 || info.zone === 4) && !info.ore) halo++;
+    if (info.zone === 5) {
+      gossan++;
+      f.check(info.material === GOSSAN && !info.ore && y > g.waterTable && q < 2.6, () => `gossan ${at()}`);
+    }
+    if (info.zone === 6) {
+      blanket++;
+      f.check(
+        s === cu && oreGrade(info.ore) >= 12 && y > g.waterTable - 12 && y <= g.waterTable && q < 1.25,
+        () => `blanket ${at()} grade ${oreGrade(info.ore)} water table ${g.waterTable}`,
+      );
+    }
+  }
+  return (porphyrySurveyed = { seed, g, d: d!, faults: f, ore, halo, gossan, blanket, potassic });
+}
+
+describe('porphyry copper', () => {
+  it('zones copper inside the potassic shell, molybdenum just outside, and halos far wider than the ore', () => {
+    const { seed, d, faults, ore, halo, potassic } = porphyrySurvey();
+    // The seed used is reported here; with these parameters every giant's first pluton is an arc stock.
+    expect(seed).toBeLessThanOrEqual(30);
+    console.info(`porphyry test planet: giant seed ${seed}, stock radius ${d.size.toFixed(0)} m, ${ore} ore and ${halo} halo cells`);
+    expect(faults.list).toEqual([]);
+    expect(potassic).toBeGreaterThan(0);
+    expect(ore).toBeGreaterThan(0);
+    expect(halo).toBeGreaterThanOrEqual(10 * ore);
+  });
+
+  it('puts a gossan over the shells above the water table, and a supergene blanket below it, only with ancient water', () => {
+    const { seed, d, faults, gossan, blanket } = porphyrySurvey();
+    expect(faults.list).toEqual([]);
+    expect(gossan).toBeGreaterThan(0);
+    expect(blanket).toBeGreaterThan(0);
+    const dry = porphyryWorld(seed, { water: ['none'] });
+    let wrong = 0;
+    for (const { info } of cells(dry.g, dry.heights, 8, near(dry.d!, dry.d!.reach))) {
+      if (info.material === GOSSAN || (info.deposit === dry.d!.id && (info.zone === 5 || info.zone === 6))) wrong++;
+    }
+    expect(dry.d!.size).toBeCloseTo(d.size, 9);
+    expect(wrong).toBe(0);
+  });
+
+  it('sits deeper on young worlds: the stock top follows the erosion level and shallow potassic rock is rare at age 1', () => {
+    const seed = porphyrySeed();
+    const shallow: number[] = [];
+    for (const age of [1, 4]) {
+      const { g, heights, d } = porphyryWorld(seed, { age: [age, age] });
+      const { min } = heights.minMax();
+      expect(d!.y + 0.5 * d!.size).toBeCloseTo(min - (600 - 540 * ageFrac(g.params)), 6);
+      let n = 0;
+      const top = d!.y + (2.5 * d!.size) / MIN_WARP + 4;
+      for (const { info, y } of cells(g, heights, 4, near(d!, d!.size / MIN_WARP + 8))) {
+        if (info.deposit !== d!.id || info.material !== POTASSIC) continue;
+        expect(y).toBeLessThanOrEqual(top);
+        if (info.depth < 200) n++;
+      }
+      shallow.push(n);
+    }
+    expect(shallow[1]).toBeGreaterThan(0);
+    expect(shallow[0]).toBeLessThan(0.25 * shallow[1]);
+  });
+});
+
+// ---------------------------------------------------------------- skarn
+
+const SKARN_METALS: Record<string, CommodityId[]> = { mafic: ['iron'], arc: ['copper'], sType: ['tungsten', 'tin'] };
+
+describe('skarn', () => {
+  it('forms only in limestone next to its pluton, with the suite\'s metal', () => {
+    const type = withGeo('giant', { water: ['ancient'], volcanism: [0.9, 0.9] });
+    let found = 0, ore = 0, seed = 1;
+    const f = new Faults();
+    for (; seed <= 40 && !found; seed++) {
+      const { g, heights } = world('giant', seed, type, 1024, 8, 300);
+      const skarns = g.deposits.filter((k) => k.kind === 'skarn');
+      if (!skarns.length) continue;
+      const inReach = (x: number, z: number) => skarns.some((k) => near(k, k.reach)(x, z));
+      for (const { info } of cells(g, heights, 4, inReach)) {
+        if (info.material !== SKARN) continue;
+        found++;
+        const s = skarns.find((k) => k.host === info.intrusion);
+        f.check(!!s, () => `seed ${seed}: skarn beside intrusion ${info.intrusion}, which has no skarn deposit`);
+        f.check(g.stack[info.layer]?.material === LIMESTONE, () => `seed ${seed}: skarn in layer ${info.layer}`);
+        f.check(info.intrusionDist > 0 && info.intrusionDist < 78 + 1e-6, () => `seed ${seed}: skarn ${info.intrusionDist} m out`);
+        if (s && info.deposit === s.id && info.ore) {
+          ore++;
+          const metal = commodity(g, info.ore)!;
+          f.check(SKARN_METALS[g.intrusions[s.host].suite].includes(metal), () => `seed ${seed}: ${metal} skarn`);
+          if (info.zone === 1) f.check(info.intrusionDist < 39, () => `seed ${seed}: garnet skarn ${info.intrusionDist} m out`);
+        }
+      }
+    }
+    console.info(`skarn test planet: giant seed ${seed - 1}, ${found} skarn cells, ${ore} with skarn ore`);
+    expect(f.list).toEqual([]);
+    expect(found).toBeGreaterThan(0);
+    expect(ore).toBeGreaterThan(0);
+    for (let s = 1; s <= 10; s++) expect(world('moon', s).g.deposits.some((k) => k.kind === 'skarn')).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------- tin-tungsten granite
+
+describe('tin-tungsten granite', () => {
+  it('bleaches the cupola, carries tin and tungsten in roof veins, lithium in pegmatites and uranium only near faults', () => {
+    // Three plutons: the first is always arc, so the S-type granite is one of the other two.
+    const type = withGeo('storm', { tectonics: [0.5, 0.5], volcanism: [0.9, 0.9] });
+    const f = new Faults();
+    const zones = [0, 0, 0, 0, 0];
+    let seed = 1;
+    for (; seed <= 40 && !(zones[1] && zones[2]); seed++) {
+      const { g, heights } = world('storm', seed, type, 2048, 16, 400);
+      const d = g.deposits.find((k) => k.kind === 'greisen');
+      if (!d) continue;
+      zones.fill(0);
+      const it = g.intrusions[d.host] as Pluton;
+      const tin = slot(g, 'tin'), tungsten = slot(g, 'tungsten'), lithium = slot(g, 'lithium'), uranium = slot(g, 'uranium');
+      for (const { info, x, y, z } of cells(g, heights, 8, near(d, d.reach))) {
+        if (info.deposit !== d.id) continue;
+        zones[info.zone]++;
+        const rho2 = ((x - it.x) / it.rx) ** 2 + ((z - it.z) / it.rz) ** 2;
+        const at = () => `seed ${seed} (${x}, ${y}, ${z}) zone ${info.zone}`;
+        const s = oreSlot(info.ore);
+        if (info.zone === 1) {
+          f.check(info.material === PHYLLIC && info.intrusion === d.host && info.intrusionDist === 0 && y > d.y - 60 && s === tin, at);
+        } else if (info.zone === 2) {
+          const roof = rho2 < 1 ? it.y + it.ry * Math.sqrt(1 - rho2) : -1e9;
+          f.check(info.intrusionDist > 0 && rho2 < 0.49 && y - roof > 0 && y - roof < 200 && (s === tin || s === tungsten), at);
+        } else if (info.zone === 3) {
+          const dike = g.intrusions[info.intrusion];
+          f.check(s === lithium && dike.kind === 'dike' && dike.suite === 'sType' && info.intrusionDist === 0, at);
+        } else if (info.zone === 4) {
+          f.check(s === uranium && info.faultDist < 6 && Math.hypot(x - it.x, z - it.z) < Math.max(it.rx, it.rz) + 150, at);
+        }
+      }
+    }
+    console.info(`tin-tungsten test planet: storm seed ${seed - 1}, cells by zone ${zones.slice(1).join(', ')}`);
+    expect(f.list).toEqual([]);
+    expect(zones[1]).toBeGreaterThan(0);
+    expect(zones[2]).toBeGreaterThan(0);
+  });
+});
+
+// ---------------------------------------------------------------- magmatic nickel
+
+describe('magmatic nickel', () => {
+  it('pools nickel within 30 m of the floor of mafic plutons and keeps chromium in peridotite', () => {
+    // A moon with volcanism 0.2 has one pluton, and its only suite is mafic.
+    const type = withGeo('moon', { volcanism: [0.2, 0.2] });
+    const f = new Faults();
+    let nickel = 0, chromium = 0, pgm = 0, seed = 1;
+    for (; seed <= 30 && !nickel; seed++) {
+      const { g, heights } = world('moon', seed, type, 1024, 8, 600);
+      const d = g.deposits.find((k) => k.kind === 'nicu');
+      if (!d) continue;
+      const nickelSlot = slot(g, 'nickel'), crSlot = slot(g, 'chromium'), pgmSlot = slot(g, 'pgm');
+      for (const { c, info, x, y, z } of cells(g, heights, 4, near(d, d.reach))) {
+        if (info.deposit !== d.id || !info.ore) continue;
+        const s = c.scratch[d.id], h = y - s[1], inHost = info.intrusion === d.host && info.intrusionDist === 0;
+        const at = () => `seed ${seed} (${x}, ${y}, ${z}) h ${h.toFixed(1)} zone ${info.zone}`;
+        const k = oreSlot(info.ore);
+        if (k === nickelSlot) {
+          nickel++;
+          f.check(inHost && s[0] < 0.64 && h < 30 && [1, 2, 3].includes(info.zone) && (info.zone !== 1 || h < 4), at);
+        } else if (k === crSlot) {
+          chromium++;
+          f.check(info.material === PERIDOTITE && info.zone === 5, at);
+        } else if (k === pgmSlot) {
+          pgm++;
+          f.check(h > -60 && h < 0 && !inHost && info.zone === 4, at);
+        }
+      }
+    }
+    console.info(`nickel test planet: moon seed ${seed - 1}, ${nickel} nickel, ${chromium} chromium, ${pgm} platinum cells`);
+    expect(f.list).toEqual([]);
+    expect(nickel).toBeGreaterThan(0);
+  });
+});
