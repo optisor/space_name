@@ -360,7 +360,8 @@ export function evalCell(g: GeologyMeta, c: ColumnContext, y: number, out: CellI
   // Caves.
   let cave: number = CAVE.none;
   if (!built && layer !== RUBBLE_LAYER && d > c.regolith + 4) {
-    if (p.water !== 'none' && mat === LIMESTONE && Math.abs(y - g.waterTable) < 40) {
+    // Cave levels follow the old water table, which rolls up to 20 m either way rather than lying flat.
+    if (p.water !== 'none' && mat === LIMESTONE && Math.abs(y - g.waterTable - 40 * (fbm2(x / 350, z / 350, g.seed + 1402, 2) - 0.5)) < 40) {
       if (Math.abs(valueNoise3(x / 45, y / 18, z / 45, g.seed + 1401) - 0.5) < 0.05) cave = CAVE.karst;
     } else if (mat === BASALT && c.tube && li >= 0 && layer === li) {
       const top = li === 0 ? g.datum : c.bounds[li - 1];

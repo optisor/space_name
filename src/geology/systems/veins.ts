@@ -180,9 +180,9 @@ export const epithermal: SystemModule = {
   signs: 'Gold and silver in veins where shallow volcanic hot water boiled as it rose along faults, under a bleached clay cap with native sulfur.',
   pathfinders: 'arsenic, antimony, mercury, thallium, selenium above; zinc, lead, copper below',
   zones: [
-    { name: 'boiling-level gold', meaning: 'Gold in a flat band at the old boiling level: it keeps this height across the whole planet.' },
+    { name: 'boiling-level gold', meaning: 'Gold in a band at the old boiling level: it rises and falls gently with the old water table, within about 30 m of one height.' },
     { name: 'silver below', meaning: 'Silver 50 to 160 m below the boiling level: the gold band is above you.' },
-    { name: 'barren chalcedony', meaning: 'Glassy quartz vein with no metal: too high or too deep. Gold lies at the boiling level, which keeps one height across the whole planet.' },
+    { name: 'barren chalcedony', meaning: 'Glassy quartz vein with no metal: too high or too deep. Gold lies at the boiling level, which stays within about 30 m of one height.' },
     { name: 'clay halo', meaning: 'Bleached clay around the veins, widening upwards: the vein is on the fault, closer below.' },
     { name: 'native sulfur', meaning: 'Sulfur in the clay cap near the surface: the gold band lies far below, along the faults.' },
   ],
@@ -195,11 +195,11 @@ export const epithermal: SystemModule = {
       .map((f, i) => ({ i, dist: traceDistance(f, cx, cz) }))
       .sort((a, b) => a.dist - b.dist || a.i - b.i)
       .slice(0, 3);
-    // One boiling level for all: flat across the planet.
+    // One mean boiling level for all; each column rolls it with the old water table (boilingLevel).
     const yBoil = surfaceMin - (100 + 150 * rand());
     return hosts.map(({ i }): DepositDraft => {
       const f = g.faults[i], w0 = 1 + 3 * rand();
-      const halo = epithermalHalo(hwMax({ size: w0 }, 1, MAX_DILATION)) * widen(g.grid.yTop + SLACK - yBoil);
+      const halo = epithermalHalo(hwMax({ size: w0 }, 1, MAX_DILATION)) * widen(g.grid.yTop + SLACK - (yBoil - 30)); // the rolling level dips up to 30 m
       return {
         kind: 'epithermal', x: f.x, z: f.z, reach: veinReach(f, g, halo), host: i, y: yBoil, size: w0,
         seed: seedFrom(rand), ores: [...EPITHERMAL_ORES], data: shootData(rand),
@@ -209,7 +209,9 @@ export const epithermal: SystemModule = {
   column(d, g, c, s) {
     const k = slotOf(d, c);
     if (k < 0) return false;
-    const f = g.faults[d.host], tip = 1 - c.faults.uu[k], up = widen(c.surface - d.y);
+    // s[4]: the boiling level here, which follows the rolling old water table rather than one flat plane.
+    s[4] = boilingLevel(d, c.x, c.z);
+    const f = g.faults[d.host], tip = 1 - c.faults.uu[k], up = widen(c.surface - s[4]);
     if (veinFloor(g, c, k, f, epithermalHalo(hwMax(d, tip, MAX_DILATION)) * up) === false) return false;
     veinColumn(d, g, c, s);
     // s[3]: the halo's widest base width here; a cell's own bound is s[3] widened for its height.
@@ -219,7 +221,7 @@ export const epithermal: SystemModule = {
   cell(d, g, c, y, out, s) {
     const k = s[0];
     if (k < 0 || out.depth < MIN_DEPTH) return;
-    const rel = y - d.y, up = widen(rel);
+    const rel = y - s[4], up = widen(rel);
     const dist = Math.abs(c.faults.s0[k] + y * c.faults.ds[k]);
     if (dist >= s[3] * up || !isRock(out) || NO_HALO.has(out.material)) return;
     const hw = veinHalf(d, g, s[2], y, s[1]);
@@ -239,7 +241,12 @@ export const epithermal: SystemModule = {
     }
   },
   // The vein at the boiling level, where the gold is.
-  core: (d, g, x, _y, z) => veinCore(g.faults[d.host], x, d.y, z),
+  core: (d, g, x, _y, z) => veinCore(g.faults[d.host], x, boilingLevel(d, x, z), z),
 };
 
 export const veinSystems: SystemModule[] = [orogenic, epithermal];
+
+/** The old boiling level at (x, z): the deposit's mean level, rolling up to 30 m either way over about 400 m. */
+export function boilingLevel(d: Deposit, x: number, z: number): number {
+  return d.y + 60 * (fbm2(x / 400, z / 400, d.seed + 21, 2) - 0.5);
+}

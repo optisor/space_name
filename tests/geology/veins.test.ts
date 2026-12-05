@@ -7,7 +7,7 @@ import { buildGeology, type GeologyMeta } from '../../src/geology/model';
 import { traceDistance } from '../../src/geology/structure';
 import { AGE_ORDER, type Deposit, type SystemKind } from '../../src/geology/systems';
 import { PGE_EMBAYMENT, pipeRadius } from '../../src/geology/systems/bodies';
-import { shootFactor, veinHalf } from '../../src/geology/systems/veins';
+import { boilingLevel, shootFactor, veinHalf } from '../../src/geology/systems/veins';
 import type { HeightField } from '../../src/planetgen/heightField';
 import { slot, withGeo, world } from './systemHelpers';
 
@@ -151,9 +151,10 @@ describe('orogenic gold', () => {
 // ---------------------------------------------------------------- epithermal gold-silver
 
 describe('epithermal gold-silver', () => {
-  it('zones gold at one flat boiling level, silver below it, and sulfur in the cap near the surface', () => {
+  it('zones gold at a rolling boiling level, silver below it, and sulfur in the cap near the surface', () => {
     const type = withGeo('giant', { age: [1.5, 1.5], volcanism: [0.9, 0.9] });
     let gold = 0, silver = 0, sulfur = 0, seed = 1;
+    const levels: number[] = [];
     const f = new Faults();
     for (; seed <= 10 && gold === 0; seed++) {
       const { g, heights } = world('giant', seed, type, 1024, 8, 400);
@@ -168,23 +169,26 @@ describe('epithermal gold-silver', () => {
       for (const d of list)
         for (const { info, x, y, z } of depositCells(g, heights, d, 2)) {
           if (info.deposit !== d.id || !info.ore) continue;
-          const at = () => `seed ${seed} deposit ${d.id} (${x}, ${y}, ${z}) zone ${info.zone} rel ${(y - d.y).toFixed(1)} depth ${info.depth.toFixed(1)}`;
+          const at = () => `seed ${seed} deposit ${d.id} (${x}, ${y}, ${z}) zone ${info.zone} rel ${(y - boilingLevel(d, x, z)).toFixed(1)} depth ${info.depth.toFixed(1)}`;
           const id = oreSlot(info.ore);
+          if (id === au) levels.push(boilingLevel(d, x, z));
           if (id === au) {
             gold++;
-            f.check(Math.abs(y - d.y) < 50 && info.zone === 1, () => `gold ${at()}`);
+            f.check(Math.abs(y - boilingLevel(d, x, z)) < 50 && info.zone === 1, () => `gold ${at()}`);
           } else if (id === ag) {
             silver++;
-            f.check(y - d.y > -160 && y - d.y < -50 && info.zone === 2, () => `silver ${at()}`);
+            f.check(y - boilingLevel(d, x, z) > -160 && y - boilingLevel(d, x, z) < -50 && info.zone === 2, () => `silver ${at()}`);
           } else if (id === s) {
             sulfur++;
-            f.check(info.depth < 40 && y > d.y && info.zone === 5, () => `sulfur ${at()}`);
+            f.check(info.depth < 40 && y > boilingLevel(d, x, z) && info.zone === 5, () => `sulfur ${at()}`);
           } else f.check(false, () => `other ore ${at()}`);
         }
     }
     console.info(`epithermal: giant seed ${seed - 1}, ${gold} gold, ${silver} silver and ${sulfur} sulfur cells`);
     expect(f.list).toEqual([]);
     expect(gold).toBeGreaterThan(0);
+    // The boiling level rolls with the old water table: never one flat plane.
+    expect(Math.max(...levels) - Math.min(...levels)).toBeGreaterThan(5);
   });
 });
 

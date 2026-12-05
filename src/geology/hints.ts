@@ -87,7 +87,7 @@ function hostLine(g: GeologyMeta, info: CellInfo, own: Deposit | undefined): str
   const m = info.material;
   if (m === SALT && !g.deposits.some((d) => d.kind === 'evaporite')) return 'Salt: an evaporite layer, with no ore on this planet.';
   if (m === ICE_CRUST && !g.deposits.some((d) => d.kind === 'cleanIce' && d.host === info.layer)) return 'Ice crust: frozen ocean water, here too dusty and salty to be worth melting.';
-  if (m === PHYLLIC && own && VEIN_SYSTEMS.has(own.kind)) return 'Bleached pyrite rock: the bleached wall rock of a vein. The vein is a few metres away, on the fault.';
+  if (m === PHYLLIC && own && VEIN_SYSTEMS.has(own.kind)) return 'Bleached pyrite rock: the bleached wall rock of a vein. The vein is on the fault, within about 100 m.';
   return HOST_HINTS[m] ?? null;
 }
 
