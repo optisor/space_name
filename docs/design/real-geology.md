@@ -183,7 +183,7 @@ The porphyry is the showpiece: the largest halo, the clearest zoning, and the be
 | 2.6 to 6 | Propylitic | Green altered rock | none |
 
 - With R = 200 m, the ore shell is 400 m across and 1 km tall, the phyllic halo 1 km across and the propylitic halo 2.4 km across. The halo holds over 100 times the ore's volume.
-- **Supergene** (ancient water only): above the old water table, inside q = 2.6, the rock is **gossan** (a leached iron oxide cap, no ore). In the 12 m just below the water table, inside q = 1.25, a **chalcocite blanket** holds copper at grade 12 to 15. Gossan resists erosion, so regolith over it is only 30% as thick, and it crops out.
+- **Supergene** (ancient water only): the old water table rolls ±7.5 m about today's on a 300 m noise, so neither the gossan base nor the blanket is a flat plane. Above it, inside q = 2.6, the rock is **gossan** (a leached iron oxide cap, no ore). In the 12 m just below the old water table, inside q = 1.25, a **chalcocite blanket** holds copper at grade 12 to 15. Gossan resists erosion, so regolith over it is only 30% as thick, and it crops out.
 - Propylitic alteration does not replace limestone; skarn forms there instead.
 
 ### 6.5 Veins

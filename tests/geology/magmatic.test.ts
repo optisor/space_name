@@ -65,6 +65,8 @@ interface PorphyrySurvey {
   potassic: number;
   /** Share of the inner core's (q < 0.6) ore cells that hold gold. */
   goldShare: number;
+  /** Metres between the lowest and highest old water table under the blanket. */
+  tableRange: number;
 }
 let porphyrySurveyed: PorphyrySurvey | null = null;
 /** One pass over every 8th column within the deposit's reach, checking every zoning rule. */
@@ -75,9 +77,12 @@ function porphyrySurvey(): PorphyrySurvey {
   const f = new Faults();
   const cu = slot(g, 'copper'), mo = slot(g, 'molybdenum'), au = slot(g, 'gold');
   let ore = 0, halo = 0, gossan = 0, blanket = 0, potassic = 0, core = 0, gold = 0;
+  // The old water table of each column (s[2]): its range shows the blanket base is not one flat plane.
+  let tableLo = Infinity, tableHi = -Infinity;
   for (const { c, info, x, y, z } of cells(g, heights, 8, near(d!, d!.reach))) {
     if (info.deposit !== d!.id) continue;
     const q = porphyryShell(d!, c.scratch[d!.id], x, y, z);
+    const table = c.scratch[d!.id][2];
     const at = () => `(${x}, ${y}, ${z}) q ${q.toFixed(3)} zone ${info.zone} material ${info.material}`;
     const s = oreSlot(info.ore);
     if (info.ore) ore++;
@@ -98,17 +103,19 @@ function porphyrySurvey(): PorphyrySurvey {
     if ((info.zone === 3 || info.zone === 4) && !info.ore) halo++;
     if (info.zone === 5) {
       gossan++;
-      f.check(info.material === GOSSAN && !info.ore && y > g.waterTable && q < 2.6, () => `gossan ${at()}`);
+      f.check(info.material === GOSSAN && !info.ore && y > table && q < 2.6, () => `gossan ${at()}`);
     }
     if (info.zone === 6) {
       blanket++;
+      tableLo = Math.min(tableLo, table);
+      tableHi = Math.max(tableHi, table);
       f.check(
-        s === cu && oreGrade(info.ore) >= 12 && y > g.waterTable - 12 && y <= g.waterTable && q < 1.25,
-        () => `blanket ${at()} grade ${oreGrade(info.ore)} water table ${g.waterTable}`,
+        s === cu && oreGrade(info.ore) >= 12 && y > table - 12 && y <= table && q < 1.25 && Math.abs(table - g.waterTable) <= 7.5,
+        () => `blanket ${at()} grade ${oreGrade(info.ore)} old water table ${table}`,
       );
     }
   }
-  return (porphyrySurveyed = { seed, g, d: d!, faults: f, ore, halo, gossan, blanket, potassic, goldShare: gold / core });
+  return (porphyrySurveyed = { seed, g, d: d!, faults: f, ore, halo, gossan, blanket, potassic, goldShare: gold / core, tableRange: tableHi - tableLo });
 }
 
 describe('porphyry copper', () => {
@@ -127,10 +134,12 @@ describe('porphyry copper', () => {
   });
 
   it('puts a gossan over the shells above the water table, and a supergene blanket below it, only with ancient water', () => {
-    const { seed, d, faults, gossan, blanket } = porphyrySurvey();
+    const { seed, d, faults, gossan, blanket, tableRange } = porphyrySurvey();
     expect(faults.list).toEqual([]);
     expect(gossan).toBeGreaterThan(0);
     expect(blanket).toBeGreaterThan(0);
+    // No straight lines: the old water table rolls by metres across the blanket.
+    expect(tableRange).toBeGreaterThan(3);
     const dry = porphyryWorld(seed, { water: ['none'] });
     let wrong = 0;
     for (const { info } of cells(dry.g, dry.heights, 8, near(dry.d!, dry.d!.reach))) {

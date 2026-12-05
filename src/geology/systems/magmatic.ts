@@ -33,7 +33,7 @@ const PORPHYRY_ORES: CommodityId[] = ['copper', 'molybdenum', 'gold'];
 /** Gold noise cut: about 20% of the inner core (q < 0.6) holds gold (spec 6.4; measured 22% on giant seed 2). */
 const GOLD_CUT = 0.65;
 
-/** Shell number q of a cell, from the deposit and its column numbers (s[0] = ρ², s[1] = the 250 m warp). */
+/** Shell number q of a cell, from the deposit and its column numbers (s[0] = ρ², s[1] = the 250 m warp, s[2] = the old water table). */
 export function porphyryShell(d: Deposit, s: ArrayLike<number>, x: number, y: number, z: number): number {
   const dy = (y - d.y) / (STRETCH * d.size);
   return Math.sqrt(s[0] + dy * dy) * s[1] * (1 + LOBE * (valueNoise3(x / 90, y / 90, z / 90, d.seed + 3) - 0.5));
@@ -68,11 +68,14 @@ export const porphyry: SystemModule = {
   column(d, g, c, s) {
     s[0] = ((c.x - d.x) ** 2 + (c.z - d.z) ** 2) / d.size ** 2;
     s[1] = 1 + 0.3 * (fbm2(c.x / 250, c.z / 250, d.seed, 3) - 0.5);
+    // The old water table that leached the cap and laid the blanket rolled with the old ground, ±7.5 m: the gossan
+    // base and the blanket are never one flat plane. Only the porphyry uses it; fluids and karst keep g.waterTable.
+    s[2] = g.waterTable + 15 * (fbm2(c.x / 300, c.z / 300, d.seed + 11, 2) - 0.5);
     // Even at the shells' widest level the column is beyond the propylitic halo: nothing here.
     const reach = Q.propylitic / (s[1] * (1 - LOBE / 2));
     if (s[0] >= reach * reach) return false;
     // A gossan crops out: thin the regolith where the leached cap reaches the surface.
-    if (g.params.water === 'ancient' && c.surface > g.waterTable) {
+    if (g.params.water === 'ancient' && c.surface > s[2]) {
       const dy = (c.surface - d.y) / (STRETCH * d.size);
       if (Math.sqrt(s[0] + dy * dy) * s[1] * (1 - LOBE / 2) < Q.phyllic) c.regolith *= 0.3;
     }
@@ -94,7 +97,7 @@ export const porphyry: SystemModule = {
     const wet = g.params.water === 'ancient';
     // Limestone, marble and an older skarn keep their rock: skarn forms there instead of a halo (6.4, P13).
     const limestone = CARBONATE.has(out.material);
-    if (wet && y > g.waterTable && q < Q.phyllic) {
+    if (wet && y > s[2] && q < Q.phyllic) {
       putHalo(out, d, GOSSAN, 5);
       out.ore = 0;
       out.deposit = d.id;
@@ -113,7 +116,7 @@ export const porphyry: SystemModule = {
       if (q < Q.gold && valueNoise3(c.x / 9, y / 9, c.z / 9, d.seed + 9) > GOLD_CUT) putOre(out, d, 2, 3 + 5 * n, 1);
     } else if (!limestone) putHalo(out, d, PHYLLIC, 2);
     if (q >= Q.moLo) putOre(out, d, 1, 4 + 6 * n, 2);
-    if (wet && y <= g.waterTable && y > g.waterTable - 12) putOre(out, d, 0, 12 + 3 * n, 6);
+    if (wet && y <= s[2] && y > s[2] - 12) putOre(out, d, 0, 12 + 3 * n, 6);
   },
   core: (d) => [d.x, d.y, d.z],
 };
