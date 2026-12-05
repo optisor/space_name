@@ -317,8 +317,10 @@ export const nicu: SystemModule = {
     s[0] = rho2(it, c.x, c.z);
     if (s[0] >= 0.64) return false;
     s[1] = it.y - it.ry * Math.sqrt(1 - s[0]);
-    // Embayments in the floor, where the sulfide pools.
-    s[2] = fbm2(c.x / 150, c.z / 150, d.seed, 3);
+    // Embayments in the floor, where the sulfide pools. Sulfide liquid is dense and runs down to the lowest part
+    // of the floor, so the gate leans towards the floor's centre: every pluton has a central pool, and
+    // embayments elsewhere where the noise is high.
+    s[2] = fbm2(c.x / 150, c.z / 150, d.seed, 3) + 0.25 * (1 - s[0] / 0.64);
     // The seam's level here.
     s[3] = it.y - 0.6 * it.ry + 6 * (valueNoise2(c.x / 80, c.z / 80, d.seed + 7) - 0.5);
     // Nothing below the platinum veins, 60 m under the floor.

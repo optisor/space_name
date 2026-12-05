@@ -305,3 +305,30 @@ describe('magmatic nickel', () => {
     expect(pgm).toBeGreaterThan(0);
   });
 });
+
+describe('magmatic nickel on every pluton', () => {
+  it('writes nickel and platinum on every planned nicu, however small its pluton (dense sulfide pools at the floor centre)', () => {
+    const empty: string[] = [];
+    let planned = 0;
+    for (const [id, last] of [['storm', 30], ['moon', 16]] as const) {
+      for (let seed = 1; seed <= last; seed++) {
+        // The production map size, so the plutons are the ones the game builds (storm seed 8: 72 × 196 m).
+        const { g, heights } = world(id, seed, undefined, 4000, 8, 500);
+        for (const d of g.deposits.filter((k) => k.kind === 'nicu')) {
+          planned++;
+          const ni = slot(g, 'nickel'), pt = slot(g, 'pgm');
+          let nickel = 0, pgm = 0;
+          for (const { info } of cells(g, heights, 2, near(d, d.reach))) {
+            if (info.deposit !== d.id || !info.ore) continue;
+            if (oreSlot(info.ore) === ni) nickel++;
+            else if (oreSlot(info.ore) === pt) pgm++;
+          }
+          if (!nickel || !pgm) empty.push(`${id} seed ${seed}: ${nickel} nickel, ${pgm} platinum cells`);
+        }
+      }
+    }
+    console.info(`nickel on every pluton: ${planned} nicu deposits on storm seeds 1 to 30 and moon seeds 1 to 16`);
+    expect(planned).toBeGreaterThan(10);
+    expect(empty).toEqual([]);
+  }, 120_000);
+});
