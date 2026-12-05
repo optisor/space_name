@@ -33,6 +33,15 @@ describe('fault cliffs', () => {
       // Towards the tips the cliff shrinks; past them, nothing.
       const [x0, z0] = pts, near = faultCliff.height(l, x0 + s * 40, z0 - c * 40, 0) - faultCliff.height(l, x0 - s * 40, z0 + c * 40, 0);
       expect(near).toBeLessThan(l.size * 0.2);
+      // Where the volume's own drop at the trace is gone (u² / half² past e0, the tip line's reach at the surface), so is the cliff.
+      const e0 = l.data[4];
+      expect(e0).toBeGreaterThan(0.05);
+      expect(e0).toBeLessThanOrEqual(1);
+      for (let i = 0; i < pts.length; i += 2) {
+        const u = (pts[i] - f.x) * c + (pts[i + 1] - f.z) * s;
+        if ((u / f.half) ** 2 < e0 + 1e-6) continue;
+        expect(faultCliff.height(l, pts[i] + s * 40, pts[i + 1] - c * 40, 7)).toBe(7);
+      }
       expect(faultCliff.height(l, f.x + c * (f.half + 20), f.z + s * (f.half + 20), 7)).toBe(7);
       expect(faultCliff.height(l, f.x - c * (f.half + 20), f.z - s * (f.half + 20), 7)).toBe(7);
     }

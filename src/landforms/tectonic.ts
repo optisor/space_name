@@ -10,7 +10,7 @@ const CLIFF_WEAR = 300;
 /** Spacing of a stored trace, metres along strike. */
 const TRACE_STEP = 16;
 /** Index of the first trace offset in a fault cliff's data; the first u sits just before it. */
-const TRACE_AT = 6;
+const TRACE_AT = 7;
 /** How far past the trace the worn raised side reaches before it is cut to nothing, so the record square holds it all. */
 const WEAR_REACH = 6 * CLIFF_WEAR;
 
@@ -31,12 +31,16 @@ function solveTrace(f: FaultSegment, base: (x: number, z: number) => number): nu
   return out;
 }
 
-/** Horizontal distance from the stored trace, positive on the dropped side, and the taper along strike (0 past the tips). */
+/**
+ * Horizontal distance from the stored trace, positive on the dropped side, and the taper along strike. The volume's
+ * drop at the trace goes as e0 − u² / half² (e0: the tip-line ellipse at the surface, at the segment's middle), so
+ * the cliff tapers the same way and is gone where the layers are no longer offset, short of the tips.
+ */
 function traceSide(l: Landform, x: number, z: number, out: { side: number; taper: number }): void {
-  const [fx, fz, strike, half] = l.data;
+  const [fx, fz, strike, half, e0] = l.data;
   const c = Math.cos(strike), s = Math.sin(strike);
   const u = (x - fx) * c + (z - fz) * s, v = -(x - fx) * s + (z - fz) * c;
-  out.taper = Math.max(0, 1 - (u / half) ** 2);
+  out.taper = Math.max(0, (e0 - (u / half) ** 2) / e0);
   const last = l.data.length - 1, p = (u - l.data[TRACE_AT - 1]) / TRACE_STEP;
   const i = Math.max(TRACE_AT, Math.min(last - 1, TRACE_AT + Math.floor(p)));
   const f = Math.max(0, Math.min(1, p - (i - TRACE_AT)));
@@ -60,7 +64,8 @@ const side = { side: 0, taper: 0 };
 /**
  * A cliff where one fault segment meets the base surface. The fault already offsets the layers, so this only adds height.
  * It tapers to nothing at the segment's tips, so the cliffs of a fault overlap with relay ramps between.
- * data: [segment x, segment z, strike, half length, cliff width, first u, ...trace offsets] (see solveTrace).
+ * data: [segment x, segment z, strike, half length, e0, cliff width, first u, ...trace offsets] (see solveTrace);
+ * e0 is 1 − ((surface − refY) / half height)² at the trace's middle, the drop's share there.
  * The record sits on the middle of the band the cliff and its worn slope cover, which can lie well off the segment's centre.
  */
 export const faultCliff: LandformModule = {
@@ -87,21 +92,21 @@ export const faultCliff: LandformModule = {
       const v0 = lo - WEAR_REACH, v1 = hi + w / 2, vm = (v0 + v1) / 2;
       const radius = Math.hypot(f.half, (v1 - v0) / 2) + 1;
       out.push(landform('faultCliff', f.x - s * vm, f.z + c * vm, radius, height, seedFrom(ctx.rand), f.strike,
-        [f.x, f.z, f.strike, f.half, w, ...trace]));
+        [f.x, f.z, f.strike, f.half, r2(e0), w, ...trace]));
     }
     return out;
   },
   height(l, x, z, h) {
     traceSide(l, x, z, side);
     if (side.taper <= 0) return h;
-    const w = l.data[4], s = side.side;
+    const w = l.data[5], s = side.side;
     if (s >= w / 2 || s <= -WEAR_REACH) return h;
     const wear = Math.exp(-Math.max(0, -s - w / 2) / CLIFF_WEAR) * (1 - sstep(4 * CLIFF_WEAR, WEAR_REACH, -s));
     return h + l.size * side.taper * sstep(w / 2, -w / 2, s) * wear;
   },
   inside(l, x, z) {
     traceSide(l, x, z, side);
-    return side.taper > 0.2 && Math.abs(side.side) < Math.max(l.data[4], 30);
+    return side.taper > 0.2 && Math.abs(side.side) < Math.max(l.data[5], 30);
   },
 };
 

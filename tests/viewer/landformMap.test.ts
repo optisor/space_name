@@ -20,7 +20,7 @@ describe('landform outlines', () => {
     expect(c.width).toBe(40);
     expect(c.name).toBe('Canyon');
     // A straight trace along x through (1500, 900): strike 0, half length 400, first u −400, offsets all 0.
-    const f = outline(rec('faultCliff', 1500, 900, 1200, [1500, 900, 0, 400, 10, -400, ...new Array(51).fill(0)]));
+    const f = outline(rec('faultCliff', 1500, 900, 1200, [1500, 900, 0, 400, 0.8, 10, -400, ...new Array(51).fill(0)]));
     expect(f.shape).toBe('line');
     expect(f.points.length).toBe(102);
     expect(f.points[0]).toBeCloseTo(1100, 6);
