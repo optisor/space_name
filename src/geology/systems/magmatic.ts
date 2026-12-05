@@ -1,6 +1,10 @@
 import type { CommodityId } from '../../data/resources';
 import { fbm2, valueNoise2, valueNoise3 } from '../../world/noise';
 import type { Pluton } from '../intrusions';
+import type { GeologyMeta } from '../model';
+import type { HeightField } from '../../planetgen/heightField';
+import { columnBoundaries } from '../stack';
+import { foldAt } from '../structure';
 import { ALTERED, GOSSAN, LEUCOGRANITE, LIMESTONE, PERIDOTITE, PHYLLIC, POTASSIC, PROPYLITIC, SKARN } from '../materials';
 import { CARBONATE, NO_HALO, isRock, putHalo, putOre, seedFrom } from './helpers';
 import type { Deposit, DepositDraft, SystemModule } from './types';
@@ -26,6 +30,8 @@ const LOBE = 0.06;
 /** The smallest warp × lobe: the 250 m warp is 1 ± 15% (spec 6.4), the lobes 1 ± 3%. */
 export const MIN_WARP = 0.85 * (1 - LOBE / 2);
 const PORPHYRY_ORES: CommodityId[] = ['copper', 'molybdenum', 'gold'];
+/** Gold noise cut: about 20% of the inner core (q < 0.6) holds gold (spec 6.4; measured 22% on giant seed 2). */
+const GOLD_CUT = 0.65;
 
 /** Shell number q of a cell, from the deposit and its column numbers (s[0] = ρ², s[1] = the 250 m warp). */
 export function porphyryShell(d: Deposit, s: ArrayLike<number>, x: number, y: number, z: number): number {
@@ -104,7 +110,7 @@ export const porphyry: SystemModule = {
     if (q < Q.ore) {
       if (!limestone) putHalo(out, d, POTASSIC, 1);
       putOre(out, d, 0, 4 + 10 * Math.exp(-(((q - 0.75) / 0.3) ** 2)) * (0.7 + 0.6 * n), 1);
-      if (q < Q.gold && valueNoise3(c.x / 9, y / 9, c.z / 9, d.seed + 9) > 0.8) putOre(out, d, 2, 3 + 5 * n, 1);
+      if (q < Q.gold && valueNoise3(c.x / 9, y / 9, c.z / 9, d.seed + 9) > GOLD_CUT) putOre(out, d, 2, 3 + 5 * n, 1);
     } else if (!limestone) putHalo(out, d, PHYLLIC, 2);
     if (q >= Q.moLo) putOre(out, d, 1, 4 + 6 * n, 2);
     if (wet && y <= g.waterTable && y > g.waterTable - 12) putOre(out, d, 0, 12 + 3 * n, 6);
@@ -115,6 +121,37 @@ export const porphyry: SystemModule = {
 // ---------------------------------------------------------------- skarn
 
 const SKARN_ORES: Record<string, CommodityId[]> = { mafic: ['iron'], arc: ['copper'], sType: ['tungsten', 'tin'] };
+/** Metres either side of the pluton's roof and floor that the contact zone is taken to reach, for planning. */
+const CONTACT = 40;
+
+/**
+ * True where the pluton's contact meets limestone inside the volume, so a skarn deposit (and its palette
+ * entries) is planned only where skarn can form. Samples columns over the pluton's footprint: in each, the
+ * contact zone around the ellipsoid roof and floor (the whole span near the rim) against every limestone layer,
+ * folded to real heights and clipped to the ground surface and the volume's bottom.
+ */
+function meetsLimestone(g: GeologyMeta, base: HeightField, it: Pluton): boolean {
+  const bounds = new Float64Array(g.stack.length);
+  for (let a = -6; a <= 6; a++)
+    for (let b = -6; b <= 6; b++) {
+      const r2 = (a * a + b * b) / 36;
+      if (r2 > 1) continue;
+      const x = it.x + a * it.rx / 6, z = it.z + b * it.rz / 6;
+      if (x < 0 || z < 0 || x > base.size || z > base.size) continue;
+      const h = it.ry * Math.sqrt(1 - r2), rim = r2 > 0.7;
+      const fold = foldAt(g.params, g.seed, x, z), surface = base.height(x, z);
+      columnBoundaries(g.stack, g.datum, x, z, bounds);
+      for (let li = 0; li < g.stack.length; li++) {
+        if (g.stack[li].material !== LIMESTONE) continue;
+        const top = Math.min((li === 0 ? g.datum : bounds[li - 1]) + fold, surface);
+        const bottom = Math.max(bounds[li] + fold, g.grid.yBottom);
+        if (top <= bottom) continue;
+        const hits = (lo: number, hi: number) => lo < top && hi > bottom;
+        if (rim ? hits(it.y - h - CONTACT, it.y + h + CONTACT) : hits(it.y + h - CONTACT, it.y + h + CONTACT) || hits(it.y - h - CONTACT, it.y - h + CONTACT)) return true;
+      }
+    }
+  return false;
+}
 
 export const skarn: SystemModule = {
   kind: 'skarn', name: 'Skarn',
@@ -125,12 +162,12 @@ export const skarn: SystemModule = {
     { name: 'pyroxene skarn', meaning: 'Leaner skarn a little further out: the pluton and the rich garnet skarn are towards it.' },
     { name: 'marble front', meaning: 'Limestone baked to marble beyond the skarn: the skarn lies between here and the pluton.' },
   ],
-  plan({ g, rand }) {
+  plan({ g, base, rand }) {
     if (!g.stack.some((l) => l.material === LIMESTONE)) return [];
     const out: DepositDraft[] = [];
     for (let i = 0; i < g.intrusions.length; i++) {
       const it = g.intrusions[i];
-      if (it.kind !== 'pluton' || it.suite === 'cryo') continue;
+      if (it.kind !== 'pluton' || it.suite === 'cryo' || !meetsLimestone(g, base, it)) continue;
       const r = Math.max(it.rx, it.rz);
       out.push({ kind: 'skarn', x: it.x, z: it.z, reach: r + 120, host: i, y: it.y, size: r, seed: seedFrom(rand), ores: [...SKARN_ORES[it.suite]], data: [] });
     }
@@ -230,9 +267,16 @@ export const greisen: SystemModule = {
     if (out.intrusionDist === 0 && out.intrusion >= 0 && isRock(out)) {
       const dk = g.intrusions[out.intrusion];
       if (dk.kind === 'dike' && dk.suite === 'sType') {
-        const it = pluton(g, d.host);
-        const beyond = Math.hypot(dk.x - it.x, dk.z - it.z) - d.size;
-        if (beyond >= 200 - 1e-6 && beyond <= 800 + 1e-6 && n() > 0.3) putOre(out, d, 2, 6 + 7 * n(), 3);
+        // The dike belongs to the nearest S-type pluton only.
+        let best = -1, bestD = Infinity;
+        for (let i = 0; i < g.intrusions.length; i++) {
+          const p = g.intrusions[i];
+          if (p.kind !== 'pluton' || p.suite !== 'sType') continue;
+          const dd = Math.hypot(dk.x - p.x, dk.z - p.z);
+          if (dd < bestD) [best, bestD] = [i, dd];
+        }
+        const beyond = bestD - d.size;
+        if (best === d.host && beyond >= 200 - 1e-6 && beyond <= 800 + 1e-6 && n() > 0.3) putOre(out, d, 2, 6 + 7 * n(), 3);
       }
     }
     if (s[4] && out.faultDist < 6 && isRock(out) && n() > 0.5) putOre(out, d, 3, 5 + 7 * n(), 4);
