@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanetData } from '../../src/planetgen/generate';
 import { resource } from '../../src/data/resources';
-import { aimedPoint, commoditiesOf, selectionPoint, tierTonnes } from '../../src/viewer/model';
+import { aimedPoint, commoditiesOf, depositSystems, selectionPoint, tierTonnes } from '../../src/viewer/model';
 
 const pt = (x: number, y: number, z: number) => ({ x, y, z });
 const eye = { x: 0, y: 0, z: 0 };
@@ -41,5 +41,21 @@ describe('commodities', () => {
     expect(palette[2]).toBe(resource('moonglass'));
     expect(tierTonnes(palette, [5, 7, 11])).toEqual([5, 7, 11]);
     expect(tierTonnes([resource('copper'), resource('nickel'), resource('water')], [1, 2, 4])).toEqual([4, 3, 0]);
+  });
+});
+
+describe('depositSystems', () => {
+  it('lists only the systems with a commodity found on the planet, and only their found commodities', () => {
+    const dep = (kind: string, ores: string[]) => ({ kind, ores });
+    const p = {
+      meta: {
+        geology: {
+          commodities: ['copper', 'iron', 'nickel', 'pgm', 'chromium'],
+          deposits: [dep('porphyry', ['copper']), dep('skarn', ['iron']), dep('nicu', ['nickel', 'pgm', 'chromium', 'iron'])],
+        },
+        stats: { oreTonnes: [500, 0, 0, 20, 30] },
+      },
+    } as unknown as PlanetData;
+    expect(depositSystems(p).map((k) => [k.kind, k.ores])).toEqual([['porphyry', ['copper']], ['nicu', ['pgm', 'chromium']]]);
   });
 });

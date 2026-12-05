@@ -318,7 +318,7 @@ Silicon (in nearly every rock, so never ore), carbon (no system makes it on the 
 Under the cursor, the inspector adds:
 
 - **System and zone:** "Porphyry copper · phyllic (pyrite) halo".
-- **What it means:** one line per system zone, and a direction: "Ore is the inner edge of this zone: about 350 m to the north-east and deeper, near 420 m." Directions come from the deposit's centre, so they are always true.
+- **What it means:** one line per system zone, and a direction: "Ore is the inner edge of this zone: about 350 m to the north-east, about 200 m deeper than here." The depth is given relative to the probe, as the ground over the core may stand far higher or lower. Directions come from the deposit's centre, so they are always true.
 - **Host rock meaning:** one line per rock type (section 3), for example "Plain granite or gneiss: mostly barren. Ore needs a system: an intrusion, a fault with fluids, or a special layer."
 - **Pathfinders:** the elements a real geochemist would look for, per system: "Pathfinders: arsenic, tungsten, antimony, tellurium (orogenic gold)."
 - **Kimberlite indicators:** within 2.5 km of a pipe, in regolith: "Pyrope garnet and chrome diopside grains in the soil: a kimberlite pipe within a few kilometres."
@@ -327,7 +327,7 @@ Under the cursor, the inspector adds:
 
 - The drill log names the system for each ore run: "Copper up to grade 12 · porphyry, potassic zone".
 - The resources table lists the planet's commodities, with value class, tonnes, the systems that hold them, and the best landing area.
-- The planet panel lists the deposit systems found on the planet.
+- The planet panel lists the deposit systems found on the planet: a planned system none of whose commodities has tonnes is left out.
 - The 3D view colours ore cubes by commodity, and the hover card names the commodity and system.
 - `npm run gen` prints the systems and the tonnes of each commodity.
 

@@ -87,14 +87,18 @@ export function systemsHolding(p: PlanetData, id: string): string[] {
   return [...names];
 }
 
-/** The planet's deposit systems: each kind's name, count and commodities, in age order. */
+/**
+ * The planet's deposit systems found in the volume: each kind's name, count and the commodities it lists that have
+ * tonnes, in age order. A kind none of whose commodities was found is left out: it was planned but wrote nothing.
+ */
 export function depositSystems(p: PlanetData): { kind: string; name: string; count: number; ores: string[] }[] {
+  const found = new Set<string>(foundCommodities(p).map((f) => f.d.id));
   const out = new Map<string, { kind: string; name: string; count: number; ores: string[] }>();
   for (const d of p.meta.geology.deposits) {
     const e = out.get(d.kind) ?? { kind: d.kind, name: systemModule(d.kind).name, count: 0, ores: [] };
     e.count++;
-    for (const o of d.ores) if (!e.ores.includes(o)) e.ores.push(o);
+    for (const o of d.ores) if (found.has(o) && !e.ores.includes(o)) e.ores.push(o);
     out.set(d.kind, e);
   }
-  return [...out.values()];
+  return [...out.values()].filter((e) => e.ores.length > 0);
 }

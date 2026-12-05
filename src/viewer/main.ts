@@ -213,7 +213,6 @@ function renderInspector(): void {
     .map((k) => row(
       esc(k.name),
       `${k.count} · ${k.ores
-        .filter((id) => foundCommodities(p).some((f) => f.d.id === id))
         .map((id) => `<span class="v-dot" style="background:${hex(resource(id).color)};margin:0 2px" title="${esc(resource(id).name)}"></span>`).join('')}`,
     ))
     .join('') || '<div class="v-muted">None</div>';
