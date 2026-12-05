@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../src/core/random';
 import { PLANET_TYPES } from '../../src/data/planetTypes';
+import { evalCell, newCellInfo, newColumn, prepareColumn } from '../../src/geology/column';
+import { IMPACT_MELT } from '../../src/geology/materials';
 import { buildGeology } from '../../src/geology/model';
 import { findAnchors } from '../../src/landforms/anchors';
 import { applyLandforms, fitScale, MAX_GROWTH, moduleSeed } from '../../src/landforms/apply';
@@ -138,5 +140,19 @@ describe('findAnchors', () => {
       expect(p.depth).toBeGreaterThanOrEqual(2);
       expect(p.depth).toBeLessThan(40);
     }
+  });
+
+  it('makes exotic-ore anchors of the rock that holds the ore (moon glass in impact melt), not the unaltered host', () => {
+    const type = PLANET_TYPES.moon;
+    const base = generateHeights(1001, type, grid);
+    const g = buildGeology(1001, type, base, 600);
+    const a = findAnchors(g, base);
+    const c = newColumn(g), info = newCellInfo();
+    expect(a.rareOre.length).toBeGreaterThan(0);
+    for (const p of a.rareOre) {
+      prepareColumn(g, base, p.x, p.z, c);
+      expect(p.material).toBe(evalCell(g, c, c.surface - p.depth, info).material);
+    }
+    expect(a.rareOre.some((p) => p.material === IMPACT_MELT)).toBe(true);
   });
 });

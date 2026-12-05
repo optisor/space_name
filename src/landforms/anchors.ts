@@ -46,7 +46,8 @@ export function findAnchors(g: GeologyMeta, base: HeightField): Anchors {
         evalCell(g, c, c.surface - d, info);
         if (d === 10) out.host[k * n + i] = info.host;
         if (!ore && info.ore && exotic.has(oreSlot(info.ore)) && info.host !== REGOLITH && info.layer !== BUILT_LAYER) {
-          out.rareOre.push({ x, z, depth: d, material: info.host, ore: info.ore });
+          // The rock that holds the ore (impact melt, kimberlite), not the stack rock before the deposit altered it.
+          out.rareOre.push({ x, z, depth: d, material: info.material, ore: info.ore });
           ore = true;
         }
         if (!gas && info.material === GAS) {
