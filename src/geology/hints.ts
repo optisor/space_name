@@ -62,13 +62,14 @@ export function coreBearing(g: GeologyMeta, d: Deposit, x: number, y: number, z:
   return c ? bearing(c[0] - x, c[2] - z) : null;
 }
 
-function directionTo(g: GeologyMeta, d: Deposit, info: CellInfo, x: number, y: number, z: number): string | null {
+function directionTo(g: GeologyMeta, d: Deposit, x: number, y: number, z: number): string | null {
   const c = corePoint(g, d, x, y, z);
   if (!c) return null;
   const dx = c[0] - x, dz = c[2] - z, dist = Math.hypot(dx, dz);
+  // Relative to the probe, not to a surface: the ground over the core can stand far above or below the ground here.
   const level = c[1] - y;
-  const vertical = level < -20 ? `, and deeper, near ${Math.round(info.depth - level)} m below the surface`
-    : level > 20 ? ', and shallower' : '';
+  const vertical = level < -20 ? `, about ${Math.round(-level / 10) * 10} m deeper than here`
+    : level > 20 ? `, about ${Math.round(level / 10) * 10} m shallower than here` : '';
   if (dist < 30) return `Core: directly here${vertical}`;
   const b = Math.round(bearing(dx, dz));
   return `Core: about ${Math.round(dist / 10) * 10} m to the ${compass(dx, dz)}, bearing ${b}°${vertical}`;
@@ -118,7 +119,7 @@ export function cellStory(g: GeologyMeta, info: CellInfo, x: number, y: number, 
     story.zone = zone?.name ?? null;
     story.meaning = zone?.meaning ?? null;
     story.pathfinders = `Pathfinders: ${m.pathfinders}`;
-    story.direction = directionTo(g, own, info, x, y, z);
+    story.direction = directionTo(g, own, x, y, z);
     // Inside a system the host is not barren, so the plain-granite warning would contradict the system line.
     if (info.material === GRANITE) story.host = 'Granite, here part of the system above.';
   } else {
@@ -129,7 +130,7 @@ export function cellStory(g: GeologyMeta, info: CellInfo, x: number, y: number, 
       if (dist < d.reach && dist < bestDist) [best, bestDist] = [d, dist];
     }
     if (best) {
-      const dir = directionTo(g, best, info, x, y, z);
+      const dir = directionTo(g, best, x, y, z);
       if (dir) story.direction = `Inside the reach of a ${systemModule(best.kind).name.toLowerCase()}; ${dir.charAt(0).toLowerCase()}${dir.slice(1)}`;
     }
   }

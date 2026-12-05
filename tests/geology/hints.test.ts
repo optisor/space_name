@@ -123,3 +123,14 @@ describe('host lines that depend on the planet', () => {
     expect(cellStory(g, cell(PHYLLIC, { deposit: 1, zone: 3 }), 0, 0, 0).host).toMatch(/porphyry/);
   });
 });
+
+describe('core depth in the direction line', () => {
+  it('says how much deeper or shallower than the probe the core is, not a depth below some surface', () => {
+    const d = { kind: 'porphyry', id: 0, x: 300, z: 0, reach: 2000, host: -1, y: -200, size: 100, seed: 1, ores: [], slots: [], data: [] };
+    const g = { deposits: [d], commodities: [], faults: [], intrusions: [] } as unknown as GeologyMeta;
+    const info = Object.assign(newCellInfo(), { material: GRANITE, deposit: 0, zone: 4, depth: 35 });
+    expect(cellStory(g, info, 0, 0, 0).direction).toMatch(/, about 200 m deeper than here$/);
+    expect(cellStory(g, info, 0, -400, 0).direction).toMatch(/, about 200 m shallower than here$/);
+    expect(cellStory(g, info, 0, -205, 0).direction).not.toMatch(/deeper|shallower|surface/);
+  });
+});
