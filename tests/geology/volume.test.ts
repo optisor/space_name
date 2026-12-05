@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PLANET_TYPES } from '../../src/data/planetTypes';
 import { TUNING as T } from '../../src/data/tuning';
-import { fillColumn, newCellInfo, newColumn } from '../../src/geology/column';
-import { BRINE, GAS, VOID, WATER, oreGrade, oreSlot } from '../../src/geology/materials';
+import { evalCell, fillColumn, newCellInfo, newColumn, prepareColumn } from '../../src/geology/column';
+import { BRINE, GAS, IRON_NICKEL, VOID, WATER, oreGrade, oreSlot } from '../../src/geology/materials';
 import { buildGeology } from '../../src/geology/model';
 import {
   ByteWriter, MemoryTileSource, VolumeReader, buildTiles, buildVolume, finishStats, decodeColumn, encodeColumn, tileCount, tileOf, tileRect,
@@ -129,5 +129,60 @@ describe('buildVolume and VolumeReader', () => {
     expect(split.length).toBe(built.tiles.length);
     split.forEach((t, i) => expect(firstDiff(t, built.tiles[i])).toBe(-1));
     expect(finishStats([...a.stats, ...b.stats])).toEqual(built.stats);
+  });
+});
+
+describe('column caches', () => {
+  it('give an asteroid column the same bytes after another column was filled with the same context (A, B, A)', () => {
+    const atype = PLANET_TYPES.asteroid;
+    const ah = generateHeights(3, atype, { size: 512, spacing: 8 });
+    const ag = buildGeology(3, atype, ah, 120);
+    const ny = ag.grid.ny;
+    const nickel = ag.commodities.indexOf('nickel') + 1, pgm = ag.commodities.indexOf('pgm') + 1;
+    const fresh = (ci: number, ck: number) => {
+      const out = new Uint8Array(ny * 3);
+      fillColumn(ag, ah, ci, ck, newColumn(ag), newCellInfo(), out);
+      return out;
+    };
+    // Column A holds metal-body ore, whose band and platinum noises are cached per column.
+    let a: [number, number] | null = null;
+    for (let k = 4; k < 128 && !a; k += 9)
+      for (let i = 4; i < 128 && !a; i += 9) {
+        const col = fresh(i, k);
+        for (let j = 0; j < ny; j++) if ([nickel, pgm].includes(oreSlot(col[j * 3 + 1]))) a = [i, k];
+      }
+    expect(a).not.toBeNull();
+    const want = fresh(a![0], a![1]);
+    const c = newColumn(ag), info = newCellInfo(), first = new Uint8Array(ny * 3), other = new Uint8Array(ny * 3), again = new Uint8Array(ny * 3);
+    fillColumn(ag, ah, a![0], a![1], c, info, first);
+    fillColumn(ag, ah, (a![0] + 61) % 128, (a![1] + 37) % 128, c, info, other);
+    fillColumn(ag, ah, a![0], a![1], c, info, again);
+    expect(firstDiff(first, want)).toBe(-1);
+    expect(firstDiff(again, want)).toBe(-1);
+    // fillColumn walks every column from the top down, so B's last cached lattice plane rarely matches A's first.
+    // So, cell by cell: B at a height two noise planes away (its planes worked out afresh), B at the height y,
+    // then A at y. A cache left over from B (the band noise steps every 25 m) would be read for A.
+    const b: [number, number] = [(a![0] + 30) % 128, a![1]];
+    const bCol = fresh(b[0], b[1]);
+    const yOf = (k: number) => ag.grid.yTop - (k + 0.5) * ag.grid.cell;
+    const at = (col: [number, number], y: number) => {
+      prepareColumn(ag, ah, (col[0] + 0.5) * ag.grid.cell, (col[1] + 0.5) * ag.grid.cell, c);
+      return evalCell(ag, c, y, info).ore;
+    };
+    let metal = 0;
+    const wrong: number[] = [];
+    for (let k = 0; k < ny; k++) {
+      if (want[k * 3] !== IRON_NICKEL || bCol[k * 3] !== IRON_NICKEL) continue;
+      const y = yOf(k);
+      let far = -1;
+      for (let q = 0; q < ny && far < 0; q++) if (bCol[q * 3] === IRON_NICKEL && Math.abs(Math.floor(yOf(q) / 25) - Math.floor(y / 25)) >= 2) far = q;
+      if (far < 0) continue;
+      metal++;
+      at(b, yOf(far));
+      at(b, y);
+      if (at(a!, y) !== want[k * 3 + 1]) wrong.push(k);
+    }
+    expect(metal).toBeGreaterThan(5);
+    expect(wrong).toEqual([]);
   });
 });
