@@ -6,7 +6,7 @@ import { GOSSAN, IMPACT_MELT, KIMBERLITE, PHYLLIC, VEIN_QUARTZ, oreGrade, oreSlo
 import { buildGeology, type GeologyMeta } from '../../src/geology/model';
 import { traceDistance } from '../../src/geology/structure';
 import { AGE_ORDER, type Deposit, type SystemKind } from '../../src/geology/systems';
-import { pipeRadius } from '../../src/geology/systems/bodies';
+import { PGE_EMBAYMENT, pipeRadius } from '../../src/geology/systems/bodies';
 import { shootFactor, veinHalf } from '../../src/geology/systems/veins';
 import type { HeightField } from '../../src/planetgen/heightField';
 import { slot, withGeo, world } from './systemHelpers';
@@ -228,7 +228,8 @@ describe('impact melt sheet', () => {
         f.check(yr - s[3] < 6 && s[2] > 8 && info.zone === 1, () => `nickel ${at()} embayment ${s[2].toFixed(1)}`);
       } else if (id === pge) {
         platinum++;
-        f.check(s[3] - 40 < yr && yr <= s[3] && info.zone === 2, () => `platinum ${at()}`);
+        // Only under footwall embayments, as in the nickel system (Task 7 fix round 1).
+        f.check(s[3] - 40 < yr && yr <= s[3] && s[2] > PGE_EMBAYMENT && info.zone === 2, () => `platinum ${at()} embayment ${s[2].toFixed(1)}`);
       } else if (id === glass) {
         moonglass++;
         f.check(s[1] - yr < 6 && info.zone === 3, () => `moon glass ${at()}`);
@@ -237,7 +238,9 @@ describe('impact melt sheet', () => {
     console.info(`melt sheet: moon 1001, ${melt} melt, ${nickel} nickel, ${platinum} platinum and ${moonglass} moon glass cells`);
     expect(f.list).toEqual([]);
     expect(melt).toBeGreaterThan(0);
-    expect(nickel + platinum + moonglass).toBeGreaterThan(0);
+    expect(nickel).toBeGreaterThan(0);
+    expect(platinum).toBeGreaterThan(0);
+    expect(moonglass).toBeGreaterThan(0);
   });
 });
 

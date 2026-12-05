@@ -15,6 +15,12 @@ import type { DepositDraft, SystemModule } from './types';
 const MARGIN = 600;
 /** The basin's margin wanders up to this many metres either way, so it is not a circle. */
 const WANDER = 300;
+/**
+ * Embayment depth, m, beyond which the floor holds platinum-metal veins. As in the nickel system and in real melt
+ * sheets (Sudbury), the sulfide and its platinum metals collect in footwall embayments, not under the whole sheet:
+ * the veins lie under the same embayments as the nickel pools.
+ */
+export const PGE_EMBAYMENT = 8;
 
 export const meltSheet: SystemModule = {
   kind: 'meltSheet', name: 'Impact melt sheet',
@@ -22,7 +28,7 @@ export const meltSheet: SystemModule = {
   pathfinders: 'nickel, cobalt, iridium and platinum metals from the impactor; shocked quartz in the floor rock',
   zones: [
     { name: 'basal nickel pool', meaning: 'Nickel at the base of the melt sheet, in its embayments: you are at the bottom of the sheet.' },
-    { name: 'platinum veins', meaning: 'Platinum metals in veins in the floor rock below the sheet: the sheet and its nickel are just above.' },
+    { name: 'platinum veins', meaning: 'Platinum metals in veins in the floor rock under an embayment of the sheet: the sheet and its nickel pools are just above.' },
     { name: 'chilled glassy top', meaning: 'Moon glass in the top of the melt sheet, which cooled too fast to crystallise: the sheet continues below.' },
     { name: 'melt rock', meaning: 'Dark rock melted by an impact: nickel pools at its base, glass at its top.' },
   ],
@@ -54,9 +60,10 @@ export const meltSheet: SystemModule = {
     s[3] = s[1] - s[0] - s[2];
     // The deepest real height whose restored height can reach the platinum veins 40 m under the base:
     // faults drop the hanging wall (restored height is y − fold + drop − lift).
+    // Without an embayment there are no platinum veins, and nothing below the base.
     let drop = 0;
     for (let k = 0; k < c.faults.count; k++) drop += g.faults[c.faults.index[k]].throw;
-    return c.surface - (s[3] - 40 + c.fold - drop - Math.abs(c.lift)) + 1;
+    return c.surface - (s[3] - (s[2] > PGE_EMBAYMENT ? 40 : 0) + c.fold - drop - Math.abs(c.lift)) + 1;
   },
   cell(d, _g, c, y, out, s) {
     if (s[0] <= 0 || !isRock(out)) return;
@@ -66,12 +73,12 @@ export const meltSheet: SystemModule = {
       // The melt replaced the rock and any older ore in it.
       out.ore = 0;
       putHalo(out, d, IMPACT_MELT, 4);
-      if (yr - s[3] < 6 && s[2] > 8) putOre(out, d, 0, 6 + 8 * valueNoise3(c.x / 12, y / 12, c.z / 12, d.seed + 5), 1);
+      if (yr - s[3] < 6 && s[2] > PGE_EMBAYMENT) putOre(out, d, 0, 6 + 8 * valueNoise3(c.x / 12, y / 12, c.z / 12, d.seed + 5), 1);
       if (s[1] - yr < 6) {
         const n2 = valueNoise3(c.x / 9, y / 9, c.z / 9, d.seed + 4);
         if (n2 > 0.55) putOre(out, d, 2, 5 + 18 * (n2 - 0.55), 3);
       }
-    } else if (Math.abs(valueNoise3(c.x / 25, y / 25, c.z / 25, d.seed + 3) - 0.5) < 0.03) {
+    } else if (s[2] > PGE_EMBAYMENT && Math.abs(valueNoise3(c.x / 25, y / 25, c.z / 25, d.seed + 3) - 0.5) < 0.03) {
       putOre(out, d, 1, 5 + 7 * valueNoise3(c.x / 12, y / 12, c.z / 12, d.seed + 5), 2);
     }
   },
