@@ -2,7 +2,7 @@ import { mulberry32 } from '../core/random';
 import { valueNoise2, valueNoise3 } from '../world/noise';
 import { CRYO_ICE, DOLERITE, GABBRO, INTRUSION, LEUCOGRANITE, PERIDOTITE } from './materials';
 import type { GeologyParams } from './params';
-import { traceOffset, type FaultSegment } from './structure';
+import { traceBound, traceOffset, type FaultSegment } from './structure';
 
 /** Which magma family an intrusion belongs to: mafic (iron and magnesium rich), arc (subduction), sType (melted crust) or cryo (water and ammonia). */
 export type Suite = 'mafic' | 'arc' | 'sType' | 'cryo';
@@ -145,7 +145,7 @@ export function makeIntrusions(
 export interface IntrusionColumn {
   /** Dikes: position along strike. */
   u: Float64Array;
-  /** Dikes: distance across strike from the bent trace. */
+  /** Dikes: distance across strike from the bent trace; past the tips plus 60 m, from the straight line instead. */
   w: Float64Array;
   /** Sills: radius of the ragged edge in this column. */
   edge: Float64Array;
@@ -172,8 +172,9 @@ export function prepareIntrusions(list: readonly Intrusion[], x: number, z: numb
       const t = trigOf(it);
       const u = (x - it.x) * t.cos + (z - it.z) * t.sin;
       out.u[i] = u;
-      // Past the tips plus the 60 m anyone cares about, the trace is not needed.
-      out.w[i] = Math.abs(u) > it.half + 60 ? 0 : -(x - it.x) * t.sin + (z - it.z) * t.cos - traceOffset(it, u);
+      // Past the tips plus 60 m, the trace is not worked out: the straight line gives a lower bound on the distance.
+      const v = -(x - it.x) * t.sin + (z - it.z) * t.cos;
+      out.w[i] = Math.abs(u) > it.half + 60 ? v : v - traceOffset(it, u);
     } else if (it.kind === 'sill') {
       out.edge[i] = it.radius * (1 + 0.5 * (valueNoise2(x / 90, z / 90, it.seed) - 0.5));
     }
@@ -214,7 +215,12 @@ export function intrusionAt(
       const u = col.u[i];
       const du = Math.abs(u) - it.half;
       if (du > 60) {
-        d = du;
+        // A true lower bound on the distance, so a far dike never wins over a closer pluton: the along-strike gap, or
+        // the across-strike one from the straight line at this height, less the most the trace bends and the
+        // thickest the dike swells (e^0.6 < 2 times its width), square to the dipping sheet.
+        const t = trigOf(it);
+        const across = Math.abs(col.w[i] - (it.top - y) * t.cot) - traceBound(it) - 2 * it.width;
+        d = Math.max(du, across * t.sinDip);
       } else {
         const t = trigOf(it);
         const off = col.w[i] - (it.top - y) * t.cot;

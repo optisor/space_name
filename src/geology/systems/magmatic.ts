@@ -1,12 +1,13 @@
 import type { CommodityId } from '../../data/resources';
 import { fbm2, valueNoise2, valueNoise3 } from '../../world/noise';
+import { evalCell, newCellInfo, newColumn, prepareColumn } from '../column';
 import { plutonE, type Pluton } from '../intrusions';
 import type { GeologyMeta } from '../model';
 import type { HeightField } from '../../planetgen/heightField';
 import { columnBoundaries } from '../stack';
 import { foldAt } from '../structure';
 import { ALTERED, GABBRO, GOSSAN, LEUCOGRANITE, LIMESTONE, PERIDOTITE, PHYLLIC, POTASSIC, PROPYLITIC, SKARN } from '../materials';
-import { CARBONATE, NO_HALO, isRock, putHalo, putOre, seedFrom } from './helpers';
+import { CARBONATE, NO_HALO, SCRATCH, isRock, putHalo, putOre, seedFrom } from './helpers';
 import type { Deposit, DepositDraft, SystemModule } from './types';
 
 /*
@@ -126,24 +127,27 @@ export const porphyry: SystemModule = {
 // ---------------------------------------------------------------- skarn
 
 const SKARN_ORES: Record<string, CommodityId[]> = { mafic: ['iron'], arc: ['copper'], sType: ['tungsten', 'tin'] };
-/** Metres either side of the pluton's roof and floor that the contact zone is taken to reach, for planning. */
-const CONTACT = 40;
+/** The lobes move a pluton's boundary by up to ±0.275 of its shape number e (intrusions.ts); 0.3 with a margin. */
+const LOBE_E = 0.3;
+/** Skarn and its marble front reach at most 98 m from the contact (the cell rule below). */
+const SKARN_REACH = 98;
 
 /**
- * True where the pluton's contact meets limestone inside the volume, so a skarn deposit (and its palette
- * entries) is planned only where skarn can form. Samples columns over the pluton's footprint: in each, the
- * contact zone around the ellipsoid roof and floor (the whole span near the rim) against every limestone layer,
- * folded to real heights and clipped to the ground surface and the volume's bottom.
+ * A cheap first look: true where the pluton's lobed contact zone can meet limestone inside the volume. Samples
+ * columns over the lobed footprint: in each, the span around the ellipsoid roof and floor that the lobes and the
+ * skarn reach can cover (the whole span near the rim) against every limestone layer, folded to real heights and
+ * clipped to the ground surface and the volume's bottom.
  */
 function meetsLimestone(g: GeologyMeta, base: HeightField, it: Pluton): boolean {
   const bounds = new Float64Array(g.stack.length);
+  const k = 1 + LOBE_E, contact = LOBE_E * it.ry + SKARN_REACH;
   for (let a = -6; a <= 6; a++)
     for (let b = -6; b <= 6; b++) {
       const r2 = (a * a + b * b) / 36;
       if (r2 > 1) continue;
-      const x = it.x + a * it.rx / 6, z = it.z + b * it.rz / 6;
+      const x = it.x + (a * k * it.rx) / 6, z = it.z + (b * k * it.rz) / 6;
       if (x < 0 || z < 0 || x > base.size || z > base.size) continue;
-      const h = it.ry * Math.sqrt(1 - r2), rim = r2 > 0.7;
+      const e2 = r2 * k * k, h = it.ry * Math.sqrt(Math.max(0, 1 - e2)), rim = e2 > 0.7;
       const fold = foldAt(g.params, g.seed, x, z), surface = base.height(x, z);
       columnBoundaries(g.stack, g.datum, x, z, bounds);
       for (let li = 0; li < g.stack.length; li++) {
@@ -152,7 +156,41 @@ function meetsLimestone(g: GeologyMeta, base: HeightField, it: Pluton): boolean 
         const bottom = Math.max(bounds[li] + fold, g.grid.yBottom);
         if (top <= bottom) continue;
         const hits = (lo: number, hi: number) => lo < top && hi > bottom;
-        if (rim ? hits(it.y - h - CONTACT, it.y + h + CONTACT) : hits(it.y + h - CONTACT, it.y + h + CONTACT) || hits(it.y - h - CONTACT, it.y - h + CONTACT)) return true;
+        if (rim ? hits(it.y - h - contact, it.y + h + contact) : hits(it.y + h - contact, it.y + h + contact) || hits(it.y - h - contact, it.y - h + contact)) return true;
+      }
+    }
+  return false;
+}
+
+/**
+ * True where the skarn deposit d would write at least one skarn cell with ore: runs the real cell test (the
+ * column, the host rock, the nearest intrusion and the skarn rule itself) on 13 × 13 columns over the pluton's
+ * lobed footprint, every cell down the spans its roof and floor contacts can reach. The planet has no deposits
+ * yet, so evalCell gives the host rock and the intrusions only, as the skarn cell sees them.
+ */
+function skarnForms(g: GeologyMeta, base: HeightField, d: Deposit): boolean {
+  const it = pluton(g, d.host);
+  const c = newColumn(g), info = newCellInfo(), s = new Float64Array(SCRATCH);
+  const { cell, yBottom } = g.grid;
+  const k = 1 + LOBE_E, win = LOBE_E * it.ry + SKARN_REACH;
+  for (let a = -6; a <= 6; a++)
+    for (let b = -6; b <= 6; b++) {
+      const r2 = (a * a + b * b) / 36;
+      if (r2 > 1) continue;
+      const x = it.x + (a * k * it.rx) / 6, z = it.z + (b * k * it.rz) / 6;
+      if (x < 0 || z < 0 || x > base.size || z > base.size) continue;
+      prepareColumn(g, base, x, z, c);
+      const h = it.ry * Math.sqrt(Math.max(0, 1 - r2 * k * k));
+      const top = Math.min(c.surface, it.y + h + win), bottom = Math.max(yBottom, it.y - h - win);
+      for (let y = top - 0.5 * cell; y > bottom; y -= cell) {
+        // The pluton's inside, between the two contact spans, cannot hold skarn.
+        if (y < it.y + h - win && y > it.y - h + win) {
+          y = it.y - h + win;
+          continue;
+        }
+        evalCell(g, c, y, info);
+        skarn.cell(d, g, c, y, info, s);
+        if (info.material === SKARN && info.ore) return true;
       }
     }
   return false;
@@ -174,7 +212,9 @@ export const skarn: SystemModule = {
       const it = g.intrusions[i];
       if (it.kind !== 'pluton' || it.suite === 'cryo' || !meetsLimestone(g, base, it)) continue;
       const r = Math.max(it.rx, it.rz);
-      out.push({ kind: 'skarn', x: it.x, z: it.z, reach: r + 120, host: i, y: it.y, size: r, seed: seedFrom(rand), ores: [...SKARN_ORES[it.suite]], data: [] });
+      const draft: DepositDraft = { kind: 'skarn', x: it.x, z: it.z, reach: r + 120, host: i, y: it.y, size: r, seed: seedFrom(rand), ores: [...SKARN_ORES[it.suite]], data: [] };
+      // Only where skarn with ore really forms, so no palette slot is spent on a skarn that writes nothing.
+      if (skarnForms(g, base, { ...draft, id: -1, slots: draft.ores.map((_, n) => n + 1) })) out.push(draft);
     }
     return out;
   },

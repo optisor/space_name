@@ -128,3 +128,13 @@ describe('craters', () => {
     expect(makeCraters({ ...p, impacts: 0 }, 5, 4000)).toEqual([]);
   });
 });
+
+describe('far dike distance', () => {
+  it('never lets a dike far across strike count as nearer than a closer pluton', () => {
+    // 65 m past the dike's tip along strike, but 600 m across it; the pluton's surface is 72 m away.
+    const far: Dike = { ...dike, x: 0, z: 600, half: 125 };
+    const hit = at([pluton, far], 190, -200, 0);
+    expect(hit.nearest).toBe(0);
+    expect(hit.dist).toBeCloseTo(72, 6);
+  });
+});

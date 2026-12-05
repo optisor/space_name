@@ -25,13 +25,24 @@ export const AGE_ORDER: readonly SystemKind[] = [
 ];
 
 const MODULES = new Map<SystemKind, SystemModule>();
-export function registerSystem(m: SystemModule): void {
-  MODULES.set(m.kind, m);
+let builtIn = false;
+/**
+ * The registered modules, the built-in ones added on first use rather than at load: a system module may import
+ * the column code, which imports this file, so the module lists can still be unset while this file loads.
+ */
+function modules(): Map<SystemKind, SystemModule> {
+  if (!builtIn) {
+    builtIn = true;
+    for (const m of [...strataSystems, ...magmaticSystems, ...veinSystems, ...bodySystems, ...icySystems, ...metalSystems]) MODULES.set(m.kind, m);
+  }
+  return MODULES;
 }
-for (const m of [...strataSystems, ...magmaticSystems, ...veinSystems, ...bodySystems, ...icySystems, ...metalSystems]) registerSystem(m);
+export function registerSystem(m: SystemModule): void {
+  modules().set(m.kind, m);
+}
 
 export function systemModule(kind: SystemKind): SystemModule {
-  const m = MODULES.get(kind);
+  const m = modules().get(kind);
   if (!m) throw new Error(`Unknown deposit system: ${kind}`);
   return m;
 }
@@ -45,7 +56,7 @@ export function planDeposits(g: GeologyMeta, ctx: Omit<PlanContext, 'g' | 'rand'
   const placed: DepositDraft[] = [];
   const palette = new Set<CommodityId>();
   PLAN_ORDER.forEach((kind, n) => {
-    const m = MODULES.get(kind);
+    const m = modules().get(kind);
     if (!m) return;
     const rand = mulberry32((g.seed * 31 + 7919 * (n + 1)) >>> 0);
     for (const d of m.plan({ ...ctx, g, rand, placed })) {

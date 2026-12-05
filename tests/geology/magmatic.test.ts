@@ -216,18 +216,19 @@ describe('skarn planning', () => {
     let planned = 0;
     const empty: string[] = [];
     for (let seed = 1; seed <= 20; seed++) {
-      const { g, heights } = world('storm', seed, undefined, 1024, 8, 300);
+      // The production map size (storm seed 2 planned a skarn there that wrote no cell).
+      const { g, heights } = world('storm', seed, undefined, 4000, 8, 500);
       for (const d of g.deposits.filter((k) => k.kind === 'skarn')) {
         planned++;
         let n = 0;
-        for (const { info } of cells(g, heights, 4, near(d, d.reach))) if (info.material === SKARN && info.intrusion === d.host) n++;
+        for (const { info } of cells(g, heights, 3, near(d, d.reach))) if (info.material === SKARN && info.intrusion === d.host && info.ore) n++;
         if (!n) empty.push(`storm seed ${seed}, pluton ${d.host}`);
       }
     }
     console.info(`skarn planning: ${planned} skarns planned on storm seeds 1 to 20`);
     expect(empty).toEqual([]);
     expect(planned).toBeGreaterThan(0);
-  });
+  }, 120_000);
 });
 
 // ---------------------------------------------------------------- tin-tungsten granite

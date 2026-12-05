@@ -102,6 +102,9 @@ export function makeFaults(p: GeologyParams, seed: number, size: number, surface
 }
 
 /** Where the trace sits across the strike at u, m: two octaves of noise, the second a quarter as long and as high. */
+/** The most a bent trace strays from its straight line: |traceOffset| never exceeds this (both noise terms lie in ±0.5). */
+export const traceBound = (f: { bend: number }) => (0.625 * f.bend) / BEND_NORM;
+
 export function traceOffset(f: { bend: number; wave: number; seed: number }, u: number): number {
   const a = f.bend / BEND_NORM;
   return a * (fbm2(u / f.wave, 0.37, f.seed, 2) - 0.5) + 0.25 * a * (fbm2((4 * u) / f.wave, 0.71, f.seed + 7, 2) - 0.5);
