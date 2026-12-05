@@ -99,7 +99,7 @@ export function veinFloor(g: GeologyMeta, c: ColumnContext, k: number, f: FaultS
  * In the segment frame the point's v becomes v − s / sin(dip), s being the square distance to the surface
  * (positive in the hanging wall), which is the surface's own v at that height (preflight P29).
  */
-function veinCore(f: FaultSegment, x: number, y: number, z: number): [number, number, number] {
+export function veinCore(f: FaultSegment, x: number, y: number, z: number): [number, number, number] {
   const [u0] = segmentFrame(f, x, z);
   const u = Math.max(-f.half, Math.min(f.half, u0));
   const v = traceOffset(f, u) + (f.refY - y) / Math.tan(f.dip);

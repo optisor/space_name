@@ -1,7 +1,9 @@
 import { fbm2, valueNoise3 } from '../../world/noise';
 import { CRYO_ICE, ICE, ICE_CRUST, ICY_ROCK, METHANE_ICE, STAINED_ICE } from '../materials';
 import { isRock, layerTop, putHalo, putOre, seedFrom } from './helpers';
-import { slotOf, veinColumn, veinFloor, veinReach } from './veins';
+import { traceOffset } from '../structure';
+import type { Intrusion } from '../intrusions';
+import { slotOf, veinColumn, veinCore, veinFloor, veinReach } from './veins';
 import type { DepositDraft, SystemModule } from './types';
 
 /*
@@ -112,15 +114,32 @@ export const brineBands: SystemModule = {
     }
     putHalo(out, d, STAINED_ICE, 2);
   },
-  core: (d, g, x, y, z) => {
-    const f = g.faults[d.host];
-    const cs = Math.cos(f.strike), sn = Math.sin(f.strike);
-    const u = Math.max(-f.half, Math.min(f.half, (x - f.x) * cs + (z - f.z) * sn));
-    return [f.x + cs * u, y, f.z + sn * u];
-  },
+  // The fault surface itself at the probe's height, not the segment's straight centre line (the stain lies within
+  // 30 m of the surface, which can be hundreds of metres off that line).
+  core: (d, g, x, y, z) => veinCore(g.faults[d.host], x, y, z),
 };
 
 // ---------------------------------------------------------------- cryovolcanic dikes
+
+/**
+ * The nearest point of an intrusion to (x, y, z), at height y for a dike or a sill: a dike's middle plane (along
+ * strike clamped to its tips, across strike on its bent, dipping trace), a pluton's ellipsoid surface, a sill's
+ * edge circle (or the point itself inside it).
+ */
+function nearestPoint(it: Intrusion, x: number, y: number, z: number): [number, number, number] {
+  if (it.kind === 'dike') {
+    const cs = Math.cos(it.strike), sn = Math.sin(it.strike);
+    const u = Math.max(-it.half, Math.min(it.half, (x - it.x) * cs + (z - it.z) * sn));
+    const v = traceOffset(it, u) + (it.top - Math.min(y, it.top)) / Math.tan(it.dip);
+    return [it.x + cs * u - sn * v, Math.min(y, it.top), it.z + sn * u + cs * v];
+  }
+  if (it.kind === 'pluton') {
+    const e = Math.hypot((x - it.x) / it.rx, (y - it.y) / it.ry, (z - it.z) / it.rz) || 1;
+    return [it.x + (x - it.x) / e, it.y + (y - it.y) / e, it.z + (z - it.z) / e];
+  }
+  const r = Math.hypot(x - it.x, z - it.z), k = r > it.radius ? it.radius / r : 1;
+  return [it.x + (x - it.x) * k, y, it.z + (z - it.z) * k];
+}
 
 const CRYO_HALO = 10, OPAL_REACH = 15;
 
@@ -168,12 +187,15 @@ export const cryoDikes: SystemModule = {
       putHalo(out, d, STAINED_ICE, 3);
     }
   },
+  // The nearest point of the nearest cryo intrusion, at the probe's height: a cell beside one dike is pointed at
+  // that dike, not at the closest intrusion centre.
   core: (_d, g, x, y, z) => {
     let best: [number, number, number] | null = null, bd = Infinity;
     for (const it of g.intrusions) {
       if (it.suite !== 'cryo') continue;
-      const dd = (x - it.x) ** 2 + (z - it.z) ** 2;
-      if (dd < bd) { bd = dd; best = [it.x, y, it.z]; }
+      const p = nearestPoint(it, x, y, z);
+      const dd = (x - p[0]) ** 2 + (y - p[1]) ** 2 + (z - p[2]) ** 2;
+      if (dd < bd) [bd, best] = [dd, p];
     }
     return best;
   },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GRANITE, LEUCOGRANITE, GABBRO } from '../../src/geology/materials';
+import { GRANITE, LEUCOGRANITE, GABBRO, STAINED_ICE } from '../../src/geology/materials';
 import { HOST_HINTS, cellStory, compass, coreBearing } from '../../src/geology/hints';
 import { systemModule } from '../../src/geology/systems';
 import { cells, withGeo, world } from './systemHelpers';
@@ -56,3 +56,43 @@ describe('cellStory in a porphyry halo', () => {
     expect(story.host).not.toBeNull();
   });
 }, 120_000);
+
+describe('hint cores on the ice moon', () => {
+  const ice = world('ice', 1005, undefined, 1024, 8, 160);
+
+  it('points a salt-stained cell at the fault surface beside it, not the segment\'s straight centre line', () => {
+    const { g, heights } = ice;
+    const m = systemModule('brineBands');
+    let n = 0, worst = 0;
+    for (const { info, x, y, z } of cells(g, heights, 2)) {
+      if (info.material !== STAINED_ICE || info.deposit < 0 || g.deposits[info.deposit].kind !== 'brineBands') continue;
+      const d = g.deposits[info.deposit], f = g.faults[d.host];
+      const c = m.core!(d, g, x, y, z)!;
+      // The stain reaches at most 30 m from the surface, measured square to it; across it at the fault's dip.
+      worst = Math.max(worst, Math.hypot(c[0] - x, c[2] - z) * Math.abs(Math.sin(f.dip)));
+      n++;
+    }
+    console.info(`brine cores: ${n} stained cells, farthest core ${worst.toFixed(1)} m square to the fault`);
+    expect(n).toBeGreaterThan(0);
+    expect(worst).toBeLessThan(30);
+  });
+
+  it('points a cell beside a cryovolcanic dike at that dike, a few metres away', () => {
+    const { g, heights } = ice;
+    const m = systemModule('cryoDikes');
+    let n = 0, worst = 0;
+    for (const { info, x, y, z } of cells(g, heights, 2)) {
+      if (info.deposit < 0 || g.deposits[info.deposit].kind !== 'cryoDikes' || info.intrusionDist === 0) continue;
+      const it = g.intrusions[info.intrusion];
+      if (it.kind !== 'dike') continue;
+      const d = g.deposits[info.deposit];
+      const c = m.core!(d, g, x, y, z)!;
+      // Rind and opal cells lie within 15 m of the dike: the core is its middle plane, at most a few metres further.
+      worst = Math.max(worst, Math.hypot(c[0] - x, c[1] - y, c[2] - z));
+      n++;
+    }
+    console.info(`cryo cores: ${n} cells beside a dike, farthest core ${worst.toFixed(1)} m`);
+    expect(n).toBeGreaterThan(0);
+    expect(worst).toBeLessThan(30);
+  });
+});
