@@ -1,7 +1,7 @@
 import { COVER } from '../codes';
 import type { CellInfo, ColumnContext } from '../column';
 import {
-  ALTERED, BRINE, GAS, ICE, ICE_CRUST, LIMESTONE, METHANE_ICE, POTASH, SALT, SAND, SKARN, TALUS, VOID, WATER, material, packOre,
+  ALTERED, BRINE, GAS, GRAVEL, ICE, ICE_CRUST, LIMESTONE, METHANE_ICE, POTASH, SALT, SAND, SKARN, TALUS, VOID, WATER, material, packOre,
 } from '../materials';
 import type { GeologyMeta } from '../model';
 import type { Deposit } from './types';
@@ -17,7 +17,7 @@ export const ss = (e0: number, e1: number, v: number) => {
 export const seedFrom = (rand: () => number) => Math.floor(rand() * 2147483647);
 
 /** Rocks that rock alteration never replaces: salts, ices, loose ground and fluids. */
-export const NO_HALO: ReadonlySet<number> = new Set([SALT, POTASH, ICE, ICE_CRUST, METHANE_ICE, SAND, TALUS, VOID, WATER, BRINE, GAS]);
+export const NO_HALO: ReadonlySet<number> = new Set([SALT, POTASH, ICE, ICE_CRUST, METHANE_ICE, SAND, GRAVEL, TALUS, VOID, WATER, BRINE, GAS]);
 
 /**
  * Limestone and what heat already made of it (marble, skarn). Porphyry halos do not replace these: skarn forms

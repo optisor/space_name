@@ -3,7 +3,7 @@ import { fbm2, valueNoise2, valueNoise3 } from '../../world/noise';
 import { COVER } from '../codes';
 import {
   ALTERED, BASALT, BIF, BRECCIA, DOLERITE, GABBRO, GRANITE, INTRUSION, LATERITE, LEUCOGRANITE, LIMESTONE,
-  PERIDOTITE, POTASH, SALT, SANDSTONE, SHALE, SILTSTONE,
+  GRAVEL, PERIDOTITE, POTASH, SALT, SANDSTONE, SHALE, SILTSTONE,
 } from '../materials';
 import { layerAt } from '../stack';
 import { domeLevel, restoredY } from '../structure';
@@ -229,6 +229,8 @@ export const placer: SystemModule = {
   cell(d, _g, c, y, out, s) {
     if (!isRock(out) || out.depth >= s[0]) return;
     const bed = out.depth > s[1];
+    // The channel is a fill: river gravel cut into the bedrock, holding the heavy grains.
+    putHalo(out, d, GRAVEL, bed ? 1 : 2);
     const n = valueNoise3(c.x / 8, y / 8, c.z / 8, d.seed);
     const k = d.ores.length > 1 && valueNoise3(c.x / 30, y / 30, c.z / 30, d.seed + 1) > 0.7 ? 1 : 0;
     putOre(out, d, k, bed ? 8 + 7 * n : 2 + 4 * n, bed ? 1 : 2);

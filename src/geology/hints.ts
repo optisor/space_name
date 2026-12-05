@@ -1,7 +1,7 @@
 import type { CellInfo } from './column';
 import { COVER } from './codes';
 import {
-  ALTERED, BASALT, BIF, CRYO_ICE, DOLERITE, GABBRO, GOSSAN, GRANITE, ICE_CRUST, IMPACT_MELT, INTRUSION, KIMBERLITE,
+  ALTERED, BASALT, BIF, CRYO_ICE, DOLERITE, GABBRO, GOSSAN, GRANITE, GRAVEL, ICE_CRUST, IMPACT_MELT, INTRUSION, KIMBERLITE,
   LATERITE, LEUCOGRANITE, LIMESTONE, PALLASITE, PERIDOTITE, PHYLLIC, POTASH, POTASSIC, PROPYLITIC, SALT, SANDSTONE,
   SKARN, STAINED_ICE, VEIN_QUARTZ,
 } from './materials';
@@ -36,6 +36,7 @@ export const HOST_HINTS: Partial<Record<number, string>> = {
   [LATERITE]: 'Laterite: a red tropical crust. Iron ferricrete in patches at its top, aluminium ore in its middle, nickel at its base over peridotite, thin on slopes.',
   [STAINED_ICE]: 'Salt-stained ice: brine seeped out of a fault here. The salt vein lies on the fault, a few metres in.',
   [VEIN_QUARTZ]: 'Vein quartz: a vein along a fault. It may carry gold; follow it along the fault and down its dip.',
+  [GRAVEL]: 'River gravel: the fill of an old river channel. Heavy grains are richest at its bottom, on the bedrock.',
 };
 
 const POINTS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'] as const;

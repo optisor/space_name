@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COMMODITY_IDS } from '../../src/data/resources';
 import { PLANET_TYPE_IDS } from '../../src/data/planetTypes';
 import { COVER } from '../../src/geology/codes';
-import { BIF, LATERITE, POTASH, SALT, SANDSTONE, material, oreSlot } from '../../src/geology/materials';
+import { BIF, GRAVEL, LATERITE, POTASH, SALT, SANDSTONE, material, oreSlot } from '../../src/geology/materials';
 import type { GeologyMeta } from '../../src/geology/model';
 import { AGE_ORDER } from '../../src/geology/systems';
 import { generateParts } from '../../src/planetgen/generate';
@@ -49,7 +49,7 @@ describe('layered systems in the cells', () => {
     const type = withGeo('storm', { age: [3.5, 3.5] });
     for (const seed of [3, 4]) {
       const { g, heights } = world('storm', seed, type);
-      let potash = 0, laterite = 0;
+      let potash = 0, laterite = 0, placer = 0;
       for (const { c, info } of cells(g, heights)) {
         if (info.material === POTASH) {
           potash++;
@@ -69,9 +69,15 @@ describe('layered systems in the cells', () => {
           expect(g.commodities[oreSlot(info.ore) - 1]).toBe(d.ores[d.slots.indexOf(oreSlot(info.ore))]);
           if (info.cover === COVER.regolith) expect(['regolith', 'placer']).toContain(d.kind);
           if (d.kind === 'redox') expect(info.host).toBe(SANDSTONE);
+          // The placer channel is a fill of river gravel cut into the bedrock, not bedrock labelled gravel.
+          if (d.kind === 'placer') {
+            placer++;
+            expect(info.material).toBe(GRAVEL);
+          }
         }
       }
       expect(potash + laterite).toBeGreaterThan(0);
+      expect(placer).toBeGreaterThan(0);
     }
   });
 

@@ -156,7 +156,7 @@ How deep a planet has been worn down decides which part of a system the 500 m wi
 | **Banded iron formation** | An early ocean without oxygen | ancient water, age ≥ 2.5, shale or siltstone in the lower half of the stack | Iron through the whole layer (low grade), rich within 200 m of the surface near faults and fold hinges | The rock itself: banded red and grey |
 | **Evaporite** | Evaporating sea | salt in the stack | Potash in the top quarter of each salt layer, except dissolved patches; ion salt in salt within 20 m of the surface on dry worlds | Potash salt (orange-pink) |
 | **Laterite** | Deep weathering under an ancient wet climate | ancient water, rocky | Aluminium (bauxite) over most rocks, under a patchy iron ferricrete top; nickel over peridotite | Laterite (brick red), cropping out as a crust |
-| **Placer** | Old river channels | ancient water | Gold if the planet has a gold lode system; otherwise tin if it has a tin granite; otherwise titanium and rare earths from heavy minerals. Richest in the bottom cell, on bedrock | none |
+| **Placer** | Old river channels | ancient water | Gold if the planet has a gold lode system; otherwise tin if it has a tin granite; otherwise titanium and rare earths from heavy minerals. Richest in the bottom cell, on bedrock | River gravel filling the channel cut into the bedrock |
 | **Redox front** | Groundwater carrying uranium into sandstone | ancient water, rocky, sandstone in the stack | Uranium in a sinuous roll front; storm pearls (hematite concretions) on its oxidised side | none |
 | **Impact melt sheet** | Melt pooled in an old basin | rocky, no water, impacts ≥ 0.6, age ≥ 3 | Nickel (impactor metal and sulfide) in pools at the sheet's base; platinum metals in veins below; moon glass in its chilled top. As in real melt sheets (Sudbury), the nickel pools and the platinum veins sit only under footwall embayments in the sheet's base, not under the whole sheet | The melt rock itself |
 | **Kimberlite pipe** | Deep mantle melt punching up through an old root | rocky, volcanism ≥ 0.4, age ≥ 1.8 | Core diamond, sparse, in 1 to 3 carrot-shaped pipes | The pipe rock itself; indicator minerals in the soil (hint only) |
@@ -296,6 +296,7 @@ Silicon (in nearly every rock, so never ore), carbon (no system makes it on the 
 | 49 | Ammonia ice | 1 | | pale teal, 0xa9d8d0 | ice | 18% |
 | 50 | Salt-stained ice | 1 | | red-brown, 0xb08a6a | ice | 40% |
 | 51 | Pallasite | 5 | | olive-gold, 0x8c8a4a | gravel | 25% |
+| 52 | River gravel | 1 | porous | sandy grey-brown, 0xa39477 | gravel | 18% |
 
 - Material 26, Intrusion rock, is renamed **Granodiorite porphyry**: it is now the arc suite's rock. Mafic plutons are gabbro and peridotite, S-type ones leucogranite.
 - Material 24, Altered rock, keeps its name and role: rock baked beside an intrusion, now also the marble front beyond skarn.
@@ -423,7 +424,7 @@ The user was away and authorised the project to go ahead. These decisions were m
 | Deposit and zone are recomputed by the viewer, not stored | Keeps three bytes per cell; the viewer already re-evaluates cells |
 | FORMAT_VERSION 3 to 4, older blobs refused | Same layout, but the ore byte's meaning changed; misreading would show nonsense |
 | Halos are new materials, not flags | The renderer and viewer already colour by material; real strong alteration does replace the rock |
-| 18 new materials; Intrusion rock renamed Granodiorite porphyry; Methane ice renamed Methane clathrate | Host rocks must be visible for the hints to teach anything |
+| 19 new materials (river gravel, the placer channel fill, added at the final review); Intrusion rock renamed Granodiorite porphyry; Methane ice renamed Methane clathrate | Host rocks must be visible for the hints to teach anything |
 | A per-material regolith tint, 18% to 45%, through a fourth value on the existing under-colour attribute | Halos must show through regolith; one small shader change |
 | Gossan and laterite thin the regolith over them | They are hard crusts that crop out in reality |
 | A new "Alteration halos" map layer | Lets the player read rings from above, the point of halos |

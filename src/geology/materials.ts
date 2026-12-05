@@ -5,7 +5,7 @@ export const BASALT = 23, ALTERED = 24, GRANITE = 25, INTRUSION = 26, IRON_NICKE
 export const ICE_CRUST = 30, METHANE_ICE = 31, SAND = 32, TALUS = 33;
 export const POTASSIC = 34, PHYLLIC = 35, PROPYLITIC = 36, GOSSAN = 37, SKARN = 38, GABBRO = 39, PERIDOTITE = 40, DOLERITE = 41;
 export const LEUCOGRANITE = 42, BIF = 43, POTASH = 44, LATERITE = 45, IMPACT_MELT = 46, KIMBERLITE = 47, VEIN_QUARTZ = 48;
-export const CRYO_ICE = 49, STAINED_ICE = 50, PALLASITE = 51;
+export const CRYO_ICE = 49, STAINED_ICE = 50, PALLASITE = 51, GRAVEL = 52;
 
 export interface MaterialDef {
   id: number;
@@ -74,6 +74,7 @@ export const MATERIALS: Record<number, MaterialDef> = Object.fromEntries(
     def(CRYO_ICE, 'cryoice', 'Ammonia ice', 0xa9d8d0, 1),
     def(STAINED_ICE, 'stainedice', 'Salt-stained ice', 0xb08a6a, 1),
     def(PALLASITE, 'pallasite', 'Pallasite', 0x8c8a4a, 5),
+    def(GRAVEL, 'gravel', 'River gravel', 0xa39477, 1, { porous: true }),
   ].map((m) => [m.id, m]),
 );
 
