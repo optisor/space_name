@@ -182,7 +182,7 @@ export const epithermal: SystemModule = {
   zones: [
     { name: 'boiling-level gold', meaning: 'Gold in a flat band at the old boiling level: it keeps this height across the whole planet.' },
     { name: 'silver below', meaning: 'Silver 50 to 160 m below the boiling level: the gold band is above you.' },
-    { name: 'barren chalcedony', meaning: 'Glassy quartz vein with no metal: too high or too deep. Gold lies at the boiling level, 100 to 250 m below the lowest ground.' },
+    { name: 'barren chalcedony', meaning: 'Glassy quartz vein with no metal: too high or too deep. Gold lies at the boiling level, which keeps one height across the whole planet.' },
     { name: 'clay halo', meaning: 'Bleached clay around the veins, widening upwards: the vein is on the fault, closer below.' },
     { name: 'native sulfur', meaning: 'Sulfur in the clay cap near the surface: the gold band lies far below, along the faults.' },
   ],

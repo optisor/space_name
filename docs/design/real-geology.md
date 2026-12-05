@@ -194,7 +194,7 @@ Orogenic and epithermal veins share one geometry. A vein lies on a host fault se
 - **Cells:** a 4 m cell holds the vein when the vein surface passes within 2 m of its centre. Its grade is the vein grade times min(1, 2·w / 4), the share of the cell the vein fills. Where the vein is thicker than 4 m, the cell is vein quartz.
 - **Ore shoots:** pipes in the vein plane, 20 to 200 m wide, plunging at 30 to 70°, covering 10 to 30% of the vein. Grade is up to 6 times higher in a shoot, and higher again at dilational jogs.
 - **Orogenic halo:** sericite-carbonate alteration (bleached rock) within 6 × w + 12 m. Near the surface (within 30 m) on worlds with ancient water, the halo is gossan: the rust stains of the original design.
-- **Epithermal zoning:** gold only within 50 m of the boiling level (100 to 250 m below the lowest surface, flat across the planet), silver 50 to 160 m below it, barren chalcedony above. The clay halo is 5 × w + 15 m wide and widens upwards. Native sulfur fills halo cells within 40 m of the surface above the boiling level.
+- **Epithermal zoning:** gold only within 50 m of the boiling level (100 to 250 m below the lowest surface of the original terrain, before landforms and the relief fit, flat across the planet; the zone line gives no number), silver 50 to 160 m below it, barren chalcedony above. The clay halo is 5 × w + 15 m wide and widens upwards. Native sulfur fills halo cells within 40 m of the surface above the boiling level.
 
 ### 6.6 Systems on each planet type
 
