@@ -74,6 +74,22 @@ function directionTo(g: GeologyMeta, d: Deposit, info: CellInfo, x: number, y: n
   return `Core: about ${Math.round(dist / 10) * 10} m to the ${compass(dx, dz)}, bearing ${b}°${vertical}`;
 }
 
+/** Systems whose halo is the bleached wall rock of a vein. */
+const VEIN_SYSTEMS = new Set(['orogenic', 'epithermal']);
+
+/**
+ * The host line where it depends on the planet: potash only where an evaporite deposit was placed (the palette
+ * cap can drop it), clean ice only in a layer a clean-ice deposit holds, and bleached rock in a vein deposit
+ * named as the vein's wall rock.
+ */
+function hostLine(g: GeologyMeta, info: CellInfo, own: Deposit | undefined): string | null {
+  const m = info.material;
+  if (m === SALT && !g.deposits.some((d) => d.kind === 'evaporite')) return 'Salt: an evaporite layer, with no ore on this planet.';
+  if (m === ICE_CRUST && !g.deposits.some((d) => d.kind === 'cleanIce' && d.host === info.layer)) return 'Ice crust: frozen ocean water, here too dusty and salty to be worth melting.';
+  if (m === PHYLLIC && own && VEIN_SYSTEMS.has(own.kind)) return 'Bleached pyrite rock: the bleached wall rock of a vein. The vein is a few metres away, on the fault.';
+  return HOST_HINTS[m] ?? null;
+}
+
 /** Systems whose halo or indicators reach far enough to be worth a direction from outside their deposit. */
 const FAR_SYSTEMS = new Set(['porphyry', 'kimberlite']);
 const INDICATOR_RANGE = 2500;
@@ -91,9 +107,10 @@ export interface CellStory {
 /** What a cell tells a prospector: its system and zone, what they mean, where the core is, the host rock and indicators. */
 export function cellStory(g: GeologyMeta, info: CellInfo, x: number, y: number, z: number): CellStory {
   const story: CellStory = {
-    system: null, zone: null, meaning: null, direction: null, pathfinders: null, host: HOST_HINTS[info.material] ?? null, indicator: null,
+    system: null, zone: null, meaning: null, direction: null, pathfinders: null, host: null, indicator: null,
   };
   const own = info.deposit >= 0 ? g.deposits[info.deposit] : undefined;
+  story.host = hostLine(g, info, own);
   if (own) {
     const m = systemModule(own.kind);
     const zone = m.zones[info.zone - 1];

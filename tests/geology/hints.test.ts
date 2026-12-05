@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { GRANITE, LEUCOGRANITE, GABBRO, STAINED_ICE } from '../../src/geology/materials';
+import { newCellInfo, type CellInfo } from '../../src/geology/column';
+import { GRANITE, LEUCOGRANITE, GABBRO, ICE_CRUST, PHYLLIC, SALT, STAINED_ICE } from '../../src/geology/materials';
+import type { GeologyMeta } from '../../src/geology/model';
 import { HOST_HINTS, cellStory, compass, coreBearing } from '../../src/geology/hints';
 import { systemModule } from '../../src/geology/systems';
 import { cells, withGeo, world } from './systemHelpers';
@@ -94,5 +96,30 @@ describe('hint cores on the ice moon', () => {
     console.info(`cryo cores: ${n} cells beside a dike, farthest core ${worst.toFixed(1)} m`);
     expect(n).toBeGreaterThan(0);
     expect(worst).toBeLessThan(30);
+  });
+});
+
+describe('host lines that depend on the planet', () => {
+  const dep = (kind: string, id: number, host = -1) => ({ kind, id, x: 0, z: 0, reach: 0, host, y: 0, size: 0, seed: 1, ores: [], slots: [], data: [] });
+  const fault = { x: 0, z: 0, refY: 0, strike: 0, dip: 1.2, half: 100, halfHeight: 100, bend: 0, wave: 200, seed: 1 };
+  const planet = (...deposits: ReturnType<typeof dep>[]) => ({ deposits, commodities: [], faults: [fault], intrusions: [] }) as unknown as GeologyMeta;
+  const cell = (material: number, extra: Partial<CellInfo> = {}) => Object.assign(newCellInfo(), { material, deposit: -1, ...extra });
+
+  it('promise potash in salt only where the planet has an evaporite deposit', () => {
+    expect(cellStory(planet(dep('evaporite', 0)), cell(SALT), 0, 0, 0).host).toMatch(/potash/i);
+    expect(cellStory(planet(), cell(SALT), 0, 0, 0).host).not.toMatch(/potash|perchlorate/i);
+  });
+
+  it('promise clean ice only in an ice crust layer that a clean-ice deposit holds', () => {
+    const g = planet(dep('cleanIce', 0, 2));
+    expect(cellStory(g, cell(ICE_CRUST, { layer: 2 }), 0, 0, 0).host).toMatch(/clean water ice/i);
+    expect(cellStory(g, cell(ICE_CRUST, { layer: 4 }), 0, 0, 0).host).not.toMatch(/clean water ice/i);
+  });
+
+  it('call bleached rock in a vein deposit the wall rock of a vein, not a porphyry halo', () => {
+    const g = planet(dep('orogenic', 0, 0), dep('porphyry', 1));
+    expect(cellStory(g, cell(PHYLLIC, { deposit: 0, zone: 3 }), 0, 0, 0).host).toMatch(/wall rock of a vein/);
+    expect(cellStory(g, cell(PHYLLIC, { deposit: 0, zone: 3 }), 0, 0, 0).host).not.toMatch(/porphyry/);
+    expect(cellStory(g, cell(PHYLLIC, { deposit: 1, zone: 3 }), 0, 0, 0).host).toMatch(/porphyry/);
   });
 });
