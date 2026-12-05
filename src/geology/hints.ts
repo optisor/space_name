@@ -13,7 +13,7 @@ export const HOST_HINTS: Partial<Record<number, string>> = {
   [GRANITE]: 'Plain granite or gneiss: mostly barren. Ore needs a system: an intrusion, a fault with fluids, or a special layer. Iron does not come from granite: look for banded iron formation, gabbro skarn, magnetite layers or laterite.',
   [LEUCOGRANITE]: 'Pale S-type granite: points to tin and tungsten in its top and roof veins, lithium in pegmatites around it, and uranium where faults cut it.',
   [INTRUSION]: 'Granodiorite porphyry: copper, molybdenum and gold in shells around its top. Follow green, then bleached, then pink rock towards the centre.',
-  [GABBRO]: 'Gabbro: nickel-copper sulfide at its base, platinum metals below it, and iron skarn where it touches limestone.',
+  [GABBRO]: 'Gabbro: nickel-copper sulfide at its base, platinum metals below it, magnetite layers inside it, and iron skarn where it touches limestone.',
   [PERIDOTITE]: 'Peridotite: nickel-copper sulfide at its base with platinum metals below, and thin chromite seams inside it.',
   [DOLERITE]: 'Dolerite: it fills a fracture. Mostly barren, but it marks a fracture system that fluids may have used.',
   [LIMESTONE]: 'Limestone: skarn where an intrusion touches it. Iron by gabbro, copper by a porphyry, tungsten by pale granite.',
@@ -101,6 +101,8 @@ export function cellStory(g: GeologyMeta, info: CellInfo, x: number, y: number, 
     story.meaning = zone?.meaning ?? null;
     story.pathfinders = `Pathfinders: ${m.pathfinders}`;
     story.direction = directionTo(g, own, info, x, y, z);
+    // Inside a system the host is not barren, so the plain-granite warning would contradict the system line.
+    if (info.material === GRANITE) story.host = 'Granite, here part of the system above.';
   } else {
     let best: Deposit | null = null, bestDist = Infinity;
     for (const d of g.deposits) {
