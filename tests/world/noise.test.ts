@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fbm2, fbm3, valueNoise2, valueNoise3 } from '../../src/world/noise';
+import { columnNoise3, fbm2, fbm3, resetColumnNoise3, valueNoise2, valueNoise3 } from '../../src/world/noise';
 
 describe('valueNoise2', () => {
   it('is deterministic and in [0, 1]', () => {
@@ -53,6 +53,17 @@ describe('fbm3', () => {
       const v = fbm3(i * 0.5, i * 0.25, -i * 0.3, 2, 4);
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+describe('columnNoise3', () => {
+  it('matches valueNoise3 for cells stepping down, up and jumping in one column', () => {
+    const cache = new Float64Array(3);
+    for (const [x, z, seed] of [[3.7, -9.2, 11], [0.25, 0.5, 4], [-14.9, 22.1, 99]]) {
+      resetColumnNoise3(cache, 0);
+      const ys = [...Array.from({ length: 40 }, (_, i) => 6 - i * 0.37), ...Array.from({ length: 30 }, (_, i) => -8 + i * 0.41), 40.3, -33.3, 7.7];
+      for (const y of ys) expect(columnNoise3(cache, 0, x, y, z, seed)).toBeCloseTo(valueNoise3(x, y, z, seed), 12);
     }
   });
 });

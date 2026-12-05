@@ -68,13 +68,13 @@ const widen = (rel: number) => 1 + Math.max(0, rel) / 100;
  * the trace's bends (two octaves of noise stand at most about 1.9 × bend off the middle line), how far the dipping
  * surface moves across the volume's height inside the tip line, and the widest halo.
  */
-function veinReach(f: FaultSegment, g: GeologyMeta, halo: number): number {
+export function veinReach(f: FaultSegment, g: GeologyMeta, halo: number): number {
   const rise = Math.max(Math.abs(f.refY - (g.grid.yTop + SLACK)), Math.abs(f.refY - (g.grid.yBottom - SLACK)));
   return Math.hypot(f.half, 2 * f.bend + Math.min(f.halfHeight, rise) / Math.tan(f.dip) + halo);
 }
 
 /** The deposit's host segment's slot in the column's fault terms, −1 where the column is beyond its tips. */
-function slotOf(d: Deposit, c: ColumnContext): number {
+export function slotOf(d: Deposit, c: ColumnContext): number {
   for (let k = 0; k < c.faults.count; k++) if (c.faults.index[k] === d.host) return k;
   return -1;
 }
@@ -84,12 +84,12 @@ function slotOf(d: Deposit, c: ColumnContext): number {
  * where the vein and its halo miss the column: the surface lies within `halo` of a column only over a band of
  * heights (it dips), and the vein only exists inside the tip line and below MIN_DEPTH.
  */
-function veinFloor(g: GeologyMeta, c: ColumnContext, k: number, f: FaultSegment, halo: number): number | false {
+export function veinFloor(g: GeologyMeta, c: ColumnContext, k: number, f: FaultSegment, halo: number, minDepth = MIN_DEPTH): number | false {
   const tip = 1 - c.faults.uu[k];
   if (tip <= 0) return false;
   const hh = f.halfHeight * Math.sqrt(tip), s0 = c.faults.s0[k], ds = c.faults.ds[k];
   const lo = Math.max(f.refY - hh, (-halo - s0) / ds, g.grid.yBottom);
-  const hi = Math.min(f.refY + hh, (halo - s0) / ds, c.surface - MIN_DEPTH);
+  const hi = Math.min(f.refY + hh, (halo - s0) / ds, c.surface - minDepth);
   if (lo >= hi) return false;
   return c.surface - lo + 1;
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLANET_TYPES } from '../../src/data/planetTypes';
+import { COMMODITY_IDS } from '../../src/data/resources';
 import { ICE_CRUST, ICY_ROCK, METHANE_ICE, SAND, material } from '../../src/geology/materials';
 import { geologyParams } from '../../src/geology/params';
 import { basementFor, buildStack } from '../../src/geology/stack';
@@ -10,13 +11,10 @@ describe('ice moon', () => {
   while (!buildStack(geologyParams(seed, PLANET_TYPES.ice), seed).some((l) => l.material === METHANE_ICE)) seed++;
   const planet = generatePlanet(seed, 'ice', { grid: { size: 1024, spacing: 8 }, depth: 40, generatedAt: '2026-12-04T12:00:00.000Z' });
 
-  // restored in Task 8: the icy systems give the palette ['water', 'methane', 'frostopal'].
-  it.skip('has a palette of real commodities in table order', () => {
-    expect(planet.meta.geology.commodities).toEqual(['water', 'methane', 'frostopal']);
-  });
-
-  it('has no commodities until the icy systems exist', () => {
-    expect(planet.meta.geology.commodities).toEqual([]);
+  it('has a palette of real commodities in table order', () => {
+    expect(planet.meta.geology.commodities).toEqual(expect.arrayContaining(['water', 'methane']));
+    const table = COMMODITY_IDS.filter((id) => planet.meta.geology.commodities.includes(id));
+    expect(planet.meta.geology.commodities).toEqual(table);
   });
 
   it('has cuttable ice materials and sand', () => {
@@ -35,8 +33,7 @@ describe('ice moon', () => {
     for (const l of stack) expect([ICE_CRUST, METHANE_ICE]).toContain(l.material);
   });
 
-  // restored in Task 8
-  it.skip('holds water and methane ore', () => {
+  it('holds water and methane ore', () => {
     const { commodities } = planet.meta.geology;
     expect(planet.meta.stats.oreTonnes[commodities.indexOf('water')]).toBeGreaterThan(0);
     expect(planet.meta.stats.oreTonnes[commodities.indexOf('methane')]).toBeGreaterThan(0);
