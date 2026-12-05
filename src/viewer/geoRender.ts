@@ -2,6 +2,7 @@ import { evalCell, newCellInfo, newColumn, prepareColumn } from '../geology/colu
 import {
   AIR, ALTERATION, BRINE, FLAG_FRACTURED, FLAG_PRESSURE, GAS, REGOLITH, TALUS, VOID, WATER, material, oreGrade, oreSlot,
 } from '../geology/materials';
+import { cellStory, type CellStory } from '../geology/hints';
 import { realGrade, type ResourceDef } from '../data/resources';
 import type { GeologyMeta } from '../geology/model';
 import { temperatureAt } from '../geology/temperature';
@@ -154,15 +155,17 @@ export interface LogEntry {
   rock: string;
   /** For example "Sulfur up to grade 9", or null. */
   ore: string | null;
+  /** "<system name>, <zone name>" for an ore run, from its richest cell; null where it has none. */
+  system: string | null;
 }
 
 /** The column under (x, z) as a drill log: runs of the same rock and commodity, in whole metres below the surface. */
-export function columnLog(vol: VolumeReader, heights: HeightField, x: number, z: number, palette: OrePalette): LogEntry[] {
+export function columnLog(g: GeologyMeta, vol: VolumeReader, heights: HeightField, x: number, z: number, palette: OrePalette): LogEntry[] {
   const { ny, cell, yTop } = vol.grid;
   const col = new Uint8Array(ny * 3);
   if (!vol.column(Math.floor(x / cell), Math.floor(z / cell), col)) return [];
   const surface = heights.height(x, z);
-  const out: (LogEntry & { m: number; slot: number; grade: number })[] = [];
+  const out: (LogEntry & { m: number; slot: number; grade: number; best: number })[] = [];
   for (let j = 0; j < ny; j++) {
     const m = col[j * 3];
     if (m === AIR) continue;
@@ -171,19 +174,35 @@ export function columnLog(vol: VolumeReader, heights: HeightField, x: number, z:
     const last = out.at(-1);
     if (last && last.m === m && last.slot === slot) {
       last.bottom = bottom;
-      last.grade = Math.max(last.grade, grade);
+      if (grade > last.grade) [last.grade, last.best] = [grade, j];
     } else {
-      out.push({ top: last ? last.bottom : 0, bottom, rock: material(m).name, ore: null, m, slot, grade });
+      out.push({ top: last ? last.bottom : 0, bottom, rock: material(m).name, ore: null, system: null, m, slot, grade, best: j });
     }
   }
+  // One column context for the whole log; the richest cell of each ore run says which system wrote it.
+  const c = newColumn(g), info = newCellInfo();
+  let prepared = false;
   return out
     .filter((e) => e.bottom > e.top)
-    .map((e, i, all) => ({
-      top: i === 0 ? 0 : all[i - 1].bottom,
-      bottom: e.bottom,
-      rock: e.rock,
-      ore: e.slot ? `${palette[e.slot - 1].name} up to grade ${e.grade}` : null,
-    }));
+    .map((e, i, all) => {
+      let system: string | null = null;
+      if (e.slot) {
+        if (!prepared) {
+          prepareColumn(g, heights, x, z, c);
+          prepared = true;
+        }
+        const y = yTop - (e.best + 0.5) * cell;
+        const story = cellStory(g, evalCell(g, c, y, info), x, y, z);
+        system = story.system ? (story.zone ? `${story.system}, ${story.zone}` : story.system) : null;
+      }
+      return {
+        top: i === 0 ? 0 : all[i - 1].bottom,
+        bottom: e.bottom,
+        rock: e.rock,
+        ore: e.slot ? `${palette[e.slot - 1].name} up to grade ${e.grade}` : null,
+        system,
+      };
+    });
 }
 
 export interface OreCell {
@@ -225,6 +244,8 @@ export interface CellDescription {
   temperature: number;
   depth: number;
   landform: string | null;
+  /** The deposit system, zone, meaning, direction, host rock and indicators for this cell. */
+  story: CellStory;
 }
 
 /** What is at a point: rock, ore, hazards, drill tier and temperature. Null in the air or where the tile is not loaded. */
@@ -254,5 +275,6 @@ export function describeCell(
     temperature: Math.round(temperatureAt(g.params, depth, info.intrusionDist)),
     depth,
     landform: landformNameAt(g, x, z),
+    story: cellStory(g, info, x, y, z),
   };
 }

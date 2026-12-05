@@ -37,6 +37,14 @@ describe('generatePlanet', () => {
     expect(firstDiff(await encodePlanet(b), await encodePlanet(a))).toBe(-1);
   });
 
+  it('gives the same bytes twice on every type with real geology', async () => {
+    for (const id of PLANET_TYPE_IDS) {
+      const a = generatePlanet(5, id, { grid: { size: 512, spacing: 8 }, depth: 80, generatedAt: 'x' });
+      const b = generatePlanet(5, id, { grid: { size: 512, spacing: 8 }, depth: 80, generatedAt: 'x' });
+      expect(firstDiff(await encodePlanet(a), await encodePlanet(b))).toBe(-1);
+    }
+  }, 120_000);
+
   it('builds the volume under the whole surface', async () => {
     let calls = 0;
     const p = generatePlanet(21, 'moon', { grid, depth: 40, generatedAt: at, onProgress: () => calls++ });

@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { VolumeReader } from '../../src/geology/volume';
 import { GRANITE, PHYLLIC, AIR, GAS, FLAG_FRACTURED, REGOLITH, SANDSTONE, material, oreGrade, oreSlot, packOre } from '../../src/geology/materials';
+import { newColumn, prepareColumn } from '../../src/geology/column';
+import type { PlanetData } from '../../src/planetgen/generate';
 import { generatePlanet } from '../../src/planetgen/generate';
 import type { Raster } from '../../src/viewer/mapRender';
 import {
   BACKGROUND, alterationMap, bedrockMap, cellColor, collectOreCells, columnLog, describeCell, oreOverview, renderDepthSlice, renderSection,
   type OrePalette,
 } from '../../src/viewer/geoRender';
-import { commoditiesOf } from '../../src/viewer/model';
+import { commoditiesOf, foundCommodities } from '../../src/viewer/model';
 
 const p = generatePlanet(7, 'moon', { grid: { size: 512, spacing: 8 }, depth: 60, generatedAt: '2026-12-04T12:00:00.000Z' });
 await p.volume.loadAll();
@@ -87,11 +89,23 @@ describe('renderSection', () => {
 
 describe('columnLog', () => {
   it('lists the column from the surface down without gaps', () => {
-    const log = columnLog(p.volume, p.heights, 200, 200, colors);
+    const log = columnLog(p.meta.geology, p.volume, p.heights, 200, 200, colors);
     expect(log[0].top).toBe(0);
     for (let i = 1; i < log.length; i++) expect(log[i].top).toBe(log[i - 1].bottom);
     expect(log.at(-1)!.bottom).toBeGreaterThanOrEqual(60);
     expect(log.some((e) => e.rock === 'Air')).toBe(false);
+  });
+});
+
+describe('columnLog systems', () => {
+  it('names the deposit system and zone on an ore run', () => {
+    const ore = collectOreCells(p.volume, 256, 256, 200, 1);
+    expect(ore.length).toBe(1);
+    const log = columnLog(p.meta.geology, p.volume, p.heights, ore[0].x, ore[0].z, colors);
+    const run = log.find((e) => e.ore);
+    expect(run).toBeDefined();
+    expect(run!.system).toMatch(/^[A-Z][^,]+, \S/);
+    expect(log.filter((e) => !e.ore).every((e) => e.system === null)).toBe(true);
   });
 });
 
@@ -125,6 +139,24 @@ describe('describeCell', () => {
     expect(d.depth).toBeCloseTo(30, 6);
     expect(d.temperature).toBeGreaterThanOrEqual(Math.floor(p.meta.geology.params.surfaceTemp));
   });
+
+  it('gives a story with a host line for a granite cell', () => {
+    const geo = p.meta.geology, one = new Uint8Array(3), cc = newColumn(geo);
+    for (let x = 20; x < 500; x += 12)
+      for (let z = 20; z < 500; z += 12) {
+        prepareColumn(geo, p.heights, x, z, cc);
+        for (const dep of [20, 30, 40, 50]) {
+          const y = p.heights.height(x, z) - dep;
+          if (!p.volume.cellAt(x, y, z, one) || one[0] !== GRANITE) continue;
+          const d = describeCell(geo, p.volume, p.heights, colors, x, y, z)!;
+          expect(d.story.host).toMatch(/mostly barren/);
+          return;
+        }
+      }
+    // No granite in this planet's top 50 m: the story of any rock still carries its own fields.
+    const d = describeCell(geo, p.volume, p.heights, colors, 300, p.heights.height(300, 220) - 30, 220)!;
+    expect(d.story).toHaveProperty('host');
+  });
 });
 
 describe('alterationMap', () => {
@@ -142,5 +174,12 @@ describe('alterationMap', () => {
     expect(px(r, 0, 0)).toBe(material(PHYLLIC).color);
     expect(alpha(r, 0, 0)).toBe(255);
     expect(alpha(r, 1, 0)).toBe(0);
+  });
+});
+
+describe('foundCommodities', () => {
+  it('hides commodities that the palette lists but no cell holds', () => {
+    const fake = { meta: { geology: { commodities: ['iron', 'titanium'] }, stats: { oreTonnes: [5, 0] } } } as unknown as PlanetData;
+    expect(foundCommodities(fake).map((f) => f.d.id)).toEqual(['iron']);
   });
 });

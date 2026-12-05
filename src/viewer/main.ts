@@ -2,8 +2,10 @@ import './viewer.css';
 import { blobToPlanet } from '../blob/planetBlob';
 import { formatTonnes, formatVolume } from '../core/format';
 import { randomSeed } from '../core/random';
+import { resource } from '../data/resources';
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import { material } from '../geology/materials';
+import type { CellStory } from '../geology/hints';
 import { faultCount } from '../geology/structure';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
@@ -16,7 +18,7 @@ import {
   type SectionLine, type SliceMode,
 } from './geoRender';
 import { MapView, rasterCanvas } from './mapView';
-import { commoditiesOf, DIFFICULTY_COLORS, hex, nearestArea, selectionPoint, TIER_NAMES, tierTonnes, typeOf, type Selection } from './model';
+import { commoditiesOf, depositSystems, DIFFICULTY_COLORS, foundCommodities, hex, nearestArea, selectionPoint, TIER_NAMES, tierTonnes, typeOf, type Selection } from './model';
 import { PlanetTable } from './table';
 import { loadQuality, type Quality } from '../render/quality';
 import { View3D } from './view3d';
@@ -73,7 +75,7 @@ view3d.onStatus = (f) => {
   hud.textContent = `x ${f.x.toFixed(0)} · z ${f.z.toFixed(0)} · ${f.underground ? `inside the ground, ${(-f.above).toFixed(1)} m deep` : `${f.above.toFixed(0)} m above the ground`} · ${f.speed.toFixed(0)} m/s`;
   const t = $('fly-target');
   t.hidden = !f.target;
-  if (f.target) t.textContent = `${f.target.name} · ${f.target.tier.toLowerCase()} · grade ${f.target.grade} · ${f.target.depth.toFixed(0)} m deep · ${f.target.dist.toFixed(0)} m away`;
+  if (f.target) t.textContent = `${f.target.name} · ${f.target.tier.toLowerCase()} · grade ${f.target.grade} · ${f.target.depth.toFixed(0)} m deep · ${f.target.dist.toFixed(0)} m away${f.target.system ? ` · ${f.target.system}` : ''}`;
 };
 
 function pick(s: Selection, centre: boolean): void {
@@ -81,6 +83,15 @@ function pick(s: Selection, centre: boolean): void {
   map.select(s, centre);
   table.select(s);
   renderInspector();
+}
+
+/** The deposit story of a cell, each part on its own muted line. */
+function storyLines(st: CellStory): string {
+  const system = st.system ? `${st.system}${st.zone ? `, ${st.zone}` : ''}` : null;
+  return [system, st.meaning, st.direction, st.host, st.pathfinders, st.indicator]
+    .filter((l): l is string => !!l)
+    .map((l, i) => `<br><span class="${i === 0 && system ? '' : 'v-muted'}">${i === 0 && system ? `<b>${esc(l)}</b>` : esc(l)}</span>`)
+    .join('');
 }
 
 /** The card describing the cell under the cursor in the depth slice and the section. */
@@ -94,7 +105,7 @@ function cursorCard(at: [number, number, number] | null): void {
     ${d.landform ? `Under: ${esc(d.landform)}<br>` : ''}
     ${d.ore ? `Ore: ${esc(d.ore)}<br>` : ''}
     ${d.hazards.length ? `<span class="v-warn">${d.hazards.map(esc).join(' · ')}</span><br>` : ''}
-    Drill tier ${d.hardness} · ${d.temperature} °C`;
+    Drill tier ${d.hardness} · ${d.temperature} °C${storyLines(d.story)}`;
 }
 
 // ---------- blob list ----------
@@ -193,11 +204,19 @@ function renderInspector(): void {
   const s = p.meta.stats;
   const g = p.meta.geology;
   const gp = g.params;
-  const resources = palette(p)
-    .map((d, i) => ({ d, i }))
+  // Commodities with 0 t are hidden: the palette is planned before the cells are filled.
+  const resources = foundCommodities(p)
     .sort((a, b) => b.d.tier - a.d.tier || a.i - b.i)
-    .map(({ d, i }) => row(`<span class="v-dot" style="background:${hex(d.color)}"></span>${esc(d.name)} <span class="v-muted">(${TIER_NAMES[d.tier].toLowerCase()})</span>`, formatTonnes(s.oreTonnes[i] ?? 0)))
-    .join('');
+    .map(({ d, tonnes }) => row(`<span class="v-dot" style="background:${hex(d.color)}"></span>${esc(d.name)} <span class="v-muted">(${TIER_NAMES[d.tier].toLowerCase()})</span>`, formatTonnes(tonnes)))
+    .join('') || '<div class="v-muted">None found</div>';
+  const systems = depositSystems(p)
+    .map((k) => row(
+      esc(k.name),
+      `${k.count} · ${k.ores
+        .filter((id) => foundCommodities(p).some((f) => f.d.id === id))
+        .map((id) => `<span class="v-dot" style="background:${hex(resource(id).color)};margin:0 2px" title="${esc(resource(id).name)}"></span>`).join('')}`,
+    ))
+    .join('') || '<div class="v-muted">None</div>';
   const layers = g.stack.map((l) => row(esc(material(l.material).name), `${l.thickness.toFixed(0)} m`)).join('') + row(esc(material(g.basement).name), 'below');
   const water = { none: 'no water history', ancient: 'ancient water', frozen: 'frozen water' }[gp.water];
   const areas = p.meta.landingAreas
@@ -222,6 +241,7 @@ function renderInspector(): void {
       <div><small>Rock heat</small><b>${gp.surfaceTemp.toFixed(0)} °C, +${gp.heatGradient.toFixed(1)} per 100 m</b></div>
     </div>
     <div><div class="v-label" style="margin-bottom:4px">Resources</div>${resources}</div>
+    <div><div class="v-label" style="margin-bottom:4px">Deposit systems</div>${systems}</div>
     <div><div class="v-label" style="margin-bottom:4px">Geology</div>
       <div class="v-muted" style="margin-bottom:4px">${gp.age.toFixed(1)} billion years · ${water} · ${faultCount(g.faults)} faults (${g.faults.length} segments) · ${g.intrusions.length} intrusions · ${g.craters.length} buried craters</div>
       ${layers}</div>
@@ -238,9 +258,9 @@ function renderInspector(): void {
 }
 
 function drillLog(p: PlanetData, x: number, z: number): string {
-  const log = geoReady ? columnLog(p.volume, p.heights, x, z, palette(p)) : [];
+  const log = geoReady ? columnLog(p.meta.geology, p.volume, p.heights, x, z, palette(p)) : [];
   const logHtml = log
-    .map((e) => `<div><span class="v-muted">${e.top}–${e.bottom} m</span><span>${esc(e.rock)}${e.ore ? ` · <b>${esc(e.ore)}</b>` : ''}</span></div>`)
+    .map((e) => `<div><span class="v-muted">${e.top}–${e.bottom} m</span><span>${esc(e.rock)}${e.ore ? ` · <b>${esc(e.ore)}</b>${e.system ? ` · <span class="v-muted">${esc(e.system)}</span>` : ''}` : ''}</span></div>`)
     .join('');
   return `<div class="v-label" style="margin-top:6px">Drill log</div>
       <div class="v-log">${logHtml || '<span class="v-muted">Still unpacking…</span>'}</div>`;
@@ -373,7 +393,13 @@ function open3d(): void {
   $('panel-3d').hidden = false;
   $('title-3d').textContent = `Flying over ${p.meta.id} · started at ${pt.x.toFixed(0)}, ${pt.z.toFixed(0)}`;
   const ore = geoReady ? collectOreCells(p.volume, pt.x, pt.z, 300) : [];
-  view3d.open(p, pt.x, pt.z, $<HTMLInputElement>('xray').checked, ore, palette(p));
+  const g = p.meta.geology;
+  const describe = (x: number, y: number, z: number): string | null => {
+    const d = describeCell(g, p.volume, p.heights, palette(p), x, y, z);
+    const st = d?.story;
+    return st?.system ? `${st.system}${st.zone ? `, ${st.zone}` : ''}` : null;
+  };
+  view3d.open(p, pt.x, pt.z, $<HTMLInputElement>('xray').checked, ore, palette(p), describe);
 }
 
 // ---------- generate and drop ----------

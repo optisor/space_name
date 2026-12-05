@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { GRANITE, LEUCOGRANITE, GABBRO } from '../../src/geology/materials';
+import { HOST_HINTS, cellStory, compass, coreBearing } from '../../src/geology/hints';
+import { systemModule } from '../../src/geology/systems';
+import { cells, withGeo, world } from './systemHelpers';
+
+describe('host rock hints', () => {
+  it('teach the real rules, including that plain granite is mostly barren', () => {
+    expect(HOST_HINTS[GRANITE]).toMatch(/mostly barren/i);
+    expect(HOST_HINTS[LEUCOGRANITE]).toMatch(/tin/i);
+    expect(HOST_HINTS[GABBRO]).toMatch(/nickel/i);
+  });
+  it('say where iron really comes from, and that pale granite is S-type', () => {
+    expect(HOST_HINTS[GRANITE]).toMatch(/banded iron/i);
+    expect(HOST_HINTS[LEUCOGRANITE]).toMatch(/S-type/);
+  });
+  it('name compass directions with north at −z', () => {
+    expect(compass(0, -10)).toBe('north');
+    expect(compass(10, 0)).toBe('east');
+    expect(compass(10, 10)).toBe('south-east');
+  });
+});
+/** Compass bearing from (x, z) to (tx, tz), degrees, 0 north, 90 east (+x east, −z north). */
+const trueBearing = (x: number, z: number, tx: number, tz: number) => ((Math.atan2(tx - x, -(tz - z)) * 180) / Math.PI + 360) % 360;
+const angleDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
+
+describe('cellStory in a porphyry halo', () => {
+  const type = withGeo('giant', { age: [2, 2], volcanism: [0.9, 0.9], water: ['ancient'] });
+  let found: ReturnType<typeof find> = null;
+  function find() {
+    for (let seed = 1; seed <= 30; seed++) {
+      const { g, heights } = world('giant', seed, type, 4096, 16, 600);
+      const d = g.deposits.find((k) => k.kind === 'porphyry');
+      if (!d) continue;
+      for (const { info, x, y, z } of cells(g, heights, 4, (px, pz) => Math.hypot(px - d.x, pz - d.z) < d.reach))
+        if (info.deposit === d.id && info.zone === 3) return { g, d, info: { ...info }, x, y, z };
+    }
+    return null;
+  }
+
+  it('names the system, zone and a direction to the stock within 10 degrees', () => {
+    found = find();
+    expect(found).not.toBeNull();
+    const { g, d, info, x, y, z } = found!;
+    const story = cellStory(g, info, x, y, z);
+    expect(story.system).toBe('Porphyry copper');
+    expect(story.zone).toBe('phyllic (pyrite) halo');
+    expect(story.meaning).toMatch(/pyrite/);
+    expect(story.pathfinders).toBe(`Pathfinders: ${systemModule('porphyry').pathfinders}`);
+    expect(story.direction).toMatch(/bearing \d+°/);
+    const core = systemModule('porphyry').core!(d, g, x, y, z)!;
+    const want = trueBearing(x, z, core[0], core[2]);
+    expect(angleDiff(coreBearing(g, d, x, y, z)!, want)).toBeLessThan(10);
+    const shown = Number(/bearing (\d+)°/.exec(story.direction!)![1]);
+    expect(angleDiff(shown, want)).toBeLessThan(10);
+    expect(story.host).not.toBeNull();
+  });
+}, 120_000);

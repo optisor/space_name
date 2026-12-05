@@ -27,7 +27,7 @@ export interface FlyStatus {
   above: number;
   speed: number;
   underground: boolean;
-  target: { name: string; tier: string; grade: number; depth: number; dist: number } | null;
+  target: { name: string; tier: string; grade: number; depth: number; dist: number; system: string | null } | null;
 }
 
 interface Chunk {
@@ -89,6 +89,9 @@ export class View3D {
   private rockBudget = 2;
   private ore: THREE.InstancedMesh | null = null;
   private oreCells: OreCell[] = [];
+  private describe: ((x: number, y: number, z: number) => string | null) | null = null;
+  /** The deposit system of ore cells already aimed at, by index in oreCells. */
+  private systemCache = new Map<number, string | null>();
   private orePalette: OrePalette = [];
   private lamp = new THREE.PointLight(0xfff2dd, 0, 60, 1.2);
   private plain: THREE.Mesh | null = null;
@@ -107,8 +110,10 @@ export class View3D {
 
   constructor(private host: HTMLElement) {}
 
-  open(p: PlanetData, cx: number, cz: number, ghost: boolean, ore: OreCell[], palette: OrePalette): void {
+  open(p: PlanetData, cx: number, cz: number, ghost: boolean, ore: OreCell[], palette: OrePalette, describe?: (x: number, y: number, z: number) => string | null): void {
     this.close();
+    this.describe = describe ?? null;
+    this.systemCache.clear();
     this.planet = p;
     this.ghost = ghost;
     const type = typeOf(p);
@@ -581,6 +586,15 @@ export class View3D {
     }
   }
 
+  private systemOf(i: number): string | null {
+    if (!this.describe) return null;
+    if (!this.systemCache.has(i)) {
+      const o = this.oreCells[i];
+      this.systemCache.set(i, this.describe(o.x, o.y, o.z));
+    }
+    return this.systemCache.get(i)!;
+  }
+
   private status(speed: number): FlyStatus {
     const p = this.planet!;
     const cam = this.camera.position;
@@ -596,6 +610,7 @@ export class View3D {
           grade: o.grade,
           depth: p.heights.height(o.x, o.z) - o.y,
           dist: Math.hypot(o.x - cam.x, o.y - cam.y, o.z - cam.z),
+          system: this.systemOf(i),
         };
       }
     }

@@ -1,4 +1,5 @@
 import { PLANET_TYPES, type PlanetType } from '../data/planetTypes';
+import { systemModule } from '../geology/systems';
 import { resource, type ResourceDef } from '../data/resources';
 import type { PlanetData } from '../planetgen/generate';
 import type { LandingArea } from '../planetgen/landing';
@@ -67,4 +68,33 @@ export function aimedPoint(
     }
   });
   return best;
+}
+
+/**
+ * The commodities the planet really holds: those with tonnes above 0. The palette is planned before the cells are
+ * filled, so it can list a commodity that no cell ended up with; every list of tonnes hides those.
+ */
+export function foundCommodities(p: PlanetData): { d: ResourceDef; i: number; tonnes: number }[] {
+  return commoditiesOf(p)
+    .map((d, i) => ({ d, i, tonnes: p.meta.stats.oreTonnes[i] ?? 0 }))
+    .filter((c) => c.tonnes > 0);
+}
+
+/** Names of the deposit systems that list a commodity, in age order, each once. */
+export function systemsHolding(p: PlanetData, id: string): string[] {
+  const names = new Set<string>();
+  for (const d of p.meta.geology.deposits) if ((d.ores as string[]).includes(id)) names.add(systemModule(d.kind).name);
+  return [...names];
+}
+
+/** The planet's deposit systems: each kind's name, count and commodities, in age order. */
+export function depositSystems(p: PlanetData): { kind: string; name: string; count: number; ores: string[] }[] {
+  const out = new Map<string, { kind: string; name: string; count: number; ores: string[] }>();
+  for (const d of p.meta.geology.deposits) {
+    const e = out.get(d.kind) ?? { kind: d.kind, name: systemModule(d.kind).name, count: 0, ores: [] };
+    e.count++;
+    for (const o of d.ores) if (!e.ores.includes(o)) e.ores.push(o);
+    out.set(d.kind, e);
+  }
+  return [...out.values()];
 }

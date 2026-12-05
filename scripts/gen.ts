@@ -18,7 +18,7 @@ import { NodeFileStore } from '../src/store/nodeFileStore';
 import { formatTonnes, formatVolume } from '../src/core/format';
 import { material } from '../src/geology/materials';
 import { faultCount } from '../src/geology/structure';
-import { commoditiesOf, tierTonnes } from '../src/viewer/model';
+import { commoditiesOf, depositSystems, tierTonnes } from '../src/viewer/model';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -109,8 +109,11 @@ for (let n = 0; n < count; n++) {
   let scree = 0;
   if (made.talus) for (let j = 0; j < made.talus.length; j++) if (made.talus[j] >= 0.5) scree++;
   console.log(`  surface detail: ${fresh} fresh craters, talus on ${((scree * m.spacing ** 2) / 1e4).toFixed(1)} ha`);
+  const systems = depositSystems(planet).map((k) => (g.deposits.some((d) => d.kind === k.kind && d.reach > 0) ? `${k.kind} ×${k.count}` : k.kind));
+  console.log(`  systems: ${systems.length ? systems.join(', ') : 'none'}`);
   const ore = palette
     .map((d, i) => ({ d, i }))
+    .filter(({ i }) => (st.oreTonnes[i] ?? 0) > 0)
     .sort((a, b) => b.d.tier - a.d.tier || a.i - b.i)
     .map(({ d, i }) => `${formatTonnes(st.oreTonnes[i] ?? 0)} ${d.name.toLowerCase()}${d.tier === 2 ? ' (rare)' : ''}`);
   console.log(`  ore: ${ore.length ? ore.join(', ') : 'none'} · deepest ${st.deepestOre.toFixed(0)} m`);
