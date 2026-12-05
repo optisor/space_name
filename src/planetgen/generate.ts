@@ -11,7 +11,7 @@ import { TALUS_DEFAULTS, addTalus, trimTalus } from './talus';
 import { generateHeights, type GridOptions } from './terrain';
 
 /** Bump when generation output changes for the same seed. */
-export const GENERATOR_VERSION = 6;
+export const GENERATOR_VERSION = 7;
 
 export interface PlanetStats extends VolumeStats {
   minHeight: number;

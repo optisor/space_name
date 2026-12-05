@@ -343,7 +343,7 @@ Generation keeps its order. Geology now does more:
 6. Landing areas.
 7. Volume. Each column finds its fault segments, dikes and deposits once; each cell runs them.
 
-- `GENERATOR_VERSION` goes from 5 to 6.
+- `GENERATOR_VERSION` goes from 5 to 6, and to 7 with the final review fixes.
 - `FORMAT_VERSION` goes from 3 to 4. The byte layout does not change, but the ore byte and the metadata now mean something different, and a version 3 blob read as version 4 would show nonsense ore. Older blobs are refused with the existing message to generate them again.
 - The five development planets are generated again with the same seeds: `moon-1001`, `storm-1002`, `asteroid-1003`, `giant-1004` and `ice-1005`.
 
@@ -448,5 +448,5 @@ The user was away and authorised the project to go ahead. These decisions were m
 | Crystal spires anchor on exotic ore in bedrock and carry that exotic | They are a fantasy landform; exotics are the fantasy part of the resources |
 | Kimberlite indicator minerals are a hint, not stored ore | Cheap, honest, and teaches the real prospecting method |
 | Directions in hints come from the deposit's centre | Always true, cheap to compute |
-| Generator version 6; development planets regenerated with seeds 1001 to 1005 | Output changes for the same seed; same seeds keep comparisons easy |
+| Generator version 6 (7 after the final review fixes); development planets regenerated with seeds 1001 to 1005 | Output changes for the same seed; same seeds keep comparisons easy |
 | Time budget of 1.5 times project 2's measured generation | The bound the project brief set |
