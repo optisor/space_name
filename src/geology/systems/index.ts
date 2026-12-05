@@ -2,8 +2,10 @@ import { mulberry32 } from '../../core/random';
 import type { CommodityId } from '../../data/resources';
 import { ORE_SLOTS } from '../materials';
 import { paletteOf, type GeologyMeta } from '../model';
+import { bodySystems } from './bodies';
 import { magmaticSystems } from './magmatic';
 import { strataSystems } from './strata';
+import { veinSystems } from './veins';
 import type { Deposit, DepositDraft, PlanContext, SystemKind, SystemModule } from './types';
 
 export type { Deposit, DepositDraft, SystemKind, SystemModule, Zone } from './types';
@@ -24,7 +26,7 @@ const MODULES = new Map<SystemKind, SystemModule>();
 export function registerSystem(m: SystemModule): void {
   MODULES.set(m.kind, m);
 }
-for (const m of [...strataSystems, ...magmaticSystems]) registerSystem(m);
+for (const m of [...strataSystems, ...magmaticSystems, ...veinSystems, ...bodySystems]) registerSystem(m);
 
 export function systemModule(kind: SystemKind): SystemModule {
   const m = MODULES.get(kind);
