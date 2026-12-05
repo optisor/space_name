@@ -37,10 +37,10 @@ The user's guess was: "if you find granite rock you probably have iron somewhere
 | Pale, mica-rich granite (S-type, made by melting old sediments) | Tin and tungsten in its top and in veins in the rock above it; lithium pegmatites around it; uranium where faults cut it | These metals stay in the last melt and the fluids it gives off, which collect at the top of the body |
 | Granodiorite porphyry in a volcanic arc | Copper, molybdenum and gold, in zoned shells around the stock | Arc magmas carry copper and sulfur; the stock's fluids break the rock and deposit sulfides |
 | Any intrusion touching limestone | Skarn: iron if the intrusion is gabbro or diorite, copper if porphyry, tungsten or tin if pale granite | Limestone reacts with the hot fluid and traps metal at the contact |
-| Gabbro or peridotite (dark, iron and magnesium rich) | Nickel, copper and platinum metals at the base of the body; chromite seams | Sulfide liquid is dense and sinks to the floor of the magma body |
+| Gabbro or peridotite (dark, iron and magnesium rich) | Nickel, copper and platinum metals at the base of the body; chromite seams; magnetite layers in the upper gabbro | Sulfide liquid is dense and sinks to the floor of the magma body |
 | Banded red and grey rock in an old sea floor sequence | Iron (banded iron formation) | Iron dissolved in an early ocean without oxygen, then settled out |
 
-Iron comes from four places: skarn where gabbro or diorite meets limestone, banded iron formation, magnetite layers in gabbro, and laterite. Granite is the source of tin, tungsten, lithium and uranium, not iron. Nickel, chromium and platinum come only from dark mafic and ultramafic rock.
+Iron comes from five places: skarn where gabbro or diorite meets limestone, banded iron formation, magnetite layers in the upper part of a gabbro body, the iron ferricrete top of laterite, and, on airless moons, metal grains in the soil. Granite is the source of tin, tungsten, lithium and uranium, not iron. Nickel, chromium and platinum come only from dark mafic and ultramafic rock.
 
 The game teaches this. The inspector names every host rock's meaning (section 10), so a player who finds pale granite learns to look for tin, and one who finds plain granite learns it is usually barren.
 
@@ -140,7 +140,7 @@ How deep a planet has been worn down decides which part of a system the 500 m wi
 
 - The erosion level follows the planet's age: ageFrac = clamp((age − 1) / 3, 0, 1).
 - An arc stock's top sits 600 − 540 × ageFrac metres below the lowest surface.
-- On a young world the window cuts the bleached halo above a porphyry, with ore 300 to 500 m down: a reason to mine deep. On an old world the copper core is near the surface, often under a gossan.
+- On a young world the window cuts the bleached halo above a porphyry, with ore about 100 to 300 m down (section 6.4): a reason to mine deep. On an old world the copper core is near the surface, often under a gossan.
 - Epithermal veins survive only on young worlds (age 2.5 or less). Orogenic gold appears only on old ones (age 2 or more), where deep levels have been exhumed.
 
 ### 6.3 The systems
@@ -150,12 +150,12 @@ How deep a planet has been worn down decides which part of a system the 500 m wi
 | **Porphyry Cu-Mo-Au** | Arc stock; stockwork in and around its top | each arc pluton | Copper in the potassic shell; molybdenum in a shell just outside; gold in the inner core; supergene copper blanket under a gossan where there was water | Potassic (pink), phyllic (bleached), propylitic (green); gossan above the water table |
 | **Skarn** | Any pluton against limestone | a pluton, and limestone in the stack | Iron (mafic), copper (arc), tungsten or tin (S-type), in garnet skarn at the contact, less in pyroxene skarn beyond | Skarn (garnet-pyroxene), then altered rock (marble front) |
 | **Tin-tungsten granite** | S-type pluton cupola | each S-type pluton | Tin in greisen at the top; tungsten and tin in sheeted veins in the roof; lithium in pegmatite dikes; uranium where faults cross near the pluton | Bleached greisen in the cupola |
-| **Magmatic Ni-Cu-PGE** | Mafic pluton; sulfide liquid sinks | each mafic pluton | Nickel in pools on the floor; platinum metals in veins in the floor rock below; chromium in a seam in the peridotite | The host rocks themselves: peridotite and gabbro |
+| **Magmatic Ni-Cu-PGE** | Mafic pluton; sulfide liquid sinks | each mafic pluton | Nickel in pools on the floor, always one at the floor's centre (the dense sulfide runs to the lowest part); platinum metals in veins in the floor rock below; chromium in a seam in the peridotite; iron in one or two magnetite layers in the gabbro's upper half | The host rocks themselves: peridotite and gabbro |
 | **Orogenic gold** | Fluids from deep crust; second-order faults beside a first-order fault | rocky, tectonics ≥ 0.4, age ≥ 2, a first-order fault | Gold in quartz veins along up to 4 second-order segments within 1.5 km of it, rich in plunging shoots | Sericite-carbonate (bleached), gossan near the surface where there was water |
 | **Epithermal Au-Ag** | Shallow volcanic heat; extensional faults | rocky, volcanism ≥ 0.4, age ≤ 2.5 | Gold in a flat band at the old boiling level; silver below it; native sulfur in the bleached cap near the surface | Clay alteration (bleached), widening upwards |
 | **Banded iron formation** | An early ocean without oxygen | ancient water, age ≥ 2.5, shale or siltstone in the lower half of the stack | Iron through the whole layer (low grade), rich within 200 m of the surface near faults and fold hinges | The rock itself: banded red and grey |
 | **Evaporite** | Evaporating sea | salt in the stack | Potash in the top quarter of each salt layer, except dissolved patches; ion salt in salt within 20 m of the surface on dry worlds | Potash salt (orange-pink) |
-| **Laterite** | Deep weathering under an ancient wet climate | ancient water, rocky | Aluminium (bauxite) over most rocks; nickel over peridotite | Laterite (brick red), cropping out as a crust |
+| **Laterite** | Deep weathering under an ancient wet climate | ancient water, rocky | Aluminium (bauxite) over most rocks, under a patchy iron ferricrete top; nickel over peridotite | Laterite (brick red), cropping out as a crust |
 | **Placer** | Old river channels | ancient water | Gold if the planet has a gold lode system; otherwise tin if it has a tin granite; otherwise titanium and rare earths from heavy minerals. Richest in the bottom cell, on bedrock | none |
 | **Redox front** | Groundwater carrying uranium into sandstone | ancient water, rocky, sandstone in the stack | Uranium in a sinuous roll front; storm pearls (hematite concretions) on its oxidised side | none |
 | **Impact melt sheet** | Melt pooled in an old basin | rocky, no water, impacts ≥ 0.6, age ≥ 3 | Nickel (impactor metal and sulfide) in pools at the sheet's base; platinum metals in veins below; moon glass in its chilled top. As in real melt sheets (Sudbury), the nickel pools and the platinum veins sit only under footwall embayments in the sheet's base, not under the whole sheet | The melt rock itself |
@@ -216,7 +216,7 @@ Grades stay 1 to 15 in game units. The inspector shows an approximate real grade
 
 | Id | Name | Value class | Grade 1 to 15 means | Systems |
 |---|---|---|---|---|
-| iron | Iron (Fe) | common | 20 to 65% Fe | skarn, banded iron formation, lunar regolith |
+| iron | Iron (Fe) | common | 20 to 65% Fe | skarn, banded iron formation, Ni-Cu-PGE (magnetite layers), laterite (ferricrete), lunar regolith |
 | aluminium | Aluminium (bauxite) | common | 25 to 60% Al₂O₃ | laterite |
 | potash | Potash (K) | common | 8 to 35% K₂O | evaporite |
 | sulfur | Sulfur (S) | common | 5 to 60% S | epithermal |

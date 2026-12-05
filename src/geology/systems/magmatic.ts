@@ -5,7 +5,7 @@ import type { GeologyMeta } from '../model';
 import type { HeightField } from '../../planetgen/heightField';
 import { columnBoundaries } from '../stack';
 import { foldAt } from '../structure';
-import { ALTERED, GOSSAN, LEUCOGRANITE, LIMESTONE, PERIDOTITE, PHYLLIC, POTASSIC, PROPYLITIC, SKARN } from '../materials';
+import { ALTERED, GABBRO, GOSSAN, LEUCOGRANITE, LIMESTONE, PERIDOTITE, PHYLLIC, POTASSIC, PROPYLITIC, SKARN } from '../materials';
 import { CARBONATE, NO_HALO, isRock, putHalo, putOre, seedFrom } from './helpers';
 import type { Deposit, DepositDraft, SystemModule } from './types';
 
@@ -289,18 +289,20 @@ export const greisen: SystemModule = {
 
 // ---------------------------------------------------------------- magmatic Ni-Cu-PGE
 
-const NICU_ORES: CommodityId[] = ['nickel', 'pgm', 'chromium'];
+// Iron last, so its palette slot is the deposit's last cost.
+const NICU_ORES: CommodityId[] = ['nickel', 'pgm', 'chromium', 'iron'];
 
 export const nicu: SystemModule = {
   kind: 'nicu', name: 'Magmatic nickel-copper-platinum',
-  signs: 'Sulfide liquid that sank through a dark mafic magma and pooled on its floor, with platinum metals and a chromite seam.',
-  pathfinders: 'nickel, copper, cobalt, sulfur; chromium and platinum metals in the peridotite',
+  signs: 'Sulfide liquid that sank through a dark mafic magma and pooled on its floor, with platinum metals, a chromite seam and magnetite layers.',
+  pathfinders: 'nickel, copper, cobalt, sulfur; chromium and platinum metals in the peridotite; vanadium with the magnetite',
   zones: [
     { name: 'massive sulfide pool', meaning: 'The richest nickel, on the very floor of the pluton in its embayments: you are at the bottom.' },
     { name: 'net-textured sulfide', meaning: 'Rich nickel just above the floor: the massive pool is a few metres down.' },
     { name: 'disseminated sulfide', meaning: 'Lean nickel in the lowest 30 m of the pluton: dig down to the floor.' },
     { name: 'platinum veins', meaning: 'Platinum metals in veins in the rock below the pluton: the nickel pool is just above.' },
     { name: 'chromitite seam', meaning: 'A thin black seam of chromite in the peridotite: follow it sideways; it keeps one level.' },
+    { name: 'magnetite layer', meaning: 'A dark layer of magnetite (iron ore) in the upper gabbro: follow it sideways; it keeps one level, and the nickel is far below at the floor.' },
   ],
   plan({ g, rand }) {
     const out: DepositDraft[] = [];
@@ -323,6 +325,9 @@ export const nicu: SystemModule = {
     s[2] = fbm2(c.x / 150, c.z / 150, d.seed, 3) + 0.25 * (1 - s[0] / 0.64);
     // The seam's level here.
     s[3] = it.y - 0.6 * it.ry + 6 * (valueNoise2(c.x / 80, c.z / 80, d.seed + 7) - 0.5);
+    // The magnetite layers' levels in the gabbro's upper half: one or two, each warped by up to ±6 m.
+    s[4] = it.y + 0.3 * it.ry + 12 * (valueNoise2(c.x / 90, c.z / 90, d.seed + 11) - 0.5);
+    s[5] = d.seed % 2 ? it.y + 0.55 * it.ry + 12 * (valueNoise2(c.x / 90, c.z / 90, d.seed + 12) - 0.5) : -1e9;
     // Nothing below the platinum veins, 60 m under the floor.
     return c.surface - (s[1] - 60);
   },
@@ -339,6 +344,10 @@ export const nicu: SystemModule = {
       // The seam is at most 2 m either side of its level, and pinches and swells.
       if (out.material === PERIDOTITE && Math.abs(y - s[3]) < 2 * (0.5 + 0.5 * valueNoise2(c.x / 40, c.z / 40, d.seed + 8))) {
         putOre(out, d, 2, 8 + 5 * valueNoise3(c.x / 15, y / 15, c.z / 15, d.seed), 5);
+      }
+      // Magnetite layers: at most 3 m either side of their level, pinching and swelling.
+      if (out.material === GABBRO && Math.min(Math.abs(y - s[4]), Math.abs(y - s[5])) < 3 * (0.5 + 0.5 * valueNoise2(c.x / 45, c.z / 45, d.seed + 13))) {
+        putOre(out, d, 3, 5 + 5 * valueNoise3(c.x / 15, y / 15, c.z / 15, d.seed + 14), 6);
       }
     } else if (h > -60 && h < 0 && s[2] > 0.5 && Math.abs(valueNoise3(c.x / 25, y / 25, c.z / 25, d.seed + 3) - 0.5) < 0.03) {
       putOre(out, d, 1, 6 + 8 * valueNoise3(c.x / 15, y / 15, c.z / 15, d.seed), 4);

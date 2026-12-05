@@ -3,7 +3,7 @@ import type { PlanetType } from '../../src/data/planetTypes';
 import type { CommodityId } from '../../src/data/resources';
 import { ageFrac, type Pluton } from '../../src/geology/intrusions';
 import {
-  ALTERED, GOSSAN, LIMESTONE, PERIDOTITE, PHYLLIC, POTASSIC, PROPYLITIC, SKARN, material, oreGrade, oreSlot,
+  ALTERED, GABBRO, GOSSAN, LIMESTONE, PERIDOTITE, PHYLLIC, POTASSIC, PROPYLITIC, SKARN, material, oreGrade, oreSlot,
 } from '../../src/geology/materials';
 import type { GeologyMeta } from '../../src/geology/model';
 import type { Deposit } from '../../src/geology/systems';
@@ -306,29 +306,54 @@ describe('magmatic nickel', () => {
   });
 });
 
-describe('magmatic nickel on every pluton', () => {
-  it('writes nickel and platinum on every planned nicu, however small its pluton (dense sulfide pools at the floor centre)', () => {
-    const empty: string[] = [];
-    let planned = 0;
-    for (const [id, last] of [['storm', 30], ['moon', 16]] as const) {
-      for (let seed = 1; seed <= last; seed++) {
-        // The production map size, so the plutons are the ones the game builds (storm seed 8: 72 × 196 m).
-        const { g, heights } = world(id, seed, undefined, 4000, 8, 500);
-        for (const d of g.deposits.filter((k) => k.kind === 'nicu')) {
-          planned++;
-          const ni = slot(g, 'nickel'), pt = slot(g, 'pgm');
-          let nickel = 0, pgm = 0;
-          for (const { info } of cells(g, heights, 2, near(d, d.reach))) {
-            if (info.deposit !== d.id || !info.ore) continue;
-            if (oreSlot(info.ore) === ni) nickel++;
-            else if (oreSlot(info.ore) === pt) pgm++;
+interface NicuCount { where: string; nickel: number; pgm: number; iron: number; ironOutsideGabbro: number; gabbro: number }
+let nicuCounts: NicuCount[] | null = null;
+/** Every nicu on storm seeds 1 to 30 and moon seeds 1 to 16, on the production map size, every 2nd column. */
+function nicuSurvey(): NicuCount[] {
+  if (nicuCounts) return nicuCounts;
+  nicuCounts = [];
+  for (const [id, last] of [['storm', 30], ['moon', 16]] as const) {
+    for (let seed = 1; seed <= last; seed++) {
+      // The production map size, so the plutons are the ones the game builds (storm seed 8: 72 × 196 m).
+      const { g, heights } = world(id, seed, undefined, 4000, 8, 500);
+      for (const d of g.deposits.filter((k) => k.kind === 'nicu')) {
+        const ni = slot(g, 'nickel'), pt = slot(g, 'pgm'), fe = slot(g, 'iron');
+        const n: NicuCount = { where: `${id} seed ${seed}`, nickel: 0, pgm: 0, iron: 0, ironOutsideGabbro: 0, gabbro: 0 };
+        const it = g.intrusions[d.host] as Pluton;
+        for (const { info, x, y, z } of cells(g, heights, 2, near(d, d.reach))) {
+          // Gabbro at the first magnetite layer's level (0.2 to 0.4 of the half-height above the centre), inside the
+          // floor's inner 0.8 of the radius. On moons an old melt sheet can have replaced the gabbro there.
+          const inner = ((x - it.x) / it.rx) ** 2 + ((z - it.z) / it.rz) ** 2 < 0.64;
+          const level = (y - it.y) / it.ry;
+          if (info.material === GABBRO && info.intrusion === d.host && inner && level > 0.2 && level < 0.4) n.gabbro++;
+          if (info.deposit !== d.id || !info.ore) continue;
+          const k = oreSlot(info.ore);
+          if (k === ni) n.nickel++;
+          else if (k === pt) n.pgm++;
+          else if (k === fe) {
+            n.iron++;
+            if (info.material !== GABBRO || info.zone !== 6) n.ironOutsideGabbro++;
           }
-          if (!nickel || !pgm) empty.push(`${id} seed ${seed}: ${nickel} nickel, ${pgm} platinum cells`);
         }
+        nicuCounts.push(n);
       }
     }
-    console.info(`nickel on every pluton: ${planned} nicu deposits on storm seeds 1 to 30 and moon seeds 1 to 16`);
-    expect(planned).toBeGreaterThan(10);
-    expect(empty).toEqual([]);
+  }
+  return nicuCounts;
+}
+
+describe('magmatic nickel on every pluton', () => {
+  it('writes nickel and platinum on every planned nicu, however small its pluton (dense sulfide pools at the floor centre)', () => {
+    const list = nicuSurvey();
+    console.info(`nickel on every pluton: ${list.length} nicu deposits on storm seeds 1 to 30 and moon seeds 1 to 16`);
+    expect(list.length).toBeGreaterThan(10);
+    expect(list.filter((n) => !n.nickel || !n.pgm).map((n) => `${n.where}: ${n.nickel} nickel, ${n.pgm} platinum cells`)).toEqual([]);
+  }, 120_000);
+
+  it('writes iron in magnetite layers in the upper gabbro of every nicu that has gabbro at the layer level, and nowhere else', () => {
+    const list = nicuSurvey();
+    expect(list.filter((n) => n.gabbro > 0 && !n.iron).map((n) => `${n.where}: no iron, with ${n.gabbro} gabbro cells at the layer level`)).toEqual([]);
+    expect(list.filter((n) => n.ironOutsideGabbro).map((n) => `${n.where}: ${n.ironOutsideGabbro} iron cells outside the gabbro layers`)).toEqual([]);
+    expect(list.some((n) => n.iron > 0)).toBe(true);
   }, 120_000);
 });

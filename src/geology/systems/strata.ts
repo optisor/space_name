@@ -162,16 +162,17 @@ const PARENTS: ReadonlySet<number> = new Set([BASALT, GRANITE, SHALE, SILTSTONE,
 
 export const laterite: SystemModule = {
   kind: 'laterite', name: 'Laterite',
-  signs: 'Rock rotted in place under an ancient hot, wet climate, leaving a brick-red crust of aluminium and iron oxides.',
+  signs: 'Rock rotted in place under an ancient hot, wet climate, leaving a brick-red crust of aluminium and iron oxides, hardened to iron ferricrete at the top.',
   pathfinders: 'aluminium, iron; nickel and cobalt over ultramafic rock',
   zones: [
-    { name: 'bauxite laterite', meaning: 'Aluminium ore is richest in the middle of the red crust, on flat ground: it thins and vanishes on slopes.' },
+    { name: 'bauxite laterite', meaning: 'Aluminium ore is richest in the middle of the red crust, under a patchy iron ferricrete top, on flat ground: it thins and vanishes on slopes.' },
     { name: 'nickel laterite', meaning: 'Nickel laterite forms only over peridotite: the richest nickel is at the base of the crust.' },
   ],
   plan({ g, rand }) {
     const p = g.params;
     if (p.water !== 'ancient' || p.composition !== 'rocky') return [];
-    const ores: CommodityId[] = g.intrusions.some((it) => it.kind === 'pluton' && it.suite === 'mafic') ? ['aluminium', 'nickel'] : ['aluminium'];
+    // Iron (the ferricrete top) last, so its palette slot is the deposit's last cost.
+    const ores: CommodityId[] = g.intrusions.some((it) => it.kind === 'pluton' && it.suite === 'mafic') ? ['aluminium', 'nickel', 'iron'] : ['aluminium', 'iron'];
     return [{ kind: 'laterite', x: 0, z: 0, reach: 0, host: -1, y: 0, size: 0, seed: seedFrom(rand), ores, data: [] }];
   },
   column(d, _g, c, s) {
@@ -189,12 +190,14 @@ export const laterite: SystemModule = {
     const base = s[0] * (0.8 + 0.2 * valueNoise3(c.x / 15, y / 15, c.z / 15, d.seed + 2));
     if (out.depth >= c.regolith + base) return;
     const t = (out.depth - c.regolith) / base;
-    if (out.material === PERIDOTITE && d.ores.length > 1) {
+    if (out.material === PERIDOTITE && d.ores.includes('nickel')) {
       putHalo(out, d, LATERITE, 2);
-      putOre(out, d, 1, 6 + 8 * t, 2);
+      putOre(out, d, d.ores.indexOf('nickel'), 6 + 8 * t, 2);
     } else {
       putHalo(out, d, LATERITE, 1);
-      putOre(out, d, 0, 4 + 8 * Math.sin(Math.PI * t), 1);
+      // The top quarter is ferricrete: iron oxide hardened into a crust, in patches.
+      if (t < 0.25 && valueNoise3(c.x / 25, y / 25, c.z / 25, d.seed + 4) > 0.35) putOre(out, d, d.ores.indexOf('iron'), 5 + 5 * (1 - 4 * t), 1);
+      else putOre(out, d, 0, 4 + 8 * Math.sin(Math.PI * t), 1);
     }
   },
 };

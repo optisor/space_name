@@ -10,10 +10,10 @@ import { systemModule, type Deposit } from './systems';
 
 /** What each host or halo rock tells a prospector (real-geology.md, sections 3 and 10.1). */
 export const HOST_HINTS: Partial<Record<number, string>> = {
-  [GRANITE]: 'Plain granite or gneiss: mostly barren. Ore needs a system: an intrusion, a fault with fluids, or a special layer. Iron does not come from granite: look for banded iron formation, gabbro skarn, magnetite layers or laterite.',
+  [GRANITE]: 'Plain granite or gneiss: mostly barren. Ore needs a system: an intrusion, a fault with fluids, or a special layer. Iron does not come from granite: look for banded iron formation, skarn where gabbro meets limestone, magnetite layers high in gabbro, or the ferricrete top of laterite.',
   [LEUCOGRANITE]: 'Pale S-type granite: points to tin and tungsten in its top and roof veins, lithium in pegmatites around it, and uranium where faults cut it.',
   [INTRUSION]: 'Granodiorite porphyry: copper, molybdenum and gold in shells around its top. Follow green, then bleached, then pink rock towards the centre.',
-  [GABBRO]: 'Gabbro: nickel-copper sulfide at its base, platinum metals below it, magnetite layers inside it, and iron skarn where it touches limestone.',
+  [GABBRO]: 'Gabbro: nickel-copper sulfide at its base, platinum metals below it, magnetite (iron) layers in its upper part, and iron skarn where it touches limestone.',
   [PERIDOTITE]: 'Peridotite: nickel-copper sulfide at its base with platinum metals below, and thin chromite seams inside it.',
   [DOLERITE]: 'Dolerite: it fills a fracture. Mostly barren, but it marks a fracture system that fluids may have used.',
   [LIMESTONE]: 'Limestone: skarn where an intrusion touches it. Iron by gabbro, copper by a porphyry, tungsten by pale granite.',
@@ -33,7 +33,7 @@ export const HOST_HINTS: Partial<Record<number, string>> = {
   [PROPYLITIC]: 'Green altered rock: the outer halo of a porphyry. The stock and its ore lie towards the centre of the ring.',
   [GOSSAN]: 'An iron oxide cap left where water washed sulfides away: a sulfide body lies below.',
   [SKARN]: 'Skarn: limestone baked and replaced at an intrusion contact. The pluton is on the other side; garnet skarn is the richest.',
-  [LATERITE]: 'Laterite: a red tropical crust. Aluminium ore in its middle, nickel at its base over peridotite, thin on slopes.',
+  [LATERITE]: 'Laterite: a red tropical crust. Iron ferricrete in patches at its top, aluminium ore in its middle, nickel at its base over peridotite, thin on slopes.',
   [STAINED_ICE]: 'Salt-stained ice: brine seeped out of a fault here. The salt vein lies on the fault, a few metres in.',
   [VEIN_QUARTZ]: 'Vein quartz: a vein along a fault. It may carry gold; follow it along the fault and down its dip.',
 };
