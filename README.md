@@ -14,10 +14,10 @@ npm run build    # type-check and production build
 
 ## Planets
 
-Each planet is a 4 × 4 km world generated from a seed, with a 500 m deep underground of real geology. There are five planet types: calm moon, storm world, asteroid, heavy giant and ice moon. A planet is stored as one `.planet` blob of about 9 to 26 MB (a small header, then each part gzipped on its own, not the file as a whole), which holds:
+Each planet is a 4 × 4 km world generated from a seed, with a 500 m deep underground of real geology. There are five planet types: calm moon, storm world, asteroid, heavy giant and ice moon. A planet is stored as one `.planet` blob of about 9 to 43 MB (a small header, then each part gzipped on its own, not the file as a whole), which holds:
 
 - the height grid
-- the geology: layers, faults, intrusions, buried craters
+- the geology: layers, faults, intrusions, buried craters, deposit systems and the planet's commodities
 - the underground, as separately compressed tiles of 4 m cells (rock, ore, caves, gas, water)
 - the landing areas
 
@@ -43,6 +43,18 @@ Three kinds of detail follow the rules real surfaces obey ([docs/design/surface-
 
 `npm run gen` reports the number of fresh craters and the area of talus.
 
+### Real geology
+
+Ore comes from the same systems that make it on Earth, built from the planet's own rocks ([docs/design/real-geology.md](docs/design/real-geology.md)):
+
+- **Faults and dikes are never straight.** Each fault is a chain of curved segments that bend, overlap and hand off to each other across relay ramps; it dips, and its throw dies out towards its tips. Dikes and sills follow curved paths too, and plutons have lobed outlines.
+- **Deposit systems.** Each deposit is a whole system with its zones: a porphyry copper stock wrapped in potassic, bleached and green altered shells, with gold and molybdenum where they belong and a leached gossan cap over supergene copper; skarn where an intrusion meets limestone; tin and tungsten in pale granite; nickel, copper and platinum metals at the base of dark mafic bodies; orogenic gold veins along faults; epithermal gold and silver; kimberlite pipes with diamonds; banded iron, evaporite, laterite, placer and redox front deposits in sediments; lunar regolith, the KREEP layer and impact melt sheets on the moon; a metal body on the asteroid; clean ice, clathrate, brine bands and cryovolcanic dikes on the ice moon. The rules read the planet's age, tectonics, water and magmas, not its type name.
+- **Commodities.** 28 in all: 22 real ones, from iron, copper and gold to helium-3 and rare earths, and 6 exotics with their own geology (moon glass, storm pearl, ion salt, void crystal, core diamond, frost opal). A planet holds at most 15.
+- **Halos you can see.** Alteration around a deposit is rock in its own right (potassic, bleached, green altered, gossan, skarn, laterite, salt-stained ice). Where it reaches the surface the ground shows its colour, and it tints the regolith over it, so a porphyry's rings 1.5 to 3 km across can be found from above.
+- **What rock means.** The inspector explains each rock: plain granite is mostly barren, pale granite points to tin and tungsten, dark gabbro to nickel and platinum metals, banded iron rock to iron. It names the system and zone under the cursor, the direction to the ore, and the pathfinder elements a real geochemist would look for. Granite is not a sign of iron: iron comes from skarn at gabbro or diorite contacts, banded iron formation, magnetite layers in gabbro and laterite.
+
+`npm run gen` lists the deposit systems and the tonnes of each commodity.
+
 Generate planets from the command line:
 
 ```bash
@@ -54,7 +66,7 @@ npm run gen -- --count 5                   # five random planets
 
 `npm run gen` prints the geology (composition, age, layers, faults, intrusions, buried craters), the landforms and how much their heights were scaled, the ore tonnes per tier and the deepest ore, the volume of caves, gas and water, and the ore within 150 m of each landing area. A planet takes up to about half a minute to generate: the tiles are built in parallel on worker threads.
 
-Blobs made before this change (format version 1) no longer open and need generating again.
+Blobs made before format version 4 no longer open and need generating again.
 
 During development, blobs are written to `./planets/`, which is git-ignored. Later, a cloud blob store will replace that folder; the game and the viewer only see the `BlobStore` interface in `src/store/`.
 
@@ -66,7 +78,7 @@ The left column lists the blobs in `./planets`. To open a blob someone sent you,
 
 The viewer has four tabs:
 
-- **Map:** a top-down map. Its layers are height shading, landing areas, the richest ore below each 4 m column, bedrock geology (the first solid rock under the loose surface), slopes over 22°, landforms and player edits. The **Landforms** layer outlines each landform and labels it, coloured by kind: built, cut or raised. Click a landing area or any point to see a drill log of the rock layers and ore under it, with buttons for a 3D view and a section.
+- **Map:** a top-down map. Its layers are height shading, landing areas, the richest ore below each 4 m column, bedrock geology (the first solid rock under the loose surface), slopes over 22°, alteration halos, landforms and player edits. The **Landforms** layer outlines each landform and labels it, coloured by kind: built, cut or raised. Click a landing area or any point to see a drill log of the rock layers and ore under it, with buttons for a 3D view and a section.
 - **Section:** click two points on the map to cut a vertical slice through the ground between them, down to 500 m. Thin layers would be hard to see at true scale, so the vertical scale is stretched up to 4 times, and the bar shows the factor.
 - **Depth slice:** shows the ground at a fixed depth below the local surface. A slider sets the depth from 4 to 500 m.
 - **Table:** sortable tables of the ore and the landing areas.
