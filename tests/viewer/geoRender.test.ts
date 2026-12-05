@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { VolumeReader } from '../../src/geology/volume';
-import { GRANITE, PHYLLIC, AIR, GAS, FLAG_FRACTURED, REGOLITH, SANDSTONE, material, oreGrade, oreSlot, packOre } from '../../src/geology/materials';
+import { GRANITE, PHYLLIC, AIR, GAS, FLAG_FRACTURED, REGOLITH, SANDSTONE, TALUS, material, oreGrade, oreSlot, packOre } from '../../src/geology/materials';
 import { newColumn, prepareColumn } from '../../src/geology/column';
+import { systemModule } from '../../src/geology/systems';
 import type { PlanetData } from '../../src/planetgen/generate';
 import { generatePlanet } from '../../src/planetgen/generate';
 import type { Raster } from '../../src/viewer/mapRender';
@@ -156,6 +157,45 @@ describe('describeCell', () => {
     // No granite in this planet's top 50 m: the story of any rock still carries its own fields.
     const d = describeCell(geo, p.volume, p.heights, colors, 300, p.heights.height(300, 220) - 30, 220)!;
     expect(d.story).toHaveProperty('host');
+  });
+});
+
+describe('describeCell stories', () => {
+  it('tells the story of the stored cell: the system named is the deposit whose slot the stored ore uses', () => {
+    const geo = p.meta.geology;
+    const ore = collectOreCells(p.volume, 256, 256, 250);
+    expect(ore.length).toBeGreaterThan(0);
+    const wrong: string[] = [];
+    let n = 0;
+    for (let i = 0; i < ore.length; i += Math.max(1, Math.floor(ore.length / 300))) {
+      const o = ore[i];
+      // A point off the cell centre, as a cursor lands: the story must still be the stored cell's.
+      const x = o.x + 0.4 * g.cell, y = o.y - 0.4 * g.cell, z = o.z - 0.45 * g.cell;
+      const story = describeCell(geo, p.volume, p.heights, colors, x, y, z)!.story;
+      const names = geo.deposits.filter((d) => d.slots.includes(o.slot)).map((d) => systemModule(d.kind).name);
+      if (!story.system || !names.includes(story.system)) wrong.push(`(${o.x}, ${o.y}, ${o.z}) slot ${o.slot}: ${story.system} not in ${names.join(', ')}`);
+      n++;
+    }
+    expect(n).toBeGreaterThan(0);
+    expect(wrong.slice(0, 5)).toEqual([]);
+  });
+
+  it('claims no system for a cell whose stored rock the recompute does not give (talus, caves, fluids)', () => {
+    const geo = p.meta.geology;
+    const o = collectOreCells(p.volume, 256, 256, 250, 1)[0];
+    expect(describeCell(geo, p.volume, p.heights, colors, o.x, o.y, o.z)!.story.system).not.toBeNull();
+    // The same cell stored as talus, which the recompute cannot know: no system, no zone, no direction.
+    const talus = {
+      grid: p.volume.grid,
+      cellAt: (x: number, y: number, z: number, out: Uint8Array) => {
+        p.volume.cellAt(x, y, z, out);
+        out[0] = TALUS;
+        out[1] = 0;
+        return true;
+      },
+    } as unknown as VolumeReader;
+    const story = describeCell(geo, talus, p.heights, colors, o.x, o.y, o.z)!.story;
+    expect([story.system, story.zone, story.direction]).toEqual([null, null, null]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { evalCell, newCellInfo, newColumn, prepareColumn } from '../geology/column';
+import { evalCell, newCellInfo, newColumn, prepareColumn, type CellInfo, type ColumnContext } from '../geology/column';
 import {
   AIR, ALTERATION, BRINE, FLAG_FRACTURED, FLAG_PRESSURE, GAS, REGOLITH, TALUS, VOID, WATER, material, oreGrade, oreSlot,
 } from '../geology/materials';
@@ -148,6 +148,34 @@ export function renderSection(vol: VolumeReader, line: SectionLine, mode: SliceM
   return { raster: r, length, samples };
 }
 
+/** The centre of the volume cell holding (x, y, z), where fillColumn sampled it. */
+function cellCentre(g: GeologyMeta, heights: HeightField, x: number, y: number, z: number): [number, number, number] {
+  const { cell, yTop } = g.grid;
+  return [
+    Math.min(heights.size, (Math.floor(x / cell) + 0.5) * cell),
+    yTop - (Math.floor((yTop - y) / cell) + 0.5) * cell,
+    Math.min(heights.size, (Math.floor(z / cell) + 0.5) * cell),
+  ];
+}
+
+/**
+ * The cell info recomputed at a stored cell's centre (c prepared there), checked against the stored bytes. Where
+ * the stored rock or ore differs (talus, which the recompute does not know, a cave, a fluid, a sub-cell surface
+ * difference), no deposit is claimed, so the story never names a system the cell does not hold; the host line
+ * then speaks of the stored rock.
+ */
+function storedCellInfo(g: GeologyMeta, c: ColumnContext, y: number, m: number, ore: number, info: CellInfo): CellInfo {
+  evalCell(g, c, y, info);
+  const d = info.deposit >= 0 ? g.deposits[info.deposit] : undefined;
+  const slot = oreSlot(ore);
+  if (info.material !== m || info.ore !== ore || (slot && !d?.slots.includes(slot))) {
+    info.deposit = -1;
+    info.zone = 0;
+    info.material = m;
+  }
+  return info;
+}
+
 export interface LogEntry {
   /** Metres below the surface. */
   top: number;
@@ -181,6 +209,7 @@ export function columnLog(g: GeologyMeta, vol: VolumeReader, heights: HeightFiel
   }
   // One column context for the whole log; the richest cell of each ore run says which system wrote it.
   const c = newColumn(g), info = newCellInfo();
+  const [cx, , cz] = cellCentre(g, heights, x, yTop - 0.5 * cell, z);
   let prepared = false;
   return out
     .filter((e) => e.bottom > e.top)
@@ -188,11 +217,11 @@ export function columnLog(g: GeologyMeta, vol: VolumeReader, heights: HeightFiel
       let system: string | null = null;
       if (e.slot) {
         if (!prepared) {
-          prepareColumn(g, heights, x, z, c);
+          prepareColumn(g, heights, cx, cz, c);
           prepared = true;
         }
         const y = yTop - (e.best + 0.5) * cell;
-        const story = cellStory(g, evalCell(g, c, y, info), x, y, z);
+        const story = cellStory(g, storedCellInfo(g, c, y, e.m, col[e.best * 3 + 1], info), cx, y, cz);
         system = story.system ? (story.zone ? `${story.system}, ${story.zone}` : story.system) : null;
       }
       return {
@@ -256,9 +285,11 @@ export function describeCell(
   if (!vol.cellAt(x, y, z, one) || one[0] === AIR) return null;
   const [m, ore, flags] = one;
   const depth = heights.height(x, z) - y;
+  // The story is told for the stored cell: recomputed at its centre, as the volume was built.
+  const [cx, cy, cz] = cellCentre(g, heights, x, y, z);
   const c = newColumn(g);
-  prepareColumn(g, heights, x, z, c);
-  const info = evalCell(g, c, y, newCellInfo());
+  prepareColumn(g, heights, cx, cz, c);
+  const info = storedCellInfo(g, c, cy, m, ore, newCellInfo());
   const hazards: string[] = [];
   if (m === GAS) hazards.push('Gas pocket');
   if (m === WATER) hazards.push('Water');
@@ -275,6 +306,6 @@ export function describeCell(
     temperature: Math.round(temperatureAt(g.params, depth, info.intrusionDist)),
     depth,
     landform: landformNameAt(g, x, z),
-    story: cellStory(g, info, x, y, z),
+    story: cellStory(g, info, cx, cy, cz),
   };
 }
