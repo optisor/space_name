@@ -58,4 +58,42 @@ export const TUNING = {
   dock: { duration: 7.5 },
   save: { intervalSeconds: 30 },
   ui: { toastCooldown: 2.5 },
+  voxel: {
+    chunk: 32,              // m, side of a carvable chunk, sampled every 1 m
+    surfaceRamp: 2,         // m over which solidity goes from +1 to −1 across the surface (at least 1 m, so the surface stays exact)
+    roughness: 0.5,         // wall roughness beside open cells, solidity units (tune by eye)
+    fracturedRoughness: 0.8, // the same on fractured rock (tune by eye)
+    wallBias: 0.6,          // how far open space eats into the rock beside it, solidity units (tune by eye)
+    blendReach: 1.5,        // cells, open cells within this many cell widths of a sample shape its wall (tent weight)
+    roughScale: 0.55,       // 1/m, frequency of the wall roughness noise (tune by eye)
+    oreScale: 0.7,          // 1/m, frequency of the ore texture noise (tune by eye)
+    oreBase: 0.25,          // share of an ore cell's voxels that carry ore before grade counts
+    orePerGrade: 0.04,      // extra share per grade point
+    oreSoft: 0.15,          // noise width over which a voxel goes from no ore to full
+    buildRadius: 100,       // m, carvable chunks are meshed within this distance, nearest first
+    undergroundRadius: 64,  // m, chunks fully below the surface are only meshed within this distance
+    dropRadius: 130,        // m, chunks are dropped beyond this distance
+    dugRadius: 300,         // m, surface chunks of dug columns stay carvable within this distance, so digs show from afar
+    dugKeepMargin: 30,      // m past dugRadius before a dug column's surface chunks are dropped
+    caveDepth: 1.5,         // m below the surface where a natural wall counts as a cave wall
+    seamSkirt: 3,           // m, depth of the skirt where the height-grid tiles meet the carvable chunks
+    holeWindow: 32,         // chunk columns per side of the height-grid hole mask around the camera
+    workerTimeoutMs: 8000,  // ms of worker silence, with requests waiting, before meshing falls back to the main thread
+    remeshMs: 5,            // ms, budget for re-meshing one chunk after a carve
+    raymarchStep: 0.25,     // m between solidity probes when aiming a tool
+  },
+  tools: {
+    edge: 1,                                          // m over which a cut shape's edge removes partially
+    tiers: 5,                                         // hardness tiers a tool can have
+    // The hand laser's bite and reach are dig.radius and dig.reach.
+    charge: { minSize: 4, maxSize: 8, reach: 60, depth: 0.5 },          // m: sphere diameter 4 to 8; how far a charge can be placed; share of the radius pushed into the rock
+    borer: { radius: 1.5, rate: 2, maxDepth: 500, recut: 1.5, reach: 60 }, // m: 3 m across; m per second of boring in the viewer; deepest shaft; depth re-cut each step; how far it can be aimed
+    vehicle: { radius: 2, step: 1, ahead: 3 },                          // m: 4 m tunnel; travel between cuts; how far ahead of the vehicle it cuts
+  },
+  carvedLook: {
+    freshBright: 1.25,   // cut rock brightness over its true colour (tune by eye)
+    markStrength: 1,     // relief of the tool marks on cut rock (tune by eye)
+    glintScale: 9,       // ore glint specks per metre (tune by eye)
+    freshFull: 64,       // removal (of 255) at which a voxel counts as fully fresh cut rock
+  },
 } as const;
