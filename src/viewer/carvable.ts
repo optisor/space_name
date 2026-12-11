@@ -46,6 +46,52 @@ export function keepRocks(
   return dropped ? Float32Array.from(keep) : rocks;
 }
 
+/** Where a batch of carves goes: the changed dig grids first, then the re-meshes that read them. */
+export interface CarveSink {
+  sendGrids(keys: string[]): void;
+  remesh(keys: string[]): void;
+}
+
+/**
+ * Collects the carves of one task (a burst of cuts in one frame) and sends them once, from a microtask: one grids
+ * message with every changed chunk, then one urgent re-mesh per chunk, instead of a message and a build per cut.
+ */
+export class CarveBatch {
+  private readonly grids = new Set<string>();
+  private readonly keys = new Set<string>();
+  private due = false;
+
+  constructor(private readonly sink: CarveSink, private readonly schedule: (f: () => void) => void = (f) => queueMicrotask(f)) {}
+
+  /** Adds a carve's changed grids and re-mesh keys; true when it starts a new batch. */
+  add(changed: Iterable<string>, remesh: Iterable<string>): boolean {
+    for (const k of changed) this.grids.add(k);
+    for (const k of remesh) this.keys.add(k);
+    if (this.due) return false;
+    this.due = true;
+    this.schedule(() => this.flush());
+    return true;
+  }
+
+  /** Sends what is waiting now; a later scheduled flush then finds nothing. */
+  flush(): void {
+    if (!this.due) return;
+    this.due = false;
+    const grids = [...this.grids], keys = [...this.keys];
+    this.grids.clear();
+    this.keys.clear();
+    if (grids.length) this.sink.sendGrids(grids);
+    if (grids.length || keys.length) this.sink.remesh(keys);
+  }
+
+  /** Forgets what is waiting, without sending it. */
+  clear(): void {
+    this.due = false;
+    this.grids.clear();
+    this.keys.clear();
+  }
+}
+
 export interface CarvableClient {
   request(key: string, urgent?: boolean): Promise<BuiltMesh>;
   drop(key: string): void;
@@ -63,7 +109,12 @@ export interface CarvableOptions {
   depthMaterial: THREE.Material | null;
   onInstalled?(r: BuiltMesh, urgent: boolean): void;
   log?(message: string): void;
+  /** Milliseconds, for the retry delay; performance.now by default. */
+  now?(): number;
 }
+
+/** A first build that failed is asked once more after this many milliseconds. */
+const RETRY_MS = 2000;
 
 interface Slot {
   cx: number;
@@ -86,8 +137,13 @@ export class CarvableLayer {
   private origin = { x: NaN, z: NaN };
   private dirty = true;
   private seq = 0;
+  /** Chunks whose first build failed once: when they may be asked again (only once). */
+  private readonly retries = new Map<string, number>();
+  private readonly now: () => number;
 
-  constructor(private readonly o: CarvableOptions) {}
+  constructor(private readonly o: CarvableOptions) {
+    this.now = o.now ?? (() => performance.now());
+  }
 
   update(eye: Vec3, dug: ReadonlySet<string>, budget = 6): void {
     this.eye = { x: eye.x, y: eye.y, z: eye.z };
@@ -95,9 +151,12 @@ export class CarvableLayer {
     for (const [key, c] of this.chunks) if (!st.keep(c.cx, c.cy, c.cz, eye, dug)) this.remove(key);
     let room = budget;
     for (const c of this.chunks.values()) if (c.state === 'waiting') room--;
+    const now = this.now();
     for (const w of st.wanted(eye, dug)) {
       if (room <= 0) break;
       if (this.chunks.has(w.key)) continue;
+      const retry = this.retries.get(w.key);
+      if (retry !== undefined && now < retry) continue;
       const slot: Slot = { cx: w.cx, cy: w.cy, cz: w.cz, state: 'waiting', version: 0, mesh: null };
       this.chunks.set(w.key, slot);
       this.ask(w.key, slot, false);
@@ -153,9 +212,19 @@ export class CarvableLayer {
       (err: unknown) => {
         const s = this.chunks.get(key);
         if (!s || s.version !== version) return;
-        // A failed re-mesh keeps the old mesh; a failed first build leaves the column to the height grid.
-        if (s.state === 'waiting') s.state = 'failed';
-        this.o.log?.(`Chunk ${key} could not be built: ${err instanceof Error ? err.message : String(err)}`);
+        const why = err instanceof Error ? err.message : String(err);
+        // A failed re-mesh keeps the old mesh. A failed first build is asked once more after a delay (the slot is
+        // forgotten until then); if that fails too, the column stays with the height grid.
+        if (s.state === 'waiting') {
+          if (!this.retries.has(key)) {
+            this.retries.set(key, this.now() + RETRY_MS);
+            this.chunks.delete(key);
+            this.o.log?.(`Chunk ${key} could not be built, trying again: ${why}`);
+            return;
+          }
+          s.state = 'failed';
+        }
+        this.o.log?.(`Chunk ${key} could not be built: ${why}`);
       },
     );
   }
@@ -181,6 +250,7 @@ export class CarvableLayer {
     }
     if (slot.state !== 'ready') this.dirty = true;
     slot.state = 'ready';
+    this.retries.delete(key);
     this.o.onInstalled?.(r, urgent);
     this.refresh();
   }

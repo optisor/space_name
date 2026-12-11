@@ -17,9 +17,9 @@ import { voxelWorld, type BuiltMesh } from '../voxel/builder';
 import { ChunkStreamer } from '../voxel/chunks';
 import { VoxelClient } from '../voxel/client';
 import { columnKey, type DigGrids } from '../voxel/digGrid';
-import { CHUNK as VOXEL_CHUNK, SolidityField } from '../voxel/solidity';
+import { CHUNK as VOXEL_CHUNK, SolidityField, raycastSolid } from '../voxel/solidity';
 import { applyCut, shapeBounds, type Cut, type DigReport } from '../voxel/tools';
-import { CarvableLayer, keepRocks } from './carvable';
+import { CarvableLayer, CarveBatch, keepRocks } from './carvable';
 import type { OreCell, OrePalette } from './geoRender';
 import { aimedPoint, DIFFICULTY_COLORS, TIER_NAMES, typeOf } from './model';
 
@@ -82,6 +82,26 @@ export function rockSite(p: PlanetData, sampler: SurfaceSampler): SiteFn {
     return { material: tmp.material, slope, height };
   };
 }
+
+/**
+ * How to draw the view from where the camera is:
+ * - surface: above the ground;
+ * - pit: below the old ground in open space that is open to the sky (a crater, pit or shaft): solid ground, surface sky;
+ * - cave: in open space with rock overhead (a natural cave or a tunnel): solid ground lit by the lamp, underground sky;
+ * - xray: inside rock, or with Ghost ground on: the see-through view.
+ * Solidity is NaN until the underground is unpacked; NaN <= 0 is false, so that reads as rock (preflight D15).
+ */
+export type ViewMode = 'surface' | 'pit' | 'cave' | 'xray';
+export function viewMode(under: boolean, ghost: boolean, solidity: number, roofed: boolean): ViewMode {
+  if (ghost) return 'xray';
+  if (!under) return 'surface';
+  if (!(solidity <= 0)) return 'xray';
+  return roofed ? 'cave' : 'pit';
+}
+
+/** Seconds between checks for rock over the camera in open space; one check probes up to the old ground. */
+const ROOF_CHECK = 0.1;
+const UP = { x: 0, y: 1, z: 0 };
 
 /**
  * Free-flight 3D view of the whole planet. The terrain is split into chunks whose detail follows the camera.
@@ -147,10 +167,18 @@ export class View3D {
   private digs: DigGrids | null = null;
   private dugColumns = new Set<string>();
   private cave = false;
+  private mode: ViewMode = 'surface';
+  private roofed = false;
+  private roofAge = Infinity;
   private frame = 0;
   private carveFrame = -1;
   private lastCarveFrames = -1;
   private readonly pendingCarve = new Set<string>();
+  /** The carves of this task, sent together from a microtask: grids first, then one urgent re-mesh per chunk. */
+  private readonly carves = new CarveBatch({
+    sendGrids: (keys) => this.client?.sendGrids(keys),
+    remesh: (keys) => this.remeshCarved(keys),
+  });
 
   constructor(private host: HTMLElement) {}
 
@@ -171,6 +199,9 @@ export class View3D {
     this.sampler = new SurfaceSampler(p.volume);
     this.underground = false;
     this.cave = false;
+    this.mode = 'surface';
+    this.roofed = false;
+    this.roofAge = Infinity;
     this.see = false;
     const f = p.heights;
     const { min } = f.minMax();
@@ -356,6 +387,7 @@ export class View3D {
     this.digs = null;
     this.dugColumns = new Set();
     this.pendingCarve.clear();
+    this.carves.clear();
     this.carveFrame = this.lastCarveFrames = -1;
     this.scene.background = null;
     this.scene.fog = null;
@@ -505,20 +537,24 @@ export class View3D {
     if (!p || !this.field || !this.digs || !this.client || !this.carvable) return null;
     const r = applyCut(cut, this.field, this.digs, p.meta.geology.commodities.length);
     if (r.changed.length) {
-      this.client.sendGrids(r.changed);
-      this.dugColumns = this.digs.columns();
-      const asked = this.carvable.remesh(r.remesh);
-      if (asked.length) {
-        // Each carve starts a new count, so a re-mesh lost to a dropped chunk cannot hold the count open.
-        this.pendingCarve.clear();
-        this.carveFrame = this.frame;
-        for (const k of asked) this.pendingCarve.add(k);
-      }
-      this.carvable.update(this.camera.position, this.dugColumns);
+      // The frame count starts at the first cut of a batch.
+      if (this.carves.add(r.changed, r.remesh)) this.carveFrame = this.frame;
       this.cutRocks(cut);
     }
     if (emit) this.onDug(r);
     return r;
+  }
+
+  /** The re-meshes of one batch of carves, after its grids went to the worker. */
+  private remeshCarved(keys: string[]): void {
+    if (!this.carvable || !this.digs) return;
+    this.dugColumns = this.digs.columns();
+    const asked = this.carvable.remesh(keys);
+    // Each batch starts a new count, so a re-mesh lost to a dropped chunk cannot hold the count open.
+    this.pendingCarve.clear();
+    for (const k of asked) this.pendingCarve.add(k);
+    if (!asked.length) this.carveFrame = -1;
+    this.carvable.update(this.camera.position, this.dugColumns);
   }
 
   /** Counts the frames from a carve to its last urgent re-mesh landing in the scene. */
@@ -633,15 +669,26 @@ export class View3D {
     const p = this.planet;
     if (!p) return;
     const cam = this.camera.position;
-    const under = cam.y < p.heights.height(cam.x, cam.z) - 0.3;
-    // In open carvable space below the surface (a natural cave or a dug tunnel) the walls stay solid and lit.
-    // Until the underground is unpacked solidity is NaN, and NaN <= 0 is false, so cave mode stays off (preflight D15).
-    const cave = under && !this.ghost && !!this.field && this.field.solidity(cam.x, cam.y, cam.z) <= 0;
-    if (under === this.underground && cave === this.cave && !force) return;
+    const ground = p.heights.height(cam.x, cam.z);
+    const under = cam.y < ground - 0.3;
+    // In open carvable space below the surface the walls stay solid. Until the underground is unpacked solidity is
+    // NaN, and NaN <= 0 is false, so that counts as rock (preflight D15).
+    const field = this.field;
+    const solidity = under && !this.ghost && field ? field.solidity(cam.x, cam.y, cam.z) : NaN;
+    if (solidity <= 0 && field && (this.roofAge >= ROOF_CHECK || this.mode === 'surface' || this.mode === 'xray')) {
+      // Rock anywhere above the camera, up to just over the old ground, makes it a cave rather than an open pit.
+      this.roofed = raycastSolid(field, cam, UP, Math.max(0, ground - cam.y) + 1, 0.5) !== null;
+      this.roofAge = 0;
+    }
+    const mode = viewMode(under, this.ghost, solidity, this.roofed);
+    if (under === this.underground && mode === this.mode && !force) return;
     this.underground = under;
-    this.cave = cave;
+    this.mode = mode;
+    const cave = mode === 'cave';
+    const lit = under && mode !== 'xray'; // in open space underground: the lamp is on, at the cave strength
+    this.cave = mode === 'cave' || mode === 'pit';
     const type = typeOf(p);
-    const see = (under && !cave) || this.ghost;
+    const see = mode === 'xray';
     this.see = see;
     for (const c of this.chunks) if (c.material) this.styleTerrain(c.material);
     this.carvable?.restyle((m) => this.styleTerrain(m));
@@ -652,7 +699,9 @@ export class View3D {
     if (this.ore) this.ore.visible = see;
     // The plain sits at the lowest ground height, above the deepest ore, so it would hide that ore.
     if (this.plain) this.plain.visible = !see && this.world.uCurve.value <= 0;
-    if (under) {
+    // An open pit keeps the surface sky, fog and light; caves and the x-ray view get the underground ones.
+    const darkSky = mode === 'cave' || (under && mode === 'xray');
+    if (darkSky) {
       const bg = new THREE.Color(type.rock[1]).multiplyScalar(0.35);
       this.scene.background = bg;
       this.underFog.color.copy(bg);
@@ -662,12 +711,12 @@ export class View3D {
       this.scene.fog = this.rigFog;
     }
     // The x-ray lamp lights a faint, far ceiling; in a cave the walls are opaque and close, so it is much dimmer.
-    this.lamp.intensity = !under ? 0 : cave ? T.carvedLook.caveLamp : 40;
-    this.lamp.decay = cave ? T.carvedLook.caveLampDecay : 1.2;
+    this.lamp.intensity = !under ? 0 : lit ? T.carvedLook.caveLamp : 40;
+    this.lamp.decay = lit ? T.carvedLook.caveLampDecay : 1.2;
     const hemi = this.rig!.hemi;
-    hemi.intensity = !under ? this.hemiNormal : cave ? T.carvedLook.caveAmbient : 1.6;
-    hemi.color.copy(under ? this.hemiUnderSky : this.hemiSky);
-    hemi.groundColor.copy(under ? this.hemiUnderGround : this.hemiGround);
+    hemi.intensity = !darkSky ? this.hemiNormal : cave ? T.carvedLook.caveAmbient : 1.6;
+    hemi.color.copy(darkSky ? this.hemiUnderSky : this.hemiSky);
+    hemi.groundColor.copy(darkSky ? this.hemiUnderGround : this.hemiGround);
   }
 
   // ---------- input and movement ----------
@@ -765,6 +814,7 @@ export class View3D {
       this.updateLod(8);
       this.carvable?.update(cam, this.dugColumns);
     }
+    this.roofAge += dt;
     this.sinceStatus += dt;
     if (this.sinceStatus > 0.1) {
       this.sinceStatus = 0;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { ROCK_STRIDE } from '../../src/render/rocks';
 import { createHoleUniforms } from '../../src/render/terrainMaterial';
-import { CarvableLayer, keepRocks, meshGeometry } from '../../src/viewer/carvable';
+import { CarvableLayer, CarveBatch, keepRocks, meshGeometry } from '../../src/viewer/carvable';
 import type { BuiltMesh } from '../../src/voxel/builder';
 import { ChunkStreamer } from '../../src/voxel/chunks';
 import { parseChunkKey } from '../../src/voxel/digGrid';
@@ -21,8 +21,15 @@ class StubClient {
   tag = 0;
   /** Keys whose next answer is a dropped result. */
   dropNext = new Set<string>();
+  /** Keys whose next answers fail, and how many times. */
+  failNext = new Map<string, number>();
   async request(key: string, urgent = false): Promise<BuiltMesh> {
     this.asked.push({ key, urgent });
+    const fails = this.failNext.get(key) ?? 0;
+    if (fails > 0) {
+      this.failNext.set(key, fails - 1);
+      throw new Error('tiles did not load');
+    }
     if (this.dropNext.delete(key)) return { key, mesh: null, ms: 0, dropped: true };
     return { key, mesh: parseChunkKey(key)[1] >= 1 ? fakeMesh(this.tag) : null, ms: 1 };
   }
@@ -37,11 +44,14 @@ function layer() {
   const scene = new THREE.Scene();
   const client = new StubClient();
   const hole = createHoleUniforms(8);
+  const clock = { t: 0 };
+  const logs: string[] = [];
   const l = new CarvableLayer({
     scene, streamer: new ChunkStreamer(heights, GRID.yBottom), heights, client, hole,
     material: () => new THREE.MeshStandardMaterial(), seamMaterial: new THREE.MeshBasicMaterial(), depthMaterial: null,
+    now: () => clock.t, log: (m) => logs.push(m),
   });
-  return { scene, client, hole, l };
+  return { scene, client, hole, l, clock, logs };
 }
 
 async function settle(l: CarvableLayer, eye: { x: number; y: number; z: number }) {
@@ -116,6 +126,31 @@ describe('carvable layer', () => {
     expect(l.readyAt(3, 3)).toBe(true);
   });
 
+  it('asks once more for a chunk whose first build failed, after a delay', async () => {
+    const { client, l, clock, logs } = layer();
+    client.failNext.set('3,1,3', 1);
+    await settle(l, { x: 100, y: 50, z: 100 });
+    expect(l.readyAt(3, 3)).toBe(false);
+    expect(client.asked.filter((a) => a.key === '3,1,3').length).toBe(1);
+    clock.t = 2500;
+    await settle(l, { x: 100, y: 50, z: 100 });
+    expect(client.asked.filter((a) => a.key === '3,1,3').length).toBe(2);
+    expect(l.readyAt(3, 3)).toBe(true);
+    expect(logs.length).toBe(1);
+  });
+
+  it('gives up on a chunk whose retry fails too', async () => {
+    const { client, l, clock } = layer();
+    client.failNext.set('3,1,3', 5);
+    await settle(l, { x: 100, y: 50, z: 100 });
+    clock.t = 2500;
+    await settle(l, { x: 100, y: 50, z: 100 });
+    clock.t = 9000;
+    await settle(l, { x: 100, y: 50, z: 100 });
+    expect(client.asked.filter((a) => a.key === '3,1,3').length).toBe(2);
+    expect(l.readyAt(3, 3)).toBe(false);
+  });
+
   it('turns mesh data into geometry with every terrain attribute', () => {
     const g = meshGeometry(fakeMesh());
     for (const a of ['position', 'normal', 'aW0', 'aW1', 'aUnder', 'aCut', 'aGlint']) expect(g.getAttribute(a)).toBeDefined();
@@ -139,5 +174,33 @@ describe('rocks over cut ground', () => {
     rocks.set([10, 12, 10, 6], 0); // a 6 m rock whose centre sits 2 m above the ground at 10 m
     const solidity = (_x: number, y: number) => (y < 10 ? 1 : -1);
     expect(keepRocks(rocks, solidity, () => 10, () => true).length).toBe(ROCK_STRIDE);
+  });
+});
+
+describe('carve batch', () => {
+  it('sends the carves of one task once: the union of grids first, then the union of re-meshes', async () => {
+    const calls: [string, string[]][] = [];
+    const b = new CarveBatch({ sendGrids: (k) => calls.push(['grids', k]), remesh: (k) => calls.push(['remesh', k]) });
+    expect(b.add(['1,1,1'], ['1,1,1', '2,1,1'])).toBe(true);
+    expect(b.add(['1,1,1', '2,1,1'], ['2,1,1'])).toBe(false);
+    expect(b.add(['3,1,1'], ['3,1,1'])).toBe(false);
+    expect(calls).toEqual([]);
+    await Promise.resolve();
+    expect(calls).toEqual([
+      ['grids', ['1,1,1', '2,1,1', '3,1,1']],
+      ['remesh', ['1,1,1', '2,1,1', '3,1,1']],
+    ]);
+    expect(b.add(['4,1,1'], ['4,1,1'])).toBe(true);
+    await Promise.resolve();
+    expect(calls.length).toBe(4);
+  });
+
+  it('sends nothing once cleared', async () => {
+    const calls: string[] = [];
+    const b = new CarveBatch({ sendGrids: () => calls.push('grids'), remesh: () => calls.push('remesh') });
+    b.add(['1,1,1'], ['1,1,1']);
+    b.clear();
+    await Promise.resolve();
+    expect(calls).toEqual([]);
   });
 });

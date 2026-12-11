@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generatePlanet } from '../../src/planetgen/generate';
 import { material } from '../../src/geology/materials';
 import { SurfaceSampler } from '../../src/render/surfaceSampler';
-import { rockSite } from '../../src/viewer/view3d';
+import { rockSite, viewMode } from '../../src/viewer/view3d';
 
 describe('rockSite', async () => {
   const p = generatePlanet(9, 'giant', { grid: { size: 512, spacing: 8 }, depth: 40, generatedAt: '2026-12-04T12:00:00.000Z' });
@@ -16,5 +16,24 @@ describe('rockSite', async () => {
       expect(s.slope).toBeLessThan(90);
       expect(material(s.material).solid).toBe(true);
     }
+  });
+});
+
+describe('viewMode', () => {
+  it('keeps the surface sky in open pits and the cave look under rock', () => {
+    expect(viewMode(false, false, NaN, false)).toBe('surface');
+    expect(viewMode(true, false, -1, false)).toBe('pit');
+    expect(viewMode(true, false, -0.2, true)).toBe('cave');
+  });
+
+  it('sees through rock and with Ghost ground on', () => {
+    expect(viewMode(true, false, 0.4, true)).toBe('xray');
+    expect(viewMode(true, false, 0, false)).toBe('pit');
+    expect(viewMode(true, true, -1, true)).toBe('xray');
+    expect(viewMode(false, true, NaN, false)).toBe('xray');
+  });
+
+  it('treats unknown solidity (underground not unpacked) as rock', () => {
+    expect(viewMode(true, false, NaN, true)).toBe('xray');
   });
 });

@@ -49,6 +49,12 @@ export class WorkerCore {
   constructor(
     private readonly post: Post,
     private readonly decode: (bytes: Uint8Array) => Promise<VoxelWorld> = async (b) => voxelWorld(await blobToPlanet(b)),
+    /**
+     * Lets queued messages in before the next job is picked. A build with its tiles loaded awaits only microtasks, so
+     * without this no message is handled until the queue is empty, and urgent jobs and repeated asks never reorder or
+     * join. The worker passes a MessageChannel yield (nested timeouts are clamped to 4 ms).
+     */
+    private readonly pause: () => Promise<void> = () => new Promise((r) => setTimeout(r, 0)),
   ) {}
 
   /** Grids arrive before the urgent build that needs them, because messages are handled in order. */
@@ -91,13 +97,16 @@ export class WorkerCore {
 
   private async loop(): Promise<void> {
     await this.ready;
-    for (let job = this.builder && this.queue.next(); job && this.builder; job = this.queue.next()) {
+    while (this.builder) {
+      await this.pause();
+      const job = this.queue.next();
+      if (!job || !this.builder) break;
       try {
         const r = await this.builder.build(job.key);
         // One build answers every request queued for the chunk; each later answer gets its own copy to transfer.
         job.waiters.forEach((id, n) => {
           const mesh = n === 0 ? r.mesh : copyMesh(r.mesh);
-          this.post({ type: 'mesh', id, key: job!.key, mesh, ms: r.ms }, transfers(mesh));
+          this.post({ type: 'mesh', id, key: job.key, mesh, ms: r.ms }, transfers(mesh));
         });
       } catch (err) {
         for (const id of job.waiters) this.post({ type: 'error', id, message: say(err) });

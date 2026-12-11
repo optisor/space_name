@@ -5,11 +5,11 @@ import { FakeVolume, SEED, makeHeights } from './fixtures';
 
 const heights = makeHeights();
 
-function setup() {
+function setup(pause?: () => Promise<void>) {
   const vol = new FakeVolume(heights);
   const world: VoxelWorld = { heights, volume: vol, seed: SEED, typeId: 'moon', glint: [] };
   const posts: FromWorker[] = [];
-  const core = new WorkerCore((m) => posts.push(m), async () => world);
+  const core = new WorkerCore((m) => posts.push(m), async () => world, pause);
   core.handle({ type: 'init', bytes: new Uint8Array(0) });
   return { core, posts, vol };
 }
@@ -39,6 +39,34 @@ describe('worker core', () => {
     expect(vol.loads.length).toBe(2);
     expect(m[1].mesh!.positions).not.toBe(m[0].mesh!.positions);
     expect(m[1].mesh!.positions).toEqual(m[0].mesh!.positions);
+  });
+
+  it('lets messages in between builds: an urgent ask that arrives during a build goes next', async () => {
+    // The first job is picked at once; later picks yield, as the worker's message-channel pause does.
+    let picks = 0;
+    const { core, posts } = setup(() => (picks++ ? new Promise((r) => setTimeout(r, 0)) : Promise.resolve()));
+    const later = (f: () => void) => setTimeout(f, 0);
+    core.handle({ type: 'build', id: 1, key: '1,1,1', urgent: false });
+    // Each arrives as its own message while the first build runs.
+    later(() => core.handle({ type: 'build', id: 2, key: '2,1,2', urgent: false }));
+    later(() => core.handle({ type: 'build', id: 3, key: '1,1,2', urgent: true }));
+    await core.run();
+    await new Promise((r) => setTimeout(r, 20));
+    await core.run();
+    expect(meshes(posts).map((m) => m.id)).toEqual([1, 3, 2]);
+  });
+
+  it('joins repeated urgent asks that arrive during a build into one build with two answers', async () => {
+    let picks = 0;
+    const { core, posts, vol } = setup(() => (picks++ ? new Promise((r) => setTimeout(r, 0)) : Promise.resolve()));
+    core.handle({ type: 'build', id: 1, key: '2,1,2', urgent: false });
+    setTimeout(() => core.handle({ type: 'build', id: 2, key: '1,1,1', urgent: true }), 0);
+    setTimeout(() => core.handle({ type: 'build', id: 3, key: '1,1,1', urgent: true }), 0);
+    await core.run();
+    await new Promise((r) => setTimeout(r, 20));
+    await core.run();
+    expect(meshes(posts).map((m) => m.id)).toEqual([1, 2, 3]);
+    expect(vol.loads.length).toBe(2);
   });
 
   it('forgets a dropped job and applies dig grids in order', async () => {
