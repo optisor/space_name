@@ -54,6 +54,12 @@ export interface GroundLook {
   at(x: number, z: number, out: GroundSample): void;
   /** Linear rgb of a material's look, for lending a slot to a material that has none. */
   colour(m: number): readonly [number, number, number];
+  /**
+   * The look of bare rock (cut or cave walls) at a point: materials and weights from the cells around a warped point,
+   * so boundaries between 4 m cells are wavy and soft rather than planes. Look only: the true material stays the
+   * sample's. False when no solid cell was found, and the vertex uses its corner samples' materials.
+   */
+  rock?(x: number, y: number, z: number, out: GroundSample): boolean;
 }
 
 export interface MeshInput {
@@ -138,6 +144,12 @@ function vertexLook(inp: MeshInput, x: number, y: number, z: number, ox: number,
       V_WT.push(gs.weights[i]);
     }
     UN.push(gs.under[0], gs.under[1], gs.under[2], gs.under[3]);
+  } else if (ground.rock && ground.rock(x, y, z, gs)) {
+    for (let i = 0; i < gs.mats.length; i++) {
+      V_MAT.push(gs.mats[i]);
+      V_WT.push(gs.weights[i]);
+    }
+    UN.push(0, 0, 0, 0);
   } else {
     let sum = 0;
     for (let k = 0; k < 8; k++) if (samples.material[corner[k]]) sum += cw[k];

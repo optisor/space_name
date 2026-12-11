@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../src/core/random';
 import { TUNING as T } from '../../src/data/tuning';
+import { GRANITE, SANDSTONE } from '../../src/geology/materials';
 import { tileOf } from '../../src/geology/volume';
 import { MAX_SLOTS, buildChunkData } from '../../src/render/chunkGeometry';
 import { SurfaceSampler } from '../../src/render/surfaceSampler';
@@ -123,5 +124,34 @@ describe('undug ground look', () => {
       for (let s = 0; s < MAX_SLOTS; s++) expect(bySlot[s]).toBeCloseTo((s < 4 ? data.weights0 : data.weights1)[v * 4 + (s % 4)], 5);
       for (let c = 0; c < 4; c++) expect(gs.under[c]).toBeCloseTo(data.under[v * 4 + c], 5);
     }
+  });
+});
+
+describe('bare rock look', () => {
+  it('draws the boundary between two cells as a wavy, soft line, not the cell plane', () => {
+    const g = new GroundGrid(heights, new FakeVolume(heights), 'moon');
+    const gs = newGroundSample();
+    const switches: number[] = [];
+    // Sandstone over granite: the cells change 16 m under each column's ground, on 4 m cell planes.
+    for (let x = 180.5; x < 250; x += 3.1) {
+      const z = 200.5, top = heights.height(x, z) - 8;
+      let y = top;
+      for (; y > top - 24; y -= 0.1) {
+        expect(g.rock(x, y, z, gs)).toBe(true);
+        for (const m of gs.mats) expect([SANDSTONE, GRANITE]).toContain(m);
+        const granite = gs.mats.indexOf(GRANITE);
+        if (granite >= 0 && gs.weights[granite] > 0.5) break;
+      }
+      switches.push(y);
+    }
+    expect(Math.max(...switches) - Math.min(...switches)).toBeGreaterThan(1.5);
+    // Soft: somewhere between the two the look is a mix, not a jump.
+    const z = 200.5, x = 200.5;
+    let mixed = 0;
+    for (let y = heights.height(x, z) - 30; y < heights.height(x, z) - 8; y += 0.25) {
+      g.rock(x, y, z, gs);
+      if (gs.mats.length > 1) mixed++;
+    }
+    expect(mixed).toBeGreaterThan(4);
   });
 });

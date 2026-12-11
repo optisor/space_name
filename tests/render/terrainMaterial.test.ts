@@ -84,6 +84,16 @@ describe('carvable look', () => {
     expect(FRAGMENT_COLOUR).not.toMatch(/\bfor\s*\(/);
   });
 
+  it('clamps the material edge gap, so a trace slot crossing its weight threshold draws no dashed line', () => {
+    expect(FRAGMENT_COLOUR).toContain('float gap = min(best - best2, 0.5);');
+  });
+
+  it('bends the glint grid and hashes its cells at small numbers, so specks form no rows', () => {
+    expect(FRAGMENT_COLOUR).toContain('vec2 gq = P * uGlintScale + 3.0 * vec2(A1, B1)');
+    expect(FRAGMENT_COLOUR).toContain('mod(gi, 1024.0)');
+    expect(FRAGMENT_COLOUR).not.toMatch(/h2[12]\(gi\b/);
+  });
+
   it('weighs the projection planes without dividing by zero on diagonal walls', () => {
     expect(FRAGMENT_COLOUR).toContain('float tTop = clamp((an.y - 0.6) / 0.2, 0.0, 1.0)');
     expect(FRAGMENT_COLOUR).toContain('hx / max(hx + hz, 1e-6)');

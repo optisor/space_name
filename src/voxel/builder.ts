@@ -1,7 +1,9 @@
 import { TUNING as T } from '../data/tuning';
 import type { PlanetTypeId } from '../data/planetTypes';
 import { resource } from '../data/resources';
+import { AIR } from '../geology/materials';
 import type { VolumeGrid } from '../geology/model';
+import { valueNoise3 } from '../world/noise';
 import { tileOf } from '../geology/volume';
 import type { PlanetData } from '../planetgen/generate';
 import type { HeightField } from '../planetgen/heightField';
@@ -11,6 +13,7 @@ import { lookOf } from '../render/presets';
 import { SurfaceSampler, type ColumnSource, type SurfaceSample } from '../render/surfaceSampler';
 import { ChunkStreamer } from './chunks';
 import { parseChunkKey, type DigGrids } from './digGrid';
+import { isOpen, rotated, type CellLookup } from './detail';
 import { digInput, meshChunk, type GroundLook, type GroundSample, type MeshData } from './mesher';
 import { CHUNK, CellBlock, fillChunkSamples, newChunkSamples, type ChunkSamples } from './solidity';
 
@@ -53,6 +56,17 @@ export function tilesForChunk(grid: VolumeGrid, cx: number, _cy: number, cz: num
 }
 
 const KERNEL = [1, 2, 1];
+/** Rock look: warp scale (as the tiles' material warp), seeds of its three axes, and the soft star around the warped point. */
+const ROCK_WARP_SCALE = 1 / 14;
+const ROCK_SEED = 9151;
+const STAR = 1.5;
+const STAR_PTS: readonly (readonly [number, number, number, number])[] = [
+  [0, 0, 0, 2 / 8], [STAR, 0, 0, 1 / 8], [-STAR, 0, 0, 1 / 8], [0, STAR, 0, 1 / 8], [0, -STAR, 0, 1 / 8], [0, 0, STAR, 1 / 8], [0, 0, -STAR, 1 / 8],
+];
+const rp = new Float64Array(3);
+const cellOut = new Uint8Array(3);
+const warpAxis = (u: number, v: number, w: number, seed: number) =>
+  ((2 / 3) * valueNoise3(u, v, w, seed) + (1 / 3) * valueNoise3(u * 2.1, v * 2.1, w * 2.1, seed + 1) - 0.5) * 2 * MATERIAL_WARP;
 /** Height nodes whose look is kept before the caches start over. */
 const NODE_CACHE = 200000;
 
@@ -75,9 +89,49 @@ export class GroundGrid implements GroundLook {
   private readonly looks = new Map<number, NodeLook>();
   private readonly colours = new Map<number, readonly [number, number, number]>();
   private readonly s: SurfaceSample = { material: 0, under: 0 };
+  private readonly cells = new Map<number, number>();
 
-  constructor(private readonly heights: HeightField, volume: ColumnSource, private readonly typeId: PlanetTypeId) {
+  constructor(private readonly heights: HeightField, private readonly volume: ColumnSource & CellLookup, private readonly typeId: PlanetTypeId) {
     this.sampler = new SurfaceSampler(volume);
+  }
+
+  /** Material of a cell when it is solid rock, else 0 (air, open, fluid, outside the grid or not loaded). */
+  private rockCell(x: number, y: number, z: number): number {
+    const g = this.volume.grid;
+    const ci = Math.floor(x / g.cell), ck = Math.floor(z / g.cell), j = Math.floor((g.yTop - y) / g.cell);
+    if (ci < 0 || ck < 0 || j < 0 || ci >= g.nx || ck >= g.nz || j >= g.ny) return 0;
+    const key = (ck * g.nx + ci) * g.ny + j;
+    let m = this.cells.get(key);
+    if (m === undefined) {
+      m = this.volume.cell(ci, ck, j, cellOut) && cellOut[0] !== AIR && !isOpen(cellOut[0]) ? cellOut[0] : 0;
+      if (this.cells.size > NODE_CACHE) this.cells.clear();
+      this.cells.set(key, m);
+    }
+    return m;
+  }
+
+  rock(x: number, y: number, z: number, out: GroundSample): boolean {
+    out.mats.length = out.weights.length = 0;
+    // Warp in 3D, in the rotated domain, so vertical boundaries are no more straight than horizontal ones.
+    rotated(x * ROCK_WARP_SCALE, y * ROCK_WARP_SCALE, z * ROCK_WARP_SCALE, rp);
+    const qx = x + warpAxis(rp[0], rp[1], rp[2], ROCK_SEED);
+    const qy = y + warpAxis(rp[0], rp[1], rp[2], ROCK_SEED + 31);
+    const qz = z + warpAxis(rp[0], rp[1], rp[2], ROCK_SEED + 62);
+    let total = 0;
+    for (const [dx, dy, dz, wt] of STAR_PTS) {
+      const m = this.rockCell(qx + dx, qy + dy, qz + dz);
+      if (!m) continue;
+      total += wt;
+      const at = out.mats.indexOf(m);
+      if (at >= 0) out.weights[at] += wt;
+      else {
+        out.mats.push(m);
+        out.weights.push(wt);
+      }
+    }
+    if (total <= 0) return false;
+    for (let i = 0; i < out.weights.length; i++) out.weights[i] /= total;
+    return true;
   }
 
   height(x: number, z: number): number {

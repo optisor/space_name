@@ -42,6 +42,13 @@ const ROT = (() => {
   ];
 })();
 const R0 = ROT[0], R1 = ROT[1], R2 = ROT[2], R3 = ROT[3], R4 = ROT[4], R5 = ROT[5], R6 = ROT[6], R7 = ROT[7], R8 = ROT[8];
+
+/** (x, y, z) in the rotated noise domain, written to out[0..2]. */
+export function rotated(x: number, y: number, z: number, out: Float64Array): void {
+  out[0] = R0 * x + R1 * y + R2 * z;
+  out[1] = R3 * x + R4 * y + R5 * z;
+  out[2] = R6 * x + R7 * y + R8 * z;
+}
 const tmp = new Uint8Array(3);
 const wx = new Float64Array(3), wy = new Float64Array(3), wz = new Float64Array(3);
 

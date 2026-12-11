@@ -113,7 +113,7 @@ if(sc > best){ best2 = best; m2 = m; best = sc; m = ${i}; } else if(sc > best2){
 vec3 col = vec3(0.5); vec3 col2 = vec3(0.5); float pat = 0.0; float relief = 1.0;
 ${SLOTS.map((i) => `if(m == ${i}){ col = ${C(i)}; pat = uSlotPat[${i}]; relief = uSlotRelief[${i}]; } if(m2 == ${i}) col2 = ${C(i)};`).join('\n')}
 // Antialias the edge: within about a pixel of the boundary, blend half-way toward the runner-up's base colour.
-float gap = best - best2; float gapW = fwidth(gap);
+float gap = min(best - best2, 0.5); float gapW = fwidth(gap);
 float edgeMix = best2 > -8.0 && gap < 0.06 ? 0.5 * (1.0 - clamp(gap / max(min(gapW, 0.06), 1e-4), 0.0, 1.0)) : 0.0;
 if(best2 <= -8.0) col2 = col;
 col = mix(col, col2, edgeMix);
@@ -163,10 +163,12 @@ vec2 tc = tiny(P, px); float tiw = uTiny * (pat > 0.5 && pat < 2.5 ? 0.0 : 1.0) 
 float edgeFlat = best2 > -8.0 ? clamp(gap / max(8.0 * gapW, 1e-4), 0.0, 1.0) : 1.0;
 bumpH = (bumpH + tc.x * tiw) * relief * edgeFlat * (1.0 - seam); col *= 1.0 + 0.35*tc.y*tiw;
 // Ore glints on exposed rock, in the commodity colour; denser where the grade is higher. Specks sit at jittered
-// points of a fine grid, so they never line up, and fade out before they are smaller than a pixel.
-vec2 gq = P * uGlintScale; vec2 gi = floor(gq);
+// points of a fine grid, so they never line up, and fade out before they are smaller than a pixel. The grid is bent
+// by the shared slow noise (a few cells over a few metres), so no row of it stays straight, and the cells are hashed
+// modulo 1024: the hash loses float precision on world-sized cell numbers and then draws rows of its own.
+vec2 gq = P * uGlintScale + 3.0 * vec2(A1, B1); vec2 gi = floor(gq); vec2 gk = mod(gi, 1024.0);
 float glintSpeck = vGlint.a > 0.0
-  ? step(h21(gi + 5.3), vGlint.a * 2.5) * (1.0 - smoothstep(0.12, 0.3, length(fract(gq) - 0.25 - 0.5 * h22(gi + 1.7)))) * (1.0 - smoothstep(0.5, 1.0, px * uGlintScale))
+  ? step(h21(gk + 5.3), vGlint.a * 2.5) * (1.0 - smoothstep(0.12, 0.3, length(fract(gq) - 0.15 - 0.7 * h22(gk + 1.7)))) * (1.0 - smoothstep(0.5, 1.0, px * uGlintScale))
   : 0.0;
 col = mix(col, vGlint.rgb, glintSpeck * 0.8);
 diffuseColor.rgb = col;`;
