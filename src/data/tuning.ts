@@ -88,6 +88,7 @@ export const TUNING = {
     workerInitTimeoutMs: 60000, // ms the worker may take to decode the planet before meshing falls back to the main thread
     remeshMs: 5,            // ms, budget for re-meshing one chunk after a carve
     sampleCache: 128,       // chunks whose natural samples are kept for fast re-meshing (about 0.3 MB each)
+    editMarker: 18,         // m, radius of a dug-column marker in the map's Player edits layer
     raymarchStep: 0.25,     // m between solidity probes when aiming a tool
   },
   tools: {

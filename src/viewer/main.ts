@@ -21,7 +21,8 @@ import { MapView, rasterCanvas } from './mapView';
 import { commoditiesOf, depositSystems, DIFFICULTY_COLORS, foundCommodities, hex, nearestArea, selectionPoint, TIER_NAMES, tierTonnes, typeOf, type Selection } from './model';
 import { PlanetTable } from './table';
 import { loadQuality, type Quality } from '../render/quality';
-import { View3D } from './view3d';
+import { View3D, type DigTool } from './view3d';
+import { editPoints, reportLines } from './digReport';
 import { DigGrids } from '../voxel/digGrid';
 
 type Tab = 'map' | 'section' | 'slice' | 'table';
@@ -81,6 +82,22 @@ view3d.onStatus = (f) => {
   t.hidden = !f.target;
   if (f.target) t.textContent = `${f.target.name} · ${f.target.tier.toLowerCase()} · grade ${f.target.grade} · ${f.target.depth.toFixed(0)} m deep · ${f.target.dist.toFixed(0)} m away${f.target.system ? ` · ${f.target.system}` : ''}`;
 };
+view3d.onDug = (r) => {
+  const p = planet;
+  if (!p) return;
+  const el = $('dig-report');
+  el.hidden = false;
+  el.innerHTML = reportLines(r, p.meta.geology.commodities)
+    .map((l, i) => (i === 0 ? `<b>${esc(l.text)}</b>` : l.warn ? `<span class="warn">${esc(l.text)}</span>` : esc(l.text)))
+    .join('<br>');
+  map.setEdits(editPoints(digs));
+};
+
+function setDigTool(t: DigTool): void {
+  view3d.setTool(t);
+  document.querySelectorAll<HTMLButtonElement>('#dig-tools button').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
+  $('charge-size-label').hidden = t !== 'charge';
+}
 
 function pick(s: Selection, centre: boolean): void {
   selection = s;
@@ -159,6 +176,7 @@ async function show(p: PlanetData, id: string | null, bytes: Uint8Array, token: 
   planet = p;
   planetBytes = bytes;
   digs = new DigGrids();
+  map.setEdits([]);
   openId = id;
   selection = null;
   geoReady = false;
@@ -406,6 +424,10 @@ function open3d(): void {
   };
   const voxel = planetBytes ? { bytes: planetBytes, digs, log: (m: string) => console.warn(m) } : undefined;
   view3d.open(p, pt.x, pt.z, $<HTMLInputElement>('xray').checked, ore, palette(p), describe, voxel);
+  $('dig-report').hidden = true;
+  setDigTool('fly');
+  view3d.setTier(Number($<HTMLSelectElement>('dig-tier').value));
+  view3d.setChargeSize(Number($<HTMLInputElement>('charge-size').value));
 }
 
 // ---------- generate and drop ----------
@@ -500,9 +522,16 @@ $('close-3d').onclick = () => {
 $<HTMLSelectElement>('quality').value = loadQuality();
 $<HTMLSelectElement>('quality').onchange = (e) => view3d.setQuality((e.target as HTMLSelectElement).value as Quality);
 $<HTMLInputElement>('xray').onchange = (e) => view3d.setGhost((e.target as HTMLInputElement).checked);
-for (const [id, key] of [['layer-shading', 'shading'], ['layer-areas', 'areas'], ['layer-ore', 'ore'], ['layer-geology', 'geology'], ['layer-alteration', 'alteration'], ['layer-slope', 'slope'], ['layer-landforms', 'landforms']] as const) {
+for (const [id, key] of [['layer-shading', 'shading'], ['layer-areas', 'areas'], ['layer-ore', 'ore'], ['layer-geology', 'geology'], ['layer-alteration', 'alteration'], ['layer-slope', 'slope'], ['layer-landforms', 'landforms'], ['layer-edits', 'edits']] as const) {
   $<HTMLInputElement>(id).onchange = (e) => map.setLayers({ [key]: (e.target as HTMLInputElement).checked });
 }
+document.querySelectorAll<HTMLButtonElement>('#dig-tools button').forEach((b) => (b.onclick = () => setDigTool(b.dataset.tool as DigTool)));
+$<HTMLSelectElement>('dig-tier').onchange = (e) => view3d.setTier(Number((e.target as HTMLSelectElement).value));
+$<HTMLInputElement>('charge-size').oninput = (e) => {
+  const v = Number((e.target as HTMLInputElement).value);
+  $('charge-size-value').textContent = `${v} m`;
+  view3d.setChargeSize(v);
+};
 $<HTMLInputElement>('slice-depth').oninput = (e) => {
   sliceDepth = Number((e.target as HTMLInputElement).value);
   $('slice-value').textContent = `${sliceDepth} m`;
@@ -527,5 +556,5 @@ void refreshList().then(() => {
   if (want) void openBlob(want);
 });
 
-// Dev builds only: lets browser checks reach the 3D view (carve, digStats) before the dig toolbar exists.
+// Dev builds only: lets browser checks reach the 3D view (carve, useTool, digStats) from the console.
 if (import.meta.env.DEV) Object.assign(window, { view3d });

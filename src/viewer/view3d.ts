@@ -16,9 +16,9 @@ import {
 import { voxelWorld, type BuiltMesh } from '../voxel/builder';
 import { ChunkStreamer } from '../voxel/chunks';
 import { VoxelClient } from '../voxel/client';
-import { columnKey, type DigGrids } from '../voxel/digGrid';
+import { columnKey, type DigGrids, type ToolId } from '../voxel/digGrid';
 import { CHUNK as VOXEL_CHUNK, SolidityField, raycastSolid } from '../voxel/solidity';
-import { applyCut, shapeBounds, type Cut, type DigReport } from '../voxel/tools';
+import { applyCut, borerCut, chargeCut, laserCut, mergeReports, shapeBounds, vehicleCut, type Cut, type DigReport } from '../voxel/tools';
 import { CarvableLayer, CarveBatch, keepRocks } from './carvable';
 import type { OreCell, OrePalette } from './geoRender';
 import { aimedPoint, DIFFICULTY_COLORS, TIER_NAMES, typeOf } from './model';
@@ -57,6 +57,9 @@ export interface DigStats {
   lastCarveFrames: number;
   usingWorker: boolean;
 }
+
+/** The 3D bar's tool choice: flying only, or one of the four dig tools. */
+export type DigTool = 'fly' | ToolId;
 
 interface Chunk {
   ci: number;
@@ -179,6 +182,18 @@ export class View3D {
     sendGrids: (keys) => this.client?.sendGrids(keys),
     remesh: (keys) => this.remeshCarved(keys),
   });
+  private tool: DigTool = 'fly';
+  private tier = 1;
+  private chargeSize = 6;
+  /** The mouse button is held with a tool selected (the laser keeps cutting). */
+  private firing = false;
+  private laserTimer = 0;
+  /** The shaft being bored: its axis, top, cut bottom, the depth it is heading for, its deepest point and the running report. */
+  private borer: { x: number; z: number; top: number; bottom: number; target: number; floor: number; report: DigReport | null } | null = null;
+  /** Where the vehicle last cut while F is held, and the drive's running report. */
+  private drive: THREE.Vector3 | null = null;
+  private driveReport: DigReport | null = null;
+  private readonly ahead = new THREE.Vector3();
 
   constructor(private host: HTMLElement) {}
 
@@ -389,6 +404,10 @@ export class View3D {
     this.pendingCarve.clear();
     this.carves.clear();
     this.carveFrame = this.lastCarveFrames = -1;
+    this.firing = false;
+    this.borer = null;
+    this.drive = null;
+    this.driveReport = null;
     this.scene.background = null;
     this.scene.fog = null;
     this.scene.traverse((o) => {
@@ -576,6 +595,97 @@ export class View3D {
     };
   }
 
+  setTool(t: DigTool): void {
+    this.tool = t;
+    this.firing = false;
+    this.borer = null;
+    this.drive = null;
+    this.driveReport = null;
+  }
+
+  setTier(n: number): void {
+    this.tier = Math.max(1, Math.min(T.tools.tiers, Math.round(n)));
+  }
+
+  /** Charge diameter in metres, kept within the charge's size range. */
+  setChargeSize(m: number): void {
+    this.chargeSize = Math.max(T.tools.charge.minSize, Math.min(T.tools.charge.maxSize, m));
+  }
+
+  /** Where the crosshair meets solid ground within reach, as the collision query sees it; leaves the view direction in `aim`. */
+  private aimHit(reach: number) {
+    if (!this.field) return null;
+    return raycastSolid(this.field, this.camera.position, this.camera.getWorldDirection(this.aim), reach);
+  }
+
+  /** Fires the selected tool once at the crosshair (the borer starts, or stops when it is already boring). */
+  useTool(): void {
+    switch (this.tool) {
+      case 'laser': {
+        const hit = this.aimHit(T.dig.reach);
+        if (hit) this.carve(laserCut(hit, this.tier));
+        break;
+      }
+      case 'charge': {
+        const hit = this.aimHit(T.tools.charge.reach);
+        if (!hit) break;
+        // The charge sits part of its radius into the rock, along the line of sight.
+        const d = this.aim, push = (this.chargeSize / 2) * T.tools.charge.depth;
+        this.carve(chargeCut({ x: hit.x + d.x * push, y: hit.y + d.y * push, z: hit.z + d.z * push }, this.chargeSize, this.tier));
+        break;
+      }
+      case 'borer': {
+        if (this.borer) {
+          this.borer = null;
+          break;
+        }
+        const hit = this.aimHit(T.tools.borer.reach);
+        if (!hit || !this.planet) break;
+        const top = hit.y + 1;
+        const floor = Math.max(this.planet.volume.grid.yBottom, top - T.tools.borer.maxDepth);
+        this.borer = { x: hit.x, z: hit.z, top, bottom: top, target: top, floor, report: null };
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  /** Bores the shaft down; each step re-cuts a little above its new bottom so the walls stay smooth. */
+  private stepBorer(dt: number): void {
+    const b = this.borer;
+    if (!b) return;
+    b.target = Math.max(b.floor, b.target - T.tools.borer.rate * dt);
+    if (b.bottom - b.target < 0.25 && b.target > b.floor) return;
+    const r = this.carve(borerCut(b.x, b.z, Math.min(b.top, b.bottom + T.tools.borer.recut), b.target, this.tier), false);
+    b.bottom = b.target;
+    if (!r) {
+      this.borer = null;
+      return;
+    }
+    b.report = b.report ? mergeReports(b.report, r) : r;
+    this.onDug(b.report);
+    const stuck = r.blocked > 0 && Object.keys(r.removed).length === 0;
+    if (stuck || b.bottom <= b.floor) this.borer = null;
+  }
+
+  /** While F is held with the vehicle, sweeps a 4 m tunnel along the camera's path, a little ahead of it. */
+  private stepDrive(): void {
+    if (this.tool !== 'vehicle' || !this.keys.has('KeyF') || !this.field) {
+      this.drive = null;
+      this.driveReport = null;
+      return;
+    }
+    const at = this.ahead.copy(this.camera.position).addScaledVector(this.camera.getWorldDirection(this.aim), T.tools.vehicle.ahead);
+    if (this.drive && this.drive.distanceTo(at) < T.tools.vehicle.step) return;
+    const from = this.drive ?? at;
+    const r = this.carve(vehicleCut(from, at, this.tier), false);
+    this.drive = (this.drive ?? new THREE.Vector3()).copy(at);
+    if (!r) return;
+    this.driveReport = this.driveReport ? mergeReports(this.driveReport, r) : r;
+    this.onDug(this.driveReport);
+  }
+
   setQuality(qn: Quality): void {
     saveQuality(qn);
     this.quality = qn;
@@ -740,17 +850,30 @@ export class View3D {
     };
     const press = (e: MouseEvent) => {
       el.focus();
-      if (e.button === 0 && document.pointerLockElement !== el) {
+      if (e.button !== 0) return;
+      if (document.pointerLockElement === el && this.tool !== 'fly') {
+        this.firing = true;
+        this.laserTimer = 0;
+        this.useTool();
+        return;
+      }
+      if (document.pointerLockElement !== el) {
         this.dragging = true;
         Promise.resolve(el.requestPointerLock?.()).catch(() => {});
       }
     };
-    const release = () => (this.dragging = false);
+    const release = () => {
+      this.dragging = false;
+      this.firing = false;
+    };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       this.speedMul = Math.max(0.1, Math.min(10, this.speedMul * Math.exp(-e.deltaY * 0.001)));
     };
-    const blur = () => this.keys.clear();
+    const blur = () => {
+      this.keys.clear();
+      this.firing = false;
+    };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
@@ -798,6 +921,15 @@ export class View3D {
     cam.z = Math.max(-pad, Math.min(f.size + pad, cam.z));
     cam.y = Math.max(min - 40, Math.min(3000, cam.y));
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    if (this.firing && this.tool === 'laser') {
+      this.laserTimer += dt;
+      while (this.laserTimer >= T.dig.interval) {
+        this.laserTimer -= T.dig.interval;
+        this.useTool();
+      }
+    }
+    this.stepBorer(dt);
+    this.stepDrive();
     this.lamp.position.copy(cam);
     this.world.uEye.value.copy(cam);
     const ahead = QUALITY[this.quality].shadowRange * 0.4;

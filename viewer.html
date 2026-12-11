@@ -59,7 +59,7 @@
             <label><input type="checkbox" id="layer-alteration"> Alteration halos</label>
             <label><input type="checkbox" id="layer-slope"> Slope over 22°</label>
             <label><input type="checkbox" id="layer-landforms"> Landforms</label>
-            <label title="Player edits come with saves, in a later step"><input type="checkbox" id="layer-edits" disabled> Player edits</label>
+            <label><input type="checkbox" id="layer-edits" checked> Player edits</label>
           </div>
           <div class="v-slicebar" id="slice-bar" hidden>
             <label for="slice-depth">Depth below the surface</label>
@@ -99,14 +99,24 @@
             <span id="title-3d">3D view</span>
             <label><input type="checkbox" id="xray"> Ghost ground (see ore from above)</label>
             <label>Quality <select id="quality"><option value="high">High</option><option value="low">Low</option></select></label>
+            <div class="v-seg v-tools" id="dig-tools" role="group" aria-label="Dig tool">
+              <button type="button" data-tool="fly" class="on">Fly</button>
+              <button type="button" data-tool="laser">Laser</button>
+              <button type="button" data-tool="charge">Charge</button>
+              <button type="button" data-tool="borer">Borer</button>
+              <button type="button" data-tool="vehicle">Vehicle</button>
+            </div>
+            <label>Tier <select id="dig-tier"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
+            <label id="charge-size-label" hidden>Charge size <input type="range" id="charge-size" min="4" max="8" step="0.5" value="6"> <span id="charge-size-value">6 m</span></label>
             <div class="v-grow"></div>
             <button id="close-3d" type="button">Close 3D</button>
           </div>
           <div class="v-3dview" id="view-3d">
             <div class="v-cross" aria-hidden="true"></div>
             <div class="v-hud" id="fly-hud"></div>
-            <div class="v-hud v-keys">Click to look around (Esc frees the mouse) · <b>W A S D</b> fly · <b>Space</b> / <b>C</b> up and down · <b>Arrows</b> look · <b>Shift</b> fast · wheel sets speed · fly below the ground to go inside</div>
+            <div class="v-hud v-keys">Click to look around (Esc frees the mouse) · <b>W A S D</b> fly · <b>Space</b> / <b>C</b> up and down · <b>Arrows</b> look · <b>Shift</b> fast · wheel sets speed · fly below the ground to go inside · pick a tool, then click to dig (hold for the laser) · hold <b>F</b> to drive the vehicle</div>
             <div class="v-target" id="fly-target" hidden></div>
+            <div class="v-report" id="dig-report" hidden></div>
           </div>
         </section>
       </main>

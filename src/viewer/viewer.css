@@ -72,6 +72,13 @@ body.dragging .v-drop { border-color: #7cc4ff; color: #7cc4ff; }
 .v-hud.under { border-color: #ffd166; }
 .v-cross { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; z-index: 1; pointer-events: none; border: 1.5px solid rgba(255, 255, 255, 0.7); border-radius: 50%; }
 .v-target { position: absolute; left: 50%; top: calc(50% + 18px); transform: translateX(-50%); z-index: 1; pointer-events: none; background: rgba(7, 9, 18, 0.85); border: 1px solid #3a4560; border-radius: 6px; padding: 6px 10px; white-space: nowrap; }
+.v-report { position: absolute; right: 12px; top: 12px; z-index: 1; max-width: 340px; background: rgba(7, 9, 18, 0.85); border: 1px solid #2a3142; border-radius: 8px; padding: 8px 12px; pointer-events: none; font-variant-numeric: tabular-nums; line-height: 1.5; }
+.v-report .warn { color: #ffd166; }
+.v-3dbar input[type='range'] { width: 90px; }
+.v-3dbar { flex-wrap: wrap; row-gap: 8px; }
+.v-3dbar label, #title-3d { white-space: nowrap; }
+.v-3dbar .v-seg button { min-width: 0; height: 30px; padding: 0 12px; border: 0; background: transparent; }
+.v-3dbar .v-seg button.on { background: #2a3550; color: #e6e9f2; }
 .v-3dview canvas { outline: none; }
 
 .v-tabs button:disabled { opacity: 0.45; cursor: not-allowed; }

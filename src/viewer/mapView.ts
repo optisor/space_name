@@ -13,6 +13,7 @@ export interface MapLayers {
   alteration: boolean;
   slope: boolean;
   landforms: boolean;
+  edits: boolean;
 }
 
 export interface HoverInfo {
@@ -37,7 +38,7 @@ export function rasterCanvas(r: Raster): HTMLCanvasElement {
  * Drag to pan, wheel to zoom, click to pick (or, in line mode, to set the ends of the section line).
  */
 export class MapView {
-  layers: MapLayers = { shading: true, areas: true, ore: true, geology: false, alteration: false, slope: false, landforms: false };
+  layers: MapLayers = { shading: true, areas: true, ore: true, geology: false, alteration: false, slope: false, landforms: false, edits: true };
   onLine: (l: SectionLine) => void = () => {};
   private planet: PlanetData | null = null;
   private base: HTMLCanvasElement | null = null;
@@ -59,6 +60,7 @@ export class MapView {
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private ctx: CanvasRenderingContext2D;
   private queued = false;
+  private edits: { x: number; z: number }[] = [];
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -137,6 +139,12 @@ export class MapView {
     this.lineMode = on;
     this.lineStart = null;
     this.canvas.classList.toggle('line', on);
+    this.draw();
+  }
+
+  /** Centres of dug columns, drawn by the Player edits layer. */
+  setEdits(points: { x: number; z: number }[]): void {
+    this.edits = points;
     this.draw();
   }
 
@@ -318,6 +326,17 @@ export class MapView {
           ctx.fillStyle = o.color;
           ctx.fillText(o.name, sx(o.x) + 4 * dpr, sy(o.z) - 4 * dpr);
         }
+      }
+    }
+    if (this.layers.edits && this.edits.length) {
+      ctx.strokeStyle = '#ff8c42';
+      ctx.fillStyle = 'rgba(255, 140, 66, 0.25)';
+      ctx.lineWidth = 1.5 * dpr;
+      for (const e of this.edits) {
+        ctx.beginPath();
+        ctx.arc(sx(e.x), sy(e.z), Math.max(4 * dpr, T.voxel.editMarker * this.scale), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
     }
     if (this.layers.areas) {
