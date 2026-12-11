@@ -70,6 +70,31 @@ Blobs made before format version 4 no longer open and need generating again.
 
 During development, blobs are written to `./planets/`, which is git-ignored. Later, a cloud blob store will replace that folder; the game and the viewer only see the `BlobStore` interface in `src/store/`.
 
+### Digging
+
+The ground can be carved anywhere, down to the bottom of the 500 m underground. Near the camera (about 100 m) the
+ground is drawn from 32 m carvable chunks sampled every metre; beyond that the height-grid tiles draw it as before,
+and the two meet without a visible seam. The solidity of any 1 m sample comes from the surface grid, the 4 m cells of
+the planet file and deterministic fine detail that rounds and roughens cave walls and spreads ore through its cells;
+fine detail never moves material from one cell to another. The same answer drives collisions and the mesh.
+
+Four tools, each with a hardness tier from 1 to 5 (a tool only cuts rock at or below its tier):
+
+- **Hand laser**: a 1.3 m bite up to 7 m away; hold to keep cutting.
+- **Charge**: blows out a rough sphere 4 to 8 m across.
+- **Shaft borer**: bores a 3 m shaft straight down until it meets rock it cannot cut.
+- **Mining vehicle**: cuts a 4 m tunnel along its path (hold F in the viewer).
+
+Each cut reports the volume of every material removed, the ore removed per commodity (from grade and the fine-detail
+share of each voxel) and whether it broke into gas, water or brine or dug in fractured rock. Cut rock shows its true,
+brighter colour with faint tool marks; natural caves and lava tubes are open and can be flown into; ore glints on
+exposed rock. Meshing runs in a background worker (falling back to the main thread if the worker fails).
+
+Digs are saved per planet in the browser (IndexedDB), keyed by planet id, generator version and chunk; the planet
+file is never changed. Digs saved under an older generator version are set aside and the viewer offers to clear them.
+In the viewer, open a planet in 3D, pick a tool in the 3D bar and click to dig; the map's Player edits layer shows
+where the ground has been dug.
+
 ## Planet viewer
 
 Run `npm run dev` and open http://localhost:5173/viewer.html.
