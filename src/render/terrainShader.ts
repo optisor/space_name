@@ -35,6 +35,7 @@ export const FRAGMENT_HEAD = /* glsl */ `
 uniform vec3 uSlotCol[8]; uniform vec3 uSlotTrue[8]; uniform float uSlotPat[8]; uniform float uSlotRelief[8];
 uniform float uTiny; uniform float uBump; uniform vec2 uWind;
 uniform float uFresh; uniform float uMark; uniform float uGlintScale;
+uniform float uGlintSize; uniform float uGlintDensity;
 uniform sampler2D uHole; uniform vec4 uHoleRect; uniform float uHoleOn;
 varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec4 vUnder; varying vec4 vCut; varying vec4 vGlint; varying vec3 vWn;
 // Hash that stays precise at planet coordinates (thousands of metres): the first fract keeps the numbers small.
@@ -162,24 +163,36 @@ vec2 tc = tiny(P, px); float tiw = uTiny * (pat > 0.5 && pat < 2.5 ? 0.0 : 1.0) 
 // or the lighting draws a dark stepped outline along the edge.
 float edgeFlat = best2 > -8.0 ? clamp(gap / max(8.0 * gapW, 1e-4), 0.0, 1.0) : 1.0;
 bumpH = (bumpH + tc.x * tiw) * relief * edgeFlat * (1.0 - seam); col *= 1.0 + 0.35*tc.y*tiw;
-// Ore glints on exposed rock, in the commodity colour; denser where the grade is higher. Specks sit at jittered
-// points of a fine grid, so they never line up, and fade out before they are smaller than a pixel. The grid is bent
-// by the shared slow noise (a few cells over a few metres), so no row of it stays straight, and the cells are hashed
-// modulo 1024: the hash loses float precision on world-sized cell numbers and then draws rows of its own.
+// Ore glints on exposed rock: tiny specks in the commodity colour, at jittered points of a fine grid, one per cell
+// at most. The share of cells with a speck grows with the grade (uGlintDensity at the richest), so low-grade rock
+// shows only a scattered few. Specks are sized in metres (uGlintSize), measured in metres so they stay round, and
+// widened to about a pixel at least, dimmed by the area they were widened over; they fade out once the grid itself is
+// finer than a pixel. The grid is bent by the shared slow noise, so no row of it stays straight, and the cells are
+// hashed modulo 1024: the hash loses float precision on world-sized cell numbers and then draws rows of its own.
 vec2 gq = P * uGlintScale + 3.0 * vec2(A1, B1); vec2 gi = floor(gq); vec2 gk = mod(gi, 1024.0);
+vec2 gj = h22(gk + 1.7);
+// Widened by the narrow side of the pixel footprint only: on a wall seen edge-on the long side spans centimetres
+// along the view, and widening by it drew each speck as a streak.
+float gR = max(uGlintSize, 0.6 * min(length(dFdx(vWp)), length(dFdy(vWp))));
+float gD = length(fract(gq) - 0.15 - 0.7 * gj) / uGlintScale;
 float glintSpeck = vGlint.a > 0.0
-  ? step(h21(gk + 5.3), vGlint.a * 2.5) * (1.0 - smoothstep(0.12, 0.3, length(fract(gq) - 0.15 - 0.7 * h22(gk + 1.7)))) * (1.0 - smoothstep(0.5, 1.0, px * uGlintScale))
+  ? step(h21(gk + 5.3), uGlintDensity * min(vGlint.a, 1.0)) * (1.0 - smoothstep(0.25 * gR, gR, gD))
+    * (uGlintSize * uGlintSize) / (gR * gR) * (1.0 - smoothstep(0.5, 1.0, px * uGlintScale))
   : 0.0;
-col = mix(col, vGlint.rgb, glintSpeck * 0.8);
+// Each speck is a small mirror facing its own way (from its jitter, no extra hash), so it flashes when it faces
+// between the light and the eye and is dull otherwise.
+vec3 gFacet = vec3(gj.x - 0.5, fract(gj.x * 7.13 + gj.y * 3.71) - 0.5, gj.y - 0.5) * 1.6;
+col = mix(col, vGlint.rgb * 1.5, min(1.0, glintSpeck * 1.2));
 diffuseColor.rgb = col;`;
 
-/** Glints are glossy and a little metallic, and catch a touch of light of their own. */
+/** Glints are glossy and partly metallic. Their own light is a dim glow plus a flash when the speck's facet faces the
+ * eye (where the camera lamp and, near enough, the light behind the viewer reflect straight back). */
 export const FRAGMENT_ROUGHNESS = /* glsl */ `
-roughnessFactor = mix(roughnessFactor, 0.3, glintSpeck);`;
+roughnessFactor = mix(roughnessFactor, 0.12, glintSpeck);`;
 export const FRAGMENT_METALNESS = /* glsl */ `
-metalnessFactor = mix(metalnessFactor, 0.7, glintSpeck);`;
+metalnessFactor = mix(metalnessFactor, 0.5, glintSpeck);`;
 export const FRAGMENT_EMISSIVE = /* glsl */ `
-totalEmissiveRadiance += vGlint.rgb * glintSpeck * 0.3;`;
+totalEmissiveRadiance += vGlint.rgb * glintSpeck * (0.35 + 2.0 * pow(max(dot(normal, normalize(vViewPosition)), 0.0), 12.0));`;
 
 export const FRAGMENT_NORMAL = /* glsl */ `
 { vec3 dpdx = dFdx(-vViewPosition), dpdy = dFdy(-vViewPosition); float bx = dFdx(bumpH), by = dFdy(bumpH);
@@ -190,4 +203,6 @@ export const FRAGMENT_NORMAL = /* glsl */ `
   // Seen nearly edge-on (a crater lip, the far side of a ridge) a pixel spans metres of bump along the view, so
   // neighbouring pixels hit the cap in turn and draw a dotted line along the edge; fade the bump out there.
   gr *= smoothstep(0.08, 0.3, abs(dot(normal, normalize(vViewPosition))));
-  normal = normalize(abs(det) * normal - gr); }`;
+  normal = normalize(abs(det) * normal - gr);
+  // A glint speck faces its own way: its facet, turned into view space, tilts the normal at the speck.
+  normal = normalize(normal + glintSpeck * (viewMatrix * vec4(gFacet, 0.0)).xyz); }`;

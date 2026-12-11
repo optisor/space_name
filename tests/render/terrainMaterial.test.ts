@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { REGOLITH, SAND } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { createCurveDepthMaterial, createTerrainMaterial, createWorldUniforms, curveVertex, injectTerrain } from '../../src/render/terrainMaterial';
-import { FRAGMENT_COLOUR, FRAGMENT_NORMAL } from '../../src/render/terrainShader';
+import { FRAGMENT_COLOUR, FRAGMENT_HEAD, FRAGMENT_NORMAL } from '../../src/render/terrainShader';
 import { addHoleTestFor, createHoleDepthMaterial, createHoleUniforms, holeMaterial } from '../../src/render/terrainMaterial';
 
 const shaderOf = () => ({
@@ -96,6 +96,21 @@ describe('carvable look', () => {
     expect(FRAGMENT_COLOUR).toContain('vec2 gq = P * uGlintScale + 3.0 * vec2(A1, B1)');
     expect(FRAGMENT_COLOUR).toContain('mod(gi, 1024.0)');
     expect(FRAGMENT_COLOUR).not.toMatch(/h2[12]\(gi\b/);
+  });
+
+  it('draws glints as tiny specks sized in metres, lit on a share of cells that grows with grade', () => {
+    expect(FRAGMENT_HEAD).toContain('uniform float uGlintSize; uniform float uGlintDensity;');
+    expect(FRAGMENT_COLOUR).toContain('uGlintDensity * min(vGlint.a, 1.0)');
+    expect(FRAGMENT_COLOUR).toContain('/ uGlintScale');
+    expect(FRAGMENT_COLOUR).not.toContain('vGlint.a * 2.5');
+    const w = createWorldUniforms(WORLD_LOOKS.storm);
+    expect(w.uGlintSize.value).toBeGreaterThan(0.002);
+    expect(w.uGlintSize.value).toBeLessThanOrEqual(0.015);
+    expect(w.uGlintDensity.value).toBeLessThanOrEqual(0.5);
+  });
+
+  it('tilts each speck by its own facet in world space, so specks catch the light at different angles', () => {
+    expect(FRAGMENT_NORMAL).toContain('viewMatrix * vec4(gFacet, 0.0)');
   });
 
   it('weighs the projection planes without dividing by zero on diagonal walls', () => {

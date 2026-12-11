@@ -22,6 +22,10 @@ export interface WorldUniforms {
   uMark: { value: number };
   /** Ore glint specks per metre. */
   uGlintScale: { value: number };
+  /** Radius of a glint speck, metres. */
+  uGlintSize: { value: number };
+  /** Share of glint cells lit at the richest grade. */
+  uGlintDensity: { value: number };
 }
 
 export function createWorldUniforms(look: WorldLook): WorldUniforms {
@@ -34,6 +38,8 @@ export function createWorldUniforms(look: WorldLook): WorldUniforms {
     uFresh: { value: T.carvedLook.freshBright },
     uMark: { value: T.carvedLook.markStrength },
     uGlintScale: { value: T.carvedLook.glintScale },
+    uGlintSize: { value: T.carvedLook.glintSize },
+    uGlintDensity: { value: T.carvedLook.glintDensity },
   };
 }
 

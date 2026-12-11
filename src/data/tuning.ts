@@ -101,7 +101,9 @@ export const TUNING = {
   carvedLook: {
     freshBright: 1.25,   // cut rock brightness over its true colour (tune by eye)
     markStrength: 1,     // relief of the tool marks on cut rock (tune by eye)
-    glintScale: 9,       // ore glint specks per metre (tune by eye)
+    glintScale: 9,       // ore glint candidate points per metre: one speck may sit in each cell of this grid
+    glintSize: 0.008,    // m: radius of an ore glint speck (about 1.5 cm across, 2 to 3 pixels at 5 m)
+    glintDensity: 0.4,   // share of grid cells that hold a speck at the richest grade; it falls in proportion to grade
     freshFull: 64,       // removal (of 255) at which a voxel counts as fully fresh cut rock
     caveLamp: 3,         // intensity of the camera lamp in open space underground, where walls are close and opaque (tune by eye)
     caveLampDecay: 2,    // its fall-off with distance (tune by eye)
