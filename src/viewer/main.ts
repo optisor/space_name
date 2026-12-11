@@ -24,6 +24,7 @@ import { loadQuality, type Quality } from '../render/quality';
 import { View3D, type DigTool } from './view3d';
 import { editPoints, reportLines } from './digReport';
 import { DigGrids } from '../voxel/digGrid';
+import { TUNING as T } from '../data/tuning';
 
 type Tab = 'map' | 'section' | 'slice' | 'table';
 
@@ -82,12 +83,12 @@ view3d.onStatus = (f) => {
   t.hidden = !f.target;
   if (f.target) t.textContent = `${f.target.name} · ${f.target.tier.toLowerCase()} · grade ${f.target.grade} · ${f.target.depth.toFixed(0)} m deep · ${f.target.dist.toFixed(0)} m away${f.target.system ? ` · ${f.target.system}` : ''}`;
 };
-view3d.onDug = (r) => {
+view3d.onDug = (r, note) => {
   const p = planet;
   if (!p) return;
   const el = $('dig-report');
   el.hidden = false;
-  el.innerHTML = reportLines(r, p.meta.geology.commodities)
+  el.innerHTML = reportLines(r, p.meta.geology.commodities, note)
     .map((l, i) => (i === 0 ? `<b>${esc(l.text)}</b>` : l.warn ? `<span class="warn">${esc(l.text)}</span>` : esc(l.text)))
     .join('<br>');
   map.setEdits(editPoints(digs));
@@ -427,7 +428,9 @@ function open3d(): void {
   $('dig-report').hidden = true;
   setDigTool('fly');
   view3d.setTier(Number($<HTMLSelectElement>('dig-tier').value));
-  view3d.setChargeSize(Number($<HTMLInputElement>('charge-size').value));
+  const size = Number($<HTMLInputElement>('charge-size').value);
+  $('charge-size-value').textContent = `${size} m`;
+  view3d.setChargeSize(size);
 }
 
 // ---------- generate and drop ----------
@@ -524,6 +527,15 @@ $<HTMLSelectElement>('quality').onchange = (e) => view3d.setQuality((e.target as
 $<HTMLInputElement>('xray').onchange = (e) => view3d.setGhost((e.target as HTMLInputElement).checked);
 for (const [id, key] of [['layer-shading', 'shading'], ['layer-areas', 'areas'], ['layer-ore', 'ore'], ['layer-geology', 'geology'], ['layer-alteration', 'alteration'], ['layer-slope', 'slope'], ['layer-landforms', 'landforms'], ['layer-edits', 'edits']] as const) {
   $<HTMLInputElement>(id).onchange = (e) => map.setLayers({ [key]: (e.target as HTMLInputElement).checked });
+}
+// The tier choices and the charge size range come from tuning.
+$('dig-tier').innerHTML = Array.from({ length: T.tools.tiers }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+{
+  const s = $<HTMLInputElement>('charge-size');
+  s.min = String(T.tools.charge.minSize);
+  s.max = String(T.tools.charge.maxSize);
+  s.value = String((T.tools.charge.minSize + T.tools.charge.maxSize) / 2);
+  $('charge-size-value').textContent = `${s.value} m`;
 }
 document.querySelectorAll<HTMLButtonElement>('#dig-tools button').forEach((b) => (b.onclick = () => setDigTool(b.dataset.tool as DigTool)));
 $<HTMLSelectElement>('dig-tier').onchange = (e) => view3d.setTier(Number((e.target as HTMLSelectElement).value));

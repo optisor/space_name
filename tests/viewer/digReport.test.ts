@@ -33,6 +33,12 @@ describe('dig report', () => {
     expect(reportLines(report({ incomplete: true }), []).some((l) => /still loading/.test(l.text))).toBe(true);
   });
 
+  it('ends with the note on why the borer stopped', () => {
+    const lines = reportLines(report({ tool: 'borer' }), [], { text: "Reached the bottom of the shaft's range" });
+    expect(lines[0].text).toBe('Shaft borer · tier 2');
+    expect(lines[lines.length - 1]).toEqual({ text: "Reached the bottom of the shaft's range" });
+  });
+
   it('marks each dug column on the map at its centre', () => {
     const digs = new DigGrids();
     digs.raise(40, 50, 70, 255, 1);

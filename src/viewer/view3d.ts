@@ -19,7 +19,9 @@ import { VoxelClient } from '../voxel/client';
 import { columnKey, type DigGrids, type ToolId } from '../voxel/digGrid';
 import { CHUNK as VOXEL_CHUNK, SolidityField, raycastSolid } from '../voxel/solidity';
 import { applyCut, borerCut, chargeCut, laserCut, mergeReports, shapeBounds, vehicleCut, type Cut, type DigReport } from '../voxel/tools';
+import { borerStep } from './borer';
 import { CarvableLayer, CarveBatch, keepRocks } from './carvable';
+import type { ReportLine } from './digReport';
 import type { OreCell, OrePalette } from './geoRender';
 import { aimedPoint, DIFFICULTY_COLORS, TIER_NAMES, typeOf } from './model';
 
@@ -160,7 +162,8 @@ export class View3D {
   private sinceLod = 0;
   private sinceStatus = 0;
   private resizeObs = new ResizeObserver(() => this.resize());
-  onDug: (r: DigReport) => void = () => {};
+  /** A cut's report, or the running total of a borer shaft or a vehicle drive; `note` says why the borer stopped. */
+  onDug: (r: DigReport, note?: ReportLine) => void = () => {};
   private hole: HoleUniforms | null = null;
   private holeDepth: THREE.MeshDepthMaterial | null = null;
   private field: SolidityField | null = null;
@@ -184,12 +187,15 @@ export class View3D {
   });
   private tool: DigTool = 'fly';
   private tier = 1;
-  private chargeSize = 6;
+  private chargeSize = (T.tools.charge.minSize + T.tools.charge.maxSize) / 2;
   /** The mouse button is held with a tool selected (the laser keeps cutting). */
   private firing = false;
   private laserTimer = 0;
-  /** The shaft being bored: its axis, top, cut bottom, the depth it is heading for, its deepest point and the running report. */
-  private borer: { x: number; z: number; top: number; bottom: number; target: number; floor: number; report: DigReport | null } | null = null;
+  /**
+   * The shaft being bored: its axis, top, cut bottom, the depth it is heading for, its deepest point, the running report
+   * and the incomplete steps in a row.
+   */
+  private borer: { x: number; z: number; top: number; bottom: number; target: number; floor: number; report: DigReport | null; retries: number } | null = null;
   /** Where the vehicle last cut while F is held, and the drive's running report. */
   private drive: THREE.Vector3 | null = null;
   private driveReport: DigReport | null = null;
@@ -641,9 +647,9 @@ export class View3D {
         }
         const hit = this.aimHit(T.tools.borer.reach);
         if (!hit || !this.planet) break;
-        const top = hit.y + 1;
+        const top = hit.y + T.tools.borer.startAbove;
         const floor = Math.max(this.planet.volume.grid.yBottom, top - T.tools.borer.maxDepth);
-        this.borer = { x: hit.x, z: hit.z, top, bottom: top, target: top, floor, report: null };
+        this.borer = { x: hit.x, z: hit.z, top, bottom: top, target: top, floor, report: null, retries: 0 };
         break;
       }
       default:
@@ -651,27 +657,46 @@ export class View3D {
     }
   }
 
-  /** Bores the shaft down; each step re-cuts a little above its new bottom so the walls stay smooth. */
+  /**
+   * Bores the shaft down; each step re-cuts a little above its new bottom so the walls stay smooth. A step that waited
+   * for the underground to load keeps the bottom where it was, so the next step cuts that slice again.
+   */
   private stepBorer(dt: number): void {
     const b = this.borer;
     if (!b) return;
     b.target = Math.max(b.floor, b.target - T.tools.borer.rate * dt);
-    if (b.bottom - b.target < 0.25 && b.target > b.floor) return;
+    if (b.bottom - b.target < T.tools.borer.step && b.target > b.floor) return;
     const r = this.carve(borerCut(b.x, b.z, Math.min(b.top, b.bottom + T.tools.borer.recut), b.target, this.tier), false);
-    b.bottom = b.target;
     if (!r) {
       this.borer = null;
       return;
     }
     b.report = b.report ? mergeReports(b.report, r) : r;
-    this.onDug(b.report);
-    const stuck = r.blocked > 0 && Object.keys(r.removed).length === 0;
-    if (stuck || b.bottom <= b.floor) this.borer = null;
+    // The running total is incomplete only while the latest step is: a retried slice that went through is whole.
+    b.report.incomplete = r.incomplete;
+    const next = borerStep(r, b.target, b.floor, b.retries);
+    if (next === 'retry') {
+      b.retries++;
+      b.target = b.bottom;
+    } else {
+      b.retries = 0;
+      b.bottom = b.target;
+    }
+    let note: ReportLine | undefined;
+    if (next === 'floor') note = { text: "Reached the bottom of the shaft's range" };
+    else if (next === 'loading') note = { text: 'Borer stopped: the underground below is still loading', warn: true };
+    if (next !== 'retry' && next !== 'advance') this.borer = null;
+    this.onDug(b.report, note);
+  }
+
+  /** The mouse is captured by the 3D view, as the laser and the vehicle need. */
+  private locked(): boolean {
+    return !!this.renderer && document.pointerLockElement === this.renderer.domElement;
   }
 
   /** While F is held with the vehicle, sweeps a 4 m tunnel along the camera's path, a little ahead of it. */
   private stepDrive(): void {
-    if (this.tool !== 'vehicle' || !this.keys.has('KeyF') || !this.field) {
+    if (this.tool !== 'vehicle' || !this.keys.has('KeyF') || !this.field || !this.locked()) {
       this.drive = null;
       this.driveReport = null;
       return;
@@ -862,21 +887,30 @@ export class View3D {
         Promise.resolve(el.requestPointerLock?.()).catch(() => {});
       }
     };
-    const release = () => {
+    const release = (e: MouseEvent) => {
       this.dragging = false;
-      this.firing = false;
+      if (e.button === 0) this.firing = false;
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       this.speedMul = Math.max(0.1, Math.min(10, this.speedMul * Math.exp(-e.deltaY * 0.001)));
     };
+    // Freeing the mouse or leaving the window stops the tools: the laser, and a borer that would bore on unseen.
+    const stopTools = () => {
+      this.firing = false;
+      this.borer = null;
+    };
     const blur = () => {
       this.keys.clear();
-      this.firing = false;
+      stopTools();
+    };
+    const lockChange = () => {
+      if (document.pointerLockElement !== el) stopTools();
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
+    document.addEventListener('pointerlockchange', lockChange);
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', release);
     el.addEventListener('mousedown', press);
@@ -885,6 +919,7 @@ export class View3D {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
+      document.removeEventListener('pointerlockchange', lockChange);
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', release);
       el.removeEventListener('mousedown', press);
@@ -921,7 +956,7 @@ export class View3D {
     cam.z = Math.max(-pad, Math.min(f.size + pad, cam.z));
     cam.y = Math.max(min - 40, Math.min(3000, cam.y));
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-    if (this.firing && this.tool === 'laser') {
+    if (this.firing && this.tool === 'laser' && this.locked()) {
       this.laserTimer += dt;
       while (this.laserTimer >= T.dig.interval) {
         this.laserTimer -= T.dig.interval;

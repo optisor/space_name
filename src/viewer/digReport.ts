@@ -15,8 +15,11 @@ const TOOL_NAMES: Record<DigReport['tool'], string> = { laser: 'Hand laser', cha
 const vol = (m3: number) => (m3 < 100 ? `${m3.toFixed(1)} m³` : formatVolume(m3));
 const tonnes = (t: number) => (t < 100 ? `${t.toFixed(2)} t` : formatTonnes(t));
 
-/** The dig report panel's lines for one cut, or for the running total of a borer shaft or a vehicle drive. */
-export function reportLines(r: DigReport, commodities: readonly CommodityId[]): ReportLine[] {
+/**
+ * The dig report panel's lines for one cut, or for the running total of a borer shaft or a vehicle drive; `note` (why
+ * the borer stopped) goes last.
+ */
+export function reportLines(r: DigReport, commodities: readonly CommodityId[], note?: ReportLine): ReportLine[] {
   const lines: ReportLine[] = [{ text: `${TOOL_NAMES[r.tool]} · tier ${r.tier}` }];
   const removed = Object.entries(r.removed)
     .map(([m, v]) => [Number(m), v] as const)
@@ -33,6 +36,7 @@ export function reportLines(r: DigReport, commodities: readonly CommodityId[]): 
   if (r.fractured) lines.push({ text: 'Dug in fractured rock', warn: true });
   if (r.blocked > 0 && r.hardest) lines.push({ text: `${material(r.hardest).name} needs tier ${material(r.hardest).hardness}: left standing`, warn: true });
   if (r.incomplete) lines.push({ text: 'Part of the cut was skipped: the underground there is still loading', warn: true });
+  if (note) lines.push(note);
   return lines;
 }
 

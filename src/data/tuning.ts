@@ -96,7 +96,10 @@ export const TUNING = {
     tiers: 5,                                         // hardness tiers a tool can have
     // The hand laser's bite and reach are dig.radius and dig.reach.
     charge: { minSize: 4, maxSize: 8, reach: 60, depth: 0.5 },          // m: sphere diameter 4 to 8; how far a charge can be placed; share of the radius pushed into the rock
-    borer: { radius: 1.5, rate: 2, maxDepth: 500, recut: 1.5, reach: 60 }, // m: 3 m across; m per second of boring in the viewer; deepest shaft; depth re-cut each step; how far it can be aimed
+    // m: 3 m across; m per second of boring in the viewer; deepest shaft; depth re-cut each step; how far it can be aimed;
+    // depth bored between cuts; how far above the aimed point the shaft starts. retries: steps in a row the borer waits
+    // for the underground to load before it stops (one step is `step` of travel, about 0.13 s).
+    borer: { radius: 1.5, rate: 2, maxDepth: 500, recut: 1.5, reach: 60, step: 0.25, startAbove: 1, retries: 16 },
     vehicle: { radius: 2, step: 1, ahead: 3 },                          // m: 4 m tunnel; travel between cuts; how far ahead of the vehicle it cuts
   },
   carvedLook: {
