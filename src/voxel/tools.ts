@@ -87,7 +87,7 @@ export interface DigReport {
   water: boolean;
   brine: boolean;
   fractured: boolean;
-  /** Voxels left standing because they are harder than the tier. */
+  /** Voxels the cut would have changed but left standing because they are harder than the tier; voxels already cut are not counted. Merged reports sum it. Gas, water, brine and fractured flags count only where the shape covers a voxel by half or more. */
   blocked: number;
   /** The hardest material left standing; 0 for none. */
   hardest: number;
@@ -124,23 +124,27 @@ export function applyCut(cut: Cut, field: SolidityField, digs: DigGrids, commodi
           r.incomplete = true;
           continue;
         }
-        if (s.cell === GAS) r.gas = true;
-        else if (s.cell === WATER) r.water = true;
-        else if (s.cell === BRINE) r.brine = true;
+        // Hazards count only where the shape's body reaches (coverage of half or more), not on its edge ramp.
+        if (cov >= 0.5) {
+          if (s.cell === GAS) r.gas = true;
+          else if (s.cell === WATER) r.water = true;
+          else if (s.cell === BRINE) r.brine = true;
+        }
         if (s.material === 0 || s.solidity <= -1) continue;
+        const old = digs.removal(ix, iy, iz), next = Math.round(cov * 255);
+        // Voxels already cut as far as this cut would cut them change nothing: not blocked, not new fractured rock.
+        if (next <= old) continue;
         const hard = hardnessOf(s.material);
         if (hard > cut.tier) {
           r.blocked++;
           if (hard > hardnessOf(r.hardest)) r.hardest = s.material;
           continue;
         }
-        const old = digs.removal(ix, iy, iz), next = Math.round(cov * 255);
-        if (next <= old) continue;
         const vol = fill(Math.max(-1, s.solidity - (2 * old) / 255)) - fill(Math.max(-1, s.solidity - (2 * next) / 255));
         digs.raise(ix, iy, iz, next, code);
         changed.add(chunkKey(Math.floor(ix / CHUNK), Math.floor(iy / CHUNK), Math.floor(iz / CHUNK)));
         meshesUsing(ix, iy, iz, remesh);
-        if (s.flags & FLAG_FRACTURED) r.fractured = true;
+        if (cov >= 0.5 && s.flags & FLAG_FRACTURED) r.fractured = true;
         if (vol <= 0) continue;
         r.removed[s.material] = (r.removed[s.material] ?? 0) + vol;
         const slot = oreSlot(s.ore);

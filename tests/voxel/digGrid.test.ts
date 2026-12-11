@@ -10,6 +10,7 @@ describe('dig grids', () => {
     expect(chunkKey(-1, 0, 3)).toBe('-1,0,3');
     expect(parseChunkKey('-1,0,3')).toEqual([-1, 0, 3]);
     expect(() => parseChunkKey('1,2')).toThrow(/chunk key/);
+    for (const bad of ['1,,2', ' 1,2,3', '1.0,2,3', '1,2,3,4', '']) expect(() => parseChunkKey(bad)).toThrow(/chunk key/);
   });
 
   it('raises removal per voxel, across chunk edges', () => {

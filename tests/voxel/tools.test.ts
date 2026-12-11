@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { GRANITE, REGOLITH, SANDSTONE, oreGrade, oreSlot } from '../../src/geology/materials';
+import { BRINE, GRANITE, MATERIALS, REGOLITH, SANDSTONE, oreGrade, oreSlot } from '../../src/geology/materials';
 import { DigGrids } from '../../src/voxel/digGrid';
 import { SolidityField, newSample } from '../../src/voxel/solidity';
 import { applyCut, borerCut, chargeCut, coverage, laserCut, mergeReports, shapeBounds, vehicleCut } from '../../src/voxel/tools';
@@ -136,5 +136,71 @@ describe('dig report', () => {
     expect(m.blocked).toBe(a.blocked + b.blocked);
     expect(m.hardest).toBe(GRANITE);
     expect(m.changed).toEqual([...new Set([...a.changed, ...b.changed])].sort());
+  });
+});
+
+describe('dig report, edge cases', () => {
+  it('does not count rock already cut as blocked on a later cut', () => {
+    const { digs, field } = fresh();
+    const open = applyCut(chargeCut({ x: 48, y: 16, z: 48 }, 6, 5), field, digs, 2);
+    expect(open.blocked).toBe(0);
+    const again = applyCut(chargeCut({ x: 48, y: 16, z: 48 }, 6, 2), field, digs, 2);
+    expect(again.blocked).toBe(0);
+    expect(again.hardest).toBe(0);
+    const bore = fresh();
+    const a = applyCut(borerCut(100, 150, 64, 40, 2), bore.field, bore.digs, 2);
+    const b = applyCut(borerCut(100, 150, 64, 40, 2), bore.field, bore.digs, 2);
+    expect(a.blocked).toBeGreaterThan(0);
+    expect(b.blocked).toBe(a.blocked);
+    // a re-cut that reaches no deeper adds nothing standing that was not already counted
+    const c = applyCut(borerCut(100, 150, 48, 40, 2), bore.field, bore.digs, 2);
+    expect(c.blocked).toBeLessThanOrEqual(a.blocked);
+  });
+
+  it('never cuts a voxel harder than the tier, and leaves edge voxels partly cut', () => {
+    const { digs, field } = fresh();
+    applyCut(borerCut(100, 150, 64, 40, 2), field, digs, 2);
+    const s = newSample();
+    let partial = 0;
+    for (let iz = 145; iz <= 155; iz++)
+      for (let iy = 38; iy <= 66; iy++)
+        for (let ix = 95; ix <= 105; ix++) {
+          const rem = digs.removal(ix, iy, iz);
+          if (rem > 0 && rem < 255) partial++;
+          if (!field.natural(ix + 0.5, iy + 0.5, iz + 0.5, s) || !s.material) continue;
+          if (MATERIALS[s.material].hardness > 2) expect(rem).toBe(0);
+        }
+    expect(partial).toBeGreaterThan(0);
+    const sph = fresh();
+    applyCut(chargeCut({ x: 48, y: 16, z: 48 }, 6, 5), sph.field, sph.digs, 2);
+    let mid = 0;
+    for (let ix = 40; ix < 56; ix++) {
+      const rem = sph.digs.removal(ix, 16, 48);
+      if (rem > 0 && rem < 255) mid++;
+    }
+    expect(mid).toBeGreaterThan(0);
+  });
+
+  it('flags gas only where the shape body reaches, not its edge ramp', () => {
+    const { digs, field } = fresh();
+    const graze = applyCut(chargeCut({ x: 118.3, y: 38.5, z: 124.5 }, 4, 5), field, digs, 2);
+    expect(graze.gas).toBe(false);
+    const hit = applyCut(chargeCut({ x: 120.5, y: 38.5, z: 124.5 }, 4, 5), field, digs, 2);
+    expect(hit.gas).toBe(true);
+  });
+
+  it('flags brine', () => {
+    const digs = new DigGrids();
+    const brine = {
+      grid: vol.grid,
+      cell(ci: number, ck: number, j: number, out: Uint8Array) {
+        const ok = vol.cell(ci, ck, j, out);
+        if (ci >= 30 && ci <= 31 && ck >= 30 && ck <= 31 && j === 6) out[0] = BRINE;
+        return ok;
+      },
+    };
+    const field = new SolidityField(heights, brine, SEED, digs);
+    expect(applyCut(chargeCut({ x: 124, y: 42, z: 124 }, 6, 5), field, digs, 2).brine).toBe(true);
+    expect(applyCut(chargeCut({ x: 124, y: 42, z: 124 }, 6, 5), fresh().field, fresh().digs, 2).brine).toBe(false);
   });
 });

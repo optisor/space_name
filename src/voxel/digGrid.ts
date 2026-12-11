@@ -17,8 +17,8 @@ export const columnKey = (cx: number, cz: number): string => `${cx},${cz}`;
 export const voxelIndex = (lx: number, ly: number, lz: number): number => (lz * CHUNK + ly) * CHUNK + lx;
 
 export function parseChunkKey(key: string): [number, number, number] {
+  if (!/^-?\d+,-?\d+,-?\d+$/.test(key)) throw new Error(`Bad chunk key "${key}"`);
   const p = key.split(',').map(Number);
-  if (p.length !== 3 || p.some((v) => !Number.isInteger(v))) throw new Error(`Bad chunk key "${key}"`);
   return [p[0], p[1], p[2]];
 }
 
