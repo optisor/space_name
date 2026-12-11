@@ -60,8 +60,14 @@ const KERNEL = [1, 2, 1];
 const ROCK_SEED = 9151;
 const rp = new Float64Array(3);
 const cellOut = new Uint8Array(3);
-const warpAxis = (u: number, v: number, w: number, seed: number) =>
-  ((2 / 3) * valueNoise3(u, v, w, seed) + (1 / 3) * valueNoise3(u * 2.1, v * 2.1, w * 2.1, seed + 1) - 0.5) * 2 * MATERIAL_WARP;
+/** One axis of the rock look's warp, −amp to amp metres. */
+const warpAxis = (u: number, v: number, w: number, seed: number, amp: number) =>
+  ((2 / 3) * valueNoise3(u, v, w, seed) + (1 / 3) * valueNoise3(u * 2.1, v * 2.1, w * 2.1, seed + 1) - 0.5) * 2 * amp;
+/** Sharpens a cell fraction, so a neighbour cell's look reaches only about 0.8 m past the (warped) shared face. */
+const sharpen = (f: number) => {
+  const t = Math.max(0, Math.min(1, (f - 0.3) / 0.4));
+  return t * t * (3 - 2 * t);
+};
 /** The rock look tries the full warp, then half of it, then none, until it finds solid rock round the point. */
 const WARP_TRIES = [1, 0.5, 0];
 const NODE_CACHE = T.voxel.lookCache;
@@ -116,18 +122,19 @@ export class GroundGrid implements GroundLook {
 
   /**
    * The rock look at a point: the materials of the eight cells whose centres surround a warped point, weighted
-   * trilinearly, so the look changes smoothly with position (no step between neighbouring vertices) and two cells
-   * meet, evenly mixed, on their shared face bent by the warp. Open cells weigh nothing. Every solid point of the surface
+   * trilinearly with sharpened fractions, so the look changes smoothly with position (no step between neighbouring
+   * vertices), two cells meet, evenly mixed, on their shared face bent by the warp, and a cell's look reaches only
+   * about rockWarp + 0.8 m past its face: the look never shows rock that is not near. Open cells weigh nothing. Every solid point of the surface
    * finds rock: if the eight cells round the warped point are all open, the warp is halved, then dropped, and the cells
    * round the point itself include the solid cell it sits in.
    */
   rock(x: number, y: number, z: number, out: GroundSample): boolean {
     // Warp in 3D, in the rotated domain, so vertical boundaries are no more straight than horizontal ones.
-    const sc = T.voxel.rockWarpScale;
+    const sc = T.voxel.rockWarpScale, amp = T.voxel.rockWarp;
     rotated(x * sc, y * sc, z * sc, rp);
-    const wx = warpAxis(rp[0], rp[1], rp[2], ROCK_SEED);
-    const wy = warpAxis(rp[0], rp[1], rp[2], ROCK_SEED + 31);
-    const wz = warpAxis(rp[0], rp[1], rp[2], ROCK_SEED + 62);
+    const wx = warpAxis(rp[0], rp[1], rp[2], ROCK_SEED, amp);
+    const wy = warpAxis(rp[0], rp[1], rp[2], ROCK_SEED + 31, amp);
+    const wz = warpAxis(rp[0], rp[1], rp[2], ROCK_SEED + 62, amp);
     for (const k of WARP_TRIES) if (this.blend(x + k * wx, y + k * wy, z + k * wz, out)) return true;
     return false;
   }
@@ -137,7 +144,7 @@ export class GroundGrid implements GroundLook {
     const g = this.volume.grid;
     // Cell (ci, ck, j) has its centre at ((ci + 0.5)·cell, yTop − (j + 0.5)·cell, (ck + 0.5)·cell).
     const u = qx / g.cell - 0.5, v = (g.yTop - qy) / g.cell - 0.5, w = qz / g.cell - 0.5;
-    const i0 = Math.floor(u), j0 = Math.floor(v), k0 = Math.floor(w), fu = u - i0, fv = v - j0, fw = w - k0;
+    const i0 = Math.floor(u), j0 = Math.floor(v), k0 = Math.floor(w), fu = sharpen(u - i0), fv = sharpen(v - j0), fw = sharpen(w - k0);
     let total = 0;
     for (let c = 0; c < 8; c++) {
       const a = c & 1, b = (c >> 1) & 1, d = (c >> 2) & 1;

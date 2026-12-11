@@ -156,6 +156,40 @@ describe('bare rock look', () => {
   });
 });
 
+describe('bare rock look honesty', () => {
+  it('shows only the rock that is near: a cell look reaches at most about rockWarp + 1 m past it', () => {
+    const vol = new FakeVolume(heights);
+    const g = new GroundGrid(heights, vol, 'moon');
+    const gs = newGroundSample();
+    const cell = new Uint8Array(3);
+    // Distance from a point to the nearest cell (within two cells) whose material is not sandstone.
+    const toOther = (x: number, y: number, z: number): number => {
+      const c = GRID.cell, ci = Math.floor(x / c), ck = Math.floor(z / c), j = Math.floor((GRID.yTop - y) / c);
+      let best = Infinity;
+      for (let dk = -2; dk <= 2; dk++)
+        for (let di = -2; di <= 2; di++)
+          for (let dj = -3; dj <= 3; dj++) {
+            vol.cell(ci + di, ck + dk, j + dj, cell);
+            if (cell[0] === SANDSTONE) continue;
+            const x0 = (ci + di) * c, z0 = (ck + dk) * c, y1 = GRID.yTop - (j + dj) * c;
+            const d = Math.hypot(Math.max(x0 - x, 0, x - x0 - c), Math.max(y1 - c - y, 0, y - y1), Math.max(z0 - z, 0, z - z0 - c));
+            best = Math.min(best, d);
+          }
+      return best;
+    };
+    let near = 0;
+    for (let x = 140.3; x < 250; x += 0.7)
+      for (const depth of [7, 8, 9, 10, 11, 12]) {
+        const z = 30.7 + x * 0.21, y = heights.height(x, z) - depth, d = toOther(x, y, z);
+        if (d < 2.7 || d === Infinity) continue; // rockWarp 1.5 + 0.8 sharpened reach, with a margin
+        if (d < 5) near++;
+        expect(g.rock(x, y, z, gs)).toBe(true);
+        expect(gs.mats).toEqual([SANDSTONE]);
+      }
+    expect(near).toBeGreaterThan(50);
+  });
+});
+
 describe('bare rock look near the surface', () => {
   it('finds rock at every point below the ground, in cells labelled air as naturalSample does', () => {
     const g = new GroundGrid(heights, new FakeVolume(heights), 'moon');

@@ -20,7 +20,10 @@ describe('cut shapes', () => {
   it('cover fully inside, half at the edge and not at all outside', () => {
     const s = laserCut({ x: 0, y: 0, z: 0 }, 1).shape;
     expect(coverage(s, 0, 0, 0)).toBe(1);
-    expect(coverage(s, T.dig.radius, 0, 0)).toBeCloseTo(0.5, 9);
+    // At the radius the edge noise moves coverage at most edgeNoise / edge either side of a half, and it does move it.
+    const rim = Array.from({ length: 24 }, (_, i) => coverage(s, T.dig.radius * Math.cos(i / 3.82), T.dig.radius * Math.sin(i / 3.82), 0));
+    for (const c of rim) expect(Math.abs(c - 0.5)).toBeLessThanOrEqual(T.tools.edgeNoise / T.tools.edge + 1e-9);
+    expect(Math.max(...rim) - Math.min(...rim)).toBeGreaterThan(0.05);
     expect(coverage(s, 3, 0, 0)).toBe(0);
     const b = shapeBounds(vehicleCut({ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }, 1).shape);
     expect(b.min.x).toBeLessThanOrEqual(-T.tools.vehicle.radius);

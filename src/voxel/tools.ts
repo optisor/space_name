@@ -1,6 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import { BRINE, FLAG_FRACTURED, GAS, MATERIALS, WATER, oreGrade, oreSlot } from '../geology/materials';
 import { TOOL_CODE, chunkKey, meshesUsing, type DigGrids, type ToolId } from './digGrid';
+import { valueNoise3 } from '../world/noise';
 import { CHUNK, newSample, type SolidityField, type Vec3 } from './solidity';
 
 export type CutShape =
@@ -33,9 +34,18 @@ export const borerCut = (x: number, z: number, top: number, bottom: number, tier
 /** Mining vehicle: a 4 m tunnel swept from a to b. */
 export const vehicleCut = (a: Vec3, b: Vec3, tier: number): Cut => ({ tool: 'vehicle', tier, shape: { kind: 'capsule', a: v3(a), b: v3(b), r: T.tools.vehicle.radius } });
 
-/** How much of a voxel centred at (x, y, z) a shape removes: 1 well inside, 0 outside, a ramp TUNING.tools.edge wide across the edge. */
+/** Seed of the noise that roughens every cut's edge. */
+const EDGE_SEED = 7717;
+
+/**
+ * How much of a voxel centred at (x, y, z) a shape removes: 1 well inside, 0 outside, a ramp TUNING.tools.edge wide
+ * across the edge. The edge is pushed in and out by up to edgeNoise metres of smooth noise, so a cut's lip wanders and
+ * spans more than one row of the 1 m lattice instead of one straight chamfer.
+ */
 export function coverage(s: CutShape, x: number, y: number, z: number): number {
-  const ramp = (inside: number) => Math.max(0, Math.min(1, inside / T.tools.edge + 0.5));
+  const t = T.tools, f = t.edgeNoiseScale;
+  const jitter = (valueNoise3(x * f, y * f, z * f, EDGE_SEED) - 0.5) * 2 * t.edgeNoise;
+  const ramp = (inside: number) => Math.max(0, Math.min(1, (inside + jitter) / t.edge + 0.5));
   switch (s.kind) {
     case 'sphere':
       return ramp(s.r - Math.hypot(x - s.c.x, y - s.c.y, z - s.c.z));

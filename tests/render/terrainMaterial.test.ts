@@ -1,7 +1,8 @@
 // tests/render/terrainMaterial.test.ts
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { REGOLITH, SAND } from '../../src/geology/materials';
+import { REGOLITH, SALT, SAND } from '../../src/geology/materials';
+import { TUNING as T } from '../../src/data/tuning';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { createCurveDepthMaterial, createTerrainMaterial, createWorldUniforms, curveVertex, injectTerrain } from '../../src/render/terrainMaterial';
 import { FRAGMENT_COLOUR, FRAGMENT_HEAD, FRAGMENT_NORMAL } from '../../src/render/terrainShader';
@@ -78,7 +79,7 @@ describe('carvable look', () => {
 
   it('keeps the compile discipline: shared noise, one Voronoi, unrolled slots', () => {
     expect(count(FRAGMENT_COLOUR, 'fbm(')).toBe(9);
-    expect(count(FRAGMENT_COLOUR, 'vn(')).toBe(7);
+    expect(count(FRAGMENT_COLOUR, 'vn(')).toBe(8);
     expect(count(FRAGMENT_COLOUR, 'vor(')).toBe(1);
     expect(count(FRAGMENT_COLOUR, 'tiny(')).toBe(1);
     expect(FRAGMENT_COLOUR).not.toMatch(/\bfor\s*\(/);
@@ -114,7 +115,7 @@ describe('carvable look', () => {
   });
 
   it('weighs the projection planes without dividing by zero on diagonal walls', () => {
-    expect(FRAGMENT_COLOUR).toContain('float tTop = min(clamp((an.y - 0.6) / 0.2, 0.0, 1.0), clamp((gn.y - 0.5) / 0.2, 0.0, 1.0))');
+    expect(FRAGMENT_COLOUR).toContain('float tTop = min(clamp((an.y - 0.6) / 0.2, 0.0, 1.0), clamp((gn.y - 0.3) / 0.25, 0.0, 1.0))');
     expect(FRAGMENT_COLOUR).toContain('(hx - hz) / max(hx + hz, 1e-6)');
     expect(FRAGMENT_COLOUR).not.toMatch(/tw\s*\/=/);
   });
@@ -128,6 +129,21 @@ describe('carvable look', () => {
     expect(FRAGMENT_COLOUR).not.toMatch(/vCut\.z < /);
     expect(FRAGMENT_COLOUR).toContain('float freshE = clamp(');
     expect(FRAGMENT_COLOUR).not.toMatch(/uSlotTrue\[\d\]\*uFresh, vCut\.x\)/);
+    // Plane-free noise (no P-based fields) and a wandering outer limit; the bump blends by the smooth amount.
+    const fe = FRAGMENT_COLOUR.slice(FRAGMENT_COLOUR.indexOf('float freshE'), FRAGMENT_COLOUR.indexOf('float bare'));
+    expect(fe).not.toMatch(/\bH\b|nB|nA|\bP\b/);
+    expect(fe).toContain('smoothstep(0.0, 0.35, vCut.x + 0.3 * (dz - 0.5))');
+    expect(FRAGMENT_COLOUR).toContain('smoothstep(0.0, 1.0, vCut.x)');
+    expect(FRAGMENT_COLOUR).toContain('bumpH = (A1 - 0.5)*0.25');
+  });
+
+  it('caps the brightest channel of every fresh-cut colour, keeping its hue', () => {
+    const world = createWorldUniforms(WORLD_LOOKS.storm);
+    expect(world.uFresh.value).toBe(1);
+    const m = createTerrainMaterial(world, [SALT, SAND, REGOLITH], 'storm');
+    const sh = shaderOf();
+    m.onBeforeCompile(sh as never, undefined as never);
+    for (const c of sh.uniforms.uSlotTrue.value as THREE.Vector3[]) expect(Math.max(c.x, c.y, c.z)).toBeLessThanOrEqual(T.carvedLook.freshMax + 1e-6);
   });
 
   it('reads the cut and glint attributes and the true slot colours', () => {

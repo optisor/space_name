@@ -99,11 +99,14 @@ export const TUNING = {
     idbOpenTimeoutMs: 4000, // ms to wait for IndexedDB to open before digging goes on without saving
     saveDelayMs: 600,       // ms of quiet after a cut before changed dig grids are written to IndexedDB
     raymarchStep: 0.25,     // m between solidity probes when aiming a tool
+    rockWarp: 1.5,          // m, largest shift of the bare-rock look's warp (keeps a cell's look within about 2.3 m of the cell)
     rockWarpScale: 1 / 14,  // 1/m, frequency of the warp that bends the boundaries of the bare-rock look (as the tiles' material warp)
     lookCache: 200000,      // height nodes and cells whose ground and rock look are kept before the caches start over
   },
   tools: {
     edge: 1,                                          // m over which a cut shape's edge removes partially
+    edgeNoise: 0.4,                                   // m, how far noise pushes a cut's edge in or out
+    edgeNoiseScale: 0.7,                              // 1/m, frequency of that noise
     tiers: 5,                                         // hardness tiers a tool can have
     // The hand laser's bite and reach are dig.radius and dig.reach.
     charge: { minSize: 4, maxSize: 8, reach: 60, depth: 0.5 },          // m: sphere diameter 4 to 8; how far a charge can be placed; share of the radius pushed into the rock
@@ -115,6 +118,7 @@ export const TUNING = {
   },
   carvedLook: {
     freshBright: 1.25,   // cut rock brightness over its true colour (tune by eye)
+    freshMax: 0.8,       // linear brightest channel a fresh-cut colour may reach, so pale rock does not clip to white
     markStrength: 1,     // relief of the tool marks on cut rock (tune by eye)
     glintScale: 9,       // ore glint candidate points per metre: one speck may sit in each cell of this grid
     glintSize: 0.008,    // m: radius of an ore glint speck (about 1.5 cm across, 2 to 3 pixels at 5 m)

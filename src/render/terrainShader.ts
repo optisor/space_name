@@ -102,20 +102,23 @@ export const FRAGMENT_COLOUR = /* glsl */ `
 // mostly coarse (about 1.7 m) and gently stretched, so patches stay wider than a pixel where cliffs are seen; a weaker
 // finer octave (about 0.4 m) roughens their edges. It is capped below 1, so a saturated dither never falls through to
 // the top projection on a wall. A wall takes the x plane or the z plane by the sign of ex = (x^2 - z^2) / (x^2 + z^2)
-// (1 facing x, -1 facing z, 0 diagonal; nothing divides by zero) plus the dither, at most 0.5 either way, so the switch
-// wanders over facings 30 to 60 degrees round the diagonal in ragged patches from half a metre to a few metres: on a
+// (1 facing x, -1 facing z, 0 diagonal; nothing divides by zero) plus the dither, at most 0.6 either way, so the switch
+// wanders over facings 27 to 63 degrees round the diagonal in ragged patches from half a metre to a few metres: on a
 // round pit wall or a tunnel's rounded end it never gathers into one vertical line, and no face takes a plane more than
-// 60 degrees off it. (On walls the top/side switch does not use the dither, so it is free for this.)
-// The top share also needs the true facet (from the position's derivatives) to face up: smoothed vertex normals tilt
-// upward on the steep facets beside a sharp lip, and the top projection there smears every feature down the wall.
+// 63 degrees off it. (On walls the top/side switch does not use the dither, so it is free for this.)
+// Steep facets (from the position's derivatives) lose their top share, fully above about 73 degrees and fading out by
+// 57: smoothed vertex normals tilt upward on the steep facets beside a sharp lip, and the top projection there smears
+// every feature down the wall. The facet normal is constant per triangle, so the veto is kept to steep facets, where the
+// vertex-normal ramp has mostly removed the top share already; on ordinary slopes the dithered vertex-normal ramp decides
+// alone and no switch snaps to triangle edges.
 vec3 an = abs(normalize(vWn));
 vec3 gn = abs(normalize(cross(dFdx(vWp), dFdy(vWp))));
-float tTop = min(clamp((an.y - 0.6) / 0.2, 0.0, 1.0), clamp((gn.y - 0.5) / 0.2, 0.0, 1.0));
+float tTop = min(clamp((an.y - 0.6) / 0.2, 0.0, 1.0), clamp((gn.y - 0.3) / 0.25, 0.0, 1.0));
 float hx = an.x*an.x, hz = an.z*an.z; float ex = (hx - hz) / max(hx + hz, 1e-6);
 float pxTop = length(fwidth(vWp.xz)), pxSide = 0.8165 * length(fwidth(vWp));
 vec2 dq = vec2(vWp.x + 0.71*vWp.y, vWp.z - 0.53*vWp.y);
 float dz = clamp((0.72*vn(dq * 0.6) + 0.28*vn(dq * 2.3 + 7.7) - 0.5) * 1.3 + 0.5, 0.0, 0.999);
-float sw = clamp((dz - 0.5) * 1.6, -0.5, 0.5);
+float sw = clamp((dz - 0.5) * 2.4, -0.6, 0.6);
 vec2 P = vWp.xz; float px = pxTop;
 if (tTop < 0.9 + 0.09 * dz) { px = pxSide; P = dz < 1.0 - tTop ? (ex + sw > 0.0 ? vWp.zy : vWp.xy) : vWp.xz; }
 // Where neighbouring pixels picked different planes, P jumps by metres inside one 2x2 block and the bump slope there
@@ -128,8 +131,12 @@ vec2 nA = vec2(fbm(P*0.22), fbm(P*0.22 + 41.3)) - 0.5;
 vec2 nB = vec2(fbm(P*0.7 + 13.1), fbm(P*0.7 + 77.7)) - 0.5;
 float H = fbm(P*4.0);
 // Fresh cut, roughened: the interpolated amount is sharpened round its middle and pushed about by noise at two
-// scales, so the edge of cut rock wanders and never follows the triangle edges of the 1 m lattice.
-float freshE = clamp((vCut.x - 0.5) * 2.5 + (H - 0.5) * 1.0 + nB.x * 1.4 + 0.5, 0.0, 1.0) * min(1.0, vCut.x * 6.0);
+// scales, so the edge of cut rock wanders and never follows the triangle edges of the 1 m lattice. The noise is
+// plane-free (two skewed planar coordinates, each blind along a different wall direction), so the projection patches
+// cannot flip a pixel between weathered and fresh; its outer limit wanders too, instead of a straight contour.
+vec2 fq = vec2(vWp.x - 0.62*vWp.y, vWp.z + 0.77*vWp.y);
+float freshE = clamp((vCut.x - 0.5) * 2.5 + (vn(fq * 1.3 + 31.7) - 0.5) * 1.6 + (dz - 0.5) * 0.8 + 0.5, 0.0, 1.0)
+  * smoothstep(0.0, 0.35, vCut.x + 0.3 * (dz - 0.5));
 // Bare rock: fresh cuts and natural cave walls carry no surface dust.
 float bare = max(freshE, vCut.y);
 mat2 rot = mat2(0.8,0.6,-0.6,0.8);
@@ -161,9 +168,12 @@ vec2 v = vor(vin);
 if(pat < 0.5){ col = mix(col, vUnder.rgb, vUnder.a * (1.0 - freshE)); col *= 0.88 + 0.24*B1;
   float peb = 1.0-smoothstep(0.05,0.16,v.x);
   float has = step(0.7,h21(floor(P*7.0))) * (h21(floor(P*7.0)+3.0) > 0.5 ? -0.6 : 1.0);
-  col *= 1.0 - 0.3*peb*has*near*(1.0 - bare); bumpH = A1*0.25 + H*0.03*near; }
+  col *= 1.0 - 0.3*peb*has*near*(1.0 - bare); bumpH = (A1 - 0.5)*0.25 + H*0.03*near; }
 else if(pat < 1.5){ float r1 = sin(dot(P, uWind)*6.0 + 2.0*A2); float r2 = sin(dot(P, uWind)*1.6 + 3.0*L.x);
-  col *= 0.95 + 0.05*r2*mid + 0.03*r1*near; bumpH = r1*0.02*near + r2*0.08*mid; }
+  // Wind ripples belong to loose sand at the surface: bare rock (cut or cave) has none, or a wall would carry straight
+  // parallel stripes.
+  float rw = 1.0 - bare;
+  col *= 0.95 + (0.05*r2*mid + 0.03*r1*near)*rw; bumpH = (r1*0.02*near + r2*0.08*mid)*rw; }
 else if(pat < 2.5){ float crack = (1.0-smoothstep(0.02, 0.1 + px*0.45, v.y)) * (1.0 - smoothstep(0.15, 0.6, px));
   col *= 0.8 + 0.4*h21(floor(vin)+v.x)*mid + 0.2*(1.0-mid); col = mix(col, col*0.35, crack*mid); col *= mix(0.85, 1.0, mid); col += 0.06*pow(vn(P*7.0),8.0)*near;
   bumpH = -crack*0.35*mid + vn(P*1.5)*0.5*mid + H*0.08*near; }
@@ -185,14 +195,17 @@ else { float fw = 0.012 + 3.0*px*0.05; float fr = (1.0-smoothstep(0.0,fw,v.y)) *
 float mkS = vCut.z / max(vCut.x, 1e-4), mkC = vCut.w / max(vCut.x, 1e-4), mkL = max(0.0, 1.0 - mkS - mkC);
 float mk = mkL * -0.1 * (1.0 - smoothstep(0.0, 0.3, length(nC)))
   + mkS * 0.08 * sin(dot(vWp, vec3(0.9, 1.3, 0.7)) * 1.2 + 12.0 * (sin(dot(vWp, vec3(0.083, 0.031, 0.079)) + 1.7) + sin(dot(vWp, vec3(-0.061, 0.088, 0.072)) + 4.1)) + 6.0 * A1 + 3.0 * B1)
-  + mkC * (0.18 * (H - 0.5) + 0.1 * (abs(fract(A2 * 5.0) - 0.5) - 0.25));
-bumpH = mix(bumpH, 0.3 * bumpH + mk * uMark, freshE);
-col *= 1.0 + 0.6 * mk * uMark * freshE;
+  + mkC * (0.18 * (H - 0.5) + 0.1 * (abs(fract(A2 * 5.0) - 0.5) - 0.25))
+  + 0.05 * (H - 0.5); // a fine grain on every cut face, whatever the material's own pattern
+// The bump blends by the smooth fresh amount, not the sharpened one, so it does not step across the fresh edge.
+bumpH = mix(bumpH, 0.3 * bumpH + mk * uMark, smoothstep(0.0, 1.0, vCut.x));
+col *= (1.0 + 0.6 * mk * uMark * freshE) * (1.0 + 0.15 * (H - 0.5) * freshE);
 vec2 tc = tiny(P, px); float tiw = uTiny * (pat > 0.5 && pat < 2.5 ? 0.0 : 1.0) * (pat > 3.5 && pat < 4.5 ? 0.0 : 1.0) * (1.0 - bare);
 // Each material has its own bumps, so bump height jumps at a boundary; fade it to zero over a few pixels there,
 // or the lighting draws a dark stepped outline along the edge.
 float edgeFlat = best2 > -8.0 ? clamp(gap / max(8.0 * gapW, 1e-4), 0.0, 1.0) : 1.0;
-bumpH = (bumpH + tc.x * tiw) * relief * edgeFlat * (1.0 - seam); col *= 1.0 + 0.35*tc.y*tiw;
+// Seam blocks keep a small plane-free bump, so the band along a plane switch is no flatter than the rock round it.
+bumpH = (bumpH + tc.x * tiw) * relief * edgeFlat * (1.0 - seam) + seam * 0.04 * (dz - 0.5); col *= 1.0 + 0.35*tc.y*tiw;
 // Ore glints on exposed rock: tiny specks in the commodity colour, at jittered points of a fine grid, one per cell
 // at most. The share of cells with a speck grows with the grade (uGlintDensity at the richest), so low-grade rock
 // shows only a scattered few. Specks are sized in metres (uGlintSize), measured in metres so they stay round, and

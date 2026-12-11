@@ -16,7 +16,7 @@ export interface WorldUniforms {
   uCurve: { value: number };
   /** Main camera position; the viewer updates it every frame. */
   uEye: { value: THREE.Vector3 };
-  /** Brightness of fresh-cut rock over its true colour. */
+  /** Extra brightness of fresh-cut rock; 1, as freshBright and freshMax are applied to each material's true colour. */
   uFresh: { value: number };
   /** Relief of the tool marks. */
   uMark: { value: number };
@@ -35,7 +35,7 @@ export function createWorldUniforms(look: WorldLook): WorldUniforms {
     uWind: { value: new THREE.Vector2(...look.wind).normalize() },
     uCurve: { value: look.atmosphere.curveRadius },
     uEye: { value: new THREE.Vector3() },
-    uFresh: { value: T.carvedLook.freshBright },
+    uFresh: { value: 1 },
     uMark: { value: T.carvedLook.markStrength },
     uGlintScale: { value: T.carvedLook.glintScale },
     uGlintSize: { value: T.carvedLook.glintSize },
@@ -159,7 +159,12 @@ export function createTerrainMaterial(
 ): THREE.MeshStandardMaterial {
   const slot = (i: number) => slots[i] ?? slots[0];
   const col = Array.from({ length: MAX_SLOTS }, (_, i) => new THREE.Vector3(...srgbToLinear(lookOf(slot(i), typeId).color)));
-  const trueCol = Array.from({ length: MAX_SLOTS }, (_, i) => new THREE.Vector3(...srgbToLinear((MATERIAL_LOOKS[slot(i)] ?? lookOf(slot(i), typeId)).color)));
+  // Fresh-cut colours: the true colour brightened by freshBright, but with its brightest channel at most freshMax, so a
+  // pale rock never clips to flat white under the sun (scaling keeps the hue).
+  const trueCol = Array.from({ length: MAX_SLOTS }, (_, i) => {
+    const c = srgbToLinear((MATERIAL_LOOKS[slot(i)] ?? lookOf(slot(i), typeId)).color), top = Math.max(c[0], c[1], c[2], 1e-6);
+    return new THREE.Vector3(...c).multiplyScalar(Math.min(T.carvedLook.freshBright, T.carvedLook.freshMax / top));
+  });
   const pat = Array.from({ length: MAX_SLOTS }, (_, i) => lookOf(slot(i), typeId).pattern);
   const relief = Array.from({ length: MAX_SLOTS }, (_, i) => lookOf(slot(i), typeId).relief);
   const h = hole ?? emptyHole();
