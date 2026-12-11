@@ -1,5 +1,7 @@
 # Milestone 1: Planet Core Implementation Plan
 
+> **Retired.** This plan predates the planet blobs, the ground look and the real geology. Milestone 1 is now built in three parts with their own designs and plans: the digging engine ([digging-engine.md](../design/digging-engine.md)), then flight, then on foot.
+
 > Work through the tasks in order. Each task ends with passing tests (or a passing build for visual-only tasks) and a commit. Steps use checkboxes (`- [ ]`) for tracking.
 
 > **Revision pending:** planets are now generated once and stored as blobs (spec section 5.16). Build `2026-12-04-planet-blobs.md` first. Afterwards, Tasks 2, 4–6 and 13 of this plan are revised to read heights, landing areas and ore from a blob instead of generating them from a seed on the fly; Task 1 is already covered by that plan.

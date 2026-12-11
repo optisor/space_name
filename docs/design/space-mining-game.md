@@ -91,7 +91,7 @@ Each unit has one job and a small interface. Tuning numbers (gravity, thresholds
 
 ## 4. Milestones
 
-1. **Planet core** (detailed in section 5): one planet at a time, landing, on foot, carving, scanner, ore, inventory, escape velocity and docking cutscene, saving.
+1. **Planet core** (detailed in section 5): one planet at a time, landing, on foot, carving, scanner, ore, inventory, escape velocity and docking cutscene, saving. Built in three parts: the digging engine ([digging-engine.md](digging-engine.md)), then flight, then on foot.
 2. **Survival and base** (section 6.1)
 3. **Mothership and travel** (section 6.2)
 4. **Economy and crafting** (section 6.3)
