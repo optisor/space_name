@@ -89,6 +89,8 @@ export const TUNING = {
     remeshMs: 5,            // ms, budget for re-meshing one chunk after a carve
     sampleCache: 128,       // chunks whose natural samples are kept for fast re-meshing (about 0.3 MB each)
     editMarker: 18,         // m, radius of a dug-column marker in the map's Player edits layer
+    saveMaxWaitMs: 5000,    // ms, the longest a changed dig grid waits for a write while cuts keep coming
+    idbOpenTimeoutMs: 4000, // ms to wait for IndexedDB to open before digging goes on without saving
     saveDelayMs: 600,       // ms of quiet after a cut before changed dig grids are written to IndexedDB
     raymarchStep: 0.25,     // m between solidity probes when aiming a tool
   },

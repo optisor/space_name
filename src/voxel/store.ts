@@ -5,6 +5,8 @@ export interface KvBackend {
   get(key: string): Promise<Uint8Array | undefined>;
   put(key: string, value: Uint8Array): Promise<void>;
   delete(key: string): Promise<void>;
+  /** Applies puts and deletes (value null) together, in one transaction where the backend has them. */
+  write(entries: [string, Uint8Array | null][]): Promise<void>;
   /** Keys that start with prefix, sorted. */
   keys(prefix: string): Promise<string[]>;
 }
@@ -20,6 +22,12 @@ export class MemoryKv implements KvBackend {
   async delete(key: string): Promise<void> {
     this.m.delete(key);
   }
+  async write(entries: [string, Uint8Array | null][]): Promise<void> {
+    for (const [k, v] of entries) {
+      if (v) this.m.set(k, v.slice());
+      else this.m.delete(k);
+    }
+  }
   async keys(prefix: string): Promise<string[]> {
     return [...this.m.keys()].filter((k) => k.startsWith(prefix)).sort();
   }
@@ -34,9 +42,23 @@ function req<T>(r: IDBRequest<T>): Promise<T> {
   });
 }
 
-/** IndexedDB, or null when it is missing or refuses a test write (as private windows can). */
-export async function openIdbKv(name = 'deepcore-digs'): Promise<KvBackend | null> {
+/** IndexedDB, or null when it is missing, refuses a test write (as private windows can) or does not answer within timeoutMs. */
+export async function openIdbKv(name = 'deepcore-digs', timeoutMs = 0): Promise<KvBackend | null> {
   if (typeof indexedDB === 'undefined') return null;
+  const open = openIdbKvNow(name);
+  if (!timeoutMs) return open;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+  });
+  try {
+    return await Promise.race([open, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function openIdbKvNow(name: string): Promise<KvBackend | null> {
   try {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const r = indexedDB.open(name, 1);
@@ -56,6 +78,19 @@ export async function openIdbKv(name = 'deepcore-digs'): Promise<KvBackend | nul
       },
       async delete(key) {
         await req(store('readwrite').delete(key));
+      },
+      write(entries) {
+        return new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE, 'readwrite');
+          const os = tx.objectStore(STORE);
+          for (const [k, v] of entries) {
+            if (v) os.put(v, k);
+            else os.delete(k);
+          }
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error ?? new Error('the save was aborted'));
+        });
       },
       async keys(prefix) {
         const all = await req(store('readonly').getAllKeys(IDBKeyRange.bound(prefix, `${prefix}￿`)));
@@ -109,11 +144,12 @@ export class DigStore {
 
   /** Writes the named chunks; a chunk without a dig grid any more is deleted. */
   async save(planetId: string, version: number, digs: DigGrids, chunks: Iterable<string>): Promise<void> {
+    const entries: [string, Uint8Array | null][] = [];
     for (const chunk of chunks) {
-      const c = digs.chunk(chunk), key = DigStore.key(planetId, version, chunk);
-      if (c) await this.kv.put(key, encodeChunk(c));
-      else await this.kv.delete(key);
+      const c = digs.chunk(chunk);
+      entries.push([DigStore.key(planetId, version, chunk), c ? encodeChunk(c) : null]);
     }
+    if (entries.length) await this.kv.write(entries);
   }
 
   async clearStale(planetId: string, version: number): Promise<number> {
