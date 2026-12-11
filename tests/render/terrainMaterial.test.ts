@@ -84,6 +84,12 @@ describe('carvable look', () => {
     expect(FRAGMENT_COLOUR).not.toMatch(/\bfor\s*\(/);
   });
 
+  it('weighs the projection planes without dividing by zero on diagonal walls', () => {
+    expect(FRAGMENT_COLOUR).toContain('float tTop = clamp((an.y - 0.6) / 0.2, 0.0, 1.0)');
+    expect(FRAGMENT_COLOUR).toContain('hx / max(hx + hz, 1e-6)');
+    expect(FRAGMENT_COLOUR).not.toMatch(/tw\s*\/=/);
+  });
+
   it('reads the cut and glint attributes and the true slot colours', () => {
     const sh = shaderOf();
     injectTerrain(sh, {});

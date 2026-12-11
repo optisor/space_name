@@ -76,14 +76,18 @@ const C = (i: number) => `mix(uSlotCol[${i}], uSlotTrue[${i}]*uFresh, vCut.x)`;
 export const FRAGMENT_COLOUR = /* glsl */ `
 // Three-sided projection. Steeper pixels pick one wall plane by a noise dither weighted by facing: one pattern
 // evaluation (one Voronoi call), and the switch between planes breaks into ragged patches instead of a straight seam.
-// A facing component counts only above 0.6, so every slope under about 37 degrees (dune slip faces included) has all
-// its weight on top and keeps the top projection exactly: undug ground looks as before. Plain pow-4 weights gave
-// gentle dunes a few per cent of wall weight, and the dither drew that as single-pixel specks of the wall pattern.
-// From 37 to 53 degrees the planes share the slope in ragged patches; the top/side switch is dithered by the same
-// noise, so on a rounded cut it never follows one slope contour. The dither is coarse (about 1.7 m) and gently
-// stretched, so a plane with a small weight gets no area rather than scattered specks, and patches stay wider
-// than a pixel at the distances where cliffs are seen.
-vec3 nw = normalize(vWn); vec3 tw = max(abs(nw) - 0.6, 0.0); tw /= tw.x + tw.y + tw.z;
+// The top share comes from |ny| alone: 1 on every slope under about 37 degrees (dune slip faces included), whatever
+// way it faces, so that ground keeps the top projection exactly and undug ground looks as before; 0 above about 53
+// degrees. The wall share is split between the x and z planes by x^4 : z^4, so diagonal walls follow the same band
+// as axis-facing ones and nothing divides by zero. (Plain pow-4 weights gave gentle dunes a few per cent of wall
+// weight, and the dither drew that as single-pixel specks of the wall pattern.) Between 37 and 53 degrees top and
+// wall share the slope in ragged patches; the top/side switch is dithered by the same noise, so on a rounded cut it
+// never follows one slope contour. The dither is coarse (about 1.7 m) and gently stretched, so a plane with a small
+// weight gets no area rather than scattered specks, and patches stay wider than a pixel where cliffs are seen.
+vec3 an = abs(normalize(vWn));
+float tTop = clamp((an.y - 0.6) / 0.2, 0.0, 1.0);
+float hx = an.x*an.x*an.x*an.x, hz = an.z*an.z*an.z*an.z; float wx = hx / max(hx + hz, 1e-6);
+vec3 tw = vec3((1.0 - tTop) * wx, tTop, (1.0 - tTop) * (1.0 - wx));
 float pxTop = length(fwidth(vWp.xz)), pxSide = 0.8165 * length(fwidth(vWp));
 float dz = clamp((vn(vec2(vWp.x + 0.71*vWp.y, vWp.z - 0.53*vWp.y) * 0.6) - 0.5) * 1.3 + 0.5, 0.0, 1.0);
 vec2 P = vWp.xz; float px = pxTop;
@@ -144,11 +148,12 @@ else if(pat < 4.5){ float lam = sin((vWp.y + 0.035*P.x + 6.0*L.x)*5.0);
 else { float fw = 0.012 + 3.0*px*0.05; float fr = (1.0-smoothstep(0.0,fw,v.y)) * (0.012/fw) * step(0.55, L.y) * mid;
   col *= 0.95 + 0.07*B1; col = mix(col, col*0.75, fr*0.7); col += 0.25*pow(vn(P*9.0),14.0)*near; bumpH = -fr*0.08 + B2*0.2; }
 // Tool marks on fresh-cut rock, from the shared noise: laser cups, broad smooth curves from the borer and the
-// vehicle, and shattered faces from a charge. The curves are bent by two noise scales (A1 at about 4.5 m, B1 at about
-// 1.4 m) by several periods, so they wander and never run as parallel bands in one direction.
+// vehicle, and shattered faces from a charge. The curves' direction is not fixed: two slow waves (about 50 m across)
+// add to the phase a slope as large as the base one, so the band direction swings right round across the world and
+// pits a few tens of metres apart get different directions; A1 and B1 then bend each band by a further 15-20 degrees.
 float mk = vCut.z < 0.5 ? 0.0
   : vCut.z < 1.5 ? -0.1 * (1.0 - smoothstep(0.0, 0.3, length(nC)))
-  : vCut.z < 2.5 ? 0.08 * sin(dot(vWp, vec3(0.9, 1.3, 0.7)) * 1.2 + 6.0 * A1 + 3.0 * B1)
+  : vCut.z < 2.5 ? 0.08 * sin(dot(vWp, vec3(0.9, 1.3, 0.7)) * 1.2 + 12.0 * (sin(dot(vWp, vec3(0.083, 0.031, 0.079)) + 1.7) + sin(dot(vWp, vec3(-0.061, 0.088, 0.072)) + 4.1)) + 6.0 * A1 + 3.0 * B1)
   : 0.18 * (H - 0.5) + 0.1 * (abs(fract(A2 * 5.0) - 0.5) - 0.25);
 bumpH = mix(bumpH, 0.3 * bumpH + mk * uMark, vCut.x);
 col *= 1.0 + 0.6 * mk * uMark * vCut.x;
