@@ -85,7 +85,9 @@ export class ChunkStreamer {
 
   keep(cx: number, cy: number, cz: number, eye: Vec3, dug: ReadonlySet<string>): boolean {
     if (this.kind(cx, cy, cz) === 'air') return false;
-    const limit = dug.has(columnKey(cx, cz)) ? T.voxel.dugRadius + T.voxel.dugKeepMargin : T.voxel.dropRadius;
+    // Only the surface chunks of dug columns stay out to the long keep radius; their underground chunks use the normal one.
+    const long = dug.has(columnKey(cx, cz)) && this.kind(cx, cy, cz) === 'surface';
+    const limit = long ? T.voxel.dugRadius + T.voxel.dugKeepMargin : T.voxel.dropRadius;
     return boxDistance(eye, cx, cy, cz) <= limit;
   }
 }

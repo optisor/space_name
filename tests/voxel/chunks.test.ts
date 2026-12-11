@@ -74,3 +74,58 @@ describe('seam with the height grid', () => {
     expect([...m].filter((v) => v).length).toBe(1);
   });
 });
+
+describe('keep band and radii', () => {
+  const has = (w: { key: string }[], key: string) => w.some((c) => c.key === key);
+  const none = new Set<string>();
+  const dug = new Set([columnKey(6, 6)]);
+  // Chunk 6,1,6 spans x 192-224, y 32-64, z 192-224: from (200, 50, z) its distance is 192 - z.
+  const at = (d: number) => ({ x: 200, y: 50, z: 192 - d });
+
+  it('keeps surface chunks between the build and drop radii, and drops them beyond', () => {
+    const e = at(115);
+    expect(has(st.wanted(e, none), '6,1,6')).toBe(false);
+    expect(st.keep(6, 1, 6, e, none)).toBe(true);
+    expect(st.keep(6, 1, 6, at(135), none)).toBe(false);
+  });
+
+  it('keeps dug surface chunks to the dug radius plus the margin', () => {
+    expect(has(st.wanted(at(310), dug), '6,1,6')).toBe(false);
+    expect(st.keep(6, 1, 6, at(310), dug)).toBe(true);
+    expect(st.keep(6, 1, 6, at(335), dug)).toBe(false);
+  });
+
+  it('wants underground chunks within 64 m, or within the build radius when the column is dug', () => {
+    const under = (d: number) => ({ x: 200, y: 16, z: 192 - d });
+    expect(st.kind(6, 0, 6)).toBe('under');
+    expect(has(st.wanted(under(50), none), '6,0,6')).toBe(true);
+    expect(has(st.wanted(under(80), none), '6,0,6')).toBe(false);
+    expect(has(st.wanted(under(80), dug), '6,0,6')).toBe(true);
+  });
+
+  it('drops underground chunks of dug columns at the normal drop radius', () => {
+    const e = { x: 200, y: 16, z: 192 - 200 };
+    expect(st.keep(6, 0, 6, e, dug)).toBe(false);
+    expect(st.keep(6, 0, 6, { x: 200, y: 16, z: 192 - 115 }, dug)).toBe(true);
+  });
+
+  it('keeps every chunk it wants', () => {
+    for (const set of [none, dug])
+      for (const eye of [{ x: 200, y: 50, z: 200 }, { x: 512, y: 80, z: 512 }, { x: 100, y: 10, z: 300 }])
+        for (const c of st.wanted(eye, set)) expect(st.keep(c.cx, c.cy, c.cz, eye, set)).toBe(true);
+  });
+});
+
+describe('hole mask and skirt share the column line', () => {
+  it('starts mask cell i at (ocx + i) * 32, where the skirt hangs', () => {
+    const ready = (cx: number, cz: number) => cx === 5 && cz === 5;
+    const m = holeMask(ready, 4, 4, 3);
+    expect(m[1 * 3 + 1]).toBe(255);
+    const sk = seamSkirt(heights, ready, [[5, 5]]);
+    const xs = new Set<number>();
+    for (let v = 0; v < sk.positions.length / 3; v++) xs.add(sk.positions[v * 3]);
+    // Mask cell (1, 1) of a window at column 4 is column 5: x 5*32 .. 6*32, the skirt's own edges.
+    expect(Math.min(...xs)).toBe((4 + 1) * 32);
+    expect(Math.max(...xs)).toBe((4 + 2) * 32);
+  });
+});
