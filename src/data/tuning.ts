@@ -65,6 +65,12 @@ export const TUNING = {
     fracturedRoughness: 0.8, // the same on fractured rock (tune by eye)
     wallBias: 0.6,          // how far open space eats into the rock beside it, solidity units (tune by eye)
     blendReach: 1.5,        // cells, open cells within this many cell widths of a sample shape its wall (tent weight)
+    wallMaxEat: 1.1,        // m, how far open space may eat into a solid cell; stays below cell/2 − 0.5 − coreRough·fracturedRoughness
+    wallMinEat: 0.2,        // m, the least of that limit, where the slow wall wave is lowest
+    coreRough: 0.4,         // m of wobble of that solid core's face per unit of roughness, so the core face is never a plane
+    coreRamp: 0.5,          // m over which the core goes from open to solid
+    wallWave: 0.45,         // solidity units, slow inward-only undulation of cave walls (tune by eye)
+    wallWaveScale: 0.09,    // 1/m, its frequency (about 11 m across)
     roughScale: 0.55,       // 1/m, frequency of the wall roughness noise (tune by eye)
     oreScale: 0.7,          // 1/m, frequency of the ore texture noise (tune by eye)
     oreBase: 0.25,          // share of an ore cell's voxels that carry ore before grade counts

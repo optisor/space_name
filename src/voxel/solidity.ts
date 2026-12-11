@@ -2,7 +2,7 @@ import { TUNING as T } from '../data/tuning';
 import { AIR, FLAG_FRACTURED, REGOLITH, oreGrade } from '../geology/materials';
 import type { VolumeGrid } from '../geology/model';
 import type { HeightField } from '../planetgen/heightField';
-import { blendCells, isOpen, oreShare, roughness, type CellLookup } from './detail';
+import { blendCells, isOpen, oreShare, roughness, wallWave, type CellLookup } from './detail';
 
 /** Side of a carvable chunk in 1 m voxels. */
 export const CHUNK = T.voxel.chunk;
@@ -42,6 +42,13 @@ export interface NaturalSample {
 export const newSample = (): NaturalSample => ({ solidity: -1, material: 0, cell: 0, ore: 0, share: 0, flags: 0 });
 
 const own = new Uint8Array(3);
+const near = { open: 0 };
+
+/** max(a, b), rounded over a band k wide so the crease where one takes over from the other does not show. */
+function smoothMax(a: number, b: number, k: number): number {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.max(a, b) + (h * h * k) / 4;
+}
 
 /**
  * Natural solidity and material at a point (digging-engine design, section 4). Above the surface height is air. Below
@@ -65,9 +72,20 @@ export function naturalSample(heights: HeightField, cells: CellLookup, seed: num
   out.cell = m;
   out.flags = own[2];
   if (isOpen(m)) return true;
-  const b = blendCells(cells, x, y, z);
+  const b = blendCells(cells, x, y, z, near);
   if (Number.isNaN(b)) return false;
-  const s = b >= 1 ? 1 : b + (roughness(x, y, z, seed, (own[2] & FLAG_FRACTURED) !== 0) - T.voxel.wallBias) * Math.min(1, 1 - b);
+  let s = 1;
+  if (b < 1) {
+    const r = roughness(x, y, z, seed, (own[2] & FLAG_FRACTURED) !== 0);
+    const wave = wallWave(x, y, z, seed);
+    s = b + (r - T.voxel.wallBias - wave) * Math.min(1, 1 - b);
+    // A solid cell keeps a rough core: open space eats at most wallMaxEat into it, so detail never empties a solid cell.
+    // The limit follows the slow wave down to wallMinEat, so walls the core holds still bulge and hollow, not flat.
+    const k = Math.max(0, Math.min(1, (wave / T.voxel.wallWave - 0.35) / 0.3));
+    const eat = T.voxel.wallMinEat + (T.voxel.wallMaxEat - T.voxel.wallMinEat) * k;
+    const core = (near.open - eat + T.voxel.coreRough * r) / T.voxel.coreRamp;
+    s = Math.min(1, smoothMax(s, Math.min(1, core), 0.2));
+  }
   out.solidity = Math.max(-1, Math.min(surf, s));
   out.material = m;
   out.ore = own[1];

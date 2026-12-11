@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../src/core/random';
-import { AIR } from '../../src/geology/materials';
+import { AIR, FLAG_FRACTURED, GRANITE, VOID } from '../../src/geology/materials';
 import { tileOf } from '../../src/geology/volume';
-import { blendCells, isOpen, oreShare } from '../../src/voxel/detail';
+import { blendCells, isOpen, oreShare, type CellLookup } from '../../src/voxel/detail';
 import {
   CHUNK, CellBlock, N, SolidityField, fillChunkSamples, naturalSample, newChunkSamples, newSample, raycastSolid, sampleIndex,
 } from '../../src/voxel/solidity';
@@ -31,11 +31,6 @@ function crossing(from: number, to: number, y: number, z: number): number {
   }
   return NaN;
 }
-
-const std = (v: number[]) => {
-  const m = v.reduce((a, b) => a + b, 0) / v.length;
-  return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / v.length);
-};
 
 describe('natural solidity', () => {
   it('is air above the ground, rock below it, and crosses zero at the surface height', () => {
@@ -105,15 +100,112 @@ describe('natural solidity', () => {
   });
 
   it('gives fractured rock rougher walls', () => {
-    const plain: number[] = [], broken: number[] = [];
-    for (const y of [33.5, 37.5])
+    // Small-scale roughness: the mean step between neighbouring crossings 0.3 m apart, which the slow wall wave
+    // (about 11 m across) hardly moves.
+    let plainStep = 0, brokenStep = 0, n = 0;
+    const broken: number[] = [];
+    for (const y of [33.5, 37.5]) {
+      let lastPlain = NaN, lastBroken = NaN;
       for (let z = 80.2; z < 96; z += 0.3) {
-        plain.push(80 - crossing(74, 80, y, z));
+        const p = 80 - crossing(74, 80, y, z);
         // x = 96 is still the granite cell, so the scan runs on into the void.
-        broken.push(Math.max(0, crossing(102, 95.5, y, z) - 96));
+        const b = Math.max(0, crossing(102, 95.5, y, z) - 96);
+        broken.push(b);
+        if (!Number.isNaN(lastPlain)) {
+          plainStep += Math.abs(p - lastPlain);
+          brokenStep += Math.abs(b - lastBroken);
+          n++;
+        }
+        lastPlain = p;
+        lastBroken = b;
       }
+    }
+    expect(n).toBeGreaterThan(80);
     expect(broken.every((d) => d >= 0 && d <= 4)).toBe(true);
-    expect(std(broken)).toBeGreaterThan(std(plain));
+    expect(brokenStep).toBeGreaterThan(plainStep);
+  });
+
+  it('never empties a solid cell: a one-cell wall, a pillar and a lone cell stay solid at their centres', () => {
+    const s = newSample(), y = (j: number) => GRID.yTop - (j + 0.5) * GRID.cell;
+    const cells = (open: (ci: number, ck: number, j: number) => boolean, flags: number): CellLookup => ({
+      grid: GRID,
+      cell(ci, ck, j, out) {
+        out[0] = open(ci, ck, j) ? VOID : GRANITE;
+        out[1] = 0;
+        out[2] = flags;
+        return true;
+      },
+    });
+    let checked = 0;
+    for (const flags of [0, FLAG_FRACTURED])
+      for (const seed of [1, 77, 4242])
+        for (let n = 0; n < 50; n++) {
+          const c0 = 15 + (n % 7) * 5, k0 = 12 + Math.floor(n / 7) * 6, j0 = 7 + (n % 3);
+          const wall = cells((ci) => ci === c0 - 1 || ci === c0 + 1, flags);
+          const pillar = cells((ci, ck) => Math.abs(ci - c0) <= 1 && Math.abs(ck - k0) <= 1 && !(ci === c0 && ck === k0), flags);
+          const lone = cells(
+            (ci, ck, j) => Math.abs(ci - c0) <= 1 && Math.abs(ck - k0) <= 1 && Math.abs(j - j0) <= 1 && !(ci === c0 && ck === k0 && j === j0),
+            flags,
+          );
+          for (const c of [wall, pillar, lone]) {
+            const x = (c0 + 0.5) * GRID.cell, z = (k0 + 0.5) * GRID.cell;
+            naturalSample(heights, c, seed, x, y(j0), z, s);
+            expect(s.solidity).toBeGreaterThan(0);
+            // What the mesh and collision see: trilinear between voxel centres half a voxel off the middle.
+            expect(new SolidityField(heights, c, seed).solidity(x, y(j0), z)).toBeGreaterThan(0);
+            checked++;
+          }
+        }
+    expect(checked).toBe(900);
+  });
+
+  it('keeps every solid cell solid at its centre among random caves', () => {
+    const rnd = mulberry32(99), open = new Set<string>();
+    for (let ck = 20; ck < 40; ck++) for (let ci = 20; ci < 40; ci++) for (let j = 6; j < 14; j++) if (rnd() < 0.5) open.add(`${ci},${ck},${j}`);
+    const c: CellLookup = {
+      grid: GRID,
+      cell(ci, ck, j, out) {
+        out[0] = open.has(`${ci},${ck},${j}`) ? VOID : GRANITE;
+        out[1] = out[2] = 0;
+        return true;
+      },
+    };
+    const s = newSample();
+    let solid = 0;
+    for (let ck = 21; ck < 39; ck++)
+      for (let ci = 21; ci < 39; ci++)
+        for (let j = 7; j < 13; j++) {
+          if (open.has(`${ci},${ck},${j}`)) continue;
+          naturalSample(heights, c, SEED, (ci + 0.5) * GRID.cell, GRID.yTop - (j + 0.5) * GRID.cell, (ck + 0.5) * GRID.cell, s);
+          expect(s.solidity).toBeGreaterThan(0);
+          solid++;
+        }
+    expect(solid).toBeGreaterThan(800);
+  });
+
+  it('lets a long straight cave wall bulge and hollow, never past the cell face', () => {
+    const c: CellLookup = {
+      grid: GRID,
+      cell(ci, _ck, j, out) {
+        out[0] = ci < 20 && j >= 6 && j <= 9 ? VOID : GRANITE;
+        out[1] = out[2] = 0;
+        return true;
+      },
+    };
+    const s = newSample(), xs: number[] = [];
+    for (let z = 50; z <= 130; z += 1) {
+      let x = 86;
+      for (; x >= 78; x -= 0.05) {
+        naturalSample(heights, c, SEED, x, 30, z, s);
+        if (s.solidity <= 0) break;
+      }
+      xs.push(x);
+    }
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(80 - 1e-9);
+    // The 8 m moving average of the wall's position moves by most of a metre (it moved about 0.1 m with roughness alone).
+    const avg: number[] = [];
+    for (let i = 0; i + 8 <= xs.length; i++) avg.push(xs.slice(i, i + 8).reduce((a, b) => a + b, 0) / 8);
+    expect(Math.max(...avg) - Math.min(...avg)).toBeGreaterThan(0.7);
   });
 
   it('puts ore only in ore cells, more and fuller at higher grade', () => {
