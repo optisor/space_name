@@ -210,6 +210,8 @@ export class View3D {
     g.setAttribute('aW0', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4));
     g.setAttribute('aW1', new THREE.BufferAttribute(new Float32Array(12), 4));
     g.setAttribute('aUnder', new THREE.BufferAttribute(new Float32Array(12), 4));
+    g.setAttribute('aCut', new THREE.BufferAttribute(new Float32Array(12), 4));
+    g.setAttribute('aGlint', new THREE.BufferAttribute(new Float32Array(12), 4));
     g.setIndex([0, 1, 2]);
     const slots = [REGOLITH]; // any material: the slot uniforms do not change the compiled program
     const terrain = (under: boolean) => {
@@ -298,6 +300,8 @@ export class View3D {
     g.setAttribute('aW0', new THREE.BufferAttribute(d.weights0, 4));
     g.setAttribute('aW1', new THREE.BufferAttribute(d.weights1, 4));
     g.setAttribute('aUnder', new THREE.BufferAttribute(d.under, 4));
+    g.setAttribute('aCut', new THREE.BufferAttribute(d.cut, 4));
+    g.setAttribute('aGlint', new THREE.BufferAttribute(d.glint, 4));
     g.setIndex(new THREE.BufferAttribute(d.index, 1));
     g.addGroup(0, d.surfaceCount, 0);
     g.addGroup(d.surfaceCount, d.index.length - d.surfaceCount, 1);

@@ -22,6 +22,12 @@ describe('buildChunkData', () => {
     expect(d.under[3]).toBeCloseTo(MATERIAL_LOOKS[SANDSTONE].stain, 6);
     expect(d.surfaceCount).toBe((per - 1) * (per - 1) * 6);
   });
+  it('gives height-grid vertices no cut and no glint', () => {
+    expect(d.cut.length).toBe(verts * 4);
+    expect(d.glint.length).toBe(verts * 4);
+    expect(d.cut.every((v) => v === 0)).toBe(true);
+    expect(d.glint.every((v) => v === 0)).toBe(true);
+  });
   it('gives every vertex weights that sum to 1', () => {
     for (let v = 0; v < verts; v++) {
       let sum = 0;

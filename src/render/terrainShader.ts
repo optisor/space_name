@@ -1,8 +1,8 @@
 /** GLSL for the ground. Ported from the approved look C prototype; see docs/design/look.md section 4. */
 
 export const VERTEX_HEAD = /* glsl */ `
-attribute vec4 aW0; attribute vec4 aW1; attribute vec4 aUnder;
-varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec4 vUnder;
+attribute vec4 aW0; attribute vec4 aW1; attribute vec4 aUnder; attribute vec4 aCut; attribute vec4 aGlint;
+varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec4 vUnder; varying vec4 vCut; varying vec4 vGlint; varying vec3 vWn;
 uniform float uCurve; uniform vec3 uEye;`;
 
 /**
@@ -28,12 +28,15 @@ mvPosition = viewMatrix * wp;
 gl_Position = projectionMatrix * mvPosition;`;
 
 export const VERTEX_BODY = /* glsl */ `
-vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vW0 = aW0; vW1 = aW1; vUnder = aUnder;`;
+vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vW0 = aW0; vW1 = aW1; vUnder = aUnder; vCut = aCut; vGlint = aGlint;
+vWn = normalize(mat3(modelMatrix) * objectNormal);`;
 
 export const FRAGMENT_HEAD = /* glsl */ `
-uniform vec3 uSlotCol[8]; uniform float uSlotPat[8]; uniform float uSlotRelief[8];
+uniform vec3 uSlotCol[8]; uniform vec3 uSlotTrue[8]; uniform float uSlotPat[8]; uniform float uSlotRelief[8];
 uniform float uTiny; uniform float uBump; uniform vec2 uWind;
-varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec4 vUnder;
+uniform float uFresh; uniform float uMark; uniform float uGlintScale;
+uniform sampler2D uHole; uniform vec4 uHoleRect; uniform float uHoleOn;
+varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec4 vUnder; varying vec4 vCut; varying vec4 vGlint; varying vec3 vWn;
 // Hash that stays precise at planet coordinates (thousands of metres): the first fract keeps the numbers small.
 float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 h22(vec2 p){ float n = h21(p); return vec2(n, h21(p+n+17.0)); }
@@ -56,12 +59,40 @@ vec2 tiny(vec2 p, float px){ vec2 acc = vec2(0.0); float sc = 1.2;
     sc *= 2.8; }
   return acc; }`;
 
+/**
+ * Discards height-grid pixels over columns drawn by carvable chunks. Injected after clipping_planes_fragment.
+ * uHoleOn is a per-material uniform, so carvable chunks share this program without the hole.
+ */
+export const HOLE_TEST = /* glsl */ `
+if (uHoleOn > 0.5) { vec2 hu = (vWp.xz - uHoleRect.xy) / uHoleRect.z;
+  if (hu.x >= 0.0 && hu.y >= 0.0 && hu.x < 1.0 && hu.y < 1.0 && texture2D(uHole, hu).r > 0.5) discard; }`;
+
 /** Unrolled per-slot code: GLSL compilers on Windows (D3D) take many seconds over loops that index arrays. */
 const SLOTS = [0, 1, 2, 3, 4, 5, 6, 7];
 const W = (i: number) => `${i < 4 ? 'vW0' : 'vW1'}.${'xyzw'[i % 4]}`;
+/** A slot's colour: the planet-tinted look, or its true brighter colour on fresh-cut rock. */
+const C = (i: number) => `mix(uSlotCol[${i}], uSlotTrue[${i}]*uFresh, vCut.x)`;
 
 export const FRAGMENT_COLOUR = /* glsl */ `
-vec2 P = vWp.xz; float px = length(fwidth(P));
+// Three-sided projection. Steeper pixels pick one wall plane by a noise dither weighted by facing: one pattern
+// evaluation (one Voronoi call), and the switch between planes breaks into ragged patches instead of a straight seam.
+// A facing component counts only above 0.6, so every slope under about 37 degrees (dune slip faces included) has all
+// its weight on top and keeps the top projection exactly: undug ground looks as before. Plain pow-4 weights gave
+// gentle dunes a few per cent of wall weight, and the dither drew that as single-pixel specks of the wall pattern.
+// From 37 to 53 degrees the planes share the slope in ragged patches; the top/side switch is dithered by the same
+// noise, so on a rounded cut it never follows one slope contour. The dither is coarse (about 1.7 m) and gently
+// stretched, so a plane with a small weight gets no area rather than scattered specks, and patches stay wider
+// than a pixel at the distances where cliffs are seen.
+vec3 nw = normalize(vWn); vec3 tw = max(abs(nw) - 0.6, 0.0); tw /= tw.x + tw.y + tw.z;
+float pxTop = length(fwidth(vWp.xz)), pxSide = 0.8165 * length(fwidth(vWp));
+float dz = clamp((vn(vec2(vWp.x + 0.71*vWp.y, vWp.z - 0.53*vWp.y) * 0.6) - 0.5) * 1.3 + 0.5, 0.0, 1.0);
+vec2 P = vWp.xz; float px = pxTop;
+if (tw.y < 0.9 + 0.09 * dz) { px = pxSide; P = dz < tw.x ? vWp.zy : dz < tw.x + tw.z ? vWp.xy : vWp.xz; }
+// Where neighbouring pixels picked different planes, P jumps by metres inside one 2x2 block and the bump slope there
+// would be huge; such blocks get no bump, or every patch edge draws a dark outline. Never true on the top projection.
+float seam = step(2.0 * px + 0.02, length(fwidth(P)));
+// Bare rock: fresh cuts and natural cave walls carry no surface dust.
+float bare = max(vCut.x, vCut.y);
 float near = 1.0 - smoothstep(0.04, 0.25, px); float mid = 1.0 - smoothstep(0.3, 1.5, px);
 // Edge noise: three pairs of fields, computed once. Each slot mixes each pair at its own angle (seeded by its colour,
 // so neighbouring chunks agree), which gives every material its own ragged boundary without per-slot noise calls.
@@ -76,7 +107,7 @@ ${SLOTS.map((i) => `th = fract(dot(uSlotCol[${i}], vec3(91.7, 37.3, 17.9))) * 6.
 sc = ${W(i)} < 0.001 ? -9.0 : ${W(i)} + 0.85*dot(nA, vec2(cos(th), sin(th))) + 0.55*fB*dot(nB, vec2(cos(th*1.7+1.0), sin(th*1.7+1.0))) + 0.28*fC*dot(nC, vec2(cos(th*2.3+2.0), sin(th*2.3+2.0)));
 if(sc > best){ best2 = best; m2 = m; best = sc; m = ${i}; } else if(sc > best2){ best2 = sc; m2 = ${i}; }`).join('\n')}
 vec3 col = vec3(0.5); vec3 col2 = vec3(0.5); float pat = 0.0; float relief = 1.0;
-${SLOTS.map((i) => `if(m == ${i}){ col = uSlotCol[${i}]; pat = uSlotPat[${i}]; relief = uSlotRelief[${i}]; } if(m2 == ${i}) col2 = uSlotCol[${i}];`).join('\n')}
+${SLOTS.map((i) => `if(m == ${i}){ col = ${C(i)}; pat = uSlotPat[${i}]; relief = uSlotRelief[${i}]; } if(m2 == ${i}) col2 = ${C(i)};`).join('\n')}
 // Antialias the edge: within about a pixel of the boundary, blend half-way toward the runner-up's base colour.
 float gap = best - best2; float gapW = fwidth(gap);
 float edgeMix = best2 > -8.0 && gap < 0.06 ? 0.5 * (1.0 - clamp(gap / max(min(gapW, 0.06), 1e-4), 0.0, 1.0)) : 0.0;
@@ -97,7 +128,7 @@ vec2 v = vor(vin);
 if(pat < 0.5){ col = mix(col, vUnder.rgb, vUnder.a); col *= 0.88 + 0.24*B1;
   float peb = 1.0-smoothstep(0.05,0.16,v.x);
   float has = step(0.7,h21(floor(P*7.0))) * (h21(floor(P*7.0)+3.0) > 0.5 ? -0.6 : 1.0);
-  col *= 1.0 - 0.3*peb*has*near; bumpH = A1*0.25 + H*0.03*near; }
+  col *= 1.0 - 0.3*peb*has*near*(1.0 - bare); bumpH = A1*0.25 + H*0.03*near; }
 else if(pat < 1.5){ float r1 = sin(dot(P, uWind)*6.0 + 2.0*A2); float r2 = sin(dot(P, uWind)*1.6 + 3.0*L.x);
   col *= 0.95 + 0.05*r2*mid + 0.03*r1*near; bumpH = r1*0.02*near + r2*0.08*mid; }
 else if(pat < 2.5){ float crack = (1.0-smoothstep(0.02, 0.1 + px*0.45, v.y)) * (1.0 - smoothstep(0.15, 0.6, px));
@@ -112,12 +143,36 @@ else if(pat < 4.5){ float lam = sin((vWp.y + 0.035*P.x + 6.0*L.x)*5.0);
   bumpH = -joint*0.2*mid + (fbm(rot*P*0.5 + 0.3*L) - 0.5)*0.35*mid; }
 else { float fw = 0.012 + 3.0*px*0.05; float fr = (1.0-smoothstep(0.0,fw,v.y)) * (0.012/fw) * step(0.55, L.y) * mid;
   col *= 0.95 + 0.07*B1; col = mix(col, col*0.75, fr*0.7); col += 0.25*pow(vn(P*9.0),14.0)*near; bumpH = -fr*0.08 + B2*0.2; }
-vec2 tc = tiny(P, px); float tiw = uTiny * (pat > 0.5 && pat < 2.5 ? 0.0 : 1.0) * (pat > 3.5 && pat < 4.5 ? 0.0 : 1.0);
+// Tool marks on fresh-cut rock, from the shared noise: laser cups, broad smooth curves from the borer and the
+// vehicle, and shattered faces from a charge. The curves are bent by two noise scales (A1 at about 4.5 m, B1 at about
+// 1.4 m) by several periods, so they wander and never run as parallel bands in one direction.
+float mk = vCut.z < 0.5 ? 0.0
+  : vCut.z < 1.5 ? -0.1 * (1.0 - smoothstep(0.0, 0.3, length(nC)))
+  : vCut.z < 2.5 ? 0.08 * sin(dot(vWp, vec3(0.9, 1.3, 0.7)) * 1.2 + 6.0 * A1 + 3.0 * B1)
+  : 0.18 * (H - 0.5) + 0.1 * (abs(fract(A2 * 5.0) - 0.5) - 0.25);
+bumpH = mix(bumpH, 0.3 * bumpH + mk * uMark, vCut.x);
+col *= 1.0 + 0.6 * mk * uMark * vCut.x;
+vec2 tc = tiny(P, px); float tiw = uTiny * (pat > 0.5 && pat < 2.5 ? 0.0 : 1.0) * (pat > 3.5 && pat < 4.5 ? 0.0 : 1.0) * (1.0 - bare);
 // Each material has its own bumps, so bump height jumps at a boundary; fade it to zero over a few pixels there,
 // or the lighting draws a dark stepped outline along the edge.
 float edgeFlat = best2 > -8.0 ? clamp(gap / max(8.0 * gapW, 1e-4), 0.0, 1.0) : 1.0;
-bumpH = (bumpH + tc.x * tiw) * relief * edgeFlat; col *= 1.0 + 0.35*tc.y*tiw;
+bumpH = (bumpH + tc.x * tiw) * relief * edgeFlat * (1.0 - seam); col *= 1.0 + 0.35*tc.y*tiw;
+// Ore glints on exposed rock, in the commodity colour; denser where the grade is higher. Specks sit at jittered
+// points of a fine grid, so they never line up, and fade out before they are smaller than a pixel.
+vec2 gq = P * uGlintScale; vec2 gi = floor(gq);
+float glintSpeck = vGlint.a > 0.0
+  ? step(h21(gi + 5.3), vGlint.a * 2.5) * (1.0 - smoothstep(0.12, 0.3, length(fract(gq) - 0.25 - 0.5 * h22(gi + 1.7)))) * (1.0 - smoothstep(0.5, 1.0, px * uGlintScale))
+  : 0.0;
+col = mix(col, vGlint.rgb, glintSpeck * 0.8);
 diffuseColor.rgb = col;`;
+
+/** Glints are glossy and a little metallic, and catch a touch of light of their own. */
+export const FRAGMENT_ROUGHNESS = /* glsl */ `
+roughnessFactor = mix(roughnessFactor, 0.3, glintSpeck);`;
+export const FRAGMENT_METALNESS = /* glsl */ `
+metalnessFactor = mix(metalnessFactor, 0.7, glintSpeck);`;
+export const FRAGMENT_EMISSIVE = /* glsl */ `
+totalEmissiveRadiance += vGlint.rgb * glintSpeck * 0.3;`;
 
 export const FRAGMENT_NORMAL = /* glsl */ `
 { vec3 dpdx = dFdx(-vViewPosition), dpdy = dFdy(-vViewPosition); float bx = dFdx(bumpH), by = dFdy(bumpH);

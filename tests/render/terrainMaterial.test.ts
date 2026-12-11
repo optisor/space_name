@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { REGOLITH, SAND } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { createCurveDepthMaterial, createTerrainMaterial, createWorldUniforms, curveVertex, injectTerrain } from '../../src/render/terrainMaterial';
+import { FRAGMENT_COLOUR } from '../../src/render/terrainShader';
+import { addHoleTestFor, createHoleDepthMaterial, createHoleUniforms, holeMaterial } from '../../src/render/terrainMaterial';
 
 const shaderOf = () => ({
   vertexShader: THREE.ShaderLib.standard.vertexShader,
@@ -68,5 +70,66 @@ describe('terrain material', () => {
     expect(sh.uniforms.uEye).toBe(world.uEye);
     expect(sh.uniforms.uCurve).toBe(world.uCurve);
     expect(mat.customProgramCacheKey()).toBe('curve-depth-1');
+  });
+});
+
+describe('carvable look', () => {
+  const count = (s: string, call: string) => s.split(call).length - 1;
+
+  it('keeps the compile discipline: shared noise, one Voronoi, unrolled slots', () => {
+    expect(count(FRAGMENT_COLOUR, 'fbm(')).toBe(9);
+    expect(count(FRAGMENT_COLOUR, 'vn(')).toBe(6);
+    expect(count(FRAGMENT_COLOUR, 'vor(')).toBe(1);
+    expect(count(FRAGMENT_COLOUR, 'tiny(')).toBe(1);
+    expect(FRAGMENT_COLOUR).not.toMatch(/\bfor\s*\(/);
+  });
+
+  it('reads the cut and glint attributes and the true slot colours', () => {
+    const sh = shaderOf();
+    injectTerrain(sh, {});
+    expect(sh.vertexShader).toContain('attribute vec4 aCut');
+    expect(sh.vertexShader).toContain('attribute vec4 aGlint');
+    expect(sh.vertexShader).toContain('vWn = normalize(mat3(modelMatrix) * objectNormal)');
+    expect(sh.fragmentShader).toContain('uniform vec3 uSlotTrue[8]');
+    expect(sh.fragmentShader).toContain('discard');
+    expect(sh.fragmentShader).toContain('roughnessFactor = mix(roughnessFactor');
+    expect(sh.fragmentShader).toContain('totalEmissiveRadiance += vGlint.rgb');
+  });
+
+  it('gives height-grid materials the hole and carvable ones none, on one program', () => {
+    const world = createWorldUniforms(WORLD_LOOKS.storm);
+    const hole = createHoleUniforms(4);
+    const grid = createTerrainMaterial(world, [REGOLITH], 'storm', hole);
+    const carved = createTerrainMaterial(world, [REGOLITH], 'storm');
+    expect(grid.customProgramCacheKey()).toBe('terrain-look-3');
+    expect(carved.customProgramCacheKey()).toBe('terrain-look-3');
+    const sg = shaderOf(), sc = shaderOf();
+    grid.onBeforeCompile(sg as never, undefined as never);
+    carved.onBeforeCompile(sc as never, undefined as never);
+    expect(sg.uniforms.uHoleOn.value).toBe(1);
+    expect(sc.uniforms.uHoleOn.value).toBe(0);
+    expect(sg.uniforms.uHole).toBe(hole.uHole);
+    expect(sc.uniforms.uHole).toBeDefined();
+    expect((sg.uniforms.uSlotTrue.value as THREE.Vector3[]).length).toBe(8);
+    expect(sg.uniforms.uFresh).toBe(world.uFresh);
+    expect(hole.uHole.value.image.width).toBe(4);
+  });
+
+  it('cuts the hole into skirts, the plain and shadow depth too', () => {
+    const world = createWorldUniforms(WORLD_LOOKS.asteroid);
+    const hole = createHoleUniforms(4);
+    const lambert = holeMaterial(new THREE.MeshLambertMaterial(), hole, null, 'plain');
+    const sh = { vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader, uniforms: {} as Record<string, THREE.IUniform> };
+    lambert.onBeforeCompile(sh as never, undefined as never);
+    expect(sh.fragmentShader).toContain('discard');
+    expect(sh.uniforms.uHoleRect).toBe(hole.uHoleRect);
+    expect(lambert.customProgramCacheKey()).toBe('plain-hole');
+    const depth = createHoleDepthMaterial(world, hole);
+    const ds = { vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: THREE.ShaderLib.depth.fragmentShader, uniforms: {} as Record<string, THREE.IUniform> };
+    depth.onBeforeCompile(ds as never, undefined as never);
+    expect(ds.vertexShader).toContain('instanceMatrix * mvPosition');
+    expect(ds.fragmentShader).toContain('discard');
+    expect(depth.customProgramCacheKey()).toBe('hole-curve-depth-1');
+    expect(typeof addHoleTestFor).toBe('function');
   });
 });

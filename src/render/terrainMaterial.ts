@@ -1,9 +1,13 @@
 import * as THREE from 'three';
+import { TUNING as T } from '../data/tuning';
 import type { PlanetTypeId } from '../data/planetTypes';
 import { MAX_SLOTS } from './chunkGeometry';
 import { srgbToLinear } from './colour';
-import { lookOf, type WorldLook } from './presets';
-import { CURVE, FRAGMENT_COLOUR, FRAGMENT_HEAD, FRAGMENT_NORMAL, PROJECT_CURVED, VERTEX_BODY, VERTEX_HEAD } from './terrainShader';
+import { MATERIAL_LOOKS, lookOf, type WorldLook } from './presets';
+import {
+  CURVE, FRAGMENT_COLOUR, FRAGMENT_EMISSIVE, FRAGMENT_HEAD, FRAGMENT_METALNESS, FRAGMENT_NORMAL, FRAGMENT_ROUGHNESS, HOLE_TEST,
+  PROJECT_CURVED, VERTEX_BODY, VERTEX_HEAD,
+} from './terrainShader';
 
 export interface WorldUniforms {
   uTiny: { value: number };
@@ -12,6 +16,12 @@ export interface WorldUniforms {
   uCurve: { value: number };
   /** Main camera position; the viewer updates it every frame. */
   uEye: { value: THREE.Vector3 };
+  /** Brightness of fresh-cut rock over its true colour. */
+  uFresh: { value: number };
+  /** Relief of the tool marks. */
+  uMark: { value: number };
+  /** Ore glint specks per metre. */
+  uGlintScale: { value: number };
 }
 
 export function createWorldUniforms(look: WorldLook): WorldUniforms {
@@ -21,8 +31,33 @@ export function createWorldUniforms(look: WorldLook): WorldUniforms {
     uWind: { value: new THREE.Vector2(...look.wind).normalize() },
     uCurve: { value: look.atmosphere.curveRadius },
     uEye: { value: new THREE.Vector3() },
+    uFresh: { value: T.carvedLook.freshBright },
+    uMark: { value: T.carvedLook.markStrength },
+    uGlintScale: { value: T.carvedLook.glintScale },
   };
 }
+
+/** Where the height grid gives way to carvable chunks: one byte per 32 m column of a window around the camera. */
+export interface HoleUniforms {
+  uHole: { value: THREE.DataTexture };
+  /**
+   * Window origin x and z, on the column lines (where the seam skirt hangs and where the carvable mesh boundary sits
+   * within ±0.5 m), window size in metres, unused.
+   */
+  uHoleRect: { value: THREE.Vector4 };
+}
+
+export function createHoleUniforms(n: number = T.voxel.holeWindow): HoleUniforms {
+  const tex = new THREE.DataTexture(new Uint8Array(n * n), n, n, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.magFilter = tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return { uHole: { value: tex }, uHoleRect: { value: new THREE.Vector4(0, 0, n * T.voxel.chunk, 0) } };
+}
+
+let noHole: HoleUniforms | null = null;
+/** A one-texel empty hole, for terrain materials that never discard; the shared program still declares the uniforms. */
+const emptyHole = (): HoleUniforms => (noHole ??= createHoleUniforms(1));
 
 type Shader = { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> };
 
@@ -53,25 +88,82 @@ export function createCurveDepthMaterial(world: WorldUniforms): THREE.MeshDepthM
   return mat;
 }
 
+/** Adds the hole test to any built-in material's shader: a world-position varying and a discard. */
+export function addHoleTestFor(shader: Shader, hole: HoleUniforms): void {
+  Object.assign(shader.uniforms, hole);
+  shader.vertexShader = put(shader.vertexShader, '#include <common>', 'varying vec2 vHoleP;');
+  shader.vertexShader = put(shader.vertexShader, '#include <begin_vertex>', 'vHoleP = (modelMatrix * vec4(transformed, 1.0)).xz;');
+  shader.fragmentShader = put(shader.fragmentShader, '#include <common>', 'varying vec2 vHoleP; uniform sampler2D uHole; uniform vec4 uHoleRect;');
+  shader.fragmentShader = put(
+    shader.fragmentShader,
+    '#include <clipping_planes_fragment>',
+    `{ vec2 hu = (vHoleP - uHoleRect.xy) / uHoleRect.z;
+  if (hu.x >= 0.0 && hu.y >= 0.0 && hu.x < 1.0 && hu.y < 1.0 && texture2D(uHole, hu).r > 0.5) discard; }`,
+  );
+}
+
+/** Gives a built-in material (skirts, the plain) the hole, and the horizon drop when the world is curved. */
+export function holeMaterial<M extends THREE.Material>(mat: M, hole: HoleUniforms, world: WorldUniforms | null, key: string): M {
+  const curved = !!world && world.uCurve.value > 0;
+  mat.onBeforeCompile = (shader) => {
+    if (curved) {
+      Object.assign(shader.uniforms, { uCurve: world!.uCurve, uEye: world!.uEye });
+      shader.vertexShader = curveVertex(shader.vertexShader);
+    }
+    addHoleTestFor(shader as unknown as Shader, hole);
+  };
+  mat.customProgramCacheKey = () => `${key}-hole${curved ? '-curve' : ''}`;
+  mat.needsUpdate = true;
+  return mat;
+}
+
+/** Shadow depth for height-grid tiles: the same hole, so tiles over a dug pit cast no shadow into it. */
+export function createHoleDepthMaterial(world: WorldUniforms, hole: HoleUniforms): THREE.MeshDepthMaterial {
+  const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  const curved = world.uCurve.value > 0;
+  mat.onBeforeCompile = (shader) => {
+    if (curved) {
+      Object.assign(shader.uniforms, { uCurve: world.uCurve, uEye: world.uEye });
+      shader.vertexShader = curveVertex(shader.vertexShader);
+    }
+    addHoleTestFor(shader as unknown as Shader, hole);
+  };
+  mat.customProgramCacheKey = () => (curved ? 'hole-curve-depth-1' : 'hole-depth-1');
+  return mat;
+}
+
 export function injectTerrain(shader: Shader, uniforms: Record<string, THREE.IUniform>): void {
   Object.assign(shader.uniforms, uniforms);
   let v = put(shader.vertexShader, '#include <common>', VERTEX_HEAD);
   v = put(v, '#include <begin_vertex>', VERTEX_BODY + CURVE);
   shader.vertexShader = v;
   let f = put(shader.fragmentShader, '#include <common>', FRAGMENT_HEAD);
+  f = put(f, '#include <clipping_planes_fragment>', HOLE_TEST);
   f = put(f, '#include <color_fragment>', FRAGMENT_COLOUR);
+  f = put(f, '#include <roughnessmap_fragment>', FRAGMENT_ROUGHNESS);
+  f = put(f, '#include <metalnessmap_fragment>', FRAGMENT_METALNESS);
   f = put(f, '#include <normal_fragment_maps>', FRAGMENT_NORMAL);
+  f = put(f, '#include <emissivemap_fragment>', FRAGMENT_EMISSIVE);
   shader.fragmentShader = f;
 }
 
-/** A terrain material for one chunk: its own slot colours and patterns, the world's shared uniforms, one shared program. */
-export function createTerrainMaterial(world: WorldUniforms, slots: number[], typeId: PlanetTypeId): THREE.MeshStandardMaterial {
-  const col = Array.from({ length: MAX_SLOTS }, (_, i) => new THREE.Vector3(...srgbToLinear(lookOf(slots[i] ?? slots[0], typeId).color)));
-  const pat = Array.from({ length: MAX_SLOTS }, (_, i) => lookOf(slots[i] ?? slots[0], typeId).pattern);
-  const relief = Array.from({ length: MAX_SLOTS }, (_, i) => lookOf(slots[i] ?? slots[0], typeId).relief);
-  const own = { uSlotCol: { value: col }, uSlotPat: { value: pat }, uSlotRelief: { value: relief } };
+/**
+ * A terrain material for one chunk: its own slot colours and patterns, the world's shared uniforms, one shared
+ * program for height-grid tiles and carvable chunks alike. Height-grid tiles pass the hole; carvable chunks do not.
+ */
+export function createTerrainMaterial(world: WorldUniforms, slots: number[], typeId: PlanetTypeId, hole?: HoleUniforms): THREE.MeshStandardMaterial {
+  const slot = (i: number) => slots[i] ?? slots[0];
+  const col = Array.from({ length: MAX_SLOTS }, (_, i) => new THREE.Vector3(...srgbToLinear(lookOf(slot(i), typeId).color)));
+  const trueCol = Array.from({ length: MAX_SLOTS }, (_, i) => new THREE.Vector3(...srgbToLinear((MATERIAL_LOOKS[slot(i)] ?? lookOf(slot(i), typeId)).color)));
+  const pat = Array.from({ length: MAX_SLOTS }, (_, i) => lookOf(slot(i), typeId).pattern);
+  const relief = Array.from({ length: MAX_SLOTS }, (_, i) => lookOf(slot(i), typeId).relief);
+  const h = hole ?? emptyHole();
+  const own = {
+    uSlotCol: { value: col }, uSlotTrue: { value: trueCol }, uSlotPat: { value: pat }, uSlotRelief: { value: relief },
+    uHole: h.uHole, uHoleRect: h.uHoleRect, uHoleOn: { value: hole ? 1 : 0 },
+  };
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   mat.onBeforeCompile = (shader) => injectTerrain(shader as unknown as Shader, { ...world, ...own });
-  mat.customProgramCacheKey = () => 'terrain-look-2';
+  mat.customProgramCacheKey = () => 'terrain-look-3';
   return mat;
 }

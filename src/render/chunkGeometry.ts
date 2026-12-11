@@ -33,6 +33,10 @@ export interface ChunkData {
   weights1: Float32Array;
   /** Linear RGB of the rock under regolith, then how strongly it tints the regolith, per vertex. */
   under: Float32Array;
+  /** fresh, cave, mark, 0 per vertex: always zero on height-grid tiles (undug natural ground). */
+  cut: Float32Array;
+  /** Ore glint colour and density per vertex: always zero on height-grid tiles. */
+  glint: Float32Array;
   /** Material id of each slot. */
   slots: number[];
   surfaceCount: number;
@@ -166,7 +170,7 @@ export function buildChunkData(heights: HeightField, sampler: SurfaceSampler, ty
     if (!u) underCache.set(unders[v], (u = underOf(unders[v])));
     under.set(u, v * 4);
   }
-  return { positions: pos, normals, index: Uint32Array.from(index), weights0, weights1, under, slots, surfaceCount };
+  return { positions: pos, normals, index: Uint32Array.from(index), weights0, weights1, under, cut: new Float32Array(count * 4), glint: new Float32Array(count * 4), slots, surfaceCount };
 }
 
 /** Sideways push for material sampling, metres; axis 0 is x, 1 is z. Carvable chunks use it to match this ground. */
