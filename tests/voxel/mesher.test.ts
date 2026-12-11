@@ -152,8 +152,11 @@ describe('chunk mesher', () => {
     for (let v = 0; v < m.positions.length / 3; v++) {
       if (m.cut[v * 4] > 0.5) {
         fresh++;
-        expect(m.cut[v * 4 + 2]).toBe(1);
-        expect(m.under[v * 4 + 3]).toBe(0);
+        // Laser cups are the rest of fresh: no curve or shatter weight.
+        expect(m.cut[v * 4 + 2]).toBe(0);
+        expect(m.cut[v * 4 + 3]).toBe(0);
+        expect(m.under[v * 4 + 3]).toBeLessThanOrEqual(0.5 * (1 - m.cut[v * 4]) + 1e-6);
+        if (m.cut[v * 4] === 1) expect(m.under[v * 4 + 3]).toBe(0);
       } else if (m.cut[v * 4] === 0 && m.cut[v * 4 + 1] === 0 && m.under[v * 4 + 3] > 0) {
         plain++;
         expect(m.under[v * 4 + 3]).toBe(0.5);
@@ -163,7 +166,39 @@ describe('chunk mesher', () => {
     expect(fresh).toBeGreaterThan(3);
     expect(plain).toBeGreaterThan(500);
     const c = build(1, 0, 1, cut(chargeCut({ x: 48, y: 16, z: 48 }, 8, 5)))!;
-    for (let v = 0; v < c.positions.length / 3; v++) if (c.cut[v * 4] > 0.5) expect(c.cut[v * 4 + 2]).toBe(3);
+    for (let v = 0; v < c.positions.length / 3; v++)
+      if (c.cut[v * 4] > 0) {
+        expect(c.cut[v * 4 + 3]).toBe(c.cut[v * 4]);
+        expect(c.cut[v * 4 + 2]).toBe(0);
+      }
+  });
+
+  it('bases the fresh amount on how far digging lowered solidity, smoothly, with marks as weights', () => {
+    const digs = cut(chargeCut({ x: 48, y: heights.height(48, 48), z: 48 }, 8, 5));
+    const m = build(1, 1, 1, digs)!;
+    let untouched = 0, partial = 0, full = 0;
+    for (let v = 0; v < m.positions.length / 3; v++) {
+      const x = m.positions[v * 3], y = m.positions[v * 3 + 1], z = m.positions[v * 3 + 2];
+      const [f, , sm, sh] = [m.cut[v * 4], m.cut[v * 4 + 1], m.cut[v * 4 + 2], m.cut[v * 4 + 3]];
+      // The eight voxels whose centres surround the vertex: if none was dug, its solidity was not lowered.
+      let dug = 0;
+      const i = Math.floor(x - 0.5), j = Math.floor(y - 0.5), k = Math.floor(z - 0.5);
+      for (let c = 0; c < 8; c++) dug += digs.removal(i + (c & 1), j + ((c >> 1) & 1), k + ((c >> 2) & 1));
+      if (!dug) {
+        untouched++;
+        expect(f).toBe(0);
+      }
+      if (f > 0 && f < 1) partial++;
+      if (f === 1) full++;
+      // Weights, not categories: each is 0 or the whole of fresh, and together never more than fresh.
+      expect(sm + sh).toBeLessThanOrEqual(f + 1e-6);
+      expect(sm === 0 || sm === f).toBe(true);
+      expect(sh === 0 || sh === f).toBe(true);
+    }
+    expect(untouched).toBeGreaterThan(500);
+    expect(full).toBeGreaterThan(20);
+    // The fresh edge ramps over vertices rather than jumping from 0 to 1 between neighbours.
+    expect(partial).toBeGreaterThan(10);
   });
 
   it('shows denser ore glints at higher grade, in the commodity colour', () => {
@@ -260,7 +295,9 @@ describe('chunk mesher', () => {
     for (let v = 0; v < m.positions.length / 3; v++) {
       if (m.cut[v * 4] > 0.5) {
         fresh++;
-        expect(salt(v)).toBe(0);
+        // The ground look fades out as the rock look comes in.
+        expect(salt(v)).toBeLessThanOrEqual(1 - m.cut[v * 4] + 1e-6);
+        if (m.cut[v * 4] === 1) expect(salt(v)).toBe(0);
       } else if (m.cut[v * 4] === 0 && m.cut[v * 4 + 1] === 0 && m.under[v * 4 + 3] > 0) {
         plain++;
         expect(salt(v)).toBeCloseTo(1, 6);
@@ -277,7 +314,8 @@ describe('chunk mesher', () => {
       for (let v = 0; v < m.positions.length / 3; v++)
         if (m.cut[v * 4] > 0.5) {
           fresh++;
-          expect(m.cut[v * 4 + 2]).toBe(2);
+          expect(m.cut[v * 4 + 2]).toBe(m.cut[v * 4]);
+          expect(m.cut[v * 4 + 3]).toBe(0);
         }
       expect(fresh).toBeGreaterThan(20);
     }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TUNING as T } from '../data/tuning';
 import type { HeightField } from '../planetgen/heightField';
 import { ROCK_STRIDE } from '../render/rocks';
 import type { HoleUniforms } from '../render/terrainMaterial';
@@ -102,8 +103,12 @@ export interface CarvableOptions {
   streamer: ChunkStreamer;
   heights: HeightField;
   client: CarvableClient;
-  /** A terrain material for a chunk's slots, styled for the current view mode; no hole. */
-  material(slots: number[]): THREE.MeshStandardMaterial;
+  /**
+   * A terrain material for a chunk's slots, styled for the current view mode. Surface chunks get the hole's inverse
+   * test (they discard outside ready columns, so their edge stops on the column line); underground chunks no hole.
+   */
+  material(slots: number[], surface: boolean): THREE.MeshStandardMaterial;
+  /** The seam skirt's material: a terrain material whose first slot is the regolith look. */
   seamMaterial: THREE.Material;
   hole: HoleUniforms;
   depthMaterial: THREE.Material | null;
@@ -113,8 +118,8 @@ export interface CarvableOptions {
   now?(): number;
 }
 
-/** A first build that failed is asked once more after this many milliseconds. */
-const RETRY_MS = 2000;
+
+const NONE: ReadonlySet<string> = new Set();
 
 interface Slot {
   cx: number;
@@ -145,14 +150,15 @@ export class CarvableLayer {
     this.now = o.now ?? (() => performance.now());
   }
 
-  update(eye: Vec3, dug: ReadonlySet<string>, budget = 6): void {
+  /** `dug` holds the column keys of dug columns, `dugChunks` the keys of chunks whose mesh reads a dig grid. */
+  update(eye: Vec3, dug: ReadonlySet<string>, budget = 6, dugChunks: ReadonlySet<string> = NONE): void {
     this.eye = { x: eye.x, y: eye.y, z: eye.z };
     const st = this.o.streamer;
-    for (const [key, c] of this.chunks) if (!st.keep(c.cx, c.cy, c.cz, eye, dug)) this.remove(key);
+    for (const [key, c] of this.chunks) if (!st.keep(c.cx, c.cy, c.cz, eye, dug, dugChunks)) this.remove(key);
     let room = budget;
     for (const c of this.chunks.values()) if (c.state === 'waiting') room--;
     const now = this.now();
-    for (const w of st.wanted(eye, dug)) {
+    for (const w of st.wanted(eye, dug, dugChunks)) {
       if (room <= 0) break;
       if (this.chunks.has(w.key)) continue;
       const retry = this.retries.get(w.key);
@@ -217,7 +223,7 @@ export class CarvableLayer {
         // forgotten until then); if that fails too, the column stays with the height grid.
         if (s.state === 'waiting') {
           if (!this.retries.has(key)) {
-            this.retries.set(key, this.now() + RETRY_MS);
+            this.retries.set(key, this.now() + T.voxel.retryMs);
             this.chunks.delete(key);
             this.o.log?.(`Chunk ${key} could not be built, trying again: ${why}`);
             return;
@@ -240,7 +246,7 @@ export class CarvableLayer {
     }
     this.free(slot);
     if (r.mesh) {
-      const mesh = new THREE.Mesh(meshGeometry(r.mesh), this.o.material(r.mesh.slots));
+      const mesh = new THREE.Mesh(meshGeometry(r.mesh), this.o.material(r.mesh.slots, this.o.streamer.kind(slot.cx, slot.cy, slot.cz) === 'surface'));
       mesh.castShadow = mesh.receiveShadow = true;
       if (this.o.depthMaterial) mesh.customDepthMaterial = this.o.depthMaterial;
       this.o.scene.add(mesh);
@@ -296,7 +302,7 @@ export class CarvableLayer {
     (tex.image.data as Uint8Array).set(holeMask(isReady, ox, oz, n));
     tex.needsUpdate = true;
     // On the column lines, where the seam skirt hangs and the mesh boundary sits within ±0.5 m (preflight D1).
-    this.o.hole.uHoleRect.value.set(ox * CHUNK, oz * CHUNK, n * CHUNK, 0);
+    this.o.hole.uHoleRect.value.set(ox * CHUNK, oz * CHUNK, n * CHUNK, T.voxel.holeInset);
     const pairs = [...ready].map((k) => k.split(',').map(Number) as [number, number]);
     const sk = seamSkirt(this.o.heights, isReady, pairs);
     if (this.seam) {
@@ -308,6 +314,11 @@ export class CarvableLayer {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(sk.positions, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(sk.normals, 3));
+      // The terrain look's attributes: all regolith (the material's first slot), no tint, no cut, no glint.
+      const count = sk.positions.length / 3, w0 = new Float32Array(count * 4);
+      for (let v = 0; v < count; v++) w0[v * 4] = 1;
+      g.setAttribute('aW0', new THREE.BufferAttribute(w0, 4));
+      for (const name of ['aW1', 'aUnder', 'aCut', 'aGlint']) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(count * 4), 4));
       g.setIndex(new THREE.BufferAttribute(sk.index, 1));
       g.computeBoundingSphere();
       this.seam = new THREE.Mesh(g, this.o.seamMaterial);

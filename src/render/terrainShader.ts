@@ -31,6 +31,11 @@ export const VERTEX_BODY = /* glsl */ `
 vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vW0 = aW0; vW1 = aW1; vUnder = aUnder; vCut = aCut; vGlint = aGlint;
 vWn = normalize(mat3(modelMatrix) * objectNormal);`;
 
+/** 1 where carvable chunks draw the column holding p (inside the hole window), else 0. Needs uHole and uHoleRect. */
+export const HOLE_READY = /* glsl */ `
+float holeReady(vec2 p){ vec2 hu = (p - uHoleRect.xy) / uHoleRect.z;
+  return hu.x >= 0.0 && hu.y >= 0.0 && hu.x < 1.0 && hu.y < 1.0 ? step(0.5, texture2D(uHole, hu).r) : 0.0; }`;
+
 export const FRAGMENT_HEAD = /* glsl */ `
 uniform vec3 uSlotCol[8]; uniform vec3 uSlotTrue[8]; uniform float uSlotPat[8]; uniform float uSlotRelief[8];
 uniform float uTiny; uniform float uBump; uniform vec2 uWind;
@@ -41,6 +46,7 @@ varying vec3 vWp; varying vec4 vW0; varying vec4 vW1; varying vec4 vUnder; varyi
 // Hash that stays precise at planet coordinates (thousands of metres): the first fract keeps the numbers small.
 float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 h22(vec2 p){ float n = h21(p); return vec2(n, h21(p+n+17.0)); }
+${HOLE_READY}
 float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
 // Each octave is rotated so value-noise contours do not line up with the axes.
 float fbm(vec2 p){ float s=0.0,a=0.5; mat2 r = mat2(1.6,1.2,-1.2,1.6); for(int i=0;i<4;i++){ s+=a*vn(p); p=r*p+17.1; a*=0.5; } return s/0.9375; }
@@ -61,48 +67,71 @@ vec2 tiny(vec2 p, float px){ vec2 acc = vec2(0.0); float sc = 1.2;
   return acc; }`;
 
 /**
- * Discards height-grid pixels over columns drawn by carvable chunks. Injected after clipping_planes_fragment.
- * uHoleOn is a per-material uniform, so carvable chunks share this program without the hole.
+ * Height-grid side of the hole: discards a pixel only when every point uHoleRect.w metres round it is in a ready column,
+ * so the tiles reach that far into the carvable side and cover the carvable mesh's edge, which zigzags up to half a
+ * metre either side of the column line. The tiles are drawn with a polygon offset, so the carvable mesh wins where both
+ * draw. Expects `p`, the pixel's world xz.
+ */
+export const HOLE_DISCARD = /* glsl */ `
+{ float e = uHoleRect.w;
+  if (holeReady(p + vec2(e, e)) * holeReady(p + vec2(-e, e)) * holeReady(p + vec2(e, -e)) * holeReady(p + vec2(-e, -e)) > 0.5) discard; }`;
+
+/**
+ * The hole test of the terrain material, injected after clipping_planes_fragment. uHoleOn is a per-material uniform, so
+ * every terrain material shares this program: 1 on height-grid tiles (discard over ready columns), −1 on carvable
+ * surface chunks (discard outside them, so the mesh stops exactly on the column line), 0 for neither.
  */
 export const HOLE_TEST = /* glsl */ `
-if (uHoleOn > 0.5) { vec2 hu = (vWp.xz - uHoleRect.xy) / uHoleRect.z;
-  if (hu.x >= 0.0 && hu.y >= 0.0 && hu.x < 1.0 && hu.y < 1.0 && texture2D(uHole, hu).r > 0.5) discard; }`;
+if (uHoleOn > 0.5) { vec2 p = vWp.xz; ${HOLE_DISCARD} }
+else if (uHoleOn < -0.5 && holeReady(vWp.xz) < 0.5) discard;`;
 
 /** Unrolled per-slot code: GLSL compilers on Windows (D3D) take many seconds over loops that index arrays. */
 const SLOTS = [0, 1, 2, 3, 4, 5, 6, 7];
 const W = (i: number) => `${i < 4 ? 'vW0' : 'vW1'}.${'xyzw'[i % 4]}`;
 /** A slot's colour: the planet-tinted look, or its true brighter colour on fresh-cut rock. */
-const C = (i: number) => `mix(uSlotCol[${i}], uSlotTrue[${i}]*uFresh, vCut.x)`;
+const C = (i: number) => `mix(uSlotCol[${i}], uSlotTrue[${i}]*uFresh, freshE)`;
 
 export const FRAGMENT_COLOUR = /* glsl */ `
 // Three-sided projection. Steeper pixels pick one wall plane by a noise dither weighted by facing: one pattern
 // evaluation (one Voronoi call), and the switch between planes breaks into ragged patches instead of a straight seam.
 // The top share comes from |ny| alone: 1 on every slope under about 37 degrees (dune slip faces included), whatever
 // way it faces, so that ground keeps the top projection exactly and undug ground looks as before; 0 above about 53
-// degrees. The wall share is split between the x and z planes by x^4 : z^4, so diagonal walls follow the same band
-// as axis-facing ones and nothing divides by zero. (Plain pow-4 weights gave gentle dunes a few per cent of wall
-// weight, and the dither drew that as single-pixel specks of the wall pattern.) Between 37 and 53 degrees top and
-// wall share the slope in ragged patches; the top/side switch is dithered by the same noise, so on a rounded cut it
-// never follows one slope contour. The dither is coarse (about 1.7 m) and gently stretched, so a plane with a small
-// weight gets no area rather than scattered specks, and patches stay wider than a pixel where cliffs are seen.
+// degrees. (Plain pow-4 weights gave gentle dunes a few per cent of wall weight, and the dither drew that as
+// single-pixel specks of the wall pattern.) Between 37 and 53 degrees top and wall share the slope in ragged patches;
+// the top/side switch is dithered by noise, so on a rounded cut it never follows one slope contour. The dither is
+// mostly coarse (about 1.7 m) and gently stretched, so patches stay wider than a pixel where cliffs are seen; a weaker
+// finer octave (about 0.4 m) roughens their edges. It is capped below 1, so a saturated dither never falls through to
+// the top projection on a wall. A wall takes the x plane or the z plane by the sign of ex = (x^2 - z^2) / (x^2 + z^2)
+// (1 facing x, -1 facing z, 0 diagonal; nothing divides by zero) plus the dither, at most 0.5 either way, so the switch
+// wanders over facings 30 to 60 degrees round the diagonal in ragged patches from half a metre to a few metres: on a
+// round pit wall or a tunnel's rounded end it never gathers into one vertical line, and no face takes a plane more than
+// 60 degrees off it. (On walls the top/side switch does not use the dither, so it is free for this.)
+// The top share also needs the true facet (from the position's derivatives) to face up: smoothed vertex normals tilt
+// upward on the steep facets beside a sharp lip, and the top projection there smears every feature down the wall.
 vec3 an = abs(normalize(vWn));
-float tTop = clamp((an.y - 0.6) / 0.2, 0.0, 1.0);
-float hx = an.x*an.x*an.x*an.x, hz = an.z*an.z*an.z*an.z; float wx = hx / max(hx + hz, 1e-6);
-vec3 tw = vec3((1.0 - tTop) * wx, tTop, (1.0 - tTop) * (1.0 - wx));
+vec3 gn = abs(normalize(cross(dFdx(vWp), dFdy(vWp))));
+float tTop = min(clamp((an.y - 0.6) / 0.2, 0.0, 1.0), clamp((gn.y - 0.5) / 0.2, 0.0, 1.0));
+float hx = an.x*an.x, hz = an.z*an.z; float ex = (hx - hz) / max(hx + hz, 1e-6);
 float pxTop = length(fwidth(vWp.xz)), pxSide = 0.8165 * length(fwidth(vWp));
-float dz = clamp((vn(vec2(vWp.x + 0.71*vWp.y, vWp.z - 0.53*vWp.y) * 0.6) - 0.5) * 1.3 + 0.5, 0.0, 1.0);
+vec2 dq = vec2(vWp.x + 0.71*vWp.y, vWp.z - 0.53*vWp.y);
+float dz = clamp((0.72*vn(dq * 0.6) + 0.28*vn(dq * 2.3 + 7.7) - 0.5) * 1.3 + 0.5, 0.0, 0.999);
+float sw = clamp((dz - 0.5) * 1.6, -0.5, 0.5);
 vec2 P = vWp.xz; float px = pxTop;
-if (tw.y < 0.9 + 0.09 * dz) { px = pxSide; P = dz < tw.x ? vWp.zy : dz < tw.x + tw.z ? vWp.xy : vWp.xz; }
+if (tTop < 0.9 + 0.09 * dz) { px = pxSide; P = dz < 1.0 - tTop ? (ex + sw > 0.0 ? vWp.zy : vWp.xy) : vWp.xz; }
 // Where neighbouring pixels picked different planes, P jumps by metres inside one 2x2 block and the bump slope there
 // would be huge; such blocks get no bump, or every patch edge draws a dark outline. Never true on the top projection.
 float seam = step(2.0 * px + 0.02, length(fwidth(P)));
-// Bare rock: fresh cuts and natural cave walls carry no surface dust.
-float bare = max(vCut.x, vCut.y);
 float near = 1.0 - smoothstep(0.04, 0.25, px); float mid = 1.0 - smoothstep(0.3, 1.5, px);
 // Edge noise: three pairs of fields, computed once. Each slot mixes each pair at its own angle (seeded by its colour,
 // so neighbouring chunks agree), which gives every material its own ragged boundary without per-slot noise calls.
 vec2 nA = vec2(fbm(P*0.22), fbm(P*0.22 + 41.3)) - 0.5;
 vec2 nB = vec2(fbm(P*0.7 + 13.1), fbm(P*0.7 + 77.7)) - 0.5;
+float H = fbm(P*4.0);
+// Fresh cut, roughened: the interpolated amount is sharpened round its middle and pushed about by noise at two
+// scales, so the edge of cut rock wanders and never follows the triangle edges of the 1 m lattice.
+float freshE = clamp((vCut.x - 0.5) * 2.5 + (H - 0.5) * 1.0 + nB.x * 1.4 + 0.5, 0.0, 1.0) * min(1.0, vCut.x * 6.0);
+// Bare rock: fresh cuts and natural cave walls carry no surface dust.
+float bare = max(freshE, vCut.y);
 mat2 rot = mat2(0.8,0.6,-0.6,0.8);
 vec2 nC = vec2(vn(rot*P*2.3), vn(rot*P*2.3 + 29.9)) - 0.5;
 // Fine edge noise fades out once it is smaller than a pixel, or the boundary breaks into speckled steps.
@@ -122,7 +151,6 @@ float bumpH = 0.0;
 // Shared noise for the patterns, computed once: separate noise calls in every branch made the shader take
 // several seconds to compile on Windows. nA and nB (from the edge noise) are the 0.22 and 0.7 per-metre scales.
 vec2 L = vec2(fbm(P*0.05), fbm(P.yx*0.05 + 5.0));
-float H = fbm(P*4.0);
 float A1 = nA.x + 0.5, A2 = nA.y + 0.5, B1 = nB.x + 0.5, B2 = nB.y + 0.5;
 // One Voronoi call for whichever pattern this pixel uses.
 vec2 vin = pat < 0.5 ? P*7.0
@@ -130,7 +158,7 @@ vec2 vin = pat < 0.5 ? P*7.0
   : pat < 3.5 ? P*0.18 + 0.4*L
   : P*0.05 + 0.6*L;
 vec2 v = vor(vin);
-if(pat < 0.5){ col = mix(col, vUnder.rgb, vUnder.a); col *= 0.88 + 0.24*B1;
+if(pat < 0.5){ col = mix(col, vUnder.rgb, vUnder.a * (1.0 - freshE)); col *= 0.88 + 0.24*B1;
   float peb = 1.0-smoothstep(0.05,0.16,v.x);
   float has = step(0.7,h21(floor(P*7.0))) * (h21(floor(P*7.0)+3.0) > 0.5 ? -0.6 : 1.0);
   col *= 1.0 - 0.3*peb*has*near*(1.0 - bare); bumpH = A1*0.25 + H*0.03*near; }
@@ -152,12 +180,14 @@ else { float fw = 0.012 + 3.0*px*0.05; float fr = (1.0-smoothstep(0.0,fw,v.y)) *
 // vehicle, and shattered faces from a charge. The curves' direction is not fixed: two slow waves (about 50 m across)
 // add to the phase a slope as large as the base one, so the band direction swings right round across the world and
 // pits a few tens of metres apart get different directions; A1 and B1 then bend each band by a further 15-20 degrees.
-float mk = vCut.z < 0.5 ? 0.0
-  : vCut.z < 1.5 ? -0.1 * (1.0 - smoothstep(0.0, 0.3, length(nC)))
-  : vCut.z < 2.5 ? 0.08 * sin(dot(vWp, vec3(0.9, 1.3, 0.7)) * 1.2 + 12.0 * (sin(dot(vWp, vec3(0.083, 0.031, 0.079)) + 1.7) + sin(dot(vWp, vec3(-0.061, 0.088, 0.072)) + 4.1)) + 6.0 * A1 + 3.0 * B1)
-  : 0.18 * (H - 0.5) + 0.1 * (abs(fract(A2 * 5.0) - 0.5) - 0.25);
-bumpH = mix(bumpH, 0.3 * bumpH + mk * uMark, vCut.x);
-col *= 1.0 + 0.6 * mk * uMark * vCut.x;
+// The kinds arrive as weights premultiplied by fresh (vCut.z curves, vCut.w shattered, the rest of fresh laser cups),
+// so the share of each is a ratio that interpolates smoothly and never passes through another tool's marks.
+float mkS = vCut.z / max(vCut.x, 1e-4), mkC = vCut.w / max(vCut.x, 1e-4), mkL = max(0.0, 1.0 - mkS - mkC);
+float mk = mkL * -0.1 * (1.0 - smoothstep(0.0, 0.3, length(nC)))
+  + mkS * 0.08 * sin(dot(vWp, vec3(0.9, 1.3, 0.7)) * 1.2 + 12.0 * (sin(dot(vWp, vec3(0.083, 0.031, 0.079)) + 1.7) + sin(dot(vWp, vec3(-0.061, 0.088, 0.072)) + 4.1)) + 6.0 * A1 + 3.0 * B1)
+  + mkC * (0.18 * (H - 0.5) + 0.1 * (abs(fract(A2 * 5.0) - 0.5) - 0.25));
+bumpH = mix(bumpH, 0.3 * bumpH + mk * uMark, freshE);
+col *= 1.0 + 0.6 * mk * uMark * freshE;
 vec2 tc = tiny(P, px); float tiw = uTiny * (pat > 0.5 && pat < 2.5 ? 0.0 : 1.0) * (pat > 3.5 && pat < 4.5 ? 0.0 : 1.0) * (1.0 - bare);
 // Each material has its own bumps, so bump height jumps at a boundary; fade it to zero over a few pixels there,
 // or the lighting draws a dark stepped outline along the edge.

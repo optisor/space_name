@@ -100,6 +100,19 @@ export class DigGrids implements RemovalLookup {
     return true;
   }
 
+  /**
+   * Keys of every chunk whose mesh may read a dig grid: each dug chunk and its 26 neighbours, which mesh its edge voxels
+   * (see meshesUsing).
+   */
+  meshKeys(): Set<string> {
+    const out = new Set<string>();
+    for (const key of this.chunks.keys()) {
+      const [cx, cy, cz] = parseChunkKey(key);
+      for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) out.add(chunkKey(cx + dx, cy + dy, cz + dz));
+    }
+    return out;
+  }
+
   /** Column keys ("cx,cz") of every dug chunk. */
   columns(): Set<string> {
     const out = new Set<string>();

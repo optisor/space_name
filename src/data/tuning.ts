@@ -83,7 +83,13 @@ export const TUNING = {
     dugKeepMargin: 30,      // m past dugRadius before a dug column's surface chunks are dropped
     caveDepth: 1.5,         // m below the surface where a natural wall counts as a cave wall
     seamSkirt: 3,           // m, depth of the skirt where the height-grid tiles meet the carvable chunks
+    seamSkirtTop: 0.3,      // m under the ground where that skirt starts (the tiles cover the seam at the surface)
     holeWindow: 32,         // chunk columns per side of the height-grid hole mask around the camera
+    holeInset: 0.5,         // m the height-grid tiles reach into ready columns, under the carvable mesh's zigzag edge
+    tileDepthOffset: 1,     // polygon offset (factor and units) pushing height-grid tiles behind carvable chunks where both draw
+    retryMs: 2000,          // ms before a carvable chunk whose first build failed is asked once more
+    watchMs: 1000,          // ms, longest interval between checks that the worker is still answering
+    roofCheck: 0.1,         // s between solidity checks for a roof while the camera is in open space underground
     workerTimeoutMs: 8000,  // ms of worker silence, with requests waiting, before meshing falls back to the main thread
     workerInitTimeoutMs: 60000, // ms the worker may take to decode the planet before meshing falls back to the main thread
     remeshMs: 5,            // ms, budget for re-meshing one chunk after a carve
@@ -93,6 +99,8 @@ export const TUNING = {
     idbOpenTimeoutMs: 4000, // ms to wait for IndexedDB to open before digging goes on without saving
     saveDelayMs: 600,       // ms of quiet after a cut before changed dig grids are written to IndexedDB
     raymarchStep: 0.25,     // m between solidity probes when aiming a tool
+    rockWarpScale: 1 / 14,  // 1/m, frequency of the warp that bends the boundaries of the bare-rock look (as the tiles' material warp)
+    lookCache: 200000,      // height nodes and cells whose ground and rock look are kept before the caches start over
   },
   tools: {
     edge: 1,                                          // m over which a cut shape's edge removes partially
@@ -111,7 +119,7 @@ export const TUNING = {
     glintScale: 9,       // ore glint candidate points per metre: one speck may sit in each cell of this grid
     glintSize: 0.008,    // m: radius of an ore glint speck (about 1.5 cm across, 2 to 3 pixels at 5 m)
     glintDensity: 0.4,   // share of grid cells that hold a speck at the richest grade; it falls in proportion to grade
-    freshFull: 64,       // removal (of 255) at which a voxel counts as fully fresh cut rock
+    freshDrop: 0.5,      // solidity units digging must lower a vertex by (interpolated between its corners) for fully fresh cut rock
     caveLamp: 3,         // intensity of the camera lamp in open space underground, where walls are close and opaque (tune by eye)
     caveLampDecay: 2,    // its fall-off with distance (tune by eye)
     caveAmbient: 0.25,   // sky-light intensity in open space underground (tune by eye)

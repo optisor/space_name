@@ -8,6 +8,8 @@ export function boxDistance(p: Vec3, cx: number, cy: number, cz: number): number
   return Math.hypot(d(p.x, cx), d(p.y, cy), d(p.z, cz));
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 export type ChunkKind = 'air' | 'surface' | 'under';
 
 export interface WantedChunk {
@@ -63,7 +65,12 @@ export class ChunkStreamer {
     return cy >= s.lo ? 'surface' : 'under';
   }
 
-  wanted(eye: Vec3, dug: ReadonlySet<string>): WantedChunk[] {
+  /**
+   * `dug` holds the column keys of dug columns; `dugChunks` the keys of chunks whose mesh reads a dig grid (see
+   * DigGrids.meshKeys). Those are built out to the dug radius whatever their kind, so a cut that reaches below a dug
+   * column's surface chunks still shows from as far as the column itself, rather than as a hole through its floor.
+   */
+  wanted(eye: Vec3, dug: ReadonlySet<string>, dugChunks: ReadonlySet<string> = NONE): WantedChunk[] {
     const v = T.voxel, reach = Math.max(v.buildRadius, v.dugRadius);
     const out: WantedChunk[] = [];
     const c0x = Math.floor((eye.x - reach) / CHUNK), c1x = Math.floor((eye.x + reach) / CHUNK);
@@ -75,18 +82,21 @@ export class ChunkStreamer {
         const isDug = dug.has(columnKey(cx, cz));
         for (let cy = s.bottom; cy <= s.hi; cy++) {
           const kind: ChunkKind = cy >= s.lo ? 'surface' : 'under';
-          const limit = kind === 'surface' ? (isDug ? v.dugRadius : v.buildRadius) : isDug ? v.buildRadius : v.undergroundRadius;
+          const key = chunkKey(cx, cy, cz);
+          const limit = kind === 'surface' ? (isDug ? v.dugRadius : v.buildRadius)
+            : isDug && dugChunks.has(key) ? v.dugRadius : isDug ? v.buildRadius : v.undergroundRadius;
           const dist = boxDistance(eye, cx, cy, cz);
-          if (dist <= limit) out.push({ key: chunkKey(cx, cy, cz), cx, cy, cz, kind, dist });
+          if (dist <= limit) out.push({ key, cx, cy, cz, kind, dist });
         }
       }
     return out.sort((a, b) => a.dist - b.dist || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   }
 
-  keep(cx: number, cy: number, cz: number, eye: Vec3, dug: ReadonlySet<string>): boolean {
+  keep(cx: number, cy: number, cz: number, eye: Vec3, dug: ReadonlySet<string>, dugChunks: ReadonlySet<string> = NONE): boolean {
     if (this.kind(cx, cy, cz) === 'air') return false;
-    // Only the surface chunks of dug columns stay out to the long keep radius; their underground chunks use the normal one.
-    const long = dug.has(columnKey(cx, cz)) && this.kind(cx, cy, cz) === 'surface';
+    // The surface chunks of dug columns, and their underground chunks that read a dig grid, stay out to the long keep
+    // radius; their other underground chunks use the normal one.
+    const long = dug.has(columnKey(cx, cz)) && (this.kind(cx, cy, cz) === 'surface' || dugChunks.has(chunkKey(cx, cy, cz)));
     const limit = long ? T.voxel.dugRadius + T.voxel.dugKeepMargin : T.voxel.dropRadius;
     return boxDistance(eye, cx, cy, cz) <= limit;
   }
@@ -99,24 +109,37 @@ export interface SkirtData {
 }
 
 /**
- * Strips hanging seamSkirt metres down from the ground along every edge between a ready column (drawn by carvable
- * chunks) and one that is not (drawn by the height grid), facing the waiting column, so no gap shows at the seam.
- * The strips follow the ground, so they bend with it; they sit under the surface where they are seen at all.
+ * Strips hanging along every edge between a ready column (drawn by carvable chunks) and one that is not (drawn by the
+ * height grid), from seamSkirtTop to seamSkirt metres under the ground, so no gap shows below the surface at the seam.
+ * At the surface itself the height-grid tiles reach holeInset into the ready column, so the strip starts a little
+ * under the ground, where no sliver of it can show between the two surfaces as a line. Each strip has two faces, so a
+ * one-sided material draws it from either side: first the face toward the waiting column, then the face toward the
+ * ready one (with its own vertices, normals reversed). The strips follow the ground, so they bend with it; they sit
+ * under the surface where they are seen at all.
  */
 export function seamSkirt(heights: HeightField, ready: (cx: number, cz: number) => boolean, columns: Iterable<[number, number]>): SkirtData {
   const P: number[] = [], NR: number[] = [], I: number[] = [];
-  const step = heights.spacing, depth = T.voxel.seamSkirt;
+  const step = heights.spacing, depth = T.voxel.seamSkirt, top = T.voxel.seamSkirtTop;
   const strip = (x0: number, z0: number, x1: number, z1: number, nx: number, nz: number) => {
     const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / step));
     const first = P.length / 3;
     for (let i = 0; i <= n; i++) {
       const x = x0 + ((x1 - x0) * i) / n, z = z0 + ((z1 - z0) * i) / n, h = heights.height(x, z);
-      P.push(x, h, z, x, h - depth, z);
+      P.push(x, h - top, z, x, h - depth, z);
       NR.push(nx, 0, nz, nx, 0, nz);
     }
     for (let i = 0; i < n; i++) {
       const a = first + i * 2;
       I.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+    }
+    const back = P.length / 3;
+    for (let v = first; v < back; v++) {
+      P.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]);
+      NR.push(-nx, 0, -nz);
+    }
+    for (let i = 0; i < n; i++) {
+      const a = back + i * 2;
+      I.push(a, a + 2, a + 1, a + 2, a + 3, a + 1);
     }
   };
   for (const [cx, cz] of columns) {

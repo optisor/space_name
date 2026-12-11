@@ -58,7 +58,7 @@ describe('seam with the height grid', () => {
       const x = sk.positions[v * 3], y = sk.positions[v * 3 + 1], z = sk.positions[v * 3 + 2];
       expect(x === 160 || x === 192 || z === 160 || z === 192).toBe(true);
       const h = heights.height(x, z);
-      expect(y === Math.fround(h) || y === Math.fround(h - T.voxel.seamSkirt)).toBe(true);
+      expect(y === Math.fround(h - T.voxel.seamSkirtTop) || y === Math.fround(h - T.voxel.seamSkirt)).toBe(true);
       low = Math.min(low, y - h);
     }
     expect(low).toBeCloseTo(-T.voxel.seamSkirt, 4);
@@ -109,10 +109,45 @@ describe('keep band and radii', () => {
     expect(st.keep(6, 0, 6, { x: 200, y: 16, z: 192 - 115 }, dug)).toBe(true);
   });
 
+  it('builds and keeps underground chunks that read a dig grid as far out as their dug column', () => {
+    // A crater floor or shaft below the surface span (lo = 1 here): chunk 6,0,6 holds dug voxels.
+    const dugChunks = new Set(['6,0,6']);
+    const e = { x: 200, y: 50, z: 192 - 200 };
+    expect(st.kind(6, 0, 6)).toBe('under');
+    expect(has(st.wanted(e, dug, dugChunks), '6,0,6')).toBe(true);
+    expect(st.keep(6, 0, 6, e, dug, dugChunks)).toBe(true);
+    expect(st.keep(6, 0, 6, { x: 200, y: 50, z: 192 - 340 }, dug, dugChunks)).toBe(false);
+    // Other underground chunks of the column still use the normal radii.
+    expect(has(st.wanted(e, dug, dugChunks), '6,-1,6')).toBe(false);
+    expect(st.keep(6, -1, 6, e, dug, dugChunks)).toBe(false);
+    for (const c of st.wanted(e, dug, dugChunks)) expect(st.keep(c.cx, c.cy, c.cz, e, dug, dugChunks)).toBe(true);
+  });
+
   it('keeps every chunk it wants', () => {
     for (const set of [none, dug])
       for (const eye of [{ x: 200, y: 50, z: 200 }, { x: 512, y: 80, z: 512 }, { x: 100, y: 10, z: 300 }])
         for (const c of st.wanted(eye, set)) expect(st.keep(c.cx, c.cy, c.cz, eye, set)).toBe(true);
+  });
+});
+
+describe('seam skirt faces', () => {
+  it('has a face toward each side, so a one-sided material draws it from both', () => {
+    const sk = seamSkirt(heights, (cx, cz) => cx === 5 && cz === 5, [[5, 5]]);
+    let out = 0, inward = 0;
+    const p = (v: number, c: number) => sk.positions[v * 3 + c];
+    for (let t = 0; t < sk.index.length; t += 3) {
+      const [a, b, c] = [sk.index[t], sk.index[t + 1], sk.index[t + 2]];
+      const u = [p(b, 0) - p(a, 0), p(b, 1) - p(a, 1), p(b, 2) - p(a, 2)];
+      const w = [p(c, 0) - p(a, 0), p(c, 1) - p(a, 1), p(c, 2) - p(a, 2)];
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      // The winding agrees with the vertex normals; the strip's centre is the column centre (176, 176).
+      expect(n[0] * sk.normals[a * 3] + n[2] * sk.normals[a * 3 + 2]).toBeGreaterThan(0);
+      const toCentre = (176 - p(a, 0)) * n[0] + (176 - p(a, 2)) * n[2];
+      if (toCentre < 0) out++;
+      else inward++;
+    }
+    expect(out).toBeGreaterThan(0);
+    expect(inward).toBe(out);
   });
 });
 

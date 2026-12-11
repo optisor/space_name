@@ -80,7 +80,7 @@ export class VoxelClient {
     const bytes = o.bytes.slice();
     w.postMessage({ type: 'init', bytes }, [bytes.buffer]);
     this.sendGrids(o.digs.keys());
-    this.timer = setInterval(() => this.watch(), Math.min(1000, this.timeoutMs / 2, this.initTimeoutMs / 2));
+    this.timer = setInterval(() => this.watch(), Math.min(T.voxel.watchMs, this.timeoutMs / 2, this.initTimeoutMs / 2));
   }
 
   get usingWorker(): boolean {

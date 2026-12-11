@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../src/core/random';
 import { TUNING as T } from '../../src/data/tuning';
-import { GRANITE, SANDSTONE } from '../../src/geology/materials';
+import { GRANITE, REGOLITH, SANDSTONE } from '../../src/geology/materials';
 import { tileOf } from '../../src/geology/volume';
 import { MAX_SLOTS, buildChunkData } from '../../src/render/chunkGeometry';
 import { SurfaceSampler } from '../../src/render/surfaceSampler';
@@ -9,7 +9,7 @@ import { ChunkBuilder, GroundGrid, tilesForChunk, type VoxelWorld } from '../../
 import { DigGrids } from '../../src/voxel/digGrid';
 import { newGroundSample } from '../../src/voxel/mesher';
 import { SolidityField, raycastSolid } from '../../src/voxel/solidity';
-import { applyCut, laserCut } from '../../src/voxel/tools';
+import { applyCut, laserCut, vehicleCut } from '../../src/voxel/tools';
 import { FakeVolume, GRID, SEED, makeHeights } from './fixtures';
 
 const heights = makeHeights();
@@ -134,7 +134,7 @@ describe('bare rock look', () => {
     const switches: number[] = [];
     // Sandstone over granite: the cells change 16 m under each column's ground, on 4 m cell planes.
     for (let x = 180.5; x < 250; x += 3.1) {
-      const z = 200.5, top = heights.height(x, z) - 8;
+      const z = 200.5, top = heights.height(x, z) - 12; // below the reach of the regolith cells (4 m deep) through the blend and the warp
       let y = top;
       for (; y > top - 24; y -= 0.1) {
         expect(g.rock(x, y, z, gs)).toBe(true);
@@ -153,5 +153,41 @@ describe('bare rock look', () => {
       if (gs.mats.length > 1) mixed++;
     }
     expect(mixed).toBeGreaterThan(4);
+  });
+});
+
+describe('bare rock look near the surface', () => {
+  it('finds rock at every point below the ground, in cells labelled air as naturalSample does', () => {
+    const g = new GroundGrid(heights, new FakeVolume(heights), 'moon');
+    const gs = newGroundSample();
+    for (let x = 20.3; x < 240; x += 1.7)
+      for (const d of [0.05, 0.3, 0.8, 1.5, 2.5, 3.5]) {
+        const z = 100.7 + x * 0.37, y = heights.height(x, z) - d;
+        expect(g.rock(x, y, z, gs)).toBe(true);
+        expect(gs.mats.every((m) => m !== 0)).toBe(true);
+      }
+  });
+
+  it('gives every vertex of a vehicle tunnel 1 to 5 m deep a warped rock look over two materials, never the corner fallback', () => {
+    const digs = new DigGrids();
+    const w = world();
+    const field = new SolidityField(heights, w.volume, SEED, digs);
+    const y = heights.height(48, 56) - 3;
+    applyCut(vehicleCut({ x: 36, y, z: 56 }, { x: 60, y, z: 56 }, 5), field, digs, 2);
+    const m = new ChunkBuilder(w, digs).mesh('1,1,1')!.mesh!;
+    const g = new GroundGrid(heights, new FakeVolume(heights), 'moon');
+    const gs = newGroundSample();
+    let checked = 0;
+    const seen = new Set<number>();
+    for (let v = 0; v < m.positions.length / 3; v++) {
+      if (m.cut[v * 4] <= 0 && m.cut[v * 4 + 1] <= 0) continue;
+      checked++;
+      // The mesher takes the corner fallback exactly when rock() finds nothing.
+      expect(g.rock(m.positions[v * 3], m.positions[v * 3 + 1], m.positions[v * 3 + 2], gs)).toBe(true);
+      for (const mat of gs.mats) seen.add(mat);
+    }
+    expect(checked).toBeGreaterThan(100);
+    expect(seen.has(REGOLITH)).toBe(true);
+    expect(seen.has(SANDSTONE)).toBe(true);
   });
 });

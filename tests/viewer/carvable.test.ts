@@ -62,6 +62,33 @@ async function settle(l: CarvableLayer, eye: { x: number; y: number; z: number }
 }
 
 describe('carvable layer', () => {
+  it('gives surface chunks the material with the inverse hole and underground chunks the plain one', async () => {
+    const scene = new THREE.Scene();
+    const client = new (class extends StubClient {
+      async request(key: string, urgent = false): Promise<BuiltMesh> {
+        this.asked.push({ key, urgent });
+        return { key, mesh: fakeMesh(), ms: 1 };
+      }
+    })();
+    const streamer = new ChunkStreamer(heights, GRID.yBottom);
+    const flags: boolean[] = [];
+    const l = new CarvableLayer({
+      scene, streamer, heights, client, hole: createHoleUniforms(8),
+      material: (_slots, surface) => {
+        flags.push(surface);
+        return new THREE.MeshStandardMaterial();
+      },
+      seamMaterial: new THREE.MeshBasicMaterial(), depthMaterial: null,
+    });
+    await settle(l, { x: 100, y: 20, z: 100 });
+    const surfaceAsked = client.asked.filter((a) => {
+      const [cx, cy, cz] = parseChunkKey(a.key);
+      return streamer.kind(cx, cy, cz) === 'surface';
+    }).length;
+    expect(flags.filter((f) => f).length).toBe(surfaceAsked);
+    expect(flags.some((f) => !f)).toBe(true);
+  });
+
   it('builds chunks nearest first and marks their columns ready in the hole texture', async () => {
     const { client, hole, l } = layer();
     const eye = { x: 100, y: 50, z: 100 };

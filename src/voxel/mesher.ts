@@ -4,7 +4,7 @@ import { chunkKey, voxelIndex, type DigGrids } from './digGrid';
 import { CHUNK, N, sampleIndex, type ChunkSamples } from './solidity';
 
 const SLOTS = 8;
-/** Mark kind per tool code: 0 none, 1 laser cups, 2 broad smooth curves (borer, vehicle), 3 shattered faces (charge). */
+/** Mark kind per tool code: 0 none, 1 laser cups, 2 broad smooth curves (borer, vehicle), 3 shattered faces (charge). Never sent as a number: see vertexLook. */
 const MARK = [0, 1, 3, 2, 2];
 
 export interface DigInput {
@@ -80,7 +80,7 @@ export interface MeshData {
   weights0: Float32Array;
   weights1: Float32Array;
   under: Float32Array;
-  /** fresh, cave, mark kind, 0 */
+  /** fresh, cave, smooth-curve marks and shattered-face marks (both premultiplied by fresh; laser cups are the rest) */
   cut: Float32Array;
   /** commodity rgb, density */
   glint: Float32Array;
@@ -115,74 +115,83 @@ const P: number[] = [], NR: number[] = [], CUT: number[] = [], GL: number[] = []
 const V_MAT: number[] = [], V_WT: number[] = [], V_START: number[] = [], SEEN: number[] = [];
 const GS = newGroundSample();
 
+/** Adds weight w of material m to the vertex whose list starts at v0, merging a material already listed. */
+function addMat(v0: number, m: number, w: number): void {
+  if (w <= 0) return;
+  for (let i = v0; i < V_MAT.length; i++)
+    if (V_MAT[i] === m) {
+      V_WT[i] += w;
+      return;
+    }
+  V_MAT.push(m);
+  V_WT.push(w);
+}
+
 /**
  * Look of the vertex at (x, y, z), offset (ox, oy, oz) inside the cell whose corners are in CORNER: its materials and
  * weights, tint, cut and glint, appended to the scratch lists. Kept apart from the cell loop so the engine optimises it
  * on its own, after a few hundred vertices rather than a few dozen chunks.
+ *
+ * Nothing here switches from one vertex to the next. The fresh amount is how far digging lowered solidity at the
+ * vertex, interpolated between its corners, so it is zero on ground a cut did not move and has no 1 m steps. The
+ * ground look and the rock look are both pushed, weighted by 1 − f and f (f is fresh or the cave-depth ramp, whichever
+ * is larger). The tool marks are weights premultiplied by fresh (smooth curves, shattered faces; the laser's cups are
+ * the rest of fresh), so interpolating between two vertices never passes through a third tool's marks.
  */
 function vertexLook(inp: MeshInput, x: number, y: number, z: number, ox: number, oy: number, oz: number): void {
   const { samples, digs, ground } = inp;
-  const corner = CORNER, cw = CW, gs = GS, amount = AMOUNT;
-  const freshFull = T.carvedLook.freshFull, caveDepth = T.voxel.caveDepth;
-  let maxRem = 0, tool = 0;
+  const corner = CORNER, cw = CW, gs = GS, amount = AMOUNT, s = S, nat = samples.natural;
+  const freshDrop = T.carvedLook.freshDrop, caveDepth = T.voxel.caveDepth;
+  let maxRem = 0, tool = 0, dug = 0;
   for (let k = 0; k < 8; k++) {
-    cw[k] = (k & 1 ? ox : 1 - ox) * ((k >> 1) & 1 ? oy : 1 - oy) * ((k >> 2) & 1 ? oz : 1 - oz);
-    const r = digs.removal[corner[k]];
+    const w = (cw[k] = (k & 1 ? ox : 1 - ox) * ((k >> 1) & 1 ? oy : 1 - oy) * ((k >> 2) & 1 ? oz : 1 - oz));
+    const c = corner[k], r = digs.removal[c];
     if (r > maxRem) {
       maxRem = r;
-      tool = digs.tool[corner[k]];
+      tool = digs.tool[c];
     }
+    dug += w * (nat[c] - s[c]);
   }
   const depth = ground.height(x, z) - y;
-  const fresh = Math.min(1, maxRem / freshFull);
-  const cave = maxRem > 0 ? 0 : Math.max(0, Math.min(1, depth - caveDepth));
+  const fresh = Math.max(0, Math.min(1, dug / freshDrop));
+  const cave = Math.max(0, Math.min(1, depth - caveDepth));
+  const f = Math.max(fresh, cave);
   const v0 = V_MAT.length;
-  if (maxRem === 0 && depth < caveDepth) {
+  if (f < 1) {
     ground.at(x, z, gs);
-    for (let i = 0; i < gs.mats.length; i++) {
-      V_MAT.push(gs.mats[i]);
-      V_WT.push(gs.weights[i]);
-    }
-    UN.push(gs.under[0], gs.under[1], gs.under[2], gs.under[3]);
-  } else if (ground.rock && ground.rock(x, y, z, gs)) {
-    for (let i = 0; i < gs.mats.length; i++) {
-      V_MAT.push(gs.mats[i]);
-      V_WT.push(gs.weights[i]);
-    }
-    UN.push(0, 0, 0, 0);
-  } else {
-    let sum = 0;
-    for (let k = 0; k < 8; k++) if (samples.material[corner[k]]) sum += cw[k];
-    for (let k = 0; k < 8; k++) {
-      const m = samples.material[corner[k]];
-      if (!m) continue;
-      const w = sum > 0 ? cw[k] / sum : 1;
-      let at = -1;
-      for (let i = v0; i < V_MAT.length; i++)
-        if (V_MAT[i] === m) {
-          at = i;
-          break;
-        }
-      if (at >= 0) V_WT[at] += w;
-      else {
-        V_MAT.push(m);
-        V_WT.push(w);
+    for (let i = 0; i < gs.mats.length; i++) addMat(v0, gs.mats[i], gs.weights[i] * (1 - f));
+    UN.push(gs.under[0], gs.under[1], gs.under[2], gs.under[3] * (1 - f));
+  } else UN.push(0, 0, 0, 0);
+  if (f > 0) {
+    if (ground.rock && ground.rock(x, y, z, gs)) {
+      for (let i = 0; i < gs.mats.length; i++) addMat(v0, gs.mats[i], gs.weights[i] * f);
+    } else {
+      // Only without a rock look (or with no solid cell anywhere near, which a solid vertex cannot have): the corner
+      // samples' materials.
+      let sum = 0, t = 0;
+      for (let k = 0; k < 8; k++) if (samples.material[corner[k]]) sum += cw[k];
+      for (let k = 0; k < 8; k++) {
+        const m = samples.material[corner[k]];
+        if (m) t += sum > 0 ? cw[k] / sum : 1;
+      }
+      for (let k = 0; k < 8; k++) {
+        const m = samples.material[corner[k]];
+        if (m) addMat(v0, m, ((sum > 0 ? cw[k] / sum : 1) / t) * f);
       }
     }
-    if (sum <= 0) {
-      let t = 0;
-      for (let i = v0; i < V_WT.length; i++) t += V_WT[i];
-      for (let i = v0; i < V_WT.length; i++) V_WT[i] /= t;
-    }
-    UN.push(0, 0, 0, 0);
   }
+  // Weights sum to 1 even where a part found no material.
+  let total = 0;
+  for (let i = v0; i < V_MAT.length; i++) total += V_WT[i];
+  if (total > 0 && Math.abs(total - 1) > 1e-9) for (let i = v0; i < V_MAT.length; i++) V_WT[i] /= total;
   for (let i = v0; i < V_MAT.length; i++) {
     const m = V_MAT[i];
     if (TALLY[m] === 0 && SEEN.indexOf(m) < 0) SEEN.push(m);
     TALLY[m] += V_WT[i];
   }
   V_START.push(V_MAT.length);
-  CUT.push(fresh, cave, maxRem > 0 ? (MARK[tool] ?? 0) : 0, 0);
+  const kind = maxRem > 0 ? (MARK[tool] ?? 0) : 0;
+  CUT.push(fresh, cave, kind === 2 ? fresh : 0, kind === 3 ? fresh : 0);
 
   const bare = Math.max(fresh, cave);
   let density = 0, bestSlot = 0, bestAmount = 0;

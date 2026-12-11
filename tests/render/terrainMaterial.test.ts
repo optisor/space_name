@@ -78,7 +78,7 @@ describe('carvable look', () => {
 
   it('keeps the compile discipline: shared noise, one Voronoi, unrolled slots', () => {
     expect(count(FRAGMENT_COLOUR, 'fbm(')).toBe(9);
-    expect(count(FRAGMENT_COLOUR, 'vn(')).toBe(6);
+    expect(count(FRAGMENT_COLOUR, 'vn(')).toBe(7);
     expect(count(FRAGMENT_COLOUR, 'vor(')).toBe(1);
     expect(count(FRAGMENT_COLOUR, 'tiny(')).toBe(1);
     expect(FRAGMENT_COLOUR).not.toMatch(/\bfor\s*\(/);
@@ -114,9 +114,20 @@ describe('carvable look', () => {
   });
 
   it('weighs the projection planes without dividing by zero on diagonal walls', () => {
-    expect(FRAGMENT_COLOUR).toContain('float tTop = clamp((an.y - 0.6) / 0.2, 0.0, 1.0)');
-    expect(FRAGMENT_COLOUR).toContain('hx / max(hx + hz, 1e-6)');
+    expect(FRAGMENT_COLOUR).toContain('float tTop = min(clamp((an.y - 0.6) / 0.2, 0.0, 1.0), clamp((gn.y - 0.5) / 0.2, 0.0, 1.0))');
+    expect(FRAGMENT_COLOUR).toContain('(hx - hz) / max(hx + hz, 1e-6)');
     expect(FRAGMENT_COLOUR).not.toMatch(/tw\s*\/=/);
+  });
+
+  it('never takes the top projection on a steep facet or through a saturated dither', () => {
+    expect(FRAGMENT_COLOUR).toContain('vec3 gn = abs(normalize(cross(dFdx(vWp), dFdy(vWp))));');
+    expect(FRAGMENT_COLOUR).toMatch(/float dz = clamp\(.*, 0\.0, 0\.999\);/);
+  });
+
+  it('blends tool marks by weight and roughens the fresh edge, so no category is interpolated as a number', () => {
+    expect(FRAGMENT_COLOUR).not.toMatch(/vCut\.z < /);
+    expect(FRAGMENT_COLOUR).toContain('float freshE = clamp(');
+    expect(FRAGMENT_COLOUR).not.toMatch(/uSlotTrue\[\d\]\*uFresh, vCut\.x\)/);
   });
 
   it('reads the cut and glint attributes and the true slot colours', () => {
@@ -131,18 +142,28 @@ describe('carvable look', () => {
     expect(sh.fragmentShader).toContain('totalEmissiveRadiance += vGlint.rgb');
   });
 
-  it('gives height-grid materials the hole and carvable ones none, on one program', () => {
+  it('gives height-grid materials the hole, carvable surface ones its inverse and others none, on one program', () => {
     const world = createWorldUniforms(WORLD_LOOKS.storm);
     const hole = createHoleUniforms(4);
     const grid = createTerrainMaterial(world, [REGOLITH], 'storm', hole);
     const carved = createTerrainMaterial(world, [REGOLITH], 'storm');
-    expect(grid.customProgramCacheKey()).toBe('terrain-look-3');
-    expect(carved.customProgramCacheKey()).toBe('terrain-look-3');
-    const sg = shaderOf(), sc = shaderOf();
+    const surface = createTerrainMaterial(world, [REGOLITH], 'storm', hole, -1);
+    expect(grid.customProgramCacheKey()).toBe('terrain-look-4');
+    expect(carved.customProgramCacheKey()).toBe('terrain-look-4');
+    expect(surface.customProgramCacheKey()).toBe('terrain-look-4');
+    const sg = shaderOf(), sc = shaderOf(), ss = shaderOf();
     grid.onBeforeCompile(sg as never, undefined as never);
     carved.onBeforeCompile(sc as never, undefined as never);
+    surface.onBeforeCompile(ss as never, undefined as never);
     expect(sg.uniforms.uHoleOn.value).toBe(1);
     expect(sc.uniforms.uHoleOn.value).toBe(0);
+    expect(ss.uniforms.uHoleOn.value).toBe(-1);
+    expect(ss.uniforms.uHole).toBe(hole.uHole);
+    // Tiles sit behind carvable chunks where both draw; carvable chunks are not offset.
+    expect(grid.polygonOffset).toBe(true);
+    expect(surface.polygonOffset).toBe(false);
+    expect(carved.polygonOffset).toBe(false);
+    expect(hole.uHoleRect.value.w).toBeGreaterThan(0);
     expect(sg.uniforms.uHole).toBe(hole.uHole);
     expect(sc.uniforms.uHole).toBeDefined();
     expect((sg.uniforms.uSlotTrue.value as THREE.Vector3[]).length).toBe(8);

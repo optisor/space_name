@@ -1,7 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import type { PlanetTypeId } from '../data/planetTypes';
 import { resource } from '../data/resources';
-import { AIR } from '../geology/materials';
+import { AIR, REGOLITH } from '../geology/materials';
 import type { VolumeGrid } from '../geology/model';
 import { valueNoise3 } from '../world/noise';
 import { tileOf } from '../geology/volume';
@@ -56,19 +56,15 @@ export function tilesForChunk(grid: VolumeGrid, cx: number, _cy: number, cz: num
 }
 
 const KERNEL = [1, 2, 1];
-/** Rock look: warp scale (as the tiles' material warp), seeds of its three axes, and the soft star around the warped point. */
-const ROCK_WARP_SCALE = 1 / 14;
+/** Rock look: the seed of its three warp axes. */
 const ROCK_SEED = 9151;
-const STAR = 1.5;
-const STAR_PTS: readonly (readonly [number, number, number, number])[] = [
-  [0, 0, 0, 2 / 8], [STAR, 0, 0, 1 / 8], [-STAR, 0, 0, 1 / 8], [0, STAR, 0, 1 / 8], [0, -STAR, 0, 1 / 8], [0, 0, STAR, 1 / 8], [0, 0, -STAR, 1 / 8],
-];
 const rp = new Float64Array(3);
 const cellOut = new Uint8Array(3);
 const warpAxis = (u: number, v: number, w: number, seed: number) =>
   ((2 / 3) * valueNoise3(u, v, w, seed) + (1 / 3) * valueNoise3(u * 2.1, v * 2.1, w * 2.1, seed + 1) - 0.5) * 2 * MATERIAL_WARP;
-/** Height nodes whose look is kept before the caches start over. */
-const NODE_CACHE = 200000;
+/** The rock look tries the full warp, then half of it, then none, until it finds solid rock round the point. */
+const WARP_TRIES = [1, 0.5, 0];
+const NODE_CACHE = T.voxel.lookCache;
 
 /** The ground look of one height node: its blurred materials and weights, and its regolith tint (linear rgb, stain). */
 interface NodeLook {
@@ -95,31 +91,59 @@ export class GroundGrid implements GroundLook {
     this.sampler = new SurfaceSampler(volume);
   }
 
-  /** Material of a cell when it is solid rock, else 0 (air, open, fluid, outside the grid or not loaded). */
-  private rockCell(x: number, y: number, z: number): number {
+  /**
+   * Material of rock cell (ci, ck, j), else 0 (open, fluid, outside the grid or not loaded). Resolved the way
+   * naturalSample resolves it: a cell labelled air (its centre is above its column's ground, though ground may rise
+   * inside it) takes the cell below, up to two cells, else regolith. Only resolved materials are cached; a cell that is
+   * not loaded is not, so it is read again once it is.
+   */
+  private rockCell(ci: number, ck: number, j0: number): number {
     const g = this.volume.grid;
-    const ci = Math.floor(x / g.cell), ck = Math.floor(z / g.cell), j = Math.floor((g.yTop - y) / g.cell);
-    if (ci < 0 || ck < 0 || j < 0 || ci >= g.nx || ck >= g.nz || j >= g.ny) return 0;
-    const key = (ck * g.nx + ci) * g.ny + j;
+    if (ci < 0 || ck < 0 || j0 < 0 || ci >= g.nx || ck >= g.nz || j0 >= g.ny) return 0;
+    const key = (ck * g.nx + ci) * g.ny + j0;
     let m = this.cells.get(key);
     if (m === undefined) {
-      m = this.volume.cell(ci, ck, j, cellOut) && cellOut[0] !== AIR && !isOpen(cellOut[0]) ? cellOut[0] : 0;
+      let j = j0;
+      if (!this.volume.cell(ci, ck, j, cellOut)) return 0;
+      for (let n = 0; cellOut[0] === AIR && n < 2 && j + 1 < g.ny; n++) if (!this.volume.cell(ci, ck, ++j, cellOut)) return 0;
+      const c = cellOut[0] === AIR ? REGOLITH : cellOut[0];
+      m = isOpen(c) ? 0 : c;
       if (this.cells.size > NODE_CACHE) this.cells.clear();
       this.cells.set(key, m);
     }
     return m;
   }
 
+  /**
+   * The rock look at a point: the materials of the eight cells whose centres surround a warped point, weighted
+   * trilinearly, so the look changes smoothly with position (no step between neighbouring vertices) and two cells
+   * meet, evenly mixed, on their shared face bent by the warp. Open cells weigh nothing. Every solid point of the surface
+   * finds rock: if the eight cells round the warped point are all open, the warp is halved, then dropped, and the cells
+   * round the point itself include the solid cell it sits in.
+   */
   rock(x: number, y: number, z: number, out: GroundSample): boolean {
-    out.mats.length = out.weights.length = 0;
     // Warp in 3D, in the rotated domain, so vertical boundaries are no more straight than horizontal ones.
-    rotated(x * ROCK_WARP_SCALE, y * ROCK_WARP_SCALE, z * ROCK_WARP_SCALE, rp);
-    const qx = x + warpAxis(rp[0], rp[1], rp[2], ROCK_SEED);
-    const qy = y + warpAxis(rp[0], rp[1], rp[2], ROCK_SEED + 31);
-    const qz = z + warpAxis(rp[0], rp[1], rp[2], ROCK_SEED + 62);
+    const sc = T.voxel.rockWarpScale;
+    rotated(x * sc, y * sc, z * sc, rp);
+    const wx = warpAxis(rp[0], rp[1], rp[2], ROCK_SEED);
+    const wy = warpAxis(rp[0], rp[1], rp[2], ROCK_SEED + 31);
+    const wz = warpAxis(rp[0], rp[1], rp[2], ROCK_SEED + 62);
+    for (const k of WARP_TRIES) if (this.blend(x + k * wx, y + k * wy, z + k * wz, out)) return true;
+    return false;
+  }
+
+  private blend(qx: number, qy: number, qz: number, out: GroundSample): boolean {
+    out.mats.length = out.weights.length = 0;
+    const g = this.volume.grid;
+    // Cell (ci, ck, j) has its centre at ((ci + 0.5)·cell, yTop − (j + 0.5)·cell, (ck + 0.5)·cell).
+    const u = qx / g.cell - 0.5, v = (g.yTop - qy) / g.cell - 0.5, w = qz / g.cell - 0.5;
+    const i0 = Math.floor(u), j0 = Math.floor(v), k0 = Math.floor(w), fu = u - i0, fv = v - j0, fw = w - k0;
     let total = 0;
-    for (const [dx, dy, dz, wt] of STAR_PTS) {
-      const m = this.rockCell(qx + dx, qy + dy, qz + dz);
+    for (let c = 0; c < 8; c++) {
+      const a = c & 1, b = (c >> 1) & 1, d = (c >> 2) & 1;
+      const wt = (a ? fu : 1 - fu) * (b ? fv : 1 - fv) * (d ? fw : 1 - fw);
+      if (wt <= 0) continue;
+      const m = this.rockCell(i0 + a, k0 + d, j0 + b);
       if (!m) continue;
       total += wt;
       const at = out.mats.indexOf(m);

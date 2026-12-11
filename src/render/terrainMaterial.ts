@@ -5,8 +5,8 @@ import { MAX_SLOTS } from './chunkGeometry';
 import { srgbToLinear } from './colour';
 import { MATERIAL_LOOKS, lookOf, type WorldLook } from './presets';
 import {
-  CURVE, FRAGMENT_COLOUR, FRAGMENT_EMISSIVE, FRAGMENT_HEAD, FRAGMENT_METALNESS, FRAGMENT_NORMAL, FRAGMENT_ROUGHNESS, HOLE_TEST,
-  PROJECT_CURVED, VERTEX_BODY, VERTEX_HEAD,
+  CURVE, FRAGMENT_COLOUR, FRAGMENT_EMISSIVE, FRAGMENT_HEAD, FRAGMENT_METALNESS, FRAGMENT_NORMAL, FRAGMENT_ROUGHNESS, HOLE_DISCARD,
+  HOLE_READY, HOLE_TEST, PROJECT_CURVED, VERTEX_BODY, VERTEX_HEAD,
 } from './terrainShader';
 
 export interface WorldUniforms {
@@ -48,7 +48,7 @@ export interface HoleUniforms {
   uHole: { value: THREE.DataTexture };
   /**
    * Window origin x and z, on the column lines (where the seam skirt hangs and where the carvable mesh boundary sits
-   * within ±0.5 m), window size in metres, unused.
+   * within ±0.5 m), window size in metres, and how far the height grid reaches into ready columns (T.voxel.holeInset).
    */
   uHoleRect: { value: THREE.Vector4 };
 }
@@ -58,7 +58,7 @@ export function createHoleUniforms(n: number = T.voxel.holeWindow): HoleUniforms
   tex.magFilter = tex.minFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.needsUpdate = true;
-  return { uHole: { value: tex }, uHoleRect: { value: new THREE.Vector4(0, 0, n * T.voxel.chunk, 0) } };
+  return { uHole: { value: tex }, uHoleRect: { value: new THREE.Vector4(0, 0, n * T.voxel.chunk, T.voxel.holeInset) } };
 }
 
 let noHole: HoleUniforms | null = null;
@@ -99,13 +99,8 @@ export function addHoleTestFor(shader: Shader, hole: HoleUniforms): void {
   Object.assign(shader.uniforms, hole);
   shader.vertexShader = put(shader.vertexShader, '#include <common>', 'varying vec2 vHoleP;');
   shader.vertexShader = put(shader.vertexShader, '#include <begin_vertex>', 'vHoleP = (modelMatrix * vec4(transformed, 1.0)).xz;');
-  shader.fragmentShader = put(shader.fragmentShader, '#include <common>', 'varying vec2 vHoleP; uniform sampler2D uHole; uniform vec4 uHoleRect;');
-  shader.fragmentShader = put(
-    shader.fragmentShader,
-    '#include <clipping_planes_fragment>',
-    `{ vec2 hu = (vHoleP - uHoleRect.xy) / uHoleRect.z;
-  if (hu.x >= 0.0 && hu.y >= 0.0 && hu.x < 1.0 && hu.y < 1.0 && texture2D(uHole, hu).r > 0.5) discard; }`,
-  );
+  shader.fragmentShader = put(shader.fragmentShader, '#include <common>', `varying vec2 vHoleP; uniform sampler2D uHole; uniform vec4 uHoleRect;${HOLE_READY}`);
+  shader.fragmentShader = put(shader.fragmentShader, '#include <clipping_planes_fragment>', `{ vec2 p = vHoleP; ${HOLE_DISCARD} }`);
 }
 
 /** Gives a built-in material (skirts, the plain) the hole, and the horizon drop when the world is curved. */
@@ -155,9 +150,13 @@ export function injectTerrain(shader: Shader, uniforms: Record<string, THREE.IUn
 
 /**
  * A terrain material for one chunk: its own slot colours and patterns, the world's shared uniforms, one shared
- * program for height-grid tiles and carvable chunks alike. Height-grid tiles pass the hole; carvable chunks do not.
+ * program for height-grid tiles and carvable chunks alike. With a hole, `holeMode` 1 (height-grid tiles) discards over
+ * ready columns, and −1 (carvable surface chunks) discards outside them. Height-grid tiles are also drawn with a small
+ * polygon offset, so where both draw near a column line the carvable mesh wins.
  */
-export function createTerrainMaterial(world: WorldUniforms, slots: number[], typeId: PlanetTypeId, hole?: HoleUniforms): THREE.MeshStandardMaterial {
+export function createTerrainMaterial(
+  world: WorldUniforms, slots: number[], typeId: PlanetTypeId, hole?: HoleUniforms, holeMode: 1 | -1 = 1,
+): THREE.MeshStandardMaterial {
   const slot = (i: number) => slots[i] ?? slots[0];
   const col = Array.from({ length: MAX_SLOTS }, (_, i) => new THREE.Vector3(...srgbToLinear(lookOf(slot(i), typeId).color)));
   const trueCol = Array.from({ length: MAX_SLOTS }, (_, i) => new THREE.Vector3(...srgbToLinear((MATERIAL_LOOKS[slot(i)] ?? lookOf(slot(i), typeId)).color)));
@@ -166,10 +165,14 @@ export function createTerrainMaterial(world: WorldUniforms, slots: number[], typ
   const h = hole ?? emptyHole();
   const own = {
     uSlotCol: { value: col }, uSlotTrue: { value: trueCol }, uSlotPat: { value: pat }, uSlotRelief: { value: relief },
-    uHole: h.uHole, uHoleRect: h.uHoleRect, uHoleOn: { value: hole ? 1 : 0 },
+    uHole: h.uHole, uHoleRect: h.uHoleRect, uHoleOn: { value: hole ? holeMode : 0 },
   };
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+  if (hole && holeMode === 1) {
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = mat.polygonOffsetUnits = T.voxel.tileDepthOffset;
+  }
   mat.onBeforeCompile = (shader) => injectTerrain(shader as unknown as Shader, { ...world, ...own });
-  mat.customProgramCacheKey = () => 'terrain-look-3';
+  mat.customProgramCacheKey = () => 'terrain-look-4';
   return mat;
 }

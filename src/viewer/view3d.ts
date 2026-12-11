@@ -104,8 +104,7 @@ export function viewMode(under: boolean, ghost: boolean, solidity: number, roofe
   return roofed ? 'cave' : 'pit';
 }
 
-/** Seconds between checks for rock over the camera in open space; one check probes up to the old ground. */
-const ROOF_CHECK = 0.1;
+/** Checks for rock over the camera in open space come every T.voxel.roofCheck seconds; one probes up to the old ground. */
 const UP = { x: 0, y: 1, z: 0 };
 
 /**
@@ -172,6 +171,8 @@ export class View3D {
   private seamMat: THREE.MeshStandardMaterial | null = null;
   private digs: DigGrids | null = null;
   private dugColumns = new Set<string>();
+  /** Chunks whose mesh reads a dig grid; kept carvable as far out as their dug columns. */
+  private dugChunks = new Set<string>();
   private cave = false;
   private mode: ViewMode = 'surface';
   private roofed = false;
@@ -253,15 +254,17 @@ export class View3D {
     if (voxel && this.hole) {
       this.digs = voxel.digs;
       this.dugColumns = voxel.digs.columns();
+      this.dugChunks = voxel.digs.meshKeys();
       this.field = new SolidityField(p.heights, p.volume, p.meta.seed, voxel.digs);
       this.client = new VoxelClient({ bytes: voxel.bytes, world: voxelWorld(p), digs: voxel.digs, log: voxel.log });
       // Flat worlds get it too, or height tiles over a dug pit would cast their shadow into it.
       this.holeDepth = createHoleDepthMaterial(this.world, this.hole);
-      this.seamMat = this.curved(new THREE.MeshStandardMaterial({ roughness: 1, color: lookOf(REGOLITH, type.id).color, side: THREE.DoubleSide }), 'seam-curve');
+      // The seam skirt wears the regolith look of the terrain material (same program), not a flat colour.
+      this.seamMat = createTerrainMaterial(this.world, [REGOLITH], type.id);
       this.carvable = new CarvableLayer({
         scene: this.scene, streamer: new ChunkStreamer(p.heights, p.volume.grid.yBottom), heights: p.heights, client: this.client,
-        material: (slots) => {
-          const m = createTerrainMaterial(this.world, slots, type.id);
+        material: (slots, surface) => {
+          const m = surface && this.hole ? createTerrainMaterial(this.world, slots, type.id, this.hole, -1) : createTerrainMaterial(this.world, slots, type.id);
           this.styleTerrain(m);
           return m;
         },
@@ -360,7 +363,6 @@ export class View3D {
     // the hole are on screen from the first frame; compiling them here lets them link in parallel with the rest.
     // The hole shadow depth is used by every height tile, so the first frame's shadow pass compiles it.
     const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat)];
-    if (this.seamMat) surface.push(new THREE.Mesh(g, this.seamMat));
     if (this.plain?.visible) surface.push(new THREE.Mesh(g, this.plain.material as THREE.Material));
     compile(this.rigFog, surface);
     this.scene.fog = fog;
@@ -407,6 +409,7 @@ export class View3D {
     this.field = null;
     this.digs = null;
     this.dugColumns = new Set();
+    this.dugChunks = new Set();
     this.pendingCarve.clear();
     this.carves.clear();
     this.carveFrame = this.lastCarveFrames = -1;
@@ -574,12 +577,13 @@ export class View3D {
   private remeshCarved(keys: string[]): void {
     if (!this.carvable || !this.digs) return;
     this.dugColumns = this.digs.columns();
+    this.dugChunks = this.digs.meshKeys();
     const asked = this.carvable.remesh(keys);
     // Each batch starts a new count, so a re-mesh lost to a dropped chunk cannot hold the count open.
     this.pendingCarve.clear();
     for (const k of asked) this.pendingCarve.add(k);
     if (!asked.length) this.carveFrame = -1;
-    this.carvable.update(this.camera.position, this.dugColumns);
+    this.carvable.update(this.camera.position, this.dugColumns, undefined, this.dugChunks);
   }
 
   /** Counts the frames from a carve to its last urgent re-mesh landing in the scene. */
@@ -810,7 +814,7 @@ export class View3D {
     // NaN, and NaN <= 0 is false, so that counts as rock (preflight D15).
     const field = this.field;
     const solidity = under && !this.ghost && field ? field.solidity(cam.x, cam.y, cam.z) : NaN;
-    if (solidity <= 0 && field && (this.roofAge >= ROOF_CHECK || this.mode === 'surface' || this.mode === 'xray')) {
+    if (solidity <= 0 && field && (this.roofAge >= T.voxel.roofCheck || this.mode === 'surface' || this.mode === 'xray')) {
       // Rock anywhere above the camera, up to just over the old ground, makes it a cave rather than an open pit.
       this.roofed = raycastSolid(field, cam, UP, Math.max(0, ground - cam.y) + 1, 0.5) !== null;
       this.roofAge = 0;
@@ -979,7 +983,7 @@ export class View3D {
     if (this.sinceLod > 0.2) {
       this.sinceLod = 0;
       this.updateLod(8);
-      this.carvable?.update(cam, this.dugColumns);
+      this.carvable?.update(cam, this.dugColumns, undefined, this.dugChunks);
     }
     this.roofAge += dt;
     this.sinceStatus += dt;
