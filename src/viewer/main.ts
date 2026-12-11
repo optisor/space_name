@@ -24,6 +24,7 @@ import { loadQuality, type Quality } from '../render/quality';
 import { View3D, type DigTool } from './view3d';
 import { editPoints, reportLines } from './digReport';
 import { DigGrids } from '../voxel/digGrid';
+import { DigStore, openIdbKv } from '../voxel/store';
 import { TUNING as T } from '../data/tuning';
 
 type Tab = 'map' | 'section' | 'slice' | 'table';
@@ -50,11 +51,88 @@ let worker: Worker | null = null;
 /** The open planet's blob, for the voxel worker, and its dig grids (the Player edits layer). */
 let planetBytes: Uint8Array | null = null;
 let digs = new DigGrids();
+const digStore: Promise<DigStore | null> = openIdbKv().then((kv) => (kv ? new DigStore(kv) : null));
+/** Resolves once the open planet's saved digs are loaded; opening 3D waits for it. */
+let digsReady: Promise<void> = Promise.resolve();
+let toSave = new Set<string>();
+let saveFor: { id: string; version: number; digs: DigGrids } | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let toldNoSave = false;
 
 function status(text: string, error = false): void {
   const el = $('status');
   el.textContent = text;
   el.classList.toggle('err', error);
+}
+
+/** A message over the map and the 3D view, with buttons that close it. */
+function digNote(text: string, buttons: [string, () => void][]): void {
+  const el = $('dig-note');
+  el.innerHTML = `<span>${esc(text)}</span>`;
+  for (const [label, act] of buttons) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.onclick = () => {
+      el.hidden = true;
+      act();
+    };
+    el.appendChild(b);
+  }
+  el.hidden = false;
+}
+
+function tellNoSave(): void {
+  if (toldNoSave) return;
+  toldNoSave = true;
+  digNote('Digging works, but this browser cannot save it: storage is not available here.', [['OK', () => {}]]);
+}
+
+async function loadDigs(p: PlanetData, into: DigGrids, token: number): Promise<void> {
+  const ds = await digStore;
+  if (!ds || token !== loadToken) return;
+  try {
+    const r = await ds.load(p.meta.id, p.meta.generatorVersion);
+    if (token !== loadToken) return;
+    for (const k of r.grids.keys()) into.put(k, r.grids.chunk(k)!);
+    map.setEdits(editPoints(into));
+    if (r.corrupt.length) console.warn(`Skipped ${r.corrupt.length} damaged saved dig chunks: ${r.corrupt.join(', ')}`);
+    if (r.stale)
+      digNote(`${r.stale} dug chunks saved under an older version of this planet are set aside and not shown.`, [
+        ['Clear them', () => void ds.clearStale(p.meta.id, p.meta.generatorVersion).then((n) => status(`Cleared ${n} old dug chunks.`))],
+        ['Keep them', () => {}],
+      ]);
+  } catch (err) {
+    console.warn(`Could not load saved digs: ${errText(err)}`);
+  }
+}
+
+function queueSave(keys: string[]): void {
+  const p = planet;
+  if (!p || !keys.length) return;
+  if (!saveFor || saveFor.digs !== digs) {
+    void flushSaves();
+    saveFor = { id: p.meta.id, version: p.meta.generatorVersion, digs };
+  }
+  for (const k of keys) toSave.add(k);
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => void flushSaves(), T.voxel.saveDelayMs);
+}
+
+async function flushSaves(): Promise<void> {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  const target = saveFor, keys = [...toSave];
+  toSave = new Set();
+  if (!target || !keys.length) return;
+  const ds = await digStore;
+  if (!ds) return tellNoSave();
+  try {
+    await ds.save(target.id, target.version, target.digs, keys);
+  } catch (err) {
+    console.warn(`Could not save digs: ${errText(err)}`);
+    tellNoSave();
+  }
 }
 
 const palette = (p: PlanetData) => commoditiesOf(p);
@@ -92,6 +170,7 @@ view3d.onDug = (r, note) => {
     .map((l, i) => (i === 0 ? `<b>${esc(l.text)}</b>` : l.warn ? `<span class="warn">${esc(l.text)}</span>` : esc(l.text)))
     .join('<br>');
   map.setEdits(editPoints(digs));
+  queueSave(r.changed);
 };
 
 function setDigTool(t: DigTool): void {
@@ -174,10 +253,12 @@ async function openBlob(id: string): Promise<void> {
 
 /** Shows a planet and unpacks its underground. Resolves true when it finished, false when a newer open took over. */
 async function show(p: PlanetData, id: string | null, bytes: Uint8Array, token: number): Promise<boolean> {
+  void flushSaves();
   planet = p;
   planetBytes = bytes;
   digs = new DigGrids();
   map.setEdits([]);
+  digsReady = loadDigs(p, digs, token);
   openId = id;
   selection = null;
   geoReady = false;
@@ -410,9 +491,11 @@ function setMode(m: SliceMode): void {
 
 // ---------- 3D ----------
 
-function open3d(): void {
+async function open3d(): Promise<void> {
   const p = planet;
   if (!p) return;
+  await digsReady;
+  if (planet !== p) return;
   const pt = selectionPoint(p, selection) ?? map.centre();
   $('panel-3d').hidden = false;
   $('title-3d').textContent = `Flying over ${p.meta.id} · started at ${pt.x.toFixed(0)}, ${pt.z.toFixed(0)}`;
@@ -517,7 +600,7 @@ $('gen-form').onsubmit = generate;
 $('zoom-in').onclick = () => map.zoom(1.6);
 $('zoom-out').onclick = () => map.zoom(1 / 1.6);
 $('zoom-fit').onclick = () => map.fit();
-$('open-3d').onclick = open3d;
+$('open-3d').onclick = () => void open3d();
 $('close-3d').onclick = () => {
   view3d.close();
   $('panel-3d').hidden = true;
@@ -561,6 +644,8 @@ window.addEventListener('drop', (e) => {
   const f = e.dataTransfer?.files[0];
   if (f) void openFile(f);
 });
+
+window.addEventListener('pagehide', () => void flushSaves());
 
 renderInspector();
 void refreshList().then(() => {
