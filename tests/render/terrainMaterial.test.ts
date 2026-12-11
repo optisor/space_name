@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { REGOLITH, SAND } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { createCurveDepthMaterial, createTerrainMaterial, createWorldUniforms, curveVertex, injectTerrain } from '../../src/render/terrainMaterial';
-import { FRAGMENT_COLOUR } from '../../src/render/terrainShader';
+import { FRAGMENT_COLOUR, FRAGMENT_NORMAL } from '../../src/render/terrainShader';
 import { addHoleTestFor, createHoleDepthMaterial, createHoleUniforms, holeMaterial } from '../../src/render/terrainMaterial';
 
 const shaderOf = () => ({
@@ -86,6 +86,10 @@ describe('carvable look', () => {
 
   it('clamps the material edge gap, so a trace slot crossing its weight threshold draws no dashed line', () => {
     expect(FRAGMENT_COLOUR).toContain('float gap = min(best - best2, 0.5);');
+  });
+
+  it('fades the bump on faces seen nearly edge-on, so a crater lip draws no dotted line of capped tilts', () => {
+    expect(FRAGMENT_NORMAL).toContain('gr *= smoothstep(0.08, 0.3, abs(dot(normal, normalize(vViewPosition))));');
   });
 
   it('bends the glint grid and hashes its cells at small numbers, so specks form no rows', () => {

@@ -187,4 +187,7 @@ export const FRAGMENT_NORMAL = /* glsl */ `
   vec3 gr = sign(det) * (bx * r1 + by * r2) * uBump;
   // Cap the tilt at about 30 degrees: a sharp bump edge inside one 2x2 pixel block otherwise turns into black dots.
   float cap = 0.6 * abs(det), gl = length(gr); if (gl > cap) gr *= cap / gl;
+  // Seen nearly edge-on (a crater lip, the far side of a ridge) a pixel spans metres of bump along the view, so
+  // neighbouring pixels hit the cap in turn and draw a dotted line along the edge; fade the bump out there.
+  gr *= smoothstep(0.08, 0.3, abs(dot(normal, normalize(vViewPosition))));
   normal = normalize(abs(det) * normal - gr); }`;
