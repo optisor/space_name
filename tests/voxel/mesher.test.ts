@@ -3,7 +3,7 @@ import { BASALT, BRECCIA, GRANITE, GRAVEL, LIMESTONE, REGOLITH, SALT, SANDSTONE,
 import { DigGrids } from '../../src/voxel/digGrid';
 import { digInput, meshChunk, type GroundLook, type MeshData } from '../../src/voxel/mesher';
 import { CHUNK, N, SolidityField, fillChunkSamples, newChunkSamples, sampleIndex } from '../../src/voxel/solidity';
-import { applyCut, chargeCut, laserCut, type Cut } from '../../src/voxel/tools';
+import { applyCut, borerCut, chargeCut, laserCut, vehicleCut, type Cut } from '../../src/voxel/tools';
 import { FakeVolume, SEED, makeHeights } from './fixtures';
 
 const heights = makeHeights();
@@ -27,10 +27,10 @@ const ground = (height: (x: number, z: number) => number): GroundLook => ({
 const realGround = ground((x, z) => heights.height(x, z));
 const GLINT: [number, number, number][] = [[1, 0.8, 0.2], [0.2, 0.6, 1]];
 
-function build(cx: number, cy: number, cz: number, digs = new DigGrids()): MeshData | null {
+function build(cx: number, cy: number, cz: number, digs = new DigGrids(), look: GroundLook = realGround): MeshData | null {
   const samples = newChunkSamples();
   expect(fillChunkSamples(heights, vol, SEED, cx, cy, cz, samples)).toBe(true);
-  return meshChunk({ cx, cy, cz, samples, digs: digInput(digs, cx, cy, cz), ground: realGround, glint: GLINT });
+  return meshChunk({ cx, cy, cz, samples, digs: digInput(digs, cx, cy, cz), ground: look, glint: GLINT });
 }
 
 function cut(...cuts: Cut[]): DigGrids {
@@ -55,11 +55,11 @@ function edgeUses(meshes: MeshData[]): Map<string, number> {
   return uses;
 }
 
-const verticesIn = (m: MeshData, lo: number, hi: number) => {
+const verticesIn = (m: MeshData, lo: number, hi: number, axis = 0) => {
   const out: string[] = [];
   for (let v = 0; v < m.positions.length / 3; v++) {
-    const x = m.positions[v * 3];
-    if (x > lo && x < hi) out.push(`${x},${m.positions[v * 3 + 1]},${m.positions[v * 3 + 2]}`);
+    const x = m.positions[v * 3 + axis];
+    if (x > lo && x < hi) out.push(`${m.positions[v * 3]},${m.positions[v * 3 + 1]},${m.positions[v * 3 + 2]}`);
   }
   return out.sort();
 };
@@ -196,5 +196,90 @@ describe('chunk mesher', () => {
       expect(m.under[v * 4 + 3]).toBe(0);
     }
     expect(walls).toBeGreaterThan(200);
+  });
+  it('shares boundary vertices exactly across a y chunk plane and closes a carve through it', () => {
+    const digs = cut(chargeCut({ x: 48, y: 32, z: 48 }, 8, 5));
+    const lo = build(1, 0, 1, digs)!, hi = build(1, 1, 1, digs)!;
+    const va = verticesIn(lo, 31.5, 32.5, 1), vb = verticesIn(hi, 31.5, 32.5, 1);
+    expect(va.length).toBeGreaterThan(20);
+    expect(va).toEqual(vb);
+    const uses = edgeUses([lo, hi]);
+    let inside = 0;
+    for (const [k, n] of uses) {
+      const ys = k.split('|').map((p) => Number(p.split(',')[1]));
+      if (ys.some((y) => y > 40)) continue; // the open rim of the ground surface above
+      inside++;
+      expect(n).toBe(2);
+    }
+    expect(inside).toBeGreaterThan(300);
+  });
+
+  it('faces its triangles out of the solidity field, and undug ground faces up', () => {
+    for (const [cy, digs] of [[0, cut(chargeCut({ x: 48, y: 16, z: 48 }, 8, 5))], [1, new DigGrids()]] as const) {
+      const m = build(1, cy, 1, digs)!;
+      const field = new SolidityField(heights, vol, SEED, digs);
+      const p = (v: number, c: number) => m.positions[v * 3 + c];
+      let out = 0;
+      const tris = m.index.length / 3;
+      for (let t = 0; t < m.index.length; t += 3) {
+        const [a, b, c] = [m.index[t], m.index[t + 1], m.index[t + 2]];
+        const u = [p(b, 0) - p(a, 0), p(b, 1) - p(a, 1), p(b, 2) - p(a, 2)];
+        const w = [p(c, 0) - p(a, 0), p(c, 1) - p(a, 1), p(c, 2) - p(a, 2)];
+        const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+        const len = Math.hypot(n[0], n[1], n[2]);
+        if (len === 0) continue;
+        const ctr = [0, 1, 2].map((k) => (p(a, k) + p(b, k) + p(c, k)) / 3);
+        const at = (d: number) => field.solidity(ctr[0] + (d * n[0]) / len, ctr[1] + (d * n[1]) / len, ctr[2] + (d * n[2]) / len);
+        if (at(-0.4) > at(0.4)) out++;
+      }
+      expect(out / tris).toBeGreaterThan(0.99);
+    }
+    const g = build(1, 1, 1)!;
+    let up = 0;
+    for (let v = 0; v < g.positions.length / 3; v++) {
+      if (g.positions[v * 3 + 1] < 50) continue;
+      up++;
+      expect(g.normals[v * 3 + 1]).toBeGreaterThan(0.5);
+    }
+    expect(up).toBeGreaterThan(500);
+  });
+
+  it('gives undug ground the ground look and cut rock its true materials', () => {
+    const saltGround: GroundLook = {
+      ...realGround,
+      at: (x, z, out) => {
+        realGround.at(x, z, out);
+        out.mats[0] = SALT;
+      },
+    };
+    const m = build(1, 1, 1, cut(laserCut({ x: 50.5, y: heights.height(50.5, 50.5), z: 50.5 }, 2)), saltGround)!;
+    const slot = m.slots.indexOf(SALT);
+    expect(slot).toBeGreaterThanOrEqual(0);
+    const salt = (v: number) => (slot < 4 ? m.weights0 : m.weights1)[v * 4 + (slot % 4)];
+    let plain = 0, fresh = 0;
+    for (let v = 0; v < m.positions.length / 3; v++) {
+      if (m.cut[v * 4] > 0.5) {
+        fresh++;
+        expect(salt(v)).toBe(0);
+      } else if (m.cut[v * 4] === 0 && m.cut[v * 4 + 1] === 0 && m.under[v * 4 + 3] > 0) {
+        plain++;
+        expect(salt(v)).toBeCloseTo(1, 6);
+      }
+    }
+    expect(fresh).toBeGreaterThan(3);
+    expect(plain).toBeGreaterThan(500);
+  });
+
+  it('marks borer and vehicle cuts with broad smooth curves', () => {
+    for (const c of [borerCut(52, 56, 64, 48, 2), vehicleCut({ x: 36, y: 58, z: 56 }, { x: 60, y: 58, z: 56 }, 2)]) {
+      const m = build(1, 1, 1, cut(c))!;
+      let fresh = 0;
+      for (let v = 0; v < m.positions.length / 3; v++)
+        if (m.cut[v * 4] > 0.5) {
+          fresh++;
+          expect(m.cut[v * 4 + 2]).toBe(2);
+        }
+      expect(fresh).toBeGreaterThan(20);
+    }
   });
 });
