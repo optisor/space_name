@@ -99,6 +99,34 @@ describe('save queue', () => {
     expect(onNoSave).toHaveBeenCalledTimes(1);
   });
 
+  it('counts grids put back after a failed write, so a reader can flush them before loading', async () => {
+    const f = fakeStore(), q = new SaveQueue(Promise.resolve(f.ds), opts()), d = new DigGrids();
+    q.queue('a', 1, d, ['1,1,1']);
+    void q.flush();
+    expect(q.pending()).toBe(0);
+    await tick();
+    f.calls[0].fail(new Error('busy'));
+    await q.idle();
+    expect(q.pending()).toBe(1);
+    const again = q.flush();
+    await tick();
+    f.calls[1].done();
+    await again;
+    expect(q.pending()).toBe(0);
+  });
+
+  it('keeps writing after onNoSave throws', async () => {
+    const onNoSave = vi.fn(() => { throw new Error('ui gone'); });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const q = new SaveQueue(Promise.resolve(null), opts(onNoSave));
+    q.queue('a', 1, new DigGrids(), ['1,1,1']);
+    await q.flush();
+    q.queue('a', 1, new DigGrids(), ['2,2,2']);
+    await q.flush();
+    expect(onNoSave).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
   it('writes a flush with every chunk in one backend call', async () => {
     const kv = new MemoryKv(), write = vi.spyOn(kv, 'write'), ds = new DigStore(kv), d = new DigGrids();
     d.raise(24, 40, 40, 200, 1);

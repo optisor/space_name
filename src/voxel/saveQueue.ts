@@ -52,6 +52,20 @@ export class SaveQueue {
     return this.chain;
   }
 
+  /** Changed grids waiting for a write (put back after a failed one, or queued since the last flush). */
+  pending(): number {
+    return this.target?.keys.size ?? 0;
+  }
+
+  /** Reports a missing store or a write that kept failing; a throwing callback must not wedge the write chain. */
+  private noSave(err?: unknown): void {
+    try {
+      this.opt.onNoSave(err);
+    } catch (e) {
+      console.warn('SaveQueue: onNoSave threw', e);
+    }
+  }
+
   private arm(t: Target, delay: number): void {
     if (t.timer) clearTimeout(t.timer);
     const wait = Math.max(0, Math.min(delay, t.since + this.opt.maxWaitMs - Date.now()));
@@ -70,14 +84,14 @@ export class SaveQueue {
 
   private async write(t: Target, keys: string[]): Promise<void> {
     const ds = await this.store;
-    if (!ds) return this.opt.onNoSave();
+    if (!ds) return this.noSave();
     try {
       await ds.save(t.id, t.version, t.digs, keys);
       t.fails = 0;
     } catch (err) {
       if (++t.fails > (this.opt.retries ?? 3)) {
         t.fails = 0;
-        this.opt.onNoSave(err);
+        this.noSave(err);
         return;
       }
       if (!t.keys.size) t.since = Date.now();
