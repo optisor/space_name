@@ -13,10 +13,10 @@ export const MAX_SLOTS = 8;
  */
 const JITTER = 0.2;
 /**
- * Materials are sampled at a point pushed aside by noise (up to about WARP metres), so boundaries drawn on the 4 m
+ * Materials are sampled at a point pushed aside by noise (up to about MATERIAL_WARP metres), so boundaries drawn on the 4 m
  * volume cells become wavy lines instead of staircases. The warp depends on world position only, so chunks agree.
  */
-const WARP = 3.5;
+export const MATERIAL_WARP = 3.5;
 const WARP_SCALE = 1 / 14;
 
 export interface ChunkData {
@@ -74,8 +74,8 @@ export function buildChunkData(heights: HeightField, sampler: SurfaceSampler, ty
   for (let b = -1; b <= per; b++)
     for (let a = -1; a <= per; a++) {
       const gx = (i0 + a * step) * s, gz = (k0 + b * step) * s;
-      const wx = Math.max(0, Math.min(heights.size, gx + warp(gx, gz, 0)));
-      const wz = Math.max(0, Math.min(heights.size, gz + warp(gx, gz, 1)));
+      const wx = Math.max(0, Math.min(heights.size, gx + materialWarp(gx, gz, 0)));
+      const wz = Math.max(0, Math.min(heights.size, gz + materialWarp(gx, gz, 1)));
       sampler.sample(wx, heights.height(wx, wz), wz, sample);
       gridMat[(b + 1) * ap + a + 1] = sample.material;
       gridUnder[(b + 1) * ap + a + 1] = sample.under;
@@ -169,7 +169,7 @@ export function buildChunkData(heights: HeightField, sampler: SurfaceSampler, ty
   return { positions: pos, normals, index: Uint32Array.from(index), weights0, weights1, under, slots, surfaceCount };
 }
 
-/** Sideways push for material sampling, metres; axis 0 is x, 1 is z. */
-function warp(x: number, z: number, axis: number): number {
-  return (fbm2(x * WARP_SCALE, z * WARP_SCALE, 4241 + axis * 31, 3) - 0.5) * 2 * WARP;
+/** Sideways push for material sampling, metres; axis 0 is x, 1 is z. Carvable chunks use it to match this ground. */
+export function materialWarp(x: number, z: number, axis: number): number {
+  return (fbm2(x * WARP_SCALE, z * WARP_SCALE, 4241 + axis * 31, 3) - 0.5) * 2 * MATERIAL_WARP;
 }

@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { mulberry32 } from '../../src/core/random';
+import { TUNING as T } from '../../src/data/tuning';
+import { tileOf } from '../../src/geology/volume';
+import { MAX_SLOTS, buildChunkData } from '../../src/render/chunkGeometry';
+import { SurfaceSampler } from '../../src/render/surfaceSampler';
+import { ChunkBuilder, GroundGrid, tilesForChunk, type VoxelWorld } from '../../src/voxel/builder';
+import { DigGrids } from '../../src/voxel/digGrid';
+import { newGroundSample } from '../../src/voxel/mesher';
+import { SolidityField, raycastSolid } from '../../src/voxel/solidity';
+import { applyCut, laserCut } from '../../src/voxel/tools';
+import { FakeVolume, GRID, SEED, makeHeights } from './fixtures';
+
+const heights = makeHeights();
+const world = (vol = new FakeVolume(heights)): VoxelWorld => ({ heights, volume: vol, seed: SEED, typeId: 'moon', glint: [[1, 0.8, 0.2], [0.2, 0.6, 1]] });
+
+describe('chunk builder', () => {
+  it('names the tiles a chunk needs, margin included', () => {
+    expect(tilesForChunk(GRID, 0, 1, 0)).toEqual([0]);
+    expect(tilesForChunk(GRID, 1, 1, 0).sort()).toEqual([0, 1]);
+  });
+
+  it('waits for missing tiles, loads them, then meshes', async () => {
+    const vol = new FakeVolume(heights);
+    vol.unloaded.add(tileOf(GRID, 0, 0));
+    const b = new ChunkBuilder(world(vol), new DigGrids());
+    expect(b.mesh('0,1,0')).toBeUndefined();
+    const built = await b.build('0,1,0');
+    expect(vol.loads).toEqual([[0]]);
+    expect(built.mesh).not.toBeNull();
+    expect(b.cached()).toBe(1);
+    b.drop('0,1,0');
+    expect(b.cached()).toBe(0);
+  });
+
+  it('returns no mesh for air and buried rock without sampling', () => {
+    const b = new ChunkBuilder(world(), new DigGrids());
+    expect(b.mesh('1,4,1')!.mesh).toBeNull();
+    expect(b.mesh('1,0,1')!.mesh).toBeNull();
+    expect(b.cached()).toBe(0);
+  });
+
+  it('collides where it draws', () => {
+    const digs = new DigGrids();
+    const w = world();
+    const field = new SolidityField(heights, w.volume, SEED, digs);
+    applyCut(laserCut({ x: 50, y: heights.height(50, 50), z: 50 }, 2), field, digs, 2);
+    const m = new ChunkBuilder(w, digs).mesh('1,1,1')!.mesh!;
+    let agree = 0;
+    const count = m.positions.length / 3;
+    for (let v = 0; v < count; v++) {
+      const s = field.solidity(m.positions[v * 3], m.positions[v * 3 + 1], m.positions[v * 3 + 2]);
+      if (Math.abs(s) < 0.1) agree++;
+    }
+    expect(agree / count).toBeGreaterThan(0.95);
+    const hit = raycastSolid(field, { x: 40.5, y: 80, z: 40.5 }, { x: 0, y: -1, z: 0 }, 40)!;
+    expect(Math.abs(field.solidity(hit.x, hit.y, hit.z))).toBeLessThan(0.02);
+  });
+
+  it('re-meshes one chunk after a carve in under 5 ms (warm)', () => {
+    const digs = new DigGrids();
+    const w = world();
+    const b = new ChunkBuilder(w, digs);
+    // The budget is for a long-running worker, which is warm: let the JIT settle first.
+    for (let n = 0; n < 20; n++) b.mesh('1,1,1');
+    const field = new SolidityField(heights, w.volume, SEED, digs);
+    const r = mulberry32(2), times: number[] = [];
+    for (let n = 0; n < 15; n++) {
+      const x = 36 + r() * 24, z = 36 + r() * 24;
+      applyCut(laserCut({ x, y: heights.height(x, z), z }, 2), field, digs, 2);
+      times.push(b.mesh('1,1,1')!.ms);
+    }
+    times.sort((p, q) => p - q);
+    expect(times[7]).toBeLessThan(T.voxel.remeshMs);
+  });
+});
+
+describe('undug ground look', () => {
+  it('matches the height-grid tiles at their vertices', () => {
+    const vol = new FakeVolume(heights);
+    const data = buildChunkData(heights, new SurfaceSampler(vol), 'moon', 0, 0, 1, 100);
+    const g = new GroundGrid(heights, vol, 'moon');
+    const gs = newGroundSample();
+    const per = 101;
+    // Edge vertices of a height chunk sit exactly on height nodes (interior ones are jittered).
+    for (const v of [0, 1, 37, 100, per * 50, per * 100 + 3]) {
+      const x = data.positions[v * 3], z = data.positions[v * 3 + 2];
+      g.at(x, z, gs);
+      const bySlot = new Array<number>(MAX_SLOTS).fill(0);
+      gs.mats.forEach((m, i) => {
+        const slot = data.slots.indexOf(m);
+        expect(slot).toBeGreaterThanOrEqual(0);
+        bySlot[slot] += gs.weights[i];
+      });
+      for (let s = 0; s < MAX_SLOTS; s++) expect(bySlot[s]).toBeCloseTo((s < 4 ? data.weights0 : data.weights1)[v * 4 + (s % 4)], 5);
+      for (let c = 0; c < 4; c++) expect(gs.under[c]).toBeCloseTo(data.under[v * 4 + c], 5);
+    }
+  });
+});

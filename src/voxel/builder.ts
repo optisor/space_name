@@ -1,0 +1,226 @@
+import { TUNING as T } from '../data/tuning';
+import type { PlanetTypeId } from '../data/planetTypes';
+import { resource } from '../data/resources';
+import type { VolumeGrid } from '../geology/model';
+import { tileOf } from '../geology/volume';
+import type { PlanetData } from '../planetgen/generate';
+import type { HeightField } from '../planetgen/heightField';
+import { MATERIAL_WARP, materialWarp } from '../render/chunkGeometry';
+import { srgbToLinear } from '../render/colour';
+import { lookOf } from '../render/presets';
+import { SurfaceSampler, type ColumnSource, type SurfaceSample } from '../render/surfaceSampler';
+import { ChunkStreamer } from './chunks';
+import { parseChunkKey, type DigGrids } from './digGrid';
+import { digInput, meshChunk, type GroundLook, type GroundSample, type MeshData } from './mesher';
+import { CHUNK, CellBlock, fillChunkSamples, newChunkSamples, type ChunkSamples } from './solidity';
+
+export interface VoxelVolume extends ColumnSource {
+  isLoaded(t: number): boolean;
+  load(tiles: number[]): Promise<void>;
+  cell(ci: number, ck: number, j: number, out: Uint8Array): boolean;
+}
+
+/** Everything the voxel engine needs from a planet. */
+export interface VoxelWorld {
+  heights: HeightField;
+  volume: VoxelVolume;
+  seed: number;
+  typeId: PlanetTypeId;
+  /** Linear rgb of each commodity, by ore slot − 1. */
+  glint: [number, number, number][];
+}
+
+export function voxelWorld(p: PlanetData): VoxelWorld {
+  return {
+    heights: p.heights, volume: p.volume, seed: p.meta.seed, typeId: p.meta.typeId,
+    glint: p.meta.geology.commodities.map((id) => srgbToLinear(resource(id).color)),
+  };
+}
+
+/**
+ * Metres past a chunk that its samples and ground look read: the cell blend's reach with the margin sample (the same
+ * pad as CellBlock.forChunk), then the ground look's material warp and one height node for its blur.
+ */
+const tilePad = (grid: VolumeGrid): number => Math.ceil(T.voxel.blendReach * grid.cell) + 1 + MATERIAL_WARP + T.planet.spacing;
+
+/** Volume tiles a chunk's samples and ground look read. */
+export function tilesForChunk(grid: VolumeGrid, cx: number, _cy: number, cz: number): number[] {
+  const out = new Set<number>(), pad = tilePad(grid);
+  const ci0 = Math.max(0, Math.floor((cx * CHUNK - pad) / grid.cell)), ci1 = Math.min(grid.nx - 1, Math.floor((cx * CHUNK + CHUNK + pad) / grid.cell));
+  const ck0 = Math.max(0, Math.floor((cz * CHUNK - pad) / grid.cell)), ck1 = Math.min(grid.nz - 1, Math.floor((cz * CHUNK + CHUNK + pad) / grid.cell));
+  for (let ck = ck0; ck <= ck1; ck++) for (let ci = ci0; ci <= ci1; ci++) out.add(tileOf(grid, ci, ck));
+  return [...out];
+}
+
+const KERNEL = [1, 2, 1];
+/** Height nodes whose look is kept before the caches start over. */
+const NODE_CACHE = 200000;
+
+/** The ground look of one height node: its blurred materials and weights, and its regolith tint (linear rgb, stain). */
+interface NodeLook {
+  mats: number[];
+  weights: number[];
+  under: [number, number, number, number];
+}
+
+/**
+ * The undug ground look as the height-grid tiles build it at full detail (chunkGeometry.buildChunkData, step 1): a
+ * material per height node sampled at a warped point, blurred 1-2-1 over the node's neighbours, and the regolith tint
+ * of the node; between nodes both are interpolated, as the tiles' triangles do. Each node's blurred look is kept, so a
+ * ground point blends four cached nodes.
+ */
+export class GroundGrid implements GroundLook {
+  private readonly sampler: SurfaceSampler;
+  private readonly nodes = new Map<number, number>();
+  private readonly looks = new Map<number, NodeLook>();
+  private readonly colours = new Map<number, readonly [number, number, number]>();
+  private readonly s: SurfaceSample = { material: 0, under: 0 };
+
+  constructor(private readonly heights: HeightField, volume: ColumnSource, private readonly typeId: PlanetTypeId) {
+    this.sampler = new SurfaceSampler(volume);
+  }
+
+  height(x: number, z: number): number {
+    return this.heights.height(x, z);
+  }
+
+  colour(m: number): readonly [number, number, number] {
+    let c = this.colours.get(m);
+    if (!c) this.colours.set(m, (c = srgbToLinear(lookOf(m, this.typeId).color)));
+    return c;
+  }
+
+  private static key(i: number, k: number): number {
+    return (k + 1) * 65536 + i + 1;
+  }
+
+  /** Material (low 16 bits) and under material (high bits) of height node (i, k). */
+  private node(i: number, k: number): number {
+    const key = GroundGrid.key(i, k);
+    let v = this.nodes.get(key);
+    if (v === undefined) {
+      const h = this.heights, gx = i * h.spacing, gz = k * h.spacing;
+      const wx = Math.max(0, Math.min(h.size, gx + materialWarp(gx, gz, 0)));
+      const wz = Math.max(0, Math.min(h.size, gz + materialWarp(gx, gz, 1)));
+      this.sampler.sample(wx, h.height(wx, wz), wz, this.s);
+      v = this.s.material + this.s.under * 65536;
+      if (this.nodes.size > NODE_CACHE) this.nodes.clear();
+      this.nodes.set(key, v);
+    }
+    return v;
+  }
+
+  /** The blurred look of height node (i, k). */
+  private look(i: number, k: number): NodeLook {
+    const key = GroundGrid.key(i, k);
+    let l = this.looks.get(key);
+    if (!l) {
+      const mats: number[] = [], weights: number[] = [];
+      for (let b = -1; b <= 1; b++)
+        for (let a = -1; a <= 1; a++) {
+          const m = this.node(i + a, k + b) % 65536, wt = (KERNEL[a + 1] * KERNEL[b + 1]) / 16;
+          const at = mats.indexOf(m);
+          if (at >= 0) weights[at] += wt;
+          else {
+            mats.push(m);
+            weights.push(wt);
+          }
+        }
+      const under = Math.floor(this.node(i, k) / 65536), rgb = this.colour(under);
+      l = { mats, weights, under: [rgb[0], rgb[1], rgb[2], lookOf(under, this.typeId).stain] };
+      if (this.looks.size > NODE_CACHE) this.looks.clear();
+      this.looks.set(key, l);
+    }
+    return l;
+  }
+
+  at(x: number, z: number, out: GroundSample): void {
+    out.mats.length = out.weights.length = 0;
+    out.under[0] = out.under[1] = out.under[2] = out.under[3] = 0;
+    const sp = this.heights.spacing, u = x / sp, w = z / sp;
+    const i0 = Math.floor(u), k0 = Math.floor(w), fu = u - i0, fw = w - k0;
+    for (let c = 0; c < 4; c++) {
+      const di = c & 1, dk = c >> 1;
+      const wn = (di ? fu : 1 - fu) * (dk ? fw : 1 - fw);
+      if (wn === 0) continue;
+      const l = this.look(i0 + di, k0 + dk);
+      for (let n = 0; n < l.mats.length; n++) {
+        const m = l.mats[n], wt = wn * l.weights[n];
+        const at = out.mats.indexOf(m);
+        if (at >= 0) out.weights[at] += wt;
+        else {
+          out.mats.push(m);
+          out.weights.push(wt);
+        }
+      }
+      out.under[0] += wn * l.under[0];
+      out.under[1] += wn * l.under[1];
+      out.under[2] += wn * l.under[2];
+      out.under[3] += wn * l.under[3];
+    }
+  }
+}
+
+export interface BuiltMesh {
+  key: string;
+  mesh: MeshData | null;
+  /** Milliseconds spent meshing, sampling excluded. */
+  ms: number;
+}
+
+/** Builds carvable chunk meshes; keeps the natural samples of recent chunks so a re-mesh after a carve is fast. */
+export class ChunkBuilder {
+  readonly streamer: ChunkStreamer;
+  private readonly ground: GroundGrid;
+  private readonly cache = new Map<string, ChunkSamples>();
+
+  constructor(private readonly world: VoxelWorld, private readonly digs: DigGrids) {
+    this.streamer = new ChunkStreamer(world.heights, world.volume.grid.yBottom);
+    this.ground = new GroundGrid(world.heights, world.volume, world.typeId);
+  }
+
+  /** Loads the tiles the chunk needs, then meshes it. */
+  async build(key: string): Promise<BuiltMesh> {
+    const [cx, cy, cz] = parseChunkKey(key);
+    const v = this.world.volume;
+    const missing = tilesForChunk(v.grid, cx, cy, cz).filter((t) => !v.isLoaded(t));
+    if (missing.length) await v.load(missing);
+    const r = this.mesh(key);
+    if (!r) throw new Error(`Chunk ${key}: its tiles did not load`);
+    return r;
+  }
+
+  /** Meshes the chunk now; undefined when a tile it needs is not loaded. */
+  mesh(key: string): BuiltMesh | undefined {
+    const [cx, cy, cz] = parseChunkKey(key);
+    const kind = this.streamer.kind(cx, cy, cz);
+    if (kind === 'air') return { key, mesh: null, ms: 0 };
+    const dug = digInput(this.digs, cx, cy, cz);
+    let samples = this.cache.get(key);
+    if (samples) {
+      this.cache.delete(key);
+      this.cache.set(key, samples);
+    } else {
+      const w = this.world;
+      const block = CellBlock.forChunk(w.volume, cx, cy, cz);
+      if (!block) return undefined;
+      if (kind === 'under' && !dug.any && !block.hasOpen()) return { key, mesh: null, ms: 0 };
+      samples = newChunkSamples();
+      if (!fillChunkSamples(w.heights, w.volume, w.seed, cx, cy, cz, samples, block)) return undefined;
+      this.cache.set(key, samples);
+      if (this.cache.size > T.voxel.sampleCache) this.cache.delete(this.cache.keys().next().value!);
+    }
+    // performance.now is a global in Node, workers and pages alike, so it is not one of the browser APIs kept out of src/voxel.
+    const t0 = performance.now();
+    const mesh = meshChunk({ cx, cy, cz, samples, digs: dug, ground: this.ground, glint: this.world.glint });
+    return { key, mesh, ms: performance.now() - t0 };
+  }
+
+  drop(key: string): void {
+    this.cache.delete(key);
+  }
+
+  cached(): number {
+    return this.cache.size;
+  }
+}
