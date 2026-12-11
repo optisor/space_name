@@ -22,6 +22,7 @@ import { commoditiesOf, depositSystems, DIFFICULTY_COLORS, foundCommodities, hex
 import { PlanetTable } from './table';
 import { loadQuality, type Quality } from '../render/quality';
 import { View3D } from './view3d';
+import { DigGrids } from '../voxel/digGrid';
 
 type Tab = 'map' | 'section' | 'slice' | 'table';
 
@@ -44,6 +45,9 @@ let sliceDepth = 52;
 let line: SectionLine | null = null;
 let section: { canvas: HTMLCanvasElement; length: number; samples: number } | null = null;
 let worker: Worker | null = null;
+/** The open planet's blob, for the voxel worker, and its dig grids (the Player edits layer). */
+let planetBytes: Uint8Array | null = null;
+let digs = new DigGrids();
 
 function status(text: string, error = false): void {
   const el = $('status');
@@ -72,7 +76,7 @@ const view3d = new View3D($('view-3d'));
 view3d.onStatus = (f) => {
   const hud = $('fly-hud');
   hud.classList.toggle('under', f.underground);
-  hud.textContent = `x ${f.x.toFixed(0)} · z ${f.z.toFixed(0)} · ${f.underground ? `inside the ground, ${(-f.above).toFixed(1)} m deep` : `${f.above.toFixed(0)} m above the ground`} · ${f.speed.toFixed(0)} m/s`;
+  hud.textContent = `x ${f.x.toFixed(0)} · z ${f.z.toFixed(0)} · ${f.cave ? `in open space, ${(-f.above).toFixed(1)} m deep` : f.underground ? `inside the ground, ${(-f.above).toFixed(1)} m deep` : `${f.above.toFixed(0)} m above the ground`} · ${f.speed.toFixed(0)} m/s`;
   const t = $('fly-target');
   t.hidden = !f.target;
   if (f.target) t.textContent = `${f.target.name} · ${f.target.tier.toLowerCase()} · grade ${f.target.grade} · ${f.target.depth.toFixed(0)} m deep · ${f.target.dist.toFixed(0)} m away${f.target.system ? ` · ${f.target.system}` : ''}`;
@@ -144,15 +148,17 @@ async function openBlob(id: string): Promise<void> {
     if (!bytes) throw new Error('not found');
     const p = await blobToPlanet(bytes);
     if (token !== loadToken) return;
-    await show(p, id, bytes.length, token);
+    await show(p, id, bytes, token);
   } catch (err) {
     if (token === loadToken) status(`Could not open ${id}: ${errText(err)}`, true);
   }
 }
 
 /** Shows a planet and unpacks its underground. Resolves true when it finished, false when a newer open took over. */
-async function show(p: PlanetData, id: string | null, size: number, token: number): Promise<boolean> {
+async function show(p: PlanetData, id: string | null, bytes: Uint8Array, token: number): Promise<boolean> {
   planet = p;
+  planetBytes = bytes;
+  digs = new DigGrids();
   openId = id;
   selection = null;
   geoReady = false;
@@ -161,7 +167,7 @@ async function show(p: PlanetData, id: string | null, size: number, token: numbe
   view3d.close();
   $('panel-3d').hidden = true;
   $('empty').hidden = true;
-  $('current').textContent = `${p.meta.id}.planet · ${p.meta.size / 1000} × ${p.meta.size / 1000} km · ${mb(size)}${id ? '' : ' · opened from file, not stored'}`;
+  $('current').textContent = `${p.meta.id}.planet · ${p.meta.size / 1000} × ${p.meta.size / 1000} km · ${mb(bytes.length)}${id ? '' : ' · opened from file, not stored'}`;
   map.setPlanet(p);
   table.setPlanet(p);
   setGeoTabs(false);
@@ -398,7 +404,8 @@ function open3d(): void {
     const st = d?.story;
     return st?.system ? `${st.system}${st.zone ? `, ${st.zone}` : ''}` : null;
   };
-  view3d.open(p, pt.x, pt.z, $<HTMLInputElement>('xray').checked, ore, palette(p), describe);
+  const voxel = planetBytes ? { bytes: planetBytes, digs, log: (m: string) => console.warn(m) } : undefined;
+  view3d.open(p, pt.x, pt.z, $<HTMLInputElement>('xray').checked, ore, palette(p), describe, voxel);
 }
 
 // ---------- generate and drop ----------
@@ -427,7 +434,7 @@ function generate(e: Event): void {
       if (token !== loadToken) return;
       const p = await blobToPlanet(m.bytes);
       if (token !== loadToken) return;
-      if (await show(p, m.id, m.bytes.length, token)) status(`Generated and stored ${m.id}.`);
+      if (await show(p, m.id, m.bytes, token)) status(`Generated and stored ${m.id}.`);
     } catch (err) {
       if (token !== loadToken) return;
       status(stored ? `Generated and stored ${m.id}, but it could not be opened: ${errText(err)}` : `Generation failed: ${errText(err)}`, true);
@@ -449,7 +456,7 @@ async function openFile(file: File): Promise<void> {
     if (token !== loadToken) return;
     const p = await blobToPlanet(bytes);
     if (token !== loadToken) return;
-    await show(p, null, bytes.length, token);
+    await show(p, null, bytes, token);
   } catch (err) {
     if (token === loadToken) status(`Could not open ${file.name}: ${errText(err)}`, true);
   }
@@ -519,3 +526,6 @@ void refreshList().then(() => {
   const want = new URLSearchParams(location.search).get('blob');
   if (want) void openBlob(want);
 });
+
+// Dev builds only: lets browser checks reach the 3D view (carve, digStats) before the dig toolbar exists.
+if (import.meta.env.DEV) Object.assign(window, { view3d });

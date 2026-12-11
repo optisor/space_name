@@ -97,5 +97,8 @@ export const TUNING = {
     markStrength: 1,     // relief of the tool marks on cut rock (tune by eye)
     glintScale: 9,       // ore glint specks per metre (tune by eye)
     freshFull: 64,       // removal (of 255) at which a voxel counts as fully fresh cut rock
+    caveLamp: 3,         // intensity of the camera lamp in open space underground, where walls are close and opaque (tune by eye)
+    caveLampDecay: 2,    // its fall-off with distance (tune by eye)
+    caveAmbient: 0.25,   // sky-light intensity in open space underground (tune by eye)
   },
 } as const;

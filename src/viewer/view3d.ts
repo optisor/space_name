@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TUNING as T } from '../data/tuning';
 import { REGOLITH } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
 import type { HeightField } from '../planetgen/heightField';
@@ -8,7 +9,17 @@ import { lookOf, WORLD_LOOKS } from '../render/presets';
 import { loadQuality, QUALITY, saveQuality, type Quality } from '../render/quality';
 import { buildRockMeshes, createRockKit, scatterRocks, type RockKit, type SiteFn } from '../render/rocks';
 import { SurfaceSampler, type SurfaceSample } from '../render/surfaceSampler';
-import { createCurveDepthMaterial, createTerrainMaterial, curveVertex, createWorldUniforms, type WorldUniforms } from '../render/terrainMaterial';
+import {
+  createCurveDepthMaterial, createHoleDepthMaterial, createHoleUniforms, createTerrainMaterial, curveVertex, createWorldUniforms, holeMaterial,
+  type HoleUniforms, type WorldUniforms,
+} from '../render/terrainMaterial';
+import { voxelWorld, type BuiltMesh } from '../voxel/builder';
+import { ChunkStreamer } from '../voxel/chunks';
+import { VoxelClient } from '../voxel/client';
+import { columnKey, type DigGrids } from '../voxel/digGrid';
+import { CHUNK as VOXEL_CHUNK, SolidityField } from '../voxel/solidity';
+import { applyCut, shapeBounds, type Cut, type DigReport } from '../voxel/tools';
+import { CarvableLayer, keepRocks } from './carvable';
 import type { OreCell, OrePalette } from './geoRender';
 import { aimedPoint, DIFFICULTY_COLORS, TIER_NAMES, typeOf } from './model';
 
@@ -27,7 +38,24 @@ export interface FlyStatus {
   above: number;
   speed: number;
   underground: boolean;
+  /** Below the surface in open carvable space (a natural cave or a dug tunnel). */
+  cave: boolean;
   target: { name: string; tier: string; grade: number; depth: number; dist: number; system: string | null } | null;
+}
+
+/** What carvable digging needs from the viewer: the planet blob (for the worker) and the planet's dig grids. */
+export interface VoxelOptions {
+  bytes: Uint8Array;
+  digs: DigGrids;
+  log?: (message: string) => void;
+}
+
+/** Numbers for checking the digging budgets from the browser console. */
+export interface DigStats {
+  chunks: number;
+  meshMsMedian: number;
+  lastCarveFrames: number;
+  usingWorker: boolean;
 }
 
 interface Chunk {
@@ -36,6 +64,8 @@ interface Chunk {
   step: number;
   mesh: THREE.Mesh | null;
   rocks: THREE.InstancedMesh[];
+  /** The scattered rocks the meshes were built from, so a cut can drop the ones over cut ground. */
+  rockData: Float32Array | null;
   material: THREE.MeshStandardMaterial | null;
 }
 
@@ -107,10 +137,27 @@ export class View3D {
   private sinceLod = 0;
   private sinceStatus = 0;
   private resizeObs = new ResizeObserver(() => this.resize());
+  onDug: (r: DigReport) => void = () => {};
+  private hole: HoleUniforms | null = null;
+  private holeDepth: THREE.MeshDepthMaterial | null = null;
+  private field: SolidityField | null = null;
+  private client: VoxelClient | null = null;
+  private carvable: CarvableLayer | null = null;
+  private seamMat: THREE.MeshStandardMaterial | null = null;
+  private digs: DigGrids | null = null;
+  private dugColumns = new Set<string>();
+  private cave = false;
+  private frame = 0;
+  private carveFrame = -1;
+  private lastCarveFrames = -1;
+  private readonly pendingCarve = new Set<string>();
 
   constructor(private host: HTMLElement) {}
 
-  open(p: PlanetData, cx: number, cz: number, ghost: boolean, ore: OreCell[], palette: OrePalette, describe?: (x: number, y: number, z: number) => string | null): void {
+  open(
+    p: PlanetData, cx: number, cz: number, ghost: boolean, ore: OreCell[], palette: OrePalette, describe?: (x: number, y: number, z: number) => string | null,
+    voxel?: VoxelOptions,
+  ): void {
     this.close();
     this.describe = describe ?? null;
     this.systemCache.clear();
@@ -123,6 +170,7 @@ export class View3D {
     this.world = createWorldUniforms(look);
     this.sampler = new SurfaceSampler(p.volume);
     this.underground = false;
+    this.cave = false;
     this.see = false;
     const f = p.heights;
     const { min } = f.minMax();
@@ -144,18 +192,39 @@ export class View3D {
     this.skirtMat.color.set(lookOf(REGOLITH, type.id).color);
     this.skirtMat.onBeforeCompile = () => {};
     this.skirtMat.customProgramCacheKey = () => 'skirt-flat';
-    if (this.world.uCurve.value > 0) this.curve(this.skirtMat, 'skirt-curve');
+    if (voxel) this.hole = createHoleUniforms();
+    if (this.hole) holeMaterial(this.skirtMat, this.hole, this.world, 'skirt');
+    else if (this.world.uCurve.value > 0) this.curve(this.skirtMat, 'skirt-curve');
     this.skirtMat.needsUpdate = true;
     this.rockKit = createRockKit(p.meta.seed, look.rocks, this.world);
     this.curveDepth = this.world.uCurve.value > 0 ? createCurveDepthMaterial(this.world) : null;
+    if (voxel && this.hole) {
+      this.digs = voxel.digs;
+      this.dugColumns = voxel.digs.columns();
+      this.field = new SolidityField(p.heights, p.volume, p.meta.seed, voxel.digs);
+      this.client = new VoxelClient({ bytes: voxel.bytes, world: voxelWorld(p), digs: voxel.digs, log: voxel.log });
+      // Flat worlds get it too, or height tiles over a dug pit would cast their shadow into it.
+      this.holeDepth = createHoleDepthMaterial(this.world, this.hole);
+      this.seamMat = this.curved(new THREE.MeshStandardMaterial({ roughness: 1, color: lookOf(REGOLITH, type.id).color, side: THREE.DoubleSide }), 'seam-curve');
+      this.carvable = new CarvableLayer({
+        scene: this.scene, streamer: new ChunkStreamer(p.heights, p.volume.grid.yBottom), heights: p.heights, client: this.client,
+        material: (slots) => {
+          const m = createTerrainMaterial(this.world, slots, type.id);
+          this.styleTerrain(m);
+          return m;
+        },
+        seamMaterial: this.seamMat, hole: this.hole, depthMaterial: this.curveDepth,
+        onInstalled: (r, urgent) => this.onVoxelMesh(r, urgent),
+        log: voxel.log,
+      });
+    }
     this.lamp = new THREE.PointLight(0xfff2dd, 0, 60, 1.2);
     this.scene.add(this.lamp);
 
     // Plain around the survey area, matching the height field's flat surroundings.
-    const plain = (this.plain = new THREE.Mesh(
-      new THREE.PlaneGeometry(f.size + 16000, f.size + 16000),
-      new THREE.MeshLambertMaterial({ color: lookOf(REGOLITH, type.id).color }),
-    ));
+    const plainMat = new THREE.MeshLambertMaterial({ color: lookOf(REGOLITH, type.id).color });
+    if (this.hole) holeMaterial(plainMat, this.hole, null, 'plain');
+    const plain = (this.plain = new THREE.Mesh(new THREE.PlaneGeometry(f.size + 16000, f.size + 16000), plainMat));
     plain.rotation.x = -Math.PI / 2;
     plain.position.set(f.size / 2, min - 0.3, f.size / 2);
     // A flat quad cannot follow the curved horizon, so curved worlds go without it.
@@ -163,7 +232,7 @@ export class View3D {
     this.scene.add(plain);
 
     const per = f.size / f.spacing / CHUNK;
-    for (let ck = 0; ck < per; ck++) for (let ci = 0; ci < per; ci++) this.chunks.push({ ci, ck, step: 0, mesh: null, rocks: [], material: null });
+    for (let ck = 0; ck < per; ck++) for (let ci = 0; ci < per; ci++) this.chunks.push({ ci, ck, step: 0, mesh: null, rocks: [], rockData: null, material: null });
 
     this.oreCells = ore;
     this.orePalette = palette;
@@ -235,7 +304,13 @@ export class View3D {
     const underMeshes: THREE.Object3D[] = [terrain(true)];
     if (this.ore) underMeshes.push((this.warmOre = new THREE.InstancedMesh(g, this.ore.material, 1)));
     compile(this.underFog, underMeshes);
-    compile(this.rigFog, [terrain(false)]);
+    // The seam skirt first shows a few seconds in, when the first carvable columns are ready. The skirt and plain with
+    // the hole are on screen from the first frame; compiling them here lets them link in parallel with the rest.
+    // The hole shadow depth is used by every height tile, so the first frame's shadow pass compiles it.
+    const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat)];
+    if (this.seamMat) surface.push(new THREE.Mesh(g, this.seamMat));
+    if (this.plain?.visible) surface.push(new THREE.Mesh(g, this.plain.material as THREE.Material));
+    compile(this.rigFog, surface);
     this.scene.fog = fog;
   }
 
@@ -267,6 +342,21 @@ export class View3D {
     this.warmOre = null;
     this.warmGeo?.dispose();
     this.warmGeo = null;
+    this.carvable?.dispose();
+    this.carvable = null;
+    this.client?.dispose();
+    this.client = null;
+    this.hole?.uHole.value.dispose();
+    this.hole = null;
+    this.holeDepth?.dispose();
+    this.holeDepth = null;
+    this.seamMat?.dispose();
+    this.seamMat = null;
+    this.field = null;
+    this.digs = null;
+    this.dugColumns = new Set();
+    this.pendingCarve.clear();
+    this.carveFrame = this.lastCarveFrames = -1;
     this.scene.background = null;
     this.scene.fog = null;
     this.scene.traverse((o) => {
@@ -306,7 +396,7 @@ export class View3D {
     g.addGroup(0, d.surfaceCount, 0);
     g.addGroup(d.surfaceCount, d.index.length - d.surfaceCount, 1);
     g.computeBoundingSphere();
-    const mat = createTerrainMaterial(this.world, d.slots, typeId);
+    const mat = createTerrainMaterial(this.world, d.slots, typeId, this.hole ?? undefined);
     this.styleTerrain(mat);
     if (c.mesh) {
       c.mesh.geometry.dispose();
@@ -316,7 +406,8 @@ export class View3D {
     } else {
       c.mesh = new THREE.Mesh(g, [mat, this.skirtMat]);
       c.mesh.castShadow = c.mesh.receiveShadow = true;
-      if (this.curveDepth) c.mesh.customDepthMaterial = this.curveDepth;
+      const depth = this.holeDepth ?? this.curveDepth;
+      if (depth) c.mesh.customDepthMaterial = depth;
       this.scene.add(c.mesh);
     }
     c.material = mat;
@@ -327,9 +418,9 @@ export class View3D {
   /** Applies the current see-through state to a terrain material. */
   private styleTerrain(mat: THREE.MeshStandardMaterial): void {
     mat.transparent = this.see;
-    mat.opacity = this.underground ? 0.16 : this.ghost ? 0.4 : 1;
+    mat.opacity = !this.see ? 1 : this.underground ? 0.16 : 0.4;
     mat.depthWrite = !this.see;
-    mat.side = this.underground ? THREE.DoubleSide : THREE.FrontSide;
+    mat.side = this.see && this.underground ? THREE.DoubleSide : THREE.FrontSide;
     mat.needsUpdate = true;
   }
 
@@ -339,6 +430,7 @@ export class View3D {
       m.dispose();
     }
     c.rocks = [];
+    c.rockData = null;
   }
 
   /** Builds rocks for chunks near the camera (at most 2 per call) and frees those that are far. */
@@ -361,13 +453,91 @@ export class View3D {
       }
       if (c.rocks.length || budget <= 0 || !c.mesh) continue;
       budget--;
-      const rocks = scatterRocks(p.meta.seed, c.ci * span, c.ck * span, span, look.rocks, rockSite(p, this.sampler), p.meta.geology.landforms, q.rockMin);
+      let rocks = scatterRocks(p.meta.seed, c.ci * span, c.ck * span, span, look.rocks, rockSite(p, this.sampler), p.meta.geology.landforms, q.rockMin);
+      if (this.field && this.dugColumns.size) {
+        const field = this.field;
+        rocks = keepRocks(rocks, (x, y, z) => field.solidity(x, y, z), (x, z) => p.heights.height(x, z), (x, z) => this.isDug(x, z));
+      }
+      c.rockData = rocks;
       c.rocks = buildRockMeshes(rocks, kit);
       for (const m of c.rocks) {
         m.visible = !this.see;
         this.scene.add(m);
       }
     }
+  }
+
+  private isDug(x: number, z: number): boolean {
+    return this.dugColumns.has(columnKey(Math.floor(x / VOXEL_CHUNK), Math.floor(z / VOXEL_CHUNK)));
+  }
+
+  /** Rebuilds the rocks of height chunks a cut reached, without the rocks whose ground is gone. */
+  private cutRocks(cut: Cut): void {
+    const kit = this.rockKit, field = this.field, p = this.planet;
+    if (!kit || !field || !p) return;
+    const { min, max } = shapeBounds(cut.shape);
+    const span = CHUNK * p.heights.spacing;
+    const inside = (x: number, z: number) => x >= min.x - 1 && x <= max.x + 1 && z >= min.z - 1 && z <= max.z + 1;
+    for (const c of this.chunks) {
+      if (!c.rockData || !c.rocks.length) continue;
+      if (max.x < c.ci * span || min.x > (c.ci + 1) * span || max.z < c.ck * span || min.z > (c.ck + 1) * span) continue;
+      const kept = keepRocks(c.rockData, (x, y, z) => field.solidity(x, y, z), (x, z) => p.heights.height(x, z), inside);
+      if (kept === c.rockData) continue;
+      for (const m of c.rocks) {
+        this.scene.remove(m);
+        m.dispose();
+      }
+      c.rockData = kept;
+      c.rocks = buildRockMeshes(kept, kit);
+      for (const m of c.rocks) {
+        m.visible = !this.see;
+        this.scene.add(m);
+      }
+    }
+  }
+
+  /**
+   * Cuts the ground: applies the cut to the dig grids, sends the changed grids to the worker, asks for urgent
+   * re-meshes, removes rocks over cut ground and reports what was removed. Null when digging is not available.
+   */
+  carve(cut: Cut, emit = true): DigReport | null {
+    const p = this.planet;
+    if (!p || !this.field || !this.digs || !this.client || !this.carvable) return null;
+    const r = applyCut(cut, this.field, this.digs, p.meta.geology.commodities.length);
+    if (r.changed.length) {
+      this.client.sendGrids(r.changed);
+      this.dugColumns = this.digs.columns();
+      const asked = this.carvable.remesh(r.remesh);
+      if (asked.length) {
+        // Each carve starts a new count, so a re-mesh lost to a dropped chunk cannot hold the count open.
+        this.pendingCarve.clear();
+        this.carveFrame = this.frame;
+        for (const k of asked) this.pendingCarve.add(k);
+      }
+      this.carvable.update(this.camera.position, this.dugColumns);
+      this.cutRocks(cut);
+    }
+    if (emit) this.onDug(r);
+    return r;
+  }
+
+  /** Counts the frames from a carve to its last urgent re-mesh landing in the scene. */
+  private onVoxelMesh(r: BuiltMesh, urgent: boolean): void {
+    if (!urgent || !this.pendingCarve.delete(r.key)) return;
+    if (!this.pendingCarve.size && this.carveFrame >= 0) {
+      this.lastCarveFrames = this.frame - this.carveFrame;
+      this.carveFrame = -1;
+    }
+  }
+
+  digStats(): DigStats {
+    const t = [...(this.carvable?.meshTimes ?? [])].sort((a, b) => a - b);
+    return {
+      chunks: this.carvable?.count() ?? 0,
+      meshMsMedian: t.length ? t[t.length >> 1] : 0,
+      lastCarveFrames: this.lastCarveFrames,
+      usingWorker: this.client?.usingWorker ?? false,
+    };
   }
 
   setQuality(qn: Quality): void {
@@ -464,14 +634,22 @@ export class View3D {
     if (!p) return;
     const cam = this.camera.position;
     const under = cam.y < p.heights.height(cam.x, cam.z) - 0.3;
-    if (under === this.underground && !force) return;
+    // In open carvable space below the surface (a natural cave or a dug tunnel) the walls stay solid and lit.
+    // Until the underground is unpacked solidity is NaN, and NaN <= 0 is false, so cave mode stays off (preflight D15).
+    const cave = under && !this.ghost && !!this.field && this.field.solidity(cam.x, cam.y, cam.z) <= 0;
+    if (under === this.underground && cave === this.cave && !force) return;
     this.underground = under;
+    this.cave = cave;
     const type = typeOf(p);
-    const see = under || this.ghost;
+    const see = (under && !cave) || this.ghost;
     this.see = see;
     for (const c of this.chunks) if (c.material) this.styleTerrain(c.material);
+    this.carvable?.restyle((m) => this.styleTerrain(m));
+    this.carvable?.setSeamVisible(!see);
     for (const c of this.chunks) for (const m of c.rocks) m.visible = !see;
     this.skirtMat.visible = !see;
+    // Ore boxes are the x-ray view's markers; opaque ground used to hide them, but a dig would now lay them bare.
+    if (this.ore) this.ore.visible = see;
     // The plain sits at the lowest ground height, above the deepest ore, so it would hide that ore.
     if (this.plain) this.plain.visible = !see && this.world.uCurve.value <= 0;
     if (under) {
@@ -483,9 +661,11 @@ export class View3D {
       this.scene.background = this.rig!.skyColour();
       this.scene.fog = this.rigFog;
     }
-    this.lamp.intensity = under ? 40 : 0;
+    // The x-ray lamp lights a faint, far ceiling; in a cave the walls are opaque and close, so it is much dimmer.
+    this.lamp.intensity = !under ? 0 : cave ? T.carvedLook.caveLamp : 40;
+    this.lamp.decay = cave ? T.carvedLook.caveLampDecay : 1.2;
     const hemi = this.rig!.hemi;
-    hemi.intensity = under ? 1.6 : this.hemiNormal;
+    hemi.intensity = !under ? this.hemiNormal : cave ? T.carvedLook.caveAmbient : 1.6;
     hemi.color.copy(under ? this.hemiUnderSky : this.hemiSky);
     hemi.groundColor.copy(under ? this.hemiUnderGround : this.hemiGround);
   }
@@ -541,6 +721,7 @@ export class View3D {
   }
 
   private tick(dt: number): void {
+    this.frame++;
     const p = this.planet!;
     const f = p.heights;
     const k = this.keys;
@@ -582,6 +763,7 @@ export class View3D {
     if (this.sinceLod > 0.2) {
       this.sinceLod = 0;
       this.updateLod(8);
+      this.carvable?.update(cam, this.dugColumns);
     }
     this.sinceStatus += dt;
     if (this.sinceStatus > 0.1) {
@@ -618,7 +800,7 @@ export class View3D {
         };
       }
     }
-    return { x: cam.x, z: cam.z, above: cam.y - p.heights.height(cam.x, cam.z), speed, underground: this.underground, target };
+    return { x: cam.x, z: cam.z, above: cam.y - p.heights.height(cam.x, cam.z), speed, underground: this.underground, cave: this.cave, target };
   }
 
   private resize(): void {

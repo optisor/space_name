@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { ROCK_STRIDE } from '../../src/render/rocks';
+import { createHoleUniforms } from '../../src/render/terrainMaterial';
+import { CarvableLayer, keepRocks, meshGeometry } from '../../src/viewer/carvable';
+import type { BuiltMesh } from '../../src/voxel/builder';
+import { ChunkStreamer } from '../../src/voxel/chunks';
+import { parseChunkKey } from '../../src/voxel/digGrid';
+import type { MeshData } from '../../src/voxel/mesher';
+import { GRID, makeHeights } from '../voxel/fixtures';
+
+const heights = makeHeights();
+const fakeMesh = (tag = 0): MeshData => ({
+  positions: new Float32Array([0, tag, 0, 1, tag, 0, 0, tag, 1]), normals: new Float32Array(9), index: new Uint32Array([0, 1, 2]),
+  weights0: new Float32Array(12), weights1: new Float32Array(12), under: new Float32Array(12), cut: new Float32Array(12), glint: new Float32Array(12), slots: [16],
+});
+
+class StubClient {
+  asked: { key: string; urgent: boolean }[] = [];
+  dropped: string[] = [];
+  tag = 0;
+  /** Keys whose next answer is a dropped result. */
+  dropNext = new Set<string>();
+  async request(key: string, urgent = false): Promise<BuiltMesh> {
+    this.asked.push({ key, urgent });
+    if (this.dropNext.delete(key)) return { key, mesh: null, ms: 0, dropped: true };
+    return { key, mesh: parseChunkKey(key)[1] >= 1 ? fakeMesh(this.tag) : null, ms: 1 };
+  }
+  drop(key: string): void {
+    this.dropped.push(key);
+  }
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+function layer() {
+  const scene = new THREE.Scene();
+  const client = new StubClient();
+  const hole = createHoleUniforms(8);
+  const l = new CarvableLayer({
+    scene, streamer: new ChunkStreamer(heights, GRID.yBottom), heights, client, hole,
+    material: () => new THREE.MeshStandardMaterial(), seamMaterial: new THREE.MeshBasicMaterial(), depthMaterial: null,
+  });
+  return { scene, client, hole, l };
+}
+
+async function settle(l: CarvableLayer, eye: { x: number; y: number; z: number }) {
+  for (let i = 0; i < 40; i++) {
+    l.update(eye, new Set(), 50);
+    await flush();
+  }
+}
+
+describe('carvable layer', () => {
+  it('builds chunks nearest first and marks their columns ready in the hole texture', async () => {
+    const { client, hole, l } = layer();
+    const eye = { x: 100, y: 50, z: 100 };
+    await settle(l, eye);
+    expect(client.asked[0].key).toBe('3,1,3');
+    expect(l.count()).toBeGreaterThan(4);
+    expect(l.readyAt(3, 3)).toBe(true);
+    const rect = hole.uHoleRect.value, n = hole.uHole.value.image.width;
+    const i = Math.floor((3 * 32 + 16 - rect.x) / 32), k = Math.floor((3 * 32 + 16 - rect.y) / 32);
+    expect((hole.uHole.value.image.data as Uint8Array)[k * n + i]).toBe(255);
+    expect(rect.z).toBe(n * 32);
+    // The hole edge sits on the column lines, where the mesh boundary and the seam skirt are.
+    expect(Math.abs(rect.x % 32)).toBe(0);
+    expect(Math.abs(rect.y % 32)).toBe(0);
+  });
+
+  it('drops far chunks and gives their columns back to the height grid', async () => {
+    const { client, hole, l, scene } = layer();
+    await settle(l, { x: 100, y: 50, z: 100 });
+    const before = scene.children.length;
+    await settle(l, { x: 100, y: 50, z: 2000 });
+    expect(client.dropped.length).toBeGreaterThan(0);
+    expect(l.readyAt(3, 3)).toBe(false);
+    expect(scene.children.length).toBeLessThan(before);
+    expect([...(hole.uHole.value.image.data as Uint8Array)].every((v) => v === 0)).toBe(true);
+  });
+
+  it('keeps the old mesh until the re-mesh arrives', async () => {
+    const { client, l, scene } = layer();
+    await settle(l, { x: 100, y: 50, z: 100 });
+    const old = scene.children.filter((o) => o instanceof THREE.Mesh && (o as THREE.Mesh).geometry.getAttribute('position')?.getY(0) === 0).length;
+    client.tag = 5;
+    const asked = l.remesh(['3,1,3', '99,99,99']);
+    expect(asked).toEqual(['3,1,3']);
+    expect(l.readyAt(3, 3)).toBe(true);
+    expect(client.asked[client.asked.length - 1]).toEqual({ key: '3,1,3', urgent: true });
+    await flush();
+    const now = scene.children.filter((o) => o instanceof THREE.Mesh && (o as THREE.Mesh).geometry.getAttribute('position')?.getY(0) === 0).length;
+    expect(now).toBe(old - 1);
+  });
+
+  it('never takes a dropped result for air', async () => {
+    const { client, l } = layer();
+    client.dropNext.add('3,1,3');
+    l.update({ x: 100, y: 50, z: 100 }, new Set(), 50);
+    await flush();
+    l.update({ x: 100, y: 50, z: 100 }, new Set(), 50);
+    expect(l.readyAt(3, 3)).toBe(false);
+    await settle(l, { x: 100, y: 50, z: 100 });
+    expect(client.asked.filter((a) => a.key === '3,1,3').length).toBe(2);
+    expect(l.readyAt(3, 3)).toBe(true);
+  });
+
+  it('keeps the old mesh when a re-mesh comes back dropped', async () => {
+    const { client, l } = layer();
+    await settle(l, { x: 100, y: 50, z: 100 });
+    const n = l.count();
+    client.dropNext.add('3,1,3');
+    l.remesh(['3,1,3']);
+    await flush();
+    expect(l.count()).toBe(n);
+    expect(l.readyAt(3, 3)).toBe(true);
+  });
+
+  it('turns mesh data into geometry with every terrain attribute', () => {
+    const g = meshGeometry(fakeMesh());
+    for (const a of ['position', 'normal', 'aW0', 'aW1', 'aUnder', 'aCut', 'aGlint']) expect(g.getAttribute(a)).toBeDefined();
+    expect(g.getIndex()!.count).toBe(3);
+  });
+});
+
+describe('rocks over cut ground', () => {
+  it('drops rocks whose ground is gone, only where asked to look', () => {
+    const rocks = new Float32Array(ROCK_STRIDE * 3);
+    rocks.set([10, 5, 10, 1], 0);
+    rocks.set([20, 5, 20, 1], ROCK_STRIDE);
+    rocks.set([30, 5, 30, 1], ROCK_STRIDE * 2);
+    const solidity = (x: number, y: number) => (y !== 5 ? NaN : x === 10 ? -1 : x === 20 ? 1 : NaN);
+    expect([...keepRocks(rocks, solidity, () => 5.5, () => true)].filter((_, i) => i % ROCK_STRIDE === 0)).toEqual([20, 30]);
+    expect(keepRocks(rocks, solidity, () => 5.5, () => false).length).toBe(rocks.length);
+  });
+
+  it('tests the ground under a big rock, not below its centre', () => {
+    const rocks = new Float32Array(ROCK_STRIDE);
+    rocks.set([10, 12, 10, 6], 0); // a 6 m rock whose centre sits 2 m above the ground at 10 m
+    const solidity = (_x: number, y: number) => (y < 10 ? 1 : -1);
+    expect(keepRocks(rocks, solidity, () => 10, () => true).length).toBe(ROCK_STRIDE);
+  });
+});
