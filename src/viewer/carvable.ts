@@ -136,6 +136,7 @@ export class CarvableLayer {
   readonly meshTimes: number[] = [];
   private readonly chunks = new Map<string, Slot>();
   private readyCols = new Set<string>();
+  private dugChunks: ReadonlySet<string> = NONE;
   private seam: THREE.Mesh | null = null;
   private seamOn = true;
   private eye: Vec3 = { x: 0, y: 0, z: 0 };
@@ -153,6 +154,7 @@ export class CarvableLayer {
   /** `dug` holds the column keys of dug columns, `dugChunks` the keys of chunks whose mesh reads a dig grid. */
   update(eye: Vec3, dug: ReadonlySet<string>, budget = 6, dugChunks: ReadonlySet<string> = NONE): void {
     this.eye = { x: eye.x, y: eye.y, z: eye.z };
+    this.dugChunks = dugChunks;
     const st = this.o.streamer;
     for (const [key, c] of this.chunks) if (!st.keep(c.cx, c.cy, c.cz, eye, dug, dugChunks)) this.remove(key);
     let room = budget;
@@ -165,6 +167,8 @@ export class CarvableLayer {
       if (retry !== undefined && now < retry) continue;
       const slot: Slot = { cx: w.cx, cy: w.cy, cz: w.cz, state: 'waiting', version: 0, mesh: null };
       this.chunks.set(w.key, slot);
+      // A dug underground chunk now waiting holds its column back from ready (see refresh).
+      if (w.kind === 'under' && dugChunks.has(w.key)) this.dirty = true;
       this.ask(w.key, slot, false);
       room--;
     }
@@ -287,11 +291,18 @@ export class CarvableLayer {
     this.origin = { x: ox, z: oz };
     const st = this.o.streamer;
     const cols = new Map<string, [number, number]>();
-    for (const c of this.chunks.values()) cols.set(columnKey(c.cx, c.cz), [c.cx, c.cz]);
+    // Columns with a dug chunk below their surface span still waiting: their crater may reach into it, so a column not
+    // yet ready stays with the height grid until it arrives, or the crater floor would show a hole for a few frames.
+    // A column already ready stays ready (a carve that reaches a new chunk must not bring the undug tile back).
+    const held = new Set<string>();
+    for (const [key, c] of this.chunks) {
+      cols.set(columnKey(c.cx, c.cz), [c.cx, c.cz]);
+      if (c.state === 'waiting' && this.dugChunks.has(key) && st.kind(c.cx, c.cy, c.cz) === 'under') held.add(columnKey(c.cx, c.cz));
+    }
     const ready = new Set<string>();
     for (const [key, [cx, cz]] of cols) {
       const s = st.span(cx, cz);
-      if (!s) continue;
+      if (!s || (held.has(key) && !this.readyCols.has(key))) continue;
       let all = true;
       for (let cy = s.lo; cy <= s.hi && all; cy++) all = this.chunks.get(`${cx},${cy},${cz}`)?.state === 'ready';
       if (all) ready.add(key);

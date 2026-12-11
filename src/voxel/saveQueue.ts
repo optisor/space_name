@@ -26,6 +26,8 @@ interface Target {
 export class SaveQueue {
   private target: Target | null = null;
   private chain: Promise<void> = Promise.resolve();
+  /** Callers of drain() waiting for an armed write to start. */
+  private wake: (() => void)[] = [];
 
   constructor(private readonly store: Promise<DigStore | null>, private readonly opt: SaveQueueOptions) {}
 
@@ -50,6 +52,23 @@ export class SaveQueue {
   /** Resolves when every flush started so far is done. */
   idle(): Promise<void> {
     return this.chain;
+  }
+
+  /**
+   * Resolves once nothing is waiting to be written and every write has landed or given up. Grids put back by a failed
+   * write are written when their backoff timer fires, not at once, so a failing store is not retried back to back.
+   */
+  async drain(): Promise<void> {
+    for (;;) {
+      await this.chain;
+      const t = this.target;
+      if (!t || !t.keys.size) return;
+      if (!t.timer) {
+        await this.flushTarget(t);
+        continue;
+      }
+      await new Promise<void>((r) => this.wake.push(r));
+    }
   }
 
   /** Changed grids waiting for a write (put back after a failed one, or queued since the last flush). */
@@ -77,8 +96,8 @@ export class SaveQueue {
     t.timer = null;
     const keys = [...t.keys];
     t.keys = new Set();
-    if (!keys.length) return this.chain;
-    this.chain = this.chain.then(() => this.write(t, keys));
+    if (keys.length) this.chain = this.chain.then(() => this.write(t, keys));
+    for (const w of this.wake.splice(0)) w();
     return this.chain;
   }
 

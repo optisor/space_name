@@ -62,6 +62,31 @@ async function settle(l: CarvableLayer, eye: { x: number; y: number; z: number }
 }
 
 describe('carvable layer', () => {
+  it('keeps a column with the height grid until its dug chunk below the surface span is built', async () => {
+    const scene = new THREE.Scene();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const client = new (class extends StubClient {
+      seen: string[] = [];
+      async request(key: string, urgent = false): Promise<BuiltMesh> {
+        if (key === '3,0,3') { this.seen.push(key); await gate; }
+        return super.request(key, urgent);
+      }
+    })();
+    const l = new CarvableLayer({
+      scene, streamer: new ChunkStreamer(heights, GRID.yBottom), heights, client, hole: createHoleUniforms(8),
+      material: () => new THREE.MeshStandardMaterial(), seamMaterial: new THREE.MeshBasicMaterial(), depthMaterial: null,
+    });
+    const eye = { x: 100, y: 50, z: 100 }, dug = new Set(['3,3']), dugChunks = new Set(['3,0,3']);
+    for (let i = 0; i < 40; i++) { l.update(eye, dug, 50, dugChunks); await flush(); }
+    expect(client.seen).toContain('3,0,3');
+    expect(l.readyAt(3, 3)).toBe(false);
+    expect(l.readyAt(4, 3)).toBe(true);
+    release();
+    for (let i = 0; i < 5; i++) { l.update(eye, dug, 50, dugChunks); await flush(); }
+    expect(l.readyAt(3, 3)).toBe(true);
+  });
+
   it('gives surface chunks the material with the inverse hole and underground chunks the plain one', async () => {
     const scene = new THREE.Scene();
     const client = new (class extends StubClient {

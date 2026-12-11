@@ -115,6 +115,26 @@ describe('save queue', () => {
     expect(q.pending()).toBe(0);
   });
 
+  it('drain waits for grids put back after a failed write, on their backoff', async () => {
+    const f = fakeStore(), q = new SaveQueue(Promise.resolve(f.ds), opts()), d = new DigGrids();
+    q.queue('a', 1, d, ['1,1,1']);
+    void q.flush();
+    await tick();
+    let drained = false;
+    void q.drain().then(() => (drained = true));
+    f.calls[0].fail(new Error('busy'));
+    await tick();
+    // Not retried at once: the backoff timer holds it.
+    expect(f.calls.length).toBe(1);
+    expect(drained).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.calls.length).toBe(2);
+    f.calls[1].done();
+    await tick();
+    expect(drained).toBe(true);
+    expect(q.pending()).toBe(0);
+  });
+
   it('keeps writing after onNoSave throws', async () => {
     const onNoSave = vi.fn(() => { throw new Error('ui gone'); });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

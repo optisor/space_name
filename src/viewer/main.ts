@@ -100,10 +100,9 @@ async function loadDigs(p: PlanetData, into: DigGrids, seq: number): Promise<voi
   const ds = await digStore;
   if (!ds || seq !== showSeq) return;
   try {
-    // Never read while an earlier write is still landing. A write that failed while we waited puts its grids back:
-    // write them now, and wait again, until nothing is waiting (a store that keeps failing gives up after its retries).
-    await saves.idle();
-    while (saves.pending()) await saves.flush();
+    // Never read while an earlier write is still landing. A write that failed while we waited puts its grids back;
+    // drain waits for those too, on their backoff (a store that keeps failing gives up after its retries).
+    await saves.drain();
     const r = await ds.load(p.meta.id, p.meta.generatorVersion);
     if (seq !== showSeq) return;
     for (const k of r.grids.keys()) into.put(k, r.grids.chunk(k)!);
