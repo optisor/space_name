@@ -33,6 +33,34 @@ describe('chunk builder', () => {
     expect(b.cached()).toBe(0);
   });
 
+  it('loads every tile a chunk needs, so loading one cannot push out another, and waits when one is gone', async () => {
+    // A reader that keeps only 4 tiles, dropping the one loaded longest ago, as VolumeReader does.
+    class EvictingVolume extends FakeVolume {
+      private order: number[] = [];
+      constructor() {
+        super(heights);
+        for (let t = 0; t < 16; t++) this.unloaded.add(t);
+      }
+      override async load(tiles: number[]): Promise<void> {
+        await super.load(tiles);
+        for (const t of tiles) this.order = [...this.order.filter((o) => o !== t), t];
+        while (this.order.length > 4) this.unloaded.add(this.order.shift()!);
+      }
+    }
+    const vol = new EvictingVolume();
+    const b = new ChunkBuilder(world(vol), new DigGrids());
+    const need = tilesForChunk(GRID, 1, 1, 1).sort();
+    expect(need).toEqual([0, 1, 4, 5]);
+    expect((await b.build('1,1,1')).mesh).not.toBeNull();
+    expect(b.cached()).toBe(1);
+    // Another chunk's tile pushes out the oldest of these: the cached chunk waits rather than meshing.
+    await vol.load([10]);
+    expect(b.mesh('1,1,1')).toBeUndefined();
+    // Building loads all four again, so loading the missing one does not push out another.
+    expect((await b.build('1,1,1')).mesh).not.toBeNull();
+    expect(need.every((t) => vol.isLoaded(t))).toBe(true);
+  });
+
   it('returns no mesh for air and buried rock without sampling', () => {
     const b = new ChunkBuilder(world(), new DigGrids());
     expect(b.mesh('1,4,1')!.mesh).toBeNull();

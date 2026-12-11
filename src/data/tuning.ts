@@ -79,6 +79,7 @@ export const TUNING = {
     seamSkirt: 3,           // m, depth of the skirt where the height-grid tiles meet the carvable chunks
     holeWindow: 32,         // chunk columns per side of the height-grid hole mask around the camera
     workerTimeoutMs: 8000,  // ms of worker silence, with requests waiting, before meshing falls back to the main thread
+    workerInitTimeoutMs: 60000, // ms the worker may take to decode the planet before meshing falls back to the main thread
     remeshMs: 5,            // ms, budget for re-meshing one chunk after a carve
     sampleCache: 128,       // chunks whose natural samples are kept for fast re-meshing (about 0.3 MB each)
     raymarchStep: 0.25,     // m between solidity probes when aiming a tool

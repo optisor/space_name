@@ -9,20 +9,27 @@ const heights = makeHeights();
 const world: VoxelWorld = { heights, volume: new FakeVolume(heights), seed: SEED, typeId: 'moon', glint: [] };
 const bytes = new Uint8Array([1, 2, 3]);
 
+/**
+ * answer: ready, then a mesh for every build; fail: a worker error on the first build; silent: ready, then never answers
+ * a build; mute: never says anything; reject: ready, then an error reply for every build; broken: the planet fails to load.
+ */
 class StubWorker implements WorkerLike {
   onmessage: ((e: { data: FromWorker }) => void) | null = null;
   onerror: ((e: { message?: string }) => void) | null = null;
   sent: ToWorker[] = [];
+  moved: Transferable[][] = [];
   terminated = false;
-  constructor(private mode: 'answer' | 'fail' | 'silent') {}
-  postMessage(msg: ToWorker): void {
+  constructor(private mode: 'answer' | 'fail' | 'silent' | 'mute' | 'reject' | 'broken') {}
+  postMessage(msg: ToWorker, transfer: Transferable[] = []): void {
     this.sent.push(msg);
+    this.moved.push(transfer);
     queueMicrotask(() => {
-      if (this.mode === 'silent') return;
-      if (msg.type === 'init') this.onmessage?.({ data: { type: 'ready' } });
+      if (this.mode === 'mute') return;
+      if (msg.type === 'init') this.onmessage?.({ data: this.mode === 'broken' ? { type: 'error', message: 'bad blob' } : { type: 'ready' } });
       if (msg.type === 'build') {
         if (this.mode === 'fail') this.onerror?.({ message: 'boom' });
-        else this.onmessage?.({ data: { type: 'mesh', id: msg.id, key: msg.key, mesh: null, ms: 1 } });
+        else if (this.mode === 'reject') this.onmessage?.({ data: { type: 'error', id: msg.id, message: 'no such chunk' } });
+        else if (this.mode === 'answer') this.onmessage?.({ data: { type: 'mesh', id: msg.id, key: msg.key, mesh: null, ms: 1 } });
       }
     });
   }
@@ -30,6 +37,8 @@ class StubWorker implements WorkerLike {
     this.terminated = true;
   }
 }
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('voxel client', () => {
   it('builds in the worker when it answers', async () => {
@@ -67,7 +76,7 @@ describe('voxel client', () => {
     expect(r.mesh!.positions).toEqual((await new ChunkBuilder(world, digs).build('1,1,1')).mesh!.positions);
   });
 
-  it('falls back when the worker goes silent', async () => {
+  it('falls back when the worker goes silent after loading the planet', async () => {
     const logs: string[] = [];
     const c = new VoxelClient({ bytes, world, digs: new DigGrids(), createWorker: () => new StubWorker('silent'), timeoutMs: 30, log: (m) => logs.push(m) });
     expect((await c.request('1,1,1')).mesh).not.toBeNull();
@@ -80,5 +89,88 @@ describe('voxel client', () => {
     expect(c.usingWorker).toBe(false);
     expect((await c.request('1,4,1')).mesh).toBeNull();
     expect(logs.join(' ')).toMatch(/not available/);
+  });
+
+  it('settles every request for a dropped chunk, urgent included, and keeps the idle worker', async () => {
+    const logs: string[] = [];
+    const w = new StubWorker('silent');
+    const c = new VoxelClient({ bytes, world, digs: new DigGrids(), createWorker: () => w, timeoutMs: 30, log: (m) => logs.push(m) });
+    const urgent = c.request('1,1,1', true), normal = c.request('1,1,1');
+    c.drop('1,1,1');
+    expect(await urgent).toEqual({ key: '1,1,1', mesh: null, ms: 0, dropped: true });
+    expect((await normal).dropped).toBe(true);
+    expect(w.sent.at(-1)).toEqual({ type: 'drop', key: '1,1,1' });
+    await wait(100);
+    expect(c.usingWorker).toBe(true);
+    expect(logs).toEqual([]);
+    c.dispose();
+  });
+
+  it('starts the silence clock only once the worker has loaded the planet, with its own limit for loading', async () => {
+    const logs: string[] = [];
+    const slow = new VoxelClient({ bytes, world, digs: new DigGrids(), createWorker: () => new StubWorker('mute'), timeoutMs: 30, log: (m) => logs.push(m) });
+    void slow.request('1,1,1').catch(() => {});
+    await wait(100);
+    expect(slow.usingWorker).toBe(true);
+    slow.dispose();
+    const stuck = new VoxelClient({ bytes, world, digs: new DigGrids(), createWorker: () => new StubWorker('mute'), initTimeoutMs: 30, log: (m) => logs.push(m) });
+    expect((await stuck.request('1,4,1')).mesh).toBeNull();
+    expect(stuck.usingWorker).toBe(false);
+    expect(logs.join(' ')).toMatch(/did not load the planet/);
+  });
+
+  it('moves its own copies of the blob and the dig grids to the worker', () => {
+    const w = new StubWorker('answer');
+    const digs = new DigGrids();
+    digs.raise(40, 40, 40, 255, 1);
+    const c = new VoxelClient({ bytes, world, digs, createWorker: () => w, log: () => {} });
+    const init = w.sent[0] as Extract<ToWorker, { type: 'init' }>;
+    expect(init.bytes).not.toBe(bytes);
+    expect([...init.bytes]).toEqual([1, 2, 3]);
+    expect(w.moved[0]).toEqual([init.bytes.buffer]);
+    const g = (w.sent[1] as Extract<ToWorker, { type: 'grids' }>).grids[0];
+    expect(w.moved[1]).toEqual([g.removal!.buffer, g.tool!.buffer]);
+    expect(g.removal).not.toBe(digs.chunk('1,1,1')!.removal);
+    c.dispose();
+  });
+
+  it('rejects a request the worker answers with an error, and stays on the worker', async () => {
+    const c = new VoxelClient({ bytes, world, digs: new DigGrids(), createWorker: () => new StubWorker('reject'), log: () => {} });
+    await expect(c.request('1,1,1')).rejects.toThrow(/no such chunk/);
+    expect(c.usingWorker).toBe(true);
+    c.dispose();
+  });
+
+  it('falls back when the worker cannot load the planet', async () => {
+    const logs: string[] = [];
+    const c = new VoxelClient({ bytes, world, digs: new DigGrids(), createWorker: () => new StubWorker('broken'), log: (m) => logs.push(m) });
+    expect((await c.request('1,4,1')).mesh).toBeNull();
+    expect(c.usingWorker).toBe(false);
+    expect(logs.join(' ')).toMatch(/bad blob/);
+  });
+
+  it('rejects waiting requests on dispose and refuses new ones', async () => {
+    const w = new StubWorker('silent');
+    const c = new VoxelClient({ bytes, world, digs: new DigGrids(), createWorker: () => w, log: () => {} });
+    const p = c.request('1,1,1');
+    c.dispose();
+    await expect(p).rejects.toThrow(/closed/);
+    expect(w.terminated).toBe(true);
+    await expect(c.request('1,1,1')).rejects.toThrow(/closed/);
+  });
+
+  it('on the main thread builds urgent chunks first, settles dropped ones, and stops on dispose', async () => {
+    const c = new VoxelClient({ bytes, world, digs: new DigGrids(), createWorker: () => null, log: () => {} });
+    const order: string[] = [];
+    const ask = (key: string, urgent = false) => c.request(key, urgent).then((r) => (order.push(key), r));
+    const all = [ask('1,4,1'), ask('2,4,2'), ask('1,4,2', true), ask('2,4,1', true)];
+    const gone = ask('3,4,3');
+    c.drop('3,4,3');
+    expect((await gone).dropped).toBe(true);
+    await Promise.all(all);
+    expect(order).toEqual(['3,4,3', '1,4,2', '2,4,1', '1,4,1', '2,4,2']);
+    const late = c.request('1,1,1');
+    c.dispose();
+    await expect(late).rejects.toThrow(/closed/);
   });
 });

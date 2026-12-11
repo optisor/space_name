@@ -166,6 +166,8 @@ export interface BuiltMesh {
   mesh: MeshData | null;
   /** Milliseconds spent meshing, sampling excluded. */
   ms: number;
+  /** True when the chunk was dropped before its mesh arrived; the caller ignores such a result. */
+  dropped?: boolean;
 }
 
 /** Builds carvable chunk meshes; keeps the natural samples of recent chunks so a re-mesh after a carve is fast. */
@@ -179,22 +181,28 @@ export class ChunkBuilder {
     this.ground = new GroundGrid(world.heights, world.volume, world.typeId);
   }
 
-  /** Loads the tiles the chunk needs, then meshes it. */
+  /**
+   * Loads the tiles the chunk needs, then meshes it. All of them are loaded, not only the missing ones, so the reader
+   * counts them as just used and loading one cannot push out another this chunk needs.
+   */
   async build(key: string): Promise<BuiltMesh> {
     const [cx, cy, cz] = parseChunkKey(key);
-    const v = this.world.volume;
-    const missing = tilesForChunk(v.grid, cx, cy, cz).filter((t) => !v.isLoaded(t));
-    if (missing.length) await v.load(missing);
+    if (this.streamer.kind(cx, cy, cz) !== 'air') await this.world.volume.load(tilesForChunk(this.world.volume.grid, cx, cy, cz));
     const r = this.mesh(key);
     if (!r) throw new Error(`Chunk ${key}: its tiles did not load`);
     return r;
   }
 
-  /** Meshes the chunk now; undefined when a tile it needs is not loaded. */
+  /**
+   * Meshes the chunk now; undefined when a tile it needs is not loaded. That is checked even when its samples are
+   * cached, as a carve can bring undug ground into view whose look reads those tiles.
+   */
   mesh(key: string): BuiltMesh | undefined {
     const [cx, cy, cz] = parseChunkKey(key);
     const kind = this.streamer.kind(cx, cy, cz);
     if (kind === 'air') return { key, mesh: null, ms: 0 };
+    const v = this.world.volume;
+    for (const t of tilesForChunk(v.grid, cx, cy, cz)) if (!v.isLoaded(t)) return undefined;
     const dug = digInput(this.digs, cx, cy, cz);
     let samples = this.cache.get(key);
     if (samples) {
