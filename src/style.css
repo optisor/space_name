@@ -1,3 +1,38 @@
-html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; }
+html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; color: #dfe3ec; }
 #app { position: fixed; inset: 0; }
-#app canvas { display: block; width: 100%; height: 100%; }
+#app canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; outline: none; }
+
+/* Pickers: the planet list, the pad list and the end of a run. */
+#menu { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; background: rgba(5, 6, 12, 0.72); font-family: 'Work Sans', system-ui, sans-serif; }
+#menu[hidden] { display: none; }
+#menu .panel { width: min(460px, 90vw); max-height: 84vh; overflow: auto; padding: 24px 28px; background: #10131d; border: 1px solid #262c3d; border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+#menu h1 { margin: 0 0 12px; font: 700 28px 'Pixelify Sans', system-ui, sans-serif; letter-spacing: 1px; }
+#menu h2 { margin: 0 0 10px; font-size: 18px; font-weight: 600; }
+#menu h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: #a9b0c2; }
+#menu p { margin: 0 0 12px; font-size: 14px; }
+#menu .muted { color: #7f889c; font-weight: 400; }
+#menu .err { color: #ff8a8a; }
+#menu .list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+#menu .list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; color: inherit; font: inherit; font-size: 14px; text-align: left; background: #171b28; border: 1px solid #262c3d; border-radius: 6px; cursor: pointer; }
+#menu .list button:hover { background: #1f2536; border-color: #3a4360; }
+#menu .list button span { color: #8f98ac; font-size: 12px; }
+#menu .dot { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; }
+#menu .link { padding: 0; color: #8fb0ff; font: inherit; font-size: 13px; background: none; border: 0; cursor: pointer; }
+
+/* The HUD layer: a temporary text readout until the HUD proper. */
+#hud { position: absolute; inset: 0; z-index: 2; pointer-events: none; font-family: 'Pixelify Sans', system-ui, sans-serif; text-shadow: 0 1px 2px #000; }
+#hud[hidden] { display: none; }
+#hud.suffocating { box-shadow: inset 0 0 180px 60px rgba(0, 0, 0, 0.85); }
+#hud .crosshair { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; }
+#hud .crosshair::before, #hud .crosshair::after { content: ''; position: absolute; background: rgba(255, 255, 255, 0.8); }
+#hud .crosshair::before { left: 6px; top: 0; width: 2px; height: 14px; }
+#hud .crosshair::after { left: 0; top: 6px; width: 14px; height: 2px; }
+#readout { position: absolute; left: 16px; bottom: 14px; font-size: 15px; line-height: 1.45; }
+#messages { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#messages .msg { padding: 3px 10px; font-size: 17px; background: rgba(8, 10, 18, 0.55); border-radius: 4px; }
+#messages .warn { color: #ffb36b; }
+#banner { position: absolute; top: 0; left: 0; right: 0; padding: 6px; font-size: 14px; text-align: center; color: #ffd27a; background: rgba(60, 30, 0, 0.75); }
+#banner[hidden] { display: none; }
+#debug { position: absolute; top: 40px; right: 16px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; pointer-events: auto; font-family: 'Work Sans', system-ui, sans-serif; font-size: 13px; background: rgba(16, 19, 29, 0.9); border: 1px solid #262c3d; border-radius: 6px; }
+#debug[hidden] { display: none; }
+#debug select { margin-left: 6px; }

@@ -64,7 +64,15 @@ export const TUNING = {
     windShare: 0.25,        // share of a world's gust acceleration that pushes a walker under open sky
     unstickMax: 3,          // m a stuck player is moved up at most, else back to the lander
     look: 0.0022,           // radians per pixel
-    shoulder: { back: 2.6, right: 0.6, up: 0.25, near: 0.3 }, // m: shoulder camera offset; closest it pulls in to
+    pitchMax: 1.5,          // radians the view looks up or down at most
+    shoulder: { back: 2.6, right: 0.6, up: 0.25, near: 0.3, step: 0.1, gap: 0.2 }, // m: shoulder camera offset; closest it pulls in to; march step and gap kept from a wall
+    eyeEase: 0.1,           // s, the drawn eye eases over a step-up or step-down this fast
+    roofCheck: 0.25,        // s between checks for rock over the head (no wind under a roof)
+    gust: [0.7, 0.23],      // rad/s of the two waves whose product makes the slow wind gusts
+    blastLift: 1.5,         // m/s, the least upward part of a blast's push
+    fullNoteEvery: 3,       // s, "Backpack full" shows at most this often
+    hudEvery: 0.1,          // s between HUD updates
+    bodyBeacon: 25,         // m, the glowing column over a fallen crew member
     pickupRadius: 1.5,      // m, drops this close to the chest come to the backpack
     pack: { slots: 8, stack: 50 },
     hold: { slots: 40, stack: 50 },

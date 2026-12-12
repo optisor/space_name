@@ -1,0 +1,161 @@
+import { keyAction, type Action } from '../data/keys';
+import type { MoveInput } from './player';
+
+/** Walking input from the held actions: forward and strafe of −1, 0 or 1 (a pair held together cancels), run and jump. */
+export function moveInput(held: ReadonlySet<Action>, yaw: number, out?: MoveInput): MoveInput {
+  const m = out ?? { forward: 0, strafe: 0, run: false, jump: false, yaw: 0 };
+  m.forward = (held.has('forward') ? 1 : 0) - (held.has('back') ? 1 : 0);
+  m.strafe = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
+  m.run = held.has('run');
+  m.jump = held.has('jump');
+  m.yaw = yaw;
+  return m;
+}
+
+/** Keys whose browser default (scrolling, focus moves, quick find) would get in the way of play. */
+const BLOCK_DEFAULT = new Set<Action>(['jump', 'forward', 'back', 'left', 'right', 'backpack', 'debug']);
+
+/**
+ * Keys, mouse look and buttons for the game page (on-foot design, 4.3 and 4.4); every key comes from src/data/keys.ts.
+ * Mouse look needs pointer lock; when the browser refuses it, dragging with the left button looks around instead.
+ * Losing focus or hiding the page releases everything and reports `paused`.
+ */
+export class Input {
+  readonly held = new Set<Action>();
+  /** The page lost focus or is hidden. */
+  paused = false;
+  /** Mouse movement in pixels while looking. */
+  onLook: (dx: number, dy: number) => void = () => {};
+  /** A key bound to an action went down (not repeats). */
+  onPress: (a: Action) => void = () => {};
+  /** The left button went down or up while the tool may be used. */
+  onFire: (down: boolean) => void = () => {};
+  /** The right button: place a block. */
+  onPlace: () => void = () => {};
+  /** The wheel: +1 or −1 through the materials to place. */
+  onWheel: (step: number) => void = () => {};
+  onPause: (paused: boolean) => void = () => {};
+  private dragging = false;
+  /** Pointer lock was refused: dragging looks, and the buttons work without the lock. */
+  private lockRefused = false;
+  private unbind: (() => void) | null = null;
+
+  constructor(private readonly el: HTMLElement) {
+    this.bind();
+  }
+
+  /** The mouse is captured, or drag-looking; where the lock was refused, always (the buttons work without it). */
+  looking(): boolean {
+    return document.pointerLockElement === this.el || this.dragging || this.lockRefused;
+  }
+
+  dispose(): void {
+    this.unbind?.();
+    this.unbind = null;
+    this.release();
+    if (document.pointerLockElement === this.el) document.exitPointerLock();
+  }
+
+  /** Lets go of every key and button. */
+  private release(): void {
+    this.held.clear();
+    this.dragging = false;
+    this.onFire(false);
+  }
+
+  private bind(): void {
+    const el = this.el;
+    const typing = (e: Event) => e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
+    const locked = () => document.pointerLockElement === el;
+    const down = (e: KeyboardEvent) => {
+      if (typing(e)) return;
+      const a = keyAction(e.code);
+      if (!a) return;
+      if (BLOCK_DEFAULT.has(a)) e.preventDefault();
+      if (!e.repeat && !this.held.has(a)) {
+        this.held.add(a);
+        this.onPress(a);
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      const a = keyAction(e.code);
+      if (a) this.held.delete(a);
+    };
+    const move = (e: MouseEvent) => {
+      if (locked() || this.dragging) this.onLook(e.movementX, e.movementY);
+    };
+    const press = (e: MouseEvent) => {
+      el.focus();
+      if (!locked() && !this.lockRefused) {
+        // The first click captures the mouse; until the lock answers, dragging looks around.
+        if (e.button === 0) this.dragging = true;
+        this.requestLock();
+        return;
+      }
+      if (e.button === 0) {
+        if (this.lockRefused) this.dragging = true;
+        this.onFire(true);
+      } else if (e.button === 2) this.onPlace();
+    };
+    const mouseUp = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      this.dragging = false;
+      this.onFire(false);
+    };
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.deltaY) this.onWheel(e.deltaY > 0 ? 1 : -1);
+    };
+    const menu = (e: MouseEvent) => e.preventDefault();
+    const pause = (on: boolean) => {
+      if (on) this.release();
+      if (this.paused === on) return;
+      this.paused = on;
+      this.onPause(on);
+    };
+    const blur = () => pause(true);
+    const focus = () => pause(document.visibilityState === 'hidden');
+    const visibility = () => pause(document.visibilityState === 'hidden' || !document.hasFocus());
+    const lockChange = () => {
+      if (!locked()) this.onFire(false);
+    };
+    const lockError = () => {
+      this.lockRefused = true;
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', mouseUp);
+    window.addEventListener('blur', blur);
+    window.addEventListener('focus', focus);
+    document.addEventListener('visibilitychange', visibility);
+    document.addEventListener('pointerlockchange', lockChange);
+    document.addEventListener('pointerlockerror', lockError);
+    el.addEventListener('mousedown', press);
+    el.addEventListener('contextmenu', menu);
+    el.addEventListener('wheel', wheel, { passive: false });
+    this.unbind = () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', mouseUp);
+      window.removeEventListener('blur', blur);
+      window.removeEventListener('focus', focus);
+      document.removeEventListener('visibilitychange', visibility);
+      document.removeEventListener('pointerlockchange', lockChange);
+      document.removeEventListener('pointerlockerror', lockError);
+      el.removeEventListener('mousedown', press);
+      el.removeEventListener('contextmenu', menu);
+      el.removeEventListener('wheel', wheel);
+    };
+  }
+
+  private requestLock(): void {
+    try {
+      const r = (this.el as HTMLElement & { requestPointerLock(): Promise<void> | void }).requestPointerLock();
+      if (r instanceof Promise) r.catch(() => (this.lockRefused = true));
+    } catch {
+      this.lockRefused = true;
+    }
+  }
+}
