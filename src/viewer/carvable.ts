@@ -250,7 +250,7 @@ export class CarvableLayer {
     }
     this.free(slot);
     if (r.mesh) {
-      const mesh = new THREE.Mesh(meshGeometry(r.mesh), this.o.material(r.mesh.slots, this.o.streamer.kind(slot.cx, slot.cy, slot.cz) === 'surface'));
+      const mesh = new THREE.Mesh(meshGeometry(r.mesh), this.o.material(r.mesh.slots, this.o.streamer.kind(slot.cx, slot.cy, slot.cz, this.dugChunks) === 'surface'));
       mesh.castShadow = mesh.receiveShadow = true;
       if (this.o.depthMaterial) mesh.customDepthMaterial = this.o.depthMaterial;
       this.o.scene.add(mesh);
@@ -297,7 +297,7 @@ export class CarvableLayer {
     const held = new Set<string>();
     for (const [key, c] of this.chunks) {
       cols.set(columnKey(c.cx, c.cz), [c.cx, c.cz]);
-      if (c.state === 'waiting' && this.dugChunks.has(key) && st.kind(c.cx, c.cy, c.cz) === 'under') held.add(columnKey(c.cx, c.cz));
+      if (c.state === 'waiting' && this.dugChunks.has(key) && st.kind(c.cx, c.cy, c.cz, this.dugChunks) === 'under') held.add(columnKey(c.cx, c.cz));
     }
     const ready = new Set<string>();
     for (const [key, [cx, cz]] of cols) {

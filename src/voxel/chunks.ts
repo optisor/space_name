@@ -1,6 +1,6 @@
 import { TUNING as T } from '../data/tuning';
 import type { HeightField } from '../planetgen/heightField';
-import { chunkKey, columnKey } from './blocks';
+import { chunkKey, columnKey, parseChunkKey } from './blocks';
 import { CHUNK, type Vec3 } from './solidity';
 
 export function boxDistance(p: Vec3, cx: number, cy: number, cz: number): number {
@@ -28,6 +28,8 @@ export class ChunkStreamer {
   private readonly lo: Int32Array;
   private readonly hi: Int32Array;
   private readonly bottom: number;
+  private topsOf: ReadonlySet<string> | null = null;
+  private topsMap: ReadonlyMap<string, number> = new Map();
 
   constructor(readonly heights: HeightField, yBottom: number) {
     this.columnsX = this.columnsZ = Math.floor(heights.size / CHUNK);
@@ -59,10 +61,29 @@ export class ChunkStreamer {
     return { lo: this.lo[i], hi: this.hi[i], bottom: this.bottom };
   }
 
-  kind(cx: number, cy: number, cz: number): ChunkKind {
+  /**
+   * A chunk above a column's surface span is air unless `dugChunks` (BlockGrids.meshKeys) names it: then its mesh may
+   * draw placed blocks, or the top face of a block in the row below, and it counts as surface.
+   */
+  kind(cx: number, cy: number, cz: number, dugChunks: ReadonlySet<string> = NONE): ChunkKind {
     const s = this.span(cx, cz);
-    if (!s || cy > s.hi || cy < s.bottom) return 'air';
+    if (!s || cy < s.bottom) return 'air';
+    if (cy > s.hi) return dugChunks.has(chunkKey(cx, cy, cz)) ? 'surface' : 'air';
     return cy >= s.lo ? 'surface' : 'under';
+  }
+
+  /** The highest chunk of `dugChunks` in each column, by column key; remembered for the last set asked. */
+  private tops(dugChunks: ReadonlySet<string>): ReadonlyMap<string, number> {
+    if (dugChunks !== this.topsOf) {
+      const m = new Map<string, number>();
+      for (const key of dugChunks) {
+        const [cx, cy, cz] = parseChunkKey(key), col = columnKey(cx, cz), t = m.get(col);
+        if (t === undefined || cy > t) m.set(col, cy);
+      }
+      this.topsOf = dugChunks;
+      this.topsMap = m;
+    }
+    return this.topsMap;
   }
 
   /**
@@ -72,7 +93,7 @@ export class ChunkStreamer {
    */
   wanted(eye: Vec3, dug: ReadonlySet<string>, dugChunks: ReadonlySet<string> = NONE): WantedChunk[] {
     const v = T.voxel, reach = Math.max(v.buildRadius, v.dugRadius);
-    const out: WantedChunk[] = [];
+    const out: WantedChunk[] = [], tops = this.tops(dugChunks);
     const c0x = Math.floor((eye.x - reach) / CHUNK), c1x = Math.floor((eye.x + reach) / CHUNK);
     const c0z = Math.floor((eye.z - reach) / CHUNK), c1z = Math.floor((eye.z + reach) / CHUNK);
     for (let cz = c0z; cz <= c1z; cz++)
@@ -80,9 +101,12 @@ export class ChunkStreamer {
         const s = this.span(cx, cz);
         if (!s) continue;
         const isDug = dug.has(columnKey(cx, cz));
-        for (let cy = s.bottom; cy <= s.hi; cy++) {
-          const kind: ChunkKind = cy >= s.lo ? 'surface' : 'under';
+        // A dug column also builds the chunks above its span that read a block grid (placed blocks standing higher).
+        const top = isDug ? Math.max(s.hi, tops.get(columnKey(cx, cz)) ?? s.hi) : s.hi;
+        for (let cy = s.bottom; cy <= top; cy++) {
           const key = chunkKey(cx, cy, cz);
+          if (cy > s.hi && !dugChunks.has(key)) continue;
+          const kind: ChunkKind = cy >= s.lo ? 'surface' : 'under';
           const limit = kind === 'surface' ? (isDug ? v.dugRadius : v.buildRadius)
             : isDug && dugChunks.has(key) ? v.dugRadius : isDug ? v.buildRadius : v.undergroundRadius;
           const dist = boxDistance(eye, cx, cy, cz);
@@ -93,10 +117,11 @@ export class ChunkStreamer {
   }
 
   keep(cx: number, cy: number, cz: number, eye: Vec3, dug: ReadonlySet<string>, dugChunks: ReadonlySet<string> = NONE): boolean {
-    if (this.kind(cx, cy, cz) === 'air') return false;
+    const kind = this.kind(cx, cy, cz, dugChunks);
+    if (kind === 'air') return false;
     // The surface chunks of dug columns, and their underground chunks that read a dig grid, stay out to the long keep
     // radius; their other underground chunks use the normal one.
-    const long = dug.has(columnKey(cx, cz)) && (this.kind(cx, cy, cz) === 'surface' || dugChunks.has(chunkKey(cx, cy, cz)));
+    const long = dug.has(columnKey(cx, cz)) && (kind === 'surface' || dugChunks.has(chunkKey(cx, cy, cz)));
     const limit = long ? T.voxel.dugRadius + T.voxel.dugKeepMargin : T.voxel.dropRadius;
     return boxDistance(eye, cx, cy, cz) <= limit;
   }

@@ -11,8 +11,8 @@ import { MATERIAL_WARP, materialWarp } from '../render/chunkGeometry';
 import { srgbToLinear } from '../render/colour';
 import { lookOf } from '../render/presets';
 import { SurfaceSampler, type ColumnSource, type SurfaceSample } from '../render/surfaceSampler';
-import { ChunkStreamer } from './chunks';
-import { parseChunkKey, type BlockGrids } from './blocks';
+import { ChunkStreamer, type ChunkKind } from './chunks';
+import { chunkKey, parseChunkKey, type BlockGrids } from './blocks';
 import { isOpen, rotated, type CellLookup } from './detail';
 import { blockInput, meshChunk, type GroundLook, type GroundSample, type MeshData } from './mesher';
 import { CHUNK, CellBlock, MARGIN, fillChunkSamples, newChunkSamples, type ChunkSamples } from './solidity';
@@ -272,7 +272,7 @@ export class ChunkBuilder {
    */
   async build(key: string): Promise<BuiltMesh> {
     const [cx, cy, cz] = parseChunkKey(key);
-    if (this.streamer.kind(cx, cy, cz) !== 'air') await this.world.volume.load(tilesForChunk(this.world.volume.grid, cx, cy, cz));
+    if (this.kind(cx, cy, cz) !== 'air') await this.world.volume.load(tilesForChunk(this.world.volume.grid, cx, cy, cz));
     const r = this.mesh(key);
     if (!r) throw new Error(`Chunk ${key}: its tiles did not load`);
     return r;
@@ -284,11 +284,13 @@ export class ChunkBuilder {
    */
   mesh(key: string): BuiltMesh | undefined {
     const [cx, cy, cz] = parseChunkKey(key);
-    const kind = this.streamer.kind(cx, cy, cz);
+    const kind = this.kind(cx, cy, cz);
     if (kind === 'air') return { key, mesh: null, ms: 0 };
+    const changed = blockInput(this.blocks, cx, cy, cz);
+    // Above the surface span only blocks are drawn: with none in reach there is nothing.
+    if (!changed.any && this.streamer.kind(cx, cy, cz) === 'air') return { key, mesh: null, ms: 0 };
     const v = this.world.volume;
     for (const t of tilesForChunk(v.grid, cx, cy, cz)) if (!v.isLoaded(t)) return undefined;
-    const changed = blockInput(this.blocks, cx, cy, cz);
     let samples = this.cache.get(key);
     if (samples) {
       this.cache.delete(key);
@@ -307,6 +309,18 @@ export class ChunkBuilder {
     const t0 = performance.now();
     const mesh = meshChunk({ cx, cy, cz, samples, blocks: changed, ground: this.ground, glint: this.world.glint });
     return { key, mesh, ms: performance.now() - t0 };
+  }
+
+  /**
+   * The streamer's kind, except that a chunk above its column's surface span counts as surface while it or a
+   * neighbour has a block grid: its mesh may draw placed blocks, or the top face of a block in the row below.
+   */
+  private kind(cx: number, cy: number, cz: number): ChunkKind {
+    const kind = this.streamer.kind(cx, cy, cz), s = this.streamer.span(cx, cz);
+    if (kind !== 'air' || !s || cy <= s.hi) return kind;
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (this.blocks.has(chunkKey(cx + dx, cy + dy, cz + dz))) return 'surface';
+    return 'air';
   }
 
   drop(key: string): void {

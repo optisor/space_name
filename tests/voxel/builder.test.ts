@@ -6,8 +6,8 @@ import { tileOf } from '../../src/geology/volume';
 import { MAX_SLOTS, buildChunkData } from '../../src/render/chunkGeometry';
 import { SurfaceSampler } from '../../src/render/surfaceSampler';
 import { ChunkBuilder, GroundGrid, tilesForChunk, type VoxelWorld } from '../../src/voxel/builder';
-import { BROKEN, BlockGrids } from '../../src/voxel/blocks';
-import { newGroundSample } from '../../src/voxel/mesher';
+import { BROKEN, BlockGrids, placedState } from '../../src/voxel/blocks';
+import { newGroundSample, type MeshData } from '../../src/voxel/mesher';
 import { SolidityField, raycastSolid } from '../../src/voxel/solidity';
 import { FakeVolume, GRID, SEED, makeHeights } from './fixtures';
 
@@ -67,6 +67,68 @@ describe('chunk builder', () => {
     expect(b.mesh('1,4,1')!.mesh).toBeNull();
     expect(b.mesh('1,0,1')!.mesh).toBeNull();
     expect(b.cached()).toBe(0);
+  });
+
+  describe('placed blocks above the surface span', () => {
+    /** Area of placed-face triangles by outward normal ('+x', '-y', …), each square counted once. */
+    const faces = (m: MeshData | null): Map<string, number> => {
+      const out = new Map<string, number>();
+      if (!m) return out;
+      const p = m.positions, nr = m.normals;
+      for (let t = 0; t < m.index.length; t += 3) {
+        const [a, b, c] = [m.index[t], m.index[t + 1], m.index[t + 2]];
+        if (m.cut[a * 4] !== 1) continue;
+        const axis = [0, 1, 2].find((k) => Math.abs(nr[a * 3 + k]) > 0.9)!;
+        const name = (nr[a * 3 + axis] > 0 ? '+' : '-') + 'xyz'[axis];
+        const u = [0, 1, 2].map((k) => p[b * 3 + k] - p[a * 3 + k]), w = [0, 1, 2].map((k) => p[c * 3 + k] - p[a * 3 + k]);
+        const area = Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2;
+        out.set(name, (out.get(name) ?? 0) + area);
+      }
+      return out;
+    };
+    const all = (keys: string[], b: ChunkBuilder) => {
+      const out = new Map<string, number>();
+      for (const k of keys) for (const [n, a] of faces(b.mesh(k)!.mesh)) out.set(n, (out.get(n) ?? 0) + a);
+      return out;
+    };
+    const six = ['+x', '-x', '+y', '-y', '+z', '-z'];
+
+    it('wants, keeps and meshes a chunk above the span that holds a placed block, with all six faces', () => {
+      const blocks = new BlockGrids();
+      const b = new ChunkBuilder(world(), blocks);
+      // Column (1, 2) has its ground under 64 m: its span ends at chunk 1, and chunk (1, 2, 2) is air.
+      expect(b.streamer.span(1, 2)!.hi).toBe(1);
+      expect(b.streamer.kind(1, 2, 2)).toBe('air');
+      blocks.set(40, 70, 80, placedState(GRANITE));
+      const dug = blocks.columns(), dugChunks = blocks.meshKeys(), eye = { x: 40, y: 70, z: 60 };
+      expect(b.streamer.kind(1, 2, 2, dugChunks)).toBe('surface');
+      const w = b.streamer.wanted(eye, dug, dugChunks);
+      expect(w.some((c) => c.key === '1,2,2' && c.kind === 'surface')).toBe(true);
+      expect(b.streamer.keep(1, 2, 2, eye, dug, dugChunks)).toBe(true);
+      // A neighbour column that only reads the grid does not build above its own span.
+      expect(w.some((c) => c.key === '0,2,2')).toBe(false);
+      for (const c of w) expect(b.streamer.keep(c.cx, c.cy, c.cz, eye, dug, dugChunks)).toBe(true);
+      const f = faces(b.mesh('1,2,2')!.mesh);
+      for (const n of six) expect(f.get(n), n).toBeCloseTo(1, 5);
+    });
+
+    it('builds the chunk above a block in the top row of the span, which owns its top face', async () => {
+      const blocks = new BlockGrids();
+      const b = new ChunkBuilder(world(), blocks);
+      blocks.set(40, 63, 80, placedState(GRANITE));
+      blocks.set(40, 62, 80, placedState(GRANITE));
+      const dug = blocks.columns(), dugChunks = blocks.meshKeys();
+      expect(b.streamer.wanted({ x: 40, y: 70, z: 60 }, dug, dugChunks).some((c) => c.key === '1,2,2')).toBe(true);
+      expect((await b.build('1,2,2')).mesh).not.toBeNull();
+      const f = all(['1,1,2', '1,2,2'], b);
+      expect(f.get('+y')).toBeCloseTo(1, 5);
+      expect(faces(b.mesh('1,2,2')!.mesh).get('+y')).toBeCloseTo(1, 5);
+      // Air above the span beside a grid but with no block in reach stays empty, without sampling.
+      expect(b.streamer.kind(0, 2, 2)).toBe('air');
+      const cached = b.cached();
+      expect(b.mesh('0,2,2')!.mesh).toBeNull();
+      expect(b.cached()).toBe(cached);
+    });
   });
 
   it('collides where it draws', () => {
