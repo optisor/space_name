@@ -113,12 +113,36 @@ export class BlockGrids implements BlockLookup {
     return out;
   }
 
-  /** Column keys ("cx,cz") of every changed chunk. */
-  columns(): Set<string> {
+  /** Column keys ("cx,cz") of every changed chunk: where blocks were changed (the map's edit markers). */
+  changedColumns(): Set<string> {
     const out = new Set<string>();
     for (const key of this.chunks.keys()) {
       const [cx, , cz] = parseChunkKey(key);
       out.add(columnKey(cx, cz));
+    }
+    return out;
+  }
+
+  /**
+   * Column keys ("cx,cz") whose meshes draw changed blocks: each changed chunk's column, and the column on its +x
+   * (+z) side when a block at local x (z) = 31 changed, as a face belongs to the chunk of its + side block (mesher
+   * emitFaces), so that column draws the block's +x (+z) face. Every chunk these name is one of meshKeys.
+   */
+  columns(): Set<string> {
+    const out = new Set<string>();
+    const last = CHUNK - 1;
+    for (const [key, g] of this.chunks) {
+      const [cx, , cz] = parseChunkKey(key);
+      out.add(columnKey(cx, cz));
+      let edgeX = false, edgeZ = false;
+      for (let lz = 0; lz < CHUNK && !(edgeX && edgeZ); lz++)
+        for (let ly = 0; ly < CHUNK; ly++) {
+          const row = blockIndex(0, ly, lz);
+          if (!edgeX && g[row + last]) edgeX = true;
+          if (!edgeZ && lz === last) for (let lx = 0; lx < CHUNK && !edgeZ; lx++) if (g[row + lx]) edgeZ = true;
+        }
+      if (edgeX) out.add(columnKey(cx + 1, cz));
+      if (edgeZ) out.add(columnKey(cx, cz + 1));
     }
     return out;
   }

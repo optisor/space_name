@@ -42,8 +42,8 @@ export function reportLines(r: DigReport, commodities: readonly CommodityId[], n
 }
 
 /** One map marker per changed 32 m column, at its centre. */
-export function editPoints(grids: { columns(): Set<string> }): { x: number; z: number }[] {
-  return [...grids.columns()].map((k) => {
+export function editPoints(grids: { changedColumns(): Set<string> }): { x: number; z: number }[] {
+  return [...grids.changedColumns()].map((k) => {
     const [cx, cz] = k.split(',').map(Number);
     return { x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK };
   });

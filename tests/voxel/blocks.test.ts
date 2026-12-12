@@ -23,10 +23,32 @@ describe('block-state grids', () => {
     expect(b.keys()).toEqual(['-1,0,1']);
     expect(b.chunk('-1,0,1')![blockIndex(31, 5, 8)]).toBe(BROKEN);
     expect(b.state(0, 5, 40)).toBe(UNTOUCHED);
-    expect([...b.columns()]).toEqual(['-1,1']);
+    expect([...b.changedColumns()]).toEqual(['-1,1']);
+    // Local x = 31: the +x neighbour column draws the block's +x face.
+    expect([...b.columns()].sort()).toEqual(['-1,1', '0,1']);
     expect(b.meshKeys().size).toBe(27);
     expect(() => b.put('0,0,0', new Uint8Array(3))).toThrow(/32768/);
     expect(() => b.set(0, 0, 0, 256)).toThrow(/state/);
+  });
+
+  it('names the + side neighbour columns whose meshes draw a changed block\'s faces', () => {
+    const cols = (...at: [number, number, number, number][]) => {
+      const b = new BlockGrids();
+      for (const [x, y, z, s] of at) b.set(x, y, z, s);
+      const out = [...b.columns()].sort();
+      // Every column named holds a chunk that reads the grids.
+      const mesh = new Set([...b.meshKeys()].map((k) => { const [cx, , cz] = parseChunkKey(k); return `${cx},${cz}`; }));
+      for (const c of out) expect(mesh.has(c)).toBe(true);
+      return out;
+    };
+    expect(cols([40, 40, 40, BROKEN])).toEqual(['1,1']);
+    // Broken at x = 62..63: the wall at x = 64 belongs to column 2.
+    expect(cols([62, 40, 40, BROKEN], [63, 40, 40, BROKEN])).toEqual(['1,1', '2,1']);
+    expect(cols([40, 40, 63, placedState(GRANITE)])).toEqual(['1,1', '1,2']);
+    expect(cols([63, 40, 63, BROKEN])).toEqual(['1,1', '1,2', '2,1']);
+    // Local 0 needs nothing more: its − side face is its own chunk's.
+    expect(cols([32, 40, 32, BROKEN])).toEqual(['1,1']);
+    expect(cols([-1, 3, -1, BROKEN])).toEqual(['-1,-1', '-1,0', '0,-1']);
   });
 
   it('keeps placed materials, and drops a grid that is all untouched again', () => {
