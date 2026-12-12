@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDistance, oxygenText, slotLabel } from '../../src/game/hud';
+import { formatDistance, oxygenText, slotLabel, vignetteCss } from '../../src/game/hud';
 import { material } from '../../src/geology/materials';
 import { resource } from '../../src/data/resources';
 
@@ -26,5 +26,18 @@ describe('hud formatters', () => {
     expect(slotLabel({ key: 'o:2', count: 3, tonnes: 1.256, keep: false }, ids)).toBe(`${resource('gold').name} ore 1.26 t`);
     expect(slotLabel({ key: 'o:1', count: 1, tonnes: 0.5, keep: true }, ids)).toBe(`${resource('iron').name} ore 0.50 t`);
     expect(slotLabel({ key: 'o:9', count: 1, tonnes: 0.5, keep: false }, ids)).toBe('Ore 0.50 t');
+  });
+
+  it('computes the suffocation vignette: opacity follows suffocating, the clear radius narrows 60% to 20%', () => {
+    const a = vignetteCss(0.5, 0);
+    expect(a.opacity).toBe('0.000');
+    expect(a.background).toContain('transparent 60.0%');
+    const b = vignetteCss(0, 0.5);
+    expect(b.opacity).toBe('0.500');
+    expect(b.background).toContain('transparent 40.0%');
+    const c = vignetteCss(0, 1);
+    expect(c.opacity).toBe('1.000');
+    expect(c.background).toContain('transparent 20.0%');
+    expect(Number(vignetteCss(0.05, 0).opacity)).toBeGreaterThan(0);
   });
 });

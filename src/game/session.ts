@@ -178,7 +178,7 @@ export class GameSession {
     const e = this.player.eye();
     s.camera.position.set(e.x, e.y, e.z);
     s.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-    s.open(p, { palette: commoditiesOf(p), pads: true, voxel: { bytes, blocks: saved.blocks, damage: saved.damage, log: (m) => console.warn(m) } });
+    s.open(p, { palette: commoditiesOf(p), pads: false, voxel: { bytes, blocks: saved.blocks, damage: saved.damage, log: (m) => console.warn(m) } });
     s.setTool(this.tool);
     s.setTier(this.tier);
     s.setChargeSize(this.chargeSize);

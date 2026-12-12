@@ -36,6 +36,19 @@ function slotColour(slot: Slot, commodities: readonly string[]): string {
   return id ? hex(resource(id).color) : '#888888';
 }
 
+/**
+ * The suffocation view: opacity follows `suffocating` (and a slight dim as the tank runs under `dimBelow`); the gradient
+ * is clear out to a share of the half-width and half-height (60% down to 20% as suffocating goes 0 to 1), then goes to
+ * black at the screen edge, so the full opacity is reached at the edges and the narrowing is plain to see.
+ */
+export function vignetteCss(oxygen: number, suffocating: number): { opacity: string; background: string } {
+  const v = O.vignette;
+  const dim = oxygen < v.dimBelow ? (1 - Math.max(0, oxygen) / v.dimBelow) * v.dimMax : 0;
+  const opacity = Math.max(suffocating, dim);
+  const clear = (v.clearFrom + (v.clearTo - v.clearFrom) * suffocating) * 100;
+  return { opacity: opacity.toFixed(3), background: `radial-gradient(ellipse closest-side at 50% 50%, transparent ${clear.toFixed(1)}%, #000 100%)` };
+}
+
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?: HTMLElement, text?: string): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
   e.className = cls;
@@ -170,15 +183,12 @@ export class Hud {
   }
 
   private setVignette(s: HudState): void {
-    const v = O.vignette;
-    const dim = s.oxygen < v.dimBelow ? (1 - s.oxygen / v.dimBelow) * v.dimMax : 0;
-    const opacity = Math.max(s.suffocating, dim);
-    const clear = (v.clearFrom + (v.clearTo - v.clearFrom) * s.suffocating) * 100;
-    const key = `${opacity.toFixed(3)}/${clear.toFixed(1)}`;
+    const v = vignetteCss(s.oxygen, s.suffocating);
+    const key = `${v.opacity}/${v.background}`;
     if (key === this.lastVignette) return;
     this.lastVignette = key;
-    this.vignette.style.opacity = String(opacity);
-    this.vignette.style.background = `radial-gradient(circle at 50% 50%, transparent ${clear.toFixed(1)}%, #000 100%)`;
+    this.vignette.style.opacity = v.opacity;
+    this.vignette.style.background = v.background;
   }
 
   /** The bar and the panel list follow the pack; rebuilt only when a slot's contents or keep mark changed. */
@@ -211,6 +221,7 @@ export class Hud {
     if (panel) {
       el('span', 'slot-name', e, slotLabel(slot, this.commodities));
       el('span', 'keep-mark', e, slot.keep ? '★ keep' : 'keep?');
+      e.tabIndex = -1;
       e.onclick = () => this.onKeep(i);
     } else {
       el('span', 'slot-count', e, slot.key.startsWith('b:') ? String(slot.count) : slot.tonnes.toFixed(1));
@@ -258,6 +269,8 @@ export class Hud {
   /** Clears messages and the panel for a new visit. */
   reset(): void {
     this.messages.textContent = '';
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
     this.closePanel();
     this.lastPack = '';
     this.lastVignette = '';

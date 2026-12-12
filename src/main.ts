@@ -155,7 +155,10 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
   hud.commodities = p.meta.geology.commodities;
   $('debug').hidden = true;
   hudRoot.hidden = false;
-  session.onRunOver = () => showOver(p, bytes);
+  session.onRunOver = () => {
+    hud.closePanel();
+    showOver(p, bytes);
+  };
   try {
     await session.start(p, bytes, pad);
   } catch (err) {
