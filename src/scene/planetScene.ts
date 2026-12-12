@@ -33,6 +33,7 @@ import type { ReportLine } from '../viewer/digReport';
 import type { OreCell, OrePalette } from '../viewer/geoRender';
 import { DIFFICULTY_COLORS, typeOf } from '../viewer/model';
 import { DigSession, type DigChange } from './digSession';
+import { LaserBeam } from './laserBeam';
 
 /** Chunks are CHUNK × CHUNK grid cells; every LOD step below divides CHUNK. */
 const CHUNK = 100;
@@ -206,6 +207,11 @@ export class PlanetScene {
   private blastLight: THREE.PointLight | null = null;
   private blastShock: THREE.Mesh | null = null;
   private blast: { t: number; size: number } | null = null;
+  /** The laser's beam, built with the block marks; its light stays in the scene like the blast's. */
+  private beam: LaserBeam | null = null;
+  /** Where the beam starts (setMuzzle); null: a point offset from the camera (laserBeam.muzzle). */
+  private muzzle: Vec3 | null = null;
+  private readonly muzzleAt = new THREE.Vector3();
   private readonly blastAxis = new THREE.Vector3();
   private dugColumns = new Set<string>();
   /** Chunks whose mesh reads a dig grid; kept carvable as far out as their dug columns. */
@@ -273,6 +279,8 @@ export class PlanetScene {
     this.resizeObs.observe(this.host);
 
     this.scene = new THREE.Scene();
+    // In the scene so the owner can hang objects on it (the game's tool in first person).
+    this.scene.add(this.camera);
     this.rig = new AtmosphereRig(this.scene, look.atmosphere, q);
     this.rigFog = this.scene.fog;
     this.hemiNormal = this.rig.hemi.intensity;
@@ -462,6 +470,8 @@ export class PlanetScene {
     this.blastLight = null;
     this.blastShock = null;
     this.blast = null;
+    this.beam?.dispose();
+    this.beam = null;
     this.aimedHit = null;
     this.aimedInfo = null;
     this.charges = [];
@@ -476,6 +486,7 @@ export class PlanetScene {
     this.take = null;
     this.pickupRadius = undefined;
     this.pickupPoint = null;
+    this.muzzle = null;
     this.reachBonus = 0;
     this.chargeReach = T.tools.charge.reach;
     this.borer = null;
@@ -751,6 +762,14 @@ export class PlanetScene {
     this.pickupPoint = p;
   }
 
+  /**
+   * Where the laser's beam starts: the game passes its tool's tip or the astronaut's hand. Null: a point below and
+   * right of the camera (laserBeam.muzzle in camera space).
+   */
+  setMuzzle(p: Vec3 | null): void {
+    this.muzzle = p;
+  }
+
   /** The block the tool aims at this frame. */
   aimed(): AimHit | null {
     return this.aimedHit;
@@ -861,6 +880,24 @@ export class PlanetScene {
     if (!a || !this.aimedInfo?.exists || !this.firing || !this.activeOn) return;
     const r = this.hit('laser', [a.block], tierDamage(this.tier) * dt, false);
     if (r && Object.keys(r.removed).length) this.onDug(r);
+  }
+
+  /** The beam shows while the hand laser fires at a block (as stepHand damages it) and hides at once otherwise. */
+  private stepBeam(dt: number): void {
+    const beam = this.beam, a = this.aimedHit, info = this.aimedInfo;
+    if (!beam) return;
+    if (this.tool !== 'laser' || !a || !info?.exists || !this.firing || !this.activeOn) {
+      beam.hide();
+      return;
+    }
+    let from = this.muzzle;
+    if (!from) {
+      // The owner moved the camera this frame; its world matrix is brought up to date before use.
+      const [x, y, z] = T.laserBeam.muzzle;
+      this.camera.updateMatrixWorld();
+      from = this.muzzleAt.set(x, y, z).applyMatrix4(this.camera.matrixWorld);
+    }
+    beam.show(from,a.block, dt, typeOf(this.planet!).gravity, this.dropColour(info.material));
   }
 
   /** Cracks on the aimed block from its stored damage, whichever tool aims at it (after this frame's damage). */
@@ -1016,7 +1053,7 @@ export class PlanetScene {
     return c;
   }
 
-  /** The aim outline, the entry-face highlight, the charge marker and the drop instances. */
+  /** The aim outline, the entry-face highlight, the charge marker, the blast, the laser's beam and the drop instances. */
   private buildBlockMarks(): void {
     const box = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004));
     this.outline = new THREE.LineSegments(box, this.curved(new THREE.LineBasicMaterial({ color: 0xffffff }), 'aim-outline-curve'));
@@ -1034,12 +1071,13 @@ export class PlanetScene {
     );
     this.blastShock.visible = false;
     this.blastLight = new THREE.PointLight(0xffc27a, 0, 30, 2);
+    this.beam = new LaserBeam((m, key) => this.curved(m, key));
     const size = T.blockDig.dropSize;
     this.dropMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), this.curved(new THREE.MeshLambertMaterial(), 'drop-curve'), T.blockDig.maxDrops);
     this.dropMesh.count = 0;
     this.dropMesh.frustumCulled = false;
     this.outline.visible = this.faceMark.visible = false;
-    this.scene.add(this.outline, this.faceMark, this.dropMesh, this.blastShock, this.blastLight);
+    this.scene.add(this.outline, this.faceMark, this.dropMesh, this.blastShock, this.blastLight, this.beam.group, this.beam.light);
   }
 
   /** For browser checks: the aimed block now, the ground height under the camera and the drops lying. */
@@ -1179,6 +1217,7 @@ export class PlanetScene {
     const cam = this.camera.position;
     this.updateAim();
     this.stepHand(dt);
+    this.stepBeam(dt);
     this.stepCharges(dt);
     this.stepBorer(dt);
     this.stepDrive(dt);

@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import type { Action } from '../data/keys';
 import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
@@ -13,7 +13,7 @@ import { shoulderDistance, shoulderPoint } from './camera';
 import { Crew } from './crew';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
-import { buildAstronaut, buildBody, buildLander } from './landerModel';
+import { buildAstronaut, buildBody, buildLander, buildLaserTool } from './landerModel';
 import { Oxygen } from './oxygen';
 import { Player, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
@@ -102,6 +102,8 @@ export class GameSession {
   /** A browser check holding the tool down without pointer lock. */
   private debugHeld = false;
   private astronaut: THREE.Group | null = null;
+  /** The laser in the hand in first person, hung on the camera, and its tip (the beam's muzzle there). */
+  private laserTool: { tool: THREE.Group; tip: THREE.Object3D } | null = null;
   private bodyMarks: THREE.Group[] = [];
   private unbindPage: (() => void) | null = null;
   // Scratch reused every frame.
@@ -112,6 +114,7 @@ export class GameSession {
   private readonly dir: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly side: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly cam: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly muzzle = new THREE.Vector3();
   private readonly solid: Solidity = (x, y, z) => this.scene.dig?.solidAt(x, y, z) ?? NaN;
 
   constructor(host: HTMLElement, private readonly saves: GameSaves) {
@@ -219,6 +222,9 @@ export class GameSession {
     s.addObject(lander, 'lander');
     this.astronaut = buildAstronaut(O.height, O.radius);
     s.addObject(this.astronaut, 'astronaut');
+    this.laserTool = buildLaserTool();
+    s.addObject(this.laserTool.tool, 'laser-tool');
+    s.camera.add(this.laserTool.tool);
     this.drawBodies();
     this.bindInput(s.canvas()!);
     this.bindPage();
@@ -239,6 +245,9 @@ export class GameSession {
     this.unbindPage = null;
     this.scene.close();
     this.astronaut = null;
+    // The camera outlives the visit: take the tool off it (close freed its meshes).
+    this.laserTool?.tool.removeFromParent();
+    this.laserTool = null;
     this.bodyMarks = [];
     this.planet = null;
     await this.saves.flush();
@@ -618,6 +627,26 @@ export class GameSession {
       a.position.set(pl.x, pl.y + this.stepLag, pl.z);
       a.rotation.y = this.yaw;
     }
+    this.placeMuzzle(shoulder);
+  }
+
+  /**
+   * The laser in first person is the tool on the camera, its tip the muzzle; in the shoulder view the muzzle is the
+   * astronaut's right hand, ahead of the body along the view.
+   */
+  private placeMuzzle(shoulder: boolean): void {
+    const t = this.laserTool, m = this.muzzle;
+    if (!t) return;
+    t.tool.visible = !shoulder && this.tool === 'laser' && !this.aboard && !this.over;
+    if (shoulder) {
+      const H = O.laserHand, pl = this.player;
+      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+      const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+      m.set(pl.x + rx * H.right + fx * H.forward, pl.y + this.stepLag + H.up, pl.z + rz * H.right + fz * H.forward);
+    } else {
+      t.tip.getWorldPosition(m);
+    }
+    this.scene.setMuzzle(m);
   }
 
   /** One marker per body: lying where they fell (the chest point stored, less the chest height), with its beacon. */

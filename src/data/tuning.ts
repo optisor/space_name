@@ -66,7 +66,8 @@ export const TUNING = {
     look: 0.0022,           // radians per pixel
     pitchMax: 1.5,          // radians the view looks up or down at most
     shoulder: { back: 2.6, right: 0.6, up: 0.25, near: 0.3, step: 0.1, gap: 0.2 }, // m: shoulder camera offset; closest it pulls in to; march step and gap kept from a wall
-    eyeEase: 0.1,           // s, the drawn eye eases over a step-up or step-down this fast
+    laserHand: { up: 1.25, right: 0.3, forward: 0.3 }, // m: the laser's muzzle in the shoulder view, above the feet and right of and ahead of the body along the view
+    eyeEase: 0.1,          // s, the drawn eye eases over a step-up or step-down this fast
     roofCheck: 0.25,        // s between checks for rock over the head (no wind under a roof)
     gust: [0.7, 0.23],      // rad/s of the two waves whose product makes the slow wind gusts
     blastLift: 1.5,         // m/s, the least upward part of a blast's push
@@ -192,5 +193,36 @@ export const TUNING = {
     caveLamp: 3,         // intensity of the camera lamp in open space underground, where walls are close and opaque (tune by eye)
     caveLampDecay: 2,    // its fall-off with distance (tune by eye)
     caveAmbient: 0.25,   // sky-light intensity in open space underground (tune by eye)
+  },
+  // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
+  laserBeam: {
+    segments: 48,                // points along the beam, less one
+    sides: 6,                    // sides of the core and halo tubes
+    amplitude: 0.09,             // m, sideways ripple at the beam's middle
+    upShare: 0.6,                // the up ripple's share of that amplitude
+    sideWaves: 14,               // radians of the sideways wave along the whole beam
+    upWaves: 11,                 // radians of the up wave along the whole beam
+    sideSpeed: 9,                // rad/s the sideways wave travels at
+    upSpeed: 7,                  // rad/s the up wave travels at
+    coreRadius: 0.009,           // m
+    haloRadius: 0.035,           // m
+    coreColor: 0xfff4e0,
+    haloColor: 0xff6a2a,
+    haloOpacity: 0.35,
+    spotRadius: 0.09,            // m, the glowing sphere at the hit point
+    spotColor: 0xffe2b8,
+    lightColor: 0xff9a5a,
+    light: 2.5,                  // candela of the hit point's light, plus up to `flicker` more each frame (tune by eye)
+    flicker: 1.5,                // candela
+    lightRange: 3,               // m
+    lightBack: 0.15,             // m the light sits off the hit point, toward the muzzle
+    sparks: 40,                  // spark points alive at once
+    sparkSize: 0.04,             // m
+    sparkLife: [0.4, 0.9],       // s a spark flies, least and most
+    sparkBack: 1.2,              // m/s, most speed a spark leaves the face with, back toward the muzzle
+    sparkSpread: 1.6,            // m/s, most sideways speed either way
+    sparkUp: 1.8,                // m/s, most upward speed
+    sparkHeat: 0.3,              // share of a spark's colour that is hot orange rather than the cut material's colour
+    muzzle: [0.26, -0.21, -0.77], // m in camera space (right, up, back): the muzzle when the owner sets none
   },
 } as const;
