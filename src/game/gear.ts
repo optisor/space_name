@@ -41,9 +41,22 @@ export class Gear {
   /** Mass on you: lasers in slots, the loaded pack, spare packs and carried charges. */
   carriedKg(): number {
     const t = T.gear;
-    const lasers = this.slots.filter((s) => s === 'laser').length;
+    let lasers = 0;
+    for (const s of this.slots) if (s === 'laser') lasers++;
     const packs = this.carriedPacks.length + (this.loaded !== null ? 1 : 0);
     return lasers * t.laserKg + packs * t.packKg + this.carriedCharges * t.chargeKg;
+  }
+
+  /** The loaded pack's charge, 0 to 1; 0 when none is loaded. */
+  loadedCharge(): number {
+    return this.pack(this.loaded)?.charge ?? 0;
+  }
+
+  /** Whether swap() would load a spare: a carried pack holds more charge than the loaded one. */
+  canSwap(): boolean {
+    const cur = this.pack(this.loaded)?.charge ?? -1;
+    for (const id of this.carriedPacks) if ((this.pack(id)?.charge ?? -1) > cur) return true;
+    return false;
   }
 
   /** Firing for dt seconds at a tool tier; false when the loaded pack is already empty (or none is loaded). */

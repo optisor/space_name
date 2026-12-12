@@ -254,6 +254,17 @@ describe('mule', () => {
     }
   });
 
+  it('reports the rise from its back edge to its front edge for drawing it tilted', () => {
+    const a = new Mule(0, 0, 0);
+    run(a, slope(30), 10, far);
+    expect(a.rise(slope(30))).toBeCloseTo(G.muleLength * Math.tan((30 * Math.PI) / 180), 1);
+    const b = new Mule(0, 0, 0);
+    run(b, floor, 1, far);
+    expect(b.rise(floor)).toBeCloseTo(0, 3);
+    // Unknown ground ahead counts as level, not as a cliff.
+    expect(b.rise((x, y) => (x > b.x ? NaN : floor(x, y, 0)))).toBeCloseTo(0, 3);
+  });
+
   it('is near a point within reach', () => {
     const m = new Mule(0, 0, 0);
     expect(m.near({ x: 3, y: 0, z: 4 }, 5)).toBe(true);

@@ -1,0 +1,113 @@
+import * as THREE from 'three';
+import { TUNING as T } from '../data/tuning';
+
+const G = T.gear;
+
+/** The load drawn in the bed: how many block shapes show, the last one's scale, and the stack each shape takes its colour from. */
+export interface LoadBoxes {
+  count: number;
+  /** Scale of the last shape shown, (0, 1]: the tonnage between whole shapes. */
+  last: number;
+  /** For each shown shape, the index of the stack it is coloured by. */
+  stack: number[];
+}
+
+/**
+ * Splits a load over `boxes` block shapes, each a share of the limit: as many as the tonnage fills (the last one
+ * scaled to its part), coloured by the stacks in proportion to their mass, heaviest share first in stack order.
+ */
+export function loadBoxes(kgs: readonly number[], limitKg: number, boxes: number, out: LoadBoxes = { count: 0, last: 1, stack: [] }): LoadBoxes {
+  let total = 0;
+  for (const k of kgs) total += k;
+  const fill = Math.max(0, Math.min(1, total / limitKg)) * boxes;
+  out.count = total > 0 ? Math.max(1, Math.ceil(fill - 1e-9)) : 0;
+  out.last = out.count ? Math.max(0.35, Math.min(1, fill - (out.count - 1))) : 1;
+  out.stack.length = out.count;
+  let i = 0, upTo = kgs[0] ?? 0;
+  for (let b = 0; b < out.count; b++) {
+    const at = ((b + 0.5) / out.count) * total;
+    while (at > upTo && i < kgs.length - 1) upTo += kgs[++i];
+    out.stack[b] = i;
+  }
+  return out;
+}
+
+/** The drawn mule: its root (placed by the owner) and a call that shows a load in the bed. */
+export interface MuleModel {
+  root: THREE.Group;
+  /** Shows the load: one colour (0xRRGGBB) and mass per stack, against the mule's limit. */
+  setLoad(colours: readonly number[], kgs: readonly number[], limitKg: number): void;
+}
+
+/**
+ * A low-poly tracked carrier (gear design, 5): two tracks with road wheels, a chassis, an open bed and a sensor head
+ * at the front, about 2 m long and 1.4 m wide. The origin is the footprint's centre on the ground; forward is −z, as
+ * the player's yaw, so the owner sets rotation.y to the mule's heading.
+ */
+export function buildMule(): MuleModel {
+  const root = new THREE.Group();
+  root.rotation.order = 'YXZ';
+  const L = G.muleLength, W = G.muleWidth;
+  const body = new THREE.MeshStandardMaterial({ color: 0xd6a23a, roughness: 0.7, metalness: 0.15, flatShading: true });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2f3238, roughness: 0.85, metalness: 0.1, flatShading: true });
+  const grey = new THREE.MeshStandardMaterial({ color: 0x8a8e96, roughness: 0.7, metalness: 0.2, flatShading: true });
+  const lit = new THREE.MeshBasicMaterial({ color: 0x9fe6ff });
+  const box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    b.position.set(x, y, z);
+    root.add(b);
+    return b;
+  };
+
+  // Tracks: a long dark block each side with four road wheels on its outer face.
+  const trackW = 0.34, trackH = 0.42, side = W / 2 - trackW / 2;
+  for (const s of [-1, 1]) {
+    box(trackW, trackH, L, dark, s * side, trackH / 2, 0);
+    for (let k = 0; k < 4; k++) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 8), grey);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(s * (W / 2 + 0.01), 0.19, -L / 2 + 0.3 + (k * (L - 0.6)) / 3);
+      root.add(wheel);
+    }
+  }
+  // Chassis between the tracks, the bed's floor and its four low walls (open on top).
+  const floorY = 0.62, wallH = 0.32, bedL = L - 0.5, bedW = W - 0.1, bedZ = 0.2, t = 0.06;
+  box(W - 2 * trackW + 0.02, 0.3, L - 0.2, grey, 0, 0.35, 0);
+  box(bedW, t, bedL, body, 0, floorY, bedZ);
+  box(bedW, wallH, t, body, 0, floorY + wallH / 2, bedZ + bedL / 2);
+  box(bedW, wallH, t, body, 0, floorY + wallH / 2, bedZ - bedL / 2);
+  box(t, wallH, bedL, body, -bedW / 2, floorY + wallH / 2, bedZ);
+  box(t, wallH, bedL, body, bedW / 2, floorY + wallH / 2, bedZ);
+  // Sensor head at the front with a lit eye.
+  box(0.7, 0.32, 0.36, body, 0, floorY + 0.2, -L / 2 + 0.2);
+  box(0.4, 0.08, 0.02, lit, 0, floorY + 0.24, -L / 2 + 0.01);
+
+  // The load: block shapes in a 3 × 2 grid per layer, layers stacked; each its own material for its colour.
+  const across = 3, along = 2, size = 0.36;
+  const geo = new THREE.BoxGeometry(size, size, size);
+  const shapes: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>[] = [];
+  for (let i = 0; i < G.muleBoxes; i++) {
+    const layer = Math.floor(i / (across * along)), j = i % (across * along);
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }));
+    m.position.set(((j % across) - (across - 1) / 2) * (size + 0.04), floorY + t / 2 + size / 2 + layer * size, bedZ + (Math.floor(j / across) - (along - 1) / 2) * (size + 0.1));
+    m.visible = false;
+    root.add(m);
+    shapes.push(m);
+  }
+  const split: LoadBoxes = { count: 0, last: 1, stack: [] };
+
+  return {
+    root,
+    setLoad(colours, kgs, limitKg) {
+      loadBoxes(kgs, limitKg, shapes.length, split);
+      shapes.forEach((m, i) => {
+        m.visible = i < split.count;
+        if (!m.visible) return;
+        m.material.color.setHex(colours[split.stack[i]] ?? 0x888888);
+        const s = i === split.count - 1 ? split.last : 1;
+        m.scale.set(s, s, s);
+        m.position.y = floorY + t / 2 + (size * s) / 2 + Math.floor(i / (across * along)) * size;
+      });
+    },
+  };
+}

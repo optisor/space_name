@@ -299,6 +299,19 @@ export class Mule {
     this.nextFlip = G.muleFlip;
   }
 
+  /**
+   * For drawing it tilted: the ground's rise, m, from the middle of the footprint's back edge to the middle of its front
+   * edge, searched from muleStep above the body down to what its steepest slope and a step span; an edge with no ground
+   * there (or in rock) counts as level with the body.
+   */
+  rise(s: Solidity): number {
+    const fx = -Math.sin(this.heading), fz = -Math.cos(this.heading), down = G.muleLength * MAX_SLOPE + G.muleStep;
+    const f = surface(s, this.x + fx * HALF_L, this.z + fz * HALF_L, this.y, down);
+    const b = surface(s, this.x - fx * HALF_L, this.z - fz * HALF_L, this.y, down);
+    const at = (h: number) => (Number.isFinite(h) ? Math.min(h, this.y) : this.y);
+    return at(f) - at(b);
+  }
+
   toggle(): MuleMode {
     this.mode = this.mode === 'follow' ? 'stay' : 'follow';
     return this.mode;

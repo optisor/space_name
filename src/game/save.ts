@@ -35,8 +35,6 @@ export interface PlayerRecord {
 }
 
 const CORRUPT = 'Player record is corrupt';
-/** A converted record's mule starts this far (m, along x) from the lander's spawn point. */
-const MULE_OFFSET = 3;
 
 /** JSON in UTF-8. */
 export function encodePlayer(r: PlayerRecord): Uint8Array {
@@ -75,7 +73,7 @@ function oldCargo(j: unknown): Cargo {
 
 /**
  * Converts a record from before gear: the backpack and hold items all go into the new hold, body packs become cargo,
- * the gear is the starting kit and the mule starts MULE_OFFSET beside the lander's spawn point (the saved position when
+ * the gear is the starting kit and the mule starts muleStart beside the lander's spawn point (the saved position when
  * the planet's landers are not known).
  */
 function convert(o: Record<string, unknown>, landers: readonly Vec3[] | undefined, pos: Vec3): Omit<PlayerRecord, 'v' | 'pad' | 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'shoulder' | 'aboard' | 'jet' | 'oxygen' | 'tool' | 'tier' | 'chargeSize'> {
@@ -90,7 +88,7 @@ function convert(o: Record<string, unknown>, landers: readonly Vec3[] | undefine
   for (const s of all.stacks) hold.stacks.push({ ...s, keep: false } as Stack);
   const at = landers?.[pad] ? new Lander(landers[pad]).spawnPoint() : pos;
   return {
-    gear: Gear.start(), pack: new Cargo(Infinity), hold, mule: new Mule(at.x + MULE_OFFSET, at.y, at.z),
+    gear: Gear.start(), pack: new Cargo(Infinity), hold, mule: new Mule(at.x + T.gear.muleStart, at.y, at.z),
     crew: Crew.fromJSON({ left: crew.left, bodies }),
   };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
+import { loadEffect } from '../../src/game/load';
 import { Player, type MoveInput } from '../../src/game/player';
 
 const O = T.onFoot;
@@ -229,5 +230,33 @@ describe('player', () => {
         }
         expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.002);
       }
+  });
+  it('walks slower and jumps lower under a load, and cannot jump or use the jetpack over the limit', () => {
+    const g = 1.6, limit = T.gear.suitLoadN / g;
+    const walked = (kg: number) => {
+      const p = new Player(0, 0, 0);
+      const load = loadEffect(kg, g);
+      for (let t = 0; t < 1; t += 1 / 60) p.step(1 / 60, east, env(g), floor, load);
+      return p.x;
+    };
+    const free = walked(0), atLimit = walked(limit), over = walked(limit * 1.2);
+    expect(walked(limit * 0.5)).toBeCloseTo(free, 5);
+    expect(atLimit / free).toBeCloseTo(T.gear.loadAtLimit, 1);
+    expect(over / free).toBeCloseTo(T.gear.overLimitWalk, 1);
+
+    const jump = (kg: number) => {
+      const p = new Player(0, 0, 0), load = loadEffect(kg, g);
+      for (let t = 0; t < 0.2; t += 1 / 60) p.step(1 / 60, idle, env(g), floor, load);
+      let top = p.y;
+      for (let t = 0; t < 5; t += 1 / 60) {
+        p.step(1 / 60, { ...idle, jump: t < 3 }, env(g), floor, load); // held: a jump, then the jetpack
+        top = Math.max(top, p.y);
+      }
+      return { top, jet: p.jet };
+    };
+    const light = jump(0), heavy = jump(limit), tooHeavy = jump(limit * 1.2);
+    expect(heavy.top).toBeLessThan(light.top);
+    expect(tooHeavy.top).toBeCloseTo(0, 2);
+    expect(tooHeavy.jet).toBe(O.jetSeconds);
   });
 });

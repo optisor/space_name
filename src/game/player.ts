@@ -1,5 +1,6 @@
 import { TUNING as T } from '../data/tuning';
 import type { BlockPos } from '../voxel/tools';
+import type { LoadEffect } from './load';
 
 export type Solidity = (x: number, y: number, z: number) => number;
 
@@ -23,6 +24,8 @@ export interface MoveEnv {
 }
 
 const O = T.onFoot;
+/** Carrying nothing that slows you. */
+export const NO_LOAD: Readonly<LoadEffect> = { move: 1, jump: 1, jet: 1, canJump: true, canJet: true, over: false };
 /**
  * Heights above the feet sampled for the body, and the ring of points round the axis. The lowest sits 0.12 m up: the
  * feet rest where the inner ring clears the ground, so on a slope the outer ring is that much higher, and a lower
@@ -91,12 +94,13 @@ export class Player {
     return false;
   }
 
-  step(dt: number, input: MoveInput, env: MoveEnv, s: Solidity): void {
+  /** One step of `dt` seconds; `load` scales walking, running, jumping and the jetpack (gear design, 4). */
+  step(dt: number, input: MoveInput, env: MoveEnv, s: Solidity, load: Readonly<LoadEffect> = NO_LOAD): void {
     // Horizontal velocity follows the keys: fully on the ground, airControl in the air.
     const fx = -Math.sin(input.yaw), fz = -Math.cos(input.yaw), rx = Math.cos(input.yaw), rz = -Math.sin(input.yaw);
     let wx = fx * input.forward + rx * input.strafe, wz = fz * input.forward + rz * input.strafe;
     const len = Math.hypot(wx, wz);
-    const speed = input.run ? O.run : O.walk;
+    const speed = (input.run ? O.run : O.walk) * load.move;
     if (len > 1e-9) {
       wx = (wx / len) * speed;
       wz = (wz / len) * speed;
@@ -112,17 +116,17 @@ export class Player {
     // Jump on a fresh press on the ground; the jetpack while Space is held in the air once armed.
     const pressed = input.jump && !this.jumpHeld;
     this.jumpHeld = input.jump;
-    if (pressed && this.onGround) {
-      this.vy = O.jumpSpeed;
+    if (pressed && this.onGround && load.canJump) {
+      this.vy = O.jumpSpeed * load.jump;
       this.onGround = false;
       this.jetArmed = false;
     } else if (pressed && !this.onGround) this.jetArmed = true;
     this.heldAir = input.jump && !this.onGround ? this.heldAir + dt : 0;
     if (!this.onGround && input.jump && (this.vy <= 0 || this.heldAir >= O.jetHold)) this.jetArmed = true;
     this.vy -= env.gravity * dt;
-    if (input.jump && !this.onGround && this.jetArmed && !this.jetLocked && this.jet > 0) {
+    if (input.jump && !this.onGround && this.jetArmed && !this.jetLocked && this.jet > 0 && load.canJet) {
       const burn = Math.min(dt, this.jet);
-      this.vy += (env.gravity + O.jetExtra) * burn;
+      this.vy += (env.gravity + O.jetExtra) * load.jet * burn;
       this.jet -= burn;
       if (this.jet <= 1e-9) {
         this.jet = 0;

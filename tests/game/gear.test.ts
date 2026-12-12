@@ -143,6 +143,21 @@ describe('gear', () => {
     expect(h.carriedKg()).toBe(g.carriedKg());
   });
 
+  it('canSwap and loadedCharge say what a swap would do', () => {
+    const g = Gear.start();
+    const spare = g.carriedPacks[0];
+    g.packs.find((p) => p.id === g.loaded)!.charge = 0.4;
+    expect(g.loadedCharge()).toBeCloseTo(0.4, 9);
+    g.packs.find((p) => p.id === spare)!.charge = 0.3;
+    expect(g.canSwap()).toBe(false);
+    g.packs.find((p) => p.id === spare)!.charge = 0.9;
+    expect(g.canSwap()).toBe(true);
+    expect(g.swap()).toBe(spare);
+    expect(g.loadedCharge()).toBeCloseTo(0.9, 9);
+    g.loaded = null;
+    expect(g.loadedCharge()).toBe(0);
+  });
+
   it('swap never brings in a pack emptier than the loaded one', () => {
     const g = Gear.start();
     const spare = g.carriedPacks[0];

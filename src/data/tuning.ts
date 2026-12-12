@@ -224,6 +224,9 @@ export const TUNING = {
     muleKeep: 135,           // degrees from the direct heading a steering heading is kept within
     muleUnstickMax: 3,       // m a buried mule is moved up at most
     muleUnload: 10,          // m from the lander for boarding to unload it
+    muleStart: 3,            // m along x from the lander's spawn point where a new mule starts
+    muleBoxes: 12,           // block shapes in the drawn mule's bed at a full load
+    packLines: 6,            // backpack stacks listed on the HUD before "and n more"
     holdKg: 40000,
     toolSlots: 4,
     start: { lasers: 1, packs: 3, charges: 10, carriedPacks: 1, carriedCharges: 5 },
