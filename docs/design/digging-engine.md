@@ -1,7 +1,7 @@
 # Digging engine: Design
 
 Date: 2026-12-11
-Status: approved in brainstorming, for review
+Status: superseded on 2026-12-12 by [block-digging.md](block-digging.md); kept for the parts block digging reuses
 
 This is the first of three parts of milestone 1 ([space-mining-game.md](space-mining-game.md) section 5). The parts are built in this order:
 
