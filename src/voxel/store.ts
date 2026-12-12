@@ -1,4 +1,5 @@
 import { BlockGrids, decodeChunk, encodeChunk, parseChunkKey } from './blocks';
+import { Stock } from './stock';
 
 /** A tiny async key-value store: IndexedDB in the browser, memory in tests. */
 export interface KvBackend {
@@ -116,12 +117,19 @@ export interface LoadedDigs {
 /** The key's format marker: block-state grids. Keys without it hold smooth-carving digs. */
 const FORMAT = 'blocks';
 
-/** Block grids per planet, keyed by planet id, generator version, format marker and chunk. */
+/**
+ * Block grids per planet, keyed by planet id, generator version, format marker and chunk, and each planet's stock,
+ * keyed by planet id alone (no "/", so it never shows among the planet's chunks).
+ */
 export class DigStore {
   constructor(private readonly kv: KvBackend) {}
 
   static key(planetId: string, version: number, chunk: string): string {
     return `${planetId}/${version}/${FORMAT}/${chunk}`;
+  }
+
+  static stockKey(planetId: string): string {
+    return `${planetId}#stock`;
   }
 
   /** A key of this planet that is current: this generator version and the block format. */
@@ -170,5 +178,20 @@ export class DigStore {
       n++;
     }
     return n;
+  }
+
+  /** The planet's stock; empty when none was saved or it does not decode. */
+  async loadStock(planetId: string): Promise<Stock> {
+    const bytes = await this.kv.get(DigStore.stockKey(planetId));
+    if (!bytes) return new Stock();
+    try {
+      return Stock.decode(bytes);
+    } catch {
+      return new Stock();
+    }
+  }
+
+  async saveStock(planetId: string, stock: Stock): Promise<void> {
+    await this.kv.put(DigStore.stockKey(planetId), stock.encode());
   }
 }

@@ -1,0 +1,109 @@
+import { TUNING as T } from '../data/tuning';
+import { oreSlot } from '../geology/materials';
+import type { Vec3 } from './solidity';
+import type { BrokenBlock } from './tools';
+
+/** An item a broken block dropped (block-digging design, section 6). Drops are not saved. */
+export interface Drop {
+  id: number;
+  /** A block of its material, or an ore lump carrying tonnes of its commodity. */
+  kind: 'block' | 'ore';
+  material: number;
+  /** Ore slot (1 to 15) of an ore lump; 0 for a block. */
+  slot: number;
+  tonnes: number;
+  x: number;
+  y: number;
+  z: number;
+  vy: number;
+  /** Seconds since it dropped. */
+  age: number;
+  resting: boolean;
+  /** Its turn about the vertical, radians. */
+  spin: number;
+  /** Seconds since it started flying to the camera; −1 while it lies. */
+  flight: number;
+  from: Vec3;
+}
+
+/** What a pickup adds to the stock. */
+export interface Pickup {
+  kind: 'block' | 'ore';
+  material: number;
+  slot: number;
+  tonnes: number;
+}
+
+/**
+ * The drops lying in the world: they pop out of their block, fall under the planet's gravity, rest on the first solid
+ * surface, turn slowly, vanish after dropLife, and fly to the camera over pickupTime once it comes within pickupRadius.
+ */
+export class Drops {
+  readonly items: Drop[] = [];
+  private next = 1;
+
+  constructor(private readonly solidity: (x: number, y: number, z: number) => number, private readonly gravity: number) {}
+
+  /** A block item for every broken block that keeps its drops, and an ore lump for one that held ore. */
+  spawn(b: BrokenBlock): void {
+    if (!b.drops) return;
+    const make = (kind: Drop['kind'], dx: number, slot: number, tonnes: number) => {
+      const x = b.x + 0.5 + dx, y = b.y + 0.5, z = b.z + 0.5;
+      this.items.push({
+        id: this.next++, kind, material: b.material, slot, tonnes, x, y, z, vy: T.blockDig.dropPop, age: 0, resting: false,
+        spin: (b.x * 0.7 + b.z * 1.3) % (2 * Math.PI), flight: -1, from: { x, y, z },
+      });
+    };
+    make('block', 0, 0, 0);
+    const slot = oreSlot(b.ore);
+    if (b.tonnes > 0 && slot > 0) make('ore', 0.25, slot, b.tonnes);
+  }
+
+  /** Moves every drop on by dt seconds; returns the drops that reached the camera this step. */
+  step(dt: number, eye: Vec3): Pickup[] {
+    const b = T.blockDig, half = b.dropSize / 2, got: Pickup[] = [];
+    // Unknown solidity (NaN: tiles not loaded) counts as ground, so nothing falls through unloaded rock.
+    const ground = (x: number, y: number, z: number) => !(this.solidity(x, y, z) <= 0);
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const d = this.items[i];
+      d.age += dt;
+      if (d.age >= b.dropLife) {
+        this.items.splice(i, 1);
+        continue;
+      }
+      d.spin += b.dropSpin * dt;
+      if (d.flight < 0 && Math.hypot(d.x - eye.x, d.y - eye.y, d.z - eye.z) <= b.pickupRadius) {
+        d.flight = 0;
+        d.from = { x: d.x, y: d.y, z: d.z };
+      }
+      if (d.flight >= 0) {
+        d.flight += dt;
+        const t = Math.min(1, d.flight / b.pickupTime);
+        d.x = d.from.x + (eye.x - d.from.x) * t;
+        d.y = d.from.y + (eye.y - d.from.y) * t;
+        d.z = d.from.z + (eye.z - d.from.z) * t;
+        if (t >= 1) {
+          this.items.splice(i, 1);
+          got.push({ kind: d.kind, material: d.material, slot: d.slot, tonnes: d.tonnes });
+        }
+        continue;
+      }
+      if (d.resting) {
+        // Ground broken away under a resting drop lets it fall again.
+        if (!ground(d.x, d.y - half - 0.02, d.z)) d.resting = false;
+        else continue;
+      }
+      d.vy -= this.gravity * dt;
+      const y = d.y + d.vy * dt;
+      if (d.vy < 0 && ground(d.x, y - half, d.z)) {
+        // Rest on the surface: climb back out of the ground in small steps.
+        let top = y;
+        for (let k = 0; k < 40 && ground(d.x, top - half, d.z); k++) top += 0.025;
+        d.y = top;
+        d.vy = 0;
+        d.resting = true;
+      } else d.y = y;
+    }
+    return got;
+  }
+}

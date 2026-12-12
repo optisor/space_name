@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GRANITE } from '../../src/geology/materials';
 import { BROKEN, BlockGrids, placedState } from '../../src/voxel/blocks';
+import { Stock } from '../../src/voxel/stock';
 import { DigStore, MemoryKv, openIdbKv } from '../../src/voxel/store';
 import { firstDiff } from '../helpers';
 
@@ -53,6 +54,34 @@ describe('dig store', () => {
     const back = await store.load('giant-2', 7);
     expect(back.corrupt).toEqual([DigStore.key('giant-2', 7, '5,5,5')]);
     expect(back.grids.size).toBe(2);
+  });
+
+  it('keeps the stock under the planet id, apart from its chunks', async () => {
+    const kv = new MemoryKv(), store = new DigStore(kv), b = dug();
+    await store.save('moon-1', 7, b, b.keys());
+    expect((await store.loadStock('moon-1')).materials()).toEqual([]);
+    const s = new Stock();
+    s.addBlocks(GRANITE, 4);
+    s.ore[1] = 2.5;
+    await store.saveStock('moon-1', s);
+    const back = await store.loadStock('moon-1');
+    expect(back.count(GRANITE)).toBe(4);
+    expect(back.ore[1]).toBe(2.5);
+    expect((await store.load('moon-1', 7)).stale).toBe(0);
+    await kv.put(DigStore.stockKey('moon-1'), new Uint8Array([1, 2, 3]));
+    expect((await store.loadStock('moon-1')).materials()).toEqual([]);
+  });
+
+  it('keeps the stock and current block grids when stale digs are cleared', async () => {
+    const kv = new MemoryKv(), store = new DigStore(kv), b = dug(), s = new Stock();
+    s.addBlocks(GRANITE, 2);
+    await store.saveStock('rock-4', s);
+    await store.save('rock-4', 7, b, b.keys());
+    await kv.put('rock-4/7/0,1,1', new Uint8Array([1, 0, 0, 0, 0]));
+    expect(await store.clearStale('rock-4', 7)).toBe(1);
+    expect(await kv.get('rock-4/7/0,1,1')).toBeUndefined();
+    expect((await store.loadStock('rock-4')).count(GRANITE)).toBe(2);
+    expect((await store.load('rock-4', 7)).grids.size).toBe(2);
   });
 
   it('has no IndexedDB backend where the browser has none', async () => {
