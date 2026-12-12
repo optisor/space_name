@@ -33,7 +33,7 @@ export interface ChunkData {
   weights1: Float32Array;
   /** Linear RGB of the rock under regolith, then how strongly it tints the regolith, per vertex. */
   under: Float32Array;
-  /** fresh, cave, mark, 0 per vertex: always zero on height-grid tiles (undug natural ground). */
+  /** block face, cave, 0, 0 per vertex: always zero on height-grid tiles (untouched natural ground). */
   cut: Float32Array;
   /** Ore glint colour and density per vertex: always zero on height-grid tiles. */
   glint: Float32Array;

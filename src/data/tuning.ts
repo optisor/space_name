@@ -132,12 +132,11 @@ export const TUNING = {
     cameraRadius: 0.4,                      // m, a placed block may not overlap this sphere round the camera
   },
   carvedLook: {
-    freshBright: 1.25,   // cut rock brightness over its true colour (tune by eye)
-    freshMax: 0.8,       // linear brightest channel a fresh-cut colour may reach, so pale rock does not clip to white
-    markStrength: 1,     // relief of the tool marks on cut rock (tune by eye)
     glintScale: 9,       // ore glint candidate points per metre: one speck may sit in each cell of this grid
     glintSize: 0.008,    // m: radius of an ore glint speck (about 1.5 cm across, 2 to 3 pixels at 5 m)
     glintDensity: 0.4,   // share of grid cells that hold a speck at the richest grade; it falls in proportion to grade
+    edgeWidth: 0.03,     // m, width of the darkened line along each block edge on cut and placed faces (tune by eye)
+    edgeDark: 0.35,      // how much that line darkens the face, 0 to 1 (tune by eye)
     caveLamp: 3,         // intensity of the camera lamp in open space underground, where walls are close and opaque (tune by eye)
     caveLampDecay: 2,    // its fall-off with distance (tune by eye)
     caveAmbient: 0.25,   // sky-light intensity in open space underground (tune by eye)

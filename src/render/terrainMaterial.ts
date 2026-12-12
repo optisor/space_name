@@ -3,7 +3,7 @@ import { TUNING as T } from '../data/tuning';
 import type { PlanetTypeId } from '../data/planetTypes';
 import { MAX_SLOTS } from './chunkGeometry';
 import { srgbToLinear } from './colour';
-import { MATERIAL_LOOKS, lookOf, type WorldLook } from './presets';
+import { lookOf, type WorldLook } from './presets';
 import {
   CURVE, FRAGMENT_COLOUR, FRAGMENT_EMISSIVE, FRAGMENT_HEAD, FRAGMENT_METALNESS, FRAGMENT_NORMAL, FRAGMENT_ROUGHNESS, HOLE_DISCARD,
   HOLE_READY, HOLE_TEST, PROJECT_CURVED, VERTEX_BODY, VERTEX_HEAD,
@@ -16,16 +16,16 @@ export interface WorldUniforms {
   uCurve: { value: number };
   /** Main camera position; the viewer updates it every frame. */
   uEye: { value: THREE.Vector3 };
-  /** Extra brightness of fresh-cut rock; 1, as freshBright and freshMax are applied to each material's true colour. */
-  uFresh: { value: number };
-  /** Relief of the tool marks. */
-  uMark: { value: number };
   /** Ore glint specks per metre. */
   uGlintScale: { value: number };
   /** Radius of a glint speck, metres. */
   uGlintSize: { value: number };
   /** Share of glint cells lit at the richest grade. */
   uGlintDensity: { value: number };
+  /** Block edge darkening on cut and placed faces: line width in metres, and how much it darkens. */
+  uEdge: { value: THREE.Vector2 };
+  /** The block being broken: its low corner, and its crack stage (0 for none, else 1 to TUNING.blockDig.crackStages). */
+  uCrack: { value: THREE.Vector4 };
 }
 
 export function createWorldUniforms(look: WorldLook): WorldUniforms {
@@ -35,11 +35,11 @@ export function createWorldUniforms(look: WorldLook): WorldUniforms {
     uWind: { value: new THREE.Vector2(...look.wind).normalize() },
     uCurve: { value: look.atmosphere.curveRadius },
     uEye: { value: new THREE.Vector3() },
-    uFresh: { value: 1 },
-    uMark: { value: T.carvedLook.markStrength },
     uGlintScale: { value: T.carvedLook.glintScale },
     uGlintSize: { value: T.carvedLook.glintSize },
     uGlintDensity: { value: T.carvedLook.glintDensity },
+    uEdge: { value: new THREE.Vector2(T.carvedLook.edgeWidth, T.carvedLook.edgeDark) },
+    uCrack: { value: new THREE.Vector4(0, 0, 0, 0) },
   };
 }
 
@@ -159,17 +159,11 @@ export function createTerrainMaterial(
 ): THREE.MeshStandardMaterial {
   const slot = (i: number) => slots[i] ?? slots[0];
   const col = Array.from({ length: MAX_SLOTS }, (_, i) => new THREE.Vector3(...srgbToLinear(lookOf(slot(i), typeId).color)));
-  // Fresh-cut colours: the true colour brightened by freshBright, but with its brightest channel at most freshMax, so a
-  // pale rock never clips to flat white under the sun (scaling keeps the hue).
-  const trueCol = Array.from({ length: MAX_SLOTS }, (_, i) => {
-    const c = srgbToLinear((MATERIAL_LOOKS[slot(i)] ?? lookOf(slot(i), typeId)).color), top = Math.max(c[0], c[1], c[2], 1e-6);
-    return new THREE.Vector3(...c).multiplyScalar(Math.min(T.carvedLook.freshBright, T.carvedLook.freshMax / top));
-  });
   const pat = Array.from({ length: MAX_SLOTS }, (_, i) => lookOf(slot(i), typeId).pattern);
   const relief = Array.from({ length: MAX_SLOTS }, (_, i) => lookOf(slot(i), typeId).relief);
   const h = hole ?? emptyHole();
   const own = {
-    uSlotCol: { value: col }, uSlotTrue: { value: trueCol }, uSlotPat: { value: pat }, uSlotRelief: { value: relief },
+    uSlotCol: { value: col }, uSlotPat: { value: pat }, uSlotRelief: { value: relief },
     uHole: h.uHole, uHoleRect: h.uHoleRect, uHoleOn: { value: hole ? holeMode : 0 },
   };
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
@@ -178,6 +172,6 @@ export function createTerrainMaterial(
     mat.polygonOffsetFactor = mat.polygonOffsetUnits = T.voxel.tileDepthOffset;
   }
   mat.onBeforeCompile = (shader) => injectTerrain(shader as unknown as Shader, { ...world, ...own });
-  mat.customProgramCacheKey = () => 'terrain-look-4';
+  mat.customProgramCacheKey = () => 'terrain-look-5';
   return mat;
 }

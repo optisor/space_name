@@ -79,7 +79,7 @@ describe('carvable look', () => {
 
   it('keeps the compile discipline: shared noise, one Voronoi, unrolled slots', () => {
     expect(count(FRAGMENT_COLOUR, 'fbm(')).toBe(9);
-    expect(count(FRAGMENT_COLOUR, 'vn(')).toBe(8);
+    expect(count(FRAGMENT_COLOUR, 'vn(')).toBe(9);
     expect(count(FRAGMENT_COLOUR, 'vor(')).toBe(1);
     expect(count(FRAGMENT_COLOUR, 'tiny(')).toBe(1);
     expect(FRAGMENT_COLOUR).not.toMatch(/\bfor\s*\(/);
@@ -125,34 +125,33 @@ describe('carvable look', () => {
     expect(FRAGMENT_COLOUR).toMatch(/float dz = clamp\(.*, 0\.0, 0\.999\);/);
   });
 
-  it('blends tool marks by weight and roughens the fresh edge, so no category is interpolated as a number', () => {
-    expect(FRAGMENT_COLOUR).not.toMatch(/vCut\.z < /);
-    expect(FRAGMENT_COLOUR).toContain('float freshE = clamp(');
-    expect(FRAGMENT_COLOUR).not.toMatch(/uSlotTrue\[\d\]\*uFresh, vCut\.x\)/);
-    // Plane-free noise (no P-based fields) and a wandering outer limit; the bump blends by the smooth amount.
-    const fe = FRAGMENT_COLOUR.slice(FRAGMENT_COLOUR.indexOf('float freshE'), FRAGMENT_COLOUR.indexOf('float bare'));
-    expect(fe).not.toMatch(/\bH\b|nB|nA|\bP\b/);
-    expect(fe).toContain('smoothstep(0.0, 0.35, vCut.x + 0.3 * (dz - 0.5))');
-    expect(FRAGMENT_COLOUR).toContain('smoothstep(0.0, 1.0, vCut.x)');
+  it('has no fresh-cut tint or tool marks: block faces wear the look of their material', () => {
+    expect(FRAGMENT_COLOUR).not.toMatch(/freshE|uFresh|uMark|uSlotTrue|mkS|mkC/);
+    expect(FRAGMENT_HEAD).not.toMatch(/uSlotTrue|uFresh|uMark/);
+    expect(FRAGMENT_COLOUR).toContain('float bare = max(vCut.x, vCut.y);');
     expect(FRAGMENT_COLOUR).toContain('bumpH = (A1 - 0.5)*0.25');
   });
 
-  it('caps the brightest channel of every fresh-cut colour, keeping its hue', () => {
+  it('darkens block edges on cut and placed faces only, and draws cracks inside the block being broken', () => {
+    expect(FRAGMENT_HEAD).toContain('uniform vec2 uEdge; uniform vec4 uCrack;');
+    expect(FRAGMENT_COLOUR).toContain('vec3 fe = abs(fract(vWp + 0.5) - 0.5);');
+    expect(FRAGMENT_COLOUR).toContain('step(0.5, vCut.x)');
+    expect(FRAGMENT_COLOUR).toContain('vec3 cq = vWp - uCrack.xyz;');
+    // Cracks and edges add no Voronoi call: one per pixel stays the rule.
+    expect(FRAGMENT_COLOUR.split('vor(').length - 1).toBe(1);
     const world = createWorldUniforms(WORLD_LOOKS.storm);
-    expect(world.uFresh.value).toBe(1);
-    const m = createTerrainMaterial(world, [SALT, SAND, REGOLITH], 'storm');
-    const sh = shaderOf();
-    m.onBeforeCompile(sh as never, undefined as never);
-    for (const c of sh.uniforms.uSlotTrue.value as THREE.Vector3[]) expect(Math.max(c.x, c.y, c.z)).toBeLessThanOrEqual(T.carvedLook.freshMax + 1e-6);
+    expect(world.uEdge.value.x).toBe(T.carvedLook.edgeWidth);
+    expect(world.uEdge.value.y).toBe(T.carvedLook.edgeDark);
+    expect(world.uCrack.value.w).toBe(0);
   });
 
-  it('reads the cut and glint attributes and the true slot colours', () => {
+  it('reads the cut and glint attributes', () => {
     const sh = shaderOf();
     injectTerrain(sh, {});
     expect(sh.vertexShader).toContain('attribute vec4 aCut');
     expect(sh.vertexShader).toContain('attribute vec4 aGlint');
     expect(sh.vertexShader).toContain('vWn = normalize(mat3(modelMatrix) * objectNormal)');
-    expect(sh.fragmentShader).toContain('uniform vec3 uSlotTrue[8]');
+    expect(sh.fragmentShader).not.toContain('uSlotTrue');
     expect(sh.fragmentShader).toContain('discard');
     expect(sh.fragmentShader).toContain('roughnessFactor = mix(roughnessFactor');
     expect(sh.fragmentShader).toContain('totalEmissiveRadiance += vGlint.rgb');
@@ -164,9 +163,9 @@ describe('carvable look', () => {
     const grid = createTerrainMaterial(world, [REGOLITH], 'storm', hole);
     const carved = createTerrainMaterial(world, [REGOLITH], 'storm');
     const surface = createTerrainMaterial(world, [REGOLITH], 'storm', hole, -1);
-    expect(grid.customProgramCacheKey()).toBe('terrain-look-4');
-    expect(carved.customProgramCacheKey()).toBe('terrain-look-4');
-    expect(surface.customProgramCacheKey()).toBe('terrain-look-4');
+    expect(grid.customProgramCacheKey()).toBe('terrain-look-5');
+    expect(carved.customProgramCacheKey()).toBe('terrain-look-5');
+    expect(surface.customProgramCacheKey()).toBe('terrain-look-5');
     const sg = shaderOf(), sc = shaderOf(), ss = shaderOf();
     grid.onBeforeCompile(sg as never, undefined as never);
     carved.onBeforeCompile(sc as never, undefined as never);
@@ -182,8 +181,8 @@ describe('carvable look', () => {
     expect(hole.uHoleRect.value.w).toBeGreaterThan(0);
     expect(sg.uniforms.uHole).toBe(hole.uHole);
     expect(sc.uniforms.uHole).toBeDefined();
-    expect((sg.uniforms.uSlotTrue.value as THREE.Vector3[]).length).toBe(8);
-    expect(sg.uniforms.uFresh).toBe(world.uFresh);
+    expect((sg.uniforms.uSlotCol.value as THREE.Vector3[]).length).toBe(8);
+    expect(sg.uniforms.uCrack).toBe(world.uCrack);
     expect(hole.uHole.value.image.width).toBe(4);
   });
 
