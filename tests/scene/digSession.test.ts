@@ -46,4 +46,19 @@ describe('dig session', () => {
     expect(pack.count(7)).toBe(0);
     expect(s.solidAt(at.x + 0.5, at.y + 0.5, at.z + 0.5)).toBeGreaterThan(0);
   });
+
+  it('aims at a drop and takes it', () => {
+    const s = session();
+    const at = { x: 60, y: top(60, 60) + 1, z: 60 };
+    s.hit('laser', [at], Infinity, 5);
+    for (let t = 0; t < 4; t += 1 / 60) s.stepDrops(1 / 60, { x: 500, y: 500, z: 500 });
+    const d = s.drops.items.find((i) => i.kind === 'block')!;
+    const eye = { x: d.x, y: d.y + 3, z: d.z }, dir = { x: 0, y: -1, z: 0 };
+    expect(s.aimDrop(eye, dir, 7)?.id).toBe(d.id);
+    expect(s.aimDrop(eye, dir, 2)).toBeNull();
+    const rev = s.drops.revision;
+    expect(s.takeDrop(d.id)).toMatchObject({ kind: 'block' });
+    expect(s.drops.revision).toBe(rev + 1);
+    expect(s.aimDrop(eye, dir, 7)).toBeNull();
+  });
 });

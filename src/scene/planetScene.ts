@@ -20,7 +20,7 @@ import { voxelWorld, type BuiltMesh } from '../voxel/builder';
 import { ChunkStreamer } from '../voxel/chunks';
 import { VoxelClient } from '../voxel/client';
 import { chargeDamage, crackStage, health, tierDamage, type BlockDamage } from '../voxel/damage';
-import type { Pickup } from '../voxel/drops';
+import type { Drop, Pickup } from '../voxel/drops';
 import type { PlaceSource } from '../voxel/inventory';
 import { CHUNK as VOXEL_CHUNK, raycastSolid, type Vec3 } from '../voxel/solidity';
 import {
@@ -199,6 +199,10 @@ export class PlanetScene {
   private take: ((p: Pickup) => boolean) | null = null;
   private pickupRadius: number | undefined = undefined;
   private pickupPoint: Vec3 | null = null;
+  /** How far drops may be aimed at (setDropAim; null: not aimed), the one aimed this frame and its outline. */
+  private dropReach: number | null = null;
+  private dropHit: Drop | null = null;
+  private dropOutline: THREE.LineSegments | null = null;
   private chargeMark: THREE.Mesh | null = null;
   /**
    * The blast effect: a light pulse and a shock ring, kept in the scene for the whole visit (a light added or
@@ -466,6 +470,11 @@ export class PlanetScene {
     this.outline?.geometry.dispose();
     (this.outline?.material as THREE.Material | undefined)?.dispose();
     this.outline = null;
+    this.dropOutline?.geometry.dispose();
+    (this.dropOutline?.material as THREE.Material | undefined)?.dispose();
+    this.dropOutline = null;
+    this.dropHit = null;
+    this.dropReach = null;
     this.faceMark = null;
     this.chargeMark?.geometry.dispose();
     (this.chargeMark?.material as THREE.Material | undefined)?.dispose();
@@ -760,6 +769,26 @@ export class PlanetScene {
     this.pickupRadius = radius;
   }
 
+  /**
+   * Aim at drops: each frame the one the camera ray meets within `reach` (before the reach bonus) is found and outlined.
+   * Null: no drop is aimed and no outline drawn (the viewer's automatic pickup needs none).
+   */
+  setDropAim(reach: number | null): void {
+    this.dropReach = reach;
+  }
+
+  /** The drop aimed at this frame (setDropAim); null when none or aiming is off. */
+  aimedDrop(): Drop | null {
+    return this.dropHit;
+  }
+
+  /** Takes a drop out of the world and returns what it held; null when it is gone. Its colours redraw next frame. */
+  takeDrop(id: number): Pickup | null {
+    const got = this.dig?.takeDrop(id) ?? null;
+    if (got && this.dropHit?.id === id) this.dropHit = null;
+    return got;
+  }
+
   /** The point drops fly to (the camera by default; the game passes the player's chest). */
   setPickupPoint(p: Vec3 | null): void {
     this.pickupPoint = p;
@@ -875,6 +904,20 @@ export class PlanetScene {
     o.position.set(a.block.x + 0.5, a.block.y + 0.5, a.block.z + 0.5);
     f.position.set(a.block.x + 0.5 + a.normal.x * 0.501, a.block.y + 0.5 + a.normal.y * 0.501, a.block.z + 0.5 + a.normal.z * 0.501);
     f.lookAt(f.position.x + a.normal.x, f.position.y + a.normal.y, f.position.z + a.normal.z);
+  }
+
+  /** The drop under the crosshair and its outline, scaled like the drop and turning with it. */
+  private updateDropAim(): void {
+    const reach = this.dropReach, o = this.dropOutline;
+    this.dropHit = reach !== null && this.dig ? this.dig.aimDrop(this.camera.position, this.camera.getWorldDirection(this.aim), reach + this.reachBonus) : null;
+    if (!o) return;
+    const a = this.dropHit;
+    o.visible = !!a;
+    if (!a) return;
+    const s = a.kind === 'ore' ? 0.7 : 1;
+    o.position.set(a.x, a.y, a.z);
+    o.rotation.y = a.spin;
+    o.scale.set(s, s, s);
   }
 
   /** The hand laser damages the aimed block at its tier's rate while held; a block worn through breaks and reports. */
@@ -1079,8 +1122,11 @@ export class PlanetScene {
     this.dropMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), this.curved(new THREE.MeshLambertMaterial(), 'drop-curve'), T.blockDig.maxDrops);
     this.dropMesh.count = 0;
     this.dropMesh.frustumCulled = false;
+    const dropBox = new THREE.EdgesGeometry(new THREE.BoxGeometry(size * 1.15, size * 1.15, size * 1.15));
+    this.dropOutline = new THREE.LineSegments(dropBox, this.curved(new THREE.LineBasicMaterial({ color: 0xffe680 }), 'drop-outline-curve'));
+    this.dropOutline.visible = false;
     this.outline.visible = this.faceMark.visible = false;
-    this.scene.add(this.outline, this.faceMark, this.dropMesh, this.blastShock, this.blastLight, this.beam.group, this.beam.light);
+    this.scene.add(this.dropOutline, this.outline, this.faceMark, this.dropMesh, this.blastShock, this.blastLight, this.beam.group, this.beam.light);
   }
 
   /** For browser checks: the aimed block now, the ground height under the camera and the drops lying. */
@@ -1232,6 +1278,7 @@ export class PlanetScene {
       this.onDamage();
     }
     this.stepDrops(dt);
+    this.updateDropAim();
     this.lamp.position.copy(cam);
     this.world.uEye.value.copy(cam);
     const ahead = QUALITY[this.quality].shadowRange * 0.4;

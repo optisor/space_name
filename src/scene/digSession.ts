@@ -4,7 +4,7 @@ import { aimBlock, type AimHit } from '../voxel/aim';
 import { blockInfo, type BlockInfo } from '../voxel/blockInfo';
 import type { BlockGrids } from '../voxel/blocks';
 import type { BlockDamage } from '../voxel/damage';
-import { Drops, type Pickup } from '../voxel/drops';
+import { Drops, type Drop, type Pickup } from '../voxel/drops';
 import type { PlaceSource } from '../voxel/inventory';
 import { SolidityField, type Vec3 } from '../voxel/solidity';
 import { damageBlocks, placeBlock, type BlockPos, type DigReport, type PlaceResult, type ToolId } from '../voxel/tools';
@@ -49,6 +49,16 @@ export class DigSession {
 
   aim(origin: Vec3, dir: Vec3, reach: number = T.blockDig.reach): AimHit | null {
     return aimBlock(this.field, origin, dir, reach);
+  }
+
+  /** The drop the ray points at within reach, unless ground hides it. */
+  aimDrop(origin: Vec3, dir: Vec3, reach: number = T.blockDig.reach): Drop | null {
+    return this.drops.aimed(origin, dir, reach);
+  }
+
+  /** Takes the drop out of the world and returns what it held. */
+  takeDrop(id: number): Pickup | null {
+    return this.drops.take(id);
   }
 
   info(b: BlockPos): BlockInfo | null {

@@ -3,12 +3,13 @@ import { TUNING as T } from '../../src/data/tuning';
 import { GRANITE, SANDSTONE, packOre } from '../../src/geology/materials';
 import { Drops } from '../../src/voxel/drops';
 import type { Pickup } from '../../src/voxel/drops';
+import type { Vec3 } from '../../src/voxel/solidity';
 import type { BrokenBlock } from '../../src/voxel/tools';
 
 /** Flat ground: solid below y = 10, except a hole at x 20–21 that `open` can make. */
 function world() {
-  const w = { open: false };
-  const solidity = (x: number, y: number, _z: number) => (w.open && x >= 20 && x < 21 ? -1 : y < 10 ? 1 : -1);
+  const w = { open: false, wall: false };
+  const solidity = (x: number, y: number, _z: number) => (w.wall && x >= 15 && x < 16 ? 1 : w.open && x >= 20 && x < 21 ? -1 : y < 10 ? 1 : -1);
   return { w, solidity };
 }
 const far = { x: 500, y: 500, z: 500 };
@@ -169,5 +170,63 @@ describe('drops', () => {
     let asked = 0;
     for (let t = 0; t < 2; t += 1 / 60) d.step(1 / 60, eye, () => (asked++, true), 1.5);
     expect(asked).toBe(0);
+  });
+
+  describe('aiming and taking', () => {
+    const toward = (from: Vec3, to: Vec3) => {
+      const l = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+      return { x: (to.x - from.x) / l, y: (to.y - from.y) / l, z: (to.z - from.z) / l };
+    };
+    const eye = { x: 10.5, y: 12, z: 5.5 };
+    const lying = (xs: number[]) => {
+      const { w, solidity } = world(), d = new Drops(solidity, 3.8);
+      for (const x of xs) d.spawn(block({ x }));
+      run(d, 4);
+      return { w, d };
+    };
+
+    it('aims at the nearest drop on the ray, and at none off it', () => {
+      const { d } = lying([20, 24]);
+      const near = d.items.find((i) => i.x < 22)!, far2 = d.items.find((i) => i.x > 22)!;
+      expect(d.aimed(eye, toward(eye, near), 20)?.id).toBe(near.id);
+      // A drop farther along the same line of sight lies behind the first.
+      expect(d.aimed(eye, toward(eye, far2), 20)?.id).toBe(far2.id);
+      expect(d.aimed(eye, { x: 0, y: 1, z: 0 }, 20)).toBeNull();
+      expect(d.aimed(eye, { x: -1, y: 0, z: 0 }, 20)).toBeNull();
+    });
+
+    it('picks the nearer of two drops on one ray', () => {
+      const { d } = lying([20, 20]);
+      d.items[1].x += 3;
+      d.items[1].y = d.items[0].y;
+      d.items[1].z = d.items[0].z;
+      const dir = toward(eye, d.items[0]);
+      expect(d.aimed(eye, dir, 30)?.id).toBe(d.items[0].id);
+    });
+
+    it('does not aim at a drop behind a wall', () => {
+      const { w, d } = lying([20]);
+      const dir = toward(eye, d.items[0]);
+      expect(d.aimed(eye, dir, 20)).not.toBeNull();
+      w.wall = true;
+      expect(d.aimed(eye, dir, 20)).toBeNull();
+    });
+
+    it('does not aim beyond reach', () => {
+      const { d } = lying([20]);
+      const dir = toward(eye, d.items[0]);
+      expect(d.aimed(eye, dir, 5)).toBeNull();
+    });
+
+    it('takes exactly the one drop, and bumps the revision', () => {
+      const { d } = lying([20, 24]);
+      const [a, b] = d.items.map((i) => ({ id: i.id }));
+      const rev = d.revision;
+      const got = d.take(a.id);
+      expect(got).toMatchObject({ kind: 'block', material: GRANITE });
+      expect(d.items.map((i) => i.id)).toEqual([b.id]);
+      expect(d.revision).toBe(rev + 1);
+      expect(d.take(a.id)).toBeNull();
+    });
   });
 });
