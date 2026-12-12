@@ -99,8 +99,9 @@ hard for it. Cut faces and placed blocks show their material's rock look with a 
 and ore glints on exposed rock. Meshing runs in a background worker (falling back to the main thread if the worker
 fails).
 
-Blocks and the stock are saved per planet in the browser (IndexedDB), keyed by planet id, generator version and
-chunk. If the saved stock cannot be read, the viewer says so and does not save the stock for that planet that time.
+Blocks and the stock are saved per planet in the browser (IndexedDB): block grids keyed by planet id, generator
+version, the `blocks` format marker and chunk, the stock by planet id (`<planet>#stock`). If the saved stock
+cannot be read, the viewer says so and does not save the stock for that planet that time.
 Digs saved by an older generator version or by the earlier smooth carving are set aside, and the viewer offers to
 clear them. In the viewer, open a planet in 3D and pick a tool in the 3D bar: hold the mouse to break the outlined
 block, click to set a charge or start the borer, hold F to drive the vehicle, right-click to place the block chosen
