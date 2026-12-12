@@ -226,6 +226,7 @@ export const TUNING = {
     muleEscapeArc: 1,        // m between the spots round a ring (at least 8 a ring)
     muleEscapeSamples: 300,  // spots tried at most for one change of the ground
     muleEscapeBudget: 25,    // spots tried a frame, so the search spreads over frames (it holds its height meanwhile)
+    muleCallBudget: 1500,    // solidity calls a step at most; work left over carries to the next frame, holding still
     muleUnload: 10,          // m from the lander for boarding to unload it
     muleStart: 3,            // m along x from the lander's spawn point where a new mule starts
     muleBoxes: 12,           // block shapes in the drawn mule's bed at a full load
