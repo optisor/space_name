@@ -174,6 +174,14 @@ describe('block mesher', () => {
     expect(openEdges([onGround], inside(32, 64))).toEqual([]);
   });
 
+  it('draws the floor of a cave without holes where blocks are broken round a floor point the field puts just under zero', () => {
+    // Block (91, 31, 91)'s floor square has solid corner samples but a trilinear centre below zero: no rim crosses it.
+    const blocks = new BlockGrids();
+    for (let z = 89; z <= 93; z++) for (let y = 31; y <= 34; y++) for (let x = 89; x <= 93; x++) blocks.set(x, y, z, BROKEN);
+    const ms = [0, 1].flatMap((cy) => [2, 3].flatMap((cx) => [2, 3].map((cz) => build(cx, cy, cz, blocks)))).filter((m): m is MeshData => m !== null);
+    expect(openEdges(ms, (p) => p[0] > 86 && p[0] < 96 && p[2] > 86 && p[2] < 96 && p[1] > 28 && p[1] < 38)).toEqual([]);
+  });
+
   it('puts a placed block back into a broken row', () => {
     const blocks = fill(new BlockGrids(), 40, 44, 12, 12, 42, 42);
     blocks.set(42, 12, 42, placedState(BASALT));

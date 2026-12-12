@@ -1,6 +1,6 @@
 import { TUNING as T } from '../data/tuning';
 import { REGOLITH, oreGrade, oreSlot } from '../geology/materials';
-import { cubeHasGround, namingSample } from './blockInfo';
+import { namingSample } from './blockInfo';
 import { PLACED, STATE_MARGIN, UNTOUCHED, chunkKey, type BlockGrids } from './blocks';
 import { CHUNK, MARGIN, N, sampleIndex, type ChunkSamples } from './solidity';
 
@@ -410,12 +410,15 @@ function fieldAt(inp: MeshInput, x: number, y: number, z: number): number {
  * Splits a rim edge longer than TUNING.blockDig.faceStep into equal steps and moves each new point, within the face
  * plane and the face square, to where the natural solidity crosses zero (if it does within half a step), so the rim
  * follows the ground's curve between the mesh's own points. Both the smooth piece and the cut face use the points.
+ * Known limits: a point clamped onto the square's edge is not noted in LINES, and an edge lying in two face planes keeps
+ * the points of whichever face refined it first; neither opened a crack in the probes (every rim point is shared by id).
  */
 function refine(inp: MeshInput, f: FaceEdges, a: number, b: number): number[] {
   const key = edgeKey(a, b);
   const known = REFINED.get(key);
-  if (known) return a < b ? known : [...known].reverse();
-  const [p, q] = a < b ? [a, b] : [b, a];
+  if (known) return before(a, b) ? known : [...known].reverse();
+  const fwd = before(a, b);
+  const [p, q] = fwd ? [a, b] : [b, a];
   const step = T.blockDig.faceStep, len = Math.hypot(PX[q] - PX[p], PY[q] - PY[p], PZ[q] - PZ[p]);
   const out: number[] = [];
   const n = Math.ceil(len / step - 1e-9);
@@ -454,7 +457,7 @@ function refine(inp: MeshInput, f: FaceEdges, a: number, b: number): number[] {
     }
   }
   REFINED.set(key, out);
-  return a < b ? out : [...out].reverse();
+  return fwd ? out : [...out].reverse();
 }
 
 /** Twice the signed area of 2D triangle (a, b, c). */
@@ -921,7 +924,7 @@ function clipNear(inp: MeshInput, bx: number, by: number, bz: number): void {
       poly.push(a);
       const extra = REFINED.size ? REFINED.get(edgeKey(a, b)) : undefined;
       if (extra?.length) {
-        poly.push(...(a < b ? extra : [...extra].reverse()));
+        poly.push(...(before(a, b) ? extra : [...extra].reverse()));
         convex = false;
       }
     }
@@ -1113,9 +1116,28 @@ function emitFace(
     if (region === 'ground') for (let i = 0; i < edges.length; i += 2) [edges[i], edges[i + 1]] = [edges[i + 1], edges[i]];
   }
   const nat = inp.samples.natural;
+  // A square no rim crosses is all ground or all air, as the smooth surface has it: the lattice edge through the square's
+  // centre joins the samples of its two blocks. Equal signs give that sign; differing signs mean the surface crosses the
+  // edge, and the square lies on the side of the plane away from the surface's four points round the edge.
   const groundAtCentre = () => {
     const pi = sampleIndex(plus[0], plus[1], plus[2]), mi = sampleIndex(minus[0], minus[1], minus[2]);
-    return (nat[pi] + nat[mi]) / 2 > 0;
+    const sp = nat[pi] > 0, sm = nat[mi] > 0;
+    if (sp === sm) return sp;
+    const at = [plus[0] + MG, plus[1] + MG, plus[2] + MG];
+    let sum = 0, n = 0;
+    for (let q = 0; q < 4; q++) {
+      const c = [at[0], at[1], at[2]];
+      c[axis] = at[axis] - 1;
+      c[u] = at[u] - (q & 1);
+      c[v] = at[v] - ((q >> 1) & 1);
+      const id = VERT[(c[2] * M + c[1]) * M + c[0]];
+      if (id < 0) continue;
+      sum += coord(id, axis);
+      n++;
+    }
+    if (n === 0) return (nat[pi] + nat[mi]) / 2 > 0;
+    // The surface lies on the plus side of the plane: the plane's point is on the minus block's side, and the reverse.
+    return sum / n > k ? sm : sp;
   };
   const full = region === 'full' ? () => true : region === 'ground' ? groundAtCentre : () => !groundAtCentre();
   const tris = faceTriangles(edges, U, Vf, box, boundary, full);
