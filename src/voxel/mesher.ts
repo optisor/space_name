@@ -460,6 +460,20 @@ function refine(inp: MeshInput, f: FaceEdges, a: number, b: number): number[] {
   return fwd ? out : [...out].reverse();
 }
 
+/**
+ * Height (third coordinate) of the surface-nets quad round a lattice edge, at (cu, cv). The quad is split along d0 to d1
+ * exactly as lattice() splits it, e0 and e1 being its other two points; each point is [u, v, height].
+ */
+export function quadHeight(d0: number[], d1: number[], e0: number[], e1: number[], cu: number, cv: number): number {
+  const side = (d1[0] - d0[0]) * (cv - d0[1]) - (d1[1] - d0[1]) * (cu - d0[0]);
+  const e = side * ((d1[0] - d0[0]) * (e0[1] - d0[1]) - (d1[1] - d0[1]) * (e0[0] - d0[0])) >= 0 ? e0 : e1;
+  const det = (d1[1] - e[1]) * (d0[0] - e[0]) + (e[0] - d1[0]) * (d0[1] - e[1]);
+  if (det === 0) return (d0[2] + d1[2] + e0[2] + e1[2]) / 4;
+  const w0 = ((d1[1] - e[1]) * (cu - e[0]) + (e[0] - d1[0]) * (cv - e[1])) / det;
+  const w1 = ((e[1] - d0[1]) * (cu - e[0]) + (d0[0] - e[0]) * (cv - e[1])) / det;
+  return w0 * d0[2] + w1 * d1[2] + (1 - w0 - w1) * e[2];
+}
+
 /** Twice the signed area of 2D triangle (a, b, c). */
 const area2 = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
 
@@ -1124,20 +1138,18 @@ function emitFace(
     const sp = nat[pi] > 0, sm = nat[mi] > 0;
     if (sp === sm) return sp;
     const at = [plus[0] + MG, plus[1] + MG, plus[2] + MG];
-    let sum = 0, n = 0;
+    // The four points round the edge, as [u, v, along axis]: q bit 0 steps back on u, bit 1 on v (q 0 is the (0, 0) cell).
+    const pts: number[][] = [];
     for (let q = 0; q < 4; q++) {
       const c = [at[0], at[1], at[2]];
       c[axis] = at[axis] - 1;
       c[u] = at[u] - (q & 1);
       c[v] = at[v] - ((q >> 1) & 1);
       const id = VERT[(c[2] * M + c[1]) * M + c[0]];
-      if (id < 0) continue;
-      sum += coord(id, axis);
-      n++;
+      pts.push([coord(id, u), coord(id, v), coord(id, axis)]);
     }
-    if (n === 0) return (nat[pi] + nat[mi]) / 2 > 0;
     // The surface lies on the plus side of the plane: the plane's point is on the minus block's side, and the reverse.
-    return sum / n > k ? sm : sp;
+    return quadHeight(pts[3], pts[0], pts[1], pts[2], j + 0.5, l + 0.5) > k ? sm : sp;
   };
   const full = region === 'full' ? () => true : region === 'ground' ? groundAtCentre : () => !groundAtCentre();
   const tris = faceTriangles(edges, U, Vf, box, boundary, full);

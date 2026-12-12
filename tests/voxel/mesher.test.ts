@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { BASALT, BRECCIA, GRANITE, GRAVEL, LIMESTONE, REGOLITH, SALT, SANDSTONE, SHALE, SILTSTONE } from '../../src/geology/materials';
 import { BROKEN, BlockGrids, placedState } from '../../src/voxel/blocks';
-import { blockInput, meshChunk, SB, type GroundLook, type MeshData } from '../../src/voxel/mesher';
+import { blockInput, meshChunk, quadHeight, SB, type GroundLook, type MeshData } from '../../src/voxel/mesher';
 import { CHUNK, MARGIN, SolidityField, fillChunkSamples, newChunkSamples, sampleIndex } from '../../src/voxel/solidity';
 import { FakeVolume, SEED, makeHeights } from './fixtures';
 
@@ -180,6 +180,14 @@ describe('block mesher', () => {
     for (let z = 89; z <= 93; z++) for (let y = 31; y <= 34; y++) for (let x = 89; x <= 93; x++) blocks.set(x, y, z, BROKEN);
     const ms = [0, 1].flatMap((cy) => [2, 3].flatMap((cx) => [2, 3].map((cz) => build(cx, cy, cz, blocks)))).filter((m): m is MeshData => m !== null);
     expect(openEdges(ms, (p) => p[0] > 86 && p[0] < 96 && p[2] > 86 && p[2] < 96 && p[1] > 28 && p[1] < 38)).toEqual([]);
+  });
+
+  it('reads the height of a bent surface quad on the triangle that holds the point, not the average', () => {
+    // The quad splits along B to D; A is far below the plane, B, C and D just above it, the centre is on C's side.
+    const A = [-0.4, -0.4, -0.3], B = [0.6, -0.4, 0.09], C = [0.6, 0.6, 0.09], D = [-0.4, 0.6, 0.09];
+    expect(quadHeight(B, D, A, C, 0.5, 0.5)).toBeCloseTo(0.09, 12);
+    expect(quadHeight(B, D, A, C, -0.3, -0.3)).toBeLessThan(0);
+    expect((A[2] + B[2] + C[2] + D[2]) / 4).toBeLessThan(0);
   });
 
   it('puts a placed block back into a broken row', () => {
