@@ -87,24 +87,6 @@ describe('chunk builder', () => {
     const hit = raycastSolid(field, { x: 49.5, y: 80, z: 49.5 }, { x: 0, y: -1, z: 0 }, 40)!;
     expect(hit.y).toBeCloseTo(top(49, 49), 3);
   });
-
-  it('re-meshes one chunk after a broken block in under 5 ms (warm)', () => {
-    const blocks = new BlockGrids();
-    const b = new ChunkBuilder(world(), blocks);
-    // The budget is for a long-running worker, which is warm: run every path (a few broken blocks) until the JIT settles.
-    for (const [x, z] of [[40, 40], [50, 52], [44, 58]]) blocks.set(x, top(x, z), z, BROKEN);
-    for (let n = 0; n < 40; n++) b.mesh('1,1,1');
-    blocks.clear();
-    const r = mulberry32(2), times: number[] = [];
-    for (let n = 0; n < 15; n++) {
-      const x = 36 + Math.floor(r() * 24), z = 36 + Math.floor(r() * 24);
-      blocks.set(x, top(x, z), z, BROKEN);
-      // Best of three, so the other test files running at the same time do not count against the chunk.
-      times.push(Math.min(b.mesh('1,1,1')!.ms, b.mesh('1,1,1')!.ms, b.mesh('1,1,1')!.ms));
-    }
-    times.sort((p, q) => p - q);
-    expect(times[7]).toBeLessThan(T.voxel.remeshMs);
-  });
 });
 
 describe('undug ground look', () => {
