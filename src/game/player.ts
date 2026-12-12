@@ -100,7 +100,8 @@ export class Player {
     const fx = -Math.sin(input.yaw), fz = -Math.cos(input.yaw), rx = Math.cos(input.yaw), rz = -Math.sin(input.yaw);
     let wx = fx * input.forward + rx * input.strafe, wz = fz * input.forward + rz * input.strafe;
     const len = Math.hypot(wx, wz);
-    const speed = (input.run ? O.run : O.walk) * load.move;
+    // Over the limit there is no running: a slow walk only.
+    const speed = (input.run && !load.over ? O.run : O.walk) * load.move;
     if (len > 1e-9) {
       wx = (wx / len) * speed;
       wz = (wz / len) * speed;
@@ -126,7 +127,8 @@ export class Player {
     this.vy -= env.gravity * dt;
     if (input.jump && !this.onGround && this.jetArmed && !this.jetLocked && this.jet > 0 && load.canJet) {
       const burn = Math.min(dt, this.jet);
-      this.vy += (env.gravity + O.jetExtra) * load.jet * burn;
+      // The load weakens the lift beyond gravity, not the part that holds you up.
+      this.vy += (env.gravity + O.jetExtra * load.jet) * burn;
       this.jet -= burn;
       if (this.jet <= 1e-9) {
         this.jet = 0;

@@ -364,13 +364,20 @@ export class GameSession {
     this.dirty = true;
   }
 
-  /** Equipment panel, aboard only: what tool slot i holds. */
-  setSlot(i: number, g: GearKind | null): void {
-    if (!this.aboard || this.over) return;
-    this.gear.setSlot(i, g);
+  /** Equipment panel, aboard only: what tool slot i holds. Says why a choice is refused; returns what the slot holds. */
+  setSlot(i: number, g: GearKind | null): GearKind | null {
+    const gear = this.gear;
+    if (!this.aboard || this.over) return gear.slots[i] ?? null;
+    gear.setSlot(i, g);
+    if (gear.slots[i] !== g) {
+      if (g === 'laser') this.onMessage(`You own only ${gear.lasers} laser${gear.lasers === 1 ? '' : 's'}`, true);
+      else if (g === 'charge') this.onMessage('No charges owned', true);
+      return gear.slots[i] ?? null;
+    }
     this.applySlot();
     this.dirty = true;
     this.saveNow();
+    return g;
   }
 
   /** Equipment panel, aboard only: how many spare packs and charges to take. */
@@ -587,14 +594,18 @@ export class GameSession {
     const item: ItemKind = d.kind === 'block' ? { kind: 'block', material: d.material } : { kind: 'ore', slot: d.slot };
     const kg = itemKg(item, d.tonnes), limit = suitLimitKg(typeOf(p).gravity);
     const cargo = this.mule.cargo;
-    const route = routePickup({ kg, suitFreeKg: limit - this.suitKg(), suitLimitKg: limit, muleNear: this.muleNear(), muleFreeKg: cargo.free() });
+    const route = routePickup({
+      kg, suitFreeKg: limit - this.suitKg(), suitLimitKg: limit, muleNear: this.muleNear(), muleFreeKg: cargo.free(), muleLimitKg: cargo.limitKg,
+    });
     if (route === 'pack' || route === 'mule') {
-      if (!this.scene.takeDrop(d.id)) return;
-      (route === 'pack' ? this.pack : cargo).add(item, kg);
+      // The container is checked before the drop leaves the world, so a refusal never loses it.
+      const into = route === 'pack' ? this.pack : cargo;
+      if (!into.canAdd(item, kg) || !this.scene.takeDrop(d.id)) return;
+      into.add(item, kg);
       if (!this.selected && item.kind === 'block') this.selected = item.material;
       this.dirty = true;
     }
-    const m = pickupMessage(route, itemName(item, p.meta.geology.commodities), cargo.kg(), cargo.limitKg);
+    const m = pickupMessage(route, itemName(item, p.meta.geology.commodities), cargo.kg(), cargo.limitKg, kg);
     if (m) this.onMessage(m.text, m.warn);
   }
 
@@ -858,6 +869,8 @@ export class GameSession {
     if (!this.muleReady) {
       this.muleReady = true;
       m.groundChanged();
+      // Drawn level while its ground was unknown: tilt it to the ground now.
+      this.muleDrawn.x = NaN;
     }
     m.step(dt, this.player, this.solid, gravity);
     if (m.stuck && !this.muleWasStuck) this.onMessage('Mule stuck: dig a way, build a ramp, or go back to it', true);

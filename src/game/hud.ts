@@ -96,8 +96,8 @@ interface EquipEls {
 export class Hud {
   /** A backpack stack's keep mark was clicked. */
   onKeep: (i: number) => void = () => {};
-  /** The equipment panel set a tool slot. */
-  onSlot: (i: number, g: GearKind | null) => void = () => {};
+  /** The equipment panel set a tool slot; returns what the slot holds after it (a refused choice is undone). */
+  onSlot: (i: number, g: GearKind | null) => GearKind | null = () => null;
   /** The equipment panel changed the spare packs or charges taken. */
   onSpares: (packs: number, charges: number) => void = () => {};
 
@@ -219,7 +219,9 @@ export class Hud {
         const o = el('option', '', s, t);
         o.value = v;
       }
-      s.onchange = () => this.onSlot(i, (s.value || null) as GearKind | null);
+      s.onchange = () => {
+        s.value = this.onSlot(i, (s.value || null) as GearKind | null) ?? '';
+      };
       slots.push(s);
     }
     const stepper = (label: string, change: (d: number) => void) => {
@@ -312,6 +314,8 @@ export class Hud {
     if (s.drop) setText(this.drop, s.drop);
 
     this.syncLists(s);
+    // Boarding closes the backpack list (Tab aboard opens the equipment).
+    if (s.aboard && !this.packPanel.hidden) this.closePanel();
     if (!this.equipPanel.hidden) {
       if (!s.aboard) this.closePanel();
       else this.syncEquip(s.equip);

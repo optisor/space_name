@@ -5,7 +5,7 @@ import { itemKg } from '../../src/game/mass';
 import { formatMass, itemName, moveUpTo, pickupMessage, placeFrom, placeMaterials, routePickup, type PickupCheck } from '../../src/game/pickup';
 import { GRANITE, REGOLITH } from '../../src/geology/materials';
 
-const check = (o: Partial<PickupCheck>): PickupCheck => ({ kg: 400, suitFreeKg: 600, suitLimitKg: 667, muleNear: false, muleFreeKg: 10000, ...o });
+const check = (o: Partial<PickupCheck>): PickupCheck => ({ kg: 400, suitFreeKg: 600, suitLimitKg: 667, muleNear: false, muleFreeKg: 10000, muleLimitKg: 10000, ...o });
 const granite = { kind: 'block', material: GRANITE } as const;
 const regolith = { kind: 'block', material: REGOLITH } as const;
 
@@ -22,6 +22,12 @@ describe('pickup routing', () => {
 
   it('says the mule is full when it is near without room', () => {
     expect(routePickup(check({ kg: 2700, muleNear: true, muleFreeKg: 800 }))).toBe('mule-full');
+  });
+
+  it('says too heavy even for the mule when the drop outweighs its whole limit, near or not', () => {
+    expect(routePickup(check({ kg: 12000, muleNear: true, muleFreeKg: 10000 }))).toBe('mule-too-heavy');
+    expect(routePickup(check({ kg: 12000 }))).toBe('mule-too-heavy');
+    expect(pickupMessage('mule-too-heavy', 'Ore', 0, 10000, 12000)?.text).toBe('Too heavy even for the mule (12 t)');
   });
 
   it('says too heavy when the drop outweighs the suit and the mule is too far', () => {

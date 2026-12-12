@@ -231,6 +231,31 @@ describe('player', () => {
         expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.002);
       }
   });
+  it('still climbs on the jetpack at the suit limit on the heaviest world', () => {
+    const g = 7, load = loadEffect(T.gear.suitLoadN / g, g);
+    const p = new Player(0, 0, 0);
+    for (let t = 0; t < 0.2; t += 1 / 60) p.step(1 / 60, idle, env(g), floor, load);
+    let top = 0;
+    for (let t = 0; t < 2; t += 1 / 60) {
+      p.step(1 / 60, { ...idle, jump: true }, env(g), floor, load);
+      top = Math.max(top, p.y);
+    }
+    // Jump alone reaches (jumpSpeed × jump)² / 2g; the jetpack must carry it well above that and still rising.
+    const jumpTop = (O.jumpSpeed * load.jump) ** 2 / (2 * g);
+    expect(top).toBeGreaterThan(jumpTop * 2);
+    expect(p.vy).toBeGreaterThan(0);
+  });
+
+  it('does not run over the limit', () => {
+    const g = 1.6, load = loadEffect((T.gear.suitLoadN / g) * 1.2, g);
+    const go = (input: MoveInput) => {
+      const p = new Player(0, 0, 0);
+      for (let t = 0; t < 1; t += 1 / 60) p.step(1 / 60, input, env(g), floor, load);
+      return p.x;
+    };
+    expect(go({ ...east, run: true })).toBeCloseTo(go(east), 5);
+  });
+
   it('walks slower and jumps lower under a load, and cannot jump or use the jetpack over the limit', () => {
     const g = 1.6, limit = T.gear.suitLoadN / g;
     const walked = (kg: number) => {

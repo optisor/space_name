@@ -71,7 +71,7 @@ export const TUNING = {
     roofCheck: 0.25,        // s between checks for rock over the head (no wind under a roof)
     gust: [0.7, 0.23],      // rad/s of the two waves whose product makes the slow wind gusts
     blastLift: 1.5,         // m/s, the least upward part of a blast's push
-    fullNoteEvery: 3,       // s, "Backpack full" shows at most this often
+    fullNoteEvery: 3,       // s, "Laser battery empty: press R" shows at most this often while firing
     hudEvery: 0.1,          // s between HUD updates
     bodyBeacon: 25,         // m, the glowing column over a fallen crew member
     chest: 1.0,             // m above the feet: where drops fly to and bodies are reached from

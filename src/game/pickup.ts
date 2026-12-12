@@ -5,7 +5,7 @@ import type { Cargo } from './cargo';
 import type { ItemKind } from './mass';
 
 /** Where an aimed drop goes when F is pressed (gear design, 3). */
-export type PickupRoute = 'pack' | 'mule' | 'too-heavy' | 'mule-full' | 'suit-full';
+export type PickupRoute = 'pack' | 'mule' | 'too-heavy' | 'mule-too-heavy' | 'mule-full' | 'suit-full';
 
 export interface PickupCheck {
   /** The drop's mass. */
@@ -17,14 +17,18 @@ export interface PickupCheck {
   /** The mule is within reach of the player. */
   muleNear: boolean;
   muleFreeKg: number;
+  /** The mule's whole limit. */
+  muleLimitKg: number;
 }
 
 /**
  * The backpack when the suit bears it within its limit; else the mule when it is near and has room; else why not: the
- * mule is near but full, the drop is heavier than the suit could ever bear, or the suit is too full for it.
+ * drop outweighs even the empty mule, the mule is near but full, the drop is heavier than the suit could ever bear, or
+ * the suit is too full for it.
  */
 export function routePickup(c: PickupCheck): PickupRoute {
   if (c.kg <= c.suitFreeKg) return 'pack';
+  if (c.kg > c.muleLimitKg) return 'mule-too-heavy';
   if (c.muleNear) return c.kg <= c.muleFreeKg ? 'mule' : 'mule-full';
   return c.kg > c.suitLimitKg ? 'too-heavy' : 'suit-full';
 }
@@ -55,11 +59,12 @@ export function itemColour(item: ItemKind, commodities: readonly string[]): numb
 }
 
 /** The message for a pickup that did not go into the backpack; null when there is nothing to say. */
-export function pickupMessage(route: PickupRoute, name: string, muleKg: number, muleLimitKg: number): { text: string; warn: boolean } | null {
+export function pickupMessage(route: PickupRoute, name: string, muleKg: number, muleLimitKg: number, kg = 0): { text: string; warn: boolean } | null {
   switch (route) {
     case 'pack': return null;
     case 'mule': return { text: `${name} into the mule`, warn: false };
     case 'mule-full': return { text: `Mule full (${tonnes(muleKg)} of ${tonnes(muleLimitKg)} t)`, warn: true };
+    case 'mule-too-heavy': return { text: `Too heavy even for the mule (${tonnes(kg)} t)`, warn: true };
     case 'too-heavy': return { text: 'Too heavy to carry: bring the mule closer', warn: true };
     case 'suit-full': return { text: 'Suit at its limit', warn: true };
   }
