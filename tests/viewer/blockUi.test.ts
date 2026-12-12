@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { resource } from '../../src/data/resources';
 import { GRANITE, REGOLITH, SANDSTONE, material } from '../../src/geology/materials';
-import { materialForKey, outlineColour, placeFromStock, stockRows } from '../../src/viewer/blockUi';
+import { materialForKey, placeFromStock, stockRows } from '../../src/viewer/blockUi';
 import { BlockGrids, placedState } from '../../src/voxel/blocks';
+import { BlockDamage } from '../../src/voxel/damage';
 import { SolidityField } from '../../src/voxel/solidity';
 import { Stock } from '../../src/voxel/stock';
 import { FakeVolume, SEED, makeHeights } from '../voxel/fixtures';
@@ -30,24 +31,19 @@ describe('block UI', () => {
     expect(materialForKey(s, 3)).toBe(0);
   });
 
-  it('turns the outline red on a block too hard for the tier', () => {
-    expect(outlineColour(true)).toBe(0xff4d4d);
-    expect(outlineColour(false)).toBe(0xffffff);
-  });
-
   it('takes a block from the stock only when it went in', () => {
     const heights = makeHeights(), field = new SolidityField(heights, new FakeVolume(heights), SEED);
-    const blocks = new BlockGrids(), s = new Stock(), y = Math.floor(heights.height(30.5, 30.5)) + 2;
+    const blocks = new BlockGrids(), s = new Stock(), d = new BlockDamage(), y = Math.floor(heights.height(30.5, 30.5)) + 2;
     const eye = { x: 0, y: 200, z: 0 };
     s.addBlocks(GRANITE, 1);
     // Into natural ground: refused, the stock keeps its block.
-    expect(placeFromStock(field, blocks, { x: 30, y: y - 4, z: 30 }, GRANITE, eye, s)).toEqual({ ok: false, reason: 'occupied' });
+    expect(placeFromStock(field, blocks, { x: 30, y: y - 4, z: 30 }, GRANITE, eye, s, d)).toEqual({ ok: false, reason: 'occupied' });
     expect(s.count(GRANITE)).toBe(1);
-    expect(placeFromStock(field, blocks, { x: 30, y, z: 30 }, GRANITE, eye, s).ok).toBe(true);
+    expect(placeFromStock(field, blocks, { x: 30, y, z: 30 }, GRANITE, eye, s, d).ok).toBe(true);
     expect(blocks.state(30, y, 30)).toBe(placedState(GRANITE));
     expect(s.count(GRANITE)).toBe(0);
     // None left: refused, nothing changes.
-    expect(placeFromStock(field, blocks, { x: 31, y, z: 30 }, GRANITE, eye, s)).toEqual({ ok: false, reason: 'empty' });
+    expect(placeFromStock(field, blocks, { x: 31, y, z: 30 }, GRANITE, eye, s, d)).toEqual({ ok: false, reason: 'empty' });
     expect(blocks.state(31, y, 30)).toBe(0);
   });
 });

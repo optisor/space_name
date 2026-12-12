@@ -111,14 +111,19 @@ export const TUNING = {
   },
   blockDig: {
     reach: 7,                               // m, the hand tool targets the first block a ray from the camera hits within this
-    breakTime: [0, 0.3, 0.8, 1.5, 2.5, 4.0], // s to break a block, by hardness 1 to 5 (index 0 unused)
-    tierSpeedup: 0.7,                       // break time multiplier per tool tier above the block's hardness
-    fracturedSpeedup: 0.7,                  // break time multiplier on fractured rock
-    crackStages: 5,                         // stages of the crack overlay while a block breaks
+    breakTime: [0, 0.3, 0.8, 1.5, 2.5, 4.0], // s a tool of a block's own tier takes to break it, by hardness 1 to 5 (index 0 unused)
+    // Damage points per second a laser, borer or vehicle deals, by tool tier 1 to 5: 100 / 0.7^(tier − 1). A block's
+    // health is breakTime[hardness] × tierDamage[hardness]; every tier damages every block.
+    tierDamage: [0, 100, 100 / 0.7, 100 / 0.7 ** 2, 100 / 0.7 ** 3, 100 / 0.7 ** 4],
+    fracturedSpeedup: 0.7,                  // health multiplier on fractured rock
+    crackStages: 5,                         // stages of the crack overlay as a block's damage builds up
     chargeFuse: 2,                          // s from placing a charge to its blast
     chargeMin: 2,                           // blocks, smallest charge sphere diameter
     chargeMax: 4,                           // blocks, largest charge sphere diameter
     chargeDropShare: 0.5,                   // share of a charge blast's drops that are lost
+    blastFlash: 0.15,                       // s, the blast's light pulse
+    blastFlashIntensity: 600,               // candela at the start of that pulse (tune by eye)
+    blastRing: 0.4,                         // s, the blast's shock sphere grows and fades over this
     borerSize: 3,                           // blocks, side of the borer's square column
     vehicleSize: 4,                         // blocks, width and height of the vehicle's tunnel
     vehicleAhead: 3,                        // slices ahead of the camera the vehicle looks for blocks to break

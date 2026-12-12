@@ -1,8 +1,8 @@
 import { TUNING as T } from '../data/tuning';
-import { BRINE, GAS, MATERIALS, WATER, oreGrade, oreSlot } from '../geology/materials';
+import { BRINE, GAS, WATER, oreGrade, oreSlot } from '../geology/materials';
 import { BROKEN, PLACED, UNTOUCHED, chunkKey, meshesUsing, placedState, type BlockGrids } from './blocks';
 import { blockInfo, naturalBlock, type BlockInfo, type NaturalField } from './blockInfo';
-import { breakTime } from './breaking';
+import { brokenBy, health, type BlockDamage } from './damage';
 import { CHUNK, type Vec3 } from './solidity';
 
 export type ToolId = 'laser' | 'charge' | 'borer' | 'vehicle';
@@ -53,23 +53,6 @@ export function vehicleSlice(eye: Vec3, dir: Vec3, n: number): BlockPos[] {
   return out;
 }
 
-/**
- * Seconds a pattern takes: the break time of its hardest existing block. Null when a block's tiles are not loaded;
- * Infinity when a block is too hard for the tier, unless `skipHard`, when such blocks are left out; 0 when nothing in
- * it exists.
- */
-export function patternTime(infos: (BlockInfo | null)[], tier: number, skipHard = false): number | null {
-  let t = 0;
-  for (const b of infos) {
-    if (!b) return null;
-    if (!b.exists) continue;
-    const s = breakTime(b.hardness, tier, b.fractured);
-    if (!Number.isFinite(s) && skipHard) continue;
-    t = Math.max(t, s);
-  }
-  return t;
-}
-
 /** What a break removed (block-digging design, section 5). */
 export interface DigReport {
   tool: ToolId;
@@ -82,10 +65,10 @@ export interface DigReport {
   water: boolean;
   brine: boolean;
   fractured: boolean;
-  /** Blocks left standing because they are harder than the tier. Merged reports sum it. */
-  blocked: number;
-  /** The hardest material left standing; 0 for none. */
-  hardest: number;
+  /** Blocks it damaged that still stand, per true material id. Merged reports keep the latest step's. */
+  damaged: Record<number, number>;
+  /** How far the most damaged of those has gone, damage / health (0 to 1). Merged reports keep the latest step's. */
+  worst: number;
   /** Chunks whose block grids changed. */
   changed: string[];
   /** Chunks whose meshes read a changed block. */
@@ -96,7 +79,7 @@ export interface DigReport {
 
 export const newReport = (tool: ToolId, tier: number, commodities: number): DigReport => ({
   tool, tier, removed: {}, ore: new Array<number>(commodities).fill(0),
-  gas: false, water: false, brine: false, fractured: false, blocked: 0, hardest: 0, changed: [], remesh: [], incomplete: false,
+  gas: false, water: false, brine: false, fractured: false, damaged: {}, worst: 0, changed: [], remesh: [], incomplete: false,
 });
 
 /** A broken block, for its drops. */
@@ -127,14 +110,13 @@ export function chargeKeeps(x: number, y: number, z: number): boolean {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296 >= T.blockDig.chargeDropShare;
 }
 
-const hardnessOf = (m: number) => (m ? MATERIALS[m].hardness : 0);
-
 /**
- * Breaks the named blocks: each that exists and that the tier can cut becomes broken (a placed block with no natural
- * ground in its cube becomes untouched again). Blocks below the underground's floor are left alone.
+ * Deals `amount` damage points to each named block that exists (block-digging design, section 4). Damage adds to what
+ * the block already has; a block whose damage reaches its health breaks (a placed block with no natural ground in its
+ * cube becomes untouched again) and its damage is cleared. Blocks below the underground's floor are left alone.
  */
-export function breakBlocks(
-  tool: ToolId, tier: number, at: BlockPos[], field: NaturalField, grids: BlockGrids, commodities: number,
+export function damageBlocks(
+  tool: ToolId, tier: number, at: BlockPos[], amount: number, field: NaturalField, grids: BlockGrids, damage: BlockDamage, commodities: number,
 ): BreakResult {
   const r = newReport(tool, tier, commodities), broken: BrokenBlock[] = [];
   const changed = new Set<string>(), remesh = new Set<string>();
@@ -147,9 +129,10 @@ export function breakBlocks(
       continue;
     }
     if (!b.exists) continue;
-    if (b.hardness > tier) {
-      r.blocked++;
-      if (b.hardness > hardnessOf(r.hardest)) r.hardest = b.material;
+    const hp = health(b.hardness, b.fractured), d = damage.add(p, amount, hp);
+    if (!brokenBy(d, hp)) {
+      r.damaged[b.material] = (r.damaged[b.material] ?? 0) + 1;
+      r.worst = Math.max(r.worst, d / hp);
       continue;
     }
     let next = BROKEN;
@@ -162,6 +145,7 @@ export function breakBlocks(
       if (!n.exists) next = UNTOUCHED;
     }
     grids.set(p.x, p.y, p.z, next);
+    damage.clear(p);
     changed.add(chunkKey(Math.floor(p.x / CHUNK), Math.floor(p.y / CHUNK), Math.floor(p.z / CHUNK)));
     meshesUsing(p.x, p.y, p.z, remesh);
     r.removed[b.material] = (r.removed[b.material] ?? 0) + 1;
@@ -178,7 +162,10 @@ export function breakBlocks(
   return { report: r, broken };
 }
 
-/** Adds up the reports of a tool working over time (borer, vehicle); flags and the last tool and tier carry over. */
+/**
+ * Adds up the reports of a tool working over time (borer, vehicle); flags and the last tool and tier carry over, and
+ * what still stands damaged is the latest step's.
+ */
 export function mergeReports(a: DigReport, b: DigReport): DigReport {
   const removed: Record<number, number> = { ...a.removed };
   for (const [m, v] of Object.entries(b.removed)) removed[Number(m)] = (removed[Number(m)] ?? 0) + v;
@@ -186,8 +173,7 @@ export function mergeReports(a: DigReport, b: DigReport): DigReport {
     tool: b.tool, tier: b.tier, removed,
     ore: a.ore.map((t, i) => t + (b.ore[i] ?? 0)),
     gas: a.gas || b.gas, water: a.water || b.water, brine: a.brine || b.brine, fractured: a.fractured || b.fractured,
-    blocked: a.blocked + b.blocked,
-    hardest: hardnessOf(b.hardest) > hardnessOf(a.hardest) ? b.hardest : a.hardest,
+    damaged: { ...b.damaged }, worst: b.worst,
     changed: [...new Set([...a.changed, ...b.changed])].sort(),
     remesh: [...new Set([...a.remesh, ...b.remesh])].sort(),
     incomplete: a.incomplete || b.incomplete,
@@ -201,8 +187,11 @@ export type PlaceResult =
 /**
  * Places one block of `material` at `p` (block-digging design, section 6): only into air (a broken block, or a cube with
  * no natural ground in it), only when the stock has one (`have`), and not over the sphere cameraRadius round the eye.
+ * Any damage recorded there is cleared: the new block starts whole.
  */
-export function placeBlock(field: NaturalField, grids: BlockGrids, p: BlockPos, material: number, eye: Vec3, have: boolean): PlaceResult {
+export function placeBlock(
+  field: NaturalField, grids: BlockGrids, p: BlockPos, material: number, eye: Vec3, have: boolean, damage?: BlockDamage,
+): PlaceResult {
   if (!have) return { ok: false, reason: 'empty' };
   const st = grids.state(p.x, p.y, p.z);
   if (st >= PLACED) return { ok: false, reason: 'occupied' };
@@ -215,6 +204,7 @@ export function placeBlock(field: NaturalField, grids: BlockGrids, p: BlockPos, 
   const d = Math.hypot(eye.x - near(eye.x, p.x), eye.y - near(eye.y, p.y), eye.z - near(eye.z, p.z));
   if (d < T.blockDig.cameraRadius) return { ok: false, reason: 'camera' };
   grids.set(p.x, p.y, p.z, placedState(material));
+  damage?.clear(p);
   const remesh = new Set<string>();
   meshesUsing(p.x, p.y, p.z, remesh);
   return { ok: true, changed: [chunkKey(Math.floor(p.x / CHUNK), Math.floor(p.y / CHUNK), Math.floor(p.z / CHUNK))], remesh: [...remesh].sort() };

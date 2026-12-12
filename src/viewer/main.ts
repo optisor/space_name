@@ -25,6 +25,7 @@ import { View3D, type DigTool } from './view3d';
 import { editPoints, reportLines } from './digReport';
 import { stockRows } from './blockUi';
 import { BlockGrids } from '../voxel/blocks';
+import { BlockDamage } from '../voxel/damage';
 import { Stock } from '../voxel/stock';
 import { DigStore, openIdbKv } from '../voxel/store';
 import { SaveQueue } from '../voxel/saveQueue';
@@ -51,16 +52,15 @@ let sliceDepth = 52;
 let line: SectionLine | null = null;
 let section: { canvas: HTMLCanvasElement; length: number; samples: number } | null = null;
 let worker: Worker | null = null;
-/** The open planet's blob, for the voxel worker, its block grids (the Player edits layer) and the player's stock. */
+/** The open planet's blob, for the voxel worker, its block grids (the Player edits layer), the player's stock and block damage. */
 let planetBytes: Uint8Array | null = null;
 let blocks = new BlockGrids();
 let stock = new Stock();
-/** A stock write waiting for its timer: the planet, its stock and when it was first queued. */
-let stockPending: { id: string; stock: Stock; since: number; timer: ReturnType<typeof setTimeout> } | null = null;
-/** Stock writes, one after another; a stock load waits for them. */
-let stockWrites: Promise<void> = Promise.resolve();
+let damage = new BlockDamage();
 /** The planet whose saved stock could not be read: its stock is not saved, so an empty one never overwrites it. */
 let stockUnread: string | null = null;
+/** The same for block damage. */
+let damageUnread: string | null = null;
 const digStore: Promise<DigStore | null> = openIdbKv(undefined, T.voxel.idbOpenTimeoutMs).then((kv) => (kv ? new DigStore(kv) : null));
 /** Counts the planets shown; a saved-digs load is dropped only when another planet has been shown since. */
 let showSeq = 0;
@@ -108,7 +108,7 @@ function tellNoSave(): void {
 async function loadDigs(p: PlanetData, into: BlockGrids, seq: number): Promise<void> {
   const ds = await digStore;
   if (!ds || seq !== showSeq) return;
-  let stockRead = false;
+  let stockRead = false, damageRead = false;
   try {
     // Never read while an earlier write is still landing. A write that failed while we waited puts its grids back;
     // drain waits for those too, on their backoff (a store that keeps failing gives up after its retries).
@@ -118,12 +118,19 @@ async function loadDigs(p: PlanetData, into: BlockGrids, seq: number): Promise<v
     for (const k of r.grids.keys()) into.put(k, r.grids.chunk(k)!);
     map.setEdits(editPoints(into));
     // A stock write still landing (this planet, shown again) is read back, not an older copy.
-    await flushStock();
+    await stockSave.flush();
     const saved = await ds.loadStock(p.meta.id);
     if (seq !== showSeq) return;
     stock = saved;
     stockRead = true;
     if (stockUnread === p.meta.id) stockUnread = null;
+    // Block damage likewise: a write still landing is read back.
+    await damageSave.flush();
+    const worn = await ds.loadDamage(p.meta.id, p.meta.generatorVersion);
+    if (seq !== showSeq) return;
+    damage = worn;
+    damageRead = true;
+    if (damageUnread === p.meta.id) damageUnread = null;
     if (r.corrupt.length) console.warn(`Skipped ${r.corrupt.length} damaged saved dig chunks: ${r.corrupt.join(', ')}`);
     if (r.stale)
       digNote(`${r.stale} dug chunks saved under an older version of this planet or of digging are set aside and not shown.`, [
@@ -136,6 +143,7 @@ async function loadDigs(p: PlanetData, into: BlockGrids, seq: number): Promise<v
       stockUnread = p.meta.id;
       digNote('Your saved stock for this planet could not be read, so it is not saved this time (the saved one is kept).', [['OK', () => {}]]);
     }
+    if (!damageRead && seq === showSeq) damageUnread = p.meta.id;
   }
 }
 
@@ -145,37 +153,53 @@ function queueSave(keys: string[]): void {
 }
 
 /**
- * Saves the stock a moment after it last changed, and no later than saveMaxWaitMs after the first change, as block
- * grids are saved; a store that is missing or failing is told once, as for blocks.
+ * A planet's value saved whole (the stock, the block damage): a moment after it last changed, and no later than
+ * saveMaxWaitMs after the first change, as block grids are saved; a store that is missing or failing is told once, as
+ * for blocks. `queue` takes the planet and the value; `flush` writes a waiting value now and resolves when it and
+ * every earlier write are done (a load waits for it).
  */
-function queueStockSave(): void {
-  const p = planet;
-  if (!p || stockUnread === p.meta.id) return;
-  if (stockPending && stockPending.stock !== stock) void flushStock();
-  const now = Date.now(), since = stockPending?.since ?? now;
-  if (stockPending) clearTimeout(stockPending.timer);
-  const wait = Math.max(0, Math.min(T.voxel.saveDelayMs, since + T.voxel.saveMaxWaitMs - now));
-  stockPending = { id: p.meta.id, stock, since, timer: setTimeout(() => void flushStock(), wait) };
+function laterSave<V>(what: string, write: (ds: DigStore, id: string, version: number, value: V) => Promise<void>) {
+  let pending: { id: string; version: number; value: V; since: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  let writes: Promise<void> = Promise.resolve();
+  const flush = (): Promise<void> => {
+    const t = pending;
+    if (t) {
+      clearTimeout(t.timer);
+      pending = null;
+      writes = writes.then(async () => {
+        try {
+          const ds = await digStore;
+          if (ds) await write(ds, t.id, t.version, t.value);
+          else tellNoSave();
+        } catch (err) {
+          console.warn(`Could not save ${what}: ${errText(err)}`);
+          tellNoSave();
+        }
+      });
+    }
+    return writes;
+  };
+  const queue = (p: PlanetData, value: V): void => {
+    if (pending && (pending.value !== value || pending.id !== p.meta.id)) void flush();
+    const now = Date.now(), since = pending?.since ?? now;
+    if (pending) clearTimeout(pending.timer);
+    const wait = Math.max(0, Math.min(T.voxel.saveDelayMs, since + T.voxel.saveMaxWaitMs - now));
+    pending = { id: p.meta.id, version: p.meta.generatorVersion, value, since, timer: setTimeout(() => void flush(), wait) };
+  };
+  return { queue, flush };
 }
 
-/** Writes the waiting stock now. Resolves when it and every earlier stock write are done. */
-function flushStock(): Promise<void> {
-  const t = stockPending;
-  if (t) {
-    clearTimeout(t.timer);
-    stockPending = null;
-    stockWrites = stockWrites.then(async () => {
-      try {
-        const ds = await digStore;
-        if (ds) await ds.saveStock(t.id, t.stock);
-        else tellNoSave();
-      } catch (err) {
-        console.warn(`Could not save the stock: ${errText(err)}`);
-        tellNoSave();
-      }
-    });
-  }
-  return stockWrites;
+const stockSave = laterSave<Stock>('the stock', (ds, id, _version, s) => ds.saveStock(id, s));
+const damageSave = laterSave<BlockDamage>('block damage', (ds, id, version, d) => ds.saveDamage(id, version, d));
+
+function queueStockSave(): void {
+  const p = planet;
+  if (p && stockUnread !== p.meta.id) stockSave.queue(p, stock);
+}
+
+function queueDamageSave(): void {
+  const p = planet;
+  if (p && damageUnread !== p.meta.id) damageSave.queue(p, damage);
 }
 
 /** The stock panel in the 3D view, and the 3D bar's choice of material to place. */
@@ -240,6 +264,7 @@ view3d.onStock = (s) => {
   renderStock(s);
   queueStockSave();
 };
+view3d.onDamage = queueDamageSave;
 view3d.onMaterial = (m) => {
   $<HTMLSelectElement>('place-material').value = String(m);
 };
@@ -325,13 +350,15 @@ async function openBlob(id: string): Promise<void> {
 /** Shows a planet and unpacks its underground. Resolves true when it finished, false when a newer open took over. */
 async function show(p: PlanetData, id: string | null, bytes: Uint8Array, token: number): Promise<boolean> {
   void saves.flush();
-  void flushStock();
+  void stockSave.flush();
+  void damageSave.flush();
   const seq = ++showSeq;
   $('dig-note').hidden = true;
   planet = p;
   planetBytes = bytes;
   blocks = new BlockGrids();
   stock = new Stock();
+  damage = new BlockDamage();
   map.setEdits([]);
   digsReady = loadDigs(p, blocks, seq);
   openId = id;
@@ -581,7 +608,7 @@ async function open3d(): Promise<void> {
     const st = d?.story;
     return st?.system ? `${st.system}${st.zone ? `, ${st.zone}` : ''}` : null;
   };
-  const voxel = planetBytes ? { bytes: planetBytes, blocks, stock, log: (m: string) => console.warn(m) } : undefined;
+  const voxel = planetBytes ? { bytes: planetBytes, blocks, stock, damage, log: (m: string) => console.warn(m) } : undefined;
   view3d.open(p, pt.x, pt.z, $<HTMLInputElement>('xray').checked, ore, palette(p), describe, voxel);
   $('dig-report').hidden = true;
   setDigTool('fly');
@@ -724,12 +751,14 @@ window.addEventListener('drop', (e) => {
 
 window.addEventListener('pagehide', () => {
   void saves.flush();
-  void flushStock();
+  void stockSave.flush();
+  void damageSave.flush();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'hidden') return;
   void saves.flush();
-  void flushStock();
+  void stockSave.flush();
+  void damageSave.flush();
 });
 
 renderInspector();

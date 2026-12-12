@@ -1,4 +1,5 @@
 import { BlockGrids, decodeChunk, encodeChunk, parseChunkKey } from './blocks';
+import { BlockDamage } from './damage';
 import { Stock } from './stock';
 
 /** A tiny async key-value store: IndexedDB in the browser, memory in tests. */
@@ -118,8 +119,9 @@ export interface LoadedDigs {
 const FORMAT = 'blocks';
 
 /**
- * Block grids per planet, keyed by planet id, generator version, format marker and chunk, and each planet's stock,
- * keyed by planet id alone (no "/", so it never shows among the planet's chunks).
+ * Block grids per planet, keyed by planet id, generator version, format marker and chunk; each planet's stock and its
+ * block damage, keyed by planet id alone (no "/", so they never show among the planet's chunks and clearing stale
+ * chunks leaves them).
  */
 export class DigStore {
   constructor(private readonly kv: KvBackend) {}
@@ -130,6 +132,10 @@ export class DigStore {
 
   static stockKey(planetId: string): string {
     return `${planetId}#stock`;
+  }
+
+  static damageKey(planetId: string): string {
+    return `${planetId}#damage`;
   }
 
   /** A key of this planet that is current: this generator version and the block format. */
@@ -193,5 +199,20 @@ export class DigStore {
 
   async saveStock(planetId: string, stock: Stock): Promise<void> {
     await this.kv.put(DigStore.stockKey(planetId), stock.encode());
+  }
+
+  /** The planet's block damage; empty when none was saved, it was saved under another generator version, or it does not decode. */
+  async loadDamage(planetId: string, version: number): Promise<BlockDamage> {
+    const bytes = await this.kv.get(DigStore.damageKey(planetId));
+    if (!bytes) return new BlockDamage();
+    try {
+      return BlockDamage.decode(bytes, version);
+    } catch {
+      return new BlockDamage();
+    }
+  }
+
+  async saveDamage(planetId: string, version: number, damage: BlockDamage): Promise<void> {
+    await this.kv.put(DigStore.damageKey(planetId), damage.encode(version));
   }
 }

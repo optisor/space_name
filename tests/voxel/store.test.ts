@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GRANITE } from '../../src/geology/materials';
 import { BROKEN, BlockGrids, placedState } from '../../src/voxel/blocks';
+import { BlockDamage } from '../../src/voxel/damage';
 import { Stock } from '../../src/voxel/stock';
 import { DigStore, MemoryKv, openIdbKv } from '../../src/voxel/store';
 import { firstDiff } from '../helpers';
@@ -82,6 +83,30 @@ describe('dig store', () => {
     expect(await kv.get('rock-4/7/0,1,1')).toBeUndefined();
     expect((await store.loadStock('rock-4')).count(GRANITE)).toBe(2);
     expect((await store.load('rock-4', 7)).grids.size).toBe(2);
+  });
+
+  it('keeps block damage per planet under a key without a slash, and drops it under another generator version', async () => {
+    const kv = new MemoryKv(), store = new DigStore(kv), d = new BlockDamage();
+    expect((await store.loadDamage('storm-2', 7)).size).toBe(0);
+    d.add({ x: 3, y: -4, z: 5 }, 40);
+    await store.saveDamage('storm-2', 7, d);
+    expect(DigStore.damageKey('storm-2')).toBe('storm-2#damage');
+    expect(DigStore.damageKey('storm-2')).not.toContain('/');
+    expect(await kv.get('storm-2#damage')).toBeDefined();
+    expect((await store.loadDamage('storm-2', 7)).get({ x: 3, y: -4, z: 5 })).toBe(40);
+    expect((await store.loadDamage('storm-2', 8)).size).toBe(0);
+    expect((await store.load('storm-2', 7)).stale).toBe(0);
+    await kv.put(DigStore.damageKey('storm-2'), new Uint8Array([7, 7]));
+    expect((await store.loadDamage('storm-2', 7)).size).toBe(0);
+  });
+
+  it('keeps block damage when stale digs are cleared', async () => {
+    const kv = new MemoryKv(), store = new DigStore(kv), d = new BlockDamage();
+    d.add({ x: 1, y: 2, z: 3 }, 9);
+    await store.saveDamage('rock-5', 7, d);
+    await kv.put('rock-5/6/blocks/0,1,1', new Uint8Array([2, 0, 0]));
+    expect(await store.clearStale('rock-5', 7)).toBe(1);
+    expect((await store.loadDamage('rock-5', 7)).get({ x: 1, y: 2, z: 3 })).toBe(9);
   });
 
   it('has no IndexedDB backend where the browser has none', async () => {

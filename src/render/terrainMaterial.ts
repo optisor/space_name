@@ -24,7 +24,7 @@ export interface WorldUniforms {
   uGlintDensity: { value: number };
   /** Block edge darkening on cut and placed faces: line width in metres, and how much it darkens. */
   uEdge: { value: THREE.Vector2 };
-  /** The block being broken: its low corner, and its crack stage (0 for none, else 1 to TUNING.blockDig.crackStages). */
+  /** The aimed damaged block: its low corner, and its crack stage (0 for none, else 1 to TUNING.blockDig.crackStages). */
   uCrack: { value: THREE.Vector4 };
 }
 
