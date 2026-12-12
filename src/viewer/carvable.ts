@@ -26,19 +26,22 @@ export function meshGeometry(m: MeshData): THREE.BufferGeometry {
 /**
  * Rocks (ROCK_STRIDE floats each: x, y, z, size, …) whose ground is still there. Only rocks where `check` says so
  * are tested: half a metre under the ground height at the rock (`ground`) must be solid. A rock's centre sits up to
- * a third of its size above the ground, so the centre is no guide. Unknown solidity (NaN) keeps the rock.
+ * a third of its size above the ground, so the centre is no guide. Unknown solidity (NaN) keeps the rock. A rock
+ * that `placed` says a placed block covers (just above its base, or at its centre) goes too, or it pokes through.
  */
 export function keepRocks(
   rocks: Float32Array,
   solidity: (x: number, y: number, z: number) => number,
   ground: (x: number, z: number) => number,
   check: (x: number, z: number) => boolean,
+  placed?: (x: number, y: number, z: number) => boolean,
 ): Float32Array {
   const keep: number[] = [];
   let dropped = false;
   for (let o = 0; o < rocks.length; o += ROCK_STRIDE) {
     const x = rocks[o], z = rocks[o + 2];
-    if (check(x, z) && solidity(x, ground(x, z) - 0.5, z) <= 0) {
+    const gone = (gy: number) => solidity(x, gy - 0.5, z) <= 0 || (placed !== undefined && (placed(x, gy + 0.05, z) || placed(x, rocks[o + 1], z)));
+    if (check(x, z) && gone(ground(x, z))) {
       dropped = true;
       continue;
     }

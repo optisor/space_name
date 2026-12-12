@@ -227,6 +227,19 @@ describe('rocks over cut ground', () => {
     const solidity = (_x: number, y: number) => (y < 10 ? 1 : -1);
     expect(keepRocks(rocks, solidity, () => 10, () => true).length).toBe(ROCK_STRIDE);
   });
+
+  it('drops rocks a placed block covers at the base or the centre, where asked to look', () => {
+    const rocks = new Float32Array(ROCK_STRIDE * 3);
+    rocks.set([10.5, 10.3, 10.5, 1], 0); // base at 10 m, in the block placed at (10, 10, 10)
+    rocks.set([20.5, 11.2, 20.5, 3], ROCK_STRIDE); // centre in the block placed at (20, 11, 20), one above its base
+    rocks.set([30.5, 10.3, 30.5, 1], ROCK_STRIDE * 2); // nothing placed here
+    const solidity = (_x: number, y: number) => (y < 10 ? 1 : -1);
+    const cubes = ['10,10,10', '20,11,20'];
+    const placed = (x: number, y: number, z: number) => cubes.includes(`${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`);
+    expect([...keepRocks(rocks, solidity, () => 10, () => true, placed)].filter((_, i) => i % ROCK_STRIDE === 0)).toEqual([30.5]);
+    expect(keepRocks(rocks, solidity, () => 10, () => false, placed).length).toBe(rocks.length);
+    expect(keepRocks(rocks, solidity, () => 10, () => true).length).toBe(rocks.length);
+  });
 });
 
 describe('carve batch', () => {

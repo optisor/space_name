@@ -15,7 +15,7 @@ import {
 } from '../render/terrainMaterial';
 import { aimBlock, type AimHit } from '../voxel/aim';
 import { blockInfo, type BlockInfo } from '../voxel/blockInfo';
-import { columnKey, type BlockGrids } from '../voxel/blocks';
+import { PLACED, columnKey, type BlockGrids } from '../voxel/blocks';
 import { BreakProgress, PatternTimer, breakTime, type BreakTarget } from '../voxel/breaking';
 import { voxelWorld, type BuiltMesh } from '../voxel/builder';
 import { ChunkStreamer } from '../voxel/chunks';
@@ -574,7 +574,7 @@ export class View3D {
       let rocks = scatterRocks(p.meta.seed, c.ci * span, c.ck * span, span, look.rocks, rockSite(p, this.sampler), p.meta.geology.landforms, q.rockMin);
       if (this.field && this.dugColumns.size) {
         const field = this.field;
-        rocks = keepRocks(rocks, (x, y, z) => field.solidity(x, y, z), (x, z) => p.heights.height(x, z), (x, z) => this.isDug(x, z));
+        rocks = keepRocks(rocks, (x, y, z) => field.solidity(x, y, z), (x, z) => p.heights.height(x, z), (x, z) => this.isDug(x, z), this.placedAt);
       }
       c.rockData = rocks;
       c.rocks = buildRockMeshes(rocks, kit);
@@ -589,7 +589,14 @@ export class View3D {
     return this.dugColumns.has(columnKey(Math.floor(x / VOXEL_CHUNK), Math.floor(z / VOXEL_CHUNK)));
   }
 
-  /** Rebuilds the rocks of height chunks over broken blocks, without the rocks whose ground is gone. */
+  /** Whether a placed block fills the point (a rock there would poke through it). */
+  private readonly placedAt = (x: number, y: number, z: number): boolean =>
+    (this.blocks?.state(Math.floor(x), Math.floor(y), Math.floor(z)) ?? 0) >= PLACED;
+
+  /**
+   * Rebuilds the rocks of height chunks round changed blocks, without the rocks whose ground is gone or that a placed
+   * block covers.
+   */
   private cutRocks(at: BlockPos[]): void {
     const kit = this.rockKit, field = this.field, p = this.planet;
     if (!kit || !field || !p || !at.length) return;
@@ -600,7 +607,7 @@ export class View3D {
     for (const c of this.chunks) {
       if (!c.rockData || !c.rocks.length) continue;
       if (max.x < c.ci * span || min.x > (c.ci + 1) * span || max.z < c.ck * span || min.z > (c.ck + 1) * span) continue;
-      const kept = keepRocks(c.rockData, (x, y, z) => field.solidity(x, y, z), (x, z) => p.heights.height(x, z), inside);
+      const kept = keepRocks(c.rockData, (x, y, z) => field.solidity(x, y, z), (x, z) => p.heights.height(x, z), inside, this.placedAt);
       if (kept === c.rockData) continue;
       for (const m of c.rocks) {
         this.scene.remove(m);
@@ -615,7 +622,7 @@ export class View3D {
     }
   }
 
-  /** Sends changed block grids and their re-meshes in one batch, drops rocks over broken ground, and tells the page. */
+  /** Sends changed block grids and their re-meshes in one batch, drops the rocks it undermines or buries, and tells the page. */
   private blocksChanged(changed: string[], remesh: string[], at: BlockPos[]): void {
     if (!changed.length) return;
     // The frame count starts at the first change of a batch.
@@ -648,7 +655,7 @@ export class View3D {
     const r = placeFromStock(this.field, this.blocks, a.place, m, this.camera.position, s);
     if (r.ok) {
       this.onStock(s);
-      this.blocksChanged(r.changed, r.remesh, []);
+      this.blocksChanged(r.changed, r.remesh, [a.place]);
     }
     return r;
   }
