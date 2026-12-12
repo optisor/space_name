@@ -194,6 +194,33 @@ export const TUNING = {
     caveLampDecay: 2,    // its fall-off with distance (tune by eye)
     caveAmbient: 0.25,   // sky-light intensity in open space underground (tune by eye)
   },
+  // Mass, carrying, equipment and batteries (gear design).
+  gear: {
+    suitLoadN: 400,          // N the suit bears beyond itself; the limit in kg is suitLoadN / gravity
+    loadFree: 0.6,           // share of the limit carried with no effect
+    loadAtLimit: 0.5,        // movement factor at 100% of the limit
+    overLimitWalk: 0.3,      // walk factor past the limit (no jump, no jetpack)
+    laserKg: 9, packKg: 4, chargeKg: 2.5,
+    reach: 7,                // m, aiming at a drop to pick it up
+    muleReach: 8,            // m, the mule takes a pickup or gives a block to place within this
+    muleKg: 10000,           // mule cargo limit
+    muleFollow: 4,           // m it keeps behind you
+    muleSpeed: 2, muleSpeedLoaded: 1, // m/s empty and at the limit
+    muleStep: 0.5,           // m it climbs
+    muleSlope: 35,           // degrees it climbs
+    muleStuck: 10,           // s without closing on you before "Mule stuck"
+    muleUnload: 10,          // m from the lander for boarding to unload it
+    holdKg: 40000,
+    toolSlots: 4,
+    start: { lasers: 1, packs: 3, charges: 10 },
+    packSeconds: 300,        // s of firing at tier 1 on a full pack
+    packKWh: 0.5,
+    swapSeconds: 2,
+    chargeSeconds: 60,       // s to charge one empty pack aboard
+    reserveKWh: 50,          // ship's power reserve when full
+    solarKW: 2,              // reserve refill while landed
+    batteryWarn: 0.2,
+  },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {
     segments: 48,                // points along the beam, less one
