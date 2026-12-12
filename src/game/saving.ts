@@ -16,6 +16,8 @@ export interface LoadedGame {
   record: PlayerRecord | null;
   /** A player record was saved but could not be read. */
   corrupt: boolean;
+  /** The store failed reading the player record (not a decode error): it may hold progress, so it is not saved over. */
+  unread: boolean;
 }
 
 /**
@@ -29,6 +31,8 @@ export class GameSaves {
   private readonly player: LaterSave<PlayerRecord>;
   /** The open planet's saved damage could not be read: it is not saved, so an empty one never overwrites it. */
   private damageUnread = false;
+  /** The same for the open planet's player record. */
+  private playerUnread = false;
 
   constructor(readonly store: Promise<DigStore | null>) {
     const noSave = () => this.onNoSave();
@@ -46,8 +50,9 @@ export class GameSaves {
 
   /** Reads a planet's grids, damage and player record, after any write still landing. */
   async load(p: PlanetData): Promise<LoadedGame> {
-    const out: LoadedGame = { blocks: new BlockGrids(), damage: new BlockDamage(), record: null, corrupt: false };
+    const out: LoadedGame = { blocks: new BlockGrids(), damage: new BlockDamage(), record: null, corrupt: false, unread: false };
     this.damageUnread = false;
+    this.playerUnread = false;
     const ds = await this.store;
     if (!ds) return out;
     const { id, generatorVersion: version } = p.meta;
@@ -74,6 +79,7 @@ export class GameSaves {
       out.corrupt = r.corrupt;
     } catch (err) {
       console.warn(`Could not load the player: ${errText(err)}`);
+      out.unread = this.playerUnread = true;
     }
     return out;
   }
@@ -86,8 +92,9 @@ export class GameSaves {
     if (!this.damageUnread) this.damage.queue(p, damage);
   }
 
-  /** Writes the player record now (after earlier writes). */
+  /** Writes the player record now (after earlier writes); never over a record that could not be read this visit. */
   savePlayer(p: PlanetData, r: PlayerRecord): void {
+    if (this.playerUnread) return;
     this.player.queue(p, r);
     void this.player.flush();
   }

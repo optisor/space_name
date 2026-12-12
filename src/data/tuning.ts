@@ -77,6 +77,7 @@ export const TUNING = {
     roofRay: { min: 4, above: 2, step: 0.5 }, // m: the roof check looks up at least min, or to above the old ground; probe step
     unstickNear: 3,         // m, block changes this close to the player check it is not shut in rock
     stepEaseMin: 0.1,       // m, a rise of the feet in one frame on the ground above this is a step-up the eye eases over
+    breath: { minGain: 0.3, maxGain: 1, slowPeriod: 3, fastPeriod: 1, volume: 0.35, inhale: 0.35, exhale: 0.45 }, // suffocation breathing: loudness and seconds per breath from the start to the end of suffocation; master volume; shares of a breath spent breathing in and out
     pickupRadius: 1.5,      // m, drops this close to the chest come to the backpack
     pack: { slots: 8, stack: 50 },
     hold: { slots: 40, stack: 50 },

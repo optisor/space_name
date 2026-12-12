@@ -163,6 +163,8 @@ export class PlanetScene {
   private ghost = false;
   private underground = false;
   private running = false;
+  /** Bumped by every open and close, so a loop from an earlier open stops even when the scene reopened within one frame. */
+  private loopToken = 0;
   private last = 0;
   private sinceLod = 0;
   private resizeObs = new ResizeObserver(() => this.resize());
@@ -338,13 +340,14 @@ export class PlanetScene {
     this.resize();
     this.running = true;
     this.last = performance.now();
+    const token = ++this.loopToken;
     const loop = (now: number) => {
-      if (!this.running || !this.renderer) return;
+      if (token !== this.loopToken || !this.running || !this.renderer) return;
       const dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
       this.frame++;
       this.onFrame(dt);
-      if (!this.running || !this.renderer) return;
+      if (token !== this.loopToken || !this.running || !this.renderer) return;
       this.step(dt);
       this.afterFrame(dt);
       this.renderer.render(this.scene, this.camera);
@@ -413,6 +416,7 @@ export class PlanetScene {
 
   close(): void {
     this.running = false;
+    this.loopToken++;
     this.resizeObs.disconnect();
     if (document.pointerLockElement) document.exitPointerLock();
     for (const c of this.chunks) {

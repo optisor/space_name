@@ -8,6 +8,7 @@ import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
 import { Inventory, type Slot } from '../voxel/inventory';
 import type { Vec3 } from '../voxel/solidity';
+import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
 import { Crew } from './crew';
 import { Input, moveInput } from './input';
@@ -76,6 +77,10 @@ export class GameSession {
   onBackpack: () => void = () => {};
 
   private planet: PlanetData | null = null;
+  /** Laboured breathing while the tank is empty. */
+  private readonly breathing = new Breathing();
+  /** A start is loading saves and opening the scene; another start is refused until it is done. */
+  private starting = false;
   private pad = 0;
   private input: Input | null = null;
   private over = false;
@@ -125,8 +130,21 @@ export class GameSession {
     s.onBlast = (at, size) => this.blasted(at, size);
   }
 
-  /** Opens a planet on foot: continues its saved record, or starts beside the lander on pad `pad`. */
+  /**
+   * Opens a planet on foot: continues its saved record, or starts beside the lander on pad `pad`. A call made while an
+   * earlier start is still loading is refused (it resolves at once and changes nothing).
+   */
   async start(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void> {
+    if (this.starting) return;
+    this.starting = true;
+    try {
+      await this.begin(p, bytes, pad);
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  private async begin(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void> {
     await this.stop();
     const saved = await this.saves.load(p);
     const r = saved.record;
@@ -171,6 +189,7 @@ export class GameSession {
       this.tier = 1;
       this.chargeSize = Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2);
       if (saved.corrupt) this.onMessage('Your saved progress for this planet could not be read; starting fresh at the pad. Your digging is kept.', true);
+      if (saved.unread) this.onMessage("Your saved progress for this planet could not be read, so this visit won't be saved over it.", true);
     }
     this.selected = this.pack.materials()[0] ?? 0;
 
@@ -212,6 +231,7 @@ export class GameSession {
 
   /** Closes the visit; resolves once every save has landed. */
   async stop(): Promise<void> {
+    this.breathing.stop();
     if (this.planet && !this.over) this.saveNow();
     this.input?.dispose();
     this.input = null;
@@ -281,6 +301,7 @@ export class GameSession {
     input.onWheel = (step) => this.cycleMaterial(step);
     input.onPause = (paused) => {
       if (paused) {
+        this.breathing.stop();
         this.scene.stopTools();
         this.saveNow();
       }
@@ -505,6 +526,9 @@ export class GameSession {
     }
     this.blocksChanged = false;
     this.input?.endFrame();
+    // Breathing grows loud and fast over the suffocation; it stops on refill, death, pause and the end of the run.
+    const breathe = !paused && !this.over && !this.aboard && !this.waiting && this.oxygen.left <= 0;
+    this.breathing.run(breathe, this.oxygen.suffocating / O.suffocateSeconds, dt);
     this.setChest();
     this.placeCamera(dt);
     this.scene.setActive(this.active());
@@ -544,7 +568,7 @@ export class GameSession {
   private oxygenEvent(e: 'warn20' | 'warn10' | 'empty' | 'dead'): void {
     if (e === 'warn20') this.onMessage('Oxygen 20%', true);
     else if (e === 'warn10') this.onMessage('Oxygen 10%', true);
-    else if (e === 'empty') this.onMessage('Oxygen empty: get to the lander', true);
+    else if (e === 'empty') this.onMessage('Suffocating: get to the lander', true);
     else this.die();
   }
 
