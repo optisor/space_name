@@ -64,4 +64,14 @@ describe('drops', () => {
     expect(d.step(T.blockDig.pickupTime, near)).toEqual([{ kind: 'block', material: GRANITE, slot: 0, tonnes: 0 }]);
     expect(d.items).toHaveLength(0);
   });
+
+  it('does not fall through a one-block floor after a long step', () => {
+    const solidity = (_x: number, y: number, _z: number) => (y >= 9 && y < 10 ? 1 : -1);
+    const d = new Drops(solidity, 9.8);
+    d.spawn(block({ y: 20 }));
+    d.step(1, far);
+    d.step(1, far);
+    expect(d.items[0].resting).toBe(true);
+    expect(d.items[0].y - T.blockDig.dropSize / 2).toBeGreaterThanOrEqual(10);
+  });
 });

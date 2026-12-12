@@ -22,6 +22,8 @@ export interface AimHit {
 export function aimBlock(
   field: { solidity(x: number, y: number, z: number): number }, o: Vec3, d: Vec3, reach: number = T.blockDig.reach,
 ): AimHit | null {
+  // The march steps 0.25 m, so a ray grazing the corner of a cut face or placed block with a chord shorter than that
+  // can pass through it unseen and hit what lies behind.
   const hit = raycastSolid(field, o, d, reach);
   if (!hit) return null;
   // The block holding the point just past the surface along the ray.

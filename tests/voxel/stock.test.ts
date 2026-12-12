@@ -31,4 +31,15 @@ describe('stock', () => {
     expect(back.ore).toEqual([1.5]);
     expect(() => Stock.decode(new TextEncoder().encode('{"v":2}'))).toThrow(/corrupt/);
   });
+
+  it('rejects truncated, misshapen and negative data as corrupt', () => {
+    const dec = (t: string) => () => Stock.decode(new TextEncoder().encode(t));
+    expect(dec('{"v":1,"blocks":[[1,')).toThrow(/corrupt/);
+    expect(dec('null')).toThrow(/corrupt/);
+    expect(dec('{"v":1,"blocks":[5],"ore":[]}')).toThrow(/corrupt/);
+    expect(dec('{"v":1,"blocks":[[1,-2]],"ore":[]}')).toThrow(/corrupt/);
+    expect(dec('{"v":1,"blocks":[],"ore":[-0.5]}')).toThrow(/corrupt/);
+    expect(dec('{"v":1,"blocks":[],"ore":["x"]}')).toThrow(/corrupt/);
+    expect(dec('{"v":1,"blocks":[],"ore":[1e999]}')).toThrow(/corrupt/);
+  });
 });

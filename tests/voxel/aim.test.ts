@@ -49,3 +49,15 @@ describe('aim', () => {
     expect(a.place).toEqual({ x: 30, y, z: 29 });
   });
 });
+
+describe('aim, grazing rays', () => {
+  it('a shallow ray that skims the wall of a cut still stops on the wall it meets, not past it', () => {
+    const blocks = new BlockGrids(), y = top(30, 30) - 1;
+    for (let x = 28; x <= 31; x++) blocks.set(x, y, 30, BROKEN);
+    const f = new SolidityField(heights, vol, SEED, blocks);
+    const a = aimBlock(f, { x: 28.2, y: y + 0.5, z: 30.9 }, { x: 0.99875, y: 0, z: 0.05 })!;
+    expect(a.block).toEqual({ x: 30, y, z: 31 });
+    expect(a.normal).toEqual({ x: 0, y: 0, z: -1 });
+    expect(a.place).toEqual({ x: 30, y, z: 30 });
+  });
+});

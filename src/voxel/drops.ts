@@ -93,16 +93,21 @@ export class Drops {
         if (!ground(d.x, d.y - half - 0.02, d.z)) d.resting = false;
         else continue;
       }
-      d.vy -= this.gravity * dt;
-      const y = d.y + d.vy * dt;
-      if (d.vy < 0 && ground(d.x, y - half, d.z)) {
-        // Rest on the surface: climb back out of the ground in small steps.
-        let top = y;
-        for (let k = 0; k < 40 && ground(d.x, top - half, d.z); k++) top += 0.025;
-        d.y = top;
-        d.vy = 0;
-        d.resting = true;
-      } else d.y = y;
+      // Sub-step the fall so a lag spike or a fast drop cannot skip over a thin floor.
+      const n = Math.min(400, Math.max(1, Math.ceil(((Math.abs(d.vy) + this.gravity * dt) * dt) / 0.25)));
+      const h = dt / n;
+      for (let k = 0; k < n && !d.resting; k++) {
+        d.vy -= this.gravity * h;
+        const y = d.y + d.vy * h;
+        if (d.vy < 0 && ground(d.x, y - half, d.z)) {
+          // Rest on the surface: climb back out of the ground in small steps.
+          let top = y;
+          for (let j = 0; j < 40 && ground(d.x, top - half, d.z); j++) top += 0.025;
+          d.y = top;
+          d.vy = 0;
+          d.resting = true;
+        } else d.y = y;
+      }
     }
     return got;
   }

@@ -40,11 +40,21 @@ export class Stock {
   }
 
   static decode(bytes: Uint8Array): Stock {
-    const j = JSON.parse(new TextDecoder().decode(bytes)) as { v: number; blocks: [number, number][]; ore: number[] };
-    if (j.v !== 1 || !Array.isArray(j.blocks) || !Array.isArray(j.ore)) throw new Error('Stock is corrupt');
+    const bad = () => new Error('Stock is corrupt');
+    let j: { v?: unknown; blocks?: unknown; ore?: unknown };
+    try {
+      j = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      throw bad();
+    }
+    if (!j || j.v !== 1 || !Array.isArray(j.blocks) || !Array.isArray(j.ore)) throw bad();
     const s = new Stock();
-    for (const [m, n] of j.blocks) if (Number.isInteger(m) && Number.isInteger(n) && n > 0) s.addBlocks(m, n);
-    j.ore.forEach((t, i) => (s.ore[i] = Number(t) || 0));
+    for (const e of j.blocks) {
+      if (!Array.isArray(e) || e.length !== 2 || !Number.isInteger(e[0]) || !Number.isInteger(e[1]) || e[1] < 0) throw bad();
+      if (e[1] > 0) s.addBlocks(e[0], e[1]);
+    }
+    for (const t of j.ore) if (typeof t !== 'number' || !Number.isFinite(t) || t < 0) throw bad();
+    (j.ore as number[]).forEach((t, i) => (s.ore[i] = t));
     return s;
   }
 }
