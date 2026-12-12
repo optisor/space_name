@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  equipScreen, holdScreen, lifeScreen, MAX_SCREEN_LINES, planetScreen, powerScreen, type ScreenState,
+  equipScreen, holdScreen, WAYS, way, lifeScreen, MAX_SCREEN_LINES, planetScreen, powerScreen, type ScreenState,
 } from '../../src/game/screens';
 
 const sample = (): ScreenState => ({
@@ -10,7 +10,7 @@ const sample = (): ScreenState => ({
     { name: 'Iron ore', count: 2, kg: 9000 },
   ], limitKg: 40000 },
   mule: { near: true, kg: 2700, limitKg: 10000, dist: 6, bearing: 0 },
-  shipAir: { share: 0.5, refills: 10 },
+  shipAir: { share: 0.5, refills: 10, warnShare: 0.2 },
   suitTank: 0.63,
   crew: { aboard: 1, left: 2 },
   power: { reserveKWh: 30, maxKWh: 60, solarKW: 1.5 },
@@ -41,8 +41,8 @@ describe('screens', () => {
   it('hold: mule near and far', () => {
     expect(texts(holdScreen(sample()))).toContain('Mule 2.7 t / 10 t · 6 m');
     const s = sample();
-    s.mule.near = false;
-    s.mule.dist = 1200;
+    s.mule!.near = false;
+    s.mule!.dist = 1200;
     expect(texts(holdScreen(s)).join('\n')).toContain('Mule far · 1.2 km');
   });
 
@@ -68,9 +68,80 @@ describe('screens', () => {
 
   it('life: empty reserve warns', () => {
     const s = sample();
-    s.shipAir = { share: 0, refills: 0 };
+    s.shipAir = { share: 0, refills: 0, warnShare: 0.2 };
     const w = lifeScreen(s).find((x) => x.warn);
-    expect(w?.text).toBe('Ship oxygen exhausted');
+    expect(w?.text).toBe("Ship's oxygen empty: suit only");
+  });
+
+  it('life: low reserve warns early, healthy does not, refills pluralise', () => {
+    const s = sample();
+    s.shipAir = { share: 0.2, refills: 1.9, warnShare: 0.2 };
+    const l = lifeScreen(s);
+    expect(l.find((x) => x.warn)?.text).toBe("Ship's oxygen low");
+    expect(texts(l)).toContain('Ship O₂ 20% · 1 refill');
+    expect(lifeScreen(sample()).some((x) => x.warn)).toBe(false);
+  });
+
+  it('non-finite inputs become 0 or a dash', () => {
+    const s = sample();
+    s.suitTank = NaN;
+    s.shipAir = { share: Infinity, refills: NaN, warnShare: 0.2 };
+    s.power = { reserveKWh: NaN, maxKWh: Infinity, solarKW: NaN };
+    s.laserCharge = NaN;
+    s.mule = { near: true, kg: NaN, limitKg: Infinity, dist: NaN, bearing: NaN };
+    s.lander = { dist: Infinity, bearing: NaN };
+    for (const f of [holdScreen, lifeScreen, powerScreen, equipScreen, planetScreen]) {
+      for (const x of f(s)) {
+        expect(x.text).not.toMatch(/NaN|Infinity/);
+        if (x.bar !== undefined) expect(Number.isFinite(x.bar)).toBe(true);
+      }
+    }
+    expect(texts(holdScreen(s))).toContain('Mule \u2014 / \u2014 · \u2014');
+    expect(texts(planetScreen(s))).toContain('Lander \u2014 \u2014');
+    expect(texts(lifeScreen(s))).toContain('Suit tank 0%');
+  });
+
+  it('no mule', () => {
+    const s = sample();
+    s.mule = null;
+    expect(texts(holdScreen(s))).toContain('No mule');
+    expect(texts(planetScreen(s))).toContain('No mule');
+  });
+
+  it('no packs, and exact "and N more" on packs, hold and bodies', () => {
+    const s = sample();
+    s.packs = [];
+    expect(texts(powerScreen(s))).toContain('No packs');
+    s.packs = Array.from({ length: 7 }, () => ({ charge: 1, where: 'lander' }));
+    expect(texts(powerScreen(s))).toContain('and 3 more');
+    s.hold.stacks = Array.from({ length: 10 }, (_, i) => ({ name: `Ore ${i}`, count: 1, kg: 100 + i }));
+    expect(texts(holdScreen(s))).toContain('and 4 more');
+    s.bodies = Array.from({ length: 6 }, () => ({ dist: 10, bearing: 0 }));
+    const t = texts(planetScreen(s));
+    expect(t.filter((x) => x.startsWith('Body ')).length).toBe(1);
+    expect(t).toContain('and 5 more');
+  });
+
+  it('planet shows the suit limit', () => {
+    expect(texts(planetScreen(sample()))).toContain('Suit limit 667 kg');
+  });
+
+  it('worst cases stay within the line limit', () => {
+    const s = sample();
+    s.packs = Array.from({ length: 9 }, () => ({ charge: 0, where: 'lander' }));
+    s.power.reserveKWh = 0;
+    s.shipAir.share = 0;
+    s.bodies = Array.from({ length: 20 }, () => ({ dist: 5, bearing: 1 }));
+    s.slots = Array.from({ length: 12 }, () => 'Laser');
+    s.hold.stacks = Array.from({ length: 30 }, (_, i) => ({ name: `Ore ${i}`, count: 2, kg: i + 1 }));
+    for (const f of [holdScreen, lifeScreen, powerScreen, equipScreen, planetScreen]) {
+      expect(f(s).length).toBeLessThanOrEqual(MAX_SCREEN_LINES + 1);
+    }
+  });
+
+  it.each(WAYS.map((w, i) => [i, w] as const))('bearing %i eighth turns reads %s', (i, name) => {
+    expect(way((i * Math.PI) / 4)).toBe(name);
+    expect(way((i * Math.PI) / 4 - 2 * Math.PI)).toBe(name);
   });
 
   it('power: reserve, solar, packs, laser; empty warns', () => {
@@ -91,7 +162,7 @@ describe('screens', () => {
     expect(t[0]).toBe('EQUIPMENT');
     expect(t).toContain('1 Laser');
     expect(t).toContain('3 empty');
-    expect(t).toContain('Spares: 1 packs, 3 charges');
+    expect(t).toContain('Spares: 1 pack, 3 charges');
     expect(t).toContain('Load 41 / 667 kg');
   });
 

@@ -1,4 +1,4 @@
-import { loadText, formatDistance } from './hud';
+import { formatDistance } from './hud';
 import { formatMass } from './pickup';
 
 /** One line of a cockpit screen; `bar` (0 to 1) draws a bar under the text, `warn` shows it as a warning. */
@@ -11,8 +11,10 @@ export const MAX_PACK_LINES = 4;
 
 export interface ScreenState {
   hold: { stacks: { name: string; count: number; kg: number }[]; limitKg: number };
-  mule: { near: boolean; kg: number; limitKg: number; dist: number; bearing: number };
-  shipAir: { share: number; refills: number };
+  /** Null when the mule is not there. */
+  mule: { near: boolean; kg: number; limitKg: number; dist: number; bearing: number } | null;
+  /** `warnShare`: the share at or below which the ship's oxygen is called low. */
+  shipAir: { share: number; refills: number; warnShare: number };
   suitTank: number;
   crew: { aboard: number; left: number };
   power: { reserveKWh: number; maxKWh: number; solarKW: number };
@@ -30,21 +32,29 @@ export interface ScreenState {
   surfaceSeconds: number;
 }
 
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+/** The value, or `fallback` when it is NaN or infinite. */
+const finite = (v: number, fallback = 0): number => (Number.isFinite(v) ? v : fallback);
+const clamp01 = (v: number) => Math.max(0, Math.min(1, finite(v)));
 const pct = (v: number) => `${Math.round(clamp01(v) * 100)}%`;
-const num = (v: number) => String(Number(v.toFixed(1)));
+const num = (v: number) => String(Number(finite(v).toFixed(1)));
+const dash = '\u2014';
+const mass = (kg: number) => (Number.isFinite(kg) ? formatMass(kg) : dash);
+const dist = (m: number) => (Number.isFinite(m) ? formatDistance(m) : dash);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-const WAYS = ['ahead', 'ahead right', 'right', 'behind right', 'behind', 'behind left', 'left', 'ahead left'];
-/** "ahead", "right", "behind left"...: the eight-way direction of a bearing in radians. */
-function way(bearing: number): string {
+/** Eight-way direction names, clockwise from straight ahead. */
+export const WAYS = ['ahead', 'ahead right', 'right', 'behind right', 'behind', 'behind left', 'left', 'ahead left'];
+/** "ahead", "right", "behind left"...: the eight-way direction of a bearing in radians; a dash when it is not a number. */
+export function way(bearing: number): string {
+  if (!Number.isFinite(bearing)) return dash;
   const turn = ((bearing / (2 * Math.PI)) % 1 + 1) % 1;
   return WAYS[Math.round(turn * 8) % 8];
 }
 
-const where = (t: { dist: number; bearing: number }) => `${formatDistance(t.dist)} ${way(t.bearing)}`;
+const where = (t: { dist: number; bearing: number }) => `${dist(t.dist)} ${way(t.bearing)}`;
 
 function clock(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
+  const s = Math.max(0, Math.floor(finite(sec)));
   const ss = String(s % 60).padStart(2, '0');
   const m = Math.floor(s / 60) % 60;
   const h = Math.floor(s / 3600);
@@ -52,18 +62,19 @@ function clock(sec: number): string {
 }
 
 export function holdScreen(s: ScreenState): ScreenLine[] {
-  const total = s.hold.stacks.reduce((n, t) => n + t.kg, 0);
-  const share = s.hold.limitKg > 0 ? total / s.hold.limitKg : 0;
-  const out: ScreenLine[] = [{ text: 'HOLD' }, { text: `${formatMass(total)} / ${formatMass(s.hold.limitKg)} · ${pct(share)}`, bar: clamp01(share) }];
-  const mule: ScreenLine = s.mule.near
-    ? { text: `Mule ${formatMass(s.mule.kg)} / ${formatMass(s.mule.limitKg)} · ${formatDistance(s.mule.dist)}` }
-    : { text: `Mule far · ${formatDistance(s.mule.dist)}` };
+  const total = s.hold.stacks.reduce((n, t) => n + finite(t.kg), 0);
+  const share = s.hold.limitKg > 0 ? finite(total / s.hold.limitKg) : 0;
+  const out: ScreenLine[] = [{ text: 'HOLD' }, { text: `${mass(total)} / ${mass(s.hold.limitKg)} · ${pct(share)}`, bar: clamp01(share) }];
+  const m = s.mule;
+  const mule: ScreenLine = !m ? { text: 'No mule' }
+    : m.near ? { text: `Mule ${mass(m.kg)} / ${mass(m.limitKg)} · ${dist(m.dist)}` }
+    : { text: `Mule far · ${dist(m.dist)}` };
   const room = MAX_SCREEN_LINES - 2;
   if (s.hold.stacks.length === 0) out.push({ text: 'Empty' });
   else {
-    const sorted = [...s.hold.stacks].sort((a, b) => b.kg - a.kg);
+    const sorted = [...s.hold.stacks].sort((a, b) => finite(b.kg) - finite(a.kg));
     const shown = sorted.length > room ? room - 1 : sorted.length;
-    for (const t of sorted.slice(0, shown)) out.push({ text: `${t.name}${t.count > 1 ? ` × ${t.count}` : ''} · ${formatMass(t.kg)}` });
+    for (const t of sorted.slice(0, shown)) out.push({ text: `${t.name}${t.count > 1 ? ` × ${t.count}` : ''} · ${mass(t.kg)}` });
     if (sorted.length > shown) out.push({ text: `and ${sorted.length - shown} more` });
   }
   out.push(mule);
@@ -72,9 +83,12 @@ export function holdScreen(s: ScreenState): ScreenLine[] {
 
 export function lifeScreen(s: ScreenState): ScreenLine[] {
   const out: ScreenLine[] = [{ text: 'LIFE SUPPORT' }];
-  const empty = s.shipAir.share <= 0;
-  if (empty) out.push({ text: 'Ship oxygen exhausted', warn: true });
-  out.push({ text: `Ship O₂ ${pct(s.shipAir.share)} · ${s.shipAir.refills} refills`, bar: clamp01(s.shipAir.share), warn: empty });
+  const air = clamp01(s.shipAir.share);
+  const empty = air <= 0;
+  const low = !empty && air <= finite(s.shipAir.warnShare);
+  if (empty) out.push({ text: "Ship's oxygen empty: suit only", warn: true });
+  else if (low) out.push({ text: "Ship's oxygen low", warn: true });
+  out.push({ text: `Ship O₂ ${pct(air)} · ${plural(Math.max(0, Math.floor(finite(s.shipAir.refills))), 'refill')}`, bar: air, warn: empty || low });
   out.push({ text: `Suit tank ${pct(s.suitTank)}`, bar: clamp01(s.suitTank) });
   out.push({ text: `Crew aboard ${s.crew.aboard} · left ${s.crew.left}` });
   out.push({ text: empty ? 'Cabin air thin' : 'Cabin air breathable' });
@@ -83,11 +97,12 @@ export function lifeScreen(s: ScreenState): ScreenLine[] {
 
 export function powerScreen(s: ScreenState): ScreenLine[] {
   const p = s.power;
-  const share = p.maxKWh > 0 ? p.reserveKWh / p.maxKWh : 0;
+  const share = p.maxKWh > 0 ? finite(p.reserveKWh / p.maxKWh) : 0;
   const out: ScreenLine[] = [{ text: 'POWER' }];
-  if (p.reserveKWh <= 0) out.push({ text: 'Power reserve empty', warn: true });
-  out.push({ text: `Reserve ${num(p.reserveKWh)} / ${num(p.maxKWh)} kWh`, bar: clamp01(share), warn: p.reserveKWh <= 0 });
+  if (!(p.reserveKWh > 0)) out.push({ text: 'Power reserve empty', warn: true });
+  out.push({ text: `Reserve ${num(p.reserveKWh)} / ${num(p.maxKWh)} kWh`, bar: clamp01(share), warn: !(p.reserveKWh > 0) });
   out.push({ text: `Solar ${num(p.solarKW)} kW` });
+  if (s.packs.length === 0) out.push({ text: 'No packs' });
   s.packs.slice(0, MAX_PACK_LINES).forEach((k, i) => out.push({ text: `Pack ${i + 1} · ${pct(k.charge)} · ${k.where}`, bar: clamp01(k.charge) }));
   if (s.packs.length > MAX_PACK_LINES) out.push({ text: `and ${s.packs.length - MAX_PACK_LINES} more` });
   out.push({ text: `Laser ${pct(s.laserCharge)}`, bar: clamp01(s.laserCharge) });
@@ -97,8 +112,8 @@ export function powerScreen(s: ScreenState): ScreenLine[] {
 export function equipScreen(s: ScreenState): ScreenLine[] {
   const out: ScreenLine[] = [{ text: 'EQUIPMENT' }];
   s.slots.slice(0, MAX_SCREEN_LINES - 2).forEach((n, i) => out.push({ text: `${i + 1} ${n ?? 'empty'}` }));
-  out.push({ text: `Spares: ${s.spares.packs} packs, ${s.spares.charges} charges` });
-  out.push({ text: loadText(s.suit.loadKg, s.suit.limitKg) });
+  out.push({ text: `Spares: ${plural(s.spares.packs, 'pack')}, ${plural(s.spares.charges, 'charge')}` });
+  out.push({ text: Number.isFinite(s.suit.limitKg) ? `Load ${Math.round(finite(s.suit.loadKg))} / ${Math.round(s.suit.limitKg)} kg` : `Load ${Math.round(finite(s.suit.loadKg))} kg` });
   return out;
 }
 
@@ -107,12 +122,15 @@ export function planetScreen(s: ScreenState): ScreenLine[] {
     { text: 'PLANET' },
     { text: `${s.planet.name} · ${s.planet.type}` },
     { text: `Gravity ${num(s.planet.gravity)} m/s²` },
+    { text: `Suit limit ${Number.isFinite(s.suit.limitKg) ? mass(s.suit.limitKg) : 'none'}` },
     { text: `Pad ${s.pad.index} · ${s.pad.difficulty}` },
     { text: `Lander ${where(s.lander)}` },
-    { text: `Mule ${where(s.mule)}` },
+    { text: s.mule ? `Mule ${where(s.mule)}` : 'No mule' },
   ];
   const room = MAX_SCREEN_LINES - (out.length - 1) - 1;
-  s.bodies.slice(0, room).forEach((b, i) => out.push({ text: `Body ${i + 1} ${where(b)}` }));
+  const shown = s.bodies.length > room ? room - 1 : s.bodies.length;
+  s.bodies.slice(0, shown).forEach((b, i) => out.push({ text: `Body ${i + 1} ${where(b)}` }));
+  if (s.bodies.length > shown) out.push({ text: `and ${s.bodies.length - shown} more` });
   out.push({ text: `On surface ${clock(s.surfaceSeconds)}` });
   return out;
 }
