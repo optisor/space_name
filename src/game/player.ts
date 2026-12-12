@@ -23,8 +23,12 @@ export interface MoveEnv {
 }
 
 const O = T.onFoot;
-/** Heights above the feet sampled for the body, and the ring of points round the axis. */
-const BODY = [0.05, 0.45, 0.9, 1.35, O.height - 0.01];
+/**
+ * Heights above the feet sampled for the body, and the ring of points round the axis. The lowest sits 0.12 m up: the
+ * feet rest where the inner ring clears the ground, so on a slope the outer ring is that much higher, and a lower
+ * sample would count the slope under you as a wall (up to about 43°). Lumps below it are climbed by the feet.
+ */
+const BODY = [0.12, 0.45, 0.9, 1.35, O.height - 0.01];
 /** The same with a sample just above the feet, for stepping up and unsticking (the feet must be clear too). */
 const BODY_LOW = [0.01, ...BODY];
 const RING = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
@@ -150,14 +154,42 @@ export class Player {
   }
 
   /** Follows the ground down by at most stepDown, so descending slopes do not make a walker airborne. */
+  /** Whether rock touches the feet (the centre or the inner ring) at height y. */
+  private feetIn(s: Solidity, y: number): boolean {
+    return this.grounded(s, this.x, y + 0.04, this.z);
+  }
+
+  /**
+   * Where feet that are grounded at y come to rest: the lowest height at which they clear the rock, found to a fraction
+   * of a millimetre. It depends only on the ground, not on y, so a player standing still stays at one height instead of
+   * sinking under gravity and popping back out in steps (which showed as a jitter).
+   */
+  private settle(s: Solidity, y: number): number {
+    let lo: number, hi: number;
+    if (this.feetIn(s, y)) {
+      // In the ground: climb out in steps, at most 0.8 m.
+      hi = y;
+      for (let j = 0; j < 40 && this.feetIn(s, hi); j++) hi += 0.02;
+      lo = hi - 0.02;
+    } else {
+      // Clear, with ground within 0.04 m below.
+      lo = y - 0.04;
+      hi = y;
+    }
+    for (let k = 0; k < 12; k++) {
+      const mid = (lo + hi) / 2;
+      if (this.feetIn(s, mid)) lo = mid;
+      else hi = mid;
+    }
+    return hi;
+  }
+
   private snapDown(s: Solidity): void {
     if (this.supported(s, this.x, this.y, this.z)) return;
     for (let k = 1; k * LIFT <= O.stepDown + 1e-9; k++) {
       const y = this.y - (k * Math.round(LIFT * 100)) / 100;
       if (this.grounded(s, this.x, y, this.z)) {
-        let top = y;
-        for (let j = 0; j < 3 && this.grounded(s, this.x, top + 0.04, this.z); j++) top += 0.02;
-        this.y = top;
+        this.y = this.settle(s, y);
         return;
       }
     }
@@ -198,10 +230,8 @@ export class Player {
     const y = this.y + dy;
     if (dy < 0) {
       if (this.grounded(s, this.x, y, this.z)) {
-        // Land: rise back out of the ground in small steps (feet clear of it), at most 0.8 m.
-        let top = y;
-        for (let j = 0; j < 40 && this.grounded(s, this.x, top + 0.04, this.z); j++) top += 0.02;
-        this.y = top;
+        // Land, or keep standing: the feet rest on the surface itself, the same height every frame.
+        this.y = this.settle(s, y);
         this.vy = 0;
         this.onGround = true;
         return;

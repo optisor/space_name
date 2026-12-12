@@ -213,4 +213,21 @@ describe('player', () => {
     expect(a.x).toBeGreaterThan(0.05);
     expect(b.x).toBeCloseTo(0, 5);
   });
+  it('stands still without bobbing, on flat ground, slopes and bumps, on every world', () => {
+    const slope: Solid = (x, y) => (y < -Math.tan((30 * Math.PI) / 180) * x ? 1 : -1);
+    // Smooth bumps, like the trilinear ground: no straight lines.
+    const bumps: Solid = (x, y, z) => (y < 0.3 * Math.sin(x * 1.7) * Math.cos(z * 1.3) ? 1 : -1);
+    for (const s of [floor, slope, bumps])
+      for (const g of [0.6, 1.6, 7]) {
+        const p = new Player(0.3, 1, 0.2);
+        run(p, s, 2, idle, g); // land and settle
+        const ys: number[] = [];
+        for (let t = 0; t < 2; t += 1 / 60) {
+          p.step(1 / 60, idle, env(g), s);
+          ys.push(p.y);
+          expect(p.onGround).toBe(true);
+        }
+        expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.002);
+      }
+  });
 });
