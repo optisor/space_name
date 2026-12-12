@@ -1,7 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import { ChunkBuilder, type BuiltMesh, type VoxelWorld } from './builder';
 import { BuildQueue } from './buildQueue';
-import type { DigGrids } from './digGrid';
+import type { BlockGrids } from './blocks';
 import type { FromWorker, GridEntry, ToWorker } from './workerCore';
 
 export interface WorkerLike {
@@ -15,7 +15,7 @@ export interface ClientOptions {
   /** The planet blob, as saved; the worker decodes its own copy. */
   bytes: Uint8Array;
   world: VoxelWorld;
-  digs: DigGrids;
+  blocks: BlockGrids;
   createWorker?: () => WorkerLike | null;
   /** Worker silence, with requests waiting, before falling back; counted once the worker has decoded the planet. */
   timeoutMs?: number;
@@ -79,7 +79,7 @@ export class VoxelClient {
     // The worker gets its own copy, moved rather than copied again; the caller keeps the original.
     const bytes = o.bytes.slice();
     w.postMessage({ type: 'init', bytes }, [bytes.buffer]);
-    this.sendGrids(o.digs.keys());
+    this.sendGrids(o.blocks.keys());
     this.timer = setInterval(() => this.watch(), Math.min(T.voxel.watchMs, this.timeoutMs / 2, this.initTimeoutMs / 2));
   }
 
@@ -104,19 +104,19 @@ export class VoxelClient {
     });
   }
 
-  /** Copies the named dig grids (or their removal) to the worker; the fallback reads the shared grids directly. */
+  /** Copies the named block grids (or their removal) to the worker; the fallback reads the shared grids directly. */
   sendGrids(keys: Iterable<string>): void {
     if (!this.worker) return;
     const grids: GridEntry[] = [], move: Transferable[] = [];
     for (const key of keys) {
-      const c = this.o.digs.chunk(key);
-      if (!c) {
+      const g = this.o.blocks.chunk(key);
+      if (!g) {
         grids.push({ key });
         continue;
       }
-      const removal = c.removal.slice(), tool = c.tool.slice();
-      grids.push({ key, removal, tool });
-      move.push(removal.buffer, tool.buffer);
+      const state = g.slice();
+      grids.push({ key, state });
+      move.push(state.buffer);
     }
     if (grids.length) this.worker.postMessage({ type: 'grids', grids }, move);
   }
@@ -205,7 +205,7 @@ export class VoxelClient {
         this.localBusy = false;
         return;
       }
-      this.fallback ??= new ChunkBuilder(this.o.world, this.o.digs);
+      this.fallback ??= new ChunkBuilder(this.o.world, this.o.blocks);
       this.current = job;
       this.fallback
         .build(job.key)

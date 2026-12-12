@@ -1,4 +1,4 @@
-import { CHUNK, type RemovalLookup } from './solidity';
+import { CHUNK } from './solidity';
 
 export const GRID_BYTES = CHUNK ** 3;
 export type ToolId = 'laser' | 'charge' | 'borer' | 'vehicle';
@@ -23,7 +23,7 @@ export function parseChunkKey(key: string): [number, number, number] {
 }
 
 /** The dig grids of one planet, by chunk key. Only dug chunks have one. */
-export class DigGrids implements RemovalLookup {
+export class DigGrids {
   private readonly chunks = new Map<string, DigChunk>();
   private lastKey = '';
   private last: DigChunk | undefined;

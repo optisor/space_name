@@ -145,7 +145,6 @@ export const TUNING = {
     glintScale: 9,       // ore glint candidate points per metre: one speck may sit in each cell of this grid
     glintSize: 0.008,    // m: radius of an ore glint speck (about 1.5 cm across, 2 to 3 pixels at 5 m)
     glintDensity: 0.4,   // share of grid cells that hold a speck at the richest grade; it falls in proportion to grade
-    freshDrop: 0.5,      // solidity units digging must lower a vertex by (interpolated between its corners) for fully fresh cut rock
     caveLamp: 3,         // intensity of the camera lamp in open space underground, where walls are close and opaque (tune by eye)
     caveLampDecay: 2,    // its fall-off with distance (tune by eye)
     caveAmbient: 0.25,   // sky-light intensity in open space underground (tune by eye)

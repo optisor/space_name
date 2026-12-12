@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VoxelWorld } from '../../src/voxel/builder';
+import { BROKEN } from '../../src/voxel/blocks';
 import { WorkerCore, type FromWorker } from '../../src/voxel/workerCore';
 import { FakeVolume, SEED, makeHeights } from './fixtures';
 
@@ -69,16 +70,16 @@ describe('worker core', () => {
     expect(vol.loads.length).toBe(2);
   });
 
-  it('forgets a dropped job and applies dig grids in order', async () => {
+  it('forgets a dropped job and applies block grids in order', async () => {
     const { core, posts } = setup();
-    core.handle({ type: 'grids', grids: [{ key: '1,1,1', removal: new Uint8Array(32768).fill(255), tool: new Uint8Array(32768).fill(1) }] });
+    core.handle({ type: 'grids', grids: [{ key: '1,1,1', state: new Uint8Array(32768).fill(BROKEN) }] });
     core.handle({ type: 'build', id: 1, key: '2,1,2', urgent: false });
     core.handle({ type: 'drop', key: '2,1,2' });
     core.handle({ type: 'build', id: 2, key: '1,1,1', urgent: true });
     await core.run();
     const m = meshes(posts);
     expect(m.map((x) => x.id)).toEqual([2]);
-    // The chunk is dug out, so its mesh is not the undug one.
+    // Every block of the chunk is broken, so its mesh is not the untouched one.
     const plain = setup();
     plain.core.handle({ type: 'build', id: 1, key: '1,1,1', urgent: true });
     await plain.core.run();

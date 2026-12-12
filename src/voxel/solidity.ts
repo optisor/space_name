@@ -2,27 +2,23 @@ import { TUNING as T } from '../data/tuning';
 import { AIR, FLAG_FRACTURED, REGOLITH, oreGrade } from '../geology/materials';
 import type { VolumeGrid } from '../geology/model';
 import type { HeightField } from '../planetgen/heightField';
+import { BROKEN, NO_BLOCKS, PLACED, type BlockLookup } from './blocks';
 import { blendCells, isOpen, oreShare, roughness, wallWave, type CellLookup } from './detail';
 
 /** Side of a carvable chunk in 1 m voxels. */
 export const CHUNK = T.voxel.chunk;
-/** Samples per axis of a chunk: local −1 to CHUNK, one sample of margin on each side. */
-export const N = CHUNK + 2;
-/** Index of local sample (lx, ly, lz), each −1 to CHUNK, with x fastest. */
-export const sampleIndex = (lx: number, ly: number, lz: number): number => ((lz + 1) * N + (ly + 1)) * N + (lx + 1);
+/** Samples of margin past a chunk's own on each side: the mesher builds a ring of triangles past its own, for cut faces. */
+export const MARGIN = 2;
+/** Samples per axis of a chunk: local −MARGIN to CHUNK + MARGIN − 1. */
+export const N = CHUNK + 2 * MARGIN;
+/** Index of local sample (lx, ly, lz), each −MARGIN to CHUNK + MARGIN − 1, with x fastest. */
+export const sampleIndex = (lx: number, ly: number, lz: number): number => ((lz + MARGIN) * N + (ly + MARGIN)) * N + (lx + MARGIN);
 
 export interface Vec3 {
   x: number;
   y: number;
   z: number;
 }
-
-/** Removal (0 to 255) of the 1 m voxel with world index (ix, iy, iz). DigGrids implements it. */
-export interface RemovalLookup {
-  removal(ix: number, iy: number, iz: number): number;
-}
-
-export const NO_DIGS: RemovalLookup = { removal: () => 0 };
 
 export interface NaturalSample {
   /** −1 open to +1 solid, before digging. */
@@ -93,24 +89,35 @@ export function naturalSample(heights: HeightField, cells: CellLookup, seed: num
   return true;
 }
 
-/** Solidity with digging. Its point query interpolates voxel centres the way the mesh does, so it is the collision query. */
+/**
+ * Solidity with blocks (block-digging design, section 3): inside a placed block solid, inside a broken block air,
+ * elsewhere the natural solidity, interpolated between voxel centres the way the mesh does. It is the collision query.
+ */
 export class SolidityField {
   private readonly s = newSample();
 
-  constructor(readonly heights: HeightField, readonly cells: CellLookup, readonly seed: number, readonly digs: RemovalLookup = NO_DIGS) {}
+  constructor(readonly heights: HeightField, readonly cells: CellLookup, readonly seed: number, readonly blocks: BlockLookup = NO_BLOCKS) {}
 
   natural(x: number, y: number, z: number, out: NaturalSample): boolean {
     return naturalSample(this.heights, this.cells, this.seed, x, y, z, out);
   }
 
-  /** Solidity of voxel (ix, iy, iz) at its centre after digging; NaN when its tiles are not loaded. */
+  /** Natural solidity of voxel (ix, iy, iz) at its centre; NaN when its tiles are not loaded. */
   voxel(ix: number, iy: number, iz: number): number {
     if (!this.natural(ix + 0.5, iy + 0.5, iz + 0.5, this.s)) return NaN;
-    return Math.max(-1, this.s.solidity - (2 * this.digs.removal(ix, iy, iz)) / 255);
+    return this.s.solidity;
   }
 
-  /** Solidity at any point: trilinear between the eight voxel centres around it, as the mesh sees it. NaN when not loaded. */
+  /** Solidity at any point: +1 in a placed block, −1 in a broken one, else naturalAt. NaN when not loaded. */
   solidity(x: number, y: number, z: number): number {
+    const st = this.blocks.state(Math.floor(x), Math.floor(y), Math.floor(z));
+    if (st >= PLACED) return 1;
+    if (st === BROKEN) return -1;
+    return this.naturalAt(x, y, z);
+  }
+
+  /** Natural solidity at any point: trilinear between the eight voxel centres around it, as the mesh sees it. NaN when not loaded. */
+  naturalAt(x: number, y: number, z: number): number {
     const u = x - 0.5, v = y - 0.5, w = z - 0.5;
     const i = Math.floor(u), j = Math.floor(v), k = Math.floor(w);
     const fx = u - i, fy = v - j, fz = w - k;
@@ -141,8 +148,8 @@ export class CellBlock implements CellLookup {
 
   /** The block for chunk (cx, cy, cz): the blend reaches blendReach cells (6 m) past each sample, and air below the surface 2 cells down. Null when a tile is missing. */
   static forChunk(src: CellLookup, cx: number, cy: number, cz: number): CellBlock | null {
-    // Metres past the chunk's voxels: the blend's reach, plus 1 m for the margin sample on each side.
-    const g = src.grid, pad = Math.ceil(T.voxel.blendReach * g.cell) + 1;
+    // Metres past the chunk's voxels: the blend's reach, plus the margin samples on each side.
+    const g = src.grid, pad = Math.ceil(T.voxel.blendReach * g.cell) + MARGIN;
     const ci0 = Math.floor((cx * CHUNK - pad) / g.cell), ci1 = Math.floor((cx * CHUNK + CHUNK + pad) / g.cell);
     const ck0 = Math.floor((cz * CHUNK - pad) / g.cell);
     const j0 = Math.floor((g.yTop - (cy * CHUNK + CHUNK + pad)) / g.cell);
@@ -194,7 +201,7 @@ export const newChunkSamples = (): ChunkSamples => {
   return { natural: new Float32Array(n), material: new Uint8Array(n), cell: new Uint8Array(n), ore: new Uint8Array(n), share: new Uint8Array(n) };
 };
 
-/** Natural samples of chunk (cx, cy, cz) at its voxel centres, local −1 to CHUNK. False when a tile is not loaded. */
+/** Natural samples of chunk (cx, cy, cz) at its voxel centres, local −MARGIN to CHUNK + MARGIN − 1. False when a tile is not loaded. */
 export function fillChunkSamples(
   heights: HeightField, cells: CellLookup, seed: number, cx: number, cy: number, cz: number, out: ChunkSamples, block?: CellBlock,
 ): boolean {
@@ -203,9 +210,9 @@ export function fillChunkSamples(
   const s = newSample();
   const x0 = cx * CHUNK + 0.5, y0 = cy * CHUNK + 0.5, z0 = cz * CHUNK + 0.5;
   let i = 0;
-  for (let lz = -1; lz <= CHUNK; lz++)
-    for (let ly = -1; ly <= CHUNK; ly++)
-      for (let lx = -1; lx <= CHUNK; lx++, i++) {
+  for (let lz = -MARGIN; lz < CHUNK + MARGIN; lz++)
+    for (let ly = -MARGIN; ly < CHUNK + MARGIN; ly++)
+      for (let lx = -MARGIN; lx < CHUNK + MARGIN; lx++, i++) {
         if (!naturalSample(heights, b, seed, x0 + lx, y0 + ly, z0 + lz, s)) return false;
         out.natural[i] = s.solidity;
         out.material[i] = s.material;

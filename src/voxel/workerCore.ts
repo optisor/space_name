@@ -1,14 +1,13 @@
 import { blobToPlanet } from '../blob/planetBlob';
 import { ChunkBuilder, voxelWorld, type VoxelWorld } from './builder';
 import { BuildQueue } from './buildQueue';
-import { DigGrids } from './digGrid';
+import { BlockGrids } from './blocks';
 import type { MeshData } from './mesher';
 
 export interface GridEntry {
   key: string;
-  /** Absent when the chunk's dig grid was removed. */
-  removal?: Uint8Array;
-  tool?: Uint8Array;
+  /** The chunk's block states; absent when its grid was removed (all untouched again). */
+  state?: Uint8Array;
 }
 
 export type ToWorker =
@@ -36,11 +35,11 @@ const copyMesh = (m: MeshData | null): MeshData | null =>
   };
 
 /**
- * The worker's message handling, apart from the worker scope so it runs in tests: it keeps its own planet and dig
+ * The worker's message handling, apart from the worker scope so it runs in tests: it keeps its own planet and block
  * grids, and builds one queued chunk at a time. A dropped job is forgotten silently; the client settles its requests.
  */
 export class WorkerCore {
-  private readonly digs = new DigGrids();
+  private readonly blocks = new BlockGrids();
   private builder: ChunkBuilder | null = null;
   private ready: Promise<void> = Promise.resolve();
   private readonly queue = new BuildQueue<number>();
@@ -63,7 +62,7 @@ export class WorkerCore {
       case 'init':
         this.ready = this.decode(msg.bytes).then(
           (world) => {
-            this.builder = new ChunkBuilder(world, this.digs);
+            this.builder = new ChunkBuilder(world, this.blocks);
             this.post({ type: 'ready' });
           },
           (err) => this.post({ type: 'error', message: `the planet did not load in the worker: ${say(err)}` }),
@@ -71,8 +70,8 @@ export class WorkerCore {
         break;
       case 'grids':
         for (const g of msg.grids) {
-          if (g.removal && g.tool) this.digs.put(g.key, { removal: g.removal, tool: g.tool });
-          else this.digs.delete(g.key);
+          if (g.state) this.blocks.put(g.key, g.state);
+          else this.blocks.delete(g.key);
         }
         break;
       case 'build':

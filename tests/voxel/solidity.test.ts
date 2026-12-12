@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../src/core/random';
 import { AIR, FLAG_FRACTURED, GRANITE, VOID } from '../../src/geology/materials';
+import { BROKEN, BlockGrids, placedState } from '../../src/voxel/blocks';
 import { tileOf } from '../../src/geology/volume';
 import { blendCells, isOpen, oreShare, type CellLookup } from '../../src/voxel/detail';
 import {
-  CHUNK, CellBlock, N, SolidityField, fillChunkSamples, naturalSample, newChunkSamples, newSample, raycastSolid, sampleIndex,
+  CHUNK, CellBlock, MARGIN, N, SolidityField, fillChunkSamples, naturalSample, newChunkSamples, newSample, raycastSolid, sampleIndex,
 } from '../../src/voxel/solidity';
 import { FakeVolume, GRID, SEED, makeHeights, pickCell } from './fixtures';
 
@@ -248,15 +249,22 @@ describe('natural solidity', () => {
     expect(naturalSample(heights, v2, SEED, 22.5, 80, 22.5, s)).toBe(true);
   });
 
-  it('subtracts digging and interpolates between voxel centres as the mesh does', () => {
-    const digs = { removal: (ix: number, iy: number, iz: number) => (iy === 40 && iz === 30 ? (ix === 30 ? 255 : ix === 31 ? 128 : 0) : 0) };
-    const f = new SolidityField(heights, vol, SEED, digs);
-    expect(f.voxel(30, 40, 30)).toBe(-1);
+  it('is solid in placed blocks, open in broken ones, and natural elsewhere, interpolated as the mesh does', () => {
+    const blocks = new BlockGrids();
+    blocks.set(30, 40, 30, BROKEN);
+    blocks.set(30, 70, 30, placedState(GRANITE));
+    const f = new SolidityField(heights, vol, SEED, blocks);
+    expect(f.solidity(30.5, 40.5, 30.5)).toBe(-1);
+    expect(f.solidity(30.01, 40.99, 30.99)).toBe(-1);
+    expect(f.solidity(30.5, 70.5, 30.5)).toBe(1);
+    expect(f.solidity(31.5, 70.5, 30.5)).toBeLessThan(0);
     const s = newSample();
     f.natural(31.5, 40.5, 30.5, s);
-    expect(f.voxel(31, 40, 30)).toBeCloseTo(Math.max(-1, s.solidity - 256 / 255), 9);
-    expect(f.solidity(30.5, 40.5, 30.5)).toBe(f.voxel(30, 40, 30));
-    expect(f.solidity(31, 40.5, 30.5)).toBeCloseTo((f.voxel(30, 40, 30) + f.voxel(31, 40, 30)) / 2, 9);
+    expect(f.voxel(31, 40, 30)).toBe(s.solidity);
+    expect(f.voxel(30, 40, 30)).toBeGreaterThan(0);
+    expect(f.solidity(31.5, 40.5, 30.5)).toBe(f.voxel(31, 40, 30));
+    expect(f.solidity(32, 40.5, 30.5)).toBeCloseTo((f.voxel(31, 40, 30) + f.voxel(32, 40, 30)) / 2, 9);
+    expect(f.naturalAt(30.5, 40.5, 30.5)).toBe(f.voxel(30, 40, 30));
   });
 
   it('fills chunk samples exactly as point samples', () => {
@@ -264,7 +272,7 @@ describe('natural solidity', () => {
     expect(fillChunkSamples(heights, vol, SEED, 2, 1, 2, out)).toBe(true);
     const s = newSample(), r = mulberry32(11);
     for (let n = 0; n < 400; n++) {
-      const lx = Math.floor(r() * N) - 1, ly = Math.floor(r() * N) - 1, lz = Math.floor(r() * N) - 1;
+      const lx = Math.floor(r() * N) - MARGIN, ly = Math.floor(r() * N) - MARGIN, lz = Math.floor(r() * N) - MARGIN;
       naturalSample(heights, vol, SEED, 2 * CHUNK + lx + 0.5, CHUNK + ly + 0.5, 2 * CHUNK + lz + 0.5, s);
       const i = sampleIndex(lx, ly, lz);
       expect(out.natural[i]).toBe(Math.fround(s.solidity));

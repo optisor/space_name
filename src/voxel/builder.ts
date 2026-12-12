@@ -12,10 +12,10 @@ import { srgbToLinear } from '../render/colour';
 import { lookOf } from '../render/presets';
 import { SurfaceSampler, type ColumnSource, type SurfaceSample } from '../render/surfaceSampler';
 import { ChunkStreamer } from './chunks';
-import { parseChunkKey, type DigGrids } from './digGrid';
+import { parseChunkKey, type BlockGrids } from './blocks';
 import { isOpen, rotated, type CellLookup } from './detail';
-import { digInput, meshChunk, type GroundLook, type GroundSample, type MeshData } from './mesher';
-import { CHUNK, CellBlock, fillChunkSamples, newChunkSamples, type ChunkSamples } from './solidity';
+import { blockInput, meshChunk, type GroundLook, type GroundSample, type MeshData } from './mesher';
+import { CHUNK, CellBlock, MARGIN, fillChunkSamples, newChunkSamples, type ChunkSamples } from './solidity';
 
 export interface VoxelVolume extends ColumnSource {
   isLoaded(t: number): boolean;
@@ -41,10 +41,10 @@ export function voxelWorld(p: PlanetData): VoxelWorld {
 }
 
 /**
- * Metres past a chunk that its samples and ground look read: the cell blend's reach with the margin sample (the same
+ * Metres past a chunk that its samples and ground look read: the cell blend's reach with the margin samples (the same
  * pad as CellBlock.forChunk), then the ground look's material warp and one height node for its blur.
  */
-const tilePad = (grid: VolumeGrid): number => Math.ceil(T.voxel.blendReach * grid.cell) + 1 + MATERIAL_WARP + T.planet.spacing;
+const tilePad = (grid: VolumeGrid): number => Math.ceil(T.voxel.blendReach * grid.cell) + MARGIN + MATERIAL_WARP + T.planet.spacing;
 
 /** Volume tiles a chunk's samples and ground look read. */
 export function tilesForChunk(grid: VolumeGrid, cx: number, _cy: number, cz: number): number[] {
@@ -261,7 +261,7 @@ export class ChunkBuilder {
   private readonly ground: GroundGrid;
   private readonly cache = new Map<string, ChunkSamples>();
 
-  constructor(private readonly world: VoxelWorld, private readonly digs: DigGrids) {
+  constructor(private readonly world: VoxelWorld, private readonly blocks: BlockGrids) {
     this.streamer = new ChunkStreamer(world.heights, world.volume.grid.yBottom);
     this.ground = new GroundGrid(world.heights, world.volume, world.typeId);
   }
@@ -280,7 +280,7 @@ export class ChunkBuilder {
 
   /**
    * Meshes the chunk now; undefined when a tile it needs is not loaded. That is checked even when its samples are
-   * cached, as a carve can bring undug ground into view whose look reads those tiles.
+   * cached, as a broken block can bring untouched ground into view whose look reads those tiles.
    */
   mesh(key: string): BuiltMesh | undefined {
     const [cx, cy, cz] = parseChunkKey(key);
@@ -288,7 +288,7 @@ export class ChunkBuilder {
     if (kind === 'air') return { key, mesh: null, ms: 0 };
     const v = this.world.volume;
     for (const t of tilesForChunk(v.grid, cx, cy, cz)) if (!v.isLoaded(t)) return undefined;
-    const dug = digInput(this.digs, cx, cy, cz);
+    const changed = blockInput(this.blocks, cx, cy, cz);
     let samples = this.cache.get(key);
     if (samples) {
       this.cache.delete(key);
@@ -297,7 +297,7 @@ export class ChunkBuilder {
       const w = this.world;
       const block = CellBlock.forChunk(w.volume, cx, cy, cz);
       if (!block) return undefined;
-      if (kind === 'under' && !dug.any && !block.hasOpen()) return { key, mesh: null, ms: 0 };
+      if (kind === 'under' && !changed.any && !block.hasOpen()) return { key, mesh: null, ms: 0 };
       samples = newChunkSamples();
       if (!fillChunkSamples(w.heights, w.volume, w.seed, cx, cy, cz, samples, block)) return undefined;
       this.cache.set(key, samples);
@@ -305,7 +305,7 @@ export class ChunkBuilder {
     }
     // performance.now is a global in Node, workers and pages alike, so it is not one of the browser APIs kept out of src/voxel.
     const t0 = performance.now();
-    const mesh = meshChunk({ cx, cy, cz, samples, digs: dug, ground: this.ground, glint: this.world.glint });
+    const mesh = meshChunk({ cx, cy, cz, samples, blocks: changed, ground: this.ground, glint: this.world.glint });
     return { key, mesh, ms: performance.now() - t0 };
   }
 
