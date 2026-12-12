@@ -213,11 +213,13 @@ export const TUNING = {
     muleLength: 2, muleWidth: 1.4, // m, footprint
     muleBody: [0.65, 1.2],   // m above the ground checked for the body's clearance
     muleTurns: [20, 40, 60, 90], // degrees either side of the direct heading it tries when blocked
+    muleBackOff: [135, 180], // degrees either side it tries last, to back out of a corner it is wedged in
     muleFall: 3,             // m/s², fall acceleration when no gravity is given
     muleGain: 0.25,          // m closed on you that counts as progress
     muleFlip: 4,             // s without progress before steering tries the other side; each sweep after is twice as long
     muleRetry: 0.25,         // s between steering sweeps once every heading was blocked
-    muleCell: 0.05,          // m, ground scan spacing (the surface is then found by halving within a cell)
+    muleCell: 0.2,           // m, ground scan spacing (the surface is then found by halving within a cell, to 1 mm)
+    muleGrid: 0.1,           // m, ground samples are taken on this grid and remembered until the ground changes
     muleDown: 3,             // m below the body the ground is searched while driving (deeper than the footprint spans)
     muleKeep: 135,           // degrees from the direct heading a steering heading is kept within
     muleUnstickMax: 3,       // m a buried mule is moved up at most
@@ -227,6 +229,7 @@ export const TUNING = {
     muleEscapeSamples: 300,  // spots tried at most for one change of the ground
     muleEscapeBudget: 25,    // spots tried a frame, so the search spreads over frames (it holds its height meanwhile)
     muleCallBudget: 1500,    // solidity calls a step at most; work left over carries to the next frame, holding still
+    muleMsBudget: 1.2,       // ms a step at most, checked with the call budget; work left over carries to the next frame
     muleUnload: 10,          // m from the lander for boarding to unload it
     muleStart: 3,            // m along x from the lander's spawn point where a new mule starts
     muleBoxes: 12,           // block shapes in the drawn mule's bed at a full load

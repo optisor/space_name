@@ -14,20 +14,32 @@ const HALF_W = G.muleWidth / 2;
  * Besides the corners and centre they take the edges, so a block's corner pokes in at most half their spacing.
  */
 const ROWS = 5;
-const PTS: readonly (readonly [number, number])[] = Array.from({ length: ROWS * 3 }, (_, i) => [
-  HALF_L - Math.floor(i / 3) * ((2 * HALF_L) / (ROWS - 1)),
-  (i % 3 - 1) * HALF_W,
-] as const);
+/**
+ * Samples are taken at the nearest point of a muleGrid grid (so they can be remembered), up to half a grid step off
+ * along each axis. Those on the edge are pushed out by that much over √2, so the point taken is never inside the edge.
+ */
+const PAD = G.muleGrid / Math.SQRT2;
+const PTS: readonly (readonly [number, number])[] = Array.from({ length: ROWS * 3 }, (_, i) => {
+  const row = Math.floor(i / 3), col = i % 3 - 1;
+  const a = HALF_L - row * ((2 * HALF_L) / (ROWS - 1)), b = col * HALF_W;
+  return [a === 0 ? 0 : a + Math.sign(a) * (Math.abs(a) === HALF_L ? PAD : 0), b + col * PAD] as const;
+});
 const CENTRE = (ROWS - 1) / 2 * 3 + 1;
+/** Each sample's distance from the centre, and the farthest, m. */
+const DIST = PTS.map(([a, b]) => Math.hypot(a, b));
+const REACH = Math.max(...DIST);
 const BACK = (ROWS - 1) * 3;
 const RAD = Math.PI / 180;
-const TURNS = G.muleTurns.map((d) => d * RAD);
+/** Steering offsets either side of the direct heading, then the back-off ones tried last. */
+const TURNS = [...G.muleTurns, ...G.muleBackOff].map((d) => d * RAD);
 const KEEP = G.muleKeep * RAD;
 const MAX_SLOPE = Math.tan(G.muleSlope * RAD);
-// Numeric method, not behaviour: slack on the step height (m), halvings of a scan cell, the unbury search increment (m).
+// Numeric method, not behaviour: slack on the step height (m), halvings of a scan cell (to 4 mm), the unbury search
+// increment (m), and the size of each remembered-column table (a power of two).
 const EPS = 0.01;
-const HALVINGS = 10;
+const HALVINGS = Math.ceil(Math.log2(G.muleCell / 0.004));
 const LIFT = 0.05;
+const TABLE = 1024;
 /** What drive() did. */
 const IDLE = 0;
 const MOVED = 1;
@@ -38,29 +50,32 @@ const CANDIDATES = 2 + 2 * TURNS.length;
 const turn = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
 /**
- * Solidity calls made in the current step, and the most allowed (muleCallBudget). Module state: steps do not overlap.
- * Work checks it can afford a whole column scan before starting one, so a step never goes over.
+ * Solidity calls made in the current step, the most allowed (muleCallBudget), and whether a call met unknown ground.
+ * Module state: steps do not overlap. Work checks it can afford a whole column scan before starting one, so a step
+ * never goes over.
  */
 let spent = 0;
 let cap = Infinity;
+let unknown = false;
 
 const solid = (s: Solidity, x: number, y: number, z: number): boolean => {
   spent++;
-  return !(s(x, y, z) <= 0);
+  const v = s(x, y, z);
+  if (Number.isNaN(v)) unknown = true;
+  return !(v <= 0);
 };
 
 /**
- * The surface height of the column at (x, z), searched from muleStep above y down to `floor`: +∞ when the top of the
- * search is already rock (too high to climb), −∞ when there is no ground in reach. The result depends only on the
- * ground, not on y (the scan runs on a fixed grid and halves within one cell), so a resting mule does not jitter.
+ * The surface height of the column at (x, z), searched from cell `top` down to cell `bottom` (cells muleCell tall): +∞
+ * when the top cell is already rock (too high to climb), −∞ when there is no ground in reach. The result depends only on
+ * the ground and the cells, not on the mule's exact height, so a resting mule does not jitter.
  */
-function surface(s: Solidity, x: number, z: number, y: number, floor: number): number {
+function surface(s: Solidity, x: number, z: number, top: number, bottom: number): number {
   const cell = G.muleCell;
-  const top = Math.floor((y + G.muleStep + 0.1) / cell);
   if (solid(s, x, top * cell, z)) return Infinity;
-  const bottom = Math.floor(floor / cell);
   for (let n = top - 1; n >= bottom; n--) {
     if (!solid(s, x, n * cell, z)) continue;
+    found = n;
     let lo = n * cell, hi = (n + 1) * cell;
     for (let k = 0; k < HALVINGS; k++) {
       const mid = (lo + hi) / 2;
@@ -72,9 +87,14 @@ function surface(s: Solidity, x: number, z: number, y: number, floor: number): n
   return -Infinity;
 }
 
+/** The cell surface() last found rock in. */
+let found = 0;
+
+/** The scan's top cell for a mule at height y: the first cell above muleStep over it. */
+const topCell = (y: number): number => Math.floor((y + G.muleStep) / G.muleCell) + 1;
+const bottomCell = (floor: number): number => Math.floor(floor / G.muleCell);
 /** The most calls one surface() scan from y down to `floor` can make. */
-const scanCost = (y: number, floor: number): number =>
-  Math.floor((y + G.muleStep + 0.1) / G.muleCell) - Math.floor(floor / G.muleCell) + 1 + HALVINGS;
+const scanCost = (y: number, floor: number): number => topCell(y) - bottomCell(floor) + 1 + HALVINGS;
 
 /** A ground sample with no ground in reach counts as level with `c`. */
 const level = (h: number, c: number): number => (h === -Infinity ? c : h);
@@ -155,7 +175,111 @@ export class Mule {
   /** The escape failed: the next settle lets it fall. */
   private giveUp = false;
 
+  /** The clock the time budget is measured on, ms. Tests put a fake one here. */
+  static clock: () => number = () => performance.now();
+
+  /**
+   * Remembered ground columns, until the ground changes (a new generation). Each sample of the footprint has its own grid
+   * (muleGrid, offset by a fifteenth of it per sample) so that, moving, the samples reach new columns at different
+   * steps rather than all at once. A column is keyed by its grid position and sample; it keeps the cells known clear
+   * from `top` down, and below them the rock found (its cell and surface height, ±∞ as surface() gives) or, for −∞, the
+   * lowest cell looked at. A later scan with another window reuses that, looking only at cells it does not cover. Body
+   * samples are kept the same way in a second table, keyed also by height. Anything that met unknown ground is not kept.
+   */
+  private readonly cx = new Int32Array(TABLE);
+  private readonly cz = new Int32Array(TABLE);
+  private readonly cs = new Int32Array(TABLE);
+  private readonly cg = new Int32Array(TABLE);
+  private readonly ctop = new Int32Array(TABLE);
+  private readonly ccell = new Int32Array(TABLE);
+  private readonly cv = new Float64Array(TABLE);
+  private readonly bx = new Int32Array(TABLE);
+  private readonly bz = new Int32Array(TABLE);
+  private readonly bs = new Int32Array(TABLE);
+  private readonly bh = new Int32Array(TABLE);
+  private readonly bg = new Int32Array(TABLE);
+  private readonly bv = new Uint8Array(TABLE);
+  private gen = 1;
+  /** The solidity function last stepped with: another one is other ground. */
+  private lastSolid: Solidity | null = null;
+  /** When this step started on the clock, ms. */
+  private started = 0;
+
   constructor(public x: number, public y: number, public z: number) {}
+
+  /** The table slot for a key. */
+  private static slot(ix: number, iz: number, sh: number, h: number): number {
+    return (Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663) ^ Math.imul(sh + 1, 83492791) ^ Math.imul(h, 2654435761)) & (TABLE - 1);
+  }
+
+  /**
+   * The surface of sample `sh`'s grid column nearest (x, z), scanned from cell `top` down to cell `bottom`: exactly what
+   * surface() gives there, reusing what is remembered of the column.
+   */
+  private column(s: Solidity, sh: number, x: number, z: number, top: number, bottom: number): number {
+    const g = G.muleGrid, off = (sh * g) / PTS.length, cell = G.muleCell;
+    const ix = Math.round((x + off) / g), iz = Math.round((z + off) / g), px = ix * g - off, pz = iz * g - off;
+    const i = Mule.slot(ix, iz, sh, 0);
+    if (this.cg[i] === this.gen && this.cx[i] === ix && this.cz[i] === iz && this.cs[i] === sh) {
+      const v = this.cv[i];
+      let known = this.ctop[i];
+      if (v === Infinity) {
+        if (top === known) return Infinity;
+      } else {
+        // Cells above those known clear: look at them, one call each, and take them in when clear.
+        unknown = false;
+        let ok = true;
+        for (let n = known + 1; n <= top; n++) {
+          if (solid(s, px, n * cell, pz)) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok && !unknown && top > known) this.ctop[i] = known = top;
+        if (ok && top <= known) {
+          if (v !== -Infinity) return this.ccell[i] >= bottom ? v : -Infinity;
+          if (bottom >= this.ccell[i]) return -Infinity;
+        }
+      }
+    }
+    unknown = false;
+    const v = surface(s, px, pz, top, bottom);
+    if (!unknown) {
+      this.cx[i] = ix;
+      this.cz[i] = iz;
+      this.cs[i] = sh;
+      this.cg[i] = this.gen;
+      this.ctop[i] = top;
+      this.ccell[i] = v === -Infinity ? bottom : found;
+      this.cv[i] = v;
+    }
+    return v;
+  }
+
+  /**
+   * Whether sample `sh`'s grid column nearest (x, z) is rock at height y, rounded to a scan cell (close enough for
+   * clearance): free when the column's scan already found that cell clear, else remembered.
+   */
+  private rockAt(s: Solidity, sh: number, x: number, y: number, z: number): boolean {
+    const g = G.muleGrid, off = (sh * g) / PTS.length;
+    const ix = Math.round((x + off) / g), iz = Math.round((z + off) / g), t = Math.round(y / G.muleCell);
+    const c = Mule.slot(ix, iz, sh, 0);
+    if (this.cg[c] === this.gen && this.cx[c] === ix && this.cz[c] === iz && this.cs[c] === sh && this.cv[c] !== Infinity
+      && t <= this.ctop[c] && t > this.ccell[c]) return false;
+    const i = Mule.slot(ix, iz, sh, t);
+    if (this.bg[i] === this.gen && this.bx[i] === ix && this.bz[i] === iz && this.bs[i] === sh && this.bh[i] === t) return this.bv[i] === 1;
+    unknown = false;
+    const v = solid(s, ix * g - off, t * G.muleCell, iz * g - off);
+    if (!unknown) {
+      this.bx[i] = ix;
+      this.bz[i] = iz;
+      this.bs[i] = sh;
+      this.bh[i] = t;
+      this.bg[i] = this.gen;
+      this.bv[i] = v ? 1 : 0;
+    }
+    return v;
+  }
 
   /** m/s on the flat: muleSpeed empty down to muleSpeedLoaded at the cargo limit. */
   speed(): number {
@@ -166,11 +290,16 @@ export class Mule {
   /** The session calls this when blocks change, so an idle mule looks at the ground again. */
   groundChanged(): void {
     this.dirty = true;
+    this.gen++;
   }
 
-  /** Whether `n` more solidity calls fit in this step; when not, the step is out of budget. */
+  /**
+   * Whether `n` more solidity calls fit in this step, in calls and in time (at the time a call has taken so far this
+   * step); when not, the step is out of budget.
+   */
   private afford(n: number): boolean {
-    if (this.out || spent + n > cap) {
+    const took = Mule.clock() - this.started;
+    if (this.out || spent + n > cap || took + (spent > 0 ? (took / spent) * n : 0) > G.muleMsBudget) {
       this.out = true;
       return false;
     }
@@ -178,11 +307,12 @@ export class Mule {
   }
 
   /**
-   * How far down the ground matters: muleStep under the ground it stands on (lower is a hole it will not drive into, and
-   * holds on over), else, before it has stood anywhere, muleDown under y. Falling scans deeper (see settle).
+   * How far down the ground matters: muleStep, and the fall of its steepest slope out to the farthest sample, under the
+   * ground it stands on (lower is a hole it will not drive into, and holds on over); else, before it has stood
+   * anywhere, muleDown under y. Falling scans deeper (see settle).
    */
   private shallow(): number {
-    return Number.isFinite(this.base) ? this.base - G.muleStep - EPS - G.muleCell : this.y - G.muleDown;
+    return Number.isFinite(this.base) ? this.base - G.muleStep - EPS - REACH * MAX_SLOPE - G.muleCell : this.y - G.muleDown;
   }
 
   /**
@@ -192,7 +322,7 @@ export class Mule {
    */
   private rest(s: Solidity, x: number, z: number, heading: number, y: number, floor: number, need = -Infinity): number {
     const fx = -Math.sin(heading), fz = -Math.cos(heading), rx = Math.cos(heading), rz = -Math.sin(heading);
-    const cost = scanCost(y, floor);
+    const cost = scanCost(y, floor), from = topCell(y), to = bottomCell(floor);
     // The centre first: when it is in rock, so is any footprint here, whichever way it faces.
     this.centreInRock = false;
     this.centreLow = false;
@@ -201,7 +331,7 @@ export class Mule {
       if (!this.afford(cost)) return NaN;
       const i = j === 0 ? CENTRE : j === CENTRE ? 0 : j;
       const a = PTS[i][0], b = PTS[i][1];
-      const v = surface(s, x + fx * a + rx * b, z + fz * a + rz * b, y, floor);
+      const v = this.column(s, i, x + fx * a + rx * b, z + fz * a + rz * b, from, to);
       this.h[i] = v;
       if (v === Infinity) {
         this.centreInRock = i === CENTRE;
@@ -222,7 +352,7 @@ export class Mule {
     for (let i = 0; i < PTS.length; i++) {
       if (!this.afford(G.muleBody.length)) return false;
       const px = x + fx * PTS[i][0] + rx * PTS[i][1], pz = z + fz * PTS[i][0] + rz * PTS[i][1];
-      for (const b of G.muleBody) if (solid(s, px, base + b, pz)) return false;
+      for (const b of G.muleBody) if (this.rockAt(s, i, px, base + b, pz)) return false;
     }
     return true;
   }
@@ -249,11 +379,12 @@ export class Mule {
 
   /**
    * The slope of the footprint just sampled (resting at r): false when steeper than muleSlope. Sets checkA and checkR.
-   * A sample in a hole (more than muleStep under where it stands) is no slope: it counts as level with the centre.
+   * A sample in a hole (lower than muleStep and its steepest slope out to it under where it stands) is no slope: it
+   * counts as level with the centre.
    */
   private tilt(r: number): boolean {
     const h = this.h, hole = this.base - G.muleStep - EPS;
-    for (let i = 0; i < PTS.length; i++) if (h[i] < hole) h[i] = -Infinity;
+    for (let i = 0; i < PTS.length; i++) if (h[i] < hole - DIST[i] * MAX_SLOPE) h[i] = -Infinity;
     const c = level(h[CENTRE], r);
     // The ground's rise from the centre to the front row, and from the back row to the centre; the tilt across.
     let front = 0, back = 0, left = 0, right = 0;
@@ -286,8 +417,12 @@ export class Mule {
     const x = this.x - Math.sin(heading) * go, z = this.z - Math.cos(heading) * go;
     let face = heading;
     if (!this.passable(s, x, z, heading)) {
-      if (this.out || this.centreInRock || !this.passable(s, x, z, this.heading)) return false;
-      face = this.heading;
+      if (this.out || this.centreInRock) return false;
+      // Half turned, then not turned at all.
+      const half = this.heading + turn(heading - this.heading) / 2;
+      if (this.passable(s, x, z, half)) face = half;
+      else if (this.out || !this.passable(s, x, z, this.heading)) return false;
+      else face = this.heading;
     }
     this.x = x;
     this.z = z;
@@ -362,6 +497,11 @@ export class Mule {
     spent = 0;
     cap = G.muleCallBudget;
     this.out = false;
+    this.started = Mule.clock();
+    if (s !== this.lastSolid) {
+      this.lastSolid = s;
+      this.gen++;
+    }
     const before = Math.hypot(target.x - this.x, target.z - this.z);
     const following = this.mode === 'follow';
     if (this.dirty || !this.onGround) this.settle(s, dt, gravity);
@@ -377,7 +517,7 @@ export class Mule {
       moved = this.drive(s, dt, this.escapeX, this.escapeZ, 0, false) === MOVED;
       this.escapeLeft -= dt;
       const there = Math.hypot(this.escapeX - this.x, this.escapeZ - this.z) < 1e-6;
-      if (there || this.firm(s) || this.escapeLeft <= 0) {
+      if (there || this.firm(s, this.x, this.z) || this.escapeLeft <= 0) {
         this.escaping = false;
         this.giveUp = !there && this.escapeLeft <= 0;
         this.dirty = true;
@@ -411,11 +551,14 @@ export class Mule {
     cap = Infinity;
   }
 
-  /** Whether the ground under the centre is at most muleStep below where it settled last (one column; false when out). */
-  private firm(s: Solidity): boolean {
+  /**
+   * Whether the ground under (x, z) itself, not the nearest grid column, is at most muleStep below where it settled
+   * last: one column, not remembered (false when out of budget).
+   */
+  private firm(s: Solidity, x: number, z: number): boolean {
     const floor = this.shallow();
     if (!this.afford(scanCost(this.y, floor))) return false;
-    return surface(s, this.x, this.z, this.y, floor) >= this.base - G.muleStep - EPS;
+    return surface(s, x, z, topCell(this.y), bottomCell(floor)) >= this.base - G.muleStep - EPS;
   }
 
   /**
@@ -436,7 +579,7 @@ export class Mule {
         const k = this.searchSpot;
         const a = this.heading + (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2) * ((2 * Math.PI) / count);
         const x = this.x - Math.sin(a) * r, z = this.z - Math.cos(a) * r;
-        const ok = this.passable(s, x, z, this.heading);
+        const ok = this.passable(s, x, z, this.heading) && this.firm(s, x, z);
         if (this.out) return;
         budget--;
         this.searched++;
@@ -559,8 +702,9 @@ export class Mule {
    */
   rise(s: Solidity): number {
     const fx = -Math.sin(this.heading), fz = -Math.cos(this.heading), floor = this.y - G.muleLength * MAX_SLOPE - G.muleStep;
-    const f = surface(s, this.x + fx * HALF_L, this.z + fz * HALF_L, this.y, floor);
-    const b = surface(s, this.x - fx * HALF_L, this.z - fz * HALF_L, this.y, floor);
+    const t = topCell(this.y), bt = bottomCell(floor);
+    const f = surface(s, this.x + fx * HALF_L, this.z + fz * HALF_L, t, bt);
+    const b = surface(s, this.x - fx * HALF_L, this.z - fz * HALF_L, t, bt);
     const at = (h: number) => (Number.isFinite(h) ? Math.min(h, this.y) : this.y);
     return at(f) - at(b);
   }

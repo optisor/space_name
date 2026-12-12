@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Mule } from '../../src/game/mule';
 
@@ -37,6 +37,51 @@ const footprint = (m: Mule, inset = 0) => {
 };
 
 describe('mule', () => {
+  // A clock that stands still, so the time budget never cuts a step short and runs are deterministic.
+  const realClock = Mule.clock;
+  beforeEach(() => {
+    Mule.clock = () => 0;
+  });
+  afterEach(() => {
+    Mule.clock = realClock;
+  });
+
+  it('follows with at most 120 solidity calls a step, on the flat and up a 25° slope', () => {
+    for (const s of [floor, slope(25)]) {
+      let calls = 0, most = 0, total = 0;
+      const counted: Solid = (x, y, z) => (calls++, s(x, y, z));
+      // Facing the way already: a turn on the spot looks at all new ground at once (the time budget spreads that).
+      const m = new Mule(0, 0, 0);
+      m.heading = -Math.PI / 2;
+      run(m, counted, 0.5, { x: 0, y: 0, z: 0 });
+      calls = 0;
+      run(m, counted, 8, { x: 40, y: 0, z: 0 }, () => {
+        most = Math.max(most, calls);
+        total += calls;
+        calls = 0;
+      });
+      expect(m.x).toBeGreaterThan(6);
+      expect(most).toBeLessThanOrEqual(120);
+      expect(total / (8 * 60)).toBeLessThan(70);
+    }
+  });
+
+  it('stops a step at muleMsBudget of its clock and carries on next step', () => {
+    // Each solidity call takes 20 µs on this clock.
+    let now = 0;
+    Mule.clock = () => now;
+    const s: Solid = (x, y, z) => ((now += 0.02), floor(x, y, z));
+    const m = new Mule(0, 0, 0);
+    let most = 0;
+    run(m, s, 3, far, () => {
+      most = Math.max(most, now);
+      now = 0;
+    });
+    expect(most).toBeLessThanOrEqual(G.muleMsBudget + 1e-9);
+    // Slower than its speed when a step's work does not fit, but on its way.
+    expect(m.x).toBeGreaterThan(G.muleSpeed * 3 * 0.4);
+  });
+
   it('follows on flat ground and stops about 4 m behind', () => {
     const m = new Mule(0, 0, 0);
     run(m, floor, 15, far);
@@ -87,10 +132,11 @@ describe('mule', () => {
     expect(a.x).toBeGreaterThan(8);
     expect(a.y).toBeGreaterThan(3);
     const b = new Mule(0, 0, 0);
-    // It may nose onto the foot of it (y is the footprint's highest point), but gets no further.
+    // It may nose onto the foot of it (y is the footprint's highest point; samples are on a 0.1 m grid), but gets no
+    // further.
     run(b, slope(40), 20, far, (m) => {
       expect(m.x).toBeLessThan(3);
-      expect(m.y).toBeLessThan(1.5);
+      expect(m.y).toBeLessThan(2);
     });
   });
 
@@ -118,6 +164,7 @@ describe('mule', () => {
     expect(m.stuck).toBe(true);
     expect(Math.abs(m.x)).toBeLessThan(3);
     open = true;
+    m.groundChanged();
     run(m, pit, 30, far);
     expect(m.stuck).toBe(false);
     expect(m.x).toBeGreaterThan(5);
@@ -232,15 +279,17 @@ describe('mule', () => {
     expect(Math.hypot(spread.x, spread.z)).toBeGreaterThan(3);
   });
 
-  it('keeps every step within its budget of solidity calls, and still ends at the same spot', () => {
-    const free = undermine({ escape: 10000, calls: Infinity }), kept = undermine({});
-    expect(free.most).toBeGreaterThan(G.muleCallBudget);
-    expect(kept.most).toBeLessThanOrEqual(G.muleCallBudget);
+  it('keeps every step within a budget of solidity calls, and still ends at the same spot', () => {
+    // A budget low enough that the work must carry over.
+    const budget = 300;
+    const free = undermine({ escape: 10000, calls: Infinity }), kept = undermine({ calls: budget });
+    expect(free.most).toBeGreaterThan(budget);
+    expect(kept.most).toBeLessThanOrEqual(budget);
     expect(kept.lowest).toBeGreaterThan(-0.01);
     expect([kept.x, kept.y, kept.z]).toEqual([free.x, free.y, free.z]);
     // Following a target beyond the hole: it escapes, then steers round the hole, all within budget.
-    const led = undermine({ follow: far, seconds: 20 });
-    expect(led.most).toBeLessThanOrEqual(G.muleCallBudget);
+    const led = undermine({ follow: far, seconds: 20, calls: budget });
+    expect(led.most).toBeLessThanOrEqual(budget);
     expect(led.lowest).toBeGreaterThan(-0.01);
     expect(led.x).toBeGreaterThan(10);
   });
@@ -360,7 +409,8 @@ describe('mule', () => {
       calls = 0;
     });
     expect(busy).toBeGreaterThan(0);
-    expect(busy).toBeLessThanOrEqual(Math.ceil(2 / G.muleRetry) + 1);
+    // At most two steps a sweep (a sweep that does not fit in one step carries over).
+    expect(busy).toBeLessThanOrEqual(2 * (Math.ceil(2 / G.muleRetry) + 1));
   });
 
   it('has no vertical jitter standing still, on the flat or a slope', () => {
