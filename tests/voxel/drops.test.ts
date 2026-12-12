@@ -61,6 +61,25 @@ describe('drops', () => {
     expect(i.resting).toBe(false);
   });
 
+  it('lifts a resting drop onto a block placed over it', () => {
+    // Ground at y = 10; a block placed on it fills x, z 20–21 up to y = 11.
+    const w = { placed: false };
+    const solidity = (x: number, y: number, z: number) =>
+      y < 10 || (w.placed && x >= 20 && x < 21 && z >= 5 && z < 6 && y < 11) ? 1 : -1;
+    const d = new Drops(solidity, 3.8), half = T.blockDig.dropSize / 2;
+    d.spawn(block());
+    run(d, 4);
+    const i = d.items[0];
+    expect(i.resting).toBe(true);
+    expect(i.y - half).toBeLessThan(10.05);
+    w.placed = true;
+    d.groundChanged();
+    run(d, 0.5);
+    expect(i.resting).toBe(true);
+    expect(i.y - half).toBeGreaterThanOrEqual(11);
+    expect(i.y - half).toBeLessThan(11.05);
+  });
+
   it('keeps at most maxDrops alive, dropping the oldest first', () => {
     const { solidity } = world(), d = new Drops(solidity, 1.6), max = T.blockDig.maxDrops;
     for (let n = 0; n < max + 10; n++) d.spawn(block({ x: n }));

@@ -26,6 +26,9 @@ export interface Drop {
   from: Vec3;
 }
 
+/** Metres a drop climbs per step out of the ground it lands in. */
+const CLIMB = 0.025;
+
 /** What a pickup adds to the stock. */
 export interface Pickup {
   kind: 'block' | 'ore';
@@ -77,6 +80,12 @@ export class Drops {
     const b = T.blockDig, half = b.dropSize / 2, got: Pickup[] = [];
     // Unknown solidity (NaN: tiles not loaded) counts as ground, so nothing falls through unloaded rock.
     const ground = (x: number, y: number, z: number) => !(this.solidity(x, y, z) <= 0);
+    /** The height of a drop centred at y once it climbs out of the ground in CLIMB steps, at most `steps` of them. */
+    const climb = (x: number, y: number, z: number, steps: number) => {
+      let top = y;
+      for (let j = 0; j < steps && ground(x, top - half, z); j++) top += CLIMB;
+      return top;
+    };
     const recheck = this.groundDirty, before = this.items.length;
     this.groundDirty = false;
     for (let i = this.items.length - 1; i >= 0; i--) {
@@ -104,9 +113,11 @@ export class Drops {
         continue;
       }
       if (d.resting) {
-        // Ground broken away under a resting drop lets it fall again; the ground only changes with the block grids.
-        if (recheck && !ground(d.x, d.y - half - 0.02, d.z)) d.resting = false;
-        else continue;
+        // The ground only changes with the block grids. A block placed onto a resting drop lifts it onto the block (a
+        // whole metre and its own half, at most); ground broken away under one lets it fall again.
+        if (recheck && ground(d.x, d.y - half, d.z)) d.y = climb(d.x, d.y, d.z, Math.ceil((1 + half) / CLIMB) + 1);
+        else if (recheck && !ground(d.x, d.y - half - 0.02, d.z)) d.resting = false;
+        if (d.resting) continue;
       }
       // Sub-step the fall so a lag spike or a fast drop cannot skip over a thin floor.
       const n = Math.min(400, Math.max(1, Math.ceil(((Math.abs(d.vy) + this.gravity * dt) * dt) / 0.25)));
@@ -116,9 +127,7 @@ export class Drops {
         const y = d.y + d.vy * h;
         if (d.vy < 0 && ground(d.x, y - half, d.z)) {
           // Rest on the surface: climb back out of the ground in small steps.
-          let top = y;
-          for (let j = 0; j < 40 && ground(d.x, top - half, d.z); j++) top += 0.025;
-          d.y = top;
+          d.y = climb(d.x, y, d.z, 40);
           d.vy = 0;
           d.resting = true;
         } else d.y = y;
