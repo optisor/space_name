@@ -116,6 +116,28 @@ export const TUNING = {
     borer: { radius: 1.5, rate: 2, maxDepth: 500, recut: 1.5, reach: 60, step: 0.25, startAbove: 1, retries: 16 },
     vehicle: { radius: 2, step: 1, ahead: 3 },                          // m: 4 m tunnel; travel between cuts; how far ahead of the vehicle it cuts
   },
+  blockDig: {
+    reach: 7,                               // m, the hand tool targets the first block a ray from the camera hits within this
+    breakTime: [0, 0.3, 0.8, 1.5, 2.5, 4.0], // s to break a block, by hardness 1 to 5 (index 0 unused)
+    tierSpeedup: 0.7,                       // break time multiplier per tool tier above the block's hardness
+    fracturedSpeedup: 0.7,                  // break time multiplier on fractured rock
+    crackStages: 5,                         // stages of the crack overlay while a block breaks
+    chargeFuse: 2,                          // s from placing a charge to its blast
+    chargeMin: 2,                           // blocks, smallest charge sphere diameter
+    chargeMax: 4,                           // blocks, largest charge sphere diameter
+    chargeDropShare: 0.5,                   // share of a charge blast's drops that are lost
+    borerSize: 3,                           // blocks, side of the borer's square column
+    vehicleSize: 4,                         // blocks, width and height of the vehicle's tunnel
+    vehicleAhead: 3,                        // slices ahead of the camera the vehicle looks for blocks to break
+    dropLife: 300,                          // s a drop lies before it vanishes
+    dropSize: 0.25,                         // m, side of a dropped block item
+    dropPop: 1.5,                           // m/s, upward speed a drop pops out of its block with
+    dropSpin: 0.8,                          // rad/s, how fast a resting drop turns
+    pickupRadius: 2,                        // m, drops this close to the camera fly to it
+    pickupTime: 0.2,                        // s a picked-up drop takes to reach the camera
+    faceStep: 0.25,                         // m, longest step of a cut face's rim along the natural surface
+    cameraRadius: 0.4,                      // m, a placed block may not overlap this sphere round the camera
+  },
   carvedLook: {
     freshBright: 1.25,   // cut rock brightness over its true colour (tune by eye)
     freshMax: 0.8,       // linear brightest channel a fresh-cut colour may reach, so pale rock does not clip to white
