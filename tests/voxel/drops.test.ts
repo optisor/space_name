@@ -212,12 +212,17 @@ describe('drops', () => {
       expect(d.aimed(eye, dir, 20)).toBeNull();
     });
 
-    it('does not aim at a drop through unknown ground', () => {
+    it('does not aim at a drop through a band of unknown ground, and does through a clear one', () => {
       const { d } = lying([20]);
       const dir = toward(eye, d.items[0]);
-      const unknown = new Drops(() => NaN, 3.8);
-      unknown.items.push(d.items[0]);
-      expect(unknown.aimed(eye, dir, 20)).toBeNull();
+      const band = (v: number) => (x: number, y: number, _z: number) => (y < 10 ? 1 : x >= 15 && x < 16 ? v : -1);
+      const through = (v: number) => {
+        const g = new Drops(band(v), 3.8);
+        g.items.push(d.items[0]);
+        return g.aimed(eye, dir, 20);
+      };
+      expect(through(NaN)).toBeNull();
+      expect(through(-1)?.id).toBe(d.items[0].id);
     });
 
     it('does not aim beyond reach', () => {
