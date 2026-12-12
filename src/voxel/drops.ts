@@ -1,6 +1,6 @@
 import { TUNING as T } from '../data/tuning';
 import { oreSlot } from '../geology/materials';
-import { raycastSolid, type Vec3 } from './solidity';
+import type { Vec3 } from './solidity';
 import type { BrokenBlock } from './tools';
 
 /** An item a broken block dropped (block-digging design, section 6). Drops are not saved. */
@@ -30,8 +30,6 @@ export interface Drop {
 
 /** Metres a drop climbs per step out of the ground it lands in. */
 const CLIMB = 0.025;
-/** Metres from the line of sight within which a drop counts as aimed at. */
-const AIM_RADIUS = 0.35;
 
 /** What a pickup adds to the stock. */
 export interface Pickup {
@@ -53,11 +51,7 @@ export class Drops {
   /** The block grids changed since the last step: resting drops look at their ground again. */
   private groundDirty = false;
 
-  private readonly field: { solidity(x: number, y: number, z: number): number };
-
-  constructor(private readonly solidity: (x: number, y: number, z: number) => number, private readonly gravity: number) {
-    this.field = { solidity };
-  }
+  constructor(private readonly solidity: (x: number, y: number, z: number) => number, private readonly gravity: number) {}
 
   /** A block item for every broken block that keeps its drops, and an ore lump for one that held ore. */
   spawn(b: BrokenBlock): void {
@@ -80,10 +74,10 @@ export class Drops {
 
   /**
    * The drop nearest along the ray whose centre lies within aimRadius of it, in front and within reach, unless solid
-   * ground lies between (the collision query, as the block aim sees it). Allocates only when a drop is found.
+   * ground lies between (unknown ground counts as solid). Allocates nothing.
    */
   aimed(o: Vec3, d: Vec3, reach: number): Drop | null {
-    const r2 = AIM_RADIUS * AIM_RADIUS;
+    const r2 = T.blockDig.dropAimRadius * T.blockDig.dropAimRadius;
     let best: Drop | null = null, bestT = Infinity;
     for (const it of this.items) {
       if (it.flight >= 0) continue;
@@ -95,8 +89,16 @@ export class Drops {
       bestT = t;
     }
     if (!best) return null;
-    // Anything solid before the drop hides it; an unloaded tile (NaN) hides nothing here, as the drop itself lies.
-    return raycastSolid(this.field, o, d, bestT) ? null : best;
+    return this.hidden(o, d, bestT) ? null : best;
+  }
+
+  /** Whether solid or unknown ground lies on the ray within dist: probes every raymarchStep, as the block aim does. */
+  private hidden(o: Vec3, d: Vec3, dist: number): boolean {
+    const step = T.voxel.raymarchStep;
+    for (let t = 0; t < dist; t += step) {
+      if (!(this.solidity(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t) <= 0)) return true;
+    }
+    return false;
   }
 
   /** Removes the drop and returns what it holds; null when it is gone. */

@@ -914,7 +914,7 @@ export class PlanetScene {
     const a = this.dropHit;
     o.visible = !!a;
     if (!a) return;
-    const s = a.kind === 'ore' ? 0.7 : 1;
+    const s = a.kind === 'ore' ? T.blockDig.oreDropScale : 1;
     o.position.set(a.x, a.y, a.z);
     o.rotation.y = a.spin;
     o.scale.set(s, s, s);
@@ -1080,7 +1080,7 @@ export class PlanetScene {
     this.dropRevision = d.revision;
     const { m, q, at, sc, up } = DROP_SCRATCH;
     for (let i = 0; i < n; i++) {
-      const it = d.items[i], s = it.kind === 'ore' ? 0.7 : 1;
+      const it = d.items[i], s = it.kind === 'ore' ? T.blockDig.oreDropScale : 1;
       mesh.setMatrixAt(i, m.compose(at.set(it.x, it.y, it.z), q.setFromAxisAngle(up, it.spin), sc.set(s, s, s)));
       if (recolour) mesh.setColorAt(i, this.dropColour(it.kind === 'ore' ? -it.slot : it.material));
     }

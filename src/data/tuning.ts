@@ -180,6 +180,8 @@ export const TUNING = {
     dropPop: 1.5,                           // m/s, upward speed a drop pops out of its block with
     dropSpin: 0.8,                          // rad/s, how fast a resting drop turns
     pickupRadius: 2,                        // m, drops this close to the camera fly to it
+    dropAimRadius: 0.35,                    // m, a drop within this of the line of sight is aimed at
+    oreDropScale: 0.7,                      // an ore lump's size against a block drop's
     pickupTime: 0.2,                        // s a picked-up drop takes to reach the camera
     faceStep: 0.25,                         // m, longest step of a cut face's rim along the natural surface
     cameraRadius: 0.4,                      // m, a placed block may not overlap this sphere round the camera

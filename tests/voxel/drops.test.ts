@@ -189,7 +189,7 @@ describe('drops', () => {
       const { d } = lying([20, 24]);
       const near = d.items.find((i) => i.x < 22)!, far2 = d.items.find((i) => i.x > 22)!;
       expect(d.aimed(eye, toward(eye, near), 20)?.id).toBe(near.id);
-      // A drop farther along the same line of sight lies behind the first.
+      // Each drop is aimed at along its own line of sight.
       expect(d.aimed(eye, toward(eye, far2), 20)?.id).toBe(far2.id);
       expect(d.aimed(eye, { x: 0, y: 1, z: 0 }, 20)).toBeNull();
       expect(d.aimed(eye, { x: -1, y: 0, z: 0 }, 20)).toBeNull();
@@ -210,6 +210,14 @@ describe('drops', () => {
       expect(d.aimed(eye, dir, 20)).not.toBeNull();
       w.wall = true;
       expect(d.aimed(eye, dir, 20)).toBeNull();
+    });
+
+    it('does not aim at a drop through unknown ground', () => {
+      const { d } = lying([20]);
+      const dir = toward(eye, d.items[0]);
+      const unknown = new Drops(() => NaN, 3.8);
+      unknown.items.push(d.items[0]);
+      expect(unknown.aimed(eye, dir, 20)).toBeNull();
     });
 
     it('does not aim beyond reach', () => {
