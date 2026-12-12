@@ -175,7 +175,7 @@ export function mergeReports(a: DigReport, b: DigReport): DigReport {
 
 export type PlaceResult =
   | { ok: true; changed: string[]; remesh: string[] }
-  | { ok: false; reason: 'empty' | 'occupied' | 'camera' | 'loading' };
+  | { ok: false; reason: 'empty' | 'occupied' | 'camera' | 'loading' | 'player' };
 
 /**
  * Places one block of `material` at `p` (block-digging design, section 6): only into air (a broken block, or a cube with
