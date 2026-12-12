@@ -108,16 +108,18 @@
               <button type="button" data-tool="vehicle">Vehicle</button>
             </div>
             <label>Tier <select id="dig-tier"></select></label>
-            <label id="charge-size-label" hidden>Charge size <input type="range" id="charge-size" step="0.5"> <span id="charge-size-value"></span></label>
+            <label>Place <select id="place-material"><option value="0">None</option></select></label>
+            <label id="charge-size-label" hidden>Charge size <input type="range" id="charge-size" step="1"> <span id="charge-size-value"></span></label>
             <div class="v-grow"></div>
             <button id="close-3d" type="button">Close 3D</button>
           </div>
           <div class="v-3dview" id="view-3d">
             <div class="v-cross" aria-hidden="true"></div>
             <div class="v-hud" id="fly-hud"></div>
-            <div class="v-hud v-keys">Click to look around (Esc frees the mouse) · <b>W A S D</b> fly · <b>Space</b> / <b>C</b> up and down · <b>Arrows</b> look · <b>Shift</b> fast · wheel sets speed · fly below the ground to go inside · pick a tool, then click to dig (hold for the laser) · hold <b>F</b> to drive the vehicle</div>
+            <div class="v-hud v-keys">Click to look around (Esc frees the mouse) · <b>W A S D</b> fly · <b>Space</b> / <b>C</b> up and down · <b>Arrows</b> look · <b>Shift</b> fast · wheel sets speed · fly below the ground to go inside · pick a tool: hold the mouse to break the outlined block with the laser, click to set a charge or start the borer · hold <b>F</b> to drive the vehicle · <b>right-click</b> places a block, <b>1</b>–<b>9</b> choose which</div>
             <div class="v-target" id="fly-target" hidden></div>
             <div class="v-report" id="dig-report" hidden></div>
+            <div class="v-stock" id="stock-panel" hidden></div>
           </div>
         </section>
       </main>

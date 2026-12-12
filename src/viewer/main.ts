@@ -23,7 +23,9 @@ import { PlanetTable } from './table';
 import { loadQuality, type Quality } from '../render/quality';
 import { View3D, type DigTool } from './view3d';
 import { editPoints, reportLines } from './digReport';
-import { DigGrids } from '../voxel/digGrid';
+import { stockRows } from './blockUi';
+import { BlockGrids } from '../voxel/blocks';
+import { Stock } from '../voxel/stock';
 import { DigStore, openIdbKv } from '../voxel/store';
 import { SaveQueue } from '../voxel/saveQueue';
 import { TUNING as T } from '../data/tuning';
@@ -49,9 +51,11 @@ let sliceDepth = 52;
 let line: SectionLine | null = null;
 let section: { canvas: HTMLCanvasElement; length: number; samples: number } | null = null;
 let worker: Worker | null = null;
-/** The open planet's blob, for the voxel worker, and its dig grids (the Player edits layer). */
+/** The open planet's blob, for the voxel worker, its block grids (the Player edits layer) and the player's stock. */
 let planetBytes: Uint8Array | null = null;
-let digs = new DigGrids();
+let blocks = new BlockGrids();
+let stock = new Stock();
+let stockTimer: ReturnType<typeof setTimeout> | null = null;
 const digStore: Promise<DigStore | null> = openIdbKv(undefined, T.voxel.idbOpenTimeoutMs).then((kv) => (kv ? new DigStore(kv) : null));
 /** Counts the planets shown; a saved-digs load is dropped only when another planet has been shown since. */
 let showSeq = 0;
@@ -96,7 +100,7 @@ function tellNoSave(): void {
   digNote('Digging works, but this browser cannot save it: storage is not available here.', [['OK', () => {}]]);
 }
 
-async function loadDigs(p: PlanetData, into: DigGrids, seq: number): Promise<void> {
+async function loadDigs(p: PlanetData, into: BlockGrids, seq: number): Promise<void> {
   const ds = await digStore;
   if (!ds || seq !== showSeq) return;
   try {
@@ -107,9 +111,12 @@ async function loadDigs(p: PlanetData, into: DigGrids, seq: number): Promise<voi
     if (seq !== showSeq) return;
     for (const k of r.grids.keys()) into.put(k, r.grids.chunk(k)!);
     map.setEdits(editPoints(into));
+    const saved = await ds.loadStock(p.meta.id);
+    if (seq !== showSeq) return;
+    stock = saved;
     if (r.corrupt.length) console.warn(`Skipped ${r.corrupt.length} damaged saved dig chunks: ${r.corrupt.join(', ')}`);
     if (r.stale)
-      digNote(`${r.stale} dug chunks saved under an older version of this planet are set aside and not shown.`, [
+      digNote(`${r.stale} dug chunks saved under an older version of this planet or of digging are set aside and not shown.`, [
         ['Clear them', () => void ds.clearStale(p.meta.id, p.meta.generatorVersion).then((n) => status(`Cleared ${n} old dug chunks.`), (err) => status(`Could not clear old digs: ${errText(err)}`, true))],
         ['Keep them', () => {}],
       ]);
@@ -120,7 +127,39 @@ async function loadDigs(p: PlanetData, into: DigGrids, seq: number): Promise<voi
 
 function queueSave(keys: string[]): void {
   const p = planet;
-  if (p) saves.queue(p.meta.id, p.meta.generatorVersion, digs, keys);
+  if (p) saves.queue(p.meta.id, p.meta.generatorVersion, blocks, keys);
+}
+
+/** Saves the stock a moment after it last changed; a store that is missing or failing is told once, as for blocks. */
+function queueStockSave(): void {
+  const p = planet;
+  if (!p) return;
+  if (stockTimer) clearTimeout(stockTimer);
+  const s = stock, id = p.meta.id;
+  stockTimer = setTimeout(() => {
+    stockTimer = null;
+    void digStore
+      .then((ds) => (ds ? ds.saveStock(id, s) : tellNoSave()))
+      .catch((err) => {
+        console.warn(`Could not save the stock: ${errText(err)}`);
+        tellNoSave();
+      });
+  }, T.voxel.saveDelayMs);
+}
+
+/** The stock panel in the 3D view, and the 3D bar's choice of material to place. */
+function renderStock(s: Stock): void {
+  const p = planet;
+  if (!p) return;
+  const rows = stockRows(s, p.meta.geology.commodities);
+  const el = $('stock-panel');
+  el.hidden = rows.length === 0;
+  el.innerHTML = `<b>Stock</b><br>${rows.map((r) => `<span class="v-dot" style="background:${hex(r.colour)}"></span>${r.key ? `<b>${r.key}</b> ` : ''}${esc(r.text)}`).join('<br>')}`;
+  const sel = $<HTMLSelectElement>('place-material');
+  const keep = sel.value;
+  sel.innerHTML = `<option value="0">None</option>${s.materials().map((m) => `<option value="${m}">${esc(material(m).name)}</option>`).join('')}`;
+  sel.value = s.count(Number(keep)) > 0 ? keep : '0';
+  if (sel.value === '0') view3d.selectMaterial(0);
 }
 
 const palette = (p: PlanetData) => commoditiesOf(p);
@@ -157,8 +196,17 @@ view3d.onDug = (r, note) => {
   el.innerHTML = reportLines(r, p.meta.geology.commodities, note)
     .map((l, i) => (i === 0 ? `<b>${esc(l.text)}</b>` : l.warn ? `<span class="warn">${esc(l.text)}</span>` : esc(l.text)))
     .join('<br>');
-  map.setEdits(editPoints(digs));
-  queueSave(r.changed);
+};
+view3d.onBlocks = (keys) => {
+  map.setEdits(editPoints(blocks));
+  queueSave(keys);
+};
+view3d.onStock = (s) => {
+  renderStock(s);
+  queueStockSave();
+};
+view3d.onMaterial = (m) => {
+  $<HTMLSelectElement>('place-material').value = String(m);
 };
 
 function setDigTool(t: DigTool): void {
@@ -246,9 +294,10 @@ async function show(p: PlanetData, id: string | null, bytes: Uint8Array, token: 
   $('dig-note').hidden = true;
   planet = p;
   planetBytes = bytes;
-  digs = new DigGrids();
+  blocks = new BlockGrids();
+  stock = new Stock();
   map.setEdits([]);
-  digsReady = loadDigs(p, digs, seq);
+  digsReady = loadDigs(p, blocks, seq);
   openId = id;
   selection = null;
   geoReady = false;
@@ -496,14 +545,15 @@ async function open3d(): Promise<void> {
     const st = d?.story;
     return st?.system ? `${st.system}${st.zone ? `, ${st.zone}` : ''}` : null;
   };
-  const voxel = planetBytes ? { bytes: planetBytes, digs, log: (m: string) => console.warn(m) } : undefined;
+  const voxel = planetBytes ? { bytes: planetBytes, blocks, stock, log: (m: string) => console.warn(m) } : undefined;
   view3d.open(p, pt.x, pt.z, $<HTMLInputElement>('xray').checked, ore, palette(p), describe, voxel);
   $('dig-report').hidden = true;
   setDigTool('fly');
   view3d.setTier(Number($<HTMLSelectElement>('dig-tier').value));
   const size = Number($<HTMLInputElement>('charge-size').value);
-  $('charge-size-value').textContent = `${size} m`;
+  $('charge-size-value').textContent = `${size} blocks`;
   view3d.setChargeSize(size);
+  renderStock(stock);
 }
 
 // ---------- generate and drop ----------
@@ -605,18 +655,19 @@ for (const [id, key] of [['layer-shading', 'shading'], ['layer-areas', 'areas'],
 $('dig-tier').innerHTML = Array.from({ length: T.tools.tiers }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
 {
   const s = $<HTMLInputElement>('charge-size');
-  s.min = String(T.tools.charge.minSize);
-  s.max = String(T.tools.charge.maxSize);
-  s.value = String((T.tools.charge.minSize + T.tools.charge.maxSize) / 2);
-  $('charge-size-value').textContent = `${s.value} m`;
+  s.min = String(T.blockDig.chargeMin);
+  s.max = String(T.blockDig.chargeMax);
+  s.value = String(Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2));
+  $('charge-size-value').textContent = `${s.value} blocks`;
 }
 document.querySelectorAll<HTMLButtonElement>('#dig-tools button').forEach((b) => (b.onclick = () => setDigTool(b.dataset.tool as DigTool)));
 $<HTMLSelectElement>('dig-tier').onchange = (e) => view3d.setTier(Number((e.target as HTMLSelectElement).value));
 $<HTMLInputElement>('charge-size').oninput = (e) => {
   const v = Number((e.target as HTMLInputElement).value);
-  $('charge-size-value').textContent = `${v} m`;
+  $('charge-size-value').textContent = `${v} blocks`;
   view3d.setChargeSize(v);
 };
+$<HTMLSelectElement>('place-material').onchange = (e) => view3d.selectMaterial(Number((e.target as HTMLSelectElement).value));
 $<HTMLInputElement>('slice-depth').oninput = (e) => {
   sliceDepth = Number((e.target as HTMLInputElement).value);
   $('slice-value').textContent = `${sliceDepth} m`;
@@ -646,5 +697,5 @@ void refreshList().then(() => {
   if (want) void openBlob(want);
 });
 
-// Dev builds only: lets browser checks reach the 3D view (carve, useTool, digStats) from the console.
+// Dev builds only: lets browser checks reach the 3D view (setCamera, holdTool, useTool, placeAimed, probe, digStats).
 if (import.meta.env.DEV) Object.assign(window, { view3d });

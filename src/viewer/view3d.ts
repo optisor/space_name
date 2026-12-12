@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
-import { REGOLITH } from '../geology/materials';
+import { REGOLITH, material } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
 import type { HeightField } from '../planetgen/heightField';
 import { AtmosphereRig } from '../render/atmosphere';
@@ -13,14 +13,22 @@ import {
   createCurveDepthMaterial, createHoleDepthMaterial, createHoleUniforms, createTerrainMaterial, curveVertex, createWorldUniforms, holeMaterial,
   type HoleUniforms, type WorldUniforms,
 } from '../render/terrainMaterial';
+import { aimBlock, type AimHit } from '../voxel/aim';
+import { blockInfo } from '../voxel/blockInfo';
+import { columnKey, type BlockGrids } from '../voxel/blocks';
+import { BreakProgress, PatternTimer, breakTime, type BreakTarget } from '../voxel/breaking';
 import { voxelWorld, type BuiltMesh } from '../voxel/builder';
 import { ChunkStreamer } from '../voxel/chunks';
 import { VoxelClient } from '../voxel/client';
-import { columnKey, type BlockGrids as DigGrids } from '../voxel/blocks';
-import type { ToolId } from '../voxel/tools';
+import { Drops } from '../voxel/drops';
 import { CHUNK as VOXEL_CHUNK, SolidityField, raycastSolid } from '../voxel/solidity';
-import { applyCut, borerCut, chargeCut, laserCut, mergeReports, shapeBounds, vehicleCut, type Cut, type DigReport } from '../voxel/tools';
-import { borerStep } from './borer';
+import type { Stock } from '../voxel/stock';
+import {
+  blockKey, borerLayer, breakBlocks, chargeBlocks, mergeReports, newReport, patternTime, placeBlock, vehicleSlice,
+  type BlockPos, type DigReport, type PlaceResult, type ToolId,
+} from '../voxel/tools';
+import { materialForKey, outlineColour } from './blockUi';
+import { borerStep, type Borer } from './borer';
 import { CarvableLayer, CarveBatch, keepRocks } from './carvable';
 import type { ReportLine } from './digReport';
 import type { OreCell, OrePalette } from './geoRender';
@@ -46,10 +54,11 @@ export interface FlyStatus {
   target: { name: string; tier: string; grade: number; depth: number; dist: number; system: string | null } | null;
 }
 
-/** What carvable digging needs from the viewer: the planet blob (for the worker) and the planet's dig grids. */
+/** What block digging needs from the viewer: the planet blob (for the worker), its block grids and the stock. */
 export interface VoxelOptions {
   bytes: Uint8Array;
-  digs: DigGrids;
+  blocks: BlockGrids;
+  stock: Stock;
   log?: (message: string) => void;
 }
 
@@ -59,9 +68,11 @@ export interface DigStats {
   meshMsMedian: number;
   lastCarveFrames: number;
   usingWorker: boolean;
+  /** Frames drawn since the view opened. */
+  frames: number;
 }
 
-/** The 3D bar's tool choice: flying only, or one of the four dig tools. */
+/** The 3D bar's tool choice: flying only, or one of the four block tools. */
 export type DigTool = 'fly' | ToolId;
 
 interface Chunk {
@@ -162,15 +173,38 @@ export class View3D {
   private sinceLod = 0;
   private sinceStatus = 0;
   private resizeObs = new ResizeObserver(() => this.resize());
-  /** A cut's report, or the running total of a borer shaft or a vehicle drive; `note` says why the borer stopped. */
+  /** A break's report, or the running total of a borer shaft or a vehicle drive; `note` says why the borer stopped. */
   onDug: (r: DigReport, note?: ReportLine) => void = () => {};
+  /** Chunks whose block grids changed (a break or a placement), for saving and the map. */
+  onBlocks: (changed: string[]) => void = () => {};
+  /** The stock changed (a pickup or a placement). */
+  onStock: (stock: Stock) => void = () => {};
+  /** The material chosen for placing changed (keys 1 to 9). */
+  onMaterial: (material: number) => void = () => {};
   private hole: HoleUniforms | null = null;
   private holeDepth: THREE.MeshDepthMaterial | null = null;
   private field: SolidityField | null = null;
   private client: VoxelClient | null = null;
   private carvable: CarvableLayer | null = null;
   private seamMat: THREE.MeshStandardMaterial | null = null;
-  private digs: DigGrids | null = null;
+  private blocks: BlockGrids | null = null;
+  private stock: Stock | null = null;
+  private drops: Drops | null = null;
+  private dropMesh: THREE.InstancedMesh | null = null;
+  private readonly breaking = new BreakProgress();
+  private readonly slicer = new PatternTimer();
+  /** The block the tool points at, and whether the tool's tier is too low for it. */
+  private aimed: AimHit | null = null;
+  private aimBlocked = false;
+  private outline: THREE.LineSegments | null = null;
+  private faceMark: THREE.Mesh | null = null;
+  /** The material right-click places; 0 for none. */
+  private placeMaterial = 0;
+  /** Charges set and burning: the block each sits on, its size, its tier and the seconds left on its fuse. */
+  private charges: { at: BlockPos; size: number; tier: number; fuse: number; mark: THREE.Mesh }[] = [];
+  /** A browser check holding the tool down without pointer lock (holdTool). */
+  private held = false;
+  private chargeMark: THREE.Mesh | null = null;
   private dugColumns = new Set<string>();
   /** Chunks whose mesh reads a dig grid; kept carvable as far out as their dug columns. */
   private dugChunks = new Set<string>();
@@ -189,19 +223,14 @@ export class View3D {
   });
   private tool: DigTool = 'fly';
   private tier = 1;
-  private chargeSize = (T.tools.charge.minSize + T.tools.charge.maxSize) / 2;
-  /** The mouse button is held with a tool selected (the laser keeps cutting). */
+  private chargeSize = Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2);
+  /** The mouse button is held with a tool selected (the laser breaks the aimed block). */
   private firing = false;
-  private laserTimer = 0;
-  /**
-   * The shaft being bored: its axis, top, cut bottom, the depth it is heading for, its deepest point, the running report
-   * and the incomplete steps in a row.
-   */
-  private borer: { x: number; z: number; top: number; bottom: number; target: number; floor: number; report: DigReport | null; retries: number } | null = null;
-  /** Where the vehicle last cut while F is held, and the drive's running report. */
-  private drive: THREE.Vector3 | null = null;
+  /** The shaft being bored, and its running report. */
+  private borer: Borer | null = null;
+  private borerReport: DigReport | null = null;
+  /** The vehicle drive's running report while F is held. */
   private driveReport: DigReport | null = null;
-  private readonly ahead = new THREE.Vector3();
 
   constructor(private host: HTMLElement) {}
 
@@ -253,11 +282,14 @@ export class View3D {
     this.rockKit = createRockKit(p.meta.seed, look.rocks, this.world);
     this.curveDepth = this.world.uCurve.value > 0 ? createCurveDepthMaterial(this.world) : null;
     if (voxel && this.hole) {
-      this.digs = voxel.digs;
-      this.dugColumns = voxel.digs.columns();
-      this.dugChunks = voxel.digs.meshKeys();
-      this.field = new SolidityField(p.heights, p.volume, p.meta.seed, voxel.digs);
-      this.client = new VoxelClient({ bytes: voxel.bytes, world: voxelWorld(p), digs: voxel.digs, log: voxel.log });
+      this.blocks = voxel.blocks;
+      this.stock = voxel.stock;
+      this.dugColumns = voxel.blocks.columns();
+      this.dugChunks = voxel.blocks.meshKeys();
+      const field = (this.field = new SolidityField(p.heights, p.volume, p.meta.seed, voxel.blocks));
+      this.drops = new Drops((x, y, z) => field.solidity(x, y, z), type.gravity);
+      this.client = new VoxelClient({ bytes: voxel.bytes, world: voxelWorld(p), blocks: voxel.blocks, log: voxel.log });
+      this.buildBlockMarks();
       // Flat worlds get it too, or height tiles over a dug pit would cast their shadow into it.
       this.holeDepth = createHoleDepthMaterial(this.world, this.hole);
       // The seam skirt wears the regolith look of the terrain material (same program), not a flat colour.
@@ -408,15 +440,26 @@ export class View3D {
     this.seamMat?.dispose();
     this.seamMat = null;
     this.field = null;
-    this.digs = null;
+    this.blocks = null;
+    this.stock = null;
+    this.drops = null;
+    this.dropMesh = null;
+    this.outline = null;
+    this.faceMark = null;
+    this.chargeMark = null;
+    this.aimed = null;
+    this.charges = [];
+    this.breaking.reset();
+    this.slicer.reset();
+    this.world.uCrack.value.set(0, 0, 0, 0);
     this.dugColumns = new Set();
     this.dugChunks = new Set();
     this.pendingCarve.clear();
     this.carves.clear();
     this.carveFrame = this.lastCarveFrames = -1;
-    this.firing = false;
+    this.firing = this.held = false;
     this.borer = null;
-    this.drive = null;
+    this.borerReport = null;
     this.driveReport = null;
     this.scene.background = null;
     this.scene.fog = null;
@@ -532,11 +575,12 @@ export class View3D {
     return this.dugColumns.has(columnKey(Math.floor(x / VOXEL_CHUNK), Math.floor(z / VOXEL_CHUNK)));
   }
 
-  /** Rebuilds the rocks of height chunks a cut reached, without the rocks whose ground is gone. */
-  private cutRocks(cut: Cut): void {
+  /** Rebuilds the rocks of height chunks over broken blocks, without the rocks whose ground is gone. */
+  private cutRocks(at: BlockPos[]): void {
     const kit = this.rockKit, field = this.field, p = this.planet;
-    if (!kit || !field || !p) return;
-    const { min, max } = shapeBounds(cut.shape);
+    if (!kit || !field || !p || !at.length) return;
+    const min = { x: Math.min(...at.map((b) => b.x)), z: Math.min(...at.map((b) => b.z)) };
+    const max = { x: Math.max(...at.map((b) => b.x)) + 1, z: Math.max(...at.map((b) => b.z)) + 1 };
     const span = CHUNK * p.heights.spacing;
     const inside = (x: number, z: number) => x >= min.x - 1 && x <= max.x + 1 && z >= min.z - 1 && z <= max.z + 1;
     for (const c of this.chunks) {
@@ -557,28 +601,54 @@ export class View3D {
     }
   }
 
+  /** Sends changed block grids and their re-meshes in one batch, drops rocks over broken ground, and tells the page. */
+  private blocksChanged(changed: string[], remesh: string[], at: BlockPos[]): void {
+    if (!changed.length) return;
+    // The frame count starts at the first change of a batch.
+    if (this.carves.add(changed, remesh)) this.carveFrame = this.frame;
+    this.cutRocks(at);
+    this.onBlocks(changed);
+  }
+
   /**
-   * Cuts the ground: applies the cut to the dig grids, sends the changed grids to the worker, asks for urgent
-   * re-meshes, removes rocks over cut ground and reports what was removed. Null when digging is not available.
+   * Breaks blocks with a tool at a tier (the toolbar's by default): block grids, re-meshes, rocks, drops, and the
+   * report (emitted unless `emit` is false). Null when digging is not available.
    */
-  carve(cut: Cut, emit = true): DigReport | null {
+  breakBlocks(tool: ToolId, at: BlockPos[], emit = true, tier = this.tier): DigReport | null {
     const p = this.planet;
-    if (!p || !this.field || !this.digs || !this.client || !this.carvable) return null;
-    const r = applyCut(cut, this.field, this.digs, p.meta.geology.commodities.length);
-    if (r.changed.length) {
-      // The frame count starts at the first cut of a batch.
-      if (this.carves.add(r.changed, r.remesh)) this.carveFrame = this.frame;
-      this.cutRocks(cut);
+    if (!p || !this.field || !this.blocks || !this.carvable) return null;
+    const { report, broken } = breakBlocks(tool, tier, at, this.field, this.blocks, p.meta.geology.commodities.length);
+    this.blocksChanged(report.changed, report.remesh, broken);
+    for (const b of broken) this.drops?.spawn(b);
+    if (emit) this.onDug(report);
+    return report;
+  }
+
+  /** Places the chosen material in front of the aimed face (right click). Null when nothing is aimed or chosen. */
+  placeAimed(): PlaceResult | null {
+    const a = this.aimed ?? this.aimNow(T.blockDig.reach);
+    const m = this.placeMaterial, s = this.stock;
+    if (!a || !this.field || !this.blocks || !s || !m) return null;
+    const r = placeBlock(this.field, this.blocks, a.place, m, this.camera.position, s.count(m) > 0);
+    if (r.ok) {
+      s.take(m);
+      this.onStock(s);
+      this.blocksChanged(r.changed, r.remesh, []);
     }
-    if (emit) this.onDug(r);
     return r;
   }
 
-  /** The re-meshes of one batch of carves, after its grids went to the worker. */
+  /** Chooses the material right-click places (0 for none). */
+  selectMaterial(m: number): void {
+    this.placeMaterial = m;
+    this.onMaterial(m);
+  }
+
+  /** The re-meshes of one batch of block changes, after its grids went to the worker. */
   private remeshCarved(keys: string[]): void {
-    if (!this.carvable || !this.digs) return;
-    this.dugColumns = this.digs.columns();
-    this.dugChunks = this.digs.meshKeys();
+    if (!this.carvable || !this.blocks) return;
+    this.dugColumns = this.blocks.columns();
+    this.dugChunks = this.blocks.meshKeys();
     const asked = this.carvable.remesh(keys);
     // Each batch starts a new count, so a re-mesh lost to a dropped chunk cannot hold the count open.
     this.pendingCarve.clear();
@@ -603,14 +673,16 @@ export class View3D {
       meshMsMedian: t.length ? t[t.length >> 1] : 0,
       lastCarveFrames: this.lastCarveFrames,
       usingWorker: this.client?.usingWorker ?? false,
+      frames: this.frame,
     };
   }
 
   setTool(t: DigTool): void {
     this.tool = t;
     this.firing = false;
+    this.breaking.reset();
+    this.slicer.reset();
     this.borer = null;
-    this.drive = null;
     this.driveReport = null;
   }
 
@@ -618,31 +690,37 @@ export class View3D {
     this.tier = Math.max(1, Math.min(T.tools.tiers, Math.round(n)));
   }
 
-  /** Charge diameter in metres, kept within the charge's size range. */
-  setChargeSize(m: number): void {
-    this.chargeSize = Math.max(T.tools.charge.minSize, Math.min(T.tools.charge.maxSize, m));
+  /** Charge sphere diameter in blocks, kept within the charge's size range. */
+  setChargeSize(n: number): void {
+    this.chargeSize = Math.max(T.blockDig.chargeMin, Math.min(T.blockDig.chargeMax, Math.round(n)));
   }
 
-  /** Where the crosshair meets solid ground within reach, as the collision query sees it; leaves the view direction in `aim`. */
-  private aimHit(reach: number) {
+  /** The block the crosshair meets within reach, as the collision query sees it; leaves the view direction in `aim`. */
+  private aimNow(reach: number): AimHit | null {
     if (!this.field) return null;
-    return raycastSolid(this.field, this.camera.position, this.camera.getWorldDirection(this.aim), reach);
+    return aimBlock(this.field, this.camera.position, this.camera.getWorldDirection(this.aim), reach);
   }
 
-  /** Fires the selected tool once at the crosshair (the borer starts, or stops when it is already boring). */
+  /** How far the current tool reaches. */
+  private reach(): number {
+    return this.tool === 'charge' ? T.tools.charge.reach : this.tool === 'borer' ? T.tools.borer.reach : T.blockDig.reach;
+  }
+
+  /**
+   * Fires the selected tool once at the crosshair: a charge is set on the aimed block with a fuse; the borer starts
+   * on the aimed block's column, or stops when it is already boring. The laser breaks by holding (stepHand).
+   */
   useTool(): void {
+    const p = this.planet;
+    if (!p) return;
     switch (this.tool) {
-      case 'laser': {
-        const hit = this.aimHit(T.dig.reach);
-        if (hit) this.carve(laserCut(hit, this.tier));
-        break;
-      }
       case 'charge': {
-        const hit = this.aimHit(T.tools.charge.reach);
-        if (!hit) break;
-        // The charge sits part of its radius into the rock, along the line of sight.
-        const d = this.aim, push = (this.chargeSize / 2) * T.tools.charge.depth;
-        this.carve(chargeCut({ x: hit.x + d.x * push, y: hit.y + d.y * push, z: hit.z + d.z * push }, this.chargeSize, this.tier));
+        const a = this.aimNow(T.tools.charge.reach);
+        if (!a || !this.chargeMark) break;
+        const mark = new THREE.Mesh(this.chargeMark.geometry, this.chargeMark.material);
+        mark.position.set(a.block.x + 0.5 + a.normal.x * 0.5, a.block.y + 0.5 + a.normal.y * 0.5, a.block.z + 0.5 + a.normal.z * 0.5);
+        this.scene.add(mark);
+        this.charges.push({ at: a.block, size: this.chargeSize, tier: this.tier, fuse: T.blockDig.chargeFuse, mark });
         break;
       }
       case 'borer': {
@@ -650,11 +728,11 @@ export class View3D {
           this.borer = null;
           break;
         }
-        const hit = this.aimHit(T.tools.borer.reach);
-        if (!hit || !this.planet) break;
-        const top = hit.y + T.tools.borer.startAbove;
-        const floor = Math.max(this.planet.volume.grid.yBottom, top - T.tools.borer.maxDepth);
-        this.borer = { x: hit.x, z: hit.z, top, bottom: top, target: top, floor, report: null, retries: 0 };
+        const a = this.aimNow(T.tools.borer.reach);
+        if (!a) break;
+        const floor = Math.max(p.volume.grid.yBottom, a.block.y - T.tools.borer.maxDepth);
+        this.borer = { x: a.block.x, z: a.block.z, y: a.block.y, floor, elapsed: 0, retries: 0 };
+        this.borerReport = null;
         break;
       }
       default:
@@ -662,58 +740,183 @@ export class View3D {
     }
   }
 
-  /**
-   * Bores the shaft down; each step re-cuts a little above its new bottom so the walls stay smooth. A step that waited
-   * for the underground to load keeps the bottom where it was, so the next step cuts that slice again.
-   */
+  /** The mouse is captured by the 3D view (or a browser check holds the tool), as breaking and the vehicle need. */
+  private active(): boolean {
+    return this.held || (!!this.renderer && document.pointerLockElement === this.renderer.domElement);
+  }
+
+  /** The aimed block and its outline and entry face, shown while a block tool is chosen and the view is active. */
+  private updateAim(): void {
+    const on = this.tool !== 'fly' && this.active() && !!this.field;
+    this.aimed = on ? this.aimNow(this.reach()) : null;
+    const a = this.aimed, o = this.outline, f = this.faceMark;
+    if (!o || !f) return;
+    o.visible = f.visible = !!a;
+    if (!a) return;
+    o.position.set(a.block.x + 0.5, a.block.y + 0.5, a.block.z + 0.5);
+    (o.material as THREE.LineBasicMaterial).color.setHex(outlineColour(this.aimBlocked));
+    f.position.set(a.block.x + 0.5 + a.normal.x * 0.501, a.block.y + 0.5 + a.normal.y * 0.501, a.block.z + 0.5 + a.normal.z * 0.501);
+    f.lookAt(f.position.x + a.normal.x, f.position.y + a.normal.y, f.position.z + a.normal.z);
+  }
+
+  /** Hold-to-break with the hand laser: progress, cracks, the red outline on rock too hard for the tier. */
+  private stepHand(dt: number): void {
+    const a = this.tool === 'laser' ? this.aimed : null;
+    let target: BreakTarget | null = null;
+    if (a && this.field && this.blocks) {
+      const b = blockInfo(this.field, this.blocks, a.block.x, a.block.y, a.block.z);
+      if (b?.exists) target = { key: blockKey(a.block), seconds: breakTime(b.hardness, this.tier, b.fractured) };
+    }
+    const ev = this.breaking.step(target, this.firing && this.active(), dt);
+    this.aimBlocked = ev === 'blocked';
+    if (ev === 'done' && a) this.breakBlocks('laser', [a.block]);
+    const crack = this.world.uCrack.value;
+    if (a && this.breaking.stage > 0) crack.set(a.block.x, a.block.y, a.block.z, this.breaking.stage);
+    else crack.w = 0;
+  }
+
+  /** Burns down the charges' fuses; each blast breaks its sphere of blocks at the tier it was set with. */
+  private stepCharges(dt: number): void {
+    for (const c of [...this.charges]) {
+      c.fuse -= dt;
+      if (c.fuse > 0) continue;
+      this.charges.splice(this.charges.indexOf(c), 1);
+      this.scene.remove(c.mark);
+      this.breakBlocks('charge', chargeBlocks(c.at, c.size), true, c.tier);
+    }
+  }
+
+  /** The borer breaks its column one 3 x 3 layer at a time, each taking the time of its hardest block. */
   private stepBorer(dt: number): void {
-    const b = this.borer;
-    if (!b) return;
-    b.target = Math.max(b.floor, b.target - T.tools.borer.rate * dt);
-    if (b.bottom - b.target < T.tools.borer.step && b.target > b.floor) return;
-    const r = this.carve(borerCut(b.x, b.z, Math.min(b.top, b.bottom + T.tools.borer.recut), b.target, this.tier), false);
-    if (!r) {
-      this.borer = null;
+    const b = this.borer, field = this.field, blocks = this.blocks, p = this.planet;
+    if (!b || !field || !blocks || !p) return;
+    const layer = borerLayer(b.x, b.z, b.y);
+    const infos = layer.map((q) => blockInfo(field, blocks, q.x, q.y, q.z));
+    const step = borerStep(b, patternTime(infos, this.tier), dt);
+    if (step === 'wait' || step === 'retry') return;
+    if (step === 'break') {
+      const r = this.breakBlocks('borer', layer, false);
+      b.y--;
+      if (r && (Object.keys(r.removed).length || r.blocked)) {
+        this.borerReport = this.borerReport ? mergeReports(this.borerReport, r) : r;
+        this.onDug(this.borerReport);
+      }
       return;
     }
-    b.report = b.report ? mergeReports(b.report, r) : r;
-    // The running total is incomplete only while the latest step is: a retried slice that went through is whole.
-    b.report.incomplete = r.incomplete;
-    const next = borerStep(r, b.target, b.floor, b.retries);
-    if (next === 'retry') {
-      b.retries++;
-      b.target = b.bottom;
-    } else {
-      b.retries = 0;
-      b.bottom = b.target;
+    let note: ReportLine;
+    if (step === 'floor') note = { text: "Reached the bottom of the shaft's range" };
+    else if (step === 'loading') note = { text: 'Borer stopped: the underground below is still loading', warn: true };
+    else {
+      const hard = infos.filter((i) => i && i.exists && i.hardness > this.tier).sort((x, y) => y!.hardness - x!.hardness)[0]!;
+      note = { text: `Borer stopped: ${material(hard.material).name} needs tier ${hard.hardness}`, warn: true };
     }
-    let note: ReportLine | undefined;
-    if (next === 'floor') note = { text: "Reached the bottom of the shaft's range" };
-    else if (next === 'loading') note = { text: 'Borer stopped: the underground below is still loading', warn: true };
-    if (next !== 'retry' && next !== 'advance') this.borer = null;
-    this.onDug(b.report, note);
+    this.borer = null;
+    this.onDug(this.borerReport ?? newReport('borer', this.tier, p.meta.geology.commodities.length), note);
   }
 
-  /** The mouse is captured by the 3D view, as the laser and the vehicle need. */
-  private locked(): boolean {
-    return !!this.renderer && document.pointerLockElement === this.renderer.domElement;
-  }
-
-  /** While F is held with the vehicle, sweeps a 4 m tunnel along the camera's path, a little ahead of it. */
-  private stepDrive(): void {
-    if (this.tool !== 'vehicle' || !this.keys.has('KeyF') || !this.field || !this.locked()) {
-      this.drive = null;
+  /**
+   * While F is held with the vehicle, breaks the tunnel ahead one 4 x 4 slice at a time: the nearest slice (up to
+   * vehicleAhead) with a block the tier can break, after the time of its hardest such block. Harder blocks stay.
+   */
+  private stepDrive(dt: number): void {
+    const field = this.field, blocks = this.blocks;
+    if (this.tool !== 'vehicle' || !this.keys.has('KeyF') || !field || !blocks || !this.active()) {
+      this.slicer.reset();
       this.driveReport = null;
       return;
     }
-    const at = this.ahead.copy(this.camera.position).addScaledVector(this.camera.getWorldDirection(this.aim), T.tools.vehicle.ahead);
-    if (this.drive && this.drive.distanceTo(at) < T.tools.vehicle.step) return;
-    const from = this.drive ?? at;
-    const r = this.carve(vehicleCut(from, at, this.tier), false);
-    this.drive = (this.drive ?? new THREE.Vector3()).copy(at);
-    if (!r) return;
-    this.driveReport = this.driveReport ? mergeReports(this.driveReport, r) : r;
-    this.onDug(this.driveReport);
+    const eye = this.camera.position, dir = this.camera.getWorldDirection(this.aim);
+    for (let n = 1; n <= T.blockDig.vehicleAhead; n++) {
+      const slice = vehicleSlice(eye, dir, n);
+      const infos = slice.map((q) => blockInfo(field, blocks, q.x, q.y, q.z));
+      const seconds = patternTime(infos, this.tier, true);
+      if (seconds === null) return;
+      if (!infos.some((i) => i && i.exists && i.hardness <= this.tier)) continue;
+      if (!this.slicer.step(`${n}:${blockKey(slice[0])}`, seconds, dt)) return;
+      const r = this.breakBlocks('vehicle', slice, false);
+      if (r) {
+        this.driveReport = this.driveReport ? mergeReports(this.driveReport, r) : r;
+        this.onDug(this.driveReport);
+      }
+      return;
+    }
+  }
+
+  /** Moves the drops and hands what reaches the camera to the stock. */
+  private stepDrops(dt: number): void {
+    const d = this.drops, s = this.stock;
+    if (!d || !s) return;
+    const got = d.step(dt, this.camera.position);
+    if (got.length) {
+      for (const g of got) s.add(g);
+      this.onStock(s);
+    }
+    this.drawDrops();
+  }
+
+  /** One instance per drop: a small cube in its material's colour, or a smaller lump in its commodity's colour. */
+  private drawDrops(): void {
+    const d = this.drops, mesh = this.dropMesh, p = this.planet;
+    if (!d || !mesh || !p) return;
+    const n = Math.min(d.items.length, mesh.instanceMatrix.count);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), at = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
+    const up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < n; i++) {
+      const it = d.items[i], s = it.kind === 'ore' ? 0.7 : 1;
+      mesh.setMatrixAt(i, m.compose(at.set(it.x, it.y, it.z), q.setFromAxisAngle(up, it.spin), sc.set(s, s, s)));
+      mesh.setColorAt(i, c.set(it.kind === 'ore' ? (this.orePalette[it.slot - 1]?.color ?? 0xffffff) : lookOf(it.material, p.meta.typeId).color));
+    }
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
+  /** The aim outline, the entry-face highlight, the charge marker and the drop instances. */
+  private buildBlockMarks(): void {
+    const box = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004));
+    this.outline = new THREE.LineSegments(box, this.curved(new THREE.LineBasicMaterial({ color: 0xffffff }), 'aim-outline-curve'));
+    this.faceMark = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      this.curved(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false }), 'aim-face-curve'),
+    );
+    this.chargeMark = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), this.curved(new THREE.MeshBasicMaterial({ color: 0xff5533 }), 'charge-curve'));
+    const size = T.blockDig.dropSize;
+    this.dropMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), this.curved(new THREE.MeshLambertMaterial(), 'drop-curve'), 1024);
+    this.dropMesh.count = 0;
+    this.dropMesh.frustumCulled = false;
+    this.outline.visible = this.faceMark.visible = false;
+    this.scene.add(this.outline, this.faceMark, this.dropMesh);
+  }
+
+  /** For browser checks: puts the camera at a point, looking along yaw and pitch (radians). */
+  setCamera(x: number, y: number, z: number, yaw: number, pitch: number): void {
+    this.camera.position.set(x, y, z);
+    this.yaw = yaw;
+    this.pitch = pitch;
+    this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
+  }
+
+  /** For browser checks: holds the tool down (and F for the vehicle) without pointer lock; false lets go. */
+  holdTool(on: boolean): void {
+    this.held = this.firing = on;
+    if (on && this.tool === 'vehicle') this.keys.add('KeyF');
+    if (!on) {
+      this.keys.delete('KeyF');
+      this.breaking.reset();
+    }
+  }
+
+  /** For browser checks: the aimed block now, the ground height under the camera, the stock and the drops lying. */
+  probe(): { aimed: AimHit | null; ground: number; stock: Record<number, number>; drops: number } {
+    const stock: Record<number, number> = {};
+    for (const m of this.stock?.materials() ?? []) stock[m] = this.stock!.count(m);
+    const c = this.camera.position;
+    return { aimed: this.aimNow(this.reach()), ground: this.planet?.heights.height(c.x, c.z) ?? NaN, stock, drops: this.drops?.items.length ?? 0 };
+  }
+
+  /** For browser checks: a block's state (0 untouched, 1 broken, 2 + material placed); −1 without digging. */
+  blockState(x: number, y: number, z: number): number {
+    return this.blocks?.state(x, y, z) ?? -1;
   }
 
   setQuality(qn: Quality): void {
@@ -868,6 +1071,9 @@ export class View3D {
     const down = (e: KeyboardEvent) => {
       if (typing(e)) return;
       this.keys.add(e.code);
+      // Keys 1 to 9 choose the material to place, from the stock in material order.
+      const digit = /^Digit([1-9])$/.exec(e.code);
+      if (digit && this.stock) this.selectMaterial(materialForKey(this.stock, Number(digit[1])));
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     };
     const up = (e: KeyboardEvent) => this.keys.delete(e.code);
@@ -880,10 +1086,13 @@ export class View3D {
     };
     const press = (e: MouseEvent) => {
       el.focus();
+      if (e.button === 2 && document.pointerLockElement === el) {
+        this.placeAimed();
+        return;
+      }
       if (e.button !== 0) return;
       if (document.pointerLockElement === el && this.tool !== 'fly') {
         this.firing = true;
-        this.laserTimer = 0;
         this.useTool();
         return;
       }
@@ -900,11 +1109,14 @@ export class View3D {
       e.preventDefault();
       this.speedMul = Math.max(0.1, Math.min(10, this.speedMul * Math.exp(-e.deltaY * 0.001)));
     };
-    // Freeing the mouse or leaving the window stops the tools: the laser, and a borer that would bore on unseen.
+    // Freeing the mouse or leaving the window stops the tools and resets break progress (block-digging design, 4).
     const stopTools = () => {
       this.firing = false;
+      this.breaking.reset();
+      this.slicer.reset();
       this.borer = null;
     };
+    const menu = (e: MouseEvent) => e.preventDefault();
     const blur = () => {
       this.keys.clear();
       stopTools();
@@ -919,6 +1131,7 @@ export class View3D {
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', release);
     el.addEventListener('mousedown', press);
+    el.addEventListener('contextmenu', menu);
     el.addEventListener('wheel', wheel, { passive: false });
     this.unbind = () => {
       window.removeEventListener('keydown', down);
@@ -928,6 +1141,7 @@ export class View3D {
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', release);
       el.removeEventListener('mousedown', press);
+      el.removeEventListener('contextmenu', menu);
       el.removeEventListener('wheel', wheel);
     };
   }
@@ -961,15 +1175,12 @@ export class View3D {
     cam.z = Math.max(-pad, Math.min(f.size + pad, cam.z));
     cam.y = Math.max(min - 40, Math.min(3000, cam.y));
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-    if (this.firing && this.tool === 'laser' && this.locked()) {
-      this.laserTimer += dt;
-      while (this.laserTimer >= T.dig.interval) {
-        this.laserTimer -= T.dig.interval;
-        this.useTool();
-      }
-    }
+    this.updateAim();
+    this.stepHand(dt);
+    this.stepCharges(dt);
     this.stepBorer(dt);
-    this.stepDrive();
+    this.stepDrive(dt);
+    this.stepDrops(dt);
     this.lamp.position.copy(cam);
     this.world.uEye.value.copy(cam);
     const ahead = QUALITY[this.quality].shadowRange * 0.4;
