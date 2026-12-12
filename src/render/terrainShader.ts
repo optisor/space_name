@@ -210,14 +210,19 @@ vec3 gFacet = vec3(gj.x - 0.5, fract(gj.x * 7.13 + gj.y * 3.71) - 0.5, gj.y - 0.
 vec3 fe = abs(fract(vWp + 0.5) - 0.5);
 float eD = an.x > 0.9 ? min(fe.y, fe.z) : an.y > 0.9 ? min(fe.x, fe.z) : min(fe.x, fe.y);
 float eW = uEdge.x + 0.5 * pxSide;
-col *= 1.0 - uEdge.y * step(0.5, vCut.x) * (1.0 - smoothstep(0.5 * eW, eW, eD));
+// Only on faces lying in a grid plane; a sloped rim triangle of a cut gets no line.
+col *= 1.0 - uEdge.y * step(0.5, vCut.x) * step(0.9, max(an.x, max(an.y, an.z))) * (1.0 - smoothstep(0.5 * eW, eW, eD));
 // Cracks on the block being broken (uCrack: its low corner, and the stage 1 to 5; 0 for none): the valleys of two
 // octaves of value noise, wider at each stage, on every surface inside that cube.
 vec3 cq = vWp - uCrack.xyz;
 float inCrack = uCrack.w > 0.5 && min(min(cq.x, cq.y), cq.z) > -0.01 && max(max(cq.x, cq.y), cq.z) < 1.01 ? 1.0 : 0.0;
-float cn = min(abs(vn(P * 3.1 + 17.0) - 0.5), 1.4 * abs(vn(P * 6.7 + 3.0) - 0.5));
-float crack = inCrack * (1.0 - smoothstep(0.0, 0.012 * uCrack.w + 0.5 * px, cn));
-col *= 1.0 - 0.75 * crack;
+if (inCrack > 0.5) {
+  // The noise runs only inside the targeted block. Its widening by pixel size is capped, so a block seen from far
+  // away shows cracks rather than turning dark all over.
+  float cn = min(abs(vn(P * 3.1 + 17.0) - 0.5), 1.4 * abs(vn(P * 6.7 + 3.0) - 0.5));
+  float crack = 1.0 - smoothstep(0.0, 0.012 * uCrack.w + min(0.5 * px, 0.02), cn);
+  col *= 1.0 - 0.75 * crack;
+}
 col = mix(col, vGlint.rgb * 1.5, min(1.0, glintSpeck * 1.2));
 diffuseColor.rgb = col;`;
 
