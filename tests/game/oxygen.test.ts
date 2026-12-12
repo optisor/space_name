@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
+import { Oxygen } from '../../src/game/oxygen';
+
+const O = T.onFoot;
+const drain = (o: Oxygen, seconds: number, inside = false) => {
+  const events: string[] = [];
+  for (let t = 0; t < seconds; t += 0.5) events.push(...o.step(0.5, inside));
+  return events;
+};
+
+describe('oxygen', () => {
+  it('drains outside, warns at 20% and 10% once each, then suffocates and dies', () => {
+    const o = new Oxygen();
+    const e = drain(o, O.o2Seconds + O.suffocateSeconds + 1);
+    expect(e).toEqual(['warn20', 'warn10', 'empty', 'dead']);
+    expect(o.left).toBe(0);
+  });
+
+  it('does not drain inside the lander, and refilling ends suffocation', () => {
+    const o = new Oxygen();
+    drain(o, 100, true);
+    expect(o.left).toBe(O.o2Seconds);
+    drain(o, O.o2Seconds + 5);
+    expect(o.suffocating).toBeGreaterThan(0);
+    o.refill();
+    expect(o.left).toBe(O.o2Seconds);
+    expect(o.suffocating).toBe(0);
+    expect(drain(o, 10)).toEqual([]);
+  });
+
+  it('warns again after a refill', () => {
+    const o = new Oxygen();
+    drain(o, O.o2Seconds * 0.85);
+    o.refill();
+    expect(drain(o, O.o2Seconds * 0.85)).toEqual(['warn20']);
+  });
+
+  it('round-trips through JSON', () => {
+    const o = new Oxygen();
+    drain(o, 123);
+    const b = Oxygen.fromJSON(JSON.parse(JSON.stringify(o.toJSON())));
+    expect(b.left).toBe(o.left);
+    expect(() => Oxygen.fromJSON({ left: -1, suffocating: 0 })).toThrow();
+  });
+});

@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
+import { Lander } from '../../src/game/lander';
+import { Inventory } from '../../src/voxel/inventory';
+
+describe('lander', () => {
+  it('can be boarded within boardDistance', () => {
+    const l = new Lander({ x: 100, y: 20, z: 100 });
+    expect(l.canBoard({ x: 100 + T.onFoot.boardDistance - 0.1, y: 20, z: 100 })).toBe(true);
+    expect(l.canBoard({ x: 100 + T.onFoot.boardDistance + 0.1, y: 20, z: 100 })).toBe(false);
+  });
+
+  it('boarding unloads the backpack except keep slots into its hold', () => {
+    const l = new Lander({ x: 0, y: 0, z: 0 });
+    const pack = new Inventory(8, 50);
+    for (let i = 0; i < 3; i++) pack.add({ kind: 'block', material: 2, slot: 0, tonnes: 0 });
+    pack.add({ kind: 'block', material: 9, slot: 0, tonnes: 0 });
+    pack.setKeep(1, true);
+    expect(l.unload(pack)).toEqual({ moved: 3, left: 0 });
+    expect(l.hold.count(2)).toBe(3);
+    expect(pack.count(9)).toBe(1);
+  });
+
+  it('puts a new crew member spawnDistance from the lander', () => {
+    const l = new Lander({ x: 0, y: 0, z: 0 });
+    const s = l.spawnPoint();
+    expect(Math.hypot(s.x, s.z)).toBeCloseTo(T.onFoot.spawnDistance, 5);
+  });
+});
