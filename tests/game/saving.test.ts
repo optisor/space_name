@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Crew } from '../../src/game/crew';
+import { Gear } from '../../src/game/gear';
+import { Mule } from '../../src/game/mule';
 import { Oxygen } from '../../src/game/oxygen';
 import type { PlayerRecord } from '../../src/game/save';
 import { GameSaves } from '../../src/game/saving';
@@ -10,8 +12,8 @@ import { DigStore, MemoryKv } from '../../src/voxel/store';
 
 const planet = { meta: { id: 'moon-7', generatorVersion: 1 } } as unknown as PlanetData;
 const record = (x: number): PlayerRecord => ({
-  v: 1, pad: 0, x, y: 0, z: 0, yaw: 0, pitch: 0, shoulder: false, aboard: false, jet: T.onFoot.jetSeconds,
-  pack: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), oxygen: new Oxygen(), crew: new Crew(2),
+  v: 2, pad: 0, x, y: 0, z: 0, yaw: 0, pitch: 0, shoulder: false, aboard: false, jet: T.onFoot.jetSeconds,
+  gear: Gear.start(), pack: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), mule: new Mule(0, 0, 0), oxygen: new Oxygen(), crew: new Crew(2),
   tool: 'laser', tier: 1, chargeSize: T.blockDig.chargeMin,
 });
 

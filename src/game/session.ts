@@ -13,8 +13,10 @@ import type { Vec3 } from '../voxel/solidity';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
 import { Crew } from './crew';
+import { Gear } from './gear';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
+import { Mule } from './mule';
 import { buildAstronaut, buildBody, buildLander, buildLaserTool } from './landerModel';
 import { Oxygen } from './oxygen';
 import { Player, type MoveEnv, type MoveInput, type Solidity } from './player';
@@ -57,6 +59,9 @@ export class GameSession {
   oxygen = new Oxygen();
   crew = new Crew(O.crew);
   pack = newPack();
+  /** Owned gear and the mule: saved in the record; Task 7 wires them into play. */
+  gear = Gear.start();
+  mule = new Mule(0, 0, 0);
   lander = new Lander({ x: 0, y: 0, z: 0 });
   aboard = false;
   /** Shoulder camera (V) rather than first person. */
@@ -174,6 +179,8 @@ export class GameSession {
       this.shoulder = r.shoulder;
       this.aboard = r.aboard;
       this.pack = r.pack;
+      this.gear = r.gear;
+      this.mule = r.mule;
       this.lander.hold = r.hold;
       this.oxygen = r.oxygen;
       this.crew = r.crew;
@@ -188,6 +195,8 @@ export class GameSession {
       this.shoulder = false;
       this.aboard = false;
       this.pack = newPack();
+      this.gear = Gear.start();
+      this.mule = new Mule(s.x + 3, s.y, s.z);
       this.oxygen = new Oxygen();
       this.crew = new Crew(O.crew);
       this.tool = 'laser';
@@ -704,8 +713,8 @@ export class GameSession {
   private record(): PlayerRecord {
     const pl = this.player;
     return decodePlayer(encodePlayer({
-      v: 1, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
-      jet: pl.jet, pack: this.pack, hold: this.lander.hold, oxygen: this.oxygen, crew: this.crew,
+      v: 2, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
+      jet: pl.jet, gear: this.gear, pack: this.pack, hold: this.lander.hold, mule: this.mule, oxygen: this.oxygen, crew: this.crew,
       tool: this.tool, tier: this.tier, chargeSize: this.chargeSize,
     }));
   }

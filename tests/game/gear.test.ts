@@ -66,6 +66,16 @@ describe('gear', () => {
     expect(g.reserveKWh).toBeCloseTo(T.gear.reserveKWh - 0.5, 6);
   });
 
+  it('a charge never passes 1, so a saved record always reads back', () => {
+    const g = Gear.start();
+    g.packs.forEach((p, i) => (p.charge = 0.1 * (i + 1) + 0.07));
+    for (let i = 0; i < 400; i++) {
+      g.charge(0.1 + (i % 7) * 0.013);
+      expect(g.packs.every((p) => p.charge <= 1)).toBe(true);
+    }
+    expect(() => Gear.fromJSON(JSON.parse(JSON.stringify(g.toJSON())))).not.toThrow();
+  });
+
   it('an empty reserve stops charging', () => {
     const g = Gear.start();
     for (const p of g.packs) p.charge = 0;

@@ -1,6 +1,7 @@
 import { decodePlayer, encodePlayer, type PlayerRecord } from '../game/save';
 import { BlockGrids, decodeChunk, encodeChunk, parseChunkKey } from './blocks';
 import { BlockDamage } from './damage';
+import type { Vec3 } from './solidity';
 import { Stock } from './stock';
 
 /** A tiny async key-value store: IndexedDB in the browser, memory in tests. */
@@ -223,11 +224,11 @@ export class DigStore {
   }
 
   /** The planet's on-foot player record; `corrupt` when one is saved but does not decode. */
-  async loadPlayer(planetId: string): Promise<{ record: PlayerRecord | null; corrupt: boolean }> {
+  async loadPlayer(planetId: string, landers?: readonly Vec3[]): Promise<{ record: PlayerRecord | null; corrupt: boolean }> {
     const bytes = await this.kv.get(DigStore.playerKey(planetId));
     if (!bytes) return { record: null, corrupt: false };
     try {
-      return { record: decodePlayer(bytes), corrupt: false };
+      return { record: decodePlayer(bytes, landers), corrupt: false };
     } catch (err) {
       console.warn(`Saved player for ${planetId} could not be read: ${err instanceof Error ? err.message : String(err)}`);
       return { record: null, corrupt: true };

@@ -77,7 +77,7 @@ export class Gear {
     for (const p of this.packs) {
       if (p.charge >= 1 || this.reserveKWh <= 0) continue;
       const d = Math.min(dt / T.gear.chargeSeconds, 1 - p.charge, this.reserveKWh / T.gear.packKWh);
-      p.charge += d;
+      p.charge = Math.min(1, p.charge + d); // a rounding overshoot must never make a saved record unreadable
       this.reserveKWh = Math.max(0, this.reserveKWh - d * T.gear.packKWh);
     }
   }

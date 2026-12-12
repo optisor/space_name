@@ -1,11 +1,17 @@
 import { TUNING as T } from '../data/tuning';
-import { Cargo } from './cargo';
+import { Inventory } from '../voxel/inventory';
+import type { Vec3 } from '../voxel/solidity';
+import { Cargo, type Stack } from './cargo';
 import { Crew } from './crew';
+import { Gear } from './gear';
+import { Lander } from './lander';
+import { itemKg, type ItemKind } from './mass';
+import { Mule } from './mule';
 import { Oxygen } from './oxygen';
 
 /** Everything saved about the on-foot player of one planet. */
 export interface PlayerRecord {
-  v: 1;
+  v: 2;
   /** Index into the planet's landing areas. */
   pad: number;
   x: number;
@@ -16,8 +22,11 @@ export interface PlayerRecord {
   shoulder: boolean;
   aboard: boolean;
   jet: number;
+  gear: Gear;
+  /** The backpack. */
   pack: Cargo;
   hold: Cargo;
+  mule: Mule;
   oxygen: Oxygen;
   crew: Crew;
   tool: 'laser' | 'charge';
@@ -26,18 +35,75 @@ export interface PlayerRecord {
 }
 
 const CORRUPT = 'Player record is corrupt';
+/** A converted record's mule starts this far (m, along x) from the lander's spawn point. */
+const MULE_OFFSET = 3;
 
 /** JSON in UTF-8. */
 export function encodePlayer(r: PlayerRecord): Uint8Array {
-  const j = { ...r, pack: r.pack.toJSON(), hold: r.hold.toJSON(), oxygen: r.oxygen.toJSON(), crew: r.crew.toJSON() };
+  const j = {
+    ...r, gear: r.gear.toJSON(), pack: r.pack.toJSON(), hold: r.hold.toJSON(), mule: r.mule.toJSON(), oxygen: r.oxygen.toJSON(),
+    crew: r.crew.toJSON(),
+  };
   return new TextEncoder().encode(JSON.stringify(j));
 }
 
-/** Rebuilds a record, checking every field; throws 'Player record is corrupt' on anything wrong. */
-export function decodePlayer(bytes: Uint8Array): PlayerRecord {
+const stackKey = (i: ItemKind): string => (i.kind === 'block' ? `b:${i.material}` : i.kind === 'ore' ? `o:${i.slot}` : `g:${i.gear}`);
+
+/** Adds `count` items of total mass `kg` to a cargo's stacks, merging with a stack of the same item (no limit check). */
+function put(c: Cargo, item: ItemKind, count: number, kg: number): void {
+  const s = c.stacks.find((t) => stackKey(t.item) === stackKey(item));
+  if (s) {
+    s.count += count;
+    s.kg += kg;
+  } else c.stacks.push({ item, count, kg, keep: false });
+}
+
+/** A cargo from either older shape: the original slot Inventory JSON, or the interim Cargo JSON. */
+function oldCargo(j: unknown): Cargo {
+  const o = j as { slots?: unknown; stacks?: unknown } | null;
+  if (!o || typeof o !== 'object') throw new Error(CORRUPT);
+  if (Array.isArray(o.stacks)) return Cargo.fromJSON(j);
+  const c = new Cargo(Infinity);
+  for (const s of Inventory.fromJSON(j).slots) {
+    if (!s) continue;
+    const n = Number(s.key.slice(2));
+    if (s.key.startsWith('b:')) put(c, { kind: 'block', material: n }, s.count, s.count * itemKg({ kind: 'block', material: n }));
+    else put(c, { kind: 'ore', slot: n }, s.count, itemKg({ kind: 'ore', slot: n }, s.tonnes));
+  }
+  return c;
+}
+
+/**
+ * Converts a record from before gear: the backpack and hold items all go into the new hold, body packs become cargo,
+ * the gear is the starting kit and the mule starts MULE_OFFSET beside the lander's spawn point (the saved position when
+ * the planet's landers are not known).
+ */
+function convert(o: Record<string, unknown>, landers: readonly Vec3[] | undefined, pos: Vec3): Omit<PlayerRecord, 'v' | 'pad' | 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'shoulder' | 'aboard' | 'jet' | 'oxygen' | 'tool' | 'tier' | 'chargeSize'> {
+  const pad = o.pad as number;
+  const crew = o.crew as { left?: unknown; bodies?: unknown } | null;
+  if (!crew || typeof crew !== 'object' || !Array.isArray(crew.bodies)) throw new Error(CORRUPT);
+  const bodies = (crew.bodies as { pack?: unknown }[]).map((b) => ({ ...b, pack: oldCargo(b?.pack).toJSON() }));
+  const all = new Cargo(Infinity);
+  for (const src of [oldCargo(o.pack), oldCargo(o.hold)]) for (const s of src.stacks) put(all, s.item, s.count, s.kg);
+  // Nothing is dropped: a converted hold that would pass the limit has its limit raised to fit what it holds.
+  const hold = new Cargo(Math.max(T.gear.holdKg, all.kg()));
+  for (const s of all.stacks) hold.stacks.push({ ...s, keep: false } as Stack);
+  const at = landers?.[pad] ? new Lander(landers[pad]).spawnPoint() : pos;
+  return {
+    gear: Gear.start(), pack: new Cargo(Infinity), hold, mule: new Mule(at.x + MULE_OFFSET, at.y, at.z),
+    crew: Crew.fromJSON({ left: crew.left, bodies }),
+  };
+}
+
+/**
+ * Rebuilds a record, checking every field; throws 'Player record is corrupt' on anything wrong. A version 1 record (the
+ * slot-inventory original, or the interim cargo one) is converted; `landers` are the planet's landing areas, where its
+ * mule is placed.
+ */
+export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): PlayerRecord {
   try {
     const o = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown> | null;
-    if (!o || typeof o !== 'object' || o.v !== 1) throw new Error(CORRUPT);
+    if (!o || typeof o !== 'object' || (o.v !== 1 && o.v !== 2)) throw new Error(CORRUPT);
     const num = (v: unknown): number => {
       if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(CORRUPT);
       return v;
@@ -51,10 +117,14 @@ export function decodePlayer(bytes: Uint8Array): PlayerRecord {
     if (!Number.isInteger(o.tier) || (o.tier as number) < 1 || (o.tier as number) > T.tools.tiers) throw new Error(CORRUPT);
     const chargeSize = num(o.chargeSize);
     if (chargeSize < T.blockDig.chargeMin || chargeSize > T.blockDig.chargeMax) throw new Error(CORRUPT);
+    const x = num(o.x), y = num(o.y), z = num(o.z);
+    const own = o.v === 2
+      ? { gear: Gear.fromJSON(o.gear), pack: Cargo.fromJSON(o.pack), hold: Cargo.fromJSON(o.hold), mule: Mule.fromJSON(o.mule), crew: Crew.fromJSON(o.crew) }
+      : convert(o, landers, { x, y, z });
     return {
-      v: 1, pad: o.pad as number, x: num(o.x), y: num(o.y), z: num(o.z), yaw: num(o.yaw), pitch: num(o.pitch),
+      v: 2, pad: o.pad as number, x, y, z, yaw: num(o.yaw), pitch: num(o.pitch),
       shoulder: bool(o.shoulder), aboard: bool(o.aboard), jet: num(o.jet),
-      pack: Cargo.fromJSON(o.pack), hold: Cargo.fromJSON(o.hold), oxygen: Oxygen.fromJSON(o.oxygen), crew: Crew.fromJSON(o.crew),
+      gear: own.gear, pack: own.pack, hold: own.hold, mule: own.mule, oxygen: Oxygen.fromJSON(o.oxygen), crew: own.crew,
       tool: o.tool, tier: o.tier as number, chargeSize,
     };
   } catch {

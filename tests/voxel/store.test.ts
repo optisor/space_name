@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Crew } from '../../src/game/crew';
+import { Gear } from '../../src/game/gear';
+import { Mule } from '../../src/game/mule';
 import { Oxygen } from '../../src/game/oxygen';
 import type { PlayerRecord } from '../../src/game/save';
 import { Cargo } from '../../src/game/cargo';
@@ -116,8 +118,8 @@ describe('dig store', () => {
 
   function player(): PlayerRecord {
     return {
-      v: 1, pad: 0, x: 1, y: 2, z: 3, yaw: 0.5, pitch: 0, shoulder: false, aboard: true, jet: 0,
-      pack: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg),
+      v: 2, pad: 0, x: 1, y: 2, z: 3, yaw: 0.5, pitch: 0, shoulder: false, aboard: true, jet: 0,
+      gear: Gear.start(), pack: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), mule: new Mule(0, 0, 0),
       oxygen: new Oxygen(), crew: new Crew(T.onFoot.crew), tool: 'laser', tier: 1, chargeSize: T.blockDig.chargeMin,
     };
   }

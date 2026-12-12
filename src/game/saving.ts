@@ -74,7 +74,7 @@ export class GameSaves {
     }
     try {
       await this.player.flush();
-      const r = await ds.loadPlayer(id);
+      const r = await ds.loadPlayer(id, p.meta.landingAreas);
       out.record = r.record;
       out.corrupt = r.corrupt;
     } catch (err) {
