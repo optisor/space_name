@@ -126,8 +126,8 @@ export class PlanetScene {
   afterFrame: (dt: number) => void = () => {};
   /** A break's report, or the running total of a borer shaft or a vehicle drive; `note` says why the borer stopped. */
   onDug: (r: DigReport, note?: ReportLine) => void = () => {};
-  /** Chunks whose block grids changed (a break or a placement), for saving and the map. */
-  onBlocks: (changed: string[]) => void = () => {};
+  /** Chunks whose block grids changed (a break or a placement), for saving and the map, and the blocks changed. */
+  onBlocks: (changed: string[], at: BlockPos[]) => void = () => {};
   /** Block damage changed (a tool wore a block down, or a block broke or was placed), for saving. */
   onDamage: () => void = () => {};
   /** A charge went off: its centre and sphere diameter in blocks. */
@@ -631,7 +631,7 @@ export class PlanetScene {
     // The frame count starts at the first change of a batch.
     if (this.carves.add(changed, remesh)) this.carveFrame = this.frame;
     this.cutRocks(at);
-    this.onBlocks(changed);
+    this.onBlocks(changed, at);
   }
 
   /**

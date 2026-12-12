@@ -17,9 +17,10 @@ function strut(a: THREE.Vector3, b: THREE.Vector3, radius: number, mat: THREE.Ma
  */
 export function buildLander(): THREE.Group {
   const g = new THREE.Group();
-  const hull = new THREE.MeshStandardMaterial({ color: 0xc9ccd2, roughness: 0.55, metalness: 0.35, flatShading: true });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.8, metalness: 0.2, flatShading: true });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xc8a040, roughness: 0.45, metalness: 0.6, flatShading: true });
+  // Non-metallic, so the sky's hemisphere light shows the sides away from the sun (metal there went black).
+  const hull = new THREE.MeshStandardMaterial({ color: 0xc9ccd2, roughness: 0.7, metalness: 0.15, flatShading: true });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.75, metalness: 0.1, flatShading: true });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xc8a040, roughness: 0.7, metalness: 0.3, flatShading: true });
   const lit = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
 
   // Descent stage wrapped in foil, the cabin over it and a cone with the antenna on top.
@@ -70,7 +71,7 @@ export function buildLander(): THREE.Group {
 export function buildAstronaut(height: number, radius: number): THREE.Group {
   const g = new THREE.Group();
   const suit = new THREE.MeshStandardMaterial({ color: 0xe8e6e0, roughness: 0.7, flatShading: true });
-  const visor = new THREE.MeshStandardMaterial({ color: 0x20262e, roughness: 0.15, metalness: 0.6 });
+  const visor = new THREE.MeshStandardMaterial({ color: 0x20262e, roughness: 0.3, metalness: 0.3 });
   const pack = new THREE.MeshStandardMaterial({ color: 0x8a8f98, roughness: 0.6, flatShading: true });
   const helmetR = radius * 0.7;
   const len = height - 2 * helmetR - 2 * radius * 0.9;

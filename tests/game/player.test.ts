@@ -145,6 +145,31 @@ describe('player', () => {
     expect(new Player(0, 0, 0).unstick(floor)).toBe('ok');
   });
 
+  it('is not unstuck while standing still on a 30 degree slope', () => {
+    const k = Math.tan(Math.PI / 6);
+    const slope: Solid = (x, y) => (y < x * k ? 1 : -1);
+    const p = new Player(5, 5 * k + 0.5, 0.5);
+    run(p, slope, 2, idle);
+    expect(p.onGround).toBe(true);
+    const y = p.y;
+    expect(p.unstick(slope)).toBe('ok');
+    expect(p.y).toBe(y);
+  });
+
+  it('stands on a pit rim its ring rests on, or falls in, but never hangs in the air', () => {
+    // Floor at y = 0 with a 1 m square hole 1 m deep at x, z in [0, 1].
+    const pit: Solid = (x, y, z) => (x >= 0 && x <= 1 && z >= 0 && z <= 1 ? (y < -1 ? 1 : -1) : y < 0 ? 1 : -1);
+    const p = new Player(0.3, 0, 0.5);
+    run(p, pit, 2, idle);
+    expect(p.onGround || p.y < -0.5).toBe(true);
+    if (p.y > -0.5) {
+      // Standing on the rim, a jump still takes off.
+      const y = p.y;
+      run(p, pit, 0.2, { ...idle, jump: true });
+      expect(p.y).toBeGreaterThan(y + 0.1);
+    }
+  });
+
   it('says whether a block overlaps it', () => {
     const p = new Player(10.5, 5, 10.5);
     expect(p.overlaps({ x: 10, y: 5, z: 10 })).toBe(true);

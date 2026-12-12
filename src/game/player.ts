@@ -129,12 +129,17 @@ export class Player {
       if (walking) this.snapDown(s);
       this.moveUp(s, this.vy * h);
     }
-    if (this.onGround && !this.grounded(s, this.x, this.y, this.z)) this.onGround = false;
+    if (this.onGround && !this.supported(s, this.x, this.y, this.z)) this.onGround = false;
+  }
+
+  /** Standing: ground under the feet, or the body's ring resting on a rim (the centre over a hole). */
+  private supported(s: Solidity, x: number, y: number, z: number): boolean {
+    return this.grounded(s, x, y, z) || this.blocked(s, x, y - 0.04, z);
   }
 
   /** Follows the ground down by at most stepDown, so descending slopes do not make a walker airborne. */
   private snapDown(s: Solidity): void {
-    if (this.grounded(s, this.x, this.y, this.z)) return;
+    if (this.supported(s, this.x, this.y, this.z)) return;
     for (let k = 1; k * LIFT <= O.stepDown + 1e-9; k++) {
       const y = this.y - (k * Math.round(LIFT * 100)) / 100;
       if (this.grounded(s, this.x, y, this.z)) {
@@ -190,8 +195,9 @@ export class Player {
         return;
       }
       if (this.blocked(s, this.x, y, this.z)) {
-        // Caught on a side ledge while falling: stop.
+        // The ring came down on a rim (the centre over a hole): stand on it, so jumping and recharging work.
         this.vy = 0;
+        this.onGround = true;
         return;
       }
       this.y = y;
@@ -213,9 +219,13 @@ export class Player {
     if (vy > 0) this.onGround = false;
   }
 
-  /** Moves up out of rock: 'ok' when free, 'moved' when lifted (at most unstickMax), 'stuck' when there is no room. */
+  /**
+   * Moves up out of rock: 'ok' when the body is free, 'moved' when lifted (at most unstickMax), 'stuck' when there is
+   * no room. Free means the body samples clear rock (standing on a slope grazes the feet ring, and is free); once
+   * stuck, the lift goes on until the feet are clear too.
+   */
   unstick(s: Solidity): 'ok' | 'moved' | 'stuck' {
-    if (!this.blocked(s, this.x, this.y, this.z, true)) return 'ok';
+    if (!this.blocked(s, this.x, this.y, this.z)) return 'ok';
     for (let k = 1; k * LIFT <= O.unstickMax + 1e-9; k++) {
       const y = this.y + (k * Math.round(LIFT * 100)) / 100;
       if (!this.blocked(s, this.x, y, this.z, true)) {

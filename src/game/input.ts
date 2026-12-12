@@ -17,11 +17,14 @@ const BLOCK_DEFAULT = new Set<Action>(['jump', 'forward', 'back', 'left', 'right
 
 /**
  * Keys, mouse look and buttons for the game page (on-foot design, 4.3 and 4.4); every key comes from src/data/keys.ts.
- * Mouse look needs pointer lock; when the browser refuses it, dragging with the left button looks around instead.
- * Losing focus or hiding the page releases everything and reports `paused`.
+ * Mouse look needs pointer lock; every click while unlocked asks for it again (a browser refuses it for a moment after
+ * Esc), and while unlocked dragging with the left button looks around. Losing focus or hiding the page releases
+ * everything and reports `paused`.
  */
 export class Input {
   readonly held = new Set<Action>();
+  /** The actions held, plus those pressed and let go since the last frame, so a quick tap still counts once. */
+  private readonly frameKeys = new Set<Action>();
   /** The page lost focus or is hidden. */
   paused = false;
   /** Mouse movement in pixels while looking. */
@@ -36,7 +39,7 @@ export class Input {
   onWheel: (step: number) => void = () => {};
   onPause: (paused: boolean) => void = () => {};
   private dragging = false;
-  /** Pointer lock was refused: dragging looks, and the buttons work without the lock. */
+  /** The last lock request was refused and the mouse is not captured: the buttons work without the lock until it is. */
   private lockRefused = false;
   private unbind: (() => void) | null = null;
 
@@ -44,9 +47,20 @@ export class Input {
     this.bind();
   }
 
-  /** The mouse is captured, or drag-looking; where the lock was refused, always (the buttons work without it). */
+  /** The mouse is captured, or drag-looking; after a refused lock, also while unlocked (the buttons work without it). */
   looking(): boolean {
     return document.pointerLockElement === this.el || this.dragging || this.lockRefused;
+  }
+
+  /** The keys for this frame: those held, and those tapped since the last frame. */
+  frameHeld(): ReadonlySet<Action> {
+    return this.frameKeys;
+  }
+
+  /** Called after each frame: taps have counted once. */
+  endFrame(): void {
+    this.frameKeys.clear();
+    for (const a of this.held) this.frameKeys.add(a);
   }
 
   dispose(): void {
@@ -59,6 +73,7 @@ export class Input {
   /** Lets go of every key and button. */
   private release(): void {
     this.held.clear();
+    this.frameKeys.clear();
     this.dragging = false;
     this.onFire(false);
   }
@@ -74,6 +89,7 @@ export class Input {
       if (BLOCK_DEFAULT.has(a)) e.preventDefault();
       if (!e.repeat && !this.held.has(a)) {
         this.held.add(a);
+        this.frameKeys.add(a);
         this.onPress(a);
       }
     };
@@ -86,16 +102,16 @@ export class Input {
     };
     const press = (e: MouseEvent) => {
       el.focus();
-      if (!locked() && !this.lockRefused) {
-        // The first click captures the mouse; until the lock answers, dragging looks around.
+      if (!locked()) {
+        // Every click while unlocked asks for the lock; until it comes, dragging looks around. After a refusal the
+        // buttons act too, so play goes on without the lock.
+        const refused = this.lockRefused;
         if (e.button === 0) this.dragging = true;
         this.requestLock();
-        return;
+        if (!refused) return;
       }
-      if (e.button === 0) {
-        if (this.lockRefused) this.dragging = true;
-        this.onFire(true);
-      } else if (e.button === 2) this.onPlace();
+      if (e.button === 0) this.onFire(true);
+      else if (e.button === 2) this.onPlace();
     };
     const mouseUp = (e: MouseEvent) => {
       if (e.button !== 0) return;
@@ -117,7 +133,10 @@ export class Input {
     const focus = () => pause(document.visibilityState === 'hidden');
     const visibility = () => pause(document.visibilityState === 'hidden' || !document.hasFocus());
     const lockChange = () => {
-      if (!locked()) this.onFire(false);
+      if (locked()) {
+        this.lockRefused = false;
+        this.dragging = false;
+      } else this.onFire(false);
     };
     const lockError = () => {
       this.lockRefused = true;

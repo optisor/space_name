@@ -7,7 +7,7 @@ import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
 import { Inventory, type Slot } from '../voxel/inventory';
-import { raycastSolid, type Vec3 } from '../voxel/solidity';
+import type { Vec3 } from '../voxel/solidity';
 import { shoulderDistance, shoulderPoint } from './camera';
 import { Crew } from './crew';
 import { Input, moveInput } from './input';
@@ -39,11 +39,10 @@ export interface HudState {
 }
 
 const O = T.onFoot;
-const UP: Vec3 = { x: 0, y: 1, z: 0 };
 const newPack = () => new Inventory(O.pack.slots, O.pack.stack);
 const NO_KEYS: ReadonlySet<Action> = new Set();
 /** The chest, where drops fly to and bodies are reached from, above the feet. */
-const CHEST = 1.0;
+const CHEST = O.chest;
 
 /**
  * One visit on foot (on-foot design, section 4): the player beside the lander on a pad, walking, digging, carrying,
@@ -105,7 +104,6 @@ export class GameSession {
   private readonly env: MoveEnv = { gravity: 0, wind: { x: 0, z: 0 }, roofed: false };
   private readonly chest: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly eye: Vec3 = { x: 0, y: 0, z: 0 };
-  private readonly head: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly dir: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly side: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly cam: Vec3 = { x: 0, y: 0, z: 0 };
@@ -114,10 +112,11 @@ export class GameSession {
   constructor(host: HTMLElement, private readonly saves: GameSaves) {
     const s = (this.scene = new PlanetScene(host));
     s.onFrame = (dt) => this.frame(dt);
-    s.onBlocks = (keys) => {
+    s.onBlocks = (keys, at) => {
       const p = this.planet, dig = s.dig;
       if (p && dig) this.saves.queueGrids(p, dig.blocks, keys);
-      this.blocksChanged = true;
+      const pl = this.player, cy = pl.y + O.height / 2;
+      if (at.some((b) => Math.hypot(b.x + 0.5 - pl.x, b.y + 0.5 - cy, b.z + 0.5 - pl.z) <= O.unstickNear)) this.blocksChanged = true;
     };
     s.onDamage = () => {
       const p = this.planet, dig = s.dig;
@@ -161,7 +160,7 @@ export class GameSession {
     } else {
       const s = this.groundAt(this.lander.spawnPoint());
       this.player = new Player(s.x, s.y, s.z);
-      this.yaw = 0; // facing −z: the lander, which stands to the north
+      this.faceAway();
       this.pitch = 0;
       this.shoulder = false;
       this.aboard = false;
@@ -206,6 +205,7 @@ export class GameSession {
     this.bindPage();
     if (this.crew.left <= 0) {
       this.over = true;
+      this.endInput();
       this.onRunOver();
     }
   }
@@ -399,6 +399,7 @@ export class GameSession {
     if (i < 0) return;
     const r = this.crew.takeFrom(i, this.pack);
     if (!r.moved && r.left) this.onMessage('Your backpack is full', true);
+    else if (!r.moved) this.onMessage('The body has nothing left');
     else this.onMessage(`Took ${r.moved} items from the body${r.left ? '; your backpack is full' : ''}`);
     if (!this.selected) this.selected = this.pack.materials()[0] ?? 0;
     this.dirty = true;
@@ -424,6 +425,7 @@ export class GameSession {
     this.drawBodies();
     if (outcome === 'over') {
       this.over = true;
+      this.endInput();
       this.saveNow();
       this.onRunOver();
       return;
@@ -431,10 +433,25 @@ export class GameSession {
     this.onMessage('Crew member lost. The next one is stepping out of the lander.', true);
     const s = this.groundAt(this.lander.spawnPoint());
     this.player = new Player(s.x, s.y, s.z);
+    this.faceAway();
     this.oxygen.refill();
     this.stepLag = 0;
     this.waiting = true;
     this.saveNow();
+  }
+
+  /** Turns the view away from the lander (the way a crew member steps out), so it does not fill the screen. */
+  private faceAway(): void {
+    const dx = this.player.x - this.lander.at.x, dz = this.player.z - this.lander.at.z;
+    // Forward is (−sin yaw, −cos yaw).
+    this.yaw = dx === 0 && dz === 0 ? 0 : Math.atan2(-dx, -dz);
+  }
+
+  /** Frees the mouse and stops listening (the run is over, so the panel's buttons can be clicked). */
+  private endInput(): void {
+    this.input?.dispose();
+    this.input = null;
+    this.scene.setFiring(false);
   }
 
   /** Puts the player on the ground at a point (stepping out of the lander), clear of rock where possible. */
@@ -476,9 +493,10 @@ export class GameSession {
         }
       } else {
         if (this.blocksChanged && !this.aboard) {
-          // Only placed blocks can shut the player in; unstick is a no-op when the body is free.
-          if (this.player.unstick(this.solid) === 'stuck') this.placeAt(this.lander.spawnPoint());
-          this.stepLag = 0;
+          // A block changed nearby: out of rock if the body is in it (unstick does nothing when it is free).
+          const r = this.player.unstick(this.solid);
+          if (r === 'stuck') this.placeAt(this.lander.spawnPoint());
+          else if (r === 'moved') this.stepLag = 0;
         }
         if (!this.aboard) this.walk(dt, p);
         for (const e of this.oxygen.step(dt, this.aboard)) this.oxygenEvent(e);
@@ -486,6 +504,7 @@ export class GameSession {
       }
     }
     this.blocksChanged = false;
+    this.input?.endFrame();
     this.setChest();
     this.placeCamera(dt);
     this.scene.setActive(this.active());
@@ -503,12 +522,12 @@ export class GameSession {
     this.sinceRoof += dt;
     if (this.sinceRoof >= O.roofCheck) {
       this.sinceRoof = 0;
-      const field = this.scene.dig?.field, h = this.head;
-      h.x = pl.x;
-      h.y = pl.y + O.height;
-      h.z = pl.z;
-      const up = Math.max(4, p.heights.height(pl.x, pl.z) - h.y + 2);
-      this.roofed = !!field && raycastSolid(field, h, UP, up, 0.5) !== null;
+      // Rock (or ground not loaded: unknown counts as solid) anywhere straight above the head.
+      const R = O.roofRay, head = pl.y + O.height;
+      const up = Math.max(R.min, p.heights.height(pl.x, pl.z) - head + R.above);
+      let roofed = false;
+      for (let t = R.step; t <= up + 1e-9 && !roofed; t += R.step) roofed = !(this.solid(pl.x, head + t, pl.z) <= 0);
+      this.roofed = roofed;
     }
     const gust = 0.5 + 0.5 * Math.sin(this.clock * O.gust[0]) * Math.sin(this.clock * O.gust[1]);
     env.gravity = type.gravity;
@@ -516,9 +535,10 @@ export class GameSession {
     env.wind.z = type.wind * type.windDir[1] * gust;
     env.roofed = this.roofed;
     const wasGround = pl.onGround, y0 = pl.y;
-    pl.step(dt, moveInput(this.input?.held ?? NO_KEYS, this.yaw, this.move), env, this.solid);
-    // A step up or down on the ground moves the feet at once; the drawn eye eases after them.
-    if (wasGround && pl.onGround) this.stepLag = Math.max(-O.stepUp, Math.min(O.stepUp, this.stepLag - (pl.y - y0)));
+    pl.step(dt, moveInput(this.input?.frameHeld() ?? NO_KEYS, this.yaw, this.move), env, this.solid);
+    // A step-up on the ground lifts the feet at once; the drawn eye eases after them. Slopes are followed as they are.
+    const rise = pl.y - y0;
+    if (wasGround && pl.onGround && rise > O.stepEaseMin) this.stepLag = Math.max(-O.stepUp, this.stepLag - rise);
   }
 
   private oxygenEvent(e: 'warn20' | 'warn10' | 'empty' | 'dead'): void {

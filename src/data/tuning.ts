@@ -73,6 +73,10 @@ export const TUNING = {
     fullNoteEvery: 3,       // s, "Backpack full" shows at most this often
     hudEvery: 0.1,          // s between HUD updates
     bodyBeacon: 25,         // m, the glowing column over a fallen crew member
+    chest: 1.0,             // m above the feet: where drops fly to and bodies are reached from
+    roofRay: { min: 4, above: 2, step: 0.5 }, // m: the roof check looks up at least min, or to above the old ground; probe step
+    unstickNear: 3,         // m, block changes this close to the player check it is not shut in rock
+    stepEaseMin: 0.1,       // m, a rise of the feet in one frame on the ground above this is a step-up the eye eases over
     pickupRadius: 1.5,      // m, drops this close to the chest come to the backpack
     pack: { slots: 8, stack: 50 },
     hold: { slots: 40, stack: 50 },

@@ -162,7 +162,13 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
   $('debug').hidden = true;
   hud.hidden = false;
   session.onRunOver = () => showOver(p, bytes);
-  await session.start(p, bytes, pad);
+  try {
+    await session.start(p, bytes, pad);
+  } catch (err) {
+    await session.stop().catch(() => undefined);
+    void showPlanets(`Couldn't open ${p.meta.id}: ${errText(err)}`);
+    return;
+  }
   message('Click the view to look around; Esc frees the mouse.');
 }
 
