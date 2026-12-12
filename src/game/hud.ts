@@ -34,9 +34,10 @@ export function batteryText(charge: number, swapping: number): string {
   return swapping > 0 ? `Swapping ${pct(swapping)}%` : `Laser ${pct(charge)}%`;
 }
 
-/** "Mule following · 2.7 t · 6 m", "Mule stuck · 23 m". */
+/** "Mule following · 2.7 t · 6 m", "Mule stuck · 23 m", "Mule waiting at the edge · 9 m". */
 export function muleText(m: HudState['mule']): string {
   if (m.state === 'Stuck') return `Mule stuck · ${formatDistance(m.dist)}`;
+  if (m.state === 'Waiting') return `Mule waiting at the edge · ${formatDistance(m.dist)}`;
   return `Mule ${m.state.toLowerCase()} · ${formatMass(m.kg)} · ${formatDistance(m.dist)}`;
 }
 

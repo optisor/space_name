@@ -28,6 +28,10 @@ const MAX_SLOPE = Math.tan(G.muleSlope * RAD);
 const EPS = 0.01;
 const HALVINGS = 10;
 const LIFT = 0.05;
+/** What drive() did. */
+const IDLE = 0;
+const MOVED = 1;
+const EDGE = 2;
 /** An angle wrapped into −π to π. */
 const turn = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
@@ -93,6 +97,21 @@ export class Mule {
   private steer = NaN;
   /** Seconds before steering is tried again after every heading was blocked. */
   private retry = 0;
+  /** Held at the rim of a drop because the target is below: waiting at the edge, which is not stuck. */
+  waiting = false;
+  /** Driving off undermined ground to (escapeX, escapeZ), holding its height until there; seconds left to get there. */
+  private escaping = false;
+  private escapeX = 0;
+  private escapeZ = 0;
+  private escapeLeft = 0;
+  /** The escape failed: the next settle lets it fall. */
+  private giveUp = false;
+  /** The ground under the centre where it last settled (y is the footprint's highest point); NaN before it has. */
+  private base = NaN;
+  /** The last rest() stopped at a centre lower than asked for. */
+  private centreLow = false;
+  /** A passable() since this was cleared failed for ground more than muleStep below. */
+  private dropSeen = false;
 
   constructor(public x: number, public y: number, public z: number) {}
 
@@ -107,11 +126,15 @@ export class Mule {
     this.dirty = true;
   }
 
-  /** The footprint at (x, z) facing `heading` comes to rest at this height (+∞ when a column is too high). */
-  private rest(s: Solidity, x: number, z: number, heading: number, y: number, down: number): number {
+  /**
+   * The footprint at (x, z) facing `heading` comes to rest at this height (+∞ when a column is too high). With `need`,
+   * it stops early (−∞, `centreLow` set) when the ground under the centre is lower than that.
+   */
+  private rest(s: Solidity, x: number, z: number, heading: number, y: number, down: number, need = -Infinity): number {
     const fx = -Math.sin(heading), fz = -Math.cos(heading), rx = Math.cos(heading), rz = -Math.sin(heading);
     // The centre first: when it is in rock, so is any footprint here, whichever way it faces.
     this.centreInRock = false;
+    this.centreLow = false;
     let top = -Infinity;
     for (let j = 0; j < PTS.length; j++) {
       const i = j === 0 ? CENTRE : j === CENTRE ? 0 : j;
@@ -121,6 +144,10 @@ export class Mule {
       if (v === Infinity) {
         this.centreInRock = i === CENTRE;
         return Infinity;
+      }
+      if (j === 0 && v < need) {
+        this.centreLow = true;
+        return -Infinity;
       }
       if (v > top) top = v;
     }
@@ -139,15 +166,21 @@ export class Mule {
 
   /**
    * Whether the footprint can move to (x, z) facing `heading`: a climb of at most muleStep, a slope of at most muleSlope,
-   * room for the body. Sets `grade`, the climb along `move`.
+   * room for the body, and ground under its centre at most muleStep below where it is now (a drop is a wall: it stops at the rim of a
+   * pit), except while escaping undermined ground, when it holds on over the hole. Sets `grade`, the climb along `move`.
    */
   private passable(s: Solidity, x: number, z: number, heading: number, move: number): boolean {
-    const r = this.rest(s, x, z, heading, this.y, G.muleDown);
-    if (r === Infinity || r - this.y > G.muleStep + EPS) return false;
+    const need = this.escaping ? -Infinity : this.base - G.muleStep - EPS;
+    const r = this.rest(s, x, z, heading, this.y, G.muleDown, need);
+    if (this.centreLow) this.dropSeen = true;
+    if (r === Infinity || r === -Infinity || r - this.y > G.muleStep + EPS) return false;
     this.grade = 0;
-    if (r !== -Infinity) {
+    {
       // The ground's rise from the centre to the front row, and from the back row to the centre; the tilt across.
-      const h = this.h, c = level(h[CENTRE], r);
+      // A sample in a hole (more than muleStep under where it stands) is no slope: it counts as level with the centre.
+      const h = this.h, hole = this.base - G.muleStep - EPS;
+      for (let i = 0; i < PTS.length; i++) if (h[i] < hole) h[i] = -Infinity;
+      const c = level(h[CENTRE], r);
       let front = 0, back = 0, left = 0, right = 0;
       for (let k = 0; k < 3; k++) {
         front += level(h[k], c);
@@ -165,7 +198,7 @@ export class Mule {
       const d = move - heading;
       this.grade = gA * Math.cos(d) - gR * Math.sin(d);
     }
-    return this.clear(s, x, z, heading, r === -Infinity ? this.y : r);
+    return this.clear(s, x, z, heading, r);
   }
 
   /**
@@ -194,42 +227,75 @@ export class Mule {
     return true;
   }
 
-  /** Follow: drives toward the target until within muleFollow of it. Then settles onto the ground, digs out, or falls. */
+  /**
+   * Drives toward (tx, tz) until within `keep` of it, steering round what it cannot pass. With `edge`, a direct move
+   * refused for a drop stops it there instead (EDGE). Every heading blocked: it waits muleRetry before trying again.
+   */
+  private drive(s: Solidity, dt: number, tx: number, tz: number, keep: number, edge: boolean): number {
+    const d = Math.hypot(tx - this.x, tz - this.z);
+    if (d <= keep) return IDLE;
+    if (this.retry > 0) {
+      this.retry -= dt;
+      return this.waiting && edge ? EDGE : IDLE;
+    }
+    const dist = Math.min(this.speed() * dt, d - keep);
+    const direct = Math.atan2(-(tx - this.x), -(tz - this.z));
+    this.dropSeen = false;
+    if (this.tryMove(s, direct, dist)) {
+      this.steer = NaN;
+      return MOVED;
+    }
+    if (edge && this.dropSeen) {
+      this.retry = G.muleRetry;
+      return EDGE;
+    }
+    if (Math.abs(turn(this.steer - direct)) <= KEEP && this.tryMove(s, this.steer, dist)) return MOVED;
+    // Blocked: the nearest heading either side that is passable, kept while it stays so (choosing afresh each frame
+    // dithers between the two sides along a wall).
+    for (const t of TURNS) {
+      for (let k = 0; k < 2; k++) {
+        const h = direct + (k === 0 ? this.side : -this.side) * t;
+        if (this.tryMove(s, h, dist)) {
+          this.steer = h;
+          return MOVED;
+        }
+      }
+    }
+    // Every heading blocked: wait before sweeping again.
+    this.retry = G.muleRetry;
+    return IDLE;
+  }
+
+  /**
+   * Follow: drives toward the target until within muleFollow of it, and waits at the rim of a drop when the target is
+   * below. Escaping undermined ground comes first, in either mode. Then settles onto the ground, digs out, or falls.
+   */
   step(dt: number, target: Vec3, s: Solidity, gravity: number = G.muleFall): void {
     const before = Math.hypot(target.x - this.x, target.z - this.z);
     const following = this.mode === 'follow';
     let moved = false;
-    if (this.retry > 0) this.retry -= dt;
-    else if (following && !this.buried && before > G.muleFollow) {
-      const dist = Math.min(this.speed() * dt, before - G.muleFollow);
-      const direct = Math.atan2(-(target.x - this.x), -(target.z - this.z));
-      if (this.tryMove(s, direct, dist)) {
-        this.steer = NaN;
-        moved = true;
-      } else if (Math.abs(turn(this.steer - direct)) <= KEEP && this.tryMove(s, this.steer, dist)) moved = true;
-      else {
-        // Blocked: the nearest heading either side that is passable, kept while it stays so (choosing afresh each frame
-        // dithers between the two sides along a wall).
-        turns: for (const t of TURNS) {
-          for (let k = 0; k < 2; k++) {
-            const h = direct + (k === 0 ? this.side : -this.side) * t;
-            if (this.tryMove(s, h, dist)) {
-              this.steer = h;
-              moved = true;
-              break turns;
-            }
-          }
-        }
-        // Every heading blocked: wait before sweeping again.
-        if (!moved) this.retry = G.muleRetry;
+    if (this.escaping) {
+      this.waiting = false;
+      moved = this.drive(s, dt, this.escapeX, this.escapeZ, 0, false) === MOVED;
+      this.escapeLeft -= dt;
+      const there = Math.hypot(this.escapeX - this.x, this.escapeZ - this.z) < 1e-6;
+      if (there || this.firm(s) || this.escapeLeft <= 0) {
+        this.escaping = false;
+        this.giveUp = !there && this.escapeLeft <= 0;
+        this.dirty = true;
       }
-    }
+    } else if (following && !this.buried) {
+      const r = this.drive(s, dt, target.x, target.z, G.muleFollow, target.y < this.y - G.muleStep);
+      moved = r === MOVED;
+      this.waiting = r === EDGE;
+    } else this.waiting = false;
     const after = Math.hypot(target.x - this.x, target.z - this.z);
 
     if (moved || this.dirty || !this.onGround) this.settle(s, dt, gravity);
 
-    // Stuck: no progress toward the target (its own movement aside) for muleStuck seconds while following and far.
-    if (following && after > G.muleFollow + 1) {
+    // Stuck: no progress toward the target (its own movement aside) for muleStuck seconds while following and far, and
+    // neither waiting at an edge nor escaping.
+    if (following && after > G.muleFollow + 1 && !this.waiting && !this.escaping) {
       this.gain = Math.max(0, this.gain + before - after);
       if (this.gain >= G.muleGain) this.progress();
       else {
@@ -244,6 +310,38 @@ export class Mule {
       }
     } else this.progress();
     if (this.buried) this.stuck = true;
+  }
+
+  /** Whether the ground under the centre is at most muleStep below where it settled last (one column). */
+  private firm(s: Solidity): boolean {
+    return surface(s, this.x, this.z, this.y, G.muleDown) >= this.base - G.muleStep - EPS;
+  }
+
+  /**
+   * The nearest spot within muleEscape, in rings outward, where the footprint (facing as it is) is passable from here and
+   * rests within muleStep of its height; at most muleEscapeSamples spots. Sets the escape and returns true when found.
+   */
+  private findEscape(s: Solidity): boolean {
+    let n = 0;
+    for (let r = G.muleEscapeRing; r <= G.muleEscape + 1e-9; r += G.muleEscapeRing) {
+      const count = Math.max(8, Math.ceil((2 * Math.PI * r) / G.muleEscapeArc));
+      for (let k = 0; k < count; k++) {
+        if (n++ >= G.muleEscapeSamples) return false;
+        // Starting ahead, then alternately either side.
+        const a = this.heading + (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2) * ((2 * Math.PI) / count);
+        const x = this.x - Math.sin(a) * r, z = this.z - Math.cos(a) * r;
+        if (this.passable(s, x, z, this.heading, this.heading)) {
+          this.escaping = true;
+          this.escapeX = x;
+          this.escapeZ = z;
+          this.escapeLeft = G.muleStuck;
+          this.steer = NaN;
+          this.retry = 0;
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /** Ground-bound: rest on the surface, follow it down a step, move up out of rock, or fall. */
@@ -269,14 +367,29 @@ export class Mule {
         return;
       }
       this.y = g;
+      this.base = level(this.h[CENTRE], g);
       this.onGround = true;
       this.dirty = false;
       return;
     }
     this.buried = false;
+    if (this.escaping) {
+      // Holding on over the hole: it may climb, never sink.
+      if (g !== -Infinity && g > this.y) this.y = g;
+      this.dirty = false;
+      return;
+    }
+    // The ground under its middle was dug away: drive off to firm ground nearby rather than drop in.
+    const c = this.h[CENTRE];
+    if (this.dirty && this.onGround && !this.giveUp && !(c >= this.base - G.muleStep - EPS) && this.findEscape(s)) {
+      this.dirty = false;
+      return;
+    }
+    this.giveUp = false;
     this.dirty = false;
     if (g !== -Infinity && (g >= this.y || (this.onGround && this.y - g <= G.muleStep + EPS))) {
       this.y = g;
+      this.base = level(this.h[CENTRE], g);
       this.vy = 0;
       this.onGround = true;
       return;
@@ -286,6 +399,7 @@ export class Mule {
     const y = this.y - this.vy * dt;
     if (g !== -Infinity && y <= g) {
       this.y = g;
+      this.base = level(this.h[CENTRE], g);
       this.vy = 0;
       this.onGround = true;
     } else this.y = y;

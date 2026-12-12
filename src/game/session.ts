@@ -79,7 +79,7 @@ export interface HudState {
   nearBody: boolean;
   lander: { dist: number; bearing: number };   // bearing: radians relative to the view, 0 = ahead
   bodies: { dist: number; bearing: number }[];
-  mule: { state: 'Following' | 'Staying' | 'Stuck'; kg: number; dist: number; bearing: number; near: boolean; load: CargoLine[] };
+  mule: { state: 'Following' | 'Staying' | 'Stuck' | 'Waiting'; kg: number; dist: number; bearing: number; near: boolean; load: CargoLine[] };
   aimed: { name: string; crack: number } | null;
   /** The aimed drop: "Granite block · 2.7 t". */
   drop: string | null;
@@ -1086,7 +1086,7 @@ export class GameSession {
       lander: this.bearingTo(l.x, l.z, l.y),
       bodies: this.crew.bodies.map((b) => this.bearingTo(b.x, b.z, b.y - CHEST)),
       mule: {
-        state: m.stuck ? 'Stuck' : m.mode === 'follow' ? 'Following' : 'Staying',
+        state: m.stuck ? 'Stuck' : m.waiting ? 'Waiting' : m.mode === 'follow' ? 'Following' : 'Staying',
         kg: m.cargo.kg(), dist: mb.dist, bearing: mb.bearing, near: !!near, load: this.lines(m.cargo, ids),
       },
       aimed: a && info?.exists && damage

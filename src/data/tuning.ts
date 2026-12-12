@@ -221,6 +221,10 @@ export const TUNING = {
     muleDown: 3,             // m below the body the ground is searched while driving (deeper than the footprint spans)
     muleKeep: 135,           // degrees from the direct heading a steering heading is kept within
     muleUnstickMax: 3,       // m a buried mule is moved up at most
+    muleEscape: 6,           // m it looks for firm ground when the ground under its middle is dug away
+    muleEscapeRing: 0.5,     // m between the rings of spots it tries, nearest first
+    muleEscapeArc: 1,        // m between the spots round a ring (at least 8 a ring)
+    muleEscapeSamples: 300,  // spots tried at most for one change of the ground
     muleUnload: 10,          // m from the lander for boarding to unload it
     muleStart: 3,            // m along x from the lander's spawn point where a new mule starts
     muleBoxes: 12,           // block shapes in the drawn mule's bed at a full load

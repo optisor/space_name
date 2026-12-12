@@ -159,6 +159,67 @@ describe('mule', () => {
     expect(m.y).toBeCloseTo(0, 3);
   });
 
+  it('drives off undermined ground instead of dropping into the hole', () => {
+    let dug = false;
+    // The block under its middle is dug out; there is rock again 1 m down.
+    const s: Solid = (x, y, z) => {
+      if (dug && x >= -0.5 && x < 0.5 && z >= -0.5 && z < 0.5 && y >= -1 && y < 0) return -1;
+      return y < 0 ? 1 : -1;
+    };
+    for (const stay of [false, true]) {
+      dug = false;
+      const m = new Mule(0, 0, 0);
+      m.heading = -Math.PI / 2;
+      if (stay) m.toggle();
+      const here = { x: 0, y: 0, z: 0 };
+      run(m, s, 0.5, here);
+      dug = true;
+      m.groundChanged();
+      let lowest = m.y;
+      run(m, s, 5, here, (n) => (lowest = Math.min(lowest, n.y)));
+      expect(lowest).toBeGreaterThan(-0.01);
+      expect(m.y).toBeCloseTo(0, 3);
+      expect(Math.hypot(m.x, m.z)).toBeLessThanOrEqual(G.muleEscape);
+      expect(s(m.x, m.y - 0.01, m.z)).toBeGreaterThan(0);
+      expect(m.stuck).toBe(false);
+    }
+  });
+
+  it('falls when the ground is dug away all round it', () => {
+    let dug = false;
+    const s: Solid = (x, y, z) => (y < (dug && Math.abs(x) < 8 && Math.abs(z) < 8 ? -3 : 0) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    run(m, s, 0.5, { x: 0, y: 0, z: 0 });
+    dug = true;
+    m.groundChanged();
+    run(m, s, 5, { x: 0, y: -3, z: 0 });
+    expect(m.y).toBeCloseTo(-3, 3);
+  });
+
+  it('waits at the rim when the target goes down into a pit', () => {
+    // A 3 m pit for 6 ≤ x < 20, |z| < 6.
+    const s: Solid = (x, y, z) => (y < (x >= 6 && x < 20 && Math.abs(z) < 6 ? -3 : 0) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    const below = { x: 14, y: -3, z: 0 };
+    run(m, s, 20, below, (n) => expect(n.y).toBeGreaterThan(-0.01));
+    expect(m.x).toBeLessThan(6);
+    expect(m.x).toBeGreaterThan(5);
+    expect(m.waiting).toBe(true);
+    expect(m.stuck).toBe(false);
+    // The target comes back up: no longer waiting.
+    run(m, s, 0.5, { x: 2, y: 0, z: 0 });
+    expect(m.waiting).toBe(false);
+  });
+
+  it('still takes a 0.4 m step down', () => {
+    const s: Solid = (x, y) => (y < (x >= 2 ? -0.4 : 0) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    run(m, s, 10, far);
+    expect(m.x).toBeGreaterThan(10);
+    expect(m.y).toBeCloseTo(-0.4, 3);
+    expect(m.waiting).toBe(false);
+  });
+
   it('a loaded mule is slower', () => {
     const empty = new Mule(0, 0, 0);
     const full = new Mule(0, 0, 0);
