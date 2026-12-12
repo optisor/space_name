@@ -190,6 +190,8 @@ export class PlanetScene {
   private driving = false;
   /** Extra metres added to every reach (setReachBonus). */
   private reachBonus = 0;
+  /** How far a charge is set (setChargeReach): the viewer's default, the game's throw. */
+  private chargeReach: number = T.tools.charge.reach;
   /** What collects the drops, how near they must come, and the point they fly to (null: the camera). */
   private take: ((p: Pickup) => boolean) | null = null;
   private pickupRadius: number | undefined = undefined;
@@ -466,6 +468,12 @@ export class PlanetScene {
     this.carves.clear();
     this.carveFrame = this.lastCarveFrames = -1;
     this.firing = this.activeOn = this.driving = false;
+    // The owner's settings start clean on the next open.
+    this.take = null;
+    this.pickupRadius = undefined;
+    this.pickupPoint = null;
+    this.reachBonus = 0;
+    this.chargeReach = T.tools.charge.reach;
     this.borer = null;
     this.borerReport = null;
     this.driveReport = null;
@@ -723,6 +731,11 @@ export class PlanetScene {
     this.reachBonus = m;
   }
 
+  /** How far a charge is set, before the reach bonus (the viewer keeps tools.charge.reach; the game throws onFoot.chargeReach). */
+  setChargeReach(m: number): void {
+    this.chargeReach = m;
+  }
+
   /** Drops collected each frame: the viewer passes its stock's add (never refuses), the game its backpack. Null: none. */
   setPickup(take: ((p: Pickup) => boolean) | null, radius?: number): void {
     this.take = take;
@@ -739,6 +752,34 @@ export class PlanetScene {
     return this.aimedHit;
   }
 
+  /** What the aimed block is (null when nothing is aimed). */
+  aimedBlock(): BlockInfo | null {
+    return this.aimedInfo;
+  }
+
+  /**
+   * Adds an owner's object (the game's lander, astronaut and bodies) to the drawn scene; its materials get the curved
+   * horizon of curved worlds, one shader program per `key` and material kind. The scene frees its meshes on close.
+   */
+  addObject(o: THREE.Object3D, key: string): void {
+    o.traverse((c) => {
+      if (!(c instanceof THREE.Mesh) || Array.isArray(c.material)) return;
+      const m = c.material as THREE.Material;
+      this.curved(m, `${key}-${m.type}-curve`);
+    });
+    this.scene.add(o);
+  }
+
+  /** Takes an object added with addObject out of the scene and frees its meshes. */
+  removeObject(o: THREE.Object3D): void {
+    this.scene.remove(o);
+    o.traverse((c) => {
+      if (!(c instanceof THREE.Mesh)) return;
+      c.geometry.dispose();
+      if (!Array.isArray(c.material)) (c.material as THREE.Material).dispose();
+    });
+  }
+
   /** The block the crosshair meets within reach, as the collision query sees it; leaves the view direction in `aim`. */
   private aimNow(reach: number): AimHit | null {
     if (!this.dig) return null;
@@ -747,7 +788,7 @@ export class PlanetScene {
 
   /** How far the current tool reaches. */
   private reach(): number {
-    return (this.tool === 'charge' ? T.tools.charge.reach : this.tool === 'borer' ? T.tools.borer.reach : T.blockDig.reach) + this.reachBonus;
+    return (this.tool === 'charge' ? this.chargeReach : this.tool === 'borer' ? T.tools.borer.reach : T.blockDig.reach) + this.reachBonus;
   }
 
   /**
@@ -759,7 +800,7 @@ export class PlanetScene {
     if (!p) return;
     switch (this.tool) {
       case 'charge': {
-        const a = this.aimNow((reach ?? T.tools.charge.reach) + this.reachBonus);
+        const a = this.aimNow((reach ?? this.chargeReach) + this.reachBonus);
         if (!a || !this.chargeMark) break;
         const mark = new THREE.Mesh(this.chargeMark.geometry, this.chargeMark.material);
         mark.position.set(a.block.x + 0.5 + a.normal.x * 0.5, a.block.y + 0.5 + a.normal.y * 0.5, a.block.z + 0.5 + a.normal.z * 0.5);

@@ -29,6 +29,7 @@ import { BlockDamage } from '../voxel/damage';
 import { Stock } from '../voxel/stock';
 import { DigStore, openIdbKv } from '../voxel/store';
 import { SaveQueue } from '../voxel/saveQueue';
+import { laterSave } from '../voxel/laterSave';
 import { TUNING as T } from '../data/tuning';
 
 type Tab = 'map' | 'section' | 'slice' | 'table';
@@ -152,45 +153,8 @@ function queueSave(keys: string[]): void {
   if (p) saves.queue(p.meta.id, p.meta.generatorVersion, blocks, keys);
 }
 
-/**
- * A planet's value saved whole (the stock, the block damage): a moment after it last changed, and no later than
- * saveMaxWaitMs after the first change, as block grids are saved; a store that is missing or failing is told once, as
- * for blocks. `queue` takes the planet and the value; `flush` writes a waiting value now and resolves when it and
- * every earlier write are done (a load waits for it).
- */
-function laterSave<V>(what: string, write: (ds: DigStore, id: string, version: number, value: V) => Promise<void>) {
-  let pending: { id: string; version: number; value: V; since: number; timer: ReturnType<typeof setTimeout> } | null = null;
-  let writes: Promise<void> = Promise.resolve();
-  const flush = (): Promise<void> => {
-    const t = pending;
-    if (t) {
-      clearTimeout(t.timer);
-      pending = null;
-      writes = writes.then(async () => {
-        try {
-          const ds = await digStore;
-          if (ds) await write(ds, t.id, t.version, t.value);
-          else tellNoSave();
-        } catch (err) {
-          console.warn(`Could not save ${what}: ${errText(err)}`);
-          tellNoSave();
-        }
-      });
-    }
-    return writes;
-  };
-  const queue = (p: PlanetData, value: V): void => {
-    if (pending && (pending.value !== value || pending.id !== p.meta.id)) void flush();
-    const now = Date.now(), since = pending?.since ?? now;
-    if (pending) clearTimeout(pending.timer);
-    const wait = Math.max(0, Math.min(T.voxel.saveDelayMs, since + T.voxel.saveMaxWaitMs - now));
-    pending = { id: p.meta.id, version: p.meta.generatorVersion, value, since, timer: setTimeout(() => void flush(), wait) };
-  };
-  return { queue, flush };
-}
-
-const stockSave = laterSave<Stock>('the stock', (ds, id, _version, s) => ds.saveStock(id, s));
-const damageSave = laterSave<BlockDamage>('block damage', (ds, id, version, d) => ds.saveDamage(id, version, d));
+const stockSave = laterSave<Stock>(digStore, 'the stock', (ds, id, _version, s) => ds.saveStock(id, s), tellNoSave);
+const damageSave = laterSave<BlockDamage>(digStore, 'block damage', (ds, id, version, d) => ds.saveDamage(id, version, d), tellNoSave);
 
 function queueStockSave(): void {
   const p = planet;
