@@ -95,6 +95,8 @@ All numbers live in `src/data/tuning.ts` under `onFoot`.
 
 ### 4.5 Backpack and lander
 
+> **Replaced in part** by [gear.md](gear.md): mass instead of slots, the mule, picking up by choice.
+
 - Backpack: 8 slots of 50 blocks; each slot holds one material. Drops within 1.5 m come to you. When no slot can take a drop it stays on the ground, and the HUD says "Backpack full".
 - Tab opens the backpack panel, where a slot can be marked "keep" (kept for placing).
 - Lander hold: 40 slots of 50.
