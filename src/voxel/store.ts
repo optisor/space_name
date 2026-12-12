@@ -207,7 +207,8 @@ export class DigStore {
     if (!bytes) return new BlockDamage();
     try {
       return BlockDamage.decode(bytes, version);
-    } catch {
+    } catch (err) {
+      console.warn(`Saved block damage for ${planetId} could not be read and is dropped: ${err instanceof Error ? err.message : String(err)}`);
       return new BlockDamage();
     }
   }

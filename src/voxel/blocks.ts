@@ -20,6 +20,14 @@ export const placedMaterial = (state: number): number => (state >= PLACED ? stat
 /** Block-state margin each chunk mesh reads past its own blocks (mesher.blockInput): its ring triangles and their neighbourhood. */
 export const STATE_MARGIN = 4;
 
+/** A block, by its low corner in planet coordinates (whole metres). */
+export interface BlockPos {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export const blockKey = (p: BlockPos): string => `${p.x},${p.y},${p.z}`;
 export const chunkKey = (cx: number, cy: number, cz: number): string => `${cx},${cy},${cz}`;
 export const columnKey = (cx: number, cz: number): string => `${cx},${cz}`;
 export const blockIndex = (lx: number, ly: number, lz: number): number => (lz * CHUNK + ly) * CHUNK + lx;

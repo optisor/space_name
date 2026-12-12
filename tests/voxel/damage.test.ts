@@ -82,6 +82,16 @@ describe('block damage store', () => {
     expect(back.size).toBe(2);
   });
 
+  it('saves damage to the hundredth of a point', () => {
+    const d = new BlockDamage();
+    d.add(a, 46.650000000000006);
+    d.add(b, 1 / 3);
+    const text = new TextDecoder().decode(d.encode(7));
+    expect(text).toContain('46.65]');
+    expect(text).toContain('0.33]');
+    expect(BlockDamage.decode(d.encode(7), 7).get(b)).toBe(0.33);
+  });
+
   it('drops damage saved under another generator version, and refuses corrupt bytes', () => {
     const d = new BlockDamage();
     d.add(a, 12);

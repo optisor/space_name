@@ -1,20 +1,13 @@
 import { TUNING as T } from '../data/tuning';
 import { BRINE, GAS, WATER, oreGrade, oreSlot } from '../geology/materials';
-import { BROKEN, PLACED, UNTOUCHED, chunkKey, meshesUsing, placedState, type BlockGrids } from './blocks';
+import { BROKEN, PLACED, UNTOUCHED, chunkKey, meshesUsing, placedState, type BlockGrids, type BlockPos } from './blocks';
 import { blockInfo, naturalBlock, type BlockInfo, type NaturalField } from './blockInfo';
 import { brokenBy, health, type BlockDamage } from './damage';
 import { CHUNK, type Vec3 } from './solidity';
 
 export type ToolId = 'laser' | 'charge' | 'borer' | 'vehicle';
 
-/** A block, by its low corner in planet coordinates (whole metres). */
-export interface BlockPos {
-  x: number;
-  y: number;
-  z: number;
-}
-
-export const blockKey = (p: BlockPos): string => `${p.x},${p.y},${p.z}`;
+export type { BlockPos } from './blocks';
 
 /**
  * Charge: every block whose centre is within the sphere `size` blocks across (blockDig.chargeMin to chargeMax),

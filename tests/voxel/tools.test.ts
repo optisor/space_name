@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { GAS, GRANITE, REGOLITH, SANDSTONE } from '../../src/geology/materials';
-import { BROKEN, BlockGrids, UNTOUCHED, placedState } from '../../src/voxel/blocks';
+import { BROKEN, BlockGrids, UNTOUCHED, blockKey, placedState } from '../../src/voxel/blocks';
 import { naturalBlock } from '../../src/voxel/blockInfo';
 import { BlockDamage, chargeDamage, health, tierDamage } from '../../src/voxel/damage';
 import { SolidityField } from '../../src/voxel/solidity';
 import {
-  blockKey, blockTonnes, borerLayer, chargeBlocks, chargeKeeps, damageBlocks, mergeReports, placeBlock, vehicleSlice,
+  blockTonnes, borerLayer, chargeBlocks, chargeKeeps, damageBlocks, mergeReports, placeBlock, vehicleSlice,
   type BlockPos, type ToolId,
 } from '../../src/voxel/tools';
 import { FakeVolume, GRID, SEED, makeHeights } from './fixtures';
@@ -171,6 +171,14 @@ describe('cumulative damage', () => {
     expect(broken).toHaveLength(1);
     expect(grids.state(sand.x, sand.y, sand.z)).toBe(BROKEN);
     expect(d.get(sand)).toBe(0);
+  });
+
+  it('keeps the drops of a block a charge wore down and the laser finished', () => {
+    const grids = new BlockGrids(), d = new BlockDamage();
+    hit('charge', 1, [sand], chargeDamage(1), grids, d);
+    const { broken } = hit('laser', 1, [sand], health(2, false), grids, d);
+    expect(broken).toHaveLength(1);
+    expect(broken[0].drops).toBe(true);
   });
 
   it('breaks a hardness 2 block with four tier 1 charges, not three', () => {

@@ -55,8 +55,9 @@ Changed on 2026-12-12 after play: damage is cumulative. Nothing is too hard; a l
 - **Aim.** The hand tool targets the first block a ray from the camera hits, out to `blockDig.reach` (7 m). The ray
   hits the real surface: smooth ground, a cut face or a placed block. The targeted block gets a thin outline; the face
   the ray entered through is highlighted, as that is where a placed block goes.
-- **Health.** Every block has health points set by its hardness, `blockDig.health[hardness]`, equal to
-  `breakTime[hardness] × tierDamage[hardness]`, so a tool of the block's own tier breaks it in `breakTime`:
+- **Health.** Every block has health points set by its hardness, `health[hardness]`, computed (not tuned on its own)
+  as `blockDig.breakTime[hardness] × blockDig.tierDamage[hardness]`, so a tool of the block's own tier breaks it in
+  `breakTime`:
 
   | Hardness | Examples | Health | Time at its own tier |
   |---|---|---|---|
@@ -85,7 +86,7 @@ Changed on 2026-12-12 after play: damage is cumulative. Nothing is too hard; a l
 | Tool | What it does |
 |---|---|
 | Hand laser | Damages the targeted block at `tierDamage[tier]` per second while held |
-| Charge | Placed like now, up to `tools.charge.reach`. After a `blockDig.chargeFuse` (2 s) fuse it deals `blockDig.health[tier]` points (unfractured) to every block whose centre is inside a sphere 2 to 4 blocks across (chosen in the toolbar), so one charge breaks blocks up to its own tier's hardness and wears down harder ones (a tier 1 charge needs about 4 blasts for gossan, 56 for iron-nickel). Blocks it breaks lose half of their drops (`blockDig.chargeDropShare` 0.5), chosen deterministically from the block position. The blast shows a short flash and an expanding shock ring |
+| Charge | Placed like now, up to `tools.charge.reach`. After a `blockDig.chargeFuse` (2 s) fuse it deals `health[tier]` points (unfractured, computed as above) to every block whose centre is inside a sphere 2 to 4 blocks across (chosen in the toolbar), so one charge breaks blocks up to its own tier's hardness and wears down harder ones (a tier 1 charge needs about 4 blasts for gossan, 56 for iron-nickel). Blocks it breaks lose half of their drops (`blockDig.chargeDropShare` 0.5), chosen deterministically from the block position. The blast shows a short flash and an expanding shock ring |
 | Borer | Set on the ground under the aim point. Damages a 3 x 3 layer at `tierDamage[tier]` per second on each block at once and moves down when the whole layer is broken. It stops at the 500 m floor or when pointer lock or focus is lost |
 | Vehicle | While F is held, damages a 4 x 4 slice ahead of the camera at `tierDamage[tier]` per second on each block and moves on when the slice is broken, so it slows in hard rock |
 

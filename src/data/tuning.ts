@@ -123,6 +123,7 @@ export const TUNING = {
     chargeDropShare: 0.5,                   // share of a charge blast's drops that are lost
     blastFlash: 0.15,                       // s, the blast's light pulse
     blastFlashIntensity: 600,               // candela at the start of that pulse (tune by eye)
+    runningReport: 0.1,                     // s, longest a borer's or vehicle's report waits to show damage progress
     blastRing: 0.4,                         // s, the blast's shock sphere grows and fades over this
     borerSize: 3,                           // blocks, side of the borer's square column
     vehicleSize: 4,                         // blocks, width and height of the vehicle's tunnel

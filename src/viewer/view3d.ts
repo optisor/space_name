@@ -248,6 +248,8 @@ export class View3D {
   private borerReport: DigReport | null = null;
   /** The vehicle drive's running report while F is held. */
   private driveReport: DigReport | null = null;
+  /** Seconds since a running report was last shown. */
+  private sinceReport = 0;
 
   constructor(private host: HTMLElement) {}
 
@@ -868,7 +870,7 @@ export class View3D {
       if (standing === 0 && !r.incomplete) b.y--;
       if (standing || Object.keys(r.removed).length) {
         this.borerReport = this.borerReport ? mergeReports(this.borerReport, r) : r;
-        this.onDug(this.borerReport);
+        this.emitRunning(this.borerReport, r, dt);
       }
       return;
     }
@@ -898,10 +900,21 @@ export class View3D {
       const r = this.hitBlocks('vehicle', slice, tierDamage(this.tier) * dt, false);
       if (r) {
         this.driveReport = this.driveReport ? mergeReports(this.driveReport, r) : r;
-        this.onDug(this.driveReport);
+        this.emitRunning(this.driveReport, r, dt);
       }
       return;
     }
+  }
+
+  /**
+   * Shows a borer's or vehicle's running report: at once when this step broke something, else at most every
+   * runningReport seconds, so the damage progress updates without touching the panel every frame.
+   */
+  private emitRunning(running: DigReport, step: DigReport, dt: number): void {
+    this.sinceReport += dt;
+    if (!Object.keys(step.removed).length && this.sinceReport < T.blockDig.runningReport) return;
+    this.sinceReport = 0;
+    this.onDug(running);
   }
 
   /** Moves the drops and hands what reaches the camera to the stock. */

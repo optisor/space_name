@@ -1,11 +1,5 @@
 import { TUNING as T } from '../data/tuning';
-
-/** A block, by its low corner in planet coordinates (whole metres). */
-interface At {
-  x: number;
-  y: number;
-  z: number;
-}
+import { blockKey, type BlockPos } from './blocks';
 
 /** Damage points per second a laser, borer or vehicle of a tier deals (block-digging design, section 4). */
 export const tierDamage = (tier: number): number => T.blockDig.tierDamage[Math.max(1, Math.min(T.tools.tiers, Math.round(tier)))];
@@ -33,8 +27,6 @@ export function crackStage(damage: number, hp: number): number {
   return Math.min(n, Math.ceil((n * damage) / hp));
 }
 
-const key = (p: At): string => `${p.x},${p.y},${p.z}`;
-
 /**
  * Damage per block of one planet (block-digging design, section 4): it adds up across tools and is kept until the
  * block breaks or a block is placed there. `revision` counts changes, so the viewer knows when to save.
@@ -47,13 +39,13 @@ export class BlockDamage {
     return this.m.size;
   }
 
-  get(p: At): number {
-    return this.m.get(key(p)) ?? 0;
+  get(p: BlockPos): number {
+    return this.m.get(blockKey(p)) ?? 0;
   }
 
   /** Adds damage to a block, holding it at `cap` at most; returns the block's damage now. */
-  add(p: At, amount: number, cap = Infinity): number {
-    const k = key(p), was = this.m.get(k) ?? 0, now = Math.min(cap, was + amount);
+  add(p: BlockPos, amount: number, cap = Infinity): number {
+    const k = blockKey(p), was = this.m.get(k) ?? 0, now = Math.min(cap, was + amount);
     if (now !== was) {
       this.m.set(k, now);
       this.revision++;
@@ -62,15 +54,16 @@ export class BlockDamage {
   }
 
   /** Forgets a block's damage; true when it had some. */
-  clear(p: At): boolean {
-    if (!this.m.delete(key(p))) return false;
+  clear(p: BlockPos): boolean {
+    if (!this.m.delete(blockKey(p))) return false;
     this.revision++;
     return true;
   }
 
   /** JSON in UTF-8: the generator version the damage belongs to, and [x, y, z, damage] per block. */
   encode(version: number): Uint8Array {
-    const blocks = [...this.m].map(([k, d]) => [...k.split(',').map(Number), d]);
+    // Hundredths of a point are plenty, and keep float noise out of the saved record.
+    const blocks = [...this.m].map(([k, d]) => [...k.split(',').map(Number), Math.round(d * 100) / 100]);
     return new TextEncoder().encode(JSON.stringify({ v: 1, version, blocks }));
   }
 
@@ -89,7 +82,7 @@ export class BlockDamage {
     for (const e of j.blocks) {
       if (!Array.isArray(e) || e.length !== 4 || !e.slice(0, 3).every(Number.isInteger)) throw bad();
       if (typeof e[3] !== 'number' || !Number.isFinite(e[3]) || e[3] < 0) throw bad();
-      if (e[3] > 0) out.m.set(key({ x: e[0], y: e[1], z: e[2] }), e[3]);
+      if (e[3] > 0) out.m.set(blockKey({ x: e[0], y: e[1], z: e[2] }), e[3]);
     }
     return out;
   }
