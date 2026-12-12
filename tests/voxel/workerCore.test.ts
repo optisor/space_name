@@ -70,6 +70,26 @@ describe('worker core', () => {
     expect(vol.loads.length).toBe(2);
   });
 
+  it('hands every waiter of one build its own intact mesh when posting detaches the buffers', async () => {
+    const vol = new FakeVolume(heights);
+    const world: VoxelWorld = { heights, volume: vol, seed: SEED, typeId: 'moon', glint: [] };
+    const posts: FromWorker[] = [];
+    // Imitates postMessage with a transfer list: the receiver gets the data, the sender's buffers are detached.
+    const post = (m: FromWorker, transfer: Transferable[] = []) => {
+      posts.push(structuredClone(m, { transfer }));
+    };
+    const core = new WorkerCore(post, async () => world);
+    core.handle({ type: 'init', bytes: new Uint8Array(0) });
+    core.handle({ type: 'build', id: 1, key: '1,1,1', urgent: false });
+    core.handle({ type: 'build', id: 2, key: '1,1,1', urgent: false });
+    await core.run();
+    expect(posts.filter((m) => m.type === 'error')).toEqual([]);
+    const m = meshes(posts);
+    expect(m.map((x) => x.id)).toEqual([1, 2]);
+    expect(m[0].mesh!.positions.length).toBeGreaterThan(0);
+    expect(m[1].mesh).toEqual(m[0].mesh);
+  });
+
   it('forgets a dropped job and applies block grids in order', async () => {
     const { core, posts } = setup();
     core.handle({ type: 'grids', grids: [{ key: '1,1,1', state: new Uint8Array(32768).fill(BROKEN) }] });

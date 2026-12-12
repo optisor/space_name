@@ -102,9 +102,11 @@ export class WorkerCore {
       if (!job || !this.builder) break;
       try {
         const r = await this.builder.build(job.key);
-        // One build answers every request queued for the chunk; each later answer gets its own copy to transfer.
+        // One build answers every request queued for the chunk. Transferring a mesh detaches its buffers, so each
+        // earlier answer gets a copy and the original goes to the last one, after every copy has been made.
+        const last = job.waiters.length - 1;
         job.waiters.forEach((id, n) => {
-          const mesh = n === 0 ? r.mesh : copyMesh(r.mesh);
+          const mesh = n === last ? r.mesh : copyMesh(r.mesh);
           this.post({ type: 'mesh', id, key: job.key, mesh, ms: r.ms }, transfers(mesh));
         });
       } catch (err) {
