@@ -7,8 +7,8 @@ const G = T.gear;
 export type MuleMode = 'follow' | 'stay';
 
 /** Half the footprint's length and width, m. */
-const HALF_L = 1;
-const HALF_W = 0.7;
+const HALF_L = G.muleLength / 2;
+const HALF_W = G.muleWidth / 2;
 /**
  * Ground samples as (along, across) offsets from the centre: five rows from the front back, each left, middle, right.
  * Besides the corners and centre they take the edges, so a block's corner pokes in at most half their spacing.
@@ -20,27 +20,16 @@ const PTS: readonly (readonly [number, number])[] = Array.from({ length: ROWS * 
 ] as const);
 const CENTRE = (ROWS - 1) / 2 * 3 + 1;
 const BACK = (ROWS - 1) * 3;
-/** Heights above the ground checked for the body's clearance, m. */
-const BODY = [0.65, 1.2];
-/** Steering offsets either side of the direct heading. */
-const TURNS = [20, 40, 60, 90].map((d) => (d * Math.PI) / 180);
-/** Spacing of the column scan, m; the surface is then found by halving within one cell. */
-const CELL = 0.05;
-/** How far below the body the ground is searched while driving, m: deeper than the footprint spans on its steepest slope. */
-const DOWN = 3;
-/** Fall acceleration when no gravity is given, m/s². */
-const FALL = 3;
-const MAX_SLOPE = Math.tan((G.muleSlope * Math.PI) / 180);
-/** Slack on the step height, m. */
+const RAD = Math.PI / 180;
+const TURNS = G.muleTurns.map((d) => d * RAD);
+const KEEP = G.muleKeep * RAD;
+const MAX_SLOPE = Math.tan(G.muleSlope * RAD);
+// Numeric method, not behaviour: slack on the step height (m), halvings of a scan cell, the unbury search increment (m).
 const EPS = 0.01;
-/** A steering heading is kept while within this of the direct one. */
-const KEEP = (135 * Math.PI) / 180;
+const HALVINGS = 10;
+const LIFT = 0.05;
 /** An angle wrapped into −π to π. */
 const turn = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
-/** Closing this much on the target counts as progress, m. */
-const GAIN = 0.25;
-/** Seconds without progress before steering tries the other side first; each sweep after that is twice as long. */
-const FLIP = 4;
 
 const solid = (s: Solidity, x: number, y: number, z: number): boolean => !(s(x, y, z) <= 0);
 
@@ -50,13 +39,14 @@ const solid = (s: Solidity, x: number, y: number, z: number): boolean => !(s(x, 
  * the ground, not on y (the scan runs on a fixed grid and halves within one cell), so a resting mule does not jitter.
  */
 function surface(s: Solidity, x: number, z: number, y: number, down: number): number {
-  const top = Math.floor((y + G.muleStep + 0.1) / CELL);
-  if (solid(s, x, top * CELL, z)) return Infinity;
-  const bottom = Math.floor((y - down) / CELL);
+  const cell = G.muleCell;
+  const top = Math.floor((y + G.muleStep + 0.1) / cell);
+  if (solid(s, x, top * cell, z)) return Infinity;
+  const bottom = Math.floor((y - down) / cell);
   for (let n = top - 1; n >= bottom; n--) {
-    if (!solid(s, x, n * CELL, z)) continue;
-    let lo = n * CELL, hi = (n + 1) * CELL;
-    for (let k = 0; k < 10; k++) {
+    if (!solid(s, x, n * cell, z)) continue;
+    let lo = n * cell, hi = (n + 1) * cell;
+    for (let k = 0; k < HALVINGS; k++) {
       const mid = (lo + hi) / 2;
       if (solid(s, x, mid, z)) lo = mid;
       else hi = mid;
@@ -78,48 +68,83 @@ export class Mule {
   heading = 0;
   mode: MuleMode = 'follow';
   readonly cargo = new Cargo(G.muleKg);
-  /** Has not closed on the target for muleStuck seconds while following. */
+  /** Has not closed on the target for muleStuck seconds while following, or is buried with no room above. */
   stuck = false;
   private vy = 0;
   private onGround = false;
+  /** Inside rock with no free footprint within muleUnstickMax above. */
+  private buried = false;
+  /** The ground may differ from what it last rested on (set by groundChanged; cleared once settled again). */
+  private dirty = true;
   /** Ground heights at the samples of the last footprint tested. */
   private readonly h = new Float64Array(PTS.length);
+  /** The last rest() found the footprint's centre in rock or unknown ground (too high to climb). */
+  private centreInRock = false;
+  /** The climb, rise over run, of the last move passable() allowed. */
+  private grade = 0;
   /** Seconds without progress, and progress since then, m. */
   private stall = 0;
   private gain = 0;
   /** Which side steering tries first (+1 turns the heading up), and when it next swaps. */
   private side = 1;
-  private leg = FLIP;
-  private nextFlip = FLIP;
+  private leg: number = G.muleFlip;
+  private nextFlip: number = G.muleFlip;
   /** The heading it is steering round something on, NaN when it drives straight at the target. */
   private steer = NaN;
+  /** Seconds before steering is tried again after every heading was blocked. */
+  private retry = 0;
 
   constructor(public x: number, public y: number, public z: number) {}
 
-  /** m/s: muleSpeed empty down to muleSpeedLoaded at the cargo limit. */
+  /** m/s on the flat: muleSpeed empty down to muleSpeedLoaded at the cargo limit. */
   speed(): number {
     const share = Math.min(1, this.cargo.kg() / this.cargo.limitKg);
     return G.muleSpeed + (G.muleSpeedLoaded - G.muleSpeed) * share;
   }
 
+  /** The session calls this when blocks change, so an idle mule looks at the ground again. */
+  groundChanged(): void {
+    this.dirty = true;
+  }
+
   /** The footprint at (x, z) facing `heading` comes to rest at this height (+∞ when a column is too high). */
   private rest(s: Solidity, x: number, z: number, heading: number, y: number, down: number): number {
     const fx = -Math.sin(heading), fz = -Math.cos(heading), rx = Math.cos(heading), rz = -Math.sin(heading);
+    // The centre first: when it is in rock, so is any footprint here, whichever way it faces.
+    this.centreInRock = false;
     let top = -Infinity;
-    for (let i = 0; i < PTS.length; i++) {
+    for (let j = 0; j < PTS.length; j++) {
+      const i = j === 0 ? CENTRE : j === CENTRE ? 0 : j;
       const a = PTS[i][0], b = PTS[i][1];
       const v = surface(s, x + fx * a + rx * b, z + fz * a + rz * b, y, down);
       this.h[i] = v;
-      if (v === Infinity) return Infinity;
+      if (v === Infinity) {
+        this.centreInRock = i === CENTRE;
+        return Infinity;
+      }
       if (v > top) top = v;
     }
     return top;
   }
 
-  /** Whether the footprint can move to (x, z) facing `heading`: a climb of at most muleStep, a slope of at most muleSlope, room for the body. */
-  private passable(s: Solidity, x: number, z: number, heading: number): boolean {
-    const r = this.rest(s, x, z, heading, this.y, DOWN);
+  /** Whether the body standing at `base` on the footprint at (x, z) facing `heading` is clear of rock. */
+  private clear(s: Solidity, x: number, z: number, heading: number, base: number): boolean {
+    const fx = -Math.sin(heading), fz = -Math.cos(heading), rx = Math.cos(heading), rz = -Math.sin(heading);
+    for (let i = 0; i < PTS.length; i++) {
+      const px = x + fx * PTS[i][0] + rx * PTS[i][1], pz = z + fz * PTS[i][0] + rz * PTS[i][1];
+      for (const b of G.muleBody) if (solid(s, px, base + b, pz)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Whether the footprint can move to (x, z) facing `heading`: a climb of at most muleStep, a slope of at most muleSlope,
+   * room for the body. Sets `grade`, the climb along `move`.
+   */
+  private passable(s: Solidity, x: number, z: number, heading: number, move: number): boolean {
+    const r = this.rest(s, x, z, heading, this.y, G.muleDown);
     if (r === Infinity || r - this.y > G.muleStep + EPS) return false;
+    this.grade = 0;
     if (r !== -Infinity) {
       // The ground's rise from the centre to the front row, and from the back row to the centre; the tilt across.
       const h = this.h, c = level(h[CENTRE], r);
@@ -135,38 +160,54 @@ export class Mule {
       const along = Math.max(front / 3 - c, c - back / 3) / HALF_L;
       const across = Math.abs(left - right) / ROWS / (2 * HALF_W);
       if (Math.hypot(along, across) > MAX_SLOPE) return false;
+      // The plane's rise along the move: forward along the footprint, and to its right (the move's share of each).
+      const gA = (front - back) / 3 / (2 * HALF_L), gR = (right - left) / ROWS / (2 * HALF_W);
+      const d = move - heading;
+      this.grade = gA * Math.cos(d) - gR * Math.sin(d);
     }
-    const base = r === -Infinity ? this.y : r;
-    const fx = -Math.sin(heading), fz = -Math.cos(heading), rx = Math.cos(heading), rz = -Math.sin(heading);
-    for (let i = 0; i < PTS.length; i++) {
-      const px = x + fx * PTS[i][0] + rx * PTS[i][1], pz = z + fz * PTS[i][0] + rz * PTS[i][1];
-      for (const b of BODY) if (solid(s, px, base + b, pz)) return false;
-    }
-    return true;
+    return this.clear(s, x, z, heading, r === -Infinity ? this.y : r);
   }
 
   /**
-   * Tries moving `dist` along `heading`, turned to face it, or else still facing as it is (there may be no room to turn
-   * the footprint against a wall, and edging away first makes some); true when it moved.
+   * Tries moving up to `dist` along `heading`, turned to face it, or else still facing as it is (there may be no room to
+   * turn the footprint against a wall, and edging away first makes some; not when the move's centre is in rock, which
+   * any footprint there would meet). Uphill it covers less: speed × max(muleUphillMin, 1 − grade / tan muleSlope).
    */
   private tryMove(s: Solidity, heading: number, dist: number): boolean {
-    const x = this.x - Math.sin(heading) * dist, z = this.z - Math.cos(heading) * dist;
-    if (this.passable(s, x, z, heading)) this.heading = heading;
-    else if (!this.passable(s, x, z, this.heading)) return false;
+    let x = this.x - Math.sin(heading) * dist, z = this.z - Math.cos(heading) * dist;
+    let face = heading;
+    if (!this.passable(s, x, z, heading, heading)) {
+      if (this.centreInRock || !this.passable(s, x, z, this.heading, heading)) return false;
+      face = this.heading;
+    }
+    const f = Math.max(G.muleUphillMin, Math.min(1, 1 - this.grade / MAX_SLOPE));
+    if (f < 1) {
+      const sx = this.x - Math.sin(heading) * dist * f, sz = this.z - Math.cos(heading) * dist * f;
+      if (this.passable(s, sx, sz, face, heading)) {
+        x = sx;
+        z = sz;
+      }
+    }
     this.x = x;
     this.z = z;
+    this.heading = face;
     return true;
   }
 
-  /** Follow: drives toward the target until within muleFollow of it. Then settles onto the ground or falls. */
-  step(dt: number, target: Vec3, s: Solidity, gravity = FALL): void {
+  /** Follow: drives toward the target until within muleFollow of it. Then settles onto the ground, digs out, or falls. */
+  step(dt: number, target: Vec3, s: Solidity, gravity: number = G.muleFall): void {
     const before = Math.hypot(target.x - this.x, target.z - this.z);
     const following = this.mode === 'follow';
-    if (following && before > G.muleFollow) {
+    let moved = false;
+    if (this.retry > 0) this.retry -= dt;
+    else if (following && !this.buried && before > G.muleFollow) {
       const dist = Math.min(this.speed() * dt, before - G.muleFollow);
       const direct = Math.atan2(-(target.x - this.x), -(target.z - this.z));
-      if (this.tryMove(s, direct, dist)) this.steer = NaN;
-      else if (!(Math.abs(turn(this.steer - direct)) <= KEEP && this.tryMove(s, this.steer, dist))) {
+      if (this.tryMove(s, direct, dist)) {
+        this.steer = NaN;
+        moved = true;
+      } else if (Math.abs(turn(this.steer - direct)) <= KEEP && this.tryMove(s, this.steer, dist)) moved = true;
+      else {
         // Blocked: the nearest heading either side that is passable, kept while it stays so (choosing afresh each frame
         // dithers between the two sides along a wall).
         turns: for (const t of TURNS) {
@@ -174,18 +215,23 @@ export class Mule {
             const h = direct + (k === 0 ? this.side : -this.side) * t;
             if (this.tryMove(s, h, dist)) {
               this.steer = h;
+              moved = true;
               break turns;
             }
           }
         }
+        // Every heading blocked: wait before sweeping again.
+        if (!moved) this.retry = G.muleRetry;
       }
     }
     const after = Math.hypot(target.x - this.x, target.z - this.z);
 
+    if (moved || this.dirty || !this.onGround) this.settle(s, dt, gravity);
+
     // Stuck: no progress toward the target (its own movement aside) for muleStuck seconds while following and far.
     if (following && after > G.muleFollow + 1) {
       this.gain = Math.max(0, this.gain + before - after);
-      if (this.gain >= GAIN) this.progress();
+      if (this.gain >= G.muleGain) this.progress();
       else {
         this.stall += dt;
         if (this.stall >= this.nextFlip) {
@@ -197,14 +243,38 @@ export class Mule {
         if (this.stall >= G.muleStuck) this.stuck = true;
       }
     } else this.progress();
+    if (this.buried) this.stuck = true;
+  }
 
-    // Ground-bound: rest on the surface, follow it down a step, or fall.
-    const down = Math.max(DOWN, (this.vy + gravity * dt) * dt + 0.1);
-    const g = this.rest(s, this.x, this.z, this.heading, this.y, down);
+  /** Ground-bound: rest on the surface, follow it down a step, move up out of rock, or fall. */
+  private settle(s: Solidity, dt: number, gravity: number): void {
+    const down = Math.max(G.muleDown, (this.vy + gravity * dt) * dt + 0.1);
+    let g = this.rest(s, this.x, this.z, this.heading, this.y, down);
+    if (g !== Infinity && g !== -Infinity && g >= this.y && !this.clear(s, this.x, this.z, this.heading, g)) g = Infinity;
     if (g === Infinity) {
+      // Inside rock: the first footprint above with ground to rest on and room for the body, as the player unsticks.
+      g = NaN;
+      for (let k = 1; k * LIFT <= G.muleUnstickMax + 1e-9; k++) {
+        const y = this.y + k * LIFT, r = this.rest(s, this.x, this.z, this.heading, y, G.muleDown);
+        if (r !== Infinity && r !== -Infinity && this.clear(s, this.x, this.z, this.heading, r)) {
+          g = r;
+          break;
+        }
+      }
       this.vy = 0;
+      this.buried = Number.isNaN(g);
+      if (this.buried) {
+        this.onGround = true;
+        this.dirty = false;
+        return;
+      }
+      this.y = g;
+      this.onGround = true;
+      this.dirty = false;
       return;
     }
+    this.buried = false;
+    this.dirty = false;
     if (g !== -Infinity && (g >= this.y || (this.onGround && this.y - g <= G.muleStep + EPS))) {
       this.y = g;
       this.vy = 0;
@@ -225,8 +295,8 @@ export class Mule {
     this.gain = 0;
     this.stall = 0;
     this.stuck = false;
-    this.leg = FLIP;
-    this.nextFlip = FLIP;
+    this.leg = G.muleFlip;
+    this.nextFlip = G.muleFlip;
   }
 
   toggle(): MuleMode {
@@ -248,7 +318,7 @@ export class Mule {
     if (!o || typeof o !== 'object' || o.v !== 1 || !num(o.x) || !num(o.y) || !num(o.z) || !num(o.heading)
       || (o.mode !== 'follow' && o.mode !== 'stay')) throw new Error('Mule is corrupt');
     const cargo = Cargo.fromJSON(o.cargo);
-    if (cargo.limitKg !== G.muleKg && cargo.kg() > G.muleKg) throw new Error('Mule is corrupt');
+    if (cargo.limitKg !== G.muleKg) throw new Error('Mule is corrupt');
     const m = new Mule(o.x, o.y, o.z);
     m.heading = o.heading;
     m.mode = o.mode;

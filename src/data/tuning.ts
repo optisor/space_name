@@ -209,6 +209,18 @@ export const TUNING = {
     muleStep: 0.5,           // m it climbs
     muleSlope: 35,           // degrees it climbs
     muleStuck: 10,           // s without closing on you before "Mule stuck"
+    muleUphillMin: 0.4,      // speed factor at its steepest climb (speed × max(this, 1 − gradient / tan muleSlope))
+    muleLength: 2, muleWidth: 1.4, // m, footprint
+    muleBody: [0.65, 1.2],   // m above the ground checked for the body's clearance
+    muleTurns: [20, 40, 60, 90], // degrees either side of the direct heading it tries when blocked
+    muleFall: 3,             // m/s², fall acceleration when no gravity is given
+    muleGain: 0.25,          // m closed on you that counts as progress
+    muleFlip: 4,             // s without progress before steering tries the other side; each sweep after is twice as long
+    muleRetry: 0.25,         // s between steering sweeps once every heading was blocked
+    muleCell: 0.05,          // m, ground scan spacing (the surface is then found by halving within a cell)
+    muleDown: 3,             // m below the body the ground is searched while driving (deeper than the footprint spans)
+    muleKeep: 135,           // degrees from the direct heading a steering heading is kept within
+    muleUnstickMax: 3,       // m a buried mule is moved up at most
     muleUnload: 10,          // m from the lander for boarding to unload it
     holdKg: 40000,
     toolSlots: 4,

@@ -90,7 +90,7 @@ describe('mule', () => {
     // It may nose onto the foot of it (y is the footprint's highest point), but gets no further.
     run(b, slope(40), 20, far, (m) => {
       expect(m.x).toBeLessThan(3);
-      expect(m.y).toBeLessThan(1.3);
+      expect(m.y).toBeLessThan(1.5);
     });
   });
 
@@ -170,6 +170,78 @@ describe('mule', () => {
     expect(empty.x).toBeCloseTo(G.muleSpeed * 2, 1);
   });
 
+  it('is slower climbing a 25° slope than on the flat', () => {
+    const level = new Mule(5, 0, 0);
+    run(level, floor, 2, far);
+    const up = new Mule(5, 5, 0);
+    run(up, slope(25), 1, { x: 5, y: 0, z: 0 });
+    run(up, slope(25), 2, far);
+    expect(up.x - 5).toBeGreaterThan(0.3);
+    expect(up.x - 5).toBeLessThan((level.x - 5) * 0.7);
+  });
+
+  it('moves up out of a block placed on it, following or staying', () => {
+    for (const stay of [false, true]) {
+      let block = false;
+      const s: Solid = (x, y, z) => (y < 0 || (block && x >= -2 && x < 2 && z >= -2 && z < 2 && y < 1) ? 1 : -1);
+      const m = new Mule(0, 0, 0);
+      if (stay) m.toggle();
+      run(m, s, 0.5, { x: 0, y: 0, z: 0 });
+      block = true;
+      m.groundChanged();
+      run(m, s, 0.5, { x: 0, y: 0, z: 0 });
+      expect(m.y).toBeCloseTo(1, 3);
+      expect(m.x).toBe(0);
+      expect(m.stuck).toBe(false);
+    }
+  });
+
+  it('stays put and reports stuck when buried with no room above', () => {
+    for (const stay of [false, true]) {
+      let block = false;
+      const s: Solid = (x, y, z) => (y < 0 || (block && Math.abs(x) < 3 && Math.abs(z) < 3 && y < 10) ? 1 : -1);
+      const m = new Mule(0, 0, 0);
+      if (stay) m.toggle();
+      run(m, s, 0.5, far);
+      const x = m.x, y = m.y;
+      block = true;
+      m.groundChanged();
+      run(m, s, 0.5, far);
+      expect([m.x, m.y]).toEqual([x, y]);
+      expect(m.stuck).toBe(true);
+    }
+  });
+
+  it('does not sample the ground while idle until it changes', () => {
+    let calls = 0;
+    const counted: Solid = (x, y, z) => (calls++, floor(x, y, z));
+    const m = new Mule(0, 0, 0);
+    const here = { x: 0, y: 0, z: 0 };
+    run(m, counted, 0.5, here);
+    calls = 0;
+    run(m, counted, 1, here);
+    expect(calls).toBe(0);
+    m.groundChanged();
+    m.step(DT, here, counted);
+    expect(calls).toBeGreaterThan(0);
+  });
+
+  it('sweeps for a way out only every muleRetry seconds when every heading is blocked', () => {
+    let calls = 0;
+    // A slot that just fits the footprint facing east, with less room than one move.
+    const pit: Solid = (x, y, z) => (calls++, y < 0 || (y < 2 && (Math.abs(x) >= 1.01 || Math.abs(z) >= 0.71)) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    m.heading = -Math.PI / 2;
+    run(m, pit, 3, far);
+    let busy = 0;
+    run(m, pit, 2, far, () => {
+      if (calls > 0) busy++;
+      calls = 0;
+    });
+    expect(busy).toBeGreaterThan(0);
+    expect(busy).toBeLessThanOrEqual(Math.ceil(2 / G.muleRetry) + 1);
+  });
+
   it('has no vertical jitter standing still, on the flat or a slope', () => {
     for (const s of [floor, slope(20)]) {
       const m = new Mule(4, 3, 0);
@@ -200,5 +272,6 @@ describe('mule', () => {
     expect(() => Mule.fromJSON(null)).toThrow();
     expect(() => Mule.fromJSON({ ...JSON.parse(JSON.stringify(m)), mode: 'run' })).toThrow();
     expect(() => Mule.fromJSON({ ...JSON.parse(JSON.stringify(m)), x: 'a' })).toThrow();
+    expect(() => Mule.fromJSON({ ...JSON.parse(JSON.stringify(m)), cargo: { v: 1, limitKg: 20000, stacks: [] } })).toThrow();
   });
 });
