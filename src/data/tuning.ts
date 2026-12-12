@@ -51,7 +51,6 @@ export const TUNING = {
     headHeight: 1.3, stepDown: 0.5, turnRate: 2.2, boardDistance: 5, mouseSensitivity: 0.0028,
   },
   suit: { o2Seconds: 150 },
-  dig: { interval: 0.11, radius: 1.3, reach: 7, maxDepth: 60 },
   scan: { radius: 60, pulseSeconds: 1.3, revealSeconds: 15, cooldown: 3 },
   inventory: { pack: 20, hold: 60 },
   terrain: { loadRadius: 120, unloadRadius: 160, updateDistance: 6, horizonSize: 1200, horizonStep: 8, horizonSnap: 24, horizonHole: 72 },
@@ -104,17 +103,11 @@ export const TUNING = {
     lookCache: 200000,      // height nodes and cells whose ground and rock look are kept before the caches start over
   },
   tools: {
-    edge: 1,                                          // m over which a cut shape's edge removes partially
-    edgeNoise: 0.4,                                   // m, how far noise pushes a cut's edge in or out
-    edgeNoiseScale: 0.7,                              // 1/m, frequency of that noise
-    tiers: 5,                                         // hardness tiers a tool can have
-    // The hand laser's bite and reach are dig.radius and dig.reach.
-    charge: { minSize: 4, maxSize: 8, reach: 60, depth: 0.5 },          // m: sphere diameter 4 to 8; how far a charge can be placed; share of the radius pushed into the rock
-    // m: 3 m across; m per second of boring in the viewer; deepest shaft; depth re-cut each step; how far it can be aimed;
-    // depth bored between cuts; how far above the aimed point the shaft starts. retries: steps in a row the borer waits
-    // for the underground to load before it stops (one step is `step` of travel, about 0.13 s).
-    borer: { radius: 1.5, rate: 2, maxDepth: 500, recut: 1.5, reach: 60, step: 0.25, startAbove: 1, retries: 16 },
-    vehicle: { radius: 2, step: 1, ahead: 3 },                          // m: 4 m tunnel; travel between cuts; how far ahead of the vehicle it cuts
+    tiers: 5,                          // hardness tiers a tool can have
+    charge: { reach: 60 },             // m, how far away a charge can be set
+    // m: how far the borer can be aimed; how deep a shaft may go. retries: frames in a row the borer waits for its
+    // layer's underground to load before it stops.
+    borer: { reach: 60, maxDepth: 500, retries: 16 },
   },
   blockDig: {
     reach: 7,                               // m, the hand tool targets the first block a ray from the camera hits within this

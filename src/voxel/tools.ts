@@ -1,95 +1,80 @@
 import { TUNING as T } from '../data/tuning';
-import { BRINE, FLAG_FRACTURED, GAS, MATERIALS, WATER, oreGrade, oreSlot } from '../geology/materials';
-import { TOOL_CODE, chunkKey, meshesUsing, type DigGrids, type ToolId } from './digGrid';
-import { valueNoise3 } from '../world/noise';
-import { CHUNK, newSample, type SolidityField, type Vec3 } from './solidity';
+import { BRINE, GAS, MATERIALS, WATER, oreGrade, oreSlot } from '../geology/materials';
+import { BROKEN, PLACED, UNTOUCHED, chunkKey, meshesUsing, placedState, type BlockGrids } from './blocks';
+import { blockInfo, naturalBlock, type BlockInfo, type NaturalField } from './blockInfo';
+import { breakTime } from './breaking';
+import { CHUNK, type Vec3 } from './solidity';
 
-export type CutShape =
-  | { kind: 'sphere'; c: Vec3; r: number }
-  | { kind: 'cylinder'; x: number; z: number; r: number; top: number; bottom: number }
-  | { kind: 'capsule'; a: Vec3; b: Vec3; r: number };
+export type ToolId = 'laser' | 'charge' | 'borer' | 'vehicle';
 
-export interface Cut {
-  tool: ToolId;
-  tier: number;
-  shape: CutShape;
+/** A block, by its low corner in planet coordinates (whole metres). */
+export interface BlockPos {
+  x: number;
+  y: number;
+  z: number;
 }
 
-const v3 = (p: Vec3): Vec3 => ({ x: p.x, y: p.y, z: p.z });
-
-/** Hand laser: a bite at the hit point, TUNING.dig.radius across (its reach is TUNING.dig.reach). */
-export const laserCut = (hit: Vec3, tier: number): Cut => ({ tool: 'laser', tier, shape: { kind: 'sphere', c: v3(hit), r: T.dig.radius } });
-
-/** Charge: a sphere `size` metres across (4 to 8). */
-export function chargeCut(centre: Vec3, size: number, tier: number): Cut {
-  const d = Math.max(T.tools.charge.minSize, Math.min(T.tools.charge.maxSize, size));
-  return { tool: 'charge', tier, shape: { kind: 'sphere', c: v3(centre), r: d / 2 } };
-}
-
-/** Shaft borer: a vertical cylinder 3 m across from `top` down to `bottom`. */
-export const borerCut = (x: number, z: number, top: number, bottom: number, tier: number): Cut => ({
-  tool: 'borer', tier, shape: { kind: 'cylinder', x, z, r: T.tools.borer.radius, top, bottom },
-});
-
-/** Mining vehicle: a 4 m tunnel swept from a to b. */
-export const vehicleCut = (a: Vec3, b: Vec3, tier: number): Cut => ({ tool: 'vehicle', tier, shape: { kind: 'capsule', a: v3(a), b: v3(b), r: T.tools.vehicle.radius } });
-
-/** Seed of the noise that roughens every cut's edge. */
-const EDGE_SEED = 7717;
+export const blockKey = (p: BlockPos): string => `${p.x},${p.y},${p.z}`;
 
 /**
- * How much of a voxel centred at (x, y, z) a shape removes: 1 well inside, 0 outside, a ramp TUNING.tools.edge wide
- * across the edge. The edge is pushed in and out by up to edgeNoise metres of smooth noise, so a cut's lip wanders and
- * spans more than one row of the 1 m lattice instead of one straight chamfer.
+ * Charge: every block whose centre is within the sphere `size` blocks across (blockDig.chargeMin to chargeMax),
+ * centred on the centre of block `at`. Sorted top down, then by z and x.
  */
-export function coverage(s: CutShape, x: number, y: number, z: number): number {
-  const t = T.tools, f = t.edgeNoiseScale;
-  const jitter = (valueNoise3(x * f, y * f, z * f, EDGE_SEED) - 0.5) * 2 * t.edgeNoise;
-  const ramp = (inside: number) => Math.max(0, Math.min(1, (inside + jitter) / t.edge + 0.5));
-  switch (s.kind) {
-    case 'sphere':
-      return ramp(s.r - Math.hypot(x - s.c.x, y - s.c.y, z - s.c.z));
-    case 'cylinder':
-      return Math.min(ramp(s.r - Math.hypot(x - s.x, z - s.z)), ramp(s.top - y), ramp(y - s.bottom));
-    case 'capsule': {
-      const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y, dz = s.b.z - s.a.z;
-      const len2 = dx * dx + dy * dy + dz * dz;
-      const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - s.a.x) * dx + (y - s.a.y) * dy + (z - s.a.z) * dz) / len2)) : 0;
-      return ramp(s.r - Math.hypot(x - s.a.x - dx * t, y - s.a.y - dy * t, z - s.a.z - dz * t));
-    }
-  }
+export function chargeBlocks(at: BlockPos, size: number): BlockPos[] {
+  const d = Math.max(T.blockDig.chargeMin, Math.min(T.blockDig.chargeMax, Math.round(size)));
+  const r = d / 2, n = Math.ceil(r), out: BlockPos[] = [];
+  for (let dy = n; dy >= -n; dy--)
+    for (let dz = -n; dz <= n; dz++)
+      for (let dx = -n; dx <= n; dx++) if (dx * dx + dy * dy + dz * dz <= r * r + 1e-9) out.push({ x: at.x + dx, y: at.y + dy, z: at.z + dz });
+  return out;
 }
 
-/** A box holding every voxel centre the shape can touch. */
-export function shapeBounds(s: CutShape): { min: Vec3; max: Vec3 } {
-  const pad = T.tools.edge;
-  switch (s.kind) {
-    case 'sphere': {
-      const r = s.r + pad;
-      return { min: { x: s.c.x - r, y: s.c.y - r, z: s.c.z - r }, max: { x: s.c.x + r, y: s.c.y + r, z: s.c.z + r } };
-    }
-    case 'cylinder': {
-      const r = s.r + pad;
-      return { min: { x: s.x - r, y: s.bottom - pad, z: s.z - r }, max: { x: s.x + r, y: s.top + pad, z: s.z + r } };
-    }
-    case 'capsule': {
-      const r = s.r + pad;
-      return {
-        min: { x: Math.min(s.a.x, s.b.x) - r, y: Math.min(s.a.y, s.b.y) - r, z: Math.min(s.a.z, s.b.z) - r },
-        max: { x: Math.max(s.a.x, s.b.x) + r, y: Math.max(s.a.y, s.b.y) + r, z: Math.max(s.a.z, s.b.z) + r },
-      };
-    }
-  }
+/** Borer: the borerSize × borerSize layer of blocks at height y, centred on column (x, z). */
+export function borerLayer(x: number, z: number, y: number): BlockPos[] {
+  const s = T.blockDig.borerSize, lo = -Math.floor((s - 1) / 2), out: BlockPos[] = [];
+  for (let dz = lo; dz < lo + s; dz++) for (let dx = lo; dx < lo + s; dx++) out.push({ x: x + dx, y, z: z + dz });
+  return out;
 }
 
-/** What a cut removed (digging-engine design, section 5). */
+/**
+ * Vehicle: slice `n` (1 = the blocks just ahead) of the tunnel vehicleSize blocks wide and tall in front of the eye.
+ * The tunnel runs along the horizontal axis the view points along most; the eye sits in the third block from the
+ * tunnel's floor, and in the middle of its width (the block left of centre for an even width).
+ */
+export function vehicleSlice(eye: Vec3, dir: Vec3, n: number): BlockPos[] {
+  const s = T.blockDig.vehicleSize, alongX = Math.abs(dir.x) >= Math.abs(dir.z);
+  const sign = (alongX ? dir.x : dir.z) >= 0 ? 1 : -1;
+  const a = (alongX ? Math.floor(eye.x) : Math.floor(eye.z)) + sign * n;
+  const side0 = (alongX ? Math.floor(eye.z) : Math.floor(eye.x)) - Math.floor((s - 1) / 2);
+  const y0 = Math.floor(eye.y) - 2;
+  const out: BlockPos[] = [];
+  for (let dy = s - 1; dy >= 0; dy--)
+    for (let w = 0; w < s; w++) out.push(alongX ? { x: a, y: y0 + dy, z: side0 + w } : { x: side0 + w, y: y0 + dy, z: a });
+  return out;
+}
+
+/**
+ * Seconds a pattern takes: the break time of its hardest existing block. Null when a block's tiles are not loaded;
+ * Infinity when a block is too hard for the tier, unless `skipHard`, when such blocks are left out; 0 when nothing in
+ * it exists.
+ */
+export function patternTime(infos: (BlockInfo | null)[], tier: number, skipHard = false): number | null {
+  let t = 0;
+  for (const b of infos) {
+    if (!b) return null;
+    if (!b.exists) continue;
+    const s = breakTime(b.hardness, tier, b.fractured);
+    if (!Number.isFinite(s) && skipHard) continue;
+    t = Math.max(t, s);
+  }
+  return t;
+}
+
+/** What a break removed (block-digging design, section 5). */
 export interface DigReport {
   tool: ToolId;
   tier: number;
-  /**
-   * Cubic metres removed per true material id. Near a surface the fill of partly solid voxels is counted, so small cuts
-   * at the ground read up to about 1.7× their geometric volume.
-   */
+  /** Blocks broken (cubic metres) per true material id. */
   removed: Record<number, number>;
   /** Tonnes of ore removed per commodity, by ore slot − 1. */
   ore: number[];
@@ -97,72 +82,100 @@ export interface DigReport {
   water: boolean;
   brine: boolean;
   fractured: boolean;
-  /** Voxels the cut would have changed but left standing because they are harder than the tier; voxels already cut are not counted. Merged reports sum it. Gas, water, brine and fractured flags count only where the shape covers a voxel by half or more. */
+  /** Blocks left standing because they are harder than the tier. Merged reports sum it. */
   blocked: number;
   /** The hardest material left standing; 0 for none. */
   hardest: number;
-  /** Chunks whose dig grids changed. */
+  /** Chunks whose block grids changed. */
   changed: string[];
-  /** Chunks whose meshes read a changed voxel. */
+  /** Chunks whose meshes read a changed block. */
   remesh: string[];
-  /** A tile the cut needed was not loaded, so that part was skipped. */
+  /** A block's tiles were not loaded, so it was skipped. */
   incomplete: boolean;
 }
 
-const fill = (s: number) => Math.max(0, Math.min(1, (s + 1) / 2));
+export const newReport = (tool: ToolId, tier: number, commodities: number): DigReport => ({
+  tool, tier, removed: {}, ore: new Array<number>(commodities).fill(0),
+  gas: false, water: false, brine: false, fractured: false, blocked: 0, hardest: 0, changed: [], remesh: [], incomplete: false,
+});
+
+/** A broken block, for its drops. */
+export interface BrokenBlock extends BlockPos {
+  material: number;
+  /** Ore byte (natural blocks only). */
+  ore: number;
+  /** Tonnes of ore it held. */
+  tonnes: number;
+  /** False when a charge blast lost its drops. */
+  drops: boolean;
+}
+
+export interface BreakResult {
+  report: DigReport;
+  broken: BrokenBlock[];
+}
+
+/** Tonnes of ore in a natural block: its grade and fine-detail share, the cell's tonnes spread over its blocks. */
+export const blockTonnes = (b: BlockInfo): number =>
+  b.ore && !b.placed ? (oreGrade(b.ore) * b.share * T.geology.tonnesPerGrade) / T.geology.cell ** 3 : 0;
+
+/** Whether a charge blast keeps a block's drops: a hash of its position against chargeDropShare, so it is deterministic. */
+export function chargeKeeps(x: number, y: number, z: number): boolean {
+  let h = Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(y | 0, 0x165667b1) ^ Math.imul(z | 0, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296 >= T.blockDig.chargeDropShare;
+}
+
 const hardnessOf = (m: number) => (m ? MATERIALS[m].hardness : 0);
 
-/** Applies a cut to the dig grids and reports what it removed. Only voxels at or below the tool's tier are cut. */
-export function applyCut(cut: Cut, field: SolidityField, digs: DigGrids, commodities: number): DigReport {
-  const r: DigReport = {
-    tool: cut.tool, tier: cut.tier, removed: {}, ore: new Array<number>(commodities).fill(0),
-    gas: false, water: false, brine: false, fractured: false, blocked: 0, hardest: 0, changed: [], remesh: [], incomplete: false,
-  };
-  const { min, max } = shapeBounds(cut.shape);
-  const yBottom = field.cells.grid.yBottom;
-  const perCell = T.geology.cell ** 3;
-  const code = TOOL_CODE[cut.tool];
-  const s = newSample();
+/**
+ * Breaks the named blocks: each that exists and that the tier can cut becomes broken (a placed block with no natural
+ * ground in its cube becomes untouched again). Blocks below the underground's floor are left alone.
+ */
+export function breakBlocks(
+  tool: ToolId, tier: number, at: BlockPos[], field: NaturalField, grids: BlockGrids, commodities: number,
+): BreakResult {
+  const r = newReport(tool, tier, commodities), broken: BrokenBlock[] = [];
   const changed = new Set<string>(), remesh = new Set<string>();
-  for (let iz = Math.floor(min.z); iz <= Math.floor(max.z); iz++)
-    for (let iy = Math.floor(min.y); iy <= Math.floor(max.y); iy++)
-      for (let ix = Math.floor(min.x); ix <= Math.floor(max.x); ix++) {
-        const x = ix + 0.5, y = iy + 0.5, z = iz + 0.5;
-        const cov = coverage(cut.shape, x, y, z);
-        if (cov <= 0 || y < yBottom) continue;
-        if (!field.natural(x, y, z, s)) {
-          r.incomplete = true;
-          continue;
-        }
-        // Hazards count only where the shape's body reaches (coverage of half or more), not on its edge ramp.
-        if (cov >= 0.5) {
-          if (s.cell === GAS) r.gas = true;
-          else if (s.cell === WATER) r.water = true;
-          else if (s.cell === BRINE) r.brine = true;
-        }
-        if (s.material === 0 || s.solidity <= -1) continue;
-        const old = digs.removal(ix, iy, iz), next = Math.round(cov * 255);
-        // Voxels already cut as far as this cut would cut them change nothing: not blocked, not new fractured rock.
-        if (next <= old) continue;
-        const hard = hardnessOf(s.material);
-        if (hard > cut.tier) {
-          r.blocked++;
-          if (hard > hardnessOf(r.hardest)) r.hardest = s.material;
-          continue;
-        }
-        const vol = fill(Math.max(-1, s.solidity - (2 * old) / 255)) - fill(Math.max(-1, s.solidity - (2 * next) / 255));
-        digs.raise(ix, iy, iz, next, code);
-        changed.add(chunkKey(Math.floor(ix / CHUNK), Math.floor(iy / CHUNK), Math.floor(iz / CHUNK)));
-        meshesUsing(ix, iy, iz, remesh);
-        if (cov >= 0.5 && s.flags & FLAG_FRACTURED) r.fractured = true;
-        if (vol <= 0) continue;
-        r.removed[s.material] = (r.removed[s.material] ?? 0) + vol;
-        const slot = oreSlot(s.ore);
-        if (slot >= 1 && slot <= commodities) r.ore[slot - 1] += (vol * oreGrade(s.ore) * s.share * T.geology.tonnesPerGrade) / perCell;
+  const floor = field.cells.grid.yBottom;
+  for (const p of at) {
+    if (p.y < floor) continue;
+    const b = blockInfo(field, grids, p.x, p.y, p.z);
+    if (!b) {
+      r.incomplete = true;
+      continue;
+    }
+    if (!b.exists) continue;
+    if (b.hardness > tier) {
+      r.blocked++;
+      if (b.hardness > hardnessOf(r.hardest)) r.hardest = b.material;
+      continue;
+    }
+    let next = BROKEN;
+    if (b.placed) {
+      const n = naturalBlock(field, p.x, p.y, p.z);
+      if (!n) {
+        r.incomplete = true;
+        continue;
       }
+      if (!n.exists) next = UNTOUCHED;
+    }
+    grids.set(p.x, p.y, p.z, next);
+    changed.add(chunkKey(Math.floor(p.x / CHUNK), Math.floor(p.y / CHUNK), Math.floor(p.z / CHUNK)));
+    meshesUsing(p.x, p.y, p.z, remesh);
+    r.removed[b.material] = (r.removed[b.material] ?? 0) + 1;
+    const tonnes = blockTonnes(b), slot = oreSlot(b.ore);
+    if (tonnes > 0 && slot >= 1 && slot <= commodities) r.ore[slot - 1] += tonnes;
+    if (b.hazard === GAS) r.gas = true;
+    else if (b.hazard === WATER) r.water = true;
+    else if (b.hazard === BRINE) r.brine = true;
+    if (b.fractured) r.fractured = true;
+    broken.push({ ...p, material: b.material, ore: b.placed ? 0 : b.ore, tonnes, drops: tool !== 'charge' || chargeKeeps(p.x, p.y, p.z) });
+  }
   r.changed = [...changed].sort();
   r.remesh = [...remesh].sort();
-  return r;
+  return { report: r, broken };
 }
 
 /** Adds up the reports of a tool working over time (borer, vehicle); flags and the last tool and tier carry over. */
@@ -179,4 +192,30 @@ export function mergeReports(a: DigReport, b: DigReport): DigReport {
     remesh: [...new Set([...a.remesh, ...b.remesh])].sort(),
     incomplete: a.incomplete || b.incomplete,
   };
+}
+
+export type PlaceResult =
+  | { ok: true; changed: string[]; remesh: string[] }
+  | { ok: false; reason: 'empty' | 'occupied' | 'camera' | 'loading' };
+
+/**
+ * Places one block of `material` at `p` (block-digging design, section 6): only into air (a broken block, or a cube with
+ * no natural ground in it), only when the stock has one (`have`), and not over the sphere cameraRadius round the eye.
+ */
+export function placeBlock(field: NaturalField, grids: BlockGrids, p: BlockPos, material: number, eye: Vec3, have: boolean): PlaceResult {
+  if (!have) return { ok: false, reason: 'empty' };
+  const st = grids.state(p.x, p.y, p.z);
+  if (st >= PLACED) return { ok: false, reason: 'occupied' };
+  if (st !== BROKEN) {
+    const n = naturalBlock(field, p.x, p.y, p.z);
+    if (!n) return { ok: false, reason: 'loading' };
+    if (n.exists) return { ok: false, reason: 'occupied' };
+  }
+  const near = (v: number, lo: number) => Math.max(lo, Math.min(lo + 1, v));
+  const d = Math.hypot(eye.x - near(eye.x, p.x), eye.y - near(eye.y, p.y), eye.z - near(eye.z, p.z));
+  if (d < T.blockDig.cameraRadius) return { ok: false, reason: 'camera' };
+  grids.set(p.x, p.y, p.z, placedState(material));
+  const remesh = new Set<string>();
+  meshesUsing(p.x, p.y, p.z, remesh);
+  return { ok: true, changed: [chunkKey(Math.floor(p.x / CHUNK), Math.floor(p.y / CHUNK), Math.floor(p.z / CHUNK))], remesh: [...remesh].sort() };
 }

@@ -1,20 +1,35 @@
 import { TUNING as T } from '../data/tuning';
-import type { DigReport } from '../voxel/tools';
+
+/** A borer at work: its column, the layer it is on, the lowest layer it may reach, and its time on this layer. */
+export interface Borer {
+  x: number;
+  z: number;
+  y: number;
+  floor: number;
+  elapsed: number;
+  /** Steps in a row the layer's tiles were not loaded. */
+  retries: number;
+}
 
 /**
- * What the shaft borer does after one step's cut:
- * - retry: part of the step waited for the underground to load; keep the bottom where it was and cut the slice again;
- * - loading: it has waited TUNING.tools.borer.retries steps in a row; stop;
- * - stuck: everything it reached was too hard for its tier; stop;
- * - floor: it reached the bottom of its range (its maximum depth or the bottom of the underground); stop;
- * - advance: move the bottom down to the step's target and keep boring.
- * `retries` counts the incomplete steps before this one.
+ * What the borer does this frame (block-digging design, section 5), given the seconds its layer takes (patternTime:
+ * null while the layer's tiles load, Infinity when a block is too hard for its tier):
+ * - floor: it is below its lowest layer; stop;
+ * - retry: the layer is still loading; wait and try again;
+ * - loading: it waited TUNING.tools.borer.retries steps in a row; stop;
+ * - stuck: a block of the layer is too hard for its tier; stop;
+ * - wait: still breaking the layer;
+ * - break: the layer's time is up; break it and move down one.
  */
-export type BorerStep = 'retry' | 'loading' | 'stuck' | 'floor' | 'advance';
+export type BorerStep = 'floor' | 'retry' | 'loading' | 'stuck' | 'wait' | 'break';
 
-export function borerStep(r: Pick<DigReport, 'incomplete' | 'blocked' | 'removed'>, target: number, floor: number, retries: number): BorerStep {
-  if (r.incomplete) return retries + 1 >= T.tools.borer.retries ? 'loading' : 'retry';
-  if (r.blocked > 0 && Object.keys(r.removed).length === 0) return 'stuck';
-  if (target <= floor) return 'floor';
-  return 'advance';
+export function borerStep(b: Borer, seconds: number | null, dt: number): BorerStep {
+  if (b.y < b.floor) return 'floor';
+  if (seconds === null) return ++b.retries >= T.tools.borer.retries ? 'loading' : 'retry';
+  b.retries = 0;
+  if (!Number.isFinite(seconds)) return 'stuck';
+  b.elapsed += dt;
+  if (b.elapsed < seconds) return 'wait';
+  b.elapsed = 0;
+  return 'break';
 }

@@ -1,7 +1,6 @@
 import { formatTonnes, formatVolume } from '../core/format';
 import { resource, type CommodityId } from '../data/resources';
 import { material } from '../geology/materials';
-import type { DigGrids } from '../voxel/digGrid';
 import { CHUNK } from '../voxel/solidity';
 import type { DigReport } from '../voxel/tools';
 
@@ -11,22 +10,24 @@ export interface ReportLine {
 }
 
 const TOOL_NAMES: Record<DigReport['tool'], string> = { laser: 'Hand laser', charge: 'Charge', borer: 'Shaft borer', vehicle: 'Mining vehicle' };
-/** Small cuts need a decimal; large ones read like the rest of the viewer. */
-const vol = (m3: number) => (m3 < 100 ? `${m3.toFixed(1)} m³` : formatVolume(m3));
+/** Blocks are 1 m cubes: a count is a volume. Large ones read like the rest of the viewer. */
+const vol = (m3: number) => (m3 < 100 ? `${m3} m³` : formatVolume(m3));
 const tonnes = (t: number) => (t < 100 ? `${t.toFixed(2)} t` : formatTonnes(t));
 
 /**
- * The dig report panel's lines for one cut, or for the running total of a borer shaft or a vehicle drive; `note` (why
- * the borer stopped) goes last.
+ * The dig report panel's lines for one break, a charge blast, or the running total of a borer shaft or a vehicle
+ * drive; `note` (why the borer stopped) goes last.
  */
 export function reportLines(r: DigReport, commodities: readonly CommodityId[], note?: ReportLine): ReportLine[] {
   const lines: ReportLine[] = [{ text: `${TOOL_NAMES[r.tool]} · tier ${r.tier}` }];
   const removed = Object.entries(r.removed)
-    .map(([m, v]) => [Number(m), v] as const)
-    .filter(([, v]) => v >= 0.05)
-    .sort((a, b) => b[1] - a[1]);
-  const total = removed.reduce((s, [, v]) => s + v, 0);
-  lines.push({ text: total > 0 ? `Removed ${vol(total)}: ${removed.map(([m, v]) => `${material(m).name} ${vol(v)}`).join(', ')}` : 'Removed nothing' });
+    .map(([m, n]) => [Number(m), n] as const)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+  const total = removed.reduce((s, [, n]) => s + n, 0);
+  lines.push({
+    text: total > 0 ? `Broke ${total} block${total === 1 ? '' : 's'} (${vol(total)}): ${removed.map(([m, n]) => `${material(m).name} ${n}`).join(', ')}` : 'Broke nothing',
+  });
   r.ore.forEach((t, i) => {
     if (t >= 0.005 && commodities[i]) lines.push({ text: `Ore: ${resource(commodities[i]).name} ${tonnes(t)}` });
   });
@@ -35,14 +36,14 @@ export function reportLines(r: DigReport, commodities: readonly CommodityId[], n
   if (r.brine) lines.push({ text: 'Broke into brine', warn: true });
   if (r.fractured) lines.push({ text: 'Dug in fractured rock', warn: true });
   if (r.blocked > 0 && r.hardest) lines.push({ text: `${material(r.hardest).name} needs tier ${material(r.hardest).hardness}: left standing`, warn: true });
-  if (r.incomplete) lines.push({ text: 'Part of the cut was skipped: the underground there is still loading', warn: true });
+  if (r.incomplete) lines.push({ text: 'Some blocks were skipped: the underground there is still loading', warn: true });
   if (note) lines.push(note);
   return lines;
 }
 
-/** One map marker per dug 32 m column, at its centre. */
-export function editPoints(digs: DigGrids): { x: number; z: number }[] {
-  return [...digs.columns()].map((k) => {
+/** One map marker per changed 32 m column, at its centre. */
+export function editPoints(grids: { columns(): Set<string> }): { x: number; z: number }[] {
+  return [...grids.columns()].map((k) => {
     const [cx, cz] = k.split(',').map(Number);
     return { x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK };
   });
