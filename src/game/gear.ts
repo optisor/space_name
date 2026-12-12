@@ -29,8 +29,8 @@ export class Gear {
     g.slots[0] = 'laser';
     g.slots[1] = 'charge';
     g.loaded = g.packs[0]?.id ?? null;
-    if (g.packs[1]) g.carriedPacks = [g.packs[1].id];
-    g.carriedCharges = Math.min(5, g.charges);
+    g.carriedPacks = g.packs.slice(1, 1 + s.carriedPacks).map((p) => p.id);
+    g.carriedCharges = Math.min(s.carriedCharges, g.charges);
     return g;
   }
 
@@ -63,6 +63,8 @@ export class Gear {
       if (best < 0 || c > (this.pack(this.carriedPacks[best])?.charge ?? -1)) best = i;
     }
     if (best < 0) return null;
+    const cur = this.pack(this.loaded)?.charge ?? -1;
+    if ((this.pack(this.carriedPacks[best])?.charge ?? -1) <= cur) return null;
     const id = this.carriedPacks[best];
     if (this.loaded !== null) this.carriedPacks[best] = this.loaded;
     else this.carriedPacks.splice(best, 1);
@@ -131,31 +133,46 @@ export class Gear {
     };
   }
 
+  /** Strict: throws on anything a save of this class could not have written. */
   static fromJSON(j: unknown): Gear {
-    const g = Gear.start();
-    if (!j || typeof j !== 'object') return g;
+    const bad = (): never => {
+      throw new Error('Gear is corrupt');
+    };
+    if (!j || typeof j !== 'object') return bad();
     const o = j as Record<string, unknown>;
-    const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
-    g.lasers = num(o.lasers, g.lasers);
-    g.charges = num(o.charges, g.charges);
-    if (Array.isArray(o.packs)) {
-      g.packs = o.packs
-        .filter((p): p is Pack => !!p && typeof p.id === 'number')
-        .map((p) => ({ id: p.id, charge: Math.max(0, Math.min(1, num(p.charge, 1))) }));
-    }
-    const ids = new Set(g.packs.map((p) => p.id));
-    if (Array.isArray(o.slots)) {
-      g.slots = Array.from({ length: T.gear.toolSlots }, (_, i) => {
-        const s = (o.slots as unknown[])[i];
-        return s === 'laser' || s === 'charge' ? s : null;
-      });
-    }
-    g.loaded = typeof o.loaded === 'number' && ids.has(o.loaded) ? o.loaded : null;
-    g.carriedPacks = Array.isArray(o.carriedPacks)
-      ? (o.carriedPacks as unknown[]).filter((id): id is number => typeof id === 'number' && ids.has(id) && id !== g.loaded)
-      : [];
-    g.carriedCharges = Math.max(0, Math.min(g.charges, num(o.carriedCharges, 0)));
-    g.reserveKWh = Math.max(0, Math.min(T.gear.reserveKWh, num(o.reserveKWh, T.gear.reserveKWh)));
+    const count = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : bad());
+    const g = new Gear();
+    g.lasers = count(o.lasers);
+    g.charges = count(o.charges);
+    if (!Array.isArray(o.packs)) bad();
+    const ids = new Set<number>();
+    g.packs = (o.packs as unknown[]).map((p) => {
+      const q = p as Pack | null;
+      if (!q || typeof q !== 'object') return bad();
+      const id = count(q.id);
+      if (ids.has(id)) bad();
+      ids.add(id);
+      if (typeof q.charge !== 'number' || !(q.charge >= 0 && q.charge <= 1)) bad();
+      return { id, charge: q.charge };
+    });
+    if (!Array.isArray(o.slots) || o.slots.length !== T.gear.toolSlots) bad();
+    g.slots = (o.slots as unknown[]).map((s) => (s === null || s === 'laser' || s === 'charge' ? s : bad())) as (GearKind | null)[];
+    if (g.slots.filter((s) => s === 'laser').length > g.lasers) bad();
+    if (g.slots.includes('charge') && g.charges <= 0) bad();
+    if (o.loaded === null) g.loaded = null;
+    else g.loaded = ids.has(count(o.loaded)) ? (o.loaded as number) : bad();
+    if (!Array.isArray(o.carriedPacks)) bad();
+    const seen = new Set<number>();
+    g.carriedPacks = (o.carriedPacks as unknown[]).map((v) => {
+      const id = count(v);
+      if (!ids.has(id) || id === g.loaded || seen.has(id)) bad();
+      seen.add(id);
+      return id;
+    });
+    g.carriedCharges = count(o.carriedCharges);
+    if (g.carriedCharges > g.charges) bad();
+    if (typeof o.reserveKWh !== 'number' || !(o.reserveKWh >= 0 && o.reserveKWh <= T.gear.reserveKWh)) bad();
+    g.reserveKWh = o.reserveKWh as number;
     return g;
   }
 }

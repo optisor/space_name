@@ -212,7 +212,7 @@ export const TUNING = {
     muleUnload: 10,          // m from the lander for boarding to unload it
     holdKg: 40000,
     toolSlots: 4,
-    start: { lasers: 1, packs: 3, charges: 10 },
+    start: { lasers: 1, packs: 3, charges: 10, carriedPacks: 1, carriedCharges: 5 },
     packSeconds: 300,        // s of firing at tier 1 on a full pack
     packKWh: 0.5,
     swapSeconds: 2,

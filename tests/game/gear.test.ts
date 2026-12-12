@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Gear } from '../../src/game/gear';
+import { tierDamage } from '../../src/voxel/damage';
 import { TUNING as T } from '../../src/data/tuning';
 
 const run = (g: Gear, tier: number, step = 0.5) => {
@@ -24,8 +25,7 @@ describe('gear', () => {
   it('a full pack lasts 300 s at tier 1 and about 72 s at tier 5', () => {
     expect(run(Gear.start(), 1)).toBeCloseTo(300, 0);
     const t5 = run(Gear.start(), 5, 0.1);
-    expect(t5).toBeGreaterThan(60);
-    expect(t5).toBeLessThan(85);
+    expect(Math.abs(t5 - (300 * tierDamage(1)) / tierDamage(5))).toBeLessThan(0.5);
   });
 
   it('does not drain with nothing loaded', () => {
@@ -131,5 +131,55 @@ describe('gear', () => {
     const h = Gear.fromJSON(JSON.parse(JSON.stringify(g.toJSON())));
     expect(h.toJSON()).toEqual(g.toJSON());
     expect(h.carriedKg()).toBe(g.carriedKg());
+  });
+
+  it('swap never brings in a pack emptier than the loaded one', () => {
+    const g = Gear.start();
+    const spare = g.carriedPacks[0];
+    g.packs.find((p) => p.id === spare)!.charge = 0.2;
+    g.packs.find((p) => p.id === g.loaded)!.charge = 0.5;
+    expect(g.swap()).toBeNull();
+    g.packs.find((p) => p.id === spare)!.charge = 0.5;
+    expect(g.swap()).toBeNull();
+  });
+
+  it('charge() fills the loaded pack and the spares alike', () => {
+    const g = Gear.start();
+    for (const p of g.packs) p.charge = 0.5;
+    g.charge(30);
+    for (const id of [g.loaded!, ...g.carriedPacks]) expect(g.packs.find((p) => p.id === id)!.charge).toBeCloseTo(1, 6);
+  });
+
+  it('useCharge keeps charges at or above carriedCharges', () => {
+    const g = Gear.start();
+    while (g.useCharge()) expect(g.charges).toBeGreaterThanOrEqual(g.carriedCharges);
+    expect(g.charges).toBe(5);
+  });
+
+  describe('strict records', () => {
+    const good = () => JSON.parse(JSON.stringify(Gear.start().toJSON())) as Record<string, any>;
+    const corrupt = (edit: (o: Record<string, any>) => void) => {
+      const o = good();
+      edit(o);
+      expect(() => Gear.fromJSON(o)).toThrow('Gear is corrupt');
+    };
+    it('rejects bad records', () => {
+      expect(() => Gear.fromJSON(null)).toThrow('Gear is corrupt');
+      corrupt((o) => (o.lasers = '1'));
+      corrupt((o) => (o.charges = -1));
+      corrupt((o) => (o.charges = 1.5));
+      corrupt((o) => (o.packs[1].id = o.packs[0].id));
+      corrupt((o) => (o.loaded = 99));
+      corrupt((o) => (o.slots = ['laser', 'laser', null, null]));
+      corrupt((o) => (o.slots = ['laser', 'charge', null]));
+      corrupt((o) => ((o.charges = 0), (o.carriedCharges = 0)));
+      corrupt((o) => (o.carriedCharges = 11));
+      corrupt((o) => (o.carriedPacks = [99]));
+      corrupt((o) => (o.carriedPacks = [o.loaded]));
+      corrupt((o) => (o.carriedPacks = [o.packs[1].id, o.packs[1].id]));
+      corrupt((o) => (o.packs[0].charge = 1.2));
+      corrupt((o) => (o.reserveKWh = -1));
+      corrupt((o) => (o.reserveKWh = T.gear.reserveKWh + 1));
+    });
   });
 });
