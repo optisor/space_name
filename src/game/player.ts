@@ -67,6 +67,18 @@ export class Player {
     return false;
   }
 
+  /** Whether rising from feet height `from` to `to` carries a body sample into rock (ground the body already rests in does not count). */
+  private hitsRoof(s: Solidity, from: number, to: number): boolean {
+    for (const h of BODY) {
+      if (Player.solid(s, this.x, to + h, this.z) && !Player.solid(s, this.x, from + h, this.z)) return true;
+      for (const [c, d] of RING) {
+        const x = this.x + c * O.radius, z = this.z + d * O.radius;
+        if (Player.solid(s, x, to + h, z) && !Player.solid(s, x, from + h, z)) return true;
+      }
+    }
+    return false;
+  }
+
   /** Whether there is ground just under the feet (the centre or the inner ring). */
   private grounded(s: Solidity, x: number, y: number, z: number): boolean {
     const r = O.radius * 0.7, below = y - 0.04;
@@ -203,7 +215,7 @@ export class Player {
       this.y = y;
       return;
     }
-    if (this.blocked(s, this.x, y, this.z)) {
+    if (this.hitsRoof(s, this.y, y)) {
       this.vy = 0;
       return;
     }

@@ -128,6 +128,31 @@ describe('player', () => {
     expect(p.y).toBeCloseTo(-2, 1);
   });
 
+  it('jumps and flies from steep slopes on the giant, at any frame rate', () => {
+    for (const deg of [30, 65]) {
+      for (const dt of [1 / 60, 1 / 240]) {
+        const k = Math.tan((deg * Math.PI) / 180);
+        const slope: Solid = (x, y) => (y < k * x ? 1 : -1);
+        const settle = () => {
+          const p = new Player(5, 5 * k + 0.5, 0);
+          for (let i = 0; i < 0.5 / dt; i++) p.step(dt, idle, env(7), slope);
+          return p;
+        };
+        const rise = (p: Player, seconds: number, jump: (t: number) => boolean) => {
+          const y0 = p.y;
+          let top = y0;
+          for (let t = 0; t < seconds; t += dt) {
+            p.step(dt, { ...idle, jump: jump(t) }, env(7), slope);
+            top = Math.max(top, p.y);
+          }
+          return top - y0;
+        };
+        expect(rise(settle(), 2, (t) => t < 0.05), `jump ${deg} ${dt}`).toBeGreaterThan(0.5);
+        expect(rise(settle(), 3, () => true), `jet ${deg} ${dt}`).toBeGreaterThan(2);
+      }
+    }
+  });
+
   it('treats unknown ground as solid, so it never falls through it', () => {
     const unknown: Solid = (x, y) => (x > 5 ? NaN : y < 0 ? 1 : -1);
     const p = new Player(0, 0, 0);
