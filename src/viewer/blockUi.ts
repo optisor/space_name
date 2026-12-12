@@ -1,6 +1,10 @@
 import { resource, type CommodityId } from '../data/resources';
 import { material } from '../geology/materials';
+import type { BlockGrids } from '../voxel/blocks';
+import type { NaturalField } from '../voxel/blockInfo';
+import type { Vec3 } from '../voxel/solidity';
 import type { Stock } from '../voxel/stock';
+import { placeBlock, type BlockPos, type PlaceResult } from '../voxel/tools';
 
 export interface StockRow {
   text: string;
@@ -28,3 +32,12 @@ export function materialForKey(stock: Stock, n: number): number {
 
 /** Outline colour of the aimed block: red when the tool's tier cannot break it. */
 export const outlineColour = (blocked: boolean): number => (blocked ? 0xff4d4d : 0xffffff);
+
+/** Places one block of `material` from the stock at `at`; the stock gives one up only when the block went in. */
+export function placeFromStock(
+  field: NaturalField, blocks: BlockGrids, at: BlockPos, material: number, eye: Vec3, stock: Stock,
+): PlaceResult {
+  const r = placeBlock(field, blocks, at, material, eye, stock.count(material) > 0);
+  if (r.ok) stock.take(material);
+  return r;
+}

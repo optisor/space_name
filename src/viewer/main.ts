@@ -55,7 +55,12 @@ let worker: Worker | null = null;
 let planetBytes: Uint8Array | null = null;
 let blocks = new BlockGrids();
 let stock = new Stock();
-let stockTimer: ReturnType<typeof setTimeout> | null = null;
+/** A stock write waiting for its timer: the planet, its stock and when it was first queued. */
+let stockPending: { id: string; stock: Stock; since: number; timer: ReturnType<typeof setTimeout> } | null = null;
+/** Stock writes, one after another; a stock load waits for them. */
+let stockWrites: Promise<void> = Promise.resolve();
+/** The planet whose saved stock could not be read: its stock is not saved, so an empty one never overwrites it. */
+let stockUnread: string | null = null;
 const digStore: Promise<DigStore | null> = openIdbKv(undefined, T.voxel.idbOpenTimeoutMs).then((kv) => (kv ? new DigStore(kv) : null));
 /** Counts the planets shown; a saved-digs load is dropped only when another planet has been shown since. */
 let showSeq = 0;
@@ -103,6 +108,7 @@ function tellNoSave(): void {
 async function loadDigs(p: PlanetData, into: BlockGrids, seq: number): Promise<void> {
   const ds = await digStore;
   if (!ds || seq !== showSeq) return;
+  let stockRead = false;
   try {
     // Never read while an earlier write is still landing. A write that failed while we waited puts its grids back;
     // drain waits for those too, on their backoff (a store that keeps failing gives up after its retries).
@@ -111,9 +117,13 @@ async function loadDigs(p: PlanetData, into: BlockGrids, seq: number): Promise<v
     if (seq !== showSeq) return;
     for (const k of r.grids.keys()) into.put(k, r.grids.chunk(k)!);
     map.setEdits(editPoints(into));
+    // A stock write still landing (this planet, shown again) is read back, not an older copy.
+    await flushStock();
     const saved = await ds.loadStock(p.meta.id);
     if (seq !== showSeq) return;
     stock = saved;
+    stockRead = true;
+    if (stockUnread === p.meta.id) stockUnread = null;
     if (r.corrupt.length) console.warn(`Skipped ${r.corrupt.length} damaged saved dig chunks: ${r.corrupt.join(', ')}`);
     if (r.stale)
       digNote(`${r.stale} dug chunks saved under an older version of this planet or of digging are set aside and not shown.`, [
@@ -122,6 +132,10 @@ async function loadDigs(p: PlanetData, into: BlockGrids, seq: number): Promise<v
       ]);
   } catch (err) {
     console.warn(`Could not load saved digs: ${errText(err)}`);
+    if (!stockRead && seq === showSeq) {
+      stockUnread = p.meta.id;
+      digNote('Your saved stock for this planet could not be read, so it is not saved this time (the saved one is kept).', [['OK', () => {}]]);
+    }
   }
 }
 
@@ -130,21 +144,38 @@ function queueSave(keys: string[]): void {
   if (p) saves.queue(p.meta.id, p.meta.generatorVersion, blocks, keys);
 }
 
-/** Saves the stock a moment after it last changed; a store that is missing or failing is told once, as for blocks. */
+/**
+ * Saves the stock a moment after it last changed, and no later than saveMaxWaitMs after the first change, as block
+ * grids are saved; a store that is missing or failing is told once, as for blocks.
+ */
 function queueStockSave(): void {
   const p = planet;
-  if (!p) return;
-  if (stockTimer) clearTimeout(stockTimer);
-  const s = stock, id = p.meta.id;
-  stockTimer = setTimeout(() => {
-    stockTimer = null;
-    void digStore
-      .then((ds) => (ds ? ds.saveStock(id, s) : tellNoSave()))
-      .catch((err) => {
+  if (!p || stockUnread === p.meta.id) return;
+  if (stockPending && stockPending.stock !== stock) void flushStock();
+  const now = Date.now(), since = stockPending?.since ?? now;
+  if (stockPending) clearTimeout(stockPending.timer);
+  const wait = Math.max(0, Math.min(T.voxel.saveDelayMs, since + T.voxel.saveMaxWaitMs - now));
+  stockPending = { id: p.meta.id, stock, since, timer: setTimeout(() => void flushStock(), wait) };
+}
+
+/** Writes the waiting stock now. Resolves when it and every earlier stock write are done. */
+function flushStock(): Promise<void> {
+  const t = stockPending;
+  if (t) {
+    clearTimeout(t.timer);
+    stockPending = null;
+    stockWrites = stockWrites.then(async () => {
+      try {
+        const ds = await digStore;
+        if (ds) await ds.saveStock(t.id, t.stock);
+        else tellNoSave();
+      } catch (err) {
         console.warn(`Could not save the stock: ${errText(err)}`);
         tellNoSave();
-      });
-  }, T.voxel.saveDelayMs);
+      }
+    });
+  }
+  return stockWrites;
 }
 
 /** The stock panel in the 3D view, and the 3D bar's choice of material to place. */
@@ -155,10 +186,14 @@ function renderStock(s: Stock): void {
   const el = $('stock-panel');
   el.hidden = rows.length === 0;
   el.innerHTML = `<b>Stock</b><br>${rows.map((r) => `<span class="v-dot" style="background:${hex(r.colour)}"></span>${r.key ? `<b>${r.key}</b> ` : ''}${esc(r.text)}`).join('<br>')}`;
-  const sel = $<HTMLSelectElement>('place-material');
-  const keep = sel.value;
-  sel.innerHTML = `<option value="0">None</option>${s.materials().map((m) => `<option value="${m}">${esc(material(m).name)}</option>`).join('')}`;
-  sel.value = s.count(Number(keep)) > 0 ? keep : '0';
+  // The Place menu is rebuilt only when the materials in stock change, so a pickup does not close it while open.
+  const sel = $<HTMLSelectElement>('place-material'), list = s.materials().join(',');
+  if (sel.dataset.materials !== list) {
+    sel.dataset.materials = list;
+    const keep = sel.value;
+    sel.innerHTML = `<option value="0">None</option>${s.materials().map((m) => `<option value="${m}">${esc(material(m).name)}</option>`).join('')}`;
+    sel.value = s.count(Number(keep)) > 0 ? keep : '0';
+  }
   if (sel.value === '0') view3d.selectMaterial(0);
 }
 
@@ -290,6 +325,7 @@ async function openBlob(id: string): Promise<void> {
 /** Shows a planet and unpacks its underground. Resolves true when it finished, false when a newer open took over. */
 async function show(p: PlanetData, id: string | null, bytes: Uint8Array, token: number): Promise<boolean> {
   void saves.flush();
+  void flushStock();
   const seq = ++showSeq;
   $('dig-note').hidden = true;
   planet = p;
@@ -686,9 +722,14 @@ window.addEventListener('drop', (e) => {
   if (f) void openFile(f);
 });
 
-window.addEventListener('pagehide', () => void saves.flush());
+window.addEventListener('pagehide', () => {
+  void saves.flush();
+  void flushStock();
+});
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') void saves.flush();
+  if (document.visibilityState !== 'hidden') return;
+  void saves.flush();
+  void flushStock();
 });
 
 renderInspector();

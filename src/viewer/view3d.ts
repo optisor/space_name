@@ -14,7 +14,7 @@ import {
   type HoleUniforms, type WorldUniforms,
 } from '../render/terrainMaterial';
 import { aimBlock, type AimHit } from '../voxel/aim';
-import { blockInfo } from '../voxel/blockInfo';
+import { blockInfo, type BlockInfo } from '../voxel/blockInfo';
 import { columnKey, type BlockGrids } from '../voxel/blocks';
 import { BreakProgress, PatternTimer, breakTime, type BreakTarget } from '../voxel/breaking';
 import { voxelWorld, type BuiltMesh } from '../voxel/builder';
@@ -24,10 +24,10 @@ import { Drops } from '../voxel/drops';
 import { CHUNK as VOXEL_CHUNK, SolidityField, raycastSolid } from '../voxel/solidity';
 import type { Stock } from '../voxel/stock';
 import {
-  blockKey, borerLayer, breakBlocks, chargeBlocks, mergeReports, newReport, patternTime, placeBlock, vehicleSlice,
+  blockKey, borerLayer, breakBlocks, chargeBlocks, mergeReports, newReport, patternTime, vehicleSlice,
   type BlockPos, type DigReport, type PlaceResult, type ToolId,
 } from '../voxel/tools';
-import { materialForKey, outlineColour } from './blockUi';
+import { materialForKey, outlineColour, placeFromStock } from './blockUi';
 import { borerStep, type Borer } from './borer';
 import { CarvableLayer, CarveBatch, keepRocks } from './carvable';
 import type { ReportLine } from './digReport';
@@ -118,6 +118,8 @@ export function viewMode(under: boolean, ghost: boolean, solidity: number, roofe
 
 /** Checks for rock over the camera in open space come every T.voxel.roofCheck seconds; one probes up to the old ground. */
 const UP = { x: 0, y: 1, z: 0 };
+/** Scratch for drawing the drops each frame without allocating. */
+const DROP_SCRATCH = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), at: new THREE.Vector3(), sc: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) };
 
 /**
  * Free-flight 3D view of the whole planet. The terrain is split into chunks whose detail follows the camera.
@@ -191,10 +193,14 @@ export class View3D {
   private stock: Stock | null = null;
   private drops: Drops | null = null;
   private dropMesh: THREE.InstancedMesh | null = null;
+  /** The drops revision the instance colours were last written for, and the colour per material or ore slot. */
+  private dropRevision = -1;
+  private dropColours = new Map<number, THREE.Color>();
   private readonly breaking = new BreakProgress();
   private readonly slicer = new PatternTimer();
   /** The block the tool points at, and whether the tool's tier is too low for it. */
   private aimed: AimHit | null = null;
+  private aimedInfo: BlockInfo | null = null;
   private aimBlocked = false;
   private outline: THREE.LineSegments | null = null;
   private faceMark: THREE.Mesh | null = null;
@@ -444,10 +450,18 @@ export class View3D {
     this.stock = null;
     this.drops = null;
     this.dropMesh = null;
+    this.dropRevision = -1;
+    this.dropColours.clear();
+    // The scene sweep below frees meshes only: the outline is a LineSegments and the charge template is never added.
+    this.outline?.geometry.dispose();
+    (this.outline?.material as THREE.Material | undefined)?.dispose();
     this.outline = null;
     this.faceMark = null;
+    this.chargeMark?.geometry.dispose();
+    (this.chargeMark?.material as THREE.Material | undefined)?.dispose();
     this.chargeMark = null;
     this.aimed = null;
+    this.aimedInfo = null;
     this.charges = [];
     this.breaking.reset();
     this.slicer.reset();
@@ -607,6 +621,7 @@ export class View3D {
     // The frame count starts at the first change of a batch.
     if (this.carves.add(changed, remesh)) this.carveFrame = this.frame;
     this.cutRocks(at);
+    this.drops?.groundChanged();
     this.onBlocks(changed);
   }
 
@@ -626,12 +641,12 @@ export class View3D {
 
   /** Places the chosen material in front of the aimed face (right click). Null when nothing is aimed or chosen. */
   placeAimed(): PlaceResult | null {
-    const a = this.aimed ?? this.aimNow(T.blockDig.reach);
+    // Placing reaches as far as the hand, whatever the tool: the charge and the borer aim much farther.
+    const a = this.aimed && this.aimed.dist <= T.blockDig.reach ? this.aimed : this.aimNow(T.blockDig.reach);
     const m = this.placeMaterial, s = this.stock;
     if (!a || !this.field || !this.blocks || !s || !m) return null;
-    const r = placeBlock(this.field, this.blocks, a.place, m, this.camera.position, s.count(m) > 0);
+    const r = placeFromStock(this.field, this.blocks, a.place, m, this.camera.position, s);
     if (r.ok) {
-      s.take(m);
       this.onStock(s);
       this.blocksChanged(r.changed, r.remesh, []);
     }
@@ -749,7 +764,11 @@ export class View3D {
   private updateAim(): void {
     const on = this.tool !== 'fly' && this.active() && !!this.field;
     this.aimed = on ? this.aimNow(this.reach()) : null;
-    const a = this.aimed, o = this.outline, f = this.faceMark;
+    const a = this.aimed, b = a && this.field && this.blocks ? blockInfo(this.field, this.blocks, a.block.x, a.block.y, a.block.z) : null;
+    this.aimedInfo = b;
+    // Red for a block the current tier cannot break, whichever tool aims at it.
+    this.aimBlocked = !!b?.exists && !Number.isFinite(breakTime(b.hardness, this.tier, b.fractured));
+    const o = this.outline, f = this.faceMark;
     if (!o || !f) return;
     o.visible = f.visible = !!a;
     if (!a) return;
@@ -759,16 +778,11 @@ export class View3D {
     f.lookAt(f.position.x + a.normal.x, f.position.y + a.normal.y, f.position.z + a.normal.z);
   }
 
-  /** Hold-to-break with the hand laser: progress, cracks, the red outline on rock too hard for the tier. */
+  /** Hold-to-break with the hand laser: progress and cracks. */
   private stepHand(dt: number): void {
-    const a = this.tool === 'laser' ? this.aimed : null;
-    let target: BreakTarget | null = null;
-    if (a && this.field && this.blocks) {
-      const b = blockInfo(this.field, this.blocks, a.block.x, a.block.y, a.block.z);
-      if (b?.exists) target = { key: blockKey(a.block), seconds: breakTime(b.hardness, this.tier, b.fractured) };
-    }
+    const a = this.tool === 'laser' ? this.aimed : null, b = a ? this.aimedInfo : null;
+    const target: BreakTarget | null = a && b?.exists ? { key: blockKey(a.block), seconds: breakTime(b.hardness, this.tier, b.fractured) } : null;
     const ev = this.breaking.step(target, this.firing && this.active(), dt);
-    this.aimBlocked = ev === 'blocked';
     if (ev === 'done' && a) this.breakBlocks('laser', [a.block]);
     const crack = this.world.uCrack.value;
     if (a && this.breaking.stage > 0) crack.set(a.block.x, a.block.y, a.block.z, this.breaking.stage);
@@ -777,10 +791,11 @@ export class View3D {
 
   /** Burns down the charges' fuses; each blast breaks its sphere of blocks at the tier it was set with. */
   private stepCharges(dt: number): void {
-    for (const c of [...this.charges]) {
+    for (let i = this.charges.length - 1; i >= 0; i--) {
+      const c = this.charges[i];
       c.fuse -= dt;
       if (c.fuse > 0) continue;
-      this.charges.splice(this.charges.indexOf(c), 1);
+      this.charges.splice(i, 1);
       this.scene.remove(c.mark);
       this.breakBlocks('charge', chargeBlocks(c.at, c.size), true, c.tier);
     }
@@ -854,21 +869,37 @@ export class View3D {
     this.drawDrops();
   }
 
-  /** One instance per drop: a small cube in its material's colour, or a smaller lump in its commodity's colour. */
+  /**
+   * One instance per drop: a small cube in its material's colour, or a smaller lump in its commodity's colour. The
+   * drops are capped at the instance count (maxDrops), so every live drop draws. Matrices are written every frame while
+   * any drop lies (they turn); colours only when drops came or went.
+   */
   private drawDrops(): void {
     const d = this.drops, mesh = this.dropMesh, p = this.planet;
     if (!d || !mesh || !p) return;
     const n = Math.min(d.items.length, mesh.instanceMatrix.count);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), at = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
-    const up = new THREE.Vector3(0, 1, 0);
+    if (n === 0 && mesh.count === 0) return;
+    const recolour = d.revision !== this.dropRevision;
+    this.dropRevision = d.revision;
+    const { m, q, at, sc, up } = DROP_SCRATCH;
     for (let i = 0; i < n; i++) {
       const it = d.items[i], s = it.kind === 'ore' ? 0.7 : 1;
       mesh.setMatrixAt(i, m.compose(at.set(it.x, it.y, it.z), q.setFromAxisAngle(up, it.spin), sc.set(s, s, s)));
-      mesh.setColorAt(i, c.set(it.kind === 'ore' ? (this.orePalette[it.slot - 1]?.color ?? 0xffffff) : lookOf(it.material, p.meta.typeId).color));
+      if (recolour) mesh.setColorAt(i, this.dropColour(it.kind === 'ore' ? -it.slot : it.material));
     }
     mesh.count = n;
     mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    if (recolour && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
+  /** A drop's colour, cached: a material's look for a block (key = material), a commodity's colour for ore (key = −slot). */
+  private dropColour(key: number): THREE.Color {
+    let c = this.dropColours.get(key);
+    if (!c) {
+      c = new THREE.Color(key < 0 ? (this.orePalette[-key - 1]?.color ?? 0xffffff) : lookOf(key, this.planet!.meta.typeId).color);
+      this.dropColours.set(key, c);
+    }
+    return c;
   }
 
   /** The aim outline, the entry-face highlight, the charge marker and the drop instances. */
@@ -881,7 +912,7 @@ export class View3D {
     );
     this.chargeMark = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), this.curved(new THREE.MeshBasicMaterial({ color: 0xff5533 }), 'charge-curve'));
     const size = T.blockDig.dropSize;
-    this.dropMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), this.curved(new THREE.MeshLambertMaterial(), 'drop-curve'), 1024);
+    this.dropMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), this.curved(new THREE.MeshLambertMaterial(), 'drop-curve'), T.blockDig.maxDrops);
     this.dropMesh.count = 0;
     this.dropMesh.frustumCulled = false;
     this.outline.visible = this.faceMark.visible = false;
@@ -1114,6 +1145,11 @@ export class View3D {
       this.firing = false;
       this.breaking.reset();
       this.slicer.reset();
+      const p = this.planet;
+      if (this.borer && p) {
+        this.borer = null;
+        this.onDug(this.borerReport ?? newReport('borer', this.tier, p.meta.geology.commodities.length), { text: 'Borer stopped: the view lost focus', warn: true });
+      }
       this.borer = null;
     };
     const menu = (e: MouseEvent) => e.preventDefault();
