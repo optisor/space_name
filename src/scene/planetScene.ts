@@ -407,12 +407,15 @@ export class PlanetScene {
     };
     const underMeshes: THREE.Object3D[] = [terrain(true)];
     if (this.ore) underMeshes.push((this.warmOre = new THREE.InstancedMesh(g, this.ore.material, 1)));
+    // The laser's beam fires above and below ground: its materials compile under both fogs, ahead of the first firing.
+    if (this.beam) underMeshes.push(...this.beam.standIns(g));
     compile(this.underFog, underMeshes);
     // The seam skirt first shows a few seconds in, when the first carvable columns are ready. The skirt and plain with
     // the hole are on screen from the first frame; compiling them here lets them link in parallel with the rest.
     // The hole shadow depth is used by every height tile, so the first frame's shadow pass compiles it.
     const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat)];
     if (this.plain?.visible) surface.push(new THREE.Mesh(g, this.plain.material as THREE.Material));
+    if (this.beam) surface.push(...this.beam.standIns(g));
     compile(this.rigFog, surface);
     this.scene.fog = fog;
   }

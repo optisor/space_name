@@ -198,6 +198,12 @@ export class LaserBeam {
     this.group.visible = true;
   }
 
+  /** Stand-ins on `g` wearing the beam's materials, for compiling their programs ahead of the first firing. */
+  standIns(g: THREE.BufferGeometry): THREE.Object3D[] {
+    const mat = (o: THREE.Mesh | THREE.Points) => o.material as THREE.Material;
+    return [new THREE.Mesh(g, mat(this.core)), new THREE.Mesh(g, mat(this.halo)), new THREE.Mesh(g, mat(this.spot)), new THREE.Points(g, mat(this.sparks))];
+  }
+
   /** Hides the beam at once; the light stays in the scene, dark. */
   hide(): void {
     if (!this.on) return;
