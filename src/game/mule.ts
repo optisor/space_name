@@ -104,6 +104,14 @@ export class Mule {
   private escapeX = 0;
   private escapeZ = 0;
   private escapeLeft = 0;
+  /**
+   * Looking for a spot to escape to, muleEscapeBudget spots a frame, from where the search began (it holds still and
+   * holds its height meanwhile): the ring (counted from 1) and the spot on it to try next, and spots tried so far.
+   */
+  private searching = false;
+  private searchRing = 1;
+  private searchSpot = 0;
+  private searched = 0;
   /** The escape failed: the next settle lets it fall. */
   private giveUp = false;
   /** The ground under the centre where it last settled (y is the footprint's highest point); NaN before it has. */
@@ -171,8 +179,10 @@ export class Mule {
    */
   private passable(s: Solidity, x: number, z: number, heading: number, move: number): boolean {
     const need = this.escaping ? -Infinity : this.base - G.muleStep - EPS;
-    const r = this.rest(s, x, z, heading, this.y, G.muleDown, need);
+    let r = this.rest(s, x, z, heading, this.y, G.muleDown, need);
     if (this.centreLow) this.dropSeen = true;
+    // Escaping, it holds on at its height even where there is no ground under the footprint in reach.
+    if (this.escaping && r === -Infinity) r = this.y;
     if (r === Infinity || r === -Infinity || r - this.y > G.muleStep + EPS) return false;
     this.grade = 0;
     {
@@ -274,7 +284,13 @@ export class Mule {
     const before = Math.hypot(target.x - this.x, target.z - this.z);
     const following = this.mode === 'follow';
     let moved = false;
-    if (this.escaping) {
+    if (this.searching) {
+      this.waiting = false;
+      this.searchSome(s);
+    }
+    if (this.searching) {
+      // Still looking: holds still.
+    } else if (this.escaping) {
       this.waiting = false;
       moved = this.drive(s, dt, this.escapeX, this.escapeZ, 0, false) === MOVED;
       this.escapeLeft -= dt;
@@ -295,7 +311,7 @@ export class Mule {
 
     // Stuck: no progress toward the target (its own movement aside) for muleStuck seconds while following and far, and
     // neither waiting at an edge nor escaping.
-    if (following && after > G.muleFollow + 1 && !this.waiting && !this.escaping) {
+    if (following && after > G.muleFollow + 1 && !this.waiting && !this.escaping && !this.searching) {
       this.gain = Math.max(0, this.gain + before - after);
       if (this.gain >= G.muleGain) this.progress();
       else {
@@ -318,30 +334,38 @@ export class Mule {
   }
 
   /**
-   * The nearest spot within muleEscape, in rings outward, where the footprint (facing as it is) is passable from here and
-   * rests within muleStep of its height; at most muleEscapeSamples spots. Sets the escape and returns true when found.
+   * Goes on looking for the nearest spot within muleEscape, in rings outward, where the footprint (facing as it is) is
+   * passable from here and rests within muleStep of its height: up to muleEscapeBudget spots this frame, at most
+   * muleEscapeSamples in all. Found, it starts escaping there; none, it gives up so the next settle lets it fall.
    */
-  private findEscape(s: Solidity): boolean {
-    let n = 0;
-    for (let r = G.muleEscapeRing; r <= G.muleEscape + 1e-9; r += G.muleEscapeRing) {
+  private searchSome(s: Solidity): void {
+    let budget = G.muleEscapeBudget;
+    for (; this.searchRing * G.muleEscapeRing <= G.muleEscape + 1e-9; this.searchRing++, this.searchSpot = 0) {
+      const r = this.searchRing * G.muleEscapeRing;
       const count = Math.max(8, Math.ceil((2 * Math.PI * r) / G.muleEscapeArc));
-      for (let k = 0; k < count; k++) {
-        if (n++ >= G.muleEscapeSamples) return false;
+      for (; this.searchSpot < count; this.searchSpot++) {
+        if (budget-- <= 0) return;
+        if (this.searched++ >= G.muleEscapeSamples) break;
         // Starting ahead, then alternately either side.
+        const k = this.searchSpot;
         const a = this.heading + (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2) * ((2 * Math.PI) / count);
         const x = this.x - Math.sin(a) * r, z = this.z - Math.cos(a) * r;
         if (this.passable(s, x, z, this.heading, this.heading)) {
+          this.searching = false;
           this.escaping = true;
           this.escapeX = x;
           this.escapeZ = z;
           this.escapeLeft = G.muleStuck;
           this.steer = NaN;
           this.retry = 0;
-          return true;
+          return;
         }
       }
+      if (this.searched > G.muleEscapeSamples) break;
     }
-    return false;
+    this.searching = false;
+    this.giveUp = true;
+    this.dirty = true;
   }
 
   /** Ground-bound: rest on the surface, follow it down a step, move up out of rock, or fall. */
@@ -373,7 +397,7 @@ export class Mule {
       return;
     }
     this.buried = false;
-    if (this.escaping) {
+    if (this.escaping || this.searching) {
       // Holding on over the hole: it may climb, never sink.
       if (g !== -Infinity && g > this.y) this.y = g;
       this.dirty = false;
@@ -381,7 +405,11 @@ export class Mule {
     }
     // The ground under its middle was dug away: drive off to firm ground nearby rather than drop in.
     const c = this.h[CENTRE];
-    if (this.dirty && this.onGround && !this.giveUp && !(c >= this.base - G.muleStep - EPS) && this.findEscape(s)) {
+    if (this.dirty && this.onGround && !this.giveUp && !(c >= this.base - G.muleStep - EPS)) {
+      this.searching = true;
+      this.searchRing = 1;
+      this.searchSpot = 0;
+      this.searched = 0;
       this.dirty = false;
       return;
     }

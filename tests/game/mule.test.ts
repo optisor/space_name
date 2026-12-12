@@ -185,6 +185,46 @@ describe('mule', () => {
     }
   });
 
+  it('spreads the escape search over frames and still finds the same spot', () => {
+    // A 7 m square hole 4 m deep under it: the spots nearest first are all over the hole.
+    const escape = (budget: number) => {
+      const was = G.muleEscapeBudget;
+      (G as { muleEscapeBudget: number }).muleEscapeBudget = budget;
+      try {
+        let dug = false, calls = 0;
+        const s: Solid = (x, y, z) => {
+          calls++;
+          if (dug && Math.abs(x) < 3.5 && Math.abs(z) < 3.5 && y >= -4 && y < 0) return -1;
+          return y < 0 ? 1 : -1;
+        };
+        const m = new Mule(0, 0, 0);
+        m.heading = -Math.PI / 2;
+        m.toggle();
+        const here = { x: 0, y: 0, z: 0 };
+        run(m, s, 0.5, here);
+        dug = true;
+        m.groundChanged();
+        let most = 0, still = 0, lowest = m.y;
+        run(m, s, 8, here, (n) => {
+          most = Math.max(most, calls);
+          if (n.x === 0 && n.z === 0) still++;
+          lowest = Math.min(lowest, n.y);
+          calls = 0;
+        });
+        return { most, still, lowest, x: m.x, y: m.y, z: m.z };
+      } finally {
+        (G as { muleEscapeBudget: number }).muleEscapeBudget = was;
+      }
+    };
+    const all = escape(10000), spread = escape(G.muleEscapeBudget);
+    expect(spread.most).toBeLessThan(5000);
+    expect(all.most).toBeGreaterThan(spread.most * 1.5);
+    expect(spread.still).toBeGreaterThan(1);
+    expect(spread.lowest).toBeGreaterThan(-0.01);
+    expect([spread.x, spread.y, spread.z]).toEqual([all.x, all.y, all.z]);
+    expect(Math.hypot(spread.x, spread.z)).toBeGreaterThan(3);
+  });
+
   it('falls when the ground is dug away all round it', () => {
     let dug = false;
     const s: Solid = (x, y, z) => (y < (dug && Math.abs(x) < 8 && Math.abs(z) < 8 ? -3 : 0) ? 1 : -1);
