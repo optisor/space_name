@@ -19,6 +19,10 @@ describe('breaking', () => {
     expect(new BreakProgress().step({ key: 'a', seconds: Infinity }, true, 1)).toBe('blocked');
   });
 
+  it('reports a too-hard block as blocked even when not held', () => {
+    expect(new BreakProgress().step({ key: 'a', seconds: Infinity }, false, 0.1)).toBe('blocked');
+  });
+
   it('shows five crack stages over the break', () => {
     expect(crackStage(0, 1)).toBe(0);
     expect(crackStage(0.01, 1)).toBe(1);

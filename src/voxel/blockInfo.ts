@@ -35,6 +35,7 @@ export const NEIGHBOURS: readonly (readonly [number, number, number])[] = (() =>
 const FLUIDS = new Set([GAS, WATER, BRINE]);
 /** Index of offset (dx, dy, dz) in a 3 × 3 × 3 block of samples, x fastest. */
 const at = (dx: number, dy: number, dz: number) => (dz + 1) * 9 + (dy + 1) * 3 + (dx + 1);
+const sol = new Float64Array(27);
 const ring: NaturalSample[] = Array.from({ length: 27 }, newSample);
 
 /**
@@ -72,7 +73,6 @@ const NONE: BlockInfo = { exists: false, placed: false, material: 0, ore: 0, sha
 
 /** The natural block at (ix, iy, iz), whatever its state; null when its tiles are not loaded. */
 export function naturalBlock(field: NaturalField, ix: number, iy: number, iz: number): BlockInfo | null {
-  const sol = new Array<number>(27);
   for (let dz = -1; dz <= 1; dz++)
     for (let dy = -1; dy <= 1; dy++)
       for (let dx = -1; dx <= 1; dx++) {

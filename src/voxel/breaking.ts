@@ -25,7 +25,7 @@ export interface BreakTarget {
   seconds: number;
 }
 
-/** idle: nothing aimed or not held; blocked: too hard for the tier; breaking: in progress; done: it broke this step. */
+/** idle: nothing aimed, or not held on a breakable block; blocked: a too-hard block is aimed (held or not); breaking: in progress; done: it broke this step. */
 export type BreakEvent = 'idle' | 'blocked' | 'breaking' | 'done';
 
 /**

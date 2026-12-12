@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FLAG_FRACTURED, GAS, GRANITE, MATERIALS, REGOLITH, SANDSTONE, VOID, oreGrade, oreSlot } from '../../src/geology/materials';
+import { GAS, GRANITE, MATERIALS, REGOLITH, SANDSTONE, oreGrade, oreSlot } from '../../src/geology/materials';
 import { BROKEN, BlockGrids, placedState } from '../../src/voxel/blocks';
-import { NEIGHBOURS, blockInfo, cubeHasGround, naturalBlock } from '../../src/voxel/blockInfo';
+import { NEIGHBOURS, blockInfo, cubeHasGround, namingSample, naturalBlock } from '../../src/voxel/blockInfo';
 import { SolidityField } from '../../src/voxel/solidity';
 import { FakeVolume, SEED, makeHeights } from './fixtures';
 
@@ -48,8 +48,15 @@ describe('block info', () => {
     expect(wall.material).toBe(GRANITE);
     expect(wall.fractured).toBe(true);
     expect(naturalBlock(field, 88, 36, 88)!.exists).toBe(false);
-    expect(VOID).toBeGreaterThan(0);
-    expect(FLAG_FRACTURED).toBe(1);
+  });
+
+  it('names an open-centre block by the first solid neighbour in NEIGHBOURS order', () => {
+    const at = (dx: number, dy: number, dz: number) => (dz + 1) * 9 + (dy + 1) * 3 + (dx + 1);
+    const solid = new Set([at(1, 1, 1), at(0, 1, 0), at(1, 0, 1)]);
+    const k = namingSample((i) => (solid.has(i) ? 1 : -1), (i) => i + 100);
+    expect(k).toBe(at(0, 1, 0));
+    expect(namingSample(() => -1, () => 5)).toBe(-1);
+    expect(namingSample((i) => (i === 13 ? 1 : -1), () => 5)).toBe(13);
   });
 
   it('carries an ore block\'s ore byte and share', () => {
