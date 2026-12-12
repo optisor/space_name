@@ -1,7 +1,5 @@
 # Block Digging Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Replace smooth carving with 1 m block digging: blocks that always exist, hold-to-break timed by hardness, drops that the camera picks up into a saved stock, blocks placed back from the stock, the four tools as block patterns, and a mesh in which nature stays smooth and every change is an exact cube, in the viewer's 3D view now and in the game later.
 
 **Architecture:** One state byte per 1 m block (`blocks.ts`) replaces the dig grid; the solidity field reads it (placed is solid, broken is air, the rest is natural). The mesher keeps surface nets over the natural samples, splits the triangles that reach into changed blocks at every whole-metre plane and drops the pieces inside them, and closes the holes with cut faces (the natural ground's part of each face square, whose rim is the kept pieces' own edges, refined every `faceStep`) and placed-block faces; a ring of triangles one sample past each chunk lets faces on the chunk's edge see every piece that borders them. Pure modules (`blockInfo`, `breaking`, `tools`, `aim`, `drops`, `stock`) hold the rules; the viewer wires them to the mouse, keys and panels; the terrain shader loses the fresh-cut tint and tool marks and gains block-edge darkening and a crack overlay.
