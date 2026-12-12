@@ -8,7 +8,7 @@ The design is in [docs/design/space-mining-game.md](docs/design/space-mining-gam
 ```bash
 npm install
 npm run dev      # dev server at http://localhost:5173
-npm test         # unit tests
+npm test         # unit tests, then the timing budgets (npm run test:perf)
 npm run build    # type-check and production build
 ```
 
@@ -72,28 +72,39 @@ During development, blobs are written to `./planets/`, which is git-ignored. Lat
 
 ### Digging
 
-The ground can be carved anywhere, down to the bottom of the 500 m underground. Near the camera (about 100 m) the
-ground is drawn from 32 m carvable chunks sampled every metre; beyond that the height-grid tiles draw it as before,
-and the two meet without a visible seam. The solidity of any 1 m sample comes from the surface grid, the 4 m cells of
-the planet file and deterministic fine detail that rounds and roughens cave walls and spreads ore through its cells;
-fine detail never moves material from one cell to another. The same answer drives collisions and the mesh.
+The ground is made of 1 m blocks that always exist, down to the bottom of the 500 m underground. Untouched ground,
+caves and lava tubes keep their smooth natural shape; what the player changes is an exact cube. Near the camera
+(about 100 m) the ground is drawn from 32 m chunks; beyond that the height-grid tiles draw it as before, and the two
+meet without a visible seam. Each block holds one state byte (untouched, broken, or a placed material); only changed
+blocks are stored, and the planet file is never changed.
 
-Four tools, each with a hardness tier from 1 to 5 (a tool only cuts rock at or below its tier):
+A block exists where any natural ground is inside its cube; its material, ore, hazard and fractured flag are those of
+the natural ground there. Breaking is hold-to-break: 0.3 s for regolith, sand, salt and ice up to 4 s for
+iron-nickel, faster for each tool tier above the block's hardness and on fractured rock; a tool below the hardness
+cannot break it. Cracks show the progress, which resets when you let go or look away. Four tools, each with a tier
+from 1 to 5:
 
-- **Hand laser**: a 1.3 m bite up to 7 m away; hold to keep cutting.
-- **Charge**: blows out a rough sphere 4 to 8 m across.
-- **Shaft borer**: bores a 3 m shaft straight down until it meets rock it cannot cut.
-- **Mining vehicle**: cuts a 4 m tunnel along its path (hold F in the viewer).
+- **Hand laser**: the outlined block, up to 7 m away; hold to break.
+- **Charge**: after a 2 s fuse, every block in a sphere 2 to 4 blocks across; half of its drops are lost.
+- **Shaft borer**: a 3 x 3 column downward, one layer at a time, until the floor or rock it cannot cut; it stops if
+  the view loses focus.
+- **Mining vehicle**: a 4 x 4 tunnel ahead, one slice at a time, slower in hard rock (hold F in the viewer).
 
-Each cut reports the volume of every material removed, the ore removed per commodity (from grade and the fine-detail
-share of each voxel) and whether it broke into gas, water or brine or dug in fractured rock. Cut rock shows its true,
-brighter colour with faint tool marks; natural caves and lava tubes are open and can be flown into; ore glints on
-exposed rock. Meshing runs in a background worker (falling back to the main thread if the worker fails).
+A broken block drops a small block of its material, and an ore lump carrying its ore tonnes; drops fall, rest and
+fly to the camera within 2 m, into the stock (blocks per material, ore per commodity). At most 1024 drops stay alive
+at once; the oldest vanish first. Blocks from the stock can be placed back into any air cube within the hand's 7 m
+reach, whichever tool is selected. Each break reports the blocks per material, the ore per commodity and whether it
+broke into gas, water or brine or dug in fractured rock. The aim outline turns red for any tool when the block is too
+hard for it. Cut faces and placed blocks show their material's rock look with a thin dark line along each block edge,
+and ore glints on exposed rock. Meshing runs in a background worker (falling back to the main thread if the worker
+fails).
 
-Digs are saved per planet in the browser (IndexedDB), keyed by planet id, generator version and chunk; the planet
-file is never changed. Digs saved under an older generator version are set aside and the viewer offers to clear them.
-In the viewer, open a planet in 3D, pick a tool in the 3D bar and click to dig; the map's Player edits layer shows
-where the ground has been dug.
+Blocks and the stock are saved per planet in the browser (IndexedDB), keyed by planet id, generator version and
+chunk. If the saved stock cannot be read, the viewer says so and does not save the stock for that planet that time.
+Digs saved by an older generator version or by the earlier smooth carving are set aside, and the viewer offers to
+clear them. In the viewer, open a planet in 3D and pick a tool in the 3D bar: hold the mouse to break the outlined
+block, click to set a charge or start the borer, hold F to drive the vehicle, right-click to place the block chosen
+with keys 1 to 9 or the Place menu. The map's Player edits layer shows where the ground has been changed.
 
 ## Planet viewer
 
