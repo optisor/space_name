@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import {
+  equipScreen, holdScreen, lifeScreen, MAX_SCREEN_LINES, planetScreen, powerScreen, type ScreenState,
+} from '../../src/game/screens';
+
+const sample = (): ScreenState => ({
+  hold: { stacks: [
+    { name: 'Granite block', count: 3, kg: 2700 },
+    { name: 'Copper ore', count: 5, kg: 400 },
+    { name: 'Iron ore', count: 2, kg: 9000 },
+  ], limitKg: 40000 },
+  mule: { near: true, kg: 2700, limitKg: 10000, dist: 6, bearing: 0 },
+  shipAir: { share: 0.5, refills: 10 },
+  suitTank: 0.63,
+  crew: { aboard: 1, left: 2 },
+  power: { reserveKWh: 30, maxKWh: 60, solarKW: 1.5 },
+  packs: [{ charge: 0.4, where: 'charging' }, { charge: 1, where: 'carried' }],
+  laserCharge: 0.8,
+  slots: ['Laser', 'Charge', null, null],
+  spares: { packs: 1, charges: 3 },
+  suit: { loadKg: 41, limitKg: 667 },
+  planet: { name: 'Kepler', type: 'Rocky', gravity: 9.8 },
+  pad: { index: 2, difficulty: 'Medium' },
+  lander: { dist: 15340, bearing: Math.PI },
+  bodies: [{ dist: 120, bearing: Math.PI / 2 }],
+  surfaceSeconds: 754,
+});
+
+const texts = (l: { text: string }[]) => l.map((x) => x.text);
+
+describe('screens', () => {
+  it('hold: title, total with bar, stacks largest first', () => {
+    const l = holdScreen(sample());
+    expect(l[0].text).toBe('HOLD');
+    expect(l[1].text).toBe('12.1 t / 40 t · 30%');
+    expect(l[1].bar).toBeCloseTo(12100 / 40000);
+    expect(texts(l).slice(2, 5)).toEqual(['Iron ore × 2 · 9 t', 'Granite block × 3 · 2.7 t', 'Copper ore × 5 · 400 kg']);
+    expect(l.length).toBeLessThanOrEqual(MAX_SCREEN_LINES + 1);
+  });
+
+  it('hold: mule near and far', () => {
+    expect(texts(holdScreen(sample()))).toContain('Mule 2.7 t / 10 t · 6 m');
+    const s = sample();
+    s.mule.near = false;
+    s.mule.dist = 1200;
+    expect(texts(holdScreen(s)).join('\n')).toContain('Mule far · 1.2 km');
+  });
+
+  it('hold: empty, and "and N more" past the limit', () => {
+    const s = sample();
+    s.hold.stacks = [];
+    expect(texts(holdScreen(s))).toContain('Empty');
+    s.hold.stacks = Array.from({ length: 14 }, (_, i) => ({ name: `Ore ${i}`, count: 1, kg: 100 + i }));
+    const l = holdScreen(s);
+    expect(l.length).toBeLessThanOrEqual(MAX_SCREEN_LINES + 1);
+    expect(l.some((x) => /^and \d+ more$/.test(x.text))).toBe(true);
+    expect(l.some((x) => x.text.startsWith('Ore 13'))).toBe(true);
+  });
+
+  it('life: oxygen, tank, crew', () => {
+    const l = lifeScreen(sample());
+    expect(l[0].text).toBe('LIFE SUPPORT');
+    expect(texts(l)).toContain('Ship O₂ 50% · 10 refills');
+    expect(l.find((x) => x.text.startsWith('Ship O₂'))?.bar).toBe(0.5);
+    expect(texts(l)).toContain('Suit tank 63%');
+    expect(texts(l)).toContain('Crew aboard 1 · left 2');
+  });
+
+  it('life: empty reserve warns', () => {
+    const s = sample();
+    s.shipAir = { share: 0, refills: 0 };
+    const w = lifeScreen(s).find((x) => x.warn);
+    expect(w?.text).toBe('Ship oxygen exhausted');
+  });
+
+  it('power: reserve, solar, packs, laser; empty warns', () => {
+    const l = powerScreen(sample());
+    expect(l[0].text).toBe('POWER');
+    expect(texts(l)).toContain('Reserve 30 / 60 kWh');
+    expect(texts(l)).toContain('Solar 1.5 kW');
+    expect(texts(l)).toContain('Pack 1 · 40% · charging');
+    expect(texts(l)).toContain('Laser 80%');
+    expect(l.some((x) => x.warn)).toBe(false);
+    const s = sample();
+    s.power.reserveKWh = 0;
+    expect(powerScreen(s).some((x) => x.warn && /empty/i.test(x.text))).toBe(true);
+  });
+
+  it('equip: slots, spares, suit load', () => {
+    const t = texts(equipScreen(sample()));
+    expect(t[0]).toBe('EQUIPMENT');
+    expect(t).toContain('1 Laser');
+    expect(t).toContain('3 empty');
+    expect(t).toContain('Spares: 1 packs, 3 charges');
+    expect(t).toContain('Load 41 / 667 kg');
+  });
+
+  it('planet: name, gravity, pad, bearings, time', () => {
+    const t = texts(planetScreen(sample()));
+    expect(t[0]).toBe('PLANET');
+    expect(t).toContain('Kepler · Rocky');
+    expect(t).toContain('Gravity 9.8 m/s²');
+    expect(t).toContain('Pad 2 · Medium');
+    expect(t).toContain('Lander 15.3 km behind');
+    expect(t).toContain('Mule 6 m ahead');
+    expect(t).toContain('Body 1 120 m right');
+    expect(t).toContain('On surface 12:34');
+  });
+
+  it('every screen fits', () => {
+    for (const f of [holdScreen, lifeScreen, powerScreen, equipScreen, planetScreen]) {
+      expect(f(sample()).length).toBeLessThanOrEqual(MAX_SCREEN_LINES + 1);
+    }
+  });
+});
