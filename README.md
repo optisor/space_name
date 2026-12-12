@@ -115,6 +115,39 @@ clear them. In the viewer, open a planet in 3D and pick a tool in the 3D bar: ho
 block, click to set a charge or start the borer, hold F to drive the vehicle, right-click to place the block chosen
 with keys 1 to 9 or the Place menu. The map's Player edits layer shows where the ground has been changed.
 
+## Playing on foot
+
+Run `npm run dev` and open http://localhost:5173/. Pick a planet, then a landing pad: you stand beside the landed
+lander (flight comes later). The design is in [docs/design/on-foot.md](docs/design/on-foot.md).
+
+| Key | Action |
+|---|---|
+| Click the view | Lock the mouse to look around (Esc frees it; dragging looks if the lock is refused) |
+| W A S D or arrows | Walk; Shift runs |
+| Space | Jump; hold it in the air to fire the jetpack (3 s, recharges on the ground) |
+| 1, 2 | Hand laser, charges (thrown up to 15 m) |
+| Left mouse | Use the tool |
+| Right mouse | Place a block from the backpack; 3 to 9 or the wheel choose which |
+| E | Board the lander or step out; take the backpack from a body |
+| V | First person or over the shoulder |
+| Tab | Backpack panel: click a slot to keep it when unloading |
+| ` | Debug panel: tool tier and charge size |
+
+- **Gravity is the planet's own.** The same push off the ground jumps about 7.5 m on the asteroid and 0.65 m on the
+  heavy giant, where a 1 m block needs the jetpack or a placed step.
+- **Backpack and hold.** The backpack has 8 slots of 50; a slot holds one material. Boarding the lander unloads every
+  slot not marked keep into its 40-slot hold and refills the suit.
+- **Oxygen and crew.** The tank lasts 10 minutes outside. At 0% you suffocate over 30 s; reach the lander in time or
+  that crew member is dead for good. The body stays where it fell with its backpack, and the next crew member steps
+  out of the lander. The run starts with 2 crew; when the last one dies, the run is over and a new run clears that
+  planet's saves.
+- **Saving.** Position, view, backpack, hold, oxygen, crew and bodies are saved per planet as `<planet>#player`, next
+  to the block saves, so a reload continues where you were.
+
+The code: `src/scene/` holds the planet scene shared with the viewer (terrain, blocks, tools, drops) and its
+renderer-free digging logic; `src/game/` holds the player, oxygen, crew, lander, saving, input, camera, HUD and the
+session that ties a visit together.
+
 ## Planet viewer
 
 Run `npm run dev` and open http://localhost:5173/viewer.html.
