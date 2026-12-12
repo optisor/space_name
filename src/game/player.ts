@@ -30,8 +30,6 @@ const BODY_LOW = [0.01, ...BODY];
 const RING = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
 /** Longest move per sub-step, m. */
 const SUB = 0.1;
-/** Seconds Space must be held in the air (from the take-off on) before the jetpack fires without a second press. */
-const HOLD = 0.3;
 /** Step-up search increment, m. */
 const LIFT = 0.05;
 
@@ -104,7 +102,7 @@ export class Player {
       this.jetArmed = false;
     } else if (pressed && !this.onGround) this.jetArmed = true;
     this.heldAir = input.jump && !this.onGround ? this.heldAir + dt : 0;
-    if (!this.onGround && input.jump && (this.vy <= 0 || this.heldAir >= HOLD)) this.jetArmed = true;
+    if (!this.onGround && input.jump && (this.vy <= 0 || this.heldAir >= O.jetHold)) this.jetArmed = true;
     this.vy -= env.gravity * dt;
     if (input.jump && !this.onGround && this.jetArmed && !this.jetLocked && this.jet > 0) {
       const burn = Math.min(dt, this.jet);
@@ -126,10 +124,26 @@ export class Player {
     const n = Math.min(50, Math.max(1, Math.ceil(dist / SUB)));
     const h = dt / n;
     for (let i = 0; i < n; i++) {
+      const walking = this.onGround && this.vy <= 0;
       this.moveFlat(s, this.vx * h, this.vz * h);
+      if (walking) this.snapDown(s);
       this.moveUp(s, this.vy * h);
     }
     if (this.onGround && !this.grounded(s, this.x, this.y, this.z)) this.onGround = false;
+  }
+
+  /** Follows the ground down by at most stepDown, so descending slopes do not make a walker airborne. */
+  private snapDown(s: Solidity): void {
+    if (this.grounded(s, this.x, this.y, this.z)) return;
+    for (let k = 1; k * LIFT <= O.stepDown + 1e-9; k++) {
+      const y = this.y - (k * Math.round(LIFT * 100)) / 100;
+      if (this.grounded(s, this.x, y, this.z)) {
+        let top = y;
+        for (let j = 0; j < 3 && this.grounded(s, this.x, top + 0.04, this.z); j++) top += 0.02;
+        this.y = top;
+        return;
+      }
+    }
   }
 
   private moveFlat(s: Solidity, dx: number, dz: number): void {

@@ -56,6 +56,8 @@ export const TUNING = {
     airControl: 0.3,        // share of accel in the air
     jumpSpeed: 3,           // m/s take-off speed on every world
     stepUp: 0.55,           // m, edges climbed without jumping
+    stepDown: 0.55,         // m, drops a walker follows without falling (descending slopes)
+    jetHold: 0.3,           // s Space held in the air before the jetpack fires (a tap is a plain jump)
     jetExtra: 5,            // m/s², jetpack lift above the planet's gravity
     jetSeconds: 3,          // s of thrust when full
     jetRecharge: 4,         // s from empty to full, on the ground

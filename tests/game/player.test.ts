@@ -99,6 +99,35 @@ describe('player', () => {
     expect(Math.abs(p.z)).toBeGreaterThan(1);
   });
 
+  it('stays on the ground walking down a 32 degree slope', () => {
+    const k = Math.tan((32 * Math.PI) / 180);
+    const slope: Solid = (x, y) => (y < (x > 0 ? -k * x : 0) ? 1 : -1);
+    const p = new Player(0, 0, 0);
+    run(p, slope, 0.2, idle);
+    let grounded = true;
+    for (let t = 0; t < 3; t += 1 / 60) {
+      p.step(1 / 60, east, env(1.6), slope);
+      if (t > 1 && !p.onGround) grounded = false;
+    }
+    expect(grounded).toBe(true);
+    expect(p.x).toBeGreaterThan(5);
+    expect(p.y - -k * p.x).toBeLessThan(0.3);
+  });
+
+  it('still falls off a 2 m drop', () => {
+    const drop: Solid = (x, y) => (y < (x > 2 ? -2 : 0) ? 1 : -1);
+    const p = new Player(0, 0, 0);
+    run(p, drop, 0.2, idle);
+    let air = 0;
+    for (let t = 0; t < 4; t += 1 / 60) {
+      p.step(1 / 60, east, env(1.6), drop);
+      if (!p.onGround) air++;
+    }
+    expect(air).toBeGreaterThan(3);
+    expect(p.onGround).toBe(true);
+    expect(p.y).toBeCloseTo(-2, 1);
+  });
+
   it('treats unknown ground as solid, so it never falls through it', () => {
     const unknown: Solid = (x, y) => (x > 5 ? NaN : y < 0 ? 1 : -1);
     const p = new Player(0, 0, 0);
