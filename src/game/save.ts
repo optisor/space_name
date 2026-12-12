@@ -1,4 +1,5 @@
 import { TUNING as T } from '../data/tuning';
+import type { SavedDrop } from '../voxel/drops';
 import { Inventory } from '../voxel/inventory';
 import type { Vec3 } from '../voxel/solidity';
 import { Cargo, type Stack } from './cargo';
@@ -32,6 +33,8 @@ export interface PlayerRecord {
   tool: 'laser' | 'charge';
   tier: number;
   chargeSize: number;
+  /** The drops lying on the planet (they last until taken); missing in records written before drops were kept. */
+  drops?: SavedDrop[];
 }
 
 const CORRUPT = 'Player record is corrupt';
@@ -93,6 +96,18 @@ function convert(o: Record<string, unknown>, landers: readonly Vec3[] | undefine
   };
 }
 
+/** Saved drops, checked, the newest maxDrops kept. */
+function savedDrops(j: unknown): SavedDrop[] {
+  if (!Array.isArray(j)) throw new Error(CORRUPT);
+  const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  const nat = (v: unknown) => Number.isInteger(v) && (v as number) >= 0;
+  return (j as Partial<SavedDrop>[]).slice(-T.blockDig.maxDrops).map((d) => {
+    if (!d || typeof d !== 'object' || (d.kind !== 'block' && d.kind !== 'ore') || !nat(d.material) || !nat(d.slot)
+      || !fin(d.tonnes) || (d.tonnes as number) < 0 || !fin(d.x) || !fin(d.y) || !fin(d.z)) throw new Error(CORRUPT);
+    return { kind: d.kind, material: d.material as number, slot: d.slot as number, tonnes: d.tonnes as number, x: d.x as number, y: d.y as number, z: d.z as number };
+  });
+}
+
 /**
  * Rebuilds a record, checking every field; throws 'Player record is corrupt' on anything wrong. A version 1 record (the
  * slot-inventory original, or the interim cargo one) is converted; `landers` are the planet's landing areas, where its
@@ -124,6 +139,7 @@ export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): Play
       shoulder: bool(o.shoulder), aboard: bool(o.aboard), jet: num(o.jet),
       gear: own.gear, pack: own.pack, hold: own.hold, mule: own.mule, oxygen: Oxygen.fromJSON(o.oxygen), crew: own.crew,
       tool: o.tool, tier: o.tier as number, chargeSize,
+      ...(o.v === 2 && o.drops !== undefined ? { drops: savedDrops(o.drops) } : {}),
     };
   } catch {
     throw new Error(CORRUPT);

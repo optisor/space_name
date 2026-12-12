@@ -143,6 +143,17 @@ describe('gear', () => {
     expect(h.carriedKg()).toBe(g.carriedKg());
   });
 
+  it('round-trips with every charge spent and the charge slot left in place', () => {
+    const g = Gear.start();
+    g.setSpares(1, g.charges);
+    for (let i = 0; i < 10; i++) expect(g.useCharge()).toBe(true);
+    expect(g.useCharge()).toBe(false);
+    expect(g.charges).toBe(0);
+    expect(g.slots).toContain('charge');
+    const h = Gear.fromJSON(JSON.parse(JSON.stringify(g.toJSON())));
+    expect(h.toJSON()).toEqual(g.toJSON());
+  });
+
   it('canSwap and loadedCharge say what a swap would do', () => {
     const g = Gear.start();
     const spare = g.carriedPacks[0];
@@ -197,7 +208,6 @@ describe('gear', () => {
       corrupt((o) => (o.loaded = 99));
       corrupt((o) => (o.slots = ['laser', 'laser', null, null]));
       corrupt((o) => (o.slots = ['laser', 'charge', null]));
-      corrupt((o) => ((o.charges = 0), (o.carriedCharges = 0)));
       corrupt((o) => (o.carriedCharges = 11));
       corrupt((o) => (o.carriedPacks = [99]));
       corrupt((o) => (o.carriedPacks = [o.loaded]));

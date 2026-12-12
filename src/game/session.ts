@@ -159,6 +159,8 @@ export class GameSession {
   /** Seconds since the visit started (wind gusts), and when "Laser battery empty" last showed. */
   private clock = 0;
   private lastEmpty = -Infinity;
+  /** A record failed to build this visit (the note about it has shown). */
+  private recordFailed = false;
   /** The drawn eye's lag behind the real one after a step up or down, m; eases to 0. */
   private stepLag = 0;
   /** A browser check holding the tool down without pointer lock. */
@@ -242,6 +244,7 @@ export class GameSession {
     this.sinceRoof = Infinity;
     this.clock = 0;
     this.lastEmpty = -Infinity;
+    this.recordFailed = false;
     this.stepLag = 0;
     this.debugHeld = false;
     this.firing = false;
@@ -305,9 +308,11 @@ export class GameSession {
     s.setTier(this.tier);
     s.setChargeSize(this.chargeSize);
     s.setChargeReach(O.chargeReach);
-    // Nothing is collected on its own: drops are aimed at and taken with F.
+    // Nothing is collected on its own: drops are aimed at and taken with F, so they last until taken and are saved.
     s.setPickup(null);
     s.setDropAim(G.reach);
+    s.setDropLife(Infinity);
+    if (r && r.pad === this.pad && r.drops) s.restoreDrops(r.drops);
     this.setChest();
 
     const lander = buildLander();
@@ -1098,7 +1103,7 @@ export class GameSession {
     return decodePlayer(encodePlayer({
       v: 2, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, pack: this.pack, hold: this.lander.hold, mule: this.mule, oxygen: this.oxygen, crew: this.crew,
-      tool: this.tool, tier: this.tier, chargeSize: this.chargeSize,
+      tool: this.tool, tier: this.tier, chargeSize: this.chargeSize, drops: this.scene.savedDrops(),
     }));
   }
 
@@ -1110,6 +1115,9 @@ export class GameSession {
       this.saves.savePlayer(p, this.record());
     } catch (err) {
       console.warn(`The player record could not be built: ${err instanceof Error ? err.message : String(err)}`);
+      // Said once per visit, so saving can never stop without a word.
+      if (!this.recordFailed) this.onMessage('Your progress could not be saved: the player record could not be built.', true);
+      this.recordFailed = true;
     }
     this.dirty = false;
     this.sinceSave = 0;

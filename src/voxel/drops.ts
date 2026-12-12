@@ -26,6 +26,19 @@ export interface Drop {
   from: Vec3;
   /** Handed to a taker when its flight began, so it is not returned on arrival. */
   taken?: boolean;
+  /** Restored from a save: it looks at its ground once that is loaded (it may lie in or over it). */
+  unsettled?: boolean;
+}
+
+/** A drop as a save keeps it: what it holds and where it lies. */
+export interface SavedDrop {
+  kind: 'block' | 'ore';
+  material: number;
+  slot: number;
+  tonnes: number;
+  x: number;
+  y: number;
+  z: number;
 }
 
 /** Metres a drop climbs per step out of the ground it lands in. */
@@ -41,17 +54,47 @@ export interface Pickup {
 
 /**
  * The drops lying in the world: they pop out of their block, fall under the planet's gravity, rest on the first solid
- * surface, turn slowly, vanish after dropLife, and fly to the camera over pickupTime once it comes within pickupRadius.
+ * surface, turn slowly, vanish after dropLife (or never, setLife), and fly to the camera over pickupTime once it comes within pickupRadius.
  */
 export class Drops {
   readonly items: Drop[] = [];
   /** Counts the times drops came or went, so a renderer can skip work while the set is the same. */
   revision = 0;
   private next = 1;
+  /** Seconds a drop lies before it vanishes (setLife). */
+  private life: number = T.blockDig.dropLife;
   /** The block grids changed since the last step: resting drops look at their ground again. */
   private groundDirty = false;
 
   constructor(private readonly solidity: (x: number, y: number, z: number) => number, private readonly gravity: number) {}
+
+  /** Seconds a drop lies before it vanishes; Infinity keeps drops until taken (the game, where pickup is by hand). */
+  setLife(seconds: number): void {
+    this.life = seconds;
+  }
+
+  /** The drops lying (not flying), as a save keeps them: the newest maxDrops. */
+  saved(): SavedDrop[] {
+    const out: SavedDrop[] = [];
+    for (const d of this.items) if (d.flight < 0) out.push({ kind: d.kind, material: d.material, slot: d.slot, tonnes: d.tonnes, x: d.x, y: d.y, z: d.z });
+    return out.slice(-T.blockDig.maxDrops);
+  }
+
+  /**
+   * Puts saved drops back, resting where they lay; each settles onto its ground (climbing out of it, or falling) once
+   * that ground is loaded. Past maxDrops the oldest go.
+   */
+  restore(list: readonly SavedDrop[]): void {
+    for (const s of list) {
+      this.items.push({
+        id: this.next++, kind: s.kind, material: s.material, slot: s.slot, tonnes: s.tonnes, x: s.x, y: s.y, z: s.z, vy: 0, age: 0,
+        resting: true, spin: (s.x * 0.7 + s.z * 1.3) % (2 * Math.PI), flight: -1, from: { x: s.x, y: s.y, z: s.z }, unsettled: true,
+      });
+    }
+    const over = this.items.length - T.blockDig.maxDrops;
+    if (over > 0) this.items.splice(0, over);
+    this.revision++;
+  }
 
   /** A block item for every broken block that keeps its drops, and an ore lump for one that held ore. */
   spawn(b: BrokenBlock): void {
@@ -135,7 +178,7 @@ export class Drops {
     for (let i = this.items.length - 1; i >= 0; i--) {
       const d = this.items[i];
       d.age += dt;
-      if (d.age >= b.dropLife) {
+      if (d.age >= this.life) {
         this.items.splice(i, 1);
         continue;
       }
@@ -160,10 +203,17 @@ export class Drops {
         continue;
       }
       if (d.resting) {
+        // A restored drop waits for its ground to load (unknown ground would lift it), then looks at it once.
+        let look = recheck;
+        if (d.unsettled) {
+          if (Number.isNaN(this.solidity(d.x, d.y - half - 0.02, d.z)) || Number.isNaN(this.solidity(d.x, d.y - half, d.z))) continue;
+          d.unsettled = false;
+          look = true;
+        }
         // The ground only changes with the block grids. A block placed onto a resting drop lifts it onto the block (a
         // whole metre and its own half, at most); ground broken away under one lets it fall again.
-        if (recheck && ground(d.x, d.y - half, d.z)) d.y = climb(d.x, d.y, d.z, Math.ceil((1 + half) / CLIMB) + 1);
-        else if (recheck && !ground(d.x, d.y - half - 0.02, d.z)) d.resting = false;
+        if (look && ground(d.x, d.y - half, d.z)) d.y = climb(d.x, d.y, d.z, Math.ceil((1 + half) / CLIMB) + 1);
+        else if (look && !ground(d.x, d.y - half - 0.02, d.z)) d.resting = false;
         if (d.resting) continue;
       }
       // Sub-step the fall so a lag spike or a fast drop cannot skip over a thin floor.

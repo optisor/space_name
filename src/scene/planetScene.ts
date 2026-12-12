@@ -20,7 +20,7 @@ import { voxelWorld, type BuiltMesh } from '../voxel/builder';
 import { ChunkStreamer } from '../voxel/chunks';
 import { VoxelClient } from '../voxel/client';
 import { chargeDamage, crackStage, health, tierDamage, type BlockDamage } from '../voxel/damage';
-import type { Drop, Pickup } from '../voxel/drops';
+import type { Drop, Pickup, SavedDrop } from '../voxel/drops';
 import type { PlaceSource } from '../voxel/inventory';
 import { CHUNK as VOXEL_CHUNK, raycastSolid, type Vec3 } from '../voxel/solidity';
 import {
@@ -799,6 +799,21 @@ export class PlanetScene {
     return got;
   }
 
+  /** Seconds a drop lies before it vanishes, for this visit (the viewer keeps dropLife; the game passes Infinity). */
+  setDropLife(seconds: number): void {
+    this.dig?.drops.setLife(seconds);
+  }
+
+  /** The drops lying now, as the game saves them. */
+  savedDrops(): SavedDrop[] {
+    return this.dig?.drops.saved() ?? [];
+  }
+
+  /** Puts saved drops back (the game, on opening a visit). */
+  restoreDrops(list: readonly SavedDrop[]): void {
+    this.dig?.drops.restore(list);
+  }
+
   /** The point drops fly to (the camera by default; the game passes the player's chest). */
   setPickupPoint(p: Vec3 | null): void {
     this.pickupPoint = p;
@@ -1134,8 +1149,9 @@ export class PlanetScene {
     this.dropMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), this.curved(new THREE.MeshLambertMaterial(), 'drop-curve'), T.blockDig.maxDrops);
     this.dropMesh.count = 0;
     this.dropMesh.frustumCulled = false;
-    const dropBox = new THREE.EdgesGeometry(new THREE.BoxGeometry(size * 1.15, size * 1.15, size * 1.15));
-    this.dropOutline = new THREE.LineSegments(dropBox, this.curved(new THREE.LineBasicMaterial({ color: 0xffe680 }), 'drop-outline-curve'));
+    const DO = T.blockDig.dropOutline, ds = size * DO.scale;
+    const dropBox = new THREE.EdgesGeometry(new THREE.BoxGeometry(ds, ds, ds));
+    this.dropOutline = new THREE.LineSegments(dropBox, this.curved(new THREE.LineBasicMaterial({ color: DO.colour }), 'drop-outline-curve'));
     this.dropOutline.visible = false;
     this.outline.visible = this.faceMark.visible = false;
     this.scene.add(this.dropOutline, this.outline, this.faceMark, this.dropMesh, this.blastShock, this.blastLight, this.beam.group, this.beam.light);

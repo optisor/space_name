@@ -171,7 +171,6 @@ export class Gear {
     if (!Array.isArray(o.slots) || o.slots.length !== T.gear.toolSlots) bad();
     g.slots = (o.slots as unknown[]).map((s) => (s === null || s === 'laser' || s === 'charge' ? s : bad())) as (GearKind | null)[];
     if (g.slots.filter((s) => s === 'laser').length > g.lasers) bad();
-    if (g.slots.includes('charge') && g.charges <= 0) bad();
     if (o.loaded === null) g.loaded = null;
     else g.loaded = ids.has(count(o.loaded)) ? (o.loaded as number) : bad();
     if (!Array.isArray(o.carriedPacks)) bad();

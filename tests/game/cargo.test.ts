@@ -64,15 +64,6 @@ describe('cargo', () => {
     expect(c.empty()).toBe(true);
   });
 
-  it('takeGear returns how many it took', () => {
-    const c = new Cargo(Infinity);
-    for (let i = 0; i < 3; i++) c.add(gear('charge'), 2.5);
-    expect(c.takeGear('charge', 2)).toBe(2);
-    expect(c.takeGear('charge', 5)).toBe(1);
-    expect(c.takeGear('charge')).toBe(0);
-    expect(c.empty()).toBe(true);
-  });
-
   it('round-trips through JSON, including an unlimited limit', () => {
     const c = new Cargo(Infinity);
     c.add(block(1), 10); c.add(ore(2), 1500); c.setKeep(1, true);

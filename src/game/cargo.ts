@@ -1,5 +1,5 @@
 import type { PlaceSource } from '../voxel/inventory';
-import type { GearKind, ItemKind } from './mass';
+import type { ItemKind } from './mass';
 
 /** Items of one kind and their total mass. For ore, `kg` is the sum of the lumps and `count` their number. */
 export interface Stack {
@@ -76,15 +76,6 @@ export class Cargo implements PlaceSource {
     if (i < 0) return false;
     this.removeOne(i);
     return true;
-  }
-
-  /** Takes up to n of a gear kind; returns how many were taken. */
-  takeGear(gear: GearKind, n = 1): number {
-    const i = this.find({ kind: 'gear', gear });
-    if (i < 0) return 0;
-    const k = Math.min(n, this.stacks[i].count);
-    for (let j = 0; j < k; j++) this.removeOne(this.find({ kind: 'gear', gear }));
-    return k;
   }
 
   /** Block materials held, in stack order, each once. */

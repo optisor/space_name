@@ -74,14 +74,11 @@ export const TUNING = {
     fullNoteEvery: 3,       // s, "Laser battery empty: press R" shows at most this often while firing
     hudEvery: 0.1,          // s between HUD updates
     bodyBeacon: 25,         // m, the glowing column over a fallen crew member
-    chest: 1.0,             // m above the feet: where drops fly to and bodies are reached from
+    chest: 1.0,             // m above the feet: where bodies are reached from and a fallen crew member's body lies
     roofRay: { min: 4, above: 2, step: 0.5 }, // m: the roof check looks up at least min, or to above the old ground; probe step
     unstickNear: 3,         // m, block changes this close to the player check it is not shut in rock
     stepEaseMin: 0.1,       // m, a rise of the feet in one frame on the ground above this is a step-up the eye eases over
     breath: { minGain: 0.3, maxGain: 1, slowPeriod: 3, fastPeriod: 1, volume: 0.35, inhale: 0.35, exhale: 0.45 }, // suffocation breathing: loudness and seconds per breath from the start to the end of suffocation; master volume; shares of a breath spent breathing in and out
-    pickupRadius: 1.5,      // m, drops this close to the chest come to the backpack
-    pack: { slots: 8, stack: 50 },
-    hold: { slots: 40, stack: 50 },
     boardDistance: 5,       // m from the lander
     bodyReach: 2,           // m from a body to take its backpack
     spawnDistance: 3,       // m from the lander a crew member steps out
@@ -174,13 +171,14 @@ export const TUNING = {
     borerSize: 3,                           // blocks, side of the borer's square column
     vehicleSize: 4,                         // blocks, width and height of the vehicle's tunnel
     vehicleAhead: 3,                        // slices ahead of the camera the vehicle looks for blocks to break
-    dropLife: 300,                          // s a drop lies before it vanishes
+    dropLife: 300,                          // s a drop lies before it vanishes (the viewer; in the game drops last)
     maxDrops: 1024,                         // drops alive at once; past it the oldest vanish (one instanced mesh draws them all)
     dropSize: 0.25,                         // m, side of a dropped block item
     dropPop: 1.5,                           // m/s, upward speed a drop pops out of its block with
     dropSpin: 0.8,                          // rad/s, how fast a resting drop turns
     pickupRadius: 2,                        // m, drops this close to the camera fly to it
     dropAimRadius: 0.35,                    // m, a drop within this of the line of sight is aimed at
+    dropOutline: { scale: 1.15, colour: 0xffe680 }, // the aimed drop's outline: its size against the drop's, and its colour
     oreDropScale: 0.7,                      // an ore lump's size against a block drop's
     pickupTime: 0.2,                        // s a picked-up drop takes to reach the camera
     faceStep: 0.25,                         // m, longest step of a cut face's rim along the natural surface

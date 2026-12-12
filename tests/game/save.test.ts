@@ -58,6 +58,34 @@ describe('player record', () => {
     expect(back.mule.cargo.kg()).toBe(100);
   });
 
+  it('encodes and decodes a record whose every charge is spent', () => {
+    const r = record();
+    r.gear.setSpares(1, r.gear.charges);
+    while (r.gear.useCharge());
+    expect(r.gear.charges).toBe(0);
+    const back = decodePlayer(encodePlayer(r));
+    expect(back.gear.charges).toBe(0);
+    expect(back.gear.slots).toContain('charge');
+  });
+
+  it('round-trips the lying drops, and reads a version 2 record without them', () => {
+    const r = record();
+    r.drops = [
+      { kind: 'block', material: GRANITE, slot: 0, tonnes: 0, x: 1.5, y: 10.125, z: -3 },
+      { kind: 'ore', material: BASALT, slot: 2, tonnes: 0.4, x: 2, y: 10.1, z: 4 },
+    ];
+    expect(decodePlayer(encodePlayer(r)).drops).toEqual(r.drops);
+    const none = record();
+    expect(json(none).drops).toBeUndefined();
+    expect(decodePlayer(encodePlayer(none)).drops).toBeUndefined();
+    const bad = { ...json(r), drops: [{ kind: 'gem', material: 1, slot: 0, tonnes: 0, x: 0, y: 0, z: 0 }] };
+    expect(() => decodePlayer(bytes(bad))).toThrow('Player record is corrupt');
+    const many = { ...json(r), drops: Array.from({ length: T.blockDig.maxDrops + 5 }, (_, i) => ({ ...r.drops![0], x: i })) };
+    const kept = decodePlayer(bytes(many)).drops!;
+    expect(kept).toHaveLength(T.blockDig.maxDrops);
+    expect(kept[0].x).toBe(5);
+  });
+
   it('throws on a wrong version, a NaN position, a bad tool, a bad tier and a bad charge size', () => {
     const bad = 'Player record is corrupt';
     expect(() => decodePlayer(bytes({ ...json(record()), v: 3 }))).toThrow(bad);

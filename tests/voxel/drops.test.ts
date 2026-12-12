@@ -112,6 +112,48 @@ describe('drops', () => {
     expect(d.items).toHaveLength(0);
   });
 
+  it('lasts with an endless life (the game)', () => {
+    const { solidity } = world(), d = new Drops(solidity, 1.6);
+    d.setLife(Infinity);
+    d.spawn(block());
+    for (let k = 0; k < 10; k++) d.step(T.blockDig.dropLife, far);
+    expect(d.items).toHaveLength(1);
+  });
+
+  it('saves the lying drops and restores them resting where they lay', () => {
+    const { solidity } = world(), d = new Drops(solidity, 1.6);
+    d.spawn(block());
+    d.spawn(block({ x: 25, material: SANDSTONE, ore: packOre(2, 9), tonnes: 0.4 }));
+    run(d, 4);
+    const saved = d.saved();
+    expect(saved).toHaveLength(3);
+    const e = new Drops(solidity, 1.6);
+    e.restore(JSON.parse(JSON.stringify(saved)));
+    run(e, 1);
+    expect(e.saved()).toEqual(saved);
+    expect(e.items.every((i) => i.resting)).toBe(true);
+  });
+
+  it('a restored drop waits for its ground to load, then settles onto it', () => {
+    let loaded = false;
+    const solidity = (_x: number, y: number) => (!loaded ? NaN : y < 10 ? 1 : -1);
+    const d = new Drops(solidity, 1.6), half = T.blockDig.dropSize / 2;
+    // One saved in mid-air, one sunk into the ground.
+    d.restore([
+      { kind: 'block', material: GRANITE, slot: 0, tonnes: 0, x: 1.5, y: 11, z: 1.5 },
+      { kind: 'block', material: GRANITE, slot: 0, tonnes: 0, x: 3.5, y: 9.9, z: 1.5 },
+    ]);
+    run(d, 1);
+    expect(d.items.map((i) => i.y)).toEqual([11, 9.9]); // unknown ground: nothing moves
+    loaded = true;
+    run(d, 4);
+    for (const i of d.items) {
+      expect(i.resting).toBe(true);
+      expect(i.y - half).toBeGreaterThanOrEqual(10);
+      expect(i.y - half).toBeLessThan(10.05);
+    }
+  });
+
   it('flies to a camera within pickupRadius over pickupTime and is collected', () => {
     const { solidity } = world(), d = new Drops(solidity, 1.6);
     d.spawn(block());
