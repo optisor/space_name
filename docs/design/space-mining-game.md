@@ -148,6 +148,8 @@ A planet is a 4 × 4 km surveyed area. Beyond its edge the ground continues as a
 
 ### 5.6 On foot
 
+> **Replaced** by [on-foot.md](on-foot.md): first person with a shoulder view, backpack slots, a 600 s tank, slow suffocation and permanent crew deaths instead of a rescue drone.
+
 - **Step out and board:** E, when landed or within 5 m of the lander. Boarding unloads the backpack into the hold and refills the suit tank.
 - **Movement:** W/A/S/D relative to where you're looking. Shift runs. Space jumps; holding Space in the air uses the jetpack, which recharges on the ground.
 - **Look:** click the view to lock the mouse (Esc frees it). If the browser refuses pointer lock, dragging with the mouse looks around. Touch devices drag to look and use on-screen buttons.
