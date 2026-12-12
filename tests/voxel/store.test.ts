@@ -4,6 +4,7 @@ import { Crew } from '../../src/game/crew';
 import { Gear } from '../../src/game/gear';
 import { Mule } from '../../src/game/mule';
 import { Oxygen } from '../../src/game/oxygen';
+import { ShipAir } from '../../src/game/shipAir';
 import type { PlayerRecord } from '../../src/game/save';
 import { Cargo } from '../../src/game/cargo';
 import { GRANITE } from '../../src/geology/materials';
@@ -120,7 +121,7 @@ describe('dig store', () => {
     return {
       v: 2, pad: 0, x: 1, y: 2, z: 3, yaw: 0.5, pitch: 0, shoulder: false, aboard: true, jet: 0,
       gear: Gear.start(), pack: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), mule: new Mule(0, 0, 0),
-      oxygen: new Oxygen(), crew: new Crew(T.onFoot.crew), tool: 'laser', tier: 1, chargeSize: T.blockDig.chargeMin,
+      oxygen: new Oxygen(), crew: new Crew(T.onFoot.crew), tool: 'laser', tier: 1, chargeSize: T.blockDig.chargeMin, shipAir: ShipAir.full(),
     };
   }
 

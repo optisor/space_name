@@ -8,6 +8,7 @@ import { Gear } from '../../src/game/gear';
 import { Lander } from '../../src/game/lander';
 import { Mule } from '../../src/game/mule';
 import { Oxygen } from '../../src/game/oxygen';
+import { ShipAir } from '../../src/game/shipAir';
 import { decodePlayer, encodePlayer, type PlayerRecord } from '../../src/game/save';
 
 function record(): PlayerRecord {
@@ -27,7 +28,7 @@ function record(): PlayerRecord {
   mule.cargo.add({ kind: 'block', material: 4 }, 100);
   return {
     v: 2, pad: 1, x: 10.5, y: -20, z: 30, yaw: 1.2, pitch: -0.3, shoulder: true, aboard: false, jet: 0.4,
-    gear, pack: new Cargo(Infinity), hold, mule, oxygen, crew, tool: 'charge', tier: 2, chargeSize: 3,
+    gear, pack: new Cargo(Infinity), hold, mule, oxygen, crew, tool: 'charge', tier: 2, chargeSize: 3, shipAir: ShipAir.full(),
   };
 }
 
@@ -84,6 +85,15 @@ describe('player record', () => {
     const kept = decodePlayer(bytes(many)).drops!;
     expect(kept).toHaveLength(T.blockDig.maxDrops);
     expect(kept[0].x).toBe(5);
+  });
+
+  it("round-trips the ship's air, and reads a version 2 record without it as full", () => {
+    const r = record();
+    r.shipAir!.breathe(5000);
+    expect(decodePlayer(encodePlayer(r)).shipAir!.seconds).toBe(r.shipAir!.seconds);
+    const { shipAir: _s, ...without } = json(r);
+    expect(decodePlayer(bytes(without)).shipAir!.seconds).toBe(ShipAir.full().seconds);
+    expect(() => decodePlayer(bytes({ ...json(r), shipAir: { seconds: -1 } }))).toThrow('Player record is corrupt');
   });
 
   it('throws on a wrong version, a NaN position, a bad tool, a bad tier and a bad charge size', () => {

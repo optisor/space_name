@@ -248,6 +248,16 @@ export const TUNING = {
     solarKW: 2,              // reserve refill while landed
     batteryWarn: 0.2,
   },
+  // The ship's cockpit: the view from the pilot's seat, its screens and the oxygen reserve.
+  cockpit: {
+    fade: 0.35,              // s of black when boarding or stepping out
+    yaw: 110, pitchDown: 60, pitchUp: 40, // degrees the head turns from straight ahead
+    focusEase: 0.25,         // s to ease toward a clicked screen
+    screenHz: 4,             // screen redraws per second at most
+    screenPx: [512, 320],    // canvas size of a screen
+    o2Refills: 20,           // ship's oxygen in suit-tank refills when full
+    o2Warn: 0.25,            // share of the reserve that warns
+  },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {
     segments: 48,                // points along the beam, less one

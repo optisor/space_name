@@ -9,6 +9,7 @@ import { Lander } from './lander';
 import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
 import { Oxygen } from './oxygen';
+import { ShipAir } from './shipAir';
 
 /** Everything saved about the on-foot player of one planet. */
 export interface PlayerRecord {
@@ -35,6 +36,8 @@ export interface PlayerRecord {
   chargeSize: number;
   /** The drops lying on the planet (they last until taken); missing in records written before drops were kept. */
   drops?: SavedDrop[];
+  /** The ship's oxygen reserve; a record written without it decodes with a full one. */
+  shipAir?: ShipAir;
 }
 
 const CORRUPT = 'Player record is corrupt';
@@ -43,7 +46,7 @@ const CORRUPT = 'Player record is corrupt';
 export function encodePlayer(r: PlayerRecord): Uint8Array {
   const j = {
     ...r, gear: r.gear.toJSON(), pack: r.pack.toJSON(), hold: r.hold.toJSON(), mule: r.mule.toJSON(), oxygen: r.oxygen.toJSON(),
-    crew: r.crew.toJSON(),
+    crew: r.crew.toJSON(), ...(r.shipAir ? { shipAir: r.shipAir.toJSON() } : {}),
   };
   return new TextEncoder().encode(JSON.stringify(j));
 }
@@ -139,6 +142,7 @@ export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): Play
       shoulder: bool(o.shoulder), aboard: bool(o.aboard), jet: num(o.jet),
       gear: own.gear, pack: own.pack, hold: own.hold, mule: own.mule, oxygen: Oxygen.fromJSON(o.oxygen), crew: own.crew,
       tool: o.tool, tier: o.tier as number, chargeSize,
+      shipAir: o.shipAir === undefined ? ShipAir.full() : ShipAir.fromJSON(o.shipAir),
       ...(o.v === 2 && o.drops !== undefined ? { drops: savedDrops(o.drops) } : {}),
     };
   } catch {

@@ -38,6 +38,17 @@ export class Oxygen {
     this.warned = 0;
   }
 
+  /** Adds up to `seconds` of air (never past full); returns what was added. Any air ends suffocation. */
+  fill(seconds: number): number {
+    const moved = Math.min(Math.max(0, seconds), O.o2Seconds - this.left);
+    if (moved <= 0) return 0;
+    this.left += moved;
+    this.suffocating = 0;
+    const share = this.left / O.o2Seconds;
+    this.warned = O.o2Warn.filter((w) => share <= w).length;
+    return moved;
+  }
+
   /** Share of a full tank, 0 to 1. */
   share(): number {
     return this.left / O.o2Seconds;

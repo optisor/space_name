@@ -29,6 +29,21 @@ describe('oxygen', () => {
     expect(drain(o, 10)).toEqual([]);
   });
 
+  it('fills part of the tank, returns what it took, ends suffocation and re-arms the warnings', () => {
+    const o = new Oxygen();
+    drain(o, O.o2Seconds + 5);
+    expect(o.suffocating).toBeGreaterThan(0);
+    expect(o.fill(O.o2Seconds / 2)).toBe(O.o2Seconds / 2);
+    expect(o.left).toBe(O.o2Seconds / 2);
+    expect(o.suffocating).toBe(0);
+    expect(drain(o, O.o2Seconds * 0.45)).toEqual(['warn20', 'warn10']);
+    o.left = O.o2Seconds - 10;
+    expect(o.fill(50)).toBe(10);
+    expect(o.left).toBe(O.o2Seconds);
+    expect(o.fill(5)).toBe(0);
+    expect(drain(o, O.o2Seconds * 0.85)).toEqual(['warn20']);
+  });
+
   it('warns again after a refill', () => {
     const o = new Oxygen();
     drain(o, O.o2Seconds * 0.85);
