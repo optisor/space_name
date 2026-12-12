@@ -378,18 +378,20 @@ const edgeKey = (a: number, b: number) => (a < b ? a * 1048576 + b : b * 1048576
 const lineKey = (free: number, a: number, b: number, start: number) => intKey(a, b, start, free);
 
 function notePoint(id: number): void {
-  const c = [PX[id], PY[id], PZ[id]];
-  const whole = [Number.isInteger(c[0]), Number.isInteger(c[1]), Number.isInteger(c[2])];
-  if (whole[0] && whole[1] && whole[2]) return;
-  for (let free = 0; free < 3; free++) {
-    const a = (free + 1) % 3, b = (free + 2) % 3;
-    if (whole[a] && whole[b] && !whole[free]) {
-      const key = lineKey(free, c[a], c[b], Math.floor(c[free]));
-      const list = LINES.get(key);
-      if (!list) LINES.set(key, [id]);
-      else if (list.indexOf(id) < 0) list.push(id);
-    }
-  }
+  const x = PX[id], y = PY[id], z = PZ[id];
+  const wx = Number.isInteger(x), wy = Number.isInteger(y), wz = Number.isInteger(z);
+  if (wx && wy && wz) return;
+  // Free axis x: y and z whole; free axis y: z and x whole; free axis z: x and y whole.
+  if (wy && wz && !wx) noteOn(0, y, z, Math.floor(x), id);
+  if (wz && wx && !wy) noteOn(1, z, x, Math.floor(y), id);
+  if (wx && wy && !wz) noteOn(2, x, y, Math.floor(z), id);
+}
+
+function noteOn(free: number, a: number, b: number, start: number, id: number): void {
+  const key = lineKey(free, a, b, start);
+  const list = LINES.get(key);
+  if (!list) LINES.set(key, [id]);
+  else if (list.indexOf(id) < 0) list.push(id);
 }
 
 /** Natural solidity at a world point from the chunk's samples, trilinear as the mesh sees it. */
@@ -413,6 +415,22 @@ function fieldAt(inp: MeshInput, x: number, y: number, z: number): number {
  * Known limits: a point clamped onto the square's edge is not noted in LINES, and an edge lying in two face planes keeps
  * the points of whichever face refined it first; neither opened a crack in the probes (every rim point is shared by id).
  */
+/** Scratch for refine: the point on the edge (RB) and the point moved by s within the face plane (RT). */
+const RB = new Float64Array(3), RT = new Float64Array(3);
+
+function refinePoint(f: FaceEdges, u: number, v: number, wu: number, wv: number, s: number): void {
+  RT[0] = RB[0];
+  RT[1] = RB[1];
+  RT[2] = RB[2];
+  RT[u] = Math.max(f.j, Math.min(f.j + 1, RB[u] + wu * s));
+  RT[v] = Math.max(f.l, Math.min(f.l + 1, RB[v] + wv * s));
+}
+
+function refineValue(inp: MeshInput, f: FaceEdges, u: number, v: number, wu: number, wv: number, s: number): number {
+  refinePoint(f, u, v, wu, wv, s);
+  return fieldAt(inp, RT[0], RT[1], RT[2]);
+}
+
 function refine(inp: MeshInput, f: FaceEdges, a: number, b: number): number[] {
   const key = edgeKey(a, b);
   const known = REFINED.get(key);
@@ -429,22 +447,14 @@ function refine(inp: MeshInput, f: FaceEdges, a: number, b: number): number[] {
     const wu = -dv / dl, wv = du / dl, h = step / 2;
     for (let i = 1; i < n; i++) {
       const t = i / n;
-      const base = [PX[p] + (PX[q] - PX[p]) * t, PY[p] + (PY[q] - PY[p]) * t, PZ[p] + (PZ[q] - PZ[p]) * t];
-      const at = (s: number) => {
-        const pt = [...base];
-        pt[u] = Math.max(f.j, Math.min(f.j + 1, base[u] + wu * s));
-        pt[v] = Math.max(f.l, Math.min(f.l + 1, base[v] + wv * s));
-        return pt;
-      };
-      const val = (s: number) => {
-        const pt = at(s);
-        return fieldAt(inp, pt[0], pt[1], pt[2]);
-      };
-      let lo = -h, hi = h, flo = val(lo);
+      RB[0] = PX[p] + (PX[q] - PX[p]) * t;
+      RB[1] = PY[p] + (PY[q] - PY[p]) * t;
+      RB[2] = PZ[p] + (PZ[q] - PZ[p]) * t;
+      let lo = -h, hi = h, flo = refineValue(inp, f, u, v, wu, wv, lo);
       let s = 0;
-      if (flo > 0 !== val(hi) > 0) {
+      if (flo > 0 !== refineValue(inp, f, u, v, wu, wv, hi) > 0) {
         for (let it = 0; it < 8; it++) {
-          const mid = (lo + hi) / 2, fm = val(mid);
+          const mid = (lo + hi) / 2, fm = refineValue(inp, f, u, v, wu, wv, mid);
           if (fm > 0 === flo > 0) {
             lo = mid;
             flo = fm;
@@ -452,8 +462,8 @@ function refine(inp: MeshInput, f: FaceEdges, a: number, b: number): number[] {
         }
         s = (lo + hi) / 2;
       }
-      const pt = at(s);
-      out.push(addBetween(pt[0], pt[1], pt[2], p, q, t));
+      refinePoint(f, u, v, wu, wv, s);
+      out.push(addBetween(RT[0], RT[1], RT[2], p, q, t));
     }
   }
   REFINED.set(key, out);
@@ -746,20 +756,27 @@ function lattice(ring: number): void {
  */
 function blendLook(from: number[], w: number[]): void {
   const v0 = V_MAT.length;
-  const un = [0, 0, 0, 0], cut = [0, 0, 0, 0], gl = [0, 0, 0, 0];
+  let u0 = 0, u1 = 0, u2 = 0, u3 = 0, c0 = 0, c1 = 0, c2 = 0, c3 = 0, g0 = 0, g1 = 0, g2 = 0, g3 = 0;
   for (let k = 0; k < from.length; k++) {
-    const o = from[k], wk = w[k];
+    const o = from[k], wk = w[k], o4 = o * 4;
     for (let i = V_START[o]; i < V_START[o + 1]; i++) addMat(v0, V_MAT[i], V_WT[i] * wk);
-    for (let c = 0; c < 4; c++) {
-      un[c] += UN[o * 4 + c] * wk;
-      cut[c] += CUT[o * 4 + c] * wk;
-      gl[c] += GL[o * 4 + c] * wk;
-    }
+    u0 += UN[o4] * wk;
+    u1 += UN[o4 + 1] * wk;
+    u2 += UN[o4 + 2] * wk;
+    u3 += UN[o4 + 3] * wk;
+    c0 += CUT[o4] * wk;
+    c1 += CUT[o4 + 1] * wk;
+    c2 += CUT[o4 + 2] * wk;
+    c3 += CUT[o4 + 3] * wk;
+    g0 += GL[o4] * wk;
+    g1 += GL[o4 + 1] * wk;
+    g2 += GL[o4 + 2] * wk;
+    g3 += GL[o4 + 3] * wk;
   }
   closeVertex(v0);
-  UN.push(...un);
-  CUT.push(...cut);
-  GL.push(...gl);
+  UN.push(u0, u1, u2, u3);
+  CUT.push(c0, c1, c2, c3);
+  GL.push(g0, g1, g2, g3);
 }
 
 /**
@@ -830,6 +847,10 @@ function markNear(changed: number[], bx: number, by: number, bz: number): void {
   }
 }
 
+/** Scratch for clipNear: which triangles are split, and the edges of the split ones. */
+let CLIP = new Uint8Array(0);
+const SPLIT_EDGES = new Set<number>();
+
 /**
  * The smooth surface where blocks changed. A triangle whose box reaches into a changed block is split at every
  * whole-metre plane that crosses it, and its pieces inside broken or placed blocks are dropped; kept pieces' edges on
@@ -846,8 +867,10 @@ function clipNear(inp: MeshInput, bx: number, by: number, bz: number): void {
   };
   const tris = TRIS, near = POINT_NEAR, kept: number[][] = [];
   // Pass 1: the triangles to split, and their edges.
-  const clip = new Uint8Array(tris.length / 3);
-  const splitEdges = new Set<number>();
+  if (CLIP.length < tris.length / 3) CLIP = new Uint8Array(tris.length);
+  const clip = CLIP.fill(0, 0, tris.length / 3);
+  const splitEdges = SPLIT_EDGES;
+  splitEdges.clear();
   for (let t = 0; t < tris.length; t += 3) {
     const t0 = tris[t], t1 = tris[t + 1], t2 = tris[t + 2];
     // A triangle that touches a changed block has all three points near one.
@@ -1043,8 +1066,8 @@ export function meshChunk(inp: MeshInput): MeshData | null {
       (slot < 4 ? weights0 : weights1)[v * 4 + (slot % 4)] += V_WT[i];
     }
   return {
-    positions: Float32Array.from(P), normals: Float32Array.from(NR), index: Uint32Array.from(INDEX),
-    weights0, weights1, under: Float32Array.from(UN), cut: Float32Array.from(CUT), glint: Float32Array.from(GL), slots,
+    positions: new Float32Array(P), normals: new Float32Array(NR), index: new Uint32Array(INDEX),
+    weights0, weights1, under: new Float32Array(UN), cut: new Float32Array(CUT), glint: new Float32Array(GL), slots,
   };
 }
 
