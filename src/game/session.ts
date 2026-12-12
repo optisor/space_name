@@ -3,6 +3,7 @@ import type { Action } from '../data/keys';
 import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
+import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
@@ -10,6 +11,9 @@ import type { Vec3 } from '../voxel/solidity';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
 import { Cargo } from './cargo';
+import { Cockpit, clampLook, type ScreenId } from './cockpit';
+import { SCREEN_IDS } from './cockpitLayout';
+import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
 import { Crew } from './crew';
 import { Gear } from './gear';
 import { Input, moveInput } from './input';
@@ -24,6 +28,8 @@ import { formatMass, itemColour, itemName, moveUpTo, pickupMessage, placeFrom, p
 import { NO_LOAD, Player, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import type { GameSaves } from './saving';
+import { equipScreen, holdScreen, lifeScreen, planetScreen, powerScreen, type ScreenLine, type ScreenState } from './screens';
+import { ShipAir } from './shipAir';
 
 /** One stack of a cargo as the HUD lists it. */
 export interface CargoLine {
@@ -95,6 +101,14 @@ const CHEST = O.chest;
 /** A pack at or below this charge is empty (the gear's own tolerance). */
 const EMPTY = 1e-9;
 const SLOT_KEYS: readonly Action[] = ['slot1', 'slot2', 'slot3', 'slot4'];
+const C = T.cockpit;
+/** The cabin's yaw: the lander's hatch faces +z, so the seat looks out of the front window toward −z (camera yaw 0). */
+const CABIN_YAW = 0;
+/** What each cockpit screen shows. */
+const SCREENS: Record<ScreenId, (s: ScreenState) => ScreenLine[]> = {
+  hold: holdScreen, life: lifeScreen, power: powerScreen, equip: equipScreen, planet: planetScreen,
+};
+const GEAR_NAME: Record<GearKind, string> = { laser: 'Laser', pack: 'Battery pack', charge: 'Charges' };
 
 /**
  * One visit on foot (on-foot design, section 4; gear design): the player beside the lander on a pad, walking, digging,
@@ -116,6 +130,8 @@ export class GameSession {
   mule = new Mule(0, 0, 0);
   lander = new Lander({ x: 0, y: 0, z: 0 });
   aboard = false;
+  /** The ship's oxygen reserve (cockpit design, 4). */
+  shipAir = ShipAir.full();
   /** Shoulder camera (V) rather than first person. */
   shoulder = false;
   yaw = 0;
@@ -137,6 +153,8 @@ export class GameSession {
   onDebug: () => void = () => {};
   /** Tab was pressed: the equipment panel aboard, the backpack list outside. */
   onPanel: (which: 'backpack' | 'equipment') => void = () => {};
+  /** The black over the view when boarding or stepping out, 0 to 1. */
+  onFade: (opacity: number) => void = () => {};
 
   private planet: PlanetData | null = null;
   /** Laboured breathing while the tank is empty. */
@@ -185,6 +203,22 @@ export class GameSession {
   /** The laser in the hand in first person, hung on the camera, and its tip (the beam's muzzle there). */
   private laserTool: { tool: THREE.Group; tip: THREE.Object3D } | null = null;
   private bodyMarks: THREE.Group[] = [];
+  /** The outside lander, hidden while aboard (the cabin is drawn in its place). */
+  private landerModel: THREE.Object3D | null = null;
+  /** The cabin, built at the start of each visit so its materials and lamp exist before the first frame. */
+  private cockpit: Cockpit | null = null;
+  /** Boarding or stepping out: the view goes black, then the swap, then it clears. */
+  private readonly fade = new Fade(C.fade);
+  private fadeThen: 'board' | 'leave' = 'board';
+  private fadeShown = 0;
+  /** The seated head's turn from straight ahead (radians), held to the cockpit's limits. */
+  private seatLook = { yaw: 0, pitch: 0 };
+  /** The screen being looked at (or eased back from), whether it is wanted, and the share of the way there. */
+  private focus: ScreenId | null = null;
+  private focusOn = false;
+  private focusK = 0;
+  private sinceScreens = Infinity;
+  private readonly screenCache = new ScreenCache<ScreenId>();
   private unbindPage: (() => void) | null = null;
   // Scratch reused every frame.
   private readonly move: MoveInput = { forward: 0, strafe: 0, run: false, jump: false, yaw: 0 };
@@ -195,6 +229,7 @@ export class GameSession {
   private readonly side: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly cam: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly muzzle = new THREE.Vector3();
+  private readonly ray = new THREE.Vector3();
   private readonly solid: Solidity = (x, y, z) => this.scene.dig?.solidAt(x, y, z) ?? NaN;
   /** The mule's cargo while it is within reach (it gives blocks to place), else null. */
   private readonly muleIfNear = (): Cargo | null => (this.muleNear() ? this.mule.cargo : null);
@@ -268,6 +303,7 @@ export class GameSession {
       this.mule = r.mule;
       this.lander.hold = r.hold;
       this.oxygen = r.oxygen;
+      this.shipAir = r.shipAir ?? ShipAir.full();
       this.crew = r.crew;
       this.tool = r.tool;
       this.tier = r.tier;
@@ -283,6 +319,7 @@ export class GameSession {
       this.gear = Gear.start();
       this.mule = new Mule(s.x + G.muleStart, this.groundAt({ x: s.x + G.muleStart, y: s.y, z: s.z }).y, s.z);
       this.oxygen = new Oxygen();
+      this.shipAir = ShipAir.full();
       this.crew = new Crew(O.crew);
       this.tool = 'laser';
       this.tier = 1;
@@ -318,6 +355,13 @@ export class GameSession {
     const lander = buildLander();
     lander.position.set(area.x, area.y, area.z);
     s.addObject(lander, 'lander');
+    this.landerModel = lander;
+    this.cockpit = new Cockpit((o, key) => s.addObject(o, key), (o) => s.removeObject(o));
+    this.cockpit.place({ x: area.x + C.seat[0], y: area.y + C.seat[1], z: area.z + C.seat[2] }, CABIN_YAW);
+    this.screenCache.clear();
+    this.fade.cancel();
+    this.seatLook = { yaw: 0, pitch: 0 };
+    this.showAboard(this.aboard);
     this.muleModel = buildMule();
     s.addObject(this.muleModel.root, 'mule');
     this.astronaut = buildAstronaut(O.height, O.radius);
@@ -344,6 +388,11 @@ export class GameSession {
     this.input = null;
     this.unbindPage?.();
     this.unbindPage = null;
+    this.fade.cancel();
+    this.setFade();
+    this.cockpit?.dispose();
+    this.cockpit = null;
+    this.landerModel = null;
     this.scene.close();
     this.astronaut = null;
     this.muleModel = null;
@@ -420,6 +469,33 @@ export class GameSession {
     this.pitch = Math.max(-O.pitchMax, Math.min(O.pitchMax, pitch));
   }
 
+  /** Browser checks: turns the seated head (radians from straight ahead), held to the cockpit's limits. */
+  debugLook(yaw: number, pitch: number): void {
+    this.seatLook = clampLook(yaw, pitch);
+  }
+
+  /** Browser checks: looks at a cockpit screen (as a click on it would), or back at the seat view with null. */
+  debugFocus(id: ScreenId | null): void {
+    if (!this.aboard) return;
+    if (id) {
+      this.focus = id;
+      this.focusOn = true;
+    } else this.focusOn = false;
+  }
+
+  /** Browser checks: every cockpit screen's lines, as drawn now. */
+  debugCockpit(): Record<ScreenId, ScreenLine[]> {
+    const st = this.screenState();
+    return Object.fromEntries(SCREEN_IDS.map((id) => [id, SCREENS[id](st)])) as Record<ScreenId, ScreenLine[]>;
+  }
+
+  /** Browser checks: sets the ship's oxygen reserve to a share of full. */
+  debugShipAir(share: number): void {
+    const s = Math.max(0, Math.min(1, Number.isFinite(share) ? share : 0));
+    this.shipAir.seconds = s * C.o2Refills * O.o2Seconds;
+    this.dirty = true;
+  }
+
   /** Browser checks: presses a key's action (board, camera, pickup, mule, swap and so on). */
   debugPress(a: Action): void {
     this.press(a);
@@ -463,6 +539,11 @@ export class GameSession {
   private bindInput(el: HTMLElement): void {
     const input = (this.input = new Input(el));
     input.onLook = (dx, dy) => {
+      if (this.aboard) {
+        // Seated: the head turns within its limits; a focused screen holds the view still.
+        if (!this.focusOn && !this.fade.busy()) this.seatLook = clampLook(this.seatLook.yaw - dx * O.look, this.seatLook.pitch - dy * O.look);
+        return;
+      }
       this.yaw -= dx * O.look;
       this.pitch = Math.max(-O.pitchMax, Math.min(O.pitchMax, this.pitch - dy * O.look));
       this.dirty = true;
@@ -490,22 +571,29 @@ export class GameSession {
     const visibility = () => {
       if (document.visibilityState === 'hidden') flush();
     };
+    // Esc with the mouse captured only frees it: that also returns from a focused screen (the equipment screen keeps its
+    // focus while its panel, which frees the mouse, is open).
+    const lock = () => {
+      if (!document.pointerLockElement && this.focusOn && this.focus !== 'equip') this.focusOn = false;
+    };
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', visibility);
+    document.addEventListener('pointerlockchange', lock);
     this.unbindPage = () => {
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('visibilitychange', visibility);
+      document.removeEventListener('pointerlockchange', lock);
     };
   }
 
   /** Tools may act: the mouse is captured (or a check holds the tool), the crew member is alive and outside. */
   private active(): boolean {
-    return (this.debugHeld || !!this.input?.looking()) && !this.over && !this.aboard && !this.waiting && !this.input?.paused;
+    return (this.debugHeld || !!this.input?.looking()) && !this.over && !this.aboard && !this.waiting && !this.input?.paused && !this.fade.busy();
   }
 
   /** Out on foot and able to act (keys work without the mouse captured). */
   private outside(): boolean {
-    return !this.over && !this.aboard && !this.waiting;
+    return !this.over && !this.aboard && !this.waiting && !this.fade.busy();
   }
 
   private press(a: Action): void {
@@ -530,6 +618,9 @@ export class GameSession {
         break;
       case 'backpack':
         this.onPanel(this.aboard ? 'equipment' : 'backpack');
+        break;
+      case 'unfocus':
+        this.focusOn = false;
         break;
       case 'pickup':
         this.pickup();
@@ -564,6 +655,10 @@ export class GameSession {
 
   private fire(down: boolean): void {
     this.firing = down && this.active();
+    if (this.aboard) {
+      if (down && !this.over) this.clickCockpit();
+      return;
+    }
     if (!this.firing) {
       this.scene.setFiring(false);
       return;
@@ -665,37 +760,18 @@ export class GameSession {
 
   // ---------- boarding, bodies, blasts and death ----------
 
-  /** E: boards the lander (unload, refill), steps back out, or takes a nearby body's backpack. */
+  /** E: boards the lander or steps back out (each behind a fade to black), or takes a nearby body's backpack. */
   private board(): void {
-    if (this.waiting) return;
+    if (this.waiting || this.fade.busy()) return;
     if (this.aboard) {
-      this.aboard = false;
-      this.placeAt(this.lander.spawnPoint());
-      this.dirty = true;
+      this.startFade('leave');
       return;
     }
     this.eyeAt(this.eye);
     if (this.lander.canBoard(this.eye)) {
-      this.aboard = true;
       this.firing = false;
-      this.swapLeft = 0;
       this.scene.setFiring(false);
-      const r = this.lander.unload(this.pack);
-      const at = this.lander.at, m = this.mule;
-      let fromMule = 0;
-      if (Math.hypot(m.x - at.x, m.y - at.y, m.z - at.z) <= G.muleUnload) {
-        const u = m.cargo.moveInto(this.lander.hold);
-        fromMule = u.moved;
-        r.left += u.left;
-        m.groundChanged();
-        this.muleDrawn.kg = -1;
-      }
-      this.oxygen.refill();
-      this.fixSelected();
-      const moved = r.moved + fromMule;
-      this.onMessage(`Boarded: unloaded ${moved} items${fromMule ? ` (${fromMule} from the mule)` : ''}`);
-      if (r.left) this.onMessage(`${r.left} items didn't fit in the hold (${formatMass(this.lander.hold.kg())} of ${formatMass(this.lander.hold.limitKg)}) and stay where they were`, true);
-      this.saveNow();
+      this.startFade('board');
       return;
     }
     const i = this.crew.nearBody(this.chest, O.bodyReach);
@@ -706,6 +782,88 @@ export class GameSession {
     else this.onMessage(`Took ${r.moved} items from the body${r.left ? '; the suit is at its limit' : ''}`);
     this.fixSelected();
     this.dirty = true;
+  }
+
+  private startFade(then: 'board' | 'leave'): void {
+    this.fadeThen = then;
+    this.fade.start();
+  }
+
+  /**
+   * At the fade's black: into the seat (unload the backpack and a near mule into the hold, refill the suit from the
+   * ship's oxygen), or back out beside the lander.
+   */
+  private fadeSwap(): void {
+    if (this.fadeThen === 'leave') {
+      if (!this.aboard) return;
+      this.aboard = false;
+      this.showAboard(false);
+      this.placeAt(this.lander.spawnPoint());
+      this.dirty = true;
+      this.saveNow();
+      return;
+    }
+    if (this.aboard) return;
+    this.enter();
+  }
+
+  private enter(): void {
+    this.aboard = true;
+    this.firing = false;
+    this.swapLeft = 0;
+    this.scene.setFiring(false);
+    this.seatLook = { yaw: 0, pitch: 0 };
+    this.showAboard(true);
+    const r = this.lander.unload(this.pack);
+    const at = this.lander.at, m = this.mule;
+    let fromMule = 0;
+    if (Math.hypot(m.x - at.x, m.y - at.y, m.z - at.z) <= G.muleUnload) {
+      const u = m.cargo.moveInto(this.lander.hold);
+      fromMule = u.moved;
+      r.left += u.left;
+      m.groundChanged();
+      this.muleDrawn.kg = -1;
+    }
+    this.fixSelected();
+    const moved = r.moved + fromMule;
+    this.onMessage(`Boarded: unloaded ${moved} items${fromMule ? ` (${fromMule} from the mule)` : ''}`);
+    if (r.left) this.onMessage(`${r.left} items didn't fit in the hold (${formatMass(this.lander.hold.kg())} of ${formatMass(this.lander.hold.limitKg)}) and stay where they were`, true);
+    // The suit takes from the ship's oxygen only what its tank lacks.
+    const air = this.shipAir;
+    if (air.seconds <= 0) this.onMessage("Ship's oxygen is empty", true);
+    else {
+      air.refill(this.oxygen);
+      this.onMessage(`Suit refilled: ${Math.round(this.oxygen.share() * 100)}% (ship's oxygen ${Math.floor(air.seconds / O.o2Seconds)} refills left)`);
+    }
+    this.saveNow();
+  }
+
+  /** Shows the cabin and hides the outside lander while aboard, or the other way round; a screen focus ends. */
+  private showAboard(on: boolean): void {
+    if (this.landerModel) this.landerModel.visible = !on;
+    this.cockpit?.show(on);
+    this.focus = null;
+    this.focusOn = false;
+    this.focusK = 0;
+    this.sinceScreens = Infinity;
+  }
+
+  /** A click aboard: back to the seat view from a focused screen, or focus the screen at the crosshair. */
+  private clickCockpit(): void {
+    const c = this.cockpit;
+    if (!c || this.fade.busy()) return;
+    if (this.focusOn) {
+      this.focusOn = false;
+      return;
+    }
+    const cam = this.scene.camera;
+    const d = cam.getWorldDirection(this.ray);
+    const id = c.pick(cam.position, d);
+    if (!id) return;
+    this.focus = id;
+    this.focusOn = true;
+    // The equipment screen also opens the equipment panel (Tab still does).
+    if (id === 'equip') this.onPanel('equipment');
   }
 
   /** A charge went off: a blast within its sphere plus blastPushRange pushes the player away from it, and a little up. */
@@ -720,6 +878,11 @@ export class GameSession {
 
   /** The tank ran out and suffocation ended: a body where they fell, and the next crew member or the end of the run. */
   private die(): void {
+    this.fade.cancel();
+    if (this.aboard) {
+      this.aboard = false;
+      this.showAboard(false);
+    }
     this.setChest();
     const outcome = this.crew.die({ x: this.chest.x, y: this.chest.y, z: this.chest.z }, this.pack);
     this.pack = newPack();
@@ -792,6 +955,7 @@ export class GameSession {
     const paused = !!this.input?.paused;
     if (!paused && !this.over) {
       this.clock += dt;
+      if (this.fade.step(dt)) this.fadeSwap();
       if (this.waiting) {
         const pl = this.player;
         if (this.scene.ready(pl.x, pl.z)) {
@@ -805,21 +969,27 @@ export class GameSession {
           if (r === 'stuck') this.placeAt(this.lander.spawnPoint());
           else if (r === 'moved') this.stepLag = 0;
         }
-        if (!this.aboard) this.walk(dt, p);
+        // Held still while the view goes dark for boarding.
+        if (!this.aboard && !this.fade.closing()) this.walk(dt, p);
         this.stepGear(dt);
         this.stepMule(dt, typeOf(p).gravity);
-        for (const e of this.oxygen.step(dt, this.aboard)) this.oxygenEvent(e);
+        // Aboard, the crew breathes the ship's oxygen; once it is empty, the suit tank drains aboard too.
+        const cabinAir = this.aboard && this.shipAir.breathe(dt);
+        if (this.shipAir.warned()) this.onMessage(`Ship's oxygen ${Math.round(C.o2Warn * 100)}%`, true);
+        for (const e of this.oxygen.step(dt, cabinAir)) this.oxygenEvent(e);
         this.dirty = true;
       }
     } else this.scene.setToolPowered(false);
     this.blocksChanged = false;
     this.input?.endFrame();
     // Breathing grows loud and fast over the suffocation; it stops on refill, death, pause and the end of the run.
-    const breathe = !paused && !this.over && !this.aboard && !this.waiting && this.oxygen.left <= 0;
+    const breathe = !paused && !this.over && !this.waiting && this.oxygen.left <= 0;
     this.breathing.run(breathe, this.oxygen.suffocating / O.suffocateSeconds, dt);
     this.setChest();
     this.placeCamera(dt);
+    this.setFade();
     this.drawMule();
+    this.drawScreens(dt);
     this.scene.setActive(this.active());
     this.sinceHud += dt;
     if (this.sinceHud >= O.hudEvery) {
@@ -939,7 +1109,7 @@ export class GameSession {
   private oxygenEvent(e: 'warn20' | 'warn10' | 'empty' | 'dead'): void {
     if (e === 'warn20') this.onMessage('Oxygen 20%', true);
     else if (e === 'warn10') this.onMessage('Oxygen 10%', true);
-    else if (e === 'empty') this.onMessage('Suffocating: get to the lander', true);
+    else if (e === 'empty') this.onMessage(this.aboard ? "Suffocating: the ship's oxygen is empty" : 'Suffocating: get to the lander', true);
     else this.die();
   }
 
@@ -966,7 +1136,10 @@ export class GameSession {
     eye.y += this.stepLag;
     cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     const shoulder = this.shoulder && !this.aboard;
-    if (!shoulder) {
+    if (this.aboard && this.cockpit) {
+      this.seatCamera(dt, this.cockpit);
+      this.scene.setReachBonus(0);
+    } else if (!shoulder) {
       cam.position.set(eye.x, eye.y, eye.z);
       this.scene.setReachBonus(0);
     } else {
@@ -990,6 +1163,40 @@ export class GameSession {
       a.rotation.y = this.yaw;
     }
     this.placeMuzzle(shoulder);
+  }
+
+  /** Seated: the clamped head turn, eased toward a focused screen's pose and back. */
+  private seatCamera(dt: number, c: Cockpit): void {
+    const cam = this.scene.camera;
+    const step = C.focusEase > 0 ? dt / C.focusEase : 1;
+    this.focusK = Math.max(0, Math.min(1, this.focusK + (this.focusOn ? step : -step)));
+    if (!this.focusOn && this.focusK <= 0) this.focus = null;
+    let pose: Pose = { eye: c.seatEye(), yaw: CABIN_YAW + this.seatLook.yaw, pitch: this.seatLook.pitch };
+    if (this.focus) pose = blendPose(pose, c.focusPose(this.focus), ease(this.focusK));
+    cam.position.set(pose.eye.x, pose.eye.y, pose.eye.z);
+    cam.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
+  }
+
+  /** Tells the HUD the fade's black when it changed. */
+  private setFade(): void {
+    const v = this.fade.opacity();
+    if (v === this.fadeShown) return;
+    this.fadeShown = v;
+    this.onFade(v);
+  }
+
+  /** Aboard, at most screenHz times a second: each screen whose lines changed is redrawn. */
+  private drawScreens(dt: number): void {
+    const c = this.cockpit;
+    if (!c || !this.aboard) return;
+    this.sinceScreens += dt;
+    if (this.sinceScreens < 1 / C.screenHz) return;
+    this.sinceScreens = 0;
+    const st = this.screenState();
+    for (const id of SCREEN_IDS) {
+      const lines = SCREENS[id](st);
+      if (this.screenCache.changed(id, lines)) c.draw(id, lines);
+    }
   }
 
   /**
@@ -1022,12 +1229,17 @@ export class GameSession {
     });
   }
 
-  /** Distance and bearing (radians, positive to the right of the view) from the player to a point. */
+  /**
+   * Distance and bearing (radians, positive to the right) to a point: from the player and the view on foot, from the
+   * seat and the cabin's straight ahead aboard.
+   */
   private bearingTo(x: number, z: number, y: number): { dist: number; bearing: number } {
-    const pl = this.player, dx = x - pl.x, dz = z - pl.z;
-    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
-    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
-    return { dist: Math.hypot(dx, y - pl.y, dz), bearing: Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz) };
+    const seat = this.aboard ? this.cockpit?.seatEye() : undefined;
+    const from = seat ?? this.player, yaw = seat ? CABIN_YAW : this.yaw;
+    const dx = x - from.x, dz = z - from.z;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    return { dist: Math.hypot(dx, y - from.y, dz), bearing: Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz) };
   }
 
   private lines(c: Cargo, ids: readonly string[]): CargoLine[] {
@@ -1050,6 +1262,36 @@ export class GameSession {
       suitKg: this.suitKg(),
       suitLimitKg: limit,
       reserveKWh: g.reserveKWh,
+    };
+  }
+
+  /** What the cockpit screens show (cockpit design, 3). */
+  private screenState(): ScreenState {
+    const p = this.planet, g = this.gear, l = this.lander.at, m = this.mule;
+    const type = p ? typeOf(p) : null;
+    const ids = p?.meta.geology.commodities ?? [];
+    const area = p?.meta.landingAreas[this.pad];
+    const mb = this.bearingTo(m.x, m.z, m.y);
+    const where = { laser: 'in the laser', spare: 'carried', lander: this.aboard ? 'charging' : 'in the lander' } as const;
+    return {
+      hold: { stacks: this.lander.hold.stacks.map((s) => ({ name: itemName(s.item, ids), count: s.count, kg: s.kg })), limitKg: this.lander.hold.limitKg },
+      mule: {
+        near: Math.hypot(m.x - l.x, m.y - l.y, m.z - l.z) <= G.muleUnload, kg: m.cargo.kg(), limitKg: m.cargo.limitKg, dist: mb.dist, bearing: mb.bearing,
+      },
+      shipAir: { share: this.shipAir.share(), refills: this.shipAir.seconds / O.o2Seconds, warnShare: C.o2Warn },
+      suitTank: this.oxygen.share(),
+      crew: { aboard: this.aboard ? 1 : 0, left: this.crew.left },
+      power: { reserveKWh: g.reserveKWh, maxKWh: G.reserveKWh, solarKW: G.solarKW },
+      packs: g.packs.filter((k) => k.id !== g.loaded).map((k) => ({ charge: k.charge, where: where[g.carriedPacks.includes(k.id) ? 'spare' : 'lander'] })),
+      laserCharge: g.loadedCharge(),
+      slots: g.slots.map((k) => (k ? GEAR_NAME[k] : null)),
+      spares: { packs: g.carriedPacks.length, charges: g.carriedCharges },
+      suit: { loadKg: this.suitKg(), limitKg: type ? suitLimitKg(type.gravity) : Infinity },
+      planet: { name: p?.meta.id ?? '', type: type?.name ?? '', gravity: type?.gravity ?? 0 },
+      pad: { index: this.pad + 1, difficulty: area ? DIFFICULTY_LABELS[area.difficulty] : '' },
+      lander: this.bearingTo(l.x, l.z, l.y),
+      bodies: this.crew.bodies.map((b) => this.bearingTo(b.x, b.z, b.y - CHEST)),
+      surfaceSeconds: this.clock,
     };
   }
 
@@ -1103,7 +1345,7 @@ export class GameSession {
     return decodePlayer(encodePlayer({
       v: 2, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, pack: this.pack, hold: this.lander.hold, mule: this.mule, oxygen: this.oxygen, crew: this.crew,
-      tool: this.tool, tier: this.tier, chargeSize: this.chargeSize, drops: this.scene.savedDrops(),
+      tool: this.tool, tier: this.tier, chargeSize: this.chargeSize, drops: this.scene.savedDrops(), shipAir: this.shipAir,
     }));
   }
 

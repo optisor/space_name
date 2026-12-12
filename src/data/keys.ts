@@ -14,6 +14,7 @@ export const KEYS = {
   swap: ['KeyR'],
   pickup: ['KeyF'],
   mule: ['KeyG'],
+  unfocus: ['Escape'],
 } as const;
 
 export type Action = keyof typeof KEYS;

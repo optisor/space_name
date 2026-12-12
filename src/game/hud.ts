@@ -104,6 +104,8 @@ export class Hud {
 
   private readonly box: HTMLElement;
   private readonly vignette: HTMLElement;
+  private readonly fadeEl: HTMLElement;
+  private fadeShown = '';
   private readonly o2: Bar;
   private readonly jet: Bar;
   private readonly load: Bar;
@@ -140,6 +142,7 @@ export class Hud {
   constructor(root: HTMLElement) {
     const b = (this.box = el('div', 'hud-layer', root));
     this.vignette = el('div', 'vignette', b);
+    this.fadeEl = el('div', 'fade', b);
 
     const bars = el('div', 'bars', b);
     const bar = (cls: string, label?: string): Bar => {
@@ -301,7 +304,9 @@ export class Hud {
     const tool = g === 'laser' ? `Laser tier ${s.tier}` : g === 'charge' ? `Charges (${s.chargesCarried}) size ${s.chargeSize}, tier ${s.tier}` : `Slot ${s.slot + 1} empty`;
     setText(this.toolText, `${tool}${s.selected ? ` · Place ${s.selected.name} (${s.selected.count})` : ''}`);
 
-    const prompt = s.aboard ? 'E: step out · Tab: equipment' : s.canBoard ? 'E: board' : s.nearBody ? 'E: take backpack' : '';
+    // Aboard, the walking bars, tool slots and arrows give way to the cockpit's screens.
+    this.box.classList.toggle('aboard', s.aboard);
+    const prompt = s.aboard ? 'E: step out · click a screen' : s.canBoard ? 'E: board' : s.nearBody ? 'E: take backpack' : '';
     setText(this.prompt, prompt);
     this.prompt.hidden = !prompt;
     this.equipButton.hidden = !s.aboard;
@@ -385,6 +390,14 @@ export class Hud {
     setText(e.owned, `Owned: ${q.lasers} laser${q.lasers === 1 ? '' : 's'}, ${q.packs.length} packs, ${q.charges} charges`);
   }
 
+  /** The black over the view while boarding or stepping out, 0 to 1. */
+  fade(opacity: number): void {
+    const v = Math.max(0, Math.min(1, opacity)).toFixed(3);
+    if (v === this.fadeShown) return;
+    this.fadeShown = v;
+    this.fadeEl.style.opacity = v;
+  }
+
   /** A short message that fades after `messageSeconds`; at most `messageMax` show. */
   message(text: string, warn = false): void {
     const m = el('div', warn ? 'msg warn' : 'msg', this.messages, text);
@@ -429,6 +442,8 @@ export class Hud {
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     this.closePanel();
+    this.fade(0);
+    this.box.classList.remove('aboard');
     this.last = null;
     this.lastPack = '';
     this.lastMule = '';

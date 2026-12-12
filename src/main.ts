@@ -171,6 +171,7 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
 session.onMessage = (text, warn) => hud.message(text, warn);
 session.onHud = (h) => hud.update(h);
 session.onPanel = (which) => hud.togglePanel(which);
+session.onFade = (v) => hud.fade(v);
 hud.onKeep = (i) => session.toggleKeep(i);
 hud.onSlot = (i, g) => session.setSlot(i, g);
 hud.onSpares = (packs, charges) => session.setSpares(packs, charges);
@@ -206,6 +207,10 @@ if (import.meta.env.DEV) {
       debugMule: () => session.debugMule(),
       debugGive: (material: number, n: number) => session.debugGive(material, n),
       debugBattery: (charge: number) => session.debugBattery(charge),
+      debugCockpit: () => session.debugCockpit(),
+      debugShipAir: (share: number) => session.debugShipAir(share),
+      debugLook: (yaw: number, pitch: number) => session.debugLook(yaw, pitch),
+      debugFocus: (id: Parameters<typeof session.debugFocus>[0]) => session.debugFocus(id),
     },
   });
 }

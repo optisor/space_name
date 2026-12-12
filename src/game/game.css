@@ -5,6 +5,9 @@
 .hud-layer [hidden] { display: none; }
 
 .vignette { position: absolute; inset: 0; opacity: 0; }
+.fade { position: absolute; inset: 0; background: #000; opacity: 0; }
+/* Aboard: the cockpit's screens stand in for the walking bars, tool slots, arrows and aim. */
+.hud-layer.aboard .bars, .hud-layer.aboard .slots, .hud-layer.aboard .tool, .hud-layer.aboard .arrows, .hud-layer.aboard .under { display: none; }
 
 .bars { position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 6px; }
 .bar { position: relative; width: 180px; height: 16px; background: rgba(8, 10, 18, 0.6); border: 1px solid rgba(255, 255, 255, 0.25); }

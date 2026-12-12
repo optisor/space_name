@@ -257,6 +257,7 @@ export const TUNING = {
     screenPx: [512, 320],    // canvas size of a screen
     o2Refills: 20,           // ship's oxygen in suit-tank refills when full
     o2Warn: 0.25,            // share of the reserve that warns
+    seat: [0, 3.2, 0.15],    // m from the lander's pad point to the seated eye (x, up, z); the cabin faces −z, away from the hatch
   },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {
