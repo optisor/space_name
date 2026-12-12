@@ -79,29 +79,37 @@ meet without a visible seam. Each block holds one state byte (untouched, broken,
 blocks are stored, and the planet file is never changed.
 
 A block exists where any natural ground is inside its cube; its material, ore, hazard and fractured flag are those of
-the natural ground there. Breaking is hold-to-break: 0.3 s for regolith, sand, salt and ice up to 4 s for
-iron-nickel, faster for each tool tier above the block's hardness and on fractured rock; a tool below the hardness
-cannot break it. Cracks show the progress, which resets when you let go or look away. Four tools, each with a tier
-from 1 to 5:
+the natural ground there. Breaking is cumulative damage: each block has health by hardness (30 for regolith, sand,
+salt and ice up to 1666 for iron-nickel; 0.7 times that on fractured rock) and each tool deals damage by its tier
+(100 points a second at tier 1, 1 / 0.7 times more per tier up to 416.5 at tier 5). A tool of the block's own tier
+breaks it in 0.3 s (regolith) to 4 s (iron-nickel), faster at higher tiers; every tier damages every block, a low one
+only takes longer (a tier 1 laser needs about 17 s for iron-nickel). Damage is kept per block until it breaks: letting
+go, looking away, losing focus or switching tools does not reset it, and damage from any tool adds up. Cracks on the
+aimed block show its damage in 5 stages, whichever tool is chosen. Four tools, each with a tier from 1 to 5:
 
-- **Hand laser**: the outlined block, up to 7 m away; hold to break.
-- **Charge**: after a 2 s fuse, every block in a sphere 2 to 4 blocks across; half of its drops are lost.
-- **Shaft borer**: a 3 x 3 column downward, one layer at a time, until the floor or rock it cannot cut; it stops if
-  the view loses focus.
-- **Mining vehicle**: a 4 x 4 tunnel ahead, one slice at a time, slower in hard rock (hold F in the viewer).
+- **Hand laser**: damages the outlined block, up to 7 m away, while held.
+- **Charge**: after a 2 s fuse, deals the health of its own tier's hardness to every block in a sphere 2 to 4 blocks
+  across (a tier 1 charge breaks regolith at once and gossan in 4 blasts); the blast flashes and sends out a shock
+  ring. Half of the drops of the blocks it breaks are lost.
+- **Shaft borer**: damages a 3 x 3 layer at once and moves down when the whole layer is broken, until the floor; it
+  stops if the view loses focus.
+- **Mining vehicle**: damages a 4 x 4 slice of the tunnel ahead and moves on when it is broken, so it slows in hard
+  rock (hold F in the viewer).
 
 A broken block drops a small block of its material, and an ore lump carrying its ore tonnes; drops fall, rest and
 fly to the camera within 2 m, into the stock (blocks per material, ore per commodity). At most 1024 drops stay alive
 at once; the oldest vanish first. Blocks from the stock can be placed back into any air cube within the hand's 7 m
-reach, whichever tool is selected. Each break reports the blocks per material, the ore per commodity and whether it
-broke into gas, water or brine or dug in fractured rock. The aim outline turns red for any tool when the block is too
-hard for it. Cut faces and placed blocks show their material's rock look with a thin dark line along each block edge,
+reach, whichever tool is selected; a placed block starts undamaged. Each break reports the blocks per material, the ore
+per commodity and whether it broke into gas, water or brine or dug in fractured rock; a blast, layer or slice that
+breaks nothing reports what it damaged and how far the most worn block has gone ("Damaged 7 blocks: Gossan 7, up to
+26%"). Cut faces and placed blocks show their material's rock look with a thin dark line along each block edge,
 and ore glints on exposed rock. Meshing runs in a background worker (falling back to the main thread if the worker
 fails).
 
 Blocks and the stock are saved per planet in the browser (IndexedDB): block grids keyed by planet id, generator
-version, the `blocks` format marker and chunk, the stock by planet id (`<planet>#stock`). If the saved stock
-cannot be read, the viewer says so and does not save the stock for that planet that time.
+version, the `blocks` format marker and chunk, the stock by planet id (`<planet>#stock`), and block damage by planet
+id (`<planet>#damage`, with the generator version inside; damage saved under another version is dropped). If the
+saved stock cannot be read, the viewer says so and does not save the stock for that planet that time.
 Digs saved by an older generator version or by the earlier smooth carving are set aside, and the viewer offers to
 clear them. In the viewer, open a planet in 3D and pick a tool in the 3D bar: hold the mouse to break the outlined
 block, click to set a charge or start the borer, hold F to drive the vehicle, right-click to place the block chosen
