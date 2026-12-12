@@ -1,0 +1,204 @@
+import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
+import { Mule } from '../../src/game/mule';
+
+const G = T.gear;
+type Solid = (x: number, y: number, z: number) => number;
+type P = { x: number; y: number; z: number };
+const DT = 1 / 60;
+/** Flat floor: solid below y = 0. */
+const floor: Solid = (_x, y) => (y < 0 ? 1 : -1);
+/** The floor plus a ledge of height h for x ≥ 2. */
+const ledge = (h: number): Solid => (x, y) => (y < 0 || (x >= 2 && y < h) ? 1 : -1);
+/** The floor rising at `deg` degrees for x ≥ 2. */
+const slope = (deg: number): Solid => (x, y) => (y < 0 || (x >= 2 && y < (x - 2) * Math.tan((deg * Math.PI) / 180)) ? 1 : -1);
+const run = (m: Mule, s: Solid, seconds: number, target: P, each?: (m: Mule) => void) => {
+  for (let t = 0; t < seconds - 1e-9; t += DT) {
+    m.step(DT, target, s);
+    each?.(m);
+  }
+};
+const far: P = { x: 20, y: 0, z: 0 };
+const flat = (m: Mule, p: P) => Math.hypot(p.x - m.x, p.z - m.z);
+/**
+ * Points round the edge of the 2 m × 1.4 m footprint, a tenth of each side apart, and its centre (forward is
+ * (−sin heading, −cos heading)), less `inset` all round:
+ * a block's corner can poke in between the ground samples, at most half their spacing (0.7 m across).
+ */
+const footprint = (m: Mule, inset = 0) => {
+  const fx = -Math.sin(m.heading), fz = -Math.cos(m.heading), rx = Math.cos(m.heading), rz = -Math.sin(m.heading);
+  const out: { x: number; z: number }[] = [];
+  const L = 1 - inset, W = 0.7 - inset;
+  for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) {
+    const a = -L + (2 * L * i) / 10, b = -W + (2 * W * j) / 10;
+    if (i === 0 || i === 10 || j === 0 || j === 10 || (i === 5 && j === 5)) out.push({ x: m.x + fx * a + rx * b, z: m.z + fz * a + rz * b });
+  }
+  return out;
+};
+
+describe('mule', () => {
+  it('follows on flat ground and stops about 4 m behind', () => {
+    const m = new Mule(0, 0, 0);
+    run(m, floor, 15, far);
+    expect(flat(m, far)).toBeGreaterThan(G.muleFollow - 0.1);
+    expect(flat(m, far)).toBeLessThan(G.muleFollow + 0.1);
+    expect(m.y).toBeCloseTo(0, 3);
+    expect(m.mode).toBe('follow');
+    expect(m.stuck).toBe(false);
+  });
+
+  it('moves at its speed and does not move when the target is within the follow distance', () => {
+    const m = new Mule(0, 0, 0);
+    run(m, floor, 1, far);
+    expect(m.x).toBeGreaterThan(G.muleSpeed * 0.95);
+    expect(m.x).toBeLessThan(G.muleSpeed * 1.05);
+    const n = new Mule(0, 0, 0);
+    run(n, floor, 2, { x: 3, y: 0, z: 0 });
+    expect(n.x).toBe(0);
+  });
+
+  it('stays when told', () => {
+    const m = new Mule(0, 0, 0);
+    expect(m.toggle()).toBe('stay');
+    run(m, floor, 5, far);
+    expect(m.x).toBe(0);
+    expect(m.z).toBe(0);
+    expect(m.stuck).toBe(false);
+    expect(m.toggle()).toBe('follow');
+    run(m, floor, 1, far);
+    expect(m.x).toBeGreaterThan(1);
+  });
+
+  it('climbs a 0.5 m step, not a 0.6 m one', () => {
+    const a = new Mule(0, 0, 0);
+    run(a, ledge(G.muleStep), 10, far);
+    expect(a.x).toBeGreaterThan(4);
+    expect(a.y).toBeCloseTo(G.muleStep, 3);
+    const b = new Mule(0, 0, 0);
+    run(b, ledge(0.6), 10, far, (m) => {
+      for (const c of footprint(m)) expect(c.x).toBeLessThan(2);
+    });
+    expect(b.y).toBeCloseTo(0, 3);
+  });
+
+  it('climbs a 30° slope but not a 40° one', () => {
+    const a = new Mule(0, 0, 0);
+    run(a, slope(30), 10, far);
+    expect(a.x).toBeGreaterThan(8);
+    expect(a.y).toBeGreaterThan(3);
+    const b = new Mule(0, 0, 0);
+    // It may nose onto the foot of it (y is the footprint's highest point), but gets no further.
+    run(b, slope(40), 20, far, (m) => {
+      expect(m.x).toBeLessThan(3);
+      expect(m.y).toBeLessThan(1.3);
+    });
+  });
+
+  it('goes around a wall\'s end on either side', () => {
+    for (const end of [1, -1]) {
+      // A 3 m wall across the way at 4 ≤ x < 5, running off to one side forever and ending 1 m to the other.
+      const wall: Solid = (x, y, z) => (y < 0 || (x >= 4 && x < 5 && y < 3 && z * end < 1) ? 1 : -1);
+      const m = new Mule(0, 0, 0);
+      run(m, wall, 40, far, (n) => {
+        for (const c of footprint(n, 0.36)) expect(c.x >= 4 && c.x < 5 && c.z * end < 1).toBe(false);
+      });
+      expect(m.x).toBeGreaterThan(10);
+      expect(m.stuck).toBe(false);
+    }
+  });
+
+  it('flags stuck in a closed pit after 10 s, and clears when it closes again', () => {
+    let open = false;
+    // A 6 m pit 2 m deep; opened, a ramp-free gap to the east.
+    const pit: Solid = (x, y, z) => (y < 0 || (y < 2 && (Math.abs(x) >= 3 || Math.abs(z) >= 3) && !(open && x > 0 && Math.abs(z) < 1.5)) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    run(m, pit, 9, far);
+    expect(m.stuck).toBe(false);
+    run(m, pit, 3, far);
+    expect(m.stuck).toBe(true);
+    expect(Math.abs(m.x)).toBeLessThan(3);
+    open = true;
+    run(m, pit, 30, far);
+    expect(m.stuck).toBe(false);
+    expect(m.x).toBeGreaterThan(5);
+  });
+
+  it('clears stuck when the target comes back within reach', () => {
+    const pit: Solid = (x, y, z) => (y < 0 || (y < 2 && (Math.abs(x) >= 3 || Math.abs(z) >= 3)) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    run(m, pit, 12, far);
+    expect(m.stuck).toBe(true);
+    m.step(DT, { x: m.x + 2, y: 0, z: m.z }, pit);
+    expect(m.stuck).toBe(false);
+  });
+
+  it('never moves into unknown ground', () => {
+    // Unknown beyond x = 2 at every height.
+    const wall: Solid = (x, y) => (x >= 2 ? NaN : y < 0 ? 1 : -1);
+    const a = new Mule(0, 0, 0);
+    run(a, wall, 20, far, (m) => {
+      for (const c of footprint(m)) expect(c.x).toBeLessThan(2);
+    });
+    // Unknown ground beyond x = 2: it does not fall through.
+    const ground: Solid = (x, y) => (y < 0 ? (x >= 2 ? NaN : 1) : -1);
+    const b = new Mule(0, 0, 0);
+    run(b, ground, 10, far, (m) => expect(m.y).toBeCloseTo(0, 3));
+    expect(b.x).toBeGreaterThan(10);
+    // Dropped above unknown: it lands on it.
+    const c = new Mule(5, 3, 0);
+    run(c, ground, 5, { x: 5, y: 0, z: 0 });
+    expect(c.y).toBeCloseTo(0, 3);
+  });
+
+  it('falls onto the ground under gravity', () => {
+    const m = new Mule(0, 2, 0);
+    m.step(DT, { x: 0, y: 0, z: 0 }, floor);
+    expect(m.y).toBeLessThan(2);
+    expect(m.y).toBeGreaterThan(1.9);
+    run(m, floor, 3, { x: 0, y: 0, z: 0 });
+    expect(m.y).toBeCloseTo(0, 3);
+  });
+
+  it('a loaded mule is slower', () => {
+    const empty = new Mule(0, 0, 0);
+    const full = new Mule(0, 0, 0);
+    expect(full.cargo.limitKg).toBe(G.muleKg);
+    expect(full.cargo.add({ kind: 'ore', slot: 0 }, G.muleKg)).toBe(true);
+    run(empty, floor, 2, far);
+    run(full, floor, 2, far);
+    expect(full.x).toBeCloseTo(G.muleSpeedLoaded * 2, 1);
+    expect(empty.x).toBeCloseTo(G.muleSpeed * 2, 1);
+  });
+
+  it('has no vertical jitter standing still, on the flat or a slope', () => {
+    for (const s of [floor, slope(20)]) {
+      const m = new Mule(4, 3, 0);
+      const here = { x: 4, y: 0, z: 0 };
+      run(m, s, 3, here);
+      const ys = new Set<number>();
+      run(m, s, 3, here, (n) => ys.add(n.y));
+      expect(ys.size).toBe(1);
+      expect(m.x).toBe(4);
+    }
+  });
+
+  it('is near a point within reach', () => {
+    const m = new Mule(0, 0, 0);
+    expect(m.near({ x: 3, y: 0, z: 4 }, 5)).toBe(true);
+    expect(m.near({ x: 3, y: 0, z: 4.1 }, 5)).toBe(false);
+  });
+
+  it('round-trips through JSON and rejects corrupt saves', () => {
+    const m = new Mule(1, 2, 3);
+    m.heading = 0.5;
+    m.toggle();
+    m.cargo.add({ kind: 'block', material: 2 }, 1500);
+    const r = Mule.fromJSON(JSON.parse(JSON.stringify(m)));
+    expect([r.x, r.y, r.z, r.heading, r.mode]).toEqual([1, 2, 3, 0.5, 'stay']);
+    expect(r.cargo.count(2)).toBe(1);
+    expect(r.cargo.limitKg).toBe(G.muleKg);
+    expect(() => Mule.fromJSON(null)).toThrow();
+    expect(() => Mule.fromJSON({ ...JSON.parse(JSON.stringify(m)), mode: 'run' })).toThrow();
+    expect(() => Mule.fromJSON({ ...JSON.parse(JSON.stringify(m)), x: 'a' })).toThrow();
+  });
+});
