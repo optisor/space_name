@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Crew } from '../../src/game/crew';
-import { Inventory } from '../../src/voxel/inventory';
+import { Cargo } from '../../src/game/cargo';
 
 const packWith = (n: number) => {
-  const p = new Inventory(8, 50);
-  for (let i = 0; i < n; i++) p.add({ kind: 'block', material: 3, slot: 0, tonnes: 0 });
+  const p = new Cargo(Infinity);
+  for (let i = 0; i < n; i++) p.add({ kind: 'block', material: 3 }, 10);
   return p;
 };
 
@@ -22,9 +22,9 @@ describe('crew', () => {
   it('a body keeps its backpack until taken, as much as fits', () => {
     const c = new Crew(2);
     c.die({ x: 0, y: 0, z: 0 }, packWith(60));
-    const mine = new Inventory(1, 50);
+    const mine = new Cargo(500);
     expect(c.takeFrom(0, mine)).toEqual({ moved: 50, left: 10 });
-    expect(c.bodies[0].pack.total()).toBe(10);
+    expect(c.bodies[0].pack.stacks[0].count).toBe(10);
   });
 
   it('finds the nearest body within reach', () => {
@@ -41,7 +41,7 @@ describe('crew', () => {
     const b = Crew.fromJSON(JSON.parse(JSON.stringify(c.toJSON())));
     expect(b.left).toBe(1);
     expect(b.bodies[0]).toMatchObject({ x: 1, y: 2, z: 3 });
-    expect(b.bodies[0].pack.total()).toBe(4);
+    expect(b.bodies[0].pack.stacks[0].count).toBe(4);
     expect(() => Crew.fromJSON({ left: 'x', bodies: [] })).toThrow();
   });
 });

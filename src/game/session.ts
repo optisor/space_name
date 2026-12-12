@@ -6,7 +6,9 @@ import type { PlanetData } from '../planetgen/generate';
 import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
-import { Inventory, type Slot } from '../voxel/inventory';
+import type { Slot } from '../voxel/inventory';
+import { Cargo } from './cargo';
+import { itemKg, type ItemKind } from './mass';
 import type { Vec3 } from '../voxel/solidity';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
@@ -40,7 +42,7 @@ export interface HudState {
 }
 
 const O = T.onFoot;
-const newPack = () => new Inventory(O.pack.slots, O.pack.stack);
+const newPack = () => new Cargo(Infinity);
 const NO_KEYS: ReadonlySet<Action> = new Set();
 /** The chest, where drops fly to and bodies are reached from, above the feet. */
 const CHEST = O.chest;
@@ -207,7 +209,8 @@ export class GameSession {
     s.setChargeReach(O.chargeReach);
     s.setPickup((g) => {
       if (this.aboard || this.over) return false;
-      if (this.pack.add(g)) {
+      const item: ItemKind = g.kind === 'block' ? { kind: 'block', material: g.material } : { kind: 'ore', slot: g.slot };
+      if (this.pack.add(item, itemKg(item, g.tonnes))) {
         this.dirty = true;
         return true;
       }
@@ -677,7 +680,10 @@ export class GameSession {
       suffocating: Math.min(1, this.oxygen.suffocating / O.suffocateSeconds),
       jet: pl.jet / O.jetSeconds,
       jetLocked: pl.jetLocked,
-      pack: this.pack.slots,
+      pack: this.pack.stacks.map((t): Slot => ({
+        key: t.item.kind === 'block' ? `b:${t.item.material}` : t.item.kind === 'ore' ? `o:${t.item.slot}` : `g:${t.item.gear}`,
+        count: t.count, tonnes: t.item.kind === 'ore' ? t.kg / 1000 : 0, keep: t.keep,
+      })),
       selected: this.selected,
       tool: this.tool,
       tier: this.tier,
@@ -706,7 +712,7 @@ export class GameSession {
 
   /** Marks or unmarks a backpack slot "keep" (kept back when unloading into the lander) and saves. */
   toggleKeep(i: number): void {
-    const s = this.pack.slots[i];
+    const s = this.pack.stacks[i];
     if (!s || this.over) return;
     this.pack.setKeep(i, !s.keep);
     this.dirty = true;

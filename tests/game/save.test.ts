@@ -3,21 +3,21 @@ import { TUNING as T } from '../../src/data/tuning';
 import { Crew } from '../../src/game/crew';
 import { Oxygen } from '../../src/game/oxygen';
 import { decodePlayer, encodePlayer, type PlayerRecord } from '../../src/game/save';
-import { Inventory } from '../../src/voxel/inventory';
+import { Cargo } from '../../src/game/cargo';
 
 function record(): PlayerRecord {
-  const pack = new Inventory(T.onFoot.pack.slots, T.onFoot.pack.stack);
-  pack.add({ kind: 'block', material: 3, slot: 0, tonnes: 0 });
-  pack.add({ kind: 'ore', material: 0, slot: 2, tonnes: 1.5 });
-  const hold = new Inventory(T.onFoot.hold.slots, T.onFoot.hold.stack);
-  hold.add({ kind: 'block', material: 5, slot: 0, tonnes: 0 });
+  const pack = new Cargo(Infinity);
+  pack.add({ kind: 'block', material: 3 }, 10);
+  pack.add({ kind: 'ore', slot: 2 }, 1500);
+  const hold = new Cargo(T.gear.holdKg);
+  hold.add({ kind: 'block', material: 5 }, 10);
   const oxygen = new Oxygen();
   oxygen.step(T.onFoot.o2Seconds * 0.85, false);
   const crew = new Crew(1);
   crew.die({ x: 1, y: 2, z: 3 }, pack);
   return {
     v: 1, pad: 1, x: 10.5, y: -20, z: 30, yaw: 1.2, pitch: -0.3, shoulder: true, aboard: false, jet: 0.4,
-    pack: new Inventory(T.onFoot.pack.slots, T.onFoot.pack.stack), hold, oxygen, crew, tool: 'charge', tier: 2, chargeSize: 3,
+    pack: new Cargo(Infinity), hold, oxygen, crew, tool: 'charge', tier: 2, chargeSize: 3,
   };
 }
 
@@ -27,7 +27,7 @@ const json = (r: PlayerRecord) => JSON.parse(new TextDecoder().decode(encodePlay
 describe('player record', () => {
   it('round-trips with a pack, a hold, drained oxygen and a body', () => {
     const r = record();
-    r.pack.add({ kind: 'block', material: 4, slot: 0, tonnes: 0 });
+    r.pack.add({ kind: 'block', material: 4 }, 10);
     const back = decodePlayer(encodePlayer(r));
     expect(JSON.stringify(back)).toBe(JSON.stringify(r));
     expect(back.crew.bodies).toHaveLength(1);

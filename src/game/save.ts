@@ -1,5 +1,5 @@
 import { TUNING as T } from '../data/tuning';
-import { Inventory } from '../voxel/inventory';
+import { Cargo } from './cargo';
 import { Crew } from './crew';
 import { Oxygen } from './oxygen';
 
@@ -16,8 +16,8 @@ export interface PlayerRecord {
   shoulder: boolean;
   aboard: boolean;
   jet: number;
-  pack: Inventory;
-  hold: Inventory;
+  pack: Cargo;
+  hold: Cargo;
   oxygen: Oxygen;
   crew: Crew;
   tool: 'laser' | 'charge';
@@ -54,7 +54,7 @@ export function decodePlayer(bytes: Uint8Array): PlayerRecord {
     return {
       v: 1, pad: o.pad as number, x: num(o.x), y: num(o.y), z: num(o.z), yaw: num(o.yaw), pitch: num(o.pitch),
       shoulder: bool(o.shoulder), aboard: bool(o.aboard), jet: num(o.jet),
-      pack: Inventory.fromJSON(o.pack), hold: Inventory.fromJSON(o.hold), oxygen: Oxygen.fromJSON(o.oxygen), crew: Crew.fromJSON(o.crew),
+      pack: Cargo.fromJSON(o.pack), hold: Cargo.fromJSON(o.hold), oxygen: Oxygen.fromJSON(o.oxygen), crew: Crew.fromJSON(o.crew),
       tool: o.tool, tier: o.tier as number, chargeSize,
     };
   } catch {

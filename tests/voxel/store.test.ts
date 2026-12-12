@@ -3,7 +3,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { Crew } from '../../src/game/crew';
 import { Oxygen } from '../../src/game/oxygen';
 import type { PlayerRecord } from '../../src/game/save';
-import { Inventory } from '../../src/voxel/inventory';
+import { Cargo } from '../../src/game/cargo';
 import { GRANITE } from '../../src/geology/materials';
 import { BROKEN, BlockGrids, placedState } from '../../src/voxel/blocks';
 import { BlockDamage } from '../../src/voxel/damage';
@@ -117,7 +117,7 @@ describe('dig store', () => {
   function player(): PlayerRecord {
     return {
       v: 1, pad: 0, x: 1, y: 2, z: 3, yaw: 0.5, pitch: 0, shoulder: false, aboard: true, jet: 0,
-      pack: new Inventory(T.onFoot.pack.slots, T.onFoot.pack.stack), hold: new Inventory(T.onFoot.hold.slots, T.onFoot.hold.stack),
+      pack: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg),
       oxygen: new Oxygen(), crew: new Crew(T.onFoot.crew), tool: 'laser', tier: 1, chargeSize: T.blockDig.chargeMin,
     };
   }

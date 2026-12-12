@@ -1,4 +1,4 @@
-import { Inventory } from '../voxel/inventory';
+import { Cargo } from './cargo';
 import type { Vec3 } from '../voxel/solidity';
 
 /** A crew member lost for good, where they fell, with their backpack (on-foot design, 4.6). */
@@ -6,7 +6,7 @@ export interface Body {
   x: number;
   y: number;
   z: number;
-  pack: Inventory;
+  pack: Cargo;
 }
 
 export class Crew {
@@ -14,7 +14,7 @@ export class Crew {
   constructor(public left: number) {}
 
   /** The current crew member dies at `at` carrying `pack`: 'next' when someone is left, 'over' when the run ends. */
-  die(at: Vec3, pack: Inventory): 'next' | 'over' {
+  die(at: Vec3, pack: Cargo): 'next' | 'over' {
     this.bodies.push({ x: at.x, y: at.y, z: at.z, pack });
     this.left = Math.max(0, this.left - 1);
     return this.left > 0 ? 'next' : 'over';
@@ -34,7 +34,7 @@ export class Crew {
   }
 
   /** Moves a body's backpack into `into`, as much as fits (keep marks do not hold anything back on a body). */
-  takeFrom(i: number, into: Inventory): { moved: number; left: number } {
+  takeFrom(i: number, into: Cargo): { moved: number; left: number } {
     return this.bodies[i].pack.moveInto(into, true);
   }
 
@@ -48,7 +48,7 @@ export class Crew {
     const c = new Crew(o.left as number);
     for (const b of o.bodies as { x?: unknown; y?: unknown; z?: unknown; pack?: unknown }[]) {
       if (![b?.x, b?.y, b?.z].every((v) => typeof v === 'number' && Number.isFinite(v))) throw new Error('Crew is corrupt');
-      c.bodies.push({ x: b.x as number, y: b.y as number, z: b.z as number, pack: Inventory.fromJSON(b.pack) });
+      c.bodies.push({ x: b.x as number, y: b.y as number, z: b.z as number, pack: Cargo.fromJSON(b.pack) });
     }
     return c;
   }
