@@ -1,6 +1,6 @@
 import { TUNING as T } from '../data/tuning';
 import type { HeightField } from '../planetgen/heightField';
-import { chunkKey, columnKey } from './digGrid';
+import { chunkKey, columnKey } from './blocks';
 import { CHUNK, type Vec3 } from './solidity';
 
 export function boxDistance(p: Vec3, cx: number, cy: number, cz: number): number {
@@ -67,7 +67,7 @@ export class ChunkStreamer {
 
   /**
    * `dug` holds the column keys of dug columns; `dugChunks` the keys of chunks whose mesh reads a dig grid (see
-   * DigGrids.meshKeys). Those are built out to the dug radius whatever their kind, so a cut that reaches below a dug
+   * BlockGrids.meshKeys). Those are built out to the dug radius whatever their kind, so a cut that reaches below a dug
    * column's surface chunks still shows from as far as the column itself, rather than as a hole through its floor.
    */
   wanted(eye: Vec3, dug: ReadonlySet<string>, dugChunks: ReadonlySet<string> = NONE): WantedChunk[] {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DigGrids } from '../../src/voxel/digGrid';
+import { BROKEN, BlockGrids } from '../../src/voxel/blocks';
 import { SaveQueue } from '../../src/voxel/saveQueue';
 import { DigStore, MemoryKv } from '../../src/voxel/store';
 
@@ -10,7 +10,7 @@ function fakeStore(): { ds: DigStore; calls: Call[]; running: () => number } {
   const calls: Call[] = [];
   let live = 0, peak = 0;
   const ds = {
-    save: (id: string, _v: number, _d: DigGrids, keys: Iterable<string>) =>
+    save: (id: string, _v: number, _d: BlockGrids, keys: Iterable<string>) =>
       new Promise<void>((resolve, reject) => {
         live++;
         peak = Math.max(peak, live);
@@ -27,7 +27,7 @@ describe('save queue', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it('runs flushes one after another', async () => {
-    const f = fakeStore(), q = new SaveQueue(Promise.resolve(f.ds), opts()), d = new DigGrids();
+    const f = fakeStore(), q = new SaveQueue(Promise.resolve(f.ds), opts()), d = new BlockGrids();
     q.queue('a', 1, d, ['1,1,1']);
     const first = q.flush();
     q.queue('a', 1, d, ['2,2,2']);
@@ -44,7 +44,7 @@ describe('save queue', () => {
   });
 
   it('idle() waits for a flush that is still writing', async () => {
-    const f = fakeStore(), q = new SaveQueue(Promise.resolve(f.ds), opts()), d = new DigGrids();
+    const f = fakeStore(), q = new SaveQueue(Promise.resolve(f.ds), opts()), d = new BlockGrids();
     q.queue('a', 1, d, ['1,1,1']);
     void q.flush();
     let idle = false;
@@ -57,7 +57,7 @@ describe('save queue', () => {
   });
 
   it('puts the keys of a failed write back and writes them again', async () => {
-    const f = fakeStore(), onNoSave = vi.fn(), q = new SaveQueue(Promise.resolve(f.ds), opts(onNoSave)), d = new DigGrids();
+    const f = fakeStore(), onNoSave = vi.fn(), q = new SaveQueue(Promise.resolve(f.ds), opts(onNoSave)), d = new BlockGrids();
     q.queue('a', 1, d, ['1,1,1', '2,2,2']);
     void q.flush();
     await tick();
@@ -72,7 +72,7 @@ describe('save queue', () => {
   });
 
   it('reports once a write keeps failing', async () => {
-    const f = fakeStore(), onNoSave = vi.fn(), q = new SaveQueue(Promise.resolve(f.ds), opts(onNoSave)), d = new DigGrids();
+    const f = fakeStore(), onNoSave = vi.fn(), q = new SaveQueue(Promise.resolve(f.ds), opts(onNoSave)), d = new BlockGrids();
     q.queue('a', 1, d, ['1,1,1']);
     void q.flush();
     for (let i = 0; i < 3; i++) {
@@ -84,7 +84,7 @@ describe('save queue', () => {
   });
 
   it('writes during continuous cutting once the maximum wait passes', async () => {
-    const f = fakeStore(), q = new SaveQueue(Promise.resolve(f.ds), opts()), d = new DigGrids();
+    const f = fakeStore(), q = new SaveQueue(Promise.resolve(f.ds), opts()), d = new BlockGrids();
     for (let i = 0; i < 12; i++) {
       q.queue('a', 1, d, [`${i},0,0`]);
       await vi.advanceTimersByTimeAsync(60);
@@ -94,13 +94,13 @@ describe('save queue', () => {
 
   it('says so when there is no store', async () => {
     const onNoSave = vi.fn(), q = new SaveQueue(Promise.resolve(null), opts(onNoSave));
-    q.queue('a', 1, new DigGrids(), ['1,1,1']);
+    q.queue('a', 1, new BlockGrids(), ['1,1,1']);
     await q.flush();
     expect(onNoSave).toHaveBeenCalledTimes(1);
   });
 
   it('counts grids put back after a failed write, so a reader can flush them before loading', async () => {
-    const f = fakeStore(), q = new SaveQueue(Promise.resolve(f.ds), opts()), d = new DigGrids();
+    const f = fakeStore(), q = new SaveQueue(Promise.resolve(f.ds), opts()), d = new BlockGrids();
     q.queue('a', 1, d, ['1,1,1']);
     void q.flush();
     expect(q.pending()).toBe(0);
@@ -116,7 +116,7 @@ describe('save queue', () => {
   });
 
   it('drain waits for grids put back after a failed write, on their backoff', async () => {
-    const f = fakeStore(), q = new SaveQueue(Promise.resolve(f.ds), opts()), d = new DigGrids();
+    const f = fakeStore(), q = new SaveQueue(Promise.resolve(f.ds), opts()), d = new BlockGrids();
     q.queue('a', 1, d, ['1,1,1']);
     void q.flush();
     await tick();
@@ -139,18 +139,18 @@ describe('save queue', () => {
     const onNoSave = vi.fn(() => { throw new Error('ui gone'); });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const q = new SaveQueue(Promise.resolve(null), opts(onNoSave));
-    q.queue('a', 1, new DigGrids(), ['1,1,1']);
+    q.queue('a', 1, new BlockGrids(), ['1,1,1']);
     await q.flush();
-    q.queue('a', 1, new DigGrids(), ['2,2,2']);
+    q.queue('a', 1, new BlockGrids(), ['2,2,2']);
     await q.flush();
     expect(onNoSave).toHaveBeenCalledTimes(2);
     warn.mockRestore();
   });
 
   it('writes a flush with every chunk in one backend call', async () => {
-    const kv = new MemoryKv(), write = vi.spyOn(kv, 'write'), ds = new DigStore(kv), d = new DigGrids();
-    d.raise(24, 40, 40, 200, 1);
-    d.raise(-5, 3, 70, 255, 2);
+    const kv = new MemoryKv(), write = vi.spyOn(kv, 'write'), ds = new DigStore(kv), d = new BlockGrids();
+    d.set(24, 40, 40, BROKEN);
+    d.set(-5, 3, 70, BROKEN);
     await ds.save('p', 1, d, d.keys());
     expect(write).toHaveBeenCalledTimes(1);
     expect(write.mock.calls[0][0].length).toBe(2);

@@ -16,7 +16,8 @@ import {
 import { voxelWorld, type BuiltMesh } from '../voxel/builder';
 import { ChunkStreamer } from '../voxel/chunks';
 import { VoxelClient } from '../voxel/client';
-import { columnKey, type DigGrids, type ToolId } from '../voxel/digGrid';
+import { columnKey, type BlockGrids as DigGrids } from '../voxel/blocks';
+import type { ToolId } from '../voxel/tools';
 import { CHUNK as VOXEL_CHUNK, SolidityField, raycastSolid } from '../voxel/solidity';
 import { applyCut, borerCut, chargeCut, laserCut, mergeReports, shapeBounds, vehicleCut, type Cut, type DigReport } from '../voxel/tools';
 import { borerStep } from './borer';

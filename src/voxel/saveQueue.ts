@@ -1,4 +1,4 @@
-import type { DigGrids } from './digGrid';
+import type { BlockGrids } from './blocks';
 import type { DigStore } from './store';
 
 export interface SaveQueueOptions {
@@ -15,7 +15,7 @@ export interface SaveQueueOptions {
 interface Target {
   id: string;
   version: number;
-  digs: DigGrids;
+  blocks: BlockGrids;
   keys: Set<string>;
   since: number;
   timer: ReturnType<typeof setTimeout> | null;
@@ -31,11 +31,11 @@ export class SaveQueue {
 
   constructor(private readonly store: Promise<DigStore | null>, private readonly opt: SaveQueueOptions) {}
 
-  queue(id: string, version: number, digs: DigGrids, keys: Iterable<string>): void {
+  queue(id: string, version: number, blocks: BlockGrids, keys: Iterable<string>): void {
     let t = this.target;
-    if (!t || t.digs !== digs) {
+    if (!t || t.blocks !== blocks) {
       if (t) void this.flushTarget(t);
-      t = this.target = { id, version, digs, keys: new Set(), since: 0, timer: null, fails: 0 };
+      t = this.target = { id, version, blocks, keys: new Set(), since: 0, timer: null, fails: 0 };
     }
     const before = t.keys.size;
     for (const k of keys) t.keys.add(k);
@@ -105,7 +105,7 @@ export class SaveQueue {
     const ds = await this.store;
     if (!ds) return this.noSave();
     try {
-      await ds.save(t.id, t.version, t.digs, keys);
+      await ds.save(t.id, t.version, t.blocks, keys);
       t.fails = 0;
     } catch (err) {
       if (++t.fails > (this.opt.retries ?? 3)) {

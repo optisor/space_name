@@ -1,4 +1,4 @@
-import { DigGrids, decodeChunk, encodeChunk, parseChunkKey } from './digGrid';
+import { BlockGrids, decodeChunk, encodeChunk, parseChunkKey } from './blocks';
 
 /** A tiny async key-value store: IndexedDB in the browser, memory in tests. */
 export interface KvBackend {
@@ -106,28 +106,37 @@ async function openIdbKvNow(name: string): Promise<KvBackend | null> {
 }
 
 export interface LoadedDigs {
-  grids: DigGrids;
-  /** Chunks saved under another generator version: set aside, not applied. */
+  grids: BlockGrids;
+  /** Chunks saved under another generator version or an older format (smooth-carving digs): set aside, not applied. */
   stale: number;
   /** Keys whose bytes did not decode; skipped. */
   corrupt: string[];
 }
 
-/** Dig grids per planet, keyed by planet id, generator version and chunk. */
+/** The key's format marker: block-state grids. Keys without it hold smooth-carving digs. */
+const FORMAT = 'blocks';
+
+/** Block grids per planet, keyed by planet id, generator version, format marker and chunk. */
 export class DigStore {
   constructor(private readonly kv: KvBackend) {}
 
   static key(planetId: string, version: number, chunk: string): string {
-    return `${planetId}/${version}/${chunk}`;
+    return `${planetId}/${version}/${FORMAT}/${chunk}`;
+  }
+
+  /** A key of this planet that is current: this generator version and the block format. */
+  private static current(key: string, version: number): string | null {
+    const p = key.split('/');
+    return p.length === 4 && Number(p[1]) === version && p[2] === FORMAT ? p[3] : null;
   }
 
   async load(planetId: string, version: number): Promise<LoadedDigs> {
-    const grids = new DigGrids();
+    const grids = new BlockGrids();
     const corrupt: string[] = [];
     let stale = 0;
     for (const key of await this.kv.keys(`${planetId}/`)) {
-      const [, v, chunk] = key.split('/');
-      if (Number(v) !== version) {
+      const chunk = DigStore.current(key, version);
+      if (chunk === null) {
         stale++;
         continue;
       }
@@ -142,20 +151,21 @@ export class DigStore {
     return { grids, stale, corrupt };
   }
 
-  /** Writes the named chunks; a chunk without a dig grid any more is deleted. */
-  async save(planetId: string, version: number, digs: DigGrids, chunks: Iterable<string>): Promise<void> {
+  /** Writes the named chunks; a chunk without a block grid any more is deleted. */
+  async save(planetId: string, version: number, blocks: BlockGrids, chunks: Iterable<string>): Promise<void> {
     const entries: [string, Uint8Array | null][] = [];
     for (const chunk of chunks) {
-      const c = digs.chunk(chunk);
-      entries.push([DigStore.key(planetId, version, chunk), c ? encodeChunk(c) : null]);
+      const g = blocks.chunk(chunk);
+      entries.push([DigStore.key(planetId, version, chunk), g ? encodeChunk(g) : null]);
     }
     if (entries.length) await this.kv.write(entries);
   }
 
+  /** Deletes this planet's stale chunks (another version, or smooth-carving digs); returns how many. */
   async clearStale(planetId: string, version: number): Promise<number> {
     let n = 0;
     for (const key of await this.kv.keys(`${planetId}/`)) {
-      if (Number(key.split('/')[1]) === version) continue;
+      if (DigStore.current(key, version) !== null) continue;
       await this.kv.delete(key);
       n++;
     }

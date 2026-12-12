@@ -5,7 +5,7 @@ import { createHoleUniforms } from '../../src/render/terrainMaterial';
 import { CarvableLayer, CarveBatch, keepRocks, meshGeometry } from '../../src/viewer/carvable';
 import type { BuiltMesh } from '../../src/voxel/builder';
 import { ChunkStreamer } from '../../src/voxel/chunks';
-import { parseChunkKey } from '../../src/voxel/digGrid';
+import { parseChunkKey } from '../../src/voxel/blocks';
 import type { MeshData } from '../../src/voxel/mesher';
 import { GRID, makeHeights } from '../voxel/fixtures';
 

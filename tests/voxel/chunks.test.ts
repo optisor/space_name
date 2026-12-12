@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { HeightField } from '../../src/planetgen/heightField';
 import { ChunkStreamer, boxDistance, holeMask, seamSkirt } from '../../src/voxel/chunks';
-import { columnKey } from '../../src/voxel/digGrid';
+import { columnKey } from '../../src/voxel/blocks';
 
 const heights = new HeightField(1024, 4);
 for (let k = 0; k < heights.n; k++)

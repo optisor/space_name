@@ -5,7 +5,7 @@ import { ROCK_STRIDE } from '../render/rocks';
 import type { HoleUniforms } from '../render/terrainMaterial';
 import type { BuiltMesh } from '../voxel/builder';
 import { holeMask, seamSkirt, type ChunkStreamer } from '../voxel/chunks';
-import { columnKey } from '../voxel/digGrid';
+import { columnKey } from '../voxel/blocks';
 import type { MeshData } from '../voxel/mesher';
 import { CHUNK, type Vec3 } from '../voxel/solidity';
 
