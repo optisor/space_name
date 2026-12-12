@@ -45,14 +45,40 @@ export const TUNING = {
   arrival: { height: 46, distance: 60, speed: 4, sink: 1.5 },
   escape: { altitude: 150, minClimb: 3 },
   crashHoldLoss: 0.25,
-  astronaut: {
-    walk: 4.2, run: 7, jumpHeight: 1.1, minJump: 3.4,
-    jetAccelPerG: 1.9, minJetAccel: 4, maxJetUp: 6, jetDrain: 28, jetRecharge: 30,
-    headHeight: 1.3, stepDown: 0.5, turnRate: 2.2, boardDistance: 5, mouseSensitivity: 0.0028,
+  // On foot (on-foot design, section 4).
+  onFoot: {
+    height: 1.8,            // m, the capsule
+    radius: 0.35,           // m
+    eye: 1.65,              // m above the feet
+    walk: 4,                // m/s
+    run: 7,                 // m/s
+    accel: 12,              // 1/s, how fast speed follows the keys on the ground
+    airControl: 0.3,        // share of accel in the air
+    jumpSpeed: 3,           // m/s take-off speed on every world
+    stepUp: 0.55,           // m, edges climbed without jumping
+    jetExtra: 5,            // m/s², jetpack lift above the planet's gravity
+    jetSeconds: 3,          // s of thrust when full
+    jetRecharge: 4,         // s from empty to full, on the ground
+    windShare: 0.25,        // share of a world's gust acceleration that pushes a walker under open sky
+    unstickMax: 3,          // m a stuck player is moved up at most, else back to the lander
+    look: 0.0022,           // radians per pixel
+    shoulder: { back: 2.6, right: 0.6, up: 0.25, near: 0.3 }, // m: shoulder camera offset; closest it pulls in to
+    pickupRadius: 1.5,      // m, drops this close to the chest come to the backpack
+    pack: { slots: 8, stack: 50 },
+    hold: { slots: 40, stack: 50 },
+    boardDistance: 5,       // m from the lander
+    bodyReach: 2,           // m from a body to take its backpack
+    spawnDistance: 3,       // m from the lander a crew member steps out
+    o2Seconds: 600,         // s of oxygen in a full suit tank
+    o2Warn: [0.2, 0.1],     // shares of a tank that warn
+    suffocateSeconds: 30,   // s from an empty tank to death
+    crew: 2,
+    chargeReach: 15,        // m, how far a charge is thrown
+    blastPush: 4,           // m/s, push from a charge going off near you
+    blastPushRange: 2,      // m beyond the blast sphere that still pushes
+    saveEvery: 2,           // s, the player record is written at most this often while it changes
   },
-  suit: { o2Seconds: 150 },
   scan: { radius: 60, pulseSeconds: 1.3, revealSeconds: 15, cooldown: 3 },
-  inventory: { pack: 20, hold: 60 },
   terrain: { loadRadius: 120, unloadRadius: 160, updateDistance: 6, horizonSize: 1200, horizonStep: 8, horizonSnap: 24, horizonHole: 72 },
   dock: { duration: 7.5 },
   save: { intervalSeconds: 30 },

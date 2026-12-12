@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
+import { Player, type MoveInput } from '../../src/game/player';
+
+const O = T.onFoot;
+type Solid = (x: number, y: number, z: number) => number;
+/** Flat floor: solid below y = 0. */
+const floor: Solid = (_x, y) => (y < 0 ? 1 : -1);
+/** The floor plus a ledge of height h for x ≥ 2. */
+const ledge = (h: number): Solid => (x, y) => (y < 0 || (x >= 2 && y < h) ? 1 : -1);
+const idle: MoveInput = { forward: 0, strafe: 0, run: false, jump: false, yaw: 0 };
+/** yaw −π/2 faces +x (forward is (−sin yaw, −cos yaw)). */
+const east: MoveInput = { ...idle, forward: 1, yaw: -Math.PI / 2 };
+const env = (gravity: number) => ({ gravity, wind: { x: 0, z: 0 }, roofed: false });
+const run = (p: Player, s: Solid, seconds: number, input: MoveInput | ((t: number) => MoveInput), gravity = 1.6) => {
+  let maxY = p.y;
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    p.step(1 / 60, typeof input === 'function' ? input(t) : input, env(gravity), s);
+    maxY = Math.max(maxY, p.y);
+  }
+  return maxY;
+};
+
+describe('player', () => {
+  it('stands on flat ground', () => {
+    const p = new Player(0.5, 0.5, 0.5);
+    run(p, floor, 2, idle);
+    expect(p.y).toBeCloseTo(0, 1);
+    expect(p.onGround).toBe(true);
+  });
+
+  it('walks at walking speed and runs faster', () => {
+    const p = new Player(0, 0, 0);
+    run(p, floor, 1, east);
+    const walked = p.x;
+    run(p, floor, 1, { ...east, run: true });
+    expect(walked).toBeGreaterThan(O.walk * 0.7);
+    expect(p.x - walked).toBeGreaterThan(O.run * 0.85);
+    expect(p.z).toBeCloseTo(0, 3);
+  });
+
+  it('climbs a 0.55 m ledge without jumping and is stopped by a 0.6 m one', () => {
+    const a = new Player(0, 0, 0);
+    run(a, ledge(0.55), 2, east);
+    expect(a.x).toBeGreaterThan(3);
+    expect(a.y).toBeCloseTo(0.55, 1);
+    const b = new Player(0, 0, 0);
+    run(b, ledge(0.6), 2, east);
+    expect(b.x).toBeLessThan(2 - O.radius + 0.05);
+    expect(b.y).toBeCloseTo(0, 1);
+  });
+
+  it('jumps as high as its take-off speed allows on each world', () => {
+    for (const g of [0.6, 1.6, 3.8, 7]) {
+      const p = new Player(0, 0, 0);
+      run(p, floor, 0.2, idle, g);
+      const top = run(p, floor, 30, (t) => ({ ...idle, jump: t < 0.05 }), g);
+      expect(top).toBeGreaterThan((O.jumpSpeed ** 2 / (2 * g)) * 0.93);
+      expect(top).toBeLessThan((O.jumpSpeed ** 2 / (2 * g)) * 1.07);
+    }
+  });
+
+  it('cannot hop onto a 1 m block on the giant, but the jetpack lifts it', () => {
+    const p = new Player(0, 0, 0);
+    run(p, ledge(1), 2, (t) => ({ ...east, jump: t < 0.05 }), 7);
+    expect(p.y).toBeCloseTo(0, 1);
+    const q = new Player(0, 0, 0);
+    run(q, ledge(1), 3, (t) => ({ ...east, jump: t < 0.9 }), 7);
+    expect(q.y).toBeCloseTo(1, 1);
+  });
+
+  it('fires the jetpack for jetSeconds, then only after a full recharge on the ground', () => {
+    const p = new Player(0, 0, 0);
+    run(p, floor, 0.2, idle);
+    run(p, floor, O.jetSeconds + 1, { ...idle, jump: true });
+    expect(p.jet).toBeCloseTo(0, 5);
+    expect(p.jetLocked).toBe(true);
+    for (let i = 0; i < 6000 && !p.onGround; i++) p.step(1 / 60, idle, env(1.6), floor); // falls back and lands
+    run(p, floor, O.jetRecharge / 2, idle);
+    expect(p.jetLocked).toBe(true);
+    run(p, floor, O.jetRecharge / 2 + 0.1, idle);
+    expect(p.jet).toBeCloseTo(O.jetSeconds, 5);
+    expect(p.jetLocked).toBe(false);
+  });
+
+  it('stops at a ceiling', () => {
+    const roof: Solid = (_x, y) => (y < 0 || y >= 2.2 ? 1 : -1);
+    const p = new Player(0, 0, 0);
+    run(p, roof, 0.2, idle);
+    const top = run(p, roof, 3, { ...idle, jump: true });
+    expect(top + O.height).toBeLessThanOrEqual(2.2 + 0.02);
+  });
+
+  it('is stopped by a wall and slides along it', () => {
+    const wall: Solid = (x, y) => (y < 0 || x >= 3 ? 1 : -1);
+    const p = new Player(0, 0, 0);
+    run(p, wall, 2, { ...idle, forward: 1, yaw: -Math.PI / 2 - 0.5 });
+    expect(p.x).toBeLessThan(3 - O.radius + 0.01);
+    expect(Math.abs(p.z)).toBeGreaterThan(1);
+  });
+
+  it('treats unknown ground as solid, so it never falls through it', () => {
+    const unknown: Solid = (x, y) => (x > 5 ? NaN : y < 0 ? 1 : -1);
+    const p = new Player(0, 0, 0);
+    run(p, unknown, 4, east);
+    expect(p.x).toBeLessThan(5);
+    expect(p.y).toBeGreaterThan(-0.05);
+  });
+
+  it('moves up out of rock it is stuck in, at most unstickMax', () => {
+    const p = new Player(0, -1.2, 0);
+    expect(p.unstick(floor)).toBe('moved');
+    expect(p.y).toBeCloseTo(0, 1);
+    const deep = new Player(0, -10, 0);
+    expect(deep.unstick(floor)).toBe('stuck');
+    expect(new Player(0, 0, 0).unstick(floor)).toBe('ok');
+  });
+
+  it('says whether a block overlaps it', () => {
+    const p = new Player(10.5, 5, 10.5);
+    expect(p.overlaps({ x: 10, y: 5, z: 10 })).toBe(true);
+    expect(p.overlaps({ x: 10, y: 6, z: 10 })).toBe(true);
+    expect(p.overlaps({ x: 10, y: 7, z: 10 })).toBe(false);
+    expect(p.overlaps({ x: 11, y: 5, z: 10 })).toBe(false);
+    expect(p.overlaps({ x: 10, y: 4, z: 10 })).toBe(false);
+  });
+
+  it('is pushed by wind only under open sky', () => {
+    const a = new Player(0, 0, 0), b = new Player(0, 0, 0);
+    for (let t = 0; t < 3; t += 1 / 60) {
+      a.step(1 / 60, idle, { gravity: 3.8, wind: { x: 2.6, z: 0 }, roofed: false }, floor);
+      b.step(1 / 60, idle, { gravity: 3.8, wind: { x: 2.6, z: 0 }, roofed: true }, floor);
+    }
+    expect(a.x).toBeGreaterThan(0.05);
+    expect(b.x).toBeCloseTo(0, 5);
+  });
+});

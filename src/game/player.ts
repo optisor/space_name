@@ -1,0 +1,227 @@
+import { TUNING as T } from '../data/tuning';
+import type { BlockPos } from '../voxel/tools';
+
+export type Solidity = (x: number, y: number, z: number) => number;
+
+export interface MoveInput {
+  /** −1 to 1 along the view direction (flattened), and to the right. */
+  forward: number;
+  strafe: number;
+  run: boolean;
+  /** Space is held. */
+  jump: boolean;
+  /** Radians; forward is (−sin yaw, −cos yaw), as the camera's. */
+  yaw: number;
+}
+
+export interface MoveEnv {
+  gravity: number;
+  /** Gust acceleration now, m/s², in x and z. */
+  wind: { x: number; z: number };
+  /** Rock overhead: no wind. */
+  roofed: boolean;
+}
+
+const O = T.onFoot;
+/** Heights above the feet sampled for the body, and the ring of points round the axis. */
+const BODY = [0.05, 0.45, 0.9, 1.35, O.height - 0.01];
+/** The same with a sample just above the feet, for stepping up and unsticking (the feet must be clear too). */
+const BODY_LOW = [0.01, ...BODY];
+const RING = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
+/** Longest move per sub-step, m. */
+const SUB = 0.1;
+/** Seconds Space must be held in the air (from the take-off on) before the jetpack fires without a second press. */
+const HOLD = 0.3;
+/** Step-up search increment, m. */
+const LIFT = 0.05;
+
+/**
+ * The astronaut (on-foot design, 4.2): a capsule `height` tall and `radius` wide, moved against the scene's solidity.
+ * Solid is > 0; unknown (NaN) counts as solid. x, y, z are the feet.
+ */
+export class Player {
+  vx = 0;
+  vy = 0;
+  vz = 0;
+  onGround = false;
+  /** Seconds of jetpack thrust left. */
+  jet: number = O.jetSeconds;
+  /** Ran empty: no thrust until full again. */
+  jetLocked = false;
+  /** Space was pressed while in the air (or the jump has peaked), so holding it fires the jetpack. */
+  private jetArmed = false;
+  private jumpHeld = false;
+  /** Seconds Space has been held in the air without a break. */
+  private heldAir = 0;
+
+  constructor(public x: number, public y: number, public z: number) {}
+
+  private static solid(s: Solidity, x: number, y: number, z: number): boolean {
+    return !(s(x, y, z) <= 0);
+  }
+
+  /** Whether the body at feet (x, y, z) touches anything solid; `low` also samples just above the feet. */
+  private blocked(s: Solidity, x: number, y: number, z: number, low = false): boolean {
+    for (const h of low ? BODY_LOW : BODY) {
+      if (Player.solid(s, x, y + h, z)) return true;
+      for (const [c, d] of RING) if (Player.solid(s, x + c * O.radius, y + h, z + d * O.radius)) return true;
+    }
+    return false;
+  }
+
+  /** Whether there is ground just under the feet (the centre or the inner ring). */
+  private grounded(s: Solidity, x: number, y: number, z: number): boolean {
+    const r = O.radius * 0.7, below = y - 0.04;
+    if (Player.solid(s, x, below, z)) return true;
+    for (const [c, d] of RING) if (Player.solid(s, x + c * r, below, z + d * r)) return true;
+    return false;
+  }
+
+  step(dt: number, input: MoveInput, env: MoveEnv, s: Solidity): void {
+    // Horizontal velocity follows the keys: fully on the ground, airControl in the air.
+    const fx = -Math.sin(input.yaw), fz = -Math.cos(input.yaw), rx = Math.cos(input.yaw), rz = -Math.sin(input.yaw);
+    let wx = fx * input.forward + rx * input.strafe, wz = fz * input.forward + rz * input.strafe;
+    const len = Math.hypot(wx, wz);
+    const speed = input.run ? O.run : O.walk;
+    if (len > 1e-9) {
+      wx = (wx / len) * speed;
+      wz = (wz / len) * speed;
+    }
+    const k = Math.min(1, O.accel * (this.onGround ? 1 : O.airControl) * dt);
+    this.vx += (wx - this.vx) * k;
+    this.vz += (wz - this.vz) * k;
+    if (!env.roofed) {
+      this.vx += env.wind.x * O.windShare * dt;
+      this.vz += env.wind.z * O.windShare * dt;
+    }
+
+    // Jump on a fresh press on the ground; the jetpack while Space is held in the air once armed.
+    const pressed = input.jump && !this.jumpHeld;
+    this.jumpHeld = input.jump;
+    if (pressed && this.onGround) {
+      this.vy = O.jumpSpeed;
+      this.onGround = false;
+      this.jetArmed = false;
+    } else if (pressed && !this.onGround) this.jetArmed = true;
+    this.heldAir = input.jump && !this.onGround ? this.heldAir + dt : 0;
+    if (!this.onGround && input.jump && (this.vy <= 0 || this.heldAir >= HOLD)) this.jetArmed = true;
+    this.vy -= env.gravity * dt;
+    if (input.jump && !this.onGround && this.jetArmed && !this.jetLocked && this.jet > 0) {
+      const burn = Math.min(dt, this.jet);
+      this.vy += (env.gravity + O.jetExtra) * burn;
+      this.jet -= burn;
+      if (this.jet <= 1e-9) {
+        this.jet = 0;
+        this.jetLocked = true;
+      }
+    }
+    if (this.onGround && this.jet < O.jetSeconds) {
+      this.jet = Math.min(O.jetSeconds, this.jet + (O.jetSeconds / O.jetRecharge) * dt);
+      if (this.jet >= O.jetSeconds) this.jetLocked = false;
+    }
+    if (!input.jump) this.jetArmed = this.jetArmed && !this.onGround;
+
+    // Move in sub-steps: horizontal with step-up and sliding, then vertical.
+    const dist = Math.max(Math.hypot(this.vx, this.vz) * dt, Math.abs(this.vy) * dt);
+    const n = Math.min(50, Math.max(1, Math.ceil(dist / SUB)));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      this.moveFlat(s, this.vx * h, this.vz * h);
+      this.moveUp(s, this.vy * h);
+    }
+    if (this.onGround && !this.grounded(s, this.x, this.y, this.z)) this.onGround = false;
+  }
+
+  private moveFlat(s: Solidity, dx: number, dz: number): void {
+    if (dx === 0 && dz === 0) return;
+    if (this.tryFlat(s, dx, dz)) return;
+    if (dx !== 0 && this.tryFlat(s, dx, 0)) return;
+    if (dz !== 0 && this.tryFlat(s, 0, dz)) return;
+    // Blocked both ways: stop against the wall.
+    this.vx = 0;
+    this.vz = 0;
+  }
+
+  private tryFlat(s: Solidity, dx: number, dz: number): boolean {
+    const x = this.x + dx, z = this.z + dz;
+    if (!this.blocked(s, x, this.y, z)) {
+      this.x = x;
+      this.z = z;
+      return true;
+    }
+    if (!this.onGround) return false;
+    for (let k = 1; k * LIFT <= O.stepUp + 1e-9; k++) {
+      const lift = (k * Math.round(LIFT * 100)) / 100;
+      if (!this.blocked(s, x, this.y + lift, z, true) && !this.blocked(s, this.x, this.y + lift, this.z, true)) {
+        this.x = x;
+        this.z = z;
+        this.y += lift;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private moveUp(s: Solidity, dy: number): void {
+    if (dy === 0) return;
+    const y = this.y + dy;
+    if (dy < 0) {
+      if (this.grounded(s, this.x, y, this.z)) {
+        // Land: rise back out of the ground in small steps (feet clear of it), at most 0.8 m.
+        let top = y;
+        for (let j = 0; j < 40 && this.grounded(s, this.x, top + 0.04, this.z); j++) top += 0.02;
+        this.y = top;
+        this.vy = 0;
+        this.onGround = true;
+        return;
+      }
+      if (this.blocked(s, this.x, y, this.z)) {
+        // Caught on a side ledge while falling: stop.
+        this.vy = 0;
+        return;
+      }
+      this.y = y;
+      return;
+    }
+    if (this.blocked(s, this.x, y, this.z)) {
+      this.vy = 0;
+      return;
+    }
+    this.y = y;
+    this.onGround = false;
+  }
+
+  /** A sudden push, e.g. from a blast. */
+  push(vx: number, vy: number, vz: number): void {
+    this.vx += vx;
+    this.vy += vy;
+    this.vz += vz;
+    if (vy > 0) this.onGround = false;
+  }
+
+  /** Moves up out of rock: 'ok' when free, 'moved' when lifted (at most unstickMax), 'stuck' when there is no room. */
+  unstick(s: Solidity): 'ok' | 'moved' | 'stuck' {
+    if (!this.blocked(s, this.x, this.y, this.z, true)) return 'ok';
+    for (let k = 1; k * LIFT <= O.unstickMax + 1e-9; k++) {
+      const y = this.y + (k * Math.round(LIFT * 100)) / 100;
+      if (!this.blocked(s, this.x, y, this.z, true)) {
+        this.y = y;
+        this.vy = 0;
+        return 'moved';
+      }
+    }
+    return 'stuck';
+  }
+
+  /** Whether a 1 m block would overlap the capsule (placing refuses it). */
+  overlaps(b: BlockPos): boolean {
+    const nx = Math.max(b.x, Math.min(b.x + 1, this.x)), nz = Math.max(b.z, Math.min(b.z + 1, this.z));
+    if (Math.hypot(this.x - nx, this.z - nz) >= O.radius) return false;
+    return b.y < this.y + O.height && b.y + 1 > this.y;
+  }
+
+  /** The eye point. */
+  eye(): { x: number; y: number; z: number } {
+    return { x: this.x, y: this.y + O.eye, z: this.z };
+  }
+}
