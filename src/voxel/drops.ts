@@ -40,7 +40,11 @@ export interface Pickup {
  */
 export class Drops {
   readonly items: Drop[] = [];
+  /** Counts the times drops came or went, so a renderer can skip work while the set is the same. */
+  revision = 0;
   private next = 1;
+  /** The block grids changed since the last step: resting drops look at their ground again. */
+  private groundDirty = false;
 
   constructor(private readonly solidity: (x: number, y: number, z: number) => number, private readonly gravity: number) {}
 
@@ -57,6 +61,15 @@ export class Drops {
     make('block', 0, 0, 0);
     const slot = oreSlot(b.ore);
     if (b.tonnes > 0 && slot > 0) make('ore', 0.25, slot, b.tonnes);
+    // A long borer shaft breaks thousands of blocks: keep the newest maxDrops, as the oldest lie farthest behind.
+    const over = this.items.length - T.blockDig.maxDrops;
+    if (over > 0) this.items.splice(0, over);
+    this.revision++;
+  }
+
+  /** The ground changed (blocks broken or placed): resting drops check whether they still lie on something. */
+  groundChanged(): void {
+    this.groundDirty = true;
   }
 
   /** Moves every drop on by dt seconds; returns the drops that reached the camera this step. */
@@ -64,6 +77,8 @@ export class Drops {
     const b = T.blockDig, half = b.dropSize / 2, got: Pickup[] = [];
     // Unknown solidity (NaN: tiles not loaded) counts as ground, so nothing falls through unloaded rock.
     const ground = (x: number, y: number, z: number) => !(this.solidity(x, y, z) <= 0);
+    const recheck = this.groundDirty, before = this.items.length;
+    this.groundDirty = false;
     for (let i = this.items.length - 1; i >= 0; i--) {
       const d = this.items[i];
       d.age += dt;
@@ -89,8 +104,8 @@ export class Drops {
         continue;
       }
       if (d.resting) {
-        // Ground broken away under a resting drop lets it fall again.
-        if (!ground(d.x, d.y - half - 0.02, d.z)) d.resting = false;
+        // Ground broken away under a resting drop lets it fall again; the ground only changes with the block grids.
+        if (recheck && !ground(d.x, d.y - half - 0.02, d.z)) d.resting = false;
         else continue;
       }
       // Sub-step the fall so a lag spike or a fast drop cannot skip over a thin floor.
@@ -109,6 +124,7 @@ export class Drops {
         } else d.y = y;
       }
     }
+    if (this.items.length !== before) this.revision++;
     return got;
   }
 }

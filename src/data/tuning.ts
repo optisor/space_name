@@ -123,6 +123,7 @@ export const TUNING = {
     vehicleSize: 4,                         // blocks, width and height of the vehicle's tunnel
     vehicleAhead: 3,                        // slices ahead of the camera the vehicle looks for blocks to break
     dropLife: 300,                          // s a drop lies before it vanishes
+    maxDrops: 1024,                         // drops alive at once; past it the oldest vanish (one instanced mesh draws them all)
     dropSize: 0.25,                         // m, side of a dropped block item
     dropPop: 1.5,                           // m/s, upward speed a drop pops out of its block with
     dropSpin: 0.8,                          // rad/s, how fast a resting drop turns

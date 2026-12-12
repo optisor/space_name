@@ -37,9 +37,49 @@ describe('drops', () => {
     expect(i.y - T.blockDig.dropSize / 2).toBeGreaterThanOrEqual(10);
     expect(i.y - T.blockDig.dropSize / 2).toBeLessThan(10.05);
     w.open = true;
+    d.groundChanged();
     run(d, 0.5);
     expect(i.resting).toBe(false);
     expect(i.y).toBeLessThan(10);
+  });
+
+  it('re-checks the ground under resting drops only after the ground changed', () => {
+    const { w, solidity } = world();
+    let probes = 0;
+    const d = new Drops((x, y, z) => (probes++, solidity(x, y, z)), 3.8);
+    d.spawn(block());
+    run(d, 4);
+    const i = d.items[0];
+    expect(i.resting).toBe(true);
+    w.open = true;
+    probes = 0;
+    run(d, 0.5);
+    expect(probes).toBe(0);
+    expect(i.resting).toBe(true);
+    d.groundChanged();
+    run(d, 0.5);
+    expect(i.resting).toBe(false);
+  });
+
+  it('keeps at most maxDrops alive, dropping the oldest first', () => {
+    const { solidity } = world(), d = new Drops(solidity, 1.6), max = T.blockDig.maxDrops;
+    for (let n = 0; n < max + 10; n++) d.spawn(block({ x: n }));
+    expect(d.items.length).toBe(max);
+    expect(d.items[0].x).toBe(10.5);
+    expect(d.items[max - 1].x).toBe(max + 9.5);
+  });
+
+  it('counts a revision whenever drops come or go', () => {
+    const { solidity } = world(), d = new Drops(solidity, 1.6);
+    const r0 = d.revision;
+    d.spawn(block());
+    expect(d.revision).toBeGreaterThan(r0);
+    const r1 = d.revision;
+    run(d, 1);
+    expect(d.revision).toBe(r1);
+    run(d, 1, { x: 20.5, y: 12, z: 5.5 });
+    expect(d.items.length).toBe(0);
+    expect(d.revision).toBeGreaterThan(r1);
   });
 
   it('vanishes after dropLife', () => {
