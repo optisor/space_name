@@ -152,7 +152,6 @@ function showOver(p: PlanetData, bytes: Uint8Array): void {
 async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void> {
   menu.hidden = true;
   hud.reset();
-  hud.commodities = p.meta.geology.commodities;
   $('debug').hidden = true;
   hudRoot.hidden = false;
   session.onRunOver = () => {
@@ -171,8 +170,10 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
 
 session.onMessage = (text, warn) => hud.message(text, warn);
 session.onHud = (h) => hud.update(h);
-session.onBackpack = () => hud.togglePanel();
+session.onPanel = (which) => hud.togglePanel(which);
 hud.onKeep = (i) => session.toggleKeep(i);
+hud.onSlot = (i, g) => session.setSlot(i, g);
+hud.onSpares = (packs, charges) => session.setSpares(packs, charges);
 
 // ---------- debug panel ----------
 
@@ -198,4 +199,13 @@ if (wantPlanet) void openPlanet(wantPlanet, Number(params.get('pad') ?? 0) || 0)
 else void showPlanets();
 
 // Dev builds only: lets browser checks reach the session and the scene.
-if (import.meta.env.DEV) Object.assign(window, { game: { session, scene: session.scene } });
+if (import.meta.env.DEV) {
+  Object.assign(window, {
+    game: {
+      session, scene: session.scene,
+      debugMule: () => session.debugMule(),
+      debugGive: (material: number, n: number) => session.debugGive(material, n),
+      debugBattery: (charge: number) => session.debugBattery(charge),
+    },
+  });
+}

@@ -1,4 +1,4 @@
-/** Every key binding of the game, by action (on-foot design, 4.2 to 4.5). */
+/** Every key binding of the game, by action (on-foot design, 4.2 to 4.4; gear design, 7). */
 export const KEYS = {
   forward: ['KeyW', 'ArrowUp'],
   back: ['KeyS', 'ArrowDown'],
@@ -10,9 +10,10 @@ export const KEYS = {
   camera: ['KeyV'],
   backpack: ['Tab'],
   debug: ['Backquote'],
-  laser: ['Digit1'],
-  charge: ['Digit2'],
-  place3: ['Digit3'], place4: ['Digit4'], place5: ['Digit5'], place6: ['Digit6'], place7: ['Digit7'], place8: ['Digit8'], place9: ['Digit9'],
+  slot1: ['Digit1'], slot2: ['Digit2'], slot3: ['Digit3'], slot4: ['Digit4'],
+  swap: ['KeyR'],
+  pickup: ['KeyF'],
+  mule: ['KeyG'],
 } as const;
 
 export type Action = keyof typeof KEYS;

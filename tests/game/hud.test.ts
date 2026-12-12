@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDistance, oxygenText, slotLabel, vignetteCss } from '../../src/game/hud';
-import { material } from '../../src/geology/materials';
-import { resource } from '../../src/data/resources';
+import { batteryText, formatDistance, loadText, muleText, oxygenText, stackText, vignetteCss } from '../../src/game/hud';
 
 describe('hud formatters', () => {
   it('formats distances in metres and kilometres', () => {
@@ -19,13 +17,15 @@ describe('hud formatters', () => {
     expect(oxygenText(-0.2)).toBe('O₂ 0%');
   });
 
-  it('labels block slots by material and count, ore slots by commodity and tonnes', () => {
-    const ids = ['iron', 'gold'];
-    const m = material(1).name;
-    expect(slotLabel({ key: 'b:1', count: 12, tonnes: 0, keep: false }, ids)).toBe(`${m} × 12`);
-    expect(slotLabel({ key: 'o:2', count: 3, tonnes: 1.256, keep: false }, ids)).toBe(`${resource('gold').name} ore 1.26 t`);
-    expect(slotLabel({ key: 'o:1', count: 1, tonnes: 0.5, keep: true }, ids)).toBe(`${resource('iron').name} ore 0.50 t`);
-    expect(slotLabel({ key: 'o:9', count: 1, tonnes: 0.5, keep: false }, ids)).toBe('Ore 0.50 t');
+  it('labels stacks, the suit load, the laser pack and the mule', () => {
+    expect(stackText({ name: 'Granite block', count: 3, kg: 8100 })).toBe('Granite block × 3 · 8.1 t');
+    expect(stackText({ name: 'Copper ore', count: 1, kg: 400 })).toBe('Copper ore · 400 kg');
+    expect(loadText(41.2, 666.67)).toBe('Load 41 / 667 kg');
+    expect(batteryText(0.634, 0)).toBe('Laser 63%');
+    expect(batteryText(0, 0.5)).toBe('Swapping 50%');
+    const mule = { state: 'Following' as const, kg: 2700, dist: 6.2, bearing: 0, near: true, load: [] };
+    expect(muleText(mule)).toBe('Mule following · 2.7 t · 6 m');
+    expect(muleText({ ...mule, state: 'Stuck', dist: 23 })).toBe('Mule stuck · 23 m');
   });
 
   it('computes the suffocation vignette: opacity follows suffocating, the clear radius narrows 60% to 20%', () => {
