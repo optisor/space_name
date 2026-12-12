@@ -82,6 +82,36 @@ describe('mule', () => {
     expect(m.x).toBeGreaterThan(G.muleSpeed * 3 * 0.4);
   });
 
+  it('keeps its pace when steps run out of time: the time of a cut step carries over', () => {
+    // Each solidity call takes 20 µs on this clock, about what it costs in the game.
+    let now = 0;
+    Mule.clock = () => now;
+    const s: Solid = (x, y, z) => ((now += 0.02), floor(x, y, z));
+    const m = new Mule(0, 0, 0);
+    m.heading = -Math.PI / 2;
+    run(m, s, 1, { x: 0, y: 0, z: 0 }, () => (now = 0));
+    run(m, s, 8, { x: 40, y: 0, z: 0 }, () => (now = 0));
+    expect(m.x).toBeGreaterThanOrEqual(0.85 * G.muleSpeed * 8);
+  });
+
+  it('falls from 4 m in about the free-fall time, on a slow clock too', () => {
+    for (const cost of [0, 0.02]) {
+      let now = 0;
+      Mule.clock = () => now;
+      const s: Solid = (x, y, z) => ((now += cost), floor(x, y, z));
+      const m = new Mule(0, 4, 0);
+      let t = 0;
+      while (m.y > 1e-3 && t < 10) {
+        m.step(DT, { x: 0, y: 0, z: 0 }, s);
+        now = 0;
+        t += DT;
+      }
+      const free = Math.sqrt((2 * 4) / G.muleFall);
+      expect(t).toBeGreaterThan(free * 0.75);
+      expect(t).toBeLessThan(free * 1.25);
+    }
+  });
+
   it('follows on flat ground and stops about 4 m behind', () => {
     const m = new Mule(0, 0, 0);
     run(m, floor, 15, far);
@@ -132,11 +162,11 @@ describe('mule', () => {
     expect(a.x).toBeGreaterThan(8);
     expect(a.y).toBeGreaterThan(3);
     const b = new Mule(0, 0, 0);
-    // It may nose onto the foot of it (y is the footprint's highest point; samples are on a 0.1 m grid), but gets no
-    // further.
+    // It may nose onto the foot of it (y is the footprint's highest point), but gets no further: measured, its centre
+    // stays under x = 2.81 and its height under 1.61 m; the bounds allow 0.2 m more.
     run(b, slope(40), 20, far, (m) => {
       expect(m.x).toBeLessThan(3);
-      expect(m.y).toBeLessThan(2);
+      expect(m.y).toBeLessThan(1.81);
     });
   });
 
@@ -292,6 +322,51 @@ describe('mule', () => {
     expect(led.most).toBeLessThanOrEqual(budget);
     expect(led.lowest).toBeGreaterThan(-0.01);
     expect(led.x).toBeGreaterThan(10);
+  });
+
+  it('escapes only so far and so long: a blocked route does not carry it on over the void', () => {
+    // It stands on a pad north of a 3 m wall 1 m thick; firm ground lies only south of the wall. The pad is dug away.
+    let dug = false;
+    const s: Solid = (x, y, z) => {
+      if (z >= -2.2 && z < -1.2 && y < 3) return 1;
+      if (z < -2.2) return y < 0 ? 1 : -1;
+      const pad = Math.abs(x) < 2.5 && z < 2.5;
+      return y < (pad && !dug ? 0 : -30) ? 1 : -1;
+    };
+    const m = new Mule(0, 0, 0);
+    m.toggle();
+    const here = { x: 0, y: 0, z: 0 };
+    run(m, s, 0.5, here);
+    dug = true;
+    m.groundChanged();
+    let far2 = 0, held = 0;
+    run(m, s, 15, here, (n) => {
+      if (n.y > -0.01) {
+        far2 = Math.max(far2, Math.hypot(n.x, n.z));
+        held += DT;
+      }
+    });
+    expect(far2).toBeLessThanOrEqual(G.muleEscape + 1 + 0.1);
+    expect(held).toBeLessThanOrEqual(G.muleEscapeTime + 0.6);
+    expect(m.y).toBeLessThan(-1);
+  });
+
+  it('looks again when the ground changes during its search, and stays when it is firm again', () => {
+    let dug = false;
+    const s: Solid = (x, y, z) => (y < (dug && Math.abs(x) < 3.5 && Math.abs(z) < 3.5 ? -4 : 0) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    m.toggle();
+    const here = { x: 0, y: 0, z: 0 };
+    run(m, s, 0.5, here);
+    dug = true;
+    m.groundChanged();
+    m.step(DT, here, s);
+    // Filled in again before the search ends.
+    dug = false;
+    m.groundChanged();
+    run(m, s, 3, here);
+    expect([m.x, m.z]).toEqual([0, 0]);
+    expect(m.y).toBeCloseTo(0, 3);
   });
 
   it('falls when the ground is dug away all round it', () => {

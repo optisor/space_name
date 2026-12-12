@@ -34,10 +34,12 @@ const RAD = Math.PI / 180;
 const TURNS = [...G.muleTurns, ...G.muleBackOff].map((d) => d * RAD);
 const KEEP = G.muleKeep * RAD;
 const MAX_SLOPE = Math.tan(G.muleSlope * RAD);
-// Numeric method, not behaviour: slack on the step height (m), halvings of a scan cell (to 4 mm), the unbury search
+// Numeric method, not behaviour: slack on the step height (m), halvings of a scan cell, the unbury search
 // increment (m), and the size of each remembered-column table (a power of two).
 const EPS = 0.01;
-const HALVINGS = Math.ceil(Math.log2(G.muleCell / 0.004));
+/** How finely a surface is found within a scan cell, m: about the 4 mm the halvings below reach. */
+const SCAN_PRECISION = 0.004;
+const HALVINGS = Math.ceil(Math.log2(G.muleCell / SCAN_PRECISION));
 const LIFT = 0.05;
 const TABLE = 1024;
 /** What drive() did. */
@@ -71,9 +73,14 @@ const solid = (s: Solidity, x: number, y: number, z: number): boolean => {
  * the ground and the cells, not on the mule's exact height, so a resting mule does not jitter.
  */
 function surface(s: Solidity, x: number, z: number, top: number, bottom: number): number {
+  if (solid(s, x, top * G.muleCell, z)) return Infinity;
+  return scanDown(s, x, z, top - 1, bottom);
+}
+
+/** The first rock going down from cell `from` to cell `bottom`, found within its cell by halving, or −∞; sets `found`. */
+function scanDown(s: Solidity, x: number, z: number, from: number, bottom: number): number {
   const cell = G.muleCell;
-  if (solid(s, x, top * cell, z)) return Infinity;
-  for (let n = top - 1; n >= bottom; n--) {
+  for (let n = from; n >= bottom; n--) {
     if (!solid(s, x, n * cell, z)) continue;
     found = n;
     let lo = n * cell, hi = (n + 1) * cell;
@@ -172,6 +179,14 @@ export class Mule {
   private searchRing = 1;
   private searchSpot = 0;
   private searched = 0;
+  /** How far it has driven escaping, m. */
+  private escapeDriven = 0;
+  /** The ground changed during a search or escape: look at the centre again, and search afresh if still undermined. */
+  private rethink = false;
+  /** Time from steps cut short by a budget before anything moved, s, made up on the next whole step (muleCatchUp). */
+  private owed = 0;
+  /** This step moved it or let it fall, so its time is spent even if the step is cut short later. */
+  private used = false;
   /** The escape failed: the next settle lets it fall. */
   private giveUp = false;
 
@@ -214,31 +229,45 @@ export class Mule {
 
   /**
    * The surface of sample `sh`'s grid column nearest (x, z), scanned from cell `top` down to cell `bottom`: exactly what
-   * surface() gives there, reusing what is remembered of the column.
+   * surface() gives there. What is remembered of the column is reused: cells above those known clear are looked at
+   * (one call each), and a column with no rock found so far is looked at further down only below where it was looked
+   * at before. Anything else not covered (the top at or under rock found before, rock above the new top) is scanned
+   * afresh.
    */
   private column(s: Solidity, sh: number, x: number, z: number, top: number, bottom: number): number {
     const g = G.muleGrid, off = (sh * g) / PTS.length, cell = G.muleCell;
     const ix = Math.round((x + off) / g), iz = Math.round((z + off) / g), px = ix * g - off, pz = iz * g - off;
     const i = Mule.slot(ix, iz, sh, 0);
     if (this.cg[i] === this.gen && this.cx[i] === ix && this.cz[i] === iz && this.cs[i] === sh) {
-      const v = this.cv[i];
-      let known = this.ctop[i];
+      const v = this.cv[i], known = this.ctop[i], low = this.ccell[i];
       if (v === Infinity) {
         if (top === known) return Infinity;
+      } else if (v !== -Infinity && top <= low) {
+        // At or under the rock found before: its top cell is that rock, as surface() would find; below it, unknown.
+        if (top === low) return Infinity;
+      } else if (v === -Infinity && top < low) {
+        // Under all that was looked at: scan afresh.
       } else {
-        // Cells above those known clear: look at them, one call each, and take them in when clear.
         unknown = false;
-        let ok = true;
+        let clear = true;
         for (let n = known + 1; n <= top; n++) {
           if (solid(s, px, n * cell, pz)) {
-            ok = false;
+            clear = false;
             break;
           }
         }
-        if (ok && !unknown && top > known) this.ctop[i] = known = top;
-        if (ok && top <= known) {
-          if (v !== -Infinity) return this.ccell[i] >= bottom ? v : -Infinity;
-          if (bottom >= this.ccell[i]) return -Infinity;
+        if (clear) {
+          if (top > known && !unknown) this.ctop[i] = top;
+          if (v !== -Infinity) return low >= bottom ? v : -Infinity;
+          if (bottom >= low) return -Infinity;
+          // No rock down to `low`: look on down to `bottom`.
+          unknown = false;
+          const w = scanDown(s, px, pz, low - 1, bottom);
+          if (!unknown) {
+            this.ccell[i] = w === -Infinity ? bottom : found;
+            this.cv[i] = w;
+          }
+          return w;
         }
       }
     }
@@ -250,7 +279,7 @@ export class Mule {
       this.cs[i] = sh;
       this.cg[i] = this.gen;
       this.ctop[i] = top;
-      this.ccell[i] = v === -Infinity ? bottom : found;
+      this.ccell[i] = v === -Infinity ? bottom : v === Infinity ? top : found;
       this.cv[i] = v;
     }
     return v;
@@ -291,6 +320,7 @@ export class Mule {
   groundChanged(): void {
     this.dirty = true;
     this.gen++;
+    if (this.searching || this.escaping) this.rethink = true;
   }
 
   /**
@@ -497,14 +527,19 @@ export class Mule {
     spent = 0;
     cap = G.muleCallBudget;
     this.out = false;
+    this.used = false;
     this.started = Mule.clock();
     if (s !== this.lastSolid) {
       this.lastSolid = s;
       this.gen++;
     }
+    // The time of steps cut short before anything moved is made up now (at most muleCatchUp), so a mule over budget
+    // keeps its pace and falls at the right speed.
+    const t = Math.min(dt + this.owed, G.muleCatchUp);
     const before = Math.hypot(target.x - this.x, target.z - this.z);
     const following = this.mode === 'follow';
-    if (this.dirty || !this.onGround) this.settle(s, dt, gravity);
+    if (this.rethink) this.lookAgain(s);
+    if (!this.out && (this.dirty || !this.onGround)) this.settle(s, t, gravity);
     let moved = false;
     if (this.searching && !this.out) {
       this.waiting = false;
@@ -514,41 +549,68 @@ export class Mule {
       // Still looking, out of budget, or not yet settled: holds still.
     } else if (this.escaping) {
       this.waiting = false;
-      moved = this.drive(s, dt, this.escapeX, this.escapeZ, 0, false) === MOVED;
-      this.escapeLeft -= dt;
-      const there = Math.hypot(this.escapeX - this.x, this.escapeZ - this.z) < 1e-6;
-      if (there || this.firm(s, this.x, this.z) || this.escapeLeft <= 0) {
-        this.escaping = false;
-        this.giveUp = !there && this.escapeLeft <= 0;
-        this.dirty = true;
+      const x = this.x, z = this.z;
+      moved = this.drive(s, t, this.escapeX, this.escapeZ, 0, false) === MOVED;
+      if (!this.out) {
+        this.escapeLeft -= t;
+        this.escapeDriven += Math.hypot(this.x - x, this.z - z);
+        const there = Math.hypot(this.escapeX - this.x, this.escapeZ - this.z) < 1e-6;
+        const firm = this.firm(s, this.x, this.z);
+        if (!this.out && (there || firm || this.escapeLeft <= 0 || this.escapeDriven > G.muleEscape + 1)) {
+          // There, or on firm ground; or too long or too far: it stops holding on, and settles (or falls).
+          this.escaping = false;
+          this.giveUp = !there && !firm;
+          this.dirty = true;
+        }
       }
     } else if (following && !this.buried) {
-      const r = this.drive(s, dt, target.x, target.z, G.muleFollow, target.y < this.y - G.muleStep);
+      const r = this.drive(s, t, target.x, target.z, G.muleFollow, target.y < this.y - G.muleStep);
       moved = r === MOVED;
       if (!this.out) this.waiting = r === EDGE;
     } else this.waiting = false;
     const after = Math.hypot(target.x - this.x, target.z - this.z);
+    if (moved) this.used = true;
 
-    if (moved && this.dirty) this.settle(s, dt, gravity);
+    if (moved && this.dirty && !this.out) this.settle(s, t, gravity);
 
+    const whole = !this.out || this.used;
+    this.owed = whole ? 0 : t;
     // Stuck: no progress toward the target (its own movement aside) for muleStuck seconds while following and far, and
-    // neither waiting at an edge nor escaping.
-    if (following && after > G.muleFollow + 1 && !this.waiting && !this.escaping && !this.searching) {
-      this.gain = Math.max(0, this.gain + before - after);
-      if (this.gain >= G.muleGain) this.progress();
-      else {
-        this.stall += dt;
-        if (this.stall >= this.nextFlip) {
-          this.side = -this.side;
-          this.steer = NaN;
-          this.leg *= 2;
-          this.nextFlip += this.leg;
+    // neither waiting at an edge nor escaping. Counted on whole steps only (a cut step's time comes later).
+    if (whole) {
+      if (following && after > G.muleFollow + 1 && !this.waiting && !this.escaping && !this.searching) {
+        this.gain = Math.max(0, this.gain + before - after);
+        if (this.gain >= G.muleGain) this.progress();
+        else {
+          this.stall += t;
+          if (this.stall >= this.nextFlip) {
+            this.side = -this.side;
+            this.steer = NaN;
+            this.leg *= 2;
+            this.nextFlip += this.leg;
+          }
+          if (this.stall >= G.muleStuck) this.stuck = true;
         }
-        if (this.stall >= G.muleStuck) this.stuck = true;
-      }
-    } else this.progress();
+      } else this.progress();
+    }
     if (this.buried) this.stuck = true;
     cap = Infinity;
+  }
+
+  /** The ground changed while searching or escaping: firm under the centre again, it stops; else a search starts over. */
+  private lookAgain(s: Solidity): void {
+    const firm = this.firm(s, this.x, this.z);
+    if (this.out) return;
+    this.rethink = false;
+    if (firm) {
+      this.searching = false;
+      this.escaping = false;
+      this.dirty = true;
+    } else if (this.searching) {
+      this.searchRing = 1;
+      this.searchSpot = 0;
+      this.searched = 0;
+    }
   }
 
   /**
@@ -571,7 +633,7 @@ export class Mule {
     let budget = G.muleEscapeBudget;
     for (; this.searchRing * G.muleEscapeRing <= G.muleEscape + 1e-9; this.searchRing++, this.searchSpot = 0) {
       const r = this.searchRing * G.muleEscapeRing;
-      const count = Math.max(8, Math.ceil((2 * Math.PI * r) / G.muleEscapeArc));
+      const count = Math.max(G.muleEscapeRingMin, Math.ceil((2 * Math.PI * r) / G.muleEscapeArc));
       for (; this.searchSpot < count; this.searchSpot++) {
         if (budget <= 0) return;
         if (this.searched >= G.muleEscapeSamples) break;
@@ -588,7 +650,8 @@ export class Mule {
           this.escaping = true;
           this.escapeX = x;
           this.escapeZ = z;
-          this.escapeLeft = G.muleStuck;
+          this.escapeLeft = G.muleEscapeTime;
+          this.escapeDriven = 0;
           this.steer = NaN;
           this.retry = 0;
           this.sweep = 0;
@@ -670,6 +733,7 @@ export class Mule {
       return;
     }
     this.onGround = false;
+    this.used = true;
     this.vy += gravity * dt;
     const y = this.y - this.vy * dt;
     if (g !== -Infinity && y <= g) this.rested(g);

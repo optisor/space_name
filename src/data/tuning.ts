@@ -225,11 +225,14 @@ export const TUNING = {
     muleUnstickMax: 3,       // m a buried mule is moved up at most
     muleEscape: 6,           // m it looks for firm ground when the ground under its middle is dug away
     muleEscapeRing: 0.5,     // m between the rings of spots it tries, nearest first
-    muleEscapeArc: 1,        // m between the spots round a ring (at least 8 a ring)
+    muleEscapeArc: 1,        // m between the spots round a ring
+    muleEscapeRingMin: 8,    // spots a ring at least
+    muleEscapeTime: 5,       // s it may take to get there, holding its height (muleEscape / muleSpeed + 2 s)
     muleEscapeSamples: 300,  // spots tried at most for one change of the ground
     muleEscapeBudget: 25,    // spots tried a frame, so the search spreads over frames (it holds its height meanwhile)
     muleCallBudget: 1500,    // solidity calls a step at most; work left over carries to the next frame, holding still
     muleMsBudget: 1.2,       // ms a step at most, checked with the call budget; work left over carries to the next frame
+    muleCatchUp: 0.25,       // s of steps cut short by the budgets made up at most on the next whole step
     muleUnload: 10,          // m from the lander for boarding to unload it
     muleStart: 3,            // m along x from the lander's spawn point where a new mule starts
     muleBoxes: 12,           // block shapes in the drawn mule's bed at a full load
