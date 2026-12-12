@@ -125,18 +125,30 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
 | Click the view | Lock the mouse to look around (Esc frees it; dragging looks if the lock is refused) |
 | W A S D or arrows | Walk; Shift runs |
 | Space | Jump; hold it in the air to fire the jetpack (3 s, recharges on the ground) |
-| 1, 2 | Hand laser, charges (thrown up to 15 m) |
+| 1 to 4 | Tool slots (the laser, charges; chosen at the lander) |
 | Left mouse | Use the tool |
-| Right mouse | Place a block from the backpack; 3 to 9 or the wheel choose which |
+| Right mouse | Place a block from the backpack, or from the mule within 8 m; the wheel chooses which |
+| F | Pick up the drop you aim at (its name and mass show under the crosshair) |
+| R | Swap the laser's battery pack (2 s) |
+| G | Mule: stay or follow |
 | E | Board the lander or step out; take the backpack from a body |
 | V | First person or over the shoulder |
-| Tab | Backpack panel: click a slot to keep it when unloading |
+| Tab | Outside: backpack list (click to keep when unloading). Aboard: equipment panel |
 | ` | Debug panel: tool tier and charge size |
 
 - **Gravity is the planet's own.** The same push off the ground jumps about 7.5 m on the asteroid and 0.65 m on the
   heavy giant, where a 1 m block needs the jetpack or a placed step.
-- **Backpack and hold.** The backpack has 8 slots of 50; a slot holds one material. Boarding the lander unloads every
-  slot not marked keep into its 40-slot hold and refills the suit.
+- **Real mass and the mule.** Everything weighs what it would: a 1 m block is its material's density in tonnes
+  (regolith 1.5 t, granite 2.7 t, iron-nickel 7.8 t). Nothing is picked up on its own: aim at a drop and press F.
+  Small things go into your backpack if your suit can bear them; blocks go into the mule, a tracked carrier that
+  follows you (G makes it stay) and hauls 10 t. Boarding with the mule within 10 m unloads it and your backpack into
+  the lander's 40 t hold. The design is in [docs/design/gear.md](docs/design/gear.md).
+- **The suit's load.** The suit bears 400 N beyond itself, so it carries 250 kg on the moon but 57 kg on the heavy
+  giant. Your tools, spare packs, charges and backpack all count. Past 60% of the limit you slow down and jump lower;
+  at the limit you take nothing more.
+- **Gear and batteries.** Your gear lives in the lander; aboard, the equipment panel fills the 4 tool slots and
+  chooses spare packs and charges. The laser runs on battery packs: 5 minutes of firing at tier 1, less at higher
+  tiers. R swaps in a spare; packs recharge aboard from the ship's power reserve, which its solar panels refill.
 - **Oxygen and crew.** The tank lasts 10 minutes outside. At 0% you suffocate over 30 s; reach the lander in time or
   that crew member is dead for good. The body stays where it fell with its backpack, and the next crew member steps
   out of the lander. The run starts with 2 crew; when the last one dies, the run is over and a new run clears that
@@ -145,7 +157,7 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
   to the block saves, so a reload continues where you were.
 
 The code: `src/scene/` holds the planet scene shared with the viewer (terrain, blocks, tools, drops) and its
-renderer-free digging logic; `src/game/` holds the player, oxygen, crew, lander, saving, input, camera, HUD and the
+renderer-free digging logic; `src/game/` holds the player, mass and suit load, cargo, gear, the mule, oxygen, crew, lander, saving, input, camera, HUD and the
 session that ties a visit together.
 
 ## Planet viewer
