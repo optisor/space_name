@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { GRANITE, SANDSTONE, packOre } from '../../src/geology/materials';
 import { Drops } from '../../src/voxel/drops';
+import type { Pickup } from '../../src/voxel/drops';
 import type { BrokenBlock } from '../../src/voxel/tools';
 
 /** Flat ground: solid below y = 10, except a hole at x 20–21 that `open` can make. */
@@ -132,5 +133,41 @@ describe('drops', () => {
     d.step(1, far);
     expect(d.items[0].resting).toBe(true);
     expect(d.items[0].y - T.blockDig.dropSize / 2).toBeGreaterThanOrEqual(10);
+  });
+
+  it('hands a drop to a taker when it comes within the radius, and returns nothing', () => {
+    const { solidity } = world(), d = new Drops(solidity, 1.6);
+    d.spawn(block());
+    const eye = { x: 20.5, y: 11, z: 5.5 };
+    const taken: Pickup[] = [];
+    const got = [];
+    for (let t = 0; t < 3; t += 1 / 60) got.push(...d.step(1 / 60, eye, (p) => (taken.push(p), true), 1.5));
+    expect(got).toEqual([]);
+    expect(taken).toHaveLength(1);
+    expect(d.items).toHaveLength(0);
+  });
+
+  it('leaves a refused drop lying and asks again later', () => {
+    const { solidity } = world(), d = new Drops(solidity, 1.6);
+    d.spawn(block());
+    const eye = { x: 20.5, y: 11, z: 5.5 };
+    let asked = 0, accept = false;
+    const take = () => (asked++, accept);
+    for (let t = 0; t < 2; t += 1 / 60) d.step(1 / 60, eye, take, 1.5);
+    expect(d.items).toHaveLength(1);
+    expect(d.items[0].flight).toBe(-1);
+    expect(asked).toBeGreaterThan(1);
+    accept = true;
+    for (let t = 0; t < 2; t += 1 / 60) d.step(1 / 60, eye, take, 1.5);
+    expect(d.items).toHaveLength(0);
+  });
+
+  it('uses the given pickup radius', () => {
+    const { solidity } = world(), d = new Drops(solidity, 1.6);
+    d.spawn(block());
+    const eye = { x: 22.3, y: 10.3, z: 5.5 }; // about 1.8 m from where the drop rests
+    let asked = 0;
+    for (let t = 0; t < 2; t += 1 / 60) d.step(1 / 60, eye, () => (asked++, true), 1.5);
+    expect(asked).toBe(0);
   });
 });

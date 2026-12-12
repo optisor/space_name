@@ -5,6 +5,7 @@ import type { BlockDamage } from '../voxel/damage';
 import type { NaturalField } from '../voxel/blockInfo';
 import type { Vec3 } from '../voxel/solidity';
 import type { Stock } from '../voxel/stock';
+import type { PlaceSource } from '../voxel/inventory';
 import { placeBlock, type BlockPos, type PlaceResult } from '../voxel/tools';
 
 export interface StockRow {
@@ -32,13 +33,13 @@ export function materialForKey(stock: Stock, n: number): number {
 }
 
 /**
- * Places one block of `material` from the stock at `at`, clearing any damage recorded there; the stock gives one up
+ * Places one block of `material` from `source` at `at`, clearing any damage recorded there; the source gives one up
  * only when the block went in.
  */
 export function placeFromStock(
-  field: NaturalField, blocks: BlockGrids, at: BlockPos, material: number, eye: Vec3, stock: Stock, damage: BlockDamage,
+  field: NaturalField, blocks: BlockGrids, at: BlockPos, material: number, eye: Vec3, source: PlaceSource, damage: BlockDamage,
 ): PlaceResult {
-  const r = placeBlock(field, blocks, at, material, eye, stock.count(material) > 0, damage);
-  if (r.ok) stock.take(material);
+  const r = placeBlock(field, blocks, at, material, eye, source.count(material) > 0, damage);
+  if (r.ok) source.take(material);
   return r;
 }

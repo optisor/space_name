@@ -24,6 +24,8 @@ export interface Drop {
   /** Seconds since it started flying to the camera; −1 while it lies. */
   flight: number;
   from: Vec3;
+  /** Handed to a taker when its flight began, so it is not returned on arrival. */
+  taken?: boolean;
 }
 
 /** Metres a drop climbs per step out of the ground it lands in. */
@@ -75,8 +77,12 @@ export class Drops {
     this.groundDirty = true;
   }
 
-  /** Moves every drop on by dt seconds; returns the drops that reached the camera this step. */
-  step(dt: number, eye: Vec3): Pickup[] {
+  /**
+   * Moves every drop on by dt seconds. Drops within `radius` of the eye fly to it. Without `take` they are returned
+   * when they arrive. With `take`, a drop is offered to it when it comes in range: taken drops fly in and are not
+   * returned; refused ones keep lying and are offered again on later steps.
+   */
+  step(dt: number, eye: Vec3, take?: (p: Pickup) => boolean, radius: number = T.blockDig.pickupRadius): Pickup[] {
     const b = T.blockDig, half = b.dropSize / 2, got: Pickup[] = [];
     // Unknown solidity (NaN: tiles not loaded) counts as ground, so nothing falls through unloaded rock.
     const ground = (x: number, y: number, z: number) => !(this.solidity(x, y, z) <= 0);
@@ -96,9 +102,12 @@ export class Drops {
         continue;
       }
       d.spin += b.dropSpin * dt;
-      if (d.flight < 0 && Math.hypot(d.x - eye.x, d.y - eye.y, d.z - eye.z) <= b.pickupRadius) {
-        d.flight = 0;
-        d.from = { x: d.x, y: d.y, z: d.z };
+      if (d.flight < 0 && Math.hypot(d.x - eye.x, d.y - eye.y, d.z - eye.z) <= radius) {
+        if (!take || take({ kind: d.kind, material: d.material, slot: d.slot, tonnes: d.tonnes })) {
+          d.flight = 0;
+          d.from = { x: d.x, y: d.y, z: d.z };
+          d.taken = !!take;
+        }
       }
       if (d.flight >= 0) {
         d.flight += dt;
@@ -108,7 +117,7 @@ export class Drops {
         d.z = d.from.z + (eye.z - d.from.z) * t;
         if (t >= 1) {
           this.items.splice(i, 1);
-          got.push({ kind: d.kind, material: d.material, slot: d.slot, tonnes: d.tonnes });
+          if (!d.taken) got.push({ kind: d.kind, material: d.material, slot: d.slot, tonnes: d.tonnes });
         }
         continue;
       }
