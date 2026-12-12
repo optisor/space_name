@@ -80,6 +80,11 @@ Changed on 2026-12-12 after play: damage is cumulative. Nothing is too hard; a l
 - **Done.** When damage reaches health the block breaks: it drops its items and adds a line to the dig report. A
   natural block's state becomes 1. A placed block's state becomes 1 if its cube holds natural ground, and 0 if it does
   not (an empty cube is the same as untouched).
+- **The smooth layer comes down with what holds it** (added 2026-12-12 after play). A surface block is a natural block
+  the smooth ground passes through, part rock and part air. When any block breaks, the surface block directly above
+  it breaks too, and so on up while the next one is a surface block too (steep slopes). It needs no damage, drops its
+  items and counts in the report like any break. Solid rock above (a cave roof, a full block) stays, so only the thin
+  smooth layer goes, never a floating lid over a hole.
 
 ## 5. Tools
 

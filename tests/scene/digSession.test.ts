@@ -13,7 +13,7 @@ describe('dig session', () => {
   it('breaks a block, reports the change and drops it, and a taker collects it', () => {
     const s = session(), changes: string[][] = [];
     s.onChange = (c) => changes.push(c.changed);
-    const at = { x: 30, y: top(30, 30), z: 30 };
+    const at = { x: 30, y: top(30, 30) + 1, z: 30 }; // the surface block itself, so nothing rests on it
     const r = s.hit('laser', [at], Infinity, 5);
     expect(Object.values(r.removed).reduce((a, b) => a + b, 0)).toBe(1);
     expect(changes).toHaveLength(1);

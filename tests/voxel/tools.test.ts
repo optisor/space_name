@@ -72,6 +72,38 @@ describe('breaking blocks', () => {
     expect(broken).toEqual([{ x: 30, y, z: 30, material: REGOLITH, ore: 0, tonnes: 0, drops: true }]);
   });
 
+  /** A column whose surface block is partly air, with natural rock under it. */
+  const surfaceColumn = () => {
+    for (let x = 20; x < 120; x++) {
+      const y = top(x, 40), s = naturalBlock(field, x, y, 40), under = naturalBlock(field, x, y - 1, 40);
+      if (s?.exists && s.surface && under?.exists && !under.surface) return { x, y, z: 40 };
+    }
+    throw new Error('no surface column in the fixture');
+  };
+
+  it('takes the surface block above a broken block down with it', () => {
+    const grids = new BlockGrids(), c = surfaceColumn();
+    const { report, broken } = smash('laser', 5, [{ x: c.x, y: c.y - 1, z: c.z }], field, grids, 2);
+    expect(grids.state(c.x, c.y - 1, c.z)).toBe(BROKEN);
+    expect(grids.state(c.x, c.y, c.z)).toBe(BROKEN);
+    expect(Object.values(report.removed).reduce((a, b) => a + b, 0)).toBe(2);
+    expect(broken.map((b) => b.y)).toEqual([c.y - 1, c.y]);
+  });
+
+  it('leaves solid rock above a broken block standing', () => {
+    const grids = new BlockGrids(), c = surfaceColumn();
+    smash('laser', 5, [{ x: c.x, y: c.y - 3, z: c.z }], field, grids, 2);
+    expect(grids.state(c.x, c.y - 3, c.z)).toBe(BROKEN);
+    expect(grids.state(c.x, c.y - 2, c.z)).toBe(UNTOUCHED);
+    expect(grids.state(c.x, c.y, c.z)).toBe(UNTOUCHED);
+  });
+
+  it('does not collapse a block that is only damaged', () => {
+    const grids = new BlockGrids(), c = surfaceColumn();
+    damageBlocks('laser', 1, [{ x: c.x, y: c.y - 1, z: c.z }], 1, field, grids, new BlockDamage(), 2);
+    expect(grids.state(c.x, c.y, c.z)).toBe(UNTOUCHED);
+  });
+
   it('counts the ore tonnes of ore blocks', () => {
     const grids = new BlockGrids();
     const at = [{ x: 162, y: 50, z: 162 }, { x: 163, y: 50, z: 162 }];
@@ -91,8 +123,14 @@ describe('breaking blocks', () => {
 
   it('marks a charge blast\'s lost drops', () => {
     const grids = new BlockGrids(), y = top(60, 60) - 2;
-    const { broken } = smash('charge', 5, chargeBlocks({ x: 60, y, z: 60 }, 4), field, grids, 2);
-    expect(broken.length).toBe(33);
+    const sphere = chargeBlocks({ x: 60, y, z: 60 }, 4);
+    const { broken } = smash('charge', 5, sphere, field, grids, 2);
+    // The 33 blocks of the sphere, and the surface blocks over it that come down with them.
+    const inSphere = new Set(sphere.map(blockKey));
+    const fell = broken.filter((b) => !inSphere.has(blockKey(b)));
+    expect(broken.length - fell.length).toBe(33);
+    expect(fell.length).toBeGreaterThan(0);
+    for (const b of fell) expect(grids.state(b.x, b.y - 1, b.z)).toBe(BROKEN);
     expect(broken.filter((b) => b.drops).length).toBe(broken.filter((b) => chargeKeeps(b.x, b.y, b.z)).length);
   });
 

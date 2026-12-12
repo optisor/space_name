@@ -1,6 +1,6 @@
 import { TUNING as T } from '../data/tuning';
 import { BRINE, GAS, WATER, oreGrade, oreSlot } from '../geology/materials';
-import { BROKEN, PLACED, UNTOUCHED, chunkKey, meshesUsing, placedState, type BlockGrids, type BlockPos } from './blocks';
+import { BROKEN, PLACED, UNTOUCHED, blockKey, chunkKey, meshesUsing, placedState, type BlockGrids, type BlockPos } from './blocks';
 import { blockInfo, naturalBlock, type BlockInfo, type NaturalField } from './blockInfo';
 import { brokenBy, health, type BlockDamage } from './damage';
 import { CHUNK, type Vec3 } from './solidity';
@@ -106,14 +106,45 @@ export function chargeKeeps(x: number, y: number, z: number): boolean {
 /**
  * Deals `amount` damage points to each named block that exists (block-digging design, section 4). Damage adds to what
  * the block already has; a block whose damage reaches its health breaks (a placed block with no natural ground in its
- * cube becomes untouched again) and its damage is cleared. Blocks below the underground's floor are left alone.
+ * cube becomes untouched again) and its damage is cleared. A surface block (part of the smooth ground, part rock and
+ * part air) above a block that breaks comes down with it, and so on up, with its drops; solid rock above stays. Blocks
+ * below the underground's floor are left alone.
  */
 export function damageBlocks(
   tool: ToolId, tier: number, at: BlockPos[], amount: number, field: NaturalField, grids: BlockGrids, damage: BlockDamage, commodities: number,
 ): BreakResult {
   const r = newReport(tool, tier, commodities), broken: BrokenBlock[] = [];
   const changed = new Set<string>(), remesh = new Set<string>();
+  /** Blocks this call wore down that still stand: material and how far gone, by block key. */
+  const standing = new Map<string, { material: number; worn: number }>();
   const floor = field.cells.grid.yBottom;
+  const remove = (p: BlockPos, b: BlockInfo, next: number) => {
+    grids.set(p.x, p.y, p.z, next);
+    damage.clear(p);
+    standing.delete(blockKey(p));
+    changed.add(chunkKey(Math.floor(p.x / CHUNK), Math.floor(p.y / CHUNK), Math.floor(p.z / CHUNK)));
+    meshesUsing(p.x, p.y, p.z, remesh);
+    r.removed[b.material] = (r.removed[b.material] ?? 0) + 1;
+    const tonnes = blockTonnes(b), slot = oreSlot(b.ore);
+    if (tonnes > 0 && slot >= 1 && slot <= commodities) r.ore[slot - 1] += tonnes;
+    if (b.hazard === GAS) r.gas = true;
+    else if (b.hazard === WATER) r.water = true;
+    else if (b.hazard === BRINE) r.brine = true;
+    if (b.fractured) r.fractured = true;
+    broken.push({ ...p, material: b.material, ore: b.placed ? 0 : b.ore, tonnes, drops: tool !== 'charge' || chargeKeeps(p.x, p.y, p.z) });
+  };
+  /** The surface blocks resting on a block that just broke come down with it. */
+  const collapse = (p: BlockPos) => {
+    for (let y = p.y + 1; ; y++) {
+      const q = { x: p.x, y, z: p.z }, b = blockInfo(field, grids, q.x, q.y, q.z);
+      if (!b) {
+        r.incomplete = true;
+        return;
+      }
+      if (!b.exists || b.placed || !b.surface) return;
+      remove(q, b, BROKEN);
+    }
+  };
   for (const p of at) {
     if (p.y < floor) continue;
     const b = blockInfo(field, grids, p.x, p.y, p.z);
@@ -124,8 +155,7 @@ export function damageBlocks(
     if (!b.exists) continue;
     const hp = health(b.hardness, b.fractured), d = damage.add(p, amount, hp);
     if (!brokenBy(d, hp)) {
-      r.damaged[b.material] = (r.damaged[b.material] ?? 0) + 1;
-      r.worst = Math.max(r.worst, d / hp);
+      standing.set(blockKey(p), { material: b.material, worn: d / hp });
       continue;
     }
     let next = BROKEN;
@@ -137,18 +167,12 @@ export function damageBlocks(
       }
       if (!n.exists) next = UNTOUCHED;
     }
-    grids.set(p.x, p.y, p.z, next);
-    damage.clear(p);
-    changed.add(chunkKey(Math.floor(p.x / CHUNK), Math.floor(p.y / CHUNK), Math.floor(p.z / CHUNK)));
-    meshesUsing(p.x, p.y, p.z, remesh);
-    r.removed[b.material] = (r.removed[b.material] ?? 0) + 1;
-    const tonnes = blockTonnes(b), slot = oreSlot(b.ore);
-    if (tonnes > 0 && slot >= 1 && slot <= commodities) r.ore[slot - 1] += tonnes;
-    if (b.hazard === GAS) r.gas = true;
-    else if (b.hazard === WATER) r.water = true;
-    else if (b.hazard === BRINE) r.brine = true;
-    if (b.fractured) r.fractured = true;
-    broken.push({ ...p, material: b.material, ore: b.placed ? 0 : b.ore, tonnes, drops: tool !== 'charge' || chargeKeeps(p.x, p.y, p.z) });
+    remove(p, b, next);
+    collapse(p);
+  }
+  for (const { material, worn } of standing.values()) {
+    r.damaged[material] = (r.damaged[material] ?? 0) + 1;
+    r.worst = Math.max(r.worst, worn);
   }
   r.changed = [...changed].sort();
   r.remesh = [...remesh].sort();

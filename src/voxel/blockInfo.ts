@@ -22,6 +22,11 @@ export interface BlockInfo {
   fractured: boolean;
   /** Tool tier needed to break it; 0 when it does not exist. */
   hardness: number;
+  /**
+   * A natural block the smooth ground passes through, part rock and part air (the surface, or a cave wall). It has no
+   * strength of its own: when the block under it breaks, it comes down too.
+   */
+  surface: boolean;
 }
 
 /** The 26 neighbour offsets, nearest first (6 faces, 12 edges, 8 corners), each group in a fixed order. */
@@ -44,6 +49,16 @@ const ring: NaturalSample[] = Array.from({ length: 27 }, newSample);
  * the centre (the sample itself), the face centres (means of 2 samples), edge middles (4) and corners (8).
  */
 export function cubeHasGround(s: ArrayLike<number>): boolean {
+  return cubePoints(s, (v) => v > 0);
+}
+
+/** Whether any of the same 27 points of the cube is air: with ground too, the smooth surface passes through it. */
+export function cubeHasAir(s: ArrayLike<number>): boolean {
+  return cubePoints(s, (v) => v <= 0);
+}
+
+/** Whether `test` holds at any of the cube's 27 points (centre, face centres, edges, corners), averaged from the samples. */
+function cubePoints(s: ArrayLike<number>, test: (v: number) => boolean): boolean {
   for (let pz = -1; pz <= 1; pz++)
     for (let py = -1; py <= 1; py++)
       for (let px = -1; px <= 1; px++) {
@@ -51,7 +66,7 @@ export function cubeHasGround(s: ArrayLike<number>): boolean {
         for (let dz = Math.min(0, pz); dz <= Math.max(0, pz); dz++)
           for (let dy = Math.min(0, py); dy <= Math.max(0, py); dy++)
             for (let dx = Math.min(0, px); dx <= Math.max(0, px); dx++, n++) sum += s[at(dx, dy, dz)];
-        if (sum / n > 0) return true;
+        if (test(sum / n)) return true;
       }
   return false;
 }
@@ -69,7 +84,7 @@ export function namingSample(solidity: (i: number) => number, material: (i: numb
   return -1;
 }
 
-const NONE: BlockInfo = { exists: false, placed: false, material: 0, ore: 0, share: 0, hazard: 0, fractured: false, hardness: 0 };
+const NONE: BlockInfo = { exists: false, placed: false, material: 0, ore: 0, share: 0, hazard: 0, fractured: false, hardness: 0, surface: false };
 
 /** The natural block at (ix, iy, iz), whatever its state; null when its tiles are not loaded. */
 export function naturalBlock(field: NaturalField, ix: number, iy: number, iz: number): BlockInfo | null {
@@ -92,7 +107,7 @@ export function naturalBlock(field: NaturalField, ix: number, iy: number, iz: nu
     }
   return {
     exists: true, placed: false, material: s.material, ore: s.ore, share: s.share, hazard,
-    fractured: (s.flags & FLAG_FRACTURED) !== 0, hardness: MATERIALS[s.material].hardness,
+    fractured: (s.flags & FLAG_FRACTURED) !== 0, hardness: MATERIALS[s.material].hardness, surface: cubeHasAir(sol),
   };
 }
 
