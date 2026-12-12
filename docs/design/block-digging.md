@@ -90,7 +90,7 @@ water, gas or brine, or dug in fractured rock. Hazards stay report lines; floodi
 - **Drops.** A broken block drops one item: a 0.25 m cube of its material. If the block holds ore it also drops an ore
   lump in the commodity colour, carrying the ore tonnes of that block (from grade and the fine-detail ore share, as
   the dig report counts it now). Items pop out of the block, fall under the planet's gravity, rest on the first solid
-  surface and turn slowly. They are not saved and vanish after `blockDig.dropLife` (300 s).
+  surface and turn slowly. They are not saved and vanish after `blockDig.dropLife` (300 s). At most `blockDig.maxDrops` (1024) are alive at once; past that the oldest vanish first, so a long borer or vehicle run keeps its newest drops.
 - **Pickup.** In the viewer the player is the free camera. Any drop within `blockDig.pickupRadius` (2 m) of the camera
   flies to it over 0.2 s and is added to the stock.
 - **Stock.** A panel in the 3D view lists block counts per material and ore tonnes per commodity. The stock is saved
