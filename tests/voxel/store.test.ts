@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
+import { Crew } from '../../src/game/crew';
+import { Oxygen } from '../../src/game/oxygen';
+import type { PlayerRecord } from '../../src/game/save';
+import { Inventory } from '../../src/voxel/inventory';
 import { GRANITE } from '../../src/geology/materials';
 import { BROKEN, BlockGrids, placedState } from '../../src/voxel/blocks';
 import { BlockDamage } from '../../src/voxel/damage';
@@ -107,6 +112,52 @@ describe('dig store', () => {
     await kv.put('rock-5/6/blocks/0,1,1', new Uint8Array([2, 0, 0]));
     expect(await store.clearStale('rock-5', 7)).toBe(1);
     expect((await store.loadDamage('rock-5', 7)).get({ x: 1, y: 2, z: 3 })).toBe(9);
+  });
+
+  function player(): PlayerRecord {
+    return {
+      v: 1, pad: 0, x: 1, y: 2, z: 3, yaw: 0.5, pitch: 0, shoulder: false, aboard: true, jet: 0,
+      pack: new Inventory(T.onFoot.pack.slots, T.onFoot.pack.stack), hold: new Inventory(T.onFoot.hold.slots, T.onFoot.hold.stack),
+      oxygen: new Oxygen(), crew: new Crew(T.onFoot.crew), tool: 'laser', tier: 1, chargeSize: T.blockDig.chargeMin,
+    };
+  }
+
+  it('keeps the player record under the planet id and reports a corrupt or missing one', async () => {
+    const kv = new MemoryKv(), store = new DigStore(kv);
+    expect(DigStore.playerKey('moon-1')).toBe('moon-1#player');
+    expect(await store.loadPlayer('moon-1')).toEqual({ record: null, corrupt: false });
+    const r = player();
+    await store.savePlayer('moon-1', r);
+    const back = await store.loadPlayer('moon-1');
+    expect(back.corrupt).toBe(false);
+    expect(JSON.stringify(back.record)).toBe(JSON.stringify(r));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await kv.put(DigStore.playerKey('moon-1'), new Uint8Array([1, 2, 3]));
+      expect(await store.loadPlayer('moon-1')).toEqual({ record: null, corrupt: true });
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('clears everything saved for a planet and leaves other planets, including ones sharing its prefix', async () => {
+    const kv = new MemoryKv(), store = new DigStore(kv), b = dug();
+    for (const id of ['moon-1', 'moon-2', 'moon-10']) {
+      await store.save(id, 7, b, b.keys());
+      await store.save(id, 6, b, b.keys());
+      await store.saveStock(id, new Stock());
+      await store.saveDamage(id, 7, new BlockDamage());
+      await store.savePlayer(id, player());
+    }
+    await store.clearPlanet('moon-1');
+    expect(await kv.keys('moon-1/')).toEqual([]);
+    for (const k of ['moon-1#stock', 'moon-1#damage', 'moon-1#player']) expect(await kv.get(k)).toBeUndefined();
+    expect((await kv.keys('moon-2')).length).toBe(7);
+    expect((await kv.keys('moon-10')).length).toBe(7);
+    expect(await kv.get('moon-2#player')).toBeDefined();
+    expect(await kv.get('moon-10#stock')).toBeDefined();
+    await store.clearPlanet('moon-1');
   });
 
   it('has no IndexedDB backend where the browser has none', async () => {

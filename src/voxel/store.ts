@@ -1,3 +1,4 @@
+import { decodePlayer, encodePlayer, type PlayerRecord } from '../game/save';
 import { BlockGrids, decodeChunk, encodeChunk, parseChunkKey } from './blocks';
 import { BlockDamage } from './damage';
 import { Stock } from './stock';
@@ -138,6 +139,10 @@ export class DigStore {
     return `${planetId}#damage`;
   }
 
+  static playerKey(planetId: string): string {
+    return `${planetId}#player`;
+  }
+
   /** A key of this planet that is current: this generator version and the block format. */
   private static current(key: string, version: number): string | null {
     const p = key.split('/');
@@ -215,5 +220,27 @@ export class DigStore {
 
   async saveDamage(planetId: string, version: number, damage: BlockDamage): Promise<void> {
     await this.kv.put(DigStore.damageKey(planetId), damage.encode(version));
+  }
+
+  /** The planet's on-foot player record; `corrupt` when one is saved but does not decode. */
+  async loadPlayer(planetId: string): Promise<{ record: PlayerRecord | null; corrupt: boolean }> {
+    const bytes = await this.kv.get(DigStore.playerKey(planetId));
+    if (!bytes) return { record: null, corrupt: false };
+    try {
+      return { record: decodePlayer(bytes), corrupt: false };
+    } catch (err) {
+      console.warn(`Saved player for ${planetId} could not be read: ${err instanceof Error ? err.message : String(err)}`);
+      return { record: null, corrupt: true };
+    }
+  }
+
+  async savePlayer(planetId: string, r: PlayerRecord): Promise<void> {
+    await this.kv.put(DigStore.playerKey(planetId), encodePlayer(r));
+  }
+
+  /** Deletes everything saved for a planet: block grids of every version, stock, damage and the player record. */
+  async clearPlanet(planetId: string): Promise<void> {
+    const keys = [...(await this.kv.keys(`${planetId}/`)), DigStore.stockKey(planetId), DigStore.damageKey(planetId), DigStore.playerKey(planetId)];
+    await this.kv.write(keys.map((k): [string, null] => [k, null]));
   }
 }
