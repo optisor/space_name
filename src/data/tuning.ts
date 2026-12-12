@@ -91,6 +91,10 @@ export const TUNING = {
     blastPush: 4,           // m/s, push from a charge going off near you
     blastPushRange: 2,      // m beyond the blast sphere that still pushes
     saveEvery: 2,           // s, the player record is written at most this often while it changes
+    messageSeconds: 4,      // s a HUD message shows before it fades out
+    messageMax: 4,          // HUD messages shown at once; the oldest goes first
+    vignette: { clearFrom: 0.6, clearTo: 0.2, dimBelow: 0.1, dimMax: 0.3 }, // suffocation view: clear share of the radius at 0 and at full suffocation; oxygen share under which the view dims, and the dimming at an empty tank
+    lowOxygen: 0.2,         // share of a tank under which the oxygen bar turns red
   },
   scan: { radius: 60, pulseSeconds: 1.3, revealSeconds: 15, cooldown: 3 },
   terrain: { loadRadius: 120, unloadRadius: 160, updateDistance: 6, horizonSize: 1200, horizonStep: 8, horizonSnap: 24, horizonHole: 72 },

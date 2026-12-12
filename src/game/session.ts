@@ -651,6 +651,15 @@ export class GameSession {
     }));
   }
 
+  /** Marks or unmarks a backpack slot "keep" (kept back when unloading into the lander) and saves. */
+  toggleKeep(i: number): void {
+    const s = this.pack.slots[i];
+    if (!s || this.over) return;
+    this.pack.setKeep(i, !s.keep);
+    this.dirty = true;
+    this.saveNow();
+  }
+
   /** Queues the player record for writing now. */
   private saveNow(): void {
     const p = this.planet;

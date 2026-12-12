@@ -18,21 +18,3 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .list button span { color: #8f98ac; font-size: 12px; }
 #menu .dot { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; }
 #menu .link { padding: 0; color: #8fb0ff; font: inherit; font-size: 13px; background: none; border: 0; cursor: pointer; }
-
-/* The HUD layer: a temporary text readout until the HUD proper. */
-#hud { position: absolute; inset: 0; z-index: 2; pointer-events: none; font-family: 'Pixelify Sans', system-ui, sans-serif; text-shadow: 0 1px 2px #000; }
-#hud[hidden] { display: none; }
-#hud.suffocating { box-shadow: inset 0 0 180px 60px rgba(0, 0, 0, 0.85); }
-#hud .crosshair { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; }
-#hud .crosshair::before, #hud .crosshair::after { content: ''; position: absolute; background: rgba(255, 255, 255, 0.8); }
-#hud .crosshair::before { left: 6px; top: 0; width: 2px; height: 14px; }
-#hud .crosshair::after { left: 0; top: 6px; width: 14px; height: 2px; }
-#readout { position: absolute; left: 16px; bottom: 14px; font-size: 15px; line-height: 1.45; }
-#messages { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; }
-#messages .msg { padding: 3px 10px; font-size: 17px; background: rgba(8, 10, 18, 0.55); border-radius: 4px; }
-#messages .warn { color: #ffb36b; }
-#banner { position: absolute; top: 0; left: 0; right: 0; padding: 6px; font-size: 14px; text-align: center; color: #ffd27a; background: rgba(60, 30, 0, 0.75); }
-#banner[hidden] { display: none; }
-#debug { position: absolute; top: 40px; right: 16px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; pointer-events: auto; font-family: 'Work Sans', system-ui, sans-serif; font-size: 13px; background: rgba(16, 19, 29, 0.9); border: 1px solid #262c3d; border-radius: 6px; }
-#debug[hidden] { display: none; }
-#debug select { margin-left: 6px; }

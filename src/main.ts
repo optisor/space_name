@@ -1,10 +1,11 @@
 import './style.css';
+import './game/game.css';
 import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
 import { GameSaves } from './game/saving';
-import { GameSession, type HudState } from './game/session';
-import { material } from './geology/materials';
+import { Hud } from './game/hud';
+import { GameSession } from './game/session';
 import type { PlanetData } from './planetgen/generate';
 import { DIFFICULTY_LABELS } from './planetgen/landing';
 import { HttpBlobStore } from './store/httpBlobStore';
@@ -14,21 +15,17 @@ import { DigStore, openIdbKv } from './voxel/store';
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 const app = $('app');
-const hud = $('hud');
-hud.innerHTML = `
-  <div class="crosshair"></div>
-  <div id="readout"></div>
-  <div id="messages"></div>
-  <div id="banner" hidden></div>
+const hudRoot = $('hud');
+const hud = new Hud(hudRoot);
+hudRoot.insertAdjacentHTML('beforeend', `
   <div id="debug" hidden>
     <b>Debug</b>
     <label>Tier <select id="debug-tier"></select></label>
     <label>Charge size <select id="debug-charge"></select></label>
-  </div>`;
-hud.hidden = true;
+  </div>`);
+hudRoot.hidden = true;
 const menu = document.createElement('div');
 menu.id = 'menu';
 app.appendChild(menu);
@@ -40,14 +37,10 @@ const session = new GameSession(app, saves);
 /** Bumped by every planet open, so a slow load that was overtaken drops its result. */
 let loadToken = 0;
 
-function banner(): void {
-  const b = $('banner');
-  b.textContent = "Progress can't be saved in this browser.";
-  b.hidden = false;
-}
-saves.onNoSave = banner;
+const noSaveBanner = () => hud.banner("Progress can't be saved in this browser.");
+saves.onNoSave = noSaveBanner;
 void digStore.then((ds) => {
-  if (!ds) banner();
+  if (!ds) noSaveBanner();
 });
 
 function panel(html: string): void {
@@ -58,7 +51,7 @@ function panel(html: string): void {
 // ---------- planets ----------
 
 async function showPlanets(error?: string): Promise<void> {
-  hud.hidden = true;
+  hudRoot.hidden = true;
   panel(`<h1>Deepcore</h1>${error ? `<p class="err">${esc(error)}</p>` : ''}<p class="muted">Loading the planets…</p>`);
   try {
     const list = await store.list();
@@ -105,7 +98,7 @@ async function openPlanet(id: string, pad?: number): Promise<void> {
 // ---------- pads ----------
 
 async function showPads(p: PlanetData, bytes: Uint8Array): Promise<void> {
-  hud.hidden = true;
+  hudRoot.hidden = true;
   const ds = await digStore;
   const saved = ds ? await ds.loadPlayer(p.meta.id).catch(() => ({ record: null, corrupt: false })) : null;
   const r = saved?.record;
@@ -139,7 +132,7 @@ function showOver(p: PlanetData, bytes: Uint8Array): void {
     <button type="button" class="link" data-back>Back to the planets</button>`);
   menu.querySelector<HTMLButtonElement>('[data-new]')!.onclick = async () => {
     await session.stop();
-    hud.hidden = true;
+    hudRoot.hidden = true;
     try {
       const ds = await digStore;
       await ds?.clearPlanet(p.meta.id);
@@ -158,9 +151,10 @@ function showOver(p: PlanetData, bytes: Uint8Array): void {
 
 async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void> {
   menu.hidden = true;
-  $('messages').innerHTML = '';
+  hud.reset();
+  hud.commodities = p.meta.geology.commodities;
   $('debug').hidden = true;
-  hud.hidden = false;
+  hudRoot.hidden = false;
   session.onRunOver = () => showOver(p, bytes);
   try {
     await session.start(p, bytes, pad);
@@ -169,39 +163,13 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
     void showPlanets(`Couldn't open ${p.meta.id}: ${errText(err)}`);
     return;
   }
-  message('Click the view to look around; Esc frees the mouse.');
+  hud.message('Click the view to look around; Esc frees the mouse.');
 }
 
-/** A short message that fades after a few seconds. */
-function message(text: string, warn = false): void {
-  const box = $('messages');
-  const el = document.createElement('div');
-  el.className = warn ? 'msg warn' : 'msg';
-  el.textContent = text;
-  box.appendChild(el);
-  while (box.children.length > 4) box.firstElementChild!.remove();
-  setTimeout(() => el.remove(), 5000);
-}
-session.onMessage = message;
-
-/** The temporary text readout, until the HUD proper. */
-const compass = (b: number) => {
-  const deg = Math.round((b * 180) / Math.PI);
-  return Math.abs(deg) < 10 ? 'ahead' : `${Math.abs(deg)}° ${deg > 0 ? 'right' : 'left'}`;
-};
-session.onHud = (h: HudState) => {
-  const chosen = h.selected ? `${material(h.selected).name} × ${h.pack.reduce((n, s) => n + (s?.key === `b:${h.selected}` ? s.count : 0), 0)}` : 'none';
-  const total = h.pack.reduce((n, s) => n + (s?.count ?? 0), 0);
-  const lines = [
-    `Oxygen ${pct(h.oxygen)}${h.suffocating > 0 ? ` · SUFFOCATING ${pct(h.suffocating)}` : ''} · Jet ${pct(h.jet)}${h.jetLocked ? ' (recharging)' : ''}`,
-    `Backpack ${total} · Place: ${chosen} · ${h.tool === 'laser' ? `Laser tier ${h.tier}` : `Charges size ${h.chargeSize}, tier ${h.tier}`}`,
-    `Crew ${h.crewLeft} · Lander ${h.lander.dist.toFixed(0)} m ${compass(h.lander.bearing)}${h.bodies.map((b) => ` · Body ${b.dist.toFixed(0)} m ${compass(b.bearing)}`).join('')}`,
-    h.aboard ? 'Aboard the lander: E steps out' : h.canBoard ? 'E boards the lander' : h.nearBody ? "E takes the body's backpack" : '',
-    h.aimed ? `${h.aimed.name}${h.aimed.crack ? ` · cracked ${h.aimed.crack}` : ''}` : '',
-  ];
-  $('readout').innerHTML = lines.filter(Boolean).map(esc).join('<br>');
-  hud.classList.toggle('suffocating', h.suffocating > 0);
-};
+session.onMessage = (text, warn) => hud.message(text, warn);
+session.onHud = (h) => hud.update(h);
+session.onBackpack = () => hud.togglePanel();
+hud.onKeep = (i) => session.toggleKeep(i);
 
 // ---------- debug panel ----------
 
