@@ -52,6 +52,8 @@ export interface DigStats {
 
 /** The 3D bar's tool choice: flying only, or one of the four block tools. */
 export type DigTool = 'fly' | ToolId;
+/** A taker that refuses every drop. */
+const NEVER = (): boolean => false;
 
 export interface SceneOptions {
   /** Viewer only: see-through ground. */
@@ -189,6 +191,8 @@ export class PlanetScene {
   private charges: { at: BlockPos; normal: Vec3; size: number; tier: number; fuse: number; mark: THREE.Mesh }[] = [];
   /** Whether tools may act (setActive). */
   private activeOn = false;
+  /** The hand laser has power (setToolPowered): without it the beam does not show and nothing is dug. */
+  private powered = true;
   /** The vehicle's drive key is held (setDriving). */
   private driving = false;
   /** Extra metres added to every reach (setReachBonus). */
@@ -494,6 +498,7 @@ export class PlanetScene {
     this.carves.clear();
     this.carveFrame = this.lastCarveFrames = -1;
     this.firing = this.activeOn = this.driving = false;
+    this.powered = true;
     // The owner's settings start clean on the next open.
     this.take = null;
     this.pickupRadius = undefined;
@@ -743,6 +748,11 @@ export class PlanetScene {
     this.activeOn = on;
   }
 
+  /** Whether the hand laser has power (the game's battery pack; the viewer never turns it off). */
+  setToolPowered(on: boolean): void {
+    this.powered = on;
+  }
+
   /** The tool's button is held (the laser breaks the aimed block while it is). */
   setFiring(on: boolean): void {
     this.firing = on;
@@ -848,35 +858,36 @@ export class PlanetScene {
 
   /**
    * Fires the selected tool once at the crosshair: a charge is set on the aimed block with a fuse; the borer starts
-   * on the aimed block's column, or stops when it is already boring. The laser breaks by holding (stepHand).
+   * on the aimed block's column, or stops when it is already boring. The laser breaks by holding (stepHand). Returns
+   * whether a charge was set or the borer started or stopped.
    */
-  useTool(reach?: number): void {
+  useTool(reach?: number): boolean {
     const p = this.planet;
-    if (!p) return;
+    if (!p) return false;
     switch (this.tool) {
       case 'charge': {
         const a = this.aimNow((reach ?? this.chargeReach) + this.reachBonus);
-        if (!a || !this.chargeMark) break;
+        if (!a || !this.chargeMark) return false;
         const mark = new THREE.Mesh(this.chargeMark.geometry, this.chargeMark.material);
         mark.position.set(a.block.x + 0.5 + a.normal.x * 0.5, a.block.y + 0.5 + a.normal.y * 0.5, a.block.z + 0.5 + a.normal.z * 0.5);
         this.scene.add(mark);
         this.charges.push({ at: a.block, normal: a.normal, size: this.chargeSize, tier: this.tier, fuse: T.blockDig.chargeFuse, mark });
-        break;
+        return true;
       }
       case 'borer': {
         if (this.borer) {
           this.borer = null;
-          break;
+          return true;
         }
         const a = this.aimNow(T.tools.borer.reach + this.reachBonus);
-        if (!a) break;
+        if (!a) return false;
         const floor = Math.max(p.volume.grid.yBottom, a.block.y - T.tools.borer.maxDepth);
         this.borer = { x: a.block.x, z: a.block.z, y: a.block.y, floor, retries: 0 };
         this.borerReport = null;
-        break;
+        return true;
       }
       default:
-        break;
+        return false;
     }
   }
 
@@ -923,7 +934,7 @@ export class PlanetScene {
   /** The hand laser damages the aimed block at its tier's rate while held; a block worn through breaks and reports. */
   private stepHand(dt: number): void {
     const a = this.tool === 'laser' ? this.aimedHit : null;
-    if (!a || !this.aimedInfo?.exists || !this.firing || !this.activeOn) return;
+    if (!a || !this.aimedInfo?.exists || !this.firing || !this.activeOn || !this.powered) return;
     const r = this.hit('laser', [a.block], tierDamage(this.tier) * dt, false);
     if (r && Object.keys(r.removed).length) this.onDug(r);
   }
@@ -932,7 +943,7 @@ export class PlanetScene {
   private stepBeam(dt: number): void {
     const beam = this.beam, a = this.aimedHit, info = this.aimedInfo;
     if (!beam) return;
-    if (this.tool !== 'laser' || !a || !info?.exists || !this.firing || !this.activeOn) {
+    if (this.tool !== 'laser' || !a || !info?.exists || !this.firing || !this.activeOn || !this.powered) {
       beam.hide();
       return;
     }
@@ -1062,7 +1073,8 @@ export class PlanetScene {
   private stepDrops(dt: number): void {
     const dig = this.dig;
     if (!dig) return;
-    dig.stepDrops(dt, this.pickupPoint ?? this.camera.position, this.take ?? (() => false), this.pickupRadius);
+    // With no taker, no drop is offered (a radius below zero), so nothing flies and nothing is allocated for it.
+    dig.stepDrops(dt, this.pickupPoint ?? this.camera.position, this.take ?? NEVER, this.take ? this.pickupRadius : -1);
     this.drawDrops();
   }
 
