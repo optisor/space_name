@@ -22,7 +22,7 @@ player wanted the ground to work as blocks: every 1 m block always exists, and y
 |---|---|
 | What is blocks | Smooth surface and smooth far ground; wherever you dig, 1 m blocks |
 | Block size | 1 m, on the existing 1 m grid. A 4 m geology cell holds 64 blocks |
-| Breaking | Hold to break; time set by hardness; cracks in 5 stages; progress resets if you let go or look away |
+| Breaking | Cumulative damage: each block has health by hardness, each tool deals damage by tier, damage adds up and is saved; cracks in 5 stages show it (changed 2026-12-12 from a hard tier gate) |
 | Drops and placing | Broken blocks drop items that you collect; collected rock and regolith can be placed |
 | Tools | All four, block-based: laser (one block), charge (sphere), borer (3 x 3 column), vehicle (4 x 4 tunnel) |
 | Where a cut meets smooth ground | Clean cube cuts: the rim follows the ground's curve, cut faces are flat with crisp edges (option A of the block look mockups) |
@@ -50,40 +50,50 @@ player wanted the ground to work as blocks: every 1 m block always exists, and y
 
 ## 4. Breaking
 
+Changed on 2026-12-12 after play: damage is cumulative. Nothing is too hard; a low tier only takes longer.
+
 - **Aim.** The hand tool targets the first block a ray from the camera hits, out to `blockDig.reach` (7 m). The ray
   hits the real surface: smooth ground, a cut face or a placed block. The targeted block gets a thin outline; the face
   the ray entered through is highlighted, as that is where a placed block goes.
-- **Time.** Breaking time in seconds is `blockDig.breakTime[hardness]`:
+- **Health.** Every block has health points set by its hardness, `blockDig.health[hardness]`, equal to
+  `breakTime[hardness] × tierDamage[hardness]`, so a tool of the block's own tier breaks it in `breakTime`:
 
-  | Hardness | Examples | Time |
-  |---|---|---|
-  | 1 | Regolith, sand, salt, ice | 0.3 s |
-  | 2 | Sandstone, shale, limestone | 0.8 s |
-  | 3 | Basalt, altered rock | 1.5 s |
-  | 4 | Granite, gabbro | 2.5 s |
-  | 5 | Iron-nickel | 4.0 s |
+  | Hardness | Examples | Health | Time at its own tier |
+  |---|---|---|---|
+  | 1 | Regolith, sand, salt, ice | 30 | 0.3 s |
+  | 2 | Sandstone, shale, limestone, gossan | 114.3 | 0.8 s |
+  | 3 | Basalt, altered rock | 306.1 | 1.5 s |
+  | 4 | Granite, gabbro | 728.9 | 2.5 s |
+  | 5 | Iron-nickel | 1666 | 4.0 s |
 
-  Each tool tier above the block's hardness multiplies the time by `blockDig.tierSpeedup` (0.7). Fractured rock
-  multiplies it by `blockDig.fracturedSpeedup` (0.7). A placed block breaks in its material's time.
-- **Too hard.** If the tool tier is below the block's hardness, nothing happens and the outline turns red.
-- **Cracks.** A crack overlay on the targeted block shows progress in 5 stages.
-- **Reset.** Letting go, aiming at another block, losing pointer lock or leaving the window resets progress.
-- **Done.** The block drops its items and adds a line to the dig report. A natural block's state becomes 1. A placed
-  block's state becomes 1 if its cube holds natural ground, and 0 if it does not (an empty cube is the same as
-  untouched).
+  Fractured rock has `blockDig.fracturedSpeedup` (0.7) times the health. A placed block has its material's health.
+- **Damage.** A tool of tier t deals `blockDig.tierDamage[t]` points per second (laser, borer, vehicle), where
+  `tierDamage[t] = 100 / 0.7^(t − 1)`: 100, 142.9, 204.1, 291.5, 416.5. Every tier damages every block. When the
+  tier is at least the hardness, the break time is the old `breakTime[hardness] × 0.7^(tier − hardness)`; below it,
+  it is longer (a tier 1 laser takes about 17 s on iron-nickel).
+- **Damage adds up and stays.** Damage is stored per block and kept until the block breaks: letting go, aiming away,
+  losing focus or switching tools does not reset it, and damage from any tool adds to damage from any other. It is
+  saved with the digs (section 9). Breaking or placing a block clears its damage.
+- **Cracks.** The targeted block shows cracks in 5 stages from its stored damage: stage `ceil(5 × damage / health)`,
+  none when undamaged.
+- **Done.** When damage reaches health the block breaks: it drops its items and adds a line to the dig report. A
+  natural block's state becomes 1. A placed block's state becomes 1 if its cube holds natural ground, and 0 if it does
+  not (an empty cube is the same as untouched).
 
 ## 5. Tools
 
-| Tool | Blocks it breaks |
+| Tool | What it does |
 |---|---|
-| Hand laser | The targeted block, timed as in section 4 |
-| Charge | Placed like now, up to `tools.charge.reach`. After a `blockDig.chargeFuse` (2 s) fuse it breaks every block whose centre is inside a sphere 2 to 4 blocks across (chosen in the toolbar) and whose hardness its tier can cut. Half of the drops (`blockDig.chargeDropShare` 0.5) are lost, chosen deterministically from the block position |
-| Borer | Set on the ground under the aim point. Breaks a 3 x 3 column downward, one layer at a time. Each layer takes the breaking time of its hardest block. It stops at the 500 m floor, at a layer with a block its tier cannot cut, or when pointer lock or focus is lost |
-| Vehicle | While F is held, breaks a tunnel 4 blocks wide and 4 tall ahead of the camera, one 4 x 4 slice at a time. Each slice takes the breaking time of its hardest block, so the vehicle slows in hard rock |
+| Hand laser | Damages the targeted block at `tierDamage[tier]` per second while held |
+| Charge | Placed like now, up to `tools.charge.reach`. After a `blockDig.chargeFuse` (2 s) fuse it deals `blockDig.health[tier]` points (unfractured) to every block whose centre is inside a sphere 2 to 4 blocks across (chosen in the toolbar), so one charge breaks blocks up to its own tier's hardness and wears down harder ones (a tier 1 charge needs about 4 blasts for gossan, 56 for iron-nickel). Blocks it breaks lose half of their drops (`blockDig.chargeDropShare` 0.5), chosen deterministically from the block position. The blast shows a short flash and an expanding shock ring |
+| Borer | Set on the ground under the aim point. Damages a 3 x 3 layer at `tierDamage[tier]` per second on each block at once and moves down when the whole layer is broken. It stops at the 500 m floor or when pointer lock or focus is lost |
+| Vehicle | While F is held, damages a 4 x 4 slice ahead of the camera at `tierDamage[tier]` per second on each block and moves on when the slice is broken, so it slows in hard rock |
 
-Hardness tiers 1 to 5 stay, chosen in the toolbar as now. Each break, or each charge blast or borer layer or
-vehicle slice, produces a dig report as now: volume per material, ore removed per commodity, and whether it broke into
-water, gas or brine, or dug in fractured rock. Hazards stay report lines; flooding and gas come with the on-foot part.
+Tiers 1 to 5 stay, chosen in the toolbar as now. Each break, or each charge blast or borer layer or vehicle slice,
+produces a dig report as now: volume per material, ore removed per commodity, and whether it broke into water, gas or
+brine, or dug in fractured rock. A blast that breaks nothing still reports what it damaged, per material, with how far
+the most damaged block has gone (for example "Damaged 7 blocks: Gossan 7, up to 26%"). Hazards stay report lines;
+flooding and gas come with the on-foot part.
 
 ## 6. Drops, stock and placing
 
@@ -142,7 +152,7 @@ Tuning gains a `blockDig` section with the values named above.
 
 Block-state grids are saved per 32 m chunk in IndexedDB `deepcore-digs`, keyed by planet id, generator version and
 chunk, using the existing save queue. The key gains a format marker, so smooth-carving digs are treated as stale and
-the viewer offers to clear them with the existing message. The stock is saved under the planet id in the same store.
+the viewer offers to clear them with the existing message. The stock is saved under the planet id in the same store. Block damage (section 4) is saved per planet in the same store, under a key without a slash so stale-dig clearing never touches it, with the generator version inside; damage saved under another generator version is dropped.
 
 ## 10. Errors
 
@@ -153,7 +163,7 @@ save" note shows and play continues. Placing or breaking where the chunk is not 
 
 - Block state: set, get, encode and decode round trip, compression, stale format detection.
 - Block info: a block on the surface, a block in a cave wall, an ore block, a hazard block.
-- Breaking: times per hardness, tier speed-up, fractured speed-up, too-hard, reset.
+- Breaking: health per hardness, damage per tier, fractured health, cumulative damage across tools and across letting go, damage clear on break and place, damage save and load, crack stage from damage.
 - Tools: the exact block set of each tool, charge drop loss, borer and vehicle stopping rules.
 - Mesher: closed mesh with no holes; cut and placed faces exactly on the grid; a rim cut follows the natural surface
   to within `faceStep`; no smooth triangle inside a broken block; placed block in air and in a cave.
