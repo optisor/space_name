@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { Crew } from '../../src/game/crew';
-import { Equipment } from '../../src/game/equipment';
+import { Cargo } from '../../src/game/cargo';
+import { Crew, aimedBody } from '../../src/game/crew';
+import { Equipment, packIdsIn } from '../../src/game/equipment';
 import { GRANITE } from '../../src/geology/materials';
 
 const ids = () => {
@@ -46,5 +47,48 @@ describe('crew', () => {
     expect(JSON.stringify(b.toJSON())).toBe(JSON.stringify(c.toJSON()));
     expect(() => Crew.fromJSON({ kits: 'x', bodies: [] })).toThrow('Crew is corrupt');
     expect(() => Crew.fromJSON({ kits: [], bodies: [{ x: 0, y: 0, z: 0, kit: {}, onMule: false }] })).toThrow('Crew is corrupt');
+  });
+
+  it('aims at the body nearest along the line of sight, not one behind or off it', () => {
+    const c = new Crew([Equipment.dressed(), Equipment.dressed(), Equipment.dressed()]);
+    c.die({ x: 0, y: 1, z: -5 });
+    c.die({ x: 0, y: 1, z: -3 });
+    const eye = { x: 0, y: 1.6, z: 0 }, dir = { x: 0, y: -0.12, z: -1 };
+    const n = Math.hypot(dir.y, dir.z);
+    const d = { x: 0, y: dir.y / n, z: dir.z / n };
+    expect(aimedBody(c.bodies, eye, d, 7, 0.8)).toBe(1);
+    expect(aimedBody(c.bodies, eye, { x: 1, y: 0, z: 0 }, 7, 0.8)).toBe(-1);
+    expect(aimedBody(c.bodies, eye, d, 2, 0.8)).toBe(-1);
+    c.bodies[1].onMule = true;
+    expect(aimedBody(c.bodies, eye, d, 7, 0.8)).toBe(0);
+  });
+
+  it('weighs a body with its kit, loads it onto the mule and finds it there', () => {
+    const c = Crew.start(ids());
+    c.die({ x: 0, y: 0, z: 0 });
+    const kit = c.bodies[0].kit;
+    expect(c.bodyKg(0)).toBeCloseTo(T.equip.bodyKg + kit.kitKg(), 9);
+    expect(c.muleKg()).toBe(0);
+    c.loadOnMule(0);
+    expect(c.muleKg()).toBeCloseTo(c.bodyKg(0), 9);
+    expect(c.nearBody({ x: 0, y: 0, z: 0 }, 2)).toBe(-1);
+    expect(c.nearBody({ x: 50, y: 0, z: 0 }, 2, { x: 51, y: 0, z: 0 })).toBe(0);
+  });
+
+  it('brings bodies on the mule aboard: kit into the locker, blocks into the hold, the body laid to rest', () => {
+    const c = Crew.start(ids());
+    c.current()!.backpack()!.add({ kind: 'block', material: GRANITE }, 2700);
+    c.die({ x: 0, y: 0, z: 0 });
+    c.die({ x: 9, y: 0, z: 0 });
+    c.loadOnMule(0);
+    const locker = new Cargo(Infinity), hold = new Cargo(T.gear.holdKg);
+    expect(c.bringAboard(locker, hold)).toBe(1);
+    expect(c.bodies).toHaveLength(1);
+    expect(c.bodies[0].x).toBe(9);
+    expect(hold.kg()).toBe(2700);
+    const has = (id: string) => locker.stacks.some((s) => s.item.kind === 'item' && s.item.id === id);
+    for (const id of ['suit1', 'helmet1', 'breath1', 'jet1', 'backpack1', 'boots1', 'laser1', 'charge', 'pack']) expect(has(id)).toBe(true);
+    expect(packIdsIn(locker).sort()).toEqual([1, 2]);
+    expect(c.bringAboard(locker, hold)).toBe(0);
   });
 });

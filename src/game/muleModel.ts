@@ -35,6 +35,8 @@ export function loadBoxes(kgs: readonly number[], limitKg: number, boxes: number
 /** The drawn mule: its root (placed by the owner) and a call that shows a load in the bed. */
 export interface MuleModel {
   root: THREE.Group;
+  /** The bed floor's centre: bodies lie here. */
+  bed: THREE.Group;
   /** Shows the load: one colour (0xRRGGBB) and mass per stack, against the mule's limit. */
   setLoad(colours: readonly number[], kgs: readonly number[], limitKg: number): void;
 }
@@ -78,6 +80,9 @@ export function buildMule(): MuleModel {
   box(bedW, wallH, t, body, 0, floorY + wallH / 2, bedZ - bedL / 2);
   box(t, wallH, bedL, body, -bedW / 2, floorY + wallH / 2, bedZ);
   box(t, wallH, bedL, body, bedW / 2, floorY + wallH / 2, bedZ);
+  const bed = new THREE.Group();
+  bed.position.set(0, floorY + t / 2, bedZ);
+  root.add(bed);
   // Sensor head at the front with a lit eye.
   box(0.7, 0.32, 0.36, body, 0, floorY + 0.2, -L / 2 + 0.2);
   box(0.4, 0.08, 0.02, lit, 0, floorY + 0.24, -L / 2 + 0.01);
@@ -98,6 +103,7 @@ export function buildMule(): MuleModel {
 
   return {
     root,
+    bed,
     setLoad(colours, kgs, limitKg) {
       loadBoxes(kgs, limitKg, shapes.length, split);
       shapes.forEach((m, i) => {

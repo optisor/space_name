@@ -1,6 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
-import { Equipment } from './equipment';
+import { Cargo } from './cargo';
+import { Equipment, SLOT_IDS, put } from './equipment';
 
 /** A crew member lost for good, where they fell, with everything they wore and carried (equipment design, 7). */
 export interface Body {
@@ -10,6 +11,47 @@ export interface Body {
   kit: Equipment;
   /** Loaded onto the mule (drawn lying in its bed, its mass in the mule's load). */
   onMule: boolean;
+}
+
+/**
+ * The body nearest along a line of sight (equipment design, 7: F aimed at the body): its chest within `radius` of the
+ * ray, ahead and within `reach`; −1 for none. Bodies already on the mule are not aimed at.
+ */
+export function aimedBody(bodies: readonly Body[], eye: Vec3, dir: Vec3, reach: number, radius: number): number {
+  let best = -1, bestT = Infinity;
+  bodies.forEach((b, i) => {
+    if (b.onMule) return;
+    const dx = b.x - eye.x, dy = b.y - eye.y, dz = b.z - eye.z;
+    const t = dx * dir.x + dy * dir.y + dz * dir.z;
+    if (t <= 0 || t > reach || t >= bestT) return;
+    if (Math.hypot(dx - dir.x * t, dy - dir.y * t, dz - dir.z * t) <= radius) {
+      best = i;
+      bestT = t;
+    }
+  });
+  return best;
+}
+
+/** Everything on a kit into the locker; a backpack's blocks and ore into the hold, or the locker past its room. */
+function stow(kit: Equipment, locker: Cargo, hold: Cargo): void {
+  for (const s of SLOT_IDS) {
+    const it = kit.slots[s];
+    if (!it) continue;
+    const bag = it.contents;
+    if (bag) {
+      for (let i = bag.stacks.length - 1; i >= 0; i--) {
+        const st = bag.stacks[i];
+        if (st.item.kind !== 'item') continue;
+        for (let k = 0; k < st.count; k++) locker.add(st.item, st.kg / st.count);
+        bag.stacks.splice(i, 1);
+      }
+      bag.moveInto(hold, true);
+      bag.moveInto(locker, true); // what the hold has no room for: nothing is lost
+      it.contents = undefined;
+    }
+    put(locker, it);
+    kit.slots[s] = null;
+  }
 }
 
 /** The crew: a kit for each one still alive (the first is the one on foot), and the bodies of the lost. */
@@ -38,18 +80,50 @@ export class Crew {
     return this.kits.length > 0 ? 'next' : 'over';
   }
 
-  /** The index of the nearest body on the ground within `reach` of a point, or −1. */
-  nearBody(at: Vec3, reach: number): number {
+  /** The index of the nearest body within `reach` of a point, or −1; a body on the mule is where the mule is. */
+  nearBody(at: Vec3, reach: number, mule?: Vec3): number {
     let best = -1, bestD = reach;
     this.bodies.forEach((b, i) => {
-      if (b.onMule) return;
-      const d = Math.hypot(b.x - at.x, b.y - at.y, b.z - at.z);
+      const p = b.onMule ? mule : b;
+      if (!p) return;
+      const d = Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z);
       if (d <= bestD) {
         bestD = d;
         best = i;
       }
     });
     return best;
+  }
+
+  /** A body on the mule weighs about bodyKg plus everything it wears and carries. */
+  bodyKg(i: number): number {
+    return T.equip.bodyKg + this.bodies[i].kit.kitKg();
+  }
+
+  loadOnMule(i: number): void {
+    const b = this.bodies[i];
+    if (b) b.onMule = true;
+  }
+
+  /** The bodies' mass in the mule's bed. */
+  muleKg(): number {
+    let kg = 0;
+    this.bodies.forEach((b, i) => {
+      if (b.onMule) kg += this.bodyKg(i);
+    });
+    return kg;
+  }
+
+  /** Boarding with the mule near: each body on it is brought aboard, its kit stowed, and laid to rest. How many. */
+  bringAboard(locker: Cargo, hold: Cargo): number {
+    let n = 0;
+    for (let i = this.bodies.length - 1; i >= 0; i--) {
+      if (!this.bodies[i].onMule) continue;
+      stow(this.bodies[i].kit, locker, hold);
+      this.bodies.splice(i, 1);
+      n++;
+    }
+    return n;
   }
 
   toJSON(): { kits: unknown[]; bodies: { x: number; y: number; z: number; kit: unknown; onMule: boolean }[] } {

@@ -98,4 +98,14 @@ describe('cargo items', () => {
     const odd = { v: 1, limitKg: null, stacks: [{ item: { kind: 'item', id: 'hat' }, count: 1, kg: 1, keep: false }] };
     expect(() => Cargo.fromJSON(odd)).toThrow();
   });
+
+  it('counts mass that is not a stack, and never saves it', () => {
+    const c = new Cargo(1000);
+    c.add({ kind: 'block', material: 1 }, 100);
+    c.extraKg = 300;
+    expect(c.kg()).toBe(400);
+    expect(c.free()).toBe(600);
+    expect(c.canAdd({ kind: 'block', material: 1 }, 650)).toBe(false);
+    expect(Cargo.fromJSON(JSON.parse(JSON.stringify(c.toJSON()))).kg()).toBe(100);
+  });
 });

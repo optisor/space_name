@@ -28,8 +28,11 @@ export class Cargo implements PlaceSource {
 
   constructor(readonly limitKg: number) {}
 
+  /** Mass held that is not a stack: bodies lying in the mule's bed. Counted in kg(); never saved (the crew saves them). */
+  extraKg = 0;
+
   kg(): number {
-    return this.stacks.reduce((n, s) => n + s.kg, 0);
+    return this.stacks.reduce((n, s) => n + s.kg, this.extraKg);
   }
 
   free(): number {

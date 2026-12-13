@@ -40,10 +40,23 @@ describe('astronaut', () => {
   it('lays out a figure and a beacon per body and clears them', () => {
     const { s, add, detach } = scene();
     const b = new BodyMarks(add, detach, new ModelMaterials());
-    b.set([{ x: 0, y: 0, z: 0, look: { suit: 'suit3' } }, { x: 4, y: 0, z: 0, look: {} }]);
+    b.set([{ x: 0, y: 0, z: 0, look: { suit: 'suit3' }, onMule: false }, { x: 4, y: 0, z: 0, look: {}, onMule: false }], null);
     expect(s.children).toHaveLength(4); // each body's figure and its beacon, which keep their own shader keys
-    b.set([]);
+    b.set([], null);
     expect(s.children).toHaveLength(0);
     b.dispose();
+  });
+
+  it('lays a body on the mule in its bed, without a beacon', () => {
+    const { s, add } = scene();
+    const bed = new THREE.Group();
+    s.add(bed);
+    const b = new BodyMarks(add, (o) => void o.removeFromParent(), new ModelMaterials());
+    b.set([{ x: 0, y: 0, z: 0, look: { suit: 'suit1' }, onMule: true }, { x: 4, y: 0, z: 0, look: {}, onMule: false }], bed);
+    expect(bed.children).toHaveLength(1);
+    expect(s.children).toHaveLength(3); // the bed, and the body on the ground with its beacon
+    b.set([], bed);
+    expect(bed.children).toHaveLength(0);
+    expect(s.children).toHaveLength(1);
   });
 });

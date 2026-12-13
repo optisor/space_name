@@ -30,4 +30,10 @@ describe('mule model load', () => {
     const shown = m.root.children.filter((c) => c.visible && (c as { geometry?: { type: string } }).geometry?.type === 'BoxGeometry');
     expect(shown.length).toBeGreaterThan(5);
   });
+
+  it('has a bed for a body', () => {
+    const m = buildMule();
+    expect(m.bed.parent).toBe(m.root);
+    expect(m.bed.position.y).toBeGreaterThan(0.5);
+  });
 });

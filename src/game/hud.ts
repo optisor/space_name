@@ -212,7 +212,7 @@ export class Hud {
 
     // Aboard, the walking bars, tool slots and arrows give way to the cockpit's screens.
     this.box.classList.toggle('aboard', s.aboard);
-    const prompt = s.aboard ? 'E: step out · click a screen' : s.canBoard ? 'E: board' : s.nearBody ? "E: the body's kit" : '';
+    const prompt = s.aboard ? 'E: step out · click a screen' : s.canBoard ? 'E: board' : s.nearBody ? "E: the body's kit" : s.bodyAimed ? 'F: load the body onto the mule' : '';
     setText(this.prompt, prompt);
     this.prompt.hidden = !prompt;
 

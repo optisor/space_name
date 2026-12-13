@@ -101,12 +101,21 @@ export class BodyMarks {
   constructor(private readonly add: Add, private readonly detach: Detach, private readonly mats: ModelMaterials) {}
 
   /** Redraws every body; x, y, z are the ground under it. */
-  set(bodies: readonly { x: number; y: number; z: number; look: Look }[]): void {
+  set(bodies: readonly { x: number; y: number; z: number; look: Look; onMule: boolean }[], bed: THREE.Object3D | null): void {
     this.clear();
     const H = T.onFoot.bodyBeacon;
     for (const b of bodies) {
+      if (b.onMule && !bed) continue;
       const f = buildFigure(b.look, this.mats);
       applyPose(f, DEAD);
+      if (b.onMule) {
+        // The lying figure spans the bed, head toward the back; no column or lamp.
+        f.root.position.set(0, 0, -0.9);
+        this.add(f.root, KEY);
+        bed!.add(f.root);
+        this.marks.push(f.root);
+        continue;
+      }
       f.root.position.set(b.x, b.y, b.z);
       this.add(f.root, KEY);
       const beacon = new THREE.Group();

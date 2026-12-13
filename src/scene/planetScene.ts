@@ -879,7 +879,7 @@ export class PlanetScene {
 
   /** Takes an object added with addObject out of the scene; nothing is freed (the owner frees the geometry). */
   detachObject(o: THREE.Object3D): void {
-    this.scene.remove(o);
+    o.removeFromParent(); // a body may lie in the mule's bed
   }
 
   /** The block the crosshair meets within reach, as the collision query sees it; leaves the view direction in `aim`. */

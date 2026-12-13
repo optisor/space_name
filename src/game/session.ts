@@ -16,7 +16,7 @@ import { Cargo } from './cargo';
 import { Cockpit, clampLook, type ScreenId } from './cockpit';
 import { SCREEN_IDS } from './cockpitLayout';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
-import { Crew } from './crew';
+import { Crew, aimedBody } from './crew';
 import { BELT, Equipment, HAND_SLOTS, move as moveItem, packIdsIn, startLocker, type MoveResult } from './equipment';
 import { resolveSpot, type EquipContext, type SpotRef, type StoreId } from './equipView';
 import type { EquipSource } from './equipmentScreen';
@@ -76,6 +76,8 @@ export interface HudState {
   aboard: boolean;
   canBoard: boolean;
   nearBody: boolean;
+  /** A body in the line of sight with the mule near: F loads it. */
+  bodyAimed: boolean;
   lander: { dist: number; bearing: number };   // bearing: radians relative to the view, 0 = ahead
   bodies: { dist: number; bearing: number }[];
   mule: { state: 'Following' | 'Staying' | 'Stuck' | 'Waiting'; kg: number; dist: number; bearing: number; near: boolean; load: CargoLine[] };
@@ -335,6 +337,7 @@ export class GameSession {
       if (saved.unread) this.onMessage("Your saved progress for this planet could not be read, so this visit won't be saved over it.", true);
     }
     // Loaded or new, the mule settles onto the ground once it is loaded under it (it moves up out of rock or falls).
+    this.mule.cargo.extraKg = this.crew.muleKg();
     this.mule.groundChanged();
     this.muleDrawn.x = NaN;
     this.muleDrawn.kg = -1;
@@ -383,8 +386,8 @@ export class GameSession {
     this.lamp.setRange(this.kit.stats().lampRange);
     // The see-through shaders, compiled now that the cabin and helmet lamps are in the scene (open was told to wait).
     s.warmShaders();
-    this.drawBodies();
     this.drawMule();
+    this.drawBodies();
     this.bindInput(s.canvas()!);
     this.bindPage();
     if (this.crew.left <= 0) {
@@ -460,7 +463,7 @@ export class GameSession {
   /** The kit of a body within bodyReach, or null; aboard there is none. */
   private reachBody(): Equipment | null {
     if (this.aboard) return null;
-    const i = this.crew.nearBody(this.chest, O.bodyReach);
+    const i = this.crew.nearBody(this.chest, O.bodyReach, this.mule);
     return i >= 0 ? this.crew.bodies[i].kit : null;
   }
 
@@ -777,10 +780,37 @@ export class GameSession {
     this.onMessage('Swapping the laser pack…');
   }
 
+  /** F at a body with the mule within muleReach: onto the mule (equipment design, 7). */
+  private loadBody(): void {
+    this.eyeAt(this.eye);
+    const dir = this.scene.camera.getWorldDirection(this.ray);
+    const i = aimedBody(this.crew.bodies, this.eye, dir, G.reach, T.equip.bodyAim);
+    if (i < 0) return;
+    if (!this.muleNear()) {
+      this.onMessage(`Bring the mule within ${G.muleReach} m to carry the body`, true);
+      return;
+    }
+    const kg = this.crew.bodyKg(i), cargo = this.mule.cargo;
+    if (kg > cargo.free()) {
+      this.onMessage(`Mule full (${formatMass(cargo.kg())} of ${formatMass(cargo.limitKg)})`, true);
+      return;
+    }
+    this.crew.loadOnMule(i);
+    cargo.extraKg = this.crew.muleKg();
+    this.muleDrawn.kg = -1;
+    this.drawBodies();
+    this.onMessage(`Body onto the mule (${formatMass(kg)})`);
+    this.saveNow();
+  }
+
   /** F: takes the aimed drop into the backpack or the mule, or says why not (gear design, 3). */
   private pickup(): void {
     const p = this.planet, d = this.scene.aimedDrop();
-    if (!p || !d || !this.outside()) return;
+    if (!p || !this.outside()) return;
+    if (!d) {
+      this.loadBody();
+      return;
+    }
     const item: ItemKind = d.kind === 'block' ? { kind: 'block', material: d.material } : { kind: 'ore', slot: d.slot };
     const kg = itemKg(item, d.tonnes);
     const cargo = this.mule.cargo, kit = this.kit, bag = kit.backpack(), limit = this.suitLimit();
@@ -871,7 +901,7 @@ export class GameSession {
       this.startFade('board');
       return;
     }
-    const i = this.crew.nearBody(this.chest, O.bodyReach);
+    const i = this.crew.nearBody(this.chest, O.bodyReach, this.mule);
     if (i >= 0) this.onPanel('body');
   }
 
@@ -915,6 +945,13 @@ export class GameSession {
       r.left += u.left;
       m.groundChanged();
       this.muleDrawn.kg = -1;
+      const home = this.crew.bringAboard(this.lander.locker, this.lander.hold);
+      if (home) {
+        m.cargo.extraKg = this.crew.muleKg();
+        this.drawBodies();
+        this.packsStale = true;
+        this.onMessage(`Brought ${home === 1 ? 'a crew member' : `${home} crew members`} home; their kit is in the locker`);
+      }
     }
     this.fixSelected();
     const moved = r.moved + fromMule;
@@ -1353,7 +1390,7 @@ export class GameSession {
 
   /** One marker per body: lying where they fell (the chest point stored, less the chest height), with its beacon. */
   private drawBodies(): void {
-    this.bodies?.set(this.crew.bodies.map((b) => ({ x: b.x, y: b.y - CHEST, z: b.z, look: b.kit.look() })));
+    this.bodies?.set(this.crew.bodies.map((b) => ({ x: b.x, y: b.y - CHEST, z: b.z, look: b.kit.look(), onMule: b.onMule })), this.muleModel?.bed ?? null);
   }
 
   /**
@@ -1441,7 +1478,8 @@ export class GameSession {
       crewLeft: this.crew.left,
       aboard: this.aboard,
       canBoard: !this.aboard && this.lander.canBoard(this.eye),
-      nearBody: !this.aboard && this.crew.nearBody(this.chest, O.bodyReach) >= 0,
+      nearBody: !this.aboard && this.crew.nearBody(this.chest, O.bodyReach, this.mule) >= 0,
+      bodyAimed: !this.aboard && this.muleNear() && aimedBody(this.crew.bodies, this.eye, this.scene.camera.getWorldDirection(this.ray), G.reach, T.equip.bodyAim) >= 0,
       lander: this.bearingTo(l.x, l.z, l.y),
       bodies: this.crew.bodies.map((b) => this.bearingTo(b.x, b.z, b.y - CHEST)),
       mule: {
