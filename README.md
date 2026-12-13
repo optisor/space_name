@@ -124,17 +124,19 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
 |---|---|
 | Click the view | Lock the mouse to look around (Esc frees it; dragging looks if the lock is refused) |
 | W A S D or arrows | Walk; Shift runs |
-| Space | Jump; hold it in the air to fire the jetpack (3 s, recharges on the ground) |
-| 1 to 4 | Tool slots (the laser, charges; chosen at the lander) |
-| Left mouse | Use the tool |
+| Space | Jump; hold it in the air to fire the jetpack (fuel by the jetpack worn, recharges on the ground) |
+| 1 to 4 | Swap that belt slot with the right hand |
+| Q | Swap the two hands |
+| Left mouse | Use the tool in the right hand |
 | Right mouse | Place a block from the backpack, or from the mule within 8 m; the wheel chooses which |
-| F | Pick up the drop you aim at (its name and mass show under the crosshair) |
-| R | Swap the laser's battery pack (2 s) |
+| F | Pick up the drop you aim at (its name and mass show under the crosshair); aimed at a body with the mule within 8 m, load the body onto the mule |
+| R | Swap the laser's battery pack (2 s) for the fullest one in your hands, belt or backpack |
 | G | Mule: stay or follow |
-| E | Board the lander or step out; take the backpack from a body |
+| E | Board the lander or step out; beside a body, open its kit on the equipment screen |
 | V | First person or over the shoulder |
-| Tab | Outside: backpack list (click to keep when unloading). Aboard: equipment panel |
-| ` | Debug panel: tool tier and charge size |
+| Tab | The equipment screen (Tab or Esc closes it) |
+| Aboard: mouse, click, Esc | Look around the cockpit; click a screen to lean in; Esc or a second click leans back |
+| ` | Debug panel: tool tier override and charge size |
 
 - **Gravity is the planet's own.** The same push off the ground jumps about 7.5 m on the asteroid and 0.65 m on the
   heavy giant, where a 1 m block needs the jetpack or a placed step.
@@ -143,21 +145,46 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
   Small things go into your backpack if your suit can bear them; blocks go into the mule, a tracked carrier that
   follows you (G makes it stay) and hauls 10 t. Boarding with the mule within 10 m unloads it and your backpack into
   the lander's 40 t hold. The design is in [docs/design/gear.md](docs/design/gear.md).
-- **The suit's load.** The suit bears 400 N beyond itself, so it carries 250 kg on the moon but 57 kg on the heavy
-  giant. Your tools, spare packs, charges and backpack all count. Past 60% of the limit you slow down and jump lower;
-  at the limit you take nothing more.
-- **Gear and batteries.** Your gear lives in the lander; aboard, the equipment panel fills the 4 tool slots and
-  chooses spare packs and charges. The laser runs on battery packs: 5 minutes of firing at tier 1, less at higher
-  tiers. R swaps in a spare; packs recharge aboard from the ship's power reserve, which its solar panels refill.
-- **Oxygen and crew.** The tank lasts 10 minutes outside. At 0% you suffocate over 30 s; reach the lander in time or
-  that crew member is dead for good. The body stays where it fell with its backpack, and the next crew member steps
-  out of the lander. The run starts with 2 crew; when the last one dies, the run is over and a new run clears that
+- **The suit's load.** Your suit bears a fixed load beyond itself (300, 400 or 550 N by tier), so the same suit
+  carries far more on the asteroid than on the heavy giant. What you wear on the body is part of the suit system;
+  what is in your hands, on your belt and in your backpack counts. Past 60% of the limit you slow down and jump lower;
+  at the limit you take nothing more. The backpack has a limit of its own too.
+- **Equipment.** You wear a suit, helmet, breathing pack, jetpack, backpack and boots, hold a tool in each hand and
+  carry four more on your belt. Each comes in tiers 1 to 3, each better than the last; for now the lander's locker
+  holds every tier of everything (buying comes later). The design is in
+  [docs/design/equipment.md](docs/design/equipment.md).
+
+  | Slot | Tier 1 | Tier 2 | Tier 3 |
+  |---|---|---|---|
+  | Suit (carrying) | Slim suit, 300 N | Miner's suit, 400 N | Hard suit, 550 N |
+  | Helmet | Visor | Lamp to 15 m | Lamp to 30 m and a visor reading of the aimed block and what lies 3 m behind |
+  | Breathing pack | 10 min | 20 min | 40 min |
+  | Jetpack | 3 s, +5 m/s² | 5 s, +6 m/s² | 8 s, +8 m/s² |
+  | Backpack | 60 kg | 120 kg | 200 kg |
+  | Boots | 0.55 m step | 0.7 m step, +10% speed | 0.85 m step, +20% speed |
+  | Hands and belt | Laser 1 | Laser 2 | Laser 3 (and charges, battery packs) |
+
+  Tab opens the equipment screen: your astronaut from the front and the back, with a picture in every slot, the
+  stats, and storage as pictures (the locker aboard, your backpack, the mule within 8 m, a body within 2 m). Drag a
+  picture onto the body to wear it and back to storage to take it off; hovering shows what would change. Outside,
+  the suit, helmet, breathing pack, jetpack and boots are locked: change them aboard. The suit you wear is the look
+  of your astronaut in the shoulder view; in first person you see your suited arms holding what is in your hands.
+- **Gear and batteries.** The laser runs on battery packs: 5 minutes of firing at tier 1, less at higher tiers. R
+  swaps in a spare; packs recharge aboard from the ship's power reserve, which its solar panels refill. Boarding puts
+  tools and packs from your backpack and the mule into the locker, and blocks and ore into the hold.
+- **The cockpit.** Boarding seats you in the lander's cockpit. Its screens show the hold, life support (the ship's
+  oxygen reserve refills your suit and is finite: 20 refills), power and charging, your equipment, and the planet.
+  The design is in [docs/design/cockpit.md](docs/design/cockpit.md).
+- **Oxygen and crew.** The breathing pack lasts 10 to 40 minutes outside. At 0% you suffocate over 30 s; reach the lander in time or
+  that crew member is dead for good. The body stays where it fell with its kit; take what is in its hands, belt and
+  backpack on the spot, or load the body onto the mule (F) and bring it aboard, which returns its whole kit to the
+  locker. The next crew member steps out of the lander in their own kit. The run starts with 2 crew; when the last one dies, the run is over and a new run clears that
   planet's saves.
-- **Saving.** Position, view, backpack, hold, oxygen, crew and bodies are saved per planet as `<planet>#player`, next
+- **Saving.** Position, view, each crew member's kit, the locker, hold, oxygen, crew and bodies are saved per planet as `<planet>#player`, next
   to the block saves, so a reload continues where you were.
 
 The code: `src/scene/` holds the planet scene shared with the viewer (terrain, blocks, tools, drops) and its
-renderer-free digging logic; `src/game/` holds the player, mass and suit load, cargo, gear, the mule, oxygen, crew, lander, saving, input, camera, HUD and the
+renderer-free digging logic; `src/game/` holds the player, items and equipment, the astronaut figure and item pictures, the equipment screen, mass and suit load, cargo, gear, the mule, the cockpit, oxygen, crew, lander, saving, input, camera, HUD and the
 session that ties a visit together.
 
 ## Planet viewer
