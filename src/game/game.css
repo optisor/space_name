@@ -31,6 +31,7 @@
 
 .tool { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); font-size: 13px; opacity: 0.8; }
 .prompt { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 3px 10px; font-size: 17px; background: rgba(8, 10, 18, 0.6); border-radius: 4px; }
+.hud-layer.aboard .prompt { bottom: auto; top: 14px; }
 
 .arrows { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); display: flex; gap: 22px; }
 .arrow { display: flex; flex-direction: column; align-items: center; font-size: 14px; }
