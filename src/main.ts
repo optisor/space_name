@@ -194,7 +194,8 @@ session.onHud = (h) => {
   hud.update(h);
   screen.refresh();
 };
-session.onPanel = (tab) => screen.toggle(tab);
+// E at a body or the cockpit's Equip screen opens on (or switches to) their tab; Tab alone opens and closes it.
+session.onPanel = (tab) => (tab && screen.isOpen() ? screen.open(tab) : screen.toggle(tab));
 session.onFade = (v) => hud.fade(v);
 
 // ---------- debug panel ----------

@@ -365,7 +365,8 @@ export class EquipmentScreen {
       };
     }
     const cargo = storeCargo(tab, c);
-    if (cargo && tab !== 'locker') {
+    if (cargo) {
+      // Blocks and ore, read-only: in the locker they are what a body's backpack brought home past the hold's room.
       for (const l of looseLines(cargo, c.commodities)) {
         const b = el('button', l.keep ? 'eq-line kept' : 'eq-line', this.loose);
         b.type = 'button';

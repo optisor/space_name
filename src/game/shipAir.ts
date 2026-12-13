@@ -25,6 +25,17 @@ export class ShipAir {
     return moved;
   }
 
+  /**
+   * The breathing pack changed aboard: the tank takes the new size, the air it can no longer hold goes back into the
+   * reserve (up to full), and then it fills from the reserve as on boarding. Nothing is lost by swapping packs.
+   */
+  resize(tank: Oxygen, capacity: number): void {
+    const before = tank.left;
+    tank.setCapacity(capacity);
+    this.seconds = Math.min(full(), this.seconds + Math.max(0, before - tank.left));
+    this.refill(tank);
+  }
+
   /** Draws dt seconds of breath aboard; false when the reserve could not cover it (the suit drains instead). */
   breathe(dt: number): boolean {
     const covered = this.seconds >= dt && this.seconds > 0;

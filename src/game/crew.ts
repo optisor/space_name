@@ -32,8 +32,12 @@ export function aimedBody(bodies: readonly Body[], eye: Vec3, dir: Vec3, reach: 
   return best;
 }
 
-/** Everything on a kit into the locker; a backpack's blocks and ore into the hold, or the locker past its room. */
-function stow(kit: Equipment, locker: Cargo, hold: Cargo): void {
+/**
+ * Everything on a kit into the locker; a backpack's blocks and ore into the hold, or the locker past its room. Returns
+ * how many blocks and lumps went into the locker.
+ */
+function stow(kit: Equipment, locker: Cargo, hold: Cargo): number {
+  let toLocker = 0;
   for (const s of SLOT_IDS) {
     const it = kit.slots[s];
     if (!it) continue;
@@ -46,12 +50,13 @@ function stow(kit: Equipment, locker: Cargo, hold: Cargo): void {
         bag.stacks.splice(i, 1);
       }
       bag.moveInto(hold, true);
-      bag.moveInto(locker, true); // what the hold has no room for: nothing is lost
+      toLocker += bag.moveInto(locker, true).moved; // what the hold has no room for: nothing is lost
       it.contents = undefined;
     }
     put(locker, it);
     kit.slots[s] = null;
   }
+  return toLocker;
 }
 
 /** The crew: a kit for each one still alive (the first is the one on foot), and the bodies of the lost. */
@@ -114,16 +119,24 @@ export class Crew {
     return kg;
   }
 
-  /** Boarding with the mule near: each body on it is brought aboard, its kit stowed, and laid to rest. How many. */
-  bringAboard(locker: Cargo, hold: Cargo): number {
-    let n = 0;
+  /** The mule's load now: its bed's stacks and the bodies on it, weighed afresh (their kits may have changed since). */
+  muleLoadKg(bed: Cargo): number {
+    return bed.kg() - bed.extraKg + this.muleKg();
+  }
+
+  /**
+   * Boarding with the mule near: each body on it is brought aboard, its kit stowed, and laid to rest. How many, and how
+   * many blocks and lumps of ore went into the locker for want of room in the hold.
+   */
+  bringAboard(locker: Cargo, hold: Cargo): { brought: number; toLocker: number } {
+    let brought = 0, toLocker = 0;
     for (let i = this.bodies.length - 1; i >= 0; i--) {
       if (!this.bodies[i].onMule) continue;
-      stow(this.bodies[i].kit, locker, hold);
+      toLocker += stow(this.bodies[i].kit, locker, hold);
       this.bodies.splice(i, 1);
-      n++;
+      brought++;
     }
-    return n;
+    return { brought, toLocker };
   }
 
   toJSON(): { kits: unknown[]; bodies: { x: number; y: number; z: number; kit: unknown; onMule: boolean }[] } {

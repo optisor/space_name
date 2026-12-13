@@ -465,6 +465,10 @@ export class PlanetScene {
     // and building those programs then froze the view for about 2 s.
     this.scene.fog = this.underFog;
     r.compileAsync(this.scene, this.camera).catch(() => undefined);
+    // And under the surface fog, for what the owner shows only later (the game's cabin, shown while this runs): what is
+    // on screen now would compile on the first frame anyway, so this links nothing more for it.
+    this.scene.fog = this.rigFog;
+    r.compileAsync(this.scene, this.camera).catch(() => undefined);
     // The seam skirt first shows a few seconds in, when the first carvable columns are ready. The skirt and plain with
     // the hole are on screen from the first frame; compiling them here lets them link in parallel with the rest.
     // The hole shadow depth is used by every height tile, so the first frame's shadow pass compiles it.

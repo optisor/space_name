@@ -36,7 +36,16 @@ export type Spot =
   | { kind: 'slot'; kit: Equipment; slot: SlotId }
   | { kind: 'store'; cargo: Cargo; stack: number; handsOnly: boolean };
 
-export interface MoveCtx { me: Equipment; aboard: boolean; suitLimitKg: number }
+/**
+ * `load`: another load a move must not take past its limit (unless it lowers it): the mule's, when a body in its bed is
+ * one end of the move; `full` words the refusal from the load before the move.
+ */
+export interface MoveCtx {
+  me: Equipment;
+  aboard: boolean;
+  suitLimitKg: number;
+  load?: { kg: () => number; limitKg: number; full: (kg: number) => string };
+}
 export type MoveResult = { ok: true } | { ok: false; why: string };
 
 const EPS = 1e-9;
@@ -122,7 +131,7 @@ export function startLocker(newPack: () => number): Cargo {
  * store it goes whole (a backpack only when empty; the backpack and the mule take hand items only). A backpack taken
  * from a store takes over the contents of the one it replaces and must hold them; backpacks traded between kits keep
  * their own. A move is refused, changing nothing, when it would take the wearer's load past the suit's limit (unless it
- * lowers the load) or put more in the wearer's backpack than its own limit.
+ * lowers the load), put more in the wearer's backpack than its own limit, or take `ctx.load` past its limit.
  */
 export function move(from: Spot, to: Spot, ctx: MoveCtx): MoveResult {
   const no = (why: string): MoveResult => ({ ok: false, why });
@@ -146,7 +155,7 @@ export function move(from: Spot, to: Spot, ctx: MoveCtx): MoveResult {
     const lim = ITEMS[it.id].stats.backpackKg ?? 0, kg = back.contents.kg();
     if (kg > lim + EPS) return no(backpackFullText(kg, lim));
   }
-  const bag = ctx.me.backpack(), bagKg = bag?.kg() ?? 0, before = ctx.me.carriedKg();
+  const bag = ctx.me.backpack(), bagKg = bag?.kg() ?? 0, before = ctx.me.carriedKg(), loadBefore = ctx.load?.kg() ?? 0;
   const ops: (() => void)[] = [];
   const undo = (why: string): MoveResult => {
     for (let i = ops.length - 1; i >= 0; i--) ops[i]();
@@ -191,6 +200,10 @@ export function move(from: Spot, to: Spot, ctx: MoveCtx): MoveResult {
   if (after > ctx.suitLimitKg + EPS && after > before + EPS) return undo('Suit at its limit');
   const now = ctx.me.backpack(), lim = ctx.me.stats().backpackKg;
   if (now && now === bag && now.kg() > lim + EPS && now.kg() > bagKg + EPS) return undo(backpackFullText(bagKg, lim));
+  const load = ctx.load, loadKg = load?.kg() ?? 0;
+  if (load && loadKg > load.limitKg + EPS && loadKg > loadBefore + EPS) {
+    return undo(load.full(loadBefore));
+  }
   return { ok: true };
 }
 

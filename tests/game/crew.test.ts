@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Cargo } from '../../src/game/cargo';
 import { Crew, aimedBody } from '../../src/game/crew';
-import { Equipment, packIdsIn } from '../../src/game/equipment';
+import { Equipment, move, packIdsIn } from '../../src/game/equipment';
 import { GRANITE } from '../../src/geology/materials';
 
 const ids = () => {
@@ -82,13 +82,52 @@ describe('crew', () => {
     c.die({ x: 9, y: 0, z: 0 });
     c.loadOnMule(0);
     const locker = new Cargo(Infinity), hold = new Cargo(T.gear.holdKg);
-    expect(c.bringAboard(locker, hold)).toBe(1);
+    expect(c.bringAboard(locker, hold)).toEqual({ brought: 1, toLocker: 0 });
     expect(c.bodies).toHaveLength(1);
     expect(c.bodies[0].x).toBe(9);
     expect(hold.kg()).toBe(2700);
     const has = (id: string) => locker.stacks.some((s) => s.item.kind === 'item' && s.item.id === id);
     for (const id of ['suit1', 'helmet1', 'breath1', 'jet1', 'backpack1', 'boots1', 'laser1', 'charge', 'pack']) expect(has(id)).toBe(true);
     expect(packIdsIn(locker).sort()).toEqual([1, 2]);
-    expect(c.bringAboard(locker, hold)).toBe(0);
+    expect(c.bringAboard(locker, hold)).toEqual({ brought: 0, toLocker: 0 });
+  });
+
+  it('says how many blocks and lumps went into the locker when the hold had no room', () => {
+    const c = Crew.start(ids());
+    c.current()!.backpack()!.add({ kind: 'block', material: GRANITE }, 2700);
+    c.current()!.backpack()!.add({ kind: 'block', material: GRANITE }, 2700);
+    c.die({ x: 0, y: 0, z: 0 });
+    c.loadOnMule(0);
+    const locker = new Cargo(Infinity), hold = new Cargo(3000);
+    expect(c.bringAboard(locker, hold)).toEqual({ brought: 1, toLocker: 1 });
+    expect(hold.kg()).toBe(2700);
+    expect(locker.count(GRANITE)).toBe(1);
+  });
+
+  it('weighs the mule afresh after a body in its bed is stripped, and keeps a move into it to the mule limit', () => {
+    const c = Crew.start(ids());
+    c.die({ x: 0, y: 0, z: 0 });
+    c.loadOnMule(0);
+    const me = c.current()!, body = c.bodies[0].kit;
+    const bed = new Cargo(T.gear.muleKg);
+    bed.add({ kind: 'block', material: GRANITE }, 2000);
+    bed.extraKg = c.muleKg();
+    const before = c.muleLoadKg(bed);
+    const at = (kit: Equipment, slot: 'right' | 'left') => ({ kind: 'slot' as const, kit, slot });
+    const load = { kg: () => c.muleLoadKg(bed), limitKg: bed.limitKg, full: (kg: number) => `Mule full (${Math.round(kg)} kg)` };
+    // Taking the body's laser: the mule is lighter (the bed's stale extraKg still reads the old load).
+    expect(move(at(body, 'right'), at(me, 'left'), { me, aboard: false, suitLimitKg: 1000, load }).ok).toBe(true);
+    expect(c.muleLoadKg(bed)).toBeLessThan(before);
+    expect(bed.kg()).toBeCloseTo(before, 9);
+    bed.extraKg = c.muleKg(); // as the session does after every move
+    // A mule filled to its limit refuses the laser back onto the body, and nothing changes.
+    expect(bed.add({ kind: 'block', material: GRANITE }, bed.limitKg - c.muleLoadKg(bed))).toBe(true);
+    const full = c.muleLoadKg(bed);
+    const r = move(at(me, 'left'), at(body, 'right'), { me, aboard: false, suitLimitKg: 1000, load });
+    expect(r.ok).toBe(false);
+    expect(r.ok ? '' : r.why).toMatch(/^Mule full/);
+    expect(me.slots.left?.id).toBe('laser1');
+    expect(body.slots.right).toBeNull();
+    expect(c.muleLoadKg(bed)).toBeCloseTo(full, 9);
   });
 });

@@ -16,7 +16,7 @@ import { Cargo } from './cargo';
 import { Cockpit, clampLook, type ScreenId } from './cockpit';
 import { SCREEN_IDS } from './cockpitLayout';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
-import { Crew, aimedBody } from './crew';
+import { Crew, aimedBody, type Body } from './crew';
 import { Equipment, HAND_SLOTS, SLOT_IDS, move as moveItem, packIdsIn, startLocker, type MoveResult } from './equipment';
 import { resolveSpot, type EquipContext, type SpotRef, type StoreId } from './equipView';
 import type { EquipSource } from './equipmentScreen';
@@ -387,7 +387,12 @@ export class GameSession {
     this.fpArms.setLook(this.kit.look());
     this.lamp.setRange(this.kit.stats().lampRange);
     // The see-through shaders, compiled now that the cabin and helmet lamps are in the scene (open was told to wait).
+    // The cabin and the outside lander are both shown meanwhile, so whichever is hidden now is compiled too: the cabin's
+    // screens otherwise linked their program on first boarding, a 70 ms frame.
+    if (this.landerModel) this.landerModel.visible = true;
+    this.cockpit.show(true);
     s.warmShaders();
+    this.showAboard(this.aboard);
     this.drawMule();
     this.drawBodies();
     this.bindInput(s.canvas()!);
@@ -462,18 +467,18 @@ export class GameSession {
     };
   }
 
-  /** The kit of a body within bodyReach, or null; aboard there is none. */
-  private reachBody(): Equipment | null {
+  /** The body within bodyReach, or null; aboard there is none. */
+  private reachBody(): Body | null {
     if (this.aboard) return null;
     const i = this.crew.nearBody(this.chest, O.bodyReach, this.mule);
-    return i >= 0 ? this.crew.bodies[i].kit : null;
+    return i >= 0 ? this.crew.bodies[i] : null;
   }
 
   private equipContext(): EquipContext {
     const p = this.planet, bag = this.kit.backpack();
     return {
       me: this.kit,
-      body: this.reachBody(),
+      body: this.reachBody()?.kit ?? null,
       aboard: this.aboard,
       gravity: p ? typeOf(p).gravity : 0,
       stores: {
@@ -492,12 +497,18 @@ export class GameSession {
     const c = this.equipContext();
     const a = resolveSpot(from, c), b = resolveSpot(to, c);
     if (!a || !b) return { ok: false, why: 'Out of reach' };
-    const r = moveItem(a, b, { me: this.kit, aboard: this.aboard, suitLimitKg: this.suitLimit() });
+    // A body in the mule's bed is part of the mule's load: a move to or from it keeps the mule to its limit.
+    const cargo = this.mule.cargo, crew = this.crew;
+    const load = this.reachBody()?.onMule
+      ? { kg: () => crew.muleLoadKg(cargo), limitKg: cargo.limitKg, full: (kg: number) => `Mule full (${formatMass(kg)} of ${formatMass(cargo.limitKg)})` }
+      : undefined;
+    const r = moveItem(a, b, { me: this.kit, aboard: this.aboard, suitLimitKg: this.suitLimit(), load });
     if (!r.ok) return r;
+    // Aboard, a breathing pack taken off or swapped gives its air back to the ship, and the one worn now fills from it.
+    if (this.aboard) this.shipAir.resize(this.oxygen, this.kit.stats().airSeconds);
     this.kitChanged();
-    // Aboard a bigger breathing pack fills from the ship's oxygen (only what it lacks).
-    if (this.aboard) this.shipAir.refill(this.oxygen);
     if ((from.kind === 'slot' && from.owner === 'body') || (to.kind === 'slot' && to.owner === 'body')) this.drawBodies();
+    cargo.extraKg = crew.muleKg();
     this.muleDrawn.kg = -1;
     this.fixSelected();
     this.saveNow();
@@ -948,11 +959,13 @@ export class GameSession {
       m.groundChanged();
       this.muleDrawn.kg = -1;
       const home = this.crew.bringAboard(this.lander.locker, this.lander.hold);
-      if (home) {
+      if (home.brought) {
         m.cargo.extraKg = this.crew.muleKg();
         this.drawBodies();
         this.packsStale = true;
-        this.onMessage(`Brought ${home === 1 ? 'a crew member' : `${home} crew members`} home; their kit is in the locker`);
+        const n = home.brought;
+        this.onMessage(`Brought ${n === 1 ? 'a crew member' : `${n} crew members`} home; their kit is in the locker`);
+        if (home.toLocker) this.onMessage(`${home.toLocker} items from their backpacks didn't fit in the hold and are in the locker`, true);
       }
     }
     this.fixSelected();
@@ -993,7 +1006,7 @@ export class GameSession {
     if (!id) return;
     this.focus = id;
     this.focusOn = true;
-    // The equipment screen also toggles the panel, as Tab does.
+    // The equipment screen also opens the panel on the locker (or switches an open one to it).
     if (id === 'equip') this.onPanel('locker');
   }
 
@@ -1422,6 +1435,15 @@ export class GameSession {
     }));
   }
 
+  /**
+   * Where each body is from here: where it fell, or for one on the mule where the mule is now (it rides there; it is
+   * still listed, so the count of bodies to bring home stays right).
+   */
+  private bodyBearings(): { dist: number; bearing: number }[] {
+    const m = this.mule;
+    return this.crew.bodies.map((b) => (b.onMule ? this.bearingTo(m.x, m.z, m.y) : this.bearingTo(b.x, b.z, b.y - CHEST)));
+  }
+
   /** What the cockpit screens show (cockpit design, 3). */
   private screenState(): ScreenState {
     const p = this.planet, g = this.gear, l = this.lander.at, m = this.mule;
@@ -1452,7 +1474,7 @@ export class GameSession {
       planet: { name: p?.meta.id ?? '', type: type?.name ?? '', gravity: type?.gravity ?? 0 },
       pad: { index: this.pad + 1, difficulty: area ? DIFFICULTY_LABELS[area.difficulty] : '' },
       lander: this.bearingTo(l.x, l.z, l.y),
-      bodies: this.crew.bodies.map((b) => this.bearingTo(b.x, b.z, b.y - CHEST)),
+      bodies: this.bodyBearings(),
       surfaceSeconds: this.clock,
     };
   }
@@ -1487,7 +1509,7 @@ export class GameSession {
       nearBody: !this.aboard && this.crew.nearBody(this.chest, O.bodyReach, this.mule) >= 0,
       bodyAimed: !this.aboard && this.muleNear() && aimedBody(this.crew.bodies, this.eye, this.scene.camera.getWorldDirection(this.ray), G.reach, T.equip.bodyAim) >= 0,
       lander: this.bearingTo(l.x, l.z, l.y),
-      bodies: this.crew.bodies.map((b) => this.bearingTo(b.x, b.z, b.y - CHEST)),
+      bodies: this.bodyBearings(),
       mule: {
         state: m.stuck ? 'Stuck' : m.waiting ? 'Waiting' : m.mode === 'follow' ? 'Following' : 'Staying',
         kg: m.cargo.kg(), dist: mb.dist, bearing: mb.bearing, near: !!near, load: this.lines(m.cargo, ids),

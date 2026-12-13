@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
+import { ITEMS } from '../../src/data/items';
 import { Oxygen } from '../../src/game/oxygen';
 import { ShipAir } from '../../src/game/shipAir';
 
@@ -84,5 +85,37 @@ describe('ship air', () => {
     tank.left = 400;
     expect(a.refill(tank)).toBe(2000);
     expect(tank.left).toBe(2400);
+  });
+
+  it('keeps the air of a breathing pack taken off or swapped aboard: back into the reserve, then refilled from it', () => {
+    const air3 = ITEMS.breath3.stats.airSeconds!, air1 = ITEMS.breath1.stats.airSeconds!;
+    const a = ShipAir.full();
+    a.seconds = FULL - 5000;
+    const tank = new Oxygen();
+    tank.setCapacity(air3);
+    tank.left = air3;
+    a.resize(tank, air1);
+    expect(tank.capacity).toBe(air1);
+    expect(tank.left).toBe(air1);
+    expect(a.seconds).toBe(FULL - 5000 + air3 - air1);
+    a.resize(tank, 0);
+    expect(tank.left).toBe(0);
+    expect(a.seconds).toBe(FULL - 5000 + air3);
+    a.resize(tank, air3);
+    expect(tank.left).toBe(air3);
+    expect(a.seconds).toBe(FULL - 5000);
+  });
+
+  it('gives back no more than the reserve holds when full, and tops up a half-empty bigger pack', () => {
+    const a = ShipAir.full();
+    a.seconds = FULL - 100;
+    const tank = new Oxygen();
+    tank.setCapacity(ITEMS.breath2.stats.airSeconds!);
+    tank.left = 1000;
+    a.resize(tank, 0);
+    expect(a.seconds).toBe(FULL);
+    a.resize(tank, ITEMS.breath3.stats.airSeconds!);
+    expect(tank.left).toBe(ITEMS.breath3.stats.airSeconds!);
+    expect(a.seconds).toBe(FULL - ITEMS.breath3.stats.airSeconds!);
   });
 });
