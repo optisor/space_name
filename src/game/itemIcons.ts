@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import { TUNING as T } from '../data/tuning';
-import { buildFigure } from './figure';
+import { SLOT_IDS, type Look, type SlotId } from './equipment';
+import { buildFigure, type Figure } from './figure';
 import { ModelMaterials, buildItem, disposeGeometry } from './itemModels';
 
 /**
@@ -41,6 +42,8 @@ export class Stage {
   private readonly box = new THREE.Box3();
   private readonly centre = new THREE.Vector3();
   private readonly size = new THREE.Vector3();
+  private fig: { key: string; f: Figure } | null = null;
+  private readonly at = new THREE.Vector3();
 
   constructor() {
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }));
@@ -77,11 +80,43 @@ export class Stage {
     this.scene.remove(obj);
   }
 
+  /**
+   * Draws a figure as the equipment screen shows it, w × h CSS pixels: built once per look, turned by yaw (half a
+   * turn more for the back view), the camera in front as in the mockup. Returns every slot anchor's pixel.
+   */
+  figure(look: Look, yaw: number, back: boolean, w: number, h: number): Record<SlotId, [number, number]> {
+    const key = JSON.stringify(look);
+    if (this.fig?.key !== key) {
+      if (this.fig) disposeGeometry(this.fig.f.root);
+      this.fig = { key, f: buildFigure(look, this.mats) };
+    }
+    const f = this.fig.f, cam = this.camera;
+    f.root.rotation.y = yaw + (back ? Math.PI : 0);
+    f.root.updateMatrixWorld(true);
+    cam.fov = 30;
+    cam.aspect = w / h;
+    cam.updateProjectionMatrix();
+    cam.position.set(-0.6, 1.2, -4.7);
+    cam.lookAt(0, 0.93, 0);
+    cam.updateMatrixWorld(true);
+    this.render(f.root, w, h);
+    const out = {} as Record<SlotId, [number, number]>;
+    for (const s of SLOT_IDS) {
+      const a = f.anchors[s];
+      this.at.copy(a.at);
+      a.obj.localToWorld(this.at).project(cam);
+      out[s] = [((this.at.x + 1) / 2) * w, ((1 - this.at.y) / 2) * h];
+    }
+    return out;
+  }
+
   canvas(): HTMLCanvasElement {
     return this.renderer.domElement;
   }
 
   dispose(): void {
+    if (this.fig) disposeGeometry(this.fig.f.root);
+    this.fig = null;
     this.mats.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();

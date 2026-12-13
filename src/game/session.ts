@@ -17,7 +17,9 @@ import { Cockpit, clampLook, type ScreenId } from './cockpit';
 import { SCREEN_IDS } from './cockpitLayout';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
 import { Crew } from './crew';
-import { BELT, Equipment, HAND_SLOTS, packIdsIn, startLocker } from './equipment';
+import { BELT, Equipment, HAND_SLOTS, move as moveItem, packIdsIn, startLocker, type MoveResult } from './equipment';
+import { resolveSpot, type EquipContext, type SpotRef, type StoreId } from './equipView';
+import type { EquipSource } from './equipmentScreen';
 import { Gear } from './gear';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
@@ -29,7 +31,7 @@ import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
 import { buildMule, type MuleModel } from './muleModel';
 import { Oxygen } from './oxygen';
-import { formatMass, itemColour, itemName, moveUpTo, pickupMessage, placeFrom, placeMaterials, routePickup } from './pickup';
+import { formatMass, itemColour, itemName, pickupMessage, placeFrom, placeMaterials, routePickup } from './pickup';
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import type { GameSaves } from './saving';
@@ -134,8 +136,8 @@ export class GameSession {
   onRunOver: () => void = () => {};
   /** The debug key (backquote) was pressed. */
   onDebug: () => void = () => {};
-  /** Tab was pressed (or the equipment screen clicked): the panel opens or closes. */
-  onPanel: () => void = () => {};
+  /** Tab: the equipment screen; E at a body opens its tab (and the cockpit's Equip screen the locker's). */
+  onPanel: (tab?: StoreId) => void = () => {};
   /** The black over the view when boarding or stepping out, 0 to 1. */
   onFade: (opacity: number) => void = () => {};
 
@@ -422,10 +424,62 @@ export class GameSession {
     this.dirty = true;
   }
 
+  /** What the equipment screen works on (equipment design, 5). */
+  equipSource(): EquipSource {
+    return {
+      view: () => this.equipContext(),
+      move: (from, to) => this.equipMove(from, to),
+      toggleKeep: (store, i) => this.toggleKeep(store, i),
+    };
+  }
+
+  /** The kit of a body within bodyReach, or null; aboard there is none. */
+  private reachBody(): Equipment | null {
+    if (this.aboard) return null;
+    const i = this.crew.nearBody(this.chest, O.bodyReach);
+    return i >= 0 ? this.crew.bodies[i].kit : null;
+  }
+
+  private equipContext(): EquipContext {
+    const p = this.planet, bag = this.kit.backpack();
+    return {
+      me: this.kit,
+      body: this.reachBody(),
+      aboard: this.aboard,
+      gravity: p ? typeOf(p).gravity : 0,
+      stores: {
+        ...(this.aboard ? { locker: this.lander.locker } : {}),
+        ...(bag ? { backpack: bag } : {}),
+        ...(this.muleNear() ? { mule: this.mule.cargo } : {}),
+      },
+      charge: this.chargeOf,
+      commodities: p?.meta.geology.commodities ?? [],
+    };
+  }
+
+  /** A drop on the equipment screen: the move, then everything that follows the kit, and a save. */
+  private equipMove(from: SpotRef, to: SpotRef): MoveResult {
+    if (this.over || this.waiting) return { ok: false, why: 'Not now' };
+    const c = this.equipContext();
+    const a = resolveSpot(from, c), b = resolveSpot(to, c);
+    if (!a || !b) return { ok: false, why: 'Out of reach' };
+    const r = moveItem(a, b, { me: this.kit, aboard: this.aboard, suitLimitKg: this.suitLimit() });
+    if (!r.ok) return r;
+    this.kitChanged();
+    // Aboard a bigger breathing pack fills from the ship's oxygen (only what it lacks).
+    if (this.aboard) this.shipAir.refill(this.oxygen);
+    if ((from.kind === 'slot' && from.owner === 'body') || (to.kind === 'slot' && to.owner === 'body')) this.drawBodies();
+    this.muleDrawn.kg = -1;
+    this.fixSelected();
+    this.saveNow();
+    return r;
+  }
+
   /** Marks or unmarks a backpack stack "keep" (kept back when unloading into the lander) and saves. */
-  toggleKeep(i: number): void {
-    const bag = this.bag(), s = bag.stacks[i];
-    if (!s || this.over) return;
+  toggleKeep(store: StoreId, i: number): void {
+    // Only the worn backpack's marks mean anything.
+    const bag = store === 'backpack' ? this.kit.backpack() : null, s = bag?.stacks[i];
+    if (!bag || !s || this.over) return;
     bag.setKeep(i, !s.keep);
     this.dirty = true;
     this.saveNow();
@@ -763,10 +817,6 @@ export class GameSession {
     return this.planet ? suitLimitKg(typeOf(this.planet).gravity, this.kit.stats().loadN) : Infinity;
   }
 
-  private suitFreeKg(): number {
-    return this.suitLimit() - this.suitKg();
-  }
-
   /** "Laser battery empty: press R", at most every fullNoteEvery seconds unless `now`. */
   private emptyNote(now = false): void {
     if (!now && this.clock - this.lastEmpty < O.fullNoteEvery) return;
@@ -776,7 +826,7 @@ export class GameSession {
 
   // ---------- boarding, bodies, blasts and death ----------
 
-  /** E: boards the lander or steps back out (each behind a fade to black), or takes from a nearby body's backpack. */
+  /** E: boards the lander or steps back out (each behind a fade to black), or opens a nearby body's tab of the equipment screen. */
   private board(): void {
     if (this.waiting || this.fade.busy()) return;
     if (this.aboard) {
@@ -796,21 +846,7 @@ export class GameSession {
       return;
     }
     const i = this.crew.nearBody(this.chest, O.bodyReach);
-    if (i < 0) return;
-    const from = this.crew.bodies[i].kit.backpack();
-    if (!from || from.empty()) {
-      this.onMessage('The body has nothing left');
-      return;
-    }
-    if (!this.kit.backpack()) {
-      this.onMessage('No backpack: nothing can be picked up into it', true);
-      return;
-    }
-    const r = moveUpTo(from, this.bag(), Math.min(this.suitFreeKg(), this.kit.backpackFree()));
-    if (!r.moved) this.onMessage('No room on you for it', true);
-    else this.onMessage(`Took ${r.moved} items from the body${r.left ? '; no room for the rest' : ''}`);
-    this.fixSelected();
-    this.dirty = true;
+    if (i >= 0) this.onPanel('body');
   }
 
   private startFade(then: 'board' | 'leave'): void {
@@ -893,7 +929,7 @@ export class GameSession {
     this.focus = id;
     this.focusOn = true;
     // The equipment screen also toggles the panel, as Tab does.
-    if (id === 'equip') this.onPanel();
+    if (id === 'equip') this.onPanel('locker');
   }
 
   /** A charge went off: a blast within its sphere plus blastPushRange pushes the player away from it, and a little up. */

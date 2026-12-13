@@ -4,6 +4,7 @@ import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
 import { GameSaves } from './game/saving';
+import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
 import { NO_ICONS, Stage, makeIcons, type Icons } from './game/itemIcons';
 import { GameSession } from './game/session';
@@ -27,6 +28,13 @@ try {
   icons = makeIcons(stage);
 } catch (err) {
   console.warn(`Item pictures could not be drawn: ${errText(err)}`);
+  // A stage that drew no pictures is dropped too: the screen then lays out without figures and names its items.
+  try {
+    stage?.dispose();
+  } catch {
+    // Already lost: nothing left to free.
+  }
+  stage = null;
 }
 const hud = new Hud(hudRoot, icons);
 hudRoot.insertAdjacentHTML('beforeend', `
@@ -44,6 +52,7 @@ const store = new HttpBlobStore('/api/blobs');
 const digStore: Promise<DigStore | null> = openIdbKv(undefined, T.voxel.idbOpenTimeoutMs).then((kv) => (kv ? new DigStore(kv) : null));
 const saves = new GameSaves(digStore);
 const session = new GameSession(app, saves);
+const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource());
 /** Bumped by every planet open, so a slow load that was overtaken drops its result. */
 let loadToken = 0;
 
@@ -162,10 +171,11 @@ function showOver(p: PlanetData, bytes: Uint8Array): void {
 async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void> {
   menu.hidden = true;
   hud.reset();
+  screen.close();
   $('debug').hidden = true;
   hudRoot.hidden = false;
   session.onRunOver = () => {
-    hud.closePanel();
+    screen.close();
     showOver(p, bytes);
   };
   try {
@@ -179,10 +189,12 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
 }
 
 session.onMessage = (text, warn) => hud.message(text, warn);
-session.onHud = (h) => hud.update(h);
-session.onPanel = () => hud.togglePanel();
+session.onHud = (h) => {
+  hud.update(h);
+  screen.refresh();
+};
+session.onPanel = (tab) => screen.toggle(tab);
 session.onFade = (v) => hud.fade(v);
-hud.onKeep = (i) => session.toggleKeep(i);
 
 // ---------- debug panel ----------
 

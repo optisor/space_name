@@ -1,4 +1,5 @@
 import { TUNING as T } from '../data/tuning';
+import { el, hex, setText, setTitle } from './dom';
 import type { Icons } from './itemIcons';
 import { itemTitle } from './kitPlay';
 import { formatMass } from './pickup';
@@ -6,7 +7,6 @@ import type { CargoLine, HudState } from './session';
 
 const O = T.onFoot;
 const G = T.gear;
-const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 const pct = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 100);
 
 /** "8 m" or "1.2 km". */
@@ -54,19 +54,6 @@ export function vignetteCss(oxygen: number, suffocating: number): { opacity: str
   return { opacity: opacity.toFixed(3), background: `radial-gradient(ellipse closest-side at 50% 50%, transparent ${clear.toFixed(1)}%, #000 100%)` };
 }
 
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?: HTMLElement, text?: string): HTMLElementTagNameMap[K] => {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  parent?.appendChild(e);
-  return e;
-};
-
-/** Sets text only when it changed (the HUD updates ten times a second). */
-const setText = (e: HTMLElement, t: string) => {
-  if (e.textContent !== t) e.textContent = t;
-};
-
 /** Arrow colours: the lander, the mule, then each body. */
 const LANDER_COLOUR = '#7fd6ff', MULE_COLOUR = '#ffd24f', BODY_COLOUR = '#ff9a6b';
 const lineSig = (ls: readonly CargoLine[]) => ls.map((l) => `${l.name}:${l.count}:${l.kg.toFixed(1)}:${l.keep ? 1 : 0}`).join('|');
@@ -80,12 +67,9 @@ const SLOT_LABELS = ['R', 'L', '1', '2', '3', '4'] as const;
 /**
  * The on-foot HUD (on-foot design, 4.7; gear design; equipment design, 4): bars for oxygen, jetpack, suit load and the
  * laser's pack; the hands and the belt; arrows to the lander, the mule and bodies; the mule's state; the backpack as a
- * short list; the aimed block and drop under the crosshair; messages; the vignette; and the backpack list opened with Tab.
+ * short list; the aimed block and drop under the crosshair; messages; and the vignette. (Tab opens the equipment screen.)
  */
 export class Hud {
-  /** A backpack stack's keep mark was clicked. */
-  onKeep: (i: number) => void = () => {};
-
   private readonly box: HTMLElement;
   private readonly vignette: HTMLElement;
   private readonly fadeEl: HTMLElement;
@@ -94,7 +78,8 @@ export class Hud {
   private readonly jet: Bar;
   private readonly load: Bar;
   private readonly battery: Bar;
-  private readonly toolSlots: { root: HTMLElement; pic: HTMLImageElement; count: HTMLElement; charge: HTMLElement }[] = [];
+  /** `shown` is the charge bar's last width in percent, -1 while hidden (written only when it changes). */
+  private readonly toolSlots: { root: HTMLElement; pic: HTMLImageElement; count: HTMLElement; charge: HTMLElement; shown: number }[] = [];
   private readonly arrows: HTMLElement;
   private readonly arrowEls: { root: HTMLElement; glyph: HTMLElement; text: HTMLElement }[] = [];
   private readonly crew: HTMLElement;
@@ -108,16 +93,9 @@ export class Hud {
   private readonly toolText: HTMLElement;
   private readonly messages: HTMLElement;
   private readonly bannerEl: HTMLElement;
-  private readonly packPanel: HTMLElement;
-  private readonly packList: HTMLElement;
-  private readonly muleList: HTMLElement;
-  private readonly muleHead: HTMLElement;
   private lastPack = '';
-  private lastMule = '';
   private lastVignette = '';
   private timers = new Set<ReturnType<typeof setTimeout>>();
-  private readonly onKey: (e: KeyboardEvent) => void;
-  private readonly onLock: () => void;
 
   constructor(root: HTMLElement, private readonly icons: Icons) {
     const b = (this.box = el('div', 'hud-layer', root));
@@ -141,7 +119,9 @@ export class Hud {
       const pic = el('img', 'slot-pic', r);
       pic.alt = '';
       pic.hidden = true;
-      this.toolSlots.push({ root: r, pic, count: el('span', 'slot-count', r), charge: el('i', 'slot-charge', r) });
+      const charge = el('i', 'slot-charge', r);
+      charge.hidden = true;
+      this.toolSlots.push({ root: r, pic, count: el('span', 'slot-count', r), charge, shown: -1 });
     }
     this.toolText = el('div', 'tool', b);
     this.prompt = el('div', 'prompt', b);
@@ -160,24 +140,6 @@ export class Hud {
     this.messages = el('div', 'messages', b);
     this.bannerEl = el('div', 'banner', b);
     this.bannerEl.hidden = true;
-
-    this.packPanel = el('div', 'pack-panel', b);
-    this.packPanel.hidden = true;
-    el('h2', '', this.packPanel, 'Backpack');
-    this.packList = el('div', 'pack-list', this.packPanel);
-    this.muleHead = el('h3', '', this.packPanel, 'Mule');
-    this.muleList = el('div', 'pack-list', this.packPanel);
-    el('p', 'pack-hint', this.packPanel, 'Click a stack to mark it keep: kept items stay with you when the lander unloads. Tab or Esc closes.');
-
-    this.onKey = (e) => {
-      if (e.code === 'Escape' && this.isOpen()) this.closePanel();
-    };
-    // Clicking the view takes the pointer lock back: the panel is done with.
-    this.onLock = () => {
-      if (document.pointerLockElement) this.closePanel();
-    };
-    window.addEventListener('keydown', this.onKey);
-    document.addEventListener('pointerlockchange', this.onLock);
   }
 
   /** Shows the state; text and styles change in place, lists are rebuilt only when their contents change. */
@@ -227,11 +189,15 @@ export class Hud {
         if (src) t.pic.src = src;
         else t.pic.removeAttribute('src');
       }
-      t.pic.hidden = !src;
-      t.root.title = v ? itemTitle(v) : '';
+      if (t.pic.hidden !== !src) t.pic.hidden = !src;
+      setTitle(t.root, v ? itemTitle(v) : '');
       setText(t.count, v?.count !== undefined ? String(v.count) : '');
-      t.charge.hidden = v?.charge === undefined;
-      if (v?.charge !== undefined) t.charge.style.width = `calc(${pct(v.charge)}% - 6px)`;
+      const shown = v?.charge === undefined ? -1 : pct(v.charge);
+      if (shown !== t.shown) {
+        t.shown = shown;
+        t.charge.hidden = shown < 0;
+        if (shown >= 0) t.charge.style.width = `calc(${shown}% - 6px)`;
+      }
       t.root.classList.toggle('empty', !v);
       t.root.classList.toggle('chosen', i === 0);
     });
@@ -242,7 +208,7 @@ export class Hud {
 
     // Aboard, the walking bars, tool slots and arrows give way to the cockpit's screens.
     this.box.classList.toggle('aboard', s.aboard);
-    const prompt = s.aboard ? 'E: step out · click a screen' : s.canBoard ? 'E: board' : s.nearBody ? 'E: take from the backpack' : '';
+    const prompt = s.aboard ? 'E: step out · click a screen' : s.canBoard ? 'E: board' : s.nearBody ? "E: the body's kit" : '';
     setText(this.prompt, prompt);
     this.prompt.hidden = !prompt;
 
@@ -254,9 +220,7 @@ export class Hud {
     this.drop.hidden = !s.drop;
     if (s.drop) setText(this.drop, s.drop);
 
-    this.syncLists(s);
-    // Boarding closes the backpack list.
-    if (s.aboard && !this.packPanel.hidden) this.closePanel();
+    this.syncPack(s);
   }
 
   private setVignette(s: HudState): void {
@@ -268,39 +232,25 @@ export class Hud {
     this.vignette.style.background = v.background;
   }
 
-  /** The short backpack list and the panel's lists follow the cargo; rebuilt only when a stack changed. */
-  private syncLists(s: HudState): void {
+  /** The short backpack list follows the cargo; rebuilt only when a stack changed. */
+  private syncPack(s: HudState): void {
     const sig = `${lineSig(s.pack)}#${s.selected?.name ?? ''}`;
-    if (sig !== this.lastPack) {
-      this.lastPack = sig;
-      this.packShort.textContent = '';
-      this.packList.textContent = '';
-      s.pack.slice(0, G.packLines).forEach((l) => this.line(this.packShort, l, false));
-      if (s.pack.length > G.packLines) el('div', 'line more', this.packShort, `and ${s.pack.length - G.packLines} more`);
-      s.pack.forEach((l, i) => this.line(this.packList, l, true, () => this.onKeep(i)));
-      if (!s.pack.length) el('p', 'muted', this.packList, 'Empty');
-    }
-    const mule = lineSig(s.mule.load);
-    if (mule !== this.lastMule) {
-      this.lastMule = mule;
-      this.muleList.textContent = '';
-      s.mule.load.forEach((l) => this.line(this.muleList, l, false));
-      if (!s.mule.load.length) el('p', 'muted', this.muleList, 'Empty');
-    }
-    setText(this.muleHead, `Mule (${formatMass(s.mule.kg)} of ${formatMass(G.muleKg)})`);
+    if (sig === this.lastPack) return;
+    this.lastPack = sig;
+    this.packShort.textContent = '';
+    s.pack.slice(0, G.packLines).forEach((l) => this.line(this.packShort, l));
+    if (s.pack.length > G.packLines) el('div', 'line more', this.packShort, `and ${s.pack.length - G.packLines} more`);
   }
 
-  private line(parent: HTMLElement, l: CargoLine, button: boolean, click?: () => void): void {
-    const e = el(button ? 'button' : 'div', 'line', parent);
+  private line(parent: HTMLElement, l: CargoLine): void {
+    const e = el('div', 'line', parent);
     const sw = el('span', 'swatch', e);
     sw.style.background = hex(l.colour);
     el('span', 'line-name', e, stackText(l));
-    if (button) {
-      el('span', 'keep-mark', e, l.keep ? '★ keep' : 'keep?');
-      e.tabIndex = -1;
-      if (click) e.onclick = click;
-    } else if (l.keep) el('span', 'keep-mark', e, '★');
-    if (l.keep) e.classList.add('kept');
+    if (l.keep) {
+      el('span', 'keep-mark', e, '★');
+      e.classList.add('kept');
+    }
   }
 
   /** The black over the view while boarding or stepping out, 0 to 1. */
@@ -329,40 +279,18 @@ export class Hud {
     if (text !== null) this.bannerEl.textContent = text;
   }
 
-  isOpen(): boolean {
-    return !this.packPanel.hidden;
-  }
-
-  /** Tab: opens the backpack list and frees the pointer so it can be clicked, or closes it. Closing does not re-lock. */
-  togglePanel(): void {
-    if (this.isOpen()) {
-      this.closePanel();
-      return;
-    }
-    this.packPanel.hidden = false;
-    if (document.pointerLockElement) document.exitPointerLock();
-  }
-
-  closePanel(): void {
-    this.packPanel.hidden = true;
-  }
-
-  /** Clears messages and the panels for a new visit. */
+  /** Clears messages for a new visit. */
   reset(): void {
     this.messages.textContent = '';
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
-    this.closePanel();
     this.fade(0);
     this.box.classList.remove('aboard');
     this.lastPack = '';
-    this.lastMule = '';
     this.lastVignette = '';
   }
 
   dispose(): void {
-    window.removeEventListener('keydown', this.onKey);
-    document.removeEventListener('pointerlockchange', this.onLock);
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     this.box.remove();
