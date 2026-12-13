@@ -60,10 +60,11 @@ export function stepOutRefusal(kit: Equipment): string | null {
   return s.suit && s.helmet && s.breath ? null : 'Put on a suit, a helmet and a breathing pack to step out';
 }
 
-/** "Laser 2", "Charge × 4", "Battery pack 63%": a slot's short text until pictures replace it. */
-export function slotText(v: SlotView | null): string {
-  if (!v) return '';
+/** A slot's tooltip: the item's name with a stack's count or a pack's charge (names show only in tooltips). */
+export function itemTitle(v: SlotView): string {
   const name = ITEMS[v.id].name;
   if (v.count !== undefined) return `${name} × ${v.count}`;
-  return v.id === 'pack' && v.charge !== undefined ? `${name} ${Math.round(v.charge * 100)}%` : name;
+  if (v.id === 'pack') return `${name} · ${Math.round((v.charge ?? 0) * 100)}%`;
+  if (v.id.startsWith('laser')) return v.charge === undefined ? `${name} · no pack` : `${name} · pack ${Math.round(v.charge * 100)}%`;
+  return name;
 }

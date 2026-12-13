@@ -27,7 +27,9 @@
 .slot.empty { opacity: 0.5; }
 .slot.chosen { border-color: #f4f6ff; opacity: 1; }
 .slot-key { position: absolute; left: 4px; top: 1px; font-size: 12px; opacity: 0.7; }
-.slot-name { position: absolute; left: 0; right: 0; bottom: 4px; font-size: 12px; text-align: center; }
+.slot-pic { position: absolute; inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); object-fit: contain; }
+.slot-count { position: absolute; right: 3px; bottom: 1px; font-size: 12px; }
+.slot-charge { position: absolute; left: 3px; bottom: 2px; height: 3px; background: #9fe6ff; }
 
 .tool { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); font-size: 13px; opacity: 0.8; }
 .prompt { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 3px 10px; font-size: 17px; background: rgba(8, 10, 18, 0.6); border-radius: 4px; }

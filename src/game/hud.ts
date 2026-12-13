@@ -1,5 +1,6 @@
 import { TUNING as T } from '../data/tuning';
-import { slotText } from './kitPlay';
+import type { Icons } from './itemIcons';
+import { itemTitle } from './kitPlay';
 import { formatMass } from './pickup';
 import type { CargoLine, HudState } from './session';
 
@@ -93,7 +94,7 @@ export class Hud {
   private readonly jet: Bar;
   private readonly load: Bar;
   private readonly battery: Bar;
-  private readonly toolSlots: { root: HTMLElement; name: HTMLElement }[] = [];
+  private readonly toolSlots: { root: HTMLElement; pic: HTMLImageElement; count: HTMLElement; charge: HTMLElement }[] = [];
   private readonly arrows: HTMLElement;
   private readonly arrowEls: { root: HTMLElement; glyph: HTMLElement; text: HTMLElement }[] = [];
   private readonly crew: HTMLElement;
@@ -118,7 +119,7 @@ export class Hud {
   private readonly onKey: (e: KeyboardEvent) => void;
   private readonly onLock: () => void;
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, private readonly icons: Icons) {
     const b = (this.box = el('div', 'hud-layer', root));
     this.vignette = el('div', 'vignette', b);
     this.fadeEl = el('div', 'fade', b);
@@ -137,7 +138,10 @@ export class Hud {
     for (const label of SLOT_LABELS) {
       const r = el('div', 'slot', slots);
       el('span', 'slot-key', r, label);
-      this.toolSlots.push({ root: r, name: el('span', 'slot-name', r) });
+      const pic = el('img', 'slot-pic', r);
+      pic.alt = '';
+      pic.hidden = true;
+      this.toolSlots.push({ root: r, pic, count: el('span', 'slot-count', r), charge: el('i', 'slot-charge', r) });
     }
     this.toolText = el('div', 'tool', b);
     this.prompt = el('div', 'prompt', b);
@@ -218,7 +222,16 @@ export class Hud {
     const h = s.hands;
     this.toolSlots.forEach((t, i) => {
       const v = i === 0 ? h.right : i === 1 ? h.left : h.belt[i - 2] ?? null;
-      setText(t.name, slotText(v));
+      const src = v ? this.icons[v.id] : '';
+      if ((t.pic.getAttribute('src') ?? '') !== src) {
+        if (src) t.pic.src = src;
+        else t.pic.removeAttribute('src');
+      }
+      t.pic.hidden = !src;
+      t.root.title = v ? itemTitle(v) : '';
+      setText(t.count, v?.count !== undefined ? String(v.count) : '');
+      t.charge.hidden = v?.charge === undefined;
+      if (v?.charge !== undefined) t.charge.style.width = `calc(${pct(v.charge)}% - 6px)`;
       t.root.classList.toggle('empty', !v);
       t.root.classList.toggle('chosen', i === 0);
     });

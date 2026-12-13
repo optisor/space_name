@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Equipment } from '../../src/game/equipment';
-import { handTool, handsView, moveKit, stepOutRefusal, swapRefusal, toolTier } from '../../src/game/kitPlay';
+import { handTool, handsView, itemTitle, moveKit, stepOutRefusal, swapRefusal, toolTier } from '../../src/game/kitPlay';
 import { BASE_KIT, type Kit } from '../../src/game/player';
 
 const ids = () => {
@@ -56,5 +56,12 @@ describe('kit in play', () => {
     expect(stepOutRefusal(k)).toBeNull();
     k.slots.breath = null;
     expect(stepOutRefusal(k)).toBe('Put on a suit, a helmet and a breathing pack to step out');
+  });
+  it('names a slot in its tooltip', () => {
+    expect(itemTitle({ id: 'laser2', charge: 0.634 })).toBe('Laser 2 · pack 63%');
+    expect(itemTitle({ id: 'laser2' })).toBe('Laser 2 · no pack');
+    expect(itemTitle({ id: 'charge', count: 4 })).toBe('Charge × 4');
+    expect(itemTitle({ id: 'pack', charge: 1 })).toBe('Battery pack · 100%');
+    expect(itemTitle({ id: 'boots2' })).toBe('Strider boots');
   });
 });

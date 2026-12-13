@@ -5,6 +5,7 @@ import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
 import { GameSaves } from './game/saving';
 import { Hud } from './game/hud';
+import { NO_ICONS, Stage, makeIcons, type Icons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import type { PlanetData } from './planetgen/generate';
 import { DIFFICULTY_LABELS } from './planetgen/landing';
@@ -18,7 +19,16 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 
 const app = $('app');
 const hudRoot = $('hud');
-const hud = new Hud(hudRoot);
+/** Pictures of every item, rendered once; the stage stays for the equipment screen's figures. */
+let stage: Stage | null = null;
+let icons: Icons = NO_ICONS;
+try {
+  stage = new Stage();
+  icons = makeIcons(stage);
+} catch (err) {
+  console.warn(`Item pictures could not be drawn: ${errText(err)}`);
+}
+const hud = new Hud(hudRoot, icons);
 hudRoot.insertAdjacentHTML('beforeend', `
   <div id="debug" hidden>
     <b>Debug</b>
