@@ -836,7 +836,7 @@ export class GameSession {
     const at = this.lander.at, m = this.mule;
     let fromMule = 0;
     if (Math.hypot(m.x - at.x, m.y - at.y, m.z - at.z) <= G.muleUnload) {
-      const u = m.cargo.moveInto(this.lander.hold);
+      const u = this.lander.unload(m.cargo);
       fromMule = u.moved;
       r.left += u.left;
       m.groundChanged();
@@ -880,7 +880,7 @@ export class GameSession {
     if (!id) return;
     this.focus = id;
     this.focusOn = true;
-    // The equipment screen also opens the equipment panel (Tab still does).
+    // The equipment screen also toggles the panel, as Tab does.
     if (id === 'equip') this.onPanel();
   }
 

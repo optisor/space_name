@@ -22,6 +22,24 @@ describe('lander', () => {
     expect(pack.count(9)).toBe(1);
   });
 
+  it('boarding puts equipment items into the locker, not the hold', () => {
+    const l = new Lander({ x: 0, y: 0, z: 0 });
+    const pack = new Cargo(Infinity);
+    pack.add({ kind: 'block', material: 2 }, 10);
+    pack.add({ kind: 'item', id: 'pack', pack: 4 }, 4);
+    pack.add({ kind: 'item', id: 'laser2', pack: null }, 9);
+    pack.add({ kind: 'item', id: 'charge' }, 2.5);
+    pack.add({ kind: 'item', id: 'charge' }, 2.5);
+    pack.add({ kind: 'item', id: 'pack', pack: 5 }, 4);
+    pack.setKeep(4, true);
+    expect(l.unload(pack)).toEqual({ moved: 5, left: 0 });
+    expect(l.hold.stacks.map((s) => s.item)).toEqual([{ kind: 'block', material: 2 }]);
+    expect(l.locker.stacks.map((s) => [s.item, s.count])).toEqual([
+      [{ kind: 'item', id: 'pack', pack: 4 }, 1], [{ kind: 'item', id: 'laser2', pack: null }, 1], [{ kind: 'item', id: 'charge' }, 2],
+    ]);
+    expect(pack.stacks.map((s) => s.item)).toEqual([{ kind: 'item', id: 'pack', pack: 5 }]);
+  });
+
   it('leaves in the pack what does not fit in the 40 t hold', () => {
     const l = new Lander({ x: 0, y: 0, z: 0 });
     const pack = new Cargo(Infinity);

@@ -1,4 +1,3 @@
-import { KEYS } from '../data/keys';
 import { TUNING as T } from '../data/tuning';
 import { slotText } from './kitPlay';
 import { formatMass } from './pickup';
@@ -166,14 +165,8 @@ export class Hud {
     this.muleList = el('div', 'pack-list', this.packPanel);
     el('p', 'pack-hint', this.packPanel, 'Click a stack to mark it keep: kept items stay with you when the lander unloads. Tab or Esc closes.');
 
-    const tab: readonly string[] = KEYS.equipment;
     this.onKey = (e) => {
       if (e.code === 'Escape' && this.isOpen()) this.closePanel();
-      // Tab in a panel's own control (the game's keys ignore it there) still closes the panel.
-      else if (tab.includes(e.code) && this.isOpen() && e.target instanceof HTMLSelectElement) {
-        e.preventDefault();
-        this.closePanel();
-      }
     };
     // Clicking the view takes the pointer lock back: the panel is done with.
     this.onLock = () => {

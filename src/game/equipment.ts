@@ -62,9 +62,9 @@ export function toKind(it: Item): ItemKind {
   return { kind: 'item', id: it.id };
 }
 
-/** An item's mass: its own, a laser's loaded pack, every charge of a stack, a backpack's contents. */
+/** An item's mass: its own, a laser's loaded pack, every charge of a stack, a backpack's contents. Allocates nothing. */
 export function itemMass(it: Item): number {
-  const per = itemKg(toKind(it));
+  const per = ITEMS[it.id].kg + (isLaser(it.id) && it.pack != null ? ITEMS.pack.kg : 0);
   return it.id === 'charge' ? per * (it.count ?? 1) : per + (it.contents?.kg() ?? 0);
 }
 

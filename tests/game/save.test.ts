@@ -90,6 +90,19 @@ describe('player record', () => {
     expect(back.shipAir!.seconds).toBe(r.shipAir!.seconds);
     const { shipAir: _s, ...without } = json(r);
     expect(decodePlayer(bytes(without)).shipAir!.seconds).toBe(ShipAir.full().seconds);
+    expect(() => decodePlayer(bytes({ ...json(r), shipAir: { seconds: -1 } }))).toThrow(BAD);
+  });
+
+  it('rejects a drop of an unknown kind and keeps only the newest maxDrops drops', () => {
+    const r = record();
+    r.drops = [{ kind: 'block', material: GRANITE, slot: 0, tonnes: 0, x: 1.5, y: 10.125, z: -3 }];
+    const bad = { ...json(r), drops: [{ kind: 'gem', material: 1, slot: 0, tonnes: 0, x: 0, y: 0, z: 0 }] };
+    expect(() => decodePlayer(bytes(bad))).toThrow(BAD);
+    const many = { ...json(r), drops: Array.from({ length: T.blockDig.maxDrops + 5 }, (_, i) => ({ ...r.drops![0], x: i })) };
+    const kept = decodePlayer(bytes(many)).drops!;
+    expect(kept).toHaveLength(T.blockDig.maxDrops);
+    expect(kept[0].x).toBe(5);
+    expect(decodePlayer(bytes(v2({ drops: many.drops }))).drops).toHaveLength(T.blockDig.maxDrops);
   });
 
   it('throws on a wrong version, a NaN position, a bad charge size and other bad fields', () => {
@@ -164,8 +177,21 @@ describe('player record', () => {
     it('throws on a bad tool, tier or gear in an old record', () => {
       expect(() => decodePlayer(bytes(v2({ tool: 'borer' })))).toThrow(BAD);
       expect(() => decodePlayer(bytes(v2({ tier: 9 })))).toThrow(BAD);
-      expect(() => decodePlayer(bytes(v2({ gear: { ...(v2().gear as object), loaded: 9 } })))).toThrow(BAD);
       expect(() => decodePlayer(bytes(v2({ pack: { v: 1 } })))).toThrow(BAD);
+      expect(() => decodePlayer(bytes(v2({ hold: inventory([]) })))).toThrow(BAD);
+      expect(() => decodePlayer(bytes(v2({ mule: { ...(v2().mule as object), mode: 'sit' } })))).toThrow(BAD);
+      expect(() => decodePlayer(bytes(v2({ mule: undefined })))).toThrow(BAD);
+      expect(() => decodePlayer(bytes(v2({ crew: { left: -1, bodies: [] } })))).toThrow(BAD);
+      expect(() => decodePlayer(bytes(v2({ crew: { left: 1, bodies: [{ x: 'a', y: 0, z: 0, pack: new Cargo(Infinity).toJSON() }] } })))).toThrow(BAD);
+      const g = v2().gear as Record<string, unknown>;
+      for (const bad of [null, { ...g, loaded: 9 }, { ...g, lasers: -1 }, { ...g, charges: 1.5 }, { ...g, slots: ['borer', null, null, null] },
+        { ...g, slots: 'laser' }, { ...g, packs: [{ id: 1, charge: 1.2 }] }, { ...g, packs: [...(g.packs as object[]), { id: 1, charge: 1 }] },
+        { ...g, carriedPacks: [1] }, { ...g, carriedPacks: [7] }, { ...g, carriedPacks: [2, 2] }, { ...g, carriedCharges: 11 },
+        { ...g, reserveKWh: T.gear.reserveKWh + 1 }, { ...g, reserveKWh: '42' }]) {
+        expect(() => decodePlayer(bytes(v2({ gear: bad })))).toThrow(BAD);
+      }
+      // A laser with no pack loaded reads.
+      expect(decodePlayer(bytes(v2({ gear: { ...g, loaded: null } }))).crew.current()!.slots.right).toEqual({ id: 'laser1', pack: null });
     });
   });
 
@@ -188,6 +214,22 @@ describe('player record', () => {
       expect(stack(b, { kind: 'ore', slot: 2 })).toMatchObject({ count: 1, kg: 500 });
       expect(r.crew.current()!.slots.right).toEqual({ id: 'laser1', pack: 1 });
       expect(JSON.stringify(decodePlayer(encodePlayer(r)))).toBe(JSON.stringify(r));
+    });
+
+    it('converts the interim cargo record the same way', () => {
+      const pack = new Cargo(Infinity);
+      pack.add({ kind: 'block', material: GRANITE }, blockKg(GRANITE));
+      pack.add({ kind: 'ore', slot: 2 }, 1200);
+      const hold = new Cargo(500000);
+      hold.add({ kind: 'block', material: GRANITE }, blockKg(GRANITE));
+      const body = new Cargo(Infinity);
+      body.add({ kind: 'block', material: BASALT }, blockKg(BASALT));
+      const r = decodePlayer(bytes(v1(pack.toJSON(), hold.toJSON(), body.toJSON())), landers);
+      expect(r.hold.limitKg).toBe(T.gear.holdKg);
+      expect(r.hold.kg()).toBeCloseTo(2 * blockKg(GRANITE) + 1200, 6);
+      expect(stack(r.hold, { kind: 'block', material: GRANITE })?.count).toBe(2);
+      expect(r.crew.bodies[0].kit.backpack()!.kg()).toBeCloseTo(blockKg(BASALT), 6);
+      expect(r.crew.current()!.backpack()!.empty()).toBe(true);
     });
 
     it('puts the mule 3 m beside the lander spawn point of the saved pad, or beside the saved position', () => {

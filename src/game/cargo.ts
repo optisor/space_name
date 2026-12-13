@@ -105,13 +105,14 @@ export class Cargo implements PlaceSource {
 
   /**
    * Moves every stack not marked keep (all of them with `all`) into `dest`, one item at a time so stacks merge; ore moves
-   * its average lump mass. Returns items moved and items left behind for lack of room (keep stacks are not counted).
+   * its average lump mass; with `only`, just the stacks whose item it accepts. Returns items moved and items left behind
+   * for lack of room (keep stacks and stacks not accepted are not counted).
    */
-  moveInto(dest: Cargo, all = false): { moved: number; left: number } {
+  moveInto(dest: Cargo, all = false, only?: (item: ItemKind) => boolean): { moved: number; left: number } {
     let moved = 0, left = 0;
     for (let i = 0; i < this.stacks.length;) {
       const s = this.stacks[i];
-      if (s.keep && !all) {
+      if ((s.keep && !all) || (only && !only(s.item))) {
         i++;
         continue;
       }

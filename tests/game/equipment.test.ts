@@ -3,6 +3,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { ITEMS, ITEM_IDS } from '../../src/data/items';
 import { GRANITE } from '../../src/geology/materials';
 import { Cargo } from '../../src/game/cargo';
+import { itemKg } from '../../src/game/mass';
 import {
   ABOARD_ONLY, BELT, Equipment, HAND_SLOTS, SLOT_IDS, everyTier, fits, itemMass, move, packIdsIn, peek, put, startLocker,
   type MoveCtx, type SlotId, type Spot,
@@ -98,6 +99,9 @@ describe('equipment', () => {
     expect(me.kitKg()).toBeCloseTo(56.5 + worn, 9);
     expect(itemMass({ id: 'charge', count: 4 })).toBe(10);
     expect(itemMass({ id: 'laser2', pack: null })).toBe(9);
+    expect(itemMass({ id: 'laser1', pack: 3 })).toBe(itemKg({ kind: 'item', id: 'laser1', pack: 3 }));
+    expect(itemMass({ id: 'pack', pack: 3 })).toBe(ITEMS.pack.kg);
+    expect(itemMass(me.slots.backpack!)).toBeCloseTo(ITEMS.backpack1.kg + 27, 9);
   });
 
   it('keeps the backpack to its own limit, even under the suit limit', () => {
