@@ -1,11 +1,13 @@
 import { TUNING } from '../data/tuning';
 import { density } from '../data/densities';
+import { ITEMS, type ItemId } from '../data/items';
 
 export type GearKind = 'laser' | 'pack' | 'charge';
 export type ItemKind =
   | { kind: 'block'; material: number }
   | { kind: 'ore'; slot: number }
-  | { kind: 'gear'; gear: GearKind };
+  | { kind: 'gear'; gear: GearKind }
+  | { kind: 'item'; id: ItemId; pack?: number | null };
 
 const GEAR_KG: Record<GearKind, number> = {
   laser: TUNING.gear.laserKg,
@@ -19,5 +21,6 @@ export function itemKg(item: ItemKind, tonnes = 0): number {
     case 'block': return density(item.material) * 1000;
     case 'ore': return tonnes * 1000;
     case 'gear': return GEAR_KG[item.gear];
+    case 'item': return ITEMS[item.id].kg + (item.id !== 'pack' && item.pack != null ? ITEMS.pack.kg : 0);
   }
 }

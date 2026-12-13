@@ -82,3 +82,20 @@ describe('cargo', () => {
     for (const j of bad) expect(() => Cargo.fromJSON(j)).toThrow('Cargo is corrupt');
   });
 });
+
+describe('cargo items', () => {
+  it('merges equal items, keeps packs apart by id, and takes from a stack', () => {
+    const c = new Cargo(Infinity);
+    c.add({ kind: 'item', id: 'charge' }, 2.5);
+    c.add({ kind: 'item', id: 'charge' }, 2.5);
+    c.add({ kind: 'item', id: 'pack', pack: 1 }, 4);
+    c.add({ kind: 'item', id: 'pack', pack: 2 }, 4);
+    expect(c.stacks.map((s) => s.count)).toEqual([2, 1, 1]);
+    expect(c.takeAt(0, 5)).toBe(5);
+    expect(c.stacks).toHaveLength(2);
+    expect(c.takeAt(7)).toBe(0);
+    expect(Cargo.fromJSON(JSON.parse(JSON.stringify(c.toJSON()))).stacks).toEqual(c.stacks);
+    const odd = { v: 1, limitKg: null, stacks: [{ item: { kind: 'item', id: 'hat' }, count: 1, kg: 1, keep: false }] };
+    expect(() => Cargo.fromJSON(odd)).toThrow();
+  });
+});

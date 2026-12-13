@@ -16,4 +16,11 @@ describe('item mass', () => {
     expect(itemKg({ kind: 'gear', gear: 'laser' })).toBe(9);
     expect(itemKg({ kind: 'gear', gear: 'charge' })).toBe(2.5);
   });
+
+  it('weighs equipment items, a laser with its loaded pack', () => {
+    expect(itemKg({ kind: 'item', id: 'jet2' })).toBe(20);
+    expect(itemKg({ kind: 'item', id: 'laser3', pack: null })).toBe(9);
+    expect(itemKg({ kind: 'item', id: 'laser3', pack: 4 })).toBe(13);
+    expect(itemKg({ kind: 'item', id: 'pack', pack: 4 })).toBe(4);
+  });
 });

@@ -1,4 +1,5 @@
 import type { PlaceSource } from '../voxel/inventory';
+import { isItemId } from '../data/items';
 import type { ItemKind } from './mass';
 
 /** Items of one kind and their total mass. For ore, `kg` is the sum of the lumps and `count` their number. */
@@ -10,10 +11,12 @@ export interface Stack {
   keep: boolean;
 }
 
-const same = (a: ItemKind, b: ItemKind): boolean => {
+/** Whether two items stack together: equal kinds; packs and lasers only with the same pack. */
+export const sameItem = (a: ItemKind, b: ItemKind): boolean => {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'block') return a.material === (b as typeof a).material;
   if (a.kind === 'ore') return a.slot === (b as typeof a).slot;
+  if (a.kind === 'item') return a.id === (b as typeof a).id && (a.pack ?? null) === ((b as typeof a).pack ?? null);
   return a.gear === (b as typeof a).gear;
 };
 
@@ -45,12 +48,23 @@ export class Cargo implements PlaceSource {
   /** Adds one item of mass `kg`, merging with a stack of the same item; false when it would pass the limit. */
   add(item: ItemKind, kg: number): boolean {
     if (!this.canAdd(item, kg)) return false;
-    const s = this.stacks.find((t) => same(t.item, item));
+    const s = this.stacks.find((t) => sameItem(t.item, item));
     if (s) {
       s.count++;
       s.kg += kg;
     } else this.stacks.push({ item: structuredClone(item), count: 1, kg, keep: false });
     return true;
+  }
+
+  /** Removes up to n items from stack i (at their average mass); returns the mass removed, 0 for no such stack. */
+  takeAt(i: number, n = 1): number {
+    const s = this.stacks[i];
+    if (!s || n <= 0) return 0;
+    const k = Math.min(n, s.count), kg = (s.kg / s.count) * k;
+    s.count -= k;
+    if (s.count === 0) this.stacks.splice(i, 1);
+    else s.kg -= kg;
+    return kg;
   }
 
   /** Removes one item from stack i, taking its average mass; returns that mass. */
@@ -62,7 +76,7 @@ export class Cargo implements PlaceSource {
   }
 
   private find(item: ItemKind): number {
-    return this.stacks.findIndex((t) => same(t.item, item));
+    return this.stacks.findIndex((t) => sameItem(t.item, item));
   }
 
   /** Blocks of a material held (PlaceSource). */
@@ -127,11 +141,17 @@ export class Cargo implements PlaceSource {
     if (o.limitKg !== null && !(typeof o.limitKg === 'number' && Number.isFinite(o.limitKg) && o.limitKg >= 0)) throw bad();
     const c = new Cargo(o.limitKg === null ? Infinity : (o.limitKg as number));
     for (const t of o.stacks as Partial<Stack>[]) {
-      const it = t?.item as { kind?: unknown; material?: unknown; slot?: unknown; gear?: unknown } | undefined;
+      const it = t?.item as { kind?: unknown; material?: unknown; slot?: unknown; gear?: unknown; id?: unknown; pack?: unknown } | undefined;
       let item: ItemKind;
       if (it?.kind === 'block' && Number.isInteger(it.material)) item = { kind: 'block', material: it.material as number };
       else if (it?.kind === 'ore' && Number.isInteger(it.slot)) item = { kind: 'ore', slot: it.slot as number };
       else if (it?.kind === 'gear' && (it.gear === 'laser' || it.gear === 'pack' || it.gear === 'charge')) item = { kind: 'gear', gear: it.gear };
+      else if (it?.kind === 'item' && isItemId(it.id)) {
+        const withPack = it.id === 'pack' || it.id.startsWith('laser');
+        const p = it.pack;
+        if (withPack ? !(p === null || (Number.isInteger(p) && (p as number) >= 0)) : p !== undefined) throw bad();
+        item = withPack ? { kind: 'item', id: it.id, pack: p as number | null } : { kind: 'item', id: it.id };
+      }
       else throw bad();
       if (!Number.isInteger(t.count) || (t.count as number) <= 0 || typeof t.kg !== 'number' || !Number.isFinite(t.kg) || t.kg < 0
         || typeof t.keep !== 'boolean' || c.find(item) >= 0) throw bad();

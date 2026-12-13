@@ -1,3 +1,4 @@
+import { ITEMS } from '../data/items';
 import { resource } from '../data/resources';
 import { material } from '../geology/materials';
 import type { PlaceSource } from '../voxel/inventory';
@@ -48,6 +49,7 @@ export function itemName(item: ItemKind, commodities: readonly string[]): string
     const id = commodities[item.slot - 1];
     return id ? `${resource(id).name} ore` : 'Ore';
   }
+  if (item.kind === 'item') return ITEMS[item.id].name;
   return item.gear === 'laser' ? 'Laser' : item.gear === 'pack' ? 'Battery pack' : 'Charge';
 }
 

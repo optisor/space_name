@@ -51,7 +51,7 @@ export function encodePlayer(r: PlayerRecord): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(j));
 }
 
-const stackKey = (i: ItemKind): string => (i.kind === 'block' ? `b:${i.material}` : i.kind === 'ore' ? `o:${i.slot}` : `g:${i.gear}`);
+const stackKey = (i: ItemKind): string => (i.kind === 'block' ? `b:${i.material}` : i.kind === 'ore' ? `o:${i.slot}` : i.kind === 'item' ? `i:${i.id}:${i.pack ?? ''}` : `g:${i.gear}`);
 
 /** Adds `count` items of total mass `kg` to a cargo's stacks, merging with a stack of the same item (no limit check). */
 function put(c: Cargo, item: ItemKind, count: number, kg: number): void {

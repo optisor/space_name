@@ -248,6 +248,18 @@ export const TUNING = {
     solarKW: 2,              // reserve refill while landed
     batteryWarn: 0.2,
   },
+  // Equipment: worn and carried items, the figure and the screens (equipment design).
+  equip: {
+    bare: { stepUp: 0.45, speed: 0.9 }, // no boots worn: m climbed without jumping; factor on walk and run
+    start: { charges: 5, lockerPacks: 2, lockerCharges: 10 }, // charges on each crew member's belt; spare packs and charges in the locker
+    bodyKg: 80,              // a crew member's body, kit aside
+    bodyAim: 0.8,            // m from the line of sight within which F aims at a body
+    figureTurn: 0.01,        // radians the screen's figures turn per pixel dragged
+    iconPx: 128,             // side of an item picture
+    figurePx: [310, 590],    // a figure's picture on the equipment screen
+    lamp: { color: 0xfff2dd, intensity: 60, angle: 0.42, penumbra: 0.5, decay: 1.2 }, // the helmet lamp (tune by eye); its reach is the helmet's lampRange
+    surveyEvery: 0.25,       // s between visor display updates
+  },
   // The ship's cockpit: the view from the pilot's seat, its screens and the oxygen reserve.
   cockpit: {
     fade: 0.35,              // s of black when boarding or stepping out
