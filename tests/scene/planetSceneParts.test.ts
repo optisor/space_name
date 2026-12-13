@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { generatePlanet } from '../../src/planetgen/generate';
 import { material } from '../../src/geology/materials';
 import { SurfaceSampler } from '../../src/render/surfaceSampler';
-import { rockSite, viewMode } from '../../src/scene/planetScene';
+import * as THREE from 'three';
+import { rockSite, solidStandIns, viewMode } from '../../src/scene/planetScene';
 
 describe('rockSite', async () => {
   const p = generatePlanet(9, 'giant', { grid: { size: 512, spacing: 8 }, depth: 40, generatedAt: '2026-12-04T12:00:00.000Z' });
@@ -35,5 +36,19 @@ describe('viewMode', () => {
 
   it('treats unknown solidity (underground not unpacked) as rock', () => {
     expect(viewMode(true, false, NaN, true)).toBe('xray');
+  });
+});
+
+describe('solidStandIns', () => {
+  it('stands in for each solid material, instanced ones with the per-instance colour their program needs', () => {
+    const geo = new THREE.BufferGeometry();
+    const terrain = new THREE.MeshStandardMaterial(), rock = new THREE.MeshStandardMaterial(), drop = new THREE.MeshLambertMaterial();
+    const out = solidStandIns(geo, [terrain], [rock, undefined, drop]);
+    expect(out.map((m) => m.material)).toEqual([terrain, rock, drop]);
+    expect(out[0]).not.toBeInstanceOf(THREE.InstancedMesh);
+    for (const m of out.slice(1)) {
+      expect(m).toBeInstanceOf(THREE.InstancedMesh);
+      expect((m as THREE.InstancedMesh).instanceColor).not.toBeNull();
+    }
   });
 });

@@ -110,6 +110,22 @@ export function viewMode(under: boolean, ghost: boolean, solidity: number, roofe
   return roofed ? 'cave' : 'pit';
 }
 
+/**
+ * Stand-in meshes for shader warming, one per solid material: plain meshes for `plain`, and one-instance meshes with a
+ * per-instance colour for `instanced` (the rocks and drops are drawn so, and that colour is part of the program).
+ * Missing materials are skipped.
+ */
+export function solidStandIns(geo: THREE.BufferGeometry, plain: THREE.Material[], instanced: (THREE.Material | undefined)[]): THREE.Mesh[] {
+  const out: THREE.Mesh[] = plain.map((m) => new THREE.Mesh(geo, m));
+  for (const m of instanced) {
+    if (!m) continue;
+    const mesh = new THREE.InstancedMesh(geo, m, 1);
+    mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+    out.push(mesh);
+  }
+  return out;
+}
+
 /** Checks for rock over the camera in open space come every T.voxel.roofCheck seconds; one probes up to the old ground. */
 const UP = { x: 0, y: 1, z: 0 };
 /** Scratch for drawing the drops each frame without allocating. */
@@ -426,7 +442,16 @@ export class PlanetScene {
       this.scene.fog = fogNow;
       r.compileAsync(stand, this.camera, this.scene).catch(() => undefined);
     };
-    const underMeshes: THREE.Object3D[] = [terrain(true)];
+    // The solid materials, as they are drawn in a cave (and around the x-ray ground): opaque terrain, the seam skirt and
+    // the instanced rocks and drops. Those not yet in the scene when this runs are stood in for under both fogs.
+    const solids = () => {
+      const m = createTerrainMaterial(this.world, slots, p.meta.typeId);
+      this.warm.push(m);
+      const out = solidStandIns(g, [m, ...(this.seamMat ? [this.seamMat] : [])], [this.rockKit?.material, this.dropMesh?.material as THREE.Material | undefined]);
+      for (const o of out) if (o instanceof THREE.InstancedMesh) this.warmOre.push(o);
+      return out;
+    };
+    const underMeshes: THREE.Object3D[] = [terrain(true), ...solids()];
     if (this.ore) {
       const ore = new THREE.InstancedMesh(g, this.ore.material, 1);
       this.warmOre.push(ore);
@@ -435,10 +460,15 @@ export class PlanetScene {
     // The laser's beam fires above and below ground: its materials compile under both fogs, ahead of the first firing.
     if (this.beam) underMeshes.push(...this.beam.standIns(g));
     compile(this.underFog, underMeshes);
+    // Everything already in the scene (the owner's figure, arms, mule and lander, the height tiles, skirt and plain) is
+    // compiled with the underground fog too: the first step under a roof or into the x-ray view drew them all with it,
+    // and building those programs then froze the view for about 2 s.
+    this.scene.fog = this.underFog;
+    r.compileAsync(this.scene, this.camera).catch(() => undefined);
     // The seam skirt first shows a few seconds in, when the first carvable columns are ready. The skirt and plain with
     // the hole are on screen from the first frame; compiling them here lets them link in parallel with the rest.
     // The hole shadow depth is used by every height tile, so the first frame's shadow pass compiles it.
-    const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat)];
+    const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat), ...solids()];
     if (this.plain?.visible) surface.push(new THREE.Mesh(g, this.plain.material as THREE.Material));
     if (this.beam) surface.push(...this.beam.standIns(g));
     compile(this.rigFog, surface);
