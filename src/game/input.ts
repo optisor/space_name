@@ -13,7 +13,7 @@ export function moveInput(held: ReadonlySet<Action>, yaw: number, out?: MoveInpu
 }
 
 /** Keys whose browser default (scrolling, focus moves, quick find) would get in the way of play. */
-const BLOCK_DEFAULT = new Set<Action>(['jump', 'forward', 'back', 'left', 'right', 'backpack', 'debug']);
+const BLOCK_DEFAULT = new Set<Action>(['jump', 'forward', 'back', 'left', 'right', 'equipment', 'debug']);
 
 /**
  * Keys, mouse look and buttons for the game page (on-foot design, 4.3 and 4.4); every key comes from src/data/keys.ts.

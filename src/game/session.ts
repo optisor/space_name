@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ITEMS, ITEM_IDS } from '../data/items';
 import type { Action } from '../data/keys';
 import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
@@ -15,17 +16,19 @@ import { Cockpit, clampLook, type ScreenId } from './cockpit';
 import { SCREEN_IDS } from './cockpitLayout';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
 import { Crew } from './crew';
+import { BELT, Equipment, HAND_SLOTS, packIdsIn, startLocker } from './equipment';
 import { Gear } from './gear';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
 import { buildAstronaut, buildBody, buildLander, buildLaserTool } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
-import { itemKg, type GearKind, type ItemKind } from './mass';
+import { handTool, handsView, moveKit, stepOutRefusal, swapRefusal, toolTier, type HandsView } from './kitPlay';
+import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
 import { buildMule, type MuleModel } from './muleModel';
 import { Oxygen } from './oxygen';
 import { formatMass, itemColour, itemName, moveUpTo, pickupMessage, placeFrom, placeMaterials, routePickup } from './pickup';
-import { NO_LOAD, Player, type MoveEnv, type MoveInput, type Solidity } from './player';
+import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import type { GameSaves } from './saving';
 import { equipScreen, holdScreen, lifeScreen, planetScreen, powerScreen, type ScreenLine, type ScreenState } from './screens';
@@ -42,23 +45,7 @@ export interface CargoLine {
   material: number;
 }
 
-/** What the equipment panel shows (gear design, 7 and 8). */
-export interface EquipState {
-  slots: (GearKind | null)[];
-  lasers: number;
-  /** Every owned pack's charge (0 to 1) and where it is. */
-  packs: { charge: number; where: 'laser' | 'spare' | 'lander' }[];
-  charges: number;
-  sparePacks: number;
-  /** Packs that can be taken as spares: all but the loaded one. */
-  maxSparePacks: number;
-  spareCharges: number;
-  suitKg: number;
-  suitLimitKg: number;
-  reserveKWh: number;
-}
-
-/** What the HUD shows (on-foot design, 4.7; gear design, 3 to 8). */
+/** What the HUD shows (on-foot design, 4.7; gear design, 3 to 8; equipment design, 4). */
 export interface HudState {
   oxygen: number;            // 0 to 1
   suffocating: number;       // 0 to 1 of suffocateSeconds
@@ -70,10 +57,8 @@ export interface HudState {
   battery: number;
   /** Share of a pack swap done, 0 when none is under way. */
   swapping: number;
-  slots: (GearKind | null)[];
-  /** The tool slot in hand, 0 to 3. */
-  slot: number;
-  chargesCarried: number;
+  /** The hands and the belt (equipment design, 4). */
+  hands: HandsView;
   pack: CargoLine[];
   /** The material chosen for placing and how many are at hand (backpack and near mule); null for none. */
   selected: { name: string; count: number } | null;
@@ -89,18 +74,22 @@ export interface HudState {
   aimed: { name: string; crack: number } | null;
   /** The aimed drop: "Granite block · 2.7 t". */
   drop: string | null;
-  equip: EquipState;
 }
 
 const O = T.onFoot;
 const G = T.gear;
-const newPack = () => new Cargo(Infinity);
+/** The most thrust any jetpack holds: a saved jetpack's fuel is kept up to it (the worn one's limit applies on the next step). */
+const MAX_JET = Math.max(...ITEM_IDS.map((id) => ITEMS[id].stats.jetSeconds ?? 0));
+/** The kit after the last death: nothing worn or held. */
+const NO_KIT = new Equipment();
+/** No backpack worn: nothing goes in. */
+const NO_BAG = new Cargo(0);
 const NO_KEYS: ReadonlySet<Action> = new Set();
 /** The chest, where bodies are reached from, above the feet. */
 const CHEST = O.chest;
 /** A pack at or below this charge is empty (the gear's own tolerance). */
 const EMPTY = 1e-9;
-const SLOT_KEYS: readonly Action[] = ['slot1', 'slot2', 'slot3', 'slot4'];
+const BELT_KEYS: readonly Action[] = ['belt1', 'belt2', 'belt3', 'belt4'];
 const C = T.cockpit;
 /** The cabin's yaw: the lander's hatch faces +z, so the seat looks out of the front window toward −z (camera yaw 0). */
 const CABIN_YAW = 0;
@@ -108,7 +97,6 @@ const CABIN_YAW = 0;
 const SCREENS: Record<ScreenId, (s: ScreenState) => ScreenLine[]> = {
   hold: holdScreen, life: lifeScreen, power: powerScreen, equip: equipScreen, planet: planetScreen,
 };
-const GEAR_NAME: Record<GearKind, string> = { laser: 'Laser', pack: 'Battery pack', charge: 'Charges' };
 
 /**
  * One visit on foot (on-foot design, section 4; gear design): the player beside the lander on a pad, walking, digging,
@@ -119,14 +107,10 @@ export class GameSession {
   readonly scene: PlanetScene;
   player = new Player(0, 0, 0);
   oxygen = new Oxygen();
-  crew = new Crew(O.crew);
-  /**
-   * The backpack. Its container has no limit of its own: the suit's limit depends on the planet's gravity and the gear
-   * carried, so it is applied wherever items come in (F, a body's backpack), and a pack over it after a change of gear
-   * stays readable when saved.
-   */
-  pack = newPack();
-  gear = Gear.start();
+  /** Each living crew member's kit and the bodies; `begin` always sets the real crew. */
+  crew = new Crew([]);
+  /** Battery packs and the ship's power. */
+  gear = new Gear();
   mule = new Mule(0, 0, 0);
   lander = new Lander({ x: 0, y: 0, z: 0 });
   aboard = false;
@@ -136,11 +120,8 @@ export class GameSession {
   shoulder = false;
   yaw = 0;
   pitch = 0;
-  /** The tool slot in hand (keys 1 to 4). */
-  slot = 0;
-  /** The last tool held, saved in the record so the hand comes back to it. */
-  tool: 'laser' | 'charge' = 'laser';
-  tier = 1;
+  /** The debug panel's tool tier; null: the laser in hand sets it (equipment design, 2). Not saved. */
+  tierOverride: number | null = null;
   chargeSize: number = Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2);
   /** Material chosen for placing; 0 for none. */
   selected = 0;
@@ -151,8 +132,8 @@ export class GameSession {
   onRunOver: () => void = () => {};
   /** The debug key (backquote) was pressed. */
   onDebug: () => void = () => {};
-  /** Tab was pressed: the equipment panel aboard, the backpack list outside. */
-  onPanel: (which: 'backpack' | 'equipment') => void = () => {};
+  /** Tab was pressed (or the equipment screen clicked): the panel opens or closes. */
+  onPanel: () => void = () => {};
   /** The black over the view when boarding or stepping out, 0 to 1. */
   onFade: (opacity: number) => void = () => {};
 
@@ -233,6 +214,14 @@ export class GameSession {
   private readonly solid: Solidity = (x, y, z) => this.scene.dig?.solidAt(x, y, z) ?? NaN;
   /** The mule's cargo while it is within reach (it gives blocks to place), else null. */
   private readonly muleIfNear = (): Cargo | null => (this.muleNear() ? this.mule.cargo : null);
+  /** The walker's boots and jetpack, refreshed when the kit changes. */
+  private readonly walkKit: Kit = { ...BASE_KIT };
+  /** The tool tier now: the override or the laser in hand; refreshed with the kit, so firing reads it without work. */
+  private tierNow = 1;
+  /** Ids of the packs aboard (on the crew member and in the locker), which charge; rebuilt when stale. */
+  private readonly packsAboard = new Set<number>();
+  private packsStale = true;
+  private readonly chargeOf = (id: number): number => this.gear.chargeOf(id);
 
   constructor(host: HTMLElement, private readonly saves: GameSaves) {
     const s = (this.scene = new PlanetScene(host));
@@ -293,20 +282,18 @@ export class GameSession {
     this.lander = new Lander({ x: area.x, y: area.y, z: area.z });
     if (r && r.pad === this.pad) {
       this.player = new Player(r.x, r.y, r.z);
-      this.player.jet = Math.max(0, Math.min(O.jetSeconds, r.jet));
+      this.player.jet = Math.max(0, Math.min(MAX_JET, r.jet));
       this.yaw = r.yaw;
       this.pitch = Math.max(-O.pitchMax, Math.min(O.pitchMax, r.pitch));
       this.shoulder = r.shoulder;
       this.aboard = r.aboard;
-      this.pack = r.pack;
       this.gear = r.gear;
       this.mule = r.mule;
       this.lander.hold = r.hold;
+      this.lander.locker = r.locker;
       this.oxygen = r.oxygen;
       this.shipAir = r.shipAir ?? ShipAir.full();
       this.crew = r.crew;
-      this.tool = r.tool;
-      this.tier = r.tier;
       this.chargeSize = r.chargeSize;
     } else {
       const s = this.groundAt(this.lander.spawnPoint());
@@ -315,14 +302,12 @@ export class GameSession {
       this.pitch = 0;
       this.shoulder = false;
       this.aboard = false;
-      this.pack = newPack();
-      this.gear = Gear.start();
+      this.gear = new Gear();
+      this.crew = Crew.start(() => this.gear.newPack());
+      this.lander.locker = startLocker(() => this.gear.newPack());
       this.mule = new Mule(s.x + G.muleStart, this.groundAt({ x: s.x + G.muleStart, y: s.y, z: s.z }).y, s.z);
       this.oxygen = new Oxygen();
       this.shipAir = ShipAir.full();
-      this.crew = new Crew(O.crew);
-      this.tool = 'laser';
-      this.tier = 1;
       this.chargeSize = Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2);
       if (saved.corrupt) this.onMessage('Your saved progress for this planet could not be read; starting fresh at the pad. Your digging is kept.', true);
       if (saved.unread) this.onMessage("Your saved progress for this planet could not be read, so this visit won't be saved over it.", true);
@@ -331,18 +316,16 @@ export class GameSession {
     this.mule.groundChanged();
     this.muleDrawn.x = NaN;
     this.muleDrawn.kg = -1;
-    this.batteryWarned = this.gear.loadedCharge() <= G.batteryWarn;
-    const held = this.gear.slots.indexOf(this.tool);
-    this.slot = held >= 0 ? held : Math.max(0, this.gear.slots.findIndex((g) => g !== null));
-    this.selected = this.pack.materials()[0] ?? 0;
+    this.tierOverride = null;
+    this.batteryWarned = this.laserCharge() <= G.batteryWarn;
+    this.selected = this.bag().materials()[0] ?? 0;
 
     const s = this.scene;
     const e = this.player.eye();
     s.camera.position.set(e.x, e.y, e.z);
     s.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     s.open(p, { palette: commoditiesOf(p), pads: false, voxel: { bytes, blocks: saved.blocks, damage: saved.damage, log: (m) => console.warn(m) } });
-    this.applySlot();
-    s.setTier(this.tier);
+    this.refreshKit();
     s.setChargeSize(this.chargeSize);
     s.setChargeReach(O.chargeReach);
     // Nothing is collected on its own: drops are aimed at and taken with F, so they last until taken and are saved.
@@ -404,11 +387,21 @@ export class GameSession {
     await this.saves.flush();
   }
 
-  /** The debug panel's tool tier (saved in the record). */
-  setTier(n: number): void {
-    this.scene.setTier(n);
-    this.tier = Math.max(1, Math.min(T.tools.tiers, Math.round(n)));
-    this.dirty = true;
+  /** The debug panel's tool tier, or null to take it from the laser in hand (not saved). */
+  setTier(n: number | null): void {
+    this.tierOverride = n === null ? null : Math.max(1, Math.min(T.tools.tiers, Math.round(n)));
+    this.tierNow = toolTier(this.kit, this.tierOverride);
+    this.applyHand();
+  }
+
+  /** The kit of the crew member on foot (equipment design, 1). */
+  get kit(): Equipment {
+    return this.crew.current() ?? NO_KIT;
+  }
+
+  /** The tool tier: the debug override, else the laser in the right hand's, else 1. */
+  get tier(): number {
+    return this.tierNow;
   }
 
   /** The debug panel's charge size (saved in the record). */
@@ -418,42 +411,18 @@ export class GameSession {
     this.dirty = true;
   }
 
-  /** Equipment panel, aboard only: what tool slot i holds. Says why a choice is refused; returns what the slot holds. */
-  setSlot(i: number, g: GearKind | null): GearKind | null {
-    const gear = this.gear;
-    if (!this.aboard || this.over) return gear.slots[i] ?? null;
-    gear.setSlot(i, g);
-    if (gear.slots[i] !== g) {
-      if (g === 'laser') this.onMessage(`You own only ${gear.lasers} laser${gear.lasers === 1 ? '' : 's'}`, true);
-      else if (g === 'charge') this.onMessage('No charges owned', true);
-      return gear.slots[i] ?? null;
-    }
-    this.applySlot();
-    this.dirty = true;
-    this.saveNow();
-    return g;
-  }
-
-  /** Equipment panel, aboard only: how many spare packs and charges to take. */
-  setSpares(packs: number, charges: number): void {
-    if (!this.aboard || this.over) return;
-    this.gear.setSpares(packs, charges);
-    this.dirty = true;
-    this.saveNow();
-  }
-
   /** Marks or unmarks a backpack stack "keep" (kept back when unloading into the lander) and saves. */
   toggleKeep(i: number): void {
-    const s = this.pack.stacks[i];
+    const bag = this.bag(), s = bag.stacks[i];
     if (!s || this.over) return;
-    this.pack.setKeep(i, !s.keep);
+    bag.setKeep(i, !s.keep);
     this.dirty = true;
     this.saveNow();
   }
 
   /** Browser checks: sets the seconds of air left in the tank. */
   debugOxygen(seconds: number): void {
-    this.oxygen.left = Math.max(0, Math.min(O.o2Seconds, seconds));
+    this.oxygen.left = Math.max(0, Math.min(this.oxygen.capacity, seconds));
     if (this.oxygen.left > 0) this.oxygen.suffocating = 0;
   }
 
@@ -527,7 +496,8 @@ export class GameSession {
 
   /** Browser checks: sets the loaded pack's charge (0 to 1). */
   debugBattery(charge: number): void {
-    const p = this.gear.packs.find((q) => q.id === this.gear.loaded);
+    const id = this.loadedPack();
+    const p = this.gear.packs.find((q) => q.id === id);
     if (!p) return;
     p.charge = Math.max(0, Math.min(1, charge));
     this.batteryWarned = p.charge <= G.batteryWarn;
@@ -598,11 +568,10 @@ export class GameSession {
 
   private press(a: Action): void {
     if (this.over) return;
-    const n = SLOT_KEYS.indexOf(a);
+    const n = BELT_KEYS.indexOf(a);
     if (n >= 0) {
-      this.slot = n;
-      this.applySlot();
-      this.dirty = true;
+      this.kit.beltKey(n);
+      this.kitChanged();
       return;
     }
     switch (a) {
@@ -616,8 +585,12 @@ export class GameSession {
       case 'debug':
         this.onDebug();
         break;
-      case 'backpack':
-        this.onPanel(this.aboard ? 'equipment' : 'backpack');
+      case 'hands':
+        this.kit.swapHands();
+        this.kitChanged();
+        break;
+      case 'equipment':
+        this.onPanel();
         break;
       case 'unfocus':
         this.focusOn = false;
@@ -639,18 +612,44 @@ export class GameSession {
     }
   }
 
-  /** The tool in the hand's slot. */
-  private hand(): GearKind | null {
-    return this.gear.slots[this.slot] ?? null;
+  /** The kit changed: a swap under way stops, everything that follows the kit refreshes, and it is saved. */
+  private kitChanged(): void {
+    this.swapLeft = 0;
+    this.refreshKit();
+    this.dirty = true;
   }
 
-  /** Gives the scene the tool in the hand's slot (no tool for an empty slot). */
-  private applySlot(): void {
-    const g = this.hand();
-    if (g === 'laser' || g === 'charge') this.tool = g;
+  /** The worn backpack's contents, or an empty one that takes nothing. */
+  private bag(): Cargo {
+    return this.kit.backpack() ?? NO_BAG;
+  }
+
+  /** The pack loaded in the right hand's laser, or null. */
+  private loadedPack(): number | null {
+    const r = this.kit.slots.right;
+    return r && handTool(r) === 'laser' ? r.pack ?? null : null;
+  }
+
+  private laserCharge(): number {
+    return this.gear.chargeOf(this.loadedPack());
+  }
+
+  /** After any change of kit: the walker's numbers, the tank's size, the load and the tool in hand follow it. */
+  private refreshKit(): void {
+    moveKit(this.kit, this.walkKit);
+    this.oxygen.setCapacity(this.kit.stats().airSeconds);
+    this.loadKg = -1;
+    this.packsStale = true;
+    this.tierNow = toolTier(this.kit, this.tierOverride);
+    this.applyHand();
+  }
+
+  /** Gives the scene the right hand's tool and its tier. */
+  private applyHand(): void {
     this.firing = false;
     this.scene.setFiring(false);
-    this.scene.setTool(g === 'laser' || g === 'charge' ? g : 'fly');
+    this.scene.setTool(handTool(this.kit.slots.right));
+    this.scene.setTier(this.tier);
   }
 
   private fire(down: boolean): void {
@@ -663,24 +662,23 @@ export class GameSession {
       this.scene.setFiring(false);
       return;
     }
-    const g = this.hand();
+    const g = handTool(this.kit.slots.right);
     if (g === 'laser') {
-      if (this.swapLeft <= 0 && this.gear.loadedCharge() <= EMPTY) this.emptyNote(true);
+      if (this.swapLeft <= 0 && this.laserCharge() <= EMPTY) this.emptyNote(true);
       this.scene.setFiring(true);
     } else if (g === 'charge') {
-      if (this.gear.carriedCharges <= 0) {
-        this.onMessage('No charges left', true);
-        return;
+      if (this.scene.useTool(O.chargeReach) && this.kit.useCharge()) {
+        this.dirty = true;
+        if (!this.kit.slots.right) this.kitChanged(); // the last charge: the hand is empty
       }
-      if (this.scene.useTool(O.chargeReach) && this.gear.useCharge()) this.dirty = true;
     }
   }
 
-  /** R: swaps in the fullest spare pack over swapSeconds, with no firing meanwhile. */
+  /** R: loads the fullest pack from the hands, belt or backpack over swapSeconds, with no firing meanwhile. */
   private startSwap(): void {
     if (!this.outside() || this.swapLeft > 0) return;
-    if (!this.gear.canSwap()) {
-      this.onMessage(this.gear.carriedPacks.length ? 'No spare pack holds more charge' : 'No spare packs: take some aboard', true);
+    if (!this.kit.canSwapPack(this.chargeOf)) {
+      this.onMessage(swapRefusal(this.kit, this.chargeOf), true);
       return;
     }
     this.swapLeft = G.swapSeconds;
@@ -692,27 +690,28 @@ export class GameSession {
     const p = this.planet, d = this.scene.aimedDrop();
     if (!p || !d || !this.outside()) return;
     const item: ItemKind = d.kind === 'block' ? { kind: 'block', material: d.material } : { kind: 'ore', slot: d.slot };
-    const kg = itemKg(item, d.tonnes), limit = suitLimitKg(typeOf(p).gravity, G.suitLoadN);
-    const cargo = this.mule.cargo;
+    const kg = itemKg(item, d.tonnes);
+    const cargo = this.mule.cargo, kit = this.kit, bag = kit.backpack(), limit = this.suitLimit();
     const route = routePickup({
-      kg, suitFreeKg: limit - this.suitKg(), suitLimitKg: limit, muleNear: this.muleNear(), muleFreeKg: cargo.free(), muleLimitKg: cargo.limitKg,
-      hasPack: true, packFreeKg: Infinity,
+      kg, suitFreeKg: limit - kit.carriedKg(), suitLimitKg: limit, muleNear: this.muleNear(), muleFreeKg: cargo.free(),
+      muleLimitKg: cargo.limitKg, hasPack: !!bag, packFreeKg: kit.backpackFree(),
     });
     if (route === 'pack' || route === 'mule') {
       // The container is checked before the drop leaves the world, so a refusal never loses it.
-      const into = route === 'pack' ? this.pack : cargo;
+      const into = route === 'pack' ? bag! : cargo;
       if (!into.canAdd(item, kg) || !this.scene.takeDrop(d.id)) return;
       into.add(item, kg);
       if (!this.selected && item.kind === 'block') this.selected = item.material;
       this.dirty = true;
     }
-    const m = pickupMessage(route, itemName(item, p.meta.geology.commodities), cargo.kg(), cargo.limitKg, kg);
+    const m = pickupMessage(route, itemName(item, p.meta.geology.commodities), cargo.kg(), cargo.limitKg, kg,
+      bag ? { kg: bag.kg(), limitKg: kit.stats().backpackKg } : undefined);
     if (m) this.onMessage(m.text, m.warn);
   }
 
   private place(): void {
     if (!this.active()) return;
-    const r = this.scene.placeAimed(this.selected, placeFrom(this.pack, this.muleIfNear), (b) => this.player.overlaps(b));
+    const r = this.scene.placeAimed(this.selected, placeFrom(this.bag(), this.muleIfNear), (b) => this.player.overlaps(b));
     if (!r) return;
     if (!r.ok && r.reason === 'player') this.onMessage("Can't place a block where you stand");
     if (r.ok) {
@@ -723,13 +722,13 @@ export class GameSession {
 
   /** Keeps the chosen material one that is at hand (backpack or near mule), else the first that is, else none. */
   private fixSelected(): void {
-    const near = this.muleIfNear();
-    if (this.selected && this.pack.count(this.selected) + (near?.count(this.selected) ?? 0) > 0) return;
-    this.selected = placeMaterials(this.pack, near)[0] ?? 0;
+    const near = this.muleIfNear(), bag = this.bag();
+    if (this.selected && bag.count(this.selected) + (near?.count(this.selected) ?? 0) > 0) return;
+    this.selected = placeMaterials(bag, near)[0] ?? 0;
   }
 
   private cycleMaterial(step: number): void {
-    const mats = placeMaterials(this.pack, this.muleIfNear());
+    const mats = placeMaterials(this.bag(), this.muleIfNear());
     if (!mats.length) {
       this.selected = 0;
       return;
@@ -742,14 +741,18 @@ export class GameSession {
     return this.mule.near(this.player, G.muleReach);
   }
 
-  /** Everything on you: tools in slots, packs, charges and the backpack. */
+  /** The suit's load: the hands, the belt and the backpack's contents (equipment design, 3). */
   private suitKg(): number {
-    return this.gear.carriedKg() + this.pack.kg();
+    return this.kit.carriedKg();
+  }
+
+  /** What the worn suit bears on this planet. */
+  private suitLimit(): number {
+    return this.planet ? suitLimitKg(typeOf(this.planet).gravity, this.kit.stats().loadN) : Infinity;
   }
 
   private suitFreeKg(): number {
-    const p = this.planet;
-    return p ? suitLimitKg(typeOf(p).gravity, G.suitLoadN) - this.suitKg() : 0;
+    return this.suitLimit() - this.suitKg();
   }
 
   /** "Laser battery empty: press R", at most every fullNoteEvery seconds unless `now`. */
@@ -761,10 +764,15 @@ export class GameSession {
 
   // ---------- boarding, bodies, blasts and death ----------
 
-  /** E: boards the lander or steps back out (each behind a fade to black), or takes a nearby body's backpack. */
+  /** E: boards the lander or steps back out (each behind a fade to black), or takes from a nearby body's backpack. */
   private board(): void {
     if (this.waiting || this.fade.busy()) return;
     if (this.aboard) {
+      const why = stepOutRefusal(this.kit);
+      if (why) {
+        this.onMessage(why, true);
+        return;
+      }
       this.startFade('leave');
       return;
     }
@@ -777,10 +785,18 @@ export class GameSession {
     }
     const i = this.crew.nearBody(this.chest, O.bodyReach);
     if (i < 0) return;
-    const r = moveUpTo(this.crew.bodies[i].pack, this.pack, this.suitFreeKg());
-    if (!r.moved && r.left) this.onMessage('Suit at its limit', true);
-    else if (!r.moved) this.onMessage('The body has nothing left');
-    else this.onMessage(`Took ${r.moved} items from the body${r.left ? '; the suit is at its limit' : ''}`);
+    const from = this.crew.bodies[i].kit.backpack();
+    if (!from || from.empty()) {
+      this.onMessage('The body has nothing left');
+      return;
+    }
+    if (!this.kit.backpack()) {
+      this.onMessage('No backpack: nothing can be picked up into it', true);
+      return;
+    }
+    const r = moveUpTo(from, this.bag(), Math.min(this.suitFreeKg(), this.kit.backpackFree()));
+    if (!r.moved) this.onMessage('No room on you for it', true);
+    else this.onMessage(`Took ${r.moved} items from the body${r.left ? '; no room for the rest' : ''}`);
     this.fixSelected();
     this.dirty = true;
   }
@@ -815,7 +831,8 @@ export class GameSession {
     this.scene.setFiring(false);
     this.seatLook = { yaw: 0, pitch: 0 };
     this.showAboard(true);
-    const r = this.lander.unload(this.pack);
+    const r = this.lander.unload(this.bag());
+    this.packsStale = true;
     const at = this.lander.at, m = this.mule;
     let fromMule = 0;
     if (Math.hypot(m.x - at.x, m.y - at.y, m.z - at.z) <= G.muleUnload) {
@@ -864,7 +881,7 @@ export class GameSession {
     this.focus = id;
     this.focusOn = true;
     // The equipment screen also opens the equipment panel (Tab still does).
-    if (id === 'equip') this.onPanel('equipment');
+    if (id === 'equip') this.onPanel();
   }
 
   /** A charge went off: a blast within its sphere plus blastPushRange pushes the player away from it, and a little up. */
@@ -885,8 +902,7 @@ export class GameSession {
       this.showAboard(false);
     }
     this.setChest();
-    const outcome = this.crew.die({ x: this.chest.x, y: this.chest.y, z: this.chest.z }, this.pack);
-    this.pack = newPack();
+    const outcome = this.crew.die({ x: this.chest.x, y: this.chest.y, z: this.chest.z });
     this.selected = 0;
     this.firing = false;
     this.swapLeft = 0;
@@ -903,6 +919,8 @@ export class GameSession {
     const s = this.groundAt(this.lander.spawnPoint());
     this.player = new Player(s.x, s.y, s.z);
     this.faceAway();
+    this.oxygen = new Oxygen();
+    this.refreshKit();
     this.oxygen.refill();
     this.stepLag = 0;
     this.waiting = true;
@@ -1002,35 +1020,46 @@ export class GameSession {
   }
 
   /**
-   * Batteries (gear design, 8): solar refills the reserve, packs charge aboard, a swap runs its course, and the laser
+   * Batteries (gear design, 8): solar refills the reserve, the packs aboard charge, a swap runs its course, and the laser
    * has power only while its pack drains (no power during a swap or with an empty pack).
    */
   private stepGear(dt: number): void {
     const g = this.gear;
     g.solar(dt);
-    if (this.aboard) g.charge(dt);
+    if (this.aboard) {
+      if (this.packsStale) {
+        this.packsStale = false;
+        this.packsAboard.clear();
+        for (const id of this.kit.packIds()) this.packsAboard.add(id);
+        for (const id of packIdsIn(this.lander.locker)) this.packsAboard.add(id);
+      }
+      g.charge(dt, this.packsAboard);
+    }
     if (this.swapLeft > 0) {
       this.swapLeft -= dt;
       if (this.swapLeft <= 0) {
         this.swapLeft = 0;
-        if (g.swap() !== null) this.onMessage(`Laser pack swapped: ${Math.round(g.loadedCharge() * 100)}%`);
-        this.batteryWarned = g.loadedCharge() <= G.batteryWarn;
+        if (this.kit.swapPack(this.chargeOf) !== null) {
+          this.dirty = true;
+          this.onMessage(`Laser pack swapped: ${Math.round(this.laserCharge() * 100)}%`);
+        }
+        this.batteryWarned = this.laserCharge() <= G.batteryWarn;
       }
     }
     // Charged again (aboard): the warning shows again the next time the pack runs low.
-    if (g.loadedCharge() > G.batteryWarn) this.batteryWarned = false;
-    let powered = this.swapLeft <= 0 && g.loadedCharge() > EMPTY;
+    if (this.laserCharge() > G.batteryWarn) this.batteryWarned = false;
+    let powered = this.swapLeft <= 0 && this.laserCharge() > EMPTY;
     // Firing at a block drains the pack; the scene digs (after this) only while it has power. The aim is last frame's.
-    const s = this.scene;
-    if (powered && this.firing && this.hand() === 'laser' && this.active() && s.aimed() && s.aimedBlock()?.exists) {
-      powered = g.drain(dt, this.tier);
-      const c = g.loadedCharge();
+    const s = this.scene, laser = handTool(this.kit.slots.right) === 'laser';
+    if (powered && this.firing && laser && this.active() && s.aimed() && s.aimedBlock()?.exists) {
+      powered = g.drain(this.loadedPack(), dt, this.tier);
+      const c = this.laserCharge();
       if (c <= G.batteryWarn && c > EMPTY && !this.batteryWarned) {
         this.batteryWarned = true;
         this.onMessage(`Laser battery ${Math.round(G.batteryWarn * 100)}%`, true);
       }
     }
-    if (this.firing && this.hand() === 'laser' && this.swapLeft <= 0 && g.loadedCharge() <= EMPTY) this.emptyNote();
+    if (this.firing && laser && this.swapLeft <= 0 && this.laserCharge() <= EMPTY) this.emptyNote();
     s.setToolPowered(powered);
   }
 
@@ -1098,13 +1127,13 @@ export class GameSession {
     if (kg !== this.loadKg || type.gravity !== this.loadG) {
       this.loadKg = kg;
       this.loadG = type.gravity;
-      this.load = loadEffect(kg, type.gravity, G.suitLoadN);
+      this.load = loadEffect(kg, type.gravity, this.kit.stats().loadN);
     }
     const wasGround = pl.onGround, y0 = pl.y;
-    pl.step(dt, moveInput(this.input?.frameHeld() ?? NO_KEYS, this.yaw, this.move), env, this.solid, this.load);
+    pl.step(dt, moveInput(this.input?.frameHeld() ?? NO_KEYS, this.yaw, this.move), env, this.solid, this.load, this.walkKit);
     // A step-up on the ground lifts the feet at once; the drawn eye eases after them. Slopes are followed as they are.
     const rise = pl.y - y0;
-    if (wasGround && pl.onGround && rise > O.stepEaseMin) this.stepLag = Math.max(-O.stepUp, this.stepLag - rise);
+    if (wasGround && pl.onGround && rise > O.stepEaseMin) this.stepLag = Math.max(-this.walkKit.stepUp, this.stepLag - rise);
   }
 
   private oxygenEvent(e: 'warn20' | 'warn10' | 'empty' | 'dead'): void {
@@ -1207,7 +1236,7 @@ export class GameSession {
   private placeMuzzle(shoulder: boolean): void {
     const t = this.laserTool, m = this.muzzle;
     if (!t) return;
-    t.tool.visible = !shoulder && this.hand() === 'laser' && !this.aboard && !this.over;
+    t.tool.visible = !shoulder && handTool(this.kit.slots.right) === 'laser' && !this.aboard && !this.over;
     if (shoulder) {
       const H = O.laserHand, pl = this.player;
       const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
@@ -1250,22 +1279,6 @@ export class GameSession {
     }));
   }
 
-  private equipState(limit: number): EquipState {
-    const g = this.gear;
-    return {
-      slots: [...g.slots],
-      lasers: g.lasers,
-      packs: g.packs.map((p) => ({ charge: p.charge, where: p.id === g.loaded ? 'laser' : g.carriedPacks.includes(p.id) ? 'spare' : 'lander' })),
-      charges: g.charges,
-      sparePacks: g.carriedPacks.length,
-      maxSparePacks: g.packs.filter((p) => p.id !== g.loaded).length,
-      spareCharges: g.carriedCharges,
-      suitKg: this.suitKg(),
-      suitLimitKg: limit,
-      reserveKWh: g.reserveKWh,
-    };
-  }
-
   /** What the cockpit screens show (cockpit design, 3). */
   private screenState(): ScreenState {
     const p = this.planet, g = this.gear, l = this.lander.at, m = this.mule;
@@ -1274,6 +1287,7 @@ export class GameSession {
     const area = p?.meta.landingAreas[this.pad];
     const mb = this.bearingTo(m.x, m.z, m.y);
     const where = { laser: 'in the laser', spare: 'carried', lander: this.aboard ? 'charging' : 'in the lander' } as const;
+    const kit = this.kit, loaded = this.loadedPack(), onMe = new Set(kit.packIds()), inLocker = new Set(packIdsIn(this.lander.locker));
     return {
       hold: { stacks: this.lander.hold.stacks.map((s) => ({ name: itemName(s.item, ids), count: s.count, kg: s.kg })), limitKg: this.lander.hold.limitKg },
       mule: {
@@ -1283,11 +1297,18 @@ export class GameSession {
       suitTank: this.oxygen.share(),
       crew: { aboard: this.aboard ? 1 : 0, left: this.crew.left },
       power: { reserveKWh: g.reserveKWh, maxKWh: G.reserveKWh, solarKW: G.solarKW },
-      packs: g.packs.filter((k) => k.id !== g.loaded).map((k) => ({ charge: k.charge, where: where[g.carriedPacks.includes(k.id) ? 'spare' : 'lander'] })),
-      laserCharge: g.loadedCharge(),
-      slots: g.slots.map((k) => (k ? GEAR_NAME[k] : null)),
-      spares: { packs: g.carriedPacks.length, charges: g.carriedCharges },
-      suit: { loadKg: this.suitKg(), limitKg: type ? suitLimitKg(type.gravity, G.suitLoadN) : Infinity },
+      packs: g.packs.filter((k) => k.id !== loaded && (onMe.has(k.id) || inLocker.has(k.id)))
+        .map((k) => ({ charge: k.charge, where: where[onMe.has(k.id) ? 'spare' : 'lander'] })),
+      laserCharge: this.laserCharge(),
+      slots: BELT.map((b) => {
+        const it = kit.slots[b];
+        return it ? ITEMS[it.id].name : null;
+      }),
+      spares: {
+        packs: onMe.size - (loaded !== null ? 1 : 0),
+        charges: HAND_SLOTS.reduce((n, h) => n + (kit.slots[h]?.id === 'charge' ? kit.slots[h]!.count ?? 0 : 0), 0),
+      },
+      suit: { loadKg: this.suitKg(), limitKg: this.suitLimit() },
       planet: { name: p?.meta.id ?? '', type: type?.name ?? '', gravity: type?.gravity ?? 0 },
       pad: { index: this.pad + 1, difficulty: area ? DIFFICULTY_LABELS[area.difficulty] : '' },
       lander: this.bearingTo(l.x, l.z, l.y),
@@ -1300,7 +1321,7 @@ export class GameSession {
     const s = this.scene, a = s.aimed(), info = s.aimedBlock(), damage = s.dig?.damage, d = s.aimedDrop();
     const pl = this.player, l = this.lander.at, m = this.mule;
     const ids = this.planet?.meta.geology.commodities ?? [];
-    const limit = this.planet ? suitLimitKg(typeOf(this.planet).gravity, G.suitLoadN) : Infinity;
+    const limit = this.suitLimit(), bag = this.bag();
     this.eyeAt(this.eye);
     this.fixSelected();
     const near = this.muleIfNear();
@@ -1309,17 +1330,15 @@ export class GameSession {
     return {
       oxygen: this.oxygen.share(),
       suffocating: Math.min(1, this.oxygen.suffocating / O.suffocateSeconds),
-      jet: pl.jet / O.jetSeconds,
+      jet: this.walkKit.jetSeconds > 0 ? pl.jet / this.walkKit.jetSeconds : 0,
       jetLocked: pl.jetLocked,
       suitKg: this.suitKg(),
       suitLimitKg: limit,
-      battery: this.gear.loadedCharge(),
+      battery: this.laserCharge(),
       swapping: this.swapLeft > 0 ? 1 - this.swapLeft / G.swapSeconds : 0,
-      slots: [...this.gear.slots],
-      slot: this.slot,
-      chargesCarried: this.gear.carriedCharges,
-      pack: this.lines(this.pack, ids),
-      selected: this.selected ? { name: material(this.selected).name, count: this.pack.count(this.selected) + (near?.count(this.selected) ?? 0) } : null,
+      hands: handsView(this.kit, this.chargeOf),
+      pack: this.lines(bag, ids),
+      selected: this.selected ? { name: material(this.selected).name, count: bag.count(this.selected) + (near?.count(this.selected) ?? 0) } : null,
       tier: this.tier,
       chargeSize: this.chargeSize,
       crewLeft: this.crew.left,
@@ -1336,7 +1355,6 @@ export class GameSession {
         ? { name: material(info.material).name, crack: crackStage(damage.get(a.block), health(info.hardness, info.fractured)) }
         : null,
       drop: d && dropItem ? `${itemName(dropItem, ids)} · ${formatMass(itemKg(dropItem, d.tonnes))}` : null,
-      equip: this.equipState(limit),
     };
   }
 
@@ -1344,9 +1362,9 @@ export class GameSession {
   private record(): PlayerRecord {
     const pl = this.player;
     return decodePlayer(encodePlayer({
-      v: 2, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
-      jet: pl.jet, gear: this.gear, pack: this.pack, hold: this.lander.hold, mule: this.mule, oxygen: this.oxygen, crew: this.crew,
-      tool: this.tool, tier: this.tier, chargeSize: this.chargeSize, drops: this.scene.savedDrops(), shipAir: this.shipAir,
+      v: 3, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
+      jet: pl.jet, gear: this.gear, hold: this.lander.hold, locker: this.lander.locker, mule: this.mule, oxygen: this.oxygen,
+      crew: this.crew, chargeSize: this.chargeSize, drops: this.scene.savedDrops(), shipAir: this.shipAir,
     }));
   }
 

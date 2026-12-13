@@ -196,11 +196,9 @@ export const TUNING = {
   },
   // Mass, carrying, equipment and batteries (gear design).
   gear: {
-    suitLoadN: 400,          // N the suit bears beyond itself; the limit in kg is suitLoadN / gravity
     loadFree: 0.6,           // share of the limit carried with no effect
     loadAtLimit: 0.5,        // movement factor at 100% of the limit
     overLimitWalk: 0.3,      // walk factor past the limit (no jump, no jetpack)
-    laserKg: 9, packKg: 4, chargeKg: 2.5,
     reach: 7,                // m, aiming at a drop to pick it up
     muleReach: 8,            // m, the mule takes a pickup or gives a block to place within this
     muleKg: 10000,           // mule cargo limit
@@ -238,8 +236,6 @@ export const TUNING = {
     muleBoxes: 12,           // block shapes in the drawn mule's bed at a full load
     packLines: 6,            // backpack stacks listed on the HUD before "and n more"
     holdKg: 40000,
-    toolSlots: 4,
-    start: { lasers: 1, packs: 3, charges: 10, carriedPacks: 1, carriedCharges: 5 },
     packSeconds: 300,        // s of firing at tier 1 on a full pack
     packKWh: 0.5,
     swapSeconds: 2,

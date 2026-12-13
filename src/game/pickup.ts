@@ -56,8 +56,7 @@ export function itemName(item: ItemKind, commodities: readonly string[]): string
     const id = commodities[item.slot - 1];
     return id ? `${resource(id).name} ore` : 'Ore';
   }
-  if (item.kind === 'item') return ITEMS[item.id].name;
-  return item.gear === 'laser' ? 'Laser' : item.gear === 'pack' ? 'Battery pack' : 'Charge';
+  return ITEMS[item.id].name;
 }
 
 /** An item's colour (0xRRGGBB): its material's, its commodity's, or grey for gear and unknown ore. */

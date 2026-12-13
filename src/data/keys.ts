@@ -1,4 +1,4 @@
-/** Every key binding of the game, by action (on-foot design, 4.2 to 4.4; gear design, 7). */
+/** Every key binding of the game, by action (on-foot design, 4.2 to 4.4; gear design, 7; equipment design, 4). */
 export const KEYS = {
   forward: ['KeyW', 'ArrowUp'],
   back: ['KeyS', 'ArrowDown'],
@@ -8,9 +8,10 @@ export const KEYS = {
   jump: ['Space'],
   board: ['KeyE'],
   camera: ['KeyV'],
-  backpack: ['Tab'],
+  equipment: ['Tab'],
   debug: ['Backquote'],
-  slot1: ['Digit1'], slot2: ['Digit2'], slot3: ['Digit3'], slot4: ['Digit4'],
+  belt1: ['Digit1'], belt2: ['Digit2'], belt3: ['Digit3'], belt4: ['Digit4'],
+  hands: ['KeyQ'],
   swap: ['KeyR'],
   pickup: ['KeyF'],
   mule: ['KeyG'],

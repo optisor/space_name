@@ -11,11 +11,14 @@ import { Cargo } from '../../src/game/cargo';
 import { DigStore, MemoryKv } from '../../src/voxel/store';
 
 const planet = { meta: { id: 'moon-7', generatorVersion: 1 } } as unknown as PlanetData;
-const record = (x: number): PlayerRecord => ({
-  v: 2, pad: 0, x, y: 0, z: 0, yaw: 0, pitch: 0, shoulder: false, aboard: false, jet: T.onFoot.jetSeconds,
-  gear: Gear.start(), pack: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), mule: new Mule(0, 0, 0), oxygen: new Oxygen(), crew: new Crew(2),
-  tool: 'laser', tier: 1, chargeSize: T.blockDig.chargeMin,
-});
+const record = (x: number): PlayerRecord => {
+  const gear = new Gear();
+  return {
+    v: 3, pad: 0, x, y: 0, z: 0, yaw: 0, pitch: 0, shoulder: false, aboard: false, jet: T.onFoot.jetSeconds,
+    gear, hold: new Cargo(T.gear.holdKg), locker: new Cargo(Infinity), mule: new Mule(0, 0, 0), oxygen: new Oxygen(),
+    crew: Crew.start(() => gear.newPack()), chargeSize: T.blockDig.chargeMin,
+  };
+};
 
 /** Memory storage whose reads of the player record fail, as a broken IndexedDB can. */
 class FailingPlayerKv extends MemoryKv {

@@ -8,6 +8,7 @@ describe('lander', () => {
     const l = new Lander({ x: 100, y: 20, z: 100 });
     expect(l.canBoard({ x: 100 + T.onFoot.boardDistance - 0.1, y: 20, z: 100 })).toBe(true);
     expect(l.canBoard({ x: 100 + T.onFoot.boardDistance + 0.1, y: 20, z: 100 })).toBe(false);
+    expect(new Lander({ x: 0, y: 0, z: 0 }).locker.limitKg).toBe(Infinity);
   });
 
   it('boarding unloads the backpack except keep slots into its hold', () => {

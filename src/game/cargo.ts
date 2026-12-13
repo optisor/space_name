@@ -16,8 +16,7 @@ export const sameItem = (a: ItemKind, b: ItemKind): boolean => {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'block') return a.material === (b as typeof a).material;
   if (a.kind === 'ore') return a.slot === (b as typeof a).slot;
-  if (a.kind === 'item') return a.id === (b as typeof a).id && (a.pack ?? null) === ((b as typeof a).pack ?? null);
-  return a.gear === (b as typeof a).gear;
+  return a.id === (b as typeof a).id && (a.pack ?? null) === ((b as typeof a).pack ?? null);
 };
 
 const bad = () => new Error('Cargo is corrupt');
@@ -141,11 +140,10 @@ export class Cargo implements PlaceSource {
     if (o.limitKg !== null && !(typeof o.limitKg === 'number' && Number.isFinite(o.limitKg) && o.limitKg >= 0)) throw bad();
     const c = new Cargo(o.limitKg === null ? Infinity : (o.limitKg as number));
     for (const t of o.stacks as Partial<Stack>[]) {
-      const it = t?.item as { kind?: unknown; material?: unknown; slot?: unknown; gear?: unknown; id?: unknown; pack?: unknown } | undefined;
+      const it = t?.item as { kind?: unknown; material?: unknown; slot?: unknown; id?: unknown; pack?: unknown } | undefined;
       let item: ItemKind;
       if (it?.kind === 'block' && Number.isInteger(it.material)) item = { kind: 'block', material: it.material as number };
       else if (it?.kind === 'ore' && Number.isInteger(it.slot)) item = { kind: 'ore', slot: it.slot as number };
-      else if (it?.kind === 'gear' && (it.gear === 'laser' || it.gear === 'pack' || it.gear === 'charge')) item = { kind: 'gear', gear: it.gear };
       else if (it?.kind === 'item' && isItemId(it.id)) {
         const withPack = it.id === 'pack' || it.id.startsWith('laser');
         const p = it.pack;

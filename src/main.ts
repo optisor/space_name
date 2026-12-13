@@ -170,24 +170,22 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
 
 session.onMessage = (text, warn) => hud.message(text, warn);
 session.onHud = (h) => hud.update(h);
-session.onPanel = (which) => hud.togglePanel(which);
+session.onPanel = () => hud.togglePanel();
 session.onFade = (v) => hud.fade(v);
 hud.onKeep = (i) => session.toggleKeep(i);
-hud.onSlot = (i, g) => session.setSlot(i, g);
-hud.onSpares = (packs, charges) => session.setSpares(packs, charges);
 
 // ---------- debug panel ----------
 
 {
   const tier = $<HTMLSelectElement>('debug-tier'), charge = $<HTMLSelectElement>('debug-charge');
-  tier.innerHTML = Array.from({ length: T.tools.tiers }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+  tier.innerHTML = `<option value="">Laser</option>${Array.from({ length: T.tools.tiers }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('')}`;
   charge.innerHTML = Array.from({ length: T.blockDig.chargeMax - T.blockDig.chargeMin + 1 }, (_, i) => `<option>${T.blockDig.chargeMin + i}</option>`).join('');
-  tier.onchange = () => session.setTier(Number(tier.value));
+  tier.onchange = () => session.setTier(tier.value ? Number(tier.value) : null);
   charge.onchange = () => session.setChargeSize(Number(charge.value));
   session.onDebug = () => {
     const d = $('debug');
     d.hidden = !d.hidden;
-    tier.value = String(session.tier);
+    tier.value = session.tierOverride === null ? '' : String(session.tierOverride);
     charge.value = String(session.chargeSize);
   };
 }

@@ -232,7 +232,7 @@ describe('player', () => {
       }
   });
   it('still climbs on the jetpack at the suit limit on the heaviest world', () => {
-    const g = 7, load = loadEffect(T.gear.suitLoadN / g, g, 400);
+    const N = 400, g = 7, load = loadEffect(N / g, g, N);
     const p = new Player(0, 0, 0);
     for (let t = 0; t < 0.2; t += 1 / 60) p.step(1 / 60, idle, env(g), floor, load);
     let top = 0;
@@ -247,7 +247,7 @@ describe('player', () => {
   });
 
   it('does not run over the limit', () => {
-    const g = 1.6, load = loadEffect((T.gear.suitLoadN / g) * 1.2, g, 400);
+    const N = 400, g = 1.6, load = loadEffect((N / g) * 1.2, g, N);
     const go = (input: MoveInput) => {
       const p = new Player(0, 0, 0);
       for (let t = 0; t < 1; t += 1 / 60) p.step(1 / 60, input, env(g), floor, load);
@@ -257,7 +257,7 @@ describe('player', () => {
   });
 
   it('walks slower and jumps lower under a load, and cannot jump or use the jetpack over the limit', () => {
-    const g = 1.6, limit = T.gear.suitLoadN / g;
+    const N = 400, g = 1.6, limit = N / g;
     const walked = (kg: number) => {
       const p = new Player(0, 0, 0);
       const load = loadEffect(kg, g, 400);

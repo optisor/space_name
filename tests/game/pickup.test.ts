@@ -53,7 +53,7 @@ describe('pickup wording', () => {
     expect(itemName(granite, [])).toBe('Granite block');
     expect(itemName({ kind: 'ore', slot: 2 }, ['iron', 'gold'])).toBe(`${resource('gold').name} ore`);
     expect(itemName({ kind: 'ore', slot: 9 }, ['iron'])).toBe('Ore');
-    expect(itemName({ kind: 'gear', gear: 'pack' }, [])).toBe('Battery pack');
+    expect(itemName({ kind: 'item', id: 'pack', pack: 1 }, [])).toBe('Battery pack');
     expect(`${itemName(granite, [])} · ${formatMass(itemKg(granite))}`).toBe('Granite block · 2.7 t');
   });
 

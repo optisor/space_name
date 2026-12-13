@@ -1,8 +1,8 @@
 import { KEYS } from '../data/keys';
 import { TUNING as T } from '../data/tuning';
-import type { GearKind } from './mass';
+import { slotText } from './kitPlay';
 import { formatMass } from './pickup';
-import type { CargoLine, EquipState, HudState } from './session';
+import type { CargoLine, HudState } from './session';
 
 const O = T.onFoot;
 const G = T.gear;
@@ -69,38 +69,22 @@ const setText = (e: HTMLElement, t: string) => {
 
 /** Arrow colours: the lander, the mule, then each body. */
 const LANDER_COLOUR = '#7fd6ff', MULE_COLOUR = '#ffd24f', BODY_COLOUR = '#ff9a6b';
-const GEAR_NAME: Record<GearKind, string> = { laser: 'Laser', pack: 'Pack', charge: 'Charges' };
 const lineSig = (ls: readonly CargoLine[]) => ls.map((l) => `${l.name}:${l.count}:${l.kg.toFixed(1)}:${l.keep ? 1 : 0}`).join('|');
 
 /** A bar with a fill and a label. */
 interface Bar { root: HTMLElement; fill: HTMLElement; text: HTMLElement }
 
-/** The equipment panel's controls, built once. */
-interface EquipEls {
-  slots: HTMLSelectElement[];
-  packs: HTMLElement;
-  packsOf: HTMLElement;
-  charges: HTMLElement;
-  chargesOf: HTMLElement;
-  load: HTMLElement;
-  cells: HTMLElement;
-  reserve: HTMLElement;
-  owned: HTMLElement;
-}
+/** The slot row's labels: the right hand, the left hand and the belt (equipment design, 4). */
+const SLOT_LABELS = ['R', 'L', '1', '2', '3', '4'] as const;
 
 /**
- * The on-foot HUD (on-foot design, 4.7; gear design): bars for oxygen, jetpack, suit load and the laser's pack; the four
- * tool slots; arrows to the lander, the mule and bodies; the mule's state; the backpack as a short list; the aimed block
- * and drop under the crosshair; messages; the vignette; and two panels opened with Tab: the backpack (outside) and the
- * equipment (aboard).
+ * The on-foot HUD (on-foot design, 4.7; gear design; equipment design, 4): bars for oxygen, jetpack, suit load and the
+ * laser's pack; the hands and the belt; arrows to the lander, the mule and bodies; the mule's state; the backpack as a
+ * short list; the aimed block and drop under the crosshair; messages; the vignette; and the backpack list opened with Tab.
  */
 export class Hud {
   /** A backpack stack's keep mark was clicked. */
   onKeep: (i: number) => void = () => {};
-  /** The equipment panel set a tool slot; returns what the slot holds after it (a refused choice is undone). */
-  onSlot: (i: number, g: GearKind | null) => GearKind | null = () => null;
-  /** The equipment panel changed the spare packs or charges taken. */
-  onSpares: (packs: number, charges: number) => void = () => {};
 
   private readonly box: HTMLElement;
   private readonly vignette: HTMLElement;
@@ -124,14 +108,10 @@ export class Hud {
   private readonly toolText: HTMLElement;
   private readonly messages: HTMLElement;
   private readonly bannerEl: HTMLElement;
-  private readonly equipButton: HTMLButtonElement;
   private readonly packPanel: HTMLElement;
   private readonly packList: HTMLElement;
   private readonly muleList: HTMLElement;
   private readonly muleHead: HTMLElement;
-  private readonly equipPanel: HTMLElement;
-  private readonly equip: EquipEls;
-  private last: HudState | null = null;
   private lastPack = '';
   private lastMule = '';
   private lastVignette = '';
@@ -155,9 +135,9 @@ export class Hud {
     this.battery = bar('battery');
 
     const slots = el('div', 'slots', b);
-    for (let i = 0; i < G.toolSlots; i++) {
+    for (const label of SLOT_LABELS) {
       const r = el('div', 'slot', slots);
-      el('span', 'slot-key', r, String(i + 1));
+      el('span', 'slot-key', r, label);
       this.toolSlots.push({ root: r, name: el('span', 'slot-name', r) });
     }
     this.toolText = el('div', 'tool', b);
@@ -177,10 +157,6 @@ export class Hud {
     this.messages = el('div', 'messages', b);
     this.bannerEl = el('div', 'banner', b);
     this.bannerEl.hidden = true;
-    this.equipButton = el('button', 'equip-button', b, 'Equipment (Tab)');
-    this.equipButton.type = 'button';
-    this.equipButton.hidden = true;
-    this.equipButton.onclick = () => this.togglePanel('equipment');
 
     this.packPanel = el('div', 'pack-panel', b);
     this.packPanel.hidden = true;
@@ -190,11 +166,7 @@ export class Hud {
     this.muleList = el('div', 'pack-list', this.packPanel);
     el('p', 'pack-hint', this.packPanel, 'Click a stack to mark it keep: kept items stay with you when the lander unloads. Tab or Esc closes.');
 
-    this.equipPanel = el('div', 'pack-panel equip-panel', b);
-    this.equipPanel.hidden = true;
-    this.equip = this.buildEquip(this.equipPanel);
-
-    const tab: readonly string[] = KEYS.backpack;
+    const tab: readonly string[] = KEYS.equipment;
     this.onKey = (e) => {
       if (e.code === 'Escape' && this.isOpen()) this.closePanel();
       // Tab in a panel's own control (the game's keys ignore it there) still closes the panel.
@@ -211,52 +183,8 @@ export class Hud {
     document.addEventListener('pointerlockchange', this.onLock);
   }
 
-  private buildEquip(p: HTMLElement): EquipEls {
-    el('h2', '', p, 'Equipment');
-    const slotsRow = el('div', 'eq-slots', p);
-    const slots: HTMLSelectElement[] = [];
-    for (let i = 0; i < G.toolSlots; i++) {
-      const l = el('label', 'eq-slot', slotsRow);
-      el('span', 'eq-key', l, String(i + 1));
-      const s = el('select', '', l);
-      for (const [v, t] of [['', 'Empty'], ['laser', 'Laser'], ['charge', 'Charges']]) {
-        const o = el('option', '', s, t);
-        o.value = v;
-      }
-      s.onchange = () => {
-        s.value = this.onSlot(i, (s.value || null) as GearKind | null) ?? '';
-      };
-      slots.push(s);
-    }
-    const stepper = (label: string, change: (d: number) => void) => {
-      const r = el('div', 'eq-row', p);
-      el('span', 'eq-label', r, label);
-      const minus = el('button', 'eq-step', r, '−');
-      const n = el('span', 'eq-count', r);
-      const plus = el('button', 'eq-step', r, '+');
-      const of = el('span', 'eq-of', r);
-      minus.type = plus.type = 'button';
-      minus.onclick = () => change(-1);
-      plus.onclick = () => change(1);
-      return { n, of };
-    };
-    const spares = (dp: number, dc: number) => {
-      const e = this.last?.equip;
-      if (e) this.onSpares(e.sparePacks + dp, e.spareCharges + dc);
-    };
-    const packs = stepper('Spare packs', (d) => spares(d, 0));
-    const charges = stepper('Charges', (d) => spares(0, d));
-    const els: EquipEls = {
-      slots, packs: packs.n, packsOf: packs.of, charges: charges.n, chargesOf: charges.of,
-      load: el('div', 'eq-line', p), cells: el('div', 'eq-line', p), reserve: el('div', 'eq-line', p), owned: el('div', 'eq-line muted', p),
-    };
-    el('p', 'pack-hint', p, 'Tools go in slots 1 to 4. Packs charge aboard from the ship\'s reserve. Tab or Esc closes.');
-    return els;
-  }
-
   /** Shows the state; text and styles change in place, lists are rebuilt only when their contents change. */
   update(s: HudState): void {
-    this.last = s;
     setText(this.o2.text, oxygenText(s.oxygen));
     this.o2.fill.style.width = `${pct(s.oxygen)}%`;
     this.o2.root.classList.toggle('low', s.oxygen < O.lowOxygen);
@@ -293,23 +221,24 @@ export class Hud {
     setText(this.muleEl, muleText(s.mule));
     this.muleEl.classList.toggle('warn', s.mule.state === 'Stuck');
 
-    // The tool slots and the hand's tool.
+    // The hands, the belt and the right hand's tool.
+    const h = s.hands;
     this.toolSlots.forEach((t, i) => {
-      const g = s.slots[i];
-      setText(t.name, g === 'charge' ? `${GEAR_NAME.charge} ${s.chargesCarried}` : g ? GEAR_NAME[g] : '');
-      t.root.classList.toggle('empty', !g);
-      t.root.classList.toggle('chosen', i === s.slot);
+      const v = i === 0 ? h.right : i === 1 ? h.left : h.belt[i - 2] ?? null;
+      setText(t.name, slotText(v));
+      t.root.classList.toggle('empty', !v);
+      t.root.classList.toggle('chosen', i === 0);
     });
-    const g = s.slots[s.slot];
-    const tool = g === 'laser' ? `Laser tier ${s.tier}` : g === 'charge' ? `Charges (${s.chargesCarried}) size ${s.chargeSize}, tier ${s.tier}` : `Slot ${s.slot + 1} empty`;
+    const r = h.right;
+    const tool = r && r.id.startsWith('laser') ? `Laser tier ${s.tier}`
+      : r?.id === 'charge' ? `Charges (${r.count}) size ${s.chargeSize}, tier ${s.tier}` : 'Hands free';
     setText(this.toolText, `${tool}${s.selected ? ` · Place ${s.selected.name} (${s.selected.count})` : ''}`);
 
     // Aboard, the walking bars, tool slots and arrows give way to the cockpit's screens.
     this.box.classList.toggle('aboard', s.aboard);
-    const prompt = s.aboard ? 'E: step out · click a screen' : s.canBoard ? 'E: board' : s.nearBody ? 'E: take backpack' : '';
+    const prompt = s.aboard ? 'E: step out · click a screen' : s.canBoard ? 'E: board' : s.nearBody ? 'E: take from the backpack' : '';
     setText(this.prompt, prompt);
     this.prompt.hidden = !prompt;
-    this.equipButton.hidden = !s.aboard;
 
     this.aim.hidden = !s.aimed;
     if (s.aimed) {
@@ -320,12 +249,8 @@ export class Hud {
     if (s.drop) setText(this.drop, s.drop);
 
     this.syncLists(s);
-    // Boarding closes the backpack list (Tab aboard opens the equipment).
+    // Boarding closes the backpack list.
     if (s.aboard && !this.packPanel.hidden) this.closePanel();
-    if (!this.equipPanel.hidden) {
-      if (!s.aboard) this.closePanel();
-      else this.syncEquip(s.equip);
-    }
   }
 
   private setVignette(s: HudState): void {
@@ -372,24 +297,6 @@ export class Hud {
     if (l.keep) e.classList.add('kept');
   }
 
-  private syncEquip(q: EquipState): void {
-    const e = this.equip;
-    e.slots.forEach((sel, i) => {
-      const v = q.slots[i] ?? '';
-      if (sel.value !== v && document.activeElement !== sel) sel.value = v;
-    });
-    setText(e.packs, String(q.sparePacks));
-    setText(e.packsOf, `of ${q.maxSparePacks}`);
-    setText(e.charges, String(q.spareCharges));
-    setText(e.chargesOf, `of ${q.charges}`);
-    const share = Number.isFinite(q.suitLimitKg) ? ` (${Math.round((q.suitKg / q.suitLimitKg) * 100)}% of ${Math.round(q.suitLimitKg)} kg here)` : '';
-    setText(e.load, `Suit load ${Math.round(q.suitKg)} kg${share}`);
-    const where = { laser: 'in the laser', spare: 'spare', lander: 'in the lander' } as const;
-    setText(e.cells, `Packs: ${q.packs.map((p) => `${pct(p.charge)}% ${where[p.where]}`).join(', ') || 'none'}`);
-    setText(e.reserve, `Ship's reserve ${q.reserveKWh.toFixed(1)} of ${G.reserveKWh} kWh`);
-    setText(e.owned, `Owned: ${q.lasers} laser${q.lasers === 1 ? '' : 's'}, ${q.packs.length} packs, ${q.charges} charges`);
-  }
-
   /** The black over the view while boarding or stepping out, 0 to 1. */
   fade(opacity: number): void {
     const v = Math.max(0, Math.min(1, opacity)).toFixed(3);
@@ -417,23 +324,21 @@ export class Hud {
   }
 
   isOpen(): boolean {
-    return !this.packPanel.hidden || !this.equipPanel.hidden;
+    return !this.packPanel.hidden;
   }
 
-  /** Tab: opens a panel and frees the pointer so it can be clicked, or closes the open one. Closing does not re-lock. */
-  togglePanel(which: 'backpack' | 'equipment'): void {
+  /** Tab: opens the backpack list and frees the pointer so it can be clicked, or closes it. Closing does not re-lock. */
+  togglePanel(): void {
     if (this.isOpen()) {
       this.closePanel();
       return;
     }
-    (which === 'equipment' ? this.equipPanel : this.packPanel).hidden = false;
-    if (which === 'equipment' && this.last) this.syncEquip(this.last.equip);
+    this.packPanel.hidden = false;
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
   closePanel(): void {
     this.packPanel.hidden = true;
-    this.equipPanel.hidden = true;
   }
 
   /** Clears messages and the panels for a new visit. */
@@ -444,7 +349,6 @@ export class Hud {
     this.closePanel();
     this.fade(0);
     this.box.classList.remove('aboard');
-    this.last = null;
     this.lastPack = '';
     this.lastMule = '';
     this.lastVignette = '';

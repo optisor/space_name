@@ -4,7 +4,7 @@ import type { ItemKind } from '../../src/game/mass';
 
 const block = (material: number): ItemKind => ({ kind: 'block', material });
 const ore = (slot: number): ItemKind => ({ kind: 'ore', slot });
-const gear = (g: 'laser' | 'pack' | 'charge'): ItemKind => ({ kind: 'gear', gear: g });
+const laser = (): ItemKind => ({ kind: 'item', id: 'laser1', pack: null });
 
 describe('cargo', () => {
   it('holds up to its limit in kg', () => {
@@ -21,7 +21,7 @@ describe('cargo', () => {
 
   it('merges stacks of the same item', () => {
     const c = new Cargo(Infinity);
-    c.add(block(1), 10); c.add(block(1), 10); c.add(block(2), 5); c.add(gear('laser'), 9); c.add(gear('laser'), 9);
+    c.add(block(1), 10); c.add(block(1), 10); c.add(block(2), 5); c.add(laser(), 9); c.add(laser(), 9);
     expect(c.stacks).toHaveLength(3);
     expect(c.stacks[0]).toEqual({ item: block(1), count: 2, kg: 20, keep: false });
     expect(c.count(1)).toBe(2);
