@@ -256,6 +256,30 @@ export const TUNING = {
     lamp: { color: 0xfff2dd, intensity: 60, angle: 0.42, penumbra: 0.5, decay: 1.2 }, // the helmet lamp (tune by eye); its reach is the helmet's lampRange
     surveyEvery: 0.25,       // s between visor display updates
   },
+  // The astronaut's poses (equipment design, 6).
+  figure: {
+    stride: 1.5,             // m walked per full leg cycle at walking speed (longer when running)
+    runStride: 2.4,          // m per cycle at running speed
+    legSwing: 0.5,           // radians of thigh swing walking
+    runLegSwing: 0.9,        // radians running
+    knee: 1.0,               // radians of knee bend at the back of a step, at a full swing
+    armSwing: 0.45,          // radians of arm swing at a full leg swing
+    breathe: 0.015,          // m the chest rises and falls standing
+    breathePeriod: 3.2,      // s per breath
+    jumpTuck: 0.5,           // radians the knees bend in a jump
+    jetLegs: 0.2,            // radians the legs hang back under the jetpack
+    flame: 0.35,             // m, length of a jet flame
+    runLean: 0.12,           // radians the torso leans forward at a run
+    fireArm: 1.3,            // radians the right arm is raised firing, so the held laser points level (plus the view's pitch)
+    holdUpper: 0.45,         // radians the upper arm comes forward holding an item
+    holdFore: 0.85,          // radians the forearm bends holding an item
+    restArm: 0.14,           // radians an arm hangs out from the side
+    restFore: 0.15,          // radians an empty forearm bends
+    deadArms: 0.6,           // radians a body's arms lie out from its sides
+    lieLift: 0.3,            // m a lying figure is raised so its back rests on the ground (tune by eye)
+    fpSway: 0.012,           // m the first-person arms sway at a full stride
+    fpBob: 0.008,            // m they bob
+  },
   // The ship's cockpit: the view from the pilot's seat, its screens and the oxygen reserve.
   cockpit: {
     fade: 0.35,              // s of black when boarding or stepping out

@@ -9,6 +9,7 @@ import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
 import type { Vec3 } from '../voxel/solidity';
+import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
 import { Cargo } from './cargo';
@@ -20,9 +21,10 @@ import { BELT, Equipment, HAND_SLOTS, packIdsIn, startLocker } from './equipment
 import { Gear } from './gear';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
-import { buildAstronaut, buildBody, buildLander, buildLaserTool } from './landerModel';
+import { buildLander, buildLaserTool } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
 import { handTool, handsView, moveKit, stepOutRefusal, swapRefusal, toolTier, type HandsView } from './kitPlay';
+import { ModelMaterials } from './itemModels';
 import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
 import { buildMule, type MuleModel } from './muleModel';
@@ -180,10 +182,13 @@ export class GameSession {
   private muleModel: MuleModel | null = null;
   /** Where the mule was last drawn, its ground's rise front to back, and its load then. */
   private readonly muleDrawn = { x: NaN, y: NaN, z: NaN, heading: NaN, rise: 0, kg: -1, stacks: -1 };
-  private astronaut: THREE.Group | null = null;
+  private mats: ModelMaterials | null = null;
+  private astronaut: Astronaut | null = null;
+  /** What the figure is told each frame, reused. */
+  private readonly figureNow: FigureState = { x: 0, y: 0, z: 0, yaw: 0, speed: 0, onGround: true, jetting: false, firing: false, aim: 0, time: 0 };
   /** The laser in the hand in first person, hung on the camera, and its tip (the beam's muzzle there). */
   private laserTool: { tool: THREE.Group; tip: THREE.Object3D } | null = null;
-  private bodyMarks: THREE.Group[] = [];
+  private bodies: BodyMarks | null = null;
   /** The outside lander, hidden while aboard (the cabin is drawn in its place). */
   private landerModel: THREE.Object3D | null = null;
   /** The cabin, built at the start of each visit so its materials and lamp exist before the first frame. */
@@ -347,8 +352,10 @@ export class GameSession {
     this.showAboard(this.aboard);
     this.muleModel = buildMule();
     s.addObject(this.muleModel.root, 'mule');
-    this.astronaut = buildAstronaut(O.height, O.radius);
-    s.addObject(this.astronaut, 'astronaut');
+    const mats = (this.mats = new ModelMaterials());
+    this.astronaut = new Astronaut((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
+    this.astronaut.setLook(this.kit.look());
+    this.bodies = new BodyMarks((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.laserTool = buildLaserTool();
     s.addObject(this.laserTool.tool, 'laser-tool');
     s.camera.add(this.laserTool.tool);
@@ -376,13 +383,17 @@ export class GameSession {
     this.cockpit?.dispose();
     this.cockpit = null;
     this.landerModel = null;
+    this.astronaut?.dispose();
+    this.bodies?.dispose();
     this.scene.close();
+    this.mats?.dispose();
+    this.mats = null;
     this.astronaut = null;
+    this.bodies = null;
     this.muleModel = null;
     // The camera outlives the visit: take the tool off it (close freed its meshes).
     this.laserTool?.tool.removeFromParent();
     this.laserTool = null;
-    this.bodyMarks = [];
     this.planet = null;
     await this.saves.flush();
   }
@@ -642,6 +653,7 @@ export class GameSession {
     this.packsStale = true;
     this.tierNow = toolTier(this.kit, this.tierOverride);
     this.applyHand();
+    this.astronaut?.setLook(this.kit.look());
   }
 
   /** Gives the scene the right hand's tool and its tier. */
@@ -1189,8 +1201,20 @@ export class GameSession {
     const a = this.astronaut;
     if (a) {
       a.visible = shoulder && !this.over;
-      a.position.set(pl.x, pl.y + this.stepLag, pl.z);
-      a.rotation.y = this.yaw;
+      if (a.visible) {
+        const f = this.figureNow;
+        f.x = pl.x;
+        f.y = pl.y + this.stepLag;
+        f.z = pl.z;
+        f.yaw = this.yaw;
+        f.speed = Math.hypot(pl.vx, pl.vz);
+        f.onGround = pl.onGround;
+        f.jetting = pl.jetting;
+        f.firing = this.firing && handTool(this.kit.slots.right) === 'laser';
+        f.aim = this.pitch;
+        f.time = this.clock;
+        a.update(dt, f);
+      }
     }
     this.placeMuzzle(shoulder);
   }
@@ -1238,10 +1262,12 @@ export class GameSession {
     if (!t) return;
     t.tool.visible = !shoulder && handTool(this.kit.slots.right) === 'laser' && !this.aboard && !this.over;
     if (shoulder) {
-      const H = O.laserHand, pl = this.player;
-      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
-      const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
-      m.set(pl.x + rx * H.right + fx * H.forward, pl.y + this.stepLag + H.up, pl.z + rz * H.right + fz * H.forward);
+      if (!this.astronaut?.muzzle(m)) {
+        const H = O.laserHand, pl = this.player;
+        const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+        const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+        m.set(pl.x + rx * H.right + fx * H.forward, pl.y + this.stepLag + H.up, pl.z + rz * H.right + fz * H.forward);
+      }
     } else {
       t.tip.getWorldPosition(m);
     }
@@ -1250,13 +1276,7 @@ export class GameSession {
 
   /** One marker per body: lying where they fell (the chest point stored, less the chest height), with its beacon. */
   private drawBodies(): void {
-    for (const m of this.bodyMarks) this.scene.removeObject(m);
-    this.bodyMarks = this.crew.bodies.map((b) => {
-      const m = buildBody(O.height, O.radius, O.bodyBeacon);
-      m.position.set(b.x, b.y - CHEST, b.z);
-      this.scene.addObject(m, 'body');
-      return m;
-    });
+    this.bodies?.set(this.crew.bodies.map((b) => ({ x: b.x, y: b.y - CHEST, z: b.z, look: b.kit.look() })));
   }
 
   /**

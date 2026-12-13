@@ -1,0 +1,137 @@
+import * as THREE from 'three';
+import { TUNING as T } from '../data/tuning';
+import type { Look } from './equipment';
+import { applyPose, buildFigure, type Figure } from './figure';
+import { DEAD, Gait, newJoints, poseJoints, type PoseInput } from './figurePose';
+import { disposeGeometry, type ModelMaterials } from './itemModels';
+
+type Add = (o: THREE.Object3D, key: string) => void;
+type Detach = (o: THREE.Object3D) => void;
+/** Every figure goes in under one key, so its shared materials keep one shader program. */
+const KEY = 'figure';
+
+/** Where the player's figure stands and what it is doing this frame (the session fills one and reuses it). */
+export interface FigureState {
+  x: number; y: number; z: number; yaw: number; speed: number; onGround: boolean; jetting: boolean; firing: boolean; aim: number; time: number;
+}
+
+/** The player's figure in the shoulder view (equipment design, 6): rebuilt only when what it wears changes. */
+export class Astronaut {
+  figure: Figure | null = null;
+  private key = '';
+  private shown = true;
+  private readonly gait = new Gait();
+  private readonly joints = newJoints();
+  private readonly pose: PoseInput = {
+    time: 0, phase: 0, speed: 0, onGround: true, jetting: false, firing: false, aim: 0, right: false, left: false, dead: false,
+  };
+
+  constructor(private readonly add: Add, private readonly detach: Detach, private readonly mats: ModelMaterials) {}
+
+  get visible(): boolean {
+    return this.shown;
+  }
+
+  set visible(v: boolean) {
+    this.shown = v;
+    if (this.figure) this.figure.root.visible = v;
+  }
+
+  setLook(look: Look): void {
+    const key = JSON.stringify(look);
+    if (key === this.key && this.figure) return;
+    this.key = key;
+    this.drop();
+    const f = (this.figure = buildFigure(look, this.mats));
+    f.root.traverse((c) => {
+      if (c instanceof THREE.Mesh) c.castShadow = true;
+    });
+    f.root.visible = this.shown;
+    this.add(f.root, KEY);
+  }
+
+  update(dt: number, s: Readonly<FigureState>): void {
+    const f = this.figure;
+    if (!f) return;
+    const p = this.pose;
+    p.time = s.time;
+    p.phase = this.gait.step(dt, s.onGround ? s.speed : 0);
+    p.speed = s.speed;
+    p.onGround = s.onGround;
+    p.jetting = s.jetting;
+    p.firing = s.firing;
+    p.aim = s.aim;
+    p.right = !!f.look.right;
+    p.left = !!f.look.left;
+    applyPose(f, poseJoints(p, this.joints));
+    f.root.position.set(s.x, s.y, s.z);
+    f.root.rotation.y = s.yaw;
+  }
+
+  /** The held laser's muzzle in the world; false with no laser in the right hand. */
+  muzzle(out: THREE.Vector3): boolean {
+    const m = this.figure?.muzzle;
+    if (!m) return false;
+    m.getWorldPosition(out);
+    return true;
+  }
+
+  dispose(): void {
+    this.drop();
+    this.key = '';
+  }
+
+  private drop(): void {
+    if (!this.figure) return;
+    this.detach(this.figure.root);
+    disposeGeometry(this.figure.root);
+    this.figure = null;
+  }
+}
+
+/** The beacon's materials are basic, not standard, so they keep a shader key of their own. */
+const BEACON_KEY = 'body-beacon';
+
+/** Fallen crew (equipment design, 6 and 7): each lying in its kit where it fell, under a glowing column. */
+export class BodyMarks {
+  private marks: THREE.Object3D[] = [];
+  private readonly column = new THREE.MeshBasicMaterial({ color: 0xff6a3d, transparent: true, opacity: 0.45, depthWrite: false });
+  private readonly lamp = new THREE.MeshBasicMaterial({ color: 0xff8a5c });
+
+  constructor(private readonly add: Add, private readonly detach: Detach, private readonly mats: ModelMaterials) {}
+
+  /** Redraws every body; x, y, z are the ground under it. */
+  set(bodies: readonly { x: number; y: number; z: number; look: Look }[]): void {
+    this.clear();
+    const H = T.onFoot.bodyBeacon;
+    for (const b of bodies) {
+      const f = buildFigure(b.look, this.mats);
+      applyPose(f, DEAD);
+      f.root.position.set(b.x, b.y, b.z);
+      this.add(f.root, KEY);
+      const beacon = new THREE.Group();
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, H, 6, 1, true), this.column);
+      col.position.y = H / 2;
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), this.lamp);
+      lamp.position.y = 0.6;
+      beacon.add(col, lamp);
+      beacon.position.set(b.x, b.y, b.z);
+      this.add(beacon, BEACON_KEY);
+      this.marks.push(f.root, beacon);
+    }
+  }
+
+  dispose(): void {
+    this.clear();
+    this.column.dispose();
+    this.lamp.dispose();
+  }
+
+  private clear(): void {
+    for (const g of this.marks) {
+      this.detach(g);
+      disposeGeometry(g);
+    }
+    this.marks = [];
+  }
+}

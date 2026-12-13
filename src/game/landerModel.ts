@@ -67,52 +67,6 @@ export function buildLander(): THREE.Group {
   return g;
 }
 
-/** The astronaut seen in the shoulder view: a capsule body, a helmet with a dark visor facing −z, and a backpack. Origin at the feet. */
-export function buildAstronaut(height: number, radius: number): THREE.Group {
-  const g = new THREE.Group();
-  const suit = new THREE.MeshStandardMaterial({ color: 0xe8e6e0, roughness: 0.7, flatShading: true });
-  const visor = new THREE.MeshStandardMaterial({ color: 0x20262e, roughness: 0.3, metalness: 0.3 });
-  const pack = new THREE.MeshStandardMaterial({ color: 0x8a8f98, roughness: 0.6, flatShading: true });
-  const helmetR = radius * 0.7;
-  const len = height - 2 * helmetR - 2 * radius * 0.9;
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(radius * 0.9, Math.max(0.2, len), 4, 8), suit);
-  body.position.y = radius * 0.9 + Math.max(0.2, len) / 2;
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(helmetR, 12, 8), suit);
-  helmet.position.y = height - helmetR;
-  const face = new THREE.Mesh(new THREE.SphereGeometry(helmetR * 0.8, 10, 6, Math.PI * 1.1, Math.PI * 0.8, Math.PI * 0.3, Math.PI * 0.35), visor);
-  face.position.copy(helmet.position);
-  face.scale.setScalar(1.18);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.4, height * 0.33, radius * 0.6), pack);
-  back.position.set(0, height * 0.6, radius * 0.95);
-  g.add(body, helmet, face, back);
-  g.traverse((o) => {
-    if (o instanceof THREE.Mesh) o.castShadow = true;
-  });
-  return g;
-}
-
-/** A fallen crew member: a capsule lying on the ground with its helmet, and a thin glowing column so it can be found. Origin at the ground. */
-export function buildBody(height: number, radius: number, beacon: number): THREE.Group {
-  const g = new THREE.Group();
-  const suit = new THREE.MeshStandardMaterial({ color: 0xb8b4aa, roughness: 0.8, flatShading: true });
-  const len = height - 2 * radius * 0.9 - radius * 1.4;
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(radius * 0.9, len, 4, 8), suit);
-  body.rotation.z = Math.PI / 2;
-  body.position.set(0, radius * 0.9, 0);
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.7, 10, 8), suit);
-  helmet.position.set(len / 2 + radius * 1.3, radius * 0.75, 0);
-  const column = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.1, 0.1, beacon, 6, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xff6a3d, transparent: true, opacity: 0.45, depthWrite: false }),
-  );
-  column.position.y = beacon / 2;
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff8a5c }));
-  lamp.position.set(0, radius * 1.9, 0);
-  g.add(body, helmet, column, lamp);
-  body.castShadow = helmet.castShadow = true;
-  return g;
-}
-
 /**
  * The hand laser seen in first person: a dark barrel, hung on the camera at the bottom right of the view. Its child
  * `tip` sits at the end facing away from the camera, where the beam starts.

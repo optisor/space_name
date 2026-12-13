@@ -860,6 +860,11 @@ export class PlanetScene {
     });
   }
 
+  /** Takes an object added with addObject out of the scene; nothing is freed (the owner frees the geometry). */
+  detachObject(o: THREE.Object3D): void {
+    this.scene.remove(o);
+  }
+
   /** The block the crosshair meets within reach, as the collision query sees it; leaves the view direction in `aim`. */
   private aimNow(reach: number): AimHit | null {
     if (!this.dig) return null;
