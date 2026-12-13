@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { Oxygen } from '../../src/game/oxygen';
+import { MAX_AIR, Oxygen } from '../../src/game/oxygen';
 
 const O = T.onFoot;
 const drain = (o: Oxygen, seconds: number, inside = false) => {
@@ -57,5 +57,31 @@ describe('oxygen', () => {
     const b = Oxygen.fromJSON(JSON.parse(JSON.stringify(o.toJSON())));
     expect(b.left).toBe(o.left);
     expect(() => Oxygen.fromJSON({ left: -1, suffocating: 0 })).toThrow();
+  });
+
+  it('holds the breathing pack’s air: warnings, share and refill follow its capacity', () => {
+    const o = new Oxygen();
+    o.setCapacity(2400);
+    o.refill();
+    expect(o.share()).toBe(1);
+    expect(drain(o, 2400 * 0.85)).toEqual(['warn20']);
+    expect(o.left).toBeCloseTo(2400 * 0.15, 6);
+    o.setCapacity(600); // a smaller pack holds what it can
+    expect(o.left).toBeCloseTo(360, 6);
+    expect(o.share()).toBeCloseTo(0.6, 9);
+    expect(o.fill(1000)).toBeCloseTo(240, 6);
+    o.setCapacity(0);
+    expect(o.share()).toBe(0);
+    expect(MAX_AIR).toBe(2400);
+  });
+
+  it('saves its capacity, and reads a record without one as the first pack', () => {
+    const o = new Oxygen();
+    o.setCapacity(1200);
+    o.refill();
+    expect(Oxygen.fromJSON(JSON.parse(JSON.stringify(o.toJSON()))).capacity).toBe(1200);
+    expect(Oxygen.fromJSON({ left: 100, suffocating: 0 }).capacity).toBe(T.onFoot.o2Seconds);
+    expect(() => Oxygen.fromJSON({ capacity: 300, left: 400, suffocating: 0 })).toThrow();
+    expect(() => Oxygen.fromJSON({ capacity: MAX_AIR + 1, left: 0, suffocating: 0 })).toThrow();
   });
 });

@@ -24,6 +24,10 @@ export interface MoveEnv {
 }
 
 const O = T.onFoot;
+/** What the worn boots and jetpack give the walker (equipment design, 2). */
+export interface Kit { stepUp: number; speed: number; jetSeconds: number; jetLift: number }
+/** Tier 1 boots and jetpack: the on-foot design's numbers. */
+export const BASE_KIT: Readonly<Kit> = { stepUp: O.stepUp, speed: 1, jetSeconds: O.jetSeconds, jetLift: O.jetExtra };
 /** Carrying nothing that slows you. */
 export const NO_LOAD: Readonly<LoadEffect> = { move: 1, jump: 1, jet: 1, canJump: true, canJet: true, over: false };
 /**
@@ -53,6 +57,9 @@ export class Player {
   jet: number = O.jetSeconds;
   /** Ran empty: no thrust until full again. */
   jetLocked = false;
+  /** The jetpack fired this step; the figure draws its flame. */
+  jetting = false;
+  private stepUp: number = O.stepUp;
   /** Space was pressed while in the air (or the jump has peaked), so holding it fires the jetpack. */
   private jetArmed = false;
   private jumpHeld = false;
@@ -95,13 +102,15 @@ export class Player {
   }
 
   /** One step of `dt` seconds; `load` scales walking, running, jumping and the jetpack (gear design, 4). */
-  step(dt: number, input: MoveInput, env: MoveEnv, s: Solidity, load: Readonly<LoadEffect> = NO_LOAD): void {
+  step(dt: number, input: MoveInput, env: MoveEnv, s: Solidity, load: Readonly<LoadEffect> = NO_LOAD, kit: Readonly<Kit> = BASE_KIT): void {
+    this.stepUp = kit.stepUp;
+    if (this.jet > kit.jetSeconds) this.jet = kit.jetSeconds;
     // Horizontal velocity follows the keys: fully on the ground, airControl in the air.
     const fx = -Math.sin(input.yaw), fz = -Math.cos(input.yaw), rx = Math.cos(input.yaw), rz = -Math.sin(input.yaw);
     let wx = fx * input.forward + rx * input.strafe, wz = fz * input.forward + rz * input.strafe;
     const len = Math.hypot(wx, wz);
     // Over the limit there is no running: a slow walk only.
-    const speed = (input.run && !load.over ? O.run : O.walk) * load.move;
+    const speed = (input.run && !load.over ? O.run : O.walk) * kit.speed * load.move;
     if (len > 1e-9) {
       wx = (wx / len) * speed;
       wz = (wz / len) * speed;
@@ -125,19 +134,21 @@ export class Player {
     this.heldAir = input.jump && !this.onGround ? this.heldAir + dt : 0;
     if (!this.onGround && input.jump && (this.vy <= 0 || this.heldAir >= O.jetHold)) this.jetArmed = true;
     this.vy -= env.gravity * dt;
-    if (input.jump && !this.onGround && this.jetArmed && !this.jetLocked && this.jet > 0 && load.canJet) {
+    this.jetting = false;
+    if (input.jump && !this.onGround && this.jetArmed && !this.jetLocked && this.jet > 0 && load.canJet && kit.jetSeconds > 0) {
       const burn = Math.min(dt, this.jet);
       // The load weakens the lift beyond gravity, not the part that holds you up.
-      this.vy += (env.gravity + O.jetExtra * load.jet) * burn;
+      this.vy += (env.gravity + kit.jetLift * load.jet) * burn;
       this.jet -= burn;
+      this.jetting = burn > 0;
       if (this.jet <= 1e-9) {
         this.jet = 0;
         this.jetLocked = true;
       }
     }
-    if (this.onGround && this.jet < O.jetSeconds) {
-      this.jet = Math.min(O.jetSeconds, this.jet + (O.jetSeconds / O.jetRecharge) * dt);
-      if (this.jet >= O.jetSeconds) this.jetLocked = false;
+    if (this.onGround && this.jet < kit.jetSeconds) {
+      this.jet = Math.min(kit.jetSeconds, this.jet + (kit.jetSeconds / O.jetRecharge) * dt);
+      if (this.jet >= kit.jetSeconds) this.jetLocked = false;
     }
     if (!input.jump) this.jetArmed = this.jetArmed && !this.onGround;
 
@@ -219,7 +230,7 @@ export class Player {
       return true;
     }
     if (!this.onGround) return false;
-    for (let k = 1; k * LIFT <= O.stepUp + 1e-9; k++) {
+    for (let k = 1; k * LIFT <= this.stepUp + 1e-9; k++) {
       const lift = (k * Math.round(LIFT * 100)) / 100;
       if (!this.blocked(s, x, this.y + lift, z, true) && !this.blocked(s, this.x, this.y + lift, this.z, true)) {
         this.x = x;

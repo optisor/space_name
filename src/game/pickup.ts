@@ -3,10 +3,11 @@ import { resource } from '../data/resources';
 import { material } from '../geology/materials';
 import type { PlaceSource } from '../voxel/inventory';
 import type { Cargo } from './cargo';
+import { backpackFullText } from './equipment';
 import type { ItemKind } from './mass';
 
 /** Where an aimed drop goes when F is pressed (gear design, 3). */
-export type PickupRoute = 'pack' | 'mule' | 'too-heavy' | 'mule-too-heavy' | 'mule-full' | 'suit-full';
+export type PickupRoute = 'pack' | 'mule' | 'too-heavy' | 'mule-too-heavy' | 'mule-full' | 'suit-full' | 'backpack-full' | 'no-backpack';
 
 export interface PickupCheck {
   /** The drop's mass. */
@@ -20,6 +21,10 @@ export interface PickupCheck {
   muleFreeKg: number;
   /** The mule's whole limit. */
   muleLimitKg: number;
+  /** A backpack is worn; with none nothing goes into it. */
+  hasPack: boolean;
+  /** Room left in the backpack under its own limit (equipment design, 3). */
+  packFreeKg: number;
 }
 
 /**
@@ -28,10 +33,12 @@ export interface PickupCheck {
  * the suit is too full for it.
  */
 export function routePickup(c: PickupCheck): PickupRoute {
-  if (c.kg <= c.suitFreeKg) return 'pack';
+  if (c.hasPack && c.kg <= c.suitFreeKg && c.kg <= c.packFreeKg) return 'pack';
   if (c.kg > c.muleLimitKg) return 'mule-too-heavy';
   if (c.muleNear) return c.kg <= c.muleFreeKg ? 'mule' : 'mule-full';
-  return c.kg > c.suitLimitKg ? 'too-heavy' : 'suit-full';
+  if (c.kg > c.suitLimitKg) return 'too-heavy';
+  if (c.kg > c.suitFreeKg) return 'suit-full';
+  return c.hasPack ? 'backpack-full' : 'no-backpack';
 }
 
 /** Tonnes to one decimal, without a trailing ".0". */
@@ -61,7 +68,8 @@ export function itemColour(item: ItemKind, commodities: readonly string[]): numb
 }
 
 /** The message for a pickup that did not go into the backpack; null when there is nothing to say. */
-export function pickupMessage(route: PickupRoute, name: string, muleKg: number, muleLimitKg: number, kg = 0): { text: string; warn: boolean } | null {
+export function pickupMessage(route: PickupRoute, name: string, muleKg: number, muleLimitKg: number, kg = 0,
+  pack?: { kg: number; limitKg: number }): { text: string; warn: boolean } | null {
   switch (route) {
     case 'pack': return null;
     case 'mule': return { text: `${name} into the mule`, warn: false };
@@ -69,6 +77,8 @@ export function pickupMessage(route: PickupRoute, name: string, muleKg: number, 
     case 'mule-too-heavy': return { text: `Too heavy even for the mule (${tonnes(kg)} t)`, warn: true };
     case 'too-heavy': return { text: 'Too heavy to carry: bring the mule closer', warn: true };
     case 'suit-full': return { text: 'Suit at its limit', warn: true };
+    case 'backpack-full': return { text: backpackFullText(pack?.kg ?? 0, pack?.limitKg ?? 0), warn: true };
+    case 'no-backpack': return { text: 'No backpack: nothing can be picked up into it', warn: true };
   }
 }
 

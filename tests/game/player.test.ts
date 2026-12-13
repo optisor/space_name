@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { loadEffect } from '../../src/game/load';
-import { Player, type MoveInput } from '../../src/game/player';
+import { BASE_KIT, Player, type Kit, type MoveInput } from '../../src/game/player';
 
 const O = T.onFoot;
 type Solid = (x: number, y: number, z: number) => number;
@@ -232,7 +232,7 @@ describe('player', () => {
       }
   });
   it('still climbs on the jetpack at the suit limit on the heaviest world', () => {
-    const g = 7, load = loadEffect(T.gear.suitLoadN / g, g);
+    const g = 7, load = loadEffect(T.gear.suitLoadN / g, g, 400);
     const p = new Player(0, 0, 0);
     for (let t = 0; t < 0.2; t += 1 / 60) p.step(1 / 60, idle, env(g), floor, load);
     let top = 0;
@@ -247,7 +247,7 @@ describe('player', () => {
   });
 
   it('does not run over the limit', () => {
-    const g = 1.6, load = loadEffect((T.gear.suitLoadN / g) * 1.2, g);
+    const g = 1.6, load = loadEffect((T.gear.suitLoadN / g) * 1.2, g, 400);
     const go = (input: MoveInput) => {
       const p = new Player(0, 0, 0);
       for (let t = 0; t < 1; t += 1 / 60) p.step(1 / 60, input, env(g), floor, load);
@@ -260,7 +260,7 @@ describe('player', () => {
     const g = 1.6, limit = T.gear.suitLoadN / g;
     const walked = (kg: number) => {
       const p = new Player(0, 0, 0);
-      const load = loadEffect(kg, g);
+      const load = loadEffect(kg, g, 400);
       for (let t = 0; t < 1; t += 1 / 60) p.step(1 / 60, east, env(g), floor, load);
       return p.x;
     };
@@ -270,7 +270,7 @@ describe('player', () => {
     expect(over / free).toBeCloseTo(T.gear.overLimitWalk, 1);
 
     const jump = (kg: number) => {
-      const p = new Player(0, 0, 0), load = loadEffect(kg, g);
+      const p = new Player(0, 0, 0), load = loadEffect(kg, g, 400);
       for (let t = 0; t < 0.2; t += 1 / 60) p.step(1 / 60, idle, env(g), floor, load);
       let top = p.y;
       for (let t = 0; t < 5; t += 1 / 60) {
@@ -283,5 +283,61 @@ describe('player', () => {
     expect(heavy.top).toBeLessThan(light.top);
     expect(tooHeavy.top).toBeCloseTo(0, 2);
     expect(tooHeavy.jet).toBe(O.jetSeconds);
+  });
+
+  const kitOf = (o: Partial<Kit>): Kit => ({ ...BASE_KIT, ...o });
+  const runKit = (p: Player, s: Solid, seconds: number, input: MoveInput | ((t: number) => MoveInput), kit: Kit, gravity = 1.6) => {
+    let maxY = p.y;
+    for (let t = 0; t < seconds; t += 1 / 60) {
+      p.step(1 / 60, typeof input === 'function' ? input(t) : input, env(gravity), s, undefined, kit);
+      maxY = Math.max(maxY, p.y);
+    }
+    return maxY;
+  };
+
+  it('climbs what the boots allow', () => {
+    const a = new Player(0, 0, 0);
+    runKit(a, ledge(0.8), 2, east, kitOf({ stepUp: 0.85 }));
+    expect(a.x).toBeGreaterThan(3);
+    expect(a.y).toBeCloseTo(0.8, 1);
+    const b = new Player(0, 0, 0);
+    runKit(b, ledge(0.8), 2, east, kitOf({ stepUp: 0.7 }));
+    expect(b.x).toBeLessThan(2);
+  });
+
+  it('walks and runs faster in faster boots', () => {
+    const p = new Player(0, 0, 0);
+    runKit(p, floor, 1, east, kitOf({ speed: 1.2 }));
+    expect(p.x).toBeGreaterThan(O.walk * 1.2 * 0.75);
+    const q = new Player(0, 0, 0);
+    runKit(q, floor, 1, east, kitOf({ speed: 1 }));
+    expect(p.x).toBeGreaterThan(q.x * 1.15);
+  });
+
+  it("fires the jetpack for its own time with its own lift, and refills from empty in jetRecharge", () => {
+    const kit = kitOf({ jetSeconds: 8, jetLift: 8 });
+    const p = new Player(0, 0, 0);
+    p.jet = 8;
+    runKit(p, floor, 0.2, idle, kit);
+    let fired = 0;
+    for (let t = 0; t < 12; t += 1 / 60) {
+      p.step(1 / 60, { ...idle, jump: true }, env(1.6), floor, undefined, kit);
+      if (p.jetting) fired += 1 / 60;
+    }
+    expect(fired).toBeCloseTo(8, 0);
+    expect(p.jetLocked).toBe(true);
+    p.y = 0; // set down on the floor rather than wait for the long fall
+    p.vy = 0;
+    runKit(p, floor, O.jetRecharge + 0.2, idle, kit);
+    expect(p.jet).toBeCloseTo(8, 6);
+    expect(p.jetLocked).toBe(false);
+  });
+
+  it('has no thrust without a jetpack', () => {
+    const p = new Player(0, 0, 0);
+    runKit(p, floor, 0.2, idle, kitOf({ jetSeconds: 0 }));
+    const top = runKit(p, floor, 5, { ...idle, jump: true }, kitOf({ jetSeconds: 0 }));
+    expect(top).toBeLessThan((O.jumpSpeed ** 2 / (2 * 1.6)) * 1.07);
+    expect(p.jet).toBe(0);
   });
 });

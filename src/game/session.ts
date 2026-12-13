@@ -692,10 +692,11 @@ export class GameSession {
     const p = this.planet, d = this.scene.aimedDrop();
     if (!p || !d || !this.outside()) return;
     const item: ItemKind = d.kind === 'block' ? { kind: 'block', material: d.material } : { kind: 'ore', slot: d.slot };
-    const kg = itemKg(item, d.tonnes), limit = suitLimitKg(typeOf(p).gravity);
+    const kg = itemKg(item, d.tonnes), limit = suitLimitKg(typeOf(p).gravity, G.suitLoadN);
     const cargo = this.mule.cargo;
     const route = routePickup({
       kg, suitFreeKg: limit - this.suitKg(), suitLimitKg: limit, muleNear: this.muleNear(), muleFreeKg: cargo.free(), muleLimitKg: cargo.limitKg,
+      hasPack: true, packFreeKg: Infinity,
     });
     if (route === 'pack' || route === 'mule') {
       // The container is checked before the drop leaves the world, so a refusal never loses it.
@@ -748,7 +749,7 @@ export class GameSession {
 
   private suitFreeKg(): number {
     const p = this.planet;
-    return p ? suitLimitKg(typeOf(p).gravity) - this.suitKg() : 0;
+    return p ? suitLimitKg(typeOf(p).gravity, G.suitLoadN) - this.suitKg() : 0;
   }
 
   /** "Laser battery empty: press R", at most every fullNoteEvery seconds unless `now`. */
@@ -1097,7 +1098,7 @@ export class GameSession {
     if (kg !== this.loadKg || type.gravity !== this.loadG) {
       this.loadKg = kg;
       this.loadG = type.gravity;
-      this.load = loadEffect(kg, type.gravity);
+      this.load = loadEffect(kg, type.gravity, G.suitLoadN);
     }
     const wasGround = pl.onGround, y0 = pl.y;
     pl.step(dt, moveInput(this.input?.frameHeld() ?? NO_KEYS, this.yaw, this.move), env, this.solid, this.load);
@@ -1286,7 +1287,7 @@ export class GameSession {
       laserCharge: g.loadedCharge(),
       slots: g.slots.map((k) => (k ? GEAR_NAME[k] : null)),
       spares: { packs: g.carriedPacks.length, charges: g.carriedCharges },
-      suit: { loadKg: this.suitKg(), limitKg: type ? suitLimitKg(type.gravity) : Infinity },
+      suit: { loadKg: this.suitKg(), limitKg: type ? suitLimitKg(type.gravity, G.suitLoadN) : Infinity },
       planet: { name: p?.meta.id ?? '', type: type?.name ?? '', gravity: type?.gravity ?? 0 },
       pad: { index: this.pad + 1, difficulty: area ? DIFFICULTY_LABELS[area.difficulty] : '' },
       lander: this.bearingTo(l.x, l.z, l.y),
@@ -1299,7 +1300,7 @@ export class GameSession {
     const s = this.scene, a = s.aimed(), info = s.aimedBlock(), damage = s.dig?.damage, d = s.aimedDrop();
     const pl = this.player, l = this.lander.at, m = this.mule;
     const ids = this.planet?.meta.geology.commodities ?? [];
-    const limit = this.planet ? suitLimitKg(typeOf(this.planet).gravity) : Infinity;
+    const limit = this.planet ? suitLimitKg(typeOf(this.planet).gravity, G.suitLoadN) : Infinity;
     this.eyeAt(this.eye);
     this.fixSelected();
     const near = this.muleIfNear();

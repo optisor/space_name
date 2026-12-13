@@ -5,7 +5,7 @@ import { itemKg } from '../../src/game/mass';
 import { formatMass, itemName, moveUpTo, pickupMessage, placeFrom, placeMaterials, routePickup, type PickupCheck } from '../../src/game/pickup';
 import { GRANITE, REGOLITH } from '../../src/geology/materials';
 
-const check = (o: Partial<PickupCheck>): PickupCheck => ({ kg: 400, suitFreeKg: 600, suitLimitKg: 667, muleNear: false, muleFreeKg: 10000, muleLimitKg: 10000, ...o });
+const check = (o: Partial<PickupCheck>): PickupCheck => ({ kg: 400, suitFreeKg: 600, suitLimitKg: 667, muleNear: false, muleFreeKg: 10000, muleLimitKg: 10000, hasPack: true, packFreeKg: Infinity, ...o });
 const granite = { kind: 'block', material: GRANITE } as const;
 const regolith = { kind: 'block', material: REGOLITH } as const;
 
@@ -106,5 +106,13 @@ describe('moving within a budget', () => {
     expect(pack.kg()).toBe(450);
     expect(body.stacks).toHaveLength(1);
     expect(body.stacks[0].item).toEqual({ kind: 'ore', slot: 1 });
+  });
+
+  it('keeps the backpack to its own limit, and needs a backpack', () => {
+    expect(routePickup(check({ kg: 40, packFreeKg: 30 }))).toBe('backpack-full');
+    expect(routePickup(check({ kg: 40, packFreeKg: 30, muleNear: true }))).toBe('mule');
+    expect(routePickup(check({ kg: 40, hasPack: false }))).toBe('no-backpack');
+    expect(pickupMessage('backpack-full', 'Granite block', 0, 10000, 40, { kg: 58, limitKg: 60 })?.text).toBe('Backpack full (58 of 60 kg)');
+    expect(pickupMessage('no-backpack', 'Granite block', 0, 10000, 40)?.text).toBe('No backpack: nothing can be picked up into it');
   });
 });

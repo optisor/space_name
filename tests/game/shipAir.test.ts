@@ -77,4 +77,12 @@ describe('ship air', () => {
       expect(() => ShipAir.fromJSON(bad)).toThrow();
     }
   });
+
+  it("fills a bigger breathing pack's tank to its own capacity", () => {
+    const a = ShipAir.full(), tank = new Oxygen();
+    tank.setCapacity(2400);
+    tank.left = 400;
+    expect(a.refill(tank)).toBe(2000);
+    expect(tank.left).toBe(2400);
+  });
 });

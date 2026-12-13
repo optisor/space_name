@@ -20,7 +20,7 @@ export class ShipAir {
 
   /** Moves what the tank is missing, or what is left, into the tank; returns the seconds moved. */
   refill(tank: Oxygen): number {
-    const moved = tank.fill(Math.min(this.seconds, T.onFoot.o2Seconds - tank.left));
+    const moved = tank.fill(Math.min(this.seconds, tank.capacity - tank.left));
     this.seconds -= moved;
     return moved;
   }
