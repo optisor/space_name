@@ -86,6 +86,8 @@ export class Hud {
   private readonly muleEl: HTMLElement;
   private readonly packShort: HTMLElement;
   private readonly aimName: HTMLElement;
+  /** The survey helmet's reading above the crosshair. */
+  private readonly visor: HTMLElement;
   private readonly pips: HTMLElement[] = [];
   private readonly aim: HTMLElement;
   private readonly drop: HTMLElement;
@@ -131,6 +133,8 @@ export class Hud {
     this.muleEl = el('div', 'mule-state', side);
     this.packShort = el('div', 'pack-short', side);
     el('div', 'crosshair', b);
+    this.visor = el('div', 'visor', b);
+    this.visor.hidden = true;
     const under = el('div', 'under', b);
     this.drop = el('div', 'drop-aim', under);
     this.aim = el('div', 'aim', under);
@@ -219,6 +223,8 @@ export class Hud {
     }
     this.drop.hidden = !s.drop;
     if (s.drop) setText(this.drop, s.drop);
+    this.visor.hidden = !s.visor;
+    if (s.visor) setText(this.visor, s.visor);
 
     this.syncPack(s);
   }

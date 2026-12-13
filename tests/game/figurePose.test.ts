@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { DEAD, Gait, poseJoints, type PoseInput } from '../../src/game/figurePose';
+import { DEAD, Gait, fpSway, poseJoints, type PoseInput } from '../../src/game/figurePose';
 
 const F = T.figure, O = T.onFoot;
 const base: PoseInput = { time: 0, phase: 0, speed: 0, onGround: true, jetting: false, firing: false, aim: 0, right: false, left: false, dead: false };
@@ -59,5 +59,14 @@ describe('figure poses', () => {
     const r = new Gait();
     r.step(F.runStride / O.run / 2, O.run);
     expect(r.phase).toBeCloseTo(0.5, 6);
+  });
+
+  it('sways the first-person arms with the stride, still when standing', () => {
+    const o = { x: 1, y: 1 };
+    const still = fpSway(0.25, 0, o);
+    expect(Math.abs(still.x) + Math.abs(still.y)).toBe(0);
+    expect(fpSway(0.25, 1, o).x).toBeCloseTo(F.fpSway, 9);
+    expect(fpSway(0, 1, o).y).toBeCloseTo(-F.fpBob, 9);
+    expect(fpSway(0.25, 3, o).x).toBeCloseTo(F.fpSway, 9); // no wider than a full stride
   });
 });

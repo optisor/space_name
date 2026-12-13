@@ -66,24 +66,3 @@ export function buildLander(): THREE.Group {
   });
   return g;
 }
-
-/**
- * The hand laser seen in first person: a dark barrel, hung on the camera at the bottom right of the view. Its child
- * `tip` sits at the end facing away from the camera, where the beam starts.
- */
-export function buildLaserTool(): { tool: THREE.Group; tip: THREE.Object3D } {
-  const tool = new THREE.Group();
-  const length = 0.42;
-  const barrel = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.035, 0.05, length, 10),
-    new THREE.MeshStandardMaterial({ color: 0x3a3f48, metalness: 0.2, roughness: 0.6 }),
-  );
-  const tip = new THREE.Object3D();
-  tip.position.y = -length / 2;
-  barrel.add(tip);
-  // Lying along the view, its far end low, leaning in toward the middle.
-  barrel.position.set(0.28, -0.24, -0.55);
-  barrel.rotation.set(Math.PI / 2 - 0.12, 0, 0.18);
-  tool.add(barrel);
-  return { tool, tip };
-}

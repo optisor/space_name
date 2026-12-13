@@ -20,10 +20,13 @@ import { Crew } from './crew';
 import { BELT, Equipment, HAND_SLOTS, move as moveItem, packIdsIn, startLocker, type MoveResult } from './equipment';
 import { resolveSpot, type EquipContext, type SpotRef, type StoreId } from './equipView';
 import type { EquipSource } from './equipmentScreen';
+import { Gait } from './figurePose';
+import { FpArms } from './fpArms';
 import { Gear } from './gear';
+import { HelmetLamp } from './helmetLamp';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
-import { buildLander, buildLaserTool } from './landerModel';
+import { buildLander } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
 import { handTool, handsView, moveKit, stepOutRefusal, swapRefusal, toolTier, type HandsView } from './kitPlay';
 import { ModelMaterials } from './itemModels';
@@ -37,6 +40,7 @@ import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import type { GameSaves } from './saving';
 import { equipScreen, holdScreen, lifeScreen, planetScreen, powerScreen, type ScreenLine, type ScreenState } from './screens';
 import { ShipAir } from './shipAir';
+import { surveyColumn, surveyText } from './survey';
 
 /** One stack of a cargo as the HUD lists it. */
 export interface CargoLine {
@@ -78,6 +82,8 @@ export interface HudState {
   aimed: { name: string; crack: number } | null;
   /** The aimed drop: "Granite block · 2.7 t". */
   drop: string | null;
+  /** The survey helmet's visor reading: the aimed block and what lies behind it; null without one. */
+  visor: string | null;
 }
 
 const O = T.onFoot;
@@ -188,8 +194,15 @@ export class GameSession {
   private astronaut: Astronaut | null = null;
   /** What the figure is told each frame, reused. */
   private readonly figureNow: FigureState = { x: 0, y: 0, z: 0, yaw: 0, speed: 0, onGround: true, jetting: false, firing: false, aim: 0, time: 0 };
-  /** The laser in the hand in first person, hung on the camera, and its tip (the beam's muzzle there). */
-  private laserTool: { tool: THREE.Group; tip: THREE.Object3D } | null = null;
+  /** The suited arms and what they hold in first person, hung on the camera; the held laser's muzzle fires the beam. */
+  private fpArms: FpArms | null = null;
+  private readonly fpGait = new Gait();
+  /** The helmet lamp: one spotlight for the whole visit, dark when off. */
+  private lamp: HelmetLamp | null = null;
+  /** The survey visor's reading, updated every surveyEvery. */
+  private sinceSurvey = Infinity;
+  private visor: string | null = null;
+  private readonly surveyIds: number[] = [];
   private bodies: BodyMarks | null = null;
   /** The outside lander, hidden while aboard (the cabin is drawn in its place). */
   private landerModel: THREE.Object3D | null = null;
@@ -273,6 +286,8 @@ export class GameSession {
     this.dirty = false;
     this.sinceSave = this.sinceHud = 0;
     this.sinceRoof = Infinity;
+    this.sinceSurvey = Infinity;
+    this.visor = null;
     this.clock = 0;
     this.lastEmpty = -Infinity;
     this.recordFailed = false;
@@ -358,9 +373,16 @@ export class GameSession {
     this.astronaut = new Astronaut((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.astronaut.setLook(this.kit.look());
     this.bodies = new BodyMarks((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
-    this.laserTool = buildLaserTool();
-    s.addObject(this.laserTool.tool, 'laser-tool');
-    s.camera.add(this.laserTool.tool);
+    // Both before the first frame, so the spotlight is in the scene when shaders first compile.
+    this.fpArms = new FpArms(mats);
+    s.addObject(this.fpArms.root, 'figure');
+    s.camera.add(this.fpArms.root);
+    this.lamp = new HelmetLamp((o, k) => s.addObject(o, k));
+    // refreshKit ran before they existed: dress them for the kit now.
+    this.fpArms.setLook(this.kit.look());
+    this.lamp.setRange(this.kit.stats().lampRange);
+    // open compiled the see-through variants before the cabin and helmet lamps were in the scene; again, with them.
+    s.warmShaders();
     this.drawBodies();
     this.drawMule();
     this.bindInput(s.canvas()!);
@@ -393,9 +415,11 @@ export class GameSession {
     this.astronaut = null;
     this.bodies = null;
     this.muleModel = null;
-    // The camera outlives the visit: take the tool off it (close freed its meshes).
-    this.laserTool?.tool.removeFromParent();
-    this.laserTool = null;
+    // The camera outlives the visit, so the arms come off it.
+    this.fpArms?.root.removeFromParent();
+    this.fpArms?.dispose();
+    this.fpArms = null;
+    this.lamp = null;
     this.planet = null;
     await this.saves.flush();
   }
@@ -708,6 +732,8 @@ export class GameSession {
     this.tierNow = toolTier(this.kit, this.tierOverride);
     this.applyHand();
     this.astronaut?.setLook(this.kit.look());
+    this.fpArms?.setLook(this.kit.look());
+    this.lamp?.setRange(this.kit.stats().lampRange);
   }
 
   /** Gives the scene the right hand's tool and its tier. */
@@ -1054,6 +1080,14 @@ export class GameSession {
     this.breathing.run(breathe, this.oxygen.suffocating / O.suffocateSeconds, dt);
     this.setChest();
     this.placeCamera(dt);
+    this.sinceSurvey += dt;
+    if (this.sinceSurvey >= T.equip.surveyEvery) {
+      this.sinceSurvey = 0;
+      const depth = this.kit.stats().survey, hit = this.scene.aimed(), dig = this.scene.dig;
+      this.visor = depth > 0 && hit && dig && !this.aboard
+        ? surveyText(surveyColumn(hit.block, hit.normal, depth, (b) => dig.info(b), this.surveyIds), (id) => material(id).name)
+        : null;
+    }
     this.setFade();
     this.drawMule();
     this.drawScreens(dt);
@@ -1214,6 +1248,10 @@ export class GameSession {
     eye.y += this.stepLag;
     cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     const shoulder = this.shoulder && !this.aboard;
+    const d = this.dir, cp = Math.cos(this.pitch);
+    d.x = -Math.sin(this.yaw) * cp;
+    d.y = Math.sin(this.pitch);
+    d.z = -Math.cos(this.yaw) * cp;
     if (this.aboard && this.cockpit) {
       this.seatCamera(dt, this.cockpit);
       this.scene.setReachBonus(0);
@@ -1221,11 +1259,7 @@ export class GameSession {
       cam.position.set(eye.x, eye.y, eye.z);
       this.scene.setReachBonus(0);
     } else {
-      const S = O.shoulder, cp = Math.cos(this.pitch);
-      const d = this.dir, side = this.side;
-      d.x = -Math.sin(this.yaw) * cp;
-      d.y = Math.sin(this.pitch);
-      d.z = -Math.cos(this.yaw) * cp;
+      const S = O.shoulder, side = this.side;
       side.x = Math.cos(this.yaw) * S.right;
       side.y = S.up;
       side.z = -Math.sin(this.yaw) * S.right;
@@ -1252,6 +1286,13 @@ export class GameSession {
         a.update(dt, f);
       }
     }
+    const fp = this.fpArms;
+    if (fp) {
+      fp.root.visible = !shoulder && !this.aboard && !this.over;
+      const speed = pl.onGround ? Math.hypot(pl.vx, pl.vz) : 0;
+      fp.update(this.fpGait.step(dt, speed), speed / O.walk);
+    }
+    this.lamp?.place(eye, this.dir, !this.aboard && !this.over);
     this.placeMuzzle(shoulder);
   }
 
@@ -1290,13 +1331,12 @@ export class GameSession {
   }
 
   /**
-   * The laser in first person is the tool on the camera, its tip the muzzle; in the shoulder view the muzzle is the
-   * astronaut's right hand, ahead of the body along the view.
+   * In first person the muzzle is the held laser's on the arms (none without one: the scene's default then; only a held
+   * laser fires anyway); in the shoulder view it is the astronaut's right hand, ahead of the body along the view.
    */
   private placeMuzzle(shoulder: boolean): void {
-    const t = this.laserTool, m = this.muzzle;
-    if (!t) return;
-    t.tool.visible = !shoulder && handTool(this.kit.slots.right) === 'laser' && !this.aboard && !this.over;
+    const m = this.muzzle;
+    if (!this.fpArms) return;
     if (shoulder) {
       if (!this.astronaut?.muzzle(m)) {
         const H = O.laserHand, pl = this.player;
@@ -1304,8 +1344,9 @@ export class GameSession {
         const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
         m.set(pl.x + rx * H.right + fx * H.forward, pl.y + this.stepLag + H.up, pl.z + rz * H.right + fz * H.forward);
       }
-    } else {
-      t.tip.getWorldPosition(m);
+    } else if (!this.fpArms.muzzle(m)) {
+      this.scene.setMuzzle(null);
+      return;
     }
     this.scene.setMuzzle(m);
   }
@@ -1411,6 +1452,7 @@ export class GameSession {
         ? { name: material(info.material).name, crack: crackStage(damage.get(a.block), health(info.hardness, info.fractured)) }
         : null,
       drop: d && dropItem ? `${itemName(dropItem, ids)} · ${formatMass(itemKg(dropItem, d.tonnes))}` : null,
+      visor: this.visor,
     };
   }
 

@@ -375,7 +375,15 @@ export class PlanetScene {
   /** Stand-in materials that keep the see-through shader variants compiled; freed in close. */
   private warm: THREE.Material[] = [];
   private warmGeo: THREE.BufferGeometry | null = null;
-  private warmOre: THREE.InstancedMesh | null = null;
+  private warmOre: THREE.InstancedMesh[] = [];
+
+  /**
+   * Compiles the see-through variants again once the owner has added its lights (the game's cabin and helmet lamps):
+   * a program is built for the scene's count of lights, so those compiled at open would be built again on first use.
+   */
+  warmShaders(): void {
+    this.prewarm();
+  }
 
   /**
    * Compiles the see-through (ghost and underground) shader variants in the background. Compiled on first use
@@ -385,15 +393,18 @@ export class PlanetScene {
     const r = this.renderer, p = this.planet;
     // Without parallel compiling, compiling ahead would itself block, so leave it to first use.
     if (!r || !p || !r.extensions.has('KHR_parallel_shader_compile')) return;
-    const g = (this.warmGeo = new THREE.BufferGeometry());
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
-    g.setAttribute('aW0', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4));
-    g.setAttribute('aW1', new THREE.BufferAttribute(new Float32Array(12), 4));
-    g.setAttribute('aUnder', new THREE.BufferAttribute(new Float32Array(12), 4));
-    g.setAttribute('aCut', new THREE.BufferAttribute(new Float32Array(12), 4));
-    g.setAttribute('aGlint', new THREE.BufferAttribute(new Float32Array(12), 4));
-    g.setIndex([0, 1, 2]);
+    let g = this.warmGeo;
+    if (!g) {
+      g = this.warmGeo = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+      g.setAttribute('aW0', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4));
+      g.setAttribute('aW1', new THREE.BufferAttribute(new Float32Array(12), 4));
+      g.setAttribute('aUnder', new THREE.BufferAttribute(new Float32Array(12), 4));
+      g.setAttribute('aCut', new THREE.BufferAttribute(new Float32Array(12), 4));
+      g.setAttribute('aGlint', new THREE.BufferAttribute(new Float32Array(12), 4));
+      g.setIndex([0, 1, 2]);
+    }
     const slots = [REGOLITH]; // any material: the slot uniforms do not change the compiled program
     const terrain = (under: boolean) => {
       const m = createTerrainMaterial(this.world, slots, p.meta.typeId);
@@ -414,7 +425,11 @@ export class PlanetScene {
       r.compileAsync(stand, this.camera, this.scene).catch(() => undefined);
     };
     const underMeshes: THREE.Object3D[] = [terrain(true)];
-    if (this.ore) underMeshes.push((this.warmOre = new THREE.InstancedMesh(g, this.ore.material, 1)));
+    if (this.ore) {
+      const ore = new THREE.InstancedMesh(g, this.ore.material, 1);
+      this.warmOre.push(ore);
+      underMeshes.push(ore);
+    }
     // The laser's beam fires above and below ground: its materials compile under both fogs, ahead of the first firing.
     if (this.beam) underMeshes.push(...this.beam.standIns(g));
     compile(this.underFog, underMeshes);
@@ -451,8 +466,8 @@ export class PlanetScene {
     this.skirtMat.dispose();
     for (const m of this.warm) m.dispose();
     this.warm = [];
-    this.warmOre?.dispose();
-    this.warmOre = null;
+    for (const o of this.warmOre) o.dispose();
+    this.warmOre = [];
     this.warmGeo?.dispose();
     this.warmGeo = null;
     this.carvable?.dispose();

@@ -65,6 +65,14 @@ export class Gait {
   }
 }
 
+/** The first-person arms' sway with walking (spec 6): sideways and a bob, as wide as the stride, into `out`. */
+export function fpSway(phase: number, moving: number, out: { x: number; y: number }): { x: number; y: number } {
+  const m = clamp01(moving);
+  out.x = F.fpSway * m * Math.sin(TAU * phase);
+  out.y = -F.fpBob * m * Math.abs(Math.cos(TAU * phase));
+  return out;
+}
+
 /** The joint angles for a moment, written into `out` (nothing is allocated when it is given). */
 export function poseJoints(p: PoseInput, out: Joints = newJoints()): Joints {
   const j = out;

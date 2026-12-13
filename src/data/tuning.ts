@@ -279,6 +279,8 @@ export const TUNING = {
     lieLift: 0.3,            // m a lying figure is raised so its back rests on the ground (tune by eye)
     fpSway: 0.012,           // m the first-person arms sway at a full stride
     fpBob: 0.008,            // m they bob
+    fpElbow: [0.3, -0.42, -0.28],   // m in camera space (right, up, back): the right elbow; the left mirrors it
+    fpHand: [0.24, -0.24, -0.55],   // m: the right hand
   },
   // The ship's cockpit: the view from the pilot's seat, its screens and the oxygen reserve.
   cockpit: {
