@@ -346,7 +346,7 @@ export class GameSession {
     const e = this.player.eye();
     s.camera.position.set(e.x, e.y, e.z);
     s.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-    s.open(p, { palette: commoditiesOf(p), pads: false, voxel: { bytes, blocks: saved.blocks, damage: saved.damage, log: (m) => console.warn(m) } });
+    s.open(p, { palette: commoditiesOf(p), pads: false, warmLater: true, voxel: { bytes, blocks: saved.blocks, damage: saved.damage, log: (m) => console.warn(m) } });
     this.refreshKit();
     s.setChargeSize(this.chargeSize);
     s.setChargeReach(O.chargeReach);
@@ -381,7 +381,7 @@ export class GameSession {
     // refreshKit ran before they existed: dress them for the kit now.
     this.fpArms.setLook(this.kit.look());
     this.lamp.setRange(this.kit.stats().lampRange);
-    // open compiled the see-through variants before the cabin and helmet lamps were in the scene; again, with them.
+    // The see-through shaders, compiled now that the cabin and helmet lamps are in the scene (open was told to wait).
     s.warmShaders();
     this.drawBodies();
     this.drawMule();

@@ -65,6 +65,8 @@ export interface SceneOptions {
   pads?: boolean;
   /** Block digging; absent means a look-only scene. */
   voxel?: { bytes: Uint8Array; blocks: BlockGrids; damage: BlockDamage; log?: (m: string) => void };
+  /** The owner adds its lights after open and then calls warmShaders, so open leaves the shaders to that. */
+  warmLater?: boolean;
 }
 
 interface Chunk {
@@ -352,7 +354,7 @@ export class PlanetScene {
 
     this.updateLod(Infinity);
     this.applyMode(true);
-    this.prewarm();
+    if (!opts.warmLater) this.prewarm();
     this.resize();
     this.running = true;
     this.last = performance.now();
@@ -378,8 +380,8 @@ export class PlanetScene {
   private warmOre: THREE.InstancedMesh[] = [];
 
   /**
-   * Compiles the see-through variants again once the owner has added its lights (the game's cabin and helmet lamps):
-   * a program is built for the scene's count of lights, so those compiled at open would be built again on first use.
+   * Compiles the see-through variants once the owner has added its lights (the game's cabin and helmet lamps): a program
+   * is built for the scene's count of lights, so ones compiled before them would be built again on first use.
    */
   warmShaders(): void {
     this.prewarm();

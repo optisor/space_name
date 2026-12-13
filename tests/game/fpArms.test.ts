@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
 import { FpArms } from '../../src/game/fpArms';
 import { ModelMaterials } from '../../src/game/itemModels';
 
@@ -32,5 +33,23 @@ describe('first-person arms', () => {
     expect(a.root.children[0].position.x).toBeGreaterThan(0);
     a.update(0.25, 0);
     expect(a.root.children[0].position.x).toBe(0);
+  });
+
+  it('draws its meshes in front of the world, then gives back the full depth range', () => {
+    const a = new FpArms(new ModelMaterials());
+    a.setLook({ suit: 'suit1', right: 'laser1', left: 'pack' });
+    const calls: number[][] = [];
+    const r = { getContext: () => ({ depthRange: (n: number, f: number) => calls.push([n, f]) }) } as unknown as THREE.WebGLRenderer;
+    let meshes = 0;
+    a.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      meshes++;
+      o.onBeforeRender(r, new THREE.Scene(), new THREE.PerspectiveCamera(), o.geometry, o.material, new THREE.Group());
+      o.onAfterRender(r, new THREE.Scene(), new THREE.PerspectiveCamera(), o.geometry, o.material, new THREE.Group());
+    });
+    expect(meshes).toBeGreaterThan(4);
+    expect(calls.length).toBe(meshes * 2);
+    expect(calls[0]).toEqual([0, T.figure.fpDepth]);
+    expect(calls[1]).toEqual([0, 1]);
   });
 });

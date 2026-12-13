@@ -8,6 +8,15 @@ import { SUIT_LOOKS, buildItem, disposeGeometry, part, type ModelMaterials } fro
 const F = T.figure;
 const Z = new THREE.Vector3(0, 0, 1);
 
+// Drawn in the front sliver of the depth range, so a wall nearer than the held laser never cuts into the arms. three.js
+// leaves the depth range alone, so it is set around each arm mesh's draw and put back after.
+function nearDepth(r: THREE.WebGLRenderer): void {
+  r.getContext().depthRange(0, F.fpDepth);
+}
+function fullDepth(r: THREE.WebGLRenderer): void {
+  r.getContext().depthRange(0, 1);
+}
+
 /**
  * First-person arms (equipment design, 6): both forearms from the elbows on, in the suit's colours, gloved hands, and
  * the hand items held in them; hung on the camera, swaying with walking. The right hand's laser muzzle is where the
@@ -46,12 +55,18 @@ export class FpArms {
       const held = side === 1 ? look.right : look.left;
       if (!held) continue;
       // Held level along the view, turned in a little.
-      const item = buildItem(held, this.mats)!;
+      const item = buildItem(held, this.mats);
+      if (!item) continue;
       item.position.set(hand.x, hand.y + 0.04, hand.z - 0.02);
       item.rotation.y = side * 0.08;
       this.arms.add(item);
       if (side === 1) this.tip = item.getObjectByName('muzzle') ?? null;
     }
+    this.arms.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.onBeforeRender = nearDepth;
+      o.onAfterRender = fullDepth;
+    });
   }
 
   /** Sways with the stride's phase, as much as the walker is moving (0 to 1). */

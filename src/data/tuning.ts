@@ -253,7 +253,7 @@ export const TUNING = {
     figureTurn: 0.01,        // radians the screen's figures turn per pixel dragged
     iconPx: 128,             // side of an item picture
     figurePx: [310, 590],    // a figure's picture on the equipment screen
-    lamp: { color: 0xfff2dd, intensity: 60, angle: 0.42, penumbra: 0.5, decay: 1.2 }, // the helmet lamp (tune by eye); its reach is the helmet's lampRange
+    lamp: { color: 0xfff2dd, intensity: 10, angle: 0.42, penumbra: 0.5, decay: 0.2 }, // the helmet lamp (tuned by eye: a wall at 1 m is not washed white, the far end of its reach still lit); its reach is the helmet's lampRange
     surveyEvery: 0.25,       // s between visor display updates
   },
   // The astronaut's poses (equipment design, 6).
@@ -281,6 +281,7 @@ export const TUNING = {
     fpBob: 0.008,            // m they bob
     fpElbow: [0.3, -0.42, -0.28],   // m in camera space (right, up, back): the right elbow; the left mirrors it
     fpHand: [0.24, -0.24, -0.55],   // m: the right hand
+    fpDepth: 0.01,           // share of the depth range the first-person arms are drawn in, in front of everything, so they never pass into a wall
   },
   // The ship's cockpit: the view from the pilot's seat, its screens and the oxygen reserve.
   cockpit: {
