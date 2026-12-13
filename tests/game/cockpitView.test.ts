@@ -67,5 +67,7 @@ describe('screen cache', () => {
   it('keys tell a bar from none and text from text', () => {
     expect(linesKey([{ text: 'a' }])).not.toBe(linesKey([{ text: 'a', bar: 0 }]));
     expect(linesKey([{ text: 'a' }, { text: 'b' }])).not.toBe(linesKey([{ text: 'a b' }]));
+    expect(linesKey([{ text: 'a', pics: ['suit1', null] }])).not.toBe(linesKey([{ text: 'a', pics: ['suit2', null] }]));
+    expect(linesKey([{ text: 'a', pics: [null] }])).not.toBe(linesKey([{ text: 'a' }]));
   });
 });

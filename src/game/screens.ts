@@ -1,8 +1,9 @@
+import type { ItemId } from '../data/items';
 import { formatDistance } from './hud';
 import { formatMass } from './pickup';
 
-/** One line of a cockpit screen; `bar` (0 to 1) draws a bar under the text, `warn` shows it as a warning. */
-export interface ScreenLine { text: string; bar?: number; warn?: boolean }
+/** One line of a cockpit screen; `bar` (0 to 1) draws a bar under the text, `warn` shows it as a warning, `pics` a row of item pictures (null: an empty slot). */
+export interface ScreenLine { text: string; bar?: number; warn?: boolean; pics?: (ItemId | null)[] }
 
 /** Lines a screen shows under its title. */
 export const MAX_SCREEN_LINES = 9;
@@ -20,8 +21,8 @@ export interface ScreenState {
   power: { reserveKWh: number; maxKWh: number; solarKW: number };
   packs: { charge: number; where: string }[];
   laserCharge: number;
-  /** Tool slot names, null for an empty slot. */
-  slots: (string | null)[];
+  /** What is on each slot, in SLOT_IDS order: six worn, then the hands and the belt. */
+  worn: (ItemId | null)[];
   spares: { packs: number; charges: number };
   suit: { loadKg: number; limitKg: number };
   planet: { name: string; type: string; gravity: number };
@@ -110,11 +111,13 @@ export function powerScreen(s: ScreenState): ScreenLine[] {
 }
 
 export function equipScreen(s: ScreenState): ScreenLine[] {
-  const out: ScreenLine[] = [{ text: 'EQUIPMENT' }];
-  s.slots.slice(0, MAX_SCREEN_LINES - 2).forEach((n, i) => out.push({ text: `${i + 1} ${n ?? 'empty'}` }));
-  out.push({ text: `Spares: ${plural(s.spares.packs, 'pack')}, ${plural(s.spares.charges, 'charge')}` });
-  out.push({ text: Number.isFinite(s.suit.limitKg) ? `Load ${Math.round(finite(s.suit.loadKg))} / ${Math.round(s.suit.limitKg)} kg` : `Load ${Math.round(finite(s.suit.loadKg))} kg` });
-  return out;
+  return [
+    { text: 'EQUIPMENT' },
+    { text: 'Worn', pics: s.worn.slice(0, 6) },
+    { text: 'Hands and belt', pics: s.worn.slice(6, 12) },
+    { text: `Spares: ${plural(s.spares.packs, 'pack')}, ${plural(s.spares.charges, 'charge')}` },
+    { text: Number.isFinite(s.suit.limitKg) ? `Load ${Math.round(finite(s.suit.loadKg))} / ${Math.round(s.suit.limitKg)} kg` : `Load ${Math.round(finite(s.suit.loadKg))} kg` },
+  ];
 }
 
 export function planetScreen(s: ScreenState): ScreenLine[] {

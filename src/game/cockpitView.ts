@@ -82,7 +82,7 @@ export function blendPose(a: Pose, b: Pose, k: number): Pose {
 
 /** A screen's lines as one string: equal strings draw the same picture (bars to a thousandth). */
 export function linesKey(lines: readonly ScreenLine[]): string {
-  return lines.map((l) => `${l.text}\u0001${l.bar === undefined ? '' : l.bar.toFixed(3)}\u0001${l.warn ? 1 : 0}`).join('\u0002');
+  return lines.map((l) => `${l.text}\u0001${l.bar === undefined ? '' : l.bar.toFixed(3)}\u0001${l.warn ? 1 : 0}\u0001${l.pics ? l.pics.map((p) => p ?? '-').join(',') : ''}`).join('\u0002');
 }
 
 /** Remembers what each screen last showed, so a screen is redrawn only when its lines changed. */

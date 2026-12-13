@@ -16,7 +16,7 @@ const sample = (): ScreenState => ({
   power: { reserveKWh: 30, maxKWh: 60, solarKW: 1.5 },
   packs: [{ charge: 0.4, where: 'charging' }, { charge: 1, where: 'carried' }],
   laserCharge: 0.8,
-  slots: ['Laser', 'Charge', null, null],
+  worn: ['suit1', 'helmet1', 'breath1', 'jet1', 'backpack1', 'boots1', 'laser1', null, 'charge', 'pack', null, null],
   spares: { packs: 1, charges: 3 },
   suit: { loadKg: 41, limitKg: 667 },
   planet: { name: 'Kepler', type: 'Rocky', gravity: 9.8 },
@@ -132,7 +132,7 @@ describe('screens', () => {
     s.power.reserveKWh = 0;
     s.shipAir.share = 0;
     s.bodies = Array.from({ length: 20 }, () => ({ dist: 5, bearing: 1 }));
-    s.slots = Array.from({ length: 12 }, () => 'Laser');
+    s.worn = Array.from({ length: 12 }, () => 'laser1');
     s.hold.stacks = Array.from({ length: 30 }, (_, i) => ({ name: `Ore ${i}`, count: 2, kg: i + 1 }));
     for (const f of [holdScreen, lifeScreen, powerScreen, equipScreen, planetScreen]) {
       expect(f(s).length).toBeLessThanOrEqual(MAX_SCREEN_LINES + 1);
@@ -157,11 +157,12 @@ describe('screens', () => {
     expect(powerScreen(s).some((x) => x.warn && /empty/i.test(x.text))).toBe(true);
   });
 
-  it('equip: slots, spares, suit load', () => {
-    const t = texts(equipScreen(sample()));
-    expect(t[0]).toBe('EQUIPMENT');
-    expect(t).toContain('1 Laser');
-    expect(t).toContain('3 empty');
+  it('equip: the worn slots as pictures, spares, suit load', () => {
+    const l = equipScreen(sample());
+    expect(l[0].text).toBe('EQUIPMENT');
+    expect(l[1].pics).toEqual(['suit1', 'helmet1', 'breath1', 'jet1', 'backpack1', 'boots1']);
+    expect(l[2].pics).toEqual(['laser1', null, 'charge', 'pack', null, null]);
+    const t = texts(l);
     expect(t).toContain('Spares: 1 pack, 3 charges');
     expect(t).toContain('Load 41 / 667 kg');
   });

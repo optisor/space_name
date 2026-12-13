@@ -6,7 +6,7 @@ import { TUNING as T } from './data/tuning';
 import { GameSaves } from './game/saving';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_ICONS, Stage, makeIcons, type Icons } from './game/itemIcons';
+import { NO_ICONS, Stage, iconImages, makeIcons, type Icons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import type { PlanetData } from './planetgen/generate';
 import { DIFFICULTY_LABELS } from './planetgen/landing';
@@ -52,6 +52,7 @@ const store = new HttpBlobStore('/api/blobs');
 const digStore: Promise<DigStore | null> = openIdbKv(undefined, T.voxel.idbOpenTimeoutMs).then((kv) => (kv ? new DigStore(kv) : null));
 const saves = new GameSaves(digStore);
 const session = new GameSession(app, saves);
+void iconImages(icons).then((images) => session.setIcons(images));
 const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource());
 /** Bumped by every planet open, so a slow load that was overtaken drops its result. */
 let loadToken = 0;

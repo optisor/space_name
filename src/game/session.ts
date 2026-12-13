@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ITEMS, ITEM_IDS } from '../data/items';
+import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import type { Action } from '../data/keys';
 import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
@@ -17,7 +17,7 @@ import { Cockpit, clampLook, type ScreenId } from './cockpit';
 import { SCREEN_IDS } from './cockpitLayout';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
 import { Crew, aimedBody } from './crew';
-import { BELT, Equipment, HAND_SLOTS, move as moveItem, packIdsIn, startLocker, type MoveResult } from './equipment';
+import { Equipment, HAND_SLOTS, SLOT_IDS, move as moveItem, packIdsIn, startLocker, type MoveResult } from './equipment';
 import { resolveSpot, type EquipContext, type SpotRef, type StoreId } from './equipView';
 import type { EquipSource } from './equipmentScreen';
 import { Gait } from './figurePose';
@@ -222,6 +222,7 @@ export class GameSession {
   private focusK = 0;
   private sinceScreens = Infinity;
   private readonly screenCache = new ScreenCache<ScreenId>();
+  private icons: Readonly<Partial<Record<ItemId, CanvasImageSource>>> | null = null;
   private unbindPage: (() => void) | null = null;
   // Scratch reused every frame.
   private readonly move: MoveInput = { forward: 0, strafe: 0, run: false, jump: false, yaw: 0 };
@@ -365,6 +366,7 @@ export class GameSession {
     s.addObject(lander, 'lander');
     this.landerModel = lander;
     this.cockpit = new Cockpit((o, key) => s.addObject(o, key), (o) => s.removeObject(o));
+    this.cockpit.setIcons(this.icons);
     this.cockpit.place({ x: area.x + C.seat[0], y: area.y + C.seat[1], z: area.z + C.seat[2] }, CABIN_YAW);
     this.screenCache.clear();
     this.fade.cancel();
@@ -1353,6 +1355,13 @@ export class GameSession {
     this.onFade(v);
   }
 
+  /** The item pictures for the cockpit's Equip screen; redraws it. */
+  setIcons(images: Readonly<Partial<Record<ItemId, CanvasImageSource>>>): void {
+    this.icons = images;
+    this.cockpit?.setIcons(images);
+    this.screenCache.clear();
+  }
+
   /** Aboard, at most screenHz times a second: each screen whose lines changed is redrawn. */
   private drawScreens(dt: number): void {
     const c = this.cockpit;
@@ -1434,10 +1443,7 @@ export class GameSession {
       packs: g.packs.filter((k) => k.id !== loaded && (onMe.has(k.id) || inLocker.has(k.id)))
         .map((k) => ({ charge: k.charge, where: where[onMe.has(k.id) ? 'spare' : 'lander'] })),
       laserCharge: this.laserCharge(),
-      slots: BELT.map((b) => {
-        const it = kit.slots[b];
-        return it ? ITEMS[it.id].name : null;
-      }),
+      worn: SLOT_IDS.map((s) => kit.slots[s]?.id ?? null),
       spares: {
         packs: onMe.size - (loaded !== null ? 1 : 0),
         charges: HAND_SLOTS.reduce((n, h) => n + (kit.slots[h]?.id === 'charge' ? kit.slots[h]!.count ?? 0 : 0), 0),

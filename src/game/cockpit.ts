@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { CABIN_HALF_WIDTH, focusPose, pickScreen, screenRects, toCabin, type ScreenId, type ScreenRect } from './cockpitLayout';
+import type { ItemId } from '../data/items';
 import type { ScreenLine } from './screens';
 
 export { clampLook, type ScreenId } from './cockpitLayout';
@@ -20,6 +21,11 @@ interface Screen {
   canvas: HTMLCanvasElement | null;
   texture: THREE.CanvasTexture | null;
   material: THREE.MeshBasicMaterial;
+}
+
+/** Whether a picture can be drawn: an image still loading or broken would throw. */
+function imageReady(img: CanvasImageSource): boolean {
+  return !(typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement) || (img.complete && img.naturalWidth > 0);
 }
 
 /** A canvas when there is a page to make one (none in node tests). */
@@ -45,6 +51,7 @@ export class Cockpit {
   private at: Vec3 = { x: 0, y: 0, z: 0 };
   private yaw = 0;
   private shown = false;
+  private icons: Readonly<Partial<Record<ItemId, CanvasImageSource>>> | null = null;
 
   constructor(
     private readonly add: (o: THREE.Object3D, key: string) => void,
@@ -72,6 +79,11 @@ export class Cockpit {
     return { ...this.at };
   }
 
+  /** The item pictures the Equip screen draws (none until they are decoded). */
+  setIcons(images: Readonly<Partial<Record<ItemId, CanvasImageSource>>> | null): void {
+    this.icons = images;
+  }
+
   show(on: boolean): void {
     this.shown = on;
     this.root.visible = on;
@@ -86,8 +98,9 @@ export class Cockpit {
     const W = s.canvas.width, H = s.canvas.height, pad = Math.round(H * 0.06);
     ctx.fillStyle = INK.bg;
     ctx.fillRect(0, 0, W, H);
-    // Each line takes a row; a line with a bar takes a little more for the bar under it.
-    const units = lines.reduce((n, l) => n + (l.bar !== undefined ? 1.5 : 1), 0) || 1;
+    // Each line takes a row; a line with a bar takes a little more for the bar under it, one with pictures
+    // the label's row, the pictures (1.6 rows) and a gap (0.2).
+    const units = lines.reduce((n, l) => n + (l.pics ? 2.8 : l.bar !== undefined ? 1.5 : 1), 0) || 1;
     const row = Math.min(H * 0.12, (H - 2 * pad) / units);
     const px = Math.max(8, Math.floor(row * 0.78));
     const width = W - 2 * pad;
@@ -110,6 +123,21 @@ export class Cockpit {
         ctx.fillStyle = l.warn ? INK.warn : INK.text;
         ctx.fillRect(pad, y, Math.round(width * share), bh);
         y += row * 0.5;
+      }
+      if (l.pics) {
+        const size = Math.min(row * 1.6, width / l.pics.length - 6);
+        l.pics.forEach((id, k) => {
+          const x = pad + k * (size + 6);
+          ctx.fillStyle = INK.track;
+          ctx.fillRect(x, y, size, size);
+          const img = id ? this.icons?.[id] : null;
+          if (img && imageReady(img)) ctx.drawImage(img, x, y, size, size);
+          else {
+            ctx.strokeStyle = INK.rule;
+            ctx.strokeRect(x + 1, y + 1, size - 2, size - 2);
+          }
+        });
+        y += size + row * 0.2;
       }
     });
     s.texture.needsUpdate = true;
