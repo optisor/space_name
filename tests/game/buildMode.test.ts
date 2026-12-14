@@ -76,6 +76,19 @@ describe('build mode', () => {
     expect(colourOf(added[0])).toBe(T.base.ghostBad);
   });
 
+  it('works the placement out again at once when asked, as a click does before building', () => {
+    const { b } = mode();
+    b.start(0);
+    b.choose(5);
+    const base = new Base();
+    expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, env())!.why).toBeNull();
+    // The mule walks onto the spot within the recheck interval: the cached placement still says yes.
+    const mule = env({ bodies: [{ x: 20, y: 0, z: 0 }] });
+    expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, mule)!.why).toBeNull();
+    b.recheck();
+    expect(b.update(0, base, EYE, AT_GROUND, FLAT, mule)!.why).toBe('Blocked');
+  });
+
   it('hides the ghost with nothing aimed at, and on closing', () => {
     const { b, added } = mode();
     b.start(0);

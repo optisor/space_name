@@ -858,11 +858,11 @@ export class GameSession {
     this.lamp?.setRange(this.kit.stats().lampRange);
   }
 
-  /** Gives the scene the right hand's tool and its tier. */
+  /** Gives the scene the right hand's tool and its tier; none while build mode is open (the tools are away). */
   private applyHand(): void {
     this.firing = false;
     this.scene.setFiring(false);
-    this.scene.setTool(handTool(this.kit.slots.right));
+    this.scene.setTool(this.build?.open ? 'fly' : handTool(this.kit.slots.right));
     this.scene.setTier(this.tier);
   }
 
@@ -1054,7 +1054,7 @@ export class GameSession {
 
   /** E at an airlock (base design, 4): its doors shut, it cycles, the far door opens; not while you stand in a doorway. */
   private cycleLock(m: Module): void {
-    if (!this.base.doorClear(m, this.player)) {
+    if (!this.base.doorClear(m, this.player, this.mule)) {
       this.onMessage('Stand clear of the airlock doors', true);
       return;
     }
@@ -1071,11 +1071,9 @@ export class GameSession {
       this.onMessage('Build from outside the base', true);
       return;
     }
-    this.firing = false;
     this.swapLeft = 0;
-    this.scene.setFiring(false);
-    this.scene.setTool('fly');
     b.start(this.yaw);
+    this.applyHand();
   }
 
   /** B or Esc: build mode closes and the tool in hand comes back. */
@@ -1127,13 +1125,25 @@ export class GameSession {
     }
     const cam = this.scene.camera;
     b.update(dt, this.base, cam.position, cam.getWorldDirection(this.ray), this.solid,
-      { world: this.worldSolid, lander: this.lander.at, bodies: [this.player, this.mule], short: this.shortFor });
+      { world: this.worldSolid, lander: this.lander.at, bodies: this.standing(), short: this.shortFor });
+  }
+
+  /** Who no module may be built on: the player, the mule and the bodies lying on the ground (feet). */
+  private standing(): Vec3[] {
+    const out: Vec3[] = [this.player, this.mule];
+    for (const b of this.crew.bodies) if (!b.onMule) out.push({ x: b.x, y: b.y - CHEST, z: b.z });
+    return out;
   }
 
   /** A click in build mode: the ghost is built if it can be; the cost leaves the hold and the module unfolds. */
   private buildHere(): void {
-    const p = this.build?.placement, planet = this.planet;
-    if (!planet) return;
+    const b = this.build, planet = this.planet;
+    if (!b || !planet) return;
+    // The placement now, not the one cached up to a recheck ago: a mule may have walked in, or a click just built here.
+    b.recheck();
+    this.stepBuild(0);
+    if (!b.open) return;
+    const p = b.placement;
     if (!p) {
       this.onMessage(`Aim at the ground within ${T.base.reach} m`, true);
       return;
@@ -1149,6 +1159,7 @@ export class GameSession {
     }
     this.base.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, paid: r.paid });
     this.baseView?.sync(this.base, true);
+    b.recheck();
     this.onMessage(`${MODULES[p.kind].name} built`);
     this.saveNow();
   }

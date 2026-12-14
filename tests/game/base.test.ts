@@ -178,6 +178,9 @@ describe('placing', () => {
   it('refuses ground that pokes into the module', () => {
     const spike: Solidity = (x, y, z) => (Math.abs(x - 21) < 0.3 && Math.abs(z - 1) < 0.3 && y < 3 ? 1 : -y);
     expect(plan(new Base(), 'habitat', { x: 20, y: 0, z: 0 }, 0, env({ world: spike })).why).toBe('Blocked');
+    // A smooth bump 0.3 m over the floor (at 0.2), between the legs and between the 1 m probes.
+    const bump: Solidity = (x, y, z) => 0.5 * Math.max(0, 1 - (Math.hypot(x - 21.5, z - 0.5) / 0.9) ** 2) - y;
+    expect(plan(new Base(), 'habitat', { x: 20, y: 0, z: 0 }, 0, env({ world: bump })).why).toBe('Blocked');
   });
 
   it('calls a hillside too steep even where the uphill ground starts in rock', () => {

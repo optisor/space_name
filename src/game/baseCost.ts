@@ -111,7 +111,7 @@ export type RefundResult = { ok: true; kg: number } | { ok: false; why: string }
 /** Puts everything paid back into the hold, merging with its stacks; refused, moving nothing, when it would not fit. */
 export function refund(hold: Cargo, paid: Cargo): RefundResult {
   const kg = paid.kg();
-  if (kg > hold.free()) return { ok: false, why: `Hold too full for the refund (${formatMass(kg)})` };
+  if (!hold.fits(kg)) return { ok: false, why: `Hold too full for the refund (${formatMass(kg)})` };
   for (const s of paid.stacks) {
     const t = hold.stacks.find((x) => sameItem(x.item, s.item));
     if (t) {

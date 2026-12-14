@@ -138,6 +138,17 @@ describe('refunds', () => {
     expect(h.kg()).toBe(900);
     expect(paid.kg()).toBe(200);
   });
+
+  it('takes a refund that fills the hold to the brim despite float drift, and the hold still loads', () => {
+    const h = new Cargo(1);
+    h.add(ore('iron'), 0.2);
+    h.add(ore('iron'), 0.6);
+    const paid = new Cargo(Infinity);
+    paid.add(ore('copper'), 0.2); // 1 − (0.2 + 0.6) < 0.2 in floats
+    expect(paid.kg()).toBeGreaterThan(h.free());
+    expect(refund(h, paid).ok).toBe(true);
+    expect(() => Cargo.fromJSON(h.toJSON())).not.toThrow();
+  });
 });
 
 describe("the extractor's feed", () => {

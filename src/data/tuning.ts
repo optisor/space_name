@@ -305,6 +305,8 @@ export const TUNING = {
     legMax: 1.6,             // m, longest leg
     groundDepth: 6,          // m below the probe's top that ground under a leg is looked for
     probe: 1,                // m between the probes that check a module's room is clear of ground
+    probeFloor: 0.05,        // m over the floor the lowest layer of those probes runs
+    probeFine: 0.5,          // m between the probes of that lowest layer
     landerClear: 5,          // m round the lander's pad point kept free of modules
     unfold: 1,               // s a new module takes to unfold
     cycle: 2,                // s an airlock takes to cycle

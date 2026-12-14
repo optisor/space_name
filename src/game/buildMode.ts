@@ -66,6 +66,11 @@ export class BuildMode {
     return true;
   }
 
+  /** Makes the next update work the placement out again whatever changed: before a click builds, and after. */
+  recheck(): void {
+    this.since = Infinity;
+  }
+
   /** The wheel: one step either way. */
   turn(step: number): void {
     if (step) this.yaw = snapYaw(this.yaw + Math.sign(step) * STEP);

@@ -11,6 +11,8 @@ import type { BaseScreenState } from './screens';
 const B = T.base;
 /** Leg lengths come from probed ground: this much past a limit still counts as within it. */
 const LEG_TOL = 0.01;
+/** M, the longest leg a saved module may have: a sanity bound, not the tuning's legMax, which may change after a save. */
+const LEG_SANE = 10;
 const EPS = 1e-9;
 /** Game seconds of breath in 1 kg of oxygen: a real day's 0.84 kg at the suit's time rate (about 2,143). */
 export const BREATH_SECONDS_PER_KG = 86400 / B.breathKgPerDay / B.timeScale;
@@ -253,13 +255,25 @@ export class Base {
     return best;
   }
 
-  /** Whether feet stand clear of both of an airlock's doorways, so its doors can shut. */
-  doorClear(m: Module, feet: Vec3): boolean {
+  /**
+   * Whether feet stand clear of both of an airlock's doorways, so its doors can shut; and the mule's footprint, when
+   * given (centre on the ground, its length along its heading).
+   */
+  doorClear(m: Module, feet: Vec3, mule?: { x: number; y: number; z: number; heading: number }): boolean {
     const r = T.onFoot.radius, hz = MODULES.airlock.half.z, [lx, lz] = toLocal(m, feet.x, feet.z);
-    if (Math.abs(lx) > B.door.width / 2 + r) return true;
-    if (feet.y > m.y + B.door.height || feet.y + T.onFoot.height < m.y) return true;
-    const a = Math.abs(lz);
-    return a < hz - B.wall - r || a > hz + r;
+    const clearOf = (): boolean => {
+      if (Math.abs(lx) > B.door.width / 2 + r) return true;
+      if (feet.y > m.y + B.door.height || feet.y + T.onFoot.height < m.y) return true;
+      const a = Math.abs(lz);
+      return a < hz - B.wall - r || a > hz + r;
+    };
+    if (!clearOf()) return false;
+    if (!mule || mule.y > m.y + B.door.height || mule.y + T.gear.muleBody[1] < m.y) return true;
+    const body: Rect = { x: mule.x, z: mule.z, yaw: mule.heading, hx: T.gear.muleWidth / 2, hz: T.gear.muleLength / 2 };
+    return [-1, 1].every((end) => {
+      const [ox, oz] = turn(0, end * (hz - B.wall / 2), m.yaw);
+      return !overlap(body, { x: m.x + ox, z: m.z + oz, yaw: m.yaw, hx: B.door.width / 2, hz: B.wall / 2 }, 0);
+    });
   }
 
   toJSON(): BaseJSON {
@@ -282,8 +296,9 @@ export class Base {
       const o = j as Partial<BaseJSON> | null;
       const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
       if (!o || typeof o !== 'object' || o.v !== 1 || !Array.isArray(o.modules) || !Number.isInteger(o.nextId) || (o.nextId as number) < 1) throw bad();
-      if (!fin(o.water) || o.water < 0 || o.water > B.waterMaxKg) throw bad();
-      if (!fin(o.oxygen) || o.oxygen < 0 || o.oxygen > B.oxygenMaxKg) throw bad();
+      // The stores are held to today's tuning (lowered since the save, they are cut down, not refused).
+      if (!fin(o.water) || o.water < 0) throw bad();
+      if (!fin(o.oxygen) || o.oxygen < 0) throw bad();
       if (!fin(o.hopper) || o.hopper < 0) throw bad();
       const b = new Base();
       for (const m of o.modules as Partial<ModuleJSON>[]) {
@@ -291,14 +306,14 @@ export class Base {
         const id = m.id as number;
         if (id < 1 || id >= (o.nextId as number) || b.get(id)) throw bad();
         if (![m.x, m.y, m.z, m.yaw].every(fin)) throw bad();
-        if (!Array.isArray(m.legs) || m.legs.length !== 4 || !m.legs.every((l) => fin(l) && l >= 0 && l <= B.legMax + LEG_TOL)) throw bad();
+        if (!Array.isArray(m.legs) || m.legs.length !== 4 || !m.legs.every((l) => fin(l) && l >= 0 && l <= LEG_SANE)) throw bad();
         if (m.kind === 'airlock' ? m.lock !== 'in' && m.lock !== 'out' : m.lock !== undefined) throw bad();
         b.modules.push({ id, kind: m.kind, x: m.x as number, y: m.y as number, z: m.z as number, yaw: m.yaw as number, legs: [...m.legs], paid: Cargo.fromJSON(m.paid) });
         if (m.kind === 'airlock') b.locks.set(id, { state: m.lock as 'in' | 'out', t: 0 });
       }
       b.nextId = o.nextId as number;
-      b.water = o.water;
-      b.oxygen = o.oxygen;
+      b.water = Math.min(o.water, B.waterMaxKg);
+      b.oxygen = Math.min(o.oxygen, B.oxygenMaxKg);
       b.hopper = o.hopper;
       b.revision++;
       return b;
@@ -584,17 +599,23 @@ export interface Placement {
   why: string | null;
 }
 
-/** Whether ground is in the space a module would take up (probed every `probe` m). */
+/**
+ * Whether ground is in the space a module would take up: probed every `probe` m, and every `probeFine` m just over
+ * its floor, where a low bump between the legs would poke through.
+ */
 function hullBlocked(kind: ModuleKind, x: number, y: number, z: number, yaw: number, world: Solidity): boolean {
-  const d = MODULES[kind], step = B.probe, c = Math.cos(yaw), s = Math.sin(yaw);
-  for (let lx = -d.half.x + step / 2; lx < d.half.x; lx += step) {
-    for (let lz = -d.half.z + step / 2; lz < d.half.z; lz += step) {
-      for (let h = step / 2; h < d.height; h += step) {
+  const d = MODULES[kind], c = Math.cos(yaw), s = Math.sin(yaw);
+  const layer = (h: number, step: number): boolean => {
+    for (let lx = -d.half.x + step / 2; lx < d.half.x; lx += step) {
+      for (let lz = -d.half.z + step / 2; lz < d.half.z; lz += step) {
         if (!hullIn(kind, lx, h, lz)) continue;
         if (!(world(x + lx * c + lz * s, y + h, z - lx * s + lz * c) <= 0)) return true;
       }
     }
-  }
+    return false;
+  };
+  if (layer(B.probeFloor, B.probeFine)) return true;
+  for (let h = B.probe / 2; h < d.height; h += B.probe) if (layer(h, B.probe)) return true;
   return false;
 }
 

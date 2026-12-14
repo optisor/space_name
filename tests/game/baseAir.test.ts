@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ModuleKind } from '../../src/data/modules';
+import { TUNING as T } from '../../src/data/tuning';
 import { BREATH_SECONDS_PER_KG, Base, NO_AIR, snapTo, sunHeight, type Module, type NewModule } from '../../src/game/base';
 import { Cargo } from '../../src/game/cargo';
 import { Oxygen } from '../../src/game/oxygen';
@@ -188,6 +189,12 @@ describe('air', () => {
     expect(base.doorClear(a, { x: 20, y: 0.2, z: 10 })).toBe(false);
     expect(base.doorClear(a, { x: 20, y: 0.2, z: 7.6 })).toBe(false);
     expect(base.doorClear(a, { x: 20, y: 0.2, z: 11 })).toBe(true);
+    // The mule too: nosed into the outer doorway it blocks the doors; just outside, or alongside, it does not.
+    const you = { x: 20, y: 0.2, z: 8.8 };
+    expect(base.doorClear(a, you, { x: 20, y: 0.2, z: 10.8, heading: 0 })).toBe(false);
+    expect(base.doorClear(a, you, { x: 20.9, y: 0.2, z: 10.6, heading: Math.PI / 2 })).toBe(false);
+    expect(base.doorClear(a, you, { x: 20, y: 0.2, z: 11.2, heading: 0 })).toBe(true);
+    expect(base.doorClear(a, you, { x: 22, y: 0.2, z: 10, heading: 0 })).toBe(true);
   });
 });
 
@@ -207,16 +214,30 @@ describe('the base as JSON', () => {
     expect(back.add(mod('solar', 60, 60)).id).toBe(4);
   });
 
+  it('loads a save made under looser tuning: stores cut to their maxima, long legs kept', () => {
+    const good = outpost().base.toJSON();
+    const legs = [0.2, 0.2, 0.2, T.base.legMax + 1];
+    const back = Base.fromJSON(JSON.parse(JSON.stringify({
+      ...good, water: T.base.waterMaxKg + 500, oxygen: T.base.oxygenMaxKg + 5, modules: [{ ...good.modules[0], legs }, ...good.modules.slice(1)],
+    })));
+    expect(back.water).toBe(T.base.waterMaxKg);
+    expect(back.oxygen).toBe(T.base.oxygenMaxKg);
+    expect(back.modules[0].legs).toEqual(legs);
+  });
+
   it('rejects anything wrong', () => {
     const good = outpost().base.toJSON();
     const bad = (o: unknown) => () => Base.fromJSON(JSON.parse(JSON.stringify(o)));
     expect(bad({ ...good, v: 2 })).toThrow('Base is corrupt');
-    expect(bad({ ...good, water: 2001 })).toThrow('Base is corrupt');
+    expect(bad({ ...good, water: NaN })).toThrow('Base is corrupt');
+    expect(bad({ ...good, water: -1 })).toThrow('Base is corrupt');
     expect(bad({ ...good, oxygen: -1 })).toThrow('Base is corrupt');
     expect(bad({ ...good, modules: [{ ...good.modules[0], kind: 'greenhouse' }] })).toThrow('Base is corrupt');
     expect(bad({ ...good, modules: [good.modules[0], good.modules[0]] })).toThrow('Base is corrupt');
     expect(bad({ ...good, modules: [{ ...good.modules[2], lock: undefined }] })).toThrow('Base is corrupt');
     expect(bad({ ...good, modules: [{ ...good.modules[0], legs: [0.2, 0.2, 0.2] }] })).toThrow('Base is corrupt');
+    expect(bad({ ...good, modules: [{ ...good.modules[0], legs: [0.2, 0.2, 0.2, 11] }] })).toThrow('Base is corrupt');
+    expect(bad({ ...good, modules: [{ ...good.modules[0], legs: [0.2, 0.2, 0.2, -0.1] }] })).toThrow('Base is corrupt');
     expect(bad({ ...good, nextId: 2 })).toThrow('Base is corrupt');
     expect(bad({ ...good, modules: [{ ...good.modules[0], paid: { v: 9 } }] })).toThrow('Base is corrupt');
   });

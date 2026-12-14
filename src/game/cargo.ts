@@ -43,8 +43,13 @@ export class Cargo implements PlaceSource {
     return this.stacks.length === 0;
   }
 
-  canAdd(_item: ItemKind, kg: number): boolean {
+  /** Whether `kg` more fits under the limit (with the tolerance a saved hold is checked with). */
+  fits(kg: number): boolean {
     return this.kg() + kg <= this.limitKg + EPS;
+  }
+
+  canAdd(_item: ItemKind, kg: number): boolean {
+    return this.fits(kg);
   }
 
   /** Adds one item of mass `kg`, merging with a stack of the same item; false when it would pass the limit. */
