@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
+import { BuilderUnit, available, builderSpot, canMake } from '../../src/game/builderUnit';
+import { Cargo } from '../../src/game/cargo';
+import { itemKg, type ItemKind } from '../../src/game/mass';
+import { BRICK, GLASS, GRANITE, REGOLITH, SAND, SHALE } from '../../src/geology/materials';
+
+const block = (material: number): ItemKind => ({ kind: 'block', material });
+function cargo(...pairs: [number, number][]): Cargo {
+  const c = new Cargo(Infinity);
+  for (const [m, n] of pairs) for (let i = 0; i < n; i++) c.add(block(m), itemKg(block(m)));
+  return c;
+}
+
+describe('the builder queue', () => {
+  it('counts what the sources hold and how many it could make', () => {
+    const a = cargo([REGOLITH, 3], [GRANITE, 2]), b = cargo([SAND, 2]);
+    expect(available('brick', [a, b])).toBe(5);
+    expect(canMake('brick', [a, b])).toBe(2);
+    expect(canMake('cutStone', [a, b])).toBe(0);
+    expect(canMake('cutStone', [cargo([SHALE, 4])])).toBe(4);
+  });
+
+  it('takes inputs when a job starts, from the sources in order, and makes a brick in 8 s', () => {
+    const bag = cargo([REGOLITH, 1]), mule = cargo([SAND, 5]), hold = cargo([REGOLITH, 9]);
+    const u = new BuilderUnit(0, 0, 0, 0);
+    expect(u.enqueue('brick', 2)).toBe(2);
+    expect(bag.count(REGOLITH)).toBe(1); // queued, nothing taken yet
+    expect(u.step(0, [bag, mule, hold])).toEqual([]);
+    expect([bag.count(REGOLITH), mule.count(SAND), hold.count(REGOLITH)]).toEqual([0, 4, 9]);
+    expect(u.job).toEqual({ recipe: 'brick', left: 8 });
+    expect(u.queue).toEqual(['brick']);
+    expect(u.step(8, [bag, mule, hold])).toEqual(['brick']);
+    expect(u.tray.brick).toBe(1);
+    // The next job started at once, from the mule.
+    expect(mule.count(SAND)).toBe(2);
+    expect(u.step(10, [bag, mule, hold])).toEqual(['brick']);
+    expect(u.job).toBeNull();
+    expect(u.tray.brick).toBe(2);
+  });
+
+  it('carries leftover time into the next job', () => {
+    const u = new BuilderUnit(0, 0, 0, 0);
+    u.enqueue('cutStone', 3);
+    expect(u.step(12, [cargo([SHALE, 3])])).toEqual(['cutStone', 'cutStone']);
+    expect(u.job?.left).toBeCloseTo(3, 9);
+  });
+
+  it('keeps a job without inputs waiting, and lets a job with inputs go first', () => {
+    const src = cargo([SHALE, 1]);
+    const u = new BuilderUnit(0, 0, 0, 0);
+    u.enqueue('glass', 1);
+    u.enqueue('cutStone', 1);
+    u.step(1, [src]);
+    expect(u.job?.recipe).toBe('cutStone');
+    expect(u.queue).toEqual(['glass']);
+    u.step(10, [src]);
+    expect(u.job).toBeNull();
+    expect(u.queue).toEqual(['glass']);
+    src.add(block(SAND), itemKg(block(SAND)));
+    src.add(block(REGOLITH), itemKg(block(REGOLITH)));
+    u.step(0, [src]);
+    expect(u.job?.recipe).toBe('glass'); // mixed inputs
+    expect(src.empty()).toBe(true);
+  });
+
+  it('never takes part of a recipe', () => {
+    const src = cargo([SAND, 1]);
+    const u = new BuilderUnit(0, 0, 0, 0);
+    u.enqueue('brick', 1);
+    u.step(5, [src]);
+    expect(src.count(SAND)).toBe(1);
+    expect(u.job).toBeNull();
+  });
+
+  it('holds at most queueMax jobs and clears the waiting ones', () => {
+    const u = new BuilderUnit(0, 0, 0, 0);
+    expect(u.enqueue('brick', 1000)).toBe(T.base.builder.queueMax);
+    expect(u.enqueue('brick', 1)).toBe(0);
+    expect(u.clear()).toBe(T.base.builder.queueMax);
+    expect(u.queue).toEqual([]);
+  });
+
+  it('moves the tray out as far as the containers take it', () => {
+    const u = new BuilderUnit(0, 0, 0, 0);
+    u.tray.brick = 3;
+    u.tray.glass = 1;
+    const got: number[] = [];
+    let room = 3;
+    const n = u.takeAll((item, kg) => {
+      if (room <= 0 || item.kind !== 'block') return false;
+      expect(kg).toBe(itemKg(item));
+      room--;
+      got.push(item.material);
+      return true;
+    });
+    expect(n).toBe(3);
+    expect(got).toEqual([BRICK, BRICK, BRICK]);
+    expect(got).not.toContain(GLASS);
+    expect(u.tray).toEqual({ brick: 0, glass: 1, cutStone: 0 });
+    expect(u.trayCount()).toBe(1);
+  });
+});
+
+describe('the builder unit as JSON', () => {
+  it('keeps its place, queue, job and tray', () => {
+    const u = new BuilderUnit(10, 2, -4, Math.PI);
+    u.enqueue('glass', 2);
+    u.job = { recipe: 'brick', left: 3.5 };
+    u.tray.cutStone = 7;
+    const back = BuilderUnit.fromJSON(JSON.parse(JSON.stringify(u.toJSON())));
+    expect(back.toJSON()).toEqual(u.toJSON());
+  });
+
+  it('holds a job to its recipe time and rejects anything wrong', () => {
+    const good = new BuilderUnit(1, 2, 3, 0).toJSON();
+    expect(BuilderUnit.fromJSON({ ...good, job: { recipe: 'brick', left: 99 } }).job?.left).toBe(8);
+    const bad = (o: unknown) => () => BuilderUnit.fromJSON(o);
+    expect(bad({ ...good, v: 2 })).toThrow('Builder unit is corrupt');
+    expect(bad({ ...good, x: NaN })).toThrow('Builder unit is corrupt');
+    expect(bad({ ...good, queue: ['steel'] })).toThrow('Builder unit is corrupt');
+    expect(bad({ ...good, job: { recipe: 'brick', left: -1 } })).toThrow('Builder unit is corrupt');
+    expect(bad({ ...good, tray: { brick: 1.5, glass: 0, cutStone: 0 } })).toThrow('Builder unit is corrupt');
+    expect(bad(null)).toThrow('Builder unit is corrupt');
+  });
+});
+
+describe('where the builder is unloaded', () => {
+  const lander = { x: 100, y: 10, z: 100 };
+
+  it('stands 6 m out on the door side on flat ground, its front to the lander', () => {
+    const s = builderSpot(() => 10, lander)!;
+    expect([s.x, s.y, s.z]).toEqual([100, 10, 106]);
+    expect(s.yaw).toBeCloseTo(Math.PI, 9);
+  });
+
+  it('moves to the nearest flatter cell, on the highest ground under it', () => {
+    // 45° for x < 101.5, flat beyond.
+    const s = builderSpot((x) => (x < 101.5 ? 10 + (101.5 - x) : 10), lander)!;
+    expect(s.x).toBeGreaterThanOrEqual(102);
+    expect(Math.hypot(s.x - 100, s.z - 106)).toBeLessThanOrEqual(T.base.builder.search + 1e-9);
+    expect(s.y).toBe(10.5);
+  });
+
+  it('takes the least steep cell when none is under 20°, and none where no ground is known', () => {
+    expect(builderSpot((x) => x * 2, lander)).not.toBeNull();
+    expect(builderSpot(() => NaN, lander)).toBeNull();
+  });
+});
