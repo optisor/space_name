@@ -6,11 +6,14 @@ export class Fake implements RoomWorld {
   readonly put = new Map<number, number>();
   ground = BASALT;
   unknownBeyond = Infinity;
+  /** Cells a hatch holds (HATCH_CELL), when the world is the base's. */
+  hatch: (x: number, y: number, z: number) => boolean = () => false;
   set(x: number, y: number, z: number, code: number): void {
     this.put.set(cellKey(x, y, z), code);
   }
   cell = (x: number, y: number, z: number): number => {
     if (Math.abs(x) > this.unknownBeyond) return UNKNOWN;
+    if (this.hatch(x, y, z)) return HATCH_CELL;
     const p = this.put.get(cellKey(x, y, z));
     if (p !== undefined) return p;
     return y < 0 ? this.ground : EMPTY;

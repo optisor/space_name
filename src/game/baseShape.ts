@@ -4,9 +4,26 @@ import type { Solidity } from './player';
 
 const B = T.base, W = B.wall, D = B.door, SO = B.solar;
 
+/** Everything with a collision shape: the modules, a hatch and the builder unit. */
+export type ShapeKind = ModuleKind | 'hatch' | 'builder';
+
+/** A shape's footprint half extents and height. */
+export function extent(kind: ShapeKind): { hx: number; hz: number; height: number } {
+  if (kind === 'hatch') {
+    const [w, h, d] = B.hatch.size;
+    return { hx: w / 2, hz: d / 2, height: h };
+  }
+  if (kind === 'builder') {
+    const [w, h, d] = B.builder.size;
+    return { hx: w / 2, hz: d / 2, height: h };
+  }
+  const m = MODULES[kind];
+  return { hx: m.half.x, hz: m.half.z, height: m.height };
+}
+
 /** A module as its collision shape sees it: where it stands and which of its doors are open. */
 export interface ShapeModule {
-  kind: ModuleKind;
+  kind: ShapeKind;
   /** The middle of its walking floor, m. */
   x: number; y: number; z: number;
   yaw: number;
@@ -41,9 +58,9 @@ function tubeSolid(kind: 'corridor' | 'airlock', open: readonly boolean[], lx: n
 }
 
 /** Whether a point in a module's frame (h above its floor) is wall, floor, roof or machine. */
-export function solidIn(kind: ModuleKind, open: readonly boolean[], lx: number, h: number, lz: number): boolean {
-  const d = MODULES[kind];
-  if (Math.abs(lx) > d.half.x || Math.abs(lz) > d.half.z || h > d.height) return false;
+export function solidIn(kind: ShapeKind, open: readonly boolean[], lx: number, h: number, lz: number): boolean {
+  const e = extent(kind);
+  if (Math.abs(lx) > e.hx || Math.abs(lz) > e.hz || h > e.height) return false;
   switch (kind) {
     case 'habitat': return h >= -B.slab && habitatSolid(open, lx, h, lz);
     case 'airlock':
@@ -55,7 +72,8 @@ export function solidIn(kind: ModuleKind, open: readonly boolean[], lx: number, 
 }
 
 /** Whether a point in a module's frame is in a pressurised room (its doorways count). */
-export function roomIn(kind: ModuleKind, lx: number, h: number, lz: number): boolean {
+export function roomIn(kind: ShapeKind, lx: number, h: number, lz: number): boolean {
+  if (kind === 'hatch' || kind === 'builder') return false;
   const d = MODULES[kind];
   if (!d.pressurised || h < 0 || Math.abs(lx) > d.half.x || Math.abs(lz) > d.half.z) return false;
   if (kind === 'habitat') {
@@ -95,13 +113,13 @@ export class BaseShape {
 
   constructor(mods: readonly ShapeModule[]) {
     this.mods = mods.map((m) => {
-      const d = MODULES[m.kind], r = Math.hypot(d.half.x, d.half.z);
+      const e = extent(m.kind), r = Math.hypot(e.hx, e.hz);
       this.lo.x = Math.min(this.lo.x, m.x - r);
       this.hi.x = Math.max(this.hi.x, m.x + r);
       this.lo.z = Math.min(this.lo.z, m.z - r);
       this.hi.z = Math.max(this.hi.z, m.z + r);
       this.lo.y = Math.min(this.lo.y, m.y - B.slab);
-      this.hi.y = Math.max(this.hi.y, m.y + d.height);
+      this.hi.y = Math.max(this.hi.y, m.y + e.height);
       return { m, c: Math.cos(m.yaw), s: Math.sin(m.yaw), r2: r * r };
     });
   }

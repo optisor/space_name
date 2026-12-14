@@ -1,0 +1,241 @@
+import { describe, expect, it } from 'vitest';
+import { STARTER_KIT } from '../../src/data/modules';
+import { TUNING as T } from '../../src/data/tuning';
+import { Base, faceCentre, front, sideKey, type Hatch } from '../../src/game/base';
+import { BuilderUnit } from '../../src/game/builderUnit';
+import { Cargo } from '../../src/game/cargo';
+import { EMPTY } from '../../src/game/rooms';
+import { BRICK, GRANITE } from '../../src/geology/materials';
+import { Fake, room } from './roomWorld';
+
+const R = T.base.room;
+
+/** The shared 3 × 3 × 2 brick room, with a hatch in its z = −1 wall at x = 1 facing in (+z) and the base's own hatch cells. */
+function built(): { base: Base; w: Fake; h: Hatch } {
+  const base = new Base(), w = room();
+  w.hatch = (x, y, z) => base.hatchAt(x, y, z);
+  const h = base.addHatch({ x: 1, y: 0, z: -1, dir: 0, fromKit: true });
+  return { base, w, h };
+}
+
+describe('hatches', () => {
+  it('fill two stacked cells and face one of four grid directions', () => {
+    const { base, h } = built();
+    expect([base.hatchAt(1, 0, -1), base.hatchAt(1, 1, -1), base.hatchAt(1, 2, -1), base.hatchAt(1, 0, 0)]).toEqual([true, true, false, false]);
+    expect(front(h, 0)).toEqual({ x: 1, y: 0, z: 0 });
+    expect(front(h, 1)).toEqual({ x: 1, y: 0, z: -2 });
+    expect(faceCentre(h, 0)).toEqual({ x: 1.5, y: 1, z: 0 });
+    expect(faceCentre({ ...h, dir: 1 }, 1)).toEqual({ x: 1, y: 1, z: -0.5 });
+    expect(base.removeHatch(h.id)?.id).toBe(h.id);
+    expect(base.hatchAt(1, 0, -1)).toBe(false);
+  });
+
+  it('are kept whole and so is the builder; the hatch and builder are solid', () => {
+    const { base } = built();
+    expect(base.protects({ x: 1, y: 1, z: -1 })).toBe(true);
+    expect(base.protects({ x: 0, y: 0, z: -1 })).toBe(false);
+    base.setBuilder(new BuilderUnit(20.5, 0, 20.5, 0));
+    expect(base.protects({ x: 20, y: -1, z: 20 })).toBe(true);
+    expect(base.protects({ x: 30, y: 0, z: 30 })).toBe(false);
+    const s = base.shape();
+    expect(s.solid(1.5, 1.5, -0.5)).toBe(true);
+    expect(s.solid(1.5, 2.5, -0.5)).toBe(false);
+    expect(s.solid(20.5, 1, 20.5)).toBe(true);
+    expect(s.solid(20.5, 1.7, 20.5)).toBe(false);
+  });
+});
+
+describe('rooms in the base', () => {
+  it('finds the closed room inside and fills it from the oxygen store at 4 m³ a second', () => {
+    const { base, w, h } = built();
+    expect(base.recheck(w)).toBe(0);
+    expect(base.rooms).toHaveLength(1);
+    expect(base.rooms[0]).toMatchObject({ key: sideKey(h.id, 0), volume: 18, fill: 0 });
+    expect(base.leaks).toEqual([]);
+    expect(base.status(h)).toEqual({ kind: 'empty', share: 0 });
+    base.oxygen = 100;
+    base.step(1, 0, () => 0);
+    expect(base.rooms[0].fill).toBeCloseTo(4, 9);
+    expect(base.status(h)).toEqual({ kind: 'filling', share: 4 / 18 });
+    base.step(4, 0, () => 0);
+    expect(base.status(h)).toEqual({ kind: 'sealed' });
+    expect(base.oxygen).toBeCloseTo(100 - 18 * R.o2PerM3, 9);
+  });
+
+  it('cannot fill with an empty store', () => {
+    const { base, w } = built();
+    base.recheck(w);
+    base.step(10, 0, () => 0);
+    expect(base.rooms[0].fill).toBe(0);
+  });
+
+  it('lets you breathe in a full room, and refill near the inside face', () => {
+    const { base, w } = built();
+    base.recheck(w);
+    expect(base.roomAir({ x: 1.5, y: 1, z: 0.5 })).toMatchObject({ breathable: false, refill: false });
+    base.rooms[0].fill = 18;
+    expect(base.roomAir({ x: 1.5, y: 1, z: 0.5 })).toMatchObject({ breathable: true, refill: true });
+    expect(base.roomAir({ x: 1.5, y: 1, z: 2.9 })).toMatchObject({ breathable: true, refill: false });
+    expect(base.roomAir({ x: 1.5, y: 1, z: -3 }).room).toBeNull();
+  });
+
+  it('is base air in a full room whatever the store holds, and the suit is not drained', () => {
+    const { base, w } = built();
+    base.recheck(w);
+    base.rooms[0].fill = 18;
+    base.oxygen = 0;
+    expect(base.roomAir({ x: 1.5, y: 1, z: 2.9 })).toMatchObject({ breathable: true });
+    expect(base.breathe(10, true)).toBe(true);
+    expect(base.oxygen).toBe(0);
+    expect(base.breathe(10)).toBe(false);
+    base.oxygen = 1;
+    expect(base.breathe(10, true)).toBe(true);
+    expect(base.oxygen).toBeLessThan(1);
+  });
+
+  it('depressurises when a wall block is dug, and shows where it leaks', () => {
+    const { base, w, h } = built();
+    base.recheck(w);
+    base.rooms[0].fill = 18;
+    expect(base.bordersRoom({ x: 3, y: 1, z: 1 })).toBe(base.rooms[0]);
+    expect(base.bordersRoom({ x: 5, y: 1, z: 1 })).toBeNull();
+    w.set(3, 1, 1, EMPTY);
+    expect(base.recheck(w)).toBe(1);
+    expect(base.rooms).toEqual([]);
+    expect(base.leakOf(h)).toEqual({ x: 4, y: 1, z: 1 });
+    expect(base.status(h)).toEqual({ kind: 'leaks', cell: { x: 4, y: 1, z: 1 } });
+  });
+
+  it('finds the leak of a fill that escaped only when asked, and keeps it until the next recheck', () => {
+    const { base, w, h } = built();
+    w.set(3, 1, 1, EMPTY);
+    w.set(3, 0, 1, EMPTY);
+    w.set(3, 1, 0, EMPTY);
+    base.recheck(w);
+    expect(base.rooms).toEqual([]);
+    expect(base.leaks).toEqual([]);
+    const first = base.leakOf(h);
+    expect(first).not.toBeNull();
+    expect(base.leakOf(h)).toBe(first);
+    expect(base.status(h)).toEqual({ kind: 'leaks', cell: first });
+    base.recheck(w);
+    expect(base.leakOf(h)).not.toBe(first);
+  });
+
+  it('keeps the fill of a room that stays closed, held to its new volume', () => {
+    const { base, w } = built();
+    base.recheck(w);
+    base.rooms[0].fill = 18;
+    w.set(2, 1, 2, BRICK);
+    expect(base.recheck(w)).toBe(0);
+    expect(base.rooms[0]).toMatchObject({ volume: 17, fill: 17 });
+  });
+
+  it('makes one room of two hatches into it', () => {
+    const { base, w, h } = built();
+    const h2 = base.addHatch({ x: 3, y: 0, z: 1, dir: 1, fromKit: true });
+    base.recheck(w);
+    expect(base.rooms).toHaveLength(1);
+    expect(base.rooms[0].sides).toEqual([{ id: h.id, side: 0 }, { id: h2.id, side: 1 }]);
+    expect(base.leaks).toEqual([]);
+  });
+
+  it('keeps its rooms while the ground is not loaded', () => {
+    const { base, w } = built();
+    base.recheck(w);
+    base.rooms[0].fill = 9;
+    w.unknownBeyond = -1;
+    expect(base.recheck(w)).toBe(0);
+    expect(base.rooms[0].fill).toBe(9);
+  });
+
+  it('finds the nearest hatch and the face E works from', () => {
+    const { base, h } = built();
+    expect(base.nearestHatch({ x: 1.5, y: 1, z: 5 }, 24)?.id).toBe(h.id);
+    expect(base.nearestHatch({ x: 1.5, y: 1, z: 50 }, 24)).toBeNull();
+    expect(base.hatchNear({ x: 1.5, y: 1, z: 1.2 })).toEqual({ id: h.id, side: 0 });
+    expect(base.hatchNear({ x: 1.5, y: 1, z: -2 })).toEqual({ id: h.id, side: 1 });
+    expect(base.hatchNear({ x: 1.5, y: 1, z: 4 })).toBeNull();
+  });
+});
+
+describe('the base record', () => {
+  it('round-trips machines, hatches, the kit, the builder, the rooms, the stores and what is owed', () => {
+    const { base, w, h } = built();
+    base.add({ kind: 'solar', x: 30, y: 0.2, z: 40, yaw: 0.5, legs: [0.2, 0.3, 0.4, 0.5], paid: new Cargo(Infinity), fromKit: true });
+    base.kit.hatch = 1;
+    const u = new BuilderUnit(5, 0, 6, Math.PI);
+    u.enqueue('brick', 2);
+    base.setBuilder(u);
+    base.recheck(w);
+    base.rooms[0].fill = 7;
+    base.water = 12;
+    base.oxygen = 3;
+    base.owed.add({ kind: 'block', material: GRANITE }, 2700);
+    const j = JSON.parse(JSON.stringify(base.toJSON()));
+    expect(j.v).toBe(2);
+    expect(j.rooms).toEqual([{ key: sideKey(h.id, 0), fill: 7 }]);
+    const back = Base.fromJSON(j);
+    expect(back.toJSON()).toEqual(base.toJSON());
+    expect(back.rooms).toEqual([]);
+    back.recheck(new Fake());
+    // The fake has no walls: the saved room is gone, so is its air.
+    expect(back.rooms).toEqual([]);
+    const again = Base.fromJSON(j), w2 = new Fake();
+    w2.hatch = (x, y, z) => again.hatchAt(x, y, z);
+    for (const [k, v] of w.put) w2.put.set(k, v);
+    again.recheck(w2);
+    expect(again.rooms[0].fill).toBe(7);
+    expect(again.addHatch({ x: 9, y: 0, z: 9, dir: 2, fromKit: false }).id).toBe(base.toJSON().nextId);
+  });
+
+  it('converts a base part 1 save: modules out with their cost owed to the hold, machines kept', () => {
+    const paid = (kg: number) => ({ v: 1, limitKg: null, stacks: [{ item: { kind: 'block', material: GRANITE }, count: 1, kg, keep: false }] });
+    const v1 = {
+      v: 1, nextId: 4, water: 5, oxygen: 1, hopper: 0,
+      modules: [
+        { id: 1, kind: 'habitat', x: 20, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], paid: paid(2700) },
+        { id: 2, kind: 'airlock', x: 20, y: 0.2, z: 6, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], paid: paid(2700), lock: 'in' },
+        { id: 3, kind: 'solar', x: 40, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], paid: paid(2700) },
+      ],
+    };
+    const b = Base.fromJSON(v1);
+    expect(b.modules.map((m) => [m.kind, m.fromKit])).toEqual([['solar', true]]);
+    expect(b.owed.kg()).toBe(5400);
+    expect(b.kit).toEqual({ ...STARTER_KIT, solar: 0 });
+    expect(b.hatches).toEqual([]);
+    expect(b.builder).toBeNull();
+    const hold = new Cargo(4000);
+    expect(b.payOwed(hold)).toBe(2700);
+    expect(b.owed.kg()).toBe(2700);
+    expect(hold.kg()).toBe(2700);
+  });
+
+  it('loads a save made under looser tuning: stores cut to their maxima, long legs kept', () => {
+    const base = new Base();
+    base.add({ kind: 'solar', x: 30, y: 0.2, z: 40, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], paid: new Cargo(Infinity), fromKit: true });
+    const good = base.toJSON();
+    const legs = [0.2, 0.2, 0.2, T.base.legMax + 1];
+    const back = Base.fromJSON(JSON.parse(JSON.stringify({
+      ...good, water: T.base.waterMaxKg + 500, oxygen: T.base.oxygenMaxKg + 5, modules: [{ ...good.modules[0], legs }],
+    })));
+    expect(back.water).toBe(T.base.waterMaxKg);
+    expect(back.oxygen).toBe(T.base.oxygenMaxKg);
+    expect(back.modules[0].legs).toEqual(legs);
+  });
+
+  it('starts with the starter kit and rejects anything wrong', () => {
+    expect(new Base().kit).toEqual(STARTER_KIT);
+    const good = built().base.toJSON();
+    const bad = (o: unknown) => () => Base.fromJSON(JSON.parse(JSON.stringify(o)));
+    expect(bad({ ...good, v: 3 })).toThrow('Base is corrupt');
+    expect(bad({ ...good, water: -1 })).toThrow('Base is corrupt');
+    expect(bad({ ...good, hatches: [{ ...good.hatches[0], dir: 4 }] })).toThrow('Base is corrupt');
+    expect(bad({ ...good, hatches: [{ ...good.hatches[0], x: 1.5 }] })).toThrow('Base is corrupt');
+    expect(bad({ ...good, kit: { ...good.kit, hatch: -1 } })).toThrow('Base is corrupt');
+    expect(bad({ ...good, rooms: [{ key: 'x', fill: 1 }] })).toThrow('Base is corrupt');
+    expect(bad({ ...good, builder: { v: 9 } })).toThrow('Base is corrupt');
+    expect(bad({ ...good, modules: [{ id: 2, kind: 'habitat', x: 0, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0], fromKit: true }] })).toThrow('Base is corrupt');
+    expect(bad({ ...good, owed: { v: 9 } })).toThrow('Base is corrupt');
+  });
+});

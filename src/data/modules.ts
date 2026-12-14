@@ -72,3 +72,18 @@ export const WATER_SHARE: Readonly<Record<number, number>> = {
 
 /** A block material's water share; 0 for one holding none. */
 export const waterShare = (material: number): number => WATER_SHARE[material] ?? 0;
+
+/** The machines (base part 1b, 1): bought items, placed and taken back in build mode. */
+export type MachineKind = 'solar' | 'extractor' | 'generator';
+export const isMachineKind = (v: unknown): v is MachineKind => v === 'solar' || v === 'extractor' || v === 'generator';
+/** What build mode places, in the strip's order: keys 1 to 4 choose them. */
+export type BuildKind = MachineKind | 'hatch';
+export const BUILD_KINDS: readonly BuildKind[] = ['solar', 'extractor', 'generator', 'hatch'];
+export const isBuildKind = (v: unknown): v is BuildKind => typeof v === 'string' && (BUILD_KINDS as readonly string[]).includes(v);
+export const BUILD_NAMES: Readonly<Record<BuildKind, string>> = {
+  solar: 'Solar array', extractor: 'Water extractor', generator: 'Oxygen generator', hatch: 'Airlock hatch',
+};
+/** The lander's starter kit on each planet (base part 1b, 1). */
+export const STARTER_KIT: Readonly<Record<BuildKind, number>> = { solar: 1, extractor: 1, generator: 1, hatch: 2 };
+/** Base part 1's modules, removed from old saves with their cost given back (base part 1b, 6). */
+export const LEGACY_KINDS: readonly string[] = ['habitat', 'corridor', 'airlock'];

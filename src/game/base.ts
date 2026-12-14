@@ -1,10 +1,13 @@
-import { MODULES, isModuleKind, type ModuleKind } from '../data/modules';
+import { BUILD_KINDS, LEGACY_KINDS, MODULES, STARTER_KIT, isMachineKind, type BuildKind, type MachineKind, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
+import { refund } from './baseCost';
 import { BaseShape, hullIn, type ShapeModule } from './baseShape';
+import { BuilderUnit, type BuilderJSON } from './builderUnit';
 import { Cargo } from './cargo';
 import type { Oxygen } from './oxygen';
 import type { Solidity } from './player';
+import { STEPS, cellKey, checkClosed, findEscapeLeak, type Cell, type RoomWorld } from './rooms';
 import type { ShipAir } from './shipAir';
 import type { BaseScreenState } from './screens';
 
@@ -41,13 +44,14 @@ export interface AirHere {
 }
 export const NO_AIR: Readonly<AirHere> = { module: null, breathable: false, refill: false };
 
-export interface ModuleJSON {
-  id: number; kind: ModuleKind; x: number; y: number; z: number; yaw: number; legs: number[];
-  paid: ReturnType<Cargo['toJSON']>;
-  /** Airlocks only: one cycling is saved as where it was going. */
-  lock?: 'in' | 'out';
+/** A module in a base part 1 save (version 1). */
+interface ModuleJSONv1 { id: number; kind: string; x: number; y: number; z: number; yaw: number; legs: number[]; paid: unknown; lock?: 'in' | 'out' }
+export interface MachineJSON { id: number; kind: MachineKind; x: number; y: number; z: number; yaw: number; legs: number[]; fromKit: boolean }
+export interface HatchJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean }
+export interface BaseJSON {
+  v: 2; nextId: number; water: number; oxygen: number; hopper: number; modules: MachineJSON[]; hatches: HatchJSON[];
+  kit: Kit; builder: BuilderJSON | null; rooms: { key: string; fill: number }[]; owed: ReturnType<Cargo['toJSON']>;
 }
-export interface BaseJSON { v: 1; nextId: number; water: number; oxygen: number; hopper: number; modules: ModuleJSON[] }
 
 /** A module-frame offset turned by yaw into the world, as Three turns an object about y. */
 export function turn(x: number, z: number, yaw: number): [number, number] {
@@ -85,6 +89,42 @@ export function legPoints(kind: ModuleKind, x: number, z: number, yaw: number): 
   });
 }
 
+/** A hatch's front faces DIRS[dir] (+z, +x, −z, −x); its back the other way. */
+export type Dir = 0 | 1 | 2 | 3;
+export const DIRS: readonly (readonly [number, number])[] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+export type Side = 0 | 1;
+/** An airlock hatch (base part 1b, 4): two stacked cells, x, y, z the lower one's low corner. */
+export interface Hatch { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean }
+export type NewHatch = Omit<Hatch, 'id'>;
+export interface HatchSide { id: number; side: Side }
+/** A closed room: its cells (cellKey), volume in m³ (cells), and m³ filled with breathable air. */
+export interface Room { key: string; sides: HatchSide[]; cells: ReadonlySet<number>; volume: number; fill: number }
+/** Where a hatch with no closed side leaks. */
+export interface Leak { hatch: number; cell: Cell }
+export type Kit = Record<BuildKind, number>;
+/** The room air at the chest (base part 1b, 4). */
+export interface RoomAir { room: Room | null; breathable: boolean; refill: boolean }
+export const NO_ROOM_AIR: Readonly<RoomAir> = { room: null, breathable: false, refill: false };
+/** What the HUD's room line says about a hatch's room (ruling 9). */
+export type RoomStatus = { kind: 'sealed' } | { kind: 'filling'; share: number } | { kind: 'empty'; share: number } | { kind: 'leaks'; cell: Cell } | { kind: 'none' };
+
+export const sideKey = (id: number, side: Side): string => `${id}:${side}`;
+/** The model's turn for a direction: the frame's +z onto DIRS[dir]. */
+export const hatchYaw = (dir: Dir): number => (dir * Math.PI) / 2;
+export const isFull = (r: Room): boolean => r.fill >= r.volume - 1e-9;
+
+/** The cell in front of a face (its lower cell's level): where that side's room starts. */
+export function front(h: Hatch, side: Side): Cell {
+  const [dx, dz] = DIRS[h.dir], s = side === 0 ? 1 : -1;
+  return { x: h.x + dx * s, y: h.y, z: h.z + dz * s };
+}
+
+/** The middle of a face, 1 m up. */
+export function faceCentre(h: Hatch, side: Side): Vec3 {
+  const [dx, dz] = DIRS[h.dir], s = side === 0 ? 0.5 : -0.5;
+  return { x: h.x + 0.5 + dx * s, y: h.y + 1, z: h.z + 0.5 + dz * s };
+}
+
 /** An airlock: open to the outside, cycling in, open to the base, or cycling out (base design, 4). */
 export type LockState = 'out' | 'in' | 'toIn' | 'toOut';
 
@@ -98,6 +138,8 @@ export interface Module {
   legs: number[];
   /** What it cost, given back when it is taken down; empty when it was built free. */
   paid: Cargo;
+  /** Placed from the kit (taking it back returns it there); false when placed with free building. */
+  fromKit?: boolean;
 }
 export type NewModule = Omit<Module, 'id'>;
 
@@ -122,6 +164,24 @@ export class Base {
   hopper = 0;
   /** What the last network step made and used, and each machine's state. */
   network: Network = { solarKW: 0, usedKW: 0, machines: [] };
+  readonly hatches: Hatch[] = [];
+  /** Machines and hatches not yet placed (base part 1b, 1). */
+  kit: Kit = { ...STARTER_KIT };
+  builder: BuilderUnit | null = null;
+  rooms: Room[] = [];
+  /** The hatches whose leak the cheap check located; `leakOf` finds the rest on demand. */
+  leaks: Leak[] = [];
+  /** Base part 1's refund, moved into the hold as it fits (ruling 25). */
+  readonly owed = new Cargo(Infinity);
+  /** Bumped by every room check: the hatch screens follow it. */
+  roomsRevision = 0;
+  /** A room check has run since the base was made or loaded; until then `savedFill` stands. */
+  checked = false;
+  private readonly savedFill = new Map<string, number>();
+  /** The last room check's world, and per leaking hatch the leak cell, or the side's start when its fill escaped. */
+  private world: RoomWorld | null = null;
+  private pending = new Map<number, { cell: Cell } | { start: Cell }>();
+  private readonly leakCache = new Map<number, Cell>();
   private since = 0;
   private nextId = 1;
   private readonly locks = new Map<number, { state: LockState; t: number }>();
@@ -138,7 +198,7 @@ export class Base {
 
   /** Adds a module with a new id; an airlock starts open to the outside. */
   add(m: NewModule): Module {
-    const mod: Module = { id: this.nextId++, kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw, legs: [...m.legs], paid: m.paid };
+    const mod: Module = { id: this.nextId++, kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw, legs: [...m.legs], paid: m.paid, fromKit: m.fromKit ?? false };
     this.modules.push(mod);
     if (mod.kind === 'airlock') this.locks.set(mod.id, { state: 'out', t: 0 });
     this.revision++;
@@ -152,6 +212,187 @@ export class Base {
     this.locks.delete(id);
     this.revision++;
     return m;
+  }
+
+  getHatch(id: number): Hatch | undefined {
+    return this.hatches.find((h) => h.id === id);
+  }
+
+  addHatch(h: NewHatch): Hatch {
+    const out: Hatch = { id: this.nextId++, x: h.x, y: h.y, z: h.z, dir: h.dir, fromKit: h.fromKit };
+    this.hatches.push(out);
+    this.revision++;
+    return out;
+  }
+
+  removeHatch(id: number): Hatch | null {
+    const i = this.hatches.findIndex((h) => h.id === id);
+    if (i < 0) return null;
+    const [h] = this.hatches.splice(i, 1);
+    this.revision++;
+    return h;
+  }
+
+  setBuilder(b: BuilderUnit | null): void {
+    this.builder = b;
+    this.revision++;
+  }
+
+  /** Whether a cell is one of a hatch's two. */
+  hatchAt(x: number, y: number, z: number): boolean {
+    return this.hatches.some((h) => h.x === x && h.z === z && (y === h.y || y === h.y + 1));
+  }
+
+  /**
+   * Checks every hatch's two sides with the cheap closed test (base part 1b, 4; rulings 7, 8, 27): a side whose front
+   * cell is already in a room found joins it. A closed room keeps the fill it had (or its saved fill), held to its
+   * volume; an unknown check keeps that side's room as it was. A hatch with no closed side leaks where its first leaking
+   * side says: a loose or porous bounding cell is known at once, a fill that escaped is searched by `leakOf` on demand.
+   * Returns how many rooms holding air are gone.
+   */
+  recheck(world: RoomWorld): number {
+    const prev = this.rooms;
+    const was = (id: number, side: Side) => prev.find((r) => r.sides.some((s) => s.id === id && s.side === side));
+    const rooms: Room[] = [], pending = new Map<number, { cell: Cell } | { start: Cell }>();
+    for (const h of this.hatches) {
+      let closed = false, leak: { cell: Cell } | { start: Cell } | null = null;
+      for (const side of [0, 1] as const) {
+        const start = front(h, side), key = sideKey(h.id, side), k0 = cellKey(start.x, start.y, start.z);
+        const shared = rooms.find((r) => r.cells.has(k0));
+        if (shared) {
+          if (!shared.sides.some((s) => s.id === h.id && s.side === side)) shared.sides.push({ id: h.id, side });
+          if (!this.checked) shared.fill = Math.min(shared.volume, Math.max(shared.fill, this.savedFill.get(key) ?? 0));
+          closed = true;
+          continue;
+        }
+        const r = checkClosed(world, start);
+        if (r.kind === 'unknown') {
+          const old = was(h.id, side);
+          if (old) {
+            if (!rooms.includes(old)) rooms.push(old);
+            closed = true;
+          }
+        } else if (r.kind === 'closed') {
+          const old = was(h.id, side), fill = old ? old.fill : this.savedFill.get(key) ?? 0;
+          rooms.push({ key: old?.key ?? key, sides: [{ id: h.id, side }], cells: r.cells, volume: r.volume, fill: Math.min(r.volume, fill) });
+          closed = true;
+        } else if (r.kind === 'leak') leak ??= { cell: r.leak };
+        else if (r.kind === 'open') leak ??= { start };
+      }
+      if (!closed && leak) pending.set(h.id, leak);
+    }
+    let lost = 0;
+    for (const o of prev) if (o.fill > 0 && !rooms.some((r) => r.key === o.key)) lost++;
+    this.rooms = rooms;
+    this.world = world;
+    this.pending = pending;
+    this.leaks = [...pending].flatMap(([hatch, p]) => ('cell' in p ? [{ hatch, cell: p.cell }] : []));
+    this.leakCache.clear();
+    this.savedFill.clear();
+    this.checked = true;
+    this.roomsRevision++;
+    return lost;
+  }
+
+  /**
+   * Where a leaking hatch leaks, or null when it does not (or no check has run). A fill that escaped is searched here,
+   * once, and kept until the next recheck: ask only for the hatch whose leak is shown.
+   */
+  leakOf(h: Hatch): Cell | null {
+    const p = this.pending.get(h.id);
+    if (!p) return null;
+    if ('cell' in p) return p.cell;
+    let c = this.leakCache.get(h.id);
+    if (!c && this.world) {
+      c = findEscapeLeak(this.world, p.start, { x: h.x, y: h.y, z: h.z });
+      this.leakCache.set(h.id, c);
+    }
+    return c ?? null;
+  }
+
+  /** The room holding a point (by its cell), or null. */
+  roomHere(p: Vec3): Room | null {
+    const k = cellKey(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z));
+    return this.rooms.find((r) => r.cells.has(k)) ?? null;
+  }
+
+  /**
+   * The air at the chest: a full room is breathable whatever the store holds (ruling P4); within refillReach of one of
+   * its hatch faces the suit refills.
+   */
+  roomAir(chest: Vec3): RoomAir {
+    const room = this.roomHere(chest);
+    if (!room) return NO_ROOM_AIR;
+    const breathable = isFull(room);
+    const refill = breathable && room.sides.some((s) => {
+      const h = this.getHatch(s.id);
+      if (!h) return false;
+      const c = faceCentre(h, s.side);
+      return Math.hypot(chest.x - c.x, chest.y - c.y, chest.z - c.z) <= T.base.room.refillReach;
+    });
+    return { room, breathable, refill };
+  }
+
+  /** The closed room a cell is in or borders (6-connected), or null (ruling 26). */
+  bordersRoom(c: Cell): Room | null {
+    for (const r of this.rooms) {
+      if (r.cells.has(cellKey(c.x, c.y, c.z))) return r;
+      for (const [dx, dy, dz] of STEPS) if (r.cells.has(cellKey(c.x + dx, c.y + dy, c.z + dz))) return r;
+    }
+    return null;
+  }
+
+  /** A hatch's room as the HUD tells it (ruling 9). */
+  status(h: Hatch): RoomStatus {
+    const r = this.rooms.find((o) => o.sides.some((s) => s.id === h.id));
+    if (r) {
+      if (isFull(r)) return { kind: 'sealed' };
+      const share = r.volume > 0 ? r.fill / r.volume : 1;
+      return this.oxygen > 0 ? { kind: 'filling', share } : { kind: 'empty', share };
+    }
+    const cell = this.leakOf(h);
+    return cell ? { kind: 'leaks', cell } : { kind: 'none' };
+  }
+
+  /** The hatch whose middle is nearest a point, within `within` m, or null. */
+  nearestHatch(p: Vec3, within: number): Hatch | null {
+    let best: Hatch | null = null, bestD = within;
+    for (const h of this.hatches) {
+      const d = Math.hypot(p.x - (h.x + 0.5), p.y - (h.y + 1), p.z - (h.z + 0.5));
+      if (d <= bestD) [best, bestD] = [h, d];
+    }
+    return best;
+  }
+
+  /** The hatch face E works from: the nearest face middle within hatch.reach of the chest, or null. */
+  hatchNear(chest: Vec3): HatchSide | null {
+    let best: HatchSide | null = null, bestD: number = T.base.hatch.reach;
+    for (const h of this.hatches)
+      for (const side of [0, 1] as const) {
+        const c = faceCentre(h, side), d = Math.hypot(chest.x - c.x, chest.y - c.y, chest.z - c.z);
+        if (d <= bestD) [best, bestD] = [{ id: h.id, side }, d];
+      }
+    return best;
+  }
+
+  /** Moves what is owed into the hold as far as it fits; returns the kg moved. */
+  payOwed(hold: Cargo): number {
+    if (this.owed.empty()) return 0;
+    const before = this.owed.kg();
+    this.owed.moveInto(hold, true);
+    return before - this.owed.kg();
+  }
+
+  /** Fills each closed room from the oxygen store at fillM3PerS, o2PerM3 kg a cubic metre, while there is oxygen. */
+  private fillRooms(dt: number): void {
+    const R = T.base.room;
+    for (const r of this.rooms) {
+      if (isFull(r)) continue;
+      const want = Math.min(R.fillM3PerS * dt, r.volume - r.fill, this.oxygen / R.o2PerM3);
+      if (!(want > 0)) continue;
+      r.fill = Math.min(r.volume, r.fill + want);
+      this.oxygen = Math.max(0, this.oxygen - want * R.o2PerM3);
+    }
   }
 
   lock(id: number): LockState | null {
@@ -173,6 +414,7 @@ export class Base {
    * sun's height factor; `feed` hands the extractor the water in the hold's next ice-bearing item (0 for none).
    */
   step(dt: number, sun: number, feed: () => number): void {
+    this.fillRooms(dt);
     for (const l of this.locks.values()) {
       if (l.state !== 'toIn' && l.state !== 'toOut') continue;
       l.t -= dt;
@@ -188,15 +430,19 @@ export class Base {
     }
   }
 
-  /** Draws dt seconds of breath from the oxygen store; false when it could not cover them (it is then empty). */
-  breathe(dt: number): boolean {
+  /**
+   * Draws dt seconds of breath from the oxygen store; false when it could not cover them (it is then empty). In a full
+   * room (`inRoom`) the air is the room's: the store pays while it has any, and the answer is true either way, so the
+   * suit is never drained there (ruling P4).
+   */
+  breathe(dt: number, inRoom = false): boolean {
     const kg = dt / BREATH_SECONDS_PER_KG;
     if (this.oxygen >= kg && this.oxygen > 0) {
       this.oxygen -= kg;
       return true;
     }
     this.oxygen = 0;
-    return false;
+    return inRoom;
   }
 
   /** Fills the suit tank from the oxygen store (in an airlock); returns the breathing-seconds moved. */
@@ -277,41 +523,84 @@ export class Base {
   }
 
   toJSON(): BaseJSON {
+    const rooms = this.checked ? this.rooms.filter((r) => r.fill > 0).map((r) => ({ key: r.key, fill: r.fill }))
+      : [...this.savedFill].map(([key, fill]) => ({ key, fill }));
     return {
-      v: 1, nextId: this.nextId, water: this.water, oxygen: this.oxygen, hopper: this.hopper,
-      modules: this.modules.map((m) => {
-        const l = this.locks.get(m.id)?.state;
-        return {
-          id: m.id, kind: m.kind, x: m.x + 0, y: m.y + 0, z: m.z + 0, yaw: m.yaw + 0, legs: [...m.legs], paid: m.paid.toJSON(), // + 0 turns -0 into 0, as JSON does
-          ...(l ? { lock: l === 'in' || l === 'toIn' ? ('in' as const) : ('out' as const) } : {}),
-        };
-      }),
+      v: 2, nextId: this.nextId, water: this.water, oxygen: this.oxygen, hopper: this.hopper,
+      // + 0 turns -0 into 0, as JSON does. Base part 1 modules built before Task 9 are not written (ruling 25).
+      modules: this.modules.filter((m) => isMachineKind(m.kind)).map((m) => ({
+        id: m.id, kind: m.kind as MachineKind, x: m.x + 0, y: m.y + 0, z: m.z + 0, yaw: m.yaw + 0, legs: [...m.legs], fromKit: !!m.fromKit,
+      })),
+      hatches: this.hatches.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, dir: h.dir, fromKit: h.fromKit })),
+      kit: { ...this.kit },
+      builder: this.builder?.toJSON() ?? null,
+      rooms,
+      owed: this.owed.toJSON(),
     };
   }
 
-  /** Rebuilds a base, checking every field; throws 'Base is corrupt' on anything wrong. */
+  /**
+   * Rebuilds a base, checking every field; throws 'Base is corrupt' on anything wrong. A version 1 record (base part 1)
+   * loses its habitat, corridor and airlock modules, their cost owed to the hold; its machines stay, as from the kit,
+   * and the kit is the starter kit less them (ruling 25).
+   */
   static fromJSON(j: unknown): Base {
     const bad = () => new Error('Base is corrupt');
     try {
-      const o = j as Partial<BaseJSON> | null;
+      const o = j as Record<string, unknown> | null;
       const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-      if (!o || typeof o !== 'object' || o.v !== 1 || !Array.isArray(o.modules) || !Number.isInteger(o.nextId) || (o.nextId as number) < 1) throw bad();
+      if (!o || typeof o !== 'object' || (o.v !== 1 && o.v !== 2) || !Array.isArray(o.modules) || !Number.isInteger(o.nextId) || (o.nextId as number) < 1) throw bad();
+      const nextId = o.nextId as number;
       // The stores are held to today's tuning (lowered since the save, they are cut down, not refused).
-      if (!fin(o.water) || o.water < 0) throw bad();
-      if (!fin(o.oxygen) || o.oxygen < 0) throw bad();
-      if (!fin(o.hopper) || o.hopper < 0) throw bad();
-      const b = new Base();
-      for (const m of o.modules as Partial<ModuleJSON>[]) {
-        if (!m || typeof m !== 'object' || !isModuleKind(m.kind) || !Number.isInteger(m.id)) throw bad();
-        const id = m.id as number;
-        if (id < 1 || id >= (o.nextId as number) || b.get(id)) throw bad();
+      if (!fin(o.water) || o.water < 0 || !fin(o.oxygen) || o.oxygen < 0 || !fin(o.hopper) || o.hopper < 0) throw bad();
+      const b = new Base(), ids = new Set<number>();
+      const newId = (v: unknown): number => {
+        if (!Number.isInteger(v) || (v as number) < 1 || (v as number) >= nextId || ids.has(v as number)) throw bad();
+        ids.add(v as number);
+        return v as number;
+      };
+      const machine = (m: Partial<MachineJSON>, fromKit: boolean): void => {
+        if (!isMachineKind(m.kind)) throw bad();
+        const id = newId(m.id);
         if (![m.x, m.y, m.z, m.yaw].every(fin)) throw bad();
         if (!Array.isArray(m.legs) || m.legs.length !== 4 || !m.legs.every((l) => fin(l) && l >= 0 && l <= LEG_SANE)) throw bad();
-        if (m.kind === 'airlock' ? m.lock !== 'in' && m.lock !== 'out' : m.lock !== undefined) throw bad();
-        b.modules.push({ id, kind: m.kind, x: m.x as number, y: m.y as number, z: m.z as number, yaw: m.yaw as number, legs: [...m.legs], paid: Cargo.fromJSON(m.paid) });
-        if (m.kind === 'airlock') b.locks.set(id, { state: m.lock as 'in' | 'out', t: 0 });
+        b.modules.push({ id, kind: m.kind, x: m.x as number, y: m.y as number, z: m.z as number, yaw: m.yaw as number, legs: [...m.legs], paid: new Cargo(Infinity), fromKit });
+      };
+      if (o.v === 1) {
+        for (const m of o.modules as Partial<ModuleJSONv1>[]) {
+          if (!m || typeof m !== 'object') throw bad();
+          const paid = Cargo.fromJSON(m.paid);
+          if (typeof m.kind === 'string' && LEGACY_KINDS.includes(m.kind)) refund(b.owed, paid);
+          else if (m.lock !== undefined) throw bad();
+          else machine(m as Partial<MachineJSON>, true);
+        }
+        for (const k of BUILD_KINDS) b.kit[k] = Math.max(0, STARTER_KIT[k] - b.modules.filter((m) => m.kind === k).length);
+      } else {
+        for (const m of o.modules as Partial<MachineJSON>[]) {
+          if (!m || typeof m !== 'object' || typeof m.fromKit !== 'boolean') throw bad();
+          machine(m, m.fromKit);
+        }
+        if (!Array.isArray(o.hatches)) throw bad();
+        for (const h of o.hatches as Partial<HatchJSON>[]) {
+          if (!h || typeof h !== 'object' || ![h.x, h.y, h.z].every(Number.isInteger) || typeof h.fromKit !== 'boolean') throw bad();
+          if (h.dir !== 0 && h.dir !== 1 && h.dir !== 2 && h.dir !== 3) throw bad();
+          b.hatches.push({ id: newId(h.id), x: h.x as number, y: h.y as number, z: h.z as number, dir: h.dir, fromKit: h.fromKit });
+        }
+        const kit = o.kit as Partial<Record<BuildKind, unknown>> | null;
+        if (!kit || typeof kit !== 'object') throw bad();
+        for (const k of BUILD_KINDS) {
+          if (!Number.isInteger(kit[k]) || (kit[k] as number) < 0) throw bad();
+          b.kit[k] = kit[k] as number;
+        }
+        b.builder = o.builder === null ? null : BuilderUnit.fromJSON(o.builder);
+        if (!Array.isArray(o.rooms)) throw bad();
+        for (const r of o.rooms as { key?: unknown; fill?: unknown }[]) {
+          if (!r || typeof r.key !== 'string' || !/^\d+:[01]$/.test(r.key) || !fin(r.fill) || r.fill < 0) throw bad();
+          b.savedFill.set(r.key, r.fill);
+        }
+        refund(b.owed, Cargo.fromJSON(o.owed));
       }
-      b.nextId = o.nextId as number;
+      b.nextId = nextId;
       b.water = Math.min(o.water, B.waterMaxKg);
       b.oxygen = Math.min(o.oxygen, B.oxygenMaxKg);
       b.hopper = o.hopper;
@@ -423,6 +712,12 @@ export class Base {
     const P = B.protect, cx = b.x + 0.5, cy = b.y + 0.5, cz = b.z + 0.5;
     // However the footprint is turned, a block whose middle is within its half diagonal of the margin touches it.
     const reach = P.margin + Math.SQRT1_2;
+    if (this.hatchAt(b.x, b.y, b.z)) return true;
+    const u = this.builder;
+    if (u) {
+      const [w, h, d] = B.builder.size, [lx, lz] = toLocal(u, cx, cz);
+      if (cy >= u.y - P.below && cy <= u.y + h + P.above && Math.abs(lx) <= w / 2 + reach && Math.abs(lz) <= d / 2 + reach) return true;
+    }
     for (const m of this.modules) {
       const d = MODULES[m.kind];
       if (cy < m.y - Math.max(0, ...m.legs) - P.below || cy > m.y + d.height + P.above) continue;
@@ -480,7 +775,10 @@ export class Base {
     this.groupList = this.makeGroups(-1);
     this.groupOf.clear();
     for (const g of this.groupList) for (const id of g.ids) this.groupOf.set(id, g);
-    this.shapeNow = new BaseShape(this.modules.map((m) => this.shapeOf(m)));
+    const shapes: ShapeModule[] = this.modules.map((m) => this.shapeOf(m));
+    for (const h of this.hatches) shapes.push({ kind: 'hatch', x: h.x + 0.5, y: h.y, z: h.z + 0.5, yaw: hatchYaw(h.dir), open: [] });
+    if (this.builder) shapes.push({ kind: 'builder', x: this.builder.x, y: this.builder.y, z: this.builder.z, yaw: this.builder.yaw, open: [] });
+    this.shapeNow = new BaseShape(shapes);
   }
 }
 
