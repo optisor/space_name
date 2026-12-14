@@ -6,6 +6,7 @@ import { Cargo } from './cargo';
 import type { Oxygen } from './oxygen';
 import type { Solidity } from './player';
 import type { ShipAir } from './shipAir';
+import type { BaseScreenState } from './screens';
 
 const B = T.base;
 /** Leg lengths come from probed ground: this much past a limit still counts as within it. */
@@ -210,6 +211,15 @@ export class Base {
     ship.seconds = Math.min(SHIP_FULL, ship.seconds + s);
     this.oxygen = Math.max(0, this.oxygen - s / BREATH_SECONDS_PER_KG);
     return s;
+  }
+
+  /** What the habitat's wall screen shows: the last network step and the stores. */
+  screenState(sun: number): BaseScreenState {
+    const n = this.network;
+    return {
+      solarKW: n.solarKW, usedKW: n.usedKW, sun, waterKg: this.water, waterMaxKg: B.waterMaxKg,
+      oxygenKg: this.oxygen, oxygenMaxKg: B.oxygenMaxKg, machines: n.machines,
+    };
   }
 
   /** The base's air at the chest. */
