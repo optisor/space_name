@@ -26,7 +26,7 @@ const BLANK: Record<SlotId, ItemId> = {
   helmet: 'helmet1', suit: 'suit1', breath: 'breath1', jet: 'jet1', backpack: 'backpack1', boots: 'boots1',
   right: 'laser1', left: 'laser1', belt1: 'charge', belt2: 'charge', belt3: 'charge', belt4: 'charge',
 };
-const TAB_NAME: Record<StoreId, string> = { locker: 'Lander locker', backpack: 'Backpack', mule: 'Mule', body: 'Body' };
+const TAB_NAME: Record<StoreId, string> = { locker: 'Lander locker', hold: 'Lander hold', backpack: 'Backpack', mule: 'Mule', body: 'Body' };
 /** Anchor pixels for laying out the slots when there is no stage to project them (no WebGL). */
 const FALLBACK: Record<SlotId, Px> = {
   helmet: [155, 95], suit: [155, 200], right: [110, 300], left: [200, 300], boots: [155, 560], belt1: [125, 270],
@@ -321,7 +321,7 @@ export class EquipmentScreen {
       b.title = TAB_NAME[t];
       const pic = t === 'backpack' ? c.me.slots.backpack?.id : t === 'body' ? c.body?.slots.suit?.id ?? 'suit1' : null;
       if (pic && this.icons[pic]) el('img', '', b).src = this.icons[pic];
-      else b.textContent = t === 'locker' ? '🚀' : t === 'mule' ? '🚜' : t === 'backpack' ? '🎒' : '🧑‍🚀';
+      else b.textContent = t === 'locker' ? '🚀' : t === 'hold' ? '📦' : t === 'mule' ? '🚜' : t === 'backpack' ? '🎒' : '🧑‍🚀';
       b.onclick = () => {
         this.tab = t;
         this.key = '';

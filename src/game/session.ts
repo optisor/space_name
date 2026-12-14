@@ -615,6 +615,7 @@ export class GameSession {
       },
       charge: this.chargeOf,
       commodities: p?.meta.geology.commodities ?? [],
+      suitLimitKg: this.suitLimit(),
     };
   }
 

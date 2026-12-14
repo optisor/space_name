@@ -1,7 +1,7 @@
 import { ITEMS, ITEM_IDS, isItemId, type ItemId, type SlotKind } from '../data/items';
 import { TUNING as T } from '../data/tuning';
-import { Cargo, sameItem } from './cargo';
-import { itemKg, type ItemKind } from './mass';
+import { Cargo, fitCount, sameItem } from './cargo';
+import { formatMass, itemKg, type ItemKind } from './mass';
 
 /** Body slots (equipment design, 1). */
 export type WornSlot = 'suit' | 'helmet' | 'breath' | 'jet' | 'backpack' | 'boots';
@@ -79,6 +79,49 @@ export function itemMass(it: Item): number {
 
 export function backpackFullText(kg: number, limitKg: number): string {
   return `Backpack full (${Math.round(kg)} of ${Math.round(limitKg)} kg)`;
+}
+
+/** Blocks and ore: what the hold carries (hold design, 1). */
+export const isLoad = (k: ItemKind): boolean => k.kind !== 'item';
+
+/** The stores blocks and ore move between on the equipment screen (hold design, 1). */
+export type LoadPlace = 'locker' | 'hold' | 'backpack' | 'mule';
+
+/**
+ * One end of a load move (hold design, 1): its cargo; the most one item may weigh to go in at all (`capKg`: for the
+ * backpack the smaller of its own limit and the suit's); the room left now under every limit on it; and the words
+ * when that room is too little ("Mule full (9.8 of 10 t)").
+ */
+export interface LoadEnd { place: LoadPlace; cargo: Cargo; capKg: number; freeKg: number; full: string }
+
+/** How many of a stack fit (`n`, at least 1, of `count`, at `per` kg each), or why none does. */
+export type LoadFit = { ok: true; n: number; count: number; per: number } | { ok: false; why: string };
+
+/**
+ * How many of a cargo's block or ore stack fit in a store (hold design, 1 and 3): blocks and ore never go in the
+ * locker, nor tools in the hold; one too heavy for the store at all names its mass; none fitting now gives the store's
+ * fullness.
+ */
+export function loadFit(from: Cargo, stack: number, to: LoadEnd): LoadFit {
+  const s = from.stacks[stack];
+  if (!s) return { ok: false, why: 'Nothing to move' };
+  if (s.item.kind === 'item') return { ok: false, why: to.place === 'hold' ? 'Only blocks and ore go in the hold' : 'Nothing to move' };
+  if (to.place === 'locker') return { ok: false, why: 'Blocks and ore go in the hold' };
+  if (to.cargo === from) return { ok: false, why: 'Already there' };
+  const per = s.kg / s.count;
+  if (per > to.capKg + EPS) return { ok: false, why: `Too heavy for the ${to.place}: one ${s.item.kind === 'block' ? 'block' : 'lump'} is ${formatMass(per)}` };
+  const n = fitCount(per, to.freeKg, s.count);
+  return n > 0 ? { ok: true, n, count: s.count, per } : { ok: false, why: to.full };
+}
+
+/** Moves n of a cargo's block or ore stack into a store (hold design, 1); refused, changing nothing, past what fits. */
+export function moveLoad(from: Cargo, stack: number, to: LoadEnd, n: number): MoveResult {
+  const f = loadFit(from, stack, to);
+  if (!f.ok) return f;
+  if (!Number.isInteger(n) || n < 1) return { ok: false, why: 'Nothing to move' };
+  if (n > f.n) return { ok: false, why: to.full };
+  from.moveSome(stack, n, to.cargo);
+  return { ok: true };
 }
 
 /** The item a store's stack gives when taken: one unit, or the whole stack of charges; null for blocks and ore. */

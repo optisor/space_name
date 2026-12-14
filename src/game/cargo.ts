@@ -22,6 +22,12 @@ export const sameItem = (a: ItemKind, b: ItemKind): boolean => {
 const bad = () => new Error('Cargo is corrupt');
 const EPS = 1e-9;
 
+/** How many items of `perKg` each fit in `freeKg`, at most `count` (with the tolerance a saved hold is checked with). */
+export function fitCount(perKg: number, freeKg: number, count: number): number {
+  if (perKg <= 0) return count;
+  return Math.max(0, Math.min(count, Math.floor((freeKg + EPS) / perKg)));
+}
+
 /** A mass-limited list of items: the backpack, the mule's bed, the lander hold, a body's backpack. */
 export class Cargo implements PlaceSource {
   readonly stacks: Stack[] = [];
@@ -72,6 +78,24 @@ export class Cargo implements PlaceSource {
     if (s.count === 0) this.stacks.splice(i, 1);
     else s.kg -= kg;
     return kg;
+  }
+
+  /**
+   * Moves up to n items of stack i into `dest` one at a time at their average mass (stacks merge; the keep mark stays
+   * behind), stopping at `dest`'s limit. Returns how many moved (hold design, 1).
+   */
+  moveSome(i: number, n: number, dest: Cargo): number {
+    const s = this.stacks[i];
+    if (!s || dest === this) return 0;
+    let moved = 0;
+    while (moved < n && s.count > 0) {
+      const per = s.kg / s.count;
+      if (!dest.add(s.item, per)) break;
+      if (--s.count > 0) s.kg -= per;
+      moved++;
+    }
+    if (s.count === 0) this.stacks.splice(i, 1);
+    return moved;
   }
 
   /** Removes one item from stack i, taking its average mass; returns that mass. */

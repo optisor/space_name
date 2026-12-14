@@ -1,10 +1,10 @@
 import { TUNING as T } from '../data/tuning';
 import { Cargo } from './cargo';
+import { isLoad } from './equipment';
 import type { ItemKind } from './mass';
 import type { Vec3 } from '../voxel/solidity';
 
 const isEquipment = (i: ItemKind): boolean => i.kind === 'item';
-const isLoad = (i: ItemKind): boolean => i.kind !== 'item';
 
 /** The landed lander (on-foot design, 4.5): its hold, the board zone and where crew step out. */
 export class Lander {

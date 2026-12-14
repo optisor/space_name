@@ -1,12 +1,16 @@
 import { ITEMS, type ItemId } from '../data/items';
 import { TUNING as T } from '../data/tuning';
-import type { Cargo } from './cargo';
-import { BELT, SLOT_IDS, peek, type Equipment, type Item, type Look, type SlotId, type Spot, type Stats } from './equipment';
-import { slotView, type SlotView } from './kitPlay';
+import { sameItem, type Cargo, type Stack } from './cargo';
+import {
+  BELT, SLOT_IDS, backpackFullText, isLoad, itemMass, loadFit, moveLoad, peek,
+  type Equipment, type Item, type LoadEnd, type LoadFit, type LoadPlace, type Look, type MoveResult, type SlotId, type Spot, type Stats,
+} from './equipment';
+import { itemTitle, slotView, type SlotView } from './kitPlay';
+import { formatMass, ofText, type ItemKind } from './mass';
 import { itemColour, itemName } from './pickup';
 
 /** What the equipment screen shows and how a drag resolves (equipment design, 5), without the page. */
-export type StoreId = 'locker' | 'backpack' | 'mule' | 'body';
+export type StoreId = 'locker' | 'hold' | 'backpack' | 'mule' | 'body';
 
 /** A place an item is dragged from or to, by name: the screen holds these, the session resolves them on a drop. */
 export type SpotRef = { kind: 'slot'; owner: 'me' | 'body'; slot: SlotId } | { kind: 'store'; store: StoreId; stack: number };
@@ -17,10 +21,12 @@ export interface EquipContext {
   body: Equipment | null;
   aboard: boolean;
   gravity: number;
-  /** The stores open now: the locker aboard, the backpack when worn, the mule within muleReach. */
-  stores: Partial<Record<'locker' | 'backpack' | 'mule', Cargo>>;
+  /** The stores open now: the locker and hold aboard, the backpack when worn, the mule near (hold design, 1). */
+  stores: Partial<Record<LoadPlace, Cargo>>;
   charge: (id: number) => number;
   commodities: readonly string[];
+  /** What the worn suit bears on this planet. */
+  suitLimitKg: number;
 }
 
 /** A body's slots that can be taken from on the spot (equipment design, 7). */
@@ -29,6 +35,7 @@ export const BODY_REACH: readonly SlotId[] = ['right', 'left', ...BELT, 'backpac
 export function storeTabs(c: EquipContext): StoreId[] {
   const out: StoreId[] = [];
   if (c.stores.locker) out.push('locker');
+  if (c.stores.hold) out.push('hold');
   if (c.stores.backpack) out.push('backpack');
   if (c.stores.mule) out.push('mule');
   if (c.body) out.push('body');
@@ -145,8 +152,125 @@ export function contextKey(c: EquipContext): string {
     const it = k.slots[s];
     return it ? `${it.id}:${it.count ?? ''}:${it.pack != null ? 'p' : ''}` : '-';
   }).join(',') : 'none');
-  const cargo = (x: Cargo | null | undefined) => (x ? x.stacks.map((s) =>
-    `${s.item.kind === 'item' ? s.item.id : ''}:${s.count}:${Math.round(s.kg)}:${s.keep ? 1 : 0}`).join(',') : 'none');
-  return [kit(c.me), kit(c.body), c.aboard, c.gravity, cargo(c.stores.locker), cargo(c.stores.backpack), cargo(c.stores.mule),
-    cargo(c.body?.backpack())].join('|');
+  const cargo = (x: Cargo | null | undefined) => (x ? x.stacks.map((s) => {
+    const k = s.item.kind === 'item' ? s.item.id : s.item.kind === 'block' ? `b${s.item.material}` : `o${s.item.slot}`;
+    return `${k}:${s.count}:${Math.round(s.kg)}:${s.keep ? 1 : 0}`;
+  }).join(',') : 'none');
+  return [kit(c.me), kit(c.body), c.aboard, c.gravity, Math.round(c.suitLimitKg), cargo(c.stores.locker), cargo(c.stores.hold),
+    cargo(c.stores.backpack), cargo(c.stores.mule), cargo(c.body?.backpack())].join('|');
+}
+
+const STORE_NAME: Record<StoreId, string> = { locker: 'Locker', hold: 'Hold', backpack: 'Backpack', mule: 'Mule', body: 'Body' };
+
+/**
+ * A store as the end of a load move (hold design, 1): the hold and the mule to their limits; the backpack to its own
+ * limit and the suit's, worded by whichever binds; the locker (which refuses loads); none for a body.
+ */
+export function loadEnd(s: StoreId, c: EquipContext): LoadEnd | null {
+  if (s === 'body') return null;
+  const cargo = c.stores[s];
+  if (!cargo) return null;
+  if (s === 'backpack') {
+    const own = c.me.stats().backpackKg, carried = c.me.carriedKg(), bagFree = own - cargo.kg(), suitFree = c.suitLimitKg - carried;
+    return {
+      place: s, cargo, capKg: Math.min(own, c.suitLimitKg), freeKg: Math.max(0, Math.min(bagFree, suitFree)),
+      full: bagFree <= suitFree ? backpackFullText(cargo.kg(), own) : `Suit at its limit (${ofText(carried, c.suitLimitKg)})`,
+    };
+  }
+  return { place: s, cargo, capKg: cargo.limitKg, freeKg: cargo.free(), full: `${STORE_NAME[s]} full (${ofText(cargo.kg(), cargo.limitKg)})` };
+}
+
+/** The blocks or ore of a store's stack, or null (an item, a slot, or no such stack). */
+export function loadAt(r: SpotRef, c: EquipContext): Stack | null {
+  if (r.kind !== 'store') return null;
+  const s = storeCargo(r.store, c)?.stacks[r.stack];
+  return s && isLoad(s.item) ? s : null;
+}
+
+/** How many of a dragged block or ore stack fit in a store, or why none (hold design, 1 and 3). */
+export function fitLoad(from: SpotRef, to: StoreId, c: EquipContext): LoadFit {
+  const cargo = from.kind === 'store' && from.store !== 'body' ? storeCargo(from.store, c) : null, end = loadEnd(to, c);
+  return cargo && end && from.kind === 'store' ? loadFit(cargo, from.stack, end) : { ok: false, why: 'Out of reach' };
+}
+
+/** The status line under a drag over a tab: "Mule: 1.8 of 10 t, 5 fit", or why not. */
+export function fitText(f: LoadFit, to: StoreId, c: EquipContext): string {
+  if (!f.ok) return f.why;
+  const cargo = storeCargo(to, c)!, lim = to === 'backpack' ? c.me.stats().backpackKg : cargo.limitKg;
+  return `${STORE_NAME[to]}: ${ofText(cargo.kg(), lim)}, ${f.n} ${f.n === 1 ? 'fits' : 'fit'}`;
+}
+
+/** What a drag over a store's tab would do: green with how many fit, red with why not, or nothing over its own tab. */
+export function tabVerdict(r: SpotRef, to: StoreId, c: EquipContext): { ok: boolean; text: string } | null {
+  if (r.kind === 'store' && r.store === to) return null;
+  if (loadAt(r, c)) {
+    const f = fitLoad(r, to, c);
+    return { ok: f.ok, text: fitText(f, to, c) };
+  }
+  if (to === 'hold') return { ok: false, text: 'Only blocks and ore go in the hold' };
+  return { ok: true, text: '' };
+}
+
+/** Moves n of a store's block or ore stack into another store, by name (hold design, 1). */
+export function moveLoadAt(from: SpotRef, to: StoreId, n: number, c: EquipContext): MoveResult {
+  const cargo = from.kind === 'store' && from.store !== 'body' ? storeCargo(from.store, c) : null, end = loadEnd(to, c);
+  return cargo && end && from.kind === 'store' ? moveLoad(cargo, from.stack, end, n) : { ok: false, why: 'Out of reach' };
+}
+
+/** The same blocks or ore found again in their store (it may have changed meanwhile): their stack now, or null. */
+export function refindLoad(r: SpotRef, item: ItemKind, c: EquipContext): SpotRef | null {
+  if (r.kind !== 'store') return null;
+  const i = storeCargo(r.store, c)?.stacks.findIndex((s) => sameItem(s.item, item)) ?? -1;
+  return i >= 0 ? { kind: 'store', store: r.store, stack: i } : null;
+}
+
+/** A block or ore stack as a picture tile (hold design, 1): the picture comes from the block's material or the ore's commodity. */
+export interface LoadTile {
+  ref: SpotRef;
+  item: ItemKind;
+  count: number;
+  kg: number;
+  keep: boolean;
+  /** The ore's commodity id, or null for a block. */
+  commodity: string | null;
+  /** The tooltip: name, count and mass, and in the backpack what a click does. */
+  title: string;
+}
+
+export function loadTiles(s: StoreId, c: EquipContext): LoadTile[] {
+  const out: LoadTile[] = [];
+  storeCargo(s, c)?.stacks.forEach((st, i) => {
+    if (st.item.kind === 'item') return;
+    const name = itemName(st.item, c.commodities);
+    const keep = s !== 'backpack' ? '' : st.keep ? ' · kept when the lander unloads (click to unmark)' : ' · click to keep it when the lander unloads';
+    out.push({
+      ref: { kind: 'store', store: s, stack: i }, item: st.item, count: st.count, kg: st.kg, keep: st.keep,
+      commodity: st.item.kind === 'ore' ? c.commodities[st.item.slot - 1] ?? null : null,
+      title: `${name}${st.count > 1 ? ` × ${st.count}` : ''} · ${formatMass(st.kg)}${keep}`,
+    });
+  });
+  return out;
+}
+
+/** A store's fill bar under the tabs (hold design, 1): its text, how full (0 to 1), and red while over a limit. */
+export interface FillBar { text: string; share: number; over: boolean }
+
+export function fillBar(s: StoreId, c: EquipContext): FillBar | null {
+  const cargo = storeCargo(s, c);
+  if (!cargo) return null;
+  if (s === 'backpack') {
+    const carried = c.me.carriedKg(), own = c.me.stats().backpackKg;
+    if (carried > c.suitLimitKg + 1e-9) return { text: `Load ${ofText(carried, c.suitLimitKg, ' / ')}: over the suit's limit`, share: 1, over: true };
+    return own > 0 ? { text: `Backpack ${ofText(cargo.kg(), own, ' / ')}`, share: Math.min(1, cargo.kg() / own), over: false } : null;
+  }
+  if (s !== 'hold' && s !== 'mule') return null;
+  return { text: `${STORE_NAME[s]} ${ofText(cargo.kg(), cargo.limitKg, ' / ')}`, share: Math.min(1, cargo.kg() / cargo.limitKg), over: false };
+}
+
+/** What is dragged, in words for the Set down strip: "Sand block × 3 · 4.8 t", "Charge × 30 · 75 kg"; '' for nothing. */
+export function dragTitle(r: SpotRef, c: EquipContext): string {
+  const s = loadAt(r, c);
+  if (s) return `${itemName(s.item, c.commodities)}${s.count > 1 ? ` × ${s.count}` : ''} · ${formatMass(s.kg)}`;
+  const it = itemAt(r, c);
+  return it ? `${itemTitle(slotView(it, c.charge)!)} · ${formatMass(itemMass(it))}` : '';
 }

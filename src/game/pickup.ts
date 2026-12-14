@@ -4,7 +4,9 @@ import { material } from '../geology/materials';
 import type { PlaceSource } from '../voxel/inventory';
 import type { Cargo } from './cargo';
 import { backpackFullText } from './equipment';
-import type { ItemKind } from './mass';
+import { formatMass, tonnes, type ItemKind } from './mass';
+
+export { formatMass };
 
 /** Where an aimed drop goes when F is pressed (gear design, 3). */
 export type PickupRoute = 'pack' | 'mule' | 'too-heavy' | 'mule-too-heavy' | 'mule-full' | 'suit-full' | 'backpack-full' | 'no-backpack';
@@ -39,14 +41,6 @@ export function routePickup(c: PickupCheck): PickupRoute {
   if (c.kg > c.suitLimitKg) return 'too-heavy';
   if (c.kg > c.suitFreeKg) return 'suit-full';
   return c.hasPack ? 'backpack-full' : 'no-backpack';
-}
-
-/** Tonnes to one decimal, without a trailing ".0". */
-const tonnes = (kg: number): string => String(Number((kg / 1000).toFixed(1)));
-
-/** "2.7 t" from a tonne up (one decimal, a whole number without it), "400 kg" below. */
-export function formatMass(kg: number): string {
-  return Math.round(kg) < 1000 ? `${Math.round(kg)} kg` : `${tonnes(kg)} t`;
 }
 
 /** "Granite block", "Copper ore" (the planet's commodity of an ore slot), "Laser", "Battery pack", "Charge". */
