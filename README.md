@@ -136,12 +136,13 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
 | V | First person or over the shoulder |
 | Tab | The equipment screen (Tab or Esc closes it) |
 | Aboard: mouse, click, Esc | Look around the cockpit; click a screen to lean in; Esc or a second click leans back |
-| B | Build mode (on foot, outside the base): B or Esc closes it |
-| Build mode: 1 to 6, click | Choose a module on the strip (keys 1 to 4 are the belt keys outside build mode) |
-| Build mode: wheel | Turn the ghost 15° |
-| Build mode: left mouse | Build the ghost (green); red shows why not |
-| X | In build mode, take down the module you aim at; its cost goes back to the hold |
-| E at an airlock | Cycle it (2 s) |
+| B | Build mode (on foot): B or Esc closes it |
+| Build mode: 1 to 4, click | Choose a machine or the hatch on the strip (keys 1 to 4 are the belt keys outside build mode) |
+| Build mode: wheel | Turn the ghost (machines 15°, a hatch a quarter turn) |
+| Build mode: left mouse | Place the ghost (green) from the kit; red shows why not |
+| X | In build mode, take the machine or hatch you aim at back into the kit |
+| E at the builder unit | Open its screen (E or Esc closes it) |
+| E at a hatch | Cycle it (2 s) and step through |
 | ` | Debug panel: tool tier override, charge size and free building |
 
 - **Gravity is the planet's own.** The same push off the ground jumps about 7.5 m on the asteroid and 0.65 m on the
@@ -195,36 +196,36 @@ session that ties a visit together.
 
 ### The base
 
-Press B on foot, outside the base, to build round the lander. The design is in [docs/design/base.md](docs/design/base.md).
+You build dwellings block by block from the planet's own ground. The design is in
+[docs/design/base-blocks.md](docs/design/base-blocks.md), which builds on [docs/design/base.md](docs/design/base.md).
 
-- **Where and what it costs.** Build within 150 m of the lander. Costs come from the lander's hold: metal ore (iron,
-  nickel, aluminium, titanium, taken in that order), copper ore and rock (any block that holds no ice). "Free
-  building" in the debug panel is on by default, so nothing is taken until you turn it off.
-- **Six modules.** Costs are in kg from the hold.
+- **The builder unit.** The lander unloads it beside itself the first time you step outside on a planet. E opens its
+  screen: three recipe cards drawn as block pictures, a queue, a tray with "Take all" and the base's status. It
+  takes blocks from the backpack, the mule near it and the lander hold within 30 m, and runs on its own panel.
 
-  | Module | Cost | Job |
+  | Makes | From | Time |
   |---|---|---|
-  | Habitat | 600 metal, 40 copper, 1500 rock | A room 7 m wide with a wall screen |
-  | Airlock | 250 metal, 20 copper | The way in; E cycles it |
-  | Corridor | 150 metal, 400 rock | Joins two pressurised modules |
-  | Solar array | 60 metal, 30 copper, 120 rock | Power, 2 kW at the sun's height |
-  | Water extractor | 200 metal, 40 copper | Melts ice from the hold into water |
-  | Oxygen generator | 180 metal, 60 copper | Splits water into oxygen |
+  | Brick | 2 loose blocks (regolith, sand, talus, gravel) | 8 s |
+  | Glass | 2 blocks of sand, regolith or sandstone | 12 s |
+  | Cut stone | 1 light stone (siltstone, shale, limestone, breccia and the like) | 5 s |
 
-- **Build mode.** The strip shows a picture of each module (1 to 6 or a click chooses one). The ghost stands where
-  you aim, up to 12 m away, and the wheel turns it 15°. It is green if it can be built and red if not, with the
-  reason under the crosshair ("Too steep", "Blocked"). Modules stand on legs from 0.2 to 1.6 m, so the ground is
-  never flattened. B or Esc closes build mode.
-- **Joining.** Habitats, corridors and airlocks have ports. A ghost within 2 m of a free port snaps to it. A
-  pressurised group needs an airlock to be entered.
-- **Inside.** E at an airlock cycles it in 2 s, and the suit refills inside it. In the base you breathe its air (the
-  HUD shows "BASE AIR"); the jetpack and the helmet lamp are off.
+- **Blocks.** Place blocks as you always could, dug or made. Brick, glass, cut stone and solid natural rock seal.
+  Loose blocks (regolith, sand, talus, gravel) and porous ones (sandstone and the like) leak, so a room on regolith
+  ground needs a brick or stone floor. The chosen block's picture carries a red "leaks" badge when it leaks.
+- **Rooms.** A room is the space behind a hatch, closed on every side. Every block you place or dig near a hatch
+  checks the room again at once: the HUD reads "Room: leaks (4 m)", "Room: filling 60%" or "Room: sealed", and a red
+  box marks the gap. A leaking block is refused at the gap and in the wall of a closed room. A closed room fills from
+  the base's oxygen store (0.3 kg a cubic metre); digging a wall out loses its air ("Room depressurised").
+- **Inside.** E at a hatch cycles it in 2 s and takes you through. In a full room you breathe base air (the HUD shows
+  "BASE AIR"), the jetpack is off, and the suit refills by the hatch, whose inside face has a status screen.
+- **Machines.** The solar array, water extractor and oxygen generator are bought machines; until there is a shop the
+  lander's kit carries one of each and two hatches. Place them in build mode and take them back with X. "Free
+  building" in the debug panel (on by default) makes machines and hatches unlimited; blocks are never free.
 - **The network.** Each second the solar arrays give power, the generator runs first and the extractor takes ice from
   the hold with what is left. The base holds up to 2 t of water and 200 kg of oxygen, and its oxygen tops up the
-  lander's first. The habitat's wall screen and the cockpit's life support screen show the stores.
-- **Taking down.** In build mode, X takes down the module you aim at and returns what it cost to the hold.
-- **Footprints and saving.** You cannot dig or place blocks inside a module's footprint. The base is saved per
-  planet; older saves load with no base.
+  lander's first.
+- **Saving.** The base is saved per planet; placed blocks are saved as dug blocks are. A base from base part 1 loads
+  with its habitat, corridor and airlock removed and their cost paid back into the hold.
 
 ## Planet viewer
 
