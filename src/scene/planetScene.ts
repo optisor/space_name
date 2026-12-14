@@ -267,6 +267,8 @@ export class PlanetScene {
   private driveReport: DigReport | null = null;
   /** Seconds since a running report was last shown. */
   private sinceReport = 0;
+  /** Blocks the owner keeps whole (the game's module footprints): no tool damages them. */
+  private protect: ((b: BlockPos) => boolean) | null = null;
 
   constructor(private host: HTMLElement) {}
 
@@ -723,7 +725,9 @@ export class PlanetScene {
    */
   private hit(tool: ToolId, at: BlockPos[], amount: number, emit: boolean, tier = this.tier): DigReport | null {
     if (!this.planet || !this.dig || !this.carvable) return null;
-    const report = this.dig.hit(tool, at, amount, tier);
+    const keep = this.protect, list = keep ? at.filter((b) => !keep(b)) : at;
+    if (!list.length) return null;
+    const report = this.dig.hit(tool, list, amount, tier);
     if (emit) this.onDug(report);
     return report;
   }
@@ -738,6 +742,11 @@ export class PlanetScene {
     const a = this.aimedHit && this.aimedHit.dist <= reach ? this.aimedHit : this.aimNow(reach);
     if (!a || !this.dig || !material) return null;
     return this.dig.place(a.place, material, this.camera.position, source, blocked);
+  }
+
+  /** Blocks no tool may damage (the game's module footprints), or null for none. */
+  setProtected(fn: ((b: BlockPos) => boolean) | null): void {
+    this.protect = fn;
   }
 
   /** The re-meshes of one batch of block changes, after its grids went to the worker. */

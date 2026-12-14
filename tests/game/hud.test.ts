@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { batteryText, formatDistance, loadText, muleText, oxygenText, stackText, vignetteCss } from '../../src/game/hud';
+import { batteryText, formatDistance, loadText, muleText, oxygenText, promptText, stackText, vignetteCss } from '../../src/game/hud';
 
 describe('hud formatters', () => {
   it('formats distances in metres and kilometres', () => {
@@ -39,5 +39,20 @@ describe('hud formatters', () => {
     expect(c.opacity).toBe('1.000');
     expect(c.background).toContain('transparent 20.0%');
     expect(Number(vignetteCss(0.05, 0).opacity)).toBeGreaterThan(0);
+  });
+});
+
+describe('the prompt', () => {
+  const S = { aboard: false, canBoard: false, nearBody: false, bodyAimed: false, airlock: false, inBase: false };
+
+  it('says what E does here, the airlock first inside the base', () => {
+    expect(promptText(S)).toBe('');
+    expect(promptText({ ...S, aboard: true })).toBe('E: step out · click a screen');
+    expect(promptText({ ...S, canBoard: true })).toBe('E: board');
+    expect(promptText({ ...S, airlock: true })).toBe('E: cycle the airlock');
+    expect(promptText({ ...S, canBoard: true, airlock: true })).toBe('E: board');
+    expect(promptText({ ...S, canBoard: true, airlock: true, inBase: true })).toBe('E: cycle the airlock');
+    expect(promptText({ ...S, nearBody: true })).toBe("E: the body's kit");
+    expect(promptText({ ...S, bodyAimed: true })).toBe('F: load the body onto the mule');
   });
 });

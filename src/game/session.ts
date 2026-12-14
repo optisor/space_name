@@ -5,11 +5,16 @@ import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
+import { WORLD_LOOKS } from '../render/presets';
 import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
 import type { Vec3 } from '../voxel/solidity';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
+import { Base, NO_AIR, sunHeight, type AirHere, type Module, type Network } from './base';
+import { takeIce } from './baseCost';
+import { NO_SHAPE, type BaseShape } from './baseShape';
+import { BaseView } from './baseView';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
 import { Cargo } from './cargo';
@@ -38,7 +43,7 @@ import { formatMass, itemColour, itemName, pickupMessage, placeFrom, placeMateri
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import type { GameSaves } from './saving';
-import { equipScreen, holdScreen, lifeScreen, planetScreen, powerScreen, type ScreenLine, type ScreenState } from './screens';
+import { baseScreen, equipScreen, holdScreen, lifeScreen, planetScreen, powerScreen, type ScreenLine, type ScreenState } from './screens';
 import { ShipAir } from './shipAir';
 import { surveyColumn, surveyText } from './survey';
 
@@ -86,6 +91,12 @@ export interface HudState {
   drop: string | null;
   /** The survey helmet's visor reading: the aimed block and what lies behind it; null without one. */
   visor: string | null;
+  /** Breathing the base's oxygen: the HUD shows BASE AIR (base design, 4). */
+  baseAir: boolean;
+  /** In a pressurised module's room. */
+  inBase: boolean;
+  /** E cycles an airlock from here. */
+  airlock: boolean;
 }
 
 const O = T.onFoot;
@@ -128,6 +139,10 @@ export class GameSession {
   aboard = false;
   /** The ship's oxygen reserve (cockpit design, 4). */
   shipAir = ShipAir.full();
+  /** The base on this planet (base design); `begin` sets the saved one or a new one. */
+  base = new Base();
+  /** The debug panel's free building: modules cost nothing (on until there is an economy, as the full locker is). Not saved. */
+  freeBuild = true;
   /** Shoulder camera (V) rather than first person. */
   shoulder = false;
   yaw = 0;
@@ -201,6 +216,19 @@ export class GameSession {
   private readonly fpGait = new Gait();
   /** The helmet lamp: one spotlight for the whole visit, dark when off. */
   private lamp: HelmetLamp | null = null;
+  /** The built modules in the scene, their lamp and wall screens. */
+  private baseView: BaseView | null = null;
+  /** The modules' collision shapes, added to the world's blocks in `solid`. */
+  private shape: BaseShape = NO_SHAPE;
+  /** The base's air where the player's chest is, worked out each step. */
+  private air: Readonly<AirHere> = NO_AIR;
+  /** The sun's height factor on this planet (its world look's sunDir). */
+  private sun = 0;
+  /** "Base oxygen empty" has shown since the base's air last covered a breath. */
+  private baseEmptyWarned = false;
+  private sinceBaseScreens = Infinity;
+  /** The walker's load with the jetpack held off, used inside the base (the fuel is kept). */
+  private readonly noJet: LoadEffect = { ...NO_LOAD };
   /** The survey visor's reading, updated every surveyEvery. */
   private sinceSurvey = Infinity;
   private visor: string | null = null;
@@ -234,7 +262,12 @@ export class GameSession {
   private readonly cam: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly muzzle = new THREE.Vector3();
   private readonly ray = new THREE.Vector3();
-  private readonly solid: Solidity = (x, y, z) => this.scene.dig?.solidAt(x, y, z) ?? NaN;
+  /** The world's blocks and the base's modules: what the player, the mule and the shoulder camera move against. */
+  private readonly solid: Solidity = (x, y, z) => (this.shape.solid(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
+  /** The world's blocks alone: where modules may stand. */
+  private readonly worldSolid: Solidity = (x, y, z) => this.scene.dig?.solidAt(x, y, z) ?? NaN;
+  /** The extractor's feed: the water in the hold's next ice-bearing item. */
+  private readonly feed = (): number => takeIce(this.lander.hold, this.planet?.meta.geology.commodities ?? []);
   /** The mule's cargo while it is within reach (it gives blocks to place), else null. */
   private readonly muleIfNear = (): Cargo | null => (this.muleNear() ? this.mule.cargo : null);
   /** The walker's boots and jetpack, refreshed when the kit changes. */
@@ -318,6 +351,7 @@ export class GameSession {
       this.lander.locker = r.locker;
       this.oxygen = r.oxygen;
       this.shipAir = r.shipAir ?? ShipAir.full();
+      this.base = r.base ?? new Base();
       this.crew = r.crew;
       this.chargeSize = r.chargeSize;
     } else {
@@ -333,6 +367,7 @@ export class GameSession {
       this.mule = new Mule(s.x + G.muleStart, this.groundAt({ x: s.x + G.muleStart, y: s.y, z: s.z }).y, s.z);
       this.oxygen = new Oxygen();
       this.shipAir = ShipAir.full();
+      this.base = new Base();
       this.chargeSize = Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2);
       if (saved.corrupt) this.onMessage('Your saved progress for this planet could not be read; starting fresh at the pad. Your digging is kept.', true);
       if (saved.unread) this.onMessage("Your saved progress for this planet could not be read, so this visit won't be saved over it.", true);
@@ -345,6 +380,11 @@ export class GameSession {
     this.tierOverride = null;
     this.batteryWarned = this.laserCharge() <= G.batteryWarn;
     this.selected = this.bag().materials()[0] ?? 0;
+    this.shape = this.base.shape();
+    this.air = NO_AIR;
+    this.baseEmptyWarned = false;
+    this.sinceBaseScreens = Infinity;
+    this.sun = sunHeight(WORLD_LOOKS[typeOf(p).id].atmosphere.sunDir);
 
     const s = this.scene;
     const e = this.player.eye();
@@ -386,12 +426,17 @@ export class GameSession {
     // refreshKit ran before they existed: dress them for the kit now.
     this.fpArms.setLook(this.kit.look());
     this.lamp.setRange(this.kit.stats().lampRange);
+    // The base's lamp (dark) and a wall-screen stand-in go in now, like the helmet lamp, so warmShaders compiles for them.
+    this.baseView = new BaseView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
+    this.baseView.sync(this.base, false);
+    s.setProtected((b) => this.base.protects(b));
     // The see-through shaders, compiled now that the cabin and helmet lamps are in the scene (open was told to wait).
     // The cabin and the outside lander are both shown meanwhile, so whichever is hidden now is compiled too: the cabin's
     // screens otherwise linked their program on first boarding, a 70 ms frame.
     if (this.landerModel) this.landerModel.visible = true;
     this.cockpit.show(true);
     s.warmShaders();
+    this.baseView.warmed();
     this.showAboard(this.aboard);
     this.drawMule();
     this.drawBodies();
@@ -419,6 +464,9 @@ export class GameSession {
     this.landerModel = null;
     this.astronaut?.dispose();
     this.bodies?.dispose();
+    this.baseView?.dispose();
+    this.baseView = null;
+    this.scene.setProtected(null);
     this.scene.close();
     this.mats?.dispose();
     this.mats = null;
@@ -597,6 +645,28 @@ export class GameSession {
     while (k < n && this.mule.cargo.add(item, itemKg(item))) k++;
     if (k) this.dirty = true;
     return k;
+  }
+
+  /** Browser checks: the base's modules, stores, last network step and the air where the player is. */
+  debugBase(): {
+    modules: { id: number; kind: string; x: number; y: number; z: number; yaw: number; lock: string | null }[];
+    water: number; oxygen: number; hopper: number; network: Network;
+    air: { module: number | null; breathable: boolean; refill: boolean }; sun: number;
+  } {
+    const b = this.base;
+    return {
+      modules: b.modules.map((m) => ({ id: m.id, kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw, lock: b.lock(m.id) })),
+      water: b.water, oxygen: b.oxygen, hopper: b.hopper, network: b.network,
+      air: { module: this.air.module?.id ?? null, breathable: this.air.breathable, refill: this.air.refill }, sun: this.sun,
+    };
+  }
+
+  /** Browser checks: sets the base's water and oxygen, kg, held to the stores' sizes. */
+  debugFillBase(waterKg: number, oxygenKg: number): void {
+    const held = (v: number, max: number) => (Number.isFinite(v) ? Math.max(0, Math.min(max, v)) : 0);
+    this.base.water = held(waterKg, T.base.waterMaxKg);
+    this.base.oxygen = held(oxygenKg, T.base.oxygenMaxKg);
+    this.dirty = true;
   }
 
   /** Browser checks: sets the loaded pack's charge (0 to 1). */
@@ -846,9 +916,13 @@ export class GameSession {
 
   private place(): void {
     if (!this.active()) return;
-    const r = this.scene.placeAimed(this.selected, placeFrom(this.bag(), this.muleIfNear), (b) => this.player.overlaps(b));
+    const why = { base: false };
+    const r = this.scene.placeAimed(this.selected, placeFrom(this.bag(), this.muleIfNear), (b) => {
+      why.base = this.base.protects(b);
+      return why.base || this.player.overlaps(b);
+    });
     if (!r) return;
-    if (!r.ok && r.reason === 'player') this.onMessage("Can't place a block where you stand");
+    if (!r.ok && r.reason === 'player') this.onMessage(why.base ? "Can't place a block inside a module's footprint" : "Can't place a block where you stand");
     if (r.ok) {
       this.dirty = true;
       this.fixSelected();
@@ -908,14 +982,36 @@ export class GameSession {
       return;
     }
     this.eyeAt(this.eye);
+    this.setChest();
+    const lock = this.base.lockNear(this.chest);
+    // Inside a module the airlock comes first; outside, the lander does.
+    if (lock && this.air.module) {
+      this.cycleLock(lock);
+      return;
+    }
     if (this.lander.canBoard(this.eye)) {
       this.firing = false;
       this.scene.setFiring(false);
       this.startFade('board');
       return;
     }
+    if (lock) {
+      this.cycleLock(lock);
+      return;
+    }
     const i = this.crew.nearBody(this.chest, O.bodyReach, this.mule);
     if (i >= 0) this.onPanel('body');
+  }
+
+  /** E at an airlock (base design, 4): its doors shut, it cycles, the far door opens; not while you stand in a doorway. */
+  private cycleLock(m: Module): void {
+    if (!this.base.doorClear(m, this.player)) {
+      this.onMessage('Stand clear of the airlock doors', true);
+      return;
+    }
+    if (!this.base.cycle(m.id)) return;
+    this.onMessage(this.base.lock(m.id) === 'toIn' ? 'Airlock cycling in' : 'Airlock cycling out');
+    this.dirty = true;
   }
 
   private startFade(then: 'board' | 'leave'): void {
@@ -1118,8 +1214,13 @@ export class GameSession {
         if (!this.aboard && !this.fade.closing()) this.walk(dt, p);
         this.stepGear(dt);
         this.stepMule(dt, typeOf(p).gravity);
-        // Aboard, the crew breathes the ship's oxygen; once it is empty, the suit tank drains aboard too.
-        const cabinAir = this.aboard && this.shipAir.breathe(dt);
+        this.stepBase(dt);
+        // Aboard, the crew breathes the ship's oxygen; in the base, the base's; once that is empty, the suit tank drains.
+        const cabinAir = this.aboard ? this.shipAir.breathe(dt) : this.air.breathable && this.base.breathe(dt);
+        if (!this.aboard && this.air.breathable) {
+          if (!cabinAir && !this.baseEmptyWarned) this.onMessage('Base oxygen empty: breathing the suit tank', true);
+          this.baseEmptyWarned = !cabinAir;
+        }
         if (this.shipAir.warned()) this.onMessage(`Ship's oxygen ${Math.round(C.o2Warn * 100)}%`, true);
         for (const e of this.oxygen.step(dt, cabinAir)) this.oxygenEvent(e);
         this.dirty = true;
@@ -1143,6 +1244,7 @@ export class GameSession {
     this.setFade();
     this.drawMule();
     this.drawScreens(dt);
+    this.drawBaseScreens(dt);
     this.scene.setActive(this.active());
     this.sinceHud += dt;
     if (this.sinceHud >= O.hudEvery) {
@@ -1216,6 +1318,42 @@ export class GameSession {
     this.muleWasStuck = m.stuck;
   }
 
+  /**
+   * The base each step (base design, 3 and 4): airlocks and the network run, its oxygen tops up the lander's reserve,
+   * the collision shapes follow doors and modules (the player is moved out of a wall, the mule looks at its ground
+   * again), the air where the chest is, the suit tank refilling in an airlock cycled in, and the view.
+   */
+  private stepBase(dt: number): void {
+    const b = this.base;
+    b.step(dt, this.sun, this.feed);
+    b.topUp(this.shipAir);
+    const shape = b.shape();
+    if (shape !== this.shape) {
+      this.shape = shape;
+      if (!this.aboard) {
+        const r = this.player.unstick(this.solid);
+        if (r === 'stuck') this.placeAt(this.lander.spawnPoint());
+        else if (r === 'moved') this.stepLag = 0;
+      }
+      this.mule.groundChanged();
+      this.muleDrawn.x = NaN;
+    }
+    this.setChest();
+    this.air = this.aboard ? NO_AIR : b.air(this.chest);
+    if (this.air.refill) b.refill(this.oxygen);
+    this.baseView?.update(b, dt, this.air.module);
+  }
+
+  /** The habitats' wall screens, on foot, at most screenHz times a second. */
+  private drawBaseScreens(dt: number): void {
+    const v = this.baseView;
+    if (!v || this.aboard || !v.hasScreens()) return;
+    this.sinceBaseScreens += dt;
+    if (this.sinceBaseScreens < 1 / C.screenHz) return;
+    this.sinceBaseScreens = 0;
+    v.drawScreens(baseScreen(this.base.screenState(this.sun)));
+  }
+
   /** Places the mule's model: tilted to the ground under its front and back, its load redrawn when it changes. */
   private drawMule(): void {
     const md = this.muleModel, m = this.mule, d = this.muleDrawn;
@@ -1264,7 +1402,14 @@ export class GameSession {
       this.load = loadEffect(kg, type.gravity, this.kit.stats().loadN);
     }
     const wasGround = pl.onGround, y0 = pl.y;
-    pl.step(dt, moveInput(this.input?.frameHeld() ?? NO_KEYS, this.yaw, this.move), env, this.solid, this.load, this.walkKit);
+    // Inside the base the jetpack gives no lift (its fuel is kept).
+    let load = this.load;
+    if (this.air.module) {
+      Object.assign(this.noJet, this.load);
+      this.noJet.canJet = false;
+      load = this.noJet;
+    }
+    pl.step(dt, moveInput(this.input?.frameHeld() ?? NO_KEYS, this.yaw, this.move), env, this.solid, load, this.walkKit);
     // A step-up on the ground lifts the feet at once; the drawn eye eases after them. Slopes are followed as they are.
     const rise = pl.y - y0;
     if (wasGround && pl.onGround && rise > O.stepEaseMin) this.stepLag = Math.max(-this.walkKit.stepUp, this.stepLag - rise);
@@ -1273,7 +1418,7 @@ export class GameSession {
   private oxygenEvent(e: 'warn20' | 'warn10' | 'empty' | 'dead'): void {
     if (e === 'warn20') this.onMessage('Oxygen 20%', true);
     else if (e === 'warn10') this.onMessage('Oxygen 10%', true);
-    else if (e === 'empty') this.onMessage(this.aboard ? "Suffocating: the ship's oxygen is empty" : 'Suffocating: get to the lander', true);
+    else if (e === 'empty') this.onMessage(this.aboard ? "Suffocating: the ship's oxygen is empty" : this.air.breathable ? "Suffocating: the base's oxygen is empty" : 'Suffocating: get to the lander', true);
     else this.die();
   }
 
@@ -1344,7 +1489,7 @@ export class GameSession {
       const speed = pl.onGround ? Math.hypot(pl.vx, pl.vz) : 0;
       fp.update(this.fpGait.step(dt, speed), speed / O.walk);
     }
-    this.lamp?.place(eye, this.dir, !this.aboard && !this.over);
+    this.lamp?.place(eye, this.dir, !this.aboard && !this.over && !this.air.module);
     this.placeMuzzle(shoulder);
   }
 
@@ -1476,6 +1621,9 @@ export class GameSession {
       lander: this.bearingTo(l.x, l.z, l.y),
       bodies: this.bodyBearings(),
       surfaceSeconds: this.clock,
+      base: this.base.modules.length
+        ? { waterKg: this.base.water, waterMaxKg: T.base.waterMaxKg, oxygenKg: this.base.oxygen, oxygenMaxKg: T.base.oxygenMaxKg }
+        : undefined,
     };
   }
 
@@ -1519,6 +1667,9 @@ export class GameSession {
         : null,
       drop: d && dropItem ? `${itemName(dropItem, ids)} · ${formatMass(itemKg(dropItem, d.tonnes))}` : null,
       visor: this.visor,
+      baseAir: this.air.breathable && this.base.oxygen > 0,
+      inBase: !!this.air.module,
+      airlock: !this.aboard && !!this.base.lockNear(this.chest),
     };
   }
 
@@ -1529,6 +1680,7 @@ export class GameSession {
       v: 3, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, hold: this.lander.hold, locker: this.lander.locker, mule: this.mule, oxygen: this.oxygen,
       crew: this.crew, chargeSize: this.chargeSize, drops: this.scene.savedDrops(), shipAir: this.shipAir,
+      base: this.base,
     }));
   }
 

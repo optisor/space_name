@@ -54,6 +54,17 @@ export function vignetteCss(oxygen: number, suffocating: number): { opacity: str
   return { opacity: opacity.toFixed(3), background: `radial-gradient(ellipse closest-side at 50% 50%, transparent ${clear.toFixed(1)}%, #000 100%)` };
 }
 
+/** The prompt line: aboard, what E and a click do; on foot, what E or F would do here (inside the base E works the airlock first). */
+export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'airlock' | 'inBase'>): string {
+  if (s.aboard) return 'E: step out · click a screen';
+  if (s.airlock && s.inBase) return 'E: cycle the airlock';
+  if (s.canBoard) return 'E: board';
+  if (s.airlock) return 'E: cycle the airlock';
+  if (s.nearBody) return "E: the body's kit";
+  if (s.bodyAimed) return 'F: load the body onto the mule';
+  return '';
+}
+
 /** Arrow colours: the lander, the mule, then each body. */
 const LANDER_COLOUR = '#7fd6ff', MULE_COLOUR = '#ffd24f', BODY_COLOUR = '#ff9a6b';
 const lineSig = (ls: readonly CargoLine[]) => ls.map((l) => `${l.name}:${l.count}:${l.kg.toFixed(1)}:${l.keep ? 1 : 0}`).join('|');
@@ -88,6 +99,8 @@ export class Hud {
   private readonly aimName: HTMLElement;
   /** The survey helmet's reading above the crosshair. */
   private readonly visor: HTMLElement;
+  /** BASE AIR while breathing the base's oxygen (base design, 4). */
+  private readonly baseAir: HTMLElement;
   private readonly pips: HTMLElement[] = [];
   private readonly aim: HTMLElement;
   private readonly drop: HTMLElement;
@@ -135,6 +148,8 @@ export class Hud {
     el('div', 'crosshair', b);
     this.visor = el('div', 'visor', b);
     this.visor.hidden = true;
+    this.baseAir = el('div', 'base-air', b, 'BASE AIR');
+    this.baseAir.hidden = true;
     const under = el('div', 'under', b);
     this.drop = el('div', 'drop-aim', under);
     this.aim = el('div', 'aim', under);
@@ -212,7 +227,7 @@ export class Hud {
 
     // Aboard, the walking bars, tool slots and arrows give way to the cockpit's screens.
     this.box.classList.toggle('aboard', s.aboard);
-    const prompt = s.aboard ? 'E: step out · click a screen' : s.canBoard ? 'E: board' : s.nearBody ? "E: the body's kit" : s.bodyAimed ? 'F: load the body onto the mule' : '';
+    const prompt = promptText(s);
     setText(this.prompt, prompt);
     this.prompt.hidden = !prompt;
 
@@ -225,6 +240,7 @@ export class Hud {
     if (s.drop) setText(this.drop, s.drop);
     this.visor.hidden = !s.visor;
     if (s.visor) setText(this.visor, s.visor);
+    this.baseAir.hidden = !s.baseAir;
 
     this.syncPack(s);
   }

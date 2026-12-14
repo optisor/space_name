@@ -229,6 +229,8 @@ if (import.meta.env.DEV) {
       debugMule: () => session.debugMule(),
       debugGive: (material: number, n: number) => session.debugGive(material, n),
       debugBattery: (charge: number) => session.debugBattery(charge),
+      debugBase: () => session.debugBase(),
+      debugFillBase: (water: number, oxygen: number) => session.debugFillBase(water, oxygen),
       debugCockpit: () => session.debugCockpit(),
       debugShipAir: (share: number) => session.debugShipAir(share),
       debugLook: (yaw: number, pitch: number) => session.debugLook(yaw, pitch),
