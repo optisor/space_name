@@ -119,6 +119,19 @@ face.
   and the suit refills from the store while you stand within 2 m of the inside face of the hatch.
 - If a room stops being closed, its air is lost and the message "Room depressurised" shows.
 - A room is rechecked when a block changes within 24 m of a hatch, and when a hatch is placed or taken.
+
+**Building airtight** (user: "when we build, the point is to keep everything air tight").
+
+- Airtightness is shown live while you build. Every block you place or dig within 24 m of a hatch rechecks its room
+  at once. The HUD shows the nearest hatch's room as "Room: sealed", "Room: leaks (4 m)" or "Room: filling 60%",
+  and the leak marker moves to the next leak.
+- The block chosen for placing shows whether it seals. Its HUD picture gets a small "leaks" badge when it is loose or
+  porous: regolith, sand, talus, gravel, sandstone and the like.
+- Placing a leaking block into the wall of a sealed or filling room is refused with "That block leaks: use brick,
+  glass or cut stone". This happens when the block borders a cell of that room. A sealed room cannot be broken by
+  accident with the wrong block.
+- Digging a block out of a full room's wall is allowed: the air is lost and the room depressurises. A sealed room is
+  broken deliberately.
 - With an empty oxygen store, a room cannot fill. It shows "No oxygen to fill the room".
 
 ## 5. Build mode
