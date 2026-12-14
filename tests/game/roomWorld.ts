@@ -1,3 +1,4 @@
+import { Base, type Dir, type Hatch } from '../../src/game/base';
 import { BASALT, BRICK } from '../../src/geology/materials';
 import { EMPTY, HATCH_CELL, UNKNOWN, cellKey, type RoomWorld } from '../../src/game/rooms';
 
@@ -32,4 +33,15 @@ export function room(): Fake {
   w.set(1, 0, -1, HATCH_CELL);
   w.set(1, 1, -1, HATCH_CELL);
   return w;
+}
+
+/**
+ * The same room with the base's own hatch in it: facing in (`dir` 0, its front +z into the room) or facing out (`dir` 2,
+ * as when placed from outside, so side 0 is the outside).
+ */
+export function hatched(dir: Dir = 0): { base: Base; w: Fake; h: Hatch } {
+  const base = new Base(), w = room();
+  w.hatch = (x, y, z) => base.hatchAt(x, y, z);
+  const h = base.addHatch({ x: 1, y: 0, z: -1, dir, fromKit: true });
+  return { base, w, h };
 }

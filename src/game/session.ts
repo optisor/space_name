@@ -14,7 +14,7 @@ import { crackStage, health } from '../voxel/damage';
 import type { Vec3 } from '../voxel/solidity';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, NO_ROOM_AIR, beyond, distToRect, groundBelow, pickPiece, sunHeight, takeBackRefusal, type Hatch, type HatchSide, type Network,
+  Base, NO_ROOM_AIR, beyond, builderFirst, distToRect, groundBelow, pickPiece, sunHeight, takeBackRefusal, type Hatch, type HatchSide, type Network,
   type RoomAir, type RoomStatus, type Side,
 } from './base';
 import { takeIce } from './baseCost';
@@ -838,7 +838,8 @@ export class GameSession {
   }
 
   private press(a: Action): void {
-    if (this.over) return;
+    // A hatch crossing holds you still: no key acts until it is done.
+    if (this.over || this.crossing) return;
     if (this.build?.open && this.buildKey(a)) return;
     const n = BELT_KEYS.indexOf(a);
     if (n >= 0) {
@@ -862,6 +863,11 @@ export class GameSession {
         this.kitChanged();
         break;
       case 'equipment':
+        // One screen at a time: the builder's closes first.
+        if (this.builderOpen) {
+          this.builderOpen = false;
+          this.onBuilder(false);
+        }
         this.onPanel();
         break;
       case 'unfocus':
@@ -931,7 +937,11 @@ export class GameSession {
   }
 
   private fire(down: boolean): void {
-    this.firing = down && this.active();
+    this.firing = down && this.active() && !this.crossing;
+    if (this.crossing) {
+      this.scene.setFiring(false);
+      return;
+    }
     if (this.build?.open) {
       // In build mode the tools are away and a click builds.
       this.firing = false;
@@ -1022,14 +1032,17 @@ export class GameSession {
 
   /**
    * A right click places the chosen block (base part 1b, 4 and 5): not in a machine's, the builder's or a hatch's
-   * footprint, not where you stand, and a loose or porous block not in or beside a closed room.
+   * footprint, not where you stand, and a loose or porous block not in or beside a closed room nor in a leak shown for
+   * a hatch near it. Not while a hatch crossing holds you still.
    */
   private place(): void {
-    if (!this.active() || this.build?.open) return;
-    const why = { text: '' }, m = this.selected;
+    if (!this.active() || this.build?.open || this.crossing) return;
+    // The leaks shown are the ones a loose block is refused at: found against the world as it is now.
+    if (this.roomsDirty) this.recheckRooms();
+    const why = { text: '' }, m = this.selected, leaks = !this.roomsDirty;
     const r = this.scene.placeAimed(m, placeFrom(this.bag(), this.muleIfNear), (b) => {
       if (this.base.protects(b)) why.text = "Can't place a block in a machine's, the builder's or a hatch's footprint";
-      else if (!seals(m) && this.base.bordersRoom(b)) why.text = 'That block leaks: use brick, glass or cut stone';
+      else if (!seals(m) && this.base.refusesLeaky(b, leaks)) why.text = 'That block leaks: use brick, glass or cut stone';
       else if (this.player.overlaps(b)) why.text = "Can't place a block where you stand";
       else return false;
       return true;
@@ -1091,7 +1104,8 @@ export class GameSession {
 
   /**
    * E: boards the lander or steps back out (each behind a fade to black); on foot, in a room the hatch comes first, then
-   * the lander, a hatch, the builder unit (E closes its open screen too) and a nearby body's tab of the equipment screen.
+   * the lander (unless you are nearer the builder unit's box, within its reach), a hatch, the builder unit (E closes its
+   * open screen too) and a nearby body's tab of the equipment screen.
    */
   private board(): void {
     if (this.waiting || this.fade.busy()) return;
@@ -1118,7 +1132,7 @@ export class GameSession {
       this.cycleHatch(hs);
       return;
     }
-    if (this.lander.canBoard(this.eye)) {
+    if (this.boardsLander()) {
       this.firing = false;
       this.scene.setFiring(false);
       this.startFade('board');
@@ -1156,7 +1170,7 @@ export class GameSession {
   /** Whether the walker would stand clear with its feet at `p` (the world with the base). */
   private bodyFits(p: Vec3): boolean {
     const r = O.radius;
-    for (const up of [0.2, 0.9, 1.6])
+    for (const up of T.base.hatch.fitProbes)
       for (const [ox, oz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]])
         if (!(this.solid(p.x + ox, p.y + up, p.z + oz) <= 0)) return false;
     return true;
@@ -1182,6 +1196,12 @@ export class GameSession {
     this.saveNow();
   }
 
+  /** Whether E boards the lander here: within boarding distance, and not nearer the builder unit's box within its reach. */
+  private boardsLander(): boolean {
+    const u = this.base.builder;
+    return this.lander.canBoard(this.eye) && !(u && builderFirst(u, this.player, this.lander.at));
+  }
+
   /** Whether you are within the builder's reach of its box. */
   private nearBuilder(u: BuilderUnit): boolean {
     const [w, , d] = T.base.builder.size;
@@ -1203,7 +1223,12 @@ export class GameSession {
     const u = this.base.builder;
     if (!u) return;
     // Idle (no job, nothing queued), a step does nothing: the sources are listed only while it has work.
-    if ((u.job || u.queue.length) && u.step(dt, this.builderSources(u)).length) this.dirty = true;
+    if (u.job || u.queue.length) {
+      const queued = u.queue.length, done = u.step(dt, this.builderSources(u)).length;
+      // A job started takes its inputs: the block chosen for placing may be gone.
+      if (u.queue.length < queued) this.fixSelected();
+      if (done || u.queue.length < queued) this.dirty = true;
+    }
     if (this.builderOpen && (this.aboard || !this.nearBuilder(u))) {
       this.builderOpen = false;
       this.onBuilder(false);
@@ -1212,13 +1237,12 @@ export class GameSession {
 
   /**
    * The lander unloads the builder once the ground where it goes is loaded (base part 1b, 3). The spot is searched on whole
-   * world metres: the lander's point rounded to one.
+   * world metres, kept clear of the lander's real point.
    */
   private unloadBuilder(): void {
     const at = this.lander.at;
     if (!this.scene.ready(at.x, at.z + T.base.builder.fromLander)) return;
-    const from = { x: Math.round(at.x), y: at.y, z: Math.round(at.z) };
-    const spot = builderSpot((x, z) => groundBelow(this.worldSolid, x, z, at.y + 20, 60), from);
+    const spot = builderSpot((x, z) => groundBelow(this.worldSolid, x, z, at.y + 20, 60), at);
     if (!spot) return;
     this.base.setBuilder(new BuilderUnit(spot.x, spot.y, spot.z, spot.yaw));
     this.builderView?.sync(this.base.builder);
@@ -1280,10 +1304,13 @@ export class GameSession {
     return this.cells.world;
   }
 
-  /** Checks every room now; until the ground under every hatch is loaded it waits, the rooms left as they were (base part 1b, 4). */
+  /**
+   * Checks every room now (base part 1b, 4). The first check waits until the ground under every hatch is loaded; later
+   * ones run, a side that meets unloaded ground keeping its room as it was.
+   */
   private recheckRooms(): void {
     const w = this.roomWorld();
-    if (!w || !this.base.hatches.every((h) => this.scene.ready(h.x, h.z))) {
+    if (!w || (!this.base.checked && !this.base.hatches.every((h) => this.scene.ready(h.x, h.z)))) {
       this.roomsDirty = true;
       return;
     }
@@ -1415,14 +1442,11 @@ export class GameSession {
       this.onMessage(p.why, true);
       return;
     }
-    const kind: BuildKind = p.kind, fromKit = !this.freeBuild;
-    if (p.kind === 'hatch') this.base.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit });
-    else this.base.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, fromKit });
-    if (fromKit) this.base.kit[kind]--;
+    this.base.build(p, !this.freeBuild);
     this.baseView?.sync(this.base, true);
     this.recheckRooms();
     b.recheck();
-    this.onMessage(`${BUILD_NAMES[kind]} placed`);
+    this.onMessage(`${BUILD_NAMES[p.kind]} placed`);
     this.saveNow();
   }
 
@@ -1440,11 +1464,7 @@ export class GameSession {
       this.onMessage(why, true);
       return;
     }
-    const kind: BuildKind = hit.kind === 'hatch' ? 'hatch' : hit.module.kind;
-    const fromKit = hit.kind === 'hatch' ? hit.hatch.fromKit : !!hit.module.fromKit;
-    if (hit.kind === 'hatch') this.base.removeHatch(hit.hatch.id);
-    else this.base.remove(hit.module.id);
-    if (fromKit) this.base.kit[kind]++;
+    const { kind, fromKit } = this.base.takeBack(hit);
     this.baseView?.sync(this.base, false);
     this.recheckRooms();
     this.onMessage(fromKit ? `${BUILD_NAMES[kind]} back in the kit` : `${BUILD_NAMES[kind]} taken back`);
@@ -2127,7 +2147,7 @@ export class GameSession {
       chargeSize: this.chargeSize,
       crewLeft: this.crew.left,
       aboard: this.aboard,
-      canBoard: !this.aboard && this.lander.canBoard(this.eye),
+      canBoard: !this.aboard && this.boardsLander(),
       nearBody: !this.aboard && this.crew.nearBody(this.chest, O.bodyReach, this.mule) >= 0,
       bodyAimed: !this.aboard && this.muleNear() && aimedBody(this.crew.bodies, this.eye, this.scene.camera.getWorldDirection(this.ray), G.reach, T.equip.bodyAim) >= 0,
       lander: this.bearingTo(l.x, l.z, l.y),

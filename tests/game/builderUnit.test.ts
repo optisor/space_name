@@ -146,4 +146,12 @@ describe('where the builder is unloaded', () => {
     expect(builderSpot((x) => x * 2, lander)).not.toBeNull();
     expect(builderSpot(() => NaN, lander)).toBeNull();
   });
+
+  it('searches whole metres round the lander, kept landerClear from its real point, not the rounded one', () => {
+    // Ground known only under a box at (101, 105): 5.10 m from (100, 100), 4.58 m from (100.45, 100.45).
+    const ground = (x: number, z: number) => (Math.abs(x - 101) <= 1.01 && Math.abs(z - 105) <= 0.71 ? 10 : NaN);
+    expect(builderSpot(ground, lander)).toMatchObject({ x: 101, z: 105 });
+    expect(builderSpot(ground, { x: 100.45, y: 10, z: 100.45 })).toBeNull();
+    expect(builderSpot(() => 10, { x: 100.45, y: 10, z: 100.45 })).toMatchObject({ x: 100, z: 106 });
+  });
 });

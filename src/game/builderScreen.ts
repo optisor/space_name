@@ -1,4 +1,5 @@
 import { RECIPES, RECIPE_IDS, type RecipeId } from '../data/recipes';
+import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
 import { BuilderUnit, canMake, held } from './builderUnit';
 import type { Cargo } from './cargo';
@@ -52,9 +53,12 @@ export function statusText(s: BuilderScreenState): string {
   return 'Idle';
 }
 
-/** What a redraw depends on: everything shown except the job's progress, which is updated in place. */
+/**
+ * What a redraw depends on: everything shown except the job's progress and the base network's lines, which are
+ * updated in place (the stores change every network step).
+ */
 export function structureKey(s: BuilderScreenState): string {
-  return JSON.stringify({ ...s, job: s.job ? s.job.recipe : null });
+  return JSON.stringify({ ...s, job: s.job ? s.job.recipe : null, network: null });
 }
 
 /** What the screen asks the session to do. */
@@ -76,6 +80,7 @@ export class BuilderScreen {
   private readonly body: HTMLElement;
   private key = '';
   private statusText: HTMLElement | null = null;
+  private net: HTMLElement | null = null;
   private readonly unbind: () => void;
 
   constructor(parent: HTMLElement, private readonly icons: BlockIcons, private readonly source: BuilderSource) {
@@ -129,6 +134,18 @@ export class BuilderScreen {
       this.draw(s);
     }
     if (this.statusText) this.statusText.textContent = statusText(s);
+    if (this.net) this.drawNet(this.net, s);
+  }
+
+  /** The base network's lines, rewritten in place: a line is added or dropped only when their count changes. */
+  private drawNet(net: HTMLElement, s: BuilderScreenState): void {
+    while (net.children.length > s.network.length) net.lastElementChild!.remove();
+    while (net.children.length < s.network.length) el('div', 'bs-line', net);
+    s.network.forEach((l, i) => {
+      const row = net.children[i] as HTMLElement, cls = l.warn ? 'bs-line warn' : 'bs-line';
+      if (row.className !== cls) row.className = cls;
+      if (row.textContent !== l.text) row.textContent = l.text;
+    });
   }
 
   dispose(): void {
@@ -178,14 +195,14 @@ export class BuilderScreen {
     this.statusText = el('span', '', status, statusText(s));
     const queue = el('div', 'bs-queue', side);
     if (s.job) this.pic(queue, RECIPES[s.job.recipe].output, 'bs-job');
-    for (const r of s.queue.slice(0, 20)) this.pic(queue, RECIPES[r].output, 'bs-q');
-    if (s.queue.length > 20) el('span', 'bs-more', queue, `+${s.queue.length - 20}`);
+    const shown = T.base.builder.queueShown;
+    for (const r of s.queue.slice(0, shown)) this.pic(queue, RECIPES[r].output, 'bs-q');
+    if (s.queue.length > shown) el('span', 'bs-more', queue, `+${s.queue.length - shown}`);
     this.button(side, 'Clear queue', () => this.source.clear(), s.queue.length === 0);
     el('div', 'bs-label', side, 'Tray');
     const tray = el('div', 'bs-tray', side);
     for (const r of RECIPE_IDS) if (s.tray[r] > 0) this.pic(tray, RECIPES[r].output, 'bs-in', s.tray[r]);
     this.button(side, 'Take all', () => this.source.takeAll(), RECIPE_IDS.every((r) => s.tray[r] === 0));
-    const net = el('div', 'bs-net', side);
-    for (const l of s.network) el('div', l.warn ? 'bs-line warn' : 'bs-line', net, l.text);
+    this.drawNet((this.net = el('div', 'bs-net', side)), s);
   }
 }

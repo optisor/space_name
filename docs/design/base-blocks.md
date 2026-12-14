@@ -103,11 +103,17 @@ face.
 
 **Finding the leak.** The dwelling must not have leaks, and the player must see where one is.
 
-- *A porous or loose cell on the boundary:* the leak is that cell's face.
+- *A porous or loose cell on the boundary:* the leak is that cell's face. It is shown before any escaping side's leak,
+  whichever side of the hatch it is on.
 - *A fill that escapes:* follow the escape path back from the first cell 24 m or more from the hatch, in steps
-  counted along the grid. The leak is the first cell on that path, counting from the hatch, that has open sky above
-  it, meaning no solid cell within 40 m straight up. If no cell on the path has open sky, it is the first cell
-  outside the box that holds every placed block within 24 m of the hatch.
+  counted along the grid. When both sides escape, the path is searched from the side whose start has no open sky
+  above it, or failing that the side whose start is inside the shell. The leak is the gap in the shell of placed
+  blocks itself: where the path, counting from the hatch, first steps from a cell inside the shell to one outside it.
+  A cell is inside the shell when, looking along the grid from it for 24 m, at least five of the six ways meet a
+  placed block or a hatch (looking down, any ground counts). The leak is the cell stepped from when it lies in the
+  plane of a wall or roof (a gap), else the cell stepped to (a hole dug under an open floor).
+- *No block placed within 24 m of the hatch, or a path that never leaves the shell:* the leak is the first cell on
+  the path with open sky above it, meaning no solid cell within 40 m straight up.
 - A red, pulsing outline box marks the leak while you are in build mode, or within 20 m of a hatch whose room leaks.
   The HUD line reads "Room leaks here" with the distance.
 
@@ -118,6 +124,8 @@ face.
 - Inside a full room you breathe base air: the HUD shows "BASE AIR" and the suit does not drain. The jetpack is off,
   and the suit refills from the store while you stand within 2 m of the inside face of the hatch.
 - If a room stops being closed, its air is lost and the message "Room depressurised" shows.
+- Two closed rooms that become one, when a wall between them is dug, keep both rooms' air, held to the new room's
+  volume. Nothing is lost and no message shows.
 - A room is rechecked when a block changes within 24 m of a hatch, and when a hatch is placed or taken.
 
 **Building airtight** (user: "when we build, the point is to keep everything air tight").
@@ -128,8 +136,8 @@ face.
 - The block chosen for placing shows whether it seals. Its HUD picture gets a small "leaks" badge when it is loose or
   porous: regolith, sand, talus, gravel, sandstone and the like.
 - Placing a leaking block into the wall of a sealed or filling room is refused with "That block leaks: use brick,
-  glass or cut stone". This happens when the block borders a cell of that room. A sealed room cannot be broken by
-  accident with the wrong block.
+  glass or cut stone". This happens when the block borders a cell of that room, or when it goes in the leak shown for
+  a hatch within 24 m. A sealed room cannot be broken by accident with the wrong block.
 - Digging a block out of a full room's wall is allowed: the air is lost and the room depressurises. A sealed room is
   broken deliberately.
 - With an empty oxygen store, a room cannot fill. It shows "No oxygen to fill the room".

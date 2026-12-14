@@ -147,13 +147,14 @@ export interface Spot { x: number; y: number; z: number; yaw: number }
 
 /**
  * Where the lander unloads the builder (base part 1b, 3): the nearest whole-metre point within `search` of
- * the point `fromLander` out on the door side (+z), at least landerClear from the lander, whose ground under the box's
+ * the point `fromLander` out on the door side (+z) from the lander's point rounded to whole metres, at least landerClear
+ * from the lander's real point, whose ground under the box's
  * corners and middle slopes under maxSlope; else the least sloped. It stands on the highest of that ground, its front
  * (+z of its frame, the tray) turned toward the lander. Null when no candidate has known ground.
  */
 export function builderSpot(ground: (x: number, z: number) => number, lander: Vec3): Spot | null {
   const [w, , d] = BU.size;
-  const tx = lander.x, tz = lander.z + BU.fromLander, r = BU.search;
+  const tx = Math.round(lander.x), tz = Math.round(lander.z) + BU.fromLander, r = BU.search;
   const cands: [number, number][] = [];
   for (let dz = -r; dz <= r; dz++)
     for (let dx = -r; dx <= r; dx++) {

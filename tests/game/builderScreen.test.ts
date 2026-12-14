@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BuilderUnit } from '../../src/game/builderUnit';
 import { builderScreenState, statusText, structureKey } from '../../src/game/builderScreen';
 import { Cargo } from '../../src/game/cargo';
+import { baseScreen } from '../../src/game/screens';
 import { itemKg, type ItemKind } from '../../src/game/mass';
 import { BRICK, GLASS, REGOLITH, SAND, SANDSTONE } from '../../src/geology/materials';
 
@@ -54,5 +55,15 @@ describe('the builder screen state', () => {
     expect(structureKey(b)).toBe(structureKey(a));
     u.step(6, src);
     expect(structureKey(builderScreenState(u, src, []))).not.toBe(structureKey(a));
+  });
+
+  it('keeps the redraw key while only the stores change: the network lines update in place', () => {
+    const u = new BuilderUnit(0, 0, 0, 0), src = [cargo(REGOLITH, 2)];
+    const net = (water: number, oxygen: number) =>
+      baseScreen({ solarKW: 3.2, usedKW: 1.1, sun: 0.4, waterKg: water, waterMaxKg: 2000, oxygenKg: oxygen, oxygenMaxKg: 200, machines: [] });
+    const a = builderScreenState(u, src, net(10.25, 3.5));
+    const b = builderScreenState(u, src, net(11.75, 4.125));
+    expect(b.network).not.toEqual(a.network);
+    expect(structureKey(b)).toBe(structureKey(a));
   });
 });

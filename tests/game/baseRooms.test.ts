@@ -5,18 +5,13 @@ import { Base, beyond, faceCentre, front, sideKey, type Hatch } from '../../src/
 import { BuilderUnit } from '../../src/game/builderUnit';
 import { Cargo } from '../../src/game/cargo';
 import { EMPTY } from '../../src/game/rooms';
-import { BRICK, GRANITE } from '../../src/geology/materials';
-import { Fake, room } from './roomWorld';
+import { BRICK, GRANITE, REGOLITH } from '../../src/geology/materials';
+import { Fake, hatched, room } from './roomWorld';
 
 const R = T.base.room;
 
 /** The shared 3 × 3 × 2 brick room, with a hatch in its z = −1 wall at x = 1 facing in (+z) and the base's own hatch cells. */
-function built(): { base: Base; w: Fake; h: Hatch } {
-  const base = new Base(), w = room();
-  w.hatch = (x, y, z) => base.hatchAt(x, y, z);
-  const h = base.addHatch({ x: 1, y: 0, z: -1, dir: 0, fromKit: true });
-  return { base, w, h };
-}
+const built = (): { base: Base; w: Fake; h: Hatch } => hatched(0);
 
 describe('hatches', () => {
   it('fill two stacked cells and face one of four grid directions', () => {
@@ -109,8 +104,8 @@ describe('rooms in the base', () => {
     w.set(3, 1, 1, EMPTY);
     expect(base.recheck(w)).toBe(1);
     expect(base.rooms).toEqual([]);
-    expect(base.leakOf(h)).toEqual({ x: 4, y: 1, z: 1 });
-    expect(base.status(h)).toEqual({ kind: 'leaks', cell: { x: 4, y: 1, z: 1 } });
+    expect(base.leakOf(h)).toEqual({ x: 3, y: 1, z: 1 });
+    expect(base.status(h)).toEqual({ kind: 'leaks', cell: { x: 3, y: 1, z: 1 } });
   });
 
   it('finds the leak of a fill that escaped only when asked, and keeps it until the next recheck', () => {
@@ -127,6 +122,79 @@ describe('rooms in the base', () => {
     expect(base.status(h)).toEqual({ kind: 'leaks', cell: first });
     base.recheck(w);
     expect(base.leakOf(h)).not.toBe(first);
+  });
+
+  it('shows the gap in the wall for a hatch facing out, not the ground in front of it', () => {
+    const { base, w, h } = hatched(2);
+    expect(front(h, 0)).toEqual({ x: 1, y: 0, z: -2 });
+    w.set(3, 1, 1, EMPTY);
+    base.recheck(w);
+    expect(base.rooms).toEqual([]);
+    expect(base.leakOf(h)).toEqual({ x: 3, y: 1, z: 1 });
+  });
+
+  it('shows the regolith floor for a hatch facing out, known at once', () => {
+    const { base, w, h } = hatched(2);
+    w.ground = REGOLITH;
+    base.recheck(w);
+    const leak = base.leakOf(h)!;
+    expect(base.leaks).toEqual([{ hatch: h.id, cell: leak }]);
+    expect(leak.y).toBe(-1);
+    expect([leak.x, leak.z].every((v) => v >= 0 && v <= 2)).toBe(true);
+  });
+
+  it('shows a hole in the roof, whichever way the hatch faces', () => {
+    for (const dir of [0, 2] as const) {
+      const { base, w, h } = hatched(dir);
+      w.set(1, 2, 1, EMPTY);
+      base.recheck(w);
+      expect(base.leakOf(h)).toEqual({ x: 1, y: 2, z: 1 });
+    }
+  });
+
+  it('refuses a loose block at the leak shown and beside a closed room, and nowhere else', () => {
+    const { base, w } = hatched(2);
+    w.set(3, 1, 1, EMPTY);
+    base.recheck(w);
+    expect(base.refusesLeaky({ x: 3, y: 1, z: 1 }, true)).toBe(true);
+    // While the rooms wait to be checked again the leak is not trusted.
+    expect(base.refusesLeaky({ x: 3, y: 1, z: 1 }, false)).toBe(false);
+    expect(base.refusesLeaky({ x: 4, y: 1, z: 1 }, true)).toBe(false);
+    w.set(3, 1, 1, BRICK);
+    base.recheck(w);
+    expect(base.rooms).toHaveLength(1);
+    expect(base.refusesLeaky({ x: 4, y: 1, z: 1 }, false)).toBe(false);
+    expect(base.refusesLeaky({ x: 3, y: 1, z: 1 }, false)).toBe(true);
+  });
+
+  it('pours two rooms together when the wall between them is dug, with no air lost', () => {
+    const { base, w, h } = built();
+    // A second room x 4..6 beside the first, sharing its x = 3 wall, with its own hatch at x = 5.
+    for (let x = 3; x <= 7; x++)
+      for (let z = -1; z <= 3; z++) {
+        w.set(x, 2, z, BRICK);
+        for (let y = 0; y <= 1; y++) if (x === 7 || z === -1 || z === 3) w.set(x, y, z, BRICK);
+      }
+    const h2 = base.addHatch({ x: 5, y: 0, z: -1, dir: 0, fromKit: true });
+    base.recheck(w);
+    expect(base.rooms.map((r) => r.volume)).toEqual([18, 18]);
+    base.rooms[0].fill = 10;
+    base.rooms[1].fill = 12;
+    w.set(3, 0, 1, EMPTY);
+    w.set(3, 1, 1, EMPTY);
+    expect(base.recheck(w)).toBe(0);
+    expect(base.rooms).toHaveLength(1);
+    expect(base.rooms[0]).toMatchObject({ key: sideKey(h.id, 0), volume: 38, fill: 22 });
+    expect(base.rooms[0].sides).toEqual([{ id: h.id, side: 0 }, { id: h2.id, side: 0 }]);
+    // Two full rooms make one held to its volume.
+    base.rooms[0].fill = 38;
+    w.set(3, 0, 1, BRICK);
+    w.set(3, 1, 1, BRICK);
+    base.recheck(w);
+    for (const r of base.rooms) r.fill = r.volume;
+    w.set(3, 0, 1, EMPTY);
+    expect(base.recheck(w)).toBe(0);
+    expect(base.rooms[0]).toMatchObject({ volume: 37, fill: 36 });
   });
 
   it('keeps the fill of a room that stays closed, held to its new volume', () => {

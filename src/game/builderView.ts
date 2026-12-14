@@ -6,8 +6,8 @@ import { disposeGeometry, part, type ModelMaterials } from './itemModels';
 const BU = T.base.builder;
 type Add = (o: THREE.Object3D, key: string) => void;
 type Detach = (o: THREE.Object3D) => void;
-/** Colours: the body, trim, the hopper, the solar cells, the tray and the status light. */
-const C = { body: 0xc9b98f, trim: 0x5a6068, hopper: 0x8a8f96, cell: 0x2f55a8, tray: 0x3a3e45, glow: 0x5dff8f } as const;
+/** Colours: the orange-yellow body, trim, the darker hopper, the blue solar cells, the tray and the status light. */
+const C = { body: 0xd9a441, trim: 0x5a6068, hopper: 0x8a6a2e, cell: 0x2f55a8, tray: 0x3a3e45, glow: 0x5dff8f } as const;
 
 /**
  * The builder unit (base part 1b, 3): a box with a hopper on top, an output tray on the front, a small solar panel and

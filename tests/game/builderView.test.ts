@@ -14,6 +14,24 @@ describe('the builder unit model', () => {
     expect(box.max.y).toBeLessThanOrEqual(h + 1e-6);
   });
 
+  it('is orange-yellow with a darker hopper and a blue solar panel, all from the shared materials', () => {
+    const mats = new ModelMaterials(), g = buildBuilder(mats);
+    const meshes: THREE.Mesh[] = [];
+    g.traverse((c) => {
+      if (c instanceof THREE.Mesh) meshes.push(c);
+    });
+    const colour = (m: THREE.Mesh) => (m.material as THREE.MeshStandardMaterial).color.getHex();
+    const [body, , hopper, panel] = meshes;
+    expect(colour(body)).toBe(0xd9a441);
+    const lum = (hex: number) => ((hex >> 16) & 255) + ((hex >> 8) & 255) + (hex & 255);
+    expect(lum(colour(hopper))).toBeLessThan(lum(colour(body)));
+    expect(colour(panel) & 255).toBeGreaterThan((colour(panel) >> 16) & 255);
+    for (const m of meshes) expect(mats.get((m.material as THREE.MeshStandardMaterial).color.getHex(), {
+      metal: (m.material as THREE.MeshStandardMaterial).metalness, rough: (m.material as THREE.MeshStandardMaterial).roughness,
+      glow: (m.material as THREE.MeshStandardMaterial).emissiveIntensity > 1 && (m.material as THREE.MeshStandardMaterial).emissive.getHex() !== 0,
+    })).toBe(m.material);
+  });
+
   it('is in the scene from the start, shown until the shaders are warm, then only once unloaded', () => {
     const added: { o: THREE.Object3D; key: string }[] = [];
     const v = new BuilderView((o, key) => void added.push({ o, key }), (o) => {

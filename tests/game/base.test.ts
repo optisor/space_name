@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ModuleKind } from '../../src/data/modules';
+import { STARTER_KIT, type ModuleKind } from '../../src/data/modules';
 import {
-  Base, aimGround, distToRect, groundBelow, heading, legPoints, overlap, pickModule, plan, removeRefusal, toLocal, turn, wrap,
+  Base, aimGround, builderFirst, distToRect, groundBelow, heading, legPoints, overlap, pickModule, plan, removeRefusal, toLocal, turn, wrap,
   type NewModule, type PlaceEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
@@ -126,5 +126,47 @@ describe('taking back', () => {
     expect(removeRefusal(base, g.id, { x: 20, y: 1, z: 0 })).toBe('You are inside it');
     expect(removeRefusal(base, g.id, { x: 25, y: 1, z: 0 })).toBeNull();
     expect(removeRefusal(base, 99, { x: 20, y: 1, z: 0 })).toBe('Nothing to take down');
+  });
+});
+
+describe('E at the builder unit', () => {
+  // The lander's pad at the origin; the builder 6 m out on +z, its front (the tray) toward the lander.
+  const lander = { x: 0, z: 0 }, u = { x: 0, z: 6, yaw: Math.PI };
+
+  it('works the builder when within its reach and nearer its box than the pad', () => {
+    expect(builderFirst(u, { x: 0, z: 4.9 }, lander)).toBe(true);
+    expect(builderFirst(u, { x: 1.5, z: 8 }, lander)).toBe(true);
+  });
+
+  it('leaves E to the lander nearer the pad, and to nothing out of the builder\'s reach', () => {
+    expect(builderFirst(u, { x: 0, z: 2.5 }, lander)).toBe(false);
+    expect(builderFirst(u, { x: 0, z: 12 }, lander)).toBe(false);
+  });
+});
+
+describe('the kit', () => {
+  const hatch = { kind: 'hatch' as const, x: 3, y: 0, z: 3, dir: 0 as const, why: null };
+  const solar = { kind: 'solar' as const, x: 20, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], why: null };
+
+  it('gives a piece placed from it, and takes it back only when it came from it', () => {
+    const base = new Base();
+    base.build(hatch, true);
+    base.build(solar, true);
+    expect(base.kit.hatch).toBe(STARTER_KIT.hatch - 1);
+    expect(base.kit.solar).toBe(STARTER_KIT.solar - 1);
+    expect(base.takeBack({ kind: 'hatch', hatch: base.hatches[0] })).toEqual({ kind: 'hatch', fromKit: true });
+    expect(base.takeBack({ kind: 'module', module: base.modules[0] })).toEqual({ kind: 'solar', fromKit: true });
+    expect(base.kit).toEqual(STARTER_KIT);
+    expect([base.hatches.length, base.modules.length]).toEqual([0, 0]);
+  });
+
+  it('is left alone by free building, placing and taking back', () => {
+    const base = new Base();
+    base.build(hatch, false);
+    base.build(solar, false);
+    expect(base.kit).toEqual(STARTER_KIT);
+    expect(base.takeBack({ kind: 'hatch', hatch: base.hatches[0] })).toEqual({ kind: 'hatch', fromKit: false });
+    base.takeBack({ kind: 'module', module: base.modules[0] });
+    expect(base.kit).toEqual(STARTER_KIT);
   });
 });

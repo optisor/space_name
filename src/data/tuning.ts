@@ -323,8 +323,8 @@ export const TUNING = {
     ghostOk: 0x5dff8f,       // the ghost when it can be built
     ghostBad: 0xff5a4a,      // and when it cannot
     recheck: 0.1,            // s between placement checks while the ghost keeps still
-    builder: { size: [2, 1.6, 1.4], reach: 3, fromLander: 6, search: 2, maxSlope: 20, landerReach: 30, queueMax: 99 }, // m (w, h, d), m, m, m, degrees, m, jobs
-    hatch: { size: [1, 2, 1], reach: 2, out: 1.5, screenSize: [0.5, 0.32] }, // m: the hatch, E reach from a face, where you stand after crossing, its face screen
+    builder: { size: [2, 1.6, 1.4], reach: 3, fromLander: 6, search: 2, maxSlope: 20, landerReach: 30, queueMax: 99, queueShown: 20 }, // m (w, h, d), m, m, m, degrees, m, jobs, queued jobs pictured on its screen
+    hatch: { size: [1, 2, 1], reach: 2, out: 1.5, screenSize: [0.5, 0.32], fitProbes: [0.2, 0.9, 1.6] }, // m: the hatch, E reach from a face, where you stand after crossing, its face screen, heights over the feet checked clear there
     room: { maxCells: 1500, leakSteps: 24, sky: 40, searchMax: 40000, o2PerM3: 0.3, fillM3PerS: 4, near: 24, leakShow: 20, refillReach: 2 },
     leak: { color: 0xff3b30, low: 0.25, high: 0.9, hz: 1.5, bar: 0.05 }, // the marker: opacity range, pulses a second, bar thickness m
   },

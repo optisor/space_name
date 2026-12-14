@@ -38,38 +38,82 @@ export function openSky(world: RoomWorld, c: Cell): boolean {
   return true;
 }
 
-interface Box { lo: Cell; hi: Cell }
-
-/** The box (low and high cell) holding every placed block within leakSteps of the hatch, or null for none. */
-function placedBox(world: RoomWorld, o: Cell): Box | null {
+/** Whether any block is placed within leakSteps of the hatch's cell `o`. */
+function placedNear(world: RoomWorld, o: Cell): boolean {
   const n = R.leakSteps;
-  let box: Box | null = null;
   for (let dz = -n; dz <= n; dz++)
     for (let dy = -n; dy <= n; dy++)
-      for (let dx = -n; dx <= n; dx++) {
-        if (dx * dx + dy * dy + dz * dz > n * n) continue;
-        const x = o.x + dx, y = o.y + dy, z = o.z + dz;
-        if (!world.placed(x, y, z)) continue;
-        if (!box) box = { lo: { x, y, z }, hi: { x, y, z } };
-        else {
-          box.lo = { x: Math.min(box.lo.x, x), y: Math.min(box.lo.y, y), z: Math.min(box.lo.z, z) };
-          box.hi = { x: Math.max(box.hi.x, x), y: Math.max(box.hi.y, y), z: Math.max(box.hi.z, z) };
-        }
-      }
-  return box;
+      for (let dx = -n; dx <= n; dx++)
+        if (dx * dx + dy * dy + dz * dz <= n * n && world.placed(o.x + dx, o.y + dy, o.z + dz)) return true;
+  return false;
+}
+
+/** Whether a cell is part of the shell: a placed block or a hatch's cell. */
+const shellAt = (world: RoomWorld, x: number, y: number, z: number): boolean => world.placed(x, y, z) || world.cell(x, y, z) === HATCH_CELL;
+
+/**
+ * Whether a cell is inside the shell of placed blocks: looking along the grid from it, within leakSteps, at least five
+ * of the six ways meet the shell. Down, any solid ground counts (the ground is a room's floor); unloaded ground counts
+ * as met. A room's cells are; a cell just outside a gap is not, nor one in a hole dug under the floor.
+ */
+export function enclosed(world: RoomWorld, c: Cell): boolean {
+  let open = 0;
+  for (const [dx, dy, dz] of STEPS) {
+    let met = false;
+    for (let k = 1; k <= R.leakSteps && !met; k++) {
+      const x = c.x + dx * k, y = c.y + dy * k, z = c.z + dz * k;
+      met = shellAt(world, x, y, z) || (dy < 0 && world.cell(x, y, z) !== EMPTY);
+    }
+    if (!met && ++open > 1) return false;
+  }
+  return true;
 }
 
 /**
- * The leak on an escape path (base part 1b, 4), the path running from the hatch outward: the first cell with open sky;
- * else the first outside the box of placed blocks within leakSteps of the hatch (the first cell when there are none);
- * else the path's end.
+ * Whether a cell the path leaves along `axis` lies in the plane of a wall, roof or floor of placed blocks: at least
+ * two of its four neighbours in that plane are shell. A cell of the room beside it has fewer, but in a corner.
  */
-function escapeLeak(world: RoomWorld, origin: Cell, path: readonly Cell[]): Cell {
+function inShell(world: RoomWorld, c: Cell, axis: 0 | 1 | 2): boolean {
+  let n = 0;
+  for (const [dx, dy, dz] of STEPS) {
+    if ((axis === 0 && dx) || (axis === 1 && dy) || (axis === 2 && dz)) continue;
+    if (shellAt(world, c.x + dx, c.y + dy, c.z + dz)) n++;
+  }
+  return n >= 2;
+}
+
+/**
+ * The leak on an escape path (base part 1b, 4), the path running from the hatch outward. With blocks placed within
+ * leakSteps of the hatch, it is the gap in their shell, where the path first steps from a cell inside the shell
+ * (`enclosed`) to one that is not: the cell it steps from when that lies in the plane of the shell (a gap in a wall or
+ * the roof), else the one it steps to (a hole dug under an open floor); the first cell when the path starts outside the
+ * shell. With none placed, or a path that never leaves the shell, it is the first cell with open sky; else the path's end.
+ */
+export function escapeLeak(world: RoomWorld, origin: Cell, path: readonly Cell[]): Cell {
+  if (placedNear(world, origin)) {
+    if (!enclosed(world, path[0])) return path[0];
+    for (let i = 1; i < path.length; i++) {
+      const c = path[i];
+      if (enclosed(world, c)) continue;
+      const p = path[i - 1], axis = p.x !== c.x ? 0 : p.y !== c.y ? 1 : 2;
+      return inShell(world, p, axis) ? p : c;
+    }
+  }
   for (const c of path) if (openSky(world, c)) return c;
-  const box = placedBox(world, origin);
-  if (!box) return path[0];
-  const out = path.find((c) => c.x < box.lo.x || c.x > box.hi.x || c.y < box.lo.y || c.y > box.hi.y || c.z < box.lo.z || c.z > box.hi.z);
-  return out ?? path[path.length - 1];
+  return path[path.length - 1];
+}
+
+/**
+ * Where a hatch whose two sides both escaped is searched from (base part 1b, 4): the side whose start has no open sky
+ * above it, when only one has; else the side whose start is inside the shell of placed blocks, when only one is; else
+ * the first side.
+ */
+export function escapeStart(world: RoomWorld, starts: readonly [Cell, Cell]): Cell {
+  const sky = starts.map((c) => openSky(world, c));
+  if (sky[0] !== sky[1]) return sky[0] ? starts[1] : starts[0];
+  const ins = starts.map((c) => enclosed(world, c));
+  if (ins[0] !== ins[1]) return ins[0] ? starts[0] : starts[1];
+  return starts[0];
 }
 
 /** A cell reader that asks the world once per cell. */
@@ -118,7 +162,8 @@ export function checkClosed(world: RoomWorld, start: Cell): ClosedCheck {
 
 /**
  * The deeper leak search for a fill that reached maxCells: breadth first from `start` to the first cell leakSteps out
- * (or the deepest within searchMax), the leak where `escapeLeak` says. `origin` is the hatch's lower cell.
+ * (or the deepest within searchMax), the leak where `escapeLeak` says on the path back to `start`. `origin` is the
+ * hatch's lower cell.
  */
 export function findEscapeLeak(world: RoomWorld, start: Cell, origin: Cell): Cell {
   const at = memo(world);

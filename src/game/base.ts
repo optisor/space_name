@@ -7,7 +7,7 @@ import { BuilderUnit, type BuilderJSON } from './builderUnit';
 import { Cargo } from './cargo';
 import type { Oxygen } from './oxygen';
 import type { Solidity } from './player';
-import { EMPTY, STEPS, UNKNOWN, cellKey, checkClosed, findEscapeLeak, type Cell, type CellAt, type RoomWorld } from './rooms';
+import { EMPTY, STEPS, UNKNOWN, cellKey, checkClosed, escapeStart, findEscapeLeak, type Cell, type CellAt, type RoomWorld } from './rooms';
 import type { ShipAir } from './shipAir';
 import type { BaseScreenState } from './screens';
 
@@ -91,6 +91,8 @@ export interface Room { key: string; sides: HatchSide[]; cells: ReadonlySet<numb
 /** Where a hatch with no closed side leaks. */
 export interface Leak { hatch: number; cell: Cell }
 export type Kit = Record<BuildKind, number>;
+/** A leaking hatch's leak: the cell, known at once, or the start of each side whose fill escaped, searched on demand. */
+type Pending = { cell: Cell } | { start: Cell } | { starts: [Cell, Cell] };
 /** The room air at the chest (base part 1b, 4). */
 export interface RoomAir { room: Room | null; breathable: boolean; refill: boolean }
 export const NO_ROOM_AIR: Readonly<RoomAir> = { room: null, breathable: false, refill: false };
@@ -162,9 +164,9 @@ export class Base {
   /** A room check has run since the base was made or loaded; until then `savedFill` stands. */
   checked = false;
   private readonly savedFill = new Map<string, number>();
-  /** The last room check's world, and per leaking hatch the leak cell, or the side's start when its fill escaped. */
+  /** The last room check's world, and per leaking hatch the leak cell, or the starts of the sides whose fill escaped. */
   private world: RoomWorld | null = null;
-  private pending = new Map<number, { cell: Cell } | { start: Cell }>();
+  private pending = new Map<number, Pending>();
   private readonly leakCache = new Map<number, Cell>();
   private since = 0;
   private nextId = 1;
@@ -210,6 +212,23 @@ export class Base {
     return h;
   }
 
+  /** Builds a placement (base part 1b, 5): placed from the kit (`fromKit`) it leaves the kit; free building takes nothing. */
+  build(p: Placement | HatchPlacement, fromKit: boolean): void {
+    if (p.kind === 'hatch') this.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit });
+    else this.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, fromKit });
+    if (fromKit) this.kit[p.kind]--;
+  }
+
+  /** Takes a piece back (base part 1b, 5): one placed from the kit goes back into it. Returns its kind and whether it did. */
+  takeBack(p: Piece): { kind: BuildKind; fromKit: boolean } {
+    const kind: BuildKind = p.kind === 'hatch' ? 'hatch' : p.module.kind;
+    const fromKit = p.kind === 'hatch' ? p.hatch.fromKit : !!p.module.fromKit;
+    if (p.kind === 'hatch') this.removeHatch(p.hatch.id);
+    else this.remove(p.module.id);
+    if (fromKit) this.kit[kind]++;
+    return { kind, fromKit };
+  }
+
   setBuilder(b: BuilderUnit | null): void {
     this.builder = b;
     this.revision++;
@@ -223,23 +242,31 @@ export class Base {
   /**
    * Checks every hatch's two sides with the cheap closed test (base part 1b, 4): a side whose front
    * cell is already in a room found joins it. A closed room keeps the fill it had (or its saved fill), held to its
-   * volume; an unknown check keeps that side's room as it was. A hatch with no closed side leaks where its first leaking
-   * side says: a loose or porous bounding cell is known at once, a fill that escaped is searched by `leakOf` on demand.
-   * Returns how many rooms holding air are gone.
+   * volume; an unknown check keeps that side's room as it was. Two rooms that became one (a wall between them dug) pour
+   * their fills together, held to its volume, and neither counts as gone. A hatch with no closed side leaks: at a loose
+   * or porous bounding cell of either side, known at once; else where the fill that escaped leaks, searched by
+   * `leakOf` on demand. Returns how many rooms holding air are gone.
    */
   recheck(world: RoomWorld): number {
     const prev = this.rooms;
     const was = (id: number, side: Side) => prev.find((r) => r.sides.some((s) => s.id === id && s.side === side));
-    const rooms: Room[] = [], pending = new Map<number, { cell: Cell } | { start: Cell }>();
+    const rooms: Room[] = [], pending = new Map<number, Pending>();
     // Rooms that already carry an earlier room's key and fill (a split room's other half starts empty), and sides not yet resolved.
     const claimed = new Set<Room['key']>(), unresolved = new Set<string>();
     for (const h of this.hatches) {
-      let closed = false, leak: { cell: Cell } | { start: Cell } | null = null;
+      let closed = false, bounded: Cell | null = null;
+      const open: Cell[] = [];
       for (const side of [0, 1] as const) {
         const start = front(h, side), key = sideKey(h.id, side), k0 = cellKey(start.x, start.y, start.z);
         const shared = rooms.find((r) => r.cells.has(k0));
         if (shared) {
           if (!shared.sides.some((s) => s.id === h.id && s.side === side)) shared.sides.push({ id: h.id, side });
+          // A room this side was in before, not yet claimed, has merged into this one: its air comes along.
+          const old = was(h.id, side);
+          if (old && !claimed.has(old.key) && old.key !== shared.key) {
+            claimed.add(old.key);
+            shared.fill += old.fill;
+          }
           shared.fill = Math.min(shared.volume, Math.max(shared.fill, this.savedFill.get(key) ?? 0));
           closed = true;
           continue;
@@ -259,13 +286,16 @@ export class Base {
           const fill = inherit ? inherit.fill : this.savedFill.get(key) ?? 0;
           rooms.push({ key: inherit?.key ?? key, sides: [{ id: h.id, side }], cells: r.cells, volume: r.volume, fill: Math.min(r.volume, fill) });
           closed = true;
-        } else if (r.kind === 'leak') leak ??= { cell: r.leak };
-        else if (r.kind === 'open') leak ??= { start };
+        } else if (r.kind === 'leak') bounded ??= r.leak;
+        else if (r.kind === 'open') open.push(start);
       }
-      if (!closed && leak) pending.set(h.id, leak);
+      if (closed) continue;
+      if (bounded) pending.set(h.id, { cell: bounded });
+      else if (open.length === 2) pending.set(h.id, { starts: [open[0], open[1]] });
+      else if (open.length === 1) pending.set(h.id, { start: open[0] });
     }
     let lost = 0;
-    for (const o of prev) if (o.fill > 0 && !rooms.some((r) => r.key === o.key)) lost++;
+    for (const o of prev) if (o.fill > 0 && !claimed.has(o.key) && !rooms.some((r) => r.key === o.key)) lost++;
     this.rooms = rooms;
     this.world = world;
     this.pending = pending;
@@ -287,7 +317,8 @@ export class Base {
     if ('cell' in p) return p.cell;
     let c = this.leakCache.get(h.id);
     if (!c && this.world) {
-      c = findEscapeLeak(this.world, p.start, { x: h.x, y: h.y, z: h.z });
+      const origin = { x: h.x, y: h.y, z: h.z };
+      c = findEscapeLeak(this.world, 'start' in p ? p.start : escapeStart(this.world, p.starts), origin);
       this.leakCache.set(h.id, c);
     }
     return c ?? null;
@@ -323,6 +354,21 @@ export class Base {
       for (const [dx, dy, dz] of STEPS) if (r.cells.has(cellKey(c.x + dx, c.y + dy, c.z + dz))) return r;
     }
     return null;
+  }
+
+  /**
+   * Whether a loose or porous block is refused in a cell (base part 1b, 4): in or beside a closed room, or at the leak
+   * shown for a hatch within room.near of it. `leaks` false leaves out the second, while the last check's world is stale.
+   */
+  refusesLeaky(c: Cell, leaks: boolean): boolean {
+    if (this.bordersRoom(c)) return true;
+    if (!leaks) return false;
+    const near = T.base.room.near;
+    return this.hatches.some((h) => {
+      if (Math.hypot(c.x - h.x, c.y - h.y, c.z - h.z) > near) return false;
+      const l = this.leakOf(h);
+      return !!l && l.x === c.x && l.y === c.y && l.z === c.z;
+    });
   }
 
   /** A hatch's room as the HUD tells it (base part 1b, 4). */
@@ -633,6 +679,14 @@ export function distToRect(r: Rect, p: { x: number; z: number }): number {
 /** The builder unit's footprint. */
 export const builderRect = (u: { x: number; z: number; yaw: number }): Rect =>
   ({ x: u.x, z: u.z, yaw: u.yaw, hx: T.base.builder.size[0] / 2, hz: T.base.builder.size[2] / 2 });
+/**
+ * Whether E at `p` works the builder unit before the lander (base part 1b, 3): it is within the builder's reach of its
+ * box, and nearer that box than the lander's pad point (both along the ground).
+ */
+export function builderFirst(u: { x: number; z: number; yaw: number }, p: { x: number; z: number }, lander: { x: number; z: number }): boolean {
+  const d = distToRect(builderRect(u), p);
+  return d <= T.base.builder.reach && d < Math.hypot(p.x - lander.x, p.z - lander.z);
+}
 const hatchRect = (h: { x: number; z: number }): Rect => ({ x: h.x + 0.5, z: h.z + 0.5, yaw: 0, hx: 0.5, hz: 0.5 });
 
 /** The grid direction a yaw turns the frame's +z onto (base part 1b, 5: with the view's yaw, the front faces you). */
