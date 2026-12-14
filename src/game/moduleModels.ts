@@ -6,7 +6,7 @@ import { part, type ModelMaterials } from './itemModels';
 
 const B = T.base;
 /** Colours: hull panels, the lining, trim, dark parts, the floor, solar cells, tanks, the lit marks and the airlock's doors. */
-const C = { hull: 0xd9dcd6, inner: 0xbfc4c8, trim: 0x5a6068, dark: 0x2a2e35, floor: 0x6a6e74, cell: 0x1c2f5a, tank: 0xb8bec6, glow: 0x5dff8f, warn: 0xffb030 } as const;
+const C = { hull: 0xd9dcd6, inner: 0xbfc4c8, trim: 0x5a6068, dark: 0x2a2e35, floor: 0x6a6e74, cell: 0x2f55a8, tank: 0xb8bec6, glow: 0x5dff8f, warn: 0xffb030 } as const;
 
 /**
  * A module's model (base design, 2): the origin is the middle of its walking floor, +z is its "along" (ports at ±z),
@@ -24,9 +24,9 @@ export interface ModuleModel {
   screen: THREE.Mesh | null;
 }
 
-/** The direction each module is pictured from on the build strip. */
+/** The direction each module is pictured from on the build strip; the solar array from the side its cells face. */
 export const MODULE_VIEW: Readonly<Record<ModuleKind, readonly [number, number, number]>> = {
-  habitat: [1, 0.8, 1.3], airlock: [1.2, 0.7, 1], corridor: [1.3, 0.7, 0.8], solar: [0.6, 0.9, 1.2],
+  habitat: [1, 0.8, 1.3], airlock: [1.2, 0.7, 1], corridor: [1.3, 0.7, 0.8], solar: [0.9, 0.7, -1.2],
   extractor: [1, 0.8, 1.2], generator: [1, 0.8, 1.2],
 };
 
@@ -46,15 +46,34 @@ export function inward<G extends THREE.BufferGeometry>(g: G): G {
   return g;
 }
 
+/** M the habitat's wall arcs run up behind the whole ring over its doorways. */
+const HABITAT_LAP = 0.12;
+
+/**
+ * A collar round a doorway of a round wall of radius R, flat on the port's plane and reaching back to the wall: it
+ * fills the wedge between the curved wall and a joined tube's flat end, so a look out of that end meets no sky. As big
+ * as the widest tube's rim, its opening the door's; its face at z = 0, toward +z.
+ */
+function collar(R: number): THREE.ExtrudeGeometry {
+  const big = (['airlock', 'corridor'] as const).map((k) => tubeProfiles(k).hull).reduce((a, b) => (a.half >= b.half ? a : b));
+  const outer = { ...grow(big, RIM.out), bottom: big.bottom, bottomR: big.bottomR }, D = B.door, w = D.width / 2;
+  const shape = profileShape(outer);
+  shape.holes.push(new THREE.Path([new THREE.Vector2(-w, 0), new THREE.Vector2(-w, D.height), new THREE.Vector2(w, D.height), new THREE.Vector2(w, 0)]));
+  const depth = R - Math.sqrt(R * R - outer.half * outer.half) + 0.01;
+  return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 1 }).translate(0, 0, -depth);
+}
+
 /** The habitat: a straight wall with a doorway at each port, a dome over it, a floor and the wall screen. */
 function habitat(g: THREE.Group, m: ModelMaterials, doors: THREE.Object3D[], screen?: THREE.Material): THREE.Mesh {
   const d = MODULES.habitat, R = d.half.x, W = B.wall, WT = B.habitatWall, D = B.door, cap = d.height - WT;
   const hull = m.get(C.hull, { rough: 0.6 }), inner = m.get(C.inner), trim = m.get(C.trim);
-  // The wall in two arcs that leave the doorways at ±z (a cylinder's angle 0 is +z), outside and lining.
-  const gap = Math.asin(D.width / 2 / R), arc = Math.PI - 2 * gap;
-  for (const start of [gap, Math.PI + gap]) {
-    part(new THREE.CylinderGeometry(R, R, WT, 24, 1, true, start, arc), hull, g, 0, WT / 2, 0);
-    part(inward(new THREE.CylinderGeometry(R - W, R - W, WT, 24, 1, true, start, arc)), inner, g, 0, WT / 2, 0);
+  // The wall, outside and lining: up to the doorways' tops in two arcs that leave them at ±z (a cylinder's angle 0 is
+  // +z), a whole ring above. The ring's facets match the dome's; the arcs' do not, so they run a little up behind it.
+  const gap = Math.asin(D.width / 2 / R), arc = Math.PI - 2 * gap, low = D.height + HABITAT_LAP, high = WT - D.height;
+  for (const [r, mat, turn] of [[R, hull, false], [R - W, inner, true]] as const) {
+    const face = <G extends THREE.BufferGeometry>(geo: G): G => (turn ? inward(geo) : geo);
+    for (const start of [gap, Math.PI + gap]) part(face(new THREE.CylinderGeometry(r, r, low, 24, 1, true, start, arc)), mat, g, 0, low / 2, 0);
+    part(face(new THREE.CylinderGeometry(r, r, high, 24, 1, true)), mat, g, 0, D.height + high / 2, 0);
   }
   part(new THREE.SphereGeometry(R, 24, 6, 0, Math.PI * 2, 0, Math.PI / 2), hull, g, 0, WT, 0).scale.y = cap / R;
   part(inward(new THREE.SphereGeometry(R - W, 24, 6, 0, Math.PI * 2, 0, Math.PI / 2)), inner, g, 0, WT, 0).scale.y = (cap - W) / (R - W);
@@ -66,6 +85,8 @@ function habitat(g: THREE.Group, m: ModelMaterials, doors: THREE.Object3D[], scr
     for (const sx of [-1, 1]) part(new THREE.BoxGeometry(0.1, D.height, W + 0.04), trim, g, sx * (D.width / 2 + 0.05), D.height / 2, z);
     part(new THREE.BoxGeometry(D.width + 0.2, WT - D.height, W + 0.04), hull, g, 0, (WT + D.height) / 2, z);
     doors.push(part(new THREE.BoxGeometry(D.width, D.height, W), m.get(C.dark), g, 0, D.height / 2, z));
+    const c = part(collar(R), trim, g, 0, 0, side * R);
+    if (side < 0) c.rotation.y = Math.PI;
   }
   const [sw, sh] = B.screenSize;
   const s = part(new THREE.PlaneGeometry(sw, sh), screen ?? m.get(C.dark), g, R - W - 0.03, 1.5, 0);
@@ -73,25 +94,102 @@ function habitat(g: THREE.Group, m: ModelMaterials, doors: THREE.Object3D[], scr
   return s;
 }
 
-/** A corridor or an airlock: a tube with a floor, a rim at each end and an end wall shown while that door is shut. */
+/** A tube's cross-section: half width, floor and top, and the radii of its top and bottom corners, m. */
+export interface Profile { half: number; bottom: number; top: number; topR: number; bottomR: number }
+
+/** The profile grown (or shrunk, for a negative d) by d all round. */
+const grow = (p: Profile, d: number): Profile =>
+  ({ half: p.half + d, bottom: p.bottom - d, top: p.top + d, topR: p.topR + d, bottomR: p.bottomR > 0 ? p.bottomR + d : 0 });
+
+/**
+ * The outline of a profile in the cross-section's plane (x across, y up), anticlockwise from the bottom's right end
+ * round over the top to its left end: the bottom edge, closing it, is left for the caller.
+ */
+export function outline(p: Profile, seg = 6): THREE.Vector2[] {
+  const pts: THREE.Vector2[] = [];
+  const arc = (cx: number, cy: number, r: number, a0: number) => {
+    if (r <= 0) return void pts.push(new THREE.Vector2(cx, cy));
+    for (let i = 0; i <= seg; i++) {
+      const a = a0 + (i / seg) * (Math.PI / 2);
+      pts.push(new THREE.Vector2(cx + r * Math.cos(a), cy + r * Math.sin(a)));
+    }
+  };
+  const xb = p.half - p.bottomR, xt = p.half - p.topR;
+  arc(xb, p.bottom + p.bottomR, p.bottomR, -Math.PI / 2);
+  arc(xt, p.top - p.topR, p.topR, 0);
+  arc(-xt, p.top - p.topR, p.topR, Math.PI / 2);
+  arc(-xb, p.bottom + p.bottomR, p.bottomR, Math.PI);
+  return pts;
+}
+
+/** A shape filling a profile. */
+const profileShape = (p: Profile): THREE.Shape => new THREE.Shape(outline(p));
+
+/**
+ * The surface swept by an outline along z, from −len/2 to len/2, facing out (`closed` adds the bottom edge). Its
+ * triangles are wound so the side away from the outline's inside is the front.
+ */
+export function sweep(pts: readonly THREE.Vector2[], len: number, closed: boolean): THREE.BufferGeometry {
+  const pos: number[] = [], idx: number[] = [], n = pts.length;
+  for (const p of pts) pos.push(p.x, p.y, -len / 2, p.x, p.y, len / 2);
+  const edges = closed ? n : n - 1;
+  for (let i = 0; i < edges; i++) {
+    const a = 2 * i, b = 2 * ((i + 1) % n);
+    idx.push(a, b, b + 1, a, b + 1, a + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Array((pos.length / 3) * 2).fill(0), 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * A corridor's or an airlock's cross-sections (base design, 2): the lining bounds the collision shape's box room
+ * (floor, walls at half.x − wall, ceiling at height − wall) with rounded top corners, the hull is the lining grown by
+ * the wall, its bottom on the slab.
+ */
+export function tubeProfiles(kind: 'corridor' | 'airlock'): { lining: Profile; hull: Profile } {
+  const d = MODULES[kind];
+  const lining: Profile = { half: d.half.x - B.wall, bottom: 0, top: d.height - B.wall, topR: B.tubeCorner, bottomR: 0 };
+  const hull: Profile = { ...grow(lining, B.wall), bottom: -B.slab, bottomR: B.tubeCorner / 2 };
+  return { lining, hull };
+}
+
+/** How far a tube's end rim stands out of its hull, and how deep it runs along the tube, m. */
+const RIM = { out: 0.05, depth: 0.12, lip: 0.01 } as const;
+
+/**
+ * A corridor or an airlock: a tube with a floor, lined all round inside (the hull's inside face drawn as well), a rim
+ * framing each end (it closes the gap between hull and lining, so an open end shows the next module, not the sky) and
+ * an end wall shown while that door is shut.
+ */
 function tube(kind: 'corridor' | 'airlock', g: THREE.Group, m: ModelMaterials, doors: THREE.Object3D[]): void {
-  const d = MODULES[kind], r = d.half.x, len = 2 * d.half.z, W = B.wall, D = B.door, cy = d.height / 2 - B.slab / 2;
+  const d = MODULES[kind], len = 2 * d.half.z, W = B.wall, D = B.door;
   const hull = m.get(C.hull, { rough: 0.6 }), inner = m.get(C.inner), trim = m.get(C.trim);
-  part(new THREE.CylinderGeometry(r, r, len, 16, 1, true), hull, g, 0, cy, 0).rotation.x = Math.PI / 2;
-  part(inward(new THREE.CylinderGeometry(r - W, r - W, len, 16, 1, true)), inner, g, 0, cy, 0).rotation.x = Math.PI / 2;
-  part(new THREE.BoxGeometry(2 * (r - W), 0.04, len), m.get(C.floor), g, 0, -0.02, 0);
+  const { lining, hull: shell } = tubeProfiles(kind);
+  const hole = grow(lining, -RIM.lip);
+  part(sweep(outline(shell), len, true), hull, g);
+  part(inward(sweep(outline(lining), len, false)), inner, g);
+  // The hull's inside too, so a view the near plane clips through the lining (a jump to the roof) meets the wall.
+  part(inward(sweep(outline(shell), len, true)), inner, g);
+  part(new THREE.BoxGeometry(2 * lining.half, 0.04, len), m.get(C.floor), g, 0, -0.02, 0);
+  const rimShape = profileShape({ ...grow(shell, RIM.out), bottom: shell.bottom, bottomR: shell.bottomR });
+  rimShape.holes.push(new THREE.Path(outline(hole)));
   // The ends, −z first: for the airlock, its inner end, then its outer end.
   for (const side of [-1, 1]) {
-    part(new THREE.TorusGeometry(r, 0.06, 6, 16), trim, g, 0, cy, side * d.half.z);
+    const rim = new THREE.ExtrudeGeometry(rimShape, { depth: RIM.depth, bevelEnabled: false, curveSegments: 1 });
+    part(rim.translate(0, 0, -RIM.depth / 2), trim, g, 0, 0, side * (d.half.z - RIM.depth / 2));
     const end = new THREE.Group();
-    end.position.set(0, cy, side * (d.half.z - W / 2));
-    part(new THREE.CircleGeometry(r - 0.02, 16), hull, end, 0, 0, (side * W) / 2).rotation.y = side > 0 ? 0 : Math.PI;
-    part(new THREE.CircleGeometry(r - W, 16), inner, end, 0, 0, (-side * W) / 2).rotation.y = side > 0 ? Math.PI : 0;
-    part(new THREE.BoxGeometry(D.width, D.height, W + 0.02), m.get(kind === 'airlock' ? C.warn : C.dark), end, 0, D.height / 2 - cy, 0);
+    end.position.set(0, 0, side * (d.half.z - W / 2));
+    part(new THREE.ShapeGeometry(profileShape(hole)), hull, end, 0, 0, (side * W) / 2).rotation.y = side > 0 ? 0 : Math.PI;
+    part(new THREE.ShapeGeometry(profileShape(lining)), inner, end, 0, 0, (-side * W) / 2).rotation.y = side > 0 ? Math.PI : 0;
+    part(new THREE.BoxGeometry(D.width, D.height, W + 0.02), m.get(kind === 'airlock' ? C.warn : C.dark), end, 0, D.height / 2, 0);
     g.add(end);
     doors.push(end);
   }
-  if (kind === 'airlock') part(new THREE.BoxGeometry(0.2, 0.08, 0.05), m.get(C.glow, { glow: true }), g, r * 0.6, cy + r * 0.75, d.half.z + 0.03);
+  if (kind === 'airlock') part(new THREE.BoxGeometry(0.2, 0.08, 0.05), m.get(C.glow, { glow: true }), g, 0, d.height - W / 2, d.half.z + 0.03);
 }
 
 /** The solar array: a mast and a tilted panel of cells, from panelLow to panelHigh. */
@@ -101,7 +199,7 @@ function solar(g: THREE.Group, m: ModelMaterials): void {
   const panel = new THREE.Group();
   panel.position.set(0, mid, 0);
   panel.rotation.x = -Math.asin((S.panelHigh - S.panelLow) / (2 * d.half.z));
-  part(new THREE.BoxGeometry(2 * d.half.x, 0.05, 2 * d.half.z), m.get(C.cell, { metal: 0.3, rough: 0.25 }), panel, 0, 0.03, 0);
+  part(new THREE.BoxGeometry(2 * d.half.x, 0.05, 2 * d.half.z), m.get(C.cell, { metal: 0.15, rough: 0.35 }), panel, 0, 0.03, 0);
   part(new THREE.BoxGeometry(2 * d.half.x + 0.08, 0.04, 2 * d.half.z + 0.08), m.get(C.trim), panel);
   g.add(panel);
 }

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import type { ModuleKind } from '../../src/data/modules';
+import { MODULES, type ModuleKind } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base, snapTo, type NewModule } from '../../src/game/base';
+import { hullIn } from '../../src/game/baseShape';
 import { BaseView, MODULE_KEY } from '../../src/game/baseView';
 import { Cargo } from '../../src/game/cargo';
 import { ModelMaterials } from '../../src/game/itemModels';
@@ -86,6 +87,62 @@ describe('the base view', () => {
     expect(view.lamp.position.y).toBeCloseTo(0.2 + T.base.lamp.up, 9);
     view.update(base, 0, null);
     expect(view.lamp.intensity).toBe(0);
+  });
+
+  it('hangs the lamp under the ceiling of a low room', () => {
+    const { view } = stage();
+    const { base, c } = outpost();
+    view.sync(base, false);
+    view.update(base, 0, c);
+    const L = T.base.lamp, roof = MODULES.corridor.height - T.base.wall;
+    expect(view.lamp.position.y).toBeCloseTo(c.y + Math.min(L.up, roof - L.ceiling), 9);
+    expect(view.lamp.position.y - c.y).toBeLessThan(roof);
+  });
+
+  it('closes every room all round: from inside, each look meets a wall, floor, roof or shut door of the base', () => {
+    const { added, view } = stage();
+    const { base, a } = outpost();
+    base.cycle(a.id);
+    base.step(T.base.cycle + 0.01, 0, () => 0);
+    expect(base.lock(a.id)).toBe('in');
+    view.sync(base, false);
+    view.update(base, 0, null);
+    const shown = (o: THREE.Object3D): boolean => o.visible && (!o.parent || shown(o.parent));
+    const meshes: THREE.Mesh[] = [];
+    for (const { o } of added) {
+      o.updateMatrixWorld(true);
+      o.traverse((c) => {
+        if (c instanceof THREE.Mesh && shown(c)) meshes.push(c);
+      });
+    }
+    // Directions spread over the sphere.
+    const dirs: THREE.Vector3[] = [];
+    for (let i = 0, n = 240; i < n; i++) {
+      const y = 1 - (2 * (i + 0.5)) / n, r = Math.sqrt(1 - y * y), t = i * Math.PI * (3 - Math.sqrt(5));
+      dirs.push(new THREE.Vector3(r * Math.cos(t), y, r * Math.sin(t)));
+    }
+    const ray = new THREE.Raycaster(), p = new THREE.Vector3(), q = new THREE.Vector3(), leaks: string[] = [];
+    for (const m of base.modules) {
+      const d = MODULES[m.kind], root = view.modelOf(m.id)!.root;
+      const ex = d.half.x - T.base.wall - T.onFoot.radius, ez = d.half.z - T.base.wall - T.onFoot.radius;
+      for (const lx of [-ex, 0, ex]) for (const lz of [-ez, 0, ez]) for (const h of [0.3, 1.0, T.onFoot.eye]) {
+        if (m.kind === 'habitat' && Math.hypot(lx, lz) > d.half.x - T.base.wall - T.onFoot.radius) continue;
+        const from = root.localToWorld(p.set(lx, h, lz)).clone();
+        for (const dir of dirs) {
+          ray.set(from, dir);
+          const hit = ray.intersectObjects(meshes, false)[0];
+          // The hit, a hair back toward the eye, must be within some module's hull or floor slab (the habitat's taken
+          // 5 cm wider, for its doorways' posts): a look that leaves the base meets nothing, or another module's outside.
+          const ok = !!hit && base.modules.some((n) => {
+            view.modelOf(n.id)!.root.worldToLocal(q.copy(hit.point).addScaledVector(dir, -0.03));
+            const k = n.kind === 'habitat' ? MODULES.habitat.half.x / (MODULES.habitat.half.x + 0.05) : 1;
+            return hullIn(n.kind, q.x * k, Math.max(q.y, q.y >= -T.base.slab ? 0 : q.y), q.z * k);
+          });
+          if (!ok) leaks.push(`${hit ? `hits ${hit.point.toArray().map((v) => v.toFixed(2))}` : 'meets nothing'} from ${m.kind} (${lx.toFixed(2)}, ${h}, ${lz.toFixed(2)}) toward (${dir.x.toFixed(2)}, ${dir.y.toFixed(2)}, ${dir.z.toFixed(2)})`);
+        }
+      }
+    }
+    expect(leaks.slice(0, 8)).toEqual([]);
   });
 
   it('takes everything out on dispose', () => {

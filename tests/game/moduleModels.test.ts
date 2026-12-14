@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { MODULES, MODULE_KINDS } from '../../src/data/modules';
 import { ModelMaterials } from '../../src/game/itemModels';
-import { MODULE_VIEW, buildModule, ghostMaterial, inward, paintGhost, setLegs, setUnfold } from '../../src/game/moduleModels';
+import { TUNING as T } from '../../src/data/tuning';
+import { MODULE_VIEW, buildModule, ghostMaterial, inward, outline, paintGhost, setLegs, setUnfold, sweep, tubeProfiles } from '../../src/game/moduleModels';
 
 /** The floor slab under a module's walking floor (tuning base.slab). */
 const B_SLAB = 0.2;
@@ -56,6 +57,42 @@ describe('module models', () => {
         expect(c.castShadow).toBe(false);
       }
     });
+  });
+
+  it('lines a tube all round its room: floor to wall, over the roof, down the other wall', () => {
+    for (const k of ['corridor', 'airlock'] as const) {
+      const d = MODULES[k], W = T.base.wall, { lining, hull } = tubeProfiles(k);
+      const pts = outline(lining), xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+      // From the floor at one wall round to the floor at the other: the collision shape's box room, corners rounded.
+      expect(pts[0].toArray()).toEqual([d.half.x - W, 0]);
+      expect(pts.at(-1)!.toArray()).toEqual([-(d.half.x - W), 0]);
+      expect(Math.max(...xs)).toBeCloseTo(d.half.x - W, 9);
+      expect(Math.min(...xs)).toBeCloseTo(-(d.half.x - W), 9);
+      expect(Math.max(...ys)).toBeCloseTo(d.height - W, 9);
+      // Anticlockwise, so the swept lining turned inward faces the room.
+      let area = 0;
+      for (let i = 0; i < pts.length; i++) area += pts[i].cross(pts[(i + 1) % pts.length]);
+      expect(area).toBeGreaterThan(0);
+      // The hull is the lining grown by the wall, standing on the slab.
+      expect(hull.half).toBeCloseTo(d.half.x, 9);
+      expect(hull.top).toBeCloseTo(d.height, 9);
+      expect(hull.bottom).toBe(-T.base.slab);
+    }
+  });
+
+  it('sweeps an outline facing out', () => {
+    const square = [[1, -1], [1, 1], [-1, 1], [-1, -1]].map(([x, y]) => new THREE.Vector2(x, y));
+    const g = sweep(square, 2, true).toNonIndexed();
+    const p = g.getAttribute('position'), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    expect(p.count).toBe(4 * 6);
+    for (let i = 0; i < p.count; i += 3) {
+      a.fromBufferAttribute(p, i);
+      b.fromBufferAttribute(p, i + 1);
+      c.fromBufferAttribute(p, i + 2);
+      const n = b.clone().sub(a).cross(c.clone().sub(a)), mid = a.clone().add(b).add(c).divideScalar(3);
+      expect(n.dot(mid.setZ(0))).toBeGreaterThan(0);
+    }
+    expect(sweep(square, 2, false).getIndex()!.count).toBe(3 * 6);
   });
 
   it('turns a geometry inside out', () => {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MODULES } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Base, Module } from './base';
 import { makeCanvas, paintScreen } from './cockpit';
@@ -87,7 +88,7 @@ export class BaseView {
     this.lastLines = '';
   }
 
-  /** Each frame: unfolding, the doors when the base changed, and the lamp over the floor of the room you are in. */
+  /** Each frame: unfolding, the doors when the base changed, and the lamp over the floor of the room you are in, under its ceiling. */
   update(base: Base, dt: number, room: Module | null): void {
     for (const s of this.shown.values()) {
       if (s.age >= B.unfold) continue;
@@ -104,7 +105,8 @@ export class BaseView {
       });
     }
     if (room) {
-      this.lamp.position.set(room.x, room.y + L.up, room.z);
+      const up = Math.min(L.up, MODULES[room.kind].height - B.wall - L.ceiling);
+      this.lamp.position.set(room.x, room.y + up, room.z);
       this.lamp.intensity = L.intensity;
     } else this.lamp.intensity = 0;
   }

@@ -313,6 +313,7 @@ export const TUNING = {
     slab: 0.2,               // m, floor thickness under the walking floor
     habitatWall: 2.4,        // m, the habitat's straight wall under its dome
     door: { width: 1, height: 2 }, // m, a door opening
+    tubeCorner: 0.6,         // m, radius of a corridor's and an airlock's rounded top corners inside
     solar: { mast: 0.2, panelLow: 2, panelHigh: 3.2 }, // m: half width of the mast; the panel's lowest and highest points
     protect: { margin: 0.5, below: 2, above: 1 }, // m round a footprint, below the lowest leg's foot and above the roof: blocks there are kept whole
     timeScale: 48,           // machines run this many times their real rate (a 10-minute tank stands for an 8-hour suit)
@@ -323,7 +324,7 @@ export const TUNING = {
     waterMaxKg: 2000,
     oxygenMaxKg: 200,
     tick: 1,                 // s between network steps
-    lamp: { color: 0xfff0d8, intensity: 6, range: 9, decay: 1.5, up: 2.2 }, // the lamp of the module you are in (tune by eye); m above its floor
+    lamp: { color: 0xfff0d8, intensity: 6, range: 9, decay: 1.5, up: 2.2, ceiling: 0.35 }, // the lamp of the module you are in (tune by eye); m above its floor, and at least this far under its ceiling
     screenPx: [512, 320],    // canvas size of the habitat's wall screen
     screenSize: [1.2, 0.75], // m, the wall screen
     ghostOpacity: 0.4,
