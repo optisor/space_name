@@ -1,8 +1,8 @@
-import { MODULES, MODULE_KINDS } from '../data/modules';
+import { BUILD_KINDS, BUILD_NAMES } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
 import { el, hex, setText, setTitle } from './dom';
-import type { BlockIcons, Icons, ModuleIcons } from './itemIcons';
+import type { BlockIcons, BuildIcons, Icons } from './itemIcons';
 import { itemTitle } from './kitPlay';
 import { formatMass } from './pickup';
 import type { BuildHud, CargoLine, HudState } from './session';
@@ -57,7 +57,7 @@ export function vignetteCss(oxygen: number, suffocating: number): { opacity: str
 }
 
 /** The build keys, shown while build mode is open. */
-export const BUILD_PROMPT = 'B: done · 1–6: module · wheel: turn · click: build · X: take down';
+export const BUILD_PROMPT = 'B: done · 1–4: choose · wheel: turn · click: place · X: take back';
 
 /** The prompt line: aboard, what E and a click do; on foot, what E or F would do here (in a room E works the hatch first). */
 export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'hatch' | 'inRoom' | 'builder'> & { build?: BuildHud | null }): string {
@@ -134,7 +134,7 @@ export class Hud {
   /** Build mode: the strip of module pictures, its cells, the free-building note and the reason under the crosshair. */
   private readonly strip: HTMLElement;
   private readonly freeNote: HTMLElement;
-  private readonly cells: { root: HTMLElement; cost: HTMLElement; sig: string }[] = [];
+  private readonly cells: { root: HTMLElement; count: HTMLElement }[] = [];
   private readonly buildWhy: HTMLElement;
   /** A click on the strip chose module i. */
   onChooseModule: (i: number) => void = () => {};
@@ -142,7 +142,7 @@ export class Hud {
   private lastVignette = '';
   private timers = new Set<ReturnType<typeof setTimeout>>();
 
-  constructor(root: HTMLElement, private readonly icons: Icons, moduleIcons: ModuleIcons, private readonly blockIcons: BlockIcons) {
+  constructor(root: HTMLElement, private readonly icons: Icons, buildIcons: BuildIcons, private readonly blockIcons: BlockIcons) {
     const b = (this.box = el('div', 'hud-layer', root));
     this.vignette = el('div', 'vignette', b);
     this.fadeEl = el('div', 'fade', b);
@@ -198,21 +198,21 @@ export class Hud {
     this.strip = el('div', 'build-strip', b);
     this.strip.hidden = true;
     this.freeNote = el('div', 'build-free', this.strip, 'Free building');
-    MODULE_KINDS.forEach((k, i) => {
+    BUILD_KINDS.forEach((k, i) => {
       const cell = el('div', 'build-cell', this.strip);
-      setTitle(cell, MODULES[k].name);
+      setTitle(cell, BUILD_NAMES[k]);
       el('span', 'build-key', cell, String(i + 1));
       const pic = el('img', 'build-pic', cell);
       pic.alt = '';
-      if (moduleIcons[k]) pic.src = moduleIcons[k];
+      if (buildIcons[k]) pic.src = buildIcons[k];
       else {
         // No WebGL: no picture could be drawn, so the name stands in.
         pic.hidden = true;
-        el('span', 'build-alt', cell, MODULES[k].name);
+        el('span', 'build-alt', cell, BUILD_NAMES[k]);
       }
-      const cost = el('div', 'build-cost', cell);
+      const count = el('span', 'build-count', cell);
       cell.addEventListener('click', () => this.onChooseModule(i));
-      this.cells.push({ root: cell, cost, sig: '' });
+      this.cells.push({ root: cell, count });
     });
     this.messages = el('div', 'messages', b);
     this.bannerEl = el('div', 'banner', b);
@@ -328,12 +328,9 @@ export class Hud {
       if (bd.why) setText(this.buildWhy, bd.why);
       this.cells.forEach((c, i) => {
         c.root.classList.toggle('chosen', i === bd.chosen);
-        const parts = bd.costs[i] ?? [];
-        const sig = parts.map((p) => `${p.text}:${p.short ? 1 : 0}`).join('|');
-        if (sig === c.sig) return;
-        c.sig = sig;
-        c.cost.textContent = '';
-        for (const p of parts) el('div', p.short ? 'short' : '', c.cost, p.text);
+        const n = bd.counts[i];
+        setText(c.count, n === null || n === undefined ? '∞' : `×${n}`);
+        c.root.classList.toggle('none', n === 0);
       });
     }
 

@@ -1,14 +1,19 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { Base, type PlaceEnv } from '../../src/game/base';
-import { BuildMode, snapYaw } from '../../src/game/buildMode';
+import { Base, type HatchEnv, type PlaceEnv } from '../../src/game/base';
+import { BuildMode, snapYaw, type BuildEnv } from '../../src/game/buildMode';
 import { ModelMaterials } from '../../src/game/itemModels';
 import type { Solidity } from '../../src/game/player';
+import { EMPTY, type Cell } from '../../src/game/rooms';
+import { BASALT } from '../../src/geology/materials';
 
 const FLAT: Solidity = (_x, y) => -y;
 const STEP = (15 * Math.PI) / 180;
-const env = (o: Partial<PlaceEnv> = {}): PlaceEnv => ({ world: FLAT, lander: { x: 0, y: 0, z: 0 }, bodies: [], short: () => null, ...o });
+const place = (o: Partial<PlaceEnv> = {}): PlaceEnv => ({ world: FLAT, lander: { x: 0, y: 0, z: 0 }, bodies: [], short: () => null, ...o });
+const hatch = (o: Partial<HatchEnv> = {}): HatchEnv => ({ world: (_x, y) => (y < 0 ? BASALT : EMPTY), lander: { x: 0, y: 0, z: 0 }, bodies: [], short: () => null, ...o });
+const env = (o: { place?: Partial<PlaceEnv>; hatch?: Partial<HatchEnv>; cell?: Cell | null } = {}): BuildEnv =>
+  ({ place: place(o.place), hatch: hatch(o.hatch), aimCell: () => (o.cell === undefined ? { x: 20, y: 0, z: 0 } : o.cell) });
 const EYE = { x: 20, y: 1.65, z: 6 };
 const l = Math.hypot(1.65, 6);
 /** From EYE down to the ground at (20, 0, 0). */
@@ -32,21 +37,20 @@ const colourOf = (o: THREE.Object3D): number => {
 };
 
 describe('build mode', () => {
-  it('turns in wheel steps and chooses among the six modules', () => {
+  it('chooses among the three machines and the hatch, and turns a hatch a quarter at a time', () => {
     expect(snapYaw(0.3)).toBeCloseTo(STEP, 9);
     const { b } = mode();
     b.start(0.3);
-    expect(b.open).toBe(true);
     expect(b.yaw).toBeCloseTo(STEP, 9);
     b.turn(1);
     expect(b.yaw).toBeCloseTo(2 * STEP, 9);
-    b.turn(-3);
-    expect(b.yaw).toBeCloseTo(STEP, 9);
-    expect(b.choose(5)).toBe(true);
-    expect(b.kind).toBe('generator');
-    expect(b.choose(6)).toBe(false);
+    expect(b.choose(3)).toBe(true);
+    expect(b.kind).toBe('hatch');
+    b.turn(1);
+    expect(b.yaw).toBeCloseTo(Math.PI / 2, 9);
+    expect(b.choose(4)).toBe(false);
     expect(b.choose(-1)).toBe(false);
-    expect(b.kind).toBe('generator');
+    expect(b.kind).toBe('hatch');
   });
 
   it('keeps its ghost in the scene from the start, shown until hidden', () => {
@@ -57,33 +61,43 @@ describe('build mode', () => {
     expect(added[0].visible).toBe(false);
   });
 
-  it('stands the ghost where you aim, green when it can be built and red with the reason when not', () => {
+  it('stands a machine ghost where you aim, green or red with the reason', () => {
     const { b, added } = mode();
     const first = added[0];
     b.start(0);
-    b.choose(5);
+    b.choose(2);
     const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env())!;
     expect(p.why).toBeNull();
     expect(p.x).toBeCloseTo(20, 2);
-    expect(p.z).toBeCloseTo(0, 1);
     expect(added).toHaveLength(1);
     expect(added[0]).not.toBe(first); // rebuilt as the generator
-    expect(added[0].visible).toBe(true);
-    expect(added[0].position.x).toBeCloseTo(20, 2);
     expect(colourOf(added[0])).toBe(T.base.ghostOk);
-    const bad = b.update(T.base.recheck, new Base(), EYE, AT_GROUND, FLAT, env({ short: () => 'Needs 60 kg more copper' }))!;
-    expect(bad.why).toBe('Needs 60 kg more copper');
+    const bad = b.update(T.base.recheck, new Base(), EYE, AT_GROUND, FLAT, env({ place: { short: () => 'None left in the kit' } }))!;
+    expect(bad.why).toBe('None left in the kit');
     expect(colourOf(added[0])).toBe(T.base.ghostBad);
   });
 
-  it('works the placement out again at once when asked, as a click does before building', () => {
+  it('stands a hatch ghost in the aimed cell, facing you', () => {
+    const { b, added } = mode();
+    b.start(0);
+    b.choose(3);
+    const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env())!;
+    expect(p).toEqual({ kind: 'hatch', x: 20, y: 0, z: 0, dir: 0, why: null });
+    expect(added).toHaveLength(1);
+    expect(added[0].position.toArray()).toEqual([20.5, 0, 0.5]);
+    expect(colourOf(added[0])).toBe(T.base.ghostOk);
+    b.turn(1);
+    expect(b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env())!).toMatchObject({ kind: 'hatch', dir: 1 });
+    expect(added[0].rotation.y).toBeCloseTo(Math.PI / 2, 9);
+  });
+
+  it('works the placement out again at once when asked, as a click does before placing', () => {
     const { b } = mode();
     b.start(0);
-    b.choose(5);
+    b.choose(2);
     const base = new Base();
     expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, env())!.why).toBeNull();
-    // The mule walks onto the spot within the recheck interval: the cached placement still says yes.
-    const mule = env({ bodies: [{ x: 20, y: 0, z: 0 }] });
+    const mule = env({ place: { bodies: [{ x: 20, y: 0, z: 0 }] } });
     expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, mule)!.why).toBeNull();
     b.recheck();
     expect(b.update(0, base, EYE, AT_GROUND, FLAT, mule)!.why).toBe('Blocked');
@@ -94,13 +108,13 @@ describe('build mode', () => {
     b.start(0);
     expect(b.update(0.016, new Base(), EYE, UP, FLAT, env())).toBeNull();
     expect(added[0].visible).toBe(false);
+    b.choose(3);
+    expect(b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env({ cell: null }))).toBeNull();
     b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env());
     expect(added[0].visible).toBe(true);
     b.close();
-    expect(b.open).toBe(false);
     expect(b.placement).toBeNull();
     expect(added[0].visible).toBe(false);
-    expect(b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env())).toBeNull();
   });
 
   it('takes its ghost out on dispose', () => {

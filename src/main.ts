@@ -7,7 +7,7 @@ import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_BLOCK_ICONS, NO_ICONS, NO_MODULE_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeModuleIcons, type BlockIcons, type Icons, type ModuleIcons } from './game/itemIcons';
+import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, type BlockIcons, type Icons, type BuildIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import type { PlanetData } from './planetgen/generate';
 import { DIFFICULTY_LABELS } from './planetgen/landing';
@@ -37,13 +37,13 @@ try {
   }
   stage = null;
 }
-/** The build strip's module pictures, rendered once on the same stage. */
-let moduleIcons: ModuleIcons = NO_MODULE_ICONS;
+/** The build strip's pictures, rendered once on the same stage. */
+let buildIcons: BuildIcons = NO_BUILD_ICONS;
 if (stage) {
   try {
-    moduleIcons = makeModuleIcons(stage);
+    buildIcons = makeBuildIcons(stage);
   } catch (err) {
-    console.warn(`Module pictures could not be drawn: ${errText(err)}`);
+    console.warn(`Build pictures could not be drawn: ${errText(err)}`);
   }
 }
 /** Every block's picture, for the builder screen and the HUD's chosen block. */
@@ -55,7 +55,7 @@ if (stage) {
     console.warn(`Block pictures could not be drawn: ${errText(err)}`);
   }
 }
-const hud = new Hud(hudRoot, icons, moduleIcons, blockIcons);
+const hud = new Hud(hudRoot, icons, buildIcons, blockIcons);
 hudRoot.insertAdjacentHTML('beforeend', `
   <div id="debug" hidden>
     <b>Debug</b>

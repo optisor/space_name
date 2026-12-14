@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import type { Action } from '../data/keys';
-import { MODULES, MODULE_KINDS, type ModuleKind } from '../data/modules';
+import { BUILD_KINDS, BUILD_NAMES, type BuildKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { RecipeId } from '../data/recipes';
 import { material, seals } from '../geology/materials';
@@ -14,13 +14,13 @@ import { crackStage, health } from '../voxel/damage';
 import type { Vec3 } from '../voxel/solidity';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, NO_ROOM_AIR, beyond, distToRect, groundBelow, pickModule, removeRefusal, sunHeight, type Hatch, type HatchSide, type Network,
-  type Placement, type RoomAir, type RoomStatus, type Side,
+  Base, NO_ROOM_AIR, beyond, distToRect, groundBelow, pickPiece, sunHeight, takeBackRefusal, type Hatch, type HatchSide, type Network,
+  type RoomAir, type RoomStatus, type Side,
 } from './base';
-import { NO_COST, costParts, pay, refund, shortText, shortfall, takeIce } from './baseCost';
+import { takeIce } from './baseCost';
 import { NO_SHAPE, type BaseShape } from './baseShape';
 import { BaseView } from './baseView';
-import { BuildMode } from './buildMode';
+import { BuildMode, type BuildPlacement } from './buildMode';
 import { BuilderUnit, builderSpot, canMake } from './builderUnit';
 import { builderScreenState, type BuilderScreenState, type BuilderSource } from './builderScreen';
 import { BuilderView } from './builderView';
@@ -53,7 +53,7 @@ import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import type { GameSaves } from './saving';
 import { baseScreen, equipScreen, holdScreen, lifeScreen, planetScreen, powerScreen, type ScreenLine, type ScreenState } from './screens';
-import { worldCells, type Cell, type RoomWorld } from './rooms';
+import { UNKNOWN, worldCells, type Cell, type RoomWorld } from './rooms';
 import { ShipAir } from './shipAir';
 import { surveyColumn, surveyText } from './survey';
 
@@ -115,11 +115,11 @@ export interface HudState {
   build: BuildHud | null;
 }
 
-/** Build mode on the HUD (base design, 5): the chosen module, each module's cost parts (short where the hold lacks them), and why the ghost cannot be built. */
+/** Build mode on the HUD (base part 1b, 5): the chosen kind, each kind's count in the kit (null: free building), why not. */
 export interface BuildHud {
   chosen: number;
   free: boolean;
-  costs: { text: string; short: boolean }[][];
+  counts: (number | null)[];
   why: string | null;
 }
 
@@ -137,8 +137,8 @@ const CHEST = O.chest;
 /** A pack at or below this charge is empty (the gear's own tolerance). */
 const EMPTY = 1e-9;
 const BELT_KEYS: readonly Action[] = ['belt1', 'belt2', 'belt3', 'belt4'];
-/** Keys that choose modules 1 to 6 in build mode: the belt keys, then 5 and 6. */
-const BUILD_KEYS: readonly Action[] = ['belt1', 'belt2', 'belt3', 'belt4', 'module5', 'module6'];
+/** Keys that choose 1 to 4 in build mode: the belt keys. */
+const BUILD_KEYS: readonly Action[] = BELT_KEYS;
 const C = T.cockpit;
 /** The cabin's yaw: the lander's hatch faces +z, so the seat looks out of the front window toward −z (camera yaw 0). */
 const CABIN_YAW = 0;
@@ -314,9 +314,9 @@ export class GameSession {
   private readonly worldSolid: Solidity = (x, y, z) => this.scene.dig?.solidAt(x, y, z) ?? NaN;
   /** The extractor's feed: the water in the hold's next ice-bearing item. */
   private readonly feed = (): number => takeIce(this.lander.hold, this.planet?.meta.geology.commodities ?? []);
-  /** Why the hold cannot pay for a module, or null (also with free building). */
-  private readonly shortFor = (kind: ModuleKind): string | null =>
-    (this.freeBuild ? null : shortText(shortfall(this.lander.hold, MODULES[kind].cost, this.planet?.meta.geology.commodities ?? [])));
+  /** Why the kit has none of a kind, or null (also with free building). */
+  private readonly shortFor = (kind: BuildKind): string | null =>
+    (this.freeBuild || this.base.kit[kind] > 0 ? null : 'None left in the kit');
   /** The mule's cargo while it is within reach (it gives blocks to place), else null. */
   private readonly muleIfNear = (): Cargo | null => (this.muleNear() ? this.mule.cargo : null);
   /** The walker's boots and jetpack, refreshed when the kit changes. */
@@ -761,7 +761,7 @@ export class GameSession {
   }
 
   /** Browser checks: the ghost's placement in build mode, or null. */
-  debugPlacement(): Placement | null {
+  debugPlacement(): BuildPlacement | null {
     return this.build?.open ? this.build.placement : null;
   }
 
@@ -1344,7 +1344,7 @@ export class GameSession {
   }
 
   /**
-   * A key while build mode is open: 1 to 6 choose a module, X takes the aimed one down, B or Esc close; V, G and the
+   * A key while build mode is open: 1 to 4 choose, X takes back, B or Esc close; V, G and the
    * backquote act as usual (false: not handled here); the rest wait until build mode closes.
    */
   private buildKey(a: Action): boolean {
@@ -1383,9 +1383,12 @@ export class GameSession {
       this.closeBuild();
       return;
     }
-    const cam = this.scene.camera;
-    b.update(dt, this.base, cam.position, cam.getWorldDirection(this.ray), this.solid,
-      { world: this.worldSolid, lander: this.lander.at, bodies: this.standing(), short: this.shortFor });
+    const cam = this.scene.camera, dir = cam.getWorldDirection(this.ray), cells = this.roomWorld();
+    b.update(dt, this.base, cam.position, dir, this.solid, {
+      place: { world: this.worldSolid, lander: this.lander.at, bodies: this.standing(), short: this.shortFor },
+      hatch: { world: cells ? cells.cell : () => UNKNOWN, lander: this.lander.at, bodies: this.standing(), short: this.shortFor },
+      aimCell: () => this.scene.dig?.aim(cam.position, dir, T.base.reach)?.place ?? null,
+    });
   }
 
   /** Who no module may be built on: the player, the mule and the bodies lying on the ground (feet). */
@@ -1395,69 +1398,67 @@ export class GameSession {
     return out;
   }
 
-  /** A click in build mode: the ghost is built if it can be; the cost leaves the hold and the module unfolds. */
+  /** A click in build mode: the ghost is placed if it can be; a kit piece leaves the kit and a machine unfolds. */
   private buildHere(): void {
-    const b = this.build, planet = this.planet;
-    if (!b || !planet) return;
+    const b = this.build;
+    if (!b) return;
     // The placement now, not the one cached up to a recheck ago: a mule may have walked in, or a click just built here.
     b.recheck();
     this.stepBuild(0);
     if (!b.open) return;
     const p = b.placement;
     if (!p) {
-      this.onMessage(`Aim at the ground within ${T.base.reach} m`, true);
+      this.onMessage(`Aim within ${T.base.reach} m`, true);
       return;
     }
     if (p.why) {
       this.onMessage(p.why, true);
       return;
     }
-    const r = pay(this.lander.hold, MODULES[p.kind].cost, planet.meta.geology.commodities, this.freeBuild);
-    if (!r.ok) {
-      this.onMessage(r.why, true);
-      return;
-    }
-    this.base.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, paid: r.paid });
+    const kind: BuildKind = p.kind === 'hatch' ? 'hatch' : (p.kind as BuildKind), fromKit = !this.freeBuild;
+    if (p.kind === 'hatch') this.base.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit });
+    else this.base.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, paid: new Cargo(Infinity), fromKit });
+    if (fromKit) this.base.kit[kind]--;
     this.baseView?.sync(this.base, true);
+    this.recheckRooms();
     b.recheck();
-    this.onMessage(`${MODULES[p.kind].name} built`);
+    this.onMessage(`${BUILD_NAMES[kind]} placed`);
     this.saveNow();
   }
 
-  /** X in build mode: the aimed module comes down and its whole cost goes back to the hold, unless it may not. */
+  /** X in build mode: the aimed machine or hatch comes back into the kit (base part 1b, 5), unless it may not. */
   private removeAimed(): void {
     const cam = this.scene.camera;
-    const m = pickModule(this.base, cam.position, cam.getWorldDirection(this.ray), T.base.reach);
-    if (!m) {
-      this.onMessage('Aim at a module to take it down', true);
+    const hit = pickPiece(this.base, cam.position, cam.getWorldDirection(this.ray), T.base.reach);
+    if (!hit) {
+      this.onMessage('Aim at a machine or a hatch to take it back', true);
       return;
     }
     this.setChest();
-    const why = removeRefusal(this.base, m.id, this.chest);
+    const why = takeBackRefusal(this.base, hit, this.chest);
     if (why) {
       this.onMessage(why, true);
       return;
     }
-    const back = refund(this.lander.hold, m.paid);
-    if (!back.ok) {
-      this.onMessage(back.why, true);
-      return;
-    }
-    this.base.remove(m.id);
+    const kind: BuildKind = hit.kind === 'hatch' ? 'hatch' : (hit.module.kind as BuildKind);
+    const fromKit = hit.kind === 'hatch' ? hit.hatch.fromKit : !!hit.module.fromKit;
+    if (hit.kind === 'hatch') this.base.removeHatch(hit.hatch.id);
+    else this.base.remove(hit.module.id);
+    if (fromKit) this.base.kit[kind]++;
     this.baseView?.sync(this.base, false);
-    const name = MODULES[m.kind].name;
-    this.onMessage(back.kg > 0 ? `${name} taken down: ${formatMass(back.kg)} back in the hold` : `${name} taken down`);
+    this.recheckRooms();
+    this.onMessage(fromKit ? `${BUILD_NAMES[kind]} back in the kit` : `${BUILD_NAMES[kind]} taken back`);
     this.saveNow();
   }
 
-  /** Build mode on the HUD: the chosen module, every module's cost against the hold, and the ghost's reason. */
+  /** Build mode on the HUD: the chosen kind, each kind's count in the kit, and the ghost's reason. */
   private buildHud(b: BuildMode): BuildHud {
-    const ids = this.planet?.meta.geology.commodities ?? [], hold = this.lander.hold, p = b.placement;
+    const p = b.placement;
     return {
       chosen: b.chosen,
       free: this.freeBuild,
-      costs: MODULE_KINDS.map((k) => costParts(MODULES[k].cost, this.freeBuild ? NO_COST : shortfall(hold, MODULES[k].cost, ids))),
-      why: p ? p.why : `Aim at the ground within ${T.base.reach} m`,
+      counts: BUILD_KINDS.map((k) => (this.freeBuild ? null : this.base.kit[k])),
+      why: p ? p.why : `Aim within ${T.base.reach} m`,
     };
   }
 

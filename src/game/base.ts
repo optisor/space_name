@@ -7,7 +7,7 @@ import { BuilderUnit, type BuilderJSON } from './builderUnit';
 import { Cargo } from './cargo';
 import type { Oxygen } from './oxygen';
 import type { Solidity } from './player';
-import { STEPS, cellKey, checkClosed, findEscapeLeak, type Cell, type RoomWorld } from './rooms';
+import { EMPTY, STEPS, UNKNOWN, cellKey, checkClosed, findEscapeLeak, type Cell, type CellAt, type RoomWorld } from './rooms';
 import type { ShipAir } from './shipAir';
 import type { BaseScreenState } from './screens';
 
@@ -849,6 +849,48 @@ export function distToRect(r: Rect, p: { x: number; z: number }): number {
   return Math.hypot(Math.max(0, Math.abs(lx) - r.hx), Math.max(0, Math.abs(lz) - r.hz));
 }
 
+/** The builder unit's footprint. */
+export const builderRect = (u: { x: number; z: number; yaw: number }): Rect =>
+  ({ x: u.x, z: u.z, yaw: u.yaw, hx: T.base.builder.size[0] / 2, hz: T.base.builder.size[2] / 2 });
+const hatchRect = (h: { x: number; z: number }): Rect => ({ x: h.x + 0.5, z: h.z + 0.5, yaw: 0, hx: 0.5, hz: 0.5 });
+
+/** The grid direction a yaw turns the frame's +z onto (ruling 22: with the view's yaw, the front faces you). */
+export const dirFacing = (yaw: number): Dir => ((((Math.round(yaw / (Math.PI / 2)) % 4) + 4) % 4) as Dir);
+
+/** What placing a hatch needs from the world. */
+export interface HatchEnv {
+  /** The cells, as rooms read them (hatches answer HATCH_CELL). */
+  world: CellAt;
+  lander: Vec3;
+  bodies: readonly Vec3[];
+  short: (kind: BuildKind) => string | null;
+}
+export interface HatchPlacement { kind: 'hatch'; x: number; y: number; z: number; dir: Dir; why: string | null }
+
+/**
+ * Works out a hatch in a cell (base part 1b, 5; ruling 22): within range of the lander; both its cells empty;
+ * something under the lower one; clear of the lander's 5 m, machines, the builder and anyone standing; then the kit.
+ */
+export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): HatchPlacement {
+  const out: HatchPlacement = { kind: 'hatch', x: cell.x, y: cell.y, z: cell.z, dir, why: null };
+  const fail = (why: string): HatchPlacement => {
+    out.why = why;
+    return out;
+  };
+  if (Math.hypot(cell.x + 0.5 - env.lander.x, cell.z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
+  for (const k of [0, 1]) if (env.world(cell.x, cell.y + k, cell.z) !== EMPTY) return fail('Blocked');
+  const below = env.world(cell.x, cell.y - 1, cell.z);
+  if (below === UNKNOWN) return fail('Blocked');
+  if (below === EMPTY) return fail('Needs ground under it');
+  const rect = hatchRect(cell), H = T.base.hatch.size[1];
+  if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
+  if (base.modules.some((m) => overlap(rect, rectOf(m)))) return fail('Blocked');
+  if (base.builder && overlap(rect, builderRect(base.builder))) return fail('Blocked');
+  if (env.bodies.some((b) => distToRect(rect, b) < T.onFoot.radius && b.y < cell.y + H && b.y + T.onFoot.height > cell.y)) return fail('Blocked');
+  const why = env.short('hatch');
+  return why ? fail(why) : out;
+}
+
 /**
  * The ground's height under (x, z), looking down from `top` at most `depth`: NaN when `top` is itself in rock (or not
  * loaded), −Infinity when no ground is found.
@@ -895,7 +937,7 @@ export interface PlaceEnv {
   /** The player's and the mule's feet: no module is built on them. */
   bodies: readonly Vec3[];
   /** Why the hold cannot pay for a module, or null (also when building is free). */
-  short: (kind: ModuleKind) => string | null;
+  short: (kind: BuildKind) => string | null;
 }
 
 /** Where a module would stand and whether it can be built: `why` is null when it can. */
@@ -948,6 +990,8 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
   if (Math.hypot(out.x - env.lander.x, out.z - env.lander.z) > B.range) return fail('Too far from the lander');
   const rect = rectOf(out);
   if (base.modules.some((m) => overlap(rect, rectOf(m)))) return fail('Blocked');
+  if (base.hatches.some((h) => overlap(rect, hatchRect(h)))) return fail('Blocked');
+  if (base.builder && overlap(rect, builderRect(base.builder))) return fail('Blocked');
   if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
   if (env.bodies.some((b) => distToRect(rect, b) < T.onFoot.radius)) return fail('Blocked');
   const top = out.y + B.legMax + 1;
@@ -963,36 +1007,65 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
   if (ground.some((g) => y - g < B.legMin - LEG_TOL)) return fail('Blocked');
   if (ground.some((g) => y - g > B.legMax + LEG_TOL)) return fail('Too steep');
   if (hullBlocked(kind, out.x, y, out.z, out.yaw, env.world)) return fail('Blocked');
-  const why = env.short(kind);
+  const why = env.short(kind as BuildKind);
   return why ? fail(why) : out;
 }
 
-/** The module a view ray (unit `dir`) meets first within reach (its footprint from its legs' feet to its top), or null. */
+/** Where a ray from o along v meets the box lo..hi (axis-aligned in that frame), within maxT; Infinity when not. */
+function rayBox(o: readonly number[], v: readonly number[], lo: readonly number[], hi: readonly number[], maxT: number): number {
+  let t0 = 0, t1 = maxT;
+  for (let k = 0; k < 3 && t0 <= t1; k++) {
+    if (Math.abs(v[k]) < 1e-12) {
+      if (o[k] < lo[k] || o[k] > hi[k]) return Infinity;
+      continue;
+    }
+    let a = (lo[k] - o[k]) / v[k], b = (hi[k] - o[k]) / v[k];
+    if (a > b) [a, b] = [b, a];
+    t0 = Math.max(t0, a);
+    t1 = Math.min(t1, b);
+  }
+  return t0 <= t1 ? t0 : Infinity;
+}
+
+/** Where a view ray meets a module (its footprint from its legs' feet to its top), or Infinity. */
+function moduleT(m: Module, eye: Vec3, dir: Vec3, maxT: number): number {
+  const d = MODULES[m.kind], c = Math.cos(m.yaw), s = Math.sin(m.yaw), dx = eye.x - m.x, dz = eye.z - m.z;
+  return rayBox([dx * c - dz * s, eye.y - m.y, dx * s + dz * c], [dir.x * c - dir.z * s, dir.y, dir.x * s + dir.z * c],
+    [-d.half.x, -Math.max(B.slab, ...m.legs), -d.half.z], [d.half.x, d.height, d.half.z], maxT);
+}
+
+/** The module a view ray (unit `dir`) meets first within reach, or null. */
 export function pickModule(base: Base, eye: Vec3, dir: Vec3, reach: number): Module | null {
   let best: Module | null = null, bestT = reach;
   for (const m of base.modules) {
-    const d = MODULES[m.kind], c = Math.cos(m.yaw), s = Math.sin(m.yaw);
-    const dx = eye.x - m.x, dz = eye.z - m.z;
-    const o = [dx * c - dz * s, eye.y - m.y, dx * s + dz * c];
-    const v = [dir.x * c - dir.z * s, dir.y, dir.x * s + dir.z * c];
-    const lo = [-d.half.x, -Math.max(B.slab, ...m.legs), -d.half.z], hi = [d.half.x, d.height, d.half.z];
-    let t0 = 0, t1 = bestT;
-    for (let k = 0; k < 3 && t0 <= t1; k++) {
-      if (Math.abs(v[k]) < 1e-12) {
-        if (o[k] < lo[k] || o[k] > hi[k]) t0 = Infinity;
-        continue;
-      }
-      let a = (lo[k] - o[k]) / v[k], b = (hi[k] - o[k]) / v[k];
-      if (a > b) [a, b] = [b, a];
-      t0 = Math.max(t0, a);
-      t1 = Math.min(t1, b);
-    }
-    if (t0 <= t1 && t0 < bestT) {
-      bestT = t0;
-      best = m;
-    }
+    const t = moduleT(m, eye, dir, bestT);
+    if (t < bestT) [best, bestT] = [m, t];
   }
   return best;
+}
+
+/** A machine or a hatch: what X takes back. */
+export type Piece = { kind: 'module'; module: Module } | { kind: 'hatch'; hatch: Hatch };
+
+/** The machine or hatch a view ray meets first within reach, or null. */
+export function pickPiece(base: Base, eye: Vec3, dir: Vec3, reach: number): Piece | null {
+  let best: Piece | null = null, bestT = reach;
+  for (const m of base.modules) {
+    const t = moduleT(m, eye, dir, bestT);
+    if (t < bestT) [best, bestT] = [{ kind: 'module', module: m }, t];
+  }
+  for (const h of base.hatches) {
+    const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [h.x, h.y, h.z], [h.x + 1, h.y + 2, h.z + 1], bestT);
+    if (t < bestT) [best, bestT] = [{ kind: 'hatch', hatch: h }, t];
+  }
+  return best;
+}
+
+/** Why X may not take a piece back (base part 1b, 5), or null: you are inside a machine, or in a hatch's room. */
+export function takeBackRefusal(base: Base, p: Piece, chest: Vec3): string | null {
+  if (p.kind === 'module') return removeRefusal(base, p.module.id, chest);
+  const r = base.roomHere(chest);
+  return r && r.sides.some((s) => s.id === p.hatch.id) ? 'You are in its room' : null;
 }
 
 /**

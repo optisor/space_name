@@ -18,7 +18,6 @@ export const KEYS = {
   unfocus: ['Escape'],
   build: ['KeyB'],
   remove: ['KeyX'],
-  module5: ['Digit5'], module6: ['Digit6'],
 } as const;
 
 export type Action = keyof typeof KEYS;
