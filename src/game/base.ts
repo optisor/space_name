@@ -254,6 +254,8 @@ export class Base {
     const prev = this.rooms;
     const was = (id: number, side: Side) => prev.find((r) => r.sides.some((s) => s.id === id && s.side === side));
     const rooms: Room[] = [], pending = new Map<number, { cell: Cell } | { start: Cell }>();
+    // Rooms that already carry an earlier room's key and fill (a split room's other half starts empty), and sides not yet resolved.
+    const claimed = new Set<Room['key']>(), unresolved = new Set<string>();
     for (const h of this.hatches) {
       let closed = false, leak: { cell: Cell } | { start: Cell } | null = null;
       for (const side of [0, 1] as const) {
@@ -261,7 +263,7 @@ export class Base {
         const shared = rooms.find((r) => r.cells.has(k0));
         if (shared) {
           if (!shared.sides.some((s) => s.id === h.id && s.side === side)) shared.sides.push({ id: h.id, side });
-          if (!this.checked) shared.fill = Math.min(shared.volume, Math.max(shared.fill, this.savedFill.get(key) ?? 0));
+          shared.fill = Math.min(shared.volume, Math.max(shared.fill, this.savedFill.get(key) ?? 0));
           closed = true;
           continue;
         }
@@ -270,11 +272,15 @@ export class Base {
           const old = was(h.id, side);
           if (old) {
             if (!rooms.includes(old)) rooms.push(old);
+            claimed.add(old.key);
             closed = true;
-          }
+          } else unresolved.add(key);
         } else if (r.kind === 'closed') {
-          const old = was(h.id, side), fill = old ? old.fill : this.savedFill.get(key) ?? 0;
-          rooms.push({ key: old?.key ?? key, sides: [{ id: h.id, side }], cells: r.cells, volume: r.volume, fill: Math.min(r.volume, fill) });
+          // The first room to claim an old room keeps its key and fill; a half split off it starts empty under its own key.
+          const old = was(h.id, side), inherit = old && !claimed.has(old.key) ? old : undefined;
+          if (inherit) claimed.add(inherit.key);
+          const fill = inherit ? inherit.fill : this.savedFill.get(key) ?? 0;
+          rooms.push({ key: inherit?.key ?? key, sides: [{ id: h.id, side }], cells: r.cells, volume: r.volume, fill: Math.min(r.volume, fill) });
           closed = true;
         } else if (r.kind === 'leak') leak ??= { cell: r.leak };
         else if (r.kind === 'open') leak ??= { start };
@@ -288,7 +294,7 @@ export class Base {
     this.pending = pending;
     this.leaks = [...pending].flatMap(([hatch, p]) => ('cell' in p ? [{ hatch, cell: p.cell }] : []));
     this.leakCache.clear();
-    this.savedFill.clear();
+    for (const k of [...this.savedFill.keys()]) if (!unresolved.has(k)) this.savedFill.delete(k);
     this.checked = true;
     this.roomsRevision++;
     return lost;
@@ -317,7 +323,7 @@ export class Base {
   }
 
   /**
-   * The air at the chest: a full room is breathable whatever the store holds (ruling P4); within refillReach of one of
+   * The air at the chest: a full room is breathable whatever the store holds (base part 1b, 4); within refillReach of one of
    * its hatch faces the suit refills.
    */
   roomAir(chest: Vec3): RoomAir {
@@ -433,7 +439,7 @@ export class Base {
   /**
    * Draws dt seconds of breath from the oxygen store; false when it could not cover them (it is then empty). In a full
    * room (`inRoom`) the air is the room's: the store pays while it has any, and the answer is true either way, so the
-   * suit is never drained there (ruling P4).
+   * suit is never drained there (base part 1b, 4).
    */
   breathe(dt: number, inRoom = false): boolean {
     const kg = dt / BREATH_SECONDS_PER_KG;
@@ -523,11 +529,11 @@ export class Base {
   }
 
   toJSON(): BaseJSON {
-    const rooms = this.checked ? this.rooms.filter((r) => r.fill > 0).map((r) => ({ key: r.key, fill: r.fill }))
-      : [...this.savedFill].map(([key, fill]) => ({ key, fill }));
+    const rooms = this.rooms.filter((r) => r.fill > 0).map((r) => ({ key: r.key, fill: r.fill }));
+    for (const [key, fill] of this.savedFill) if (!rooms.some((r) => r.key === key)) rooms.push({ key, fill });
     return {
       v: 2, nextId: this.nextId, water: this.water, oxygen: this.oxygen, hopper: this.hopper,
-      // + 0 turns -0 into 0, as JSON does. Base part 1 modules built before Task 9 are not written (ruling 25).
+      // + 0 turns -0 into 0, as JSON does. Base part 1's habitat, corridor and airlock modules are not written (base part 1b, 6).
       modules: this.modules.filter((m) => isMachineKind(m.kind)).map((m) => ({
         id: m.id, kind: m.kind as MachineKind, x: m.x + 0, y: m.y + 0, z: m.z + 0, yaw: m.yaw + 0, legs: [...m.legs], fromKit: !!m.fromKit,
       })),

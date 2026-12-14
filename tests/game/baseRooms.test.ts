@@ -149,6 +149,17 @@ describe('rooms in the base', () => {
     expect(base.rooms[0].fill).toBe(9);
   });
 
+  it('splits a room in two: the first half keeps the key and the fill, the other starts empty', () => {
+    const { base, w, h } = built();
+    const h2 = base.addHatch({ x: 1, y: 0, z: 3, dir: 2, fromKit: true });
+    base.recheck(w);
+    base.rooms[0].fill = 18;
+    for (let y = 0; y <= 1; y++) for (let x = 0; x <= 2; x++) w.set(x, y, 1, BRICK);
+    expect(base.recheck(w)).toBe(0);
+    expect(base.rooms.map((r) => [r.key, r.volume, r.fill])).toEqual([[sideKey(h.id, 0), 6, 6], [sideKey(h2.id, 0), 6, 0]]);
+    expect(new Set(base.rooms.map((r) => r.key)).size).toBe(2);
+  });
+
   it('finds the nearest hatch and the face E works from', () => {
     const { base, h } = built();
     expect(base.nearestHatch({ x: 1.5, y: 1, z: 5 }, 24)?.id).toBe(h.id);
@@ -187,6 +198,22 @@ describe('the base record', () => {
     again.recheck(w2);
     expect(again.rooms[0].fill).toBe(7);
     expect(again.addHatch({ x: 9, y: 0, z: 9, dir: 2, fromKit: false }).id).toBe(base.toJSON().nextId);
+  });
+
+  it('keeps a saved fill through a check on unloaded ground, and gives it back once loaded', () => {
+    const { base, w, h } = built();
+    base.recheck(w);
+    base.rooms[0].fill = 7;
+    const back = Base.fromJSON(JSON.parse(JSON.stringify(base.toJSON())));
+    const w2 = room();
+    w2.hatch = (x, y, z) => back.hatchAt(x, y, z);
+    const dark = new Fake();
+    dark.unknownBeyond = -1;
+    back.recheck(dark);
+    expect(back.toJSON().rooms).toEqual([{ key: sideKey(h.id, 0), fill: 7 }]);
+    back.recheck(w2);
+    expect(back.rooms[0].fill).toBe(7);
+    expect(back.toJSON().rooms).toEqual([{ key: sideKey(h.id, 0), fill: 7 }]);
   });
 
   it('converts a base part 1 save: modules out with their cost owed to the hold, machines kept', () => {
@@ -230,12 +257,24 @@ describe('the base record', () => {
     const bad = (o: unknown) => () => Base.fromJSON(JSON.parse(JSON.stringify(o)));
     expect(bad({ ...good, v: 3 })).toThrow('Base is corrupt');
     expect(bad({ ...good, water: -1 })).toThrow('Base is corrupt');
+    expect(bad({ ...good, water: NaN })).toThrow('Base is corrupt');
+    expect(bad({ ...good, oxygen: -1 })).toThrow('Base is corrupt');
     expect(bad({ ...good, hatches: [{ ...good.hatches[0], dir: 4 }] })).toThrow('Base is corrupt');
     expect(bad({ ...good, hatches: [{ ...good.hatches[0], x: 1.5 }] })).toThrow('Base is corrupt');
     expect(bad({ ...good, kit: { ...good.kit, hatch: -1 } })).toThrow('Base is corrupt');
     expect(bad({ ...good, rooms: [{ key: 'x', fill: 1 }] })).toThrow('Base is corrupt');
     expect(bad({ ...good, builder: { v: 9 } })).toThrow('Base is corrupt');
     expect(bad({ ...good, modules: [{ id: 2, kind: 'habitat', x: 0, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0], fromKit: true }] })).toThrow('Base is corrupt');
+    const m = { id: 5, kind: 'solar', x: 0, y: 0, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit: true };
+    const wide = { ...good, nextId: 9 };
+    expect(bad({ ...wide, modules: [m, m] })).toThrow('Base is corrupt');
+    expect(bad({ ...wide, modules: [{ ...m, id: good.hatches[0].id }] })).toThrow('Base is corrupt');
+    expect(bad({ ...wide, modules: [{ ...m, id: 9 }] })).toThrow('Base is corrupt');
+    expect(bad({ ...wide, nextId: good.hatches[0].id })).toThrow('Base is corrupt');
+    expect(bad({ ...wide, modules: [{ ...m, legs: [0.2, 0.2, 0.2] }] })).toThrow('Base is corrupt');
+    expect(bad({ ...wide, modules: [{ ...m, legs: [0.2, 0.2, 0.2, -0.1] }] })).toThrow('Base is corrupt');
+    expect(bad({ ...wide, modules: [{ ...m, legs: [0.2, 0.2, 0.2, 11] }] })).toThrow('Base is corrupt');
+    expect(bad({ ...wide, modules: [m], hatches: [{ ...good.hatches[0], id: 5 }] })).toThrow('Base is corrupt');
     expect(bad({ ...good, owed: { v: 9 } })).toThrow('Base is corrupt');
   });
 });

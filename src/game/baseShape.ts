@@ -8,18 +8,20 @@ const B = T.base, W = B.wall, D = B.door, SO = B.solar;
 export type ShapeKind = ModuleKind | 'hatch' | 'builder';
 
 /** A shape's footprint half extents and height. */
-export function extent(kind: ShapeKind): { hx: number; hz: number; height: number } {
-  if (kind === 'hatch') {
-    const [w, h, d] = B.hatch.size;
-    return { hx: w / 2, hz: d / 2, height: h };
-  }
-  if (kind === 'builder') {
-    const [w, h, d] = B.builder.size;
-    return { hx: w / 2, hz: d / 2, height: h };
-  }
-  const m = MODULES[kind];
-  return { hx: m.half.x, hz: m.half.z, height: m.height };
-}
+interface Extent { readonly hx: number; readonly hz: number; readonly height: number }
+const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
+  habitat: { hx: MODULES.habitat.half.x, hz: MODULES.habitat.half.z, height: MODULES.habitat.height },
+  corridor: { hx: MODULES.corridor.half.x, hz: MODULES.corridor.half.z, height: MODULES.corridor.height },
+  airlock: { hx: MODULES.airlock.half.x, hz: MODULES.airlock.half.z, height: MODULES.airlock.height },
+  solar: { hx: MODULES.solar.half.x, hz: MODULES.solar.half.z, height: MODULES.solar.height },
+  extractor: { hx: MODULES.extractor.half.x, hz: MODULES.extractor.half.z, height: MODULES.extractor.height },
+  generator: { hx: MODULES.generator.half.x, hz: MODULES.generator.half.z, height: MODULES.generator.height },
+  hatch: { hx: B.hatch.size[0] / 2, hz: B.hatch.size[2] / 2, height: B.hatch.size[1] },
+  builder: { hx: B.builder.size[0] / 2, hz: B.builder.size[2] / 2, height: B.builder.size[1] },
+});
+
+/** The cached extent of a shape: no allocation per call. */
+export const extent = (kind: ShapeKind): Extent => EXTENTS[kind];
 
 /** A module as its collision shape sees it: where it stands and which of its doors are open. */
 export interface ShapeModule {
