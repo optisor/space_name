@@ -8,6 +8,7 @@ import {
 import { itemTitle, slotView, type SlotView } from './kitPlay';
 import { formatMass, ofText, type ItemKind } from './mass';
 import { itemName } from './pickup';
+import { groundItemAt } from './groundItems';
 
 /** What the equipment screen shows and how a drag resolves (equipment design, 5), without the page. */
 export type StoreId = 'locker' | 'hold' | 'backpack' | 'mule' | 'body';
@@ -148,6 +149,9 @@ export function contextKey(c: EquipContext): string {
     cargo(c.stores.backpack), cargo(c.stores.mule), cargo(c.body?.backpack())].join('|');
 }
 
+/** Said of a load dragged onto the Body tab: a body's own load stays with it. */
+export const BODY_LOAD = "A body's load comes home with the body";
+
 const STORE_NAME: Record<StoreId, string> = { locker: 'Locker', hold: 'Hold', backpack: 'Backpack', mule: 'Mule', body: 'Body' };
 
 /**
@@ -160,9 +164,11 @@ export function loadEnd(s: StoreId, c: EquipContext): LoadEnd | null {
   if (!cargo) return null;
   if (s === 'backpack') {
     const own = c.me.stats().backpackKg, carried = c.me.carriedKg(), bagFree = own - cargo.kg(), suitFree = c.suitLimitKg - carried;
+    const suitText = `Suit at its limit (${ofText(carried, c.suitLimitKg)})`;
     return {
       place: s, cargo, capKg: Math.min(own, c.suitLimitKg), freeKg: Math.max(0, Math.min(bagFree, suitFree)),
-      full: bagFree <= suitFree ? backpackFullText(cargo.kg(), own) : `Suit at its limit (${ofText(carried, c.suitLimitKg)})`,
+      full: bagFree <= suitFree ? backpackFullText(cargo.kg(), own) : suitText,
+      ...(c.suitLimitKg < own ? { heavy: suitText } : {}),
     };
   }
   return { place: s, cargo, capKg: cargo.limitKg, freeKg: cargo.free(), full: `${STORE_NAME[s]} full (${ofText(cargo.kg(), cargo.limitKg)})` };
@@ -177,6 +183,7 @@ export function loadAt(r: SpotRef, c: EquipContext): Stack | null {
 
 /** How many of a dragged block or ore stack fit in a store, or why none (hold design, 1 and 3). */
 export function fitLoad(from: SpotRef, to: StoreId, c: EquipContext): LoadFit {
+  if (to === 'body') return { ok: false, why: BODY_LOAD };
   const cargo = from.kind === 'store' && from.store !== 'body' ? storeCargo(from.store, c) : null, end = loadEnd(to, c);
   return cargo && end && from.kind === 'store' ? loadFit(cargo, from.stack, end) : { ok: false, why: 'Out of reach' };
 }
@@ -199,8 +206,22 @@ export function tabVerdict(r: SpotRef, to: StoreId, c: EquipContext): { ok: bool
   return { ok: true, text: '' };
 }
 
+/**
+ * What a drag over the Set down strip would do (hold design, 1): green for blocks, ore and the tools, packs and charges
+ * of your own, red with the reason for worn kit and for anything of a body's.
+ */
+export function groundVerdict(r: SpotRef, c: EquipContext): { ok: boolean; text: string } {
+  if ((r.kind === 'slot' && r.owner === 'body') || (r.kind === 'store' && r.store === 'body')) return { ok: false, text: 'Take it from the body first' };
+  if (loadAt(r, c)) return { ok: true, text: '' };
+  const spot = resolveSpot(r, c);
+  if (!spot) return { ok: false, text: 'Out of reach' };
+  const g = groundItemAt(spot, c.aboard);
+  return g.ok ? { ok: true, text: '' } : { ok: false, text: g.why };
+}
+
 /** Moves n of a store's block or ore stack into another store, by name (hold design, 1). */
 export function moveLoadAt(from: SpotRef, to: StoreId, n: number, c: EquipContext): MoveResult {
+  if (to === 'body') return { ok: false, why: BODY_LOAD };
   const cargo = from.kind === 'store' && from.store !== 'body' ? storeCargo(from.store, c) : null, end = loadEnd(to, c);
   return cargo && end && from.kind === 'store' ? moveLoad(cargo, from.stack, end, n) : { ok: false, why: 'Out of reach' };
 }

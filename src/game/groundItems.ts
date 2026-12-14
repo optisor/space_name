@@ -1,6 +1,6 @@
 import { ITEMS } from '../data/items';
 import { TUNING as T } from '../data/tuning';
-import { aimAlong, climbOut, fallSteps, hiddenByGround, isGround, CLIMB, type Pickup } from '../voxel/drops';
+import { aimAlong, climbOut, fallSteps, hiddenByGround, isGround, CLIMB, LAND_CLIMB_STEPS, REST_PROBE, type Pickup } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import type { Cargo } from './cargo';
 import { ABOARD_ONLY, BELT, backpackFullText, itemMass, peek, put, type Equipment, type HandSlot, type Item, type Spot } from './equipment';
@@ -81,12 +81,12 @@ export class GroundItems {
       if (g.resting) {
         let look = recheck;
         if (g.unsettled) {
-          if (Number.isNaN(this.solidity(g.x, g.y - 0.02, g.z)) || Number.isNaN(this.solidity(g.x, g.y, g.z))) continue;
+          if (Number.isNaN(this.solidity(g.x, g.y - REST_PROBE, g.z)) || Number.isNaN(this.solidity(g.x, g.y, g.z))) continue;
           g.unsettled = false;
           look = true;
         }
         if (look && isGround(this.solidity, g.x, g.y, g.z)) g.y = climbOut(this.solidity, g.x, g.y, g.z, Math.ceil(1 / CLIMB) + 1, 0);
-        else if (look && !isGround(this.solidity, g.x, g.y - 0.02, g.z)) g.resting = false;
+        else if (look && !isGround(this.solidity, g.x, g.y - REST_PROBE, g.z)) g.resting = false;
         if (g.resting) continue;
       }
       const n = fallSteps(g.vy, this.gravity, dt), h = dt / n;
@@ -94,7 +94,7 @@ export class GroundItems {
         g.vy -= this.gravity * h;
         const y = g.y + g.vy * h;
         if (g.vy < 0 && isGround(this.solidity, g.x, y, g.z)) {
-          g.y = climbOut(this.solidity, g.x, y, g.z, 40, 0);
+          g.y = climbOut(this.solidity, g.x, y, g.z, LAND_CLIMB_STEPS, 0);
           g.vy = 0;
           g.resting = true;
         } else g.y = y;
@@ -111,6 +111,33 @@ export function pileSpots(n: number, at: Vec3, gap: number): Vec3[] {
     out.push({ x: at.x + (col - (side - 1) / 2) * gap, y: at.y, z: at.z + (row - (rows - 1) / 2) * gap });
   }
   return out;
+}
+
+/**
+ * Where the next item set down at `at` lies (hold design, 2): `at` itself for the first; later ones take, from the
+ * pile's spots (pileSpots), the one farthest from the item drops already lying within the pile's spread, so they do not
+ * lie inside each other.
+ */
+export function itemSpot(items: readonly { x: number; z: number }[], at: Vec3, gap: number): Vec3 {
+  const spread = gap * 2, near = items.filter((g) => Math.hypot(g.x - at.x, g.z - at.z) <= spread);
+  if (!near.length) return { x: at.x, y: at.y, z: at.z };
+  let best = at, bestD = -1;
+  for (const s of pileSpots(near.length + 1, at, gap)) {
+    const d = Math.min(...near.map((g) => Math.hypot(g.x - s.x, g.z - s.z)));
+    if (d > bestD + EPS) {
+      best = s;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** What picking an item up says (hold design, 1): the item and where it went. */
+export function stowText(it: Item, where: HandSlot | 'backpack'): string {
+  const name = it.id === 'charge' ? `Charges ×${it.count ?? 1}` : ITEMS[it.id].name;
+  if (where === 'backpack') return `${name} into the backpack`;
+  if (where === 'right' || where === 'left') return `${name} into the ${where} hand`;
+  return `${name} onto belt ${where.slice(4)}`;
 }
 
 /**

@@ -44,6 +44,15 @@ export interface SavedDrop {
 /** Metres a drop climbs per step out of the ground it lands in. */
 export const CLIMB = 0.025;
 
+/** Metres under a resting thing's lowest point that its ground is looked at again (does it still lie on something). */
+export const REST_PROBE = 0.02;
+
+/** Most CLIMB steps a thing takes out of the ground it landed in. */
+export const LAND_CLIMB_STEPS = 40;
+
+/** Whether a drop is flying to the camera (aim leaves it out). One function, so aiming allocates nothing. */
+const flying = (d: Drop): boolean => d.flight >= 0;
+
 /** A resting drop's starting turn about the vertical, from where it lies. */
 export const dropSpin = (x: number, z: number): number => (x * 0.7 + z * 1.3) % (2 * Math.PI);
 
@@ -189,7 +198,7 @@ export class Drops {
    * ground lies between (unknown ground counts as solid). Allocates nothing.
    */
   aimed(o: Vec3, d: Vec3, reach: number): Drop | null {
-    const best = aimAlong(this.items, o, d, reach, T.blockDig.dropAimRadius, 0, (it) => it.flight >= 0, this.aim);
+    const best = aimAlong(this.items, o, d, reach, T.blockDig.dropAimRadius, 0, flying, this.aim);
     return best && !hiddenByGround(this.solidity, o, d, this.aim.dist) ? best : null;
   }
 
@@ -250,14 +259,14 @@ export class Drops {
         // A restored drop waits for its ground to load (unknown ground would lift it), then looks at it once.
         let look = recheck;
         if (d.unsettled) {
-          if (Number.isNaN(this.solidity(d.x, d.y - half - 0.02, d.z)) || Number.isNaN(this.solidity(d.x, d.y - half, d.z))) continue;
+          if (Number.isNaN(this.solidity(d.x, d.y - half - REST_PROBE, d.z)) || Number.isNaN(this.solidity(d.x, d.y - half, d.z))) continue;
           d.unsettled = false;
           look = true;
         }
         // The ground only changes with the block grids. A block placed onto a resting drop lifts it onto the block (a
         // whole metre and its own half, at most); ground broken away under one lets it fall again.
         if (look && ground(d.x, d.y - half, d.z)) d.y = climb(d.x, d.y, d.z, Math.ceil((1 + half) / CLIMB) + 1);
-        else if (look && !ground(d.x, d.y - half - 0.02, d.z)) d.resting = false;
+        else if (look && !ground(d.x, d.y - half - REST_PROBE, d.z)) d.resting = false;
         if (d.resting) continue;
       }
       // Sub-step the fall so a lag spike or a fast drop cannot skip over a thin floor.
@@ -268,7 +277,7 @@ export class Drops {
         const y = d.y + d.vy * h;
         if (d.vy < 0 && ground(d.x, y - half, d.z)) {
           // Rest on the surface: climb back out of the ground in small steps.
-          d.y = climb(d.x, y, d.z, 40);
+          d.y = climb(d.x, y, d.z, LAND_CLIMB_STEPS);
           d.vy = 0;
           d.resting = true;
         } else d.y = y;

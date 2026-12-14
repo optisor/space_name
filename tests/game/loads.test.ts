@@ -120,3 +120,14 @@ describe('moving blocks and ore', () => {
     expect(h.stacks[1]).toEqual({ item: ore(4), count: 3, kg: 42, keep: false });
   });
 });
+
+describe('a partial move', () => {
+  it('says so when the store took fewer than asked, and nothing is hidden', () => {
+    const h = hold();
+    // The end claims room for 5 but its cargo only takes 2 (its own limit is tighter than the end says).
+    const tight = new Cargo(3200);
+    expect(moveLoad(h, 0, end('mule', tight, { freeKg: 20000, capKg: 20000, full: 'Mule full (3.2 of 3.2 t)' }), 5))
+      .toEqual({ ok: false, why: 'Mule full (3.2 of 3.2 t)' });
+    expect(tight.stacks[0]?.count).toBe(2);
+  });
+});

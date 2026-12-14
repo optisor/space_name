@@ -38,7 +38,7 @@ import type { EquipSource } from './equipmentScreen';
 import { Gait } from './figurePose';
 import { FpArms } from './fpArms';
 import { Gear } from './gear';
-import { GroundItems, groundItemAt, loadPickups, pileSpots, stowItem, takeOff, type GroundItem } from './groundItems';
+import { GroundItems, groundItemAt, itemSpot, loadPickups, pileSpots, stowItem, stowText, takeOff, type GroundItem } from './groundItems';
 import { GroundItemsView } from './groundItemsView';
 import { HelmetLamp } from './helmetLamp';
 import { Input, moveInput } from './input';
@@ -685,9 +685,13 @@ export class GameSession {
     return Math.hypot(m.x - at.x, m.y - at.y, m.z - at.z) <= G.muleUnload;
   }
 
-  /** After blocks, ore or items moved between stores or to the ground: the load follows, the mule's bed redraws, a save. */
-  private storesChanged(): void {
-    this.kitChanged();
+  /**
+   * After blocks, ore or items moved between stores or to the ground: the load follows, the mule's bed redraws, one save.
+   * A pack swap under way goes on unless a tool, pack or charge moved (`kitItems`).
+   */
+  private storesChanged(kitItems: boolean): void {
+    if (kitItems) this.swapLeft = 0;
+    this.refreshKit();
     this.muleDrawn.kg = -1;
     this.fixSelected();
     this.saveNow();
@@ -697,7 +701,7 @@ export class GameSession {
   private equipLoad(from: SpotRef, to: StoreId, n: number): MoveResult {
     if (this.over || this.waiting) return { ok: false, why: 'Not now' };
     const r = moveLoadAt(from, to, n, this.equipContext());
-    if (r.ok) this.storesChanged();
+    if (r.ok) this.storesChanged(false);
     return r;
   }
 
@@ -711,7 +715,13 @@ export class GameSession {
     if ((from.kind === 'slot' && from.owner === 'body') || (from.kind === 'store' && from.store === 'body')) {
       return { ok: false, why: 'Take it from the body first' };
     }
-    const c = this.equipContext(), at = this.setDownPoint();
+    const at = this.setDownPoint();
+    // The point's ground must be loaded: a drop set on unknown ground would sit in rock that is not there yet.
+    if (!this.scene.dig || Number.isNaN(this.solid(at.x, at.y, at.z)) || Number.isNaN(this.solid(at.x, at.y - 1, at.z))) {
+      return { ok: false, why: 'Not yet: the ground is loading' };
+    }
+    const c = this.equipContext();
+    let kitItems = false;
     if (loadAt(from, c) && from.kind === 'store') {
       const cargo = storeCargo(from.store, c)!, list = loadPickups(cargo, from.stack, n);
       if (!list.length) return { ok: false, why: 'Nothing to set down' };
@@ -724,10 +734,11 @@ export class GameSession {
       if (!spot) return { ok: false, why: 'Out of reach' };
       const g = groundItemAt(spot, this.aboard);
       if (!g.ok) return g;
-      this.groundItems.put(g.item, at);
+      this.groundItems.put(g.item, itemSpot(this.groundItems.items, at, G.setDown.gap));
       takeOff(spot);
+      kitItems = true;
     }
-    this.storesChanged();
+    this.storesChanged(kitItems);
     return { ok: true };
   }
 
@@ -1138,10 +1149,22 @@ export class GameSession {
    * are aimed within the same reach as drops: theirs plus the shoulder camera's bonus.
    */
   private aimedThing(): { drop: Drop | null; item: GroundItem | null } | null {
-    const d = this.scene.aimedDrop(), cam = this.scene.camera, o = cam.position;
-    const g = this.groundItems.aimed(o, cam.getWorldDirection(this.ray), G.reach + this.reachBonus);
-    if (g && (!d || g.dist < Math.hypot(d.x - o.x, d.y - o.y, d.z - o.z))) return { drop: null, item: g.item };
+    const d = this.scene.aimedDrop(), g = this.aimedItem(d);
+    if (g) return { drop: null, item: g };
     return d ? { drop: d, item: null } : null;
+  }
+
+  /** The aimed item drop when it is nearer the camera than the aimed drop `d` (or there is none), else null. */
+  private aimedItem(d: Drop | null): GroundItem | null {
+    if (!this.groundItems.items.length) return null;
+    const cam = this.scene.camera, o = cam.position;
+    const g = this.groundItems.aimed(o, cam.getWorldDirection(this.ray), G.reach + this.reachBonus);
+    return g && (!d || g.dist < Math.hypot(d.x - o.x, d.y - o.y, d.z - o.z)) ? g.item : null;
+  }
+
+  /** Whether an item drop is what F would take now, so the block drop's outline would point at the wrong thing. */
+  private itemWinsF(): boolean {
+    return !!this.aimedItem(this.scene.aimedDrop());
   }
 
   /** F on an item drop: a free hand, then the belt, then the backpack, or why not (hold design, 1). */
@@ -1152,6 +1175,7 @@ export class GameSession {
       return;
     }
     this.groundItems.take(g.id);
+    this.onMessage(stowText(g.item, s.where));
     this.kitChanged();
     this.saveNow();
   }
@@ -1816,6 +1840,8 @@ export class GameSession {
         if (this.base.revision !== this.roomsBaseRev) {
           this.roomsBaseRev = this.base.revision;
           this.roomsDirty = true;
+          // A machine placed or taken changes the ground item drops lie on.
+          this.groundItems.groundChanged();
         }
         if (this.roomsDirty) this.recheckRooms();
         this.stepBase(dt);
@@ -1848,6 +1874,8 @@ export class GameSession {
     this.setFade();
     this.drawMule();
     this.groundView?.sync(this.groundItems.items);
+    // One cue for F: while an item drop wins it, the block drop's outline is not drawn.
+    this.scene.setDropOutline(!this.itemWinsF());
     this.drawScreens(dt);
     this.drawBaseScreens(dt);
     this.scene.setActive(this.active());

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Cargo } from '../../src/game/cargo';
 import { Equipment, startLocker, type Item } from '../../src/game/equipment';
-import { GroundItems, groundItemAt, loadPickups, pileSpots, stowItem, takeOff } from '../../src/game/groundItems';
+import { GroundItems, groundItemAt, loadPickups, itemSpot, pileSpots, stowItem, stowText, takeOff } from '../../src/game/groundItems';
 import { BRICK } from '../../src/geology/materials';
 
 const ids = () => {
@@ -130,5 +130,36 @@ describe('picking up an item drop', () => {
     expect(stowItem(kit, laser, 1000)).toEqual({ ok: false, why: 'Backpack full (58 of 60 kg)' });
     kit.slots.backpack = null;
     expect(stowItem(kit, laser, 1000)).toEqual({ ok: false, why: 'Hands and belt are full, and there is no backpack' });
+  });
+});
+
+describe('item drops lie in a pile', () => {
+  const at = { x: 5, y: 11, z: 5 }, gap = 0.6;
+  const pos = (g: GroundItems) => g.items.map((i) => ({ x: i.x, z: i.z }));
+  it('puts the first at the point and each next one clear of the ones already there', () => {
+    const g = new GroundItems(() => -1, 1.6);
+    const first = itemSpot(g.items, at, gap);
+    expect(first).toEqual(at);
+    g.put(laser, first);
+    for (let k = 1; k < 6; k++) {
+      const s = itemSpot(g.items, at, gap);
+      for (const p of pos(g)) expect(Math.hypot(p.x - s.x, p.z - s.z)).toBeGreaterThan(gap * 0.45);
+      g.put(laser, s);
+    }
+    expect(g.items).toHaveLength(6);
+  });
+  it('ignores item drops lying far away', () => {
+    const g = new GroundItems(() => -1, 1.6);
+    g.put(laser, { x: 50, y: 11, z: 50 });
+    expect(itemSpot(g.items, at, gap)).toEqual(at);
+  });
+});
+
+describe('what picking an item up says', () => {
+  it('names the item and where it went', () => {
+    expect(stowText({ id: 'laser1', pack: null }, 'left')).toBe('Laser 1 into the left hand');
+    expect(stowText({ id: 'laser1', pack: null }, 'right')).toBe('Laser 1 into the right hand');
+    expect(stowText({ id: 'charge', count: 30 }, 'belt3')).toBe('Charges ×30 onto belt 3');
+    expect(stowText({ id: 'pack', pack: 4 }, 'backpack')).toBe('Battery pack into the backpack');
   });
 });

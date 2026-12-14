@@ -225,6 +225,7 @@ export class PlanetScene {
   private dropReach: number | null = null;
   private dropHit: Drop | null = null;
   private dropOutline: THREE.LineSegments | null = null;
+  private dropOutlineOn = true;
   private chargeMark: THREE.Mesh | null = null;
   /**
    * The blast effect: a light pulse and a shock ring, kept in the scene for the whole visit (a light added or
@@ -847,6 +848,11 @@ export class PlanetScene {
     this.dropReach = reach;
   }
 
+  /** Shows or hides the aimed drop's outline (the game hides it while F would take something else). */
+  setDropOutline(on: boolean): void {
+    this.dropOutlineOn = on;
+  }
+
   /** The drop aimed at this frame (setDropAim); null when none or aiming is off. */
   aimedDrop(): Drop | null {
     return this.dropHit;
@@ -1008,7 +1014,7 @@ export class PlanetScene {
     this.dropHit = reach !== null && this.dig ? this.dig.aimDrop(this.camera.position, this.camera.getWorldDirection(this.aim), reach + this.reachBonus) : null;
     if (!o) return;
     const a = this.dropHit;
-    o.visible = !!a;
+    o.visible = !!a && this.dropOutlineOn;
     if (!a) return;
     const s = a.kind === 'ore' ? T.blockDig.oreDropScale : 1;
     o.position.set(a.x, a.y, a.z);

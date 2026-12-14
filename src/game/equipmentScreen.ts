@@ -4,7 +4,7 @@ import type { Stack } from './cargo';
 import { el, setTitle } from './dom';
 import { ABOARD_ONLY, SLOT_IDS, fits, statsOf, type Look, type MoveResult, type SlotId } from './equipment';
 import {
-  FIG, contextKey, dragTitle, fillBar, fitLoad, itemAt, loadAt, loadTiles, previewLook, previewSlot, refindLoad, slotPositions, statRows,
+  FIG, contextKey, dragTitle, fillBar, fitLoad, groundVerdict, itemAt, loadAt, loadTiles, previewLook, previewSlot, refindLoad, slotPositions, statRows,
   storeTabs, storeTiles, tabVerdict, type EquipContext, type Px, type SpotRef, type StoreId,
 } from './equipView';
 import type { BlockIcons, Icons, OreIcons, Stage } from './itemIcons';
@@ -44,6 +44,11 @@ export function pickerChoices(count: number, fit: number): PickChoice[] {
 export function groundLabel(aboard: boolean, what?: string): string {
   const base = aboard ? 'Set down outside' : 'Set down here';
   return what ? `${base}: ${what}` : base;
+}
+
+/** A picker's left or top (px) kept on screen: `want`, but at most `room` less its own `size` and a margin. */
+export function pickerAt(want: number, room: number, size: number): number {
+  return Math.max(0, Math.round(Math.min(want, room - size - 8)));
 }
 
 const LABEL: Record<SlotId, string> = {
@@ -176,8 +181,11 @@ export class EquipmentScreen {
     this.ground.ondragover = (e) => {
       if (!this.drag || !this.ctx) return;
       e.preventDefault();
-      this.ground.classList.add('ok');
-      this.groundText.textContent = groundLabel(this.ctx.aboard, dragTitle(this.drag, this.ctx));
+      // Green only for what it will take; red, with the reason, for worn kit and a body's things.
+      const v = groundVerdict(this.drag, this.ctx);
+      this.ground.classList.toggle('ok', v.ok);
+      this.ground.classList.toggle('bad', !v.ok);
+      this.groundText.textContent = v.ok ? groundLabel(this.ctx.aboard, dragTitle(this.drag, this.ctx)) : v.text;
     };
     this.ground.ondragleave = () => this.groundIdle();
     this.ground.ondrop = (e) => {
@@ -376,10 +384,13 @@ export class EquipmentScreen {
         this.finish(ref ? go(ref, ch.n) : { ok: false, why: 'It is gone' });
       };
     }
-    const a = anchor.getBoundingClientRect(), o = this.root.getBoundingClientRect();
-    p.style.left = `${Math.round(a.left - o.left)}px`;
-    p.style.top = anchor === this.ground ? `${Math.round(a.top - o.top - 56)}px` : `${Math.round(a.bottom - o.top + 4)}px`;
+    // Shown first so it has a size, then kept inside the screen (all that fit must not be cut off at its edge).
     p.hidden = false;
+    const a = anchor.getBoundingClientRect(), o = this.root.getBoundingClientRect();
+    const left = pickerAt(a.left - o.left, this.root.clientWidth, p.offsetWidth);
+    const top = pickerAt(anchor === this.ground ? a.top - o.top - 56 : a.bottom - o.top + 4, this.root.clientHeight, p.offsetHeight);
+    p.style.left = `${left}px`;
+    p.style.top = `${top}px`;
   }
 
   private closePicker(): void {
@@ -398,7 +409,7 @@ export class EquipmentScreen {
   /** The Set down strip at rest: its words for aboard or outside, and what it does in the tooltip. */
   private groundIdle(c: EquipContext | null = this.ctx): void {
     const aboard = !!c?.aboard;
-    this.ground.classList.remove('ok');
+    this.ground.classList.remove('ok', 'bad');
     this.groundText.textContent = groundLabel(aboard);
     setTitle(this.ground, aboard
       ? "Drop things here and they go on the ground by the lander's door; F picks them up again"

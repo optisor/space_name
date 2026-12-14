@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groundLabel, pickerChoices } from '../../src/game/equipmentScreen';
+import { groundLabel, pickerAt, pickerChoices } from '../../src/game/equipmentScreen';
 
 describe('the picker', () => {
   it('offers 1, half rounded up and all that fit, the last marked', () => {
@@ -22,5 +22,13 @@ describe('the Set down strip', () => {
     expect(groundLabel(true)).toBe('Set down outside');
     expect(groundLabel(false)).toBe('Set down here');
     expect(groundLabel(true, 'Sand block × 3 · 4.8 t')).toBe('Set down outside: Sand block × 3 · 4.8 t');
+  });
+});
+
+describe('keeping the picker on screen', () => {
+  it('holds it inside the right and bottom edges, and never left of the screen', () => {
+    expect(pickerAt(900, 1254, 300)).toBe(900);
+    expect(pickerAt(1100, 1254, 300)).toBe(946);
+    expect(pickerAt(10, 200, 400)).toBe(0);
   });
 });

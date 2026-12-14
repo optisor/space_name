@@ -92,7 +92,11 @@ export type LoadPlace = 'locker' | 'hold' | 'backpack' | 'mule';
  * backpack the smaller of its own limit and the suit's); the room left now under every limit on it; and the words
  * when that room is too little ("Mule full (9.8 of 10 t)").
  */
-export interface LoadEnd { place: LoadPlace; cargo: Cargo; capKg: number; freeKg: number; full: string }
+export interface LoadEnd {
+  place: LoadPlace; cargo: Cargo; capKg: number; freeKg: number; full: string;
+  /** The words when one item outweighs `capKg`, if the store has its own (the suit's limit); else "Too heavy for the backpack". */
+  heavy?: string;
+}
 
 /** How many of a stack fit (`n`, at least 1, of `count`, at `per` kg each), or why none does. */
 export type LoadFit = { ok: true; n: number; count: number; per: number } | { ok: false; why: string };
@@ -109,7 +113,7 @@ export function loadFit(from: Cargo, stack: number, to: LoadEnd): LoadFit {
   if (to.place === 'locker') return { ok: false, why: 'Blocks and ore go in the hold' };
   if (to.cargo === from) return { ok: false, why: 'Already there' };
   const per = s.kg / s.count;
-  if (per > to.capKg + EPS) return { ok: false, why: `Too heavy for the ${to.place}: one ${s.item.kind === 'block' ? 'block' : 'lump'} is ${formatMass(per)}` };
+  if (per > to.capKg + EPS) return { ok: false, why: to.heavy ?? `Too heavy for the ${to.place}: one ${s.item.kind === 'block' ? 'block' : 'lump'} is ${formatMass(per)}` };
   const n = fitCount(per, to.freeKg, s.count);
   return n > 0 ? { ok: true, n, count: s.count, per } : { ok: false, why: to.full };
 }
@@ -120,8 +124,8 @@ export function moveLoad(from: Cargo, stack: number, to: LoadEnd, n: number): Mo
   if (!f.ok) return f;
   if (!Number.isInteger(n) || n < 1) return { ok: false, why: 'Nothing to move' };
   if (n > f.n) return { ok: false, why: to.full };
-  from.moveSome(stack, n, to.cargo);
-  return { ok: true };
+  // Fewer moved than asked (the destination took less than the fit said): say so rather than report a whole move.
+  return from.moveSome(stack, n, to.cargo) < n ? { ok: false, why: to.full } : { ok: true };
 }
 
 /** The item a store's stack gives when taken: one unit, or the whole stack of charges; null for blocks and ore. */

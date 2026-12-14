@@ -5,7 +5,7 @@ import { Cargo } from '../../src/game/cargo';
 import type { ItemKind } from '../../src/game/mass';
 import { Equipment, SLOT_IDS, startLocker, statsOf, type SlotId } from '../../src/game/equipment';
 import {
-  contextKey, dragTitle, fillBar, fitLoad, fitText, itemAt, loadEnd, loadTiles, moveLoadAt, previewLook, previewSlot,
+  contextKey, dragTitle, fillBar, fitLoad, groundVerdict, fitText, itemAt, loadEnd, loadTiles, moveLoadAt, previewLook, previewSlot,
   refindLoad, resolveSpot, slotPositions, statRows, storeTabs, storeTiles, tabVerdict,
   type EquipContext, type Px,
 } from '../../src/game/equipView';
@@ -193,5 +193,36 @@ describe('the hold and loads on the equipment screen', () => {
     const k = contextKey(c);
     hold.add(granite, 2700);
     expect(contextKey(c)).not.toBe(k);
+  });
+});
+
+describe('wording of refused loads and the Set down strip', () => {
+  const granite: ItemKind = { kind: 'block', material: GRANITE };
+  const holdWith = (c: EquipContext, kg: number) => {
+    const hold = new Cargo(40000);
+    hold.add(granite, kg);
+    c.stores.hold = hold;
+    return { kind: 'store', store: 'hold', stack: 0 } as const;
+  };
+  it('says a body keeps its load when a load is dragged onto the Body tab', () => {
+    const c = ctx({ aboard: true, body: Equipment.start(ids()) });
+    const from = holdWith(c, 100);
+    expect(tabVerdict(from, 'body', c)).toEqual({ ok: false, text: "A body's load comes home with the body" });
+    expect(moveLoadAt(from, 'body', 1, c)).toEqual({ ok: false, why: "A body's load comes home with the body" });
+  });
+  it('blames the suit, not the backpack, when the suit’s limit is what binds', () => {
+    const c = ctx({ aboard: true, suitLimitKg: 50 });
+    const from = holdWith(c, 2700);
+    expect(tabVerdict(from, 'backpack', c)).toEqual({ ok: false, text: 'Suit at its limit (30 of 50 kg)' });
+  });
+  it('shows the Set down strip green for loads and own hand items, red with the reason for worn kit and a body’s things', () => {
+    const c = ctx({ aboard: true, body: Equipment.start(ids()) });
+    c.me.slots.right = { id: 'laser1', pack: null };
+    const from = holdWith(c, 100);
+    expect(groundVerdict(from, c)).toEqual({ ok: true, text: '' });
+    expect(groundVerdict({ kind: 'slot', owner: 'me', slot: 'right' }, c)).toEqual({ ok: true, text: '' });
+    expect(groundVerdict({ kind: 'slot', owner: 'me', slot: 'suit' }, c)).toEqual({ ok: false, text: 'Only tools, packs and charges can be set down' });
+    expect(groundVerdict({ kind: 'slot', owner: 'body', slot: 'right' }, c)).toEqual({ ok: false, text: 'Take it from the body first' });
+    expect(groundVerdict({ kind: 'store', store: 'body', stack: 0 }, c)).toEqual({ ok: false, text: 'Take it from the body first' });
   });
 });

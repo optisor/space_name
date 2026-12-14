@@ -118,9 +118,9 @@
 .eq-tab img { pointer-events: none; }
 .eq-tab.ok { border-color: #4fd27a; box-shadow: 0 0 10px #4fd27a88; }
 .eq-tab.bad { border-color: #ff5a4f; box-shadow: 0 0 10px #ff5a4f88; }
-.eq-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 12px; color: #bcd0e4; }
+.eq-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 8px; font-size: 12px; color: #bcd0e4; }
 .eq-bar[hidden] { display: none; }
-.eq-bar .eq-fill { width: 160px; height: 8px; border-radius: 4px; background: #ffffff22; overflow: hidden; }
+.eq-bar .eq-fill { flex: 1 1 80px; max-width: 160px; min-width: 60px; height: 8px; border-radius: 4px; background: #ffffff22; overflow: hidden; }
 .eq-bar .eq-fill i { display: block; height: 100%; background: #e9b44c; }
 .eq-bar.over { color: #ffb3ad; }
 .eq-bar.over .eq-fill i { background: #ff5a4f; }
@@ -131,6 +131,7 @@
 .eq-ground { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 8px 10px; border: 1px dashed #5d6b80; border-radius: 8px; background: #0b1119; font-size: 12px; color: #9fb3c8; }
 .eq-ground svg { display: block; width: 52px; height: 32px; pointer-events: none; }
 .eq-ground span { pointer-events: none; }
+.eq-ground.bad { border-color: #ff5a4f; color: #ffd0cc; box-shadow: 0 0 10px #ff5a4f55; }
 .eq-ground.ok { border-color: #4fd27a; color: #cfffe0; box-shadow: 0 0 10px #4fd27a55; }
 .eq-picker { position: absolute; z-index: 10; display: flex; align-items: center; gap: 6px; padding: 8px; background: #0d1520; border: 1px solid #5d86b8; border-radius: 8px; box-shadow: 0 8px 20px #000a; }
 .eq-picker[hidden] { display: none; }
