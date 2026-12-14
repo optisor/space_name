@@ -136,7 +136,13 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
 | V | First person or over the shoulder |
 | Tab | The equipment screen (Tab or Esc closes it) |
 | Aboard: mouse, click, Esc | Look around the cockpit; click a screen to lean in; Esc or a second click leans back |
-| ` | Debug panel: tool tier override and charge size |
+| B | Build mode (on foot, outside the base): B or Esc closes it |
+| Build mode: 1 to 6, click | Choose a module on the strip (keys 1 to 4 are the belt keys outside build mode) |
+| Build mode: wheel | Turn the ghost 15° |
+| Build mode: left mouse | Build the ghost (green); red shows why not |
+| X | In build mode, take down the module you aim at; its cost goes back to the hold |
+| E at an airlock | Cycle it (2 s) |
+| ` | Debug panel: tool tier override, charge size and free building |
 
 - **Gravity is the planet's own.** The same push off the ground jumps about 7.5 m on the asteroid and 0.65 m on the
   heavy giant, where a 1 m block needs the jetpack or a placed step.
@@ -186,6 +192,39 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
 The code: `src/scene/` holds the planet scene shared with the viewer (terrain, blocks, tools, drops) and its
 renderer-free digging logic; `src/game/` holds the player, items and equipment, the astronaut figure and item pictures, the equipment screen, mass and suit load, cargo, gear, the mule, the cockpit, oxygen, crew, lander, saving, input, camera, HUD and the
 session that ties a visit together.
+
+### The base
+
+Press B on foot, outside the base, to build round the lander. The design is in [docs/design/base.md](docs/design/base.md).
+
+- **Where and what it costs.** Build within 150 m of the lander. Costs come from the lander's hold: metal ore (iron,
+  nickel, aluminium, titanium, taken in that order), copper ore and rock (any block that holds no ice). "Free
+  building" in the debug panel is on by default, so nothing is taken until you turn it off.
+- **Six modules.** Costs are in kg from the hold.
+
+  | Module | Cost | Job |
+  |---|---|---|
+  | Habitat | 600 metal, 40 copper, 1500 rock | A room 7 m wide with a wall screen |
+  | Airlock | 250 metal, 20 copper | The way in; E cycles it |
+  | Corridor | 150 metal, 400 rock | Joins two pressurised modules |
+  | Solar array | 60 metal, 30 copper, 120 rock | Power, 2 kW at the sun's height |
+  | Water extractor | 200 metal, 40 copper | Melts ice from the hold into water |
+  | Oxygen generator | 180 metal, 60 copper | Splits water into oxygen |
+
+- **Build mode.** The strip shows a picture of each module (1 to 6 or a click chooses one). The ghost stands where
+  you aim, up to 12 m away, and the wheel turns it 15°. It is green if it can be built and red if not, with the
+  reason under the crosshair ("Too steep", "Blocked"). Modules stand on legs from 0.2 to 1.6 m, so the ground is
+  never flattened. B or Esc closes build mode.
+- **Joining.** Habitats, corridors and airlocks have ports. A ghost within 2 m of a free port snaps to it. A
+  pressurised group needs an airlock to be entered.
+- **Inside.** E at an airlock cycles it in 2 s, and the suit refills inside it. In the base you breathe its air (the
+  HUD shows "BASE AIR"); the jetpack and the helmet lamp are off.
+- **The network.** Each second the solar arrays give power, the generator runs first and the extractor takes ice from
+  the hold with what is left. The base holds up to 2 t of water and 200 kg of oxygen, and its oxygen tops up the
+  lander's first. The habitat's wall screen and the cockpit's life support screen show the stores.
+- **Taking down.** In build mode, X takes down the module you aim at and returns what it cost to the hold.
+- **Footprints and saving.** You cannot dig or place blocks inside a module's footprint. The base is saved per
+  planet; older saves load with no base.
 
 ## Planet viewer
 
