@@ -874,6 +874,11 @@ export class PlanetScene {
     this.dig?.drops.restore(list);
   }
 
+  /** Lays set-down blocks and ore as drops at the points given (the game's hold design, 2); false, adding none, past maxDrops. */
+  putDrops(list: readonly Pickup[], at: readonly Vec3[]): boolean {
+    return this.dig?.drops.put(list, at) ?? false;
+  }
+
   /** The point drops fly to (the camera by default; the game passes the player's chest). */
   setPickupPoint(p: Vec3 | null): void {
     this.pickupPoint = p;

@@ -284,4 +284,30 @@ describe('drops', () => {
       expect(d.take(a.id)).toBeNull();
     });
   });
+
+  it('puts set-down pickups at their spots; they fall, rest and are saved like any drop', () => {
+    const { solidity } = world(), d = new Drops(solidity, 1.6);
+    const list: Pickup[] = [{ kind: 'block', material: GRANITE, slot: 0, tonnes: 0 }, { kind: 'ore', material: 0, slot: 3, tonnes: 0.012 }];
+    const before = d.revision;
+    expect(d.put(list, [{ x: 2.2, y: 10.5, z: 4 }, { x: 2.8, y: 10.5, z: 4 }])).toBe(true);
+    expect(d.revision).toBe(before + 1);
+    run(d, 3);
+    expect(d.items.map((i) => [i.kind, i.resting])).toEqual([['block', true], ['ore', true]]);
+    expect(d.items[0].y - T.blockDig.dropSize / 2).toBeGreaterThanOrEqual(10);
+    expect(d.items[0].y - T.blockDig.dropSize / 2).toBeLessThan(10.05);
+    expect(d.saved()).toEqual([
+      { kind: 'block', material: GRANITE, slot: 0, tonnes: 0, x: 2.2, y: d.items[0].y, z: 4 },
+      { kind: 'ore', material: 0, slot: 3, tonnes: 0.012, x: 2.8, y: d.items[1].y, z: 4 },
+    ]);
+    expect(d.take(d.items[1].id)).toEqual(list[1]);
+  });
+
+  it('refuses a set-down, adding none, that would pass maxDrops', () => {
+    const { solidity } = world(), d = new Drops(solidity, 1.6);
+    const one: Pickup = { kind: 'block', material: GRANITE, slot: 0, tonnes: 0 }, at = { x: 0, y: 11, z: 0 };
+    const n = T.blockDig.maxDrops - 1;
+    expect(d.put(Array.from({ length: n }, () => one), Array.from({ length: n }, () => at))).toBe(true);
+    expect(d.put([one, one], [at, at])).toBe(false);
+    expect(d.items).toHaveLength(n);
+  });
 });

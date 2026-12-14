@@ -3,7 +3,7 @@ import { oreSlot } from '../geology/materials';
 import type { Vec3 } from './solidity';
 import type { BrokenBlock } from './tools';
 
-/** An item a broken block dropped (block-digging design, section 6). Drops are not saved. */
+/** An item a broken block dropped, or one set down (block-digging design, 6; hold design, 2). */
 export interface Drop {
   id: number;
   /** A block of its material, or an ore lump carrying tonnes of its commodity. */
@@ -146,6 +146,23 @@ export class Drops {
     const over = this.items.length - T.blockDig.maxDrops;
     if (over > 0) this.items.splice(0, over);
     this.revision++;
+  }
+
+  /**
+   * Lays pickups down as drops, one at each point of `at` (the hold design's set-down, 2): they fall from there and
+   * rest like any drop. Refused, adding none, when the drops would pass maxDrops, so nothing set down pushes one out.
+   */
+  put(list: readonly Pickup[], at: readonly Vec3[]): boolean {
+    if (this.items.length + list.length > T.blockDig.maxDrops) return false;
+    list.forEach((p, i) => {
+      const a = at[i] ?? at[at.length - 1];
+      this.items.push({
+        id: this.next++, kind: p.kind, material: p.material, slot: p.slot, tonnes: p.tonnes, x: a.x, y: a.y, z: a.z, vy: 0, age: 0,
+        resting: false, spin: dropSpin(a.x, a.z), flight: -1, from: { x: a.x, y: a.y, z: a.z },
+      });
+    });
+    this.revision++;
+    return true;
   }
 
   /** A block item for every broken block that keeps its drops, and an ore lump for one that held ore. */
