@@ -15,7 +15,7 @@ import type { Drop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, NO_ROOM_AIR, beyond, builderFirst, distToRect, groundBelow, pickPiece, sunHeight, takeBackRefusal, type Hatch, type HatchSide, type Network,
+  Base, NO_ROOM_AIR, beyond, builderLooked, distToRect, groundBelow, pickPiece, sunHeight, takeBackRefusal, type Hatch, type HatchSide, type Network,
   type RoomAir, type RoomStatus, type Side,
 } from './base';
 import { takeIce } from './baseCost';
@@ -1322,10 +1322,10 @@ export class GameSession {
     this.saveNow();
   }
 
-  /** Whether E boards the lander here: within boarding distance, and not nearer the builder unit's box within its reach. */
+  /** Whether E boards the lander here: within boarding distance, and not looking at the builder unit within its reach. */
   private boardsLander(): boolean {
     const u = this.base.builder;
-    return this.lander.canBoard(this.eye) && !(u && builderFirst(u, this.player, this.lander.at));
+    return this.lander.canBoard(this.eye) && !(u && builderLooked(u, this.eye, this.scene.camera.getWorldDirection(this.ray)));
   }
 
   /** Whether you are within the builder's reach of its box. */

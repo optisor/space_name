@@ -680,12 +680,31 @@ export function distToRect(r: Rect, p: { x: number; z: number }): number {
 export const builderRect = (u: { x: number; z: number; yaw: number }): Rect =>
   ({ x: u.x, z: u.z, yaw: u.yaw, hx: T.base.builder.size[0] / 2, hz: T.base.builder.size[2] / 2 });
 /**
- * Whether E at `p` works the builder unit before the lander (base part 1b, 3): it is within the builder's reach of its
- * box, and nearer that box than the lander's pad point (both along the ground).
+ * Whether E works the builder unit rather than the lander (base part 1b, 3): the view's ray from the eye meets the
+ * builder's box within its reach. Looking anywhere else, E boards as it always did.
  */
-export function builderFirst(u: { x: number; z: number; yaw: number }, p: { x: number; z: number }, lander: { x: number; z: number }): boolean {
-  const d = distToRect(builderRect(u), p);
-  return d <= T.base.builder.reach && d < Math.hypot(p.x - lander.x, p.z - lander.z);
+export function builderLooked(u: { x: number; y: number; z: number; yaw: number }, eye: Vec3, dir: Vec3): boolean {
+  const [w, h, d] = T.base.builder.size, reach = T.base.builder.reach;
+  // The ray in the builder's frame: the box spans ±w/2 across, ±d/2 along, and its height up from its foot.
+  const [ox, oz] = toLocal(u, eye.x, eye.z), [tx, tz] = toLocal(u, eye.x + dir.x, eye.z + dir.z);
+  const o = [ox, eye.y - u.y, oz], v = [tx - ox, dir.y, tz - oz], lo = [-w / 2, 0, -d / 2], hi = [w / 2, h, d / 2];
+  const len = Math.hypot(v[0], v[1], v[2]);
+  if (len < 1e-9) return false;
+  let t0 = 0, t1 = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const k = v[i] / len;
+    if (Math.abs(k) < 1e-12) {
+      if (o[i] < lo[i] || o[i] > hi[i]) return false;
+      continue;
+    }
+    let a = (lo[i] - o[i]) / k, b = (hi[i] - o[i]) / k;
+    if (a > b) [a, b] = [b, a];
+    t0 = Math.max(t0, a);
+    t1 = Math.min(t1, b);
+    if (t0 > t1) return false;
+  }
+  // Within reach along the ground from where you stand, as the builder's reach is measured.
+  return (t0 * Math.hypot(v[0], v[2])) / len <= reach;
 }
 const hatchRect = (h: { x: number; z: number }): Rect => ({ x: h.x + 0.5, z: h.z + 0.5, yaw: 0, hx: 0.5, hz: 0.5 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STARTER_KIT, type ModuleKind } from '../../src/data/modules';
 import {
-  Base, aimGround, builderFirst, distToRect, groundBelow, heading, legPoints, overlap, pickModule, plan, removeRefusal, toLocal, turn, wrap,
+  Base, aimGround, builderLooked, distToRect, groundBelow, heading, legPoints, overlap, pickModule, plan, removeRefusal, toLocal, turn, wrap,
   type NewModule, type PlaceEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
@@ -130,17 +130,21 @@ describe('taking back', () => {
 });
 
 describe('E at the builder unit', () => {
-  // The lander's pad at the origin; the builder 6 m out on +z, its front (the tray) toward the lander.
-  const lander = { x: 0, z: 0 }, u = { x: 0, z: 6, yaw: Math.PI };
+  // The builder 6 m out on +z from the origin, 2 m wide, 1.6 m high, 1.4 m deep, standing on y = 0.
+  const u = { x: 0, y: 0, z: 6, yaw: Math.PI };
+  const eye = { x: 0, y: 1.6, z: 3 };
 
-  it('works the builder when within its reach and nearer its box than the pad', () => {
-    expect(builderFirst(u, { x: 0, z: 4.9 }, lander)).toBe(true);
-    expect(builderFirst(u, { x: 1.5, z: 8 }, lander)).toBe(true);
+  it('works the builder when you look at it within reach', () => {
+    expect(builderLooked(u, eye, { x: 0, y: -0.2, z: 1 })).toBe(true);
+    // Its far side, looking back over it from behind.
+    expect(builderLooked(u, { x: 0.5, y: 1.6, z: 8.2 }, { x: 0, y: -0.3, z: -1 })).toBe(true);
   });
 
-  it('leaves E to the lander nearer the pad, and to nothing out of the builder\'s reach', () => {
-    expect(builderFirst(u, { x: 0, z: 2.5 }, lander)).toBe(false);
-    expect(builderFirst(u, { x: 0, z: 12 }, lander)).toBe(false);
+  it('leaves E to the lander when you look elsewhere, over it, or from too far', () => {
+    expect(builderLooked(u, eye, { x: 0, y: 0, z: -1 })).toBe(false);
+    expect(builderLooked(u, eye, { x: 1, y: 0, z: 0 })).toBe(false);
+    expect(builderLooked(u, eye, { x: 0, y: 0.6, z: 1 })).toBe(false);
+    expect(builderLooked(u, { x: 0, y: 1.6, z: -2 }, { x: 0, y: -0.05, z: 1 })).toBe(false);
   });
 });
 
