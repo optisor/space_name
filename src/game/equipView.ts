@@ -7,7 +7,7 @@ import {
 } from './equipment';
 import { itemTitle, slotView, type SlotView } from './kitPlay';
 import { formatMass, ofText, type ItemKind } from './mass';
-import { itemColour, itemName } from './pickup';
+import { itemName } from './pickup';
 
 /** What the equipment screen shows and how a drag resolves (equipment design, 5), without the page. */
 export type StoreId = 'locker' | 'hold' | 'backpack' | 'mule' | 'body';
@@ -110,18 +110,6 @@ export function storeTiles(s: StoreId, c: EquipContext): Tile[] {
     const view = slotView(it, c.charge)!;
     if (it.id !== 'charge' && st.count > 1) view.count = st.count;
     out.push({ ref: { kind: 'store', store: s, stack: i }, view, tier: ITEMS[it.id].tier });
-  });
-  return out;
-}
-
-export interface LooseLine { stack: number; name: string; colour: number; count: number; kg: number; keep: boolean }
-
-/** Blocks and ore in a store, with their keep marks (the backpack's stay with you when the lander unloads). */
-export function looseLines(cargo: Cargo, commodities: readonly string[]): LooseLine[] {
-  const out: LooseLine[] = [];
-  cargo.stacks.forEach((s, i) => {
-    if (s.item.kind === 'item') return;
-    out.push({ stack: i, name: itemName(s.item, commodities), colour: itemColour(s.item, commodities), count: s.count, kg: s.kg, keep: s.keep });
   });
   return out;
 }

@@ -5,7 +5,7 @@ import { Cargo } from '../../src/game/cargo';
 import type { ItemKind } from '../../src/game/mass';
 import { Equipment, SLOT_IDS, startLocker, statsOf, type SlotId } from '../../src/game/equipment';
 import {
-  contextKey, dragTitle, fillBar, fitLoad, fitText, itemAt, loadEnd, loadTiles, looseLines, moveLoadAt, previewLook, previewSlot,
+  contextKey, dragTitle, fillBar, fitLoad, fitText, itemAt, loadEnd, loadTiles, moveLoadAt, previewLook, previewSlot,
   refindLoad, resolveSpot, slotPositions, statRows, storeTabs, storeTiles, tabVerdict,
   type EquipContext, type Px,
 } from '../../src/game/equipView';
@@ -78,7 +78,6 @@ describe('equipment screen contents', () => {
     const bag = new Cargo(Infinity);
     bag.add({ kind: 'block', material: GRANITE }, 2700);
     bag.add({ kind: 'item', id: 'pack', pack: 3 }, 4);
-    expect(looseLines(bag, [])).toEqual([{ stack: 0, name: 'Granite block', colour: expect.any(Number), count: 1, kg: 2700, keep: false }]);
     expect(storeTiles('backpack', ctx({ stores: { backpack: bag } })).map((t) => t.view.id)).toEqual(['pack']);
   });
 

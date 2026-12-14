@@ -1,14 +1,16 @@
 import { ITEMS, type ItemId } from '../data/items';
 import { TUNING as T } from '../data/tuning';
-import { el, hex, setTitle } from './dom';
+import type { Stack } from './cargo';
+import { el, setTitle } from './dom';
 import { ABOARD_ONLY, SLOT_IDS, fits, statsOf, type Look, type MoveResult, type SlotId } from './equipment';
 import {
-  FIG, contextKey, itemAt, looseLines, previewLook, previewSlot, slotPositions, statRows, storeCargo, storeTabs, storeTiles,
-  type EquipContext, type Px, type SpotRef, type StoreId,
+  FIG, contextKey, dragTitle, fillBar, fitLoad, itemAt, loadAt, loadTiles, previewLook, previewSlot, refindLoad, slotPositions, statRows,
+  storeTabs, storeTiles, tabVerdict, type EquipContext, type Px, type SpotRef, type StoreId,
 } from './equipView';
-import type { Icons, Stage } from './itemIcons';
+import type { BlockIcons, Icons, OreIcons, Stage } from './itemIcons';
 import { itemTitle, slotView } from './kitPlay';
-import { formatMass } from './pickup';
+import { formatMass, type ItemKind } from './mass';
+import { itemName } from './pickup';
 
 /** What the screen asks of the session. */
 export interface EquipSource {
@@ -21,6 +23,29 @@ export interface EquipSource {
   setDown(from: SpotRef, n: number): MoveResult;
 }
 
+/** The pictures of blocks (by material) and ore lumps (by commodity id) on the store tabs (hold design, 1). */
+export interface LoadIcons { blocks: BlockIcons; ores: OreIcons }
+export const NO_LOAD_ICONS: LoadIcons = { blocks: {}, ores: {} };
+
+/** One of the picker's buttons (hold design, 3): how many, its words, whether it is the marked one, whether it fits. */
+export interface PickChoice { n: number; label: string; max: boolean; ok: boolean }
+
+/** "1", "½" (half, rounded up) and "All that fit (n)", the last marked; a choice of more than fit is greyed. */
+export function pickerChoices(count: number, fit: number): PickChoice[] {
+  const f = Math.min(fit, count), half = Math.ceil(count / 2);
+  return [
+    { n: 1, label: '1', max: false, ok: f >= 1 },
+    { n: half, label: '½', max: false, ok: half <= f },
+    { n: f, label: `All that fit (${f})`, max: true, ok: f >= 1 },
+  ];
+}
+
+/** The Set down strip's words (hold design, 1): outside the door aboard, here outside; with what is dragged over it. */
+export function groundLabel(aboard: boolean, what?: string): string {
+  const base = aboard ? 'Set down outside' : 'Set down here';
+  return what ? `${base}: ${what}` : base;
+}
+
 const LABEL: Record<SlotId, string> = {
   helmet: 'Helmet', suit: 'Suit', breath: 'Breathing', jet: 'Jetpack', backpack: 'Backpack', boots: 'Boots',
   right: 'Right hand', left: 'Left hand', belt1: '1', belt2: '2', belt3: '3', belt4: '4',
@@ -31,6 +56,10 @@ const BLANK: Record<SlotId, ItemId> = {
   right: 'laser1', left: 'laser1', belt1: 'charge', belt2: 'charge', belt3: 'charge', belt4: 'charge',
 };
 const TAB_NAME: Record<StoreId, string> = { locker: 'Lander locker', hold: 'Lander hold', backpack: 'Backpack', mule: 'Mule', body: 'Body' };
+/** A tab's mark when it has no item picture. */
+const TAB_MARK: Record<StoreId, string> = { locker: '🚀', hold: '📦', backpack: '🎒', mule: '🚜', body: '🧑‍🚀' };
+/** The Set down strip's picture: a patch of ground with a block, a tool and an arrow down (hold design, 1). */
+const GROUND_SVG = '<svg viewBox="0 0 64 40"><ellipse cx="32" cy="30" rx="30" ry="8" fill="#6b655e"/><rect x="14" y="14" width="12" height="12" fill="#a4553a" stroke="#4a2215"/><rect x="30" y="18" width="10" height="9" fill="#8d96a3" stroke="#333"/><path d="M48 10 v12 m-5 -5 l5 5 l5 -5" stroke="#ffe38a" stroke-width="2.5" fill="none"/></svg>';
 /** Anchor pixels for laying out the slots when there is no stage to project them (no WebGL). */
 const FALLBACK: Record<SlotId, Px> = {
   helmet: [155, 95], suit: [155, 200], right: [110, 300], left: [200, 300], boots: [155, 560], belt1: [125, 270],
@@ -54,10 +83,11 @@ function picture(parent: HTMLElement, src: string, name: string): HTMLElement | 
 interface SlotEl { root: HTMLElement; img: HTMLImageElement; alt: HTMLElement; tier: HTMLElement }
 
 /**
- * The equipment screen (equipment design, 5), layout C: front and back figures with the slots on them, a stats panel
- * and picture tabs of storage. Drag a picture onto a slot (green if it fits, red if not) or back to storage; hover a
- * stored item to see it worn and its stats before → after; drag a figure to turn both. Tab or Esc closes; the game
- * goes on meanwhile.
+ * The equipment screen (equipment design, 5; hold design, 1), layout C: front and back figures with the slots on
+ * them, a stats panel and picture tabs of storage with a fill bar. Drag a picture onto a slot (green if it fits, red if
+ * not), onto a tab to move it into that store (blocks and ore ask how many), or onto the Set down strip to leave it on
+ * the ground; hover a stored item to see it worn and its stats before → after; drag a figure to turn both. Tab or Esc
+ * closes (Esc closes an open picker first); the game goes on meanwhile.
  */
 export class EquipmentScreen {
   private readonly root: HTMLElement;
@@ -65,9 +95,14 @@ export class EquipmentScreen {
   private readonly slots = new Map<SlotId, SlotEl>();
   private readonly statsEl: HTMLElement;
   private readonly tabsEl: HTMLElement;
+  private readonly bar: HTMLElement;
+  private readonly barText: HTMLElement;
+  private readonly barFill: HTMLElement;
   private readonly grid: HTMLElement;
-  private readonly loose: HTMLElement;
+  private readonly ground: HTMLElement;
+  private readonly groundText: HTMLElement;
   private readonly status: HTMLElement;
+  private readonly picker: HTMLElement;
   private ctx: EquipContext | null = null;
   private tab: StoreId | null = null;
   private yaw = 0;
@@ -75,11 +110,12 @@ export class EquipmentScreen {
   private drag: SpotRef | null = null;
   private key = '';
   private layoutKey = '';
-  /** The storage tab's tiles as drawn, so their tooltips (pack charge) update in place. */
+  /** The storage tab's item tiles as drawn, so their tooltips (pack charge) update in place. */
   private tiles: HTMLElement[] = [];
   private readonly unbind: () => void;
 
-  constructor(parent: HTMLElement, private readonly stage: Stage | null, private readonly icons: Icons, private readonly source: EquipSource) {
+  constructor(parent: HTMLElement, private readonly stage: Stage | null, private readonly icons: Icons, private readonly source: EquipSource,
+    private readonly pics: LoadIcons = NO_LOAD_ICONS) {
     const [W, H] = T.equip.figurePx;
     const r = (this.root = el('div', 'equip-screen', parent));
     r.hidden = true;
@@ -124,17 +160,40 @@ export class EquipmentScreen {
     this.statsEl = el('div', 'eq-stats', r);
     const store = el('div', 'eq-store', r);
     this.tabsEl = el('div', 'eq-tabs', store);
+    this.bar = el('div', 'eq-bar', store);
+    this.barText = el('span', '', this.bar);
+    this.barFill = el('i', '', el('span', 'eq-fill', this.bar));
     this.grid = el('div', 'eq-grid', store);
-    this.loose = el('div', 'eq-loose', store);
+    this.ground = el('div', 'eq-ground', store);
+    el('span', 'eq-ground-pic', this.ground).innerHTML = GROUND_SVG;
+    this.groundText = el('span', '', this.ground);
     store.ondragover = (e) => e.preventDefault();
+    // A drop on the open store's grid works like a drop on its tab.
     store.ondrop = (e) => {
       e.preventDefault();
-      if (this.drag && this.tab && !(this.drag.kind === 'store' && this.drag.store === this.tab)) {
-        this.moveTo(this.drag, { kind: 'store', store: this.tab, stack: -1 });
-      }
+      if (this.drag && this.tab) this.dropOnStore(this.drag, this.tab, this.grid);
+    };
+    this.ground.ondragover = (e) => {
+      if (!this.drag || !this.ctx) return;
+      e.preventDefault();
+      this.ground.classList.add('ok');
+      this.groundText.textContent = groundLabel(this.ctx.aboard, dragTitle(this.drag, this.ctx));
+    };
+    this.ground.ondragleave = () => this.groundIdle();
+    this.ground.ondrop = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.groundIdle();
+      if (this.drag) this.dropOnGround(this.drag);
     };
     this.status = el('div', 'eq-status', r);
-    el('p', 'eq-hint', r, 'Drag an item onto the body to wear it, back to storage to take it off. Drag a figure to turn it. Tab or Esc closes.');
+    el('p', 'eq-hint', r, 'Drag an item onto the body to wear it, onto a tab to move it there, onto Set down to leave it on the ground. Drag a figure to turn it. Tab or Esc closes.');
+    this.picker = el('div', 'eq-picker', r);
+    this.picker.hidden = true;
+    // A click anywhere but the picker cancels it.
+    r.addEventListener('pointerdown', (e) => {
+      if (!this.picker.hidden && !this.picker.contains(e.target as Node)) this.closePicker();
+    });
 
     // Turning the figures by dragging them.
     let turning: number | null = null;
@@ -152,7 +211,9 @@ export class EquipmentScreen {
       c.onpointerup = c.onpointercancel = () => (turning = null);
     }
     const key = (e: KeyboardEvent) => {
-      if (e.code === 'Escape' && this.isOpen()) this.close();
+      if (e.code !== 'Escape' || !this.isOpen()) return;
+      if (!this.picker.hidden) this.closePicker();
+      else this.close();
     };
     // Clicking the view takes the pointer back: the screen is done with.
     const lock = () => {
@@ -176,6 +237,7 @@ export class EquipmentScreen {
     this.tab = tab ?? null;
     this.key = '';
     this.preview = null;
+    this.picker.hidden = true;
     this.status.textContent = '';
     this.refresh();
     if (document.pointerLockElement) document.exitPointerLock();
@@ -183,6 +245,7 @@ export class EquipmentScreen {
 
   close(): void {
     this.root.hidden = true;
+    this.picker.hidden = true;
     this.drag = null;
     this.preview = null;
   }
@@ -194,13 +257,13 @@ export class EquipmentScreen {
 
   /**
    * Redraws when anything shown has changed (the session calls this at the HUD's rate while open). Never under a hover
-   * preview or a drag: those finish first; meanwhile only the tooltips (pack charge) follow, in place.
+   * preview, a drag or the picker: those finish first; meanwhile only the tooltips (pack charge) follow, in place.
    */
   refresh(): void {
     if (!this.isOpen()) return;
     const c = (this.ctx = this.source.view());
     const k = contextKey(c);
-    if (k === this.key || this.drag || this.preview) {
+    if (k === this.key || this.drag || this.preview || !this.picker.hidden) {
       this.retitle(c);
       return;
     }
@@ -231,7 +294,7 @@ export class EquipmentScreen {
     this.refresh();
   }
 
-  /** The slots' and tiles' tooltips, written only when they change (a rewrite makes an open tooltip flicker). */
+  /** The slots' and item tiles' tooltips, written only when they change (a rewrite makes an open tooltip flicker). */
   private retitle(c: EquipContext): void {
     for (const [s, e] of this.slots) setTitle(e.root, this.slotTitle(c, s));
     if (!this.tab) return;
@@ -245,14 +308,101 @@ export class EquipmentScreen {
     return it ? itemTitle(slotView(it, c.charge)!) : `${LABEL[s]}: empty`;
   }
 
-  private moveTo(from: SpotRef, to: SpotRef): void {
-    const r = this.source.move(from, to);
-    this.status.textContent = r.ok ? '' : r.why;
-    this.status.classList.toggle('warn', !r.ok);
+  /** The status line: a move's refusal, or what a drag over a tab would do. */
+  private say(text: string, warn: boolean): void {
+    this.status.textContent = text;
+    this.status.classList.toggle('warn', warn);
+  }
+
+  /** A move is done (or refused): its words, and a redraw. */
+  private finish(r: MoveResult): void {
+    this.say(r.ok ? '' : r.why, !r.ok);
     this.drag = null;
     this.preview = null;
     this.key = '';
     this.refresh();
+  }
+
+  private moveTo(from: SpotRef, to: SpotRef): void {
+    this.finish(this.source.move(from, to));
+  }
+
+  /**
+   * A drop on a store's tab, or on the open store's grid (hold design, 1): an item moves as before (never into the
+   * hold); blocks and ore move at once when the stack is one, else the picker asks how many; refused with why.
+   */
+  private dropOnStore(from: SpotRef, to: StoreId, anchor: HTMLElement): void {
+    const c = this.ctx;
+    if (!c || (from.kind === 'store' && from.store === to)) return;
+    const load = loadAt(from, c);
+    if (!load) {
+      if (to === 'hold') this.finish({ ok: false, why: 'Only blocks and ore go in the hold' });
+      else this.moveTo(from, { kind: 'store', store: to, stack: -1 });
+      return;
+    }
+    const f = fitLoad(from, to, c);
+    if (!f.ok) this.finish(f);
+    else if (load.count === 1) this.finish(this.source.moveLoad(from, to, 1));
+    else this.openPicker(from, load, f.n, anchor, (ref, n) => this.source.moveLoad(ref, to, n));
+  }
+
+  /** A drop on the Set down strip (hold design, 1): blocks and ore ask how many when more than one; items go whole. */
+  private dropOnGround(from: SpotRef): void {
+    const c = this.ctx;
+    if (!c) return;
+    const load = loadAt(from, c);
+    if (load && load.count > 1) this.openPicker(from, load, load.count, this.ground, (ref, n) => this.source.setDown(ref, n));
+    else this.finish(this.source.setDown(from, 1));
+  }
+
+  /**
+   * The picker (hold design, 3) beside the drop target: the stack's picture, then 1, ½ and "All that fit (n)". A choice
+   * finds the stack again (the builder unit may have taken from it) and moves that many.
+   */
+  private openPicker(from: SpotRef, s: Stack, fit: number, anchor: HTMLElement, go: (ref: SpotRef, n: number) => MoveResult): void {
+    const p = this.picker, c = this.ctx!, item = structuredClone(s.item), name = itemName(item, c.commodities);
+    p.textContent = '';
+    const pic = el('span', 'eq-pick-pic', p);
+    picture(pic, this.loadPic(item, c), name);
+    pic.title = `${name} × ${s.count}`;
+    for (const ch of pickerChoices(s.count, fit)) {
+      const b = el('button', ch.max ? 'max' : '', p, ch.label);
+      b.type = 'button';
+      b.disabled = !ch.ok;
+      b.title = ch.ok ? `${ch.n} × ${name}` : 'Not that many fit';
+      b.onclick = () => {
+        p.hidden = true;
+        const ref = refindLoad(from, item, this.source.view());
+        this.finish(ref ? go(ref, ch.n) : { ok: false, why: 'It is gone' });
+      };
+    }
+    const a = anchor.getBoundingClientRect(), o = this.root.getBoundingClientRect();
+    p.style.left = `${Math.round(a.left - o.left)}px`;
+    p.style.top = anchor === this.ground ? `${Math.round(a.top - o.top - 56)}px` : `${Math.round(a.bottom - o.top + 4)}px`;
+    p.hidden = false;
+  }
+
+  private closePicker(): void {
+    this.picker.hidden = true;
+    this.key = '';
+    this.refresh();
+  }
+
+  /** A block's or ore lump's picture; '' without one (no WebGL), when the tile names it instead. */
+  private loadPic(item: ItemKind, c: EquipContext): string {
+    if (item.kind === 'block') return this.pics.blocks[item.material] ?? '';
+    if (item.kind === 'ore') return this.pics.ores[c.commodities[item.slot - 1] ?? ''] ?? '';
+    return '';
+  }
+
+  /** The Set down strip at rest: its words for aboard or outside, and what it does in the tooltip. */
+  private groundIdle(c: EquipContext | null = this.ctx): void {
+    const aboard = !!c?.aboard;
+    this.ground.classList.remove('ok');
+    this.groundText.textContent = groundLabel(aboard);
+    setTitle(this.ground, aboard
+      ? "Drop things here and they go on the ground by the lander's door; F picks them up again"
+      : 'Drop things here and they land at your feet; F picks them up again');
   }
 
   /** Slot places follow the figures' anchors, projected once per worn look with the figures unturned. */
@@ -325,16 +475,42 @@ export class EquipmentScreen {
       b.title = TAB_NAME[t];
       const pic = t === 'backpack' ? c.me.slots.backpack?.id : t === 'body' ? c.body?.slots.suit?.id ?? 'suit1' : null;
       if (pic && this.icons[pic]) el('img', '', b).src = this.icons[pic];
-      else b.textContent = t === 'locker' ? '🚀' : t === 'hold' ? '📦' : t === 'mule' ? '🚜' : t === 'backpack' ? '🎒' : '🧑‍🚀';
+      else b.textContent = TAB_MARK[t];
       b.onclick = () => {
         this.tab = t;
         this.key = '';
         this.refresh();
       };
+      // A tab is a drop target: green with how many fit, red with why not (hold design, 1).
+      b.ondragover = (e) => {
+        const v = this.drag && this.ctx ? tabVerdict(this.drag, t, this.ctx) : null;
+        if (!v) return;
+        e.preventDefault();
+        b.classList.toggle('ok', v.ok);
+        b.classList.toggle('bad', !v.ok);
+        this.say(v.text, !v.ok);
+      };
+      b.ondragleave = () => {
+        b.classList.remove('ok', 'bad');
+        this.say('', false);
+      };
+      b.ondrop = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        b.classList.remove('ok', 'bad');
+        if (this.drag) this.dropOnStore(this.drag, t, b);
+      };
     }
     this.grid.textContent = '';
-    this.loose.textContent = '';
     this.tiles = [];
+    const bar = this.tab ? fillBar(this.tab, c) : null;
+    this.bar.hidden = !bar;
+    if (bar) {
+      this.barText.textContent = bar.text;
+      this.barFill.style.width = `${Math.round(bar.share * 100)}%`;
+      this.bar.classList.toggle('over', bar.over);
+    }
+    this.groundIdle(c);
     if (!this.tab) {
       el('p', 'muted', this.grid, 'Nothing to take from here.');
       return;
@@ -368,23 +544,28 @@ export class EquipmentScreen {
         this.refresh();
       };
     }
-    const cargo = storeCargo(tab, c);
-    if (cargo) {
-      // Blocks and ore, read-only: in the locker they are what a body's backpack brought home past the hold's room.
-      for (const l of looseLines(cargo, c.commodities)) {
-        const b = el('button', l.keep ? 'eq-line kept' : 'eq-line', this.loose);
-        b.type = 'button';
-        el('span', 'swatch', b).style.background = hex(l.colour);
-        el('span', 'eq-line-name', b, `${l.name}${l.count > 1 ? ` × ${l.count}` : ''} · ${formatMass(l.kg)}`);
-        if (tab === 'backpack') {
-          el('span', 'keep-mark', b, l.keep ? '★ keep' : 'keep?');
-          b.title = 'Kept items stay with you when the lander unloads';
-          b.onclick = () => {
-            this.source.toggleKeep(tab, l.stack);
-            this.key = '';
-            this.refresh();
-          };
-        }
+    // Blocks and ore as pictures with their mass and count; a body's stay where they are (they come home with it).
+    for (const lt of loadTiles(tab, c)) {
+      const t = el('div', lt.keep ? 'eq-tile kept' : 'eq-tile', this.grid);
+      picture(t, this.loadPic(lt.item, c), itemName(lt.item, c.commodities));
+      el('span', 'eq-kg', t, formatMass(lt.kg));
+      if (lt.count > 1) el('span', 'eq-count', t, String(lt.count));
+      t.title = lt.title;
+      if (tab === 'body') continue;
+      t.draggable = true;
+      t.ondragstart = (e) => {
+        this.drag = lt.ref;
+        e.dataTransfer?.setData('text/plain', 'load');
+      };
+      t.ondragend = () => this.dragEnded();
+      if (tab === 'backpack' && lt.ref.kind === 'store') {
+        const i = lt.ref.stack;
+        el('span', 'eq-keep', t, lt.keep ? '★' : '☆');
+        t.onclick = () => {
+          this.source.toggleKeep(tab, i);
+          this.key = '';
+          this.refresh();
+        };
       }
     }
   }

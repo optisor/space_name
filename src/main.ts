@@ -7,7 +7,7 @@ import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, type BlockIcons, type Icons, type BuildIcons } from './game/itemIcons';
+import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import type { PlanetData } from './planetgen/generate';
 import { DIFFICULTY_LABELS } from './planetgen/landing';
@@ -55,6 +55,15 @@ if (stage) {
     console.warn(`Block pictures could not be drawn: ${errText(err)}`);
   }
 }
+/** Every commodity's ore lump picture, for the equipment screen's store tabs. */
+let oreIcons: OreIcons = NO_ORE_ICONS;
+if (stage) {
+  try {
+    oreIcons = makeOreIcons(stage);
+  } catch (err) {
+    console.warn(`Ore pictures could not be drawn: ${errText(err)}`);
+  }
+}
 const hud = new Hud(hudRoot, icons, buildIcons, blockIcons);
 hudRoot.insertAdjacentHTML('beforeend', `
   <div id="debug" hidden>
@@ -73,7 +82,7 @@ const digStore: Promise<DigStore | null> = openIdbKv(undefined, T.voxel.idbOpenT
 const saves = new GameSaves(digStore);
 const session = new GameSession(app, saves);
 void iconImages(icons).then((images) => session.setIcons(images));
-const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource());
+const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource(), { blocks: blockIcons, ores: oreIcons });
 const builderScreen = new BuilderScreen(hudRoot, blockIcons, session.builderSource());
 builderScreen.onClose = () => session.builderClosed();
 session.onBuilder = (open) => (open ? builderScreen.open() : builderScreen.close());
