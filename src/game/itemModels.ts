@@ -63,6 +63,20 @@ export function disposeGeometry(o: THREE.Object3D): void {
   });
 }
 
+/** The grey of an ore lump's rock (hold design, 1). */
+export const ORE_ROCK = 0x57524c;
+/** Where an ore lump's flecks sit, just inside its rock. */
+const FLECKS = [[0.3, 0.3, 0.25], [-0.2, 0.38, 0.22], [0.38, -0.05, 0.3], [0.05, 0.1, 0.48], [-0.35, 0.05, 0.33]] as const;
+
+/** An ore lump as pictured on the store tabs (hold design, 1): a grey rock with flecks of its commodity's colour. */
+export function buildOreLump(color: number, mats: ModelMaterials): THREE.Group {
+  const g = new THREE.Group();
+  part(new THREE.IcosahedronGeometry(0.5, 0), mats.get(ORE_ROCK, { rough: 0.9 }), g);
+  const fleck = new THREE.IcosahedronGeometry(0.12, 0), m = mats.get(color, { metal: 0.3, rough: 0.5 });
+  for (const [x, y, z] of FLECKS) part(fleck, m, g, x, y, z);
+  return g;
+}
+
 const metal = (m: ModelMaterials) => m.get(COLOURS.metal, { metal: 0.6, rough: 0.4 });
 const dark = (m: ModelMaterials) => m.get(COLOURS.dark);
 

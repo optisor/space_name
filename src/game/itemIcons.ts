@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { COMMODITY_LIST } from '../data/resources';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import { TUNING as T } from '../data/tuning';
 import { SLOT_IDS, type Look, type SlotId } from './equipment';
 import { buildFigure, type Figure } from './figure';
-import { ModelMaterials, buildItem, disposeGeometry } from './itemModels';
+import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './itemModels';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
 import { BUILD_VIEW, buildHatch, buildModule, setLegs } from './moduleModels';
@@ -195,6 +196,21 @@ export function makeBuildIcons(stage: Stage): BuildIcons {
     stage.shoot(root, BUILD_VIEW[k], px, px, 28, 1.15);
     out[k] = stage.canvas().toDataURL();
     disposeGeometry(root);
+  }
+  return out;
+}
+
+/** Every commodity's ore lump picture (hold design, 1), by commodity id; none without WebGL. */
+export type OreIcons = Readonly<Record<string, string>>;
+export const NO_ORE_ICONS: OreIcons = {};
+
+export function makeOreIcons(stage: Stage): OreIcons {
+  const px = T.equip.iconPx, out: Record<string, string> = {};
+  for (const r of COMMODITY_LIST) {
+    const lump = buildOreLump(r.color, stage.mats);
+    stage.shoot(lump, BLOCK_VIEW, px, px, 28, 1.3);
+    out[r.id] = stage.canvas().toDataURL();
+    disposeGeometry(lump);
   }
   return out;
 }
