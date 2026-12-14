@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
-import { Base, faceCentre, front, sideKey, type Hatch } from '../../src/game/base';
+import { Base, beyond, faceCentre, front, sideKey, type Hatch } from '../../src/game/base';
 import { BuilderUnit } from '../../src/game/builderUnit';
 import { Cargo } from '../../src/game/cargo';
 import { EMPTY } from '../../src/game/rooms';
@@ -42,6 +42,13 @@ describe('hatches', () => {
     expect(s.solid(1.5, 2.5, -0.5)).toBe(false);
     expect(s.solid(20.5, 1, 20.5)).toBe(true);
     expect(s.solid(20.5, 1.7, 20.5)).toBe(false);
+  });
+
+  it('puts you 1.5 m out from the far face, at the hatch floor', () => {
+    const { h } = built();
+    expect(beyond(h, 0)).toEqual({ x: 1.5, y: 0, z: 1.5 });
+    expect(beyond(h, 1)).toEqual({ x: 1.5, y: 0, z: -2.5 });
+    expect(beyond({ ...h, dir: 3 }, 0)).toEqual({ x: -0.5, y: 0, z: -0.5 });
   });
 });
 

@@ -125,6 +125,12 @@ export function faceCentre(h: Hatch, side: Side): Vec3 {
   return { x: h.x + 0.5 + dx * s, y: h.y + 1, z: h.z + 0.5 + dz * s };
 }
 
+/** Where your feet go after crossing to a side (base part 1b, 4): hatch.out m out from that face, at the hatch's floor. */
+export function beyond(h: Hatch, side: Side): Vec3 {
+  const [dx, dz] = DIRS[h.dir], s = side === 0 ? 1 : -1, d = 0.5 + T.base.hatch.out;
+  return { x: h.x + 0.5 + dx * s * d, y: h.y, z: h.z + 0.5 + dz * s * d };
+}
+
 /** An airlock: open to the outside, cycling in, open to the base, or cycling out (base design, 4). */
 export type LockState = 'out' | 'in' | 'toIn' | 'toOut';
 

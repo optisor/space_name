@@ -1,7 +1,8 @@
 import { MODULES, MODULE_KINDS } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
+import { material } from '../geology/materials';
 import { el, hex, setText, setTitle } from './dom';
-import type { Icons, ModuleIcons } from './itemIcons';
+import type { BlockIcons, Icons, ModuleIcons } from './itemIcons';
 import { itemTitle } from './kitPlay';
 import { formatMass } from './pickup';
 import type { BuildHud, CargoLine, HudState } from './session';
@@ -58,16 +59,29 @@ export function vignetteCss(oxygen: number, suffocating: number): { opacity: str
 /** The build keys, shown while build mode is open. */
 export const BUILD_PROMPT = 'B: done · 1–6: module · wheel: turn · click: build · X: take down';
 
-/** The prompt line: aboard, what E and a click do; on foot, what E or F would do here (inside the base E works the airlock first). */
-export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'airlock' | 'inBase'> & { build?: BuildHud | null }): string {
+/** The prompt line: aboard, what E and a click do; on foot, what E or F would do here (in a room E works the hatch first). */
+export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'hatch' | 'inRoom' | 'builder'> & { build?: BuildHud | null }): string {
   if (s.build) return BUILD_PROMPT;
   if (s.aboard) return 'E: step out · click a screen';
-  if (s.airlock && s.inBase) return 'E: cycle the airlock';
+  if (s.hatch && s.inRoom) return 'E: cycle the hatch';
   if (s.canBoard) return 'E: board';
-  if (s.airlock) return 'E: cycle the airlock';
+  if (s.hatch) return 'E: cycle the hatch';
+  if (s.builder) return 'E: the builder unit';
   if (s.nearBody) return "E: the body's kit";
   if (s.bodyAimed) return 'F: load the body onto the mule';
   return '';
+}
+
+/** The room line (base part 1b, 4): the nearest hatch's room, sealed, filling, leaking or out of oxygen. */
+export function roomText(r: HudState['room']): string | null {
+  if (!r) return null;
+  switch (r.status.kind) {
+    case 'sealed': return 'Room: sealed';
+    case 'filling': return `Room: filling ${pct(r.status.share)}%`;
+    case 'empty': return 'No oxygen to fill the room';
+    case 'leaks': return `Room: leaks (${formatDistance(r.dist)})`;
+    default: return null;
+  }
 }
 
 /** Arrow colours: the lander, the mule, then each body. */
@@ -106,6 +120,10 @@ export class Hud {
   private readonly visor: HTMLElement;
   /** BASE AIR while breathing the base's oxygen (base design, 4). */
   private readonly baseAir: HTMLElement;
+  /** The nearest hatch's room (base part 1b, 4). */
+  private readonly roomLine: HTMLElement;
+  /** The block chosen for placing: its picture and the "leaks" badge. */
+  private readonly chosen: { root: HTMLElement; pic: HTMLImageElement; badge: HTMLElement };
   private readonly pips: HTMLElement[] = [];
   private readonly aim: HTMLElement;
   private readonly drop: HTMLElement;
@@ -124,7 +142,7 @@ export class Hud {
   private lastVignette = '';
   private timers = new Set<ReturnType<typeof setTimeout>>();
 
-  constructor(root: HTMLElement, private readonly icons: Icons, moduleIcons: ModuleIcons) {
+  constructor(root: HTMLElement, private readonly icons: Icons, moduleIcons: ModuleIcons, private readonly blockIcons: BlockIcons) {
     const b = (this.box = el('div', 'hud-layer', root));
     this.vignette = el('div', 'vignette', b);
     this.fadeEl = el('div', 'fade', b);
@@ -162,6 +180,13 @@ export class Hud {
     this.visor.hidden = true;
     this.baseAir = el('div', 'base-air', b, 'BASE AIR');
     this.baseAir.hidden = true;
+    this.roomLine = el('div', 'room-line', b);
+    this.roomLine.hidden = true;
+    const ch = el('div', 'chosen-block', b);
+    const cpic = el('img', 'chosen-pic', ch);
+    cpic.alt = '';
+    this.chosen = { root: ch, pic: cpic, badge: el('span', 'leaks-badge', ch, 'leaks') };
+    ch.hidden = true;
     const under = el('div', 'under', b);
     this.drop = el('div', 'drop-aim', under);
     this.aim = el('div', 'aim', under);
@@ -274,6 +299,25 @@ export class Hud {
     this.visor.hidden = !s.visor;
     if (s.visor) setText(this.visor, s.visor);
     this.baseAir.hidden = !s.baseAir;
+    const rt = roomText(s.room);
+    this.roomLine.hidden = !rt;
+    if (rt) {
+      setText(this.roomLine, rt);
+      this.roomLine.classList.toggle('warn', s.room?.status.kind === 'leaks' || s.room?.status.kind === 'empty');
+    }
+    const sel = s.selected, c = this.chosen;
+    c.root.hidden = !sel;
+    if (sel) {
+      const src = this.blockIcons[sel.material] ?? '';
+      if ((c.pic.getAttribute('src') ?? '') !== src) {
+        if (src) c.pic.src = src;
+        else c.pic.removeAttribute('src');
+      }
+      c.pic.hidden = !src;
+      c.root.style.background = src ? '' : hex(material(sel.material).color);
+      setTitle(c.root, `${sel.name} (${sel.count})${sel.leaks ? ': leaks' : ''}`);
+      c.badge.hidden = !sel.leaks;
+    }
 
     const bd = s.build;
     this.box.classList.toggle('building', !!bd);

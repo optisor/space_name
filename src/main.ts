@@ -3,10 +3,11 @@ import './game/game.css';
 import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
+import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_ICONS, NO_MODULE_ICONS, Stage, iconImages, makeIcons, makeModuleIcons, type Icons, type ModuleIcons } from './game/itemIcons';
+import { NO_BLOCK_ICONS, NO_ICONS, NO_MODULE_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeModuleIcons, type BlockIcons, type Icons, type ModuleIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import type { PlanetData } from './planetgen/generate';
 import { DIFFICULTY_LABELS } from './planetgen/landing';
@@ -45,7 +46,16 @@ if (stage) {
     console.warn(`Module pictures could not be drawn: ${errText(err)}`);
   }
 }
-const hud = new Hud(hudRoot, icons, moduleIcons);
+/** Every block's picture, for the builder screen and the HUD's chosen block. */
+let blockIcons: BlockIcons = NO_BLOCK_ICONS;
+if (stage) {
+  try {
+    blockIcons = makeBlockIcons(stage);
+  } catch (err) {
+    console.warn(`Block pictures could not be drawn: ${errText(err)}`);
+  }
+}
+const hud = new Hud(hudRoot, icons, moduleIcons, blockIcons);
 hudRoot.insertAdjacentHTML('beforeend', `
   <div id="debug" hidden>
     <b>Debug</b>
@@ -64,6 +74,9 @@ const saves = new GameSaves(digStore);
 const session = new GameSession(app, saves);
 void iconImages(icons).then((images) => session.setIcons(images));
 const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource());
+const builderScreen = new BuilderScreen(hudRoot, blockIcons, session.builderSource());
+builderScreen.onClose = () => session.builderClosed();
+session.onBuilder = (open) => (open ? builderScreen.open() : builderScreen.close());
 /** Bumped by every planet open, so a slow load that was overtaken drops its result. */
 let loadToken = 0;
 
@@ -183,10 +196,12 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
   menu.hidden = true;
   hud.reset();
   screen.close();
+  builderScreen.close();
   $('debug').hidden = true;
   hudRoot.hidden = false;
   session.onRunOver = () => {
     screen.close();
+    builderScreen.close();
     showOver(p, bytes);
   };
   try {
@@ -203,6 +218,7 @@ session.onMessage = (text, warn) => hud.message(text, warn);
 session.onHud = (h) => {
   hud.update(h);
   screen.refresh();
+  builderScreen.refresh();
 };
 // E at a body or the cockpit's Equip screen opens on (or switches to) their tab; Tab alone opens and closes it.
 session.onPanel = (tab) => (tab && screen.isOpen() ? screen.open(tab) : screen.toggle(tab));
@@ -246,6 +262,7 @@ if (import.meta.env.DEV) {
       debugGive: (material: number, n: number) => session.debugGive(material, n),
       debugBattery: (charge: number) => session.debugBattery(charge),
       debugBase: () => session.debugBase(),
+      debugBuilder: () => session.debugBuilder(),
       debugFillBase: (water: number, oxygen: number) => session.debugFillBase(water, oxygen),
       debugPlacement: () => session.debugPlacement(),
       debugCockpit: () => session.debugCockpit(),

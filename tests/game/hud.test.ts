@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILD_PROMPT, batteryText, formatDistance, loadText, muleText, oxygenText, promptText, stackText, vignetteCss } from '../../src/game/hud';
+import { BUILD_PROMPT, batteryText, formatDistance, loadText, muleText, oxygenText, promptText, roomText, stackText, vignetteCss } from '../../src/game/hud';
 
 describe('hud formatters', () => {
   it('formats distances in metres and kilometres', () => {
@@ -43,15 +43,16 @@ describe('hud formatters', () => {
 });
 
 describe('the prompt', () => {
-  const S = { aboard: false, canBoard: false, nearBody: false, bodyAimed: false, airlock: false, inBase: false };
+  const S = { aboard: false, canBoard: false, nearBody: false, bodyAimed: false, hatch: false, inRoom: false, builder: false };
 
-  it('says what E does here, the airlock first inside the base', () => {
+  it('says what E does here, the hatch first inside a room', () => {
     expect(promptText(S)).toBe('');
     expect(promptText({ ...S, aboard: true })).toBe('E: step out · click a screen');
     expect(promptText({ ...S, canBoard: true })).toBe('E: board');
-    expect(promptText({ ...S, airlock: true })).toBe('E: cycle the airlock');
-    expect(promptText({ ...S, canBoard: true, airlock: true })).toBe('E: board');
-    expect(promptText({ ...S, canBoard: true, airlock: true, inBase: true })).toBe('E: cycle the airlock');
+    expect(promptText({ ...S, hatch: true })).toBe('E: cycle the hatch');
+    expect(promptText({ ...S, canBoard: true, hatch: true })).toBe('E: board');
+    expect(promptText({ ...S, canBoard: true, hatch: true, inRoom: true })).toBe('E: cycle the hatch');
+    expect(promptText({ ...S, builder: true })).toBe('E: the builder unit');
     expect(promptText({ ...S, nearBody: true })).toBe("E: the body's kit");
     expect(promptText({ ...S, bodyAimed: true })).toBe('F: load the body onto the mule');
   });
@@ -59,5 +60,16 @@ describe('the prompt', () => {
   it('names the build keys while building', () => {
     expect(promptText({ ...S, canBoard: true, build: { chosen: 0, free: true, costs: [], why: null } })).toBe(BUILD_PROMPT);
     expect(promptText({ ...S, canBoard: true, build: null })).toBe('E: board');
+  });
+});
+
+describe('the room line', () => {
+  it('says sealed, filling, leaks with the distance, or that no oxygen is left', () => {
+    expect(roomText(null)).toBeNull();
+    expect(roomText({ status: { kind: 'sealed' }, dist: 0 })).toBe('Room: sealed');
+    expect(roomText({ status: { kind: 'filling', share: 0.6 }, dist: 0 })).toBe('Room: filling 60%');
+    expect(roomText({ status: { kind: 'leaks', cell: { x: 0, y: 0, z: 0 } }, dist: 4.2 })).toBe('Room: leaks (4 m)');
+    expect(roomText({ status: { kind: 'empty', share: 0.1 }, dist: 0 })).toBe('No oxygen to fill the room');
+    expect(roomText({ status: { kind: 'none' }, dist: 0 })).toBeNull();
   });
 });

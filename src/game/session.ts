@@ -3,7 +3,8 @@ import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import type { Action } from '../data/keys';
 import { MODULES, MODULE_KINDS, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
-import { material } from '../geology/materials';
+import type { RecipeId } from '../data/recipes';
+import { material, seals } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import { WORLD_LOOKS } from '../render/presets';
@@ -12,11 +13,17 @@ import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
 import type { Vec3 } from '../voxel/solidity';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
-import { Base, NO_AIR, pickModule, removeRefusal, sunHeight, type AirHere, type Module, type Network, type Placement } from './base';
+import {
+  Base, NO_ROOM_AIR, beyond, distToRect, groundBelow, pickModule, removeRefusal, sunHeight, type Hatch, type HatchSide, type Network,
+  type Placement, type RoomAir, type RoomStatus, type Side,
+} from './base';
 import { NO_COST, costParts, pay, refund, shortText, shortfall, takeIce } from './baseCost';
 import { NO_SHAPE, type BaseShape } from './baseShape';
 import { BaseView } from './baseView';
 import { BuildMode } from './buildMode';
+import { BuilderUnit, builderSpot, canMake } from './builderUnit';
+import { builderScreenState, type BuilderScreenState, type BuilderSource } from './builderScreen';
+import { BuilderView } from './builderView';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
 import { Cargo } from './cargo';
@@ -46,6 +53,7 @@ import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import type { GameSaves } from './saving';
 import { baseScreen, equipScreen, holdScreen, lifeScreen, planetScreen, powerScreen, type ScreenLine, type ScreenState } from './screens';
+import { worldCells, type Cell, type RoomWorld } from './rooms';
 import { ShipAir } from './shipAir';
 import { surveyColumn, surveyText } from './survey';
 
@@ -75,8 +83,8 @@ export interface HudState {
   /** The hands and the belt (equipment design, 4). */
   hands: HandsView;
   pack: CargoLine[];
-  /** The material chosen for placing and how many are at hand (backpack and near mule); null for none. */
-  selected: { name: string; count: number } | null;
+  /** The material chosen for placing and how many are at hand (backpack and near mule); `leaks` when it is loose or porous; null for none. */
+  selected: { name: string; count: number; material: number; leaks: boolean } | null;
   tier: number;
   chargeSize: number;
   crewLeft: number;
@@ -93,12 +101,16 @@ export interface HudState {
   drop: string | null;
   /** The survey helmet's visor reading: the aimed block and what lies behind it; null without one. */
   visor: string | null;
-  /** Breathing the base's oxygen: the HUD shows BASE AIR (base design, 4). */
+  /** Breathing a full room's air: the HUD shows BASE AIR (base part 1b, 4). */
   baseAir: boolean;
-  /** In a pressurised module's room. */
-  inBase: boolean;
-  /** E cycles an airlock from here. */
-  airlock: boolean;
+  /** In a closed room. */
+  inRoom: boolean;
+  /** E cycles a hatch from here. */
+  hatch: boolean;
+  /** E opens the builder screen from here. */
+  builder: boolean;
+  /** The nearest hatch's room within room.near, or null (base part 1b, 4). */
+  room: { status: RoomStatus; dist: number } | null;
   /** Build mode, or null when it is closed. */
   build: BuildHud | null;
 }
@@ -177,6 +189,8 @@ export class GameSession {
   onPanel: (tab?: StoreId) => void = () => {};
   /** The black over the view when boarding or stepping out, 0 to 1. */
   onFade: (opacity: number) => void = () => {};
+  /** The builder screen opens or closes (main.ts shows it). */
+  onBuilder: (open: boolean) => void = () => {};
 
   private planet: PlanetData | null = null;
   /** Laboured breathing while the tank is empty. */
@@ -238,12 +252,26 @@ export class GameSession {
   private build: BuildMode | null = null;
   /** The modules' collision shapes, added to the world's blocks in `solid`. */
   private shape: BaseShape = NO_SHAPE;
-  /** The base's air where the player's chest is, worked out each step. */
-  private air: Readonly<AirHere> = NO_AIR;
+  /** The room air where the player's chest is, worked out each step. */
+  private air: Readonly<RoomAir> = NO_ROOM_AIR;
+  /** The builder unit in the scene. */
+  private builderView: BuilderView | null = null;
+  /** The builder screen is open. */
+  private builderOpen = false;
+  /** A hatch cycling: which, the side you go to, and the seconds left (ruling 24). */
+  private crossing: { id: number; to: Side; left: number } | null = null;
+  /**
+   * The rooms need checking again: a block changed near a hatch, or the base did. Checked at most once a frame, and
+   * not until the ground under every hatch is loaded (ruling 27).
+   */
+  private roomsDirty = true;
+  /** The base's revision the rooms were last marked for (a hatch placed or taken marks them). */
+  private roomsBaseRev = -1;
+  private cells: { dig: object; world: RoomWorld } | null = null;
+  /** The hold's free kg when what base part 1 owes was last paid into it. */
+  private owedFree = -1;
   /** The sun's height factor on this planet (its world look's sunDir). */
   private sun = 0;
-  /** "Base oxygen empty" has shown since the base's air last covered a breath. */
-  private baseEmptyWarned = false;
   private sinceBaseScreens = Infinity;
   /** The walker's load with the jetpack held off, used inside the base (the fuel is kept). */
   private readonly noJet: LoadEffect = { ...NO_LOAD };
@@ -311,6 +339,8 @@ export class GameSession {
       // The mule rests on (or in) the ground: it looks at it again, and is redrawn tilted to it.
       this.mule.groundChanged();
       this.muleDrawn.x = NaN;
+      // Live airtightness (base part 1b, 4): a block placed or dug near a hatch has the rooms checked again next frame.
+      if (!this.roomsDirty && at.some((b) => this.base.nearestHatch({ x: b.x + 0.5, y: b.y + 0.5, z: b.z + 0.5 }, T.base.room.near))) this.roomsDirty = true;
     };
     s.onDamage = () => {
       const p = this.planet, dig = s.dig;
@@ -403,8 +433,18 @@ export class GameSession {
     this.batteryWarned = this.laserCharge() <= G.batteryWarn;
     this.selected = this.bag().materials()[0] ?? 0;
     this.shape = this.base.shape();
-    this.air = NO_AIR;
-    this.baseEmptyWarned = false;
+    this.air = NO_ROOM_AIR;
+    this.crossing = null;
+    this.builderOpen = false;
+    this.roomsDirty = true;
+    this.roomsBaseRev = -1;
+    this.cells = null;
+    this.owedFree = -1;
+    if (!this.base.owed.empty()) {
+      const kg = this.base.payOwed(this.lander.hold);
+      this.owedFree = this.lander.hold.free();
+      this.onMessage(`Base part 1 modules came down: ${formatMass(kg)} of their cost is back in the hold${this.base.owed.empty() ? '' : ', the rest as it has room'}`);
+    }
     this.sinceBaseScreens = Infinity;
     this.sun = sunHeight(WORLD_LOOKS[typeOf(p).id].atmosphere.sunDir);
 
@@ -451,6 +491,9 @@ export class GameSession {
     // The base's lamp (dark) and a wall-screen stand-in go in now, like the helmet lamp, so warmShaders compiles for them.
     this.baseView = new BaseView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.baseView.sync(this.base, false);
+    // The builder's model is in the scene (shown) while the shaders warm, whether or not it has been unloaded yet.
+    this.builderView = new BuilderView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
+    this.builderView.sync(this.base.builder);
     s.setProtected((b) => this.base.protects(b));
     // The ghost is in the scene (shown) while the shaders warm, so its see-through material compiles now.
     this.build = new BuildMode((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
@@ -461,6 +504,7 @@ export class GameSession {
     this.cockpit.show(true);
     s.warmShaders();
     this.baseView.warmed();
+    this.builderView.warmed();
     this.build.hide();
     this.showAboard(this.aboard);
     this.drawMule();
@@ -493,6 +537,12 @@ export class GameSession {
     this.build = null;
     this.baseView?.dispose();
     this.baseView = null;
+    this.builderView?.dispose();
+    this.builderView = null;
+    if (this.builderOpen) {
+      this.builderOpen = false;
+      this.onBuilder(false);
+    }
     this.scene.setProtected(null);
     this.scene.close();
     this.mats?.dispose();
@@ -674,18 +724,32 @@ export class GameSession {
     return k;
   }
 
-  /** Browser checks: the base's modules, stores, last network step and the air where the player is. */
+  /** Browser checks: the base's machines, hatches, rooms, leaks, builder, kit, stores, network and the air here. */
   debugBase(): {
-    modules: { id: number; kind: string; x: number; y: number; z: number; yaw: number; lock: string | null }[];
+    modules: { id: number; kind: string; x: number; y: number; z: number; yaw: number }[];
+    hatches: (Hatch & { status: string })[]; rooms: { key: string; volume: number; fill: number }[];
+    leaks: { hatch: number; cell: Cell }[]; builder: ReturnType<BuilderUnit['toJSON']> | null; kit: Record<string, number>;
     water: number; oxygen: number; hopper: number; network: Network;
-    air: { module: number | null; breathable: boolean; refill: boolean }; sun: number;
+    air: { room: string | null; breathable: boolean; refill: boolean }; sun: number;
   } {
     const b = this.base;
+    // Off the frame path, so the rooms are brought up to date first and each hatch's leak may be searched.
+    if (this.roomsDirty) this.recheckRooms();
     return {
-      modules: b.modules.map((m) => ({ id: m.id, kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw, lock: b.lock(m.id) })),
+      modules: b.modules.map((m) => ({ id: m.id, kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw })),
+      hatches: b.hatches.map((h) => ({ ...h, status: this.hatchStatus(h).kind })),
+      rooms: b.rooms.map((r) => ({ key: r.key, volume: r.volume, fill: r.fill })),
+      leaks: b.leaks.map((l) => ({ hatch: l.hatch, cell: { ...l.cell } })),
+      builder: b.builder?.toJSON() ?? null, kit: { ...b.kit },
       water: b.water, oxygen: b.oxygen, hopper: b.hopper, network: b.network,
-      air: { module: this.air.module?.id ?? null, breathable: this.air.breathable, refill: this.air.refill }, sun: this.sun,
+      air: { room: this.air.room?.key ?? null, breathable: this.air.breathable, refill: this.air.refill }, sun: this.sun,
     };
+  }
+
+  /** Browser checks: the builder screen's state (whether or not it is open), or null before the builder arrives. */
+  debugBuilder(): BuilderScreenState | null {
+    const u = this.base.builder;
+    return u ? builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun))) : null;
   }
 
   /** Browser checks: sets the base's water and oxygen, kg, held to the stores' sizes. */
@@ -956,15 +1020,22 @@ export class GameSession {
     if (m) this.onMessage(m.text, m.warn);
   }
 
+  /**
+   * A right click places the chosen block (base part 1b, 4 and 5): not in a machine's, the builder's or a hatch's
+   * footprint, not where you stand, and a loose or porous block not in or beside a closed room (ruling 26).
+   */
   private place(): void {
     if (!this.active() || this.build?.open) return;
-    const why = { base: false };
-    const r = this.scene.placeAimed(this.selected, placeFrom(this.bag(), this.muleIfNear), (b) => {
-      why.base = this.base.protects(b);
-      return why.base || this.player.overlaps(b);
+    const why = { text: '' }, m = this.selected;
+    const r = this.scene.placeAimed(m, placeFrom(this.bag(), this.muleIfNear), (b) => {
+      if (this.base.protects(b)) why.text = "Can't place a block in a machine's, the builder's or a hatch's footprint";
+      else if (!seals(m) && this.base.bordersRoom(b)) why.text = 'That block leaks: use brick, glass or cut stone';
+      else if (this.player.overlaps(b)) why.text = "Can't place a block where you stand";
+      else return false;
+      return true;
     });
     if (!r) return;
-    if (!r.ok && r.reason === 'player') this.onMessage(why.base ? "Can't place a block inside a module's footprint" : "Can't place a block where you stand");
+    if (!r.ok && r.reason === 'player') this.onMessage(why.text, true);
     if (r.ok) {
       this.dirty = true;
       this.fixSelected();
@@ -1018,7 +1089,10 @@ export class GameSession {
 
   // ---------- boarding, bodies, blasts and death ----------
 
-  /** E: boards the lander or steps back out (each behind a fade to black), or opens a nearby body's tab of the equipment screen. */
+  /**
+   * E: boards the lander or steps back out (each behind a fade to black); on foot, in a room the hatch comes first, then
+   * the lander, a hatch, the builder unit (E closes its open screen too) and a nearby body's tab of the equipment screen.
+   */
   private board(): void {
     if (this.waiting || this.fade.busy()) return;
     if (this.aboard) {
@@ -1030,12 +1104,18 @@ export class GameSession {
       this.startFade('leave');
       return;
     }
+    // The builder unit stands within boarding distance of the lander: E there closes its screen rather than boarding.
+    if (this.builderOpen) {
+      this.builderOpen = false;
+      this.onBuilder(false);
+      return;
+    }
     this.eyeAt(this.eye);
     this.setChest();
-    const lock = this.base.lockNear(this.chest);
-    // Inside a module the airlock comes first; outside, the lander does.
-    if (lock && this.air.module) {
-      this.cycleLock(lock);
+    const hs = this.base.hatchNear(this.chest);
+    // In a room the hatch comes first; outside, the lander does.
+    if (hs && this.air.room) {
+      this.cycleHatch(hs);
       return;
     }
     if (this.lander.canBoard(this.eye)) {
@@ -1044,33 +1124,213 @@ export class GameSession {
       this.startFade('board');
       return;
     }
-    if (lock) {
-      this.cycleLock(lock);
+    if (hs) {
+      this.cycleHatch(hs);
+      return;
+    }
+    const u = this.base.builder;
+    if (u && this.nearBuilder(u)) {
+      this.builderOpen = true;
+      this.onBuilder(true);
       return;
     }
     const i = this.crew.nearBody(this.chest, O.bodyReach, this.mule);
     if (i >= 0) this.onPanel('body');
   }
 
-  /** E at an airlock (base design, 4): its doors shut, it cycles, the far door opens; not while you stand in a doorway. */
-  private cycleLock(m: Module): void {
-    if (!this.base.doorClear(m, this.player, this.mule)) {
-      this.onMessage('Stand clear of the airlock doors', true);
+  /** E at a hatch (base part 1b, 4; ruling 24): it cycles for `cycle` s, holding you still, then you stand beyond its far face. */
+  private cycleHatch(hs: HatchSide): void {
+    const h = this.base.getHatch(hs.id);
+    if (!h || this.crossing) return;
+    const to: Side = hs.side === 0 ? 1 : 0;
+    if (!this.bodyFits(beyond(h, to))) {
+      this.onMessage('No room to stand beyond the hatch', true);
       return;
     }
-    if (!this.base.cycle(m.id)) return;
-    this.onMessage(this.base.lock(m.id) === 'toIn' ? 'Airlock cycling in' : 'Airlock cycling out');
+    this.crossing = { id: h.id, to, left: T.base.cycle };
+    this.firing = false;
+    this.scene.setFiring(false);
+    this.onMessage('Cycling the hatch');
+  }
+
+  /** Whether the walker would stand clear with its feet at `p` (the world with the base). */
+  private bodyFits(p: Vec3): boolean {
+    const r = O.radius;
+    for (const up of [0.2, 0.9, 1.6])
+      for (const [ox, oz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]])
+        if (!(this.solid(p.x + ox, p.y + up, p.z + oz) <= 0)) return false;
+    return true;
+  }
+
+  /** The hatch cycling: once its time is up, you stand beyond it. */
+  private stepCrossing(dt: number): void {
+    const c = this.crossing;
+    if (!c) return;
+    c.left -= dt;
+    if (c.left > 0) return;
+    this.crossing = null;
+    const h = this.base.getHatch(c.id);
+    if (!h || this.aboard) return;
+    const at = beyond(h, c.to), pl = this.player;
+    pl.x = at.x;
+    pl.y = at.y;
+    pl.z = at.z;
+    pl.vx = pl.vy = pl.vz = 0;
+    this.stepLag = 0;
+    if (pl.unstick(this.solid) === 'stuck') this.placeAt(this.lander.spawnPoint());
+    this.dirty = true;
+    this.saveNow();
+  }
+
+  /** Whether you are within the builder's reach of its box. */
+  private nearBuilder(u: BuilderUnit): boolean {
+    const [w, , d] = T.base.builder.size;
+    return distToRect({ x: u.x, z: u.z, yaw: u.yaw, hx: w / 2, hz: d / 2 }, this.player) <= T.base.builder.reach;
+  }
+
+  /** Where the builder takes blocks from, in order (ruling 14): the backpack (you beside it), the mule, the hold. */
+  private builderSources(u: BuilderUnit): Cargo[] {
+    const out: Cargo[] = [], bag = this.kit.backpack(), m = this.mule, l = this.lander.at;
+    if (bag && !this.aboard && this.nearBuilder(u)) out.push(bag);
+    if (Math.hypot(m.x - u.x, m.z - u.z) <= G.muleReach) out.push(m.cargo);
+    if (Math.hypot(l.x - u.x, l.z - u.z) <= T.base.builder.landerReach) out.push(this.lander.hold);
+    return out;
+  }
+
+  /** The builder (base part 1b, 3): unloaded the first time you are outside, then it works; its screen closes when you walk off. */
+  private stepBuilder(dt: number): void {
+    if (!this.aboard && !this.base.builder) this.unloadBuilder();
+    const u = this.base.builder;
+    if (!u) return;
+    // Idle (no job, nothing queued), a step does nothing: the sources are listed only while it has work.
+    if ((u.job || u.queue.length) && u.step(dt, this.builderSources(u)).length) this.dirty = true;
+    if (this.builderOpen && (this.aboard || !this.nearBuilder(u))) {
+      this.builderOpen = false;
+      this.onBuilder(false);
+    }
+  }
+
+  /**
+   * The lander unloads the builder once the ground where it goes is loaded (ruling 20). The spot is searched on whole
+   * world metres: the lander's point rounded to one.
+   */
+  private unloadBuilder(): void {
+    const at = this.lander.at;
+    if (!this.scene.ready(at.x, at.z + T.base.builder.fromLander)) return;
+    const from = { x: Math.round(at.x), y: at.y, z: Math.round(at.z) };
+    const spot = builderSpot((x, z) => groundBelow(this.worldSolid, x, z, at.y + 20, 60), from);
+    if (!spot) return;
+    this.base.setBuilder(new BuilderUnit(spot.x, spot.y, spot.z, spot.yaw));
+    this.builderView?.sync(this.base.builder);
+    this.onMessage('The lander unloaded the builder unit');
+    this.saveNow();
+  }
+
+  /** The builder screen closed itself (Esc, or a click on the view). */
+  builderClosed(): void {
+    this.builderOpen = false;
+  }
+
+  /** What the builder screen works on. */
+  builderSource(): BuilderSource {
+    return {
+      view: () => {
+        const u = this.base.builder;
+        return u && this.builderOpen ? builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun))) : null;
+      },
+      make: (r, n) => this.builderMake(r, n),
+      takeAll: () => this.builderTakeAll(),
+      clear: () => {
+        if (this.base.builder?.clear()) this.dirty = true;
+      },
+    };
+  }
+
+  /** "Make 1", "Make 10" or "Make all": jobs onto the builder's queue, to its limit. */
+  private builderMake(r: RecipeId, n: number | 'all'): void {
+    const u = this.base.builder;
+    if (!u || !this.builderOpen) return;
+    const want = n === 'all' ? canMake(r, this.builderSources(u)) : n;
+    if (u.enqueue(r, want) < want) this.onMessage('The builder queue is full', true);
     this.dirty = true;
   }
 
-  /** B on foot, outside the base (base design, 5): build mode opens and the tools are put away. */
+  /** "Take all": into the backpack as far as the suit bears it, then the near mule (base part 1b, 3). */
+  private builderTakeAll(): void {
+    const u = this.base.builder;
+    if (!u || !this.builderOpen) return;
+    const bag = this.kit.backpack(), limit = this.suitLimit(), cargo = this.mule.cargo;
+    const n = u.takeAll((item, kg) => {
+      if (bag && kg <= limit - this.kit.carriedKg() && bag.add(item, kg)) return true;
+      return this.muleNear() && cargo.add(item, kg);
+    });
+    if (n) {
+      this.fixSelected();
+      this.saveNow();
+    }
+    if (u.trayCount() > 0) this.onMessage(n ? `Took ${n} blocks; no room for the rest` : 'No room for the blocks', true);
+    else if (n) this.onMessage(`Took ${n} blocks`);
+  }
+
+  /** The planet's cells for room checks, made once per dig session. */
+  private roomWorld(): RoomWorld | null {
+    const d = this.scene.dig;
+    if (!d) return null;
+    if (this.cells?.dig !== d) this.cells = { dig: d, world: worldCells(d.field, d.blocks, (x, y, z) => this.base.hatchAt(x, y, z)) };
+    return this.cells.world;
+  }
+
+  /** Checks every room now; until the ground under every hatch is loaded it waits, the rooms left as they were (ruling 27). */
+  private recheckRooms(): void {
+    const w = this.roomWorld();
+    if (!w || !this.base.hatches.every((h) => this.scene.ready(h.x, h.z))) {
+      this.roomsDirty = true;
+      return;
+    }
+    this.roomsDirty = false;
+    if (this.base.recheck(w) > 0) this.onMessage('Room depressurised', true);
+    this.dirty = true;
+  }
+
+  /**
+   * A hatch's room as the HUD tells it. While the rooms wait to be checked again, a hatch in no room shows nothing:
+   * its leak is searched only against the world the last check saw.
+   */
+  private hatchStatus(h: Hatch): RoomStatus {
+    if (this.roomsDirty && !this.base.rooms.some((r) => r.sides.some((q) => q.id === h.id))) return { kind: 'none' };
+    return this.base.status(h);
+  }
+
+  /**
+   * The leak marker (base part 1b, 4): the nearest hatch within room.near, while building or within leakShow of it; its
+   * leak alone is searched (ruling P10), and none while the rooms wait to be checked again.
+   */
+  private showLeak(): void {
+    const v = this.baseView;
+    if (!v) return;
+    let cell: Cell | null = null;
+    if (!this.aboard && !this.roomsDirty) {
+      const h = this.base.nearestHatch(this.chest, T.base.room.near), pl = this.player;
+      if (h && (this.build?.open || Math.hypot(pl.x - (h.x + 0.5), pl.z - (h.z + 0.5)) <= T.base.room.leakShow)) cell = this.base.leakOf(h);
+    }
+    v.leak.show(cell, this.clock);
+  }
+
+  /** The room line: the nearest hatch's room within room.near, with the distance to its leak. */
+  private roomLine(): HudState['room'] {
+    if (this.aboard) return null;
+    const h = this.base.nearestHatch(this.chest, T.base.room.near);
+    if (!h) return null;
+    const status = this.hatchStatus(h);
+    if (status.kind === 'none') return null;
+    const c = status.kind === 'leaks' ? status.cell : null;
+    return { status, dist: c ? Math.hypot(this.chest.x - (c.x + 0.5), this.chest.y - (c.y + 0.5), this.chest.z - (c.z + 0.5)) : 0 };
+  }
+
+  /** B on foot (base design, 5): build mode opens and the tools are put away. */
   private openBuild(): void {
     const b = this.build;
     if (!b || !this.outside()) return;
-    if (this.air.module) {
-      this.onMessage('Build from outside the base', true);
-      return;
-    }
     this.swapLeft = 0;
     b.start(this.yaw);
     this.applyHand();
@@ -1115,11 +1375,11 @@ export class GameSession {
     if (this.build?.open) this.build.choose(i);
   }
 
-  /** Each step in build mode: closed on going inside, aboard or dying; else the ghost follows the aim. */
+  /** Each step in build mode: closed on going aboard or dying; else the ghost follows the aim. */
   private stepBuild(dt: number): void {
     const b = this.build;
     if (!b?.open) return;
-    if (!this.outside() || this.air.module) {
+    if (!this.outside()) {
       this.closeBuild();
       return;
     }
@@ -1307,6 +1567,7 @@ export class GameSession {
   private die(): void {
     this.closeBuild();
     this.fade.cancel();
+    this.crossing = null;
     if (this.aboard) {
       this.aboard = false;
       this.showAboard(false);
@@ -1398,18 +1659,24 @@ export class GameSession {
           if (r === 'stuck') this.placeAt(this.lander.spawnPoint());
           else if (r === 'moved') this.stepLag = 0;
         }
-        // Held still while the view goes dark for boarding.
-        if (!this.aboard && !this.fade.closing()) this.walk(dt, p);
+        // Held still while the view goes dark for boarding, and while a hatch cycles.
+        if (!this.aboard && !this.fade.closing() && !this.crossing) this.walk(dt, p);
         this.stepGear(dt);
         this.stepMule(dt, typeOf(p).gravity);
+        // A hatch placed or taken (the base changed) has the rooms checked again; at most one check a frame, before the
+        // room air, the leak marker and the HUD read them.
+        if (this.base.revision !== this.roomsBaseRev) {
+          this.roomsBaseRev = this.base.revision;
+          this.roomsDirty = true;
+        }
+        if (this.roomsDirty) this.recheckRooms();
         this.stepBase(dt);
         this.stepBuild(dt);
-        // Aboard, the crew breathes the ship's oxygen; in the base, the base's; once that is empty, the suit tank drains.
-        const cabinAir = this.aboard ? this.shipAir.breathe(dt) : this.air.breathable && this.base.breathe(dt);
-        if (!this.aboard && this.air.breathable) {
-          if (!cabinAir && !this.baseEmptyWarned) this.onMessage('Base oxygen empty: breathing the suit tank', true);
-          this.baseEmptyWarned = !cabinAir;
-        }
+        this.stepBuilder(dt);
+        this.stepCrossing(dt);
+        // Aboard, the crew breathes the ship's oxygen; in a full room, the room's (the store pays while it has any, and
+        // the suit tank never drains there: base part 1b, 4).
+        const cabinAir = this.aboard ? this.shipAir.breathe(dt) : this.air.breathable && this.base.breathe(dt, true);
         if (this.shipAir.warned()) this.onMessage(`Ship's oxygen ${Math.round(C.o2Warn * 100)}%`, true);
         for (const e of this.oxygen.step(dt, cabinAir)) this.oxygenEvent(e);
         this.dirty = true;
@@ -1512,9 +1779,10 @@ export class GameSession {
   }
 
   /**
-   * The base each step (base design, 3 and 4): airlocks and the network run, its oxygen tops up the lander's reserve,
-   * the collision shapes follow doors and modules (the player is moved out of a wall, the mule looks at its ground
-   * again), the air where the chest is, the suit tank refilling in an airlock cycled in, and the view.
+   * The base each step (base design, 3; base part 1b, 4): the rooms fill and the network runs, its oxygen tops up the
+   * lander's reserve, the collision shapes follow the base (the player is moved out of a wall, the mule looks at its
+   * ground again), the room air where the chest is, the suit tank refilling near a full room's hatch, the old-save
+   * refund, the view and the leak marker.
    */
   private stepBase(dt: number): void {
     const b = this.base;
@@ -1532,9 +1800,19 @@ export class GameSession {
       this.muleDrawn.x = NaN;
     }
     this.setChest();
-    this.air = this.aboard ? NO_AIR : b.air(this.chest);
+    this.air = this.aboard ? NO_ROOM_AIR : b.roomAir(this.chest);
     if (this.air.refill) b.refill(this.oxygen);
-    this.baseView?.update(b, dt, this.air.module);
+    // What base part 1 owes goes into the hold as it fits (ruling 25): tried again only when the hold's room changed.
+    if (!b.owed.empty()) {
+      const free = this.lander.hold.free();
+      if (free !== this.owedFree) {
+        b.payOwed(this.lander.hold);
+        this.owedFree = this.lander.hold.free();
+        this.dirty = true;
+      }
+    }
+    this.baseView?.update(b, dt, null);
+    this.showLeak();
   }
 
   /** The habitats' wall screens, on foot, at most screenHz times a second. */
@@ -1595,9 +1873,9 @@ export class GameSession {
       this.load = loadEffect(kg, type.gravity, this.kit.stats().loadN);
     }
     const wasGround = pl.onGround, y0 = pl.y;
-    // Inside the base the jetpack gives no lift (its fuel is kept).
+    // In a full room the jetpack gives no lift (its fuel is kept).
     let load = this.load;
-    if (this.air.module) {
+    if (this.air.breathable) {
       Object.assign(this.noJet, this.load);
       this.noJet.canJet = false;
       load = this.noJet;
@@ -1682,7 +1960,7 @@ export class GameSession {
       const speed = pl.onGround ? Math.hypot(pl.vx, pl.vz) : 0;
       fp.update(this.fpGait.step(dt, speed), speed / O.walk);
     }
-    this.lamp?.place(eye, this.dir, !this.aboard && !this.over && !this.air.module);
+    this.lamp?.place(eye, this.dir, !this.aboard && !this.over);
     this.placeMuzzle(shoulder);
   }
 
@@ -1814,7 +2092,7 @@ export class GameSession {
       lander: this.bearingTo(l.x, l.z, l.y),
       bodies: this.bodyBearings(),
       surfaceSeconds: this.clock,
-      base: this.base.modules.length
+      base: this.base.modules.length || this.base.hatches.length
         ? { waterKg: this.base.water, waterMaxKg: T.base.waterMaxKg, oxygenKg: this.base.oxygen, oxygenMaxKg: T.base.oxygenMaxKg }
         : undefined,
     };
@@ -1841,7 +2119,9 @@ export class GameSession {
       swapping: this.swapLeft > 0 ? 1 - this.swapLeft / G.swapSeconds : 0,
       hands: handsView(this.kit, this.chargeOf),
       pack: this.lines(bag, ids),
-      selected: this.selected ? { name: material(this.selected).name, count: bag.count(this.selected) + (near?.count(this.selected) ?? 0) } : null,
+      selected: this.selected
+        ? { name: material(this.selected).name, count: bag.count(this.selected) + (near?.count(this.selected) ?? 0), material: this.selected, leaks: !seals(this.selected) }
+        : null,
       tier: this.tier,
       chargeSize: this.chargeSize,
       crewLeft: this.crew.left,
@@ -1860,9 +2140,12 @@ export class GameSession {
         : null,
       drop: d && dropItem ? `${itemName(dropItem, ids)} · ${formatMass(itemKg(dropItem, d.tonnes))}` : null,
       visor: this.visor,
-      baseAir: this.air.breathable && this.base.oxygen > 0,
-      inBase: !!this.air.module,
-      airlock: !this.aboard && !!this.base.lockNear(this.chest),
+      // Every full room is breathable, whatever the store holds (ruling P4).
+      baseAir: this.air.breathable,
+      inRoom: !!this.air.room,
+      hatch: !this.aboard && !!this.base.hatchNear(this.chest),
+      builder: !this.aboard && !!this.base.builder && this.nearBuilder(this.base.builder),
+      room: this.roomLine(),
       build: this.build?.open ? this.buildHud(this.build) : null,
     };
   }
