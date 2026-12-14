@@ -236,7 +236,7 @@ export interface Snap { x: number; y: number; z: number; yaw: number; port: stri
 
 /**
  * The free port a pressurised ghost joins (base design, 1 and 5): for each free port and each of the ghost's ports,
- * the place that puts the two together facing each other; the one whose middle is nearest the aim, within `snap`.
+ * the place that puts the two together facing each other; the free port nearest the aim, within `snap` of the aim.
  */
 export function snapTo(base: Base, kind: ModuleKind, x: number, z: number): Snap | null {
   const d = MODULES[kind];
@@ -246,7 +246,7 @@ export function snapTo(base: Base, kind: ModuleKind, x: number, z: number): Snap
     for (const q of d.ports) {
       const yaw = wrap(heading(-p.nx, -p.nz) - heading(q.nx, q.nz));
       const [ox, oz] = turn(q.x, q.z, yaw);
-      const cx = p.x - ox, cz = p.z - oz, dist = Math.hypot(cx - x, cz - z);
+      const cx = p.x - ox, cz = p.z - oz, dist = Math.hypot(p.x - x, p.z - z);
       if (dist < bestD) {
         bestD = dist;
         best = { x: cx, y: p.y, z: cz, yaw, port: p.key };
@@ -363,7 +363,7 @@ function hullBlocked(kind: ModuleKind, x: number, y: number, z: number, yaw: num
 /**
  * Works out a ghost (base design, 1 and 5): snapped to a port near the aim, or where aimed and turned by `yaw`; legs
  * from the ground under its four legs and middle. Reasons, the first found: too far from the lander; blocked by a
- * module, the lander, the player or the mule; ground missing (too steep) or in rock at the probe's top (blocked);
+ * module, the lander, the player or the mule; ground missing, or in rock at the probe's top (too steep unless snapped, then blocked);
  * ground too high under a snapped floor (blocked) or too low (too steep); ground in its room (blocked); the hold.
  */
 export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: PlaceEnv): Placement {
@@ -384,6 +384,8 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
   const top = out.y + B.legMax + 1;
   const points: [number, number][] = [...legPoints(kind, out.x, out.z, out.yaw), [out.x, out.z]];
   const ground = points.map(([x, z]) => groundBelow(env.world, x, z, top, B.groundDepth));
+  // Unsnapped, ground that starts in rock at a leg or has none under it is a hillside.
+  if (!snap && ground.some((g) => Number.isNaN(g) || g === -Infinity)) return fail('Too steep');
   if (ground.some(Number.isNaN)) return fail('Blocked');
   if (ground.some((g) => g === -Infinity)) return fail('Too steep');
   if (!snap) out.y = Math.max(...ground) + B.legMin;

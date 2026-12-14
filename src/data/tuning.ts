@@ -299,7 +299,7 @@ export const TUNING = {
     range: 150,              // m from the lander a module may stand (and is on the network)
     reach: 12,               // m, the ghost stands where you aim, up to this far
     turnStep: 15,            // degrees the wheel turns the ghost
-    snap: 2,                 // m, a ghost whose joined place is this close to the aim snaps to the free port
+    snap: 2,                 // m, a ghost snaps to a free port whose joining point is this close to the aim
     joinGap: 0.05,           // m, two ports this close, facing each other, are joined
     legMin: 0.2,             // m, shortest leg
     legMax: 1.6,             // m, longest leg

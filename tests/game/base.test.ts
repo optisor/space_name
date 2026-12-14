@@ -49,20 +49,23 @@ describe('joining', () => {
   it('snaps a corridor to a free habitat port', () => {
     const base = new Base();
     const h = base.add(mod('habitat', 20, 0));
-    const s = snapTo(base, 'corridor', 20.5, 6.5)!;
+    const s = snapTo(base, 'corridor', 20.5, 4.5)!;
     expect(s.x).toBeCloseTo(20, 9);
     expect(s.z).toBeCloseTo(5.5, 9);
     expect(s.y).toBe(0.2);
     expect(Math.cos(s.yaw)).toBeCloseTo(1, 9);
     expect(s.port).toBe(`${h.id}:1`);
     expect(snapTo(base, 'corridor', 20, 9)).toBeNull();
+    expect(snapTo(base, 'corridor', 20, 0.4)).toBeNull(); // 3.1 m from the nearest port
+    expect(snapTo(base, 'habitat', 20, 3.5)?.z).toBeCloseTo(7, 9);
+    expect(snapTo(base, 'corridor', 20, 3.5)?.port).toBe(`${h.id}:1`);
     expect(snapTo(base, 'solar', 20, 5.5)).toBeNull();
   });
 
   it('turns a snapped module to face the port', () => {
     const base = new Base();
     base.add(mod('habitat', 0, 0, Math.PI / 2)); // its +z port faces +x
-    const s = snapTo(base, 'airlock', 4.8, 0)!;
+    const s = snapTo(base, 'airlock', 3.5, 0)!;
     expect(s.x).toBeCloseTo(4.8, 9);
     expect(s.z).toBeCloseTo(0, 9);
   });
@@ -173,8 +176,13 @@ describe('placing', () => {
   });
 
   it('refuses ground that pokes into the module', () => {
-    const pillar: Solidity = (x, y, z) => (Math.abs(x - 20) < 0.5 && Math.abs(z) < 0.5 && y < 3 ? 1 : -y);
-    expect(plan(new Base(), 'habitat', { x: 21, y: 0, z: 0 }, 0, env({ world: pillar })).why).toBe('Blocked');
+    const spike: Solidity = (x, y, z) => (Math.abs(x - 21) < 0.3 && Math.abs(z - 1) < 0.3 && y < 3 ? 1 : -y);
+    expect(plan(new Base(), 'habitat', { x: 20, y: 0, z: 0 }, 0, env({ world: spike })).why).toBe('Blocked');
+  });
+
+  it('calls a hillside too steep even where the uphill ground starts in rock', () => {
+    const hill: Solidity = (x, y) => x - y;
+    expect(plan(new Base(), 'habitat', { x: 20, y: 20, z: 0 }, 0, env({ world: hill })).why).toBe('Too steep');
   });
 
   it('says what the hold lacks', () => {
