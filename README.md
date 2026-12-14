@@ -176,6 +176,14 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
   picture onto the body to wear it and back to storage to take it off; hovering shows what would change. Outside,
   the suit, helmet, breathing pack, jetpack and boots are locked: change them aboard. The suit you wear is the look
   of your astronaut in the shoulder view; in first person you see your suited arms holding what is in your hands.
+- **The hold and your own inventory.** Aboard, Tab has a Hold tab beside the Locker, Backpack and Mule (when it
+  stands within 10 m of the lander): every block and ore lump the lander holds, as pictures with a count and a mass,
+  and a fill bar out of 40 t. Drag a stack onto another tab to move it; a stack of more than one asks how many with
+  pictures (1, half, or all that fit), and a drop that cannot fit says why (a 1 m block is far too heavy for the
+  backpack, so blocks travel by mule). Drag anything onto "Set down" to leave it on the ground: aboard by the lander's
+  door, outside at your feet, which is how you shed load when you are too heavy to jump. Blocks and ore lie as drops,
+  tools, packs and charges as items on the ground; nothing is destroyed, everything stays and is saved, and F picks it
+  up again. The design is in [docs/design/hold.md](docs/design/hold.md).
 - **Gear and batteries.** The laser runs on battery packs: 5 minutes of firing at tier 1, less at higher tiers. R
   swaps in a spare; packs recharge aboard from the ship's power reserve, which its solar panels refill. Boarding puts
   tools and packs from your backpack and the mule into the locker, and blocks and ore into the hold.

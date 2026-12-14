@@ -31,7 +31,8 @@ on [gear.md](gear.md) (the hold, unloading on boarding, keep marks) and on block
 - **Blocks and ore** use the existing drops: block drops carry a material, ore drops a commodity slot and tonnes. They
   are placed at the set-down point, spread on a small grid (0.6 m apart) so a stack lies as a visible pile. They are
   drawn and saved as drops already are.
-  - An ore stack set down is one drop per lump, keeping each lump's mass.
+  - An ore stack set down is one drop per lump, each at the stack's average mass: a stack keeps only its total, so the
+    lumps' own masses were already averaged when they stacked.
   - A block stack is one drop per block.
 - **Items** (lasers, packs, charges) are a new game-side list of item drops. Each holds one `Item`, so a charge stack
   is one drop with its count. Each is drawn with the existing item model (`itemModels.ts`) lying on the ground, under
