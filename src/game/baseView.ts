@@ -206,7 +206,7 @@ export class BaseView {
     this.freeScreen(this.standInScreen);
   }
 
-  /** Takes a model out and frees its geometry; the shared materials stay.*/
+  /** Takes a model out and frees its geometry; the shared materials stay. */
   private drop(s: Shown): void {
     this.detach(s.model.root);
     disposeGeometry(s.model.root);

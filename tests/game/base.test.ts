@@ -66,6 +66,7 @@ describe('ground and aim', () => {
     expect(hit.y).toBeCloseTo(0, 2);
     expect(hit.z).toBeCloseTo(-1.65, 2);
     expect(aimGround(FLAT, { x: 0, y: 1.65, z: 0 }, { x: 0, y: 1, z: 0 }, 12)).toBeNull();
+    expect(aimGround(FLAT, { x: 0, y: -1, z: 0 }, { x: 0, y: 1, z: 0 }, 12)).toBeNull();
   });
 
   it('picks the machine a ray meets first', () => {
@@ -111,6 +112,9 @@ describe('placing a machine', () => {
   it('refuses ground that pokes into the machine, and says what the kit lacks', () => {
     const spike: Solidity = (x, y, z) => (Math.abs(x - 20.3) < 0.3 && Math.abs(z - 0.3) < 0.3 && y < 3 ? 1 : -y);
     expect(plan(new Base(), 'generator', { x: 20, y: 0, z: 0 }, 0, env({ world: spike })).why).toBe('Blocked');
+    // A smooth bump 0.3 m over the floor (at 0.2), clear of the legs and the middle, between the 1 m probes.
+    const bump: Solidity = (x, y, z) => 0.5 * Math.max(0, 1 - (Math.hypot(x - 20.5, z - 0.25) / 0.4) ** 2) - y;
+    expect(plan(new Base(), 'generator', { x: 20, y: 0, z: 0 }, 0, env({ world: bump })).why).toBe('Blocked');
     expect(plan(new Base(), 'generator', { x: 20, y: 0, z: 0 }, 0, env({ short: () => 'None left in the kit' })).why).toBe('None left in the kit');
   });
 });
