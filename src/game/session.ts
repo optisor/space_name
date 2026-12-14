@@ -231,6 +231,8 @@ export class GameSession {
   private loadKg = -1;
   private loadG = -1;
   private load: Readonly<LoadEffect> = NO_LOAD;
+  /** Space was held last frame (a fresh press over the suit's limit says why there is no jump). */
+  private jumpWas = false;
   /** The ground under the mule is loaded, so it may be stepped. */
   private muleReady = false;
   private muleWasStuck = false;
@@ -1901,7 +1903,12 @@ export class GameSession {
       this.noJet.canJet = false;
       load = this.noJet;
     }
-    pl.step(dt, moveInput(this.input?.frameHeld() ?? NO_KEYS, this.yaw, this.move), env, this.solid, load, this.walkKit);
+    const held = this.input?.frameHeld() ?? NO_KEYS, jump = held.has('jump');
+    if (jump && !this.jumpWas && pl.onGround && load.over) {
+      this.onMessage(`Too heavy to jump: ${Math.round(kg)} of ${Math.round(this.suitLimit())} kg. Put something down, or change to a stronger suit aboard the lander`, true);
+    }
+    this.jumpWas = jump;
+    pl.step(dt, moveInput(held, this.yaw, this.move), env, this.solid, load, this.walkKit);
     // A step-up on the ground lifts the feet at once; the drawn eye eases after them. Slopes are followed as they are.
     const rise = pl.y - y0;
     if (wasGround && pl.onGround && rise > O.stepEaseMin) this.stepLag = Math.max(-this.walkKit.stepUp, this.stepLag - rise);
