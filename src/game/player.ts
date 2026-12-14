@@ -118,7 +118,8 @@ export class Player {
     const k = Math.min(1, O.accel * (this.onGround ? 1 : O.airControl) * dt);
     this.vx += (wx - this.vx) * k;
     this.vz += (wz - this.vz) * k;
-    if (!env.roofed) {
+    // Wind pushes under open sky while walking or in the air; standing still, the feet hold.
+    if (!env.roofed && (!this.onGround || len > 1e-9)) {
       this.vx += env.wind.x * O.windShare * dt;
       this.vz += env.wind.z * O.windShare * dt;
     }

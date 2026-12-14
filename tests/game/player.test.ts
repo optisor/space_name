@@ -205,14 +205,31 @@ describe('player', () => {
     expect(p.overlaps({ x: 10, y: 4, z: 10 })).toBe(false);
   });
 
-  it('is pushed by wind only under open sky', () => {
-    const a = new Player(0, 0, 0), b = new Player(0, 0, 0);
-    for (let t = 0; t < 3; t += 1 / 60) {
-      a.step(1 / 60, idle, { gravity: 3.8, wind: { x: 2.6, z: 0 }, roofed: false }, floor);
-      b.step(1 / 60, idle, { gravity: 3.8, wind: { x: 2.6, z: 0 }, roofed: true }, floor);
+  it('is pushed by wind only under open sky, and only while walking or in the air', () => {
+    const wind = (roofed: boolean) => ({ gravity: 3.8, wind: { x: 2.6, z: 0 }, roofed });
+    const north: MoveInput = { ...idle, forward: 1 };
+    const walk = new Player(0, 0, 0), roof = new Player(0, 0, 0), stand = new Player(0, 0, 0);
+    // Land first: a new player starts in the air for a frame.
+    for (const p of [walk, roof, stand]) {
+      p.step(1 / 60, idle, env(3.8), floor);
+      p.x = p.z = p.vx = p.vz = 0;
     }
-    expect(a.x).toBeGreaterThan(0.05);
-    expect(b.x).toBeCloseTo(0, 5);
+    for (let t = 0; t < 3; t += 1 / 60) {
+      walk.step(1 / 60, north, wind(false), floor);
+      roof.step(1 / 60, north, wind(true), floor);
+      stand.step(1 / 60, idle, wind(false), floor);
+    }
+    // Walking north under open sky drifts east; under a roof it does not.
+    expect(walk.x).toBeGreaterThan(0.05);
+    expect(roof.x).toBeCloseTo(0, 5);
+    // Standing on the ground with no keys held, the feet hold against the wind.
+    expect(stand.x).toBeCloseTo(0, 5);
+    expect(stand.z).toBeCloseTo(0, 5);
+  });
+  it('is pushed by wind in the air', () => {
+    const p = new Player(0, 5, 0);
+    for (let t = 0; t < 0.5; t += 1 / 60) p.step(1 / 60, idle, { gravity: 3.8, wind: { x: 2.6, z: 0 }, roofed: false }, floor);
+    expect(p.x).toBeGreaterThan(0.01);
   });
   it('stands still without bobbing, on flat ground, slopes and bumps, on every world', () => {
     const slope: Solid = (x, y) => (y < -Math.tan((30 * Math.PI) / 180) * x ? 1 : -1);
