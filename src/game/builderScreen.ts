@@ -1,0 +1,183 @@
+import { RECIPES, RECIPE_IDS, type RecipeId } from '../data/recipes';
+import { material } from '../geology/materials';
+import { BuilderUnit, canMake, held } from './builderUnit';
+import type { Cargo } from './cargo';
+import { el, hex, setTitle } from './dom';
+import type { BlockIcons } from './itemIcons';
+import type { ScreenLine } from './screens';
+
+export interface BuilderCard {
+  recipe: RecipeId;
+  output: number;
+  count: number;
+  seconds: number;
+  /** Each block material it takes, and how many the sources hold. */
+  inputs: { material: number; have: number }[];
+  canMake: number;
+}
+
+export interface BuilderScreenState {
+  cards: BuilderCard[];
+  job: { recipe: RecipeId; share: number } | null;
+  queue: RecipeId[];
+  tray: Record<RecipeId, number>;
+  /** Jobs are queued but none could start: inputs ran out. */
+  waiting: boolean;
+  /** The base network, as the hatch screens show it. */
+  network: ScreenLine[];
+}
+
+/** What the builder screen shows now (base part 1b, 3). */
+export function builderScreenState(u: BuilderUnit, sources: readonly Cargo[], network: ScreenLine[]): BuilderScreenState {
+  return {
+    cards: RECIPE_IDS.map((r) => {
+      const rc = RECIPES[r];
+      return {
+        recipe: r, output: rc.output, count: rc.count, seconds: rc.seconds,
+        inputs: rc.takes.map((m) => ({ material: m, have: held(m, sources) })), canMake: canMake(r, sources),
+      };
+    }),
+    job: u.job ? { recipe: u.job.recipe, share: 1 - u.job.left / RECIPES[u.job.recipe].seconds } : null,
+    queue: [...u.queue],
+    tray: { ...u.tray },
+    waiting: !u.job && u.queue.length > 0,
+    network,
+  };
+}
+
+/** "25% · 2 waiting" (the job's block is shown as a picture beside it), "Waiting for blocks · 2 queued", "Idle". */
+export function statusText(s: BuilderScreenState): string {
+  if (s.job) return `${Math.round(s.job.share * 100)}%${s.queue.length ? ` · ${s.queue.length} waiting` : ''}`;
+  if (s.waiting) return `Waiting for blocks · ${s.queue.length} queued`;
+  return 'Idle';
+}
+
+/** What the screen asks the session to do. */
+export interface BuilderSource {
+  view(): BuilderScreenState | null;
+  make(r: RecipeId, n: number | 'all'): void;
+  takeAll(): void;
+  clear(): void;
+}
+
+/**
+ * The builder unit's screen (base part 1b, 3): the three recipe cards as block pictures, the queue and the tray as
+ * pictures, the buttons, the status line and the base network. Opening frees the mouse; Esc or clicking the view closes.
+ * Rebuilt only when what it shows changed.
+ */
+export class BuilderScreen {
+  onClose: () => void = () => {};
+  private readonly root: HTMLElement;
+  private readonly body: HTMLElement;
+  private key = '';
+  private readonly unbind: () => void;
+
+  constructor(parent: HTMLElement, private readonly icons: BlockIcons, private readonly source: BuilderSource) {
+    const r = (this.root = el('div', 'builder-screen', parent));
+    r.hidden = true;
+    el('div', 'bs-title', r, 'BUILDER UNIT');
+    this.body = el('div', 'bs-body', r);
+    el('p', 'bs-hint', r, 'E or Esc closes.');
+    const key = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && this.isOpen()) this.close();
+    };
+    const lock = () => {
+      if (document.pointerLockElement && this.isOpen()) this.close();
+    };
+    window.addEventListener('keydown', key);
+    document.addEventListener('pointerlockchange', lock);
+    this.unbind = () => {
+      window.removeEventListener('keydown', key);
+      document.removeEventListener('pointerlockchange', lock);
+    };
+  }
+
+  isOpen(): boolean {
+    return !this.root.hidden;
+  }
+
+  open(): void {
+    this.root.hidden = false;
+    this.key = '';
+    this.refresh();
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  close(): void {
+    if (this.root.hidden) return;
+    this.root.hidden = true;
+    this.onClose();
+  }
+
+  /** Redraws when anything shown changed; the session calls it at the HUD's rate while open. */
+  refresh(): void {
+    if (!this.isOpen()) return;
+    const s = this.source.view();
+    if (!s) {
+      this.close();
+      return;
+    }
+    const k = JSON.stringify(s);
+    if (k === this.key) return;
+    this.key = k;
+    this.draw(s);
+  }
+
+  dispose(): void {
+    this.unbind();
+    this.root.remove();
+  }
+
+  /** A block's picture, or its colour where no picture could be drawn; its name in the tooltip. */
+  private pic(parent: HTMLElement, m: number, cls: string, count?: number): HTMLElement {
+    const box = el('span', `bs-pic ${cls}`, parent);
+    setTitle(box, material(m).name);
+    const src = this.icons[m];
+    if (src) {
+      const img = el('img', '', box);
+      img.alt = '';
+      img.src = src;
+    } else box.style.background = hex(material(m).color);
+    if (count !== undefined) el('span', 'bs-count', box, String(count));
+    return box;
+  }
+
+  private button(parent: HTMLElement, text: string, on: () => void, disabled = false): void {
+    const b = el('button', 'bs-btn', parent, text);
+    b.type = 'button';
+    b.disabled = disabled;
+    b.onclick = on;
+  }
+
+  private draw(s: BuilderScreenState): void {
+    const b = this.body;
+    b.textContent = '';
+    const cards = el('div', 'bs-cards', b);
+    for (const c of s.cards) {
+      const card = el('div', 'bs-card', cards);
+      this.pic(card, c.output, 'bs-out');
+      el('div', 'bs-time', card, `${c.seconds} s · ${c.count} →1`);
+      const ins = el('div', 'bs-ins', card);
+      for (const i of c.inputs) this.pic(ins, i.material, i.have > 0 ? 'bs-in' : 'bs-in bs-none', i.have);
+      const row = el('div', 'bs-row', card);
+      this.button(row, 'Make 1', () => this.source.make(c.recipe, 1));
+      this.button(row, 'Make 10', () => this.source.make(c.recipe, 10));
+      this.button(row, `Make all (${c.canMake})`, () => this.source.make(c.recipe, 'all'), c.canMake === 0);
+    }
+    const side = el('div', 'bs-side', b);
+    const status = el('div', 'bs-status', side);
+    if (s.job) this.pic(status, RECIPES[s.job.recipe].output, 'bs-making');
+    el('span', '', status, statusText(s));
+    const queue = el('div', 'bs-queue', side);
+    if (s.job) this.pic(queue, RECIPES[s.job.recipe].output, 'bs-job');
+    for (const r of s.queue.slice(0, 20)) this.pic(queue, RECIPES[r].output, 'bs-q');
+    if (s.queue.length > 20) el('span', 'bs-more', queue, `+${s.queue.length - 20}`);
+    this.button(side, 'Clear queue', () => this.source.clear(), s.queue.length === 0);
+    el('div', 'bs-label', side, 'Tray');
+    const tray = el('div', 'bs-tray', side);
+    for (const r of RECIPE_IDS) if (s.tray[r] > 0) this.pic(tray, RECIPES[r].output, 'bs-in', s.tray[r]);
+    this.button(side, 'Take all', () => this.source.takeAll(), RECIPE_IDS.every((r) => s.tray[r] === 0));
+    const net = el('div', 'bs-net', side);
+    for (const l of s.network) el('div', l.warn ? 'bs-line warn' : 'bs-line', net, l.text);
+  }
+}
