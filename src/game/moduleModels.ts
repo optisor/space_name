@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MODULES, type ModuleKind } from '../data/modules';
+import { MODULES, type BuildKind, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import { CORNERS } from './base';
 import { part, type ModelMaterials } from './itemModels';
@@ -29,6 +29,37 @@ export const MODULE_VIEW: Readonly<Record<ModuleKind, readonly [number, number, 
   habitat: [1, 0.8, 1.3], airlock: [1.2, 0.7, 1], corridor: [1.3, 0.7, 0.8], solar: [0.9, 0.7, -1.2],
   extractor: [1, 0.8, 1.2], generator: [1, 0.8, 1.2],
 };
+
+/** The direction each build kind is pictured from on the build strip. */
+export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, number]>> = {
+  solar: [0.9, 0.7, -1.2], extractor: [1, 0.8, 1.2], generator: [1, 0.8, 1.2], hatch: [1.2, 0.6, 1.6],
+};
+
+/** An airlock hatch's model: the frame, the door and a status screen on each face (front first). */
+export interface HatchModel { root: THREE.Group; screens: [THREE.Mesh, THREE.Mesh] }
+
+/**
+ * An airlock hatch (base part 1b, 4): a frame filling its two cells, a recessed door in the airlock colour with a lit
+ * mark over it, and a small status screen on each face, drawn with `screen` when given. The origin is the middle of
+ * its floor; its front faces +z.
+ */
+export function buildHatch(mats: ModelMaterials, screen?: THREE.Material): HatchModel {
+  const root = new THREE.Group(), [w, h, d] = B.hatch.size, [sw, sh] = B.hatch.screenSize, t = 0.1, door = d - 0.3;
+  const frame = mats.get(C.trim, { metal: 0.4, rough: 0.5 });
+  for (const sx of [-1, 1]) part(new THREE.BoxGeometry(t, h, d), frame, root, sx * (w / 2 - t / 2), h / 2, 0);
+  for (const y of [t / 2, h - t / 2]) part(new THREE.BoxGeometry(w - 2 * t, t, d), frame, root, 0, y, 0);
+  part(new THREE.BoxGeometry(w - 2 * t, h - 2 * t, door), mats.get(C.warn), root, 0, h / 2, 0);
+  const glow = mats.get(C.glow, { glow: true }), dark = mats.get(C.dark);
+  const screens: THREE.Mesh[] = [];
+  for (const side of [1, -1]) {
+    const z = side * (door / 2 + 0.005);
+    part(new THREE.BoxGeometry(0.3, 0.05, 0.01), glow, root, 0, h - t - 0.08, z);
+    const s = part(new THREE.PlaneGeometry(sw, sh), screen ?? dark, root, 0, 1.3, z);
+    s.rotation.y = side > 0 ? 0 : Math.PI;
+    screens.push(s);
+  }
+  return { root, screens: [screens[0], screens[1]] };
+}
 
 /**
  * Turns a geometry's faces inside out (each triangle's winding flipped), so a shell is drawn from within. The shared
@@ -293,7 +324,7 @@ export function ghostMaterial(): THREE.MeshBasicMaterial {
 }
 
 /** Draws every mesh of a model in the ghost's material, casting and taking no shadow. */
-export function paintGhost(m: ModuleModel, mat: THREE.Material): void {
+export function paintGhost(m: { root: THREE.Object3D }, mat: THREE.Material): void {
   m.root.traverse((c) => {
     if (!(c instanceof THREE.Mesh)) return;
     c.material = mat;

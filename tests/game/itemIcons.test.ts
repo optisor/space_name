@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ITEM_IDS } from '../../src/data/items';
-import { MODULE_KINDS } from '../../src/data/modules';
-import { ICON_VIEW, NO_MODULE_ICONS, fitDistance, iconView } from '../../src/game/itemIcons';
+import { BUILD_KINDS, MODULE_KINDS } from '../../src/data/modules';
+import { ICON_VIEW, NO_BLOCK_ICONS, NO_BUILD_ICONS, NO_MODULE_ICONS, blockMaterials, fitDistance, iconView } from '../../src/game/itemIcons';
+import { AIR, BRICK, REGOLITH, WATER } from '../../src/geology/materials';
 
 describe('item pictures', () => {
   it('has a view direction for every item', () => {
@@ -21,5 +22,15 @@ describe('item pictures', () => {
   it('has a blank module picture for every module when there is no WebGL', () => {
     expect(Object.keys(NO_MODULE_ICONS).sort()).toEqual([...MODULE_KINDS].sort());
     for (const k of MODULE_KINDS) expect(NO_MODULE_ICONS[k]).toBe('');
+  });
+
+  it('has a blank picture for every build kind, and lists every solid material for block pictures', () => {
+    for (const k of BUILD_KINDS) expect(NO_BUILD_ICONS[k]).toBe('');
+    const mats = blockMaterials();
+    expect(mats).toContain(BRICK);
+    expect(mats).toContain(REGOLITH);
+    expect(mats).not.toContain(AIR);
+    expect(mats).not.toContain(WATER);
+    expect(NO_BLOCK_ICONS[BRICK]).toBeUndefined();
   });
 });

@@ -4,8 +4,9 @@ import { TUNING as T } from '../data/tuning';
 import { SLOT_IDS, type Look, type SlotId } from './equipment';
 import { buildFigure, type Figure } from './figure';
 import { ModelMaterials, buildItem, disposeGeometry } from './itemModels';
-import { MODULE_KINDS, type ModuleKind } from '../data/modules';
-import { MODULE_VIEW, buildModule, setLegs } from './moduleModels';
+import { BUILD_KINDS, MODULE_KINDS, type BuildKind, type ModuleKind } from '../data/modules';
+import { GLASS, MATERIALS } from '../geology/materials';
+import { BUILD_VIEW, MODULE_VIEW, buildHatch, buildModule, setLegs } from './moduleModels';
 
 /**
  * Item pictures (equipment design, 1 and 9): every item rendered once at start from its own model, on an offscreen
@@ -167,6 +168,50 @@ export function makeModuleIcons(stage: Stage): ModuleIcons {
     stage.shoot(m.root, MODULE_VIEW[k], px, px, 28, 1.15);
     out[k] = stage.canvas().toDataURL();
     disposeGeometry(m.root);
+  }
+  return out;
+}
+
+/** Every block's picture (base part 1b: the builder's cards, the HUD's chosen block), by material; none without WebGL. */
+export type BlockIcons = Readonly<Record<number, string>>;
+export const NO_BLOCK_ICONS: BlockIcons = {};
+/** The direction a block is pictured from. */
+export const BLOCK_VIEW = [1, 0.9, 1.25] as const;
+
+/** Every solid material: what can be a block. */
+export function blockMaterials(): number[] {
+  return Object.values(MATERIALS).filter((m) => m.solid).map((m) => m.id);
+}
+
+/** Renders a 1 m cube of each solid material in its colour; glass a little glossy. */
+export function makeBlockIcons(stage: Stage): BlockIcons {
+  const px = T.equip.iconPx, out: Record<number, string> = {}, geo = new THREE.BoxGeometry(1, 1, 1);
+  for (const id of blockMaterials()) {
+    const mesh = new THREE.Mesh(geo, stage.mats.get(MATERIALS[id].color, { rough: id === GLASS ? 0.25 : 0.85 }));
+    stage.shoot(mesh, BLOCK_VIEW, px, px, 28, 1.25);
+    out[id] = stage.canvas().toDataURL();
+  }
+  geo.dispose();
+  return out;
+}
+
+/** The build strip's pictures: the three machines and the hatch (base part 1b, 5); '' without WebGL. */
+export type BuildIcons = Readonly<Record<BuildKind, string>>;
+export const NO_BUILD_ICONS: BuildIcons = Object.fromEntries(BUILD_KINDS.map((k) => [k, ''])) as Record<BuildKind, string>;
+
+export function makeBuildIcons(stage: Stage): BuildIcons {
+  const px = T.equip.iconPx, out = {} as Record<BuildKind, string>;
+  for (const k of BUILD_KINDS) {
+    let root: THREE.Object3D;
+    if (k === 'hatch') root = buildHatch(stage.mats).root;
+    else {
+      const m = buildModule(k, stage.mats);
+      setLegs(m, [0.4, 0.4, 0.4, 0.4]);
+      root = m.root;
+    }
+    stage.shoot(root, BUILD_VIEW[k], px, px, 28, 1.15);
+    out[k] = stage.canvas().toDataURL();
+    disposeGeometry(root);
   }
   return out;
 }

@@ -31,19 +31,20 @@ function stage() {
 describe('the base view', () => {
   it('puts its lamp (dark) and a wall-screen stand-in in the scene from the start', () => {
     const { added, view } = stage();
-    expect(added.map((a) => a.key)).toEqual(['base-lamp', MODULE_KEY]);
+    expect(added.map((a) => a.key)).toEqual(['base-lamp', MODULE_KEY, MODULE_KEY]);
     expect(view.lamp.intensity).toBe(0);
     const standIn = added[1].o;
     expect(standIn.visible).toBe(true);
     view.warmed();
     expect(standIn.visible).toBe(false);
+    expect(view.leak.root.visible).toBe(false);
   });
 
   it('shows each module where it stands, with its doors shut or open', () => {
     const { added, view } = stage();
     const { base, h, c, a } = outpost();
     view.sync(base, false);
-    expect(added.filter((x) => x.key === MODULE_KEY)).toHaveLength(4); // the stand-in and three modules
+    expect(added.filter((x) => x.key === MODULE_KEY)).toHaveLength(5); // the stand-in, the leak marker and three modules
     const hm = view.modelOf(h.id)!;
     expect(hm.root.position.toArray()).toEqual([20, 0.2, 0]);
     expect(hm.legs.map((l) => l.scale.y)).toEqual([0.2, 0.3, 0.4, 0.5]);
@@ -143,6 +144,44 @@ describe('the base view', () => {
       }
     }
     expect(leaks.slice(0, 8)).toEqual([]);
+  });
+
+  it('shows each hatch where it stands and its screen on the faces of closed rooms', () => {
+    const { added, view } = stage();
+    const base = new Base();
+    const h = base.addHatch({ x: 4, y: 2, z: -3, dir: 1, fromKit: true });
+    view.sync(base, false);
+    const m = view.hatchModel(h.id)!;
+    expect(added.some((a) => a.o === m.root && a.key === MODULE_KEY)).toBe(true);
+    expect(m.root.position.toArray()).toEqual([4.5, 2, -2.5]);
+    expect(m.root.rotation.y).toBeCloseTo(Math.PI / 2, 9);
+    view.update(base, 0, null);
+    expect(m.screens.map((s) => s.visible)).toEqual([false, false]);
+    base.rooms = [{ key: `${h.id}:1`, sides: [{ id: h.id, side: 1 }], cells: new Set(), volume: 1, fill: 1 }];
+    base.roomsRevision++;
+    view.update(base, 0, null);
+    expect(m.screens.map((s) => s.visible)).toEqual([false, true]);
+    base.removeHatch(h.id);
+    view.sync(base, false);
+    expect(view.hatchModel(h.id)).toBeUndefined();
+    expect(added.some((a) => a.o === m.root)).toBe(false);
+  });
+
+  it('marks a leak cell with a pulsing outline', () => {
+    const { view } = stage();
+    view.warmed();
+    view.leak.show({ x: 7, y: 1, z: -2 }, 0);
+    expect(view.leak.root.visible).toBe(true);
+    expect(view.leak.root.position.toArray()).toEqual([7, 1, -2]);
+    const box = new THREE.Box3().setFromObject(view.leak.root);
+    expect(box.min.x).toBeCloseTo(7 - T.base.leak.bar / 2, 6);
+    expect(box.max.y).toBeCloseTo(2 + T.base.leak.bar / 2, 6);
+    const lo = (view.leak.root.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial;
+    const a = lo.opacity;
+    view.leak.show({ x: 7, y: 1, z: -2 }, 0.25 / T.base.leak.hz);
+    expect(lo.opacity).not.toBe(a);
+    view.leak.show(null, 0);
+    expect(view.leak.root.visible).toBe(false);
   });
 
   it('takes everything out on dispose', () => {
