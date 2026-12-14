@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { density } from '../../src/data/densities';
+import { Base } from '../../src/game/base';
 import { Cargo } from '../../src/game/cargo';
 import { Crew } from '../../src/game/crew';
 import { ITEM_IDS } from '../../src/data/items';
@@ -252,5 +253,23 @@ describe('player record', () => {
       expect(() => decodePlayer(bytes(v1(inventory([]), null, inventory([]))))).toThrow(BAD);
       expect(() => decodePlayer(bytes(v1(inventory([]), inventory([]), { v: 1 })))).toThrow(BAD);
     });
+  });
+});
+
+describe('the base in the record', () => {
+  it('keeps a base, and a record without one loads with none', () => {
+    const r = record();
+    const base = new Base();
+    base.add({ kind: 'solar', x: 30, y: 0.2, z: 40, yaw: 0.5, legs: [0.2, 0.3, 0.4, 0.5], paid: new Cargo(Infinity) });
+    base.water = 12;
+    r.base = base;
+    const back = decodePlayer(encodePlayer(r));
+    expect(back.base?.toJSON()).toEqual(base.toJSON());
+    expect('base' in decodePlayer(encodePlayer(record()))).toBe(false);
+  });
+
+  it('rejects a broken base as a corrupt record', () => {
+    const j = json(record());
+    expect(() => decodePlayer(bytes({ ...j, base: { v: 1, nextId: 1, water: -1, oxygen: 0, hopper: 0, modules: [] } }))).toThrow(BAD);
   });
 });

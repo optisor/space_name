@@ -1,13 +1,50 @@
-import { MODULES, type ModuleKind } from '../data/modules';
+import { MODULES, isModuleKind, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { BaseShape, hullIn, type ShapeModule } from './baseShape';
-import type { Cargo } from './cargo';
+import { Cargo } from './cargo';
+import type { Oxygen } from './oxygen';
 import type { Solidity } from './player';
+import type { ShipAir } from './shipAir';
 
 const B = T.base;
 /** Leg lengths come from probed ground: this much past a limit still counts as within it. */
 const LEG_TOL = 0.01;
+const EPS = 1e-9;
+/** Game seconds of breath in 1 kg of oxygen: a real day's 0.84 kg at the suit's time rate (about 2,143). */
+export const BREATH_SECONDS_PER_KG = 86400 / B.breathKgPerDay / B.timeScale;
+/** The lander's oxygen reserve when full, breathing-seconds (cockpit design, 4). */
+const SHIP_FULL = T.cockpit.o2Refills * T.onFoot.o2Seconds;
+
+/** The sun's height factor (base design, 3): the sine of its elevation from a world look's sunDir, never below 0. */
+export function sunHeight(dir: readonly [number, number, number]): number {
+  const l = Math.hypot(dir[0], dir[1], dir[2]);
+  return l > 0 ? Math.max(0, dir[1] / l) : 0;
+}
+
+/** A machine on the wall screen: "Oxygen generator 1", "Splitting water · 3.0 kW". */
+export interface Machine { name: string; text: string }
+/** What the last network step made and used. */
+export interface Network { solarKW: number; usedKW: number; machines: Machine[] }
+
+/** The base's air where the chest is (base design, 4). */
+export interface AirHere {
+  /** The pressurised module whose room holds it, or null. */
+  module: Module | null;
+  /** You breathe the base's oxygen: in a group with an airlock, or in an airlock cycled in. */
+  breathable: boolean;
+  /** In an airlock cycled in: the suit tank refills. */
+  refill: boolean;
+}
+export const NO_AIR: Readonly<AirHere> = { module: null, breathable: false, refill: false };
+
+export interface ModuleJSON {
+  id: number; kind: ModuleKind; x: number; y: number; z: number; yaw: number; legs: number[];
+  paid: ReturnType<Cargo['toJSON']>;
+  /** Airlocks only: one cycling is saved as where it was going. */
+  lock?: 'in' | 'out';
+}
+export interface BaseJSON { v: 1; nextId: number; water: number; oxygen: number; hopper: number; modules: ModuleJSON[] }
 
 /** A module-frame offset turned by yaw into the world, as Three turns an object about y. */
 export function turn(x: number, z: number, yaw: number): [number, number] {
@@ -75,6 +112,14 @@ export class Base {
   readonly modules: Module[] = [];
   /** Bumped whenever a module is built or taken down, or a door opens or shuts. */
   revision = 0;
+  /** The base's stores, kg (base design, 3). */
+  water = 0;
+  oxygen = 0;
+  /** Water kg left in the item the extractor is melting. */
+  hopper = 0;
+  /** What the last network step made and used, and each machine's state. */
+  network: Network = { solarKW: 0, usedKW: 0, machines: [] };
+  private since = 0;
   private nextId = 1;
   private readonly locks = new Map<number, { state: LockState; t: number }>();
   private cache = -1;
@@ -110,6 +155,148 @@ export class Base {
     return this.locks.get(id)?.state ?? null;
   }
 
+  /** E at an airlock: starts it cycling the other way (both doors shut meanwhile); false while it cycles, or for no airlock. */
+  cycle(id: number): boolean {
+    const l = this.locks.get(id);
+    if (!l || l.state === 'toIn' || l.state === 'toOut') return false;
+    l.state = l.state === 'out' ? 'toIn' : 'toOut';
+    l.t = B.cycle;
+    this.revision++;
+    return true;
+  }
+
+  /**
+   * Advances the airlocks by dt, and runs the network once for every whole `tick` passed (base design, 3). `sun` is the
+   * sun's height factor; `feed` hands the extractor the water in the hold's next ice-bearing item (0 for none).
+   */
+  step(dt: number, sun: number, feed: () => number): void {
+    for (const l of this.locks.values()) {
+      if (l.state !== 'toIn' && l.state !== 'toOut') continue;
+      l.t -= dt;
+      if (l.t > 0) continue;
+      l.state = l.state === 'toIn' ? 'in' : 'out';
+      l.t = 0;
+      this.revision++;
+    }
+    this.since += dt;
+    while (this.since >= B.tick) {
+      this.since -= B.tick;
+      this.tick(B.tick, sun, feed);
+    }
+  }
+
+  /** Draws dt seconds of breath from the oxygen store; false when it could not cover them (it is then empty). */
+  breathe(dt: number): boolean {
+    const kg = dt / BREATH_SECONDS_PER_KG;
+    if (this.oxygen >= kg && this.oxygen > 0) {
+      this.oxygen -= kg;
+      return true;
+    }
+    this.oxygen = 0;
+    return false;
+  }
+
+  /** Fills the suit tank from the oxygen store (in an airlock); returns the breathing-seconds moved. */
+  refill(tank: Oxygen): number {
+    const moved = tank.fill(Math.min(this.oxygen * BREATH_SECONDS_PER_KG, tank.capacity - tank.left));
+    this.oxygen = Math.max(0, this.oxygen - moved / BREATH_SECONDS_PER_KG);
+    return moved;
+  }
+
+  /** Tops up the lander's oxygen reserve from the store (cockpit design, 4); returns the breathing-seconds moved. */
+  topUp(ship: ShipAir): number {
+    const s = Math.min(Math.max(0, SHIP_FULL - ship.seconds), this.oxygen * BREATH_SECONDS_PER_KG);
+    if (s <= 0) return 0;
+    ship.seconds = Math.min(SHIP_FULL, ship.seconds + s);
+    this.oxygen = Math.max(0, this.oxygen - s / BREATH_SECONDS_PER_KG);
+    return s;
+  }
+
+  /** The base's air at the chest. */
+  air(chest: Vec3): AirHere {
+    const m = this.roomAt(chest);
+    if (!m) return NO_AIR;
+    if (m.kind === 'airlock') {
+      const inside = this.lock(m.id) === 'in';
+      return { module: m, breathable: inside, refill: inside };
+    }
+    return { module: m, breathable: (this.groupOfModule(m.id)?.airlocks.length ?? 0) > 0, refill: false };
+  }
+
+  /** The airlock E works on from here: the one you are in, else the nearest with a door within doorReach of the chest. */
+  lockNear(chest: Vec3): Module | null {
+    const here = this.roomAt(chest);
+    if (here?.kind === 'airlock') return here;
+    const hz = MODULES.airlock.half.z;
+    let best: Module | null = null, bestD: number = B.doorReach;
+    for (const m of this.modules) {
+      if (m.kind !== 'airlock') continue;
+      for (const end of [-1, 1]) {
+        const [ox, oz] = turn(0, end * hz, m.yaw);
+        const d = Math.hypot(chest.x - (m.x + ox), chest.y - (m.y + 1), chest.z - (m.z + oz));
+        if (d <= bestD) {
+          bestD = d;
+          best = m;
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Whether feet stand clear of both of an airlock's doorways, so its doors can shut. */
+  doorClear(m: Module, feet: Vec3): boolean {
+    const r = T.onFoot.radius, hz = MODULES.airlock.half.z, [lx, lz] = toLocal(m, feet.x, feet.z);
+    if (Math.abs(lx) > B.door.width / 2 + r) return true;
+    if (feet.y > m.y + B.door.height || feet.y + T.onFoot.height < m.y) return true;
+    const a = Math.abs(lz);
+    return a < hz - B.wall - r || a > hz + r;
+  }
+
+  toJSON(): BaseJSON {
+    return {
+      v: 1, nextId: this.nextId, water: this.water, oxygen: this.oxygen, hopper: this.hopper,
+      modules: this.modules.map((m) => {
+        const l = this.locks.get(m.id)?.state;
+        return {
+          id: m.id, kind: m.kind, x: m.x + 0, y: m.y + 0, z: m.z + 0, yaw: m.yaw + 0, legs: [...m.legs], paid: m.paid.toJSON(), // + 0 turns -0 into 0, as JSON does
+          ...(l ? { lock: l === 'in' || l === 'toIn' ? ('in' as const) : ('out' as const) } : {}),
+        };
+      }),
+    };
+  }
+
+  /** Rebuilds a base, checking every field; throws 'Base is corrupt' on anything wrong. */
+  static fromJSON(j: unknown): Base {
+    const bad = () => new Error('Base is corrupt');
+    try {
+      const o = j as Partial<BaseJSON> | null;
+      const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+      if (!o || typeof o !== 'object' || o.v !== 1 || !Array.isArray(o.modules) || !Number.isInteger(o.nextId) || (o.nextId as number) < 1) throw bad();
+      if (!fin(o.water) || o.water < 0 || o.water > B.waterMaxKg) throw bad();
+      if (!fin(o.oxygen) || o.oxygen < 0 || o.oxygen > B.oxygenMaxKg) throw bad();
+      if (!fin(o.hopper) || o.hopper < 0) throw bad();
+      const b = new Base();
+      for (const m of o.modules as Partial<ModuleJSON>[]) {
+        if (!m || typeof m !== 'object' || !isModuleKind(m.kind) || !Number.isInteger(m.id)) throw bad();
+        const id = m.id as number;
+        if (id < 1 || id >= (o.nextId as number) || b.get(id)) throw bad();
+        if (![m.x, m.y, m.z, m.yaw].every(fin)) throw bad();
+        if (!Array.isArray(m.legs) || m.legs.length !== 4 || !m.legs.every((l) => fin(l) && l >= 0 && l <= B.legMax + LEG_TOL)) throw bad();
+        if (m.kind === 'airlock' ? m.lock !== 'in' && m.lock !== 'out' : m.lock !== undefined) throw bad();
+        b.modules.push({ id, kind: m.kind, x: m.x as number, y: m.y as number, z: m.z as number, yaw: m.yaw as number, legs: [...m.legs], paid: Cargo.fromJSON(m.paid) });
+        if (m.kind === 'airlock') b.locks.set(id, { state: m.lock as 'in' | 'out', t: 0 });
+      }
+      b.nextId = o.nextId as number;
+      b.water = o.water;
+      b.oxygen = o.oxygen;
+      b.hopper = o.hopper;
+      b.revision++;
+      return b;
+    } catch {
+      throw bad();
+    }
+  }
+
   /** Every port of every pressurised module, in the world. */
   ports(): WorldPort[] {
     const out: WorldPort[] = [];
@@ -143,6 +330,47 @@ export class Base {
   groupOfModule(id: number): Group | null {
     this.refresh();
     return this.groupOf.get(id) ?? null;
+  }
+
+  /**
+   * One network step of dt seconds (base design, 3): solar power at the sun's height; the oxygen generator first (up to
+   * its kW each), then the water extractor with what is left, fed one item at a time while the water store has room.
+   * Machines run timeScale times their real rate.
+   */
+  private tick(dt: number, sun: number, feed: () => number): void {
+    const hours = (dt * B.timeScale) / 3600;
+    const n = { solar: 0, generator: 0, extractor: 0 };
+    for (const m of this.modules) if (m.kind === 'solar' || m.kind === 'generator' || m.kind === 'extractor') n[m.kind]++;
+    const solarKW = n.solar * MODULES.solar.kw * Math.max(0, sun);
+    let left = solarKW;
+    const splitWant = Math.min(this.water, Math.max(0, (B.oxygenMaxKg - this.oxygen) / B.o2PerWaterKg));
+    const genKW = n.generator ? Math.min(left, n.generator * MODULES.generator.kw, (splitWant * B.splitKWhPerKg) / hours) : 0;
+    const split = (genKW * hours) / B.splitKWhPerKg;
+    this.water = Math.max(0, this.water - split);
+    this.oxygen = Math.min(B.oxygenMaxKg, this.oxygen + split * B.o2PerWaterKg);
+    left -= genKW;
+    const room = Math.max(0, B.waterMaxKg - this.water);
+    if (n.extractor && room > EPS && this.hopper <= EPS) this.hopper = Math.max(0, feed());
+    const meltWant = Math.min(room, this.hopper);
+    const extKW = n.extractor ? Math.min(left, n.extractor * MODULES.extractor.kw, (meltWant * B.meltKWhPerKg) / hours) : 0;
+    const melt = (extKW * hours) / B.meltKWhPerKg;
+    this.water = Math.min(B.waterMaxKg, this.water + melt);
+    this.hopper = Math.max(0, this.hopper - melt);
+    const kw = (v: number) => `${v.toFixed(1)} kW`;
+    const solarText = solarKW > EPS ? kw(solarKW / Math.max(1, n.solar)) : 'No sun';
+    const genText = genKW > EPS ? `Splitting water · ${kw(genKW / n.generator)}`
+      : this.oxygen >= B.oxygenMaxKg - EPS ? 'Oxygen store full' : this.water <= EPS ? 'No water' : 'No power';
+    const extText = extKW > EPS ? `Melting ice · ${kw(extKW / n.extractor)}`
+      : room <= EPS ? 'Water store full' : this.hopper <= EPS ? 'No ice in the hold' : 'No power';
+    const count: Partial<Record<ModuleKind, number>> = {};
+    const machines: Machine[] = [];
+    for (const m of this.modules) {
+      const text = m.kind === 'solar' ? solarText : m.kind === 'generator' ? genText : m.kind === 'extractor' ? extText : null;
+      if (text === null) continue;
+      const i = (count[m.kind] = (count[m.kind] ?? 0) + 1);
+      machines.push({ name: `${MODULES[m.kind].name} ${i}`, text });
+    }
+    this.network = { solarKW, usedKW: genKW + extKW, machines };
   }
 
   shapeModules(): ShapeModule[] {

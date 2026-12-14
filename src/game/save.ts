@@ -2,6 +2,7 @@ import { TUNING as T } from '../data/tuning';
 import type { SavedDrop } from '../voxel/drops';
 import { Inventory } from '../voxel/inventory';
 import type { Vec3 } from '../voxel/solidity';
+import { Base } from './base';
 import { Cargo, type Stack } from './cargo';
 import { Crew } from './crew';
 import { Equipment, SLOT_IDS, everyTier, packIdsIn, put } from './equipment';
@@ -39,6 +40,8 @@ export interface PlayerRecord {
   drops?: SavedDrop[];
   /** The ship's oxygen reserve; a record written without it decodes with a full one. */
   shipAir?: ShipAir;
+  /** The base on this planet (base design, 6); a record written without it has none. */
+  base?: Base;
 }
 
 const CORRUPT = 'Player record is corrupt';
@@ -51,6 +54,7 @@ export function encodePlayer(r: PlayerRecord): Uint8Array {
   const j = {
     ...r, gear: r.gear.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(), mule: r.mule.toJSON(),
     oxygen: r.oxygen.toJSON(), crew: r.crew.toJSON(), ...(r.shipAir ? { shipAir: r.shipAir.toJSON() } : {}),
+    ...(r.base ? { base: r.base.toJSON() } : {}),
   };
   return new TextEncoder().encode(JSON.stringify(j));
 }
@@ -234,6 +238,7 @@ export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): Play
       oxygen: Oxygen.fromJSON(o.oxygen), chargeSize,
       shipAir: o.shipAir === undefined ? ShipAir.full() : ShipAir.fromJSON(o.shipAir),
       ...(o.v !== 1 && o.drops !== undefined ? { drops: savedDrops(o.drops) } : {}),
+      ...(o.base !== undefined ? { base: Base.fromJSON(o.base) } : {}),
     };
   } catch {
     throw new Error(CORRUPT);
