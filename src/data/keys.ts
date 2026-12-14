@@ -1,4 +1,4 @@
-/** Every key binding of the game, by action (on-foot design, 4.2 to 4.4; gear design, 7; equipment design, 4). */
+/** Every key binding of the game, by action (on-foot design, 4.2 to 4.4; gear design, 7; equipment design, 4; base design, 5). */
 export const KEYS = {
   forward: ['KeyW', 'ArrowUp'],
   back: ['KeyS', 'ArrowDown'],
@@ -16,6 +16,9 @@ export const KEYS = {
   pickup: ['KeyF'],
   mule: ['KeyG'],
   unfocus: ['Escape'],
+  build: ['KeyB'],
+  remove: ['KeyX'],
+  module5: ['Digit5'], module6: ['Digit6'],
 } as const;
 
 export type Action = keyof typeof KEYS;

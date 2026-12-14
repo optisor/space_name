@@ -294,6 +294,43 @@ export const TUNING = {
     o2Warn: 0.25,            // share of the reserve that warns
     seat: [0, 3.2, 0.15],    // m from the lander's pad point to the seated eye (x, up, z); the cabin faces −z, away from the hatch
   },
+  // The base (base design): modules on legs round the lander, its air, water and power.
+  base: {
+    range: 150,              // m from the lander a module may stand (and is on the network)
+    reach: 12,               // m, the ghost stands where you aim, up to this far
+    turnStep: 15,            // degrees the wheel turns the ghost
+    snap: 2,                 // m, a ghost whose joined place is this close to the aim snaps to the free port
+    joinGap: 0.05,           // m, two ports this close, facing each other, are joined
+    legMin: 0.2,             // m, shortest leg
+    legMax: 1.6,             // m, longest leg
+    groundDepth: 6,          // m below the probe's top that ground under a leg is looked for
+    probe: 1,                // m between the probes that check a module's room is clear of ground
+    landerClear: 5,          // m round the lander's pad point kept free of modules
+    unfold: 1,               // s a new module takes to unfold
+    cycle: 2,                // s an airlock takes to cycle
+    doorReach: 2,            // m from an airlock's door (or inside it) E cycles it
+    wall: 0.2,               // m, wall and roof thickness
+    slab: 0.2,               // m, floor thickness under the walking floor
+    habitatWall: 2.4,        // m, the habitat's straight wall under its dome
+    door: { width: 1, height: 2 }, // m, a door opening
+    solar: { mast: 0.2, panelLow: 2, panelHigh: 3.2 }, // m: half width of the mast; the panel's lowest and highest points
+    protect: { margin: 0.5, below: 2, above: 1 }, // m round a footprint, below the lowest leg's foot and above the roof: blocks there are kept whole
+    timeScale: 48,           // machines run this many times their real rate (a 10-minute tank stands for an 8-hour suit)
+    breathKgPerDay: 0.84,    // kg of oxygen a person breathes in a real day
+    o2PerWaterKg: 0.889,     // kg of oxygen from 1 kg of water split
+    splitKWhPerKg: 5.5,      // kWh to split 1 kg of water
+    meltKWhPerKg: 0.25,      // kWh to extract 1 kg of water from ice
+    waterMaxKg: 2000,
+    oxygenMaxKg: 200,
+    tick: 1,                 // s between network steps
+    lamp: { color: 0xfff0d8, intensity: 6, range: 9, decay: 1.5, up: 2.2 }, // the lamp of the module you are in (tune by eye); m above its floor
+    screenPx: [512, 320],    // canvas size of the habitat's wall screen
+    screenSize: [1.2, 0.75], // m, the wall screen
+    ghostOpacity: 0.4,
+    ghostOk: 0x5dff8f,       // the ghost when it can be built
+    ghostBad: 0xff5a4a,      // and when it cannot
+    recheck: 0.1,            // s between placement checks while the ghost keeps still
+  },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {
     segments: 48,                // points along the beam, less one
