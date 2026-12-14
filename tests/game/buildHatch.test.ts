@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Base, dirFacing, pickPiece, plan, planHatch, takeBackRefusal, type HatchEnv, type PlaceEnv } from '../../src/game/base';
 import { BuilderUnit } from '../../src/game/builderUnit';
-import { Cargo } from '../../src/game/cargo';
 import type { Solidity } from '../../src/game/player';
 import { EMPTY, HATCH_CELL, cellKey } from '../../src/game/rooms';
 import { BASALT } from '../../src/geology/materials';
@@ -31,7 +30,7 @@ describe('placing a hatch', () => {
     expect(planHatch(base, { x: 10, y: 1, z: 10 }, 0, henv(base)).why).toBe('Blocked');
     base.setBuilder(new BuilderUnit(20, 0, 20, 0));
     expect(planHatch(base, { x: 20, y: 0, z: 20 }, 0, henv(base)).why).toBe('Blocked');
-    base.add({ kind: 'generator', x: 30, y: 0.2, z: 30, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], paid: new Cargo(Infinity) });
+    base.add({ kind: 'generator', x: 30, y: 0.2, z: 30, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2] });
     expect(planHatch(base, { x: 30, y: 0, z: 30 }, 0, henv(base)).why).toBe('Blocked');
   });
 
@@ -49,7 +48,7 @@ describe('taking back', () => {
   it('picks the nearest machine or hatch along the view', () => {
     const base = new Base();
     const h = base.addHatch({ x: 5, y: 0, z: 0, dir: 0, fromKit: true });
-    const m = base.add({ kind: 'generator', x: 5.5, y: 0.2, z: 8, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], paid: new Cargo(Infinity) });
+    const m = base.add({ kind: 'generator', x: 5.5, y: 0.2, z: 8, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2] });
     expect(pickPiece(base, { x: 5.5, y: 1, z: -5 }, { x: 0, y: 0, z: 1 }, 12)).toEqual({ kind: 'hatch', hatch: h });
     expect(pickPiece(base, { x: 5.5, y: 1, z: 15 }, { x: 0, y: 0, z: -1 }, 12)).toEqual({ kind: 'module', module: m });
     expect(pickPiece(base, { x: 5.5, y: 1, z: -5 }, { x: 0, y: 0, z: -1 }, 12)).toBeNull();

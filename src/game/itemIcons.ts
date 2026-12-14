@@ -4,9 +4,9 @@ import { TUNING as T } from '../data/tuning';
 import { SLOT_IDS, type Look, type SlotId } from './equipment';
 import { buildFigure, type Figure } from './figure';
 import { ModelMaterials, buildItem, disposeGeometry } from './itemModels';
-import { BUILD_KINDS, MODULE_KINDS, type BuildKind, type ModuleKind } from '../data/modules';
+import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
-import { BUILD_VIEW, MODULE_VIEW, buildHatch, buildModule, setLegs } from './moduleModels';
+import { BUILD_VIEW, buildHatch, buildModule, setLegs } from './moduleModels';
 
 /**
  * Item pictures (equipment design, 1 and 9): every item rendered once at start from its own model, on an offscreen
@@ -151,23 +151,6 @@ export function makeIcons(stage: Stage): Icons {
     stage.shoot(obj, ICON_VIEW[iconView(id)], px, px, 28, suit ? 1.05 : 1.3);
     out[id] = stage.canvas().toDataURL();
     disposeGeometry(obj);
-  }
-  return out;
-}
-
-/** Every module's picture for the build strip (base design, 1), as data URLs; '' when there is no WebGL. */
-export type ModuleIcons = Readonly<Record<ModuleKind, string>>;
-export const NO_MODULE_ICONS: ModuleIcons = Object.fromEntries(MODULE_KINDS.map((k) => [k, ''])) as Record<ModuleKind, string>;
-
-/** Renders each module once from its model on the item stage, standing on mid-length legs. */
-export function makeModuleIcons(stage: Stage): ModuleIcons {
-  const px = T.equip.iconPx, out = {} as Record<ModuleKind, string>;
-  for (const k of MODULE_KINDS) {
-    const m = buildModule(k, stage.mats);
-    setLegs(m, [0.4, 0.4, 0.4, 0.4]);
-    stage.shoot(m.root, MODULE_VIEW[k], px, px, 28, 1.15);
-    out[k] = stage.canvas().toDataURL();
-    disposeGeometry(m.root);
   }
   return out;
 }

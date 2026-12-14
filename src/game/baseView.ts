@@ -1,27 +1,26 @@
 import * as THREE from 'three';
-import { MODULES } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
-import { hatchYaw, type Base, type Module } from './base';
+import { hatchYaw, type Base } from './base';
 import { makeCanvas, paintScreen } from './cockpit';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
 import { buildHatch, buildModule, setLegs, setUnfold, type HatchModel, type ModuleModel } from './moduleModels';
 import type { Cell } from './rooms';
 import type { ScreenLine } from './screens';
 
-const B = T.base, L = B.lamp;
+const B = T.base;
 type Add = (o: THREE.Object3D, key: string) => void;
 type Detach = (o: THREE.Object3D) => void;
 
 /**
- * Every base mesh goes in under the figure's key: the modules' shared materials then keep the programs the figure
- * compiled, and the ghost's and the wall screens' unlit materials are compiled with them before the first frame.
+ * Every base mesh goes in under the figure's key: the machines' shared materials then keep the programs the figure
+ * compiled, and the ghost's and the hatch screens' unlit materials are compiled with them before the first frame.
  */
 export const MODULE_KEY = 'figure';
 
 interface Screen { canvas: HTMLCanvasElement | null; texture: THREE.CanvasTexture | null; material: THREE.MeshBasicMaterial }
-interface Shown { model: ModuleModel; age: number; screen: Screen | null }
+interface Shown { model: ModuleModel; age: number }
 
-/** A wall screen's canvas, texture and unlit material, as the cockpit's (no canvas in node tests). */
+/** A hatch screen's canvas, texture and unlit material, as the cockpit's (no canvas in node tests). */
 function makeScreen(): Screen {
   const [w, h] = B.screenPx;
   const canvas = makeCanvas(w, h);
@@ -34,7 +33,7 @@ function makeScreen(): Screen {
 const LK = T.base.leak;
 
 /**
- * The leak marker (base part 1b, 4; ruling 11): twelve thin bars outlining a cell, in one see-through red material of
+ * The leak marker (base part 1b, 4): twelve thin bars outlining a cell, in one see-through red material of
  * the ghost's kind (no new program), pulsing. In the scene from the start, shown while the shaders warm.
  */
 export class LeakMarker {
@@ -85,23 +84,19 @@ export class LeakMarker {
 }
 
 /**
- * The built modules in the scene (base design, 4 and 7): their models on their legs, unfolding when new, doors shown
- * shut or open, the habitats' wall screens, and one lamp for the module you are in. The lamp is added once, dark,
- * and a wall-screen stand-in is shown until the scene's shaders are warmed, so nothing here compiles in play.
+ * The base in the scene (base part 1b): machines on their legs, unfolding when new; hatches with their status screens;
+ * the leak marker. A hatch-screen stand-in and the marker are shown until the scene's shaders are warmed.
  */
 export class BaseView {
-  readonly lamp = new THREE.PointLight(L.color, 0, L.range, L.decay);
   private readonly shown = new Map<number, Shown>();
   private readonly standInScreen = makeScreen();
   private readonly standIn = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), this.standInScreen.material);
   readonly leak: LeakMarker;
   private readonly hatchShown = new Map<number, { model: HatchModel; screen: Screen }>();
   private roomsRev = -1;
-  private doorsRev = -1;
   private lastLines = '';
 
   constructor(private readonly add: Add, private readonly detach: Detach, private readonly mats: ModelMaterials) {
-    add(this.lamp, 'base-lamp');
     add(this.standIn, MODULE_KEY);
     this.leak = new LeakMarker(add, detach);
   }
@@ -121,12 +116,10 @@ export class BaseView {
   }
 
   hasScreens(): boolean {
-    if (this.hatchShown.size) return true;
-    for (const s of this.shown.values()) if (s.screen) return true;
-    return false;
+    return this.hatchShown.size > 0;
   }
 
-  /** Models for modules new since the last call (unfolding from flat when `unfold`); those taken down are freed. */
+  /** Models for machines new since the last call (unfolding from flat when `unfold`); those taken down are freed. */
   sync(base: Base, unfold: boolean): void {
     const ids = new Set(base.modules.map((m) => m.id));
     for (const [id, s] of this.shown) {
@@ -136,8 +129,7 @@ export class BaseView {
     }
     for (const m of base.modules) {
       if (this.shown.has(m.id)) continue;
-      const screen = m.kind === 'habitat' ? makeScreen() : null;
-      const model = buildModule(m.kind, this.mats, screen?.material);
+      const model = buildModule(m.kind, this.mats);
       model.root.position.set(m.x, m.y, m.z);
       model.root.rotation.y = m.yaw;
       setLegs(model, m.legs);
@@ -146,7 +138,7 @@ export class BaseView {
         if (c instanceof THREE.Mesh) c.castShadow = c.receiveShadow = true;
       });
       this.add(model.root, MODULE_KEY);
-      this.shown.set(m.id, { model, age: unfold ? 0 : B.unfold, screen });
+      this.shown.set(m.id, { model, age: unfold ? 0 : B.unfold });
     }
     const hids = new Set(base.hatches.map((h) => h.id));
     for (const [id, s] of this.hatchShown) {
@@ -168,25 +160,15 @@ export class BaseView {
       this.hatchShown.set(h.id, { model, screen });
     }
     this.roomsRev = -1;
-    this.doorsRev = -1;
     this.lastLines = '';
   }
 
-  /** Each frame: unfolding, the doors when the base changed, and the lamp over the floor of the room you are in, under its ceiling. */
-  update(base: Base, dt: number, room: Module | null): void {
+  /** Each frame: unfolding, and the hatch screens when the rooms changed. */
+  update(base: Base, dt: number): void {
     for (const s of this.shown.values()) {
       if (s.age >= B.unfold) continue;
       s.age = Math.min(B.unfold, s.age + dt);
       setUnfold(s.model, s.age / B.unfold);
-    }
-    if (base.revision !== this.doorsRev) {
-      this.doorsRev = base.revision;
-      const shapes = base.shapeModules();
-      base.modules.forEach((m, i) => {
-        this.shown.get(m.id)?.model.doors.forEach((d, k) => {
-          d.visible = !shapes[i].open[k];
-        });
-      });
     }
     if (base.roomsRevision !== this.roomsRev) {
       this.roomsRev = base.roomsRevision;
@@ -196,22 +178,13 @@ export class BaseView {
         });
       }
     }
-    if (room) {
-      const up = Math.min(L.up, MODULES[room.kind].height - B.wall - L.ceiling);
-      this.lamp.position.set(room.x, room.y + up, room.z);
-      this.lamp.intensity = L.intensity;
-    } else this.lamp.intensity = 0;
   }
 
-  /** Redraws every habitat's wall screen when its lines changed. */
+  /** Redraws every hatch screen when its lines changed. */
   drawScreens(lines: readonly ScreenLine[]): void {
     const sig = JSON.stringify(lines);
     if (sig === this.lastLines) return;
     this.lastLines = sig;
-    for (const s of this.shown.values()) {
-      const scr = s.screen;
-      if (scr?.canvas && scr.texture && paintScreen(scr.canvas, lines, null)) scr.texture.needsUpdate = true;
-    }
     for (const s of this.hatchShown.values()) {
       const scr = s.screen;
       if (scr.canvas && scr.texture && paintScreen(scr.canvas, lines, null)) scr.texture.needsUpdate = true;
@@ -228,18 +201,15 @@ export class BaseView {
     }
     this.hatchShown.clear();
     this.leak.dispose();
-    this.detach(this.lamp);
-    this.lamp.dispose();
     this.detach(this.standIn);
     this.standIn.geometry.dispose();
     this.freeScreen(this.standInScreen);
   }
 
-  /** Takes a model out and frees its geometry and screen; the shared materials stay. */
+  /** Takes a model out and frees its geometry; the shared materials stay.*/
   private drop(s: Shown): void {
     this.detach(s.model.root);
     disposeGeometry(s.model.root);
-    if (s.screen) this.freeScreen(s.screen);
   }
 
   private freeScreen(s: Screen): void {

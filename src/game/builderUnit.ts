@@ -146,7 +146,7 @@ export class BuilderUnit {
 export interface Spot { x: number; y: number; z: number; yaw: number }
 
 /**
- * Where the lander unloads the builder (base part 1b, 3; ruling 20): the nearest whole-metre point within `search` of
+ * Where the lander unloads the builder (base part 1b, 3): the nearest whole-metre point within `search` of
  * the point `fromLander` out on the door side (+z), at least landerClear from the lander, whose ground under the box's
  * corners and middle slopes under maxSlope; else the least sloped. It stands on the highest of that ground, its front
  * (+z of its frame, the tray) turned toward the lander. Null when no candidate has known ground.

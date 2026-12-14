@@ -33,17 +33,6 @@ export interface Machine { name: string; text: string }
 /** What the last network step made and used. */
 export interface Network { solarKW: number; usedKW: number; machines: Machine[] }
 
-/** The base's air where the chest is (base design, 4). */
-export interface AirHere {
-  /** The pressurised module whose room holds it, or null. */
-  module: Module | null;
-  /** You breathe the base's oxygen: in a group with an airlock, or in an airlock cycled in. */
-  breathable: boolean;
-  /** In an airlock cycled in: the suit tank refills. */
-  refill: boolean;
-}
-export const NO_AIR: Readonly<AirHere> = { module: null, breathable: false, refill: false };
-
 /** A module in a base part 1 save (version 1). */
 interface ModuleJSONv1 { id: number; kind: string; x: number; y: number; z: number; yaw: number; legs: number[]; paid: unknown; lock?: 'in' | 'out' }
 export interface MachineJSON { id: number; kind: MachineKind; x: number; y: number; z: number; yaw: number; legs: number[]; fromKit: boolean }
@@ -105,7 +94,7 @@ export type Kit = Record<BuildKind, number>;
 /** The room air at the chest (base part 1b, 4). */
 export interface RoomAir { room: Room | null; breathable: boolean; refill: boolean }
 export const NO_ROOM_AIR: Readonly<RoomAir> = { room: null, breathable: false, refill: false };
-/** What the HUD's room line says about a hatch's room (ruling 9). */
+/** What the HUD's room line says about a hatch's room (base part 1b, 4). */
 export type RoomStatus = { kind: 'sealed' } | { kind: 'filling'; share: number } | { kind: 'empty'; share: number } | { kind: 'leaks'; cell: Cell } | { kind: 'none' };
 
 export const sideKey = (id: number, side: Side): string => `${id}:${side}`;
@@ -131,9 +120,6 @@ export function beyond(h: Hatch, side: Side): Vec3 {
   return { x: h.x + 0.5 + dx * s * d, y: h.y, z: h.z + 0.5 + dz * s * d };
 }
 
-/** An airlock: open to the outside, cycling in, open to the base, or cycling out (base design, 4). */
-export type LockState = 'out' | 'in' | 'toIn' | 'toOut';
-
 export interface Module {
   id: number;
   kind: ModuleKind;
@@ -142,26 +128,18 @@ export interface Module {
   yaw: number;
   /** Leg lengths from the floor down to the ground, in CORNERS order, m. */
   legs: number[];
-  /** What it cost, given back when it is taken down; empty when it was built free. */
-  paid: Cargo;
   /** Placed from the kit (taking it back returns it there); false when placed with free building. */
   fromKit?: boolean;
 }
 export type NewModule = Omit<Module, 'id'>;
 
-/** A port in the world: `key` is "moduleId:portIndex"; n points out. */
-export interface WorldPort { key: string; id: number; index: number; x: number; y: number; z: number; nx: number; nz: number }
-
-/** A pressurised group: modules joined through their ports, and the airlocks among them. */
-export interface Group { ids: number[]; airlocks: number[] }
-
 /**
- * The base on one planet (base design): its modules, which ports are joined, the pressurised groups and the
- * modules' collision shapes. Joins, groups and the shape are worked out again only when `revision` changes.
+ * The base on one planet (base part 1b): its machines, hatches, builder unit, rooms and stores, and the collision
+ * shapes of the pieces. The shape is worked out again only when `revision` changes.
  */
 export class Base {
   readonly modules: Module[] = [];
-  /** Bumped whenever a module is built or taken down, or a door opens or shuts. */
+  /** Bumped whenever a piece is built or taken down. */
   revision = 0;
   /** The base's stores, kg (base design, 3). */
   water = 0;
@@ -177,7 +155,7 @@ export class Base {
   rooms: Room[] = [];
   /** The hatches whose leak the cheap check located; `leakOf` finds the rest on demand. */
   leaks: Leak[] = [];
-  /** Base part 1's refund, moved into the hold as it fits (ruling 25). */
+  /** Base part 1's refund, moved into the hold as it fits (base part 1b, 6). */
   readonly owed = new Cargo(Infinity);
   /** Bumped by every room check: the hatch screens follow it. */
   roomsRevision = 0;
@@ -190,23 +168,17 @@ export class Base {
   private readonly leakCache = new Map<number, Cell>();
   private since = 0;
   private nextId = 1;
-  private readonly locks = new Map<number, { state: LockState; t: number }>();
   private cache = -1;
-  private readonly joined = new Set<string>();
-  private links: [number, number][] = [];
-  private groupList: Group[] = [];
-  private readonly groupOf = new Map<number, Group>();
   private shapeNow = new BaseShape([]);
 
   get(id: number): Module | undefined {
     return this.modules.find((m) => m.id === id);
   }
 
-  /** Adds a module with a new id; an airlock starts open to the outside. */
+  /** Adds a machine with a new id. */
   add(m: NewModule): Module {
-    const mod: Module = { id: this.nextId++, kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw, legs: [...m.legs], paid: m.paid, fromKit: m.fromKit ?? false };
+    const mod: Module = { id: this.nextId++, kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw, legs: [...m.legs], fromKit: m.fromKit ?? false };
     this.modules.push(mod);
-    if (mod.kind === 'airlock') this.locks.set(mod.id, { state: 'out', t: 0 });
     this.revision++;
     return mod;
   }
@@ -215,7 +187,6 @@ export class Base {
     const i = this.modules.findIndex((m) => m.id === id);
     if (i < 0) return null;
     const [m] = this.modules.splice(i, 1);
-    this.locks.delete(id);
     this.revision++;
     return m;
   }
@@ -250,7 +221,7 @@ export class Base {
   }
 
   /**
-   * Checks every hatch's two sides with the cheap closed test (base part 1b, 4; rulings 7, 8, 27): a side whose front
+   * Checks every hatch's two sides with the cheap closed test (base part 1b, 4): a side whose front
    * cell is already in a room found joins it. A closed room keeps the fill it had (or its saved fill), held to its
    * volume; an unknown check keeps that side's room as it was. A hatch with no closed side leaks where its first leaking
    * side says: a loose or porous bounding cell is known at once, a fill that escaped is searched by `leakOf` on demand.
@@ -345,7 +316,7 @@ export class Base {
     return { room, breathable, refill };
   }
 
-  /** The closed room a cell is in or borders (6-connected), or null (ruling 26). */
+  /** The closed room a cell is in or borders (6-connected), or null (base part 1b, 4). */
   bordersRoom(c: Cell): Room | null {
     for (const r of this.rooms) {
       if (r.cells.has(cellKey(c.x, c.y, c.z))) return r;
@@ -354,7 +325,7 @@ export class Base {
     return null;
   }
 
-  /** A hatch's room as the HUD tells it (ruling 9). */
+  /** A hatch's room as the HUD tells it (base part 1b, 4). */
   status(h: Hatch): RoomStatus {
     const r = this.rooms.find((o) => o.sides.some((s) => s.id === h.id));
     if (r) {
@@ -407,34 +378,12 @@ export class Base {
     }
   }
 
-  lock(id: number): LockState | null {
-    return this.locks.get(id)?.state ?? null;
-  }
-
-  /** E at an airlock: starts it cycling the other way (both doors shut meanwhile); false while it cycles, or for no airlock. */
-  cycle(id: number): boolean {
-    const l = this.locks.get(id);
-    if (!l || l.state === 'toIn' || l.state === 'toOut') return false;
-    l.state = l.state === 'out' ? 'toIn' : 'toOut';
-    l.t = B.cycle;
-    this.revision++;
-    return true;
-  }
-
   /**
-   * Advances the airlocks by dt, and runs the network once for every whole `tick` passed (base design, 3). `sun` is the
+   * Fills the rooms by dt, and runs the network once for every whole `tick` passed (base design, 3). `sun` is the
    * sun's height factor; `feed` hands the extractor the water in the hold's next ice-bearing item (0 for none).
    */
   step(dt: number, sun: number, feed: () => number): void {
     this.fillRooms(dt);
-    for (const l of this.locks.values()) {
-      if (l.state !== 'toIn' && l.state !== 'toOut') continue;
-      l.t -= dt;
-      if (l.t > 0) continue;
-      l.state = l.state === 'toIn' ? 'in' : 'out';
-      l.t = 0;
-      this.revision++;
-    }
     this.since += dt;
     while (this.since >= B.tick) {
       this.since -= B.tick;
@@ -457,7 +406,7 @@ export class Base {
     return inRoom;
   }
 
-  /** Fills the suit tank from the oxygen store (in an airlock); returns the breathing-seconds moved. */
+  /** Fills the suit tank from the oxygen store (in a full room by a hatch); returns the breathing-seconds moved. */
   refill(tank: Oxygen): number {
     const moved = tank.fill(Math.min(this.oxygen * BREATH_SECONDS_PER_KG, tank.capacity - tank.left));
     this.oxygen = Math.max(0, this.oxygen - moved / BREATH_SECONDS_PER_KG);
@@ -473,7 +422,7 @@ export class Base {
     return s;
   }
 
-  /** What the habitat's wall screen shows: the last network step and the stores. */
+  /** What a hatch's wall screen shows: the last network step and the stores. */
   screenState(sun: number): BaseScreenState {
     const n = this.network;
     return {
@@ -482,66 +431,14 @@ export class Base {
     };
   }
 
-  /** The base's air at the chest. */
-  air(chest: Vec3): AirHere {
-    const m = this.roomAt(chest);
-    if (!m) return NO_AIR;
-    if (m.kind === 'airlock') {
-      const inside = this.lock(m.id) === 'in';
-      return { module: m, breathable: inside, refill: inside };
-    }
-    return { module: m, breathable: (this.groupOfModule(m.id)?.airlocks.length ?? 0) > 0, refill: false };
-  }
-
-  /** The airlock E works on from here: the one you are in, else the nearest with a door within doorReach of the chest. */
-  lockNear(chest: Vec3): Module | null {
-    const here = this.roomAt(chest);
-    if (here?.kind === 'airlock') return here;
-    const hz = MODULES.airlock.half.z;
-    let best: Module | null = null, bestD: number = B.doorReach;
-    for (const m of this.modules) {
-      if (m.kind !== 'airlock') continue;
-      for (const end of [-1, 1]) {
-        const [ox, oz] = turn(0, end * hz, m.yaw);
-        const d = Math.hypot(chest.x - (m.x + ox), chest.y - (m.y + 1), chest.z - (m.z + oz));
-        if (d <= bestD) {
-          bestD = d;
-          best = m;
-        }
-      }
-    }
-    return best;
-  }
-
-  /**
-   * Whether feet stand clear of both of an airlock's doorways, so its doors can shut; and the mule's footprint, when
-   * given (centre on the ground, its length along its heading).
-   */
-  doorClear(m: Module, feet: Vec3, mule?: { x: number; y: number; z: number; heading: number }): boolean {
-    const r = T.onFoot.radius, hz = MODULES.airlock.half.z, [lx, lz] = toLocal(m, feet.x, feet.z);
-    const clearOf = (): boolean => {
-      if (Math.abs(lx) > B.door.width / 2 + r) return true;
-      if (feet.y > m.y + B.door.height || feet.y + T.onFoot.height < m.y) return true;
-      const a = Math.abs(lz);
-      return a < hz - B.wall - r || a > hz + r;
-    };
-    if (!clearOf()) return false;
-    if (!mule || mule.y > m.y + B.door.height || mule.y + T.gear.muleBody[1] < m.y) return true;
-    const body: Rect = { x: mule.x, z: mule.z, yaw: mule.heading, hx: T.gear.muleWidth / 2, hz: T.gear.muleLength / 2 };
-    return [-1, 1].every((end) => {
-      const [ox, oz] = turn(0, end * (hz - B.wall / 2), m.yaw);
-      return !overlap(body, { x: m.x + ox, z: m.z + oz, yaw: m.yaw, hx: B.door.width / 2, hz: B.wall / 2 }, 0);
-    });
-  }
-
   toJSON(): BaseJSON {
     const rooms = this.rooms.filter((r) => r.fill > 0).map((r) => ({ key: r.key, fill: r.fill }));
     for (const [key, fill] of this.savedFill) if (!rooms.some((r) => r.key === key)) rooms.push({ key, fill });
     return {
       v: 2, nextId: this.nextId, water: this.water, oxygen: this.oxygen, hopper: this.hopper,
-      // + 0 turns -0 into 0, as JSON does. Base part 1's habitat, corridor and airlock modules are not written (base part 1b, 6).
-      modules: this.modules.filter((m) => isMachineKind(m.kind)).map((m) => ({
-        id: m.id, kind: m.kind as MachineKind, x: m.x + 0, y: m.y + 0, z: m.z + 0, yaw: m.yaw + 0, legs: [...m.legs], fromKit: !!m.fromKit,
+      // + 0 turns -0 into 0, as JSON does.
+      modules: this.modules.map((m) => ({
+        id: m.id, kind: m.kind, x: m.x + 0, y: m.y + 0, z: m.z + 0, yaw: m.yaw + 0, legs: [...m.legs], fromKit: !!m.fromKit,
       })),
       hatches: this.hatches.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, dir: h.dir, fromKit: h.fromKit })),
       kit: { ...this.kit },
@@ -554,7 +451,7 @@ export class Base {
   /**
    * Rebuilds a base, checking every field; throws 'Base is corrupt' on anything wrong. A version 1 record (base part 1)
    * loses its habitat, corridor and airlock modules, their cost owed to the hold; its machines stay, as from the kit,
-   * and the kit is the starter kit less them (ruling 25).
+   * and the kit is the starter kit less them (base part 1b, 6).
    */
   static fromJSON(j: unknown): Base {
     const bad = () => new Error('Base is corrupt');
@@ -576,7 +473,7 @@ export class Base {
         const id = newId(m.id);
         if (![m.x, m.y, m.z, m.yaw].every(fin)) throw bad();
         if (!Array.isArray(m.legs) || m.legs.length !== 4 || !m.legs.every((l) => fin(l) && l >= 0 && l <= LEG_SANE)) throw bad();
-        b.modules.push({ id, kind: m.kind, x: m.x as number, y: m.y as number, z: m.z as number, yaw: m.yaw as number, legs: [...m.legs], paid: new Cargo(Infinity), fromKit });
+        b.modules.push({ id, kind: m.kind, x: m.x as number, y: m.y as number, z: m.z as number, yaw: m.yaw as number, legs: [...m.legs], fromKit });
       };
       if (o.v === 1) {
         for (const m of o.modules as Partial<ModuleJSONv1>[]) {
@@ -623,41 +520,6 @@ export class Base {
     }
   }
 
-  /** Every port of every pressurised module, in the world. */
-  ports(): WorldPort[] {
-    const out: WorldPort[] = [];
-    for (const m of this.modules) {
-      const d = MODULES[m.kind];
-      if (!d.pressurised) continue;
-      d.ports.forEach((q, i) => {
-        const [ox, oz] = turn(q.x, q.z, m.yaw), [nx, nz] = turn(q.nx, q.nz, m.yaw);
-        out.push({ key: `${m.id}:${i}`, id: m.id, index: i, x: m.x + ox, y: m.y, z: m.z + oz, nx, nz });
-      });
-    }
-    return out;
-  }
-
-  isJoined(key: string): boolean {
-    this.refresh();
-    return this.joined.has(key);
-  }
-
-  freePorts(): WorldPort[] {
-    this.refresh();
-    return this.ports().filter((p) => !this.joined.has(p.key));
-  }
-
-  /** The pressurised groups; with `without`, as they would be with that module taken down. */
-  groups(without?: number): Group[] {
-    this.refresh();
-    return without === undefined ? this.groupList : this.makeGroups(without);
-  }
-
-  groupOfModule(id: number): Group | null {
-    this.refresh();
-    return this.groupOf.get(id) ?? null;
-  }
-
   /**
    * One network step of dt seconds (base design, 3): solar power at the sun's height; the oxygen generator first (up to
    * its kW each), then the water extractor with what is left, fed one item at a time while the water store has room.
@@ -699,25 +561,14 @@ export class Base {
     this.network = { solarKW, usedKW: genKW + extKW, machines };
   }
 
-  shapeModules(): ShapeModule[] {
-    this.refresh();
-    return this.modules.map((m) => this.shapeOf(m));
-  }
-
-  /** The modules' collision shapes; the same object until the base changes. */
+  /** The pieces' collision shapes; the same object until the base changes. */
   shape(): BaseShape {
     this.refresh();
     return this.shapeNow;
   }
 
-  /** The pressurised module whose room holds a point (the chest), or null. */
-  roomAt(p: Vec3): Module | null {
-    const i = this.shape().room(p.x, p.y, p.z);
-    return i >= 0 ? this.modules[i] : null;
-  }
-
   /**
-   * Whether a 1 m block (by its low corner) is kept whole for a module (base design, 5): within protect.margin of a
+   * Whether a 1 m block (by its low corner) is kept whole for a piece (base design, 5): within protect.margin of a
    * footprint, from protect.below under the lowest leg's foot to protect.above over the roof.
    */
   protects(b: Vec3): boolean {
@@ -739,84 +590,14 @@ export class Base {
     return false;
   }
 
-  private makeGroups(without: number): Group[] {
-    const ids = this.modules.filter((m) => MODULES[m.kind].pressurised && m.id !== without).map((m) => m.id);
-    const parent = new Map<number, number>(ids.map((id) => [id, id]));
-    const root = (id: number): number => {
-      let r = id;
-      while (parent.get(r) !== r) r = parent.get(r)!;
-      return r;
-    };
-    for (const [a, b] of this.links) if (parent.has(a) && parent.has(b)) parent.set(root(a), root(b));
-    const out = new Map<number, Group>();
-    for (const id of ids) {
-      const r = root(id);
-      let g = out.get(r);
-      if (!g) out.set(r, (g = { ids: [], airlocks: [] }));
-      g.ids.push(id);
-      if (this.get(id)?.kind === 'airlock') g.airlocks.push(id);
-    }
-    return [...out.values()];
-  }
-
-  /** The doors: a habitat's and a corridor's open where joined; an airlock's inner when joined and cycled in, outer when out. */
-  private shapeOf(m: Module): ShapeModule {
-    const j = (i: number) => this.joined.has(`${m.id}:${i}`);
-    const lock = this.locks.get(m.id)?.state;
-    const open = m.kind === 'airlock' ? [j(0) && lock === 'in', lock === 'out']
-      : m.kind === 'habitat' || m.kind === 'corridor' ? [j(0), j(1)] : [];
-    return { kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw, open };
-  }
-
   private refresh(): void {
     if (this.cache === this.revision) return;
     this.cache = this.revision;
-    const ports = this.ports();
-    this.joined.clear();
-    this.links = [];
-    for (let i = 0; i < ports.length; i++) {
-      for (let j = i + 1; j < ports.length; j++) {
-        const a = ports[i], b = ports[j];
-        if (a.id === b.id || Math.abs(a.y - b.y) > B.joinGap || Math.hypot(a.x - b.x, a.z - b.z) > B.joinGap) continue;
-        if (a.nx * b.nx + a.nz * b.nz > -0.99) continue;
-        this.joined.add(a.key);
-        this.joined.add(b.key);
-        this.links.push([a.id, b.id]);
-      }
-    }
-    this.groupList = this.makeGroups(-1);
-    this.groupOf.clear();
-    for (const g of this.groupList) for (const id of g.ids) this.groupOf.set(id, g);
-    const shapes: ShapeModule[] = this.modules.map((m) => this.shapeOf(m));
-    for (const h of this.hatches) shapes.push({ kind: 'hatch', x: h.x + 0.5, y: h.y, z: h.z + 0.5, yaw: hatchYaw(h.dir), open: [] });
-    if (this.builder) shapes.push({ kind: 'builder', x: this.builder.x, y: this.builder.y, z: this.builder.z, yaw: this.builder.yaw, open: [] });
+    const shapes: ShapeModule[] = this.modules.map((m) => ({ kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw }));
+    for (const h of this.hatches) shapes.push({ kind: 'hatch', x: h.x + 0.5, y: h.y, z: h.z + 0.5, yaw: hatchYaw(h.dir) });
+    if (this.builder) shapes.push({ kind: 'builder', x: this.builder.x, y: this.builder.y, z: this.builder.z, yaw: this.builder.yaw });
     this.shapeNow = new BaseShape(shapes);
   }
-}
-
-/** Where a ghost snaps to: its middle, floor and yaw, and the port it joins. */
-export interface Snap { x: number; y: number; z: number; yaw: number; port: string }
-
-/**
- * The free port a pressurised ghost joins (base design, 1 and 5): for each free port and each of the ghost's ports,
- * the place that puts the two together facing each other; the free port nearest the aim, within `snap` of the aim.
- */
-export function snapTo(base: Base, kind: ModuleKind, x: number, z: number): Snap | null {
-  const d = MODULES[kind];
-  if (!d.pressurised) return null;
-  let best: Snap | null = null, bestD = B.snap + 1e-9;
-  for (const p of base.freePorts()) {
-    for (const q of d.ports) {
-      const yaw = wrap(heading(-p.nx, -p.nz) - heading(q.nx, q.nz));
-      const [ox, oz] = turn(q.x, q.z, yaw);
-      const cx = p.x - ox, cz = p.z - oz, dist = Math.hypot(p.x - x, p.z - z);
-      if (dist < bestD) {
-        bestD = dist;
-        best = { x: cx, y: p.y, z: cz, yaw, port: p.key };
-      }
-    }
-  }
-  return best;
 }
 
 /** A footprint: middle, yaw and half extents. */
@@ -854,7 +635,7 @@ export const builderRect = (u: { x: number; z: number; yaw: number }): Rect =>
   ({ x: u.x, z: u.z, yaw: u.yaw, hx: T.base.builder.size[0] / 2, hz: T.base.builder.size[2] / 2 });
 const hatchRect = (h: { x: number; z: number }): Rect => ({ x: h.x + 0.5, z: h.z + 0.5, yaw: 0, hx: 0.5, hz: 0.5 });
 
-/** The grid direction a yaw turns the frame's +z onto (ruling 22: with the view's yaw, the front faces you). */
+/** The grid direction a yaw turns the frame's +z onto (base part 1b, 5: with the view's yaw, the front faces you). */
 export const dirFacing = (yaw: number): Dir => ((((Math.round(yaw / (Math.PI / 2)) % 4) + 4) % 4) as Dir);
 
 /** What placing a hatch needs from the world. */
@@ -868,7 +649,7 @@ export interface HatchEnv {
 export interface HatchPlacement { kind: 'hatch'; x: number; y: number; z: number; dir: Dir; why: string | null }
 
 /**
- * Works out a hatch in a cell (base part 1b, 5; ruling 22): within range of the lander; both its cells empty;
+ * Works out a hatch in a cell (base part 1b, 5): within range of the lander; both its cells empty;
  * something under the lower one; clear of the lander's 5 m, machines, the builder and anyone standing; then the kit.
  */
 export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): HatchPlacement {
@@ -934,20 +715,18 @@ export function aimGround(s: Solidity, eye: Vec3, dir: Vec3, reach: number): Vec
 export interface PlaceEnv {
   world: Solidity;
   lander: Vec3;
-  /** The player's and the mule's feet: no module is built on them. */
+  /** The player's and the mule's feet: no machine is built on them. */
   bodies: readonly Vec3[];
-  /** Why the hold cannot pay for a module, or null (also when building is free). */
+  /** Why the kit cannot give a piece, or null. */
   short: (kind: BuildKind) => string | null;
 }
 
-/** Where a module would stand and whether it can be built: `why` is null when it can. */
+/** Where a machine would stand and whether it can be built: `why` is null when it can. */
 export interface Placement {
   kind: ModuleKind;
   x: number; y: number; z: number;
   yaw: number;
   legs: number[];
-  /** The port it joins, or null. */
-  snapped: string | null;
   why: string | null;
 }
 
@@ -972,17 +751,13 @@ function hullBlocked(kind: ModuleKind, x: number, y: number, z: number, yaw: num
 }
 
 /**
- * Works out a ghost (base design, 1 and 5): snapped to a port near the aim, or where aimed and turned by `yaw`; legs
- * from the ground under its four legs and middle. Reasons, the first found: too far from the lander; blocked by a
- * module, the lander, the player or the mule; ground missing, or in rock at the probe's top (too steep unless snapped, then blocked);
- * ground too high under a snapped floor (blocked) or too low (too steep); ground in its room (blocked); the hold.
+ * Works out a machine's ghost (base design, 1 and 5): where aimed and turned by `yaw`, legs from the ground under its
+ * four legs and middle. Reasons, the first found: too far from the lander; blocked by a machine, a hatch, the builder,
+ * the lander, the player or the mule; ground missing or in rock at the probe's top (too steep); legs too long (too
+ * steep); ground in its room (blocked); the kit.
  */
 export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: PlaceEnv): Placement {
-  const snap = snapTo(base, kind, aim.x, aim.z);
-  const out: Placement = {
-    kind, x: snap?.x ?? aim.x, y: snap?.y ?? aim.y, z: snap?.z ?? aim.z, yaw: snap?.yaw ?? wrap(yaw),
-    legs: [0, 0, 0, 0], snapped: snap?.port ?? null, why: null,
-  };
+  const out: Placement = { kind, x: aim.x, y: aim.y, z: aim.z, yaw: wrap(yaw), legs: [0, 0, 0, 0], why: null };
   const fail = (why: string): Placement => {
     out.why = why;
     return out;
@@ -997,17 +772,13 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
   const top = out.y + B.legMax + 1;
   const points: [number, number][] = [...legPoints(kind, out.x, out.z, out.yaw), [out.x, out.z]];
   const ground = points.map(([x, z]) => groundBelow(env.world, x, z, top, B.groundDepth));
-  // Unsnapped, ground that starts in rock at a leg or has none under it is a hillside.
-  if (!snap && ground.some((g) => Number.isNaN(g) || g === -Infinity)) return fail('Too steep');
-  if (ground.some(Number.isNaN)) return fail('Blocked');
-  if (ground.some((g) => g === -Infinity)) return fail('Too steep');
-  if (!snap) out.y = Math.max(...ground) + B.legMin;
-  const y = out.y;
+  // Ground that starts in rock at a leg or has none under it is a hillside.
+  if (ground.some((g) => Number.isNaN(g) || g === -Infinity)) return fail('Too steep');
+  const y = (out.y = Math.max(...ground) + B.legMin);
   out.legs = ground.slice(0, 4).map((g) => y - g);
-  if (ground.some((g) => y - g < B.legMin - LEG_TOL)) return fail('Blocked');
   if (ground.some((g) => y - g > B.legMax + LEG_TOL)) return fail('Too steep');
   if (hullBlocked(kind, out.x, y, out.z, out.yaw, env.world)) return fail('Blocked');
-  const why = env.short(kind as BuildKind);
+  const why = env.short(kind);
   return why ? fail(why) : out;
 }
 
@@ -1031,7 +802,7 @@ function rayBox(o: readonly number[], v: readonly number[], lo: readonly number[
 function moduleT(m: Module, eye: Vec3, dir: Vec3, maxT: number): number {
   const d = MODULES[m.kind], c = Math.cos(m.yaw), s = Math.sin(m.yaw), dx = eye.x - m.x, dz = eye.z - m.z;
   return rayBox([dx * c - dz * s, eye.y - m.y, dx * s + dz * c], [dir.x * c - dir.z * s, dir.y, dir.x * s + dir.z * c],
-    [-d.half.x, -Math.max(B.slab, ...m.legs), -d.half.z], [d.half.x, d.height, d.half.z], maxT);
+    [-d.half.x, -Math.max(0, ...m.legs), -d.half.z], [d.half.x, d.height, d.half.z], maxT);
 }
 
 /** The module a view ray (unit `dir`) meets first within reach, or null. */
@@ -1068,17 +839,10 @@ export function takeBackRefusal(base: Base, p: Piece, chest: Vec3): string | nul
   return r && r.sides.some((s) => s.id === p.hatch.id) ? 'You are in its room' : null;
 }
 
-/**
- * Why X may not take a module down (base design, 5), or null: you are inside it, or the group you are in would lose
- * its only airlock.
- */
+/** Why X may not take a machine back (base design, 5), or null: you are inside it. */
 export function removeRefusal(base: Base, id: number, chest: Vec3): string | null {
   const m = base.get(id);
   if (!m) return 'Nothing to take down';
   const d = MODULES[m.kind], [lx, lz] = toLocal(m, chest.x, chest.z);
-  if (Math.abs(lx) <= d.half.x && Math.abs(lz) <= d.half.z && chest.y >= m.y - B.slab && chest.y <= m.y + d.height) return 'You are inside it';
-  const here = base.roomAt(chest);
-  if (!here || !base.groupOfModule(here.id)?.airlocks.length) return null;
-  const after = base.groups(id).find((g) => g.ids.includes(here.id));
-  return after && after.airlocks.length === 0 ? 'That would leave you without an airlock' : null;
+  return Math.abs(lx) <= d.half.x && Math.abs(lz) <= d.half.z && chest.y >= m.y && chest.y <= m.y + d.height ? 'You are inside it' : null;
 }

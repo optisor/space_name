@@ -180,7 +180,7 @@ describe('rooms in the base', () => {
 describe('the base record', () => {
   it('round-trips machines, hatches, the kit, the builder, the rooms, the stores and what is owed', () => {
     const { base, w, h } = built();
-    base.add({ kind: 'solar', x: 30, y: 0.2, z: 40, yaw: 0.5, legs: [0.2, 0.3, 0.4, 0.5], paid: new Cargo(Infinity), fromKit: true });
+    base.add({ kind: 'solar', x: 30, y: 0.2, z: 40, yaw: 0.5, legs: [0.2, 0.3, 0.4, 0.5], fromKit: true });
     base.kit.hatch = 1;
     const u = new BuilderUnit(5, 0, 6, Math.PI);
     u.enqueue('brick', 2);
@@ -247,7 +247,7 @@ describe('the base record', () => {
 
   it('loads a save made under looser tuning: stores cut to their maxima, long legs kept', () => {
     const base = new Base();
-    base.add({ kind: 'solar', x: 30, y: 0.2, z: 40, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], paid: new Cargo(Infinity), fromKit: true });
+    base.add({ kind: 'solar', x: 30, y: 0.2, z: 40, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit: true });
     const good = base.toJSON();
     const legs = [0.2, 0.2, 0.2, T.base.legMax + 1];
     const back = Base.fromJSON(JSON.parse(JSON.stringify({

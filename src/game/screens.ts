@@ -148,7 +148,7 @@ export function planetScreen(s: ScreenState): ScreenLine[] {
   return out;
 }
 
-/** What the habitat's wall screen shows (base design, 4). */
+/** What a hatch's wall screen shows (base design, 4). */
 export interface BaseScreenState {
   solarKW: number;
   usedKW: number;

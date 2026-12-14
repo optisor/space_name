@@ -84,7 +84,7 @@ function memo(world: RoomWorld): CellAt {
 }
 
 /**
- * The cheap closed test (base part 1b, 4; rulings 4 to 7): the 6-connected empty cells from `start`, the cell in front
+ * The cheap closed test (base part 1b, 4): the 6-connected empty cells from `start`, the cell in front
  * of a face. Closed when the fill stays under maxCells and every bounding cell seals (hatch cells seal). A fill that
  * stays under the limit with a loose or porous bounding cell leaks at the first such cell met. A fill that reaches
  * maxCells is 'open': the leak search (`findEscapeLeak`) says where. A face against a solid cell has no room ('wall');
@@ -157,7 +157,7 @@ export function checkRoom(world: RoomWorld, start: Cell, origin: Cell): RoomChec
 }
 
 /**
- * The planet's cells for room checks (ruling 1): a hatch's cell; else a broken block is empty and a placed one its
+ * The planet's cells for room checks (base part 1b, 4): a hatch's cell; else a broken block is empty and a placed one its
  * material; else untouched ground by its centre sample, solid or empty; UNKNOWN where its tiles are not loaded.
  */
 export function worldCells(field: Pick<SolidityField, 'natural'>, blocks: BlockLookup, hatch: (x: number, y: number, z: number) => boolean): RoomWorld {

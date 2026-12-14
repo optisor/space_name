@@ -246,7 +246,7 @@ export class GameSession {
   private readonly fpGait = new Gait();
   /** The helmet lamp: one spotlight for the whole visit, dark when off. */
   private lamp: HelmetLamp | null = null;
-  /** The built modules in the scene, their lamp and wall screens. */
+  /** The built machines and hatches in the scene, with the hatch screens and the leak marker. */
   private baseView: BaseView | null = null;
   /** Build mode and its ghost, made at the start of each visit. */
   private build: BuildMode | null = null;
@@ -258,11 +258,11 @@ export class GameSession {
   private builderView: BuilderView | null = null;
   /** The builder screen is open. */
   private builderOpen = false;
-  /** A hatch cycling: which, the side you go to, and the seconds left (ruling 24). */
+  /** A hatch cycling: which, the side you go to, and the seconds left (base part 1b, 4). */
   private crossing: { id: number; to: Side; left: number } | null = null;
   /**
    * The rooms need checking again: a block changed near a hatch, or the base did. Checked at most once a frame, and
-   * not until the ground under every hatch is loaded (ruling 27).
+   * not until the ground under every hatch is loaded (base part 1b, 4).
    */
   private roomsDirty = true;
   /** The base's revision the rooms were last marked for (a hatch placed or taken marks them). */
@@ -488,7 +488,7 @@ export class GameSession {
     // refreshKit ran before they existed: dress them for the kit now.
     this.fpArms.setLook(this.kit.look());
     this.lamp.setRange(this.kit.stats().lampRange);
-    // The base's lamp (dark) and a wall-screen stand-in go in now, like the helmet lamp, so warmShaders compiles for them.
+    // A hatch-screen stand-in and the leak marker go in now, like the helmet lamp, so warmShaders compiles for them.
     this.baseView = new BaseView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.baseView.sync(this.base, false);
     // The builder's model is in the scene (shown) while the shaders warm, whether or not it has been unloaded yet.
@@ -1022,7 +1022,7 @@ export class GameSession {
 
   /**
    * A right click places the chosen block (base part 1b, 4 and 5): not in a machine's, the builder's or a hatch's
-   * footprint, not where you stand, and a loose or porous block not in or beside a closed room (ruling 26).
+   * footprint, not where you stand, and a loose or porous block not in or beside a closed room.
    */
   private place(): void {
     if (!this.active() || this.build?.open) return;
@@ -1138,7 +1138,7 @@ export class GameSession {
     if (i >= 0) this.onPanel('body');
   }
 
-  /** E at a hatch (base part 1b, 4; ruling 24): it cycles for `cycle` s, holding you still, then you stand beyond its far face. */
+  /** E at a hatch (base part 1b, 4): it cycles for `cycle` s, holding you still, then you stand beyond its far face. */
   private cycleHatch(hs: HatchSide): void {
     const h = this.base.getHatch(hs.id);
     if (!h || this.crossing) return;
@@ -1188,7 +1188,7 @@ export class GameSession {
     return distToRect({ x: u.x, z: u.z, yaw: u.yaw, hx: w / 2, hz: d / 2 }, this.player) <= T.base.builder.reach;
   }
 
-  /** Where the builder takes blocks from, in order (ruling 14): the backpack (you beside it), the mule, the hold. */
+  /** Where the builder takes blocks from, in order (base part 1b, 3): the backpack (you beside it), the mule, the hold. */
   private builderSources(u: BuilderUnit): Cargo[] {
     const out: Cargo[] = [], bag = this.kit.backpack(), m = this.mule, l = this.lander.at;
     if (bag && !this.aboard && this.nearBuilder(u)) out.push(bag);
@@ -1211,7 +1211,7 @@ export class GameSession {
   }
 
   /**
-   * The lander unloads the builder once the ground where it goes is loaded (ruling 20). The spot is searched on whole
+   * The lander unloads the builder once the ground where it goes is loaded (base part 1b, 3). The spot is searched on whole
    * world metres: the lander's point rounded to one.
    */
   private unloadBuilder(): void {
@@ -1280,7 +1280,7 @@ export class GameSession {
     return this.cells.world;
   }
 
-  /** Checks every room now; until the ground under every hatch is loaded it waits, the rooms left as they were (ruling 27). */
+  /** Checks every room now; until the ground under every hatch is loaded it waits, the rooms left as they were (base part 1b, 4). */
   private recheckRooms(): void {
     const w = this.roomWorld();
     if (!w || !this.base.hatches.every((h) => this.scene.ready(h.x, h.z))) {
@@ -1303,7 +1303,7 @@ export class GameSession {
 
   /**
    * The leak marker (base part 1b, 4): the nearest hatch within room.near, while building or within leakShow of it; its
-   * leak alone is searched (ruling P10), and none while the rooms wait to be checked again.
+   * leak alone is searched, and none while the rooms wait to be checked again.
    */
   private showLeak(): void {
     const v = this.baseView;
@@ -1415,9 +1415,9 @@ export class GameSession {
       this.onMessage(p.why, true);
       return;
     }
-    const kind: BuildKind = p.kind === 'hatch' ? 'hatch' : (p.kind as BuildKind), fromKit = !this.freeBuild;
+    const kind: BuildKind = p.kind, fromKit = !this.freeBuild;
     if (p.kind === 'hatch') this.base.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit });
-    else this.base.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, paid: new Cargo(Infinity), fromKit });
+    else this.base.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, fromKit });
     if (fromKit) this.base.kit[kind]--;
     this.baseView?.sync(this.base, true);
     this.recheckRooms();
@@ -1440,7 +1440,7 @@ export class GameSession {
       this.onMessage(why, true);
       return;
     }
-    const kind: BuildKind = hit.kind === 'hatch' ? 'hatch' : (hit.module.kind as BuildKind);
+    const kind: BuildKind = hit.kind === 'hatch' ? 'hatch' : hit.module.kind;
     const fromKit = hit.kind === 'hatch' ? hit.hatch.fromKit : !!hit.module.fromKit;
     if (hit.kind === 'hatch') this.base.removeHatch(hit.hatch.id);
     else this.base.remove(hit.module.id);
@@ -1803,7 +1803,7 @@ export class GameSession {
     this.setChest();
     this.air = this.aboard ? NO_ROOM_AIR : b.roomAir(this.chest);
     if (this.air.refill) b.refill(this.oxygen);
-    // What base part 1 owes goes into the hold as it fits (ruling 25): tried again only when the hold's room changed.
+    // What base part 1 owes goes into the hold as it fits (base part 1b, 6): tried again only when the hold's room changed.
     if (!b.owed.empty()) {
       const free = this.lander.hold.free();
       if (free !== this.owedFree) {
@@ -1812,11 +1812,11 @@ export class GameSession {
         this.dirty = true;
       }
     }
-    this.baseView?.update(b, dt, null);
+    this.baseView?.update(b, dt);
     this.showLeak();
   }
 
-  /** The habitats' wall screens, on foot, at most screenHz times a second. */
+  /** The hatch screens, on foot, at most screenHz times a second. */
   private drawBaseScreens(dt: number): void {
     const v = this.baseView;
     if (!v || this.aboard || !v.hasScreens()) return;
@@ -2141,7 +2141,7 @@ export class GameSession {
         : null,
       drop: d && dropItem ? `${itemName(dropItem, ids)} · ${formatMass(itemKg(dropItem, d.tonnes))}` : null,
       visor: this.visor,
-      // Every full room is breathable, whatever the store holds (ruling P4).
+      // Every full room is breathable, whatever the store holds (base part 1b, 4).
       baseAir: this.air.breathable,
       inRoom: !!this.air.room,
       hatch: !this.aboard && !!this.base.hatchNear(this.chest),

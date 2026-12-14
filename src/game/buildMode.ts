@@ -123,7 +123,7 @@ export class BuildMode {
   }
 
   private show(p: BuildPlacement): void {
-    const kind: BuildKind = p.kind === 'hatch' ? 'hatch' : (p.kind as BuildKind);
+    const kind: BuildKind = p.kind;
     if (this.ghostKind !== kind) {
       this.detach(this.ghost.root);
       disposeGeometry(this.ghost.root);

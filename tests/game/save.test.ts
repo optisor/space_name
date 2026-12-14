@@ -260,7 +260,7 @@ describe('the base in the record', () => {
   it('keeps a base, and a record without one loads with none', () => {
     const r = record();
     const base = new Base();
-    base.add({ kind: 'solar', x: 30, y: 0.2, z: 40, yaw: 0.5, legs: [0.2, 0.3, 0.4, 0.5], paid: new Cargo(Infinity) });
+    base.add({ kind: 'solar', x: 30, y: 0.2, z: 40, yaw: 0.5, legs: [0.2, 0.3, 0.4, 0.5] });
     base.water = 12;
     r.base = base;
     const back = decodePlayer(encodePlayer(r));

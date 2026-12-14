@@ -38,8 +38,8 @@ export function makeCanvas(w: number, h: number): HTMLCanvasElement | null {
 }
 
 /**
- * Paints a screen's lines onto a canvas (the first line is the title): the cockpit's screens and the habitat's wall
- * screen. False when the canvas gives no 2D context.
+ * Paints a screen's lines onto a canvas (the first line is the title): the cockpit's screens and the hatch
+ * screens. False when the canvas gives no 2D context.
  */
 export function paintScreen(canvas: HTMLCanvasElement, lines: readonly ScreenLine[], icons: Readonly<Partial<Record<ItemId, CanvasImageSource>>> | null): boolean {
   const ctx = canvas.getContext('2d');
