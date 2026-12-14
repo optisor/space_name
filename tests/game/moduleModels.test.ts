@@ -1,0 +1,66 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { MODULES, MODULE_KINDS } from '../../src/data/modules';
+import { ModelMaterials } from '../../src/game/itemModels';
+import { MODULE_VIEW, buildModule, ghostMaterial, inward, paintGhost, setLegs, setUnfold } from '../../src/game/moduleModels';
+
+/** The floor slab under a module's walking floor (tuning base.slab). */
+const B_SLAB = 0.2;
+
+describe('module models', () => {
+  it('builds every module within its size, on four legs, with its doors', () => {
+    const mats = new ModelMaterials();
+    for (const k of MODULE_KINDS) {
+      const m = buildModule(k, mats);
+      const d = MODULES[k];
+      expect(m.legs).toHaveLength(4);
+      expect(m.doors).toHaveLength(d.pressurised ? 2 : 0);
+      expect(!!m.screen).toBe(k === 'habitat');
+      const box = new THREE.Box3().setFromObject(m.body);
+      expect(box.max.y).toBeLessThanOrEqual(d.height + 0.15);
+      expect(box.min.y).toBeGreaterThanOrEqual(-B_SLAB - 0.05);
+      expect(Math.max(box.max.x, -box.min.x)).toBeLessThanOrEqual(d.half.x + 0.15);
+      expect(Math.max(box.max.z, -box.min.z)).toBeLessThanOrEqual(d.half.z + 0.15);
+      expect(MODULE_VIEW[k]).toHaveLength(3);
+      m.root.traverse((c) => {
+        if (c instanceof THREE.Mesh && c !== m.screen) expect(c.material).toBeInstanceOf(THREE.MeshStandardMaterial);
+      });
+    }
+  });
+
+  it('sets the legs and unfolds the body', () => {
+    const m = buildModule('generator', new ModelMaterials());
+    setLegs(m, [0.3, 0.6, 0.9, 1.2]);
+    expect(m.legs.map((l) => l.scale.y)).toEqual([0.3, 0.6, 0.9, 1.2]);
+    setUnfold(m, 0);
+    expect(m.body.scale.y).toBeCloseTo(0.02, 9);
+    setUnfold(m, 0.5);
+    expect(m.body.scale.y).toBe(0.5);
+    setUnfold(m, 2);
+    expect(m.body.scale.y).toBe(1);
+  });
+
+  it('draws the habitat screen with the material it is given', () => {
+    const screen = new THREE.MeshBasicMaterial();
+    expect(buildModule('habitat', new ModelMaterials(), screen).screen?.material).toBe(screen);
+  });
+
+  it('paints a ghost in one see-through material that casts no shadow', () => {
+    const m = buildModule('corridor', new ModelMaterials()), g = ghostMaterial();
+    expect(g.transparent).toBe(true);
+    expect(g.depthWrite).toBe(false);
+    paintGhost(m, g);
+    m.root.traverse((c) => {
+      if (c instanceof THREE.Mesh) {
+        expect(c.material).toBe(g);
+        expect(c.castShadow).toBe(false);
+      }
+    });
+  });
+
+  it('turns a geometry inside out', () => {
+    const g = new THREE.BufferGeometry();
+    g.setIndex([0, 1, 2, 3, 4, 5]);
+    expect(Array.from(inward(g).getIndex()!.array)).toEqual([0, 2, 1, 3, 5, 4]);
+  });
+});
