@@ -29,12 +29,67 @@ function imageReady(img: CanvasImageSource): boolean {
 }
 
 /** A canvas when there is a page to make one (none in node tests). */
-function makeCanvas(w: number, h: number): HTMLCanvasElement | null {
+export function makeCanvas(w: number, h: number): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   return c;
+}
+
+/**
+ * Paints a screen's lines onto a canvas (the first line is the title): the cockpit's screens and the habitat's wall
+ * screen. False when the canvas gives no 2D context.
+ */
+export function paintScreen(canvas: HTMLCanvasElement, lines: readonly ScreenLine[], icons: Readonly<Partial<Record<ItemId, CanvasImageSource>>> | null): boolean {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  const W = canvas.width, H = canvas.height, pad = Math.round(H * 0.06);
+  ctx.fillStyle = INK.bg;
+  ctx.fillRect(0, 0, W, H);
+  // Each line takes a row; a line with a bar takes a little more for the bar under it, one with pictures
+  // the label's row, the pictures (1.6 rows) and a gap (0.2).
+  const units = lines.reduce((n, l) => n + (l.pics ? 2.8 : l.bar !== undefined ? 1.5 : 1), 0) || 1;
+  const row = Math.min(H * 0.12, (H - 2 * pad) / units);
+  const px = Math.max(8, Math.floor(row * 0.78));
+  const width = W - 2 * pad;
+  ctx.textBaseline = 'top';
+  let y = pad;
+  lines.forEach((l, i) => {
+    const title = i === 0;
+    ctx.font = `${title ? 700 : 500} ${px}px ${FONT}`;
+    ctx.fillStyle = l.warn ? INK.warn : title ? INK.title : INK.text;
+    ctx.fillText(l.text, pad, y + (row - px) / 2, width);
+    y += row;
+    if (title) {
+      ctx.fillStyle = INK.rule;
+      ctx.fillRect(pad, y - 2, width, 2);
+    }
+    if (l.bar !== undefined) {
+      const bh = Math.max(4, Math.round(row * 0.3)), share = Math.max(0, Math.min(1, Number.isFinite(l.bar) ? l.bar : 0));
+      ctx.fillStyle = l.warn ? INK.warnTrack : INK.track;
+      ctx.fillRect(pad, y, width, bh);
+      ctx.fillStyle = l.warn ? INK.warn : INK.text;
+      ctx.fillRect(pad, y, Math.round(width * share), bh);
+      y += row * 0.5;
+    }
+    if (l.pics) {
+      const size = Math.min(row * 1.6, width / l.pics.length - 6);
+      l.pics.forEach((id, k) => {
+        const x = pad + k * (size + 6);
+        ctx.fillStyle = INK.track;
+        ctx.fillRect(x, y, size, size);
+        const img = id ? icons?.[id] : null;
+        if (img && imageReady(img)) ctx.drawImage(img, x, y, size, size);
+        else {
+          ctx.strokeStyle = INK.rule;
+          ctx.strokeRect(x + 1, y + 1, size - 2, size - 2);
+        }
+      });
+      y += size + row * 0.2;
+    }
+  });
+  return true;
 }
 
 /**
@@ -93,54 +148,8 @@ export class Cockpit {
   /** Redraws one screen's canvas from its lines; the first line is the title. The caller decides how often. */
   draw(id: ScreenId, lines: readonly ScreenLine[]): void {
     const s = this.screens.get(id);
-    const ctx = s?.canvas?.getContext('2d');
-    if (!s || !s.canvas || !s.texture || !ctx) return;
-    const W = s.canvas.width, H = s.canvas.height, pad = Math.round(H * 0.06);
-    ctx.fillStyle = INK.bg;
-    ctx.fillRect(0, 0, W, H);
-    // Each line takes a row; a line with a bar takes a little more for the bar under it, one with pictures
-    // the label's row, the pictures (1.6 rows) and a gap (0.2).
-    const units = lines.reduce((n, l) => n + (l.pics ? 2.8 : l.bar !== undefined ? 1.5 : 1), 0) || 1;
-    const row = Math.min(H * 0.12, (H - 2 * pad) / units);
-    const px = Math.max(8, Math.floor(row * 0.78));
-    const width = W - 2 * pad;
-    ctx.textBaseline = 'top';
-    let y = pad;
-    lines.forEach((l, i) => {
-      const title = i === 0;
-      ctx.font = `${title ? 700 : 500} ${px}px ${FONT}`;
-      ctx.fillStyle = l.warn ? INK.warn : title ? INK.title : INK.text;
-      ctx.fillText(l.text, pad, y + (row - px) / 2, width);
-      y += row;
-      if (title) {
-        ctx.fillStyle = INK.rule;
-        ctx.fillRect(pad, y - 2, width, 2);
-      }
-      if (l.bar !== undefined) {
-        const bh = Math.max(4, Math.round(row * 0.3)), share = Math.max(0, Math.min(1, Number.isFinite(l.bar) ? l.bar : 0));
-        ctx.fillStyle = l.warn ? INK.warnTrack : INK.track;
-        ctx.fillRect(pad, y, width, bh);
-        ctx.fillStyle = l.warn ? INK.warn : INK.text;
-        ctx.fillRect(pad, y, Math.round(width * share), bh);
-        y += row * 0.5;
-      }
-      if (l.pics) {
-        const size = Math.min(row * 1.6, width / l.pics.length - 6);
-        l.pics.forEach((id, k) => {
-          const x = pad + k * (size + 6);
-          ctx.fillStyle = INK.track;
-          ctx.fillRect(x, y, size, size);
-          const img = id ? this.icons?.[id] : null;
-          if (img && imageReady(img)) ctx.drawImage(img, x, y, size, size);
-          else {
-            ctx.strokeStyle = INK.rule;
-            ctx.strokeRect(x + 1, y + 1, size - 2, size - 2);
-          }
-        });
-        y += size + row * 0.2;
-      }
-    });
-    s.texture.needsUpdate = true;
+    if (!s || !s.canvas || !s.texture) return;
+    if (paintScreen(s.canvas, lines, this.icons)) s.texture.needsUpdate = true;
   }
 
   /** The nearest screen a world ray meets, or null (also while hidden). */

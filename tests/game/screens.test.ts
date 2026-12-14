@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  equipScreen, holdScreen, WAYS, way, lifeScreen, MAX_SCREEN_LINES, planetScreen, powerScreen, type ScreenState,
+  equipScreen, holdScreen, WAYS, way, lifeScreen, MAX_SCREEN_LINES, planetScreen, powerScreen, baseScreen, type BaseScreenState, type ScreenState,
 } from '../../src/game/screens';
 
 const sample = (): ScreenState => ({
@@ -183,5 +183,37 @@ describe('screens', () => {
     for (const f of [holdScreen, lifeScreen, powerScreen, equipScreen, planetScreen]) {
       expect(f(sample()).length).toBeLessThanOrEqual(MAX_SCREEN_LINES + 1);
     }
+  });
+});
+
+describe('base screens', () => {
+  const bs = (): BaseScreenState => ({
+    solarKW: 1.6, usedKW: 1.6, sun: 0.394, waterKg: 12.3, waterMaxKg: 2000, oxygenKg: 0.43, oxygenMaxKg: 200,
+    machines: [{ name: 'Solar array 1', text: '0.8 kW' }, { name: 'Oxygen generator 1', text: 'Splitting water · 1.6 kW' }],
+  });
+
+  it("shows the base's power, stores and machines", () => {
+    const l = baseScreen(bs());
+    expect(texts(l)).toEqual([
+      'BASE', 'Power 1.6 kW in · 1.6 kW used', 'Sun 39%', 'Water 12 kg / 2 t', 'Oxygen 0.4 kg / 200 kg',
+      'Solar array 1: 0.8 kW', 'Oxygen generator 1: Splitting water · 1.6 kW',
+    ]);
+    expect(l[3].bar).toBeCloseTo(12.3 / 2000, 9);
+    expect(l[4].warn).toBe(false);
+  });
+
+  it('warns with no oxygen, says when there are no machines, and fits many', () => {
+    expect(baseScreen({ ...bs(), oxygenKg: 0 })[4].warn).toBe(true);
+    expect(texts(baseScreen({ ...bs(), machines: [] }))).toContain('No machines');
+    const many = baseScreen({ ...bs(), machines: Array.from({ length: 8 }, (_, i) => ({ name: `Solar array ${i + 1}`, text: '0.8 kW' })) });
+    expect(many).toHaveLength(MAX_SCREEN_LINES + 1);
+    expect(many[many.length - 1].text).toBe('and 4 more');
+  });
+
+  it("adds the base's water and oxygen to life support once there is a base", () => {
+    expect(texts(lifeScreen(sample())).some((t) => t.startsWith('Base'))).toBe(false);
+    const l = lifeScreen({ ...sample(), base: { waterKg: 12.3, waterMaxKg: 2000, oxygenKg: 0.43, oxygenMaxKg: 200 } });
+    expect(texts(l)).toContain('Base water 12 kg / 2 t');
+    expect(texts(l)).toContain('Base O₂ 0.4 kg / 200 kg');
   });
 });

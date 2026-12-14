@@ -31,6 +31,8 @@ export interface ScreenState {
   lander: { dist: number; bearing: number };
   bodies: { dist: number; bearing: number }[];
   surfaceSeconds: number;
+  /** The base's stores, once a module is built (base design, 4); absent before. */
+  base?: { waterKg: number; waterMaxKg: number; oxygenKg: number; oxygenMaxKg: number };
 }
 
 /** The value, or `fallback` when it is NaN or infinite. */
@@ -40,6 +42,9 @@ const pct = (v: number) => `${Math.round(clamp01(v) * 100)}%`;
 const num = (v: number) => String(Number(finite(v).toFixed(1)));
 const dash = '\u2014';
 const mass = (kg: number) => (Number.isFinite(kg) ? formatMass(kg) : dash);
+/** A store's mass: tenths of a kg under 10 kg ("0.4 kg"), then as formatMass. */
+const store = (kg: number) => (Number.isFinite(kg) ? (kg < 10 ? `${Math.max(0, kg).toFixed(1)} kg` : formatMass(kg)) : dash);
+const share = (v: number, max: number) => clamp01(max > 0 ? v / max : 0);
 const dist = (m: number) => (Number.isFinite(m) ? formatDistance(m) : dash);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -91,6 +96,11 @@ export function lifeScreen(s: ScreenState): ScreenLine[] {
   else if (low) out.push({ text: "Ship's oxygen low", warn: true });
   out.push({ text: `Ship O₂ ${pct(air)} · ${plural(Math.max(0, Math.floor(finite(s.shipAir.refills))), 'refill')}`, bar: air, warn: empty || low });
   out.push({ text: `Suit tank ${pct(s.suitTank)}`, bar: clamp01(s.suitTank) });
+  if (s.base) {
+    const b = s.base;
+    out.push({ text: `Base water ${store(b.waterKg)} / ${store(b.waterMaxKg)}`, bar: share(b.waterKg, b.waterMaxKg) });
+    out.push({ text: `Base O₂ ${store(b.oxygenKg)} / ${store(b.oxygenMaxKg)}`, bar: share(b.oxygenKg, b.oxygenMaxKg) });
+  }
   out.push({ text: `Crew aboard ${s.crew.aboard} · left ${s.crew.left}` });
   out.push({ text: empty ? 'Cabin air thin' : 'Cabin air breathable' });
   return out;
@@ -135,5 +145,34 @@ export function planetScreen(s: ScreenState): ScreenLine[] {
   s.bodies.slice(0, shown).forEach((b, i) => out.push({ text: `Body ${i + 1} ${where(b)}` }));
   if (s.bodies.length > shown) out.push({ text: `and ${s.bodies.length - shown} more` });
   out.push({ text: `On surface ${clock(s.surfaceSeconds)}` });
+  return out;
+}
+
+/** What the habitat's wall screen shows (base design, 4). */
+export interface BaseScreenState {
+  solarKW: number;
+  usedKW: number;
+  /** The sun's height factor, 0 to 1. */
+  sun: number;
+  waterKg: number;
+  waterMaxKg: number;
+  oxygenKg: number;
+  oxygenMaxKg: number;
+  machines: { name: string; text: string }[];
+}
+
+export function baseScreen(s: BaseScreenState): ScreenLine[] {
+  const out: ScreenLine[] = [
+    { text: 'BASE' },
+    { text: `Power ${num(s.solarKW)} kW in · ${num(s.usedKW)} kW used` },
+    { text: `Sun ${pct(s.sun)}` },
+    { text: `Water ${store(s.waterKg)} / ${store(s.waterMaxKg)}`, bar: share(s.waterKg, s.waterMaxKg) },
+    { text: `Oxygen ${store(s.oxygenKg)} / ${store(s.oxygenMaxKg)}`, bar: share(s.oxygenKg, s.oxygenMaxKg), warn: !(s.oxygenKg > 0) },
+  ];
+  if (s.machines.length === 0) out.push({ text: 'No machines' });
+  const room = MAX_SCREEN_LINES - (out.length - 1);
+  const shown = s.machines.length > room ? room - 1 : s.machines.length;
+  for (const m of s.machines.slice(0, shown)) out.push({ text: `${m.name}: ${m.text}` });
+  if (s.machines.length > shown) out.push({ text: `and ${s.machines.length - shown} more` });
   return out;
 }
