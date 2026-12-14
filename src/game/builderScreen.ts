@@ -52,6 +52,11 @@ export function statusText(s: BuilderScreenState): string {
   return 'Idle';
 }
 
+/** What a redraw depends on: everything shown except the job's progress, which is updated in place. */
+export function structureKey(s: BuilderScreenState): string {
+  return JSON.stringify({ ...s, job: s.job ? s.job.recipe : null });
+}
+
 /** What the screen asks the session to do. */
 export interface BuilderSource {
   view(): BuilderScreenState | null;
@@ -70,6 +75,7 @@ export class BuilderScreen {
   private readonly root: HTMLElement;
   private readonly body: HTMLElement;
   private key = '';
+  private statusText: HTMLElement | null = null;
   private readonly unbind: () => void;
 
   constructor(parent: HTMLElement, private readonly icons: BlockIcons, private readonly source: BuilderSource) {
@@ -99,8 +105,8 @@ export class BuilderScreen {
   open(): void {
     this.root.hidden = false;
     this.key = '';
-    this.refresh();
     if (document.pointerLockElement) document.exitPointerLock();
+    this.refresh();
   }
 
   close(): void {
@@ -117,10 +123,12 @@ export class BuilderScreen {
       this.close();
       return;
     }
-    const k = JSON.stringify(s);
-    if (k === this.key) return;
-    this.key = k;
-    this.draw(s);
+    const k = structureKey(s);
+    if (k !== this.key) {
+      this.key = k;
+      this.draw(s);
+    }
+    if (this.statusText) this.statusText.textContent = statusText(s);
   }
 
   dispose(): void {
@@ -167,7 +175,7 @@ export class BuilderScreen {
     const side = el('div', 'bs-side', b);
     const status = el('div', 'bs-status', side);
     if (s.job) this.pic(status, RECIPES[s.job.recipe].output, 'bs-making');
-    el('span', '', status, statusText(s));
+    this.statusText = el('span', '', status, statusText(s));
     const queue = el('div', 'bs-queue', side);
     if (s.job) this.pic(queue, RECIPES[s.job.recipe].output, 'bs-job');
     for (const r of s.queue.slice(0, 20)) this.pic(queue, RECIPES[r].output, 'bs-q');

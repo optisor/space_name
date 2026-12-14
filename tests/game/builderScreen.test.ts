@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BuilderUnit } from '../../src/game/builderUnit';
-import { builderScreenState, statusText } from '../../src/game/builderScreen';
+import { builderScreenState, statusText, structureKey } from '../../src/game/builderScreen';
 import { Cargo } from '../../src/game/cargo';
 import { itemKg, type ItemKind } from '../../src/game/mass';
 import { BRICK, GLASS, REGOLITH, SAND, SANDSTONE } from '../../src/geology/materials';
@@ -40,5 +40,19 @@ describe('the builder screen state', () => {
     s = builderScreenState(u, src, []);
     expect(s.waiting).toBe(true);
     expect(statusText(s)).toBe('Waiting for blocks · 2 queued');
+  });
+
+  it('keeps the redraw key while only the job progress changes', () => {
+    const u = new BuilderUnit(0, 0, 0, 0);
+    u.enqueue('brick', 3);
+    const src = [cargo(REGOLITH, 6)];
+    u.step(1, src);
+    const a = builderScreenState(u, src, []);
+    u.step(1, src);
+    const b = builderScreenState(u, src, []);
+    expect(b.job!.share).toBeGreaterThan(a.job!.share);
+    expect(structureKey(b)).toBe(structureKey(a));
+    u.step(6, src);
+    expect(structureKey(builderScreenState(u, src, []))).not.toBe(structureKey(a));
   });
 });
