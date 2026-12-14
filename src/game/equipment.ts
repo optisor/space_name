@@ -272,6 +272,23 @@ export function statsOf(look: Look): Stats {
   };
 }
 
+/** An item as a save keeps it (equipment design, 8; hold design, 2). */
+export function itemToJSON(it: Item): Record<string, unknown> {
+  return {
+    id: it.id,
+    ...(it.pack !== undefined ? { pack: it.pack } : {}),
+    ...(it.count !== undefined ? { count: it.count } : {}),
+    ...(it.contents ? { contents: it.contents.toJSON() } : {}),
+  };
+}
+
+/** Strict: an item as itemToJSON writes it; throws 'Item is corrupt' on anything else. */
+export function itemFromJSON(v: unknown): Item {
+  return readItem(v, () => {
+    throw new Error('Item is corrupt');
+  });
+}
+
 /** One crew member's slots (equipment design, 1 to 4). */
 export class Equipment {
   readonly slots = Object.fromEntries(SLOT_IDS.map((s) => [s, null])) as Record<SlotId, Item | null>;
@@ -427,12 +444,7 @@ export class Equipment {
     for (const s of SLOT_IDS) {
       const it = this.slots[s];
       if (!it) continue;
-      slots[s] = {
-        id: it.id,
-        ...(it.pack !== undefined ? { pack: it.pack } : {}),
-        ...(it.count !== undefined ? { count: it.count } : {}),
-        ...(it.contents ? { contents: it.contents.toJSON() } : {}),
-      };
+      slots[s] = itemToJSON(it);
     }
     return { v: 1, slots };
   }

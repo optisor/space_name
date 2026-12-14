@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
+import { Cargo } from '../../src/game/cargo';
+import { Equipment, startLocker, type Item } from '../../src/game/equipment';
+import { GroundItems, groundItemAt, loadPickups, pileSpots, stowItem, takeOff } from '../../src/game/groundItems';
+import { BRICK } from '../../src/geology/materials';
+
+const ids = () => {
+  let n = 0;
+  return () => ++n;
+};
+/** Flat ground: solid below y = 10, a wall at x 15–16 and a hole at x 20–21 when asked. */
+function world() {
+  const w = { open: false, wall: false };
+  const solidity = (x: number, y: number, _z: number) => (w.wall && x >= 15 && x < 16 ? 1 : w.open && x >= 20 && x < 21 ? -1 : y < 10 ? 1 : -1);
+  return { w, solidity };
+}
+const run = (g: GroundItems, seconds: number) => {
+  for (let t = 0; t < seconds; t += 1 / 60) g.step(1 / 60);
+};
+const laser: Item = { id: 'laser2', pack: null };
+
+describe('item drops', () => {
+  it('fall and rest with their lowest point on the ground, and fall again when it goes', () => {
+    const { w, solidity } = world(), g = new GroundItems(solidity, 1.6);
+    const it = g.put(laser, { x: 20.5, y: 12, z: 5 });
+    expect(it.item).toEqual(laser);
+    expect(it.item).not.toBe(laser);
+    run(g, 5);
+    expect(it.resting).toBe(true);
+    expect(it.y).toBeGreaterThanOrEqual(10);
+    expect(it.y).toBeLessThan(10.03);
+    w.open = true;
+    g.groundChanged();
+    run(g, 1);
+    expect(it.y).toBeLessThan(9.5);
+  });
+
+  it('are aimed at in front within reach, not through the ground, and taken once', () => {
+    const { w, solidity } = world(), g = new GroundItems(solidity, 1.6);
+    const it = g.put({ id: 'charge', count: 30 }, { x: 20.5, y: 10, z: 5 });
+    run(g, 1);
+    const eye = { x: 10.5, y: 10 + T.gear.setDown.aimUp, z: 5 }, ahead = { x: 1, y: 0, z: 0 };
+    expect(g.aimed(eye, ahead, 12)).toEqual({ item: it, dist: expect.closeTo(10, 6) });
+    expect(g.aimed(eye, ahead, 7)).toBeNull();
+    expect(g.aimed(eye, { x: -1, y: 0, z: 0 }, 12)).toBeNull();
+    w.wall = true;
+    expect(g.aimed(eye, ahead, 12)).toBeNull();
+    expect(g.take(it.id)).toEqual({ id: 'charge', count: 30 });
+    expect(g.items).toHaveLength(0);
+    expect(g.take(it.id)).toBeNull();
+  });
+
+  it('are saved where they lie and come back waiting for their ground to load', () => {
+    let known = false;
+    const g = new GroundItems((_x, y) => (known ? (y < 10 ? 1 : -1) : NaN), 1.6);
+    g.restore([{ item: laser, x: 3, y: 10.5, z: 0 }]);
+    run(g, 1);
+    expect(g.items[0].y).toBe(10.5);
+    known = true;
+    run(g, 2);
+    expect(g.items[0].resting).toBe(true);
+    expect(g.items[0].y).toBeLessThan(10.03);
+    expect(g.saved()).toEqual([{ item: laser, x: 3, y: g.items[0].y, z: 0 }]);
+    expect(g.put(laser, { x: 0, y: 11, z: 0 }).id).not.toBe(g.items[0].id);
+  });
+});
+
+describe('setting down', () => {
+  it('lays a pile on a square grid round the point', () => {
+    const at = { x: 10, y: 5, z: 20 };
+    expect(pileSpots(1, at, 0.6)).toEqual([at]);
+    const four = pileSpots(4, at, 0.6);
+    expect(four.map((p) => [p.x - 10, p.z - 20].map((v) => Math.round(v * 10) / 10))).toEqual([[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]);
+    expect(pileSpots(3, at, 0.6).map((p) => p.y)).toEqual([5, 5, 5]);
+    expect(pileSpots(10, at, 0.6)).toHaveLength(10);
+  });
+
+  it('makes one drop per block and one per lump at the stack’s average mass, changing nothing', () => {
+    const c = new Cargo(40000);
+    for (let i = 0; i < 3; i++) c.add({ kind: 'block', material: BRICK }, 1800);
+    c.add({ kind: 'ore', slot: 4 }, 12);
+    c.add({ kind: 'ore', slot: 4 }, 18);
+    c.add({ kind: 'item', id: 'pack', pack: 2 }, 4);
+    expect(loadPickups(c, 0, 2)).toEqual([0, 1].map(() => ({ kind: 'block', material: BRICK, slot: 0, tonnes: 0 })));
+    expect(loadPickups(c, 1, 9)).toEqual([0, 1].map(() => ({ kind: 'ore', material: 0, slot: 4, tonnes: 0.015 })));
+    expect(loadPickups(c, 2, 1)).toEqual([]);
+    expect(loadPickups(c, 0, 0)).toEqual([]);
+    expect(c.stacks.map((s) => s.count)).toEqual([3, 2, 1]);
+  });
+
+  it('sets down hand items whole, never worn kit, and outside nothing locked', () => {
+    const kit = Equipment.start(ids());
+    const right = groundItemAt({ kind: 'slot', kit, slot: 'right' }, false);
+    expect(right).toEqual({ ok: true, item: kit.slots.right });
+    expect(right.ok && right.item).not.toBe(kit.slots.right);
+    expect(groundItemAt({ kind: 'slot', kit, slot: 'suit' }, false)).toEqual({ ok: false, why: 'That changes only aboard' });
+    expect(groundItemAt({ kind: 'slot', kit, slot: 'suit' }, true)).toEqual({ ok: false, why: 'Only tools, packs and charges can be set down' });
+    expect(groundItemAt({ kind: 'slot', kit, slot: 'backpack' }, false)).toEqual({ ok: false, why: 'Only tools, packs and charges can be set down' });
+    expect(groundItemAt({ kind: 'slot', kit, slot: 'left' }, false)).toEqual({ ok: false, why: 'Nothing to set down' });
+    const locker = startLocker(ids()), i = locker.stacks.findIndex((s) => s.item.kind === 'item' && s.item.id === 'charge');
+    expect(groundItemAt({ kind: 'store', cargo: locker, stack: i, handsOnly: false }, true)).toEqual({ ok: true, item: { id: 'charge', count: T.equip.start.lockerCharges } });
+    takeOff({ kind: 'store', cargo: locker, stack: i, handsOnly: false });
+    expect(locker.stacks.some((s) => s.item.kind === 'item' && s.item.id === 'charge')).toBe(false);
+    takeOff({ kind: 'slot', kit, slot: 'right' });
+    expect(kit.slots.right).toBeNull();
+  });
+});
+
+describe('picking up an item drop', () => {
+  it('goes to a free hand, then the belt, then the backpack', () => {
+    const kit = Equipment.start(ids()); // right: laser, belt 1: charges, belt 2: a pack
+    expect(stowItem(kit, laser, 500)).toEqual({ ok: true, where: 'left' });
+    expect(stowItem(kit, laser, 500)).toEqual({ ok: true, where: 'belt3' });
+    expect(stowItem(kit, laser, 500)).toEqual({ ok: true, where: 'belt4' });
+    expect(stowItem(kit, laser, 500)).toEqual({ ok: true, where: 'backpack' });
+    expect(kit.backpack()!.stacks[0]).toMatchObject({ item: { kind: 'item', id: 'laser2', pack: null }, count: 1 });
+    expect(kit.slots.left).toEqual(laser);
+    expect(kit.slots.left).not.toBe(laser);
+  });
+
+  it('says why when nothing has room, changing nothing', () => {
+    const kit = Equipment.start(ids()); // carries 29.5 kg
+    expect(stowItem(kit, { id: 'charge', count: 30 }, 40)).toEqual({ ok: false, why: 'Suit at its limit (30 of 40 kg)' });
+    expect(kit.slots.left).toBeNull();
+    kit.slots.left = { id: 'laser1', pack: null };
+    kit.slots.belt3 = { id: 'laser1', pack: null };
+    kit.slots.belt4 = { id: 'laser1', pack: null };
+    kit.backpack()!.add({ kind: 'ore', slot: 1 }, 58);
+    expect(stowItem(kit, laser, 1000)).toEqual({ ok: false, why: 'Backpack full (58 of 60 kg)' });
+    kit.slots.backpack = null;
+    expect(stowItem(kit, laser, 1000)).toEqual({ ok: false, why: 'Hands and belt are full, and there is no backpack' });
+  });
+});

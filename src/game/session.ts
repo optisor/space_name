@@ -2183,7 +2183,7 @@ export class GameSession {
   private record(): PlayerRecord {
     const pl = this.player;
     return decodePlayer(encodePlayer({
-      v: 3, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
+      v: 4, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, hold: this.lander.hold, locker: this.lander.locker, mule: this.mule, oxygen: this.oxygen,
       crew: this.crew, chargeSize: this.chargeSize, drops: this.scene.savedDrops(), shipAir: this.shipAir,
       base: this.base,

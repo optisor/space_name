@@ -35,7 +35,7 @@ function record(): PlayerRecord {
   mule.mode = 'stay';
   mule.cargo.add({ kind: 'block', material: BASALT }, 100);
   return {
-    v: 3, pad: 1, x: 10.5, y: -20, z: 30, yaw: 1.2, pitch: -0.3, shoulder: true, aboard: false, jet: 0.4,
+    v: 4, pad: 1, x: 10.5, y: -20, z: 30, yaw: 1.2, pitch: -0.3, shoulder: true, aboard: false, jet: 0.4,
     // In the order decodePlayer builds a record, so the two print the same.
     gear, hold, locker, mule, crew, oxygen, chargeSize: 3, shipAir: ShipAir.full(),
   };
@@ -70,10 +70,10 @@ function v1(pack: unknown, hold: unknown, bodyPack: unknown): Record<string, unk
 }
 
 describe('player record', () => {
-  it('round-trips version 3: kits, the locker, a body, the mule and the packs', () => {
+  it('round-trips version 4: kits, the locker, a body, the mule and the packs', () => {
     const r = record();
     const back = decodePlayer(encodePlayer(r));
-    expect(back.v).toBe(3);
+    expect(back.v).toBe(4);
     expect(JSON.stringify(back)).toBe(JSON.stringify(r));
     expect(back.crew.bodies[0].kit.backpack()!.kg()).toBeCloseTo(blockKg(GRANITE), 6);
     expect(back.crew.current()!.slots.right).toEqual({ id: 'laser1', pack: 3 });
@@ -106,9 +106,31 @@ describe('player record', () => {
     expect(decodePlayer(bytes(v2({ drops: many.drops }))).drops).toHaveLength(T.blockDig.maxDrops);
   });
 
+  it('round-trips the tools, packs and charges lying on the ground; older records load with none', () => {
+    const r = record();
+    r.groundItems = [{ item: { id: 'laser2', pack: null }, x: 1, y: 10, z: 2 }, { item: { id: 'charge', count: 30 }, x: 1.6, y: 10, z: 2 }];
+    const back = decodePlayer(encodePlayer(r));
+    expect(back.groundItems).toEqual(r.groundItems);
+    const { groundItems: _g, ...without } = json(r);
+    expect(decodePlayer(bytes(without)).groundItems).toBeUndefined();
+    // Version 3 never wrote them: a v3 record loads with none.
+    expect(decodePlayer(bytes({ ...json(r), v: 3 })).groundItems).toBeUndefined();
+  });
+
+  it('rejects worn kit or a bad place on the ground, and counts a pack lying there as held', () => {
+    const j = json(record());
+    const at = { x: 0, y: 0, z: 0 };
+    expect(() => decodePlayer(bytes({ ...j, groundItems: [{ item: { id: 'suit2' }, ...at }] }))).toThrow(BAD);
+    expect(() => decodePlayer(bytes({ ...j, groundItems: [{ item: { id: 'laser1', pack: null }, ...at, x: 'a' }] }))).toThrow(BAD);
+    expect(() => decodePlayer(bytes({ ...j, groundItems: {} }))).toThrow(BAD);
+    // Pack 3 is in the living crew member's laser; pack 99 is not owned.
+    expect(() => decodePlayer(bytes({ ...j, groundItems: [{ item: { id: 'pack', pack: 3 }, ...at }] }))).toThrow(BAD);
+    expect(() => decodePlayer(bytes({ ...j, groundItems: [{ item: { id: 'pack', pack: 99 }, ...at }] }))).toThrow(BAD);
+  });
+
   it('throws on a wrong version, a NaN position, a bad charge size and other bad fields', () => {
     const j = json(record());
-    for (const bad of [{ v: 4 }, { x: 'NaN' }, { chargeSize: T.blockDig.chargeMax + 1 }, { pad: -1 }, { aboard: 1 }, { oxygen: null },
+    for (const bad of [{ v: 5 }, { x: 'NaN' }, { chargeSize: T.blockDig.chargeMax + 1 }, { pad: -1 }, { aboard: 1 }, { oxygen: null },
       { gear: null }, { locker: null }, { hold: inventory([]) }, { mule: { ...(j.mule as object), mode: 'sit' } }, { crew: { kits: 3 } }]) {
       expect(() => decodePlayer(bytes({ ...j, ...bad }))).toThrow(BAD);
     }
@@ -130,7 +152,7 @@ describe('player record', () => {
   describe('version 2', () => {
     it('puts the laser in the right hand, charges on belt 1, a spare on belt 2, and the rest in the locker', () => {
       const r = decodePlayer(bytes(v2()));
-      expect(r.v).toBe(3);
+      expect(r.v).toBe(4);
       const kit = r.crew.current()!;
       expect(kit.slots.right).toEqual({ id: 'laser1', pack: 1 });
       expect(kit.slots.belt1).toEqual({ id: 'charge', count: 5 });
@@ -204,7 +226,7 @@ describe('player record', () => {
       const hold = inventory([{ key: `b:${GRANITE}`, count: 5, tonnes: 0, keep: false }, { key: `b:${SAND}`, count: 7, tonnes: 0, keep: false }], 60);
       const body = inventory([{ key: `b:${BASALT}`, count: 9, tonnes: 0, keep: false }, { key: 'o:2', count: 1, tonnes: 0.5, keep: false }], 24);
       const r = decodePlayer(bytes(v1(pack, hold, body)), landers);
-      expect(r.v).toBe(3);
+      expect(r.v).toBe(4);
       expect(r.crew.current()!.backpack()!.empty()).toBe(true);
       expect(stack(r.hold, { kind: 'block', material: GRANITE })).toMatchObject({ count: 45, kg: 45 * blockKg(GRANITE) });
       expect(stack(r.hold, { kind: 'block', material: SAND })).toMatchObject({ count: 7, kg: 7 * blockKg(SAND) });

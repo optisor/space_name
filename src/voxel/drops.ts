@@ -42,7 +42,58 @@ export interface SavedDrop {
 }
 
 /** Metres a drop climbs per step out of the ground it lands in. */
-const CLIMB = 0.025;
+export const CLIMB = 0.025;
+
+/** A resting drop's starting turn about the vertical, from where it lies. */
+export const dropSpin = (x: number, z: number): number => (x * 0.7 + z * 1.3) % (2 * Math.PI);
+
+type Solidity = (x: number, y: number, z: number) => number;
+
+/** Whether a point is ground: solid, or unknown (NaN, tiles not loaded), so nothing falls through unloaded rock. */
+export const isGround = (solidity: Solidity, x: number, y: number, z: number): boolean => !(solidity(x, y, z) <= 0);
+
+/**
+ * The height a thing centred at y comes to once it climbs out of the ground in CLIMB steps, at most `steps` of them;
+ * `half` is how far its lowest point lies under its centre.
+ */
+export function climbOut(solidity: Solidity, x: number, y: number, z: number, steps: number, half: number): number {
+  let top = y;
+  for (let j = 0; j < steps && isGround(solidity, x, top - half, z); j++) top += CLIMB;
+  return top;
+}
+
+/** Whether solid or unknown ground lies on the ray within dist: probes every raymarchStep, as the block aim does. */
+export function hiddenByGround(solidity: Solidity, o: Vec3, d: Vec3, dist: number): boolean {
+  const step = T.voxel.raymarchStep;
+  for (let t = 0; t < dist; t += step) if (isGround(solidity, o.x + d.x * t, o.y + d.y * t, o.z + d.z * t)) return true;
+  return false;
+}
+
+/** How many sub-steps a fall of dt seconds takes so a lag spike or a fast fall cannot skip over a thin floor. */
+export const fallSteps = (vy: number, gravity: number, dt: number): number =>
+  Math.min(400, Math.max(1, Math.ceil(((Math.abs(vy) + gravity * dt) * dt) / 0.25)));
+
+/**
+ * The thing nearest along the ray whose aim point (`up` over its x, y, z) lies within `radius` of it, in front and
+ * within reach; `skip` leaves some out. Its distance along the ray goes to out.dist. Allocates nothing.
+ */
+export function aimAlong<A extends Vec3>(
+  list: readonly A[], o: Vec3, d: Vec3, reach: number, radius: number, up: number, skip: ((a: A) => boolean) | null, out: { dist: number },
+): A | null {
+  const r2 = radius * radius;
+  let best: A | null = null, bestT = Infinity;
+  for (const it of list) {
+    if (skip && skip(it)) continue;
+    const px = it.x - o.x, py = it.y + up - o.y, pz = it.z - o.z;
+    const t = px * d.x + py * d.y + pz * d.z;
+    if (t < 0 || t > reach || t >= bestT) continue;
+    if (px * px + py * py + pz * pz - t * t > r2) continue;
+    best = it;
+    bestT = t;
+  }
+  out.dist = bestT;
+  return best;
+}
 
 /** What a pickup adds to the stock. */
 export interface Pickup {
@@ -65,6 +116,7 @@ export class Drops {
   private life: number = T.blockDig.dropLife;
   /** The block grids changed since the last step: resting drops look at their ground again. */
   private groundDirty = false;
+  private readonly aim = { dist: 0 };
 
   constructor(private readonly solidity: (x: number, y: number, z: number) => number, private readonly gravity: number) {}
 
@@ -88,7 +140,7 @@ export class Drops {
     for (const s of list) {
       this.items.push({
         id: this.next++, kind: s.kind, material: s.material, slot: s.slot, tonnes: s.tonnes, x: s.x, y: s.y, z: s.z, vy: 0, age: 0,
-        resting: true, spin: (s.x * 0.7 + s.z * 1.3) % (2 * Math.PI), flight: -1, from: { x: s.x, y: s.y, z: s.z }, unsettled: true,
+        resting: true, spin: dropSpin(s.x, s.z), flight: -1, from: { x: s.x, y: s.y, z: s.z }, unsettled: true,
       });
     }
     const over = this.items.length - T.blockDig.maxDrops;
@@ -103,7 +155,7 @@ export class Drops {
       const x = b.x + 0.5 + dx, y = b.y + 0.5, z = b.z + 0.5;
       this.items.push({
         id: this.next++, kind, material: b.material, slot, tonnes, x, y, z, vy: T.blockDig.dropPop, age: 0, resting: false,
-        spin: (b.x * 0.7 + b.z * 1.3) % (2 * Math.PI), flight: -1, from: { x, y, z },
+        spin: dropSpin(b.x, b.z), flight: -1, from: { x, y, z },
       });
     };
     make('block', 0, 0, 0);
@@ -120,28 +172,8 @@ export class Drops {
    * ground lies between (unknown ground counts as solid). Allocates nothing.
    */
   aimed(o: Vec3, d: Vec3, reach: number): Drop | null {
-    const r2 = T.blockDig.dropAimRadius * T.blockDig.dropAimRadius;
-    let best: Drop | null = null, bestT = Infinity;
-    for (const it of this.items) {
-      if (it.flight >= 0) continue;
-      const px = it.x - o.x, py = it.y - o.y, pz = it.z - o.z;
-      const t = px * d.x + py * d.y + pz * d.z;
-      if (t < 0 || t > reach || t >= bestT) continue;
-      if (px * px + py * py + pz * pz - t * t > r2) continue;
-      best = it;
-      bestT = t;
-    }
-    if (!best) return null;
-    return this.hidden(o, d, bestT) ? null : best;
-  }
-
-  /** Whether solid or unknown ground lies on the ray within dist: probes every raymarchStep, as the block aim does. */
-  private hidden(o: Vec3, d: Vec3, dist: number): boolean {
-    const step = T.voxel.raymarchStep;
-    for (let t = 0; t < dist; t += step) {
-      if (!(this.solidity(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t) <= 0)) return true;
-    }
-    return false;
+    const best = aimAlong(this.items, o, d, reach, T.blockDig.dropAimRadius, 0, (it) => it.flight >= 0, this.aim);
+    return best && !hiddenByGround(this.solidity, o, d, this.aim.dist) ? best : null;
   }
 
   /** Removes the drop and returns what it holds; null when it is gone. */
@@ -166,13 +198,8 @@ export class Drops {
   step(dt: number, eye: Vec3, take?: (p: Pickup) => boolean, radius: number = T.blockDig.pickupRadius): Pickup[] {
     const b = T.blockDig, half = b.dropSize / 2, got: Pickup[] = [];
     // Unknown solidity (NaN: tiles not loaded) counts as ground, so nothing falls through unloaded rock.
-    const ground = (x: number, y: number, z: number) => !(this.solidity(x, y, z) <= 0);
-    /** The height of a drop centred at y once it climbs out of the ground in CLIMB steps, at most `steps` of them. */
-    const climb = (x: number, y: number, z: number, steps: number) => {
-      let top = y;
-      for (let j = 0; j < steps && ground(x, top - half, z); j++) top += CLIMB;
-      return top;
-    };
+    const ground = (x: number, y: number, z: number) => isGround(this.solidity, x, y, z);
+    const climb = (x: number, y: number, z: number, steps: number) => climbOut(this.solidity, x, y, z, steps, half);
     const recheck = this.groundDirty, before = this.items.length;
     this.groundDirty = false;
     for (let i = this.items.length - 1; i >= 0; i--) {
@@ -217,7 +244,7 @@ export class Drops {
         if (d.resting) continue;
       }
       // Sub-step the fall so a lag spike or a fast drop cannot skip over a thin floor.
-      const n = Math.min(400, Math.max(1, Math.ceil(((Math.abs(d.vy) + this.gravity * dt) * dt) / 0.25)));
+      const n = fallSteps(d.vy, this.gravity, dt);
       const h = dt / n;
       for (let k = 0; k < n && !d.resting; k++) {
         d.vy -= this.gravity * h;

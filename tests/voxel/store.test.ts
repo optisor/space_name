@@ -120,7 +120,7 @@ describe('dig store', () => {
   function player(): PlayerRecord {
     const gear = new Gear();
     return {
-      v: 3, pad: 0, x: 1, y: 2, z: 3, yaw: 0.5, pitch: 0, shoulder: false, aboard: true, jet: 0,
+      v: 4, pad: 0, x: 1, y: 2, z: 3, yaw: 0.5, pitch: 0, shoulder: false, aboard: true, jet: 0,
       gear, hold: new Cargo(T.gear.holdKg), locker: new Cargo(Infinity), mule: new Mule(0, 0, 0),
       crew: Crew.start(() => gear.newPack()), oxygen: new Oxygen(), chargeSize: T.blockDig.chargeMin, shipAir: ShipAir.full(),
     };

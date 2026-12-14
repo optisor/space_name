@@ -1,3 +1,4 @@
+import { ITEMS } from '../data/items';
 import { TUNING as T } from '../data/tuning';
 import type { SavedDrop } from '../voxel/drops';
 import { Inventory } from '../voxel/inventory';
@@ -5,8 +6,9 @@ import type { Vec3 } from '../voxel/solidity';
 import { Base } from './base';
 import { Cargo, type Stack } from './cargo';
 import { Crew } from './crew';
-import { Equipment, SLOT_IDS, everyTier, packIdsIn, put } from './equipment';
+import { Equipment, SLOT_IDS, everyTier, itemFromJSON, itemToJSON, packIdsIn, put } from './equipment';
 import { Gear, type Pack } from './gear';
+import type { SavedGroundItem } from './groundItems';
 import { Lander } from './lander';
 import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
@@ -15,7 +17,7 @@ import { ShipAir } from './shipAir';
 
 /** Everything saved about the on-foot player of one planet. */
 export interface PlayerRecord {
-  v: 3;
+  v: 4;
   /** Index into the planet's landing areas. */
   pad: number;
   x: number;
@@ -42,6 +44,8 @@ export interface PlayerRecord {
   shipAir?: ShipAir;
   /** The base on this planet (base design, 6); a record written without it has none. */
   base?: Base;
+  /** Tools, packs and charges lying on the planet (hold design, 2); missing in records written before version 4. */
+  groundItems?: SavedGroundItem[];
 }
 
 const CORRUPT = 'Player record is corrupt';
@@ -55,6 +59,7 @@ export function encodePlayer(r: PlayerRecord): Uint8Array {
     ...r, gear: r.gear.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(), mule: r.mule.toJSON(),
     oxygen: r.oxygen.toJSON(), crew: r.crew.toJSON(), ...(r.shipAir ? { shipAir: r.shipAir.toJSON() } : {}),
     ...(r.base ? { base: r.base.toJSON() } : {}),
+    ...(r.groundItems ? { groundItems: r.groundItems.map((g) => ({ item: itemToJSON(g.item), x: g.x, y: g.y, z: g.z })) } : {}),
   };
   return new TextEncoder().encode(JSON.stringify(j));
 }
@@ -186,8 +191,8 @@ function fromV2(o: Record<string, unknown>): Pick<PlayerRecord, 'gear' | 'hold' 
   return { gear, hold, locker, mule: Mule.fromJSON(o.mule), crew };
 }
 
-/** Every pack an item refers to is owned, and is referred to once. */
-function checkPacks(r: Pick<PlayerRecord, 'gear' | 'hold' | 'locker' | 'mule' | 'crew'>): void {
+/** Every pack an item refers to is owned, and is referred to once (one lying on the ground counts). */
+function checkPacks(r: Pick<PlayerRecord, 'gear' | 'hold' | 'locker' | 'mule' | 'crew'>, ground: readonly SavedGroundItem[] = []): void {
   const owned = new Set(r.gear.packs.map((p) => p.id)), seen = new Set<number>();
   const see = (id: number) => {
     if (seen.has(id) || !owned.has(id)) fail();
@@ -195,6 +200,7 @@ function checkPacks(r: Pick<PlayerRecord, 'gear' | 'hold' | 'locker' | 'mule' | 
   };
   for (const k of [...r.crew.kits, ...r.crew.bodies.map((b) => b.kit)]) k.packIds().forEach(see);
   for (const c of [r.hold, r.locker, r.mule.cargo]) packIdsIn(c).forEach(see);
+  for (const g of ground) if (g.item.pack != null) see(g.item.pack);
 }
 
 /** Saved drops, checked, the newest maxDrops kept. */
@@ -209,18 +215,30 @@ function savedDrops(j: unknown): SavedDrop[] {
   });
 }
 
+/** Saved item drops, checked: tools, packs and charges only, at finite places. */
+function savedGroundItems(j: unknown): SavedGroundItem[] {
+  if (!Array.isArray(j)) return fail();
+  const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  return (j as { item?: unknown; x?: unknown; y?: unknown; z?: unknown }[]).map((g) => {
+    if (!g || typeof g !== 'object' || !fin(g.x) || !fin(g.y) || !fin(g.z)) return fail();
+    const item = itemFromJSON(g.item);
+    if (ITEMS[item.id].slot !== 'hand') fail();
+    return { item, x: g.x as number, y: g.y as number, z: g.z as number };
+  });
+}
+
 /**
  * Rebuilds a record, checking every field; throws 'Player record is corrupt' on anything wrong. Versions 1 and 2 are
- * converted; `landers` are the planet's landing areas, where a version 1 record's mule is placed.
+ * converted; `landers` are the planet's landing areas, where a version 1 record's mule is placed. Version 3 has no item drops.
  */
 export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): PlayerRecord {
   try {
     const o = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown> | null;
-    if (!o || typeof o !== 'object' || (o.v !== 1 && o.v !== 2 && o.v !== 3)) return fail();
+    if (!o || typeof o !== 'object' || (o.v !== 1 && o.v !== 2 && o.v !== 3 && o.v !== 4)) return fail();
     const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : fail());
     const bool = (v: unknown): boolean => (typeof v === 'boolean' ? v : fail());
     if (!Number.isInteger(o.pad) || (o.pad as number) < 0) fail();
-    if (o.v !== 3) {
+    if (o.v === 1 || o.v === 2) {
       // Fields of the old records that version 3 drops: still checked, as those versions did.
       if (o.tool !== 'laser' && o.tool !== 'charge') fail();
       if (!Number.isInteger(o.tier) || (o.tier as number) < 1 || (o.tier as number) > T.tools.tiers) fail();
@@ -228,17 +246,19 @@ export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): Play
     const chargeSize = num(o.chargeSize);
     if (chargeSize < T.blockDig.chargeMin || chargeSize > T.blockDig.chargeMax) fail();
     const x = num(o.x), y = num(o.y), z = num(o.z);
-    const own = o.v === 3
+    const own = o.v === 3 || o.v === 4
       ? { gear: Gear.fromJSON(o.gear), hold: Cargo.fromJSON(o.hold), locker: Cargo.fromJSON(o.locker), mule: Mule.fromJSON(o.mule), crew: Crew.fromJSON(o.crew) }
       : fromV2(o.v === 1 ? v1ToV2(o, landers, { x, y, z }) : o);
-    checkPacks(own);
+    const ground = o.v === 4 && o.groundItems !== undefined ? savedGroundItems(o.groundItems) : undefined;
+    checkPacks(own, ground);
     return {
-      v: 3, pad: o.pad as number, x, y, z, yaw: num(o.yaw), pitch: num(o.pitch),
+      v: 4, pad: o.pad as number, x, y, z, yaw: num(o.yaw), pitch: num(o.pitch),
       shoulder: bool(o.shoulder), aboard: bool(o.aboard), jet: num(o.jet), ...own,
       oxygen: Oxygen.fromJSON(o.oxygen), chargeSize,
       shipAir: o.shipAir === undefined ? ShipAir.full() : ShipAir.fromJSON(o.shipAir),
       ...(o.v !== 1 && o.drops !== undefined ? { drops: savedDrops(o.drops) } : {}),
       ...(o.base !== undefined ? { base: Base.fromJSON(o.base) } : {}),
+      ...(ground ? { groundItems: ground } : {}),
     };
   } catch {
     throw new Error(CORRUPT);
