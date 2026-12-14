@@ -6,6 +6,8 @@ export const ICE_CRUST = 30, METHANE_ICE = 31, SAND = 32, TALUS = 33;
 export const POTASSIC = 34, PHYLLIC = 35, PROPYLITIC = 36, GOSSAN = 37, SKARN = 38, GABBRO = 39, PERIDOTITE = 40, DOLERITE = 41;
 export const LEUCOGRANITE = 42, BIF = 43, POTASH = 44, LATERITE = 45, IMPACT_MELT = 46, KIMBERLITE = 47, VEIN_QUARTZ = 48;
 export const CRYO_ICE = 49, STAINED_ICE = 50, PALLASITE = 51, GRAVEL = 52;
+/** Blocks the builder unit makes (base part 1b, 2): never written by a generator. */
+export const BRICK = 53, GLASS = 54, CUT_STONE = 55;
 
 export interface MaterialDef {
   id: number;
@@ -75,11 +77,24 @@ export const MATERIALS: Record<number, MaterialDef> = Object.fromEntries(
     def(STAINED_ICE, 'stainedice', 'Salt-stained ice', 0xb08a6a, 1),
     def(PALLASITE, 'pallasite', 'Pallasite', 0x8c8a4a, 5),
     def(GRAVEL, 'gravel', 'River gravel', 0xa39477, 1, { porous: true }),
+    def(BRICK, 'brick', 'Brick', 0xa4553a, 2, { cap: true }),
+    def(GLASS, 'glass', 'Glass', 0xcfe8f2, 2, { cap: true }),
+    def(CUT_STONE, 'cutstone', 'Cut stone', 0xd8d0bc, 2, { cap: true }),
   ].map((m) => [m.id, m]),
 );
 
 /** Rocks made by alteration around ore systems: the halos (real-geology.md, section 9). */
 export const ALTERATION: ReadonlySet<number> = new Set([POTASSIC, PHYLLIC, PROPYLITIC, GOSSAN, SKARN, LATERITE, STAINED_ICE]);
+/** The builder unit's blocks (base part 1b, 2). */
+export const MADE_BLOCKS: ReadonlySet<number> = new Set([BRICK, GLASS, CUT_STONE]);
+/** Loose blocks: air passes between their grains (base part 1b, 2). */
+export const LOOSE: ReadonlySet<number> = new Set([REGOLITH, SAND, TALUS, GRAVEL]);
+
+/** Whether a solid cell of this material holds air (base part 1b, 2): solid, neither loose nor porous. */
+export function seals(id: number): boolean {
+  const m = MATERIALS[id];
+  return !!m && m.solid && !m.porous && !LOOSE.has(id);
+}
 
 export function material(id: number): MaterialDef {
   const m = MATERIALS[id];
