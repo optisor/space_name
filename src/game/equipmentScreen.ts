@@ -15,6 +15,10 @@ export interface EquipSource {
   view(): EquipContext;
   move(from: SpotRef, to: SpotRef): MoveResult;
   toggleKeep(store: StoreId, i: number): void;
+  /** Moves n of a store's blocks or ore into another store (hold design, 1). */
+  moveLoad(from: SpotRef, to: StoreId, n: number): MoveResult;
+  /** Sets n of a block or ore stack, or a tool, pack or charge stack whole, down on the ground (hold design, 1 and 2). */
+  setDown(from: SpotRef, n: number): MoveResult;
 }
 
 const LABEL: Record<SlotId, string> = {

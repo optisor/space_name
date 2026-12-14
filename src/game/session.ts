@@ -11,6 +11,7 @@ import { WORLD_LOOKS } from '../render/presets';
 import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
+import type { Drop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
@@ -31,18 +32,20 @@ import { Cockpit, clampLook, type ScreenId } from './cockpit';
 import { SCREEN_IDS } from './cockpitLayout';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
 import { Crew, aimedBody, type Body } from './crew';
-import { Equipment, HAND_SLOTS, SLOT_IDS, move as moveItem, packIdsIn, startLocker, type MoveResult } from './equipment';
-import { resolveSpot, type EquipContext, type SpotRef, type StoreId } from './equipView';
+import { Equipment, HAND_SLOTS, SLOT_IDS, itemMass, move as moveItem, packIdsIn, startLocker, type MoveResult } from './equipment';
+import { loadAt, moveLoadAt, resolveSpot, storeCargo, type EquipContext, type SpotRef, type StoreId } from './equipView';
 import type { EquipSource } from './equipmentScreen';
 import { Gait } from './figurePose';
 import { FpArms } from './fpArms';
 import { Gear } from './gear';
+import { GroundItems, groundItemAt, loadPickups, pileSpots, stowItem, takeOff, type GroundItem } from './groundItems';
+import { GroundItemsView } from './groundItemsView';
 import { HelmetLamp } from './helmetLamp';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
 import { buildLander } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
-import { handTool, handsView, moveKit, stepOutRefusal, swapRefusal, toolTier, type HandsView } from './kitPlay';
+import { handTool, handsView, itemTitle, moveKit, slotView, stepOutRefusal, swapRefusal, toolTier, type HandsView } from './kitPlay';
 import { ModelMaterials } from './itemModels';
 import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
@@ -260,6 +263,10 @@ export class GameSession {
   private builderView: BuilderView | null = null;
   /** The builder screen is open. */
   private builderOpen = false;
+  /** Tools, packs and charges lying on the ground (hold design, 2); `begin` makes them for the planet. */
+  private groundItems = new GroundItems(() => NaN, 0);
+  /** Their models in the scene. */
+  private groundView: GroundItemsView | null = null;
   /** A hatch cycling: which, the side you go to, and the seconds left (base part 1b, 4). */
   private crossing: { id: number; to: Side; left: number } | null = null;
   /**
@@ -310,6 +317,8 @@ export class GameSession {
   private readonly cam: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly muzzle = new THREE.Vector3();
   private readonly ray = new THREE.Vector3();
+  /** The shoulder camera's extra reach, as the scene was last told (setReachBonus), so item drops aim as far as drops. */
+  private reachBonus = 0;
   /** The world's blocks and the base's modules: what the player, the mule and the shoulder camera move against. */
   private readonly solid: Solidity = (x, y, z) => (this.shape.solid(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
   /** The world's blocks alone: where modules may stand. */
@@ -341,6 +350,7 @@ export class GameSession {
       // The mule rests on (or in) the ground: it looks at it again, and is redrawn tilted to it.
       this.mule.groundChanged();
       this.muleDrawn.x = NaN;
+      this.groundItems.groundChanged();
       // Live airtightness (base part 1b, 4): a block placed or dug near a hatch has the rooms checked again next frame.
       if (!this.roomsDirty && at.some((b) => this.base.nearestHatch({ x: b.x + 0.5, y: b.y + 0.5, z: b.z + 0.5 }, T.base.room.near))) this.roomsDirty = true;
     };
@@ -463,6 +473,8 @@ export class GameSession {
     s.setDropAim(G.reach);
     s.setDropLife(Infinity);
     if (r && r.pad === this.pad && r.drops) s.restoreDrops(r.drops);
+    this.groundItems = new GroundItems(this.solid, typeOf(p).gravity);
+    if (r && r.pad === this.pad && r.groundItems) this.groundItems.restore(r.groundItems);
     this.setChest();
 
     const lander = buildLander();
@@ -496,6 +508,8 @@ export class GameSession {
     // The builder's model is in the scene (shown) while the shaders warm, whether or not it has been unloaded yet.
     this.builderView = new BuilderView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.builderView.sync(this.base.builder);
+    // One of each tool, pack and charge stands in the scene while the shaders warm (hold design, 2).
+    this.groundView = new GroundItemsView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     s.setProtected((b) => this.base.protects(b));
     // The ghost is in the scene (shown) while the shaders warm, so its see-through material compiles now.
     this.build = new BuildMode((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
@@ -507,6 +521,8 @@ export class GameSession {
     s.warmShaders();
     this.baseView.warmed();
     this.builderView.warmed();
+    this.groundView.warmed();
+    this.groundView.sync(this.groundItems.items);
     this.build.hide();
     this.showAboard(this.aboard);
     this.drawMule();
@@ -541,6 +557,8 @@ export class GameSession {
     this.baseView = null;
     this.builderView?.dispose();
     this.builderView = null;
+    this.groundView?.dispose();
+    this.groundView = null;
     if (this.builderOpen) {
       this.builderOpen = false;
       this.onBuilder(false);
@@ -585,12 +603,14 @@ export class GameSession {
     this.dirty = true;
   }
 
-  /** What the equipment screen works on (equipment design, 5). */
+  /** What the equipment screen works on (equipment design, 5; hold design, 1). */
   equipSource(): EquipSource {
     return {
       view: () => this.equipContext(),
       move: (from, to) => this.equipMove(from, to),
       toggleKeep: (store, i) => this.toggleKeep(store, i),
+      moveLoad: (from, to, n) => this.equipLoad(from, to, n),
+      setDown: (from, n) => this.setDown(from, n),
     };
   }
 
@@ -609,9 +629,9 @@ export class GameSession {
       aboard: this.aboard,
       gravity: p ? typeOf(p).gravity : 0,
       stores: {
-        ...(this.aboard ? { locker: this.lander.locker } : {}),
+        ...(this.aboard ? { locker: this.lander.locker, hold: this.lander.hold } : {}),
         ...(bag ? { backpack: bag } : {}),
-        ...(this.muleNear() ? { mule: this.mule.cargo } : {}),
+        ...(this.muleOpen() ? { mule: this.mule.cargo } : {}),
       },
       charge: this.chargeOf,
       commodities: p?.meta.geology.commodities ?? [],
@@ -622,6 +642,7 @@ export class GameSession {
   /** A drop on the equipment screen: the move, then everything that follows the kit, and a save. */
   private equipMove(from: SpotRef, to: SpotRef): MoveResult {
     if (this.over || this.waiting) return { ok: false, why: 'Not now' };
+    if (to.kind === 'store' && to.store === 'hold') return { ok: false, why: 'Only blocks and ore go in the hold' };
     const c = this.equipContext();
     const a = resolveSpot(from, c), b = resolveSpot(to, c);
     if (!a || !b) return { ok: false, why: 'Out of reach' };
@@ -651,6 +672,79 @@ export class GameSession {
     bag.setKeep(i, !s.keep);
     this.dirty = true;
     this.saveNow();
+  }
+
+  /** The mule's tab is open: within muleReach of you outside, within muleUnload of the lander aboard (hold design, 1). */
+  private muleOpen(): boolean {
+    return this.aboard ? this.muleAtLander() : this.muleNear();
+  }
+
+  /** The mule stands within muleUnload of the lander: boarding unloads it, and aboard its load is at hand. */
+  private muleAtLander(): boolean {
+    const at = this.lander.at, m = this.mule;
+    return Math.hypot(m.x - at.x, m.y - at.y, m.z - at.z) <= G.muleUnload;
+  }
+
+  /** After blocks, ore or items moved between stores or to the ground: the load follows, the mule's bed redraws, a save. */
+  private storesChanged(): void {
+    this.kitChanged();
+    this.muleDrawn.kg = -1;
+    this.fixSelected();
+    this.saveNow();
+  }
+
+  /** A drop of blocks or ore on a store's tab (hold design, 1): n of the stack, or why not. */
+  private equipLoad(from: SpotRef, to: StoreId, n: number): MoveResult {
+    if (this.over || this.waiting) return { ok: false, why: 'Not now' };
+    const r = moveLoadAt(from, to, n, this.equipContext());
+    if (r.ok) this.storesChanged();
+    return r;
+  }
+
+  /**
+   * A drop on the Set down strip (hold design, 1 and 2): n of a block or ore stack become drops in a pile, or a tool,
+   * pack or charge stack becomes an item drop, at the set-down point. The drops go into the world before anything
+   * leaves the store, so a refusal loses nothing.
+   */
+  private setDown(from: SpotRef, n: number): MoveResult {
+    if (this.over || this.waiting) return { ok: false, why: 'Not now' };
+    if ((from.kind === 'slot' && from.owner === 'body') || (from.kind === 'store' && from.store === 'body')) {
+      return { ok: false, why: 'Take it from the body first' };
+    }
+    const c = this.equipContext(), at = this.setDownPoint();
+    if (loadAt(from, c) && from.kind === 'store') {
+      const cargo = storeCargo(from.store, c)!, list = loadPickups(cargo, from.stack, n);
+      if (!list.length) return { ok: false, why: 'Nothing to set down' };
+      if (!this.scene.putDrops(list, pileSpots(list.length, at, G.setDown.gap))) {
+        return { ok: false, why: `Too many things lie on this planet (${T.blockDig.maxDrops}): pick some up first` };
+      }
+      cargo.takeAt(from.stack, list.length);
+    } else {
+      const spot = resolveSpot(from, c);
+      if (!spot) return { ok: false, why: 'Out of reach' };
+      const g = groundItemAt(spot, this.aboard);
+      if (!g.ok) return g;
+      this.groundItems.put(g.item, at);
+      takeOff(spot);
+    }
+    this.storesChanged();
+    return { ok: true };
+  }
+
+  /**
+   * Where set-down things start (hold design, 2), lift over the ground: aboard, over the lander's spawn point (the foot
+   * of the door); outside, ahead of your feet along the view's heading, or at your feet when that spot is solid.
+   */
+  private setDownPoint(): Vec3 {
+    const S = G.setDown;
+    if (this.aboard) {
+      const g = this.groundAt(this.lander.spawnPoint());
+      return { x: g.x, y: g.y + S.lift, z: g.z };
+    }
+    const pl = this.player, y = pl.y + S.lift;
+    // Forward is (-sin yaw, -cos yaw).
+    const x = pl.x - Math.sin(this.yaw) * S.ahead, z = pl.z - Math.cos(this.yaw) * S.ahead;
+    return this.solid(x, y, z) > 0 ? { x: pl.x, y, z: pl.z } : { x, y, z };
   }
 
   /** Browser checks: sets the seconds of air left in the tank. */
@@ -1007,8 +1101,14 @@ export class GameSession {
 
   /** F: takes the aimed drop into the backpack or the mule, or says why not (gear design, 3). */
   private pickup(): void {
-    const p = this.planet, d = this.scene.aimedDrop();
+    const p = this.planet;
     if (!p || !this.outside()) return;
+    const aim = this.aimedThing();
+    if (aim?.item) {
+      this.pickItem(aim.item);
+      return;
+    }
+    const d = aim?.drop ?? null;
     if (!d) {
       this.loadBody();
       return;
@@ -1031,6 +1131,29 @@ export class GameSession {
     const m = pickupMessage(route, itemName(item, p.meta.geology.commodities), cargo.kg(), cargo.limitKg, kg,
       bag ? { kg: bag.kg(), limitKg: kit.stats().backpackKg } : undefined);
     if (m) this.onMessage(m.text, m.warn);
+  }
+
+  /**
+   * What F would take (hold design, 1): the aimed drop or the aimed item drop, whichever is nearer the camera. Item drops
+   * are aimed within the same reach as drops: theirs plus the shoulder camera's bonus.
+   */
+  private aimedThing(): { drop: Drop | null; item: GroundItem | null } | null {
+    const d = this.scene.aimedDrop(), cam = this.scene.camera, o = cam.position;
+    const g = this.groundItems.aimed(o, cam.getWorldDirection(this.ray), G.reach + this.reachBonus);
+    if (g && (!d || g.dist < Math.hypot(d.x - o.x, d.y - o.y, d.z - o.z))) return { drop: null, item: g.item };
+    return d ? { drop: d, item: null } : null;
+  }
+
+  /** F on an item drop: a free hand, then the belt, then the backpack, or why not (hold design, 1). */
+  private pickItem(g: GroundItem): void {
+    const s = stowItem(this.kit, g.item, this.suitLimit());
+    if (!s.ok) {
+      this.onMessage(s.why, true);
+      return;
+    }
+    this.groundItems.take(g.id);
+    this.kitChanged();
+    this.saveNow();
   }
 
   /**
@@ -1517,9 +1640,9 @@ export class GameSession {
     this.showAboard(true);
     const r = this.lander.unload(this.bag());
     this.packsStale = true;
-    const at = this.lander.at, m = this.mule;
+    const m = this.mule;
     let fromMule = 0;
-    if (Math.hypot(m.x - at.x, m.y - at.y, m.z - at.z) <= G.muleUnload) {
+    if (this.muleAtLander()) {
       const u = this.lander.unload(m.cargo);
       fromMule = u.moved;
       r.left += u.left;
@@ -1687,6 +1810,7 @@ export class GameSession {
         if (!this.aboard && !this.fade.closing() && !this.crossing) this.walk(dt, p);
         this.stepGear(dt);
         this.stepMule(dt, typeOf(p).gravity);
+        this.groundItems.step(dt);
         // A hatch placed or taken (the base changed) has the rooms checked again; at most one check a frame, before the
         // room air, the leak marker and the HUD read them.
         if (this.base.revision !== this.roomsBaseRev) {
@@ -1723,6 +1847,7 @@ export class GameSession {
     }
     this.setFade();
     this.drawMule();
+    this.groundView?.sync(this.groundItems.items);
     this.drawScreens(dt);
     this.drawBaseScreens(dt);
     this.scene.setActive(this.active());
@@ -1906,7 +2031,7 @@ export class GameSession {
     }
     const held = this.input?.frameHeld() ?? NO_KEYS, jump = held.has('jump');
     if (jump && !this.jumpWas && pl.onGround && load.over) {
-      this.onMessage(`Too heavy to jump: ${Math.round(kg)} of ${Math.round(this.suitLimit())} kg. Put something down, or change to a stronger suit aboard the lander`, true);
+      this.onMessage(`Too heavy to jump: ${Math.round(kg)} of ${Math.round(this.suitLimit())} kg. Put something down (Tab)`, true);
     }
     this.jumpWas = jump;
     pl.step(dt, moveInput(held, this.yaw, this.move), env, this.solid, load, this.walkKit);
@@ -1951,10 +2076,10 @@ export class GameSession {
     d.z = -Math.cos(this.yaw) * cp;
     if (this.aboard && this.cockpit) {
       this.seatCamera(dt, this.cockpit);
-      this.scene.setReachBonus(0);
+      this.reachBonus = 0;
     } else if (!shoulder) {
       cam.position.set(eye.x, eye.y, eye.z);
-      this.scene.setReachBonus(0);
+      this.reachBonus = 0;
     } else {
       const S = O.shoulder, side = this.side;
       side.x = Math.cos(this.yaw) * S.right;
@@ -1963,8 +2088,9 @@ export class GameSession {
       const dist = shoulderDistance(eye, d, this.solid, S.back, S.near, side);
       const c = shoulderPoint(eye, d, S.back, dist, side, this.cam);
       cam.position.set(c.x, c.y, c.z);
-      this.scene.setReachBonus(Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z));
+      this.reachBonus = Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z);
     }
+    this.scene.setReachBonus(this.reachBonus);
     const a = this.astronaut;
     if (a) {
       a.visible = shoulder && !this.over;
@@ -2101,7 +2227,7 @@ export class GameSession {
     return {
       hold: { stacks: this.lander.hold.stacks.map((s) => ({ name: itemName(s.item, ids), count: s.count, kg: s.kg })), limitKg: this.lander.hold.limitKg },
       mule: {
-        near: Math.hypot(m.x - l.x, m.y - l.y, m.z - l.z) <= G.muleUnload, kg: m.cargo.kg(), limitKg: m.cargo.limitKg, dist: mb.dist, bearing: mb.bearing,
+        near: this.muleAtLander(), kg: m.cargo.kg(), limitKg: m.cargo.limitKg, dist: mb.dist, bearing: mb.bearing,
       },
       shipAir: { share: this.shipAir.share(), refills: this.shipAir.seconds / O.o2Seconds, warnShare: C.o2Warn },
       suitTank: this.oxygen.share(),
@@ -2128,7 +2254,8 @@ export class GameSession {
   }
 
   private hud(): HudState {
-    const s = this.scene, a = s.aimed(), info = s.aimedBlock(), damage = s.dig?.damage, d = s.aimedDrop();
+    const s = this.scene, a = s.aimed(), info = s.aimedBlock(), damage = s.dig?.damage;
+    const aim = this.aboard ? null : this.aimedThing(), d = aim?.drop ?? null, lying = aim?.item?.item ?? null;
     const pl = this.player, l = this.lander.at, m = this.mule;
     const ids = this.planet?.meta.geology.commodities ?? [];
     const limit = this.suitLimit(), bag = this.bag();
@@ -2167,7 +2294,8 @@ export class GameSession {
       aimed: a && info?.exists && damage
         ? { name: material(info.material).name, crack: crackStage(damage.get(a.block), health(info.hardness, info.fractured)) }
         : null,
-      drop: d && dropItem ? `${itemName(dropItem, ids)} · ${formatMass(itemKg(dropItem, d.tonnes))}` : null,
+      drop: lying ? `${itemTitle(slotView(lying, this.chargeOf)!)} · ${formatMass(itemMass(lying))}`
+        : d && dropItem ? `${itemName(dropItem, ids)} · ${formatMass(itemKg(dropItem, d.tonnes))}` : null,
       visor: this.visor,
       // Every full room is breathable, whatever the store holds (base part 1b, 4).
       baseAir: this.air.breathable,
@@ -2185,7 +2313,7 @@ export class GameSession {
     return decodePlayer(encodePlayer({
       v: 4, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, hold: this.lander.hold, locker: this.lander.locker, mule: this.mule, oxygen: this.oxygen,
-      crew: this.crew, chargeSize: this.chargeSize, drops: this.scene.savedDrops(), shipAir: this.shipAir,
+      crew: this.crew, chargeSize: this.chargeSize, drops: this.scene.savedDrops(), groundItems: this.groundItems.saved(), shipAir: this.shipAir,
       base: this.base,
     }));
   }
