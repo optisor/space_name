@@ -157,6 +157,30 @@ export function tubeProfiles(kind: 'corridor' | 'airlock'): { lining: Profile; h
   return { lining, hull };
 }
 
+/** The part of a convex polygon where keep(p) ≥ 0 (a straight cut: keep is linear). */
+function clip(pts: readonly THREE.Vector2[], keep: (p: THREE.Vector2) => number): THREE.Vector2[] {
+  const out: THREE.Vector2[] = [];
+  pts.forEach((a, i) => {
+    const b = pts[(i + 1) % pts.length], ka = keep(a), kb = keep(b);
+    if (ka >= 0) out.push(a);
+    if ((ka >= 0) !== (kb >= 0)) out.push(a.clone().lerp(b, ka / (ka - kb)));
+  });
+  return out;
+}
+
+/**
+ * A convex outline with a door's opening (D.width by D.height, standing on y = 0 in the middle) taken out, as the
+ * shapes left round it: the sides, the part over it (none if the opening reaches the top) and the part under it.
+ * The opening may run out through the outline's rounded corners, which a hole could not.
+ */
+export function doorwayCut(pts: readonly THREE.Vector2[]): THREE.Shape[] {
+  const w = B.door.width / 2, h = B.door.height;
+  const mid = clip(clip(pts, (p) => p.x + w), (p) => w - p.x);
+  return [clip(pts, (p) => -w - p.x), clip(pts, (p) => p.x - w), clip(mid, (p) => p.y - h), clip(mid, (p) => -p.y)]
+    .filter((s) => s.length >= 3 && Math.abs(THREE.ShapeUtils.area(s)) > 1e-6)
+    .map((s) => new THREE.Shape(s));
+}
+
 /** How far a tube's end rim stands out of its hull, and how deep it runs along the tube, m. */
 const RIM = { out: 0.05, depth: 0.12, lip: 0.01 } as const;
 
@@ -177,17 +201,23 @@ function tube(kind: 'corridor' | 'airlock', g: THREE.Group, m: ModelMaterials, d
   part(new THREE.BoxGeometry(2 * lining.half, 0.04, len), m.get(C.floor), g, 0, -0.02, 0);
   const rimShape = profileShape({ ...grow(shell, RIM.out), bottom: shell.bottom, bottomR: shell.bottomR });
   rimShape.holes.push(new THREE.Path(outline(hole)));
-  // The ends, −z first: for the airlock, its inner end, then its outer end.
+  // An end wall's faces, run down to the slab's bottom, with the collision shape's doorway cut out of them.
+  const endFace = (p: Profile): THREE.ShapeGeometry => new THREE.ShapeGeometry(doorwayCut(outline({ ...p, bottom: shell.bottom, bottomR: 0 })));
+  const doorMat = m.get(kind === 'airlock' ? C.warn : C.dark), jamb = W - 0.004;
+  // The ends, −z first: for the airlock, its inner end, then its outer end. The end wall always stands; only the door
+  // in its doorway is shown while shut.
   for (const side of [-1, 1]) {
     const rim = new THREE.ExtrudeGeometry(rimShape, { depth: RIM.depth, bevelEnabled: false, curveSegments: 1 });
     part(rim.translate(0, 0, -RIM.depth / 2), trim, g, 0, 0, side * (d.half.z - RIM.depth / 2));
     const end = new THREE.Group();
     end.position.set(0, 0, side * (d.half.z - W / 2));
-    part(new THREE.ShapeGeometry(profileShape(hole)), hull, end, 0, 0, (side * W) / 2).rotation.y = side > 0 ? 0 : Math.PI;
-    part(new THREE.ShapeGeometry(profileShape(lining)), inner, end, 0, 0, (-side * W) / 2).rotation.y = side > 0 ? Math.PI : 0;
-    part(new THREE.BoxGeometry(D.width, D.height, W + 0.02), m.get(kind === 'airlock' ? C.warn : C.dark), end, 0, D.height / 2, 0);
+    part(endFace(hole), hull, end, 0, 0, (side * W) / 2).rotation.y = side > 0 ? 0 : Math.PI;
+    part(endFace(lining), inner, end, 0, 0, (-side * W) / 2).rotation.y = side > 0 ? Math.PI : 0;
+    // The doorway's sides and top, between the faces, so an open door shows no gap in the wall.
+    for (const sx of [-1, 1]) part(new THREE.BoxGeometry(0.1, D.height, jamb), trim, end, sx * (D.width / 2 + 0.05), D.height / 2, 0);
+    part(new THREE.BoxGeometry(D.width + 0.2, 0.1, jamb), trim, end, 0, D.height + 0.05, 0);
     g.add(end);
-    doors.push(end);
+    doors.push(part(new THREE.BoxGeometry(D.width, D.height, W + 0.02), doorMat, end, 0, D.height / 2, 0));
   }
   if (kind === 'airlock') part(new THREE.BoxGeometry(0.2, 0.08, 0.05), m.get(C.glow, { glow: true }), g, 0, d.height - W / 2, d.half.z + 0.03);
 }

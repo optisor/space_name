@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MODULES, MODULE_KINDS } from '../../src/data/modules';
 import { ModelMaterials } from '../../src/game/itemModels';
 import { TUNING as T } from '../../src/data/tuning';
+import { solidIn } from '../../src/game/baseShape';
 import { MODULE_VIEW, buildModule, ghostMaterial, inward, outline, paintGhost, setLegs, setUnfold, sweep, tubeProfiles } from '../../src/game/moduleModels';
 
 /** The floor slab under a module's walking floor (tuning base.slab). */
@@ -99,5 +100,32 @@ describe('module models', () => {
     const g = new THREE.BufferGeometry();
     g.setIndex([0, 1, 2, 3, 4, 5]);
     expect(Array.from(inward(g).getIndex()!.array)).toEqual([0, 2, 1, 3, 5, 4]);
+  });
+});
+
+describe('tube ends', () => {
+  /** The first drawn surface a ray along z from the tube's middle meets, leaving out the doors (an open door is hidden). */
+  const hit = (m: ReturnType<typeof buildModule>, lx: number, h: number, dir: 1 | -1, far: number): boolean => {
+    const ray = new THREE.Raycaster(new THREE.Vector3(lx, h, 0), new THREE.Vector3(0, 0, dir), 0, far);
+    const doors = new Set<THREE.Object3D>(m.doors);
+    return ray.intersectObject(m.root, true).some((i) => !doors.has(i.object));
+  };
+
+  it('draws an end wall where collision has one, open or shut, and a 1 m by 2 m doorway where it does not', () => {
+    for (const k of ['corridor', 'airlock'] as const) {
+      const m = buildModule(k, new ModelMaterials()), d = MODULES[k], W = T.base.wall;
+      m.root.updateMatrixWorld(true);
+      for (const dir of [1, -1] as const) {
+        for (const lx of [-0.8, -0.7, -0.55, -0.45, -0.2, 0, 0.3, 0.45, 0.55, 0.7, 0.8]) {
+          for (const h of [0.2, 1, 1.9]) {
+            const solid = solidIn(k, [true, true], lx, h, dir * (d.half.z - W / 2));
+            expect(hit(m, lx, h, dir, d.half.z + 0.2), `${k} lx ${lx} h ${h} dir ${dir}`).toBe(solid);
+          }
+        }
+      }
+      // The doors fill the doorway when shut.
+      const ray = new THREE.Raycaster(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), 0, d.half.z + 0.2);
+      expect(ray.intersectObjects(m.doors, true).length).toBeGreaterThan(0);
+    }
   });
 });
