@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import type { Action } from '../data/keys';
+import { MODULES, MODULE_KINDS, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
@@ -11,10 +12,11 @@ import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
 import type { Vec3 } from '../voxel/solidity';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
-import { Base, NO_AIR, sunHeight, type AirHere, type Module, type Network } from './base';
-import { takeIce } from './baseCost';
+import { Base, NO_AIR, pickModule, removeRefusal, sunHeight, type AirHere, type Module, type Network, type Placement } from './base';
+import { NO_COST, costParts, pay, refund, shortText, shortfall, takeIce } from './baseCost';
 import { NO_SHAPE, type BaseShape } from './baseShape';
 import { BaseView } from './baseView';
+import { BuildMode } from './buildMode';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
 import { Cargo } from './cargo';
@@ -97,6 +99,16 @@ export interface HudState {
   inBase: boolean;
   /** E cycles an airlock from here. */
   airlock: boolean;
+  /** Build mode, or null when it is closed. */
+  build: BuildHud | null;
+}
+
+/** Build mode on the HUD (base design, 5): the chosen module, each module's cost parts (short where the hold lacks them), and why the ghost cannot be built. */
+export interface BuildHud {
+  chosen: number;
+  free: boolean;
+  costs: { text: string; short: boolean }[][];
+  why: string | null;
 }
 
 const O = T.onFoot;
@@ -113,6 +125,8 @@ const CHEST = O.chest;
 /** A pack at or below this charge is empty (the gear's own tolerance). */
 const EMPTY = 1e-9;
 const BELT_KEYS: readonly Action[] = ['belt1', 'belt2', 'belt3', 'belt4'];
+/** Keys that choose modules 1 to 6 in build mode: the belt keys, then 5 and 6. */
+const BUILD_KEYS: readonly Action[] = ['belt1', 'belt2', 'belt3', 'belt4', 'module5', 'module6'];
 const C = T.cockpit;
 /** The cabin's yaw: the lander's hatch faces +z, so the seat looks out of the front window toward −z (camera yaw 0). */
 const CABIN_YAW = 0;
@@ -185,6 +199,8 @@ export class GameSession {
   /** Seconds since the visit started (wind gusts), and when "Laser battery empty" last showed. */
   private clock = 0;
   private lastEmpty = -Infinity;
+  /** When "Protected by a module" last showed. */
+  private lastProtected = -Infinity;
   /** A record failed to build this visit (the note about it has shown). */
   private recordFailed = false;
   /** The drawn eye's lag behind the real one after a step up or down, m; eases to 0. */
@@ -218,6 +234,8 @@ export class GameSession {
   private lamp: HelmetLamp | null = null;
   /** The built modules in the scene, their lamp and wall screens. */
   private baseView: BaseView | null = null;
+  /** Build mode and its ghost, made at the start of each visit. */
+  private build: BuildMode | null = null;
   /** The modules' collision shapes, added to the world's blocks in `solid`. */
   private shape: BaseShape = NO_SHAPE;
   /** The base's air where the player's chest is, worked out each step. */
@@ -268,6 +286,9 @@ export class GameSession {
   private readonly worldSolid: Solidity = (x, y, z) => this.scene.dig?.solidAt(x, y, z) ?? NaN;
   /** The extractor's feed: the water in the hold's next ice-bearing item. */
   private readonly feed = (): number => takeIce(this.lander.hold, this.planet?.meta.geology.commodities ?? []);
+  /** Why the hold cannot pay for a module, or null (also with free building). */
+  private readonly shortFor = (kind: ModuleKind): string | null =>
+    (this.freeBuild ? null : shortText(shortfall(this.lander.hold, MODULES[kind].cost, this.planet?.meta.geology.commodities ?? [])));
   /** The mule's cargo while it is within reach (it gives blocks to place), else null. */
   private readonly muleIfNear = (): Cargo | null => (this.muleNear() ? this.mule.cargo : null);
   /** The walker's boots and jetpack, refreshed when the kit changes. */
@@ -326,6 +347,7 @@ export class GameSession {
     this.visor = null;
     this.clock = 0;
     this.lastEmpty = -Infinity;
+    this.lastProtected = -Infinity;
     this.recordFailed = false;
     this.stepLag = 0;
     this.debugHeld = false;
@@ -430,6 +452,8 @@ export class GameSession {
     this.baseView = new BaseView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.baseView.sync(this.base, false);
     s.setProtected((b) => this.base.protects(b));
+    // The ghost is in the scene (shown) while the shaders warm, so its see-through material compiles now.
+    this.build = new BuildMode((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     // The see-through shaders, compiled now that the cabin and helmet lamps are in the scene (open was told to wait).
     // The cabin and the outside lander are both shown meanwhile, so whichever is hidden now is compiled too: the cabin's
     // screens otherwise linked their program on first boarding, a 70 ms frame.
@@ -437,6 +461,7 @@ export class GameSession {
     this.cockpit.show(true);
     s.warmShaders();
     this.baseView.warmed();
+    this.build.hide();
     this.showAboard(this.aboard);
     this.drawMule();
     this.drawBodies();
@@ -464,6 +489,8 @@ export class GameSession {
     this.landerModel = null;
     this.astronaut?.dispose();
     this.bodies?.dispose();
+    this.build?.dispose();
+    this.build = null;
     this.baseView?.dispose();
     this.baseView = null;
     this.scene.setProtected(null);
@@ -669,6 +696,11 @@ export class GameSession {
     this.dirty = true;
   }
 
+  /** Browser checks: the ghost's placement in build mode, or null. */
+  debugPlacement(): Placement | null {
+    return this.build?.open ? this.build.placement : null;
+  }
+
   /** Browser checks: sets the loaded pack's charge (0 to 1). */
   debugBattery(charge: number): void {
     const id = this.loadedPack();
@@ -696,7 +728,7 @@ export class GameSession {
     input.onPress = (a) => this.press(a);
     input.onFire = (down) => this.fire(down);
     input.onPlace = () => this.place();
-    input.onWheel = (step) => this.cycleMaterial(step);
+    input.onWheel = (step) => (this.build?.open ? this.build.turn(step) : this.cycleMaterial(step));
     input.onPause = (paused) => {
       if (paused) {
         this.breathing.stop();
@@ -743,6 +775,7 @@ export class GameSession {
 
   private press(a: Action): void {
     if (this.over) return;
+    if (this.build?.open && this.buildKey(a)) return;
     const n = BELT_KEYS.indexOf(a);
     if (n >= 0) {
       this.kit.beltKey(n);
@@ -781,6 +814,9 @@ export class GameSession {
       }
       case 'swap':
         this.startSwap();
+        break;
+      case 'build':
+        this.openBuild();
         break;
       default:
         break;
@@ -832,6 +868,12 @@ export class GameSession {
 
   private fire(down: boolean): void {
     this.firing = down && this.active();
+    if (this.build?.open) {
+      // In build mode the tools are away and a click builds.
+      this.firing = false;
+      if (down && this.active()) this.buildHere();
+      return;
+    }
     if (this.aboard) {
       if (down && !this.over) this.clickCockpit();
       return;
@@ -915,7 +957,7 @@ export class GameSession {
   }
 
   private place(): void {
-    if (!this.active()) return;
+    if (!this.active() || this.build?.open) return;
     const why = { base: false };
     const r = this.scene.placeAimed(this.selected, placeFrom(this.bag(), this.muleIfNear), (b) => {
       why.base = this.base.protects(b);
@@ -967,6 +1009,13 @@ export class GameSession {
     this.onMessage('Laser battery empty: press R', true);
   }
 
+  /** "Protected by a module", at most every fullNoteEvery seconds while firing at such a block. */
+  private protectedNote(): void {
+    if (this.clock - this.lastProtected < O.fullNoteEvery) return;
+    this.lastProtected = this.clock;
+    this.onMessage('Protected by a module', true);
+  }
+
   // ---------- boarding, bodies, blasts and death ----------
 
   /** E: boards the lander or steps back out (each behind a fade to black), or opens a nearby body's tab of the equipment screen. */
@@ -1012,6 +1061,133 @@ export class GameSession {
     if (!this.base.cycle(m.id)) return;
     this.onMessage(this.base.lock(m.id) === 'toIn' ? 'Airlock cycling in' : 'Airlock cycling out');
     this.dirty = true;
+  }
+
+  /** B on foot, outside the base (base design, 5): build mode opens and the tools are put away. */
+  private openBuild(): void {
+    const b = this.build;
+    if (!b || !this.outside()) return;
+    if (this.air.module) {
+      this.onMessage('Build from outside the base', true);
+      return;
+    }
+    this.firing = false;
+    this.swapLeft = 0;
+    this.scene.setFiring(false);
+    this.scene.setTool('fly');
+    b.start(this.yaw);
+  }
+
+  /** B or Esc: build mode closes and the tool in hand comes back. */
+  private closeBuild(): void {
+    if (!this.build?.open) return;
+    this.build.close();
+    this.applyHand();
+  }
+
+  /**
+   * A key while build mode is open: 1 to 6 choose a module, X takes the aimed one down, B or Esc close; V, G and the
+   * backquote act as usual (false: not handled here); the rest wait until build mode closes.
+   */
+  private buildKey(a: Action): boolean {
+    const n = BUILD_KEYS.indexOf(a);
+    if (n >= 0) {
+      this.build?.choose(n);
+      return true;
+    }
+    switch (a) {
+      case 'build':
+      case 'unfocus':
+        this.closeBuild();
+        return true;
+      case 'remove':
+        this.removeAimed();
+        return true;
+      case 'camera':
+      case 'mule':
+      case 'debug':
+        return false;
+      default:
+        return true;
+    }
+  }
+
+  /** A click on the build strip. */
+  chooseModule(i: number): void {
+    if (this.build?.open) this.build.choose(i);
+  }
+
+  /** Each step in build mode: closed on going inside, aboard or dying; else the ghost follows the aim. */
+  private stepBuild(dt: number): void {
+    const b = this.build;
+    if (!b?.open) return;
+    if (!this.outside() || this.air.module) {
+      this.closeBuild();
+      return;
+    }
+    const cam = this.scene.camera;
+    b.update(dt, this.base, cam.position, cam.getWorldDirection(this.ray), this.solid,
+      { world: this.worldSolid, lander: this.lander.at, bodies: [this.player, this.mule], short: this.shortFor });
+  }
+
+  /** A click in build mode: the ghost is built if it can be; the cost leaves the hold and the module unfolds. */
+  private buildHere(): void {
+    const p = this.build?.placement, planet = this.planet;
+    if (!planet) return;
+    if (!p) {
+      this.onMessage(`Aim at the ground within ${T.base.reach} m`, true);
+      return;
+    }
+    if (p.why) {
+      this.onMessage(p.why, true);
+      return;
+    }
+    const r = pay(this.lander.hold, MODULES[p.kind].cost, planet.meta.geology.commodities, this.freeBuild);
+    if (!r.ok) {
+      this.onMessage(r.why, true);
+      return;
+    }
+    this.base.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, paid: r.paid });
+    this.baseView?.sync(this.base, true);
+    this.onMessage(`${MODULES[p.kind].name} built`);
+    this.saveNow();
+  }
+
+  /** X in build mode: the aimed module comes down and its whole cost goes back to the hold, unless it may not. */
+  private removeAimed(): void {
+    const cam = this.scene.camera;
+    const m = pickModule(this.base, cam.position, cam.getWorldDirection(this.ray), T.base.reach);
+    if (!m) {
+      this.onMessage('Aim at a module to take it down', true);
+      return;
+    }
+    this.setChest();
+    const why = removeRefusal(this.base, m.id, this.chest);
+    if (why) {
+      this.onMessage(why, true);
+      return;
+    }
+    const back = refund(this.lander.hold, m.paid);
+    if (!back.ok) {
+      this.onMessage(back.why, true);
+      return;
+    }
+    this.base.remove(m.id);
+    this.baseView?.sync(this.base, false);
+    const name = MODULES[m.kind].name;
+    this.onMessage(back.kg > 0 ? `${name} taken down: ${formatMass(back.kg)} back in the hold` : `${name} taken down`);
+    this.saveNow();
+  }
+
+  /** Build mode on the HUD: the chosen module, every module's cost against the hold, and the ghost's reason. */
+  private buildHud(b: BuildMode): BuildHud {
+    const ids = this.planet?.meta.geology.commodities ?? [], hold = this.lander.hold, p = b.placement;
+    return {
+      chosen: b.chosen,
+      free: this.freeBuild,
+      costs: MODULE_KINDS.map((k) => costParts(MODULES[k].cost, this.freeBuild ? NO_COST : shortfall(hold, MODULES[k].cost, ids))),
+      why: p ? p.why : `Aim at the ground within ${T.base.reach} m`,
+    };
   }
 
   private startFade(then: 'board' | 'leave'): void {
@@ -1118,6 +1294,7 @@ export class GameSession {
 
   /** The tank ran out and suffocation ended: a body where they fell, and the next crew member or the end of the run. */
   private die(): void {
+    this.closeBuild();
     this.fade.cancel();
     if (this.aboard) {
       this.aboard = false;
@@ -1215,6 +1392,7 @@ export class GameSession {
         this.stepGear(dt);
         this.stepMule(dt, typeOf(p).gravity);
         this.stepBase(dt);
+        this.stepBuild(dt);
         // Aboard, the crew breathes the ship's oxygen; in the base, the base's; once that is empty, the suit tank drains.
         const cabinAir = this.aboard ? this.shipAir.breathe(dt) : this.air.breathable && this.base.breathe(dt);
         if (!this.aboard && this.air.breathable) {
@@ -1287,7 +1465,11 @@ export class GameSession {
     let powered = this.swapLeft <= 0 && this.laserCharge() > EMPTY;
     // Firing at a block drains the pack; the scene digs (after this) only while it has power. The aim is last frame's.
     const s = this.scene, laser = handTool(this.kit.slots.right) === 'laser';
-    if (powered && this.firing && laser && this.active() && s.aimed() && s.aimedBlock()?.exists) {
+    const aim = s.aimed();
+    if (powered && this.firing && laser && this.active() && aim && s.aimedBlock()?.exists && this.base.protects(aim.block)) {
+      // The beam does nothing to a block a module stands on, so the pack is not drained for it.
+      this.protectedNote();
+    } else if (powered && this.firing && laser && this.active() && aim && s.aimedBlock()?.exists) {
       powered = g.drain(this.loadedPack(), dt, this.tier);
       const c = this.laserCharge();
       if (c <= G.batteryWarn && c > EMPTY && !this.batteryWarned) {
@@ -1485,7 +1667,7 @@ export class GameSession {
     }
     const fp = this.fpArms;
     if (fp) {
-      fp.root.visible = !shoulder && !this.aboard && !this.over;
+      fp.root.visible = !shoulder && !this.aboard && !this.over && !this.build?.open;
       const speed = pl.onGround ? Math.hypot(pl.vx, pl.vz) : 0;
       fp.update(this.fpGait.step(dt, speed), speed / O.walk);
     }
@@ -1670,6 +1852,7 @@ export class GameSession {
       baseAir: this.air.breathable && this.base.oxygen > 0,
       inBase: !!this.air.module,
       airlock: !this.aboard && !!this.base.lockNear(this.chest),
+      build: this.build?.open ? this.buildHud(this.build) : null,
     };
   }
 

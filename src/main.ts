@@ -6,7 +6,7 @@ import { TUNING as T } from './data/tuning';
 import { GameSaves } from './game/saving';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_ICONS, Stage, iconImages, makeIcons, type Icons } from './game/itemIcons';
+import { NO_ICONS, NO_MODULE_ICONS, Stage, iconImages, makeIcons, makeModuleIcons, type Icons, type ModuleIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import type { PlanetData } from './planetgen/generate';
 import { DIFFICULTY_LABELS } from './planetgen/landing';
@@ -36,12 +36,22 @@ try {
   }
   stage = null;
 }
-const hud = new Hud(hudRoot, icons);
+/** The build strip's module pictures, rendered once on the same stage. */
+let moduleIcons: ModuleIcons = NO_MODULE_ICONS;
+if (stage) {
+  try {
+    moduleIcons = makeModuleIcons(stage);
+  } catch (err) {
+    console.warn(`Module pictures could not be drawn: ${errText(err)}`);
+  }
+}
+const hud = new Hud(hudRoot, icons, moduleIcons);
 hudRoot.insertAdjacentHTML('beforeend', `
   <div id="debug" hidden>
     <b>Debug</b>
     <label>Tier <select id="debug-tier"></select></label>
     <label>Charge size <select id="debug-charge"></select></label>
+    <label><input type="checkbox" id="debug-free" checked> Free building</label>
   </div>`);
 hudRoot.hidden = true;
 const menu = document.createElement('div');
@@ -197,6 +207,7 @@ session.onHud = (h) => {
 // E at a body or the cockpit's Equip screen opens on (or switches to) their tab; Tab alone opens and closes it.
 session.onPanel = (tab) => (tab && screen.isOpen() ? screen.open(tab) : screen.toggle(tab));
 session.onFade = (v) => hud.fade(v);
+hud.onChooseModule = (i) => session.chooseModule(i);
 
 // ---------- debug panel ----------
 
@@ -206,11 +217,16 @@ session.onFade = (v) => hud.fade(v);
   charge.innerHTML = Array.from({ length: T.blockDig.chargeMax - T.blockDig.chargeMin + 1 }, (_, i) => `<option>${T.blockDig.chargeMin + i}</option>`).join('');
   tier.onchange = () => session.setTier(tier.value ? Number(tier.value) : null);
   charge.onchange = () => session.setChargeSize(Number(charge.value));
+  const free = $<HTMLInputElement>('debug-free');
+  free.onchange = () => {
+    session.freeBuild = free.checked;
+  };
   session.onDebug = () => {
     const d = $('debug');
     d.hidden = !d.hidden;
     tier.value = session.tierOverride === null ? '' : String(session.tierOverride);
     charge.value = String(session.chargeSize);
+    free.checked = session.freeBuild;
   };
 }
 
@@ -231,6 +247,7 @@ if (import.meta.env.DEV) {
       debugBattery: (charge: number) => session.debugBattery(charge),
       debugBase: () => session.debugBase(),
       debugFillBase: (water: number, oxygen: number) => session.debugFillBase(water, oxygen),
+      debugPlacement: () => session.debugPlacement(),
       debugCockpit: () => session.debugCockpit(),
       debugShipAir: (share: number) => session.debugShipAir(share),
       debugLook: (yaw: number, pitch: number) => session.debugLook(yaw, pitch),

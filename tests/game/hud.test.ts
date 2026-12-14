@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { batteryText, formatDistance, loadText, muleText, oxygenText, promptText, stackText, vignetteCss } from '../../src/game/hud';
+import { BUILD_PROMPT, batteryText, formatDistance, loadText, muleText, oxygenText, promptText, stackText, vignetteCss } from '../../src/game/hud';
 
 describe('hud formatters', () => {
   it('formats distances in metres and kilometres', () => {
@@ -54,5 +54,10 @@ describe('the prompt', () => {
     expect(promptText({ ...S, canBoard: true, airlock: true, inBase: true })).toBe('E: cycle the airlock');
     expect(promptText({ ...S, nearBody: true })).toBe("E: the body's kit");
     expect(promptText({ ...S, bodyAimed: true })).toBe('F: load the body onto the mule');
+  });
+
+  it('names the build keys while building', () => {
+    expect(promptText({ ...S, canBoard: true, build: { chosen: 0, free: true, costs: [], why: null } })).toBe(BUILD_PROMPT);
+    expect(promptText({ ...S, canBoard: true, build: null })).toBe('E: board');
   });
 });
