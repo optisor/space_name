@@ -384,7 +384,8 @@ export class EquipmentScreen {
         this.finish(ref ? go(ref, ch.n) : { ok: false, why: 'It is gone' });
       };
     }
-    // Shown first so it has a size, then kept inside the screen (all that fit must not be cut off at its edge).
+    // Shown first at the corner so it has its own size (not one squeezed by where it last stood), then kept inside the screen (all that fit must not be cut off at its edge).
+    p.style.left = p.style.top = '0px';
     p.hidden = false;
     const a = anchor.getBoundingClientRect(), o = this.root.getBoundingClientRect();
     const left = pickerAt(a.left - o.left, this.root.clientWidth, p.offsetWidth);
