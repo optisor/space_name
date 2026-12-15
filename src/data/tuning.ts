@@ -401,9 +401,19 @@ export const TUNING = {
       rest: [0, 0.6],        // m, the folded wrist: out from the post toward its machine (0: straight over the post, clear of every hull and the builder's panel), and over the shoulder
       below: 1.5,            // m under its post's foot a drop may lie and still be taken: not down a shaft or over a drop
       iceHopper: 4,          // ice-bearing items the extractor's hopper takes from its arms, besides the one melting
-      post: { builder: [1.3, -0.4], extractor: [1.55, -0.95] }, // m in the machine's frame (x, z): each post, in the protected margin, off its front
+      post: { builder: [1.3, -0.4], extractor: [1.55, -0.95], storage: [1.15, -0.55] }, // m in the machine's frame (x, z): each post, in the protected margin, off its front
       postWidth: 0.3,        // m across each post: a collision piece from its foot up to the shoulder, which walkers, the mule and set-down things keep off
-      into: { builder: [-0.45, 1.85, -0.2], extractor: [0, 2.65, 0] }, // m in the machine's frame (x, up from its floor, z): where the claw lets go, over the hopper
+      into: { builder: [-0.45, 1.85, -0.2], extractor: [0, 2.65, 0], storage: [0, 2.75, 0] }, // m in the machine's frame (x, up from its floor, z): where the claw lets go, over the hopper
+    },
+    // Storage units (logistics design, 3).
+    storage: {
+      kg: 10000,          // most a unit holds, blocks and ore: about 4 to 6 rock blocks; bigger models later
+      fullBelowKg: 1500,  // room under which its light turns amber: no room for a light block
+      useReach: 2.5,      // m within which E opens it
+      closeReach: 4,      // m past which its screen closes
+      spotStep: 0.5,      // m between the points tried for a hand-off spot
+      spotSide: 1,        // m either side of the line between the posts that points are tried
+      spotMargin: 0.5,    // m a hand-off spot keeps from every machine, hatch, post and the builder, and inside both reaches
     },
   },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.

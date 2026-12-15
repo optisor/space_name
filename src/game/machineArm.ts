@@ -41,7 +41,43 @@ export const dropItem = (d: Drop): ItemKind => (d.kind === 'block' ? { kind: 'bl
 export class ArmInput {
   private readonly riding: { key: number; item: ItemKind; kg: number }[] = [];
 
+  /** Items a storage unit's arm took out to hand on: still the store's until they arrive (`unlend`) or fail (`restore`). */
+  private readonly lent: { key: number; item: ItemKind; kg: number }[] = [];
+
   constructor(readonly put: Cargo = new Cargo(Infinity)) {}
+
+  /** Mass put in, riding in and lent out, kg: what a store's room is checked against. */
+  inKg(): number {
+    let kg = this.put.kg();
+    for (const r of this.riding) kg += r.kg;
+    for (const l of this.lent) kg += l.kg;
+    return kg;
+  }
+
+  /** An arm took an item (already out of `put`) to hand on; it still counts here and is saved here. */
+  lend(key: number, item: ItemKind, kg: number): void {
+    this.unlend(key);
+    this.lent.push({ key, item, kg });
+  }
+
+  /** The lent item arrived elsewhere: it is gone from here for good. */
+  unlend(key: number): void {
+    const i = this.lent.findIndex((l) => l.key === key);
+    if (i >= 0) this.lent.splice(i, 1);
+  }
+
+  /** The hand-out failed: the lent item goes back into `put`. */
+  restore(key: number): void {
+    const i = this.lent.findIndex((l) => l.key === key);
+    if (i < 0) return;
+    const [l] = this.lent.splice(i, 1);
+    this.put.add(l.item, l.kg);
+  }
+
+  /** Whether anything is put in, riding in or lent out. */
+  holds(): boolean {
+    return this.riding.length > 0 || this.lent.length > 0 || this.put.stacks.length > 0;
+  }
 
   /** Items put in and riding in. Allocates nothing. */
   count(): number {
@@ -75,6 +111,7 @@ export class ArmInput {
   toJSON(): ReturnType<Cargo['toJSON']> {
     const c = Cargo.fromJSON(structuredClone(this.put.toJSON()));
     for (const r of this.riding) c.add(r.item, r.kg);
+    for (const l of this.lent) c.add(l.item, l.kg);
     return c.toJSON();
   }
 

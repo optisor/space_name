@@ -4,7 +4,7 @@ import type { Vec3 } from '../voxel/solidity';
 import { refund } from './baseCost';
 import { BaseShape, extent, hullIn, type ShapeModule } from './baseShape';
 import { BuilderUnit, type BuilderJSON } from './builderUnit';
-import { Cargo } from './cargo';
+import { BlockCargo, Cargo } from './cargo';
 import { ArmInput } from './machineArm';
 import type { Oxygen } from './oxygen';
 import type { Solidity } from './player';
@@ -42,6 +42,7 @@ export interface BaseJSON {
   v: 2; nextId: number; water: number; oxygen: number; hopper: number; modules: MachineJSON[]; hatches: HatchJSON[];
   kit: Kit; builder: BuilderJSON | null; rooms: { key: string; fill: number }[]; owed: ReturnType<Cargo['toJSON']>;
   iceIn?: ReturnType<Cargo['toJSON']>;
+  stores?: { id: number; cargo: ReturnType<Cargo['toJSON']> }[];
 }
 
 /** A module-frame offset turned by yaw into the world, as Three turns an object about y. */
@@ -71,6 +72,15 @@ export const builderPost = (u: { x: number; y: number; z: number; yaw: number })
 /** An extractor's arm's post: off its +x side beside the +x −z leg, standing where that leg's foot does. */
 export const extractorPost = (m: { x: number; y: number; z: number; yaw: number; legs: readonly number[] }): Vec3 =>
   postFoot(m, m.y - m.legs[1], B.arm.post.extractor);
+
+/** A storage unit's arm's post: off its +x side, standing where its +x −z leg's foot does. */
+export const storagePost = (m: { x: number; y: number; z: number; yaw: number; legs: readonly number[] }): Vec3 =>
+  postFoot(m, m.y - m.legs[1], B.arm.post.storage);
+
+/** Where a machine's arm's post stands: an extractor's or a storage unit's; null for any other kind. */
+export function armPost(m: { kind: ModuleKind; x: number; y: number; z: number; yaw: number; legs: readonly number[] }): Vec3 | null {
+  return m.kind === 'extractor' ? extractorPost(m) : m.kind === 'storage' ? storagePost(m) : null;
+}
 
 /** A machine arm's post's footprint, from its foot and its machine's turn. */
 export const postRect = (foot: { x: number; z: number }, yaw: number): Rect =>
@@ -172,6 +182,8 @@ export class Base {
   hopper = 0;
   /** Ice the extractors' arms brought, waiting for the hopper (machine arms design, 2): fed before the hold's. */
   iceIn = new ArmInput();
+  /** Each storage unit's store, by module id (storage units design): blocks and ore, up to the unit's limit. */
+  readonly stores = new Map<number, ArmInput>();
   /** What the last network step made and used, and each machine's state. */
   network: Network = { solarKW: 0, usedKW: 0, machines: [] };
   readonly hatches: Hatch[] = [];
@@ -205,6 +217,7 @@ export class Base {
   add(m: NewModule): Module {
     const mod: Module = { id: this.nextId++, kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw, legs: [...m.legs], fromKit: m.fromKit ?? false };
     this.modules.push(mod);
+    if (mod.kind === 'storage') this.stores.set(mod.id, new ArmInput(new BlockCargo(B.storage.kg)));
     this.revision++;
     return mod;
   }
@@ -213,6 +226,7 @@ export class Base {
     const i = this.modules.findIndex((m) => m.id === id);
     if (i < 0) return null;
     const [m] = this.modules.splice(i, 1);
+    this.stores.delete(id);
     this.revision++;
     return m;
   }
@@ -527,6 +541,7 @@ export class Base {
       rooms,
       owed: this.owed.toJSON(),
       iceIn: this.iceIn.toJSON(),
+      stores: [...this.stores].map(([id, s]) => ({ id, cargo: s.toJSON() })),
     };
   }
 
@@ -556,6 +571,7 @@ export class Base {
         if (![m.x, m.y, m.z, m.yaw].every(fin)) throw bad();
         if (!Array.isArray(m.legs) || m.legs.length !== 4 || !m.legs.every((l) => fin(l) && l >= 0 && l <= LEG_SANE)) throw bad();
         b.modules.push({ id, kind: m.kind, x: m.x as number, y: m.y as number, z: m.z as number, yaw: m.yaw as number, legs: [...m.legs], fromKit });
+        if (m.kind === 'storage') b.stores.set(id, new ArmInput(new BlockCargo(B.storage.kg)));
       };
       if (o.v === 1) {
         for (const m of o.modules as Partial<ModuleJSONv1>[]) {
@@ -580,6 +596,11 @@ export class Base {
         const kit = o.kit as Partial<Record<BuildKind, unknown>> | null;
         if (!kit || typeof kit !== 'object') throw bad();
         for (const k of BUILD_KINDS) {
+          // An older record has no storage units in its kit: the starter kit less those placed.
+          if (k === 'storage' && kit[k] === undefined) {
+            b.kit[k] = Math.max(0, STARTER_KIT[k] - b.modules.filter((m) => m.kind === k).length);
+            continue;
+          }
           if (!Number.isInteger(kit[k]) || (kit[k] as number) < 0) throw bad();
           b.kit[k] = kit[k] as number;
         }
@@ -592,6 +613,13 @@ export class Base {
         refund(b.owed, Cargo.fromJSON(o.owed));
         // Older records have none: it starts empty. It holds water-bearing items only: ice-bearing blocks and ore lumps
         // (which slot holds water is the planet's, unknown here; the feed passes over any other).
+        if (o.stores !== undefined) {
+          if (!Array.isArray(o.stores)) throw bad();
+          for (const s of o.stores as { id?: unknown; cargo?: unknown }[]) {
+            if (!s || typeof s !== 'object' || !b.stores.has(s.id as number) || b.get(s.id as number)?.kind !== 'storage') throw bad();
+            b.stores.set(s.id as number, new ArmInput(BlockCargo.load(s.cargo, B.storage.kg)));
+          }
+        }
         if (o.iceIn !== undefined) {
           b.iceIn = ArmInput.fromJSON(o.iceIn);
           if (!b.iceIn.put.stacks.every((s) => (s.item.kind === 'block' ? waterShare(s.item.material) > 0 : s.item.kind === 'ore'))) throw bad();
@@ -691,7 +719,10 @@ export class Base {
     const u = this.builder;
     if (u) shapes.push({ kind: 'builder', x: u.x, y: u.y, z: u.z, yaw: u.yaw }, { kind: 'post', ...builderPost(u), yaw: u.yaw });
     // Each machine arm's post is solid too (machine arms design, 2), inside its machine's protected margin.
-    for (const m of this.modules) if (m.kind === 'extractor') shapes.push({ kind: 'post', ...extractorPost(m), yaw: m.yaw });
+    for (const m of this.modules) {
+      const post = armPost(m);
+      if (post) shapes.push({ kind: 'post', ...post, yaw: m.yaw });
+    }
     if (this.portShape) shapes.push(this.portShape);
     this.shapeNow = new BaseShape(shapes);
   }
@@ -769,7 +800,10 @@ const portRect = (p: ShapeModule): Rect => ({ x: p.x, z: p.z, yaw: p.yaw, hx: ex
 function fixtures(base: Base): Rect[] {
   const out: Rect[] = [];
   if (base.builder) out.push(postRect(builderPost(base.builder), base.builder.yaw));
-  for (const m of base.modules) if (m.kind === 'extractor') out.push(postRect(extractorPost(m), m.yaw));
+  for (const m of base.modules) {
+    const post = armPost(m);
+    if (post) out.push(postRect(post, m.yaw));
+  }
   if (base.port) out.push(portRect(base.port));
   return out;
 }
@@ -912,8 +946,8 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
     return out;
   };
   if (Math.hypot(out.x - env.lander.x, out.z - env.lander.z) > B.range) return fail('Too far from the lander');
-  // Its footprint and, for an extractor, its arm's post's (machine arms design, 2).
-  const rect = rectOf(out), own = kind === 'extractor' ? [rect, postRect(extractorPost(out), out.yaw)] : [rect];
+  // Its footprint and, for a machine with an arm, its post's (machine arms design, 2).
+  const rect = rectOf(out), post = armPost(out), own = post ? [rect, postRect(post, out.yaw)] : [rect];
   const others = [...base.modules.map(rectOf), ...base.hatches.map(hatchRect), ...fixtures(base)];
   if (base.builder) others.push(builderRect(base.builder));
   if (own.some((r) => others.some((o) => overlap(r, o)))) return fail('Blocked');
@@ -983,6 +1017,7 @@ export function takeBackRefusal(base: Base, p: Piece, chest: Vec3): string | nul
 export function removeRefusal(base: Base, id: number, chest: Vec3): string | null {
   const m = base.get(id);
   if (!m) return 'Nothing to take down';
+  if (base.stores.get(id)?.holds()) return 'Empty it first';
   const d = MODULES[m.kind], [lx, lz] = toLocal(m, chest.x, chest.z);
   return Math.abs(lx) <= d.half.x && Math.abs(lz) <= d.half.z && chest.y >= m.y && chest.y <= m.y + d.height ? 'You are inside it' : null;
 }

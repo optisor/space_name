@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { STARTER_KIT, type ModuleKind } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
-  Base, aimGround, builderFits, builderLooked, builderPost, builderRect, distToRect, extractorPost, groundBelow, heading, legPoints, overlap, plan,
+  Base, aimGround, armPost, builderFits, builderLooked, builderPost, builderRect, distToRect, extractorPost, groundBelow, heading, legPoints, overlap, plan,
   planHatch, removeRefusal, toLocal, turn, wrap, type NewModule, type PlaceEnv,
 } from '../../src/game/base';
+import { BlockCargo } from '../../src/game/cargo';
 import { BuilderUnit } from '../../src/game/builderUnit';
 import type { Solidity } from '../../src/game/player';
 import { EMPTY, type CellAt } from '../../src/game/rooms';
-import { BASALT } from '../../src/geology/materials';
+import { BASALT, ICE, REGOLITH } from '../../src/geology/materials';
 
 const FLAT: Solidity = (_x, y) => -y;
 const mod = (kind: ModuleKind, x: number, z: number, yaw = 0, y = 0.2): NewModule => ({ kind, x, y, z, yaw, legs: [0.2, 0.2, 0.2, 0.2] });
@@ -215,5 +216,88 @@ describe('the kit', () => {
     expect(base.takeBack({ kind: 'hatch', hatch: base.hatches[0] })).toEqual({ kind: 'hatch', fromKit: false });
     base.takeBack({ kind: 'module', module: base.modules[0] });
     expect(base.kit).toEqual(STARTER_KIT);
+  });
+});
+
+describe('storage units', () => {
+  const inJSON = (b: Base) => JSON.parse(JSON.stringify(b.toJSON()));
+  const block = { kind: 'block' as const, material: REGOLITH };
+
+  it('makes an empty store of 10 t with the module, and drops it when taken back', () => {
+    const base = new Base(), s = base.add(mod('storage', 30, 0));
+    expect(base.stores.get(s.id)!.put.limitKg).toBe(10000);
+    expect(base.stores.get(s.id)!.inKg()).toBe(0);
+    base.remove(s.id);
+    expect(base.stores.size).toBe(0);
+    const e = base.add(mod('extractor', 30, 0));
+    expect(base.stores.has(e.id)).toBe(false);
+  });
+
+  it('BlockCargo refuses items and takes blocks up to its limit', () => {
+    const c = new BlockCargo(3000);
+    expect(c.add({ kind: 'item', id: 'pack' as never, pack: null } as never, 1)).toBe(false);
+    expect(c.add({ kind: 'ore', slot: 0 }, 10)).toBe(true);
+    expect(c.add(block, 2000)).toBe(true);
+    expect(c.add(block, 1000)).toBe(false);
+    expect(c.add(block, 990)).toBe(true);
+  });
+
+  it("refuses taking it back while it holds anything, and not when empty", () => {
+    const base = new Base(), s = base.add(mod('storage', 30, 0)), far = { x: 0, y: 0, z: 0 };
+    expect(removeRefusal(base, s.id, far)).toBeNull();
+    base.stores.get(s.id)!.put.add(block, 1500);
+    expect(removeRefusal(base, s.id, far)).toBe('Empty it first');
+    const t = base.add(mod('storage', 40, 0)), u = base.stores.get(t.id)!;
+    u.ride(9, block, 100);
+    expect(removeRefusal(base, t.id, far)).toBe('Empty it first');
+    u.unride(9);
+    u.lend(9, block, 100);
+    expect(removeRefusal(base, t.id, far)).toBe('Empty it first');
+  });
+
+  it('saves and loads the contents, riding and lent items included', () => {
+    const base = new Base(), s = base.add(mod('storage', 30, 0)), st = base.stores.get(s.id)!;
+    st.put.add(block, 1500);
+    st.ride(1, { kind: 'ore', slot: 2 }, 40);
+    st.lend(2, { kind: 'block', material: ICE }, 900);
+    const back = Base.fromJSON(inJSON(base)), b = back.stores.get(s.id)!;
+    expect(b.put.count(REGOLITH)).toBe(1);
+    expect(b.put.count(ICE)).toBe(1);
+    expect(b.inKg()).toBe(2440);
+    expect(b.put.limitKg).toBe(10000);
+    expect(b.put.add({ kind: 'item', id: 'pack' as never, pack: null } as never, 1)).toBe(false);
+  });
+
+  it('loads an older record with empty stores, and refuses a bad store', () => {
+    const base = new Base(), s = base.add(mod('storage', 30, 0));
+    const old = inJSON(base);
+    delete old.stores;
+    expect(Base.fromJSON(old).stores.get(s.id)!.inKg()).toBe(0);
+    const tool = inJSON(base);
+    tool.stores = [{ id: s.id, cargo: { v: 1, limitKg: 10000, stacks: [{ item: { kind: 'item', id: 'pack', pack: null }, count: 1, kg: 1, keep: false }] } }];
+    expect(() => Base.fromJSON(tool)).toThrow('Base is corrupt');
+    const e = new Base(), x = e.add(mod('extractor', 30, 0)), wrong = inJSON(e);
+    wrong.stores = [{ id: x.id, cargo: new BlockCargo(10000).toJSON() }];
+    expect(() => Base.fromJSON(wrong)).toThrow('Base is corrupt');
+  });
+
+  it("gives an older record's kit without storage 2 less the units placed", () => {
+    const base = new Base();
+    base.add(mod('storage', 30, 0));
+    const old = inJSON(base);
+    delete old.kit.storage;
+    delete old.stores;
+    expect(Base.fromJSON(old).kit.storage).toBe(STARTER_KIT.storage - 1);
+  });
+
+  it("puts the storage arm's post at [1.15, -0.55] turned by yaw, with a post shape and a placement gap", () => {
+    const base = new Base(), s = base.add({ ...mod('storage', 30, 5, 0.7), legs: [0.3, 0.4, 0.5, 0.6] });
+    const [px, pz] = turn(1.15, -0.55, 0.7), p = armPost(s)!;
+    expect([p.x, p.y, p.z]).toEqual([s.x + px, s.y - 0.4, s.z + pz]);
+    expect(armPost(base.add(mod('solar', 50, 0)))).toBeNull();
+    expect(base.shape().solid(p.x, p.y + 0.1, p.z)).toBe(true);
+    const flat = new Base(), f = flat.add(mod('storage', 40, 0)), fp = armPost(f)!, W = T.base.arm.postWidth / 2;
+    expect(plan(flat, 'generator', { x: fp.x + W - 0.1 + 1, y: 0, z: fp.z }, 0, env()).why).toBe('Blocked');
+    expect(plan(flat, 'generator', { x: fp.x + W + 0.1 + 1, y: 0, z: fp.z }, 0, env()).why).toBeNull();
   });
 });

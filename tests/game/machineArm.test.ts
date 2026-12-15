@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { ArmInput, MachineArm, solveArm, type ArmPose, type ArmSite, type Want } from '../../src/game/machineArm';
+import { BlockCargo } from '../../src/game/cargo';
 import { itemKg } from '../../src/game/mass';
 import { ICE, REGOLITH, SAND } from '../../src/geology/materials';
 import { Drops, NO_OWNER, type Pickup } from '../../src/voxel/drops';
@@ -342,5 +343,35 @@ describe('an arm-fed input', () => {
     inp.unride(4);
     expect(inp.count()).toBe(1);
     expect(() => ArmInput.fromJSON({ v: 9 })).toThrow();
+  });
+});
+
+describe('ArmInput lent items (storage units)', () => {
+  const item = { kind: 'block' as const, material: REGOLITH };
+  const store = () => new ArmInput(new BlockCargo(10000));
+
+  it('counts a lent item in inKg and toJSON, taking nothing from put', () => {
+    const input = store();
+    input.put.add(item, 1000);
+    input.lend(1, item, 500);
+    expect(input.put.kg()).toBe(1000);
+    expect(input.inKg()).toBe(1500);
+    expect(input.toJSON().stacks[0].kg).toBe(1500);
+    input.ride(2, item, 200);
+    expect(input.inKg()).toBe(1700);
+  });
+
+  it('forgets a lent item once unlent, and puts it back when restored', () => {
+    const input = store();
+    input.lend(1, item, 500);
+    input.unlend(1);
+    expect(input.inKg()).toBe(0);
+    input.lend(1, item, 500);
+    input.restore(1);
+    expect(input.put.kg()).toBe(500);
+    expect(input.put.count(REGOLITH)).toBe(1);
+    expect(input.inKg()).toBe(500);
+    input.restore(1);
+    expect(input.put.kg()).toBe(500);
   });
 });

@@ -22,7 +22,7 @@ export interface ModuleModel {
 
 /** The direction each build kind is pictured from on the build strip. */
 export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, number]>> = {
-  solar: [0.9, 0.7, -1.2], extractor: [1, 0.8, 1.2], generator: [1, 0.8, 1.2], hatch: [1.2, 0.6, 1.6],
+  solar: [0.9, 0.7, -1.2], extractor: [1, 0.8, 1.2], generator: [1, 0.8, 1.2], hatch: [1.2, 0.6, 1.6], storage: [1, 0.8, 1.2],
 };
 
 /** An airlock hatch's model: the frame, the door and a status screen on each face (front first). */
@@ -73,6 +73,12 @@ function extractor(g: THREE.Group, m: ModelMaterials): void {
   part(new THREE.BoxGeometry(0.25, 0.1, 0.04), m.get(C.glow, { glow: true }), g, 0, 1.1, d.half.z + 0.02);
 }
 
+/** The storage unit's placeholder body: a plain box (its real model is drawn with the unit's view). */
+function storage(g: THREE.Group, m: ModelMaterials): void {
+  const d = MODULES.storage;
+  part(new THREE.BoxGeometry(2 * d.half.x, d.height, 2 * d.half.z), m.get(C.hull, { rough: 0.6 }), g, 0, d.height / 2, 0);
+}
+
 /** The oxygen generator: a box with two upright tanks and a lit mark. */
 function generator(g: THREE.Group, m: ModelMaterials): void {
   const d = MODULES.generator, w = 2 * d.half.x, tank = m.get(C.tank, { metal: 0.5, rough: 0.35 });
@@ -90,6 +96,7 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials): ModuleModel
   root.add(body);
   if (kind === 'solar') solar(body, mats);
   else if (kind === 'extractor') extractor(body, mats);
+  else if (kind === 'storage') storage(body, mats);
   else generator(body, mats);
   const d = MODULES[kind], leg = mats.get(C.trim, { metal: 0.4, rough: 0.5 });
   const legs = CORNERS.map(([sx, sz]) =>

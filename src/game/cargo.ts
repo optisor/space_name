@@ -192,3 +192,21 @@ export class Cargo implements PlaceSource {
     return c;
   }
 }
+
+/** A storage unit's store (storage units design): blocks and ore only; tools, packs and charges are refused. */
+export class BlockCargo extends Cargo {
+  override canAdd(item: ItemKind, kg: number): boolean {
+    return item.kind !== 'item' && super.canAdd(item, kg);
+  }
+
+  /**
+   * Rebuilds a saved store held to `limitKg` (today's tuning, not the saved limit); throws 'Cargo is corrupt' for an
+   * item that is not a block or ore, or contents over the limit.
+   */
+  static load(j: unknown, limitKg: number): BlockCargo {
+    const src = Cargo.fromJSON(j), c = new BlockCargo(limitKg);
+    if (src.stacks.some((s) => s.item.kind === 'item') || src.kg() > limitKg + EPS) throw bad();
+    c.stacks.push(...src.stacks);
+    return c;
+  }
+}

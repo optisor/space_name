@@ -13,6 +13,7 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   solar: { hx: MODULES.solar.half.x, hz: MODULES.solar.half.z, height: MODULES.solar.height },
   extractor: { hx: MODULES.extractor.half.x, hz: MODULES.extractor.half.z, height: MODULES.extractor.height },
   generator: { hx: MODULES.generator.half.x, hz: MODULES.generator.half.z, height: MODULES.generator.height },
+  storage: { hx: MODULES.storage.half.x, hz: MODULES.storage.half.z, height: MODULES.storage.height },
   hatch: { hx: B.hatch.size[0] / 2, hz: B.hatch.size[2] / 2, height: B.hatch.size[1] },
   builder: { hx: B.builder.size[0] / 2, hz: B.builder.size[2] / 2, height: B.builder.size[1] },
   port: { hx: LP.size[0] / 2, hz: LP.size[2] / 2, height: LP.size[1] },
