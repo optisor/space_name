@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { TUNING as T } from '../../src/data/tuning';
 import { ARM_FOLD, armReach } from '../../src/game/muleClimb';
-import { buildMule, loadBoxes } from '../../src/game/muleModel';
+import { beltAt, buildMule, loadBoxes } from '../../src/game/muleModel';
 
 describe('mule model load', () => {
   it('shows no shapes when empty and all when full', () => {
@@ -56,5 +56,72 @@ describe('mule model load', () => {
     const tip = arms[0].localToWorld(new THREE.Vector3(0, 0, -G.muleArmLength));
     expect(tip.y).toBeCloseTo(1, 6);
     expect(tip.z).toBeLessThan(arms[0].position.z);
+  });
+
+  it('finds points round a belt: along the top forward, round the front, back along the bottom, up round the rear', () => {
+    const p = { y: 0, z: 0, tilt: 0 }, straight = 1.6, r = 0.2, round = 2 * (straight + Math.PI * r);
+    expect(beltAt(0, straight, r, p)).toEqual({ y: r, z: straight / 2, tilt: 0 });
+    beltAt(0.5, straight, r, p);
+    expect([p.y, p.z]).toEqual([r, straight / 2 - 0.5]);
+    beltAt(straight + (Math.PI * r) / 2, straight, r, p);
+    expect(p.y).toBeCloseTo(0, 12);
+    expect(p.z).toBeCloseTo(-straight / 2 - r, 12);
+    beltAt(straight + Math.PI * r + 0.5, straight, r, p);
+    expect(p.y).toBeCloseTo(-r, 12);
+    expect(p.z).toBeCloseTo(-straight / 2 + 0.5, 12);
+    expect(p.tilt).toBeCloseTo(Math.PI, 12);
+    // A whole round, either way, comes back to the same point.
+    for (const u of [round, -round, 3 * round]) {
+      beltAt(u, straight, r, p);
+      expect(p.y).toBeCloseTo(r, 9);
+      expect(p.z).toBeCloseTo(straight / 2, 9);
+    }
+  });
+
+  it("runs the tread links round each track by the distance it ran and turns that side's wheels, opposite ways when it pivots", () => {
+    const m = buildMule();
+    const treads = m.root.children.filter((c) => c.name === 'tread') as THREE.Mesh[];
+    expect(treads).toHaveLength(2);
+    const [left, right] = treads[0].position.x < 0 ? treads : [treads[1], treads[0]];
+    /** The middle of a track's first link, in the track's frame. */
+    const first = (t: THREE.Mesh) => {
+      const p = t.geometry.getAttribute('position');
+      let y = 0, z = 0;
+      for (let i = 0; i < 24; i++) {
+        y += p.getY(i) / 24;
+        z += p.getZ(i) / 24;
+      }
+      return { y, z };
+    };
+    const l0 = first(left), r0 = first(right);
+    m.setTracks(0.1, -0.1);
+    const l1 = first(left), r1 = first(right);
+    // Forward: the first link, on the top at the back, has run 0.1 m forward (−z). Back: it has gone down round the rear.
+    expect(l1.z).toBeCloseTo(l0.z - 0.1, 6);
+    expect(l1.y).toBeCloseTo(l0.y, 6);
+    expect(r1.z).toBeGreaterThan(r0.z);
+    expect(r1.y).toBeLessThan(r0.y);
+    const wheels = m.root.children.filter((c) => c.name === 'wheel') as THREE.Mesh<THREE.CylinderGeometry>[];
+    expect(wheels).toHaveLength(8);
+    for (const w of wheels) {
+      const run = w.position.x < 0 ? 0.1 : -0.1;
+      expect(w.rotation.x).toBeCloseTo(-run / w.geometry.parameters.radiusTop, 9);
+    }
+    // The arms' links run with their side.
+    const arms = m.root.children.filter((c) => c.name === 'arm');
+    const armTreads = arms.map((a) => a.children.find((c) => c.name === 'armTread') as THREE.Mesh);
+    expect(armTreads.every((t) => t !== undefined)).toBe(true);
+    m.setTracks(0, 0);
+    expect(first(left).z).toBeCloseTo(l0.z, 9);
+  });
+
+  it('draws everything with its own four materials, all in the scene from the start', () => {
+    const m = buildMule();
+    const mats = new Set<THREE.Material>();
+    m.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && o.visible) mats.add(mesh.material as THREE.Material);
+    });
+    expect(mats.size).toBe(4);
   });
 });

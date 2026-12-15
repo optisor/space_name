@@ -833,11 +833,12 @@ export class GameSession {
   }
 
   /** Browser checks: the mule's state. */
-  debugMule(): { x: number; y: number; z: number; heading: number; mode: string; stuck: boolean; ready: boolean; plans: number; waiting: boolean; climbing: boolean; dist: number; kg: number; stacks: { item: ItemKind; count: number; kg: number }[] } {
+  debugMule(): { x: number; y: number; z: number; heading: number; mode: string; stuck: boolean; ready: boolean; plans: number; waiting: boolean; climbing: boolean; speed: number; left: number; right: number; dist: number; kg: number; stacks: { item: ItemKind; count: number; kg: number }[] } {
     const m = this.mule, pl = this.player;
     return {
       x: m.x, y: m.y, z: m.z, heading: m.heading, mode: m.mode, stuck: m.stuck, ready: this.muleReady,
       plans: m.plans, waiting: m.waiting, climbing: m.climbing,
+      speed: m.tracks.speed, left: m.tracks.left, right: m.tracks.right,
       dist: Math.hypot(m.x - pl.x, m.y - pl.y, m.z - pl.z), kg: m.cargo.kg(),
       stacks: m.cargo.stacks.map((s) => ({ item: s.item, count: s.count, kg: s.kg })),
     };
@@ -2027,7 +2028,7 @@ export class GameSession {
 
   /**
    * Places the mule's model: tilted to the ground under its front and back, or on a climb in the climb's pose (its bed,
-   * load and any body tilting with it); its arms; its load redrawn when it changes.
+   * load and any body tilting with it); its arms; its tracks running; its load redrawn when it changes.
    */
   private drawMule(): void {
     const md = this.muleModel, m = this.mule, d = this.muleDrawn;
@@ -2052,6 +2053,8 @@ export class GameSession {
       md.root.rotation.set(m.pose.pitch + Math.atan2(d.rise, G.muleLength) * g, m.heading, 0);
     }
     md.setArms(m.pose.arm);
+    // Each track's tread and wheels by how far it has run (mule tracks design, 2).
+    md.setTracks(m.tracks.runL, m.tracks.runR);
     const c = m.cargo, kg = c.kg();
     if (kg !== d.kg || c.stacks.length !== d.stacks) {
       d.kg = kg;

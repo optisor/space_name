@@ -33,6 +33,108 @@ export function loadBoxes(kgs: readonly number[], limitKg: number, boxes: number
   return out;
 }
 
+/** A point round a belt: its height and its place along, from the belt's middle, and the tilt (rad, about x) of a link there. */
+export interface BeltPoint {
+  y: number;
+  z: number;
+  tilt: number;
+}
+
+/**
+ * The point `u` m round a belt (mule tracks design, 2) whose top and bottom runs are `straight` m long, with half circles
+ * of `radius` at the ends, centred on the origin: from the top's rear end forward (−z), down round the front, back
+ * along the bottom and up round the rear, so a track running forward carries its links along the top toward the front.
+ */
+export function beltAt(u: number, straight: number, radius: number, out: BeltPoint): BeltPoint {
+  const half = straight / 2, arc = Math.PI * radius, round = 2 * (straight + arc);
+  let v = u - round * Math.floor(u / round);
+  if (v < straight) {
+    out.y = radius;
+    out.z = half - v;
+    out.tilt = 0;
+    return out;
+  }
+  v -= straight;
+  if (v < arc) {
+    const a = v / radius;
+    out.y = radius * Math.cos(a);
+    out.z = -half - radius * Math.sin(a);
+    out.tilt = -a;
+    return out;
+  }
+  v -= arc;
+  if (v < straight) {
+    out.y = -radius;
+    out.z = -half + v;
+    out.tilt = Math.PI;
+    return out;
+  }
+  const a = (v - straight) / radius;
+  out.y = -radius * Math.cos(a);
+  out.z = half + radius * Math.sin(a);
+  out.tilt = Math.PI - a;
+  return out;
+}
+
+/** Tread links (mule tracks design, 2): how many round each main track and each flipper arm, and a link's size (m). */
+const LINKS = 24;
+const ARM_LINKS = 10;
+const LINK_T = 0.03;
+const LINK_L = 0.09;
+
+/** A belt's links as one mesh, and a call that runs them round the belt by a distance. */
+interface Tread {
+  mesh: THREE.Mesh;
+  setRun(run: number): void;
+}
+
+/**
+ * `links` link boxes `w` wide spaced evenly round a belt (beltAt), as one mesh in `m` (one draw call, BoxGeometry's
+ * attributes, so the material's program is the one it already has). setRun moves the links' vertices in place: no
+ * allocation, and nothing to upload when the run has not changed.
+ */
+function tread(links: number, straight: number, radius: number, w: number, m: THREE.Material): Tread {
+  const link = new THREE.BoxGeometry(w, LINK_T, LINK_L);
+  const lp = link.getAttribute('position').array as Float32Array, ln = link.getAttribute('normal').array as Float32Array;
+  const lu = link.getAttribute('uv').array as Float32Array, li = link.getIndex()!.array, n = lp.length / 3;
+  const pos = new Float32Array(links * lp.length), nor = new Float32Array(links * ln.length), uv = new Float32Array(links * lu.length);
+  const index: number[] = [];
+  for (let k = 0; k < links; k++) {
+    nor.set(ln, k * ln.length);
+    uv.set(lu, k * lu.length);
+    for (let j = 0; j < li.length; j++) index.push(li[j] + k * n);
+  }
+  link.dispose();
+  const geo = new THREE.BufferGeometry(), at = new THREE.BufferAttribute(pos, 3);
+  at.setUsage(THREE.DynamicDrawUsage);
+  geo.setIndex(index);
+  geo.setAttribute('position', at);
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  // The links never leave the belt: bound it once.
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), straight / 2 + radius + LINK_L);
+  const mesh = new THREE.Mesh(geo, m), p: BeltPoint = { y: 0, z: 0, tilt: 0 };
+  const pitch = (2 * (straight + Math.PI * radius)) / links;
+  let last = NaN;
+  const setRun = (run: number) => {
+    if (run === last) return;
+    last = run;
+    for (let k = 0; k < links; k++) {
+      beltAt(k * pitch + run, straight, radius, p);
+      const c = Math.cos(p.tilt), s = Math.sin(p.tilt), o = k * lp.length;
+      for (let j = 0; j < lp.length; j += 3) {
+        const y = lp[j + 1], z = lp[j + 2];
+        pos[o + j] = lp[j];
+        pos[o + j + 1] = p.y + y * c - z * s;
+        pos[o + j + 2] = p.z + y * s + z * c;
+      }
+    }
+    at.needsUpdate = true;
+  };
+  setRun(0);
+  return { mesh, setRun };
+}
+
 /** The drawn mule: its root (placed by the owner) and a call that shows a load in the bed. */
 export interface MuleModel {
   root: THREE.Group;
@@ -42,10 +144,15 @@ export interface MuleModel {
   setLoad(colours: readonly number[], kgs: readonly number[], limitKg: number): void;
   /** Sets the front flipper arms' angle up from forward (rad): ARM_FOLD while driving, a climb's pose on a climb. */
   setArms(angle: number): void;
+  /**
+   * Runs each track's tread links round its belt by the distance that track has run (m, + forward; left and right as it
+   * faces), and turns that side's road wheels, its flipper arm's links and the arm's tip wheel with it.
+   */
+  setTracks(left: number, right: number): void;
 }
 
 /**
- * A low-poly tracked carrier (gear design, 5): two tracks with road wheels, a chassis, an open bed and a sensor head
+ * A low-poly tracked carrier (gear design, 5): two tracks whose tread runs round them, with road wheels that turn, a chassis, an open bed and a sensor head
  * at the front, and two front flipper arms on the front axle, about 2 m long and 1.4 m wide. The origin is the footprint's centre on the ground; forward is −z, as
  * the player's yaw, so the owner sets rotation.y to the mule's heading.
  */
@@ -64,15 +171,32 @@ export function buildMule(): MuleModel {
     return b;
   };
 
-  // Tracks: a long dark block each side with four road wheels on its outer face.
-  const trackW = 0.34, trackH = 0.42, side = W / 2 - trackW / 2;
+  // Tracks (mule tracks design, 2): each a belt round two end rollers, its tread links running round it with the track,
+  // and four road wheels on its outer face that turn with it (a hub bar on each shows the turn). All in the tracks' and
+  // wheels' own materials, so nothing new compiles in play.
+  const trackW = 0.34, trackH = 0.42, side = G.muleGauge / 2, r = trackH / 2, straight = L - trackH, wheelR = 0.15;
+  const treads: Tread[] = [], wheels: THREE.Mesh[][] = [[], []];
   for (const s of [-1, 1]) {
-    box(trackW, trackH, L, dark, s * side, trackH / 2, 0);
+    box(trackW, trackH, straight, dark, s * side, r, 0);
+    for (const e of [-1, 1]) {
+      const roller = new THREE.Mesh(new THREE.CylinderGeometry(r, r, trackW, 12), dark);
+      roller.rotation.z = Math.PI / 2;
+      roller.position.set(s * side, r, (e * straight) / 2);
+      root.add(roller);
+    }
+    const t = tread(LINKS, straight, r + LINK_T / 2, trackW + 0.02, grey);
+    t.mesh.name = 'tread';
+    t.mesh.position.set(s * side, r, 0);
+    root.add(t.mesh);
+    treads.push(t);
     for (let k = 0; k < 4; k++) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 8), grey);
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(wheelR, wheelR, 0.06, 8), grey);
+      wheel.name = 'wheel';
       wheel.rotation.z = Math.PI / 2;
       wheel.position.set(s * (W / 2 + 0.01), 0.19, -L / 2 + 0.3 + (k * (L - 0.6)) / 3);
+      wheel.add(new THREE.Mesh(new THREE.BoxGeometry(wheelR * 1.6, 0.07, 0.05), dark));
       root.add(wheel);
+      wheels[s < 0 ? 0 : 1].push(wheel);
     }
   }
   // Chassis between the tracks, the bed's floor and its four low walls (open on top).
@@ -92,7 +216,7 @@ export function buildMule(): MuleModel {
 
   // Front flipper arms (mule path design, 3): a short track each side, outside the road wheels, pivoting on the front
   // axle; folded forward while driving. They use the tracks' and wheels' materials, so nothing new compiles in play.
-  const armW = 0.14, armH = 0.2, armR = 0.1, axleZ = -L / 2 + 0.3, arms: THREE.Group[] = [];
+  const armW = 0.14, armH = 0.2, armR = 0.1, axleZ = -L / 2 + 0.3, arms: THREE.Group[] = [], armTreads: Tread[] = [], tips: THREE.Mesh[] = [];
   for (const s of [-1, 1]) {
     const pivot = new THREE.Group();
     pivot.name = 'arm';
@@ -104,6 +228,14 @@ export function buildMule(): MuleModel {
     tipWheel.rotation.z = Math.PI / 2;
     tipWheel.position.z = -G.muleArmLength;
     pivot.add(tipWheel);
+    tipWheel.add(new THREE.Mesh(new THREE.BoxGeometry(armR * 1.6, armW + 0.03, 0.04), dark));
+    // The arm's own belt, run with its side's track.
+    const at = tread(ARM_LINKS, G.muleArmLength - armH, armH / 2 + LINK_T / 2, armW + 0.02, grey);
+    at.mesh.name = 'armTread';
+    at.mesh.position.z = -G.muleArmLength / 2;
+    pivot.add(at.mesh);
+    armTreads.push(at);
+    tips.push(tipWheel);
     pivot.rotation.x = ARM_FOLD;
     root.add(pivot);
     arms.push(pivot);
@@ -126,6 +258,15 @@ export function buildMule(): MuleModel {
   return {
     root,
     bed,
+    setTracks(left, right) {
+      for (let i = 0; i < 2; i++) {
+        const run = i === 0 ? left : right, ws = wheels[i];
+        treads[i].setRun(run);
+        armTreads[i].setRun(run);
+        for (let k = 0; k < ws.length; k++) ws[k].rotation.x = -run / wheelR;
+        tips[i].rotation.x = -run / armR;
+      }
+    },
     setArms(angle) {
       for (const a of arms) a.rotation.x = angle;
     },
