@@ -200,7 +200,7 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
 - **The loading port.** A port stands beside the lander, on its right. Look at it and press E to open the Hold tab
   outside, without boarding: move blocks and ore between the hold, your backpack and the mule (when it is near) as you
   would aboard. It is the first stage of the base logistics in [docs/design/logistics.md](docs/design/logistics.md):
-  machine arms, storage units, conveyor belts and ordering from the capsule come next.
+  machine arms come next, then storage units, conveyor belts and ordering from the capsule.
 - **Gear and batteries.** The laser runs on battery packs: 5 minutes of firing at tier 1, less at higher tiers. R
   swaps in a spare; packs recharge aboard from the ship's power reserve, which its solar panels refill. Boarding puts
   tools and packs from your backpack and the mule into the locker, and blocks and ore into the hold.
@@ -247,6 +247,14 @@ You build dwellings block by block from the planet's own ground. The design is i
 - **Machines.** The solar array, water extractor and oxygen generator are bought machines; until there is a shop the
   lander's kit carries one of each and two hatches. Place them in build mode and take them back with X. "Free
   building" in the debug panel (on by default) makes machines and hatches unlimited; blocks are never free.
+- **Machine arms.** The builder and each water extractor have an arm on a post beside them that reaches 5 m. When
+  the builder has a job queued and is short of a block, the arm picks one it needs off the ground: it reaches out,
+  grips, lifts straight up, swings across clear of the machine's top and lowers the block into the tray, one drop at
+  a time, about 2.5 s a trip. It leaves blocks the job doesn't need, and drops beyond 5 m or behind ground and walls.
+  The extractor's arm puts ice drops in its hopper (up to 4) and the extractor uses them before the hold's ice. Take
+  the block it is reaching for and it folds back; F does nothing to a drop already in a claw. The builder's screen says
+  "fetching" while its arm works, and Take all also hands back what the arm brought once no job is queued. A drop in a
+  claw is saved as the machine's input. The design is in [docs/design/logistics.md](docs/design/logistics.md), section 2.
 - **The network.** Each second the solar arrays give power, the generator runs first and the extractor takes ice from
   the hold with what is left. The base holds up to 2 t of water and 200 kg of oxygen, and its oxygen tops up the
   lander's first.
