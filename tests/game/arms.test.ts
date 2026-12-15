@@ -132,6 +132,31 @@ describe('the arms at work (machine arms design, 2)', () => {
     expect(drops.items).toEqual([d]);
   });
 
+  it("never frees a claim in another visit's drops: arms that meet new drops forget their old claims", () => {
+    const base = busyBuilder(), f = builderSite(base.builder!).foot, at: [number, number, number] = [REGOLITH, f.x - 2, f.z + 1];
+    const old = new BaseArms(COMM), drops = lay(at);
+    run(old, base, drops, 0.1);
+    expect(old.list[0].phase).toBe('reach');
+    // The next visit: its drops laid again (the same ids), one claimed by that visit's builder arm; its builder idle, so
+    // nothing the old arms do afresh claims it.
+    const next = new Base(), again = lay(at), d = again.items[0];
+    next.setBuilder(new BuilderUnit(0, 0, 0, Math.PI));
+    expect(again.claim(d, BUILDER_ARM)).toBe(true);
+    old.step(DT, next, again);
+    expect(again.owner(d.id)).toBe(BUILDER_ARM);
+    expect(old.list.map((a) => a.phase)).toEqual(['rest']);
+  });
+
+  it('lands a drop in the claw in its input when the drops it came from are gone', () => {
+    const base = busyBuilder(), f = builderSite(base.builder!).foot, drops = lay([REGOLITH, f.x - 2, f.z + 1]);
+    const arms = new BaseArms(COMM);
+    run(arms, base, drops, A.reachSeconds + A.gripSeconds + 0.3);
+    expect(arms.list[0].phase).toBe('swing');
+    arms.step(DT, base, lay());
+    expect(base.builder!.input.put.count(REGOLITH)).toBe(1);
+    expect(base.builder!.input.count()).toBe(1);
+  });
+
   it("keeps the extractor hopper's ice through a save, and loads an older base with none", () => {
     const base = new Base(), ice = { kind: 'block', material: ICE } as const;
     base.iceIn.put.add(ice, itemKg(ice));

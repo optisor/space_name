@@ -33,6 +33,8 @@ export class BaseArms {
   readonly list: MachineArm[] = [];
   private base: Base | null = null;
   private unit: BuilderUnit | null = null;
+  /** The drops the arms' claims are in: another visit's are new drops. */
+  private drops: ArmDrops | null = null;
   private rev = -1;
   private readonly wantBlock: Want = (d) => (d.kind === 'block' && this.unit ? this.unit.wanted(d.material) : -1);
   private readonly wantIce: Want = (d, arm) =>
@@ -51,8 +53,21 @@ export class BaseArms {
     return n;
   }
 
-  /** An arm for the builder and each extractor; one whose machine is gone lets go of its drop. */
+  /**
+   * An arm for the builder and each extractor; one whose machine is gone lets go of its drop. Given other drops (another
+   * visit's), the arms start afresh: their claims went with the old drops, so none is given up in the new ones (whose
+   * ids may be the same), and a drop in a claw is in its machine's input, as a save would have it.
+   */
   sync(base: Base, drops: ArmDrops): void {
+    if (drops !== this.drops) {
+      for (let i = 0; i < this.list.length; i++) {
+        const a = this.list[i];
+        (a.kind === 'builder' ? this.unit?.input : this.base?.iceIn)?.land(a.key);
+      }
+      this.list.length = 0;
+      this.drops = drops;
+      this.base = null;
+    }
     if (base === this.base && base.revision === this.rev) return;
     const old = this.base;
     for (let i = this.list.length - 1; i >= 0; i--) {
