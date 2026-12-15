@@ -58,7 +58,13 @@ down onto them and rolls down, the arms taking the nose.
 - The load rides with it; blocks and bodies in the bed stay put (they are strapped in), drawn tilting with the bed.
 - The motion is a smooth animation of the drawn mule (arms, pitch and height) along a path fixed when the climb
   starts. If the ground under the climb changes mid-climb (someone digs the edge), the climb stops where it is and the
-  mule settles onto the ground as it would after any change.
+  mule settles onto the ground under gravity as it would after any change, its pitch and arms easing back to rest
+  over 0.4 s (`muleClimbEase`), never snapping.
+- The ground under the climb is its corridor: its way from start to end, half the mule's width plus 0.3 m
+  (`muleClimbMargin`) either side, and half its length past each end for the footing it leaves and lands on. A change
+  outside it (a block dug 2 m beside the mule) neither stops a climb nor restarts lining up or looking at one; it only
+  has the mule plan again once the climb is over. A plan that finishes while it lines up and gives the same climb
+  keeps the line-up. A refused climb comes back into plans only for a change of its own corridor.
 - It climbs only where a climb is in its route; it never climbs by accident while steering.
 
 ## 4. What you see
