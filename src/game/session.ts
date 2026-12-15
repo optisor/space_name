@@ -2045,9 +2045,11 @@ export class GameSession {
         d.heading = m.heading;
         d.rise = this.muleReady ? m.rise(this.solid) : 0;
       }
-      // The higher end rests at the mule's height; the model pitches nose up for a rise.
-      md.root.position.set(m.x, m.y - Math.abs(d.rise) / 2, m.z);
-      md.root.rotation.set(Math.atan2(d.rise, G.muleLength), m.heading, 0);
+      // The higher end rests at the mule's height; the model pitches nose up for a rise. After a climb stopped it eases
+      // from the pose it stopped in to that tilt as it settles.
+      const g = 1 - m.settling;
+      md.root.position.set(m.x, m.y - (Math.abs(d.rise) / 2) * g, m.z);
+      md.root.rotation.set(m.pose.pitch + Math.atan2(d.rise, G.muleLength) * g, m.heading, 0);
     }
     md.setArms(m.pose.arm);
     const c = m.cargo, kg = c.kg();

@@ -1,7 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { Cargo } from './cargo';
-import { restPose, climbPose, type ClimbPose } from './muleClimb';
+import { ARM_FOLD, restPose, climbPose, type ClimbPose } from './muleClimb';
 import { PathPlanner, Route, UP, WALK, touchesClimb, type PathGround } from './mulePath';
 import type { Solidity } from './player';
 
@@ -254,11 +254,24 @@ export class Mule {
   private climbRise = 0;
   private climbFor = 0;
   private climbTime = 0;
-  /** For drawing: the climb's pose, else level with the arms folded. */
+  /**
+   * For drawing: the climb's pose; after a climb stopped, its pitch and arms easing back to rest (see settling); else
+   * level with the arms folded.
+   */
   readonly pose: ClimbPose = restPose({ along: 0, lift: 0, pitch: 0, arm: 0 });
+  /** Seconds left of a stopped climb's pose easing back to rest (muleClimbEase). */
+  private easeLeft = 0;
 
   get climbing(): boolean {
     return this.climbStage === CLIMB;
+  }
+
+  /**
+   * The share of a stopped climb's easing still to go, 1 down to 0 (0 when none): the pose's pitch is that share of the
+   * pitch it stopped at, and the drawing tilts it to the ground by the rest.
+   */
+  get settling(): number {
+    return this.easeLeft / G.muleClimbEase;
   }
 
   /** The clock the time budget is measured on, ms. Tests put a fake one here. */
@@ -664,6 +677,7 @@ export class Mule {
       cap = Infinity;
       return;
     }
+    if (this.easeLeft > 0) this.ease(dt);
     // The time of steps cut short before anything moved is made up now (at most muleCatchUp), so a mule over budget
     // keeps its pace and falls at the right speed.
     const t = Math.min(dt + this.owed, G.muleCatchUp);
@@ -851,6 +865,7 @@ export class Mule {
     this.climbFor = up ? G.muleClimbUp : G.muleClimbDown;
     this.climbTime = 0;
     this.climbStage = CLIMB;
+    this.easeLeft = 0;
     return MOVED;
   }
 
@@ -909,15 +924,33 @@ export class Mule {
     this.replan = true;
   }
 
-  /** The ground changed under the climb: it stops where it is and settles as after any change, then plans again. */
+  /**
+   * The ground changed under the climb: it stops where it is and settles as after any change (under gravity onto what
+   * is there), then plans again. The pose is not snapped: its pitch and arms ease back to rest over muleClimbEase.
+   */
   private stopClimb(): void {
     this.climbStage = 0;
-    restPose(this.pose);
+    this.pose.along = 0;
+    this.pose.lift = 0;
+    this.easeLeft = G.muleClimbEase;
     this.onGround = false;
     this.vy = 0;
     this.planned = false;
     this.replan = true;
     this.dropPlan();
+  }
+
+  /** Eases a stopped climb's pitch and arms toward rest, evenly over what is left of muleClimbEase. */
+  private ease(dt: number): void {
+    if (dt >= this.easeLeft) {
+      this.easeLeft = 0;
+      restPose(this.pose);
+      return;
+    }
+    const k = dt / this.easeLeft;
+    this.pose.pitch -= this.pose.pitch * k;
+    this.pose.arm += (ARM_FOLD - this.pose.arm) * k;
+    this.easeLeft -= dt;
   }
 
   /**

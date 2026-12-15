@@ -284,11 +284,27 @@ describe('mule', () => {
     const m = new Mule(0, 0, 0);
     for (let t = 0; !m.climbing && t < 10; t += DT) m.step(DT, far, s, groundOf(step));
     expect(m.climbing).toBe(true);
-    run(m, s, 1, far, undefined, groundOf(step));
+    // Well tipped up, the step is dug away under its arms.
+    run(m, s, 1.9, far, undefined, groundOf(step));
+    const pitch = m.pose.pitch, arm = m.pose.arm;
+    expect(pitch).toBeGreaterThan(0.3);
     dug = true;
     m.groundChanged([{ x: 2, z: 0 }]);
     expect(m.climbing).toBe(false);
+    // No snap: the pose is kept, then eases back to rest over muleClimbEase, a steady share each step, as it settles.
+    expect(m.pose.pitch).toBe(pitch);
+    expect(m.pose.arm).toBe(arm);
+    const most = DT / G.muleClimbEase + 1e-9;
+    let p = pitch, a = arm;
+    run(m, s, G.muleClimbEase + DT, { x: m.x, y: 0, z: m.z }, (n) => {
+      expect(Math.abs(n.pose.pitch - p)).toBeLessThanOrEqual(pitch * most);
+      expect(Math.abs(n.pose.arm - a)).toBeLessThanOrEqual(Math.abs(arm - ARM_FOLD) * most);
+      p = n.pose.pitch;
+      a = n.pose.arm;
+    }, groundOf(step));
     expect(m.pose.pitch).toBe(0);
+    expect(m.pose.arm).toBeCloseTo(ARM_FOLD, 9);
+    expect(m.settling).toBe(0);
     run(m, s, 3, { x: m.x, y: 0, z: m.z }, undefined, groundOf(step));
     expect(m.y).toBeCloseTo(0, 3);
   });
