@@ -47,6 +47,19 @@ describe('the base shape in the world', () => {
     expect(s.count).toBe(1);
   });
 
+  it('tells the ground a piece stands over, at any height, with a margin', () => {
+    // The builder turned a quarter: 1.4 m along x, 2 m along z; the solar array's panel 2 m each way along x.
+    const s = new BaseShape([at('builder', 10, 0, 20, Math.PI / 2), at('solar', 30, 0, 20)]);
+    expect(s.covers(10.6, 20, 0)).toBe(true);
+    expect(s.covers(10.8, 20, 0)).toBe(false);
+    expect(s.covers(10.8, 20, 0.3)).toBe(true);
+    expect(s.covers(11.1, 20, 0.3)).toBe(false);
+    // Under the solar panel is covered though one can walk there.
+    expect(s.solid(31.2, 1, 20)).toBe(false);
+    expect(s.covers(31.2, 20, 0)).toBe(true);
+    expect(NO_SHAPE.covers(10, 20, 1)).toBe(false);
+  });
+
   it('adds itself over the world', () => {
     const s = new BaseShape([at('generator', 0, 0.2, 0)]);
     const world: Solidity = () => -1;

@@ -76,6 +76,23 @@ describe('setting down', () => {
     expect(pileSpots(10, at, 0.6)).toHaveLength(10);
   });
 
+  it('lays the pile round what it must keep clear of, nearest the point first', () => {
+    const at = { x: 10, y: 5, z: 20 }, wall = (x: number) => x < 10.5; // free only east of x = 10.5
+    const free = (x: number, _z: number) => !wall(x);
+    const spots = pileSpots(6, at, 0.6, free)!;
+    expect(spots).toHaveLength(6);
+    for (const p of spots) expect(free(p.x, p.z)).toBe(true);
+    for (const p of spots) expect(p.y).toBe(5);
+    // Each spot a whole number of gaps from the point, and none twice.
+    for (const p of spots) for (const v of [(p.x - 10) / 0.6, (p.z - 20) / 0.6]) expect(Math.abs(v - Math.round(v))).toBeLessThan(1e-9);
+    expect(new Set(spots.map((p) => `${p.x.toFixed(3)},${p.z.toFixed(3)}`)).size).toBe(6);
+    expect(Math.max(...spots.map((p) => Math.hypot(p.x - 10, p.z - 20)))).toBeLessThan(2);
+    // Nothing in the way: the same square grid as ever.
+    expect(pileSpots(4, at, 0.6, () => true)).toEqual(pileSpots(4, at, 0.6));
+    // No room anywhere near: null.
+    expect(pileSpots(3, at, 0.6, () => false)).toBeNull();
+  });
+
   it('makes one drop per block and one per lump at the stack’s average mass, changing nothing', () => {
     const c = new Cargo(40000);
     for (let i = 0; i < 3; i++) c.add({ kind: 'block', material: BRICK }, 1800);
@@ -148,6 +165,17 @@ describe('item drops lie in a pile', () => {
     }
     expect(g.items).toHaveLength(6);
   });
+  it('keeps an item clear of what it must, even the first one', () => {
+    const g = new GroundItems(() => -1, 1.6), free = (x: number) => x > at.x + 1;
+    const first = itemSpot(g.items, at, gap, free)!;
+    expect(free(first.x)).toBe(true);
+    g.put(laser, first);
+    const second = itemSpot(g.items, at, gap, free)!;
+    expect(free(second.x)).toBe(true);
+    expect(Math.hypot(second.x - first.x, second.z - first.z)).toBeGreaterThan(gap * 0.45);
+    expect(itemSpot(g.items, at, gap, () => false)).toBeNull();
+  });
+
   it('ignores item drops lying far away', () => {
     const g = new GroundItems(() => -1, 1.6);
     g.put(laser, { x: 50, y: 11, z: 50 });

@@ -181,7 +181,8 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
   and a fill bar out of 40 t. Drag a stack onto another tab to move it; a stack of more than one asks how many with
   pictures (1, half, or all that fit), and a drop that cannot fit says why (a 1 m block is far too heavy for the
   backpack, so blocks travel by mule). Drag anything onto "Set down" to leave it on the ground: aboard by the lander's
-  door, outside at your feet, which is how you shed load when you are too heavy to jump. Blocks and ore lie as drops,
+  door, outside at your feet, which is how you shed load when you are too heavy to jump. A pile goes round the
+  machines, hatches and the builder and keeps off the lander's feet, never under them. Blocks and ore lie as drops,
   tools, packs and charges as items on the ground; nothing is destroyed, everything stays and is saved, and F picks it
   up again. The design is in [docs/design/hold.md](docs/design/hold.md).
 - **Gear and batteries.** The laser runs on battery packs: 5 minutes of firing at tier 1, less at higher tiers. R

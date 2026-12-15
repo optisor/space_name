@@ -145,6 +145,8 @@ const BUILD_KEYS: readonly Action[] = BELT_KEYS;
 const C = T.cockpit;
 /** The cabin's yaw: the lander's hatch faces +z, so the seat looks out of the front window toward −z (camera yaw 0). */
 const CABIN_YAW = 0;
+/** Why a set-down found no ground clear of the base and the lander near the set-down point. */
+const NO_ROOM = 'No room here: step away from the machines and the lander';
 /** What each cockpit screen shows. */
 const SCREENS: Record<ScreenId, (s: ScreenState) => ScreenLine[]> = {
   hold: holdScreen, life: lifeScreen, power: powerScreen, equip: equipScreen, planet: planetScreen,
@@ -725,7 +727,9 @@ export class GameSession {
     if (loadAt(from, c) && from.kind === 'store') {
       const cargo = storeCargo(from.store, c)!, list = loadPickups(cargo, from.stack, n);
       if (!list.length) return { ok: false, why: 'Nothing to set down' };
-      if (!this.scene.putDrops(list, pileSpots(list.length, at, G.setDown.gap))) {
+      const spots = pileSpots(list.length, at, G.setDown.gap, this.freeGround);
+      if (!spots) return { ok: false, why: NO_ROOM };
+      if (!this.scene.putDrops(list, spots)) {
         return { ok: false, why: `Too many things lie on this planet (${T.blockDig.maxDrops}): pick some up first` };
       }
       cargo.takeAt(from.stack, list.length);
@@ -734,7 +738,9 @@ export class GameSession {
       if (!spot) return { ok: false, why: 'Out of reach' };
       const g = groundItemAt(spot, this.aboard);
       if (!g.ok) return g;
-      this.groundItems.put(g.item, itemSpot(this.groundItems.items, at, G.setDown.gap));
+      const lie = itemSpot(this.groundItems.items, at, G.setDown.gap, this.freeGround);
+      if (!lie) return { ok: false, why: NO_ROOM };
+      this.groundItems.put(g.item, lie);
       takeOff(spot);
       kitItems = true;
     }
@@ -746,6 +752,12 @@ export class GameSession {
    * Where set-down things start (hold design, 2), lift over the ground: aboard, over the lander's spawn point (the foot
    * of the door); outside, ahead of your feet along the view's heading, or at your feet when that spot is solid.
    */
+  /** Ground a set-down thing may lie on: not under a machine, a hatch or the builder, nor by the lander's feet. */
+  private readonly freeGround = (x: number, z: number): boolean => {
+    const S = G.setDown, l = this.lander.at;
+    return !this.shape.covers(x, z, S.clear) && Math.hypot(x - l.x, z - l.z) > S.landerClear;
+  };
+
   private setDownPoint(): Vec3 {
     const S = G.setDown;
     if (this.aboard) {

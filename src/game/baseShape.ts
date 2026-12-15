@@ -77,6 +77,19 @@ export class BaseShape {
     return false;
   }
 
+  /**
+   * Whether ground point (x, z) lies under a piece, at any height (under the solar panel too), its footprint grown by
+   * `margin`. Allocates nothing.
+   */
+  covers(x: number, z: number, margin: number): boolean {
+    if (x < this.lo.x - margin || x > this.hi.x + margin || z < this.lo.z - margin || z > this.hi.z + margin) return false;
+    for (const p of this.mods) {
+      const e = extent(p.m.kind), dx = x - p.m.x, dz = z - p.m.z;
+      if (Math.abs(dx * p.c - dz * p.s) <= e.hx + margin && Math.abs(dx * p.s + dz * p.c) <= e.hz + margin) return true;
+    }
+    return false;
+  }
+
   /** The world's solidity with the pieces added: 1 where a piece is solid, else the world's own value. */
   over(world: Solidity): Solidity {
     return (x, y, z) => (this.solid(x, y, z) ? 1 : world(x, y, z));

@@ -103,33 +103,59 @@ export class GroundItems {
   }
 }
 
-/** Where a pile of n set-down things lies (hold design, 2): a square grid `gap` apart centred on `at`. */
-export function pileSpots(n: number, at: Vec3, gap: number): Vec3[] {
+/** Ground points to keep set-down things off: under a machine, a hatch, the builder or the lander. */
+export type FreeGround = (x: number, z: number) => boolean;
+
+/**
+ * Where a pile of n set-down things lies (hold design, 2): a square grid `gap` apart centred on `at`. Where any of
+ * those spots is not `free`, the free points of the grid round `at` nearest it instead, out to setDown.reach; null
+ * when fewer than n are free.
+ */
+export function pileSpots(n: number, at: Vec3, gap: number): Vec3[];
+export function pileSpots(n: number, at: Vec3, gap: number, free: FreeGround): Vec3[] | null;
+export function pileSpots(n: number, at: Vec3, gap: number, free?: FreeGround): Vec3[] | null {
   const side = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / side), out: Vec3[] = [];
   for (let i = 0; i < n; i++) {
     const col = i % side, row = Math.floor(i / side);
     out.push({ x: at.x + (col - (side - 1) / 2) * gap, y: at.y, z: at.z + (row - (rows - 1) / 2) * gap });
   }
-  return out;
+  if (!free || out.every((p) => free(p.x, p.z))) return out;
+  const r = Math.ceil(T.gear.setDown.reach / gap), near: [number, number, number][] = [];
+  for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (i * i + j * j <= r * r) near.push([i * i + j * j, i, j]);
+  near.sort((a, b) => a[0] - b[0] || a[2] - b[2] || a[1] - b[1]);
+  const spots: Vec3[] = [];
+  for (const [, i, j] of near) {
+    const x = at.x + i * gap, z = at.z + j * gap;
+    if (!free(x, z)) continue;
+    spots.push({ x, y: at.y, z });
+    if (spots.length === n) return spots;
+  }
+  return null;
 }
 
 /**
  * Where the next item set down at `at` lies (hold design, 2): `at` itself for the first; later ones take, from the
  * pile's spots (pileSpots), the one farthest from the item drops already lying within the pile's spread, so they do not
- * lie inside each other.
+ * lie inside each other. With `free`, only free spots (pileSpots); null when there is none.
  */
-export function itemSpot(items: readonly { x: number; z: number }[], at: Vec3, gap: number): Vec3 {
-  const spread = gap * 2, near = items.filter((g) => Math.hypot(g.x - at.x, g.z - at.z) <= spread);
-  if (!near.length) return { x: at.x, y: at.y, z: at.z };
-  let best = at, bestD = -1;
-  for (const s of pileSpots(near.length + 1, at, gap)) {
-    const d = Math.min(...near.map((g) => Math.hypot(g.x - s.x, g.z - s.z)));
+export function itemSpot(items: readonly { x: number; z: number }[], at: Vec3, gap: number): Vec3;
+export function itemSpot(items: readonly { x: number; z: number }[], at: Vec3, gap: number, free: FreeGround): Vec3 | null;
+export function itemSpot(items: readonly { x: number; z: number }[], at: Vec3, gap: number, free?: FreeGround): Vec3 | null {
+  // A pile kept clear of something may spread out to setDown.reach, so every item that far can lie in its way.
+  const spread = gap * 2, range = free ? T.gear.setDown.reach + spread : spread;
+  const near = items.filter((g) => Math.hypot(g.x - at.x, g.z - at.z) <= range);
+  const spots = free ? pileSpots(near.length + 1, at, gap, free) : pileSpots(near.length + 1, at, gap);
+  if (!spots) return null;
+  let best = spots[0], bestD = -1;
+  for (const s of spots) {
+    let d = Infinity;
+    for (const g of near) d = Math.min(d, Math.hypot(g.x - s.x, g.z - s.z));
     if (d > bestD + EPS) {
       best = s;
       bestD = d;
     }
   }
-  return best;
+  return { ...best };
 }
 
 /** What picking an item up says (hold design, 1): the item and where it went. */

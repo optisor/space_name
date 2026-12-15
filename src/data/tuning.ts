@@ -237,8 +237,10 @@ export const TUNING = {
     packLines: 6,            // backpack stacks listed on the HUD before "and n more"
     holdKg: 40000,
     // Setting things down (hold design, 2): m between the things of a pile; m ahead of you the pile is centred; m a
-    // thing set down is lifted above the ground it is aimed at; m over a lying item's lowest point that it is aimed at.
-    setDown: { gap: 0.6, ahead: 0.8, lift: 0.5, aimUp: 0.1 },
+    // thing set down is lifted above the ground it is aimed at; m over a lying item's lowest point that it is aimed at;
+    // m kept clear round a machine's, a hatch's or the builder's footprint, and from the lander's middle (its feet
+    // stand 2 m out); m from the point a pile may spread to get round them.
+    setDown: { gap: 0.6, ahead: 0.8, lift: 0.5, aimUp: 0.1, clear: 0.3, landerClear: 2.4, reach: 6 },
     packSeconds: 300,        // s of firing at tier 1 on a full pack
     packKWh: 0.5,
     swapSeconds: 2,
