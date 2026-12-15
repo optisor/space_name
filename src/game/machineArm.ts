@@ -204,8 +204,8 @@ export class MachineArm {
 
   /**
    * Claims the drop to take: lying, settled and unclaimed, within reach of the post along the ground, no more than
-   * `below` under its foot and within the arm's stretch of the shoulder, wanted, with no ground between the shoulder and
-   * it (a wall, the side of a shaft); the best rank, then the nearest. False when there is none. The ground is looked at
+   * `below` under its foot and within the arm's stretch of the shoulder, wanted, with no ground on the way the claw would
+   * take to it (up, across, down: a wall, the side of a shaft); the best rank, then the nearest. False when there is none. The ground is looked at
    * only for a wanted drop that would be the best so far.
    */
   private choose(drops: ArmDrops, want: Want, carry: number | null = null): boolean {
@@ -221,7 +221,7 @@ export class MachineArm {
       if (h2 + dy * dy > far || drops.owner(d.id) !== NO_OWNER) continue;
       const rank = want(d, this);
       if (rank < 0 || rank > bestRank || (rank === bestRank && h2 >= bestD)) continue;
-      if (drops.groundBetween(f.x, sh, f.z, d.x, d.y + A.over, d.z)) continue;
+      if (this.reachBlocked(drops, d, carry !== null)) continue;
       best = d;
       bestRank = rank;
       bestD = h2;
@@ -232,6 +232,22 @@ export class MachineArm {
     this.t = carry ?? 0;
     this.moveTo(best.x, best.y + A.over, best.z, A.reachSeconds, A.lift, carry !== null);
     return true;
+  }
+
+  /**
+   * Whether ground lies on the way a reach to `d` would take the claw: straight up from where it starts (the end of the
+   * move just ended when `fromEnd`, else where the claw is) to the swing height, across at that height, and straight down
+   * to the drop. Allocates nothing.
+   */
+  private reachBlocked(drops: ArmDrops, d: Drop, fromEnd: boolean): boolean {
+    const f = this.site.foot;
+    const a0 = fromEnd ? this.a1 : this.yaw, r0 = fromEnd ? this.r1 : this.r, h0 = fromEnd ? this.h1 : this.h;
+    const sx = f.x + Math.sin(a0) * r0, sz = f.z + Math.cos(a0) * r0;
+    const gy = d.y + A.over;
+    const top = f.y + this.swingTop(r0, h0, Math.hypot(d.x - f.x, d.z - f.z), gy - f.y, A.lift);
+    return drops.groundBetween(sx, f.y + h0, sz, sx, top, sz)
+      || drops.groundBetween(sx, top, sz, d.x, top, d.z)
+      || drops.groundBetween(d.x, top, d.z, d.x, gy, d.z);
   }
 
   /**
@@ -271,11 +287,19 @@ export class MachineArm {
     this.r1 = r;
     this.h1 = h;
     this.dur = dur;
-    // Never higher than the wrist can reach at the farther of the two radii (it only swings between them).
-    const rr = Math.max(this.r0, r), stretch = 2 * A.link - SLACK;
+    this.top = this.swingTop(this.r0, this.h0, r, h, lift);
+  }
+
+  /**
+   * The height over the foot a move between (r0, h0) and (r, h) swings across at: the higher end plus `lift`, at least
+   * the machine's clearance, never higher than the wrist can reach at the farther radius (it only swings between them),
+   * and never under the higher end.
+   */
+  private swingTop(r0: number, h0: number, r: number, h: number, lift: number): number {
+    const rr = Math.max(r0, r), stretch = 2 * A.link - SLACK;
     const reachTop = A.shoulder + Math.sqrt(Math.max(0, stretch * stretch - rr * rr));
-    const hi = Math.max(this.h0, h);
-    this.top = Math.max(Math.min(Math.max(hi + lift, this.site.clear), reachTop), hi);
+    const hi = Math.max(h0, h);
+    return Math.max(Math.min(Math.max(hi + lift, this.site.clear), reachTop), hi);
   }
 
   /**

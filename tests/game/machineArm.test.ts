@@ -99,6 +99,43 @@ describe('a machine arm', () => {
     expect(A.below).toBeLessThan(3);
   });
 
+  it('takes a drop behind a hump the straight line from its shoulder would hit, since it lifts over it', () => {
+    // A 1.4 m hump 1-2 m out; the drop 3.5 m out. The shoulder-to-drop line dips under 1.4 m there, the lift-across-down path does not.
+    const ground: Solidity = (x, y) => (x > 1 && x < 2 ? y < 1.4 : y < 0) ? 1 : -1;
+    const drops = world(ground, [REGOLITH, 3.5, 0]);
+    const d = drops.items[0];
+    expect(drops.groundBetween(0, A.shoulder, 0, d.x, d.y + A.over, d.z)).toBe(true);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    expect(run(drops, [[arm, regolith, input]], 6)).toHaveLength(1);
+    expect(drops.items).toHaveLength(0);
+  });
+
+  it('still leaves a drop in a narrow shaft whose walls rise above the height it swings across at', () => {
+    const wall = 3;
+    expect(wall).toBeGreaterThan(SITE.clear + A.lift);
+    const ground: Solidity = (x, y, z) => {
+      const e = Math.max(Math.abs(x - 3), Math.abs(z));
+      if (e < 0.5) return y < -1 ? 1 : -1;
+      if (e < 1.5) return y < wall ? 1 : -1;
+      return y < 0 ? 1 : -1;
+    };
+    const drops = world(ground, [REGOLITH, 3, 0]);
+    expect(drops.items[0].y).toBeGreaterThan(-A.below);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    expect(run(drops, [[arm, regolith, input]], 6)).toHaveLength(0);
+    expect(drops.items).toHaveLength(1);
+  });
+
+  it('still leaves a drop behind a wall taller than the height it swings across at', () => {
+    const wall = 3;
+    expect(wall).toBeGreaterThan(SITE.clear + A.lift);
+    const ground: Solidity = (x, y) => (x > 1.5 && x < 2 ? y < wall : y < 0) ? 1 : -1;
+    const drops = world(ground, [REGOLITH, 3.5, 0]);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    expect(run(drops, [[arm, regolith, input]], 6)).toHaveLength(0);
+    expect(drops.items).toHaveLength(1);
+  });
+
   it('takes the best-ranked wanted drop before a nearer one, then the next straight from the hopper', () => {
     const drops = world(flat, [SAND, 1.5, 0], [REGOLITH, 4, 0]);
     const rank: Want = (d) => (d.material === REGOLITH ? 0 : d.material === SAND ? 1 : -1);
