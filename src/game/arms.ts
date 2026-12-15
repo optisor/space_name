@@ -95,6 +95,15 @@ export class BaseArms {
       if (m.kind === 'extractor' && !this.list.some((a) => a.key === m.id)) this.list.push(new MachineArm(m.id, 'extractor', extractorSite(m)));
   }
 
+  /** Whether the builder's arm is bringing it a block: reaching for, gripping or carrying one. */
+  fetching(): boolean {
+    for (let i = 0; i < this.list.length; i++) {
+      const a = this.list[i];
+      if (a.key === BUILDER_ARM) return a.phase === 'reach' || a.phase === 'grip' || a.phase === 'swing';
+    }
+    return false;
+  }
+
   /** Whether a drop holds water: what the hold feed takes (an ice-bearing block, a lump of water ore). */
   private icy(d: Drop): boolean {
     return d.kind === 'block' ? waterShare(d.material) > 0 : this.commodities[d.slot - 1] === WATER_ORE;

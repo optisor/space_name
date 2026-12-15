@@ -56,7 +56,7 @@ import { Mule } from './mule';
 import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
 import { Oxygen } from './oxygen';
-import { formatMass, itemColour, itemName, pickupMessage, placeFrom, placeMaterials, routePickup } from './pickup';
+import { fTarget, formatMass, itemColour, itemName, pickupMessage, placeFrom, placeMaterials, routePickup } from './pickup';
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import type { GameSaves } from './saving';
@@ -1163,16 +1163,17 @@ export class GameSession {
   private pickup(): void {
     const p = this.planet;
     if (!p || !this.outside()) return;
-    const aim = this.aimedThing();
-    if (aim?.item) {
-      this.pickItem(aim.item);
+    const aim = this.aimedThing(), what = fTarget(aim);
+    if (what === 'item') {
+      this.pickItem(aim!.item!);
       return;
     }
-    const d = aim?.drop ?? null;
-    if (!d) {
+    if (what === 'body') {
       this.loadBody();
       return;
     }
+    const d = aim?.drop ?? null;
+    if (what === 'none' || !d) return;
     const item: ItemKind = d.kind === 'block' ? { kind: 'block', material: d.material } : { kind: 'ore', slot: d.slot };
     const kg = itemKg(item, d.tonnes);
     const cargo = this.mule.cargo, kit = this.kit, bag = kit.backpack(), limit = this.suitLimit();
@@ -1514,7 +1515,9 @@ export class GameSession {
     return {
       view: () => {
         const u = this.base.builder;
-        return u && this.builderOpen ? builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun))) : null;
+        return u && this.builderOpen
+          ? builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun)), this.arms?.fetching() ?? false)
+          : null;
       },
       make: (r, n) => this.builderMake(r, n),
       takeAll: () => this.builderTakeAll(),

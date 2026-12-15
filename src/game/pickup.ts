@@ -30,6 +30,16 @@ export interface PickupCheck {
 }
 
 /**
+ * What F goes for (gear design, 3; machine arms design, 2): the aimed item drop or block drop, else a body. A drop in an
+ * arm's claw (gripped since it was aimed) is not taken, and F then does nothing.
+ */
+export function fTarget(aim: { item: unknown; drop: { held?: boolean } | null } | null): 'item' | 'drop' | 'body' | 'none' {
+  if (aim?.item) return 'item';
+  if (!aim?.drop) return 'body';
+  return aim.drop.held ? 'none' : 'drop';
+}
+
+/**
  * The backpack when the suit bears it within its limit; else the mule when it is near and has room; else why not: the
  * drop outweighs even the empty mule, the mule is near but full, the drop is heavier than the suit could ever bear, or
  * the suit is too full for it.

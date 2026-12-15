@@ -67,6 +67,15 @@ describe('the builder screen state', () => {
     expect(structureKey(b)).toBe(structureKey(a));
   });
 
+  it("says the arm is fetching blocks rather than waiting while it brings what the queue lacks", () => {
+    const u = new BuilderUnit(0, 0, 0, 0);
+    u.enqueue('brick', 2);
+    expect(statusText(builderScreenState(u, [], []))).toBe('Waiting for blocks · 2 queued');
+    const s = builderScreenState(u, [], [], true);
+    expect(s.fetching).toBe(true);
+    expect(statusText(s)).toBe('Arm fetching blocks · 2 queued');
+  });
+
   it('offers Take all for what the arm brought once no job is queued, and counts it in what it says', () => {
     const u = new BuilderUnit(0, 0, 0, 0);
     u.input.put.add(block(REGOLITH), itemKg(block(REGOLITH)));

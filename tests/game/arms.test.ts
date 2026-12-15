@@ -125,6 +125,18 @@ describe('the arms at work (machine arms design, 2)', () => {
     }
   });
 
+  it("says whether the builder's arm is fetching a block for it", () => {
+    const base = busyBuilder(), f = builderSite(base.builder!).foot, drops = lay([REGOLITH, f.x - 2, f.z + 1]);
+    const arms = new BaseArms(COMM);
+    expect(arms.fetching()).toBe(false);
+    run(arms, base, drops, 0.1);
+    expect(arms.fetching()).toBe(true);
+    run(arms, base, drops, A.reachSeconds + A.gripSeconds);
+    expect([arms.list[0].phase, arms.fetching()]).toEqual(['swing', true]);
+    run(arms, base, drops, 2);
+    expect(arms.fetching()).toBe(false);
+  });
+
   it("fills the extractor's hopper with ice from within 5 m up to iceHopper, and takes more as the extractor uses it", () => {
     const base = new Base(), m = base.add({ kind: 'extractor', x: 0, y: 0.3, z: 0, yaw: 0, legs }), f = extractorSite(m).foot;
     const ice: [number, number, number][] = [];

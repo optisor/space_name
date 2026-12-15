@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { resource } from '../../src/data/resources';
 import { Cargo } from '../../src/game/cargo';
 import { itemKg } from '../../src/game/mass';
-import { formatMass, itemName, pickupMessage, placeFrom, placeMaterials, routePickup, type PickupCheck } from '../../src/game/pickup';
+import { fTarget, formatMass, itemName, pickupMessage, placeFrom, placeMaterials, routePickup, type PickupCheck } from '../../src/game/pickup';
 import { GRANITE, REGOLITH } from '../../src/geology/materials';
 
 const check = (o: Partial<PickupCheck>): PickupCheck => ({ kg: 400, suitFreeKg: 600, suitLimitKg: 667, muleNear: false, muleFreeKg: 10000, muleLimitKg: 10000, hasPack: true, packFreeKg: Infinity, ...o });
@@ -102,5 +102,16 @@ describe('backpack limit', () => {
     expect(routePickup(check({ kg: 40, hasPack: false }))).toBe('no-backpack');
     expect(pickupMessage('backpack-full', 'Granite block', 0, 10000, 40, { kg: 58, limitKg: 60 })?.text).toBe('Backpack full (58 of 60 kg)');
     expect(pickupMessage('no-backpack', 'Granite block', 0, 10000, 40)?.text).toBe('No backpack: nothing can be picked up into it');
+  });
+});
+
+describe('what F goes for', () => {
+  it('takes an aimed item or drop, else looks for a body, but takes nothing from a claw (a drop gripped as F is pressed)', () => {
+    const item = { id: 1 }, drop = { held: false }, held = { held: true };
+    expect(fTarget({ item, drop: null })).toBe('item');
+    expect(fTarget({ item: null, drop })).toBe('drop');
+    expect(fTarget({ item: null, drop: {} })).toBe('drop');
+    expect(fTarget({ item: null, drop: held })).toBe('none');
+    expect(fTarget(null)).toBe('body');
   });
 });

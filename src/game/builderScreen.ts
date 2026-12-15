@@ -24,14 +24,16 @@ export interface BuilderScreenState {
   tray: Record<RecipeId, number>;
   /** What Take all would hand back: the tray, and with no job queued what the arm brought. */
   takeable: number;
-  /** Jobs are queued but none could start: inputs ran out. */
+  /** Jobs are queued but none could start: their inputs are not at hand. */
   waiting: boolean;
+  /** The builder's arm is bringing it a block (machine arms design, 2). */
+  fetching: boolean;
   /** The base network, as the hatch screens show it. */
   network: ScreenLine[];
 }
 
-/** What the builder screen shows now (base part 1b, 3). */
-export function builderScreenState(u: BuilderUnit, sources: readonly Cargo[], network: ScreenLine[]): BuilderScreenState {
+/** What the builder screen shows now (base part 1b, 3), and whether its arm is fetching a block. */
+export function builderScreenState(u: BuilderUnit, sources: readonly Cargo[], network: ScreenLine[], fetching = false): BuilderScreenState {
   return {
     cards: RECIPE_IDS.map((r) => {
       const rc = RECIPES[r];
@@ -45,6 +47,7 @@ export function builderScreenState(u: BuilderUnit, sources: readonly Cargo[], ne
     tray: { ...u.tray },
     takeable: u.takeable(),
     waiting: !u.job && u.queue.length > 0,
+    fetching,
     network,
   };
 }
@@ -55,10 +58,13 @@ export function takeAllText(took: number, left: number): { text: string; warn: b
   return took ? { text: `Took ${took} blocks`, warn: false } : null;
 }
 
-/** "25% · 2 waiting" (the job's block is shown as a picture beside it), "Waiting for blocks · 2 queued", "Idle". */
+/**
+ * "25% · 2 waiting" (the job's block is shown as a picture beside it), "Arm fetching blocks · 2 queued" (its arm brings
+ * them), "Waiting for blocks · 2 queued", "Idle".
+ */
 export function statusText(s: BuilderScreenState): string {
   if (s.job) return `${Math.round(s.job.share * 100)}%${s.queue.length ? ` · ${s.queue.length} waiting` : ''}`;
-  if (s.waiting) return `Waiting for blocks · ${s.queue.length} queued`;
+  if (s.waiting) return `${s.fetching ? 'Arm fetching blocks' : 'Waiting for blocks'} · ${s.queue.length} queued`;
   return 'Idle';
 }
 
