@@ -223,8 +223,13 @@ export class Mule {
   private replanned = false;
   /** Plans started (browser checks). */
   plans = 0;
-  /** Whether the plan may go on this step: its share of the step's clock (bound once, no allocation per step). */
-  private readonly planMore = (): boolean => Mule.clock() - this.started < G.mulePathMs;
+  /**
+   * Whether the plan may go on this step: mulePathMs of the clock from when it began this step, its own time beside the
+   * driving's muleMsBudget (bound once, no allocation per step).
+   */
+  private readonly planMore = (): boolean => Mule.clock() - this.planFrom < G.mulePathMs;
+  /** When the plan began this step, on the clock, ms. */
+  private planFrom = 0;
 
   /** The clock the time budget is measured on, ms. Tests put a fake one here. */
   static clock: () => number = () => performance.now();
@@ -255,7 +260,10 @@ export class Mule {
   private lastSolid: Solidity | null = null;
   /** When this step started on the clock, ms. */
   private started = 0;
-  /** The clock this step's plan took, ms: no solidity calls, so left out of the time a call is taking. */
+  /**
+   * The clock this step's plan took, ms. The plan makes no solidity calls and has its own time (mulePathMs), so this is
+   * left out of the driving's: a planning step may take up to muleMsBudget + mulePathMs in all.
+   */
   private planTook = 0;
 
   constructor(public x: number, public y: number, public z: number) {}
@@ -389,11 +397,12 @@ export class Mule {
 
   /**
    * Whether `n` more solidity calls fit in this step, in calls and in time (at the time a call has taken so far this
-   * step, the plan's time left out); when not, the step is out of budget.
+   * step); when not, the step is out of budget. The time is the driving's: the plan's (planTook) is left out of both
+   * the total and the time per call.
    */
   private afford(n: number): boolean {
-    const took = Mule.clock() - this.started;
-    if (this.out || spent + n > cap || took + (spent > 0 ? ((took - this.planTook) / spent) * n : 0) > G.muleMsBudget) {
+    const took = Mule.clock() - this.started - this.planTook;
+    if (this.out || spent + n > cap || took + (spent > 0 ? (took / spent) * n : 0) > G.muleMsBudget) {
       this.out = true;
       return false;
     }
@@ -641,6 +650,8 @@ export class Mule {
 
     const whole = !this.out || this.used;
     this.owed = whole ? 0 : t;
+    // A cut step's time is counted on the next whole step (t then carries it), not on each cut step again.
+    if (whole && following) this.sincePlan += t;
     // Stuck (mule path design, 2): no progress along its own route (closing on its waypoint, or reaching one) for
     // muleStuck seconds, having planned again since (blocked for mulePathBlocked seconds, it plans again), while
     // following with a route and far, neither waiting nor escaping. Counted on whole steps only.
@@ -691,7 +702,6 @@ export class Mule {
   private follow(s: Solidity, t: number, target: Vec3, ground: PathGround): number {
     const edge = target.y < this.y - G.muleStep;
     if (Math.hypot(target.x - this.x, target.z - this.z) <= G.muleFollow) return this.drive(s, t, target.x, target.z, G.muleFollow, edge);
-    this.sincePlan += t;
     const old = this.route;
     if (!this.planner.busy && (!this.planned || this.sincePlan >= G.mulePathEvery
       || Math.hypot(target.x - old.tx, target.z - old.tz) > G.mulePathMoved
@@ -702,9 +712,9 @@ export class Mule {
       this.plans++;
     }
     if (this.planner.busy) {
-      const from = Mule.clock();
+      this.planFrom = Mule.clock();
       if (this.planner.work(ground, G.mulePathExpand, this.planMore)) this.take();
-      this.planTook += Mule.clock() - from;
+      this.planTook += Mule.clock() - this.planFrom;
     }
     if (!this.planned) return IDLE;
     const r = this.route;

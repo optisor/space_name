@@ -43,6 +43,10 @@ const CLOSED = 2;
 const EPS = 0.01;
 const SIDE = 1 << Math.ceil(Math.log2(N + 2 * (FOOT_TO + 1)));
 const slot = (i: number, k: number): number => (i & (SIDE - 1)) + (k & (SIDE - 1)) * SIDE;
+/** Numeric method, not behaviour: height reads between looks at the clock while a cell's heights are read ahead. */
+const READS = 8;
+/** A cell's expansion reads the heights this many cells round it (its neighbours' neighbours). */
+const AROUND = 2;
 
 /** The centre of cell i along an axis, m. */
 const centre = (i: number): number => (i + 0.5) * CELL;
@@ -118,6 +122,8 @@ export class PathPlanner {
   private readonly refused = new Int32Array(4 * G.mulePathRefused);
   private refusedN = 0;
   private refusedNext = 0;
+  /** Heights read ahead for the cell being readied. */
+  private reads = 0;
 
   /** Begins a plan from (x, z) to the target (its feet), dropping any under way. The window is centred on the start. */
   start(x: number, z: number, tx: number, ty: number, tz: number): void {
@@ -157,6 +163,10 @@ export class PathPlanner {
     }
     for (let n = 0; n < max && this.size > 0; n++) {
       if (!more()) return false;
+      // The next cell's heights are read first, a few at a time between looks at the clock, so one cell cannot run
+      // long past the plan's time; then its expansion reads none.
+      const top = this.heap[0];
+      if (!this.ready(this.i0 + (top % N), this.k0 + ((top / N) | 0), more)) return false;
       const c = this.pop();
       this.state[c] = CLOSED;
       this.expanded++;
@@ -209,6 +219,44 @@ export class PathPlanner {
     this.gen++;
     this.refusedN = 0;
     this.refusedNext = 0;
+  }
+
+  /**
+   * Reads ahead every height expanding cell (i, k) needs (its neighbours' neighbours, and the footing of each climb its
+   * rise allows from a drivable cell), looking at the clock every READS reads it makes: false when time ran out first
+   * (what was read is remembered, so the next call goes on from there).
+   */
+  private ready(i: number, k: number, more: () => boolean): boolean {
+    this.reads = 0;
+    for (let a = -AROUND; a <= AROUND; a++)
+      for (let b = -AROUND; b <= AROUND; b++) if (!this.fetch(i + a, k + b, more)) return false;
+    if (!this.drivable(i, k)) return true;
+    const h = this.height(i, k);
+    for (let d = 0; d < 4; d++) {
+      const di = DI[d], dk = DK[d];
+      // The climb's end first: past the climb window, nothing more is read this way.
+      if (!this.fetch(i + di * END_AT, k + dk * END_AT, more)) return false;
+      const rise = Math.abs(this.height(i + di * END_AT, k + dk * END_AT) - h);
+      if (!(rise > G.muleStep + EPS && rise <= G.muleClimbMax + EPS)) continue;
+      for (let j = 1; j <= FOOT_TO; j++)
+        for (let side = -1; side <= 1; side++) if (!this.fetch(i + di * j + dk * side, k + dk * j + di * side, more)) return false;
+    }
+    return true;
+  }
+
+  /** Reads a cell's height ahead unless remembered, first looking at the clock after every READS reads: false when out. */
+  private fetch(i: number, k: number, more: () => boolean): boolean {
+    if (this.known(i, k)) return true;
+    if (this.reads > 0 && this.reads % READS === 0 && !more()) return false;
+    this.height(i, k);
+    this.reads++;
+    return true;
+  }
+
+  /** Whether a cell's height is remembered. */
+  private known(i: number, k: number): boolean {
+    const s = slot(i, k);
+    return this.hg[s] === this.gen && this.hi[s] === i && this.hk[s] === k;
   }
 
   /** The ground's height at a cell, remembered. */

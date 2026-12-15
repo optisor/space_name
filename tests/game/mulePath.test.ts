@@ -101,15 +101,38 @@ describe('mule route planner', () => {
     const spread = plan(ground(pocket), O, O, to, 7);
     expect(spread.calls).toBeGreaterThan(10);
     expect(legs(spread.r)).toEqual(legs(once.r));
-    // Its share of the step's time runs out: it stops and goes on next call.
-    const p = new PathPlanner();
+    // Its share of the step's time runs out: it stops and goes on next call. (The heights are read already, so time is
+    // asked once a cell.)
+    const g = ground(pocket), p = plan(g, O, O, to).p;
     p.start(O, O, to.x, to.y, to.z);
     let left = 3;
-    expect(p.work(ground(pocket), Infinity, () => left-- > 0)).toBe(false);
+    expect(p.work(g, Infinity, () => left-- > 0)).toBe(false);
     expect(p.expanded).toBe(3);
     expect(p.busy).toBe(true);
     p.cancel();
     expect(p.busy).toBe(false);
+  });
+
+  it('keeps to its time within a few height reads, at a block face too', () => {
+    // Each height read takes 50 µs on this clock; a call may use mulePathMs. Flat ground, a pocket, and a block face it
+    // looks at climbing (its first cell alone reads some 25 heights, a climb's footing 25 more).
+    const step: H = (x) => (x >= 3 ? 1 : 0);
+    for (const h of [(() => 0) as H, pocket, step]) {
+      let now = 0, worst = 0, calls = 0;
+      const g = ground((x, z) => ((now += 0.05), h(x, z)));
+      const p = new PathPlanner();
+      p.start(O, O, 14 + O, 0, O);
+      for (;;) {
+        now = 0;
+        calls++;
+        const done = p.work(g, Infinity, () => now < G.mulePathMs);
+        worst = Math.max(worst, now);
+        if (done) break;
+      }
+      expect(calls).toBeGreaterThan(1);
+      // At most a few reads (and one cell's own) past its time.
+      expect(worst).toBeLessThanOrEqual(G.mulePathMs + 0.05 * 10);
+    }
   });
 
   it('finishes a plan over the whole 40 m in under a second of steps', () => {

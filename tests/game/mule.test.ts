@@ -127,29 +127,51 @@ describe('mule', () => {
     expect(m.x).toBeGreaterThanOrEqual(0.85 * G.muleSpeed * 8);
   });
 
-  it('keeps its pace along its old route while a plan takes its share of the step', () => {
-    // Each solidity call takes 5 µs, so the driving's checks fit in what the plan leaves of the step; once going, each
-    // height the planner reads takes 50 µs, so a plan runs for many steps, each using its mulePathMs.
+  it('keeps its pace along its old route while a plan takes its own time beside the driving', () => {
+    // Each solidity call takes 20 µs, about what it costs in the game. After 2 s you step aside: the new plan is over
+    // ground where each height read takes 10 µs (every height read afresh), so it runs over many steps, each using up to
+    // mulePathMs on top of the driving's muleMsBudget. A mule whose plan costs nothing sets the pace.
     let now = 0;
     Mule.clock = () => now;
-    const s: Solid = (x, y, z) => ((now += 0.005), floor(x, y, z));
+    const s: Solid = (x, y, z) => ((now += 0.02), floor(x, y, z));
     const free = groundOf(floor);
-    const slow: PathGround = { height: (x, z) => ((now += 0.05), free.height(x, z)) };
+    const slow: PathGround = { height: (x, z) => ((now += 0.01), free.height(x, z)) };
+    const drive = (ground: PathGround) => {
+      const m = new Mule(0, 0, 0);
+      m.heading = -Math.PI / 2;
+      const to = { x: 40, y: 0, z: 0 };
+      run(m, s, 2, to, () => (now = 0), free);
+      to.z = 2.5;
+      const x = m.x, plans = m.plans;
+      let planning = 0, most = 0;
+      run(m, s, 1, to, () => {
+        if (now > G.muleMsBudget) planning++;
+        most = Math.max(most, now);
+        now = 0;
+      }, ground);
+      return { gone: m.x - x, plans: m.plans - plans, planning, most };
+    };
+    const quick = drive(free), slowly = drive(slow);
+    expect(slowly.plans).toBe(1);
+    expect(quick.gone).toBeGreaterThan(0.7 * G.muleSpeed);
+    expect(slowly.gone).toBeGreaterThanOrEqual(0.97 * quick.gone);
+    // The plan did run over many steps, each over the driving's budget by at most the plan's time.
+    expect(slowly.planning).toBeGreaterThan(10);
+    expect(slowly.most).toBeLessThanOrEqual(G.muleMsBudget + G.mulePathMs + 0.1);
+  });
+
+  it('plans again every mulePathEvery of its own time, however its steps are cut short', () => {
+    // Each solidity call takes 20 µs, so many steps are cut short and their time carried over (up to muleCatchUp: past
+    // that the time is not its own, as it does not move in it either).
+    let now = 0;
+    Mule.clock = () => now;
+    const s: Solid = (x, y, z) => ((now += 0.02), floor(x, y, z));
     const m = new Mule(0, 0, 0);
     m.heading = -Math.PI / 2;
-    const to = { x: 40, y: 0, z: 0 };
-    run(m, s, 2, to, () => (now = 0), free);
-    // You step aside: a new plan, over other ground (every height read afresh), while it drives the old route.
-    to.z = 2.5;
-    const x = m.x, plans = m.plans;
-    let planning = 0;
-    run(m, s, 1, to, () => {
-      if (now > G.mulePathMs) planning++;
-      now = 0;
-    }, slow);
-    expect(m.plans).toBe(plans + 1);
-    expect(planning).toBeGreaterThan(30);
-    expect(m.x - x).toBeGreaterThanOrEqual(0.85 * G.muleSpeed);
+    run(m, s, G.mulePathEvery - 0.5, { x: 40, y: 0, z: 0 }, () => (now = 0), groundOf(floor));
+    expect(m.plans).toBe(1);
+    run(m, s, 3, { x: 40, y: 0, z: 0 }, () => (now = 0), groundOf(floor));
+    expect(m.plans).toBe(2);
   });
 
   it('falls from 4 m in about the free-fall time, on a slow clock too', () => {
