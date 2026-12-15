@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { DOWN, PathPlanner, Route, UP, WALK, type PathGround } from '../../src/game/mulePath';
+import { DOWN, PathPlanner, Route, UP, WALK, touchesClimb, type PathGround } from '../../src/game/mulePath';
 
 const G = T.gear;
 const C = G.mulePathCell;
@@ -228,10 +228,55 @@ describe('mule route planner', () => {
     // A change at the climb's edge brings it back.
     p.forget(6, Math.floor(first.az), 7, Math.floor(first.az) + 1);
     expect(leg(plan(g, O, O, to, Infinity, p).r)).toEqual(first);
+    // So does a block beside its start diagonally, off the corridor but where the footprint sweeps turning on the spot
+    // (its turn may have been what was refused): about 1.5 m from the start at its nearest corner.
+    p.refuse(first.ax, first.az, first.bx, first.bz);
+    expect(leg(plan(g, O, O, to, Infinity, p).r)).not.toEqual(first);
+    const dx = Math.floor(first.ax) - 2, dz = Math.floor(first.az) + 1;
+    expect(touchesClimb(dx, dz, dx + 1, dz + 1, first.ax, first.az, first.bx, first.bz)).toBe(false);
+    p.forget(dx, dz, dx + 1, dz + 1);
+    expect(leg(plan(g, O, O, to, Infinity, p).r)).toEqual(first);
     // And so does a change everywhere.
     p.refuse(first.ax, first.az, first.bx, first.bz);
     expect(leg(plan(g, O, O, to, Infinity, p).r)).not.toEqual(first);
     p.forgetAll();
     expect(leg(plan(g, O, O, to, Infinity, p).r)).toEqual(first);
+  });
+
+  it('tells a box on a climb\'s corridor (1 m either side, 1 m past each end) from one off it', () => {
+    const w = G.muleWidth / 2 + G.muleClimbMargin, e = G.muleLength / 2;
+    expect(w).toBeCloseTo(1, 9);
+    // A 0.1 m box whose near side lies at d from the corridor's middle line, or d past an end, of a leg from (0, 0)
+    // to (3, 0); the same leg turned 45°, run backward, and of no length.
+    const side = (d: number, ax: number, az: number, bx: number, bz: number, ux: number, uz: number) => {
+      // Beside the leg's middle along its normal (−uz, ux), the box centred 0.05 m farther.
+      const cx = (ax + bx) / 2 - uz * (d + 0.05), cz = (az + bz) / 2 + ux * (d + 0.05);
+      return touchesClimb(cx - 0.05, cz - 0.05, cx + 0.05, cz + 0.05, ax, az, bx, bz);
+    };
+    const s = Math.SQRT1_2;
+    const cases: [number, number, number, number, number, number][] = [
+      [0, 0, 3, 0, 1, 0],
+      [3, 0, 0, 0, -1, 0],
+      [0, 0, 3 * s, 3 * s, s, s],
+    ];
+    for (const [ax, az, bx, bz, ux, uz] of cases) {
+      // Lateral: a box turned with a 45° leg pokes a corner 0.05·(√2 − 1) m nearer, still past 1.05 − 0.03.
+      expect(side(w - 0.05, ax, az, bx, bz, ux, uz)).toBe(true);
+      expect(side(w + 0.05, ax, az, bx, bz, ux, uz)).toBe(false);
+    }
+    // Lengthwise, past the end at (3, 0) and before the start at (0, 0).
+    const box = (x: number, z: number) => touchesClimb(x - 0.05, z - 0.05, x + 0.05, z + 0.05, 0, 0, 3, 0);
+    // (Boxes 0.1 m wide: centred at 3 + e their near side is 0.05 m inside, at 3 + e + 0.1 it is 0.05 m out.)
+    expect(box(3 + e, 0)).toBe(true);
+    expect(box(3 + e + 0.1, 0)).toBe(false);
+    expect(box(-e, 0)).toBe(true);
+    expect(box(-e - 0.1, 0)).toBe(false);
+    // Swapped ends: the same corridor.
+    expect(touchesClimb(3.95, 0.95, 4.05, 1.05, 3, 0, 0, 0)).toBe(touchesClimb(3.95, 0.95, 4.05, 1.05, 0, 0, 3, 0));
+    // A leg of no length: a footprint's half length round it along x, the half width plus margin across.
+    expect(touchesClimb(0.9, -0.05, 1.0, 0.05, 2, 0, 2, 0)).toBe(true);
+    expect(touchesClimb(0.8, -0.05, 0.9, 0.05, 2, 0, 2, 0)).toBe(false);
+    expect(touchesClimb(1.95, 0.95, 2.05, 1.05, 2, 0, 2, 0)).toBe(true);
+    expect(touchesClimb(1.95, 1.05, 2.05, 1.15, 2, 0, 2, 0)).toBe(false);
   });
 });

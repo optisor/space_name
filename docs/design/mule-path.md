@@ -64,7 +64,8 @@ down onto them and rolls down, the arms taking the nose.
   (`muleClimbMargin`) either side, and half its length past each end for the footing it leaves and lands on. A change
   outside it (a block dug 2 m beside the mule) neither stops a climb nor restarts lining up or looking at one; it only
   has the mule plan again once the climb is over. A plan that finishes while it lines up and gives the same climb
-  keeps the line-up. A refused climb comes back into plans only for a change of its own corridor.
+  keeps the line-up. A refused climb comes back into plans only for a change of its own corridor, or within
+  1.52 m of its start, where the footprint sweeps turning on the spot to line up (a blocked turn refuses it too).
 - It climbs only where a climb is in its route; it never climbs by accident while steering.
 
 ## 4. What you see

@@ -19,6 +19,11 @@ export const DOWN = 2;
 /** A climb corridor's half width, and how far it reaches past each end of the climb's way, m. */
 const CORRIDOR_W = G.muleWidth / 2 + G.muleClimbMargin;
 const CORRIDOR_END = G.muleLength / 2;
+/**
+ * How far round a climb's start the footprint sweeps turning on the spot to line up, with the margin, m: hypot(1, 0.7)
+ * + 0.3 ≈ 1.52, wider than the corridor (a refused turn may be what was blocked there).
+ */
+const TURN_REACH = Math.hypot(G.muleLength / 2, G.muleWidth / 2) + G.muleClimbMargin;
 
 /**
  * Whether the box x0..x1, z0..z1 (a changed block's column) touches the ground a climb from (ax, az) to (bx, bz) uses:
@@ -245,14 +250,17 @@ export class PathPlanner {
         const s = slot(i, k);
         if (this.hi[s] === i && this.hk[s] === k) this.hg[s] = 0;
       }
-    // A refused climb is planned again only when the change touches its own ground, the corridor the mule checks
-    // (touchesClimb): 1 m either side of its way and 1 m past each end. That covers all the planner reads for it too
-    // (its cells to the footing 1 m past its end, each with its neighbours, 0.75 m either side), and leaves out a block
-    // dug 2 m to the side. It was every cell within the footing's length and a cell, 4.5 m, of its span, sideways too.
+    // A refused climb is planned again only when the change touches its own ground: the corridor the mule checks
+    // (touchesClimb), 1 m either side of its way and 1 m past each end, and the disc its footprint sweeps turning on the
+    // spot at the start (TURN_REACH, 1.52 m), since a blocked turn refuses it too. That covers all the planner reads
+    // for it (its cells to the footing 1 m past its end, each with its neighbours, 0.75 m either side), and leaves out a
+    // block dug 2 m to the side of its way. It was every cell within 4.5 m of its span, sideways too.
     let n = 0;
     for (let j = 0; j < this.refusedN; j++) {
-      const o = 4 * j;
-      if (touchesClimb(x0, z0, x1, z1, centre(this.refused[o]), centre(this.refused[o + 1]), centre(this.refused[o + 2]), centre(this.refused[o + 3]))) continue;
+      const o = 4 * j, ax = centre(this.refused[o]), az = centre(this.refused[o + 1]);
+      const nx = Math.max(x0, Math.min(x1, ax)) - ax, nz = Math.max(z0, Math.min(z1, az)) - az;
+      if (nx * nx + nz * nz <= TURN_REACH * TURN_REACH
+        || touchesClimb(x0, z0, x1, z1, ax, az, centre(this.refused[o + 2]), centre(this.refused[o + 3]))) continue;
       if (n !== j) this.refused.copyWithin(4 * n, o, o + 4);
       n++;
     }
