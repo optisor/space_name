@@ -77,6 +77,12 @@ export const extractorPost = (m: { x: number; y: number; z: number; yaw: number;
 export const storagePost = (m: { x: number; y: number; z: number; yaw: number; legs: readonly number[] }): Vec3 =>
   postFoot(m, m.y - m.legs[1], B.arm.post.storage);
 
+/**
+ * Whether a storage unit's store has no room for another light block (`fullBelowKg`), counting what rides in and what is
+ * lent out: its light turns amber (logistics design, 3).
+ */
+export const storeFull = (s: ArmInput): boolean => s.put.limitKg - s.inKg() < B.storage.fullBelowKg;
+
 /** Where a machine's arm's post stands: an extractor's or a storage unit's; null for any other kind. */
 export function armPost(m: { kind: ModuleKind; x: number; y: number; z: number; yaw: number; legs: readonly number[] }): Vec3 | null {
   return m.kind === 'extractor' ? extractorPost(m) : m.kind === 'storage' ? storagePost(m) : null;

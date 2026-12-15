@@ -65,7 +65,7 @@ export class BuildMode {
     this.ghost.root.visible = false;
   }
 
-  /** 1 to 4, or a click on the strip; false for no such kind. */
+  /** 1 to 5, or a click on the strip; false for no such kind. */
   choose(i: number): boolean {
     if (!Number.isInteger(i) || i < 0 || i >= BUILD_KINDS.length) return false;
     this.chosen = i;

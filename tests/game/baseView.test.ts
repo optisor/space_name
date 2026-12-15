@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import type { ModuleKind } from '../../src/data/modules';
+import { MODULES, type ModuleKind } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base, type NewModule } from '../../src/game/base';
 import { BaseView, MODULE_KEY } from '../../src/game/baseView';
@@ -98,6 +98,37 @@ describe('the base view', () => {
     base.remove(e.id);
     view.sync(base, false);
     expect(view.armOf(e.id)).toBeUndefined();
+    expect(added.some((a) => a.o === arm.root)).toBe(false);
+  });
+
+  it('draws a storage unit with its arm and a light that is green with room and amber when full (a visibility swap)', () => {
+    const { added, view } = stage();
+    const base = new Base(), s = base.add(mod('storage', 10, 0));
+    view.sync(base, true);
+    const m = view.modelOf(s.id)!, arm = view.armOf(s.id)!;
+    expect(added.some((a) => a.o === arm.root && a.key === MODULE_KEY)).toBe(true);
+    expect(arm.root.visible).toBe(false);
+    expect(view.unfolding(s.id)).toBe(true);
+    expect(m.lights).toBeDefined();
+    const { green, amber } = m.lights!;
+    // Both lights ride in the body, so they unfold with it, on its −z face half-way up.
+    expect(green.parent).toBe(m.body);
+    expect(amber.parent).toBe(m.body);
+    expect(green.position.z).toBeLessThan(-MODULES.storage.half.z);
+    expect(green.position.y).toBeCloseTo(MODULES.storage.height / 2, 1);
+    expect([green.visible, amber.visible]).toEqual([true, false]);
+    const gm = green.material, am = amber.material;
+    view.setStoreFull(s.id, true);
+    expect([green.visible, amber.visible]).toEqual([false, true]);
+    view.setStoreFull(s.id, false);
+    expect([green.visible, amber.visible]).toEqual([true, false]);
+    // No material swap: each mesh keeps its own.
+    expect(green.material).toBe(gm);
+    expect(amber.material).toBe(am);
+    expect(() => view.setStoreFull(999, true)).not.toThrow();
+    base.remove(s.id);
+    view.sync(base, false);
+    expect(view.armOf(s.id)).toBeUndefined();
     expect(added.some((a) => a.o === arm.root)).toBe(false);
   });
 

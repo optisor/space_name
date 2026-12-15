@@ -3,7 +3,7 @@ import { STARTER_KIT, type ModuleKind } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, aimGround, armPost, builderFits, builderLooked, builderPost, builderRect, distToRect, extractorPost, groundBelow, heading, legPoints, overlap, plan,
-  planHatch, removeRefusal, toLocal, turn, wrap, type NewModule, type PlaceEnv,
+  planHatch, removeRefusal, storeFull, toLocal, turn, wrap, type NewModule, type PlaceEnv,
 } from '../../src/game/base';
 import { BlockCargo } from '../../src/game/cargo';
 import { BuilderUnit } from '../../src/game/builderUnit';
@@ -253,6 +253,18 @@ describe('storage units', () => {
     u.unride(9);
     u.lend(9, block, 100);
     expect(removeRefusal(base, t.id, far)).toBe('Empty it first');
+  });
+
+  it('turns its light amber once it has no room for a 1.5 t block, riding and lent items counted', () => {
+    const base = new Base(), s = base.add(mod('storage', 30, 0)), st = base.stores.get(s.id)!;
+    expect(storeFull(st)).toBe(false);
+    st.put.add(block, 8500);
+    expect(storeFull(st)).toBe(false);
+    st.ride(1, block, 1);
+    expect(storeFull(st)).toBe(true);
+    st.unride(1);
+    st.lend(2, block, 1);
+    expect(storeFull(st)).toBe(true);
   });
 
   it('saves and loads the contents, riding and lent items included', () => {

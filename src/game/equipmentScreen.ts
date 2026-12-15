@@ -5,7 +5,7 @@ import { el, setTitle } from './dom';
 import { ABOARD_ONLY, SLOT_IDS, fits, statsOf, type Look, type MoveResult, type SlotId } from './equipment';
 import {
   FIG, contextKey, dragTitle, fillBar, fitLoad, groundVerdict, itemAt, loadAt, loadTiles, previewLook, previewSlot, refindLoad, slotPositions, statRows,
-  storeTabs, storeTiles, tabVerdict, type EquipContext, type Px, type SpotRef, type StoreId,
+  loadsOnly, storeTabs, storeTiles, tabVerdict, type EquipContext, type Px, type SpotRef, type StoreId,
 } from './equipView';
 import type { BlockIcons, Icons, OreIcons, Stage } from './itemIcons';
 import { itemTitle, slotView } from './kitPlay';
@@ -24,7 +24,8 @@ export interface EquipSource {
 }
 
 /** The pictures of blocks (by material) and ore lumps (by commodity id) on the store tabs (hold design, 1). */
-export interface LoadIcons { blocks: BlockIcons; ores: OreIcons }
+/** The pictures of blocks and ore, and of a storage unit for its tab (the build strip's, '' or absent for none). */
+export interface LoadIcons { blocks: BlockIcons; ores: OreIcons; storage?: string }
 export const NO_LOAD_ICONS: LoadIcons = { blocks: {}, ores: {} };
 
 /** One of the picker's buttons (hold design, 3): how many, its words, whether it is the marked one, whether it fits. */
@@ -60,9 +61,11 @@ const BLANK: Record<SlotId, ItemId> = {
   helmet: 'helmet1', suit: 'suit1', breath: 'breath1', jet: 'jet1', backpack: 'backpack1', boots: 'boots1',
   right: 'laser1', left: 'laser1', belt1: 'charge', belt2: 'charge', belt3: 'charge', belt4: 'charge',
 };
-const TAB_NAME: Record<StoreId, string> = { locker: 'Lander locker', hold: 'Lander hold', backpack: 'Backpack', mule: 'Mule', body: 'Body' };
+export const TAB_NAME: Readonly<Record<StoreId, string>> = {
+  locker: 'Lander locker', hold: 'Lander hold', storage: 'Storage unit', backpack: 'Backpack', mule: 'Mule', body: 'Body',
+};
 /** A tab's mark when it has no item picture. */
-const TAB_MARK: Record<StoreId, string> = { locker: '🚀', hold: '📦', backpack: '🎒', mule: '🚜', body: '🧑‍🚀' };
+const TAB_MARK: Record<StoreId, string> = { locker: '🚀', hold: '📦', storage: '🗄', backpack: '🎒', mule: '🚜', body: '🧑‍🚀' };
 /** The Set down strip's picture: a patch of ground with a block, a tool and an arrow down (hold design, 1). */
 const GROUND_SVG = '<svg viewBox="0 0 64 40"><ellipse cx="32" cy="30" rx="30" ry="8" fill="#6b655e"/><rect x="14" y="14" width="12" height="12" fill="#a4553a" stroke="#4a2215"/><rect x="30" y="18" width="10" height="9" fill="#8d96a3" stroke="#333"/><path d="M48 10 v12 m-5 -5 l5 5 l5 -5" stroke="#ffe38a" stroke-width="2.5" fill="none"/></svg>';
 /** Anchor pixels for laying out the slots when there is no stage to project them (no WebGL). */
@@ -349,7 +352,8 @@ export class EquipmentScreen {
     if (!c || (from.kind === 'store' && from.store === to)) return;
     const load = loadAt(from, c);
     if (!load) {
-      if (to === 'hold') this.finish({ ok: false, why: 'Only blocks and ore go in the hold' });
+      const only = loadsOnly(to);
+      if (only) this.finish({ ok: false, why: only });
       else this.moveTo(from, { kind: 'store', store: to, stack: -1 });
       return;
     }
@@ -492,6 +496,7 @@ export class EquipmentScreen {
       b.title = TAB_NAME[t];
       const pic = t === 'backpack' ? c.me.slots.backpack?.id : t === 'body' ? c.body?.slots.suit?.id ?? 'suit1' : null;
       if (pic && this.icons[pic]) el('img', '', b).src = this.icons[pic];
+      else if (t === 'storage' && this.pics.storage) el('img', '', b).src = this.pics.storage;
       else b.textContent = TAB_MARK[t];
       b.onclick = () => {
         this.tab = t;

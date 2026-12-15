@@ -44,7 +44,7 @@ describe('hud formatters', () => {
 });
 
 describe('the prompt', () => {
-  const S = { aboard: false, canBoard: false, nearBody: false, bodyAimed: false, hatch: false, inRoom: false, builder: false, port: false };
+  const S = { aboard: false, canBoard: false, nearBody: false, bodyAimed: false, hatch: false, inRoom: false, builder: false, port: false, storage: false };
 
   it('says what E does here, the hatch first inside a room', () => {
     expect(promptText(S)).toBe('');
@@ -57,6 +57,9 @@ describe('the prompt', () => {
     expect(promptText({ ...S, port: true })).toBe('E: the hold');
     expect(promptText({ ...S, port: true, canBoard: true })).toBe('E: the hold');
     expect(promptText({ ...S, port: true, hatch: true, inRoom: true })).toBe('E: cycle the hatch');
+    expect(promptText({ ...S, storage: true })).toBe('E: storage unit');
+    expect(promptText({ ...S, storage: true, canBoard: true })).toBe('E: storage unit');
+    expect(promptText({ ...S, storage: true, hatch: true, inRoom: true })).toBe('E: cycle the hatch');
     expect(promptText({ ...S, nearBody: true })).toBe("E: the body's kit");
     expect(promptText({ ...S, bodyAimed: true })).toBe('F: load the body onto the mule');
   });
@@ -64,6 +67,7 @@ describe('the prompt', () => {
   it('names the build keys while building', () => {
     expect(promptText({ ...S, canBoard: true, build: { chosen: 0, free: true, counts: [], why: null } })).toBe(BUILD_PROMPT);
     expect(promptText({ ...S, canBoard: true, build: null })).toBe('E: board');
+    expect(BUILD_PROMPT).toContain('1–5: choose');
   });
 });
 

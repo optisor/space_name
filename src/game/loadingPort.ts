@@ -26,11 +26,17 @@ export function portGround(ground: (x: number, z: number) => number, lander: Vec
 /** Whether the prompt says "E: the hold": outside, aimed at the port, its screen not already open. */
 export const portHint = (s: { aboard: boolean; portOpen: boolean; portLooked: boolean }): boolean => !s.aboard && !s.portOpen && s.portLooked;
 
-/** What E weighs on foot (logistics design, 1; base part 1b, 3 and 4): the screens open and what is looked at or near. */
+/** Whether the prompt says "E: storage unit": outside, aimed at a unit within its reach, no port or unit screen open. */
+export const storageHint = (s: { aboard: boolean; portOpen: boolean; storageLooked: boolean }): boolean => !s.aboard && !s.portOpen && s.storageLooked;
+
+/**
+ * What E weighs on foot (logistics design, 1 and 3; base part 1b, 3 and 4): the screens open and what is looked at or
+ * near.
+ */
 export interface EState {
   /** The builder's screen is open. */
   builderOpen: boolean;
-  /** The equipment screen is open at the loading port. */
+  /** The equipment screen is open at the loading port or at a storage unit. */
   portOpen: boolean;
   /** A hatch within its reach. */
   hatch: boolean;
@@ -40,6 +46,8 @@ export interface EState {
   canBoard: boolean;
   /** Looking at the loading port within its reach. */
   portLooked: boolean;
+  /** Looking at a storage unit within its reach (logistics design, 3). */
+  storageLooked: boolean;
   /** Looking at the builder unit within its reach. */
   builderLooked: boolean;
   /** Within the builder's reach of its box. */
@@ -48,20 +56,21 @@ export interface EState {
   nearBody: boolean;
 }
 
-export type EAction = 'closeBuilder' | 'closePort' | 'hatch' | 'port' | 'board' | 'builder' | 'body' | null;
+export type EAction = 'closeBuilder' | 'closePort' | 'hatch' | 'port' | 'storage' | 'board' | 'builder' | 'body' | null;
 
 /** Whether E boards here: within boarding distance, looking at neither the builder nor the loading port. */
 export const boards = (s: Pick<EState, 'canBoard' | 'portLooked' | 'builderLooked'>): boolean => s.canBoard && !s.portLooked && !s.builderLooked;
 
 /**
- * What E does on foot: an open screen closes first; in a room the hatch comes first; then the port when looked at,
- * boarding, a hatch, the builder and a body, in that order.
+ * What E does on foot: an open screen closes first; in a room the hatch comes first; then the port or a storage unit
+ * when looked at, boarding, a hatch, the builder and a body, in that order.
  */
 export function whatE(s: EState): EAction {
   if (s.builderOpen) return 'closeBuilder';
   if (s.portOpen) return 'closePort';
   if (s.hatch && s.inRoom) return 'hatch';
   if (s.portLooked) return 'port';
+  if (s.storageLooked) return 'storage';
   if (boards(s)) return 'board';
   if (s.hatch) return 'hatch';
   if (s.nearBuilder) return 'builder';
@@ -70,8 +79,9 @@ export function whatE(s: EState): EAction {
 }
 
 /**
- * The stores the equipment screen works on (hold design, 1; logistics design, 1): the locker aboard only, the hold
- * aboard or at the loading port, the worn backpack, and the mule when the caller finds it in reach.
+ * The stores the equipment screen works on (hold design, 1; logistics design, 1 and 3): the locker aboard only, the hold
+ * aboard or at the loading port, the open storage unit's store, the worn backpack, and the mule when the caller finds
+ * it in reach.
  */
 export function equipStores(o: {
   aboard: boolean;
@@ -79,10 +89,12 @@ export function equipStores(o: {
   lander: { locker: Cargo; hold: Cargo };
   bag: Cargo | null;
   mule: Cargo | null;
+  storage: Cargo | null;
 }): EquipContext['stores'] {
   return {
     ...(o.aboard ? { locker: o.lander.locker } : {}),
     ...(o.aboard || o.atPort ? { hold: o.lander.hold } : {}),
+    ...(o.storage ? { storage: o.storage } : {}),
     ...(o.bag ? { backpack: o.bag } : {}),
     ...(o.mule ? { mule: o.mule } : {}),
   };

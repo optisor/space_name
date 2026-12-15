@@ -57,14 +57,15 @@ export function vignetteCss(oxygen: number, suffocating: number): { opacity: str
 }
 
 /** The build keys, shown while build mode is open. */
-export const BUILD_PROMPT = 'B: done · 1–4: choose · wheel: turn · click: place · X: take back';
+export const BUILD_PROMPT = 'B: done · 1–5: choose · wheel: turn · click: place · X: take back';
 
 /** The prompt line: aboard, what E and a click do; on foot, what E or F would do here (in a room E works the hatch first). */
-export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'hatch' | 'inRoom' | 'builder' | 'port'> & { build?: BuildHud | null }): string {
+export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'storage'> & { build?: BuildHud | null }): string {
   if (s.build) return BUILD_PROMPT;
   if (s.aboard) return 'E: step out · click a screen';
   if (s.hatch && s.inRoom) return 'E: cycle the hatch';
   if (s.port) return 'E: the hold';
+  if (s.storage) return 'E: storage unit';
   if (s.canBoard) return 'E: board';
   if (s.hatch) return 'E: cycle the hatch';
   if (s.builder) return 'E: the builder unit';

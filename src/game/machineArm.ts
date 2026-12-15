@@ -1,7 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import { NO_OWNER, type Drop, type Drops } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import { Cargo } from './cargo';
+import { BlockCargo, Cargo } from './cargo';
 import { itemKg, type ItemKind } from './mass';
 
 const A = T.base.arm;
@@ -44,7 +44,10 @@ export class ArmInput {
   /** Items a storage unit's arm took out to hand on: still the store's until they arrive (`unlend`) or fail (`restore`). */
   private readonly lent: { key: number; item: ItemKind; kg: number }[] = [];
 
-  constructor(readonly put: Cargo = new Cargo(Infinity)) {}
+  constructor(readonly put: Cargo = new Cargo(Infinity)) {
+    // A store's room counts what rides in and what is lent out, for moves made straight into `put` (the screen).
+    if (put instanceof BlockCargo) put.outsideKg = () => this.inKg() - put.kg();
+  }
 
   /** Mass put in, riding in and lent out, kg: what a store's room is checked against. */
   inKg(): number {

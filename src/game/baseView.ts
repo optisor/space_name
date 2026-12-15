@@ -4,7 +4,7 @@ import { buildArm, type ArmModel } from './armModel';
 import { hatchYaw, type Base } from './base';
 import { makeCanvas, paintScreen } from './cockpit';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
-import { buildHatch, buildModule, setLegs, setUnfold, type HatchModel, type ModuleModel } from './moduleModels';
+import { buildHatch, buildModule, setLegs, setStoreLight, setUnfold, type HatchModel, type ModuleModel } from './moduleModels';
 import type { Cell } from './rooms';
 import type { ScreenLine } from './screens';
 
@@ -85,8 +85,8 @@ export class LeakMarker {
 }
 
 /**
- * The base in the scene (base part 1b): machines on their legs, unfolding when new; each extractor's arm (posed by the
- * session); hatches with their status screens; the leak marker. A hatch-screen stand-in and the marker are shown until the scene's shaders are warmed.
+ * The base in the scene (base part 1b): machines on their legs, unfolding when new; each extractor's and storage unit's
+ * arm (posed by the session) and each storage unit's light; hatches with their status screens; the leak marker. A hatch-screen stand-in and the marker are shown until the scene's shaders are warmed.
  */
 export class BaseView {
   private readonly shown = new Map<number, Shown>();
@@ -113,8 +113,15 @@ export class BaseView {
     return this.shown.get(id)?.model;
   }
 
+  /** An extractor's or a storage unit's arm model, by its machine's id. */
   armOf(id: number): ArmModel | undefined {
     return this.arms.get(id);
+  }
+
+  /** A storage unit's light (logistics design, 3): amber when `full`, else green; nothing for another id. */
+  setStoreFull(id: number, full: boolean): void {
+    const l = this.shown.get(id)?.model.lights;
+    if (l) setStoreLight(l, full);
   }
 
   /** Whether a machine is still unfolding (its arm waits, out of sight, until it is done). */
@@ -156,8 +163,9 @@ export class BaseView {
       });
       this.add(model.root, MODULE_KEY);
       this.shown.set(m.id, { model, age: unfold ? 0 : B.unfold });
-      // A water extractor's arm (machine arms design, 2), from the shared materials the builder's arm compiled.
-      if (m.kind === 'extractor') {
+      // A water extractor's or a storage unit's arm (machine arms design, 2; logistics design, 3), from the shared
+      // materials the builder's arm compiled.
+      if (m.kind === 'extractor' || m.kind === 'storage') {
         const arm = buildArm(this.mats);
         // Out of sight until the session poses it (and its machine has unfolded), so it never shows at the origin.
         arm.root.visible = false;

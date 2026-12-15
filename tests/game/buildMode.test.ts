@@ -37,7 +37,7 @@ const colourOf = (o: THREE.Object3D): number => {
 };
 
 describe('build mode', () => {
-  it('chooses among the three machines and the hatch, and turns a hatch a quarter at a time', () => {
+  it('chooses among the three machines, the hatch and the storage unit, and turns a hatch a quarter at a time', () => {
     expect(snapYaw(0.3)).toBeCloseTo(STEP, 9);
     const { b } = mode();
     b.start(0.3);
@@ -48,9 +48,11 @@ describe('build mode', () => {
     expect(b.kind).toBe('hatch');
     b.turn(1);
     expect(b.yaw).toBeCloseTo(Math.PI / 2, 9);
-    expect(b.choose(4)).toBe(false);
+    expect(b.choose(5)).toBe(false);
     expect(b.choose(-1)).toBe(false);
     expect(b.kind).toBe('hatch');
+    expect(b.choose(4)).toBe(true);
+    expect(b.kind).toBe('storage');
   });
 
   it('keeps its ghost in the scene from the start, shown until hidden', () => {

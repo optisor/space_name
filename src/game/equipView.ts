@@ -11,7 +11,7 @@ import { itemName } from './pickup';
 import { groundItemAt } from './groundItems';
 
 /** What the equipment screen shows and how a drag resolves (equipment design, 5), without the page. */
-export type StoreId = 'locker' | 'hold' | 'backpack' | 'mule' | 'body';
+export type StoreId = 'locker' | 'hold' | 'storage' | 'backpack' | 'mule' | 'body';
 
 /** A place an item is dragged from or to, by name: the screen holds these, the session resolves them on a drop. */
 export type SpotRef = { kind: 'slot'; owner: 'me' | 'body'; slot: SlotId } | { kind: 'store'; store: StoreId; stack: number };
@@ -22,7 +22,10 @@ export interface EquipContext {
   body: Equipment | null;
   aboard: boolean;
   gravity: number;
-  /** The stores open now: the locker and hold aboard, the backpack when worn, the mule near (hold design, 1). */
+  /**
+   * The stores open now: the locker and hold aboard, the hold at the loading port, a storage unit's store at the unit,
+   * the backpack when worn, the mule near (hold design, 1; logistics design, 1 and 3).
+   */
   stores: Partial<Record<LoadPlace, Cargo>>;
   charge: (id: number) => number;
   commodities: readonly string[];
@@ -37,6 +40,7 @@ export function storeTabs(c: EquipContext): StoreId[] {
   const out: StoreId[] = [];
   if (c.stores.locker) out.push('locker');
   if (c.stores.hold) out.push('hold');
+  if (c.stores.storage) out.push('storage');
   if (c.stores.backpack) out.push('backpack');
   if (c.stores.mule) out.push('mule');
   if (c.body) out.push('body');
@@ -146,16 +150,24 @@ export function contextKey(c: EquipContext): string {
     return `${k}:${s.count}:${Math.round(s.kg)}:${s.keep ? 1 : 0}`;
   }).join(',') : 'none');
   return [kit(c.me), kit(c.body), c.aboard, c.gravity, Math.round(c.suitLimitKg), cargo(c.stores.locker), cargo(c.stores.hold),
-    cargo(c.stores.backpack), cargo(c.stores.mule), cargo(c.body?.backpack())].join('|');
+    cargo(c.stores.storage), cargo(c.stores.backpack), cargo(c.stores.mule), cargo(c.body?.backpack())].join('|');
 }
 
 /** Said of a load dragged onto the Body tab: a body's own load stays with it. */
 export const BODY_LOAD = "A body's load comes home with the body";
 
-const STORE_NAME: Record<StoreId, string> = { locker: 'Locker', hold: 'Hold', backpack: 'Backpack', mule: 'Mule', body: 'Body' };
+/** Each store's name in the screen's words. */
+export const STORE_NAME: Readonly<Record<StoreId, string>> = {
+  locker: 'Locker', hold: 'Hold', storage: 'Storage unit', backpack: 'Backpack', mule: 'Mule', body: 'Body',
+};
+
+/** Why a tool, pack or charge may not go in a store that takes only blocks and ore (the hold, a storage unit), or null. */
+export function loadsOnly(s: StoreId): string | null {
+  return s === 'hold' ? 'Only blocks and ore go in the hold' : s === 'storage' ? 'Only blocks and ore go in the storage unit' : null;
+}
 
 /**
- * A store as the end of a load move (hold design, 1): the hold and the mule to their limits; the backpack to its own
+ * A store as the end of a load move (hold design, 1): the hold, a storage unit and the mule to their limits; the backpack to its own
  * limit and the suit's, worded by whichever binds; the locker (which refuses loads); none for a body.
  */
 export function loadEnd(s: StoreId, c: EquipContext): LoadEnd | null {
@@ -202,8 +214,8 @@ export function tabVerdict(r: SpotRef, to: StoreId, c: EquipContext): { ok: bool
     const f = fitLoad(r, to, c);
     return { ok: f.ok, text: fitText(f, to, c) };
   }
-  if (to === 'hold') return { ok: false, text: 'Only blocks and ore go in the hold' };
-  return { ok: true, text: '' };
+  const only = loadsOnly(to);
+  return only ? { ok: false, text: only } : { ok: true, text: '' };
 }
 
 /**
@@ -272,7 +284,7 @@ export function fillBar(s: StoreId, c: EquipContext): FillBar | null {
     if (carried > c.suitLimitKg + 1e-9) return { text: `Load ${ofText(carried, c.suitLimitKg, ' / ')}: over the suit's limit`, share: 1, over: true };
     return own > 0 ? { text: `Backpack ${ofText(cargo.kg(), own, ' / ')}`, share: Math.min(1, cargo.kg() / own), over: false } : null;
   }
-  if (s !== 'hold' && s !== 'mule') return null;
+  if (s !== 'hold' && s !== 'mule' && s !== 'storage') return null;
   return { text: `${STORE_NAME[s]} ${ofText(cargo.kg(), cargo.limitKg, ' / ')}`, share: Math.min(1, cargo.kg() / cargo.limitKg), over: false };
 }
 

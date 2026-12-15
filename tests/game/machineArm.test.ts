@@ -572,4 +572,20 @@ describe('ArmInput lent items (storage units)', () => {
     input.restore(1);
     expect(input.put.kg()).toBe(500);
   });
+
+  it('keeps room in its store for what rides in and what is lent, so a move on the screen cannot crowd out a claw', () => {
+    const input = store();
+    input.put.add(item, 6000);
+    input.ride(1, item, 2000);
+    input.lend(2, item, 1000);
+    expect(input.put.free()).toBe(1000);
+    expect(input.put.fits(1000)).toBe(true);
+    expect(input.put.fits(1500)).toBe(false);
+    expect(input.put.add(item, 1500)).toBe(false);
+    // The claw's block still lands, and a failed hand-out still goes back.
+    expect(input.land(1)).toBe(true);
+    input.restore(2);
+    expect(input.put.kg()).toBe(9000);
+    expect(input.put.free()).toBe(1000);
+  });
 });

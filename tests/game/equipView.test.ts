@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { GRANITE } from '../../src/geology/materials';
-import { Cargo } from '../../src/game/cargo';
+import { BlockCargo, Cargo } from '../../src/game/cargo';
+import { TAB_NAME } from '../../src/game/equipmentScreen';
 import type { ItemKind } from '../../src/game/mass';
-import { Equipment, SLOT_IDS, startLocker, statsOf, type SlotId } from '../../src/game/equipment';
+import { Equipment, SLOT_IDS, move, startLocker, statsOf, type SlotId } from '../../src/game/equipment';
 import {
-  contextKey, dragTitle, fillBar, fitLoad, groundVerdict, fitText, itemAt, loadEnd, loadTiles, moveLoadAt, previewLook, previewSlot,
+  STORE_NAME, contextKey, dragTitle, fillBar, fitLoad, groundVerdict, fitText, itemAt, loadEnd, loadTiles, loadsOnly, moveLoadAt, previewLook, previewSlot,
   refindLoad, resolveSpot, slotPositions, statRows, storeTabs, storeTiles, tabVerdict,
   type EquipContext, type Px,
 } from '../../src/game/equipView';
@@ -193,6 +194,70 @@ describe('the hold and loads on the equipment screen', () => {
     const k = contextKey(c);
     hold.add(granite, 2700);
     expect(contextKey(c)).not.toBe(k);
+  });
+});
+
+describe('a storage unit’s column on the equipment screen', () => {
+  const granite: ItemKind = { kind: 'block', material: GRANITE };
+  /** At a unit: the backpack worn, a near mule holding 2 granite blocks, and the unit's store (empty unless filled). */
+  const atUnit = () => {
+    const c = ctx({ commodities: ['iron', 'copper'] });
+    const mule = new Cargo(10000), store = new BlockCargo(T.base.storage.kg);
+    mule.add(granite, 2700);
+    mule.add(granite, 2700);
+    c.stores.mule = mule;
+    c.stores.storage = store;
+    return { c, mule, store };
+  };
+  const fromMule = (stack: number) => ({ kind: 'store', store: 'mule', stack }) as const;
+
+  it('lists the column after the hold, before the backpack, named Storage unit with its tonnes', () => {
+    const { c, store } = atUnit();
+    c.stores.hold = new Cargo(40000);
+    expect(storeTabs(c)).toEqual(['hold', 'storage', 'backpack', 'mule']);
+    expect(STORE_NAME.storage).toBe('Storage unit');
+    expect(TAB_NAME.storage).toBe('Storage unit');
+    store.add(granite, 2700);
+    expect(fillBar('storage', c)).toEqual({ text: 'Storage unit 2.7 / 10 t', share: 0.27, over: false });
+    expect(tabVerdict(fromMule(0), 'storage', c)).toEqual({ ok: true, text: 'Storage unit: 2.7 of 10 t, 2 fit' });
+    const k = contextKey(c);
+    store.add(granite, 2700);
+    expect(contextKey(c)).not.toBe(k);
+  });
+
+  it('moves stacks in and out, to its 10 t', () => {
+    const { c, mule, store } = atUnit();
+    expect(moveLoadAt(fromMule(0), 'storage', 2, c)).toEqual({ ok: true });
+    expect(store.stacks[0]).toMatchObject({ count: 2, kg: 5400 });
+    expect(mule.empty()).toBe(true);
+    expect(moveLoadAt({ kind: 'store', store: 'storage', stack: 0 }, 'mule', 1, c)).toEqual({ ok: true });
+    expect(store.stacks[0]).toMatchObject({ count: 1, kg: 2700 });
+    expect(loadTiles('storage', c).map((t) => t.title)).toEqual(['Granite block · 2.7 t']);
+  });
+
+  it('refuses a block moved into a full column, changing nothing', () => {
+    const { c, mule, store } = atUnit();
+    for (let i = 0; i < 3; i++) store.add(granite, 2700);
+    // 8.1 t in: no room for another 2.7 t block.
+    expect(tabVerdict(fromMule(0), 'storage', c)).toEqual({ ok: false, text: 'Storage unit full (8.1 of 10 t)' });
+    expect(moveLoadAt(fromMule(0), 'storage', 1, c)).toEqual({ ok: false, why: 'Storage unit full (8.1 of 10 t)' });
+    expect(store.kg()).toBe(8100);
+    expect(mule.stacks[0].count).toBe(2);
+  });
+
+  it('takes no tool, pack or charge', () => {
+    const { c, store } = atUnit();
+    const right = { kind: 'slot', owner: 'me', slot: 'right' } as const, belt = { kind: 'slot', owner: 'me', slot: 'belt1' } as const;
+    expect(tabVerdict(right, 'storage', c)).toEqual({ ok: false, text: 'Only blocks and ore go in the storage unit' });
+    expect(tabVerdict(belt, 'storage', c)).toEqual({ ok: false, text: 'Only blocks and ore go in the storage unit' });
+    expect(loadsOnly('storage')).toBe('Only blocks and ore go in the storage unit');
+    expect(loadsOnly('hold')).toBe('Only blocks and ore go in the hold');
+    expect(loadsOnly('mule')).toBeNull();
+    // Even past the screen's words, the store itself refuses: the move changes nothing.
+    const r = move(resolveSpot(right, c)!, resolveSpot({ kind: 'store', store: 'storage', stack: -1 }, c)!, { me: c.me, aboard: false, suitLimitKg: c.suitLimitKg });
+    expect(r.ok).toBe(false);
+    expect(store.empty()).toBe(true);
+    expect(c.me.slots.right?.id).toBe('laser1');
   });
 });
 

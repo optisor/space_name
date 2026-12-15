@@ -84,8 +84,8 @@ export function backpackFullText(kg: number, limitKg: number): string {
 /** Blocks and ore: what the hold carries (hold design, 1). */
 export const isLoad = (k: ItemKind): boolean => k.kind !== 'item';
 
-/** The stores blocks and ore move between on the equipment screen (hold design, 1). */
-export type LoadPlace = 'locker' | 'hold' | 'backpack' | 'mule';
+/** The stores blocks and ore move between on the equipment screen (hold design, 1; logistics design, 3). */
+export type LoadPlace = 'locker' | 'hold' | 'storage' | 'backpack' | 'mule';
 
 /**
  * One end of a load move (hold design, 1): its cargo; the most one item may weigh to go in at all (`capKg`: for the
@@ -109,11 +109,13 @@ export type LoadFit = { ok: true; n: number; count: number; per: number } | { ok
 export function loadFit(from: Cargo, stack: number, to: LoadEnd): LoadFit {
   const s = from.stacks[stack];
   if (!s) return { ok: false, why: 'Nothing to move' };
-  if (s.item.kind === 'item') return { ok: false, why: to.place === 'hold' ? 'Only blocks and ore go in the hold' : 'Nothing to move' };
+  if (s.item.kind === 'item') {
+    return { ok: false, why: to.place === 'hold' ? 'Only blocks and ore go in the hold' : to.place === 'storage' ? 'Only blocks and ore go in the storage unit' : 'Nothing to move' };
+  }
   if (to.place === 'locker') return { ok: false, why: 'Blocks and ore go in the hold' };
   if (to.cargo === from) return { ok: false, why: 'Already there' };
   const per = s.kg / s.count;
-  if (per > to.capKg + EPS) return { ok: false, why: to.heavy ?? `Too heavy for the ${to.place}: one ${s.item.kind === 'block' ? 'block' : 'lump'} is ${formatMass(per)}` };
+  if (per > to.capKg + EPS) return { ok: false, why: to.heavy ?? `Too heavy for the ${to.place === 'storage' ? 'storage unit' : to.place}: one ${s.item.kind === 'block' ? 'block' : 'lump'} is ${formatMass(per)}` };
   const n = fitCount(per, to.freeKg, s.count);
   return n > 0 ? { ok: true, n, count: s.count, per } : { ok: false, why: to.full };
 }

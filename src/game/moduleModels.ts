@@ -5,8 +5,8 @@ import { CORNERS } from './base';
 import { part, type ModelMaterials } from './itemModels';
 
 const B = T.base;
-/** Colours: hull panels, trim, dark parts, solar cells, tanks, the lit marks and the hatch's door. */
-const C = { hull: 0xd9dcd6, trim: 0x5a6068, dark: 0x2a2e35, cell: 0x2f55a8, tank: 0xb8bec6, glow: 0x5dff8f, warn: 0xffb030 } as const;
+/** Colours: hull panels, trim, dark parts, solar cells, tanks, the lit marks, the hatch's door and the storage unit's body. */
+const C = { hull: 0xd9dcd6, trim: 0x5a6068, dark: 0x2a2e35, cell: 0x2f55a8, tank: 0xb8bec6, glow: 0x5dff8f, warn: 0xffb030, store: 0x8696aa } as const;
 
 /**
  * A machine's model (base design, 2): the origin is the middle of its floor, legs hang from y = 0. Shapes and colours
@@ -18,11 +18,17 @@ export interface ModuleModel {
   body: THREE.Group;
   /** Four legs in CORNERS order, a metre tall at scale 1, hanging down from the floor. */
   legs: THREE.Mesh[];
+  /** A storage unit's light (logistics design, 3): green while it has room, amber when not, one shown at a time. */
+  lights?: StoreLights;
 }
+
+/** The two panels of a storage unit's light, in the body (so they unfold with it); `setStoreLight` shows one. */
+export interface StoreLights { green: THREE.Mesh; amber: THREE.Mesh }
 
 /** The direction each build kind is pictured from on the build strip. */
 export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, number]>> = {
-  solar: [0.9, 0.7, -1.2], extractor: [1, 0.8, 1.2], generator: [1, 0.8, 1.2], hatch: [1.2, 0.6, 1.6], storage: [1, 0.8, 1.2],
+  // The storage unit from its −z side, where its light is.
+  solar: [0.9, 0.7, -1.2], extractor: [1, 0.8, 1.2], generator: [1, 0.8, 1.2], hatch: [1.2, 0.6, 1.6], storage: [1.1, 0.75, -1.2],
 };
 
 /** An airlock hatch's model: the frame, the door and a status screen on each face (front first). */
@@ -73,10 +79,31 @@ function extractor(g: THREE.Group, m: ModelMaterials): void {
   part(new THREE.BoxGeometry(0.25, 0.1, 0.04), m.get(C.glow, { glow: true }), g, 0, 1.1, d.half.z + 0.02);
 }
 
-/** The storage unit's placeholder body: a plain box (its real model is drawn with the unit's view). */
-function storage(g: THREE.Group, m: ModelMaterials): void {
-  const d = MODULES.storage;
-  part(new THREE.BoxGeometry(2 * d.half.x, d.height, 2 * d.half.z), m.get(C.hull, { rough: 0.6 }), g, 0, d.height / 2, 0);
+/**
+ * The storage unit (logistics design, 3): a grey-blue box, a rim round its top and a small hatch on it reaching its full
+ * height, and on its −z face, half-way up, its light: a green panel and an amber one in the same place, the green
+ * shown. Both are the lit marks' kind of material, so showing one or the other compiles nothing.
+ */
+function storage(g: THREE.Group, m: ModelMaterials): StoreLights {
+  const d = MODULES.storage, w = 2 * d.half.x, rim = 0.12, hatch = 0.18, box = d.height - rim - hatch;
+  part(new THREE.BoxGeometry(w, box, w), m.get(C.store, { metal: 0.3, rough: 0.55 }), g, 0, box / 2, 0);
+  const trim = m.get(C.trim, { metal: 0.4, rough: 0.5 });
+  part(new THREE.BoxGeometry(w + 0.08, rim, w + 0.08), trim, g, 0, box + rim / 2, 0);
+  part(new THREE.BoxGeometry(0.7, hatch, 0.7), trim, g, 0, box + rim + hatch / 2, 0);
+  part(new THREE.BoxGeometry(0.12, 0.05, 0.12), m.get(C.dark), g, 0.2, d.height + 0.025, 0);
+  // The light: a dark frame, and the two panels just proud of it.
+  const y = d.height / 2, z = -d.half.z;
+  part(new THREE.BoxGeometry(0.62, 0.42, 0.03), m.get(C.dark), g, 0, y, z - 0.015);
+  const green = part(new THREE.BoxGeometry(0.5, 0.3, 0.02), m.get(C.glow, { glow: true }), g, 0, y, z - 0.04);
+  const amber = part(new THREE.BoxGeometry(0.5, 0.3, 0.02), m.get(C.warn, { glow: true }), g, 0, y, z - 0.04);
+  amber.visible = false;
+  return { green, amber };
+}
+
+/** Shows a storage unit's green light (room for another light block) or its amber one: two visibility writes. */
+export function setStoreLight(l: StoreLights, full: boolean): void {
+  l.green.visible = !full;
+  l.amber.visible = full;
 }
 
 /** The oxygen generator: a box with two upright tanks and a lit mark. */
@@ -94,14 +121,15 @@ function generator(g: THREE.Group, m: ModelMaterials): void {
 export function buildModule(kind: ModuleKind, mats: ModelMaterials): ModuleModel {
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
+  let lights: StoreLights | undefined;
   if (kind === 'solar') solar(body, mats);
   else if (kind === 'extractor') extractor(body, mats);
-  else if (kind === 'storage') storage(body, mats);
+  else if (kind === 'storage') lights = storage(body, mats);
   else generator(body, mats);
   const d = MODULES[kind], leg = mats.get(C.trim, { metal: 0.4, rough: 0.5 });
   const legs = CORNERS.map(([sx, sz]) =>
     part(new THREE.CylinderGeometry(0.07, 0.09, 1, 6).translate(0, -0.5, 0), leg, root, sx * d.half.x * d.legs, 0, sz * d.half.z * d.legs));
-  const model: ModuleModel = { root, body, legs };
+  const model: ModuleModel = lights ? { root, body, legs, lights } : { root, body, legs };
   setLegs(model, [B.legMin, B.legMin, B.legMin, B.legMin]);
   return model;
 }

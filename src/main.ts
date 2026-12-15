@@ -82,7 +82,7 @@ const digStore: Promise<DigStore | null> = openIdbKv(undefined, T.voxel.idbOpenT
 const saves = new GameSaves(digStore);
 const session = new GameSession(app, saves);
 void iconImages(icons).then((images) => session.setIcons(images));
-const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource(), { blocks: blockIcons, ores: oreIcons });
+const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource(), { blocks: blockIcons, ores: oreIcons, storage: buildIcons.storage });
 const builderScreen = new BuilderScreen(hudRoot, blockIcons, session.builderSource());
 builderScreen.onClose = () => session.builderClosed();
 session.onBuilder = (open) => (open ? builderScreen.open() : builderScreen.close());

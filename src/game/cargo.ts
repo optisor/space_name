@@ -195,6 +195,20 @@ export class Cargo implements PlaceSource {
 
 /** A storage unit's store (storage units design): blocks and ore only; tools, packs and charges are refused. */
 export class BlockCargo extends Cargo {
+  /**
+   * Mass that counts toward its limit but is not in its stacks: what its arm carries in and what it has lent out (set
+   * by the `ArmInput` over it). So a move on the equipment screen leaves room for a block on its way in.
+   */
+  outsideKg: () => number = () => 0;
+
+  override free(): number {
+    return Math.max(0, this.limitKg - this.kg() - this.outsideKg());
+  }
+
+  override fits(kg: number): boolean {
+    return super.fits(kg + this.outsideKg());
+  }
+
   override canAdd(item: ItemKind, kg: number): boolean {
     return item.kind !== 'item' && super.canAdd(item, kg);
   }

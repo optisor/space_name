@@ -11,6 +11,8 @@ export const KEYS = {
   equipment: ['Tab'],
   debug: ['Backquote'],
   belt1: ['Digit1'], belt2: ['Digit2'], belt3: ['Digit3'], belt4: ['Digit4'],
+  /** The fifth kind on the build strip (storage units design): 1 to 4 are the belt keys, which choose the first four. */
+  build5: ['Digit5'],
   hands: ['KeyQ'],
   swap: ['KeyR'],
   pickup: ['KeyF'],

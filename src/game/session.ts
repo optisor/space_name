@@ -17,7 +17,7 @@ import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, NO_ROOM_AIR, beyond, builderFits, builderLooked, distToRect, groundBelow, pickPiece, sunHeight, takeBackRefusal, type Hatch, type HatchSide, type Network,
+  Base, NO_ROOM_AIR, beyond, builderFits, builderLooked, distToRect, groundBelow, pickPiece, rectOf, storeFull, sunHeight, takeBackRefusal, type Hatch, type HatchSide, type Network,
   type RoomAir, type RoomStatus, type Side,
 } from './base';
 import { feedIce } from './baseCost';
@@ -35,7 +35,7 @@ import { SCREEN_IDS } from './cockpitLayout';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
 import { Crew, aimedBody, type Body } from './crew';
 import { Equipment, HAND_SLOTS, SLOT_IDS, itemMass, move as moveItem, packIdsIn, startLocker, type MoveResult } from './equipment';
-import { loadAt, moveLoadAt, resolveSpot, storeCargo, type EquipContext, type SpotRef, type StoreId } from './equipView';
+import { loadAt, loadsOnly, moveLoadAt, resolveSpot, storeCargo, type EquipContext, type SpotRef, type StoreId } from './equipView';
 import type { EquipSource } from './equipmentScreen';
 import { Gait } from './figurePose';
 import { FpArms } from './fpArms';
@@ -45,10 +45,10 @@ import { GroundItemsView } from './groundItemsView';
 import { HelmetLamp } from './helmetLamp';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
-import { boards, equipStores, portGround, portHint, whatE } from './loadingPort';
+import { boards, equipStores, portGround, portHint, storageHint, whatE } from './loadingPort';
 import { buildLander, fitPort } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
-import type { ArmPose } from './machineArm';
+import type { ArmInput, ArmPose } from './machineArm';
 import { handTool, handsView, itemTitle, moveKit, slotView, stepOutRefusal, swapRefusal, toolTier, type HandsView } from './kitPlay';
 import { ModelMaterials } from './itemModels';
 import { itemKg, type ItemKind } from './mass';
@@ -119,6 +119,8 @@ export interface HudState {
   builder: boolean;
   /** E opens the Hold at the loading port from here (logistics design, 1). */
   port: boolean;
+  /** E opens a storage unit's column from here (logistics design, 3). */
+  storage: boolean;
   /** The nearest hatch's room within room.near, or null (base part 1b, 4). */
   room: { status: RoomStatus; dist: number } | null;
   /** Build mode, or null when it is closed. */
@@ -147,8 +149,8 @@ const CHEST = O.chest;
 /** A pack at or below this charge is empty (the gear's own tolerance). */
 const EMPTY = 1e-9;
 const BELT_KEYS: readonly Action[] = ['belt1', 'belt2', 'belt3', 'belt4'];
-/** Keys that choose 1 to 4 in build mode: the belt keys. */
-const BUILD_KEYS: readonly Action[] = BELT_KEYS;
+/** Keys that choose 1 to 5 in build mode: the belt keys, then 5. */
+const BUILD_KEYS: readonly Action[] = [...BELT_KEYS, 'build5'];
 const C = T.cockpit;
 /** The cabin's yaw: the lander's hatch faces +z, so the seat looks out of the front window toward −z (camera yaw 0). */
 const CABIN_YAW = 0;
@@ -278,6 +280,11 @@ export class GameSession {
   private builderOpen = false;
   /** The equipment screen was opened at the loading port and is still open: the hold is offered outside (logistics design, 1). */
   private portOpen = false;
+  /**
+   * The storage unit (its module id) whose column the equipment screen was opened on with E and still shows, or null
+   * (logistics design, 3).
+   */
+  private storageOpen: number | null = null;
   /** Tools, packs and charges lying on the ground (hold design, 2); `begin` makes them for the planet. */
   private groundItems = new GroundItems(() => NaN, 0);
   /** Their models in the scene. */
@@ -471,6 +478,7 @@ export class GameSession {
     this.crossing = null;
     this.builderOpen = false;
     this.portOpen = false;
+    this.storageOpen = null;
     this.roomsDirty = true;
     this.roomsBaseRev = -1;
     this.cells = null;
@@ -659,7 +667,10 @@ export class GameSession {
       body: this.reachBody()?.kit ?? null,
       aboard: this.aboard,
       gravity: p ? typeOf(p).gravity : 0,
-      stores: equipStores({ aboard: this.aboard, atPort: this.portOpen, lander: this.lander, bag, mule: this.muleOpen() ? this.mule.cargo : null }),
+      stores: equipStores({
+        aboard: this.aboard, atPort: this.portOpen, lander: this.lander, bag, mule: this.muleOpen() ? this.mule.cargo : null,
+        storage: this.storageOpen === null ? null : this.base.stores.get(this.storageOpen)?.put ?? null,
+      }),
       charge: this.chargeOf,
       commodities: p?.meta.geology.commodities ?? [],
       suitLimitKg: this.suitLimit(),
@@ -669,7 +680,8 @@ export class GameSession {
   /** A drop on the equipment screen: the move, then everything that follows the kit, and a save. */
   private equipMove(from: SpotRef, to: SpotRef): MoveResult {
     if (this.over || this.waiting) return { ok: false, why: 'Not now' };
-    if (to.kind === 'store' && to.store === 'hold') return { ok: false, why: 'Only blocks and ore go in the hold' };
+    const only = to.kind === 'store' ? loadsOnly(to.store) : null;
+    if (only) return { ok: false, why: only };
     const c = this.equipContext();
     const a = resolveSpot(from, c), b = resolveSpot(to, c);
     if (!a || !b) return { ok: false, why: 'Out of reach' };
@@ -899,13 +911,25 @@ export class GameSession {
     return u ? builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun))) : null;
   }
 
-  /** Browser checks: each machine arm's phase, target and claw, and what the machines hold from their arms. */
-  debugArms(): { arms: { key: number; kind: string; phase: string; target: number | null; claw: Vec3; foot: Vec3 }[]; builderInput: number; iceIn: number } {
+  /**
+   * Browser checks: each machine arm's phase, target, claw and hand-out destination (a storage arm's: 'tray', 'spot' or
+   * null), what the machines hold from their arms, and each storage unit's store: kg put in, kg counting what rides in
+   * and is lent out, and whether its light is amber.
+   */
+  debugArms(): {
+    arms: { key: number; kind: string; phase: string; target: number | null; claw: Vec3; foot: Vec3; handing: 'tray' | 'spot' | null }[];
+    builderInput: number; iceIn: number; stores: { id: number; kg: number; inKg: number; full: boolean }[];
+  } {
     const list = this.arms?.list ?? [];
     return {
-      arms: list.map((a) => ({ key: a.key, kind: a.kind, phase: a.phase, target: a.target?.id ?? null, claw: { ...a.claw }, foot: { ...a.site.foot } })),
+      arms: list.map((a) => ({
+        key: a.key, kind: a.kind, phase: a.phase, target: a.target?.id ?? null, claw: { ...a.claw }, foot: { ...a.site.foot }, handing: a.handing,
+      })),
       builderInput: this.base.builder?.input.count() ?? 0,
       iceIn: this.base.iceIn.count(),
+      stores: [...this.base.stores].map(([id, s]) => ({
+        id, kg: s.put.kg(), inKg: s.inKg(), full: storeFull(s),
+      })),
     };
   }
 
@@ -1322,11 +1346,13 @@ export class GameSession {
     this.setChest();
     const hs = this.base.hatchNear(this.chest), u = this.base.builder, dir = this.scene.camera.getWorldDirection(this.ray);
     const i = this.crew.nearBody(this.chest, O.bodyReach, this.mule);
+    const unit = this.storageLooked(dir);
     // An open screen closes first (the builder and the port stand within boarding distance); in a room the hatch comes
-    // first; then the port looked at, the lander, a hatch outside, the builder and a body (logistics design, 1).
+    // first; then the port or a storage unit looked at, the lander, a hatch outside, the builder and a body (logistics
+    // design, 1 and 3).
     switch (whatE({
-      builderOpen: this.builderOpen, portOpen: this.portOpen, hatch: !!hs, inRoom: !!this.air.room,
-      canBoard: this.lander.canBoard(this.eye), portLooked: this.lander.portLooked(this.eye, dir),
+      builderOpen: this.builderOpen, portOpen: this.portOpen || this.storageOpen !== null, hatch: !!hs, inRoom: !!this.air.room,
+      canBoard: this.lander.canBoard(this.eye), portLooked: this.lander.portLooked(this.eye, dir), storageLooked: unit !== null,
       builderLooked: !!u && builderLooked(u, this.eye, dir), nearBuilder: !!u && this.nearBuilder(u), nearBody: i >= 0,
     })) {
       case 'closeBuilder':
@@ -1342,6 +1368,10 @@ export class GameSession {
       case 'port':
         this.portOpen = true;
         this.onPanel('hold');
+        break;
+      case 'storage':
+        this.storageOpen = unit;
+        this.onPanel('storage');
         break;
       case 'board':
         this.firing = false;
@@ -1360,11 +1390,22 @@ export class GameSession {
     }
   }
 
-  /** The port's screen closes (E there, or walking off): the hold goes back to aboard only. */
+  /**
+   * The port's or a storage unit's screen closes (E there, or walking off): the hold goes back to aboard only, the
+   * unit's column goes.
+   */
   private closePort(): void {
-    if (!this.portOpen) return;
+    if (!this.portOpen && this.storageOpen === null) return;
     this.portOpen = false;
+    this.storageOpen = null;
     this.onPanelClose();
+  }
+
+  /** The storage unit looked at within its reach (logistics design, 3), by module id, or null. */
+  private storageLooked(dir: Vec3): number | null {
+    if (this.aboard) return null;
+    const hit = pickPiece(this.base, this.eye, dir, T.base.storage.useReach);
+    return hit?.kind === 'module' && hit.module.kind === 'storage' ? hit.module.id : null;
   }
 
   /**
@@ -1384,18 +1425,29 @@ export class GameSession {
   private readonly portProbe = (x: number, z: number): number =>
     this.scene.ready(x, z) ? groundBelow(this.worldSolid, x, z, this.lander.at.y + 20, 60) : NaN;
 
-  /** The equipment screen closed itself (Tab, Esc, or a click on the view): if it was open at the port, it is no longer. */
+  /**
+   * The equipment screen closed itself (Tab, Esc, or a click on the view): if it was open at the port or a storage unit,
+   * it is no longer.
+   */
   equipClosed(): void {
     this.portOpen = false;
+    this.storageOpen = null;
   }
 
   /**
    * The port (logistics design, 1): stood on its ground once that is loaded, then its screen closes once you are aboard
-   * or more than its close distance from it.
+   * or more than its close distance from it. A storage unit's (logistics design, 3) closes the same way past its own
+   * close distance, and when the unit is taken back.
    */
   private stepPort(): void {
     if (!this.base.port) this.placePort();
     if (this.portOpen && (this.aboard || !this.lander.nearPort(this.player))) this.closePort();
+    const id = this.storageOpen;
+    if (id === null) return;
+    const m = this.base.get(id);
+    if (this.aboard || !m || m.kind !== 'storage' || !this.base.stores.has(id) || distToRect(rectOf(m), this.player) > T.base.storage.closeReach) {
+      this.closePort();
+    }
   }
 
   /** E at a hatch (base part 1b, 4): it cycles for `cycle` s, holding you still, then you stand beyond its far face. */
@@ -1469,8 +1521,18 @@ export class GameSession {
   /** The machines' arms (machine arms design, 2): each takes what its machine needs from the drops within its reach. */
   private stepArms(dt: number): void {
     const drops = this.scene.dig?.drops;
-    if (drops && this.arms) this.arms.step(dt, this.base, drops, this.armWaits);
+    if (drops && this.arms) this.arms.step(dt, this.base, drops, this.armWaits, this.armGround);
   }
+
+  /**
+   * The ground under a point near the base, for a storage arm's hand-off spot (logistics design, 3): NaN while it is not
+   * loaded, −∞ with nothing under it. Looked for down from over the builder (or the lander when there is none). Made
+   * once: no allocation per call.
+   */
+  private readonly armGround = (x: number, z: number): number => {
+    const u = this.base.builder, top = (u ? u.y : this.lander.at.y) + 20;
+    return this.scene.ready(x, z) ? groundBelow(this.worldSolid, x, z, top, 60) : NaN;
+  };
 
   /** The builder (base part 1b, 3): unloaded the first time you are outside, then it works; its screen closes when you walk off. */
   private stepBuilder(dt: number): void {
@@ -1628,7 +1690,7 @@ export class GameSession {
   }
 
   /**
-   * A key while build mode is open: 1 to 4 choose, X takes back, B or Esc close; V, G and the
+   * A key while build mode is open: 1 to 5 choose, X takes back, B or Esc close; V, G and the
    * backquote act as usual (false: not handled here); the rest wait until build mode closes.
    */
   private buildKey(a: Action): boolean {
@@ -2120,11 +2182,17 @@ export class GameSession {
     v.drawScreens(baseScreen(this.base.screenState(this.sun)));
   }
 
+  /** A storage unit's light: amber once it has no room for a light block (logistics design, 3). */
+  private readonly drawStore = (s: ArmInput, id: number): void => {
+    this.baseView?.setStoreFull(id, storeFull(s));
+  };
+
   /**
-   * Poses each arm's model where its arm is; an extractor's shows once posed and its machine has unfolded (the builder's
-   * shows with the builder). Allocates nothing.
+   * Poses each arm's model where its arm is; an extractor's or a storage unit's shows once posed and its machine has
+   * unfolded (the builder's shows with the builder). Sets each storage unit's light. Allocates nothing.
    */
   private drawArms(): void {
+    this.base.stores.forEach(this.drawStore);
     const a = this.arms, v = this.baseView;
     if (!a) return;
     for (let i = 0; i < a.list.length; i++) {
@@ -2483,7 +2551,11 @@ export class GameSession {
       inRoom: !!this.air.room,
       hatch: !this.aboard && !!this.base.hatchNear(this.chest),
       builder: !this.aboard && !!this.base.builder && this.nearBuilder(this.base.builder),
-      port: portHint({ aboard: this.aboard, portOpen: this.portOpen, portLooked: this.lander.portLooked(this.eye, this.scene.camera.getWorldDirection(this.ray)) }),
+      port: portHint({ aboard: this.aboard, portOpen: this.portOpen || this.storageOpen !== null, portLooked: this.lander.portLooked(this.eye, this.scene.camera.getWorldDirection(this.ray)) }),
+      storage: storageHint({
+        aboard: this.aboard, portOpen: this.portOpen || this.storageOpen !== null,
+        storageLooked: this.storageLooked(this.scene.camera.getWorldDirection(this.ray)) !== null,
+      }),
       room: this.roomLine(),
       build: this.build?.open ? this.buildHud(this.build) : null,
     };

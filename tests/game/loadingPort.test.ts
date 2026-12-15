@@ -8,7 +8,7 @@ import { BuilderUnit } from '../../src/game/builderUnit';
 import { MuleGround } from '../../src/game/muleGround';
 import { Player, type MoveEnv, type MoveInput, type Solidity } from '../../src/game/player';
 import { builderSpot } from '../../src/game/builderUnit';
-import { Cargo } from '../../src/game/cargo';
+import { BlockCargo, Cargo } from '../../src/game/cargo';
 import { Equipment, fits } from '../../src/game/equipment';
 import { groundLabel } from '../../src/game/equipmentScreen';
 import { loadEnd, moveLoadAt, storeTabs, tabVerdict, type EquipContext } from '../../src/game/equipView';
@@ -91,11 +91,20 @@ describe('the loading port: looking at it', () => {
 describe('E at the port, the lander and the builder', () => {
   const S: EState = {
     builderOpen: false, portOpen: false, hatch: false, inRoom: false,
-    canBoard: false, portLooked: false, builderLooked: false, nearBuilder: false, nearBody: false,
+    canBoard: false, portLooked: false, storageLooked: false, builderLooked: false, nearBuilder: false, nearBody: false,
   };
 
   it('opens the hold at the port, even within boarding distance', () => {
     expect(whatE({ ...S, canBoard: true, portLooked: true })).toBe('port');
+  });
+
+  it('opens a storage unit looked at, at the port’s priority: before boarding, after a room’s hatch', () => {
+    expect(whatE({ ...S, storageLooked: true })).toBe('storage');
+    expect(whatE({ ...S, canBoard: true, storageLooked: true })).toBe('storage');
+    expect(whatE({ ...S, nearBuilder: true, storageLooked: true })).toBe('storage');
+    expect(whatE({ ...S, hatch: true, inRoom: true, storageLooked: true })).toBe('hatch');
+    // Its screen is the port's: open, E closes it.
+    expect(whatE({ ...S, portOpen: true, storageLooked: true })).toBe('closePort');
   });
 
   it('boards looking elsewhere, and works the builder looking at it', () => {
@@ -137,7 +146,7 @@ describe('the equipment screen at the port', () => {
     l.hold.add(copper, 12);
     const c: EquipContext = {
       me, body: null, aboard: false, gravity: 1.6, charge: () => 1, commodities: ['iron', 'copper'], suitLimitKg: 187.5,
-      stores: equipStores({ aboard: false, atPort: true, lander: l, bag: me.backpack(), mule }),
+      stores: equipStores({ aboard: false, atPort: true, lander: l, bag: me.backpack(), mule, storage: null }),
     };
     return { l, c, me };
   };
@@ -152,9 +161,17 @@ describe('the equipment screen at the port', () => {
 
   it('offers the hold only aboard or at the port', () => {
     const l = new Lander({ x: 0, y: 0, z: 0 }), bag = new Cargo(60);
-    expect(Object.keys(equipStores({ aboard: true, atPort: false, lander: l, bag, mule: null }))).toEqual(['locker', 'hold', 'backpack']);
-    expect(Object.keys(equipStores({ aboard: false, atPort: false, lander: l, bag, mule: null }))).toEqual(['backpack']);
-    expect(Object.keys(equipStores({ aboard: false, atPort: true, lander: l, bag: null, mule: null }))).toEqual(['hold']);
+    expect(Object.keys(equipStores({ aboard: true, atPort: false, lander: l, bag, mule: null, storage: null }))).toEqual(['locker', 'hold', 'backpack']);
+    expect(Object.keys(equipStores({ aboard: false, atPort: false, lander: l, bag, mule: null, storage: null }))).toEqual(['backpack']);
+    expect(Object.keys(equipStores({ aboard: false, atPort: true, lander: l, bag: null, mule: null, storage: null }))).toEqual(['hold']);
+  });
+
+  it('offers a storage unit’s store when given, beside the backpack and the mule, without the hold', () => {
+    const l = new Lander({ x: 0, y: 0, z: 0 }), bag = new Cargo(60), store = new BlockCargo(T.base.storage.kg), mule = new Cargo(10000);
+    const st = equipStores({ aboard: false, atPort: false, lander: l, bag, mule, storage: store });
+    expect(st.storage).toBe(store);
+    expect(Object.keys(st)).toEqual(['storage', 'backpack', 'mule']);
+    expect(Object.keys(equipStores({ aboard: false, atPort: false, lander: l, bag, mule, storage: null }))).toEqual(['backpack', 'mule']);
   });
 
   it('moves stacks hold ↔ mule and hold ↔ backpack as aboard', () => {
@@ -329,7 +346,7 @@ describe('the loading port is solid', () => {
     const { lander } = world();
     expect(lander.canBoard(lander.spawnPoint())).toBe(true);
     expect(whatE({
-      builderOpen: false, portOpen: false, hatch: false, inRoom: false, builderLooked: false, nearBuilder: false, nearBody: false,
+      builderOpen: false, portOpen: false, hatch: false, inRoom: false, storageLooked: false, builderLooked: false, nearBuilder: false, nearBody: false,
       canBoard: lander.canBoard({ x: 4.3, y: 1.65, z: 0 }), portLooked: lander.portLooked({ x: 4.3, y: 1.65, z: 0 }, { x: -1, y: -0.35, z: 0 }),
     })).toBe('port');
   });
