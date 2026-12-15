@@ -1,0 +1,272 @@
+import { TUNING as T } from '../data/tuning';
+import { NO_OWNER, type Drop, type Drops } from '../voxel/drops';
+import type { Vec3 } from '../voxel/solidity';
+import { Cargo } from './cargo';
+import { itemKg, type ItemKind } from './mass';
+
+const A = T.base.arm;
+/** Numeric method, not behaviour: m short of full stretch a drop's grip point must lie, so the joints never lock straight. */
+const SLACK = 0.05;
+
+/** What an arm uses of the drops. */
+export type ArmDrops = Pick<Drops, 'items' | 'claim' | 'owner' | 'release' | 'hold' | 'letGo' | 'take'>;
+export type ArmPhase = 'rest' | 'reach' | 'grip' | 'swing' | 'fold';
+export type ArmKind = 'builder' | 'extractor';
+/** Where an arm works: its post's foot, the point over the hopper where it lets go, and where its folded claw points. */
+export interface ArmSite { foot: Vec3; into: Vec3; restYaw: number }
+/** How much the machine wants a drop now: a rank (lower first, e.g. the builder's job index), or below 0 for not at all. */
+export type Want = (d: Drop, arm: MachineArm) => number;
+/** The joints: the turn about the post, the upper arm's lift, the elbow's and the wrist's bends (radians), the claw. */
+export interface ArmPose { yaw: number; upper: number; fore: number; wrist: number; grip: number }
+
+const smooth = (s: number): number => s * s * (3 - 2 * s);
+function wrapAngle(a: number): number {
+  const t = Math.PI * 2;
+  let r = a % t;
+  if (r <= -Math.PI) r += t;
+  else if (r > Math.PI) r -= t;
+  return r;
+}
+
+/** A drop as the item it becomes. */
+export const dropItem = (d: Drop): ItemKind => (d.kind === 'block' ? { kind: 'block', material: d.material } : { kind: 'ore', slot: d.slot });
+
+/**
+ * A machine's arm-fed input (machine arms design, 2): what its arms put in, and what rides in their claws on the way.
+ * What rides counts toward its room and is saved as put in, so a save mid-swing finishes the move on load.
+ */
+export class ArmInput {
+  private readonly riding: { key: number; item: ItemKind; kg: number }[] = [];
+
+  constructor(readonly put: Cargo = new Cargo(Infinity)) {}
+
+  /** Items put in and riding in. Allocates nothing. */
+  count(): number {
+    let n = this.riding.length;
+    const st = this.put.stacks;
+    for (let i = 0; i < st.length; i++) n += st[i].count;
+    return n;
+  }
+
+  /** An arm gripped an item for this input. */
+  ride(key: number, item: ItemKind, kg: number): void {
+    this.unride(key);
+    this.riding.push({ key, item, kg });
+  }
+
+  /** The arm let its item go into the hopper; false when it carried none. */
+  land(key: number): boolean {
+    const i = this.riding.findIndex((r) => r.key === key);
+    if (i < 0) return false;
+    const [r] = this.riding.splice(i, 1);
+    this.put.add(r.item, r.kg);
+    return true;
+  }
+
+  /** The arm's item will not arrive (its machine is gone, the drop fell). */
+  unride(key: number): void {
+    const i = this.riding.findIndex((r) => r.key === key);
+    if (i >= 0) this.riding.splice(i, 1);
+  }
+
+  toJSON(): ReturnType<Cargo['toJSON']> {
+    const c = Cargo.fromJSON(structuredClone(this.put.toJSON()));
+    for (const r of this.riding) c.add(r.item, r.kg);
+    return c.toJSON();
+  }
+
+  static fromJSON(j: unknown): ArmInput {
+    return new ArmInput(Cargo.fromJSON(j));
+  }
+}
+
+/**
+ * A machine's arm (machine arms design, 2): on a post beside its machine, it takes drops lying within reach that the
+ * machine wants, one at a time: reaching (reachSeconds), gripping (gripSeconds), then lifting, swinging round and
+ * lowering it into the hopper (swingSeconds), where it joins the input. With nothing to take it folds over its post.
+ * Its claw point moves round the post (a turn, a distance out, a height over the foot), eased, arcing up by `lift`
+ * while it reaches and swings.
+ */
+export class MachineArm {
+  phase: ArmPhase = 'rest';
+  /** Seconds into the phase. */
+  t = 0;
+  /** The drop it reaches for, grips or carries. */
+  target: Drop | null = null;
+  /** The wrist (the claw's grip point) now, and the arm's turn about its post (Three's yaw: 0 along +z). */
+  readonly claw = { x: 0, y: 0, z: 0 };
+  yaw = 0;
+  /** The claw: 0 open, 1 shut. */
+  grip = 0;
+  private sinceScan = Infinity;
+  // The move under way, round the post: where it began (0) and where it ends (1), its time and arc.
+  private a0 = 0;
+  private r0 = 0;
+  private h0 = 0;
+  private a1 = 0;
+  private r1 = 0;
+  private h1 = 0;
+  private dur = 1;
+  private lift = 0;
+  private r = 0;
+  private h = 0;
+
+  constructor(readonly key: number, readonly kind: ArmKind, readonly site: ArmSite) {
+    this.a0 = this.a1 = this.yaw = site.restYaw;
+    this.r0 = this.r1 = this.r = A.rest[0];
+    this.h0 = this.h1 = this.h = A.shoulder + A.rest[1];
+    this.place();
+  }
+
+  /**
+   * Runs dt seconds. Resting or folding, it looks for a drop every scanEvery. A drop taken from it (F) or moved by
+   * its ground while it reaches or grips sends it back empty, as does one its machine no longer wants when it would
+   * grip. A carried drop is moved with the claw. True when a drop landed in the input. Allocates nothing but the item
+   * a gripped drop becomes.
+   */
+  step(dt: number, drops: ArmDrops, want: Want, input: ArmInput): boolean {
+    let landed = false;
+    this.t += dt;
+    const d = this.target;
+    if (this.phase === 'reach' || this.phase === 'grip') {
+      if (!d || drops.owner(d.id) !== this.key) this.fold();
+      else if (this.t >= this.dur && this.phase === 'reach') {
+        this.t -= this.dur;
+        this.phase = 'grip';
+        this.moveRound(this.a1, this.r1, this.h1, A.gripSeconds, 0);
+      } else if (this.t >= this.dur) {
+        this.t -= this.dur;
+        if (want(d, this) < 0 || !drops.hold(d, this.key)) {
+          drops.release(d.id, this.key);
+          this.fold();
+        } else {
+          const item = dropItem(d);
+          input.ride(this.key, item, itemKg(item, d.tonnes));
+          this.phase = 'swing';
+          const i = this.site.into;
+          this.moveTo(i.x, i.y, i.z, A.swingSeconds, A.lift);
+        }
+      }
+    } else if (this.phase === 'swing') {
+      if (d && this.t >= this.dur) {
+        drops.take(d.id);
+        input.land(this.key);
+        landed = true;
+        this.target = null;
+        this.phase = 'rest';
+        this.sinceScan = 0;
+        // The next drop straight from the hopper, else fold.
+        if (!this.choose(drops, want)) this.fold();
+      }
+    } else {
+      if (this.phase === 'fold' && this.t >= this.dur) this.phase = 'rest';
+      this.sinceScan += dt;
+      if (this.sinceScan >= A.scanEvery) {
+        this.sinceScan = 0;
+        this.choose(drops, want);
+      }
+    }
+    this.place();
+    const c = this.target;
+    if (c && c.held) {
+      c.x = this.claw.x;
+      c.y = this.claw.y - A.over;
+      c.z = this.claw.z;
+    }
+    return landed;
+  }
+
+  /** Its machine is gone: a carried drop falls from the claw (and leaves the input), one reached for is let go. */
+  release(drops: ArmDrops, input: ArmInput | null): void {
+    const d = this.target;
+    if (d && d.held) {
+      drops.letGo(d, this.key);
+      input?.unride(this.key);
+    } else if (d) drops.release(d.id, this.key);
+    this.target = null;
+    this.phase = 'rest';
+  }
+
+  /**
+   * Claims the drop to take: lying, settled and unclaimed, within reach of the post along the ground and within the
+   * arm's stretch of the shoulder, wanted; the best rank, then the nearest. False when there is none.
+   */
+  private choose(drops: ArmDrops, want: Want): boolean {
+    const f = this.site.foot, sh = f.y + A.shoulder, r2 = A.reach * A.reach, far = (2 * A.link - SLACK) ** 2;
+    const items = drops.items;
+    let best: Drop | null = null, bestRank = Infinity, bestD = Infinity;
+    for (let i = 0; i < items.length; i++) {
+      const d = items[i];
+      if (d.flight >= 0 || d.held || !d.resting || d.unsettled) continue;
+      const dx = d.x - f.x, dz = d.z - f.z, h2 = dx * dx + dz * dz;
+      if (h2 > r2) continue;
+      const dy = d.y + A.over - sh;
+      if (h2 + dy * dy > far || drops.owner(d.id) !== NO_OWNER) continue;
+      const rank = want(d, this);
+      if (rank < 0 || rank > bestRank || (rank === bestRank && h2 >= bestD)) continue;
+      best = d;
+      bestRank = rank;
+      bestD = h2;
+    }
+    if (!best || !drops.claim(best, this.key)) return false;
+    this.target = best;
+    this.phase = 'reach';
+    this.t = 0;
+    this.moveTo(best.x, best.y + A.over, best.z, A.reachSeconds, A.lift);
+    return true;
+  }
+
+  /** Back over its post, empty. */
+  private fold(): void {
+    this.target = null;
+    this.phase = 'fold';
+    this.t = 0;
+    this.moveRound(this.site.restYaw, A.rest[0], A.shoulder + A.rest[1], A.foldSeconds, 0);
+  }
+
+  private moveTo(x: number, y: number, z: number, dur: number, lift: number): void {
+    const f = this.site.foot;
+    this.moveRound(Math.atan2(x - f.x, z - f.z), Math.hypot(x - f.x, z - f.z), y - f.y, dur, lift);
+  }
+
+  private moveRound(a: number, r: number, h: number, dur: number, lift: number): void {
+    this.a0 = this.yaw;
+    this.r0 = this.r;
+    this.h0 = this.h;
+    this.a1 = a;
+    this.r1 = r;
+    this.h1 = h;
+    this.dur = dur;
+    this.lift = lift;
+  }
+
+  /** The claw where the move has it now: eased, the turn the short way round, arcing up at its middle. */
+  private place(): void {
+    const s = smooth(Math.min(1, Math.max(0, this.t / this.dur)));
+    this.yaw = this.a0 + wrapAngle(this.a1 - this.a0) * s;
+    this.r = this.r0 + (this.r1 - this.r0) * s;
+    this.h = this.h0 + (this.h1 - this.h0) * s + this.lift * Math.sin(Math.PI * s);
+    const f = this.site.foot;
+    this.claw.x = f.x + Math.sin(this.yaw) * this.r;
+    this.claw.y = f.y + this.h;
+    this.claw.z = f.z + Math.cos(this.yaw) * this.r;
+    this.grip = this.phase === 'grip' ? s : this.phase === 'swing' ? 1 : 0;
+  }
+}
+
+/**
+ * The joints that put the wrist on the claw point (two equal links, elbow up, in the vertical plane at the arm's turn),
+ * the claw hanging straight down (upper + fore + wrist = −π/2). Lifts are up from level. Writes `out`; allocates nothing.
+ */
+export function solveArm(arm: MachineArm, out: ArmPose): ArmPose {
+  const f = arm.site.foot, L = A.link;
+  const h = Math.hypot(arm.claw.x - f.x, arm.claw.z - f.z), v = arm.claw.y - (f.y + A.shoulder);
+  const d = Math.min(Math.hypot(h, v), 2 * L - 1e-9);
+  const e = Math.atan2(v, h), k = Math.acos(d / (2 * L));
+  out.yaw = arm.yaw;
+  out.upper = e + k;
+  out.fore = -2 * k;
+  out.wrist = -Math.PI / 2 - (e - k);
+  out.grip = arm.grip;
+  return out;
+}

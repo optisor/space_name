@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
+import { ArmInput, MachineArm, solveArm, type ArmPose, type ArmSite, type Want } from '../../src/game/machineArm';
+import { itemKg } from '../../src/game/mass';
+import { ICE, REGOLITH, SAND } from '../../src/geology/materials';
+import { Drops, NO_OWNER, type Pickup } from '../../src/voxel/drops';
+
+const DT = 1 / 60;
+const A = T.base.arm;
+const CYCLE = A.reachSeconds + A.gripSeconds + A.swingSeconds;
+const far = { x: 500, y: 500, z: 500 };
+type Solidity = (x: number, y: number, z: number) => number;
+const flat: Solidity = (_x, y) => (y < 0 ? 1 : -1);
+/** The post's foot at the origin; the hopper 1.5 m off along −x, 1.8 m up. */
+const SITE: ArmSite = { foot: { x: 0, y: 0, z: 0 }, into: { x: -1.5, y: 1.8, z: 0 }, restYaw: -Math.PI / 2 };
+const block = (material: number): Pickup => ({ kind: 'block', material, slot: 0, tonnes: 0 });
+const regolith: Want = (d) => (d.kind === 'block' && d.material === REGOLITH ? 0 : -1);
+const none: Want = () => -1;
+
+/** Drops (material, x, z) set down on the ground and left to rest, lasting until taken. */
+function world(solidity: Solidity, ...at: [number, number, number][]): Drops {
+  const drops = new Drops(solidity, 1.6);
+  drops.setLife(Infinity);
+  drops.put(at.map(([m]) => block(m)), at.map(([, x, z]) => ({ x, y: 0.5, z })));
+  for (let i = 0; i < 120; i++) drops.step(DT, far);
+  return drops;
+}
+
+/** Steps the arms then the drops (as a frame does) for `seconds`; the times (from the start) drops landed. */
+function run(drops: Drops, arms: [MachineArm, Want, ArmInput][], seconds: number): number[] {
+  const landed: number[] = [];
+  let t = 0;
+  for (let s = 0; s < seconds - 1e-9; s += DT) {
+    t += DT;
+    for (const [arm, want, input] of arms) if (arm.step(DT, drops, want, input)) landed.push(t);
+    drops.step(DT, far);
+  }
+  return landed;
+}
+
+describe('a machine arm', () => {
+  it('takes the nearest wanted drop within 5 m into its input in about 2.5 s, and leaves unwanted and far ones', () => {
+    expect(CYCLE).toBeCloseTo(2.5, 9);
+    const drops = world(flat, [REGOLITH, 3, 0], [ICE, 2, 1], [REGOLITH, 5.5, 0]);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    const times = run(drops, [[arm, regolith, input]], 12);
+    expect(times).toHaveLength(1);
+    expect(times[0]).toBeGreaterThanOrEqual(CYCLE);
+    expect(times[0]).toBeLessThanOrEqual(CYCLE + 3 * DT);
+    expect(input.put.count(REGOLITH)).toBe(1);
+    expect(drops.items.map((d) => [d.material, d.x])).toEqual([[ICE, 2], [REGOLITH, 5.5]]);
+    expect(arm.phase).toBe('rest');
+    expect(arm.target).toBeNull();
+  });
+
+  it('takes the best-ranked wanted drop before a nearer one, then the next straight from the hopper', () => {
+    const drops = world(flat, [SAND, 1.5, 0], [REGOLITH, 4, 0]);
+    const rank: Want = (d) => (d.material === REGOLITH ? 0 : d.material === SAND ? 1 : -1);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    run(drops, [[arm, rank, input]], 0.1);
+    expect(arm.target?.material).toBe(REGOLITH);
+    const times = run(drops, [[arm, rank, input]], 6);
+    expect(times).toHaveLength(2);
+    expect(times[1] - times[0]).toBeLessThanOrEqual(CYCLE + 3 * DT);
+    expect([input.put.count(REGOLITH), input.put.count(SAND)]).toEqual([1, 1]);
+  });
+
+  it('never sends two arms for one drop, and sends each for its own when there are two', () => {
+    const one = world(flat, [REGOLITH, 1, 0]);
+    const a = new MachineArm(1, 'builder', SITE), b = new MachineArm(2, 'extractor', { ...SITE, foot: { x: 2, y: 0, z: 0 } });
+    const ia = new ArmInput(), ib = new ArmInput();
+    run(one, [[a, regolith, ia], [b, regolith, ib]], 0.1);
+    expect([a.phase, b.phase].sort()).toEqual(['reach', 'rest']);
+    run(one, [[a, regolith, ia], [b, regolith, ib]], 5);
+    expect(ia.count() + ib.count()).toBe(1);
+    expect(one.items).toHaveLength(0);
+    const two = world(flat, [REGOLITH, 1, 0], [REGOLITH, 1, 1]);
+    const c = new MachineArm(1, 'builder', SITE), e = new MachineArm(2, 'extractor', { ...SITE, foot: { x: 2, y: 0, z: 0 } });
+    const ic = new ArmInput(), ie = new ArmInput();
+    run(two, [[c, regolith, ic], [e, regolith, ie]], 0.1);
+    expect(c.target!.id).not.toBe(e.target!.id);
+    run(two, [[c, regolith, ic], [e, regolith, ie]], 5);
+    expect([ic.count(), ie.count()]).toEqual([1, 1]);
+  });
+
+  it('goes back empty when you pick its drop up first (F), and folds over its post', () => {
+    const drops = world(flat, [REGOLITH, 3, 0]);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    run(drops, [[arm, regolith, input]], 0.5);
+    expect(arm.phase).toBe('reach');
+    const id = arm.target!.id;
+    expect(drops.owner(id)).toBe(7);
+    expect(drops.take(id)).not.toBeNull();
+    expect(drops.owner(id)).toBe(NO_OWNER);
+    run(drops, [[arm, regolith, input]], DT);
+    expect([arm.phase, arm.target]).toEqual(['fold', null]);
+    run(drops, [[arm, regolith, input]], 3);
+    expect(arm.phase).toBe('rest');
+    expect(input.count()).toBe(0);
+    expect(arm.claw.x).toBeCloseTo(Math.sin(SITE.restYaw) * A.rest[0], 9);
+    expect(arm.claw.y).toBeCloseTo(A.shoulder + A.rest[1], 9);
+    expect(arm.claw.z).toBeCloseTo(Math.cos(SITE.restYaw) * A.rest[0], 9);
+  });
+
+  it('goes back empty when the ground under its drop changes', () => {
+    const w = { hole: false };
+    const holed: Solidity = (x, y, z) => ((w.hole && Math.abs(x - 3) < 1 && Math.abs(z) < 1 ? y < -3 : y < 0) ? 1 : -1);
+    const drops = world(holed, [REGOLITH, 3, 0]);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    run(drops, [[arm, regolith, input]], 0.5);
+    const d = arm.target!;
+    w.hole = true;
+    drops.groundChanged();
+    run(drops, [[arm, regolith, input]], 2 * DT);
+    expect(arm.phase).toBe('fold');
+    expect(drops.owner(d.id)).toBe(NO_OWNER);
+    expect(d.resting).toBe(false);
+  });
+
+  it('goes back empty when its machine no longer wants the drop as it would grip', () => {
+    let wanted = true;
+    const want: Want = (d) => (wanted && d.material === REGOLITH ? 0 : -1);
+    const drops = world(flat, [REGOLITH, 3, 0]);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    run(drops, [[arm, want, input]], 0.5);
+    const d = arm.target!;
+    wanted = false;
+    run(drops, [[arm, want, input]], 0.9);
+    expect(arm.phase).toBe('fold');
+    expect([drops.owner(d.id), d.held ?? false, d.resting, input.count()]).toEqual([NO_OWNER, false, true, 0]);
+  });
+
+  it('carries the drop in its claw, saved as input while it rides, and lets it fall if its machine goes', () => {
+    const drops = world(flat, [REGOLITH, 3, 0]);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    run(drops, [[arm, regolith, input]], A.reachSeconds + A.gripSeconds + 0.6);
+    expect(arm.phase).toBe('swing');
+    expect(arm.grip).toBe(1);
+    const d = arm.target!;
+    expect(d.held).toBe(true);
+    expect([d.x, d.y + A.over, d.z].map((v, i) => v - [arm.claw.x, arm.claw.y, arm.claw.z][i]).every((v) => Math.abs(v) < 1e-9)).toBe(true);
+    expect(drops.saved()).toEqual([]);
+    expect([input.put.count(REGOLITH), input.count()]).toEqual([0, 1]);
+    expect(ArmInput.fromJSON(JSON.parse(JSON.stringify(input.toJSON()))).put.count(REGOLITH)).toBe(1);
+    expect(drops.aimed({ x: d.x - 2, y: d.y, z: d.z }, { x: 1, y: 0, z: 0 }, 5)).toBeNull();
+    arm.release(drops, input);
+    expect([d.held, drops.owner(d.id), input.count(), arm.phase]).toEqual([false, NO_OWNER, 0, 'rest']);
+    run(drops, [[arm, none, input]], 3);
+    expect(d.resting).toBe(true);
+    expect(d.y).toBeLessThan(0.2);
+  });
+
+  it('works out joints that put the wrist on the claw with the claw hanging down, folded over its post at rest', () => {
+    const drops = world(flat, [REGOLITH, 4, 2]);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput(), L = A.link;
+    const p: ArmPose = { yaw: 0, upper: 0, fore: 0, wrist: 0, grip: 0 };
+    const check = () => {
+      expect(solveArm(arm, p)).toBe(p);
+      const out = L * Math.cos(p.upper) + L * Math.cos(p.upper + p.fore);
+      expect(SITE.foot.x + Math.sin(p.yaw) * out).toBeCloseTo(arm.claw.x, 9);
+      expect(SITE.foot.z + Math.cos(p.yaw) * out).toBeCloseTo(arm.claw.z, 9);
+      expect(SITE.foot.y + A.shoulder + L * Math.sin(p.upper) + L * Math.sin(p.upper + p.fore)).toBeCloseTo(arm.claw.y, 9);
+      expect(p.upper + p.fore + p.wrist).toBeCloseTo(-Math.PI / 2, 9);
+      expect(p.grip).toBe(arm.grip);
+    };
+    check();
+    expect(p.upper).toBeGreaterThan(Math.PI / 2); // folded: the elbow back past upright, over the post
+    for (let i = 0; i < 6; i++) {
+      run(drops, [[arm, regolith, input]], 0.45);
+      check();
+    }
+  });
+});
+
+describe('an arm-fed input', () => {
+  it('keeps what rides in a claw apart until it lands, and saves it as put in', () => {
+    const inp = new ArmInput(), item = { kind: 'block', material: REGOLITH } as const, kg = itemKg(item);
+    inp.ride(3, item, kg);
+    expect([inp.count(), inp.put.count(REGOLITH)]).toEqual([1, 0]);
+    expect(ArmInput.fromJSON(JSON.parse(JSON.stringify(inp.toJSON()))).put.count(REGOLITH)).toBe(1);
+    expect(inp.land(3)).toBe(true);
+    expect(inp.land(3)).toBe(false);
+    expect([inp.count(), inp.put.count(REGOLITH)]).toEqual([1, 1]);
+    inp.ride(4, item, kg);
+    inp.unride(4);
+    expect(inp.count()).toBe(1);
+    expect(() => ArmInput.fromJSON({ v: 9 })).toThrow();
+  });
+});
