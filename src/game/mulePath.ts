@@ -73,8 +73,11 @@ const SIDE = 1 << Math.ceil(Math.log2(N + 2 * (FOOT_TO + 1)));
 const slot = (i: number, k: number): number => (i & (SIDE - 1)) + (k & (SIDE - 1)) * SIDE;
 /** Numeric method, not behaviour: height reads between looks at the clock while a cell's heights are read ahead. */
 const READS = 8;
-/** A cell's expansion reads the heights this many cells round it (its neighbours' neighbours). */
-const AROUND = 2;
+/**
+ * A cell's expansion reads the heights this many cells round it: its neighbours' neighbours, and theirs for whether a
+ * neighbour lies beside an edge (mulePathEdge).
+ */
+const AROUND = 3;
 
 /** The centre of cell i along an axis, m. */
 const centre = (i: number): number => (i + 0.5) * CELL;
@@ -365,6 +368,15 @@ export class PathPlanner {
     return Math.hypot(gx, gz) <= MAX_SLOPE + EPS;
   }
 
+  /**
+   * Whether a cell lies beside one the footprint cannot stand on (a wall, a hole, a step, too steep): entering it costs
+   * mulePathEdge more, so a route keeps off walls and rims where there is room, and still takes a narrow way.
+   */
+  private besideEdge(i: number, k: number): boolean {
+    for (let d = 0; d < 8; d++) if (!this.drivable(i + DI[d], k + DK[d])) return true;
+    return false;
+  }
+
   /** Relaxes every move out of cell c at (i, k): walking, and (from a drivable cell) climbs along the axes. */
   private expand(c: number, i: number, k: number, ok: boolean): void {
     const h = this.height(i, k), gc = this.g[c];
@@ -374,7 +386,8 @@ export class PathPlanner {
       // Diagonally only past two drivable sides, so no corner is cut.
       if (d >= 4 && !(this.drivable(ni, k) && this.drivable(i, nk))) continue;
       const len = d >= 4 ? Math.SQRT2 * CELL : CELL;
-      this.relax(c, ni, nk, gc + len + G.mulePathUphill * Math.max(0, this.height(ni, nk) - h), WALK);
+      const edge = this.besideEdge(ni, nk) ? G.mulePathEdge : 0;
+      this.relax(c, ni, nk, gc + len + G.mulePathUphill * Math.max(0, this.height(ni, nk) - h) + edge, WALK);
     }
     if (!ok) return;
     for (let d = 0; d < 4; d++) {

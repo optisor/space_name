@@ -57,6 +57,19 @@ describe('mule route planner', () => {
     for (const p of along(r)) expect(pocketWall(p.x, p.z)).toBe(false);
   });
 
+  it('keeps a cell further off a wall where there is room, and still takes a gap one cell wider than it must', () => {
+    // A wall along z = 1.5..2.5 the route runs beside: with room, its cells keep 1 m off the wall's face, not 0.75 m.
+    const wall = (x: number, z: number) => x >= 2 && x < 12 && z >= 1.5 && z < 2.5;
+    const { r } = plan(ground((x, z) => (wall(x, z) ? 3 : 0)), O, 3 + O + 0.5, { x: 14 + O, y: 0, z: 3 + O + 0.5 });
+    expect(r.reached).toBe(true);
+    for (const p of along(r)) if (p.x > 3 && p.x < 11) expect(p.z).toBeGreaterThan(2.5 + 1 - 1e-9);
+    // A gap 2.5 m wide (the only way): every cell in it is beside a wall, and it is still taken.
+    const gap = (x: number, z: number) => x >= 4 && x < 5 && Math.abs(z) >= 1.25;
+    const g = plan(ground((x, z) => (gap(x, z) ? 3 : 0)), O, O, { x: 12 + O, y: 0, z: O }).r;
+    expect(g.reached).toBe(true);
+    for (const p of along(g)) expect(gap(p.x, p.z)).toBe(false);
+  });
+
   it('takes the gentler way up a hill rather than a straight line steeper than it climbs', () => {
     // A rise of 6 m: straight ahead at 45°, or up a 27° ramp to the side (8 ≤ z < 14).
     const h: H = (x, z) => (z >= 8 && z < 14 ? Math.max(0, Math.min(6, (x - 4) / 2)) : Math.max(0, Math.min(6, x - 10)));

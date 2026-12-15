@@ -3,6 +3,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { Mule } from '../../src/game/mule';
 import { ARM_FOLD } from '../../src/game/muleClimb';
 import { PathPlanner, type PathGround } from '../../src/game/mulePath';
+import { accel, stopReach, turnRate } from '../../src/game/muleDrive';
 
 const G = T.gear;
 type Solid = (x: number, y: number, z: number) => number;
@@ -91,8 +92,11 @@ describe('mule', () => {
       m.heading = -Math.PI / 2;
       run(m, counted, 0.5, { x: 0, y: 0, z: 0 }, undefined, groundOf(s));
       calls = 0;
-      run(m, counted, 8, { x: 40, y: 0, z: 0 }, () => {
-        most = Math.max(most, calls);
+      // The bound holds for driving under way: pulling away from rest, its look ahead reads the ground its stopping
+      // reach ahead while its moves still read ground no look has (columns are read once and remembered), so it applies
+      // once it has driven that reach from rest.
+      run(m, counted, 8, { x: 40, y: 0, z: 0 }, (n) => {
+        if (n.x >= stopReach(0, DT)) most = Math.max(most, calls);
         total += calls;
         calls = 0;
       }, groundOf(s));
@@ -109,7 +113,7 @@ describe('mule', () => {
     const s: Solid = (x, y, z) => ((now += 0.02), floor(x, y, z));
     const m = new Mule(0, 0, 0);
     let most = 0;
-    run(m, s, 3, far, () => {
+    run(m, s, 6, far, () => {
       most = Math.max(most, now);
       now = 0;
     }, groundOf(floor));
@@ -126,7 +130,7 @@ describe('mule', () => {
     const m = new Mule(0, 0, 0);
     m.heading = -Math.PI / 2;
     run(m, s, 1, { x: 0, y: 0, z: 0 }, () => (now = 0), groundOf(floor));
-    run(m, s, 8, { x: 40, y: 0, z: 0 }, () => (now = 0), groundOf(floor));
+    run(m, s, 8.5, { x: 40, y: 0, z: 0 }, () => (now = 0), groundOf(floor));
     expect(m.x).toBeGreaterThanOrEqual(0.85 * G.muleSpeed * 8);
   });
 
@@ -207,9 +211,12 @@ describe('mule', () => {
 
   it('moves at its speed and does not move when the target is within the follow distance', () => {
     const m = new Mule(0, 0, 0);
+    // A run-up (2 s turning to face you, 1 s pulling away), then a second at its speed.
+    run(m, floor, 3.5, far);
+    const x = m.x;
     run(m, floor, 1, far);
-    expect(m.x).toBeGreaterThan(G.muleSpeed * 0.95);
-    expect(m.x).toBeLessThan(G.muleSpeed * 1.05);
+    expect(m.x - x).toBeGreaterThan(G.muleSpeed * 0.95);
+    expect(m.x - x).toBeLessThan(G.muleSpeed * 1.05);
     const n = new Mule(0, 0, 0);
     run(n, floor, 2, { x: 3, y: 0, z: 0 });
     expect(n.x).toBe(0);
@@ -223,7 +230,7 @@ describe('mule', () => {
     expect(m.z).toBe(0);
     expect(m.stuck).toBe(false);
     expect(m.toggle()).toBe('follow');
-    run(m, floor, 1, far);
+    run(m, floor, 4, far);
     expect(m.x).toBeGreaterThan(1);
   });
 
@@ -589,7 +596,7 @@ describe('mule', () => {
 
   it('climbs a 30° slope but not a 40° one', () => {
     const a = new Mule(0, 0, 0);
-    run(a, slope(30), 10, far);
+    run(a, slope(30), 15, far);
     expect(a.x).toBeGreaterThan(8);
     expect(a.y).toBeGreaterThan(3);
     const b = new Mule(0, 0, 0);
@@ -635,7 +642,7 @@ describe('mule', () => {
     // into a wall it cannot pass, plan after plan.
     const pit: Solid = (x, y, z) => (y < 0 || (y < 2 && (Math.abs(x) >= 3 || Math.abs(z) >= 3)) ? 1 : -1);
     const m = new Mule(0, 0, 0);
-    run(m, pit, 9, far, undefined, flatGround);
+    run(m, pit, 12.5, far, undefined, flatGround);
     expect(m.stuck).toBe(false);
     run(m, pit, 3, far, undefined, flatGround);
     expect(m.stuck).toBe(true);
@@ -750,7 +757,7 @@ describe('mule', () => {
     expect(kept.lowest).toBeGreaterThan(-0.01);
     expect([kept.x, kept.y, kept.z]).toEqual([free.x, free.y, free.z]);
     // Following a target beyond the hole: it escapes, then steers round the hole, all within budget.
-    const led = undermine({ follow: far, seconds: 20, calls: budget });
+    const led = undermine({ follow: far, seconds: 45, calls: budget });
     expect(led.most).toBeLessThanOrEqual(budget);
     expect(led.lowest).toBeGreaterThan(-0.01);
     expect(led.x).toBeGreaterThan(10);
@@ -956,18 +963,22 @@ describe('mule', () => {
     const full = new Mule(0, 0, 0);
     expect(full.cargo.limitKg).toBe(G.muleKg);
     expect(full.cargo.add({ kind: 'ore', slot: 0 }, G.muleKg)).toBe(true);
+    // A run-up (turning, 3.6 s loaded; pulling away, 2 s loaded), then 2 s timed.
+    run(empty, floor, 6, far);
+    run(full, floor, 6, far);
+    const e = empty.x, f = full.x;
     run(empty, floor, 2, far);
     run(full, floor, 2, far);
-    expect(full.x).toBeCloseTo(G.muleSpeedLoaded * 2, 1);
-    expect(empty.x).toBeCloseTo(G.muleSpeed * 2, 1);
+    expect(full.x - f).toBeCloseTo(G.muleSpeedLoaded * 2, 1);
+    expect(empty.x - e).toBeCloseTo(G.muleSpeed * 2, 1);
   });
 
   it('is slower climbing a 25° slope than on the flat', () => {
     const level = new Mule(5, 0, 0);
-    run(level, floor, 2, far);
+    run(level, floor, 5, far);
     const up = new Mule(5, 5, 0);
     run(up, slope(25), 1, { x: 5, y: 0, z: 0 });
-    run(up, slope(25), 2, far);
+    run(up, slope(25), 5, far);
     expect(up.x - 5).toBeGreaterThan(0.3);
     expect(up.x - 5).toBeLessThan((level.x - 5) * 0.7);
   });
@@ -1099,5 +1110,118 @@ describe('mule', () => {
     run(m, floor, 1, far);
     expect(r.planner).toBe(made);
     expect(r.route.x.length).toBeGreaterThan(0);
+  });
+
+  /** Checks each step that its speed changed by no more than its acceleration over the time since it last changed. */
+  const smooth = (a: number) => {
+    let v = 0, since = 0;
+    return (n: Mule) => {
+      since += DT;
+      const dv = Math.abs(n.tracks.speed - v);
+      expect(dv).toBeLessThanOrEqual(a * since + 1e-9);
+      if (dv > 0) {
+        v = n.tracks.speed;
+        since = 0;
+      }
+    };
+  };
+
+  it('never turns faster than its turn rate, on the spot or driving, round a wall, empty and loaded', () => {
+    const wall: Solid = (x, y, z) => (y < 0 || (x >= 4 && x < 5 && y < 3 && z < 1) ? 1 : -1);
+    for (const kg of [0, G.muleKg]) {
+      const m = new Mule(0, 0, 0);
+      if (kg) m.cargo.add({ kind: 'ore', slot: 0 }, kg);
+      const rate = turnRate(kg / G.muleKg);
+      let h = m.heading, since = 0, turned = 0;
+      run(m, wall, kg ? 60 : 40, far, (n) => {
+        since += DT;
+        const d = Math.abs(turn(n.heading - h));
+        // Over the time since it last turned: a step cut short by the budget turns nothing, and the next makes it up.
+        expect(d).toBeLessThanOrEqual(rate * since + 1e-9);
+        if (d > 0) {
+          turned += d;
+          h = n.heading;
+          since = 0;
+        }
+      });
+      expect(turned).toBeGreaterThan(Math.PI / 2);
+      expect(m.x).toBeGreaterThan(10);
+    }
+  });
+
+  it('pulls away to full speed in about a second, eases its speed, and stops at the follow distance without coming closer', () => {
+    const m = new Mule(0, 0, 0);
+    m.heading = -Math.PI / 2;
+    const check = smooth(accel(0));
+    let t = 0, full = Infinity, closest = Infinity;
+    run(m, floor, 15, far, (n) => {
+      t += DT;
+      check(n);
+      if (full === Infinity && n.tracks.speed >= G.muleSpeed - 1e-9) full = t;
+      closest = Math.min(closest, flat(n, far));
+    });
+    expect(full).toBeGreaterThan(1 - 2 * DT);
+    expect(full).toBeLessThan(1 + 2 * DT);
+    expect(closest).toBeGreaterThanOrEqual(G.muleFollow - 1e-9);
+    expect(flat(m, far)).toBeLessThan(G.muleFollow + 2e-3);
+    expect(Math.abs(m.tracks.speed)).toBe(0);
+  });
+
+  it("comes to rest on a climb's start without passing it, then lines up", () => {
+    // Along z = 0.25 (a row of cell centres) toward a 1 m step at x = 2: the climb starts 1.75 m short of it.
+    const step = ledge(1);
+    const m = new Mule(-6, 0, 0.25);
+    m.heading = -Math.PI / 2;
+    const check = smooth(accel(0));
+    let most = -Infinity;
+    for (let t = 0; (m as unknown as Stage).climbStage === 0 && t < 10; t += DT) {
+      m.step(DT, far, step, groundOf(step));
+      check(m);
+      most = Math.max(most, m.x);
+    }
+    expect((m as unknown as Stage).climbStage).not.toBe(0);
+    expect(Math.abs(m.tracks.speed)).toBe(0);
+    expect(most).toBeLessThanOrEqual(0.25 + 1e-9);
+    expect(m.x).toBeCloseTo(0.25, 9);
+  });
+
+  it('gets out nose-in at a wall with a three-point turn: backs up, turns and leaves, without dancing', () => {
+    // A 3 m wall across x 2..3 for |z| < 1.5, its nose 6 cm off it: there is no room to turn toward you where it stands.
+    const wall: Solid = (x, y, z) => (y < 0 || (x >= 2 && x < 3 && y < 3 && Math.abs(z) < 1.5) ? 1 : -1);
+    for (const side of [1, -1]) {
+      const m = new Mule(0.8, 0, 0);
+      m.heading = -Math.PI / 2;
+      const you = { x: 6, y: 0, z: 6 * side };
+      let back = 0, flips = 0, sign = 0;
+      run(m, wall, 15, you, (n) => {
+        for (const c of footprint(n, 0.36)) expect(c.x >= 2 && c.x < 3 && Math.abs(c.z) < 1.5).toBe(false);
+        const v = n.tracks.speed, s = Math.sign(v);
+        back = Math.max(back, -v);
+        if (s !== 0 && sign !== 0 && s !== sign) flips++;
+        if (s !== 0) sign = s;
+      });
+      // It backed up, at muleReverseSpeed at most, and changed between forward and back at most three times.
+      expect(back).toBeGreaterThan(0);
+      expect(back).toBeLessThanOrEqual(G.muleSpeed * G.muleReverseSpeed + 1e-9);
+      expect(flips).toBeLessThanOrEqual(3);
+      expect(flat(m, you)).toBeLessThan(G.muleFollow + 0.1);
+      expect(m.stuck).toBe(false);
+    }
+  });
+
+  it("slows in time to wait at a drop's rim, its speed never jumping and never over the edge", () => {
+    // A pit 3 m deep from x = 8 on, you 12 m in: there is no way down, so its route ends at the rim.
+    const s: Solid = (x, y) => (y < (x >= 8 ? -3 : 0) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    m.heading = -Math.PI / 2;
+    const check = smooth(accel(0));
+    run(m, s, 15, { x: 20, y: -3, z: 0 }, (n) => {
+      check(n);
+      expect(n.y).toBeGreaterThan(-0.01);
+      expect(n.x).toBeLessThan(8);
+    });
+    expect(m.waiting).toBe(true);
+    expect(Math.abs(m.tracks.speed)).toBe(0);
+    expect(m.x).toBeGreaterThan(5);
   });
 });

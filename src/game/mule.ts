@@ -2,6 +2,7 @@ import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { Cargo } from './cargo';
 import { ARM_FOLD, restPose, climbPose, type ClimbPose } from './muleClimb';
+import { ARRIVE, PIVOT, Tracks, accel, cornerSpeed, stopReach, topSpeed, turn, turnRate } from './muleDrive';
 import { PathPlanner, Route, UP, WALK, touchesClimb, type PathGround } from './mulePath';
 import type { Solidity } from './player';
 
@@ -43,7 +44,12 @@ const EPS = 0.01;
 const SCAN_PRECISION = 0.004;
 const HALVINGS = Math.ceil(Math.log2(G.muleCell / SCAN_PRECISION));
 const LIFT = 0.05;
-const TABLE = 1024;
+const TABLE = 2048;
+// Numeric method, not behaviour: the looks kept along a straight line (a power of two), the least spacing between two
+// kept (m), and how near the line's heading and the line a move must be to count as on it (rad, m).
+const SWEEP = 64;
+const SWEEP_GAP = 0.02;
+const ON_LINE = 1e-6;
 /** What drive() did. */
 const IDLE = 0;
 const MOVED = 1;
@@ -60,8 +66,6 @@ const CLIMB = 3;
 const BLOCK = 1;
 /** Every candidate drive() may try: the direct heading, the kept steering heading, then each turn either side. */
 const CANDIDATES = 2 + 2 * TURNS.length;
-/** An angle wrapped into −π to π. */
-const turn = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
 /** The distance from (x, z) to the segment from (ax, az) to (bx, bz). */
 function segDist(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
@@ -127,7 +131,9 @@ const level = (h: number, c: number): number => (h === -Infinity ? c : h);
 
 /**
  * The tracked carrier (gear design, 5): a 2 m × 1.4 m footprint that rests on the ground and follows a target point,
- * steering round what it cannot climb. x, y, z is the footprint's centre on the ground; forward is
+ * steering round what it cannot climb. It moves as a tracked vehicle (mule tracks design): the steering chooses a way,
+ * and its tracks turn toward it at their rate and move it along the heading they face, easing its speed and slowing in
+ * time for where it must stop. x, y, z is the footprint's centre on the ground; forward is
  * (−sin heading, −cos heading), as the player's yaw. Solid is > 0; unknown (NaN) counts as solid.
  *
  * Following, it plans a route to the target (mule path design, 2) and drives it waypoint by waypoint with this
@@ -148,6 +154,8 @@ export class Mule {
    * the target below. Not stuck.
    */
   waiting = false;
+  /** Its tracks (mule tracks design, 2): its speed, how it turns, and how far each track has run, for drawing. */
+  readonly tracks = new Tracks();
   private vy = 0;
   private onGround = false;
   /** Inside rock with no free footprint within muleUnstickMax above. */
@@ -308,6 +316,38 @@ export class Mule {
    * left out of the driving's: a planning step may take up to muleMsBudget + mulePathMs in all.
    */
   private planTook = 0;
+  /** drive() was called this step (it moved, or slowed meanwhile): else following slows it to a stop (coast). */
+  private drove = false;
+  /** This step's own time, s (without time carried over from cut steps). */
+  private frame = 0;
+  /** The way it is turning on the spot toward (while tracks.spinning). */
+  private spinWay = NaN;
+  /** m of travel left keeping the side way the steering picked at a refusal (muleSteerHold) before the direct way. */
+  private steerHold = 0;
+  /** The first way of this sweep whose turn was refused where it stands; NaN when none. */
+  private turnBlocked = NaN;
+  /** m left to back straight up to make room for the turn toward backWay (a three-point turn), 0 when not backing. */
+  private backLeft = 0;
+  private backWay = NaN;
+  /** This step backed up (backUp). */
+  private backed = false;
+  /**
+   * The looks that passed while it drove straight along one line (heading sweepH from (sweepX, sweepZ), in this ground
+   * generation): each at sweepS m along it, with what it found (rest height, ground under the centre, slope along and
+   * across), oldest first in a ring of SWEEP from sweepFrom, sweepN of them. A move along that line between two of them
+   * lies in ground the looks have swept, so it is not checked again (mule tracks design, 2).
+   */
+  private readonly sweepS = new Float64Array(SWEEP);
+  private readonly sweepR = new Float64Array(SWEEP);
+  private readonly sweepC = new Float64Array(SWEEP);
+  private readonly sweepA = new Float64Array(SWEEP);
+  private readonly sweepRR = new Float64Array(SWEEP);
+  private sweepFrom = 0;
+  private sweepN = 0;
+  private sweepH = NaN;
+  private sweepX = 0;
+  private sweepZ = 0;
+  private sweepGen = 0;
 
   constructor(public x: number, public y: number, public z: number) {}
 
@@ -331,6 +371,22 @@ export class Mule {
       const v = this.cv[i], known = this.ctop[i], low = this.ccell[i];
       if (v === Infinity) {
         if (top === known) return Infinity;
+        if (top > known) {
+          // Rock in cell `known`, a window reaching higher: look at the cells above it (the top cell first) and find the
+          // surface in the first rock going down, which is no lower than cell `known`.
+          unknown = false;
+          if (solid(s, px, top * cell, pz)) {
+            if (!unknown) this.ctop[i] = this.ccell[i] = top;
+            return Infinity;
+          }
+          const w = scanDown(s, px, pz, top - 1, known);
+          if (!unknown) {
+            this.ctop[i] = top;
+            this.ccell[i] = found;
+            this.cv[i] = w;
+          }
+          return found >= bottom ? w : -Infinity;
+        }
       } else if (v !== -Infinity && top <= low) {
         // At or under the rock found before: its top cell is that rock, as surface() would find; below it, unknown.
         if (top === low) return Infinity;
@@ -401,8 +457,18 @@ export class Mule {
 
   /** m/s on the flat: muleSpeed empty down to muleSpeedLoaded at the cargo limit. */
   speed(): number {
-    const share = Math.min(1, this.cargo.kg() / this.cargo.limitKg);
-    return G.muleSpeed + (G.muleSpeedLoaded - G.muleSpeed) * share;
+    return topSpeed(this.load());
+  }
+
+  /** Its load's share of the cargo limit, 0 to 1. */
+  private load(): number {
+    return Math.min(1, this.cargo.kg() / this.cargo.limitKg);
+  }
+
+  /** m/s it may go along the heading it faces (backward when `back`): speed() slowed uphill, to muleUphillMin at most. */
+  private top(back: boolean): number {
+    const grade = back ? -this.gA : this.gA;
+    return this.speed() * Math.max(G.muleUphillMin, Math.min(1, 1 - grade / MAX_SLOPE));
   }
 
   /**
@@ -567,30 +633,157 @@ export class Mule {
     return Math.hypot(along, across) <= MAX_SLOPE;
   }
 
+  /** passable() for the footprint `look` m along `h`, facing `face`, as if it stood `rise` m higher (its slope carried on). */
+  private lookFrom(s: Solidity, h: number, look: number, face: number, rise: number): boolean {
+    const y = this.y, base = this.base;
+    this.y = y + rise;
+    this.base = base + rise;
+    const ok = this.passable(s, this.x - Math.sin(h) * look, this.z - Math.cos(h) * look, face);
+    this.y = y;
+    this.base = base;
+    return ok;
+  }
+
   /**
-   * Tries moving up to `dist` along `heading`, turned to face it, or else still facing as it is (there may be no room to
-   * turn the footprint against a wall, and edging away first makes some; not when the move's centre is in rock, which
-   * any footprint there would meet). Uphill it covers less: speed × max(muleUphillMin, 1 − grade / tan muleSlope).
-   * The climb is taken where it stands, so one check covers the move. Moves only once the checks are done, so a check
-   * cut short by the budget changes nothing. It then rests on the ground the check found.
+   * Tries heading `h` as the way to go (mule tracks design, 2). It looks first at the footprint as far along it as it
+   * needs to stop from top speed (stopReach, or to the stop point if nearer), facing it (facing back from it while
+   * reversing), with the climb and drop it allows carried on along the slope it stands on. When that look fails but the
+   * footprint one step along passes (the look it always had), it still goes that way, but no faster than it can stop
+   * within that step. Then it makes this step's move (Tracks.plan): turned toward h by at most its turn rate, along the
+   * heading it then faces. That move refused, it goes straight on without turning, or else turns on the spot. Moves
+   * only once a check passes, so a check cut short by the budget changes nothing. False when no move could be made.
    */
-  private tryMove(s: Solidity, heading: number, dist: number): boolean {
-    // The climb along the move where it stands: the plane's rise forward and to the right, the move's share of each.
-    const d = heading - this.heading, grade = this.gA * Math.cos(d) - this.gR * Math.sin(d);
-    const go = dist * Math.max(G.muleUphillMin, Math.min(1, 1 - grade / MAX_SLOPE));
-    const x = this.x - Math.sin(heading) * go, z = this.z - Math.cos(heading) * go;
-    let face = heading;
-    if (!this.passable(s, x, z, heading)) {
-      if (this.out || this.centreInRock) return false;
-      // Half turned, then not turned at all.
-      const half = this.heading + turn(heading - this.heading) / 2;
-      if (this.passable(s, x, z, half)) face = half;
-      else if (this.out || !this.passable(s, x, z, this.heading)) return false;
-      else face = this.heading;
+  private tryWay(s: Solidity, h: number, dt: number, room: number, exit: number, tx: number, tz: number, keep: number): boolean {
+    const tr = this.tracks, load = this.load(), face = tr.back ? h + Math.PI : h;
+    // Its stopping reach at this step's own time, not the time a cut step carried over: a look that moved on with that
+    // time would read new ground on every cut step and never finish.
+    const far = Math.min(stopReach(load, this.frame), room);
+    // The plane's rise along h where it stands, carried on to the look.
+    const d = h - this.heading, grade = this.gA * Math.cos(d) - this.gR * Math.sin(d);
+    let way = room;
+    const passed = this.lookFrom(s, h, far, face, grade * far);
+    if (passed && !tr.back && !this.escaping && Math.abs(turn(h - this.heading)) <= ON_LINE) this.keepLook(far);
+    if (!passed) {
+      if (this.out) return false;
+      const near = Math.min(topSpeed(load) * dt, room);
+      // A drop at the rim is judged by the near look alone, as before.
+      this.dropSeen = false;
+      if (!this.passable(s, this.x - Math.sin(h) * near, this.z - Math.cos(h) * near, face)) return false;
+      way = near;
     }
+    // Turning on the spot is toward one way: the steering choosing another within PIVOT of its heading (the turn toward
+    // the first refused where it stands), it drives toward that instead. A way whose move is refused leaves all as it was.
+    const spun = tr.spinning, was = this.spinWay;
+    if (spun && h !== was && Math.abs(turn(face - this.heading)) <= PIVOT) tr.spinning = false;
+    tr.plan(this.heading, h, dt, this.top(tr.back), accel(load), turnRate(load), way, way < room ? 0 : exit);
+    const to = tr.turnTo;
+    if (tr.spinning) this.spinWay = h;
+    // Once a turn was refused where it stands this sweep, only a way it can drive along is taken: turning on the spot
+    // the other way instead would swing back and forth between the two, so it backs up for the first (drive).
+    const spin = Number.isNaN(this.turnBlocked);
+    if ((spin || tr.dist !== 0) && this.place(s, dt, tr.landed && keep === 0 && way === room, tx, tz)) return true;
+    if (!this.out && to !== this.heading && tr.dist !== 0) {
+      tr.straightOn(this.heading);
+      if (this.place(s, dt, false, tx, tz)) return true;
+    }
+    if (!this.out && spin && to !== this.heading) {
+      tr.onTheSpot(to);
+      if (this.place(s, dt, false, tx, tz)) return true;
+      // No room to turn toward it where it stands: a way to back up for, should every way be blocked.
+      if (!this.out && Number.isNaN(this.turnBlocked)) this.turnBlocked = h;
+    }
+    tr.spinning = spun;
+    this.spinWay = was;
+    return false;
+  }
+
+  /** Whether (x, z) facing h lies on the swept line; its distance along it in `along`. */
+  private onSweep(x: number, z: number, h: number): boolean {
+    if (this.sweepN === 0 || this.sweepGen !== this.gen || !(Math.abs(turn(h - this.sweepH)) <= ON_LINE)) return false;
+    const fx = -Math.sin(this.sweepH), fz = -Math.cos(this.sweepH), dx = x - this.sweepX, dz = z - this.sweepZ;
+    this.along = dx * fx + dz * fz;
+    return Math.abs(dz * fx - dx * fz) <= ON_LINE;
+  }
+
+  /** onSweep's distance along the line. */
+  private along = 0;
+
+  /** Keeps the look that just passed, `far` m along the heading it stands facing; a new line starts the record afresh. */
+  private keepLook(far: number): void {
+    if (!this.onSweep(this.x, this.z, this.heading)) {
+      this.sweepN = 0;
+      this.sweepFrom = 0;
+      this.sweepH = this.heading;
+      this.sweepX = this.x;
+      this.sweepZ = this.z;
+      this.sweepGen = this.gen;
+      this.along = 0;
+    }
+    const at = this.along + far;
+    if (this.sweepN > 0) {
+      const last = (this.sweepFrom + this.sweepN - 1) & (SWEEP - 1);
+      // Only onward, and spaced out: a look short of the last (a nearer stop point) starts afresh from here.
+      if (at < this.sweepS[last] - ON_LINE) {
+        this.sweepN = 0;
+        this.sweepFrom = 0;
+      } else if (at < this.sweepS[last] + SWEEP_GAP) return;
+    }
+    if (this.sweepN === SWEEP) {
+      this.sweepFrom = (this.sweepFrom + 1) & (SWEEP - 1);
+      this.sweepN--;
+    }
+    const j = (this.sweepFrom + this.sweepN) & (SWEEP - 1);
+    this.sweepS[j] = at;
+    this.sweepR[j] = this.checkRest;
+    this.sweepC[j] = this.checkCentre;
+    this.sweepA[j] = this.checkA;
+    this.sweepRR[j] = this.checkR;
+    this.sweepN++;
+  }
+
+  /**
+   * Whether the footprint at (x, z) facing h lies between two kept looks along the swept line, and rests within a step
+   * of where it stands with no drop under its centre: then the check* fields are set from those looks (in proportion)
+   * and the move needs no check of its own.
+   */
+  private swept(x: number, z: number, h: number): boolean {
+    if (this.escaping || !this.onSweep(x, z, h)) return false;
+    const u = this.along;
+    for (let n = 0; n + 1 < this.sweepN; n++) {
+      const a = (this.sweepFrom + n) & (SWEEP - 1), b = (a + 1) & (SWEEP - 1);
+      const sa = this.sweepS[a], sb = this.sweepS[b];
+      if (u < sa || u > sb) continue;
+      const k = sb > sa ? (u - sa) / (sb - sa) : 0;
+      const r = this.sweepR[a] + (this.sweepR[b] - this.sweepR[a]) * k;
+      const c = this.sweepC[a] + (this.sweepC[b] - this.sweepC[a]) * k;
+      if (r - this.y > G.muleStep + EPS || c < this.base - G.muleStep - EPS) return false;
+      this.checkRest = r;
+      this.checkCentre = c;
+      this.checkA = this.sweepA[a] + (this.sweepA[b] - this.sweepA[a]) * k;
+      this.checkR = this.sweepRR[a] + (this.sweepRR[b] - this.sweepRR[a]) * k;
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Makes the move the tracks worked out (onto (tx, tz) itself with `snap`, when it comes to rest there) if the footprint
+   * there is passable; it then rests on the ground the check found, and the tracks count what they ran.
+   */
+  private place(s: Solidity, dt: number, snap: boolean, tx: number, tz: number): boolean {
+    const tr = this.tracks, h = tr.turnTo;
+    const x = snap ? tx : this.x - Math.sin(h) * tr.dist, z = snap ? tz : this.z - Math.cos(h) * tr.dist;
+    if (x === this.x && z === this.z && h === this.heading) {
+      tr.commit(h, dt);
+      return true;
+    }
+    // Along the line its looks swept, the ground is known: no check of its own.
+    if (!(Math.abs(turn(h - this.heading)) <= ON_LINE && this.swept(x, z, h)) && !this.passable(s, x, z, h)) return false;
+    const from = this.heading;
     this.x = x;
     this.z = z;
-    this.heading = face;
+    this.heading = h;
+    tr.commit(from, dt);
     // Rest on what the check found: no second look at the ground.
     const r = this.checkRest;
     if (this.escaping) {
@@ -605,51 +798,129 @@ export class Mule {
   }
 
   /**
-   * Drives toward (tx, tz) until within `keep` of it, steering round what it cannot pass. With `edge`, a direct move
-   * refused for a drop stops it there instead (EDGE). Every heading blocked: it waits muleRetry before trying again. A
-   * sweep cut short by the budget goes on next step from the heading it stopped at.
+   * No way taken this step: it slows to a stop along the heading it faces at its acceleration (mule tracks design, 2),
+   * standing once stopped; a move refused meanwhile stops it dead.
    */
-  private drive(s: Solidity, dt: number, tx: number, tz: number, keep: number, edge: boolean): number {
-    const d = Math.hypot(tx - this.x, tz - this.z);
-    if (d <= keep) {
+  private coast(s: Solidity, dt: number): void {
+    const tr = this.tracks;
+    if (tr.speed === 0) return;
+    tr.brake(this.heading, dt, accel(this.load()));
+    if (!this.place(s, dt, false, 0, 0) && !this.out) tr.halt();
+  }
+
+  /**
+   * Drives toward (tx, tz) until `keep` from it, steering round what it cannot pass: the steering chooses the way (the
+   * direct heading, the kept steering heading, then each turn either side) and the tracks turn toward it and move along
+   * the heading they face (tryWay). It comes to rest `keep` from the point, slowing in time, or with `exit` over 0
+   * passes it at that speed (a waypoint on its way). With `edge`, a direct way refused for a drop stops it there instead
+   * (EDGE). Every way blocked: it waits muleRetry before trying again. Meanwhile, and once there, it slows to a stop
+   * (coast). A sweep cut short by the budget goes on next step from the heading it stopped at.
+   */
+  private drive(s: Solidity, dt: number, tx: number, tz: number, keep: number, edge: boolean, exit = 0): number {
+    this.drove = true;
+    const room = Math.hypot(tx - this.x, tz - this.z) - keep;
+    if (room <= 0 || (room <= ARRIVE && this.tracks.speed === 0)) {
       this.sweep = 0;
+      this.backLeft = 0;
+      this.coast(s, dt);
       return IDLE;
     }
+    if (this.backLeft > 0) return this.backUp(s, dt);
     if (this.retry > 0) {
       this.retry -= dt;
+      this.coast(s, dt);
       return this.waiting && edge ? EDGE : IDLE;
     }
-    const dist = Math.min(this.speed() * dt, d - keep);
-    const direct = Math.atan2(-(tx - this.x), -(tz - this.z));
+    const direct = Math.atan2(-(tx - this.x), -(tz - this.z)), x0 = this.x, z0 = this.z;
     // The direct heading, the kept steering heading, then the nearest turns either side: kept while it stays passable
-    // (choosing afresh each step dithers between the two sides along a wall).
+    // (choosing afresh each step dithers between the two sides along a wall). A side way picked at a refusal is tried
+    // before the direct one for muleSteerHold of travel, so it cannot dither between the two either.
+    const hold = this.steerHold > 0 && Math.abs(turn(this.steer - direct)) <= KEEP;
+    if (this.sweep === 0) this.turnBlocked = NaN;
     for (; this.sweep < CANDIDATES; this.sweep++) {
-      const i = this.sweep;
+      const i = hold && this.sweep < 2 ? 1 - this.sweep : this.sweep;
       let h: number;
       if (i === 0) {
-        h = direct;
+        // Within ARRIVE of its stop point the way to it is noise: it holds its heading for the last millimetre.
+        h = room <= ARRIVE ? this.heading : direct;
         this.dropSeen = false;
       } else if (i === 1) {
         if (!(Math.abs(turn(this.steer - direct)) <= KEEP)) continue;
         h = this.steer;
       } else h = direct + ((i - 2) % 2 === 0 ? this.side : -this.side) * TURNS[(i - 2) >> 1];
-      const ok = this.tryMove(s, h, dist);
+      const ok = this.tryWay(s, h, dt, room, exit, tx, tz, keep);
       if (this.out) return IDLE;
       if (ok) {
-        if (i === 0) this.steer = NaN;
-        else if (i >= 2) this.steer = h;
+        if (i === 0) {
+          this.steer = NaN;
+          this.steerHold = 0;
+        } else if (i >= 2) {
+          this.steer = h;
+          this.steerHold = G.muleSteerHold;
+        } else this.steerHold -= Math.hypot(this.x - x0, this.z - z0);
         this.sweep = 0;
         return MOVED;
       }
       if (i === 0 && edge && this.dropSeen) {
         this.retry = G.muleRetry;
+        this.coast(s, dt);
         return EDGE;
       }
     }
-    // Every heading blocked: wait before sweeping again.
+    // Every way blocked. Stopped, with a way it could not turn toward where it stands, it backs straight up to make room
+    // (a three-point turn) when the way back is passable; else it waits before sweeping again, slowing meanwhile.
+    if (!Number.isNaN(this.turnBlocked) && this.tracks.speed === 0) {
+      const back = this.roomBehind(s);
+      if (this.out) return IDLE;
+      if (back > 0) {
+        this.sweep = 0;
+        this.backLeft = back;
+        this.backWay = this.turnBlocked;
+        return this.backUp(s, dt);
+      }
+    }
     this.sweep = 0;
     this.retry = G.muleRetry;
+    this.coast(s, dt);
     return IDLE;
+  }
+
+  /** How far straight back it may back up (muleBackUp, or a half or a quarter of it): the footprint there passable; else 0. */
+  private roomBehind(s: Solidity): number {
+    const h = this.heading;
+    for (let d = G.muleBackUp; d >= G.muleBackUp / 4 - 1e-9; d /= 2) {
+      if (this.passable(s, this.x + Math.sin(h) * d, this.z + Math.cos(h) * d, h)) return d;
+      if (this.out) return 0;
+    }
+    return 0;
+  }
+
+  /**
+   * Backs straight up along its heading (mule tracks design, 2), at muleReverseSpeed of its speed, easing into it and
+   * coming to rest backLeft m back. At rest there it keeps the way it could not turn toward (muleSteerHold) and tries the
+   * turn again. A move refused stops it dead, and the turn is tried from there after muleRetry.
+   */
+  private backUp(s: Solidity, dt: number): number {
+    const tr = this.tracks, load = this.load(), x0 = this.x, z0 = this.z;
+    tr.back = true;
+    tr.plan(this.heading, this.heading + Math.PI, dt, this.top(true), accel(load), turnRate(load), this.backLeft, 0);
+    tr.back = false;
+    tr.turnTo = this.heading;
+    const ok = this.place(s, dt, false, 0, 0);
+    if (this.out) return IDLE;
+    this.backed = true;
+    this.backLeft -= Math.hypot(this.x - x0, this.z - z0);
+    if (!ok) {
+      // Refused: it waits before sweeping again, as when every way is blocked.
+      tr.halt();
+      this.retry = G.muleRetry;
+    }
+    if (!ok || tr.speed === 0 || this.backLeft <= ARRIVE) {
+      this.backLeft = 0;
+      this.steer = this.backWay;
+      this.steerHold = G.muleSteerHold;
+    }
+    return ok ? MOVED : IDLE;
   }
 
   /**
@@ -664,6 +935,10 @@ export class Mule {
     this.used = false;
     this.started = Mule.clock();
     this.planTook = 0;
+    this.frame = dt;
+    this.backed = false;
+    this.tracks.still();
+    this.drove = false;
     if (s !== this.lastSolid) {
       this.lastSolid = s;
       this.gen++;
@@ -686,20 +961,19 @@ export class Mule {
     const route = this.route, wp = this.wp, before = this.aim(target);
     if (this.rethink) this.recheck(s);
     if (!this.out && (this.dirty || !this.onGround)) this.settle(s, t, gravity);
-    let moved = false;
+    const x0 = this.x, z0 = this.z, h0 = this.heading;
     if (this.searching && !this.out) {
       this.waiting = false;
       this.searchSome(s);
     }
     if (this.searching || this.out || this.dirty) {
-      // Still looking, out of budget, or not yet settled: holds still.
+      // Still looking, out of budget, or not yet settled: holds still (its speed kept for the next step).
     } else if (this.escaping) {
       this.waiting = false;
-      const x = this.x, z = this.z;
-      moved = this.drive(s, t, this.escapeX, this.escapeZ, 0, false) === MOVED;
+      this.drive(s, t, this.escapeX, this.escapeZ, 0, false);
       if (!this.out) {
         this.escapeLeft -= t;
-        this.escapeDriven += Math.hypot(this.x - x, this.z - z);
+        this.escapeDriven += Math.hypot(this.x - x0, this.z - z0);
         const there = Math.hypot(this.escapeX - this.x, this.escapeZ - this.z) < 1e-6;
         const firm = this.firm(s, this.x, this.z);
         if (!this.out && (there || firm || this.escapeLeft <= 0 || this.escapeDriven > G.muleEscape + 1)) {
@@ -711,13 +985,21 @@ export class Mule {
       }
     } else if (following && !this.buried) {
       const r = this.follow(s, t, target, ground);
-      moved = r === MOVED;
+      // Waiting at its route's end, lining up, or with no route yet: it slows to a stop.
+      if (!this.drove && !this.out) this.coast(s, t);
       if (!this.out) this.waiting = r === EDGE || r === WAIT;
-    } else this.waiting = false;
+    } else {
+      this.waiting = false;
+      // Staying: it slows to a stop where it is.
+      if (!this.buried) this.coast(s, t);
+    }
+    const moved = this.x !== x0 || this.z !== z0 || this.heading !== h0;
     const after = this.aim(target), off = Math.hypot(target.x - this.x, target.z - this.z);
     if (moved) this.used = true;
 
     if (moved && this.dirty && !this.out) this.settle(s, t, gravity);
+    // Falling, buried or looking for firm ground: its tracks stop (mule tracks design, 2).
+    if (!this.onGround || this.buried || this.searching) this.tracks.halt();
 
     const whole = !this.out || this.used;
     this.owed = whole ? 0 : t;
@@ -733,11 +1015,13 @@ export class Mule {
           // A new route: its distances are to another point, so this step counts neither way.
         } else if (this.wp !== wp) this.progress();
         else {
-          this.gain = Math.max(0, this.gain + before - after);
+          // Backing up for a three-point turn is a debt: closing again what it backed away is not progress.
+          this.gain = this.backed ? this.gain + before - after : Math.max(this.gain < 0 ? this.gain : 0, this.gain + before - after);
           if (this.gain >= G.muleGain) this.progress();
           else {
             this.stall += t;
-            this.blocked += t;
+            // A deliberate turn on the spot (toward a passable way) is not blocked.
+            if (this.x !== x0 || this.z !== z0 || this.heading === h0) this.blocked += t;
             if (this.blocked >= G.mulePathBlocked) {
               this.blocked = 0;
               this.replan = true;
@@ -801,12 +1085,25 @@ export class Mule {
     }
     if (!this.planned) return IDLE;
     const r = this.route;
-    while (this.wp < r.length && r.kind[this.wp] === WALK && Math.hypot(r.x[this.wp] - this.x, r.z[this.wp] - this.z) <= G.mulePathReach) this.wp++;
+    while (this.wp < r.length && r.kind[this.wp] === WALK && Math.hypot(r.x[this.wp] - this.x, r.z[this.wp] - this.z) <= G.mulePathReach + ARRIVE) this.wp++;
     if (this.wp >= r.length) return r.reached ? this.drive(s, t, target.x, target.z, G.muleFollow, edge) : r.whole ? WAIT : IDLE;
     if (r.kind[this.wp] !== WALK) return this.climbLeg(s, t, r);
     if (r.reached && this.wp === r.length - 1) return this.drive(s, t, target.x, target.z, G.muleFollow, edge);
     if (r.whole && this.wp === r.length - 1) return this.lastLeg(s, t, r);
-    return this.drive(s, t, r.x[this.wp], r.z[this.wp], 0, false);
+    // A waypoint on its way (mule tracks design, 2): passed at the speed the route's turn there allows, slowing for it
+    // from mulePathReach short (where it counts as there), so at a sharp turn it stops there and turns on the spot. A
+    // climb's start it drives right to and stops on, the brake going on unbroken into the climb's leg.
+    const climb = this.wp + 1 < r.length && r.kind[this.wp + 1] !== WALK;
+    return this.drive(s, t, r.x[this.wp], r.z[this.wp], climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r));
+  }
+
+  /** m/s it may pass waypoint wp at: what the route's turn there allows (none where a climb follows). */
+  private exitSpeed(r: Route): number {
+    const i = this.wp;
+    if (i + 1 >= r.length || r.kind[i + 1] !== WALK) return 0;
+    const into = Math.atan2(-(r.x[i] - this.x), -(r.z[i] - this.z));
+    const out = Math.atan2(-(r.x[i + 1] - r.x[i]), -(r.z[i + 1] - r.z[i]));
+    return cornerSpeed(turn(out - into), this.top(false));
   }
 
   /**
@@ -816,7 +1113,8 @@ export class Mule {
    */
   private lastLeg(s: Solidity, t: number, r: Route): number {
     const i = r.length - 1, close = Math.hypot(r.x[i] - this.x, r.z[i] - this.z) <= G.muleLength;
-    const res = this.drive(s, t, r.x[i], r.z[i], 0, close);
+    // Its end, stopping where it counts as reached (mule tracks design, 2).
+    const res = this.drive(s, t, r.x[i], r.z[i], G.mulePathReach, close);
     return close && !this.out && (res === EDGE || res === IDLE) ? WAIT : res;
   }
 
@@ -830,7 +1128,8 @@ export class Mule {
     const ax = this.wp > 0 ? r.x[this.wp - 1] : r.sx, az = this.wp > 0 ? r.z[this.wp - 1] : r.sz;
     const bx = r.x[this.wp], bz = r.z[this.wp], heading = Math.atan2(-(bx - ax), -(bz - az));
     if (this.climbStage === 0) {
-      if (Math.hypot(ax - this.x, az - this.z) > G.mulePathAlign) return this.drive(s, t, ax, az, 0, false);
+      // To the leg's start, coming to rest on it before it lines up (mule tracks design, 2).
+      if (Math.hypot(ax - this.x, az - this.z) > G.mulePathAlign || this.tracks.speed !== 0) return this.drive(s, t, ax, az, 0, false);
       this.climbStage = ALIGN;
       // The leg's ground, for groundChanged while it lines up and looks.
       this.fromX = ax;
@@ -1057,7 +1356,8 @@ export class Mule {
           this.escaping = true;
           this.escapeX = x;
           this.escapeZ = z;
-          this.escapeLeft = G.muleEscapeTime;
+          // Its time to get there, and to turn on the spot to face it first (mule tracks design, 2).
+          this.escapeLeft = G.muleEscapeTime + Math.abs(turn(a - this.heading)) / turnRate(this.load());
           this.escapeDriven = 0;
           this.steer = NaN;
           this.retry = 0;
