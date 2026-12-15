@@ -43,7 +43,7 @@ import { GroundItemsView } from './groundItemsView';
 import { HelmetLamp } from './helmetLamp';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
-import { boards, equipStores, portGround, whatE } from './loadingPort';
+import { boards, equipStores, portGround, portHint, whatE } from './loadingPort';
 import { buildLander, fitPort } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
 import { handTool, handsView, itemTitle, moveKit, slotView, stepOutRefusal, swapRefusal, toolTier, type HandsView } from './kitPlay';
@@ -1345,17 +1345,20 @@ export class GameSession {
 
   /**
    * Stands the port on the highest ground under it and makes it solid (a collision piece of the base, so the walker,
-   * the mule and its planner keep off it). Waits for the ground there to load; ground that cannot be found leaves it at
-   * the pad's height. Once a visit: the piece is not saved.
+   * the mule and its planner keep off it). Waits, a frame at a time, until the ground at its middle and every corner
+   * has loaded; loaded ground with nothing under it leaves it at the pad's height. Once a visit: the piece is not saved.
    */
   private placePort(): void {
-    const at = this.lander.at, p = this.lander.port();
-    if (!this.scene.ready(p.x, p.z)) return;
-    const g = portGround((x, z) => groundBelow(this.worldSolid, x, z, at.y + 20, 60), at) ?? { top: at.y, low: at.y };
+    const at = this.lander.at, g = portGround(this.portProbe, at);
+    if (!g) return;
     this.lander.setPortFoot(g.top);
     this.base.setPort(this.lander.portShape());
     if (this.landerModel) fitPort(this.landerModel, g.top - at.y, g.low - at.y);
   }
+
+  /** The ground under a point of the port, NaN while it is not loaded (made once: no allocation while waiting). */
+  private readonly portProbe = (x: number, z: number): number =>
+    this.scene.ready(x, z) ? groundBelow(this.worldSolid, x, z, this.lander.at.y + 20, 60) : NaN;
 
   /** The equipment screen closed itself (Tab, Esc, or a click on the view): if it was open at the port, it is no longer. */
   equipClosed(): void {
@@ -1806,6 +1809,11 @@ export class GameSession {
   /** The tank ran out and suffocation ended: a body where they fell, and the next crew member or the end of the run. */
   private die(): void {
     this.closeBuild();
+    this.closePort();
+    if (this.builderOpen) {
+      this.builderOpen = false;
+      this.onBuilder(false);
+    }
     this.fade.cancel();
     this.crossing = null;
     if (this.aboard) {
@@ -2418,7 +2426,7 @@ export class GameSession {
       inRoom: !!this.air.room,
       hatch: !this.aboard && !!this.base.hatchNear(this.chest),
       builder: !this.aboard && !!this.base.builder && this.nearBuilder(this.base.builder),
-      port: !this.aboard && this.lander.portLooked(this.eye, this.scene.camera.getWorldDirection(this.ray)),
+      port: portHint({ aboard: this.aboard, portOpen: this.portOpen, portLooked: this.lander.portLooked(this.eye, this.scene.camera.getWorldDirection(this.ray)) }),
       room: this.roomLine(),
       build: this.build?.open ? this.buildHud(this.build) : null,
     };

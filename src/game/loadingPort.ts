@@ -5,8 +5,9 @@ import type { EquipContext } from './equipView';
 
 /**
  * The ground under the loading port (logistics design, 1), at its middle and its four corners: it stands on the
- * highest (`top`), as the builder unit does, and its post reaches down to the lowest (`low`). Null until the ground
- * under every one is loaded and found.
+ * highest (`top`), as the builder unit does, and its post reaches down to the lowest (`low`). Null (wait) while any
+ * point is not loaded (NaN); points with nothing under them (−∞) are left out, and with nothing under any it stands at
+ * the lander's pad height.
  */
 export function portGround(ground: (x: number, z: number) => number, lander: Vec3): { top: number; low: number } | null {
   const [w, , d] = T.loadingPort.size, cx = lander.x + T.loadingPort.offset, cz = lander.z;
@@ -14,12 +15,16 @@ export function portGround(ground: (x: number, z: number) => number, lander: Vec
   for (let i = 0; i < 5; i++) {
     const sx = i === 0 ? 0 : i <= 2 ? -1 : 1, sz = i === 0 ? 0 : i % 2 ? -1 : 1;
     const g = ground(cx + (sx * w) / 2, cz + (sz * d) / 2);
-    if (!Number.isFinite(g)) return null;
+    if (Number.isNaN(g)) return null;
+    if (!Number.isFinite(g)) continue;
     top = Math.max(top, g);
     low = Math.min(low, g);
   }
-  return { top, low };
+  return top === -Infinity ? { top: lander.y, low: lander.y } : { top, low };
 }
+
+/** Whether the prompt says "E: the hold": outside, aimed at the port, its screen not already open. */
+export const portHint = (s: { aboard: boolean; portOpen: boolean; portLooked: boolean }): boolean => !s.aboard && !s.portOpen && s.portLooked;
 
 /** What E weighs on foot (logistics design, 1; base part 1b, 3 and 4): the screens open and what is looked at or near. */
 export interface EState {

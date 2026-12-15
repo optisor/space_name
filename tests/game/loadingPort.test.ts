@@ -14,7 +14,7 @@ import { groundLabel } from '../../src/game/equipmentScreen';
 import { loadEnd, moveLoadAt, storeTabs, tabVerdict, type EquipContext } from '../../src/game/equipView';
 import { Lander } from '../../src/game/lander';
 import { buildLander, fitPort } from '../../src/game/landerModel';
-import { equipStores, portGround, whatE, type EState } from '../../src/game/loadingPort';
+import { equipStores, portGround, portHint, whatE, type EState } from '../../src/game/loadingPort';
 import type { ItemKind } from '../../src/game/mass';
 
 const P = T.loadingPort;
@@ -225,9 +225,21 @@ describe('the loading port stands on its own ground', () => {
     expect(portGround(() => 7, l().at)).toEqual({ top: 7, low: 7 });
   });
 
-  it('waits for loaded ground under every corner', () => {
-    expect(portGround((x) => (x > 3 ? NaN : 10), l().at)).toBeNull();
-    expect(portGround(() => -Infinity, l().at)).toBeNull();
+  it('waits for loaded ground under every corner, and places correctly once it has loaded', () => {
+    // The far corners (x 3.2) not loaded yet on the first try (groundBelow says NaN): it waits.
+    let loaded = false;
+    const ground = (x: number) => (x > 3 && !loaded ? NaN : 10 + (x - 2) * 0.5);
+    expect(portGround(ground, l().at)).toBeNull();
+    loaded = true;
+    const g = portGround(ground, l().at)!;
+    expect(g.top).toBeCloseTo(10.6);
+    expect(g.low).toBeCloseTo(10.2);
+  });
+
+  it('stands at the pad’s height only when loaded ground under it has nothing to stand on', () => {
+    expect(portGround(() => -Infinity, l().at)).toEqual({ top: 10, low: 10 });
+    // Ground found under some points stands it on that.
+    expect(portGround((x) => (x > 3 ? -Infinity : 9), l().at)).toEqual({ top: 9, low: 9 });
   });
 
   it('moves its aim, its reach and its collision shape onto that ground', () => {
@@ -320,5 +332,14 @@ describe('the loading port is solid', () => {
       builderOpen: false, portOpen: false, hatch: false, inRoom: false, builderLooked: false, nearBuilder: false, nearBody: false,
       canBoard: lander.canBoard({ x: 4.3, y: 1.65, z: 0 }), portLooked: lander.portLooked({ x: 4.3, y: 1.65, z: 0 }, { x: -1, y: -0.35, z: 0 }),
     })).toBe('port');
+  });
+});
+
+describe('the port’s prompt', () => {
+  it('says E: the hold when aimed at outside, but not while its screen is open or aboard', () => {
+    expect(portHint({ aboard: false, portOpen: false, portLooked: true })).toBe(true);
+    expect(portHint({ aboard: false, portOpen: true, portLooked: true })).toBe(false);
+    expect(portHint({ aboard: true, portOpen: false, portLooked: true })).toBe(false);
+    expect(portHint({ aboard: false, portOpen: false, portLooked: false })).toBe(false);
   });
 });
