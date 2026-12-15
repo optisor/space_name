@@ -152,6 +152,12 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
   Small things go into your backpack if your suit can bear them; blocks go into the mule, a tracked carrier that
   follows you (G makes it stay) and hauls 10 t. Boarding with the mule within 10 m unloads it and your backpack into
   the lander's 40 t hold. The design is in [docs/design/gear.md](docs/design/gear.md).
+- **The mule finds its way.** It plans a route to you over the ground within 40 m of it — round dug holes, out of
+  pockets, the gentler way up a hill — and drives it, planning again as you move or the ground changes. It climbs or
+  comes down a one-block step (up to 1 m) on two front flipper arms, the body tipping up to 30° with its load
+  strapped in. Where there is no way to you at all, it waits at the nearest spot it can reach and the HUD reads
+  "Can't reach you: waiting"; it comes on as soon as you open a way. "Mule stuck" now means it cannot follow its own
+  route. The design is in [docs/design/mule-path.md](docs/design/mule-path.md).
 - **The suit's load.** Your suit bears a fixed load beyond itself (300, 400 or 550 N by tier), so the same suit
   carries far more on the asteroid than on the heavy giant. What you wear on the body is part of the suit system;
   what is in your hands, on your belt and in your backpack counts. Past 60% of the limit you slow down and jump lower;
