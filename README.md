@@ -200,7 +200,7 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
 - **The loading port.** A port stands beside the lander, on its right. Look at it and press E to open the Hold tab
   outside, without boarding: move blocks and ore between the hold, your backpack and the mule (when it is near) as you
   would aboard. It is the first stage of the base logistics in [docs/design/logistics.md](docs/design/logistics.md):
-  machine arms come next, then storage units, conveyor belts and ordering from the capsule.
+  machine arms and storage units are in; conveyor belts and ordering from the capsule come next.
 - **Gear and batteries.** The laser runs on battery packs: 5 minutes of firing at tier 1, less at higher tiers. R
   swaps in a spare; packs recharge aboard from the ship's power reserve, which its solar panels refill. Boarding puts
   tools and packs from your backpack and the mule into the locker, and blocks and ore into the hold.
@@ -255,6 +255,14 @@ You build dwellings block by block from the planet's own ground. The design is i
   the block it is reaching for and it folds back; F does nothing to a drop already in a claw. The builder's screen says
   "fetching" while its arm works, and Take all also hands back what the arm brought once no job is queued. A drop in a
   claw is saved as the machine's input. The design is in [docs/design/logistics.md](docs/design/logistics.md), section 2.
+- **Storage units.** The lander's kit carries two (key 5 in build mode; X takes one back once it is empty). Each holds
+  up to 10 t of blocks and ore, about 4 to 6 rock blocks, and has its own arm that gathers every block and ore drop
+  lying within 5 m, leaving any drop the builder's or an extractor's arm wants. It feeds the builder arm to arm, one
+  block at a time and only what the queue needs: straight into the tray when the tray is within its reach, otherwise
+  set down where both arms reach for the builder's arm to pick up. A unit with no reach in common with the builder
+  doesn't feed it. Its light is green while it has room and amber when full. Look at it and press E to open its column
+  on the equipment screen and move stacks between it, your backpack and the mule. Its contents are saved with the
+  base. The design is in [docs/design/logistics.md](docs/design/logistics.md), section 3.
 - **The network.** Each second the solar arrays give power, the generator runs first and the extractor takes ice from
   the hold with what is left. The base holds up to 2 t of water and 200 kg of oxygen, and its oxygen tops up the
   lander's first.
