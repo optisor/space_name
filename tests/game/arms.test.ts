@@ -66,6 +66,22 @@ describe('where the arms stand', () => {
 });
 
 describe('the arms at work (machine arms design, 2)', () => {
+  it("folds each claw over its post, clear of its machine's hull and the builder's solar panel", () => {
+    const base = new Base(), u = new BuilderUnit(4, 2, -3, Math.PI);
+    base.setBuilder(u);
+    const m = base.add({ kind: 'extractor', x: 20, y: 1, z: 0, yaw: Math.PI / 3, legs: [0.4, 0.6, 0.5, 0.3] });
+    const arms = new BaseArms(COMM);
+    arms.sync(base, lay());
+    const [b, e] = arms.list;
+    // The panel stands on the builder's top inside its footprint: a claw outside the footprint is clear of both.
+    expect(distToRect(builderRect(u), b.claw)).toBeGreaterThan(A.postWidth / 2);
+    expect(distToRect(rectOf(m), e.claw)).toBeGreaterThan(A.postWidth / 2);
+    for (const a of [b, e]) {
+      expect(Math.hypot(a.claw.x - a.site.foot.x, a.claw.z - a.site.foot.z)).toBeLessThan(A.postWidth / 2);
+      expect(a.claw.y).toBeGreaterThan(a.site.foot.y + A.shoulder);
+    }
+  });
+
   it('brings the builder only what its queue lacks, from within 5 m, and leaves the rest', () => {
     const base = busyBuilder(), f = builderSite(base.builder!).foot;
     const drops = lay([REGOLITH, f.x - 2, f.z + 1], [REGOLITH, f.x + 1, f.z + 3], [REGOLITH, f.x - 3, f.z - 2], [ICE, f.x, f.z + 2], [REGOLITH, f.x + 6, f.z]);
