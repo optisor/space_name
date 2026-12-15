@@ -1186,6 +1186,32 @@ describe('mule', () => {
     }
   });
 
+  it('turns and changes speed by no more than a step of its own time when cut steps are made up', () => {
+    // Each solidity call takes 20 µs, so steps are cut short and their time made up on the next whole step. Facing away
+    // from you 1 m beyond its keep (it reverses), then you step 7 m to its side, then 2 m beyond its keep behind it.
+    let now = 0;
+    Mule.clock = () => now;
+    const s: Solid = (x, y, z) => ((now += 0.02), floor(x, y, z));
+    const m = new Mule(0, 0, 0);
+    m.heading = -Math.PI / 2;
+    const speed = smooth(accel(0)), heading = steady(turnRate(0), m.heading);
+    const you = { x: -(G.muleFollow + 1), y: 0, z: 0 };
+    let made = 0;
+    const each = (n: Mule) => {
+      if ((n as unknown as { owed: number }).owed > 0) made++;
+      now = 0;
+      speed(n);
+      heading(n);
+    };
+    run(m, s, 2, you, each, groundOf(floor));
+    you.z = 7;
+    run(m, s, 3, you, each, groundOf(floor));
+    you.x = m.x + Math.sin(m.heading) * (G.muleFollow + 2);
+    you.z = m.z + Math.cos(m.heading) * (G.muleFollow + 2);
+    run(m, s, 6, you, each, groundOf(floor));
+    expect(made).toBeGreaterThan(10);
+  });
+
   it('pulls away to full speed in about a second, eases its speed, and stops at the follow distance without coming closer', () => {
     const m = new Mule(0, 0, 0);
     m.heading = -Math.PI / 2;

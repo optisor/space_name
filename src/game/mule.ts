@@ -685,10 +685,11 @@ export class Mule {
     // one (keep 0: a climb's start, an escape spot) is never passed. A near look's way stays hard.
     let to0 = way;
     if (keep > 0 && way === room) {
-      const a = accel(load), v1 = Math.max(0, Math.abs(tr.speed) - a * dt);
+      const a = accel(load), v1 = Math.max(0, Math.abs(tr.speed) - a * this.frame);
       to0 = Math.max(room, v1 * dt + (v1 * v1) / (2 * a));
     }
-    tr.plan(this.heading, h, dt, this.top(tr.back), accel(load), turnRate(load), to0, way < room ? 0 : exit);
+    // It turns and changes speed by this step's own time's worth, its move covering dt (more when it makes up cut steps).
+    tr.plan(this.heading, h, this.frame, this.top(tr.back), accel(load), turnRate(load), to0, way < room ? 0 : exit, dt);
     const to = tr.turnTo;
     if (tr.spinning) this.spinWay = h;
     // Once a turn was refused where it stands this sweep, only a way it can drive along is taken: turning on the spot
@@ -817,7 +818,7 @@ export class Mule {
   private coast(s: Solidity, dt: number): void {
     const tr = this.tracks;
     if (tr.speed === 0) return;
-    tr.brake(this.heading, dt, accel(this.load()));
+    tr.brake(this.heading, this.frame, accel(this.load()), dt);
     if (!this.place(s, dt, false, 0, 0) && !this.out) tr.halt();
   }
 
@@ -931,7 +932,7 @@ export class Mule {
    */
   private backUp(s: Solidity, dt: number): number {
     const tr = this.tracks, load = this.load(), x0 = this.x, z0 = this.z;
-    tr.backStraight(this.heading, dt, this.top(true), accel(load), this.backLeft);
+    tr.backStraight(this.heading, this.frame, this.top(true), accel(load), this.backLeft, dt);
     const ok = this.place(s, dt, false, 0, 0);
     if (this.out) return IDLE;
     this.backLeft -= Math.hypot(this.x - x0, this.z - z0);
@@ -1166,7 +1167,8 @@ export class Mule {
     if (this.climbStage === ALIGN) {
       // On the spot at its turn rate, its tracks running opposite ways (mule tracks design, 2).
       const tr = this.tracks;
-      tr.pivot(this.heading, heading, t, turnRate(this.load()));
+      // By this step's own time's worth, not the time it makes up for cut steps.
+      tr.pivot(this.heading, heading, this.frame, turnRate(this.load()));
       const h = tr.turnTo;
       if (!this.passable(s, this.x, this.z, h)) return this.out ? IDLE : this.refuse(ax, az, bx, bz);
       const from = this.heading;

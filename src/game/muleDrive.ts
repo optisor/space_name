@@ -87,8 +87,10 @@ export class Tracks {
    * as it goes up to a right angle off, the farthest it keeps reversing to). Its speed changes by at most a × dt and is
    * no more than lets it slow to `exit` within `room` m after this step's move. Coming to a stop (exit 0) it never goes
    * past `room`; within ARRIVE of it and slow enough to stop in a step, it goes the rest of the way and stops (landed).
+   * The move covers `run` s (dt, or more in a step making up the time of steps cut short): it goes that long at its new
+   * speed, but turns and changes speed by dt's worth only, so a made-up step never snaps it round or jerks it.
    */
-  plan(heading: number, want: number, dt: number, top: number, a: number, rate: number, room: number, exit: number): void {
+  plan(heading: number, want: number, dt: number, top: number, a: number, rate: number, room: number, exit: number, run = dt): void {
     const face = this.back ? turn(want + Math.PI) : want, e = turn(face - heading), most = rate * dt, dv = a * dt;
     // Reversing, it turns as it goes for as long as it reverses (the point less than a right angle off straight back),
     // so it never swaps between backing and stopping to spin; forward, past PIVOT it stops and turns on the spot.
@@ -100,14 +102,14 @@ export class Tracks {
     } else {
       step = Math.sign(e) * Math.min(Math.abs(e), most * Math.max(SETTLE, Math.min(1, Math.abs(e) / FULL)));
       const cap = top * (this.back ? G.muleReverseSpeed : 1 - (G.muleCurveSlow * Math.abs(step)) / most);
-      // The fastest it may go and still slow to `exit` within `room` after this step's move: v·dt + (v² − exit²)/2a ≤ room.
-      const stop = -dv + Math.sqrt(dv * dv + 2 * a * Math.max(0, room) + exit * exit);
+      // The fastest it may go and still slow to `exit` within `room` after this step's move: v·run + (v² − exit²)/2a ≤ room.
+      const ar = a * run, stop = -ar + Math.sqrt(ar * ar + 2 * a * Math.max(0, room) + exit * exit);
       target = (this.back ? -1 : 1) * Math.min(cap, stop);
     }
     const lands = Math.abs(step) >= Math.abs(e);
     this.turnTo = lands ? face : heading + step;
     if (lands) this.spinning = false;
-    let v = Math.max(this.speed - dv, Math.min(this.speed + dv, target)), d = v * dt;
+    let v = Math.max(this.speed - dv, Math.min(this.speed + dv, target)), d = v * run;
     this.landed = false;
     if (exit === 0) {
       if (!this.spinning && room <= ARRIVE && Math.abs(this.speed) <= dv) {
@@ -116,32 +118,33 @@ export class Tracks {
         this.landed = true;
       } else if (Math.abs(d) > room) {
         d = Math.sign(d) * Math.max(0, room);
-        v = d / dt;
+        v = d / run;
       }
     }
     this.next = v;
     this.dist = d;
   }
 
-  /** Slows to a stop at `a` along `heading`, not turning. */
-  brake(heading: number, dt: number, a: number): void {
+  /** Slows to a stop at `a` along `heading`, not turning, by dt's worth, its move covering `run` s (see plan). */
+  brake(heading: number, dt: number, a: number, run = dt): void {
     const dv = a * dt;
     this.turnTo = heading;
     this.next = this.speed > 0 ? Math.max(0, this.speed - dv) : Math.min(0, this.speed + dv);
-    this.dist = this.next * dt;
+    this.dist = this.next * run;
     this.landed = false;
     this.spinning = false;
   }
 
   /**
    * Backs straight up along `heading`, not turning (a three-point turn making room), at muleReverseSpeed of `top`,
-   * easing in at `a` and coming to rest `room` m back. A turn on the spot under way ends.
+   * easing in at `a` and coming to rest `room` m back, its move covering `run` s (see plan). A turn on the spot under way
+   * ends.
    */
-  backStraight(heading: number, dt: number, top: number, a: number, room: number): void {
+  backStraight(heading: number, dt: number, top: number, a: number, room: number, run = dt): void {
     const was = this.back;
     this.back = true;
     this.spinning = false;
-    this.plan(heading, heading + Math.PI, dt, top, a, 0, room, 0);
+    this.plan(heading, heading + Math.PI, dt, top, a, 0, room, 0, run);
     this.back = was;
     this.turnTo = heading;
   }
@@ -169,7 +172,7 @@ export class Tracks {
     this.landed = false;
   }
 
-  /** The planned move made, from heading `from`, over dt: its speed kept, each track's speed and run counted. */
+  /** The planned move made, from heading `from`, over the dt it covered: its speed kept, each track's speed and run counted. */
   commit(from: number, dt: number): void {
     const half = (turn(this.turnTo - from) / dt) * (G.muleGauge / 2), v = this.dist / dt;
     this.speed = this.next;

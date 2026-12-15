@@ -195,6 +195,19 @@ describe('mule tracks', () => {
     expect(t.reverse(h, h + Math.PI + 95 * RAD, 2)).toBe(false);
   });
 
+  it('in a step making up cut steps, moves on that time but turns and changes speed by its own step only', () => {
+    const t = new Tracks(), top = topSpeed(0), a = accel(0), rate = turnRate(0);
+    t.speed = 1;
+    // 20° off, far from any stop: a curve; the move covers three steps' time.
+    t.plan(0, 20 * RAD, DT, top, a, rate, Infinity, 0, 3 * DT);
+    expect(t.next).toBeCloseTo(1 + a * DT, 12);
+    expect(Math.abs(t.turnTo)).toBeLessThanOrEqual(rate * DT + 1e-12);
+    expect(t.dist).toBeCloseTo(t.next * 3 * DT, 12);
+    t.brake(0, DT, a, 3 * DT);
+    expect(t.next).toBeCloseTo(1 - a * DT, 12);
+    expect(t.dist).toBeCloseTo(t.next * 3 * DT, 12);
+  });
+
   it("counts each track's run, rolls both alike on a climb, brakes without turning, and stands when halted or still", () => {
     const t = new Tracks();
     t.roll(0.05, DT);
