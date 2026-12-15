@@ -70,7 +70,7 @@ export class Route {
  * The mule's route planner (mule path design, 2): A* over a grid of ground cells (mulePathCell) out to mulePathRange
  * round where the plan starts. A cell is drivable when its 8 neighbours are within muleStep of it and the slope across
  * it is within muleSlope; moves go to drivable neighbours (diagonally only past two drivable sides) and cost their
- * length plus mulePathUphill per metre climbed. The goal is any drivable cell within muleFollow of the target; with
+ * length plus mulePathUphill per metre climbed. A one-block step crossed square to an axis is a climb up or down (mulePathClimbCost); a drop of more is never taken. The goal is any drivable cell within muleFollow of the target; with
  * none reachable the route goes to the reachable cell nearest it. The work is spread over calls (work), each doing as
  * many cells as it is allowed, and gives the same route however it is split. Heights are remembered per cell until
  * forgotten. Every buffer is made here, once.
@@ -114,6 +114,10 @@ export class PathPlanner {
   private best = -1;
   private bestD = Infinity;
   private goal = -1;
+  /** Climb legs refused on the spot (start and end cells, four numbers each), left out until the ground changes. */
+  private readonly refused = new Int32Array(4 * G.mulePathRefused);
+  private refusedN = 0;
+  private refusedNext = 0;
 
   /** Begins a plan from (x, z) to the target (its feet), dropping any under way. The window is centred on the start. */
   start(x: number, z: number, tx: number, ty: number, tz: number): void {
@@ -158,7 +162,8 @@ export class PathPlanner {
       this.expanded++;
       const i = this.i0 + (c % N), k = this.k0 + ((c / N) | 0);
       // Only the start may be undrivable (it stands where it stands): it is left, never reached.
-      if (this.drivable(i, k)) {
+      const ok = this.drivable(i, k);
+      if (ok) {
         const d = Math.hypot(centre(i) - this.tx, this.height(i, k) - this.ty, centre(k) - this.tz);
         if (d <= G.muleFollow) {
           this.goal = c;
@@ -169,7 +174,7 @@ export class PathPlanner {
           this.best = c;
         }
       }
-      this.expand(c, i, k);
+      this.expand(c, i, k, ok);
     }
     if (this.goal < 0 && this.size > 0) return false;
     this.finish();
@@ -195,11 +200,15 @@ export class PathPlanner {
         const s = slot(i, k);
         if (this.hi[s] === i && this.hk[s] === k) this.hg[s] = 0;
       }
+    this.refusedN = 0;
+    this.refusedNext = 0;
   }
 
   /** Forgets every height: the ground changed everywhere, or it is other ground. */
   forgetAll(): void {
     this.gen++;
+    this.refusedN = 0;
+    this.refusedNext = 0;
   }
 
   /** The ground's height at a cell, remembered. */
@@ -256,8 +265,8 @@ export class PathPlanner {
     return Math.hypot(gx, gz) <= MAX_SLOPE + EPS;
   }
 
-  /** Relaxes every move out of cell c at (i, k). */
-  private expand(c: number, i: number, k: number): void {
+  /** Relaxes every move out of cell c at (i, k): walking, and (from a drivable cell) climbs along the axes. */
+  private expand(c: number, i: number, k: number, ok: boolean): void {
     const h = this.height(i, k), gc = this.g[c];
     for (let d = 0; d < 8; d++) {
       const ni = i + DI[d], nk = k + DK[d];
@@ -267,6 +276,51 @@ export class PathPlanner {
       const len = d >= 4 ? Math.SQRT2 * CELL : CELL;
       this.relax(c, ni, nk, gc + len + G.mulePathUphill * Math.max(0, this.height(ni, nk) - h), WALK);
     }
+    if (!ok) return;
+    for (let d = 0; d < 4; d++) {
+      const kind = this.climb(i, k, DI[d], DK[d]);
+      if (kind === WALK) continue; // no climb this way
+      const ni = i + DI[d] * END_AT, nk = k + DK[d] * END_AT;
+      if (!this.inDisc(ni, nk) || this.isRefused(i, k, ni, nk)) continue;
+      this.relax(c, ni, nk, gc + G.mulePathClimbCost, kind);
+    }
+  }
+
+  /**
+   * A climb from drivable cell (i, k) along axis (di, dk) (a block's faces lie along the axes): UP or DOWN when the
+   * ground rises (falls) by more than muleStep and at most muleClimbMax between TURN and EDGE_AT cells ahead, the cells
+   * before the edge are level with the start and those from it to FOOT_TO level with the end, each with its neighbours
+   * across the way level with it (the edge is square across the footprint), and the end is drivable; else WALK (none).
+   * The rise is read first, so flat ground costs two heights.
+   */
+  private climb(i: number, k: number, di: number, dk: number): number {
+    const a = this.height(i, k), b = this.height(i + di * END_AT, k + dk * END_AT), rise = b - a;
+    if (!(Math.abs(rise) > G.muleStep + EPS && Math.abs(rise) <= G.muleClimbMax + EPS)) return WALK;
+    for (let j = 1; j <= FOOT_TO; j++) {
+      const ci = i + di * j, ck = k + dk * j, h = this.height(ci, ck);
+      if (!(Math.abs(h - (j < EDGE_AT ? a : b)) <= G.muleStep + EPS)) return WALK;
+      if (!(Math.abs(this.height(ci + dk, ck + di) - h) <= G.muleStep + EPS) || !(Math.abs(this.height(ci - dk, ck - di) - h) <= G.muleStep + EPS)) return WALK;
+    }
+    return this.drivable(i + di * END_AT, k + dk * END_AT) ? (rise > 0 ? UP : DOWN) : WALK;
+  }
+
+  /** A climb from (ax, az) to (bx, bz) was refused on the spot: left out of plans until the ground changes. */
+  refuse(ax: number, az: number, bx: number, bz: number): void {
+    const o = 4 * this.refusedNext;
+    this.refused[o] = Math.floor(ax / CELL);
+    this.refused[o + 1] = Math.floor(az / CELL);
+    this.refused[o + 2] = Math.floor(bx / CELL);
+    this.refused[o + 3] = Math.floor(bz / CELL);
+    this.refusedNext = (this.refusedNext + 1) % G.mulePathRefused;
+    this.refusedN = Math.min(G.mulePathRefused, this.refusedN + 1);
+  }
+
+  private isRefused(ai: number, ak: number, bi: number, bk: number): boolean {
+    for (let j = 0; j < this.refusedN; j++) {
+      const o = 4 * j;
+      if (this.refused[o] === ai && this.refused[o + 1] === ak && this.refused[o + 2] === bi && this.refused[o + 3] === bk) return true;
+    }
+    return false;
   }
 
   /** A move from cell `from` to (i, k) at total cost g, reached by `kind`: kept when cheaper than what it had. */

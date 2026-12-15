@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { PathPlanner, Route, WALK, type PathGround } from '../../src/game/mulePath';
+import { DOWN, PathPlanner, Route, UP, WALK, type PathGround } from '../../src/game/mulePath';
 
 const G = T.gear;
 const C = G.mulePathCell;
@@ -70,6 +70,9 @@ describe('mule route planner', () => {
     const { r } = plan(ground((x) => (x < 5 ? 2 : 0)), O, O, { x: 12 + O, y: 0, z: O });
     expect(r.reached).toBe(false);
     expect(r.whole).toBe(true);
+    // It does go some way (a planner that never moves must fail).
+    expect(r.length).toBeGreaterThan(0);
+    expect(Math.max(...legs(r).map((p) => p.x))).toBeGreaterThan(3);
     for (const p of legs(r)) {
       expect(p.x).toBeLessThan(5);
       expect(p.kind).toBe(WALK);
@@ -131,5 +134,50 @@ describe('mule route planner', () => {
     p.forget(6, -3, 8, 3);
     expect(plan(g, O, O, to, Infinity, p).r.length).toBeGreaterThan(1);
     expect(reads).toBeGreaterThan(first);
+  });
+
+  it('crosses a one-block step as a climb, up and down, square to the edge', () => {
+    for (const up of [true, false]) {
+      const h: H = (x) => ((x >= 6) === up ? 1 : 0);
+      const { r } = plan(ground(h), O, O, { x: 14 + O, y: up ? 1 : 0, z: O });
+      expect(r.reached).toBe(true);
+      const ps = legs(r), i = ps.findIndex((q) => q.kind !== WALK);
+      expect(ps.filter((q) => q.kind !== WALK)).toHaveLength(1);
+      expect(ps[i].kind).toBe(up ? UP : DOWN);
+      const a = i > 0 ? ps[i - 1] : { x: r.sx, z: r.sz };
+      // From 1.75 m short of the edge (room to turn on the spot) to 1.25 m past it, straight across.
+      expect(a.x).toBeCloseTo(4.25, 9);
+      expect(ps[i].x).toBeCloseTo(7.25, 9);
+      expect(ps[i].z).toBeCloseTo(a.z, 9);
+      expect(ps[i].y).toBeCloseTo(up ? 1 : 0, 9);
+    }
+  });
+
+  it('climbs no more than one block, and only onto a footprint\'s length of ground', () => {
+    // 2 m up: no climb; it plans to the nearest cell below.
+    const two = plan(ground((x) => (x >= 6 ? 2 : 0)), O, O, { x: 14 + O, y: 2, z: O }).r;
+    expect(two.reached).toBe(false);
+    expect(legs(two).every((q) => q.kind === WALK)).toBe(true);
+    // A row of blocks 1 m high, 1 m deep and 12 m long: not climbed; it plans round its end.
+    const row = (x: number, z: number) => x >= 6 && x < 7 && Math.abs(z) < 6;
+    const round = plan(ground((x, z) => (row(x, z) ? 1 : 0)), O, O, { x: 14 + O, y: 0, z: O }).r;
+    expect(round.reached).toBe(true);
+    expect(legs(round).every((q) => q.kind === WALK)).toBe(true);
+    expect(Math.max(...legs(round).map((q) => Math.abs(q.z)))).toBeGreaterThan(6);
+  });
+
+  it('leaves out a climb refused on the spot, until the ground changes', () => {
+    // A platform 1 m high and 12 m across, with you on it.
+    const g = ground((x, z) => (x >= 6 && x < 18 && Math.abs(z) < 6 ? 1 : 0));
+    const to = { x: 12 + O, y: 1, z: O }, p = new PathPlanner();
+    const leg = (r: Route) => {
+      const i = legs(r).findIndex((q) => q.kind === UP);
+      return { ax: i > 0 ? r.x[i - 1] : r.sx, az: i > 0 ? r.z[i - 1] : r.sz, bx: r.x[i], bz: r.z[i] };
+    };
+    const first = leg(plan(g, O, O, to, Infinity, p).r);
+    p.refuse(first.ax, first.az, first.bx, first.bz);
+    expect(leg(plan(g, O, O, to, Infinity, p).r)).not.toEqual(first);
+    p.forgetAll();
+    expect(leg(plan(g, O, O, to, Infinity, p).r)).toEqual(first);
   });
 });
