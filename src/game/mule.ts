@@ -1,7 +1,8 @@
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { Cargo } from './cargo';
-import { PathPlanner, Route, WALK, type PathGround } from './mulePath';
+import { restPose, climbPose, type ClimbPose } from './muleClimb';
+import { PathPlanner, Route, UP, WALK, type PathGround } from './mulePath';
 import type { Solidity } from './player';
 
 const G = T.gear;
@@ -49,6 +50,10 @@ const MOVED = 1;
 const EDGE = 2;
 /** At the end of a route that cannot reach the target: waiting there (mule path design, 2). */
 const WAIT = 3;
+/** A climb's stages: turning square to the edge, looking at the ground past it, on its way. */
+const ALIGN = 1;
+const CHECK = 2;
+const CLIMB = 3;
 /** A block's side, m: a changed block's column is this wide. */
 const BLOCK = 1;
 /** Every candidate drive() may try: the direct heading, the kept steering heading, then each turn either side. */
@@ -230,6 +235,23 @@ export class Mule {
   private readonly planMore = (): boolean => Mule.clock() - this.planFrom < G.mulePathMs;
   /** When the plan began this step, on the clock, ms. */
   private planFrom = 0;
+  /** The climb under way (mule path design, 3): 0 none, else ALIGN, CHECK or CLIMB. */
+  private climbStage = 0;
+  /** Its fixed path: from where it began to the leg's end, the rise found, how long it takes and has taken. */
+  private fromX = 0;
+  private fromY = 0;
+  private fromZ = 0;
+  private toX = 0;
+  private toZ = 0;
+  private climbRise = 0;
+  private climbFor = 0;
+  private climbTime = 0;
+  /** For drawing: the climb's pose, else level with the arms folded. */
+  readonly pose: ClimbPose = restPose({ along: 0, lift: 0, pitch: 0, arm: 0 });
+
+  get climbing(): boolean {
+    return this.climbStage === CLIMB;
+  }
 
   /** The clock the time budget is measured on, ms. Tests put a fake one here. */
   static clock: () => number = () => performance.now();
@@ -370,6 +392,10 @@ export class Mule {
   groundChanged(at?: readonly { x: number; z: number }[]): void {
     this.dirty = true;
     this.gen++;
+    // A change near a climb under way stops it (mule path design, 3); one being lined up is lined up again.
+    if (this.climbStage === CLIMB) {
+      if (!at || at.some((b) => segDist(b.x + BLOCK / 2, b.z + BLOCK / 2, this.fromX, this.fromZ, this.toX, this.toZ) <= G.mulePathNear)) this.stopClimb();
+    } else this.climbStage = 0;
     if (this.searching || this.escaping) this.rethink = true;
     if (!at) {
       this.planner.forgetAll();
@@ -607,6 +633,15 @@ export class Mule {
       this.lastSolid = s;
       this.gen++;
     }
+    if (this.climbStage === CLIMB) {
+      // A climb goes on along its fixed path; it does nothing else meanwhile (mule path design, 3).
+      this.climbOn(dt);
+      this.owed = 0;
+      this.waiting = false;
+      this.progress();
+      cap = Infinity;
+      return;
+    }
     // The time of steps cut short before anything moved is made up now (at most muleCatchUp), so a mule over budget
     // keeps its pace and falls at the right speed.
     const t = Math.min(dt + this.owed, G.muleCatchUp);
@@ -654,9 +689,10 @@ export class Mule {
     if (whole && following) this.sincePlan += t;
     // Stuck (mule path design, 2): no progress along its own route (closing on its waypoint, or reaching one) for
     // muleStuck seconds, having planned again since (blocked for mulePathBlocked seconds, it plans again), while
-    // following with a route and far, neither waiting nor escaping. Counted on whole steps only.
+    // following with a route and far, neither waiting nor escaping; lining up and looking at a climb (and climbing)
+    // count as progress. Counted on whole steps only.
     if (whole) {
-      if (following && this.planned && off > G.muleFollow + 1 && !this.waiting && !this.escaping && !this.searching) {
+      if (following && this.planned && this.climbStage === 0 && off > G.muleFollow + 1 && !this.waiting && !this.escaping && !this.searching) {
         if (this.route !== route) {
           // A new route: its distances are to another point, so this step counts neither way.
         } else if (this.wp !== wp) this.progress();
@@ -701,12 +737,15 @@ export class Mule {
    */
   private follow(s: Solidity, t: number, target: Vec3, ground: PathGround): number {
     const edge = target.y < this.y - G.muleStep;
-    if (Math.hypot(target.x - this.x, target.z - this.z) <= G.muleFollow) return this.drive(s, t, target.x, target.z, G.muleFollow, edge);
+    if (Math.hypot(target.x - this.x, target.z - this.z) <= G.muleFollow) {
+      this.climbStage = 0;
+      return this.drive(s, t, target.x, target.z, G.muleFollow, edge);
+    }
     const old = this.route;
-    if (!this.planner.busy && (!this.planned || this.sincePlan >= G.mulePathEvery
+    if (!this.planner.busy && this.climbStage === 0 && (!this.planned || this.sincePlan >= G.mulePathEvery
       || Math.hypot(target.x - old.tx, target.z - old.tz) > G.mulePathMoved
       || (this.wp >= old.length && !old.reached && !old.whole))) this.replan = true;
-    if (this.replan && !this.planner.busy) {
+    if (this.replan && !this.planner.busy && this.climbStage === 0) {
       this.planner.start(this.x, this.z, target.x, target.y, target.z);
       this.replan = false;
       this.plans++;
@@ -720,15 +759,106 @@ export class Mule {
     const r = this.route;
     while (this.wp < r.length && r.kind[this.wp] === WALK && Math.hypot(r.x[this.wp] - this.x, r.z[this.wp] - this.z) <= G.mulePathReach) this.wp++;
     if (this.wp >= r.length) return r.reached ? this.drive(s, t, target.x, target.z, G.muleFollow, edge) : r.whole ? WAIT : IDLE;
-    // A climb leg: it holds at the leg's start (the climb itself is the next task's).
-    if (r.kind[this.wp] !== WALK) return IDLE;
+    if (r.kind[this.wp] !== WALK) return this.climbLeg(s, t, r);
     if (r.reached && this.wp === r.length - 1) return this.drive(s, t, target.x, target.z, G.muleFollow, edge);
     return this.drive(s, t, r.x[this.wp], r.z[this.wp], 0, false);
   }
 
-  /** Takes the finished plan's route; the waypoints it has driven past since the plan began are skipped. */
+  /**
+   * The climb leg into waypoint wp (mule path design, 3): it drives to the leg's start, turns on the spot square to the
+   * edge (muleTurnRate), then looks with the solidity: at the end every footprint sample finds ground, the rise is over
+   * muleStep and at most muleClimbMax, the slope is within muleSlope, and the body has room there and over the edge
+   * midway at the higher level. Then it climbs. A turn or a look that fails refuses the leg.
+   */
+  private climbLeg(s: Solidity, t: number, r: Route): number {
+    const ax = this.wp > 0 ? r.x[this.wp - 1] : r.sx, az = this.wp > 0 ? r.z[this.wp - 1] : r.sz;
+    const bx = r.x[this.wp], bz = r.z[this.wp], heading = Math.atan2(-(bx - ax), -(bz - az));
+    if (this.climbStage === 0) {
+      if (Math.hypot(ax - this.x, az - this.z) > G.mulePathAlign) return this.drive(s, t, ax, az, 0, false);
+      this.climbStage = ALIGN;
+    }
+    if (this.climbStage === ALIGN) {
+      const d = turn(heading - this.heading), most = G.muleTurnRate * RAD * t;
+      const h = Math.abs(d) <= most ? heading : this.heading + Math.sign(d) * most;
+      if (!this.passable(s, this.x, this.z, h)) return this.out ? IDLE : this.refuse(ax, az, bx, bz);
+      this.heading = h;
+      if (h !== heading) return MOVED;
+      this.climbStage = CHECK;
+    }
+    const up = r.kind[this.wp] === UP, keep = this.base;
+    // The footing is judged on its own: no hole relative to where it stands now.
+    this.base = NaN;
+    const g = this.rest(s, bx, bz, heading, up ? this.y + G.muleClimbMax : this.y, up ? this.y + G.muleStep : this.y - G.muleClimbMax - G.muleCell);
+    const rise = g - this.y;
+    const ok = !this.out && Math.abs(rise) > G.muleStep && Math.abs(rise) <= G.muleClimbMax + EPS && this.footed() && this.tilt(g)
+      && this.clear(s, bx, bz, heading, g) && this.clear(s, (ax + bx) / 2, (az + bz) / 2, heading, Math.max(this.y, g));
+    this.base = keep;
+    if (this.out) return IDLE;
+    if (!ok) return this.refuse(ax, az, bx, bz);
+    this.fromX = this.x;
+    this.fromY = this.y;
+    this.fromZ = this.z;
+    this.toX = bx;
+    this.toZ = bz;
+    this.climbRise = rise;
+    this.climbFor = up ? G.muleClimbUp : G.muleClimbDown;
+    this.climbTime = 0;
+    this.climbStage = CLIMB;
+    return MOVED;
+  }
+
+  /** Every sample of the footprint just rested found ground in the scan. */
+  private footed(): boolean {
+    for (let i = 0; i < PTS.length; i++) if (!Number.isFinite(this.h[i])) return false;
+    return true;
+  }
+
+  /** The climb from (ax, az) to (bx, bz) cannot be made here: the planner leaves it out, and it plans again. */
+  private refuse(ax: number, az: number, bx: number, bz: number): number {
+    this.planner.refuse(ax, az, bx, bz);
+    this.climbStage = 0;
+    this.planned = false;
+    this.replan = true;
+    return IDLE;
+  }
+
+  /** Moves along the climb's fixed path; at its end it stands level on the new ground and settles there. */
+  private climbOn(dt: number): void {
+    this.climbTime += dt;
+    const u = Math.min(1, this.climbTime / this.climbFor);
+    climbPose(u, this.climbRise, this.pose);
+    this.x = this.fromX + (this.toX - this.fromX) * this.pose.along;
+    this.z = this.fromZ + (this.toZ - this.fromZ) * this.pose.along;
+    this.y = this.fromY + this.pose.lift;
+    if (u < 1) return;
+    this.climbStage = 0;
+    this.base = this.y;
+    this.gA = 0;
+    this.gR = 0;
+    this.vy = 0;
+    this.onGround = true;
+    this.dirty = true;
+    this.wp++;
+    restPose(this.pose);
+  }
+
+  /** The ground changed under the climb: it stops where it is and settles as after any change, then plans again. */
+  private stopClimb(): void {
+    this.climbStage = 0;
+    restPose(this.pose);
+    this.onGround = false;
+    this.vy = 0;
+    this.planned = false;
+    this.replan = true;
+  }
+
+  /**
+   * Takes the finished plan's route; the waypoints it has driven past since the plan began are skipped. A climb being
+   * lined up or looked at is dropped (a plan begun before it can end meanwhile): on the new route it lines up afresh.
+   */
   private take(): void {
     this.route = this.planner.swap(this.route);
+    this.climbStage = 0;
     this.planned = true;
     this.sincePlan = 0;
     this.blocked = 0;
@@ -921,6 +1051,7 @@ export class Mule {
     this.mode = this.mode === 'follow' ? 'stay' : 'follow';
     // Staying it plans nothing; following again it plans afresh (mule path design, 2).
     this.planner.cancel();
+    if (this.climbStage !== CLIMB) this.climbStage = 0;
     this.planned = false;
     this.replan = true;
     return this.mode;

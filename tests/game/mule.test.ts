@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Mule } from '../../src/game/mule';
+import { ARM_FOLD } from '../../src/game/muleClimb';
 import type { PathGround } from '../../src/game/mulePath';
 
 const G = T.gear;
@@ -53,6 +54,8 @@ const run = (m: Mule, s: Solid, seconds: number, target: P, each?: (m: Mule) => 
 };
 const far: P = { x: 20, y: 0, z: 0 };
 const flat = (m: Mule, p: P) => Math.hypot(p.x - m.x, p.z - m.z);
+/** An angle wrapped into −π to π. */
+const turn = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 /**
  * Points round the edge of the 2 m × 1.4 m footprint, a tenth of each side apart, and its centre (forward is
  * (−sin heading, −cos heading)), less `inset` all round:
@@ -224,16 +227,136 @@ describe('mule', () => {
     expect(m.x).toBeGreaterThan(1);
   });
 
-  it('climbs a 0.5 m step, not a 0.6 m one', () => {
+  it('climbs a 0.5 m step driving, and a 0.6 m one only as a climb on its route', () => {
     const a = new Mule(0, 0, 0);
-    run(a, ledge(G.muleStep), 10, far);
+    let climbed = false;
+    run(a, ledge(G.muleStep), 10, far, (m) => (climbed ||= m.climbing));
     expect(a.x).toBeGreaterThan(4);
     expect(a.y).toBeCloseTo(G.muleStep, 3);
+    expect(climbed).toBe(false);
     const b = new Mule(0, 0, 0);
-    run(b, ledge(0.6), 10, far, (m) => {
-      for (const c of footprint(m)) expect(c.x).toBeLessThan(2);
+    run(b, ledge(0.6), 15, far, (m) => {
+      // Never over the edge while steering: only a climb takes it up.
+      if (!m.climbing && m.y < 0.3) for (const c of footprint(m)) expect(c.x).toBeLessThan(2);
     });
-    expect(b.y).toBeCloseTo(0, 3);
+    expect(b.y).toBeCloseTo(0.6, 3);
+    expect(b.x).toBeGreaterThan(4);
+  });
+
+  it('climbs a 1 m step up and down its route, ending level, with its cargo', () => {
+    for (const up of [true, false]) {
+      // Up: the ground rises 1 m at x = 2. Down: it falls 1 m there, the mule starting on top.
+      const s: Solid = up ? ledge(1) : (x, y) => (y < (x < 2 ? 1 : 0) ? 1 : -1);
+      const m = new Mule(0, up ? 0 : 1, 0);
+      m.cargo.add({ kind: 'block', material: 2 }, 1500);
+      let climbing = 0, steepest = 0;
+      run(m, s, 15, far, (n) => {
+        if (n.climbing) climbing += DT;
+        steepest = Math.max(steepest, Math.abs(n.pose.pitch));
+      });
+      expect(m.y).toBeCloseTo(up ? 1 : 0, 3);
+      expect(m.x).toBeGreaterThan(6);
+      expect(climbing).toBeCloseTo(up ? G.muleClimbUp : G.muleClimbDown, 1);
+      expect(steepest).toBeCloseTo((G.muleClimbPitch * Math.PI) / 180, 2);
+      expect(m.climbing).toBe(false);
+      expect(m.pose.pitch).toBe(0);
+      expect(m.pose.arm).toBeCloseTo(ARM_FOLD, 9);
+      expect(m.cargo.count(2)).toBe(1);
+    }
+  });
+
+  it('refuses a climb with no room above or no footing on top, and does not climb there', () => {
+    // The planner is told of a clean 1 m step; the solidity has a roof 2 m up over it, or a top only 1 m deep.
+    const step = ledge(1);
+    const roof: Solid = (x, y) => (y < 0 || (x >= 2 && y < 1) || (x >= 1.5 && y >= 2 && y < 3) ? 1 : -1);
+    const shallow: Solid = (x, y) => (y < 0 || (x >= 2 && x < 3 && y < 1) ? 1 : -1);
+    for (const s of [roof, shallow]) {
+      const m = new Mule(0, 0, 0);
+      run(m, s, 10, far, (n) => expect(n.climbing).toBe(false), groundOf(step));
+      expect(m.y).toBeCloseTo(0, 3);
+    }
+  });
+
+  it('stops a climb when the ground under it changes, and settles onto the ground', () => {
+    let dug = false;
+    const step = ledge(1);
+    const s: Solid = (x, y) => (y < 0 || (!dug && x >= 2 && y < 1) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    for (let t = 0; !m.climbing && t < 10; t += DT) m.step(DT, far, s, groundOf(step));
+    expect(m.climbing).toBe(true);
+    run(m, s, 1, far, undefined, groundOf(step));
+    dug = true;
+    m.groundChanged([{ x: 2, z: 0 }]);
+    expect(m.climbing).toBe(false);
+    expect(m.pose.pitch).toBe(0);
+    run(m, s, 3, { x: m.x, y: 0, z: m.z }, undefined, groundOf(step));
+    expect(m.y).toBeCloseTo(0, 3);
+  });
+
+  it('drops a climb it was lining up when a plan under way gives it another route, and plans on after', () => {
+    const g = G as { mulePathExpand: number };
+    const was = g.mulePathExpand;
+    try {
+      const step = ledge(1);
+      const m = new Mule(0, 0, 0);
+      const to = { x: 20, y: 0, z: 0 };
+      while (m.plans === 0 || m.x === 0) m.step(DT, to, step, groundOf(step));
+      // You turn back west just before it lines up at the climb: that plan runs slowly, finishing while it turns.
+      g.mulePathExpand = 4;
+      to.x = -20;
+      const h = m.heading;
+      let turned = false;
+      run(m, step, 3, to, (n) => (turned ||= Math.abs(turn(n.heading - h)) > 0.3));
+      g.mulePathExpand = was;
+      expect(turned).toBe(true);
+      expect(m.climbing).toBe(false);
+      const plans = m.plans;
+      to.z = 5;
+      run(m, step, 0.5, to);
+      expect(m.plans).toBe(plans + 1);
+    } finally {
+      g.mulePathExpand = was;
+    }
+  });
+
+  it('lining up, a look carried over many steps and a long climb are progress: never stuck, no plan mid-climb', () => {
+    // A 12 s climb (past muleStuck and mulePathBlocked); each solidity call over the step (at 1.25 m and up) takes 2 ms
+    // while it is still below, so the look at the step runs one such call a step.
+    const g = G as { muleClimbUp: number };
+    const was = g.muleClimbUp;
+    g.muleClimbUp = 12;
+    try {
+      let now = 0;
+      Mule.clock = () => now;
+      const step = ledge(1);
+      const m = new Mule(0, 0, 0);
+      let slowSteps = 0, slow = false;
+      const s: Solid = (x, y, z) => {
+        if (y >= 1.25 && m.y < 0.5) {
+          now += 2;
+          slow = true;
+        }
+        return step(x, y, z);
+      };
+      let plans = -1, climbed = 0;
+      run(m, s, 25, far, (n) => {
+        if (slow) slowSteps++;
+        slow = false;
+        now = 0;
+        expect(n.stuck).toBe(false);
+        if (plans < 0 && n.plans > 0) plans = n.plans;
+        if (n.climbing) {
+          climbed += DT;
+          expect(n.plans).toBe(plans);
+        }
+      }, groundOf(step));
+      expect(slowSteps).toBeGreaterThan(10);
+      expect(climbed).toBeCloseTo(12, 1);
+      expect(m.y).toBeCloseTo(1, 3);
+      expect(m.x).toBeGreaterThan(6);
+    } finally {
+      g.muleClimbUp = was;
+    }
   });
 
   it('climbs a 30° slope but not a 40° one', () => {
