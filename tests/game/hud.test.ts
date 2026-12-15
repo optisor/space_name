@@ -26,6 +26,7 @@ describe('hud formatters', () => {
     const mule = { state: 'Following' as const, kg: 2700, dist: 6.2, bearing: 0, near: true, load: [] };
     expect(muleText(mule)).toBe('Mule following · 2.7 t · 6 m');
     expect(muleText({ ...mule, state: 'Stuck', dist: 23 })).toBe('Mule stuck · 23 m');
+    expect(muleText({ ...mule, state: 'Waiting', dist: 9 })).toBe("Can't reach you: waiting · 9 m");
   });
 
   it('computes the suffocation vignette: opacity follows suffocating, the clear radius narrows 60% to 20%', () => {

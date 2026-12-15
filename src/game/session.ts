@@ -833,10 +833,11 @@ export class GameSession {
   }
 
   /** Browser checks: the mule's state. */
-  debugMule(): { x: number; y: number; z: number; heading: number; mode: string; stuck: boolean; ready: boolean; dist: number; kg: number; stacks: { item: ItemKind; count: number; kg: number }[] } {
+  debugMule(): { x: number; y: number; z: number; heading: number; mode: string; stuck: boolean; ready: boolean; plans: number; waiting: boolean; climbing: boolean; dist: number; kg: number; stacks: { item: ItemKind; count: number; kg: number }[] } {
     const m = this.mule, pl = this.player;
     return {
       x: m.x, y: m.y, z: m.z, heading: m.heading, mode: m.mode, stuck: m.stuck, ready: this.muleReady,
+      plans: m.plans, waiting: m.waiting, climbing: m.climbing,
       dist: Math.hypot(m.x - pl.x, m.y - pl.y, m.z - pl.z), kg: m.cargo.kg(),
       stacks: m.cargo.stacks.map((s) => ({ item: s.item, count: s.count, kg: s.kg })),
     };
@@ -2024,20 +2025,31 @@ export class GameSession {
     v.drawScreens(baseScreen(this.base.screenState(this.sun)));
   }
 
-  /** Places the mule's model: tilted to the ground under its front and back, its load redrawn when it changes. */
+  /**
+   * Places the mule's model: tilted to the ground under its front and back, or on a climb in the climb's pose (its bed,
+   * load and any body tilting with it); its arms; its load redrawn when it changes.
+   */
   private drawMule(): void {
     const md = this.muleModel, m = this.mule, d = this.muleDrawn;
     if (!md) return;
-    if (m.x !== d.x || m.y !== d.y || m.z !== d.z || m.heading !== d.heading) {
-      d.x = m.x;
-      d.y = m.y;
-      d.z = m.z;
-      d.heading = m.heading;
-      d.rise = this.muleReady ? m.rise(this.solid) : 0;
+    if (m.climbing) {
+      md.root.position.set(m.x, m.y, m.z);
+      md.root.rotation.set(m.pose.pitch, m.heading, 0);
+      // Tilted to the ground again once it is down.
+      d.x = NaN;
+    } else {
+      if (m.x !== d.x || m.y !== d.y || m.z !== d.z || m.heading !== d.heading) {
+        d.x = m.x;
+        d.y = m.y;
+        d.z = m.z;
+        d.heading = m.heading;
+        d.rise = this.muleReady ? m.rise(this.solid) : 0;
+      }
+      // The higher end rests at the mule's height; the model pitches nose up for a rise.
+      md.root.position.set(m.x, m.y - Math.abs(d.rise) / 2, m.z);
+      md.root.rotation.set(Math.atan2(d.rise, G.muleLength), m.heading, 0);
     }
-    // The higher end rests at the mule's height; the model pitches nose up for a rise.
-    md.root.position.set(m.x, m.y - Math.abs(d.rise) / 2, m.z);
-    md.root.rotation.set(Math.atan2(d.rise, G.muleLength), m.heading, 0);
+    md.setArms(m.pose.arm);
     const c = m.cargo, kg = c.kg();
     if (kg !== d.kg || c.stacks.length !== d.stacks) {
       d.kg = kg;

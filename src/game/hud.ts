@@ -36,10 +36,10 @@ export function batteryText(charge: number, swapping: number): string {
   return swapping > 0 ? `Swapping ${pct(swapping)}%` : `Laser ${pct(charge)}%`;
 }
 
-/** "Mule following · 2.7 t · 6 m", "Mule stuck · 23 m", "Mule waiting at the edge · 9 m". */
+/** "Mule following · 2.7 t · 6 m", "Mule stuck · 23 m", "Can't reach you: waiting · 9 m" (mule path design, 4). */
 export function muleText(m: HudState['mule']): string {
   if (m.state === 'Stuck') return `Mule stuck · ${formatDistance(m.dist)}`;
-  if (m.state === 'Waiting') return `Mule waiting at the edge · ${formatDistance(m.dist)}`;
+  if (m.state === 'Waiting') return `Can't reach you: waiting · ${formatDistance(m.dist)}`;
   return `Mule ${m.state.toLowerCase()} · ${formatMass(m.kg)} · ${formatDistance(m.dist)}`;
 }
 
@@ -256,6 +256,7 @@ export class Hud {
     setText(this.crew, `Crew ${s.crewLeft}`);
     setText(this.muleEl, muleText(s.mule));
     this.muleEl.classList.toggle('warn', s.mule.state === 'Stuck');
+    this.muleEl.classList.toggle('wait', s.mule.state === 'Waiting');
 
     // The hands, the belt and the right hand's tool.
     const h = s.hands;

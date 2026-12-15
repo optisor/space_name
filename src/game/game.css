@@ -42,6 +42,7 @@
 .crew { font-size: 18px; }
 .mule-state { font-size: 14px; }
 .mule-state.warn { color: #ffb36b; }
+.mule-state.wait { color: #ffe27a; }
 .pack-short { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; }
 .pack-short .line { display: flex; align-items: center; gap: 6px; }
 .pack-short .swatch { width: 10px; height: 10px; }
