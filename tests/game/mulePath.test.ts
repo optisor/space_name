@@ -153,6 +153,17 @@ describe('mule route planner', () => {
     }
   });
 
+  it('drives a smooth 25° slope, rising 1.05 m over 3 m and more, never climbing it', () => {
+    // From x = 2 the ground rises at 25° for 8 m (3.7 m), then is level: up it, and back down.
+    const h: H = (x) => Math.max(0, Math.min(8, x - 2)) * Math.tan((25 * Math.PI) / 180);
+    const top = h(20, 0);
+    for (const [from, to] of [[O, { x: 20 + O, y: top, z: O }], [20 + O, { x: O, y: 0, z: O }]] as const) {
+      const { r } = plan(ground(h), from, O, to);
+      expect(r.reached).toBe(true);
+      expect(legs(r).every((q) => q.kind === WALK)).toBe(true);
+    }
+  });
+
   it('climbs no more than one block, and only onto a footprint\'s length of ground', () => {
     // 2 m up: no climb; it plans to the nearest cell below.
     const two = plan(ground((x) => (x >= 6 ? 2 : 0)), O, O, { x: 14 + O, y: 2, z: O }).r;

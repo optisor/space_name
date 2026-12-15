@@ -288,7 +288,8 @@ export class PathPlanner {
 
   /**
    * A climb from drivable cell (i, k) along axis (di, dk) (a block's faces lie along the axes): UP or DOWN when the
-   * ground rises (falls) by more than muleStep and at most muleClimbMax between TURN and EDGE_AT cells ahead, the cells
+   * ground rises (falls) by more than muleStep and at most muleClimbMax between TURN and EDGE_AT cells ahead (a face:
+   * a smooth slope rising as much over the climb's length is driven, never climbed), the cells
    * before the edge are level with the start and those from it to FOOT_TO level with the end, each with its neighbours
    * across the way level with it (the edge is square across the footprint), and the end is drivable; else WALK (none).
    * The rise is read first, so flat ground costs two heights.
@@ -296,6 +297,9 @@ export class PathPlanner {
   private climb(i: number, k: number, di: number, dk: number): number {
     const a = this.height(i, k), b = this.height(i + di * END_AT, k + dk * END_AT), rise = b - a;
     if (!(Math.abs(rise) > G.muleStep + EPS && Math.abs(rise) <= G.muleClimbMax + EPS)) return WALK;
+    // A block face, not a smooth slope: the rise over muleStep lies between the two cells either side of the edge.
+    const step = this.height(i + di * EDGE_AT, k + dk * EDGE_AT) - this.height(i + di * TURN, k + dk * TURN);
+    if (!(Math.abs(step) > G.muleStep + EPS) || Math.sign(step) !== Math.sign(rise)) return WALK;
     for (let j = 1; j <= FOOT_TO; j++) {
       const ci = i + di * j, ck = k + dk * j, h = this.height(ci, ck);
       if (!(Math.abs(h - (j < EDGE_AT ? a : b)) <= G.muleStep + EPS)) return WALK;
