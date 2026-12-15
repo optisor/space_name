@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Equipment screen layouts</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0d10;color:#d8dde3;font:13px/1.35 system-ui,sans-serif}
+header{padding:14px 22px 6px}h1{margin:0 0 4px;font-size:18px}header p{margin:0;color:#9aa4ae;max-width:1150px}
+.tabs{display:flex;gap:8px;padding:10px 22px;align-items:center;flex-wrap:wrap}
+.tabs button{background:#1d242c;color:#dfe5ea;border:1px solid #33404c;border-radius:6px;padding:6px 14px;cursor:pointer;font:inherit}
+.tabs button.on{background:#3f6f9a;border-color:#5a8fbd}
+.tabs label{margin-left:18px;display:flex;gap:6px;align-items:center;cursor:pointer}
+.screen{margin:0 22px 22px;height:660px;background:#12161b;border:1px solid #2a333d;border-radius:10px;position:relative;overflow:hidden;display:none}
+.screen.on{display:block}
+.title{position:absolute;top:10px;left:16px;font-size:15px;font-weight:600;letter-spacing:.04em;color:#e8edf2}
+.slot{position:absolute;width:72px;height:72px;border:1px dashed #4a5866;border-radius:10px;background:#171d24cc;transition:background .12s;z-index:2}
+.slot img{width:100%;height:100%;display:block;pointer-events:none}
+.slot.empty img{opacity:.18;filter:grayscale(1)}
+.slot .lab{position:absolute;left:0;right:0;top:100%;margin-top:2px;text-align:center;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#7f8b97;white-space:nowrap}
+.slot.ok{background:#1e3a2acc;border-color:#4caf78;border-style:solid}
+.slot.bad{background:#3a1e1ecc;border-color:#c45050}
+.slot.locked{opacity:.4}.slot.locked::after{content:"🔒";position:absolute;right:3px;top:1px;font-size:12px}
+.tier{position:absolute;right:4px;bottom:3px;font-size:10px;font-weight:700;color:#e2b955;text-shadow:0 1px 2px #000}
+.tile{position:relative;width:72px;height:72px;border:1px solid #33404c;border-radius:10px;background:#1a2028;cursor:grab}
+.tile img{width:100%;height:100%;display:block;pointer-events:none}
+.tile:hover{border-color:#5a8fbd;background:#1f2933}
+.store{position:absolute;overflow:auto;z-index:3}
+.store .src{display:flex;gap:6px;margin-bottom:8px}
+.store .src span{width:44px;height:34px;border-radius:7px;background:#1d242c;border:1px solid #33404c;display:flex;align-items:center;justify-content:center;font-size:18px}
+.store .src span.on{background:#2c4a63;border-color:#4d7ca3}
+.grid{display:flex;flex-wrap:wrap;gap:7px}
+.stats{position:absolute;background:#151b21;border:1px solid #26303a;border-radius:8px;padding:10px 12px;z-index:3}
+.stats div{display:flex;justify-content:space-between;gap:14px;padding:2px 0;align-items:center}.stats em{font-style:normal;color:#eef2f5;font-weight:600}
+.stats .up{color:#5fd08a}.stats .down{color:#e06a6a}
+.stats .ic{font-size:15px;width:22px}
+.fig{position:absolute;pointer-events:none;z-index:1}
+.cap{position:absolute;font-size:11px;color:#7f8b97;text-transform:uppercase;letter-spacing:.08em}
+#tip{position:fixed;pointer-events:none;background:#000c;color:#fff;padding:3px 8px;border-radius:5px;font-size:12px;display:none;z-index:9}
+#sheet{margin:0 22px 30px}#sheet h2{font-size:15px;margin:18px 0 8px}
+#sheet .row{display:flex;gap:10px;align-items:center;margin-bottom:8px}#sheet .row b{width:110px;color:#9aa4ae;font-weight:500}
+#sheet .cell{text-align:center;font-size:11px;color:#9aa4ae;width:110px}#sheet .cell img{width:110px;height:110px;background:#1a2028;border-radius:10px;border:1px solid #2a333d}
+</style></head><body>
+<header><h1>Which layout for the equipment screen?</h1>
+<p>Every item is a picture, drawn from its 3D model. Drag a picture from storage (top right: locker 🚀, backpack 🎒, mule 🚜) onto the body. A slot lights green if it fits. The figure changes to show what you wear, and hovering an item previews it on the figure. Tick "Outside" to see what's locked away from the lander. All the item pictures are listed at the bottom. Reply in chat with A, B or C.</p></header>
+<div class="tabs"><button data-s="A" class="on">A · Slots around the figure</button><button data-s="B">B · Slots on the body</button><button data-s="C">C · Front and back</button>
+<label><input type="checkbox" id="outside">Outside (not aboard)</label></div>
+<div class="screen on" id="A"></div><div class="screen" id="B"></div><div class="screen" id="C"></div>
+<div id="sheet"></div><div id="tip"></div>
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.171.0/build/three.module.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+// ---------- rendering ----------
+const R = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+R.setClearColor(0x000000, 0);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xdfe6f0, 0x2a2622, 1.0));
+const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(2, 4, -4); scene.add(key);
+const rim = new THREE.DirectionalLight(0xbfd0ff, 1.2); rim.position.set(-2, 3, 4); scene.add(rim);
+const cam = new THREE.PerspectiveCamera(28, 1, 0.01, 50);
+const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, metalness: 0.05, flatShading: true, ...o });
+const add = (geo, mat, parent, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
+const skin = M(0xc8946e), hair = M(0x3a2a1e), dark = M(0x23272c), metal = M(0x7d848c, { metalness: 0.6, roughness: 0.4 });
+const glowM = (c) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1.6 });
+
+// ---------- item models (front is -z, origin at the attach point) ----------
+const SUITS = {
+  0: { suit: M(0x3b4048), trim: M(0x2a2e33), joint: M(0x2a2e33), r: 0.85 },
+  1: { suit: M(0xc9ccd0), trim: M(0xe0702a), joint: M(0x4a5058), r: 0.9, bands: true },
+  2: { suit: M(0xc98a32), trim: M(0x4b4f55, { metalness: 0.5 }), joint: M(0x3a3d42), r: 1.1, armour: true },
+  3: { suit: M(0xe9e6dd), trim: M(0x9aa0a6, { metalness: 0.4 }), joint: M(0xcfcac0), r: 1.25 },
+};
+const BUILD = {
+  helmet(t) {
+    const g = new THREE.Group();
+    const r = [0, 0.15, 0.17, 0.19][t];
+    const shellM = [null, M(0xd5d8dc), M(0x5a5f66, { metalness: 0.3 }), M(0xeeebe4)][t];
+    const visM = [null, M(0x1a2430, { metalness: 0.6, roughness: 0.1 }), M(0x22303a, { metalness: 0.7, roughness: 0.15 }), M(0xc9962e, { metalness: 0.9, roughness: 0.2 })][t];
+    const segs = [0, 16, 7, 16][t];
+    add(new THREE.SphereGeometry(r, segs, Math.max(5, segs - 4)), shellM, g, 0, 0.02, 0.01);
+    add(new THREE.SphereGeometry(r + 0.006, segs, 8, Math.PI * 1.2, Math.PI * 0.6, Math.PI * 0.25, Math.PI * 0.4), visM, g, 0, 0.02, 0.01);
+    add(new THREE.TorusGeometry(r * 0.72, 0.02, 6, 16), dark, g, 0, -r * 0.62, 0.01).rotation.x = Math.PI / 2;
+    if (t >= 2) for (const x of [-0.08, 0.08]) add(new THREE.CylinderGeometry(0.026, 0.026, 0.045, 8), glowM(0xfff2c0), g, x, r * 0.9, -0.07).rotation.x = Math.PI / 2.3;
+    if (t === 3) { add(new THREE.CylinderGeometry(0.006, 0.006, 0.22, 5), metal, g, 0.12, r + 0.08, 0.05); add(new THREE.BoxGeometry(0.05, 0.08, 0.1), M(0x9aa0a6), g, r + 0.01, 0.02, 0.0); add(new THREE.BoxGeometry(0.012, 0.05, 0.07), glowM(0x6fd3ff), g, r + 0.04, 0.02, 0.0); }
+    return g;
+  },
+  breath(t) {
+    const g = new THREE.Group();
+    const h = [0, 0.34, 0.4, 0.46][t];
+    add(new THREE.BoxGeometry(0.32, h, 0.1), M([0, 0xb9bdc2, 0x8c6a3a, 0xdedad2][t]), g, 0, 0, 0.05);
+    const n = t, xs = n === 1 ? [0] : n === 2 ? [-0.075, 0.075] : [-0.1, 0, 0.1];
+    for (const x of xs) { add(new THREE.CylinderGeometry(0.048, 0.048, h - 0.04, 10), metal, g, x, 0, 0.15); add(new THREE.CylinderGeometry(0.02, 0.02, 0.03, 8), M(0x3a7bd5), g, x, h / 2 - 0.005, 0.15); }
+    add(new THREE.BoxGeometry(0.08, 0.05, 0.02), glowM([0, 0x5fd08a, 0x5fd08a, 0x6fd3ff][t]), g, 0.09, h / 2 - 0.07, 0.0);
+    return g;
+  },
+  jet(t, k = 1) {
+    const g = new THREE.Group();
+    const s = [0, 0.8, 1.0, 1.2][t];
+    const x0 = 0.25 * k + 0.03 * s;
+    add(new THREE.BoxGeometry(0.42 * k, 0.05, 0.05), dark, g, 0, 0.12 * s, 0.03);
+    for (const side of [-1, 1]) {
+      add(new THREE.BoxGeometry(0.1 * s, 0.32 * s, 0.12 * s), M([0, 0xe0702a, 0x6f8aa3, 0xd9dde2][t], { metalness: 0.4 }), g, side * x0, 0, 0.03);
+      const nz = t === 3 ? [-0.025, 0.025] : [0];
+      for (const z of nz) add(new THREE.CylinderGeometry(0.03 * s, 0.045 * s, 0.07 * s, 8), dark, g, side * x0, -0.19 * s, 0.03 + z * s);
+    }
+    return g;
+  },
+  pack(t) {
+    const g = new THREE.Group();
+    const s = [0, 1, 1.3, 1.6][t];
+    add(new THREE.BoxGeometry(0.32, 0.22 * s, 0.16 * s), M([0, 0x5d6650, 0x6a5a40, 0x4a5a6a][t]), g, 0, 0, 0.08 * s);
+    add(new THREE.BoxGeometry(0.34, 0.03, 0.17 * s + 0.02), dark, g, 0, 0.06 * s, 0.08 * s);
+    for (const x of [-0.1, 0.1]) add(new THREE.BoxGeometry(0.03, 0.22 * s + 0.01, 0.01), dark, g, x, 0, 0.16 * s + 0.005);
+    return g;
+  },
+  boot(t) {
+    const g = new THREE.Group();
+    const bm = M([0, 0xd5d8dc, 0x4b4f55, 0xeeebe4][t]);
+    add(new THREE.BoxGeometry(0.12, 0.1, 0.26), bm, g, 0, -0.04, -0.05);
+    add(new THREE.CylinderGeometry(0.068, 0.072, 0.2, 8), bm, g, 0, 0.08, 0.02);
+    add(new THREE.CylinderGeometry(0.074, 0.074, 0.025, 8), dark, g, 0, 0.17, 0.02);
+    add(new THREE.SphereGeometry(0.062, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), bm, g, 0, 0.01, -0.15).scale.set(0.95, 0.8, 1);
+    add(new THREE.BoxGeometry(0.13, 0.03, 0.28), dark, g, 0, -0.09, -0.05);
+    if (t >= 2) for (let i = 0; i < 4; i++) add(new THREE.BoxGeometry(0.135, 0.02, 0.025), M(0x15181b), g, 0, -0.11, -0.16 + i * 0.075);
+    if (t === 3) { add(new THREE.BoxGeometry(0.1, 0.02, 0.2), M(0xb33a2a, { metalness: 0.6 }), g, 0, -0.125, -0.05); add(new THREE.BoxGeometry(0.15, 0.03, 0.03), glowM(0x6fd3ff), g, 0, 0.14, 0.02); }
+    return g;
+  },
+  boots(t) { const g = new THREE.Group(); const a = BUILD.boot(t); a.position.x = -0.09; const b = BUILD.boot(t); b.position.x = 0.09; g.add(a, b); return g; },
+  laser(t) {
+    const g = new THREE.Group();
+    const L = 0.2 + 0.05 * t;
+    add(new THREE.BoxGeometry(0.06 + 0.01 * t, 0.085, L), dark, g, 0, 0, -L / 2 + 0.05);
+    add(new THREE.BoxGeometry(0.035, 0.1, 0.04), dark, g, 0, -0.07, 0.02).rotation.x = -0.3;
+    add(new THREE.CylinderGeometry(0.02, 0.026, 0.12, 8), metal, g, 0, 0.01, -L + 0.0).rotation.x = Math.PI / 2;
+    const c = [0, 0x3fb8ff, 0x5fe07a, 0xb26bff][t];
+    add(new THREE.BoxGeometry(0.045, 0.045, 0.08), glowM(c), g, 0, 0.06, -L / 2 + 0.05);
+    add(new THREE.SphereGeometry(0.018, 8, 6), glowM(c), g, 0, 0.01, -L - 0.065);
+    return g;
+  },
+  charge() {
+    const g = new THREE.Group();
+    for (const [x, z] of [[0, 0], [0.08, 0.02], [-0.08, 0.02], [0.04, -0.07], [-0.04, -0.07]]) {
+      add(new THREE.CylinderGeometry(0.035, 0.035, 0.14, 10), M(0xb33a2a), g, x, 0, z);
+      add(new THREE.CylinderGeometry(0.008, 0.008, 0.05, 6), metal, g, x, 0.09, z);
+      add(new THREE.CylinderGeometry(0.036, 0.036, 0.02, 10), M(0xe2b955), g, x, 0.03, z);
+    }
+    return g;
+  },
+  battery() {
+    const g = new THREE.Group();
+    add(new THREE.BoxGeometry(0.1, 0.16, 0.06), M(0x2f353c), g);
+    add(new THREE.BoxGeometry(0.06, 0.12, 0.005), glowM(0x5fd08a), g, 0, -0.005, -0.031);
+    add(new THREE.BoxGeometry(0.04, 0.02, 0.03), metal, g, 0, 0.09, 0);
+    return g;
+  },
+  scanner() {
+    const g = new THREE.Group();
+    add(new THREE.BoxGeometry(0.1, 0.16, 0.035), M(0xd5d8dc), g);
+    add(new THREE.BoxGeometry(0.075, 0.08, 0.005), glowM(0x3fb8ff), g, 0, 0.025, -0.019);
+    add(new THREE.CylinderGeometry(0.006, 0.006, 0.1, 5), metal, g, 0.035, 0.12, 0);
+    add(new THREE.BoxGeometry(0.03, 0.02, 0.006), M(0xe0702a), g, -0.02, -0.05, -0.019);
+    return g;
+  },
+};
+
+// ---------- the figure ----------
+function limb(parent, len, r0, r1, mat, x, y, z, jm, jr) {
+  const pivot = new THREE.Group(); pivot.position.set(x, y, z); parent.add(pivot);
+  add(new THREE.CylinderGeometry(r0, r1, len, 8), mat, pivot, 0, -len / 2, 0);
+  if (jm) add(new THREE.SphereGeometry(jr, 8, 6), jm, pivot);
+  const end = new THREE.Group(); end.position.y = -len; pivot.add(end);
+  return { pivot, end };
+}
+function figure(w) {
+  const tier = (id) => (w[id] == null ? 0 : ITEMS[w[id]].tier);
+  const s = SUITS[tier('suit')], k = s.r;
+  const root = new THREE.Group(), pts = {};
+  const hips = new THREE.Group(); hips.position.y = 0.95; root.add(hips);
+  add(new THREE.CylinderGeometry(0.15 * k, 0.14 * k, 0.16, 10), s.suit, hips, 0, 0.02, 0);
+  const torso = new THREE.Group(); torso.position.y = 0.08; hips.add(torso);
+  add(new THREE.CylinderGeometry(0.19 * k, 0.15 * k, 0.5, 10), s.suit, torso, 0, 0.26, 0);
+  add(new THREE.SphereGeometry(0.19 * k, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), s.suit, torso, 0, 0.5, 0).scale.y = 0.45;
+  add(new THREE.BoxGeometry(0.16 * k, 0.12, 0.06), s.trim, torso, 0, 0.32, -0.17 * k);
+  if (s.bands) for (const y of [0.12, 0.42]) add(new THREE.CylinderGeometry(0.17 * k + 0.004, 0.17 * k + 0.004, 0.03, 12), s.trim, torso, 0, y, 0);
+  if (s.armour) add(new THREE.BoxGeometry(0.34 * k, 0.3, 0.06), s.trim, torso, 0, 0.3, -0.17 * k);
+  add(new THREE.CylinderGeometry(0.11, 0.12, 0.05, 12), s.trim, torso, 0, 0.56, 0);
+  const head = new THREE.Group(); head.position.y = 0.7; torso.add(head);
+  add(new THREE.SphereGeometry(0.1, 10, 8), skin, head);
+  add(new THREE.SphereGeometry(0.104, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2.4), hair, head, 0, 0.01, 0.01);
+  if (w.helmet != null) head.add(BUILD.helmet(tier('helmet')));
+  pts.helmet = [head, 0, 0.02, 0];
+  pts.suit = [torso, 0, 0.3, -0.2 * k];
+  const sh = 0.22 * k;
+  const arms = {};
+  for (const side of [1, -1]) { // +x is the figure's right
+    const up = limb(torso, 0.3, 0.06 * k, 0.055 * k, s.suit, side * sh, 0.5, 0, s.joint, 0.07 * k);
+    const low = limb(up.end, 0.28, 0.055 * k, 0.045 * k, s.suit, 0, 0, 0, s.joint, 0.058 * k);
+    add(new THREE.SphereGeometry(0.05 * k, 8, 6), s.trim, low.end, 0, -0.02, 0).scale.set(1, 1.3, 0.8);
+    if (s.armour) add(new THREE.SphereGeometry(0.085 * k, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), s.trim, up.pivot, 0, 0.02, 0);
+    up.pivot.rotation.z = side * 0.14;
+    arms[side] = { up, low };
+  }
+  const hand = (side, id) => {
+    const a = arms[side];
+    const it = w[id];
+    if (it != null) {
+      a.up.pivot.rotation.x = 0.45; a.low.pivot.rotation.x = 0.85;
+      const m = BUILD[ITEMS[it].model](ITEMS[it].tier);
+      m.rotation.x = -1.3; m.position.y = -0.07;
+      a.low.end.add(m);
+    } else a.low.pivot.rotation.x = 0.15;
+    pts[id] = [a.low.end, 0, -0.05, 0];
+  };
+  hand(1, 'rh'); hand(-1, 'lh');
+  const legs = [];
+  for (const side of [1, -1]) {
+    const up = limb(hips, 0.42, 0.085 * k, 0.07 * k, s.suit, side * 0.09 * k, -0.02, 0, s.joint, 0.08 * k);
+    const low = limb(up.end, 0.42, 0.068 * k, 0.055 * k, s.suit, 0, 0, 0, s.joint, 0.07 * k);
+    if (s.armour) add(new THREE.BoxGeometry(0.1 * k, 0.24, 0.04), s.trim, low.pivot, 0, -0.2, -0.065 * k);
+    if (w.boots != null) low.end.add(BUILD.boot(tier('boots')));
+    else add(new THREE.BoxGeometry(0.09 * k, 0.06, 0.2), s.suit, low.end, 0, -0.03, -0.04);
+    legs.push(low);
+  }
+  pts.boots = [root, 0, 0.06, -0.05];
+  // belt with pouches for the four belt slots
+  const belt = new THREE.Group(); belt.position.y = 0.06; hips.add(belt);
+  add(new THREE.TorusGeometry(0.155 * k, 0.018, 6, 16), dark, belt).rotation.x = Math.PI / 2;
+  ['b1', 'b2', 'b3', 'b4'].forEach((id, i) => {
+    const a = [-1.25, -0.45, 0.45, 1.25][i];
+    const p = add(new THREE.BoxGeometry(0.06, 0.07, 0.045), w[id] != null ? M(0x6a7058) : M(0x2f3430), belt, Math.sin(a) * 0.16 * k, -0.03, -Math.cos(a) * 0.16 * k);
+    p.rotation.y = -a;
+    pts[id] = [belt, Math.sin(a) * 0.16 * k, -0.03, -Math.cos(a) * 0.16 * k];
+  });
+  // back
+  const backZ = 0.19 * k;
+  if (w.breath != null) { const b = BUILD.breath(tier('breath')); b.position.set(0, 0.32, backZ); torso.add(b); }
+  pts.breath = [torso, 0, 0.36, backZ + 0.15];
+  if (w.jet != null) { const j = BUILD.jet(tier('jet'), k); j.position.set(0, 0.28, backZ + 0.02); torso.add(j); }
+  pts.jet = [torso, 0.25 * k + 0.05, 0.28, backZ + 0.05];
+  if (w.pack != null) { const p = BUILD.pack(tier('pack')); p.position.set(0, -0.08, 0.15 * k); hips.add(p); }
+  pts.pack = [hips, 0, -0.08, 0.15 * k + 0.12];
+  return { root, pts };
+}
+
+// ---------- items ----------
+const ITEMS = [];
+const item = (kind, model, tier, name, stats = {}) => ITEMS.push({ kind, model, tier, name, stats });
+item('suit', 'suit', 1, 'Slim suit', { load: 280, speed: 1.1 }); item('suit', 'suit', 2, "Miner's suit", { load: 400, speed: 1.0 }); item('suit', 'suit', 3, 'Hard suit', { load: 520, speed: 0.9 });
+item('helmet', 'helmet', 1, 'Basic helmet'); item('helmet', 'helmet', 2, 'Lamp helmet', { lamp: 1 }); item('helmet', 'helmet', 3, 'Survey helmet', { lamp: 1, scan: 1 });
+for (const [t, a] of [[1, 10], [2, 20], [3, 40]]) item('breath', 'breath', t, `Breathing pack, ${a} min`, { air: a });
+for (const [t, a] of [[1, 60], [2, 120], [3, 240]]) item('jet', 'jet', t, `Jetpack, ${a} s fuel`, { jet: a });
+for (const [t, a] of [[1, 60], [2, 120], [3, 200]]) item('pack', 'pack', t, `Backpack, ${a} kg`, { bag: a });
+item('boots', 'boots', 1, 'Boots'); item('boots', 'boots', 2, 'Grip boots', { grip: 1 }); item('boots', 'boots', 3, 'Magnetic boots', { grip: 2 });
+for (const t of [1, 2, 3]) item('hand', 'laser', t, `Laser, tier ${t}`);
+item('hand', 'charge', 1, 'Charges ×5'); item('hand', 'charge', 1, 'Charges ×5'); item('hand', 'battery', 1, 'Battery pack'); item('hand', 'battery', 1, 'Battery pack'); item('hand', 'scanner', 1, 'Scanner');
+
+// ---------- snapshots ----------
+function frame(obj, dir, w, h, fov = 28, pad = 1.25) {
+  R.setPixelRatio(2); R.setSize(w, h, false);
+  cam.fov = fov; cam.aspect = w / h; cam.updateProjectionMatrix();
+  const box = new THREE.Box3().setFromObject(obj), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+  const r = Math.max(sz.x, sz.y, sz.z) * 0.5 * pad;
+  const d = r / Math.sin(THREE.MathUtils.degToRad(fov / 2)) / Math.min(1, w / h);
+  cam.position.copy(c).add(dir.clone().normalize().multiplyScalar(d)); cam.lookAt(c);
+}
+function snap(obj) { scene.add(obj); R.render(scene, cam); const u = R.domElement.toDataURL(); scene.remove(obj); return u; }
+const ICON_DIR = { suit: [0.6, 0.25, -1], helmet: [0.7, 0.3, -1], breath: [0.8, 0.5, 1], jet: [0.9, 0.4, 1], pack: [0.8, 0.5, 1], boots: [0.9, 0.6, -0.8], laser: [1, 0.6, 0.2], charge: [0.6, 0.9, -1], battery: [0.6, 0.4, -1], scanner: [0.5, 0.3, -1] };
+const iconCache = {};
+function icon(i) {
+  const it = ITEMS[i], key = it.model + it.tier;
+  if (iconCache[key]) return iconCache[key];
+  let obj;
+  if (it.model === 'suit') { const w = { suit: i }; obj = figure(w).root; }
+  else obj = BUILD[it.model](it.tier);
+  frame(obj, new THREE.Vector3(...ICON_DIR[it.model]), 128, 128, 28, it.model === 'suit' ? 1.05 : 1.3);
+  return (iconCache[key] = snap(obj));
+}
+const BLANK = { helmet: 3, suit: 0, breath: 6, jet: 9, pack: 12, boots: 15, rh: 18, lh: 18, b1: 21, b2: 21, b3: 21, b4: 21 };
+const FIG_W = 310, FIG_H = 590;
+function figureShot(w, back) {
+  const f = figure(w);
+  R.setPixelRatio(2); R.setSize(FIG_W, FIG_H, false);
+  cam.fov = 30; cam.aspect = FIG_W / FIG_H; cam.updateProjectionMatrix();
+  cam.position.set(back ? 0.6 : -0.6, 1.2, back ? 4.7 : -4.7); cam.lookAt(0, 0.93, 0);
+  scene.add(f.root); f.root.updateMatrixWorld(true);
+  R.render(scene, cam);
+  const url = R.domElement.toDataURL();
+  const px = {};
+  for (const [id, [obj, x, y, z]] of Object.entries(f.pts)) {
+    const v = obj.localToWorld(new THREE.Vector3(x, y, z)).project(cam);
+    px[id] = [(v.x + 1) / 2 * FIG_W, (1 - v.y) / 2 * FIG_H];
+  }
+  scene.remove(f.root);
+  return { url, px };
+}
+
+// ---------- state and screens ----------
+const SLOTS = { helmet: 'helmet', suit: 'suit', breath: 'breath', jet: 'jet', pack: 'pack', boots: 'boots', rh: 'hand', lh: 'hand', b1: 'hand', b2: 'hand', b3: 'hand', b4: 'hand' };
+const LAB = { helmet: 'Helmet', suit: 'Suit', breath: 'Breathing', jet: 'Jetpack', pack: 'Backpack', boots: 'Boots', rh: 'Right hand', lh: 'Left hand', b1: 'Belt', b2: 'Belt', b3: 'Belt', b4: 'Belt' };
+const ABOARD = new Set(['helmet', 'suit', 'breath', 'jet', 'boots']);
+const find = (name) => ITEMS.findIndex((i) => i.name === name);
+let worn = { suit: find('Slim suit'), helmet: find('Basic helmet'), breath: find('Breathing pack, 10 min'), jet: find('Jetpack, 60 s fuel'), pack: find('Backpack, 60 kg'), boots: find('Boots'), rh: find('Laser, tier 1'), lh: null, b1: find('Charges ×5'), b2: find('Battery pack'), b3: null, b4: null };
+const G = 1.62;
+function stats(w) {
+  const g = (id) => (w[id] == null ? {} : ITEMS[w[id]].stats), s = g('suit');
+  return [['🏋', 'Carry limit here', Math.round((s.load || 0) / G), ' kg'], ['💨', 'Air', g('breath').air || 0, ' min'], ['🔥', 'Jet fuel', g('jet').jet || 0, ' s'], ['🎒', 'Backpack', g('pack').bag || 0, ' kg'], ['🏃', 'Walk speed', Math.round((s.speed || 0.8) * 100), '%'], ['💡', 'Lamp', g('helmet').lamp ? 1 : 0, ''], ['🥾', 'Grip', g('boots').grip || 0, '']];
+}
+const fmt = (r, v) => (r[1] === 'Lamp' ? (v ? 'yes' : 'no') : r[1] === 'Grip' ? ['normal', 'grip', 'magnetic'][v] : v + r[3]);
+let cur = 'A', drag = null, preview = null;
+const outside = () => document.getElementById('outside').checked;
+const tip = document.getElementById('tip');
+const showTip = (e, t) => { tip.textContent = t; tip.style.display = 'block'; tip.style.left = e.clientX + 14 + 'px'; tip.style.top = e.clientY + 12 + 'px'; };
+const hideTip = () => { tip.style.display = 'none'; };
+
+function slotHtml(id, x, y, lab = LAB[id]) {
+  const it = worn[id], img = icon(it == null ? BLANK[id] : it);
+  const t = it == null ? '' : `<span class="tier">T${ITEMS[it].tier}</span>`;
+  const lk = outside() && ABOARD.has(id) ? ' locked' : '';
+  return `<div class="slot${it == null ? ' empty' : ''}${lk}" data-slot="${id}" style="left:${Math.round(x)}px;top:${Math.round(y)}px"><img src="${img}">${t}<span class="lab">${lab}</span></div>`;
+}
+const storeHtml = () => `<div class="src"><span class="on" title="Lander locker">🚀</span><span title="Backpack">🎒</span><span title="Mule">🚜</span></div><div class="grid"></div>`;
+const statsBox = (x, y, wdt) => `<div class="stats" style="left:${x}px;top:${y}px;width:${wdt}px" data-stats></div>`;
+const at = (px, id, dx = -36, dy = -36) => [px[id][0] + dx, px[id][1] + dy];
+const beltRow = (px, ox, oy) => { const cx = (px.b1[0] + px.b4[0]) / 2 + ox, y = Math.max(px.b1[1], px.b4[1]) + oy + 85; return ['b1', 'b2', 'b3', 'b4'].map((id, i) => slotHtml(id, cx - 162 + i * 82, y, String(i + 1))).join(''); };
+
+const LAYOUT = {
+  A(f) {
+    const fx = 460;
+    return `<img class="fig" src="${f.url}" style="left:${fx}px;top:20px;width:${FIG_W}px">` + statsBox(16, 44, 220) +
+      slotHtml('helmet', 340, 70) + slotHtml('suit', 340, 175) + slotHtml('breath', 340, 280) + slotHtml('jet', 340, 385) + slotHtml('pack', 340, 490) + slotHtml('boots', 460 + 30, 560) +
+      slotHtml('rh', 830, 150) + slotHtml('lh', 830, 255) +
+      `<div class="cap" style="left:830px;top:355px">Tool belt</div>` + slotHtml('b1', 830, 375, '1') + slotHtml('b2', 912, 375, '2') + slotHtml('b3', 830, 470, '3') + slotHtml('b4', 912, 470, '4') +
+      `<div class="store" style="left:1010px;right:10px;top:44px;bottom:14px">${storeHtml()}</div>`;
+  },
+  B(f) {
+    const fx = 300, fy = 20, p = (id, dx, dy) => at(f.px, id, dx + fx, dy + fy);
+    return `<img class="fig" src="${f.url}" style="left:${fx}px;top:${fy}px;width:${FIG_W}px">` + statsBox(16, 44, 220) +
+      slotHtml('helmet', ...p('helmet', -36, -70)) + slotHtml('suit', ...p('suit', -36, -36)) + slotHtml('rh', ...p('rh', -95, -36)) + slotHtml('lh', ...p('lh', 25, -36)) + slotHtml('boots', ...p('boots', -36, -30)) +
+      beltRow(f.px, fx, fy) +
+      `<div class="cap" style="left:700px;top:44px">On the back</div>` + slotHtml('breath', 700, 66) + slotHtml('jet', 700, 166) + slotHtml('pack', 700, 266) +
+      `<div class="store" style="left:820px;right:10px;top:44px;bottom:14px">${storeHtml()}</div>`;
+  },
+  C(f, b) {
+    const fx = 70, bx = 400, fy = 20, p = (id, dx, dy) => at(f.px, id, dx + fx, dy + fy), q = (id, dx, dy) => at(b.px, id, dx + bx, dy + fy);
+    return `<div class="cap" style="left:215px;top:40px">Front</div><div class="cap" style="left:545px;top:40px">Back</div>` +
+      `<img class="fig" src="${f.url}" style="left:${fx}px;top:${fy}px;width:${FIG_W}px"><img class="fig" src="${b.url}" style="left:${bx}px;top:${fy}px;width:${FIG_W}px">` +
+      slotHtml('helmet', ...p('helmet', -36, -70)) + slotHtml('suit', ...p('suit', -36, -36)) + slotHtml('rh', ...p('rh', -90, -36)) + slotHtml('lh', ...p('lh', 20, -36)) + slotHtml('boots', ...p('boots', -36, -30)) +
+      beltRow(f.px, fx, fy) +
+      slotHtml('breath', ...q('breath', -36, -60)) + slotHtml('jet', ...q('jet', 20, -36)) + slotHtml('pack', ...q('pack', -36, -10)) +
+      statsBox(740, 44, 220) + `<div class="store" style="left:975px;right:10px;top:44px;bottom:14px">${storeHtml()}</div>`;
+  },
+};
+function fits(id, i) { if (i == null) return false; if (outside() && ABOARD.has(id)) return false; return SLOTS[id] === ITEMS[i].kind; }
+function render() {
+  const el = document.getElementById(cur), w = preview || worn;
+  const f = figureShot(w, false), b = cur === 'C' ? figureShot(w, true) : null;
+  el.innerHTML = `<div class="title">EQUIPMENT · Crew 1</div>` + LAYOUT[cur](f, b);
+  const used = new Set(Object.values(worn).filter((v) => v != null));
+  el.querySelector('.grid').innerHTML = ITEMS.map((it, i) => (used.has(i) ? '' : `<div class="tile" draggable="true" data-i="${i}"><img src="${icon(i)}"><span class="tier">T${it.tier}</span></div>`)).join('');
+  for (const s of el.querySelectorAll('.slot')) {
+    const id = s.dataset.slot;
+    s.onmousemove = (e) => showTip(e, worn[id] == null ? LAB[id] + ': empty' : ITEMS[worn[id]].name); s.onmouseleave = hideTip;
+    if (worn[id] != null && !(outside() && ABOARD.has(id))) { s.draggable = true; s.ondragstart = (e) => { drag = { from: id }; e.dataTransfer.setData('text', 'x'); hideTip(); }; }
+    s.ondragover = (e) => { e.preventDefault(); s.classList.add(fits(id, drag && (drag.i ?? worn[drag.from])) ? 'ok' : 'bad'); };
+    s.ondragleave = () => s.classList.remove('ok', 'bad');
+    s.ondrop = (e) => {
+      e.preventDefault(); s.classList.remove('ok', 'bad');
+      const i = drag.i ?? worn[drag.from];
+      if (!fits(id, i)) return;
+      if (drag.from) worn[drag.from] = worn[id] != null && fits(drag.from, worn[id]) ? worn[id] : null;
+      worn[id] = i; drag = null; preview = null; render();
+    };
+  }
+  for (const t of el.querySelectorAll('.tile')) {
+    const i = +t.dataset.i;
+    t.ondragstart = (e) => { drag = { i }; e.dataTransfer.setData('text', 'x'); hideTip(); };
+    t.onmouseenter = () => {
+      const slot = Object.keys(SLOTS).find((id) => SLOTS[id] === ITEMS[i].kind && (ITEMS[i].kind !== 'hand' || worn[id] == null)) || (ITEMS[i].kind === 'hand' ? 'rh' : null);
+      if (!slot) return;
+      preview = { ...worn, [slot]: i }; const before = stats(worn);
+      const el2 = document.getElementById(cur), w2 = preview;
+      const f2 = figureShot(w2, false); el2.querySelector('.fig').src = f2.url;
+      if (cur === 'C') el2.querySelectorAll('.fig')[1].src = figureShot(w2, true).url;
+      fillStats(before);
+    };
+    t.onmousemove = (e) => showTip(e, ITEMS[i].name);
+    t.onmouseleave = () => { hideTip(); if (preview) { preview = null; const f2 = figureShot(worn, false); const figs = el.querySelectorAll('.fig'); figs[0].src = f2.url; if (cur === 'C') figs[1].src = figureShot(worn, true).url; fillStats(); } };
+  }
+  const st = el.querySelector('.store');
+  st.ondragover = (e) => e.preventDefault();
+  st.ondrop = (e) => { e.preventDefault(); if (drag && drag.from && !(outside() && ABOARD.has(drag.from))) { worn[drag.from] = null; render(); } drag = null; };
+  fillStats();
+}
+function fillStats(before) {
+  const box = document.querySelector(`#${cur} [data-stats]`), now = stats(preview || worn);
+  box.innerHTML = `<div style="color:#7f8b97;font-size:11px;letter-spacing:.06em">🌑 MOON · 1.62 m/s²</div>` + now.map((r, j) => {
+    const b = before && before[j][2] !== r[2] ? before[j][2] : null;
+    const cls = b == null ? '' : r[2] > b ? 'up' : 'down';
+    return `<div><span class="ic">${r[0]}</span><span style="flex:1">${r[1]}</span><em class="${cls}">${b == null ? '' : fmt(r, b) + ' → '}${fmt(r, r[2])}</em></div>`;
+  }).join('');
+}
+for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => { document.querySelectorAll('.tabs button,.screen').forEach((x) => x.classList.remove('on')); b.classList.add('on'); cur = b.dataset.s; document.getElementById(cur).classList.add('on'); render(); };
+document.getElementById('outside').onchange = render;
+render();
+
+// sheet of every item picture
+const groups = [['Suits', 'suit'], ['Helmets', 'helmet'], ['Breathing packs', 'breath'], ['Jetpacks', 'jet'], ['Backpacks', 'pack'], ['Boots', 'boots'], ['Hand tools', 'hand']];
+const seen = new Set();
+document.getElementById('sheet').innerHTML = '<h2>Every item</h2>' + groups.map(([t, k]) => `<div class="row"><b>${t}</b>` + ITEMS.map((it, i) => { const key = it.model + it.tier; if (it.kind !== k || seen.has(key)) return ''; seen.add(key); return `<div class="cell"><img src="${icon(i)}"><div>${it.name}</div></div>`; }).join('') + '</div>').join('');
+window.__ready = true;
+</script></body></html>

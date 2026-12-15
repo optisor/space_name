@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Character looks</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0f12; color: #d8dde3; font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; }
+  #top { position: absolute; top: 0; left: 0; right: 0; padding: 14px 20px; background: linear-gradient(#0d0f12ee, #0d0f1200); }
+  h1 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
+  #top p { margin: 0; color: #9aa4ae; }
+  #labels { position: absolute; bottom: 92px; left: 0; right: 0; display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; pointer-events: none; }
+  #labels b { display: block; font-size: 16px; color: #fff; }
+  #labels span { color: #9aa4ae; font-size: 13px; display: block; max-width: 300px; margin: 2px auto 0; }
+  #bar { position: absolute; bottom: 0; left: 0; right: 0; padding: 12px 20px 16px; background: #15191ecc; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; }
+  #bar label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; user-select: none; }
+  #bar button { background: #26303a; color: #e4e9ee; border: 1px solid #3a4652; border-radius: 6px; padding: 5px 12px; cursor: pointer; font: inherit; }
+  #bar button.on { background: #3f6f9a; border-color: #5a8fbd; }
+  .sep { width: 1px; height: 20px; background: #3a4652; }
+</style>
+</head>
+<body>
+<div id="top">
+  <h1>Which astronaut should we use?</h1>
+  <p>Drag to turn them. Toggle the equipment slots to see each one worn on the body. The same figure is used in the shoulder view (V), for crew bodies and as the mannequin. Reply in chat with A, B or C, or a mix.</p>
+</div>
+<div id="labels">
+  <div><b>A · Hard suit</b><span>Bulky, white, segmented joints, big round helmet with a gold visor. Classic spacewalk feel.</span></div>
+  <div><b>B · Slim pressure suit</b><span>Close-fitting, light grey with orange bands, small helmet. Agile and modern.</span></div>
+  <div><b>C · Miner's suit</b><span>Ochre work suit with armour plates on chest, shoulders and shins, faceted helmet with twin lamps.</span></div>
+</div>
+<div id="bar">
+  <button id="walk" class="on">Walking</button>
+  <div class="sep"></div>
+  <label><input type="checkbox" data-slot="helmet" checked>Helmet</label>
+  <label><input type="checkbox" data-slot="o2" checked>Breathing pack</label>
+  <label><input type="checkbox" data-slot="jet" checked>Jetpack</label>
+  <label><input type="checkbox" data-slot="pack" checked>Backpack</label>
+  <label><input type="checkbox" data-slot="boots" checked>Boots</label>
+  <label><input type="checkbox" data-slot="right" checked>Laser in right hand</label>
+  <label><input type="checkbox" data-slot="left">Charge in left hand</label>
+  <label><input type="checkbox" data-slot="belt" checked>Tool belt</label>
+</div>
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.171.0/build/three.module.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.shadowMap.enabled = true;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d0f12);
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+camera.position.set(0, 1.35, 7.4);
+camera.lookAt(0, 0.95, 0);
+
+scene.add(new THREE.HemisphereLight(0xcfd8e6, 0x2a2622, 0.9));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(3, 6, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 4, bottom: -1 });
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(6, 48), new THREE.MeshStandardMaterial({ color: 0x3a3936, roughness: 1, flatShading: true }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.05, flatShading: true, ...o });
+const mesh = (geo, mat, parent, x = 0, y = 0, z = 0) => {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+};
+/** A limb hanging from a pivot: returns the pivot and a group at its far end for the next joint. */
+function limb(parent, len, r0, r1, mat, x, y, z, jointMat, jointR) {
+  const pivot = new THREE.Group();
+  pivot.position.set(x, y, z);
+  parent.add(pivot);
+  mesh(new THREE.CylinderGeometry(r0, r1, len, 8), mat, pivot, 0, -len / 2, 0);
+  if (jointMat) mesh(new THREE.SphereGeometry(jointR, 8, 6), jointMat, pivot, 0, 0, 0);
+  const end = new THREE.Group();
+  end.position.y = -len;
+  pivot.add(end);
+  return { pivot, end };
+}
+
+const STYLES = {
+  A: { suit: M(0xe9e6dd), trim: M(0x9aa0a6, { metalness: 0.4 }), joint: M(0xcfcac0), r: 1.25, helmetR: 0.19, visor: M(0xc9962e, { metalness: 0.9, roughness: 0.2 }), helmetSegs: 14, bands: false, armour: false, lamps: false },
+  B: { suit: M(0xc9ccd0), trim: M(0xe0702a), joint: M(0x4a5058), r: 0.9, helmetR: 0.15, visor: M(0x1a2430, { metalness: 0.6, roughness: 0.1 }), helmetSegs: 16, bands: true, armour: false, lamps: false },
+  C: { suit: M(0xc98a32), trim: M(0x4b4f55, { metalness: 0.5 }), joint: M(0x3a3d42), r: 1.1, helmetR: 0.17, visor: M(0x22303a, { metalness: 0.7, roughness: 0.15 }), helmetSegs: 6, bands: false, armour: true, lamps: true },
+};
+const skin = M(0xc8946e), hair = M(0x3a2a1e), dark = M(0x23272c), metal = M(0x7d848c, { metalness: 0.6, roughness: 0.4 });
+const glow = new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xfff2c0, emissiveIntensity: 2 });
+const laserGlow = new THREE.MeshStandardMaterial({ color: 0x6fd3ff, emissive: 0x3fb8ff, emissiveIntensity: 1.5 });
+
+function figure(s) {
+  const root = new THREE.Group();
+  const slots = {};
+  const k = s.r;
+  const hips = new THREE.Group();
+  hips.position.y = 0.95;
+  root.add(hips);
+  mesh(new THREE.CylinderGeometry(0.15 * k, 0.14 * k, 0.16, 10), s.suit, hips, 0, 0.02, 0);
+  const torso = new THREE.Group();
+  torso.position.y = 0.08;
+  hips.add(torso);
+  mesh(new THREE.CylinderGeometry(0.19 * k, 0.15 * k, 0.5, 10), s.suit, torso, 0, 0.26, 0);
+  mesh(new THREE.SphereGeometry(0.19 * k, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), s.suit, torso, 0, 0.5, 0).scale.y = 0.45;
+  mesh(new THREE.BoxGeometry(0.16 * k, 0.12, 0.06), s.trim, torso, 0, 0.32, -0.17 * k); // chest panel, facing −z
+  if (s.bands) {
+    for (const y of [0.12, 0.42]) mesh(new THREE.CylinderGeometry(0.17 * k + 0.004, 0.17 * k + 0.004, 0.03, 12), s.trim, torso, 0, y, 0);
+  }
+  if (s.armour) {
+    mesh(new THREE.BoxGeometry(0.34 * k, 0.3, 0.06), s.trim, torso, 0, 0.3, -0.17 * k);
+  }
+  // Neck ring and head
+  mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.05, 12), s.trim, torso, 0, 0.56, 0);
+  const head = new THREE.Group();
+  head.position.y = 0.7;
+  torso.add(head);
+  mesh(new THREE.SphereGeometry(0.1, 10, 8), skin, head, 0, 0, 0);
+  mesh(new THREE.SphereGeometry(0.104, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2.4), hair, head, 0, 0.01, 0.01);
+  const helmet = new THREE.Group();
+  head.add(helmet);
+  const shell = mesh(new THREE.SphereGeometry(s.helmetR, s.helmetSegs, Math.max(4, s.helmetSegs - 4)), s.suit, helmet, 0, 0.02, 0.01);
+  const visor = mesh(new THREE.SphereGeometry(s.helmetR + 0.006, s.helmetSegs, 8, Math.PI * 1.2, Math.PI * 0.6, Math.PI * 0.25, Math.PI * 0.4), s.visor, helmet, 0, 0.02, 0.01);
+  visor.rotation.y = 0;
+  if (s.lamps) for (const x of [-0.08, 0.08]) mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.04, 8), glow, helmet, x, s.helmetR, -0.08).rotation.x = Math.PI / 2;
+  slots.helmet = helmet;
+  void shell;
+
+  // Arms
+  const sh = 0.22 * k;
+  const arms = [-1, 1].map((side) => {
+    const up = limb(torso, 0.3, 0.06 * k, 0.055 * k, s.suit, side * sh, 0.5, 0, s.joint, 0.07 * k);
+    const low = limb(up.end, 0.28, 0.055 * k, 0.045 * k, s.suit, 0, 0, 0, s.joint, 0.058 * k);
+    const hand = mesh(new THREE.SphereGeometry(0.05 * k, 8, 6), s.trim, low.end, 0, -0.02, 0);
+    hand.scale.set(1, 1.3, 0.8);
+    if (s.armour) mesh(new THREE.SphereGeometry(0.085 * k, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), s.trim, up.pivot, 0, 0.02, 0);
+    return { up, low };
+  });
+  // Laser in the right hand (side +1 is the figure's left when facing −z; use −1 as right)
+  const laser = new THREE.Group();
+  mesh(new THREE.BoxGeometry(0.06, 0.09, 0.26), dark, laser, 0, 0, -0.06);
+  mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.12, 8), metal, laser, 0, 0.01, -0.24).rotation.x = Math.PI / 2;
+  mesh(new THREE.BoxGeometry(0.05, 0.05, 0.08), laserGlow, laser, 0, 0.06, 0.0);
+  laser.position.set(0, -0.06, 0);
+  laser.rotation.x = -1.45;
+  arms[0].low.end.add(laser);
+  slots.right = laser;
+  const charge = new THREE.Group();
+  mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.14, 8), M(0xb33a2a), charge, 0, -0.05, 0);
+  mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.05, 6), metal, charge, 0, 0.04, 0);
+  arms[1].low.end.add(charge);
+  slots.left = charge;
+
+  // Legs, with bare boots (soft soles) or worn boots
+  const legs = [-1, 1].map((side) => {
+    const up = limb(hips, 0.42, 0.085 * k, 0.07 * k, s.suit, side * 0.09 * k, -0.02, 0, s.joint, 0.08 * k);
+    const low = limb(up.end, 0.42, 0.068 * k, 0.055 * k, s.suit, 0, 0, 0, s.joint, 0.07 * k);
+    if (s.armour) mesh(new THREE.BoxGeometry(0.1 * k, 0.24, 0.04), s.trim, low.pivot, 0, -0.2, -0.065 * k);
+    const sock = mesh(new THREE.BoxGeometry(0.09 * k, 0.06, 0.2), s.suit, low.end, 0, -0.03, -0.04);
+    const boot = new THREE.Group();
+    mesh(new THREE.BoxGeometry(0.12 * k, 0.12, 0.26), s.trim, boot, 0, -0.02, -0.05);
+    mesh(new THREE.BoxGeometry(0.13 * k, 0.03, 0.28), dark, boot, 0, -0.08, -0.05);
+    low.end.add(boot);
+    return { up, low, boot, sock };
+  });
+  slots.boots = { set visible(v) { for (const l of legs) { l.boot.visible = v; l.sock.visible = !v; } } };
+
+  // Back: breathing pack (upper), jetpack pods (outboard), backpack (lower)
+  const o2 = new THREE.Group();
+  mesh(new THREE.BoxGeometry(0.34 * k, 0.4, 0.14), s.suit, o2, 0, 0, 0);
+  for (const x of [-0.07, 0.07]) mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.36, 10), metal, o2, x * k, 0, 0.09);
+  o2.position.set(0, 0.32, 0.2 * k + 0.05);
+  torso.add(o2);
+  slots.o2 = o2;
+  const jet = new THREE.Group();
+  for (const side of [-1, 1]) {
+    mesh(new THREE.BoxGeometry(0.1, 0.32, 0.12), s.trim, jet, side * (0.25 * k + 0.02), 0.04, 0);
+    mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.07, 8), dark, jet, side * (0.25 * k + 0.02), -0.15, 0);
+  }
+  jet.position.set(0, 0.3, 0.2 * k + 0.08);
+  torso.add(jet);
+  slots.jet = jet;
+  const pack = new THREE.Group();
+  const bag = mesh(new THREE.BoxGeometry(0.32 * k, 0.24, 0.2), M(0x5d6650), pack, 0, 0, 0);
+  bag.geometry.translate(0, 0, 0);
+  mesh(new THREE.BoxGeometry(0.34 * k, 0.03, 0.22), dark, pack, 0, 0.06, 0);
+  pack.position.set(0, -0.06, 0.16 * k + 0.06);
+  hips.add(pack);
+  slots.pack = pack;
+  const belt = new THREE.Group();
+  mesh(new THREE.TorusGeometry(0.155 * k, 0.018, 6, 16), dark, belt, 0, 0, 0).rotation.x = Math.PI / 2;
+  for (const a of [-1.1, -0.4, 0.4, 1.1]) mesh(new THREE.BoxGeometry(0.06, 0.07, 0.04), M(0x585e52), belt, Math.sin(a) * 0.16 * k, -0.03, -Math.cos(a) * 0.16 * k).rotation.y = -a;
+  belt.position.y = 0.06;
+  hips.add(belt);
+  slots.belt = belt;
+
+  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { root, hips, torso, head, arms, legs, slots };
+}
+
+const figs = ['A', 'B', 'C'].map((key, i) => {
+  const f = figure(STYLES[key]);
+  f.root.position.x = (i - 1) * 2.1;
+  f.root.rotation.y = (Math.PI - 0.5);
+  scene.add(f.root);
+  return f;
+});
+
+let walking = true;
+document.getElementById('walk').onclick = (e) => { walking = !walking; e.target.classList.toggle('on', walking); e.target.textContent = walking ? 'Walking' : 'Standing'; };
+for (const box of document.querySelectorAll('[data-slot]')) {
+  const apply = () => { for (const f of figs) f.slots[box.dataset.slot].visible = box.checked; };
+  box.onchange = apply;
+  apply();
+}
+
+let drag = null, turn = 0;
+addEventListener('pointerdown', (e) => { if (e.target === renderer.domElement) drag = e.clientX; });
+addEventListener('pointerup', () => { drag = null; });
+addEventListener('pointermove', (e) => { if (drag !== null) { turn += (e.clientX - drag) * 0.01; drag = e.clientX; } });
+
+function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize);
+resize();
+
+const clock = new THREE.Clock();
+let t = 0;
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  t += dt * (walking ? 1 : 0.25);
+  const w = t * 5.2;
+  for (const f of figs) {
+    f.root.rotation.y = (Math.PI - 0.5) + turn;
+    const a = walking ? 1 : 0;
+    const swing = Math.sin(w) * 0.5 * a;
+    f.legs[0].up.pivot.rotation.x = swing;
+    f.legs[1].up.pivot.rotation.x = -swing;
+    f.legs[0].low.pivot.rotation.x = -Math.max(0, -Math.sin(w)) * 0.9 * a;
+    f.legs[1].low.pivot.rotation.x = -Math.max(0, Math.sin(w)) * 0.9 * a;
+    const holding = f.slots.right.visible;
+    f.arms[0].up.pivot.rotation.x = holding ? 0.5 + swing * 0.1 : -swing * 0.8;
+    f.arms[0].low.pivot.rotation.x = holding ? 0.95 : 0.25;
+    f.arms[1].up.pivot.rotation.x = swing * 0.8;
+    f.arms[1].low.pivot.rotation.x = f.slots.left.visible ? 0.9 : 0.25;
+    if (f.slots.left.visible) f.arms[1].up.pivot.rotation.x = 0.3 + swing * 0.1;
+    f.arms[0].up.pivot.rotation.z = -0.12;
+    f.arms[1].up.pivot.rotation.z = 0.12;
+    f.hips.position.y = 0.95 + Math.abs(Math.cos(w)) * 0.03 * a + (1 - a) * Math.sin(t * 4) * 0.005;
+    f.torso.rotation.y = Math.sin(w) * 0.08 * a;
+  }
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

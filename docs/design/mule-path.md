@@ -1,8 +1,8 @@
 # The mule finds its way to you
 
 Status: written 2026-12-15 from the user's request: "now we need to fix the mule, it needs to be able to find the path
-to me, it gets stuck a lot, holes, slopes etc". The user approved two storyboards, `mule-pathfinding-mockup.html` and
-`mule-climb-mockup.html`, and answered their questions:
+to me, it gets stuck a lot, holes, slopes etc". The user approved two storyboards, `docs/storyboards/mule-pathfinding-mockup.html`
+and `docs/storyboards/mule-climb-mockup.html`, and answered their questions:
 
 - With no way at all, the mule **waits at the nearest spot and says so**. It never appears next to you (answer 1A).
 - It **climbs one block (1 m)**, with a mechanism that works for a tracked vehicle, not a jump: **front flipper

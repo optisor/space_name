@@ -1,0 +1,215 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>How the mule climbs one block</title><style>
+  :root { --bg:#0d1117; --panel:#151b24; --ink:#e6edf3; --dim:#8b97a6; --line:#263040; --ok:#4fd27a; --bad:#ff5a4f; --air:#59b8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { padding:28px 36px 8px; }
+  h1 { margin:0 0 4px; font-size:24px; }
+  header p { margin:0; color:var(--dim); }
+  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(560px, 1fr)); gap:22px; padding:20px 36px 48px; }
+  .step { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .step h2 { margin:0; padding:12px 16px 4px; font-size:17px; }
+  .step h2 b { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:#2b3a52; margin-right:8px; font-size:14px; }
+  .step p { margin:0; padding:0 16px 14px; color:var(--dim); }
+  .stage { position:relative; height:380px; background:radial-gradient(ellipse at 50% 0%, #1d2638 0%, #0a0e15 75%); }
+  .stage > canvas { position:absolute; inset:0; width:100%; height:100%; }
+  /* HUD mock pieces */
+  .hud { position:absolute; font:600 13px/1.2 ui-monospace, Consolas, monospace; color:#dff3ff; text-shadow:0 1px 2px #000; }
+  .hud.tl { top:10px; left:12px; }
+  .hud.tr { top:10px; right:12px; text-align:right; }
+  .chip { display:inline-block; padding:4px 8px; border-radius:6px; background:#0008; border:1px solid #fff2; margin:0 0 4px; }
+  .chip.ok { color:var(--ok); border-color:#4fd27a66; }
+  .chip.bad { color:var(--bad); border-color:#ff5a4f88; animation:pulse 1s infinite alternate; }
+  .chip.air { color:var(--air); border-color:#59b8ff88; }
+  .msg { position:absolute; left:50%; top:16px; transform:translateX(-50%); padding:6px 12px; border-radius:6px; background:#000a; font:600 13px system-ui; white-space:nowrap; }
+  .msg.bad { color:#ffb3ad; border:1px solid #ff5a4f88; }
+  .msg.warn { color:#ffd27a; border:1px solid #ffd27a66; }
+  .bar { width:150px; height:8px; border-radius:4px; background:#fff2; overflow:hidden; display:inline-block; vertical-align:middle; margin-left:6px; }
+  .bar i { display:block; height:100%; background:var(--air); }
+  .hotbar { position:absolute; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:6px; }
+  .slot { position:relative; width:52px; height:52px; border-radius:8px; background:#0009; border:2px solid #fff2; display:grid; place-items:center; }
+  .slot.sel { border-color:#ffe38a; box-shadow:0 0 10px #ffe38a66; }
+  .slot canvas { position:static; width:40px; height:40px; }
+  .slot .n { position:absolute; right:3px; bottom:1px; font:700 11px ui-monospace, monospace; color:#fff; text-shadow:0 1px 2px #000; }
+  .badge { position:absolute; top:-8px; left:50%; transform:translateX(-50%); font:800 9px system-ui; letter-spacing:.04em; padding:2px 5px; border-radius:4px; background:var(--bad); color:#fff; text-transform:uppercase; }
+  .cross { position:absolute; left:50%; top:50%; width:14px; height:14px; transform:translate(-50%,-50%); }
+  .cross::before, .cross::after { content:""; position:absolute; background:#fff9; }
+  .cross::before { left:6px; top:0; width:2px; height:14px; } .cross::after { top:6px; left:0; height:2px; width:14px; }
+  @keyframes pulse { from { opacity:1 } to { opacity:.55 } }
+  /* builder screen */
+  .screen { position:absolute; inset:16px; border-radius:10px; background:linear-gradient(#18263a, #0f1724); border:1px solid #3b5878; padding:12px 14px; display:grid; grid-template-columns:1fr 150px; gap:12px; }
+  .screen h3 { margin:0 0 8px; font:700 13px system-ui; color:#9fc4ea; letter-spacing:.06em; text-transform:uppercase; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .card { background:#0c1420; border:1px solid #2c415c; border-radius:8px; padding:8px; text-align:center; }
+  .card canvas.big { width:72px; height:72px; }
+  .card .in { display:flex; align-items:center; justify-content:center; gap:3px; margin:4px 0 6px; font:700 12px ui-monospace, monospace; color:#9fb3c8; }
+  .card .in canvas { width:30px; height:30px; }
+  .card .name { font:600 11px system-ui; color:#c9d6e3; margin-top:-2px; }
+  .btns { display:flex; gap:3px; justify-content:center; }
+  .btns span { font:700 10px system-ui; padding:3px 5px; border-radius:4px; background:#2b4566; color:#dbe9f7; }
+  .q { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  .q .job { position:relative; width:42px; height:42px; border-radius:6px; background:#0c1420; border:1px solid #2c415c; display:grid; place-items:center; }
+  .q .job canvas { width:32px; height:32px; }
+  .q .job .p { position:absolute; left:3px; right:3px; bottom:3px; height:4px; background:#fff2; border-radius:2px; overflow:hidden; }
+  .q .job .p i { display:block; height:100%; background:#ffd27a; }
+  .side { border-left:1px solid #2c415c; padding-left:12px; font:600 12px ui-monospace, monospace; color:#bcd0e4; }
+  .side .row { display:flex; align-items:center; gap:6px; margin:6px 0; }
+  .side canvas { width:28px; height:28px; }
+  .take { margin-top:8px; display:inline-block; padding:5px 10px; border-radius:5px; background:#3b8a52; color:#fff; font:700 11px system-ui; }
+  .legend { grid-column:1 / -1; }
+  .legend .grid { display:flex; flex-wrap:wrap; gap:14px; padding:6px 16px 18px; }
+  .legend .it { width:92px; text-align:center; font:600 12px system-ui; color:#c9d6e3; }
+  .legend .it canvas { width:72px; height:72px; display:block; margin:0 auto 2px; }
+  .legend .it .v { font:800 12px system-ui; }
+  .legend .it .v.ok { color:var(--ok); } .legend .it .v.bad { color:var(--bad); }
+  .note { position:absolute; font:600 12px system-ui; color:#ffe6a8; background:#000a; border:1px solid #ffe6a855; padding:4px 8px; border-radius:6px; }
+
+main{grid-template-columns:1fr}
+.step.rec{border-color:#4fd27a88}
+.frames{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:0 16px 8px}
+figure{margin:0;background:#0b0f16;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.side{height:240px;position:relative;background:linear-gradient(#1a2333,#0b0f16)}
+.side canvas{position:absolute;inset:0;width:100%;height:100%}
+figcaption{padding:8px 10px;color:var(--ink);font-size:14px}
+figcaption b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#2b3a52;font-size:12px;margin-right:4px}
+.cost{color:#ffd27a !important}
+</style></head><body><header><h1>How the mule climbs one block (1 m)</h1><p>Storyboard: side views of three ways a tracked machine really climbs a step. Pick one.</p></header><main></main><script>// Storyboard: how the mule climbs one block. Side views; x right, y up, metres. The step's edge is at x = 0, 1 m high.
+let PX = 40;
+const C = { ground: '#8f8a80', groundTop: '#b3ad9f', track: '#2a2d33', wheel: '#555b64', body: '#c9a227', bodyDark: '#8c7119', bed: '#6f5f25', leg: '#9aa3ad', ramp: '#a8b2bd', load: '#a4553a', sky: '#0d131c' };
+
+function frame(canvas, draw) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1), W = canvas.clientWidth, H = canvas.clientHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext('2d');
+  g.scale(dpr, dpr);
+  // Shows x from −4.6 to 2.6 m, the step's edge 64% across, the low ground 30 px from the bottom.
+  PX = W / 7.2;
+  const ox = W * 0.64, oy = H - 30;
+  const P = (x, y) => [ox + x * PX, oy - y * PX];
+  // Ground: low on the left, the 1 m step on the right.
+  g.fillStyle = C.ground;
+  g.beginPath(); g.moveTo(...P(-6, 0)); g.lineTo(...P(0, 0)); g.lineTo(...P(0, 1)); g.lineTo(...P(6, 1)); g.lineTo(...P(6, -1)); g.lineTo(...P(-6, -1)); g.fill();
+  g.strokeStyle = C.groundTop; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(...P(-6, 0)); g.lineTo(...P(0, 0)); g.lineTo(...P(0, 1)); g.lineTo(...P(6, 1)); g.stroke();
+  g.fillStyle = '#ffe6a8'; g.font = '600 11px system-ui';
+  const [lx, ly] = P(0.08, 0.5); g.fillText('1 m', lx, ly);
+  draw(g, P);
+}
+
+// A track as a stadium from (x0, y0) to (x1, y1) (axle centres), radius r, with road wheels.
+function track(g, P, x0, y0, x1, y1, r, wheels = 3) {
+  const a = Math.atan2(y1 - y0, x1 - x0), [sx, sy] = P(x0, y0), [ex, ey] = P(x1, y1), R = r * PX;
+  g.save(); g.fillStyle = C.track; g.strokeStyle = '#000'; g.lineWidth = 1;
+  g.beginPath();
+  g.arc(sx, sy, R, -a + Math.PI / 2, -a + 1.5 * Math.PI);
+  g.arc(ex, ey, R, -a - Math.PI / 2, -a + Math.PI / 2);
+  g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = C.wheel;
+  for (let i = 0; i < wheels; i++) {
+    const t = wheels === 1 ? 0.5 : i / (wheels - 1), [wx, wy] = P(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+    g.beginPath(); g.arc(wx, wy, R * 0.62, 0, 7); g.fill();
+  }
+  g.restore();
+}
+// A rectangle centred at (cx, cy), w × h, turned by `ang` (radians, + lifts the front at +x).
+function rect(g, P, cx, cy, w, h, ang, fill) {
+  const c = Math.cos(ang), s = Math.sin(ang), pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]];
+  g.save(); g.fillStyle = fill; g.strokeStyle = '#0006'; g.lineWidth = 1;
+  g.beginPath(); pts.forEach(([u, v], i) => { const p = P(cx + u * c - v * s, cy + u * s + v * c); i ? g.lineTo(...p) : g.moveTo(...p); });
+  g.closePath(); g.fill(); g.stroke(); g.restore();
+}
+const at = (cx, cy, ang, u, v) => [cx + u * Math.cos(ang) - v * Math.sin(ang), cy + u * Math.sin(ang) + v * Math.cos(ang)];
+function line(g, P, a, b, w, col) { g.save(); g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(...P(...a)); g.lineTo(...P(...b)); g.stroke(); g.restore(); }
+function dot(g, P, p, col = '#ffe6a8') { g.save(); g.fillStyle = col; g.beginPath(); g.arc(...P(...p), 4, 0, 7); g.fill(); g.restore(); }
+
+/** A flat-tracked mule (option A body) with its bed and load, its track's rear axle at (x, y), pitched by ang. */
+function hull(g, P, x, y, ang, r = 0.22) {
+  const L = 1.6, front = at(x, y, ang, L, 0);
+  track(g, P, x, y, front[0], front[1], r, 4);
+  const [bx, by] = at(x, y, ang, L / 2, r + 0.25);
+  rect(g, P, bx, by, 1.9, 0.42, ang, C.body);
+  const [dx, dy] = at(x, y, ang, L / 2 - 0.25, r + 0.62);
+  rect(g, P, dx, dy, 1.1, 0.32, ang, C.bed);
+  const [lx, ly] = at(x, y, ang, L / 2 - 0.3, r + 0.92);
+  rect(g, P, lx, ly, 0.4, 0.3, ang, C.load);
+  return { front, r };
+}
+/** Front flipper arms: from the front axle, length 0.85, at angle `fa` (world). */
+function flipper(g, P, front, fa, r) {
+  const tip = [front[0] + Math.cos(fa) * 0.85, front[1] + Math.sin(fa) * 0.85];
+  track(g, P, front[0], front[1], tip[0], tip[1], r * 0.8, 2);
+  return tip;
+}
+
+/** The legged mule: a level body at height `by` centred at `bx`; front and rear pods at their own (x, y). */
+const LEG = 0.75;
+function legged(g, P, bx, by, front, rear) {
+  const hipF = [bx + 0.75, by - 0.15], hipR = [bx - 0.75, by - 0.15];
+  for (const [hip, pod] of [[hipR, rear], [hipF, front]]) {
+    // Two links of LEG m each; the knee sits behind the line from hip to foot.
+    const foot = [pod[0], pod[1] + 0.2], dx = foot[0] - hip[0], dy = foot[1] - hip[1], d = Math.min(Math.hypot(dx, dy), 2 * LEG - 1e-6);
+    const h = Math.sqrt(LEG * LEG - (d / 2) ** 2), ux = dx / d, uy = dy / d, mx = hip[0] + ux * d / 2, my = hip[1] + uy * d / 2;
+    let knee = [mx + uy * h, my - ux * h];
+    if (knee[0] > mx) knee = [mx - uy * h, my + ux * h];
+    line(g, P, hip, knee, 7, C.leg); line(g, P, knee, foot, 7, C.leg);
+    dot(g, P, knee, '#c5ccd4');
+    track(g, P, pod[0] - 0.3, pod[1] + 0.17, pod[0] + 0.3, pod[1] + 0.17, 0.17, 2);
+  }
+  rect(g, P, bx, by, 2.0, 0.4, 0, C.body);
+  rect(g, P, bx - 0.25, by + 0.36, 1.1, 0.32, 0, C.bed);
+  rect(g, P, bx - 0.3, by + 0.66, 0.4, 0.3, 0, C.load);
+}
+
+const OPTIONS = [
+  {
+    id: 'A', title: 'A. Front flipper arms', rec: false,
+    blurb: 'Two short track arms at the front, the way bomb-disposal robots climb. The arms swing up onto the step, press down to lift the nose, and the main tracks walk up the edge. The body tips about 30° on the way up, so the load leans back.',
+    cost: 'Smallest change to the look. The bed tilts while climbing (bodies and blocks stay strapped in).',
+    frames: [
+      ['Drives up to the step', (g, P) => { const h = hull(g, P, -2.6, 0.22, 0); flipper(g, P, h.front, 0.25, h.r); }],
+      ['Arms swing up onto the top', (g, P) => { const h = hull(g, P, -2.15, 0.22, 0); flipper(g, P, h.front, 1.05, h.r); }],
+      ['Arms push the nose up the edge', (g, P) => { const h = hull(g, P, -1.55, 0.22, 0.52); flipper(g, P, h.front, 0.25, h.r); }],
+      ['Over the top, level again', (g, P) => { const h = hull(g, P, 0.35, 1.22, 0); flipper(g, P, h.front, 0.1, h.r); }],
+    ],
+  },
+  {
+    id: 'B', title: 'B. Tracked legs (recommended)', rec: true,
+    blurb: 'A short track pod on a leg at each corner. It lifts the front pods onto the step, rolls the body forward, then lifts the rear pods up after them, like a careful walker. The bed stays level the whole way, so the load never shifts.',
+    cost: 'A new mule model and a short leg animation. Also helps on rough slopes: the legs keep the bed level.',
+    frames: [
+      ['Rolls up to the step', (g, P) => legged(g, P, -1.9, 1.0, [-1.15, 0], [-2.65, 0])],
+      ['Lifts its front pods onto the top', (g, P) => legged(g, P, -1.5, 1.35, [0.35, 1], [-2.25, 0])],
+      ['Rolls the body forward, level', (g, P) => legged(g, P, -0.35, 1.55, [1.1, 1], [-1.0, 0.25])],
+      ['Brings its rear pods up', (g, P) => legged(g, P, 0.75, 2.0, [1.5, 1], [0.3, 1])],
+    ],
+  },
+  {
+    id: 'C', title: 'C. A ramp it carries', rec: false,
+    blurb: 'A folding ramp rides on the bed. At the step it unfolds the ramp against the edge, drives up it, and winches the ramp back up from the top. Slow but simple: about 6 s a step.',
+    cost: 'The slowest; it needs room in front of the step for the ramp (2.2 m), and the ramp takes some of the bed.',
+    frames: [
+      ['Stops in front of the step', (g, P) => { hull(g, P, -3.3, 0.22, 0); rect(g, P, -2.6, 1.22, 1.2, 0.08, 0, C.ramp); }],
+      ['Unfolds the ramp onto the edge', (g, P) => { line(g, P, [-2.1, 0.02], [0.15, 1.02], 9, C.ramp); hull(g, P, -4.0, 0.22, 0); }],
+      ['Drives up the ramp', (g, P) => { line(g, P, [-2.1, 0.02], [0.15, 1.02], 9, C.ramp); hull(g, P, -1.6, 0.42, Math.atan2(1, 2.25)); }],
+      ['Winches the ramp up behind it', (g, P) => { hull(g, P, 0.6, 1.22, 0); line(g, P, [0.6, 1.4], [0.1, 1.0], 1.5, '#ddd'); line(g, P, [0.1, 1.0], [-0.6, -0.1], 9, C.ramp); }],
+    ],
+  },
+];
+
+function buildBoard() {
+  const main = document.querySelector('main');
+  for (const o of OPTIONS) {
+    const el = document.createElement('section');
+    el.className = 'step wide' + (o.rec ? ' rec' : '');
+    el.innerHTML = `<h2><b>${o.id}</b>${o.title}</h2><p>${o.blurb}</p>
+      <div class="frames">${o.frames.map(([cap], i) => `<figure><div class="side"><canvas></canvas></div><figcaption><b>${i + 1}</b> ${cap}</figcaption></figure>`).join('')}</div>
+      <p class="cost">${o.cost}</p>`;
+    main.appendChild(el);
+    el.querySelectorAll('canvas').forEach((c, i) => requestAnimationFrame(() => frame(c, o.frames[i][1])));
+  }
+  const n = document.createElement('section');
+  n.className = 'step wide';
+  n.innerHTML = `<h2><b>i</b>All three, the same way down</h2><p>A 1 m drop is the climb run backward, so it can follow you down one block too. Anything higher than one block is still a wall it plans around, and with no way at all it waits at the nearest spot and shows a marker (your answer 1A).</p>`;
+  main.appendChild(n);
+}
+
+buildBoard();</script></body></html>

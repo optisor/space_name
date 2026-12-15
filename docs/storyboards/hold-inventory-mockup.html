@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The hold and your own inventory: how it works (mock-up)</title>
+<style>
+
+  :root { --bg:#0d1117; --panel:#151b24; --ink:#e6edf3; --dim:#8b97a6; --line:#263040; --ok:#4fd27a; --bad:#ff5a4f; --air:#59b8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { padding:28px 36px 8px; }
+  h1 { margin:0 0 4px; font-size:24px; }
+  header p { margin:0; color:var(--dim); }
+  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(560px, 1fr)); gap:22px; padding:20px 36px 48px; }
+  .step { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .step h2 { margin:0; padding:12px 16px 4px; font-size:17px; }
+  .step h2 b { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:#2b3a52; margin-right:8px; font-size:14px; }
+  .step p { margin:0; padding:0 16px 14px; color:var(--dim); }
+  .stage { position:relative; height:380px; background:radial-gradient(ellipse at 50% 0%, #1d2638 0%, #0a0e15 75%); }
+  .stage > canvas { position:absolute; inset:0; width:100%; height:100%; }
+  /* HUD mock pieces */
+  .hud { position:absolute; font:600 13px/1.2 ui-monospace, Consolas, monospace; color:#dff3ff; text-shadow:0 1px 2px #000; }
+  .hud.tl { top:10px; left:12px; }
+  .hud.tr { top:10px; right:12px; text-align:right; }
+  .chip { display:inline-block; padding:4px 8px; border-radius:6px; background:#0008; border:1px solid #fff2; margin:0 0 4px; }
+  .chip.ok { color:var(--ok); border-color:#4fd27a66; }
+  .chip.bad { color:var(--bad); border-color:#ff5a4f88; animation:pulse 1s infinite alternate; }
+  .chip.air { color:var(--air); border-color:#59b8ff88; }
+  .msg { position:absolute; left:50%; top:16px; transform:translateX(-50%); padding:6px 12px; border-radius:6px; background:#000a; font:600 13px system-ui; white-space:nowrap; }
+  .msg.bad { color:#ffb3ad; border:1px solid #ff5a4f88; }
+  .msg.warn { color:#ffd27a; border:1px solid #ffd27a66; }
+  .bar { width:150px; height:8px; border-radius:4px; background:#fff2; overflow:hidden; display:inline-block; vertical-align:middle; margin-left:6px; }
+  .bar i { display:block; height:100%; background:var(--air); }
+  .hotbar { position:absolute; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:6px; }
+  .slot { position:relative; width:52px; height:52px; border-radius:8px; background:#0009; border:2px solid #fff2; display:grid; place-items:center; }
+  .slot.sel { border-color:#ffe38a; box-shadow:0 0 10px #ffe38a66; }
+  .slot canvas { position:static; width:40px; height:40px; }
+  .slot .n { position:absolute; right:3px; bottom:1px; font:700 11px ui-monospace, monospace; color:#fff; text-shadow:0 1px 2px #000; }
+  .badge { position:absolute; top:-8px; left:50%; transform:translateX(-50%); font:800 9px system-ui; letter-spacing:.04em; padding:2px 5px; border-radius:4px; background:var(--bad); color:#fff; text-transform:uppercase; }
+  .cross { position:absolute; left:50%; top:50%; width:14px; height:14px; transform:translate(-50%,-50%); }
+  .cross::before, .cross::after { content:""; position:absolute; background:#fff9; }
+  .cross::before { left:6px; top:0; width:2px; height:14px; } .cross::after { top:6px; left:0; height:2px; width:14px; }
+  @keyframes pulse { from { opacity:1 } to { opacity:.55 } }
+  /* builder screen */
+  .screen { position:absolute; inset:16px; border-radius:10px; background:linear-gradient(#18263a, #0f1724); border:1px solid #3b5878; padding:12px 14px; display:grid; grid-template-columns:1fr 150px; gap:12px; }
+  .screen h3 { margin:0 0 8px; font:700 13px system-ui; color:#9fc4ea; letter-spacing:.06em; text-transform:uppercase; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .card { background:#0c1420; border:1px solid #2c415c; border-radius:8px; padding:8px; text-align:center; }
+  .card canvas.big { width:72px; height:72px; }
+  .card .in { display:flex; align-items:center; justify-content:center; gap:3px; margin:4px 0 6px; font:700 12px ui-monospace, monospace; color:#9fb3c8; }
+  .card .in canvas { width:30px; height:30px; }
+  .card .name { font:600 11px system-ui; color:#c9d6e3; margin-top:-2px; }
+  .btns { display:flex; gap:3px; justify-content:center; }
+  .btns span { font:700 10px system-ui; padding:3px 5px; border-radius:4px; background:#2b4566; color:#dbe9f7; }
+  .q { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  .q .job { position:relative; width:42px; height:42px; border-radius:6px; background:#0c1420; border:1px solid #2c415c; display:grid; place-items:center; }
+  .q .job canvas { width:32px; height:32px; }
+  .q .job .p { position:absolute; left:3px; right:3px; bottom:3px; height:4px; background:#fff2; border-radius:2px; overflow:hidden; }
+  .q .job .p i { display:block; height:100%; background:#ffd27a; }
+  .side { border-left:1px solid #2c415c; padding-left:12px; font:600 12px ui-monospace, monospace; color:#bcd0e4; }
+  .side .row { display:flex; align-items:center; gap:6px; margin:6px 0; }
+  .side canvas { width:28px; height:28px; }
+  .take { margin-top:8px; display:inline-block; padding:5px 10px; border-radius:5px; background:#3b8a52; color:#fff; font:700 11px system-ui; }
+  .legend { grid-column:1 / -1; }
+  .legend .grid { display:flex; flex-wrap:wrap; gap:14px; padding:6px 16px 18px; }
+  .legend .it { width:92px; text-align:center; font:600 12px system-ui; color:#c9d6e3; }
+  .legend .it canvas { width:72px; height:72px; display:block; margin:0 auto 2px; }
+  .legend .it .v { font:800 12px system-ui; }
+  .legend .it .v.ok { color:var(--ok); } .legend .it .v.bad { color:var(--bad); }
+  .note { position:absolute; font:600 12px system-ui; color:#ffe6a8; background:#000a; border:1px solid #ffe6a855; padding:4px 8px; border-radius:6px; }
+
+  .eq { position:absolute; inset:14px; border-radius:10px; background:linear-gradient(#141d2b,#0c121b); border:1px solid #33496a; display:grid; grid-template-columns:150px 1fr; overflow:hidden; }
+  .eq .fig { border-right:1px solid #26364f; display:grid; place-items:center; position:relative; }
+  .eq .fig svg { width:110px; height:230px; }
+  .eq .fig .slot2 { position:absolute; width:34px; height:34px; border-radius:6px; background:#0008; border:1px solid #fff3; display:grid; place-items:center; }
+  .eq .fig .slot2 canvas, .eq .fig .slot2 svg { width:28px; height:28px; }
+  .eq .store { padding:10px 12px; display:flex; flex-direction:column; gap:8px; position:relative; }
+  .tabs { display:flex; gap:6px; }
+  .tab { display:flex; align-items:center; gap:6px; padding:5px 9px; border-radius:7px; background:#1b273a; border:1px solid #2e4363; font:600 11px system-ui; color:#9fb6d2; }
+  .tab.on { background:#2b4566; color:#fff; border-color:#5d86b8; }
+  .tab .ico { font-size:15px; }
+  .cap { font:600 11px ui-monospace, monospace; color:#bcd0e4; display:flex; align-items:center; gap:8px; }
+  .cap .bar { width:160px; }
+  .cap .bar i { background:#e9b44c; }
+  .grid4 { display:grid; grid-template-columns:repeat(5, 62px); gap:7px; }
+  .tile { position:relative; width:62px; height:62px; border-radius:8px; background:#0b1119; border:1px solid #2a3d58; display:grid; place-items:center; }
+  .tile canvas, .tile svg { width:46px; height:46px; }
+  .tile .n { position:absolute; right:4px; bottom:2px; font:700 11px ui-monospace, monospace; color:#fff; text-shadow:0 1px 2px #000; }
+  .tile .kg { position:absolute; left:4px; top:2px; font:600 9px ui-monospace, monospace; color:#9fb3c8; }
+  .tile.ghosted { opacity:.35; }
+  .tile.drag { outline:2px dashed #ffe38a; }
+  .tile.ok { border-color:#4fd27a; box-shadow:0 0 10px #4fd27a66; }
+  .tile.bad { border-color:#ff5a4f; box-shadow:0 0 10px #ff5a4f66; }
+  .tab.ok { border-color:#4fd27a; box-shadow:0 0 10px #4fd27a88; color:#cfffe0; }
+  .tab.bad { border-color:#ff5a4f; box-shadow:0 0 10px #ff5a4f88; color:#ffd2cf; }
+  .ground { margin-top:auto; border:1px dashed #5d6b80; border-radius:8px; padding:8px 10px; display:flex; align-items:center; gap:10px; font:600 11px system-ui; color:#9fb3c8; background:#0b1119; }
+  .ground.ok { border-color:#4fd27a; color:#cfffe0; box-shadow:0 0 10px #4fd27a55; }
+  .ground svg { width:46px; height:30px; }
+  .float { position:absolute; pointer-events:none; filter:drop-shadow(0 6px 8px #000a); }
+  .float canvas { width:46px; height:46px; }
+  .pick { position:absolute; background:#0d1520; border:1px solid #5d86b8; border-radius:8px; padding:8px; display:flex; gap:6px; align-items:center; box-shadow:0 8px 20px #000a; }
+  .pick span { font:700 11px system-ui; padding:5px 8px; border-radius:5px; background:#2b4566; color:#fff; }
+  .pick span.max { background:#3b8a52; }
+  .why { position:absolute; font:600 11px system-ui; padding:4px 8px; border-radius:5px; background:#000c; white-space:nowrap; }
+  .why.bad { color:#ffb3ad; border:1px solid #ff5a4f88; }
+  .why.ok { color:#bff5cf; border:1px solid #4fd27a88; }
+  .arrowline { position:absolute; height:0; border-top:2px dashed #ffe38a; transform-origin:0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>The hold and your own inventory: how it works</h1>
+  <p>This is a mock-up of the planned mechanics, drawn as pictures. It is not the game. The screen is the one Tab opens now (your figure on the left, the stores on the right) with the hold added.</p>
+</header>
+<main id="main"></main>
+<script>
+// ---------- palette ----------
+const COL = {
+  regolith:'#9a948a', sand:'#d9b77a', sandstone:'#d2a65e', limestone:'#c9c3ae', siltstone:'#b89b72', shale:'#5d6270',
+  basalt:'#4a5160', gravel:'#a39477', talus:'#8f8a84', brick:'#a4553a', glass:'#cfe8f2', stone:'#d8d0bc',
+  metal:'#8d96a3', builder:'#d9a441', suit:'#eef1f4', visor:'#d4a73a', air:'#59b8ff',
+};
+const NAMES = { regolith:'Regolith', sand:'Sand', sandstone:'Sandstone', limestone:'Limestone', siltstone:'Siltstone', shale:'Shale',
+  basalt:'Basalt', gravel:'Gravel', talus:'Talus', brick:'Brick', glass:'Glass', stone:'Cut stone' };
+
+function shade(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (c) => Math.max(0, Math.min(255, Math.round(c * k)));
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+// deterministic noise
+function rnd(a, b, c) { let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0; h = (h ^ (h >> 13)) * 1274126177; return ((h ^ (h >> 16)) >>> 0) / 4294967295; }
+
+// ---------- iso renderer ----------
+const ISO = (x, y, z) => [(x - z) * 0.866, (x + z) * 0.5 - y * 1.0];
+
+class Scene {
+  constructor() { this.boxes = []; this.extras = []; this.cells = new Set(); }
+  key(x, y, z) { return x + ',' + y + ',' + z; }
+  cube(x, y, z, mat, o = {}) {
+    const b = { x, y, z, w: 1, h: 1, d: 1, mat, color: COL[mat] || mat, grid: true, ...o };
+    this.boxes.push(b);
+    if (!o.alpha && !o.ghost && mat !== 'glass') this.cells.add(this.key(x, y, z));
+    return b;
+  }
+  box(x, y, z, w, h, d, color, o = {}) { this.boxes.push({ x, y, z, w, h, d, color, grid: false, ...o }); }
+  remove(x, y, z) {
+    this.boxes = this.boxes.filter((b) => !(b.grid && b.x === x && b.y === y && b.z === z));
+    this.cells.delete(this.key(x, y, z));
+  }
+  has(x, y, z) { return this.cells.has(this.key(x, y, z)); }
+}
+
+function drawScene(canvas, scene, opt = {}) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext('2d');
+  g.scale(dpr, dpr);
+  // fit
+  let mnx = 1e9, mny = 1e9, mxx = -1e9, mxy = -1e9;
+  const pts = [];
+  for (const b of scene.boxes) for (const [dx, dy, dz] of [[0,0,0],[b.w,0,0],[0,0,b.d],[b.w,0,b.d],[0,b.h,0],[b.w,b.h,0],[0,b.h,b.d],[b.w,b.h,b.d]]) pts.push(ISO(b.x + dx, b.y + dy, b.z + dz));
+  for (const [x, y] of pts) { mnx = Math.min(mnx, x); mxx = Math.max(mxx, x); mny = Math.min(mny, y); mxy = Math.max(mxy, y); }
+  const padT = opt.padTop ?? 40, padB = opt.padBottom ?? 30, padX = opt.padX ?? 30;
+  const s = Math.min((W - 2 * padX) / (mxx - mnx), (H - padT - padB) / (mxy - mny)) * (opt.zoom ?? 1);
+  const ox = W / 2 - ((mnx + mxx) / 2) * s, oy = padT + (H - padT - padB) / 2 - ((mny + mxy) / 2) * s;
+  const P = (x, y, z) => { const [a, b] = ISO(x, y, z); return [ox + a * s, oy + b * s]; };
+  scene.P = P; scene.s = s;
+
+  const items = scene.boxes.slice().sort((a, b) => {
+    const ka = a.x + a.w / 2 + a.y + a.h / 2 + a.z + a.d / 2, kb = b.x + b.w / 2 + b.y + b.h / 2 + b.z + b.d / 2;
+    return ka - kb || a.y - b.y;
+  });
+  for (const b of items) drawBox(g, P, b, scene, s);
+  for (const e of scene.extras) e(g, P, s);
+}
+
+function face(g, P, quad, fill, stroke, alpha) {
+  g.beginPath();
+  quad.forEach(([x, y, z], i) => { const [a, b] = P(x, y, z); i ? g.lineTo(a, b) : g.moveTo(a, b); });
+  g.closePath();
+  g.globalAlpha = alpha ?? 1;
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); }
+  g.globalAlpha = 1;
+}
+// draw a line on a face given in face-local (u,v) coords
+function faceLine(g, P, quad, u0, v0, u1, v1) {
+  const at = (u, v) => {
+    const [a, b, c, d] = quad;
+    const lerp = (p, q, t) => p.map((k, i) => k + (q[i] - k) * t);
+    const top = lerp(a, b, u), bot = lerp(d, c, u);
+    return P(...lerp(top, bot, v));
+  };
+  const [x0, y0] = at(u0, v0), [x1, y1] = at(u1, v1);
+  g.moveTo(x0, y0); g.lineTo(x1, y1);
+}
+
+function pattern(g, P, quad, mat, which, b) {
+  if (!mat) return;
+  g.save(); g.beginPath();
+  if (mat === 'brick') {
+    g.strokeStyle = 'rgba(40,18,10,0.55)'; g.lineWidth = 1.1;
+    if (which === 'top') { faceLine(g, P, quad, 0.5, 0, 0.5, 1); }
+    else {
+      faceLine(g, P, quad, 0, 0.5, 1, 0.5);
+      faceLine(g, P, quad, 0.5, 0, 0.5, 0.5);
+      faceLine(g, P, quad, 0.02, 0.5, 0.02, 1); faceLine(g, P, quad, 0.98, 0.5, 0.98, 1);
+    }
+    g.stroke();
+  } else if (mat === 'stone') {
+    g.strokeStyle = 'rgba(80,70,50,0.35)'; g.lineWidth = 1;
+    faceLine(g, P, quad, 0.1, 0.1, 0.9, 0.1); faceLine(g, P, quad, 0.9, 0.1, 0.9, 0.9);
+    faceLine(g, P, quad, 0.9, 0.9, 0.1, 0.9); faceLine(g, P, quad, 0.1, 0.9, 0.1, 0.1);
+    g.stroke();
+  } else if (mat === 'glass') {
+    g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 1.4;
+    faceLine(g, P, quad, 0.2, 0.75, 0.55, 0.2); faceLine(g, P, quad, 0.45, 0.85, 0.75, 0.4);
+    g.stroke();
+  } else if (['regolith','sand','gravel','talus','sandstone','siltstone','limestone','basalt','shale'].includes(mat)) {
+    const n = mat === 'gravel' || mat === 'talus' ? 9 : 6;
+    for (let i = 0; i < n; i++) {
+      const u = 0.1 + 0.8 * rnd(b.x * 7 + i, b.y * 13 + which.length, b.z * 5 + i * 3), v = 0.1 + 0.8 * rnd(b.z * 11 + i, b.x * 3 + i, b.y + which.length * 7);
+      const [a, bb, c, d] = quad;
+      const lerp = (p, q, t) => p.map((k, j) => k + (q[j] - k) * t);
+      const pt = P(...lerp(lerp(a, bb, u), lerp(d, c, u), v));
+      g.fillStyle = rnd(i, b.x, b.z) > 0.5 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.12)';
+      g.fillRect(pt[0] - 1, pt[1] - 1, mat === 'gravel' || mat === 'talus' ? 3 : 2, 2);
+    }
+    if (mat === 'sandstone' || mat === 'siltstone' || mat === 'shale') {
+      g.strokeStyle = 'rgba(0,0,0,0.15)'; g.lineWidth = 1;
+      if (which !== 'top') { g.beginPath(); faceLine(g, P, quad, 0, 0.35, 1, 0.35); faceLine(g, P, quad, 0, 0.7, 1, 0.7); g.stroke(); }
+    }
+  }
+  g.restore();
+}
+
+function drawBox(g, P, b, scene) {
+  const { x, y, z, w, h, d } = b;
+  const top = [[x, y + h, z], [x + w, y + h, z], [x + w, y + h, z + d], [x, y + h, z + d]];
+  const right = [[x + w, y + h, z], [x + w, y + h, z + d], [x + w, y, z + d], [x + w, y, z]];
+  const left = [[x, y + h, z + d], [x + w, y + h, z + d], [x + w, y, z + d], [x, y, z + d]];
+  if (b.ghost) {
+    const c = b.ghost === 'bad' ? '#ff5a4f' : '#4fd27a';
+    for (const q of [top, right, left]) face(g, P, q, c, null, 0.22);
+    g.save(); g.setLineDash([4, 3]); g.lineWidth = 1.6; g.strokeStyle = c;
+    wire(g, P, x, y, z, w, h, d); g.restore();
+    return;
+  }
+  const alpha = b.alpha ?? (b.mat === 'glass' ? 0.78 : 1);
+  const cull = b.grid && !b.alpha && b.mat !== 'glass';
+  const show = (dx, dy, dz) => !(cull && scene.has(x + dx, y + dy, z + dz));
+  const edge = b.alpha ? null : 'rgba(0,0,0,0.25)';
+  if (show(0, 1, 0)) { face(g, P, top, shade(b.color, 1.12), edge, alpha); if (!b.alpha) pattern(g, P, top, b.mat, 'top', b); }
+  if (show(1, 0, 0)) { face(g, P, right, shade(b.color, 0.84), edge, alpha); if (!b.alpha) pattern(g, P, right, b.mat, 'right', b); }
+  if (show(0, 0, 1)) { face(g, P, left, shade(b.color, 0.64), edge, alpha); if (!b.alpha) pattern(g, P, left, b.mat, 'left', b); }
+  if (b.stripe) { // hazard stripe on a hatch frame
+    g.save(); g.beginPath(); g.strokeStyle = '#ffcc33'; g.lineWidth = 2;
+    faceLine(g, P, right, 0, 0.04, 1, 0.04); g.stroke(); g.restore();
+  }
+}
+
+function wire(g, P, x, y, z, w, h, d) {
+  const c = [[0,0,0],[w,0,0],[w,0,d],[0,0,d],[0,h,0],[w,h,0],[w,h,d],[0,h,d]].map(([a, b, e]) => P(x + a, y + b, z + e));
+  const E = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+  g.beginPath(); for (const [i, j] of E) { g.moveTo(...c[i]); g.lineTo(...c[j]); } g.stroke();
+}
+
+// ---------- scene pieces ----------
+function ground(sc, x0, x1, z0, z1, mat = 'regolith', y = -1, holes = []) {
+  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+    if (holes.some(([hx, hz]) => hx === x && hz === z)) continue;
+    const m = typeof mat === 'function' ? mat(x, z) : mat;
+    sc.cube(x, y, z, m);
+  }
+}
+function figure(sc, fx, fy, fz, face = '+x') {
+  const s = COL.suit;
+  sc.box(fx - 0.18, fy, fz - 0.2, 0.16, 0.75, 0.16, shade(s, 0.9));
+  sc.box(fx - 0.18, fy, fz + 0.04, 0.16, 0.75, 0.16, shade(s, 0.9));
+  sc.box(fx - 0.38, fy + 0.85, fz - 0.24, 0.16, 0.55, 0.48, '#9aa3ad'); // backpack
+  sc.box(fx - 0.22, fy + 0.75, fz - 0.24, 0.42, 0.65, 0.48, s);
+  sc.box(fx - 0.16, fy + 1.4, fz - 0.17, 0.34, 0.34, 0.34, s);
+  if (face === '+x') sc.box(fx + 0.18, fy + 1.46, fz - 0.12, 0.02, 0.22, 0.24, COL.visor);
+  else sc.box(fx - 0.11, fy + 1.46, fz + 0.17, 0.24, 0.22, 0.02, COL.visor);
+}
+function hatch(sc, x, y, z) { // fills (x,y,z) and (x,y+1,z), facing +x
+  sc.box(x, y, z, 1, 2, 1, '#5d6673', { grid: false });
+  sc.cells.add(sc.key(x, y, z)); sc.cells.add(sc.key(x, y + 1, z));
+  sc.box(x + 0.98, y + 0.12, z + 0.18, 0.06, 1.72, 0.64, COL.metal, { stripe: true });
+  sc.box(x + 1.04, y + 0.95, z + 0.68, 0.04, 0.16, 0.08, '#4fd27a'); // status light
+}
+function builderUnit(sc, x, y, z) {
+  sc.box(x, y, z, 2, 1.1, 1.4, COL.builder);
+  sc.box(x + 0.4, y + 1.1, z + 0.25, 1.2, 0.5, 0.9, shade(COL.builder, 0.7));    // hopper
+  sc.box(x + 0.15, y + 1.6, z + 0.1, 1.7, 0.06, 1.2, '#2a4f86');                  // solar panel
+  sc.box(x + 2, y + 0.2, z + 0.3, 0.45, 0.25, 0.8, '#6b7480');                    // output tray
+  sc.box(x + 2.05, y + 0.45, z + 0.4, 0.3, 0.3, 0.3, COL.brick);                  // a brick in the tray
+  sc.box(x + 1.7, y + 1.12, z + 1.25, 0.12, 0.12, 0.12, '#4fd27a');               // status light
+}
+function lander(sc, x, y, z) {
+  for (const [lx, lz] of [[0, 0], [2.6, 0], [0, 2.6], [2.6, 2.6]]) sc.box(x + lx, y, z + lz, 0.25, 1.5, 0.25, '#7a828d');
+  sc.box(x - 0.1, y + 1.3, z - 0.1, 3.05, 1.9, 3.05, '#c4c9d1');
+  sc.box(x + 0.4, y + 3.2, z + 0.4, 2.05, 0.9, 2.05, '#d8dce2');
+  sc.box(x + 1.0, y + 4.1, z + 1.0, 0.85, 0.5, 0.85, '#aab1bb');
+  sc.box(x + 2.96, y + 1.6, z + 1.0, 0.04, 1.2, 0.9, '#5d6673'); // door
+}
+function label(text, at, dx = 0, dy = -30, color = '#ffe6a8') {
+  return (g, P) => {
+    const [x, y] = P(...at);
+    g.save(); g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + dx, y + dy); g.stroke();
+    g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill();
+    g.font = '600 12px system-ui';
+    const tw = g.measureText(text).width, bx = x + dx - (dx < 0 ? tw + 10 : 0), by = y + dy - 10;
+    g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(bx - 2, by - 3, tw + 12, 20);
+    g.strokeRect(bx - 2, by - 3, tw + 12, 20);
+    g.fillStyle = color; g.fillText(text, bx + 4, by + 11);
+    g.restore();
+  };
+}
+function leakMarker(x, y, z) {
+  return (g, P) => {
+    g.save();
+    g.shadowColor = '#ff3b30'; g.shadowBlur = 14; g.strokeStyle = '#ff5a4f'; g.lineWidth = 2.6;
+    wire(g, P, x - 0.06, y - 0.06, z - 0.06, 1.12, 1.12, 1.12);
+    g.shadowBlur = 0; g.lineWidth = 1; g.strokeStyle = 'rgba(255,90,79,0.5)';
+    wire(g, P, x - 0.22, y - 0.22, z - 0.22, 1.44, 1.44, 1.44);
+    g.restore();
+  };
+}
+function beam(from, to, color = '#7ff3ff') {
+  return (g, P) => {
+    const [a, b] = P(...from), [c, d] = P(...to);
+    g.save(); g.shadowColor = color; g.shadowBlur = 10; g.strokeStyle = color; g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(c, d, 4, 0, 7); g.fill(); g.restore();
+  };
+}
+function puffs(at, dir) {
+  return (g, P) => {
+    g.save();
+    for (let i = 0; i < 14; i++) {
+      const t = i / 14, sp = rnd(i, 3, 9) - 0.5;
+      const p = P(at[0] + dir[0] * t * 3 + sp * t, at[1] + dir[1] * t * 3 + (rnd(i, 1, 2) - 0.3) * t * 1.5, at[2] + dir[2] * t * 3 + sp * t);
+      g.fillStyle = `rgba(220,240,255,${0.7 - t * 0.55})`;
+      g.beginPath(); g.arc(p[0], p[1], 3 + t * 9, 0, 7); g.fill();
+    }
+    g.restore();
+  };
+}
+function arrow(from, to, text) {
+  return (g, P) => {
+    const [a, b] = P(...from), [c, d] = P(...to);
+    g.save(); g.strokeStyle = '#ffe6a8'; g.fillStyle = '#ffe6a8'; g.lineWidth = 2; g.setLineDash([6, 5]);
+    const mx = (a + c) / 2, my = Math.min(b, d) - 50;
+    g.beginPath(); g.moveTo(a, b); g.quadraticCurveTo(mx, my, c, d); g.stroke(); g.setLineDash([]);
+    const ang = Math.atan2(d - (my + d) / 2, c - (mx + c) / 2);
+    g.beginPath(); g.moveTo(c, d); g.lineTo(c - 11 * Math.cos(ang - 0.4), d - 11 * Math.sin(ang - 0.4)); g.lineTo(c - 11 * Math.cos(ang + 0.4), d - 11 * Math.sin(ang + 0.4)); g.fill();
+    g.font = '700 13px system-ui'; g.fillText(text, mx - g.measureText(text).width / 2, my + 14);
+    g.restore();
+  };
+}
+
+// The 5×5 room footprint: floor y=0, walls y=1..2, roof y=3, hatch at x=4,z=2.
+function room(sc, o = {}) {
+  const wall = o.wall ?? ((x, y, z) => (y === 2 && (x === 2 || z === 2) ? 'glass' : 'brick'));
+  for (let x = 0; x <= 4; x++) for (let z = 0; z <= 4; z++) sc.cube(x, 0, z, o.floor ?? 'brick');
+  for (let y = 1; y <= 2; y++) for (let x = 0; x <= 4; x++) for (let z = 0; z <= 4; z++) {
+    const edge = x === 0 || x === 4 || z === 0 || z === 4;
+    if (!edge) continue;
+    if (x === 4 && z === 2) continue; // hatch
+    if (o.cut && (x === 4 || z === 4)) continue;
+    sc.cube(x, y, z, wall(x, y, z));
+  }
+  if (!o.cut) for (let x = 0; x <= 4; x++) for (let z = 0; z <= 4; z++) sc.cube(x, 3, z, 'stone');
+  hatch(sc, 4, 1, 2);
+}
+function air(sc, level) { // interior x,z 1..3, y 1..2; level 0..1
+  const cells = [];
+  for (let y = 1; y <= 2; y++) for (let x = 1; x <= 3; x++) for (let z = 1; z <= 3; z++) cells.push([x, y, z]);
+  const n = Math.round(cells.length * level);
+  cells.slice(0, n).forEach(([x, y, z]) => sc.box(x + 0.02, y, z + 0.02, 0.96, 1, 0.96, COL.air, { alpha: 0.28 }));
+}
+
+// ---------- icons ----------
+function cubeIcon(canvas, mat, size) {
+  const sc = new Scene(); sc.cube(0, 0, 0, mat);
+  canvas.style.width = canvas.style.width || size + 'px';
+  requestAnimationFrame(() => drawScene(canvas, sc, { padTop: 3, padBottom: 3, padX: 3 }));
+}
+function iconHTML(mat, cls = '') { return `<canvas class="${cls}" data-cube="${mat}" title="${NAMES[mat] ?? mat}"></canvas>`; }
+function hotbar(slots) {
+  return `<div class="hotbar">${slots.map((s) => `<div class="slot ${s.sel ? 'sel' : ''}">${s.leaks ? '<span class="badge">leaks</span>' : ''}${iconHTML(s.mat)}<span class="n">${s.n}</span></div>`).join('')}</div>`;
+}
+
+
+
+// ---------- extra pictures ----------
+function oreSVG(color, seed = 1) {
+  const pts = []; for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2, r = 15 + 5 * rnd(i, seed, 3); pts.push([24 + Math.cos(a) * r, 26 + Math.sin(a) * r * 0.85]); }
+  const specks = Array.from({ length: 7 }, (_, i) => `<circle cx="${16 + 16 * rnd(i, seed, 5)}" cy="${18 + 16 * rnd(seed, i, 7)}" r="${1.6 + 1.6 * rnd(i, i, seed)}" fill="${color}"/>`).join('');
+  return `<svg viewBox="0 0 48 48"><polygon points="${pts.map((p) => p.join(',')).join(' ')}" fill="#57524c" stroke="#2c2926" stroke-width="1.5"/><polygon points="${pts.slice(0, 5).map((p) => p.join(',')).join(' ')} 24,26" fill="#6b655e" opacity=".6"/>${specks}</svg>`;
+}
+const laserSVG = `<svg viewBox="0 0 48 48"><rect x="8" y="20" width="26" height="10" rx="2" fill="#222"/><rect x="30" y="22" width="12" height="6" fill="#555"/><rect x="14" y="13" width="12" height="8" rx="1" fill="#4fe3ff"/><rect x="12" y="29" width="6" height="10" fill="#333"/></svg>`;
+const packSVG = `<svg viewBox="0 0 48 48"><rect x="15" y="8" width="18" height="32" rx="3" fill="#2a2f36" stroke="#111"/><rect x="19" y="14" width="10" height="22" rx="1" fill="#4fd27a"/></svg>`;
+const chargeSVG = `<svg viewBox="0 0 48 48">${[0, 1, 2].map((i) => `<rect x="${10 + i * 10}" y="${14 + (i % 2) * 4}" width="8" height="22" rx="3" fill="#c23a2a" stroke="#5a140c"/><rect x="${11 + i * 10}" y="${10 + (i % 2) * 4}" width="6" height="5" fill="#ddd"/>`).join('')}</svg>`;
+const groundSVG = `<svg viewBox="0 0 64 40"><ellipse cx="32" cy="30" rx="30" ry="8" fill="#6b655e"/><rect x="14" y="14" width="12" height="12" fill="#a4553a" stroke="#4a2215"/><rect x="30" y="18" width="10" height="9" fill="#8d96a3" stroke="#333"/><path d="M48 10 v12 m-5 -5 l5 5 l5 -5" stroke="#ffe38a" stroke-width="2.5" fill="none"/></svg>`;
+const figSVG = `<svg viewBox="0 0 110 230"><rect x="40" y="10" width="30" height="30" rx="8" fill="#eef1f4"/><rect x="45" y="18" width="20" height="12" rx="4" fill="#d4a73a"/><rect x="30" y="42" width="50" height="70" rx="10" fill="#e9ecef"/><rect x="34" y="60" width="42" height="6" fill="#e07a3a"/><rect x="14" y="46" width="16" height="60" rx="7" fill="#dfe3e7"/><rect x="80" y="46" width="16" height="60" rx="7" fill="#dfe3e7"/><rect x="34" y="112" width="18" height="80" rx="7" fill="#dfe3e7"/><rect x="58" y="112" width="18" height="80" rx="7" fill="#dfe3e7"/><rect x="32" y="190" width="22" height="12" rx="3" fill="#555"/><rect x="56" y="190" width="22" height="12" rx="3" fill="#555"/></svg>`;
+
+const ORE = { iron: '#c0704a', copper: '#e08a4a', ice: '#9fe8ff', gold: '#ffd24a' };
+function tile(pic, n, kg, cls = '') { return `<div class="tile ${cls}"><span class="kg">${kg}</span>${pic}<span class="n">${n}</span></div>`; }
+const cube = (m) => `<canvas data-cube="${m}"></canvas>`;
+const tabs = (on, extra = {}) => `<div class="tabs">${[['locker', '🚀', 'Locker'], ['hold', '📦', 'Hold'], ['backpack', '🎒', 'Backpack'], ['mule', '🚜', 'Mule']].filter(([k]) => !(extra.hide ?? []).includes(k)).map(([k, ico, name]) => `<div class="tab ${k === on ? 'on' : ''} ${extra[k] ?? ''}" title="${name}"><span class="ico">${ico}</span>${name}</div>`).join('')}</div>`;
+const capbar = (text, share) => `<div class="cap">${text}<span class="bar"><i style="width:${share}%"></i></span></div>`;
+function eqScreen(body, figExtras = '') {
+  return `<div class="eq"><div class="fig">${figSVG}${figExtras}</div><div class="store">${body}</div></div>`;
+}
+const holdTiles = (cls = {}) => [
+  tile(cube('brick'), 6, '10.8 t', cls.brick), tile(cube('regolith'), 8, '12 t', cls.regolith), tile(cube('sand'), 3, '4.5 t', cls.sand),
+  tile(oreSVG(ORE.ice, 2), 4, '3.7 t', cls.ice), tile(oreSVG(ORE.iron, 3), 12, '420 kg', cls.iron), tile(oreSVG(ORE.copper, 4), 5, '160 kg', cls.copper),
+].join('');
+
+// ---------- steps ----------
+const steps = [];
+const step = (title, text, build, hud = '') => steps.push({ title, text, build, hud });
+
+step('Aboard, Tab: the hold gets its own tab',
+  'Next to the Locker (tools and packs) there is now a Hold tab: every block and ore lump the lander carries, as pictures with a count and a mass. The bar shows how full the 40 t hold is.',
+  null,
+  () => eqScreen(`${tabs('hold')}${capbar('Hold 31.5 / 40 t', 79)}<div class="grid4">${holdTiles()}</div>
+    <div class="ground">${groundSVG}<span>Set down outside: drop items here and they go on the ground by the lander's door</span></div>`));
+
+step('Take from the hold: drag onto the Mule tab',
+  'Blocks weigh tonnes, so they travel by mule (it hauls 10 t). Drag a stack onto a tab: a picker asks how many, with the most that fit marked. The mule must stand within 10 m of the lander.',
+  null,
+  () => eqScreen(`${tabs('hold', { mule: 'ok' })}${capbar('Hold 31.5 / 40 t', 79)}<div class="grid4">${holdTiles({ brick: 'drag' })}</div>
+    <div class="ground">${groundSVG}<span>Set down outside</span></div>
+    <div class="float" style="left:300px;top:-2px">${cube('brick')}</div>
+    <div class="pick" style="left:130px;top:44px">${cube('brick').replace('<canvas', '<canvas style="width:28px;height:28px"')}<span>1</span><span>3</span><span class="max">5 (fits)</span></div>
+    <div class="why ok" style="left:130px;top:96px">Mule: 1.8 of 10 t, 5 bricks fit</div>`));
+
+step('The backpack takes ore, not blocks',
+  'A dropped stack that does not fit is refused with the reason; nothing moves. Ore lumps are light enough for the 60 kg backpack.',
+  null,
+  () => eqScreen(`${tabs('hold', { backpack: 'bad' })}${capbar('Hold 31.5 / 40 t', 79)}<div class="grid4">${holdTiles({ regolith: 'drag' })}</div>
+    <div class="ground">${groundSVG}<span>Set down outside</span></div>
+    <div class="float" style="left:255px;top:2px">${cube('regolith')}</div>
+    <div class="why bad" style="left:60px;top:48px">Too heavy for the backpack: one block is 1.5 t</div>`));
+
+step('Put into the hold: from the backpack, mule or locker',
+  'Open the Backpack (or Mule) tab and drag a stack onto the Hold tab. Boarding still unloads everything not marked "keep", as now; this is for doing it by hand, one stack or part of one.',
+  null,
+  () => eqScreen(`${tabs('backpack', { hold: 'ok' })}${capbar('Backpack 42 / 60 kg', 70)}<div class="grid4">
+      ${tile(oreSVG(ORE.gold, 6), 2, '24 kg', 'drag')}${tile(oreSVG(ORE.iron, 7), 1, '18 kg')}</div>
+    <div class="ground">${groundSVG}<span>Set down outside</span></div>
+    <div class="float" style="left:94px;top:4px"><div style="width:46px;height:46px">${oreSVG(ORE.gold, 6)}</div></div>
+    <div class="why ok" style="left:150px;top:48px">Into the hold: 2 gold ore, 24 kg</div>`));
+
+step('Remove from the hold: set it down outside',
+  'Drag a stack to "Set down outside" to empty the hold of it. Nothing is destroyed: it lands on the ground by the lander\'s door as ordinary drops, and F picks them up again.',
+  null,
+  () => eqScreen(`${tabs('hold')}${capbar('Hold 31.5 / 40 t', 79)}<div class="grid4">${holdTiles({ sand: 'drag' })}</div>
+    <div class="ground ok">${groundSVG}<span>Set down outside: 3 sand blocks</span></div>
+    <div class="float" style="left:300px;top:200px">${cube('sand')}</div>`));
+
+step('Outside: there they are',
+  'The set-down stack waits on the ground by the door. Aim and press F to pick a block up into the mule (blocks) or the backpack (ore and tools), as with any drop.',
+  () => {
+    const sc = new Scene();
+    ground(sc, -2, 10, -2, 7, (x, z) => (rnd(x, 2, z) > 0.85 ? 'gravel' : 'regolith'));
+    lander(sc, 0.5, 0, 1.5);
+    sc.box(4.3, 0, 2.2, 0.55, 0.55, 0.55, COL.sand); sc.box(4.4, 0, 3.0, 0.55, 0.55, 0.55, COL.sand); sc.box(4.35, 0.55, 2.6, 0.55, 0.55, 0.55, COL.sand);
+    figure(sc, 7.2, 0, 2.8, '+x');
+    sc.extras.push(label('set down: 3 sand', [4.6, 1.2, 2.6], 30, -50));
+    return sc;
+  },
+  () => `<div class="msg" style="top:auto;bottom:16px">F: pick up Sand</div>`);
+
+step('Your own inventory outside: Tab, then set things down',
+  'Outside, Tab shows your Backpack, hands and belt (worn suit parts stay locked, as now). Drag anything to "Set down here" and it lands at your feet as a drop: a quick way to shed load when you are too heavy to jump.',
+  null,
+  () => eqScreen(`${tabs('backpack', { hide: ['locker', 'hold'] })}<div class="cap" style="color:#ffb3ad">Load 92 / 79 kg: over the suit's limit<span class="bar"><i style="width:100%;background:#ff5a4f"></i></span></div><div class="grid4">
+      ${tile(oreSVG(ORE.iron, 8), 2, '36 kg')}${tile(oreSVG(ORE.copper, 9), 1, '14 kg')}</div>
+    <div class="ground ok">${groundSVG}<span>Set down here: 30 charges (75 kg)</span></div>`,
+    `<div class="slot2" style="left:6px;top:150px" title="Belt">${chargeSVG}</div><div class="slot2 drag" style="left:108px;top:96px" title="Right hand">${laserSVG}</div>`)
+    + `<div class="float" style="left:120px;top:250px"><div style="width:46px;height:46px">${chargeSVG}</div></div>`);
+
+step('Light again',
+  'With the charges set down the load is under the limit: you jump again. The pile stays where you left it until you pick it up.',
+  () => {
+    const sc = new Scene();
+    ground(sc, -2, 9, -2, 6, (x, z) => (rnd(x, 4, z) > 0.85 ? 'gravel' : 'regolith'));
+    sc.box(2.6, 0, 2.4, 0.5, 0.25, 0.4, '#c23a2a'); sc.box(2.9, 0, 2.9, 0.5, 0.25, 0.4, '#c23a2a');
+    figure(sc, 5.2, 0.9, 2.6, '+x');
+    sc.extras.push(label('30 charges', [2.9, 0.4, 2.7], -30, -40));
+    sc.extras.push(label('jumping', [5.2, 2.6, 2.6], 30, -30, '#8ff0ad'));
+    return sc;
+  },
+  () => `<div class="hud tl"><span class="chip ok">Load 17 / 79 kg</span></div>`);
+
+// ---------- build page ----------
+const main = document.getElementById('main');
+steps.forEach((s, i) => {
+  const el = document.createElement('section');
+  el.className = 'step';
+  el.innerHTML = `<h2><b>${i + 1}</b>${s.title}</h2><p>${s.text}</p><div class="stage">${s.build ? '<canvas></canvas>' : ''}${s.hud ? s.hud() : ''}</div>`;
+  main.appendChild(el);
+  if (s.build) requestAnimationFrame(() => drawScene(el.querySelector('.stage > canvas'), s.build()));
+});
+requestAnimationFrame(() => document.querySelectorAll('canvas[data-cube]').forEach((c) => cubeIcon(c, c.dataset.cube)));
+</script>
+</body>
+</html>

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Laser beam: three looks</title>
+<style>
+  body { margin: 0; background: #0b0d14; color: #dde3ee; font: 15px/1.5 system-ui, sans-serif; }
+  header { padding: 16px 24px 4px; }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  p { margin: 0; color: #9aa4b6; max-width: 1100px; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; padding: 16px 24px 24px; }
+  figure { margin: 0; background: #151926; border-radius: 10px; overflow: hidden; }
+  canvas { width: 100%; aspect-ratio: 4 / 3; display: block; }
+  figcaption { padding: 10px 14px 14px; }
+  figcaption b { font-size: 17px; }
+  figcaption span { display: block; color: #9aa4b6; font-size: 13px; margin-top: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Laser beam: which look?</h1>
+  <p>First-person view on the moon. The beam leaves the tool at the bottom right and always ends at the centre of the block being mined; the block glows where it is hit and throws sparks. Each beam moves the way it would in the game.</p>
+</header>
+<div class="row">
+  <figure><canvas id="a"></canvas><figcaption><b>A · Wavy ribbon</b><span>A soft beam that ripples along its length like a whip, bright core, coloured glow.</span></figcaption></figure>
+  <figure><canvas id="b"></canvas><figcaption><b>B · Bending arc</b><span>A smooth curve that sags and sways as you move, with pulses of light running down it to the block.</span></figcaption></figure>
+  <figure><canvas id="c"></canvas><figcaption><b>C · Crackling arc</b><span>A jagged electric arc that re-forms many times a second, with a thin straight core.</span></figcaption></figure>
+</div>
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.171.0/build/three.module.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+
+function makeScene(canvas, style) {
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true });
+  r.setPixelRatio(Math.min(2, devicePixelRatio));
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x030308);
+  const cam = new THREE.PerspectiveCamera(65, 4 / 3, 0.05, 200);
+  cam.position.set(0, 1.65, 0);
+  cam.lookAt(0.2, 0.7, -3.2);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.9));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+  sun.position.set(-4, 6, 2);
+  scene.add(sun);
+  // Ground: gently rolling, no straight lines.
+  const g = new THREE.PlaneGeometry(40, 40, 80, 80);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i);
+    pos.setZ(i, 0.15 * Math.sin(x * 0.9) * Math.cos(y * 0.7) + 0.05 * Math.sin(x * 3.1 + y * 2.3));
+  }
+  g.computeVertexNormals();
+  const ground = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x8d8a85, roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2;
+  scene.add(ground);
+  // The block being mined, half out of the ground, with a cut neighbour.
+  const block = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x9a968f, roughness: 0.9 }));
+  block.position.set(0.3, 0.35, -3.2);
+  scene.add(block);
+  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01)), new THREE.LineBasicMaterial({ color: 0xffffff }));
+  edge.position.copy(block.position);
+  scene.add(edge);
+  const target = block.position.clone();
+  // Hot spot where the beam meets the face.
+  const glow = new THREE.PointLight(0xff9a5a, 3, 3, 2);
+  scene.add(glow);
+  const spot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffe2b8 }));
+  scene.add(spot);
+  // The tool: a small barrel at the bottom right, in front of the camera.
+  const tool = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.42, 10), new THREE.MeshStandardMaterial({ color: 0x3a3f48, metalness: 0.2, roughness: 0.6 }));
+  cam.add(tool);
+  tool.position.set(0.28, -0.24, -0.55);
+  tool.rotation.set(Math.PI / 2 - 0.12, 0, 0.18);
+  scene.add(cam);
+  const muzzleLocal = new THREE.Vector3(0.26, -0.21, -0.77);
+
+  // Beam made of a tube rebuilt each frame from points; glow is a wider transparent tube.
+  const N = 48;
+  const core = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0xfff4e0 }));
+  const halo = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: style === 'c' ? 0x8fb8ff : 0xff6a2a, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+  scene.add(core, halo);
+  // Pulses for style B.
+  const pulses = [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff })); scene.add(m); return m; });
+  pulses.forEach((p) => (p.visible = style === 'b'));
+  // Sparks.
+  const sparkN = 40, sparks = [];
+  const sparkGeo = new THREE.BufferGeometry();
+  const sparkPos = new Float32Array(sparkN * 3);
+  sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+  scene.add(new THREE.Points(sparkGeo, new THREE.PointsMaterial({ color: 0xffc27a, size: 0.04 })));
+  for (let i = 0; i < sparkN; i++) sparks.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: Math.random() });
+
+  const tmp = new THREE.Vector3(), a = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3();
+  function points(t) {
+    const start = muzzleLocal.clone().applyMatrix4(cam.matrixWorld);
+    // The beam ends at the face the camera sees, aimed at the block centre.
+    const dir = target.clone().sub(start), len = dir.length();
+    dir.normalize();
+    const end = target.clone().addScaledVector(dir, -0.5);
+    spot.position.copy(end);
+    glow.position.copy(end).addScaledVector(dir, -0.15);
+    side.crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+    up.crossVectors(side, dir).normalize();
+    const pts = [];
+    for (let i = 0; i <= N; i++) {
+      const s = i / N;
+      a.lerpVectors(start, end, s);
+      const env = Math.sin(Math.PI * s); // pinned at both ends
+      if (style === 'a') {
+        const w = 0.09 * env;
+        a.addScaledVector(side, w * Math.sin(s * 14 - t * 9)).addScaledVector(up, w * 0.6 * Math.cos(s * 11 - t * 7));
+      } else if (style === 'b') {
+        a.addScaledVector(up, -0.28 * env + 0.05 * env * Math.sin(t * 1.3)).addScaledVector(side, 0.12 * env * Math.sin(t * 0.9));
+      } else {
+        const j = (Math.floor(t * 18) * 7919 + i * 104729) % 1000 / 1000 - 0.5;
+        const k = (Math.floor(t * 18) * 3571 + i * 7907) % 1000 / 1000 - 0.5;
+        a.addScaledVector(side, 0.16 * env * j).addScaledVector(up, 0.16 * env * k);
+      }
+      pts.push(a.clone());
+    }
+    return { pts, len };
+  }
+  function tube(mesh, pts, radius) {
+    mesh.geometry.dispose();
+    mesh.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), N, radius, 6, false);
+  }
+  function frame(now) {
+    const t = now / 1000;
+    // A little head sway, as a player would move.
+    cam.position.x = 0.06 * Math.sin(t * 0.7);
+    cam.position.y = 1.65 + 0.03 * Math.sin(t * 1.1);
+    cam.lookAt(0.2 + 0.05 * Math.sin(t * 0.5), 0.7, -3.2);
+    cam.updateMatrixWorld();
+    const { pts } = points(t);
+    if (style === 'c') {
+      tube(core, [pts[0], pts[N]], 0.006);
+      tube(halo, pts, 0.012);
+    } else {
+      tube(core, pts, 0.009);
+      tube(halo, pts, style === 'a' ? 0.035 : 0.03);
+    }
+    if (style === 'b') {
+      const curve = new THREE.CatmullRomCurve3(pts);
+      pulses.forEach((p, i) => p.position.copy(curve.getPoint(((t * 0.9 + i / 4) % 1))));
+    }
+    glow.intensity = 2.5 + Math.random() * 1.5;
+    // Sparks fly off the hot spot.
+    for (let i = 0; i < sparkN; i++) {
+      const s = sparks[i];
+      s.life -= 0.016;
+      if (s.life <= 0) {
+        s.life = 0.4 + Math.random() * 0.5;
+        s.p.copy(spot.position);
+        s.v.set((Math.random() - 0.5) * 1.6, Math.random() * 1.8, (Math.random()) * 1.2);
+      }
+      s.v.y -= 1.6 * 0.016;
+      s.p.addScaledVector(s.v, 0.016);
+      sparkPos.set([s.p.x, s.p.y, s.p.z], i * 3);
+    }
+    sparkGeo.attributes.position.needsUpdate = true;
+    r.render(scene, cam);
+    requestAnimationFrame(frame);
+  }
+  const resize = () => { const w = canvas.clientWidth, h = canvas.clientHeight; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+  new ResizeObserver(resize).observe(canvas);
+  resize();
+  requestAnimationFrame(frame);
+}
+makeScene(document.getElementById('a'), 'a');
+makeScene(document.getElementById('b'), 'b');
+makeScene(document.getElementById('c'), 'c');
+</script>
+</body>
+</html>
