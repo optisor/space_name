@@ -845,7 +845,10 @@ export class Mule {
     return (this.planner = new PathPlanner());
   }
 
-  /** Moves along the climb's fixed path; at its end it stands level on the new ground and settles there. */
+  /**
+   * Moves along the climb's fixed path; at its end it stands level on the new ground and settles there, and a plan
+   * under way is begun afresh.
+   */
   private climbOn(dt: number): void {
     this.climbTime += dt;
     const u = Math.min(1, this.climbTime / this.climbFor);
@@ -863,6 +866,17 @@ export class Mule {
     this.dirty = true;
     this.wp++;
     restPose(this.pose);
+    this.dropPlan();
+  }
+
+  /**
+   * A plan under way when a climb began froze during it, and was begun from below the edge: it is dropped and begun
+   * afresh from where the climb ended (or stopped).
+   */
+  private dropPlan(): void {
+    if (!this.planner?.busy) return;
+    this.planner.cancel();
+    this.replan = true;
   }
 
   /** The ground changed under the climb: it stops where it is and settles as after any change, then plans again. */
@@ -873,6 +887,7 @@ export class Mule {
     this.vy = 0;
     this.planned = false;
     this.replan = true;
+    this.dropPlan();
   }
 
   /**

@@ -293,6 +293,46 @@ describe('mule', () => {
     expect(m.y).toBeCloseTo(0, 3);
   });
 
+  it('drops a plan begun just before a climb once the climb is over, and never drives back down to it', () => {
+    const g = G as { mulePathExpand: number };
+    const was = g.mulePathExpand;
+    try {
+      const step = ledge(1);
+      type Inside = { planner: { busy: boolean } | null };
+      // The step the climb begins on, planning at full speed.
+      // From 10 m short of the step, facing it.
+      const a = new Mule(-10, 0, 0);
+      a.heading = -Math.PI / 2;
+      let n = 0;
+      for (; !a.climbing && n < 1000; n++) a.step(DT, far, step, groundOf(step));
+      expect(a.climbing).toBe(true);
+      // Again, but a few steps before the climb you step aside: that plan runs slowly and is under way as it climbs.
+      const m = new Mule(-10, 0, 0);
+      m.heading = -Math.PI / 2;
+      const to = { ...far };
+      let busyAtClimb = false;
+      for (let j = 0; !m.climbing && j < 1000; j++) {
+        if (j === n - 4) {
+          g.mulePathExpand = 4;
+          to.z = 3;
+        }
+        m.step(DT, to, step, groundOf(step));
+        if (m.climbing) busyAtClimb = (m as unknown as Inside).planner!.busy;
+      }
+      expect(busyAtClimb).toBe(true);
+      for (let t = 0; m.climbing && t < 10; t += DT) m.step(DT, to, step, groundOf(step));
+      expect(m.climbing).toBe(false);
+      // On top, it never drives back toward the edge it climbed.
+      const top = m.x;
+      let least = top;
+      run(m, step, 3, to, (k) => (least = Math.min(least, k.x)));
+      expect(least).toBeGreaterThan(top - 0.05);
+      expect(m.y).toBeCloseTo(1, 3);
+    } finally {
+      g.mulePathExpand = was;
+    }
+  });
+
   it('looks again without stopping a climb or forgetting the ground when nothing changed (unloading, crew lost)', () => {
     let reads = 0;
     const step = ledge(1), counted: PathGround = { height: (x, z) => (reads++, groundOf(step).height(x, z)) };
