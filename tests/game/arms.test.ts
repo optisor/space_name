@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { BUILDER_ARM, BaseArms, builderSite, extractorSite } from '../../src/game/arms';
+import { BUILDER_ARM, BaseArms, builderSite, extractorSite, handOffSpot, storageSite } from '../../src/game/arms';
 import { Base, builderLooked, builderRect, distToRect, rectOf, toLocal, turn } from '../../src/game/base';
 import { feedIce } from '../../src/game/baseCost';
 import { BuilderUnit } from '../../src/game/builderUnit';
@@ -8,7 +8,7 @@ import { Cargo } from '../../src/game/cargo';
 import { itemKg } from '../../src/game/mass';
 import { MuleGround } from '../../src/game/muleGround';
 import { Player, type MoveEnv, type MoveInput, type Solidity } from '../../src/game/player';
-import { ICE, REGOLITH } from '../../src/geology/materials';
+import { BASALT, ICE, REGOLITH } from '../../src/geology/materials';
 import { Drops, NO_OWNER, type Pickup } from '../../src/voxel/drops';
 
 const DT = 1 / 60;
@@ -27,11 +27,14 @@ function lay(...at: [number, number, number][]): Drops {
   return drops;
 }
 
+/** Flat ground at y = 0, as `lay` lays drops on. */
+const FLAT_GROUND = (): number => 0;
+
 /** Steps the arms then the drops, as a frame does; how many drops landed. */
 function run(arms: BaseArms, base: Base, drops: Drops, seconds: number): number {
   let n = 0;
   for (let s = 0; s < seconds - 1e-9; s += DT) {
-    n += arms.step(DT, base, drops);
+    n += arms.step(DT, base, drops, null, FLAT_GROUND);
     drops.step(DT, far);
   }
   return n;
@@ -325,5 +328,176 @@ describe('the arm posts are solid (machine arms design, 2)', () => {
     base.setBuilder(null);
     expect(base.shape().covers(e.x, e.z, 0)).toBe(false);
     expect(base.shape().covers(foot.x, foot.z, 0)).toBe(false);
+  });
+});
+
+describe('storage arms (logistics design, 3)', () => {
+  const S = T.base.storage;
+  const rock = (material: number) => ({ kind: 'block', material }) as const;
+  /** A storage unit on flat ground at (x, z), its floor over 0.3 m legs, turned 0. */
+  const unit = (base: Base, x: number, z: number) => base.add({ kind: 'storage', x, y: 0.3, z, yaw: 0, legs });
+  const fill = (base: Base, id: number, material: number, n: number) => {
+    const store = base.stores.get(id)!;
+    for (let i = 0; i < n; i++) store.put.add(rock(material), itemKg(rock(material)));
+    return store;
+  };
+
+  it('gathers a block 3 m off its post and leaves one 7 m off', () => {
+    const base = new Base(), m = unit(base, 0, 0), f = storageSite(m).foot;
+    const drops = lay([REGOLITH, f.x + 3, f.z], [BASALT, f.x + 7, f.z]), arms = new BaseArms(COMM);
+    expect(run(arms, base, drops, 6)).toBe(1);
+    expect(arms.list.map((a) => [a.key, a.kind])).toEqual([[m.id, 'storage']]);
+    expect(base.stores.get(m.id)!.put.count(REGOLITH)).toBe(1);
+    expect(drops.items.map((d) => d.material)).toEqual([BASALT]);
+  });
+
+  it('leaves a drop heavier than the room it has left', () => {
+    const base = new Base(), m = unit(base, 0, 0), f = storageSite(m).foot;
+    base.stores.get(m.id)!.put.add({ kind: 'ore', slot: 1 }, S.kg - itemKg(rock(REGOLITH)) + 100);
+    const drops = lay([REGOLITH, f.x + 3, f.z]), arms = new BaseArms(COMM);
+    expect(run(arms, base, drops, 6)).toBe(0);
+    expect(drops.items).toHaveLength(1);
+    expect(drops.owner(drops.items[0].id)).toBe(NO_OWNER);
+  });
+
+  it("leaves the builder's arm a block it wants and reaches, and stores one it doesn't want", () => {
+    const base = busyBuilder(), f = builderSite(base.builder!).foot, m = unit(base, -6, 0), s = storageSite(m).foot;
+    // The builder's arm goes first for the nearer regolith, out of the unit's reach; the farther one lies within both
+    // reaches all that while, nearer the unit's post than the basalt.
+    const drops = lay([REGOLITH, f.x + 1.2, f.z + 1.5], [REGOLITH, f.x - 2.5, f.z + 1.5], [BASALT, s.x - 3, s.z]);
+    const [near, both, basalt] = drops.items, arms = new BaseArms(COMM);
+    const off = (d: { x: number; z: number }, p: { x: number; z: number }) => Math.hypot(d.x - p.x, d.z - p.z);
+    expect([off(near, f) < off(both, f), off(near, s) > A.reach, off(both, f) < A.reach]).toEqual([true, true, true]);
+    expect(off(both, s)).toBeLessThan(off(basalt, s));
+    expect(off(basalt, f)).toBeGreaterThan(A.reach);
+    let stolen = false;
+    for (let t = 0; t < 10; t += DT) {
+      arms.step(DT, base, drops, null, FLAT_GROUND);
+      drops.step(DT, far);
+      if (drops.items.includes(both) && drops.owner(both.id) === m.id) stolen = true;
+    }
+    expect(stolen).toBe(false);
+    expect(base.builder!.input.put.count(REGOLITH)).toBe(2);
+    expect(base.stores.get(m.id)!.put.count(BASALT)).toBe(1);
+    expect(drops.items).toEqual([]);
+  });
+
+  it("leaves an extractor's arm the ice it wants and reaches", () => {
+    // The unit is added first, so its arm looks first.
+    const base = new Base(), m = unit(base, 5, 0), e = base.add({ kind: 'extractor', x: 0, y: 0.3, z: 0, yaw: 0, legs });
+    const f = extractorSite(e).foot, s = storageSite(m).foot, drops = lay([ICE, f.x + 1.5, f.z - 1]), arms = new BaseArms(COMM);
+    expect(Math.hypot(drops.items[0].x - s.x, drops.items[0].z - s.z)).toBeLessThan(A.reach);
+    run(arms, base, drops, 0.1);
+    expect(arms.list.map((a) => a.kind)).toEqual(['storage', 'extractor']);
+    run(arms, base, drops, 5);
+    expect(base.iceIn.count()).toBe(1);
+    expect(base.stores.get(m.id)!.holds()).toBe(false);
+  });
+
+  it("hands the builder's tray only what its queue lacks when the tray is in reach", () => {
+    const base = busyBuilder(), m = unit(base, -4, 0), store = fill(base, m.id, REGOLITH, 3);
+    const into = builderSite(base.builder!).into, s = storageSite(m).foot;
+    expect(Math.hypot(into.x - s.x, into.z - s.z)).toBeLessThan(A.reach);
+    const drops = lay(), arms = new BaseArms(COMM);
+    let tray = false;
+    for (let t = 0; t < 20; t += DT) {
+      arms.step(DT, base, drops, null, FLAT_GROUND);
+      drops.step(DT, far);
+      if (arms.list.some((a) => a.handing === 'tray')) tray = true;
+    }
+    expect(tray).toBe(true);
+    expect(base.builder!.input.put.count(REGOLITH)).toBe(2);
+    expect(base.builder!.input.count()).toBe(2);
+    expect(store.put.count(REGOLITH)).toBe(1);
+    expect(store.inKg()).toBeCloseTo(itemKg(rock(REGOLITH)), 6);
+    expect(drops.items).toEqual([]);
+  });
+
+  it("sets a block down on a spot both arms reach when the tray is out of reach, and the builder's arm takes it", () => {
+    const base = busyBuilder(), b = builderSite(base.builder!), m = unit(base, -8, 0), store = fill(base, m.id, REGOLITH, 3);
+    const s = storageSite(m).foot;
+    expect(Math.hypot(b.into.x - s.x, b.into.z - s.z)).toBeGreaterThan(A.reach);
+    const drops = lay(), arms = new BaseArms(COMM);
+    let spot = false, setDown = 0;
+    for (let t = 0; t < 30; t += DT) {
+      arms.step(DT, base, drops, null, FLAT_GROUND);
+      drops.step(DT, far);
+      if (arms.list.some((a) => a.handing === 'spot')) spot = true;
+      for (const d of drops.items) {
+        if (d.held || !d.resting) continue;
+        setDown++;
+        expect(Math.hypot(d.x - s.x, d.z - s.z)).toBeLessThanOrEqual(A.reach - S.spotMargin + 1e-6);
+        expect(Math.hypot(d.x - b.foot.x, d.z - b.foot.z)).toBeLessThanOrEqual(A.reach - S.spotMargin + 1e-6);
+      }
+    }
+    expect([spot, setDown > 0]).toEqual([true, true]);
+    expect(base.builder!.input.put.count(REGOLITH)).toBe(2);
+    expect(store.put.count(REGOLITH)).toBe(1);
+    expect(drops.items).toEqual([]);
+  });
+
+  it("hands out nothing when the two arms' reaches don't overlap", () => {
+    const base = busyBuilder(), m = unit(base, -12, 0), store = fill(base, m.id, REGOLITH, 3);
+    const drops = lay(), arms = new BaseArms(COMM);
+    let handing = false;
+    for (let t = 0; t < 10; t += DT) {
+      arms.step(DT, base, drops, null, FLAT_GROUND);
+      drops.step(DT, far);
+      if (arms.list.some((a) => a.handing !== null)) handing = true;
+    }
+    expect(handing).toBe(false);
+    expect([store.put.count(REGOLITH), base.builder!.input.count()]).toEqual([3, 0]);
+  });
+
+  it("calls a tray hand-out off when the builder is taken back, and lets the unit go when it is", () => {
+    const base = busyBuilder(), m = unit(base, -4, 0), store = fill(base, m.id, REGOLITH, 3), u = base.builder!;
+    const drops = lay(), arms = new BaseArms(COMM);
+    run(arms, base, drops, A.scanEvery + A.reachSeconds + A.gripSeconds + 0.3);
+    const a = arms.list.find((x) => x.kind === 'storage')!;
+    expect(a.handing).toBe('tray');
+    base.setBuilder(null);
+    run(arms, base, drops, DT);
+    expect(a.handing).toBe(null);
+    expect([store.put.count(REGOLITH), store.inKg()]).toEqual([2, 2 * itemKg(rock(REGOLITH))]);
+    expect(u.input.count()).toBe(0);
+    expect(drops.items).toHaveLength(1);
+    expect([drops.items[0].held, drops.owner(drops.items[0].id)]).toEqual([false, NO_OWNER]);
+    // With no builder to want it, the unit gathers the fallen block back.
+    run(arms, base, drops, 8);
+    expect([store.put.count(REGOLITH), drops.items.length]).toEqual([3, 0]);
+    base.remove(m.id);
+    run(arms, base, drops, 0.1);
+    expect(arms.list).toEqual([]);
+  });
+});
+
+describe('handOffSpot (logistics design, 3)', () => {
+  const S = T.base.storage, near = A.reach - S.spotMargin;
+  const site = (x: number, z: number) => ({ foot: { x, y: 0, z }, into: { x, y: 2, z }, restYaw: 0, clear: 3 });
+  const free = () => false;
+  const within = (p: { x: number; z: number }, s: ReturnType<typeof site>) => Math.hypot(p.x - s.foot.x, p.z - s.foot.z) <= near + 1e-9;
+
+  it('picks a point within both reaches, outside blocked areas, on its ground', () => {
+    const a = site(0, 0), b = site(6, 2), p = handOffSpot(a, b, free, FLAT_GROUND)!;
+    expect(p).not.toBeNull();
+    expect([within(p, a), within(p, b), p.y]).toEqual([true, true, 0]);
+    expect(Math.hypot(p.x - 3, p.z - 1)).toBeLessThan(1e-9);
+  });
+
+  it('moves aside when the midpoint is blocked', () => {
+    const a = site(0, 0), b = site(6, 0), blocked = (x: number, z: number) => Math.hypot(x - 3, z) < 0.3;
+    const p = handOffSpot(a, b, blocked, FLAT_GROUND)!;
+    expect(p).not.toBeNull();
+    expect(blocked(p.x, p.z)).toBe(false);
+    expect([within(p, a), within(p, b)]).toEqual([true, true]);
+    expect(Math.hypot(p.x - 3, p.z)).toBeCloseTo(S.spotStep, 9);
+  });
+
+  it('gives null when every point is blocked, the posts are too far apart, or no ground is known', () => {
+    expect(handOffSpot(site(0, 0), site(6, 0), () => true, FLAT_GROUND)).toBeNull();
+    expect(handOffSpot(site(0, 0), site(2 * near + 0.5, 0), free, FLAT_GROUND)).toBeNull();
+    expect(handOffSpot(site(0, 0), site(6, 0), free, () => NaN)).toBeNull();
+    expect(handOffSpot(site(0, 0), site(6, 0), free, () => -Infinity)).toBeNull();
+    expect(handOffSpot(site(0, 0), site(6, 0), free, () => A.below + 0.5)).toBeNull();
   });
 });

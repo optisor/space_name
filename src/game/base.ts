@@ -808,6 +808,18 @@ function fixtures(base: Base): Rect[] {
   return out;
 }
 
+/**
+ * Every footprint on the base's ground: machines, hatches, the builder, the arm posts and the loading port (what a
+ * storage arm's hand-off spot keeps clear of, logistics design 3).
+ */
+export function pieceRects(base: Base): Rect[] {
+  const out = base.modules.map(rectOf);
+  for (const h of base.hatches) out.push(hatchRect(h));
+  if (base.builder) out.push(builderRect(base.builder));
+  out.push(...fixtures(base));
+  return out;
+}
+
 /** Whether the builder unit, and its arm's post, would stand clear of the loading port at a spot. */
 export function builderFits(base: Base, s: { x: number; y: number; z: number; yaw: number }): boolean {
   const p = base.port;
