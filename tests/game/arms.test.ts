@@ -181,6 +181,16 @@ describe('the arms at work (machine arms design, 2)', () => {
     delete old.iceIn;
     expect(Base.fromJSON(old).iceIn.count()).toBe(0);
   });
+
+  it("refuses as corrupt an extractor hopper holding anything that isn't water-bearing", () => {
+    const base = new Base(), rock = { kind: 'block', material: REGOLITH } as const;
+    base.iceIn.put.add(rock, itemKg(rock));
+    expect(() => Base.fromJSON(JSON.parse(JSON.stringify(base.toJSON())))).toThrow('Base is corrupt');
+    // An ore lump loads: which slot holds water is the planet's, and the feed passes over any other.
+    const ok = new Base();
+    ok.iceIn.put.add({ kind: 'ore', slot: 3 }, 50);
+    expect(Base.fromJSON(JSON.parse(JSON.stringify(ok.toJSON()))).iceIn.count()).toBe(1);
+  });
 });
 
 describe('the arm posts are solid (machine arms design, 2)', () => {

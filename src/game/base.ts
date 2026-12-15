@@ -1,4 +1,4 @@
-import { BUILD_KINDS, LEGACY_KINDS, MODULES, STARTER_KIT, isMachineKind, type BuildKind, type MachineKind, type ModuleKind } from '../data/modules';
+import { BUILD_KINDS, LEGACY_KINDS, MODULES, STARTER_KIT, isMachineKind, waterShare, type BuildKind, type MachineKind, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { refund } from './baseCost';
@@ -590,8 +590,12 @@ export class Base {
           b.savedFill.set(r.key, r.fill);
         }
         refund(b.owed, Cargo.fromJSON(o.owed));
-        // Older records have none: it starts empty.
-        if (o.iceIn !== undefined) b.iceIn = ArmInput.fromJSON(o.iceIn);
+        // Older records have none: it starts empty. It holds water-bearing items only: ice-bearing blocks and ore lumps
+        // (which slot holds water is the planet's, unknown here; the feed passes over any other).
+        if (o.iceIn !== undefined) {
+          b.iceIn = ArmInput.fromJSON(o.iceIn);
+          if (!b.iceIn.put.stacks.every((s) => (s.item.kind === 'block' ? waterShare(s.item.material) > 0 : s.item.kind === 'ore'))) throw bad();
+        }
       }
       b.nextId = nextId;
       b.water = Math.min(o.water, B.waterMaxKg);
