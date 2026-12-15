@@ -50,6 +50,8 @@ const MOVED = 1;
 const EDGE = 2;
 /** At the end of a route that cannot reach the target: waiting there (mule path design, 2). */
 const WAIT = 3;
+/** The route of a mule with no planner yet: empty, with no buffers (shared, never written). */
+const NO_ROUTE = new Route(0);
 /** A climb's stages: turning square to the edge, looking at the ground past it, on its way. */
 const ALIGN = 1;
 const CHECK = 2;
@@ -212,9 +214,12 @@ export class Mule {
   private used = false;
   /** The escape failed: the next settle lets it fall. */
   private giveUp = false;
-  /** The route it drives and the planner working out the next (mule path design, 2). */
-  private readonly planner = new PathPlanner();
-  private route = new Route();
+  /**
+   * The route it drives and the planner working out the next (mule path design, 2). Both are made on its first follow
+   * step (a mule only decoded and encoded for a save makes neither), once; until then the route is an empty one.
+   */
+  private planner: PathPlanner | null = null;
+  private route: Route = NO_ROUTE;
   /** The next waypoint of the route. */
   private wp = 0;
   /** It has a route (false: it holds still until a plan is done). */
@@ -398,13 +403,13 @@ export class Mule {
     } else this.climbStage = 0;
     if (this.searching || this.escaping) this.rethink = true;
     if (!at) {
-      this.planner.forgetAll();
+      this.planner?.forgetAll();
       this.replan = true;
       return;
     }
     for (const b of at) {
-      this.planner.forget(b.x, b.z, b.x + BLOCK, b.z + BLOCK);
-      if (this.planner.busy || this.nearRoute(b.x + BLOCK / 2, b.z + BLOCK / 2)) this.replan = true;
+      this.planner?.forget(b.x, b.z, b.x + BLOCK, b.z + BLOCK);
+      if (this.planner?.busy || this.nearRoute(b.x + BLOCK / 2, b.z + BLOCK / 2)) this.replan = true;
     }
   }
 
@@ -741,18 +746,18 @@ export class Mule {
       this.climbStage = 0;
       return this.drive(s, t, target.x, target.z, G.muleFollow, edge);
     }
-    const old = this.route;
-    if (!this.planner.busy && this.climbStage === 0 && (!this.planned || this.sincePlan >= G.mulePathEvery
+    const p = this.planner ?? this.makePlanner(), old = this.route;
+    if (!p.busy && this.climbStage === 0 && (!this.planned || this.sincePlan >= G.mulePathEvery
       || Math.hypot(target.x - old.tx, target.z - old.tz) > G.mulePathMoved
       || (this.wp >= old.length && !old.reached && !old.whole))) this.replan = true;
-    if (this.replan && !this.planner.busy && this.climbStage === 0) {
-      this.planner.start(this.x, this.z, target.x, target.y, target.z);
+    if (this.replan && !p.busy && this.climbStage === 0) {
+      p.start(this.x, this.z, target.x, target.y, target.z);
       this.replan = false;
       this.plans++;
     }
-    if (this.planner.busy) {
+    if (p.busy) {
       this.planFrom = Mule.clock();
-      if (this.planner.work(ground, G.mulePathExpand, this.planMore)) this.take();
+      if (p.work(ground, G.mulePathExpand, this.planMore)) this.take(p);
       this.planTook += Mule.clock() - this.planFrom;
     }
     if (!this.planned) return IDLE;
@@ -815,11 +820,17 @@ export class Mule {
 
   /** The climb from (ax, az) to (bx, bz) cannot be made here: the planner leaves it out, and it plans again. */
   private refuse(ax: number, az: number, bx: number, bz: number): number {
-    this.planner.refuse(ax, az, bx, bz);
+    this.planner?.refuse(ax, az, bx, bz);
     this.climbStage = 0;
     this.planned = false;
     this.replan = true;
     return IDLE;
+  }
+
+  /** Makes the planner and its own route buffer: on the first follow step, once. */
+  private makePlanner(): PathPlanner {
+    this.route = new Route();
+    return (this.planner = new PathPlanner());
   }
 
   /** Moves along the climb's fixed path; at its end it stands level on the new ground and settles there. */
@@ -856,8 +867,8 @@ export class Mule {
    * Takes the finished plan's route; the waypoints it has driven past since the plan began are skipped. A climb being
    * lined up or looked at is dropped (a plan begun before it can end meanwhile): on the new route it lines up afresh.
    */
-  private take(): void {
-    this.route = this.planner.swap(this.route);
+  private take(p: PathPlanner): void {
+    this.route = p.swap(this.route);
     this.climbStage = 0;
     this.planned = true;
     this.sincePlan = 0;
@@ -1050,7 +1061,7 @@ export class Mule {
   toggle(): MuleMode {
     this.mode = this.mode === 'follow' ? 'stay' : 'follow';
     // Staying it plans nothing; following again it plans afresh (mule path design, 2).
-    this.planner.cancel();
+    this.planner?.cancel();
     if (this.climbStage !== CLIMB) this.climbStage = 0;
     this.planned = false;
     this.replan = true;

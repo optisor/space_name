@@ -814,4 +814,25 @@ describe('mule', () => {
     expect(() => Mule.fromJSON({ ...JSON.parse(JSON.stringify(m)), x: 'a' })).toThrow();
     expect(() => Mule.fromJSON({ ...JSON.parse(JSON.stringify(m)), cargo: { v: 1, limitKg: 20000, stacks: [] } })).toThrow();
   });
+
+  it('makes its route planner only once it follows, so a mule decoded for a save allocates none of it', () => {
+    type Inside = { planner: unknown; route: { x: Float64Array } };
+    const r = Mule.fromJSON(JSON.parse(JSON.stringify(new Mule(1, 0, 3)))) as unknown as Inside;
+    expect(r.planner).toBeNull();
+    expect(r.route.x.length).toBe(0);
+    // Told of changes and toggled, still none.
+    const m = r as unknown as Mule;
+    m.groundChanged();
+    m.groundChanged([{ x: 1, z: 3 }]);
+    m.toggle();
+    m.toggle();
+    expect(r.planner).toBeNull();
+    // Its first follow step makes it, once.
+    m.step(DT, far, floor, groundOf(floor));
+    const made = r.planner;
+    expect(made).not.toBeNull();
+    run(m, floor, 1, far);
+    expect(r.planner).toBe(made);
+    expect(r.route.x.length).toBeGreaterThan(0);
+  });
 });

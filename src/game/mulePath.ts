@@ -53,12 +53,15 @@ const AROUND = 2;
 /** The centre of cell i along an axis, m. */
 const centre = (i: number): number => (i + 0.5) * CELL;
 
-/** A planned route: waypoints (cell centres on the ground) and how each is reached. Its buffers are reused. */
+/**
+ * A planned route: waypoints (cell centres on the ground) and how each is reached. Its buffers are reused. Made with
+ * room for a whole window's waypoints, or `size` (0: an empty route with no buffers, for a mule with no planner yet).
+ */
 export class Route {
-  readonly x = new Float64Array(CELLS);
-  readonly y = new Float64Array(CELLS);
-  readonly z = new Float64Array(CELLS);
-  readonly kind = new Uint8Array(CELLS);
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+  readonly z: Float64Array;
+  readonly kind: Uint8Array;
   length = 0;
   /** The start cell's centre: where the first leg begins. */
   sx = NaN;
@@ -70,6 +73,13 @@ export class Route {
   reached = false;
   /** The target's follow distance lay inside the window, so a route that does not reach it means there is no way. */
   whole = false;
+
+  constructor(size: number = CELLS) {
+    this.x = new Float64Array(size);
+    this.y = new Float64Array(size);
+    this.z = new Float64Array(size);
+    this.kind = new Uint8Array(size);
+  }
 }
 
 /**
