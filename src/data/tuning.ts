@@ -261,7 +261,15 @@ export const TUNING = {
     // under any sample is in it, while one 2 m to the side of its path (1.5 m off at its near face) is not.
     muleClimbMargin: 0.3,
     muleClimbEase: 0.4,      // s a stopped climb's pitch and arms ease back to rest while it settles onto the ground
-    muleTurnRate: 90,        // degrees a second it turns on the spot to line up square to an edge
+    muleTurnRate: 45,        // degrees a second it turns, on the spot or driving, empty (mule tracks design, 2): a half turn in 4 s
+    muleTurnRateLoaded: 25,  // degrees a second at the cargo limit: a half turn in about 7 s
+    muleTurnPivot: 45,       // degrees off its heading the way may be for it to turn while driving; farther, it stops and turns on the spot
+    muleTurnFull: 30,        // degrees off at which, driving, it turns at the full rate (nearer, in proportion)
+    muleCurveSlow: 0.5,      // share of its speed it gives up turning at the full rate while driving (a full-rate turn at half speed)
+    muleAccel: 1, muleAccelLoaded: 2, // s from rest to full speed (and from full speed to rest), empty and at the limit
+    muleReverse: 3,          // m at most to a point behind it that it reverses to rather than turning round
+    muleReverseSpeed: 0.5,   // share of its speed it reverses at
+    muleGauge: 1.06,         // m between the middles of its two tracks: turning at w rad/s runs them w × this apart
     muleArmLength: 0.85,     // m, each front flipper arm
     muleArmPivot: 0.19,      // m, the arms' pivot (the front road wheel's axle) over the ground
     muleArmFold: 14,         // degrees up from forward the folded arms point while driving

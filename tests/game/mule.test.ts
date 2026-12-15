@@ -350,7 +350,7 @@ describe('mule', () => {
 
   it('lines up and climbs on while blocks are dug 2 m to the side: it lines up once, planning nothing meanwhile', () => {
     const { s, dig } = diggable();
-    // At the climb's start, facing back west: it turns 180° to line up, 2 s at muleTurnRate.
+    // At the climb's start, facing back west: it turns 180° to line up, 4 s at muleTurnRate.
     const m = new Mule(0.25, 0, 0.25);
     m.heading = Math.PI / 2;
     let lineUps = 0, stage = 0, since = 0, plans = -1, climbs = 0;
@@ -445,7 +445,7 @@ describe('mule', () => {
     expect((m as unknown as Stage).climbStage).toBe(1);
     expect(m.heading).toBe(h);
     let climbs = 0, was = false;
-    run(m, step, 6, far, (n) => {
+    run(m, step, 9, far, (n) => {
       if (n.climbing && !was) climbs++;
       was = n.climbing;
     });
