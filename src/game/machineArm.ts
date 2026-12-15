@@ -149,9 +149,9 @@ export class MachineArm {
       }
     } else if (this.phase === 'swing') {
       if (d && this.t >= this.dur) {
-        drops.take(d.id);
-        input.land(this.key);
-        landed = true;
+        // A drop gone from the claw (taken from the drops some other way) brings nothing.
+        if (drops.take(d.id)) landed = input.land(this.key);
+        else input.unride(this.key);
         this.target = null;
         this.phase = 'rest';
         this.sinceScan = 0;

@@ -168,6 +168,16 @@ describe('a machine arm', () => {
     expect(d.y).toBeLessThan(0.2);
   });
 
+  it('lands nothing when the drop in its claw is gone by the time it lets go', () => {
+    const drops = world(flat, [REGOLITH, 3, 0]);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    run(drops, [[arm, regolith, input]], A.reachSeconds + A.gripSeconds + 0.3);
+    expect([arm.phase, input.count()]).toEqual(['swing', 1]);
+    expect(drops.take(arm.target!.id)).not.toBeNull();
+    expect(run(drops, [[arm, regolith, input]], 2)).toEqual([]);
+    expect([input.count(), input.put.count(REGOLITH), arm.target]).toEqual([0, 0, null]);
+  });
+
   it('works out joints that put the wrist on the claw with the claw hanging down, folded over its post at rest', () => {
     const drops = world(flat, [REGOLITH, 4, 2]);
     const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput(), L = A.link;
