@@ -115,6 +115,60 @@ describe('mule model load', () => {
     expect(first(left).z).toBeCloseTo(l0.z, 9);
   });
 
+  it("runs each arm's links and turns its tip wheel with its side, the belt round the tip wheel, and uploads nothing unchanged", () => {
+    const m = buildMule();
+    const arms = m.root.children.filter((c) => c.name === 'arm');
+    const [left, right] = arms[0].position.x < 0 ? arms : [arms[1], arms[0]];
+    const tread = (a: THREE.Object3D) => a.children.find((c) => c.name === 'armTread') as THREE.Mesh;
+    const tip = (a: THREE.Object3D) => a.children.find((c) => (c as THREE.Mesh).geometry instanceof THREE.CylinderGeometry) as THREE.Mesh;
+    /** The middle of an arm's first link, in the arm's frame. */
+    const first = (a: THREE.Object3D) => {
+      const t = tread(a), p = t.geometry.getAttribute('position');
+      let y = 0, z = 0;
+      for (let i = 0; i < 24; i++) {
+        y += p.getY(i) / 24;
+        z += p.getZ(i) / 24;
+      }
+      return { y: y + t.position.y, z: z + t.position.z };
+    };
+    // At rest the first link lies on the belt's top: its height is the belt's radius about the arm's axis.
+    const l0 = first(left), r0 = first(right), radius = l0.y;
+    m.setTracks(0.1, -0.1);
+    const l1 = first(left), r1 = first(right);
+    expect(l1.z).toBeCloseTo(l0.z - 0.1, 6);
+    expect(l1.y).toBeCloseTo(l0.y, 6);
+    expect(r1.z).toBeGreaterThan(r0.z);
+    expect(r1.y).toBeLessThan(r0.y);
+    // The tip wheel turns as far as the links round it: at the belt's radius.
+    expect(tip(left).rotation.x).toBeCloseTo(-0.1 / radius, 6);
+    expect(tip(right).rotation.x).toBeCloseTo(0.1 / radius, 6);
+    // The belt's front end is round the tip wheel: the farthest forward a link goes is the belt's radius past its axle.
+    let front = Infinity;
+    for (let u = 0; u < 3; u += 0.005) {
+      m.setTracks(u, u);
+      front = Math.min(front, first(left).z);
+    }
+    expect(front).toBeCloseTo(tip(left).position.z - radius, 2);
+    // The same run again changes nothing to upload.
+    const pos = tread(left).geometry.getAttribute('position') as THREE.BufferAttribute, v = pos.version;
+    m.setTracks(3, 3);
+    const v1 = pos.version;
+    expect(v1).toBeGreaterThan(v);
+    m.setTracks(3, 3);
+    expect(pos.version).toBe(v1);
+  });
+
+  it('runs the bottom of each track on the ground, not under it', () => {
+    const m = buildMule();
+    for (const t of m.root.children.filter((c) => c.name === 'tread') as THREE.Mesh[]) {
+      const p = t.geometry.getAttribute('position');
+      let low = Infinity;
+      for (let i = 0; i < p.count; i++) low = Math.min(low, p.getY(i) + t.position.y);
+      expect(low).toBeGreaterThanOrEqual(-1e-6);
+      expect(low).toBeLessThan(2e-3);
+    }
+  });
+
   it('draws everything with its own four materials, all in the scene from the start', () => {
     const m = buildMule();
     const mats = new Set<THREE.Material>();

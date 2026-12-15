@@ -99,6 +99,8 @@ function tread(links: number, straight: number, radius: number, w: number, m: TH
   const lu = link.getAttribute('uv').array as Float32Array, li = link.getIndex()!.array, n = lp.length / 3;
   const pos = new Float32Array(links * lp.length), nor = new Float32Array(links * ln.length), uv = new Float32Array(links * lu.length);
   const index: number[] = [];
+  // The normals stay as the unturned box's, never rotated with the links round the belt: the material is flat-shaded,
+  // so its faces are lit by normals worked out from the positions and these are never read.
   for (let k = 0; k < links; k++) {
     nor.set(ln, k * ln.length);
     uv.set(lu, k * lu.length);
@@ -174,19 +176,21 @@ export function buildMule(): MuleModel {
   // Tracks (mule tracks design, 2): each a belt round two end rollers, its tread links running round it with the track,
   // and four road wheels on its outer face that turn with it (a hub bar on each shows the turn). All in the tracks' and
   // wheels' own materials, so nothing new compiles in play.
-  const trackW = 0.34, trackH = 0.42, side = G.muleGauge / 2, r = trackH / 2, straight = L - trackH, wheelR = 0.15;
+  // The track stands on its links: its rollers' axles are a link's thickness higher than their radius, so the bottom
+  // run's links lie on the ground.
+  const trackW = 0.34, trackH = 0.42, side = G.muleGauge / 2, r = trackH / 2, straight = L - trackH, wheelR = 0.15, axle = r + LINK_T;
   const treads: Tread[] = [], wheels: THREE.Mesh[][] = [[], []];
   for (const s of [-1, 1]) {
-    box(trackW, trackH, straight, dark, s * side, r, 0);
+    box(trackW, trackH, straight, dark, s * side, axle, 0);
     for (const e of [-1, 1]) {
       const roller = new THREE.Mesh(new THREE.CylinderGeometry(r, r, trackW, 12), dark);
       roller.rotation.z = Math.PI / 2;
-      roller.position.set(s * side, r, (e * straight) / 2);
+      roller.position.set(s * side, axle, (e * straight) / 2);
       root.add(roller);
     }
     const t = tread(LINKS, straight, r + LINK_T / 2, trackW + 0.02, grey);
     t.mesh.name = 'tread';
-    t.mesh.position.set(s * side, r, 0);
+    t.mesh.position.set(s * side, axle, 0);
     root.add(t.mesh);
     treads.push(t);
     for (let k = 0; k < 4; k++) {
@@ -216,7 +220,10 @@ export function buildMule(): MuleModel {
 
   // Front flipper arms (mule path design, 3): a short track each side, outside the road wheels, pivoting on the front
   // axle; folded forward while driving. They use the tracks' and wheels' materials, so nothing new compiles in play.
-  const armW = 0.14, armH = 0.2, armR = 0.1, axleZ = -L / 2 + 0.3, arms: THREE.Group[] = [], armTreads: Tread[] = [], tips: THREE.Mesh[] = [];
+  // Each arm's belt runs round the pivot (its rear end) and the tip wheel (its front end, centred on the wheel), its links
+  // at armBelt from those axles; the tip wheel turns as the links go round it, at that radius, so neither slips.
+  const armW = 0.14, armH = 0.2, armR = 0.1, axleZ = -L / 2 + 0.3, armBelt = armH / 2 + LINK_T / 2;
+  const arms: THREE.Group[] = [], armTreads: Tread[] = [], tips: THREE.Mesh[] = [];
   for (const s of [-1, 1]) {
     const pivot = new THREE.Group();
     pivot.name = 'arm';
@@ -230,9 +237,9 @@ export function buildMule(): MuleModel {
     pivot.add(tipWheel);
     tipWheel.add(new THREE.Mesh(new THREE.BoxGeometry(armR * 1.6, armW + 0.03, 0.04), dark));
     // The arm's own belt, run with its side's track.
-    const at = tread(ARM_LINKS, G.muleArmLength - armH, armH / 2 + LINK_T / 2, armW + 0.02, grey);
+    const at = tread(ARM_LINKS, G.muleArmLength - armR, armBelt, armW + 0.02, grey);
     at.mesh.name = 'armTread';
-    at.mesh.position.z = -G.muleArmLength / 2;
+    at.mesh.position.z = -(G.muleArmLength + armR) / 2;
     pivot.add(at.mesh);
     armTreads.push(at);
     tips.push(tipWheel);
@@ -264,7 +271,7 @@ export function buildMule(): MuleModel {
         treads[i].setRun(run);
         armTreads[i].setRun(run);
         for (let k = 0; k < ws.length; k++) ws[k].rotation.x = -run / wheelR;
-        tips[i].rotation.x = -run / armR;
+        tips[i].rotation.x = -run / armBelt;
       }
     },
     setArms(angle) {
