@@ -399,6 +399,7 @@ export const TUNING = {
       rest: [0.5, 0.6],      // m, the folded wrist: out from the post toward its machine, and over the shoulder
       iceHopper: 4,          // ice-bearing items the extractor's hopper takes from its arms, besides the one melting
       post: { builder: [1.3, -0.4], extractor: [1.55, -0.95] }, // m in the machine's frame (x, z): each post, in the protected margin, off its front
+      postWidth: 0.3,        // m across each post: a collision piece from its foot up to the shoulder, which walkers, the mule and set-down things keep off
       into: { builder: [-0.45, 1.85, -0.2], extractor: [0, 2.65, 0] }, // m in the machine's frame (x, up from its floor, z): where the claw lets go, over the hopper
     },
   },

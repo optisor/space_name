@@ -3,7 +3,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { BuilderUnit, available, builderSpot, canMake } from '../../src/game/builderUnit';
 import { Cargo } from '../../src/game/cargo';
 import { itemKg, type ItemKind } from '../../src/game/mass';
-import { BRICK, GLASS, GRANITE, REGOLITH, SAND, SHALE } from '../../src/geology/materials';
+import { BRICK, GLASS, GRANITE, ICE, REGOLITH, SAND, SANDSTONE, SHALE } from '../../src/geology/materials';
 
 const block = (material: number): ItemKind => ({ kind: 'block', material });
 function cargo(...pairs: [number, number][]): Cargo {
@@ -154,5 +154,47 @@ describe('where the builder is unloaded', () => {
     expect(builderSpot(ground, lander)).toMatchObject({ x: 101, z: 105 });
     expect(builderSpot(ground, { x: 100.45, y: 10, z: 100.45 })).toBeNull();
     expect(builderSpot(() => 10, { x: 100.45, y: 10, z: 100.45 })).toMatchObject({ x: 100, z: 106 });
+  });
+});
+
+describe("what the builder's arm brings (machine arms design, 2)", () => {
+  it('wants what its queued jobs lack, next job first, beyond what its input holds', () => {
+    const u = new BuilderUnit(0, 0, 0, 0);
+    expect(u.wanted(REGOLITH)).toBe(-1);
+    u.enqueue('brick', 1);
+    u.enqueue('glass', 1);
+    expect([u.wanted(REGOLITH), u.wanted(SANDSTONE), u.wanted(ICE)]).toEqual([0, 1, -1]);
+    for (let i = 0; i < 2; i++) u.input.put.add(block(REGOLITH), itemKg(block(REGOLITH)));
+    expect([u.wanted(REGOLITH), u.wanted(SAND)]).toEqual([1, 1]);
+    for (let i = 0; i < 2; i++) u.input.put.add(block(SAND), itemKg(block(SAND)));
+    expect([u.wanted(REGOLITH), u.wanted(SAND), u.wanted(SANDSTONE)]).toEqual([-1, -1, -1]);
+  });
+
+  it('starts jobs from its input before the other sources', () => {
+    const u = new BuilderUnit(0, 0, 0, 0), hold = cargo([REGOLITH, 4]);
+    u.input.put.add(block(SAND), itemKg(block(SAND)));
+    u.enqueue('brick', 1);
+    u.step(0, [u.input.put, hold]);
+    expect(u.job?.recipe).toBe('brick');
+    expect([u.input.count(), hold.count(REGOLITH)]).toEqual([0, 3]);
+  });
+
+  it('hands back what its arm brought after the tray once no job waits, and keeps its input as JSON', () => {
+    const u = new BuilderUnit(0, 0, 0, 0), got: number[] = [];
+    const into = (item: ItemKind) => (item.kind === 'block' ? (got.push(item.material), true) : false);
+    u.tray.brick = 1;
+    u.input.put.add(block(SAND), itemKg(block(SAND)));
+    u.enqueue('glass', 1);
+    expect(u.takeAll(into)).toBe(1);
+    expect(got).toEqual([BRICK]);
+    u.clear();
+    expect(u.takeAll(into)).toBe(1);
+    expect(got).toEqual([BRICK, SAND]);
+    u.input.ride(0, block(REGOLITH), itemKg(block(REGOLITH)));
+    expect(BuilderUnit.fromJSON(JSON.parse(JSON.stringify(u.toJSON()))).input.put.count(REGOLITH)).toBe(1);
+    expect(BuilderUnit.fromJSON({ ...u.toJSON(), input: undefined }).input.count()).toBe(0);
+    const pack = { v: 1, limitKg: null, stacks: [{ item: { kind: 'item', id: 'pack', pack: null }, count: 1, kg: 1, keep: false }] };
+    expect(() => BuilderUnit.fromJSON({ ...u.toJSON(), input: pack })).toThrow('Builder unit is corrupt');
+    expect(() => BuilderUnit.fromJSON({ ...u.toJSON(), input: { v: 9 } })).toThrow('Builder unit is corrupt');
   });
 });

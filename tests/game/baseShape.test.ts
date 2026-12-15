@@ -29,6 +29,13 @@ describe('shapes in their own frame', () => {
     expect(solidIn('builder', 0.9, 1.5, -0.6)).toBe(true);
     expect(solidIn('builder', 0, 1.7, 0)).toBe(false);
   });
+
+  it("makes a machine arm's post a thin box from its foot up to the shoulder", () => {
+    expect(extent('post')).toEqual({ hx: 0.15, hz: 0.15, height: 1.2 });
+    expect(solidIn('post', 0.1, 1.1, -0.1)).toBe(true);
+    expect(solidIn('post', 0.2, 0.5, 0)).toBe(false);
+    expect(solidIn('post', 0, 1.3, 0)).toBe(false);
+  });
 });
 
 describe('the base shape in the world', () => {

@@ -5,6 +5,7 @@ import { refund } from './baseCost';
 import { BaseShape, extent, hullIn, type ShapeModule } from './baseShape';
 import { BuilderUnit, type BuilderJSON } from './builderUnit';
 import { Cargo } from './cargo';
+import { ArmInput } from './machineArm';
 import type { Oxygen } from './oxygen';
 import type { Solidity } from './player';
 import { EMPTY, STEPS, UNKNOWN, cellKey, checkClosed, escapeStart, findEscapeLeak, type Cell, type CellAt, type RoomWorld } from './rooms';
@@ -40,6 +41,7 @@ export interface HatchJSON { id: number; x: number; y: number; z: number; dir: D
 export interface BaseJSON {
   v: 2; nextId: number; water: number; oxygen: number; hopper: number; modules: MachineJSON[]; hatches: HatchJSON[];
   kit: Kit; builder: BuilderJSON | null; rooms: { key: string; fill: number }[]; owed: ReturnType<Cargo['toJSON']>;
+  iceIn?: ReturnType<Cargo['toJSON']>;
 }
 
 /** A module-frame offset turned by yaw into the world, as Three turns an object about y. */
@@ -53,6 +55,22 @@ export function toLocal(m: { x: number; z: number; yaw: number }, x: number, z: 
   const c = Math.cos(m.yaw), s = Math.sin(m.yaw), dx = x - m.x, dz = z - m.z;
   return [dx * c - dz * s, dx * s + dz * c];
 }
+
+/**
+ * Where a machine arm's post stands (machine arms design, 2): its foot, from its machine's middle and turn, the foot's
+ * height and the post's point in the machine's frame (x, z).
+ */
+function postFoot(m: { x: number; z: number; yaw: number }, footY: number, post: readonly number[]): Vec3 {
+  const [px, pz] = turn(post[0], post[1], m.yaw);
+  return { x: m.x + px, y: footY, z: m.z + pz };
+}
+
+/** The builder's arm's post: off the builder's +x side, behind its front, on the builder's ground. */
+export const builderPost = (u: { x: number; y: number; z: number; yaw: number }): Vec3 => postFoot(u, u.y, B.arm.post.builder);
+
+/** An extractor's arm's post: off its +x side beside the +x −z leg, standing where that leg's foot does. */
+export const extractorPost = (m: { x: number; y: number; z: number; yaw: number; legs: readonly number[] }): Vec3 =>
+  postFoot(m, m.y - m.legs[1], B.arm.post.extractor);
 
 /** The yaw that turns the frame's +z onto a direction. */
 export const heading = (x: number, z: number): number => Math.atan2(x, z);
@@ -148,6 +166,8 @@ export class Base {
   oxygen = 0;
   /** Water kg left in the item the extractor is melting. */
   hopper = 0;
+  /** Ice the extractors' arms brought, waiting for the hopper (machine arms design, 2): fed before the hold's. */
+  iceIn = new ArmInput();
   /** What the last network step made and used, and each machine's state. */
   network: Network = { solarKW: 0, usedKW: 0, machines: [] };
   readonly hatches: Hatch[] = [];
@@ -502,6 +522,7 @@ export class Base {
       builder: this.builder?.toJSON() ?? null,
       rooms,
       owed: this.owed.toJSON(),
+      iceIn: this.iceIn.toJSON(),
     };
   }
 
@@ -565,6 +586,8 @@ export class Base {
           b.savedFill.set(r.key, r.fill);
         }
         refund(b.owed, Cargo.fromJSON(o.owed));
+        // Older records have none: it starts empty.
+        if (o.iceIn !== undefined) b.iceIn = ArmInput.fromJSON(o.iceIn);
       }
       b.nextId = nextId;
       b.water = Math.min(o.water, B.waterMaxKg);
@@ -657,7 +680,10 @@ export class Base {
     this.cache = this.revision;
     const shapes: ShapeModule[] = this.modules.map((m) => ({ kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw }));
     for (const h of this.hatches) shapes.push({ kind: 'hatch', x: h.x + 0.5, y: h.y, z: h.z + 0.5, yaw: hatchYaw(h.dir) });
-    if (this.builder) shapes.push({ kind: 'builder', x: this.builder.x, y: this.builder.y, z: this.builder.z, yaw: this.builder.yaw });
+    const u = this.builder;
+    if (u) shapes.push({ kind: 'builder', x: u.x, y: u.y, z: u.z, yaw: u.yaw }, { kind: 'post', ...builderPost(u), yaw: u.yaw });
+    // Each machine arm's post is solid too (machine arms design, 2), inside its machine's protected margin.
+    for (const m of this.modules) if (m.kind === 'extractor') shapes.push({ kind: 'post', ...extractorPost(m), yaw: m.yaw });
     if (this.portShape) shapes.push(this.portShape);
     this.shapeNow = new BaseShape(shapes);
   }

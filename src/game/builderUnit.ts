@@ -2,6 +2,7 @@ import { RECIPES, RECIPE_IDS, accepts, isRecipeId, type RecipeId } from '../data
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import type { Cargo } from './cargo';
+import { ArmInput } from './machineArm';
 import { itemKg, type ItemKind } from './mass';
 
 const BU = T.base.builder;
@@ -9,7 +10,7 @@ const EPS = 1e-9;
 
 /** The job the builder is working on: its recipe and the real seconds left. */
 export interface Job { recipe: RecipeId; left: number }
-export interface BuilderJSON { v: 1; x: number; y: number; z: number; yaw: number; queue: RecipeId[]; job: Job | null; tray: Record<RecipeId, number> }
+export interface BuilderJSON { v: 1; x: number; y: number; z: number; yaw: number; queue: RecipeId[]; job: Job | null; tray: Record<RecipeId, number>; input?: ReturnType<Cargo['toJSON']> }
 
 /** Blocks of one material held across the sources. */
 export function held(material: number, sources: readonly Cargo[]): number {
@@ -51,6 +52,10 @@ export class BuilderUnit {
   queue: RecipeId[] = [];
   job: Job | null = null;
   readonly tray: Record<RecipeId, number> = emptyTray();
+  /** What its arm brought (machine arms design, 2): the first of its sources. */
+  input = new ArmInput();
+  /** Scratch for `wanted`: the input's blocks left per stack while they are shared out. */
+  private readonly share: number[] = [];
 
   constructor(readonly x: number, readonly y: number, readonly z: number, readonly yaw: number) {}
 
@@ -66,6 +71,29 @@ export class BuilderUnit {
     const n = this.queue.length;
     this.queue = [];
     return n;
+  }
+
+  /**
+   * Whether its arm should bring a block of `material` (machine arms design, 2): the queued jobs, in order, are given the
+   * input's blocks as a job start takes them; the first job still short that takes `material` gives its index (the
+   * arm's rank). −1 when no job is short of it, so the arm never brings more than the queue needs. Allocates nothing.
+   */
+  wanted(material: number): number {
+    const st = this.input.put.stacks, sh = this.share;
+    for (let i = 0; i < st.length; i++) sh[i] = st[i].item.kind === 'block' ? st[i].count : 0;
+    for (let j = 0; j < this.queue.length; j++) {
+      const r = this.queue[j];
+      let need = RECIPES[r].count;
+      for (let i = 0; i < st.length && need > 0; i++) {
+        const it = st[i].item;
+        if (it.kind !== 'block' || !accepts(r, it.material)) continue;
+        const k = Math.min(need, sh[i]);
+        sh[i] -= k;
+        need -= k;
+      }
+      if (need > 0 && accepts(r, material)) return j;
+    }
+    return -1;
   }
 
   /** Runs dt real seconds: starts jobs whose inputs are at hand, finishes them into the tray; returns what finished. */
@@ -92,7 +120,10 @@ export class BuilderUnit {
     return done;
   }
 
-  /** "Take all": each tray block, in card order, while `into` takes it; returns how many moved. */
+  /**
+   * "Take all": each tray block, in card order, then (with no job queued) what the arm brought, while `into` takes it;
+   * returns how many moved.
+   */
   takeAll(into: (item: ItemKind, kg: number) => boolean): number {
     let n = 0;
     for (const r of RECIPE_IDS) {
@@ -101,6 +132,17 @@ export class BuilderUnit {
       while (this.tray[r] > 0 && into(item, kg)) {
         this.tray[r]--;
         n++;
+      }
+    }
+    // With no job waiting, blocks the arm brought that no job will use come back too.
+    if (!this.queue.length) {
+      const c = this.input.put;
+      for (let i = c.stacks.length - 1; i >= 0; i--) {
+        const s = c.stacks[i], kg = s.kg / s.count;
+        while (c.stacks[i] === s && into(s.item, kg)) {
+          c.takeAt(i, 1);
+          n++;
+        }
       }
     }
     return n;
@@ -113,7 +155,7 @@ export class BuilderUnit {
   toJSON(): BuilderJSON {
     return {
       v: 1, x: this.x + 0, y: this.y + 0, z: this.z + 0, yaw: this.yaw + 0, queue: [...this.queue],
-      job: this.job ? { ...this.job } : null, tray: { ...this.tray },
+      job: this.job ? { ...this.job } : null, tray: { ...this.tray }, input: this.input.toJSON(),
     };
   }
 
@@ -137,6 +179,17 @@ export class BuilderUnit {
       const n = tray[r];
       if (!Number.isInteger(n) || (n as number) < 0) throw bad();
       u.tray[r] = n as number;
+    }
+    // Older records have no input: it starts empty. It holds blocks only.
+    if (o.input !== undefined) {
+      let input: ArmInput;
+      try {
+        input = ArmInput.fromJSON(o.input);
+      } catch {
+        throw bad();
+      }
+      if (!input.put.stacks.every((s) => s.item.kind === 'block')) throw bad();
+      u.input = input;
     }
     return u;
   }

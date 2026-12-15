@@ -36,3 +36,9 @@ export function takeIce(hold: Cargo, commodities: readonly string[]): number {
   const share = waterOf(hold.stacks[i].item, commodities);
   return hold.takeAt(i, 1) * share;
 }
+
+/** The extractor's feed with its arms (machine arms design, 2): the ice its arms brought first, then the hold's. */
+export function feedIce(input: Cargo, hold: Cargo, commodities: readonly string[]): number {
+  const w = takeIce(input, commodities);
+  return w > 0 ? w : takeIce(hold, commodities);
+}
