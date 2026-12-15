@@ -197,6 +197,10 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
   machines, hatches and the builder and keeps off the lander's feet, never under them. Blocks and ore lie as drops,
   tools, packs and charges as items on the ground; nothing is destroyed, everything stays and is saved, and F picks it
   up again. The design is in [docs/design/hold.md](docs/design/hold.md).
+- **The loading port.** A port stands beside the lander, on its right. Look at it and press E to open the Hold tab
+  outside, without boarding: move blocks and ore between the hold, your backpack and the mule (when it is near) as you
+  would aboard. It is the first stage of the base logistics in [docs/design/logistics.md](docs/design/logistics.md):
+  machine arms, storage units, conveyor belts and ordering from the capsule come next.
 - **Gear and batteries.** The laser runs on battery packs: 5 minutes of firing at tier 1, less at higher tiers. R
   swaps in a spare; packs recharge aboard from the ship's power reserve, which its solar panels refill. Boarding puts
   tools and packs from your backpack and the mule into the locker, and blocks and ore into the hold.
