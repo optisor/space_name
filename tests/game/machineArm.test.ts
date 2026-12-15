@@ -39,6 +39,34 @@ function run(drops: Drops, arms: [MachineArm, Want, ArmInput][], seconds: number
 }
 
 describe('a machine arm', () => {
+  it('a fresh arm with nothing to take keeps its claw at its rest height', () => {
+    const drops = world(flat);
+    const arm = new MachineArm(7, 'extractor', SITE), input = new ArmInput();
+    const rest = A.shoulder + A.rest[1];
+    expect(arm.claw.y).toBeCloseTo(rest, 9);
+    let low = Infinity;
+    for (let s = 0; s < 2; s += DT) {
+      arm.step(DT, drops, none, input);
+      low = Math.min(low, arm.claw.y);
+    }
+    expect(low).toBeGreaterThanOrEqual(rest - 1e-9);
+  });
+
+  it('a long-legged site never lifts the claw past the arm\'s stretch at the far reach', () => {
+    const site: ArmSite = { ...SITE, clear: 4.7 };
+    const drops = world(flat, [REGOLITH, 4.9, 0]);
+    const arm = new MachineArm(7, 'extractor', site), input = new ArmInput();
+    const stretch = 2 * A.link;
+    let worst = 0, landed = false;
+    for (let s = 0; s < 6; s += DT) {
+      if (arm.step(DT, drops, regolith, input)) landed = true;
+      drops.step(DT, far);
+      worst = Math.max(worst, Math.hypot(arm.claw.x, arm.claw.z, arm.claw.y - A.shoulder));
+    }
+    expect(landed).toBe(true);
+    expect(worst).toBeLessThanOrEqual(stretch);
+  });
+
   it('takes the nearest wanted drop within 5 m into its input in about 2.5 s, and leaves unwanted and far ones', () => {
     expect(CYCLE).toBeCloseTo(2.5, 9);
     const drops = world(flat, [REGOLITH, 3, 0], [ICE, 2, 1], [REGOLITH, 5.5, 0]);

@@ -124,7 +124,7 @@ export class MachineArm {
   constructor(readonly key: number, readonly kind: ArmKind, readonly site: ArmSite) {
     this.a0 = this.a1 = this.yaw = site.restYaw;
     this.r0 = this.r1 = this.r = A.rest[0];
-    this.h0 = this.h1 = this.h = A.shoulder + A.rest[1];
+    this.h0 = this.h1 = this.h = this.top = A.shoulder + A.rest[1];
     this.place();
   }
 
@@ -271,7 +271,11 @@ export class MachineArm {
     this.r1 = r;
     this.h1 = h;
     this.dur = dur;
-    this.top = Math.max(Math.max(this.h0, h) + lift, this.site.clear);
+    // Never higher than the wrist can reach at the farther of the two radii (it only swings between them).
+    const rr = Math.max(this.r0, r), stretch = 2 * A.link - SLACK;
+    const reachTop = A.shoulder + Math.sqrt(Math.max(0, stretch * stretch - rr * rr));
+    const hi = Math.max(this.h0, h);
+    this.top = Math.max(Math.min(Math.max(hi + lift, this.site.clear), reachTop), hi);
   }
 
   /**
