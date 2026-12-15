@@ -2,7 +2,7 @@ import { BUILD_KINDS, LEGACY_KINDS, MODULES, STARTER_KIT, isMachineKind, type Bu
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { refund } from './baseCost';
-import { BaseShape, hullIn, type ShapeModule } from './baseShape';
+import { BaseShape, extent, hullIn, type ShapeModule } from './baseShape';
 import { BuilderUnit, type BuilderJSON } from './builderUnit';
 import { Cargo } from './cargo';
 import type { Oxygen } from './oxygen';
@@ -227,6 +227,17 @@ export class Base {
     else this.remove(p.module.id);
     if (fromKit) this.kit[kind]++;
     return { kind, fromKit };
+  }
+
+  /** The lander's loading port as a collision piece, once it stands on its ground (logistics design, 1); not saved. */
+  get port(): ShapeModule | null {
+    return this.portShape;
+  }
+  private portShape: ShapeModule | null = null;
+
+  setPort(m: ShapeModule | null): void {
+    this.portShape = m;
+    this.revision++;
   }
 
   setBuilder(b: BuilderUnit | null): void {
@@ -622,6 +633,11 @@ export class Base {
     // However the footprint is turned, a block whose middle is within its half diagonal of the margin touches it.
     const reach = P.margin + Math.SQRT1_2;
     if (this.hatchAt(b.x, b.y, b.z)) return true;
+    const pt = this.portShape;
+    if (pt) {
+      const e = extent('port');
+      if (cy >= pt.y - P.below && cy <= pt.y + e.height + P.above && Math.abs(cx - pt.x) <= e.hx + reach && Math.abs(cz - pt.z) <= e.hz + reach) return true;
+    }
     const u = this.builder;
     if (u) {
       const [w, h, d] = B.builder.size, [lx, lz] = toLocal(u, cx, cz);
@@ -642,6 +658,7 @@ export class Base {
     const shapes: ShapeModule[] = this.modules.map((m) => ({ kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw }));
     for (const h of this.hatches) shapes.push({ kind: 'hatch', x: h.x + 0.5, y: h.y, z: h.z + 0.5, yaw: hatchYaw(h.dir) });
     if (this.builder) shapes.push({ kind: 'builder', x: this.builder.x, y: this.builder.y, z: this.builder.z, yaw: this.builder.yaw });
+    if (this.portShape) shapes.push(this.portShape);
     this.shapeNow = new BaseShape(shapes);
   }
 }

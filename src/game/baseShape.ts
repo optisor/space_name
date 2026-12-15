@@ -2,10 +2,10 @@ import { MODULES, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Solidity } from './player';
 
-const B = T.base, SO = B.solar;
+const B = T.base, SO = B.solar, LP = T.loadingPort;
 
-/** Everything with a collision shape: the machines, a hatch and the builder unit. */
-export type ShapeKind = ModuleKind | 'hatch' | 'builder';
+/** Everything with a collision shape: the machines, a hatch, the builder unit and the lander's loading port. */
+export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port';
 
 /** A shape's footprint half extents and height. */
 interface Extent { readonly hx: number; readonly hz: number; readonly height: number }
@@ -15,6 +15,7 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   generator: { hx: MODULES.generator.half.x, hz: MODULES.generator.half.z, height: MODULES.generator.height },
   hatch: { hx: B.hatch.size[0] / 2, hz: B.hatch.size[2] / 2, height: B.hatch.size[1] },
   builder: { hx: B.builder.size[0] / 2, hz: B.builder.size[2] / 2, height: B.builder.size[1] },
+  port: { hx: LP.size[0] / 2, hz: LP.size[2] / 2, height: LP.size[1] },
 });
 
 /** The cached extent of a shape: no allocation per call. */
