@@ -127,6 +127,31 @@ describe('mule', () => {
     expect(m.x).toBeGreaterThanOrEqual(0.85 * G.muleSpeed * 8);
   });
 
+  it('keeps its pace along its old route while a plan takes its share of the step', () => {
+    // Each solidity call takes 5 µs, so the driving's checks fit in what the plan leaves of the step; once going, each
+    // height the planner reads takes 50 µs, so a plan runs for many steps, each using its mulePathMs.
+    let now = 0;
+    Mule.clock = () => now;
+    const s: Solid = (x, y, z) => ((now += 0.005), floor(x, y, z));
+    const free = groundOf(floor);
+    const slow: PathGround = { height: (x, z) => ((now += 0.05), free.height(x, z)) };
+    const m = new Mule(0, 0, 0);
+    m.heading = -Math.PI / 2;
+    const to = { x: 40, y: 0, z: 0 };
+    run(m, s, 2, to, () => (now = 0), free);
+    // You step aside: a new plan, over other ground (every height read afresh), while it drives the old route.
+    to.z = 2.5;
+    const x = m.x, plans = m.plans;
+    let planning = 0;
+    run(m, s, 1, to, () => {
+      if (now > G.mulePathMs) planning++;
+      now = 0;
+    }, slow);
+    expect(m.plans).toBe(plans + 1);
+    expect(planning).toBeGreaterThan(30);
+    expect(m.x - x).toBeGreaterThanOrEqual(0.85 * G.muleSpeed);
+  });
+
   it('falls from 4 m in about the free-fall time, on a slow clock too', () => {
     for (const cost of [0, 0.02]) {
       let now = 0;

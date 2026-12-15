@@ -255,6 +255,8 @@ export class Mule {
   private lastSolid: Solidity | null = null;
   /** When this step started on the clock, ms. */
   private started = 0;
+  /** The clock this step's plan took, ms: no solidity calls, so left out of the time a call is taking. */
+  private planTook = 0;
 
   constructor(public x: number, public y: number, public z: number) {}
 
@@ -387,11 +389,11 @@ export class Mule {
 
   /**
    * Whether `n` more solidity calls fit in this step, in calls and in time (at the time a call has taken so far this
-   * step); when not, the step is out of budget.
+   * step, the plan's time left out); when not, the step is out of budget.
    */
   private afford(n: number): boolean {
     const took = Mule.clock() - this.started;
-    if (this.out || spent + n > cap || took + (spent > 0 ? (took / spent) * n : 0) > G.muleMsBudget) {
+    if (this.out || spent + n > cap || took + (spent > 0 ? ((took - this.planTook) / spent) * n : 0) > G.muleMsBudget) {
       this.out = true;
       return false;
     }
@@ -591,6 +593,7 @@ export class Mule {
     this.out = false;
     this.used = false;
     this.started = Mule.clock();
+    this.planTook = 0;
     if (s !== this.lastSolid) {
       this.lastSolid = s;
       this.gen++;
@@ -698,7 +701,11 @@ export class Mule {
       this.replan = false;
       this.plans++;
     }
-    if (this.planner.busy && this.planner.work(ground, G.mulePathExpand, this.planMore)) this.take();
+    if (this.planner.busy) {
+      const from = Mule.clock();
+      if (this.planner.work(ground, G.mulePathExpand, this.planMore)) this.take();
+      this.planTook += Mule.clock() - from;
+    }
     if (!this.planned) return IDLE;
     const r = this.route;
     while (this.wp < r.length && r.kind[this.wp] === WALK && Math.hypot(r.x[this.wp] - this.x, r.z[this.wp] - this.z) <= G.mulePathReach) this.wp++;
