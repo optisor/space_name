@@ -54,4 +54,18 @@ describe('mule ground', () => {
     g.setShape({ covers: () => true });
     expect(g.height(100.5, 100.5)).toBe(Infinity);
   });
+
+  it('sees grids loaded before it was built, and a dig after load once blocksChanged is called', () => {
+    // As a visit opens: the saved grids are put into the visit's BlockGrids, then the ground is built over them.
+    const saved = new BlockGrids();
+    saved.set(5, 10, 5, BROKEN);
+    const loaded = new BlockGrids();
+    for (const k of saved.keys()) loaded.put(k, saved.chunk(k)!);
+    const g = new MuleGround(at104, loaded, none);
+    expect(g.height(5.5, 5.5)).toBe(10);
+    // A dig after load, in a chunk no save held: seen once the session tells it.
+    loaded.set(100, 10, 100, BROKEN);
+    g.blocksChanged();
+    expect(g.height(100.5, 100.5)).toBe(10);
+  });
 });

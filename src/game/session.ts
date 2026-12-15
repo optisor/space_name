@@ -49,6 +49,7 @@ import { handTool, handsView, itemTitle, moveKit, slotView, stepOutRefusal, swap
 import { ModelMaterials } from './itemModels';
 import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
+import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
 import { Oxygen } from './oxygen';
 import { formatMass, itemColour, itemName, pickupMessage, placeFrom, placeMaterials, routePickup } from './pickup';
@@ -242,6 +243,8 @@ export class GameSession {
   private muleReady = false;
   private muleWasStuck = false;
   private muleModel: MuleModel | null = null;
+  /** The ground the mule plans its routes over, for the visit. */
+  private muleGround: MuleGround | null = null;
   /** Where the mule was last drawn, its ground's rise front to back, and its load then. */
   private readonly muleDrawn = { x: NaN, y: NaN, z: NaN, heading: NaN, rise: 0, kg: -1, stacks: -1 };
   private mats: ModelMaterials | null = null;
@@ -350,7 +353,8 @@ export class GameSession {
       const pl = this.player, cy = pl.y + O.height / 2;
       if (at.some((b) => Math.hypot(b.x + 0.5 - pl.x, b.y + 0.5 - cy, b.z + 0.5 - pl.z) <= O.unstickNear)) this.blocksChanged = true;
       // The mule rests on (or in) the ground: it looks at it again, and is redrawn tilted to it.
-      this.mule.groundChanged();
+      this.muleGround?.blocksChanged();
+      this.mule.groundChanged(at);
       this.muleDrawn.x = NaN;
       this.groundItems.groundChanged();
       // Live airtightness (base part 1b, 4): a block placed or dug near a hatch has the rooms checked again next frame.
@@ -467,6 +471,8 @@ export class GameSession {
     s.camera.position.set(e.x, e.y, e.z);
     s.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     s.open(p, { palette: commoditiesOf(p), pads: false, warmLater: true, voxel: { bytes, blocks: saved.blocks, damage: saved.damage, log: (m) => console.warn(m) } });
+    // The mule's route planner reads the height field, the dug and placed blocks and the base's shapes (mule path design, 2).
+    this.muleGround = new MuleGround(p.heights, s.dig?.blocks ?? null, this.shape);
     this.refreshKit();
     s.setChargeSize(this.chargeSize);
     s.setChargeReach(O.chargeReach);
@@ -572,6 +578,7 @@ export class GameSession {
     this.astronaut = null;
     this.bodies = null;
     this.muleModel = null;
+    this.muleGround = null;
     // The camera outlives the visit, so the arms come off it.
     this.fpArms?.root.removeFromParent();
     this.fpArms?.dispose();
@@ -1962,7 +1969,9 @@ export class GameSession {
       // Drawn level while its ground was unknown: tilt it to the ground now.
       this.muleDrawn.x = NaN;
     }
-    m.step(dt, this.player, this.solid, gravity);
+    const ground = this.muleGround;
+    if (!ground) return;
+    m.step(dt, this.player, this.solid, ground, gravity);
     if (m.stuck && !this.muleWasStuck) this.onMessage('Mule stuck: dig a way, build a ramp, or go back to it', true);
     this.muleWasStuck = m.stuck;
   }
@@ -1985,6 +1994,7 @@ export class GameSession {
         if (r === 'stuck') this.placeAt(this.lander.spawnPoint());
         else if (r === 'moved') this.stepLag = 0;
       }
+      this.muleGround?.setShape(shape);
       this.mule.groundChanged();
       this.muleDrawn.x = NaN;
     }

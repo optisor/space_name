@@ -1,6 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { Cargo } from './cargo';
+import { PathPlanner, Route, WALK, type PathGround } from './mulePath';
 import type { Solidity } from './player';
 
 const G = T.gear;
@@ -46,10 +47,21 @@ const TABLE = 1024;
 const IDLE = 0;
 const MOVED = 1;
 const EDGE = 2;
+/** At the end of a route that cannot reach the target: waiting there (mule path design, 2). */
+const WAIT = 3;
+/** A block's side, m: a changed block's column is this wide. */
+const BLOCK = 1;
 /** Every candidate drive() may try: the direct heading, the kept steering heading, then each turn either side. */
 const CANDIDATES = 2 + 2 * TURNS.length;
 /** An angle wrapped into −π to π. */
 const turn = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+
+/** The distance from (x, z) to the segment from (ax, az) to (bx, bz). */
+function segDist(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz;
+  const u = l > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l)) : 0;
+  return Math.hypot(x - ax - dx * u, z - az - dz * u);
+}
 
 /**
  * Solidity calls made in the current step, the most allowed (muleCallBudget), and whether a call met unknown ground.
@@ -111,6 +123,9 @@ const level = (h: number, c: number): number => (h === -Infinity ? c : h);
  * steering round what it cannot climb. x, y, z is the footprint's centre on the ground; forward is
  * (−sin heading, −cos heading), as the player's yaw. Solid is > 0; unknown (NaN) counts as solid.
  *
+ * Following, it plans a route to the target (mule path design, 2) and drives it waypoint by waypoint with this
+ * steering; with no way, it drives to the spot nearest the target it can reach and waits there.
+ *
  * Each step makes at most muleCallBudget solidity calls. Work that does not fit (settling, the escape search, a steering
  * sweep, unburying) carries over to the next step, where it goes on from where it stopped; meanwhile the mule holds its
  * place and height.
@@ -121,7 +136,10 @@ export class Mule {
   readonly cargo = new Cargo(G.muleKg);
   /** Has not closed on the target for muleStuck seconds while following, or is buried with no room above. */
   stuck = false;
-  /** Held at the rim of a drop because the target is below: waiting at the edge, which is not stuck. */
+  /**
+   * Waiting where it cannot reach the target: at the end of a route to the spot nearest it, or at the rim of a drop with
+   * the target below. Not stuck.
+   */
   waiting = false;
   private vy = 0;
   private onGround = false;
@@ -189,6 +207,24 @@ export class Mule {
   private used = false;
   /** The escape failed: the next settle lets it fall. */
   private giveUp = false;
+  /** The route it drives and the planner working out the next (mule path design, 2). */
+  private readonly planner = new PathPlanner();
+  private route = new Route();
+  /** The next waypoint of the route. */
+  private wp = 0;
+  /** It has a route (false: it holds still until a plan is done). */
+  private planned = false;
+  /** A new plan is wanted: the ground changed near the route, it is blocked, the target moved, or it is time. */
+  private replan = true;
+  /** Seconds since the route was planned, and blocked on it. */
+  private sincePlan = 0;
+  private blocked = 0;
+  /** A plan was taken since it last made progress (a stall is "stuck" only after planning again). */
+  private replanned = false;
+  /** Plans started (browser checks). */
+  plans = 0;
+  /** Whether the plan may go on this step: its share of the step's clock (bound once, no allocation per step). */
+  private readonly planMore = (): boolean => Mule.clock() - this.started < G.mulePathMs;
 
   /** The clock the time budget is measured on, ms. Tests put a fake one here. */
   static clock: () => number = () => performance.now();
@@ -316,11 +352,37 @@ export class Mule {
     return G.muleSpeed + (G.muleSpeedLoaded - G.muleSpeed) * share;
   }
 
-  /** The session calls this when blocks change, so an idle mule looks at the ground again. */
-  groundChanged(): void {
+  /**
+   * The session calls this when blocks change (with their low corners) or the base's shapes do (with none: anywhere).
+   * An idle mule looks at the ground again; the planner forgets those columns' heights, and a change near the mule or
+   * its route (or anywhere, or during a plan) has it plan again.
+   */
+  groundChanged(at?: readonly { x: number; z: number }[]): void {
     this.dirty = true;
     this.gen++;
     if (this.searching || this.escaping) this.rethink = true;
+    if (!at) {
+      this.planner.forgetAll();
+      this.replan = true;
+      return;
+    }
+    for (const b of at) {
+      this.planner.forget(b.x, b.z, b.x + BLOCK, b.z + BLOCK);
+      if (this.planner.busy || this.nearRoute(b.x + BLOCK / 2, b.z + BLOCK / 2)) this.replan = true;
+    }
+  }
+
+  /** Whether (x, z) is within mulePathNear of the mule or of what is left of its route. */
+  private nearRoute(x: number, z: number): boolean {
+    if (Math.hypot(x - this.x, z - this.z) <= G.mulePathNear) return true;
+    const r = this.route;
+    let px = this.x, pz = this.z;
+    for (let i = this.wp; i < r.length; i++) {
+      if (segDist(x, z, px, pz, r.x[i], r.z[i]) <= G.mulePathNear) return true;
+      px = r.x[i];
+      pz = r.z[i];
+    }
+    return false;
   }
 
   /**
@@ -519,11 +581,11 @@ export class Mule {
   }
 
   /**
-   * Follow: drives toward the target until within muleFollow of it, and waits at the rim of a drop when the target is
-   * below. Escaping undermined ground comes first, in either mode. It settles onto the ground (digs out, or falls) first
+   * Follow: drives its route over `ground` toward the target until within muleFollow of it (see follow), and waits where
+   * it cannot reach it. Escaping undermined ground comes first, in either mode. It settles onto the ground (digs out, or falls) first
    * when the ground changed or it is in the air, and again after a move.
    */
-  step(dt: number, target: Vec3, s: Solidity, gravity: number = G.muleFall): void {
+  step(dt: number, target: Vec3, s: Solidity, ground: PathGround, gravity: number = G.muleFall): void {
     spent = 0;
     cap = G.muleCallBudget;
     this.out = false;
@@ -536,8 +598,9 @@ export class Mule {
     // The time of steps cut short before anything moved is made up now (at most muleCatchUp), so a mule over budget
     // keeps its pace and falls at the right speed.
     const t = Math.min(dt + this.owed, G.muleCatchUp);
-    const before = Math.hypot(target.x - this.x, target.z - this.z);
     const following = this.mode === 'follow';
+    // Progress is measured toward what it drives at: the next waypoint, or the target.
+    const route = this.route, wp = this.wp, before = this.aim(target);
     if (this.rethink) this.lookAgain(s);
     if (!this.out && (this.dirty || !this.onGround)) this.settle(s, t, gravity);
     let moved = false;
@@ -564,37 +627,99 @@ export class Mule {
         }
       }
     } else if (following && !this.buried) {
-      const r = this.drive(s, t, target.x, target.z, G.muleFollow, target.y < this.y - G.muleStep);
+      const r = this.follow(s, t, target, ground);
       moved = r === MOVED;
-      if (!this.out) this.waiting = r === EDGE;
+      if (!this.out) this.waiting = r === EDGE || r === WAIT;
     } else this.waiting = false;
-    const after = Math.hypot(target.x - this.x, target.z - this.z);
+    const after = this.aim(target), off = Math.hypot(target.x - this.x, target.z - this.z);
     if (moved) this.used = true;
 
     if (moved && this.dirty && !this.out) this.settle(s, t, gravity);
 
     const whole = !this.out || this.used;
     this.owed = whole ? 0 : t;
-    // Stuck: no progress toward the target (its own movement aside) for muleStuck seconds while following and far, and
-    // neither waiting at an edge nor escaping. Counted on whole steps only (a cut step's time comes later).
+    // Stuck (mule path design, 2): no progress along its own route (closing on its waypoint, or reaching one) for
+    // muleStuck seconds, having planned again since (blocked for mulePathBlocked seconds, it plans again), while
+    // following with a route and far, neither waiting nor escaping. Counted on whole steps only.
     if (whole) {
-      if (following && after > G.muleFollow + 1 && !this.waiting && !this.escaping && !this.searching) {
-        this.gain = Math.max(0, this.gain + before - after);
-        if (this.gain >= G.muleGain) this.progress();
+      if (following && this.planned && off > G.muleFollow + 1 && !this.waiting && !this.escaping && !this.searching) {
+        if (this.route !== route) {
+          // A new route: its distances are to another point, so this step counts neither way.
+        } else if (this.wp !== wp) this.progress();
         else {
-          this.stall += t;
-          if (this.stall >= this.nextFlip) {
-            this.side = -this.side;
-            this.steer = NaN;
-            this.leg *= 2;
-            this.nextFlip += this.leg;
+          this.gain = Math.max(0, this.gain + before - after);
+          if (this.gain >= G.muleGain) this.progress();
+          else {
+            this.stall += t;
+            this.blocked += t;
+            if (this.blocked >= G.mulePathBlocked) {
+              this.blocked = 0;
+              this.replan = true;
+            }
+            if (this.stall >= this.nextFlip) {
+              this.side = -this.side;
+              this.steer = NaN;
+              this.leg *= 2;
+              this.nextFlip += this.leg;
+            }
+            if (this.stall >= G.muleStuck && this.replanned) this.stuck = true;
           }
-          if (this.stall >= G.muleStuck) this.stuck = true;
         }
       } else this.progress();
     }
     if (this.buried) this.stuck = true;
     cap = Infinity;
+  }
+
+  /** How far it is from what it drives at: the next waypoint, or the target (no route, or on a reaching route's last leg). */
+  private aim(target: Vec3): number {
+    const r = this.route, i = this.wp;
+    if (!this.planned || i >= r.length || (r.reached && i === r.length - 1)) return Math.hypot(target.x - this.x, target.z - this.z);
+    return Math.hypot(r.x[i] - this.x, r.z[i] - this.z);
+  }
+
+  /**
+   * Following (mule path design, 2): within muleFollow of the target it waits as before. Else it plans when a plan is
+   * wanted and none is under way, goes on with the plan within its share of the step, and drives the route it has
+   * meanwhile: waypoint by waypoint with the steering; a reaching route's last leg straight at the target, stopping
+   * muleFollow short (and at the rim of a drop with the target below), as before; at the end of a route that cannot
+   * reach the target, it waits (WAIT). With no route yet it holds still.
+   */
+  private follow(s: Solidity, t: number, target: Vec3, ground: PathGround): number {
+    const edge = target.y < this.y - G.muleStep;
+    if (Math.hypot(target.x - this.x, target.z - this.z) <= G.muleFollow) return this.drive(s, t, target.x, target.z, G.muleFollow, edge);
+    this.sincePlan += t;
+    const old = this.route;
+    if (!this.planner.busy && (!this.planned || this.sincePlan >= G.mulePathEvery
+      || Math.hypot(target.x - old.tx, target.z - old.tz) > G.mulePathMoved
+      || (this.wp >= old.length && !old.reached && !old.whole))) this.replan = true;
+    if (this.replan && !this.planner.busy) {
+      this.planner.start(this.x, this.z, target.x, target.y, target.z);
+      this.replan = false;
+      this.plans++;
+    }
+    if (this.planner.busy && this.planner.work(ground, G.mulePathExpand, this.planMore)) this.take();
+    if (!this.planned) return IDLE;
+    const r = this.route;
+    while (this.wp < r.length && r.kind[this.wp] === WALK && Math.hypot(r.x[this.wp] - this.x, r.z[this.wp] - this.z) <= G.mulePathReach) this.wp++;
+    if (this.wp >= r.length) return r.reached ? this.drive(s, t, target.x, target.z, G.muleFollow, edge) : r.whole ? WAIT : IDLE;
+    // A climb leg: it holds at the leg's start (the climb itself is the next task's).
+    if (r.kind[this.wp] !== WALK) return IDLE;
+    if (r.reached && this.wp === r.length - 1) return this.drive(s, t, target.x, target.z, G.muleFollow, edge);
+    return this.drive(s, t, r.x[this.wp], r.z[this.wp], 0, false);
+  }
+
+  /** Takes the finished plan's route; the waypoints it has driven past since the plan began are skipped. */
+  private take(): void {
+    this.route = this.planner.swap(this.route);
+    this.planned = true;
+    this.sincePlan = 0;
+    this.blocked = 0;
+    this.replanned = true;
+    this.wp = 0;
+    const r = this.route;
+    while (this.wp + 1 < r.length && r.kind[this.wp] === WALK && r.kind[this.wp + 1] === WALK
+      && Math.hypot(r.x[this.wp + 1] - this.x, r.z[this.wp + 1] - this.z) < Math.hypot(r.x[this.wp + 1] - r.x[this.wp], r.z[this.wp + 1] - r.z[this.wp])) this.wp++;
   }
 
   /** The ground changed while searching or escaping: firm under the centre again, it stops; else a search starts over. */
@@ -754,6 +879,8 @@ export class Mule {
   private progress(): void {
     this.gain = 0;
     this.stall = 0;
+    this.blocked = 0;
+    this.replanned = false;
     this.stuck = false;
     this.leg = G.muleFlip;
     this.nextFlip = G.muleFlip;
@@ -775,6 +902,10 @@ export class Mule {
 
   toggle(): MuleMode {
     this.mode = this.mode === 'follow' ? 'stay' : 'follow';
+    // Staying it plans nothing; following again it plans afresh (mule path design, 2).
+    this.planner.cancel();
+    this.planned = false;
+    this.replan = true;
     return this.mode;
   }
 

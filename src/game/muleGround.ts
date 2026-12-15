@@ -29,6 +29,10 @@ const inChunk = (i: number): number => i - Math.floor(i / CHUNK) * CHUNK;
  * its block's top (or the natural height inside its block). A column built higher is a wall (+∞), one dug deeper a hole
  * (−∞). Caves and the fine shape of the natural ground between voxels are not seen; the mule's own steering checks
  * those. Lookups build no keys: the changed chunks' grids are held by number, rebuilt when blocks change.
+ *
+ * It holds the block grids by reference but keeps its own map of changed chunk columns, so blocksChanged() must be
+ * called after every block change (dig, place, collapse: anything that creates or changes a chunk) and whenever the
+ * grids are loaded or replaced after it was built; setShape() after every change of the base's shapes.
  */
 export class MuleGround implements PathGround {
   private readonly grids = new Map<number, Uint8Array>();

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Mule } from '../../src/game/mule';
+import type { PathGround } from '../../src/game/mulePath';
 
 const G = T.gear;
 type Solid = (x: number, y: number, z: number) => number;
@@ -12,9 +13,41 @@ const floor: Solid = (_x, y) => (y < 0 ? 1 : -1);
 const ledge = (h: number): Solid => (x, y) => (y < 0 || (x >= 2 && y < h) ? 1 : -1);
 /** The floor rising at `deg` degrees for x ≥ 2. */
 const slope = (deg: number): Solid => (x, y) => (y < 0 || (x >= 2 && y < (x - 2) * Math.tan((deg * Math.PI) / 180)) ? 1 : -1);
-const run = (m: Mule, s: Solid, seconds: number, target: P, each?: (m: Mule) => void) => {
+/**
+ * The ground a solidity fixture makes, as the route planner sees it: the top of each column, scanned down from 8 m in
+ * 0.25 m steps and found to 1 mm by halving (+∞ when solid at 8 m, −∞ with no ground above −8 m). One per fixture, so
+ * the planner keeps what it read.
+ */
+const grounds = new WeakMap<Solid, PathGround>();
+const groundOf = (s: Solid): PathGround => {
+  let g = grounds.get(s);
+  if (!g) {
+    g = {
+      height: (x, z) => {
+        const solid = (y: number) => !(s(x, y, z) <= 0);
+        if (solid(8)) return Infinity;
+        for (let y = 7.75; y >= -8; y -= 0.25) {
+          if (!solid(y)) continue;
+          let lo = y, hi = y + 0.25;
+          for (let k = 0; k < 8; k++) {
+            const m = (lo + hi) / 2;
+            if (solid(m)) lo = m;
+            else hi = m;
+          }
+          return hi;
+        }
+        return -Infinity;
+      },
+    };
+    grounds.set(s, g);
+  }
+  return g;
+};
+/** Ground the planner is told is flat whatever the solidity says: the steering on its own, or a route it cannot follow. */
+const flatGround: PathGround = { height: () => 0 };
+const run = (m: Mule, s: Solid, seconds: number, target: P, each?: (m: Mule) => void, ground: PathGround = groundOf(s)) => {
   for (let t = 0; t < seconds - 1e-9; t += DT) {
-    m.step(DT, target, s);
+    m.step(DT, target, s, ground);
     each?.(m);
   }
 };
@@ -53,13 +86,13 @@ describe('mule', () => {
       // Facing the way already: a turn on the spot looks at all new ground at once (the time budget spreads that).
       const m = new Mule(0, 0, 0);
       m.heading = -Math.PI / 2;
-      run(m, counted, 0.5, { x: 0, y: 0, z: 0 });
+      run(m, counted, 0.5, { x: 0, y: 0, z: 0 }, undefined, groundOf(s));
       calls = 0;
       run(m, counted, 8, { x: 40, y: 0, z: 0 }, () => {
         most = Math.max(most, calls);
         total += calls;
         calls = 0;
-      });
+      }, groundOf(s));
       expect(m.x).toBeGreaterThan(6);
       expect(most).toBeLessThanOrEqual(120);
       expect(total / (8 * 60)).toBeLessThan(70);
@@ -76,7 +109,7 @@ describe('mule', () => {
     run(m, s, 3, far, () => {
       most = Math.max(most, now);
       now = 0;
-    });
+    }, groundOf(floor));
     expect(most).toBeLessThanOrEqual(G.muleMsBudget + 1e-9);
     // Slower than its speed when a step's work does not fit, but on its way.
     expect(m.x).toBeGreaterThan(G.muleSpeed * 3 * 0.4);
@@ -89,8 +122,8 @@ describe('mule', () => {
     const s: Solid = (x, y, z) => ((now += 0.02), floor(x, y, z));
     const m = new Mule(0, 0, 0);
     m.heading = -Math.PI / 2;
-    run(m, s, 1, { x: 0, y: 0, z: 0 }, () => (now = 0));
-    run(m, s, 8, { x: 40, y: 0, z: 0 }, () => (now = 0));
+    run(m, s, 1, { x: 0, y: 0, z: 0 }, () => (now = 0), groundOf(floor));
+    run(m, s, 8, { x: 40, y: 0, z: 0 }, () => (now = 0), groundOf(floor));
     expect(m.x).toBeGreaterThanOrEqual(0.85 * G.muleSpeed * 8);
   });
 
@@ -102,7 +135,7 @@ describe('mule', () => {
       const m = new Mule(0, 4, 0);
       let t = 0;
       while (m.y > 1e-3 && t < 10) {
-        m.step(DT, { x: 0, y: 0, z: 0 }, s);
+        m.step(DT, { x: 0, y: 0, z: 0 }, s, groundOf(floor));
         now = 0;
         t += DT;
       }
@@ -183,29 +216,33 @@ describe('mule', () => {
     }
   });
 
-  it('flags stuck in a closed pit after 10 s, and clears when it closes again', () => {
+  it('waits at the nearest spot in a closed pit, not stuck, and comes out when a way opens', () => {
     let open = false;
-    // A 6 m pit 2 m deep; opened, a ramp-free gap to the east.
+    // A 6 m pit 2 m deep; opened, a gap to the east.
     const pit: Solid = (x, y, z) => (y < 0 || (y < 2 && (Math.abs(x) >= 3 || Math.abs(z) >= 3) && !(open && x > 0 && Math.abs(z) < 1.5)) ? 1 : -1);
     const m = new Mule(0, 0, 0);
-    run(m, pit, 9, far);
+    run(m, pit, 12, far);
+    expect(m.waiting).toBe(true);
     expect(m.stuck).toBe(false);
-    run(m, pit, 3, far);
-    expect(m.stuck).toBe(true);
     expect(Math.abs(m.x)).toBeLessThan(3);
     open = true;
     m.groundChanged();
     run(m, pit, 30, far);
-    expect(m.stuck).toBe(false);
+    expect(m.waiting).toBe(false);
     expect(m.x).toBeGreaterThan(5);
   });
 
-  it('clears stuck when the target comes back within reach', () => {
+  it('is stuck only when it cannot follow its own route for 10 s, and clears when the target comes back', () => {
+    // The planner is told the ground is flat; the solidity has it in a closed 6 m pit 2 m deep, so its route runs
+    // into a wall it cannot pass, plan after plan.
     const pit: Solid = (x, y, z) => (y < 0 || (y < 2 && (Math.abs(x) >= 3 || Math.abs(z) >= 3)) ? 1 : -1);
     const m = new Mule(0, 0, 0);
-    run(m, pit, 12, far);
+    run(m, pit, 9, far, undefined, flatGround);
+    expect(m.stuck).toBe(false);
+    run(m, pit, 3, far, undefined, flatGround);
     expect(m.stuck).toBe(true);
-    m.step(DT, { x: m.x + 2, y: 0, z: m.z }, pit);
+    expect(m.plans).toBeGreaterThan(1);
+    m.step(DT, { x: m.x + 2, y: 0, z: m.z }, pit, flatGround);
     expect(m.stuck).toBe(false);
   });
 
@@ -229,7 +266,7 @@ describe('mule', () => {
 
   it('falls onto the ground under gravity', () => {
     const m = new Mule(0, 2, 0);
-    m.step(DT, { x: 0, y: 0, z: 0 }, floor);
+    m.step(DT, { x: 0, y: 0, z: 0 }, floor, groundOf(floor));
     expect(m.y).toBeLessThan(2);
     expect(m.y).toBeGreaterThan(1.9);
     run(m, floor, 3, { x: 0, y: 0, z: 0 });
@@ -273,16 +310,13 @@ describe('mule', () => {
     if (o.calls !== undefined) g.muleCallBudget = o.calls;
     try {
       let dug = false, calls = 0;
-      const s: Solid = (x, y, z) => {
-        calls++;
-        if (dug && Math.abs(x) < 3.5 && Math.abs(z) < 3.5 && y >= -4 && y < 0) return -1;
-        return y < 0 ? 1 : -1;
-      };
+      const at: Solid = (x, y, z) => (dug && Math.abs(x) < 3.5 && Math.abs(z) < 3.5 && y >= -4 && y < 0 ? -1 : y < 0 ? 1 : -1);
+      const s: Solid = (x, y, z) => (calls++, at(x, y, z));
       const m = new Mule(0, 0, 0);
       m.heading = -Math.PI / 2;
       if (!o.follow) m.toggle();
       const here = { x: 0, y: 0, z: 0 };
-      run(m, s, 0.5, here);
+      run(m, s, 0.5, here, undefined, groundOf(at));
       dug = true;
       m.groundChanged();
       calls = 0;
@@ -292,7 +326,7 @@ describe('mule', () => {
         if (n.x === 0 && n.z === 0) still++;
         lowest = Math.min(lowest, n.y);
         calls = 0;
-      });
+      }, groundOf(at));
       return { most, still, lowest, x: m.x, y: m.y, z: m.z };
     } finally {
       g.muleEscapeBudget = was.e;
@@ -360,7 +394,7 @@ describe('mule', () => {
     run(m, s, 0.5, here);
     dug = true;
     m.groundChanged();
-    m.step(DT, here, s);
+    m.step(DT, here, s, groundOf(s));
     // Filled in again before the search ends.
     dug = false;
     m.groundChanged();
@@ -380,19 +414,98 @@ describe('mule', () => {
     expect(m.y).toBeCloseTo(-3, 3);
   });
 
-  it('waits at the rim when the target goes down into a pit', () => {
-    // A 3 m pit for 6 ≤ x < 20, |z| < 6.
+  it('waits on the rim nearest the target when the target goes down into a pit', () => {
+    // A 3 m pit for 6 ≤ x < 20, |z| < 6: the rim beside the target is nearer it than the near end.
     const s: Solid = (x, y, z) => (y < (x >= 6 && x < 20 && Math.abs(z) < 6 ? -3 : 0) ? 1 : -1);
     const m = new Mule(0, 0, 0);
-    const below = { x: 14, y: -3, z: 0 };
-    run(m, s, 20, below, (n) => expect(n.y).toBeGreaterThan(-0.01));
-    expect(m.x).toBeLessThan(6);
-    expect(m.x).toBeGreaterThan(5);
+    run(m, s, 20, { x: 14, y: -3, z: 0 }, (n) => expect(n.y).toBeGreaterThan(-0.01));
+    expect(Math.abs(m.z)).toBeGreaterThan(6);
+    expect(Math.abs(m.x - 14)).toBeLessThan(1.5);
     expect(m.waiting).toBe(true);
     expect(m.stuck).toBe(false);
-    // The target comes back up: no longer waiting.
-    run(m, s, 0.5, { x: 2, y: 0, z: 0 });
+    // The target comes up beside it: no longer waiting.
+    run(m, s, 0.5, { x: m.x + 2, y: 0, z: m.z });
     expect(m.waiting).toBe(false);
+  });
+
+  it('drives round a dug hole to you along its route, never into it', () => {
+    // A 6 m × 6 m hole 3 m deep straight between it and the target.
+    const s: Solid = (x, y, z) => (y < (x >= 4 && x < 10 && Math.abs(z) < 3 ? -3 : 0) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    const to = { x: 16, y: 0, z: 0 };
+    run(m, s, 30, to, (n) => expect(n.y).toBeGreaterThan(-0.01));
+    expect(flat(m, to)).toBeLessThan(G.muleFollow + 0.2);
+    expect(m.stuck).toBe(false);
+    expect(m.waiting).toBe(false);
+  });
+
+  it('comes out of a pocket the way it came, to a target behind its back wall', () => {
+    // Walls 3 m high on the east, north and south; open to the west.
+    const wall = (x: number, z: number) => (x >= 3 && x < 4 && Math.abs(z) < 4) || (x >= -4 && x < 4 && Math.abs(z) >= 3 && Math.abs(z) < 4);
+    const s: Solid = (x, y, z) => (y < 0 || (y < 3 && wall(x, z)) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    const to = { x: 12, y: 0, z: 0 };
+    let west = Infinity;
+    run(m, s, 40, to, (n) => (west = Math.min(west, n.x)));
+    expect(west).toBeLessThan(-4);
+    expect(flat(m, to)).toBeLessThan(G.muleFollow + 0.2);
+    expect(m.stuck).toBe(false);
+  });
+
+  it('plans again when you move 2 m from the goal it planned for, and at least every 5 s', () => {
+    const m = new Mule(0, 0, 0);
+    const to = { x: 30, y: 0, z: 0 };
+    run(m, floor, 1, to);
+    expect(m.plans).toBe(1);
+    to.z = 1.5;
+    run(m, floor, 0.5, to);
+    expect(m.plans).toBe(1);
+    to.z = 2.5;
+    run(m, floor, 0.1, to);
+    expect(m.plans).toBe(2);
+    run(m, floor, G.mulePathEvery + 0.1, to);
+    expect(m.plans).toBeGreaterThanOrEqual(3);
+  });
+
+  it('plans again when the ground changes near its route, not when it changes far from it', () => {
+    const m = new Mule(0, 0, 0);
+    const to = { x: 30, y: 0, z: 0 };
+    run(m, floor, 0.5, to);
+    const first = m.plans;
+    m.groundChanged([{ x: 10, z: 30 }]);
+    run(m, floor, 0.1, to);
+    expect(m.plans).toBe(first);
+    m.groundChanged([{ x: 10, z: 0 }]);
+    run(m, floor, 0.1, to);
+    expect(m.plans).toBe(first + 1);
+  });
+
+  it('holds still until its first plan is done, and drives its old route while the next is under way', () => {
+    const g = G as { mulePathExpand: number };
+    const was = g.mulePathExpand;
+    g.mulePathExpand = 2;
+    try {
+      const m = new Mule(0, 0, 0);
+      const to = { x: 30, y: 0, z: 0 };
+      m.step(DT, to, floor, groundOf(floor));
+      expect(m.x).toBe(0);
+      run(m, floor, 5, to);
+      expect(m.x).toBeGreaterThan(1);
+      const x = m.x, plans = m.plans;
+      to.z = 5;
+      run(m, floor, 0.5, to);
+      expect(m.plans).toBe(plans + 1);
+      expect(m.x).toBeGreaterThan(x + 0.5);
+    } finally {
+      g.mulePathExpand = was;
+    }
+  });
+
+  it('plans nothing while staying', () => {
+    const m = new Mule(0, 0, 0);
+    m.toggle();
+    run(m, floor, 6, far);
+    expect(m.plans).toBe(0);
   });
 
   it('still takes a 0.4 m step down', () => {
@@ -462,12 +575,12 @@ describe('mule', () => {
     const counted: Solid = (x, y, z) => (calls++, floor(x, y, z));
     const m = new Mule(0, 0, 0);
     const here = { x: 0, y: 0, z: 0 };
-    run(m, counted, 0.5, here);
+    run(m, counted, 0.5, here, undefined, groundOf(floor));
     calls = 0;
-    run(m, counted, 1, here);
+    run(m, counted, 1, here, undefined, groundOf(floor));
     expect(calls).toBe(0);
     m.groundChanged();
-    m.step(DT, here, counted);
+    m.step(DT, here, counted, groundOf(floor));
     expect(calls).toBeGreaterThan(0);
   });
 
@@ -477,12 +590,12 @@ describe('mule', () => {
     const pit: Solid = (x, y, z) => (calls++, y < 0 || (y < 2 && (Math.abs(x) >= 1.01 || Math.abs(z) >= 0.71)) ? 1 : -1);
     const m = new Mule(0, 0, 0);
     m.heading = -Math.PI / 2;
-    run(m, pit, 3, far);
+    run(m, pit, 3, far, undefined, flatGround);
     let busy = 0;
     run(m, pit, 2, far, () => {
       if (calls > 0) busy++;
       calls = 0;
-    });
+    }, flatGround);
     expect(busy).toBeGreaterThan(0);
     // At most two steps a sweep (a sweep that does not fit in one step carries over).
     expect(busy).toBeLessThanOrEqual(2 * (Math.ceil(2 / G.muleRetry) + 1));
