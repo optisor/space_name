@@ -23,7 +23,7 @@ moving stacks) and [mule-path.md](mule-path.md).
 |---|---|---|
 | 1 | A loading port on the lander: E at it opens the Hold screen outside, to move blocks and ore between the hold, your backpack, the mule and the ground | Section 1 below |
 | 2 | Machine arms: the builder unit (and every machine after it) has an arm that takes what its next job needs from within 5 m and puts it in its tray; finished things stay in the tray as now | Its own spec, later |
-| 3 | Storage units you build from the kit: they hold blocks and ore; their arm gathers drops within 5 m; E opens them | Its own spec, later |
+| 3 | Storage units you build from the kit: they hold blocks and ore; their arm gathers drops within 5 m and hands the builder what it needs, arm to arm; E opens them | Section 3 below |
 | 4 | Conveyor belts laid metre by metre with a direction; arms put onto a belt's start and take from its end; belts can end at a machine, a storage unit or the loading port | Its own spec, later |
 | 5 | A capsule screen listing every storage unit's contents; you order amounts to the hold, and the storage arms send them by belt to the loading port | Its own spec, later |
 
@@ -80,3 +80,34 @@ The user asked to carry on through implementation without stopping for questions
 - Two arms never take the same drop; picking up a claimed drop sends the arm back empty.
 - Present supplies still work as before.
 - Real-GPU check on every world: the arm's cycle on the builder and the extractor; 60 fps.
+
+## 3. Stage 3: storage units
+
+The user approved the storyboard `docs/storyboards/storage-units-mockup.html` and chose: the arm gathers every block
+and ore drop within 5 m (1A); the builder takes from storage only arm to arm: straight into its tray when that is
+within the storage arm's reach, or set down where the builder's arm reaches (2, in the user's words: "if the
+manufacturer is within arm reach or the storage can put the block close enough to the manufacturer to pick up"); and
+units start at 10 t, with better models later (3).
+
+### Decisions
+
+| Topic | Decision |
+|---|---|
+| What it is | A machine like the others: placed in build mode from the lander's kit (key 5), taken back with X, standing on four legs, its arm on a post off its +x side. 1.8 m square, 2.6 m tall, no power. The kit carries 2; "free building" makes them unlimited |
+| What it holds | Blocks and ore, up to 10 t (`storageKg`). A rock block is 1.5 to 3 t, so a unit holds about 4 to 6 blocks; bigger models come later. Tools, packs and charges never go in |
+| Its arm gathers | Every block and ore drop lying within 5 m, as the machine arms take them (claims, one at a time, the same 2.5 s cycle, the same ground and reach checks), while the unit has room for that drop counting what its claw already carries |
+| Machines first | A storage arm leaves a drop that a machine's arm wants now and can reach: the builder's for a queued job, an extractor's ice while its hopper has room |
+| Feeding the builder | Only arm to arm, one block at a time, when the builder's queue wants a material the unit holds and neither a wanted drop lies within the builder arm's reach nor a hand-out is already under way. With the builder's tray within the storage arm's reach the arm lifts the block out of the unit (at its hopper) and lowers it into the tray. Otherwise, if the two arms' reaches overlap, it sets the block down on a clear spot both reach (off every machine, hatch, post and the builder) and the builder's arm takes it from there. Units with no reach in common with the builder do not feed it (belts, stage 4). The builder's other supplies (backpack, mule, hold within 30 m) are unchanged |
+| E | Looking at a unit within 2.5 m, E opens the Hold tab with the unit's column ("Storage unit", its tonnes of 10) beside the backpack and the mule when near; it closes past 4 m, like the loading port |
+| Light | Green while it has room for another 1.5 t block; amber when it has not (two materials made at load, swapped) |
+| Taking back | Refused while it holds anything: "Empty it first" |
+| Saving | Its contents with the base; a drop in its claw on the way in is saved as in it, one on the way out as still in it (the hand-out starts again) |
+
+### Tests
+
+- A storage arm gathers block and ore drops within 5 m into its unit, leaves item drops and drops beyond 5 m, and stops when the unit is full.
+- It leaves a drop the builder's or an extractor's arm wants and reaches.
+- It hands the builder a block the queue needs: into the tray when in reach, else set down within both reaches and then taken by the builder's arm; never with no overlap; never more than the queue needs.
+- E opens the unit's column; moving stacks in and out respects 10 t; taking back is refused while it holds anything; contents survive a save.
+- Real-GPU check on every world: gathering, both hand-outs, the light; frames keep the display pace.
+

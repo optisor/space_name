@@ -417,8 +417,10 @@ const STEPS = [
     scene(sc, ex) { pad(sc, 0, 12, 0, 7); builderUnit(sc, 1, 0, 2.5); arm(sc, 3.6, 0, 3.0, 5.6, 0, 4.6); storage(sc, 10, 3.5); arm(sc, 8.0, 0, 3.5, 6.6, 0, 2.2, { col: '#9fb4c9' }); drop(sc, 5.6, 4.6); drop(sc, 6.6, 2.2, 'basalt'); ex.push(label('regolith: the builder\'s', [5.6, 0.5, 4.6], -40, -60)); ex.push(label('basalt: to storage', [6.6, 0.4, 2.2], 30, 50)); } },
   { t: 'E opens it', p: 'Look at it and press E: its screen works like the Hold tab. Move stacks between the unit, your backpack and the mule when it is near. The unit holds up to 10 t.',
     html: screen([['Storage unit', [['regolith', 14], ['basalt', 6], ['sand', 9], [ICE, 3]], '3.2 / 10 t'], ['Backpack', [['regolith', 2], ['brick', 4]], '30 / 188 kg'], ['Mule', [['gravel', 5]], '0.4 / 10 t']], 'STORAGE UNIT 1', 'Click a stack to move it; Shift moves all of that kind.') },
-  { t: 'The builder takes from it', p: 'The builder already takes from your backpack beside it, the mule and the hold within 30 m. Storage units within 30 m join that list, so a stocked unit keeps the queue going while you are away. Belts in stage 4 bring things from farther off.',
-    scene(sc, ex) { pad(sc, 0, 12, 0, 7); builderUnit(sc, 1, 0, 2.5); storage(sc, 9, 3.5); arm(sc, 7.0, 0, 3.5, 7.3, 1.8, 3.2, { col: '#9fb4c9' }); ex.push(arrow([8.4, 1.4, 3.5], [3.0, 1.4, 3.0], 'within 30 m: the builder draws from it')); } },
+  { t: 'Arm to arm: straight into the tray', p: 'The builder takes from storage only by arm. With its tray within the storage arm\'s 5 m, the storage arm lifts a block the queue needs out of the unit and lowers it straight into the builder\'s tray.',
+    scene(sc, ex) { pad(sc, 0, 10, 0, 7); builderUnit(sc, 1, 0, 2.5); storage(sc, 7.4, 3.5); arm(sc, 5.4, 0, 3.5, 2.2, 1.9, 2.9, { col: '#9fb4c9' }); drop(sc, 2.2, 2.9, 'regolith', 2.0); ex.push(reach(5.4, 3.5, 5, 'rgba(159,180,201,0.6)')); ex.push(label('storage arm: into the tray', [2.2, 2.4, 2.9], -30, -50)); } },
+  { t: 'Farther off: set down for the builder\'s arm', p: 'With the builder farther away, the storage arm sets the block down where both arms reach (where the dashed rings overlap), and the builder\'s arm picks it up from there. One block at a time, only what the queue needs. Units with no reach in common with the builder don\'t feed it until belts come in stage 4.',
+    scene(sc, ex) { pad(sc, 0, 13, 0, 7); builderUnit(sc, 1, 0, 2.5); arm(sc, 3.6, 0, 3.0, 6.6, 0, 3.4); storage(sc, 11.4, 3.5); arm(sc, 9.4, 0, 3.5, 6.9, 0.5, 3.6, { col: '#9fb4c9' }); drop(sc, 6.6, 3.4); ex.push(reach(3.6, 3.0, 5)); ex.push(reach(9.4, 3.5, 5, 'rgba(159,180,201,0.6)')); ex.push(label('set down where both reach', [6.6, 0.5, 3.4], 0, -70)); } },
   { t: 'When it is full', p: 'At 10 t its light turns amber and its arm stops gathering; drops stay on the ground until there is room again. Its contents are saved with the base.',
     scene(sc, ex) { pad(sc, 0, 10, 0, 7); storage(sc, 3, 3.5, { full: true }); arm(sc, 5.0, 0, 3.5, 5.3, 1.8, 3.2, { col: '#9fb4c9' }); drop(sc, 7.0, 4.6); drop(sc, 7.6, 3.0, 'basalt'); ex.push(label('full: amber light', [3, 1.6, 4.4], -60, 40)); ex.push(label('waits on the ground', [7.0, 0.4, 4.6], 30, -50)); } },
 ];
@@ -431,7 +433,7 @@ const QUESTIONS = [
     { t: 'C. Nothing on its own', d: 'It only fills by E (you put things in) until belts come. Simplest, but then it is just a box.',
       scene(sc, ex) { pad(sc, 0, 8, 0, 5); storage(sc, 2, 2.5); figure(sc, 4.4, 0, 2.5, '-x'); ex.push(label('E', [4.4, 2.0, 2.5], 0, -30)); } },
   ] },
-  { q: 'Should the builder take from storage units before there are belts?', opts: [
+  { q: 'Should the builder take from storage units before there are belts? (answered: only arm to arm, steps 5 and 6)', opts: [
     { t: 'A. Yes, from units within 30 m (recommended)', d: 'Like the hold within 30 m. A stocked unit keeps the builder\'s queue going while you dig elsewhere.',
       scene(sc, ex) { pad(sc, 0, 10, 0, 5); builderUnit(sc, 1, 0, 1.5); storage(sc, 8, 2.5); ex.push(arrow([7.2, 1.4, 2.5], [3.0, 1.4, 2.0], '')); } },
     { t: 'B. No, only by belt in stage 4', d: 'Storage stays a store until belts connect it; you carry from it by hand meanwhile.',
