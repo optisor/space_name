@@ -7,7 +7,7 @@ import type { BlockDamage } from '../voxel/damage';
 import { Drops, type Drop, type Pickup } from '../voxel/drops';
 import type { PlaceSource } from '../voxel/inventory';
 import { SolidityField, type Vec3 } from '../voxel/solidity';
-import { damageBlocks, placeBlock, type BlockPos, type DigReport, type PlaceResult, type ToolId } from '../voxel/tools';
+import { clearOfCamera, damageBlocks, placeBlock, replacesGround, type BlockPos, type DigReport, type PlaceResult, type ToolId } from '../voxel/tools';
 
 /** Where the ground comes from: what the solidity field reads cells through. */
 export type DigVolume = ConstructorParameters<typeof SolidityField>[1];
@@ -74,11 +74,31 @@ export class DigSession {
   }
 
   /**
-   * Places one block of `material` at `at`. `blocked` says whether the player stands where the block would go; that is
-   * asked first, so a refused placement changes nothing. The source gives one up only when the block went in.
+   * Where a block placed at this aim goes: the aimed block itself when it is partial ground (`replace`), unless `keep`
+   * guards it; else the cube in front of the aimed face.
    */
-  place(at: BlockPos, material: number, eye: Vec3, source: PlaceSource, blocked: (b: BlockPos) => boolean = () => false): PlaceResult {
+  placeTarget(a: AimHit, keep?: (b: BlockPos) => boolean): { at: BlockPos; replace: boolean } {
+    const replace = replacesGround(this.info(a.block)) && !keep?.(a.block);
+    return { at: replace ? a.block : a.place, replace };
+  }
+
+  /**
+   * Places one block of `material` at `at`. `blocked` says whether the player stands where the block would go; that is
+   * asked first, so a refused placement changes nothing. With `replace`, the partial ground at `at` is broken first and
+   * dropped, as digging it would, once nothing else refuses the block. The source gives one up only when the block went in.
+   */
+  place(
+    at: BlockPos, material: number, eye: Vec3, source: PlaceSource, blocked: (b: BlockPos) => boolean = () => false, replace = false,
+  ): PlaceResult {
     if (blocked(at)) return { ok: false, reason: 'player' };
+    if (replace) {
+      if (source.count(material) <= 0) return { ok: false, reason: 'empty' };
+      if (!clearOfCamera(at, eye)) return { ok: false, reason: 'camera' };
+      const b = this.info(at);
+      if (!b) return { ok: false, reason: 'loading' };
+      // The tool and tier only name the report, which no one reads here.
+      if (replacesGround(b)) this.hit('laser', [at], Infinity, 1);
+    }
     const r = placeBlock(this.field, this.blocks, at, material, eye, source.count(material) > 0, this.damage);
     if (r.ok) {
       source.take(material);

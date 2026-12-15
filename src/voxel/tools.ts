@@ -202,6 +202,21 @@ export type PlaceResult =
   | { ok: false; reason: 'empty' | 'occupied' | 'camera' | 'loading' | 'player' };
 
 /**
+ * Whether a block placed at an aimed block takes that block's own cube (partial-ground placing): untouched natural
+ * ground the smooth surface passes through, part ground and part air. A placed block or a cut face keeps the new block
+ * in front of the face.
+ */
+export function replacesGround(b: BlockInfo | null): boolean {
+  return !!b && b.exists && !b.placed && b.surface;
+}
+
+/** Whether block `p` keeps clear of the sphere cameraRadius round the eye. */
+export function clearOfCamera(p: BlockPos, eye: Vec3): boolean {
+  const near = (v: number, lo: number) => Math.max(lo, Math.min(lo + 1, v));
+  return Math.hypot(eye.x - near(eye.x, p.x), eye.y - near(eye.y, p.y), eye.z - near(eye.z, p.z)) >= T.blockDig.cameraRadius;
+}
+
+/**
  * Places one block of `material` at `p` (block-digging design, section 6): only into air (a broken block, or a cube with
  * no natural ground in it), only when the stock has one (`have`), and not over the sphere cameraRadius round the eye.
  * Any damage recorded there is cleared: the new block starts whole.
@@ -217,9 +232,7 @@ export function placeBlock(
     if (!n) return { ok: false, reason: 'loading' };
     if (n.exists) return { ok: false, reason: 'occupied' };
   }
-  const near = (v: number, lo: number) => Math.max(lo, Math.min(lo + 1, v));
-  const d = Math.hypot(eye.x - near(eye.x, p.x), eye.y - near(eye.y, p.y), eye.z - near(eye.z, p.z));
-  if (d < T.blockDig.cameraRadius) return { ok: false, reason: 'camera' };
+  if (!clearOfCamera(p, eye)) return { ok: false, reason: 'camera' };
   grids.set(p.x, p.y, p.z, placedState(material));
   damage?.clear(p);
   const remesh = new Set<string>();

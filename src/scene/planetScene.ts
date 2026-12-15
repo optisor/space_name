@@ -734,15 +734,17 @@ export class PlanetScene {
   }
 
   /**
-   * Places `material` from `source` in front of the aimed face, within the hand's reach. Null when nothing is aimed or
-   * no material is given.
+   * Places `material` from `source` within the hand's reach: in place of the aimed block when it is partial ground
+   * outside the protected footprints (its ground dropped), else in front of the aimed face. Null when nothing is aimed or no material
+   * is given.
    */
   placeAimed(material: number, source: PlaceSource, blocked?: (b: BlockPos) => boolean): PlaceResult | null {
     // Placing reaches as far as the hand, whatever the tool: the charge and the borer aim much farther.
     const reach = T.blockDig.reach + this.reachBonus;
     const a = this.aimedHit && this.aimedHit.dist <= reach ? this.aimedHit : this.aimNow(reach);
     if (!a || !this.dig || !material) return null;
-    return this.dig.place(a.place, material, this.camera.position, source, blocked);
+    const t = this.dig.placeTarget(a, this.protect ?? undefined);
+    return this.dig.place(t.at, material, this.camera.position, source, blocked, t.replace);
   }
 
   /** Blocks no tool may damage (the game's module footprints), or null for none. */

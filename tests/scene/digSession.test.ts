@@ -47,6 +47,52 @@ describe('dig session', () => {
     expect(s.solidAt(at.x + 0.5, at.y + 0.5, at.z + 0.5)).toBeGreaterThan(0);
   });
 
+  /** Aims straight down at column (x, z): the block the surface is in, part ground and part air. */
+  const aimDown = (s: DigSession, x: number, z: number) => {
+    const a = s.aim({ x: x + 0.5, y: groundHeight(x + 0.5, z + 0.5) + 3, z: z + 0.5 }, { x: 0, y: -1, z: 0 }, 6)!;
+    expect(s.info(a.block)).toMatchObject({ exists: true, placed: false, surface: true });
+    return a;
+  };
+  const stocked = (m: number) => {
+    const pack = new Inventory(2, 50);
+    pack.add({ kind: 'block', material: m, slot: 0, tonnes: 0 });
+    return pack;
+  };
+  const far = { x: 500, y: 500, z: 500 };
+
+  it('puts a block in place of the partial ground it is aimed at, and drops that ground', () => {
+    const s = session(), a = aimDown(s, 70, 70), ground = s.info(a.block)!.material;
+    const t = s.placeTarget(a);
+    expect(t).toEqual({ at: a.block, replace: true });
+    const pack = stocked(53);
+    expect(s.place(t.at, 53, far, pack, () => false, t.replace).ok).toBe(true);
+    expect(pack.count(53)).toBe(0);
+    expect(s.info(a.block)).toMatchObject({ exists: true, placed: true, material: 53 });
+    expect(s.info({ ...a.block, y: a.block.y - 1 })).toMatchObject({ exists: true, placed: false });
+    expect(s.drops.items.filter((d) => d.kind === 'block').map((d) => d.kind === 'block' && d.material)).toEqual([ground]);
+  });
+
+  it('places in front of a placed block, and of partial ground it may not touch', () => {
+    const s = session(), a = aimDown(s, 74, 70);
+    expect(s.placeTarget(a, (b) => b.x === a.block.x && b.y === a.block.y && b.z === a.block.z)).toEqual({ at: a.place, replace: false });
+    const t = s.placeTarget(a);
+    s.place(t.at, 53, far, stocked(53), () => false, t.replace);
+    const b = s.aim({ x: 74.5, y: a.block.y + 3, z: 70.5 }, { x: 0, y: -1, z: 0 }, 6)!;
+    expect(b.block).toEqual(a.block);
+    expect(s.placeTarget(b)).toEqual({ at: { ...a.block, y: a.block.y + 1 }, replace: false });
+  });
+
+  it('leaves the partial ground whole when the block is refused', () => {
+    const s = session(), a = aimDown(s, 78, 70), t = s.placeTarget(a), pack = stocked(53);
+    const camera = { x: a.block.x + 0.5, y: a.block.y + 1.2, z: a.block.z + 0.5 };
+    expect(s.place(t.at, 53, far, pack, () => true, true)).toEqual({ ok: false, reason: 'player' });
+    expect(s.place(t.at, 53, camera, pack, () => false, true)).toEqual({ ok: false, reason: 'camera' });
+    expect(s.place(t.at, 53, far, stocked(7), () => false, true)).toEqual({ ok: false, reason: 'empty' });
+    expect(s.info(a.block)).toMatchObject({ exists: true, placed: false, surface: true });
+    expect(s.drops.items).toHaveLength(0);
+    expect(pack.count(53)).toBe(1);
+  });
+
   it('aims at a drop and takes it', () => {
     const s = session();
     const at = { x: 60, y: top(60, 60) + 1, z: 60 };
