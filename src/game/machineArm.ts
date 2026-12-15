@@ -39,7 +39,7 @@ export const dropItem = (d: Drop): ItemKind => (d.kind === 'block' ? { kind: 'bl
  * What rides counts toward its room and is saved as put in, so a save mid-swing finishes the move on load.
  */
 export class ArmInput {
-  private readonly riding: { key: number; item: ItemKind; kg: number }[] = [];
+  private readonly riding: { key: number; item: ItemKind; kg: number; saved: boolean }[] = [];
 
   /** Items a storage unit's arm took out to hand on: still the store's until they arrive (`unlend`) or fail (`restore`). */
   private readonly lent: { key: number; item: ItemKind; kg: number }[] = [];
@@ -87,10 +87,13 @@ export class ArmInput {
     return n;
   }
 
-  /** An arm gripped an item for this input. */
-  ride(key: number, item: ItemKind, kg: number): void {
+  /**
+   * An arm gripped an item for this input. `saved` false (a storage unit's hand-out, whose store saves the item as
+   * lent) still counts it here but leaves it out of `toJSON`, so a save keeps it once.
+   */
+  ride(key: number, item: ItemKind, kg: number, saved = true): void {
     this.unride(key);
-    this.riding.push({ key, item, kg });
+    this.riding.push({ key, item, kg, saved });
   }
 
   /** The arm let its item go into the hopper; false when it carried none. */
@@ -110,7 +113,7 @@ export class ArmInput {
 
   toJSON(): ReturnType<Cargo['toJSON']> {
     const c = Cargo.fromJSON(structuredClone(this.put.toJSON()));
-    for (const r of this.riding) c.add(r.item, r.kg);
+    for (const r of this.riding) if (r.saved) c.add(r.item, r.kg);
     for (const l of this.lent) c.add(l.item, l.kg);
     return c.toJSON();
   }
@@ -245,7 +248,8 @@ export class MachineArm {
   /**
    * Starts a hand-out from rest or a fold: it reaches to its own `into` point, grips one block of `material` out of
    * `store` and swings it to `dest` (the claw point), landing it on `destInput` there, or (null) letting it go onto the
-   * ground under it. False when it is busy or the store holds no block of `material`.
+   * ground under it. False when it is busy or the store holds no block of `material`. Only blocks are handed out, never
+   * ore. `drops` is unused here (the block's drop is made at the end of the reach, in `step`) but kept for the signature.
    */
   handOut(drops: ArmDrops, store: ArmInput, material: number, dest: Vec3, destInput: ArmInput | null): boolean {
     if ((this.phase !== 'rest' && this.phase !== 'fold') || this.handing !== null || store.put.count(material) <= 0) return false;
@@ -287,7 +291,7 @@ export class MachineArm {
       this.at.y = i.y - A.over;
       this.at.z = i.z;
       const d = drops.putHeld('block', this.material, 0, 0, this.at, key);
-      this.destInput?.ride(key, item, kg);
+      this.destInput?.ride(key, item, kg, false);
       this.target = d;
       this.phase = 'grip';
       this.spinOff = d.spin - this.a1;
@@ -309,6 +313,21 @@ export class MachineArm {
       const left = this.t;
       if (!this.choose(drops, want, left)) this.fold(left);
     }
+  }
+
+  /**
+   * The hand-out's destination machine is gone. Reaching, it folds back empty. Gripping or swinging, the block falls
+   * from the claw and lies on the ground, unclaimed: it rides on the destination no more, and is lent from the store no
+   * more. Nothing happens with no hand-out under way.
+   */
+  cancelHandOut(drops: ArmDrops): void {
+    if (this.handing === null) return;
+    const d = this.target;
+    if (d && d.held) drops.letGo(d, this.key);
+    this.destInput?.unride(this.key);
+    this.store?.unlend(this.key);
+    this.endHandOut();
+    this.fold(null);
   }
 
   private endHandOut(): void {

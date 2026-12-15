@@ -450,6 +450,73 @@ describe('a storage arm handing a block out (storage units, ruling 7)', () => {
     expect([arm.phase, arm.handing, arm.target, drops.items.length, tray.count(), store.inKg()]).toEqual(['fold', null, null, 0, 0, 0]);
   });
 
+  it('saves a block on its way to the tray once: in the store, not on the tray, though the tray counts it', () => {
+    const drops = world(flat), store = stocked(2), tray = new ArmInput();
+    const arm = new MachineArm(9, 'storage', SITE);
+    arm.handOut(drops, store, REGOLITH, TRAY, tray);
+    run(drops, [[arm, none, store]], A.reachSeconds + A.gripSeconds + 0.6);
+    expect(arm.phase).toBe('swing');
+    const load = (i: ArmInput) => ArmInput.fromJSON(JSON.parse(JSON.stringify(i.toJSON()))).put.count(REGOLITH);
+    expect([load(store), load(tray)]).toEqual([2, 0]);
+    expect(load(store) + load(tray)).toBe(2);
+    expect([tray.count(), tray.inKg()]).toEqual([1, kg]);
+  });
+
+  it('folds back empty when its destination goes while it reaches, and lets the block fall when it goes mid-swing', () => {
+    const drops = world(flat), store = stocked(2), tray = new ArmInput();
+    const arm = new MachineArm(9, 'storage', SITE);
+    arm.cancelHandOut(drops); // no hand-out: nothing happens
+    expect([arm.phase, arm.handing]).toEqual(['rest', null]);
+    arm.handOut(drops, store, REGOLITH, TRAY, tray);
+    run(drops, [[arm, none, store]], 0.5);
+    arm.cancelHandOut(drops);
+    expect([arm.phase, arm.handing, arm.target, drops.items.length, store.put.count(REGOLITH), store.inKg()]).toEqual(['fold', null, null, 0, 2, 2 * kg]);
+    run(drops, [[arm, none, store]], 1.5);
+    expect(arm.handOut(drops, store, REGOLITH, TRAY, tray)).toBe(true);
+    run(drops, [[arm, none, store]], A.reachSeconds + A.gripSeconds + 0.6);
+    expect(arm.phase).toBe('swing');
+    const d = arm.target!;
+    arm.cancelHandOut(drops);
+    expect([d.held, drops.owner(d.id), arm.phase, arm.handing, arm.target]).toEqual([false, NO_OWNER, 'fold', null, null]);
+    expect([tray.count(), store.put.count(REGOLITH), store.inKg()]).toEqual([0, 1, kg]);
+    run(drops, [[arm, none, store]], 3);
+    expect([d.resting, drops.owner(d.id), drops.items.length]).toEqual([true, NO_OWNER, 1]);
+    expect(d.y).toBeLessThan(0.2);
+  });
+
+  it('gives a hand-out up cleanly if its unit goes while it reaches or grips', () => {
+    for (const at of [0.5, A.reachSeconds + A.gripSeconds / 2]) {
+      const drops = world(flat), store = stocked(2), tray = new ArmInput();
+      const arm = new MachineArm(9, 'storage', SITE);
+      arm.handOut(drops, store, REGOLITH, TRAY, tray);
+      run(drops, [[arm, none, store]], at);
+      expect(arm.phase).toBe(at < A.reachSeconds ? 'reach' : 'grip');
+      const d = arm.target;
+      arm.release(drops, store);
+      expect([arm.phase, arm.handing, arm.target, tray.count()]).toEqual(['rest', null, null, 0]);
+      if (d) {
+        expect([d.held, drops.owner(d.id)]).toEqual([false, NO_OWNER]);
+        expect([store.put.count(REGOLITH), store.inKg()]).toEqual([1, kg]);
+      } else {
+        expect(drops.items).toHaveLength(0);
+        expect([store.put.count(REGOLITH), store.inKg()]).toEqual([2, 2 * kg]);
+      }
+    }
+  });
+
+  it('refuses a hand-out while another is under way, and while it carries a gathered drop', () => {
+    const drops = world(flat, [REGOLITH, 3, 0]), store = stocked(2);
+    const arm = new MachineArm(9, 'storage', SITE);
+    expect(arm.handOut(drops, store, REGOLITH, SPOT, null)).toBe(true);
+    expect(arm.handOut(drops, store, REGOLITH, TRAY, new ArmInput())).toBe(false);
+    expect(arm.handing).toBe('spot');
+    const other = new MachineArm(10, 'storage', { ...SITE, foot: { x: 0, y: 0, z: 1 } });
+    run(drops, [[other, regolith, store]], A.reachSeconds + A.gripSeconds + 0.3);
+    expect(other.phase).toBe('swing');
+    expect(other.handOut(drops, store, REGOLITH, TRAY, new ArmInput())).toBe(false);
+    expect(other.handing).toBeNull();
+  });
+
   it('saves the block it carries out as still in its store', () => {
     const drops = world(flat), store = stocked(2);
     const arm = new MachineArm(9, 'storage', SITE);
