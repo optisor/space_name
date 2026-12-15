@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Mule } from '../../src/game/mule';
 import { ARM_FOLD } from '../../src/game/muleClimb';
-import { PathPlanner, type PathGround } from '../../src/game/mulePath';
+import { PathPlanner, Route, UP, WALK, type PathGround } from '../../src/game/mulePath';
 import { accel, stopReach, turnRate } from '../../src/game/muleDrive';
 
 const G = T.gear;
@@ -1261,6 +1261,52 @@ describe('mule', () => {
     expect(Math.abs(m.tracks.speed)).toBe(0);
     expect(most).toBeLessThanOrEqual(0.25 + 1e-9);
     expect(m.x).toBeCloseTo(0.25, 9);
+  });
+
+  /**
+   * Gives the mule route `pts` (x, z and kind each) planned for `to`, from where it stands, in place of its own: its first
+   * step makes its planner, whose plan is then dropped.
+   */
+  const giveRoute = (m: Mule, s: Solid, to: P, pts: readonly (readonly [number, number, number])[]) => {
+    type Inside = { planner: PathPlanner; route: Route; planned: boolean; replan: boolean; wp: number };
+    m.step(DT, to, s, groundOf(s));
+    const i = m as unknown as Inside, r = new Route();
+    i.planner.cancel();
+    pts.forEach(([x, z, kind], j) => {
+      r.x[j] = x;
+      r.z[j] = z;
+      r.y[j] = 0;
+      r.kind[j] = kind;
+    });
+    r.length = pts.length;
+    r.sx = m.x;
+    r.sz = m.z;
+    r.tx = to.x;
+    r.tz = to.z;
+    r.reached = true;
+    r.whole = true;
+    i.route = r;
+    i.planned = true;
+    i.replan = false;
+    i.wp = 0;
+  };
+
+  it("brakes in time for a climb's start a short leg past a waypoint, its speed never cut in a step", () => {
+    // Straight east along z = 0.25 to a 1 m step at x = 2: a waypoint 0.3 m short of the climb's start at x = 0.25.
+    const step = ledge(1);
+    const m = new Mule(-8, 0, 0.25);
+    m.heading = -Math.PI / 2;
+    const check = smooth(accel(0));
+    giveRoute(m, step, far, [[-0.05, 0.25, WALK], [0.25, 0.25, WALK], [3.25, 0.25, UP], [16, 0.25, WALK]]);
+    check(m);
+    let most = -Infinity;
+    for (let t = 0; (m as unknown as Stage).climbStage === 0 && t < 10; t += DT) {
+      m.step(DT, far, step, groundOf(step));
+      check(m);
+      most = Math.max(most, m.x);
+    }
+    expect((m as unknown as Stage).climbStage).not.toBe(0);
+    expect(most).toBeLessThanOrEqual(0.25 + 1e-9);
   });
 
   it('gets out nose-in at a wall with a three-point turn: backs up, turns and leaves, without dancing', () => {

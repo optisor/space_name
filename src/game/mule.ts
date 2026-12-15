@@ -1150,13 +1150,28 @@ export class Mule {
     }
   }
 
-  /** m/s it may pass waypoint wp at: what the route's turn there allows (none where a climb follows). */
+  /**
+   * m/s it may pass waypoint wp at: what the route's turn there allows (none where a climb follows), and no more than lets
+   * it slow along the next leg for the waypoint after: to rest on it when a climb starts there (the brake begins where wp
+   * counts as passed, mulePathReach short of it, so at least the leg less that from it) or it ends a route that cannot
+   * reach (resting where that counts as reached: the leg less twice mulePathReach), else to the speed its own turn allows
+   * by where it counts as passed. So a short leg into a climb's start or a sharp corner is never run in too fast.
+   */
   private exitSpeed(r: Route): number {
-    const i = this.wp;
-    if (i + 1 >= r.length || r.kind[i + 1] !== WALK) return 0;
+    const i = this.wp, j = i + 1;
+    if (j >= r.length || r.kind[j] !== WALK) return 0;
     const into = Math.atan2(-(r.x[i] - this.x), -(r.z[i] - this.z));
-    const out = Math.atan2(-(r.x[i + 1] - r.x[i]), -(r.z[i + 1] - r.z[i]));
-    return cornerSpeed(turn(out - into), this.top(false));
+    const out = Math.atan2(-(r.x[j] - r.x[i]), -(r.z[j] - r.z[i]));
+    const top = this.top(false), corner = cornerSpeed(turn(out - into), top);
+    const leg = Math.hypot(r.x[j] - r.x[i], r.z[j] - r.z[i]), reach = G.mulePathReach;
+    let next = 0, room = leg - 2 * reach;
+    if (j + 1 < r.length && r.kind[j + 1] !== WALK) room = leg - reach;
+    else if (j + 1 < r.length) next = cornerSpeed(turn(Math.atan2(-(r.x[j + 1] - r.x[j]), -(r.z[j + 1] - r.z[j])) - out), top);
+    // A reaching route's last waypoint is not where it stops: its last leg runs on to the target.
+    else if (r.reached) return corner;
+    // As Tracks.plan: v·dt + (v² − next²)/2a ≤ room.
+    const a = accel(this.load()), ad = a * this.frame;
+    return Math.min(corner, -ad + Math.sqrt(ad * ad + 2 * a * Math.max(0, room) + next * next));
   }
 
   /**
