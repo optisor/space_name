@@ -178,6 +178,43 @@ describe('a machine arm', () => {
     expect([input.count(), input.put.count(REGOLITH), arm.target]).toEqual([0, 0, null]);
   });
 
+  it('keeps to 2.5 s a drop over several drops, whatever the frame time', () => {
+    for (const dt of [0.07, 0.09, 1 / 30, 0.11]) {
+      const drops = world(flat, [REGOLITH, 2, 0], [REGOLITH, 2, 1], [REGOLITH, 2, -1], [REGOLITH, 3, 0], [REGOLITH, 3, 1]);
+      const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput(), landed: number[] = [];
+      let t = 0;
+      for (let i = 0; i < 16 / dt; i++) {
+        t += dt;
+        if (arm.step(dt, drops, regolith, input)) landed.push(t);
+        drops.step(dt, far);
+      }
+      expect(landed).toHaveLength(5);
+      landed.forEach((l, k) => expect(Math.abs(l - landed[0] - k * CYCLE)).toBeLessThan(dt));
+    }
+  });
+
+  it('eases its claw open and shut, never snapping it in one frame', () => {
+    const drops = world(flat, [REGOLITH, 2, 0], [REGOLITH, 3, 1], [REGOLITH, 2.5, -2]);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    const most = (1.5 * DT) / Math.min(A.gripSeconds, A.reachSeconds, A.foldSeconds) + 1e-9;
+    let g = arm.grip, worst = 0, cut = false;
+    for (let i = 0; i < 12 / DT; i++) {
+      arm.step(DT, drops, regolith, input);
+      drops.step(DT, far);
+      worst = Math.max(worst, Math.abs(arm.grip - g));
+      g = arm.grip;
+      // The third drop taken from it half way through the grip: it folds back from a half-shut claw.
+      if (!cut && drops.items.length === 1 && arm.phase === 'grip' && arm.t > A.gripSeconds / 2) {
+        cut = true;
+        drops.take(arm.target!.id);
+      }
+    }
+    expect(cut).toBe(true);
+    expect(input.put.count(REGOLITH)).toBe(2);
+    expect(worst).toBeGreaterThan(0);
+    expect(worst).toBeLessThanOrEqual(most);
+  });
+
   it('works out joints that put the wrist on the claw with the claw hanging down, folded over its post at rest', () => {
     const drops = world(flat, [REGOLITH, 4, 2]);
     const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput(), L = A.link;

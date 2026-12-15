@@ -108,6 +108,9 @@ export class MachineArm {
   private h1 = 0;
   private dur = 1;
   private lift = 0;
+  // The claw's opening at the move's start and end.
+  private g0 = 0;
+  private g1 = 0;
   private r = 0;
   private h = 0;
 
@@ -129,22 +132,22 @@ export class MachineArm {
     this.t += dt;
     const d = this.target;
     if (this.phase === 'reach' || this.phase === 'grip') {
-      if (!d || drops.owner(d.id) !== this.key) this.fold();
+      if (!d || drops.owner(d.id) !== this.key) this.fold(null);
       else if (this.t >= this.dur && this.phase === 'reach') {
         this.t -= this.dur;
         this.phase = 'grip';
-        this.moveRound(this.a1, this.r1, this.h1, A.gripSeconds, 0);
+        this.moveRound(this.a1, this.r1, this.h1, A.gripSeconds, 0, true);
       } else if (this.t >= this.dur) {
         this.t -= this.dur;
         if (want(d, this) < 0 || !drops.hold(d, this.key)) {
           drops.release(d.id, this.key);
-          this.fold();
+          this.fold(this.t);
         } else {
           const item = dropItem(d);
           input.ride(this.key, item, itemKg(item, d.tonnes));
           this.phase = 'swing';
           const i = this.site.into;
-          this.moveTo(i.x, i.y, i.z, A.swingSeconds, A.lift);
+          this.moveTo(i.x, i.y, i.z, A.swingSeconds, A.lift, true);
         }
       }
     } else if (this.phase === 'swing') {
@@ -155,8 +158,9 @@ export class MachineArm {
         this.target = null;
         this.phase = 'rest';
         this.sinceScan = 0;
-        // The next drop straight from the hopper, else fold.
-        if (!this.choose(drops, want)) this.fold();
+        // The next drop straight from the hopper, else fold, either with the time left over from this frame.
+        const left = this.t - this.dur;
+        if (!this.choose(drops, want, left)) this.fold(left);
       }
     } else {
       if (this.phase === 'fold' && this.t >= this.dur) this.phase = 'rest';
@@ -193,7 +197,7 @@ export class MachineArm {
    * it (a wall, the side of a shaft); the best rank, then the nearest. False when there is none. The ground is looked at
    * only for a wanted drop that would be the best so far.
    */
-  private choose(drops: ArmDrops, want: Want): boolean {
+  private choose(drops: ArmDrops, want: Want, carry: number | null = null): boolean {
     const f = this.site.foot, sh = f.y + A.shoulder, r2 = A.reach * A.reach, far = (2 * A.link - SLACK) ** 2;
     const items = drops.items;
     let best: Drop | null = null, bestRank = Infinity, bestD = Infinity;
@@ -214,28 +218,44 @@ export class MachineArm {
     if (!best || !drops.claim(best, this.key)) return false;
     this.target = best;
     this.phase = 'reach';
-    this.t = 0;
-    this.moveTo(best.x, best.y + A.over, best.z, A.reachSeconds, A.lift);
+    this.t = carry ?? 0;
+    this.moveTo(best.x, best.y + A.over, best.z, A.reachSeconds, A.lift, carry !== null);
     return true;
   }
 
-  /** Back over its post, empty. */
-  private fold(): void {
+  /**
+   * Back over its post, empty: straight on from the move just ended with `carry` seconds of it gone, or (null) from
+   * where the claw is now, cut short.
+   */
+  private fold(carry: number | null): void {
     this.target = null;
     this.phase = 'fold';
-    this.t = 0;
-    this.moveRound(this.site.restYaw, A.rest[0], A.shoulder + A.rest[1], A.foldSeconds, 0);
+    this.t = carry ?? 0;
+    this.moveRound(this.site.restYaw, A.rest[0], A.shoulder + A.rest[1], A.foldSeconds, 0, carry !== null);
   }
 
-  private moveTo(x: number, y: number, z: number, dur: number, lift: number): void {
+  private moveTo(x: number, y: number, z: number, dur: number, lift: number, fromEnd = false): void {
     const f = this.site.foot;
-    this.moveRound(Math.atan2(x - f.x, z - f.z), Math.hypot(x - f.x, z - f.z), y - f.y, dur, lift);
+    this.moveRound(Math.atan2(x - f.x, z - f.z), Math.hypot(x - f.x, z - f.z), y - f.y, dur, lift, fromEnd);
   }
 
-  private moveRound(a: number, r: number, h: number, dur: number, lift: number): void {
-    this.a0 = this.yaw;
-    this.r0 = this.r;
-    this.h0 = this.h;
+  /**
+   * Starts a move to (a, r, h) for the phase now set: from the end of the move just finished (`fromEnd`, so time carried
+   * over into it loses nothing), else from where the claw is. The claw eases shut for a grip and a swing, open otherwise.
+   */
+  private moveRound(a: number, r: number, h: number, dur: number, lift: number, fromEnd = false): void {
+    if (fromEnd) {
+      this.a0 = this.a1;
+      this.r0 = this.r1;
+      this.h0 = this.h1;
+      this.g0 = this.g1;
+    } else {
+      this.a0 = this.yaw;
+      this.r0 = this.r;
+      this.h0 = this.h;
+      this.g0 = this.grip;
+    }
+    this.g1 = this.phase === 'grip' || this.phase === 'swing' ? 1 : 0;
     this.a1 = a;
     this.r1 = r;
     this.h1 = h;
@@ -253,7 +273,7 @@ export class MachineArm {
     this.claw.x = f.x + Math.sin(this.yaw) * this.r;
     this.claw.y = f.y + this.h;
     this.claw.z = f.z + Math.cos(this.yaw) * this.r;
-    this.grip = this.phase === 'grip' ? s : this.phase === 'swing' ? 1 : 0;
+    this.grip = this.g0 + (this.g1 - this.g0) * s;
   }
 }
 
