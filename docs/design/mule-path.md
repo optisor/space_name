@@ -35,7 +35,7 @@ The mule has no route. Each step it drives straight at you; when that is blocked
 | Replanning | Again when you have moved 2 m from the goal it planned for, when the ground changed near the route (blocks dug or placed, a machine set down), when it is blocked on the route for 2 s, and at least every 5 s while it follows |
 | No way at all | It plans to the drivable cell nearest you that it can reach, drives there and waits. The HUD's mule line reads "Can't reach you: waiting" and the bearing marker at the top of the screen shows where it is. It plans again as above, so it comes on as soon as you open a way. It never jumps to you |
 | Stuck | "Mule stuck" is only for a mule that cannot follow its own route: no progress along it for 10 s, after replanning |
-| Budget | Planning shares the mule's per-step budget (solidity calls and time). A plan that does not finish in one step carries over; meanwhile the mule keeps driving the old route, or holds still if it has none. A plan of a 40 m route finishes within a second |
+| Budget | Planning has its own time each step (`mulePathMs`, 0.5 ms), on top of the driving's `muleMsBudget`, and makes no solidity calls: it reads only the planner's own ground heights. A plan that does not finish in its time carries over; meanwhile the mule keeps driving the old route, or holds still if it has none. A plan of a 40 m route finishes within a second |
 | Staying | Unchanged: G makes it stay, and it plans nothing while staying |
 
 ## 3. Climbing one block: front flipper arms
