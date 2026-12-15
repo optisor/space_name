@@ -757,10 +757,25 @@ describe('mule', () => {
     expect(kept.lowest).toBeGreaterThan(-0.01);
     expect([kept.x, kept.y, kept.z]).toEqual([free.x, free.y, free.z]);
     // Following a target beyond the hole: it escapes, then steers round the hole, all within budget.
-    const led = undermine({ follow: far, seconds: 55, calls: budget });
+    const led = undermine({ follow: far, seconds: 25, calls: budget });
     expect(led.most).toBeLessThanOrEqual(budget);
     expect(led.lowest).toBeGreaterThan(-0.01);
     expect(led.x).toBeGreaterThan(10);
+  });
+
+  it('plans from the rim it stands on, not from the hole its planner cell reaches into', () => {
+    // A 7 m square hole 4 m deep; it stands with its centre on the hole's west rim, x = −3.5, the edge of a planner cell
+    // whose middle is over the hole.
+    const s: Solid = (x, y, z) => (y < (Math.abs(x) < 3.5 && Math.abs(z) < 3.5 ? -4 : 0) ? 1 : -1);
+    const m = new Mule(-3.5, 0, 0);
+    m.heading = -Math.PI / 2;
+    for (let t = 0; m.plans === 0 || (m as unknown as { planner: PathPlanner }).planner.busy; t += DT) {
+      expect(t).toBeLessThan(2);
+      m.step(DT, far, s, groundOf(s));
+    }
+    const r = (m as unknown as { route: { length: number; y: Float64Array; reached: boolean } }).route;
+    expect(r.reached).toBe(true);
+    for (let i = 0; i < r.length; i++) expect(r.y[i]).toBeGreaterThan(-G.muleStep);
   });
 
   it('escapes only so far and so long: a blocked route does not carry it on over the void', () => {

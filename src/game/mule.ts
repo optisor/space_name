@@ -244,6 +244,9 @@ export class Mule {
   private replanned = false;
   /** Plans started (browser checks). */
   plans = 0;
+  /** Where the plan last started from (planStart). */
+  private startX = 0;
+  private startZ = 0;
   /**
    * Whether the plan may go on this step: mulePathMs of the clock from when it began this step, its own time beside the
    * driving's muleMsBudget (bound once, no allocation per step).
@@ -1096,7 +1099,8 @@ export class Mule {
       || Math.hypot(target.x - old.tx, target.z - old.tz) > G.mulePathMoved
       || (this.wp >= old.length && !old.reached && !old.whole))) this.replan = true;
     if (this.replan && !p.busy && this.climbStage === 0) {
-      p.start(this.x, this.z, target.x, target.y, target.z);
+      this.planStart(ground);
+      p.start(this.startX, this.startZ, target.x, target.y, target.z);
       this.replan = false;
       this.plans++;
     }
@@ -1122,6 +1126,28 @@ export class Mule {
     // climb's start it drives right to and stops on, the brake going on unbroken into the climb's leg.
     const climb = this.wp + 1 < r.length && r.kind[this.wp + 1] !== WALK;
     return this.drive(s, t, r.x[this.wp], r.z[this.wp], climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r));
+  }
+
+  /**
+   * Where a plan starts (startX, startZ): where it stands, or, when the ground at the middle of the planner cell it stands
+   * in lies more than muleStep from the ground under its centre (it stands on the cell's edge at a rim, the cell's middle
+   * over the drop), the middle of the nearest cell round it whose ground is level with its own. So a plan from a rim
+   * starts on the rim, never down in the hole it cannot drive into.
+   */
+  private planStart(ground: PathGround): void {
+    const c = G.mulePathCell, i = Math.floor(this.x / c), k = Math.floor(this.z / c), own = this.base;
+    this.startX = this.x;
+    this.startZ = this.z;
+    if (!Number.isFinite(own) || Math.abs(ground.height((i + 0.5) * c, (k + 0.5) * c) - own) <= G.muleStep + EPS) return;
+    let best = Infinity;
+    for (let di = -1; di <= 1; di++) for (let dk = -1; dk <= 1; dk++) {
+      const x = (i + di + 0.5) * c, z = (k + dk + 0.5) * c, d = Math.hypot(x - this.x, z - this.z);
+      if ((di !== 0 || dk !== 0) && d < best && Math.abs(ground.height(x, z) - own) <= G.muleStep + EPS) {
+        best = d;
+        this.startX = x;
+        this.startZ = z;
+      }
+    }
   }
 
   /** m/s it may pass waypoint wp at: what the route's turn there allows (none where a climb follows). */
