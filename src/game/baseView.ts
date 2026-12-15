@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
+import { buildArm, type ArmModel } from './armModel';
 import { hatchYaw, type Base } from './base';
 import { makeCanvas, paintScreen } from './cockpit';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
@@ -84,11 +85,12 @@ export class LeakMarker {
 }
 
 /**
- * The base in the scene (base part 1b): machines on their legs, unfolding when new; hatches with their status screens;
- * the leak marker. A hatch-screen stand-in and the marker are shown until the scene's shaders are warmed.
+ * The base in the scene (base part 1b): machines on their legs, unfolding when new; each extractor's arm (posed by the
+ * session); hatches with their status screens; the leak marker. A hatch-screen stand-in and the marker are shown until the scene's shaders are warmed.
  */
 export class BaseView {
   private readonly shown = new Map<number, Shown>();
+  private readonly arms = new Map<number, ArmModel>();
   private readonly standInScreen = makeScreen();
   private readonly standIn = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), this.standInScreen.material);
   readonly leak: LeakMarker;
@@ -111,6 +113,10 @@ export class BaseView {
     return this.shown.get(id)?.model;
   }
 
+  armOf(id: number): ArmModel | undefined {
+    return this.arms.get(id);
+  }
+
   hatchModel(id: number): HatchModel | undefined {
     return this.hatchShown.get(id)?.model;
   }
@@ -127,6 +133,11 @@ export class BaseView {
       this.drop(s);
       this.shown.delete(id);
     }
+    for (const [id, a] of this.arms) {
+      if (ids.has(id)) continue;
+      this.freeArm(a);
+      this.arms.delete(id);
+    }
     for (const m of base.modules) {
       if (this.shown.has(m.id)) continue;
       const model = buildModule(m.kind, this.mats);
@@ -139,6 +150,12 @@ export class BaseView {
       });
       this.add(model.root, MODULE_KEY);
       this.shown.set(m.id, { model, age: unfold ? 0 : B.unfold });
+      // A water extractor's arm (machine arms design, 2), from the shared materials the builder's arm compiled.
+      if (m.kind === 'extractor') {
+        const arm = buildArm(this.mats);
+        this.add(arm.root, MODULE_KEY);
+        this.arms.set(m.id, arm);
+      }
     }
     const hids = new Set(base.hatches.map((h) => h.id));
     for (const [id, s] of this.hatchShown) {
@@ -194,6 +211,8 @@ export class BaseView {
   dispose(): void {
     for (const s of this.shown.values()) this.drop(s);
     this.shown.clear();
+    for (const a of this.arms.values()) this.freeArm(a);
+    this.arms.clear();
     for (const s of this.hatchShown.values()) {
       this.detach(s.model.root);
       disposeGeometry(s.model.root);
@@ -210,6 +229,11 @@ export class BaseView {
   private drop(s: Shown): void {
     this.detach(s.model.root);
     disposeGeometry(s.model.root);
+  }
+
+  private freeArm(a: ArmModel): void {
+    this.detach(a.root);
+    disposeGeometry(a.root);
   }
 
   private freeScreen(s: Screen): void {

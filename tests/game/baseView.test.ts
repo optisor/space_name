@@ -84,10 +84,25 @@ describe('the base view', () => {
     expect(view.leak.root.visible).toBe(false);
   });
 
+  it('gives each water extractor an arm, in the scene with it, and frees it with the machine', () => {
+    const { added, view } = stage();
+    const base = new Base();
+    const e = base.add(mod('extractor', 10, 0)), s = base.add(mod('solar', 30, 0));
+    view.sync(base, false);
+    const arm = view.armOf(e.id)!;
+    expect(added.some((a) => a.o === arm.root && a.key === MODULE_KEY)).toBe(true);
+    expect(view.armOf(s.id)).toBeUndefined();
+    base.remove(e.id);
+    view.sync(base, false);
+    expect(view.armOf(e.id)).toBeUndefined();
+    expect(added.some((a) => a.o === arm.root)).toBe(false);
+  });
+
   it('takes everything out on dispose', () => {
     const { added, view } = stage();
     const base = new Base();
     base.add(mod('solar', 10, 10));
+    base.add(mod('extractor', 20, 10));
     base.addHatch({ x: 0, y: 0, z: 0, dir: 0, fromKit: true });
     view.sync(base, false);
     view.dispose();

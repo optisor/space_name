@@ -38,14 +38,17 @@ describe('the builder unit model', () => {
       const i = added.findIndex((a) => a.o === o);
       if (i >= 0) added.splice(i, 1);
     }, new ModelMaterials());
-    expect(added).toEqual([{ o: v.model, key: MODULE_KEY }]);
-    expect(v.model.visible).toBe(true);
+    // Its arm goes in with it, so the arm's meshes are in the scene when the shaders warm.
+    expect(added).toEqual([{ o: v.model, key: MODULE_KEY }, { o: v.arm.root, key: MODULE_KEY }]);
+    expect([v.model.visible, v.arm.root.visible]).toEqual([true, true]);
     v.sync(null);
     expect(v.model.visible).toBe(true);
     v.warmed();
     expect(v.model.visible).toBe(false);
+    expect(v.arm.root.visible).toBe(false);
     v.sync({ x: 3, y: 1, z: 4, yaw: Math.PI });
     expect(v.model.visible).toBe(true);
+    expect(v.arm.root.visible).toBe(true);
     expect(v.model.position.toArray()).toEqual([3, 1, 4]);
     expect(v.model.rotation.y).toBeCloseTo(Math.PI, 9);
     v.dispose();

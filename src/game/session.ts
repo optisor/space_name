@@ -13,12 +13,14 @@ import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
 import type { Drop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
+import { poseArm } from './armModel';
+import { BUILDER_ARM, BaseArms } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
   Base, NO_ROOM_AIR, beyond, builderLooked, distToRect, groundBelow, pickPiece, sunHeight, takeBackRefusal, type Hatch, type HatchSide, type Network,
   type RoomAir, type RoomStatus, type Side,
 } from './base';
-import { takeIce } from './baseCost';
+import { feedIce } from './baseCost';
 import { NO_SHAPE, type BaseShape } from './baseShape';
 import { BaseView } from './baseView';
 import { BuildMode, type BuildPlacement } from './buildMode';
@@ -46,6 +48,7 @@ import { Lander } from './lander';
 import { boards, equipStores, portGround, portHint, whatE } from './loadingPort';
 import { buildLander, fitPort } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
+import type { ArmPose } from './machineArm';
 import { handTool, handsView, itemTitle, moveKit, slotView, stepOutRefusal, swapRefusal, toolTier, type HandsView } from './kitPlay';
 import { ModelMaterials } from './itemModels';
 import { itemKg, type ItemKind } from './mass';
@@ -335,8 +338,12 @@ export class GameSession {
   private readonly solid: Solidity = (x, y, z) => (this.shape.solid(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
   /** The world's blocks alone: where modules may stand. */
   private readonly worldSolid: Solidity = (x, y, z) => this.scene.dig?.solidAt(x, y, z) ?? NaN;
-  /** The extractor's feed: the water in the hold's next ice-bearing item. */
-  private readonly feed = (): number => takeIce(this.lander.hold, this.planet?.meta.geology.commodities ?? []);
+  /** The extractor's feed: the ice its arms brought first, then the water in the hold's next ice-bearing item. */
+  private readonly feed = (): number => feedIce(this.base.iceIn.put, this.lander.hold, this.planet?.meta.geology.commodities ?? []);
+  /** The machines' arms on this visit (machine arms design, 2). */
+  private arms: BaseArms | null = null;
+  /** Scratch for posing an arm's model. */
+  private readonly armPose: ArmPose = { yaw: 0, upper: 0, fore: 0, wrist: 0, grip: 0 };
   /** Why the kit has none of a kind, or null (also with free building). */
   private readonly shortFor = (kind: BuildKind): string | null =>
     (this.freeBuild || this.base.kit[kind] > 0 ? null : 'None left in the kit');
@@ -489,6 +496,8 @@ export class GameSession {
     s.setDropAim(G.reach);
     s.setDropLife(Infinity);
     if (r && r.pad === this.pad && r.drops) s.restoreDrops(r.drops);
+    // A visit's own arms: none carries a claim over from another visit's drops.
+    this.arms = new BaseArms(p.meta.geology.commodities);
     this.groundItems = new GroundItems(this.solid, typeOf(p).gravity);
     if (r && r.pad === this.pad && r.groundItems) this.groundItems.restore(r.groundItems);
     this.setChest();
@@ -542,6 +551,7 @@ export class GameSession {
     this.build.hide();
     this.showAboard(this.aboard);
     this.drawMule();
+    this.drawArms();
     this.drawBodies();
     this.bindInput(s.canvas()!);
     this.bindPage();
@@ -573,6 +583,7 @@ export class GameSession {
     this.baseView = null;
     this.builderView?.dispose();
     this.builderView = null;
+    this.arms = null;
     this.groundView?.dispose();
     this.groundView = null;
     if (this.builderOpen) {
@@ -884,6 +895,16 @@ export class GameSession {
   debugBuilder(): BuilderScreenState | null {
     const u = this.base.builder;
     return u ? builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun))) : null;
+  }
+
+  /** Browser checks: each machine arm's phase, target and claw, and what the machines hold from their arms. */
+  debugArms(): { arms: { key: number; kind: string; phase: string; target: number | null; claw: Vec3; foot: Vec3 }[]; builderInput: number; iceIn: number } {
+    const list = this.arms?.list ?? [];
+    return {
+      arms: list.map((a) => ({ key: a.key, kind: a.kind, phase: a.phase, target: a.target?.id ?? null, claw: { ...a.claw }, foot: { ...a.site.foot } })),
+      builderInput: this.base.builder?.input.count() ?? 0,
+      iceIn: this.base.iceIn.count(),
+    };
   }
 
   /** Browser checks: sets the base's water and oxygen, kg, held to the stores' sizes. */
@@ -1430,13 +1451,22 @@ export class GameSession {
     return distToRect({ x: u.x, z: u.z, yaw: u.yaw, hx: w / 2, hz: d / 2 }, this.player) <= T.base.builder.reach;
   }
 
-  /** Where the builder takes blocks from, in order (base part 1b, 3): the backpack (you beside it), the mule, the hold. */
+  /**
+   * Where the builder takes blocks from, in order: what its arm brought (machine arms design, 2), then (base part 1b, 3)
+   * the backpack (you beside it), the mule, the hold.
+   */
   private builderSources(u: BuilderUnit): Cargo[] {
-    const out: Cargo[] = [], bag = this.kit.backpack(), m = this.mule, l = this.lander.at;
+    const out: Cargo[] = [u.input.put], bag = this.kit.backpack(), m = this.mule, l = this.lander.at;
     if (bag && !this.aboard && this.nearBuilder(u)) out.push(bag);
     if (Math.hypot(m.x - u.x, m.z - u.z) <= G.muleReach) out.push(m.cargo);
     if (Math.hypot(l.x - u.x, l.z - u.z) <= T.base.builder.landerReach) out.push(this.lander.hold);
     return out;
+  }
+
+  /** The machines' arms (machine arms design, 2): each takes what its machine needs from the drops within its reach. */
+  private stepArms(dt: number): void {
+    const drops = this.scene.dig?.drops;
+    if (drops && this.arms) this.arms.step(dt, this.base, drops);
   }
 
   /** The builder (base part 1b, 3): unloaded the first time you are outside, then it works; its screen closes when you walk off. */
@@ -1924,6 +1954,7 @@ export class GameSession {
         this.stepBase(dt);
         this.stepBuild(dt);
         this.stepBuilder(dt);
+        this.stepArms(dt);
         this.stepPort();
         this.stepCrossing(dt);
         // Aboard, the crew breathes the ship's oxygen; in a full room, the room's (the store pays while it has any, and
@@ -1951,6 +1982,7 @@ export class GameSession {
     }
     this.setFade();
     this.drawMule();
+    this.drawArms();
     this.groundView?.sync(this.groundItems.items);
     // One cue for F: while an item drop wins it, the block drop's outline is not drawn.
     this.scene.setDropOutline(!this.itemWinsF());
@@ -2081,6 +2113,16 @@ export class GameSession {
     if (this.sinceBaseScreens < 1 / C.screenHz) return;
     this.sinceBaseScreens = 0;
     v.drawScreens(baseScreen(this.base.screenState(this.sun)));
+  }
+
+  /** Poses each arm's model where its arm is. Allocates nothing. */
+  private drawArms(): void {
+    const a = this.arms;
+    if (!a) return;
+    for (let i = 0; i < a.list.length; i++) {
+      const arm = a.list[i], m = arm.key === BUILDER_ARM ? this.builderView?.arm : this.baseView?.armOf(arm.key);
+      if (m) poseArm(m, arm, this.armPose);
+    }
   }
 
   /**

@@ -275,6 +275,7 @@ if (import.meta.env.DEV) {
       debugBattery: (charge: number) => session.debugBattery(charge),
       debugBase: () => session.debugBase(),
       debugBuilder: () => session.debugBuilder(),
+      debugArms: () => session.debugArms(),
       debugFillBase: (water: number, oxygen: number) => session.debugFillBase(water, oxygen),
       debugPlacement: () => session.debugPlacement(),
       debugCockpit: () => session.debugCockpit(),

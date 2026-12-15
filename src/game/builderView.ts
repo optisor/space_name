@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
+import { buildArm, type ArmModel } from './armModel';
 import { MODULE_KEY } from './baseView';
 import { disposeGeometry, part, type ModelMaterials } from './itemModels';
 
@@ -32,16 +33,20 @@ export function buildBuilder(mats: ModelMaterials): THREE.Group {
 
 /**
  * The builder unit in the scene. Its model goes in at the start of a visit, shown while the shaders warm so nothing
- * here compiles in play, then shown only once the lander has unloaded it.
+ * here compiles in play, then shown only once the lander has unloaded it; its arm with it (the session poses it).
  */
 export class BuilderView {
   readonly model: THREE.Group;
+  readonly arm: ArmModel;
   private warm = true;
   private placed = false;
 
   constructor(add: Add, private readonly detach: Detach, mats: ModelMaterials) {
     this.model = buildBuilder(mats);
     add(this.model, MODULE_KEY);
+    // Its arm (machine arms design, 2) goes in now too, so its meshes are in the scene when the shaders warm.
+    this.arm = buildArm(mats);
+    add(this.arm.root, MODULE_KEY);
   }
 
   sync(b: { x: number; y: number; z: number; yaw: number } | null): void {
@@ -51,15 +56,19 @@ export class BuilderView {
       this.model.rotation.y = b.yaw;
     }
     this.model.visible = this.warm || this.placed;
+    this.arm.root.visible = this.model.visible;
   }
 
   warmed(): void {
     this.warm = false;
     this.model.visible = this.placed;
+    this.arm.root.visible = this.model.visible;
   }
 
   dispose(): void {
     this.detach(this.model);
     disposeGeometry(this.model);
+    this.detach(this.arm.root);
+    disposeGeometry(this.arm.root);
   }
 }
