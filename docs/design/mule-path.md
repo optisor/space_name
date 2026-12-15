@@ -1,0 +1,88 @@
+# The mule finds its way to you
+
+Status: written 2026-12-15 from the user's request: "now we need to fix the mule, it needs to be able to find the path
+to me, it gets stuck a lot, holes, slopes etc". The user approved two storyboards, `mule-pathfinding-mockup.html` and
+`mule-climb-mockup.html`, and answered their questions:
+
+- With no way at all, the mule **waits at the nearest spot and says so**. It never appears next to you (answer 1A).
+- It **climbs one block (1 m)**, with a mechanism that works for a tracked vehicle, not a jump: **front flipper
+  arms** (option A of the climb storyboard).
+
+Anything the storyboards do not show is a ruling, listed in the hand-over.
+
+It builds on [gear.md](gear.md) section 5, the mule as it is: a 2 m × 1.4 m tracked carrier that follows 4 m behind
+you, climbs 0.5 m and 35°, and steers round what it cannot pass.
+
+## 1. Why it gets stuck today
+
+The mule has no route. Each step it drives straight at you; when that is blocked it tries a fixed set of headings
+(20°, 40°, 60° and 90° either side, then 135° and 180° to back off). It only ever looks one step ahead. So:
+
+- **A hole between you**: it pushes at the rim.
+- **A pocket** (walls on three sides): every heading it tries still meets a wall.
+- **A hill too steep head on**: it stops, though a gentler way is a few metres to the side.
+- **A dug block**: a 1 m edge is a wall to it, since it climbs 0.5 m.
+
+## 2. Decisions
+
+| Topic | Decision |
+|---|---|
+| Route | The mule plans a route to you over the ground around it and drives along it, waypoint by waypoint. The local steering it has stays, for the metre-scale detail between waypoints |
+| The map | A grid of ground cells (0.5 m) out to 40 m around it. A cell's height is the ground's top there; a cell is drivable for the mule's footprint when the ground under the whole footprint is within its slope limit (35°) and the body has room |
+| Moving between cells | A neighbour is reachable when the rise between them is within the slope limit, or within one block (up to 1.05 m) as a **climb** (section 3). A drop of more than one block is never taken. Diagonal moves are allowed where both side cells are drivable |
+| Cost | Distance, with uphill and climbs costing more (a climb counts as 4 m), so it prefers the gentle way when that is not much longer |
+| Goal | Any drivable cell within the follow distance (4 m) of you. You may stand where it cannot; it only needs to come near |
+| Replanning | Again when you have moved 2 m from the goal it planned for, when the ground changed near the route (blocks dug or placed, a machine set down), when it is blocked on the route for 2 s, and at least every 5 s while it follows |
+| No way at all | It plans to the drivable cell nearest you that it can reach, drives there and waits. The HUD's mule line reads "Can't reach you: waiting" and the bearing marker at the top of the screen shows where it is. It plans again as above, so it comes on as soon as you open a way. It never jumps to you |
+| Stuck | "Mule stuck" is only for a mule that cannot follow its own route: no progress along it for 10 s, after replanning |
+| Budget | Planning shares the mule's per-step budget (solidity calls and time). A plan that does not finish in one step carries over; meanwhile the mule keeps driving the old route, or holds still if it has none. A plan of a 40 m route finishes within a second |
+| Staying | Unchanged: G makes it stay, and it plans nothing while staying |
+
+## 3. Climbing one block: front flipper arms
+
+The mule gets two short track arms at the front, one beside each main track, pivoting on the front axle. They are
+0.85 m long and fold forward along the tracks while driving.
+
+**Up a step** (a rise of more than its 0.5 m step and at most 1.05 m, with drivable ground at least a footprint long on
+top and room above for the body as it tips):
+
+1. It lines up square to the edge and drives to it.
+2. The arms swing up and rest on the top of the step.
+3. The arms press down and the nose lifts; the main tracks walk up the edge, the body tipping up to about 30°.
+4. The rear comes over the edge, the body levels, and the arms fold forward again.
+
+**Down a step** is the climb run backward: it drives to the rim, lowers the arms onto the ground below, tips forward
+down onto them and rolls down, the arms taking the nose.
+
+- A climb takes **3 s** up and **2.5 s** down, during which the mule does nothing else and cannot be pushed off course.
+- The load rides with it; blocks and bodies in the bed stay put (they are strapped in), drawn tilting with the bed.
+- The motion is a smooth animation of the drawn mule (arms, pitch and height) along a path fixed when the climb
+  starts. If the ground under the climb changes mid-climb (someone digs the edge), the climb stops where it is and the
+  mule settles onto the ground as it would after any change.
+- It climbs only where a climb is in its route; it never climbs by accident while steering.
+
+## 4. What you see
+
+- The mule drives the route, turning at waypoints. No path is drawn on the ground.
+- A climb shows the arms, the tip and the level-out as in the storyboard.
+- The HUD mule line: "Following · 6 m" as now; "Can't reach you: waiting" (yellow, not red) while it waits at the nearest
+  spot; "Stuck" (red) as now, now rare.
+
+## 5. Out of scope
+
+- Drawing the route.
+- Commanding it to a point ("go there").
+- Climbing more than one block, ramps, legs.
+- Pathing for anything but the mule.
+
+## 6. Tests
+
+- Plans: a straight route on flat ground; round a hole; out of a pocket the way it came; the gentler way up a hill
+  (longer but under 35°) instead of a steeper straight line; across a one-block step as a climb; never down a 2 m drop;
+  to the nearest reachable cell when you stand where it cannot reach, and then waits.
+- A plan larger than one step's budget carries over and gives the same route as one done in a single step.
+- Replanning: after you move 2 m; after the ground changes on the route.
+- Climb: up and down a 1 m step end on top / at the bottom, level, with the cargo kept; refused where there is no room
+  above or no footing on top; stopped by a change of the ground mid-climb.
+- The real-GPU check: on every world, a mule follows across a dug hole, out of a pocket, up a step and down it, and
+  waits with the HUD line when you stand in a deep pit, at 60 fps.
