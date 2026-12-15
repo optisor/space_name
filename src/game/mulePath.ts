@@ -32,6 +32,8 @@ const FRONT = Math.ceil(G.muleLength / 2 / CELL);
 const EDGE_AT = TURN + 1;
 const END_AT = EDGE_AT + FRONT;
 const FOOT_TO = END_AT + FRONT;
+/** A block change this many cells from a refused climb's span brings it back into plans (its footing, and a cell). */
+const PAD = FOOT_TO + 1;
 /** The eight neighbours, the four straight ones first. */
 const DI = [1, -1, 0, 0, 1, 1, -1, -1];
 const DK = [0, 0, 1, -1, 1, -1, 1, -1];
@@ -118,10 +120,12 @@ export class PathPlanner {
   private best = -1;
   private bestD = Infinity;
   private goal = -1;
-  /** Climb legs refused on the spot (start and end cells, four numbers each), left out until the ground changes. */
+  /**
+   * Climb legs refused on the spot (start and end cells, four numbers each, oldest first), left out until the ground
+   * changes near them.
+   */
   private readonly refused = new Int32Array(4 * G.mulePathRefused);
   private refusedN = 0;
-  private refusedNext = 0;
   /** Heights read ahead for the cell being readied. */
   private reads = 0;
 
@@ -210,15 +214,23 @@ export class PathPlanner {
         const s = slot(i, k);
         if (this.hi[s] === i && this.hk[s] === k) this.hg[s] = 0;
       }
-    this.refusedN = 0;
-    this.refusedNext = 0;
+    // A refused climb is planned again only when the change touches it: its span padded by its footing and a cell.
+    let n = 0;
+    for (let j = 0; j < this.refusedN; j++) {
+      const o = 4 * j, ai = this.refused[o], ak = this.refused[o + 1], bi = this.refused[o + 2], bk = this.refused[o + 3];
+      const lx = (Math.min(ai, bi) - PAD) * CELL, hx = (Math.max(ai, bi) + PAD + 1) * CELL;
+      const lz = (Math.min(ak, bk) - PAD) * CELL, hz = (Math.max(ak, bk) + PAD + 1) * CELL;
+      if (x0 <= hx && x1 >= lx && z0 <= hz && z1 >= lz) continue;
+      if (n !== j) this.refused.copyWithin(4 * n, o, o + 4);
+      n++;
+    }
+    this.refusedN = n;
   }
 
   /** Forgets every height: the ground changed everywhere, or it is other ground. */
   forgetAll(): void {
     this.gen++;
     this.refusedN = 0;
-    this.refusedNext = 0;
   }
 
   /**
@@ -356,15 +368,15 @@ export class PathPlanner {
     return this.drivable(i + di * END_AT, k + dk * END_AT) ? (rise > 0 ? UP : DOWN) : WALK;
   }
 
-  /** A climb from (ax, az) to (bx, bz) was refused on the spot: left out of plans until the ground changes. */
+  /** A climb from (ax, az) to (bx, bz) was refused on the spot: left out of plans until the ground changes near it. */
   refuse(ax: number, az: number, bx: number, bz: number): void {
-    const o = 4 * this.refusedNext;
+    // Full: the oldest makes room.
+    if (this.refusedN === G.mulePathRefused) this.refused.copyWithin(0, 4, 4 * this.refusedN--);
+    const o = 4 * this.refusedN++;
     this.refused[o] = Math.floor(ax / CELL);
     this.refused[o + 1] = Math.floor(az / CELL);
     this.refused[o + 2] = Math.floor(bx / CELL);
     this.refused[o + 3] = Math.floor(bz / CELL);
-    this.refusedNext = (this.refusedNext + 1) % G.mulePathRefused;
-    this.refusedN = Math.min(G.mulePathRefused, this.refusedN + 1);
   }
 
   private isRefused(ai: number, ak: number, bi: number, bk: number): boolean {

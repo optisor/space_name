@@ -191,6 +191,7 @@ describe('mule route planner', () => {
     // 2 m up: no climb; it plans to the nearest cell below.
     const two = plan(ground((x) => (x >= 6 ? 2 : 0)), O, O, { x: 14 + O, y: 2, z: O }).r;
     expect(two.reached).toBe(false);
+    expect(two.length).toBeGreaterThan(0);
     expect(legs(two).every((q) => q.kind === WALK)).toBe(true);
     // A row of blocks 1 m high, 1 m deep and 12 m long: not climbed; it plans round its end.
     const row = (x: number, z: number) => x >= 6 && x < 7 && Math.abs(z) < 6;
@@ -200,15 +201,29 @@ describe('mule route planner', () => {
     expect(Math.max(...legs(round).map((q) => Math.abs(q.z)))).toBeGreaterThan(6);
   });
 
-  it('leaves out a climb refused on the spot, until the ground changes', () => {
+  it('leaves out a climb refused on the spot, until the ground changes there', () => {
     // A platform 1 m high and 12 m across, with you on it.
     const g = ground((x, z) => (x >= 6 && x < 18 && Math.abs(z) < 6 ? 1 : 0));
     const to = { x: 12 + O, y: 1, z: O }, p = new PathPlanner();
     const leg = (r: Route) => {
       const i = legs(r).findIndex((q) => q.kind === UP);
+      expect(i).toBeGreaterThanOrEqual(0);
       return { ax: i > 0 ? r.x[i - 1] : r.sx, az: i > 0 ? r.z[i - 1] : r.sz, bx: r.x[i], bz: r.z[i] };
     };
-    const first = leg(plan(g, O, O, to, Infinity, p).r);
+    const firstPlan = plan(g, O, O, to, Infinity, p).r;
+    expect(firstPlan.reached).toBe(true);
+    const first = leg(firstPlan);
+    p.refuse(first.ax, first.az, first.bx, first.bz);
+    const refusedPlan = plan(g, O, O, to, Infinity, p).r;
+    expect(refusedPlan.reached).toBe(true);
+    expect(leg(refusedPlan)).not.toEqual(first);
+    // A change far from the climb keeps it left out (you digging elsewhere does not bring it back).
+    p.forget(30, 30, 31, 31);
+    expect(leg(plan(g, O, O, to, Infinity, p).r)).not.toEqual(first);
+    // A change at the climb's edge brings it back.
+    p.forget(6, Math.floor(first.az), 7, Math.floor(first.az) + 1);
+    expect(leg(plan(g, O, O, to, Infinity, p).r)).toEqual(first);
+    // And so does a change everywhere.
     p.refuse(first.ax, first.az, first.bx, first.bz);
     expect(leg(plan(g, O, O, to, Infinity, p).r)).not.toEqual(first);
     p.forgetAll();
