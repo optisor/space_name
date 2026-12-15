@@ -27,7 +27,7 @@ describe('the arm model', () => {
   });
 
   it('stands on its post, puts its wrist on the claw point with the claw hanging down, and opens and shuts', () => {
-    const site = { foot: { x: 5, y: 1, z: -2 }, into: { x: 3.5, y: 2.8, z: -2 }, restYaw: -Math.PI / 2 };
+    const site = { foot: { x: 5, y: 1, z: -2 }, into: { x: 3.5, y: 2.8, z: -2 }, restYaw: -Math.PI / 2, clear: 2.1 };
     const drops = new Drops((_x, y) => (y < 1 ? 1 : -1), 1.6);
     drops.setLife(Infinity);
     drops.put([{ kind: 'block', material: REGOLITH, slot: 0, tonnes: 0 }], [{ x: 8, y: 1.5, z: 0 }]);

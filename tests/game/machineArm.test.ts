@@ -11,8 +11,8 @@ const CYCLE = A.reachSeconds + A.gripSeconds + A.swingSeconds;
 const far = { x: 500, y: 500, z: 500 };
 type Solidity = (x: number, y: number, z: number) => number;
 const flat: Solidity = (_x, y) => (y < 0 ? 1 : -1);
-/** The post's foot at the origin; the hopper 1.5 m off along −x, 1.8 m up. */
-const SITE: ArmSite = { foot: { x: 0, y: 0, z: 0 }, into: { x: -1.5, y: 1.8, z: 0 }, restYaw: -Math.PI / 2 };
+/** The post's foot at the origin; the hopper 1.5 m off along −x, 1.8 m up; a carried drop clears a 1.5 m machine. */
+const SITE: ArmSite = { foot: { x: 0, y: 0, z: 0 }, into: { x: -1.5, y: 1.8, z: 0 }, restYaw: -Math.PI / 2, clear: 2.1 };
 const block = (material: number): Pickup => ({ kind: 'block', material, slot: 0, tonnes: 0 });
 const regolith: Want = (d) => (d.kind === 'block' && d.material === REGOLITH ? 0 : -1);
 const none: Want = () => -1;
@@ -197,12 +197,16 @@ describe('a machine arm', () => {
     const drops = world(flat, [REGOLITH, 2, 0], [REGOLITH, 3, 1], [REGOLITH, 2.5, -2]);
     const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
     const most = (1.5 * DT) / Math.min(A.gripSeconds, A.reachSeconds, A.foldSeconds) + 1e-9;
-    let g = arm.grip, worst = 0, cut = false;
+    let g = arm.grip, worst = 0, cut = false, jump = 0;
+    const c = { ...arm.claw };
     for (let i = 0; i < 12 / DT; i++) {
       arm.step(DT, drops, regolith, input);
       drops.step(DT, far);
       worst = Math.max(worst, Math.abs(arm.grip - g));
       g = arm.grip;
+      // The claw itself moves on smoothly too, never jumping between frames.
+      jump = Math.max(jump, Math.hypot(arm.claw.x - c.x, arm.claw.y - c.y, arm.claw.z - c.z));
+      Object.assign(c, arm.claw);
       // The third drop taken from it half way through the grip: it folds back from a half-shut claw.
       if (!cut && drops.items.length === 1 && arm.phase === 'grip' && arm.t > A.gripSeconds / 2) {
         cut = true;
@@ -213,6 +217,7 @@ describe('a machine arm', () => {
     expect(input.put.count(REGOLITH)).toBe(2);
     expect(worst).toBeGreaterThan(0);
     expect(worst).toBeLessThanOrEqual(most);
+    expect(jump).toBeLessThan(0.3);
   });
 
   it('works out joints that put the wrist on the claw with the claw hanging down, folded over its post at rest', () => {

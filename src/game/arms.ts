@@ -1,4 +1,4 @@
-import { WATER_ORE, waterShare } from '../data/modules';
+import { MODULES, WATER_ORE, waterShare } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Drop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
@@ -10,19 +10,24 @@ const A = T.base.arm;
 /** The builder unit's arm's key (and claim owner); an extractor's arm is keyed by its machine's id, from 1. */
 export const BUILDER_ARM = 0;
 
-/** An arm's site from its machine's middle and turn, its post's foot (the base's collision post) and its hopper point (frame). */
-function site(x: number, y: number, z: number, yaw: number, foot: Vec3, into: readonly number[]): ArmSite {
+/**
+ * An arm's site from its machine's middle, floor and turn, its post's foot (the base's collision post), its hopper point
+ * (frame) and its machine's top: a drop in the claw (hanging `over` and half a drop under it) passes clearance over it.
+ */
+function site(x: number, y: number, z: number, yaw: number, foot: Vec3, into: readonly number[], top: number): ArmSite {
   const [ix, iz] = turn(into[0], into[2], yaw);
   const at = { x: x + ix, y: y + into[1], z: z + iz };
-  return { foot, into: at, restYaw: Math.atan2(at.x - foot.x, at.z - foot.z) };
+  const clear = top - foot.y + A.over + T.blockDig.dropSize / 2 + A.clearance;
+  return { foot, into: at, restYaw: Math.atan2(at.x - foot.x, at.z - foot.z), clear };
 }
 
 /** The builder's arm: its post off the builder's +x side, behind its front, on the builder's ground. */
 export const builderSite = (u: { x: number; y: number; z: number; yaw: number }): ArmSite =>
-  site(u.x, u.y, u.z, u.yaw, builderPost(u), A.into.builder);
+  site(u.x, u.y, u.z, u.yaw, builderPost(u), A.into.builder, u.y + T.base.builder.size[1]);
 
 /** An extractor's arm: its post off its +x side beside the +x −z leg, standing where that leg's foot does. */
-export const extractorSite = (m: Module): ArmSite => site(m.x, m.y, m.z, m.yaw, extractorPost(m), A.into.extractor);
+export const extractorSite = (m: Module): ArmSite =>
+  site(m.x, m.y, m.z, m.yaw, extractorPost(m), A.into.extractor, m.y + MODULES.extractor.height);
 
 /**
  * The base's arms (machine arms design, 2): one for the builder unit, one for each water extractor, made and dropped

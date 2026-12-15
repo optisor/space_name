@@ -394,7 +394,9 @@ export const TUNING = {
       scanEvery: 0.25,       // s between looks for a drop while it waits
       link: 2.8,             // m, the upper arm and the forearm each: 5.6 m from the shoulder at full stretch
       shoulder: 1.2,         // m from the post's foot up to the shoulder joint
-      lift: 0.8,             // m the claw arcs up over the straight way while it reaches and swings
+      lift: 0.4,             // m the claw lifts over the higher end of a reach or swing before it swings across (at least to clear its machine)
+      rise: 0.2,             // share of a reach, swing or fold spent lifting straight up, and as much lowering straight down at its end; between, it swings across
+      clearance: 0.15,       // m a drop in the claw passes over its machine's top while it swings across
       over: 0.35,            // m over a drop's middle the wrist stops, so the fingers close round it
       rest: [0, 0.6],        // m, the folded wrist: out from the post toward its machine (0: straight over the post, clear of every hull and the builder's panel), and over the shoulder
       below: 1.5,            // m under its post's foot a drop may lie and still be taken: not down a shaft or over a drop

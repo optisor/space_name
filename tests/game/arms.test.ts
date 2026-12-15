@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { BUILDER_ARM, BaseArms, builderSite, extractorSite } from '../../src/game/arms';
-import { Base, builderLooked, builderRect, distToRect, rectOf, toLocal } from '../../src/game/base';
+import { Base, builderLooked, builderRect, distToRect, rectOf, toLocal, turn } from '../../src/game/base';
 import { feedIce } from '../../src/game/baseCost';
 import { BuilderUnit } from '../../src/game/builderUnit';
 import { Cargo } from '../../src/game/cargo';
@@ -90,6 +90,39 @@ describe('the arms at work (machine arms design, 2)', () => {
     expect(arms.list.map((a) => a.key)).toEqual([BUILDER_ARM]);
     expect(base.builder!.input.put.count(REGOLITH)).toBe(2);
     expect(drops.items.map((d) => d.material).sort((a, b) => a - b)).toEqual([ICE, REGOLITH, REGOLITH].sort((a, b) => a - b));
+  });
+
+  it('carries a drop from the far side over its machine, never through it', () => {
+    const half = T.blockDig.dropSize / 2;
+    // Each machine with its footprint, its floor's bottom (legs' feet) and top, and a drop on its far side from the post.
+    const cases = (() => {
+      const eb = new Base(), m = eb.add({ kind: 'extractor', x: 0, y: 0.3, z: 0, yaw: 0.4, legs });
+      const bb = busyBuilder(), u = bb.builder!;
+      const at = (o: { x: number; z: number; yaw: number }, lx: number, lz: number): [number, number] => {
+        const [x, z] = turn(lx, lz, o.yaw);
+        return [o.x + x, o.z + z];
+      };
+      return [
+        { base: eb, rect: rectOf(m), low: 0, top: 0.3 + 2.5, material: ICE, drop: at(m, -1.6, 0.6) },
+        { base: bb, rect: builderRect(u), low: 0, top: T.base.builder.size[1], material: REGOLITH, drop: at(u, -1.4, 0.3) },
+      ];
+    })();
+    for (const c of cases) {
+      const drops = lay([c.material, ...c.drop]), arms = new BaseArms(COMM), d = drops.items[0];
+      let swung = 0, landed = 0;
+      for (let s = 0; s < 4 && !landed; s += DT) {
+        landed += arms.step(DT, c.base, drops);
+        drops.step(DT, far);
+        const a = arms.list[0];
+        if (a.phase !== 'swing') continue;
+        swung++;
+        // Lowered straight down into the hopper at the end: that column is the way in.
+        if (Math.hypot(d.x - a.site.into.x, d.z - a.site.into.z) < 1e-6) continue;
+        const inside = distToRect(c.rect, d) < half && d.y - half < c.top && d.y + half > c.low;
+        expect(inside).toBe(false);
+      }
+      expect([swung > 30, landed]).toEqual([true, 1]);
+    }
   });
 
   it("fills the extractor's hopper with ice from within 5 m up to iceHopper, and takes more as the extractor uses it", () => {

@@ -12,8 +12,11 @@ const SLACK = 0.05;
 export type ArmDrops = Pick<Drops, 'items' | 'claim' | 'owner' | 'release' | 'hold' | 'letGo' | 'take' | 'groundBetween'>;
 export type ArmPhase = 'rest' | 'reach' | 'grip' | 'swing' | 'fold';
 export type ArmKind = 'builder' | 'extractor';
-/** Where an arm works: its post's foot, the point over the hopper where it lets go, and where its folded claw points. */
-export interface ArmSite { foot: Vec3; into: Vec3; restYaw: number }
+/**
+ * Where an arm works: its post's foot, the point over the hopper where it lets go, where its folded claw points, and the
+ * height over the foot the claw swings across at so a drop in it clears its machine's top.
+ */
+export interface ArmSite { foot: Vec3; into: Vec3; restYaw: number; clear: number }
 /** How much the machine wants a drop now: a rank (lower first, e.g. the builder's job index), or below 0 for not at all. */
 export type Want = (d: Drop, arm: MachineArm) => number;
 /** The joints: the turn about the post, the upper arm's lift, the elbow's and the wrist's bends (radians), the claw. */
@@ -84,8 +87,9 @@ export class ArmInput {
  * A machine's arm (machine arms design, 2): on a post beside its machine, it takes drops lying within reach that the
  * machine wants, one at a time: reaching (reachSeconds), gripping (gripSeconds), then lifting, swinging round and
  * lowering it into the hopper (swingSeconds), where it joins the input. With nothing to take it folds over its post.
- * Its claw point moves round the post (a turn, a distance out, a height over the foot), eased, arcing up by `lift`
- * while it reaches and swings.
+ * Its claw point moves round the post (a turn, a distance out, a height over the foot), eased. Reaching, swinging and
+ * folding, it lifts straight up first (`lift` over the higher end, and at least to the site's `clear`), swings across at
+ * that height and lowers straight down at the end, so neither the claw nor a drop in it passes through its machine.
  */
 export class MachineArm {
   phase: ArmPhase = 'rest';
@@ -107,7 +111,8 @@ export class MachineArm {
   private r1 = 0;
   private h1 = 0;
   private dur = 1;
-  private lift = 0;
+  /** The height a reach, swing or fold swings across at. */
+  private top = 0;
   // The claw's opening at the move's start and end.
   private g0 = 0;
   private g1 = 0;
@@ -260,15 +265,29 @@ export class MachineArm {
     this.r1 = r;
     this.h1 = h;
     this.dur = dur;
-    this.lift = lift;
+    this.top = Math.max(Math.max(this.h0, h) + lift, this.site.clear);
   }
 
-  /** The claw where the move has it now: eased, the turn the short way round, arcing up at its middle. */
+  /**
+   * The claw where the move has it now, eased, the turn the short way round: a grip in place; any other move up to its
+   * top, across and down (each part eased, so the claw never jumps).
+   */
   private place(): void {
-    const s = smooth(Math.min(1, Math.max(0, this.t / this.dur)));
-    this.yaw = this.a0 + wrapAngle(this.a1 - this.a0) * s;
-    this.r = this.r0 + (this.r1 - this.r0) * s;
-    this.h = this.h0 + (this.h1 - this.h0) * s + this.lift * Math.sin(Math.PI * s);
+    const u = Math.min(1, Math.max(0, this.t / this.dur)), s = smooth(u), q = A.rise;
+    let across = s;
+    if (this.phase === 'grip') this.h = this.h0 + (this.h1 - this.h0) * s;
+    else if (u < q) {
+      across = 0;
+      this.h = this.h0 + (this.top - this.h0) * smooth(u / q);
+    } else if (u > 1 - q) {
+      across = 1;
+      this.h = this.top + (this.h1 - this.top) * smooth((u - 1 + q) / q);
+    } else {
+      across = smooth((u - q) / (1 - 2 * q));
+      this.h = this.top;
+    }
+    this.yaw = this.a0 + wrapAngle(this.a1 - this.a0) * across;
+    this.r = this.r0 + (this.r1 - this.r0) * across;
     const f = this.site.foot;
     this.claw.x = f.x + Math.sin(this.yaw) * this.r;
     this.claw.y = f.y + this.h;
