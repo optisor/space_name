@@ -234,6 +234,32 @@ export const TUNING = {
     muleUnload: 10,          // m from the lander for boarding to unload it
     muleStart: 3,            // m along x from the lander's spawn point where a new mule starts
     muleBoxes: 12,           // block shapes in the drawn mule's bed at a full load
+    mulePathCell: 0.5,       // m, the route planner's ground cells (mule path design, 2), centred between whole metres so a block's face never lies under one
+    mulePathRange: 40,       // m round the mule the planner looks
+    mulePathUphill: 2,       // m a route's cost grows per metre it climbs, so it takes the gentler way when that is not much longer
+    mulePathClimbCost: 4,    // m a one-block climb up or down counts as in a route's cost
+    mulePathMoved: 2,        // m you move from the goal it planned for before it plans again
+    mulePathBlocked: 2,      // s blocked on its route before it plans again
+    mulePathEvery: 5,        // s between plans at most while it follows
+    mulePathNear: 3,         // m from it or its route within which a dug or placed block has it plan again (and stops a climb)
+    mulePathReach: 0.5,      // m from a waypoint that counts as there
+    mulePathAlign: 0.1,      // m from a climb's start it drives to before it lines up
+    mulePathExpand: 500,     // cells a plan looks at a step at most: the whole 40 m (about 20 000 cells) in 41 steps, under a second at 60 fps
+    mulePathMs: 0.5,         // ms of a step's clock the plan may use, before the driving (which has the rest of muleMsBudget)
+    mulePathRefused: 8,      // climbs refused on the spot that the planner leaves out until the ground changes
+    mulePathAbove: 4,        // blocks over the natural ground the planner looks at in a dug or built column: higher is a wall
+    mulePathBelow: 12,       // blocks under it: a deeper pit is a hole it never drives into
+    muleClimbMax: 1.05,      // m it climbs or descends as a climb on its front arms (one block)
+    muleClimbUp: 3, muleClimbDown: 2.5, // s a climb takes, up and down
+    muleClimbPitch: 30,      // degrees the body tips at most on a climb
+    muleClimbArms: 0.25,     // share of a climb by which the arms rest on the step (it drives to the edge meanwhile)
+    muleClimbTip: 0.7,       // share by which the nose is fully up (or down)
+    muleClimbAlongArms: 0.25, muleClimbAlongTip: 0.5, // share of the climb's way covered by those two points
+    muleTurnRate: 90,        // degrees a second it turns on the spot to line up square to an edge
+    muleArmLength: 0.85,     // m, each front flipper arm
+    muleArmPivot: 0.19,      // m, the arms' pivot (the front road wheel's axle) over the ground
+    muleArmFold: 14,         // degrees up from forward the folded arms point while driving
+    muleArmPress: -15,       // degrees from the body the arms press to as the nose comes up (mirrored going down)
     packLines: 6,            // backpack stacks listed on the HUD before "and n more"
     holdKg: 40000,
     // Setting things down (hold design, 2): m between the things of a pile; m ahead of you the pile is centred; m a

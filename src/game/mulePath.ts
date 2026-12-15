@@ -1,0 +1,372 @@
+import { TUNING as T } from '../data/tuning';
+
+const G = T.gear;
+
+/**
+ * The ground as the mule's route planner sees it (mule path design, 2): the top of the ground in the column at (x, z),
+ * m; +∞ for a wall (a machine, or a column built higher than the planner looks), −∞ for a pit deeper than it looks.
+ * Asked once per cell until the ground there changes, so it must be cheap: no solidity scans.
+ */
+export interface PathGround {
+  height(x: number, z: number): number;
+}
+
+/** How the mule comes to a waypoint: driving, or a climb up or down one block on its front arms. */
+export const WALK = 0;
+export const UP = 1;
+export const DOWN = 2;
+
+const CELL = G.mulePathCell;
+/** Cells from the window's centre to its edge, its side, and all its cells. */
+const R = Math.ceil(G.mulePathRange / CELL);
+const N = 2 * R + 1;
+const CELLS = N * N;
+const MAX_SLOPE = Math.tan((G.muleSlope * Math.PI) / 180);
+/**
+ * A climb, in cells along its axis: from its start, TURN cells are level with it (the footprint turns on the spot
+ * there), the edge is between TURN and EDGE_AT, the climb ends at END_AT (its rear just past the edge), and the
+ * ground is level on through FOOT_TO (a footprint's length past the edge).
+ */
+const TURN = Math.ceil(Math.hypot(G.muleLength / 2, G.muleWidth / 2) / CELL);
+const FRONT = Math.ceil(G.muleLength / 2 / CELL);
+const EDGE_AT = TURN + 1;
+const END_AT = EDGE_AT + FRONT;
+const FOOT_TO = END_AT + FRONT;
+/** The eight neighbours, the four straight ones first. */
+const DI = [1, -1, 0, 0, 1, 1, -1, -1];
+const DK = [0, 0, 1, -1, 1, -1, 1, -1];
+const OPEN = 1;
+const CLOSED = 2;
+// Numeric method, not behaviour: slack on heights (m); the remembered heights are a SIDE × SIDE grid of slots wide
+// enough for the window and every cell a plan reads past it (a neighbour, a climb's footing), so no two of them share
+// a slot.
+const EPS = 0.01;
+const SIDE = 1 << Math.ceil(Math.log2(N + 2 * (FOOT_TO + 1)));
+const slot = (i: number, k: number): number => (i & (SIDE - 1)) + (k & (SIDE - 1)) * SIDE;
+
+/** The centre of cell i along an axis, m. */
+const centre = (i: number): number => (i + 0.5) * CELL;
+
+/** A planned route: waypoints (cell centres on the ground) and how each is reached. Its buffers are reused. */
+export class Route {
+  readonly x = new Float64Array(CELLS);
+  readonly y = new Float64Array(CELLS);
+  readonly z = new Float64Array(CELLS);
+  readonly kind = new Uint8Array(CELLS);
+  length = 0;
+  /** The start cell's centre: where the first leg begins. */
+  sx = NaN;
+  sz = NaN;
+  /** The target it was planned for. */
+  tx = NaN;
+  tz = NaN;
+  /** It ends within muleFollow of the target. */
+  reached = false;
+  /** The target's follow distance lay inside the window, so a route that does not reach it means there is no way. */
+  whole = false;
+}
+
+/**
+ * The mule's route planner (mule path design, 2): A* over a grid of ground cells (mulePathCell) out to mulePathRange
+ * round where the plan starts. A cell is drivable when its 8 neighbours are within muleStep of it and the slope across
+ * it is within muleSlope; moves go to drivable neighbours (diagonally only past two drivable sides) and cost their
+ * length plus mulePathUphill per metre climbed. The goal is any drivable cell within muleFollow of the target; with
+ * none reachable the route goes to the reachable cell nearest it. The work is spread over calls (work), each doing as
+ * many cells as it is allowed, and gives the same route however it is split. Heights are remembered per cell until
+ * forgotten. Every buffer is made here, once.
+ */
+export class PathPlanner {
+  /** A plan is under way. */
+  busy = false;
+  /** Cells looked at by the plan under way (or the last one). */
+  expanded = 0;
+  private out = new Route();
+  private ground: PathGround | null = null;
+  // Remembered heights by cell, valid while their generation is the current one.
+  private readonly hi = new Int32Array(SIDE * SIDE);
+  private readonly hk = new Int32Array(SIDE * SIDE);
+  private readonly hg = new Uint32Array(SIDE * SIDE);
+  private readonly hv = new Float64Array(SIDE * SIDE);
+  private gen = 1;
+  // The plan under way: its start cell, the window's low corner, the target, and its stamp (what is valid this plan).
+  private si = 0;
+  private sk = 0;
+  private i0 = 0;
+  private k0 = 0;
+  private tx = 0;
+  private ty = 0;
+  private tz = 0;
+  private stamp = 0;
+  private readonly seen = new Uint32Array(CELLS);
+  private readonly state = new Uint8Array(CELLS);
+  private readonly g = new Float64Array(CELLS);
+  private readonly f = new Float64Array(CELLS);
+  private readonly parent = new Int32Array(CELLS);
+  private readonly via = new Uint8Array(CELLS);
+  /** The open set: a binary heap of cells, and each cell's place in it. */
+  private readonly heap = new Int32Array(CELLS);
+  private readonly at = new Int32Array(CELLS);
+  private size = 0;
+  /** Whether a cell is drivable (1 yes, 2 no), found once a plan. */
+  private readonly dseen = new Uint32Array(CELLS);
+  private readonly drive = new Uint8Array(CELLS);
+  private readonly trail = new Int32Array(CELLS);
+  private best = -1;
+  private bestD = Infinity;
+  private goal = -1;
+
+  /** Begins a plan from (x, z) to the target (its feet), dropping any under way. The window is centred on the start. */
+  start(x: number, z: number, tx: number, ty: number, tz: number): void {
+    this.stamp++;
+    this.si = Math.floor(x / CELL);
+    this.sk = Math.floor(z / CELL);
+    this.i0 = this.si - R;
+    this.k0 = this.sk - R;
+    this.tx = tx;
+    this.ty = ty;
+    this.tz = tz;
+    this.size = 0;
+    this.best = -1;
+    this.bestD = Infinity;
+    this.goal = -1;
+    this.expanded = 0;
+    this.busy = true;
+    const s = this.local(this.si, this.sk);
+    this.seen[s] = this.stamp;
+    this.g[s] = 0;
+    this.parent[s] = -1;
+    this.via[s] = WALK;
+    this.state[s] = OPEN;
+    this.f[s] = this.toGo(this.si, this.sk);
+    this.push(s);
+  }
+
+  /**
+   * Goes on with the plan: at most `max` cells, while `more()` allows (asked before each). True when it finished in
+   * this call (swap() hands over the route); false while it goes on, or with no plan under way.
+   */
+  work(ground: PathGround, max: number, more: () => boolean): boolean {
+    if (!this.busy) return false;
+    if (ground !== this.ground) {
+      this.ground = ground;
+      this.forgetAll();
+    }
+    for (let n = 0; n < max && this.size > 0; n++) {
+      if (!more()) return false;
+      const c = this.pop();
+      this.state[c] = CLOSED;
+      this.expanded++;
+      const i = this.i0 + (c % N), k = this.k0 + ((c / N) | 0);
+      // Only the start may be undrivable (it stands where it stands): it is left, never reached.
+      if (this.drivable(i, k)) {
+        const d = Math.hypot(centre(i) - this.tx, this.height(i, k) - this.ty, centre(k) - this.tz);
+        if (d <= G.muleFollow) {
+          this.goal = c;
+          break;
+        }
+        if (d < this.bestD - 1e-9) {
+          this.bestD = d;
+          this.best = c;
+        }
+      }
+      this.expand(c, i, k);
+    }
+    if (this.goal < 0 && this.size > 0) return false;
+    this.finish();
+    return true;
+  }
+
+  /** Hands over the finished route and takes `old` as the buffer for the next. */
+  swap(old: Route): Route {
+    const r = this.out;
+    this.out = old;
+    return r;
+  }
+
+  /** Drops the plan under way. */
+  cancel(): void {
+    this.busy = false;
+  }
+
+  /** Forgets the heights of the cells whose centres lie in x0..x1, z0..z1 (a changed block's column). */
+  forget(x0: number, z0: number, x1: number, z1: number): void {
+    for (let i = Math.ceil(x0 / CELL - 0.5); centre(i) <= x1; i++)
+      for (let k = Math.ceil(z0 / CELL - 0.5); centre(k) <= z1; k++) {
+        const s = slot(i, k);
+        if (this.hi[s] === i && this.hk[s] === k) this.hg[s] = 0;
+      }
+  }
+
+  /** Forgets every height: the ground changed everywhere, or it is other ground. */
+  forgetAll(): void {
+    this.gen++;
+  }
+
+  /** The ground's height at a cell, remembered. */
+  private height(i: number, k: number): number {
+    const s = slot(i, k);
+    if (this.hg[s] === this.gen && this.hi[s] === i && this.hk[s] === k) return this.hv[s];
+    const v = this.ground!.height(centre(i), centre(k));
+    this.hi[s] = i;
+    this.hk[s] = k;
+    this.hg[s] = this.gen;
+    this.hv[s] = Number.isNaN(v) ? Infinity : v;
+    return this.hv[s];
+  }
+
+  /** A cell's index in the plan's window, or −1 outside it. */
+  private local(i: number, k: number): number {
+    const a = i - this.i0, b = k - this.k0;
+    return a < 0 || b < 0 || a >= N || b >= N ? -1 : a + b * N;
+  }
+
+  /** Within mulePathRange of the start cell. */
+  private inDisc(i: number, k: number): boolean {
+    const a = i - this.si, b = k - this.sk;
+    return a * a + b * b <= R * R;
+  }
+
+  /** A lower bound on the cost from a cell to a goal: its distance from the target on the ground, less muleFollow. */
+  private toGo(i: number, k: number): number {
+    return Math.max(0, Math.hypot(centre(i) - this.tx, centre(k) - this.tz) - G.muleFollow);
+  }
+
+  /** Whether the footprint can stand on a cell, found once a plan. */
+  private drivable(i: number, k: number): boolean {
+    const c = this.local(i, k);
+    if (c >= 0 && this.dseen[c] === this.stamp) return this.drive[c] === 1;
+    const ok = this.level(i, k);
+    if (c >= 0) {
+      this.dseen[c] = this.stamp;
+      this.drive[c] = ok ? 1 : 2;
+    }
+    return ok;
+  }
+
+  /**
+   * Each neighbour within muleStep of the cell (a step the tracks take) and the slope across it within muleSlope.
+   * A wall (+∞) or hole (−∞) here or beside it is neither.
+   */
+  private level(i: number, k: number): boolean {
+    const h = this.height(i, k);
+    if (!Number.isFinite(h)) return false;
+    for (let d = 0; d < 8; d++) if (!(Math.abs(this.height(i + DI[d], k + DK[d]) - h) <= G.muleStep + EPS)) return false;
+    const gx = (this.height(i + 1, k) - this.height(i - 1, k)) / (2 * CELL);
+    const gz = (this.height(i, k + 1) - this.height(i, k - 1)) / (2 * CELL);
+    return Math.hypot(gx, gz) <= MAX_SLOPE + EPS;
+  }
+
+  /** Relaxes every move out of cell c at (i, k). */
+  private expand(c: number, i: number, k: number): void {
+    const h = this.height(i, k), gc = this.g[c];
+    for (let d = 0; d < 8; d++) {
+      const ni = i + DI[d], nk = k + DK[d];
+      if (!this.inDisc(ni, nk) || !this.drivable(ni, nk)) continue;
+      // Diagonally only past two drivable sides, so no corner is cut.
+      if (d >= 4 && !(this.drivable(ni, k) && this.drivable(i, nk))) continue;
+      const len = d >= 4 ? Math.SQRT2 * CELL : CELL;
+      this.relax(c, ni, nk, gc + len + G.mulePathUphill * Math.max(0, this.height(ni, nk) - h), WALK);
+    }
+  }
+
+  /** A move from cell `from` to (i, k) at total cost g, reached by `kind`: kept when cheaper than what it had. */
+  private relax(from: number, i: number, k: number, g: number, kind: number): void {
+    const n = this.local(i, k);
+    if (this.seen[n] !== this.stamp) {
+      this.seen[n] = this.stamp;
+      this.state[n] = 0;
+      this.g[n] = Infinity;
+    }
+    if (this.state[n] === CLOSED || g >= this.g[n]) return;
+    this.g[n] = g;
+    this.parent[n] = from;
+    this.via[n] = kind;
+    this.f[n] = g + this.toGo(i, k);
+    if (this.state[n] === OPEN) this.up(this.at[n]);
+    else {
+      this.state[n] = OPEN;
+      this.push(n);
+    }
+  }
+
+  /** Whether cell a leaves the open set before b: lower f, then farther along (higher g), then the lower index. */
+  private before(a: number, b: number): boolean {
+    if (this.f[a] !== this.f[b]) return this.f[a] < this.f[b];
+    if (this.g[a] !== this.g[b]) return this.g[a] > this.g[b];
+    return a < b;
+  }
+
+  private push(c: number): void {
+    this.heap[this.size] = c;
+    this.at[c] = this.size;
+    this.up(this.size++);
+  }
+
+  private pop(): number {
+    const top = this.heap[0], last = this.heap[--this.size];
+    if (this.size > 0) {
+      this.heap[0] = last;
+      this.at[last] = 0;
+      this.down(0);
+    }
+    return top;
+  }
+
+  private up(j: number): void {
+    const h = this.heap, c = h[j];
+    while (j > 0) {
+      const p = (j - 1) >> 1;
+      if (!this.before(c, h[p])) break;
+      h[j] = h[p];
+      this.at[h[j]] = j;
+      j = p;
+    }
+    h[j] = c;
+    this.at[c] = j;
+  }
+
+  private down(j: number): void {
+    const h = this.heap, c = h[j];
+    for (;;) {
+      let m = 2 * j + 1;
+      if (m >= this.size) break;
+      if (m + 1 < this.size && this.before(h[m + 1], h[m])) m++;
+      if (!this.before(h[m], c)) break;
+      h[j] = h[m];
+      this.at[h[j]] = j;
+      j = m;
+    }
+    h[j] = c;
+    this.at[c] = j;
+  }
+
+  /**
+   * Writes the route to the goal, else to the reachable cell nearest the target, else none, into `out`: a waypoint
+   * between two straight legs running the same way is left out.
+   */
+  private finish(): void {
+    const start = this.local(this.si, this.sk);
+    const end = this.goal >= 0 ? this.goal : this.best >= 0 ? this.best : start;
+    let n = 0;
+    for (let c = end; c >= 0; c = this.parent[c]) this.trail[n++] = c;
+    const r = this.out;
+    r.length = 0;
+    // trail[n − 1] is the start.
+    for (let j = n - 2; j >= 0; j--) {
+      const c = this.trail[j], prev = this.trail[j + 1], next = j > 0 ? this.trail[j - 1] : -1;
+      if (this.via[c] === WALK && next >= 0 && this.via[next] === WALK && c - prev === next - c) continue;
+      const i = this.i0 + (c % N), k = this.k0 + ((c / N) | 0);
+      r.x[r.length] = centre(i);
+      r.y[r.length] = this.height(i, k);
+      r.z[r.length] = centre(k);
+      r.kind[r.length++] = this.via[c];
+    }
+    r.sx = centre(this.si);
+    r.sz = centre(this.sk);
+    r.tx = this.tx;
+    r.tz = this.tz;
+    r.reached = this.goal >= 0;
+    r.whole = Math.hypot(this.tx - r.sx, this.tz - r.sz) <= G.mulePathRange - G.muleFollow;
+    this.busy = false;
+  }
+}
