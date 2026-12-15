@@ -444,7 +444,7 @@ export class GameSession {
     }
     // Loaded or new, the mule settles onto the ground once it is loaded under it (it moves up out of rock or falls).
     this.mule.cargo.extraKg = this.crew.muleKg();
-    this.mule.groundChanged();
+    this.mule.lookAgain();
     this.muleDrawn.x = NaN;
     this.muleDrawn.kg = -1;
     this.tierOverride = null;
@@ -1690,7 +1690,7 @@ export class GameSession {
       const u = this.lander.unload(m.cargo);
       fromMule = u.moved;
       r.left += u.left;
-      m.groundChanged();
+      m.lookAgain();
       this.muleDrawn.kg = -1;
       const home = this.crew.bringAboard(this.lander.locker, this.lander.hold);
       if (home.brought) {
@@ -1786,7 +1786,7 @@ export class GameSession {
     this.oxygen.refill();
     this.stepLag = 0;
     this.waiting = true;
-    this.mule.groundChanged();
+    this.mule.lookAgain();
     this.saveNow();
   }
 
@@ -1966,7 +1966,7 @@ export class GameSession {
     }
     if (!this.muleReady) {
       this.muleReady = true;
-      m.groundChanged();
+      m.lookAgain();
       // Drawn level while its ground was unknown: tilt it to the ground now.
       this.muleDrawn.x = NaN;
     }

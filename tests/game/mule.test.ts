@@ -293,6 +293,27 @@ describe('mule', () => {
     expect(m.y).toBeCloseTo(0, 3);
   });
 
+  it('looks again without stopping a climb or forgetting the ground when nothing changed (unloading, crew lost)', () => {
+    let reads = 0;
+    const step = ledge(1), counted: PathGround = { height: (x, z) => (reads++, groundOf(step).height(x, z)) };
+    const m = new Mule(0, 0, 0);
+    for (let t = 0; !m.climbing && t < 10; t += DT) m.step(DT, far, step, counted);
+    expect(m.climbing).toBe(true);
+    m.lookAgain();
+    expect(m.climbing).toBe(true);
+    run(m, step, 6, far, undefined, counted);
+    expect(m.y).toBeCloseTo(1, 3);
+    // Its planner kept every height: a plan from here on reads only cells it never read.
+    const before = reads;
+    m.lookAgain();
+    run(m, step, 0.5, { x: 0, y: 0, z: 0 }, undefined, counted);
+    const after = reads - before;
+    m.groundChanged();
+    reads = 0;
+    run(m, step, 0.5, { x: 0, y: 0, z: 0 }, undefined, counted);
+    expect(after).toBeLessThan(reads);
+  });
+
   it('drops a climb it was lining up when a plan under way gives it another route, and plans on after', () => {
     const g = G as { mulePathExpand: number };
     const was = g.mulePathExpand;
@@ -824,6 +845,7 @@ describe('mule', () => {
     const m = r as unknown as Mule;
     m.groundChanged();
     m.groundChanged([{ x: 1, z: 3 }]);
+    m.lookAgain();
     m.toggle();
     m.toggle();
     expect(r.planner).toBeNull();

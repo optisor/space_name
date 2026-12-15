@@ -390,7 +390,8 @@ export class Mule {
   }
 
   /**
-   * The session calls this when blocks change (with their low corners) or the base's shapes do (with none: anywhere).
+   * The session calls this when blocks change (with their low corners) or the base's shapes do (with none: anywhere);
+   * for anything else, lookAgain().
    * An idle mule looks at the ground again; the planner forgets those columns' heights, and a change near the mule or
    * its route (or anywhere, or during a plan) has it plan again.
    */
@@ -411,6 +412,17 @@ export class Mule {
       this.planner?.forget(b.x, b.z, b.x + BLOCK, b.z + BLOCK);
       if (this.planner?.busy || this.nearRoute(b.x + BLOCK / 2, b.z + BLOCK / 2)) this.replan = true;
     }
+  }
+
+  /**
+   * The session calls this when the ground did not change but the mule should look at it again: its cargo was unloaded,
+   * the crew was lost, its ground was loaded again, a visit began. It settles again (and a search or escape looks at the
+   * centre again); a climb goes on and the planner keeps every height it read.
+   */
+  lookAgain(): void {
+    this.dirty = true;
+    this.gen++;
+    if (this.searching || this.escaping) this.rethink = true;
   }
 
   /** Whether (x, z) is within mulePathNear of the mule or of what is left of its route. */
@@ -653,7 +665,7 @@ export class Mule {
     const following = this.mode === 'follow';
     // Progress is measured toward what it drives at: the next waypoint, or the target.
     const route = this.route, wp = this.wp, before = this.aim(target);
-    if (this.rethink) this.lookAgain(s);
+    if (this.rethink) this.recheck(s);
     if (!this.out && (this.dirty || !this.onGround)) this.settle(s, t, gravity);
     let moved = false;
     if (this.searching && !this.out) {
@@ -881,7 +893,7 @@ export class Mule {
   }
 
   /** The ground changed while searching or escaping: firm under the centre again, it stops; else a search starts over. */
-  private lookAgain(s: Solidity): void {
+  private recheck(s: Solidity): void {
     const firm = this.firm(s, this.x, this.z);
     if (this.out) return;
     this.rethink = false;
