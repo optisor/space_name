@@ -53,3 +53,30 @@ moving stacks) and [mule-path.md](mule-path.md).
 - Hold ↔ backpack and hold ↔ mule moves outside work and refuse as aboard; the Locker isn't shown.
 - Walking away closes it.
 - Real-GPU check on every world: the port beside the lander, E opens the Hold, a stack moved into the mule and back; 60 fps.
+
+## 2. Stage 2: machine arms
+
+The user asked to carry on through implementation without stopping for questions; the storyboard
+`docs/storyboards/machine-arms-mockup.html` records these decisions, each a ruling on the user's behalf.
+
+### Decisions
+
+| Topic | Decision |
+|---|---|
+| Which machines | The builder unit and the water extractor get an arm (the solar array and the oxygen generator take nothing in). The loading port's arm waits for stage 4, so things set down by the port are not loaded straight back |
+| The arm | A jointed arm on a short post beside the machine: base, upper arm, forearm and a claw, built with the machine at load from its existing materials (nothing new compiles in play) |
+| Reach | 5 m from the arm's post, along the ground |
+| What it takes | Block and ore drops lying on the ground within reach that the machine needs now: the builder, materials its queued jobs need (next job first) and no more than they need; the extractor, ice-bearing blocks and ore (what the hold feed already accepts) while its hopper has room. Item drops (tools, packs, charges) are never taken |
+| Order | The arm's drops come first; the machine's present supplies (the builder: your backpack beside it, the mule within its reach, the hold within 30 m; the extractor: the hold) stay as they are until belts replace them in stage 4 |
+| Motion | One drop at a time, the nearest needed one: it reaches out, grips, lifts, swings round and lowers it into the hopper, about 2.5 s a drop (1 s reach, 0.3 s grip, 1.2 s swing and lower). The drop rides in the claw and joins the machine's input when released |
+| Claims | A drop being reached for is claimed: no other arm reaches for it. If you pick it up first (F), or the ground under it changes, the arm goes back empty |
+| Idle | With nothing to take it rests folded over its post |
+| Saving | A drop in the claw when the game saves is saved as the machine's input (the move finishes on load); the arm's pose isn't saved |
+
+### Tests
+
+- The builder's arm takes a needed drop within 5 m into the builder's input and ignores unneeded or out-of-reach drops; it takes no more than the queue needs; the cycle takes about 2.5 s.
+- The extractor's arm takes ice-bearing drops within 5 m while its hopper has room.
+- Two arms never take the same drop; picking up a claimed drop sends the arm back empty.
+- Present supplies still work as before.
+- Real-GPU check on every world: the arm's cycle on the builder and the extractor; 60 fps.
