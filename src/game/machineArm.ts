@@ -9,9 +9,9 @@ const A = T.base.arm;
 const SLACK = 0.05;
 
 /** What an arm uses of the drops. */
-export type ArmDrops = Pick<Drops, 'items' | 'claim' | 'owner' | 'release' | 'hold' | 'letGo' | 'take' | 'groundBetween'>;
+export type ArmDrops = Pick<Drops, 'items' | 'claim' | 'owner' | 'release' | 'hold' | 'letGo' | 'take' | 'groundBetween' | 'putHeld'>;
 export type ArmPhase = 'rest' | 'reach' | 'grip' | 'swing' | 'fold';
-export type ArmKind = 'builder' | 'extractor';
+export type ArmKind = 'builder' | 'extractor' | 'storage';
 /**
  * Where an arm works: its post's foot, the point over the hopper where it lets go, where its folded claw points, and the
  * height over the foot the claw swings across at so a drop in it clears its machine's top.
@@ -139,6 +139,18 @@ export class MachineArm {
   yaw = 0;
   /** The claw: 0 open, 1 shut. */
   grip = 0;
+  /**
+   * The hand-out under way (a storage unit's arm, logistics design 3): a block out of its store into another machine's
+   * tray, or onto a ground spot; null while it gathers or rests.
+   */
+  handing: 'tray' | 'spot' | null = null;
+  // The hand-out's store, its material, where the claw takes the block, and the input it goes into (null: a spot).
+  private store: ArmInput | null = null;
+  private material = 0;
+  private readonly dest = { x: 0, y: 0, z: 0 };
+  /** Where a handed-out block is made. */
+  private readonly at = { x: 0, y: 0, z: 0 };
+  private destInput: ArmInput | null = null;
   private sinceScan = Infinity;
   // The move under way, round the post: where it began (0) and where it ends (1), its time and arc.
   private a0 = 0;
@@ -169,13 +181,15 @@ export class MachineArm {
    * Runs dt seconds. Resting or folding, it looks for a drop every scanEvery. A drop taken from it (F) or moved by
    * its ground while it reaches or grips sends it back empty, as does one its machine no longer wants when it would
    * grip. A drop gripped or carried turns with the claw, and a carried one moves with it. True when a drop landed in the input. Allocates nothing but the item
-   * a gripped drop becomes.
+   * a gripped drop becomes. A hand-out under way (`handOut`) runs instead of all this, and its landing in another machine's
+   * tray does not count as landed here.
    */
   step(dt: number, drops: ArmDrops, want: Want, input: ArmInput): boolean {
     let landed = false;
     this.t += dt;
     const d = this.target;
-    if (this.phase === 'reach' || this.phase === 'grip') {
+    if (this.handing !== null) this.stepHandOut(drops, want);
+    else if (this.phase === 'reach' || this.phase === 'grip') {
       if (!d || drops.owner(d.id) !== this.key) this.fold(null);
       else if (this.t >= this.dur && this.phase === 'reach') {
         this.t -= this.dur;
@@ -228,10 +242,91 @@ export class MachineArm {
     return landed;
   }
 
+  /**
+   * Starts a hand-out from rest or a fold: it reaches to its own `into` point, grips one block of `material` out of
+   * `store` and swings it to `dest` (the claw point), landing it on `destInput` there, or (null) letting it go onto the
+   * ground under it. False when it is busy or the store holds no block of `material`.
+   */
+  handOut(drops: ArmDrops, store: ArmInput, material: number, dest: Vec3, destInput: ArmInput | null): boolean {
+    if ((this.phase !== 'rest' && this.phase !== 'fold') || this.handing !== null || store.put.count(material) <= 0) return false;
+    this.handing = destInput ? 'tray' : 'spot';
+    this.store = store;
+    this.material = material;
+    this.dest.x = dest.x;
+    this.dest.y = dest.y;
+    this.dest.z = dest.z;
+    this.destInput = destInput;
+    this.target = null;
+    this.phase = 'reach';
+    this.t = 0;
+    const i = this.site.into;
+    this.moveTo(i.x, i.y, i.z, A.reachSeconds, A.lift);
+    return true;
+  }
+
+  /**
+   * A hand-out's step: at the end of the reach the block comes out of the store (lent) as a drop held in the claw (and
+   * rides on the tray's input); after the grip it swings to `dest`; there it lands on the tray's input or is let go.
+   * Then the next gathered drop straight away, else fold. A store with no block left at the grip sends it back empty.
+   * It never scans while it hands out. Allocates nothing but the block's item and its drop.
+   */
+  private stepHandOut(drops: ArmDrops, want: Want): void {
+    const store = this.store!, key = this.key;
+    if (this.t < this.dur) return;
+    this.t -= this.dur;
+    if (this.phase === 'reach') {
+      if (!store.put.take(this.material)) {
+        this.endHandOut();
+        this.fold(this.t);
+        return;
+      }
+      const item: ItemKind = { kind: 'block', material: this.material }, kg = itemKg(item), i = this.site.into;
+      store.lend(key, item, kg);
+      // Under the claw at the end of its reach, where step keeps it from now on.
+      this.at.x = i.x;
+      this.at.y = i.y - A.over;
+      this.at.z = i.z;
+      const d = drops.putHeld('block', this.material, 0, 0, this.at, key);
+      this.destInput?.ride(key, item, kg);
+      this.target = d;
+      this.phase = 'grip';
+      this.spinOff = d.spin - this.a1;
+      this.moveRound(this.a1, this.r1, this.h1, A.gripSeconds, 0, true);
+    } else if (this.phase === 'grip') {
+      this.phase = 'swing';
+      this.moveTo(this.dest.x, this.dest.y, this.dest.z, A.swingSeconds, A.lift, true);
+    } else if (this.phase === 'swing') {
+      const d = this.target!, inp = this.destInput;
+      if (inp) {
+        if (drops.take(d.id)) inp.land(key);
+        else inp.unride(key);
+      } else drops.letGo(d, key);
+      store.unlend(key);
+      this.endHandOut();
+      this.target = null;
+      this.phase = 'rest';
+      this.sinceScan = 0;
+      const left = this.t;
+      if (!this.choose(drops, want, left)) this.fold(left);
+    }
+  }
+
+  private endHandOut(): void {
+    this.handing = null;
+    this.store = null;
+    this.destInput = null;
+  }
+
   /** Its machine is gone: a carried drop falls from the claw (and leaves the input), one reached for is let go. */
   release(drops: ArmDrops, input: ArmInput | null): void {
     const d = this.target;
-    if (d && d.held) {
+    if (this.handing !== null) {
+      // A hand-out: the block falls where it is and is the store's no more (the unit is gone); the tray expects nothing.
+      if (d && d.held) drops.letGo(d, this.key);
+      this.destInput?.unride(this.key);
+      this.store?.unlend(this.key);
+      this.endHandOut();
+    } else if (d && d.held) {
       drops.letGo(d, this.key);
       input?.unride(this.key);
     } else if (d) drops.release(d.id, this.key);

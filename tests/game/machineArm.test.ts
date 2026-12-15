@@ -330,6 +330,137 @@ describe('a machine arm', () => {
   });
 });
 
+describe('a storage arm handing a block out (storage units, ruling 7)', () => {
+  const rego = { kind: 'block' as const, material: REGOLITH }, kg = itemKg(rego);
+  /** A store holding `n` regolith. */
+  const stocked = (n: number): ArmInput => {
+    const s = new ArmInput(new BlockCargo(T.base.storage.kg));
+    for (let i = 0; i < n; i++) s.put.add(rego, kg);
+    return s;
+  };
+  /** A tray (another machine's hopper point) within reach of the post. */
+  const TRAY = { x: 2, y: 1.8, z: 1.5 };
+  /** A spot on the flat ground within reach: the claw stops `over` and half a drop above it. */
+  const SPOT = { x: 2.5, y: A.over + T.blockDig.dropSize / 2, z: -1 };
+
+  it('takes a block out of its store and lands it in the tray in 2.5 s, then folds', () => {
+    const drops = world(flat), store = stocked(2), tray = new ArmInput();
+    const arm = new MachineArm(9, 'storage', SITE);
+    expect(arm.handing).toBeNull();
+    expect(arm.handOut(drops, store, REGOLITH, TRAY, tray)).toBe(true);
+    expect(arm.handing).toBe('tray');
+    let t = 0, at = -1, foldedAfter = '';
+    while (t < CYCLE + 1) {
+      t += DT;
+      arm.step(DT, drops, none, store);
+      drops.step(DT, far);
+      if (at < 0 && tray.put.count(REGOLITH) === 1) {
+        at = t;
+        foldedAfter = arm.phase;
+      }
+    }
+    expect(Math.abs(at - CYCLE)).toBeLessThanOrEqual(DT + 1e-9);
+    expect(foldedAfter).toBe('fold');
+    expect([tray.put.count(REGOLITH), tray.count()]).toEqual([1, 1]);
+    expect(store.put.count(REGOLITH)).toBe(1);
+    expect(store.inKg()).toBeCloseTo(kg, 6);
+    expect(drops.items).toHaveLength(0);
+    expect([arm.handing, arm.target]).toEqual([null, null]);
+    run(drops, [[arm, none, store]], 1.5);
+    expect(arm.phase).toBe('rest');
+  });
+
+  it('carries the block in its claw, riding on the tray\'s input, while it swings', () => {
+    const drops = world(flat), store = stocked(2), tray = new ArmInput();
+    const arm = new MachineArm(9, 'storage', SITE);
+    arm.handOut(drops, store, REGOLITH, TRAY, tray);
+    run(drops, [[arm, none, store]], A.reachSeconds + A.gripSeconds + 0.6);
+    expect(arm.phase).toBe('swing');
+    const d = arm.target!;
+    expect([d.held, d.kind, d.material, d.tonnes, drops.owner(d.id)]).toEqual([true, 'block', REGOLITH, 0, 9]);
+    expect(Math.hypot(d.x - arm.claw.x, d.y + A.over - arm.claw.y, d.z - arm.claw.z)).toBeLessThan(1e-9);
+    expect([tray.count(), tray.put.count(REGOLITH)]).toEqual([1, 0]);
+    expect([store.put.count(REGOLITH), store.inKg()]).toEqual([1, 2 * kg]);
+  });
+
+  it('lets the block go onto a ground spot, where it rests unclaimed, gone from the store', () => {
+    const drops = world(flat), store = stocked(2);
+    const arm = new MachineArm(9, 'storage', SITE);
+    expect(arm.handOut(drops, store, REGOLITH, SPOT, null)).toBe(true);
+    expect(arm.handing).toBe('spot');
+    run(drops, [[arm, none, store]], CYCLE + 1);
+    expect(drops.items).toHaveLength(1);
+    const d = drops.items[0];
+    expect([d.held ?? false, d.resting, drops.owner(d.id)]).toEqual([false, true, NO_OWNER]);
+    expect(Math.hypot(d.x - SPOT.x, d.z - SPOT.z)).toBeLessThan(0.5);
+    expect(d.y).toBeLessThan(0.2);
+    expect(store.put.count(REGOLITH)).toBe(1);
+    expect(store.inKg()).toBeCloseTo(kg, 6);
+    expect(arm.handing).toBeNull();
+  });
+
+  it('refuses a hand-out while it reaches for a gathered drop, or for a material its store lacks', () => {
+    const drops = world(flat, [REGOLITH, 3, 0]), store = stocked(1);
+    const arm = new MachineArm(9, 'storage', SITE);
+    expect(arm.handOut(drops, store, SAND, TRAY, new ArmInput())).toBe(false);
+    expect(arm.handing).toBeNull();
+    run(drops, [[arm, regolith, store]], 0.5);
+    expect(arm.phase).toBe('reach');
+    expect(arm.handOut(drops, store, REGOLITH, TRAY, new ArmInput())).toBe(false);
+    expect(arm.handing).toBeNull();
+    expect(store.put.count(REGOLITH)).toBe(1);
+  });
+
+  it('never gathers during a hand-out', () => {
+    const drops = world(flat, [REGOLITH, 3, 0]), store = stocked(1);
+    const arm = new MachineArm(9, 'storage', SITE);
+    expect(arm.handOut(drops, store, REGOLITH, SPOT, null)).toBe(true);
+    const lying = drops.items[0];
+    for (let t = 0; t < CYCLE - 0.1; t += DT) {
+      arm.step(DT, drops, regolith, store);
+      drops.step(DT, far);
+      expect(drops.owner(lying.id)).toBe(NO_OWNER);
+    }
+  });
+
+  it('lets the block fall if its unit goes mid-swing: nothing rides on the tray, nothing stays lent', () => {
+    const drops = world(flat), store = stocked(2), tray = new ArmInput();
+    const arm = new MachineArm(9, 'storage', SITE);
+    arm.handOut(drops, store, REGOLITH, TRAY, tray);
+    run(drops, [[arm, none, store]], A.reachSeconds + A.gripSeconds + 0.6);
+    expect(arm.phase).toBe('swing');
+    const d = arm.target!;
+    arm.release(drops, store);
+    expect([d.held, drops.owner(d.id), arm.phase, arm.target, arm.handing]).toEqual([false, NO_OWNER, 'rest', null, null]);
+    expect(tray.count()).toBe(0);
+    expect(store.put.count(REGOLITH)).toBe(1);
+    expect(store.inKg()).toBeCloseTo(kg, 6);
+    run(drops, [[arm, none, store]], 3);
+    expect(d.resting).toBe(true);
+    expect(d.y).toBeLessThan(0.2);
+  });
+
+  it('folds back empty when its store no longer holds the block as it would grip', () => {
+    const drops = world(flat), store = stocked(1), tray = new ArmInput();
+    const arm = new MachineArm(9, 'storage', SITE);
+    arm.handOut(drops, store, REGOLITH, TRAY, tray);
+    run(drops, [[arm, none, store]], 0.5);
+    expect(store.put.take(REGOLITH)).toBe(true);
+    run(drops, [[arm, none, store]], 0.6);
+    expect([arm.phase, arm.handing, arm.target, drops.items.length, tray.count(), store.inKg()]).toEqual(['fold', null, null, 0, 0, 0]);
+  });
+
+  it('saves the block it carries out as still in its store', () => {
+    const drops = world(flat), store = stocked(2);
+    const arm = new MachineArm(9, 'storage', SITE);
+    arm.handOut(drops, store, REGOLITH, SPOT, null);
+    run(drops, [[arm, none, store]], A.reachSeconds + A.gripSeconds + 0.3);
+    expect(arm.phase).toBe('swing');
+    expect(store.put.count(REGOLITH)).toBe(1);
+    expect(ArmInput.fromJSON(JSON.parse(JSON.stringify(store.toJSON()))).put.count(REGOLITH)).toBe(2);
+  });
+});
+
 describe('an arm-fed input', () => {
   it('keeps what rides in a claw apart until it lands, and saves it as put in', () => {
     const inp = new ArmInput(), item = { kind: 'block', material: REGOLITH } as const, kg = itemKg(item);

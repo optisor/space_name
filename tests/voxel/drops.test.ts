@@ -391,4 +391,22 @@ describe('claims and held drops (machine arms design, 2)', () => {
     expect(dr.resting).toBe(true);
     expect(dr.y).toBeLessThan(10.2);
   });
+
+  it('makes a held drop claimed by an arm (a storage unit hands a block out): not saved, not moved by a step', () => {
+    const { d } = lying([30.5]), before = d.revision;
+    const h = d.putHeld('block', SANDSTONE, 0, 0, { x: 33, y: 14, z: 5 }, 4);
+    expect(d.items).toContain(h);
+    expect(d.revision).toBeGreaterThan(before);
+    expect(h).toMatchObject({ kind: 'block', material: SANDSTONE, slot: 0, tonnes: 0, x: 33, y: 14, z: 5, held: true, resting: true, flight: -1 });
+    expect(d.owner(h.id)).toBe(4);
+    expect(h.id).not.toBe(d.items[0].id);
+    expect(d.saved()).toHaveLength(1);
+    expect(d.saved()[0].x).toBe(30.5);
+    run(d, 1);
+    expect([h.x, h.y, h.z, h.held, h.resting]).toEqual([33, 14, 5, true, true]);
+    d.letGo(h, 4);
+    run(d, 3);
+    expect([h.resting, d.owner(h.id)]).toEqual([true, NO_OWNER]);
+    expect(h.y).toBeLessThan(10.2);
+  });
 });

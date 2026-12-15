@@ -265,6 +265,22 @@ export class Drops {
     return true;
   }
 
+  /**
+   * A drop made in an arm's claw (a storage unit's arm handing a block out, logistics design 3): claimed by `owner`,
+   * held, resting, at `at`. Like any held drop it is not saved and never pushed out.
+   */
+  putHeld(kind: 'block' | 'ore', material: number, slot: number, tonnes: number, at: Vec3, owner: number): Drop {
+    const d: Drop = {
+      id: this.next++, kind, material, slot, tonnes, x: at.x, y: at.y, z: at.z, vy: 0, age: 0, resting: true,
+      spin: dropSpin(at.x, at.z), flight: -1, from: { x: at.x, y: at.y, z: at.z }, held: true,
+    };
+    this.items.push(d);
+    this.claims.set(d.id, owner);
+    this.trim();
+    this.revision++;
+    return d;
+  }
+
   /** The arm lets its drop go where it is (its machine was taken back): it falls from there, unclaimed. */
   letGo(d: Drop, owner: number): void {
     if (this.claims.get(d.id) !== owner) return;
