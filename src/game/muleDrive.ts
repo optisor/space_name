@@ -83,14 +83,16 @@ export class Tracks {
    * Works out this step's move toward the way `want`, facing `heading` (facing away from the way while reversing). More
    * than PIVOT off, it slows to a stop at `a`, turning at `rate` as it slows, and turns on the spot until it faces the
    * way. Within that it turns while driving, at a share of `rate` in proportion to how far off it is (all of it from
-   * muleTurnFull off), at `top` less muleCurveSlow of it at the full rate (reversing: muleReverseSpeed of `top`). Its speed
-   * changes by at most a × dt and is no more than lets it slow to `exit` within `room` m after this step's move. Coming to
-   * a stop (exit 0) it never goes past `room`; within ARRIVE of it and slow enough to stop in a step, it goes the rest of
-   * the way and stops (landed).
+   * muleTurnFull off), at `top` less muleCurveSlow of it at the full rate (reversing: muleReverseSpeed of `top`, turning
+   * as it goes up to a right angle off, the farthest it keeps reversing to). Its speed changes by at most a × dt and is
+   * no more than lets it slow to `exit` within `room` m after this step's move. Coming to a stop (exit 0) it never goes
+   * past `room`; within ARRIVE of it and slow enough to stop in a step, it goes the rest of the way and stops (landed).
    */
   plan(heading: number, want: number, dt: number, top: number, a: number, rate: number, room: number, exit: number): void {
-    const face = this.back ? want + Math.PI : want, e = turn(face - heading), most = rate * dt, dv = a * dt;
-    if (Math.abs(e) > PIVOT) this.spinning = true;
+    const face = this.back ? turn(want + Math.PI) : want, e = turn(face - heading), most = rate * dt, dv = a * dt;
+    // Reversing, it turns as it goes for as long as it reverses (the point less than a right angle off straight back),
+    // so it never swaps between backing and stopping to spin; forward, past PIVOT it stops and turns on the spot.
+    if (Math.abs(e) > (this.back ? Math.PI / 2 : PIVOT)) this.spinning = true;
     let step: number, target: number;
     if (this.spinning) {
       step = Math.sign(e) * Math.min(Math.abs(e), most);
@@ -129,6 +131,19 @@ export class Tracks {
     this.dist = this.next * dt;
     this.landed = false;
     this.spinning = false;
+  }
+
+  /**
+   * Backs straight up along `heading`, not turning (a three-point turn making room), at muleReverseSpeed of `top`,
+   * easing in at `a` and coming to rest `room` m back. A turn on the spot under way ends.
+   */
+  backStraight(heading: number, dt: number, top: number, a: number, room: number): void {
+    const was = this.back;
+    this.back = true;
+    this.spinning = false;
+    this.plan(heading, heading + Math.PI, dt, top, a, 0, room, 0);
+    this.back = was;
+    this.turnTo = heading;
   }
 
   /** Turns on the spot toward `want` at `rate` (lining up for a climb), landing on it exactly. */

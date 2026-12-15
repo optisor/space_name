@@ -173,6 +173,28 @@ describe('mule tracks', () => {
     expect(round[round.length - 1].z).toBeCloseTo(5, 9);
   });
 
+  it('keeps reversing, turning as it goes, while the point drifts from 30° to 70° off straight behind: never stopping to spin', () => {
+    const t = new Tracks(), top = topSpeed(0), a = accel(0), rate = turnRate(0);
+    let h = 0, moving = false;
+    // 2 m off, its offset from straight behind (seen from where it faces) growing evenly over 2 s.
+    for (let i = 0; i < 120; i++) {
+      const off = (30 + (40 * i) / 119) * RAD, direct = h + Math.PI + off;
+      expect(t.reverse(h, direct, 2)).toBe(true);
+      t.plan(h, direct, DT, top, a, rate, 2, 0);
+      expect(t.spinning).toBe(false);
+      expect(Math.abs(turn(t.turnTo - h))).toBeLessThanOrEqual(rate * DT + 1e-12);
+      const from = h;
+      h = t.turnTo;
+      t.commit(from, DT);
+      if (t.speed < 0) moving = true;
+      // Once under way backward it keeps going backward: no stop for a turn on the spot.
+      if (moving) expect(t.speed).toBeLessThan(0);
+    }
+    expect(moving).toBe(true);
+    // Past a right angle off straight back it no longer reverses: it turns round for it.
+    expect(t.reverse(h, h + Math.PI + 95 * RAD, 2)).toBe(false);
+  });
+
   it("counts each track's run, rolls both alike on a climb, brakes without turning, and stands when halted or still", () => {
     const t = new Tracks();
     t.roll(0.05, DT);

@@ -1258,4 +1258,133 @@ describe('mule', () => {
     expect(Math.abs(m.tracks.speed)).toBe(0);
     expect(m.x).toBeGreaterThan(5);
   });
+
+  it('backs up to a point a short way behind it instead of turning round, and turns round for one farther', () => {
+    // Facing east with you to the west: 2 m beyond its 4 m keep it reverses; 5 m beyond, it turns round.
+    for (const [beyond, backs] of [[2, true], [5, false]] as const) {
+      const m = new Mule(0, 0, 0);
+      m.heading = -Math.PI / 2;
+      const h = m.heading, to = { x: -(G.muleFollow + beyond), y: 0, z: 0 };
+      let turned = 0, slowest = 0;
+      run(m, floor, 15, to, (n) => {
+        turned = Math.max(turned, Math.abs(turn(n.heading - h)));
+        slowest = Math.min(slowest, n.tracks.speed);
+      });
+      expect(flat(m, to)).toBeCloseTo(G.muleFollow, 2);
+      if (backs) {
+        expect(turned).toBeLessThan(1e-9);
+        expect(slowest).toBeLessThan(0);
+        expect(slowest).toBeGreaterThanOrEqual(-G.muleSpeed * G.muleReverseSpeed - 1e-9);
+      } else {
+        expect(turned).toBeCloseTo(Math.PI, 6);
+        expect(slowest).toBe(0);
+      }
+    }
+  });
+
+  it("backs up to the climb's start after a stopped climb, never turning round, and climbs again", () => {
+    const g = G as { mulePathExpand: number };
+    const was = g.mulePathExpand;
+    // Plans finish in a step, so the same route is back at once.
+    g.mulePathExpand = 1e6;
+    try {
+      const step = ledge(1);
+      const m = new Mule(0, 0, 0);
+      for (let t = 0; !m.climbing && t < 10; t += DT) m.step(DT, far, step, groundOf(step));
+      const h = m.heading, x0 = m.x;
+      // A sixth of the climb's time: about half a metre past its start, its front still short of the step.
+      run(m, step, 0.45, far);
+      expect(m.x - x0).toBeGreaterThan(0.3);
+      m.groundChanged([{ x: 1, z: 0 }]);
+      expect(m.climbing).toBe(false);
+      let backed = 0, climbs = 0, wasClimbing = false;
+      run(m, step, 10, far, (n) => {
+        if (climbs === 0) {
+          expect(Math.abs(turn(n.heading - h))).toBeLessThan(1e-9);
+          backed = Math.min(backed, n.tracks.speed);
+        }
+        if (n.climbing && !wasClimbing) climbs++;
+        wasClimbing = n.climbing;
+      });
+      expect(backed).toBeLessThan(0);
+      expect(climbs).toBe(1);
+      expect(m.y).toBeCloseTo(1, 3);
+    } finally {
+      g.mulePathExpand = was;
+    }
+  });
+
+  it('turns round on the spot in 4 s empty and about 7 s at its limit, its tracks running opposite ways', () => {
+    for (const [kg, secs] of [[0, 4], [G.muleKg, 7.2]] as const) {
+      const m = new Mule(0, 0, 0);
+      // Facing west, you far to the east.
+      m.heading = Math.PI / 2;
+      if (kg) m.cargo.add({ kind: 'ore', slot: 0 }, kg);
+      const rate = turnRate(kg / G.muleKg);
+      let h = m.heading, spun = 0;
+      run(m, floor, secs + 1, far, (n) => {
+        if (n.heading !== h && n.x === 0 && n.z === 0) {
+          spun++;
+          expect(n.tracks.left).toBeCloseTo(-n.tracks.right, 9);
+          expect(Math.abs(n.tracks.right)).toBeGreaterThan(0);
+          expect(Math.abs(n.tracks.right)).toBeLessThanOrEqual((rate * G.muleGauge) / 2 + 1e-9);
+        }
+        h = n.heading;
+      });
+      expect(spun * DT).toBeCloseTo(secs, 1);
+      expect(Math.abs(turn(m.heading + Math.PI / 2))).toBeLessThan(1e-9);
+    }
+  });
+
+  it('runs both tracks forward alike driving straight, the outer one faster on a curve, and neither when stopped or falling', () => {
+    const m = new Mule(0, 0, 0);
+    m.heading = -Math.PI / 2;
+    run(m, floor, 3, far);
+    expect(m.tracks.left).toBeCloseTo(G.muleSpeed, 9);
+    expect(m.tracks.right).toBeCloseTo(G.muleSpeed, 9);
+    // Each track has run as far as it went.
+    expect(m.tracks.runL).toBeCloseTo(m.x, 6);
+    expect(m.tracks.runR).toBeCloseTo(m.x, 6);
+    // You step off to its left (north, −z): it curves left, its right track the outer one.
+    // Its route there runs east a while before it turns, so the curve onto it is over within the window: the steps
+    // that curved are what count.
+    let curved = 0;
+    run(m, floor, 0.3, { x: 40, y: 0, z: -12 }, (n) => {
+      if (n.tracks.right !== n.tracks.left) {
+        curved++;
+        expect(n.tracks.right).toBeGreaterThan(n.tracks.left);
+        expect(n.tracks.left).toBeGreaterThan(0);
+      }
+    });
+    expect(curved).toBeGreaterThan(0);
+    // You come up to it: it slows to a stop, and its tracks stand.
+    run(m, floor, 3, { x: m.x, y: 0, z: m.z });
+    for (const v of [m.tracks.speed, m.tracks.left, m.tracks.right]) expect(Math.abs(v)).toBe(0);
+    // Dropped from 2 m (about 1.15 s falling at muleFall): it neither drives nor turns in the air, and no track runs.
+    const f = new Mule(0, 2, 0);
+    run(f, floor, 1, far, (n) => {
+      expect(n.y).toBeGreaterThan(1e-3);
+      for (const v of [n.tracks.left, n.tracks.right]) expect(Math.abs(v)).toBe(0);
+    });
+    expect([f.x, f.z, f.heading]).toEqual([0, 0, 0]);
+    expect([f.tracks.runL, f.tracks.runR]).toEqual([0, 0]);
+  });
+
+  it("runs its tracks along a climb's path as it goes, both alike", () => {
+    const step = ledge(1);
+    const m = new Mule(0, 0, 0);
+    let start = NaN, ran = NaN, was = false;
+    run(m, step, 15, far, (n) => {
+      if (n.climbing) {
+        expect(n.tracks.left).toBe(n.tracks.right);
+        expect(n.tracks.left).toBeGreaterThanOrEqual(0);
+      }
+      if (n.climbing && !was) start = n.tracks.runL;
+      if (!n.climbing && was) ran = n.tracks.runL - start;
+      was = n.climbing;
+    });
+    // From the climb's start 1.75 m short of the edge to 1.25 m past it, 1 m up.
+    expect(ran).toBeGreaterThan(Math.hypot(3, 1) - 1e-6);
+    expect(ran).toBeLessThan(4);
+  });
 });
