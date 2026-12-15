@@ -384,6 +384,23 @@ export const TUNING = {
     hatch: { size: [1, 2, 1], reach: 2, out: 1.5, screenSize: [0.5, 0.32], fitProbes: [0.2, 0.9, 1.6] }, // m: the hatch, E reach from a face, where you stand after crossing, its face screen, heights over the feet checked clear there
     room: { maxCells: 1500, leakSteps: 24, sky: 40, searchMax: 40000, o2PerM3: 0.3, fillM3PerS: 4, near: 24, leakShow: 20, refillReach: 2 },
     leak: { color: 0xff3b30, low: 0.25, high: 0.9, hz: 1.5, bar: 0.05 }, // the marker: opacity range, pulses a second, bar thickness m
+    // Machine arms (logistics design, 2): a jointed arm on a post beside the builder unit and each water extractor.
+    arm: {
+      reach: 5,              // m from its post, along the ground, that it takes drops from
+      reachSeconds: 1,       // s from where it is to over a drop
+      gripSeconds: 0.3,      // s to grip it
+      swingSeconds: 1.2,     // s to lift it, swing round and lower it into the hopper: 2.5 s a drop in all
+      foldSeconds: 1,        // s to fold back over its post with nothing to take, or going back empty
+      scanEvery: 0.25,       // s between looks for a drop while it waits
+      link: 2.8,             // m, the upper arm and the forearm each: 5.6 m from the shoulder at full stretch
+      shoulder: 1.2,         // m from the post's foot up to the shoulder joint
+      lift: 0.8,             // m the claw arcs up over the straight way while it reaches and swings
+      over: 0.35,            // m over a drop's middle the wrist stops, so the fingers close round it
+      rest: [0.5, 0.6],      // m, the folded wrist: out from the post toward its machine, and over the shoulder
+      iceHopper: 4,          // ice-bearing items the extractor's hopper takes from its arms, besides the one melting
+      post: { builder: [1.3, -0.4], extractor: [1.55, -0.95] }, // m in the machine's frame (x, z): each post, in the protected margin, off its front
+      into: { builder: [-0.45, 1.85, -0.2], extractor: [0, 2.65, 0] }, // m in the machine's frame (x, up from its floor, z): where the claw lets go, over the hopper
+    },
   },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {

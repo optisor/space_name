@@ -28,6 +28,8 @@ export interface Drop {
   taken?: boolean;
   /** Restored from a save: it looks at its ground once that is loaded (it may lie in or over it). */
   unsettled?: boolean;
+  /** Gripped by a machine's arm (machine arms design, 2): it rides in the claw, where the arm moves it. */
+  held?: boolean;
 }
 
 /** A drop as a save keeps it: what it holds and where it lies. */
@@ -47,11 +49,14 @@ export const CLIMB = 0.025;
 /** Metres under a resting thing's lowest point that its ground is looked at again (does it still lie on something). */
 export const REST_PROBE = 0.02;
 
+/** The owner a drop no arm has claimed reports. */
+export const NO_OWNER = -1;
+
 /** Most CLIMB steps a thing takes out of the ground it landed in. */
 export const LAND_CLIMB_STEPS = 40;
 
-/** Whether a drop is flying to the camera (aim leaves it out). One function, so aiming allocates nothing. */
-const flying = (d: Drop): boolean => d.flight >= 0;
+/** Whether F can't aim at a drop: one flying to the camera or held in a claw. One function, so aiming allocates nothing. */
+const unaimable = (d: Drop): boolean => d.flight >= 0 || d.held === true;
 
 /** A resting drop's starting turn about the vertical, from where it lies. */
 export const dropSpin = (x: number, z: number): number => (x * 0.7 + z * 1.3) % (2 * Math.PI);
@@ -126,6 +131,8 @@ export class Drops {
   /** The block grids changed since the last step: resting drops look at their ground again. */
   private groundDirty = false;
   private readonly aim = { dist: 0 };
+  /** Which arm has claimed each drop (machine arms design, 2), by drop id. */
+  private readonly claims = new Map<number, number>();
 
   constructor(private readonly solidity: (x: number, y: number, z: number) => number, private readonly gravity: number) {}
 
@@ -134,10 +141,10 @@ export class Drops {
     this.life = seconds;
   }
 
-  /** The drops lying (not flying), as a save keeps them: the newest maxDrops. */
+  /** The drops lying (not flying, not in a claw), as a save keeps them: the newest maxDrops. */
   saved(): SavedDrop[] {
     const out: SavedDrop[] = [];
-    for (const d of this.items) if (d.flight < 0) out.push({ kind: d.kind, material: d.material, slot: d.slot, tonnes: d.tonnes, x: d.x, y: d.y, z: d.z });
+    for (const d of this.items) if (d.flight < 0 && !d.held) out.push({ kind: d.kind, material: d.material, slot: d.slot, tonnes: d.tonnes, x: d.x, y: d.y, z: d.z });
     return out.slice(-T.blockDig.maxDrops);
   }
 
@@ -152,8 +159,7 @@ export class Drops {
         resting: true, spin: dropSpin(s.x, s.z), flight: -1, from: { x: s.x, y: s.y, z: s.z }, unsettled: true,
       });
     }
-    const over = this.items.length - T.blockDig.maxDrops;
-    if (over > 0) this.items.splice(0, over);
+    this.trim();
     this.revision++;
   }
 
@@ -188,8 +194,7 @@ export class Drops {
     const slot = oreSlot(b.ore);
     if (b.tonnes > 0 && slot > 0) make('ore', 0.25, slot, b.tonnes);
     // A long borer shaft breaks thousands of blocks: keep the newest maxDrops, as the oldest lie farthest behind.
-    const over = this.items.length - T.blockDig.maxDrops;
-    if (over > 0) this.items.splice(0, over);
+    this.trim();
     this.revision++;
   }
 
@@ -198,8 +203,62 @@ export class Drops {
    * ground lies between (unknown ground counts as solid). Allocates nothing.
    */
   aimed(o: Vec3, d: Vec3, reach: number): Drop | null {
-    const best = aimAlong(this.items, o, d, reach, T.blockDig.dropAimRadius, 0, flying, this.aim);
+    const best = aimAlong(this.items, o, d, reach, T.blockDig.dropAimRadius, 0, unaimable, this.aim);
     return best && !hiddenByGround(this.solidity, o, d, this.aim.dist) ? best : null;
+  }
+
+  /** Past maxDrops the oldest drops go, with their claims; never one held in a claw. One pass, in place. */
+  private trim(): void {
+    let over = this.items.length - T.blockDig.maxDrops;
+    if (over <= 0) return;
+    let w = 0;
+    for (let r = 0; r < this.items.length; r++) {
+      const d = this.items[r];
+      if (over > 0 && !d.held) {
+        this.claims.delete(d.id);
+        over--;
+        continue;
+      }
+      this.items[w++] = d;
+    }
+    this.items.length = w;
+  }
+
+  /** Claims a lying drop for an arm; false when another arm has it. */
+  claim(d: Drop, owner: number): boolean {
+    const o = this.claims.get(d.id);
+    if (o !== undefined) return o === owner;
+    this.claims.set(d.id, owner);
+    return true;
+  }
+
+  /** The arm that claimed a drop, or NO_OWNER. */
+  owner(id: number): number {
+    return this.claims.get(id) ?? NO_OWNER;
+  }
+
+  /** Gives up an arm's claim; the drop stays where it lies. */
+  release(id: number, owner: number): void {
+    if (this.claims.get(id) === owner) this.claims.delete(id);
+  }
+
+  /**
+   * The claiming arm grips its drop: it rides in the claw, moved by the arm; it neither falls, turns nor ages, is not
+   * aimed at or saved, and is never pushed out. False when the arm has no claim on it.
+   */
+  hold(d: Drop, owner: number): boolean {
+    if (this.claims.get(d.id) !== owner) return false;
+    d.held = true;
+    return true;
+  }
+
+  /** The arm lets its drop go where it is (its machine was taken back): it falls from there, unclaimed. */
+  letGo(d: Drop, owner: number): void {
+    if (this.claims.get(d.id) !== owner) return;
+    d.held = false;
+    d.resting = false;
+    d.vy = 0;
+    this.claims.delete(d.id);
   }
 
   /** Removes the drop and returns what it holds; null when it is gone. */
@@ -207,6 +266,7 @@ export class Drops {
     const i = this.items.findIndex((it) => it.id === id);
     if (i < 0) return null;
     const [d] = this.items.splice(i, 1);
+    this.claims.delete(id);
     this.revision++;
     return { kind: d.kind, material: d.material, slot: d.slot, tonnes: d.tonnes };
   }
@@ -230,8 +290,11 @@ export class Drops {
     this.groundDirty = false;
     for (let i = this.items.length - 1; i >= 0; i--) {
       const d = this.items[i];
+      // In a claw: the arm moves it.
+      if (d.held) continue;
       d.age += dt;
       if (d.age >= this.life) {
+        this.claims.delete(d.id);
         this.items.splice(i, 1);
         continue;
       }
@@ -239,6 +302,7 @@ export class Drops {
       if (d.flight < 0 && Math.hypot(d.x - eye.x, d.y - eye.y, d.z - eye.z) <= radius) {
         if (!take || take({ kind: d.kind, material: d.material, slot: d.slot, tonnes: d.tonnes })) {
           d.flight = 0;
+          this.claims.delete(d.id);
           d.from = { x: d.x, y: d.y, z: d.z };
           d.taken = !!take;
         }
@@ -265,8 +329,14 @@ export class Drops {
         }
         // The ground only changes with the block grids. A block placed onto a resting drop lifts it onto the block (a
         // whole metre and its own half, at most); ground broken away under one lets it fall again.
-        if (look && ground(d.x, d.y - half, d.z)) d.y = climb(d.x, d.y, d.z, Math.ceil((1 + half) / CLIMB) + 1);
-        else if (look && !ground(d.x, d.y - half - REST_PROBE, d.z)) d.resting = false;
+        if (look && ground(d.x, d.y - half, d.z)) {
+          d.y = climb(d.x, d.y, d.z, Math.ceil((1 + half) / CLIMB) + 1);
+          // Its ground changed under it: an arm reaching for it goes back.
+          this.claims.delete(d.id);
+        } else if (look && !ground(d.x, d.y - half - REST_PROBE, d.z)) {
+          d.resting = false;
+          this.claims.delete(d.id);
+        }
         if (d.resting) continue;
       }
       // Sub-step the fall so a lag spike or a fast drop cannot skip over a thin floor.

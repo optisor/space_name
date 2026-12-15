@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { GRANITE, SANDSTONE, packOre } from '../../src/geology/materials';
-import { Drops } from '../../src/voxel/drops';
+import { Drops, NO_OWNER } from '../../src/voxel/drops';
 import type { Pickup } from '../../src/voxel/drops';
 import type { Vec3 } from '../../src/voxel/solidity';
 import type { BrokenBlock } from '../../src/voxel/tools';
@@ -309,5 +309,86 @@ describe('drops', () => {
     expect(d.put(Array.from({ length: n }, () => one), Array.from({ length: n }, () => at))).toBe(true);
     expect(d.put([one, one], [at, at])).toBe(false);
     expect(d.items).toHaveLength(n);
+  });
+});
+
+describe('claims and held drops (machine arms design, 2)', () => {
+  const pick = (): Pickup => ({ kind: 'block', material: GRANITE, slot: 0, tonnes: 0 });
+  /** Drops set down at each x (z = 5) on world()'s ground, lasting until taken, and left to rest. */
+  function lying(xs: number[]) {
+    const wd = world(), d = new Drops(wd.solidity, 3.8);
+    d.setLife(Infinity);
+    d.put(xs.map(pick), xs.map((x) => ({ x, y: 11, z: 5 })));
+    run(d, 3);
+    return { ...wd, d };
+  }
+
+  it('lets one arm claim a drop: another is refused, and only the owner releases it', () => {
+    const { d } = lying([30.5]), dr = d.items[0];
+    expect(d.owner(dr.id)).toBe(NO_OWNER);
+    expect(d.claim(dr, 1)).toBe(true);
+    expect(d.claim(dr, 1)).toBe(true);
+    expect(d.claim(dr, 2)).toBe(false);
+    d.release(dr.id, 2);
+    expect(d.owner(dr.id)).toBe(1);
+    d.release(dr.id, 1);
+    expect(d.owner(dr.id)).toBe(NO_OWNER);
+  });
+
+  it('ends a claim when the drop is taken (F) or its own ground changes, not when ground elsewhere does', () => {
+    const { w, d } = lying([20.5, 15.5, 30.5]), [over, inWall, still] = d.items;
+    d.claim(over, 1);
+    d.claim(inWall, 2);
+    d.claim(still, 3);
+    w.open = true; // the ground under the first goes
+    w.wall = true; // a block placed onto the second lifts it
+    d.groundChanged();
+    run(d, 0.1);
+    expect(d.owner(over.id)).toBe(NO_OWNER);
+    expect(d.owner(inWall.id)).toBe(NO_OWNER);
+    expect(d.owner(still.id)).toBe(3);
+    expect(d.take(still.id)).not.toBeNull();
+    expect(d.owner(still.id)).toBe(NO_OWNER);
+  });
+
+  it('still lets F aim at a claimed drop, but not at one held in a claw', () => {
+    const { d } = lying([30.5]), dr = d.items[0], eye = { x: dr.x - 2, y: dr.y, z: dr.z }, dir = { x: 1, y: 0, z: 0 };
+    d.claim(dr, 1);
+    expect(d.aimed(eye, dir, 5)).toBe(dr);
+    expect(d.hold(dr, 2)).toBe(false);
+    expect(d.hold(dr, 1)).toBe(true);
+    expect(d.aimed(eye, dir, 5)).toBeNull();
+  });
+
+  it('keeps a held drop where its arm puts it: it does not fall or age, is not saved, and is never pushed out', () => {
+    const { d } = lying([30.5, 31.5]), [a] = d.items;
+    d.claim(a, 1);
+    d.hold(a, 1);
+    a.x = 33;
+    a.y = 14;
+    d.setLife(1); // both are 3 s old: the other ages out
+    run(d, 0.1);
+    expect(d.items).toEqual([a]);
+    expect([a.x, a.y]).toEqual([33, 14]);
+    expect(d.saved()).toEqual([]);
+    d.setLife(Infinity);
+    for (let i = 0; i < T.blockDig.maxDrops; i++) d.spawn(block({ x: 40 }));
+    expect(d.items).toHaveLength(T.blockDig.maxDrops);
+    expect(d.items).toContain(a);
+    expect(d.owner(a.id)).toBe(1);
+  });
+
+  it('lets a held drop go to fall from where it is, unclaimed', () => {
+    const { d } = lying([30.5]), dr = d.items[0];
+    d.claim(dr, 1);
+    d.hold(dr, 1);
+    dr.y = 13;
+    d.letGo(dr, 2); // not its arm: nothing happens
+    expect(dr.held).toBe(true);
+    d.letGo(dr, 1);
+    expect([dr.held, d.owner(dr.id)]).toEqual([false, NO_OWNER]);
+    run(d, 3);
+    expect(dr.resting).toBe(true);
+    expect(dr.y).toBeLessThan(10.2);
   });
 });
