@@ -1112,37 +1112,74 @@ describe('mule', () => {
     expect(r.route.x.length).toBeGreaterThan(0);
   });
 
-  /** Checks each step that its speed changed by no more than its acceleration over the time since it last changed. */
+  /** What the step checks read of the mule besides its public state. */
+  type Inner = { onGround: boolean; buried: boolean; searching: boolean };
+  /**
+   * Checks every step that its speed changed by no more than its acceleration × the step's own time, DT (a step that
+   * makes up the time of steps cut short by the budget moves on that time but changes its speed by its own step's worth
+   * only). Allowed exceptions, where its speed may drop to 0 at once: stopped when falling, buried or looking for firm
+   * ground (halt); a climb stopped under it (stopClimb); stopped dead where it stands, not moving on, in a step whose
+   * moves were all refused (a refused coast or back-up move, or a turn on the spot after its moves were refused). Its last
+   * millimetre onto a stop point it goes at a speed it can stop from within one step, so that needs no exception.
+   */
   const smooth = (a: number) => {
-    let v = 0, since = 0;
+    let v = 0, x = NaN, z = NaN, climbing = false;
     return (n: Mule) => {
-      since += DT;
-      const dv = Math.abs(n.tracks.speed - v);
-      expect(dv).toBeLessThanOrEqual(a * since + 1e-9);
-      if (dv > 0) {
-        v = n.tracks.speed;
-        since = 0;
-      }
+      const i = n as unknown as Inner, now = n.tracks.speed;
+      const dead = now === 0 && n.x === x && n.z === z;
+      if (i.onGround && !i.buried && !i.searching && !climbing && !dead) expect(Math.abs(now - v)).toBeLessThanOrEqual(a * DT + 1e-9);
+      v = now;
+      x = n.x;
+      z = n.z;
+      climbing = n.climbing;
     };
   };
+
+  /**
+   * Checks every step that its heading turned by no more than its turn rate × the step's own time, DT, starting from
+   * heading h0 (a step that makes up the time of cut steps turns by its own step's worth only). No exceptions: nothing
+   * snaps its heading round.
+   */
+  const steady = (rate: number, h0: number) => {
+    let h = h0;
+    return (n: Mule) => {
+      expect(Math.abs(turn(n.heading - h))).toBeLessThanOrEqual(rate * DT + 1e-9);
+      h = n.heading;
+    };
+  };
+
+  it("the step checks see a dead stop or a snap round after steady driving", () => {
+    // A stand-in for the mule: 1 s pulling away, 2 s at full speed, then its speed cut to 0 in a step it still moved in.
+    const fake = { tracks: { speed: 0 }, x: 0, z: 0, heading: 0, climbing: false, onGround: true, buried: false, searching: false };
+    const check = smooth(accel(0));
+    const drive = (steps: number, v: (i: number) => number) => {
+      for (let i = 0; i < steps; i++) {
+        fake.x += Math.max(fake.tracks.speed, v(i)) * DT;
+        fake.tracks.speed = v(i);
+        check(fake as unknown as Mule);
+      }
+    };
+    drive(60, (i) => accel(0) * DT * (i + 1));
+    drive(120, () => G.muleSpeed);
+    expect(() => drive(1, () => 0)).toThrow();
+    // 4 s straight, then a half turn in one step.
+    const turnCheck = steady(turnRate(0), 0);
+    for (let i = 0; i < 240; i++) turnCheck(fake as unknown as Mule);
+    fake.heading = Math.PI;
+    expect(() => turnCheck(fake as unknown as Mule)).toThrow();
+  });
 
   it('never turns faster than its turn rate, on the spot or driving, round a wall, empty and loaded', () => {
     const wall: Solid = (x, y, z) => (y < 0 || (x >= 4 && x < 5 && y < 3 && z < 1) ? 1 : -1);
     for (const kg of [0, G.muleKg]) {
       const m = new Mule(0, 0, 0);
       if (kg) m.cargo.add({ kind: 'ore', slot: 0 }, kg);
-      const rate = turnRate(kg / G.muleKg);
-      let h = m.heading, since = 0, turned = 0;
+      const check = steady(turnRate(kg / G.muleKg), m.heading);
+      let h = m.heading, turned = 0;
       run(m, wall, kg ? 60 : 40, far, (n) => {
-        since += DT;
-        const d = Math.abs(turn(n.heading - h));
-        // Over the time since it last turned: a step cut short by the budget turns nothing, and the next makes it up.
-        expect(d).toBeLessThanOrEqual(rate * since + 1e-9);
-        if (d > 0) {
-          turned += d;
-          h = n.heading;
-          since = 0;
-        }
+        check(n);
+        turned += Math.abs(turn(n.heading - h));
+        h = n.heading;
       });
       expect(turned).toBeGreaterThan(Math.PI / 2);
       expect(m.x).toBeGreaterThan(10);
