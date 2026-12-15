@@ -469,6 +469,121 @@ describe('storage arms (logistics design, 3)', () => {
     run(arms, base, drops, 0.1);
     expect(arms.list).toEqual([]);
   });
+
+  /**
+   * Regolith dropped at (x, z) on ground at y = 0 but for `pit` (x, z within its half widths), whose floor lies `depth`
+   * down: the drop falls to the floor and rests.
+   */
+  function pitDrop(x: number, z: number, pit: { x: number; z: number; hx: number; hz: number }, depth: number): Drops {
+    const inPit = (px: number, pz: number) => Math.abs(px - pit.x) < pit.hx && Math.abs(pz - pit.z) < pit.hz;
+    const drops = new Drops((px, y, pz) => (y < (inPit(px, pz) ? -depth : 0) ? 1 : -1), 1.6);
+    drops.setLife(Infinity);
+    drops.put([block(REGOLITH)], [{ x, y: 0.5, z }]);
+    for (let i = 0; i < 600; i++) drops.step(DT, far);
+    return drops;
+  }
+
+  it("holds no hand-out back for a wanted block down a pit the builder's arm can't reach", () => {
+    const base = busyBuilder(), f = builderSite(base.builder!).foot, m = unit(base, -4, 0), store = fill(base, m.id, REGOLITH, 3);
+    const s = storageSite(m).foot, x = f.x + 3, z = f.z + 2.5;
+    const drops = pitDrop(x, z, { x, z, hx: 1, hz: 1 }, 3), pit = drops.items[0];
+    // Along the ground the builder's arm reaches it (the old check), but it lies past `below`; the unit's arm is too far.
+    expect([pit.resting, Math.hypot(pit.x - f.x, pit.z - f.z) < A.reach, pit.y < f.y - A.below]).toEqual([true, true, true]);
+    expect(Math.hypot(pit.x - s.x, pit.z - s.z)).toBeGreaterThan(A.reach);
+    const arms = new BaseArms(COMM);
+    run(arms, base, drops, 0.1);
+    expect(arms.list.find((a) => a.kind === 'builder')!.reaches(pit)).toBe(false);
+    run(arms, base, drops, 20);
+    expect([base.builder!.input.put.count(REGOLITH), store.put.count(REGOLITH)]).toEqual([2, 1]);
+    // Nobody takes it: it still lies at the bottom.
+    expect(drops.items).toEqual([pit]);
+    expect(drops.owner(pit.id)).toBe(NO_OWNER);
+  });
+
+  it("gathers a wanted block the builder's arm can't reach down a pit, when its own arm reaches it", () => {
+    // The unit stands on the floor of a pit 3 m deep west of x = −3; the block lies there too, 3 m off the builder's post.
+    const base = busyBuilder(), f = builderSite(base.builder!).foot;
+    const m = base.add({ kind: 'storage', x: -7, y: -2.7, z: 0, yaw: 0, legs }), s = storageSite(m).foot;
+    const drops = pitDrop(f.x - 3, f.z, { x: -53, z: 0, hx: 50, hz: 50 }, 3), pit = drops.items[0];
+    expect([pit.resting, Math.hypot(pit.x - f.x, pit.z - f.z) < A.reach, pit.y < f.y - A.below]).toEqual([true, true, true]);
+    expect([s.y, Math.hypot(pit.x - s.x, pit.z - s.z) < A.reach]).toEqual([-3, true]);
+    const arms = new BaseArms(COMM);
+    run(arms, base, drops, 8);
+    expect(base.stores.get(m.id)!.put.count(REGOLITH)).toBe(1);
+    expect(drops.items).toEqual([]);
+  });
+
+  it("says a block is on its way to the builder while a unit's arm hands one out, into the tray or onto a spot", () => {
+    for (const [x, kind] of [[-4, 'tray'], [-8, 'spot']] as const) {
+      const base = busyBuilder(), m = unit(base, x, 0);
+      fill(base, m.id, REGOLITH, 3);
+      const drops = lay(), arms = new BaseArms(COMM);
+      let seen = 0;
+      for (let t = 0; t < 8; t += DT) {
+        arms.step(DT, base, drops, null, FLAT_GROUND);
+        drops.step(DT, far);
+        const b = arms.list.find((a) => a.kind === 'builder')!, a = arms.list.find((o) => o.kind === 'storage')!;
+        if (a.handing === kind && b.phase !== 'reach' && b.phase !== 'grip' && b.phase !== 'swing') {
+          seen++;
+          expect(arms.fetching()).toBe(true);
+        }
+        if (a.handing === null && b.phase !== 'reach' && b.phase !== 'grip' && b.phase !== 'swing') expect(arms.fetching()).toBe(false);
+      }
+      expect(seen).toBeGreaterThan(0);
+    }
+  });
+
+  it("keeps a hand-off spot off the lander's footprint", () => {
+    const base = busyBuilder(), b = builderSite(base.builder!), m = unit(base, -8, 0), store = fill(base, m.id, REGOLITH, 3);
+    const s = storageSite(m).foot, mx = (s.x + b.foot.x) / 2, mz = (s.z + b.foot.z) / 2;
+    // The lander stands 2 m to one side of the posts' midpoint, over the line between them.
+    const lander = { x: mx + 0.2, y: 0, z: mz + 2 }, keep = T.base.landerFoot + S.spotMargin;
+    base.setLander(lander);
+    expect(Math.hypot(mx - lander.x, mz - lander.z)).toBeLessThan(keep);
+    expect(handOffSpot(storageSite(m), b, () => false, FLAT_GROUND)).toMatchObject({ x: mx, z: mz });
+    const drops = lay(), arms = new BaseArms(COMM);
+    let setDown = 0;
+    for (let t = 0; t < 30; t += DT) {
+      arms.step(DT, base, drops, null, FLAT_GROUND);
+      drops.step(DT, far);
+      for (const d of drops.items) {
+        if (d.held || !d.resting) continue;
+        setDown++;
+        expect(Math.hypot(d.x - lander.x, d.z - lander.z)).toBeGreaterThanOrEqual(keep - 0.05);
+      }
+    }
+    expect(setDown).toBeGreaterThan(0);
+    expect([base.builder!.input.put.count(REGOLITH), store.put.count(REGOLITH)]).toEqual([2, 1]);
+  });
+
+  it("puts a block being handed out back in its store when the drops are another visit's, mid tray or spot hand-out", () => {
+    const kg = itemKg(rock(REGOLITH));
+    for (const [x, kind] of [[-4, 'tray'], [-8, 'spot']] as const) {
+      const base = busyBuilder(), u = base.builder!, m = unit(base, x, 0), store = fill(base, m.id, REGOLITH, 3);
+      const d1 = lay(), arms = new BaseArms(COMM);
+      for (let t = 0; t < 20 && !arms.list.some((a) => a.handing === kind && a.phase === 'swing'); t += DT) {
+        arms.step(DT, base, d1, null, FLAT_GROUND);
+        d1.step(DT, far);
+      }
+      const a = arms.list.find((o) => o.kind === 'storage')!;
+      expect([a.handing, a.phase, store.put.count(REGOLITH)]).toEqual([kind, 'swing', 2]);
+      expect(store.inKg()).toBeCloseTo(3 * kg, 6);
+      expect(u.input.count()).toBe(kind === 'tray' ? 1 : 0);
+      // The next visit: new drops, with nothing in them.
+      const d2 = lay();
+      arms.step(DT, base, d2, null, FLAT_GROUND);
+      expect(store.put.count(REGOLITH)).toBe(3);
+      expect(store.inKg()).toBeCloseTo(3 * kg, 6);
+      expect(store.toJSON()).toEqual(store.put.toJSON());
+      expect([u.input.count(), u.input.toJSON().stacks.length]).toEqual([0, 0]);
+      expect(d2.items).toEqual([]);
+      expect(arms.list.every((o) => o.handing === null)).toBe(true);
+      // Handing out afresh brings the builder its two and leaves one: none made twice.
+      run(arms, base, d2, 30);
+      expect([u.input.put.count(REGOLITH), store.put.count(REGOLITH), d2.items.length]).toEqual([2, 1, 0]);
+      expect(store.inKg()).toBeCloseTo(kg, 6);
+    }
+  });
 });
 
 describe('handOffSpot (logistics design, 3)', () => {

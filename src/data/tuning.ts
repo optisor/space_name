@@ -363,6 +363,7 @@ export const TUNING = {
     probeFloor: 0.05,        // m over the floor the lowest layer of those probes runs
     probeFine: 0.5,          // m between the probes of that lowest layer
     landerClear: 5,          // m round the lander's pad point kept free of machines
+    landerFoot: 2.4,         // m round the lander's pad point its footprint takes: the feet stand 2 m out on the diagonals and their pads reach 0.38 m past that; a hand-off spot keeps spotMargin past it
     unfold: 1,               // s a new machine takes to unfold
     cycle: 2,                // s a hatch crossing takes
     solar: { mast: 0.2, panelLow: 2, panelHigh: 3.2 }, // m: half width of the mast; the panel's lowest and highest points
@@ -413,7 +414,7 @@ export const TUNING = {
       closeReach: 4,      // m past which its screen closes
       spotStep: 0.5,      // m between the points tried for a hand-off spot
       spotSide: 1,        // m either side of the line between the posts that points are tried
-      spotMargin: 0.5,    // m a hand-off spot keeps from every machine, hatch, post and the builder, and inside both reaches
+      spotMargin: 0.5,    // m a hand-off spot keeps from every machine, hatch, post, the builder and the lander's footprint, and inside both reaches
     },
   },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.

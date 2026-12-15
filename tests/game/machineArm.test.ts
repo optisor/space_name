@@ -137,6 +137,26 @@ describe('a machine arm', () => {
     expect(drops.items).toHaveLength(1);
   });
 
+  it('says whether it reaches a drop as it would take one: within 5 m, `below` and its stretch, and (given the drops) no ground in the way', () => {
+    // As above: a 3 m shaft, a 3 m wall in front of a drop, and a drop in the open; and one 5.5 m out.
+    const ground: Solidity = (x, y, z) => {
+      if (Math.abs(x - 2) < 0.5 && Math.abs(z + 2) < 0.5) return y < -3 ? 1 : -1;
+      if (x > 1.5 && x < 2.5 && Math.abs(z) < 1 && y < 3) return 1;
+      return y < 0 ? 1 : -1;
+    };
+    const drops = world(ground, [REGOLITH, 2, -2], [REGOLITH, 3.5, 0], [REGOLITH, 1, 3], [REGOLITH, 5.5, 0]);
+    const [shaft, walled, open, past] = drops.items, arm = new MachineArm(7, 'builder', SITE);
+    expect([shaft, walled, open, past].map((d) => arm.reaches(d))).toEqual([false, true, true, false]);
+    expect([shaft, walled, open, past].map((d) => arm.reaches(d, drops))).toEqual([false, false, true, false]);
+    // `below` under the foot, and the stretch from the shoulder (a point high up at the edge of its reach).
+    const at = (x: number, y: number) => ({ ...open, x, y, z: 0 });
+    expect([arm.reaches(at(3, -A.below)), arm.reaches(at(3, -A.below - 0.01))]).toEqual([true, false]);
+    expect([arm.reaches(at(4.9, 0)), arm.reaches(at(4.9, 4))]).toEqual([true, false]);
+    // And it takes just the one it says it reaches.
+    expect(run(drops, [[arm, regolith, new ArmInput()]], 12)).toHaveLength(1);
+    expect(drops.items).toEqual([shaft, walled, past]);
+  });
+
   it('takes the best-ranked wanted drop before a nearer one, then the next straight from the hopper', () => {
     const drops = world(flat, [SAND, 1.5, 0], [REGOLITH, 4, 0]);
     const rank: Want = (d) => (d.material === REGOLITH ? 0 : d.material === SAND ? 1 : -1);

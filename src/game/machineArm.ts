@@ -7,6 +7,8 @@ import { itemKg, type ItemKind } from './mass';
 const A = T.base.arm;
 /** Numeric method, not behaviour: m short of full stretch a drop's grip point must lie, so the joints never lock straight. */
 const SLACK = 0.05;
+/** The square of the farthest a drop's grip point may lie from the shoulder: full stretch less SLACK. */
+const FAR2 = (2 * A.link - SLACK) ** 2;
 
 /** What an arm uses of the drops. */
 export type ArmDrops = Pick<Drops, 'items' | 'claim' | 'owner' | 'release' | 'hold' | 'letGo' | 'take' | 'groundBetween' | 'putHeld'>;
@@ -363,16 +365,13 @@ export class MachineArm {
    * only for a wanted drop that would be the best so far.
    */
   private choose(drops: ArmDrops, want: Want, carry: number | null = null): boolean {
-    const f = this.site.foot, sh = f.y + A.shoulder, r2 = A.reach * A.reach, far = (2 * A.link - SLACK) ** 2;
-    const items = drops.items;
+    const f = this.site.foot, items = drops.items;
     let best: Drop | null = null, bestRank = Infinity, bestD = Infinity;
     for (let i = 0; i < items.length; i++) {
       const d = items[i];
       if (d.flight >= 0 || d.held || !d.resting || d.unsettled) continue;
+      if (!this.reaches(d) || drops.owner(d.id) !== NO_OWNER) continue;
       const dx = d.x - f.x, dz = d.z - f.z, h2 = dx * dx + dz * dz;
-      if (h2 > r2 || d.y < f.y - A.below) continue;
-      const dy = d.y + A.over - sh;
-      if (h2 + dy * dy > far || drops.owner(d.id) !== NO_OWNER) continue;
       const rank = want(d, this);
       if (rank < 0 || rank > bestRank || (rank === bestRank && h2 >= bestD)) continue;
       if (this.reachBlocked(drops, d, carry !== null)) continue;
@@ -386,6 +385,29 @@ export class MachineArm {
     this.t = carry ?? 0;
     this.moveTo(best.x, best.y + A.over, best.z, A.reachSeconds, A.lift, carry !== null);
     return true;
+  }
+
+  /**
+   * Whether the arm could take `d` where it lies: within reach of the post along the ground, no more than `below` under
+   * its foot and within the arm's stretch of the shoulder, as `choose` asks. Given `drops`, also with no ground on the
+   * way a reach to it would take the claw from where its move now ends (as `choose` looks once a move is done): that
+   * walks the ground, so it is for looks made every scanEvery, not every frame. Allocates nothing.
+   */
+  reaches(d: Drop, drops: ArmDrops | null = null): boolean {
+    return this.within(d.x, d.y, d.z) && !(drops && this.reachBlocked(drops, d, true));
+  }
+
+  /** Whether the claw can be put at (x, y, z), as it is over a drop there: `reaches` for a point. Allocates nothing. */
+  reachesClaw(x: number, y: number, z: number): boolean {
+    return this.within(x, y - A.over, z);
+  }
+
+  /** `reaches` for a drop's middle at (x, y, z). */
+  private within(x: number, y: number, z: number): boolean {
+    const f = this.site.foot, dx = x - f.x, dz = z - f.z, h2 = dx * dx + dz * dz;
+    if (h2 > A.reach * A.reach || y < f.y - A.below) return false;
+    const dy = y + A.over - (f.y + A.shoulder);
+    return h2 + dy * dy <= FAR2;
   }
 
   /**

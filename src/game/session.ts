@@ -465,6 +465,8 @@ export class GameSession {
       if (saved.corrupt) this.onMessage('Your saved progress for this planet could not be read; starting fresh at the pad. Your digging is kept.', true);
       if (saved.unread) this.onMessage("Your saved progress for this planet could not be read, so this visit won't be saved over it.", true);
     }
+    // The lander stands on this pad: a storage arm's hand-off spot keeps off its footprint.
+    this.base.setLander(this.lander.at);
     // Loaded or new, the mule settles onto the ground once it is loaded under it (it moves up out of rock or falls).
     this.mule.cargo.extraKg = this.crew.muleKg();
     this.mule.lookAgain();

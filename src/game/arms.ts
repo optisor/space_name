@@ -9,8 +9,6 @@ import { MachineArm, type ArmDrops, type ArmInput, type ArmSite, type Want } fro
 
 const A = T.base.arm;
 const S = T.base.storage;
-/** Numeric method, not behaviour: m short of full stretch the claw may go, as the arm's own reach check keeps it. */
-const SLACK = 0.05;
 /** No ground known anywhere: no hand-off spot is found. */
 const NO_GROUND = (): number => NaN;
 /** The builder unit's arm's key (and claim owner); an extractor's arm is keyed by its machine's id, from 1. */
@@ -96,14 +94,15 @@ export class BaseArms {
   private readonly stores = new Map<number, ArmInput>();
   /** Seconds each arm (as `list`) has rested since its last hand-out look. */
   private readonly sinceLook: number[] = [];
-  /** The base's footprints, as at `rev`, that a hand-off spot keeps clear of. */
+  /** The base's footprints, as at `rev`, that a hand-off spot keeps clear of (and the lander's, `blocked` adds). */
   private rects: Rect[] = [];
   private readonly pt = { x: 0, z: 0 };
   private readonly blocked = (x: number, z: number): boolean => {
     this.pt.x = x;
     this.pt.z = z;
     for (let i = 0; i < this.rects.length; i++) if (distToRect(this.rects[i], this.pt) < S.spotMargin) return true;
-    return false;
+    const l = this.base?.lander;
+    return !!l && Math.hypot(x - l.x, z - l.z) < T.base.landerFoot + S.spotMargin;
   };
   /** Where a hand-off spot's block is let go, the claw's point. */
   private readonly spot = { x: 0, y: 0, z: 0 };
@@ -212,23 +211,25 @@ export class BaseArms {
     return m?.kind === 'storage' && base.stores.get(a.key) === this.stores.get(a.key);
   }
 
-  /** Whether a machine's arm (the builder's, an extractor's) wants a drop and reaches it: a storage arm leaves it. */
+  /**
+   * Whether a machine's arm (the builder's, an extractor's) wants a drop and reaches it (`MachineArm.reaches`: along the
+   * ground, under its foot, at full stretch and with no ground in its claw's way): a storage arm leaves it. Asked only
+   * as a storage arm looks for a drop (every scanEvery) or grips one.
+   */
   private machineTakes(d: Drop): boolean {
-    const r2 = A.reach * A.reach;
     for (let i = 0; i < this.list.length; i++) {
       const o = this.list[i];
-      if (o.kind === 'storage') continue;
-      const f = o.site.foot, dx = d.x - f.x, dz = d.z - f.z;
-      if (dx * dx + dz * dz > r2) continue;
-      if ((o.kind === 'builder' ? this.wantBlock(d, o) : this.wantIce(d, o)) >= 0) return true;
+      if (o.kind === 'storage' || !o.reaches(d)) continue;
+      if ((o.kind === 'builder' ? this.wantBlock(d, o) : this.wantIce(d, o)) >= 0 && o.reaches(d, this.drops)) return true;
     }
     return false;
   }
 
   /**
    * A resting storage arm's look for a block to hand the builder (logistics design, 3): a block its queue lacks, the
-   * best-ranked the store holds, while no drop of a material the queue lacks lies within the builder's arm's reach (on
-   * the ground or in a claw) and no other arm is handing out. Into the tray when the arm reaches it, else onto a spot
+   * best-ranked the store holds, while no drop of a material the queue lacks is one the builder's arm reaches
+   * (`MachineArm.reaches`, ground on the way included: a drop down a pit it can never take holds nothing back) or has in
+   * its claw, and no other arm is handing out. Into the tray when the arm reaches it, else onto a spot
    * both arms reach; with neither, nothing.
    */
   private handOut(a: MachineArm, store: ArmInput, drops: ArmDrops, groundAt: (x: number, z: number) => number): void {
@@ -252,14 +253,15 @@ export class BaseArms {
       }
     }
     if (material < 0) return;
-    const bf = b.site.foot, r2 = A.reach * A.reach, items = drops.items;
+    const items = drops.items;
     for (let i = 0; i < items.length; i++) {
-      const d = items[i], dx = d.x - bf.x, dz = d.z - bf.z;
-      if (d.kind === 'block' && dx * dx + dz * dz <= r2 && u.wanted(d.material) >= 0) return;
+      const d = items[i];
+      if (d.kind !== 'block' || u.wanted(d.material) < 0) continue;
+      // In the builder's claw, or (not in another arm's claw) where its arm can take it.
+      if (d === b.target || (!d.held && b.reaches(d, drops))) return;
     }
-    const into = b.site.into, f = a.site.foot;
-    const h2 = (into.x - f.x) ** 2 + (into.z - f.z) ** 2, v = into.y - (f.y + A.shoulder);
-    if (h2 <= r2 && h2 + v * v <= (2 * A.link - SLACK) ** 2) {
+    const into = b.site.into;
+    if (a.reachesClaw(into.x, into.y, into.z)) {
       a.handOut(drops, store, material, into, u.input);
       return;
     }
@@ -271,11 +273,14 @@ export class BaseArms {
     a.handOut(drops, store, material, this.spot, null);
   }
 
-  /** Whether the builder's arm is bringing it a block: reaching for, gripping or carrying one. */
+  /**
+   * Whether a block is on its way to the builder: its arm reaching for, gripping or carrying one, or a storage unit's
+   * arm handing one out (into its tray or onto a spot for its arm).
+   */
   fetching(): boolean {
     for (let i = 0; i < this.list.length; i++) {
       const a = this.list[i];
-      if (a.key === BUILDER_ARM) return a.phase === 'reach' || a.phase === 'grip' || a.phase === 'swing';
+      if (a.kind === 'storage' ? a.handing !== null : a.key === BUILDER_ARM && (a.phase === 'reach' || a.phase === 'grip' || a.phase === 'swing')) return true;
     }
     return false;
   }

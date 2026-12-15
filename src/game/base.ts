@@ -284,6 +284,17 @@ export class Base {
     this.revision++;
   }
 
+  /** The lander's pad point (its middle on the ground), or null when not known; not saved: the session sets it each visit. */
+  get lander(): Vec3 | null {
+    return this.landerAt;
+  }
+  private landerAt: Vec3 | null = null;
+
+  setLander(at: Vec3 | null): void {
+    this.landerAt = at;
+    this.revision++;
+  }
+
   setBuilder(b: BuilderUnit | null): void {
     this.builder = b;
     this.revision++;
