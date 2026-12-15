@@ -43,6 +43,7 @@ import { GroundItemsView } from './groundItemsView';
 import { HelmetLamp } from './helmetLamp';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
+import { boards, equipStores, whatE } from './loadingPort';
 import { buildLander } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
 import { handTool, handsView, itemTitle, moveKit, slotView, stepOutRefusal, swapRefusal, toolTier, type HandsView } from './kitPlay';
@@ -113,6 +114,8 @@ export interface HudState {
   hatch: boolean;
   /** E opens the builder screen from here. */
   builder: boolean;
+  /** E opens the Hold at the loading port from here (logistics design, 1). */
+  port: boolean;
   /** The nearest hatch's room within room.near, or null (base part 1b, 4). */
   room: { status: RoomStatus; dist: number } | null;
   /** Build mode, or null when it is closed. */
@@ -197,6 +200,8 @@ export class GameSession {
   onFade: (opacity: number) => void = () => {};
   /** The builder screen opens or closes (main.ts shows it). */
   onBuilder: (open: boolean) => void = () => {};
+  /** The equipment screen closes: walking away from the loading port, or E there (main.ts closes it). */
+  onPanelClose: () => void = () => {};
 
   private planet: PlanetData | null = null;
   /** Laboured breathing while the tank is empty. */
@@ -268,6 +273,8 @@ export class GameSession {
   private builderView: BuilderView | null = null;
   /** The builder screen is open. */
   private builderOpen = false;
+  /** The equipment screen was opened at the loading port and is still open: the hold is offered outside (logistics design, 1). */
+  private portOpen = false;
   /** Tools, packs and charges lying on the ground (hold design, 2); `begin` makes them for the planet. */
   private groundItems = new GroundItems(() => NaN, 0);
   /** Their models in the scene. */
@@ -454,6 +461,7 @@ export class GameSession {
     this.air = NO_ROOM_AIR;
     this.crossing = null;
     this.builderOpen = false;
+    this.portOpen = false;
     this.roomsDirty = true;
     this.roomsBaseRev = -1;
     this.cells = null;
@@ -571,6 +579,7 @@ export class GameSession {
       this.builderOpen = false;
       this.onBuilder(false);
     }
+    this.closePort();
     this.scene.setProtected(null);
     this.scene.close();
     this.mats?.dispose();
@@ -637,11 +646,7 @@ export class GameSession {
       body: this.reachBody()?.kit ?? null,
       aboard: this.aboard,
       gravity: p ? typeOf(p).gravity : 0,
-      stores: {
-        ...(this.aboard ? { locker: this.lander.locker, hold: this.lander.hold } : {}),
-        ...(bag ? { backpack: bag } : {}),
-        ...(this.muleOpen() ? { mule: this.mule.cargo } : {}),
-      },
+      stores: equipStores({ aboard: this.aboard, atPort: this.portOpen, lander: this.lander, bag, mule: this.muleOpen() ? this.mule.cargo : null }),
       charge: this.chargeOf,
       commodities: p?.meta.geology.commodities ?? [],
       suitLimitKg: this.suitLimit(),
@@ -762,7 +767,7 @@ export class GameSession {
   /** Ground a set-down thing may lie on: not under a machine, a hatch or the builder, nor by the lander's feet. */
   private readonly freeGround = (x: number, z: number): boolean => {
     const S = G.setDown, l = this.lander.at;
-    return !this.shape.covers(x, z, S.clear) && Math.hypot(x - l.x, z - l.z) > S.landerClear;
+    return !this.shape.covers(x, z, S.clear) && Math.hypot(x - l.x, z - l.z) > S.landerClear && !this.lander.portCovers(x, z, S.clear);
   };
 
   private setDownPoint(): Vec3 {
@@ -1289,38 +1294,63 @@ export class GameSession {
       this.startFade('leave');
       return;
     }
-    // The builder unit stands within boarding distance of the lander: E there closes its screen rather than boarding.
-    if (this.builderOpen) {
-      this.builderOpen = false;
-      this.onBuilder(false);
-      return;
-    }
     this.eyeAt(this.eye);
     this.setChest();
-    const hs = this.base.hatchNear(this.chest);
-    // In a room the hatch comes first; outside, the lander does.
-    if (hs && this.air.room) {
-      this.cycleHatch(hs);
-      return;
-    }
-    if (this.boardsLander()) {
-      this.firing = false;
-      this.scene.setFiring(false);
-      this.startFade('board');
-      return;
-    }
-    if (hs) {
-      this.cycleHatch(hs);
-      return;
-    }
-    const u = this.base.builder;
-    if (u && this.nearBuilder(u)) {
-      this.builderOpen = true;
-      this.onBuilder(true);
-      return;
-    }
+    const hs = this.base.hatchNear(this.chest), u = this.base.builder, dir = this.scene.camera.getWorldDirection(this.ray);
     const i = this.crew.nearBody(this.chest, O.bodyReach, this.mule);
-    if (i >= 0) this.onPanel('body');
+    // An open screen closes first (the builder and the port stand within boarding distance); in a room the hatch comes
+    // first; then the port looked at, the lander, a hatch outside, the builder and a body (logistics design, 1).
+    switch (whatE({
+      builderOpen: this.builderOpen, portOpen: this.portOpen, hatch: !!hs, inRoom: !!this.air.room,
+      canBoard: this.lander.canBoard(this.eye), portLooked: this.lander.portLooked(this.eye, dir),
+      builderLooked: !!u && builderLooked(u, this.eye, dir), nearBuilder: !!u && this.nearBuilder(u), nearBody: i >= 0,
+    })) {
+      case 'closeBuilder':
+        this.builderOpen = false;
+        this.onBuilder(false);
+        break;
+      case 'closePort':
+        this.closePort();
+        break;
+      case 'hatch':
+        this.cycleHatch(hs!);
+        break;
+      case 'port':
+        this.portOpen = true;
+        this.onPanel('hold');
+        break;
+      case 'board':
+        this.firing = false;
+        this.scene.setFiring(false);
+        this.startFade('board');
+        break;
+      case 'builder':
+        this.builderOpen = true;
+        this.onBuilder(true);
+        break;
+      case 'body':
+        this.onPanel('body');
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** The port's screen closes (E there, or walking off): the hold goes back to aboard only. */
+  private closePort(): void {
+    if (!this.portOpen) return;
+    this.portOpen = false;
+    this.onPanelClose();
+  }
+
+  /** The equipment screen closed itself (Tab, Esc, or a click on the view): if it was open at the port, it is no longer. */
+  equipClosed(): void {
+    this.portOpen = false;
+  }
+
+  /** The port's screen closes once you are aboard or more than its close distance from it (logistics design, 1). */
+  private stepPort(): void {
+    if (this.portOpen && (this.aboard || !this.lander.nearPort(this.player))) this.closePort();
   }
 
   /** E at a hatch (base part 1b, 4): it cycles for `cycle` s, holding you still, then you stand beyond its far face. */
@@ -1367,10 +1397,10 @@ export class GameSession {
     this.saveNow();
   }
 
-  /** Whether E boards the lander here: within boarding distance, and not looking at the builder unit within its reach. */
+  /** Whether E boards the lander here: within boarding distance, looking at neither the builder unit nor the loading port. */
   private boardsLander(): boolean {
-    const u = this.base.builder;
-    return this.lander.canBoard(this.eye) && !(u && builderLooked(u, this.eye, this.scene.camera.getWorldDirection(this.ray)));
+    const u = this.base.builder, dir = this.scene.camera.getWorldDirection(this.ray);
+    return boards({ canBoard: this.lander.canBoard(this.eye), portLooked: this.lander.portLooked(this.eye, dir), builderLooked: !!u && builderLooked(u, this.eye, dir) });
   }
 
   /** Whether you are within the builder's reach of its box. */
@@ -1868,6 +1898,7 @@ export class GameSession {
         this.stepBase(dt);
         this.stepBuild(dt);
         this.stepBuilder(dt);
+        this.stepPort();
         this.stepCrossing(dt);
         // Aboard, the crew breathes the ship's oxygen; in a full room, the room's (the store pays while it has any, and
         // the suit tank never drains there: base part 1b, 4).
@@ -2369,6 +2400,7 @@ export class GameSession {
       inRoom: !!this.air.room,
       hatch: !this.aboard && !!this.base.hatchNear(this.chest),
       builder: !this.aboard && !!this.base.builder && this.nearBuilder(this.base.builder),
+      port: !this.aboard && this.lander.portLooked(this.eye, this.scene.camera.getWorldDirection(this.ray)),
       room: this.roomLine(),
       build: this.build?.open ? this.buildHud(this.build) : null,
     };

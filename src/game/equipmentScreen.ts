@@ -235,6 +235,9 @@ export class EquipmentScreen {
     };
   }
 
+  /** The screen closed (Tab, Esc, a click on the view, or the session closing it). */
+  onClose: () => void = () => {};
+
   isOpen(): boolean {
     return !this.root.hidden;
   }
@@ -252,10 +255,12 @@ export class EquipmentScreen {
   }
 
   close(): void {
+    const was = this.isOpen();
     this.root.hidden = true;
     this.picker.hidden = true;
     this.drag = null;
     this.preview = null;
+    if (was) this.onClose();
   }
 
   toggle(tab?: StoreId): void {

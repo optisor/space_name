@@ -231,6 +231,9 @@ session.onHud = (h) => {
 };
 // E at a body or the cockpit's Equip screen opens on (or switches to) their tab; Tab alone opens and closes it.
 session.onPanel = (tab) => (tab && screen.isOpen() ? screen.open(tab) : screen.toggle(tab));
+// The loading port's screen closes when you walk off or press E there; however it closes, the session hears of it.
+session.onPanelClose = () => screen.close();
+screen.onClose = () => session.equipClosed();
 session.onFade = (v) => hud.fade(v);
 hud.onChooseModule = (i) => session.chooseModule(i);
 
