@@ -241,7 +241,7 @@ export const TUNING = {
     mulePathMoved: 2,        // m you move from the goal it planned for before it plans again
     mulePathBlocked: 2,      // s blocked on its route before it plans again
     mulePathEvery: 5,        // s between plans at most while it follows
-    mulePathNear: 3,         // m from it or its route within which a dug or placed block has it plan again (and stops a climb)
+    mulePathNear: 3,         // m from it or its route within which a dug or placed block has it plan again (a climb goes on: muleClimbMargin)
     mulePathReach: 0.5,      // m from a waypoint that counts as there
     mulePathAlign: 0.1,      // m from a climb's start it drives to before it lines up
     mulePathExpand: 500,     // cells a plan looks at a step at most: the whole 40 m (about 20 000 cells) in 41 steps, under a second at 60 fps
@@ -255,6 +255,12 @@ export const TUNING = {
     muleClimbArms: 0.25,     // share of a climb by which the arms rest on the step (it drives to the edge meanwhile)
     muleClimbTip: 0.7,       // share by which the nose is fully up (or down)
     muleClimbAlongArms: 0.25, muleClimbAlongTip: 0.5, // share of the climb's way covered by those two points
+    // m past the 1.4 m width on either side of a climb's ground (its corridor: the climb's way, and a half length past
+    // each end for the footing it leaves and lands on): a change there stops the climb or its lining up, elsewhere not.
+    // About twice the 0.14 m its ground samples reach past the footprint (the muleGrid rounding and push out), so a block
+    // under any sample is in it, while one 2 m to the side of its path (1.5 m off at its near face) is not.
+    muleClimbMargin: 0.3,
+    muleClimbEase: 0.4,      // s a stopped climb's pitch and arms ease back to rest while it settles onto the ground
     muleTurnRate: 90,        // degrees a second it turns on the spot to line up square to an edge
     muleArmLength: 0.85,     // m, each front flipper arm
     muleArmPivot: 0.19,      // m, the arms' pivot (the front road wheel's axle) over the ground

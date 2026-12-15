@@ -293,6 +293,72 @@ describe('mule', () => {
     expect(m.y).toBeCloseTo(0, 3);
   });
 
+  /**
+   * A 1 m step at x = 2 with blocks dug out of it: each dig takes the top block of the column whose low corner is
+   * (x, z) and tells the mule. The ground is level with the flat below the step and level with its top past it.
+   */
+  const diggable = () => {
+    const dug = new Set<string>();
+    const step = ledge(1);
+    const s: Solid = (x, y, z) => (dug.has(`${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`) ? -1 : step(x, y, z));
+    const dig = (m: Mule, x: number, z: number) => {
+      dug.add(`${x},${x >= 2 ? 0 : -1},${z}`);
+      m.groundChanged([{ x, z }]);
+    };
+    return { s, dig };
+  };
+  /** The block whose centre is about 2 m to the side of the mule (left of it, driving east): not under its 1.4 m width. */
+  const beside = (m: Mule) => ({ x: Math.floor(m.x), z: Math.round(m.z + 1.5) });
+  type Stage = { climbStage: number };
+
+  it('climbs on while blocks are dug 2 m to the side of its path: one climb, never stopped, on top', () => {
+    const { s, dig } = diggable();
+    const m = new Mule(0, 0, 0);
+    let starts = 0, was = false, since = 0;
+    run(m, s, 12, far, (n) => {
+      since += DT;
+      if (since >= 0.5) {
+        since = 0;
+        const b = beside(n);
+        dig(n, b.x, b.z);
+      }
+      if (n.climbing && !was) starts++;
+      // A climb that ends ends on top: it is never stopped partway.
+      if (!n.climbing && was) expect(n.y).toBeCloseTo(1, 3);
+      was = n.climbing;
+    });
+    expect(starts).toBe(1);
+    expect(m.y).toBeCloseTo(1, 3);
+    expect(m.x).toBeGreaterThan(5);
+  });
+
+  it('lines up and climbs on while blocks are dug 2 m to the side: it lines up once, planning nothing meanwhile', () => {
+    const { s, dig } = diggable();
+    // At the climb's start, facing back west: it turns 180° to line up, 2 s at muleTurnRate.
+    const m = new Mule(0.25, 0, 0.25);
+    m.heading = Math.PI / 2;
+    let lineUps = 0, stage = 0, since = 0, plans = -1, climbs = 0;
+    run(m, s, 12, far, (n) => {
+      const now = (n as unknown as Stage).climbStage;
+      if (now !== 0 && now !== 3) {
+        if (stage === 0) lineUps++;
+        if (plans < 0) plans = n.plans;
+        expect(n.plans).toBe(plans);
+        since += DT;
+        if (since >= 0.5) {
+          since = 0;
+          const b = beside(n);
+          dig(n, b.x, b.z);
+        }
+      }
+      if (now === 3 && stage !== 3) climbs++;
+      stage = now;
+    });
+    expect(lineUps).toBe(1);
+    expect(climbs).toBe(1);
+    expect(m.y).toBeCloseTo(1, 3);
+  });
+
   it('drops a plan begun just before a climb once the climb is over, and never drives back down to it', () => {
     const g = G as { mulePathExpand: number };
     const was = g.mulePathExpand;

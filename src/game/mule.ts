@@ -2,7 +2,7 @@ import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { Cargo } from './cargo';
 import { restPose, climbPose, type ClimbPose } from './muleClimb';
-import { PathPlanner, Route, UP, WALK, type PathGround } from './mulePath';
+import { PathPlanner, Route, UP, WALK, touchesClimb, type PathGround } from './mulePath';
 import type { Solidity } from './player';
 
 const G = T.gear;
@@ -242,7 +242,10 @@ export class Mule {
   private planFrom = 0;
   /** The climb under way (mule path design, 3): 0 none, else ALIGN, CHECK or CLIMB. */
   private climbStage = 0;
-  /** Its fixed path: from where it began to the leg's end, the rise found, how long it takes and has taken. */
+  /**
+   * Its fixed path: from where it began to the leg's end (lining up and looking, the leg's start and end), the rise
+   * found, how long it takes and has taken.
+   */
   private fromX = 0;
   private fromY = 0;
   private fromZ = 0;
@@ -398,10 +401,12 @@ export class Mule {
   groundChanged(at?: readonly { x: number; z: number }[]): void {
     this.dirty = true;
     this.gen++;
-    // A change near a climb under way stops it (mule path design, 3); one being lined up is lined up again.
-    if (this.climbStage === CLIMB) {
-      if (!at || at.some((b) => segDist(b.x + BLOCK / 2, b.z + BLOCK / 2, this.fromX, this.fromZ, this.toX, this.toZ) <= G.mulePathNear)) this.stopClimb();
-    } else this.climbStage = 0;
+    // A change of the ground a climb uses (its corridor; a base change, anywhere) stops a climb under way (mule path
+    // design, 3) and has one being lined up or looked at lined up again; a change elsewhere touches neither.
+    if (this.climbStage !== 0 && (!at || at.some((b) => touchesClimb(b.x, b.z, b.x + BLOCK, b.z + BLOCK, this.fromX, this.fromZ, this.toX, this.toZ)))) {
+      if (this.climbStage === CLIMB) this.stopClimb();
+      else this.climbStage = 0;
+    }
     if (this.searching || this.escaping) this.rethink = true;
     if (!at) {
       this.planner?.forgetAll();
@@ -813,6 +818,11 @@ export class Mule {
     if (this.climbStage === 0) {
       if (Math.hypot(ax - this.x, az - this.z) > G.mulePathAlign) return this.drive(s, t, ax, az, 0, false);
       this.climbStage = ALIGN;
+      // The leg's ground, for groundChanged while it lines up and looks.
+      this.fromX = ax;
+      this.fromZ = az;
+      this.toX = bx;
+      this.toZ = bz;
     }
     if (this.climbStage === ALIGN) {
       const d = turn(heading - this.heading), most = G.muleTurnRate * RAD * t;

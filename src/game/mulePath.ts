@@ -16,6 +16,29 @@ export const WALK = 0;
 export const UP = 1;
 export const DOWN = 2;
 
+/** A climb corridor's half width, and how far it reaches past each end of the climb's way, m. */
+const CORRIDOR_W = G.muleWidth / 2 + G.muleClimbMargin;
+const CORRIDOR_END = G.muleLength / 2;
+
+/**
+ * Whether the box x0..x1, z0..z1 (a changed block's column) touches the ground a climb from (ax, az) to (bx, bz) uses:
+ * the corridor along its way, muleWidth / 2 + muleClimbMargin either side, reaching a footprint's half length past
+ * each end for the footing it leaves and lands on (mule path design, 3). A rectangle against a box, by their
+ * separating axes.
+ */
+export function touchesClimb(x0: number, z0: number, x1: number, z1: number, ax: number, az: number, bx: number, bz: number): boolean {
+  const len = Math.hypot(bx - ax, bz - az);
+  // A climb of no length (never planned) faces nowhere in particular: along x.
+  const ux = len > 0 ? (bx - ax) / len : 1, uz = len > 0 ? (bz - az) / len : 0;
+  const hl = len / 2 + CORRIDOR_END, hw = CORRIDOR_W;
+  // From the corridor's centre to the box's, and the box's half sides.
+  const dx = (x0 + x1) / 2 - (ax + bx) / 2, dz = (z0 + z1) / 2 - (az + bz) / 2, ex = (x1 - x0) / 2, ez = (z1 - z0) / 2;
+  if (Math.abs(dx) > ex + Math.abs(ux) * hl + Math.abs(uz) * hw) return false;
+  if (Math.abs(dz) > ez + Math.abs(uz) * hl + Math.abs(ux) * hw) return false;
+  if (Math.abs(dx * ux + dz * uz) > hl + ex * Math.abs(ux) + ez * Math.abs(uz)) return false;
+  return Math.abs(dz * ux - dx * uz) <= hw + ex * Math.abs(uz) + ez * Math.abs(ux);
+}
+
 const CELL = G.mulePathCell;
 /** Cells from the window's centre to its edge, its side, and all its cells. */
 const R = Math.ceil(G.mulePathRange / CELL);
