@@ -896,11 +896,11 @@ export class Mule {
     // At most muleBackUps back-ups between moments of progress: past that the spot is blocked, and waiting, planning
     // again and the side flip act. Reversing, backing up would carry it on toward its point: it waits instead.
     if (!Number.isNaN(this.turnBlocked) && !back && this.tracks.speed === 0 && this.backUps < G.muleBackUps) {
-      const back = this.roomBehind(s);
+      const behind = this.roomBehind(s);
       if (this.out) return IDLE;
-      if (back > 0) {
+      if (behind > 0) {
         this.sweep = 0;
-        this.backLeft = back;
+        this.backLeft = behind;
         this.backUps++;
         this.backWay = this.turnBlocked;
         return this.backUp(s, dt);
