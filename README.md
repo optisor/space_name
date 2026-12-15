@@ -158,6 +158,12 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
   strapped in. Where there is no way to you at all, it waits at the nearest spot it can reach and the HUD reads
   "Can't reach you: waiting"; it comes on as soon as you open a way. "Mule stuck" now means it cannot follow its own
   route. The design is in [docs/design/mule-path.md](docs/design/mule-path.md).
+- **It moves like a tracked vehicle.** It pivots on the spot with its tracks running opposite ways, at 45° a second
+  empty and 25° a second at its 10 t limit, and turns while driving by slowing its inner track, so it curves instead of
+  snapping round. It pulls away and slows down smoothly (to full speed in 1 s empty, 2 s full) and brakes in time for
+  where it stops; it backs up a short way instead of turning round twice, and gets out of a tight spot with a
+  three-point turn. Its tread runs round each track and its road wheels turn at that side's speed. The design is in
+  [docs/design/mule-tracks.md](docs/design/mule-tracks.md).
 - **The suit's load.** Your suit bears a fixed load beyond itself (300, 400 or 550 N by tier), so the same suit
   carries far more on the asteroid than on the heavy giant. What you wear on the body is part of the suit system;
   what is in your hands, on your belt and in your backpack counts. Past 60% of the limit you slow down and jump lower;
