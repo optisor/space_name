@@ -207,6 +207,19 @@ export class Drops {
     return best && !hiddenByGround(this.solidity, o, d, this.aim.dist) ? best : null;
   }
 
+  /**
+   * Whether solid or unknown ground lies on the straight way from a to b (a machine arm's shoulder to a drop's grip
+   * point), probed every raymarchStep as the aim is, b itself left out. Allocates nothing.
+   */
+  groundBetween(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.hypot(dx, dy, dz), step = T.voxel.raymarchStep;
+    for (let t = 0; t < len; t += step) {
+      const k = t / len;
+      if (isGround(this.solidity, ax + dx * k, ay + dy * k, az + dz * k)) return true;
+    }
+    return false;
+  }
+
   /** Past maxDrops the oldest drops go, with their claims; never one held in a claw. One pass, in place. */
   private trim(): void {
     let over = this.items.length - T.blockDig.maxDrops;

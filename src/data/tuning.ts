@@ -397,6 +397,7 @@ export const TUNING = {
       lift: 0.8,             // m the claw arcs up over the straight way while it reaches and swings
       over: 0.35,            // m over a drop's middle the wrist stops, so the fingers close round it
       rest: [0, 0.6],        // m, the folded wrist: out from the post toward its machine (0: straight over the post, clear of every hull and the builder's panel), and over the shoulder
+      below: 1.5,            // m under its post's foot a drop may lie and still be taken: not down a shaft or over a drop
       iceHopper: 4,          // ice-bearing items the extractor's hopper takes from its arms, besides the one melting
       post: { builder: [1.3, -0.4], extractor: [1.55, -0.95] }, // m in the machine's frame (x, z): each post, in the protected margin, off its front
       postWidth: 0.3,        // m across each post: a collision piece from its foot up to the shoulder, which walkers, the mule and set-down things keep off

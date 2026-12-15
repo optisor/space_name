@@ -53,6 +53,24 @@ describe('a machine arm', () => {
     expect(arm.target).toBeNull();
   });
 
+  it('leaves a drop down a shaft or behind a wall, and still takes one in the open', () => {
+    // A 3 m shaft beside the post, and a wall of placed blocks 3 m high between the post and a drop.
+    const ground: Solidity = (x, y, z) => {
+      if (Math.abs(x - 2) < 0.5 && Math.abs(z + 2) < 0.5) return y < -3 ? 1 : -1;
+      if (x > 1.5 && x < 2.5 && Math.abs(z) < 1 && y < 3) return 1;
+      return y < 0 ? 1 : -1;
+    };
+    const drops = world(ground, [REGOLITH, 2, -2], [REGOLITH, 3.5, 0], [REGOLITH, 1, 3]);
+    const [shaft, walled] = drops.items;
+    expect(shaft.y).toBeLessThan(-2.5);
+    expect(walled.y).toBeLessThan(0.2);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    expect(run(drops, [[arm, regolith, input]], 12)).toHaveLength(1);
+    expect(drops.items).toEqual([shaft, walled]);
+    expect(A.below).toBeGreaterThan(0);
+    expect(A.below).toBeLessThan(3);
+  });
+
   it('takes the best-ranked wanted drop before a nearer one, then the next straight from the hopper', () => {
     const drops = world(flat, [SAND, 1.5, 0], [REGOLITH, 4, 0]);
     const rank: Want = (d) => (d.material === REGOLITH ? 0 : d.material === SAND ? 1 : -1);

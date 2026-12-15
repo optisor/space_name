@@ -9,7 +9,7 @@ const A = T.base.arm;
 const SLACK = 0.05;
 
 /** What an arm uses of the drops. */
-export type ArmDrops = Pick<Drops, 'items' | 'claim' | 'owner' | 'release' | 'hold' | 'letGo' | 'take'>;
+export type ArmDrops = Pick<Drops, 'items' | 'claim' | 'owner' | 'release' | 'hold' | 'letGo' | 'take' | 'groundBetween'>;
 export type ArmPhase = 'rest' | 'reach' | 'grip' | 'swing' | 'fold';
 export type ArmKind = 'builder' | 'extractor';
 /** Where an arm works: its post's foot, the point over the hopper where it lets go, and where its folded claw points. */
@@ -188,8 +188,10 @@ export class MachineArm {
   }
 
   /**
-   * Claims the drop to take: lying, settled and unclaimed, within reach of the post along the ground and within the
-   * arm's stretch of the shoulder, wanted; the best rank, then the nearest. False when there is none.
+   * Claims the drop to take: lying, settled and unclaimed, within reach of the post along the ground, no more than
+   * `below` under its foot and within the arm's stretch of the shoulder, wanted, with no ground between the shoulder and
+   * it (a wall, the side of a shaft); the best rank, then the nearest. False when there is none. The ground is looked at
+   * only for a wanted drop that would be the best so far.
    */
   private choose(drops: ArmDrops, want: Want): boolean {
     const f = this.site.foot, sh = f.y + A.shoulder, r2 = A.reach * A.reach, far = (2 * A.link - SLACK) ** 2;
@@ -199,11 +201,12 @@ export class MachineArm {
       const d = items[i];
       if (d.flight >= 0 || d.held || !d.resting || d.unsettled) continue;
       const dx = d.x - f.x, dz = d.z - f.z, h2 = dx * dx + dz * dz;
-      if (h2 > r2) continue;
+      if (h2 > r2 || d.y < f.y - A.below) continue;
       const dy = d.y + A.over - sh;
       if (h2 + dy * dy > far || drops.owner(d.id) !== NO_OWNER) continue;
       const rank = want(d, this);
       if (rank < 0 || rank > bestRank || (rank === bestRank && h2 >= bestD)) continue;
+      if (drops.groundBetween(f.x, sh, f.z, d.x, d.y + A.over, d.z)) continue;
       best = d;
       bestRank = rank;
       bestD = h2;
