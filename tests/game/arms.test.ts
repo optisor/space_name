@@ -9,7 +9,7 @@ import { itemKg } from '../../src/game/mass';
 import { MuleGround } from '../../src/game/muleGround';
 import { Player, type MoveEnv, type MoveInput, type Solidity } from '../../src/game/player';
 import { ICE, REGOLITH } from '../../src/geology/materials';
-import { Drops, type Pickup } from '../../src/voxel/drops';
+import { Drops, NO_OWNER, type Pickup } from '../../src/voxel/drops';
 
 const DT = 1 / 60;
 const A = T.base.arm;
@@ -139,6 +139,21 @@ describe('the arms at work (machine arms design, 2)', () => {
     run(arms, base, drops, 4);
     expect(base.iceIn.count()).toBe(A.iceHopper);
     expect(drops.items.filter((d) => d.material === ICE)).toHaveLength(1);
+  });
+
+  it("keeps an extractor's arm still while its machine unfolds, then sets it to work", () => {
+    const base = new Base(), m = base.add({ kind: 'extractor', x: 0, y: 0.3, z: 0, yaw: 0, legs }), f = extractorSite(m).foot;
+    const drops = lay([ICE, f.x + 1.5, f.z - 1]), arms = new BaseArms(COMM);
+    let unfolding = true;
+    const waits = (key: number) => unfolding && key === m.id;
+    for (let s = 0; s < 2; s += DT) {
+      arms.step(DT, base, drops, waits);
+      drops.step(DT, far);
+    }
+    expect([arms.list[0].phase, drops.owner(drops.items[0].id)]).toEqual(['rest', NO_OWNER]);
+    unfolding = false;
+    arms.step(DT, base, drops, waits);
+    expect(arms.list[0].phase).toBe('reach');
   });
 
   it("feeds the extractor from its hopper's ice first, then the hold's", () => {

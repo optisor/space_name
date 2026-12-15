@@ -92,10 +92,25 @@ describe('the base view', () => {
     const arm = view.armOf(e.id)!;
     expect(added.some((a) => a.o === arm.root && a.key === MODULE_KEY)).toBe(true);
     expect(view.armOf(s.id)).toBeUndefined();
+    // Out of sight until the session first poses it, so it is never drawn unposed at the origin.
+    expect(arm.root.visible).toBe(false);
+    expect(view.unfolding(e.id)).toBe(false);
     base.remove(e.id);
     view.sync(base, false);
     expect(view.armOf(e.id)).toBeUndefined();
     expect(added.some((a) => a.o === arm.root)).toBe(false);
+  });
+
+  it("says an extractor is unfolding until its unfold is done, so its arm waits and stays out of sight", () => {
+    const { view } = stage();
+    const base = new Base(), e = base.add(mod('extractor', 10, 0));
+    view.sync(base, true);
+    expect(view.unfolding(e.id)).toBe(true);
+    view.update(base, T.base.unfold / 2);
+    expect(view.unfolding(e.id)).toBe(true);
+    view.update(base, T.base.unfold);
+    expect(view.unfolding(e.id)).toBe(false);
+    expect(view.unfolding(999)).toBe(false);
   });
 
   it('takes everything out on dispose', () => {

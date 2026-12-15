@@ -117,6 +117,12 @@ export class BaseView {
     return this.arms.get(id);
   }
 
+  /** Whether a machine is still unfolding (its arm waits, out of sight, until it is done). */
+  unfolding(id: number): boolean {
+    const s = this.shown.get(id);
+    return !!s && s.age < B.unfold;
+  }
+
   hatchModel(id: number): HatchModel | undefined {
     return this.hatchShown.get(id)?.model;
   }
@@ -153,6 +159,8 @@ export class BaseView {
       // A water extractor's arm (machine arms design, 2), from the shared materials the builder's arm compiled.
       if (m.kind === 'extractor') {
         const arm = buildArm(this.mats);
+        // Out of sight until the session poses it (and its machine has unfolded), so it never shows at the origin.
+        arm.root.visible = false;
         this.add(arm.root, MODULE_KEY);
         this.arms.set(m.id, arm);
       }

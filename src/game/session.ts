@@ -342,6 +342,8 @@ export class GameSession {
   private readonly feed = (): number => feedIce(this.base.iceIn.put, this.lander.hold, this.planet?.meta.geology.commodities ?? []);
   /** The machines' arms on this visit (machine arms design, 2). */
   private arms: BaseArms | null = null;
+  /** Whether an extractor's arm waits: its machine is still unfolding. Made once. */
+  private readonly armWaits = (key: number): boolean => this.baseView?.unfolding(key) ?? false;
   /** Scratch for posing an arm's model. */
   private readonly armPose: ArmPose = { yaw: 0, upper: 0, fore: 0, wrist: 0, grip: 0 };
   /** Why the kit has none of a kind, or null (also with free building). */
@@ -1466,7 +1468,7 @@ export class GameSession {
   /** The machines' arms (machine arms design, 2): each takes what its machine needs from the drops within its reach. */
   private stepArms(dt: number): void {
     const drops = this.scene.dig?.drops;
-    if (drops && this.arms) this.arms.step(dt, this.base, drops);
+    if (drops && this.arms) this.arms.step(dt, this.base, drops, this.armWaits);
   }
 
   /** The builder (base part 1b, 3): unloaded the first time you are outside, then it works; its screen closes when you walk off. */
@@ -2115,13 +2117,23 @@ export class GameSession {
     v.drawScreens(baseScreen(this.base.screenState(this.sun)));
   }
 
-  /** Poses each arm's model where its arm is. Allocates nothing. */
+  /**
+   * Poses each arm's model where its arm is; an extractor's shows once posed and its machine has unfolded (the builder's
+   * shows with the builder). Allocates nothing.
+   */
   private drawArms(): void {
-    const a = this.arms;
+    const a = this.arms, v = this.baseView;
     if (!a) return;
     for (let i = 0; i < a.list.length; i++) {
-      const arm = a.list[i], m = arm.key === BUILDER_ARM ? this.builderView?.arm : this.baseView?.armOf(arm.key);
-      if (m) poseArm(m, arm, this.armPose);
+      const arm = a.list[i];
+      if (arm.key === BUILDER_ARM) {
+        if (this.builderView) poseArm(this.builderView.arm, arm, this.armPose);
+        continue;
+      }
+      const m = v?.armOf(arm.key);
+      if (!m || !v) continue;
+      poseArm(m, arm, this.armPose);
+      m.root.visible = !v.unfolding(arm.key);
     }
   }
 

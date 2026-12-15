@@ -47,12 +47,17 @@ export class BaseArms {
 
   constructor(private readonly commodities: readonly string[]) {}
 
-  /** Runs every arm dt seconds; how many drops landed in their machines. Allocates nothing once in step with the base. */
-  step(dt: number, base: Base, drops: ArmDrops): number {
+  /**
+   * Runs every arm dt seconds, but for an extractor's whose machine `waits` (still unfolding): it neither moves nor looks
+   * for drops. How many drops landed in their machines. Allocates nothing once in step with the base.
+   */
+  step(dt: number, base: Base, drops: ArmDrops, waits: ((key: number) => boolean) | null = null): number {
     this.sync(base, drops);
     let n = 0;
     for (let i = 0; i < this.list.length; i++) {
-      const a = this.list[i], input = a.kind === 'builder' ? (this.unit?.input ?? null) : base.iceIn;
+      const a = this.list[i];
+      if (waits && a.kind === 'extractor' && waits(a.key)) continue;
+      const input = a.kind === 'builder' ? (this.unit?.input ?? null) : base.iceIn;
       if (input && a.step(dt, drops, a.kind === 'builder' ? this.wantBlock : this.wantIce, input)) n++;
     }
     return n;
