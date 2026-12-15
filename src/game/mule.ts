@@ -46,7 +46,9 @@ const HALVINGS = Math.ceil(Math.log2(G.muleCell / SCAN_PRECISION));
 const LIFT = 0.05;
 const TABLE = 2048;
 // Numeric method, not behaviour: the looks kept along a straight line (a power of two), the least spacing between two
-// kept (m), and how near the line's heading and the line a move must be to count as on it (rad, m).
+// kept (m), and how near the line's heading and the line a move must be to count as on it (rad, m). Two kept looks lie
+// at most SWEEP_GAP plus one step's move apart (about 5 cm, under one muleGrid step), so a move between them reads no
+// sample column the looks did not: what lies between them is what they found, taken in proportion.
 const SWEEP = 64;
 const SWEEP_GAP = 0.02;
 const ON_LINE = 1e-6;
@@ -184,7 +186,7 @@ export class Mule {
   private checkCentre = 0;
   /** The ground under the centre where it last settled (y is the footprint's highest point); NaN before it has. */
   private base = NaN;
-  /** Seconds without progress, and progress since then, m. */
+  /** Seconds without progress, and net closing on what it drives at since then, m (below 0 after moving away). */
   private stall = 0;
   private gain = 0;
   /** Which side steering tries first (+1 turns the heading up), and when it next swaps. */
@@ -329,8 +331,10 @@ export class Mule {
   /** m left to back straight up to make room for the turn toward backWay (a three-point turn), 0 when not backing. */
   private backLeft = 0;
   private backWay = NaN;
-  /** This step backed up (backUp). */
-  private backed = false;
+  /** Back-ups started since it last made progress (muleBackUps at most). */
+  private backUps = 0;
+  /** The sweep under way tries the kept side way before the direct one (muleSteerHold). */
+  private hold = false;
   /**
    * The looks that passed while it drove straight along one line (heading sweepH from (sweepX, sweepZ), in this ground
    * generation): each at sweepS m along it, with what it found (rest height, ground under the centre, slope along and
@@ -675,7 +679,15 @@ export class Mule {
     // the first refused where it stands), it drives toward that instead. A way whose move is refused leaves all as it was.
     const spun = tr.spinning, was = this.spinWay;
     if (spun && h !== was && Math.abs(turn(face - this.heading)) <= PIVOT) tr.spinning = false;
-    tr.plan(this.heading, h, dt, this.top(tr.back), accel(load), turnRate(load), way, way < room ? 0 : exit);
+    // A soft stop point (keep over 0: the follow distance, a waypoint's reach) coming nearer faster than it can brake
+    // (you walking toward it, a nearer waypoint) is braked for at its acceleration and may be rolled past; only a hard
+    // one (keep 0: a climb's start, an escape spot) is never passed. A near look's way stays hard.
+    let to0 = way;
+    if (keep > 0 && way === room) {
+      const a = accel(load), v1 = Math.max(0, Math.abs(tr.speed) - a * dt);
+      to0 = Math.max(room, v1 * dt + (v1 * v1) / (2 * a));
+    }
+    tr.plan(this.heading, h, dt, this.top(tr.back), accel(load), turnRate(load), to0, way < room ? 0 : exit);
     const to = tr.turnTo;
     if (tr.spinning) this.spinWay = h;
     // Once a turn was refused where it stands this sweep, only a way it can drive along is taken: turning on the spot
@@ -835,10 +847,13 @@ export class Mule {
     // The direct heading, the kept steering heading, then the nearest turns either side: kept while it stays passable
     // (choosing afresh each step dithers between the two sides along a wall). A side way picked at a refusal is tried
     // before the direct one for muleSteerHold of travel, so it cannot dither between the two either.
-    const hold = this.steerHold > 0 && Math.abs(turn(this.steer - direct)) <= KEEP;
-    if (this.sweep === 0) this.turnBlocked = NaN;
+    // Decided as a sweep starts, and kept through a sweep the budget cut short.
+    if (this.sweep === 0) {
+      this.turnBlocked = NaN;
+      this.hold = this.steerHold > 0 && Math.abs(turn(this.steer - direct)) <= KEEP;
+    }
     for (; this.sweep < CANDIDATES; this.sweep++) {
-      const i = hold && this.sweep < 2 ? 1 - this.sweep : this.sweep;
+      const i = this.hold && this.sweep < 2 ? 1 - this.sweep : this.sweep;
       let h: number;
       if (i === 0) {
         // Within ARRIVE of its stop point the way to it is noise: it holds its heading for the last millimetre.
@@ -869,12 +884,15 @@ export class Mule {
     }
     // Every way blocked. Stopped, with a way it could not turn toward where it stands, it backs straight up to make room
     // (a three-point turn) when the way back is passable; else it waits before sweeping again, slowing meanwhile.
-    if (!Number.isNaN(this.turnBlocked) && this.tracks.speed === 0) {
+    // At most muleBackUps back-ups between moments of progress: past that the spot is blocked, and waiting, planning
+    // again and the side flip act.
+    if (!Number.isNaN(this.turnBlocked) && this.tracks.speed === 0 && this.backUps < G.muleBackUps) {
       const back = this.roomBehind(s);
       if (this.out) return IDLE;
       if (back > 0) {
         this.sweep = 0;
         this.backLeft = back;
+        this.backUps++;
         this.backWay = this.turnBlocked;
         return this.backUp(s, dt);
       }
@@ -883,6 +901,13 @@ export class Mule {
     this.retry = G.muleRetry;
     this.coast(s, dt);
     return IDLE;
+  }
+
+  /** A back-up under way and a kept side way end: the way they served no longer holds (a new route, a search, a toggle). */
+  private endManoeuvre(): void {
+    this.backLeft = 0;
+    this.steerHold = 0;
+    this.hold = false;
   }
 
   /** How far straight back it may back up (muleBackUp, or a half or a quarter of it): the footprint there passable; else 0. */
@@ -908,7 +933,6 @@ export class Mule {
     tr.turnTo = this.heading;
     const ok = this.place(s, dt, false, 0, 0);
     if (this.out) return IDLE;
-    this.backed = true;
     this.backLeft -= Math.hypot(this.x - x0, this.z - z0);
     if (!ok) {
       // Refused: it waits before sweeping again, as when every way is blocked.
@@ -936,7 +960,6 @@ export class Mule {
     this.started = Mule.clock();
     this.planTook = 0;
     this.frame = dt;
-    this.backed = false;
     this.tracks.still();
     this.drove = false;
     if (s !== this.lastSolid) {
@@ -1015,8 +1038,9 @@ export class Mule {
           // A new route: its distances are to another point, so this step counts neither way.
         } else if (this.wp !== wp) this.progress();
         else {
-          // Backing up for a three-point turn is a debt: closing again what it backed away is not progress.
-          this.gain = this.backed ? this.gain + before - after : Math.max(this.gain < 0 ? this.gain : 0, this.gain + before - after);
+          // Net closing since it last made progress: what it moved away (backing up, a side way, a turn round) must be made
+          // up first, so going back and forth is never progress (mule tracks design, 2).
+          this.gain += before - after;
           if (this.gain >= G.muleGain) this.progress();
           else {
             this.stall += t;
@@ -1263,6 +1287,7 @@ export class Mule {
    */
   private take(p: PathPlanner): void {
     this.route = p.swap(this.route);
+    this.endManoeuvre();
     this.planned = true;
     this.sincePlan = 0;
     this.blocked = 0;
@@ -1424,6 +1449,7 @@ export class Mule {
       // A climb being lined up is dropped (a guard: the change under it has already dropped it): it drives elsewhere.
       this.climbStage = 0;
       this.searching = true;
+      this.endManoeuvre();
       this.searchRing = 1;
       this.searchSpot = 0;
       this.searched = 0;
@@ -1468,6 +1494,7 @@ export class Mule {
     this.stuck = false;
     this.leg = G.muleFlip;
     this.nextFlip = G.muleFlip;
+    this.backUps = 0;
   }
 
   /**
@@ -1486,6 +1513,7 @@ export class Mule {
 
   toggle(): MuleMode {
     this.mode = this.mode === 'follow' ? 'stay' : 'follow';
+    this.endManoeuvre();
     // Staying it plans nothing; following again it plans afresh (mule path design, 2).
     this.planner?.cancel();
     if (this.climbStage !== CLIMB) this.climbStage = 0;

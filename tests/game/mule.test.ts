@@ -757,7 +757,7 @@ describe('mule', () => {
     expect(kept.lowest).toBeGreaterThan(-0.01);
     expect([kept.x, kept.y, kept.z]).toEqual([free.x, free.y, free.z]);
     // Following a target beyond the hole: it escapes, then steers round the hole, all within budget.
-    const led = undermine({ follow: far, seconds: 45, calls: budget });
+    const led = undermine({ follow: far, seconds: 55, calls: budget });
     expect(led.most).toBeLessThanOrEqual(budget);
     expect(led.lowest).toBeGreaterThan(-0.01);
     expect(led.x).toBeGreaterThan(10);
@@ -1192,8 +1192,12 @@ describe('mule', () => {
       const m = new Mule(0.8, 0, 0);
       m.heading = -Math.PI / 2;
       const you = { x: 6, y: 0, z: 6 * side };
-      let back = 0, flips = 0, sign = 0;
+      let back = 0, flips = 0, sign = 0, was = 0;
       run(m, wall, 15, you, (n) => {
+        // Backing up, and easing out of it, its speed changes by no more than its acceleration a step.
+        const now = n.tracks.speed;
+        if (now < 0 || was < 0) expect(Math.abs(now - was)).toBeLessThanOrEqual(accel(0) * DT + 1e-9);
+        was = now;
         for (const c of footprint(n, 0.36)) expect(c.x >= 2 && c.x < 3 && Math.abs(c.z) < 1.5).toBe(false);
         const v = n.tracks.speed, s = Math.sign(v);
         back = Math.max(back, -v);
@@ -1206,6 +1210,36 @@ describe('mule', () => {
       expect(flips).toBeLessThanOrEqual(3);
       expect(flat(m, you)).toBeLessThan(G.muleFollow + 0.1);
       expect(m.stuck).toBe(false);
+    }
+  });
+
+  it('backs up at most muleBackUps times where it is truly stuck, and still reports stuck', () => {
+    // The stuck test's closed pit, the planner told the ground is flat: its route runs into the wall again and again.
+    const pit: Solid = (x, y, z) => (y < 0 || (y < 2 && (Math.abs(x) >= 3 || Math.abs(z) >= 3)) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    let backUps = 0, was = 0;
+    run(m, pit, 60, far, (n) => {
+      if (n.tracks.speed < 0 && was >= 0) backUps++;
+      was = n.tracks.speed;
+    }, flatGround);
+    expect(backUps).toBeGreaterThan(0);
+    expect(backUps).toBeLessThanOrEqual(G.muleBackUps);
+    expect(m.stuck).toBe(true);
+  });
+
+  it('never drops its speed by more than its acceleration a step when you walk toward it', () => {
+    for (const walk of [1, 1.7, 2.3, 3, 4.1, 5]) {
+      const m = new Mule(0, 0, 0);
+      m.heading = -Math.PI / 2;
+      const you = { x: 14, y: 0, z: 0 };
+      const check = smooth(accel(0));
+      run(m, floor, 2, you, check);
+      // You walk toward it: the follow distance closes faster than it can brake.
+      run(m, floor, 2, you, (n) => {
+        you.x -= walk * DT;
+        check(n);
+      });
+      expect(m.x).toBeGreaterThan(2);
     }
   });
 

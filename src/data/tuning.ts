@@ -271,7 +271,8 @@ export const TUNING = {
     muleReverse: 3,          // m at most to a point behind it that it reverses to rather than turning round
     muleReverseSpeed: 0.5,   // share of its speed it reverses at
     muleGauge: 1.06,         // m between the middles of its two tracks: turning at w rad/s runs them w × this apart
-    muleBackUp: 1,           // m at most it backs straight up to make room when the turn toward its way is refused where it stands
+    muleBackUp: 1,           // m at most it backs straight up to make room when the turn toward its way is refused where it stands (or half, or a quarter of it, when that is all the room behind)
+    muleBackUps: 3,          // back-ups at most between two moments of progress: past that the spot counts as blocked, so it waits, plans again and turns to the other side
     muleSteerHold: 1,        // m it keeps a side way the steering picked at a refusal before trying the direct way again
     muleArmLength: 0.85,     // m, each front flipper arm
     muleArmPivot: 0.19,      // m, the arms' pivot (the front road wheel's axle) over the ground
