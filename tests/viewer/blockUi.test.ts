@@ -4,7 +4,7 @@ import { GRANITE, REGOLITH, SANDSTONE, material } from '../../src/geology/materi
 import { materialForKey, placeFromStock, stockRows } from '../../src/viewer/blockUi';
 import { BlockGrids, placedState } from '../../src/voxel/blocks';
 import { BlockDamage } from '../../src/voxel/damage';
-import { Inventory } from '../../src/voxel/inventory';
+import { Cargo } from '../../src/game/cargo';
 import { SolidityField } from '../../src/voxel/solidity';
 import { Stock } from '../../src/voxel/stock';
 import { FakeVolume, SEED, makeHeights } from '../voxel/fixtures';
@@ -50,10 +50,10 @@ describe('block UI', () => {
 
   it('places from an inventory the same way, and it is empty after its last block', () => {
     const heights = makeHeights(), field = new SolidityField(heights, new FakeVolume(heights), SEED);
-    const blocks = new BlockGrids(), inv = new Inventory(2, 50), d = new BlockDamage(), y = Math.floor(heights.height(30.5, 30.5)) + 2;
-    inv.add({ kind: 'block', material: GRANITE, slot: 0, tonnes: 0 });
+    const blocks = new BlockGrids(), inv = new Cargo(Infinity), d = new BlockDamage(), y = Math.floor(heights.height(30.5, 30.5)) + 2;
+    inv.add({ kind: 'block', material: GRANITE }, 1);
     expect(placeFromStock(field, blocks, { x: 30, y, z: 30 }, GRANITE, { x: 0, y: 200, z: 0 }, inv, d).ok).toBe(true);
     expect(blocks.state(30, y, 30)).toBe(placedState(GRANITE));
-    expect(inv.empty()).toBe(true);
+    expect(inv.count(GRANITE)).toBe(0);
   });
 });

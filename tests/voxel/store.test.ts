@@ -22,6 +22,15 @@ function dug(): BlockGrids {
 }
 
 describe('dig store', () => {
+  it('saves every chunk of a flush in one backend call', async () => {
+    const kv = new MemoryKv(), write = vi.spyOn(kv, 'write'), ds = new DigStore(kv), d = new BlockGrids();
+    d.set(24, 40, 40, BROKEN);
+    d.set(-5, 3, 70, BROKEN);
+    await ds.save('p', 1, d, d.keys());
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write.mock.calls[0][0].length).toBe(2);
+  });
+
   it('saves and loads block grids per planet and version, under the block format marker', async () => {
     const kv = new MemoryKv(), store = new DigStore(kv), b = dug();
     await store.save('storm-1', 7, b, b.keys());

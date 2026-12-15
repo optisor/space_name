@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BUILD_KINDS } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import { ModelMaterials } from '../../src/game/itemModels';
-import { BUILD_VIEW, buildHatch, ghostMaterial, paintGhost } from '../../src/game/moduleModels';
+import { buildHatch } from '../../src/game/moduleModels';
 
 describe('the hatch model', () => {
   it('fits its two cells, standing on its floor, with a screen on each face', () => {
@@ -21,14 +20,5 @@ describe('the hatch model', () => {
     expect(b.material).toBe(screen);
     expect(f.position.z).toBeGreaterThan(0);
     expect(b.position.z).toBeLessThan(0);
-  });
-
-  it('paints as a ghost, and every build kind has a picture direction', () => {
-    const m = buildHatch(new ModelMaterials()), mat = ghostMaterial();
-    paintGhost(m, mat);
-    m.root.traverse((c) => {
-      if (c instanceof THREE.Mesh) expect(c.material).toBe(mat);
-    });
-    for (const k of BUILD_KINDS) expect(BUILD_VIEW[k]).toHaveLength(3);
   });
 });

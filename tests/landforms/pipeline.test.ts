@@ -5,7 +5,7 @@ import { BASALT, INTRUSION } from '../../src/geology/materials';
 import { buildGeology } from '../../src/geology/model';
 import { restoredY } from '../../src/geology/structure';
 import { registerLandform, unregisterLandform } from '../../src/landforms';
-import { GENERATOR_VERSION, generateParts } from '../../src/planetgen/generate';
+import { generateParts } from '../../src/planetgen/generate';
 import { HeightField } from '../../src/planetgen/heightField';
 import { chooseLandingAreas, flattenPads } from '../../src/planetgen/landing';
 import { generateHeights } from '../../src/planetgen/terrain';
@@ -23,7 +23,6 @@ describe('generation with landforms', () => {
 
   it('stores the landforms and their scale in the geology', () => {
     const g = parts().geology;
-    expect(GENERATOR_VERSION).toBe(7);
     expect(g.landforms.map((l) => l.id).sort()).toEqual(['testBuilt', 'testCut', 'testRaised']);
     expect(g.landformScale).toBeGreaterThan(0);
   });

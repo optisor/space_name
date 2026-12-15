@@ -1,12 +1,12 @@
 // tests/render/terrainMaterial.test.ts
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { REGOLITH, SALT, SAND } from '../../src/geology/materials';
+import { REGOLITH, SAND } from '../../src/geology/materials';
 import { TUNING as T } from '../../src/data/tuning';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { createCurveDepthMaterial, createTerrainMaterial, createWorldUniforms, curveVertex, injectTerrain } from '../../src/render/terrainMaterial';
 import { FRAGMENT_COLOUR, FRAGMENT_HEAD, FRAGMENT_NORMAL } from '../../src/render/terrainShader';
-import { addHoleTestFor, createHoleDepthMaterial, createHoleUniforms, holeMaterial } from '../../src/render/terrainMaterial';
+import { createHoleDepthMaterial, createHoleUniforms, holeMaterial } from '../../src/render/terrainMaterial';
 
 const shaderOf = () => ({
   vertexShader: THREE.ShaderLib.standard.vertexShader,
@@ -53,11 +53,8 @@ describe('terrain material', () => {
     expect(out).toContain('instanceMatrix * mvPosition');
     expect(out.split('uniform vec3 uEye').length - 1).toBe(1);
     expect(out.split('uniform float uCurve').length - 1).toBe(1);
-  });
-  it('curveVertex drops in world space and keeps instancing', () => {
-    const out = curveVertex(THREE.ShaderLib.standard.vertexShader);
+    // The drop is in world space.
     expect(out).toContain('viewMatrix * wp');
-    expect(out).toContain('instanceMatrix');
   });
   it('curveVertex also works on the depth shader used for shadows', () => {
     const out = curveVertex(THREE.ShaderLib.depth.vertexShader);
@@ -201,6 +198,5 @@ describe('carvable look', () => {
     expect(ds.vertexShader).toContain('instanceMatrix * mvPosition');
     expect(ds.fragmentShader).toContain('discard');
     expect(depth.customProgramCacheKey()).toBe('hole-curve-depth-1');
-    expect(typeof addHoleTestFor).toBe('function');
   });
 });

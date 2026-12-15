@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { MemoryBlobStore, type BlobStore } from '../../src/store/blobStore';
-import { CachedBlobStore, MemoryByteCache } from '../../src/store/cachedBlobStore';
 import { createBlobHandler, type MiniRequest, type MiniResponse } from '../../src/store/devBlobPlugin';
 import { HttpBlobStore } from '../../src/store/httpBlobStore';
 import { NodeFileStore } from '../../src/store/nodeFileStore';
@@ -87,32 +86,5 @@ describe('dev blob handler', () => {
     let passed = false;
     handler({ method: 'GET', url: '/src/main.ts', async *[Symbol.asyncIterator]() {} }, {} as MiniResponse, () => (passed = true));
     expect(passed).toBe(true);
-  });
-});
-
-describe('CachedBlobStore', () => {
-  it('downloads once, then serves the local copy', async () => {
-    const remote = new MemoryBlobStore();
-    await remote.put('giant-5', bytes(4, 5));
-    let gets = 0;
-    const counting: BlobStore = { list: () => remote.list(), put: (i, b) => remote.put(i, b), get: (i) => (gets++, remote.get(i)) };
-    const cache = new MemoryByteCache();
-    const s = new CachedBlobStore(counting, cache);
-    expect(await s.isCached('giant-5')).toBe(false);
-    expect(await s.get('giant-5')).toEqual(bytes(4, 5));
-    expect(await s.get('giant-5')).toEqual(bytes(4, 5));
-    expect(gets).toBe(1);
-    expect(await s.isCached('giant-5')).toBe(true);
-  });
-  it('returns null for blobs that exist nowhere', async () => {
-    const s = new CachedBlobStore(new MemoryBlobStore(), new MemoryByteCache());
-    expect(await s.get('moon-404')).toBeNull();
-  });
-  it('writes through to the remote and the cache', async () => {
-    const remote = new MemoryBlobStore();
-    const s = new CachedBlobStore(remote, new MemoryByteCache());
-    await s.put('moon-3', bytes(7));
-    expect(await remote.get('moon-3')).toEqual(bytes(7));
-    expect(await s.isCached('moon-3')).toBe(true);
   });
 });

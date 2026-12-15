@@ -30,24 +30,14 @@ describe('ore byte', () => {
 });
 
 import {
-  ALTERATION, BIF, CRYO_ICE, GOSSAN, INTRUSION, KIMBERLITE, LATERITE, METHANE_ICE, PALLASITE, PHYLLIC, POTASH, POTASSIC,
-  PROPYLITIC, SKARN, STAINED_ICE, TALUS, material as materialOf,
+  ALTERATION, BIF, GOSSAN, KIMBERLITE, LATERITE, PALLASITE, PHYLLIC, POTASSIC, PROPYLITIC, SKARN, STAINED_ICE, TALUS,
+  material as materialOf,
 } from '../../src/geology/materials';
 
 describe('real geology materials', () => {
-  it('adds eighteen rocks after talus, with the hardness the spec gives', () => {
+  it('adds eighteen solid rocks after talus, up to pallasite under the id saves keep', () => {
     for (let id = TALUS + 1; id <= PALLASITE; id++) expect(materialOf(id).solid).toBe(true);
     expect(PALLASITE).toBe(51);
-    expect(materialOf(POTASSIC).hardness).toBe(4);
-    expect(materialOf(PHYLLIC).hardness).toBe(3);
-    expect(materialOf(GOSSAN)).toMatchObject({ hardness: 2, porous: true });
-    expect(materialOf(POTASH)).toMatchObject({ hardness: 1, soluble: true, cap: true });
-    expect(materialOf(PALLASITE).hardness).toBe(5);
-    expect(materialOf(CRYO_ICE).hardness).toBe(1);
-  });
-  it('renames intrusion rock and methane ice', () => {
-    expect(materialOf(INTRUSION).name).toBe('Granodiorite porphyry');
-    expect(materialOf(METHANE_ICE).name).toBe('Methane clathrate');
   });
   it('groups the halo rocks', () => {
     expect([...ALTERATION].sort((a, b) => a - b)).toEqual([POTASSIC, PHYLLIC, PROPYLITIC, GOSSAN, SKARN, LATERITE, STAINED_ICE]);

@@ -154,9 +154,7 @@ describe('describeCell', () => {
           return;
         }
       }
-    // No granite in this planet's top 50 m: the story of any rock still carries its own fields.
-    const d = describeCell(geo, p.volume, p.heights, colors, 300, p.heights.height(300, 220) - 30, 220)!;
-    expect(d.story).toHaveProperty('host');
+    expect.fail("no granite in this planet's top 50 m to describe");
   });
 });
 

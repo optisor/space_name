@@ -51,6 +51,8 @@ describe('taking back', () => {
     const m = base.add({ kind: 'generator', x: 5.5, y: 0.2, z: 8, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2] });
     expect(pickPiece(base, { x: 5.5, y: 1, z: -5 }, { x: 0, y: 0, z: 1 }, 12)).toEqual({ kind: 'hatch', hatch: h });
     expect(pickPiece(base, { x: 5.5, y: 1, z: 15 }, { x: 0, y: 0, z: -1 }, 12)).toEqual({ kind: 'module', module: m });
+    // The generator's near face is 6 m off: out of a 5 m reach.
+    expect(pickPiece(base, { x: 5.5, y: 1, z: 15 }, { x: 0, y: 0, z: -1 }, 5)).toBeNull();
     expect(pickPiece(base, { x: 5.5, y: 1, z: -5 }, { x: 0, y: 0, z: -1 }, 12)).toBeNull();
   });
 

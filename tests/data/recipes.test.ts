@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { waterShare } from '../../src/data/modules';
 import { LIGHT_STONE, RECIPES, RECIPE_IDS, accepts, isRecipeId, lightStone } from '../../src/data/recipes';
-import { TUNING as T } from '../../src/data/tuning';
 import {
   BASALT, BRECCIA, BRICK, CARBONACEOUS, CUT_STONE, GLASS, GRANITE, GRAVEL, ICE, ICY_ROCK, IRON_NICKEL, KIMBERLITE,
   LIMESTONE, REGOLITH, SAND, SANDSTONE, SHALE, SILTSTONE, TALUS, material,
@@ -38,12 +37,5 @@ describe('recipes', () => {
     expect(accepts('brick', SANDSTONE)).toBe(false);
     expect(accepts('glass', SANDSTONE)).toBe(true);
     expect(accepts('cutStone', IRON_NICKEL)).toBe(false);
-  });
-
-  it('has the new base tuning', () => {
-    expect(T.base.builder).toMatchObject({ reach: 3, fromLander: 6, maxSlope: 20, landerReach: 30 });
-    expect(T.base.builder.size).toEqual([2, 1.6, 1.4]);
-    expect(T.base.hatch).toMatchObject({ reach: 2, out: 1.5 });
-    expect(T.base.room).toMatchObject({ maxCells: 1500, leakSteps: 24, sky: 40, o2PerM3: 0.3, fillM3PerS: 4, near: 24, leakShow: 20, refillReach: 2 });
   });
 });

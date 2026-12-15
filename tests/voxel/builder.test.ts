@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { mulberry32 } from '../../src/core/random';
-import { TUNING as T } from '../../src/data/tuning';
 import { GRANITE, REGOLITH, SANDSTONE } from '../../src/geology/materials';
 import { tileOf } from '../../src/geology/volume';
 import { MAX_SLOTS, buildChunkData } from '../../src/render/chunkGeometry';

@@ -37,7 +37,6 @@ describe('codec', () => {
   it('starts with the magic and version and is not gzipped as a whole', () => {
     expect(String.fromCharCode(...encoded.slice(0, 4))).toBe('DCPL');
     expect(new DataView(encoded.buffer, encoded.byteOffset).getUint16(4, true)).toBe(FORMAT_VERSION);
-    expect(FORMAT_VERSION).toBe(4);
   });
 
   it('rejects other files and other versions', async () => {
@@ -103,9 +102,7 @@ describe('compression', () => {
 });
 
 describe('planet blobs', () => {
-  it('stores version 4 planets as encoded and reads them back', async () => {
-    const blob = await planetToBlob(small);
-    expect(firstDiff(blob, encoded)).toBe(-1);
-    expect((await blobToPlanet(blob)).meta).toEqual(small.meta);
+  it('reads back a planet it stored', async () => {
+    expect((await blobToPlanet(await planetToBlob(small))).meta).toEqual(small.meta);
   });
 });

@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { density } from '../../src/data/densities';
 import { Cargo, fitCount } from '../../src/game/cargo';
 import { loadFit, moveLoad, type LoadEnd, type LoadPlace } from '../../src/game/equipment';
-import { formatMass, ofText, type ItemKind } from '../../src/game/mass';
-import { formatMass as fromPickup } from '../../src/game/pickup';
+import { ofText, type ItemKind } from '../../src/game/mass';
 import { BRICK, REGOLITH } from '../../src/geology/materials';
 
 const blockKg = (m: number) => density(m) * 1000;
@@ -23,8 +22,6 @@ describe('mass words', () => {
     expect(ofText(9800, 10000)).toBe('9.8 of 10 t');
     expect(ofText(42.4, 60)).toBe('42 of 60 kg');
     expect(ofText(31500, 40000, ' / ')).toBe('31.5 / 40 t');
-    expect(formatMass(1500)).toBe('1.5 t');
-    expect(fromPickup(400)).toBe('400 kg');
   });
 });
 

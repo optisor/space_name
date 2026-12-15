@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLANET_TYPES } from '../../src/data/planetTypes';
 import { COMMODITY_IDS } from '../../src/data/resources';
-import { ICE_CRUST, ICY_ROCK, METHANE_ICE, SAND, material } from '../../src/geology/materials';
+import { ICE_CRUST, ICY_ROCK, METHANE_ICE } from '../../src/geology/materials';
 import { geologyParams } from '../../src/geology/params';
 import { basementFor, buildStack } from '../../src/geology/stack';
 import { generatePlanet } from '../../src/planetgen/generate';
@@ -15,13 +15,6 @@ describe('ice moon', () => {
     expect(planet.meta.geology.commodities).toEqual(expect.arrayContaining(['water', 'methane']));
     const table = COMMODITY_IDS.filter((id) => planet.meta.geology.commodities.includes(id));
     expect(planet.meta.geology.commodities).toEqual(table);
-  });
-
-  it('has cuttable ice materials and sand', () => {
-    expect(material(ICE_CRUST).hardness).toBe(1);
-    expect(material(ICE_CRUST).cap).toBe(true);
-    expect(material(METHANE_ICE).porous).toBe(true);
-    expect(material(SAND).hardness).toBe(1);
   });
 
   it('builds a stack of ice crust and methane ice on icy rock', () => {

@@ -49,11 +49,6 @@ export class SaveQueue {
     return this.target ? this.flushTarget(this.target) : this.chain;
   }
 
-  /** Resolves when every flush started so far is done. */
-  idle(): Promise<void> {
-    return this.chain;
-  }
-
   /**
    * Resolves once nothing is waiting to be written and every write has landed or given up. Grids put back by a failed
    * write are written when their backoff timer fires, not at once, so a failing store is not retried back to back.
@@ -69,11 +64,6 @@ export class SaveQueue {
       }
       await new Promise<void>((r) => this.wake.push(r));
     }
-  }
-
-  /** Changed grids waiting for a write (put back after a failed one, or queued since the last flush). */
-  pending(): number {
-    return this.target?.keys.size ?? 0;
   }
 
   /** Reports a missing store or a write that kept failing; a throwing callback must not wedge the write chain. */

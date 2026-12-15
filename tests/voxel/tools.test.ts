@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { GAS, GRANITE, REGOLITH, SANDSTONE } from '../../src/geology/materials';
+import { GRANITE, REGOLITH, SANDSTONE } from '../../src/geology/materials';
 import { BROKEN, BlockGrids, UNTOUCHED, blockKey, placedState } from '../../src/voxel/blocks';
 import { naturalBlock } from '../../src/voxel/blockInfo';
 import { BlockDamage, chargeDamage, health, tierDamage } from '../../src/voxel/damage';
@@ -53,7 +53,6 @@ describe('tool patterns', () => {
     expect(kept / 2000).toBeGreaterThan(0.45);
     expect(kept / 2000).toBeLessThan(0.55);
     expect(chargeKeeps(3, 4, 5)).toBe(chargeKeeps(3, 4, 5));
-    expect(T.blockDig.chargeDropShare).toBe(0.5);
   });
 });
 
@@ -118,7 +117,6 @@ describe('breaking blocks', () => {
   it('warns about breaking into gas', () => {
     const { report } = smash('laser', 5, [{ x: 122, y: 40, z: 122 }], field, new BlockGrids(), 2);
     expect(report.gas).toBe(true);
-    expect(GAS).toBeGreaterThan(0);
   });
 
   it('marks a charge blast\'s lost drops', () => {

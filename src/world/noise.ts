@@ -73,15 +73,3 @@ export function columnNoise3(cache: Float64Array, o: number, x: number, y: numbe
   }
   return cache[o + 1] + (cache[o + 2] - cache[o + 1]) * smooth(y - yi);
 }
-
-/** Fractal 3D value noise in [0, 1]. */
-export function fbm3(x: number, y: number, z: number, seed: number, octaves = 3): number {
-  let sum = 0, amp = 0.5, norm = 0, freq = 1;
-  for (let i = 0; i < octaves; i++) {
-    sum += valueNoise3(x * freq, y * freq, z * freq, seed + i) * amp;
-    norm += amp;
-    amp *= 0.5;
-    freq *= 2;
-  }
-  return sum / norm;
-}

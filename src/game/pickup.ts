@@ -93,26 +93,3 @@ export function placeMaterials(pack: Cargo, mule: Cargo | null): number[] {
   return out;
 }
 
-/**
- * Moves items from `src` into `dest` one at a time (stacks merge; keep marks are ignored, as for a body's backpack)
- * while each fits both `dest` and `budgetKg`. Returns items moved and items left behind.
- */
-export function moveUpTo(src: Cargo, dest: Cargo, budgetKg: number): { moved: number; left: number } {
-  let moved = 0, left = 0, budget = budgetKg;
-  for (let i = 0; i < src.stacks.length;) {
-    const s = src.stacks[i];
-    while (s.count > 0) {
-      const per = s.kg / s.count;
-      if (per > budget + 1e-9 || !dest.add(s.item, per)) break;
-      budget -= per;
-      if (--s.count > 0) s.kg -= per;
-      moved++;
-    }
-    if (s.count === 0) src.stacks.splice(i, 1);
-    else {
-      left += s.count;
-      i++;
-    }
-  }
-  return { moved, left };
-}

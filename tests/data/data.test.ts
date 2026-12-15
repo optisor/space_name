@@ -34,7 +34,6 @@ describe('commodities', () => {
       expect(d.value).toBe([4, 12, 60][d.tier]);
       expect(d.grade[0]).toBeLessThan(d.grade[1]);
     }
-    expect(() => resource('silicon')).toThrow();
   });
   it('shows grades on a log scale between the two ends', () => {
     const cu = resource('copper');

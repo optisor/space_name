@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BaseShape, NO_SHAPE, extent, hullIn, solidIn, type ShapeModule } from '../../src/game/baseShape';
+import { BaseShape, NO_SHAPE, extent, solidIn, type ShapeModule } from '../../src/game/baseShape';
 import { Player, type MoveEnv, type MoveInput, type Solidity } from '../../src/game/player';
 
 const FLAT: Solidity = (_x, y) => -y;
@@ -28,12 +28,6 @@ describe('shapes in their own frame', () => {
     expect(extent('builder')).toEqual({ hx: 1, hz: 0.7, height: 1.6 });
     expect(solidIn('builder', 0.9, 1.5, -0.6)).toBe(true);
     expect(solidIn('builder', 0, 1.7, 0)).toBe(false);
-  });
-
-  it('tells the hull a machine takes up', () => {
-    expect(hullIn('solar', 1, 1, 0)).toBe(false);
-    expect(hullIn('generator', 0, -0.1, 0)).toBe(false);
-    expect(hullIn('generator', 0.5, 1, 0.5)).toBe(true);
   });
 });
 

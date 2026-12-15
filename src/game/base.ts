@@ -878,16 +878,6 @@ function moduleT(m: Module, eye: Vec3, dir: Vec3, maxT: number): number {
     [-d.half.x, -Math.max(0, ...m.legs), -d.half.z], [d.half.x, d.height, d.half.z], maxT);
 }
 
-/** The module a view ray (unit `dir`) meets first within reach, or null. */
-export function pickModule(base: Base, eye: Vec3, dir: Vec3, reach: number): Module | null {
-  let best: Module | null = null, bestT = reach;
-  for (const m of base.modules) {
-    const t = moduleT(m, eye, dir, bestT);
-    if (t < bestT) [best, bestT] = [m, t];
-  }
-  return best;
-}
-
 /** A machine or a hatch: what X takes back. */
 export type Piece = { kind: 'module'; module: Module } | { kind: 'hatch'; hatch: Hatch };
 

@@ -12,7 +12,7 @@ import type { ReportLine } from './digReport';
 import type { OreCell, OrePalette } from './geoRender';
 import { aimedPoint, TIER_NAMES } from './model';
 
-export { rockSite, viewMode, type DigStats, type DigTool, type ViewMode } from '../scene/planetScene';
+export type { DigTool } from '../scene/planetScene';
 
 const BASE_SPEED = 40; // m/s
 const LOOK = 0.0022; // radians per pixel

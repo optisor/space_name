@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLANET_TYPE_IDS } from '../../src/data/planetTypes';
-import { assemblePlanet, generateParts, generatePlanet, planetId, typeForSeed } from '../../src/planetgen/generate';
+import { GENERATOR_VERSION, assemblePlanet, generateParts, generatePlanet, planetId, typeForSeed } from '../../src/planetgen/generate';
 import { buildTiles, finishStats, tileCount } from '../../src/geology/volume';
 import { encodePlanet } from '../../src/blob/codec';
 import { firstDiff } from '../helpers';
@@ -15,7 +15,7 @@ describe('generatePlanet', () => {
     expect(p.meta.id).toBe('storm-48213');
     expect(p.meta.typeId).toBe('storm');
     expect(p.meta.generatedAt).toBe(at);
-    expect(p.meta.generatorVersion).toBe(7);
+    expect(p.meta.generatorVersion).toBe(GENERATOR_VERSION);
   });
 
   it('picks a type from the seed when none is given', () => {

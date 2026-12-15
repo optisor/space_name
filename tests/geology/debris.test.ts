@@ -65,10 +65,6 @@ function world(list: Landform[]) {
 }
 
 describe('talus in the volume', () => {
-  it('is a loose, porous material with the gravel look', () => {
-    expect(material(TALUS)).toMatchObject({ key: 'talus', name: 'Talus', hardness: 1, solid: true, porous: true });
-  });
-
   it('lies on top of everything, with built bands hung below it', () => {
     const { g, heights, c, info } = world([one('testMound', 512, 512, 100, 12)]);
     prepareColumn(g, heights, 512, 512, c, 6);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { resource } from '../../src/data/resources';
 import { Cargo } from '../../src/game/cargo';
 import { itemKg } from '../../src/game/mass';
-import { formatMass, itemName, moveUpTo, pickupMessage, placeFrom, placeMaterials, routePickup, type PickupCheck } from '../../src/game/pickup';
+import { formatMass, itemName, pickupMessage, placeFrom, placeMaterials, routePickup, type PickupCheck } from '../../src/game/pickup';
 import { GRANITE, REGOLITH } from '../../src/geology/materials';
 
 const check = (o: Partial<PickupCheck>): PickupCheck => ({ kg: 400, suitFreeKg: 600, suitLimitKg: 667, muleNear: false, muleFreeKg: 10000, muleLimitKg: 10000, hasPack: true, packFreeKg: Infinity, ...o });
@@ -95,19 +95,7 @@ describe('placing from the backpack and the mule', () => {
   });
 });
 
-describe('moving within a budget', () => {
-  it('moves items while they fit the budget and leaves the rest', () => {
-    const body = new Cargo(Infinity), pack = new Cargo(Infinity);
-    for (let i = 0; i < 3; i++) body.add(regolith, 150);
-    body.add({ kind: 'ore', slot: 1 }, 400);
-    body.setKeep(0, true);
-    const r = moveUpTo(body, pack, 500);
-    expect(r).toEqual({ moved: 3, left: 1 });
-    expect(pack.kg()).toBe(450);
-    expect(body.stacks).toHaveLength(1);
-    expect(body.stacks[0].item).toEqual({ kind: 'ore', slot: 1 });
-  });
-
+describe('backpack limit', () => {
   it('keeps the backpack to its own limit, and needs a backpack', () => {
     expect(routePickup(check({ kg: 40, packFreeKg: 30 }))).toBe('backpack-full');
     expect(routePickup(check({ kg: 40, packFreeKg: 30, muleNear: true }))).toBe('mule');

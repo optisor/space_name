@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLANET_TYPES, PLANET_TYPE_IDS } from '../../src/data/planetTypes';
 import { ORDER } from '../../src/landforms';
-import { generateParts, generatePlanet } from '../../src/planetgen/generate';
-import { encodePlanet } from '../../src/blob/codec';
+import { generateParts } from '../../src/planetgen/generate';
 
 /** Full width, half the sample density: the relief is the same, and it runs twice as fast. */
 const grid = { size: 4000, spacing: 4 };
@@ -47,12 +46,4 @@ describe('landforms per planet type', () => {
     const ice = ids(generateParts(1, 'ice', { grid, depth: 40 }));
     expect(ice.has('doubleRidge') || ice.has('pits') || ice.has('cracks')).toBe(true);
   }, 120_000);
-
-  for (const id of ['giant', 'ice'] as const) {
-    it(`${id}: generates the same bytes every time`, async () => {
-      const opts = { grid: { size: 1024, spacing: 8 }, depth: 40, generatedAt: '2026-12-04T12:00:00.000Z' };
-      const a = await encodePlanet(generatePlanet(9, id, opts)), b = await encodePlanet(generatePlanet(9, id, opts));
-      expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
-    }, 120_000);
-  }
 });

@@ -143,7 +143,8 @@ describe('where the builder is unloaded', () => {
   });
 
   it('takes the least steep cell when none is under 20°, and none where no ground is known', () => {
-    expect(builderSpot((x) => x * 2, lander)).not.toBeNull();
+    // 3:1 west of x = 100 and 1:1 east of it (39° under the box): the nearest box wholly east is the least steep.
+    expect(builderSpot((x) => (x < 100 ? 3 * x : x), lander)).toMatchObject({ x: 101, y: 102, z: 106 });
     expect(builderSpot(() => NaN, lander)).toBeNull();
   });
 

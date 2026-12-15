@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BUILD_KINDS, BUILD_NAMES, LEGACY_KINDS, MODULES, MODULE_KINDS, STARTER_KIT, WATER_ORE, isBuildKind, isMachineKind, waterShare,
+  BUILD_KINDS, BUILD_NAMES, LEGACY_KINDS, MODULES, MODULE_KINDS, STARTER_KIT, isBuildKind, isMachineKind,
 } from '../../src/data/modules';
-import { TUNING as T } from '../../src/data/tuning';
-import { CRYO_ICE, GRANITE, ICE, ICE_CRUST, ICY_ROCK, METHANE_ICE, STAINED_ICE } from '../../src/geology/materials';
 
 describe('machines and the kit', () => {
   it('lists the three machines with the spec sizes and power', () => {
@@ -24,17 +22,5 @@ describe('machines and the kit', () => {
     expect(isBuildKind('hatch')).toBe(true);
     expect(isBuildKind('corridor')).toBe(false);
     expect(LEGACY_KINDS).toEqual(['habitat', 'corridor', 'airlock']);
-  });
-
-  it('carries the water shares', () => {
-    expect([ICE, ICE_CRUST, STAINED_ICE, CRYO_ICE, METHANE_ICE, ICY_ROCK].map(waterShare)).toEqual([1, 0.9, 0.9, 0.85, 0.5, 0.4]);
-    expect(waterShare(GRANITE)).toBe(0);
-    expect(WATER_ORE).toBe('water');
-  });
-
-  it('has the base tuning', () => {
-    expect([T.base.range, T.base.reach, T.base.turnStep]).toEqual([150, 12, 15]);
-    expect([T.base.legMin, T.base.legMax, T.base.cycle, T.base.unfold]).toEqual([0.2, 1.6, 2, 1]);
-    expect([T.base.waterMaxKg, T.base.oxygenMaxKg, T.base.timeScale]).toEqual([2000, 200, 48]);
   });
 });

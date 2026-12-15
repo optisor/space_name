@@ -79,7 +79,7 @@ describe('ice moon systems (ice-1005)', () => {
     expect(f.list).toEqual([]);
   });
 
-  it('puts sea salts only within 3 m of a fault segment surface, and finds some', () => {
+  it('finds sea salts, all in zone 1', () => {
     expect(count.salts).toBeGreaterThan(0);
     expect(Object.keys(saltZone)).toEqual(['1']);
   });
@@ -91,7 +91,7 @@ describe('ice moon systems (ice-1005)', () => {
     expect(count.stainedKept).toBeLessThan(count.stained / 2);
   });
 
-  it('keeps ammonia inside cryo dike ice and frost opal in icy rock within 15 m of a cryo intrusion', () => {
+  it('finds ammonia, frost opal and a cryo intrusion', () => {
     expect(g.intrusions.some((it) => it.suite === 'cryo')).toBe(true);
     expect(count.ammonia).toBeGreaterThan(0);
     expect(count.opal).toBeGreaterThan(0);
@@ -156,13 +156,13 @@ describe('asteroid metal body (asteroid-1003)', () => {
     expect(bodies[0].reach).toBe(0);
   });
 
-  it('holds pallasite only in the top 30 m of the basement, and void crystal only in pallasite', () => {
+  it('keeps every asteroid ore in its own host, zone and depth', () => {
     expect(count.pallasite).toBeGreaterThan(0);
     expect(count.void).toBeGreaterThan(0);
     expect(f.list).toEqual([]);
   });
 
-  it('holds nickel in bands, platinum metals only below 250 m and water only in breccia', () => {
+  it('finds nickel, platinum metals deeper than 250 m, and water', () => {
     expect(count.nickel).toBeGreaterThan(0);
     expect(count.pgm).toBeGreaterThan(0);
     expect(count.deepest).toBeGreaterThan(250);

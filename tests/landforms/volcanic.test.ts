@@ -71,6 +71,7 @@ describe('lava flows', () => {
       const hit: PathHit = { d: 0, along: 0 };
       const mid = 2 + 2 * Math.floor((n - 2) / 4);
       pathDistance(f.data, 2, f.data[mid], f.data[mid + 1], hit);
+      expect(hit.d).toBeCloseTo(0, 6); // a point of the flow's own path
       expect(lavaFlow.fill!(f, f.data[mid], f.data[mid + 1])).toBe(BASALT);
       expect(lavaFlow.height(f, f.data[mid], f.data[mid + 1], 0)).toBeGreaterThan(0);
     }

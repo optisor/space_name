@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ModuleKind } from '../../src/data/modules';
-import { TUNING as T } from '../../src/data/tuning';
 import { BREATH_SECONDS_PER_KG, Base, sunHeight, type NewModule } from '../../src/game/base';
-import { Cargo } from '../../src/game/cargo';
 import { Oxygen } from '../../src/game/oxygen';
 import { ShipAir } from '../../src/game/shipAir';
 import { WORLD_LOOKS } from '../../src/render/presets';

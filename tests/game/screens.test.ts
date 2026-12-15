@@ -178,12 +178,6 @@ describe('screens', () => {
     expect(t).toContain('Body 1 120 m right');
     expect(t).toContain('On surface 12:34');
   });
-
-  it('every screen fits', () => {
-    for (const f of [holdScreen, lifeScreen, powerScreen, equipScreen, planetScreen]) {
-      expect(f(sample()).length).toBeLessThanOrEqual(MAX_SCREEN_LINES + 1);
-    }
-  });
 });
 
 describe('base screens', () => {

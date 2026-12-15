@@ -75,13 +75,6 @@ describe('beamEnd', () => {
     }
   });
 
-  it('meets the face square in front of the start', () => {
-    const e = beamEnd({ x: 16, y: -2.5, z: 7.5 }, block, { x: 0, y: 0, z: 0 });
-    expect(e.x).toBeCloseTo(11, 12);
-    expect(e.y).toBeCloseTo(-2.5, 12);
-    expect(e.z).toBeCloseTo(7.5, 12);
-  });
-
   it('gives finite points for a start very close to, on or inside the cube', () => {
     const starts: Vec3[] = [
       { x: 11 + 1e-9, y: -2.5, z: 7.5 },

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ITEM_IDS } from '../../src/data/items';
-import { BUILD_KINDS } from '../../src/data/modules';
-import { ICON_VIEW, NO_BLOCK_ICONS, NO_BUILD_ICONS, blockMaterials, fitDistance, iconView } from '../../src/game/itemIcons';
+import { ICON_VIEW, blockMaterials, fitDistance, iconView } from '../../src/game/itemIcons';
 import { AIR, BRICK, REGOLITH, WATER } from '../../src/geology/materials';
 
 describe('item pictures', () => {
@@ -19,13 +18,11 @@ describe('item pictures', () => {
     expect(fitDistance({ x: 0.2, y: 0.4, z: 0.1 }, 28, 0.5, 1.3)).toBeCloseTo(d * 2, 9);
   });
 
-  it('has a blank picture for every build kind, and lists every solid material for block pictures', () => {
-    for (const k of BUILD_KINDS) expect(NO_BUILD_ICONS[k]).toBe('');
+  it('lists every solid material for block pictures', () => {
     const mats = blockMaterials();
     expect(mats).toContain(BRICK);
     expect(mats).toContain(REGOLITH);
     expect(mats).not.toContain(AIR);
     expect(mats).not.toContain(WATER);
-    expect(NO_BLOCK_ICONS[BRICK]).toBeUndefined();
   });
 });

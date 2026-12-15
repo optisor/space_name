@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STARTER_KIT, type ModuleKind } from '../../src/data/modules';
 import {
-  Base, aimGround, builderLooked, distToRect, groundBelow, heading, legPoints, overlap, pickModule, plan, removeRefusal, toLocal, turn, wrap,
+  Base, aimGround, builderLooked, distToRect, groundBelow, heading, legPoints, overlap, plan, removeRefusal, toLocal, turn, wrap,
   type NewModule, type PlaceEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
@@ -67,14 +67,6 @@ describe('ground and aim', () => {
     expect(hit.z).toBeCloseTo(-1.65, 2);
     expect(aimGround(FLAT, { x: 0, y: 1.65, z: 0 }, { x: 0, y: 1, z: 0 }, 12)).toBeNull();
     expect(aimGround(FLAT, { x: 0, y: -1, z: 0 }, { x: 0, y: 1, z: 0 }, 12)).toBeNull();
-  });
-
-  it('picks the machine a ray meets first', () => {
-    const base = new Base();
-    const a = base.add(mod('generator', 20, 0)), b = base.add(mod('generator', 20, 10));
-    expect(pickModule(base, { x: 20, y: 1, z: 20 }, { x: 0, y: 0, z: -1 }, 12)?.id).toBe(b.id);
-    expect(pickModule(base, { x: 20, y: 1, z: 20 }, { x: 0, y: 0, z: -1 }, 5)).toBeNull();
-    expect(pickModule(base, { x: 20, y: 1, z: -10 }, { x: 0, y: 0, z: 1 }, 12)?.id).toBe(a.id);
   });
 });
 
