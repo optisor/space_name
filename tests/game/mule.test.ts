@@ -375,6 +375,55 @@ describe('mule', () => {
     expect(m.y).toBeCloseTo(1, 3);
   });
 
+  it('finishes easing a stopped climb before it starts the next, the arms never snapping', () => {
+    const g = G as { mulePathExpand: number };
+    const was = g.mulePathExpand;
+    // Plans finish in a step, so the same route is back at once.
+    g.mulePathExpand = 1e6;
+    try {
+      const step = ledge(1);
+      const m = new Mule(0, 0, 0);
+      for (let t = 0; !m.climbing && t < 10; t += DT) m.step(DT, far, step, groundOf(step));
+      // Just begun, the arms swinging up, still within mulePathAlign of its start: it can line up again on the spot.
+      run(m, step, 0.15, far);
+      expect(m.climbing).toBe(true);
+      const arm = m.pose.arm;
+      expect(arm - ARM_FOLD).toBeGreaterThan(0.05);
+      // A change on its corridor stops it; the ground is as before, so it plans the same climb straight back.
+      m.groundChanged([{ x: 1, z: 0 }]);
+      expect(m.climbing).toBe(false);
+      const most = (arm - ARM_FOLD) * (DT / G.muleClimbEase) + 1e-9;
+      // Until muleClimbEase has gone by (to within half a step) it does not climb, and the arms ease steadily.
+      let a = arm, since = 0, climbs = 0, wasClimbing = false;
+      run(m, step, 8, far, (n) => {
+        since += DT;
+        if (since < G.muleClimbEase - DT / 2) {
+          expect(n.climbing).toBe(false);
+          expect(n.settling).toBeGreaterThan(0);
+          expect(Math.abs(n.pose.arm - a)).toBeLessThanOrEqual(most);
+        }
+        a = n.pose.arm;
+        if (n.climbing && !wasClimbing) climbs++;
+        wasClimbing = n.climbing;
+      });
+      expect(climbs).toBe(1);
+      expect(m.y).toBeCloseTo(1, 3);
+    } finally {
+      g.mulePathExpand = was;
+    }
+  });
+
+  it('stops a climb for a block dug under its side, its near face 0.75 m off its path: that is its ground', () => {
+    const { s, dig } = diggable();
+    const m = new Mule(0, 0, 0);
+    for (let t = 0; !m.climbing && t < 10; t += DT) m.step(DT, far, s, groundOf(s));
+    run(m, s, 1, far, undefined, groundOf(s));
+    expect(m.climbing).toBe(true);
+    // The way runs at z 0.25 (a cell centre), so the block z 1..2 has its near face 0.75 m off: inside 0.7 + 0.3 m.
+    dig(m, Math.floor(m.x), Math.floor(m.z + 0.9));
+    expect(m.climbing).toBe(false);
+  });
+
   it('keeps a climb it is lining up when a plan finished meanwhile gives the same climb, and drops it for another route', () => {
     type Inside = Stage & { planner: PathPlanner; take(p: PathPlanner): void };
     const step = ledge(1);

@@ -846,6 +846,9 @@ export class Mule {
       if (h !== heading) return MOVED;
       this.climbStage = CHECK;
     }
+    // A stopped climb's pose finishes easing to rest before it looks and climbs again, so the arms never snap (lined
+    // up meanwhile, it counts as progress).
+    if (this.easeLeft > 0) return IDLE;
     const up = r.kind[this.wp] === UP, keep = this.base;
     // The footing is judged on its own: no hole relative to where it stands now.
     this.base = NaN;
@@ -1118,6 +1121,8 @@ export class Mule {
     // The ground under its middle was dug away: look for firm ground nearby to drive to rather than drop in.
     const c = this.h[CENTRE];
     if (this.dirty && this.onGround && !this.giveUp && !(c >= this.base - G.muleStep - EPS)) {
+      // A climb being lined up is dropped (a guard: the change under it has already dropped it): it drives elsewhere.
+      this.climbStage = 0;
       this.searching = true;
       this.searchRing = 1;
       this.searchSpot = 0;
