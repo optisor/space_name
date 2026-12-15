@@ -1,0 +1,232 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>The mule moves like a tracked vehicle</title><style>
+  :root { --bg:#0d1117; --panel:#151b24; --ink:#e6edf3; --dim:#8b97a6; --line:#263040; --ok:#4fd27a; --bad:#ff5a4f; --air:#59b8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { padding:28px 36px 8px; }
+  h1 { margin:0 0 4px; font-size:24px; }
+  header p { margin:0; color:var(--dim); }
+  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(560px, 1fr)); gap:22px; padding:20px 36px 48px; }
+  .step { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .step h2 { margin:0; padding:12px 16px 4px; font-size:17px; }
+  .step h2 b { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:#2b3a52; margin-right:8px; font-size:14px; }
+  .step p { margin:0; padding:0 16px 14px; color:var(--dim); }
+  .stage { position:relative; height:380px; background:radial-gradient(ellipse at 50% 0%, #1d2638 0%, #0a0e15 75%); }
+  .stage > canvas { position:absolute; inset:0; width:100%; height:100%; }
+  /* HUD mock pieces */
+  .hud { position:absolute; font:600 13px/1.2 ui-monospace, Consolas, monospace; color:#dff3ff; text-shadow:0 1px 2px #000; }
+  .hud.tl { top:10px; left:12px; }
+  .hud.tr { top:10px; right:12px; text-align:right; }
+  .chip { display:inline-block; padding:4px 8px; border-radius:6px; background:#0008; border:1px solid #fff2; margin:0 0 4px; }
+  .chip.ok { color:var(--ok); border-color:#4fd27a66; }
+  .chip.bad { color:var(--bad); border-color:#ff5a4f88; animation:pulse 1s infinite alternate; }
+  .chip.air { color:var(--air); border-color:#59b8ff88; }
+  .msg { position:absolute; left:50%; top:16px; transform:translateX(-50%); padding:6px 12px; border-radius:6px; background:#000a; font:600 13px system-ui; white-space:nowrap; }
+  .msg.bad { color:#ffb3ad; border:1px solid #ff5a4f88; }
+  .msg.warn { color:#ffd27a; border:1px solid #ffd27a66; }
+  .bar { width:150px; height:8px; border-radius:4px; background:#fff2; overflow:hidden; display:inline-block; vertical-align:middle; margin-left:6px; }
+  .bar i { display:block; height:100%; background:var(--air); }
+  .hotbar { position:absolute; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:6px; }
+  .slot { position:relative; width:52px; height:52px; border-radius:8px; background:#0009; border:2px solid #fff2; display:grid; place-items:center; }
+  .slot.sel { border-color:#ffe38a; box-shadow:0 0 10px #ffe38a66; }
+  .slot canvas { position:static; width:40px; height:40px; }
+  .slot .n { position:absolute; right:3px; bottom:1px; font:700 11px ui-monospace, monospace; color:#fff; text-shadow:0 1px 2px #000; }
+  .badge { position:absolute; top:-8px; left:50%; transform:translateX(-50%); font:800 9px system-ui; letter-spacing:.04em; padding:2px 5px; border-radius:4px; background:var(--bad); color:#fff; text-transform:uppercase; }
+  .cross { position:absolute; left:50%; top:50%; width:14px; height:14px; transform:translate(-50%,-50%); }
+  .cross::before, .cross::after { content:""; position:absolute; background:#fff9; }
+  .cross::before { left:6px; top:0; width:2px; height:14px; } .cross::after { top:6px; left:0; height:2px; width:14px; }
+  @keyframes pulse { from { opacity:1 } to { opacity:.55 } }
+  /* builder screen */
+  .screen { position:absolute; inset:16px; border-radius:10px; background:linear-gradient(#18263a, #0f1724); border:1px solid #3b5878; padding:12px 14px; display:grid; grid-template-columns:1fr 150px; gap:12px; }
+  .screen h3 { margin:0 0 8px; font:700 13px system-ui; color:#9fc4ea; letter-spacing:.06em; text-transform:uppercase; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .card { background:#0c1420; border:1px solid #2c415c; border-radius:8px; padding:8px; text-align:center; }
+  .card canvas.big { width:72px; height:72px; }
+  .card .in { display:flex; align-items:center; justify-content:center; gap:3px; margin:4px 0 6px; font:700 12px ui-monospace, monospace; color:#9fb3c8; }
+  .card .in canvas { width:30px; height:30px; }
+  .card .name { font:600 11px system-ui; color:#c9d6e3; margin-top:-2px; }
+  .btns { display:flex; gap:3px; justify-content:center; }
+  .btns span { font:700 10px system-ui; padding:3px 5px; border-radius:4px; background:#2b4566; color:#dbe9f7; }
+  .q { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  .q .job { position:relative; width:42px; height:42px; border-radius:6px; background:#0c1420; border:1px solid #2c415c; display:grid; place-items:center; }
+  .q .job canvas { width:32px; height:32px; }
+  .q .job .p { position:absolute; left:3px; right:3px; bottom:3px; height:4px; background:#fff2; border-radius:2px; overflow:hidden; }
+  .q .job .p i { display:block; height:100%; background:#ffd27a; }
+  .side { border-left:1px solid #2c415c; padding-left:12px; font:600 12px ui-monospace, monospace; color:#bcd0e4; }
+  .side .row { display:flex; align-items:center; gap:6px; margin:6px 0; }
+  .side canvas { width:28px; height:28px; }
+  .take { margin-top:8px; display:inline-block; padding:5px 10px; border-radius:5px; background:#3b8a52; color:#fff; font:700 11px system-ui; }
+  .legend { grid-column:1 / -1; }
+  .legend .grid { display:flex; flex-wrap:wrap; gap:14px; padding:6px 16px 18px; }
+  .legend .it { width:92px; text-align:center; font:600 12px system-ui; color:#c9d6e3; }
+  .legend .it canvas { width:72px; height:72px; display:block; margin:0 auto 2px; }
+  .legend .it .v { font:800 12px system-ui; }
+  .legend .it .v.ok { color:var(--ok); } .legend .it .v.bad { color:var(--bad); }
+  .note { position:absolute; font:600 12px system-ui; color:#ffe6a8; background:#000a; border:1px solid #ffe6a855; padding:4px 8px; border-radius:6px; }
+
+.step.wide{grid-column:1/-1}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 16px}
+.opt{background:#0b0f16;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.opt h3{margin:10px 12px 2px;font-size:15px}.opt p{padding:0 12px 12px}
+.stage{height:300px}.stage.small{height:220px}
+</style></head><body><header><h1>The mule moves like a real tracked vehicle</h1><p>Storyboard: pictures of how it would move, not the working game. Seen from above unless marked; arrows on the tracks show each track running forward (blue) or back (orange).</p></header><main></main><script>// Storyboard: the mule moves like a real tracked vehicle. Top-down and side views on canvas.
+const C = { ground: '#3b3328', grid: '#4a4034', track: '#26292e', tread: '#4b5058', body: '#c9a227', bed: '#7c6a2a', wheel: '#8a919b', fwd: '#7ff3ff', back: '#ff9f6b', path: '#ffe38a', ghost: 'rgba(201,162,39,0.25)', dust: 'rgba(214,190,150,0.55)' };
+function stage(canvas, draw) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1), W = canvas.clientWidth, H = canvas.clientHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext('2d'); g.scale(dpr, dpr);
+  g.fillStyle = C.ground; g.fillRect(0, 0, W, H);
+  g.strokeStyle = C.grid; g.lineWidth = 1;
+  for (let x = 0; x < W; x += 40) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+  for (let y = 0; y < H; y += 40) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+  draw(g, W, H);
+}
+const PX = 40; // px per metre, top-down
+/** The mule from above at (x, y) px, heading a (0 = facing up), with track speeds l and r (-1..1) shown as arrows. */
+function muleTop(g, x, y, a, o = {}) {
+  g.save(); g.translate(x, y); g.rotate(a);
+  const L = 2 * PX, Wd = 1.4 * PX, tw = 0.34 * PX;
+  if (o.ghost) { g.fillStyle = C.ghost; g.fillRect(-Wd / 2, -L / 2, Wd, L); g.restore(); return; }
+  for (const s of [-1, 1]) {
+    const tx = s * (Wd / 2 - tw / 2);
+    g.fillStyle = C.track; g.fillRect(tx - tw / 2, -L / 2, tw, L);
+    // tread links, offset by the track's travel
+    g.strokeStyle = C.tread; g.lineWidth = 2;
+    const off = ((o.travel ?? 0) * (s < 0 ? (o.l ?? 1) : (o.r ?? 1))) % 8;
+    for (let k = -L / 2 + off; k < L / 2; k += 8) { g.beginPath(); g.moveTo(tx - tw / 2 + 1, k); g.lineTo(tx + tw / 2 - 1, k); g.stroke(); }
+    const sp = s < 0 ? o.l : o.r;
+    if (sp) arrowV(g, tx + s * (tw / 2 + 9), 0, sp * 28, sp > 0 ? C.fwd : C.back);
+  }
+  g.fillStyle = C.body; g.fillRect(-Wd / 2 + tw, -L / 2 + 4, Wd - 2 * tw, L - 8);
+  g.fillStyle = C.bed; g.fillRect(-Wd / 2 + tw + 4, -L / 2 + 22, Wd - 2 * tw - 8, L - 34);
+  g.fillStyle = '#e8edf2'; g.fillRect(-8, -L / 2 + 6, 16, 6); // front sensor
+  g.restore();
+}
+function arrowV(g, x, y, len, col) { // vertical arrow in the mule's frame: + forward (up)
+  g.save(); g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 3;
+  const y0 = y + len / 2, y1 = y - len / 2;
+  g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke();
+  const d = Math.sign(len) || 1;
+  g.beginPath(); g.moveTo(x, y1 - d * 2); g.lineTo(x - 6, y1 + d * 7); g.lineTo(x + 6, y1 + d * 7); g.fill(); g.restore();
+}
+function label(g, x, y, t, col = '#ffe6a8') { g.save(); g.font = '600 12px system-ui'; const w = g.measureText(t).width; g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(x - 4, y - 13, w + 8, 18); g.fillStyle = col; g.fillText(t, x, y); g.restore(); }
+function pathLine(g, pts, col = C.path, dash = [6, 5]) { g.save(); g.strokeStyle = col; g.lineWidth = 2.5; g.setLineDash(dash); g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); g.restore(); }
+
+/** The mule from the side, facing right, at (x, y) px ground line; the wheels turned by `spin` radians; tread offset. */
+function muleSide(g, x, y, spin, travel, o = {}) {
+  const S = 70, L = 2 * S, th = 0.42 * S;
+  g.save(); g.translate(x, y);
+  // track belt: a stadium
+  g.fillStyle = C.track; g.beginPath();
+  g.arc(-L / 2 + th / 2, -th / 2, th / 2, Math.PI / 2, 1.5 * Math.PI); g.arc(L / 2 - th / 2, -th / 2, th / 2, -Math.PI / 2, Math.PI / 2); g.closePath(); g.fill();
+  // tread links moving along the top and bottom runs
+  g.strokeStyle = C.tread; g.lineWidth = 3;
+  for (let k = 0; k < L; k += 12) {
+    const bx = -L / 2 + th / 2 + ((k + travel) % (L - th));
+    const tx = -L / 2 + th / 2 + ((k - travel + 10 * (L - th)) % (L - th));
+    g.beginPath(); g.moveTo(bx, -2); g.lineTo(bx, -7); g.stroke();
+    g.beginPath(); g.moveTo(tx, -th + 2); g.lineTo(tx, -th + 7); g.stroke();
+  }
+  // road wheels with spokes, turned by spin
+  for (let k = 0; k < 4; k++) {
+    const wx = -L / 2 + 0.3 * S + (k * (L - 0.6 * S)) / 3, wy = -0.19 * S, r = 0.15 * S;
+    g.fillStyle = C.wheel; g.beginPath(); g.arc(wx, wy, r, 0, 7); g.fill();
+    g.strokeStyle = '#3a3f46'; g.lineWidth = 2;
+    for (let q = 0; q < 3; q++) { const t = spin + (q * 2 * Math.PI) / 3; g.beginPath(); g.moveTo(wx, wy); g.lineTo(wx + Math.cos(t) * r, wy + Math.sin(t) * r); g.stroke(); }
+  }
+  g.fillStyle = C.body; g.fillRect(-L / 2 + 6, -th - 0.45 * S, L - 12, 0.45 * S);
+  g.fillStyle = C.bed; g.fillRect(-L / 2 + 14, -th - 0.8 * S, L * 0.55, 0.35 * S);
+  g.fillStyle = '#e8edf2'; g.fillRect(L / 2 - 18, -th - 0.42 * S, 10, 12);
+  if (o.dust) for (let i = 0; i < 9; i++) { g.fillStyle = C.dust; g.beginPath(); g.arc(-L / 2 - 6 - i * 7, -4 - (i % 3) * 5, 4 + i * 1.3, 0, 7); g.fill(); }
+  g.restore();
+  g.strokeStyle = '#8f8a80'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, y); g.lineTo(9999, y); g.stroke();
+}
+
+const STEPS = [
+  {
+    t: 'Today: it turns in a blink',
+    p: 'Its heading jumps to the new direction in a single frame, sometimes 60° at once, and the tracks and wheels never move. It looks like it slides and snaps.',
+    draw(g, W, H) {
+      muleTop(g, W * 0.3, H * 0.55, 0); muleTop(g, W * 0.68, H * 0.55, Math.PI / 3);
+      label(g, W * 0.18, H * 0.2, 'one frame', '#ffb3ad'); label(g, W * 0.58, H * 0.2, 'the next frame', '#ffb3ad');
+      g.save(); g.strokeStyle = '#ff5a4f'; g.lineWidth = 3; g.beginPath(); g.moveTo(W * 0.4, H * 0.55); g.lineTo(W * 0.56, H * 0.55); g.stroke(); g.restore();
+    },
+  },
+  {
+    t: 'New: it turns on the spot by running its tracks opposite ways',
+    p: 'One track forward, the other back (the arrows), so it pivots on its centre at a steady rate. You see it come round, not jump. Loaded, it turns slower.',
+    draw(g, W, H) {
+      [0, Math.PI / 8, Math.PI / 4, (3 * Math.PI) / 8].forEach((a, i) => muleTop(g, W * (0.15 + i * 0.235), H * 0.55, a, { l: 0.8, r: -0.8, travel: i * 3 }));
+      ['0 s', '0.4 s', '0.8 s', '1.2 s'].forEach((t, i) => label(g, W * (0.11 + i * 0.235), H * 0.92, t));
+    },
+  },
+  {
+    t: 'New: it turns while driving by slowing one track',
+    p: 'Outer track faster, inner slower, so it follows a smooth curve instead of a zigzag. Sharp corners slow it down; on the straight both tracks run the same.',
+    draw(g, W, H) {
+      const cx = W * 0.2, cy = H * 0.95, R = 6.2 * PX;
+      pathLine(g, Array.from({ length: 30 }, (_, i) => { const t = (i / 29) * (Math.PI / 2); return [cx + R - R * Math.cos(t), cy - R * Math.sin(t)]; }));
+      [0.15, 0.5, 0.85].forEach((u, i) => { const t = u * (Math.PI / 2); muleTop(g, cx + R - R * Math.cos(t), cy - R * Math.sin(t), t, { l: 1, r: 0.45, travel: i * 4 }); });
+      label(g, W * 0.62, H * 0.22, 'outer track fast, inner slow');
+    },
+  },
+  {
+    t: 'New: its tracks run and its wheels spin',
+    p: 'The tread links travel round the track and the road wheels turn, as fast as it is moving. When it turns, the two sides run at their own speeds; when it stops, they stop.',
+    side: true,
+    draw(g, W, H) {
+      muleSide(g, W * 0.3, H * 0.78, 0, 0); muleSide(g, W * 0.72, H * 0.78, 1.4, 9);
+      label(g, W * 0.18, H * 0.22, 'moving: links travel, wheels turn');
+      g.save(); g.strokeStyle = C.fwd; g.lineWidth = 3; g.beginPath(); g.moveTo(W * 0.42, H * 0.32); g.lineTo(W * 0.6, H * 0.32); g.stroke(); g.beginPath(); g.moveTo(W * 0.6, H * 0.32); g.lineTo(W * 0.585, H * 0.3); g.lineTo(W * 0.585, H * 0.34); g.fill(); g.restore();
+    },
+  },
+  {
+    t: 'New: it pulls away and slows down',
+    p: 'It speeds up over about a second and eases to a stop, more slowly when it is loaded, so it never starts or stops dead.',
+    draw(g, W, H) {
+      const xs = [0.1, 0.16, 0.27, 0.43, 0.62, 0.8, 0.9];
+      xs.forEach((u, i) => muleTop(g, W * u, H * 0.55, Math.PI / 2, i === xs.length - 1 ? {} : { ghost: true }));
+      label(g, W * 0.08, H * 0.2, 'equal time between frames: gaps grow as it pulls away');
+    },
+  },
+];
+
+const QUESTIONS = [
+  {
+    q: 'How quickly should it turn on the spot?',
+    opts: [
+      { t: 'A. Weighty (recommended)', d: 'About 45° a second empty, slower as it fills (a half turn takes 4 s empty, about 7 s with 10 t aboard). Reads as a heavy machine.', a: Math.PI / 4 },
+      { t: 'B. Brisk', d: 'About 90° a second whatever it carries (a half turn in 2 s). Nimbler, a little toy-like.', a: Math.PI / 2 },
+    ],
+  },
+  {
+    q: 'How much track detail?',
+    opts: [
+      { t: 'A. Moving tread and spinning wheels (recommended)', d: 'Tread links travel round the track and the road wheels turn, each side at its own speed.', dust: false },
+      { t: 'B. A, plus a little dust off the tracks', d: 'Also puffs of dust behind the tracks on loose ground (regolith, sand, gravel), none on rock or bricks.', dust: true },
+    ],
+  },
+];
+
+function buildBoard() {
+  const main = document.querySelector('main');
+  STEPS.forEach((s, i) => {
+    const el = document.createElement('section');
+    el.className = 'step';
+    el.innerHTML = `<h2><b>${i + 1}</b>${s.t}</h2><p>${s.p}</p><div class="stage"><canvas></canvas></div>`;
+    main.appendChild(el);
+    requestAnimationFrame(() => stage(el.querySelector('canvas'), s.draw));
+  });
+  QUESTIONS.forEach((q, qi) => {
+    const el = document.createElement('section');
+    el.className = 'step wide';
+    el.innerHTML = `<h2><b>?</b>${q.q}</h2><p>Pick one and tell me in chat (for example "1A, 2B").</p><div class="opts">${q.opts.map((o) => `<div class="opt"><div class="stage small"><canvas></canvas></div><h3>${qi + 1}${o.t}</h3><p>${o.d}</p></div>`).join('')}</div>`;
+    main.appendChild(el);
+    el.querySelectorAll('canvas').forEach((c, i) => requestAnimationFrame(() => stage(c, (g, W, H) => {
+      const o = q.opts[i];
+      if (qi === 0) { [0, 1, 2].forEach((k) => muleTop(g, W * (0.2 + k * 0.3), H * 0.55, k * o.a, { l: 0.8, r: -0.8 })); ['0 s', '1 s', '2 s'].forEach((t, k) => label(g, W * (0.16 + k * 0.3), H * 0.93, t)); }
+      else muleSide(g, W * 0.5, H * 0.8, 0.8, 5, { dust: o.dust });
+    })));
+  });
+}
+
+buildBoard();</script></body></html>
