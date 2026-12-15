@@ -735,7 +735,7 @@ export class PlanetScene {
 
   /**
    * Places `material` from `source` within the hand's reach: in place of the aimed block when it is partial ground
-   * outside the protected footprints (its ground dropped), else in front of the aimed face. Null when nothing is aimed or no material
+   * outside the protected footprints (its ground gone), else in front of the aimed face. Null when nothing is aimed or no material
    * is given.
    */
   placeAimed(material: number, source: PlaceSource, blocked?: (b: BlockPos) => boolean): PlaceResult | null {

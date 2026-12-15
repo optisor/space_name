@@ -60,8 +60,9 @@ describe('dig session', () => {
   };
   const far = { x: 500, y: 500, z: 500 };
 
-  it('puts a block in place of the partial ground it is aimed at, and drops that ground', () => {
-    const s = session(), a = aimDown(s, 70, 70), ground = s.info(a.block)!.material;
+  it('puts a block in place of the partial ground it is aimed at, and that ground is gone with no drop', () => {
+    const s = session(), a = aimDown(s, 70, 70), changes: string[][] = [];
+    s.onChange = (c) => changes.push(c.changed);
     const t = s.placeTarget(a);
     expect(t).toEqual({ at: a.block, replace: true });
     const pack = stocked(53);
@@ -69,7 +70,8 @@ describe('dig session', () => {
     expect(pack.count(53)).toBe(0);
     expect(s.info(a.block)).toMatchObject({ exists: true, placed: true, material: 53 });
     expect(s.info({ ...a.block, y: a.block.y - 1 })).toMatchObject({ exists: true, placed: false });
-    expect(s.drops.items.filter((d) => d.kind === 'block').map((d) => d.kind === 'block' && d.material)).toEqual([ground]);
+    expect(s.drops.items).toHaveLength(0);
+    expect(changes.length).toBeGreaterThan(0);
   });
 
   it('places in front of a placed block, and of partial ground it may not touch', () => {

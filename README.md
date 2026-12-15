@@ -128,7 +128,7 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
 | 1 to 4 | Swap that belt slot with the right hand |
 | Q | Swap the two hands |
 | Left mouse | Use the tool in the right hand |
-| Right mouse | Place a block from the backpack, or from the mule within 8 m; the wheel chooses which. Aimed at partly filled ground, the block takes that cube and its ground drops |
+| Right mouse | Place a block from the backpack, or from the mule within 8 m; the wheel chooses which. Aimed at partly filled ground, the block takes that cube and its ground is gone |
 | F | Pick up the drop you aim at (its name and mass show under the crosshair); aimed at a body with the mule within 8 m, load the body onto the mule |
 | R | Swap the laser's battery pack (2 s) for the fullest one in your hands, belt or backpack |
 | G | Mule: stay or follow |
@@ -218,7 +218,7 @@ You build dwellings block by block from the planet's own ground. The design is i
   | Cut stone | 1 light stone (siltstone, shale, limestone, breccia and the like) | 5 s |
 
 - **Blocks.** Place blocks as you always could, dug or made. Aimed at ground the smooth surface only partly fills, a
-  block takes that cube itself, sitting on the full block below, and the ground it replaced drops for F to pick up.
+  block takes that cube itself, sitting on the full block below, and the ground it replaced is gone (no drop).
   Brick, glass, cut stone and solid natural rock seal. Loose blocks (regolith, sand, talus, gravel) and porous ones
   (sandstone and the like) leak, so a room on regolith ground needs a brick or stone floor. The chosen block's picture carries a red "leaks" badge when it leaks.
 - **Rooms.** A room is the space behind a hatch, closed on every side. Every block you place or dig near a hatch

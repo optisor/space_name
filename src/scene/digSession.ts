@@ -84,8 +84,8 @@ export class DigSession {
 
   /**
    * Places one block of `material` at `at`. `blocked` says whether the player stands where the block would go; that is
-   * asked first, so a refused placement changes nothing. With `replace`, the partial ground at `at` is broken first and
-   * dropped, as digging it would, once nothing else refuses the block. The source gives one up only when the block went in.
+   * asked first, so a refused placement changes nothing. With `replace`, the partial ground at `at` is broken first, with no
+   * drop, once nothing else refuses the block. The source gives one up only when the block went in.
    */
   place(
     at: BlockPos, material: number, eye: Vec3, source: PlaceSource, blocked: (b: BlockPos) => boolean = () => false, replace = false,
@@ -96,8 +96,11 @@ export class DigSession {
       if (!clearOfCamera(at, eye)) return { ok: false, reason: 'camera' };
       const b = this.info(at);
       if (!b) return { ok: false, reason: 'loading' };
-      // The tool and tier only name the report, which no one reads here.
-      if (replacesGround(b)) this.hit('laser', [at], Infinity, 1);
+      if (replacesGround(b)) {
+        // The tool and tier only name the report, which no one reads here.
+        const { report } = damageBlocks('laser', 1, [at], Infinity, this.field, this.blocks, this.damage, this.world.commodities);
+        this.changed(report.changed, report.remesh, [at]);
+      }
     }
     const r = placeBlock(this.field, this.blocks, at, material, eye, source.count(material) > 0, this.damage);
     if (r.ok) {
