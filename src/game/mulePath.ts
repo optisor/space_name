@@ -55,8 +55,6 @@ const FRONT = Math.ceil(G.muleLength / 2 / CELL);
 const EDGE_AT = TURN + 1;
 const END_AT = EDGE_AT + FRONT;
 const FOOT_TO = END_AT + FRONT;
-/** A block change this many cells from a refused climb's span brings it back into plans (its footing, and a cell). */
-const PAD = FOOT_TO + 1;
 /** The eight neighbours, the four straight ones first. */
 const DI = [1, -1, 0, 0, 1, 1, -1, -1];
 const DK = [0, 0, 1, -1, 1, -1, 1, -1];
@@ -247,13 +245,14 @@ export class PathPlanner {
         const s = slot(i, k);
         if (this.hi[s] === i && this.hk[s] === k) this.hg[s] = 0;
       }
-    // A refused climb is planned again only when the change touches it: its span padded by its footing and a cell.
+    // A refused climb is planned again only when the change touches its own ground, the corridor the mule checks
+    // (touchesClimb): 1 m either side of its way and 1 m past each end. That covers all the planner reads for it too
+    // (its cells to the footing 1 m past its end, each with its neighbours, 0.75 m either side), and leaves out a block
+    // dug 2 m to the side. It was every cell within the footing's length and a cell, 4.5 m, of its span, sideways too.
     let n = 0;
     for (let j = 0; j < this.refusedN; j++) {
-      const o = 4 * j, ai = this.refused[o], ak = this.refused[o + 1], bi = this.refused[o + 2], bk = this.refused[o + 3];
-      const lx = (Math.min(ai, bi) - PAD) * CELL, hx = (Math.max(ai, bi) + PAD + 1) * CELL;
-      const lz = (Math.min(ak, bk) - PAD) * CELL, hz = (Math.max(ak, bk) + PAD + 1) * CELL;
-      if (x0 <= hx && x1 >= lx && z0 <= hz && z1 >= lz) continue;
+      const o = 4 * j;
+      if (touchesClimb(x0, z0, x1, z1, centre(this.refused[o]), centre(this.refused[o + 1]), centre(this.refused[o + 2]), centre(this.refused[o + 3]))) continue;
       if (n !== j) this.refused.copyWithin(4 * n, o, o + 4);
       n++;
     }

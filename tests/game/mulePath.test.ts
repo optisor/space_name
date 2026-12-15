@@ -220,6 +220,11 @@ describe('mule route planner', () => {
     // A change far from the climb keeps it left out (you digging elsewhere does not bring it back).
     p.forget(30, 30, 31, 31);
     expect(leg(plan(g, O, O, to, Infinity, p).r)).not.toEqual(first);
+    // Nor does a block dug 2 m to the side of it at the edge, or 1.5 m past the footing it lands on: not its ground.
+    const z = Math.round(first.az + 1.5);
+    p.forget(6, z, 7, z + 1);
+    p.forget(Math.ceil(first.bx + 1.5), Math.floor(first.az), Math.ceil(first.bx + 1.5) + 1, Math.floor(first.az) + 1);
+    expect(leg(plan(g, O, O, to, Infinity, p).r)).not.toEqual(first);
     // A change at the climb's edge brings it back.
     p.forget(6, Math.floor(first.az), 7, Math.floor(first.az) + 1);
     expect(leg(plan(g, O, O, to, Infinity, p).r)).toEqual(first);
