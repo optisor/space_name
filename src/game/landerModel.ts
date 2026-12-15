@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TUNING as T } from '../data/tuning';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -61,8 +62,32 @@ export function buildLander(): THREE.Group {
     rung.position.set(0, 0.5 + k * 0.4, 1.55 - k * 0.02);
     g.add(rung);
   }
+  g.add(buildPort(hull, dark));
   g.traverse((o) => {
     if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
   });
+  return g;
+}
+
+/**
+ * The loading port (logistics design, 1): a hull-coloured chute box with a dark door facing out, on a short dark post,
+ * and a short pipe up to the descent stage. Under the lander's own materials, so nothing new compiles during play. Its
+ * origin is its middle at the foot, `offset` out along +x; the post runs a little below the pad to meet ground that
+ * falls away.
+ */
+function buildPort(hull: THREE.Material, dark: THREE.Material): THREE.Group {
+  const P = T.loadingPort, [w, h, d] = P.size, g = new THREE.Group();
+  g.name = 'loadingPort';
+  g.position.x = P.offset;
+  const boxH = h * 0.55, sink = 0.4;
+  const post = new THREE.Mesh(new THREE.BoxGeometry(w * 0.35, h - boxH + sink, d * 0.35), dark);
+  post.position.y = (h - boxH - sink) / 2;
+  const box = new THREE.Mesh(new THREE.BoxGeometry(w, boxH, d), hull);
+  box.position.y = h - boxH / 2;
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.05, boxH * 0.7, d * 0.7), dark);
+  door.position.set(w / 2 + 0.02, box.position.y, 0);
+  g.add(post, box, door);
+  // The pipe, in the port's frame: from the box's top, in towards the lander, to the descent stage's side.
+  g.add(strut(new THREE.Vector3(-w / 4, h - 0.05, 0), new THREE.Vector3(1.45 - P.offset, 1.6, 0), 0.07, dark));
   return g;
 }

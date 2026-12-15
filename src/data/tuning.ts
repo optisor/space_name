@@ -42,6 +42,13 @@ export const TUNING = {
     minThrust: 5, thrustPerG: 2.4, fuelBurn: 5, fuelRefillLanded: 5,
     tiltRate: 1.3, maxTilt: 0.75, levelRate: 1.8, turnRate: 1.4, legHeight: 1.64,
   },
+  // The lander's loading port (logistics design, 1): a chute on a short post beside the lander, part of it.
+  loadingPort: {
+    offset: 2.8,            // m from the lander's middle along +x to the port's middle: clear of the door and ladder (+z), the feet (2 m out on the diagonals) and the builder unit (6 m out on +z)
+    size: [0.8, 1.2, 0.8],  // m (along x, up, along z): the post and chute box, standing on the lander's ground; what E aims at
+    reach: 2.5,             // m along the ground from where you stand to the port, within which looking at it and E opens the Hold
+    close: 4,               // m along the ground from the port's middle beyond which its screen closes
+  },
   arrival: { height: 46, distance: 60, speed: 4, sink: 1.5 },
   escape: { altitude: 150, minClimb: 3 },
   crashHoldLoss: 0.25,
