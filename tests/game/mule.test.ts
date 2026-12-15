@@ -1291,6 +1291,36 @@ describe('mule', () => {
     i.wp = 0;
   };
 
+  it('stops at a sharp corner of its route where the waypoint counts as reached, never inside that, and turns there', () => {
+    // East along z = 0.25 to a waypoint at x = 0, where its route turns 90° north.
+    const m = new Mule(-8, 0, 0.25);
+    m.heading = -Math.PI / 2;
+    const to = { x: 0, y: 0, z: -16 };
+    const speed = smooth(accel(0)), heading = steady(turnRate(0), m.heading);
+    giveRoute(m, floor, to, [[0, 0.25, WALK], [0, -12, WALK]]);
+    speed(m);
+    heading(m);
+    let nearest = Infinity, at = NaN;
+    for (let t = 0; t < 12; t += DT) {
+      m.step(DT, to, floor, groundOf(floor));
+      speed(m);
+      heading(m);
+      const wp = (m as unknown as { wp: number }).wp;
+      if (wp === 0) nearest = Math.min(nearest, Math.hypot(m.x, m.z - 0.25));
+      else if (Number.isNaN(at)) {
+        // Where it counts as there it has come to rest, facing east but for the first step of its turn on the spot.
+        at = m.x;
+        expect(Math.abs(m.tracks.speed)).toBeLessThanOrEqual(accel(0) * DT + 1e-9);
+        expect(Math.abs(turn(m.heading + Math.PI / 2))).toBeLessThanOrEqual(turnRate(0) * DT + 1e-9);
+      }
+    }
+    expect(nearest).toBeGreaterThanOrEqual(G.mulePathReach - 1e-9);
+    expect(at).toBeGreaterThan(-G.mulePathReach - 2e-3);
+    // Turned about north (its way from the corner to you leans a little east) and on its way.
+    expect(Math.abs(turn(m.heading))).toBeLessThan(0.1);
+    expect(m.z).toBeLessThan(-4);
+  });
+
   it("brakes in time for a climb's start a short leg past a waypoint, its speed never cut in a step", () => {
     // Straight east along z = 0.25 to a 1 m step at x = 2: a waypoint 0.3 m short of the climb's start at x = 0.25.
     const step = ledge(1);
