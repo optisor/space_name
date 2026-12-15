@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { TUNING as T } from '../../src/data/tuning';
 import { GRANITE } from '../../src/geology/materials';
-import { builderLooked } from '../../src/game/base';
+import { Base, builderLooked } from '../../src/game/base';
+import { BaseShape } from '../../src/game/baseShape';
+import { BuilderUnit } from '../../src/game/builderUnit';
+import { MuleGround } from '../../src/game/muleGround';
+import { Player, type MoveEnv, type MoveInput, type Solidity } from '../../src/game/player';
 import { builderSpot } from '../../src/game/builderUnit';
 import { Cargo } from '../../src/game/cargo';
 import { Equipment, fits } from '../../src/game/equipment';
 import { groundLabel } from '../../src/game/equipmentScreen';
 import { loadEnd, moveLoadAt, storeTabs, tabVerdict, type EquipContext } from '../../src/game/equipView';
 import { Lander } from '../../src/game/lander';
-import { buildLander } from '../../src/game/landerModel';
-import { equipStores, whatE, type EState } from '../../src/game/loadingPort';
+import { buildLander, fitPort } from '../../src/game/landerModel';
+import { equipStores, portGround, whatE, type EState } from '../../src/game/loadingPort';
 import type { ItemKind } from '../../src/game/mass';
 
 const P = T.loadingPort;
@@ -202,8 +206,119 @@ describe('the loading port drawn', () => {
     expect(mats.size).toBe(4);
     expect(portMats.size).toBe(2);
     // A short pipe reaches up to the descent stage (radius 1.5 m, from 1.2 m up).
-    const box = new THREE.Box3().setFromObject(port);
+    const pipe = g.getObjectByName('loadingPortPipe') as THREE.Mesh;
+    expect(pipe.material).toBe(port.children.map((c) => (c as THREE.Mesh).material).find((m) => m === pipe.material));
+    const box = new THREE.Box3().setFromObject(pipe);
     expect(box.min.x).toBeLessThan(1.6);
     expect(box.max.y).toBeGreaterThan(1.2);
+  });
+});
+
+describe('the loading port stands on its own ground', () => {
+  const l = () => new Lander({ x: 0, y: 10, z: 0 });
+
+  it('stands on the highest ground under its footprint, and knows the lowest so its post reaches down', () => {
+    // Ground rising 0.5 m per metre along x: the footprint spans x 2.4 to 3.2.
+    const g = portGround((x) => 10 + (x - 2) * 0.5, l().at)!;
+    expect(g.top).toBeCloseTo(10.6);
+    expect(g.low).toBeCloseTo(10.2);
+    expect(portGround(() => 7, l().at)).toEqual({ top: 7, low: 7 });
+  });
+
+  it('waits for loaded ground under every corner', () => {
+    expect(portGround((x) => (x > 3 ? NaN : 10), l().at)).toBeNull();
+    expect(portGround(() => -Infinity, l().at)).toBeNull();
+  });
+
+  it('moves its aim, its reach and its collision shape onto that ground', () => {
+    const lander = l();
+    lander.setPortFoot(11);
+    expect(lander.port()).toEqual({ x: 2.8, y: 11, z: 0 });
+    expect(lander.portShape()).toEqual({ kind: 'port', x: 2.8, y: 11, z: 0, yaw: 0 });
+    // Looked at a little down from 1.5 m out, the eye over the raised ground: the box is up there now.
+    expect(lander.portLooked({ x: 4.7, y: 12.65, z: 0 }, { x: -1, y: -0.3, z: 0 })).toBe(true);
+    // Under the old pad height the ray misses the raised box.
+    expect(lander.portLooked({ x: 4.7, y: 10.4, z: 0 }, { x: -1, y: -0.05, z: 0 })).toBe(false);
+  });
+
+  it('draws the port on its ground, its pipe stretched up to the descent stage and its post down to the lowest ground', () => {
+    const g = buildLander();
+    fitPort(g, 0.9, 0.5);
+    const port = g.getObjectByName('loadingPort')!;
+    expect(port.position.y).toBeCloseTo(0.9);
+    g.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(port);
+    expect(box.min.y).toBeLessThan(0.5);
+    const pipe = new THREE.Box3().setFromObject(g.getObjectByName('loadingPortPipe')!);
+    // From the box's top (0.9 + 1.2 m) in to the stage's side at 1.45 m out.
+    expect(pipe.max.y).toBeGreaterThan(0.9 + H);
+    expect(pipe.min.x).toBeLessThan(1.6);
+    expect(pipe.max.x).toBeGreaterThan(P.offset - W / 2);
+  });
+});
+
+describe('the loading port is solid', () => {
+  const FLAT: Solidity = (_x, y) => -y;
+  const walk = (pl: Player, s: Solidity, yaw: number, seconds: number): void => {
+    const input: MoveInput = { forward: 1, strafe: 0, run: false, jump: false, yaw };
+    const env: MoveEnv = { gravity: 1.6, wind: { x: 0, z: 0 }, roofed: true };
+    for (let i = 0; i < seconds * 60; i++) pl.step(1 / 60, input, env, s);
+  };
+  /** A lander on flat ground at y = 0, the builder where its search puts it, and the port on the base's shape. */
+  const world = () => {
+    const lander = new Lander({ x: 0, y: 0, z: 0 }), base = new Base();
+    const spot = builderSpot(() => 0, lander.at)!;
+    base.setBuilder(new BuilderUnit(spot.x, spot.y, spot.z, spot.yaw));
+    lander.setPortFoot(0);
+    base.setPort(lander.portShape());
+    return { lander, base, shape: base.shape() };
+  };
+
+  it('is a box from its foot up, in the base’s collision shape, and covers its footprint', () => {
+    const { shape } = world();
+    expect(shape.solid(2.8, 0.6, 0)).toBe(true);
+    expect(shape.solid(2.8 + W / 2 + 0.05, 0.6, 0)).toBe(false);
+    expect(shape.solid(2.8, H + 0.05, 0)).toBe(false);
+    expect(shape.covers(2.8 + W / 2 + 0.2, 0, 0.3)).toBe(true);
+    expect(new BaseShape([{ kind: 'port', x: 0, y: 0, z: 0, yaw: 0 }]).solid(0, 1, 0)).toBe(true);
+  });
+
+  it('stops a walker, and the mule’s planner sees it as a wall', () => {
+    const { shape } = world();
+    const pl = new Player(6, 0, 0);
+    walk(pl, shape.over(FLAT), Math.PI / 2, 3); // toward −x
+    expect(pl.x).toBeGreaterThan(2.8 + W / 2);
+    expect(pl.x).toBeLessThan(2.8 + W / 2 + 1);
+    const g = new MuleGround({ height: () => 0 }, null, shape);
+    expect(g.height(2.8, 0)).toBe(Infinity);
+    expect(g.height(5, 0)).toBe(0);
+  });
+
+  it('never traps you at the spawn point, the mule where it starts, or the builder’s spot', () => {
+    const { lander, base, shape } = world();
+    const s = lander.spawnPoint(), r = T.onFoot.radius + 0.1, u = base.builder!;
+    for (const [x, z] of [[s.x, s.z], [s.x + T.gear.muleStart, s.z]])
+      for (const [ox, oz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]])
+        for (const up of [0.1, 0.9, 1.7]) expect(shape.solid(x + ox, up, z + oz)).toBe(false);
+    const pl = new Player(s.x, s.y, s.z);
+    expect(pl.unstick(shape.over(FLAT))).toBe('ok');
+    // The builder's box and the port's do not touch.
+    expect(lander.portCovers(u.x, u.z, Math.hypot(...T.base.builder.size) / 2)).toBe(false);
+  });
+
+  it('keeps the blocks under it whole, so it cannot be dug out from under', () => {
+    const { base } = world();
+    expect(base.protects({ x: 2, y: -1, z: 0 })).toBe(true);
+    expect(base.protects({ x: 2, y: -1, z: -1 })).toBe(true);
+    expect(base.protects({ x: 6, y: -1, z: 0 })).toBe(false);
+  });
+
+  it('leaves boarding and E at the port as they were', () => {
+    const { lander } = world();
+    expect(lander.canBoard(lander.spawnPoint())).toBe(true);
+    expect(whatE({
+      builderOpen: false, portOpen: false, hatch: false, inRoom: false, builderLooked: false, nearBuilder: false, nearBody: false,
+      canBoard: lander.canBoard({ x: 4.3, y: 1.65, z: 0 }), portLooked: lander.portLooked({ x: 4.3, y: 1.65, z: 0 }, { x: -1, y: -0.35, z: 0 }),
+    })).toBe('port');
   });
 });

@@ -43,8 +43,8 @@ import { GroundItemsView } from './groundItemsView';
 import { HelmetLamp } from './helmetLamp';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
-import { boards, equipStores, whatE } from './loadingPort';
-import { buildLander } from './landerModel';
+import { boards, equipStores, portGround, whatE } from './loadingPort';
+import { buildLander, fitPort } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
 import { handTool, handsView, itemTitle, moveKit, slotView, stepOutRefusal, swapRefusal, toolTier, type HandsView } from './kitPlay';
 import { ModelMaterials } from './itemModels';
@@ -1343,13 +1343,31 @@ export class GameSession {
     this.onPanelClose();
   }
 
+  /**
+   * Stands the port on the highest ground under it and makes it solid (a collision piece of the base, so the walker,
+   * the mule and its planner keep off it). Waits for the ground there to load; ground that cannot be found leaves it at
+   * the pad's height. Once a visit: the piece is not saved.
+   */
+  private placePort(): void {
+    const at = this.lander.at, p = this.lander.port();
+    if (!this.scene.ready(p.x, p.z)) return;
+    const g = portGround((x, z) => groundBelow(this.worldSolid, x, z, at.y + 20, 60), at) ?? { top: at.y, low: at.y };
+    this.lander.setPortFoot(g.top);
+    this.base.setPort(this.lander.portShape());
+    if (this.landerModel) fitPort(this.landerModel, g.top - at.y, g.low - at.y);
+  }
+
   /** The equipment screen closed itself (Tab, Esc, or a click on the view): if it was open at the port, it is no longer. */
   equipClosed(): void {
     this.portOpen = false;
   }
 
-  /** The port's screen closes once you are aboard or more than its close distance from it (logistics design, 1). */
+  /**
+   * The port (logistics design, 1): stood on its ground once that is loaded, then its screen closes once you are aboard
+   * or more than its close distance from it.
+   */
   private stepPort(): void {
+    if (!this.base.port) this.placePort();
     if (this.portOpen && (this.aboard || !this.lander.nearPort(this.player))) this.closePort();
   }
 
