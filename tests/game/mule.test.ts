@@ -1337,6 +1337,29 @@ describe('mule', () => {
     }
   });
 
+  it('starts a new route owing only the way it backed up, keeping its count of back-ups', () => {
+    type Inside = { planner: PathPlanner; take(p: PathPlanner): void; gain: number; backUps: number; backed: number };
+    const m = new Mule(0, 0, 0);
+    run(m, floor, 0.5, far);
+    const i = m as unknown as Inside;
+    const plan = () => {
+      i.planner.start(m.x, m.z, far.x, far.y, far.z);
+      while (!i.planner.work(groundOf(floor), 1e9, () => true));
+      i.take(i.planner);
+    };
+    // It had moved 3 m away on its old route, none of it backing up: nothing is owed on the new one.
+    i.gain = -3;
+    plan();
+    expect(i.gain).toBe(0);
+    // It had moved 3 m away, 1 m of it backing up twice: that metre is owed, and the back-ups still count.
+    i.gain = -3;
+    i.backUps = 2;
+    i.backed = 1;
+    plan();
+    expect(i.gain).toBe(-1);
+    expect(i.backUps).toBe(2);
+  });
+
   it('backs up at most muleBackUps times where it is truly stuck, and still reports stuck', () => {
     // The stuck test's closed pit, the planner told the ground is flat: its route runs into the wall again and again.
     const pit: Solid = (x, y, z) => (y < 0 || (y < 2 && (Math.abs(x) >= 3 || Math.abs(z) >= 3)) ? 1 : -1);

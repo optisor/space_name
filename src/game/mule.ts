@@ -335,8 +335,9 @@ export class Mule {
   /** m left to back straight up to make room for the turn toward backWay (a three-point turn), 0 when not backing. */
   private backLeft = 0;
   private backWay = NaN;
-  /** Back-ups started since it last made progress (muleBackUps at most). */
+  /** Back-ups started since it last made progress (muleBackUps at most), and how far they took it back, m. */
   private backUps = 0;
+  private backed = 0;
   /** The sweep under way tries the kept side way before the direct one (muleSteerHold). */
   private hold = false;
   /**
@@ -938,7 +939,9 @@ export class Mule {
     tr.backStraight(this.heading, this.frame, this.top(true), accel(load), this.backLeft, dt);
     const ok = this.place(s, dt, false, 0, 0);
     if (this.out) return IDLE;
-    this.backLeft -= Math.hypot(this.x - x0, this.z - z0);
+    const went = Math.hypot(this.x - x0, this.z - z0);
+    this.backLeft -= went;
+    this.backed += went;
     if (!ok) {
       // Refused: it waits before sweeping again, as when every way is blocked.
       tr.halt();
@@ -1342,6 +1345,10 @@ export class Mule {
     this.planned = true;
     this.sincePlan = 0;
     this.blocked = 0;
+    // Its closing is measured toward the new route's waypoints: what it moved away on the old one is not owed on this,
+    // but for the way it backed up (three-point turns) since it last made progress, which it must make up again. So
+    // driving back over that ground is never progress, and a stuck spot still runs out of back-ups (muleBackUps).
+    this.gain = 0 - Math.min(this.backed, Math.max(0, -this.gain));
     this.replanned = true;
     this.wp = 0;
     const r = this.route;
@@ -1546,6 +1553,7 @@ export class Mule {
     this.leg = G.muleFlip;
     this.nextFlip = G.muleFlip;
     this.backUps = 0;
+    this.backed = 0;
   }
 
   /**
