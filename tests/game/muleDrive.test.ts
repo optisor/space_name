@@ -195,6 +195,51 @@ describe('mule tracks', () => {
     expect(t.reverse(h, h + Math.PI + 95 * RAD, 2)).toBe(false);
   });
 
+  it('keeps reversing while the point hovers about muleReverse behind it: no heading shimmer, no tread flicker', () => {
+    const t = new Tracks(), top = topSpeed(0), a = accel(0), rate = turnRate(0);
+    let h = 0, sign = 0, flips = 0, turnSign = 0, slowest = 0;
+    for (let i = 0; i < 240; i++) {
+      // 20° off straight behind it, its distance swinging either side of muleReverse each step.
+      const room = G.muleReverse + (i % 2 === 0 ? -0.02 : 0.02), direct = h + Math.PI + 20 * RAD;
+      t.reverse(h, direct, room);
+      t.plan(h, direct, DT, top, a, rate, room, 0);
+      const from = h;
+      h = t.turnTo;
+      t.commit(from, DT);
+      // Its heading only ever turns one way.
+      const d = Math.sign(turn(h - from));
+      if (d !== 0 && turnSign !== 0) expect(d).toBe(turnSign);
+      if (d !== 0) turnSign = d;
+      // The tread runs one way.
+      const s = Math.sign(t.left + t.right);
+      if (s !== 0 && sign !== 0 && s !== sign) flips++;
+      if (s !== 0) sign = s;
+      slowest = Math.min(slowest, t.speed);
+    }
+    expect(flips).toBe(0);
+    expect(slowest).toBeCloseTo(-G.muleReverseSpeed * top, 9);
+  });
+
+  it('driving on when its point drops behind it, turns round one way rather than wobbling into a reverse', () => {
+    const t = new Tracks(), top = topSpeed(0), a = accel(0), rate = turnRate(0);
+    let h = 0, turnSign = 0;
+    // Creeping forward, its point 30° off straight behind it, 2.5 m off: it brakes and turns, stopping in a tenth of a
+    // second, when the point is still within PIVOT of straight behind.
+    t.speed = 0.2;
+    const direct = Math.PI + 30 * RAD;
+    for (let i = 0; i < 300; i++) {
+      t.reverse(h, direct, 2.5);
+      t.plan(h, direct, DT, top, a, rate, 2.5, 0);
+      const from = h;
+      h = t.turnTo;
+      t.commit(from, DT);
+      const d = Math.sign(turn(h - from));
+      if (d !== 0 && turnSign !== 0) expect(d).toBe(turnSign);
+      if (d !== 0) turnSign = d;
+    }
+    expect(Math.abs(turn(h - direct))).toBeLessThan(1e-9);
+  });
+
   it('in a step making up cut steps, moves on that time but turns and changes speed by its own step only', () => {
     const t = new Tracks(), top = topSpeed(0), a = accel(0), rate = turnRate(0);
     t.speed = 1;

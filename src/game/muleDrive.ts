@@ -8,6 +8,11 @@ const RAD = Math.PI / 180;
  */
 export const PIVOT = G.muleTurnPivot * RAD;
 const FULL = G.muleTurnFull * RAD;
+/**
+ * How far off straight back its point may drift, once it reverses, for it to keep reversing (turning as it goes), rad: a
+ * right angle. Past it the point lies ahead of its side, so it stops and turns round for it (mule tracks plan, ruling 8).
+ */
+export const BACK_HOLD = Math.PI / 2;
 // Numeric method, not behaviour: the least share of its rate a nearly lined-up heading turns at, so it lines up exactly
 // rather than ever more slowly; and how near its stop point (m) a mule slow enough to stop within a step is there.
 const SETTLE = 0.1;
@@ -70,12 +75,17 @@ export class Tracks {
 
   /**
    * Whether it is to reverse to a point `room` m off whose way is `direct`, facing `heading`: when the point is within
-   * muleReverse and within PIVOT of straight back, and it is not driving forward; once reversing, while the point stays
-   * within muleReverse and less than a right angle off straight back.
+   * muleReverse and within PIVOT of straight back, and it is neither driving forward nor turning on the spot (a turn
+   * round under way is finished, never swapped for a reverse that would turn it back); once reversing, while the point
+   * stays within muleReverse and muleReverseHold and less than BACK_HOLD off straight back, so a point hovering about
+   * muleReverse does not swap it between the two each step. A turn on the spot ends when it swaps.
    */
   reverse(heading: number, direct: number, room: number): boolean {
-    const off = Math.abs(turn(direct - heading - Math.PI));
-    this.back = room <= G.muleReverse && (this.back ? off < Math.PI / 2 : this.speed <= 0 && off < PIVOT);
+    const off = Math.abs(turn(direct - heading - Math.PI)), was = this.back;
+    this.back = was
+      ? room <= G.muleReverse + G.muleReverseHold && off < BACK_HOLD
+      : room <= G.muleReverse && this.speed <= 0 && !this.spinning && off < PIVOT;
+    if (this.back !== was) this.spinning = false;
     return this.back;
   }
 
@@ -94,7 +104,7 @@ export class Tracks {
     const face = this.back ? turn(want + Math.PI) : want, e = turn(face - heading), most = rate * dt, dv = a * dt;
     // Reversing, it turns as it goes for as long as it reverses (the point less than a right angle off straight back),
     // so it never swaps between backing and stopping to spin; forward, past PIVOT it stops and turns on the spot.
-    if (Math.abs(e) > (this.back ? Math.PI / 2 : PIVOT)) this.spinning = true;
+    if (Math.abs(e) > (this.back ? BACK_HOLD : PIVOT)) this.spinning = true;
     let step: number, target: number;
     if (this.spinning) {
       step = Math.sign(e) * Math.min(Math.abs(e), most);

@@ -269,6 +269,7 @@ export const TUNING = {
     muleCurveSlow: 0.5,      // share of its speed it gives up turning at the full rate while driving (a full-rate turn at half speed)
     muleAccel: 1, muleAccelLoaded: 2, // s from rest to full speed (and from full speed to rest), empty and at the limit
     muleReverse: 3,          // m at most to a point behind it that it reverses to rather than turning round
+    muleReverseHold: 0.5,    // m past muleReverse its point may move once it reverses before it stops reversing, so a point about 3 m off does not swap it each step
     muleReverseSpeed: 0.5,   // share of its speed it reverses at
     muleGauge: 1.06,         // m between the middles of its two tracks: turning at w rad/s runs them w × this apart
     muleBackUp: 1,           // m at most it backs straight up to make room when the turn toward its way is refused where it stands (or half, or a quarter of it, when that is all the room behind)
