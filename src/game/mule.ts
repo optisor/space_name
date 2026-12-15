@@ -746,17 +746,20 @@ export class Mule {
   }
 
   /**
-   * Following (mule path design, 2): within muleFollow of the target it waits as before. Else it plans when a plan is
+   * Following (mule path design, 2): within muleFollow of the target it waits as before (with the target below, it
+   * plans on, and waits as unable to reach it when its route says there is no way). Else it plans when a plan is
    * wanted and none is under way, goes on with the plan within its share of the step, and drives the route it has
    * meanwhile: waypoint by waypoint with the steering; a reaching route's last leg straight at the target, stopping
    * muleFollow short (and at the rim of a drop with the target below), as before; at the end of a route that cannot
-   * reach the target, it waits (WAIT). With no route yet it holds still.
+   * reach the target, or on its last leg at a drop or blocked near its end (lastLeg), it waits (WAIT). With no route
+   * yet it holds still.
    */
   private follow(s: Solidity, t: number, target: Vec3, ground: PathGround): number {
     const edge = target.y < this.y - G.muleStep;
-    if (Math.hypot(target.x - this.x, target.z - this.z) <= G.muleFollow) {
+    const near = Math.hypot(target.x - this.x, target.z - this.z) <= G.muleFollow;
+    if (near) {
       this.climbStage = 0;
-      return this.drive(s, t, target.x, target.z, G.muleFollow, edge);
+      if (!edge) return this.drive(s, t, target.x, target.z, G.muleFollow, false);
     }
     const p = this.planner ?? this.makePlanner(), old = this.route;
     if (!p.busy && this.climbStage === 0 && (!this.planned || this.sincePlan >= G.mulePathEvery
@@ -772,13 +775,30 @@ export class Mule {
       if (p.work(ground, G.mulePathExpand, this.planMore)) this.take(p);
       this.planTook += Mule.clock() - this.planFrom;
     }
+    if (near) {
+      // Over you with you below it: there as before, but where its route says there is no way down to you, waiting.
+      const res = this.drive(s, t, target.x, target.z, G.muleFollow, edge), r = this.route;
+      return res === IDLE && !this.out && this.planned && r.whole && !r.reached ? WAIT : res;
+    }
     if (!this.planned) return IDLE;
     const r = this.route;
     while (this.wp < r.length && r.kind[this.wp] === WALK && Math.hypot(r.x[this.wp] - this.x, r.z[this.wp] - this.z) <= G.mulePathReach) this.wp++;
     if (this.wp >= r.length) return r.reached ? this.drive(s, t, target.x, target.z, G.muleFollow, edge) : r.whole ? WAIT : IDLE;
     if (r.kind[this.wp] !== WALK) return this.climbLeg(s, t, r);
     if (r.reached && this.wp === r.length - 1) return this.drive(s, t, target.x, target.z, G.muleFollow, edge);
+    if (r.whole && this.wp === r.length - 1) return this.lastLeg(s, t, r);
     return this.drive(s, t, r.x[this.wp], r.z[this.wp], 0, false);
+  }
+
+  /**
+   * The last leg of a route that cannot reach the target: its last cell may lie nearer a drop than the footprint's
+   * centre comes, so within muleLength of the cell a move refused for a drop, or being blocked, is there (WAIT).
+   * Farther off (a route planned from elsewhere) it drives on, and plans again when blocked.
+   */
+  private lastLeg(s: Solidity, t: number, r: Route): number {
+    const i = r.length - 1, close = Math.hypot(r.x[i] - this.x, r.z[i] - this.z) <= G.muleLength;
+    const res = this.drive(s, t, r.x[i], r.z[i], 0, close);
+    return close && !this.out && (res === EDGE || res === IDLE) ? WAIT : res;
   }
 
   /**

@@ -645,6 +645,42 @@ describe('mule', () => {
     expect(m.y).toBeCloseTo(-3, 3);
   });
 
+  it('waits at the rim of a deep pit you are in, though its route ends nearer the drop than its body can go', () => {
+    // A 4 × 4 m pit 4 m deep with you at the bottom. The nearest drivable cell's centre is 0.75 m from the drop
+    // (its neighbours are level), closer than the footprint's centre comes: the route's last waypoint is out of reach.
+    const s: Solid = (x, y, z) => (y < (x >= 6 && x < 10 && z >= -2 && z < 2 ? -4 : 0) ? 1 : -1);
+    const you = { x: 8, y: -4, z: 0 };
+    for (const [sx, sz] of [[0, 0], [0, -8], [16, 7]]) {
+      const m = new Mule(sx, 0, sz);
+      const plans: number[] = [];
+      run(m, s, 30, you, (n) => {
+        expect(n.y).toBeGreaterThan(-0.01);
+        plans.push(n.plans);
+      });
+      expect(m.waiting).toBe(true);
+      expect(m.stuck).toBe(false);
+      // Near the pit, and not planning over and over: at most one plan per mulePathEvery over the last 10 s.
+      expect(flat(m, you)).toBeLessThan(6);
+      expect(plans[plans.length - 1] - plans[plans.length - 600]).toBeLessThanOrEqual(Math.ceil(10 / G.mulePathEvery));
+    }
+    // An 8 × 8 m pit, its rim crumbled 2 m back from where the planner sees the drop: the route's last waypoint lies
+    // past where the footprint can stand, and more than muleFollow from you, so it waits on its route's last leg
+    // (rather than steering along the rim and planning again and again).
+    const wide: Solid = (x, y, z) => (y < (x >= 4 && x < 14 && z >= -4 && z < 4 ? -4 : 0) ? 1 : -1);
+    const seen: Solid = (x, y, z) => (y < (x >= 6 && x < 14 && z >= -4 && z < 4 ? -4 : 0) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    const there = { x: 10, y: -4, z: 0 };
+    const plans: number[] = [];
+    run(m, wide, 30, there, (n) => {
+      expect(n.y).toBeGreaterThan(-0.01);
+      plans.push(n.plans);
+    }, groundOf(seen));
+    expect(flat(m, there)).toBeGreaterThan(G.muleFollow);
+    expect(m.waiting).toBe(true);
+    expect(m.stuck).toBe(false);
+    expect(plans[plans.length - 1] - plans[plans.length - 600]).toBeLessThanOrEqual(Math.ceil(10 / G.mulePathEvery));
+  });
+
   it('waits on the rim nearest the target when the target goes down into a pit', () => {
     // A 3 m pit for 6 ≤ x < 20, |z| < 6: the rim beside the target is nearer it than the near end.
     const s: Solid = (x, y, z) => (y < (x >= 6 && x < 20 && Math.abs(z) < 6 ? -3 : 0) ? 1 : -1);
