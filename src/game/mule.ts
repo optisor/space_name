@@ -922,19 +922,50 @@ export class Mule {
 
   /**
    * Takes the finished plan's route; the waypoints it has driven past since the plan began are skipped. A climb being
-   * lined up or looked at is dropped (a plan begun before it can end meanwhile): on the new route it lines up afresh.
+   * lined up or looked at goes on when the new route takes the same climb from here (start and end within
+   * mulePathReach): it drives on from that leg. Another route drops it (a plan begun before it can end meanwhile, and
+   * the stage must not be left over from a leg the route no longer has): on the new route it lines up afresh.
    */
   private take(p: PathPlanner): void {
     this.route = p.swap(this.route);
-    this.climbStage = 0;
     this.planned = true;
     this.sincePlan = 0;
     this.blocked = 0;
     this.replanned = true;
     this.wp = 0;
     const r = this.route;
+    if (this.climbStage !== 0) {
+      const i = this.sameClimb(r);
+      if (i >= 0) {
+        // Its leg as the new route has it; a look under way facing another way (by up to mulePathReach) turns again.
+        this.wp = i;
+        const ax = i > 0 ? r.x[i - 1] : r.sx, az = i > 0 ? r.z[i - 1] : r.sz;
+        if (this.climbStage === CHECK && Math.atan2(-(r.x[i] - ax), -(r.z[i] - az)) !== this.heading) this.climbStage = ALIGN;
+        this.fromX = ax;
+        this.fromZ = az;
+        this.toX = r.x[i];
+        this.toZ = r.z[i];
+        return;
+      }
+      this.climbStage = 0;
+    }
     while (this.wp + 1 < r.length && r.kind[this.wp] === WALK && r.kind[this.wp + 1] === WALK
       && Math.hypot(r.x[this.wp + 1] - this.x, r.z[this.wp + 1] - this.z) < Math.hypot(r.x[this.wp + 1] - r.x[this.wp], r.z[this.wp + 1] - r.z[this.wp])) this.wp++;
+  }
+
+  /**
+   * The waypoint the leg being lined up (fromX, fromZ to toX, toZ) comes to on route r: a climb leg starting within
+   * mulePathReach of its start and of where the mule stands, and ending within it of its end; −1 when there is none.
+   */
+  private sameClimb(r: Route): number {
+    const reach = G.mulePathReach;
+    for (let i = 0; i < r.length; i++) {
+      if (r.kind[i] === WALK) continue;
+      const ax = i > 0 ? r.x[i - 1] : r.sx, az = i > 0 ? r.z[i - 1] : r.sz;
+      if (Math.hypot(ax - this.fromX, az - this.fromZ) <= reach && Math.hypot(ax - this.x, az - this.z) <= reach
+        && Math.hypot(r.x[i] - this.toX, r.z[i] - this.toZ) <= reach) return i;
+    }
+    return -1;
   }
 
   /** The ground changed while searching or escaping: firm under the centre again, it stops; else a search starts over. */

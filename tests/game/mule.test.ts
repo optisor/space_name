@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Mule } from '../../src/game/mule';
 import { ARM_FOLD } from '../../src/game/muleClimb';
-import type { PathGround } from '../../src/game/mulePath';
+import { PathPlanner, type PathGround } from '../../src/game/mulePath';
 
 const G = T.gear;
 type Solid = (x: number, y: number, z: number) => number;
@@ -357,6 +357,42 @@ describe('mule', () => {
     expect(lineUps).toBe(1);
     expect(climbs).toBe(1);
     expect(m.y).toBeCloseTo(1, 3);
+  });
+
+  it('keeps a climb it is lining up when a plan finished meanwhile gives the same climb, and drops it for another route', () => {
+    type Inside = Stage & { planner: PathPlanner; take(p: PathPlanner): void };
+    const step = ledge(1);
+    const finish = (m: Mule, to: P) => {
+      const p = (m as unknown as Inside).planner;
+      p.start(m.x, m.z, to.x, to.y, to.z);
+      while (!p.work(groundOf(step), 1e9, () => true));
+      (m as unknown as Inside).take(p);
+    };
+    // At the climb's start facing back west, turning to line up.
+    const m = new Mule(0.25, 0, 0.25);
+    m.heading = Math.PI / 2;
+    for (let t = 0; (m as unknown as Stage).climbStage === 0 && t < 5; t += DT) m.step(DT, far, step, groundOf(step));
+    run(m, step, 0.5, far);
+    expect((m as unknown as Stage).climbStage).toBe(1);
+    const h = m.heading;
+    // The same climb: it turns on from where it is and climbs.
+    finish(m, far);
+    expect((m as unknown as Stage).climbStage).toBe(1);
+    expect(m.heading).toBe(h);
+    let climbs = 0, was = false;
+    run(m, step, 6, far, (n) => {
+      if (n.climbing && !was) climbs++;
+      was = n.climbing;
+    });
+    expect(climbs).toBe(1);
+    expect(m.y).toBeCloseTo(1, 3);
+    // Another route (you went back the other way, below): the climb being lined up is dropped.
+    const n = new Mule(0.25, 0, 0.25);
+    n.heading = Math.PI / 2;
+    for (let t = 0; (n as unknown as Stage).climbStage === 0 && t < 5; t += DT) n.step(DT, far, step, groundOf(step));
+    expect((n as unknown as Stage).climbStage).toBe(1);
+    finish(n, { x: -20, y: 0, z: 0 });
+    expect((n as unknown as Stage).climbStage).toBe(0);
   });
 
   it('drops a plan begun just before a climb once the climb is over, and never drives back down to it', () => {
