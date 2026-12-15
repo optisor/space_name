@@ -111,6 +111,8 @@ export class MachineArm {
   private r1 = 0;
   private h1 = 0;
   private dur = 1;
+  /** The drop's turn less the claw's while it grips and carries it: the drop turns with the claw, not on its own. */
+  private spinOff = 0;
   /** The height a reach, swing or fold swings across at. */
   private top = 0;
   // The claw's opening at the move's start and end.
@@ -129,7 +131,7 @@ export class MachineArm {
   /**
    * Runs dt seconds. Resting or folding, it looks for a drop every scanEvery. A drop taken from it (F) or moved by
    * its ground while it reaches or grips sends it back empty, as does one its machine no longer wants when it would
-   * grip. A carried drop is moved with the claw. True when a drop landed in the input. Allocates nothing but the item
+   * grip. A drop gripped or carried turns with the claw, and a carried one moves with it. True when a drop landed in the input. Allocates nothing but the item
    * a gripped drop becomes.
    */
   step(dt: number, drops: ArmDrops, want: Want, input: ArmInput): boolean {
@@ -141,6 +143,7 @@ export class MachineArm {
       else if (this.t >= this.dur && this.phase === 'reach') {
         this.t -= this.dur;
         this.phase = 'grip';
+        this.spinOff = d.spin - this.a1;
         this.moveRound(this.a1, this.r1, this.h1, A.gripSeconds, 0, true);
       } else if (this.t >= this.dur) {
         this.t -= this.dur;
@@ -177,10 +180,13 @@ export class MachineArm {
     }
     this.place();
     const c = this.target;
-    if (c && c.held) {
-      c.x = this.claw.x;
-      c.y = this.claw.y - A.over;
-      c.z = this.claw.z;
+    if (c && (this.phase === 'grip' || this.phase === 'swing')) {
+      c.spin = this.yaw + this.spinOff;
+      if (c.held) {
+        c.x = this.claw.x;
+        c.y = this.claw.y - A.over;
+        c.z = this.claw.z;
+      }
     }
     return landed;
   }

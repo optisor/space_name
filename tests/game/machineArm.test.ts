@@ -168,6 +168,28 @@ describe('a machine arm', () => {
     expect(d.y).toBeLessThan(0.2);
   });
 
+  it('turns a drop with its claw while it grips and carries it, and lets it turn on its own again once let go', () => {
+    const drops = world(flat, [REGOLITH, 3, 1]);
+    const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
+    run(drops, [[arm, regolith, input]], A.reachSeconds + DT);
+    expect(arm.phase).toBe('grip');
+    const d = arm.target!, off = d.spin - arm.yaw;
+    let gripped = 0, swung = 0;
+    while (arm.phase === 'grip' || arm.phase === 'swing') {
+      if (arm.phase === 'grip') gripped++;
+      else swung++;
+      // Within the one frame's turn the drops give a lying drop after the arm has set it.
+      expect(Math.abs(d.spin - arm.yaw - off)).toBeLessThan(T.blockDig.dropSpin * DT * 1.01);
+      if (arm.phase === 'swing' && swung === 30) break;
+      run(drops, [[arm, regolith, input]], DT);
+    }
+    expect([gripped > 10, swung]).toEqual([true, 30]);
+    arm.release(drops, input);
+    const s = d.spin;
+    run(drops, [[arm, none, input]], 1);
+    expect(d.spin).toBeGreaterThan(s);
+  });
+
   it('lands nothing when the drop in its claw is gone by the time it lets go', () => {
     const drops = world(flat, [REGOLITH, 3, 0]);
     const arm = new MachineArm(7, 'builder', SITE), input = new ArmInput();
