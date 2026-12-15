@@ -25,7 +25,7 @@ import { NO_SHAPE, type BaseShape } from './baseShape';
 import { BaseView } from './baseView';
 import { BuildMode, type BuildPlacement } from './buildMode';
 import { BuilderUnit, builderSpot, canMake } from './builderUnit';
-import { builderScreenState, type BuilderScreenState, type BuilderSource } from './builderScreen';
+import { builderScreenState, takeAllText, type BuilderScreenState, type BuilderSource } from './builderScreen';
 import { BuilderView } from './builderView';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
@@ -1544,8 +1544,8 @@ export class GameSession {
       this.fixSelected();
       this.saveNow();
     }
-    if (u.trayCount() > 0) this.onMessage(n ? `Took ${n} blocks; no room for the rest` : 'No room for the blocks', true);
-    else if (n) this.onMessage(`Took ${n} blocks`);
+    const say = takeAllText(n, u.takeable());
+    if (say) this.onMessage(say.text, say.warn);
   }
 
   /** The planet's cells for room checks, made once per dig session. */

@@ -192,10 +192,14 @@ describe("what the builder's arm brings (machine arms design, 2)", () => {
     u.tray.brick = 1;
     u.input.put.add(block(SAND), itemKg(block(SAND)));
     u.enqueue('glass', 1);
+    expect(u.takeable()).toBe(1);
     expect(u.takeAll(into)).toBe(1);
     expect(got).toEqual([BRICK]);
+    expect(u.takeable()).toBe(0);
     u.clear();
+    expect(u.takeable()).toBe(1);
     expect(u.takeAll(into)).toBe(1);
+    expect(u.takeable()).toBe(0);
     expect(got).toEqual([BRICK, SAND]);
     u.input.ride(0, block(REGOLITH), itemKg(block(REGOLITH)));
     expect(BuilderUnit.fromJSON(JSON.parse(JSON.stringify(u.toJSON()))).input.put.count(REGOLITH)).toBe(1);

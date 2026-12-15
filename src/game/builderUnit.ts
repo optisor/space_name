@@ -152,6 +152,13 @@ export class BuilderUnit {
     return RECIPE_IDS.reduce((n, r) => n + this.tray[r], 0);
   }
 
+  /** What "Take all" would hand back now: the tray, and (with no job queued) the blocks the arm brought. */
+  takeable(): number {
+    let n = this.trayCount();
+    if (!this.queue.length) for (const s of this.input.put.stacks) n += s.count;
+    return n;
+  }
+
   toJSON(): BuilderJSON {
     return {
       v: 1, x: this.x + 0, y: this.y + 0, z: this.z + 0, yaw: this.yaw + 0, queue: [...this.queue],

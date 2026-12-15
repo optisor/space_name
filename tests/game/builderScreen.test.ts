@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BuilderUnit } from '../../src/game/builderUnit';
-import { builderScreenState, statusText, structureKey } from '../../src/game/builderScreen';
+import { builderScreenState, statusText, structureKey, takeAllText } from '../../src/game/builderScreen';
 import { Cargo } from '../../src/game/cargo';
 import { baseScreen } from '../../src/game/screens';
 import { itemKg, type ItemKind } from '../../src/game/mass';
@@ -65,5 +65,20 @@ describe('the builder screen state', () => {
     const b = builderScreenState(u, src, net(11.75, 4.125));
     expect(b.network).not.toEqual(a.network);
     expect(structureKey(b)).toBe(structureKey(a));
+  });
+
+  it('offers Take all for what the arm brought once no job is queued, and counts it in what it says', () => {
+    const u = new BuilderUnit(0, 0, 0, 0);
+    u.input.put.add(block(REGOLITH), itemKg(block(REGOLITH)));
+    u.input.put.add(block(SAND), itemKg(block(SAND)));
+    expect(builderScreenState(u, [u.input.put], []).takeable).toBe(2);
+    u.enqueue('brick', 1);
+    expect(builderScreenState(u, [u.input.put], []).takeable).toBe(0);
+    u.tray.glass = 1;
+    expect(builderScreenState(u, [u.input.put], []).takeable).toBe(1);
+    expect(takeAllText(3, 0)).toEqual({ text: 'Took 3 blocks', warn: false });
+    expect(takeAllText(2, 1)).toEqual({ text: 'Took 2 blocks; no room for the rest', warn: true });
+    expect(takeAllText(0, 1)).toEqual({ text: 'No room for the blocks', warn: true });
+    expect(takeAllText(0, 0)).toBeNull();
   });
 });

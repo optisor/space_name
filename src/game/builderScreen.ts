@@ -22,6 +22,8 @@ export interface BuilderScreenState {
   job: { recipe: RecipeId; share: number } | null;
   queue: RecipeId[];
   tray: Record<RecipeId, number>;
+  /** What Take all would hand back: the tray, and with no job queued what the arm brought. */
+  takeable: number;
   /** Jobs are queued but none could start: inputs ran out. */
   waiting: boolean;
   /** The base network, as the hatch screens show it. */
@@ -41,9 +43,16 @@ export function builderScreenState(u: BuilderUnit, sources: readonly Cargo[], ne
     job: u.job ? { recipe: u.job.recipe, share: 1 - u.job.left / RECIPES[u.job.recipe].seconds } : null,
     queue: [...u.queue],
     tray: { ...u.tray },
+    takeable: u.takeable(),
     waiting: !u.job && u.queue.length > 0,
     network,
   };
+}
+
+/** What Take all says once it has moved `took` blocks and `left` remain to take (none when nothing was there). */
+export function takeAllText(took: number, left: number): { text: string; warn: boolean } | null {
+  if (left > 0) return { text: took ? `Took ${took} blocks; no room for the rest` : 'No room for the blocks', warn: true };
+  return took ? { text: `Took ${took} blocks`, warn: false } : null;
 }
 
 /** "25% · 2 waiting" (the job's block is shown as a picture beside it), "Waiting for blocks · 2 queued", "Idle". */
@@ -202,7 +211,7 @@ export class BuilderScreen {
     el('div', 'bs-label', side, 'Tray');
     const tray = el('div', 'bs-tray', side);
     for (const r of RECIPE_IDS) if (s.tray[r] > 0) this.pic(tray, RECIPES[r].output, 'bs-in', s.tray[r]);
-    this.button(side, 'Take all', () => this.source.takeAll(), RECIPE_IDS.every((r) => s.tray[r] === 0));
+    this.button(side, 'Take all', () => this.source.takeAll(), s.takeable === 0);
     this.drawNet((this.net = el('div', 'bs-net', side)), s);
   }
 }
