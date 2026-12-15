@@ -72,6 +72,10 @@ export const builderPost = (u: { x: number; y: number; z: number; yaw: number })
 export const extractorPost = (m: { x: number; y: number; z: number; yaw: number; legs: readonly number[] }): Vec3 =>
   postFoot(m, m.y - m.legs[1], B.arm.post.extractor);
 
+/** A machine arm's post's footprint, from its foot and its machine's turn. */
+export const postRect = (foot: { x: number; z: number }, yaw: number): Rect =>
+  ({ x: foot.x, z: foot.z, yaw, hx: B.arm.postWidth / 2, hz: B.arm.postWidth / 2 });
+
 /** The yaw that turns the frame's +z onto a direction. */
 export const heading = (x: number, z: number): number => Math.atan2(x, z);
 
@@ -751,6 +755,29 @@ export function builderLooked(u: { x: number; y: number; z: number; yaw: number 
 }
 const hatchRect = (h: { x: number; z: number }): Rect => ({ x: h.x + 0.5, z: h.z + 0.5, yaw: 0, hx: 0.5, hz: 0.5 });
 
+/** The loading port's footprint. */
+const portRect = (p: ShapeModule): Rect => ({ x: p.x, z: p.z, yaw: p.yaw, hx: extent('port').hx, hz: extent('port').hz });
+
+/**
+ * Footprints a new piece keeps clear of besides machines, hatches and the builder: the machine arms' posts (machine arms
+ * design, 2) and the loading port.
+ */
+function fixtures(base: Base): Rect[] {
+  const out: Rect[] = [];
+  if (base.builder) out.push(postRect(builderPost(base.builder), base.builder.yaw));
+  for (const m of base.modules) if (m.kind === 'extractor') out.push(postRect(extractorPost(m), m.yaw));
+  if (base.port) out.push(portRect(base.port));
+  return out;
+}
+
+/** Whether the builder unit, and its arm's post, would stand clear of the loading port at a spot. */
+export function builderFits(base: Base, s: { x: number; y: number; z: number; yaw: number }): boolean {
+  const p = base.port;
+  if (!p) return true;
+  const r = portRect(p);
+  return !overlap(builderRect(s), r) && !overlap(postRect(builderPost(s), s.yaw), r);
+}
+
 /** The grid direction a yaw turns the frame's +z onto (base part 1b, 5: with the view's yaw, the front faces you). */
 export const dirFacing = (yaw: number): Dir => ((((Math.round(yaw / (Math.PI / 2)) % 4) + 4) % 4) as Dir);
 
@@ -766,7 +793,8 @@ export interface HatchPlacement { kind: 'hatch'; x: number; y: number; z: number
 
 /**
  * Works out a hatch in a cell (base part 1b, 5): within range of the lander; both its cells empty;
- * something under the lower one; clear of the lander's 5 m, machines, the builder and anyone standing; then the kit.
+ * something under the lower one; clear of the lander's 5 m, machines, the builder, the arm posts, the loading port and
+ * anyone standing; then the kit.
  */
 export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): HatchPlacement {
   const out: HatchPlacement = { kind: 'hatch', x: cell.x, y: cell.y, z: cell.z, dir, why: null };
@@ -783,6 +811,7 @@ export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): Hatc
   if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
   if (base.modules.some((m) => overlap(rect, rectOf(m)))) return fail('Blocked');
   if (base.builder && overlap(rect, builderRect(base.builder))) return fail('Blocked');
+  if (fixtures(base).some((f) => overlap(rect, f))) return fail('Blocked');
   if (env.bodies.some((b) => distToRect(rect, b) < T.onFoot.radius && b.y < cell.y + H && b.y + T.onFoot.height > cell.y)) return fail('Blocked');
   const why = env.short('hatch');
   return why ? fail(why) : out;
@@ -868,8 +897,8 @@ function hullBlocked(kind: ModuleKind, x: number, y: number, z: number, yaw: num
 
 /**
  * Works out a machine's ghost (base design, 1 and 5): where aimed and turned by `yaw`, legs from the ground under its
- * four legs and middle. Reasons, the first found: too far from the lander; blocked by a machine, a hatch, the builder,
- * the lander, the player or the mule; ground missing or in rock at the probe's top (too steep); legs too long (too
+ * four legs and middle. Reasons, the first found: too far from the lander; blocked (it or an extractor's arm post) by a
+ * machine, a hatch, the builder, an arm post, the loading port, the lander, the player or the mule; ground missing or in rock at the probe's top (too steep); legs too long (too
  * steep); ground in its room (blocked); the kit.
  */
 export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: PlaceEnv): Placement {
@@ -879,12 +908,13 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
     return out;
   };
   if (Math.hypot(out.x - env.lander.x, out.z - env.lander.z) > B.range) return fail('Too far from the lander');
-  const rect = rectOf(out);
-  if (base.modules.some((m) => overlap(rect, rectOf(m)))) return fail('Blocked');
-  if (base.hatches.some((h) => overlap(rect, hatchRect(h)))) return fail('Blocked');
-  if (base.builder && overlap(rect, builderRect(base.builder))) return fail('Blocked');
+  // Its footprint and, for an extractor, its arm's post's (machine arms design, 2).
+  const rect = rectOf(out), own = kind === 'extractor' ? [rect, postRect(extractorPost(out), out.yaw)] : [rect];
+  const others = [...base.modules.map(rectOf), ...base.hatches.map(hatchRect), ...fixtures(base)];
+  if (base.builder) others.push(builderRect(base.builder));
+  if (own.some((r) => others.some((o) => overlap(r, o)))) return fail('Blocked');
   if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
-  if (env.bodies.some((b) => distToRect(rect, b) < T.onFoot.radius)) return fail('Blocked');
+  if (env.bodies.some((b) => own.some((r) => distToRect(r, b) < T.onFoot.radius))) return fail('Blocked');
   const top = out.y + B.legMax + 1;
   const points: [number, number][] = [...legPoints(kind, out.x, out.z, out.yaw), [out.x, out.z]];
   const ground = points.map(([x, z]) => groundBelow(env.world, x, z, top, B.groundDepth));

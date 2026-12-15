@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { STARTER_KIT, type ModuleKind } from '../../src/data/modules';
+import { TUNING as T } from '../../src/data/tuning';
 import {
-  Base, aimGround, builderLooked, distToRect, groundBelow, heading, legPoints, overlap, plan, removeRefusal, toLocal, turn, wrap,
-  type NewModule, type PlaceEnv,
+  Base, aimGround, builderFits, builderLooked, builderPost, builderRect, distToRect, extractorPost, groundBelow, heading, legPoints, overlap, plan,
+  planHatch, removeRefusal, toLocal, turn, wrap, type NewModule, type PlaceEnv,
 } from '../../src/game/base';
+import { BuilderUnit } from '../../src/game/builderUnit';
 import type { Solidity } from '../../src/game/player';
+import { EMPTY, type CellAt } from '../../src/game/rooms';
+import { BASALT } from '../../src/geology/materials';
 
 const FLAT: Solidity = (_x, y) => -y;
 const mod = (kind: ModuleKind, x: number, z: number, yaw = 0, y = 0.2): NewModule => ({ kind, x, y, z, yaw, legs: [0.2, 0.2, 0.2, 0.2] });
@@ -108,6 +112,53 @@ describe('placing a machine', () => {
     const bump: Solidity = (x, y, z) => 0.5 * Math.max(0, 1 - (Math.hypot(x - 20.5, z - 0.25) / 0.4) ** 2) - y;
     expect(plan(new Base(), 'generator', { x: 20, y: 0, z: 0 }, 0, env({ world: bump })).why).toBe('Blocked');
     expect(plan(new Base(), 'generator', { x: 20, y: 0, z: 0 }, 0, env({ short: () => 'None left in the kit' })).why).toBe('None left in the kit');
+  });
+});
+
+describe('placing beside the arm posts and the loading port (machine arms design, 2)', () => {
+  const W = T.base.arm.postWidth / 2;
+
+  it("refuses a machine on the builder's post or an extractor's post, and keeps the gap beside them", () => {
+    const base = new Base(), u = new BuilderUnit(20, 0, 6, Math.PI);
+    base.setBuilder(u);
+    const bp = builderPost(u);
+    // A generator whose +x side covers the builder's post but stops short of the builder itself.
+    expect(plan(base, 'generator', { x: bp.x - W + 0.1 - 1, y: 0, z: bp.z }, 0, env()).why).toBe('Blocked');
+    expect(plan(base, 'generator', { x: bp.x - W - 0.1 - 1, y: 0, z: bp.z }, 0, env()).why).toBeNull();
+    const e = base.add(mod('extractor', 40, 0)), ep = extractorPost(e);
+    expect(plan(base, 'generator', { x: ep.x + W - 0.1 + 1, y: 0, z: ep.z }, 0, env()).why).toBe('Blocked');
+    expect(plan(base, 'generator', { x: ep.x + W + 0.1 + 1, y: 0, z: ep.z }, 0, env()).why).toBeNull();
+  });
+
+  it("refuses an extractor whose own post would stand in a neighbouring machine or the loading port", () => {
+    const base = new Base(), g = base.add(mod('generator', 21.5 + 1, 0));
+    // The extractor at x = 20 reaches to 21.25; its post stands at 21.4 to 21.7, inside the generator from 21.5.
+    expect(plan(base, 'extractor', { x: 20, y: 0, z: 0.95 }, 0, env()).why).toBe('Blocked');
+    expect(plan(base, 'generator', { x: 20 - 0.3, y: 0, z: 0.95 }, 0, env()).why).toBeNull();
+    base.remove(g.id);
+    expect(plan(base, 'extractor', { x: 20, y: 0, z: 0.95 }, 0, env()).why).toBeNull();
+    base.setPort({ kind: 'port', x: 21.55, y: 0, z: 0, yaw: 0 });
+    expect(plan(base, 'extractor', { x: 20, y: 0, z: 0.95 }, 0, env()).why).toBe('Blocked');
+  });
+
+  it('refuses a hatch on an arm post', () => {
+    const base = new Base(), u = new BuilderUnit(20.1, 0, 6, Math.PI);
+    base.setBuilder(u);
+    const bp = builderPost(u), cell = { x: Math.floor(bp.x), y: 0, z: Math.floor(bp.z) };
+    expect(overlap(builderRect(u), { x: cell.x + 0.5, z: cell.z + 0.5, yaw: 0, hx: 0.5, hz: 0.5 })).toBe(false);
+    const world: CellAt = (_x, y) => (y < 0 ? BASALT : EMPTY);
+    expect(planHatch(base, cell, 0, { world, lander: { x: 0, y: 0, z: 0 }, bodies: [], short: () => null }).why).toBe('Blocked');
+  });
+
+  it("keeps the builder and its post off the loading port", () => {
+    const s = { x: 10, y: 0, z: 10, yaw: Math.PI }, base = new Base();
+    expect(builderFits(base, s)).toBe(true);
+    base.setPort({ kind: 'port', x: 10 - 1.3, y: 0, z: 10.4, yaw: 0 });
+    expect(builderFits(base, s)).toBe(false);
+    base.setPort({ kind: 'port', x: 10 + 1.2, y: 0, z: 10, yaw: 0 });
+    expect(builderFits(base, s)).toBe(false);
+    base.setPort({ kind: 'port', x: 10 + 2, y: 0, z: 10, yaw: 0 });
+    expect(builderFits(base, s)).toBe(true);
   });
 });
 

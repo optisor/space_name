@@ -17,7 +17,7 @@ import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, NO_ROOM_AIR, beyond, builderLooked, distToRect, groundBelow, pickPiece, sunHeight, takeBackRefusal, type Hatch, type HatchSide, type Network,
+  Base, NO_ROOM_AIR, beyond, builderFits, builderLooked, distToRect, groundBelow, pickPiece, sunHeight, takeBackRefusal, type Hatch, type HatchSide, type Network,
   type RoomAir, type RoomStatus, type Side,
 } from './base';
 import { feedIce } from './baseCost';
@@ -1494,7 +1494,7 @@ export class GameSession {
   private unloadBuilder(): void {
     const at = this.lander.at;
     if (!this.scene.ready(at.x, at.z + T.base.builder.fromLander)) return;
-    const spot = builderSpot((x, z) => groundBelow(this.worldSolid, x, z, at.y + 20, 60), at);
+    const spot = builderSpot((x, z) => groundBelow(this.worldSolid, x, z, at.y + 20, 60), at, (p) => builderFits(this.base, p));
     if (!spot) return;
     this.base.setBuilder(new BuilderUnit(spot.x, spot.y, spot.z, spot.yaw));
     this.builderView?.sync(this.base.builder);

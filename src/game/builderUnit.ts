@@ -203,9 +203,10 @@ export interface Spot { x: number; y: number; z: number; yaw: number }
  * the point `fromLander` out on the door side (+z) from the lander's point rounded to whole metres, at least landerClear
  * from the lander's real point, whose ground under the box's
  * corners and middle slopes under maxSlope; else the least sloped. It stands on the highest of that ground, its front
- * (+z of its frame, the tray) turned toward the lander. Null when no candidate has known ground.
+ * (+z of its frame, the tray) turned toward the lander. A spot where it would not `fit` (the loading port there) is passed
+ * over. Null when no candidate has known ground.
  */
-export function builderSpot(ground: (x: number, z: number) => number, lander: Vec3): Spot | null {
+export function builderSpot(ground: (x: number, z: number) => number, lander: Vec3, fits: (s: Spot) => boolean = () => true): Spot | null {
   const [w, , d] = BU.size;
   const tx = Math.round(lander.x), tz = Math.round(lander.z) + BU.fromLander, r = BU.search;
   const cands: [number, number][] = [];
@@ -224,6 +225,7 @@ export function builderSpot(ground: (x: number, z: number) => number, lander: Ve
     if (!hs.every(Number.isFinite)) continue;
     const top = Math.max(...hs), slope = (Math.atan((top - Math.min(...hs)) / Math.hypot(w, d)) * 180) / Math.PI;
     const spot: Spot = { x, y: top, z, yaw: Math.PI };
+    if (!fits(spot)) continue;
     if (slope < BU.maxSlope) return spot;
     if (slope < bestSlope) [best, bestSlope] = [spot, slope];
   }

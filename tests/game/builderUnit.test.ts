@@ -142,6 +142,13 @@ describe('where the builder is unloaded', () => {
     expect(s.y).toBe(10.5);
   });
 
+  it('passes over a spot where it would not fit (the loading port there)', () => {
+    const s = builderSpot(() => 10, lander, (p) => !(p.x === 100 && p.z === 106))!;
+    expect([s.x, s.z]).not.toEqual([100, 106]);
+    expect(Math.hypot(s.x - 100, s.z - 106)).toBeLessThanOrEqual(1 + 1e-9);
+    expect(builderSpot(() => 10, lander, () => false)).toBeNull();
+  });
+
   it('takes the least steep cell when none is under 20°, and none where no ground is known', () => {
     // 3:1 west of x = 100 and 1:1 east of it (39° under the box): the nearest box wholly east is the least steep.
     expect(builderSpot((x) => (x < 100 ? 3 * x : x), lander)).toMatchObject({ x: 101, y: 102, z: 106 });
