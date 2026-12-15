@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
+import { ARM_FOLD } from './muleClimb';
 
 const G = T.gear;
 
@@ -39,11 +40,13 @@ export interface MuleModel {
   bed: THREE.Group;
   /** Shows the load: one colour (0xRRGGBB) and mass per stack, against the mule's limit. */
   setLoad(colours: readonly number[], kgs: readonly number[], limitKg: number): void;
+  /** Sets the front flipper arms' angle up from forward (rad): ARM_FOLD while driving, a climb's pose on a climb. */
+  setArms(angle: number): void;
 }
 
 /**
  * A low-poly tracked carrier (gear design, 5): two tracks with road wheels, a chassis, an open bed and a sensor head
- * at the front, about 2 m long and 1.4 m wide. The origin is the footprint's centre on the ground; forward is −z, as
+ * at the front, and two front flipper arms on the front axle, about 2 m long and 1.4 m wide. The origin is the footprint's centre on the ground; forward is −z, as
  * the player's yaw, so the owner sets rotation.y to the mule's heading.
  */
 export function buildMule(): MuleModel {
@@ -87,6 +90,25 @@ export function buildMule(): MuleModel {
   box(0.7, 0.32, 0.36, body, 0, floorY + 0.2, -L / 2 + 0.2);
   box(0.4, 0.08, 0.02, lit, 0, floorY + 0.24, -L / 2 + 0.01);
 
+  // Front flipper arms (mule path design, 3): a short track each side, outside the road wheels, pivoting on the front
+  // axle; folded forward while driving. They use the tracks' and wheels' materials, so nothing new compiles in play.
+  const armW = 0.14, armH = 0.2, armR = 0.1, axleZ = -L / 2 + 0.3, arms: THREE.Group[] = [];
+  for (const s of [-1, 1]) {
+    const pivot = new THREE.Group();
+    pivot.name = 'arm';
+    pivot.position.set(s * (W / 2 + 0.04 + armW / 2), G.muleArmPivot, axleZ);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(armW, armH, G.muleArmLength), dark);
+    arm.position.z = -G.muleArmLength / 2;
+    pivot.add(arm);
+    const tipWheel = new THREE.Mesh(new THREE.CylinderGeometry(armR, armR, armW + 0.02, 8), grey);
+    tipWheel.rotation.z = Math.PI / 2;
+    tipWheel.position.z = -G.muleArmLength;
+    pivot.add(tipWheel);
+    pivot.rotation.x = ARM_FOLD;
+    root.add(pivot);
+    arms.push(pivot);
+  }
+
   // The load: block shapes in a 3 × 2 grid per layer, layers stacked; each its own material for its colour.
   const across = 3, along = 2, size = 0.36;
   const geo = new THREE.BoxGeometry(size, size, size);
@@ -104,6 +126,9 @@ export function buildMule(): MuleModel {
   return {
     root,
     bed,
+    setArms(angle) {
+      for (const a of arms) a.rotation.x = angle;
+    },
     setLoad(colours, kgs, limitKg) {
       loadBoxes(kgs, limitKg, shapes.length, split);
       shapes.forEach((m, i) => {

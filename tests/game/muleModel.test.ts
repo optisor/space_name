@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { TUNING as T } from '../../src/data/tuning';
+import { ARM_FOLD, armReach } from '../../src/game/muleClimb';
 import { buildMule, loadBoxes } from '../../src/game/muleModel';
 
 describe('mule model load', () => {
@@ -35,5 +38,23 @@ describe('mule model load', () => {
     const m = buildMule();
     expect(m.bed.parent).toBe(m.root);
     expect(m.bed.position.y).toBeGreaterThan(0.5);
+  });
+
+  it('has two front flipper arms on the front axle, folded forward, that swing up onto a step', () => {
+    const G = T.gear;
+    const m = buildMule();
+    const arms = m.root.children.filter((c) => c.name === 'arm');
+    expect(arms).toHaveLength(2);
+    for (const a of arms) {
+      expect(a.position.y).toBeCloseTo(G.muleArmPivot, 9);
+      expect(Math.abs(a.position.x)).toBeGreaterThan(G.muleWidth / 2);
+      expect(a.position.z).toBeLessThan(0);
+      expect(a.rotation.x).toBeCloseTo(ARM_FOLD, 9);
+    }
+    m.setArms(armReach(1));
+    m.root.updateMatrixWorld(true);
+    const tip = arms[0].localToWorld(new THREE.Vector3(0, 0, -G.muleArmLength));
+    expect(tip.y).toBeCloseTo(1, 6);
+    expect(tip.z).toBeLessThan(arms[0].position.z);
   });
 });
