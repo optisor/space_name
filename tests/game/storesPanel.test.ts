@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BlockCargo } from '../../src/game/cargo';
 import { formatMass, itemKg } from '../../src/game/mass';
-import { NO_BELT, NOT_A_COUNT, Orders, type OrderItem } from '../../src/game/orders';
+import { NO_BELT, NOT_A_COUNT, Orders, WAIT_HOLD_FULL, WAIT_NO_BELT, type OrderItem } from '../../src/game/orders';
 import { NO_UNIT, NOT_NOW, TAKEN_BACK, picKey, storesPanelState, storesSource, structureKey, type StoresUnit, type StoresWorld } from '../../src/game/storesPanel';
 import { BASALT, BRICK, GLASS } from '../../src/geology/materials';
 
@@ -17,7 +17,7 @@ function store(...fill: [OrderItem, number, number?][]): BlockCargo {
 }
 
 /** Three units as on the storyboard: two that can send, a third with no belt to the port. */
-function world(o: { free?: number; room?: boolean; orders?: Orders | null } = {}) {
+function world(o: { free?: number; room?: boolean; orders?: Orders | null; inClaw?: (unit: number, line: number) => number } = {}) {
   const units: StoresUnit[] = [
     { id: 4, name: 'Unit 1', store: store([block(BASALT), 2], [block(BRICK), 6]), canSend: true },
     { id: 7, name: 'Unit 2', store: store([block(GLASS), 4], [ore(1), 3, 50]), canSend: true },
@@ -30,6 +30,7 @@ function world(o: { free?: number; room?: boolean; orders?: Orders | null } = {}
     units: () => units,
     holdFreeKg: () => o.free ?? 40000,
     sendRoom: () => o.room ?? true,
+    inClaw: o.inClaw ?? (() => 0),
     nameOf,
     commodities: () => ['iron'],
     changed: () => changes++,
@@ -57,8 +58,8 @@ describe('the stores panel state', () => {
 
   it('orders one on a click and five on a Shift-click, merged into one line, and marks the picture', () => {
     const { src, changes } = world();
-    expect(src.add(4, block(BRICK), 1)).toBeNull();
-    expect(src.add(4, block(BRICK), 5)).toBeNull();
+    expect(src.add(4, block(BRICK), 1)).toEqual({ note: null, refused: false });
+    expect(src.add(4, block(BRICK), 5)).toEqual({ note: null, refused: false });
     expect(changes()).toBe(2);
     const s = src.view(picKey(4, block(BRICK)), null)!;
     expect(s.lines).toHaveLength(1);
@@ -87,7 +88,8 @@ describe('the stores panel state', () => {
     const { src, orders } = world({ room: false });
     src.add(7, block(GLASS), 3);
     const id = orders.lines[0].id;
-    expect(src.view(null, null)!.lines[0]).toMatchObject({ state: 'waiting: hold full', cls: 'wait' });
+    expect(src.view(null, null)!.lines[0]).toMatchObject({ state: WAIT_HOLD_FULL, cls: 'wait' });
+    expect(WAIT_HOLD_FULL).toBe('waiting: hold full');
     orders.onSent(id);
     orders.onSent(id);
     orders.onArrived(id);
@@ -111,12 +113,12 @@ describe('the stores panel state', () => {
   it('refuses a greyed unit, more than a unit holds, more than fits the hold, and a bad count; a refusal flashes its picture red', () => {
     const brickKg = itemKg(block(BRICK));
     const { src, changes } = world({ free: 2.5 * brickKg });
-    expect(src.add(9, block(BASALT), 1)).toBe(NO_BELT);
-    expect(src.add(4, block(BASALT), 3)).toBe('Only 2 in Unit 1');
-    expect(src.add(4, block(BRICK), 2)).toBeNull();
-    expect(src.add(4, block(BRICK), 1)).toBe(`Too heavy: ${formatMass(0.5 * brickKg)} free in the hold`);
-    expect(src.add(4, block(BRICK), 0)).toBe(NOT_A_COUNT);
-    expect(src.add(99, block(BRICK), 1)).toBe(NO_UNIT);
+    const no = (note: string) => ({ note, refused: true });
+    expect(src.add(9, block(BASALT), 1)).toEqual(no(NO_BELT));
+    expect(src.add(4, block(BRICK), 2)).toEqual({ note: null, refused: false });
+    expect(src.add(4, block(BRICK), 1)).toEqual(no(`Too heavy: ${formatMass(0.5 * brickKg)} free in the hold`));
+    expect(src.add(4, block(BRICK), 0)).toEqual(no(NOT_A_COUNT));
+    expect(src.add(99, block(BRICK), 1)).toEqual(no(NO_UNIT));
     expect(changes()).toBe(1);
     const key = picKey(9, block(BASALT));
     const s = src.view(key, { key, text: NO_BELT, red: true })!;
@@ -126,6 +128,43 @@ describe('the stores panel state', () => {
     const later = src.view(key, { key, text: NO_BELT, red: false })!;
     expect(later.units[2].pics[0].bad).toBe(false);
     expect(later.note).toBe(NO_BELT);
+  });
+
+  it('tops a line up to what a unit holds on a Shift-click, saying so without refusing; refuses when none more can be added', () => {
+    const { src, orders, changes } = world();
+    // Unit 1 holds 2 basalt: one, then five more.
+    expect(src.add(4, block(BASALT), 1)).toEqual({ note: null, refused: false });
+    expect(src.add(4, block(BASALT), 5)).toEqual({ note: 'Only 2 in Unit 1', refused: false });
+    expect(orders.lines[0].n).toBe(2);
+    expect(src.add(4, block(BASALT), 1)).toEqual({ note: 'Only 2 in Unit 1', refused: true });
+    expect(orders.lines[0].n).toBe(2);
+    expect(changes()).toBe(2);
+  });
+
+  it("counts an ordered item in the unit's claw as still held, so one more is not refused during a hand-out", () => {
+    let claw = 0;
+    const { src, orders, units } = world({ inClaw: (unit, line) => (unit === 4 && line === orders.lines[0]?.id ? claw : 0) });
+    // Unit 1 holds 2 basalt; 1 ordered, and its arm takes it out of the store into its claw.
+    expect(src.add(4, block(BASALT), 1)).toEqual({ note: null, refused: false });
+    units[0].store.take(BASALT);
+    claw = 1;
+    expect(src.add(4, block(BASALT), 1)).toEqual({ note: null, refused: false });
+    expect(orders.lines[0].n).toBe(2);
+    expect(src.add(4, block(BASALT), 1)).toEqual({ note: 'Only 2 in Unit 1', refused: true });
+  });
+
+  it('says a line waits for a belt to the port, not for room in the hold, when its unit cannot send', () => {
+    const { src, orders, units } = world({ room: false });
+    src.add(4, block(BRICK), 2);
+    expect(src.view(null, null)!.lines[0]).toMatchObject({ state: WAIT_HOLD_FULL, cls: 'wait' });
+    // Its belt to the port taken away (or the port gone): the unit can no longer send.
+    units[0].canSend = false;
+    expect(src.view(null, null)!.lines[0]).toMatchObject({ state: WAIT_NO_BELT, cls: 'wait' });
+    expect(WAIT_NO_BELT).toBe('waiting: no belt to the port');
+    // With everything sent it rides, whatever the unit can do now.
+    orders.onSent(orders.lines[0].id);
+    orders.onSent(orders.lines[0].id);
+    expect(src.view(null, null)!.lines[0].state).toBe('0 aboard · 2 on the belt');
   });
 
   it('names a taken-back unit "taken back" on its line', () => {
@@ -157,7 +196,7 @@ describe('the stores panel state', () => {
   it('shows nothing and orders nothing with no visit', () => {
     const { src } = world({ orders: null });
     expect(src.view(null, null)).toBeNull();
-    expect(src.add(4, block(BRICK), 1)).toBe(NOT_NOW);
+    expect(src.add(4, block(BRICK), 1)).toEqual({ note: NOT_NOW, refused: true });
     expect(src.less(4, block(BRICK))).toBe(false);
     expect(() => src.opened()).not.toThrow();
   });

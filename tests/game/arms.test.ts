@@ -1107,6 +1107,36 @@ describe('orders to the hold (capsule ordering, 6 to 8)', () => {
     expect(base.orders.lines).toEqual([]);
   });
 
+  it("says which order line's item a unit's arm has in its claw, from the store until the belt takes it", () => {
+    const { base, hold, m, store, drops, arms } = portRun();
+    expect(base.orders.add(m.id, basalt, 1, ctx(arms, base, m.id, hold))).toBeNull();
+    const line = base.orders.lines[0], sa = arms.storeArms()[0];
+    expect(arms.inClaw(m.id, line.id)).toBe(0);
+    // Reaching, the block is still in the store; from the grip it is lent out, and in the claw.
+    let t = 0;
+    while (t < 20 && sa.phase !== 'grip') {
+      go(arms, base, drops, DT, hold);
+      t += DT;
+    }
+    expect([sa.handing, store.put.count(BASALT), line.sent]).toEqual(['belt', 2, 0]);
+    expect([arms.inClaw(m.id, line.id), arms.inClaw(m.id, line.id + 1), arms.inClaw(999, line.id)]).toEqual([1, 0, 0]);
+    // What the panel checks against: the 2 in the store and the 1 in the claw.
+    const c = ctx(arms, base, m.id, hold);
+    expect(base.orders.add(m.id, basalt, 2, { ...c, held: c.held + arms.inClaw(m.id, line.id) })).toBeNull();
+    while (t < 40 && line.sent < 1) {
+      go(arms, base, drops, DT, hold);
+      t += DT;
+    }
+    expect([line.sent, arms.inClaw(m.id, line.id)]).toEqual([1, 0]);
+  });
+
+  it("says no unit can send with no port arm (no hold)", () => {
+    const { base, m, drops, arms } = portRun();
+    expect(arms.canSend(m.id)).toBe(true);
+    go(arms, base, drops, DT, null);
+    expect(arms.canSend(m.id)).toBe(false);
+  });
+
   it("cancels a taken-back unit's unsent order", () => {
     const { base, hold, m, arms } = portRun();
     base.orders.add(m.id, basalt, 3, ctx(arms, base, m.id, hold));

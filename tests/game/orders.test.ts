@@ -28,16 +28,39 @@ describe('Orders (logistics design, 5)', () => {
     for (const d of [0, -1, 1.5, NaN]) expect(o.add(4, basalt, d, ctx())).toBe(NOT_A_COUNT);
     expect(NOT_A_COUNT).toBe('Not a count');
     expect(NO_BELT).toBe('No belt to the port');
-    expect(o.add(4, basalt, 3, ctx({ held: 4 }))).toBeNull();
-    expect(o.add(4, basalt, 2, ctx({ held: 4 }))).toBe('Only 1 in Storage 1');
+    expect(o.add(4, basalt, 3, ctx({ held: 5 }))).toBeNull();
+    expect(o.add(4, basalt, 3, ctx({ held: 5 }))).toBe('Only 5 in Storage 1');
     // Sent ones are out of the unit: they no longer count against what it holds.
     o.onSent(o.lines[0].id);
-    expect(o.add(4, basalt, 2, ctx({ held: 3 }))).toBe('Only 1 in Storage 1');
-    expect(o.add(4, basalt, 1, ctx({ held: 3 }))).toBeNull();
-    // Every line's mass not yet aboard counts: 4 ordered, room for 5.5.
-    expect(o.add(4, basalt, 2, ctx({ freeKg: KG * 5.5 }))).toBe(`Too heavy: ${formatMass(KG * 1.5)} free in the hold`);
-    expect(o.add(4, basalt, 1, ctx({ freeKg: KG * 5.5 }))).toBeNull();
-    expect(o.lines[0].n).toBe(5);
+    expect(o.lines[0]).toMatchObject({ n: 5, sent: 1 });
+    expect(o.add(4, basalt, 1, ctx({ held: 4 }))).toBe('Only 4 in Storage 1');
+    o.less(4, basalt);
+    expect(o.add(4, basalt, 1, ctx({ held: 4 }))).toBeNull();
+    // Every line's mass not yet aboard counts: 5 ordered, room for 6.5.
+    expect(o.add(4, basalt, 2, ctx({ freeKg: KG * 6.5 }))).toBe(`Too heavy: ${formatMass(KG * 1.5)} free in the hold`);
+    expect(o.add(4, basalt, 1, ctx({ freeKg: KG * 6.5 }))).toBeNull();
+    expect(o.lines[0].n).toBe(6);
+  });
+
+  it('tops a line up to what the unit holds when more is asked for, and refuses only when none more can be added', () => {
+    const o = new Orders();
+    // Holds 3: +1, then +5 (a Shift-click) adds the 2 left and says why no more.
+    expect(o.add(4, basalt, 1, ctx({ held: 3, unitName: 'Unit 1' }))).toBeNull();
+    const rev = o.revision;
+    expect(o.add(4, basalt, 5, ctx({ held: 3, unitName: 'Unit 1' }))).toBe('Only 3 in Unit 1');
+    expect(o.lines[0].n).toBe(3);
+    expect(o.revision).toBeGreaterThan(rev);
+    // Nothing more: refused, unchanged.
+    const full = o.revision;
+    expect(o.add(4, basalt, 1, ctx({ held: 3, unitName: 'Unit 1' }))).toBe('Only 3 in Unit 1');
+    expect([o.lines[0].n, o.revision]).toEqual([3, full]);
+    // The hold's room is checked against what is topped up: room for 1 more of the 2 left is refused whole.
+    const p = new Orders();
+    expect(p.add(4, basalt, 1, ctx({ held: 3, freeKg: KG * 2 }))).toBeNull();
+    expect(p.add(4, basalt, 5, ctx({ held: 3, freeKg: KG * 2 }))).toBe(`Too heavy: ${formatMass(KG)} free in the hold`);
+    expect(p.lines[0].n).toBe(1);
+    expect(p.add(4, basalt, 5, ctx({ held: 3, freeKg: KG * 3 }))).toBe('Only 3 in Storage 1');
+    expect(p.lines[0].n).toBe(3);
   });
 
   it('weighs what is ordered and not yet aboard', () => {
@@ -66,6 +89,35 @@ describe('Orders (logistics design, 5)', () => {
     // One sent from the claw after the cancel is ordered after all.
     o.onSent(a);
     expect(o.get(a)!.n).toBe(3);
+  });
+
+  it('marks a cancelled line, and a loss off it is no longer ordered (it is not sent again); the mark is saved', () => {
+    const o = new Orders();
+    o.add(4, basalt, 4, ctx());
+    const id = o.lines[0].id;
+    o.onSent(id);
+    o.onSent(id);
+    o.cancel(id);
+    expect(o.get(id)).toMatchObject({ n: 2, sent: 2, cancelled: true });
+    o.onLost(id);
+    expect(o.get(id)).toMatchObject({ n: 1, sent: 1, aboard: 0 });
+    expect(o.next(4)).toBeNull();
+    expect(o.pendingKg()).toBeCloseTo(KG, 6);
+    const back = Orders.fromJSON(JSON.parse(JSON.stringify(o.toJSON())));
+    expect(back.get(id)).toMatchObject({ n: 1, sent: 1, cancelled: true });
+    back.onLost(id);
+    expect(back.lines).toEqual([]);
+    expect(() => Orders.fromJSON({ ...o.toJSON(), lines: [{ ...o.lines[0], cancelled: 1 }] })).toThrow('Orders are corrupt');
+    // Ordered again, the line is no longer cancelled: a loss is sent again.
+    const r = new Orders();
+    r.add(4, basalt, 2, ctx());
+    const rid = r.lines[0].id;
+    r.onSent(rid);
+    r.cancel(rid);
+    expect(r.add(4, basalt, 1, ctx())).toBeNull();
+    expect(r.get(rid)!.cancelled).toBeUndefined();
+    r.onLost(rid);
+    expect(r.get(rid)).toMatchObject({ n: 2, sent: 0 });
   });
 
   it('sends the line with the most unsent, counts arrivals and losses, and keeps done lines until clearDone', () => {

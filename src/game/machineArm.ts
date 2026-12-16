@@ -395,6 +395,14 @@ export class MachineArm {
     return this.handing !== null && this.slot === 0 ? this.material : -1;
   }
 
+  /**
+   * The order line whose item it has in its claw on the way to a belt: lent out of its store at the end of the reach,
+   * until the belt takes it (it is then sent) or it goes back; −1 otherwise.
+   */
+  get sendingOrder(): number {
+    return this.handing === 'belt' && this.phase !== 'reach' ? this.order : -1;
+  }
+
   /** The mass of what is being handed out, kg, from the start of the reach; 0 with none. */
   get handingKg(): number {
     return this.handing !== null ? this.kg : 0;

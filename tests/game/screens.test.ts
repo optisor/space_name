@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   equipScreen, holdScreen, WAYS, way, lifeScreen, MAX_SCREEN_LINES, planetScreen, powerScreen, baseScreen, storesScreen, type BaseScreenState, type ScreenState,
 } from '../../src/game/screens';
+import { WAIT_HOLD_FULL, WAIT_NO_BELT } from '../../src/game/orders';
 
 const sample = (): ScreenState => ({
   hold: { stacks: [
@@ -213,13 +214,18 @@ describe('base screens', () => {
 });
 
 describe('the base stores screen', () => {
-  const line = (name: string, n: number, aboard: number, waiting = false) => ({ name, n, aboard, waiting });
+  const line = (name: string, n: number, aboard: number, waiting: string | null = null) => ({ name, n, aboard, waiting });
 
-  it('shows the units, what they hold in all, and each open order', () => {
-    const l = storesScreen({ ...sample(), stores: { units: 3, kg: 10900, lines: [line('Brick block', 3, 1), line('Glass block', 2, 0, true)] } });
-    expect(texts(l)).toEqual(['BASE STORES', '3 units · 10.9 t', 'Brick block ×3 · 1 aboard', 'Glass block ×2 · 0 aboard']);
+  it('shows the units, what they hold in all, and each open order, and what a waiting one waits for', () => {
+    const l = storesScreen({
+      ...sample(),
+      stores: { units: 3, kg: 10900, lines: [line('Brick block', 3, 1), line('Glass block', 2, 0, WAIT_HOLD_FULL), line('Basalt block', 1, 0, WAIT_NO_BELT)] },
+    });
+    expect(texts(l)).toEqual([
+      'BASE STORES', '3 units · 10.9 t', 'Brick block ×3 · 1 aboard', 'Glass block ×2 · waiting: hold full', 'Basalt block ×1 · waiting: no belt to the port',
+    ]);
     expect(l[2].warn).toBeFalsy();
-    expect(l[3].warn).toBe(true);
+    expect([l[3].warn, l[4].warn]).toEqual([true, true]);
   });
 
   it('says one unit, no orders, and no units before there are any', () => {

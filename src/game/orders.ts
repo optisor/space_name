@@ -8,13 +8,15 @@ export type OrderItem = Extract<ItemKind, { kind: 'block' | 'ore' }>;
  * One line of the order to the hold (logistics design, 5): `n` of `item` from the storage unit `unit` (its module id),
  * `sent` of them put on a belt to the loading port and `aboard` of them taken into the hold by the port's arm. `kg` is
  * one item's mass as at the last addition (an ore lump's is its stack's average). `gone`: its unit was taken back, so
- * nothing more is sent; it finishes as what is on its way arrives, and what is lost is no longer ordered.
+ * nothing more is sent; it finishes as what is on its way arrives, and what is lost is no longer ordered. `cancelled`:
+ * what was not sent was cancelled, and what is lost is no longer ordered either (until more is added to it).
  */
-export interface OrderLine { id: number; unit: number; item: OrderItem; n: number; sent: number; aboard: number; kg: number; gone?: boolean }
+export interface OrderLine { id: number; unit: number; item: OrderItem; n: number; sent: number; aboard: number; kg: number; gone?: boolean; cancelled?: boolean }
 
 /**
- * What an addition is checked against: how many of the item the unit holds, one item's kg, the hold's free kg, whether
- * the unit's arm reaches a run to the port (`BaseArms.canSend`) and the unit's name for the refusal.
+ * What an addition is checked against: how many of the item the unit holds (its stacks, and one of this line's in its
+ * arm's claw, lent out and not yet sent), one item's kg, the hold's free kg, whether the unit's arm reaches a run to the
+ * port (`BaseArms.canSend`) and the unit's name for the note.
  */
 export interface OrderCtx { held: number; kg: number; freeKg: number; canSend: boolean; unitName: string }
 
@@ -24,6 +26,20 @@ export interface OrdersJSON { nextId: number; lines: OrderLine[] }
 export const NO_BELT = 'No belt to the port';
 /** The refusal for an addition that is not a whole number from 1. */
 export const NOT_A_COUNT = 'Not a count';
+/** A line's state while it has items to send and the hold has no room for the next. */
+export const WAIT_HOLD_FULL = 'waiting: hold full';
+/** A line's state while it has items to send and its unit can't send (no run to the port, or no port arm). */
+export const WAIT_NO_BELT = 'waiting: no belt to the port';
+
+/**
+ * What a line waits for (`WAIT_NO_BELT`, `WAIT_HOLD_FULL`) while it has items to send and they can't go: `canSend`
+ * whether its unit can send now, `room` whether the hold has room for one more of it (`BaseArms.sendRoom`). Null while
+ * nothing waits.
+ */
+export function lineWait(l: OrderLine, canSend: boolean, room: (kg: number) => boolean): string | null {
+  if (l.aboard >= l.n || l.n - l.sent <= 0) return null;
+  return !canSend ? WAIT_NO_BELT : room(l.kg) ? null : WAIT_HOLD_FULL;
+}
 
 /** Two order items name the same thing: a block by its material, ore by its slot (as `sameItem` stacks them). */
 export const sameOrderItem = (a: OrderItem, b: OrderItem): boolean =>
@@ -77,24 +93,28 @@ export class Orders {
   private nextId = 1;
 
   /**
-   * Adds d of `item` from `unit`, merged into its line: all of them or (a refusal text) none. Refused when d is not a
-   * whole number from 1, the unit can't send, holds fewer than its line's unsent plus d, or when
-   * one item's kg times d plus every line's mass not yet aboard would pass the hold's free kg.
+   * Adds up to d of `item` from `unit`, merged into its line (which is then no longer cancelled). Asked for more than
+   * the unit holds past its line's unsent, it adds what is left and says so ("Only 3 in Unit 1"); null when all d went
+   * in. Refused (nothing added, `revision` unchanged, the text says why) when d is not a whole number from 1, the unit
+   * can't send, nothing more is left in it, or when one item's kg times what would be added plus every line's mass not
+   * yet aboard would pass the hold's free kg.
    */
   add(unit: number, item: OrderItem, d: number, ctx: OrderCtx): string | null {
     if (!Number.isInteger(d) || d < 1) return NOT_A_COUNT;
     const line = this.find(unit, item);
     if (!ctx.canSend) return NO_BELT;
-    const unsent = line ? line.n - line.sent : 0;
-    if (unsent + d > ctx.held) return `Only ${Math.max(0, ctx.held - unsent)} in ${ctx.unitName}`;
-    const pending = this.pendingKg();
-    if (pending + ctx.kg * d > ctx.freeKg + EPS) return `Too heavy: ${formatMass(Math.max(0, ctx.freeKg - pending))} free in the hold`;
+    const unsent = line ? line.n - line.sent : 0, left = Math.max(0, ctx.held - unsent);
+    const only = `Only ${ctx.held} in ${ctx.unitName}`;
+    if (left === 0) return only;
+    const k = Math.min(d, left), pending = this.pendingKg();
+    if (pending + ctx.kg * k > ctx.freeKg + EPS) return `Too heavy: ${formatMass(Math.max(0, ctx.freeKg - pending))} free in the hold`;
     if (line) {
-      line.n += d;
+      line.n += k;
       line.kg = ctx.kg;
-    } else this.lines.push({ id: this.nextId++, unit, item: { ...item }, n: d, sent: 0, aboard: 0, kg: ctx.kg });
+      delete line.cancelled;
+    } else this.lines.push({ id: this.nextId++, unit, item: { ...item }, n: k, sent: 0, aboard: 0, kg: ctx.kg });
     this.revision++;
-    return null;
+    return k < d ? only : null;
   }
 
   /** One less of a unit's item, if one is still unsent; a line left with nothing ordered goes. Whether it lessened. */
@@ -107,11 +127,15 @@ export class Orders {
     return true;
   }
 
-  /** Cancels what of a line is not yet sent (n = sent); a line with nothing sent goes. */
+  /**
+   * Cancels what of a line is not yet sent (n = sent); a line with nothing sent goes. One kept is marked `cancelled`:
+   * what of it is lost is not sent again.
+   */
   cancel(id: number): void {
     const line = this.get(id);
     if (!line) return;
     line.n = line.sent;
+    line.cancelled = true;
     if (line.sent === 0) this.lines.splice(this.lines.indexOf(line), 1);
     this.revision++;
   }
@@ -189,13 +213,14 @@ export class Orders {
 
   /**
    * One of a line's items left the belts some other way (taken back, spilled, taken off by another arm): it is unsent.
-   * A gone line's unit can't send it again, so it is no longer ordered either; a gone line left with nothing goes.
+   * A gone line's unit can't send it again, and a cancelled line's is not to, so it is no longer ordered either; such a
+   * line left with nothing goes.
    */
   onLost(id: number): void {
     const l = this.get(id);
     if (!l || l.sent <= l.aboard) return;
     l.sent--;
-    if (l.gone) {
+    if (l.gone || l.cancelled) {
       l.n--;
       if (l.n === 0) this.lines.splice(this.lines.indexOf(l), 1);
     }
@@ -226,8 +251,10 @@ export class Orders {
       const item = orderItemOf(l?.item);
       if (!l || !item || !int(l.id) || l.id < 1 || l.id >= nextId || out.get(l.id) || !int(l.unit) || !int(l.n) || !int(l.sent) || !int(l.aboard)) throw bad();
       if (l.n < 1 || l.sent > l.n || l.aboard > l.sent || typeof l.kg !== 'number' || !Number.isFinite(l.kg) || l.kg < 0) throw bad();
-      if ((l.gone !== undefined && l.gone !== true) || out.find(l.unit, item)) throw bad();
-      out.lines.push({ id: l.id, unit: l.unit, item, n: l.n, sent: l.sent, aboard: l.aboard, kg: l.kg, ...(l.gone ? { gone: true } : {}) });
+      if ((l.gone !== undefined && l.gone !== true) || (l.cancelled !== undefined && l.cancelled !== true) || out.find(l.unit, item)) throw bad();
+      out.lines.push({
+        id: l.id, unit: l.unit, item, n: l.n, sent: l.sent, aboard: l.aboard, kg: l.kg, ...(l.gone ? { gone: true } : {}), ...(l.cancelled ? { cancelled: true } : {}),
+      });
     }
     out.nextId = nextId;
     return out;

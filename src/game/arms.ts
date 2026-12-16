@@ -332,9 +332,25 @@ export class BaseArms {
     return this.hold.fits(way + kg);
   }
 
-  /** Whether a storage unit's arm reaches a start whose run ends at the port's arm (capsule ordering, 8), as at the last base revision. */
+  /**
+   * Whether a storage unit's arm reaches a start whose run ends at the port's arm (capsule ordering, 8), as at the last
+   * base revision, and there is a port arm over a hold now.
+   */
   canSend(unit: number): boolean {
-    return this.sendable.has(unit);
+    return !!this.holdIn && this.sendable.has(unit);
+  }
+
+  /**
+   * How many of an order line's items a storage unit's arm has in its claw on the way to a belt: lent out of its store
+   * and not yet sent (`MachineArm.sendingOrder`); 0 or 1. Allocates nothing.
+   */
+  inClaw(unit: number, line: number): number {
+    let n = 0;
+    for (let i = 0; i < this.list.length; i++) {
+      const a = this.list[i];
+      if (a.kind === 'storage' && a.key === unit && a.sendingOrder === line) n++;
+    }
+    return n;
   }
 
   /** Whether an arm is putting a block on metre i. */

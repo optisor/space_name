@@ -58,7 +58,7 @@ import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
 import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
-import { orderItemOf, type OrderLine } from './orders';
+import { lineWait, orderItemOf, type OrderLine } from './orders';
 import { Oxygen } from './oxygen';
 import { fTarget, formatMass, itemColour, itemName, pickupMessage, placeFrom, placeMaterials, routePickup } from './pickup';
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
@@ -342,6 +342,7 @@ export class GameSession {
     units: () => this.storageUnits(),
     holdFreeKg: () => this.lander.hold.free(),
     sendRoom: (kg) => this.arms?.sendRoom(kg) ?? false,
+    inClaw: (unit, line) => this.arms?.inClaw(unit, line) ?? 0,
     nameOf: (item) => itemName(item, this.planet?.meta.geology.commodities ?? []),
     commodities: () => this.planet?.meta.geology.commodities ?? [],
     changed: () => {
@@ -884,12 +885,13 @@ export class GameSession {
   }
 
   /**
-   * Browser checks: orders d of an item (as a stack saves it: { kind: 'block', material } or { kind: 'ore', slot }) from
-   * a storage unit by module id, as clicks on the stores panel would; the refusal, or null when ordered.
+   * Browser checks: orders up to d of an item (as a stack saves it: { kind: 'block', material } or { kind: 'ore', slot })
+   * from a storage unit by module id, as clicks on the stores panel would; the panel's note (why fewer or none went in),
+   * or null when all d were ordered.
    */
   debugOrder(unit: number, item: unknown, d: number): string | null {
     const it = orderItemOf(item);
-    return it ? this.stores.add(unit, it, d) : 'bad item';
+    return it ? this.stores.add(unit, it, d).note : 'bad item';
   }
 
   /** Browser checks: the Base stores panel's state as it would show now (null with no visit). */
@@ -2704,8 +2706,9 @@ export class GameSession {
       kg += s.put.kg();
     }
     const arms = this.arms;
+    const room = (kg: number) => arms?.sendRoom(kg) ?? false;
     const lines = this.base.orders.open().map((l) => ({
-      name: itemName(l.item, ids), n: l.n, aboard: l.aboard, waiting: l.n - l.sent > 0 && !(arms?.sendRoom(l.kg) ?? false),
+      name: itemName(l.item, ids), n: l.n, aboard: l.aboard, waiting: lineWait(l, !l.gone && (arms?.canSend(l.unit) ?? false), room),
     }));
     return { units, kg, lines };
   }

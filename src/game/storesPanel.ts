@@ -3,15 +3,16 @@ import type { Cargo } from './cargo';
 import { el, hex, setTitle } from './dom';
 import type { LoadIcons } from './equipmentScreen';
 import { formatMass, ofText } from './mass';
-import { Orders, heldIn, kgIn, orderItemKey, type OrderItem } from './orders';
+import { Orders, heldIn, kgIn, lineWait, orderItemKey, type OrderItem } from './orders';
 import { itemColour } from './pickup';
 
 /**
  * The capsule's Base stores panel (capsule ordering, 10): each storage unit as a column of pictures with counts and
  * fill, greyed with "No belt to the port" when its arm reaches no run to the loading port; beside them the order to the
  * hold, one line per thing ordered, and the hold's free room. Click a picture for one more, Shift-click for five,
- * right-click for one less; right-click a line to cancel what is not sent. A refusal flashes the picture red and says
- * why. The state is pure (`storesPanelState`) and so is what the panel asks for (`storesSource`); the DOM is `StoresPanel`.
+ * right-click for one less; right-click a line to cancel what is not sent. More than a unit holds adds what is left and
+ * says so; a refusal flashes the picture red and says why. The state is pure (`storesPanelState`) and so is what the
+ * panel asks for (`storesSource`); the DOM is `StoresPanel`.
  */
 
 /** A storage unit as the panel sees it: its module id, its name ("Unit 1"), its store, and whether it can send. */
@@ -24,7 +25,7 @@ export const NO_UNIT = 'No such storage unit';
 /** The refusal while there is no visit (no orders to add to). */
 export const NOT_NOW = 'Not now';
 
-/** The last refusal: which picture (`key`), its text, and whether the picture still shows red. */
+/** The last click's note (a refusal or a top-up): which picture (`key`), its text, and whether the picture still shows red. */
 export interface Refusal { key: string; text: string; red: boolean }
 
 export interface StoresPic {
@@ -60,7 +61,7 @@ export interface StoresLineView {
   text: string;
   /** The mass of all n. */
   massText: string;
-  /** "1 aboard · 2 on the belt", "waiting: hold full" or "all aboard". */
+  /** "1 aboard · 2 on the belt", "waiting: hold full", "waiting: no belt to the port" or "all aboard". */
   state: string;
   cls: '' | 'wait' | 'done';
 }
@@ -72,7 +73,7 @@ export interface StoresPanelState {
   holdText: string;
   /** "Fits: 4.8 t of 31.6 t free" while anything ordered is not aboard; null otherwise. */
   fitsText: string | null;
-  /** The last refusal's text, or null. */
+  /** The last note's text, or null. */
   note: string | null;
 }
 
@@ -93,9 +94,9 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 
 export const picKey = (unit: number, item: OrderItem): string => `${unit}:${orderItemKey(item)}`;
 
 /**
- * What the panel shows now. A line is "all aboard" once every item is in; "waiting: hold full" while it has items to
- * send and the hold has no room for the next; otherwise how many are aboard and how many ride the belt. A line whose
- * unit is gone names it "taken back".
+ * What the panel shows now. A line is "all aboard" once every item is in; while it has items to send, "waiting: no belt
+ * to the port" when its unit can't send and "waiting: hold full" when the hold has no room for the next (`lineWait`);
+ * otherwise how many are aboard and how many ride the belt. A line whose unit is gone names it "taken back".
  */
 export function storesPanelState(s: StoresPanelInput): StoresPanelState {
   const hot = s.hot ?? null, ref = s.refusal ?? null, o = s.orders;
@@ -119,13 +120,13 @@ export function storesPanelState(s: StoresPanelInput): StoresPanelState {
   });
   const lines = o.lines.map((l): StoresLineView => {
     const unit = l.gone ? undefined : s.units.find((u) => u.id === l.unit);
-    const done = l.aboard >= l.n, waiting = !done && l.n - l.sent > 0 && !s.sendRoom(l.kg);
+    const done = l.aboard >= l.n, wait = lineWait(l, !!unit?.canSend, s.sendRoom);
     return {
       id: l.id, item: { ...l.item },
       text: `${s.nameOf(l.item)} ×${l.n} · ${unit ? unit.name : TAKEN_BACK}`,
       massText: formatMass(l.n * l.kg),
-      state: done ? 'all aboard' : waiting ? 'waiting: hold full' : `${l.aboard} aboard · ${l.sent - l.aboard} on the belt`,
-      cls: done ? 'done' : waiting ? 'wait' : '',
+      state: done ? 'all aboard' : wait ?? `${l.aboard} aboard · ${l.sent - l.aboard} on the belt`,
+      cls: done ? 'done' : wait ? 'wait' : '',
     };
   });
   const free = Math.max(0, Number.isFinite(s.holdFreeKg) ? s.holdFreeKg : 0), pending = o.pendingKg();
@@ -161,6 +162,8 @@ export interface StoresWorld {
   units(): StoresUnit[];
   holdFreeKg(): number;
   sendRoom(kg: number): boolean;
+  /** How many of a line's items a unit's arm has in its claw (lent out of the store, not yet sent): 0 or 1. */
+  inClaw(unit: number, line: number): number;
   nameOf(item: OrderItem): string;
   /** The planet's commodities, for ore pictures. */
   commodities(): readonly string[];
@@ -168,14 +171,20 @@ export interface StoresWorld {
   changed(): void;
 }
 
+/**
+ * What came of a click adding to the order: the note to show (why fewer or none went in; null when all did), and
+ * whether it was refused (nothing went in: the picture flashes red).
+ */
+export interface StoresAdd { note: string | null; refused: boolean }
+
 /** What the panel asks for. */
 export interface StoresSource {
   /** Null with no visit: the panel closes. */
   view(hot: string | null, refusal: Refusal | null): StoresPanelState | null;
   /** The panel opened: done lines go. */
   opened(): void;
-  /** d more of a unit's item to the hold; a refusal text, or null when ordered. */
-  add(unit: number, item: OrderItem, d: number): string | null;
+  /** Up to d more of a unit's item to the hold (`Orders.add`). */
+  add(unit: number, item: OrderItem, d: number): StoresAdd;
   /** One less; whether there was one unsent to take off. */
   less(unit: number, item: OrderItem): boolean;
   /** Cancels what of a line is not sent. */
@@ -192,12 +201,16 @@ export function storesSource(w: StoresWorld): StoresSource {
     opened: () => w.orders()?.clearDone(),
     add: (unit, item, d) => {
       const orders = w.orders();
-      if (!orders) return NOT_NOW;
+      if (!orders) return { note: NOT_NOW, refused: true };
       const u = w.units().find((x) => x.id === unit);
-      if (!u) return NO_UNIT;
-      const why = orders.add(unit, item, d, { held: heldIn(u.store, item), kg: kgIn(u.store, item), freeKg: w.holdFreeKg(), canSend: u.canSend, unitName: u.name });
-      if (why === null) w.changed();
-      return why;
+      if (!u) return { note: NO_UNIT, refused: true };
+      // One of this line's in the arm's claw is out of the stacks but still unsent: it counts as held.
+      const line = orders.find(unit, item), held = heldIn(u.store, item) + (line ? w.inClaw(unit, line.id) : 0);
+      const rev = orders.revision;
+      const note = orders.add(unit, item, d, { held, kg: kgIn(u.store, item), freeKg: w.holdFreeKg(), canSend: u.canSend, unitName: u.name });
+      const refused = orders.revision === rev;
+      if (!refused) w.changed();
+      return { note, refused };
     },
     less: (unit, item) => {
       const ok = w.orders()?.less(unit, item) ?? false;
@@ -359,11 +372,11 @@ export class StoresPanel {
     };
   }
 
-  /** After a click: the picture is hot, and red with its text when refused. */
-  private act(key: string, why: string | null): void {
+  /** After a click: the picture is hot, its note shown, and red when refused. */
+  private act(key: string, r: StoresAdd): void {
     this.hot = key;
-    this.refusal = why === null ? null : { key, text: why, red: true };
-    if (why !== null) this.refusedAt = performance.now();
+    this.refusal = r.note === null ? null : { key, text: r.note, red: r.refused };
+    if (r.refused) this.refusedAt = performance.now();
     this.refresh();
   }
 
@@ -408,7 +421,7 @@ export class StoresPanel {
         slot.oncontextmenu = (e) => {
           e.preventDefault();
           this.source.less(unit, item);
-          this.act(key, null);
+          this.act(key, { note: null, refused: false });
         };
         slots.push({ slot, count, ordered });
       }
