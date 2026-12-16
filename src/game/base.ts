@@ -1117,6 +1117,19 @@ export function groundBelow(s: Solidity, x: number, z: number, top: number, dept
   return -Infinity;
 }
 
+/** How far under a cell's top `cellFloor` starts reading, m: inside the cell, past any rounding of its top face. */
+const CELL_TOP = 1e-4;
+
+/**
+ * How far up a cell its ground's top is at the cell's middle, over the cell's bottom (0..1): 1 when the ground fills the
+ * middle to the top (or is not loaded), 0 when the middle is clear down to the bottom. Read from just under the cell's
+ * top, so what is in the cell above (a placed block is solid from its bottom face) never reads as this cell full.
+ */
+export function cellFloor(s: Solidity, c: Cell): number {
+  const top = groundBelow(s, c.x + 0.5, c.z + 0.5, c.y + 1 - CELL_TOP, 1);
+  return Number.isNaN(top) ? 1 : Math.min(1, Math.max(0, top - c.y));
+}
+
 /** Where a view ray (unit `dir`) first meets solid within reach, or null (also when the eye is in rock). */
 export function aimGround(s: Solidity, eye: Vec3, dir: Vec3, reach: number): Vec3 | null {
   const step = 0.25;

@@ -18,7 +18,7 @@ import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, NO_ROOM_AIR, beyond, builderFits, builderLooked, distToRect, groundBelow, pickPiece, planBelt, rectOf, storeFull, sunHeight, takeBackRefusal, type BeltEnv, type Dir,
+  Base, NO_ROOM_AIR, beyond, builderFits, builderLooked, cellFloor, distToRect, groundBelow, pickPiece, planBelt, rectOf, storeFull, sunHeight, takeBackRefusal, type BeltEnv, type Dir,
   type Hatch, type HatchSide, type Network, type RoomAir, type RoomStatus, type Side,
 } from './base';
 import { feedIce } from './baseCost';
@@ -1880,14 +1880,11 @@ export class GameSession {
 
   /**
    * How far up a cell of partial ground (the block rules' `replacesGround`) a belt metre laid there would rest: the
-   * smooth ground's top at the cell's middle, over the cell's bottom (conveyor belts, 1). 1 when the ground fills the
-   * middle to the top, 0 when the middle is clear down to the bottom; null where the cell is not partial ground.
+   * smooth ground's top at the cell's middle, over the cell's bottom (conveyor belts, 1; `cellFloor`). 1 when the ground
+   * fills the middle to the top, 0 when the middle is clear down to the bottom; null where the cell is not partial ground.
    */
-  private readonly beltFloor: NonNullable<BeltEnv['floorAt']> = (c) => {
-    if (!replacesGround(this.scene.dig?.info(c) ?? null)) return null;
-    const top = groundBelow(this.worldSolid, c.x + 0.5, c.z + 0.5, c.y + 1, 1);
-    return Number.isNaN(top) ? 1 : Math.min(1, Math.max(0, top - c.y));
-  };
+  private readonly beltFloor: NonNullable<BeltEnv['floorAt']> = (c) =>
+    replacesGround(this.scene.dig?.info(c) ?? null) ? cellFloor(this.worldSolid, c) : null;
 
   /** Who no module may be built on: the player, the mule and the bodies lying on the ground (feet). */
   private standing(): Vec3[] {

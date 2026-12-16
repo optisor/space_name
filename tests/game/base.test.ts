@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STARTER_KIT, type ModuleKind } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
-  Base, aimGround, armPost, builderFits, builderLooked, builderPost, builderRect, distToRect, extractorPost, groundBelow, heading, legPoints, overlap, plan,
+  Base, aimGround, armPost, cellFloor, builderFits, builderLooked, builderPost, builderRect, distToRect, extractorPost, groundBelow, heading, legPoints, overlap, plan,
   pieceRects, planBelt, planHatch, pickPiece, portPost, removeRefusal, storeFull, toLocal, turn, wrap, type BeltEnv, type NewModule, type PlaceEnv,
 } from '../../src/game/base';
 import { BlockCargo } from '../../src/game/cargo';
@@ -63,6 +63,19 @@ describe('ground and aim', () => {
     expect(groundBelow(FLAT, 0, 0, 3, 6)).toBeCloseTo(0, 3);
     expect(groundBelow(FLAT, 0, 0, -1, 6)).toBeNaN();
     expect(groundBelow(() => -1, 0, 0, 3, 6)).toBe(-Infinity);
+  });
+
+  it("reads how full a cell's partial ground is at its middle, whatever is in the cell above", () => {
+    const c = { x: 3, y: 5, z: 7 };
+    // Ground 0.4 up the cell; a placed block over the cell is solid from its bottom face (solidity reads a cell's own
+    // block state at y = c.y + 1).
+    const ground = (y: number) => (y < c.y + 0.4 ? 1 : -1);
+    const roofed: Solidity = (_x, y) => (y >= c.y + 1 ? 1 : ground(y));
+    expect(cellFloor(roofed, c)).toBeCloseTo(0.4, 3);
+    expect(cellFloor((_x, y) => ground(y), c)).toBeCloseTo(0.4, 3);
+    expect(cellFloor(() => 1, c)).toBe(1);
+    expect(cellFloor((_x, y) => (y >= c.y + 1 ? 1 : -1), c)).toBe(0);
+    expect(cellFloor(() => NaN, c)).toBe(1);
   });
 
   it('aims at the ground within reach', () => {
