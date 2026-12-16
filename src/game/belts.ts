@@ -1,7 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import { NO_OWNER, type Drop, type Drops } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import { DIRS, type Belt } from './base';
+import { SLOPE_DOWN, SLOPE_UP, linkBelts, type Belt, type RiderJSON } from './base';
 
 /** The owner a drop riding a belt reports (conveyor belts, 6). */
 export const BELT_OWNER = -2;
@@ -14,22 +14,45 @@ export interface RiderSave { id: number; item: unknown; progress: number }
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+/** What a saved rider is, read from its item: a block or an ore lump; null for anything else. */
+function riderOf(r: RiderJSON | undefined): { kind: 'block' | 'ore'; material: number; slot: number; tonnes: number } | null {
+  const s = r?.item as Record<string, unknown> | null | undefined;
+  if (!s || typeof s !== 'object' || (s.kind !== 'block' && s.kind !== 'ore')) return null;
+  return { kind: s.kind, material: isNum(s.material) ? s.material : 0, slot: isNum(s.slot) ? s.slot : 0, tonnes: isNum(s.tonnes) ? s.tonnes : 0 };
+}
+
 /**
  * The belt metres as a graph, and what rides them (conveyor belts, 5 and 6). Pure: tests use plain belt lists. A rider
  * is a drop held and claimed by BELT_OWNER; each metre carries at most one, `progress` of the way (0..1) from its top
- * middle to the next metre's. The run graph is rebuilt only in `rebuild`; `step` allocates nothing.
+ * middle to the next metre's. A step's slope lives in its lower metre's column (`linkBelts`), and the riders' path, the
+ * top middles and the view all read it from here. The run graph is rebuilt only in `rebuild`; `step` allocates nothing.
  */
 export class BeltNet {
   private ids: number[] = [];
   private nxt = new Int32Array(0);
   private hasIn = new Uint8Array(0);
-  /** Each metre's top middle (a) and its next's (b; its own for an end). */
+  /** Each metre's top middle (a; its height the slope's middle) and its next's x and z (b; its own for an end). */
   private ax = new Float64Array(0);
   private ay = new Float64Array(0);
   private az = new Float64Array(0);
   private bx = new Float64Array(0);
-  private by = new Float64Array(0);
   private bz = new Float64Array(0);
+  /** Each metre's slope (SLOPE_UP, SLOPE_DOWN or 0), and its top's height at its back edge and its front edge. */
+  private slp = new Int8Array(0);
+  private y0 = new Float64Array(0);
+  private y1 = new Float64Array(0);
+  /** 1 when a metre's next carries on its way, 0 when it turns into the next from the side. */
+  private along = new Uint8Array(0);
+  /**
+   * Joins (a metre with more than one feeder): its feeders' count, where they start in `feed`, the feeder whose rider
+   * has the turn (−1 for none yet) and the next feeder's place in the round. A feeder's place in its next's list.
+   */
+  private feeds = new Int32Array(0);
+  private feedAt = new Int32Array(0);
+  private feed = new Int32Array(0);
+  private turn = new Int32Array(0);
+  private round = new Int32Array(0);
+  private place0 = new Int32Array(0);
   /** The metres from the end back to the starts, so a queue moves on from its head. Loops come last. */
   private order = new Int32Array(0);
   private rider: (Drop | null)[] = [];
@@ -37,8 +60,9 @@ export class BeltNet {
   private drops: BeltDrops | null = null;
 
   /**
-   * The graph of a belt list: a metre's next is the belt one step along its direction at the same height, else a step
-   * up, else down. A rider whose metre is gone is let go where it is, unclaimed, into the drops last given.
+   * The graph of a belt list (`linkBelts`: a metre's next is the belt one step along its direction at the same height,
+   * else a step up, else down, a step only as its slope allows) and each metre's slope. A rider whose metre is gone is
+   * let go where it is, unclaimed, into the drops last given.
    */
   rebuild(belts: readonly Belt[]): void {
     const n = belts.length, H = T.belts.height;
@@ -48,57 +72,68 @@ export class BeltNet {
       const d = this.rider[i];
       if (d) kept.set(this.ids[i], { d, p: this.prog[i] });
     }
-    const cell = new Map<string, number>();
-    belts.forEach((b, i) => cell.set(`${b.x},${b.y},${b.z}`, i));
+    const { next, slope } = linkBelts(belts);
     this.ids = belts.map((b) => b.id);
-    this.nxt = new Int32Array(n).fill(-1);
+    this.nxt = next;
+    this.slp = slope;
     this.hasIn = new Uint8Array(n);
     this.ax = new Float64Array(n);
     this.ay = new Float64Array(n);
     this.az = new Float64Array(n);
     this.bx = new Float64Array(n);
-    this.by = new Float64Array(n);
     this.bz = new Float64Array(n);
+    this.y0 = new Float64Array(n);
+    this.y1 = new Float64Array(n);
+    this.along = new Uint8Array(n);
     this.rider = new Array<Drop | null>(n).fill(null);
     this.prog = new Float64Array(n);
     belts.forEach((b, i) => {
-      const [dx, dz] = DIRS[b.dir];
-      for (const dy of [0, 1, -1]) {
-        const j = cell.get(`${b.x + dx},${b.y + dy},${b.z + dz}`);
-        if (j === undefined) continue;
-        const [ex, ez] = DIRS[belts[j].dir];
-        // Not one pointing straight back at this metre.
-        if (belts[j].x + ex === b.x && belts[j].z + ez === b.z) continue;
-        this.nxt[i] = j;
-        this.hasIn[j] = 1;
-        break;
-      }
-    });
-    belts.forEach((b, i) => {
+      const y = b.y + H;
       this.ax[i] = b.x + 0.5;
-      this.ay[i] = b.y + H;
       this.az[i] = b.z + 0.5;
+      this.y0[i] = slope[i] === SLOPE_DOWN ? y + 1 : y;
+      this.y1[i] = slope[i] === SLOPE_UP ? y + 1 : y;
+      this.ay[i] = (this.y0[i] + this.y1[i]) / 2;
     });
+    // Feeders: how many each metre has, and for a join their list.
+    this.feeds = new Int32Array(n);
     for (let i = 0; i < n; i++) {
-      const j = this.nxt[i] < 0 ? i : this.nxt[i];
+      const j = next[i] < 0 ? i : next[i];
       this.bx[i] = this.ax[j];
-      this.by[i] = this.ay[j];
       this.bz[i] = this.az[j];
+      if (next[i] < 0) continue;
+      this.hasIn[j] = 1;
+      this.feeds[j]++;
+      this.along[i] = belts[i].dir === belts[j].dir ? 1 : 0;
     }
+    this.feedAt = new Int32Array(n);
+    for (let i = 1; i < n; i++) this.feedAt[i] = this.feedAt[i - 1] + this.feeds[i - 1];
+    this.feed = new Int32Array(n);
+    this.place0 = new Int32Array(n);
+    const filled = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      const j = next[i];
+      if (j < 0) continue;
+      this.place0[i] = filled[j];
+      this.feed[this.feedAt[j] + filled[j]++] = i;
+    }
+    this.turn = new Int32Array(n).fill(-1);
+    this.round = new Int32Array(n);
     // Steps to the end (Infinity round a loop), then from the nearest end back.
     const depth = new Array<number>(n).fill(Infinity);
     for (let i = 0; i < n; i++) {
       let j = i, k = 0;
-      while (this.nxt[j] >= 0 && k <= n) (j = this.nxt[j], k++);
-      if (this.nxt[j] < 0) depth[i] = k;
+      while (next[j] >= 0 && k <= n) (j = next[j], k++);
+      if (next[j] < 0) depth[i] = k;
     }
     this.order = Int32Array.from(depth.map((_, i) => i).sort((a, b) => depth[a] - depth[b] || a - b));
     for (let i = 0; i < n; i++) {
       const r = kept.get(this.ids[i]);
       if (!r) continue;
       this.rider[i] = r.d;
-      this.prog[i] = this.nxt[i] < 0 ? 0 : r.p;
+      this.prog[i] = next[i] < 0 ? 0 : r.p;
       kept.delete(this.ids[i]);
+      this.place(i);
     }
     for (const r of kept.values()) this.drops?.letGo(r.d, BELT_OWNER);
   }
@@ -110,13 +145,10 @@ export class BeltNet {
     this.rebuild(belts);
     const at = { x: 0, y: 0, z: 0 };
     belts.forEach((b, i) => {
-      const s = b.rider?.item as Record<string, unknown> | null | undefined;
-      if (!s || typeof s !== 'object' || !isNum(b.rider?.progress)) return;
-      const kind = s.kind;
-      if (kind !== 'block' && kind !== 'ore') return;
-      const material = isNum(s.material) ? s.material : 0, slot = isNum(s.slot) ? s.slot : 0, tonnes = isNum(s.tonnes) ? s.tonnes : 0;
+      const r = riderOf(b.rider);
+      if (!r || !isNum(b.rider?.progress)) return;
       this.top(i, at);
-      const d = drops.putHeld(kind, material, slot, tonnes, at, BELT_OWNER);
+      const d = drops.putHeld(r.kind, r.material, r.slot, r.tonnes, at, BELT_OWNER);
       this.rider[i] = d;
       this.prog[i] = this.nxt[i] < 0 ? 0 : Math.min(1, Math.max(0, b.rider!.progress));
       this.place(i);
@@ -148,12 +180,22 @@ export class BeltNet {
     return this.nxt[i] < 0;
   }
 
-  /** A metre's top middle, written into `out`. */
+  /** A metre's top middle, written into `out`: on a slope, half way up it. */
   top(i: number, out: Vec3): Vec3 {
     out.x = this.ax[i];
     out.y = this.ay[i];
     out.z = this.az[i];
     return out;
+  }
+
+  /** A metre's slope: SLOPE_UP (rising to its next), SLOPE_DOWN (falling from its feeder) or 0 (flat). */
+  slope(i: number): number {
+    return this.slp[i];
+  }
+
+  /** The height of a metre's top `u` of the way (0..1) from its back edge to its front edge. */
+  surface(i: number, u: number): number {
+    return this.y0[i] * (1 - u) + this.y1[i] * u;
   }
 
   /**
@@ -213,7 +255,12 @@ export class BeltNet {
     this.rider[i] = null;
   }
 
-  /** Moves the riders on by dt seconds, the head of each queue first, and writes where their drops are. Allocates nothing. */
+  /**
+   * Moves the riders on by dt seconds, the head of each queue first, and writes where their drops are. A rider comes no
+   * nearer than a metre behind the one ahead. Into a join, one feeder at a time has the turn, round its feeders: the
+   * others' riders wait at their metres' middles, a metre short of the join's, and so does the turn's while the join is
+   * taken, unless it carries straight on behind the join's rider. Allocates nothing.
+   */
   step(dt: number, drops: BeltDrops): void {
     this.drops = drops;
     const adv = dt * T.belts.speed;
@@ -225,10 +272,16 @@ export class BeltNet {
       if (j < 0) this.prog[i] = 0;
       else {
         let p = this.prog[i] + adv;
-        if (this.rider[j]) {
-          // Held up behind a rider: it comes no nearer than a metre behind it.
-          p = Math.min(p, Math.max(this.prog[i], this.prog[j]));
+        const join = this.feeds[j] > 1;
+        if (join && this.turnOf(j) !== i) p = Math.min(p, this.prog[i]);
+        else if (this.rider[j]) {
+          // Held up behind a rider: it comes no nearer than a metre behind it (into a join from the side, a metre back).
+          p = Math.min(p, join && !this.along[i] ? this.prog[i] : Math.max(this.prog[i], this.prog[j]));
         } else if (p >= 1) {
+          if (join) {
+            this.turn[j] = -1;
+            this.round[j] = (this.place0[i] + 1) % this.feeds[j];
+          }
           this.rider[j] = d;
           this.rider[i] = null;
           this.prog[j] = this.nxt[j] < 0 ? 0 : Math.min(1, p - 1);
@@ -241,13 +294,34 @@ export class BeltNet {
     }
   }
 
-  /** Writes a metre's rider where its progress puts it: on the path from this metre's top to the next's, half a drop up. */
+  /** The feeder of join j whose rider has the turn: kept until it is in, else the next in the round with a rider; −1 for none. */
+  private turnOf(j: number): number {
+    const t = this.turn[j];
+    if (t >= 0 && this.rider[t]) return t;
+    const at = this.feedAt[j], c = this.feeds[j];
+    this.turn[j] = -1;
+    for (let k = 0; k < c; k++) {
+      const f = this.feed[at + ((this.round[j] + k) % c)];
+      if (this.rider[f]) {
+        this.turn[j] = f;
+        break;
+      }
+    }
+    return this.turn[j];
+  }
+
+  /**
+   * Writes a metre's rider where its progress puts it, half a drop over the path: straight from this metre's top middle
+   * to the next's, at the height of the top it is over (this metre's for the first half, the next's for the second).
+   */
   private place(i: number): void {
     const d = this.rider[i];
     if (!d) return;
-    const p = this.prog[i];
+    const p = this.prog[i], j = this.nxt[i];
     d.x = this.ax[i] + (this.bx[i] - this.ax[i]) * p;
-    d.y = this.ay[i] + (this.by[i] - this.ay[i]) * p + T.blockDig.dropSize / 2;
     d.z = this.az[i] + (this.bz[i] - this.az[i]) * p;
+    // Over the next metre its top is read along the next's own way: straight on, or (a turn) across its middle.
+    const y = j < 0 || p < 0.5 ? this.surface(i, 0.5 + p) : this.surface(j, this.along[i] ? p - 0.5 : 0.5);
+    d.y = y + T.blockDig.dropSize / 2;
   }
 }

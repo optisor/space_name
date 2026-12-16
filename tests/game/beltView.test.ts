@@ -35,20 +35,35 @@ describe('the belt view (conveyor belts, 4)', () => {
     expect(v.meshes.map((m) => m.count)).toEqual([0, 0, 0]);
   });
 
-  it('draws a flat metre as one piece and a metre whose next is a block up or down as a ramp of two', () => {
-    const { v } = view(), base = new Base();
+  it('draws each metre as one piece, a step\'s slope on its lower metre, and runs the chevrons up the slope evenly', () => {
+    const { v } = view(), base = new Base(), H = T.belts.height;
     v.warmed();
-    // A run along +x: flat, up a block, flat, down a block, an end.
+    // A run along +x: flat, up a block (the slope on metre 1), flat, down a block (the slope on metre 4, the lower), an end.
     lay(base, [[0, 0, 0, 1], [1, 0, 0, 1], [2, 1, 0, 1], [3, 1, 0, 1], [4, 0, 0, 1]]);
     v.sync(base);
     expect(v.rampCount).toBe(2);
-    const [frame, top] = v.meshes;
-    expect([frame.count, top.count]).toEqual([7, 7]);
-    // The first metre's piece is its whole cell at the top's height.
-    const near = (v: THREE.Vector3, x: number, y: number, z: number) => [v.x - x, v.y - y, v.z - z].forEach((d) => expect(Math.abs(d)).toBeLessThan(1e-6));
-    near(at(frame, 0), 0.5, T.belts.height, 0.5);
-    // The ramp's slope runs from its middle to the next metre's, half way up.
-    near(at(frame, 2), 2, 0.5 + T.belts.height, 0.5);
+    const [frame, top, marks] = v.meshes;
+    expect([frame.count, top.count]).toEqual([5, 5]);
+    const near = (p: THREE.Vector3, x: number, y: number, z: number) => [p.x - x, p.y - y, p.z - z].forEach((d) => expect(Math.abs(d)).toBeLessThan(1e-6));
+    // The first metre's piece is its whole cell at the top's height; a slope's middle is half way up its own cell.
+    near(at(frame, 0), 0.5, H, 0.5);
+    near(at(frame, 1), 1.5, 0.5 + H, 0.5);
+    near(at(frame, 2), 2.5, 1 + H, 0.5);
+    near(at(frame, 4), 4.5, 0.5 + H, 0.5);
+    // Two chevrons a metre, half a metre apart along the ground, each on its metre's top (up the slope on metre 1).
+    for (const time of [0, 0.13, 0.37]) {
+      v.update(base, time);
+      expect(marks.count).toBe(10);
+      const xs: number[] = [];
+      for (let i = 0; i < marks.count; i++) {
+        const p = at(marks, i), lift = 0.002, x = p.x;
+        const surface = x < 1 ? H : x < 2 ? H + (x - 1) : x < 4 ? 1 + H : x < 5 ? 1 + H - (x - 4) : H;
+        expect(p.y - lift).toBeCloseTo(surface, 6);
+        xs.push(x);
+      }
+      xs.sort((a, b) => a - b);
+      for (let i = 1; i < xs.length; i++) expect(xs[i] - xs[i - 1]).toBeCloseTo(0.5, 6);
+    }
   });
 
   it('lays out again only when the base changes', () => {

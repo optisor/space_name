@@ -1333,6 +1333,7 @@ export class GameSession {
     const r = this.scene.placeAimed(m, placeFrom(this.bag(), this.muleIfNear), (b) => {
       if (this.base.protects(b)) why.text = "Can't place a block in a machine's, the builder's or a hatch's footprint";
       else if (this.base.beltAt(b.x, b.y, b.z)) why.text = "Can't place a block on a belt";
+      else if (this.base.rampUnder(b.x, b.y, b.z)) why.text = 'A belt ramp runs under it';
       else if (!seals(m) && this.base.refusesLeaky(b, leaks)) why.text = 'That block leaks: use brick, glass or cut stone';
       else if (this.player.overlaps(b)) why.text = "Can't place a block where you stand";
       else return false;

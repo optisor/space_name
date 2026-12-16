@@ -190,6 +190,9 @@ export class Base {
   readonly modules: Module[] = [];
   /** Bumped whenever a piece is built or taken down. */
   revision = 0;
+  /** The belt metres that slope (by id), as at `rampsRev`. */
+  private ramps = new Set<number>();
+  private rampsRev = -1;
   /** The base's stores, kg (base design, 3). */
   water = 0;
   oxygen = 0;
@@ -285,6 +288,21 @@ export class Base {
   /** The belt metre in a cell, or null. */
   beltAt(x: number, y: number, z: number): Belt | null {
     return this.belts.find((b) => b.x === x && b.y === y && b.z === z) ?? null;
+  }
+
+  /**
+   * Whether a belt ramp runs under a cell (conveyor belts, 5): the metre in the cell below slopes, and its slope rises
+   * into this cell, so a block may not go here. The slopes are worked out again only when the base changes.
+   */
+  rampUnder(x: number, y: number, z: number): boolean {
+    const b = this.beltAt(x, y - 1, z);
+    if (!b) return false;
+    if (this.rampsRev !== this.revision) {
+      const { slope } = linkBelts(this.belts);
+      this.ramps = new Set(this.belts.filter((_, i) => slope[i] !== 0).map((t) => t.id));
+      this.rampsRev = this.revision;
+    }
+    return this.ramps.has(b.id);
   }
 
   /** Builds a placement (base part 1b, 5): placed from the kit (`fromKit`) it leaves the kit; free building takes nothing. */
@@ -946,6 +964,71 @@ export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): Hatc
   return why ? fail(why) : out;
 }
 
+/** A belt metre's slope (conveyor belts, 5): flat, rising to its next (UP) or falling from its feeder (DOWN). */
+export const SLOPE_UP = 1;
+export const SLOPE_DOWN = -1;
+
+/**
+ * The belts' run graph (conveyor belts, 5): each metre's next and its slope. A metre's next is the belt one step along
+ * its direction at the same height (not one pointing straight back), else one a step up, else one a step down. A step
+ * links only when both metres point the same way, no belt is in the cell over its lower metre (the slope's headroom),
+ * and its lower metre takes that one slope: a step down's lower metre (the next) must have that single feeder, and a
+ * step up's (the metre itself) must be no join and not slope down already (a dip's second step ends its run). The
+ * slope lives in the lower metre's column.
+ */
+export function linkBelts(belts: readonly Belt[]): { next: Int32Array<ArrayBuffer>; slope: Int8Array<ArrayBuffer> } {
+  const n = belts.length, next = new Int32Array(n).fill(-1), slope = new Int8Array(n), feeders = new Int32Array(n);
+  const cell = new Map<number, number>();
+  belts.forEach((b, i) => cell.set(cellKey(b.x, b.y, b.z), i));
+  const at = (x: number, y: number, z: number) => cell.get(cellKey(x, y, z));
+  belts.forEach((b, i) => {
+    const [dx, dz] = DIRS[b.dir];
+    for (const dy of [0, 1, -1]) {
+      const j = at(b.x + dx, b.y + dy, b.z + dz);
+      if (j === undefined) continue;
+      const o = belts[j];
+      if (dy === 0) {
+        const [ex, ez] = DIRS[o.dir];
+        if (o.x + ex === b.x && o.z + ez === b.z) continue;
+      } else {
+        const lo = dy > 0 ? b : o;
+        if (o.dir !== b.dir || at(lo.x, lo.y + 1, lo.z) !== undefined) continue;
+      }
+      next[i] = j;
+      break;
+    }
+  });
+  for (let i = 0; i < n; i++) if (next[i] >= 0) feeders[next[i]]++;
+  for (let i = 0; i < n; i++) {
+    const j = next[i];
+    if (j < 0 || belts[j].y >= belts[i].y) continue;
+    if (feeders[j] === 1) slope[j] = SLOPE_DOWN;
+    else next[i] = -1;
+  }
+  for (let i = 0; i < n; i++) {
+    const j = next[i];
+    if (j < 0 || belts[j].y <= belts[i].y) continue;
+    if (feeders[i] <= 1 && slope[i] === 0) slope[i] = SLOPE_UP;
+    else next[i] = -1;
+  }
+  return { next, slope };
+}
+
+/**
+ * Whether a metre laid in `cell` facing `dir` leaves room for every ramp it would make or join: the cell over each such
+ * ramp's lower metre is empty (conveyor belts, 5).
+ */
+function rampRoom(base: Base, cell: Cell, dir: Dir, world: CellAt): boolean {
+  const belts: Belt[] = [...base.belts, { id: -1, x: cell.x, y: cell.y, z: cell.z, dir, fromKit: false }];
+  const { next, slope } = linkBelts(belts), m = belts.length - 1;
+  for (let k = 0; k < belts.length; k++) {
+    if (slope[k] === 0 || (k !== m && next[k] !== m && next[m] !== k)) continue;
+    const b = belts[k];
+    if (world(b.x, b.y + 1, b.z) !== EMPTY) return false;
+  }
+  return true;
+}
+
 /** What placing a belt metre needs from the world: the same as a hatch. */
 export interface BeltEnv extends HatchEnv {
   /**
@@ -959,7 +1042,7 @@ export interface BeltPlacement { kind: 'belt'; x: number; y: number; z: number; 
 /**
  * Works out a belt metre in a cell (conveyor belts, 1): within range of the lander; the cell empty with something under
  * it; clear of the lander, machines, the builder, hatches, the arm posts, the loading port, anyone standing, and any
- * belt already there; then the kit.
+ * belt already there; room over the lower metre of any ramp it would make (conveyor belts, 5); then the kit.
  */
 export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPlacement {
   const out: BeltPlacement = { kind: 'belt', x: cell.x, y: cell.y, z: cell.z, dir, why: null };
@@ -980,6 +1063,7 @@ export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPl
   if (base.hatches.some((h) => overlap(rect, hatchRect(h)))) return fail('Blocked');
   if (fixtures(base).some((f) => overlap(rect, f))) return fail('Blocked');
   if (env.bodies.some((b) => distToRect(rect, b) < T.onFoot.radius && b.y < cell.y + H && b.y + T.onFoot.height > cell.y)) return fail('Blocked');
+  if (!rampRoom(base, cell, dir, env.world)) return fail('No room for the ramp');
   const why = env.short('belt');
   return why ? fail(why) : out;
 }

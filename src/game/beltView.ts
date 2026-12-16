@@ -15,8 +15,8 @@ const C = { frame: 0x2d3036, top: 0x4b5058, mark: 0xffe38a } as const;
 const FRAME_W = 0.9, TOP_W = 0.8, TOP_T = 0.02;
 /** A chevron: m across each wing, its stroke, how far apart they run along the top, and how far it stands off the top. */
 const MARK = { wing: 0.2, stroke: 0.08, gap: 0.5, thick: 0.006, lift: 0.002 } as const;
-/** The most chevrons on one metre's path: a ramp's 0.5 + √2 m at MARK.gap. */
-const MARKS_PER = 4;
+/** The chevrons on one metre: they run MARK.gap apart along the ground, which a metre (slope or flat) covers 1 m of. */
+const MARKS_PER = 2;
 /** Metres the instanced meshes hold before they are first rebuilt bigger. */
 const START = 64;
 
@@ -47,9 +47,9 @@ export function buildBeltMetre(mats: ModelMaterials): THREE.Group {
 }
 
 /**
- * The belts in the scene (conveyor belts, 4): each metre's frame, its top and the chevrons running along it, a metre
- * whose next is a block higher or lower drawn as a flat back half and a slope up or down to the next metre's top
- * middle (the riders' path). Three instanced meshes from the shared standard materials, in the scene from the start
+ * The belts in the scene (conveyor belts, 4): each metre's frame, its top and the chevrons running along it, one piece
+ * a metre, a step's lower metre drawn as the slope up or down that `BeltNet` gives it (the riders ride its top). Three
+ * instanced meshes from the shared standard materials, in the scene from the start
  * (shown while the shaders warm, with no belts too); laid out again when the base changes, and made again bigger,
  * with the same geometry and materials, when the metres outgrow them. The chevrons step forward each frame at the
  * belts' speed, so the belt is seen to run; that allocates nothing.
@@ -64,9 +64,9 @@ export class BeltView {
   private rev = -1;
   private warming = true;
   private readonly net = new BeltNet();
-  /** The path's pieces: each metre's 1 (flat) or 2 (a ramp: its back half, then the slope). */
+  /** The pieces: one a metre, flat or a slope. */
   private segs = 0;
-  /** Per piece: its start, its end, its length and its turn (a quaternion). */
+  /** Per piece (metre): its back edge's middle, its front edge's, its length and its turn (a quaternion). */
   private sx = new Float64Array(0);
   private sy = new Float64Array(0);
   private sz = new Float64Array(0);
@@ -75,9 +75,6 @@ export class BeltView {
   private ez = new Float64Array(0);
   private len = new Float64Array(0);
   private quat = new Float64Array(0);
-  /** Per metre: its first piece, and how many it has. */
-  private first = new Int32Array(0);
-  private count = new Uint8Array(0);
   private ramps = 0;
   // Scratch.
   private readonly m = new THREE.Matrix4();
@@ -120,31 +117,20 @@ export class BeltView {
     const belts = base.belts, n = belts.length;
     if (n > this.cap) this.grow(Math.max(n, this.cap * 2));
     this.net.rebuild(belts);
-    this.sx = new Float64Array(2 * n);
-    this.sy = new Float64Array(2 * n);
-    this.sz = new Float64Array(2 * n);
-    this.ex = new Float64Array(2 * n);
-    this.ey = new Float64Array(2 * n);
-    this.ez = new Float64Array(2 * n);
-    this.len = new Float64Array(2 * n);
-    this.quat = new Float64Array(8 * n);
-    this.first = new Int32Array(n);
-    this.count = new Uint8Array(n);
+    this.sx = new Float64Array(n);
+    this.sy = new Float64Array(n);
+    this.sz = new Float64Array(n);
+    this.ex = new Float64Array(n);
+    this.ey = new Float64Array(n);
+    this.ez = new Float64Array(n);
+    this.len = new Float64Array(n);
+    this.quat = new Float64Array(4 * n);
     this.segs = 0;
     this.ramps = 0;
     for (let i = 0; i < n; i++) {
-      const b = belts[i], [dx, dz] = DIRS[b.dir], j = this.net.next(i);
-      const dy = j >= 0 ? belts[j].y - b.y : 0, cx = b.x + 0.5, cz = b.z + 0.5, y = b.y + H, yaw = hatchYaw(b.dir);
-      this.first[i] = this.segs;
-      if (dy === 0) {
-        this.piece(cx - dx / 2, y, cz - dz / 2, cx + dx / 2, y, cz + dz / 2, yaw);
-        this.count[i] = 1;
-      } else {
-        this.piece(cx - dx / 2, y, cz - dz / 2, cx, y, cz, yaw);
-        this.piece(cx, y, cz, cx + dx, y + dy, cz + dz, yaw);
-        this.count[i] = 2;
-        this.ramps++;
-      }
+      const b = belts[i], [dx, dz] = DIRS[b.dir], cx = b.x + 0.5, cz = b.z + 0.5, net = this.net;
+      this.piece(cx - dx / 2, net.surface(i, 0), cz - dz / 2, cx + dx / 2, net.surface(i, 1), cz + dz / 2, hatchYaw(b.dir));
+      if (net.slope(i) !== 0) this.ramps++;
     }
     const [frame, top] = this.meshes;
     for (let k = 0; k < this.segs; k++) {
@@ -156,21 +142,20 @@ export class BeltView {
     this.writeCounts();
   }
 
-  /** Each frame: in step with the base, then the chevrons where the belts' run has carried them by `time` s. Allocates nothing once in step. */
+  /**
+   * Each frame: in step with the base, then the chevrons where the belts' run has carried them by `time` s: MARK.gap
+   * apart along the ground, at the belts' speed (as the riders go), on each metre's top, up or down its slope. Allocates
+   * nothing once in step.
+   */
   update(base: Base, time: number): void {
     this.sync(base);
-    const marks = this.meshes[2], gap = MARK.gap, n = this.first.length;
+    const marks = this.meshes[2], gap = MARK.gap, n = this.segs;
     if (!n) return;
     const phase = (((time * T.belts.speed) % gap) + gap) % gap;
     let c = 0;
-    for (let i = 0; i < n; i++) {
-      const f = this.first[i], last = f + this.count[i];
-      let k = f, from = 0;
-      for (let s = phase; k < last; s += gap) {
-        while (k < last && s >= from + this.len[k]) from += this.len[k++];
-        if (k >= last) break;
-        const t = (s - from) / this.len[k];
-        this.matrixAt(k, this.sx[k] + (this.ex[k] - this.sx[k]) * t, this.sy[k] + (this.ey[k] - this.sy[k]) * t + MARK.lift, this.sz[k] + (this.ez[k] - this.sz[k]) * t, 1);
+    for (let k = 0; k < n; k++) {
+      for (let u = phase; u < 1; u += gap) {
+        this.matrixAt(k, this.sx[k] + (this.ex[k] - this.sx[k]) * u, this.sy[k] + (this.ey[k] - this.sy[k]) * u + MARK.lift, this.sz[k] + (this.ez[k] - this.sz[k]) * u, 1);
         marks.setMatrixAt(c++, this.m);
       }
     }
@@ -215,7 +200,7 @@ export class BeltView {
   private writeCounts(): void {
     const [frame, top, marks] = this.meshes;
     frame.count = top.count = this.segs;
-    if (!this.first.length) marks.count = 0;
+    if (!this.segs) marks.count = 0;
     if (!this.warming) return;
     for (const mesh of this.meshes)
       if (mesh.count === 0) {
@@ -227,7 +212,7 @@ export class BeltView {
 
   /** The three instanced meshes for `metres` metres, in the scene. */
   private make(metres: number): [THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh] {
-    const sizes = [2 * metres, 2 * metres, MARKS_PER * metres];
+    const sizes = [metres, metres, MARKS_PER * metres];
     const out = this.geos.map((g, i) => {
       const mesh = new THREE.InstancedMesh(g, this.mats[i], sizes[i]);
       mesh.instanceMatrix.setUsage(i === 2 ? THREE.DynamicDrawUsage : THREE.StaticDrawUsage);

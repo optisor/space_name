@@ -70,6 +70,92 @@ describe('BeltNet graph', () => {
   });
 });
 
+describe('BeltNet ramps (conveyor belts, 5)', () => {
+  it('puts a step up\'s slope on its lower metre (the one stepping) and a step down\'s on its lower metre (the next)', () => {
+    const net = new BeltNet(), H = T.belts.height, out = { x: 0, y: 0, z: 0 };
+    net.rebuild([belt(0, 0, 0, 1), belt(1, 1, 0, 1), belt(2, 1, 0, 1), belt(3, 0, 0, 1)]);
+    expect([0, 1, 2, 3].map((i) => net.slope(i))).toEqual([1, 0, 0, -1]);
+    expect([net.surface(0, 0), net.surface(0, 1), net.surface(3, 0), net.surface(3, 1)]).toEqual([H, 1 + H, 1 + H, H]);
+    // The top middle is the slope's middle.
+    expect(net.top(0, out).y).toBeCloseTo(0.5 + H, 9);
+    expect(net.top(3, out).y).toBeCloseTo(0.5 + H, 9);
+  });
+
+  it('does not link a dip\'s second step: its lower metre carries one slope only, and the run ends there', () => {
+    const net = new BeltNet();
+    net.rebuild([belt(0, 1, 0, 1), belt(1, 0, 0, 1), belt(2, 1, 0, 1)]);
+    expect([net.next(0), net.next(1), net.next(2)]).toEqual([1, -1, -1]);
+    expect([net.slope(1), net.isEnd(1), net.isStart(2)]).toEqual([-1, true, true]);
+    // A peak's two slopes are on different metres: both steps link.
+    const peak = new BeltNet();
+    peak.rebuild([belt(0, 0, 0, 1), belt(1, 1, 0, 1), belt(2, 0, 0, 1)]);
+    expect([peak.next(0), peak.next(1), peak.slope(0), peak.slope(2)]).toEqual([1, 2, 1, -1]);
+  });
+
+  it('does not link a step that turns', () => {
+    const net = new BeltNet();
+    net.rebuild([belt(0, 0, 0, 1), belt(1, 1, 0, 0), belt(5, 1, 0, 1), belt(6, 0, 0, 0)]);
+    expect([net.next(0), net.next(2)]).toEqual([-1, -1]);
+    expect([0, 1, 2, 3].map((i) => net.slope(i))).toEqual([0, 0, 0, 0]);
+  });
+
+  it('does not link a step onto a join, nor slope a metre that is one', () => {
+    // J at (1, 0, 0) is fed flat from (0, 0, 0) and from the side by (1, 0, -1); (0, 1, 0) would step down onto it.
+    const net = new BeltNet();
+    net.rebuild([belt(0, 0, 0, 1), belt(1, 0, 0, 1), belt(1, 0, -1, 0), belt(0, 1, 0, 1)]);
+    expect([net.next(0), net.next(2), net.next(3), net.slope(1)]).toEqual([1, 1, -1, 0]);
+    const down = new BeltNet();
+    down.rebuild([belt(0, 1, 0, 1), belt(1, 0, 0, 1), belt(1, 0, -1, 0)]);
+    expect([down.next(0), down.next(2), down.slope(1)]).toEqual([-1, 1, 0]);
+    const up = new BeltNet();
+    // A metre fed from two sides does not step up.
+    up.rebuild([belt(0, 0, 0, 1), belt(1, 0, -1, 0), belt(1, 0, 0, 1), belt(2, 1, 0, 1)]);
+    expect([up.next(2), up.slope(2)]).toEqual([-1, 0]);
+  });
+
+  it('does not link a step whose slope would run into a belt over its lower metre', () => {
+    const net = new BeltNet();
+    net.rebuild([belt(0, 0, 0, 1), belt(1, 1, 0, 1), belt(0, 1, 0, 2)]);
+    expect([net.next(0), net.slope(0)]).toEqual([-1, 0]);
+  });
+});
+
+describe('BeltNet joins (conveyor belts, 5 and 6)', () => {
+  it('keeps riders at least ~0.9 m apart where two runs join, and takes from both feeders in turn', () => {
+    const { drops, net } = world();
+    // Run A along +x from (0, 0, 0) through the join (3, 0, 0) to the end (8, 0, 0); run B along +z from (3, 0, -3) into the join's side.
+    const belts = [...row(9), belt(3, 0, -3, 0), belt(3, 0, -2, 0), belt(3, 0, -1, 0)];
+    net.load(belts, drops);
+    const startA = 0, startB = 9, end = 8;
+    const from = new Map<number, 'A' | 'B'>();
+    const delivered: ('A' | 'B')[] = [];
+    let closest = Infinity;
+    for (let k = 0; k < 60 * 40; k++) {
+      for (const [s, tag] of [[startA, 'A'], [startB, 'B']] as const) {
+        if (net.taken(s)) continue;
+        const d = put(drops);
+        if (net.accept(d, s, 7)) from.set(d.id, tag);
+        else drops.take(d.id);
+      }
+      net.step(FRAME, drops);
+      const r = drops.items.filter((d) => d.held && drops.owner(d.id) === BELT_OWNER);
+      for (let i = 0; i < r.length; i++)
+        for (let j = i + 1; j < r.length; j++) closest = Math.min(closest, Math.hypot(r[i].x - r[j].x, r[i].y - r[j].y, r[i].z - r[j].z));
+      const e = net.endRider(end);
+      if (e) {
+        net.release(e, 9);
+        drops.take(e.id);
+        delivered.push(from.get(e.id)!);
+      }
+    }
+    expect(closest).toBeGreaterThan(0.9);
+    const a = delivered.filter((t) => t === 'A').length, b = delivered.length - a;
+    expect(a).toBeGreaterThan(5);
+    expect(b).toBeGreaterThan(5);
+    expect(Math.abs(a - b)).toBeLessThanOrEqual(2);
+  });
+});
+
 describe('BeltNet riders', () => {
   it('carries a rider along a 5 m run in 4 s and keeps it waiting at the end', () => {
     const { drops, net } = world();
@@ -139,16 +225,32 @@ describe('BeltNet riders', () => {
     expect(drops.owner(a.id)).toBe(BELT_OWNER);
   });
 
-  it('positions riders on the path, rising on a ramp', () => {
-    const { drops, net } = world();
-    net.load([belt(0, 0, 0, 1), belt(1, 1, 0, 1)], drops);
-    const a = put(drops), half = T.blockDig.dropSize / 2;
-    net.accept(a, 0, 7);
-    frames(net, drops, 30);
-    expect(a.x).toBeCloseTo(1, 6);
-    expect(a.y).toBeCloseTo(T.belts.height + 0.5 + half, 6);
-    frames(net, drops, 40);
-    expect([a.x, a.y]).toEqual([1.5, 1 + T.belts.height + half]);
+  it('rides a step up on the lower metre\'s slope and a step down on the lower metre\'s, never through the block under them', () => {
+    const half = T.blockDig.dropSize / 2, H = T.belts.height;
+    // Up: A at y 0, B and C at y 1 on blocks (cells (1, 0, 0) and (2, 0, 0) are solid). Down: A at y 1 on a block, B and C at y 0.
+    const cases = [
+      { belts: [belt(0, 0, 0, 1), belt(1, 1, 0, 1), belt(2, 1, 0, 1)], solid: [[1, 0, 0], [2, 0, 0]], at: [0.5 + H, 1 + H, 1 + H, 1 + H, 1 + H] },
+      { belts: [belt(0, 1, 0, 1), belt(1, 0, 0, 1), belt(2, 0, 0, 1)], solid: [[0, 0, 0]], at: [1 + H, 1 + H, 0.5 + H, H, H] },
+    ];
+    for (const c of cases) {
+      const { drops, net } = world();
+      net.load(c.belts, drops);
+      const a = put(drops);
+      net.accept(a, 0, 7);
+      const ys: number[] = [a.y - half];
+      for (let k = 1; k <= 120; k++) {
+        net.step(FRAME, drops);
+        const y = a.y - half;
+        // The path's point is never inside a solid cell.
+        for (const [sx, sy, sz] of c.solid) {
+          const inside = a.x > sx + 1e-6 && a.x < sx + 1 - 1e-6 && y > sy + 1e-6 && y < sy + 1 - 1e-6 && a.z > sz && a.z < sz + 1;
+          expect(inside, `(${a.x}, ${y}) in (${sx}, ${sy})`).toBe(false);
+        }
+        if (k % 30 === 0) ys.push(y);
+      }
+      // At progress 0, 0.5 and 1 on the first metre, then 0.5 and 1 on the second.
+      ys.forEach((y, i) => expect(y).toBeCloseTo(c.at[i], 6));
+    }
   });
 
   it('lets a loop circulate without an end', () => {

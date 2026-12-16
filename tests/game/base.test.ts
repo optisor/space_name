@@ -402,6 +402,40 @@ describe('belt metres (conveyor belts, 1)', () => {
     expect(rects.some((r) => distToRect(r, { x: 33.5, z: 30.5 }) === 0)).toBe(false);
   });
 
+  it('refuses a metre that would make a ramp with no room over its lower metre', () => {
+    // Blocks at (11, 0, 10) (a step's support) and, in the bad case, over the lower metre.
+    const solidAt = (cells: string[]): CellAt => (x, y, z) => (y < 0 || cells.includes(`${x},${y},${z}`) ? BASALT : EMPTY);
+    // A step up: A at (10, 0, 10) along +x, then B laid at (11, 1, 10): the slope is on A, its headroom (10, 1, 10).
+    const up = new Base();
+    up.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true });
+    const b = { x: 11, y: 1, z: 10 };
+    expect(planBelt(up, b, 1, benv({ world: solidAt(['11,0,10']) })).why).toBeNull();
+    expect(planBelt(up, b, 1, benv({ world: solidAt(['11,0,10', '10,1,10']) })).why).toBe('No room for the ramp');
+    // Turned, it makes no ramp, so the block over A does not matter.
+    expect(planBelt(up, b, 0, benv({ world: solidAt(['11,0,10', '10,1,10']) })).why).toBeNull();
+    // Laying the lower metre after the upper one is refused the same way.
+    const up2 = new Base();
+    up2.addBelt({ x: 11, y: 1, z: 10, dir: 1, fromKit: true });
+    expect(planBelt(up2, { x: 10, y: 0, z: 10 }, 1, benv({ world: solidAt(['11,0,10', '10,1,10']) })).why).toBe('No room for the ramp');
+    // A step down: A at (10, 1, 10) on a block, B laid at (11, 0, 10): the slope is on B, its headroom (11, 1, 10).
+    const down = new Base();
+    down.addBelt({ x: 10, y: 1, z: 10, dir: 1, fromKit: true });
+    expect(planBelt(down, { x: 11, y: 0, z: 10 }, 1, benv({ world: solidAt(['10,0,10']) })).why).toBeNull();
+    expect(planBelt(down, { x: 11, y: 0, z: 10 }, 1, benv({ world: solidAt(['10,0,10', '11,1,10']) })).why).toBe('No room for the ramp');
+  });
+
+  it('says where a ramp runs under a cell, so no block is placed into a slope\'s headroom', () => {
+    const base = new Base();
+    for (const [x, y] of [[0, 0], [1, 1], [2, 1], [3, 0]]) base.addBelt({ x, y, z: 0, dir: 1, fromKit: true });
+    // The step up's slope is on (0, 0, 0), the step down's on (3, 0, 0): the cells over them are its headroom.
+    expect([base.rampUnder(0, 1, 0), base.rampUnder(3, 1, 0)]).toEqual([true, true]);
+    expect([base.rampUnder(1, 2, 0), base.rampUnder(2, 2, 0), base.rampUnder(0, 0, 0), base.rampUnder(9, 1, 9)]).toEqual([false, false, false, false]);
+    // In step with the base: the upper metres gone, no ramp.
+    base.removeBelt(base.beltAt(1, 1, 0)!.id);
+    base.removeBelt(base.beltAt(2, 1, 0)!.id);
+    expect([base.rampUnder(0, 1, 0), base.rampUnder(3, 1, 0)]).toEqual([false, false]);
+  });
+
   it('refuses with no kit left', () => {
     expect(planBelt(new Base(), cell, 0, benv({ short: (k) => (k === 'belt' ? 'None left in the kit' : null) })).why).toBe('None left in the kit');
   });
