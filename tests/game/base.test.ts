@@ -373,6 +373,35 @@ describe('belt metres (conveyor belts, 1)', () => {
     expect(planBelt(base, { x: 40, y: 0, z: 40 }, 0, benv()).why).toBe('Blocked');
   });
 
+  it('refuses a machine, a hatch and the builder on a belt metre', () => {
+    const base = new Base();
+    base.addBelt({ x: 30, y: 0, z: 30, dir: 0, fromKit: true });
+    expect(plan(base, 'generator', { x: 30.5, y: 0, z: 30.5 }, 0, env()).why).toBe('Blocked');
+    expect(plan(base, 'generator', { x: 36.5, y: 0, z: 30.5 }, 0, env()).why).toBeNull();
+    const world: CellAt = (_x, y) => (y < 0 ? BASALT : EMPTY);
+    const henv = { world, lander: { x: 0, y: 0, z: 0 }, bodies: [], short: () => null };
+    expect(planHatch(base, { x: 30, y: 0, z: 30 }, 0, henv).why).toBe('Blocked');
+    expect(planHatch(base, { x: 30, y: -1, z: 30 }, 0, { ...henv, world: (_x, y) => (y < -1 ? BASALT : EMPTY) }).why).toBe('Blocked');
+    expect(planHatch(base, { x: 32, y: 0, z: 30 }, 0, henv).why).toBeNull();
+    const s = { x: 30.5, y: 0, z: 31, yaw: Math.PI };
+    expect(builderFits(base, s)).toBe(false);
+    expect(builderFits(base, { ...s, x: 40.5 })).toBe(true);
+    // Its arm's post on the belt is refused too.
+    const bp = builderPost({ ...s, x: 40.5 }), clear = new Base();
+    clear.addBelt({ x: Math.floor(bp.x), y: 0, z: Math.floor(bp.z), dir: 0, fromKit: true });
+    expect(builderFits(clear, { ...s, x: 40.5 })).toBe(false);
+  });
+
+  it('keeps hand-off spots off belt metres (a footprint each)', () => {
+    const base = new Base();
+    base.addBelt({ x: 30, y: 0, z: 30, dir: 0, fromKit: true });
+    base.addBelt({ x: 31, y: 0, z: 30, dir: 1, fromKit: true });
+    const rects = pieceRects(base);
+    expect(rects.some((r) => distToRect(r, { x: 30.5, z: 30.5 }) === 0)).toBe(true);
+    expect(rects.some((r) => distToRect(r, { x: 31.5, z: 30.5 }) === 0)).toBe(true);
+    expect(rects.some((r) => distToRect(r, { x: 33.5, z: 30.5 }) === 0)).toBe(false);
+  });
+
   it('refuses with no kit left', () => {
     expect(planBelt(new Base(), cell, 0, benv({ short: (k) => (k === 'belt' ? 'None left in the kit' : null) })).why).toBe('None left in the kit');
   });
