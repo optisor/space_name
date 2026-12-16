@@ -84,19 +84,6 @@ describe('dig session', () => {
     expect(s.placeTarget(b)).toEqual({ at: { ...a.block, y: a.block.y + 1 }, replace: false });
   });
 
-  it('clears partial ground with no drop for a piece laid there, and leaves other ground alone', () => {
-    const s = session(), a = aimDown(s, 82, 70), changes: string[][] = [];
-    s.onChange = (c) => changes.push(c.changed);
-    expect(s.clearGround(a.place)).toBe(false);
-    expect(s.clearGround({ ...a.block, y: a.block.y - 1 })).toBe(false);
-    expect(changes).toHaveLength(0);
-    expect(s.clearGround(a.block)).toBe(true);
-    expect(s.info(a.block)).toMatchObject({ exists: false });
-    expect(s.info({ ...a.block, y: a.block.y - 1 })).toMatchObject({ exists: true, placed: false });
-    expect(s.drops.items).toHaveLength(0);
-    expect(changes.length).toBeGreaterThan(0);
-  });
-
   it('leaves the partial ground whole when the block is refused', () => {
     const s = session(), a = aimDown(s, 78, 70), t = s.placeTarget(a), pack = stocked(53);
     const camera = { x: a.block.x + 0.5, y: a.block.y + 1.2, z: a.block.z + 0.5 };

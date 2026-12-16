@@ -558,7 +558,7 @@ describe('an arm and a belt (conveyor belts, 8)', () => {
     return s;
   };
   /** A 3 m run along +x from (1, 0, 0): its start 1.5 m off the post, its end 3.5 m off, both in reach. */
-  const run3 = (): Belt[] => [1, 2, 3].map((x, i) => ({ id: 100 + i, x, y: 0, z: 0, dir: 1, fromKit: true }));
+  const run3 = (): Belt[] => [1, 2, 3].map((x, i) => ({ id: 100 + i, x, y: 0, z: 0, dir: 1, fromKit: true, floor: 0 }));
   /** Steps the belts, then the arm, then the drops, as the base's arms do, for `seconds`. */
   const go = (net: BeltNet, drops: Drops, arm: MachineArm, want: Want, input: ArmInput, seconds: number, each?: () => void) => {
     for (let s = 0; s < seconds - 1e-9; s += DT) {
@@ -610,7 +610,7 @@ describe('an arm and a belt (conveyor belts, 8)', () => {
   it(`puts the block back in its store and folds after ${T.belts.putWait} s over a start that stays taken`, () => {
     const drops = world(flat), net = new BeltNet(), store = stocked(2), arm = new MachineArm(9, 'storage', SITE);
     // One metre: start and end, so what is on it never leaves.
-    net.load([{ id: 1, x: 1, y: 0, z: 0, dir: 1, fromKit: true }], drops);
+    net.load([{ id: 1, x: 1, y: 0, z: 0, dir: 1, fromKit: true, floor: 0 }], drops);
     const first = drops.putHeld('block', SAND, 0, 0, { x: 1.5, y: 0.5, z: 0.5 }, 5);
     net.accept(first, 0, 5);
     arm.handOutToBelt(drops, store, REGOLITH, 0, net);

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base, type Dir } from '../../src/game/base';
-import { BeltView, buildBeltMetre } from '../../src/game/beltView';
+import { BeltView, TOP_T, buildBeltMetre } from '../../src/game/beltView';
 import { ModelMaterials } from '../../src/game/itemModels';
 
 function view(capacity?: number) {
@@ -13,8 +13,15 @@ function view(capacity?: number) {
   }, mats, capacity);
   return { v, added, mats };
 }
-const lay = (base: Base, cells: [number, number, number, Dir][]) => {
-  for (const [x, y, z, dir] of cells) base.addBelt({ x, y, z, dir, fromKit: true });
+const lay = (base: Base, cells: ([number, number, number, Dir] | [number, number, number, Dir, number])[]) => {
+  for (const [x, y, z, dir, floor] of cells) base.addBelt({ x, y, z, dir, fromKit: true, floor });
+};
+/** An instance's world bounds: its geometry's box through its matrix. */
+const bounds = (mesh: THREE.InstancedMesh, i: number): THREE.Box3 => {
+  const m = new THREE.Matrix4();
+  mesh.getMatrixAt(i, m);
+  mesh.geometry.computeBoundingBox();
+  return mesh.geometry.boundingBox!.clone().applyMatrix4(m);
 };
 const at = (mesh: THREE.InstancedMesh, i: number): THREE.Vector3 => {
   const m = new THREE.Matrix4();
@@ -23,16 +30,16 @@ const at = (mesh: THREE.InstancedMesh, i: number): THREE.Vector3 => {
 };
 
 describe('the belt view (conveyor belts, 4)', () => {
-  it('is three instanced meshes of shared standard materials, in the scene with no belts and drawing one unseen instance until warmed', () => {
+  it('is four instanced meshes of shared standard materials, in the scene with no belts and drawing one unseen instance until warmed', () => {
     const { v, added, mats } = view();
-    expect(added).toHaveLength(3);
+    expect(added).toHaveLength(4);
     expect(added.every((o) => o instanceof THREE.InstancedMesh)).toBe(true);
     expect(v.meshes.every((m) => m.material instanceof THREE.MeshStandardMaterial)).toBe(true);
     expect(mats.size()).toBe(3);
     v.sync(new Base());
-    expect(v.meshes.map((m) => m.count)).toEqual([1, 1, 1]);
+    expect(v.meshes.map((m) => m.count)).toEqual([1, 1, 1, 1]);
     v.warmed();
-    expect(v.meshes.map((m) => m.count)).toEqual([0, 0, 0]);
+    expect(v.meshes.map((m) => m.count)).toEqual([0, 0, 0, 0]);
   });
 
   it('draws each metre as one piece, a step\'s slope on its lower metre, and runs the chevrons up the slope evenly', () => {
@@ -42,14 +49,16 @@ describe('the belt view (conveyor belts, 4)', () => {
     lay(base, [[0, 0, 0, 1], [1, 0, 0, 1], [2, 1, 0, 1], [3, 1, 0, 1], [4, 0, 0, 1]]);
     v.sync(base);
     expect(v.rampCount).toBe(2);
-    const [frame, top, marks] = v.meshes;
-    expect([frame.count, top.count]).toEqual([5, 5]);
+    const [frame, top, marks, wedge] = v.meshes;
+    expect([frame.count, top.count, wedge.count]).toEqual([5, 5, 2]);
     const near = (p: THREE.Vector3, x: number, y: number, z: number) => [p.x - x, p.y - y, p.z - z].forEach((d) => expect(Math.abs(d)).toBeLessThan(1e-6));
-    // The first metre's piece is its whole cell at the top's height; a slope's middle is half way up its own cell.
-    near(at(frame, 0), 0.5, H, 0.5);
-    near(at(frame, 1), 1.5, 0.5 + H, 0.5);
-    near(at(frame, 2), 2.5, 1 + H, 0.5);
-    near(at(frame, 4), 4.5, 0.5 + H, 0.5);
+    // The first metre's top is its whole cell at the top's height; a ramp's middle is half way up its own cell.
+    near(at(top, 0), 0.5, H, 0.5);
+    near(at(top, 1), 1.5, 0.5 + H, 0.5);
+    near(at(top, 2), 2.5, 1 + H, 0.5);
+    near(at(top, 4), 4.5, 0.5 + H, 0.5);
+    // Each frame stands on its metre's floor.
+    expect([0, 1, 2, 3, 4].map((i) => at(frame, i).y)).toEqual([0, 0, 1, 1, 0]);
     // Two chevrons a metre, half a metre apart along the ground, each on its metre's top (up the slope on metre 1).
     for (const time of [0, 0.13, 0.37]) {
       v.update(base, time);
@@ -64,6 +73,38 @@ describe('the belt view (conveyor belts, 4)', () => {
       xs.sort((a, b) => a - b);
       for (let i = 1; i < xs.length; i++) expect(xs[i] - xs[i - 1]).toBeCloseTo(0.5, 6);
     }
+  });
+
+  it('draws a sloped top on partial ground and a frame from the floor up under it', () => {
+    const { v } = view(), base = new Base(), H = T.belts.height;
+    v.warmed();
+    // A on floor 0.3 steps up to B on floor 0 a block higher: A's top runs from 0.3 to 1, B's is flat at 1, its own floor.
+    lay(base, [[0, 0, 0, 1, 0.3], [1, 1, 0, 1, 0]]);
+    v.sync(base);
+    const [frame, top, , wedge] = v.meshes;
+    expect([frame.count, top.count, wedge.count, v.rampCount]).toEqual([2, 2, 1, 1]);
+    const f = bounds(frame, 0), w = bounds(wedge, 0), t = bounds(top, 0);
+    // Instance matrices are single floats: closeness to 6 places.
+    // The frame from the floor to under the top's low edge, the wedge from there to under its high edge.
+    expect(f.min.y).toBeCloseTo(0.3, 6);
+    expect(f.max.y).toBeCloseTo(0.3 + H - TOP_T, 6);
+    expect(w.min.y).toBeCloseTo(0.3 + H - TOP_T, 6);
+    expect(w.max.y).toBeCloseTo(1 + H - TOP_T, 6);
+    expect([f.min.x, f.max.x, w.min.x, w.max.x].map((x) => Math.round(x * 100) / 100 + 0)).toEqual([0, 1, 0, 1]);
+    // The wedge's high side is at the front edge (+x): its top-front corner is solid, its top-back corner is not.
+    const g = wedge.geometry, m = new THREE.Matrix4(), p = new THREE.Vector3();
+    wedge.getMatrixAt(0, m);
+    let high = -Infinity;
+    for (let k = 0; k < g.attributes.position.count; k++) {
+      p.fromBufferAttribute(g.attributes.position, k).applyMatrix4(m);
+      if (p.y > 1 + H - TOP_T - 1e-5) high = Math.max(high, p.x);
+    }
+    expect(high).toBeCloseTo(1, 6);
+    expect(Math.min(...[0, 1].map((i) => bounds(frame, i).min.y))).toBeCloseTo(0.3, 6);
+    // The top runs from the back edge's height to the front edge's.
+    expect(t.min.y).toBeLessThan(0.3 + H + 1e-5);
+    expect(t.max.y).toBeGreaterThan(1 + H - 1e-5);
+    expect(bounds(frame, 1).min.y).toBeCloseTo(1, 6);
   });
 
   it('lays out again only when the base changes', () => {
@@ -83,7 +124,7 @@ describe('the belt view (conveyor belts, 4)', () => {
     for (let i = 0; i < 10; i++) lay(base, [[i, 0, 0, 1]]);
     v.sync(base);
     expect(v.capacity).toBeGreaterThanOrEqual(10);
-    expect(added).toHaveLength(3);
+    expect(added).toHaveLength(4);
     expect(added.some((o) => old.includes(o as THREE.InstancedMesh))).toBe(false);
     expect(v.meshes.map((m) => m.material)).toEqual(old.map((m) => m.material));
     expect(v.meshes.map((m) => m.geometry)).toEqual(old.map((m) => m.geometry));

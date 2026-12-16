@@ -986,10 +986,9 @@ export class GameSession {
     if (!cells) return 'Not yet: the ground is loading';
     const cell = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
     const p = planBelt(this.base, cell, (((dir % 4) + 4) % 4) as Dir, {
-      world: cells.cell, lander: this.lander.at, bodies: this.standing(), short: this.shortFor, replaces: this.beltReplaces,
+      world: cells.cell, lander: this.lander.at, bodies: this.standing(), short: this.shortFor, floorAt: this.beltFloor,
     });
     if (p.why) return p.why;
-    this.scene.dig?.clearGround(p);
     this.base.build(p, !this.freeBuild);
     this.saveNow();
     return null;
@@ -1332,8 +1331,8 @@ export class GameSession {
     if (this.roomsDirty) this.recheckRooms();
     const why = { text: '' }, m = this.selected, leaks = !this.roomsDirty;
     const r = this.scene.placeAimed(m, placeFrom(this.bag(), this.muleIfNear), (b) => {
-      if (this.base.protects(b)) why.text = "Can't place a block in a machine's, the builder's or a hatch's footprint";
-      else if (this.base.beltAt(b.x, b.y, b.z)) why.text = "Can't place a block on a belt";
+      if (this.base.beltAt(b.x, b.y, b.z)) why.text = "Can't place a block on a belt";
+      else if (this.base.protects(b)) why.text = "Can't place a block in a machine's, the builder's or a hatch's footprint";
       else if (this.base.rampUnder(b.x, b.y, b.z)) why.text = 'A belt ramp runs under it';
       else if (!seals(m) && this.base.refusesLeaky(b, leaks)) why.text = 'That block leaks: use brick, glass or cut stone';
       else if (this.player.overlaps(b)) why.text = "Can't place a block where you stand";
@@ -1387,13 +1386,14 @@ export class GameSession {
   }
 
   /**
-   * "Protected by a module" ("A belt stands on it" under a belt metre: conveyor belts, 3), at most every fullNoteEvery
-   * seconds while firing at such a block.
+   * "Protected by a module" ("A belt stands on it" under a belt metre or in its cell: conveyor belts, 3), at most every
+   * fullNoteEvery seconds while firing at such a block.
    */
   private protectedNote(b: Vec3): void {
     if (this.clock - this.lastProtected < O.fullNoteEvery) return;
     this.lastProtected = this.clock;
-    this.onMessage(this.base.beltAt(b.x, b.y + 1, b.z) ? 'A belt stands on it' : 'Protected by a module', true);
+    const belt = this.base.beltAt(b.x, b.y + 1, b.z) || this.base.beltAt(b.x, b.y, b.z);
+    this.onMessage(belt ? 'A belt stands on it' : 'Protected by a module', true);
   }
 
   // ---------- boarding, bodies, blasts and death ----------
@@ -1820,9 +1820,10 @@ export class GameSession {
     b.update(dt, this.base, cam.position, dir, this.solid, {
       place: { world: this.worldSolid, lander: this.lander.at, bodies, short: this.shortFor },
       hatch,
-      belt: { ...hatch, replaces: this.beltReplaces },
+      belt: { ...hatch, floorAt: this.beltFloor },
       aimCell: () => this.scene.dig?.aim(cam.position, dir, T.base.reach)?.place ?? null,
-      // Where a block would go: the aimed partial ground itself, unless it is kept for a piece (conveyor belts, 2).
+      // Where a block would go: the aimed partial ground itself, unless it is kept for a piece (conveyor belts, 2); the
+      // metre then rests on top of that ground.
       beltCell: () => {
         const d = this.scene.dig, a = d?.aim(cam.position, dir, T.base.reach);
         return d && a ? d.placeTarget(a, this.keepBlock).at : null;
@@ -1833,9 +1834,16 @@ export class GameSession {
   /** A block a piece stands on or in: digging and placing leave it whole. */
   private readonly keepBlock = (b: Vec3): boolean => this.base.protects(b);
 
-  /** Whether a belt metre may take a cell of partial ground, as a block placed there would (conveyor belts, 2). */
-  private readonly beltReplaces: NonNullable<BeltEnv['replaces']> = (c) =>
-    replacesGround(this.scene.dig?.info(c) ?? null) && !this.base.protects(c);
+  /**
+   * How far up a cell of partial ground (the block rules' `replacesGround`) a belt metre laid there would rest: the
+   * smooth ground's top at the cell's middle, over the cell's bottom (conveyor belts, 1). 1 when the ground fills the
+   * middle to the top, 0 when the middle is clear down to the bottom; null where the cell is not partial ground.
+   */
+  private readonly beltFloor: NonNullable<BeltEnv['floorAt']> = (c) => {
+    if (!replacesGround(this.scene.dig?.info(c) ?? null)) return null;
+    const top = groundBelow(this.worldSolid, c.x + 0.5, c.z + 0.5, c.y + 1, 1);
+    return Number.isNaN(top) ? 1 : Math.min(1, Math.max(0, top - c.y));
+  };
 
   /** Who no module may be built on: the player, the mule and the bodies lying on the ground (feet). */
   private standing(): Vec3[] {
@@ -1861,8 +1869,7 @@ export class GameSession {
       this.onMessage(p.why, true);
       return;
     }
-    // A belt metre on partial ground takes the cell as a block would: the ground goes, with no drop.
-    if (p.kind === 'belt') this.scene.dig?.clearGround(p);
+    // A belt metre on partial ground rests on top of it: the ground stays.
     this.base.build(p, !this.freeBuild);
     this.baseView?.sync(this.base, true);
     this.recheckRooms();

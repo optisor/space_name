@@ -422,6 +422,8 @@ export const TUNING = {
     speed: 1,        // m/s things ride: one per metre, so 1 m apart
     height: 0.2,     // m, the belt's frame: a low step you, the mule and drops pass over
     putWait: 3,      // s an arm holding a block over an occupied start waits before putting it back
+    maxFloor: 0.8,   // share of a cell partial ground may fill and still take a belt on top; fuller ground takes it one higher
+    maxStep: 1.2,    // m, the most a link between two metres may rise or fall, floors counted
   },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {

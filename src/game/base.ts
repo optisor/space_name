@@ -40,7 +40,8 @@ export interface MachineJSON { id: number; kind: MachineKind; x: number; y: numb
 export interface HatchJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean }
 /** What rides a belt metre: its item as the belt's net saves it (passed through verbatim here) and how far along, 0..1. */
 export interface RiderJSON { item: unknown; progress: number }
-export interface BeltJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; rider?: RiderJSON }
+/** A belt metre as saved; `floor` is left out by older records, whose metres rest on their cells' bottoms. */
+export interface BeltJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; floor?: number; rider?: RiderJSON }
 export interface BaseJSON {
   v: 2; nextId: number; water: number; oxygen: number; hopper: number; modules: MachineJSON[]; hatches: HatchJSON[]; belts?: BeltJSON[];
   kit: Kit; builder: BuilderJSON | null; rooms: { key: string; fill: number }[]; owed: ReturnType<Cargo['toJSON']>;
@@ -129,9 +130,13 @@ export type Side = 0 | 1;
 /** An airlock hatch (base part 1b, 4): two stacked cells, x, y, z the lower one's low corner. */
 export interface Hatch { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean }
 export type NewHatch = Omit<Hatch, 'id'>;
-/** One metre of conveyor belt (conveyor belts, 1): a cell, the direction it carries toward, and what rides it now. */
-export interface Belt { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; rider?: RiderJSON }
-export type NewBelt = Omit<Belt, 'id' | 'rider'>;
+/**
+ * One metre of conveyor belt (conveyor belts, 1): a cell, the direction it carries toward, what rides it now, and its
+ * floor: how far up its cell it rests (0..1), the top of the partial ground it was laid on, else 0. It rests at y + floor.
+ */
+export interface Belt { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; floor: number; rider?: RiderJSON }
+/** A metre to add: its floor 0 unless given. */
+export type NewBelt = Omit<Belt, 'id' | 'rider' | 'floor'> & { floor?: number };
 export interface HatchSide { id: number; side: Side }
 /** A closed room: its cells (cellKey), volume in m³ (cells), and m³ filled with breathable air. */
 export interface Room { key: string; sides: HatchSide[]; cells: ReadonlySet<number>; volume: number; fill: number }
@@ -190,7 +195,7 @@ export class Base {
   readonly modules: Module[] = [];
   /** Bumped whenever a piece is built or taken down. */
   revision = 0;
-  /** The belt metres that slope (by id), as at `rampsRev`. */
+  /** The belt metres whose tops rise into the cell above them (by id), as at `rampsRev`. */
   private ramps = new Set<number>();
   private rampsRev = -1;
   /** The base's stores, kg (base design, 3). */
@@ -271,7 +276,7 @@ export class Base {
   }
 
   addBelt(b: NewBelt): Belt {
-    const out: Belt = { id: this.nextId++, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit };
+    const out: Belt = { id: this.nextId++, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit, floor: b.floor ?? 0 };
     this.belts.push(out);
     this.revision++;
     return out;
@@ -291,15 +296,15 @@ export class Base {
   }
 
   /**
-   * Whether a belt ramp runs under a cell (conveyor belts, 5): the metre in the cell below slopes, and its slope rises
-   * into this cell, so a block may not go here. The slopes are worked out again only when the base changes.
+   * Whether a belt ramp runs under a cell (conveyor belts, 5): the top of the metre in the cell below rises into this
+   * cell (`risesAbove`), so a block may not go here. The joint heights are worked out again only when the base changes.
    */
   rampUnder(x: number, y: number, z: number): boolean {
     const b = this.beltAt(x, y - 1, z);
     if (!b) return false;
     if (this.rampsRev !== this.revision) {
-      const { slope } = linkBelts(this.belts);
-      this.ramps = new Set(this.belts.filter((_, i) => slope[i] !== 0).map((t) => t.id));
+      const { e0, e1 } = linkBelts(this.belts);
+      this.ramps = new Set(this.belts.filter((t, i) => risesAbove(t, e0[i], e1[i])).map((t) => t.id));
       this.rampsRev = this.revision;
     }
     return this.ramps.has(b.id);
@@ -308,7 +313,7 @@ export class Base {
   /** Builds a placement (base part 1b, 5): placed from the kit (`fromKit`) it leaves the kit; free building takes nothing. */
   build(p: Placement | HatchPlacement | BeltPlacement, fromKit: boolean): void {
     if (p.kind === 'hatch') this.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit });
-    else if (p.kind === 'belt') this.addBelt({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit });
+    else if (p.kind === 'belt') this.addBelt({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit, floor: p.floor });
     else this.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, fromKit });
     if (fromKit) this.kit[p.kind]--;
   }
@@ -605,7 +610,7 @@ export class Base {
       })),
       hatches: this.hatches.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, dir: h.dir, fromKit: h.fromKit })),
       belts: this.belts.map((b): BeltJSON => ({
-        id: b.id, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit, ...(b.rider ? { rider: { item: b.rider.item, progress: b.rider.progress } } : {}),
+        id: b.id, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit, floor: b.floor, ...(b.rider ? { rider: { item: b.rider.item, progress: b.rider.progress } } : {}),
       })),
       kit: { ...this.kit },
       builder: this.builder?.toJSON() ?? null,
@@ -670,7 +675,9 @@ export class Base {
           for (const h of o.belts as Partial<BeltJSON>[]) {
             if (!h || typeof h !== 'object' || ![h.x, h.y, h.z].every(Number.isInteger) || typeof h.fromKit !== 'boolean') throw bad();
             if (h.dir !== 0 && h.dir !== 1 && h.dir !== 2 && h.dir !== 3) throw bad();
-            const belt: Belt = { id: newId(h.id), x: h.x as number, y: h.y as number, z: h.z as number, dir: h.dir, fromKit: h.fromKit };
+            // An older record has no floors: its metres' cells were cleared when laid.
+            if (h.floor !== undefined && (!fin(h.floor) || h.floor < 0 || h.floor >= 1)) throw bad();
+            const belt: Belt = { id: newId(h.id), x: h.x as number, y: h.y as number, z: h.z as number, dir: h.dir, fromKit: h.fromKit, floor: h.floor ?? 0 };
             if (h.rider !== undefined) {
               const r = h.rider as Partial<RiderJSON> | null;
               if (!r || typeof r !== 'object' || !fin(r.progress) || r.progress < 0 || r.progress > 1) throw bad();
@@ -783,8 +790,8 @@ export class Base {
     // However the footprint is turned, a block whose middle is within its half diagonal of the margin touches it.
     const reach = P.margin + Math.SQRT1_2;
     if (this.hatchAt(b.x, b.y, b.z)) return true;
-    // The cell under a belt metre: the metre stands on it.
-    for (const t of this.belts) if (t.x === b.x && t.z === b.z && t.y - 1 === b.y) return true;
+    // The cell under a belt metre, and the ground in its own cell: the metre stands on them.
+    for (const t of this.belts) if (t.x === b.x && t.z === b.z && (t.y - 1 === b.y || t.y === b.y)) return true;
     const pt = this.portShape;
     if (pt) {
       const e = extent('port');
@@ -809,7 +816,8 @@ export class Base {
     this.cache = this.revision;
     const shapes: ShapeModule[] = this.modules.map((m) => ({ kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw }));
     for (const h of this.hatches) shapes.push({ kind: 'hatch', x: h.x + 0.5, y: h.y, z: h.z + 0.5, yaw: hatchYaw(h.dir) });
-    for (const t of this.belts) shapes.push({ kind: 'belt', x: t.x + 0.5, y: t.y, z: t.z + 0.5, yaw: 0 });
+    // A belt's slab is flat at its floor; the walker steps over the rest of its top.
+    for (const t of this.belts) shapes.push({ kind: 'belt', x: t.x + 0.5, y: t.y + t.floor, z: t.z + 0.5, yaw: 0 });
     const u = this.builder;
     if (u) shapes.push({ kind: 'builder', x: u.x, y: u.y, z: u.z, yaw: u.yaw }, { kind: 'post', ...builderPost(u), yaw: u.yaw });
     // Each machine arm's post is solid too (machine arms design, 2), inside its machine's protected margin.
@@ -964,20 +972,18 @@ export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): Hatc
   return why ? fail(why) : out;
 }
 
-/** A belt metre's slope (conveyor belts, 5): flat, rising to its next (UP) or falling from its feeder (DOWN). */
-export const SLOPE_UP = 1;
-export const SLOPE_DOWN = -1;
-
 /**
- * The belts' run graph (conveyor belts, 5): each metre's next and its slope. A metre's next is the belt one step along
- * its direction at the same height (not one pointing straight back), else one a step up, else one a step down. A step
- * links only when both metres point the same way, no belt is in the cell over its lower metre (the slope's headroom),
- * and its lower metre takes that one slope: a step down's lower metre (the next) must have that single feeder, and a
- * step up's (the metre itself) must be no join and not slope down already (a dip's second step ends its run). The
- * slope lives in the lower metre's column.
+ * The belts' run graph and joint heights (conveyor belts, 5). A metre's next is the belt one step along its direction
+ * at the same height, else a step up, else a step down, never one pointing straight back into it, and never one whose
+ * floor is more than T.belts.maxStep above or below its own (that metre is then a run's end).
+ *
+ * The joint heights are floor heights (y + floor) at each metre's back edge (`e0`) and front edge (`e1`): the back edge
+ * is the highest floor of the metre and every metre feeding it, and the front edge is its next's back edge, or its own
+ * floor at a run's end. Its top runs straight between them, T.belts.height up, so a whole-block step is a ramp on the
+ * lower metre, a dip is bridged level and a join's feeders share its back edge; the top is never under either floor.
  */
-export function linkBelts(belts: readonly Belt[]): { next: Int32Array<ArrayBuffer>; slope: Int8Array<ArrayBuffer> } {
-  const n = belts.length, next = new Int32Array(n).fill(-1), slope = new Int8Array(n), feeders = new Int32Array(n);
+export function linkBelts(belts: readonly Belt[]): { next: Int32Array<ArrayBuffer>; e0: Float64Array<ArrayBuffer>; e1: Float64Array<ArrayBuffer> } {
+  const n = belts.length, next = new Int32Array(n).fill(-1), e0 = new Float64Array(n), e1 = new Float64Array(n);
   const cell = new Map<number, number>();
   belts.forEach((b, i) => cell.set(cellKey(b.x, b.y, b.z), i));
   const at = (x: number, y: number, z: number) => cell.get(cellKey(x, y, z));
@@ -986,84 +992,82 @@ export function linkBelts(belts: readonly Belt[]): { next: Int32Array<ArrayBuffe
     for (const dy of [0, 1, -1]) {
       const j = at(b.x + dx, b.y + dy, b.z + dz);
       if (j === undefined) continue;
-      const o = belts[j];
-      if (dy === 0) {
-        const [ex, ez] = DIRS[o.dir];
-        if (o.x + ex === b.x && o.z + ez === b.z) continue;
-      } else {
-        const lo = dy > 0 ? b : o;
-        if (o.dir !== b.dir || at(lo.x, lo.y + 1, lo.z) !== undefined) continue;
-      }
+      const o = belts[j], [ex, ez] = DIRS[o.dir];
+      if (o.x + ex === b.x && o.z + ez === b.z) continue;
+      if (Math.abs(o.y + o.floor - b.y - b.floor) > T.belts.maxStep + EPS) continue;
       next[i] = j;
       break;
     }
   });
-  for (let i = 0; i < n; i++) if (next[i] >= 0) feeders[next[i]]++;
+  belts.forEach((b, i) => (e0[i] = b.y + b.floor));
   for (let i = 0; i < n; i++) {
     const j = next[i];
-    if (j < 0 || belts[j].y >= belts[i].y) continue;
-    if (feeders[j] === 1) slope[j] = SLOPE_DOWN;
-    else next[i] = -1;
+    if (j >= 0) e0[j] = Math.max(e0[j], belts[i].y + belts[i].floor);
   }
-  for (let i = 0; i < n; i++) {
-    const j = next[i];
-    if (j < 0 || belts[j].y <= belts[i].y) continue;
-    if (feeders[i] <= 1 && slope[i] === 0) slope[i] = SLOPE_UP;
-    else next[i] = -1;
-  }
-  return { next, slope };
+  for (let i = 0; i < n; i++) e1[i] = next[i] >= 0 ? e0[next[i]] : belts[i].y + belts[i].floor;
+  return { next, e0, e1 };
+}
+
+/** Whether a metre's top, between joint heights e0 and e1, rises into the cell above it, which must then be clear (conveyor belts, 5). */
+export function risesAbove(b: Belt, e0: number, e1: number): boolean {
+  return Math.max(e0, e1) + T.belts.height > b.y + 1 + EPS;
 }
 
 /**
- * Whether a metre laid in `cell` facing `dir` leaves room for every ramp it would make or join: the cell over each such
- * ramp's lower metre is empty (conveyor belts, 5).
+ * Whether laying `nb` leaves room over every top that rises into the cell above it: its own and those of the metres
+ * whose joint heights it changes. That cell must be empty and hold no belt (conveyor belts, 5).
  */
-function rampRoom(base: Base, cell: Cell, dir: Dir, world: CellAt): boolean {
-  const belts: Belt[] = [...base.belts, { id: -1, x: cell.x, y: cell.y, z: cell.z, dir, fromKit: false }];
-  const { next, slope } = linkBelts(belts), m = belts.length - 1;
-  for (let k = 0; k < belts.length; k++) {
-    if (slope[k] === 0 || (k !== m && next[k] !== m && next[m] !== k)) continue;
+function rampRoom(base: Base, nb: Belt, world: CellAt): boolean {
+  const was = linkBelts(base.belts), belts = [...base.belts, nb], now = linkBelts(belts), m = belts.length - 1;
+  for (let k = 0; k <= m; k++) {
+    if (k !== m && was.e0[k] === now.e0[k] && was.e1[k] === now.e1[k]) continue;
     const b = belts[k];
-    if (world(b.x, b.y + 1, b.z) !== EMPTY) return false;
+    if (risesAbove(b, now.e0[k], now.e1[k]) && (world(b.x, b.y + 1, b.z) !== EMPTY || base.beltAt(b.x, b.y + 1, b.z))) return false;
   }
   return true;
 }
 
+/** A refusal: the ground in the cell is too full to lay a belt on, and the cell above takes it (conveyor belts, 1). */
+export const TOO_FULL = 'Too full: lay it one higher';
+
 /** What placing a belt metre needs from the world: the same as a hatch. */
 export interface BeltEnv extends HatchEnv {
   /**
-   * Whether the cell holds partial ground the block rules would replace (`replacesGround` of the dig session's block
-   * info, and not protected): a belt may go there as a block may. Left out, only an empty cell takes a belt.
+   * How far up a cell of partial ground its ground's top is at the cell's middle (0..1), or null where the cell holds
+   * no partial ground. A belt rests on that ground and keeps it. Left out, no cell holds partial ground.
    */
-  replaces?: (cell: Cell) => boolean;
+  floorAt?: (cell: Cell) => number | null;
 }
-export interface BeltPlacement { kind: 'belt'; x: number; y: number; z: number; dir: Dir; why: string | null }
+export interface BeltPlacement { kind: 'belt'; x: number; y: number; z: number; dir: Dir; floor: number; why: string | null }
 
 /**
- * Works out a belt metre in a cell (conveyor belts, 1): within range of the lander; the cell empty with something under
- * it; clear of the lander, machines, the builder, hatches, the arm posts, the loading port, anyone standing, and any
- * belt already there; room over the lower metre of any ramp it would make (conveyor belts, 5); then the kit.
+ * Works out a belt metre in a cell (conveyor belts, 1): within range of the lander; the cell empty or partial ground no
+ * fuller than T.belts.maxFloor (the metre rests on top of it), with something under it (fuller partial ground counts);
+ * clear of the lander, machines, the builder, hatches, the arm posts, the loading port, anyone standing, and any belt
+ * there or straight over or under it; room over every top it makes rise into the cell above (conveyor belts, 5); then the kit.
  */
 export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPlacement {
-  const out: BeltPlacement = { kind: 'belt', x: cell.x, y: cell.y, z: cell.z, dir, why: null };
+  const floor = env.floorAt?.(cell) ?? null;
+  const out: BeltPlacement = { kind: 'belt', x: cell.x, y: cell.y, z: cell.z, dir, floor: floor ?? 0, why: null };
   const fail = (why: string): BeltPlacement => {
     out.why = why;
     return out;
   };
   if (Math.hypot(cell.x + 0.5 - env.lander.x, cell.z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
-  if (env.world(cell.x, cell.y, cell.z) !== EMPTY && !env.replaces?.(cell)) return fail('Blocked');
+  if (env.world(cell.x, cell.y, cell.z) !== EMPTY && floor === null) return fail('Blocked');
+  if (floor !== null && floor > T.belts.maxFloor + EPS) return fail(TOO_FULL);
   const below = env.world(cell.x, cell.y - 1, cell.z);
   if (below === UNKNOWN) return fail('Blocked');
-  if (below === EMPTY) return fail('Needs ground under it');
+  if (below === EMPTY && !((env.floorAt?.({ x: cell.x, y: cell.y - 1, z: cell.z }) ?? 0) > T.belts.maxFloor + EPS)) return fail('Needs ground under it');
   const rect = hatchRect(cell), H = T.belts.height;
   if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
-  if (base.beltAt(cell.x, cell.y, cell.z)) return fail('Blocked');
+  if (base.beltAt(cell.x, cell.y, cell.z) || base.beltAt(cell.x, cell.y + 1, cell.z) || base.beltAt(cell.x, cell.y - 1, cell.z)) return fail('Blocked');
   if (base.modules.some((m) => overlap(rect, rectOf(m)))) return fail('Blocked');
   if (base.builder && overlap(rect, builderRect(base.builder))) return fail('Blocked');
   if (base.hatches.some((h) => overlap(rect, hatchRect(h)))) return fail('Blocked');
   if (fixtures(base).some((f) => overlap(rect, f))) return fail('Blocked');
-  if (env.bodies.some((b) => distToRect(rect, b) < T.onFoot.radius && b.y < cell.y + H && b.y + T.onFoot.height > cell.y)) return fail('Blocked');
-  if (!rampRoom(base, cell, dir, env.world)) return fail('No room for the ramp');
+  if (env.bodies.some((b) => distToRect(rect, b) < T.onFoot.radius && b.y < cell.y + out.floor + H && b.y + T.onFoot.height > cell.y)) return fail('Blocked');
+  if (!rampRoom(base, { id: -1, x: cell.x, y: cell.y, z: cell.z, dir, fromKit: false, floor: out.floor }, env.world)) return fail('No room for the ramp');
   const why = env.short('belt');
   return why ? fail(why) : out;
 }

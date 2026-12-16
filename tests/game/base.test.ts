@@ -333,7 +333,7 @@ describe('belt metres (conveyor belts, 1)', () => {
 
   it('accepts an empty supported cell in range and keeps the direction', () => {
     const base = new Base();
-    expect(planBelt(base, cell, 3, benv())).toEqual({ kind: 'belt', x: 10, y: 0, z: 10, dir: 3, why: null });
+    expect(planBelt(base, cell, 3, benv())).toEqual({ kind: 'belt', x: 10, y: 0, z: 10, dir: 3, floor: 0, why: null });
   });
 
   it('refuses full, unsupported, far, near the lander, and a cell already belted', () => {
@@ -347,16 +347,48 @@ describe('belt metres (conveyor belts, 1)', () => {
     expect(planBelt(base, cell, 1, benv()).why).toBe('Blocked');
   });
 
-  it('puts a belt on partial ground the block rules replace, and refuses other ground', () => {
+  it('puts a belt on top of partial ground, keeping the ground, and refuses other ground', () => {
     const base = new Base(), solidCell: CellAt = (_x, y) => (y <= 0 ? BASALT : EMPTY);
-    const partial = new Set(['10,0,10']), replaces = (c: { x: number; y: number; z: number }) => partial.has(`${c.x},${c.y},${c.z}`);
-    expect(planBelt(base, cell, 0, benv({ world: solidCell, replaces })).why).toBeNull();
-    expect(planBelt(base, { x: 11, y: 0, z: 10 }, 0, benv({ world: solidCell, replaces })).why).toBe('Blocked');
+    const floors = new Map([['10,0,10', 0.3]]), floorAt = (c: { x: number; y: number; z: number }) => floors.get(`${c.x},${c.y},${c.z}`) ?? null;
+    const p = planBelt(base, cell, 0, benv({ world: solidCell, floorAt }));
+    expect([p.why, p.floor]).toEqual([null, 0.3]);
+    expect(planBelt(base, { x: 11, y: 0, z: 10 }, 0, benv({ world: solidCell, floorAt })).why).toBe('Blocked');
     expect(planBelt(base, cell, 0, benv({ world: solidCell })).why).toBe('Blocked');
+    // An empty cell's centre with partial ground low in it rests on that ground too.
+    expect(planBelt(base, cell, 0, benv({ floorAt })).floor).toBe(0.3);
     // Partial ground still needs support, the kit and the usual clearances.
-    expect(planBelt(base, cell, 0, benv({ world: solidCell, replaces, short: () => 'None left in the kit' })).why).toBe('None left in the kit');
+    expect(planBelt(base, cell, 0, benv({ world: solidCell, floorAt, short: () => 'None left in the kit' })).why).toBe('None left in the kit');
+    // Laid, the metre keeps its floor; nothing in the base clears ground.
+    const laid = new Base();
+    laid.build(p, true);
+    expect(laid.belts[0]).toMatchObject({ x: 10, y: 0, z: 10, floor: 0.3 });
     base.add(mod('generator', 10.5, 10.5));
-    expect(planBelt(base, cell, 0, benv({ world: solidCell, replaces })).why).toBe('Blocked');
+    expect(planBelt(base, cell, 0, benv({ world: solidCell, floorAt })).why).toBe('Blocked');
+  });
+
+  it('refuses ground fuller than maxFloor, and takes the cell above it, which stands on that ground', () => {
+    const base = new Base(), solidCell: CellAt = (_x, y) => (y <= 0 ? BASALT : EMPTY);
+    const floors = new Map<string, number>([['10,0,10', T.belts.maxFloor + 0.05]]);
+    const floorAt = (c: { x: number; y: number; z: number }) => floors.get(`${c.x},${c.y},${c.z}`) ?? null;
+    expect(planBelt(base, cell, 0, benv({ world: solidCell, floorAt })).why).toBe('Too full: lay it one higher');
+    floors.set('10,0,10', T.belts.maxFloor);
+    expect(planBelt(base, cell, 0, benv({ world: solidCell, floorAt })).why).toBeNull();
+    // The cell above too-full ground whose centre reads empty: the ground under it is support.
+    floors.set('10,0,10', 0.9);
+    const up = planBelt(base, { x: 10, y: 1, z: 10 }, 0, benv({ floorAt }));
+    expect([up.why, up.y, up.floor]).toEqual([null, 1, 0]);
+    // Low partial ground is no support for the cell over it.
+    floors.set('10,0,10', 0.3);
+    expect(planBelt(base, { x: 10, y: 1, z: 10 }, 0, benv({ floorAt })).why).toBe('Needs ground under it');
+  });
+
+  it('refuses a metre straight over or under another', () => {
+    const base = new Base(), solidCell: CellAt = (_x, y) => (y <= 0 ? BASALT : EMPTY), floorAt = () => 0.6;
+    base.addBelt({ x: 10, y: 1, z: 10, dir: 0, fromKit: true });
+    expect(planBelt(base, cell, 0, benv({ world: solidCell, floorAt })).why).toBe('Blocked');
+    const under = new Base();
+    under.addBelt({ ...cell, dir: 0, fromKit: true, floor: 0.6 });
+    expect(planBelt(under, { x: 10, y: 1, z: 10 }, 0, benv({ world: solidCell })).why).toBe('Blocked');
   });
 
   it('refuses a machine, the builder, a hatch, a post and the port', () => {
@@ -402,38 +434,56 @@ describe('belt metres (conveyor belts, 1)', () => {
     expect(rects.some((r) => distToRect(r, { x: 33.5, z: 30.5 }) === 0)).toBe(false);
   });
 
-  it('refuses a metre that would make a ramp with no room over its lower metre', () => {
+  it('refuses a metre whose top, or a neighbour\'s it changes, would rise into a cell that is not clear', () => {
     // Blocks at (11, 0, 10) (a step's support) and, in the bad case, over the lower metre.
     const solidAt = (cells: string[]): CellAt => (x, y, z) => (y < 0 || cells.includes(`${x},${y},${z}`) ? BASALT : EMPTY);
-    // A step up: A at (10, 0, 10) along +x, then B laid at (11, 1, 10): the slope is on A, its headroom (10, 1, 10).
+    // A step up: A at (10, 0, 10) along +x, then B laid at (11, 1, 10): the ramp is on A, its headroom (10, 1, 10).
     const up = new Base();
     up.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true });
     const b = { x: 11, y: 1, z: 10 };
     expect(planBelt(up, b, 1, benv({ world: solidAt(['11,0,10']) })).why).toBeNull();
     expect(planBelt(up, b, 1, benv({ world: solidAt(['11,0,10', '10,1,10']) })).why).toBe('No room for the ramp');
-    // Turned, it makes no ramp, so the block over A does not matter.
-    expect(planBelt(up, b, 0, benv({ world: solidAt(['11,0,10', '10,1,10']) })).why).toBeNull();
+    // Turned, it still links, so the block over A is in the way.
+    expect(planBelt(up, b, 0, benv({ world: solidAt(['11,0,10', '10,1,10']) })).why).toBe('No room for the ramp');
     // Laying the lower metre after the upper one is refused the same way.
     const up2 = new Base();
     up2.addBelt({ x: 11, y: 1, z: 10, dir: 1, fromKit: true });
     expect(planBelt(up2, { x: 10, y: 0, z: 10 }, 1, benv({ world: solidAt(['11,0,10', '10,1,10']) })).why).toBe('No room for the ramp');
-    // A step down: A at (10, 1, 10) on a block, B laid at (11, 0, 10): the slope is on B, its headroom (11, 1, 10).
+    // A step down: A at (10, 1, 10) on a block, B laid at (11, 0, 10): the ramp is on B, its headroom (11, 1, 10).
     const down = new Base();
     down.addBelt({ x: 10, y: 1, z: 10, dir: 1, fromKit: true });
     expect(planBelt(down, { x: 11, y: 0, z: 10 }, 1, benv({ world: solidAt(['10,0,10']) })).why).toBeNull();
     expect(planBelt(down, { x: 11, y: 0, z: 10 }, 1, benv({ world: solidAt(['10,0,10', '11,1,10']) })).why).toBe('No room for the ramp');
+    // A dip bridged level: C laid at (12, 1, 10) after A and B lifts B's front edge to 1, so B's headroom must be clear.
+    down.addBelt({ x: 11, y: 0, z: 10, dir: 1, fromKit: true });
+    const dip = solidAt(['10,0,10', '12,0,10']);
+    expect(planBelt(down, { x: 12, y: 1, z: 10 }, 1, benv({ world: dip })).why).toBeNull();
+    expect(planBelt(down, { x: 12, y: 1, z: 10 }, 1, benv({ world: solidAt(['10,0,10', '12,0,10', '11,1,10']) })).why).toBe('No room for the ramp');
+    // On floors: a metre at the top of a cell of ground needs no headroom on the flat, but stepping up from it does.
+    const flat = new Base(), floorAt = () => T.belts.maxFloor;
+    flat.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true, floor: T.belts.maxFloor });
+    const full = solidAt(['10,1,10', '11,1,10', '12,0,10']);
+    expect(planBelt(flat, { x: 11, y: 0, z: 10 }, 1, benv({ world: full, floorAt })).why).toBeNull();
+    const step = new Base();
+    step.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true, floor: 0.1 });
+    expect(planBelt(step, { x: 11, y: 1, z: 10 }, 1, benv({ world: solidAt(['11,0,10', '10,1,10']) })).why).toBe('No room for the ramp');
   });
 
-  it('says where a ramp runs under a cell, so no block is placed into a slope\'s headroom', () => {
+  it('says where a ramp runs under a cell, so no block is placed into a top\'s headroom', () => {
     const base = new Base();
     for (const [x, y] of [[0, 0], [1, 1], [2, 1], [3, 0]]) base.addBelt({ x, y, z: 0, dir: 1, fromKit: true });
-    // The step up's slope is on (0, 0, 0), the step down's on (3, 0, 0): the cells over them are its headroom.
+    // The step up's ramp is on (0, 0, 0), the step down's on (3, 0, 0): the cells over them are its headroom.
     expect([base.rampUnder(0, 1, 0), base.rampUnder(3, 1, 0)]).toEqual([true, true]);
     expect([base.rampUnder(1, 2, 0), base.rampUnder(2, 2, 0), base.rampUnder(0, 0, 0), base.rampUnder(9, 1, 9)]).toEqual([false, false, false, false]);
     // In step with the base: the upper metres gone, no ramp.
     base.removeBelt(base.beltAt(1, 1, 0)!.id);
     base.removeBelt(base.beltAt(2, 1, 0)!.id);
     expect([base.rampUnder(0, 1, 0), base.rampUnder(3, 1, 0)]).toEqual([false, false]);
+    // A dip bridged level rises into the cell over its low metre; a flat metre on the fullest ground does not.
+    const dip = new Base();
+    for (const [x, y] of [[0, 1], [1, 0], [2, 1]]) dip.addBelt({ x, y, z: 5, dir: 1, fromKit: true });
+    dip.addBelt({ x: 9, y: 0, z: 5, dir: 1, fromKit: true, floor: T.belts.maxFloor });
+    expect([dip.rampUnder(1, 1, 5), dip.rampUnder(9, 1, 5)]).toEqual([true, false]);
   });
 
   it('refuses with no kit left', () => {
@@ -460,10 +510,12 @@ describe('belt metres (conveyor belts, 1)', () => {
     expect(pickPiece(base, { x: 5.5, y: 1, z: -3 }, { x: 0, y: -0.2, z: 1 }, 12)).toEqual({ kind: 'belt', belt: b });
   });
 
-  it('protects the cell under a belt and none beside it', () => {
+  it('protects the cell under a belt and its own cell\'s ground, and none beside it', () => {
     const base = new Base();
-    base.addBelt({ x: 10, y: 0, z: 10, dir: 0, fromKit: true });
+    base.addBelt({ x: 10, y: 0, z: 10, dir: 0, fromKit: true, floor: 0.4 });
     expect(base.protects({ x: 10, y: -1, z: 10 })).toBe(true);
+    expect(base.protects({ x: 10, y: 0, z: 10 })).toBe(true);
+    expect(base.protects({ x: 10, y: 1, z: 10 })).toBe(false);
     expect(base.protects({ x: 11, y: -1, z: 10 })).toBe(false);
     expect(base.protects({ x: 10, y: -2, z: 10 })).toBe(false);
   });
@@ -479,12 +531,17 @@ describe('belt metres (conveyor belts, 1)', () => {
     expect(s.solid(10.5, T.belts.height + 0.05, 10.5)).toBe(false);
     expect(s.solid(11.5, 1.1, 10.5)).toBe(true);
     expect(s.solid(12.5, 0.1, 10.5)).toBe(false);
+    // On partial ground the slab is flat at the floor, up to floor + height.
+    const on = new Base();
+    on.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true, floor: 0.5 });
+    const t = on.shape();
+    expect([t.solid(10.5, 0.45, 10.5), t.solid(10.5, 0.55, 10.5), t.solid(10.5, 0.5 + T.belts.height + 0.05, 10.5)]).toEqual([false, true, false]);
   });
 
   it('saves and loads belts with a rider passed through; older records have none and a kit of 100 less the metres', () => {
     const base = new Base();
     base.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true });
-    const b2 = base.addBelt({ x: 11, y: 0, z: 10, dir: 2, fromKit: false });
+    const b2 = base.addBelt({ x: 11, y: 0, z: 10, dir: 2, fromKit: false, floor: 0.35 });
     base.belts[1].rider = { item: { kind: 'block', material: 3 }, progress: 0.25 };
     const j = JSON.parse(JSON.stringify(base.toJSON()));
     expect(j.belts).toHaveLength(2);
@@ -492,6 +549,14 @@ describe('belt metres (conveyor belts, 1)', () => {
     expect(back.belts).toEqual(base.belts);
     expect(back.belts[1].id).toBe(b2.id);
     expect(back.belts[0].rider).toBeUndefined();
+    expect(back.belts.map((b) => b.floor)).toEqual([0, 0.35]);
+    // An older record's metres have no floor: their cells were cleared, so they rest on 0.
+    const noFloor = JSON.parse(JSON.stringify(base.toJSON()));
+    for (const b of noFloor.belts) delete b.floor;
+    expect(Base.fromJSON(noFloor).belts.map((b) => b.floor)).toEqual([0, 0]);
+    const badFloor = JSON.parse(JSON.stringify(base.toJSON()));
+    badFloor.belts[0].floor = 1.5;
+    expect(() => Base.fromJSON(badFloor)).toThrow('Base is corrupt');
     expect(JSON.parse(JSON.stringify(back.toJSON()))).toEqual(j);
     const old = JSON.parse(JSON.stringify(new Base().toJSON()));
     delete old.belts;

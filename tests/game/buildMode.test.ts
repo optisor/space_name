@@ -116,7 +116,7 @@ describe('build mode', () => {
     b.start(0);
     b.choose(5);
     const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env())!;
-    expect(p).toEqual({ kind: 'belt', x: 20, y: 0, z: 0, dir: dirFacing(Math.PI), why: null });
+    expect(p).toEqual({ kind: 'belt', x: 20, y: 0, z: 0, dir: dirFacing(Math.PI), floor: 0, why: null });
     expect(p.kind === 'belt' && p.dir).toBe(2);
     expect(added).toHaveLength(1);
     expect(added[0].position.toArray()).toEqual([20.5, 0, 0.5]);
@@ -130,6 +130,25 @@ describe('build mode', () => {
     expect(colourOf(added[0])).toBe(T.base.ghostBad);
     expect(b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env({ cell: null }))).toBeNull();
     expect(added[0].visible).toBe(false);
+  });
+
+  it('stands the belt ghost on partial ground at its floor, and offers the cell above ground too full for it', () => {
+    const { b, added } = mode();
+    b.start(0);
+    b.choose(5);
+    const floors = new Map([['20,0,0', 0.4]]), floorAt = (c: Cell) => floors.get(`${c.x},${c.y},${c.z}`) ?? null;
+    const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env({ belt: { floorAt } }))!;
+    expect(p).toMatchObject({ kind: 'belt', x: 20, y: 0, z: 0, floor: 0.4, why: null });
+    expect(added[0].position.toArray()).toEqual([20.5, 0.4, 0.5]);
+    // Too full: the cell above, standing on that ground.
+    floors.set('20,0,0', 0.9);
+    const up = b.update(T.base.recheck, new Base(), EYE, AT_GROUND, FLAT, env({ belt: { floorAt } }))!;
+    expect(up).toMatchObject({ kind: 'belt', x: 20, y: 1, z: 0, floor: 0, why: null });
+    expect(added[0].position.toArray()).toEqual([20.5, 1, 0.5]);
+    // With the cell above taken too, the refusal says why.
+    const base = new Base();
+    base.addBelt({ x: 20, y: 1, z: 0, dir: 0, fromKit: true });
+    expect(b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, env({ belt: { floorAt } }))!).toMatchObject({ y: 0, why: 'Too full: lay it one higher' });
   });
 
   it('works the placement out again at once when asked, as a click does before placing', () => {

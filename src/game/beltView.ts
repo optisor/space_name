@@ -7,12 +7,14 @@ import { part, type ModelMaterials } from './itemModels';
 
 type Add = (o: THREE.Object3D, key: string) => void;
 type Detach = (o: THREE.Object3D) => void;
+type Meshes = [THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh];
 
 const H = T.belts.height;
 /** Colours (the storyboard's): the dark frame, the lighter running top and the yellow chevrons. */
 const C = { frame: 0x2d3036, top: 0x4b5058, mark: 0xffe38a } as const;
 /** M: the frame's width, the top's width and thickness. */
-const FRAME_W = 0.9, TOP_W = 0.8, TOP_T = 0.02;
+const FRAME_W = 0.9, TOP_W = 0.8;
+export const TOP_T = 0.02;
 /** A chevron: m across each wing, its stroke, how far apart they run along the top, and how far it stands off the top. */
 const MARK = { wing: 0.2, stroke: 0.08, gap: 0.5, thick: 0.006, lift: 0.002 } as const;
 /** The chevrons on one metre: they run MARK.gap apart along the ground, which a metre (slope or flat) covers 1 m of. */
@@ -23,6 +25,21 @@ const START = 64;
 /** A slab one metre long along +z, its top face at y = 0 and `depth` deep, `w` wide. */
 function slab(w: number, depth: number): THREE.BoxGeometry {
   return new THREE.BoxGeometry(w, depth, 1).translate(0, -depth / 2, 0) as THREE.BoxGeometry;
+}
+
+/** A box FRAME_W wide and 1 m long along +z, from y = 0 up to y = 1: a metre's frame, stretched to its height. */
+function column(): THREE.BufferGeometry {
+  return new THREE.BoxGeometry(FRAME_W, 1, 1).translate(0, 0.5, 0);
+}
+
+/**
+ * A wedge FRAME_W wide and 1 m long along +z, its bottom at y = 0, its top rising from 0 at z = −0.5 to 1 at z = 0.5:
+ * the frame under a ramp's top, over the frame's level part, stretched to the ramp's rise.
+ */
+function wedge(): THREE.BufferGeometry {
+  // Drawn in the (z, y) plane, then extruded across x.
+  const shape = new THREE.Shape([new THREE.Vector2(-0.5, 0), new THREE.Vector2(0.5, 0), new THREE.Vector2(0.5, 1)]);
+  return new THREE.ExtrudeGeometry(shape, { depth: FRAME_W, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(FRAME_W / 2, 0, 0);
 }
 
 /** A flat chevron pointing +z, lying on y = 0 (MARK.thick up), middled on the origin. */
@@ -47,18 +64,19 @@ export function buildBeltMetre(mats: ModelMaterials): THREE.Group {
 }
 
 /**
- * The belts in the scene (conveyor belts, 4): each metre's frame, its top and the chevrons running along it, one piece
- * a metre, a step's lower metre drawn as the slope up or down that `BeltNet` gives it (the riders ride its top). Three
+ * The belts in the scene (conveyor belts, 4 and 5): each metre's top, one sloped piece from its back edge's height to
+ * its front edge's as `BeltNet` gives them (the riders ride it), the chevrons running along it, and its frame from its
+ * floor up under the top: a column to the top's low edge and, on a ramp, a wedge from there to its high edge. Four
  * instanced meshes from the shared standard materials, in the scene from the start
  * (shown while the shaders warm, with no belts too); laid out again when the base changes, and made again bigger,
  * with the same geometry and materials, when the metres outgrow them. The chevrons step forward each frame at the
  * belts' speed, so the belt is seen to run; that allocates nothing.
  */
 export class BeltView {
-  /** The frame, the top and the chevrons. */
-  meshes: [THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh];
-  private readonly geos: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
-  private readonly mats: [THREE.Material, THREE.Material, THREE.Material];
+  /** The frame's columns, the tops, the chevrons and the ramps' frame wedges. */
+  meshes: Meshes;
+  private readonly geos: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
+  private readonly mats: [THREE.Material, THREE.Material, THREE.Material, THREE.Material];
   private cap: number;
   private base: Base | null = null;
   private rev = -1;
@@ -85,10 +103,9 @@ export class BeltView {
   private static readonly ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
   constructor(private readonly add: Add, private readonly detach: Detach, mats: ModelMaterials, capacity = START) {
-    this.geos = [slab(FRAME_W, H - TOP_T), slab(TOP_W, TOP_T), chevron()];
-    // The slab's top sits on the path; the frame hangs below the top.
-    this.geos[0].translate(0, -TOP_T, 0);
-    this.mats = [mats.get(C.frame, { metal: 0.3, rough: 0.6 }), mats.get(C.top, { rough: 0.85 }), mats.get(C.mark, { rough: 0.6 })];
+    this.geos = [column(), slab(TOP_W, TOP_T), chevron(), wedge()];
+    const frame = mats.get(C.frame, { metal: 0.3, rough: 0.6 });
+    this.mats = [frame, mats.get(C.top, { rough: 0.85 }), mats.get(C.mark, { rough: 0.6 }), frame];
     this.cap = Math.max(1, capacity);
     this.meshes = this.make(this.cap);
   }
@@ -130,15 +147,23 @@ export class BeltView {
     for (let i = 0; i < n; i++) {
       const b = belts[i], [dx, dz] = DIRS[b.dir], cx = b.x + 0.5, cz = b.z + 0.5, net = this.net;
       this.piece(cx - dx / 2, net.surface(i, 0), cz - dz / 2, cx + dx / 2, net.surface(i, 1), cz + dz / 2, hatchYaw(b.dir));
-      if (net.slope(i) !== 0) this.ramps++;
+      if (net.isRamp(i)) this.ramps++;
     }
-    const [frame, top] = this.meshes;
+    const [frame, top, , wedges] = this.meshes;
+    let w = 0;
     for (let k = 0; k < this.segs; k++) {
       this.matrixAt(k, (this.sx[k] + this.ex[k]) / 2, (this.sy[k] + this.ey[k]) / 2, (this.sz[k] + this.ez[k]) / 2, this.len[k]);
-      frame.setMatrixAt(k, this.m);
       top.setMatrixAt(k, this.m);
+      // The frame stands level on the floor, up to under the top's low edge; a ramp's wedge rises toward its high edge.
+      const b = belts[k], cx = b.x + 0.5, cz = b.z + 0.5, yaw = hatchYaw(b.dir), floor = b.y + b.floor, rise = this.ey[k] - this.sy[k];
+      const low = Math.min(this.sy[k], this.ey[k]) - TOP_T;
+      this.m.compose(this.p.set(cx, floor, cz), this.q.setFromEuler(this.e.set(0, yaw, 0, 'YXZ')), this.s.set(1, low - floor, 1));
+      frame.setMatrixAt(k, this.m);
+      if (!this.net.isRamp(k)) continue;
+      this.m.compose(this.p.set(cx, low, cz), this.q.setFromEuler(this.e.set(0, rise > 0 ? yaw : yaw + Math.PI, 0, 'YXZ')), this.s.set(1, Math.abs(rise), 1));
+      wedges.setMatrixAt(w++, this.m);
     }
-    frame.instanceMatrix.needsUpdate = top.instanceMatrix.needsUpdate = true;
+    frame.instanceMatrix.needsUpdate = top.instanceMatrix.needsUpdate = wedges.instanceMatrix.needsUpdate = true;
     this.writeCounts();
   }
 
@@ -196,10 +221,11 @@ export class BeltView {
     this.m.compose(this.p.set(x, y, z), this.q, this.s.set(1, 1, length));
   }
 
-  /** The frame's and the top's counts; while the shaders warm, each mesh draws at least one (unseen) instance. */
+  /** The frame's, the top's and the wedges' counts; while the shaders warm, each mesh draws at least one (unseen) instance. */
   private writeCounts(): void {
-    const [frame, top, marks] = this.meshes;
+    const [frame, top, marks, wedges] = this.meshes;
     frame.count = top.count = this.segs;
+    wedges.count = this.ramps;
     if (!this.segs) marks.count = 0;
     if (!this.warming) return;
     for (const mesh of this.meshes)
@@ -210,20 +236,20 @@ export class BeltView {
       }
   }
 
-  /** The three instanced meshes for `metres` metres, in the scene. */
-  private make(metres: number): [THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh] {
-    const sizes = [metres, metres, MARKS_PER * metres];
+  /** The four instanced meshes for `metres` metres, in the scene. */
+  private make(metres: number): Meshes {
+    const sizes = [metres, metres, MARKS_PER * metres, metres];
     const out = this.geos.map((g, i) => {
       const mesh = new THREE.InstancedMesh(g, this.mats[i], sizes[i]);
       mesh.instanceMatrix.setUsage(i === 2 ? THREE.DynamicDrawUsage : THREE.StaticDrawUsage);
       // Instances spread over the base: the mesh's own bounds would not follow them.
       mesh.frustumCulled = false;
-      mesh.castShadow = i < 2;
+      mesh.castShadow = i !== 2;
       mesh.receiveShadow = true;
       mesh.count = 0;
       this.add(mesh, MODULE_KEY);
       return mesh;
-    }) as [THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh];
+    }) as Meshes;
     return out;
   }
 

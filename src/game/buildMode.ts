@@ -4,7 +4,7 @@ import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import {
-  aimGround, dirFacing, hatchYaw, plan, planBelt, planHatch, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv, type HatchPlacement, type PlaceEnv,
+  TOO_FULL, aimGround, dirFacing, hatchYaw, plan, planBelt, planHatch, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv, type HatchPlacement, type PlaceEnv,
   type Placement,
 } from './base';
 import { MODULE_KEY } from './baseView';
@@ -35,6 +35,17 @@ export type BuildPlacement = Placement | HatchPlacement | BeltPlacement;
  * would replace it).
  */
 export interface BuildEnv { place: PlaceEnv; hatch: HatchEnv; belt: BeltEnv; aimCell: () => Cell | null; beltCell: () => Cell | null }
+
+/**
+ * A belt metre in a cell, or where its ground is too full for one, in the cell above standing on that ground when that
+ * one can be laid (conveyor belts, 1); else the refusal for the aimed cell.
+ */
+function beltOrAbove(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPlacement {
+  const p = planBelt(base, cell, dir, env);
+  if (p.why !== TOO_FULL) return p;
+  const up = planBelt(base, { x: cell.x, y: cell.y + 1, z: cell.z }, dir, env);
+  return up.why ? p : up;
+}
 
 /** A belt metre's direction from the build yaw: the way you face (the view's yaw turns −z, its heading being yaw + π). */
 export const beltDir = (yaw: number): Dir => dirFacing(yaw + Math.PI);
@@ -128,7 +139,7 @@ export class BuildMode {
       l.kind = kind;
       l.rev = base.revision;
       this.placement = kind === 'hatch' ? planHatch(base, hit, dirFacing(this.yaw), env.hatch)
-        : kind === 'belt' ? planBelt(base, hit, beltDir(this.yaw), env.belt)
+        : kind === 'belt' ? beltOrAbove(base, hit, beltDir(this.yaw), env.belt)
         : plan(base, kind, hit, this.yaw, env.place);
       this.show(this.placement);
     }
@@ -151,7 +162,8 @@ export class BuildMode {
     }
     const g = this.ghost;
     if (p.kind === 'hatch' || p.kind === 'belt') {
-      g.root.position.set(p.x + 0.5, p.y, p.z + 0.5);
+      // A belt metre's ghost rests on its floor.
+      g.root.position.set(p.x + 0.5, p.y + (p.kind === 'belt' ? p.floor : 0), p.z + 0.5);
       g.root.rotation.y = hatchYaw(p.dir);
     } else {
       g.root.position.set(p.x, p.y, p.z);

@@ -1,7 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import { NO_OWNER, type Drop, type Drops } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import { SLOPE_DOWN, SLOPE_UP, linkBelts, type Belt, type RiderJSON } from './base';
+import { linkBelts, type Belt, type RiderJSON } from './base';
 
 /** The owner a drop riding a belt reports (conveyor belts, 6). */
 export const BELT_OWNER = -2;
@@ -28,7 +28,7 @@ function riderOf(r: RiderJSON | undefined): { kind: 'block' | 'ore'; material: n
 export function spillSaved(b: Belt, drops: Pick<Drops, 'restore'>): boolean {
   const r = riderOf(b.rider);
   if (!r) return false;
-  drops.restore([{ ...r, x: b.x + 0.5, y: b.y + T.belts.height + T.blockDig.dropSize / 2, z: b.z + 0.5 }]);
+  drops.restore([{ ...r, x: b.x + 0.5, y: b.y + b.floor + T.belts.height + T.blockDig.dropSize / 2, z: b.z + 0.5 }]);
   delete b.rider;
   return true;
 }
@@ -36,23 +36,23 @@ export function spillSaved(b: Belt, drops: Pick<Drops, 'restore'>): boolean {
 /**
  * The belt metres as a graph, and what rides them (conveyor belts, 5 and 6). Pure: tests use plain belt lists. A rider
  * is a drop held and claimed by BELT_OWNER; each metre carries at most one, `progress` of the way (0..1) from its top
- * middle to the next metre's. A step's slope lives in its lower metre's column (`linkBelts`), and the riders' path, the
- * top middles and the view all read it from here. The run graph is rebuilt only in `rebuild`; `step` allocates nothing.
+ * middle to the next metre's. Each metre's top runs straight between its joint heights (`linkBelts`), and the riders'
+ * path, the top middles and the view all read them from here. The run graph and the joint heights are rebuilt only in
+ * `rebuild`; `step` allocates nothing.
  */
 export class BeltNet {
   private ids: number[] = [];
   private nxt = new Int32Array(0);
   private hasIn = new Uint8Array(0);
-  /** Each metre's top middle (a; its height the slope's middle) and its next's x and z (b; its own for an end). */
+  /** Each metre's top middle (a; its height half way between its edges') and its next's x and z (b; its own for an end). */
   private ax = new Float64Array(0);
   private ay = new Float64Array(0);
   private az = new Float64Array(0);
   private bx = new Float64Array(0);
   private bz = new Float64Array(0);
-  /** Each metre's slope (SLOPE_UP, SLOPE_DOWN or 0), and its top's height at its back edge and its front edge. */
-  private slp = new Int8Array(0);
-  private y0 = new Float64Array(0);
-  private y1 = new Float64Array(0);
+  /** Each metre's joint heights: the floor height its top runs from at its back edge and to at its front edge. */
+  private e0 = new Float64Array(0);
+  private e1 = new Float64Array(0);
   /** 1 when a metre's next carries on its way, 0 when it turns into the next from the side. */
   private along = new Uint8Array(0);
   /**
@@ -73,7 +73,7 @@ export class BeltNet {
 
   /**
    * The graph of a belt list (`linkBelts`: a metre's next is the belt one step along its direction at the same height,
-   * else a step up, else down, a step only as its slope allows) and each metre's slope. A rider whose metre is gone is
+   * else a step up, else down, within T.belts.maxStep) and each metre's joint heights. A rider whose metre is gone is
    * let go where it is, unclaimed, into the drops last given.
    */
   rebuild(belts: readonly Belt[]): void {
@@ -84,28 +84,24 @@ export class BeltNet {
       const d = this.rider[i];
       if (d) kept.set(this.ids[i], { d, p: this.prog[i] });
     }
-    const { next, slope } = linkBelts(belts);
+    const { next, e0, e1 } = linkBelts(belts);
     this.ids = belts.map((b) => b.id);
     this.nxt = next;
-    this.slp = slope;
+    this.e0 = e0;
+    this.e1 = e1;
     this.hasIn = new Uint8Array(n);
     this.ax = new Float64Array(n);
     this.ay = new Float64Array(n);
     this.az = new Float64Array(n);
     this.bx = new Float64Array(n);
     this.bz = new Float64Array(n);
-    this.y0 = new Float64Array(n);
-    this.y1 = new Float64Array(n);
     this.along = new Uint8Array(n);
     this.rider = new Array<Drop | null>(n).fill(null);
     this.prog = new Float64Array(n);
     belts.forEach((b, i) => {
-      const y = b.y + H;
       this.ax[i] = b.x + 0.5;
       this.az[i] = b.z + 0.5;
-      this.y0[i] = slope[i] === SLOPE_DOWN ? y + 1 : y;
-      this.y1[i] = slope[i] === SLOPE_UP ? y + 1 : y;
-      this.ay[i] = (this.y0[i] + this.y1[i]) / 2;
+      this.ay[i] = (e0[i] + e1[i]) / 2 + H;
     });
     // Feeders: how many each metre has, and for a join their list.
     this.feeds = new Int32Array(n);
@@ -192,7 +188,7 @@ export class BeltNet {
     return this.nxt[i] < 0;
   }
 
-  /** A metre's top middle, written into `out`: on a slope, half way up it. */
+  /** A metre's top middle, where a rider on it sits, written into `out`: on a ramp, half way up it. */
   top(i: number, out: Vec3): Vec3 {
     out.x = this.ax[i];
     out.y = this.ay[i];
@@ -200,14 +196,14 @@ export class BeltNet {
     return out;
   }
 
-  /** A metre's slope: SLOPE_UP (rising to its next), SLOPE_DOWN (falling from its feeder) or 0 (flat). */
-  slope(i: number): number {
-    return this.slp[i];
+  /** Whether a metre's top slopes: its back and front edges are at different heights. */
+  isRamp(i: number): boolean {
+    return this.e0[i] !== this.e1[i];
   }
 
   /** The height of a metre's top `u` of the way (0..1) from its back edge to its front edge. */
   surface(i: number, u: number): number {
-    return this.y0[i] * (1 - u) + this.y1[i] * u;
+    return this.e0[i] * (1 - u) + this.e1[i] * u + T.belts.height;
   }
 
   /**
