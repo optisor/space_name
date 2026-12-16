@@ -307,6 +307,23 @@ describe('BeltNet riders', () => {
     expect(net.endRider(5)).toBe(a);
   });
 
+  it('turns onto a ramp from its side without a jump in height', () => {
+    // A along +x feeds B from its side; B turns to +z and steps up to C, so B is a ramp from 0 to 1.
+    const { drops, net } = world();
+    net.load([belt(0, 0, 0, 1), belt(1, 0, 0, 0), belt(1, 1, 1, 0)], drops);
+    expect([net.next(0), net.next(1), net.isRamp(1)]).toEqual([1, 2, true]);
+    const a = put(drops);
+    net.accept(a, 0, 7);
+    let last = a.y, most = 0;
+    for (let k = 0; k < 60 * 3; k++) {
+      net.step(FRAME, drops);
+      most = Math.max(most, Math.abs(a.y - last));
+      last = a.y;
+    }
+    expect(net.endRider(2)).toBe(a);
+    expect(most).toBeLessThan(0.05);
+  });
+
   it('lets a loop circulate without an end', () => {
     const { drops, net } = world();
     net.load([belt(0, 0, 0, 1), belt(1, 0, 0, 0), belt(1, 0, 1, 3), belt(0, 0, 1, 2)], drops);

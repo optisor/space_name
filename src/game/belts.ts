@@ -320,7 +320,8 @@ export class BeltNet {
 
   /**
    * Writes a metre's rider where its progress puts it, half a drop over the path: straight from this metre's top middle
-   * to the next's, at the height of the top it is over (this metre's for the first half, the next's for the second).
+   * to the next's, at the height of the top it is over (this metre's for the first half, the next's for the second), or
+   * into a turn blended from one middle height to the other.
    */
   private place(i: number): void {
     const d = this.rider[i];
@@ -328,8 +329,12 @@ export class BeltNet {
     const p = this.prog[i], j = this.nxt[i];
     d.x = this.ax[i] + (this.bx[i] - this.ax[i]) * p;
     d.z = this.az[i] + (this.bz[i] - this.az[i]) * p;
-    // Over the next metre its top is read along the next's own way: straight on, or (a turn) across its middle.
-    const y = j < 0 || p < 0.5 ? this.surface(i, 0.5 + p) : this.surface(j, this.along[i] ? p - 0.5 : 0.5);
+    // Straight on, the top it is over: this metre's, then the next's. Into a turn, it goes from this metre's middle height
+    // to the next's middle height over this metre's second half, so it does not jump onto a ramp from its side.
+    let y: number;
+    if (j < 0) y = this.surface(i, 0.5);
+    else if (this.along[i]) y = p < 0.5 ? this.surface(i, 0.5 + p) : this.surface(j, p - 0.5);
+    else y = p < 0.5 ? this.surface(i, 0.5) + (this.surface(j, 0.5) - this.surface(i, 0.5)) * 2 * p : this.surface(j, 0.5);
     d.y = y + T.blockDig.dropSize / 2;
   }
 }

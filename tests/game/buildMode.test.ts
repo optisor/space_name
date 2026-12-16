@@ -137,18 +137,20 @@ describe('build mode', () => {
     b.start(0);
     b.choose(5);
     const floors = new Map([['20,0,0', 0.4]]), floorAt = (c: Cell) => floors.get(`${c.x},${c.y},${c.z}`) ?? null;
-    const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env({ belt: { floorAt } }))!;
+    // As the game's cells read: solid where the middle is in ground.
+    const world = (x: number, y: number, z: number) => (y < 0 || (floors.get(`${x},${y},${z}`) ?? 0) > 0.5 ? BASALT : EMPTY);
+    const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env({ belt: { floorAt, world } }))!;
     expect(p).toMatchObject({ kind: 'belt', x: 20, y: 0, z: 0, floor: 0.4, why: null });
     expect(added[0].position.toArray()).toEqual([20.5, 0.4, 0.5]);
     // Too full: the cell above, standing on that ground.
     floors.set('20,0,0', 0.9);
-    const up = b.update(T.base.recheck, new Base(), EYE, AT_GROUND, FLAT, env({ belt: { floorAt } }))!;
+    const up = b.update(T.base.recheck, new Base(), EYE, AT_GROUND, FLAT, env({ belt: { floorAt, world } }))!;
     expect(up).toMatchObject({ kind: 'belt', x: 20, y: 1, z: 0, floor: 0, why: null });
     expect(added[0].position.toArray()).toEqual([20.5, 1, 0.5]);
     // With the cell above taken too, the refusal says why.
     const base = new Base();
     base.addBelt({ x: 20, y: 1, z: 0, dir: 0, fromKit: true });
-    expect(b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, env({ belt: { floorAt } }))!).toMatchObject({ y: 0, why: 'Too full: lay it one higher' });
+    expect(b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, env({ belt: { floorAt, world } }))!).toMatchObject({ y: 0, why: 'Too full: lay it one higher' });
   });
 
   it('works the placement out again at once when asked, as a click does before placing', () => {

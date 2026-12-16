@@ -1008,9 +1008,12 @@ export function linkBelts(belts: readonly Belt[]): { next: Int32Array<ArrayBuffe
   return { next, e0, e1 };
 }
 
-/** Whether a metre's top, between joint heights e0 and e1, rises into the cell above it, which must then be clear (conveyor belts, 5). */
+/**
+ * Whether a metre's top between joint heights e0 and e1, with a rider on it (a drop's height over the top), rises into
+ * the cell above it, which must then be clear (conveyor belts, 5).
+ */
 export function risesAbove(b: Belt, e0: number, e1: number): boolean {
-  return Math.max(e0, e1) + T.belts.height > b.y + 1 + EPS;
+  return Math.max(e0, e1) + T.belts.height + T.blockDig.dropSize > b.y + 1 + EPS;
 }
 
 /**
@@ -1042,7 +1045,7 @@ export interface BeltPlacement { kind: 'belt'; x: number; y: number; z: number; 
 
 /**
  * Works out a belt metre in a cell (conveyor belts, 1): within range of the lander; the cell empty or partial ground no
- * fuller than T.belts.maxFloor (the metre rests on top of it), with something under it (fuller partial ground counts);
+ * fuller than T.belts.maxFloor (the metre rests on top of it), with something under it (partial ground only if fuller);
  * clear of the lander, machines, the builder, hatches, the arm posts, the loading port, anyone standing, and any belt
  * there or straight over or under it; room over every top it makes rise into the cell above (conveyor belts, 5); then the kit.
  */
@@ -1058,7 +1061,9 @@ export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPl
   if (floor !== null && floor > T.belts.maxFloor + EPS) return fail(TOO_FULL);
   const below = env.world(cell.x, cell.y - 1, cell.z);
   if (below === UNKNOWN) return fail('Blocked');
-  if (below === EMPTY && !((env.floorAt?.({ x: cell.x, y: cell.y - 1, z: cell.z }) ?? 0) > T.belts.maxFloor + EPS)) return fail('Needs ground under it');
+  // Partial ground under it is support only when it nearly fills its cell, whatever its middle reads.
+  const under = env.floorAt?.({ x: cell.x, y: cell.y - 1, z: cell.z }) ?? null;
+  if (under !== null ? under <= T.belts.maxFloor + EPS : below === EMPTY) return fail('Needs ground under it');
   const rect = hatchRect(cell), H = T.belts.height;
   if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
   if (base.beltAt(cell.x, cell.y, cell.z) || base.beltAt(cell.x, cell.y + 1, cell.z) || base.beltAt(cell.x, cell.y - 1, cell.z)) return fail('Blocked');

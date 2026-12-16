@@ -347,43 +347,55 @@ describe('belt metres (conveyor belts, 1)', () => {
     expect(planBelt(base, cell, 1, benv()).why).toBe('Blocked');
   });
 
+  /** Partial ground by floor, and the world as `worldCells` reads it: a cell is solid where its middle is in ground. */
+  const keyOf = (c: { x: number; y: number; z: number }) => `${c.x},${c.y},${c.z}`;
+  const partial = (floors: Map<string, number>) => ({
+    world: ((x, y, z) => (y < 0 || (floors.get(keyOf({ x, y, z })) ?? 0) > 0.5 ? BASALT : EMPTY)) as CellAt,
+    floorAt: (c: { x: number; y: number; z: number }) => floors.get(keyOf(c)) ?? null,
+  });
+
   it('puts a belt on top of partial ground, keeping the ground, and refuses other ground', () => {
     const base = new Base(), solidCell: CellAt = (_x, y) => (y <= 0 ? BASALT : EMPTY);
-    const floors = new Map([['10,0,10', 0.3]]), floorAt = (c: { x: number; y: number; z: number }) => floors.get(`${c.x},${c.y},${c.z}`) ?? null;
-    const p = planBelt(base, cell, 0, benv({ world: solidCell, floorAt }));
-    expect([p.why, p.floor]).toEqual([null, 0.3]);
-    expect(planBelt(base, { x: 11, y: 0, z: 10 }, 0, benv({ world: solidCell, floorAt })).why).toBe('Blocked');
-    expect(planBelt(base, cell, 0, benv({ world: solidCell })).why).toBe('Blocked');
-    // An empty cell's centre with partial ground low in it rests on that ground too.
-    expect(planBelt(base, cell, 0, benv({ floorAt })).floor).toBe(0.3);
+    // Ground over the cell's middle reads solid: it takes a belt only as partial ground.
+    const floors = new Map([['10,0,10', 0.6]]), pg = partial(floors);
+    const p = planBelt(base, cell, 0, benv(pg));
+    expect([p.why, p.floor]).toEqual([null, 0.6]);
+    expect(planBelt(base, { x: 11, y: 0, z: 10 }, 0, benv({ world: solidCell, floorAt: pg.floorAt })).why).toBe('Blocked');
+    expect(planBelt(base, cell, 0, benv({ world: pg.world })).why).toBe('Blocked');
+    // A cell whose middle is clear, with partial ground low in it, rests on that ground too.
+    floors.set('10,0,10', 0.3);
+    expect(planBelt(base, cell, 0, benv(pg)).floor).toBe(0.3);
+    floors.set('10,0,10', 0.6);
     // Partial ground still needs support, the kit and the usual clearances.
-    expect(planBelt(base, cell, 0, benv({ world: solidCell, floorAt, short: () => 'None left in the kit' })).why).toBe('None left in the kit');
+    expect(planBelt(base, cell, 0, benv({ ...pg, short: () => 'None left in the kit' })).why).toBe('None left in the kit');
     // Laid, the metre keeps its floor; nothing in the base clears ground.
     const laid = new Base();
     laid.build(p, true);
-    expect(laid.belts[0]).toMatchObject({ x: 10, y: 0, z: 10, floor: 0.3 });
+    expect(laid.belts[0]).toMatchObject({ x: 10, y: 0, z: 10, floor: 0.6 });
     base.add(mod('generator', 10.5, 10.5));
-    expect(planBelt(base, cell, 0, benv({ world: solidCell, floorAt })).why).toBe('Blocked');
+    expect(planBelt(base, cell, 0, benv(pg)).why).toBe('Blocked');
   });
 
-  it('refuses ground fuller than maxFloor, and takes the cell above it, which stands on that ground', () => {
-    const base = new Base(), solidCell: CellAt = (_x, y) => (y <= 0 ? BASALT : EMPTY);
-    const floors = new Map<string, number>([['10,0,10', T.belts.maxFloor + 0.05]]);
-    const floorAt = (c: { x: number; y: number; z: number }) => floors.get(`${c.x},${c.y},${c.z}`) ?? null;
-    expect(planBelt(base, cell, 0, benv({ world: solidCell, floorAt })).why).toBe('Too full: lay it one higher');
+  it('refuses ground fuller than maxFloor, and takes the cell above it only on nearly full ground', () => {
+    const base = new Base(), floors = new Map<string, number>([['10,0,10', T.belts.maxFloor + 0.05]]), pg = partial(floors);
+    expect(planBelt(base, cell, 0, benv(pg)).why).toBe('Too full: lay it one higher');
     floors.set('10,0,10', T.belts.maxFloor);
-    expect(planBelt(base, cell, 0, benv({ world: solidCell, floorAt })).why).toBeNull();
-    // The cell above too-full ground whose centre reads empty: the ground under it is support.
+    expect(planBelt(base, cell, 0, benv(pg)).why).toBeNull();
+    // The cell above too-full ground: the ground under it is support.
     floors.set('10,0,10', 0.9);
-    const up = planBelt(base, { x: 10, y: 1, z: 10 }, 0, benv({ floorAt }));
+    const up = planBelt(base, { x: 10, y: 1, z: 10 }, 0, benv(pg));
     expect([up.why, up.y, up.floor]).toEqual([null, 1, 0]);
-    // Low partial ground is no support for the cell over it.
+    // Partial ground at 0.6 reads solid (its middle is in ground) but is no support: a metre over it would float.
+    floors.set('10,0,10', 0.6);
+    expect(pg.world(10, 0, 10)).not.toBe(EMPTY);
+    expect(planBelt(base, { x: 10, y: 1, z: 10 }, 0, benv(pg)).why).toBe('Needs ground under it');
+    // Nor is low partial ground, whose middle reads empty.
     floors.set('10,0,10', 0.3);
-    expect(planBelt(base, { x: 10, y: 1, z: 10 }, 0, benv({ floorAt })).why).toBe('Needs ground under it');
+    expect(planBelt(base, { x: 10, y: 1, z: 10 }, 0, benv(pg)).why).toBe('Needs ground under it');
   });
 
   it('refuses a metre straight over or under another', () => {
-    const base = new Base(), solidCell: CellAt = (_x, y) => (y <= 0 ? BASALT : EMPTY), floorAt = () => 0.6;
+    const base = new Base(), solidCell: CellAt = (_x, y) => (y <= 0 ? BASALT : EMPTY), floorAt = (c: { y: number }) => (c.y === 0 ? 0.6 : null);
     base.addBelt({ x: 10, y: 1, z: 10, dir: 0, fromKit: true });
     expect(planBelt(base, cell, 0, benv({ world: solidCell, floorAt })).why).toBe('Blocked');
     const under = new Base();
@@ -459,11 +471,11 @@ describe('belt metres (conveyor belts, 1)', () => {
     const dip = solidAt(['10,0,10', '12,0,10']);
     expect(planBelt(down, { x: 12, y: 1, z: 10 }, 1, benv({ world: dip })).why).toBeNull();
     expect(planBelt(down, { x: 12, y: 1, z: 10 }, 1, benv({ world: solidAt(['10,0,10', '12,0,10', '11,1,10']) })).why).toBe('No room for the ramp');
-    // On floors: a metre at the top of a cell of ground needs no headroom on the flat, but stepping up from it does.
-    const flat = new Base(), floorAt = () => T.belts.maxFloor;
-    flat.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true, floor: T.belts.maxFloor });
+    // On floors: the top with a rider on it counts. A flat metre on 0.5 keeps under the cell above; on 0.6 it needs it clear.
     const full = solidAt(['10,1,10', '11,1,10', '12,0,10']);
-    expect(planBelt(flat, { x: 11, y: 0, z: 10 }, 1, benv({ world: full, floorAt })).why).toBeNull();
+    expect(planBelt(new Base(), { x: 11, y: 0, z: 10 }, 1, benv({ world: full, floorAt: (c) => (c.y === 0 ? 0.5 : null) })).why).toBeNull();
+    expect(planBelt(new Base(), { x: 11, y: 0, z: 10 }, 1, benv({ world: full, floorAt: (c) => (c.y === 0 ? 0.6 : null) })).why).toBe('No room for the ramp');
+    expect(planBelt(new Base(), { x: 11, y: 0, z: 10 }, 1, benv({ world: solidAt(['12,0,10']), floorAt: (c) => (c.y === 0 ? 0.6 : null) })).why).toBeNull();
     const step = new Base();
     step.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true, floor: 0.1 });
     expect(planBelt(step, { x: 11, y: 1, z: 10 }, 1, benv({ world: solidAt(['11,0,10', '10,1,10']) })).why).toBe('No room for the ramp');
@@ -479,11 +491,13 @@ describe('belt metres (conveyor belts, 1)', () => {
     base.removeBelt(base.beltAt(1, 1, 0)!.id);
     base.removeBelt(base.beltAt(2, 1, 0)!.id);
     expect([base.rampUnder(0, 1, 0), base.rampUnder(3, 1, 0)]).toEqual([false, false]);
-    // A dip bridged level rises into the cell over its low metre; a flat metre on the fullest ground does not.
+    // A dip bridged level rises into the cell over its low metre. On the flat, a rider on a metre on 0.6 reaches the
+    // cell above (top 0.8 plus a drop); on 0.5 it does not.
     const dip = new Base();
     for (const [x, y] of [[0, 1], [1, 0], [2, 1]]) dip.addBelt({ x, y, z: 5, dir: 1, fromKit: true });
-    dip.addBelt({ x: 9, y: 0, z: 5, dir: 1, fromKit: true, floor: T.belts.maxFloor });
-    expect([dip.rampUnder(1, 1, 5), dip.rampUnder(9, 1, 5)]).toEqual([true, false]);
+    dip.addBelt({ x: 9, y: 0, z: 5, dir: 1, fromKit: true, floor: 0.6 });
+    dip.addBelt({ x: 9, y: 0, z: 8, dir: 1, fromKit: true, floor: 0.5 });
+    expect([dip.rampUnder(1, 1, 5), dip.rampUnder(9, 1, 5), dip.rampUnder(9, 1, 8)]).toEqual([true, true, false]);
   });
 
   it('refuses with no kit left', () => {
