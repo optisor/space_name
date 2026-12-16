@@ -24,7 +24,7 @@ moving stacks) and [mule-path.md](mule-path.md).
 | 1 | A loading port on the lander: E at it opens the Hold screen outside, to move blocks and ore between the hold, your backpack, the mule and the ground | Section 1 below |
 | 2 | Machine arms: the builder unit (and every machine after it) has an arm that takes what its next job needs from within 5 m and puts it in its tray; finished things stay in the tray as now | Its own spec, later |
 | 3 | Storage units you build from the kit: they hold blocks and ore; their arm gathers drops within 5 m and hands the builder what it needs, arm to arm; E opens them | Section 3 below |
-| 4 | Conveyor belts laid metre by metre with a direction; arms put onto a belt's start and take from its end; belts can end at a machine, a storage unit or the loading port | Its own spec, later |
+| 4 | Conveyor belts laid metre by metre like blocks, with a direction; arms put onto a belt's start and take from its end; belts can end at the builder, a storage unit or the loading port (which gets an arm) | Section 4 below |
 | 5 | A capsule screen listing every storage unit's contents; you order amounts to the hold, and the storage arms send them by belt to the loading port | Its own spec, later |
 
 ## 1. Stage 1: the loading port
@@ -110,4 +110,34 @@ units start at 10 t, with better models later (3).
 - It hands the builder a block the queue needs: into the tray when in reach, else set down within both reaches and then taken by the builder's arm; never with no overlap; never more than the queue needs.
 - E opens the unit's column; moving stacks in and out respects 10 t; taking back is refused while it holds anything; contents survive a save.
 - Real-GPU check on every world: gathering, both hand-outs, the light; frames keep the display pace.
+
+## 4. Stage 4: conveyor belts
+
+The user approved the storyboard `docs/storyboards/conveyor-belts-mockup.html` and chose: belts are laid one click
+per metre, like blocks (1B); the builder puts finished blocks on a belt when the job says so, "to move the material to
+other places" (2A, when ordered); the kit carries 100 m (3B).
+
+### Decisions
+
+| Topic | Decision |
+|---|---|
+| Laying | Build mode key 6, "Belt". It aims like placing a block: the ghost is a belt metre in the cell a block would go into, pointing the way you face (one of four grid directions); the wheel or R turns it a quarter. Click lays one metre. X takes the aimed metre back into the kit, with anything on it dropped beside it. The kit carries 100 m; "free building" makes belts unlimited |
+| Where it can go | Into an empty cell with solid ground or a block under it, within the base's range of the lander, clear of machines, the builder, hatches, posts, the port and the lander's clearance, and not where anyone stands. On ground that only partly fills a cell, it takes the cell as a block would (the partial ground goes, no drop). The block under a belt can't be dug while the belt is there ("A belt stands on it") |
+| Shape | A low frame (0.2 m) with a moving top and chevrons showing its way. It is solid only as a low step: you, the mule and drops pass over it |
+| Joining | A metre passes things to the metre in front of it: at the same height, or one block higher or lower. A metre whose next one is a block higher or lower is drawn as a ramp and carries things up or down. A metre with no metre in front of it is a run's end; a metre nothing feeds into is a run's start. Runs may join (two runs into one) |
+| Motion | Blocks and ore ride 1 m apart at 1 m/s. At the end they stop and wait to be taken off; behind a waiting one, the others stop and queue. A start takes nothing more while its first metre is occupied |
+| Ends and their arms | A run's end belongs to the machine whose arm reaches it: the builder first, then the loading port, then the nearest storage unit. Only that arm takes off that end: the builder's what its queue needs, a storage unit's anything it has room for, the port's anything the hold has room for, into the hold |
+| The port's arm | The loading port gets an arm (as the machine arms, on a post beside it). In this stage it only takes off belt ends into the hold; it does not gather drops (things set down by the port stay, as in stage 2) |
+| What goes on a start | An arm puts onto a run start within its reach: a storage unit, blocks the builder's queue needs when that run ends at the builder (no more than the queue needs, counting what is already on the way); the builder, its finished blocks from jobs marked "Belt" when that run ends at a storage unit or the port. Nothing else goes on belts in this stage (orders to the ship come in stage 5) |
+| Builder jobs | Each queued job says where its block goes: the tray (as now) or the belt. The recipe cards get a Tray / Belt switch that sets the jobs queued from them; a queued job marked Belt shows an arrow badge on its picture, and clicking a queued picture flips it. A finished Belt job waits in the tray (counted apart) until the arm puts it on a belt; with no suitable belt it waits there, and Take all hands it back like the rest |
+| Arm-to-arm hand-outs | Stage 3's hand-outs stay; a belt is simply another way |
+| Saving | Belt metres and what rides on them (with positions) are saved with the base; a block in a claw on its way to or from a belt is saved where it came from |
+
+### Tests
+
+- Laying: a metre goes where a block would, pointing the way you face; refused where the cell is full, unsupported, or crowded; X takes it back with what is on it dropped; the kit counts metres; the block under a belt can't be dug.
+- Joining: next metres at the same height and one up or down; starts and ends found; joins work.
+- Motion: 1 m/s, 1 m apart, queueing at a waiting end, starts held while full.
+- Storage to builder by belt; builder Belt jobs to storage and to the port; the port's arm puts into the hold; nothing more than the queue needs.
+- Real-GPU check on every world: laying with the ghost, ramps, things riding and queueing, each arm at its end; frames keep the display pace.
 
