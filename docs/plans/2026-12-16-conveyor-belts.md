@@ -83,10 +83,25 @@
    - Each metre's next is the belt in the cell one step along `dir`, at the same y, else y+1, else y−1 (first found).
      The next metre must not point straight back.
    - Starts are metres nothing points into; ends are metres with no next.
-   - Several metres may feed one (a join). A loop has no end and simply circulates.
-   - Each metre's path for a rider runs from its middle-top to the next metre's middle-top (a ramp is that slope).
-     Precompute per metre `ax, ay, az` (its top middle) and `bx, by, bz` (the next's, or for an end its own) into flat
-     arrays.
+   - Several metres may feed one (a join). A loop has no end and simply circulates. Into a join one feeder at a time
+     has the turn, round-robin; the others' riders wait at their metres' middles (1 m short of the join's), so riders
+     never overlap.
+   - **Ramps (amended by the final review).** A step's slope lives in the column of the LOWER of the two metres, so it
+     never clips the block under the higher one:
+     - step up (A at y, next B at y+1): A is the slope, rising from y+H at its back edge to y+1+H at its front edge;
+     - step down (A at y, next B at y−1): B is the slope, falling from y+H at its back edge to y−1+H at its front edge.
+     - A step links only when both metres point the same way and the lower metre has that single feeder. A metre
+       carries at most one slope, so a dip whose second step would put a second slope on the same metre does not link
+       that step (the run ends there). A sloped metre that is a join does not link.
+     - Headroom: the slope rises H into the cell above the lower metre, which must be clear. `planBelt` refuses a metre
+       that would make a ramp whose headroom cell is solid ("No room for the ramp"); placing a block into the cell over
+       a slope is refused ("A belt ramp runs under it"); a belt in that cell keeps the step from linking.
+     - `linkBelts(belts)` (base.ts) gives each metre's next and slope; `BeltNet` exposes `slope(i)` and `surface(i, u)`.
+       The riders' path, `BeltNet.top(i)` (the slope's middle) and `BeltView` all read that one source. The chevrons
+       follow the slope, spaced along the ground so they run evenly. The collision slab stays flat under a slope.
+   - Each metre's path for a rider runs from its middle-top to the next metre's middle-top across the ground; its
+     height is the top it is over (this metre's for the first half, the next's for the second). Precompute per metre
+     its top middle, the next's x and z, and its top's height at its back and front edges into flat arrays.
    - Pure; tests use plain belt lists.
 6. **Riders.** A rider is a drop held and claimed by `BELT_OWNER` (−2).
    - `BeltNet` keeps per metre at most one rider and its progress `0..1` toward the next metre. It moves riders at
@@ -146,7 +161,8 @@
     - Belts are another route next to stage 3's arm-to-arm hand-outs. When both are possible, the arm-to-arm one is
       tried first.
 12. **What comes off an end** (on a resting arm's scan). The owner arm takes a waiting rider:
-    - the builder's arm when the builder wants that material;
+    - the builder's arm, any block (amended by the final review: a spare its queue doesn't need waits in its input, and
+      Take all returns it, so no spare blocks its run);
     - a storage arm when the rider fits its room;
     - the port's arm when the hold fits it.
 
