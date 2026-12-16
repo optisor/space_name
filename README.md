@@ -263,6 +263,16 @@ You build dwellings block by block from the planet's own ground. The design is i
   doesn't feed it. Its light is green while it has room and amber when full. Look at it and press E to open its column
   on the equipment screen and move stacks between it, your backpack and the mule. Its contents are saved with the
   base. The design is in [docs/design/logistics.md](docs/design/logistics.md), section 3.
+- **Conveyor belts.** The kit carries 100 m of belt. Key 6 in build mode lays one metre per click, aimed like a
+  block and pointing the way you face (the wheel or R turns it); X takes a metre back and drops whatever rides on it.
+  Each metre continues to the one ahead at the same height or one block up or down, the lower metre drawn as a ramp
+  (it needs a clear cell above it). Blocks and ore ride at 1 m/s, a metre apart, and queue at a run's end. The arm
+  that reaches a run's end takes things off it: the builder's first, then the loading port's own arm (into the hold,
+  while there is room), then the nearest storage unit. A storage unit by a run's start puts on the blocks the
+  builder's queue needs; the builder puts finished bricks on a run when their job is set to Belt (the Tray / Belt
+  switch on each recipe card on its screen; click a queued picture to flip it). Machines, hatches and blocks keep off
+  belts, and the block under a belt can't be dug. Belts and their riders are saved with the base. The design is in
+  [docs/design/logistics.md](docs/design/logistics.md), section 4.
 - **The network.** Each second the solar arrays give power, the generator runs first and the extractor takes ice from
   the hold with what is left. The base holds up to 2 t of water and 200 kg of oxygen, and its oxygen tops up the
   lander's first.
