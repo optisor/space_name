@@ -941,7 +941,13 @@ export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): Hatc
 }
 
 /** What placing a belt metre needs from the world: the same as a hatch. */
-export type BeltEnv = HatchEnv;
+export interface BeltEnv extends HatchEnv {
+  /**
+   * Whether the cell holds partial ground the block rules would replace (`replacesGround` of the dig session's block
+   * info, and not protected): a belt may go there as a block may. Left out, only an empty cell takes a belt.
+   */
+  replaces?: (cell: Cell) => boolean;
+}
 export interface BeltPlacement { kind: 'belt'; x: number; y: number; z: number; dir: Dir; why: string | null }
 
 /**
@@ -956,7 +962,7 @@ export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPl
     return out;
   };
   if (Math.hypot(cell.x + 0.5 - env.lander.x, cell.z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
-  if (env.world(cell.x, cell.y, cell.z) !== EMPTY) return fail('Blocked');
+  if (env.world(cell.x, cell.y, cell.z) !== EMPTY && !env.replaces?.(cell)) return fail('Blocked');
   const below = env.world(cell.x, cell.y - 1, cell.z);
   if (below === UNKNOWN) return fail('Blocked');
   if (below === EMPTY) return fail('Needs ground under it');
@@ -1106,10 +1112,10 @@ function moduleT(m: Module, eye: Vec3, dir: Vec3, maxT: number): number {
     [-d.half.x, -Math.max(0, ...m.legs), -d.half.z], [d.half.x, d.height, d.half.z], maxT);
 }
 
-/** A machine or a hatch: what X takes back. */
+/** A machine, a hatch or a belt metre: what X takes back. */
 export type Piece = { kind: 'module'; module: Module } | { kind: 'hatch'; hatch: Hatch } | { kind: 'belt'; belt: Belt };
 
-/** The machine or hatch a view ray meets first within reach, or null. */
+/** The machine, hatch or belt metre a view ray meets first within reach, or null. */
 export function pickPiece(base: Base, eye: Vec3, dir: Vec3, reach: number): Piece | null {
   let best: Piece | null = null, bestT = reach;
   for (const m of base.modules) {

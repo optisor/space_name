@@ -78,3 +78,15 @@ describe('the base shape in the world', () => {
     expect(pl.z).toBeLessThan(3);
   });
 });
+
+describe('belt slabs', () => {
+  it('stop the walker but not a drop, whose solidity ignores belt shapes', () => {
+    const s = new BaseShape([at('belt', 10.5, 0, 10.5), at('generator', 20, 0, 20)]);
+    expect(s.solid(10.5, 0.1, 10.5)).toBe(true);
+    expect(s.solid(10.5, 0.1, 10.5, 'belt')).toBe(false);
+    expect(s.solid(20, 0.5, 20, 'belt')).toBe(true);
+    const walker = s.over(FLAT), drop: Solidity = (x, y, z) => (s.solid(x, y, z, 'belt') ? 1 : FLAT(x, y, z));
+    expect(walker(10.5, 0.1, 10.5)).toBe(1);
+    expect(drop(10.5, 0.1, 10.5)).toBe(-0.1);
+  });
+});

@@ -335,6 +335,18 @@ describe('belt metres (conveyor belts, 1)', () => {
     expect(planBelt(base, cell, 1, benv()).why).toBe('Blocked');
   });
 
+  it('puts a belt on partial ground the block rules replace, and refuses other ground', () => {
+    const base = new Base(), solidCell: CellAt = (_x, y) => (y <= 0 ? BASALT : EMPTY);
+    const partial = new Set(['10,0,10']), replaces = (c: { x: number; y: number; z: number }) => partial.has(`${c.x},${c.y},${c.z}`);
+    expect(planBelt(base, cell, 0, benv({ world: solidCell, replaces })).why).toBeNull();
+    expect(planBelt(base, { x: 11, y: 0, z: 10 }, 0, benv({ world: solidCell, replaces })).why).toBe('Blocked');
+    expect(planBelt(base, cell, 0, benv({ world: solidCell })).why).toBe('Blocked');
+    // Partial ground still needs support, the kit and the usual clearances.
+    expect(planBelt(base, cell, 0, benv({ world: solidCell, replaces, short: () => 'None left in the kit' })).why).toBe('None left in the kit');
+    base.add(mod('generator', 10.5, 10.5));
+    expect(planBelt(base, cell, 0, benv({ world: solidCell, replaces })).why).toBe('Blocked');
+  });
+
   it('refuses a machine, the builder, a hatch, a post and the port', () => {
     const base = new Base();
     base.add(mod('generator', 30.5, 30.5));

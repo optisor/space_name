@@ -343,6 +343,8 @@ export class GameSession {
   private reachBonus = 0;
   /** The world's blocks and the base's modules: what the player, the mule and the shoulder camera move against. */
   private readonly solid: Solidity = (x, y, z) => (this.shape.solid(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
+  /** What dropped things rest on: as `solid`, but a belt's low slab does not stop them. */
+  private readonly dropSolid: Solidity = (x, y, z) => (this.shape.solid(x, y, z, 'belt') ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
   /** The world's blocks alone: where modules may stand. */
   private readonly worldSolid: Solidity = (x, y, z) => this.scene.dig?.solidAt(x, y, z) ?? NaN;
   /** The extractor's feed: the ice its arms brought first, then the water in the hold's next ice-bearing item. */
@@ -510,7 +512,7 @@ export class GameSession {
     if (r && r.pad === this.pad && r.drops) s.restoreDrops(r.drops);
     // A visit's own arms: none carries a claim over from another visit's drops.
     this.arms = new BaseArms(p.meta.geology.commodities);
-    this.groundItems = new GroundItems(this.solid, typeOf(p).gravity);
+    this.groundItems = new GroundItems(this.dropSolid, typeOf(p).gravity);
     if (r && r.pad === this.pad && r.groundItems) this.groundItems.restore(r.groundItems);
     this.setChest();
 

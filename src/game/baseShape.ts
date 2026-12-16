@@ -70,10 +70,11 @@ export class BaseShape {
     return this.mods.length;
   }
 
-  /** Whether any piece is solid at a world point. */
-  solid(x: number, y: number, z: number): boolean {
+  /** Whether any piece is solid at a world point; pieces of the `ignore` kind are not counted (drops pass belt slabs). */
+  solid(x: number, y: number, z: number, ignore?: ShapeKind): boolean {
     if (x < this.lo.x || x > this.hi.x || y < this.lo.y || y > this.hi.y || z < this.lo.z || z > this.hi.z) return false;
     for (const p of this.mods) {
+      if (p.m.kind === ignore) continue;
       const dx = x - p.m.x, dz = z - p.m.z;
       if (dx * dx + dz * dz > p.r2) continue;
       if (solidIn(p.m.kind, dx * p.c - dz * p.s, y - p.m.y, dx * p.s + dz * p.c)) return true;
