@@ -25,7 +25,7 @@ moving stacks) and [mule-path.md](mule-path.md).
 | 2 | Machine arms: the builder unit (and every machine after it) has an arm that takes what its next job needs from within 5 m and puts it in its tray; finished things stay in the tray as now | Its own spec, later |
 | 3 | Storage units you build from the kit: they hold blocks and ore; their arm gathers drops within 5 m and hands the builder what it needs, arm to arm; E opens them | Section 3 below |
 | 4 | Conveyor belts laid metre by metre like blocks, with a direction; arms put onto a belt's start and take from its end; belts can end at the builder, a storage unit or the loading port (which gets an arm) | Section 4 below |
-| 5 | A capsule screen listing every storage unit's contents; you order amounts to the hold, and the storage arms send them by belt to the loading port | Its own spec, later |
+| 5 | A capsule screen listing every storage unit's contents; you order amounts to the hold, and the storage arms send them by belt to the loading port | Section 5 below |
 
 ## 1. Stage 1: the loading port
 
@@ -122,9 +122,9 @@ other places" (2A, when ordered); the kit carries 100 m (3B).
 | Topic | Decision |
 |---|---|
 | Laying | Build mode key 6, "Belt". It aims like placing a block: the ghost is a belt metre in the cell a block would go into, pointing the way you face (one of four grid directions); the wheel or R turns it a quarter. Click lays one metre. X takes the aimed metre back into the kit, with anything on it dropped beside it. The kit carries 100 m; "free building" makes belts unlimited |
-| Where it can go | Into an empty cell with solid ground or a block under it, within the base's range of the lander, clear of machines, the builder, hatches, posts, the port and the lander's clearance, and not where anyone stands. On ground that only partly fills a cell, it takes the cell as a block would (the partial ground goes, no drop). The block under a belt can't be dug while the belt is there ("A belt stands on it") |
+| Where it can go | Into an empty cell with solid ground or a block under it, within the base's range of the lander, clear of machines, the builder, hatches, posts, the port and the lander's clearance, and not where anyone stands. On ground that only partly fills a cell, it sits on top of that ground (stage 5, 4B): the ground stays and the belt rests on its surface; where the ground nearly fills the cell, the belt goes in the cell above. The ground under a belt, and in its cell, can't be dug while the belt is there ("A belt stands on it") |
 | Shape | A low frame (0.2 m) with a moving top and chevrons showing its way. It is solid only as a low step: you, the mule and drops pass over it |
-| Joining | A metre passes things to the metre in front of it: at the same height, or one block higher or lower. A step up or down is a ramp: its slope lies on the lower of the two metres, rising from that metre's back edge to its front edge, so nothing on it passes through the block under the higher metre. A step links only when both metres point the same way and the lower metre takes no other slope and no other feeder (a dip's second step, a turn at a step and a sloped join end the run there); the cell over the lower metre stays empty ("No room for the ramp" when laying, "A belt ramp runs under it" for a block). A metre with no metre in front of it is a run's end; a metre nothing feeds into is a run's start. Runs may join (two runs into one) |
+| Joining | A metre passes things to the metre in front of it: at the same height, or one block higher or lower. Each metre rests at its floor: its cell's bottom, or the top of the ground in its cell (stage 5, 4B). Where two metres meet, the belt is at the higher of their two floors; each metre's top runs straight from the height at its back edge to the height at its front edge, so it never dips below either floor and never passes through the ground or a block. A step of a whole block is a ramp on the lower metre; a dip is bridged level. Where the top rises into the cell above a metre, that cell stays empty ("No room for the ramp" when laying, "A belt ramp runs under it" for a block). A metre with no metre in front of it is a run's end; a metre nothing feeds into is a run's start. Runs may join (two runs into one) |
 | Motion | Blocks and ore ride 1 m apart at 1 m/s. At the end they stop and wait to be taken off; behind a waiting one, the others stop and queue. A start takes nothing more while its first metre is occupied |
 | Ends and their arms | A run's end belongs to the machine whose arm reaches it: the builder first, then the loading port, then the nearest storage unit. Only that arm takes off that end: the builder's any block (one its queue doesn't need waits in its input, and Take all hands it back), a storage unit's anything it has room for, the port's anything the hold has room for, into the hold |
 | The port's arm | The loading port gets an arm (as the machine arms, on a post beside it). In this stage it only takes off belt ends into the hold; it does not gather drops (things set down by the port stay, as in stage 2) |
@@ -141,3 +141,23 @@ other places" (2A, when ordered); the kit carries 100 m (3B).
 - Storage to builder by belt; builder Belt jobs to storage and to the port; the port's arm puts into the hold; nothing more than the queue needs.
 - Real-GPU check on every world: laying with the ghost, ramps, things riding and queueing, each arm at its end; frames keep the display pace.
 
+
+## 5. Stage 5: ordering from the capsule
+
+Picked on the storyboard `docs/storyboards/capsule-ordering-mockup.html` (answers in `docs/storyboards/answers/capsule-ordering.json`): its own screen on the dash (1A), only by belt to the loading port (2A), refused when it doesn't fit (3A), and belts sit on top of partly filled ground (4B, which changes section 4).
+
+| Part | Behaviour |
+|---|---|
+| The screen | The capsule's dash gets a fourth screen, "Base stores", between Hold and Life support. Seated, its face shows the number of storage units, what they hold in all, and the open orders. Click it to bring it up: like the equipment screen, it opens a panel with the mouse free |
+| The panel | Each storage unit is a column of pictures: what it holds and how many, with its fill. A unit whose arm can put onto no run ending at the loading port is greyed with "No belt to the port". Beside them, the order to the hold: one line per thing ordered, with its unit, count, mass and state, and the hold's free room |
+| Ordering | Click a picture: one more of it to the hold; Shift-click: five more; right-click: one less. Right-click an order line to cancel what has not been sent. An order that would not fit the hold's free room (counting everything ordered and not yet aboard) is refused: the picture flashes red and the line says how much fits. A greyed unit refuses ("No belt to the port"). You can't order more than the unit holds |
+| Sending | The ordering unit's arm puts each ordered block or ore onto a run start within its reach whose run ends at the loading port, one at a time, while the hold has room for it and everything already on its way. Orders go before nothing else: builder feeding keeps its own runs (to the builder), orders use runs to the port |
+| Arriving | The port's arm lifts each into the hold (section 4). Each order line counts: "n aboard · m on the belt", "waiting: hold full" when the hold has no room for the next, "all aboard" when done; done lines clear when you next open the panel. A rider taken back off a belt before it arrives no longer counts as sent |
+| Saving | Open orders are saved with the base, with what is on its way (riders remember their order) |
+
+### Tests (stage 5)
+- Orders: add, Shift, less, cancel; refusals for too heavy, no belt to the port, more than the unit holds.
+- Sending and arriving: a unit with a run to the port sends exactly what was ordered; the port's arm puts it in the hold; lines count; the hold filling makes the rest wait and resume.
+- Save and load keep open orders and what is on its way.
+- Belts on partial ground: laid on top, ground kept; floors and joint heights; no clipping; the ground under and in a belt's cell protected.
+- Real-GPU check on every world: the dash screen, the panel, ordering, a run to the port delivering into the hold, belts on uneven ground.
