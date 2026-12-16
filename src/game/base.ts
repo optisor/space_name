@@ -202,8 +202,8 @@ export class Base {
   readonly modules: Module[] = [];
   /** Bumped whenever a piece is built or taken down. */
   revision = 0;
-  /** The belt metres whose tops rise into the cell above them (by id), as at `rampsRev`. */
-  private ramps = new Set<number>();
+  /** How many cells over each belt metre (by id) its top, with a rider on it, rises into (1 or 2; none: 0), as at `rampsRev`. */
+  private ramps = new Map<number, number>();
   private rampsRev = -1;
   /** The base's stores, kg (base design, 3). */
   water = 0;
@@ -307,18 +307,23 @@ export class Base {
   }
 
   /**
-   * Whether a belt ramp runs under a cell (conveyor belts, 5): the top of the metre in the cell below rises into this
-   * cell (`risesAbove`), so a block may not go here. The joint heights are worked out again only when the base changes.
+   * Whether a belt ramp runs under a cell (conveyor belts, 5): the top of the metre in the cell below, or two below,
+   * rises into this cell with a rider on it (`risesAbove`), so a block may not go here. The joint heights are worked out
+   * again only when the base changes.
    */
   rampUnder(x: number, y: number, z: number): boolean {
-    const b = this.beltAt(x, y - 1, z);
-    if (!b) return false;
+    const b1 = this.beltAt(x, y - 1, z), b2 = this.beltAt(x, y - 2, z);
+    if (!b1 && !b2) return false;
     if (this.rampsRev !== this.revision) {
       const { e0, e1 } = linkBelts(this.belts);
-      this.ramps = new Set(this.belts.filter((t, i) => risesAbove(t, e0[i], e1[i])).map((t) => t.id));
+      this.ramps = new Map();
+      this.belts.forEach((t, i) => {
+        const up = risesAbove(t, e0[i], e1[i], 2) ? 2 : risesAbove(t, e0[i], e1[i]) ? 1 : 0;
+        if (up) this.ramps.set(t.id, up);
+      });
       this.rampsRev = this.revision;
     }
-    return this.ramps.has(b.id);
+    return (!!b1 && (this.ramps.get(b1.id) ?? 0) >= 1) || (!!b2 && (this.ramps.get(b2.id) ?? 0) >= 2);
   }
 
   /** Builds a placement (base part 1b, 5): placed from the kit (`fromKit`) it leaves the kit; free building takes nothing. */
@@ -1029,22 +1034,26 @@ export function linkBelts(belts: readonly Belt[]): { next: Int32Array<ArrayBuffe
 
 /**
  * Whether a metre's top between joint heights e0 and e1, with a rider on it (a drop's height over the top), rises into
- * the cell above it, which must then be clear (conveyor belts, 5).
+ * the cell `up` cells above it (1 by default), which must then be clear (conveyor belts, 5). A steep step onto fuller
+ * ground can reach two up.
  */
-export function risesAbove(b: Belt, e0: number, e1: number): boolean {
-  return Math.max(e0, e1) + T.belts.height + T.blockDig.dropSize > b.y + 1 + EPS;
+export function risesAbove(b: Belt, e0: number, e1: number, up = 1): boolean {
+  return Math.max(e0, e1) + T.belts.height + T.blockDig.dropSize > b.y + up + EPS;
 }
 
 /**
- * Whether laying `nb` leaves room over every top that rises into the cell above it: its own and those of the metres
- * whose joint heights it changes. That cell must be empty and hold no belt (conveyor belts, 5).
+ * Whether laying `nb` leaves room over every top that rises into a cell above it: its own and those of the metres
+ * whose joint heights it changes. Each cell it rises into (one up, and two up for a steep one) must be empty and hold
+ * no belt (conveyor belts, 5).
  */
 function rampRoom(base: Base, nb: Belt, world: CellAt): boolean {
   const was = linkBelts(base.belts), belts = [...base.belts, nb], now = linkBelts(belts), m = belts.length - 1;
+  const clear = (b: Belt, up: number) => world(b.x, b.y + up, b.z) === EMPTY && !base.beltAt(b.x, b.y + up, b.z);
   for (let k = 0; k <= m; k++) {
     if (k !== m && was.e0[k] === now.e0[k] && was.e1[k] === now.e1[k]) continue;
     const b = belts[k];
-    if (risesAbove(b, now.e0[k], now.e1[k]) && (world(b.x, b.y + 1, b.z) !== EMPTY || base.beltAt(b.x, b.y + 1, b.z))) return false;
+    if (risesAbove(b, now.e0[k], now.e1[k]) && !clear(b, 1)) return false;
+    if (risesAbove(b, now.e0[k], now.e1[k], 2) && !clear(b, 2)) return false;
   }
   return true;
 }

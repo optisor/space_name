@@ -494,6 +494,29 @@ describe('belt metres (conveyor belts, 1)', () => {
     expect(planBelt(step, { x: 11, y: 1, z: 10 }, 1, benv({ world: solidAt(['11,0,10', '10,1,10']) })).why).toBe('No room for the ramp');
   });
 
+  it('keeps the cell two up clear too where a rider on a ramp reaches into it', () => {
+    const solidAt = (cells: string[]): CellAt => (x, y, z) => (y < 0 || cells.includes(`${x},${y},${z}`) ? BASALT : EMPTY);
+    // A on ground 0.6 full at (10, 0, 10), along +x; B laid at (11, 1, 10) on ground 0.8 full: A's top rises to 1.8 + the
+    // frame, and a rider on it reaches 2.25, into (10, 2, 10).
+    const base = new Base();
+    base.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true, floor: 0.6 });
+    const floorAt = (c: { x: number; y: number }) => (c.x === 11 && c.y === 1 ? 0.8 : null);
+    const ground = ['10,0,10', '11,0,10', '11,1,10'];
+    const b = { x: 11, y: 1, z: 10 };
+    expect(planBelt(base, b, 1, benv({ world: solidAt(ground), floorAt })).why).toBeNull();
+    expect(planBelt(base, b, 1, benv({ world: solidAt([...ground, '10,2,10']), floorAt })).why).toBe('No room for the ramp');
+    // A lower step keeps under the cell two up.
+    const low = new Base();
+    low.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true, floor: 0.5 });
+    expect(planBelt(low, b, 1, benv({ world: solidAt([...ground, '10,2,10']), floorAt: (c) => (c.x === 11 && c.y === 1 ? 0.5 : null) })).why).toBeNull();
+    // Laid, the cells over the ramp's metre are its headroom, two up as well; B's own rider reaches its cell above.
+    base.addBelt({ x: 11, y: 1, z: 10, dir: 1, fromKit: true, floor: 0.8 });
+    expect([base.rampUnder(10, 1, 10), base.rampUnder(10, 2, 10), base.rampUnder(10, 3, 10)]).toEqual([true, true, false]);
+    expect([base.rampUnder(11, 2, 10), base.rampUnder(11, 3, 10)]).toEqual([true, false]);
+    low.addBelt({ x: 11, y: 1, z: 10, dir: 1, fromKit: true, floor: 0.5 });
+    expect([low.rampUnder(10, 1, 10), low.rampUnder(10, 2, 10)]).toEqual([true, false]);
+  });
+
   it('says where a ramp runs under a cell, so no block is placed into a top\'s headroom', () => {
     const base = new Base();
     for (const [x, y] of [[0, 0], [1, 1], [2, 1], [3, 0]]) base.addBelt({ x, y, z: 0, dir: 1, fromKit: true });
