@@ -115,7 +115,8 @@ export class BaseArms {
   /** The drops the arms' claims are in: another visit's are new drops. */
   private drops: ArmDrops | null = null;
   private rev = -1;
-  private readonly wantBlock: Want = (d) => (d.kind === 'block' && this.unit ? this.unit.wanted(d.material) : -1);
+  /** A block its queue lacks; any block riding a belt to an end its arm owns (only those are offered held), so no spare blocks the run. */
+  private readonly wantBlock: Want = (d) => (d.kind === 'block' && this.unit ? (d.held ? 0 : this.unit.wanted(d.material)) : -1);
   private readonly wantIce: Want = (d, arm) =>
     (this.base && this.icy(d) && this.base.iceIn.count() + this.reaching(arm) < A.iceHopper ? 0 : -1);
   private readonly wantStore: Want = (d, arm) => {
@@ -228,8 +229,9 @@ export class BaseArms {
   }
 
   /**
-   * Takes a rider waiting on an end the arm owns, when its machine wants it: the builder a block its queue lacks, a
-   * storage unit one its room fits, the hold one it has room for. False when it starts nothing.
+   * Takes a rider waiting on an end the arm owns, when its machine wants it: the builder any block (one its queue does
+   * not need waits in its input, and Take all hands it back), a storage unit one its room fits, the hold one it has room
+   * for. False when it starts nothing.
    */
   private takeOff(a: MachineArm, input: ArmInput, drops: ArmDrops): boolean {
     const net = this.net, want = this.wantOf(a);

@@ -858,4 +858,24 @@ describe('arms and belts (conveyor belts, 7 to 12)', () => {
     expect(Math.hypot(a.x - into.x, a.z - into.z)).toBeLessThan(0.01);
   });
 
+  it("has the builder's arm take off any block riding to an end it owns, wanted or not, into its input for Take all", () => {
+    const base = busyBuilder(), u = base.builder!, m = unit(base, -14, 0);
+    fill(base, m.id, REGOLITH, 3);
+    lay3(base, -12, 0, 9, 1);
+    const drops = lay(), arms = new BaseArms(COMM);
+    let t = 0;
+    while (t < 30 && riding(drops).length < 2) {
+      go(arms, base, drops, DT);
+      t += DT;
+    }
+    expect(riding(drops)).toHaveLength(2);
+    // The queue is cleared mid-delivery: both riders are spare now.
+    u.clear();
+    go(arms, base, drops, 30);
+    expect([riding(drops).length, arms.net.endRider(8), drops.items.length]).toEqual([0, null, 0]);
+    expect(u.input.put.count(REGOLITH)).toBe(2);
+    const back: number[] = [];
+    expect(u.takeAll((it) => (it.kind === 'block' && back.push(it.material), true))).toBe(2);
+    expect(back).toEqual([REGOLITH, REGOLITH]);
+  });
 });
