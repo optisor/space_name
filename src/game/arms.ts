@@ -306,8 +306,9 @@ export class BaseArms {
       if (d && d.kind === 'block') ex[n++] = d.material;
     }
     for (let k = 0; k < this.list.length; k++) {
-      const o = this.list[k], d = o.target;
-      if (o.handing === 'belt' && o.kind === 'storage' && d && this.toBuilder(o.beltIndex)) ex[n++] = d.material;
+      // Counted from the start of its reach: the block's drop is made only at the reach's end.
+      const o = this.list[k];
+      if (o.handing === 'belt' && o.kind === 'storage' && this.toBuilder(o.beltIndex)) ex[n++] = o.handingMaterial;
     }
     if (u) n = u.input.ridingBlocks(ex, n);
     this.extraN = n;

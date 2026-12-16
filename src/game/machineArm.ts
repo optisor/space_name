@@ -343,6 +343,11 @@ export class MachineArm {
     else this.fold(null);
   }
 
+  /** The material of the block being handed out, from the start of the reach (before its drop is made); −1 with none. */
+  get handingMaterial(): number {
+    return this.handing !== null ? this.material : -1;
+  }
+
   private unbelt(): void {
     this.net = null;
     this.beltIndex = -1;

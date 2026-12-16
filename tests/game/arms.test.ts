@@ -759,4 +759,25 @@ describe('arms and belts (conveyor belts, 7 to 12)', () => {
     expect([riding(d2).length, u.outbox.put.count(BRICK), arms.list.every((a) => a.handing === null)]).toEqual([1, 2, true]);
     expect(base.belts.filter((b) => b.rider)).toHaveLength(1);
   });
+
+  it('sends the builder no more than its queue needs from two storage units on joined runs, counting a put-on from its reach', () => {
+    // Unit A at a run's start along +x to the builder; unit B at the start of a run along +z that joins it.
+    const base = busyBuilder(), a = unit(base, -14, 0), b = unit(base, -8, -8);
+    const sa = fill(base, a.id, REGOLITH, 3), sb = fill(base, b.id, REGOLITH, 3);
+    // The brick lacks one block: whichever unit looks first sends it, and the other, seeing it on its way, does not.
+    base.builder!.input.put.add(rock(REGOLITH), itemKg(rock(REGOLITH)));
+    lay3(base, -12, 0, 9, 1);
+    lay3(base, -8, -5, 5, 0);
+    const drops = lay(), arms = new BaseArms(COMM);
+    let most = 0;
+    let putting = 0;
+    go(arms, base, drops, 40, null, () => {
+      most = Math.max(most, riding(drops).length);
+      putting = Math.max(putting, arms.list.filter((o) => o.handing === 'belt').length);
+    });
+    expect([arms.runEnd(0), arms.runEnd(9), arms.endOwner(8)]).toEqual([8, 8, BUILDER_ARM]);
+    expect([most, putting]).toEqual([1, 1]);
+    expect([base.builder!.input.put.count(REGOLITH), sa.put.count(REGOLITH) + sb.put.count(REGOLITH)]).toEqual([2, 5]);
+    expect(drops.items).toEqual([]);
+  });
 });
