@@ -10,7 +10,8 @@
     "test": "vitest run && vitest run --config vitest.perf.config.ts",
     "test:perf": "vitest run --config vitest.perf.config.ts",
     "test:watch": "vitest",
-    "gen": "vite-node scripts/gen.ts --"
+    "gen": "vite-node scripts/gen.ts --",
+    "storyboards": "node scripts/storyboards.mjs"
   },
   "dependencies": {
     "three": "^0.171.0"

@@ -85,7 +85,20 @@
 .ck-scr.new{border-color:#7ff3ff;box-shadow:0 0 12px #7ff3ff55}.ck-t{color:#c8ffd9;letter-spacing:1px;margin-bottom:4px}.ck-r{font-weight:400;font-size:10px;margin-top:2px}
 .ck-cur{position:absolute;left:0;right:0;bottom:6px;text-align:center;color:#ffe6a8;font-size:12px}
 .mini-ck{position:absolute;inset:0}.mini-ck .ck{inset:8px 10px}
-</style></head><body><header><h1>Stage 5: ordering from the capsule</h1><p>Storyboard: pictures of how it would work, not the working game. Four questions at the bottom (the last one is about belts, from stage 4).</p></header><main></main><script>// ---------- palette ----------
+
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+</style></head><body><header><h1>Stage 5: ordering from the capsule</h1><p>Storyboard: pictures of how it would work, not the working game. The screens marked <b>try it</b> work: click them. Four questions at the bottom (the last one is about belts, from stage 4): click your picks and press Send my answers.</p></header><main></main><script>// ---------- palette ----------
 const COL = {
   regolith:'#9a948a', sand:'#d9b77a', sandstone:'#d2a65e', limestone:'#c9c3ae', siltstone:'#b89b72', shale:'#5d6270',
   basalt:'#4a5160', gravel:'#a39477', talus:'#8f8a84', brick:'#a4553a', glass:'#cfe8f2', stone:'#d8d0bc',
@@ -449,9 +462,9 @@ function storesScreen(o = {}) {
   const order = o.order ?? {};
   const unit = (u) => `<div class="cs-unit${u.belt ? '' : ' off'}"><div class="sc-h">${u.n}<span>${u.kg}</span></div><div class="sc-grid">${u.items.map(([m, c]) => {
     const k = order[`${u.n}:${m}`];
-    return `<div class="sc-slot${o.hot === `${u.n}:${m}` ? ' hot' : ''}">${iconHTML(m)}<i>${c}</i>${k ? `<em>+${k}</em>` : ''}</div>`;
+    return `<div class="sc-slot${o.hot === `${u.n}:${m}` ? ' hot' : ''}" data-k="${u.n}:${m}">${iconHTML(m)}<i>${c}</i>${k ? `<em>+${k}</em>` : ''}</div>`;
   }).join('')}${'<div class="sc-slot e"></div>'.repeat(Math.max(0, 4 - u.items.length))}</div>${u.belt ? '' : '<div class="cs-why">No belt to the port</div>'}</div>`;
-  const lines = (o.lines ?? []).map(([m, t, st, cls]) => `<div class="cs-line ${cls ?? ''}">${iconHTML(m)}<span>${t}</span><b>${st}</b></div>`).join('');
+  const lines = (o.lines ?? []).map(([m, t, st, cls, k]) => `<div class="cs-line ${cls ?? ''}"${k ? ` data-k="${k}"` : ''}>${iconHTML(m)}<span>${t}</span><b>${st}</b></div>`).join('');
   return `<div class="sscreen cs"><div class="sc-title">BASE STORES</div><div class="cs-wrap"><div class="cs-units">${UNITS.map(unit).join('')}</div><div class="cs-order"><div class="sc-h">ORDER TO THE HOLD<span>${o.hold ?? 'hold: 31.6 t free'}</span></div>${lines || '<div class="cs-empty">Click a picture to order one.</div>'}${o.send ? `<div class="cs-send">${o.send}</div>` : ''}</div></div>${o.note ? `<div class="sc-note">${o.note}</div>` : ''}</div>`;
 }
 function cockpit() { // the capsule's dash with the new screen among the others
@@ -459,16 +472,16 @@ function cockpit() { // the capsule's dash with the new screen among the others
   return `<div class="ck"><div class="ck-win">window</div><div class="ck-dash">${scr('HOLD', ['8.4 t / 40 t', 'Granite block ×2'])}${scr('BASE STORES', ['3 units · 10.9 t', '1 order on the way'], 'new')}${scr('LIFE SUPPORT', ['Ship O₂ 97%', 'Suit 100%'])}${scr('POWER', ['Battery 82%'])}</div><div class="ck-cur">click a screen to use it</div></div>`;
 }
 const STEPS = [
-  { t: 'A new screen in the capsule', p: 'Sitting in the capsule, the dash gets one more screen: Base stores. Click it to bring it up, as you do the Hold screen now.',
-    html: cockpit() },
+  { t: 'A new screen in the capsule', p: 'Sitting in the capsule, the dash gets one more screen: Base stores. Try it: click it to bring it up, as you do the Hold screen now.',
+    live: 'dash', html: cockpit() },
   { t: 'What every storage unit holds', p: 'Each storage unit is a column of pictures: what is in it and how many. A unit that has no belt running to the loading port is greyed: it can\'t send anything yet.',
     html: storesScreen({ note: 'Right: the order. Empty until you click a picture.' }) },
-  { t: 'Click to order', p: 'Click a picture to order one of it to the hold, Shift-click for five, right-click for one less. The order list shows what is coming and checks it fits the hold\'s free room.',
-    html: storesScreen({ order: { 'Unit 1:brick': 3, 'Unit 1:basalt': 1 }, hot: 'Unit 1:brick', lines: [['brick', 'Brick ×3 · Unit 1', '4.8 t'], ['basalt', 'Basalt block ×1 · Unit 1', '1.6 t']], hold: 'hold: 31.6 t free', send: 'Fits: 6.4 t of 31.6 t free' }) },
+  { t: 'Click to order', p: 'Try it: click a picture to order one to the hold, Shift-click for five, right-click for one less, right-click an order line to cancel it. The order checks it fits the hold\'s free room (as question 3 A).',
+    live: 'order', html: '' },
   { t: 'The arms send it by belt', p: 'The unit\'s arm lifts each ordered block onto a belt that runs from beside it to the loading port. It rides along, and the port\'s arm lifts it into the hold. One block at a time, a metre apart.',
     scene(sc, ex) { pad(sc, 0, 14, 0, 7); lander(sc, 1, 0, 3); port(sc, 4.5, 3.5); arm(sc, 4.5, 0, 2.2, 6, 0.2, 2.5, { col: '#c4c9d1' }); run(sc, L([11, 2.5], [6, 2.5]), [[1.4, 'brick'], [3.6, 'brick']]); storage(sc, 12.5, 4.5); arm(sc, 11.3, 0, 4.4, 11, 0.2, 2.5, { col: '#9fb4c9' }); ex.push(label('Unit 1: onto the belt', [11, 0.6, 2.5], 20, -60)); ex.push(label('port arm: into the hold', [5.0, 1.8, 2.5], -30, -60)); } },
-  { t: 'Watch it come in', p: 'Each line of the order counts down as blocks arrive. If the hold fills, the rest waits (amber) and goes on when there is room. Cancel a line by right-clicking it: blocks already on the belt still arrive.',
-    html: storesScreen({ order: { 'Unit 1:brick': 3, 'Unit 1:basalt': 1 }, lines: [['brick', 'Brick ×3 · Unit 1', '2 aboard · 1 on the belt'], ['basalt', 'Basalt block ×1 · Unit 1', 'waiting: hold full', 'wait']], hold: 'hold: 0.4 t free' }) },
+  { t: 'Watch it come in', p: 'Press Play. Each line of the order counts down as blocks arrive. If the hold fills, the rest waits (amber) and goes on when there is room. Cancel a line by right-clicking it: blocks already on the belt still arrive.',
+    live: 'arrive', html: '' },
 ];
 const QUESTIONS = [
   { q: 'Where do you order from?', opts: [
@@ -498,22 +511,137 @@ const QUESTIONS = [
       scene(sc, ex) { ground(sc, 0, 8, 0, 4, 'regolith', -1); for (let x = 0; x <= 8; x++) for (let z = 0; z <= 4; z++) sc.box(x - 0.5, 0, z - 0.5, 1, 0.6, 1, COL.regolith); run(sc, L([1, 2], [7, 2]), [], { y: () => 0.6 }); ex.push(label('on top', [4, 1.0, 2], 0, -60)); } },
   ] },
 ];
+
+// Stage 5 storyboard: the live screens (steps 1, 3, 5).
+const KG = 1.6; // t a block, for the mock-up
+const LIVE = {
+  dash(stage) {
+    const show = () => { stage.innerHTML = cockpit(); stage.querySelectorAll('.ck-scr').forEach((el) => { el.classList.add('click'); el.onclick = () => { if (el.textContent.startsWith('BASE STORES')) open(); else { el.classList.add('nope'); setTimeout(() => el.classList.remove('nope'), 400); } }; }); paintIcons(stage); };
+    const open = () => { stage.innerHTML = storesScreen({ note: 'Click here to go back to the dash.' }); stage.querySelector('.sc-note').classList.add('click'); stage.querySelector('.sc-note').onclick = show; paintIcons(stage); };
+    show();
+  },
+  order(stage) {
+    const order = new Map(); // key 'Unit 1:brick' -> n
+    let hot = null, msg = '', bad = null;
+    const have = (u, m) => (UNITS.find((x) => x.n === u).items.find((i) => i[0] === m) ?? [m, 0])[1];
+    const used = () => [...order.values()].reduce((a, n) => a + n * KG, 0);
+    const FREE = 31.6;
+    const draw = () => {
+      const lines = [...order].map(([k, n]) => { const [u, m] = k.split(':'); return [m, `${NAMES[m] ?? m} ×${n} · ${u}`, `${(n * KG).toFixed(1)} t`, '', k]; });
+      stage.innerHTML = storesScreen({ order: Object.fromEntries(order), hot, lines, hold: `hold: ${FREE} t free`, send: order.size ? `Fits: ${used().toFixed(1)} t of ${FREE} t free` : '', note: msg });
+      if (bad) stage.querySelector(`.sc-slot[data-k="${bad}"]`)?.classList.add('bad');
+      stage.querySelectorAll('.sc-slot[data-k]').forEach((el) => {
+        el.classList.add('click');
+        const k = el.dataset.k, [u, m] = k.split(':'), unit = UNITS.find((x) => x.n === u);
+        const add = (d) => {
+          hot = k; bad = null;
+          if (!unit.belt) { msg = `${u} has no belt to the port: it can't send.`; bad = k; return draw(); }
+          const cur = order.get(k) ?? 0, want = Math.max(0, Math.min(have(u, m), cur + d));
+          if (used() + (want - cur) * KG > FREE + 1e-9) { msg = `Too heavy: ${(FREE - used()).toFixed(1)} t free in the hold.`; bad = k; return draw(); }
+          if (cur + d > have(u, m)) msg = `${u} has only ${have(u, m)}.`; else msg = '';
+          want ? order.set(k, want) : order.delete(k); draw();
+        };
+        el.onclick = (e) => add(e.shiftKey ? 5 : 1);
+        el.oncontextmenu = (e) => { e.preventDefault(); add(-1); };
+      });
+      stage.querySelectorAll('.cs-line[data-k]').forEach((el) => { el.classList.add('click'); el.oncontextmenu = (e) => { e.preventDefault(); order.delete(el.dataset.k); msg = 'Cancelled.'; draw(); }; });
+      paintIcons(stage);
+    };
+    draw();
+  },
+  arrive(stage) {
+    const start = () => [{ k: 'Unit 1:brick', m: 'brick', n: 3, aboard: 0, belt: 0 }, { k: 'Unit 2:glass', m: 'glass', n: 2, aboard: 0, belt: 0 }];
+    let lines = start(), free = 6.0, t = null, step = 0;
+    const draw = () => {
+      const L = lines.map((l) => { const left = l.n - l.aboard - l.belt; const st = l.aboard === l.n ? 'all aboard' : free < KG && left > 0 && l.belt === 0 ? 'waiting: hold full' : `${l.aboard} aboard · ${l.belt} on the belt`; return [l.m, `${NAMES[l.m]} ×${l.n} · ${l.k.split(':')[0]}`, st, st.startsWith('waiting') ? 'wait' : st === 'all aboard' ? 'done' : '', l.k]; });
+      stage.innerHTML = storesScreen({ lines: L, hold: `hold: ${free.toFixed(1)} t free`, note: '' }) + `<div class="play"><button>${t ? 'Pause' : 'Play'}</button><button>Reset</button><button>Empty the hold</button></div>`;
+      const [play, reset, empty] = stage.querySelectorAll('.play button');
+      play.onclick = () => { if (t) { clearInterval(t); t = null; } else t = setInterval(tick, 700); draw(); };
+      reset.onclick = () => { clearInterval(t); t = null; lines = start(); free = 6.0; step = 0; draw(); };
+      empty.onclick = () => { free = 31.6; draw(); };
+      paintIcons(stage);
+    };
+    const tick = () => { // each tick: a rider on the belt lands if it fits; then the next block goes on the belt
+      step++;
+      for (const l of lines) if (l.belt > 0 && free >= KG) { l.belt--; l.aboard++; free -= KG; break; }
+      const nx = lines.find((l) => l.n - l.aboard - l.belt > 0);
+      const room = free - lines.reduce((a, l) => a + l.belt * KG, 0);
+      if (nx && room >= KG) nx.belt++;
+      if (lines.every((l) => l.aboard === l.n)) { clearInterval(t); t = null; }
+      draw();
+    };
+    draw();
+  },
+};
+function paintIcons(el) { el.querySelectorAll('canvas[data-cube]').forEach((c) => cubeIcon(c, c.dataset.cube, 34)); }
+
+// Shared storyboard page: steps (with optional live screens), clickable questions, and a Send my answers bar.
+// Needs: STEPS, QUESTIONS, BOARD (the name answers are saved under), and optionally LIVE { key(stage) }.
 function buildBoard() {
   const main = document.querySelector('main');
   const draw = (el, fn, pad) => { const sc = new Scene(), ex = []; fn(sc, ex); sc.extras.push(...ex); requestAnimationFrame(() => drawScene(el, sc, pad)); };
   STEPS.forEach((s, i) => {
-    const el = document.createElement('section'); el.className = 'step';
-    el.innerHTML = `<h2><b>${i + 1}</b>${s.t}</h2><p>${s.p}</p><div class="stage">${s.html ?? '<canvas></canvas>'}</div>`;
+    const el = document.createElement('section'); el.className = 'step' + (s.live ? ' live' : '');
+    el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.html ?? '<canvas></canvas>'}</div>`;
     main.appendChild(el);
     if (s.scene) draw(el.querySelector('canvas'), s.scene, { padTop: 50, padBottom: 30 });
+    if (s.live && typeof LIVE !== 'undefined') LIVE[s.live](el.querySelector('.stage'));
   });
+  const picks = {}, notes = {};
   QUESTIONS.forEach((q, qi) => {
-    const el = document.createElement('section'); el.className = 'step wide';
-    el.innerHTML = `<h2><b>?</b>${qi + 1}. ${q.q}</h2><p>Pick one per question and tell me in chat (for example "1A, 2A, 3A, 4A").</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt"><h3>${o.t}</h3><div class="mini">${o.html ?? '<canvas></canvas>'}</div><p>${o.d}</p></div>`).join('')}</div>`;
+    const el = document.createElement('section'); el.className = 'step wide q';
+    el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini">${o.html ?? '<canvas></canvas>'}</div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note for this question (optional)"></textarea>`;
     main.appendChild(el);
-    el.querySelectorAll('.opt').forEach((o, k) => { if (q.opts[k].scene) draw(o.querySelector('canvas'), q.opts[k].scene, { padTop: 20, padBottom: 14 }); });
+    el.querySelectorAll('.opt').forEach((o, k) => {
+      if (q.opts[k].scene) draw(o.querySelector('canvas'), q.opts[k].scene, { padTop: 20, padBottom: 14 });
+      o.onclick = () => { picks[qi] = k; el.querySelectorAll('.opt').forEach((x, j) => x.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+    });
+    el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
   });
+  const send = document.createElement('section'); send.className = 'step wide sendbox';
+  send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+  main.appendChild(send);
+  const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+  const letter = (k) => String.fromCharCode(65 + k);
+  function bar() {
+    const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+    const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] != null ? letter(picks[i]) : '?'}`).join(', ');
+    send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+    send.querySelector('button').disabled = !all;
+    sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+    sticky.querySelector('a')?.addEventListener('click', (e) => { e.preventDefault(); send.scrollIntoView({ behavior: 'smooth' }); });
+  }
+  bar();
+  send.querySelector('button').onclick = async () => {
+    const st = send.querySelector('.st');
+    const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letter(picks[i]), choice: q.opts[picks[i]].t, note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+    const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+    try {
+      const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+    } catch {
+      try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+      catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+      st.className = 'st warn';
+    }
+  };
   document.querySelectorAll('canvas[data-cube]').forEach((c) => cubeIcon(c, c.dataset.cube, 34));
 }
+const BOARD_CSS = `
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+`;
 
+const BOARD = 'capsule-ordering';
 buildBoard();</script></body></html>
