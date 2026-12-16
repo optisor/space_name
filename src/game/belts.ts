@@ -22,6 +22,18 @@ function riderOf(r: RiderJSON | undefined): { kind: 'block' | 'ore'; material: n
 }
 
 /**
+ * A metre taken back before the belts were loaded with this visit's drops: what it carried as saved (`Belt.rider`)
+ * becomes a resting drop on its top, unclaimed, as a rider let go would (conveyor belts, 1). False when it carried none.
+ */
+export function spillSaved(b: Belt, drops: Pick<Drops, 'restore'>): boolean {
+  const r = riderOf(b.rider);
+  if (!r) return false;
+  drops.restore([{ ...r, x: b.x + 0.5, y: b.y + T.belts.height + T.blockDig.dropSize / 2, z: b.z + 0.5 }]);
+  delete b.rider;
+  return true;
+}
+
+/**
  * The belt metres as a graph, and what rides them (conveyor belts, 5 and 6). Pure: tests use plain belt lists. A rider
  * is a drop held and claimed by BELT_OWNER; each metre carries at most one, `progress` of the way (0..1) from its top
  * middle to the next metre's. A step's slope lives in its lower metre's column (`linkBelts`), and the riders' path, the

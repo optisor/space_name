@@ -25,6 +25,7 @@ import { feedIce } from './baseCost';
 import { NO_SHAPE, type BaseShape } from './baseShape';
 import { BaseView } from './baseView';
 import { BeltView } from './beltView';
+import { spillSaved } from './belts';
 import { BuildMode, buildKeyIndex, type BuildPlacement } from './buildMode';
 import { BuilderUnit, builderSpot, canMake, type JobOut } from './builderUnit';
 import { builderScreenState, takeAllText, type BuilderScreenState, type BuilderSource } from './builderScreen';
@@ -1887,8 +1888,12 @@ export class GameSession {
       this.onMessage(why, true);
       return;
     }
-    const drops = this.scene.dig?.drops, net = this.arms?.net;
-    if (hit.kind === 'belt' && drops && net) net.drop(net.indexOf(hit.belt.id), drops);
+    const drops = this.scene.dig?.drops, net = this.arms?.net, i = net && hit.kind === 'belt' ? net.indexOf(hit.belt.id) : -1;
+    // Before the belts are loaded with this visit's drops (no metre in the net yet), the rider is the metre's saved one.
+    if (hit.kind === 'belt' && drops) {
+      if (net && i >= 0) net.drop(i, drops);
+      else spillSaved(hit.belt, drops);
+    }
     const { kind, fromKit } = this.base.takeBack(hit);
     this.baseView?.sync(this.base, false);
     this.recheckRooms();

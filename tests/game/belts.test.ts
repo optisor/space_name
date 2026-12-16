@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { GRANITE } from '../../src/geology/materials';
-import { BELT_OWNER, BeltNet } from '../../src/game/belts';
+import { BELT_OWNER, BeltNet, spillSaved } from '../../src/game/belts';
 import type { Belt, Dir } from '../../src/game/base';
 import { NO_OWNER, Drops } from '../../src/voxel/drops';
 import type { Vec3 } from '../../src/voxel/solidity';
@@ -153,6 +153,23 @@ describe('BeltNet joins (conveyor belts, 5 and 6)', () => {
     expect(a).toBeGreaterThan(5);
     expect(b).toBeGreaterThan(5);
     expect(Math.abs(a - b)).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('a saved rider on a metre taken back before the belts are loaded (conveyor belts, 1)', () => {
+  it('becomes a resting, unclaimed drop at the metre', () => {
+    const { drops } = world();
+    const b: Belt = { ...belt(4, -5, 6, 1), rider: { item: { kind: 'ore', slot: 3, material: GRANITE, tonnes: 0.4 }, progress: 0.5 } };
+    expect(spillSaved(b, drops)).toBe(true);
+    expect(drops.items).toHaveLength(1);
+    const d = drops.items[0];
+    expect(d).toMatchObject({ kind: 'ore', slot: 3, material: GRANITE, tonnes: 0.4, resting: true });
+    expect([d.x, d.z, drops.owner(d.id), d.held ?? false]).toEqual([4.5, 6.5, NO_OWNER, false]);
+    expect(d.y).toBeGreaterThan(-5);
+    expect(b.rider).toBeUndefined();
+    expect(spillSaved({ ...belt(0, 0, 0, 1) }, drops)).toBe(false);
+    expect(spillSaved({ ...belt(0, 0, 0, 1), rider: { item: { kind: 'tool' }, progress: 0 } }, drops)).toBe(false);
+    expect(drops.items).toHaveLength(1);
   });
 });
 
