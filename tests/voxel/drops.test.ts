@@ -409,4 +409,15 @@ describe('claims and held drops (machine arms design, 2)', () => {
     expect([h.resting, d.owner(h.id)]).toEqual([true, NO_OWNER]);
     expect(h.y).toBeLessThan(10.2);
   });
+
+  it('transfers a held drop from one owner to the next, and refuses when the first is not its owner', () => {
+    const { d } = lying([30.5]);
+    const h = d.putHeld('block', SANDSTONE, 0, 0, { x: 33, y: 14, z: 5 }, 4);
+    expect(d.transfer(h, 5, 6)).toBe(false);
+    expect(d.owner(h.id)).toBe(4);
+    expect(d.transfer(h, 4, 6)).toBe(true);
+    expect([d.owner(h.id), h.held]).toEqual([6, true]);
+    expect(d.hold(h, 6)).toBe(true);
+    expect(d.claim(h, 4)).toBe(false);
+  });
 });

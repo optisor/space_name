@@ -281,6 +281,13 @@ export class Drops {
     return d;
   }
 
+  /** A held drop's claim, and so its hold, passes from one owner to another (an arm to a belt and back); false when `fromKey` is not its owner. */
+  transfer(d: Drop, fromKey: number, toKey: number): boolean {
+    if (this.claims.get(d.id) !== fromKey) return false;
+    this.claims.set(d.id, toKey);
+    return true;
+  }
+
   /** The arm lets its drop go where it is (its machine was taken back): it falls from there, unclaimed. */
   letGo(d: Drop, owner: number): void {
     if (this.claims.get(d.id) !== owner) return;
