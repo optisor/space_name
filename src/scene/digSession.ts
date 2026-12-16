@@ -83,6 +83,18 @@ export class DigSession {
   }
 
   /**
+   * Breaks the partial ground at `at` with no drop, as a block placed there would (a belt metre laid in its cell); false,
+   * changing nothing, where the block there is not partial ground.
+   */
+  clearGround(at: BlockPos): boolean {
+    if (!replacesGround(this.info(at))) return false;
+    // The tool and tier only name the report, which no one reads here.
+    const { report } = damageBlocks('laser', 1, [at], Infinity, this.field, this.blocks, this.damage, this.world.commodities);
+    this.changed(report.changed, report.remesh, [at]);
+    return true;
+  }
+
+  /**
    * Places one block of `material` at `at`. `blocked` says whether the player stands where the block would go; that is
    * asked first, so a refused placement changes nothing. With `replace`, the partial ground at `at` is broken first, with no
    * drop, once nothing else refuses the block. The source gives one up only when the block went in.

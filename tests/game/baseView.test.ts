@@ -18,9 +18,10 @@ function stage() {
 }
 
 describe('the base view', () => {
-  it('puts a hatch-screen stand-in and the leak marker in the scene from the start, shown until warmed', () => {
+  it("puts a hatch-screen stand-in, the leak marker and the port's arm in the scene from the start, shown until warmed", () => {
     const { added, view } = stage();
-    expect(added.map((a) => a.key)).toEqual([MODULE_KEY, MODULE_KEY]);
+    expect(added.map((a) => a.key)).toEqual([MODULE_KEY, MODULE_KEY, MODULE_KEY]);
+    expect(added.some((a) => a.o === view.portArm.root)).toBe(true);
     expect(added.every((a) => a.o.visible)).toBe(true);
     view.warmed();
     expect(added.every((a) => !a.o.visible)).toBe(true);

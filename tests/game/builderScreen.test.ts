@@ -91,3 +91,41 @@ describe('the builder screen state', () => {
     expect(takeAllText(0, 0)).toBeNull();
   });
 });
+
+describe('the builder screen and belts (conveyor belts, 10)', () => {
+  it("shows each card's Tray / Belt switch, Tray unless set", () => {
+    const u = new BuilderUnit(0, 0, 0, 0);
+    expect(builderScreenState(u, [], []).cards.map((c) => c.out)).toEqual(['tray', 'tray', 'tray']);
+    expect(builderScreenState(u, [], [], false, { glass: 'belt' }).cards.map((c) => c.out)).toEqual(['tray', 'belt', 'tray']);
+  });
+
+  it("marks each queued job's way out, follows a flip, and changes the redraw key with it", () => {
+    const u = new BuilderUnit(0, 0, 0, 0);
+    u.enqueue('brick', 2);
+    u.enqueue('glass', 1, 'belt');
+    const a = builderScreenState(u, [], []);
+    expect(a.queue).toEqual(['brick', 'brick', 'glass']);
+    expect(a.outs).toEqual(['tray', 'tray', 'belt']);
+    u.flip(0);
+    const b = builderScreenState(u, [], []);
+    expect(b.outs).toEqual(['belt', 'tray', 'belt']);
+    expect(structureKey(b)).not.toBe(structureKey(a));
+  });
+
+  it('marks a Belt job under way and counts the blocks waiting for the belt in the status line', () => {
+    const u = new BuilderUnit(0, 0, 0, 0), src = [cargo(REGOLITH, 4)];
+    u.enqueue('brick', 2, 'belt');
+    u.step(0, src);
+    u.step(1, src);
+    let s = builderScreenState(u, src, []);
+    expect(s.jobToBelt).toBe(true);
+    expect(s.toBelt).toBe(0);
+    u.step(7, src);
+    s = builderScreenState(u, src, []);
+    expect(s.toBelt).toBe(1);
+    expect(statusText(s)).toMatch(/ · 1 to belt$/);
+    u.step(8, src);
+    s = builderScreenState(u, src, []);
+    expect([s.job, s.toBelt, statusText(s)]).toEqual([null, 2, 'Idle · 2 to belt']);
+  });
+});

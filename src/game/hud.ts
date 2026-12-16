@@ -57,7 +57,7 @@ export function vignetteCss(oxygen: number, suffocating: number): { opacity: str
 }
 
 /** The build keys, shown while build mode is open. */
-export const BUILD_PROMPT = 'B: done · 1–5: choose · wheel: turn · click: place · X: take back';
+export const BUILD_PROMPT = 'B: done · 1–6: choose · wheel or R: turn · click: place · X: take back';
 
 /** The prompt line: aboard, what E and a click do; on foot, what E or F would do here (in a room E works the hatch first). */
 export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'storage'> & { build?: BuildHud | null }): string {

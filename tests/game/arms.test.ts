@@ -760,6 +760,30 @@ describe('arms and belts (conveyor belts, 7 to 12)', () => {
     expect(base.belts.filter((b) => b.rider)).toHaveLength(1);
   });
 
+  it('saves riders once through the base, and keeps saved ones before its first step of a visit', () => {
+    const base = new Base();
+    base.setPort({ kind: 'port', x: 10, y: 0, z: 0, yaw: 0 });
+    lay3(base, 0, 0, 3, 1);
+    const drops = lay(), arms = new BaseArms(COMM), hold = new Cargo(1000);
+    go(arms, base, drops, DT, hold);
+    const a = drops.putHeld('block', REGOLITH, 0, 0, { x: 0.5, y: 0.5, z: 0.5 }, 77);
+    expect(arms.net.accept(a, 0, 77)).toBe(true);
+    go(arms, base, drops, 0.5, hold);
+    arms.keepRiders(base);
+    const saved = base.toJSON();
+    expect(saved.belts!.filter((b) => b.rider)).toHaveLength(1);
+    // Loaded: a new visit's arms, asked to keep riders before they have stepped, leave the saved ones alone.
+    const again = Base.fromJSON(JSON.parse(JSON.stringify(saved))), fresh = new BaseArms(COMM);
+    fresh.keepRiders(again);
+    expect(again.belts.filter((b) => b.rider)).toHaveLength(1);
+    const d2 = lay();
+    go(fresh, again, d2, DT, hold);
+    expect(riding(d2)).toHaveLength(1);
+    fresh.keepRiders(again);
+    expect(again.toJSON().belts!.filter((b) => b.rider)).toHaveLength(1);
+    expect(d2.saved()).toEqual([]);
+  });
+
   it('sends the builder no more than its queue needs from two storage units on joined runs, counting a put-on from its reach', () => {
     // Unit A at a run's start along +x to the builder; unit B at the start of a run along +z that joins it.
     const base = busyBuilder(), a = unit(base, -14, 0), b = unit(base, -8, -8);

@@ -1,7 +1,7 @@
 import { RECIPES, RECIPE_IDS, type RecipeId } from '../data/recipes';
 import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
-import { BuilderUnit, canMake, held } from './builderUnit';
+import { BuilderUnit, canMake, held, type JobOut } from './builderUnit';
 import type { Cargo } from './cargo';
 import { el, hex, setTitle } from './dom';
 import type { BlockIcons } from './itemIcons';
@@ -15,13 +15,21 @@ export interface BuilderCard {
   /** Each block material it takes, and how many the sources hold. */
   inputs: { material: number; have: number }[];
   canMake: number;
+  /** Where jobs queued from this card send their blocks: its Tray / Belt switch (conveyor belts, 10). */
+  out: JobOut;
 }
 
 export interface BuilderScreenState {
   cards: BuilderCard[];
   job: { recipe: RecipeId; share: number } | null;
   queue: RecipeId[];
+  /** Each queued job's way out, as `queue`: a Belt job's picture has an arrow badge. */
+  outs: JobOut[];
+  /** The job under way sends its block to the belt. */
+  jobToBelt: boolean;
   tray: Record<RecipeId, number>;
+  /** Finished blocks waiting for the arm to put them on a belt (the outbox). */
+  toBelt: number;
   /** What Take all would hand back: the tray, and with no job queued what the arm brought. */
   takeable: number;
   /** Jobs are queued but none could start: their inputs are not at hand. */
@@ -32,19 +40,29 @@ export interface BuilderScreenState {
   network: ScreenLine[];
 }
 
-/** What the builder screen shows now (base part 1b, 3), and whether its arm is fetching a block. */
-export function builderScreenState(u: BuilderUnit, sources: readonly Cargo[], network: ScreenLine[], fetching = false): BuilderScreenState {
+/**
+ * What the builder screen shows now (base part 1b, 3), whether its arm is fetching a block, and each card's Tray / Belt
+ * switch (`outs`, the session's; Tray where unset).
+ */
+export function builderScreenState(
+  u: BuilderUnit, sources: readonly Cargo[], network: ScreenLine[], fetching = false, outs: Readonly<Partial<Record<RecipeId, JobOut>>> = {},
+): BuilderScreenState {
+  let toBelt = 0;
+  for (const st of u.outbox.put.stacks) toBelt += st.count;
   return {
     cards: RECIPE_IDS.map((r) => {
       const rc = RECIPES[r];
       return {
         recipe: r, output: rc.output, count: rc.count, seconds: rc.seconds,
-        inputs: rc.takes.map((m) => ({ material: m, have: held(m, sources) })), canMake: canMake(r, sources),
+        inputs: rc.takes.map((m) => ({ material: m, have: held(m, sources) })), canMake: canMake(r, sources), out: outs[r] ?? 'tray',
       };
     }),
     job: u.job ? { recipe: u.job.recipe, share: 1 - u.job.left / RECIPES[u.job.recipe].seconds } : null,
     queue: [...u.queue],
+    outs: [...u.out],
+    jobToBelt: u.job?.out === 'belt',
     tray: { ...u.tray },
+    toBelt,
     takeable: u.takeable(),
     waiting: !u.job && u.queue.length > 0,
     fetching,
@@ -60,12 +78,13 @@ export function takeAllText(took: number, left: number): { text: string; warn: b
 
 /**
  * "25% · 2 waiting" (the job's block is shown as a picture beside it), "Arm fetching blocks · 2 queued" (its arm brings
- * them), "Waiting for blocks · 2 queued", "Idle".
+ * them), "Waiting for blocks · 2 queued", "Idle"; then " · 3 to belt" while finished blocks wait for the belt.
  */
 export function statusText(s: BuilderScreenState): string {
-  if (s.job) return `${Math.round(s.job.share * 100)}%${s.queue.length ? ` · ${s.queue.length} waiting` : ''}`;
-  if (s.waiting) return `${s.fetching ? 'Arm fetching blocks' : 'Waiting for blocks'} · ${s.queue.length} queued`;
-  return 'Idle';
+  const belt = s.toBelt > 0 ? ` · ${s.toBelt} to belt` : '';
+  if (s.job) return `${Math.round(s.job.share * 100)}%${s.queue.length ? ` · ${s.queue.length} waiting` : ''}${belt}`;
+  if (s.waiting) return `${s.fetching ? 'Arm fetching blocks' : 'Waiting for blocks'} · ${s.queue.length} queued${belt}`;
+  return `Idle${belt}`;
 }
 
 /**
@@ -82,6 +101,10 @@ export interface BuilderSource {
   make(r: RecipeId, n: number | 'all'): void;
   takeAll(): void;
   clear(): void;
+  /** A card's Tray / Belt switch set. */
+  setOut(r: RecipeId, out: JobOut): void;
+  /** A click on queued job i's picture: it goes the other way. */
+  flip(i: number): void;
 }
 
 /**
@@ -182,6 +205,11 @@ export class BuilderScreen {
     return box;
   }
 
+  /** A Belt job's arrow badge on its picture. */
+  private badge(pic: HTMLElement, belt: boolean): void {
+    if (belt) el('span', 'bs-badge', pic, '⟶');
+  }
+
   private button(parent: HTMLElement, text: string, on: () => void, disabled = false): void {
     const b = el('button', 'bs-btn', parent, text);
     b.type = 'button';
@@ -199,6 +227,13 @@ export class BuilderScreen {
       el('div', 'bs-time', card, `${c.seconds} s · ${c.count} →1`);
       const ins = el('div', 'bs-ins', card);
       for (const i of c.inputs) this.pic(ins, i.material, i.have > 0 ? 'bs-in' : 'bs-in bs-none', i.have);
+      const tog = el('div', 'bs-row bs-tog', card);
+      for (const [out, text] of [['tray', 'Tray'], ['belt', 'Belt ⟶']] as const) {
+        const b = el('button', c.out === out ? 'bs-btn on' : 'bs-btn', tog, text);
+        b.type = 'button';
+        setTitle(b, out === 'tray' ? 'Jobs queued from here go to the tray' : 'Jobs queued from here go out by belt');
+        b.onclick = () => this.source.setOut(c.recipe, out);
+      }
       const row = el('div', 'bs-row', card);
       this.button(row, 'Make 1', () => this.source.make(c.recipe, 1));
       this.button(row, 'Make 10', () => this.source.make(c.recipe, 10));
@@ -209,9 +244,14 @@ export class BuilderScreen {
     if (s.job) this.pic(status, RECIPES[s.job.recipe].output, 'bs-making');
     this.statusText = el('span', '', status, statusText(s));
     const queue = el('div', 'bs-queue', side);
-    if (s.job) this.pic(queue, RECIPES[s.job.recipe].output, 'bs-job');
+    if (s.job) this.badge(this.pic(queue, RECIPES[s.job.recipe].output, 'bs-job'), s.jobToBelt);
     const shown = T.base.builder.queueShown;
-    for (const r of s.queue.slice(0, shown)) this.pic(queue, RECIPES[r].output, 'bs-q');
+    s.queue.slice(0, shown).forEach((r, i) => {
+      const p = this.pic(queue, RECIPES[r].output, 'bs-q bs-flip');
+      this.badge(p, s.outs[i] === 'belt');
+      setTitle(p, `${material(RECIPES[r].output).name}: ${s.outs[i] === 'belt' ? 'out by belt' : 'to the tray'} (click to change)`);
+      p.onclick = () => this.source.flip(i);
+    });
     if (s.queue.length > shown) el('span', 'bs-more', queue, `+${s.queue.length - shown}`);
     this.button(side, 'Clear queue', () => this.source.clear(), s.queue.length === 0);
     el('div', 'bs-label', side, 'Tray');

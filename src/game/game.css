@@ -167,6 +167,9 @@
 .bs-ins, .bs-queue, .bs-tray { display: flex; flex-wrap: wrap; gap: 4px; }
 .bs-queue .bs-pic { width: 28px; height: 28px; }
 .bs-job { outline: 2px solid #5dff8f; }
+.bs-flip { cursor: pointer; }
+.bs-badge { position: absolute; right: -3px; top: -6px; font-size: 13px; font-weight: 700; color: #ffe38a; text-shadow: 0 0 3px #000; pointer-events: none; }
+.bs-tog .bs-btn.on { color: #e9fff0; background: #1f7a4a; border-color: #2f9a5e; }
 .bs-time, .bs-label, .bs-hint { font-size: 12px; opacity: 0.75; }
 .bs-row { display: flex; gap: 4px; }
 .bs-btn { font: inherit; font-size: 12px; padding: 3px 6px; color: #f4f6ff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 3px; cursor: pointer; }

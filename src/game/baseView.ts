@@ -86,7 +86,8 @@ export class LeakMarker {
 
 /**
  * The base in the scene (base part 1b): machines on their legs, unfolding when new; each extractor's and storage unit's
- * arm (posed by the session) and each storage unit's light; hatches with their status screens; the leak marker. A hatch-screen stand-in and the marker are shown until the scene's shaders are warmed.
+ * arm (posed by the session) and each storage unit's light; the loading port's arm; hatches with their status screens;
+ * the leak marker. A hatch-screen stand-in, the marker and the port's arm are shown until the scene's shaders are warmed.
  */
 export class BaseView {
   private readonly shown = new Map<number, Shown>();
@@ -94,6 +95,8 @@ export class BaseView {
   private readonly standInScreen = makeScreen();
   private readonly standIn = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), this.standInScreen.material);
   readonly leak: LeakMarker;
+  /** The loading port's arm (conveyor belts, 9): made at load, posed by the session once the port has its arm. */
+  readonly portArm: ArmModel;
   private readonly hatchShown = new Map<number, { model: HatchModel; screen: Screen }>();
   private roomsRev = -1;
   private lastLines = '';
@@ -101,12 +104,16 @@ export class BaseView {
   constructor(private readonly add: Add, private readonly detach: Detach, private readonly mats: ModelMaterials) {
     add(this.standIn, MODULE_KEY);
     this.leak = new LeakMarker(add, detach);
+    this.portArm = buildArm(mats);
+    add(this.portArm.root, MODULE_KEY);
   }
 
   /** The scene's shaders are compiled: the stand-in goes out of sight. */
   warmed(): void {
     this.standIn.visible = false;
     this.leak.warmed();
+    // Out of sight until the session poses it, so it never shows at the origin.
+    this.portArm.root.visible = false;
   }
 
   modelOf(id: number): ModuleModel | undefined {
@@ -235,6 +242,7 @@ export class BaseView {
       this.freeScreen(s.screen);
     }
     this.hatchShown.clear();
+    this.freeArm(this.portArm);
     this.leak.dispose();
     this.detach(this.standIn);
     this.standIn.geometry.dispose();

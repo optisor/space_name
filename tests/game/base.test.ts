@@ -3,7 +3,7 @@ import { STARTER_KIT, type ModuleKind } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, aimGround, armPost, builderFits, builderLooked, builderPost, builderRect, distToRect, extractorPost, groundBelow, heading, legPoints, overlap, plan,
-  planBelt, planHatch, pickPiece, removeRefusal, storeFull, toLocal, turn, wrap, type BeltEnv, type NewModule, type PlaceEnv,
+  pieceRects, planBelt, planHatch, pickPiece, portPost, removeRefusal, storeFull, toLocal, turn, wrap, type BeltEnv, type NewModule, type PlaceEnv,
 } from '../../src/game/base';
 import { BlockCargo } from '../../src/game/cargo';
 import { BuilderUnit } from '../../src/game/builderUnit';
@@ -311,6 +311,18 @@ describe('storage units', () => {
     const flat = new Base(), f = flat.add(mod('storage', 40, 0)), fp = armPost(f)!, W = T.base.arm.postWidth / 2;
     expect(plan(flat, 'generator', { x: fp.x + W - 0.1 + 1, y: 0, z: fp.z }, 0, env()).why).toBe('Blocked');
     expect(plan(flat, 'generator', { x: fp.x + W + 0.1 + 1, y: 0, z: fp.z }, 0, env()).why).toBeNull();
+  });
+
+  it("stands the port's arm post at [0.9, -0.6] from the port, solid and kept clear (conveyor belts, 9)", () => {
+    const base = new Base(), port = { kind: 'port' as const, x: 40, y: 0.3, z: 40, yaw: 0 };
+    base.setPort(port);
+    const p = portPost(port), W = T.base.arm.postWidth / 2;
+    expect([p.x, p.y, p.z]).toEqual([40.9, 0.3, 39.4]);
+    expect(base.shape().solid(p.x, p.y + 0.1, p.z)).toBe(true);
+    expect(pieceRects(base).some((r) => distToRect(r, p) === 0 && r.hx === W)).toBe(true);
+    // A generator whose −x side covers the post but stops short of the port itself.
+    expect(plan(base, 'generator', { x: p.x + W - 0.1 + 1, y: 0, z: p.z }, 0, env()).why).toBe('Blocked');
+    expect(plan(base, 'generator', { x: p.x + W + 0.1 + 1, y: 0, z: p.z }, 0, env()).why).toBeNull();
   });
 });
 

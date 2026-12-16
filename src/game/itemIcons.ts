@@ -7,6 +7,7 @@ import { buildFigure, type Figure } from './figure';
 import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './itemModels';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
+import { buildBeltMetre } from './beltView';
 import { BUILD_VIEW, buildHatch, buildModule, setLegs } from './moduleModels';
 
 /**
@@ -179,20 +180,16 @@ export function makeBlockIcons(stage: Stage): BlockIcons {
   return out;
 }
 
-/** The build strip's pictures: the three machines and the hatch (base part 1b, 5); '' without WebGL. */
+/** The build strip's pictures: the machines, the hatch, the storage unit and a belt metre (base part 1b, 5); '' without WebGL. */
 export type BuildIcons = Readonly<Record<BuildKind, string>>;
 export const NO_BUILD_ICONS: BuildIcons = Object.fromEntries(BUILD_KINDS.map((k) => [k, ''])) as Record<BuildKind, string>;
 
 export function makeBuildIcons(stage: Stage): BuildIcons {
   const px = T.equip.iconPx, out = {} as Record<BuildKind, string>;
   for (const k of BUILD_KINDS) {
-    // Placeholder: no belt picture yet.
-    if (k === 'belt') {
-      out[k] = '';
-      continue;
-    }
     let root: THREE.Object3D;
     if (k === 'hatch') root = buildHatch(stage.mats).root;
+    else if (k === 'belt') root = buildBeltMetre(stage.mats);
     else {
       const m = buildModule(k, stage.mats);
       setLegs(m, [0.4, 0.4, 0.4, 0.4]);

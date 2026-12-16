@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { Base, type HatchEnv, type PlaceEnv } from '../../src/game/base';
-import { BuildMode, snapYaw, type BuildEnv } from '../../src/game/buildMode';
+import { BUILD_KINDS } from '../../src/data/modules';
+import { Base, dirFacing, type BeltEnv, type HatchEnv, type PlaceEnv } from '../../src/game/base';
+import { BuildMode, buildKeyIndex, snapYaw, type BuildEnv } from '../../src/game/buildMode';
 import { ModelMaterials } from '../../src/game/itemModels';
 import type { Solidity } from '../../src/game/player';
 import { EMPTY, type Cell } from '../../src/game/rooms';
@@ -12,8 +13,11 @@ const FLAT: Solidity = (_x, y) => -y;
 const STEP = (15 * Math.PI) / 180;
 const place = (o: Partial<PlaceEnv> = {}): PlaceEnv => ({ world: FLAT, lander: { x: 0, y: 0, z: 0 }, bodies: [], short: () => null, ...o });
 const hatch = (o: Partial<HatchEnv> = {}): HatchEnv => ({ world: (_x, y) => (y < 0 ? BASALT : EMPTY), lander: { x: 0, y: 0, z: 0 }, bodies: [], short: () => null, ...o });
-const env = (o: { place?: Partial<PlaceEnv>; hatch?: Partial<HatchEnv>; cell?: Cell | null } = {}): BuildEnv =>
-  ({ place: place(o.place), hatch: hatch(o.hatch), aimCell: () => (o.cell === undefined ? { x: 20, y: 0, z: 0 } : o.cell) });
+const belt = (o: Partial<BeltEnv> = {}): BeltEnv => ({ ...hatch(), ...o });
+const env = (o: { place?: Partial<PlaceEnv>; hatch?: Partial<HatchEnv>; belt?: Partial<BeltEnv>; cell?: Cell | null } = {}): BuildEnv => {
+  const cell = () => (o.cell === undefined ? { x: 20, y: 0, z: 0 } : o.cell);
+  return { place: place(o.place), hatch: hatch(o.hatch), belt: belt(o.belt), aimCell: cell, beltCell: cell };
+};
 const EYE = { x: 20, y: 1.65, z: 6 };
 const l = Math.hypot(1.65, 6);
 /** From EYE down to the ground at (20, 0, 0). */
@@ -91,6 +95,41 @@ describe('build mode', () => {
     b.turn(1);
     expect(b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env())!).toMatchObject({ kind: 'hatch', dir: 1 });
     expect(added[0].rotation.y).toBeCloseTo(Math.PI / 2, 9);
+  });
+
+  it('chooses Belt with key 6 and turns it a quarter at a time', () => {
+    expect(buildKeyIndex('belt1')).toBe(0);
+    expect(buildKeyIndex('build5')).toBe(4);
+    expect(BUILD_KINDS[buildKeyIndex('build6')]).toBe('belt');
+    expect(buildKeyIndex('jump')).toBe(-1);
+    const { b } = mode();
+    b.start(0.3);
+    expect(b.choose(buildKeyIndex('build6'))).toBe(true);
+    expect(b.kind).toBe('belt');
+    b.turn(-1);
+    expect(b.yaw).toBeCloseTo(-Math.PI / 2, 9);
+  });
+
+  it('stands a belt metre ghost in the cell a block would go into, pointing the way you face', () => {
+    const { b, added } = mode();
+    // Yaw 0 looks along −z: the belt carries that way, dirFacing of the heading.
+    b.start(0);
+    b.choose(5);
+    const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env())!;
+    expect(p).toEqual({ kind: 'belt', x: 20, y: 0, z: 0, dir: dirFacing(Math.PI), why: null });
+    expect(p.kind === 'belt' && p.dir).toBe(2);
+    expect(added).toHaveLength(1);
+    expect(added[0].position.toArray()).toEqual([20.5, 0, 0.5]);
+    expect(added[0].rotation.y).toBeCloseTo(Math.PI, 9);
+    expect(colourOf(added[0])).toBe(T.base.ghostOk);
+    b.turn(1);
+    expect(b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env())!).toMatchObject({ kind: 'belt', dir: 3 });
+    expect(added[0].rotation.y).toBeCloseTo((3 * Math.PI) / 2, 9);
+    const bad = b.update(T.base.recheck, new Base(), EYE, AT_GROUND, FLAT, env({ belt: { short: () => 'None left in the kit' } }))!;
+    expect(bad.why).toBe('None left in the kit');
+    expect(colourOf(added[0])).toBe(T.base.ghostBad);
+    expect(b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env({ cell: null }))).toBeNull();
+    expect(added[0].visible).toBe(false);
   });
 
   it('works the placement out again at once when asked, as a click does before placing', () => {

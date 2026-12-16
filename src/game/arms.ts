@@ -3,7 +3,7 @@ import { MODULES, WATER_ORE, waterShare } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Drop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import { builderPost, distToRect, extractorPost, pieceRects, storagePost, turn, type Base, type Module, type Rect } from './base';
+import { builderPost, distToRect, extractorPost, pieceRects, portPost, storagePost, turn, type Base, type Module, type Rect } from './base';
 import type { ShapeModule } from './baseShape';
 import { BeltNet } from './belts';
 import type { BuilderUnit } from './builderUnit';
@@ -49,8 +49,7 @@ export const storageSite = (m: Module): ArmSite =>
  * ground, letting go over the chute's top, its claw clearing the port's top.
  */
 export function portSite(p: ShapeModule): ArmSite {
-  const [px, pz] = turn(A.post.port[0], A.post.port[1], p.yaw);
-  return site(p.x, p.y, p.z, p.yaw, { x: p.x + px, y: p.y, z: p.z + pz }, A.into.port, p.y + T.loadingPort.size[1]);
+  return site(p.x, p.y, p.z, p.yaw, portPost(p), A.into.port, p.y + T.loadingPort.size[1]);
 }
 
 /**
@@ -372,8 +371,12 @@ export class BaseArms {
     return this.holdIn?.toJSON() ?? null;
   }
 
-  /** Writes what rides the belts into the base's belt metres, as a save keeps it (`Belt.rider`). */
+  /**
+   * Writes what rides the belts into the base's belt metres, as a save keeps it (`Belt.rider`). Before the belts are
+   * loaded with this visit's drops (its first step), the metres keep the riders they were loaded with.
+   */
   keepRiders(base: Base): void {
+    if (!this.drops) return;
     const byId = new Map(this.net.riders().map((r) => [r.id, r]));
     for (const b of base.belts) {
       const r = byId.get(b.id);

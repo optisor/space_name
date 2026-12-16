@@ -11,20 +11,22 @@ import { WORLD_LOOKS } from '../render/presets';
 import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
+import { replacesGround } from '../voxel/tools';
 import type { Drop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, NO_ROOM_AIR, beyond, builderFits, builderLooked, distToRect, groundBelow, pickPiece, rectOf, storeFull, sunHeight, takeBackRefusal, type Hatch, type HatchSide, type Network,
-  type RoomAir, type RoomStatus, type Side,
+  Base, NO_ROOM_AIR, beyond, builderFits, builderLooked, distToRect, groundBelow, pickPiece, planBelt, rectOf, storeFull, sunHeight, takeBackRefusal, type BeltEnv, type Dir,
+  type Hatch, type HatchSide, type Network, type RoomAir, type RoomStatus, type Side,
 } from './base';
 import { feedIce } from './baseCost';
 import { NO_SHAPE, type BaseShape } from './baseShape';
 import { BaseView } from './baseView';
-import { BuildMode, type BuildPlacement } from './buildMode';
-import { BuilderUnit, builderSpot, canMake } from './builderUnit';
+import { BeltView } from './beltView';
+import { BuildMode, buildKeyIndex, type BuildPlacement } from './buildMode';
+import { BuilderUnit, builderSpot, canMake, type JobOut } from './builderUnit';
 import { builderScreenState, takeAllText, type BuilderScreenState, type BuilderSource } from './builderScreen';
 import { BuilderView } from './builderView';
 import { Breathing } from './breathing';
@@ -149,8 +151,6 @@ const CHEST = O.chest;
 /** A pack at or below this charge is empty (the gear's own tolerance). */
 const EMPTY = 1e-9;
 const BELT_KEYS: readonly Action[] = ['belt1', 'belt2', 'belt3', 'belt4'];
-/** Keys that choose 1 to 5 in build mode: the belt keys, then 5. */
-const BUILD_KEYS: readonly Action[] = [...BELT_KEYS, 'build5'];
 const C = T.cockpit;
 /** The cabin's yaw: the lander's hatch faces +z, so the seat looks out of the front window toward −z (camera yaw 0). */
 const CABIN_YAW = 0;
@@ -270,6 +270,10 @@ export class GameSession {
   private baseView: BaseView | null = null;
   /** Build mode and its ghost, made at the start of each visit. */
   private build: BuildMode | null = null;
+  /** The belt metres in the scene (conveyor belts, 4), made at the start of each visit. */
+  private beltView: BeltView | null = null;
+  /** Each builder card's Tray / Belt switch (conveyor belts, 10): Tray where unset. */
+  private readonly builderOuts: Partial<Record<RecipeId, JobOut>> = {};
   /** The modules' collision shapes, added to the world's blocks in `solid`. */
   private shape: BaseShape = NO_SHAPE;
   /** The room air where the player's chest is, worked out each step. */
@@ -544,6 +548,9 @@ export class GameSession {
     // A hatch-screen stand-in and the leak marker go in now, like the helmet lamp, so warmShaders compiles for them.
     this.baseView = new BaseView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.baseView.sync(this.base, false);
+    // The belts' instanced meshes are in the scene while the shaders warm, belts or none (conveyor belts, 4).
+    this.beltView = new BeltView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
+    this.beltView.sync(this.base);
     // The builder's model is in the scene (shown) while the shaders warm, whether or not it has been unloaded yet.
     this.builderView = new BuilderView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.builderView.sync(this.base.builder);
@@ -559,6 +566,7 @@ export class GameSession {
     this.cockpit.show(true);
     s.warmShaders();
     this.baseView.warmed();
+    this.beltView.warmed();
     this.builderView.warmed();
     this.groundView.warmed();
     this.groundView.sync(this.groundItems.items);
@@ -595,6 +603,8 @@ export class GameSession {
     this.build = null;
     this.baseView?.dispose();
     this.baseView = null;
+    this.beltView?.dispose();
+    this.beltView = null;
     this.builderView?.dispose();
     this.builderView = null;
     this.arms = null;
@@ -912,7 +922,7 @@ export class GameSession {
   /** Browser checks: the builder screen's state (whether or not it is open), or null before the builder arrives. */
   debugBuilder(): BuilderScreenState | null {
     const u = this.base.builder;
-    return u ? builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun))) : null;
+    return u ? builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun)), false, this.builderOuts) : null;
   }
 
   /**
@@ -935,6 +945,58 @@ export class GameSession {
         id, kg: s.put.kg(), inKg: s.inKg(), full: storeFull(s),
       })),
     };
+  }
+
+  /**
+   * Browser checks (conveyor belts, 13): each belt metre (by index, as the arms' graph has them: its id, cell, direction,
+   * next metre, start or end, and its rider's drop id and progress), each end's owner (the arm's key: 0 the builder's,
+   * −3 the port's, a storage unit's id; −1 nobody) and run end, and the riders as a save keeps them.
+   */
+  debugBelts(): {
+    belts: { i: number; id: number; x: number; y: number; z: number; dir: Dir; next: number; start: boolean; end: boolean; rider: number | null; progress: number | null }[];
+    ends: { i: number; owner: number }[]; runs: { start: number; end: number }[];
+    riders: { id: number; item: unknown; progress: number }[];
+  } {
+    const a = this.arms, net = a?.net, riders = net ? [...net.riders()] : [];
+    const byBelt = new Map(riders.map((r) => [r.id, r.progress]));
+    const belts = net
+      ? Array.from({ length: net.length }, (_, i) => {
+        const id = net.idAt(i), b = this.base.belts.find((t) => t.id === id);
+        return {
+          i, id, x: b?.x ?? NaN, y: b?.y ?? NaN, z: b?.z ?? NaN, dir: b?.dir ?? 0, next: net.next(i), start: net.isStart(i), end: net.isEnd(i),
+          rider: net.riderAt(i)?.id ?? null, progress: byBelt.get(id) ?? null,
+        };
+      })
+      : [];
+    return {
+      belts,
+      ends: belts.filter((b) => b.end).map((b) => ({ i: b.i, owner: a!.endOwner(b.i) })),
+      runs: belts.filter((b) => b.start).map((b) => ({ start: b.i, end: a!.runEnd(b.i) })),
+      riders,
+    };
+  }
+
+  /**
+   * Browser checks: lays a belt metre in a cell pointing `dir` (0 +z, 1 +x, 2 −z, 3 −x) as a click in build mode would,
+   * from the kit unless building is free; returns why not, or null once it is laid.
+   */
+  debugLayBelt(x: number, y: number, z: number, dir: Dir): string | null {
+    const cells = this.roomWorld();
+    if (!cells) return 'Not yet: the ground is loading';
+    const cell = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
+    const p = planBelt(this.base, cell, (((dir % 4) + 4) % 4) as Dir, {
+      world: cells.cell, lander: this.lander.at, bodies: this.standing(), short: this.shortFor, replaces: this.beltReplaces,
+    });
+    if (p.why) return p.why;
+    this.scene.dig?.clearGround(p);
+    this.base.build(p, !this.freeBuild);
+    this.saveNow();
+    return null;
+  }
+
+  /** Browser checks: sets the builder screen's Tray / Belt switch for a recipe (as a click on its card would). */
+  debugBuilderOut(r: RecipeId, out: JobOut): void {
+    this.builderOuts[r] = out;
   }
 
   /** Browser checks: sets the base's water and oxygen, kg, held to the stores' sizes. */
@@ -1270,6 +1332,7 @@ export class GameSession {
     const why = { text: '' }, m = this.selected, leaks = !this.roomsDirty;
     const r = this.scene.placeAimed(m, placeFrom(this.bag(), this.muleIfNear), (b) => {
       if (this.base.protects(b)) why.text = "Can't place a block in a machine's, the builder's or a hatch's footprint";
+      else if (this.base.beltAt(b.x, b.y, b.z)) why.text = "Can't place a block on a belt";
       else if (!seals(m) && this.base.refusesLeaky(b, leaks)) why.text = 'That block leaks: use brick, glass or cut stone';
       else if (this.player.overlaps(b)) why.text = "Can't place a block where you stand";
       else return false;
@@ -1321,11 +1384,14 @@ export class GameSession {
     this.onMessage('Laser battery empty: press R', true);
   }
 
-  /** "Protected by a module", at most every fullNoteEvery seconds while firing at such a block. */
-  private protectedNote(): void {
+  /**
+   * "Protected by a module" ("A belt stands on it" under a belt metre: conveyor belts, 3), at most every fullNoteEvery
+   * seconds while firing at such a block.
+   */
+  private protectedNote(b: Vec3): void {
     if (this.clock - this.lastProtected < O.fullNoteEvery) return;
     this.lastProtected = this.clock;
-    this.onMessage('Protected by a module', true);
+    this.onMessage(this.base.beltAt(b.x, b.y + 1, b.z) ? 'A belt stands on it' : 'Protected by a module', true);
   }
 
   // ---------- boarding, bodies, blasts and death ----------
@@ -1525,7 +1591,8 @@ export class GameSession {
   /** The machines' arms (machine arms design, 2): each takes what its machine needs from the drops within its reach. */
   private stepArms(dt: number): void {
     const drops = this.scene.dig?.drops;
-    if (drops && this.arms) this.arms.step(dt, this.base, drops, this.armWaits, this.armGround);
+    // The belts move their riders inside this step; the port's arm puts into the hold.
+    if (drops && this.arms) this.arms.step(dt, this.base, drops, this.armWaits, this.armGround, this.lander.hold);
   }
 
   /**
@@ -1582,13 +1649,22 @@ export class GameSession {
       view: () => {
         const u = this.base.builder;
         return u && this.builderOpen
-          ? builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun)), this.arms?.fetching() ?? false)
+          ? builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun)), this.arms?.fetching() ?? false, this.builderOuts)
           : null;
       },
       make: (r, n) => this.builderMake(r, n),
       takeAll: () => this.builderTakeAll(),
       clear: () => {
         if (this.base.builder?.clear()) this.dirty = true;
+      },
+      setOut: (r, out) => {
+        this.builderOuts[r] = out;
+      },
+      flip: (i) => {
+        const u = this.base.builder;
+        if (!u || !this.builderOpen) return;
+        u.flip(i);
+        this.dirty = true;
       },
     };
   }
@@ -1598,7 +1674,7 @@ export class GameSession {
     const u = this.base.builder;
     if (!u || !this.builderOpen) return;
     const want = n === 'all' ? canMake(r, this.builderSources(u)) : n;
-    if (u.enqueue(r, want) < want) this.onMessage('The builder queue is full', true);
+    if (u.enqueue(r, want, this.builderOuts[r] ?? 'tray') < want) this.onMessage('The builder queue is full', true);
     this.dirty = true;
   }
 
@@ -1694,11 +1770,11 @@ export class GameSession {
   }
 
   /**
-   * A key while build mode is open: 1 to 5 choose, X takes back, B or Esc close; V, G and the
+   * A key while build mode is open: 1 to 6 choose, R turns, X takes back, B or Esc close; V, G and the
    * backquote act as usual (false: not handled here); the rest wait until build mode closes.
    */
   private buildKey(a: Action): boolean {
-    const n = BUILD_KEYS.indexOf(a);
+    const n = buildKeyIndex(a);
     if (n >= 0) {
       this.build?.choose(n);
       return true;
@@ -1707,6 +1783,10 @@ export class GameSession {
       case 'build':
       case 'unfocus':
         this.closeBuild();
+        return true;
+      case 'swap':
+        // R turns the ghost as the wheel does.
+        this.build?.turn(1);
         return true;
       case 'remove':
         this.removeAimed();
@@ -1733,13 +1813,27 @@ export class GameSession {
       this.closeBuild();
       return;
     }
-    const cam = this.scene.camera, dir = cam.getWorldDirection(this.ray), cells = this.roomWorld();
+    const cam = this.scene.camera, dir = cam.getWorldDirection(this.ray), cells = this.roomWorld(), bodies = this.standing();
+    const hatch = { world: cells ? cells.cell : () => UNKNOWN, lander: this.lander.at, bodies, short: this.shortFor };
     b.update(dt, this.base, cam.position, dir, this.solid, {
-      place: { world: this.worldSolid, lander: this.lander.at, bodies: this.standing(), short: this.shortFor },
-      hatch: { world: cells ? cells.cell : () => UNKNOWN, lander: this.lander.at, bodies: this.standing(), short: this.shortFor },
+      place: { world: this.worldSolid, lander: this.lander.at, bodies, short: this.shortFor },
+      hatch,
+      belt: { ...hatch, replaces: this.beltReplaces },
       aimCell: () => this.scene.dig?.aim(cam.position, dir, T.base.reach)?.place ?? null,
+      // Where a block would go: the aimed partial ground itself, unless it is kept for a piece (conveyor belts, 2).
+      beltCell: () => {
+        const d = this.scene.dig, a = d?.aim(cam.position, dir, T.base.reach);
+        return d && a ? d.placeTarget(a, this.keepBlock).at : null;
+      },
     });
   }
+
+  /** A block a piece stands on or in: digging and placing leave it whole. */
+  private readonly keepBlock = (b: Vec3): boolean => this.base.protects(b);
+
+  /** Whether a belt metre may take a cell of partial ground, as a block placed there would (conveyor belts, 2). */
+  private readonly beltReplaces: NonNullable<BeltEnv['replaces']> = (c) =>
+    replacesGround(this.scene.dig?.info(c) ?? null) && !this.base.protects(c);
 
   /** Who no module may be built on: the player, the mule and the bodies lying on the ground (feet). */
   private standing(): Vec3[] {
@@ -1765,6 +1859,8 @@ export class GameSession {
       this.onMessage(p.why, true);
       return;
     }
+    // A belt metre on partial ground takes the cell as a block would: the ground goes, with no drop.
+    if (p.kind === 'belt') this.scene.dig?.clearGround(p);
     this.base.build(p, !this.freeBuild);
     this.baseView?.sync(this.base, true);
     this.recheckRooms();
@@ -1773,12 +1869,15 @@ export class GameSession {
     this.saveNow();
   }
 
-  /** X in build mode: the aimed machine or hatch comes back into the kit (base part 1b, 5), unless it may not. */
+  /**
+   * X in build mode: the aimed machine, hatch or belt metre comes back into the kit (base part 1b, 5), unless it may
+   * not; what rode the metre is let go there, an ordinary drop.
+   */
   private removeAimed(): void {
     const cam = this.scene.camera;
     const hit = pickPiece(this.base, cam.position, cam.getWorldDirection(this.ray), T.base.reach);
     if (!hit) {
-      this.onMessage('Aim at a machine or a hatch to take it back', true);
+      this.onMessage('Aim at a machine, a hatch or a belt to take it back', true);
       return;
     }
     this.setChest();
@@ -1787,6 +1886,8 @@ export class GameSession {
       this.onMessage(why, true);
       return;
     }
+    const drops = this.scene.dig?.drops, net = this.arms?.net;
+    if (hit.kind === 'belt' && drops && net) net.drop(net.indexOf(hit.belt.id), drops);
     const { kind, fromKit } = this.base.takeBack(hit);
     this.baseView?.sync(this.base, false);
     this.recheckRooms();
@@ -2054,6 +2155,7 @@ export class GameSession {
     this.setFade();
     this.drawMule();
     this.drawArms();
+    this.beltView?.update(this.base, this.clock);
     this.groundView?.sync(this.groundItems.items);
     // One cue for F: while an item drop wins it, the block drop's outline is not drawn.
     this.scene.setDropOutline(!this.itemWinsF());
@@ -2104,7 +2206,7 @@ export class GameSession {
     const aim = s.aimed();
     if (powered && this.firing && laser && this.active() && aim && s.aimedBlock()?.exists && this.base.protects(aim.block)) {
       // The beam does nothing to a block a module stands on, so the pack is not drained for it.
-      this.protectedNote();
+      this.protectedNote(aim.block);
     } else if (powered && this.firing && laser && this.active() && aim && s.aimedBlock()?.exists) {
       powered = g.drain(this.loadedPack(), dt, this.tier);
       const c = this.laserCharge();
@@ -2193,7 +2295,8 @@ export class GameSession {
 
   /**
    * Poses each arm's model where its arm is; an extractor's or a storage unit's shows once posed and its machine has
-   * unfolded (the builder's shows with the builder). Sets each storage unit's light. Allocates nothing.
+   * unfolded (the builder's shows with the builder, the port's once posed). Sets each storage unit's light. Allocates
+   * nothing.
    */
   private drawArms(): void {
     this.base.stores.forEach(this.drawStore);
@@ -2203,6 +2306,12 @@ export class GameSession {
       const arm = a.list[i];
       if (arm.key === BUILDER_ARM) {
         if (this.builderView) poseArm(this.builderView.arm, arm, this.armPose);
+        continue;
+      }
+      if (arm.kind === 'port') {
+        if (!v) continue;
+        poseArm(v.portArm, arm, this.armPose);
+        v.portArm.root.visible = true;
         continue;
       }
       const m = v?.armOf(arm.key);
@@ -2565,12 +2674,19 @@ export class GameSession {
     };
   }
 
-  /** The player record now, as a copy, so a write landing later saves this moment. */
+  /**
+   * The player record now, as a copy, so a write landing later saves this moment. Every save comes through here: the
+   * belts' riders are written into the base first (each is a held drop, not among the saved drops, so it is saved once),
+   * and the hold is saved with what the port's arm carries to it.
+   */
   private record(): PlayerRecord {
-    const pl = this.player;
+    const pl = this.player, arms = this.arms;
+    arms?.keepRiders(this.base);
+    const held = arms?.holdJSON();
+    const hold = held ? Cargo.fromJSON(held) : this.lander.hold;
     return decodePlayer(encodePlayer({
       v: 4, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
-      jet: pl.jet, gear: this.gear, hold: this.lander.hold, locker: this.lander.locker, mule: this.mule, oxygen: this.oxygen,
+      jet: pl.jet, gear: this.gear, hold, locker: this.lander.locker, mule: this.mule, oxygen: this.oxygen,
       crew: this.crew, chargeSize: this.chargeSize, drops: this.scene.savedDrops(), groundItems: this.groundItems.saved(), shipAir: this.shipAir,
       base: this.base,
     }));

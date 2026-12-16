@@ -80,6 +80,9 @@ export const extractorPost = (m: { x: number; y: number; z: number; yaw: number;
 export const storagePost = (m: { x: number; y: number; z: number; yaw: number; legs: readonly number[] }): Vec3 =>
   postFoot(m, m.y - m.legs[1], B.arm.post.storage);
 
+/** The loading port's arm's post (conveyor belts, 9): off the port's middle in its frame, standing on the port's ground. */
+export const portPost = (p: { x: number; y: number; z: number; yaw: number }): Vec3 => postFoot(p, p.y, B.arm.post.port);
+
 /**
  * Whether a storage unit's store has no room for another light block (`fullBelowKg`), counting what rides in and what is
  * lent out: its light turns amber (logistics design, 3).
@@ -796,7 +799,8 @@ export class Base {
       const post = armPost(m);
       if (post) shapes.push({ kind: 'post', ...post, yaw: m.yaw });
     }
-    if (this.portShape) shapes.push(this.portShape);
+    // The port's arm's post with the port (conveyor belts, 9).
+    if (this.portShape) shapes.push(this.portShape, { kind: 'post', ...portPost(this.portShape), yaw: this.portShape.yaw });
     this.shapeNow = new BaseShape(shapes);
   }
 }
@@ -868,7 +872,7 @@ const portRect = (p: ShapeModule): Rect => ({ x: p.x, z: p.z, yaw: p.yaw, hx: ex
 
 /**
  * Footprints a new piece keeps clear of besides machines, hatches and the builder: the machine arms' posts (machine arms
- * design, 2) and the loading port.
+ * design, 2), the loading port and its arm's post (conveyor belts, 9).
  */
 function fixtures(base: Base): Rect[] {
   const out: Rect[] = [];
@@ -877,7 +881,7 @@ function fixtures(base: Base): Rect[] {
     const post = armPost(m);
     if (post) out.push(postRect(post, m.yaw));
   }
-  if (base.port) out.push(portRect(base.port));
+  if (base.port) out.push(portRect(base.port), postRect(portPost(base.port), base.port.yaw));
   return out;
 }
 
