@@ -193,7 +193,9 @@
 .stores-panel * { box-sizing: border-box; }
 .sp-title { letter-spacing: 2px; color: #c8ffd9; }
 .sp-body { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; min-height: 0; overflow: hidden; }
-.sp-units { display: grid; gap: 8px; align-content: start; overflow-y: auto; }
+.sp-units { overflow-y: auto; }
+.sp-units .sp-list { display: grid; gap: 8px; align-content: start; }
+.stores-panel [hidden] { display: none !important; }
 .sp-unit.off { opacity: 0.45; }
 .sp-h { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid #1b3a2a; padding-bottom: 4px; margin-bottom: 6px; color: #c8ffd9; }
 .sp-h span { color: #8cf0b4; font-weight: 400; }

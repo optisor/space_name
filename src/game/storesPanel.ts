@@ -137,6 +137,22 @@ export function storesPanelState(s: StoresPanelInput): StoresPanelState {
   };
 }
 
+/**
+ * What a rebuild of the panel's elements depends on: the units, each unit's pictures and the order lines, by id. Counts,
+ * states, the hold, the note and the hot and red pictures change in place.
+ */
+export function structureKey(s: StoresPanelState): string {
+  let k = '';
+  for (const u of s.units) {
+    k += `u${u.id}[`;
+    for (const p of u.pics) k += `${p.key},`;
+    k += ']';
+  }
+  k += '|';
+  for (const l of s.lines) k += `${l.id},`;
+  return k;
+}
+
 /** What the panel works on: the session's world. */
 export interface StoresWorld {
   /** The base's orders; null with no visit. */
@@ -198,15 +214,40 @@ export function storesSource(w: StoresWorld): StoresSource {
   };
 }
 
+/** A unit column's elements that change in place. */
+interface UnitEls { col: HTMLElement; name: Text; kg: HTMLElement; fill: HTMLElement; why: HTMLElement; slots: SlotEls[] }
+interface SlotEls { slot: HTMLElement; count: HTMLElement; ordered: HTMLElement }
+interface LineEls { row: HTMLElement; text: HTMLElement; kg: HTMLElement; state: HTMLElement }
+
+const setClass = (e: HTMLElement, c: string): void => {
+  if (e.className !== c) e.className = c;
+};
+const setShown = (e: HTMLElement, on: boolean): void => {
+  if (e.hidden === on) e.hidden = !on;
+};
+const setTextIf = (e: HTMLElement | Text, t: string): void => {
+  if (e.textContent !== t) e.textContent = t;
+};
+
 /**
  * The panel on the page. Opening frees the mouse; Esc or a click on the view (which takes the mouse back) closes it.
- * Redrawn only when what it shows changed; the session calls `refresh` at the HUD's rate while it is open.
+ * Its elements are rebuilt only when the units, their pictures or the order lines change (`structureKey`), keeping both
+ * lists' scroll; counts, states and the rest change in place, so a click is never lost to a redraw. The session calls
+ * `refresh` at the HUD's rate while it is open.
  */
 export class StoresPanel {
   onClose: () => void = () => {};
   private readonly root: HTMLElement;
-  private readonly body: HTMLElement;
-  private key = '';
+  private readonly unitsCol: HTMLElement;
+  private readonly unitList: HTMLElement;
+  private readonly order: HTMLElement;
+  private readonly lineList: HTMLElement;
+  private readonly hold: HTMLElement;
+  private readonly fits: HTMLElement;
+  private readonly note: HTMLElement;
+  private units: UnitEls[] = [];
+  private lines: LineEls[] = [];
+  private key: string | null = null;
   private hot: string | null = null;
   private refusal: Refusal | null = null;
   /** When the refused picture went red, ms (performance.now). */
@@ -217,7 +258,15 @@ export class StoresPanel {
     const r = (this.root = el('div', 'stores-panel', parent));
     r.hidden = true;
     el('div', 'sp-title', r, 'BASE STORES');
-    this.body = el('div', 'sp-body', r);
+    const body = el('div', 'sp-body', r);
+    this.unitsCol = el('div', 'sp-units', body);
+    this.unitList = el('div', 'sp-list', this.unitsCol);
+    this.order = el('div', 'sp-order', body);
+    const h = el('div', 'sp-h', this.order, 'ORDER TO THE HOLD');
+    this.hold = el('span', '', h);
+    this.lineList = el('div', 'sp-list', this.order);
+    this.fits = el('div', 'sp-fits', this.order);
+    this.note = el('div', 'sp-note', this.order);
     el('p', 'sp-hint', r, 'Click a picture: one more to the hold. Shift-click: five more. Right-click: one less. Right-click a line: cancel it. Esc closes.');
     // The panel's own right-clicks never open the page's menu.
     r.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -242,7 +291,7 @@ export class StoresPanel {
   open(): void {
     if (this.isOpen()) return;
     this.root.hidden = false;
-    this.key = '';
+    this.key = null;
     this.hot = null;
     this.refusal = null;
     this.source.opened();
@@ -256,7 +305,7 @@ export class StoresPanel {
     this.onClose();
   }
 
-  /** Redraws when anything shown changed; a refused picture's red fades after `T.cockpit.refusedFlash`. */
+  /** Rebuilds when the structure changed, then sets what is shown in place; a refused picture's red fades after `T.cockpit.refusedFlash`. */
   refresh(): void {
     if (!this.isOpen()) return;
     const ref = this.refusal;
@@ -266,10 +315,12 @@ export class StoresPanel {
       this.close();
       return;
     }
-    const k = JSON.stringify(s);
-    if (k === this.key) return;
-    this.key = k;
-    this.draw(s);
+    const k = structureKey(s);
+    if (k !== this.key) {
+      this.key = k;
+      this.build(s);
+    }
+    this.patch(s);
   }
 
   dispose(): void {
@@ -287,25 +338,24 @@ export class StoresPanel {
     lines: { text: string; kg: string; state: string; cls: string }[];
     hold: string; fits: string | null; note: string | null;
   } {
-    const txt = (e: Element | null) => e?.textContent ?? null;
-    const q = (sel: string) => this.root.querySelector(sel);
+    const shown = (e: HTMLElement | null) => (e && !e.hidden ? e.textContent : null);
     return {
       open: this.isOpen(),
       units: [...this.root.querySelectorAll('.sp-unit')].map((u) => ({
-        head: txt(u.querySelector('.sp-h')) ?? '',
+        head: u.querySelector('.sp-h')?.textContent ?? '',
         greyed: u.classList.contains('off'),
-        why: txt(u.querySelector('.sp-why')),
-        slots: [...u.querySelectorAll('.sp-slot:not(.e)')].map((s) => ({
-          title: (s as HTMLElement).title, count: txt(s.querySelector(':scope > i')) ?? '', ordered: txt(s.querySelector('em')),
-          hot: s.classList.contains('hot'), bad: s.classList.contains('bad'), pic: !!s.querySelector('img'),
+        why: shown(u.querySelector<HTMLElement>('.sp-why')),
+        slots: [...u.querySelectorAll<HTMLElement>('.sp-slot:not(.e)')].map((sl) => ({
+          title: sl.title, count: sl.querySelector(':scope > i')?.textContent ?? '', ordered: shown(sl.querySelector<HTMLElement>('em')),
+          hot: sl.classList.contains('hot'), bad: sl.classList.contains('bad'), pic: !!sl.querySelector('img'),
         })),
       })),
       lines: [...this.root.querySelectorAll('.sp-line')].map((l) => ({
-        text: txt(l.querySelector('.sp-text')) ?? '', kg: txt(l.querySelector('.sp-kg')) ?? '', state: txt(l.querySelector('b')) ?? '', cls: l.className,
+        text: l.querySelector('.sp-text')?.textContent ?? '', kg: l.querySelector('.sp-kg')?.textContent ?? '', state: l.querySelector('b')?.textContent ?? '', cls: l.className,
       })),
-      hold: txt(q('.sp-order > .sp-h span')) ?? '',
-      fits: txt(q('.sp-fits')),
-      note: txt(q('.sp-note')),
+      hold: this.hold.textContent ?? '',
+      fits: shown(this.fits),
+      note: shown(this.note),
     };
   }
 
@@ -332,54 +382,96 @@ export class StoresPanel {
     return box;
   }
 
-  private draw(s: StoresPanelState): void {
-    const b = this.body;
-    b.textContent = '';
-    const unitsCol = el('div', 'sp-units', b);
-    if (s.units.length === 0) el('div', 'sp-empty', unitsCol, 'No storage units yet.');
+  /** The units' columns and the order lines, new; both lists keep their scroll. */
+  private build(s: StoresPanelState): void {
+    const unitTop = this.unitsCol.scrollTop, orderTop = this.order.scrollTop;
+    const ul = this.unitList;
+    ul.textContent = '';
+    this.units = [];
+    if (s.units.length === 0) el('div', 'sp-empty', ul, 'No storage units yet.');
     for (const u of s.units) {
-      const col = el('div', u.greyed ? 'sp-unit off' : 'sp-unit', unitsCol);
-      const h = el('div', 'sp-h', col, u.name);
-      el('span', '', h, u.kgText);
-      const bar = el('div', 'sp-fill', col);
-      el('i', '', bar).style.width = `${Math.round(u.fill * 100)}%`;
+      const col = el('div', 'sp-unit', ul);
+      const h = el('div', 'sp-h', col);
+      const name = document.createTextNode('');
+      h.appendChild(name);
+      const kg = el('span', '', h);
+      const fill = el('i', '', el('div', 'sp-fill', col));
       const grid = el('div', 'sp-grid', col);
+      const slots: SlotEls[] = [];
       for (const p of u.pics) {
-        const slot = el('div', `sp-slot${p.hot ? ' hot' : ''}${p.bad ? ' bad' : ''}`, grid);
+        const slot = el('div', 'sp-slot', grid);
         this.pic(slot, p.item, p.name, 'sp-pic');
-        el('i', '', slot, String(p.count));
-        if (p.ordered > 0) el('em', '', slot, `+${p.ordered}`);
-        setTitle(slot, `${p.name}: ${p.count} in ${u.name}`);
-        slot.onclick = (e) => this.act(p.key, this.source.add(u.id, p.item, e.shiftKey ? 5 : 1));
+        const count = el('i', '', slot);
+        const ordered = el('em', '', slot);
+        const unit = u.id, item = p.item, key = p.key;
+        slot.onclick = (e) => this.act(key, this.source.add(unit, item, e.shiftKey ? 5 : 1));
         slot.oncontextmenu = (e) => {
           e.preventDefault();
-          this.source.less(u.id, p.item);
-          this.act(p.key, null);
+          this.source.less(unit, item);
+          this.act(key, null);
         };
+        slots.push({ slot, count, ordered });
       }
       const empty = Math.max(4, Math.ceil(u.pics.length / 4) * 4) - u.pics.length;
       for (let i = 0; i < empty; i++) el('div', 'sp-slot e', grid);
-      if (u.why) el('div', 'sp-why', col, u.why);
+      const why = el('div', 'sp-why', col);
+      this.units.push({ col, name, kg, fill, why, slots });
     }
-    const order = el('div', 'sp-order', b);
-    const h = el('div', 'sp-h', order, 'ORDER TO THE HOLD');
-    el('span', '', h, s.holdText);
-    if (s.lines.length === 0) el('div', 'sp-empty', order, 'Click a picture to order one.');
+    const ll = this.lineList;
+    ll.textContent = '';
+    this.lines = [];
+    if (s.lines.length === 0) el('div', 'sp-empty', ll, 'Click a picture to order one.');
     for (const l of s.lines) {
-      const row = el('div', `sp-line${l.cls ? ` ${l.cls}` : ''}`, order);
+      const row = el('div', 'sp-line', ll);
       this.pic(row, l.item, l.text, 'sp-pic');
-      el('span', 'sp-text', row, l.text);
-      el('span', 'sp-kg', row, l.massText);
-      el('b', '', row, l.state);
+      const text = el('span', 'sp-text', row);
+      const kg = el('span', 'sp-kg', row);
+      const state = el('b', '', row);
       setTitle(row, 'Right-click to cancel what is not sent');
+      const id = l.id;
       row.oncontextmenu = (e) => {
         e.preventDefault();
-        this.source.cancel(l.id);
-        this.refusal = null;
+        this.source.cancel(id);
+        this.refusal = { key: '', text: 'Cancelled.', red: false };
         this.refresh();
       };
+      this.lines.push({ row, text, kg, state });
     }
-    if (s.fitsText) el('div', 'sp-fits', order, s.fitsText);
-    if (s.note) el('div', 'sp-note', order, s.note);
+    this.unitsCol.scrollTop = unitTop;
+    this.order.scrollTop = orderTop;
+  }
+
+  /** Sets everything that changes without a rebuild. */
+  private patch(s: StoresPanelState): void {
+    s.units.forEach((u, i) => {
+      const e = this.units[i];
+      setClass(e.col, u.greyed ? 'sp-unit off' : 'sp-unit');
+      setTextIf(e.name, u.name);
+      setTextIf(e.kg, u.kgText);
+      const w = `${Math.round(u.fill * 100)}%`;
+      if (e.fill.style.width !== w) e.fill.style.width = w;
+      setTextIf(e.why, u.why ?? '');
+      setShown(e.why, !!u.why);
+      u.pics.forEach((p, k) => {
+        const sl = e.slots[k];
+        setClass(sl.slot, `sp-slot${p.hot ? ' hot' : ''}${p.bad ? ' bad' : ''}`);
+        setTitle(sl.slot, `${p.name}: ${p.count} in ${u.name}`);
+        setTextIf(sl.count, String(p.count));
+        setTextIf(sl.ordered, p.ordered > 0 ? `+${p.ordered}` : '');
+        setShown(sl.ordered, p.ordered > 0);
+      });
+    });
+    s.lines.forEach((l, i) => {
+      const e = this.lines[i];
+      setClass(e.row, `sp-line${l.cls ? ` ${l.cls}` : ''}`);
+      setTextIf(e.text, l.text);
+      setTextIf(e.kg, l.massText);
+      setTextIf(e.state, l.state);
+    });
+    setTextIf(this.hold, s.holdText);
+    setTextIf(this.fits, s.fitsText ?? '');
+    setShown(this.fits, !!s.fitsText);
+    setTextIf(this.note, s.note ?? '');
+    setShown(this.note, !!s.note);
   }
 }

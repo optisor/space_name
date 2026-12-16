@@ -35,7 +35,8 @@ export interface ScreenState {
   base?: { waterKg: number; waterMaxKg: number; oxygenKg: number; oxygenMaxKg: number };
   /**
    * The storage units (capsule ordering, 9): how many, what they hold in all, kg, and each open order line (`waiting`:
-   * it has items to send and the hold has no room for the next); absent with no base.
+   * it has items to send and the hold has no room for the next). The session always sets it (no units: 0); when it is
+   * left out the screen shows no units.
    */
   stores?: { units: number; kg: number; lines: { name: string; n: number; aboard: number; waiting: boolean }[] };
 }

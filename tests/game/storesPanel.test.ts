@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BlockCargo } from '../../src/game/cargo';
 import { formatMass, itemKg } from '../../src/game/mass';
 import { NO_BELT, NOT_A_COUNT, Orders, type OrderItem } from '../../src/game/orders';
-import { NO_UNIT, NOT_NOW, TAKEN_BACK, picKey, storesPanelState, storesSource, type StoresUnit, type StoresWorld } from '../../src/game/storesPanel';
+import { NO_UNIT, NOT_NOW, TAKEN_BACK, picKey, storesPanelState, storesSource, structureKey, type StoresUnit, type StoresWorld } from '../../src/game/storesPanel';
 import { BASALT, BRICK, GLASS } from '../../src/geology/materials';
 
 const block = (material: number): OrderItem => ({ kind: 'block', material });
@@ -160,5 +160,30 @@ describe('the stores panel state', () => {
     expect(src.add(4, block(BRICK), 1)).toBe(NOT_NOW);
     expect(src.less(4, block(BRICK))).toBe(false);
     expect(() => src.opened()).not.toThrow();
+  });
+
+  it('keeps the structure key through live changes and changes it when lines, units or pictures change', () => {
+    const { src, orders, units } = world({ room: true });
+    src.add(4, block(BRICK), 3);
+    const id = orders.lines[0].id;
+    const before = src.view(null, null)!, k = structureKey(before);
+    // An item sent and one arriving, a hot picture, a refusal's red, the hold's free room: live, not structure.
+    orders.onSent(id);
+    orders.onArrived(id);
+    const key = picKey(4, block(BRICK));
+    const live = src.view(key, { key, text: NO_BELT, red: true })!;
+    expect(JSON.stringify(live)).not.toBe(JSON.stringify(before));
+    expect(live.lines[0].state).toBe('1 aboard · 0 on the belt');
+    expect(structureKey(live)).toBe(k);
+    // A new line changes it.
+    src.add(7, block(GLASS), 1);
+    const added = structureKey(src.view(null, null)!);
+    expect(added).not.toBe(k);
+    // So does a unit's new picture, and a unit gone.
+    units[0].store.add(block(GLASS), itemKg(block(GLASS)));
+    const pic = structureKey(src.view(null, null)!);
+    expect(pic).not.toBe(added);
+    units.splice(2, 1);
+    expect(structureKey(src.view(null, null)!)).not.toBe(pic);
   });
 });
