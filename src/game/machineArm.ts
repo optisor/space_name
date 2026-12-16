@@ -4,6 +4,7 @@ import type { Vec3 } from '../voxel/solidity';
 import type { BeltNet } from './belts';
 import { BlockCargo, Cargo, NONE } from './cargo';
 import { itemKg, type ItemKind } from './mass';
+import { heldIn, kgIn, type OrderItem } from './orders';
 
 const A = T.base.arm;
 /** Numeric method, not behaviour: m short of full stretch a drop's grip point must lie, so the joints never lock straight. */
@@ -200,9 +201,13 @@ export class MachineArm {
   beltIndex = -1;
   /** The belts `beltIndex` is in, while it is set. */
   private net: BeltNet | null = null;
-  // The hand-out's store, its material, where the claw takes the block, and the input it goes into (null: a spot).
+  // The hand-out's store, its material (a block's) or slot (an ore lump's, from 1; 0 for a block), its kg, the order
+  // line it is sent for (−1 for none), where the claw takes it, and the input it goes into (null: a spot).
   private store: ArmInput | null = null;
   private material = 0;
+  private slot = 0;
+  private kg = 0;
+  private order = -1;
   private readonly dest = { x: 0, y: 0, z: 0 };
   /** Where a handed-out block is made. */
   private readonly at = { x: 0, y: 0, z: 0 };
@@ -308,14 +313,22 @@ export class MachineArm {
   /**
    * Starts a hand-out from rest or a fold: it reaches to its own `into` point, grips one block of `material` out of
    * `store` and swings it to `dest` (the claw point), landing it on `destInput` there, or (null) letting it go onto the
-   * ground under it. False when it is busy or the store holds no block of `material`. Only blocks are handed out, never
-   * ore. `drops` is unused here (the block's drop is made at the end of the reach, in `step`) but kept for the signature.
+   * ground under it. False when it is busy or the store holds no block of `material`. Only blocks are handed out this
+   * way (ore goes only onto a belt, for an order). `drops` is unused here (the block's drop is made at the end of the
+   * reach, in `step`) but kept for the signature.
    */
-  handOut(drops: ArmDrops, store: ArmInput, material: number, dest: Vec3, destInput: ArmInput | null): boolean {
-    if ((this.phase !== 'rest' && this.phase !== 'fold') || this.handing !== null || store.put.count(material) <= 0) return false;
+  handOut(_drops: ArmDrops, store: ArmInput, material: number, dest: Vec3, destInput: ArmInput | null): boolean {
+    return this.startHandOut(store, { kind: 'block', material }, dest, destInput);
+  }
+
+  /** Starts a hand-out of one `item` (a block, or an ore lump at its stack's average mass) as `handOut` describes. */
+  private startHandOut(store: ArmInput, item: OrderItem, dest: Vec3, destInput: ArmInput | null): boolean {
+    if ((this.phase !== 'rest' && this.phase !== 'fold') || this.handing !== null || heldIn(store.put, item) <= 0) return false;
     this.handing = destInput ? 'tray' : 'spot';
     this.store = store;
-    this.material = material;
+    this.material = item.kind === 'block' ? item.material : 0;
+    this.slot = item.kind === 'ore' ? item.slot : 0;
+    this.kg = kgIn(store.put, item);
     this.dest.x = dest.x;
     this.dest.y = dest.y;
     this.dest.z = dest.z;
@@ -329,18 +342,20 @@ export class MachineArm {
   }
 
   /**
-   * Starts a hand-out onto a belt's start (conveyor belts, 8), as `handOut` does: the block is swung to over the start's
-   * top, where the belt takes it (`BeltNet.accept`). A start taken meanwhile keeps it waiting there, holding the block,
-   * until it is free; after putWait it puts the block back in its store and folds. False as `handOut`.
+   * Starts a hand-out onto a belt's start (conveyor belts, 8), as `handOut` does: the block (a material) or the order's
+   * block or ore lump (capsule ordering, 8) is swung to over the start's top, where the belt takes it (`BeltNet.accept`,
+   * tagged with `order`). A start taken meanwhile keeps it waiting there, holding it, until it is free; after putWait it
+   * puts it back in its store and folds. False as `handOut`.
    */
-  handOutToBelt(drops: ArmDrops, store: ArmInput, material: number, beltIndex: number, net: BeltNet): boolean {
+  handOutToBelt(_drops: ArmDrops, store: ArmInput, item: number | OrderItem, beltIndex: number, net: BeltNet, order = -1): boolean {
     // The claw over a rider's middle on the start's top.
     const p = net.top(beltIndex, this.at);
     p.y += T.blockDig.dropSize / 2 + A.over;
-    if (!this.handOut(drops, store, material, p, null)) return false;
+    if (!this.startHandOut(store, typeof item === 'number' ? { kind: 'block', material: item } : item, p, null)) return false;
     this.handing = 'belt';
     this.net = net;
     this.beltIndex = beltIndex;
+    this.order = order;
     return true;
   }
 
@@ -375,9 +390,14 @@ export class MachineArm {
     else this.fold(null);
   }
 
-  /** The material of the block being handed out, from the start of the reach (before its drop is made); −1 with none. */
+  /** The material of the block being handed out, from the start of the reach (before its drop is made); −1 with none or an ore lump. */
   get handingMaterial(): number {
-    return this.handing !== null ? this.material : -1;
+    return this.handing !== null && this.slot === 0 ? this.material : -1;
+  }
+
+  /** The mass of what is being handed out, kg, from the start of the reach; 0 with none. */
+  get handingKg(): number {
+    return this.handing !== null ? this.kg : 0;
   }
 
   private unbelt(): void {
@@ -397,7 +417,7 @@ export class MachineArm {
     if (this.t < this.dur) return;
     if (this.handing === 'belt' && this.phase === 'swing') {
       const d = this.target!;
-      if (this.net!.accept(d, this.beltIndex, key)) store.unlend(key);
+      if (this.net!.accept(d, this.beltIndex, key, this.order)) store.unlend(key);
       else if (this.t - this.dur < T.belts.putWait) return;
       else {
         // Given up: the block goes back in its store, and the claw folds from where it is.
@@ -418,18 +438,22 @@ export class MachineArm {
     }
     this.t -= this.dur;
     if (this.phase === 'reach') {
-      if (!store.put.take(this.material)) {
+      const slot = this.slot, ore = slot > 0 ? store.put.stacks.findIndex((s) => s.item.kind === 'ore' && s.item.slot === slot) : -1;
+      if (slot > 0 ? ore < 0 : !store.put.take(this.material)) {
         this.endHandOut();
         this.fold(this.t);
         return;
       }
-      const item: ItemKind = { kind: 'block', material: this.material }, kg = itemKg(item), i = this.site.into;
+      // An ore lump comes out at its stack's average mass.
+      const item: ItemKind = slot > 0 ? { kind: 'ore', slot } : { kind: 'block', material: this.material };
+      const kg = slot > 0 ? store.put.takeAt(ore) : itemKg(item), i = this.site.into;
+      this.kg = kg;
       store.lend(key, item, kg);
       // Under the claw at the end of its reach, where step keeps it from now on.
       this.at.x = i.x;
       this.at.y = i.y - A.over;
       this.at.z = i.z;
-      const d = drops.putHeld('block', this.material, 0, 0, this.at, key);
+      const d = slot > 0 ? drops.putHeld('ore', 0, slot, kg / 1000, this.at, key) : drops.putHeld('block', this.material, 0, 0, this.at, key);
       this.destInput?.ride(key, item, kg, false);
       this.target = d;
       this.phase = 'grip';
@@ -471,6 +495,9 @@ export class MachineArm {
 
   private endHandOut(): void {
     this.handing = null;
+    this.slot = 0;
+    this.kg = 0;
+    this.order = -1;
     this.store = null;
     this.destInput = null;
     this.unbelt();

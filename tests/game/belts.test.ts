@@ -412,3 +412,69 @@ describe('BeltNet riders', () => {
     expect(net.endRider(2)).toBeNull();
   });
 });
+
+describe('riders remember their order (capsule ordering, 7)', () => {
+  /** A net whose tag events are written down. */
+  const told = () => {
+    const w = world(), log: string[] = [];
+    w.net.tags = { on: (o) => log.push(`on ${o}`), off: (o, k) => log.push(`off ${o} ${k}`), lost: (o) => log.push(`lost ${o}`) };
+    return { ...w, log };
+  };
+
+  it('carries a tag with its rider to the end, tells it put on and taken off, and none for an untagged rider', () => {
+    const { drops, net, log } = told();
+    net.load(row(3), drops);
+    const a = put(drops), b = put(drops);
+    expect(net.accept(a, 0, 7, 12)).toBe(true);
+    expect(net.orderAt(0)).toBe(12);
+    frames(net, drops, 60 * 3);
+    expect([net.orderAt(0), net.orderAt(2), net.endRider(2)]).toEqual([-1, 12, a]);
+    expect(net.accept(b, 0, 7)).toBe(true);
+    expect(net.orderAt(0)).toBe(-1);
+    expect(net.release(a, 9)).toBe(true);
+    expect(net.orderAt(2)).toBe(-1);
+    frames(net, drops, 60 * 3);
+    expect(net.release(b, 9)).toBe(true);
+    expect(log).toEqual(['on 12', 'off 12 9']);
+  });
+
+  it('tells a tagged rider lost when its metre is taken back, or gone when the run is rebuilt', () => {
+    const { drops, net, log } = told();
+    const belts = row(4);
+    net.load(belts, drops);
+    net.accept(put(drops), 0, 7, 3);
+    frames(net, drops, 30);
+    net.drop(0, drops);
+    net.accept(put(drops), 0, 7, 4);
+    frames(net, drops, 30);
+    net.rebuild(belts.slice(1));
+    expect(log).toEqual(['on 3', 'lost 3', 'on 4', 'lost 4']);
+  });
+
+  it('keeps a tag with its rider through a rebuild, a save and a load', () => {
+    const { drops, net } = told();
+    const belts = row(5);
+    net.load(belts, drops);
+    net.accept(put(drops), 0, 7, 5);
+    frames(net, drops, 70);
+    net.accept(put(drops), 0, 7);
+    net.rebuild([belt(9, 0, 9, 0), ...belts]);
+    expect([net.orderAt(2), net.orderAt(1)]).toEqual([5, -1]);
+    const saved = JSON.parse(JSON.stringify(net.riders()));
+    expect(saved.map((r: { order?: number }) => r.order)).toEqual([undefined, 5]);
+    for (const r of saved) belts.find((t) => t.id === r.id)!.rider = { item: r.item, progress: r.progress, ...(r.order !== undefined ? { order: r.order } : {}) };
+    const again = told();
+    again.net.load(belts, again.drops);
+    expect([0, 1, 2, 3, 4].map((i) => again.net.orderAt(i))).toEqual([-1, 5, -1, -1, -1]);
+    expect(again.log).toEqual([]);
+  });
+
+  it("tells a saved tagged rider spilled before the belts are loaded lost", () => {
+    const { drops } = world(), lost: number[] = [];
+    const b: Belt = { ...belt(4, -5, 6, 1), rider: { item: { kind: 'block', material: GRANITE }, progress: 0.5, order: 8 } };
+    expect(spillSaved(b, drops, (o) => lost.push(o))).toBe(true);
+    const c: Belt = { ...belt(5, -5, 6, 1), rider: { item: { kind: 'block', material: GRANITE }, progress: 0.5 } };
+    expect(spillSaved(c, drops, (o) => lost.push(o))).toBe(true);
+    expect(lost).toEqual([8]);
+  });
+});

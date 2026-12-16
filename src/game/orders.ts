@@ -1,0 +1,217 @@
+import type { Cargo } from './cargo';
+import { formatMass, itemKg, type ItemKind } from './mass';
+
+/** What can be ordered to the hold: what a storage unit's stacks hold, a block or ore (named as the stack names it). */
+export type OrderItem = Extract<ItemKind, { kind: 'block' | 'ore' }>;
+
+/**
+ * One line of the order to the hold (logistics design, 5): `n` of `item` from the storage unit `unit` (its module id),
+ * `sent` of them put on a belt to the loading port and `aboard` of them taken into the hold by the port's arm. `kg` is
+ * one item's mass as at the last addition (an ore lump's is its stack's average).
+ */
+export interface OrderLine { id: number; unit: number; item: OrderItem; n: number; sent: number; aboard: number; kg: number }
+
+/**
+ * What an addition is checked against: how many of the item the unit holds, one item's kg, the hold's free kg, whether
+ * the unit's arm reaches a run to the port (`BaseArms.canSend`) and the unit's name for the refusal.
+ */
+export interface OrderCtx { held: number; kg: number; freeKg: number; canSend: boolean; unitName: string }
+
+export interface OrdersJSON { nextId: number; lines: OrderLine[] }
+
+/** The refusal for a unit whose arm puts onto no run ending at the loading port. */
+export const NO_BELT = 'No belt to the port';
+
+/** Two order items name the same thing: a block by its material, ore by its slot (as `sameItem` stacks them). */
+export const sameOrderItem = (a: OrderItem, b: OrderItem): boolean =>
+  a.kind === b.kind && (a.kind === 'block' ? a.material === (b as typeof a).material : a.slot === (b as typeof a).slot);
+
+/** A stable string key for an order item: `block:<material>` or `ore:<slot>`. */
+export const orderItemKey = (it: OrderItem): string => (it.kind === 'block' ? `block:${it.material}` : `ore:${it.slot}`);
+
+/** An order item read from JSON (a stack's item as saved): a block with an integer material, or ore with an integer slot; null otherwise. */
+export function orderItemOf(j: unknown): OrderItem | null {
+  const o = j as { kind?: unknown; material?: unknown; slot?: unknown } | null;
+  if (!o || typeof o !== 'object') return null;
+  if (o.kind === 'block' && Number.isInteger(o.material)) return { kind: 'block', material: o.material as number };
+  if (o.kind === 'ore' && Number.isInteger(o.slot)) return { kind: 'ore', slot: o.slot as number };
+  return null;
+}
+
+/** How many of an item a store's stacks hold. */
+export function heldIn(store: Cargo, item: OrderItem): number {
+  const st = store.stacks;
+  for (let i = 0; i < st.length; i++) {
+    const it = st[i].item;
+    if (it.kind !== 'item' && sameOrderItem(it, item)) return st[i].count;
+  }
+  return 0;
+}
+
+/** One item's kg as a store holds it: a block's from its material, an ore lump's its stack's average (0 with no stack). */
+export function kgIn(store: Cargo, item: OrderItem): number {
+  if (item.kind === 'block') return itemKg(item);
+  const st = store.stacks;
+  for (let i = 0; i < st.length; i++) {
+    const it = st[i].item;
+    if (it.kind === 'ore' && it.slot === item.slot) return st[i].kg / st[i].count;
+  }
+  return 0;
+}
+
+const EPS = 1e-9;
+const bad = () => new Error('Orders are corrupt');
+
+/**
+ * The order to the hold (logistics design, 5): one line per unit and item. Lines are added to and lessened from the
+ * stores panel; storage arms send what is unsent (`next`, `onSent`), the port's arm counts what it takes in
+ * (`onArrived`), and a rider let go off the belts no longer counts as sent (`onLost`). Done lines (all aboard) stay
+ * until `clearDone`. Pure: no belts, arms or hold here. `revision` changes with every change, for screens to follow.
+ */
+export class Orders {
+  readonly lines: OrderLine[] = [];
+  revision = 0;
+  private nextId = 1;
+
+  /**
+   * Adds d (a whole number from 1; anything else changes nothing) of `item` from `unit`, merged into its line: all of
+   * them or (a refusal text) none. Refused when the unit can't send, holds fewer than its line's unsent plus d, or when
+   * one item's kg times d plus every line's mass not yet aboard would pass the hold's free kg.
+   */
+  add(unit: number, item: OrderItem, d: number, ctx: OrderCtx): string | null {
+    if (!Number.isInteger(d) || d < 1) return null;
+    const line = this.find(unit, item);
+    if (!ctx.canSend) return NO_BELT;
+    const unsent = line ? line.n - line.sent : 0;
+    if (unsent + d > ctx.held) return `Only ${Math.max(0, ctx.held - unsent)} in ${ctx.unitName}`;
+    const pending = this.pendingKg();
+    if (pending + ctx.kg * d > ctx.freeKg + EPS) return `Too heavy: ${formatMass(Math.max(0, ctx.freeKg - pending))} free in the hold`;
+    if (line) {
+      line.n += d;
+      line.kg = ctx.kg;
+    } else this.lines.push({ id: this.nextId++, unit, item: { ...item }, n: d, sent: 0, aboard: 0, kg: ctx.kg });
+    this.revision++;
+    return null;
+  }
+
+  /** One less of a unit's item, if one is still unsent; a line left with nothing ordered goes. Whether it lessened. */
+  less(unit: number, item: OrderItem): boolean {
+    const line = this.find(unit, item);
+    if (!line || line.n <= line.sent) return false;
+    line.n--;
+    if (line.n === 0) this.lines.splice(this.lines.indexOf(line), 1);
+    this.revision++;
+    return true;
+  }
+
+  /** Cancels what of a line is not yet sent (n = sent); a line with nothing sent goes. */
+  cancel(id: number): void {
+    const line = this.get(id);
+    if (!line) return;
+    line.n = line.sent;
+    if (line.sent === 0) this.lines.splice(this.lines.indexOf(line), 1);
+    this.revision++;
+  }
+
+  /** A storage unit is gone: what its lines have not sent is cancelled (what is on its way still counts). */
+  dropUnit(unit: number): void {
+    for (let i = this.lines.length - 1; i >= 0; i--) if (this.lines[i].unit === unit) this.cancel(this.lines[i].id);
+  }
+
+  /** Drops the done lines (all aboard): the panel does when it opens. */
+  clearDone(): void {
+    const before = this.lines.length;
+    for (let i = this.lines.length - 1; i >= 0; i--) if (this.lines[i].aboard >= this.lines[i].n) this.lines.splice(i, 1);
+    if (this.lines.length !== before) this.revision++;
+  }
+
+  /** The lines not all aboard, in order. */
+  open(): OrderLine[] {
+    return this.lines.filter((l) => l.aboard < l.n);
+  }
+
+  get(id: number): OrderLine | null {
+    for (let i = 0; i < this.lines.length; i++) if (this.lines[i].id === id) return this.lines[i];
+    return null;
+  }
+
+  /** A unit's line for an item, or null. */
+  find(unit: number, item: OrderItem): OrderLine | null {
+    for (let i = 0; i < this.lines.length; i++) {
+      const l = this.lines[i];
+      if (l.unit === unit && sameOrderItem(l.item, item)) return l;
+    }
+    return null;
+  }
+
+  /**
+   * The unit's line with the most unsent (the first of equals), passing `ok` when given (e.g. its unit still holds the
+   * item); null when none has any unsent. Allocates nothing.
+   */
+  next(unit: number, ok: ((l: OrderLine) => boolean) | null = null): OrderLine | null {
+    let best: OrderLine | null = null;
+    for (let i = 0; i < this.lines.length; i++) {
+      const l = this.lines[i];
+      if (l.unit !== unit || l.n - l.sent <= 0 || (best && l.n - l.sent <= best.n - best.sent)) continue;
+      if (ok && !ok(l)) continue;
+      best = l;
+    }
+    return best;
+  }
+
+  /** One of a line's items went onto a belt to the port. One sent past a cancel (it was in the claw) is ordered after all. */
+  onSent(id: number): void {
+    const l = this.get(id);
+    if (!l) return;
+    l.sent++;
+    if (l.sent > l.n) l.n = l.sent;
+    this.revision++;
+  }
+
+  /** The port's arm took one of a line's items off its belt into the hold's keeping. */
+  onArrived(id: number): void {
+    const l = this.get(id);
+    if (!l || l.aboard >= l.sent) return;
+    l.aboard++;
+    this.revision++;
+  }
+
+  /** One of a line's items left the belts some other way (taken back, spilled, taken off by another arm): it is unsent. */
+  onLost(id: number): void {
+    const l = this.get(id);
+    if (!l || l.sent <= l.aboard) return;
+    l.sent--;
+    this.revision++;
+  }
+
+  /** The mass ordered and not yet aboard, kg: each line's n − aboard times its item's kg (`kgOf`, the line's own by default). */
+  pendingKg(kgOf: ((l: OrderLine) => number) | null = null): number {
+    let kg = 0;
+    for (let i = 0; i < this.lines.length; i++) {
+      const l = this.lines[i];
+      kg += (l.n - l.aboard) * (kgOf ? kgOf(l) : l.kg);
+    }
+    return kg;
+  }
+
+  toJSON(): OrdersJSON {
+    return { nextId: this.nextId, lines: this.lines.map((l) => ({ ...l, item: { ...l.item } })) };
+  }
+
+  /** Rebuilds saved orders; throws 'Orders are corrupt' on anything wrong. */
+  static fromJSON(j: unknown): Orders {
+    const o = j as Partial<OrdersJSON> | null;
+    if (!o || typeof o !== 'object' || !Number.isInteger(o.nextId) || (o.nextId as number) < 1 || !Array.isArray(o.lines)) throw bad();
+    const out = new Orders(), nextId = o.nextId as number;
+    const int = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+    for (const l of o.lines as Partial<OrderLine>[]) {
+      const item = orderItemOf(l?.item);
+      if (!l || !item || !int(l.id) || l.id < 1 || l.id >= nextId || out.get(l.id) || !int(l.unit) || !int(l.n) || !int(l.sent) || !int(l.aboard)) throw bad();
+      if (l.n < 1 || l.sent > l.n || l.aboard > l.sent || typeof l.kg !== 'number' || !Number.isFinite(l.kg) || l.kg < 0) throw bad();
+      if (out.find(l.unit, item)) throw bad();
+      out.lines.push({ id: l.id, unit: l.unit, item, n: l.n, sent: l.sent, aboard: l.aboard, kg: l.kg });
+    }
+    out.nextId = nextId;
+    return out;
+  }
+}

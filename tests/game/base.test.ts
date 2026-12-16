@@ -585,4 +585,32 @@ describe('belt metres (conveyor belts, 1)', () => {
     corrupt.belts[0].dir = 7;
     expect(() => Base.fromJSON(corrupt)).toThrow('Base is corrupt');
   });
+
+  it("saves and loads the order to the hold and riders' order tags; an older record has none; a corrupt one is refused", () => {
+    const base = new Base(), m = base.add(mod('storage', 0, 0)), basalt = { kind: 'block', material: BASALT } as const;
+    const ctx = { held: 5, kg: 3000, freeKg: 1e6, canSend: true, unitName: 'Storage 1' };
+    expect(base.orders.add(m.id, basalt, 3, ctx)).toBeNull();
+    base.orders.onSent(base.orders.lines[0].id);
+    base.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true });
+    base.belts[0].rider = { item: basalt, progress: 0.5, order: base.orders.lines[0].id };
+    const j = JSON.parse(JSON.stringify(base.toJSON()));
+    expect(j.orders.lines).toHaveLength(1);
+    const back = Base.fromJSON(j);
+    expect(back.orders.toJSON()).toEqual(base.orders.toJSON());
+    expect(back.belts[0].rider).toEqual(base.belts[0].rider);
+    expect(JSON.parse(JSON.stringify(back.toJSON()))).toEqual(j);
+    const old = structuredClone(j);
+    delete old.orders;
+    expect(Base.fromJSON(old).orders.lines).toEqual([]);
+    const bad = (f: (c: typeof j) => void) => {
+      const c = structuredClone(j);
+      f(c);
+      return () => Base.fromJSON(c);
+    };
+    expect(bad((c) => (c.orders.lines[0].sent = 7))).toThrow('Base is corrupt');
+    // A line for a unit the base doesn't have, and a rider tag that is no order id.
+    expect(bad((c) => (c.orders.lines[0].unit = 99))).toThrow('Base is corrupt');
+    expect(bad((c) => (c.belts[0].rider.order = -2))).toThrow('Base is corrupt');
+    expect(bad((c) => (c.belts[0].rider.order = 1.5))).toThrow('Base is corrupt');
+  });
 });

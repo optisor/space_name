@@ -9,6 +9,7 @@ import { BeltNet } from './belts';
 import type { BuilderUnit } from './builderUnit';
 import type { Cargo } from './cargo';
 import { ArmInput, MachineArm, type ArmDrops, type ArmSite, type Want } from './machineArm';
+import { heldIn, kgIn, type OrderLine, type Orders } from './orders';
 
 const A = T.base.arm;
 const S = T.base.storage;
@@ -105,6 +106,11 @@ const dropKg = (d: Drop): number => (d.kind === 'block' ? density(d.material) * 
  * ends into the lander's hold; the arm owning an end takes off a rider its machine wants; a storage arm puts on a start
  * the blocks the builder lacks, when the run ends at the builder; the builder's arm puts its outbox's blocks on a start
  * whose run ends at a storage unit or the port.
+ *
+ * With orders to the hold (capsule ordering, 6 to 8), a storage arm with nothing to put on for the builder puts its
+ * unit's ordered blocks and ore on a start whose run ends at the port's arm, tagged with their order line, while the
+ * hold has room for them and all that is on its way to it. The belts tell the base's `Orders` of tagged riders: put on
+ * (sent), taken off by the port's arm (aboard) or by any other, or let go off the belts (unsent again).
  */
 export class BaseArms {
   readonly list: MachineArm[] = [];
@@ -153,8 +159,24 @@ export class BaseArms {
   private readonly extra: number[] = [];
   private extraN = 0;
   private readonly at = { x: 0, y: 0, z: 0 };
+  /** The base's order to the hold, as at the last `sync`. */
+  private orders: Orders | null = null;
+  /** The storage units (by module id) whose arm reaches a start whose run ends at the port's arm, as at `rev`. */
+  private readonly sendable = new Set<number>();
+  /** The store an arm sending an order looks in, for `inStore`. */
+  private sendFrom: ArmInput | null = null;
+  /** Whether that store still holds a line's item. */
+  private readonly inStore = (l: OrderLine): boolean => !!this.sendFrom && heldIn(this.sendFrom.put, l.item) > 0;
 
-  constructor(private readonly commodities: readonly string[]) {}
+  constructor(private readonly commodities: readonly string[]) {
+    // A tagged rider put on is sent; taken off by the port's arm it is aboard (the hold keeps its room from the grip, and
+    // a save then has it in the hold); taken off by any other arm, or let go off the belts, it is unsent again.
+    this.net.tags = {
+      on: (o) => this.orders?.onSent(o),
+      off: (o, toKey) => (toKey === PORT_ARM ? this.orders?.onArrived(o) : this.orders?.onLost(o)),
+      lost: (o) => this.orders?.onLost(o),
+    };
+  }
 
   /**
    * Moves the belts' riders on, then runs every arm dt seconds, but for an extractor's or a storage unit's whose machine
@@ -219,12 +241,13 @@ export class BaseArms {
   /**
    * A resting arm's look (every scanEvery): a rider to take off an end it owns (conveyor belts, 12); else, for a storage
    * arm, a block to hand the builder arm to arm (logistics design, 3), tried before the belts; else a block to put on a
-   * start (conveyor belts, 11). One move at a time.
+   * start (conveyor belts, 11); else, for a storage arm, an ordered item to send to the port (capsule ordering, 8). One
+   * move at a time.
    */
   private look(a: MachineArm, input: ArmInput, drops: ArmDrops, groundAt: (x: number, z: number) => number): void {
     if (this.takeOff(a, input, drops)) return;
     if (a.kind === 'storage') {
-      if (!this.handOut(a, input, drops, groundAt)) this.putOn(a, input, drops);
+      if (!this.handOut(a, input, drops, groundAt) && !this.putOn(a, input, drops)) this.send(a, input, drops);
     } else if (a.kind === 'builder' && this.unit) this.putOn(a, this.unit.outbox, drops);
   }
 
@@ -266,6 +289,52 @@ export class BaseArms {
       return a.handOutToBelt(drops, store, material, i, net);
     }
     return false;
+  }
+
+  /**
+   * Puts one of its unit's ordered items on a free start within the arm's reach whose run ends at the port's arm, tagged
+   * with its line: the line with the most unsent that the store still holds, while the hold has room for it and all on
+   * its way there (`sendRoom`). The line counts it sent once the belt takes it.
+   */
+  private send(a: MachineArm, store: ArmInput, drops: ArmDrops): boolean {
+    const o = this.orders, net = this.net, half = T.blockDig.dropSize / 2;
+    if (!o || !this.sendable.has(a.key) || !store.put.stacks.length) return false;
+    this.sendFrom = store;
+    const line = o.next(a.key, this.inStore);
+    this.sendFrom = null;
+    if (!line || !this.sendRoom(kgIn(store.put, line.item))) return false;
+    for (let i = 0; i < net.length; i++) {
+      if (!net.isStart(i) || net.taken(i) || this.putting(i) || !this.toPort(i)) continue;
+      const p = net.top(i, this.at);
+      if (!a.reachesClaw(p.x, p.y + half + A.over, p.z)) continue;
+      return a.handOutToBelt(drops, store, line.item, i, net, line.id);
+    }
+    return false;
+  }
+
+  /**
+   * Whether the hold has room for `kg` more and all on its way to it: riding a run the port's arm owns the end of, being
+   * put on such a run's start (from the start of the reach), and in the port arm's claw (kept free in the hold). False
+   * with no port arm. For sending, and the stores panel's "waiting: hold full". Allocates nothing.
+   */
+  sendRoom(kg: number): boolean {
+    if (!this.hold || !this.holdIn) return false;
+    const net = this.net;
+    let way = 0;
+    for (let i = 0; i < net.length; i++) {
+      const d = net.riderAt(i);
+      if (d && this.toPort(i)) way += dropKg(d);
+    }
+    for (let k = 0; k < this.list.length; k++) {
+      const o = this.list[k];
+      if (o.handing === 'belt' && this.toPort(o.beltIndex)) way += o.handingKg;
+    }
+    return this.hold.fits(way + kg);
+  }
+
+  /** Whether a storage unit's arm reaches a start whose run ends at the port's arm (capsule ordering, 8), as at the last base revision. */
+  canSend(unit: number): boolean {
+    return this.sendable.has(unit);
   }
 
   /** Whether an arm is putting a block on metre i. */
@@ -320,6 +389,12 @@ export class BaseArms {
     return e >= 0 && this.owners[e] === BUILDER_ARM;
   }
 
+  /** Whether metre i's run ends where the port's arm takes it off. */
+  private toPort(i: number): boolean {
+    const e = i >= 0 && i < this.endOf.length ? this.endOf[i] : -1;
+    return e >= 0 && this.owners[e] === PORT_ARM;
+  }
+
   /**
    * The arm that takes riders off belt metre i (conveyor belts, 7): the builder's, else the port's, else the nearest
    * storage unit's, whose claw reaches over a rider on its top; NOBODY (−1) when none does or i is no end.
@@ -362,6 +437,19 @@ export class BaseArms {
       }
       this.owners[i] = owner;
     }
+    // The units that can send to the hold: their arm reaches a start of a run to the port.
+    this.sendable.clear();
+    for (const a of this.list) {
+      if (a.kind !== 'storage') continue;
+      for (let i = 0; i < n; i++) {
+        if (!net.isStart(i) || !this.toPort(i)) continue;
+        const p = net.top(i, this.at);
+        if (a.reachesClaw(p.x, p.y + half + A.over, p.z)) {
+          this.sendable.add(a.key);
+          break;
+        }
+      }
+    }
   }
 
   /**
@@ -373,15 +461,15 @@ export class BaseArms {
   }
 
   /**
-   * Writes what rides the belts into the base's belt metres, as a save keeps it (`Belt.rider`). Before the belts are
-   * loaded with this visit's drops (its first step), the metres keep the riders they were loaded with.
+   * Writes what rides the belts into the base's belt metres, as a save keeps it (`Belt.rider`, with its order tag).
+   * Before the belts are loaded with this visit's drops (its first step), the metres keep the riders they were loaded with.
    */
   keepRiders(base: Base): void {
     if (!this.drops) return;
     const byId = new Map(this.net.riders().map((r) => [r.id, r]));
     for (const b of base.belts) {
       const r = byId.get(b.id);
-      if (r) b.rider = { item: r.item, progress: r.progress };
+      if (r) b.rider = { item: r.item, progress: r.progress, ...(r.order !== undefined ? { order: r.order } : {}) };
       else delete b.rider;
     }
   }
@@ -394,6 +482,8 @@ export class BaseArms {
    * out is back in its store.
    */
   sync(base: Base, drops: ArmDrops): void {
+    // Riders spilled as the belts are laid again are this base's orders' to count.
+    this.orders = base.orders;
     if (drops !== this.drops) {
       for (let i = 0; i < this.list.length; i++) {
         const a = this.list[i];

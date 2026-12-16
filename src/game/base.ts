@@ -6,6 +6,7 @@ import { BaseShape, extent, hullIn, type ShapeModule } from './baseShape';
 import { BuilderUnit, type BuilderJSON } from './builderUnit';
 import { BlockCargo, Cargo } from './cargo';
 import { ArmInput } from './machineArm';
+import { Orders, type OrdersJSON } from './orders';
 import type { Oxygen } from './oxygen';
 import type { Solidity } from './player';
 import { EMPTY, STEPS, UNKNOWN, cellKey, checkClosed, escapeStart, findEscapeLeak, type Cell, type CellAt, type RoomWorld } from './rooms';
@@ -38,8 +39,13 @@ export interface Network { solarKW: number; usedKW: number; machines: Machine[] 
 interface ModuleJSONv1 { id: number; kind: string; x: number; y: number; z: number; yaw: number; legs: number[]; paid: unknown; lock?: 'in' | 'out' }
 export interface MachineJSON { id: number; kind: MachineKind; x: number; y: number; z: number; yaw: number; legs: number[]; fromKit: boolean }
 export interface HatchJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean }
-/** What rides a belt metre: its item as the belt's net saves it (passed through verbatim here) and how far along, 0..1. */
-export interface RiderJSON { item: unknown; progress: number }
+/**
+ * What rides a belt metre: its item as the belt's net saves it (passed through verbatim here), how far along, 0..1, and
+ * the order line it is sent for (capsule ordering, 7; left out for none).
+ */
+export interface RiderJSON { item: unknown; progress: number; order?: number }
+/** A copy of a saved rider, its order tag kept only when it has one. */
+const riderJSON = (r: RiderJSON): RiderJSON => ({ item: r.item, progress: r.progress, ...(r.order !== undefined ? { order: r.order } : {}) });
 /** A belt metre as saved; `floor` is left out by older records, whose metres rest on their cells' bottoms. */
 export interface BeltJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; floor?: number; rider?: RiderJSON }
 export interface BaseJSON {
@@ -47,6 +53,7 @@ export interface BaseJSON {
   kit: Kit; builder: BuilderJSON | null; rooms: { key: string; fill: number }[]; owed: ReturnType<Cargo['toJSON']>;
   iceIn?: ReturnType<Cargo['toJSON']>;
   stores?: { id: number; cargo: ReturnType<Cargo['toJSON']> }[];
+  orders?: OrdersJSON;
 }
 
 /** A module-frame offset turned by yaw into the world, as Three turns an object about y. */
@@ -207,6 +214,8 @@ export class Base {
   iceIn = new ArmInput();
   /** Each storage unit's store, by module id (storage units design): blocks and ore, up to the unit's limit. */
   readonly stores = new Map<number, ArmInput>();
+  /** The order to the hold (logistics design, 5): blocks and ore the storage units send by belt to the loading port. */
+  orders = new Orders();
   /** What the last network step made and used, and each machine's state. */
   network: Network = { solarKW: 0, usedKW: 0, machines: [] };
   readonly hatches: Hatch[] = [];
@@ -252,6 +261,8 @@ export class Base {
     if (i < 0) return null;
     const [m] = this.modules.splice(i, 1);
     this.stores.delete(id);
+    // What its order lines have not sent is cancelled; what is on its way still counts.
+    this.orders.dropUnit(id);
     this.revision++;
     return m;
   }
@@ -610,7 +621,7 @@ export class Base {
       })),
       hatches: this.hatches.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, dir: h.dir, fromKit: h.fromKit })),
       belts: this.belts.map((b): BeltJSON => ({
-        id: b.id, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit, floor: b.floor, ...(b.rider ? { rider: { item: b.rider.item, progress: b.rider.progress } } : {}),
+        id: b.id, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit, floor: b.floor, ...(b.rider ? { rider: riderJSON(b.rider) } : {}),
       })),
       kit: { ...this.kit },
       builder: this.builder?.toJSON() ?? null,
@@ -618,6 +629,7 @@ export class Base {
       owed: this.owed.toJSON(),
       iceIn: this.iceIn.toJSON(),
       stores: [...this.stores].map(([id, s]) => ({ id, cargo: s.toJSON() })),
+      orders: this.orders.toJSON(),
     };
   }
 
@@ -681,7 +693,8 @@ export class Base {
             if (h.rider !== undefined) {
               const r = h.rider as Partial<RiderJSON> | null;
               if (!r || typeof r !== 'object' || !fin(r.progress) || r.progress < 0 || r.progress > 1) throw bad();
-              belt.rider = { item: r.item, progress: r.progress };
+              if (r.order !== undefined && !(Number.isInteger(r.order) && r.order >= 0)) throw bad();
+              belt.rider = riderJSON(r as RiderJSON);
             }
             b.belts.push(belt);
           }
@@ -721,6 +734,11 @@ export class Base {
         if (o.iceIn !== undefined) {
           b.iceIn = ArmInput.fromJSON(o.iceIn);
           if (!b.iceIn.put.stacks.every((s) => (s.item.kind === 'block' ? waterShare(s.item.material) > 0 : s.item.kind === 'ore'))) throw bad();
+        }
+        // Older records have no orders. Each line is a storage unit's.
+        if (o.orders !== undefined) {
+          b.orders = Orders.fromJSON(o.orders);
+          if (!b.orders.lines.every((l) => b.get(l.unit)?.kind === 'storage')) throw bad();
         }
       }
       b.nextId = nextId;

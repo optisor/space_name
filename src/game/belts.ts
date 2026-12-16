@@ -9,10 +9,28 @@ export const BELT_OWNER = -2;
 /** What the belts use of the drops. */
 export type BeltDrops = Pick<Drops, 'putHeld' | 'transfer' | 'letGo' | 'owner'>;
 
-/** A rider as a save keeps it: the belt metre it is on, what it is (an item, as the arms see it, plus an ore lump's tonnes) and how far along. */
-export interface RiderSave { id: number; item: unknown; progress: number }
+/**
+ * A rider as a save keeps it: the belt metre it is on, what it is (an item, as the arms see it, plus an ore lump's
+ * tonnes), how far along, and the order line it is sent for (none for no order).
+ */
+export interface RiderSave { id: number; item: unknown; progress: number; order?: number }
+
+/** No order: an untagged rider's tag. */
+export const NO_ORDER = -1;
+
+/**
+ * Told of tagged riders (capsule ordering, 7): one put on a start (`on`), taken off an end by the arm `toKey` (`off`),
+ * or let go off the belts some other way (`lost`: its metre taken back, or gone when the belts are laid again).
+ */
+export interface BeltTags {
+  on(order: number): void;
+  off(order: number, toKey: number): void;
+  lost(order: number): void;
+}
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** A saved rider's order tag: a whole number from 0, else none. */
+const tagOf = (r: RiderJSON | undefined): number => (r && Number.isInteger(r.order) && (r.order as number) >= 0 ? (r.order as number) : NO_ORDER);
 
 /** What a saved rider is, read from its item: a block or an ore lump; null for anything else. */
 function riderOf(r: RiderJSON | undefined): { kind: 'block' | 'ore'; material: number; slot: number; tonnes: number } | null {
@@ -23,11 +41,14 @@ function riderOf(r: RiderJSON | undefined): { kind: 'block' | 'ore'; material: n
 
 /**
  * A metre taken back before the belts were loaded with this visit's drops: what it carried as saved (`Belt.rider`)
- * becomes a resting drop on its top, unclaimed, as a rider let go would (conveyor belts, 1). False when it carried none.
+ * becomes a resting drop on its top, unclaimed, as a rider let go would (conveyor belts, 1); a tagged one is told
+ * `lost`. False when it carried none.
  */
-export function spillSaved(b: Belt, drops: Pick<Drops, 'restore'>): boolean {
+export function spillSaved(b: Belt, drops: Pick<Drops, 'restore'>, lost: ((order: number) => void) | null = null): boolean {
   const r = riderOf(b.rider);
   if (!r) return false;
+  const tag = tagOf(b.rider);
+  if (tag !== NO_ORDER) lost?.(tag);
   drops.restore([{ ...r, x: b.x + 0.5, y: b.y + b.floor + T.belts.height + T.blockDig.dropSize / 2, z: b.z + 0.5 }]);
   delete b.rider;
   return true;
@@ -69,20 +90,24 @@ export class BeltNet {
   private order = new Int32Array(0);
   private rider: (Drop | null)[] = [];
   private prog = new Float64Array(0);
+  /** Each metre's rider's order tag (capsule ordering, 7): the order line it is sent for, NO_ORDER for none. */
+  private tag = new Int32Array(0);
   private drops: BeltDrops | null = null;
+  /** Told of tagged riders put on, taken off and lost; null tells nobody. */
+  tags: BeltTags | null = null;
 
   /**
    * The graph of a belt list (`linkBelts`: a metre's next is the belt one step along its direction at the same height,
    * else a step up, else down, within T.belts.maxStep) and each metre's joint heights. A rider whose metre is gone is
-   * let go where it is, unclaimed, into the drops last given.
+   * let go where it is, unclaimed, into the drops last given (a tagged one is told `lost`).
    */
   rebuild(belts: readonly Belt[]): void {
     const n = belts.length, H = T.belts.height;
     // What rides stays with its metre by id.
-    const kept = new Map<number, { d: Drop; p: number }>();
+    const kept = new Map<number, { d: Drop; p: number; tag: number }>();
     for (let i = 0; i < this.ids.length; i++) {
       const d = this.rider[i];
-      if (d) kept.set(this.ids[i], { d, p: this.prog[i] });
+      if (d) kept.set(this.ids[i], { d, p: this.prog[i], tag: this.tag[i] });
     }
     const { next, e0, e1 } = linkBelts(belts);
     this.ids = belts.map((b) => b.id);
@@ -98,6 +123,7 @@ export class BeltNet {
     this.along = new Uint8Array(n);
     this.rider = new Array<Drop | null>(n).fill(null);
     this.prog = new Float64Array(n);
+    this.tag = new Int32Array(n).fill(NO_ORDER);
     belts.forEach((b, i) => {
       this.ax[i] = b.x + 0.5;
       this.az[i] = b.z + 0.5;
@@ -140,13 +166,17 @@ export class BeltNet {
       if (!r) continue;
       this.rider[i] = r.d;
       this.prog[i] = next[i] < 0 ? 0 : r.p;
+      this.tag[i] = r.tag;
       kept.delete(this.ids[i]);
       this.place(i);
     }
-    for (const r of kept.values()) this.drops?.letGo(r.d, BELT_OWNER);
+    for (const r of kept.values()) {
+      this.drops?.letGo(r.d, BELT_OWNER);
+      if (r.tag !== NO_ORDER) this.tags?.lost(r.tag);
+    }
   }
 
-  /** Rebuilds for a new visit and remakes the riders from the belts' saved ones, as held drops of `drops`. */
+  /** Rebuilds for a new visit and remakes the riders from the belts' saved ones (with their order tags), as held drops of `drops`. */
   load(belts: readonly Belt[], drops: BeltDrops): void {
     this.ids = [];
     this.drops = drops;
@@ -159,17 +189,19 @@ export class BeltNet {
       const d = drops.putHeld(r.kind, r.material, r.slot, r.tonnes, at, BELT_OWNER);
       this.rider[i] = d;
       this.prog[i] = this.nxt[i] < 0 ? 0 : Math.min(1, Math.max(0, b.rider!.progress));
+      this.tag[i] = tagOf(b.rider);
       this.place(i);
     });
   }
 
-  /** The riders for a save, each as the belt metre's id, its item and its progress. */
+  /** The riders for a save, each as the belt metre's id, its item, its progress and its order tag (when it has one). */
   riders(): readonly RiderSave[] {
     const out: RiderSave[] = [];
     this.rider.forEach((d, i) => {
       if (!d) return;
       const item = d.kind === 'block' ? { kind: 'block', material: d.material } : { kind: 'ore', slot: d.slot, material: d.material, tonnes: d.tonnes };
-      out.push({ id: this.ids[i], item, progress: this.prog[i] });
+      const order = this.tag[i];
+      out.push({ id: this.ids[i], item, progress: this.prog[i], ...(order !== NO_ORDER ? { order } : {}) });
     });
     return out;
   }
@@ -207,16 +239,24 @@ export class BeltNet {
   }
 
   /**
-   * Puts a drop the arm `fromKey` holds onto a free start; it passes to BELT_OWNER. False when the start is taken, the
-   * drop is not held, or `fromKey` is not the arm holding it (a drop already riding is the belt's, not any arm's).
+   * Puts a drop the arm `fromKey` holds onto a free start, tagged with the order line it is sent for (`order`, told
+   * `on`); it passes to BELT_OWNER. False when the start is taken, the drop is not held, or `fromKey` is not the arm
+   * holding it (a drop already riding is the belt's, not any arm's).
    */
-  accept(d: Drop, i: number, fromKey: number): boolean {
+  accept(d: Drop, i: number, fromKey: number, order = NO_ORDER): boolean {
     if (!this.drops || i < 0 || i >= this.ids.length || !this.isStart(i) || this.rider[i] || !d.held) return false;
     if (fromKey === NO_OWNER || fromKey === BELT_OWNER || !this.drops.transfer(d, fromKey, BELT_OWNER)) return false;
     this.rider[i] = d;
     this.prog[i] = 0;
+    this.tag[i] = order;
     this.place(i);
+    if (order !== NO_ORDER) this.tags?.on(order);
     return true;
+  }
+
+  /** The order tag of metre i's rider: NO_ORDER (−1) for none, or no rider. */
+  orderAt(i: number): number {
+    return i >= 0 && i < this.tag.length && this.rider[i] ? this.tag[i] : NO_ORDER;
   }
 
   /** Whether a rider is on metre i, and the rider there (or null). */
@@ -247,20 +287,26 @@ export class BeltNet {
     return this.nxt[i] < 0 ? this.rider[i] ?? null : null;
   }
 
-  /** Hands an end's waiting rider to an arm: its claim and hold move to `toKey` and it leaves the belt. */
+  /** Hands an end's waiting rider to an arm: its claim and hold move to `toKey` and it leaves the belt (a tagged one told `off`). */
   release(d: Drop, toKey: number): boolean {
     const i = this.rider.indexOf(d);
     if (i < 0 || !this.drops || this.nxt[i] >= 0 || !this.drops.transfer(d, BELT_OWNER, toKey)) return false;
     this.rider[i] = null;
+    const tag = this.tag[i];
+    this.tag[i] = NO_ORDER;
+    if (tag !== NO_ORDER) this.tags?.off(tag, toKey);
     return true;
   }
 
-  /** A metre is taken back: its rider is let go where it is, unclaimed, and falls to rest. */
+  /** A metre is taken back: its rider is let go where it is, unclaimed, and falls to rest (a tagged one told `lost`). */
   drop(i: number, drops: BeltDrops): void {
     const d = this.rider[i];
     if (!d) return;
     drops.letGo(d, BELT_OWNER);
     this.rider[i] = null;
+    const tag = this.tag[i];
+    this.tag[i] = NO_ORDER;
+    if (tag !== NO_ORDER) this.tags?.lost(tag);
   }
 
   /**
@@ -292,6 +338,8 @@ export class BeltNet {
           }
           this.rider[j] = d;
           this.rider[i] = null;
+          this.tag[j] = this.tag[i];
+          this.tag[i] = NO_ORDER;
           this.prog[j] = this.nxt[j] < 0 ? 0 : Math.min(1, p - 1);
           i = j;
           p = this.prog[j];

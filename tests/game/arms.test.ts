@@ -8,6 +8,7 @@ import { feedIce } from '../../src/game/baseCost';
 import { BuilderUnit } from '../../src/game/builderUnit';
 import { Cargo } from '../../src/game/cargo';
 import { itemKg } from '../../src/game/mass';
+import { heldIn, kgIn, type OrderCtx, type OrderItem } from '../../src/game/orders';
 import { MuleGround } from '../../src/game/muleGround';
 import { Player, type MoveEnv, type MoveInput, type Solidity } from '../../src/game/player';
 import { BASALT, BRICK, GRAVEL, ICE, REGOLITH } from '../../src/geology/materials';
@@ -877,5 +878,214 @@ describe('arms and belts (conveyor belts, 7 to 12)', () => {
     const back: number[] = [];
     expect(u.takeAll((it) => (it.kind === 'block' && back.push(it.material), true))).toBe(2);
     expect(back).toEqual([REGOLITH, REGOLITH]);
+  });
+});
+
+describe('orders to the hold (capsule ordering, 6 to 8)', () => {
+  const rock = (material: number) => ({ kind: 'block', material }) as const;
+  const basalt = rock(BASALT), KG = itemKg(basalt);
+  const unit = (base: Base, x: number, z: number) => base.add({ kind: 'storage', x, y: 0.3, z, yaw: 0, legs });
+  const fill = (base: Base, id: number, material: number, n: number) => {
+    const store = base.stores.get(id)!;
+    for (let i = 0; i < n; i++) store.put.add(rock(material), itemKg(rock(material)));
+    return store;
+  };
+  const lay3 = (base: Base, x0: number, z0: number, n: number, dir: Dir) => {
+    const [dx, dz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][dir];
+    for (let i = 0; i < n; i++) base.addBelt({ x: x0 + dx * i, y: 0, z: z0 + dz * i, dir, fromKit: true });
+  };
+  const go = (arms: BaseArms, base: Base, drops: Drops, seconds: number, hold: Cargo | null, each?: () => void) => {
+    for (let s = 0; s < seconds - 1e-9; s += DT) {
+      arms.step(DT, base, drops, null, FLAT_GROUND, hold);
+      drops.step(DT, far);
+      each?.();
+    }
+  };
+  const riding = (drops: Drops) => drops.items.filter((d) => d.held && drops.owner(d.id) === BELT_OWNER);
+  /** What the panel would check an addition against. */
+  const ctx = (arms: BaseArms, base: Base, id: number, hold: Cargo, item: OrderItem = basalt): OrderCtx => {
+    const store = base.stores.get(id)!.put;
+    return { held: heldIn(store, item), kg: kgIn(store, item), freeKg: hold.free(), canSend: arms.canSend(id), unitName: 'Storage 1' };
+  };
+  /**
+   * The loading port at the origin, its arm owning the end of an 11 m run along +x from (−12, 0); a storage unit at
+   * (−14, 0), its arm reaching the run's start, holding 3 basalt (all its 10 t takes).
+   */
+  const portRun = (holdKg = KG * 100) => {
+    const base = new Base(), hold = new Cargo(holdKg);
+    base.setPort({ kind: 'port', x: 0, y: 0, z: 0, yaw: 0 });
+    const m = unit(base, -14, 0), store = fill(base, m.id, BASALT, 3);
+    lay3(base, -12, 0, 11, 1);
+    const drops = lay(), arms = new BaseArms(COMM);
+    go(arms, base, drops, DT, hold);
+    return { base, hold, m, store, drops, arms };
+  };
+
+  it('sends exactly what was ordered down the run to the port, each tagged, and the line counts it aboard', () => {
+    const { base, hold, m, store, drops, arms } = portRun();
+    expect([arms.endOwner(10), arms.runEnd(0), arms.canSend(m.id)]).toEqual([PORT_ARM, 10, true]);
+    expect(base.orders.add(m.id, basalt, 3, ctx(arms, base, m.id, hold))).toBeNull();
+    const line = base.orders.lines[0];
+    const seen = new Map<number, number>();
+    go(arms, base, drops, 70, hold, () => {
+      for (let i = 0; i < arms.net.length; i++) {
+        const d = arms.net.riderAt(i);
+        if (d) seen.set(d.id, arms.net.orderAt(i));
+      }
+    });
+    expect([...seen.values()]).toEqual([line.id, line.id, line.id]);
+    expect(line).toMatchObject({ n: 3, sent: 3, aboard: 3 });
+    expect([store.put.count(BASALT), hold.count(BASALT), drops.items.length]).toEqual([0, 3, 0]);
+    expect(store.inKg()).toBe(0);
+    // Done lines stay until the panel clears them.
+    expect(base.orders.open()).toEqual([]);
+    base.orders.clearDone();
+    expect(base.orders.lines).toEqual([]);
+  });
+
+  it('sends ore lumps too, at their own mass', () => {
+    const { base, hold, m, store, drops, arms } = portRun();
+    const ore = { kind: 'ore', slot: 2 } as const;
+    expect(store.put.add(ore, 300)).toBe(true);
+    expect(store.put.add(ore, 500)).toBe(true);
+    expect(base.orders.add(m.id, ore, 2, ctx(arms, base, m.id, hold, ore))).toBeNull();
+    go(arms, base, drops, 60, hold);
+    expect(base.orders.lines[0]).toMatchObject({ sent: 2, aboard: 2 });
+    expect(hold.stacks.find((s) => s.item.kind === 'ore')).toMatchObject({ count: 2, kg: 800 });
+    expect([heldIn(store.put, ore), store.put.count(BASALT), drops.items.length]).toEqual([0, 3, 0]);
+  });
+
+  it('sends one while the hold has room for it and what is on its way, waits with no put-ons, and goes on when the hold is emptied', () => {
+    const { base, hold, m, drops, arms } = portRun(KG * 10);
+    expect(base.orders.add(m.id, basalt, 3, ctx(arms, base, m.id, hold))).toBeNull();
+    const line = base.orders.lines[0];
+    // The hold fills some other way: room for one and a half.
+    expect(hold.add({ kind: 'ore', slot: 1 }, KG * 8.5)).toBe(true);
+    let most = 0;
+    go(arms, base, drops, 50, hold, () => (most = Math.max(most, riding(drops).length + arms.list.filter((a) => a.handing === 'belt').length)));
+    expect(most).toBe(1);
+    expect(line).toMatchObject({ sent: 1, aboard: 1 });
+    expect(arms.sendRoom(KG)).toBe(false);
+    let putting = false;
+    go(arms, base, drops, 10, hold, () => (putting ||= arms.list.some((a) => a.handing !== null)));
+    expect(putting).toBe(false);
+    hold.takeAt(hold.stacks.findIndex((s) => s.item.kind === 'ore'));
+    expect(arms.sendRoom(KG)).toBe(true);
+    go(arms, base, drops, 60, hold);
+    expect(line).toMatchObject({ sent: 3, aboard: 3 });
+    expect(hold.count(BASALT)).toBe(3);
+  });
+
+  it("says a unit can't send with no run to the port in its arm's reach, and its order is refused", () => {
+    const { base, hold, drops, arms } = portRun();
+    const lone = unit(base, -14, 12), mid = unit(base, 14, 0);
+    fill(base, lone.id, BASALT, 3);
+    fill(base, mid.id, BASALT, 3);
+    // A run from beside the second unit, ending at its own arm, not the port's.
+    lay3(base, 16, 0, 3, 1);
+    go(arms, base, drops, DT, hold);
+    expect(arms.endOwner(13)).toBe(mid.id);
+    expect([arms.canSend(lone.id), arms.canSend(mid.id), arms.canSend(999)]).toEqual([false, false, false]);
+    expect(base.orders.add(lone.id, basalt, 1, ctx(arms, base, lone.id, hold))).toBe('No belt to the port');
+    expect(base.orders.lines).toEqual([]);
+  });
+
+  it('keeps builder feeding first, on its own run, beside an order run to the port', () => {
+    // The builder at the origin lacks 2 regolith; its run along +x from (−12, 0). The port's run along +z from (−13, 2).
+    const base = busyBuilder(), hold = new Cargo(KG * 100), reg = rock(REGOLITH);
+    base.setPort({ kind: 'port', x: -10, y: 0, z: 10, yaw: 0 });
+    const m = unit(base, -14, 0), store = fill(base, m.id, REGOLITH, 3);
+    fill(base, m.id, BASALT, 1);
+    lay3(base, -12, 0, 9, 1);
+    lay3(base, -13, 2, 7, 0);
+    const drops = lay(), arms = new BaseArms(COMM);
+    go(arms, base, drops, DT, hold);
+    expect([arms.endOwner(8), arms.endOwner(15), arms.canSend(m.id)]).toEqual([BUILDER_ARM, PORT_ARM, true]);
+    // One regolith ordered too: the builder's two go first, by its run; the third goes to the hold.
+    expect(base.orders.add(m.id, basalt, 1, ctx(arms, base, m.id, hold))).toBeNull();
+    expect(base.orders.add(m.id, reg, 1, ctx(arms, base, m.id, hold, reg))).toBeNull();
+    go(arms, base, drops, 80, hold);
+    const u = base.builder!;
+    expect([u.input.put.count(REGOLITH), u.input.put.count(BASALT), store.put.count(REGOLITH)]).toEqual([2, 0, 0]);
+    expect([hold.count(BASALT), hold.count(REGOLITH), store.put.count(BASALT)]).toEqual([1, 1, 0]);
+    expect(base.orders.lines.map((l) => [l.sent, l.aboard])).toEqual([[1, 1], [1, 1]]);
+    expect(drops.items).toEqual([]);
+  });
+
+  it('counts a rider spilled by taking its metre back as unsent, and sends another', () => {
+    const { base, hold, m, store, drops, arms } = portRun();
+    expect(base.orders.add(m.id, basalt, 2, ctx(arms, base, m.id, hold))).toBeNull();
+    const line = base.orders.lines[0];
+    // Wait for the first rider to pass the storage arm's reach, at metre 7.
+    let t = 0;
+    while (t < 30 && !arms.net.taken(7)) {
+      go(arms, base, drops, DT, hold);
+      t += DT;
+    }
+    expect(arms.net.orderAt(7)).toBe(line.id);
+    const sentThen = line.sent, b = base.belts[7];
+    // As the session takes a metre back: its rider spills, then the metre goes, and is laid again.
+    arms.net.drop(7, drops);
+    base.removeBelt(b.id);
+    expect(line.sent).toBe(sentThen - 1);
+    go(arms, base, drops, DT, hold);
+    base.addBelt({ x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: true });
+    go(arms, base, drops, 70, hold);
+    expect(line).toMatchObject({ n: 2, sent: 2, aboard: 2 });
+    expect([hold.count(BASALT), store.put.count(BASALT)]).toEqual([2, 0]);
+    // The spilled block lies where it fell.
+    expect(drops.items).toHaveLength(1);
+  });
+
+  it('saves and loads its lines and tagged riders mid-send, and counts nothing twice', () => {
+    const { base, hold, m, drops, arms } = portRun();
+    expect(base.orders.add(m.id, basalt, 3, ctx(arms, base, m.id, hold))).toBeNull();
+    // Save with one tagged rider on the belt and the storage arm swinging the next to the start.
+    const sa = arms.storeArms()[0];
+    let t = 0;
+    while (t < 40 && !(riding(drops).length === 1 && sa.handing === 'belt' && sa.phase === 'swing')) {
+      go(arms, base, drops, DT, hold);
+      t += DT;
+    }
+    expect([riding(drops).length, sa.handing, base.orders.lines[0].sent]).toEqual([1, 'belt', 1]);
+    arms.keepRiders(base);
+    const saved = JSON.parse(JSON.stringify(base.toJSON())), held = arms.holdJSON();
+    expect(saved.orders.lines).toHaveLength(1);
+    expect(saved.belts.filter((b: { rider?: { order?: number } }) => b.rider?.order === base.orders.lines[0].id)).toHaveLength(1);
+    const again = Base.fromJSON(saved), hold2 = Cargo.fromJSON(JSON.parse(JSON.stringify(held)));
+    again.setPort(base.port);
+    const arms2 = new BaseArms(COMM), d2 = lay();
+    expect(again.orders.lines[0]).toMatchObject({ n: 3, sent: 1, aboard: 0 });
+    expect(again.stores.get(m.id)!.put.count(BASALT)).toBe(2);
+    go(arms2, again, d2, 80, hold2);
+    expect(again.orders.lines[0]).toMatchObject({ n: 3, sent: 3, aboard: 3 });
+    expect([hold2.count(BASALT), again.stores.get(m.id)!.put.count(BASALT), d2.items.length]).toEqual([3, 0, 0]);
+  });
+
+  it("counts one in the port arm's claw as aboard, as the hold's save keeps it, so a load mid-swing counts it once", () => {
+    const { base, hold, m, drops, arms } = portRun();
+    expect(base.orders.add(m.id, basalt, 2, ctx(arms, base, m.id, hold))).toBeNull();
+    const pa = arms.list.find((a) => a.kind === 'port')!;
+    let t = 0;
+    while (t < 40 && pa.phase !== 'swing') {
+      go(arms, base, drops, DT, hold);
+      t += DT;
+    }
+    expect([pa.phase, base.orders.lines[0].aboard, hold.count(BASALT)]).toEqual(['swing', 1, 0]);
+    arms.keepRiders(base);
+    const again = Base.fromJSON(JSON.parse(JSON.stringify(base.toJSON()))), hold2 = Cargo.fromJSON(JSON.parse(JSON.stringify(arms.holdJSON())));
+    expect(hold2.count(BASALT)).toBe(1);
+    again.setPort(base.port);
+    const arms2 = new BaseArms(COMM), d2 = lay();
+    go(arms2, again, d2, 60, hold2);
+    expect(again.orders.lines[0]).toMatchObject({ n: 2, sent: 2, aboard: 2 });
+    expect([hold2.count(BASALT), again.stores.get(m.id)!.put.count(BASALT), d2.items.length]).toEqual([2, 1, 0]);
+  });
+
+  it("cancels a taken-back unit's unsent order", () => {
+    const { base, hold, m, arms } = portRun();
+    base.orders.add(m.id, basalt, 3, ctx(arms, base, m.id, hold));
+    base.remove(m.id);
+    expect(base.orders.lines).toEqual([]);
   });
 });
