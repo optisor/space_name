@@ -186,6 +186,11 @@ export const NO_BUILD_ICONS: BuildIcons = Object.fromEntries(BUILD_KINDS.map((k)
 export function makeBuildIcons(stage: Stage): BuildIcons {
   const px = T.equip.iconPx, out = {} as Record<BuildKind, string>;
   for (const k of BUILD_KINDS) {
+    // Placeholder: no belt picture yet.
+    if (k === 'belt') {
+      out[k] = '';
+      continue;
+    }
     let root: THREE.Object3D;
     if (k === 'hatch') root = buildHatch(stage.mats).root;
     else {

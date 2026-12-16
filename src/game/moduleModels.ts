@@ -29,6 +29,8 @@ export interface StoreLights { green: THREE.Mesh; amber: THREE.Mesh }
 export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, number]>> = {
   // The storage unit from its −z side, where its light is.
   solar: [0.9, 0.7, -1.2], extractor: [1, 0.8, 1.2], generator: [1, 0.8, 1.2], hatch: [1.2, 0.6, 1.6], storage: [1.1, 0.75, -1.2],
+  // Placeholder: no belt picture yet.
+  belt: [1, 0.8, 1.2],
 };
 
 /** An airlock hatch's model: the frame, the door and a status screen on each face (front first). */

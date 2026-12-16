@@ -39,14 +39,14 @@ export const WATER_SHARE: Readonly<Record<number, number>> = {
 /** A block material's water share; 0 for one holding none. */
 export const waterShare = (material: number): number => WATER_SHARE[material] ?? 0;
 
-/** What build mode places, in the strip's order: keys 1 to 5 choose them. */
-export type BuildKind = MachineKind | 'hatch';
-export const BUILD_KINDS: readonly BuildKind[] = ['solar', 'extractor', 'generator', 'hatch', 'storage'];
+/** What build mode places, in the strip's order: keys 1 to 6 choose them. */
+export type BuildKind = MachineKind | 'hatch' | 'belt';
+export const BUILD_KINDS: readonly BuildKind[] = ['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt'];
 export const isBuildKind = (v: unknown): v is BuildKind => typeof v === 'string' && (BUILD_KINDS as readonly string[]).includes(v);
 export const BUILD_NAMES: Readonly<Record<BuildKind, string>> = {
-  solar: 'Solar array', extractor: 'Water extractor', generator: 'Oxygen generator', hatch: 'Airlock hatch', storage: 'Storage unit',
+  solar: 'Solar array', extractor: 'Water extractor', generator: 'Oxygen generator', hatch: 'Airlock hatch', storage: 'Storage unit', belt: 'Belt',
 };
-/** The lander's starter kit on each planet (base part 1b, 1). */
-export const STARTER_KIT: Readonly<Record<BuildKind, number>> = { solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2 };
+/** The lander's starter kit on each planet (base part 1b, 1); belts count metres. */
+export const STARTER_KIT: Readonly<Record<BuildKind, number>> = { solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2, belt: 100 };
 /** Base part 1's modules, removed from old saves with their cost given back (base part 1b, 6). */
 export const LEGACY_KINDS: readonly string[] = ['habitat', 'corridor', 'airlock'];

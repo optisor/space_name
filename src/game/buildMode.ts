@@ -34,7 +34,7 @@ export class BuildMode {
   yaw = 0;
   placement: BuildPlacement | null = null;
   private readonly material = ghostMaterial();
-  private ghostKind: BuildKind = BUILD_KINDS[0];
+  private ghostKind: Exclude<BuildKind, 'belt'> = 'solar';
   private ghost: { root: THREE.Object3D; model: ModuleModel | null };
   private since = Infinity;
   private readonly last = { x: NaN, y: NaN, z: NaN, yaw: NaN, kind: '', rev: -1 };
@@ -93,6 +93,13 @@ export class BuildMode {
     if (!this.open) return null;
     this.since += dt;
     const kind = this.kind;
+    // Belts are not aimed or ghosted yet.
+    if (kind === 'belt') {
+      this.placement = null;
+      this.hide();
+      this.last.rev = -1;
+      return null;
+    }
     const hit: Vec3 | null = kind === 'hatch' ? env.aimCell() : aimGround(solid, eye, dir, B.reach);
     if (!hit) {
       this.placement = null;
@@ -143,7 +150,7 @@ export class BuildMode {
     this.material.color.setHex(p.why ? B.ghostBad : B.ghostOk);
   }
 
-  private makeGhost(kind: BuildKind): { root: THREE.Object3D; model: ModuleModel | null } {
+  private makeGhost(kind: Exclude<BuildKind, 'belt'>): { root: THREE.Object3D; model: ModuleModel | null } {
     const g = kind === 'hatch' ? { root: buildHatch(this.mats).root, model: null } : (() => {
       const m = buildModule(kind, this.mats);
       return { root: m.root, model: m };

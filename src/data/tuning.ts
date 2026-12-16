@@ -402,9 +402,9 @@ export const TUNING = {
       rest: [0, 0.6],        // m, the folded wrist: out from the post toward its machine (0: straight over the post, clear of every hull and the builder's panel), and over the shoulder
       below: 1.5,            // m under its post's foot a drop may lie and still be taken: not down a shaft or over a drop
       iceHopper: 4,          // ice-bearing items the extractor's hopper takes from its arms, besides the one melting
-      post: { builder: [1.3, -0.4], extractor: [1.55, -0.95], storage: [1.15, -0.55] }, // m in the machine's frame (x, z): each post, in the protected margin, off its front
+      post: { builder: [1.3, -0.4], extractor: [1.55, -0.95], storage: [1.15, -0.55], port: [0.9, -0.6] }, // m in the machine's frame (x, z): each post, in the protected margin, off its front
       postWidth: 0.3,        // m across each post: a collision piece from its foot up to the shoulder, which walkers, the mule and set-down things keep off
-      into: { builder: [-0.45, 1.85, -0.2], extractor: [0, 2.65, 0], storage: [0, 2.75, 0] }, // m in the machine's frame (x, up from its floor, z): where the claw lets go, over the hopper
+      into: { builder: [-0.45, 1.85, -0.2], extractor: [0, 2.65, 0], storage: [0, 2.75, 0], port: [0, 1.3, 0] }, // m in the machine's frame (x, up from its floor, z): where the claw lets go, over the hopper
     },
     // Storage units (logistics design, 3).
     storage: {
@@ -416,6 +416,12 @@ export const TUNING = {
       spotSide: 1,        // m either side of the line between the posts that points are tried
       spotMargin: 0.5,    // m a hand-off spot keeps from every machine, hatch, post, the builder and the lander's footprint, and inside both reaches
     },
+  },
+  // Conveyor belts (logistics design, 4).
+  belts: {
+    speed: 1,        // m/s things ride: one per metre, so 1 m apart
+    height: 0.2,     // m, the belt's frame: a low step you, the mule and drops pass over
+    putWait: 3,      // s an arm holding a block over an occupied start waits before putting it back
   },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {

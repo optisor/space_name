@@ -38,8 +38,11 @@ export interface Network { solarKW: number; usedKW: number; machines: Machine[] 
 interface ModuleJSONv1 { id: number; kind: string; x: number; y: number; z: number; yaw: number; legs: number[]; paid: unknown; lock?: 'in' | 'out' }
 export interface MachineJSON { id: number; kind: MachineKind; x: number; y: number; z: number; yaw: number; legs: number[]; fromKit: boolean }
 export interface HatchJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean }
+/** What rides a belt metre: its item as the belt's net saves it (passed through verbatim here) and how far along, 0..1. */
+export interface RiderJSON { item: unknown; progress: number }
+export interface BeltJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; rider?: RiderJSON }
 export interface BaseJSON {
-  v: 2; nextId: number; water: number; oxygen: number; hopper: number; modules: MachineJSON[]; hatches: HatchJSON[];
+  v: 2; nextId: number; water: number; oxygen: number; hopper: number; modules: MachineJSON[]; hatches: HatchJSON[]; belts?: BeltJSON[];
   kit: Kit; builder: BuilderJSON | null; rooms: { key: string; fill: number }[]; owed: ReturnType<Cargo['toJSON']>;
   iceIn?: ReturnType<Cargo['toJSON']>;
   stores?: { id: number; cargo: ReturnType<Cargo['toJSON']> }[];
@@ -123,6 +126,9 @@ export type Side = 0 | 1;
 /** An airlock hatch (base part 1b, 4): two stacked cells, x, y, z the lower one's low corner. */
 export interface Hatch { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean }
 export type NewHatch = Omit<Hatch, 'id'>;
+/** One metre of conveyor belt (conveyor belts, 1): a cell, the direction it carries toward, and what rides it now. */
+export interface Belt { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; rider?: RiderJSON }
+export type NewBelt = Omit<Belt, 'id' | 'rider'>;
 export interface HatchSide { id: number; side: Side }
 /** A closed room: its cells (cellKey), volume in m³ (cells), and m³ filled with breathable air. */
 export interface Room { key: string; sides: HatchSide[]; cells: ReadonlySet<number>; volume: number; fill: number }
@@ -193,6 +199,8 @@ export class Base {
   /** What the last network step made and used, and each machine's state. */
   network: Network = { solarKW: 0, usedKW: 0, machines: [] };
   readonly hatches: Hatch[] = [];
+  /** The belt metres, in the order they were laid. */
+  readonly belts: Belt[] = [];
   /** Machines and hatches not yet placed (base part 1b, 1). */
   kit: Kit = { ...STARTER_KIT };
   builder: BuilderUnit | null = null;
@@ -256,18 +264,40 @@ export class Base {
     return h;
   }
 
+  addBelt(b: NewBelt): Belt {
+    const out: Belt = { id: this.nextId++, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit };
+    this.belts.push(out);
+    this.revision++;
+    return out;
+  }
+
+  removeBelt(id: number): Belt | null {
+    const i = this.belts.findIndex((b) => b.id === id);
+    if (i < 0) return null;
+    const [b] = this.belts.splice(i, 1);
+    this.revision++;
+    return b;
+  }
+
+  /** The belt metre in a cell, or null. */
+  beltAt(x: number, y: number, z: number): Belt | null {
+    return this.belts.find((b) => b.x === x && b.y === y && b.z === z) ?? null;
+  }
+
   /** Builds a placement (base part 1b, 5): placed from the kit (`fromKit`) it leaves the kit; free building takes nothing. */
-  build(p: Placement | HatchPlacement, fromKit: boolean): void {
+  build(p: Placement | HatchPlacement | BeltPlacement, fromKit: boolean): void {
     if (p.kind === 'hatch') this.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit });
+    else if (p.kind === 'belt') this.addBelt({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit });
     else this.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, fromKit });
     if (fromKit) this.kit[p.kind]--;
   }
 
   /** Takes a piece back (base part 1b, 5): one placed from the kit goes back into it. Returns its kind and whether it did. */
   takeBack(p: Piece): { kind: BuildKind; fromKit: boolean } {
-    const kind: BuildKind = p.kind === 'hatch' ? 'hatch' : p.module.kind;
-    const fromKit = p.kind === 'hatch' ? p.hatch.fromKit : !!p.module.fromKit;
+    const kind: BuildKind = p.kind === 'module' ? p.module.kind : p.kind;
+    const fromKit = p.kind === 'hatch' ? p.hatch.fromKit : p.kind === 'belt' ? p.belt.fromKit : !!p.module.fromKit;
     if (p.kind === 'hatch') this.removeHatch(p.hatch.id);
+    else if (p.kind === 'belt') this.removeBelt(p.belt.id);
     else this.remove(p.module.id);
     if (fromKit) this.kit[kind]++;
     return { kind, fromKit };
@@ -553,6 +583,9 @@ export class Base {
         id: m.id, kind: m.kind, x: m.x + 0, y: m.y + 0, z: m.z + 0, yaw: m.yaw + 0, legs: [...m.legs], fromKit: !!m.fromKit,
       })),
       hatches: this.hatches.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, dir: h.dir, fromKit: h.fromKit })),
+      belts: this.belts.map((b): BeltJSON => ({
+        id: b.id, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit, ...(b.rider ? { rider: { item: b.rider.item, progress: b.rider.progress } } : {}),
+      })),
       kit: { ...this.kit },
       builder: this.builder?.toJSON() ?? null,
       rooms,
@@ -610,12 +643,32 @@ export class Base {
           if (h.dir !== 0 && h.dir !== 1 && h.dir !== 2 && h.dir !== 3) throw bad();
           b.hatches.push({ id: newId(h.id), x: h.x as number, y: h.y as number, z: h.z as number, dir: h.dir, fromKit: h.fromKit });
         }
+        // Older records have no belts.
+        if (o.belts !== undefined) {
+          if (!Array.isArray(o.belts)) throw bad();
+          for (const h of o.belts as Partial<BeltJSON>[]) {
+            if (!h || typeof h !== 'object' || ![h.x, h.y, h.z].every(Number.isInteger) || typeof h.fromKit !== 'boolean') throw bad();
+            if (h.dir !== 0 && h.dir !== 1 && h.dir !== 2 && h.dir !== 3) throw bad();
+            const belt: Belt = { id: newId(h.id), x: h.x as number, y: h.y as number, z: h.z as number, dir: h.dir, fromKit: h.fromKit };
+            if (h.rider !== undefined) {
+              const r = h.rider as Partial<RiderJSON> | null;
+              if (!r || typeof r !== 'object' || !fin(r.progress) || r.progress < 0 || r.progress > 1) throw bad();
+              belt.rider = { item: r.item, progress: r.progress };
+            }
+            b.belts.push(belt);
+          }
+        }
         const kit = o.kit as Partial<Record<BuildKind, unknown>> | null;
         if (!kit || typeof kit !== 'object') throw bad();
         for (const k of BUILD_KINDS) {
           // An older record has no storage units in its kit: the starter kit less those placed.
           if (k === 'storage' && kit[k] === undefined) {
             b.kit[k] = Math.max(0, STARTER_KIT[k] - b.modules.filter((m) => m.kind === k).length);
+            continue;
+          }
+          // ... nor belt metres: 100 less those laid.
+          if (k === 'belt' && kit[k] === undefined) {
+            b.kit[k] = Math.max(0, STARTER_KIT[k] - b.belts.length);
             continue;
           }
           if (!Number.isInteger(kit[k]) || (kit[k] as number) < 0) throw bad();
@@ -709,6 +762,8 @@ export class Base {
     // However the footprint is turned, a block whose middle is within its half diagonal of the margin touches it.
     const reach = P.margin + Math.SQRT1_2;
     if (this.hatchAt(b.x, b.y, b.z)) return true;
+    // The cell under a belt metre: the metre stands on it.
+    for (const t of this.belts) if (t.x === b.x && t.z === b.z && t.y - 1 === b.y) return true;
     const pt = this.portShape;
     if (pt) {
       const e = extent('port');
@@ -733,6 +788,7 @@ export class Base {
     this.cache = this.revision;
     const shapes: ShapeModule[] = this.modules.map((m) => ({ kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw }));
     for (const h of this.hatches) shapes.push({ kind: 'hatch', x: h.x + 0.5, y: h.y, z: h.z + 0.5, yaw: hatchYaw(h.dir) });
+    for (const t of this.belts) shapes.push({ kind: 'belt', x: t.x + 0.5, y: t.y, z: t.z + 0.5, yaw: 0 });
     const u = this.builder;
     if (u) shapes.push({ kind: 'builder', x: u.x, y: u.y, z: u.z, yaw: u.yaw }, { kind: 'post', ...builderPost(u), yaw: u.yaw });
     // Each machine arm's post is solid too (machine arms design, 2), inside its machine's protected margin.
@@ -884,6 +940,38 @@ export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): Hatc
   return why ? fail(why) : out;
 }
 
+/** What placing a belt metre needs from the world: the same as a hatch. */
+export type BeltEnv = HatchEnv;
+export interface BeltPlacement { kind: 'belt'; x: number; y: number; z: number; dir: Dir; why: string | null }
+
+/**
+ * Works out a belt metre in a cell (conveyor belts, 1): within range of the lander; the cell empty with something under
+ * it; clear of the lander, machines, the builder, hatches, the arm posts, the loading port, anyone standing, and any
+ * belt already there; then the kit.
+ */
+export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPlacement {
+  const out: BeltPlacement = { kind: 'belt', x: cell.x, y: cell.y, z: cell.z, dir, why: null };
+  const fail = (why: string): BeltPlacement => {
+    out.why = why;
+    return out;
+  };
+  if (Math.hypot(cell.x + 0.5 - env.lander.x, cell.z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
+  if (env.world(cell.x, cell.y, cell.z) !== EMPTY) return fail('Blocked');
+  const below = env.world(cell.x, cell.y - 1, cell.z);
+  if (below === UNKNOWN) return fail('Blocked');
+  if (below === EMPTY) return fail('Needs ground under it');
+  const rect = hatchRect(cell), H = T.belts.height;
+  if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
+  if (base.beltAt(cell.x, cell.y, cell.z)) return fail('Blocked');
+  if (base.modules.some((m) => overlap(rect, rectOf(m)))) return fail('Blocked');
+  if (base.builder && overlap(rect, builderRect(base.builder))) return fail('Blocked');
+  if (base.hatches.some((h) => overlap(rect, hatchRect(h)))) return fail('Blocked');
+  if (fixtures(base).some((f) => overlap(rect, f))) return fail('Blocked');
+  if (env.bodies.some((b) => distToRect(rect, b) < T.onFoot.radius && b.y < cell.y + H && b.y + T.onFoot.height > cell.y)) return fail('Blocked');
+  const why = env.short('belt');
+  return why ? fail(why) : out;
+}
+
 /**
  * The ground's height under (x, z), looking down from `top` at most `depth`: NaN when `top` is itself in rock (or not
  * loaded), −Infinity when no ground is found.
@@ -1019,7 +1107,7 @@ function moduleT(m: Module, eye: Vec3, dir: Vec3, maxT: number): number {
 }
 
 /** A machine or a hatch: what X takes back. */
-export type Piece = { kind: 'module'; module: Module } | { kind: 'hatch'; hatch: Hatch };
+export type Piece = { kind: 'module'; module: Module } | { kind: 'hatch'; hatch: Hatch } | { kind: 'belt'; belt: Belt };
 
 /** The machine or hatch a view ray meets first within reach, or null. */
 export function pickPiece(base: Base, eye: Vec3, dir: Vec3, reach: number): Piece | null {
@@ -1032,12 +1120,17 @@ export function pickPiece(base: Base, eye: Vec3, dir: Vec3, reach: number): Piec
     const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [h.x, h.y, h.z], [h.x + 1, h.y + 2, h.z + 1], bestT);
     if (t < bestT) [best, bestT] = [{ kind: 'hatch', hatch: h }, t];
   }
+  for (const b of base.belts) {
+    const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [b.x, b.y, b.z], [b.x + 1, b.y + T.belts.height, b.z + 1], bestT);
+    if (t < bestT) [best, bestT] = [{ kind: 'belt', belt: b }, t];
+  }
   return best;
 }
 
 /** Why X may not take a piece back (base part 1b, 5), or null: you are inside a machine, or in a hatch's room. */
 export function takeBackRefusal(base: Base, p: Piece, chest: Vec3): string | null {
   if (p.kind === 'module') return removeRefusal(base, p.module.id, chest);
+  if (p.kind === 'belt') return null;
   const r = base.roomHere(chest);
   return r && r.sides.some((s) => s.id === p.hatch.id) ? 'You are in its room' : null;
 }

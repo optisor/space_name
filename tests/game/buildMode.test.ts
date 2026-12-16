@@ -48,7 +48,7 @@ describe('build mode', () => {
     expect(b.kind).toBe('hatch');
     b.turn(1);
     expect(b.yaw).toBeCloseTo(Math.PI / 2, 9);
-    expect(b.choose(5)).toBe(false);
+    expect(b.choose(6)).toBe(false);
     expect(b.choose(-1)).toBe(false);
     expect(b.kind).toBe('hatch');
     expect(b.choose(4)).toBe(true);

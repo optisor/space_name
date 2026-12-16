@@ -16,9 +16,11 @@ describe('machines and the kit', () => {
   });
 
   it('builds machines and hatches from a starter kit; base part 1 modules are only names now', () => {
-    expect(BUILD_KINDS).toEqual(['solar', 'extractor', 'generator', 'hatch', 'storage']);
-    expect(STARTER_KIT).toEqual({ solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2 });
+    expect(BUILD_KINDS).toEqual(['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt']);
+    expect(STARTER_KIT).toEqual({ solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2, belt: 100 });
     expect(BUILD_NAMES.hatch).toBe('Airlock hatch');
+    expect(BUILD_NAMES.belt).toBe('Belt');
+    expect(isBuildKind('belt')).toBe(true);
     expect(isBuildKind('hatch')).toBe(true);
     expect(isBuildKind('corridor')).toBe(false);
     expect(LEGACY_KINDS).toEqual(['habitat', 'corridor', 'airlock']);

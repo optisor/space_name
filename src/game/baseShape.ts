@@ -4,8 +4,8 @@ import type { Solidity } from './player';
 
 const B = T.base, SO = B.solar, LP = T.loadingPort, AR = B.arm;
 
-/** Everything with a collision shape: the machines, a hatch, the builder unit, the lander's loading port and a machine arm's post. */
-export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post';
+/** Everything with a collision shape: the machines, a hatch, the builder unit, the lander's loading port and a machine arm's post, a belt metre's slab. */
+export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post' | 'belt';
 
 /** A shape's footprint half extents and height. */
 interface Extent { readonly hx: number; readonly hz: number; readonly height: number }
@@ -18,6 +18,7 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   builder: { hx: B.builder.size[0] / 2, hz: B.builder.size[2] / 2, height: B.builder.size[1] },
   port: { hx: LP.size[0] / 2, hz: LP.size[2] / 2, height: LP.size[1] },
   post: { hx: AR.postWidth / 2, hz: AR.postWidth / 2, height: AR.shoulder },
+  belt: { hx: 0.5, hz: 0.5, height: T.belts.height },
 });
 
 /** The cached extent of a shape: no allocation per call. */

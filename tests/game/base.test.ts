@@ -3,7 +3,7 @@ import { STARTER_KIT, type ModuleKind } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, aimGround, armPost, builderFits, builderLooked, builderPost, builderRect, distToRect, extractorPost, groundBelow, heading, legPoints, overlap, plan,
-  planHatch, removeRefusal, storeFull, toLocal, turn, wrap, type NewModule, type PlaceEnv,
+  planBelt, planHatch, pickPiece, removeRefusal, storeFull, toLocal, turn, wrap, type BeltEnv, type NewModule, type PlaceEnv,
 } from '../../src/game/base';
 import { BlockCargo } from '../../src/game/cargo';
 import { BuilderUnit } from '../../src/game/builderUnit';
@@ -311,5 +311,112 @@ describe('storage units', () => {
     const flat = new Base(), f = flat.add(mod('storage', 40, 0)), fp = armPost(f)!, W = T.base.arm.postWidth / 2;
     expect(plan(flat, 'generator', { x: fp.x + W - 0.1 + 1, y: 0, z: fp.z }, 0, env()).why).toBe('Blocked');
     expect(plan(flat, 'generator', { x: fp.x + W + 0.1 + 1, y: 0, z: fp.z }, 0, env()).why).toBeNull();
+  });
+});
+
+describe('belt metres (conveyor belts, 1)', () => {
+  const ground: CellAt = (_x, y) => (y < 0 ? BASALT : EMPTY);
+  const benv = (o: Partial<BeltEnv> = {}): BeltEnv => ({ world: ground, lander: { x: 0, y: 0, z: 0 }, bodies: [], short: () => null, ...o });
+  const cell = { x: 10, y: 0, z: 10 };
+
+  it('accepts an empty supported cell in range and keeps the direction', () => {
+    const base = new Base();
+    expect(planBelt(base, cell, 3, benv())).toEqual({ kind: 'belt', x: 10, y: 0, z: 10, dir: 3, why: null });
+  });
+
+  it('refuses full, unsupported, far, near the lander, and a cell already belted', () => {
+    const base = new Base();
+    expect(planBelt(base, { x: 10, y: -1, z: 10 }, 0, benv()).why).toBe('Blocked');
+    expect(planBelt(base, { x: 10, y: 5, z: 10 }, 0, benv()).why).toBe('Needs ground under it');
+    expect(planBelt(base, { x: 200, y: 0, z: 0 }, 0, benv()).why).toBe('Too far from the lander');
+    expect(planBelt(base, { x: 1, y: 0, z: 1 }, 0, benv()).why).toBe('Blocked');
+    expect(planBelt(base, cell, 0, benv({ bodies: [{ x: 10.5, y: 0, z: 10.5 }] })).why).toBe('Blocked');
+    base.addBelt({ ...cell, dir: 0, fromKit: true });
+    expect(planBelt(base, cell, 1, benv()).why).toBe('Blocked');
+  });
+
+  it('refuses a machine, the builder, a hatch, a post and the port', () => {
+    const base = new Base();
+    base.add(mod('generator', 30.5, 30.5));
+    expect(planBelt(base, { x: 30, y: 0, z: 30 }, 0, benv()).why).toBe('Blocked');
+    base.setBuilder(new BuilderUnit(20.5, 0, 20.5, 0));
+    expect(planBelt(base, { x: 20, y: 0, z: 20 }, 0, benv()).why).toBe('Blocked');
+    base.addHatch({ x: 12, y: 0, z: 12, dir: 0, fromKit: true });
+    expect(planBelt(base, { x: 12, y: 0, z: 12 }, 0, benv()).why).toBe('Blocked');
+    const bp = builderPost(base.builder!);
+    expect(planBelt(base, { x: Math.floor(bp.x), y: 0, z: Math.floor(bp.z) }, 0, benv()).why).toBe('Blocked');
+    base.setPort({ kind: 'port', x: 40.5, y: 0, z: 40.5, yaw: 0 });
+    expect(planBelt(base, { x: 40, y: 0, z: 40 }, 0, benv()).why).toBe('Blocked');
+  });
+
+  it('refuses with no kit left', () => {
+    expect(planBelt(new Base(), cell, 0, benv({ short: (k) => (k === 'belt' ? 'None left in the kit' : null) })).why).toBe('None left in the kit');
+  });
+
+  it('builds a metre from the kit and a take-back returns it', () => {
+    const base = new Base(), rev = base.revision;
+    base.build(planBelt(base, cell, 2, benv()), true);
+    expect(base.belts).toHaveLength(1);
+    expect(base.belts[0]).toMatchObject({ x: 10, y: 0, z: 10, dir: 2, fromKit: true });
+    expect(base.kit.belt).toBe(STARTER_KIT.belt - 1);
+    expect(base.revision).toBeGreaterThan(rev);
+    base.takeBack({ kind: 'belt', belt: base.belts[0] });
+    expect(base.belts).toHaveLength(0);
+    expect(base.kit.belt).toBe(STARTER_KIT.belt);
+    base.build(planBelt(base, cell, 2, benv()), false);
+    base.takeBack({ kind: 'belt', belt: base.belts[0] });
+    expect(base.kit.belt).toBe(STARTER_KIT.belt);
+  });
+
+  it('picks a belt metre along the view', () => {
+    const base = new Base(), b = base.addBelt({ x: 5, y: 0, z: 0, dir: 0, fromKit: true });
+    expect(pickPiece(base, { x: 5.5, y: 1, z: -3 }, { x: 0, y: -0.2, z: 1 }, 12)).toEqual({ kind: 'belt', belt: b });
+  });
+
+  it('protects the cell under a belt and none beside it', () => {
+    const base = new Base();
+    base.addBelt({ x: 10, y: 0, z: 10, dir: 0, fromKit: true });
+    expect(base.protects({ x: 10, y: -1, z: 10 })).toBe(true);
+    expect(base.protects({ x: 11, y: -1, z: 10 })).toBe(false);
+    expect(base.protects({ x: 10, y: -2, z: 10 })).toBe(false);
+  });
+
+  it("adds a 'belt' slab per belt, a cell wide and T.belts.height tall", () => {
+    const base = new Base();
+    base.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true });
+    base.addBelt({ x: 11, y: 1, z: 10, dir: 1, fromKit: true });
+    const s = base.shape();
+    expect(s.count).toBe(2);
+    expect(s.solid(10.1, 0.1, 10.9)).toBe(true);
+    expect(s.solid(10.9, T.belts.height - 0.01, 10.1)).toBe(true);
+    expect(s.solid(10.5, T.belts.height + 0.05, 10.5)).toBe(false);
+    expect(s.solid(11.5, 1.1, 10.5)).toBe(true);
+    expect(s.solid(12.5, 0.1, 10.5)).toBe(false);
+  });
+
+  it('saves and loads belts with a rider passed through; older records have none and a kit of 100 less the metres', () => {
+    const base = new Base();
+    base.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true });
+    const b2 = base.addBelt({ x: 11, y: 0, z: 10, dir: 2, fromKit: false });
+    base.belts[1].rider = { item: { kind: 'block', material: 3 }, progress: 0.25 };
+    const j = JSON.parse(JSON.stringify(base.toJSON()));
+    expect(j.belts).toHaveLength(2);
+    const back = Base.fromJSON(j);
+    expect(back.belts).toEqual(base.belts);
+    expect(back.belts[1].id).toBe(b2.id);
+    expect(back.belts[0].rider).toBeUndefined();
+    expect(JSON.parse(JSON.stringify(back.toJSON()))).toEqual(j);
+    const old = JSON.parse(JSON.stringify(new Base().toJSON()));
+    delete old.belts;
+    delete old.kit.belt;
+    const o = Base.fromJSON(old);
+    expect(o.belts).toEqual([]);
+    expect(o.kit.belt).toBe(STARTER_KIT.belt);
+    const withOne = JSON.parse(JSON.stringify(base.toJSON()));
+    delete withOne.kit.belt;
+    expect(Base.fromJSON(withOne).kit.belt).toBe(STARTER_KIT.belt - 2);
+    const corrupt = JSON.parse(JSON.stringify(base.toJSON()));
+    corrupt.belts[0].dir = 7;
+    expect(() => Base.fromJSON(corrupt)).toThrow('Base is corrupt');
   });
 });
