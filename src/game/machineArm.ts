@@ -1,6 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import { NO_OWNER, type Drop, type Drops } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
+import type { BeltNet } from './belts';
 import { BlockCargo, Cargo } from './cargo';
 import { itemKg, type ItemKind } from './mass';
 
@@ -11,9 +12,9 @@ const SLACK = 0.05;
 const FAR2 = (2 * A.link - SLACK) ** 2;
 
 /** What an arm uses of the drops. */
-export type ArmDrops = Pick<Drops, 'items' | 'claim' | 'owner' | 'release' | 'hold' | 'letGo' | 'take' | 'groundBetween' | 'putHeld'>;
+export type ArmDrops = Pick<Drops, 'items' | 'claim' | 'owner' | 'release' | 'hold' | 'letGo' | 'take' | 'groundBetween' | 'putHeld' | 'transfer'>;
 export type ArmPhase = 'rest' | 'reach' | 'grip' | 'swing' | 'fold';
-export type ArmKind = 'builder' | 'extractor' | 'storage';
+export type ArmKind = 'builder' | 'extractor' | 'storage' | 'port';
 /**
  * Where an arm works: its post's foot, the point over the hopper where it lets go, where its folded claw points, and the
  * height over the foot the claw swings across at so a drop in it clears its machine's top.
@@ -110,6 +111,18 @@ export class ArmInput {
     return true;
   }
 
+  /**
+   * Writes the material of each block riding in from `n` on in `out`; returns the count after them. Allocates nothing
+   * once `out` has grown.
+   */
+  ridingBlocks(out: number[], n: number): number {
+    for (let i = 0; i < this.riding.length; i++) {
+      const it = this.riding[i].item;
+      if (it.kind === 'block') out[n++] = it.material;
+    }
+    return n;
+  }
+
   /** The arm's item will not arrive (its machine is gone, the drop fell). */
   unride(key: number): void {
     const i = this.riding.findIndex((r) => r.key === key);
@@ -149,9 +162,16 @@ export class MachineArm {
   grip = 0;
   /**
    * The hand-out under way (a storage unit's arm, logistics design 3): a block out of its store into another machine's
-   * tray, or onto a ground spot; null while it gathers or rests.
+   * tray, onto a ground spot, or onto a belt's start (conveyor belts, 8); null while it gathers or rests.
    */
-  handing: 'tray' | 'spot' | null = null;
+  handing: 'tray' | 'spot' | 'belt' | null = null;
+  /**
+   * The belt metre it works: the start of a hand-out onto a belt, or the end whose rider it reaches for and grips
+   * (until the grip takes it off the belt); −1 otherwise.
+   */
+  beltIndex = -1;
+  /** The belts `beltIndex` is in, while it is set. */
+  private net: BeltNet | null = null;
   // The hand-out's store, its material, where the claw takes the block, and the input it goes into (null: a spot).
   private store: ArmInput | null = null;
   private material = 0;
@@ -195,10 +215,11 @@ export class MachineArm {
   step(dt: number, drops: ArmDrops, want: Want, input: ArmInput): boolean {
     let landed = false;
     this.t += dt;
-    const d = this.target;
-    if (this.handing !== null) this.stepHandOut(drops, want);
+    const d = this.target, net = this.net;
+    if (this.handing !== null) this.stepHandOut(dt, drops, want);
     else if (this.phase === 'reach' || this.phase === 'grip') {
-      if (!d || drops.owner(d.id) !== this.key) this.fold(null);
+      // A belt's rider is still the one waiting on its end; a gathered drop is still claimed by this arm.
+      if (!d || (net ? net.endRider(this.beltIndex) !== d : drops.owner(d.id) !== this.key)) this.fold(null);
       else if (this.t >= this.dur && this.phase === 'reach') {
         this.t -= this.dur;
         this.phase = 'grip';
@@ -206,10 +227,12 @@ export class MachineArm {
         this.moveRound(this.a1, this.r1, this.h1, A.gripSeconds, 0, true);
       } else if (this.t >= this.dur) {
         this.t -= this.dur;
-        if (want(d, this) < 0 || !drops.hold(d, this.key)) {
-          drops.release(d.id, this.key);
+        // A rider comes off its belt into the claw; a gathered drop is gripped. One no longer wanted stays where it is.
+        if (want(d, this) < 0 || !(net ? net.release(d, this.key) : drops.hold(d, this.key))) {
+          if (!net) drops.release(d.id, this.key);
           this.fold(this.t);
         } else {
+          this.unbelt();
           const item = dropItem(d);
           input.ride(this.key, item, itemKg(item, d.tonnes));
           this.phase = 'swing';
@@ -274,14 +297,88 @@ export class MachineArm {
   }
 
   /**
-   * A hand-out's step: at the end of the reach the block comes out of the store (lent) as a drop held in the claw (and
-   * rides on the tray's input); after the grip it swings to `dest`; there it lands on the tray's input or is let go.
-   * Then the next gathered drop straight away, else fold. A store with no block left at the grip sends it back empty.
-   * It never scans while it hands out. Allocates nothing but the block's item and its drop.
+   * Starts a hand-out onto a belt's start (conveyor belts, 8), as `handOut` does: the block is swung to over the start's
+   * top, where the belt takes it (`BeltNet.accept`). A start taken meanwhile keeps it waiting there, holding the block,
+   * until it is free; after putWait it puts the block back in its store and folds. False as `handOut`.
    */
-  private stepHandOut(drops: ArmDrops, want: Want): void {
+  handOutToBelt(drops: ArmDrops, store: ArmInput, material: number, beltIndex: number, net: BeltNet): boolean {
+    // The claw over a rider's middle on the start's top.
+    const p = net.top(beltIndex, this.at);
+    p.y += T.blockDig.dropSize / 2 + A.over;
+    if (!this.handOut(drops, store, material, p, null)) return false;
+    this.handing = 'belt';
+    this.net = net;
+    this.beltIndex = beltIndex;
+    return true;
+  }
+
+  /**
+   * Starts taking the rider waiting on a belt's end (conveyor belts, 8), from rest or a fold: it reaches to it, and at
+   * the grip (if `step`'s want still wants it) takes it off the belt (`BeltNet.release`) and swings it into the input
+   * as a gathered drop. A rider gone from the end before the grip sends it back empty. False when it is busy or nothing
+   * waits there. `drops` and `input` are unused here (the rider lands in the input `step` is given, as a gathered drop
+   * does) but kept for the signature.
+   */
+  takeFromBelt(_drops: ArmDrops, net: BeltNet, beltIndex: number, _input: ArmInput): boolean {
+    if ((this.phase !== 'rest' && this.phase !== 'fold') || this.handing !== null) return false;
+    const d = net.endRider(beltIndex);
+    if (!d) return false;
+    this.net = net;
+    this.beltIndex = beltIndex;
+    this.target = d;
+    this.phase = 'reach';
+    this.t = 0;
+    this.moveTo(d.x, d.y + A.over, d.z, A.reachSeconds, A.lift);
+    return true;
+  }
+
+  /**
+   * The belts were laid again (`BeltNet.rebuild`): the metre it works is now `i`, or (−1) gone. With its metre gone, a
+   * hand-out onto it is called off (the block falls), and a reach for a rider (spilled with its metre) folds back.
+   */
+  rebelt(drops: ArmDrops, i: number): void {
+    if (!this.net) return;
+    if (i >= 0) this.beltIndex = i;
+    else if (this.handing !== null) this.cancelHandOut(drops);
+    else this.fold(null);
+  }
+
+  private unbelt(): void {
+    this.net = null;
+    this.beltIndex = -1;
+  }
+
+  /**
+   * A hand-out's step: at the end of the reach the block comes out of the store (lent) as a drop held in the claw (and
+   * rides on the tray's input); after the grip it swings to `dest`; there it lands on the tray's input, is let go, or
+   * is put on a belt's start (waiting there while the start is taken, giving up after putWait). Then the next gathered
+   * drop straight away, else fold. A store with no block left at the grip sends it back empty. It never scans while it
+   * hands out. Allocates nothing but the block's item and its drop.
+   */
+  private stepHandOut(dt: number, drops: ArmDrops, want: Want): void {
     const store = this.store!, key = this.key;
     if (this.t < this.dur) return;
+    if (this.handing === 'belt' && this.phase === 'swing') {
+      const d = this.target!;
+      if (this.net!.accept(d, this.beltIndex, key)) store.unlend(key);
+      else if (this.t - this.dur < T.belts.putWait) return;
+      else {
+        // Given up: the block goes back in its store, and the claw folds from where it is.
+        drops.take(d.id);
+        store.restore(key);
+        this.endHandOut();
+        this.fold(null);
+        return;
+      }
+      this.endHandOut();
+      this.target = null;
+      this.phase = 'rest';
+      this.sinceScan = 0;
+      // Time carried on is at most this frame's: a wait over the start is not.
+      const left = Math.min(this.t - this.dur, dt);
+      if (!this.choose(drops, want, left)) this.fold(left);
+      return;
+    }
     this.t -= this.dur;
     if (this.phase === 'reach') {
       if (!store.put.take(this.material)) {
@@ -339,12 +436,16 @@ export class MachineArm {
     this.handing = null;
     this.store = null;
     this.destInput = null;
+    this.unbelt();
   }
 
   /** Its machine is gone: a carried drop falls from the claw (and leaves the input), one reached for is let go. */
   release(drops: ArmDrops, input: ArmInput | null): void {
     const d = this.target;
-    if (this.handing !== null) {
+    if (this.net && this.handing === null) {
+      // Reaching for a belt's rider: it stays on the belt.
+      this.unbelt();
+    } else if (this.handing !== null) {
       // A hand-out: the block falls where it is and is the store's no more (the unit is gone); the tray expects nothing.
       if (d && d.held) drops.letGo(d, this.key);
       this.destInput?.unride(this.key);
@@ -432,6 +533,7 @@ export class MachineArm {
    */
   private fold(carry: number | null): void {
     this.target = null;
+    this.unbelt();
     this.phase = 'fold';
     this.t = carry ?? 0;
     this.moveRound(this.site.restYaw, A.rest[0], A.shoulder + A.rest[1], A.foldSeconds, 0, carry !== null);

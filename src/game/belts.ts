@@ -36,7 +36,10 @@ export class BeltNet {
   private prog = new Float64Array(0);
   private drops: BeltDrops | null = null;
 
-  /** The graph of a belt list: a metre's next is the belt one step along its direction at the same height, else a step up, else down. */
+  /**
+   * The graph of a belt list: a metre's next is the belt one step along its direction at the same height, else a step
+   * up, else down. A rider whose metre is gone is let go where it is, unclaimed, into the drops last given.
+   */
   rebuild(belts: readonly Belt[]): void {
     const n = belts.length, H = T.belts.height;
     // What rides stays with its metre by id.
@@ -92,8 +95,12 @@ export class BeltNet {
     this.order = Int32Array.from(depth.map((_, i) => i).sort((a, b) => depth[a] - depth[b] || a - b));
     for (let i = 0; i < n; i++) {
       const r = kept.get(this.ids[i]);
-      if (r) (this.rider[i] = r.d, this.prog[i] = r.p);
+      if (!r) continue;
+      this.rider[i] = r.d;
+      this.prog[i] = this.nxt[i] < 0 ? 0 : r.p;
+      kept.delete(this.ids[i]);
     }
+    for (const r of kept.values()) this.drops?.letGo(r.d, BELT_OWNER);
   }
 
   /** Rebuilds for a new visit and remakes the riders from the belts' saved ones, as held drops of `drops`. */
@@ -149,15 +156,40 @@ export class BeltNet {
     return out;
   }
 
-  /** Puts a drop an arm holds onto a free start; it passes to BELT_OWNER. False when the start is taken or the drop is not held. */
-  accept(d: Drop, i: number): boolean {
+  /**
+   * Puts a drop the arm `fromKey` holds onto a free start; it passes to BELT_OWNER. False when the start is taken, the
+   * drop is not held, or `fromKey` is not the arm holding it (a drop already riding is the belt's, not any arm's).
+   */
+  accept(d: Drop, i: number, fromKey: number): boolean {
     if (!this.drops || i < 0 || i >= this.ids.length || !this.isStart(i) || this.rider[i] || !d.held) return false;
-    const from = this.drops.owner(d.id);
-    if (from === NO_OWNER || !this.drops.transfer(d, from, BELT_OWNER)) return false;
+    if (fromKey === NO_OWNER || fromKey === BELT_OWNER || !this.drops.transfer(d, fromKey, BELT_OWNER)) return false;
     this.rider[i] = d;
     this.prog[i] = 0;
     this.place(i);
     return true;
+  }
+
+  /** Whether a rider is on metre i, and the rider there (or null). */
+  taken(i: number): boolean {
+    return !!this.rider[i];
+  }
+
+  riderAt(i: number): Drop | null {
+    return this.rider[i] ?? null;
+  }
+
+  /** The belt id of metre i, and the metre of a belt id (−1 when it has none). */
+  idAt(i: number): number {
+    return this.ids[i];
+  }
+
+  indexOf(id: number): number {
+    return this.ids.indexOf(id);
+  }
+
+  /** How many metres the graph has. */
+  get length(): number {
+    return this.ids.length;
   }
 
   /** The rider waiting on an end, or null. */

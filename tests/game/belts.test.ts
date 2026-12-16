@@ -75,7 +75,7 @@ describe('BeltNet riders', () => {
     const { drops, net } = world();
     net.load(row(5), drops);
     const d = put(drops);
-    expect(net.accept(d, 0)).toBe(true);
+    expect(net.accept(d, 0, 7)).toBe(true);
     expect(drops.owner(d.id)).toBe(BELT_OWNER);
     frames(net, drops, 4 * 60 - 3);
     expect(net.endRider(4)).toBeNull();
@@ -91,9 +91,9 @@ describe('BeltNet riders', () => {
     const { drops, net } = world();
     net.load(row(5), drops);
     const a = put(drops), b = put(drops);
-    net.accept(a, 0);
+    net.accept(a, 0, 7);
     frames(net, drops, 61);
-    expect(net.accept(b, 0)).toBe(true);
+    expect(net.accept(b, 0, 7)).toBe(true);
     frames(net, drops, 60 * 6);
     expect(net.endRider(4)).toBe(a);
     expect(b.x).toBeCloseTo(3.5, 6);
@@ -104,9 +104,9 @@ describe('BeltNet riders', () => {
     const { drops, net } = world();
     net.load(row(3), drops);
     const a = put(drops), b = put(drops);
-    net.accept(a, 0);
+    net.accept(a, 0, 7);
     frames(net, drops, 61);
-    net.accept(b, 0);
+    net.accept(b, 0, 7);
     frames(net, drops, 60 * 5);
     expect(net.endRider(2)).toBe(a);
     expect(b.x).toBeCloseTo(1.5, 6);
@@ -120,21 +120,21 @@ describe('BeltNet riders', () => {
     const { drops, net } = world();
     net.load(row(3), drops);
     const a = put(drops), b = put(drops), c = put(drops);
-    expect(net.accept(a, 0)).toBe(true);
-    expect(net.accept(b, 0)).toBe(false);
-    expect(net.accept(b, 1)).toBe(false);
+    expect(net.accept(a, 0, 7)).toBe(true);
+    expect(net.accept(b, 0, 7)).toBe(false);
+    expect(net.accept(b, 1, 7)).toBe(false);
     expect(drops.owner(b.id)).toBe(7);
     c.held = false;
-    expect(net.accept(c, 2)).toBe(false);
+    expect(net.accept(c, 2, 7)).toBe(false);
     drops.letGo(c, 7);
-    expect(net.accept(c, 0)).toBe(false);
+    expect(net.accept(c, 0, 7)).toBe(false);
   });
 
   it('refuses releasing a rider that is not waiting on an end', () => {
     const { drops, net } = world();
     net.load(row(3), drops);
     const a = put(drops);
-    net.accept(a, 0);
+    net.accept(a, 0, 7);
     expect(net.release(a, 9)).toBe(false);
     expect(drops.owner(a.id)).toBe(BELT_OWNER);
   });
@@ -143,7 +143,7 @@ describe('BeltNet riders', () => {
     const { drops, net } = world();
     net.load([belt(0, 0, 0, 1), belt(1, 1, 0, 1)], drops);
     const a = put(drops), half = T.blockDig.dropSize / 2;
-    net.accept(a, 0);
+    net.accept(a, 0, 7);
     frames(net, drops, 30);
     expect(a.x).toBeCloseTo(1, 6);
     expect(a.y).toBeCloseTo(T.belts.height + 0.5 + half, 6);
@@ -154,7 +154,7 @@ describe('BeltNet riders', () => {
   it('lets a loop circulate without an end', () => {
     const { drops, net } = world();
     net.load([belt(0, 0, 0, 1), belt(1, 0, 0, 0), belt(1, 0, 1, 3), belt(0, 0, 1, 2)], drops);
-    expect(net.accept(put(drops), 0)).toBe(false);
+    expect(net.accept(put(drops), 0, 7)).toBe(false);
   });
 
   it('saves riders and makes them again at their progress', () => {
@@ -162,9 +162,9 @@ describe('BeltNet riders', () => {
     const belts = row(5);
     net.load(belts, drops);
     const a = drops.putHeld('ore', GRANITE, 3, 0.4, { x: 0, y: 0, z: 0 }, 7), b = put(drops);
-    net.accept(a, 0);
+    net.accept(a, 0, 7);
     frames(net, drops, 90);
-    net.accept(b, 0);
+    net.accept(b, 0, 7);
     frames(net, drops, 15);
     const saved = JSON.parse(JSON.stringify(net.riders()));
     expect(saved).toHaveLength(2);
@@ -187,7 +187,7 @@ describe('BeltNet riders', () => {
     const { drops, net } = world();
     net.load(row(3), drops);
     const a = put(drops);
-    net.accept(a, 0);
+    net.accept(a, 0, 7);
     frames(net, drops, 20);
     net.drop(0, drops);
     expect([a.held, drops.owner(a.id)]).toEqual([false, NO_OWNER]);
@@ -204,10 +204,38 @@ describe('BeltNet riders', () => {
     const belts = row(4);
     net.load(belts, drops);
     const a = put(drops);
-    net.accept(a, 0);
+    net.accept(a, 0, 7);
     frames(net, drops, 60);
     net.rebuild([belt(9, 0, 9, 0), ...belts]);
     frames(net, drops, 60 * 3);
     expect(net.endRider(4)).toBe(a);
+  });
+
+  it('takes a drop only from the arm handing it out: never one already riding, nor one another arm holds', () => {
+    const { drops, net } = world();
+    net.load([...row(3), ...row(3, 0, 0, 5)], drops);
+    const a = put(drops), b = put(drops, undefined, 8);
+    expect(net.accept(a, 0, 7)).toBe(true);
+    // Riding already: not taken onto another start, by the belt's owner or anyone.
+    expect(net.accept(a, 3, BELT_OWNER)).toBe(false);
+    expect(net.accept(a, 3, 7)).toBe(false);
+    // Held by arm 8: arm 7 cannot put it on.
+    expect(net.accept(b, 3, 7)).toBe(false);
+    expect(drops.owner(b.id)).toBe(8);
+    expect(net.accept(b, 3, NO_OWNER)).toBe(false);
+    expect(net.accept(b, 3, 8)).toBe(true);
+  });
+
+  it('spills a rider whose metre is gone when the run is rebuilt', () => {
+    const { drops, net } = world();
+    const belts = row(4);
+    net.load(belts, drops);
+    const a = put(drops);
+    net.accept(a, 0, 7);
+    frames(net, drops, 30);
+    net.rebuild(belts.slice(1));
+    expect([a.held, drops.owner(a.id)]).toEqual([false, NO_OWNER]);
+    frames(net, drops, 60 * 4);
+    expect(net.endRider(2)).toBeNull();
   });
 });

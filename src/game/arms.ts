@@ -4,8 +4,11 @@ import { TUNING as T } from '../data/tuning';
 import type { Drop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import { builderPost, distToRect, extractorPost, pieceRects, storagePost, turn, type Base, type Module, type Rect } from './base';
+import type { ShapeModule } from './baseShape';
+import { BeltNet } from './belts';
 import type { BuilderUnit } from './builderUnit';
-import { MachineArm, type ArmDrops, type ArmInput, type ArmSite, type Want } from './machineArm';
+import type { Cargo } from './cargo';
+import { ArmInput, MachineArm, type ArmDrops, type ArmSite, type Want } from './machineArm';
 
 const A = T.base.arm;
 const S = T.base.storage;
@@ -13,6 +16,10 @@ const S = T.base.storage;
 const NO_GROUND = (): number => NaN;
 /** The builder unit's arm's key (and claim owner); an extractor's arm is keyed by its machine's id, from 1. */
 export const BUILDER_ARM = 0;
+/** The loading port's arm's key (conveyor belts, 9). */
+export const PORT_ARM = -3;
+/** No arm: an end nobody's arm reaches. */
+const NOBODY = -1;
 
 /**
  * An arm's site from its machine's middle, floor and turn, its post's foot (the base's collision post), its hopper point
@@ -36,6 +43,15 @@ export const extractorSite = (m: Module): ArmSite =>
 /** A storage unit's arm: its post off its +x side, standing where its +x −z leg's foot does. */
 export const storageSite = (m: Module): ArmSite =>
   site(m.x, m.y, m.z, m.yaw, storagePost(m), A.into.storage, m.y + MODULES.storage.height);
+
+/**
+ * The loading port's arm (conveyor belts, 9): its post off the port's middle (the port's frame), its foot on the port's
+ * ground, letting go over the chute's top, its claw clearing the port's top.
+ */
+export function portSite(p: ShapeModule): ArmSite {
+  const [px, pz] = turn(A.post.port[0], A.post.port[1], p.yaw);
+  return site(p.x, p.y, p.z, p.yaw, { x: p.x + px, y: p.y, z: p.z + pz }, A.into.port, p.y + T.loadingPort.size[1]);
+}
 
 /**
  * Where a storage arm sets a block down for another arm to take (logistics design, 3), on its ground (y): of the points
@@ -67,6 +83,16 @@ export function handOffSpot(a: ArmSite, b: ArmSite, blocked: (x: number, z: numb
   return best;
 }
 
+/** The first block a store holds, or −1. */
+function firstBlock(store: ArmInput): number {
+  const st = store.put.stacks;
+  for (let i = 0; i < st.length; i++) {
+    const it = st[i].item;
+    if (it.kind === 'block' && st[i].count > 0) return it.material;
+  }
+  return -1;
+}
+
 /** A drop's mass, kg, as the item it becomes; allocates nothing. */
 const dropKg = (d: Drop): number => (d.kind === 'block' ? density(d.material) * 1000 : d.tonnes * 1000);
 
@@ -75,9 +101,16 @@ const dropKg = (d: Drop): number => (d.kind === 'block' ? density(d.material) * 
  * and one for each storage unit, made and dropped as the base changes. The builder's takes the blocks its queue lacks;
  * an extractor's, water-bearing drops while the shared hopper has room; a storage unit's, any drop its store has room
  * for that no machine's arm wants and reaches, and it hands the builder blocks its queue lacks from the store.
+ *
+ * With belts (conveyor belts, 7 to 12) it runs the belts' riders too. The loading port's arm puts what arrives at its
+ * ends into the lander's hold; the arm owning an end takes off a rider its machine wants; a storage arm puts on a start
+ * the blocks the builder lacks, when the run ends at the builder; the builder's arm puts its outbox's blocks on a start
+ * whose run ends at a storage unit or the port.
  */
 export class BaseArms {
   readonly list: MachineArm[] = [];
+  /** The belts and what rides them: rebuilt as the base changes, loaded afresh with another visit's drops. */
+  readonly net = new BeltNet();
   private base: Base | null = null;
   private unit: BuilderUnit | null = null;
   /** The drops the arms' claims are in: another visit's are new drops. */
@@ -88,7 +121,8 @@ export class BaseArms {
     (this.base && this.icy(d) && this.base.iceIn.count() + this.reaching(arm) < A.iceHopper ? 0 : -1);
   private readonly wantStore: Want = (d, arm) => {
     const store = this.stores.get(arm.key);
-    return store && store.put.limitKg - store.inKg() >= dropKg(d) && !this.machineTakes(d) ? 0 : -1;
+    // A rider (held by its belt) is offered only by an end this arm owns: no machine's arm is asked.
+    return store && store.put.limitKg - store.inKg() >= dropKg(d) && (d.held || !this.machineTakes(d)) ? 0 : -1;
   };
   /** Each storage arm's store, by its key: kept so an arm whose unit is gone still lets go into it. */
   private readonly stores = new Map<number, ArmInput>();
@@ -106,36 +140,245 @@ export class BaseArms {
   };
   /** Where a hand-off spot's block is let go, the claw's point. */
   private readonly spot = { x: 0, y: 0, z: 0 };
+  /** The lander's hold, and the port arm's input over it. */
+  private hold: Cargo | null = null;
+  private holdIn: ArmInput | null = null;
+  /** The loading port the port's arm stands at. */
+  private port: ShapeModule | null = null;
+  private readonly wantHold: Want = (d) => (d.held && this.holdRoom(dropKg(d)) ? 0 : -1);
+  /** Each metre's run's end (−1 round a loop), and each end's owner's key (NOBODY for no end, or no arm), as at `rev`. */
+  private endOf = new Int32Array(0);
+  private owners = new Int32Array(0);
+  /** Scratch: blocks on their way to the builder (riding to it, in claws), for `BuilderUnit.wanted`. */
+  private readonly extra: number[] = [];
+  private extraN = 0;
+  private readonly at = { x: 0, y: 0, z: 0 };
 
   constructor(private readonly commodities: readonly string[]) {}
 
   /**
-   * Runs every arm dt seconds, but for an extractor's or a storage unit's whose machine `waits` (still unfolding): it
-   * neither moves nor looks for drops. A resting storage arm looks every scanEvery for a block to hand the builder;
-   * `groundAt` (NaN where unknown) finds a hand-off spot. How many drops landed in their own machines (a hand-out into
-   * the builder's tray is not counted). Allocates nothing once in step with the base, but a hand-out's block.
+   * Moves the belts' riders on, then runs every arm dt seconds, but for an extractor's or a storage unit's whose machine
+   * `waits` (still unfolding): it neither moves nor looks for drops. A resting storage, builder or port arm looks every
+   * scanEvery for a rider to take off an end it owns, then (storage) a block to hand the builder, then for a block to put
+   * on a belt's start; `groundAt` (NaN where unknown) finds a hand-off spot. `hold` is the lander's hold, the port arm's
+   * input (no port arm without one). How many drops landed in their own machines (a hand-out into the builder's tray is
+   * not counted). Allocates nothing once in step with the base, but a hand-out's block.
    */
-  step(dt: number, base: Base, drops: ArmDrops, waits: ((key: number) => boolean) | null = null, groundAt: (x: number, z: number) => number = NO_GROUND): number {
+  step(
+    dt: number, base: Base, drops: ArmDrops, waits: ((key: number) => boolean) | null = null,
+    groundAt: (x: number, z: number) => number = NO_GROUND, hold: Cargo | null = null,
+  ): number {
+    if (hold !== this.hold) {
+      this.hold = hold;
+      // The port's arm is made again over the new hold.
+      this.rev = -1;
+    }
     this.sync(base, drops);
+    this.net.step(dt, drops);
     let n = 0;
     for (let i = 0; i < this.list.length; i++) {
       const a = this.list[i];
-      if (waits && a.kind !== 'builder' && waits(a.key)) continue;
-      if (a.kind === 'storage') {
-        const store = this.stores.get(a.key);
-        if (!store) continue;
-        if (a.step(dt, drops, this.wantStore, store)) n++;
-        if (a.phase !== 'rest' || a.handing !== null) this.sinceLook[i] = 0;
-        else if ((this.sinceLook[i] += dt) >= A.scanEvery) {
-          this.sinceLook[i] = 0;
-          this.handOut(a, store, drops, groundAt);
-        }
-        continue;
+      if (waits && a.kind !== 'builder' && a.kind !== 'port' && waits(a.key)) continue;
+      const input = this.inputOf(a, base);
+      if (!input) continue;
+      if (a.step(dt, drops, this.wantOf(a), input)) n++;
+      if (a.kind === 'extractor') continue;
+      if (a.phase !== 'rest' || a.handing !== null) this.sinceLook[i] = 0;
+      else if ((this.sinceLook[i] += dt) >= A.scanEvery) {
+        this.sinceLook[i] = 0;
+        this.look(a, input, drops, groundAt);
       }
-      const input = a.kind === 'builder' ? (this.unit?.input ?? null) : base.iceIn;
-      if (input && a.step(dt, drops, a.kind === 'builder' ? this.wantBlock : this.wantIce, input)) n++;
     }
     return n;
+  }
+
+  /** What an arm puts things into: its machine's input, a storage unit's store, the hold; null when there is none. */
+  private inputOf(a: MachineArm, base: Base | null): ArmInput | null {
+    switch (a.kind) {
+      case 'builder': return this.unit?.input ?? null;
+      case 'storage': return this.stores.get(a.key) ?? null;
+      case 'port': return this.holdIn;
+      default: return base?.iceIn ?? null;
+    }
+  }
+
+  private wantOf(a: MachineArm): Want {
+    switch (a.kind) {
+      case 'builder': return this.wantBlock;
+      case 'storage': return this.wantStore;
+      case 'port': return this.wantHold;
+      default: return this.wantIce;
+    }
+  }
+
+  /** Whether the hold has room for `kg` more, counting what the port's arm carries to it. */
+  private holdRoom(kg: number): boolean {
+    const h = this.hold, hin = this.holdIn;
+    return !!h && !!hin && h.fits(kg + hin.inKg() - h.kg());
+  }
+
+  /**
+   * A resting arm's look (every scanEvery): a rider to take off an end it owns (conveyor belts, 12); else, for a storage
+   * arm, a block to hand the builder arm to arm (logistics design, 3), tried before the belts; else a block to put on a
+   * start (conveyor belts, 11). One move at a time.
+   */
+  private look(a: MachineArm, input: ArmInput, drops: ArmDrops, groundAt: (x: number, z: number) => number): void {
+    if (this.takeOff(a, input, drops)) return;
+    if (a.kind === 'storage') {
+      if (!this.handOut(a, input, drops, groundAt)) this.putOn(a, input, drops);
+    } else if (a.kind === 'builder' && this.unit) this.putOn(a, this.unit.outbox, drops);
+  }
+
+  /**
+   * Takes a rider waiting on an end the arm owns, when its machine wants it: the builder a block its queue lacks, a
+   * storage unit one its room fits, the hold one it has room for. False when it starts nothing.
+   */
+  private takeOff(a: MachineArm, input: ArmInput, drops: ArmDrops): boolean {
+    const net = this.net, want = this.wantOf(a);
+    for (let i = 0; i < this.owners.length; i++) {
+      if (this.owners[i] !== a.key) continue;
+      const d = net.endRider(i);
+      if (d && want(d, a) >= 0 && a.takeFromBelt(drops, net, i, input)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Puts a block on a free start within the arm's reach that no other arm is putting on: for a storage arm, the best
+   * ranked block the builder lacks (counting what is on its way to it), on a run the builder's arm owns the end of; for
+   * the builder's, a block from its outbox, on a run a storage unit's or the port's arm owns the end of.
+   */
+  private putOn(a: MachineArm, store: ArmInput, drops: ArmDrops): boolean {
+    const net = this.net, u = this.unit, half = T.blockDig.dropSize / 2;
+    if (!u || !store.put.stacks.length) return false;
+    let material = -1;
+    for (let i = 0; i < net.length; i++) {
+      if (!net.isStart(i) || net.taken(i) || this.putting(i)) continue;
+      const e = this.endOf[i];
+      const owner = e < 0 ? NOBODY : this.owners[e];
+      if (owner === NOBODY || (a.kind === 'storage') !== (owner === BUILDER_ARM)) continue;
+      const p = net.top(i, this.at);
+      if (!a.reachesClaw(p.x, p.y + half + A.over, p.z)) continue;
+      if (material < 0) {
+        material = a.kind === 'storage' ? this.lacked(store) : firstBlock(store);
+        if (material < 0) return false;
+      }
+      return a.handOutToBelt(drops, store, material, i, net);
+    }
+    return false;
+  }
+
+  /** Whether an arm is putting a block on metre i. */
+  private putting(i: number): boolean {
+    for (let k = 0; k < this.list.length; k++) if (this.list[k].handing === 'belt' && this.list[k].beltIndex === i) return true;
+    return false;
+  }
+
+  /** The block a store holds that the builder's queue lacks, best ranked, counting what is on its way to it; −1 for none. */
+  private lacked(store: ArmInput): number {
+    const u = this.unit;
+    if (!u) return -1;
+    this.onTheWay();
+    let material = -1, rank = Infinity;
+    const st = store.put.stacks;
+    for (let i = 0; i < st.length; i++) {
+      const it = st[i].item;
+      if (it.kind !== 'block' || st[i].count <= 0) continue;
+      const r = u.wanted(it.material, this.extra, this.extraN);
+      if (r >= 0 && r < rank) {
+        material = it.material;
+        rank = r;
+      }
+    }
+    return material;
+  }
+
+  /**
+   * Fills `extra` with the blocks on their way to the builder: riding a run its arm owns the end of, being put on such a
+   * run's start, or riding into its input in a claw. Allocates nothing once `extra` has grown.
+   */
+  private onTheWay(): void {
+    const ex = this.extra, net = this.net, u = this.unit;
+    let n = 0;
+    for (let i = 0; i < net.length; i++) {
+      if (!net.taken(i) || !this.toBuilder(i)) continue;
+      const d = net.riderAt(i);
+      if (d && d.kind === 'block') ex[n++] = d.material;
+    }
+    for (let k = 0; k < this.list.length; k++) {
+      const o = this.list[k], d = o.target;
+      if (o.handing === 'belt' && o.kind === 'storage' && d && this.toBuilder(o.beltIndex)) ex[n++] = d.material;
+    }
+    if (u) n = u.input.ridingBlocks(ex, n);
+    this.extraN = n;
+  }
+
+  /** Whether metre i's run ends where the builder's arm takes it off. */
+  private toBuilder(i: number): boolean {
+    const e = i >= 0 && i < this.endOf.length ? this.endOf[i] : -1;
+    return e >= 0 && this.owners[e] === BUILDER_ARM;
+  }
+
+  /**
+   * The arm that takes riders off belt metre i (conveyor belts, 7): the builder's, else the port's, else the nearest
+   * storage unit's, whose claw reaches over a rider on its top; NOBODY (−1) when none does or i is no end.
+   */
+  endOwner(i: number): number {
+    return i >= 0 && i < this.owners.length ? this.owners[i] : NOBODY;
+  }
+
+  /** The end a start's run leads to, following it at most as many steps as there are metres; −1 round a loop. */
+  runEnd(i: number): number {
+    const net = this.net, n = net.length;
+    if (i < 0 || i >= n) return -1;
+    let j = i;
+    for (let k = 0; k < n && !net.isEnd(j); k++) j = net.next(j);
+    return net.isEnd(j) ? j : -1;
+  }
+
+  /** Works out each metre's run's end and each end's owner, after the arms are in step with the base. */
+  private findOwners(): void {
+    const net = this.net, n = net.length, half = T.blockDig.dropSize / 2;
+    this.endOf = new Int32Array(n);
+    this.owners = new Int32Array(n).fill(NOBODY);
+    for (let i = 0; i < n; i++) this.endOf[i] = this.runEnd(i);
+    const kinds = ['builder', 'port'] as const;
+    for (let i = 0; i < n; i++) {
+      if (!net.isEnd(i)) continue;
+      const p = net.top(i, this.at), y = p.y + half + A.over;
+      let owner = NOBODY;
+      for (const kind of kinds) {
+        const a = this.list.find((o) => o.kind === kind);
+        if (owner === NOBODY && a && a.reachesClaw(p.x, y, p.z)) owner = a.key;
+      }
+      if (owner === NOBODY) {
+        let best = Infinity;
+        for (const a of this.list) {
+          if (a.kind !== 'storage' || !a.reachesClaw(p.x, y, p.z)) continue;
+          const d = Math.hypot(p.x - a.site.foot.x, p.z - a.site.foot.z);
+          if (d < best) [best, owner] = [d, a.key];
+        }
+      }
+      this.owners[i] = owner;
+    }
+  }
+
+  /**
+   * The hold as a save keeps it: what the port's arm carries to it counted in, so a save mid-swing finishes the move on
+   * load (as a machine's input saves its claw's drop). Null with no port arm.
+   */
+  holdJSON(): ReturnType<Cargo['toJSON']> | null {
+    return this.holdIn?.toJSON() ?? null;
+  }
+
+  /** Writes what rides the belts into the base's belt metres, as a save keeps it (`Belt.rider`). */
+  keepRiders(base: Base): void {
+    const byId = new Map(this.net.riders().map((r) => [r.id, r]));
+    for (const b of base.belts) {
+      const r = byId.get(b.id);
+      if (r) b.rider = { item: r.item, progress: r.progress };
+      else delete b.rider;
+    }
   }
 
   /**
@@ -149,38 +392,56 @@ export class BaseArms {
     if (drops !== this.drops) {
       for (let i = 0; i < this.list.length; i++) {
         const a = this.list[i];
-        if (a.kind === 'storage') {
-          const store = this.stores.get(a.key);
-          if (a.handing !== null) {
-            store?.restore(a.key);
-            if (this.drops) a.cancelHandOut(this.drops);
-          } else store?.land(a.key);
-        } else (a.kind === 'builder' ? this.unit?.input : this.base?.iceIn)?.land(a.key);
+        if (a.handing !== null) {
+          // A storage unit's block, or the builder's from its outbox.
+          (a.kind === 'storage' ? this.stores.get(a.key) : this.unit?.outbox)?.restore(a.key);
+          if (this.drops) a.cancelHandOut(this.drops);
+        } else this.inputOf(a, this.base)?.land(a.key);
       }
+      // What rides the belts rides on in the new drops, as a save would have it.
+      if (this.drops && base === this.base) this.keepRiders(base);
       this.list.length = 0;
       this.sinceLook.length = 0;
       this.stores.clear();
+      this.port = null;
+      this.holdIn = null;
       this.drops = drops;
       this.base = null;
+      this.net.load(base.belts, drops);
     }
     if (base === this.base && base.revision === this.rev) return;
     const old = this.base;
     if (base.builder !== this.unit)
       for (let i = 0; i < this.list.length; i++) if (this.list[i].handing === 'tray') this.list[i].cancelHandOut(drops);
+    // The belts laid again: each arm's metre by its id; a rider whose metre is gone spills.
+    const ids = this.list.map((a) => (a.beltIndex >= 0 ? this.net.idAt(a.beltIndex) : -1));
+    this.net.rebuild(base.belts);
+    this.list.forEach((a, i) => {
+      if (ids[i] >= 0) a.rebelt(drops, this.net.indexOf(ids[i]));
+    });
     for (let i = this.list.length - 1; i >= 0; i--) {
       const a = this.list[i];
       if (base === old && this.keeps(base, a)) continue;
-      const input = a.kind === 'builder' ? (this.unit?.input ?? null) : a.kind === 'storage' ? (this.stores.get(a.key) ?? null) : (old?.iceIn ?? null);
-      a.release(drops, input);
+      // A hand-out from the builder's outbox is called off with its arm: the block falls.
+      a.release(drops, this.inputOf(a, old));
       if (a.kind === 'storage') this.stores.delete(a.key);
       this.list.splice(i, 1);
       this.sinceLook.splice(i, 1);
+    }
+    if (!this.list.some((a) => a.kind === 'port')) {
+      this.port = null;
+      this.holdIn = null;
     }
     this.base = base;
     this.rev = base.revision;
     this.unit = base.builder;
     this.rects = pieceRects(base);
     if (base.builder && !this.list.some((a) => a.key === BUILDER_ARM)) this.add(new MachineArm(BUILDER_ARM, 'builder', builderSite(base.builder)));
+    if (base.port && this.hold && !this.holdIn) {
+      this.port = base.port;
+      this.holdIn = new ArmInput(this.hold);
+      this.add(new MachineArm(PORT_ARM, 'port', portSite(base.port)));
+    }
     for (const m of base.modules) {
       if (this.list.some((a) => a.key === m.id)) continue;
       if (m.kind === 'extractor') this.add(new MachineArm(m.id, 'extractor', extractorSite(m)));
@@ -191,6 +452,7 @@ export class BaseArms {
         this.add(new MachineArm(m.id, 'storage', storageSite(m)));
       }
     }
+    this.findOwners();
   }
 
   /** The storage units' arms, for the session's debug. */
@@ -206,6 +468,7 @@ export class BaseArms {
   /** Whether an arm's machine is still on the base as it was. */
   private keeps(base: Base, a: MachineArm): boolean {
     if (a.kind === 'builder') return base.builder === this.unit;
+    if (a.kind === 'port') return base.port === this.port && this.holdIn?.put === this.hold;
     const m = base.get(a.key);
     if (a.kind === 'extractor') return m?.kind === 'extractor';
     return m?.kind === 'storage' && base.stores.get(a.key) === this.stores.get(a.key);
@@ -219,7 +482,7 @@ export class BaseArms {
   private machineTakes(d: Drop): boolean {
     for (let i = 0; i < this.list.length; i++) {
       const o = this.list[i];
-      if (o.kind === 'storage' || !o.reaches(d)) continue;
+      if ((o.kind !== 'builder' && o.kind !== 'extractor') || !o.reaches(d)) continue;
       if ((o.kind === 'builder' ? this.wantBlock(d, o) : this.wantIce(d, o)) >= 0 && o.reaches(d, this.drops)) return true;
     }
     return false;
@@ -229,58 +492,46 @@ export class BaseArms {
    * A resting storage arm's look for a block to hand the builder (logistics design, 3): a block its queue lacks, the
    * best-ranked the store holds, while no drop of a material the queue lacks is one the builder's arm reaches
    * (`MachineArm.reaches`, ground on the way included: a drop down a pit it can never take holds nothing back) or has in
-   * its claw, and no other arm is handing out. Into the tray when the arm reaches it, else onto a spot
-   * both arms reach; with neither, nothing.
+   * its claw, and no other arm is handing out into the tray or onto a spot (what is on its way by belt counts as the
+   * builder's). Into the tray when the arm reaches it, else onto a spot both arms reach; with neither, nothing. Whether
+   * it started one.
    */
-  private handOut(a: MachineArm, store: ArmInput, drops: ArmDrops, groundAt: (x: number, z: number) => number): void {
+  private handOut(a: MachineArm, store: ArmInput, drops: ArmDrops, groundAt: (x: number, z: number) => number): boolean {
     const u = this.unit;
     let b: MachineArm | null = null;
     for (let i = 0; i < this.list.length; i++) {
       const o = this.list[i];
       if (o.key === BUILDER_ARM && o.kind === 'builder') b = o;
-      else if (o !== a && o.handing !== null) return;
+      else if (o !== a && (o.handing === 'tray' || o.handing === 'spot')) return false;
     }
-    if (!u || !b) return;
-    let material = -1, rank = Infinity;
-    const st = store.put.stacks;
-    for (let i = 0; i < st.length; i++) {
-      const it = st[i].item;
-      if (it.kind !== 'block' || st[i].count <= 0) continue;
-      const r = u.wanted(it.material);
-      if (r >= 0 && r < rank) {
-        material = it.material;
-        rank = r;
-      }
-    }
-    if (material < 0) return;
+    if (!u || !b) return false;
+    const material = this.lacked(store);
+    if (material < 0) return false;
     const items = drops.items;
     for (let i = 0; i < items.length; i++) {
       const d = items[i];
       if (d.kind !== 'block' || u.wanted(d.material) < 0) continue;
-      // In the builder's claw, or (not in another arm's claw) where its arm can take it.
-      if (d === b.target || (!d.held && b.reaches(d, drops))) return;
+      // In the builder's claw, or (not in another arm's claw, nor riding) where its arm can take it.
+      if (d === b.target || (!d.held && b.reaches(d, drops))) return false;
     }
     const into = b.site.into;
-    if (a.reachesClaw(into.x, into.y, into.z)) {
-      a.handOut(drops, store, material, into, u.input);
-      return;
-    }
+    if (a.reachesClaw(into.x, into.y, into.z)) return a.handOut(drops, store, material, into, u.input);
     const p = handOffSpot(a.site, b.site, this.blocked, groundAt);
-    if (!p) return;
+    if (!p) return false;
     this.spot.x = p.x;
     this.spot.y = p.y + A.over + T.blockDig.dropSize / 2;
     this.spot.z = p.z;
-    a.handOut(drops, store, material, this.spot, null);
+    return a.handOut(drops, store, material, this.spot, null);
   }
 
   /**
-   * Whether a block is on its way to the builder: its arm reaching for, gripping or carrying one, or a storage unit's
-   * arm handing one out (into its tray or onto a spot for its arm).
+   * Whether a block is on its way to the builder: its arm reaching for, gripping or carrying one (off the ground or a
+   * belt's end), or a storage unit's arm handing one out (into its tray, onto a spot for its arm, or onto a belt to it).
    */
   fetching(): boolean {
     for (let i = 0; i < this.list.length; i++) {
       const a = this.list[i];
-      if (a.kind === 'storage' ? a.handing !== null : a.key === BUILDER_ARM && (a.phase === 'reach' || a.phase === 'grip' || a.phase === 'swing')) return true;
+      if (a.kind === 'storage' ? a.handing !== null : a.kind === 'builder' && a.handing === null && (a.phase === 'reach' || a.phase === 'grip' || a.phase === 'swing')) return true;
     }
     return false;
   }

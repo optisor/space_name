@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { BUILDER_ARM, BaseArms, builderSite, extractorSite, handOffSpot, storageSite } from '../../src/game/arms';
+import { BUILDER_ARM, BaseArms, PORT_ARM, builderSite, extractorSite, handOffSpot, portSite, storageSite } from '../../src/game/arms';
+import { BELT_OWNER } from '../../src/game/belts';
+import type { Dir } from '../../src/game/base';
 import { Base, builderLooked, builderRect, distToRect, rectOf, toLocal, turn } from '../../src/game/base';
 import { feedIce } from '../../src/game/baseCost';
 import { BuilderUnit } from '../../src/game/builderUnit';
@@ -8,7 +10,7 @@ import { Cargo } from '../../src/game/cargo';
 import { itemKg } from '../../src/game/mass';
 import { MuleGround } from '../../src/game/muleGround';
 import { Player, type MoveEnv, type MoveInput, type Solidity } from '../../src/game/player';
-import { BASALT, ICE, REGOLITH } from '../../src/geology/materials';
+import { BASALT, BRICK, GRAVEL, ICE, REGOLITH } from '../../src/geology/materials';
 import { Drops, NO_OWNER, type Pickup } from '../../src/voxel/drops';
 
 const DT = 1 / 60;
@@ -614,5 +616,147 @@ describe('handOffSpot (logistics design, 3)', () => {
     expect(handOffSpot(site(0, 0), site(6, 0), free, () => NaN)).toBeNull();
     expect(handOffSpot(site(0, 0), site(6, 0), free, () => -Infinity)).toBeNull();
     expect(handOffSpot(site(0, 0), site(6, 0), free, () => A.below + 0.5)).toBeNull();
+  });
+});
+
+describe('arms and belts (conveyor belts, 7 to 12)', () => {
+  const rock = (material: number) => ({ kind: 'block', material }) as const;
+  const unit = (base: Base, x: number, z: number) => base.add({ kind: 'storage', x, y: 0.3, z, yaw: 0, legs });
+  const fill = (base: Base, id: number, material: number, n: number) => {
+    const store = base.stores.get(id)!;
+    for (let i = 0; i < n; i++) store.put.add(rock(material), itemKg(rock(material)));
+    return store;
+  };
+  /** Lays a straight run of belt metres from (x0, z0), n long, each pointing `dir`. */
+  const lay3 = (base: Base, x0: number, z0: number, n: number, dir: Dir) => {
+    const [dx, dz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][dir];
+    for (let i = 0; i < n; i++) base.addBelt({ x: x0 + dx * i, y: 0, z: z0 + dz * i, dir, fromKit: true });
+  };
+  /** Steps the arms (belts first) then the drops, as a frame does, with the lander's hold. */
+  const go = (arms: BaseArms, base: Base, drops: Drops, seconds: number, hold: Cargo | null = null, each?: () => void) => {
+    for (let s = 0; s < seconds - 1e-9; s += DT) {
+      arms.step(DT, base, drops, null, FLAT_GROUND, hold);
+      drops.step(DT, far);
+      each?.();
+    }
+  };
+  const riding = (drops: Drops) => drops.items.filter((d) => d.held && drops.owner(d.id) === BELT_OWNER);
+
+  it("has a storage unit put on a run's start the regolith the builder's queued brick needs, 2 and no more, and the builder's arm take it off the end", () => {
+    // The builder at the origin (its post at (−1.3, 0.4)); the unit 14 m off along −x, too far for a tray or spot hand-out.
+    const base = busyBuilder(), m = unit(base, -14, 0), store = fill(base, m.id, REGOLITH, 3);
+    lay3(base, -12, 0, 9, 1);
+    const drops = lay(), arms = new BaseArms(COMM);
+    let most = 0, onBelt = false;
+    go(arms, base, drops, 40, null, () => {
+      most = Math.max(most, riding(drops).length);
+      if (arms.list.some((a) => a.handing === 'belt')) onBelt = true;
+    });
+    expect(onBelt).toBe(true);
+    expect(arms.endOwner(8)).toBe(BUILDER_ARM);
+    expect(arms.runEnd(0)).toBe(8);
+    expect(most).toBe(2);
+    expect([base.builder!.input.put.count(REGOLITH), store.put.count(REGOLITH)]).toEqual([2, 1]);
+    expect(drops.items).toEqual([]);
+  });
+
+  it("sends a Belt job's brick to the outbox, from which the builder's arm puts it on a run a storage unit's arm takes it off", () => {
+    const base = new Base(), u = new BuilderUnit(0, 0, 0, Math.PI);
+    base.setBuilder(u);
+    u.enqueue('brick', 1, 'belt');
+    u.input.put.add(rock(GRAVEL), itemKg(rock(GRAVEL)));
+    u.input.put.add(rock(GRAVEL), itemKg(rock(GRAVEL)));
+    u.step(0, [u.input.put]);
+    u.step(8, [u.input.put]);
+    expect([u.tray.brick, u.outbox.put.count(BRICK)]).toEqual([0, 1]);
+    const m = unit(base, -14, 0), store = base.stores.get(m.id)!;
+    lay3(base, -3, 2, 9, 3);
+    const drops = lay(), arms = new BaseArms(COMM);
+    go(arms, base, drops, 1);
+    expect([arms.endOwner(8), arms.runEnd(0)]).toEqual([m.id, 8]);
+    go(arms, base, drops, 30);
+    expect([store.put.count(BRICK), u.outbox.holds(), u.tray.brick, drops.items.length]).toEqual([1, false, 0, 0]);
+  });
+
+  it("has the port's arm put what arrives at its run's end into the hold, and wait while the hold is full", () => {
+    const base = new Base(), hold = new Cargo(itemKg(rock(REGOLITH)) * 1.5);
+    base.setPort({ kind: 'port', x: 10, y: 0, z: 0, yaw: 0 });
+    lay3(base, 4, 0, 5, 1);
+    const drops = lay(), arms = new BaseArms(COMM);
+    go(arms, base, drops, DT, hold);
+    expect(arms.list.map((a) => [a.key, a.kind])).toEqual([[PORT_ARM, 'port']]);
+    expect(arms.list[0].site).toEqual(portSite(base.port!));
+    expect(arms.endOwner(4)).toBe(PORT_ARM);
+    const a = drops.putHeld('block', REGOLITH, 0, 0, { x: 4.5, y: 0.5, z: 0.5 }, 77);
+    expect(arms.net.accept(a, 0, 77)).toBe(true);
+    go(arms, base, drops, 1.5, hold);
+    const b = drops.putHeld('block', REGOLITH, 0, 0, { x: 4.5, y: 0.5, z: 0.5 }, 77);
+    expect(arms.net.accept(b, 0, 77)).toBe(true);
+    go(arms, base, drops, 20, hold);
+    expect(hold.count(REGOLITH)).toBe(1);
+    expect([arms.net.endRider(4), arms.list[0].phase]).toEqual([b, 'rest']);
+    hold.take(REGOLITH);
+    go(arms, base, drops, 5, hold);
+    expect([hold.count(REGOLITH), drops.items.length]).toEqual([1, 0]);
+    // The port's arm never gathers from the ground.
+    const ground = lay([REGOLITH, 9.5, 0]);
+    hold.take(REGOLITH);
+    go(arms, base, ground, 6, hold);
+    expect([hold.count(REGOLITH), ground.items.length]).toEqual([0, 1]);
+  });
+
+  it("gives an end to the builder's arm before the port's before the nearest storage unit's, and to nobody when no arm reaches it", () => {
+    const base = new Base(), u = new BuilderUnit(0, 0, 0, Math.PI);
+    base.setBuilder(u);
+    base.setPort({ kind: 'port', x: 3, y: 0, z: 0, yaw: 0 });
+    const a = unit(base, 8, 0), b = unit(base, 16, 0);
+    // Single metres (each a start and an end), then a 2 m run and a loop.
+    for (const x of [1, 6, 12, 14, 40]) base.addBelt({ x, y: 0, z: 0, dir: 0, fromKit: true });
+    lay3(base, 30, 5, 2, 1);
+    for (const [x, z, dir] of [[50, 0, 1], [51, 0, 0], [51, 1, 3], [50, 1, 2]] as const) base.addBelt({ x, y: 0, z, dir, fromKit: true });
+    const arms = new BaseArms(COMM), hold = new Cargo(1000);
+    go(arms, base, lay(), DT, hold);
+    expect([0, 1, 2, 3, 4].map((i) => arms.endOwner(i))).toEqual([BUILDER_ARM, PORT_ARM, a.id, b.id, -1]);
+    expect([arms.runEnd(5), arms.runEnd(6), arms.runEnd(7), arms.endOwner(5), arms.endOwner(99)]).toEqual([6, 6, -1, -1, -1]);
+    // Owners follow the base: with the builder gone, the port's arm has the first metre.
+    base.setBuilder(null);
+    go(arms, base, lay(), DT, hold);
+    expect(arms.endOwner(0)).toBe(PORT_ARM);
+  });
+
+  it("queues riders behind an end nobody wants, and the start's arm stops putting on", () => {
+    const base = new Base(), u = new BuilderUnit(0, 0, 0, Math.PI);
+    base.setBuilder(u);
+    for (let i = 0; i < 10; i++) u.outbox.put.add(rock(BRICK), itemKg(rock(BRICK)));
+    const m = unit(base, -11, 2), store = base.stores.get(m.id)!;
+    store.put.add({ kind: 'ore', slot: 1 }, T.base.storage.kg - 100);
+    lay3(base, -3, 2, 6, 3);
+    const drops = lay(), arms = new BaseArms(COMM);
+    go(arms, base, drops, 1);
+    expect(arms.endOwner(5)).toBe(m.id);
+    go(arms, base, drops, 60);
+    expect(riding(drops)).toHaveLength(6);
+    expect([u.outbox.put.count(BRICK), store.put.count(BRICK), arms.list.every((a) => a.handing === null)]).toEqual([4, 0, true]);
+    expect(drops.items).toHaveLength(6);
+  });
+
+  it("carries riders and a hand-out from the outbox over into another visit's drops, as a save would", () => {
+    const base = new Base(), u = new BuilderUnit(0, 0, 0, Math.PI);
+    base.setBuilder(u);
+    for (let i = 0; i < 3; i++) u.outbox.put.add(rock(BRICK), itemKg(rock(BRICK)));
+    unit(base, -14, 0);
+    lay3(base, -3, 2, 9, 3);
+    const d1 = lay(), arms = new BaseArms(COMM);
+    go(arms, base, d1, 1);
+    let t = 0;
+    while (t < 20 && !(riding(d1).length === 1 && arms.list[0].handing === 'belt' && arms.list[0].phase === 'swing')) {
+      go(arms, base, d1, DT);
+      t += DT;
+    }
+    expect([riding(d1).length, u.outbox.put.count(BRICK)]).toEqual([1, 1]);
+    const d2 = lay();
+    go(arms, base, d2, DT);
+    expect([riding(d2).length, u.outbox.put.count(BRICK), arms.list.every((a) => a.handing === null)]).toEqual([1, 2, true]);
+    expect(base.belts.filter((b) => b.rider)).toHaveLength(1);
   });
 });

@@ -8,9 +8,14 @@ import { itemKg, type ItemKind } from './mass';
 const BU = T.base.builder;
 const EPS = 1e-9;
 
-/** The job the builder is working on: its recipe and the real seconds left. */
-export interface Job { recipe: RecipeId; left: number }
-export interface BuilderJSON { v: 1; x: number; y: number; z: number; yaw: number; queue: RecipeId[]; job: Job | null; tray: Record<RecipeId, number>; input?: ReturnType<Cargo['toJSON']> }
+/** Where a job's block goes (conveyor belts, 10): the tray, or the outbox its arm puts onto a belt. */
+export type JobOut = 'tray' | 'belt';
+/** The job the builder is working on: its recipe, the real seconds left, and `out` 'belt' for a Belt job. */
+export interface Job { recipe: RecipeId; left: number; out?: 'belt' }
+export interface BuilderJSON {
+  v: 1; x: number; y: number; z: number; yaw: number; queue: RecipeId[]; job: Job | null; tray: Record<RecipeId, number>;
+  input?: ReturnType<Cargo['toJSON']>; out?: JobOut[]; outbox?: ReturnType<Cargo['toJSON']>;
+}
 
 /** Blocks of one material held across the sources. */
 export function held(material: number, sources: readonly Cargo[]): number {
@@ -46,41 +51,59 @@ const emptyTray = (): Record<RecipeId, number> => ({ brick: 0, glass: 0, cutSton
 
 /**
  * The builder unit (base part 1b, 3): an outside machine with its own panel and battery. Jobs wait in a queue; the
- * first whose inputs are at hand starts and takes them; finished blocks go to the tray, with no limit.
+ * first whose inputs are at hand starts and takes them; finished blocks go to the tray, with no limit, or for a Belt job
+ * to the outbox, which its arm puts onto belts (conveyor belts, 10).
  */
 export class BuilderUnit {
   queue: RecipeId[] = [];
+  /** Where each queued job's block goes, in step with `queue`. */
+  out: JobOut[] = [];
   job: Job | null = null;
   readonly tray: Record<RecipeId, number> = emptyTray();
   /** What its arm brought (machine arms design, 2): the first of its sources. */
   input = new ArmInput();
-  /** Scratch for `wanted`: the input's blocks left per stack while they are shared out. */
+  /** Belt jobs' finished blocks, waiting for its arm to put them onto a belt: no limit. */
+  outbox = new ArmInput();
+  /** Scratch for `wanted`: the input's blocks left per stack while they are shared out, and which extra blocks are used. */
   private readonly share: number[] = [];
+  private readonly used: boolean[] = [];
 
   constructor(readonly x: number, readonly y: number, readonly z: number, readonly yaw: number) {}
 
-  /** Queues up to n jobs, to the queue's limit; returns how many were queued. */
-  enqueue(r: RecipeId, n: number): number {
+  /** Queues up to n jobs, to the queue's limit, their blocks going `out`; returns how many were queued. */
+  enqueue(r: RecipeId, n: number, out: JobOut = 'tray'): number {
     const k = Math.max(0, Math.min(Math.floor(n), BU.queueMax - this.queue.length));
-    for (let i = 0; i < k; i++) this.queue.push(r);
+    for (let i = 0; i < k; i++) {
+      this.queue.push(r);
+      this.out.push(out);
+    }
     return k;
+  }
+
+  /** Switches queued job i between the tray and the belt; nothing for no such job. */
+  flip(i: number): void {
+    if (i >= 0 && i < this.out.length) this.out[i] = this.out[i] === 'belt' ? 'tray' : 'belt';
   }
 
   /** Drops the waiting jobs (the running one finishes); returns how many. */
   clear(): number {
     const n = this.queue.length;
     this.queue = [];
+    this.out = [];
     return n;
   }
 
   /**
    * Whether its arm should bring a block of `material` (machine arms design, 2): the queued jobs, in order, are given the
    * input's blocks as a job start takes them; the first job still short that takes `material` gives its index (the
-   * arm's rank). −1 when no job is short of it, so the arm never brings more than the queue needs. Allocates nothing.
+   * arm's rank). −1 when no job is short of it, so the arm never brings more than the queue needs. The first `extraN`
+   * materials of `extra` are blocks on their way (riding a belt to it, in a claw), shared out after the input's.
+   * Allocates nothing.
    */
-  wanted(material: number): number {
-    const st = this.input.put.stacks, sh = this.share;
+  wanted(material: number, extra: readonly number[] | null = null, extraN = 0): number {
+    const st = this.input.put.stacks, sh = this.share, used = this.used;
     for (let i = 0; i < st.length; i++) sh[i] = st[i].item.kind === 'block' ? st[i].count : 0;
+    for (let i = 0; i < extraN; i++) used[i] = false;
     for (let j = 0; j < this.queue.length; j++) {
       const r = this.queue[j];
       let need = RECIPES[r].count;
@@ -90,6 +113,11 @@ export class BuilderUnit {
         const k = Math.min(need, sh[i]);
         sh[i] -= k;
         need -= k;
+      }
+      for (let i = 0; i < extraN && need > 0; i++) {
+        if (used[i] || !accepts(r, extra![i])) continue;
+        used[i] = true;
+        need--;
       }
       if (need > 0 && accepts(r, material)) return j;
     }
@@ -104,16 +132,20 @@ export class BuilderUnit {
       if (!this.job) {
         const i = this.queue.findIndex((r) => takeInputs(r, sources));
         if (i < 0) break;
-        const r = this.queue[i];
+        const r = this.queue[i], out = this.out[i];
         this.queue.splice(i, 1);
-        this.job = { recipe: r, left: RECIPES[r].seconds };
+        this.out.splice(i, 1);
+        this.job = out === 'belt' ? { recipe: r, left: RECIPES[r].seconds, out } : { recipe: r, left: RECIPES[r].seconds };
       }
       if (t <= 0) break;
       const use = Math.min(t, this.job.left);
       this.job.left -= use;
       t -= use;
       if (this.job.left > EPS) break;
-      this.tray[this.job.recipe]++;
+      if (this.job.out === 'belt') {
+        const item: ItemKind = { kind: 'block', material: RECIPES[this.job.recipe].output };
+        this.outbox.put.add(item, itemKg(item));
+      } else this.tray[this.job.recipe]++;
       done.push(this.job.recipe);
       this.job = null;
     }
@@ -121,8 +153,8 @@ export class BuilderUnit {
   }
 
   /**
-   * "Take all": each tray block, in card order, then (with no job queued) what the arm brought, while `into` takes it;
-   * returns how many moved.
+   * "Take all": each tray block, in card order, then the outbox's, then (with no job queued) what the arm brought, while
+   * `into` takes it; returns how many moved.
    */
   takeAll(into: (item: ItemKind, kg: number) => boolean): number {
     let n = 0;
@@ -134,17 +166,9 @@ export class BuilderUnit {
         n++;
       }
     }
+    n += takeStacks(this.outbox.put, into);
     // With no job waiting, blocks the arm brought that no job will use come back too.
-    if (!this.queue.length) {
-      const c = this.input.put;
-      for (let i = c.stacks.length - 1; i >= 0; i--) {
-        const s = c.stacks[i], kg = s.kg / s.count;
-        while (c.stacks[i] === s && into(s.item, kg)) {
-          c.takeAt(i, 1);
-          n++;
-        }
-      }
-    }
+    if (!this.queue.length) n += takeStacks(this.input.put, into);
     return n;
   }
 
@@ -152,9 +176,10 @@ export class BuilderUnit {
     return RECIPE_IDS.reduce((n, r) => n + this.tray[r], 0);
   }
 
-  /** What "Take all" would hand back now: the tray, and (with no job queued) the blocks the arm brought. */
+  /** What "Take all" would hand back now: the tray, the outbox, and (with no job queued) the blocks the arm brought. */
   takeable(): number {
     let n = this.trayCount();
+    for (const s of this.outbox.put.stacks) n += s.count;
     if (!this.queue.length) for (const s of this.input.put.stacks) n += s.count;
     return n;
   }
@@ -162,7 +187,8 @@ export class BuilderUnit {
   toJSON(): BuilderJSON {
     return {
       v: 1, x: this.x + 0, y: this.y + 0, z: this.z + 0, yaw: this.yaw + 0, queue: [...this.queue],
-      job: this.job ? { ...this.job } : null, tray: { ...this.tray }, input: this.input.toJSON(),
+      job: this.job ? { ...this.job } : null, tray: { ...this.tray }, input: this.input.toJSON(), out: [...this.out],
+      outbox: this.outbox.toJSON(),
     };
   }
 
@@ -175,10 +201,15 @@ export class BuilderUnit {
     if (!Array.isArray(o.queue) || !o.queue.every(isRecipeId) || o.queue.length > BU.queueMax) throw bad();
     const u = new BuilderUnit(o.x as number, o.y as number, o.z as number, o.yaw as number);
     u.queue = [...o.queue];
+    // Older records have no outs: every job is for the tray.
+    if (o.out === undefined) u.out = o.queue.map((): JobOut => 'tray');
+    else if (!Array.isArray(o.out) || o.out.length !== o.queue.length || !o.out.every((v) => v === 'tray' || v === 'belt')) throw bad();
+    else u.out = [...o.out];
     if (o.job !== null) {
       const jb = o.job as Partial<Job> | undefined;
-      if (!jb || !isRecipeId(jb.recipe) || !fin(jb.left) || jb.left < 0) throw bad();
+      if (!jb || !isRecipeId(jb.recipe) || !fin(jb.left) || jb.left < 0 || (jb.out !== undefined && jb.out !== 'belt')) throw bad();
       u.job = { recipe: jb.recipe, left: Math.min(jb.left, RECIPES[jb.recipe].seconds) };
+      if (jb.out === 'belt') u.job.out = 'belt';
     }
     const tray = o.tray as Partial<Record<RecipeId, unknown>> | undefined;
     if (!tray || typeof tray !== 'object') throw bad();
@@ -187,19 +218,34 @@ export class BuilderUnit {
       if (!Number.isInteger(n) || (n as number) < 0) throw bad();
       u.tray[r] = n as number;
     }
-    // Older records have no input: it starts empty. It holds blocks only.
-    if (o.input !== undefined) {
+    // Older records have no input or outbox: they start empty. They hold blocks only.
+    const blocks = (j: unknown): ArmInput => {
       let input: ArmInput;
       try {
-        input = ArmInput.fromJSON(o.input);
+        input = ArmInput.fromJSON(j);
       } catch {
         throw bad();
       }
       if (!input.put.stacks.every((s) => s.item.kind === 'block')) throw bad();
-      u.input = input;
-    }
+      return input;
+    };
+    if (o.input !== undefined) u.input = blocks(o.input);
+    if (o.outbox !== undefined) u.outbox = blocks(o.outbox);
     return u;
   }
+}
+
+/** Takes a cargo's stacks out, last first, one at a time while `into` takes them; how many moved. */
+function takeStacks(c: Cargo, into: (item: ItemKind, kg: number) => boolean): number {
+  let n = 0;
+  for (let i = c.stacks.length - 1; i >= 0; i--) {
+    const s = c.stacks[i], kg = s.kg / s.count;
+    while (c.stacks[i] === s && into(s.item, kg)) {
+      c.takeAt(i, 1);
+      n++;
+    }
+  }
+  return n;
 }
 
 /** Where the builder stands: its middle on the ground, and its turn. */

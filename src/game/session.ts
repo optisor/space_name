@@ -921,7 +921,7 @@ export class GameSession {
    * and is lent out, and whether its light is amber.
    */
   debugArms(): {
-    arms: { key: number; kind: string; phase: string; target: number | null; claw: Vec3; foot: Vec3; handing: 'tray' | 'spot' | null }[];
+    arms: { key: number; kind: string; phase: string; target: number | null; claw: Vec3; foot: Vec3; handing: 'tray' | 'spot' | 'belt' | null }[];
     builderInput: number; iceIn: number; stores: { id: number; kg: number; inKg: number; full: boolean }[];
   } {
     const list = this.arms?.list ?? [];

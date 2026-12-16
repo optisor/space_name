@@ -5,6 +5,8 @@ import { BlockCargo } from '../../src/game/cargo';
 import { itemKg } from '../../src/game/mass';
 import { ICE, REGOLITH, SAND } from '../../src/geology/materials';
 import { Drops, NO_OWNER, type Pickup } from '../../src/voxel/drops';
+import { BELT_OWNER, BeltNet } from '../../src/game/belts';
+import type { Belt } from '../../src/game/base';
 
 const DT = 1 / 60;
 const A = T.base.arm;
@@ -545,6 +547,113 @@ describe('a storage arm handing a block out (storage units, ruling 7)', () => {
     expect(arm.phase).toBe('swing');
     expect(store.put.count(REGOLITH)).toBe(1);
     expect(ArmInput.fromJSON(JSON.parse(JSON.stringify(store.toJSON()))).put.count(REGOLITH)).toBe(2);
+  });
+});
+
+describe('an arm and a belt (conveyor belts, 8)', () => {
+  const rego = { kind: 'block' as const, material: REGOLITH }, kg = itemKg(rego);
+  const stocked = (n: number): ArmInput => {
+    const s = new ArmInput(new BlockCargo(T.base.storage.kg));
+    for (let i = 0; i < n; i++) s.put.add(rego, kg);
+    return s;
+  };
+  /** A 3 m run along +x from (1, 0, 0): its start 1.5 m off the post, its end 3.5 m off, both in reach. */
+  const run3 = (): Belt[] => [1, 2, 3].map((x, i) => ({ id: 100 + i, x, y: 0, z: 0, dir: 1, fromKit: true }));
+  /** Steps the belts, then the arm, then the drops, as the base's arms do, for `seconds`. */
+  const go = (net: BeltNet, drops: Drops, arm: MachineArm, want: Want, input: ArmInput, seconds: number, each?: () => void) => {
+    for (let s = 0; s < seconds - 1e-9; s += DT) {
+      net.step(DT, drops);
+      arm.step(DT, drops, want, input);
+      drops.step(DT, far);
+      each?.();
+    }
+  };
+
+  it('puts a block from its store onto a free start in a cycle, which then carries it, and folds', () => {
+    const drops = world(flat), net = new BeltNet(), store = stocked(2), arm = new MachineArm(9, 'storage', SITE);
+    net.load(run3(), drops);
+    expect(arm.handOutToBelt(drops, store, REGOLITH, 0, net)).toBe(true);
+    expect(arm.handing).toBe('belt');
+    let on = -1, t = 0;
+    go(net, drops, arm, none, store, CYCLE + 0.5, () => {
+      t += DT;
+      if (on < 0 && net.taken(0)) on = t;
+    });
+    expect(Math.abs(on - CYCLE)).toBeLessThanOrEqual(DT + 1e-9);
+    expect(drops.items).toHaveLength(1);
+    const d = drops.items[0];
+    expect([d.held, drops.owner(d.id), d.material]).toEqual([true, BELT_OWNER, REGOLITH]);
+    expect([store.put.count(REGOLITH), store.inKg()]).toEqual([1, kg]);
+    expect([arm.handing, arm.target, arm.phase]).toEqual([null, null, 'fold']);
+    go(net, drops, arm, none, store, 3);
+    expect(net.endRider(2)).toBe(d);
+  });
+
+  it('holds the block over a taken start until it is free, then puts it on', () => {
+    const drops = world(flat), net = new BeltNet(), store = stocked(2), arm = new MachineArm(9, 'storage', SITE);
+    net.load(run3(), drops);
+    const first = drops.putHeld('block', SAND, 0, 0, { x: 1.5, y: 0.5, z: 0.5 }, 5);
+    // The start is taken just before the arm arrives; it rides off in 1 s.
+    arm.handOutToBelt(drops, store, REGOLITH, 0, net);
+    go(net, drops, arm, none, store, CYCLE - 0.2);
+    expect(net.accept(first, 0, 5)).toBe(true);
+    go(net, drops, arm, none, store, 0.4);
+    expect([arm.handing, arm.phase, net.taken(0)]).toEqual(['belt', 'swing', true]);
+    const held = arm.target!;
+    expect(Math.hypot(held.x - arm.claw.x, held.z - arm.claw.z)).toBeLessThan(1e-9);
+    go(net, drops, arm, none, store, 1);
+    expect(arm.handing).toBeNull();
+    expect(drops.owner(held.id)).toBe(BELT_OWNER);
+    expect(store.put.count(REGOLITH)).toBe(1);
+  });
+
+  it(`puts the block back in its store and folds after ${T.belts.putWait} s over a start that stays taken`, () => {
+    const drops = world(flat), net = new BeltNet(), store = stocked(2), arm = new MachineArm(9, 'storage', SITE);
+    // One metre: start and end, so what is on it never leaves.
+    net.load([{ id: 1, x: 1, y: 0, z: 0, dir: 1, fromKit: true }], drops);
+    const first = drops.putHeld('block', SAND, 0, 0, { x: 1.5, y: 0.5, z: 0.5 }, 5);
+    net.accept(first, 0, 5);
+    arm.handOutToBelt(drops, store, REGOLITH, 0, net);
+    go(net, drops, arm, none, store, CYCLE + T.belts.putWait - 0.1);
+    expect([arm.handing, store.put.count(REGOLITH)]).toEqual(['belt', 1]);
+    go(net, drops, arm, none, store, 0.2);
+    expect([arm.handing, arm.phase, arm.target]).toEqual([null, 'fold', null]);
+    expect([store.put.count(REGOLITH), store.inKg()]).toEqual([2, 2 * kg]);
+    expect(drops.items).toEqual([first]);
+  });
+
+  it("takes the rider waiting on an end into its input: off the belt at the grip, landed after the swing", () => {
+    const drops = world(flat), net = new BeltNet(), input = new ArmInput(), arm = new MachineArm(4, 'builder', SITE);
+    net.load(run3(), drops);
+    const d = drops.putHeld('block', REGOLITH, 0, 0, { x: 1.5, y: 0.5, z: 0.5 }, 5);
+    net.accept(d, 0, 5);
+    go(net, drops, arm, none, input, 2.5);
+    expect(net.endRider(2)).toBe(d);
+    expect(arm.takeFromBelt(drops, net, 2, input)).toBe(true);
+    expect(arm.takeFromBelt(drops, net, 2, input)).toBe(false);
+    go(net, drops, arm, regolith, input, A.reachSeconds + A.gripSeconds / 2);
+    expect([arm.phase, drops.owner(d.id), net.endRider(2)]).toEqual(['grip', BELT_OWNER, d]);
+    go(net, drops, arm, regolith, input, A.gripSeconds / 2 + 0.1);
+    expect([arm.phase, drops.owner(d.id), net.endRider(2), input.count()]).toEqual(['swing', 4, null, 1]);
+    go(net, drops, arm, regolith, input, A.swingSeconds);
+    expect([input.put.count(REGOLITH), drops.items.length]).toEqual([1, 0]);
+  });
+
+  it('leaves a rider it no longer wants at the grip, or one gone before it gets there, and folds', () => {
+    const drops = world(flat), net = new BeltNet(), input = new ArmInput(), arm = new MachineArm(4, 'builder', SITE);
+    net.load(run3(), drops);
+    const d = drops.putHeld('block', REGOLITH, 0, 0, { x: 3.5, y: 0.5, z: 0.5 }, 5);
+    net.accept(d, 0, 5);
+    go(net, drops, arm, none, input, 2.5);
+    arm.takeFromBelt(drops, net, 2, input);
+    go(net, drops, arm, none, input, A.reachSeconds + A.gripSeconds + 0.1);
+    expect([arm.phase, drops.owner(d.id), net.endRider(2), input.count()]).toEqual(['fold', BELT_OWNER, d, 0]);
+    go(net, drops, arm, none, input, 2);
+    arm.takeFromBelt(drops, net, 2, input);
+    go(net, drops, arm, regolith, input, 0.3);
+    net.release(d, 6);
+    go(net, drops, arm, regolith, input, DT);
+    expect([arm.phase, arm.target, drops.owner(d.id)]).toEqual(['fold', null, 6]);
   });
 });
 

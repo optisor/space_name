@@ -3,7 +3,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { BuilderUnit, available, builderSpot, canMake } from '../../src/game/builderUnit';
 import { Cargo } from '../../src/game/cargo';
 import { itemKg, type ItemKind } from '../../src/game/mass';
-import { BRICK, GLASS, GRANITE, ICE, REGOLITH, SAND, SANDSTONE, SHALE } from '../../src/geology/materials';
+import { BRICK, GLASS, GRANITE, GRAVEL, ICE, REGOLITH, SAND, SANDSTONE, SHALE } from '../../src/geology/materials';
 
 const block = (material: number): ItemKind => ({ kind: 'block', material });
 function cargo(...pairs: [number, number][]): Cargo {
@@ -207,5 +207,75 @@ describe("what the builder's arm brings (machine arms design, 2)", () => {
     const pack = { v: 1, limitKg: null, stacks: [{ item: { kind: 'item', id: 'pack', pack: null }, count: 1, kg: 1, keep: false }] };
     expect(() => BuilderUnit.fromJSON({ ...u.toJSON(), input: pack })).toThrow('Builder unit is corrupt');
     expect(() => BuilderUnit.fromJSON({ ...u.toJSON(), input: { v: 9 } })).toThrow('Builder unit is corrupt');
+  });
+});
+
+describe('builder jobs out by belt (conveyor belts, 10)', () => {
+  it('queues jobs for the tray by default or for the belt, and flips a queued one', () => {
+    const u = new BuilderUnit(0, 0, 0, 0);
+    expect(u.enqueue('brick', 2)).toBe(2);
+    expect(u.enqueue('glass', 1, 'belt')).toBe(1);
+    expect(u.queue).toEqual(['brick', 'brick', 'glass']);
+    expect(u.out).toEqual(['tray', 'tray', 'belt']);
+    u.flip(1);
+    u.flip(2);
+    expect(u.out).toEqual(['tray', 'belt', 'tray']);
+    u.flip(7);
+    expect(u.out).toEqual(['tray', 'belt', 'tray']);
+    u.clear();
+    expect([u.queue, u.out]).toEqual([[], []]);
+  });
+
+  it('puts a Belt job\'s block in the outbox, not the tray, and keeps queue and out in step as jobs start', () => {
+    const u = new BuilderUnit(0, 0, 0, 0), src = cargo([GRAVEL, 4]);
+    u.enqueue('glass', 1);
+    u.enqueue('brick', 1, 'belt');
+    u.enqueue('brick', 1);
+    expect(u.step(8, [src])).toEqual(['brick']);
+    expect([u.tray.brick, u.outbox.put.count(BRICK)]).toEqual([0, 1]);
+    expect([u.queue, u.out]).toEqual([['glass'], ['tray']]);
+    expect(u.job?.recipe).toBe('brick');
+    u.step(8, [src]);
+    expect([u.tray.brick, u.outbox.put.count(BRICK)]).toEqual([1, 1]);
+  });
+
+  it('hands back the outbox with Take all, after the tray', () => {
+    const u = new BuilderUnit(0, 0, 0, 0), got: number[] = [];
+    u.tray.glass = 1;
+    u.outbox.put.add(block(BRICK), itemKg(block(BRICK)));
+    u.outbox.put.add(block(BRICK), itemKg(block(BRICK)));
+    u.enqueue('glass', 1);
+    expect(u.takeable()).toBe(3);
+    expect(u.takeAll((item) => (item.kind === 'block' ? (got.push(item.material), true) : false))).toBe(3);
+    expect(got).toEqual([GLASS, BRICK, BRICK]);
+    expect([u.takeable(), u.outbox.holds()]).toEqual([0, false]);
+  });
+
+  it('keeps out, the running job\'s out and the outbox through a save, and loads an older record as all tray', () => {
+    const u = new BuilderUnit(0, 0, 0, 0);
+    u.enqueue('brick', 1, 'belt');
+    u.enqueue('glass', 1);
+    u.job = { recipe: 'cutStone', left: 2, out: 'belt' };
+    u.outbox.put.add(block(BRICK), itemKg(block(BRICK)));
+    const back = BuilderUnit.fromJSON(JSON.parse(JSON.stringify(u.toJSON())));
+    expect([back.out, back.job, back.outbox.put.count(BRICK)]).toEqual([['belt', 'tray'], { recipe: 'cutStone', left: 2, out: 'belt' }, 1]);
+    expect(back.toJSON()).toEqual(u.toJSON());
+    const old = { ...u.toJSON(), out: undefined, outbox: undefined, job: null };
+    const o = BuilderUnit.fromJSON(old);
+    expect([o.out, o.outbox.holds()]).toEqual([['tray', 'tray'], false]);
+    expect(() => BuilderUnit.fromJSON({ ...u.toJSON(), out: ['belt'] })).toThrow('Builder unit is corrupt');
+    expect(() => BuilderUnit.fromJSON({ ...u.toJSON(), out: ['belt', 'up'] })).toThrow('Builder unit is corrupt');
+    expect(() => BuilderUnit.fromJSON({ ...u.toJSON(), job: { recipe: 'brick', left: 1, out: 'up' } })).toThrow('Builder unit is corrupt');
+    const pack = { v: 1, limitKg: null, stacks: [{ item: { kind: 'item', id: 'pack', pack: null }, count: 1, kg: 1, keep: false }] };
+    expect(() => BuilderUnit.fromJSON({ ...u.toJSON(), outbox: pack })).toThrow('Builder unit is corrupt');
+  });
+
+  it('counts blocks on their way as held when it says what it wants', () => {
+    const u = new BuilderUnit(0, 0, 0, 0);
+    u.enqueue('brick', 1);
+    expect(u.wanted(REGOLITH, [REGOLITH], 1)).toBe(0);
+    expect(u.wanted(REGOLITH, [REGOLITH, SAND], 2)).toBe(-1);
+    expect(u.wanted(REGOLITH, [REGOLITH, SAND], 1)).toBe(0);
+    expect(u.wanted(REGOLITH, [ICE, ICE], 2)).toBe(0);
   });
 });
