@@ -804,4 +804,58 @@ describe('arms and belts (conveyor belts, 7 to 12)', () => {
     expect([base.builder!.input.put.count(REGOLITH), sa.put.count(REGOLITH) + sb.put.count(REGOLITH)]).toEqual([2, 5]);
     expect(drops.items).toEqual([]);
   });
+  it("keeps the port arm's block whatever fills the hold during its swing: its kg is kept free, saved with the hold, and it never vanishes", () => {
+    const kg = itemKg(rock(REGOLITH)), base = new Base(), hold = new Cargo(kg * 1.5);
+    base.setPort({ kind: 'port', x: 10, y: 0, z: 0, yaw: 0 });
+    lay3(base, 4, 0, 5, 1);
+    const drops = lay(), arms = new BaseArms(COMM);
+    go(arms, base, drops, DT, hold);
+    const a = drops.putHeld('block', REGOLITH, 0, 0, { x: 4.5, y: 0.5, z: 0.5 }, 77);
+    expect(arms.net.accept(a, 0, 77)).toBe(true);
+    const arm = arms.list[0];
+    let t = 0;
+    while (t < 20 && arm.phase !== 'swing') {
+      go(arms, base, drops, DT, hold);
+      t += DT;
+    }
+    expect(arm.phase).toBe('swing');
+    // The screens and the cockpit fill the hold as it swings: the block's kg is not theirs to take.
+    expect(hold.fits(kg)).toBe(false);
+    expect(hold.add({ kind: 'ore', slot: 1 }, kg * 0.4)).toBe(true);
+    expect(hold.add({ kind: 'ore', slot: 1 }, kg * 0.4)).toBe(false);
+    expect(hold.free()).toBeCloseTo(kg * 0.1, 6);
+    // A save mid-swing keeps the block in the hold, and loads.
+    expect(Cargo.fromJSON(JSON.parse(JSON.stringify(arms.holdJSON()))).count(REGOLITH)).toBe(1);
+    go(arms, base, drops, 5, hold);
+    expect([hold.count(REGOLITH), drops.items.length, arm.phase]).toEqual([1, 0, 'rest']);
+    // With the arm gone, nothing is kept free.
+    base.setPort(null);
+    go(arms, base, drops, DT, hold);
+    hold.take(REGOLITH);
+    expect(hold.free()).toBeCloseTo(kg * 1.1, 6);
+  });
+
+  it("lets the port arm's block fall by the chute, unclaimed, when the hold is filled past it some other way", () => {
+    const kg = itemKg(rock(REGOLITH)), base = new Base(), hold = new Cargo(kg * 1.5);
+    base.setPort({ kind: 'port', x: 10, y: 0, z: 0, yaw: 0 });
+    lay3(base, 4, 0, 5, 1);
+    const drops = lay(), arms = new BaseArms(COMM);
+    go(arms, base, drops, DT, hold);
+    const a = drops.putHeld('block', REGOLITH, 0, 0, { x: 4.5, y: 0.5, z: 0.5 }, 77);
+    arms.net.accept(a, 0, 77);
+    const arm = arms.list[0];
+    let t = 0;
+    while (t < 20 && arm.phase !== 'swing') {
+      go(arms, base, drops, DT, hold);
+      t += DT;
+    }
+    hold.stacks.push({ item: { kind: 'ore', slot: 1 }, count: 1, kg, keep: false });
+    go(arms, base, drops, 5, hold);
+    expect(hold.count(REGOLITH)).toBe(0);
+    expect(drops.items).toEqual([a]);
+    expect([a.held ?? false, drops.owner(a.id), a.resting]).toEqual([false, NO_OWNER, true]);
+    const into = portSite(base.port!).into;
+    expect(Math.hypot(a.x - into.x, a.z - into.z)).toBeLessThan(0.01);
+  });
+
 });

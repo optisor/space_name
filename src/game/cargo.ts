@@ -20,6 +20,8 @@ export const sameItem = (a: ItemKind, b: ItemKind): boolean => {
 };
 
 const bad = () => new Error('Cargo is corrupt');
+/** No mass outside the stacks. */
+export const NONE = (): number => 0;
 const EPS = 1e-9;
 
 /** How many items of `perKg` each fit in `freeKg`, at most `count` (with the tolerance a saved hold is checked with). */
@@ -37,12 +39,18 @@ export class Cargo implements PlaceSource {
   /** Mass held that is not a stack: bodies lying in the mule's bed. Counted in kg(); never saved (the crew saves them). */
   extraKg = 0;
 
+  /**
+   * Mass that counts toward its limit but is neither in its stacks nor in kg(): what an arm carries in to it, and what a
+   * store has lent out (set by the `ArmInput` over it). So a move on a screen leaves room for a block on its way in.
+   */
+  outsideKg: () => number = NONE;
+
   kg(): number {
     return this.stacks.reduce((n, s) => n + s.kg, this.extraKg);
   }
 
   free(): number {
-    return Math.max(0, this.limitKg - this.kg());
+    return Math.max(0, this.limitKg - this.kg() - this.outsideKg());
   }
 
   empty(): boolean {
@@ -51,7 +59,7 @@ export class Cargo implements PlaceSource {
 
   /** Whether `kg` more fits under the limit (with the tolerance a saved hold is checked with). */
   fits(kg: number): boolean {
-    return this.kg() + kg <= this.limitKg + EPS;
+    return this.kg() + kg + this.outsideKg() <= this.limitKg + EPS;
   }
 
   canAdd(_item: ItemKind, kg: number): boolean {
@@ -195,20 +203,6 @@ export class Cargo implements PlaceSource {
 
 /** A storage unit's store (storage units design): blocks and ore only; tools, packs and charges are refused. */
 export class BlockCargo extends Cargo {
-  /**
-   * Mass that counts toward its limit but is not in its stacks: what its arm carries in and what it has lent out (set
-   * by the `ArmInput` over it). So a move on the equipment screen leaves room for a block on its way in.
-   */
-  outsideKg: () => number = () => 0;
-
-  override free(): number {
-    return Math.max(0, this.limitKg - this.kg() - this.outsideKg());
-  }
-
-  override fits(kg: number): boolean {
-    return super.fits(kg + this.outsideKg());
-  }
-
   override canAdd(item: ItemKind, kg: number): boolean {
     return item.kind !== 'item' && super.canAdd(item, kg);
   }

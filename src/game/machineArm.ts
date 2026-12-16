@@ -2,7 +2,7 @@ import { TUNING as T } from '../data/tuning';
 import { NO_OWNER, type Drop, type Drops } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import type { BeltNet } from './belts';
-import { BlockCargo, Cargo } from './cargo';
+import { BlockCargo, Cargo, NONE } from './cargo';
 import { itemKg, type ItemKind } from './mass';
 
 const A = T.base.arm;
@@ -47,9 +47,19 @@ export class ArmInput {
   /** Items a storage unit's arm took out to hand on: still the store's until they arrive (`unlend`) or fail (`restore`). */
   private readonly lent: { key: number; item: ItemKind; kg: number }[] = [];
 
-  constructor(readonly put: Cargo = new Cargo(Infinity)) {
-    // A store's room counts what rides in and what is lent out, for moves made straight into `put` (the screen).
-    if (put instanceof BlockCargo) put.outsideKg = () => this.inKg() - put.kg();
+  /**
+   * `reserve`: `put`'s room counts what rides in and what is lent out, for moves made straight into it (a screen, the
+   * cockpit): a store's always, the lander's hold under the port's arm (conveyor belts, 9), so what a claw carries to it
+   * always fits when it lands and when it is saved.
+   */
+  constructor(readonly put: Cargo = new Cargo(Infinity), reserve = put instanceof BlockCargo) {
+    if (reserve) put.outsideKg = () => this.inKg() - put.kg();
+  }
+
+  /** It no longer feeds `put` (the port's arm is gone): `put` keeps no room for it. */
+  detach(): void {
+    this.riding.length = 0;
+    this.put.outsideKg = NONE;
   }
 
   /** Mass put in, riding in and lent out, kg: what a store's room is checked against. */
@@ -100,6 +110,24 @@ export class ArmInput {
   ride(key: number, item: ItemKind, kg: number, saved = true): void {
     this.unride(key);
     this.riding.push({ key, item, kg, saved });
+  }
+
+  /**
+   * Whether the item the arm `key` carries in would go into `put` now (false when it carries none). It always does while
+   * `put` keeps room for it (`reserve`); this is for a `put` filled past it some other way. Allocates nothing.
+   */
+  canLand(key: number): boolean {
+    for (let i = 0; i < this.riding.length; i++) {
+      const r = this.riding[i];
+      if (r.key !== key) continue;
+      // Not counted twice: while it rides it is already in `put`'s outside mass.
+      const kg = r.kg;
+      r.kg = 0;
+      const ok = this.put.canAdd(r.item, kg);
+      r.kg = kg;
+      return ok;
+    }
+    return false;
   }
 
   /** The arm let its item go into the hopper; false when it carried none. */
@@ -242,8 +270,12 @@ export class MachineArm {
       }
     } else if (this.phase === 'swing') {
       if (d && this.t >= this.dur) {
-        // A drop gone from the claw (taken from the drops some other way) brings nothing.
-        if (drops.take(d.id)) landed = input.land(this.key);
+        // A drop gone from the claw (taken from the drops some other way) brings nothing. One its input has no room
+        // for after all (filled past it some other way) is let go over the hopper, unclaimed: it is never lost.
+        if (d.held && !input.canLand(this.key)) {
+          drops.letGo(d, this.key);
+          input.unride(this.key);
+        } else if (drops.take(d.id)) landed = input.land(this.key);
         else input.unride(this.key);
         this.target = null;
         this.phase = 'rest';

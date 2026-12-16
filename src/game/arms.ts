@@ -210,10 +210,9 @@ export class BaseArms {
     }
   }
 
-  /** Whether the hold has room for `kg` more, counting what the port's arm carries to it. */
+  /** Whether the hold has room for `kg` more: what the port's arm carries to it is kept free in it (`ArmInput` reserve). */
   private holdRoom(kg: number): boolean {
-    const h = this.hold, hin = this.holdIn;
-    return !!h && !!hin && h.fits(kg + hin.inKg() - h.kg());
+    return !!this.hold && !!this.holdIn && this.hold.fits(kg);
   }
 
   /**
@@ -408,6 +407,7 @@ export class BaseArms {
       this.sinceLook.length = 0;
       this.stores.clear();
       this.port = null;
+      this.holdIn?.detach();
       this.holdIn = null;
       this.drops = drops;
       this.base = null;
@@ -434,6 +434,7 @@ export class BaseArms {
     }
     if (!this.list.some((a) => a.kind === 'port')) {
       this.port = null;
+      this.holdIn?.detach();
       this.holdIn = null;
     }
     this.base = base;
@@ -443,7 +444,7 @@ export class BaseArms {
     if (base.builder && !this.list.some((a) => a.key === BUILDER_ARM)) this.add(new MachineArm(BUILDER_ARM, 'builder', builderSite(base.builder)));
     if (base.port && this.hold && !this.holdIn) {
       this.port = base.port;
-      this.holdIn = new ArmInput(this.hold);
+      this.holdIn = new ArmInput(this.hold, true);
       this.add(new MachineArm(PORT_ARM, 'port', portSite(base.port)));
     }
     for (const m of base.modules) {
