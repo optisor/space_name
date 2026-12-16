@@ -1,0 +1,31 @@
+{
+  "board": "capsule-ordering",
+  "answers": [
+    {
+      "question": "Where do you order from?",
+      "pick": "A",
+      "choice": "A. Its own screen on the capsule dash (recommended)",
+      "note": ""
+    },
+    {
+      "question": "How does an order reach the hold?",
+      "pick": "A",
+      "choice": "A. Only by belt to the loading port (recommended)",
+      "note": ""
+    },
+    {
+      "question": "What happens to an order that doesn't fit the hold?",
+      "pick": "A",
+      "choice": "A. Refused when you click (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Belts on uneven ground (from stage 4): should a belt sit in a cut, or on top?",
+      "pick": "B",
+      "choice": "B. It sits on top of partly filled ground",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-16T16:49:23.421Z"
+}
