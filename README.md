@@ -265,14 +265,23 @@ You build dwellings block by block from the planet's own ground. The design is i
   base. The design is in [docs/design/logistics.md](docs/design/logistics.md), section 3.
 - **Conveyor belts.** The kit carries 100 m of belt. Key 6 in build mode lays one metre per click, aimed like a
   block and pointing the way you face (the wheel or R turns it); X takes a metre back and drops whatever rides on it.
-  Each metre continues to the one ahead at the same height or one block up or down, the lower metre drawn as a ramp
-  (it needs a clear cell above it). Blocks and ore ride at 1 m/s, a metre apart, and queue at a run's end. The arm
+  On ground that only partly fills a cell it rests on top of that ground, which stays. Each metre continues to the one
+  ahead at the same height or one block up or down; where two metres meet the belt is at the higher of the two, so a
+  step is a ramp on the lower metre and a dip is bridged level (a ramp needs a clear cell above it). Blocks and ore ride at 1 m/s, a metre apart, and queue at a run's end. The arm
   that reaches a run's end takes things off it: the builder's first, then the loading port's own arm (into the hold,
   while there is room), then the nearest storage unit. A storage unit by a run's start puts on the blocks the
   builder's queue needs; the builder puts finished bricks on a run when their job is set to Belt (the Tray / Belt
   switch on each recipe card on its screen; click a queued picture to flip it). Machines, hatches and blocks keep off
   belts, and the block under a belt can't be dug. Belts and their riders are saved with the base. The design is in
   [docs/design/logistics.md](docs/design/logistics.md), section 4.
+- **Ordering from the capsule.** Seated in the capsule, the dash's Base stores screen (between Hold and Life support)
+  shows your storage units and open orders; click it to open its panel. Each unit is a column of pictures of what it
+  holds; click a picture to order one to the hold, Shift-click for five (topped up to what the unit has), right-click
+  for one less, right-click an order line to cancel it. A unit whose arm reaches no belt run ending at the loading port
+  is greyed ("No belt to the port"), and an order that wouldn't fit the hold's free room is refused. The unit's arm puts
+  each ordered block or ore on that run, the port's arm lifts it into the hold, and each line counts what is aboard and
+  on the belt, waiting while the hold is full. Orders are saved with the base. The design is in
+  [docs/design/logistics.md](docs/design/logistics.md), section 5.
 - **The network.** Each second the solar arrays give power, the generator runs first and the extractor takes ice from
   the hold with what is left. The base holds up to 2 t of water and 200 kg of oxygen, and its oxygen tops up the
   lander's first.
