@@ -608,9 +608,38 @@ describe('belt metres (conveyor belts, 1)', () => {
       return () => Base.fromJSON(c);
     };
     expect(bad((c) => (c.orders.lines[0].sent = 7))).toThrow('Base is corrupt');
-    // A line for a unit the base doesn't have, and a rider tag that is no order id.
-    expect(bad((c) => (c.orders.lines[0].unit = 99))).toThrow('Base is corrupt');
+    // A rider tag that is no order id, and a line marked gone with anything but true.
+    expect(bad((c) => (c.orders.lines[0].gone = false))).toThrow('Base is corrupt');
     expect(bad((c) => (c.belts[0].rider.order = -2))).toThrow('Base is corrupt');
     expect(bad((c) => (c.belts[0].rider.order = 1.5))).toThrow('Base is corrupt');
+  });
+
+  it('loads a save whose order lines outlive their taken-back units: a sent line and a done line', () => {
+    const base = new Base(), basalt = { kind: 'block', material: BASALT } as const;
+    const a = base.add(mod('storage', 0, 0)), b = base.add(mod('storage', 20, 0)), keep = base.add(mod('storage', 40, 0));
+    const ctx = { held: 5, kg: 3000, freeKg: 1e6, canSend: true, unitName: 'Storage 1' };
+    for (const u of [a, b, keep]) expect(base.orders.add(u.id, basalt, 2, ctx)).toBeNull();
+    const [la, lb] = base.orders.lines;
+    // A: one sent, one not. B: both sent and aboard (done).
+    base.orders.onSent(la.id);
+    for (let k = 0; k < 2; k++) {
+      base.orders.onSent(lb.id);
+      base.orders.onArrived(lb.id);
+    }
+    base.remove(a.id);
+    base.remove(b.id);
+    const j = JSON.parse(JSON.stringify(base.toJSON()));
+    const back = Base.fromJSON(j);
+    expect(back.orders.lines.map((l) => [l.unit, l.n, l.sent, l.aboard, l.gone ?? false])).toEqual([
+      [a.id, 1, 1, 0, true], [b.id, 2, 2, 2, true], [keep.id, 2, 0, 0, false],
+    ]);
+    expect(JSON.parse(JSON.stringify(back.toJSON()))).toEqual(j);
+    // A line naming a unit that is missing but not marked gone (written some other way) loads as gone.
+    const odd = structuredClone(j);
+    odd.orders.lines[2].unit = 999;
+    delete odd.orders.lines[2].gone;
+    odd.orders.lines[2].sent = 1;
+    const o = Base.fromJSON(odd);
+    expect(o.orders.lines[2]).toMatchObject({ unit: 999, n: 1, sent: 1, gone: true });
   });
 });

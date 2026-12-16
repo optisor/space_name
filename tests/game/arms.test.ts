@@ -994,21 +994,22 @@ describe('orders to the hold (capsule ordering, 6 to 8)', () => {
     // The builder at the origin lacks 2 regolith; its run along +x from (−12, 0). The port's run along +z from (−13, 2).
     const base = busyBuilder(), hold = new Cargo(KG * 100), reg = rock(REGOLITH);
     base.setPort({ kind: 'port', x: -10, y: 0, z: 10, yaw: 0 });
-    const m = unit(base, -14, 0), store = fill(base, m.id, REGOLITH, 3);
+    const m = unit(base, -14, 0), store = fill(base, m.id, REGOLITH, 2);
     fill(base, m.id, BASALT, 1);
     lay3(base, -12, 0, 9, 1);
     lay3(base, -13, 2, 7, 0);
     const drops = lay(), arms = new BaseArms(COMM);
     go(arms, base, drops, DT, hold);
     expect([arms.endOwner(8), arms.endOwner(15), arms.canSend(m.id)]).toEqual([BUILDER_ARM, PORT_ARM, true]);
-    // One regolith ordered too: the builder's two go first, by its run; the third goes to the hold.
+    // The store holds just the 2 regolith the builder lacks, and 1 is ordered: the builder gets both, by its run, and
+    // the regolith line stays unsent. The basalt line goes to the hold.
     expect(base.orders.add(m.id, basalt, 1, ctx(arms, base, m.id, hold))).toBeNull();
     expect(base.orders.add(m.id, reg, 1, ctx(arms, base, m.id, hold, reg))).toBeNull();
     go(arms, base, drops, 80, hold);
     const u = base.builder!;
     expect([u.input.put.count(REGOLITH), u.input.put.count(BASALT), store.put.count(REGOLITH)]).toEqual([2, 0, 0]);
-    expect([hold.count(BASALT), hold.count(REGOLITH), store.put.count(BASALT)]).toEqual([1, 1, 0]);
-    expect(base.orders.lines.map((l) => [l.sent, l.aboard])).toEqual([[1, 1], [1, 1]]);
+    expect([hold.count(BASALT), hold.count(REGOLITH), store.put.count(BASALT)]).toEqual([1, 0, 0]);
+    expect(base.orders.lines.map((l) => [l.sent, l.aboard])).toEqual([[1, 1], [0, 0]]);
     expect(drops.items).toEqual([]);
   });
 
@@ -1080,6 +1081,30 @@ describe('orders to the hold (capsule ordering, 6 to 8)', () => {
     go(arms2, again, d2, 60, hold2);
     expect(again.orders.lines[0]).toMatchObject({ n: 2, sent: 2, aboard: 2 });
     expect([hold2.count(BASALT), again.stores.get(m.id)!.put.count(BASALT), d2.items.length]).toEqual([2, 1, 0]);
+  });
+
+  it("finishes a taken-back unit's line as its riders arrive, and frees the room of one lost", () => {
+    const { base, hold, m, drops, arms } = portRun();
+    expect(base.orders.add(m.id, basalt, 3, ctx(arms, base, m.id, hold))).toBeNull();
+    const line = base.orders.lines[0];
+    let t = 0;
+    while (t < 40 && line.sent < 2) {
+      go(arms, base, drops, DT, hold);
+      t += DT;
+    }
+    expect(line.sent).toBe(2);
+    // Taken back (the store left as is): nothing more is sent; one rider is lost off the belts, the other arrives.
+    base.remove(m.id);
+    expect(line).toMatchObject({ n: 2, gone: true });
+    const i = [...Array(arms.net.length).keys()].find((k) => arms.net.orderAt(k) === line.id)!;
+    arms.net.drop(i, drops);
+    expect(line).toMatchObject({ n: 1, sent: 1 });
+    go(arms, base, drops, 40, hold);
+    expect(line).toMatchObject({ n: 1, sent: 1, aboard: 1 });
+    expect(base.orders.pendingKg()).toBe(0);
+    expect(hold.count(BASALT)).toBe(1);
+    base.orders.clearDone();
+    expect(base.orders.lines).toEqual([]);
   });
 
   it("cancels a taken-back unit's unsent order", () => {

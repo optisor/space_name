@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BlockCargo } from '../../src/game/cargo';
 import { formatMass, itemKg } from '../../src/game/mass';
-import { NO_BELT, Orders, heldIn, kgIn, orderItemKey, orderItemOf, type OrderCtx } from '../../src/game/orders';
+import { NOT_A_COUNT, NO_BELT, Orders, heldIn, kgIn, orderItemKey, orderItemOf, type OrderCtx } from '../../src/game/orders';
 import { BASALT, REGOLITH } from '../../src/geology/materials';
 
 const basalt = { kind: 'block', material: BASALT } as const;
@@ -25,6 +25,8 @@ describe('Orders (logistics design, 5)', () => {
   it('refuses with no belt to the port, more than the unit holds (counting what is unsent) and more than the hold fits', () => {
     const o = new Orders();
     expect(o.add(4, basalt, 1, ctx({ canSend: false }))).toBe(NO_BELT);
+    for (const d of [0, -1, 1.5, NaN]) expect(o.add(4, basalt, d, ctx())).toBe(NOT_A_COUNT);
+    expect(NOT_A_COUNT).toBe('Not a count');
     expect(NO_BELT).toBe('No belt to the port');
     expect(o.add(4, basalt, 3, ctx({ held: 4 }))).toBeNull();
     expect(o.add(4, basalt, 2, ctx({ held: 4 }))).toBe('Only 1 in Storage 1');
@@ -91,13 +93,31 @@ describe('Orders (logistics design, 5)', () => {
     expect(o.revision).toBeGreaterThan(rev);
   });
 
-  it('cancels what a unit taken back had not sent', () => {
+  it('cancels what a unit taken back had not sent, and finishes its line as riders arrive or are lost', () => {
     const o = new Orders();
     o.add(4, basalt, 3, ctx());
     o.add(5, basalt, 3, ctx());
-    o.onSent(o.lines[0].id);
+    const id = o.lines[0].id;
+    o.onSent(id);
+    o.onSent(id);
     o.dropUnit(4);
-    expect(o.lines.map((l) => [l.unit, l.n, l.sent])).toEqual([[4, 1, 1], [5, 3, 0]]);
+    expect(o.lines.map((l) => [l.unit, l.n, l.sent, l.gone ?? false])).toEqual([[4, 2, 2, true], [5, 3, 0, false]]);
+    expect(o.pendingKg()).toBeCloseTo(5 * KG, 6);
+    // One lost: no unit can resend it, so it is no longer ordered and its room is free.
+    o.onLost(id);
+    expect(o.get(id)).toMatchObject({ n: 1, sent: 1, aboard: 0 });
+    expect(o.next(4)).toBeNull();
+    expect(o.pendingKg()).toBeCloseTo(4 * KG, 6);
+    o.onArrived(id);
+    expect(o.open().map((l) => l.unit)).toEqual([5]);
+    expect(o.pendingKg()).toBeCloseTo(3 * KG, 6);
+    o.clearDone();
+    expect(o.get(id)).toBeNull();
+    // A gone line with everything lost goes.
+    o.onSent(o.lines[0].id);
+    o.dropUnit(5);
+    o.onLost(o.lines[0].id);
+    expect(o.lines).toEqual([]);
   });
 
   it('saves and loads its lines, refusing a corrupt record', () => {

@@ -7,9 +7,10 @@ export type OrderItem = Extract<ItemKind, { kind: 'block' | 'ore' }>;
 /**
  * One line of the order to the hold (logistics design, 5): `n` of `item` from the storage unit `unit` (its module id),
  * `sent` of them put on a belt to the loading port and `aboard` of them taken into the hold by the port's arm. `kg` is
- * one item's mass as at the last addition (an ore lump's is its stack's average).
+ * one item's mass as at the last addition (an ore lump's is its stack's average). `gone`: its unit was taken back, so
+ * nothing more is sent; it finishes as what is on its way arrives, and what is lost is no longer ordered.
  */
-export interface OrderLine { id: number; unit: number; item: OrderItem; n: number; sent: number; aboard: number; kg: number }
+export interface OrderLine { id: number; unit: number; item: OrderItem; n: number; sent: number; aboard: number; kg: number; gone?: boolean }
 
 /**
  * What an addition is checked against: how many of the item the unit holds, one item's kg, the hold's free kg, whether
@@ -21,6 +22,8 @@ export interface OrdersJSON { nextId: number; lines: OrderLine[] }
 
 /** The refusal for a unit whose arm puts onto no run ending at the loading port. */
 export const NO_BELT = 'No belt to the port';
+/** The refusal for an addition that is not a whole number from 1. */
+export const NOT_A_COUNT = 'Not a count';
 
 /** Two order items name the same thing: a block by its material, ore by its slot (as `sameItem` stacks them). */
 export const sameOrderItem = (a: OrderItem, b: OrderItem): boolean =>
@@ -74,12 +77,12 @@ export class Orders {
   private nextId = 1;
 
   /**
-   * Adds d (a whole number from 1; anything else changes nothing) of `item` from `unit`, merged into its line: all of
-   * them or (a refusal text) none. Refused when the unit can't send, holds fewer than its line's unsent plus d, or when
+   * Adds d of `item` from `unit`, merged into its line: all of them or (a refusal text) none. Refused when d is not a
+   * whole number from 1, the unit can't send, holds fewer than its line's unsent plus d, or when
    * one item's kg times d plus every line's mass not yet aboard would pass the hold's free kg.
    */
   add(unit: number, item: OrderItem, d: number, ctx: OrderCtx): string | null {
-    if (!Number.isInteger(d) || d < 1) return null;
+    if (!Number.isInteger(d) || d < 1) return NOT_A_COUNT;
     const line = this.find(unit, item);
     if (!ctx.canSend) return NO_BELT;
     const unsent = line ? line.n - line.sent : 0;
@@ -113,9 +116,17 @@ export class Orders {
     this.revision++;
   }
 
-  /** A storage unit is gone: what its lines have not sent is cancelled (what is on its way still counts). */
+  /**
+   * A storage unit is gone: its lines are marked `gone` and what they have not sent is cancelled (a line with nothing
+   * sent goes). What is on its way still counts, and a done line stays until `clearDone`.
+   */
   dropUnit(unit: number): void {
-    for (let i = this.lines.length - 1; i >= 0; i--) if (this.lines[i].unit === unit) this.cancel(this.lines[i].id);
+    for (let i = this.lines.length - 1; i >= 0; i--) {
+      const l = this.lines[i];
+      if (l.unit !== unit) continue;
+      l.gone = true;
+      this.cancel(l.id);
+    }
   }
 
   /** Drops the done lines (all aboard): the panel does when it opens. */
@@ -176,11 +187,18 @@ export class Orders {
     this.revision++;
   }
 
-  /** One of a line's items left the belts some other way (taken back, spilled, taken off by another arm): it is unsent. */
+  /**
+   * One of a line's items left the belts some other way (taken back, spilled, taken off by another arm): it is unsent.
+   * A gone line's unit can't send it again, so it is no longer ordered either; a gone line left with nothing goes.
+   */
   onLost(id: number): void {
     const l = this.get(id);
     if (!l || l.sent <= l.aboard) return;
     l.sent--;
+    if (l.gone) {
+      l.n--;
+      if (l.n === 0) this.lines.splice(this.lines.indexOf(l), 1);
+    }
     this.revision++;
   }
 
@@ -208,8 +226,8 @@ export class Orders {
       const item = orderItemOf(l?.item);
       if (!l || !item || !int(l.id) || l.id < 1 || l.id >= nextId || out.get(l.id) || !int(l.unit) || !int(l.n) || !int(l.sent) || !int(l.aboard)) throw bad();
       if (l.n < 1 || l.sent > l.n || l.aboard > l.sent || typeof l.kg !== 'number' || !Number.isFinite(l.kg) || l.kg < 0) throw bad();
-      if (out.find(l.unit, item)) throw bad();
-      out.lines.push({ id: l.id, unit: l.unit, item, n: l.n, sent: l.sent, aboard: l.aboard, kg: l.kg });
+      if ((l.gone !== undefined && l.gone !== true) || out.find(l.unit, item)) throw bad();
+      out.lines.push({ id: l.id, unit: l.unit, item, n: l.n, sent: l.sent, aboard: l.aboard, kg: l.kg, ...(l.gone ? { gone: true } : {}) });
     }
     out.nextId = nextId;
     return out;

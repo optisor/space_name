@@ -735,10 +735,11 @@ export class Base {
           b.iceIn = ArmInput.fromJSON(o.iceIn);
           if (!b.iceIn.put.stacks.every((s) => (s.item.kind === 'block' ? waterShare(s.item.material) > 0 : s.item.kind === 'ore'))) throw bad();
         }
-        // Older records have no orders. Each line is a storage unit's.
+        // Older records have no orders. A line may outlive its unit (taken back): it finishes as its riders arrive. One
+        // whose unit is missing but not marked gone is made gone, so it never waits for a unit that can't send.
         if (o.orders !== undefined) {
           b.orders = Orders.fromJSON(o.orders);
-          if (!b.orders.lines.every((l) => b.get(l.unit)?.kind === 'storage')) throw bad();
+          for (const l of [...b.orders.lines]) if (!l.gone && b.get(l.unit)?.kind !== 'storage') b.orders.dropUnit(l.unit);
         }
       }
       b.nextId = nextId;
