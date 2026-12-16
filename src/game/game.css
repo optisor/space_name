@@ -186,3 +186,40 @@
 .chosen-pic { width: 100%; height: 100%; object-fit: contain; }
 .leaks-badge { position: absolute; left: 50%; top: -14px; transform: translateX(-50%); padding: 0 4px; font-size: 10px; color: #fff; background: #d8432f; border-radius: 3px; }
 .hud-layer.aboard .chosen-block, .hud-layer.aboard .room-line, .hud-layer.building .chosen-block { display: none; }
+
+/* The capsule's Base stores panel (capsule ordering, 10): the storyboard's green screen look. */
+.stores-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(860px, 96vw); max-height: 88vh; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; box-sizing: border-box; pointer-events: auto; font: 600 13px/1.35 ui-monospace, Consolas, monospace; color: #8cf0b4; text-shadow: none; background: #06100c; border: 2px solid #2f6b4a; border-radius: 10px; box-shadow: 0 0 30px #1d5a3a inset; user-select: none; }
+.stores-panel[hidden] { display: none; }
+.stores-panel * { box-sizing: border-box; }
+.sp-title { letter-spacing: 2px; color: #c8ffd9; }
+.sp-body { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; min-height: 0; overflow: hidden; }
+.sp-units { display: grid; gap: 8px; align-content: start; overflow-y: auto; }
+.sp-unit.off { opacity: 0.45; }
+.sp-h { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid #1b3a2a; padding-bottom: 4px; margin-bottom: 6px; color: #c8ffd9; }
+.sp-h span { color: #8cf0b4; font-weight: 400; }
+.sp-fill { height: 4px; margin: -2px 0 6px; background: #0f3a1f; border-radius: 2px; overflow: hidden; }
+.sp-fill i { display: block; height: 100%; background: #5dff8f; }
+.sp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.sp-slot { position: relative; height: 44px; border: 1px solid #1f4a33; border-radius: 5px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.sp-slot:hover { border-color: #7ff3ff; }
+.sp-slot.e { opacity: 0.4; cursor: default; }
+.sp-slot.e:hover { border-color: #1f4a33; }
+.sp-slot.hot { border-color: #7ff3ff; box-shadow: 0 0 8px #7ff3ff66; }
+.sp-slot.bad { border-color: #ff5a4f; box-shadow: 0 0 10px #ff5a4f88; }
+.sp-slot i { position: absolute; right: 3px; bottom: 1px; font-style: normal; color: #e9fff0; font-size: 11px; pointer-events: none; }
+.sp-slot em { position: absolute; left: 2px; top: 1px; font-style: normal; background: #1f7a4a; color: #e9fff0; border-radius: 3px; padding: 0 3px; font-size: 10px; pointer-events: none; }
+.sp-pic { display: inline-block; width: 32px; height: 32px; border-radius: 3px; flex: none; }
+.sp-pic img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.sp-why { color: #ffd27a; font-size: 11px; margin-top: 3px; }
+.sp-order { min-width: 0; overflow-y: auto; }
+.sp-line { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid #1b3a2a; font-size: 12px; cursor: context-menu; }
+.sp-line .sp-pic { width: 26px; height: 26px; }
+.sp-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-kg { color: #5d9c78; font-weight: 400; white-space: nowrap; }
+.sp-line b { margin-left: auto; font-weight: 600; color: #c8ffd9; white-space: nowrap; }
+.sp-line.wait b { color: #ffd27a; }
+.sp-line.done b { color: #4fd27a; }
+.sp-empty { color: #5d9c78; font-weight: 400; padding: 8px 0; }
+.sp-fits { margin-top: 8px; color: #4fd27a; font-size: 12px; }
+.sp-note { margin-top: 8px; color: #ff8a80; font-size: 12px; }
+.sp-hint { margin: 0; font-size: 11px; font-weight: 400; color: #5d9c78; }

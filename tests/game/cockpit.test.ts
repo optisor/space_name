@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import {
-  CABIN_HALF_WIDTH, SCREEN_IDS, clampLook, focusPose, fromCabin, lookDir, pickScreen, screenRects, toCabin, type ScreenRect,
+  CABIN_HALF_WIDTH, DASH_IDS, SCREEN_IDS, clampLook, focusPose, fromCabin, lookDir, pickScreen, screenRects, toCabin, type ScreenRect,
 } from '../../src/game/cockpitLayout';
 import { Cockpit } from '../../src/game/cockpit';
 
@@ -40,8 +40,9 @@ describe('cockpit look', () => {
 describe('cockpit screen layout', () => {
   const rects = screenRects();
 
-  it('has the five screens once each', () => {
+  it('has the six screens once each', () => {
     expect(rects.map((r) => r.id).sort()).toEqual([...SCREEN_IDS].sort());
+    expect(SCREEN_IDS).toHaveLength(6);
   });
 
   it('keeps the canvas shape and stays inside the cabin', () => {
@@ -52,12 +53,24 @@ describe('cockpit screen layout', () => {
     }
   });
 
-  it('puts hold, life and power on the dashboard left to right and the others on the walls', () => {
+  it('puts hold, stores, life and power on the dashboard left to right, evenly spread, and the others on the walls', () => {
     const at = Object.fromEntries(rects.map((r) => [r.id, r.c]));
-    expect(at.hold.x).toBeLessThan(at.life.x);
+    expect(DASH_IDS).toEqual(['hold', 'stores', 'life', 'power']);
+    expect(at.hold.x).toBeLessThan(at.stores.x);
+    expect(at.stores.x).toBeLessThan(at.life.x);
     expect(at.life.x).toBeLessThan(at.power.x);
-    for (const id of ['hold', 'life', 'power']) expect(at[id].z).toBeLessThan(0); // ahead
-    for (const id of ['hold', 'life', 'power']) expect(at[id].y).toBeLessThan(0); // below the eye
+    for (const id of DASH_IDS) expect(at[id].z).toBeLessThan(0); // ahead
+    for (const id of DASH_IDS) expect(at[id].y).toBeLessThan(0); // below the eye
+    // Evenly spread about straight ahead: equal turns between neighbours, mirrored.
+    const turn = DASH_IDS.map((id) => Math.atan2(at[id].x, -at[id].z));
+    for (let k = 1; k < turn.length; k++) expect(turn[k] - turn[k - 1]).toBeCloseTo(turn[1] - turn[0], 9);
+    expect(turn[0]).toBeCloseTo(-turn[3], 9);
+    // Neighbouring screens do not overlap.
+    const byId = Object.fromEntries(rects.map((r) => [r.id, r]));
+    for (let k = 1; k < DASH_IDS.length; k++) {
+      const a = byId[DASH_IDS[k - 1]], b = byId[DASH_IDS[k]];
+      expect(a.c.x + a.r.x * a.w / 2).toBeLessThan(b.c.x - b.r.x * b.w / 2);
+    }
     expect(at.equip.x).toBeLessThan(-1); // left wall
     expect(at.planet.x).toBeGreaterThan(1); // right wall
   });
@@ -88,6 +101,16 @@ describe('cockpit picking', () => {
 
   it('finds the screen the seat looks at', () => {
     for (const r of rects) expect(pickScreen(rects, ORIGIN, norm(r.c))).toBe(r.id);
+  });
+
+  it('picks each dashboard screen anywhere on its face, not its neighbour', () => {
+    for (const id of DASH_IDS) {
+      const r = rects.find((s) => s.id === id)!;
+      for (const [kx, ky] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) {
+        const p = { x: r.c.x + r.r.x * r.w * kx + r.u.x * r.h * ky, y: r.c.y + r.r.y * r.w * kx + r.u.y * r.h * ky, z: r.c.z + r.r.z * r.w * kx + r.u.z * r.h * ky };
+        expect(pickScreen(rects, ORIGIN, norm(p))).toBe(id);
+      }
+    }
   });
 
   it('finds nothing out of the window or behind', () => {

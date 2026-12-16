@@ -7,8 +7,10 @@ import type { Vec3 } from '../voxel/solidity';
  * +x to the right, +y up and −z straight ahead, as the camera at yaw 0; the cabin is turned by the lander's yaw.
  */
 
-export type ScreenId = 'hold' | 'life' | 'power' | 'equip' | 'planet';
-export const SCREEN_IDS: readonly ScreenId[] = ['hold', 'life', 'power', 'equip', 'planet'];
+export type ScreenId = 'hold' | 'stores' | 'life' | 'power' | 'equip' | 'planet';
+export const SCREEN_IDS: readonly ScreenId[] = ['hold', 'stores', 'life', 'power', 'equip', 'planet'];
+/** The dashboard's screens, left to right (capsule ordering, 9); the others are on the side walls. */
+export const DASH_IDS: readonly ScreenId[] = ['hold', 'stores', 'life', 'power'];
 
 const C = T.cockpit;
 const DEG = Math.PI / 180;
@@ -36,7 +38,7 @@ export interface ScreenRect {
 
 /** Height over width of a screen: the canvas's. */
 const ASPECT = C.screenPx[1] / C.screenPx[0];
-/** Dashboard screens: on an arc this far ahead of the eye, this far below it, leaning back by `tilt`. */
+/** Dashboard screens: on an arc this far ahead of the eye, this far below it, leaning back by `tilt`, `spread` apart. */
 const DASH = { radius: 0.85, y: -0.5, tilt: 0.55, width: 0.44, spread: 34 * DEG };
 /** Wall screens: on each side wall, a little ahead of the eye and just under it. */
 const WALL = { y: -0.05, z: -0.05, width: 0.5, off: 0.03 };
@@ -51,15 +53,18 @@ function rect(id: ScreenId, c: Vec3, rx: number, ry: number, w: number): ScreenR
   };
 }
 
-/** The five screens: hold, life support and power on the dashboard from left to right, equipment and planet on the walls. */
+/**
+ * The six screens: hold, base stores, life support and power on the dashboard from left to right, evenly spread about
+ * straight ahead; equipment and planet on the walls.
+ */
 export function screenRects(): ScreenRect[] {
-  const dash = (id: ScreenId, a: number) =>
-    rect(id, { x: DASH.radius * Math.sin(a), y: DASH.y, z: -DASH.radius * Math.cos(a) }, -DASH.tilt, -a, DASH.width);
+  const dash = (id: ScreenId, k: number) => {
+    const a = (k - (DASH_IDS.length - 1) / 2) * DASH.spread;
+    return rect(id, { x: DASH.radius * Math.sin(a), y: DASH.y, z: -DASH.radius * Math.cos(a) }, -DASH.tilt, -a, DASH.width);
+  };
   const wx = CABIN_HALF_WIDTH - WALL.off;
   return [
-    dash('hold', -DASH.spread),
-    dash('life', 0),
-    dash('power', DASH.spread),
+    ...DASH_IDS.map(dash),
     rect('equip', { x: -wx, y: WALL.y, z: WALL.z }, 0, Math.PI / 2, WALL.width),
     rect('planet', { x: wx, y: WALL.y, z: WALL.z }, 0, -Math.PI / 2, WALL.width),
   ];

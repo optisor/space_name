@@ -9,6 +9,7 @@ import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
 import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
+import { StoresPanel } from './game/storesPanel';
 import type { PlanetData } from './planetgen/generate';
 import { DIFFICULTY_LABELS } from './planetgen/landing';
 import { HttpBlobStore } from './store/httpBlobStore';
@@ -86,6 +87,9 @@ const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource(),
 const builderScreen = new BuilderScreen(hudRoot, blockIcons, session.builderSource());
 builderScreen.onClose = () => session.builderClosed();
 session.onBuilder = (open) => (open ? builderScreen.open() : builderScreen.close());
+const storesPanel = new StoresPanel(hudRoot, { blocks: blockIcons, ores: oreIcons }, session.storesPanelSource());
+storesPanel.onClose = () => session.storesClosed();
+session.onStores = (open) => (open ? storesPanel.open() : storesPanel.close());
 /** Bumped by every planet open, so a slow load that was overtaken drops its result. */
 let loadToken = 0;
 
@@ -206,11 +210,13 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
   hud.reset();
   screen.close();
   builderScreen.close();
+  storesPanel.close();
   $('debug').hidden = true;
   hudRoot.hidden = false;
   session.onRunOver = () => {
     screen.close();
     builderScreen.close();
+    storesPanel.close();
     showOver(p, bytes);
   };
   try {
@@ -228,6 +234,7 @@ session.onHud = (h) => {
   hud.update(h);
   screen.refresh();
   builderScreen.refresh();
+  storesPanel.refresh();
 };
 // E at a body or the cockpit's Equip screen opens on (or switches to) their tab; Tab alone opens and closes it.
 session.onPanel = (tab) => (tab && screen.isOpen() ? screen.open(tab) : screen.toggle(tab));
@@ -285,6 +292,10 @@ if (import.meta.env.DEV) {
       debugShipAir: (share: number) => session.debugShipAir(share),
       debugLook: (yaw: number, pitch: number) => session.debugLook(yaw, pitch),
       debugFocus: (id: Parameters<typeof session.debugFocus>[0]) => session.debugFocus(id),
+      debugOrders: () => session.debugOrders(),
+      debugOrder: (unit: number, item: unknown, d: number) => session.debugOrder(unit, item, d),
+      debugStores: () => session.debugStores(),
+      debugStoresPanel: () => storesPanel.debugDom(),
     },
   });
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
-import { CABIN_HALF_WIDTH, focusPose, pickScreen, screenRects, toCabin, type ScreenId, type ScreenRect } from './cockpitLayout';
+import { CABIN_HALF_WIDTH, DASH_IDS, focusPose, pickScreen, screenRects, toCabin, type ScreenId, type ScreenRect } from './cockpitLayout';
 import type { ItemId } from '../data/items';
 import type { ScreenLine } from './screens';
 
@@ -94,7 +94,7 @@ export function paintScreen(canvas: HTMLCanvasElement, lines: readonly ScreenLin
 
 /**
  * The lander's cockpit (cockpit design, 2 and 3): a low-poly cabin around the seated eye with a curved front window
- * between two pillars, a dashboard of three screens, a screen on each side wall, a seat and an overhead strip of lights.
+ * between two pillars, a dashboard of four screens, a screen on each side wall, a seat and an overhead strip of lights.
  * Built once and hidden while nobody is aboard. Its lamp stays in the scene for good and is only dimmed to nothing,
  * since adding a light later would recompile every lit material.
  */
@@ -225,11 +225,11 @@ export class Cockpit {
     for (const a of [-S.pillar, S.pillar]) box(0.09, S.top - S.sill, 0.1, trim, (R - 0.02) * Math.sin(a), (S.top + S.sill) / 2, -(R - 0.02) * Math.cos(a), 0, -a);
     for (const a of [-S.window, S.window]) box(0.07, S.top - S.sill, 0.08, trim, (R - 0.02) * Math.sin(a), (S.top + S.sill) / 2, -(R - 0.02) * Math.cos(a), 0, -a);
 
-    // Dashboard: three tilted panels under the window, each carrying a screen, on a front below them.
+    // Dashboard: four tilted panels under the window, each carrying a screen, on a front below them.
     const rects = this.rects;
     for (const r of rects) {
       const back = (d: number) => ({ x: r.c.x - r.n.x * d, y: r.c.y - r.n.y * d, z: r.c.z - r.n.z * d });
-      if (r.id === 'hold' || r.id === 'life' || r.id === 'power') {
+      if (DASH_IDS.includes(r.id)) {
         const p = back(0.04);
         box(0.52, 0.5, 0.05, dark, p.x, p.y, p.z, r.rx, r.ry);
         const a = -r.ry;

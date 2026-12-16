@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  equipScreen, holdScreen, WAYS, way, lifeScreen, MAX_SCREEN_LINES, planetScreen, powerScreen, baseScreen, type BaseScreenState, type ScreenState,
+  equipScreen, holdScreen, WAYS, way, lifeScreen, MAX_SCREEN_LINES, planetScreen, powerScreen, baseScreen, storesScreen, type BaseScreenState, type ScreenState,
 } from '../../src/game/screens';
 
 const sample = (): ScreenState => ({
@@ -209,5 +209,29 @@ describe('base screens', () => {
     const l = lifeScreen({ ...sample(), base: { waterKg: 12.3, waterMaxKg: 2000, oxygenKg: 0.43, oxygenMaxKg: 200 } });
     expect(texts(l)).toContain('Base water 12 kg / 2 t');
     expect(texts(l)).toContain('Base O₂ 0.4 kg / 200 kg');
+  });
+});
+
+describe('the base stores screen', () => {
+  const line = (name: string, n: number, aboard: number, waiting = false) => ({ name, n, aboard, waiting });
+
+  it('shows the units, what they hold in all, and each open order', () => {
+    const l = storesScreen({ ...sample(), stores: { units: 3, kg: 10900, lines: [line('Brick block', 3, 1), line('Glass block', 2, 0, true)] } });
+    expect(texts(l)).toEqual(['BASE STORES', '3 units · 10.9 t', 'Brick block ×3 · 1 aboard', 'Glass block ×2 · 0 aboard']);
+    expect(l[2].warn).toBeFalsy();
+    expect(l[3].warn).toBe(true);
+  });
+
+  it('says one unit, no orders, and no units before there are any', () => {
+    expect(texts(storesScreen({ ...sample(), stores: { units: 1, kg: 1600, lines: [] } }))).toEqual(['BASE STORES', '1 unit · 1.6 t', 'No orders']);
+    expect(texts(storesScreen(sample()))).toEqual(['BASE STORES', '0 units · 0 kg', 'No orders']);
+  });
+
+  it('fits many orders in the screen', () => {
+    const lines = Array.from({ length: 12 }, (_, i) => line(`Block ${i + 1}`, 2, 1));
+    const l = storesScreen({ ...sample(), stores: { units: 2, kg: 5000, lines } });
+    expect(l).toHaveLength(MAX_SCREEN_LINES + 1);
+    expect(l[l.length - 1].text).toBe('and 5 more');
+    expect(l[2].text).toBe('Block 1 ×2 · 1 aboard');
   });
 });

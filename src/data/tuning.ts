@@ -349,6 +349,7 @@ export const TUNING = {
     screenPx: [512, 320],    // canvas size of a screen
     o2Refills: 20,           // ship's oxygen in suit-tank refills when full
     o2Warn: 0.25,            // share of the reserve that warns
+    refusedFlash: 0.8,       // s a refused picture on the Base stores panel stays red
     seat: [0, 3.2, 0.15],    // m from the lander's pad point to the seated eye (x, up, z); the cabin faces −z, away from the hatch
   },
   // The base (base design): machines on legs round the lander, its air, water and power.

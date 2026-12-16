@@ -58,14 +58,16 @@ import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
 import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
+import { orderItemOf, type OrderLine } from './orders';
 import { Oxygen } from './oxygen';
 import { fTarget, formatMass, itemColour, itemName, pickupMessage, placeFrom, placeMaterials, routePickup } from './pickup';
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import type { GameSaves } from './saving';
-import { baseScreen, equipScreen, holdScreen, lifeScreen, planetScreen, powerScreen, type ScreenLine, type ScreenState } from './screens';
+import { baseScreen, equipScreen, holdScreen, lifeScreen, planetScreen, powerScreen, storesScreen, type ScreenLine, type ScreenState } from './screens';
 import { UNKNOWN, worldCells, type Cell, type RoomWorld } from './rooms';
 import { ShipAir } from './shipAir';
+import { storesSource, type StoresPanelState, type StoresSource, type StoresUnit } from './storesPanel';
 import { surveyColumn, surveyText } from './survey';
 
 /** One stack of a cargo as the HUD lists it. */
@@ -159,7 +161,7 @@ const CABIN_YAW = 0;
 const NO_ROOM = 'No room here: step away from the machines and the lander';
 /** What each cockpit screen shows. */
 const SCREENS: Record<ScreenId, (s: ScreenState) => ScreenLine[]> = {
-  hold: holdScreen, life: lifeScreen, power: powerScreen, equip: equipScreen, planet: planetScreen,
+  hold: holdScreen, stores: storesScreen, life: lifeScreen, power: powerScreen, equip: equipScreen, planet: planetScreen,
 };
 
 /**
@@ -208,6 +210,8 @@ export class GameSession {
   onBuilder: (open: boolean) => void = () => {};
   /** The equipment screen closes: walking away from the loading port, or E there (main.ts closes it). */
   onPanelClose: () => void = () => {};
+  /** The Base stores panel opens (the stores screen focused) or closes (main.ts shows it). */
+  onStores: (open: boolean) => void = () => {};
 
   private planet: PlanetData | null = null;
   /** Laboured breathing while the tank is empty. */
@@ -332,6 +336,18 @@ export class GameSession {
   private focusK = 0;
   private sinceScreens = Infinity;
   private readonly screenCache = new ScreenCache<ScreenId>();
+  /** Ordering to the hold from the capsule (capsule ordering, 10): the panel's actions, and the debug helpers'. */
+  private readonly stores: StoresSource = storesSource({
+    orders: () => (this.planet ? this.base.orders : null),
+    units: () => this.storageUnits(),
+    holdFreeKg: () => this.lander.hold.free(),
+    sendRoom: (kg) => this.arms?.sendRoom(kg) ?? false,
+    nameOf: (item) => itemName(item, this.planet?.meta.geology.commodities ?? []),
+    commodities: () => this.planet?.meta.geology.commodities ?? [],
+    changed: () => {
+      this.dirty = true;
+    },
+  });
   private icons: Readonly<Partial<Record<ItemId, CanvasImageSource>>> | null = null;
   private unbindPage: (() => void) | null = null;
   // Scratch reused every frame.
@@ -848,10 +864,37 @@ export class GameSession {
   /** Browser checks: looks at a cockpit screen (as a click on it would), or back at the seat view with null. */
   debugFocus(id: ScreenId | null): void {
     if (!this.aboard) return;
+    if (this.focus === 'stores' && id !== 'stores') this.onStores(false);
     if (id) {
       this.focus = id;
       this.focusOn = true;
+      // As a click on it: the stores screen opens its panel.
+      if (id === 'stores') this.onStores(true);
     } else this.focusOn = false;
+  }
+
+  /**
+   * Browser checks (capsule ordering, 11): the order lines (copies), whether each storage unit (by module id) can send
+   * down a run to the port, and the hold's free kg.
+   */
+  debugOrders(): { lines: OrderLine[]; canSend: Record<number, boolean>; holdFreeKg: number } {
+    const canSend: Record<number, boolean> = {};
+    for (const u of this.storageUnits()) canSend[u.id] = u.canSend;
+    return { lines: structuredClone(this.base.orders.lines), canSend, holdFreeKg: this.lander.hold.free() };
+  }
+
+  /**
+   * Browser checks: orders d of an item (as a stack saves it: { kind: 'block', material } or { kind: 'ore', slot }) from
+   * a storage unit by module id, as clicks on the stores panel would; the refusal, or null when ordered.
+   */
+  debugOrder(unit: number, item: unknown, d: number): string | null {
+    const it = orderItemOf(item);
+    return it ? this.stores.add(unit, it, d) : 'bad item';
+  }
+
+  /** Browser checks: the Base stores panel's state as it would show now (null with no visit). */
+  debugStores(): StoresPanelState | null {
+    return this.stores.view(null, null);
   }
 
   /** Browser checks: every cockpit screen's lines, as drawn now. */
@@ -1059,10 +1102,10 @@ export class GameSession {
     const visibility = () => {
       if (document.visibilityState === 'hidden') flush();
     };
-    // Esc with the mouse captured only frees it: that also returns from a focused screen (the equipment screen keeps its
-    // focus while its panel, which frees the mouse, is open).
+    // Esc with the mouse captured only frees it: that also returns from a focused screen (the equipment and stores
+    // screens keep their focus while their panels, which free the mouse, are open).
     const lock = () => {
-      if (!document.pointerLockElement && this.focusOn && this.focus !== 'equip') this.focusOn = false;
+      if (!document.pointerLockElement && this.focusOn && this.focus !== 'equip' && this.focus !== 'stores') this.focusOn = false;
     };
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', visibility);
@@ -1110,11 +1153,12 @@ export class GameSession {
         this.kitChanged();
         break;
       case 'equipment':
-        // One screen at a time: the builder's closes first.
+        // One screen at a time: the builder's and the stores panel close first.
         if (this.builderOpen) {
           this.builderOpen = false;
           this.onBuilder(false);
         }
+        this.onStores(false);
         this.onPanel();
         break;
       case 'unfocus':
@@ -1899,7 +1943,7 @@ export class GameSession {
     // Before the belts are loaded with this visit's drops (no metre in the net yet), the rider is the metre's saved one.
     if (hit.kind === 'belt' && drops) {
       if (net && i >= 0) net.drop(i, drops);
-      else spillSaved(hit.belt, drops);
+      else spillSaved(hit.belt, drops, (o) => this.base.orders.onLost(o));
     }
     const { kind, fromKit } = this.base.takeBack(hit);
     this.baseView?.sync(this.base, false);
@@ -1987,6 +2031,7 @@ export class GameSession {
   private showAboard(on: boolean): void {
     if (this.landerModel) this.landerModel.visible = !on;
     this.cockpit?.show(on);
+    this.onStores(false);
     this.focus = null;
     this.focusOn = false;
     this.focusK = 0;
@@ -1999,6 +2044,7 @@ export class GameSession {
     if (!c || this.fade.busy()) return;
     if (this.focusOn) {
       this.focusOn = false;
+      if (this.focus === 'stores') this.onStores(false);
       return;
     }
     const cam = this.scene.camera;
@@ -2009,6 +2055,30 @@ export class GameSession {
     this.focusOn = true;
     // The equipment screen also opens the panel on the locker (or switches an open one to it).
     if (id === 'equip') this.onPanel('locker');
+    // The stores screen opens the Base stores panel, with the mouse free.
+    if (id === 'stores') this.onStores(true);
+  }
+
+  /** The Base stores panel closed itself (Esc, or a click on the view): the stores screen's focus ends. */
+  storesClosed(): void {
+    if (this.focus === 'stores') this.focusOn = false;
+  }
+
+  /** What the Base stores panel works on: only while aboard (it closes otherwise). */
+  storesPanelSource(): StoresSource {
+    const s = this.stores;
+    return { ...s, view: (hot, refusal) => (this.aboard ? s.view(hot, refusal) : null) };
+  }
+
+  /** The base's storage units in the order they were built, named "Unit 1", "Unit 2"..., with whether each can send. */
+  private storageUnits(): StoresUnit[] {
+    const out: StoresUnit[] = [], arms = this.arms;
+    for (const m of this.base.modules) {
+      if (m.kind !== 'storage') continue;
+      const s = this.base.stores.get(m.id);
+      if (s) out.push({ id: m.id, name: `Unit ${out.length + 1}`, store: s.put, canSend: arms?.canSend(m.id) ?? false });
+    }
+    return out;
   }
 
   /** A charge went off: a blast within its sphere plus blastPushRange pushes the player away from it, and a little up. */
@@ -2625,7 +2695,22 @@ export class GameSession {
       base: this.base.modules.length || this.base.hatches.length
         ? { waterKg: this.base.water, waterMaxKg: T.base.waterMaxKg, oxygenKg: this.base.oxygen, oxygenMaxKg: T.base.oxygenMaxKg }
         : undefined,
+      stores: this.storesState(ids),
     };
+  }
+
+  /** The Base stores screen's numbers (capsule ordering, 9): the units, what they hold in all, and each open order. */
+  private storesState(ids: readonly string[]): NonNullable<ScreenState['stores']> {
+    let units = 0, kg = 0;
+    for (const s of this.base.stores.values()) {
+      units++;
+      kg += s.put.kg();
+    }
+    const arms = this.arms;
+    const lines = this.base.orders.open().map((l) => ({
+      name: itemName(l.item, ids), n: l.n, aboard: l.aboard, waiting: l.n - l.sent > 0 && !(arms?.sendRoom(l.kg) ?? false),
+    }));
+    return { units, kg, lines };
   }
 
   private hud(): HudState {

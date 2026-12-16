@@ -33,6 +33,11 @@ export interface ScreenState {
   surfaceSeconds: number;
   /** The base's stores, once a module is built (base design, 4); absent before. */
   base?: { waterKg: number; waterMaxKg: number; oxygenKg: number; oxygenMaxKg: number };
+  /**
+   * The storage units (capsule ordering, 9): how many, what they hold in all, kg, and each open order line (`waiting`:
+   * it has items to send and the hold has no room for the next); absent with no base.
+   */
+  stores?: { units: number; kg: number; lines: { name: string; n: number; aboard: number; waiting: boolean }[] };
 }
 
 /** The value, or `fallback` when it is NaN or infinite. */
@@ -145,6 +150,21 @@ export function planetScreen(s: ScreenState): ScreenLine[] {
   s.bodies.slice(0, shown).forEach((b, i) => out.push({ text: `Body ${i + 1} ${where(b)}` }));
   if (s.bodies.length > shown) out.push({ text: `and ${s.bodies.length - shown} more` });
   out.push({ text: `On surface ${clock(s.surfaceSeconds)}` });
+  return out;
+}
+
+/** The Base stores screen (capsule ordering, 9): the units and their mass in all, then one line per open order. */
+export function storesScreen(s: ScreenState): ScreenLine[] {
+  const st = s.stores ?? { units: 0, kg: 0, lines: [] };
+  const out: ScreenLine[] = [{ text: 'BASE STORES' }, { text: `${plural(st.units, 'unit')} · ${mass(st.kg)}` }];
+  if (st.lines.length === 0) out.push({ text: 'No orders' });
+  const room = MAX_SCREEN_LINES - 1;
+  const shown = st.lines.length > room ? room - 1 : st.lines.length;
+  for (let i = 0; i < shown; i++) {
+    const l = st.lines[i];
+    out.push({ text: `${l.name} ×${l.n} · ${l.aboard} aboard`, warn: l.waiting });
+  }
+  if (st.lines.length > shown) out.push({ text: `and ${st.lines.length - shown} more` });
   return out;
 }
 
