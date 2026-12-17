@@ -1,0 +1,463 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Power lines</title><style>
+  :root { --bg:#0d1117; --panel:#151b24; --ink:#e6edf3; --dim:#8b97a6; --line:#263040; --ok:#4fd27a; --bad:#ff5a4f; --air:#59b8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { padding:28px 36px 8px; }
+  h1 { margin:0 0 4px; font-size:24px; }
+  header p { margin:0; color:var(--dim); }
+  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(560px, 1fr)); gap:22px; padding:20px 36px 48px; }
+  .step { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .step h2 { margin:0; padding:12px 16px 4px; font-size:17px; }
+  .step h2 b { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:#2b3a52; margin-right:8px; font-size:14px; }
+  .step p { margin:0; padding:0 16px 14px; color:var(--dim); }
+  .stage { position:relative; height:380px; background:radial-gradient(ellipse at 50% 0%, #1d2638 0%, #0a0e15 75%); }
+  .stage > canvas { position:absolute; inset:0; width:100%; height:100%; }
+  /* HUD mock pieces */
+  .hud { position:absolute; font:600 13px/1.2 ui-monospace, Consolas, monospace; color:#dff3ff; text-shadow:0 1px 2px #000; }
+  .hud.tl { top:10px; left:12px; }
+  .hud.tr { top:10px; right:12px; text-align:right; }
+  .chip { display:inline-block; padding:4px 8px; border-radius:6px; background:#0008; border:1px solid #fff2; margin:0 0 4px; }
+  .chip.ok { color:var(--ok); border-color:#4fd27a66; }
+  .chip.bad { color:var(--bad); border-color:#ff5a4f88; animation:pulse 1s infinite alternate; }
+  .chip.air { color:var(--air); border-color:#59b8ff88; }
+  .msg { position:absolute; left:50%; top:16px; transform:translateX(-50%); padding:6px 12px; border-radius:6px; background:#000a; font:600 13px system-ui; white-space:nowrap; }
+  .msg.bad { color:#ffb3ad; border:1px solid #ff5a4f88; }
+  .msg.warn { color:#ffd27a; border:1px solid #ffd27a66; }
+  .bar { width:150px; height:8px; border-radius:4px; background:#fff2; overflow:hidden; display:inline-block; vertical-align:middle; margin-left:6px; }
+  .bar i { display:block; height:100%; background:var(--air); }
+  .hotbar { position:absolute; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:6px; }
+  .slot { position:relative; width:52px; height:52px; border-radius:8px; background:#0009; border:2px solid #fff2; display:grid; place-items:center; }
+  .slot.sel { border-color:#ffe38a; box-shadow:0 0 10px #ffe38a66; }
+  .slot canvas { position:static; width:40px; height:40px; }
+  .slot .n { position:absolute; right:3px; bottom:1px; font:700 11px ui-monospace, monospace; color:#fff; text-shadow:0 1px 2px #000; }
+  .badge { position:absolute; top:-8px; left:50%; transform:translateX(-50%); font:800 9px system-ui; letter-spacing:.04em; padding:2px 5px; border-radius:4px; background:var(--bad); color:#fff; text-transform:uppercase; }
+  .cross { position:absolute; left:50%; top:50%; width:14px; height:14px; transform:translate(-50%,-50%); }
+  .cross::before, .cross::after { content:""; position:absolute; background:#fff9; }
+  .cross::before { left:6px; top:0; width:2px; height:14px; } .cross::after { top:6px; left:0; height:2px; width:14px; }
+  @keyframes pulse { from { opacity:1 } to { opacity:.55 } }
+  /* builder screen */
+  .screen { position:absolute; inset:16px; border-radius:10px; background:linear-gradient(#18263a, #0f1724); border:1px solid #3b5878; padding:12px 14px; display:grid; grid-template-columns:1fr 150px; gap:12px; }
+  .screen h3 { margin:0 0 8px; font:700 13px system-ui; color:#9fc4ea; letter-spacing:.06em; text-transform:uppercase; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .card { background:#0c1420; border:1px solid #2c415c; border-radius:8px; padding:8px; text-align:center; }
+  .card canvas.big { width:72px; height:72px; }
+  .card .in { display:flex; align-items:center; justify-content:center; gap:3px; margin:4px 0 6px; font:700 12px ui-monospace, monospace; color:#9fb3c8; }
+  .card .in canvas { width:30px; height:30px; }
+  .card .name { font:600 11px system-ui; color:#c9d6e3; margin-top:-2px; }
+  .btns { display:flex; gap:3px; justify-content:center; }
+  .btns span { font:700 10px system-ui; padding:3px 5px; border-radius:4px; background:#2b4566; color:#dbe9f7; }
+  .q { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  .q .job { position:relative; width:42px; height:42px; border-radius:6px; background:#0c1420; border:1px solid #2c415c; display:grid; place-items:center; }
+  .q .job canvas { width:32px; height:32px; }
+  .q .job .p { position:absolute; left:3px; right:3px; bottom:3px; height:4px; background:#fff2; border-radius:2px; overflow:hidden; }
+  .q .job .p i { display:block; height:100%; background:#ffd27a; }
+  .side { border-left:1px solid #2c415c; padding-left:12px; font:600 12px ui-monospace, monospace; color:#bcd0e4; }
+  .side .row { display:flex; align-items:center; gap:6px; margin:6px 0; }
+  .side canvas { width:28px; height:28px; }
+  .take { margin-top:8px; display:inline-block; padding:5px 10px; border-radius:5px; background:#3b8a52; color:#fff; font:700 11px system-ui; }
+  .legend { grid-column:1 / -1; }
+  .legend .grid { display:flex; flex-wrap:wrap; gap:14px; padding:6px 16px 18px; }
+  .legend .it { width:92px; text-align:center; font:600 12px system-ui; color:#c9d6e3; }
+  .legend .it canvas { width:72px; height:72px; display:block; margin:0 auto 2px; }
+  .legend .it .v { font:800 12px system-ui; }
+  .legend .it .v.ok { color:var(--ok); } .legend .it .v.bad { color:var(--bad); }
+  .note { position:absolute; font:600 12px system-ui; color:#ffe6a8; background:#000a; border:1px solid #ffe6a855; padding:4px 8px; border-radius:6px; }
+
+.step.wide{grid-column:1/-1}
+.opts{display:grid;gap:14px;padding:0 16px 16px}
+.opt{background:#0b0f16;border:1px solid var(--line);border-radius:10px;padding:2px 0}
+.opt h3{margin:10px 12px 2px;font-size:15px}.opt p{padding:0 12px 12px}
+.mini{position:relative;height:220px}.mini>canvas{position:absolute;inset:0;width:100%;height:100%}
+.tb{position:absolute;left:0;right:0;top:0;height:66px;display:flex;align-items:center;align-content:center;gap:6px;padding:4px 10px;font:600 12px system-ui;color:#8b97a6;flex-wrap:wrap}
+.tb button{font:600 12px system-ui;background:#2b3442;color:#e6edf3;border:0;border-radius:5px;padding:4px 9px;cursor:pointer}.tb button.on{background:#7ff3ff;color:#0d1117}
+.tb span{margin-left:8px}.tb b{color:#e6edf3;min-width:34px}.tb input[type=range]{width:90px}.tb label{margin-left:8px;display:flex;gap:4px;align-items:center}
+.lmsg{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);color:#ffd27a;font:600 13px system-ui;background:#000a;padding:3px 10px;border-radius:6px}.lmsg:empty{display:none}
+.step.live{grid-column:1/-1}.pst{position:absolute;left:12px;bottom:6px;font:600 13px ui-monospace,Consolas,monospace;color:#8cf0b4}
+
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+</style></head><body><header><h1>Stage 6, part 2: getting power to lamps and lifts</h1><p>Storyboard: cut-away pictures of a mine, not the working game. Screens marked <b>try it</b> work: click them. Four questions at the bottom: click your picks and press Send my answers.</p></header><main></main><script>// Stage 6 storyboard: lifting straight up, lifts, lamps, and light fading underground. 2D cut-away pictures of a mine.
+const W = 30, H = 16, SURF = 4, FALL = 0.085;
+function blank() { const g = []; for (let y = 0; y < H; y++) { g.push([]); for (let x = 0; x < W; x++) g[y].push(y < SURF ? '.' : '#'); } return g; }
+function dig(g, x0, x1, y0, y1) { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) g[y][x] = '.'; return g; }
+function mine() { const g = blank(); dig(g, 8, 9, SURF, 14); dig(g, 10, 21, 9, 10); dig(g, 1, 7, 13, 14); dig(g, 10, 27, 13, 14); dig(g, 22, 27, SURF, 7); return g; }
+const isAir = (g, x, y) => x >= 0 && y >= 0 && x < W && y < H && g[y][x] !== '#';
+
+function lightMap(g, o) {
+  const N = W * H, sky = new Float32Array(N), lamp = new Float32Array(N), out = new Float32Array(N), id = (x, y) => y * W + x;
+  const model = o.model ?? 'A', fall = o.fall ?? FALL, air = (x, y) => isAir(g, x, y);
+  if (o.flat) { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (air(x, y)) sky[id(x, y)] = y < SURF ? 1 : 0.55; }
+  else {
+    const d = new Int16Array(N).fill(-1), q = [];
+    for (let y = 0; y < SURF; y++) for (let x = 0; x < W; x++) if (air(x, y)) { d[id(x, y)] = 0; q.push(x, y); }
+    for (let i = 0; i < q.length; i += 2) { const x = q[i], y = q[i + 1]; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (air(nx, ny) && d[id(nx, ny)] < 0) { d[id(nx, ny)] = d[id(x, y)] + 1; q.push(nx, ny); } } }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = id(x, y); if (d[i] < 0) continue;
+      if (y < SURF) { sky[i] = 1; continue; }
+      if (model === 'A') sky[i] = Math.max(0, 1 - d[i] * fall);
+      else if (model === 'B') sky[i] = Math.max(0, 1 - (y - SURF + 1) * fall);
+      else {
+        let hit = 0, n = 0;
+        for (let a = -75; a <= 75; a += 7.5) {
+          n++; const r = a * Math.PI / 180, dx = Math.sin(r), dy = -Math.cos(r); let px = x + 0.5, py = y + 0.5;
+          for (let s = 0; s < 80; s++) { px += dx * 0.25; py += dy * 0.25; const cx = Math.floor(px), cy = Math.floor(py); if (cy < SURF) { hit++; break; } if (!air(cx, cy)) break; }
+        }
+        sky[i] = Math.min(1, (hit / n) * 1.8);
+      }
+    }
+    if (model === 'C') for (let p = 0; p < 4; p++) for (let y = SURF; y < H; y++) for (let x = 0; x < W; x++) { if (!air(x, y)) continue; let m = sky[id(x, y)]; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (air(x + dx, y + dy)) m = Math.max(m, sky[id(x + dx, y + dy)] * 0.72); sky[id(x, y)] = m; }
+  }
+  for (const l of o.lamps ?? []) {
+    const R = l.reach ?? o.reach ?? 6, dist = new Float32Array(N).fill(1e9), done = new Uint8Array(N);
+    if (!air(l.x, l.y)) continue;
+    dist[id(l.x, l.y)] = 0;
+    for (;;) {
+      let bi = -1, bd = 1e9; for (let i = 0; i < N; i++) if (!done[i] && dist[i] < bd) { bd = dist[i]; bi = i; }
+      if (bi < 0 || bd > R) break; done[bi] = 1; const x = bi % W, y = (bi / W) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue; const nx = x + dx, ny = y + dy; if (!air(nx, ny)) continue;
+        if (dx && dy && !(air(x + dx, y) && air(x, y + dy))) continue;
+        const nd = bd + (dx && dy ? 1.414 : 1); if (nd < dist[id(nx, ny)]) dist[id(nx, ny)] = nd;
+      }
+    }
+    for (let i = 0; i < N; i++) {
+      if (dist[i] > R) continue; let v = 1 - dist[i] / R;
+      if (l.dir != null) { const x = i % W + 0.5 - (l.x + 0.5), y = ((i / W) | 0) + 0.5 - (l.y + 0.5); if (x || y) { const a = Math.abs(Math.atan2(y, x) - l.dir); if (Math.min(a, Math.PI * 2 - a) > 0.6) v = 0; } }
+      lamp[i] += v * (l.power ?? 1);
+    }
+  }
+  const amb = o.amb ?? 0;
+  for (let i = 0; i < N; i++) out[i] = amb + (1 - amb) * Math.min(1, Math.max(sky[i], lamp[i]));
+  return out;
+}
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const rgb = (a, b, t) => `rgb(${a.map((v, k) => Math.round(lerp(v, b[k], t))).join(',')})`;
+function drawMine(cv, o) {
+  const dpr = devicePixelRatio || 1, cw = cv.clientWidth, ch = cv.clientHeight;
+  if (cv.width !== Math.round(cw * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const v = o.view ?? { x0: 0, y0: 0, x1: W, y1: H }, vw = v.x1 - v.x0, vh = v.y1 - v.y0;
+  const s = Math.min(cw / vw, (ch - (o.top ?? 0)) / vh), ox = (cw - vw * s) / 2 - v.x0 * s, oy = (o.top ?? 0) + (ch - (o.top ?? 0) - vh * s) / 2 - v.y0 * s;
+  o._t = { s, ox, oy };
+  c.fillStyle = '#03050a'; c.fillRect(0, 0, cw, ch);
+  const g = o.g, L = o.dynamic || !o._L ? (o._L = lightMap(g, o)) : o._L;
+  c.save(); c.beginPath(); c.rect(ox + v.x0 * s, oy + v.y0 * s, vw * s, vh * s); c.clip();
+  // space: black sky, stars, the sun
+  c.fillStyle = '#05070d'; c.fillRect(ox, oy, W * s, SURF * s);
+  for (let k = 0; k < 40; k++) { const x = (k * 97.3) % W, y = (k * 37.7) % (SURF - 0.4); c.fillStyle = k % 5 ? '#ffffff55' : '#ffffffaa'; c.fillRect(ox + x * s, oy + y * s, 1.3, 1.3); }
+  c.fillStyle = '#fff6d8'; c.beginPath(); c.arc(ox + (W - 3) * s, oy + 1.2 * s, s * 0.55, 0, 7); c.fill();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const px = ox + x * s, py = oy + y * s, l = L[y * W + x];
+    if (g[y][x] === '#') {
+      c.fillStyle = (x + y) % 2 ? '#2f2721' : '#2b241e'; c.fillRect(px, py, s + 0.5, s + 0.5);
+    } else if (y >= SURF) { c.fillStyle = rgb([6, 6, 7], [184, 166, 140], l); c.fillRect(px, py, s + 0.5, s + 0.5); }
+  }
+  // the ground's surface and lit rock faces
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (g[y][x] !== '#') continue; const px = ox + x * s, py = oy + y * s, e = Math.max(2, s * 0.14);
+    const face = (nx, ny, fx, fy, fw, fh) => { if (!isAir(g, nx, ny)) return; const l = ny < SURF ? 1 : L[ny * W + nx]; c.fillStyle = ny < SURF ? '#8e8a82' : rgb([20, 17, 14], [214, 196, 168], l); c.fillRect(fx, fy, fw, fh); };
+    face(x, y - 1, px, py, s, e); face(x, y + 1, px, py + s - e, s, e); face(x - 1, y, px, py, e, s); face(x + 1, y, px + s - e, py, e, s);
+  }
+  for (const l of o.lamps ?? []) if (!l.hide) lampShape(c, ox + (l.x + 0.5) * s, oy + (l.y + 0.5) * s, s, l, g);
+  o.extra?.(c, s, (x) => ox + x * s, (y) => oy + y * s, o);
+  c.restore();
+  if (o.label) { c.font = '600 12px system-ui'; c.fillStyle = '#ffe6a8'; c.fillText(o.label, 8, ch - 8); }
+}
+function lampShape(c, X, Y, s, l, g) {
+  const glow = (r, a) => { const gr = c.createRadialGradient(X, Y, 0, X, Y, r); gr.addColorStop(0, `rgba(255,230,150,${a})`); gr.addColorStop(1, 'rgba(255,230,150,0)'); c.fillStyle = gr; c.beginPath(); c.arc(X, Y, r, 0, 7); c.fill(); };
+  c.save(); c.globalCompositeOperation = 'lighter'; glow(s * (l.kind === 'flood' ? 1.6 : 1.1), 0.5); c.restore();
+  if (l.kind === 'pole') { c.fillStyle = '#7a7f86'; c.fillRect(X - s * 0.05, Y, s * 0.1, s * 0.5); c.fillRect(X - s * 0.2, Y + s * 0.45, s * 0.4, s * 0.06); }
+  if (l.kind === 'flood') { c.fillStyle = '#5b6068'; c.beginPath(); c.moveTo(X - s * 0.3, Y - s * 0.25); c.lineTo(X + s * 0.3, Y - s * 0.12); c.lineTo(X + s * 0.3, Y + s * 0.12); c.lineTo(X - s * 0.3, Y + s * 0.25); c.fill(); c.fillStyle = '#fff3c4'; c.fillRect(X + s * 0.22, Y - s * 0.12, s * 0.09, s * 0.24); return; }
+  if (l.dir != null) return;
+  c.fillStyle = '#5b6068'; c.fillRect(X - s * 0.2, Y - s * 0.14, s * 0.4, s * 0.28); c.fillStyle = '#fff3c4'; c.fillRect(X - s * 0.13, Y - s * 0.08, s * 0.26, s * 0.16);
+}
+function astronaut(c, X, Yf, s, lampDir) {
+  c.fillStyle = '#d9dde2'; c.fillRect(X - s * 0.18, Yf - s * 0.85, s * 0.13, s * 0.85); c.fillRect(X + s * 0.05, Yf - s * 0.85, s * 0.13, s * 0.85);
+  c.fillRect(X - s * 0.26, Yf - s * 1.5, s * 0.52, s * 0.7); c.fillStyle = '#9aa0a8'; c.fillRect(X - s * 0.38, Yf - s * 1.45, s * 0.13, s * 0.5);
+  c.fillStyle = '#e8ebee'; c.beginPath(); c.arc(X, Yf - s * 1.68, s * 0.24, 0, 7); c.fill(); c.fillStyle = '#c08a2a'; c.fillRect(X + s * 0.02, Yf - s * 1.78, s * 0.2, s * 0.16);
+}
+function mule(c, X, Yf, s) {
+  c.fillStyle = '#2a2d31'; c.beginPath(); c.roundRect(X - s * 0.9, Yf - s * 0.35, s * 1.8, s * 0.35, s * 0.17); c.fill();
+  c.fillStyle = '#c8772a'; c.fillRect(X - s * 0.8, Yf - s * 1.05, s * 1.6, s * 0.7); c.fillStyle = '#8a5320'; c.fillRect(X - s * 0.8, Yf - s * 1.05, s * 1.6, s * 0.12);
+  c.fillStyle = '#9fd6ff'; c.fillRect(X + s * 0.45, Yf - s * 0.9, s * 0.25, s * 0.2);
+}
+function oreCube(c, X, Y, s, col) { c.fillStyle = col ?? '#7b8794'; c.fillRect(X - s * 0.22, Y - s * 0.22, s * 0.44, s * 0.44); c.fillStyle = '#ffffff30'; c.fillRect(X - s * 0.22, Y - s * 0.22, s * 0.44, s * 0.09); }
+function beltH(c, X0, X1, Yf, s, t) {
+  c.fillStyle = '#3d4350'; c.fillRect(Math.min(X0, X1), Yf - s * 0.2, Math.abs(X1 - X0), s * 0.2); c.fillStyle = '#20242b';
+  const st = s * 0.5, off = ((t ?? 0) * s) % st; for (let x = Math.min(X0, X1) + off; x < Math.max(X0, X1); x += st) c.fillRect(x, Yf - s * 0.2, 2, s * 0.06);
+}
+// an upright belt in one column: buckets go up on the right, back down on the left
+function beltUp(c, X, Ytop, Ybot, s, t, load) {
+  c.fillStyle = '#4a505c'; c.fillRect(X - s * 0.45, Ytop, s * 0.08, Ybot - Ytop); c.fillRect(X + s * 0.37, Ytop, s * 0.08, Ybot - Ytop);
+  c.fillStyle = '#2f343d'; c.fillRect(X - s * 0.37, Ytop, s * 0.74, Ybot - Ytop);
+  const gap = s * 0.9, off = ((t ?? 0) * s) % gap;
+  for (let y = Ybot - off; y > Ytop; y -= gap) { c.fillStyle = '#b06a28'; c.fillRect(X + s * 0.02, y - s * 0.12, s * 0.33, s * 0.12); if (load !== false) oreCube(c, X + s * 0.18, y - s * 0.3, s * 0.7); }
+  for (let y = Ytop + off; y < Ybot; y += gap) { c.fillStyle = '#8a5320'; c.fillRect(X - s * 0.35, y, s * 0.33, s * 0.1); }
+}
+function liftFrame(c, X0, X1, Ytop, Ybot, s) {
+  c.strokeStyle = '#8b939e'; c.lineWidth = Math.max(1.5, s * 0.07);
+  c.beginPath(); c.moveTo(X0 + 2, Ytop); c.lineTo(X0 + 2, Ybot); c.moveTo(X1 - 2, Ytop); c.lineTo(X1 - 2, Ybot); c.stroke();
+  c.beginPath(); c.moveTo(X0 - s * 0.3, Ytop + s * 1.6); c.lineTo((X0 + X1) / 2, Ytop); c.lineTo(X1 + s * 0.3, Ytop + s * 1.6); c.stroke();
+  c.fillStyle = '#c9cfd6'; c.beginPath(); c.arc((X0 + X1) / 2, Ytop + s * 0.2, s * 0.22, 0, 7); c.fill();
+}
+function platform(c, X0, X1, Ytop, Yp, s, cage) {
+  c.strokeStyle = '#c9cfd6'; c.lineWidth = 1; c.beginPath(); c.moveTo((X0 + X1) / 2, Ytop + s * 0.2); c.lineTo((X0 + X1) / 2, Yp - (cage ? s * 2 : s * 0.1)); c.stroke();
+  c.fillStyle = '#d0a03a'; c.fillRect(X0 + 3, Yp, X1 - X0 - 6, s * 0.22);
+  if (cage) { c.strokeStyle = '#d0a03a'; c.lineWidth = 2; c.strokeRect(X0 + 4, Yp - s * 2, X1 - X0 - 8, s * 2); }
+}
+function stopMark(c, X, Yf, s, ok) { c.fillStyle = ok ? '#4fd27a' : '#ff5a4f'; c.beginPath(); c.arc(X, Yf - s * 1.2, s * 0.16, 0, 7); c.fill(); }
+function cross(c, X, Y, s) { c.strokeStyle = '#ff5a4f'; c.lineWidth = 3; c.beginPath(); c.moveTo(X - s * 0.4, Y - s * 0.4); c.lineTo(X + s * 0.4, Y + s * 0.4); c.moveTo(X + s * 0.4, Y - s * 0.4); c.lineTo(X - s * 0.4, Y + s * 0.4); c.stroke(); }
+function tag(c, X, Y, text, col) { c.font = '600 12px system-ui'; const w = c.measureText(text).width + 10; c.fillStyle = '#000b'; c.fillRect(X - w / 2, Y - 10, w, 18); c.fillStyle = col ?? '#ffe6a8'; c.fillText(text, X - w / 2 + 5, Y + 3); }
+
+
+// Stage 6b storyboard: power transmission from the base to lamps and lifts. Uses the mine drawing helpers of lights-board.js.
+const ANIM = [];
+const onFloor = (g, d) => !isAir(g, d.x, d.y + 1);
+const carrier = (d) => d.kind !== 'lamp';
+function node(g, d) {
+  if (d.kind === 'base') return [d.x + 2.7, d.y - 0.9];
+  if (d.kind === 'solar' || d.kind === 'battery') return [d.x + 0.5, d.y - 0.1];
+  if (d.kind === 'pole') return onFloor(g, d) && isAir(g, d.x, d.y - 1) ? [d.x + 0.5, d.y - 0.6] : [d.x + 0.5, d.y + 0.5];
+  return [d.x + 0.5, d.y + 0.5];
+}
+function sight(g, a, b) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(len / 0.05);
+  for (let i = 1; i < n; i++) { const t = i / n, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t; if (!isAir(g, Math.floor(x), Math.floor(y))) return false; }
+  return true;
+}
+// Wires between carriers (the shortest set that joins all in reach), each lamp to its nearest carrier; what the sources reach is powered.
+function powerNet(g, dev, o) {
+  const reach = o.reach ?? 10, area = o.mode === 'area', R = o.area ?? 5;
+  const cs = dev.filter(carrier), N = cs.map((d) => node(g, d)), edges = [];
+  for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) { const d = Math.hypot(N[i][0] - N[j][0], N[i][1] - N[j][1]); if (d <= reach && sight(g, N[i], N[j])) edges.push([d, i, j]); }
+  edges.sort((a, b) => a[0] - b[0]);
+  const par = cs.map((_, i) => i), find = (i) => (par[i] === i ? i : (par[i] = find(par[i]))), wires = [];
+  for (const [, i, j] of edges) if (find(i) !== find(j)) { par[find(i)] = find(j); wires.push([i, j]); }
+  const on = new Set();
+  cs.forEach((d, i) => { if (d.kind === 'base' || d.kind === 'solar' || d.kind === 'battery') { const r = find(i); cs.forEach((_, k) => { if (find(k) === r) on.add(k); }); } });
+  const lamps = dev.filter((d) => d.kind === 'lamp').map((d) => {
+    const p = node(g, d); let best = -1, bd = 1e9;
+    cs.forEach((c, i) => { if (c.kind !== 'pole' && c.kind !== 'base') return; const dd = Math.hypot(N[i][0] - p[0], N[i][1] - p[1]); if (area ? dd <= R : dd <= reach && sight(g, N[i], p)) if (dd < bd) { bd = dd; best = i; } });
+    return { d, p, to: best, lit: best >= 0 && on.has(best) };
+  });
+  return { cs, N, wires, on, lamps, area, R };
+}
+function wire(c, X0, Y0, X1, Y1, s, live, thin) {
+  const sag = Math.hypot(X1 - X0, Y1 - Y0) * 0.08;
+  c.strokeStyle = live ? '#ffb347' : '#6b6f76'; c.lineWidth = thin ? 1.2 : Math.max(1.5, s * 0.08);
+  c.beginPath(); c.moveTo(X0, Y0); c.quadraticCurveTo((X0 + X1) / 2, (Y0 + Y1) / 2 + sag, X1, Y1); c.stroke();
+}
+function device(c, g, d, X, Y, s, live) {
+  const x = X(d.x), y = Y(d.y);
+  if (d.kind === 'base') {
+    c.fillStyle = '#8c96a3'; c.fillRect(x, y - s * 1.2, s * 3, s * 2.2); c.fillStyle = '#b8c2cf'; c.beginPath(); c.arc(x + s * 1.5, y - s * 1.2, s * 1.2, Math.PI, 0); c.fill();
+    c.fillStyle = '#9fd6ff'; c.fillRect(x + s * 0.4, y - s * 0.6, s * 0.6, s * 0.4); c.fillRect(x + s * 1.7, y - s * 0.6, s * 0.6, s * 0.4);
+    c.fillStyle = '#6b7380'; c.fillRect(x + s * 2.6, y - s * 0.9, s * 0.25, s * 1.9); return;
+  }
+  if (d.kind === 'solar') { c.fillStyle = '#7a7f86'; c.fillRect(x + s * 0.45, y + s * 0.2, s * 0.1, s * 0.8); c.fillStyle = '#1d3d7a'; c.save(); c.translate(x + s * 0.5, y + s * 0.2); c.rotate(-0.4); c.fillRect(-s * 0.8, -s * 0.08, s * 1.6, s * 0.16); c.restore(); return; }
+  if (d.kind === 'battery') { c.fillStyle = '#4a505c'; c.fillRect(x + s * 0.15, y + s * 0.1, s * 0.7, s * 0.9); c.fillStyle = live ? '#4fd27a' : '#3a4a3f'; c.fillRect(x + s * 0.25, y + s * 0.3, s * 0.5, s * 0.15); return; }
+  if (d.kind === 'pole') {
+    const [nx, ny] = node(g, d), NX = X(nx), NY = Y(ny);
+    if (onFloor(g, d) && ny < d.y) { c.fillStyle = '#7a7f86'; c.fillRect(NX - s * 0.05, NY, s * 0.1, Y(d.y + 1) - NY); c.fillRect(NX - s * 0.25, NY, s * 0.5, s * 0.07); }
+    else { c.fillStyle = '#5b6068'; c.fillRect(NX - s * 0.17, NY - s * 0.17, s * 0.34, s * 0.34); }
+    c.fillStyle = live ? '#ffb347' : '#8b939e'; c.beginPath(); c.arc(NX, NY, s * 0.09, 0, 7); c.fill(); return;
+  }
+}
+function lampDev(c, X, Y, s, l) {
+  const x = X(l.p[0]), y = Y(l.p[1]);
+  if (l.lit) { c.save(); c.globalCompositeOperation = 'lighter'; const gr = c.createRadialGradient(x, y, 0, x, y, s * 1.1); gr.addColorStop(0, 'rgba(255,230,150,0.5)'); gr.addColorStop(1, 'rgba(255,230,150,0)'); c.fillStyle = gr; c.beginPath(); c.arc(x, y, s * 1.1, 0, 7); c.fill(); c.restore(); }
+  c.fillStyle = '#5b6068'; c.fillRect(x - s * 0.2, y - s * 0.14, s * 0.4, s * 0.28); c.fillStyle = l.lit ? '#fff3c4' : '#3a3d42'; c.fillRect(x - s * 0.13, y - s * 0.08, s * 0.26, s * 0.16);
+}
+// a whole picture: the mine, its devices, wires, lit lamps
+function powerScene(cv, o) {
+  const g = o.g ?? mine(), dev = o.dev;
+  let net;
+  const view = { ...o, g, dynamic: o.dynamic, model: 'A',
+    get lamps() { net = powerNet(g, typeof dev === 'function' ? dev() : dev, o.netOpts ?? o); return net.lamps.filter((l) => l.lit || o.allLit).map((l) => ({ x: l.d.x, y: l.d.y, hide: true, power: o.dim ?? 1 })); },
+    extra: (c, s, X, Y) => {
+      const n = net;
+      if (n.area) n.cs.forEach((d, i) => { if (d.kind !== 'pole') return; c.setLineDash([4, 4]); c.strokeStyle = n.on.has(i) ? '#ffb34788' : '#6b6f7688'; c.lineWidth = 1; c.beginPath(); c.arc(X(n.N[i][0]), Y(n.N[i][1]), n.R * s, 0, 7); c.stroke(); c.setLineDash([]); });
+      o.cable?.(c, s, X, Y);
+      for (const [i, j] of n.wires) wire(c, X(n.N[i][0]), Y(n.N[i][1]), X(n.N[j][0]), Y(n.N[j][1]), s, n.on.has(i));
+      n.cs.forEach((d, i) => device(c, g, d, X, Y, s, n.on.has(i)));
+      for (const l of n.lamps) { if (!n.area && l.to >= 0) wire(c, X(n.N[l.to][0]), Y(n.N[l.to][1]), X(l.p[0]), Y(l.p[1]), s, l.lit, true); lampDev(c, X, Y, s, o.lampState ? { ...l, lit: o.lampState(l) } : (o.allLit ? { ...l, lit: true } : l)); }
+      o.after?.(c, s, X, Y, n);
+    } };
+  if (!o.dynamic) { view.dynamic = false; }
+  drawMine(cv, view);
+  o._t = view._t;
+}
+const BASE = { x: 1, y: 3, kind: 'base' };
+const NET = () => [BASE, { x: 6, y: 3, kind: 'pole' }, { x: 8, y: 4, kind: 'pole' }, { x: 8, y: 11, kind: 'pole' }, { x: 14, y: 10, kind: 'pole' }, { x: 8, y: 14, kind: 'pole' }, { x: 16, y: 14, kind: 'pole' },
+  { x: 11, y: 9, kind: 'lamp' }, { x: 18, y: 9, kind: 'lamp' }, { x: 12, y: 13, kind: 'lamp' }, { x: 4, y: 13, kind: 'lamp' }, { x: 21, y: 13, kind: 'lamp' }];
+const NETFAR = () => NET().concat([{ x: 25, y: 13, kind: 'lamp' }]);
+function panel(c, X, Y, s, lines) {
+  c.fillStyle = '#06100c'; c.strokeStyle = '#2f6b4a'; c.lineWidth = 2; const w = s * 9.5, h = s * (0.9 + lines.length * 0.8);
+  c.fillRect(X(19.8), Y(0.3), w, h); c.strokeRect(X(19.8), Y(0.3), w, h); c.font = `600 ${Math.max(9, s * 0.55)}px ui-monospace,Consolas,monospace`;
+  lines.forEach((t, i) => { c.fillStyle = i ? (t.startsWith('!') ? '#ffd27a' : '#8cf0b4') : '#c8ffd9'; c.fillText(t.replace('!', ''), X(20.2), Y(1.1 + i * 0.8)); });
+}
+const DRAW = {
+  how: (cv) => powerScene(cv, { dev: NET(), after: (c, s, X, Y) => tag(c, X(13), Y(6.2), 'base → poles → wires → lamps') }),
+  cut: (cv) => powerScene(cv, { dev: NET().filter((d) => !(d.x === 8 && d.y === 11)), after: (c, s, X, Y) => { cross(c, X(8.5), Y(11.5), s); tag(c, X(14), Y(7.4), 'one pole gone: the upper tunnel goes dark', '#ffd27a'); } }),
+  p1a: (cv) => powerScene(cv, { dev: NET(), view: { x0: 0, y0: 0, x1: 24, y1: H } }),
+  p1b: (cv) => powerScene(cv, { dev: [BASE, ...NET().filter((d) => d.kind === 'lamp')], allLit: true, view: { x0: 0, y0: 0, x1: 24, y1: H }, cable: (c, s, X, Y) => {
+    const P = [[3.7, 4], [7.9, 4], [7.9, 15], [21.5, 15], [21.5, 13.7], [8.1, 11], [18.5, 9.1]];
+    c.strokeStyle = '#ffb347'; c.lineWidth = Math.max(2, s * 0.14); c.beginPath(); c.moveTo(X(3.7), Y(3.95)); c.lineTo(X(7.93), Y(3.95)); c.lineTo(X(7.93), Y(14.93)); c.lineTo(X(21.5), Y(14.93)); c.stroke();
+    c.beginPath(); c.moveTo(X(7.93), Y(11)); c.lineTo(X(10), Y(11)); c.lineTo(X(10), Y(9.07)); c.lineTo(X(19), Y(9.07)); c.stroke(); c.beginPath(); c.moveTo(X(7.93), Y(14.93)); c.lineTo(X(1.2), Y(14.93)); c.stroke(); } }),
+  p1c: (cv) => powerScene(cv, { dev: [BASE, { x: 6, y: 3, kind: 'pole' }, { x: 8, y: 4, kind: 'pole' }, ...NET().filter((d) => d.kind === 'lamp')], allLit: true, view: { x0: 0, y0: 0, x1: 24, y1: H }, cable: (c, s, X, Y) => {
+    c.strokeStyle = '#ffb347'; c.lineWidth = Math.max(2, s * 0.14); c.beginPath(); c.moveTo(X(8.07), Y(4.6)); c.lineTo(X(8.07), Y(14.93)); c.lineTo(X(21.5), Y(14.93)); c.stroke();
+    c.beginPath(); c.moveTo(X(8.07), Y(11)); c.lineTo(X(10), Y(11)); c.lineTo(X(10), Y(9.07)); c.lineTo(X(19), Y(9.07)); c.stroke(); c.beginPath(); c.moveTo(X(8.07), Y(14.93)); c.lineTo(X(1.2), Y(14.93)); c.stroke(); } }),
+  p2a: (cv) => powerScene(cv, { dev: NET(), view: { x0: 5, y0: 6, x1: 24, y1: H } }),
+  p2b: (cv) => powerScene(cv, { dev: NET(), mode: 'area', view: { x0: 5, y0: 6, x1: 24, y1: H } }),
+  p3a: (cv) => powerScene(cv, { dev: NETFAR(), view: { x0: 0, y0: 0, x1: W, y1: H }, after: (c, s, X, Y) => tag(c, X(24), Y(10.5), 'too far from the base', '#ffd27a') }),
+  p3b: (cv) => powerScene(cv, { dev: NETFAR().concat([{ x: 23, y: 7, kind: 'solar' }, { x: 26, y: 7, kind: 'battery' }, { x: 27, y: 11, kind: 'pole' }]), g: dig(mine(), 26, 27, 8, 12), view: { x0: 0, y0: 0, x1: W, y1: H }, after: (c, s, X, Y) => tag(c, X(24.5), Y(2.4), 'own panel + battery') }),
+  p4a: (cv) => powerScene(cv, { dev: NET(), dim: 0.45, lampState: () => true, after: (c, s, X, Y) => panel(c, X, Y, s, ['POWER', 'Need 6 kW · have 4', '!Everything at 2/3']) }),
+  p4b: (cv) => powerScene(cv, { dev: () => NET().filter((d) => !(d.kind === 'lamp' && d.y === 13)), netOpts: {}, lampState: (l) => l.d.y < 13, after: (c, s, X, Y) => { for (const [x, y] of [[12, 13], [4, 13], [21, 13]]) lampDev(c, X, Y, s, { p: [x + 0.5, y + 0.5], lit: false }); panel(c, X, Y, s, ['POWER', 'Need 6 kW · have 4', '!Furthest out first']); } }),
+  p4c: (cv) => powerScene(cv, { dev: () => NET().filter((d) => !(d.kind === 'lamp' && d.y === 9)), lampState: (l) => l.d.y !== 9, after: (c, s, X, Y) => {
+    for (const [x, y] of [[11, 9], [18, 9]]) lampDev(c, X, Y, s, { p: [x + 0.5, y + 0.5], lit: false });
+    const pr = (x, y, n, col) => { c.fillStyle = col; c.beginPath(); c.arc(X(x), Y(y), s * 0.32, 0, 7); c.fill(); c.fillStyle = '#0d1117'; c.font = `700 ${Math.max(9, s * 0.45)}px system-ui`; c.fillText(n, X(x) - s * 0.13, Y(y) + s * 0.16); };
+    pr(14.5, 8.2, '3', '#ff8a7a'); pr(8.5, 12.6, '1', '#4fd27a'); panel(c, X, Y, s, ['POWER', 'Need 6 kW · have 4', '!Priority 3 off first']); } }),
+};
+const ANIMKEYS = new Set();
+const LIVE = {
+  grid(stage) {
+    stage.style.height = '520px';
+    stage.innerHTML = `<div class="tb"><span>Tool:</span><button data-t="pole" class="on">Pole</button><button data-t="lamp">Lamp</button><button data-t="dig">Dig</button><button data-t="remove">Remove</button>
+      <span>Join lamps:</span><button data-m="wire" class="on">A wires</button><button data-m="area">B area</button>
+      <span>Wire reach</span><input type="range" min="4" max="24" value="10"><b class="rv">10 m</b><button class="reset">Start again</button></div><canvas style="top:66px;height:calc(100% - 96px)"></canvas><div class="pst"></div><div class="lmsg"></div>`;
+    const cv = stage.querySelector('canvas'), msg = stage.querySelector('.lmsg'), pst = stage.querySelector('.pst');
+    const st = { g: mine(), dev: NET(), tool: 'pole', mode: 'wire', reach: 10 };
+    const o = { dynamic: true, get g() { return st.g; }, dev: () => st.dev, get mode() { return st.mode; }, get reach() { return st.reach; },
+      after: (c, s, X, Y, n) => { const lit = n.lamps.filter((l) => l.lit).length; pst.textContent = `Lamps lit: ${lit} of ${n.lamps.length} · using ${(lit * 0.1).toFixed(1)} kW of the base's 5 kW`; } };
+    Object.defineProperty(o, 'g', { get: () => st.g });
+    const draw = () => powerScene(cv, o);
+    stage.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { st.tool = b.dataset.t; stage.querySelectorAll('[data-t]').forEach((x) => x.classList.toggle('on', x === b)); });
+    stage.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => { st.mode = b.dataset.m; stage.querySelectorAll('[data-m]').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+    stage.querySelector('input[type=range]').oninput = (e) => { st.reach = +e.target.value; stage.querySelector('.rv').textContent = `${st.reach} m`; draw(); };
+    stage.querySelector('.reset').onclick = () => { st.g = mine(); st.dev = [BASE]; draw(); };
+    let down = false, last = '';
+    const at = (e) => { const r = cv.getBoundingClientRect(), t = o._t ?? cv._t; return [Math.floor((e.clientX - r.left - t.ox) / t.s), Math.floor((e.clientY - r.top - t.oy) / t.s)]; };
+    const act = (e, first) => {
+      const [x, y] = at(e); if (x < 0 || y < 0 || x >= W || y >= H) return; const k = x + ',' + y; if (!first && k === last) return; last = k; msg.textContent = '';
+      const here = st.dev.findIndex((d) => d.x === x && d.y === y && d.kind !== 'base');
+      if (st.tool === 'dig') { if (y >= SURF && st.g[y][x] === '#') st.g[y][x] = '.'; }
+      else if (st.tool === 'remove') { if (here >= 0) st.dev.splice(here, 1); }
+      else if (first) {
+        if (here >= 0) st.dev.splice(here, 1);
+        else if (!isAir(st.g, x, y)) msg.textContent = 'That is rock: dig there first.';
+        else if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !isAir(st.g, x + dx, y + dy))) msg.textContent = 'It needs a wall, floor or ceiling to fix to.';
+        else st.dev.push({ x, y, kind: st.tool });
+      }
+      draw();
+    };
+    cv.onmousedown = (e) => { down = true; act(e, true); }; cv.onmousemove = (e) => { if (down && (st.tool === 'dig' || st.tool === 'remove')) act(e, false); }; addEventListener('mouseup', () => { down = false; });
+    requestAnimationFrame(draw); addEventListener('resize', draw);
+  },
+};
+const STEPS = [
+  { t: 'Power travels from the base', p: 'The base makes and stores power (its panels and batteries, as on the power screen). Poles carry it on wires to lamps and lifts.', html: '<canvas data-draw="how"></canvas>' },
+  { t: 'Break the line and it goes dark', p: 'Take a pole away, or dig through where a wire runs, and whatever hangs off it loses power, unless another wire still reaches it.', html: '<canvas data-draw="cut"></canvas>' },
+  { t: 'Wire up a mine yourself', p: 'Place poles and lamps (each needs a wall, floor or ceiling), dig, or remove. Wires join on their own when two poles are in reach and nothing is in the way. Try A and B (question 2) and the reach.', live: 'grid', wide: true },
+];
+const QUESTIONS = [
+  { q: 'How does power get down the mine?', opts: [
+    { t: 'A. Wires between poles', d: 'Straight wires from pole to pole, each up to a set reach, with nothing in the way.', html: '<canvas data-draw="p1a"></canvas>' },
+    { t: 'B. Cable along the ground', d: 'Laid metre by metre along floors and walls, like a belt. No poles.', html: '<canvas data-draw="p1b"></canvas>' },
+    { t: 'C. Both', d: 'Poles and wires in the open, cable down shafts and along tunnels.', html: '<canvas data-draw="p1c"></canvas>' }] },
+  { q: 'How do lamps and lifts join the power?', opts: [
+    { t: 'A. Each has its own wire', d: 'Every lamp and lift is wired to a pole in reach.', html: '<canvas data-draw="p2a"></canvas>' },
+    { t: 'B. Anything near a pole', d: 'A pole powers everything within a few metres around it, through rock too.', html: '<canvas data-draw="p2b"></canvas>' }] },
+  { q: 'Where can power come from?', opts: [
+    { t: 'A. The base only', d: 'Its panels and batteries. Everything must be joined back to it.', html: '<canvas data-draw="p3a"></canvas>' },
+    { t: 'B. You can build more', d: 'Solar panels and batteries anywhere, each a small source of its own; join them to the rest or keep them apart.', html: '<canvas data-draw="p3b"></canvas>' }] },
+  { q: 'What happens when there is not enough power?', opts: [
+    { t: 'A. Everything dims', d: 'All lamps dim and lifts slow down together.', html: '<canvas data-draw="p4a"></canvas>' },
+    { t: 'B. The furthest go first', d: 'What is furthest along the wires from the source goes off first.', html: '<canvas data-draw="p4b"></canvas>' },
+    { t: 'C. You choose', d: 'Set each pole 1, 2 or 3; what hangs off a 3 goes off first.', html: '<canvas data-draw="p4c"></canvas>' }] },
+];
+function paintAll() { document.querySelectorAll('canvas[data-draw]').forEach((cv) => { if (!cv._done) { cv._done = 1; DRAW[cv.dataset.draw](cv); } }); }
+function redrawStatic() { document.querySelectorAll('canvas[data-draw]').forEach((cv) => { if (!ANIMKEYS.has(cv.dataset.draw)) DRAW[cv.dataset.draw](cv); }); }
+function tick() { for (const f of ANIM) f(); requestAnimationFrame(tick); }
+
+// Shared storyboard page code, inlined into each docs/storyboards/*.html by its build script.
+// Shared storyboard page: steps (with optional live screens), clickable questions, and a Send my answers bar.
+// Needs: STEPS, QUESTIONS, BOARD (the name answers are saved under), and optionally LIVE { key(stage) }.
+function buildBoard() {
+  const main = document.querySelector('main');
+  const draw = (el, fn, pad) => { const sc = new Scene(), ex = []; fn(sc, ex); sc.extras.push(...ex); requestAnimationFrame(() => drawScene(el, sc, pad)); };
+  STEPS.forEach((s, i) => {
+    const el = document.createElement('section'); el.className = 'step' + (s.live ? ' live' : '');
+    el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.html ?? '<canvas></canvas>'}</div>`;
+    main.appendChild(el);
+    if (s.scene) draw(el.querySelector('canvas'), s.scene, { padTop: 50, padBottom: 30 });
+    if (s.live && typeof LIVE !== 'undefined') LIVE[s.live](el.querySelector('.stage'));
+  });
+  const picks = {}, notes = {};
+  QUESTIONS.forEach((q, qi) => {
+    const el = document.createElement('section'); el.className = 'step wide q';
+    el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini">${o.html ?? '<canvas></canvas>'}</div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note for this question (optional)"></textarea>`;
+    main.appendChild(el);
+    el.querySelectorAll('.opt').forEach((o, k) => {
+      if (q.opts[k].scene) draw(o.querySelector('canvas'), q.opts[k].scene, { padTop: 20, padBottom: 14 });
+      o.onclick = () => { picks[qi] = k; el.querySelectorAll('.opt').forEach((x, j) => x.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+    });
+    el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+  });
+  const send = document.createElement('section'); send.className = 'step wide sendbox';
+  send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+  main.appendChild(send);
+  const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+  const letter = (k) => String.fromCharCode(65 + k);
+  function bar() {
+    const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+    const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] != null ? letter(picks[i]) : '?'}`).join(', ');
+    send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+    send.querySelector('button').disabled = !all;
+    sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+    sticky.querySelector('a')?.addEventListener('click', (e) => { e.preventDefault(); send.scrollIntoView({ behavior: 'smooth' }); });
+  }
+  bar();
+  send.querySelector('button').onclick = async () => {
+    const st = send.querySelector('.st');
+    const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letter(picks[i]), choice: q.opts[picks[i]].t, note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+    const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+    try {
+      const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+    } catch {
+      try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+      catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+      st.className = 'st warn';
+    }
+  };
+  document.querySelectorAll('canvas[data-cube]').forEach((c) => cubeIcon(c, c.dataset.cube, 34));
+}
+const BOARD_CSS = `
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+`;
+
+const BOARD = 'power-lines';
+buildBoard(); requestAnimationFrame(() => { paintAll(); tick(); }); addEventListener("resize", redrawStatic);</script></body></html>
