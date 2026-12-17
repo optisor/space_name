@@ -50,19 +50,21 @@ interface Placed { m: ShapeModule; c: number; s: number; r2: number }
 
 /**
  * A lift's cage as its collision shape sees it (mines stage 4): its column's low corner (x, z), the run's bottom cell
- * y0 and top cell `top` (the bounds it moves within), and its floor's height y, m, which `setCage` moves.
+ * y0 and top cell `top` (the bounds it moves within), its floor's height y, m, which `setCage` moves, and its size, 1 or 2
+ * cells a side (left out means 1).
  */
-export interface ShapeCage { id: number; x: number; z: number; y0: number; top: number; y: number }
+export interface ShapeCage { id: number; x: number; z: number; y0: number; top: number; y: number; size?: number }
 
 /**
- * Whether a point in a cage's cell (lx, lz from its low corner, 0..1) h above its floor is solid: the floor, lift.floor
- * thick under its top, and the four corner posts up to the cage's height. The sides between the posts are open.
+ * Whether a point in a cage (lx, lz from its low corner, 0..size) h above its floor is solid: the floor, lift.floor
+ * thick under its top, over the whole size × size, and the four outer corner posts up to the cage's height. The sides
+ * between the posts are open.
  */
-export function cageSolid(lx: number, h: number, lz: number): boolean {
+export function cageSolid(lx: number, h: number, lz: number, size = 1): boolean {
   const L = T.lift;
-  if (lx < 0 || lx > 1 || lz < 0 || lz > 1 || h < -L.floor || h > L.cageHeight) return false;
+  if (lx < 0 || lx > size || lz < 0 || lz > size || h < -L.floor || h > L.cageHeight) return false;
   if (h <= 0) return true;
-  return (lx < L.post || lx > 1 - L.post) && (lz < L.post || lz > 1 - L.post);
+  return (lx < L.post || lx > size - L.post) && (lz < L.post || lz > size - L.post);
 }
 
 /**
@@ -90,12 +92,13 @@ export class BaseShape {
     // A cage's bounds are its whole run, so moving it never needs them again.
     this.cages = cages.map((c) => {
       this.lo.x = Math.min(this.lo.x, c.x);
-      this.hi.x = Math.max(this.hi.x, c.x + 1);
+      const n = c.size ?? 1;
+      this.hi.x = Math.max(this.hi.x, c.x + n);
       this.lo.z = Math.min(this.lo.z, c.z);
-      this.hi.z = Math.max(this.hi.z, c.z + 1);
+      this.hi.z = Math.max(this.hi.z, c.z + n);
       this.lo.y = Math.min(this.lo.y, c.y0 - T.lift.floor);
       this.hi.y = Math.max(this.hi.y, c.top + 1);
-      return { ...c };
+      return { ...c, size: n };
     });
   }
 
@@ -127,7 +130,7 @@ export class BaseShape {
       if (dx * dx + dz * dz > p.r2) continue;
       if (solidIn(p.m.kind, dx * p.c - dz * p.s, y - p.m.y, dx * p.s + dz * p.c)) return true;
     }
-    for (const c of this.cages) if (cageSolid(x - c.x, y - c.y, z - c.z)) return true;
+    for (const c of this.cages) if (cageSolid(x - c.x, y - c.y, z - c.z, c.size)) return true;
     return false;
   }
 

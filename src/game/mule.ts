@@ -360,6 +360,25 @@ export class Mule {
 
   constructor(public x: number, public y: number, public z: number) {}
 
+  /** A big lift's cage carried it this frame, so its next step holds still (edit and big lift, 4). */
+  private carried = false;
+  /** It rode a cage: the first step after, its planner forgets the heights it read there and plans again. */
+  private rode = false;
+
+  /**
+   * The platform move (edit and big lift, 4): a big lift's moving cage it stands on carries it `dy` up or down, its
+   * ground with it. Its next step holds still where it is (the lift keeps it in) and looks at no ground: the cage
+   * under it is its ground. When the cage stops it goes on as before, its route planned again.
+   */
+  carry(dy: number): void {
+    this.y += dy;
+    if (Number.isFinite(this.base)) this.base += dy;
+    this.fromY += dy;
+    this.vy = 0;
+    this.gen++;
+    this.carried = this.rode = true;
+  }
+
   /** The table slot for a key. */
   private static slot(ix: number, iz: number, sh: number, h: number): number {
     return (Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663) ^ Math.imul(sh + 1, 83492791) ^ Math.imul(h, 2654435761)) & (TABLE - 1);
@@ -973,6 +992,19 @@ export class Mule {
     if (s !== this.lastSolid) {
       this.lastSolid = s;
       this.gen++;
+    }
+    if (this.carried) {
+      // Riding a big lift's cage: held still on it this step (edit and big lift, 4).
+      this.carried = false;
+      this.owed = 0;
+      this.waiting = false;
+      cap = Infinity;
+      return;
+    }
+    if (this.rode) {
+      this.rode = false;
+      this.planner?.forgetAll();
+      this.replan = true;
     }
     if (this.climbStage === CLIMB) {
       // A climb goes on along its fixed path; it does nothing else meanwhile (mule path design, 3).

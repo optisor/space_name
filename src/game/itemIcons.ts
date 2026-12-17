@@ -191,11 +191,11 @@ export function makeBuildIcons(stage: Stage): BuildIcons {
     if (k === 'hatch') root = buildHatch(stage.mats).root;
     else if (k === 'belt') root = buildBeltMetre(stage.mats);
     else if (k === 'upbelt') root = buildUpBeltMetre(stage.mats);
-    // The lift (mines stage 4): its cage on a short run of rails.
-    // The big lift (edit and big lift, 4) pictured as the lift for now.
+    // The lift (mines stage 4): its cage on a short run of rails; the big lift (edit and big lift, 4) its 2 × 2 one.
     else if (k === 'lift' || k === 'biglift') {
-      root = buildLiftRun(stage.mats, T.lift.cageHeight + 0.6);
-      root.add(buildLiftCage(stage.mats));
+      const n = k === 'biglift' ? 2 : 1;
+      root = buildLiftRun(stage.mats, T.lift.cageHeight + 0.6, n);
+      root.add(buildLiftCage(stage.mats, n));
     }
     else if (k === 'pole') root = buildPole(stage.mats, false).root;
     else if (k === 'lamp' || k === 'polelamp') {

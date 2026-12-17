@@ -1481,7 +1481,7 @@ export class Base {
     // The port's arm's post with the port (conveyor belts, 9).
     if (this.portShape) shapes.push(this.portShape, { kind: 'post', ...portPost(this.portShape), yaw: this.portShape.yaw });
     // Each lift's cage at its floor's height now; the session moves it with setCage between rebuilds.
-    this.shapeNow = new BaseShape(shapes, this.lifts.map((l) => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, top: liftTop(l), y: l.cage })));
+    this.shapeNow = new BaseShape(shapes, this.lifts.map((l) => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, top: liftTop(l), y: l.cage, size: l.size })));
   }
 }
 

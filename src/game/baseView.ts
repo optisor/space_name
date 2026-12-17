@@ -24,8 +24,11 @@ export const MODULE_KEY = 'figure';
 
 interface Screen { canvas: HTMLCanvasElement | null; texture: THREE.CanvasTexture | null; material: THREE.MeshBasicMaterial }
 interface Shown { model: ModuleModel; age: number }
-/** A call button's place: its stop's floor height and the side of the shaft it faces out of (LIFT_SIDES' dx, dz). */
-export interface CallButton { y: number; dx: number; dz: number }
+/**
+ * A call button's place: its stop's floor height, and the cell beside the lift's footprint it faces out into with the
+ * side of the shaft that cell lies off (a LiftSide: x, z the cell, dx, dz outward).
+ */
+export interface CallButton { y: number; x: number; z: number; dx: number; dz: number }
 /** A lift as drawn: its rails, its cage, and its call buttons with what they were built from. */
 interface LiftShown { run: THREE.Group; cage: THREE.Group; buttons: THREE.Group | null; key: string }
 
@@ -159,7 +162,7 @@ export class BaseView {
   setLiftButtons(id: number, buttons: readonly CallButton[]): void {
     const s = this.liftShown.get(id);
     if (!s) return;
-    const key = buttons.map((b) => `${b.y},${b.dx},${b.dz}`).join('|');
+    const key = buttons.map((b) => `${b.y},${b.x},${b.z},${b.dx},${b.dz}`).join('|');
     if (key === s.key) return;
     s.key = key;
     if (s.buttons) {
@@ -171,9 +174,12 @@ export class BaseView {
     const g = new THREE.Group(), base = s.run.position;
     for (const b of buttons) {
       const m = buildCallButton(this.mats);
-      // On the shaft's face toward the opening, beside a corner rail, a hair proud of it.
-      const tx = -b.dz, tz = b.dx, side = 0.5 - T.lift.post - 0.1;
-      m.position.set(base.x + b.dx * 0.5 + tx * side, b.y + T.lift.button, base.z + b.dz * 0.5 + tz * side);
+      // On the shaft's face toward the opening (the footprint cell inside it, its middle half a cell out), beside the
+      // outer corner rail of that face, a hair proud of it.
+      const cx = b.x - b.dx + 0.5 + b.dx * 0.5, cz = b.z - b.dz + 0.5 + b.dz * 0.5;
+      const ax = -b.dz, az = b.dx, along = (cx - base.x) * ax + (cz - base.z) * az;
+      const sgn = along < 0 ? -1 : 1, side = (0.5 - T.lift.post - 0.1) * sgn;
+      m.position.set(cx + ax * side, b.y + T.lift.button, cz + az * side);
       m.rotation.y = Math.atan2(b.dx, b.dz);
       g.add(m);
     }
@@ -322,9 +328,10 @@ export class BaseView {
     }
     for (const l of base.lifts) {
       if (this.liftShown.has(l.id)) continue;
-      const run = buildLiftRun(this.mats, liftTop(l) + 1 - l.y0), cage = buildLiftCage(this.mats);
-      run.position.set(l.x + 0.5, l.y0, l.z + 0.5);
-      cage.position.set(l.x + 0.5, l.cage, l.z + 0.5);
+      // A big lift's rails and cage span its 2 × 2 (edit and big lift, 4), from its footprint's middle.
+      const n = l.size, run = buildLiftRun(this.mats, liftTop(l) + 1 - l.y0, n), cage = buildLiftCage(this.mats, n);
+      run.position.set(l.x + n / 2, l.y0, l.z + n / 2);
+      cage.position.set(l.x + n / 2, l.cage, l.z + n / 2);
       for (const o of [run, cage]) {
         o.traverse((c) => {
           if (c instanceof THREE.Mesh) c.castShadow = c.receiveShadow = true;

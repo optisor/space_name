@@ -29,9 +29,9 @@ import type { PowerNet } from './power';
 import { feedIce } from './baseCost';
 import { NO_SHAPE, extent, type BaseShape } from './baseShape';
 import { BaseView, type CallButton } from './baseView';
-import { LIFT_SIDES, LiftCage, liftSides, liftStops, liftTop, nearestStop } from './lift';
+import { LiftCage, liftSides, liftStops, liftTop, nearestStop } from './lift';
 import { NO_POWER, liftSource, type LiftRide, type LiftSource } from './liftPanel';
-import { liftNearest, ridesCage, stepLifts, type LiftStepWorld } from './liftStep';
+import { liftNearest, muleRides, ridesCage, stepLifts, type LiftStepWorld } from './liftStep';
 import { BeltView } from './beltView';
 import { spillSaved } from './belts';
 import { BuildMode, aimUpBeltCell, type BuildPlacement } from './buildMode';
@@ -1172,13 +1172,31 @@ export class GameSession {
   }
 
   /** Browser checks (mines stage 4): each lift's cage height, the stop it is going to, its stops (bottom to top) and power. */
-  debugLift(): { lifts: { id: number; cage: number; target: number | null; stops: number[]; powered: boolean; riding: boolean }[] } {
+  debugLift(): { lifts: { id: number; size: number; cage: number; target: number | null; stops: number[]; powered: boolean; riding: boolean; mule: boolean }[] } {
     return {
       lifts: this.base.lifts.map((l) => {
         const c = this.cageOf(l);
-        return { id: l.id, cage: c.y, target: c.target, stops: this.stopsOf(l), powered: this.base.liftPowered(l.id), riding: this.onCage(l) };
+        return {
+          id: l.id, size: l.size, cage: c.y, target: c.target, stops: this.stopsOf(l), powered: this.base.liftPowered(l.id),
+          riding: this.onCage(l), mule: muleRides(this.mule, l),
+        };
       }),
     };
+  }
+
+  /**
+   * Browser checks (edit and big lift, 4): puts the mule at (x, y, z), its feet's ground, facing `heading` (rad; left
+   * out, as it faces), told to stay, and has it settle there. Stood in a big lift's cage, it rides it.
+   */
+  debugPutMule(x: number, y: number, z: number, heading?: number): void {
+    if (![x, y, z].every(Number.isFinite)) return;
+    const m = this.mule;
+    m.x = x;
+    m.y = y;
+    m.z = z;
+    if (heading !== undefined && Number.isFinite(heading)) m.heading = heading;
+    if (m.mode === 'follow') m.toggle();
+    m.groundChanged();
   }
 
   /** Browser checks: sends a lift's cage to its stop number `stopIndex` (0 the bottom), as its panel would; why not, or null. */
@@ -2160,7 +2178,7 @@ export class GameSession {
   /** Whether the player stands in a lift's cage (on its floor, or just over it in a hop). */
   private inCage(l: Lift): boolean {
     const pl = this.player;
-    return !this.aboard && pl.x >= l.x && pl.x <= l.x + 1 && pl.z >= l.z && pl.z <= l.z + 1 && pl.y >= l.cage - 0.1 && pl.y <= l.cage + 0.6;
+    return !this.aboard && pl.x >= l.x && pl.x <= l.x + l.size && pl.z >= l.z && pl.z <= l.z + l.size && pl.y >= l.cage - 0.1 && pl.y <= l.cage + 0.6;
   }
 
   /**
@@ -2206,13 +2224,18 @@ export class GameSession {
       get rider() { return self.aboard ? null : self.player; },
       get drops() { return self.scene.dig?.drops.items ?? null; },
       get items() { return self.groundItems.items; },
+      // The mule rides a big lift (edit and big lift, 4) while it is stepped.
+      get mule() { return self.muleReady ? self.mule : null; },
       unstick: () => {
         if (self.player.unstick(self.solid) === 'moved') self.stepLag = 0;
       },
     };
   })();
 
-  /** Each lift's call buttons: one at every stop, on the first side of the shaft that opens onto a floor there. */
+  /**
+   * Each lift's call buttons: one at every stop, on the first cell beside the footprint (a big lift's 8: liftSides)
+   * that opens onto a floor there, on the shaft's outer side toward it.
+   */
   private placeLiftButtons(): void {
     this.liftButtonsRev = this.base.revision;
     this.sinceLiftButtons = 0;
@@ -2221,10 +2244,9 @@ export class GameSession {
     for (const l of this.base.lifts) {
       const out: CallButton[] = [];
       for (const y of this.stopsOf(l)) {
-        for (const [dx, dz] of LIFT_SIDES) {
-          const x = l.x + dx, z = l.z + dz;
+        for (const { x, z, dx, dz } of liftSides(l)) {
           if (open(x, y, z) && open(x, y + 1, z) && !open(x, y - 1, z)) {
-            out.push({ y, dx, dz });
+            out.push({ y, x, z, dx, dz });
             break;
           }
         }
@@ -2241,7 +2263,7 @@ export class GameSession {
     const hit = pickPiece(this.base, this.eye, dir, T.lift.callReach);
     if (hit?.kind !== 'lift') return null;
     const l = hit.lift, e = this.eye, o = [e.x, e.y, e.z], v = [dir.x, dir.y, dir.z];
-    const t = rayBox(o, v, [l.x, l.y0, l.z], [l.x + 1, liftTop(l) + 1, l.z + 1], Infinity);
+    const t = rayBox(o, v, [l.x, l.y0, l.z], [l.x + l.size, liftTop(l) + 1, l.z + l.size], Infinity);
     const ground = this.scene.dig?.aim(e, dir, T.lift.callReach)?.dist ?? Infinity;
     const pt = this.base.port, pe = extent('port');
     const port = pt ? rayBox(o, v, [pt.x - pe.hx, pt.y, pt.z - pe.hz], [pt.x + pe.hx, pt.y + pe.height, pt.z + pe.hz], Infinity) : Infinity;

@@ -105,6 +105,22 @@ describe('lift cages', () => {
     expect(s.solid(4.02, -10 + T.lift.cageHeight + 0.1, -1.98)).toBe(false); // over the posts
   });
 
+  it("makes a big lift's cage solid over its whole 2 × 2 floor, with posts at its outer corners only", () => {
+    const s = new BaseShape([], [{ ...cage(-10), size: 2 }]);
+    // The floor under every one of the four cells, just under its top.
+    for (const [x, z] of [[4.5, -1.5], [5.5, -1.5], [4.5, -0.5], [5.5, -0.5]]) expect(s.solid(x, -10.02, z)).toBe(true);
+    expect(s.solid(6.5, -10.02, -1.5)).toBe(false);          // outside the 2 × 2
+    expect(s.solid(5.5, -9.5, -0.5)).toBe(false);            // room inside
+    // The four outer corner posts; none in the middle or at the inner cell corners.
+    for (const [x, z] of [[4.02, -1.98], [5.98, -1.98], [4.02, -0.02], [5.98, -0.02]]) expect(s.solid(x, -9, z)).toBe(true);
+    expect(s.solid(5, -9, -1)).toBe(false);
+    expect(s.solid(4.98, -9, -1.98)).toBe(false);
+    // Moved with setCage, all of it.
+    s.setCage(7, -4);
+    expect(s.solid(5.5, -4.02, -0.5)).toBe(true);
+    expect(s.solid(5.5, -10.02, -0.5)).toBe(false);
+  });
+
   it('moves the cage collision with setCage, keeping the same shape object', () => {
     const s = new BaseShape([at('generator', 20, 0, 20)], [cage(-10)]);
     expect(s.setCage(7, -4)).toBe(true);

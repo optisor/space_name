@@ -370,6 +370,12 @@ describe('build mode', () => {
     expect(box.min.x).toBeGreaterThan(-0.05);
     expect(box.max.x).toBeGreaterThan(1.9);
     expect(box.max.z).toBeGreaterThan(1.9);
+    // Its own 2 × 2 rails, as thin as the small lift's: not the small run stretched.
+    const rails: THREE.Mesh[] = [];
+    added[0].traverse((c) => void (c instanceof THREE.Mesh && rails.push(c)));
+    expect(rails).toHaveLength(4);
+    expect(added[0].scale.x).toBe(1);
+    expect(new THREE.Box3().setFromObject(rails[0]).getSize(new THREE.Vector3()).x).toBeCloseTo(T.lift.post * 0.7, 6);
     // Moving a big lift plans a big lift, whatever is chosen.
     const base = new Base(), big = base.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true, size: 2 });
     b.choose(BUILD_KINDS.indexOf('lift'));

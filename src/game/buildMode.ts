@@ -25,7 +25,7 @@ export const snapYaw = (yaw: number): number => Math.round(yaw / STEP) * STEP;
 
 export type BuildPlacement = Placement | HatchPlacement | BeltPlacement | PolePlacement | LampPlacement | LiftPlacement;
 /** Which ghost model a placement needs: a bracket's differs from a floor pole's. */
-type GhostKind = Exclude<BuildKind, 'biglift'> | 'bracket';
+type GhostKind = BuildKind | 'bracket';
 /**
  * What the ghost needs: the machines' placing world, the hatches', the belts'; the cell in front of the aimed face (a
  * hatch's), and the cell a block would go into where you aim (a belt's: the aimed partial ground itself, as a block
@@ -226,7 +226,8 @@ export class BuildMode {
   }
 
   private show(p: BuildPlacement): void {
-    const kind: GhostKind = p.kind === 'pole' && p.bracket ? 'bracket' : p.kind === 'belt' && p.up ? 'upbelt' : p.kind;
+    const kind: GhostKind = p.kind === 'pole' && p.bracket ? 'bracket' : p.kind === 'belt' && p.up ? 'upbelt'
+      : p.kind === 'lift' && p.size === 2 ? 'biglift' : p.kind;
     if (this.ghostKind !== kind) {
       this.detach(this.ghost.root);
       disposeGeometry(this.ghost.root);
@@ -236,11 +237,11 @@ export class BuildMode {
     const g = this.ghost;
     g.root.scale.set(1, 1, 1);
     if (p.kind === 'lift') {
-      // The whole run: the 1 m rails stretched from the bottom cell's floor to the top of the cage's room, and across a
-      // big lift's 2 × 2.
+      // The whole run: the 1 m rails of its size (a big lift's at its 2 × 2's outer corners) stretched from the bottom
+      // cells' floor to the top of the cage's room.
       g.root.position.set(p.x + p.size / 2, p.y0, p.z + p.size / 2);
       g.root.quaternion.identity();
-      g.root.scale.set(p.size, liftTop(p) + 1 - p.y0, p.size);
+      g.root.scale.set(1, liftTop(p) + 1 - p.y0, 1);
     } else if (p.kind === 'hatch' || p.kind === 'belt') {
       // (An upright metre's placement is a belt's, with `up`.)
       // A belt metre's ghost rests on its floor.
@@ -268,7 +269,7 @@ export class BuildMode {
       : kind === 'pole' || kind === 'bracket' ? { root: buildPole(this.mats, kind === 'bracket').root, model: null }
       : kind === 'lamp' ? { root: buildWallLamp(this.mats).root, model: null }
       : kind === 'polelamp' ? { root: buildPoleLamp(this.mats).root, model: null }
-      : kind === 'lift' ? { root: buildLiftRun(this.mats, 1), model: null } : (() => {
+      : kind === 'lift' || kind === 'biglift' ? { root: buildLiftRun(this.mats, 1, kind === 'biglift' ? 2 : 1), model: null } : (() => {
       const m = buildModule(kind, this.mats);
       return { root: m.root, model: m };
     })();

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { MODULES, MODULE_KINDS } from '../../src/data/modules';
 import { ModelMaterials } from '../../src/game/itemModels';
-import { buildModule, ghostMaterial, paintGhost, setLegs, setUnfold } from '../../src/game/moduleModels';
+import { TUNING as T } from '../../src/data/tuning';
+import { buildLiftCage, buildLiftRun, buildModule, ghostMaterial, paintGhost, setLegs, setUnfold } from '../../src/game/moduleModels';
 
 describe('machine models', () => {
   it("builds every machine within its size (a source's mast aside), on four legs, in the shared materials", () => {
@@ -46,5 +47,44 @@ describe('machine models', () => {
         expect(c.castShadow).toBe(false);
       }
     });
+  });
+});
+
+describe('lift models', () => {
+  const meshes = (o: THREE.Object3D): THREE.Mesh[] => {
+    const out: THREE.Mesh[] = [];
+    o.traverse((c) => void (c instanceof THREE.Mesh && out.push(c)));
+    return out;
+  };
+  const size = (m: THREE.Mesh) => new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
+
+  it("builds a big lift's run as 4 rails at its 2 × 2's outer corners, as thin as the small one's", () => {
+    const mats = new ModelMaterials();
+    const small = meshes(buildLiftRun(mats, 5)), big = meshes(buildLiftRun(mats, 5, 2));
+    expect(big).toHaveLength(4);
+    for (const r of big) {
+      expect(Math.abs(r.position.x)).toBeCloseTo(1 - T.lift.post / 2, 9);
+      expect(Math.abs(r.position.z)).toBeCloseTo(1 - T.lift.post / 2, 9);
+      expect(size(r).x).toBeCloseTo(size(small[0]).x, 6);
+      expect(size(r).y).toBeCloseTo(5, 5);
+    }
+    expect(new Set(big.map((r) => `${Math.sign(r.position.x)},${Math.sign(r.position.z)}`)).size).toBe(4);
+    // The same materials as the small one: nothing new.
+    expect(big[0].material).toBe(small[0].material);
+  });
+
+  it("builds a big lift's cage with a 2 × 2 floor and its 4 posts at the outer corners", () => {
+    const mats = new ModelMaterials();
+    const cage = buildLiftCage(mats, 2), small = buildLiftCage(mats);
+    const box = new THREE.Box3().setFromObject(cage);
+    expect(box.min.x).toBeCloseTo(-1, 6);
+    expect(box.max.z).toBeCloseTo(1, 6);
+    const floor = meshes(cage).find((m) => Math.abs(m.position.y + T.lift.floor / 2) < 1e-9)!;
+    expect(size(floor).x).toBeCloseTo(2, 5);
+    expect(size(floor).z).toBeCloseTo(2, 5);
+    const posts = meshes(cage).filter((m) => Math.abs(size(m).y - T.lift.cageHeight) < 1e-5);
+    expect(posts).toHaveLength(4);
+    for (const p of posts) expect(Math.abs(p.position.x)).toBeCloseTo(1 - T.lift.post / 2, 9);
+    expect(new Set(meshes(cage).map((m) => m.material))).toEqual(new Set(meshes(small).map((m) => m.material)));
   });
 });

@@ -171,21 +171,46 @@ describe('the base view', () => {
     l.cage = -6.5;
     view.update(base, 0.016);
     expect(m.cage.position.y).toBe(-6.5);
-    view.setLiftButtons(l.id, [{ y: -10, dx: 1, dz: 0 }, { y: 0, dx: 0, dz: -1 }]);
+    view.setLiftButtons(l.id, [{ y: -10, x: 5, z: -2, dx: 1, dz: 0 }, { y: 0, x: 4, z: -3, dx: 0, dz: -1 }]);
     const buttons = view.liftModel(l.id)!.buttons!;
     expect(buttons.children).toHaveLength(2);
     expect(added.length).toBe(before + 3);
     // The same list builds nothing new; a changed one swaps the group.
-    view.setLiftButtons(l.id, [{ y: -10, dx: 1, dz: 0 }, { y: 0, dx: 0, dz: -1 }]);
+    view.setLiftButtons(l.id, [{ y: -10, x: 5, z: -2, dx: 1, dz: 0 }, { y: 0, x: 4, z: -3, dx: 0, dz: -1 }]);
     expect(view.liftModel(l.id)!.buttons).toBe(buttons);
     expect(buttons.children[0].position.x).toBeCloseTo(5, 1);
     expect(buttons.children[0].position.y).toBeCloseTo(-10 + T.lift.button, 6);
-    view.setLiftButtons(l.id, [{ y: 0, dx: 0, dz: -1 }]);
+    view.setLiftButtons(l.id, [{ y: 0, x: 4, z: -3, dx: 0, dz: -1 }]);
     expect(view.liftModel(l.id)!.buttons).not.toBe(buttons);
     expect(added.length).toBe(before + 3);
     base.removeLift(l.id);
     view.sync(base, false);
     expect(view.liftModel(l.id)).toBeUndefined();
     expect(added.length).toBe(before);
+  });
+
+  it("draws a big lift's run and cage over its 2 × 2, and puts its call buttons on the outer sides by the outer rails", () => {
+    const { view } = stage();
+    const base = new Base();
+    const l = base.addLift({ x: 4, z: -2, y0: -10, y1: 0, fromKit: true, size: 2 });
+    view.sync(base, false);
+    const m = view.liftModel(l.id)!;
+    expect(m.cage.position.toArray()).toEqual([5, -10, -1]);
+    const run = new THREE.Box3().setFromObject(m.run), cage = new THREE.Box3().setFromObject(m.cage);
+    expect(run.min.x).toBeCloseTo(4, 1);
+    expect(run.max.x).toBeCloseTo(6, 1);
+    expect(run.max.z).toBeCloseTo(0, 1);
+    expect(cage.min.z).toBeCloseTo(-2, 2);
+    expect(cage.max.x).toBeCloseTo(6, 2);
+    // Off the +x side's low cell (6, -2) and the −z side's high cell (5, -3): on the 2 × 2's outer faces, toward the
+    // outer corners.
+    view.setLiftButtons(l.id, [{ y: -10, x: 6, z: -2, dx: 1, dz: 0 }, { y: 0, x: 5, z: -3, dx: 0, dz: -1 }]);
+    const [a, b] = view.liftModel(l.id)!.buttons!.children;
+    expect(a.position.x).toBeCloseTo(6, 6);
+    expect(a.position.z).toBeGreaterThan(-2);
+    expect(a.position.z).toBeLessThan(-1.5);
+    expect(b.position.z).toBeCloseTo(-2, 6);
+    expect(b.position.x).toBeGreaterThan(5.5);
+    expect(b.position.x).toBeLessThan(6);
   });
 });
