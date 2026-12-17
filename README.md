@@ -141,7 +141,8 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
 | Build mode: right mouse | Back: from placing to the pieces, from the pieces to the groups; from the groups it closes build mode |
 | Placing: wheel or R | Turn the ghost (machines 15°, a hatch or a belt a quarter turn) |
 | Placing: left mouse | Place the ghost (green) from the kit; red shows why not |
-| X | In build mode, take the machine or hatch you aim at back into the kit |
+| X | In build mode, take the piece you point at (it glows, with its name) back into the kit |
+| M | In build mode, move the piece you point at: click sets it down, right-click or Esc puts it back |
 | E at the builder unit | Open its screen (E or Esc closes it) |
 | E at a hatch | Cycle it (2 s) and step through |
 | ` | Debug panel: tool tier override, charge size and free building |
@@ -326,6 +327,14 @@ You build dwellings block by block from the planet's own ground. The design is i
   - **Safety:** you are held in while it moves. Nothing can be built in its shaft, and X won't take it back through rock.
 
   The design is in [docs/design/mine-light-power.md](docs/design/mine-light-power.md), section 4.
+- **Moving and taking back pieces.** In build mode, the machine, hatch, belt metre, pole, lamp or lift you point at
+  glows with its name and the keys. X takes it back into the kit; a storage unit must be emptied first. M picks it up
+  with everything it holds. Its ghost follows your aim, the wheel or R turns it, and a click sets it down, its wires
+  joining up again there. Right-click or Esc puts it back where it was. The design is in
+  [docs/design/edit-and-big-lift.md](docs/design/edit-and-big-lift.md).
+- **The big lift.** Big lift (Moving things) is laid like the lift but in a 2 × 2 shaft. It has a 2 × 2 cage with room for
+  you, big loads and the mule. A mule following you boards with you and steps off where you arrive. It uses 6 kW while
+  moving, more than one battery gives, so give it two power sources (for example a battery and a solar array).
 - **The network.** Each second the solar arrays give power, the generator runs first and the extractor takes ice from
   the hold with what is left. The base holds up to 2 t of water and 200 kg of oxygen, and its oxygen tops up the
   lander's first.
