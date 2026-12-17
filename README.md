@@ -282,6 +282,11 @@ You build dwellings block by block from the planet's own ground. The design is i
   each ordered block or ore on that run, the port's arm lifts it into the hold, and each line counts what is aboard and
   on the belt, waiting while the hold is full. Orders are saved with the base. The design is in
   [docs/design/logistics.md](docs/design/logistics.md), section 5.
+- **Light underground.** Daylight fades with every metre of the way in from the open sky, down a shaft or along a
+  tunnel: half at 6 m, none 12 m in. Where no light reaches it is pitch black, and only the helmet lamp, the laser and
+  blasts show anything. The ground, blocks and everything on them (machines, belts, drops, the mule, your figure) are lit
+  this way; the cockpit and the x-ray view are not. The light is a grid of 1 m cells around you, read by every shader
+  from one 3D texture. The design is in [docs/design/mine-light-power.md](docs/design/mine-light-power.md), section 1.
 - **The network.** Each second the solar arrays give power, the generator runs first and the extractor takes ice from
   the hold with what is left. The base holds up to 2 t of water and 200 kg of oxygen, and its oxygen tops up the
   lander's first.
