@@ -1113,6 +1113,12 @@ export class GameSession {
     }));
   }
 
+  /** Browser checks: why a block may not go in the cell holding (x, y, z) for the base's sake (the block-place hook's check), or null. */
+  debugBlockRefusal(x: number, y: number, z: number): string | null {
+    if (![x, y, z].every(Number.isFinite)) return 'Not a cell';
+    return blockRefusal(this.base, { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) });
+  }
+
   /** Browser checks: sets the sun's height factor (0 night, 1 overhead) until the next visit, to force a shortage. */
   debugSun(share: number): number {
     this.sun = Number.isFinite(share) ? Math.max(0, Math.min(1, share)) : 0;
@@ -1957,7 +1963,8 @@ export class GameSession {
     const cam = this.scene.camera, dir = cam.getWorldDirection(this.ray), cells = this.roomWorld(), bodies = this.standing();
     const hatch = { world: cells ? cells.cell : () => UNKNOWN, lander: this.lander.at, bodies, short: this.shortFor };
     b.update(dt, this.base, cam.position, dir, this.solid, {
-      place: { world: this.worldSolid, lander: this.lander.at, bodies, short: this.shortFor },
+      // A source's wires see the world as poles and lamps do.
+      place: { world: this.worldSolid, lander: this.lander.at, bodies, short: this.shortFor, open: this.powerOpen },
       hatch,
       power: this.powerEnv(bodies),
       belt: { ...hatch, floorAt: this.beltFloor },

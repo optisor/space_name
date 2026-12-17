@@ -49,6 +49,19 @@ function beltOrAbove(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPlacem
   return up.why ? p : up;
 }
 
+/**
+ * A pole or lamp in a cell, or where that cell is partial ground and the piece is refused there (the ground fills its
+ * middle), in the cell above with that ground counting as its floor, when it can go there; else the aimed cell's refusal.
+ */
+function powerOrAbove<P extends { why: string | null }>(cell: Cell, env: BuildEnv, planAt: (c: Cell, e: PowerEnv) => P): P {
+  const p = planAt(cell, env.power);
+  if (!p.why || (env.belt.floorAt?.(cell) ?? null) === null) return p;
+  const open = env.power.open;
+  const fill: PowerEnv = { ...env.power, open: (x, y, z) => !(x === cell.x && y === cell.y && z === cell.z) && open(x, y, z) };
+  const up = planAt({ x: cell.x, y: cell.y + 1, z: cell.z }, fill);
+  return up.why ? p : up;
+}
+
 /** A belt metre's direction from the build yaw: the way you face (the view's yaw turns −z, its heading being yaw + π). */
 export const beltDir = (yaw: number): Dir => dirFacing(yaw + Math.PI);
 
@@ -144,8 +157,8 @@ export class BuildMode {
       l.rev = base.revision;
       this.placement = kind === 'hatch' ? planHatch(base, hit, dirFacing(this.yaw), env.hatch)
         : kind === 'belt' ? beltOrAbove(base, hit, beltDir(this.yaw), env.belt)
-        : kind === 'pole' ? planPole(base, hit, env.power)
-        : kind === 'lamp' || kind === 'polelamp' ? planLamp(base, kind, hit, env.power)
+        : kind === 'pole' ? powerOrAbove(hit, env, (c, e) => planPole(base, c, e))
+        : kind === 'lamp' || kind === 'polelamp' ? powerOrAbove(hit, env, (c, e) => planLamp(base, kind, c, e))
         : plan(base, kind, hit, this.yaw, env.place);
       this.show(this.placement);
     }

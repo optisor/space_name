@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
-  Base, LampLight, MOUNT_SIDES, NEW_NODE, blockRefusal, litLampCells, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
+  Base, LampLight, MOUNT_SIDES, NEW_NODE, blockRefusal, litLampCells, polePoint, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
   type PlaceEnv, type PowerEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
@@ -632,9 +632,10 @@ describe('the session\'s hooks', () => {
     expect(planLamp(base, 'polelamp', { x: 10, y: 0, z: 10 }, at(feet)).why).toBe('Blocked');
     // Standing right beside the cell, within a body's radius of its edge.
     expect(planPole(base, { x: 10, y: 0, z: 10 }, at([{ x: 11.2, y: 0, z: 10.5 }])).why).toBe('Blocked');
-    // A wall lamp up a wall over someone's head: their 1.8 m reaches into the cell at y = 1.
-    expect(planLamp(base, 'lamp', { x: 10, y: 1, z: 10 }, { ...world([key(11, 1, 10)]), bodies: feet }).why).toBe('Blocked');
-    expect(planLamp(base, 'lamp', { x: 10, y: 4, z: 10 }, { ...world([key(11, 4, 10)]), bodies: feet }).why).toBeNull();
+    // A wall lamp's or a bracket's cell stays walkable: someone standing there does not refuse it.
+    expect(planLamp(base, 'lamp', { x: 10, y: 1, z: 10 }, { ...world([key(11, 1, 10)]), bodies: feet }).why).toBeNull();
+    expect(planLamp(base, 'lamp', { x: 10, y: 0, z: 10 }, at(feet)).why).toBeNull();
+    expect(planPole(base, { x: 10, y: 0, z: 10 }, { ...world([key(10, 1, 10)]), bodies: feet })).toMatchObject({ bracket: true, why: null });
     expect(planPole(base, { x: 10, y: 0, z: 10 }, at([{ x: 13, y: 0, z: 10.5 }])).why).toBeNull();
   });
 
@@ -660,5 +661,47 @@ describe('the session\'s hooks', () => {
     light.reset();
     expect(light.sync(base, (c) => pushed.push(c))).toBe(true);
     expect(pushed).toHaveLength(3);
+  });
+
+  it('wires a floor pole on a shaft\'s rim down to a bracket in the shaft, through the pole\'s own lower cell', () => {
+    // Ground under y = 0, and a shaft at x = 1, z = 0 open down to y = -5.
+    const base = new Base();
+    const ground = (x: number, y: number, z: number) => y >= 0 || (x === 1 && z === 0 && y >= -5);
+    // As the session reads cells: the base's shape counts too, so a floor pole's post closes its lower cell.
+    const env: PowerEnv = { open: (x, y, z) => ground(x, y, z) && !base.shape().solid(x + 0.5, y + 0.5, z + 0.5), short: () => null };
+    const rim = base.addPole({ x: 0, y: 0, z: 0, bracket: false, fromKit: true });
+    expect(env.open(0, 0, 0)).toBe(false);
+    const p = planPole(base, { x: 1, y: -2, z: 0 }, env);
+    expect(p).toMatchObject({ bracket: true, face: 2, why: null });
+    expect(p.wires).toEqual([{ a: NEW_NODE, b: rim.id }]);
+    base.build(p, true);
+    const shaft = base.poles[1];
+    expect(wireClear(base, polePoint(rim), polePoint(shaft), env)).toBe(true);
+    expect(wireClear(base, polePoint(shaft), polePoint(rim), env)).toBe(true);
+    // Another pole's lower cell in the way still refuses it.
+    base.addPole({ x: 5, y: 0, z: 0, bracket: false, fromKit: true });
+    expect(wireClear(base, { x: 4.5, y: 0.5, z: 0.5 }, { x: 6.5, y: 0.5, z: 0.5 }, env)).toBe(false);
+  });
+
+  it('taking back a lit lamp, or the pole that feeds the lamps, takes their light away', () => {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2] }).id;
+    const pole = base.addPole({ x: 8, y: 0, z: -1, bracket: false, fromKit: true });
+    base.addWire(solar, pole.id);
+    const wall = base.addLamp({ kind: 'lamp', x: 10, y: 1, z: -1, fromKit: true });
+    base.addLamp({ kind: 'polelamp', x: 8, y: 0, z: 2, fromKit: true });
+    const pushed: { x: number; y: number; z: number }[][] = [];
+    const light = new LampLight(), sync = () => light.sync(base, (c) => pushed.push(c));
+    base.step(1, 1, () => 0);
+    sync();
+    expect(pushed.at(-1)).toEqual([{ x: 10, y: 1, z: -1 }, { x: 8, y: 1, z: 2 }]);
+    base.takeBack({ kind: 'lamp', lamp: wall });
+    base.step(1, 1, () => 0);
+    expect(sync()).toBe(true);
+    expect(pushed.at(-1)).toEqual([{ x: 8, y: 1, z: 2 }]);
+    base.takeBack({ kind: 'pole', pole });
+    base.step(1, 1, () => 0);
+    expect(sync()).toBe(true);
+    expect(pushed.at(-1)).toEqual([]);
   });
 });

@@ -1411,7 +1411,7 @@ export interface PowerEnv {
   open(ix: number, iy: number, iz: number): boolean;
   /** Why the kit cannot give a piece, or null. */
   short(kind: BuildKind): string | null;
-  /** The player's and the mule's feet: no pole or lamp is put where they stand. Left out, nobody. */
+  /** The player's and the mule's feet: no floor pole or pole lamp is put where they stand. Left out, nobody. */
   bodies?: readonly Vec3[];
 }
 
@@ -1517,7 +1517,7 @@ function walkCells(a: Vec3, b: Vec3, visit: (x: number, y: number, z: number) =>
 
 /**
  * Whether a wire from a to b has nothing in its way (mines stage 2). Every cell it passes through but its two end cells
- * is open; no cell it passes through holds a pole or lamp other than the pieces at its two ends; and it meets no
+ * and the cells its end pieces take (both of a floor pole's or a pole lamp's) is open; no cell it passes through holds a pole or lamp other than the pieces at its two ends; and it meets no
  * piece's box (`moduleBoxes`, hatches' and belts' cells, the builder, the port and the arm posts: the boxes `wireHits`
  * refuses building in). `extra` boxes are in the way too (a machine being planned).
  */
@@ -1525,10 +1525,12 @@ export function wireClear(base: Base, a: Vec3, b: Vec3, env: PowerEnv, extra: re
   const ax = Math.floor(a.x), ay = Math.floor(a.y), az = Math.floor(a.z), bx = Math.floor(b.x), by = Math.floor(b.y), bz = Math.floor(b.z);
   const endA = base.powerPieceAt(ax, ay, az), endB = base.powerPieceAt(bx, by, bz);
   const cells = walkCells(a, b, (x, y, z) => {
-    const end = (x === ax && y === ay && z === az) || (x === bx && y === by && z === bz);
-    if (!end && !env.open(x, y, z)) return false;
     const p = base.powerPieceAt(x, y, z);
-    return !p || p === endA || p === endB;
+    // Every cell an end piece takes is its own (a floor pole's lower cell holds its post, which the world reads closed).
+    const own = p !== null && (p === endA || p === endB);
+    const end = own || (x === ax && y === ay && z === az) || (x === bx && y === by && z === bz);
+    if (!end && !env.open(x, y, z)) return false;
+    return !p || own;
   });
   if (!cells) return false;
   for (const box of pieceBoxes(base)) if (segmentHits(a, b, box)) return false;
@@ -1615,7 +1617,8 @@ export function planPole(base: Base, cell: Cell, env: PowerEnv): PolePlacement {
     out.bracket = true;
     out.face = face;
   }
-  if (standsIn(env, cell, floor ? 2 : 1)) return fail('Blocked');
+  // Someone may walk under a bracket; a floor pole stands where they would.
+  if (floor && standsIn(env, cell, 2)) return fail('Blocked');
   if (wireHits(base, cellBox(cell, floor ? 2 : 1))) return fail(ON_WIRE);
   out.wires = wiresFor(base, polePoint(out), env);
   if (base.wires.length + out.wires.length > T.power.maxWires) return fail(TOO_MANY_WIRES);
@@ -1648,7 +1651,8 @@ export function planLamp(base: Base, kind: LampKind, cell: Cell, env: PowerEnv):
     if (env.open(x, y - 1, z)) return fail('It needs a floor');
     if (!env.open(x, y + 1, z) || taken(base, x, y + 1, z)) return fail('No room above it');
   }
-  if (standsIn(env, cell, kind === 'polelamp' ? 2 : 1)) return fail('Blocked');
+  // A wall lamp's cell stays walkable; a pole lamp stands where someone would.
+  if (kind === 'polelamp' && standsIn(env, cell, 2)) return fail('Blocked');
   if (wireHits(base, cellBox(cell, kind === 'polelamp' ? 2 : 1))) return fail(ON_WIRE);
   const why = env.short(kind);
   return why ? fail(why) : out;

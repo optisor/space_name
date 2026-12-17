@@ -243,6 +243,30 @@ describe('build mode', () => {
     expect(bad.why).toBe('None left in the kit');
   });
 
+  it('puts a pole or a lamp in the cell above partial ground that fills its cell, standing on that ground', () => {
+    const { b, added } = mode();
+    b.start(0);
+    b.choose(6);
+    const base = new Base();
+    const floors = new Map([['20,0,0', 0.7]]), floorAt = (c: Cell) => floors.get(`${c.x},${c.y},${c.z}`) ?? null;
+    // As the session reads cells: closed where the ground covers the middle.
+    const open = (x: number, y: number, z: number) => y >= 0 && (floors.get(`${x},${y},${z}`) ?? 0) <= 0.5;
+    const p = b.update(0.016, base, EYE, AT_GROUND, FLAT, env({ belt: { floorAt }, power: { open } }))!;
+    expect(p).toMatchObject({ kind: 'pole', x: 20, y: 1, z: 0, bracket: false, why: null });
+    expect(added[0].position.toArray()).toEqual([20.5, 1, 0.5]);
+    // Partial ground low enough to stand in: the pole stays in the aimed cell, on the floor under it.
+    floors.set('20,0,0', 0.3);
+    expect(b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, env({ belt: { floorAt }, power: { open } }))!).toMatchObject({ y: 0, bracket: false, why: null });
+    // A pole lamp too; and with the cell above refused as well, the aimed cell's reason shows.
+    floors.set('20,0,0', 0.7);
+    b.choose(9);
+    expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, env({ belt: { floorAt }, power: { open } }))!).toMatchObject({ kind: 'polelamp', y: 1, why: null });
+    base.addBelt({ x: 20, y: 1, z: 0, dir: 0, fromKit: true });
+    expect(b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, env({ belt: { floorAt }, power: { open } }))!).toMatchObject({ y: 0, why: 'Blocked' });
+    // Not partial ground: no try above.
+    expect(b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, env({ power: { open: (_x, y) => y >= 1 } }))!).toMatchObject({ y: 0, why: 'Blocked' });
+  });
+
   it('plans a battery like a machine', () => {
     const { b } = mode();
     b.start(0);
