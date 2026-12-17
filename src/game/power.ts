@@ -1,0 +1,184 @@
+// The power solver (mines design, stage 2): pure, no world and no Three.js.
+// Wires group nodes into networks; users join the nearest node in reach; a shortage
+// switches off the users furthest along the wires first; batteries fill from spare solar.
+import { TUNING } from '../data/tuning';
+
+export interface PowerTuning {
+  readonly area: number;
+  readonly batteryKWh: number;
+  readonly batteryKW: number;
+}
+
+export interface PowerNode { id: number; x: number; y: number; z: number; kw?: number; battery?: boolean }
+export interface PowerUser { id: number; x: number; y: number; z: number; kw: number; flexible?: boolean }
+export interface PowerInput {
+  nodes: PowerNode[];
+  wires: readonly { a: number; b: number }[];
+  users: PowerUser[];
+  charge: Map<number, number>;
+}
+export interface PowerNet { id: number; inKW: number; usedKW: number; batteryKWh: number; batteryMaxKWh: number; off: number }
+export interface PowerResult {
+  networks: PowerNet[];
+  on: Set<number>;
+  /** kW given to each user that was served; a flexible user in a network with a source is listed even at 0. */
+  granted: Map<number, number>;
+  unjoined: number[];
+}
+
+const EPS = 1e-9;
+
+/** One step of `hours`: mutates `input.charge` (battery kWh) and returns who got power. */
+export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = TUNING.power): PowerResult {
+  const result: PowerResult = { networks: [], on: new Set(), granted: new Map(), unjoined: [] };
+  const h = hours > 0 ? hours : 1e-9;
+
+  // Nodes in id order, so "in node id order" and "lower id wins" fall out of the index.
+  const nodes = input.nodes.slice().sort((p, q) => p.id - q.id);
+  const n = nodes.length;
+  const index = new Map<number, number>();
+  for (let i = 0; i < n; i++) index.set(nodes[i].id, i);
+
+  // Networks: union-find over the wires.
+  const parent = new Array<number>(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (i: number): number => {
+    while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; }
+    return i;
+  };
+  const edges: { a: number; b: number; len: number }[] = [];
+  for (const w of input.wires) {
+    const a = index.get(w.a), b = index.get(w.b);
+    if (a === undefined || b === undefined || a === b) continue;
+    const len = Math.hypot(nodes[a].x - nodes[b].x, nodes[a].y - nodes[b].y, nodes[a].z - nodes[b].z);
+    edges.push({ a, b, len });
+    const ra = find(a), rb = find(b);
+    if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb); // the root is the lowest index (lowest id)
+  }
+
+  // Sources, and the wire distance from the nearest one (relaxed along the wires).
+  const isSource = (i: number): boolean => (nodes[i].kw ?? 0) > 0 || !!nodes[i].battery;
+  const dist = new Array<number>(n).fill(Infinity);
+  for (let i = 0; i < n; i++) if (isSource(i)) dist[i] = 0;
+  for (let pass = 0; pass < n; pass++) {
+    let changed = false;
+    for (const e of edges) {
+      if (dist[e.a] + e.len < dist[e.b]) { dist[e.b] = dist[e.a] + e.len; changed = true; }
+      if (dist[e.b] + e.len < dist[e.a]) { dist[e.a] = dist[e.b] + e.len; changed = true; }
+    }
+    if (!changed) break;
+  }
+
+  // Joining: each user takes the nearest node within the area; the lower id wins a tie.
+  const reach2 = cfg.area * cfg.area;
+  const users = input.users;
+  const userNode = new Array<number>(users.length).fill(-1);
+  const userDist = new Array<number>(users.length).fill(0);
+  for (let u = 0; u < users.length; u++) {
+    let best = -1, bestD2 = Infinity;
+    for (let i = 0; i < n; i++) {
+      const dx = nodes[i].x - users[u].x, dy = nodes[i].y - users[u].y, dz = nodes[i].z - users[u].z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 <= reach2 && d2 < bestD2 - EPS) { best = i; bestD2 = d2; }
+    }
+    if (best < 0) { result.unjoined.push(users[u].id); continue; }
+    userNode[u] = best;
+    userDist[u] = dist[best] + Math.sqrt(bestD2);
+  }
+
+  // Group nodes and users by network (the root's index).
+  const rootNodes = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const r = find(i);
+    const list = rootNodes.get(r);
+    if (list) list.push(i); else rootNodes.set(r, [i]);
+  }
+  const rootUsers = new Map<number, number[]>();
+  for (let u = 0; u < users.length; u++) {
+    if (userNode[u] < 0) continue;
+    const r = find(userNode[u]);
+    const list = rootUsers.get(r);
+    if (list) list.push(u); else rootUsers.set(r, [u]);
+  }
+
+  // Roots are the lowest index of their network, so ascending root = ascending lowest node id.
+  const roots = [...rootNodes.keys()].sort((p, q) => p - q);
+  for (const root of roots) {
+    const members = rootNodes.get(root)!; // already in id order
+    const joined = rootUsers.get(root) ?? [];
+    let solar = 0, giveCap = 0, batteries = 0;
+    for (const i of members) {
+      const nd = nodes[i];
+      if ((nd.kw ?? 0) > 0) solar += nd.kw!;
+      if (nd.battery) batteries++;
+    }
+    if (solar <= 0 && batteries === 0 && joined.length === 0) continue;
+
+    // Battery limits for this step.
+    const give = new Map<number, number>();
+    const kwhOf = (i: number): number => Math.min(cfg.batteryKWh, Math.max(0, input.charge.get(nodes[i].id) ?? 0));
+    for (const i of members) {
+      if (!nodes[i].battery) continue;
+      const g = Math.min(cfg.batteryKW, kwhOf(i) / h);
+      give.set(i, g);
+      giveCap += g;
+    }
+
+    const net: PowerNet = { id: result.networks.length + 1, inKW: solar, usedKW: 0, batteryKWh: 0, batteryMaxKWh: batteries * cfg.batteryKWh, off: 0 };
+    const hasSource = solar > 0 || batteries > 0;
+
+    // Fixed users, nearest along the wires first; drop from the far end until the rest fit.
+    const fixed = joined.filter((u) => !users[u].flexible)
+      .sort((p, q) => userDist[p] - userDist[q] || users[p].id - users[q].id);
+    let wanted = 0;
+    for (const u of fixed) wanted += users[u].kw;
+    let kept = hasSource ? fixed.length : 0;
+    if (hasSource) {
+      while (kept > 0 && wanted > solar + giveCap + EPS) wanted -= users[fixed[--kept]].kw;
+    }
+    net.off = fixed.length - kept;
+    let served = 0;
+    for (let k = 0; k < kept; k++) {
+      const u = fixed[k];
+      served += users[u].kw;
+      result.on.add(users[u].id);
+      result.granted.set(users[u].id, users[u].kw);
+    }
+    const fromSolar = Math.min(solar, served);
+    const fromBattery = served - fromSolar;
+    let solarLeft = solar - fromSolar;
+    if (fromBattery > EPS && giveCap > 0) {
+      for (const [i, g] of give) {
+        const share = fromBattery * (g / giveCap);
+        input.charge.set(nodes[i].id, Math.max(0, kwhOf(i) - share * h));
+      }
+    }
+    net.usedKW = served;
+
+    // Flexible users, in the order given, from solar only.
+    for (const u of joined) {
+      if (!users[u].flexible) continue;
+      if (!hasSource) { net.off++; continue; }
+      const g = Math.min(users[u].kw, solarLeft);
+      solarLeft -= g;
+      result.granted.set(users[u].id, g);
+      net.usedKW += g;
+      if (g > 0) result.on.add(users[u].id); else net.off++;
+    }
+
+    // Batteries fill from what solar is left, in id order.
+    for (const i of members) {
+      if (!nodes[i].battery) continue;
+      const kwh = kwhOf(i);
+      const take = Math.min(cfg.batteryKW, (cfg.batteryKWh - kwh) / h, solarLeft);
+      if (take > 0) {
+        solarLeft -= take;
+        input.charge.set(nodes[i].id, Math.min(cfg.batteryKWh, kwh + take * h));
+      }
+      net.batteryKWh += kwhOf(i);
+    }
+
+    result.networks.push(net);
+  }
+  return result;
+}

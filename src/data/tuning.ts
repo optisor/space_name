@@ -431,6 +431,19 @@ export const TUNING = {
     lampColor: 0xffd9a0,   // the warm light lamps add (stage 2)
     normalOffset: 0.5,     // m out along a surface's normal where it reads its light, so walls read the cell in front
   },
+  // Power lines and lamps (mines design, 2): poles, wires, batteries, lamps.
+  power: {
+    wireReach: 10,      // m, the longest wire between two nodes
+    area: 5,            // m around a pole in which things are powered
+    batteryKWh: 20,     // kWh one battery holds
+    batteryKW: 5,       // kW one battery gives or takes at most
+    lampKW: 0.1,        // kW one lamp draws
+    liftKW: 3,          // kW one lift draws
+    poleHeight: 1.9,    // m, a floor pole's wire point above its floor
+    mastOut: 0.25,      // m, a source's access point out from its edge
+    mastHeight: 1.8,    // m, a source's access point above its base
+    poleLampLight: 1.6, // m, a pole lamp's light above its floor
+  },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {
     segments: 48,                // points along the beam, less one
