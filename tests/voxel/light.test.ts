@@ -126,13 +126,13 @@ describe('LightGrid', () => {
     expect(g.day(6.5, 7.5, 5.5)).toBe(0);               // the rock over it
   });
 
-  it('gives a closed cell the least level of its open neighbours, the same after a change as fresh', () => {
+  it('gives a closed cell the least level of its open neighbours, or full daylight under open sky, the same after a change as fresh', () => {
     const w = world();
     for (let y = 4; y < GROUND; y++) w.dig(5, y, 5);
     const g = new LightGrid(w, CFG);
     g.reset(5, 10, 5);
     expect(g.day(8.5, 9.5, 5.5)).toBeCloseTo(1, 5);      // under open sky only
-    expect(g.day(6.5, 9.5, 5.5)).toBeCloseTo(lv(1), 5);  // under open sky, beside the shaft's first metre
+    expect(g.day(6.5, 9.5, 5.5)).toBeCloseTo(1, 5);      // under open sky, beside the shaft's first metre
     expect(g.day(6.5, 6.5, 5.5)).toBeCloseTo(lv(4), 5);  // the shaft wall takes the shaft's level
     expect(g.day(5.5, 3.5, 5.5)).toBeCloseTo(lv(6), 5);  // the shaft floor
     w.place(5, 9, 5);
@@ -255,9 +255,33 @@ describe('LightGrid', () => {
       expect(g.lamp(6.5, 5.5, 6.5)).toBe(0);
       expect(g.lamp(6.5, 6.5, 6.5)).toBe(0);
       w.dig(6, 5, 5); g.changed(6, 5, 5, 6, 5, 5);        // one face of the edge: still blocked
-      expect(g.lamp(6.5, 5.5, 6.5)).toBeCloseTo(Math.round(255 * (1 - 2 / 6)) / 255, 5); // round the corner, 2 m
+      near(g.lamp(6.5, 5.5, 6.5), 1 - 2 / 6);              // round the corner, 2 m
       w.dig(5, 5, 6); g.changed(5, 5, 6, 5, 5, 6);
-      expect(g.lamp(6.5, 5.5, 6.5)).toBeCloseTo(Math.round(255 * (1 - Math.SQRT2 / 6)) / 255, 5);
+      near(g.lamp(6.5, 5.5, 6.5), 1 - Math.SQRT2 / 6);
+    });
+
+    it('lets no light through a corner step with its face cells open but an edge cell closed', () => {
+      const w = world();
+      for (const [x, y, z] of [[5, 5, 5], [6, 5, 5], [5, 6, 5], [5, 5, 6], [6, 6, 5], [6, 5, 6], [6, 6, 6]]) w.dig(x, y, z);
+      // (5, 6, 6), an edge cell of the corner step from (5, 5, 5) to (6, 6, 6), stays closed.
+      const g = new LightGrid(w, CFG);
+      g.reset(5, 10, 5);
+      g.setLamps([{ x: 5, y: 5, z: 5 }]);
+      near(g.lamp(6.5, 6.5, 6.5), 1 - (Math.SQRT2 + 1) / 6); // an edge step and a face step, not the corner step
+      w.dig(5, 6, 6); g.changed(5, 6, 6, 5, 6, 6);
+      near(g.lamp(6.5, 6.5, 6.5), 1 - Math.sqrt(3) / 6);
+    });
+
+    it('goes dark behind a block placed in its way, the same as fresh', () => {
+      const w = room(), g = new LightGrid(w, CFG);
+      g.reset(5, 10, 5);
+      const lamps = [{ x: 5, y: 5, z: 5 }, { x: 12, y: 5, z: 5 }];
+      g.setLamps(lamps);
+      w.place(7, 5, 5);
+      g.changed(7, 5, 5, 7, 5, 5);
+      near(g.lamp(8.5, 5.5, 5.5), 1 - 4 / 6);              // only the far lamp now
+      near(g.lamp(7.5, 5.5, 5.5), 1 - 4 / 6);              // the block: the darker of its open sides
+      same(g, w, lamps);
     });
 
     it('adds lamps, held at 1', () => {
@@ -288,6 +312,17 @@ describe('LightGrid', () => {
       near(g.lamp(5.5, 5.5, 7.5), 1 - 2 / 6);
       near(g.lamp(4.5, 5.5, 7.5), 1 - 3 / 6);              // round the corner: the diagonal would cut the closed (4, 5, 6)
     });
+  });
+
+  it('reads full daylight on open ground over a shallow tunnel, sealed or open', () => {
+    const ground = 9.7, dug = new Set<string>(), k = (x: number, y: number, z: number) => `${x},${y},${z}`;
+    const w: LightWorld = { open: (x, y, z) => y + 0.5 >= ground || dug.has(k(x, y, z)), ground: () => ground };
+    for (let x = 0; x <= 12; x++) { dug.add(k(x, 8, 3)); dug.add(k(x, 8, 8)); } // two tunnels under a 1 m roof
+    dug.add(k(0, 9, 8));                                // the second opens to the sky at one end
+    const g = new LightGrid(w, CFG);
+    g.reset(5, 10, 5);
+    expect(g.day(5.5, 8.5, 8.5)).toBeGreaterThan(0);    // the open tunnel is lit
+    for (const x of [3.1, 5.5, 8.9]) for (const z of [2.6, 3.5, 3.9, 7.6, 8.5, 8.9]) expect(filtered(g, x, ground + 0.5, z)).toBeCloseTo(1, 5);
   });
 
   it('leaves no glow on the dark side of a 1 m wall beside a lit shaft', () => {

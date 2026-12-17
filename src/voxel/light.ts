@@ -17,6 +17,8 @@ interface LightTuning {
 
 /** Distance marks (a closed cell's texture level is the least of its open neighbours', see region step 5): 0 is open sky; FAR is underground and unreached (cells beyond the way-in limit, 11 m, may stay FAR even when open); SHUT is underground and closed (tested). */
 const FAR = 255, SHUT = 254;
+/** Lamp light is summed in sixteenths of a byte before rounding, held at this (full light). */
+const LAMP_FULL = 255 * 16;
 
 /** A world cell holding a lit lamp's light. */
 export interface LampCell { x: number; y: number; z: number }
@@ -65,6 +67,10 @@ export class LightGrid {
   private readonly stepCost: Float64Array;
   private readonly cuts: Int32Array;
   private readonly cutStart: Int32Array;
+  /** Lamp light summed over lamps, in sixteenths of a byte (whole numbers, so the order lamps add in does not matter). */
+  private readonly lampSum: Uint16Array;
+  /** Boxes (local, inclusive: x0, y0, z0, x1, y1, z1) for one lamp pass made of a single box. */
+  private readonly oneBox = new Int32Array(6);
   /** The lit lamps' cells. */
   private lampX = new Int32Array(0);
   private lampY = new Int32Array(0);
@@ -77,6 +83,7 @@ export class LightGrid {
     const n = this.sx * this.sy * this.sz;
     this.dist = new Uint8Array(n);
     this.data = new Uint8Array(n * 2);
+    this.lampSum = new Uint16Array(n);
     this.queue = new Int32Array(n);
     this.extra = new Int32Array(2 * (this.sx * this.sy + this.sy * this.sz + this.sx * this.sz) + 8);
     this.tops = new Int32Array((this.sx + 2) * (this.sz + 2));
@@ -122,12 +129,28 @@ export class LightGrid {
     this.lampX = Int32Array.from(lamps, (l) => Math.floor(l.x));
     this.lampY = Int32Array.from(lamps, (l) => Math.floor(l.y));
     this.lampZ = Int32Array.from(lamps, (l) => Math.floor(l.z));
-    const r = this.reachCells;
+    // The reach boxes of the lamps that came or went, clipped to the window, overlapping ones merged into their
+    // bounding box until none overlap; then one pass over them all, so each lamp spreads once.
+    const r = this.reachCells, boxes: number[][] = [];
     for (const [q, c] of count) {
       if (c === 0) continue;
       const [x, y, z] = q.split(',').map(Number);
-      this.lampRegion(x - r - this.ox, y - r - this.oy, z - r - this.oz, x + r - this.ox, y + r - this.oy, z + r - this.oz);
+      const b = [Math.max(0, x - r - this.ox), Math.max(0, y - r - this.oy), Math.max(0, z - r - this.oz),
+        Math.min(this.sx - 1, x + r - this.ox), Math.min(this.sy - 1, y + r - this.oy), Math.min(this.sz - 1, z + r - this.oz)];
+      if (b[0] <= b[3] && b[1] <= b[4] && b[2] <= b[5]) boxes.push(b);
     }
+    for (let merged = true; merged;) {
+      merged = false;
+      for (let i = 0; i < boxes.length && !merged; i++) for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        if (a[0] > b[3] || b[0] > a[3] || a[1] > b[4] || b[1] > a[4] || a[2] > b[5] || b[2] > a[5]) continue;
+        for (let e = 0; e < 3; e++) { a[e] = Math.min(a[e], b[e]); a[e + 3] = Math.max(a[e + 3], b[e + 3]); }
+        boxes.splice(j, 1);
+        merged = true;
+        break;
+      }
+    }
+    if (boxes.length > 0) this.lampBoxes(Int32Array.from(boxes.flat()), boxes.length);
   }
 
   /** Centres the window on (x, y, z) and works out every cell. */
@@ -197,24 +220,23 @@ export class LightGrid {
     // `far` cells at the side left behind, whose ways in may have passed through cells no longer covered.
     const lo = d > 0 ? len - a - m : 0, hi = d > 0 ? len - 1 : a - 1 + m;
     const lo2 = d > 0 ? 0 : len - m, hi2 = d > 0 ? m - 1 : len - 1;
-    // Daylight first, for the lamp pass reads the distances to tell open cells from closed. Lamp light does not
-    // depend on the window, but the slide left stale values in the new band, and the cells at both edges have new
-    // neighbours (or none).
-    this.shiftBand(axis, lo, hi, false);
-    this.shiftBand(axis, lo2, hi2, false);
-    this.shiftBand(axis, lo, hi, true);
-    this.shiftBand(axis, lo2, hi2, true);
+    this.shiftBand(axis, lo, hi, 0);
+    this.shiftBand(axis, lo2, hi2, 0);
+    // Lamp light does not depend on the window, so only the newly covered cells need it (the pass also redoes the
+    // closed cells one wider, in the kept cells beside them); and the closed cells on the edge left behind lost a
+    // neighbour. After daylight, for the lamp pass reads the distances to tell open cells from closed.
+    if (d > 0) { this.shiftBand(axis, len - a, len - 1, 1); this.shiftBand(axis, 0, 0, 2); }
+    else { this.shiftBand(axis, 0, a - 1, 1); this.shiftBand(axis, len - 1, len - 1, 2); }
   }
 
-  private shiftBand(axis: 0 | 1 | 2, p: number, q: number, lamp: boolean): void {
+  /** Daylight (0), lamp light (1) or the lamp light of closed cells only (2) for cells p..q along an axis. */
+  private shiftBand(axis: 0 | 1 | 2, p: number, q: number, what: 0 | 1 | 2): void {
     const { sx, sy, sz } = this;
-    if (lamp) {
-      if (axis === 0) this.lampRegion(p, 0, 0, q, sy - 1, sz - 1);
-      else if (axis === 1) this.lampRegion(0, p, 0, sx - 1, q, sz - 1);
-      else this.lampRegion(0, 0, p, sx - 1, sy - 1, q);
-    } else if (axis === 0) this.region(p, 0, 0, q, sy - 1, sz - 1, true);
-    else if (axis === 1) this.region(0, p, 0, sx - 1, q, sz - 1, true);
-    else this.region(0, 0, p, sx - 1, sy - 1, q, true);
+    const x0 = axis === 0 ? p : 0, y0 = axis === 1 ? p : 0, z0 = axis === 2 ? p : 0;
+    const x1 = axis === 0 ? q : sx - 1, y1 = axis === 1 ? q : sy - 1, z1 = axis === 2 ? q : sz - 1;
+    if (what === 0) this.region(x0, y0, z0, x1, y1, z1, true);
+    else if (what === 1) this.lampRegion(x0, y0, z0, x1, y1, z1);
+    else { this.lampWalls(x0, y0, z0, x1, y1, z1); this.version++; }
   }
 
   /** Ground top (local y) of the column at local (x, z) within the tops table of a region box. */
@@ -296,16 +318,20 @@ export class LightGrid {
       }
     }
     // 5. Levels from distances, one cell wider than the box (a closed cell's level comes from its neighbours).
-    // Open cells take their own level. A closed cell takes the least level among its open face neighbours: ground
-    // under open sky keeps the sky's full level (no dark smudge from the texture's linear blend), and a 1 m wall
-    // between a lit and a dark space is dark, so no glow reaches the dark side. An untested cell (FAR) is asked: if it
-    // is open, it is open and unreached, with level 0.
+    // Open cells take their own level. A closed cell with open sky beside it (ground under the sky, a cliff face)
+    // takes full daylight, so sunlit ground shows no dark smudge from the texture's linear blend, even over a shallow
+    // tunnel. Any other closed cell takes the least level among its open face neighbours, so a 1 m wall between a lit
+    // and a dark space is dark and no glow reaches the dark side. An untested cell (FAR) is asked: if it is open, it
+    // is open and unreached, with level 0.
     const { data, levels } = this;
     const wx0 = Math.max(0, x0 - 1), wy0 = Math.max(0, y0 - 1), wz0 = Math.max(0, z0 - 1);
     const wx1 = Math.min(sx - 1, x1 + 1), wy1 = Math.min(sy - 1, y1 + 1), wz1 = Math.min(sz - 1, z1 + 1);
     for (let z = wz0; z <= wz1; z++) for (let y = wy0; y <= wy1; y++) for (let x = wx0; x <= wx1; x++) {
       const i = x + sx * y + sxy * z, d = dist[i];
       if (d < SHUT) { data[i * 2] = levels[d]; continue; }
+      // Open sky beside it: full daylight.
+      if ((x > 0 && dist[i - 1] === 0) || (x < sx - 1 && dist[i + 1] === 0) || (y > 0 && dist[i - sx] === 0)
+        || (y < sy - 1 && dist[i + sx] === 0) || (z > 0 && dist[i - sxy] === 0) || (z < sz - 1 && dist[i + sxy] === 0)) { data[i * 2] = 255; continue; }
       // The least level of the known open neighbours (256: none known).
       let m = 256, dn = 0;
       if (x > 0 && (dn = dist[i - 1]) < SHUT) m = Math.min(m, levels[dn]);
@@ -339,28 +365,54 @@ export class LightGrid {
     return this.world.open(this.ox + x, this.oy + y, this.oz + z);
   }
 
-  /**
-   * Works out lamp light for the local box (inclusive, clipped to the window): zeroes it, spreads again every lamp
-   * whose reach meets it, then gives the closed cells one cell wider the least light of their open face neighbours.
-   * Reads `dist` (for openness) but never writes it.
-   */
+  /** Works out lamp light for the local box (inclusive, clipped to the window), see `lampBoxes`. */
   private lampRegion(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
-    const { sx, sy, sz, data } = this;
-    x0 = Math.max(0, x0); y0 = Math.max(0, y0); z0 = Math.max(0, z0);
-    x1 = Math.min(sx - 1, x1); y1 = Math.min(sy - 1, y1); z1 = Math.min(sz - 1, z1);
-    if (x0 > x1 || y0 > y1 || z0 > z1) return;
+    const { sx, sy, sz, oneBox } = this;
+    oneBox[0] = Math.max(0, x0); oneBox[1] = Math.max(0, y0); oneBox[2] = Math.max(0, z0);
+    oneBox[3] = Math.min(sx - 1, x1); oneBox[4] = Math.min(sy - 1, y1); oneBox[5] = Math.min(sz - 1, z1);
+    if (oneBox[0] > oneBox[3] || oneBox[1] > oneBox[4] || oneBox[2] > oneBox[5]) return;
+    this.lampBoxes(oneBox, 1);
+  }
+
+  /**
+   * Works out lamp light for `count` local boxes (six numbers each, inclusive, within the window, not overlapping):
+   * clears them, spreads every lamp whose reach meets any of them once, then gives the closed cells one cell wider
+   * the least light of their open face neighbours. Reads `dist` (for openness) but never writes it.
+   */
+  private lampBoxes(boxes: Int32Array, count: number): void {
+    const { sx, sy, data, lampSum } = this;
     const sxy = sx * sy, r = this.reachCells;
-    for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) {
-      const row = 2 * (sx * y + sxy * z);
-      for (let x = x0; x <= x1; x++) data[row + 2 * x + 1] = 0;
+    for (let b = 0; b < count * 6; b += 6) {
+      for (let z = boxes[b + 2]; z <= boxes[b + 5]; z++) for (let y = boxes[b + 1]; y <= boxes[b + 4]; y++) {
+        const row = sx * y + sxy * z;
+        lampSum.fill(0, row + boxes[b], row + boxes[b + 3] + 1);
+      }
     }
     for (let n = 0; n < this.lampX.length; n++) {
       const lx = this.lampX[n] - this.ox, ly = this.lampY[n] - this.oy, lz = this.lampZ[n] - this.oz;
-      if (lx + r < x0 || lx - r > x1 || ly + r < y0 || ly - r > y1 || lz + r < z0 || lz - r > z1) continue;
-      this.spread(lx, ly, lz, x0, y0, z0, x1, y1, z1);
+      let meets = false;
+      for (let b = 0; b < count * 6 && !meets; b += 6) {
+        meets = !(lx + r < boxes[b] || lx - r > boxes[b + 3] || ly + r < boxes[b + 1] || ly - r > boxes[b + 4] || lz + r < boxes[b + 2] || lz - r > boxes[b + 5]);
+      }
+      if (meets) this.spread(lx, ly, lz, boxes, count);
     }
-    // Closed cells, one cell wider: the least light among their open face neighbours (0 with none). A cell with no
-    // light in it or around it reads 0 either way.
+    // The sums, rounded to bytes.
+    for (let b = 0; b < count * 6; b += 6) {
+      for (let z = boxes[b + 2]; z <= boxes[b + 5]; z++) for (let y = boxes[b + 1]; y <= boxes[b + 4]; y++) {
+        const row = sx * y + sxy * z;
+        for (let i = row + boxes[b], end = row + boxes[b + 3]; i <= end; i++) data[i * 2 + 1] = (lampSum[i] + 8) >> 4;
+      }
+    }
+    for (let b = 0; b < count * 6; b += 6) this.lampWalls(boxes[b], boxes[b + 1], boxes[b + 2], boxes[b + 3], boxes[b + 4], boxes[b + 5]);
+    this.version++;
+  }
+
+  /**
+   * Closed cells of the local box and one cell wider: the least lamp light among their open face neighbours (0 with
+   * none). A cell with no light in it or around it reads 0 either way.
+   */
+  private lampWalls(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
+    const { sx, sy, sz, data } = this, sxy = sx * sy;
     const wx0 = Math.max(0, x0 - 1), wy0 = Math.max(0, y0 - 1), wz0 = Math.max(0, z0 - 1);
     const wx1 = Math.min(sx - 1, x1 + 1), wy1 = Math.min(sy - 1, y1 + 1), wz1 = Math.min(sz - 1, z1 + 1);
     for (let z = wz0; z <= wz1; z++) for (let y = wy0; y <= wy1; y++) for (let x = wx0; x <= wx1; x++) {
@@ -379,7 +431,6 @@ export class LightGrid {
       if (z < sz - 1) m = this.lampLeast(x, y, z + 1, i + sxy, m);
       data[i * 2 + 1] = m === 256 ? 0 : m;
     }
-    this.version++;
   }
 
   /** The least of m and the lamp light of the local cell (index i), if that cell is open. */
@@ -398,9 +449,9 @@ export class LightGrid {
     return o === 1;
   }
 
-  /** Spreads one lamp at local (lx, ly, lz) through its reach cube, adding its light to the cells of the local box. */
-  private spread(lx: number, ly: number, lz: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
-    const { lampDist, heap, heapAt, cubeOpen, stepD, stepI, stepCost, cuts, cutStart, reach, data, sx, sy } = this;
+  /** Spreads one lamp at local (lx, ly, lz) through its reach cube, adding its light to the sums of the cells in the local boxes. */
+  private spread(lx: number, ly: number, lz: number, boxes: Int32Array, count: number): void {
+    const { lampDist, heap, heapAt, cubeOpen, stepD, stepI, stepCost, cuts, cutStart, reach, lampSum, sx, sy } = this;
     const r = this.reachCells, L = this.cubeSide;
     const cx = this.ox + lx - r, cy = this.oy + ly - r, cz = this.oz + lz - r;
     cubeOpen.fill(0); heapAt.fill(-1); lampDist.fill(Infinity);
@@ -418,9 +469,11 @@ export class LightGrid {
       if (du >= reach) break;
       const uz = (u / (L * L)) | 0, ur = u - uz * L * L, uy = (ur / L) | 0, ux = ur - uy * L;
       const wx = lx - r + ux, wy = ly - r + uy, wz = lz - r + uz;
-      if (wx >= x0 && wx <= x1 && wy >= y0 && wy <= y1 && wz >= z0 && wz <= z1) {
-        const j = (wx + sx * (wy + sy * wz)) * 2 + 1;
-        data[j] = Math.min(255, data[j] + Math.round(255 * (1 - du / reach)));
+      for (let b = 0; b < count * 6; b += 6) {
+        if (wx < boxes[b] || wx > boxes[b + 3] || wy < boxes[b + 1] || wy > boxes[b + 4] || wz < boxes[b + 2] || wz > boxes[b + 5]) continue;
+        const j = wx + sx * (wy + sy * wz);
+        lampSum[j] = Math.min(LAMP_FULL, lampSum[j] + Math.round(LAMP_FULL * (1 - du / reach)));
+        break;
       }
       for (let k = 0; k < 26; k++) {
         const nx = ux + stepD[k * 3], ny = uy + stepD[k * 3 + 1], nz = uz + stepD[k * 3 + 2];
