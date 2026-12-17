@@ -1,0 +1,31 @@
+{
+  "board": "power-lines",
+  "answers": [
+    {
+      "question": "How does power get down the mine?",
+      "pick": "A",
+      "choice": "A. Wires between poles",
+      "note": ""
+    },
+    {
+      "question": "How do lamps and lifts join the power?",
+      "pick": "B",
+      "choice": "B. Anything near a pole",
+      "note": ""
+    },
+    {
+      "question": "Where can power come from?",
+      "pick": "B",
+      "choice": "B. You can build more",
+      "note": ""
+    },
+    {
+      "question": "What happens when there is not enough power?",
+      "pick": "B",
+      "choice": "B. The furthest go first",
+      "note": ""
+    }
+  ],
+  "note": "we will add more power sources in the future, including subterranean once, nuclear and futuristic when we add commers. but for now each power producer must have power access point that the wire connect too. Also, you cannot pull a wire trough objects and build where a wire goes ",
+  "sent": "2026-12-17T07:03:32.070Z"
+}
