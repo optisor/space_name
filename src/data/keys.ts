@@ -18,6 +18,7 @@ export const KEYS = {
   unfocus: ['Escape'],
   build: ['KeyB'],
   remove: ['KeyX'],
+  move: ['KeyM'],
 } as const;
 
 export type Action = keyof typeof KEYS;

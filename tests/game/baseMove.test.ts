@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import { STARTER_KIT, type ModuleKind } from '../../src/data/modules';
+import {
+  Base, MOVE_ABOVE_FIRST, NEW_NODE, moveRefusal, pieceId, planPole, type NewModule, type Piece, type Placement, type PowerEnv,
+} from '../../src/game/base';
+import { REGOLITH } from '../../src/geology/materials';
+
+const block = { kind: 'block' as const, material: REGOLITH };
+const mod = (kind: ModuleKind, x: number, z: number, fromKit = true): NewModule => ({ kind, x, y: 0.2, z, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit });
+const FAR = { x: -200, y: 0, z: -200 };
+const world: PowerEnv = { open: (_x, y) => y >= 0, short: () => null };
+const placeAt = (kind: ModuleKind, x: number, z: number): Placement => ({ kind, x, y: 0.2, z, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], why: null });
+
+/** A base with one of every piece kind, wired, a storage unit holding a block and a battery with charge. */
+function full(): { base: Base; pieces: Piece[] } {
+  const base = new Base();
+  const gen = base.add(mod('generator', 0, 0));
+  const store = base.add(mod('storage', 10, 0, false));
+  base.stores.get(store.id)!.put.add(block, 1500);
+  const bat = base.add(mod('battery', 20, 0));
+  base.charge.set(bat.id, 3.5);
+  const solar = base.add(mod('solar', 30, 0));
+  const hatch = base.addHatch({ x: 40, y: 0, z: 0, dir: 1, fromKit: true });
+  const belt = base.addBelt({ x: 50, y: 0, z: 0, dir: 0, fromKit: true });
+  const up = base.addBelt({ x: 52, y: 0, z: 0, dir: 0, fromKit: false, up: true });
+  const pole = base.addPole({ x: 24, y: 0, z: 0, bracket: false, fromKit: true });
+  const bracket = base.addPole({ x: 26, y: 2, z: 0, bracket: true, fromKit: true, face: 3 });
+  const lamp = base.addLamp({ kind: 'lamp', x: 60, y: 0, z: 0, fromKit: true, face: 1 });
+  const polelamp = base.addLamp({ kind: 'polelamp', x: 62, y: 0, z: 0, fromKit: false });
+  const lift = base.addLift({ x: 70, z: 0, y0: 0, y1: 4, fromKit: true, cage: 2 });
+  base.addWire(bat.id, pole.id);
+  base.addWire(pole.id, bracket.id);
+  base.addWire(bracket.id, solar.id);
+  const pieces: Piece[] = [
+    { kind: 'module', module: gen }, { kind: 'module', module: store }, { kind: 'module', module: bat }, { kind: 'module', module: solar },
+    { kind: 'hatch', hatch }, { kind: 'belt', belt }, { kind: 'belt', belt: up }, { kind: 'pole', pole }, { kind: 'pole', pole: bracket },
+    { kind: 'lamp', lamp }, { kind: 'lamp', lamp: polelamp }, { kind: 'lift', lift },
+  ];
+  return { base, pieces };
+}
+
+describe('moving a piece', () => {
+  it('picks every kind of piece up and puts it back exactly: ids, wires, contents, charge and fromKit', () => {
+    const { base, pieces } = full();
+    const before = JSON.stringify(base.toJSON());
+    for (const p of pieces) {
+      const id = pieceId(p), rev = base.revision;
+      const mv = base.pickUp(p);
+      expect(base.moving).toBe(mv);
+      expect(base.revision).toBeGreaterThan(rev);
+      // Out of the world: no record, no wires, no store or charge under its id.
+      const j = JSON.stringify({ m: base.modules, h: base.hatches, b: base.belts, p: base.poles, l: base.lamps, f: base.lifts });
+      expect(j).not.toMatch(new RegExp(`"id":${id}[,}]`));
+      expect(base.wires.some((w) => w.a === id || w.b === id)).toBe(false);
+      expect(base.stores.has(id) || base.charge.has(id)).toBe(false);
+      const rev2 = base.revision;
+      base.putBack();
+      expect(base.moving).toBeNull();
+      expect(base.revision).toBeGreaterThan(rev2);
+      expect(JSON.stringify(base.toJSON())).toBe(before);
+    }
+    expect(base.stores.values().next().value!.put.count(REGOLITH)).toBe(1);
+  });
+
+  it('takes it out of collisions, cells taken and the power graph while it moves', () => {
+    const { base, pieces } = full();
+    const pole = pieces.find((p) => p.kind === 'pole')!;
+    const shapes = base.shape();
+    base.pickUp(pole);
+    expect(base.shape()).not.toBe(shapes);
+    expect(base.powerPieceAt(24, 0, 0)).toBeNull();
+    expect(base.protects({ x: 24, y: 0, z: 0 })).toBe(false);
+    base.putBack();
+    expect(base.powerPieceAt(24, 0, 0)).not.toBeNull();
+    base.pickUp(pieces.find((p) => p.kind === 'lift')!);
+    expect(base.liftAt(70, 1, 0)).toBeNull();
+  });
+
+  it('sets a storage unit down at a new place with its contents, the kit and fromKit unchanged', () => {
+    const { base, pieces } = full();
+    const p = pieces[1] as Extract<Piece, { kind: 'module' }>, old = p.module.id, store = base.stores.get(old)!;
+    const kit = { ...base.kit };
+    base.pickUp(p);
+    base.setDown(placeAt('storage', 100, 50));
+    expect(base.moving).toBeNull();
+    const moved = base.modules.find((m) => m.kind === 'storage')!;
+    expect(moved).toMatchObject({ x: 100, z: 50, fromKit: false });
+    expect(base.get(old)).toBeUndefined();
+    expect(base.stores.get(moved.id)).toBe(store);
+    expect(store.put.count(REGOLITH)).toBe(1);
+    expect(base.stores.has(old)).toBe(false);
+    expect(base.kit).toEqual(kit);
+  });
+
+  it('moves a battery charge and order lines to the new id', () => {
+    const { base, pieces } = full();
+    const st = pieces[1] as Extract<Piece, { kind: 'module' }>;
+    const ctx = { held: 1, kg: 1500, freeKg: 1e6, canSend: true, unitName: 'Storage 1' };
+    expect(base.orders.add(st.module.id, block, 1, ctx)).toBeNull();
+    base.pickUp(st);
+    expect(base.orders.lines[0]).toMatchObject({ unit: st.module.id });
+    expect(base.orders.lines[0].gone).toBeUndefined();
+    base.setDown(placeAt('storage', 100, 50));
+    expect(base.orders.lines[0].unit).toBe(base.modules.find((m) => m.kind === 'storage')!.id);
+    const bat = pieces[2] as Extract<Piece, { kind: 'module' }>;
+    base.pickUp(bat);
+    base.setDown(placeAt('battery', 100, 50));
+    const moved = base.modules.find((m) => m.kind === 'battery')!;
+    expect(base.charge.get(moved.id)).toBe(3.5);
+    expect(base.charge.has(bat.module.id)).toBe(false);
+  });
+
+  it('sets a pole down with the wires planned at its new place', () => {
+    const base = new Base();
+    const a = base.addPole({ x: 0, y: 0, z: 0, bracket: false, fromKit: true });
+    const b = base.addPole({ x: 3, y: 0, z: 0, bracket: false, fromKit: true });
+    const far = base.addPole({ x: 40, y: 0, z: 0, bracket: false, fromKit: true });
+    base.addWire(a.id, b.id);
+    base.pickUp({ kind: 'pole', pole: b });
+    expect(base.wires).toEqual([]);
+    const at = planPole(base, { x: 38, y: 0, z: 0 }, world);
+    expect(at.why).toBeNull();
+    expect(at.wires).toEqual([{ a: NEW_NODE, b: far.id }]);
+    base.setDown(at);
+    const moved = base.poles.find((p) => p.x === 38)!;
+    expect(moved.fromKit).toBe(true);
+    expect(base.wires).toEqual([{ a: moved.id, b: far.id }]);
+    expect(base.kit.pole).toBe(STARTER_KIT.pole);
+  });
+
+  it('refuses a placement of another kind, and setting down with nothing moving', () => {
+    const { base, pieces } = full();
+    expect(() => base.setDown(placeAt('storage', 100, 50))).toThrow();
+    base.pickUp(pieces[1]);
+    expect(() => base.setDown(placeAt('battery', 100, 50))).toThrow();
+    expect(() => base.pickUp(pieces[0])).toThrow();
+    base.putBack();
+  });
+
+  it('saves the moving piece at its old place without changing the live base', () => {
+    const { base, pieces } = full();
+    const before = base.toJSON();
+    for (const p of pieces) {
+      base.pickUp(p);
+      const rev = base.revision, live = JSON.stringify({ m: base.modules, w: base.wires, s: [...base.stores.keys()] });
+      expect(base.toJSON()).toEqual(before);
+      expect(base.revision).toBe(rev);
+      expect(JSON.stringify({ m: base.modules, w: base.wires, s: [...base.stores.keys()] })).toBe(live);
+      expect(Base.fromJSON(JSON.parse(JSON.stringify(base.toJSON()))).toJSON()).toEqual(before);
+      base.putBack();
+    }
+  });
+});
+
+describe('moveRefusal', () => {
+  it('lets a storage unit with contents move, and refuses from inside a machine', () => {
+    const base = new Base(), s = base.add(mod('storage', 30, 0));
+    base.stores.get(s.id)!.put.add(block, 1500);
+    expect(moveRefusal(base, { kind: 'module', module: s }, FAR)).toBeNull();
+    expect(moveRefusal(base, { kind: 'module', module: s }, { x: 30, y: 1, z: 0 })).toBe('You are inside it');
+  });
+
+  it('refuses an upright metre with one above it, and refuses from inside a lift', () => {
+    const base = new Base();
+    const low = base.addBelt({ x: 0, y: 0, z: 0, dir: 0, fromKit: true, up: true });
+    const high = base.addBelt({ x: 0, y: 1, z: 0, dir: 0, fromKit: true, up: true });
+    expect(MOVE_ABOVE_FIRST).toBe('Move the metres above it first');
+    expect(moveRefusal(base, { kind: 'belt', belt: low }, FAR)).toBe('Move the metres above it first');
+    expect(moveRefusal(base, { kind: 'belt', belt: high }, FAR)).toBeNull();
+    const lift = base.addLift({ x: 10, z: 0, y0: 0, y1: 3, fromKit: true });
+    expect(moveRefusal(base, { kind: 'lift', lift }, { x: 10.5, y: 1, z: 0.5 })).toBe('You are in the lift');
+  });
+});

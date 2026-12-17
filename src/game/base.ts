@@ -54,6 +54,18 @@ export interface HatchJSON { id: number; x: number; y: number; z: number; dir: D
 export interface RiderJSON { item: unknown; progress: number; order?: number }
 /** A copy of a saved rider, its order tag kept only when it has one. */
 const riderJSON = (r: RiderJSON): RiderJSON => ({ item: r.item, progress: r.progress, ...(r.order !== undefined ? { order: r.order } : {}) });
+// Each piece as saved; + 0 turns -0 into 0, as JSON does.
+const moduleJSON = (m: Module): MachineJSON => ({
+  id: m.id, kind: m.kind, x: m.x + 0, y: m.y + 0, z: m.z + 0, yaw: m.yaw + 0, legs: [...m.legs], fromKit: !!m.fromKit,
+});
+const hatchJSON = (h: Hatch): HatchJSON => ({ id: h.id, x: h.x, y: h.y, z: h.z, dir: h.dir, fromKit: h.fromKit });
+const beltJSON = (b: Belt): BeltJSON => ({
+  id: b.id, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit, floor: b.floor, ...(b.up ? { up: true } : {}),
+  ...(b.rider ? { rider: riderJSON(b.rider) } : {}),
+});
+const poleJSON = (p: Pole): Pole => ({ id: p.id, x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit: p.fromKit, face: p.face });
+const lampJSON = (l: Lamp): Lamp => ({ id: l.id, kind: l.kind, x: l.x, y: l.y, z: l.z, fromKit: l.fromKit, face: l.face });
+const liftJSON = (l: Lift): Lift => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, y1: l.y1, cage: l.cage + 0, fromKit: l.fromKit });
 /**
  * A belt metre as saved; `floor` is left out by older records, whose metres rest on their cells' bottoms. `up` is saved
  * (true) only for an upright metre; older records have none.
@@ -278,6 +290,63 @@ function sharesCell(base: Base, p: Pole | Lamp): boolean {
  * The base on one planet (base part 1b): its machines, hatches, builder unit, rooms and stores, and the collision
  * shapes of the pieces. The shape is worked out again only when `revision` changes.
  */
+/** A placement of any kind of piece. */
+type AnyPlacement = Placement | HatchPlacement | BeltPlacement | PolePlacement | LampPlacement | LiftPlacement;
+
+/** A map entry taken out, with its place in the map's order. */
+export interface Entry<V> { index: number; value: V }
+
+/**
+ * A piece lifted out of the base (edit and big lift, 3), with what puts it back exactly: its place in its list, each of
+ * its wires with its place in `wires` (ascending), and a storage unit's store or a battery's charge with its place in
+ * that map's order.
+ */
+export interface Moving {
+  piece: Piece;
+  index: number;
+  wires: { index: number; wire: Wire }[];
+  store: Entry<ArmInput> | null;
+  charge: Entry<number> | null;
+}
+
+/** A piece's id. */
+export const pieceId = (p: Piece): number => pieceRecord(p).id;
+
+/** A piece's own record. */
+function pieceRecord(p: Piece): Module | Hatch | Belt | Pole | Lamp | Lift {
+  return p.kind === 'module' ? p.module : p.kind === 'hatch' ? p.hatch : p.kind === 'belt' ? p.belt
+    : p.kind === 'pole' ? p.pole : p.kind === 'lamp' ? p.lamp : p.lift;
+}
+
+/** Whether a placement is of a piece's own kind: the same machine, an upright metre for an upright one. */
+function sameKind(p: Piece, at: AnyPlacement): boolean {
+  if (p.kind === 'module') return at.kind === p.module.kind;
+  if (p.kind === 'belt') return at.kind === 'belt' && !!at.up === !!p.belt.up;
+  if (p.kind === 'lamp') return at.kind === p.lamp.kind;
+  return at.kind === p.kind;
+}
+
+/** Takes an id's entry out of a map, with its place in the map's order; null when it has none. */
+function takeEntry<V>(m: Map<number, V>, id: number): Entry<V> | null {
+  let i = 0;
+  for (const [k, value] of m) {
+    if (k === id) {
+      m.delete(id);
+      return { index: i, value };
+    }
+    i++;
+  }
+  return null;
+}
+
+/** Puts an entry back into a map at its place in the map's order. */
+function putEntry<V>(m: Map<number, V>, index: number, id: number, value: V): void {
+  const all = [...m];
+  all.splice(Math.min(index, all.length), 0, [id, value]);
+  m.clear();
+  for (const [k, v] of all) m.set(k, v);
+}
+
 export class Base {
   readonly modules: Module[] = [];
   /** Bumped whenever a piece is built or taken down. */
@@ -561,16 +630,92 @@ export class Base {
    * Builds a placement (base part 1b, 5): placed from the kit (`fromKit`) it leaves the kit; free building takes nothing.
    * A pole's or source's planned wires are made, to their nodes still standing.
    */
-  build(p: Placement | HatchPlacement | BeltPlacement | PolePlacement | LampPlacement | LiftPlacement, fromKit: boolean): void {
-    let id: number | null = null, wires: Wire[] | undefined;
-    if (p.kind === 'lift') this.addLift({ x: p.x, z: p.z, y0: p.y0, y1: p.y1, fromKit });
-    else if (p.kind === 'hatch') this.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit });
-    else if (p.kind === 'belt') this.addBelt({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit, floor: p.floor, ...(p.up ? { up: true } : {}) });
+  build(p: AnyPlacement, fromKit: boolean): void {
+    this.place(p, fromKit);
+    if (fromKit) this.kit[p.kind === 'belt' && p.up ? 'upbelt' : p.kind]--;
+  }
+
+  /** Adds a placement's piece with a new id, and a pole's or source's planned wires; the kit is left alone. Its id. */
+  private place(p: AnyPlacement, fromKit: boolean): number {
+    let id: number, wires: Wire[] | undefined;
+    if (p.kind === 'lift') id = this.addLift({ x: p.x, z: p.z, y0: p.y0, y1: p.y1, fromKit }).id;
+    else if (p.kind === 'hatch') id = this.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit }).id;
+    else if (p.kind === 'belt') id = this.addBelt({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit, floor: p.floor, ...(p.up ? { up: true } : {}) }).id;
     else if (p.kind === 'pole') [id, wires] = [this.addPole({ x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit, face: p.face }).id, p.wires];
     else if ('legs' in p) [id, wires] = [this.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, fromKit }).id, p.wires];
-    else this.addLamp({ kind: p.kind, x: p.x, y: p.y, z: p.z, fromKit, face: p.face });
-    if (id !== null && wires) for (const w of wires) this.addWire(id, w.a === NEW_NODE ? w.b : w.a);
-    if (fromKit) this.kit[p.kind === 'belt' && p.up ? 'upbelt' : p.kind]--;
+    else id = this.addLamp({ kind: p.kind, x: p.x, y: p.y, z: p.z, fromKit, face: p.face }).id;
+    if (wires) for (const w of wires) this.addWire(id, w.a === NEW_NODE ? w.b : w.a);
+    return id;
+  }
+
+  /** The piece being moved (M), out of the base; null when none. */
+  get moving(): Moving | null {
+    return this.movingNow;
+  }
+  private movingNow: Moving | null = null;
+
+  /** The list a piece of a kind stands in. */
+  private listOf(kind: Piece['kind']): { id: number }[] {
+    return kind === 'module' ? this.modules : kind === 'hatch' ? this.hatches : kind === 'belt' ? this.belts
+      : kind === 'pole' ? this.poles : kind === 'lamp' ? this.lamps : this.lifts;
+  }
+
+  /**
+   * Lifts a piece out of the base (edit and big lift, 3): removed from the world (no collision, no placement clash,
+   * its wires let go) but kept in `moving` with its place, wires, store and charge. A belt metre: the caller drops its
+   * rider first. Throws with a piece already moving or one not on the base.
+   */
+  pickUp(p: Piece): Moving {
+    if (this.movingNow) throw new Error('A piece is already moving');
+    const id = pieceId(p), list = this.listOf(p.kind), index = list.findIndex((x) => x.id === id);
+    if (index < 0) throw new Error('Not on the base');
+    const wires: { index: number; wire: Wire }[] = [];
+    this.wires.forEach((w, i) => {
+      if (w.a === id || w.b === id) wires.push({ index: i, wire: w });
+    });
+    const mv: Moving = { piece: p, index, wires, store: takeEntry(this.stores, id), charge: takeEntry(this.charge, id) };
+    list.splice(index, 1);
+    this.dropWires(id);
+    if (p.kind === 'lift') {
+      this.liftWants.delete(id);
+      this.liftReady.delete(id);
+    }
+    this.movingNow = mv;
+    this.revision++;
+    return mv;
+  }
+
+  /** Puts the moving piece back exactly where it was, with its old id, wires, store and charge; moving = null. */
+  putBack(): void {
+    const mv = this.movingNow;
+    if (!mv) return;
+    this.movingNow = null;
+    const p = mv.piece, id = pieceId(p), list = this.listOf(p.kind);
+    list.splice(Math.min(mv.index, list.length), 0, pieceRecord(p));
+    for (const w of mv.wires) this.wires.splice(Math.min(w.index, this.wires.length), 0, w.wire);
+    if (mv.store) putEntry(this.stores, mv.store.index, id, mv.store.value);
+    if (mv.charge) putEntry(this.charge, mv.charge.index, id, mv.charge.value);
+    this.revision++;
+  }
+
+  /**
+   * Builds the moving piece at a placement of its own kind (edit and big lift, 3) with a new id: the same fromKit, its
+   * store and charge moved to the new id (and its order lines with them), the kit unchanged, its wires the
+   * placement's; moving = null. Throws with nothing moving or a placement of another kind.
+   */
+  setDown(p: AnyPlacement): void {
+    const mv = this.movingNow;
+    if (!mv) throw new Error('Nothing is moving');
+    const piece = mv.piece;
+    if (!sameKind(piece, p)) throw new Error('A placement of another kind');
+    const old = pieceId(piece);
+    this.movingNow = null;
+    const id = this.place(p, pieceRecord(piece).fromKit ?? false);
+    if (mv.store) this.stores.set(id, mv.store.value);
+    if (mv.charge) this.charge.set(id, mv.charge.value);
+    let moved = false;
+    for (const l of this.orders.lines) if (l.unit === old) [l.unit, moved] = [id, true];
+    if (moved) this.orders.revision++;
   }
 
   /** Takes a piece back (base part 1b, 5): one placed from the kit goes back into it. Returns its kind and whether it did. */
@@ -872,33 +1017,41 @@ export class Base {
     };
   }
 
+  /** The base as saved: with a piece moving, as if it had been put back (its old place, wires and contents). */
   toJSON(): BaseJSON {
     const rooms = this.rooms.filter((r) => r.fill > 0).map((r) => ({ key: r.key, fill: r.fill }));
     for (const [key, fill] of this.savedFill) if (!rooms.some((r) => r.key === key)) rooms.push({ key, fill });
+    const modules = this.modules.map(moduleJSON), hatches = this.hatches.map(hatchJSON), belts = this.belts.map(beltJSON);
+    const poles = this.poles.map(poleJSON), lamps = this.lamps.map(lampJSON), lifts = this.lifts.map(liftJSON);
+    const wires = this.wires.map((w) => ({ a: w.a, b: w.b }));
+    const stores = [...this.stores].map(([id, s]) => ({ id, cargo: s.toJSON() }));
+    const charge = [...this.charge].map(([id, kwh]) => ({ id, kwh }));
+    const mv = this.movingNow;
+    if (mv) {
+      const p = mv.piece, at = mv.index;
+      if (p.kind === 'module') modules.splice(at, 0, moduleJSON(p.module));
+      else if (p.kind === 'hatch') hatches.splice(at, 0, hatchJSON(p.hatch));
+      else if (p.kind === 'belt') belts.splice(at, 0, beltJSON(p.belt));
+      else if (p.kind === 'pole') poles.splice(at, 0, poleJSON(p.pole));
+      else if (p.kind === 'lamp') lamps.splice(at, 0, lampJSON(p.lamp));
+      else lifts.splice(at, 0, liftJSON(p.lift));
+      for (const w of mv.wires) wires.splice(w.index, 0, { a: w.wire.a, b: w.wire.b });
+      if (mv.store) stores.splice(mv.store.index, 0, { id: pieceId(p), cargo: mv.store.value.toJSON() });
+      if (mv.charge) charge.splice(mv.charge.index, 0, { id: pieceId(p), kwh: mv.charge.value });
+    }
     return {
       v: 2, nextId: this.nextId, water: this.water, oxygen: this.oxygen, hopper: this.hopper,
-      // + 0 turns -0 into 0, as JSON does.
-      modules: this.modules.map((m) => ({
-        id: m.id, kind: m.kind, x: m.x + 0, y: m.y + 0, z: m.z + 0, yaw: m.yaw + 0, legs: [...m.legs], fromKit: !!m.fromKit,
-      })),
-      hatches: this.hatches.map((h) => ({ id: h.id, x: h.x, y: h.y, z: h.z, dir: h.dir, fromKit: h.fromKit })),
-      belts: this.belts.map((b): BeltJSON => ({
-        id: b.id, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit, floor: b.floor, ...(b.up ? { up: true } : {}),
-        ...(b.rider ? { rider: riderJSON(b.rider) } : {}),
-      })),
+      modules, hatches, belts,
       kit: { ...this.kit },
       builder: this.builder?.toJSON() ?? null,
       rooms,
       owed: this.owed.toJSON(),
       iceIn: this.iceIn.toJSON(),
-      stores: [...this.stores].map(([id, s]) => ({ id, cargo: s.toJSON() })),
+      stores,
       orders: this.orders.toJSON(),
-      poles: this.poles.map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit: p.fromKit, face: p.face })),
-      lamps: this.lamps.map((l) => ({ id: l.id, kind: l.kind, x: l.x, y: l.y, z: l.z, fromKit: l.fromKit, face: l.face })),
-      wires: this.wires.map((w) => ({ a: w.a, b: w.b })),
-      charge: [...this.charge].map(([id, kwh]) => ({ id, kwh })),
+      poles, lamps, wires, charge,
       legacyPower: this.legacyPower,
-      lifts: this.lifts.map((l) => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, y1: l.y1, cage: l.cage + 0, fromKit: l.fromKit })),
+      lifts,
     };
   }
 
@@ -2332,11 +2485,29 @@ export function takeBackRefusal(base: Base, p: Piece, chest: Vec3): string | nul
 const insideLift = (l: Lift, p: Vec3): boolean =>
   p.x >= l.x && p.x <= l.x + 1 && p.z >= l.z && p.z <= l.z + 1 && p.y >= l.y0 && p.y <= liftTop(l) + 1;
 
-/** Why X may not take a machine back (base design, 5), or null: you are inside it. */
+/** Why X may not take a machine back (base design, 5), or null: it holds something, or you are inside it. */
 export function removeRefusal(base: Base, id: number, chest: Vec3): string | null {
   const m = base.get(id);
   if (!m) return 'Nothing to take down';
   if (base.stores.get(id)?.holds()) return 'Empty it first';
+  return insideRefusal(m, chest);
+}
+
+/** 'You are inside it' when the chest is inside a machine; null else. */
+function insideRefusal(m: Module, chest: Vec3): string | null {
   const d = MODULES[m.kind], [lx, lz] = toLocal(m, chest.x, chest.z);
   return Math.abs(lx) <= d.half.x && Math.abs(lz) <= d.half.z && chest.y >= m.y && chest.y <= m.y + d.height ? 'You are inside it' : null;
 }
+
+/**
+ * Why M may not pick a piece up (edit and big lift, 3), or null: as for taking it back (inside a machine, in the lift,
+ * in the hatch's room), but a storage unit's contents go with it; an upright metre with metres above it is refused.
+ */
+export function moveRefusal(base: Base, p: Piece, chest: Vec3): string | null {
+  if (p.kind === 'module') return base.get(p.module.id) ? insideRefusal(p.module, chest) : 'Nothing to move';
+  if (p.kind === 'belt' && p.belt.up && base.beltAt(p.belt.x, p.belt.y + 1, p.belt.z)?.up) return MOVE_ABOVE_FIRST;
+  return takeBackRefusal(base, p, chest);
+}
+
+/** The refusal to move an upright belt metre with metres standing on it. */
+export const MOVE_ABOVE_FIRST = 'Move the metres above it first';
