@@ -213,6 +213,9 @@ export class VolumeReader {
     return this.decoded.size;
   }
 
+  /** Rises with every tile decoded, also once memory is full (when each load drops a tile and the count stays). */
+  loadRevision = 0;
+
   isLoaded(t: number): boolean {
     return this.decoded.has(t);
   }
@@ -244,6 +247,7 @@ export class VolumeReader {
         .raw(t)
         .then((raw) => {
           this.decoded.set(t, this.index(t, raw));
+          this.loadRevision++;
           while (this.decoded.size > this.maxTiles) this.decoded.delete(this.decoded.keys().next().value as number);
         })
         .finally(() => this.pending.delete(t));

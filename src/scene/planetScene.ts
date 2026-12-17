@@ -176,6 +176,7 @@ export class PlanetScene {
   private readonly lightTex = new LightTexture(this.lightGrid);
   /** The underground tiles the light grid has seen loaded (1), so a tile that loads later lights its part of the window. */
   private lightTiles = new Uint8Array(0);
+  /** The volume's load revision the light grid last looked at. */
   private lightLoaded = -1;
   private world: WorldUniforms = createWorldUniforms(WORLD_LOOKS.moon, this.lightTex.uniforms);
   private sampler!: SurfaceSampler;
@@ -393,7 +394,7 @@ export class PlanetScene {
 
     // The light grid, worked out round the spawn point once the dig session can answer for the ground.
     this.lightTiles = new Uint8Array(tileCount(p.volume.grid));
-    this.lightLoaded = p.volume.loadedCount;
+    this.lightLoaded = p.volume.loadRevision;
     for (let t = 0; t < this.lightTiles.length; t++) this.lightTiles[t] = p.volume.isLoaded(t) ? 1 : 0;
     const cam = this.camera.position;
     this.lightGrid.reset(cam.x, cam.y, cam.z);
@@ -603,8 +604,6 @@ export class PlanetScene {
     if (this.ore) this.ore.dispose();
     this.ore = null;
     this.planet = null;
-    this.owned.clear();
-    this.latePatched.clear();
     // Frees the light texture's copy on the graphics card; the scene keeps the texture, and the next visit uploads it.
     this.lightTex.dispose();
     if (this.renderer) {
@@ -770,14 +769,15 @@ export class PlanetScene {
 
   /**
    * The underground loads tile by tile (the viewer opens the 3D view while it unpacks; the worker-less mesher loads
-   * tiles on demand): until then solidity there is NaN and the light grid reads it as closed. When the count of loaded
-   * tiles changes, each newly loaded tile in the window is worked out again, a cell wider for the blend across its edge.
+   * tiles on demand): until then solidity there is NaN and the light grid reads it as closed. When the volume's load
+   * revision rises (every decode, also once memory is full and each load drops a tile), each newly loaded tile in the
+   * window is worked out again, a cell wider for the blend across its edge.
    * A tile dropped from memory is forgotten, so it is worked out again when it comes back.
    */
   private lightTilesCheck(): void {
     const v = this.planet?.volume;
-    if (!v || v.loadedCount === this.lightLoaded) return;
-    this.lightLoaded = v.loadedCount;
+    if (!v || v.loadRevision === this.lightLoaded) return;
+    this.lightLoaded = v.loadRevision;
     const g = v.grid, L = this.lightGrid;
     for (let t = 0; t < this.lightTiles.length; t++) {
       const now = v.isLoaded(t) ? 1 : 0;
@@ -988,45 +988,24 @@ export class PlanetScene {
    * scene frees its meshes on close.
    */
   addObject(o: THREE.Object3D, key: string): void {
+    this.patchObject(o, key);
+    this.scene.add(o);
+  }
+
+  /**
+   * Patches the materials of an object already added (addObject does this): an owner calls it after putting new parts
+   * or materials under an added root (the game's first-person arms after a change of kit). Marked materials are skipped.
+   */
+  patchObject(o: THREE.Object3D, key: string): void {
     o.traverse((c) => {
       if (!(c instanceof THREE.Mesh)) return;
       const list = Array.isArray(c.material) ? (c.material as THREE.Material[]) : [c.material as THREE.Material];
       for (const m of list) this.curved(m, `${key}-${m.type}`);
     });
-    this.owned.set(o, key);
-    this.scene.add(o);
-  }
-
-  /**
-   * Owners' objects, with their keys, looked over every frame for materials put on after addObject (a new suit
-   * colour, a rebuilt part), so those read the light grid too. Patched before the frame is drawn, a new material
-   * compiles once; one already drawn compiles again. `latePatched` names them for browser checks.
-   */
-  private readonly owned = new Map<THREE.Object3D, string>();
-  private readonly latePatched = new Set<string>();
-  private sweepKey = '';
-  private readonly sweepMesh = (c: THREE.Object3D): void => {
-    if (!(c instanceof THREE.Mesh)) return;
-    const mat = c.material as THREE.Material | THREE.Material[];
-    if (Array.isArray(mat)) {
-      for (let i = 0; i < mat.length; i++) this.sweepMaterial(mat[i]);
-    } else this.sweepMaterial(mat);
-  };
-  private readonly sweepOwned = (key: string, o: THREE.Object3D): void => {
-    this.sweepKey = key;
-    o.traverse(this.sweepMesh);
-  };
-
-  private sweepMaterial(m: THREE.Material): void {
-    if (m.userData.patched || !(isLit(m) || this.world.uCurve.value > 0)) return;
-    this.curved(m, `${this.sweepKey}-${m.type}`);
-    m.needsUpdate = true;
-    if (this.latePatched.size < 64) this.latePatched.add(`${this.sweepKey}: ${m.type}`);
   }
 
   /** Takes an object added with addObject out of the scene and frees its meshes. */
   removeObject(o: THREE.Object3D): void {
-    this.owned.delete(o);
     this.scene.remove(o);
     o.traverse((c) => {
       if (!(c instanceof THREE.Mesh)) return;
@@ -1037,7 +1016,6 @@ export class PlanetScene {
 
   /** Takes an object added with addObject out of the scene; nothing is freed (the owner frees the geometry). */
   detachObject(o: THREE.Object3D): void {
-    this.owned.delete(o);
     o.removeFromParent(); // a body may lie in the mule's bed
   }
 
@@ -1400,11 +1378,6 @@ export class PlanetScene {
     return { day: this.lightGrid.day(x, y, z), lamp: this.lightGrid.lamp(x, y, z) };
   }
 
-  /** For browser checks: owners' materials that were put on after addObject and patched late ("<key>: <type>"). */
-  lateMaterials(): string[] {
-    return [...this.latePatched];
-  }
-
   /**
    * For browser checks: each lit material in the scene that does not read the light grid, as
    * "<object name or type>: <material type>", once each. Empty when everything lit reads it.
@@ -1507,8 +1480,11 @@ export class PlanetScene {
     this.updateDropAim();
     this.lamp.position.copy(cam);
     this.world.uEye.value.copy(cam);
-    this.owned.forEach(this.sweepOwned);
-    this.lightGrid.follow(cam.x, cam.y, cam.z);
+    // Far from the window's middle (a respawn or a jump), work it out afresh rather than crawl there a step a frame.
+    const L = this.lightGrid;
+    if (Math.abs(cam.x - (L.ox + L.sx / 2)) > L.sx / 2 || Math.abs(cam.y - (L.oy + L.sy / 2)) > L.sy / 2 || Math.abs(cam.z - (L.oz + L.sz / 2)) > L.sz / 2) {
+      L.reset(cam.x, cam.y, cam.z);
+    } else L.follow(cam.x, cam.y, cam.z);
     this.lightTilesCheck();
     this.lightTex.update(this.lightGrid);
     const ahead = QUALITY[this.quality].shadowRange * 0.4;

@@ -72,6 +72,17 @@ describe('buildVolume and VolumeReader', () => {
     expect(reader.loadedCount).toBe(1);
   });
 
+  it('raises the load revision on every decode, also once memory is full', async () => {
+    const reader = new VolumeReader(g.grid, new MemoryTileSource(built.tiles), 1);
+    expect(reader.loadRevision).toBe(0);
+    await reader.load([0]);
+    await reader.load([1]);
+    expect(reader.loadedCount).toBe(1);
+    expect(reader.loadRevision).toBe(2);
+    await reader.load([1]);
+    expect(reader.loadRevision).toBe(2);
+  });
+
   it('rejects a corrupt tile', async () => {
     const bad = built.tiles.map((t, i) => (i === 0 ? t.slice(0, t.length - 3) : t));
     const reader = new VolumeReader(g.grid, new MemoryTileSource(bad));

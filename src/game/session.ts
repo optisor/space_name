@@ -562,6 +562,7 @@ export class GameSession {
     this.lamp = new HelmetLamp((o, k) => s.addObject(o, k));
     // refreshKit ran before they existed: dress them for the kit now.
     this.fpArms.setLook(this.kit.look());
+    s.patchObject(this.fpArms.root, 'figure');
     this.lamp.setRange(this.kit.stats().lampRange);
     // A hatch-screen stand-in and the leak marker go in now, like the helmet lamp, so warmShaders compiles for them.
     this.baseView = new BaseView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
@@ -994,14 +995,13 @@ export class GameSession {
   }
 
   /**
-   * Browser checks (mines design, 1): daylight and lamp light, 0 to 1, at a point (the camera by default), every lit
-   * material in the scene that does not read the light grid (should be empty), and owners' materials put on after
-   * addObject that the scene had to patch late (each costs a shader compile; best patched when added).
+   * Browser checks (mines design, 1): daylight and lamp light, 0 to 1, at a point (the camera by default), and every lit
+   * material in the scene that does not read the light grid (should be empty).
    */
-  debugLight(x?: number, y?: number, z?: number): { day: number; lamp: number; unlit: string[]; late: string[] } {
+  debugLight(x?: number, y?: number, z?: number): { day: number; lamp: number; unlit: string[] } {
     const c = this.scene.camera.position;
     const { day, lamp } = this.scene.lightAt(x ?? c.x, y ?? c.y, z ?? c.z);
-    return { day, lamp, unlit: this.scene.unlitMaterials(), late: this.scene.lateMaterials() };
+    return { day, lamp, unlit: this.scene.unlitMaterials() };
   }
 
   /**
@@ -1228,7 +1228,11 @@ export class GameSession {
     this.tierNow = toolTier(this.kit, this.tierOverride);
     this.applyHand();
     this.astronaut?.setLook(this.kit.look());
-    this.fpArms?.setLook(this.kit.look());
+    if (this.fpArms) {
+      // The arms are rebuilt under their added root: their new parts read the light grid too.
+      this.fpArms.setLook(this.kit.look());
+      this.scene.patchObject(this.fpArms.root, 'figure');
+    }
     this.lamp?.setRange(this.kit.stats().lampRange);
   }
 
