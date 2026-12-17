@@ -445,6 +445,25 @@ export const TUNING = {
     mastHeight: 1.8,    // m, a source's access point above its base
     poleLampLight: 1.6, // m, a pole lamp's light above its floor
     poleWidth: 0.12,    // m, a floor pole's post, solid to walk against
+    // Drawing the wires: one line mesh with room for maxWires, each drawn in wireSegments straight pieces, hanging
+    // down at its middle by wireSag of its length.
+    maxWires: 256,
+    wireSegments: 12,
+    wireSag: 0.04,
+    // Model sizes, m: the floor pole's crossbar, an insulator's radius and height, a bracket's wall plate (side and
+    // thickness) and arm, a wall lamp's box (side, depth) and glass side, a pole lamp's post and head (side, height),
+    // a source's mast (width) and socket side.
+    model: {
+      crossbar: 0.6, insulator: [0.045, 0.1], plate: [0.24, 0.04], arm: 0.05,
+      lampBox: [0.32, 0.1], lampGlass: 0.24, lampPost: 0.08, lampHead: [0.3, 0.16],
+      mast: 0.06, socket: 0.12, batteryBox: 0.95,
+    },
+    // Colours: poles and masts, insulators, the wire (unlit), lit and dark lamp glass, lamp housings, the battery's
+    // body and its top light, and the copper of terminals and contacts.
+    colours: {
+      pole: 0x7d848c, insulator: 0xd8d2c0, wire: 0x7a4020, glassLit: 0xffefc0, glassDark: 0x34373d,
+      housing: 0x4a5058, battery: 0x3b4654, batteryLight: 0x5dff8f, copper: 0xb87333,
+    },
   },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {

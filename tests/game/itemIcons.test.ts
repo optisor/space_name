@@ -1,6 +1,10 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { ITEM_IDS } from '../../src/data/items';
-import { ICON_VIEW, blockMaterials, fitDistance, iconView } from '../../src/game/itemIcons';
+import { BUILD_KINDS } from '../../src/data/modules';
+import { ICON_VIEW, blockMaterials, fitDistance, iconView, makeBuildIcons, type Stage } from '../../src/game/itemIcons';
+import { ModelMaterials } from '../../src/game/itemModels';
+import { lampGlass } from '../../src/game/moduleModels';
 import { AIR, BRICK, REGOLITH, WATER } from '../../src/geology/materials';
 
 describe('item pictures', () => {
@@ -24,5 +28,21 @@ describe('item pictures', () => {
     expect(mats).toContain(REGOLITH);
     expect(mats).not.toContain(AIR);
     expect(mats).not.toContain(WATER);
+  });
+
+  it('pictures every build kind, the lamps with lit glass', () => {
+    const mats = new ModelMaterials(), shot: THREE.Object3D[] = [];
+    const stage = { mats, shoot: (o: THREE.Object3D) => void shot.push(o), canvas: () => ({ toDataURL: () => `pic${shot.length}` }) } as unknown as Stage;
+    const icons = makeBuildIcons(stage);
+    for (const k of BUILD_KINDS) expect(icons[k]).not.toBe('');
+    expect(shot).toHaveLength(BUILD_KINDS.length);
+    const lit = lampGlass(mats).lit;
+    for (const k of ['lamp', 'polelamp'] as const) {
+      let found = false;
+      shot[BUILD_KINDS.indexOf(k)].traverse((c) => {
+        if (c instanceof THREE.Mesh && c.material === lit) found = true;
+      });
+      expect(found).toBe(true);
+    }
   });
 });

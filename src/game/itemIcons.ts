@@ -8,7 +8,7 @@ import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './item
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
 import { buildBeltMetre } from './beltView';
-import { BUILD_VIEW, buildHatch, buildModule, setLegs } from './moduleModels';
+import { BUILD_VIEW, buildHatch, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs } from './moduleModels';
 
 /**
  * Item pictures (equipment design, 1 and 9): every item rendered once at start from its own model, on an offscreen
@@ -190,10 +190,13 @@ export function makeBuildIcons(stage: Stage): BuildIcons {
     let root: THREE.Object3D;
     if (k === 'hatch') root = buildHatch(stage.mats).root;
     else if (k === 'belt') root = buildBeltMetre(stage.mats);
-    else if (k === 'pole' || k === 'lamp' || k === 'polelamp') {
-      // No models for these yet (mines stage 2): the strip shows their names.
-      out[k] = '';
-      continue;
+    else if (k === 'pole') root = buildPole(stage.mats, false).root;
+    else if (k === 'lamp' || k === 'polelamp') {
+      // Pictured lit; a wall lamp fixed to a wall behind it (−z), its glass facing the view.
+      const m = k === 'lamp' ? buildWallLamp(stage.mats) : buildPoleLamp(stage.mats);
+      if (k === 'lamp') mountOn(m.root, [0, 0, -1]);
+      if (m.glass) m.glass.material = lampGlass(stage.mats).lit;
+      root = m.root;
     } else {
       const m = buildModule(k, stage.mats);
       setLegs(m, [0.4, 0.4, 0.4, 0.4]);

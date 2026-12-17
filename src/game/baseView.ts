@@ -1,14 +1,17 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import { buildArm, type ArmModel } from './armModel';
-import { hatchYaw, type Base } from './base';
+import { hatchYaw, wirePoint, type Base } from './base';
 import { makeCanvas, paintScreen } from './cockpit';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
-import { buildHatch, buildModule, setLegs, setStoreLight, setUnfold, type HatchModel, type ModuleModel } from './moduleModels';
+import {
+  buildHatch, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountFace, mountOn, setLegs, setStoreLight, setUnfold,
+  type HatchModel, type ModuleModel, type PowerModel,
+} from './moduleModels';
 import type { Cell } from './rooms';
 import type { ScreenLine } from './screens';
 
-const B = T.base;
+const B = T.base, P = T.power;
 type Add = (o: THREE.Object3D, key: string) => void;
 type Detach = (o: THREE.Object3D) => void;
 
@@ -84,10 +87,15 @@ export class LeakMarker {
   }
 }
 
+/** Whether a world cell is open (no ground or block in it): what a bracket or wall lamp looks at to find its wall. */
+export type OpenCell = (ix: number, iy: number, iz: number) => boolean;
+
 /**
  * The base in the scene (base part 1b): machines on their legs, unfolding when new; each extractor's and storage unit's
  * arm (posed by the session) and each storage unit's light; the loading port's arm; hatches with their status screens;
- * the leak marker. A hatch-screen stand-in, the marker and the port's arm are shown until the scene's shaders are warmed.
+ * the leak marker; power poles, lamps (lit or dark glass) and the wires (mines stage 2). A hatch-screen stand-in (with a
+ * speck of lit and dark lamp glass), the marker, the port's arm and the wire lines are shown until the scene's shaders
+ * are warmed.
  */
 export class BaseView {
   private readonly shown = new Map<number, Shown>();
@@ -100,12 +108,31 @@ export class BaseView {
   private readonly hatchShown = new Map<number, { model: HatchModel; screen: Screen }>();
   private roomsRev = -1;
   private lastLines = '';
+  private readonly poleShown = new Map<number, PowerModel>();
+  private readonly lampShown = new Map<number, PowerModel>();
+  /** Lit and dark lamp glass, fetched once at the start of the visit: a lamp switching only swaps which one it uses. */
+  private readonly glass: ReturnType<typeof lampGlass>;
+  /** Every wire in one line mesh with room for maxWires, rewritten only when the base's revision changes. */
+  readonly wireLines: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private wireRev = -1;
+  private powerRev = -1;
+  private isWarmed = false;
 
-  constructor(private readonly add: Add, private readonly detach: Detach, private readonly mats: ModelMaterials) {
+  /** `open` finds a bracket's or wall lamp's wall; without it they are fixed to the cell's floor side. */
+  constructor(private readonly add: Add, private readonly detach: Detach, private readonly mats: ModelMaterials, private readonly open?: OpenCell) {
+    this.glass = lampGlass(mats);
+    for (const m of [this.glass.lit, this.glass.dark]) this.standIn.add(new THREE.Mesh(this.standIn.geometry, m));
     add(this.standIn, MODULE_KEY);
     this.leak = new LeakMarker(add, detach);
     this.portArm = buildArm(mats);
     add(this.portArm.root, MODULE_KEY);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P.maxWires * P.wireSegments * 2 * 3), 3));
+    geo.setDrawRange(0, 0);
+    this.wireLines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: P.colours.wire }));
+    // Its points are world points that change with the wires: no bounds kept up to date, so never culled.
+    this.wireLines.frustumCulled = false;
+    add(this.wireLines, MODULE_KEY);
   }
 
   /** The scene's shaders are compiled: the stand-in goes out of sight. */
@@ -114,6 +141,18 @@ export class BaseView {
     this.leak.warmed();
     // Out of sight until the session poses it, so it never shows at the origin.
     this.portArm.root.visible = false;
+    this.isWarmed = true;
+    this.wireLines.visible = this.wireLines.geometry.drawRange.count > 0;
+  }
+
+  /** A power pole's model, by its id. */
+  poleModel(id: number): PowerModel | undefined {
+    return this.poleShown.get(id);
+  }
+
+  /** A lamp's model, by its id. */
+  lampModel(id: number): PowerModel | undefined {
+    return this.lampShown.get(id);
   }
 
   modelOf(id: number): ModuleModel | undefined {
@@ -199,12 +238,93 @@ export class BaseView {
       this.add(model.root, MODULE_KEY);
       this.hatchShown.set(h.id, { model, screen });
     }
+    this.syncPower(base);
     this.roomsRev = -1;
     this.lastLines = '';
   }
 
-  /** Each frame: unfolding, and the hatch screens when the rooms changed. */
+  /** Models for poles and lamps new since the last call; those taken back are freed. */
+  private syncPower(base: Base): void {
+    const pids = new Set(base.poles.map((p) => p.id)), lids = new Set(base.lamps.map((l) => l.id));
+    for (const [id, m] of this.poleShown) if (!pids.has(id)) this.freePower(this.poleShown, id, m);
+    for (const [id, m] of this.lampShown) if (!lids.has(id)) this.freePower(this.lampShown, id, m);
+    const open: OpenCell = this.open ?? (() => true);
+    for (const p of base.poles) {
+      if (this.poleShown.has(p.id)) continue;
+      const m = buildPole(this.mats, p.bracket);
+      if (p.bracket) {
+        m.root.position.set(p.x + 0.5, p.y + 0.5, p.z + 0.5);
+        mountOn(m.root, mountFace(open, p.x, p.y, p.z));
+      } else m.root.position.set(p.x + 0.5, p.y, p.z + 0.5);
+      this.showPower(this.poleShown, p.id, m);
+    }
+    for (const l of base.lamps) {
+      if (this.lampShown.has(l.id)) continue;
+      let m: PowerModel;
+      if (l.kind === 'polelamp') {
+        m = buildPoleLamp(this.mats);
+        m.root.position.set(l.x + 0.5, l.y, l.z + 0.5);
+      } else {
+        m = buildWallLamp(this.mats);
+        m.root.position.set(l.x + 0.5, l.y + 0.5, l.z + 0.5);
+        mountOn(m.root, mountFace(open, l.x, l.y, l.z));
+      }
+      if (m.glass) m.glass.material = base.lampOn(l.id) ? this.glass.lit : this.glass.dark;
+      this.showPower(this.lampShown, l.id, m);
+    }
+  }
+
+  private showPower(map: Map<number, PowerModel>, id: number, m: PowerModel): void {
+    m.root.traverse((c) => {
+      if (c instanceof THREE.Mesh) c.castShadow = c.receiveShadow = true;
+    });
+    this.add(m.root, MODULE_KEY);
+    map.set(id, m);
+  }
+
+  private freePower(map: Map<number, PowerModel>, id: number, m: PowerModel): void {
+    this.detach(m.root);
+    disposeGeometry(m.root);
+    map.delete(id);
+  }
+
+  /**
+   * Writes every wire into the line mesh: wireSegments straight pieces from end to end, the middle hanging wireSag of
+   * the span below the straight line (a parabola). Wires past maxWires are not drawn.
+   */
+  private drawWires(base: Base): void {
+    const pos = this.wireLines.geometry.getAttribute('position') as THREE.BufferAttribute, arr = pos.array as Float32Array;
+    const n = P.wireSegments;
+    let k = 0, drawn = 0;
+    for (const w of base.wires) {
+      if (drawn >= P.maxWires) break;
+      const a = wirePoint(base, w.a), b = wirePoint(base, w.b);
+      if (!a || !b) continue;
+      const sag = P.wireSag * Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      // Each piece's two ends: point i/n of the curve goes out once for i = 0 and n, twice between.
+      for (let v = 0; v < 2 * n; v++) {
+        const t = ((v + 1) >> 1) / n;
+        arr[k++] = a.x + (b.x - a.x) * t;
+        arr[k++] = a.y + (b.y - a.y) * t - 4 * sag * t * (1 - t);
+        arr[k++] = a.z + (b.z - a.z) * t;
+      }
+      drawn++;
+    }
+    pos.needsUpdate = true;
+    this.wireLines.geometry.setDrawRange(0, drawn * n * 2);
+    this.wireLines.visible = !this.isWarmed || drawn > 0;
+  }
+
+  /** Each frame: unfolding, the hatch screens when the rooms changed, the wires when the base changed, and lamp glass. */
   update(base: Base, dt: number): void {
+    if (base.revision !== this.wireRev) {
+      this.wireRev = base.revision;
+      this.drawWires(base);
+    }
+    if (base.powerRevision !== this.powerRev) {
+      this.powerRev = base.powerRevision;
+      for (const [id, m] of this.lampShown) if (m.glass) m.glass.material = base.lampOn(id) ? this.glass.lit : this.glass.dark;
+    }
     for (const s of this.shown.values()) {
       if (s.age >= B.unfold) continue;
       s.age = Math.min(B.unfold, s.age + dt);
@@ -242,6 +362,11 @@ export class BaseView {
       this.freeScreen(s.screen);
     }
     this.hatchShown.clear();
+    for (const [id, m] of this.poleShown) this.freePower(this.poleShown, id, m);
+    for (const [id, m] of this.lampShown) this.freePower(this.lampShown, id, m);
+    this.detach(this.wireLines);
+    this.wireLines.geometry.dispose();
+    this.wireLines.material.dispose();
     this.freeArm(this.portArm);
     this.leak.dispose();
     this.detach(this.standIn);

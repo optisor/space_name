@@ -59,6 +59,9 @@ export function vignetteCss(oxygen: number, suffocating: number): { opacity: str
 /** The build keys, shown while build mode is open. */
 export const BUILD_PROMPT = 'B: done · 1–6: choose · wheel or R: turn · click: place · X: take back';
 
+/** The key shown on the build strip's cell `i` (0-based): 1 to 9, then 0 for the tenth. */
+export const buildKeyLabel = (i: number): string => String((i + 1) % 10);
+
 /** The prompt line: aboard, what E and a click do; on foot, what E or F would do here (in a room E works the hatch first). */
 export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'storage'> & { build?: BuildHud | null }): string {
   if (s.build) return BUILD_PROMPT;
@@ -203,7 +206,7 @@ export class Hud {
     BUILD_KINDS.forEach((k, i) => {
       const cell = el('div', 'build-cell', this.strip);
       setTitle(cell, BUILD_NAMES[k]);
-      el('span', 'build-key', cell, String(i + 1));
+      el('span', 'build-key', cell, buildKeyLabel(i));
       const pic = el('img', 'build-pic', cell);
       pic.alt = '';
       if (buildIcons[k]) pic.src = buildIcons[k];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILD_PROMPT, batteryText, formatDistance, loadText, muleText, oxygenText, promptText, roomText, stackText, vignetteCss } from '../../src/game/hud';
+import { BUILD_PROMPT, batteryText, buildKeyLabel, formatDistance, loadText, muleText, oxygenText, promptText, roomText, stackText, vignetteCss } from '../../src/game/hud';
 
 describe('hud formatters', () => {
   it('formats distances in metres and kilometres', () => {
@@ -62,6 +62,10 @@ describe('the prompt', () => {
     expect(promptText({ ...S, storage: true, hatch: true, inRoom: true })).toBe('E: cycle the hatch');
     expect(promptText({ ...S, nearBody: true })).toBe("E: the body's kit");
     expect(promptText({ ...S, bodyAimed: true })).toBe('F: load the body onto the mule');
+  });
+
+  it('labels the build strip 1 to 9, then 0 for the tenth kind', () => {
+    expect([0, 1, 8, 9].map(buildKeyLabel)).toEqual(['1', '2', '9', '0']);
   });
 
   it('names the build keys while building', () => {

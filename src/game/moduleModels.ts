@@ -4,7 +4,7 @@ import { TUNING as T } from '../data/tuning';
 import { CORNERS } from './base';
 import { part, type ModelMaterials } from './itemModels';
 
-const B = T.base;
+const B = T.base, PM = T.power.model, PC = T.power.colours;
 /** Colours: hull panels, trim, dark parts, solar cells, tanks, the lit marks, the hatch's door and the storage unit's body. */
 const C = { hull: 0xd9dcd6, trim: 0x5a6068, dark: 0x2a2e35, cell: 0x2f55a8, tank: 0xb8bec6, glow: 0x5dff8f, warn: 0xffb030, store: 0x8696aa } as const;
 
@@ -20,6 +20,8 @@ export interface ModuleModel {
   legs: THREE.Mesh[];
   /** A storage unit's light (logistics design, 3): green while it has room, amber when not, one shown at a time. */
   lights?: StoreLights;
+  /** A source's socket (mines stage 2): its middle is the access point, where wires meet it. */
+  socket?: THREE.Mesh;
 }
 
 /** The two panels of a storage unit's light, in the body (so they unfold with it); `setStoreLight` shows one. */
@@ -31,8 +33,8 @@ export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, nu
   solar: [0.9, 0.7, -1.2], extractor: [1, 0.8, 1.2], generator: [1, 0.8, 1.2], hatch: [1.2, 0.6, 1.6], storage: [1.1, 0.75, -1.2],
   // A belt metre from above and its side, its chevrons pointing off to the right.
   belt: [-1.1, 1.3, 0.5],
-  // Placeholders until the power pieces' models are made (mines stage 2).
-  pole: [1, 0.8, 1.2], battery: [1, 0.8, 1.2], lamp: [1, 0.8, 1.2], polelamp: [1, 0.8, 1.2],
+  // The power pieces (mines stage 2): the battery from its +x side, where its mast is; the wall lamp from in front.
+  pole: [1, 0.5, 1.2], battery: [1.3, 0.8, 0.9], lamp: [0.6, 0.5, 1.4], polelamp: [1, 0.5, 1.2],
 };
 
 /** An airlock hatch's model: the frame, the door and a status screen on each face (front first). */
@@ -121,17 +123,41 @@ function generator(g: THREE.Group, m: ModelMaterials): void {
   part(new THREE.BoxGeometry(0.25, 0.1, 0.04), m.get(C.glow, { glow: true }), g, 0, 0.7, d.half.z + 0.02);
 }
 
-/** A placeholder battery until its model is made (mines stage 2): a plain box its size. */
+/**
+ * The battery (mines stage 2): a squat dark box with a trim rim, two terminals and a green light on top.
+ */
 function battery(g: THREE.Group, m: ModelMaterials): void {
-  const d = MODULES.battery;
-  part(new THREE.BoxGeometry(2 * d.half.x, d.height, 2 * d.half.z), m.get(C.hull, { rough: 0.6 }), g, 0, d.height / 2, 0);
+  const d = MODULES.battery, w = PM.batteryBox, rim = 0.08, box = d.height - 0.35;
+  part(new THREE.BoxGeometry(w, box, w), m.get(PC.battery, { metal: 0.3, rough: 0.55 }), g, 0, box / 2, 0);
+  const trim = m.get(C.trim, { metal: 0.4, rough: 0.5 });
+  part(new THREE.BoxGeometry(w + 0.06, rim, w + 0.06), trim, g, 0, box + rim / 2, 0);
+  part(new THREE.BoxGeometry(w + 0.06, rim, w + 0.06), trim, g, 0, rim / 2, 0);
+  for (const z of [-0.25, 0.25]) part(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8), m.get(PC.copper, { metal: 0.6, rough: 0.4 }), g, -0.25, box + rim + 0.06, z);
+  part(new THREE.BoxGeometry(0.3, 0.05, 0.3), m.get(PC.batteryLight, { glow: true }), g, 0.15, box + rim + 0.025, 0);
+}
+
+/**
+ * A source's mast (mines stage 2): a thin post standing mastOut past its +x side from its floor to the socket at
+ * mastHeight, joined to the side by a strut. The socket's middle is the access point. The mast is a group named 'mast'.
+ */
+function mast(g: THREE.Group, m: ModelMaterials, kind: ModuleKind): THREE.Mesh {
+  const half = MODULES[kind].half.x, x = half + T.power.mastOut, h = T.power.mastHeight, w = PM.mast, s = PM.socket;
+  const grp = new THREE.Group(), steel = m.get(PC.pole, { metal: 0.5, rough: 0.45 });
+  grp.name = 'mast';
+  part(new THREE.BoxGeometry(w, h - s / 2, w), steel, grp, x, (h - s / 2) / 2, 0);
+  part(new THREE.BoxGeometry(T.power.mastOut, w, w), steel, grp, half + T.power.mastOut / 2, 0.3, 0);
+  const socket = part(new THREE.BoxGeometry(s, s, s), m.get(C.dark), grp, x, h, 0);
+  part(new THREE.CylinderGeometry(s * 0.3, s * 0.3, 0.03, 8), m.get(PC.copper, { metal: 0.6, rough: 0.4 }), socket, 0, s / 2 + 0.015, 0);
+  g.add(grp);
+  return socket;
 }
 
 /** Builds a machine's model from the shared materials. */
 export function buildModule(kind: ModuleKind, mats: ModelMaterials): ModuleModel {
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
-  let lights: StoreLights | undefined;
+  let lights: StoreLights | undefined, socket: THREE.Mesh | undefined;
+  if (kind === 'solar' || kind === 'battery') socket = mast(body, mats, kind);
   if (kind === 'solar') solar(body, mats);
   else if (kind === 'extractor') extractor(body, mats);
   else if (kind === 'storage') lights = storage(body, mats);
@@ -140,7 +166,9 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials): ModuleModel
   const d = MODULES[kind], leg = mats.get(C.trim, { metal: 0.4, rough: 0.5 });
   const legs = CORNERS.map(([sx, sz]) =>
     part(new THREE.CylinderGeometry(0.07, 0.09, 1, 6).translate(0, -0.5, 0), leg, root, sx * d.half.x * d.legs, 0, sz * d.half.z * d.legs));
-  const model: ModuleModel = lights ? { root, body, legs, lights } : { root, body, legs };
+  const model: ModuleModel = { root, body, legs };
+  if (lights) model.lights = lights;
+  if (socket) model.socket = socket;
   setLegs(model, [B.legMin, B.legMin, B.legMin, B.legMin]);
   return model;
 }
@@ -153,6 +181,76 @@ export function setLegs(m: ModuleModel, legs: readonly number[]): void {
 /** How far a new machine has unfolded, 0 to 1: the body grows up from its floor. */
 export function setUnfold(m: ModuleModel, k: number): void {
   m.body.scale.set(1, Math.max(0.02, Math.min(1, k)), 1);
+}
+
+/**
+ * A power pole or lamp model (mines stage 2), plain shapes from the shared materials under one root, ready to be a
+ * ghost. `wire` is a pole's insulator, whose middle is its wire point; `plate` a bracket's wall plate; `glass` a
+ * lamp's glass, dark as built (`lampGlass` gives both materials).
+ */
+export interface PowerModel { root: THREE.Group; glass?: THREE.Mesh; wire?: THREE.Mesh; plate?: THREE.Mesh }
+
+/** A lamp's lit glass (glowing) and its dark glass: two shared materials, so switching compiles nothing. */
+export function lampGlass(mats: ModelMaterials): { lit: THREE.MeshStandardMaterial; dark: THREE.MeshStandardMaterial } {
+  return { lit: mats.get(PC.glassLit, { glow: true }), dark: mats.get(PC.glassDark, { rough: 0.3 }) };
+}
+
+/** The sides a bracket or a wall lamp looks for a wall on, in order: below, above, then −x, +x, −z, +z. */
+const MOUNT_SIDES: readonly (readonly [number, number, number])[] = [[0, -1, 0], [0, 1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
+
+/** The side of a cell a bracket or wall lamp is fixed to: its first closed neighbour in MOUNT_SIDES order (none: below). */
+export function mountFace(open: (ix: number, iy: number, iz: number) => boolean, x: number, y: number, z: number): readonly [number, number, number] {
+  return MOUNT_SIDES.find(([dx, dy, dz]) => !open(x + dx, y + dy, z + dz)) ?? MOUNT_SIDES[0];
+}
+
+const DOWN = new THREE.Vector3(0, -1, 0);
+/** Turns a bracket or wall lamp (built fixed to the cell's floor, −y) so it is fixed to the given side. */
+export function mountOn(root: THREE.Object3D, face: readonly [number, number, number]): void {
+  root.quaternion.setFromUnitVectors(DOWN, new THREE.Vector3(face[0], face[1], face[2]));
+}
+
+/** An insulator: a short pale cylinder standing at (0, y, 0). */
+function insulator(g: THREE.Group, m: ModelMaterials, y: number): THREE.Mesh {
+  const [r, h] = PM.insulator;
+  return part(new THREE.CylinderGeometry(r, r * 1.2, h, 8), m.get(PC.insulator, { rough: 0.35 }), g, 0, y, 0);
+}
+
+/**
+ * A power pole. A floor pole's origin is the middle of its cell's floor: a grey post up to poleHeight with a crossbar
+ * under the insulator at the top. A bracket's origin is its cell's middle: a wall plate on the −y side and a short arm
+ * up to the insulator at the middle (`mountOn` turns it to its wall).
+ */
+export function buildPole(mats: ModelMaterials, bracket: boolean): PowerModel {
+  const root = new THREE.Group(), steel = mats.get(PC.pole, { metal: 0.5, rough: 0.45 }), [, ih] = PM.insulator;
+  if (!bracket) {
+    const h = T.power.poleHeight, w = T.power.poleWidth, post = h - ih / 2;
+    part(new THREE.BoxGeometry(w, post, w), steel, root, 0, post / 2, 0);
+    part(new THREE.BoxGeometry(PM.crossbar, 0.06, 0.06), steel, root, 0, h - 0.15, 0);
+    return { root, wire: insulator(root, mats, h) };
+  }
+  const [side, t] = PM.plate, armLen = 0.5 - t - ih / 2;
+  const plate = part(new THREE.BoxGeometry(side, t, side), steel, root, 0, -0.5 + t / 2, 0);
+  part(new THREE.BoxGeometry(PM.arm, armLen, PM.arm), steel, root, 0, -0.5 + t + armLen / 2, 0);
+  return { root, wire: insulator(root, mats, 0), plate };
+}
+
+/** A wall lamp: origin its cell's middle, a small housing on the −y side with a glass square on its open face. */
+export function buildWallLamp(mats: ModelMaterials): PowerModel {
+  const root = new THREE.Group(), [side, depth] = PM.lampBox, g = PM.lampGlass;
+  part(new THREE.BoxGeometry(side, depth, side), mats.get(PC.housing, { metal: 0.3, rough: 0.5 }), root, 0, -0.5 + depth / 2, 0);
+  const glass = part(new THREE.BoxGeometry(g, 0.02, g), lampGlass(mats).dark, root, 0, -0.5 + depth + 0.01, 0);
+  return { root, glass };
+}
+
+/** A pole lamp: origin the middle of its cell's floor, a thin post up to a lamp head whose glass is at poleLampLight. */
+export function buildPoleLamp(mats: ModelMaterials): PowerModel {
+  const root = new THREE.Group(), y = T.power.poleLampLight, [side, h] = PM.lampHead, w = PM.lampPost, post = y - h / 2;
+  const housing = mats.get(PC.housing, { metal: 0.3, rough: 0.5 });
+  part(new THREE.BoxGeometry(w, post, w), mats.get(PC.pole, { metal: 0.5, rough: 0.45 }), root, 0, post / 2, 0);
+  const glass = part(new THREE.BoxGeometry(side - 0.04, h, side - 0.04), lampGlass(mats).dark, root, 0, y, 0);
+  part(new THREE.BoxGeometry(side, 0.06, side), housing, root, 0, y + h / 2 + 0.03, 0);
+  part(new THREE.BoxGeometry(side, 0.03, side), housing, root, 0, y - h / 2 - 0.015, 0);
+  return { root, glass };
 }
 
 /** The ghost's one see-through material; its colour turns green or red (a uniform: no new program). */
