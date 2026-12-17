@@ -21,7 +21,7 @@ import type { BlockInfo } from '../voxel/blockInfo';
 import { PLACED, columnKey, type BlockGrids } from '../voxel/blocks';
 import { voxelWorld, type BuiltMesh } from '../voxel/builder';
 import { ChunkStreamer } from '../voxel/chunks';
-import { LightGrid } from '../voxel/light';
+import { LightGrid, type LampCell } from '../voxel/light';
 import { VoxelClient } from '../voxel/client';
 import { chargeDamage, crackStage, health, tierDamage, type BlockDamage } from '../voxel/damage';
 import type { Drop, Pickup, SavedDrop } from '../voxel/drops';
@@ -1371,6 +1371,11 @@ export class PlanetScene {
    */
   private curved<M extends THREE.Material>(mat: M, opts?: PatchOptions): M {
     return patchObjectMaterial(mat, this.world, this.lightTex.uniforms, opts);
+  }
+
+  /** The lit lamps' light cells (world cells), passed on to the light grid; it works the lamp light out again near a change. */
+  setLamps(cells: readonly LampCell[]): void {
+    this.lightGrid.setLamps(cells);
   }
 
   /** For browser checks: daylight and lamp light at a point, 0 to 1, from the light grid. */

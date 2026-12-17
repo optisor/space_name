@@ -18,9 +18,11 @@ import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, NO_ROOM_AIR, beyond, builderFits, builderLooked, cellFloor, distToRect, groundBelow, pickPiece, planBelt, rectOf, storeFull, sunHeight, takeBackRefusal, type BeltEnv, type Dir,
-  type Hatch, type HatchSide, type Network, type RoomAir, type RoomStatus, type Side,
+  Base, LampLight, NO_ROOM_AIR, beyond, blockRefusal, builderFits, builderLooked, cellFloor, distToRect, groundBelow, pickPiece, plan, planBelt, planLamp, planPole, rectOf,
+  storeFull, sunHeight, takeBackRefusal, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type Pole,
+  type PolePlacement, type PowerEnv, type RoomAir, type RoomStatus, type Side, type Wire,
 } from './base';
+import type { PowerNet } from './power';
 import { feedIce } from './baseCost';
 import { NO_SHAPE, type BaseShape } from './baseShape';
 import { BaseView } from './baseView';
@@ -378,6 +380,17 @@ export class GameSession {
   /** Scratch for posing an arm's model. */
   private readonly armPose: ArmPose = { yaw: 0, upper: 0, fore: 0, wrist: 0, grip: 0 };
   /** Why the kit has none of a kind, or null (also with free building). */
+  /**
+   * Whether a world cell is open for poles, lamps and wires (mines stage 2): no ground at its middle (not loaded counts
+   * as closed) and no part of the base there.
+   */
+  private readonly powerOpen = (x: number, y: number, z: number): boolean => {
+    const cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
+    return this.worldSolid(cx, cy, cz) <= 0 && !this.base.shape().solid(cx, cy, cz);
+  };
+  /** Pushes the lit lamps' light cells to the light grid when they change. */
+  private readonly lampLight = new LampLight();
+  private readonly pushLamps = (cells: Cell[]): void => this.scene.setLamps(cells);
   private readonly shortFor = (kind: BuildKind): string | null =>
     (this.freeBuild || this.base.kit[kind] > 0 ? null : 'None left in the kit');
   /** The mule's cargo while it is within reach (it gives blocks to place), else null. */
@@ -568,6 +581,8 @@ export class GameSession {
     // A hatch-screen stand-in and the leak marker go in now, like the helmet lamp, so warmShaders compiles for them.
     this.baseView = new BaseView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.baseView.sync(this.base, false);
+    // This visit's light grid has no lamps yet: the first base step pushes the lit ones.
+    this.lampLight.reset();
     // The belts' instanced meshes are in the scene while the shaders warm, belts or none (conveyor belts, 4).
     this.beltView = new BeltView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.beltView.sync(this.base);
@@ -1051,6 +1066,69 @@ export class GameSession {
     return null;
   }
 
+  /**
+   * Browser checks (mines stage 2): the last power step's networks, each lamp (lit, and joined to a pole's area), the
+   * wires and the poles.
+   */
+  debugPower(): { networks: PowerNet[]; lamps: { id: number; lit: boolean; joined: boolean }[]; wires: Wire[]; poles: Pole[] } {
+    const b = this.base, unjoined = new Set(b.power.unjoined);
+    return {
+      networks: b.power.networks.map((n) => ({ ...n })),
+      lamps: b.lamps.map((l) => ({ id: l.id, lit: b.lampOn(l.id), joined: !unjoined.has(l.id) })),
+      wires: b.wires.map((w) => ({ ...w })),
+      poles: b.poles.map((p) => ({ ...p })),
+    };
+  }
+
+  /**
+   * Browser checks: puts a power pole in the cell holding (x, y, z) as a click in build mode would (on a floor, or as a
+   * bracket on a wall or ceiling, wired to each network in reach), from the kit unless building is free; returns why
+   * not, or null once it stands.
+   */
+  debugBuildPole(x: number, y: number, z: number): string | null {
+    if (![x, y, z].every(Number.isFinite)) return 'Not a cell';
+    if (!this.scene.ready(x, z)) return 'Not yet: the ground is loading';
+    return this.debugFinish(planPole(this.base, { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) }, this.powerEnv()));
+  }
+
+  /** Browser checks: puts a wall lamp ('lamp') or a pole lamp ('polelamp') in the cell holding (x, y, z); why not, or null. */
+  debugBuildLamp(kind: LampKind, x: number, y: number, z: number): string | null {
+    if (kind !== 'lamp' && kind !== 'polelamp') return "No such lamp: use 'lamp' or 'polelamp'";
+    if (![x, y, z].every(Number.isFinite)) return 'Not a cell';
+    if (!this.scene.ready(x, z)) return 'Not yet: the ground is loading';
+    return this.debugFinish(planLamp(this.base, kind, { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) }, this.powerEnv()));
+  }
+
+  /**
+   * Browser checks: stands a battery on the ground at (x, z), turned `yaw` (radians, default 0), as a click in build mode
+   * would, wired from its mast to each network in reach; why not, or null once it is built.
+   */
+  debugBuildBattery(x: number, z: number, yaw = 0): string | null {
+    if (![x, z, yaw].every(Number.isFinite)) return 'Not a spot';
+    if (!this.scene.ready(x, z)) return 'Not yet: the ground is loading';
+    const g = groundBelow(this.worldSolid, x, z, this.lander.at.y + 20, 60);
+    if (!Number.isFinite(g)) return 'No ground there';
+    return this.debugFinish(plan(this.base, 'battery', { x, y: g, z }, yaw, {
+      world: this.worldSolid, lander: this.lander.at, bodies: this.standing(), short: this.shortFor, open: this.powerOpen,
+    }));
+  }
+
+  /** Browser checks: sets the sun's height factor (0 night, 1 overhead) until the next visit, to force a shortage. */
+  debugSun(share: number): number {
+    this.sun = Number.isFinite(share) ? Math.max(0, Math.min(1, share)) : 0;
+    return this.sun;
+  }
+
+  /** Builds a debug helper's placement unless refused, as a click in build mode would. */
+  private debugFinish(p: Placement | PolePlacement | LampPlacement): string | null {
+    if (p.why) return p.why;
+    this.base.build(p, !this.freeBuild);
+    this.baseView?.sync(this.base, true);
+    this.recheckRooms();
+    this.saveNow();
+    return null;
+  }
+
   /** Browser checks: sets the builder screen's Tray / Belt switch for a recipe (as a click on its card would). */
   debugBuilderOut(r: RecipeId, out: JobOut): void {
     this.builderOuts[r] = out;
@@ -1393,9 +1471,8 @@ export class GameSession {
     if (this.roomsDirty) this.recheckRooms();
     const why = { text: '' }, m = this.selected, leaks = !this.roomsDirty;
     const r = this.scene.placeAimed(m, placeFrom(this.bag(), this.muleIfNear), (b) => {
-      if (this.base.beltAt(b.x, b.y, b.z)) why.text = "Can't place a block on a belt";
-      else if (this.base.protects(b)) why.text = "Can't place a block in a machine's, the builder's or a hatch's footprint";
-      else if (this.base.rampUnder(b.x, b.y, b.z)) why.text = 'A belt ramp runs under it';
+      const base = blockRefusal(this.base, b);
+      if (base) why.text = base;
       else if (!seals(m) && this.base.refusesLeaky(b, leaks)) why.text = 'That block leaks: use brick, glass or cut stone';
       else if (this.player.overlaps(b)) why.text = "Can't place a block where you stand";
       else return false;
@@ -1834,7 +1911,7 @@ export class GameSession {
   }
 
   /**
-   * A key while build mode is open: 1 to 6 choose, R turns, X takes back, B or Esc close; V, G and the
+   * A key while build mode is open: 1 to 0 choose, R turns, X takes back, B or Esc close; V, G and the
    * backquote act as usual (false: not handled here); the rest wait until build mode closes.
    */
   private buildKey(a: Action): boolean {
@@ -1882,6 +1959,7 @@ export class GameSession {
     b.update(dt, this.base, cam.position, dir, this.solid, {
       place: { world: this.worldSolid, lander: this.lander.at, bodies, short: this.shortFor },
       hatch,
+      power: this.powerEnv(bodies),
       belt: { ...hatch, floorAt: this.beltFloor },
       aimCell: () => this.scene.dig?.aim(cam.position, dir, T.base.reach)?.place ?? null,
       // Where a block would go: the aimed partial ground itself, unless it is kept for a piece (conveyor belts, 2); the
@@ -1903,6 +1981,11 @@ export class GameSession {
    */
   private readonly beltFloor: NonNullable<BeltEnv['floorAt']> = (c) =>
     replacesGround(this.scene.dig?.info(c) ?? null) ? cellFloor(this.worldSolid, c) : null;
+
+  /** What planning a pole or lamp needs: open cells, the kit, and who stands about. */
+  private powerEnv(bodies: readonly Vec3[] = this.standing()): PowerEnv {
+    return { open: this.powerOpen, short: this.shortFor, bodies };
+  }
 
   /** Who no module may be built on: the player, the mule and the bodies lying on the ground (feet). */
   private standing(): Vec3[] {
@@ -1945,7 +2028,7 @@ export class GameSession {
     const cam = this.scene.camera;
     const hit = pickPiece(this.base, cam.position, cam.getWorldDirection(this.ray), T.base.reach);
     if (!hit) {
-      this.onMessage('Aim at a machine, a hatch or a belt to take it back', true);
+      this.onMessage('Aim at a machine, a hatch, a belt, a pole or a lamp to take it back', true);
       return;
     }
     this.setChest();
@@ -2347,6 +2430,8 @@ export class GameSession {
   private stepBase(dt: number): void {
     const b = this.base;
     b.step(dt, this.sun, this.feed);
+    // The lit lamps light the mine through the light grid, pushed only when the lit set changed.
+    this.lampLight.sync(b, this.pushLamps);
     b.topUp(this.shipAir);
     const shape = b.shape();
     if (shape !== this.shape) {

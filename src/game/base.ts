@@ -1411,6 +1411,14 @@ export interface PowerEnv {
   open(ix: number, iy: number, iz: number): boolean;
   /** Why the kit cannot give a piece, or null. */
   short(kind: BuildKind): string | null;
+  /** The player's and the mule's feet: no pole or lamp is put where they stand. Left out, nobody. */
+  bodies?: readonly Vec3[];
+}
+
+/** Whether anyone stands in `cells` cells stacked up from a cell (their radius past its edge counts). */
+function standsIn(env: PowerEnv, cell: Cell, cells: number): boolean {
+  const rect = hatchRect(cell);
+  return !!env.bodies?.some((b) => distToRect(rect, b) < T.onFoot.radius && b.y < cell.y + cells && b.y + T.onFoot.height > cell.y);
 }
 
 /**
@@ -1607,6 +1615,7 @@ export function planPole(base: Base, cell: Cell, env: PowerEnv): PolePlacement {
     out.bracket = true;
     out.face = face;
   }
+  if (standsIn(env, cell, floor ? 2 : 1)) return fail('Blocked');
   if (wireHits(base, cellBox(cell, floor ? 2 : 1))) return fail(ON_WIRE);
   out.wires = wiresFor(base, polePoint(out), env);
   if (base.wires.length + out.wires.length > T.power.maxWires) return fail(TOO_MANY_WIRES);
@@ -1639,9 +1648,49 @@ export function planLamp(base: Base, kind: LampKind, cell: Cell, env: PowerEnv):
     if (env.open(x, y - 1, z)) return fail('It needs a floor');
     if (!env.open(x, y + 1, z) || taken(base, x, y + 1, z)) return fail('No room above it');
   }
+  if (standsIn(env, cell, kind === 'polelamp' ? 2 : 1)) return fail('Blocked');
   if (wireHits(base, cellBox(cell, kind === 'polelamp' ? 2 : 1))) return fail(ON_WIRE);
   const why = env.short(kind);
   return why ? fail(why) : out;
+}
+
+/**
+ * Why a block may not be placed in a cell for the base's sake (base part 1b, 4; mines stage 2), or null: a belt, a pole
+ * or a lamp in it, a machine's, the builder's or a hatch's footprint, a belt ramp under it, a wire through it.
+ */
+export function blockRefusal(base: Base, b: Cell): string | null {
+  if (base.beltAt(b.x, b.y, b.z)) return "Can't place a block on a belt";
+  const piece = base.powerPieceAt(b.x, b.y, b.z);
+  if (piece) return 'kind' in piece ? 'A lamp is there' : 'A power pole is there';
+  if (base.protects(b)) return "Can't place a block in a machine's, the builder's or a hatch's footprint";
+  if (base.rampUnder(b.x, b.y, b.z)) return 'A belt ramp runs under it';
+  if (wireHits(base, cellBox(b))) return ON_WIRE;
+  return null;
+}
+
+/** The light cell of each lamp lit in the last power step: a wall lamp's own cell, a pole lamp's cell above. */
+export function litLampCells(base: Base): Cell[] {
+  const out: Cell[] = [];
+  for (const l of base.lamps) if (base.lampOn(l.id)) out.push({ x: l.x, y: l.y + (l.kind === 'polelamp' ? 1 : 0), z: l.z });
+  return out;
+}
+
+/** Pushes the lit lamps' light cells to the light grid, only when `powerRevision` changed since the last push. */
+export class LampLight {
+  private rev = NaN;
+
+  /** Calls `set` with the lit lamps' cells when they changed (or after `reset`); true when it did. */
+  sync(base: Base, set: (cells: Cell[]) => void): boolean {
+    if (base.powerRevision === this.rev) return false;
+    this.rev = base.powerRevision;
+    set(litLampCells(base));
+    return true;
+  }
+
+  /** The next `sync` pushes whatever the revision: a new light grid. */
+  reset(): void {
+    this.rev = NaN;
+  }
 }
 
 /**

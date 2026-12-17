@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
-  Base, MOUNT_SIDES, NEW_NODE, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
+  Base, LampLight, MOUNT_SIDES, NEW_NODE, blockRefusal, litLampCells, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
   type PlaceEnv, type PowerEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
@@ -604,5 +604,61 @@ describe('the base runs its power through networks', () => {
     expect(r2).toBeGreaterThan(r1);
     base.step(1, 0, () => 0);
     expect(base.powerRevision).toBe(r2);
+  });
+});
+
+describe('the session\'s hooks', () => {
+  it('refuses a block in a pole\'s or a lamp\'s cell, or on a wire, with its own message', () => {
+    const { base, ids } = poles([20, 0, 0], [28, 0, 0]);
+    base.addWire(ids[0], ids[1]);
+    base.addLamp({ kind: 'lamp', x: 30, y: 1, z: 5, fromKit: true });
+    base.addLamp({ kind: 'polelamp', x: 32, y: 0, z: 5, fromKit: true });
+    base.addBelt({ x: 34, y: 0, z: 5, dir: 0, fromKit: true });
+    expect(blockRefusal(base, { x: 20, y: 0, z: 0 })).toBe('A power pole is there');
+    expect(blockRefusal(base, { x: 20, y: 1, z: 0 })).toBe('A power pole is there');
+    expect(blockRefusal(base, { x: 30, y: 1, z: 5 })).toBe('A lamp is there');
+    expect(blockRefusal(base, { x: 32, y: 1, z: 5 })).toBe('A lamp is there');
+    expect(blockRefusal(base, { x: 24, y: 1, z: 0 })).toBe(ON_WIRE);
+    expect(blockRefusal(base, { x: 34, y: 0, z: 5 })).toBe("Can't place a block on a belt");
+    expect(blockRefusal(base, { x: 24, y: 0, z: 0 })).toBeNull();
+    expect(blockRefusal(base, { x: 24, y: 1, z: 2 })).toBeNull();
+  });
+
+  it('refuses a pole or a lamp where someone stands', () => {
+    const base = new Base();
+    const at = (bodies: { x: number; y: number; z: number }[]): PowerEnv => ({ ...world(), bodies });
+    const feet = [{ x: 10.5, y: 0, z: 10.5 }];
+    expect(planPole(base, { x: 10, y: 0, z: 10 }, at(feet)).why).toBe('Blocked');
+    expect(planLamp(base, 'polelamp', { x: 10, y: 0, z: 10 }, at(feet)).why).toBe('Blocked');
+    // Standing right beside the cell, within a body's radius of its edge.
+    expect(planPole(base, { x: 10, y: 0, z: 10 }, at([{ x: 11.2, y: 0, z: 10.5 }])).why).toBe('Blocked');
+    // A wall lamp up a wall over someone's head: their 1.8 m reaches into the cell at y = 1.
+    expect(planLamp(base, 'lamp', { x: 10, y: 1, z: 10 }, { ...world([key(11, 1, 10)]), bodies: feet }).why).toBe('Blocked');
+    expect(planLamp(base, 'lamp', { x: 10, y: 4, z: 10 }, { ...world([key(11, 4, 10)]), bodies: feet }).why).toBeNull();
+    expect(planPole(base, { x: 10, y: 0, z: 10 }, at([{ x: 13, y: 0, z: 10.5 }])).why).toBeNull();
+  });
+
+  it('lists each lit lamp\'s light cell (a pole lamp\'s is the cell above), and pushes it only when the lit lamps change', () => {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2] }).id;
+    const pole = base.addPole({ x: 8, y: 0, z: -1, bracket: false, fromKit: true }).id;
+    base.addWire(solar, pole);
+    base.addLamp({ kind: 'lamp', x: 10, y: 1, z: -1, fromKit: true });
+    base.addLamp({ kind: 'polelamp', x: 8, y: 0, z: 2, fromKit: true });
+    base.addLamp({ kind: 'lamp', x: 40, y: 1, z: 40, fromKit: true }); // near no pole: dark
+    const pushed: { x: number; y: number; z: number }[][] = [];
+    const light = new LampLight();
+    expect(light.sync(base, (c) => pushed.push(c))).toBe(true);
+    expect(pushed).toEqual([[]]);
+    expect(light.sync(base, (c) => pushed.push(c))).toBe(false);
+    base.step(1, 1, () => 0);
+    expect(litLampCells(base)).toEqual([{ x: 10, y: 1, z: -1 }, { x: 8, y: 1, z: 2 }]);
+    expect(light.sync(base, (c) => pushed.push(c))).toBe(true);
+    expect(pushed[1]).toEqual([{ x: 10, y: 1, z: -1 }, { x: 8, y: 1, z: 2 }]);
+    base.step(1, 1, () => 0);
+    expect(light.sync(base, (c) => pushed.push(c))).toBe(false);
+    light.reset();
+    expect(light.sync(base, (c) => pushed.push(c))).toBe(true);
+    expect(pushed).toHaveLength(3);
   });
 });

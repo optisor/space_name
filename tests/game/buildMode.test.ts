@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { BUILD_KINDS } from '../../src/data/modules';
-import { Base, dirFacing, type BeltEnv, type HatchEnv, type PlaceEnv } from '../../src/game/base';
+import { Base, MOUNT_SIDES, dirFacing, planLamp, planPole, type BeltEnv, type HatchEnv, type PlaceEnv, type PowerEnv } from '../../src/game/base';
 import { BuildMode, buildKeyIndex, snapYaw, type BuildEnv } from '../../src/game/buildMode';
 import { ModelMaterials } from '../../src/game/itemModels';
 import type { Solidity } from '../../src/game/player';
@@ -14,9 +14,13 @@ const STEP = (15 * Math.PI) / 180;
 const place = (o: Partial<PlaceEnv> = {}): PlaceEnv => ({ world: FLAT, lander: { x: 0, y: 0, z: 0 }, bodies: [], short: () => null, ...o });
 const hatch = (o: Partial<HatchEnv> = {}): HatchEnv => ({ world: (_x, y) => (y < 0 ? BASALT : EMPTY), lander: { x: 0, y: 0, z: 0 }, bodies: [], short: () => null, ...o });
 const belt = (o: Partial<BeltEnv> = {}): BeltEnv => ({ ...hatch(), ...o });
-const env = (o: { place?: Partial<PlaceEnv>; hatch?: Partial<HatchEnv>; belt?: Partial<BeltEnv>; cell?: Cell | null } = {}): BuildEnv => {
+/** Ground under y = 0, and a ceiling at y = 3 when `tunnel`. */
+const power = (o: Partial<PowerEnv> & { tunnel?: boolean } = {}): PowerEnv => ({
+  open: (_x, y) => y >= 0 && (!o.tunnel || y < 3), short: () => null, bodies: [], ...o,
+});
+const env = (o: { place?: Partial<PlaceEnv>; hatch?: Partial<HatchEnv>; belt?: Partial<BeltEnv>; power?: Partial<PowerEnv> & { tunnel?: boolean }; cell?: Cell | null } = {}): BuildEnv => {
   const cell = () => (o.cell === undefined ? { x: 20, y: 0, z: 0 } : o.cell);
-  return { place: place(o.place), hatch: hatch(o.hatch), belt: belt(o.belt), aimCell: cell, beltCell: cell };
+  return { place: place(o.place), hatch: hatch(o.hatch), belt: belt(o.belt), power: power(o.power), aimCell: cell, beltCell: cell };
 };
 const EYE = { x: 20, y: 1.65, z: 6 };
 const l = Math.hypot(1.65, 6);
@@ -177,6 +181,75 @@ describe('build mode', () => {
     b.close();
     expect(b.placement).toBeNull();
     expect(added[0].visible).toBe(false);
+  });
+
+  it('chooses the pole, the battery and the two lamps with keys 7, 8, 9 and 0', () => {
+    expect(['build7', 'build8', 'build9', 'build10'].map((k) => BUILD_KINDS[buildKeyIndex(k as Parameters<typeof buildKeyIndex>[0])]))
+      .toEqual(['pole', 'battery', 'lamp', 'polelamp']);
+    const { b } = mode();
+    b.start(0);
+    expect(b.choose(buildKeyIndex('build10'))).toBe(true);
+    expect(b.kind).toBe('polelamp');
+  });
+
+  it('stands a pole in the cell a block would go into, planned as planPole does: on a floor, or as a bracket', () => {
+    const { b, added } = mode();
+    b.start(0);
+    b.choose(6);
+    const base = new Base();
+    const p = b.update(0.016, base, EYE, AT_GROUND, FLAT, env())!;
+    expect(p).toEqual(planPole(base, { x: 20, y: 0, z: 0 }, power()));
+    expect(p).toMatchObject({ kind: 'pole', x: 20, y: 0, z: 0, bracket: false, why: null });
+    expect(added).toHaveLength(1);
+    const floorGhost = added[0];
+    expect(floorGhost.position.toArray()).toEqual([20.5, 0, 0.5]);
+    expect(floorGhost.quaternion.toArray()).toEqual([0, 0, 0, 1]);
+    expect(colourOf(floorGhost)).toBe(T.base.ghostOk);
+    // Under a ceiling: a bracket fixed to it, at the cell's middle, turned to face up.
+    const up = b.update(0.016, base, EYE, AT_GROUND, FLAT, env({ cell: { x: 20, y: 2, z: 0 }, power: { tunnel: true } }))!;
+    expect(up).toMatchObject({ kind: 'pole', bracket: true, face: 1, why: null });
+    expect(added).toHaveLength(1);
+    expect(added[0]).not.toBe(floorGhost);
+    expect(added[0].position.toArray()).toEqual([20.5, 2.5, 0.5]);
+    const down = new THREE.Vector3(0, -1, 0).applyQuaternion(added[0].quaternion);
+    expect(down.toArray().map((v) => Math.round(v) + 0)).toEqual([...MOUNT_SIDES[1]]);
+    // Someone standing there: red, with the reason.
+    const stood = b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, env({ power: { bodies: [{ x: 20.5, y: 0, z: 0.5 }] } }))!;
+    expect(stood.why).toBe('Blocked');
+    expect(colourOf(added[0])).toBe(T.base.ghostBad);
+    expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, env({ cell: null }))).toBeNull();
+    expect(added[0].visible).toBe(false);
+  });
+
+  it('stands a wall lamp on its wall and a pole lamp on its floor, planned as planLamp does', () => {
+    const { b, added } = mode();
+    b.start(0);
+    b.choose(8);
+    const base = new Base();
+    const wall = power({ open: (x, y) => y >= 0 && x < 21 });
+    const p = b.update(0.016, base, EYE, AT_GROUND, FLAT, env({ cell: { x: 20, y: 1, z: 0 }, power: { open: wall.open } }))!;
+    expect(p).toEqual(planLamp(base, 'lamp', { x: 20, y: 1, z: 0 }, wall));
+    expect(p).toMatchObject({ kind: 'lamp', face: 3, why: null });
+    expect(added[0].position.toArray()).toEqual([20.5, 1.5, 0.5]);
+    const down = new THREE.Vector3(0, -1, 0).applyQuaternion(added[0].quaternion);
+    expect(down.toArray().map((v) => Math.round(v) + 0)).toEqual([...MOUNT_SIDES[3]]);
+    b.choose(9);
+    const q = b.update(0.016, base, EYE, AT_GROUND, FLAT, env())!;
+    expect(q).toEqual(planLamp(base, 'polelamp', { x: 20, y: 0, z: 0 }, power()));
+    expect(added).toHaveLength(1);
+    expect(added[0].position.toArray()).toEqual([20.5, 0, 0.5]);
+    expect(added[0].quaternion.toArray()).toEqual([0, 0, 0, 1]);
+    const bad = b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, env({ power: { short: () => 'None left in the kit' } }))!;
+    expect(bad.why).toBe('None left in the kit');
+  });
+
+  it('plans a battery like a machine', () => {
+    const { b } = mode();
+    b.start(0);
+    b.choose(7);
+    const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env())!;
+    expect(p).toMatchObject({ kind: 'battery', why: null });
+    expect(p.x).toBeCloseTo(20, 2);
   });
 
   it('takes its ghost out on dispose', () => {
