@@ -945,20 +945,31 @@ export class Base {
     const n = { solar: 0, generator: 0, extractor: 0 };
     for (const m of this.modules) if (m.kind === 'solar' || m.kind === 'generator' || m.kind === 'extractor') n[m.kind]++;
     const panelKW = MODULES.solar.kw * Math.max(0, sun);
-    // What each machine wants this step, as today: its share of the stores' room, at most its kW.
-    const splitWant = Math.min(this.water, Math.max(0, (B.oxygenMaxKg - this.oxygen) / B.o2PerWaterKg));
-    const genWant = n.generator ? Math.min(MODULES.generator.kw, (splitWant * B.splitKWhPerKg) / hours / n.generator) : 0;
-    const room = Math.max(0, B.waterMaxKg - this.water);
-    if (n.extractor && room > EPS && this.hopper <= EPS) this.hopper = Math.max(0, feed());
-    const meltWant = Math.min(room, this.hopper);
-    const extWant = n.extractor ? Math.min(MODULES.extractor.kw, (meltWant * B.meltKWhPerKg) / hours / n.extractor) : 0;
-
     const nodes: PowerNode[] = [], users: PowerUser[] = [];
     for (const p of this.poles) nodes.push({ id: p.id, ...polePoint(p) });
     for (const m of this.modules) {
       if (m.kind === 'solar') nodes.push({ id: m.id, ...accessPoint(m), kw: panelKW });
       else if (m.kind === 'battery') nodes.push({ id: m.id, ...accessPoint(m), battery: true });
     }
+    // The machines that can get power: joined to a network with solar giving power (machines never draw on batteries).
+    const fed = { generator: 0, extractor: 0 };
+    if (panelKW > 0) {
+      const net = networkOf(this), lit = new Set<number>();
+      for (const m of this.modules) if (m.kind === 'solar') lit.add(net.get(m.id)!);
+      for (const m of this.modules) {
+        if (m.kind !== 'generator' && m.kind !== 'extractor') continue;
+        const at = nearestNode(nodes, userPoint(this, m.id)!);
+        if (at !== null && lit.has(net.get(at)!)) fed[m.kind]++;
+      }
+    }
+    // What each machine wants this step, as today: its share of the stores' room among the machines that can run, at
+    // most its kW.
+    const splitWant = Math.min(this.water, Math.max(0, (B.oxygenMaxKg - this.oxygen) / B.o2PerWaterKg));
+    const genWant = Math.min(MODULES.generator.kw, (splitWant * B.splitKWhPerKg) / hours / Math.max(1, fed.generator));
+    const room = Math.max(0, B.waterMaxKg - this.water);
+    if (n.extractor && room > EPS && this.hopper <= EPS) this.hopper = Math.max(0, feed());
+    const meltWant = Math.min(room, this.hopper);
+    const extWant = Math.min(MODULES.extractor.kw, (meltWant * B.meltKWhPerKg) / hours / Math.max(1, fed.extractor));
     for (const l of this.lamps) users.push({ id: l.id, ...userPoint(this, l.id)!, kw: T.power.lampKW });
     for (const kind of ['generator', 'extractor'] as const) {
       for (const m of this.modules) if (m.kind === kind) users.push({ id: m.id, ...userPoint(this, m.id)!, kw: kind === 'generator' ? genWant : extWant, flexible: true });
@@ -1353,6 +1364,16 @@ export function userPoint(base: Base, id: number): Vec3 | null {
   if (l) return { x: l.x + 0.5, y: l.y + (l.kind === 'polelamp' ? T.power.poleLampLight : 0.5), z: l.z + 0.5 };
   const m = base.get(id);
   return m && (m.kind === 'generator' || m.kind === 'extractor') ? { x: m.x, y: m.y + 1, z: m.z } : null;
+}
+
+/** The node a user at `p` joins, as the power solver picks it: the nearest within the area, the lower id on a tie; null for none. */
+function nearestNode(nodes: readonly PowerNode[], p: Vec3): number | null {
+  let best: number | null = null, bestD2 = T.power.area * T.power.area;
+  for (const nd of nodes) {
+    const d2 = (nd.x - p.x) ** 2 + (nd.y - p.y) ** 2 + (nd.z - p.z) ** 2;
+    if (d2 < bestD2 - EPS || (Math.abs(d2 - bestD2) <= EPS && (best === null || nd.id < best))) { best = nd.id; bestD2 = d2; }
+  }
+  return best;
 }
 
 /** What planning poles, lamps and wires needs from the world. */

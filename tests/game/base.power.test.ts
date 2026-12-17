@@ -485,6 +485,56 @@ describe('the base runs its power through networks', () => {
     expect(lines(base, 1)).toContain('Not joined: 2 lamps, 1 machine');
   });
 
+  it('a joined generator takes the full want when another is near no pole', () => {
+    const base = new Base();
+    base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] });
+    base.add({ kind: 'generator', x: 5.5, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] });
+    const far = base.add({ kind: 'generator', x: 40, y: 0.2, z: 40, yaw: 0, legs: [...LEGS] }).id;
+    // A sourceless pole near another far generator does not count either.
+    base.add({ kind: 'generator', x: -40, y: 0.2, z: 40, yaw: 0, legs: [...LEGS] });
+    base.addPole({ x: -41, y: 0, z: 42, bracket: false, fromKit: true });
+    // Water for 1 kW of splitting this step: all of it is split by the one joined generator.
+    base.water = H / T.base.splitKWhPerKg;
+    base.step(1, 1, () => 0);
+    expect(base.water).toBeCloseTo(0, 12);
+    expect(base.network.machines[1]).toEqual({ name: 'Oxygen generator 1', text: 'Splitting water · 1.0 kW' });
+    expect(base.power.unjoined).toEqual([far]);
+  });
+
+  it('runs an extractor through a network', () => {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    base.add({ kind: 'extractor', x: 10.5, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] });
+    const pole = base.addPole({ x: 7, y: 0, z: -2, bracket: false, fromKit: true }).id;
+    base.addWire(solar, pole);
+    base.step(1, 1, () => 5);
+    expect(base.water).toBeCloseTo((2 * H) / T.base.meltKWhPerKg, 9);
+    expect(base.hopper).toBeCloseTo(5 - (2 * H) / T.base.meltKWhPerKg, 9);
+    expect(base.network.machines[1]).toEqual({ name: 'Water extractor 1', text: 'Melting ice · 2.0 kW' });
+  });
+
+  it('taking away a lit lamp bumps powerRevision', () => {
+    const { base, lamps } = lit();
+    base.step(1, 1, () => 0);
+    const r1 = base.powerRevision;
+    base.removeLamp(lamps[0]);
+    base.step(1, 1, () => 0);
+    expect(base.powerRevision).toBeGreaterThan(r1);
+  });
+
+  it('keeps network numbers from day to night', () => {
+    const base = new Base();
+    base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] });
+    const bat = base.add({ kind: 'battery', x: 30, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    base.charge.set(bat, 10);
+    base.addLamp({ kind: 'lamp', x: 31, y: 1, z: 0, fromKit: true });
+    base.step(1, 1, () => 0);
+    expect(lines(base, 1)).toContain('Network 2: 0.0 kW in · 0.1 kW used · battery 10/20 kWh');
+    base.step(1, 0, () => 0);
+    expect(lines(base, 0)).toContain('Network 1: 0.0 kW in · 0.0 kW used');
+    expect(lines(base, 0)).toContain('Network 2: 0.0 kW in · 0.1 kW used · battery 10/20 kWh');
+  });
+
   it('powerRevision rises only when the lit lamps change', () => {
     const { base } = lit();
     const r0 = base.powerRevision;

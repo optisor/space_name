@@ -205,6 +205,22 @@ describe('base screens', () => {
     expect(many[many.length - 1].text).toBe('and 4 more');
   });
 
+  it('keeps the power warnings when the list overflows', () => {
+    const l = baseScreen({
+      ...bs(),
+      machines: Array.from({ length: 6 }, (_, i) => ({ name: `Solar array ${i + 1}`, text: '0.8 kW' })),
+      networks: [{ id: 1, inKW: 0, usedKW: 0, batteryKWh: 0, batteryMaxKWh: 0, off: 3 }],
+      unjoined: { lamps: 2, machines: 1 },
+    });
+    expect(l).toHaveLength(MAX_SCREEN_LINES + 1);
+    const t = texts(l);
+    expect(t.slice(5)).toEqual([
+      'Solar array 1: 0.8 kW', 'Solar array 2: 0.8 kW', '3 lamps off: not enough power', 'Not joined: 2 lamps, 1 machine', 'and 5 more',
+    ]);
+    expect(l[7].warn).toBe(true);
+    expect(l[8].warn).toBe(true);
+  });
+
   it("adds the base's water and oxygen to life support once there is a base", () => {
     expect(texts(lifeScreen(sample())).some((t) => t.startsWith('Base'))).toBe(false);
     const l = lifeScreen({ ...sample(), base: { waterKg: 12.3, waterMaxKg: 2000, oxygenKg: 0.43, oxygenMaxKg: 200 } });

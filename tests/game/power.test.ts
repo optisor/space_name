@@ -58,6 +58,27 @@ describe('power networks', () => {
     expect(r.networks[0].usedKW).toBe(0);
   });
 
+  it('keeps a solar network listed at night, so the numbers stay the same', () => {
+    const at = (kw: number) => stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw }), node(5, 100, 0, 0, { battery: true })],
+      users: [lamp(10, 100)],
+      charge: new Map([[5, 10]]),
+    }), 1);
+    const day = at(2), night = at(0);
+    expect(day.networks.map((n) => n.id)).toEqual([1, 2]);
+    expect(night.networks.map((n) => n.id)).toEqual([1, 2]);
+    expect(night.networks[0]).toMatchObject({ inKW: 0, usedKW: 0, off: 0 });
+    expect(night.networks[1].usedKW).toBeCloseTo(0.1, 9);
+    expect(night.on.has(10)).toBe(true);
+  });
+
+  it('a solar network at night still has its lamps off and counted', () => {
+    const r = stepPower(input({ nodes: [node(1, 0, 0, 0, { kw: 0 })], users: [lamp(10, 1)] }), 1);
+    expect(r.on.size).toBe(0);
+    expect(r.networks).toHaveLength(1);
+    expect(r.networks[0].off).toBe(1);
+  });
+
   it('reports nothing for no sources and no users', () => {
     const r = stepPower(input({ nodes: [node(1, 0), node(2, 3)], wires: [{ a: 1, b: 2 }] }), 1);
     expect(r.networks).toEqual([]);

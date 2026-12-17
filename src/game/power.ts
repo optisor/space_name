@@ -106,13 +106,15 @@ export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = T
   for (const root of roots) {
     const members = rootNodes.get(root)!; // already in id order
     const joined = rootUsers.get(root) ?? [];
-    let solar = 0, giveCap = 0, batteries = 0;
+    let solar = 0, giveCap = 0, batteries = 0, panels = 0;
     for (const i of members) {
       const nd = nodes[i];
+      if (nd.kw !== undefined) panels++;
       if ((nd.kw ?? 0) > 0) solar += nd.kw!;
       if (nd.battery) batteries++;
     }
-    if (solar <= 0 && batteries === 0 && joined.length === 0) continue;
+    // A network with a solar array is listed even at night (kw 0), so the numbers stay the same from day to night.
+    if (panels === 0 && batteries === 0 && joined.length === 0) continue;
 
     // Battery limits for this step.
     const give = new Map<number, number>();

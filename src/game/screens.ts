@@ -209,8 +209,13 @@ export function baseScreen(s: BaseScreenState): ScreenLine[] {
   const loose = [u.lamps > 0 ? plural(u.lamps, 'lamp') : '', u.machines > 0 ? plural(u.machines, 'machine') : ''].filter((t) => t);
   if (loose.length) items.push({ text: `Not joined: ${loose.join(', ')}`, warn: true });
   const room = MAX_SCREEN_LINES - (out.length - 1);
-  const shown = items.length > room ? room - 1 : items.length;
-  out.push(...items.slice(0, shown));
-  if (items.length > shown) out.push({ text: `and ${items.length - shown} more` });
+  if (items.length <= room) {
+    out.push(...items);
+    return out;
+  }
+  // Too many: the warnings are never cut; the other lines fill what room is left, in order.
+  let left = room - 1 - Math.min(room - 1, items.filter((l) => l.warn).length), warns = room - 1 - left;
+  const shown = items.filter((l) => (l.warn ? warns-- > 0 : left-- > 0));
+  out.push(...shown, { text: `and ${items.length - shown.length} more` });
   return out;
 }
