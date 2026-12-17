@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
-  Base, LIFT_HERE, ON_WIRE, blockRefusal, digRefusal, pickPiece, plan, planBelt, planHatch, planLamp, planLift, planPole, planUpBelt,
+  Base, LIFT_HERE, LIFT_UNEVEN, ON_WIRE, blockRefusal, digRefusal, pickPiece, plan, planBelt, planHatch, planLamp, planLift, planPole, planUpBelt,
   takeBackRefusal, wireClear, type LiftEnv, type PlaceEnv,
 } from '../../src/game/base';
-import { LiftCage, liftStops, nearestStop } from '../../src/game/lift';
+import { LiftCage, liftStops, liftTop, nearestStop } from '../../src/game/lift';
 import type { Solidity } from '../../src/game/player';
 import { EMPTY, type CellAt } from '../../src/game/rooms';
 import { BASALT } from '../../src/geology/materials';
@@ -29,32 +29,43 @@ function shaft(dug: string[] = [], filled: string[] = [], depth = 10) {
 const lenv = (open: (x: number, y: number, z: number) => boolean, o: Partial<LiftEnv> = {}): LiftEnv =>
   ({ open, surface: () => 0, short: () => null, ...o });
 /** A tunnel off the shaft along +x at floor height y, 2 cells high and n long. */
-const tunnel = (y: number, n = 4): string[] => Array.from({ length: n }, (_, i) => [key(i + 1, y, 0), key(i + 1, y + 1, 0)]).flat();
+const tunnel = (y: number, n = 4, h = 2): string[] =>
+  Array.from({ length: n }, (_, i) => Array.from({ length: h }, (_, k) => key(i + 1, y + k, 0))).flat();
 
 describe('liftStops', () => {
-  const run = { x: 0, z: 0, y0: -10, y1: 1 };
+  const run = { x: 0, z: 0, y0: -10, y1: 0 };
 
-  it('stops at the bottom, the top, the surface and every tunnel off the shaft', () => {
+  it('stops at the bottom, every tunnel off the shaft, and the top, flush with the ground', () => {
     const w = shaft(tunnel(-7));
-    // The surface (y 0): open beside the shaft, ground below.
-    expect(liftStops(run, w.open)).toEqual([-10, -7, 0, 1]);
+    expect(liftStops(run, w.open)).toEqual([-10, -7, 0]);
+  });
+
+  it('a tunnel 3 cells tall is one stop, and one opening at the bottom adds none', () => {
+    expect(liftStops(run, shaft(tunnel(-7, 4, 3)).open)).toEqual([-10, -7, 0]);
+    expect(liftStops(run, shaft(tunnel(-10)).open)).toEqual([-10, 0]);
+  });
+
+  it('in a 2 by 2 shaft, the open column beside it is no stop', () => {
+    const wide = (x: number, y: number, z: number) => ((x === 0 || x === 1) && (z === 0 || z === 1) && y >= -10) || y >= 0;
+    expect(liftStops(run, wide)).toEqual([-10, 0]);
+    expect(planLift(new Base(), { x: 0, y: -10, z: 0 }, lenv(wide))).toMatchObject({ x: 0, z: 0, y0: -10, y1: 0, why: null });
   });
 
   it('finds a tunnel dug later, and drops one filled', () => {
     const w = shaft(tunnel(-7));
     for (const k of tunnel(-4)) w.dug.add(k);
-    expect(liftStops(run, w.open)).toEqual([-10, -7, -4, 0, 1]);
+    expect(liftStops(run, w.open)).toEqual([-10, -7, -4, 0]);
     // Filling the tunnel's mouth (both cells beside the shaft) ends that stop.
     w.filled.add(key(1, -7, 0));
     w.filled.add(key(1, -6, 0));
-    expect(liftStops(run, w.open)).toEqual([-10, -4, 0, 1]);
+    expect(liftStops(run, w.open)).toEqual([-10, -4, 0]);
   });
 
   it('needs headroom: a side cell with the cell above it closed is no stop', () => {
     const w = shaft([key(-1, -5, 0)]);
-    expect(liftStops(run, w.open)).toEqual([-10, 0, 1]);
+    expect(liftStops(run, w.open)).toEqual([-10, 0]);
     w.dug.add(key(-1, -4, 0));
-    expect(liftStops(run, w.open)).toEqual([-10, -5, 0, 1]);
+    expect(liftStops(run, w.open)).toEqual([-10, -5, 0]);
   });
 
   it('picks the nearest stop', () => {
@@ -93,18 +104,19 @@ describe('LiftCage', () => {
 });
 
 describe('planLift', () => {
-  it('lays from the shaft floor to one above the surface, and building takes it from the kit', () => {
+  it('lays from the shaft floor to flush with the ground, the cage\'s room over it, and building takes it from the kit', () => {
     const base = new Base();
     const p = planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft().open));
-    expect(p).toEqual({ kind: 'lift', x: 0, z: 0, y0: -10, y1: 1, why: null });
-    // The surface's height decides the top: the first cell whose middle is at or over the ground plus 1.
-    expect(planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft().open, { surface: () => 0.6 })).y1).toBe(2);
+    expect(p).toEqual({ kind: 'lift', x: 0, z: 0, y0: -10, y1: 0, why: null });
+    // A tunnel part way up, under rock, is not the top.
+    expect(planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft(tunnel(-7)).open)).y1).toBe(0);
     base.build(p, true);
-    expect(base.lifts).toEqual([{ id: 1, x: 0, z: 0, y0: -10, y1: 1, cage: -10, fromKit: true }]);
+    expect(base.lifts).toEqual([{ id: 1, x: 0, z: 0, y0: -10, y1: 0, cage: -10, fromKit: true }]);
     expect(base.kit.lift).toBe(STARTER_KIT.lift - 1);
+    expect(liftTop(base.lifts[0])).toBe(Math.ceil(T.lift.cageHeight) - 1);
     expect(base.liftAt(0, -10, 0)).toBe(base.lifts[0]);
-    expect(base.liftAt(0, 1, 0)).toBe(base.lifts[0]);
-    expect(base.liftAt(0, 2, 0)).toBeNull();
+    expect(base.liftAt(0, 2, 0)).toBe(base.lifts[0]);
+    expect(base.liftAt(0, 3, 0)).toBeNull();
     expect(base.liftAt(0, -11, 0)).toBeNull();
     // A second one in the same shaft is blocked.
     expect(planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft().open)).why).toBe('Blocked');
@@ -115,17 +127,37 @@ describe('planLift', () => {
     expect(planLift(base, { x: 0, y: -11, z: 0 }, lenv(shaft().open)).why).toBe('Blocked');
     expect(planLift(base, { x: 0, y: -9, z: 0 }, lenv(shaft().open)).why).toBe('Needs ground under it');
     expect(planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft([], [key(0, -3, 0)]).open)).why).toBe('Blocked');
-    // The top cell must be open too.
+    // The cage's room over the top must be open too.
     expect(planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft([], [key(0, 1, 0)]).open)).why).toBe('Blocked');
+    expect(planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft([], [key(0, 2, 0)]).open)).why).toBe('Blocked');
+  });
+
+  it('in a shaft dug from a quarry floor, tops out at the quarry floor', () => {
+    // A quarry 10 deep over x, z in -5..5; the shaft goes on down from its floor (y -10) to y -20.
+    const quarry = (x: number, y: number, z: number): boolean => {
+      if (Math.abs(x) <= 5 && Math.abs(z) <= 5 && y >= -10) return true;
+      if (x === 0 && z === 0 && y >= -20) return true;
+      return y >= 0;
+    };
+    expect(planLift(new Base(), { x: 0, y: -20, z: 0 }, lenv(quarry))).toMatchObject({ y0: -20, y1: -10, why: null });
+  });
+
+  it('starts one up on partial ground fuller than a belt takes, and refuses less full', () => {
+    const base = new Base();
+    const filled = shaft([], [key(0, -10, 0)]);
+    const full = planLift(base, { x: 0, y: -10, z: 0 }, lenv(filled.open, { floorAt: (c) => (c.y === -10 ? 0.9 : null) }));
+    expect(full).toMatchObject({ y0: -9, y1: 0, why: null });
+    const low = planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft().open, { floorAt: (c) => (c.y === -10 ? 0.3 : null) }));
+    expect(low.why).toBe(LIFT_UNEVEN);
   });
 
   it('is refused too tall, and out of a shaft under 2 m deep', () => {
     const base = new Base();
     const deep = shaft([], [], 45);
     expect(planLift(base, { x: 0, y: -45, z: 0 }, lenv(deep.open)).why).toBe('Too tall for a lift');
-    // 40 cells: y0 -38 up to y1 1.
-    expect(planLift(base, { x: 0, y: -38, z: 0 }, lenv(shaft([], [], 38).open)).why).toBeNull();
-    expect(planLift(base, { x: 0, y: -39, z: 0 }, lenv(shaft([], [], 39).open)).why).toBe('Too tall for a lift');
+    // 40 cells: y0 -39 up to y1 0.
+    expect(planLift(base, { x: 0, y: -39, z: 0 }, lenv(shaft([], [], 39).open)).why).toBeNull();
+    expect(planLift(base, { x: 0, y: -40, z: 0 }, lenv(shaft([], [], 40).open)).why).toBe('Too tall for a lift');
     // On the surface, and in a 1 m pit.
     expect(planLift(base, { x: 5, y: 0, z: 5 }, lenv(shaft().open)).why).toBe('Lay it at the bottom of a shaft');
     expect(planLift(base, { x: 0, y: -1, z: 0 }, lenv(shaft([], [], 1).open)).why).toBe('Lay it at the bottom of a shaft');
@@ -181,8 +213,10 @@ describe('the lift in the base', () => {
     const base = withLift();
     expect(LIFT_HERE).toBe('The lift runs there');
     expect(blockRefusal(base, { x: 0, y: -4, z: 0 })).toBe(LIFT_HERE);
+    // The cage's room over the top stop is the lift's too.
     expect(blockRefusal(base, { x: 0, y: 1, z: 0 })).toBe(LIFT_HERE);
-    expect(blockRefusal(base, { x: 0, y: 2, z: 0 })).toBeNull();
+    expect(blockRefusal(base, { x: 0, y: 2, z: 0 })).toBe(LIFT_HERE);
+    expect(blockRefusal(base, { x: 0, y: 3, z: 0 })).toBeNull();
     expect(planBelt(base, { x: 0, y: -10, z: 0 }, 0, benv).why).toBe(LIFT_HERE);
     expect(planUpBelt(base, { x: 0, y: -10, z: 0 }, 0, benv).why).toBe(LIFT_HERE);
     expect(planPole(base, { x: 0, y: -10, z: 0 }, penv).why).toBe(LIFT_HERE);
@@ -202,7 +236,8 @@ describe('the lift in the base', () => {
   it('keeps no wire through its cells, and keeps the block under its bottom', () => {
     const base = withLift();
     expect(wireClear(base, { x: -3, y: -5.5, z: 0.5 }, { x: 3, y: -5.5, z: 0.5 }, { open: () => true, short: () => null })).toBe(false);
-    expect(wireClear(base, { x: -3, y: 2.5, z: 0.5 }, { x: 3, y: 2.5, z: 0.5 }, { open: () => true, short: () => null })).toBe(true);
+    expect(wireClear(base, { x: -3, y: 2.5, z: 0.5 }, { x: 3, y: 2.5, z: 0.5 }, { open: () => true, short: () => null })).toBe(false);
+    expect(wireClear(base, { x: -3, y: 3.5, z: 0.5 }, { x: 3, y: 3.5, z: 0.5 }, { open: () => true, short: () => null })).toBe(true);
     expect(base.protects({ x: 0, y: -11, z: 0 })).toBe(true);
     expect(digRefusal(base, { x: 0, y: -11, z: 0 })).toBe('The lift stands on it');
     // Its walls may be dug: that is how stops are made.
@@ -225,14 +260,14 @@ describe('the lift in the base', () => {
     const base = withLift();
     base.lifts[0].cage = -6;
     const j = JSON.parse(JSON.stringify(base.toJSON()));
-    expect(j.lifts).toEqual([{ id: 1, x: 0, z: 0, y0: -10, y1: 1, cage: -6, fromKit: true }]);
+    expect(j.lifts).toEqual([{ id: 1, x: 0, z: 0, y0: -10, y1: 0, cage: -6, fromKit: true }]);
     const back = Base.fromJSON(j);
     expect(back.lifts).toEqual(base.lifts);
     expect(back.toJSON()).toEqual(base.toJSON());
     j.lifts[0].cage = -6.6;
     expect(Base.fromJSON(j).lifts[0].cage).toBe(-7);
     j.lifts[0].cage = 7;
-    expect(Base.fromJSON(j).lifts[0].cage).toBe(1);
+    expect(Base.fromJSON(j).lifts[0].cage).toBe(0);
     j.lifts[0].cage = -20;
     expect(Base.fromJSON(j).lifts[0].cage).toBe(-10);
   });
@@ -253,6 +288,9 @@ describe('the lift in the base', () => {
     // A second lift sharing the first's cells.
     two.nextId = 10;
     two.lifts.push({ ...two.lifts[0], id: 5, y0: -4, y1: 3 });
+    expect(() => Base.fromJSON(two)).toThrow('Base is corrupt');
+    // One standing on the first's cage room (its top stop 0, room up to 2).
+    two.lifts[1] = { ...two.lifts[0], id: 5, y0: 2, y1: 6 };
     expect(() => Base.fromJSON(two)).toThrow('Base is corrupt');
     const notArray = good();
     notArray.lifts = {};

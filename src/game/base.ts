@@ -13,6 +13,7 @@ import { EMPTY, STEPS, UNKNOWN, cellKey, checkClosed, escapeStart, findEscapeLea
 import type { ShipAir } from './shipAir';
 import type { BaseScreenState } from './screens';
 import { stepPower, type PowerNet, type PowerNode, type PowerUser } from './power';
+import { LIFT_SIDES, liftTop } from './lift';
 
 const B = T.base;
 /** Leg lengths come from probed ground: this much past a limit still counts as within it. */
@@ -249,13 +250,16 @@ const sameCell = (a: Cell, b: Vec3): boolean => a.x === b.x && a.y === b.y && a.
 const validFace = (f: unknown): f is number => Number.isInteger(f) && (f as number) >= 0 && (f as number) < MOUNT_SIDES.length;
 /**
  * A lift (mines stage 4): a column of cells at (x, z) from its bottom cell y0, where the cage floor rests on the floor
- * below, up to its top cell y1, one above the ground's surface. `cage` is the cage floor's height, m.
+ * below, up to its top cell y1, whose floor is flush with the ground beside the shaft's mouth; the run takes the cells
+ * over y1 the cage reaches into there too, up to `liftTop`. `cage` is the cage floor's height, m.
  */
 export interface Lift { id: number; x: number; z: number; y0: number; y1: number; cage: number; fromKit: boolean }
 /** A new lift: its cage at the bottom unless given. */
 export type NewLift = Omit<Lift, 'id' | 'cage'> & { cage?: number };
 /** A refusal: the piece would take a lift's cell (mines stage 4). */
 export const LIFT_HERE = 'The lift runs there';
+/** A refusal: the lift's bottom cell holds partial ground too low to stand the cage on. */
+export const LIFT_UNEVEN = 'Not level: dig the floor clear first';
 /** A wire between two nodes: a node is a pole's id, or a source's (solar array or battery) module id. */
 export interface Wire { a: number; b: number }
 /** In a planned wire, the piece being planned, which has no id yet: `Base.build` puts the new id in its place. */
@@ -383,9 +387,9 @@ export class Base {
     return l;
   }
 
-  /** The lift whose run takes a cell, or null. */
+  /** The lift whose run takes a cell (y0 up to `liftTop`), or null. */
   liftAt(x: number, y: number, z: number): Lift | null {
-    for (const l of this.lifts) if (l.x === x && l.z === z && y >= l.y0 && y <= l.y1) return l;
+    for (const l of this.lifts) if (l.x === x && l.z === z && y >= l.y0 && y <= liftTop(l)) return l;
     return null;
   }
 
@@ -1025,7 +1029,7 @@ export class Base {
             if (!l || typeof l !== 'object' || ![l.x, l.z, l.y0, l.y1].every(Number.isInteger) || typeof l.fromKit !== 'boolean' || !fin(l.cage)) throw bad();
             const y0 = l.y0 as number, y1 = l.y1 as number;
             if (y1 <= y0 || y1 - y0 >= LIFT_SANE) throw bad();
-            if (b.lifts.some((o2) => o2.x === l.x && o2.z === l.z && o2.y0 <= y1 && y0 <= o2.y1)) throw bad();
+            if (b.lifts.some((o2) => o2.x === l.x && o2.z === l.z && o2.y0 <= liftTop({ y1 }) && y0 <= liftTop(o2))) throw bad();
             const cage = Math.min(y1, Math.max(y0, Math.round(l.cage)));
             b.lifts.push({ id: newId(l.id), x: l.x as number, z: l.z as number, y0, y1, cage, fromKit: l.fromKit });
           }
@@ -1148,11 +1152,13 @@ export class Base {
     // A lift is a fixed user at its top cell's middle while it wants power (mines stage 4), else not a user at all.
     for (const l of this.lifts) if (this.liftWants.get(l.id)) users.push({ id: l.id, ...liftPoint(l), kw: T.power.liftKW });
     const r = stepPower({ nodes, wires, users, charge: this.charge }, hours);
-    // Which lifts have power: a wanting one when it got it; one wanting none when it would join a network with a source.
+    // Which lifts have power: a wanting one when it got it; one wanting none when it would join a network with a source
+    // that can give now.
     const ready = new Set<number>();
     if (this.lifts.length) {
+      // A source here is one that can give now: an array in sun, or a battery with charge.
       const net = networks(this, nodes.map((nd) => nd.id)), sourced = new Set<number>();
-      for (const nd of nodes) if (nd.kw !== undefined || nd.battery) sourced.add(net.get(nd.id)!);
+      for (const nd of nodes) if ((nd.kw ?? 0) > EPS || (nd.battery && (this.charge.get(nd.id) ?? 0) > EPS)) sourced.add(net.get(nd.id)!);
       for (const l of this.lifts) {
         if (this.liftWants.get(l.id)) {
           if (r.on.has(l.id)) ready.add(l.id);
@@ -1607,20 +1613,29 @@ export function planUpBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): Belt
 export interface LiftEnv {
   /** Whether a world cell is open (no ground or block in it). */
   open(ix: number, iy: number, iz: number): boolean;
-  /** The ground's surface height over a column's middle, m: the planet's undug ground, not the shaft's floor. */
+  /**
+   * The planet's original ground height over a column's middle, m (undug): only how high a column must be open to
+   * count as open to the sky.
+   */
   surface(x: number, z: number): number;
+  /** How far up a cell its partial ground is (0..1), or null where it holds none, as for belts. Left out, none. */
+  floorAt?: (cell: Cell) => number | null;
   /** Why the kit cannot give a piece, or null. */
   short(kind: BuildKind): string | null;
 }
-/** A lift to lay: its column (x, z) from its bottom cell y0 to its top cell y1. */
+/** A lift to lay: its column (x, z) from its bottom cell y0 to its top stop's cell y1. */
 export interface LiftPlacement { kind: 'lift'; x: number; z: number; y0: number; y1: number; why: string | null }
 
 /**
- * Works out a lift laid from an aimed floor cell (mines stage 4): the cell open on closed ground; the run going up
- * through open cells to the first cell whose middle is at or over the ground's surface plus 1, its top (y1), open too;
- * no taller than lift.maxHeight; at least 2 of its cells under the surface (a shaft, not a pit); no belt, upright belt
- * or its tip-out, belt ramp, pole, lamp, hatch, other lift, machine, the builder, an arm post or the loading port in
- * any cell of it; no wire through it; then the kit.
+ * Works out a lift laid from an aimed floor cell (mines stage 4). The aimed cell holding partial ground fuller than
+ * T.belts.maxFloor starts it one cell up; partial ground less full is refused (LIFT_UNEVEN). Its bottom cell (y0)
+ * is open on closed ground. Going up through open cells, its top stop (y1) is the first cell whose column is open to
+ * the sky (from it up to 3 cells over it and to 2 m over the column's original ground) with a floor beside it to step
+ * out onto: a side cell open, on closed ground, and open to the sky too. A closed cell on the way: blocked; none
+ * within lift.maxHeight cells: too tall. A top under 2 cells up is looked past (in a shaft 2 wide the bottom beside it
+ * reads as a floor open to the sky) to one from 2 up; with none, it is not a shaft. The cells over y1 the cage reaches into (`liftTop`) must be open.
+ * No belt, upright belt or its tip-out, belt ramp, pole, lamp, hatch, other lift, machine, the builder, an arm post or
+ * the loading port in any cell of the run; no wire through it; then the kit.
  */
 export function planLift(base: Base, cell: Cell, env: LiftEnv): LiftPlacement {
   const { x, z } = cell;
@@ -1629,31 +1644,51 @@ export function planLift(base: Base, cell: Cell, env: LiftEnv): LiftPlacement {
     out.why = why;
     return out;
   };
-  if (!env.open(x, cell.y, z)) return fail('Blocked');
-  if (env.open(x, cell.y - 1, z)) return fail('Needs ground under it');
-  const surface = env.surface(x + 0.5, z + 0.5), top = surface + 1, max = T.lift.maxHeight;
-  let y1 = cell.y;
-  for (; y1 + 0.5 < top - EPS; y1++) {
-    if (y1 - cell.y + 1 > max) return fail('Too tall for a lift');
-    if (!env.open(x, y1, z)) return fail('Blocked');
+  const floor = env.floorAt?.(cell) ?? null;
+  if (floor !== null && floor > EPS) {
+    if (floor <= T.belts.maxFloor + EPS) return fail(LIFT_UNEVEN);
+    out.y0 = out.y1 = cell.y + 1;
   }
-  out.y1 = y1;
-  if (y1 - cell.y + 1 > max) return fail('Too tall for a lift');
-  if (!env.open(x, y1, z)) return fail('Blocked');
-  // How many of its cells are under the ground: a shaft at least 2 deep.
-  let under = 0;
-  for (let y = cell.y; y <= y1 && y + 0.5 < surface - EPS; y++) under++;
-  if (under < 2) return fail('Lay it at the bottom of a shaft');
+  const y0 = out.y0;
+  if (!env.open(x, y0, z)) return fail('Blocked');
+  if (env.open(x, y0 - 1, z)) return fail('Needs ground under it');
+  // Whether a column is open from y up to 3 cells over it and to 2 m over its original ground.
+  const sky = (cx: number, cz: number, y: number): boolean => {
+    const top = Math.max(y + 3, Math.ceil(env.surface(cx + 0.5, cz + 0.5) + 2) - 1);
+    for (let k = y; k <= top; k++) if (!env.open(cx, k, cz)) return false;
+    return true;
+  };
+  const stepOut = (y: number): boolean => LIFT_SIDES.some(([dx, dz]) =>
+    env.open(x + dx, y, z + dz) && !env.open(x + dx, y - 1, z + dz) && sky(x + dx, z + dz, y));
+  // The first top from a height up; null at a closed cell or past maxHeight.
+  const find = (from: number): number | null => {
+    for (let y = from; y - y0 + 1 <= T.lift.maxHeight; y++) {
+      if (!env.open(x, y, z)) return null;
+      if (stepOut(y) && sky(x, z, y)) return y;
+    }
+    return null;
+  };
+  const first = find(y0);
+  if (first === null) {
+    for (let y = y0; y - y0 + 1 <= T.lift.maxHeight; y++) if (!env.open(x, y, z)) return fail('Blocked');
+    return fail('Too tall for a lift');
+  }
+  // A top under 2 cells up may be only the shaft's own bottom beside it (a shaft 2 wide): look on from 2 up.
+  const y1 = first - y0 >= 2 ? first : find(y0 + 2);
+  out.y1 = y1 ?? first;
+  if (y1 === null) return fail('Lay it at the bottom of a shaft');
+  const top = liftTop(out);
+  for (let y = y1 + 1; y <= top; y++) if (!env.open(x, y, z)) return fail('Blocked');
   const rect = hatchRect(cell);
-  for (let y = cell.y; y <= y1; y++) {
+  for (let y = y0; y <= top; y++) {
     if (base.beltAt(x, y, z) || base.tipsOutAt(x, y, z) || base.rampUnder(x, y, z)) return fail('Blocked');
     if (base.powerPieceAt(x, y, z) || base.hatchAt(x, y, z) || base.liftAt(x, y, z)) return fail('Blocked');
   }
-  const y0 = cell.y, yTop = y1 + 1;
+  const yTop = top + 1;
   if (base.modules.some((m) => m.y - Math.max(0, ...m.legs) < yTop && m.y + MODULES[m.kind].height > y0 && overlap(rect, rectOf(m)))) return fail('Blocked');
   if (base.builder && base.builder.y < yTop && base.builder.y + B.builder.size[1] > y0 && overlap(rect, builderRect(base.builder))) return fail('Blocked');
   if (fixtures(base).some((f) => overlap(rect, f))) return fail('Blocked');
-  if (wireHits(base, cellBox(cell, y1 - y0 + 1))) return fail(ON_WIRE);
+  if (wireHits(base, cellBox({ x, y: y0, z }, top - y0 + 1))) return fail(ON_WIRE);
   const why = env.short('lift');
   return why ? fail(why) : out;
 }
@@ -1801,7 +1836,7 @@ function pieceBoxes(base: Base): WireBox[] {
   // A belt metre's cell, and the cells over it its ramp rises into; a column's top metre's, and the cell it tips out into.
   for (const b of base.belts) out.push(cellBox(b, b.up ? (base.tipsOutAt(b.x, b.y + 1, b.z) ? 2 : 1) : 1 + base.rampUp(b)));
   // A lift's whole run.
-  for (const l of base.lifts) out.push(cellBox({ x: l.x, y: l.y0, z: l.z }, l.y1 - l.y0 + 1));
+  for (const l of base.lifts) out.push(cellBox({ x: l.x, y: l.y0, z: l.z }, liftTop(l) - l.y0 + 1));
   const u = base.builder;
   if (u) out.push(boxOf(builderRect(u), u.y, u.y + B.builder.size[1]), postBox(builderPost(u), u.yaw));
   const pt = base.port;
@@ -2178,7 +2213,7 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
   if (hullBlocked(kind, out.x, y, out.z, out.yaw, env.world)) return fail('Blocked');
   // A pole or lamp under, in or over its footprint, between its feet and its top.
   const feet = y - Math.max(0, ...out.legs), roof = y + MODULES[kind].height;
-  if (base.lifts.some((l) => l.y0 < roof && l.y1 + 1 > feet && own.some((r) => overlap(r, hatchRect(l))))) return fail(LIFT_HERE);
+  if (base.lifts.some((l) => l.y0 < roof && liftTop(l) + 1 > feet && own.some((r) => overlap(r, hatchRect(l))))) return fail(LIFT_HERE);
   const pieces: (Pole | Lamp)[] = [...base.poles, ...base.lamps];
   if (pieces.some((p) => p.y < roof && p.y + cellsTall(p) > feet && own.some((r) => overlap(r, hatchRect(p))))) return fail('Blocked');
   // Its footprint from its feet to its roof, and its arm's post.
@@ -2249,7 +2284,7 @@ export function pickPiece(base: Base, eye: Vec3, dir: Vec3, reach: number): Piec
   // A lift by its whole run; not from inside it, where every look would meet it.
   for (const l of base.lifts) {
     if (insideLift(l, eye)) continue;
-    const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [l.x, l.y0, l.z], [l.x + 1, l.y1 + 1, l.z + 1], bestT);
+    const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [l.x, l.y0, l.z], [l.x + 1, liftTop(l) + 1, l.z + 1], bestT);
     if (t < bestT) [best, bestT] = [{ kind: 'lift', lift: l }, t];
   }
   return best;
@@ -2270,7 +2305,7 @@ export function takeBackRefusal(base: Base, p: Piece, chest: Vec3): string | nul
 
 /** Whether a point is inside a lift's run. */
 const insideLift = (l: Lift, p: Vec3): boolean =>
-  p.x >= l.x && p.x <= l.x + 1 && p.z >= l.z && p.z <= l.z + 1 && p.y >= l.y0 && p.y <= l.y1 + 1;
+  p.x >= l.x && p.x <= l.x + 1 && p.z >= l.z && p.z <= l.z + 1 && p.y >= l.y0 && p.y <= liftTop(l) + 1;
 
 /** Why X may not take a machine back (base design, 5), or null: you are inside it. */
 export function removeRefusal(base: Base, id: number, chest: Vec3): string | null {

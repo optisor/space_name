@@ -6,7 +6,11 @@ import { TUNING as T } from '../data/tuning';
 export interface LiftRun { x: number; z: number; y0: number; y1: number }
 
 /** The four sides of the shaft, in x and z. */
-const SIDES: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+export const LIFT_SIDES: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const SIDES = LIFT_SIDES;
+
+/** The top cell a lift's run takes: the cage at its top stop (y1) reaches up through lift.cageHeight. */
+export const liftTop = (l: { y1: number }): number => l.y1 + Math.ceil(T.lift.cageHeight) - 1;
 
 /**
  * The cage floor heights a lift stops at, bottom to top (mines design, 4): its bottom (y0) and top (y1), and every y
@@ -33,7 +37,10 @@ export function nearestStop(stops: readonly number[], y: number): number {
   let best = y, bestD = Infinity;
   for (const s of stops) {
     const d = Math.abs(s - y);
-    if (d < bestD) [best, bestD] = [s, d];
+    if (d < bestD) {
+      best = s;
+      bestD = d;
+    }
   }
   return best;
 }

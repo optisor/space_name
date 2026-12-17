@@ -944,12 +944,20 @@ describe('lifts on the power networks', () => {
   });
 
   it('wanting nothing, it draws nothing, and reads as powered when joined to a network with a source', () => {
-    const { base, lamps, lift } = rig();
+    const { base, pole, lamps, lift } = rig();
     base.step(1, 1, () => 0);
     expect(base.power.networks[0].usedKW).toBeCloseTo(0.3, 9);
     for (const id of lamps) expect(base.lampOn(id)).toBe(true);
     expect(base.liftPowered(lift)).toBe(true);
-    // At night with no battery the network still has its solar array: it reads as powered until it is asked to move.
+    // At night with no battery nothing can give: it reads as unpowered, so its panel can say "No power".
+    base.step(1, 0, () => 0);
+    expect(base.liftPowered(lift)).toBe(false);
+    // An empty battery is no help; a charged one is.
+    const bat = base.add({ kind: 'battery', x: 4, y: 0.2, z: 4, yaw: 0, legs: [...LEGS] }).id;
+    base.addWire(bat, pole);
+    base.step(1, 0, () => 0);
+    expect(base.liftPowered(lift)).toBe(false);
+    base.charge.set(bat, 5);
     base.step(1, 0, () => 0);
     expect(base.liftPowered(lift)).toBe(true);
     // Near no node, or near a pole with no source.
@@ -987,5 +995,19 @@ describe('lifts on the power networks', () => {
     base.step(1, 1, () => 0);
     expect(base.power.networks[0].usedKW).toBeCloseTo(0.3, 9);
     expect(base.liftPowered(lift)).toBe(true);
+    // Wanting again, then the second array taken away mid-ride: the next tick puts it off.
+    base.liftWants.set(lift, true);
+    base.step(1, 1, () => 0);
+    expect(base.liftPowered(lift)).toBe(true);
+    base.remove(two);
+    base.step(1, 1, () => 0);
+    expect(base.liftPowered(lift)).toBe(false);
+  });
+
+  it('removing a lift forgets what it wanted', () => {
+    const { base, lift } = rig();
+    base.liftWants.set(lift, true);
+    base.removeLift(lift);
+    expect(base.liftWants.has(lift)).toBe(false);
   });
 });
