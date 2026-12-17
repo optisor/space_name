@@ -1,0 +1,418 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lifts, lamps and dark mines</title><style>
+  :root { --bg:#0d1117; --panel:#151b24; --ink:#e6edf3; --dim:#8b97a6; --line:#263040; --ok:#4fd27a; --bad:#ff5a4f; --air:#59b8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { padding:28px 36px 8px; }
+  h1 { margin:0 0 4px; font-size:24px; }
+  header p { margin:0; color:var(--dim); }
+  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(560px, 1fr)); gap:22px; padding:20px 36px 48px; }
+  .step { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .step h2 { margin:0; padding:12px 16px 4px; font-size:17px; }
+  .step h2 b { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:#2b3a52; margin-right:8px; font-size:14px; }
+  .step p { margin:0; padding:0 16px 14px; color:var(--dim); }
+  .stage { position:relative; height:380px; background:radial-gradient(ellipse at 50% 0%, #1d2638 0%, #0a0e15 75%); }
+  .stage > canvas { position:absolute; inset:0; width:100%; height:100%; }
+  /* HUD mock pieces */
+  .hud { position:absolute; font:600 13px/1.2 ui-monospace, Consolas, monospace; color:#dff3ff; text-shadow:0 1px 2px #000; }
+  .hud.tl { top:10px; left:12px; }
+  .hud.tr { top:10px; right:12px; text-align:right; }
+  .chip { display:inline-block; padding:4px 8px; border-radius:6px; background:#0008; border:1px solid #fff2; margin:0 0 4px; }
+  .chip.ok { color:var(--ok); border-color:#4fd27a66; }
+  .chip.bad { color:var(--bad); border-color:#ff5a4f88; animation:pulse 1s infinite alternate; }
+  .chip.air { color:var(--air); border-color:#59b8ff88; }
+  .msg { position:absolute; left:50%; top:16px; transform:translateX(-50%); padding:6px 12px; border-radius:6px; background:#000a; font:600 13px system-ui; white-space:nowrap; }
+  .msg.bad { color:#ffb3ad; border:1px solid #ff5a4f88; }
+  .msg.warn { color:#ffd27a; border:1px solid #ffd27a66; }
+  .bar { width:150px; height:8px; border-radius:4px; background:#fff2; overflow:hidden; display:inline-block; vertical-align:middle; margin-left:6px; }
+  .bar i { display:block; height:100%; background:var(--air); }
+  .hotbar { position:absolute; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:6px; }
+  .slot { position:relative; width:52px; height:52px; border-radius:8px; background:#0009; border:2px solid #fff2; display:grid; place-items:center; }
+  .slot.sel { border-color:#ffe38a; box-shadow:0 0 10px #ffe38a66; }
+  .slot canvas { position:static; width:40px; height:40px; }
+  .slot .n { position:absolute; right:3px; bottom:1px; font:700 11px ui-monospace, monospace; color:#fff; text-shadow:0 1px 2px #000; }
+  .badge { position:absolute; top:-8px; left:50%; transform:translateX(-50%); font:800 9px system-ui; letter-spacing:.04em; padding:2px 5px; border-radius:4px; background:var(--bad); color:#fff; text-transform:uppercase; }
+  .cross { position:absolute; left:50%; top:50%; width:14px; height:14px; transform:translate(-50%,-50%); }
+  .cross::before, .cross::after { content:""; position:absolute; background:#fff9; }
+  .cross::before { left:6px; top:0; width:2px; height:14px; } .cross::after { top:6px; left:0; height:2px; width:14px; }
+  @keyframes pulse { from { opacity:1 } to { opacity:.55 } }
+  /* builder screen */
+  .screen { position:absolute; inset:16px; border-radius:10px; background:linear-gradient(#18263a, #0f1724); border:1px solid #3b5878; padding:12px 14px; display:grid; grid-template-columns:1fr 150px; gap:12px; }
+  .screen h3 { margin:0 0 8px; font:700 13px system-ui; color:#9fc4ea; letter-spacing:.06em; text-transform:uppercase; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .card { background:#0c1420; border:1px solid #2c415c; border-radius:8px; padding:8px; text-align:center; }
+  .card canvas.big { width:72px; height:72px; }
+  .card .in { display:flex; align-items:center; justify-content:center; gap:3px; margin:4px 0 6px; font:700 12px ui-monospace, monospace; color:#9fb3c8; }
+  .card .in canvas { width:30px; height:30px; }
+  .card .name { font:600 11px system-ui; color:#c9d6e3; margin-top:-2px; }
+  .btns { display:flex; gap:3px; justify-content:center; }
+  .btns span { font:700 10px system-ui; padding:3px 5px; border-radius:4px; background:#2b4566; color:#dbe9f7; }
+  .q { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  .q .job { position:relative; width:42px; height:42px; border-radius:6px; background:#0c1420; border:1px solid #2c415c; display:grid; place-items:center; }
+  .q .job canvas { width:32px; height:32px; }
+  .q .job .p { position:absolute; left:3px; right:3px; bottom:3px; height:4px; background:#fff2; border-radius:2px; overflow:hidden; }
+  .q .job .p i { display:block; height:100%; background:#ffd27a; }
+  .side { border-left:1px solid #2c415c; padding-left:12px; font:600 12px ui-monospace, monospace; color:#bcd0e4; }
+  .side .row { display:flex; align-items:center; gap:6px; margin:6px 0; }
+  .side canvas { width:28px; height:28px; }
+  .take { margin-top:8px; display:inline-block; padding:5px 10px; border-radius:5px; background:#3b8a52; color:#fff; font:700 11px system-ui; }
+  .legend { grid-column:1 / -1; }
+  .legend .grid { display:flex; flex-wrap:wrap; gap:14px; padding:6px 16px 18px; }
+  .legend .it { width:92px; text-align:center; font:600 12px system-ui; color:#c9d6e3; }
+  .legend .it canvas { width:72px; height:72px; display:block; margin:0 auto 2px; }
+  .legend .it .v { font:800 12px system-ui; }
+  .legend .it .v.ok { color:var(--ok); } .legend .it .v.bad { color:var(--bad); }
+  .note { position:absolute; font:600 12px system-ui; color:#ffe6a8; background:#000a; border:1px solid #ffe6a855; padding:4px 8px; border-radius:6px; }
+
+.step.wide{grid-column:1/-1}
+.opts{display:grid;gap:14px;padding:0 16px 16px}
+.opt{background:#0b0f16;border:1px solid var(--line);border-radius:10px;padding:2px 0}
+.opt h3{margin:10px 12px 2px;font-size:15px}.opt p{padding:0 12px 12px}
+.mini{position:relative;height:220px}.mini>canvas{position:absolute;inset:0;width:100%;height:100%}
+.tb{position:absolute;left:0;right:0;top:0;height:66px;display:flex;align-items:center;align-content:center;gap:6px;padding:4px 10px;font:600 12px system-ui;color:#8b97a6;flex-wrap:wrap}
+.tb button{font:600 12px system-ui;background:#2b3442;color:#e6edf3;border:0;border-radius:5px;padding:4px 9px;cursor:pointer}.tb button.on{background:#7ff3ff;color:#0d1117}
+.tb span{margin-left:8px}.tb b{color:#e6edf3;min-width:34px}.tb input[type=range]{width:90px}.tb label{margin-left:8px;display:flex;gap:4px;align-items:center}
+.lmsg{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);color:#ffd27a;font:600 13px system-ui;background:#000a;padding:3px 10px;border-radius:6px}.lmsg:empty{display:none}
+.stage canvas{cursor:default}
+
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+</style></head><body><header><h1>Stage 6: lifting, lifts, lamps and dark mines</h1><p>Storyboard: cut-away pictures of a mine, not the working game. Screens marked <b>try it</b> work: click them. Seven questions at the bottom: click your picks and press Send my answers.</p></header><main></main><script>// Stage 6 storyboard: lifting straight up, lifts, lamps, and light fading underground. 2D cut-away pictures of a mine.
+const W = 30, H = 16, SURF = 4, FALL = 0.085;
+function blank() { const g = []; for (let y = 0; y < H; y++) { g.push([]); for (let x = 0; x < W; x++) g[y].push(y < SURF ? '.' : '#'); } return g; }
+function dig(g, x0, x1, y0, y1) { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) g[y][x] = '.'; return g; }
+function mine() { const g = blank(); dig(g, 8, 9, SURF, 14); dig(g, 10, 21, 9, 10); dig(g, 1, 7, 13, 14); dig(g, 10, 27, 13, 14); dig(g, 22, 27, SURF, 7); return g; }
+const isAir = (g, x, y) => x >= 0 && y >= 0 && x < W && y < H && g[y][x] !== '#';
+
+function lightMap(g, o) {
+  const N = W * H, sky = new Float32Array(N), lamp = new Float32Array(N), out = new Float32Array(N), id = (x, y) => y * W + x;
+  const model = o.model ?? 'A', fall = o.fall ?? FALL, air = (x, y) => isAir(g, x, y);
+  if (o.flat) { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (air(x, y)) sky[id(x, y)] = y < SURF ? 1 : 0.55; }
+  else {
+    const d = new Int16Array(N).fill(-1), q = [];
+    for (let y = 0; y < SURF; y++) for (let x = 0; x < W; x++) if (air(x, y)) { d[id(x, y)] = 0; q.push(x, y); }
+    for (let i = 0; i < q.length; i += 2) { const x = q[i], y = q[i + 1]; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (air(nx, ny) && d[id(nx, ny)] < 0) { d[id(nx, ny)] = d[id(x, y)] + 1; q.push(nx, ny); } } }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = id(x, y); if (d[i] < 0) continue;
+      if (y < SURF) { sky[i] = 1; continue; }
+      if (model === 'A') sky[i] = Math.max(0, 1 - d[i] * fall);
+      else if (model === 'B') sky[i] = Math.max(0, 1 - (y - SURF + 1) * fall);
+      else {
+        let hit = 0, n = 0;
+        for (let a = -75; a <= 75; a += 7.5) {
+          n++; const r = a * Math.PI / 180, dx = Math.sin(r), dy = -Math.cos(r); let px = x + 0.5, py = y + 0.5;
+          for (let s = 0; s < 80; s++) { px += dx * 0.25; py += dy * 0.25; const cx = Math.floor(px), cy = Math.floor(py); if (cy < SURF) { hit++; break; } if (!air(cx, cy)) break; }
+        }
+        sky[i] = Math.min(1, (hit / n) * 1.8);
+      }
+    }
+    if (model === 'C') for (let p = 0; p < 4; p++) for (let y = SURF; y < H; y++) for (let x = 0; x < W; x++) { if (!air(x, y)) continue; let m = sky[id(x, y)]; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (air(x + dx, y + dy)) m = Math.max(m, sky[id(x + dx, y + dy)] * 0.72); sky[id(x, y)] = m; }
+  }
+  for (const l of o.lamps ?? []) {
+    const R = l.reach ?? o.reach ?? 6, dist = new Float32Array(N).fill(1e9), done = new Uint8Array(N);
+    if (!air(l.x, l.y)) continue;
+    dist[id(l.x, l.y)] = 0;
+    for (;;) {
+      let bi = -1, bd = 1e9; for (let i = 0; i < N; i++) if (!done[i] && dist[i] < bd) { bd = dist[i]; bi = i; }
+      if (bi < 0 || bd > R) break; done[bi] = 1; const x = bi % W, y = (bi / W) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue; const nx = x + dx, ny = y + dy; if (!air(nx, ny)) continue;
+        if (dx && dy && !(air(x + dx, y) && air(x, y + dy))) continue;
+        const nd = bd + (dx && dy ? 1.414 : 1); if (nd < dist[id(nx, ny)]) dist[id(nx, ny)] = nd;
+      }
+    }
+    for (let i = 0; i < N; i++) {
+      if (dist[i] > R) continue; let v = 1 - dist[i] / R;
+      if (l.dir != null) { const x = i % W + 0.5 - (l.x + 0.5), y = ((i / W) | 0) + 0.5 - (l.y + 0.5); if (x || y) { const a = Math.abs(Math.atan2(y, x) - l.dir); if (Math.min(a, Math.PI * 2 - a) > 0.6) v = 0; } }
+      lamp[i] += v * (l.power ?? 1);
+    }
+  }
+  const amb = o.amb ?? 0;
+  for (let i = 0; i < N; i++) out[i] = amb + (1 - amb) * Math.min(1, Math.max(sky[i], lamp[i]));
+  return out;
+}
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const rgb = (a, b, t) => `rgb(${a.map((v, k) => Math.round(lerp(v, b[k], t))).join(',')})`;
+function drawMine(cv, o) {
+  const dpr = devicePixelRatio || 1, cw = cv.clientWidth, ch = cv.clientHeight;
+  if (cv.width !== Math.round(cw * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const v = o.view ?? { x0: 0, y0: 0, x1: W, y1: H }, vw = v.x1 - v.x0, vh = v.y1 - v.y0;
+  const s = Math.min(cw / vw, (ch - (o.top ?? 0)) / vh), ox = (cw - vw * s) / 2 - v.x0 * s, oy = (o.top ?? 0) + (ch - (o.top ?? 0) - vh * s) / 2 - v.y0 * s;
+  o._t = { s, ox, oy };
+  c.fillStyle = '#03050a'; c.fillRect(0, 0, cw, ch);
+  const g = o.g, L = o.dynamic || !o._L ? (o._L = lightMap(g, o)) : o._L;
+  c.save(); c.beginPath(); c.rect(ox + v.x0 * s, oy + v.y0 * s, vw * s, vh * s); c.clip();
+  // space: black sky, stars, the sun
+  c.fillStyle = '#05070d'; c.fillRect(ox, oy, W * s, SURF * s);
+  for (let k = 0; k < 40; k++) { const x = (k * 97.3) % W, y = (k * 37.7) % (SURF - 0.4); c.fillStyle = k % 5 ? '#ffffff55' : '#ffffffaa'; c.fillRect(ox + x * s, oy + y * s, 1.3, 1.3); }
+  c.fillStyle = '#fff6d8'; c.beginPath(); c.arc(ox + (W - 3) * s, oy + 1.2 * s, s * 0.55, 0, 7); c.fill();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const px = ox + x * s, py = oy + y * s, l = L[y * W + x];
+    if (g[y][x] === '#') {
+      c.fillStyle = (x + y) % 2 ? '#2f2721' : '#2b241e'; c.fillRect(px, py, s + 0.5, s + 0.5);
+    } else if (y >= SURF) { c.fillStyle = rgb([6, 6, 7], [184, 166, 140], l); c.fillRect(px, py, s + 0.5, s + 0.5); }
+  }
+  // the ground's surface and lit rock faces
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (g[y][x] !== '#') continue; const px = ox + x * s, py = oy + y * s, e = Math.max(2, s * 0.14);
+    const face = (nx, ny, fx, fy, fw, fh) => { if (!isAir(g, nx, ny)) return; const l = ny < SURF ? 1 : L[ny * W + nx]; c.fillStyle = ny < SURF ? '#8e8a82' : rgb([20, 17, 14], [214, 196, 168], l); c.fillRect(fx, fy, fw, fh); };
+    face(x, y - 1, px, py, s, e); face(x, y + 1, px, py + s - e, s, e); face(x - 1, y, px, py, e, s); face(x + 1, y, px + s - e, py, e, s);
+  }
+  for (const l of o.lamps ?? []) if (!l.hide) lampShape(c, ox + (l.x + 0.5) * s, oy + (l.y + 0.5) * s, s, l, g);
+  o.extra?.(c, s, (x) => ox + x * s, (y) => oy + y * s, o);
+  c.restore();
+  if (o.label) { c.font = '600 12px system-ui'; c.fillStyle = '#ffe6a8'; c.fillText(o.label, 8, ch - 8); }
+}
+function lampShape(c, X, Y, s, l, g) {
+  const glow = (r, a) => { const gr = c.createRadialGradient(X, Y, 0, X, Y, r); gr.addColorStop(0, `rgba(255,230,150,${a})`); gr.addColorStop(1, 'rgba(255,230,150,0)'); c.fillStyle = gr; c.beginPath(); c.arc(X, Y, r, 0, 7); c.fill(); };
+  c.save(); c.globalCompositeOperation = 'lighter'; glow(s * (l.kind === 'flood' ? 1.6 : 1.1), 0.5); c.restore();
+  if (l.kind === 'pole') { c.fillStyle = '#7a7f86'; c.fillRect(X - s * 0.05, Y, s * 0.1, s * 0.5); c.fillRect(X - s * 0.2, Y + s * 0.45, s * 0.4, s * 0.06); }
+  if (l.kind === 'flood') { c.fillStyle = '#5b6068'; c.beginPath(); c.moveTo(X - s * 0.3, Y - s * 0.25); c.lineTo(X + s * 0.3, Y - s * 0.12); c.lineTo(X + s * 0.3, Y + s * 0.12); c.lineTo(X - s * 0.3, Y + s * 0.25); c.fill(); c.fillStyle = '#fff3c4'; c.fillRect(X + s * 0.22, Y - s * 0.12, s * 0.09, s * 0.24); return; }
+  if (l.dir != null) return;
+  c.fillStyle = '#5b6068'; c.fillRect(X - s * 0.2, Y - s * 0.14, s * 0.4, s * 0.28); c.fillStyle = '#fff3c4'; c.fillRect(X - s * 0.13, Y - s * 0.08, s * 0.26, s * 0.16);
+}
+function astronaut(c, X, Yf, s, lampDir) {
+  c.fillStyle = '#d9dde2'; c.fillRect(X - s * 0.18, Yf - s * 0.85, s * 0.13, s * 0.85); c.fillRect(X + s * 0.05, Yf - s * 0.85, s * 0.13, s * 0.85);
+  c.fillRect(X - s * 0.26, Yf - s * 1.5, s * 0.52, s * 0.7); c.fillStyle = '#9aa0a8'; c.fillRect(X - s * 0.38, Yf - s * 1.45, s * 0.13, s * 0.5);
+  c.fillStyle = '#e8ebee'; c.beginPath(); c.arc(X, Yf - s * 1.68, s * 0.24, 0, 7); c.fill(); c.fillStyle = '#c08a2a'; c.fillRect(X + s * 0.02, Yf - s * 1.78, s * 0.2, s * 0.16);
+}
+function mule(c, X, Yf, s) {
+  c.fillStyle = '#2a2d31'; c.beginPath(); c.roundRect(X - s * 0.9, Yf - s * 0.35, s * 1.8, s * 0.35, s * 0.17); c.fill();
+  c.fillStyle = '#c8772a'; c.fillRect(X - s * 0.8, Yf - s * 1.05, s * 1.6, s * 0.7); c.fillStyle = '#8a5320'; c.fillRect(X - s * 0.8, Yf - s * 1.05, s * 1.6, s * 0.12);
+  c.fillStyle = '#9fd6ff'; c.fillRect(X + s * 0.45, Yf - s * 0.9, s * 0.25, s * 0.2);
+}
+function oreCube(c, X, Y, s, col) { c.fillStyle = col ?? '#7b8794'; c.fillRect(X - s * 0.22, Y - s * 0.22, s * 0.44, s * 0.44); c.fillStyle = '#ffffff30'; c.fillRect(X - s * 0.22, Y - s * 0.22, s * 0.44, s * 0.09); }
+function beltH(c, X0, X1, Yf, s, t) {
+  c.fillStyle = '#3d4350'; c.fillRect(Math.min(X0, X1), Yf - s * 0.2, Math.abs(X1 - X0), s * 0.2); c.fillStyle = '#20242b';
+  const st = s * 0.5, off = ((t ?? 0) * s) % st; for (let x = Math.min(X0, X1) + off; x < Math.max(X0, X1); x += st) c.fillRect(x, Yf - s * 0.2, 2, s * 0.06);
+}
+// an upright belt in one column: buckets go up on the right, back down on the left
+function beltUp(c, X, Ytop, Ybot, s, t, load) {
+  c.fillStyle = '#4a505c'; c.fillRect(X - s * 0.45, Ytop, s * 0.08, Ybot - Ytop); c.fillRect(X + s * 0.37, Ytop, s * 0.08, Ybot - Ytop);
+  c.fillStyle = '#2f343d'; c.fillRect(X - s * 0.37, Ytop, s * 0.74, Ybot - Ytop);
+  const gap = s * 0.9, off = ((t ?? 0) * s) % gap;
+  for (let y = Ybot - off; y > Ytop; y -= gap) { c.fillStyle = '#b06a28'; c.fillRect(X + s * 0.02, y - s * 0.12, s * 0.33, s * 0.12); if (load !== false) oreCube(c, X + s * 0.18, y - s * 0.3, s * 0.7); }
+  for (let y = Ytop + off; y < Ybot; y += gap) { c.fillStyle = '#8a5320'; c.fillRect(X - s * 0.35, y, s * 0.33, s * 0.1); }
+}
+function liftFrame(c, X0, X1, Ytop, Ybot, s) {
+  c.strokeStyle = '#8b939e'; c.lineWidth = Math.max(1.5, s * 0.07);
+  c.beginPath(); c.moveTo(X0 + 2, Ytop); c.lineTo(X0 + 2, Ybot); c.moveTo(X1 - 2, Ytop); c.lineTo(X1 - 2, Ybot); c.stroke();
+  c.beginPath(); c.moveTo(X0 - s * 0.3, Ytop + s * 1.6); c.lineTo((X0 + X1) / 2, Ytop); c.lineTo(X1 + s * 0.3, Ytop + s * 1.6); c.stroke();
+  c.fillStyle = '#c9cfd6'; c.beginPath(); c.arc((X0 + X1) / 2, Ytop + s * 0.2, s * 0.22, 0, 7); c.fill();
+}
+function platform(c, X0, X1, Ytop, Yp, s, cage) {
+  c.strokeStyle = '#c9cfd6'; c.lineWidth = 1; c.beginPath(); c.moveTo((X0 + X1) / 2, Ytop + s * 0.2); c.lineTo((X0 + X1) / 2, Yp - (cage ? s * 2 : s * 0.1)); c.stroke();
+  c.fillStyle = '#d0a03a'; c.fillRect(X0 + 3, Yp, X1 - X0 - 6, s * 0.22);
+  if (cage) { c.strokeStyle = '#d0a03a'; c.lineWidth = 2; c.strokeRect(X0 + 4, Yp - s * 2, X1 - X0 - 8, s * 2); }
+}
+function stopMark(c, X, Yf, s, ok) { c.fillStyle = ok ? '#4fd27a' : '#ff5a4f'; c.beginPath(); c.arc(X, Yf - s * 1.2, s * 0.16, 0, 7); c.fill(); }
+function cross(c, X, Y, s) { c.strokeStyle = '#ff5a4f'; c.lineWidth = 3; c.beginPath(); c.moveTo(X - s * 0.4, Y - s * 0.4); c.lineTo(X + s * 0.4, Y + s * 0.4); c.moveTo(X + s * 0.4, Y - s * 0.4); c.lineTo(X - s * 0.4, Y + s * 0.4); c.stroke(); }
+function tag(c, X, Y, text, col) { c.font = '600 12px system-ui'; const w = c.measureText(text).width + 10; c.fillStyle = '#000b'; c.fillRect(X - w / 2, Y - 10, w, 18); c.fillStyle = col ?? '#ffe6a8'; c.fillText(text, X - w / 2 + 5, Y + 3); }
+
+const LAMPS4 = [{ x: 10, y: 9 }, { x: 16, y: 9 }, { x: 21, y: 13 }, { x: 13, y: 13 }, { x: 3, y: 13 }];
+const ANIM = [];
+const DRAW = {
+  today: (cv) => drawMine(cv, { g: mine(), flat: true, extra: (c, s, X, Y) => { astronaut(c, X(17), Y(11), s); tag(c, X(16), Y(7.6), 'Today: the same light everywhere underground'); } }),
+  fade: (cv) => drawMine(cv, { g: mine(), model: 'A', extra: (c, s, X, Y) => { astronaut(c, X(12), Y(11), s); tag(c, X(15), Y(12), 'darker the further in', '#ffd27a'); } }),
+  lamps: (cv) => drawMine(cv, { g: mine(), model: 'A', lamps: LAMPS4, extra: (c, s, X, Y) => { astronaut(c, X(18.5), Y(11), s); mule(c, X(24), Y(15), s); } }),
+  vbelt: (cv) => { const g = mine(); const o = { g, model: 'A', lamps: [{ x: 10, y: 13 }, { x: 18, y: 13 }, { x: 10, y: 9 }], extra: (c, s, X, Y, o) => {
+    const t = performance.now() / 1000; beltH(c, X(20), X(10), Y(15), s, -t); for (let k = 0; k < 3; k++) oreCube(c, X(12 + ((k * 3 + t) % 9)), Y(14.6), s * 0.7);
+    beltUp(c, X(9.5), Y(2.2), Y(15), s, t); beltH(c, X(10), X(15), Y(4), s, t); oreCube(c, X(10.5 + (t % 4)), Y(3.6), s * 0.7);
+    c.fillStyle = '#4a6a8a'; c.fillRect(X(15), Y(2), s * 2, s * 2); tag(c, X(16), Y(1.4), 'to the port'); astronaut(c, X(5), Y(15), s); } }; ANIM.push(() => drawMine(cv, o)); },
+  // questions
+  q1a: (cv) => { const o = { g: mine(), model: 'A', view: { x0: 4, y0: 0, x1: 20, y1: H }, lamps: [{ x: 11, y: 13 }], extra: (c, s, X, Y) => { const t = performance.now() / 1000; beltUp(c, X(9.5), Y(2.2), Y(15), s, t); beltH(c, X(17), X(10), Y(15), s, -t); beltH(c, X(10), X(15), Y(4), s, t); } }; ANIM.push(() => drawMine(cv, o)); },
+  q1b: (cv) => { const o = { g: mine(), model: 'A', view: { x0: 4, y0: 0, x1: 20, y1: H }, lamps: [{ x: 11, y: 13 }], extra: (c, s, X, Y) => {
+    const t = performance.now() / 1000, p = 15 - 11 * (0.5 - 0.5 * Math.cos(t * 0.8)); liftFrame(c, X(8), X(10), Y(1), Y(15), s); platform(c, X(8), X(10), Y(1), Y(p), s);
+    oreCube(c, X(8.6), Y(p - 0.25), s * 0.7); oreCube(c, X(9.4), Y(p - 0.25), s * 0.7); beltH(c, X(17), X(10), Y(15), s, -t); beltH(c, X(10), X(15), Y(4), s, t); } }; ANIM.push(() => drawMine(cv, o)); },
+  q1c: (cv) => { const g = mine(); dig(g, 7, 7, SURF, 14); const o = { g, model: 'A', view: { x0: 3, y0: 0, x1: 19, y1: H }, lamps: [{ x: 11, y: 13 }], extra: (c, s, X, Y) => {
+    const t = performance.now() / 1000, p = 15 - 11 * (0.5 - 0.5 * Math.cos(t * 0.8)); beltUp(c, X(7.5), Y(2.2), Y(15), s, t); liftFrame(c, X(8), X(10), Y(1), Y(15), s); platform(c, X(8), X(10), Y(1), Y(p), s); astronaut(c, X(9), Y(p), s); beltH(c, X(17), X(10), Y(15), s, -t); } }; ANIM.push(() => drawMine(cv, o)); },
+  q2a: (cv) => { const g = blank(); dig(g, 8, 8, SURF, 14); dig(g, 9, 16, 13, 14); const o = { g, model: 'A', view: { x0: 2, y0: 0, x1: 18, y1: H }, lamps: [{ x: 12, y: 13 }], extra: (c, s, X, Y) => { liftFrame(c, X(8), X(9), Y(1), Y(15), s); platform(c, X(8), X(9), Y(1), Y(9), s, true); astronaut(c, X(8.5), Y(9), s); tag(c, X(8.5), Y(15.6), '1 m'); } }; drawMine(cv, o); },
+  q2b: (cv) => { const o = { g: mine(), model: 'A', view: { x0: 2, y0: 0, x1: 18, y1: H }, lamps: [{ x: 12, y: 13 }], extra: (c, s, X, Y) => { liftFrame(c, X(8), X(10), Y(1), Y(15), s); platform(c, X(8), X(10), Y(1), Y(9), s); mule(c, X(9), Y(9), s * 0.95); astronaut(c, X(12), Y(15), s); tag(c, X(9), Y(15.6), '2 m'); } }; drawMine(cv, o); },
+  q3a: (cv) => drawMine(cv, { g: mine(), model: 'A', view: { x0: 0, y0: 0, x1: 22, y1: H }, lamps: [{ x: 12, y: 9 }, { x: 4, y: 13 }, { x: 12, y: 13 }], extra: (c, s, X, Y) => {
+    c.globalAlpha = 0.45; c.fillStyle = '#7ff3ff'; c.fillRect(X(8), Y(1), s * 2, s * 14); c.globalAlpha = 1; tag(c, X(9), Y(8), 'drag ↑', '#7ff3ff');
+    stopMark(c, X(10.4), Y(4), s, true); stopMark(c, X(10.4), Y(11), s, true); stopMark(c, X(10.4), Y(15), s, true); } }),
+  q3b: (cv) => drawMine(cv, { g: mine(), model: 'A', view: { x0: 0, y0: 0, x1: 22, y1: H }, lamps: [{ x: 12, y: 9 }, { x: 4, y: 13 }, { x: 12, y: 13 }], extra: (c, s, X, Y) => {
+    liftFrame(c, X(8), X(10), Y(1), Y(15), s); c.fillStyle = '#4fd27a'; c.fillRect(X(8), Y(4) - 4, s * 2, 4); c.fillRect(X(8), Y(15) - 4, s * 2, 4);
+    stopMark(c, X(10.4), Y(4), s, true); stopMark(c, X(10.4), Y(15), s, true); cross(c, X(11), Y(10), s); } }),
+  q4a: (cv) => drawMine(cv, { g: mine(), model: 'A' }),
+  q4b: (cv) => drawMine(cv, { g: mine(), model: 'B' }),
+  q4c: (cv) => drawMine(cv, { g: mine(), model: 'C' }),
+  q5a: (cv) => drawMine(cv, { g: mine(), model: 'A', view: { x0: 6, y0: 4, x1: 24, y1: H }, lamps: [{ x: 13, y: 13, dir: 0, reach: 7, hide: true }], extra: (c, s, X, Y) => astronaut(c, X(12.5), Y(15), s) }),
+  q5b: (cv) => drawMine(cv, { g: mine(), model: 'A', amb: 0.12, view: { x0: 6, y0: 4, x1: 24, y1: H }, lamps: [{ x: 13, y: 13, dir: 0, reach: 7, hide: true }], extra: (c, s, X, Y) => astronaut(c, X(12.5), Y(15), s) }),
+  q6a: (cv) => drawMine(cv, { g: mine(), model: 'A', view: { x0: 7, y0: 7, x1: 28, y1: H }, lamps: [{ x: 12, y: 9 }, { x: 18, y: 9 }, { x: 14, y: 13 }, { x: 22, y: 13 }] }),
+  q6b: (cv) => drawMine(cv, { g: mine(), model: 'A', view: { x0: 7, y0: 7, x1: 28, y1: H }, lamps: [{ x: 12, y: 9 }, { x: 18, y: 9 }, { x: 15, y: 13, kind: 'pole' }, { x: 23, y: 13, kind: 'pole' }] }),
+  q6c: (cv) => drawMine(cv, { g: mine(), model: 'A', view: { x0: 7, y0: 7, x1: 28, y1: H }, lamps: [{ x: 12, y: 9, reach: 5 }, { x: 11, y: 13, kind: 'flood', reach: 12, dir: 0 }] }),
+  q7a: (cv) => drawMine(cv, { g: mine(), model: 'A', view: { x0: 0, y0: 0, x1: 28, y1: H }, lamps: LAMPS4, extra: (c, s, X, Y) => tag(c, X(14), Y(2), 'lit for good, no power used') }),
+  q7b: (cv) => drawMine(cv, { g: mine(), model: 'A', view: { x0: 0, y0: 0, x1: 28, y1: H }, lamps: LAMPS4, extra: (c, s, X, Y) => {
+    c.fillStyle = '#06100c'; c.strokeStyle = '#2f6b4a'; c.lineWidth = 2; c.fillRect(X(0.5), Y(0.3), s * 9, s * 3.4); c.strokeRect(X(0.5), Y(0.3), s * 9, s * 3.4);
+    c.font = `600 ${Math.max(9, s * 0.55)}px ui-monospace,Consolas,monospace`; c.fillStyle = '#c8ffd9'; c.fillText('POWER', X(0.9), Y(1.1));
+    c.fillStyle = '#8cf0b4'; c.fillText('Lamps ×5  0.5 kW', X(0.9), Y(2)); c.fillText('Lift      3 kW', X(0.9), Y(2.8)); c.fillStyle = '#ffd27a'; c.fillText('Reserve empty: dark', X(0.9), Y(3.5)); } }),
+};
+
+const LIVE = {
+  minebuilder(stage) {
+    stage.style.height = '500px';
+    stage.innerHTML = `<div class="tb"><span>Tool:</span><button data-t="dig" class="on">Dig</button><button data-t="lamp">Lamp</button><button data-t="fill">Fill</button>
+      <span>Daylight:</span><button data-m="A" class="on">A</button><button data-m="B">B</button><button data-m="C">C</button>
+      <span>Lamp reach</span><input type="range" min="3" max="14" value="6"><b class="rv">6 m</b>
+      <label><input type="checkbox" class="dim"> dim, not black</label><button class="reset">Start again</button></div><canvas style="top:66px;height:calc(100% - 66px)"></canvas><div class="lmsg"></div>`;
+    const cv = stage.querySelector('canvas'), msg = stage.querySelector('.lmsg');
+    const st = { g: mine(), lamps: LAMPS4.slice(0, 2).map((l) => ({ ...l })), tool: 'dig', model: 'A', reach: 6, amb: 0 };
+    const o = { dynamic: true, get g() { return st.g; }, get lamps() { return st.lamps.map((l) => ({ ...l, reach: st.reach })); }, get model() { return st.model; }, get amb() { return st.amb; }, extra: (c, s, X, Y) => astronaut(c, X(9), Y(4), s) };
+    const draw = () => drawMine(cv, o);
+    stage.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { st.tool = b.dataset.t; stage.querySelectorAll('[data-t]').forEach((x) => x.classList.toggle('on', x === b)); });
+    stage.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => { st.model = b.dataset.m; stage.querySelectorAll('[data-m]').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+    stage.querySelector('input[type=range]').oninput = (e) => { st.reach = +e.target.value; stage.querySelector('.rv').textContent = `${st.reach} m`; draw(); };
+    stage.querySelector('.dim').onchange = (e) => { st.amb = e.target.checked ? 0.12 : 0; draw(); };
+    stage.querySelector('.reset').onclick = () => { st.g = mine(); st.lamps = []; draw(); };
+    let down = false, last = '';
+    const at = (e) => { const r = cv.getBoundingClientRect(), t = o._t; return [Math.floor((e.clientX - r.left - t.ox) / t.s), Math.floor((e.clientY - r.top - t.oy) / t.s)]; };
+    const act = (e, first) => {
+      const [x, y] = at(e); if (x < 0 || y < 0 || x >= W || y >= H) return; const k = x + ',' + y; if (!first && k === last) return; last = k; msg.textContent = '';
+      if (st.tool === 'dig') { if (y >= SURF && st.g[y][x] === '#') st.g[y][x] = '.'; }
+      else if (st.tool === 'fill') { if (y >= SURF && st.g[y][x] !== '#') { st.g[y][x] = '#'; st.lamps = st.lamps.filter((l) => l.x !== x || l.y !== y); } }
+      else if (first) {
+        const i = st.lamps.findIndex((l) => l.x === x && l.y === y);
+        if (i >= 0) st.lamps.splice(i, 1);
+        else if (!isAir(st.g, x, y)) msg.textContent = 'A lamp goes in open space: dig there first.';
+        else if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !isAir(st.g, x + dx, y + dy))) msg.textContent = 'A lamp needs a wall, floor or ceiling to fix to.';
+        else st.lamps.push({ x, y });
+      }
+      draw();
+    };
+    cv.onmousedown = (e) => { down = true; act(e, true); }; cv.onmousemove = (e) => { if (down && st.tool !== 'lamp') act(e, false); }; addEventListener('mouseup', () => { down = false; });
+    requestAnimationFrame(draw); addEventListener('resize', draw);
+  },
+  lift(stage) {
+    stage.innerHTML = `<canvas></canvas><div class="play"><button data-y="4">Surface</button><button data-y="11">Upper tunnel</button><button data-y="15">Lower tunnel</button></div>`;
+    const cv = stage.querySelector('canvas'); let p = 15, want = 15, prev = performance.now();
+    const o = { g: mine(), model: 'A', lamps: [{ x: 11, y: 9 }, { x: 17, y: 9 }, { x: 11, y: 13 }, { x: 4, y: 13 }, { x: 19, y: 13 }], extra: (c, s, X, Y) => {
+      liftFrame(c, X(8), X(10), Y(1), Y(15), s); stopMark(c, X(10.4), Y(4), s, p === 4); stopMark(c, X(10.4), Y(11), s, p === 11); stopMark(c, X(10.4), Y(15), s, p === 15);
+      platform(c, X(8), X(10), Y(1), Y(p), s); astronaut(c, X(8.6), Y(p), s); oreCube(c, X(9.5), Y(p - 0.25), s * 0.7, '#a8743c');
+      if (p !== want) tag(c, X(13.5), Y(p - 1), want < p ? 'going up' : 'going down'); } };
+    stage.querySelectorAll('[data-y]').forEach((b) => b.onclick = () => { want = +b.dataset.y; });
+    ANIM.push(() => { const now = performance.now(), dt = Math.min(0.05, (now - prev) / 1000); prev = now; if (p !== want) p = Math.abs(want - p) < 3 * dt ? want : p + Math.sign(want - p) * 3 * dt; drawMine(cv, o); });
+  },
+};
+
+const STEPS = [
+  { t: 'Today', p: 'Underground, every place is lit the same, however deep or far in you are.', html: '<canvas data-draw="today"></canvas>' },
+  { t: 'Daylight fades as you go down and in', p: 'The deeper and further from the opening, the darker. The bottom of a deep mine is black.', html: '<canvas data-draw="fade"></canvas>' },
+  { t: 'You build lamps to light your mine', p: 'Each lamp lights the space around it, fading with distance. Light does not pass through rock, so every turn needs its own lamp.', html: '<canvas data-draw="lamps"></canvas>' },
+  { t: 'Dig and light a mine yourself', p: 'Drag to dig, click with the lamp to place or remove one. Switch the daylight A, B, C (question 4) and the lamp reach to feel them.', live: 'minebuilder' },
+  { t: 'Lifting things straight up', p: 'Belts already climb one block per metre. To go up a shaft, an upright belt carries things up in buckets and tips them onto a belt at the top.', html: '<canvas data-draw="vbelt"></canvas>' },
+  { t: 'Ride a lift', p: 'A lift runs up and down a shaft and stops at the tunnels on its way. Click a stop to call it.', live: 'lift' },
+];
+const QUESTIONS = [
+  { q: 'How do things go straight up a shaft?', opts: [
+    { t: 'A. Upright belt', d: 'A belt that climbs straight up in buckets. A belt or arm feeds it at the bottom; it tips out onto a belt at the top.', html: '<canvas data-draw="q1a"></canvas>' },
+    { t: 'B. In the lift', d: 'Belts run onto the lift at one stop and off at another. No upright belts.', html: '<canvas data-draw="q1b"></canvas>' },
+    { t: 'C. Both', d: 'Upright belts for a steady stream, the lift for you, the mule and the odd load.', html: '<canvas data-draw="q1c"></canvas>' }] },
+  { q: 'How big is the lift?', opts: [
+    { t: 'A. A cage for you', d: 'A 1 m shaft. You and what you carry.', html: '<canvas data-draw="q2a"></canvas>' },
+    { t: 'B. A platform for you and the mule', d: 'A 2 m shaft. The mule can drive on and ride down to the dig.', html: '<canvas data-draw="q2b"></canvas>' }] },
+  { q: 'How do you build a lift?', opts: [
+    { t: 'A. Lay it like a belt', d: 'Drag from the bottom of the shaft to the top. It stops at every tunnel that opens onto it.', html: '<canvas data-draw="q3a"></canvas>' },
+    { t: 'B. A top stop and a bottom stop', d: 'It runs between the two only and passes the tunnels in between.', html: '<canvas data-draw="q3b"></canvas>' }] },
+  { q: 'How does daylight fade underground?', opts: [
+    { t: 'A. With the way in', d: 'Every metre from the open sky, down or along a tunnel, is darker.', html: '<canvas data-draw="q4a"></canvas>' },
+    { t: 'B. With depth', d: 'Every metre down is darker. A tunnel is as light as the shaft where it starts.', html: '<canvas data-draw="q4b"></canvas>' },
+    { t: 'C. With how much sky you see', d: 'A wide open pit stays bright; narrow shafts and tunnels go dark fast.', html: '<canvas data-draw="q4c"></canvas>' }] },
+  { q: 'How dark is a place no light reaches?', opts: [
+    { t: 'A. Pitch black', d: 'Only your helmet light and lamps show anything.', html: '<canvas data-draw="q5a"></canvas>' },
+    { t: 'B. Very dim', d: 'You can just make out the walls without a light.', html: '<canvas data-draw="q5b"></canvas>' }] },
+  { q: 'Which lamps can you build?', opts: [
+    { t: 'A. One wall lamp', d: 'Fix it to any wall, floor or ceiling.', html: '<canvas data-draw="q6a"></canvas>' },
+    { t: 'B. Wall lamp and pole lamp', d: 'The pole stands on a floor and lights from head height, so open floors need no wall.', html: '<canvas data-draw="q6b"></canvas>' },
+    { t: 'C. Small lamp and floodlight', d: 'The floodlight points one way and reaches about twice as far. It costs more.', html: '<canvas data-draw="q6c"></canvas>' }] },
+  { q: 'Do lamps and lifts need power?', opts: [
+    { t: 'A. No', d: 'Build them once and they work for good.', html: '<canvas data-draw="q7a"></canvas>' },
+    { t: 'B. Yes, from the base', d: 'Each uses some of the base\'s power, shown on the power screen. When the reserve runs out, lamps go dark and lifts stop.', html: '<canvas data-draw="q7b"></canvas>' }] },
+];
+function paintAll() { document.querySelectorAll('canvas[data-draw]').forEach((cv) => { if (!cv._done) { cv._done = 1; DRAW[cv.dataset.draw](cv); } }); }
+const ANIMKEYS = new Set(['vbelt', 'q1a', 'q1b', 'q1c']);
+function redrawStatic() { document.querySelectorAll('canvas[data-draw]').forEach((cv) => { if (!ANIMKEYS.has(cv.dataset.draw)) DRAW[cv.dataset.draw](cv); }); }
+function tick() { for (const f of ANIM) f(); requestAnimationFrame(tick); }
+
+// Shared storyboard page code, inlined into each docs/storyboards/*.html by its build script.
+// Shared storyboard page: steps (with optional live screens), clickable questions, and a Send my answers bar.
+// Needs: STEPS, QUESTIONS, BOARD (the name answers are saved under), and optionally LIVE { key(stage) }.
+function buildBoard() {
+  const main = document.querySelector('main');
+  const draw = (el, fn, pad) => { const sc = new Scene(), ex = []; fn(sc, ex); sc.extras.push(...ex); requestAnimationFrame(() => drawScene(el, sc, pad)); };
+  STEPS.forEach((s, i) => {
+    const el = document.createElement('section'); el.className = 'step' + (s.live ? ' live' : '');
+    el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.html ?? '<canvas></canvas>'}</div>`;
+    main.appendChild(el);
+    if (s.scene) draw(el.querySelector('canvas'), s.scene, { padTop: 50, padBottom: 30 });
+    if (s.live && typeof LIVE !== 'undefined') LIVE[s.live](el.querySelector('.stage'));
+  });
+  const picks = {}, notes = {};
+  QUESTIONS.forEach((q, qi) => {
+    const el = document.createElement('section'); el.className = 'step wide q';
+    el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini">${o.html ?? '<canvas></canvas>'}</div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note for this question (optional)"></textarea>`;
+    main.appendChild(el);
+    el.querySelectorAll('.opt').forEach((o, k) => {
+      if (q.opts[k].scene) draw(o.querySelector('canvas'), q.opts[k].scene, { padTop: 20, padBottom: 14 });
+      o.onclick = () => { picks[qi] = k; el.querySelectorAll('.opt').forEach((x, j) => x.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+    });
+    el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+  });
+  const send = document.createElement('section'); send.className = 'step wide sendbox';
+  send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+  main.appendChild(send);
+  const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+  const letter = (k) => String.fromCharCode(65 + k);
+  function bar() {
+    const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+    const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] != null ? letter(picks[i]) : '?'}`).join(', ');
+    send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+    send.querySelector('button').disabled = !all;
+    sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+    sticky.querySelector('a')?.addEventListener('click', (e) => { e.preventDefault(); send.scrollIntoView({ behavior: 'smooth' }); });
+  }
+  bar();
+  send.querySelector('button').onclick = async () => {
+    const st = send.querySelector('.st');
+    const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letter(picks[i]), choice: q.opts[picks[i]].t, note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+    const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+    try {
+      const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+    } catch {
+      try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+      catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+      st.className = 'st warn';
+    }
+  };
+  document.querySelectorAll('canvas[data-cube]').forEach((c) => cubeIcon(c, c.dataset.cube, 34));
+}
+const BOARD_CSS = `
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+`;
+
+const BOARD = 'lifts-and-lights';
+buildBoard(); requestAnimationFrame(() => { paintAll(); tick(); }); addEventListener("resize", redrawStatic);</script></body></html>
