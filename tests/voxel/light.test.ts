@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { LightGrid, type LightWorld } from '../../src/voxel/light';
+
+const CFG = { dayFall: 1 / 12, window: { x: 32, y: 32, z: 32, below: 16 }, recentre: { side: 4, up: 4 }, lampColor: 0, normalOffset: 0.5 };
+const GROUND = 10; // flat ground: cells with iy < 10 are underground
+
+function world() {
+  const dug = new Set<string>(), placed = new Set<string>();
+  const k = (x: number, y: number, z: number) => `${x},${y},${z}`;
+  const w: LightWorld & { dig(x: number, y: number, z: number): void; place(x: number, y: number, z: number): void } = {
+    open: (x, y, z) => !placed.has(k(x, y, z)) && (y >= GROUND || dug.has(k(x, y, z))),
+    ground: () => GROUND,
+    dig: (x, y, z) => { dug.add(k(x, y, z)); placed.delete(k(x, y, z)); },
+    place: (x, y, z) => { placed.add(k(x, y, z)); },
+  };
+  return w;
+}
+const lv = (d: number) => Math.round(255 * Math.max(0, 1 - d / 12)) / 255;
+
+describe('LightGrid', () => {
+  it('gives full daylight above the ground, none in solid ground, and 1 outside the window', () => {
+    const w = world(), g = new LightGrid(w, CFG);
+    g.reset(5, 10, 5);
+    expect(g.day(5.5, 12.5, 5.5)).toBe(1);
+    expect(g.day(5.5, 5.5, 5.5)).toBe(0);
+    expect(g.day(500, 5, 500)).toBe(1);
+    expect(g.lamp(5.5, 5.5, 5.5)).toBe(0);
+  });
+
+  it('fades down a shaft one twelfth a metre, to nothing 12 m in', () => {
+    const w = world();
+    for (let y = -4; y < GROUND; y++) w.dig(5, y, 5);
+    const g = new LightGrid(w, CFG);
+    g.reset(5, 10, 5);
+    for (let d = 1; d <= 13; d++) expect(g.day(5.5, GROUND - d + 0.5, 5.5)).toBeCloseTo(lv(d), 5);
+  });
+
+  it('keeps fading along a tunnel from the shaft bottom, and takes the brighter of two ways', () => {
+    const w = world();
+    for (let y = 4; y < GROUND; y++) w.dig(5, y, 5);   // shaft 1: cells 9..4
+    for (let x = 6; x <= 12; x++) w.dig(x, 4, 5);      // tunnel along x at y 4
+    const g = new LightGrid(w, CFG);
+    g.reset(5, 10, 5);
+    expect(g.day(9.5, 4.5, 5.5)).toBeCloseTo(lv(6 + 4), 5); // 6 down, 4 along
+    for (let y = 4; y < GROUND; y++) w.dig(12, y, 5);  // shaft 2 over the tunnel's far end
+    g.changed(12, 4, 5, 12, 9, 5);
+    expect(g.day(11.5, 4.5, 5.5)).toBeCloseTo(lv(7), 5);  // now 6 down shaft 2, 1 along
+    expect(g.day(7.5, 4.5, 5.5)).toBeCloseTo(lv(8), 5);   // shaft 1 is still the shorter way here
+  });
+
+  it('darkens what lies behind a block placed in the shaft mouth', () => {
+    const w = world();
+    for (let y = 2; y < GROUND; y++) w.dig(5, y, 5);
+    const g = new LightGrid(w, CFG);
+    g.reset(5, 10, 5);
+    expect(g.day(5.5, 6.5, 5.5)).toBeCloseTo(lv(4), 5);
+    w.place(5, 9, 5);
+    g.changed(5, 9, 5, 5, 9, 5);
+    expect(g.day(5.5, 6.5, 5.5)).toBe(0);
+    expect(g.day(5.5, 8.5, 5.5)).toBe(0);
+  });
+
+  it('lights cells near a new opening', () => {
+    const w = world();
+    for (let x = 3; x <= 9; x++) w.dig(x, 8, 5);       // a closed tunnel, 2 m down
+    const g = new LightGrid(w, CFG);
+    g.reset(5, 10, 5);
+    expect(g.day(6.5, 8.5, 5.5)).toBe(0);
+    w.dig(6, 9, 5);
+    g.changed(6, 9, 5, 6, 9, 5);
+    expect(g.day(6.5, 8.5, 5.5)).toBeCloseTo(lv(2), 5);
+    expect(g.day(9.5, 8.5, 5.5)).toBeCloseTo(lv(5), 5);
+  });
+
+  it('moves its window in steps and then matches a grid worked out fresh there', () => {
+    const w = world();
+    for (let y = 0; y < GROUND; y++) { w.dig(10, y, 5); w.dig(-3, y, 2); }
+    for (let x = -3; x <= 14; x++) w.dig(x, 3, 5);
+    const g = new LightGrid(w, CFG);
+    g.reset(5, 10, 5);
+    expect(g.follow(5 + 3, 10, 5)).toBe(false);
+    expect(g.follow(5 + 5, 10, 5)).toBe(true);           // past 4 m: one 4 m step along x
+    expect(g.ox).toBe(5 - 16 + 4);
+    expect(g.follow(9, 10 - 6, 5 - 7)).toBe(true);        // one axis per call
+    expect(g.follow(9, 10 - 6, 5 - 7)).toBe(true);
+    expect(g.follow(9, 10 - 6, 5 - 7)).toBe(false);
+    const fresh = new LightGrid(w, CFG);
+    fresh.reset(g.ox + 16, g.oy + 16, g.oz + 16);
+    expect([fresh.ox, fresh.oy, fresh.oz]).toEqual([g.ox, g.oy, g.oz]);
+    expect(Buffer.from(g.data).equals(Buffer.from(fresh.data))).toBe(true);
+  });
+
+  it('bumps its version on every change', () => {
+    const w = world(), g = new LightGrid(w, CFG);
+    g.reset(0, 10, 0);
+    const v = g.version;
+    g.changed(0, 5, 0, 0, 5, 0);
+    expect(g.version).toBeGreaterThan(v);
+  });
+});
