@@ -21,7 +21,7 @@ export interface PowerNet { id: number; inKW: number; usedKW: number; batteryKWh
 export interface PowerResult {
   networks: PowerNet[];
   on: Set<number>;
-  /** kW given to each user that was served; a flexible user in a network with a source is listed even at 0. */
+  /** kW given to each user that was served; every joined flexible user is listed, at 0 when it got nothing. */
   granted: Map<number, number>;
   unjoined: number[];
 }
@@ -158,12 +158,12 @@ export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = T
     // Flexible users, in the order given, from solar only.
     for (const u of joined) {
       if (!users[u].flexible) continue;
-      if (!hasSource) { net.off++; continue; }
+      if (!hasSource) { result.granted.set(users[u].id, 0); continue; }
       const g = Math.min(users[u].kw, solarLeft);
       solarLeft -= g;
       result.granted.set(users[u].id, g);
       net.usedKW += g;
-      if (g > 0) result.on.add(users[u].id); else net.off++;
+      if (g > 0) result.on.add(users[u].id);
     }
 
     // Batteries fill from what solar is left, in id order.

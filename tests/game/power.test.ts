@@ -161,3 +161,92 @@ describe('flexible users and batteries', () => {
     expect(charge.get(3)).toBe(cfg.batteryKWh);
   });
 });
+
+describe('power review cases', () => {
+  it('uses the shorter wire path for distance', () => {
+    // Triangle: S(0), A(10), B(2) wired S-A (10), S-B (2), B-A (2). A's distance is 4, not 10.
+    // Lamp 10 near A (dist 4), lamp 11 near B... put it at wire distance 5 via a further node.
+    const r = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 0.1 }), node(2, 10, 0, 0), node(3, 2, 0, 0)],
+      wires: [{ a: 1, b: 2 }, { a: 1, b: 3 }, { a: 3, b: 2 }],
+      users: [lamp(20, 13, 0, 0), lamp(21, 2, 4, 0)],
+    }), 1);
+    // lamp 20 at node 2: 8 (via 3) + 3 = 11; lamp 21 at node 3: 2 + 4 = 6. Direct path would give 13.
+    // Only one fits: the nearer, lamp 21.
+    expect([...r.on]).toEqual([21]);
+  });
+
+  it('measures from the nearest of two sources', () => {
+    const r = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 0.1 }), node(2, 20, 0, 0), node(3, 40, 0, 0, { kw: 0.1 })],
+      wires: [{ a: 1, b: 2 }, { a: 2, b: 3 }],
+      users: [lamp(10, 20, 3, 0), lamp(11, 0, 4, 0), lamp(12, 40, 1, 0)],
+    }), 1);
+    // distances: lamp 10 = 20+3 = 23, lamp 11 = 4, lamp 12 = 1; supply 0.2 keeps the two nearest.
+    expect([...r.on].sort()).toEqual([11, 12]);
+  });
+
+  it('splits a battery draw across two batteries and charges each', () => {
+    const charge = new Map([[2, 3], [3, 1]]);
+    const r = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { battery: true }), node(2, 2, 0, 0, { battery: true }), node(3, 4, 0, 0, { battery: true })],
+      wires: [{ a: 1, b: 2 }, { a: 2, b: 3 }],
+      users: [lamp(10, 0, 1, 0, 6)],
+      charge,
+    }), 1, { ...cfg, batteryKW: 5 });
+    // gives: n1 0 (empty), n2 min(5,3)=3, n3 min(5,1)=1: 4 kW, want 6: dropped.
+    expect(r.on.size).toBe(0);
+    const ok = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { battery: true }), node(2, 2, 0, 0, { battery: true }), node(3, 4, 0, 0, { battery: true })],
+      wires: [{ a: 1, b: 2 }, { a: 2, b: 3 }],
+      users: [lamp(10, 0, 1, 0, 2)],
+      charge,
+    }), 1, { ...cfg, batteryKW: 5 });
+    expect(ok.on.has(10)).toBe(true);
+    // Drawn 2 kW in proportion to gives 3:1 -> 1.5 and 0.5.
+    expect(charge.get(2)).toBeCloseTo(1.5);
+    expect(charge.get(3)).toBeCloseTo(0.5);
+  });
+
+  it('limits a battery give by kWh over hours', () => {
+    const charge = new Map([[2, 1]]);
+    const mk = () => input({
+      nodes: [node(1, 0, 0, 0, { battery: true }), node(2, 0, 0, 2, { battery: true })],
+      wires: [{ a: 1, b: 2 }], users: [lamp(10, 0, 1, 0, 1.5)], charge,
+    });
+    // hours 0.5: give = min(5, 1/0.5) = 2 kW covers 1.5.
+    const a = stepPower(mk(), 0.5);
+    expect(a.on.has(10)).toBe(true);
+    expect(charge.get(2)).toBeCloseTo(1 - 1.5 * 0.5);
+    // hours 2 on a fresh 1 kWh: give = 0.5 kW does not cover 1.5.
+    const b = stepPower(Object.assign(mk(), { charge: new Map([[2, 1]]) }), 2);
+    expect(b.on.has(10)).toBe(false);
+  });
+
+  it('takes solar first and the battery only for the rest', () => {
+    const charge = new Map([[2, 10]]);
+    const r = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 0.3 }), node(2, 0, 0, 2, { battery: true })],
+      wires: [{ a: 1, b: 2 }],
+      users: [lamp(10, 1, 0, 0, 0.2), lamp(11, 1, 1, 0, 0.2)],
+      charge,
+    }), 1);
+    expect(r.on.size).toBe(2);
+    expect(charge.get(2)).toBeCloseTo(10 - 0.1);
+    expect(r.networks[0].usedKW).toBeCloseTo(0.4);
+  });
+
+  it('never counts flexible users in off', () => {
+    const r = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 0.1 })],
+      users: [lamp(10, 1), lamp(20, 1, 0, 0, 3, true)],
+    }), 1);
+    expect(r.networks[0].off).toBe(0);
+    expect(r.on.has(10)).toBe(true);
+    expect(r.on.has(20)).toBe(false);
+    expect(r.granted.get(20)).toBe(0);
+    const dead = stepPower(input({ nodes: [node(1, 0)], users: [lamp(10, 1), lamp(20, 1, 0, 0, 3, true)] }), 1);
+    expect(dead.networks[0].off).toBe(1);
+    expect(dead.granted.get(20)).toBe(0);
+  });
+});
