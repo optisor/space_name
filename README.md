@@ -287,6 +287,21 @@ You build dwellings block by block from the planet's own ground. The design is i
   blasts show anything. The ground, blocks and everything on them (machines, belts, drops, the mule, your figure) are lit
   this way; the cockpit and the x-ray view are not. The light is a grid of 1 m cells around you, read by every shader
   from one 3D texture. The design is in [docs/design/mine-light-power.md](docs/design/mine-light-power.md), section 1.
+- **Power lines and lamps.**
+  - **Building:** keys 7, 8, 9 and 0 in build mode place a power pole, a battery, a wall lamp and a pole lamp.
+  - **Poles and brackets:** a pole stands on a floor; with no floor below it is a bracket on the wall, so you can wire
+    down a shaft.
+  - **Wires:** wires join themselves from a new pole to the nearest pole or source access point of each other network
+    within 10 m. They can't pass through ground, blocks or anything built, and nothing can be built where a wire runs.
+  - **Getting power:** a lamp, generator or extractor within 5 m of a pole of a network with a source is powered.
+  - **Shortages and batteries:** when power runs short, the users furthest along the wires go off first. Batteries
+    (20 kWh) store spare sun.
+  - **Lamps:** lit lamps light 6 m of mine through open space. A pole's floor and a fixture's wall can't be dug until it
+    is taken back.
+  - **Power screen:** the hatch's power screen lists each network.
+  - **Old saves:** they keep their machines powered until the first pole is built.
+
+  The design is in [docs/design/mine-light-power.md](docs/design/mine-light-power.md), section 2.
 - **The network.** Each second the solar arrays give power, the generator runs first and the extractor takes ice from
   the hold with what is left. The base holds up to 2 t of water and 200 kg of oxygen, and its oxygen tops up the
   lander's first.
