@@ -250,7 +250,7 @@ export class Hud {
     setTitle(cell, name);
     const pic = el('img', 'build-pic', cell);
     pic.alt = '';
-    el('span', 'build-alt', cell, BUILD_NAMES[kind]);
+    el('span', 'build-alt', cell, name);
     el('span', 'build-name', cell, name);
     this.setCellPic(cell, kind);
     return cell;
@@ -264,6 +264,7 @@ export class Hud {
     } else pic.removeAttribute('src');
     pic.hidden = !src;
     alt.hidden = !!src;
+    (cell.querySelector('.build-name') as HTMLElement).hidden = !src;
   }
 
   /** Shows the state; text and styles change in place, lists are rebuilt only when their contents change. */
@@ -370,6 +371,8 @@ export class Hud {
     const bd = s.build;
     this.box.classList.toggle('building', !!bd);
     this.bar.hidden = !bd;
+    this.box.classList.toggle('build-rows', !!bd && bd.phase !== 'placing');
+    this.box.classList.toggle('build-placing', bd?.phase === 'placing');
     this.buildWhy.hidden = !bd?.why;
     if (bd) {
       if (bd.why) setText(this.buildWhy, bd.why);

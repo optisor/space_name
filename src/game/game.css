@@ -71,6 +71,7 @@
 .build-cell[hidden] { display: none; }
 .build-group { width: clamp(44px, calc((100vw - 32px - 66px) / 12 - 6px), 74px); }
 .build-cell.selected { border-color: #ffe38a; box-shadow: 0 0 12px rgba(255, 227, 138, 0.6); transform: translateY(-3px); }
+.build-cell.none { opacity: 0.45; }
 .build-cell.marked { border-color: rgba(255, 227, 138, 0.6); }
 .build-pic { display: block; width: 100%; height: auto; aspect-ratio: 1; margin: 0 auto; object-fit: contain; pointer-events: none; }
 .build-pic[hidden], .build-alt[hidden] { display: none; }
@@ -81,6 +82,8 @@
 .build-why { padding: 2px 8px; font-size: 15px; color: #ff8a7a; background: rgba(8, 10, 18, 0.6); border-radius: 4px; }
 .hud-layer.building .slots, .hud-layer.building .tool { display: none; }
 .hud-layer.building .prompt { bottom: 168px; }
+.hud-layer.build-rows .prompt { bottom: 290px; }
+.hud-layer.build-placing .prompt { bottom: 160px; }
 .aim { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 14px; }
 .pips { display: flex; gap: 3px; }
 .pip { width: 8px; height: 8px; background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.5); }

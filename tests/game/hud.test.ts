@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BUILD_GROUPS, BUILD_KINDS, BUILD_NAMES } from '../../src/data/modules';
 import type { BuildHud, HudState } from '../../src/game/session';
@@ -168,5 +169,22 @@ describe('the build bar', () => {
     const c = shownPieces(root)[0];
     expect(c.querySelector('img')?.hidden).toBe(true);
     expect((c.querySelector('.build-alt') as HTMLElement).hidden).toBe(false);
+    expect((c.querySelector('.build-name') as HTMLElement).hidden).toBe(true);
+    expect(c.querySelector('.build-alt')?.textContent).toBe(BUILD_NAMES[BUILD_GROUPS[0].kinds[0]]);
+    expect(groupCells(root)[0].querySelector('.build-alt')?.textContent).toBe(BUILD_GROUPS[0].name);
+  });
+
+  it('lifts the prompt by phase with classes on the box, and dims empty pieces in the stylesheet', () => {
+    const { root, hud } = make(bd({}));
+    const box = root.firstElementChild as HTMLElement;
+    expect([box.classList.contains('building'), box.classList.contains('build-rows'), box.classList.contains('build-placing')]).toEqual([true, true, false]);
+    hud.update({ ...base, build: bd({ phase: 'placing', chosen: 1 }) });
+    expect([box.classList.contains('build-rows'), box.classList.contains('build-placing')]).toEqual([false, true]);
+    hud.update({ ...base, build: null });
+    expect([box.classList.contains('build-rows'), box.classList.contains('build-placing')]).toEqual([false, false]);
+    const css = readFileSync('src/game/game.css', 'utf8');
+    expect(css).toMatch(/\.build-cell\.none\s*\{\s*opacity: 0\.45/);
+    expect(css).toMatch(/\.hud-layer\.build-rows \.prompt/);
+    expect(css).toMatch(/\.hud-layer\.build-placing \.prompt/);
   });
 });
