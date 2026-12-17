@@ -57,7 +57,7 @@ export function vignetteCss(oxygen: number, suffocating: number): { opacity: str
 }
 
 /** The build keys, shown while build mode is open. */
-export const BUILD_PROMPT = 'B: done · 1–0: choose · wheel or R: turn · click: place · X: take back';
+export const BUILD_PROMPT = 'B: done · 1–0, −, =: choose · wheel or R: turn · click: place · X: take back';
 
 /** The key shown on the build strip's cell `i` (0-based): 1 to 9, 0 for the tenth, then − and =. */
 export const buildKeyLabel = (i: number): string => (i === 10 ? '−' : i === 11 ? '=' : String((i + 1) % 10));

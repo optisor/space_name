@@ -174,6 +174,13 @@ describe('placing beside the arm posts and the loading port (machine arms design
     base.setPort({ kind: 'port', x: 10 + 2, y: 0, z: 10, yaw: 0 });
     expect(builderFits(base, s)).toBe(true);
   });
+
+  it('keeps the builder off a lift shaft\'s mouth', () => {
+    const s = { x: 10, y: 0, z: 10, yaw: Math.PI }, base = new Base();
+    base.addLift({ x: 9, z: 9, y0: -10, y1: 0, fromKit: true });
+    expect(builderFits(base, s)).toBe(false);
+    expect(builderFits(base, { ...s, x: 20 })).toBe(true);
+  });
 });
 
 describe('taking back', () => {

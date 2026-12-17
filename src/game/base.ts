@@ -1369,10 +1369,14 @@ export function pieceRects(base: Base): Rect[] {
   return out;
 }
 
-/** Whether the builder unit, and its arm's post, would stand clear of the loading port and the belt metres at a spot. */
+/**
+ * Whether the builder unit, and its arm's post, would stand clear of the loading port, the belt metres and the lifts'
+ * shafts at a spot.
+ */
 export function builderFits(base: Base, s: { x: number; y: number; z: number; yaw: number }): boolean {
   const own = [builderRect(s), postRect(builderPost(s), s.yaw)];
   const others = base.belts.map(hatchRect);
+  for (const l of base.lifts) others.push(hatchRect(l));
   if (base.port) others.push(portRect(base.port));
   return !own.some((r) => others.some((o) => overlap(r, o)));
 }
@@ -1623,12 +1627,14 @@ export interface LiftEnv {
   floorAt?: (cell: Cell) => number | null;
   /** Why the kit cannot give a piece, or null. */
   short(kind: BuildKind): string | null;
+  /** The lander: a lift stands within base.range of it, as every piece does. */
+  lander: Vec3;
 }
 /** A lift to lay: its column (x, z) from its bottom cell y0 to its top stop's cell y1. */
 export interface LiftPlacement { kind: 'lift'; x: number; z: number; y0: number; y1: number; why: string | null }
 
 /**
- * Works out a lift laid from an aimed floor cell (mines stage 4). The aimed cell holding partial ground fuller than
+ * Works out a lift laid from an aimed floor cell (mines stage 4), within base.range of the lander. The aimed cell holding partial ground fuller than
  * T.belts.maxFloor starts it one cell up; partial ground less full is refused (LIFT_UNEVEN). Its bottom cell (y0)
  * is open on closed ground. Going up through open cells, its top stop (y1) is the first cell whose column is open to
  * the sky (from it up to 3 cells over it and to 2 m over the column's original ground) with a floor beside it to step
@@ -1645,6 +1651,7 @@ export function planLift(base: Base, cell: Cell, env: LiftEnv): LiftPlacement {
     out.why = why;
     return out;
   };
+  if (Math.hypot(x + 0.5 - env.lander.x, z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
   const floor = env.floorAt?.(cell) ?? null;
   if (floor !== null && floor > EPS) {
     if (floor <= T.belts.maxFloor + EPS) return fail(LIFT_UNEVEN);
@@ -2260,6 +2267,23 @@ export type Piece = { kind: 'module'; module: Module } | { kind: 'hatch'; hatch:
 
 /** The machine, hatch, belt metre, pole or lamp a view ray meets first within reach, or null. */
 export function pickPiece(base: Base, eye: Vec3, dir: Vec3, reach: number): Piece | null {
+  return pickPieceT(base, eye, dir, reach)?.piece ?? null;
+}
+
+/**
+ * The piece a view ray meets first within reach, unless the ground (`ground`, its distance along the ray: Infinity
+ * when not met) is met first: rock in front of a lift's run, a wall in front of a machine. Null else.
+ */
+export function pickPieceInSight(base: Base, eye: Vec3, dir: Vec3, reach: number, ground: number): Piece | null {
+  const hit = pickPieceT(base, eye, dir, reach);
+  return hit && inSight(hit.t, ground) ? hit.piece : null;
+}
+
+/** Whether a piece met `t` m along a view ray is seen with the ground met `ground` m along it: not behind the ground. */
+export const inSight = (t: number, ground: number): boolean => t <= ground + 0.05;
+
+/** The piece a view ray meets first within reach, with how far along the ray it is met; null when none. */
+export function pickPieceT(base: Base, eye: Vec3, dir: Vec3, reach: number): { piece: Piece; t: number } | null {
   let best: Piece | null = null, bestT = reach;
   for (const m of base.modules) {
     const t = moduleT(m, eye, dir, bestT);
@@ -2270,7 +2294,7 @@ export function pickPiece(base: Base, eye: Vec3, dir: Vec3, reach: number): Piec
     if (t < bestT) [best, bestT] = [{ kind: 'hatch', hatch: h }, t];
   }
   for (const b of base.belts) {
-    const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [b.x, b.y, b.z], [b.x + 1, b.y + (b.up ? 1 : T.belts.height), b.z + 1], bestT);
+    const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [b.x, b.y, b.z], [b.x + 1, b.y + b.floor + (b.up ? 1 : T.belts.height), b.z + 1], bestT);
     if (t < bestT) [best, bestT] = [{ kind: 'belt', belt: b }, t];
   }
   // A pole or lamp by the cells it takes; a floor pole up to its wire point.
@@ -2288,7 +2312,7 @@ export function pickPiece(base: Base, eye: Vec3, dir: Vec3, reach: number): Piec
     const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [l.x, l.y0, l.z], [l.x + 1, liftTop(l) + 1, l.z + 1], bestT);
     if (t < bestT) [best, bestT] = [{ kind: 'lift', lift: l }, t];
   }
-  return best;
+  return best ? { piece: best, t: bestT } : null;
 }
 
 /**

@@ -4,8 +4,8 @@ import { nearestStop, type LiftCage } from './lift';
 /**
  * The lift's panel (mines stage 4): standing in the cage, E opens a column of its stops, top first, named "Surface" for
  * the top and "−N m" for the others (whole metres below the top stop), the one the cage is at marked, the one it is
- * going to marked too, and "No power" while it has none. A click sends the cage there and closes the panel; Esc closes
- * it. The state is pure (`liftPanelState`), and so is what a click does (`liftSource`); the DOM is `LiftPanel`.
+ * going to marked too, and "No power" while it has none. A click sends the cage there and closes the panel (without
+ * power it is refused, and a cage stopped on the way gives up its stop); Esc closes it. The state is pure (`liftPanelState`), and so is what a click does (`liftSource`); the DOM is `LiftPanel`.
  */
 
 /** The panel's and a call button's word for a lift with no power. */
@@ -73,7 +73,11 @@ export function liftSource(w: LiftWorld): LiftSource {
       const r = w.ride();
       if (!r) return NOT_RIDING;
       if (!r.stops.some((s) => Math.abs(s - y) < 1e-6)) return NO_STOP;
-      if (!r.powered) return NO_POWER;
+      // Without power the cage is let go of where it stands: it no longer wants a stop, so it holds no one in.
+      if (!r.powered) {
+        r.cage.target = null;
+        return NO_POWER;
+      }
       r.cage.target = y;
       return null;
     },

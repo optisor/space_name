@@ -7,6 +7,7 @@ import { BuildMode, aimUpBeltCell, buildKeyIndex, snapYaw, type BuildEnv } from 
 import { ModelMaterials } from '../../src/game/itemModels';
 import { liftTop } from '../../src/game/lift';
 import type { Solidity } from '../../src/game/player';
+import type { Vec3 } from '../../src/voxel/solidity';
 import { EMPTY, type Cell } from '../../src/game/rooms';
 import { BASALT } from '../../src/geology/materials';
 
@@ -299,10 +300,31 @@ describe('build mode', () => {
     const base = new Base();
     for (let y = 0; y < 3; y++) base.addBelt({ x: 20, y, z: 0, dir: 0, fromKit: true, floor: 0, up: true });
     const eye = { x: 20.5, y: 2.5, z: 4 }, dir = { x: 0, y: 0, z: -1 };
-    expect(aimUpBeltCell(base, eye, dir, 10, { x: 20, y: -1, z: -5 })).toEqual({ x: 20, y: 2, z: 0 });
-    expect(aimUpBeltCell(base, eye, { x: 0, y: 0, z: 1 }, 10, { x: 20, y: 0, z: 9 })).toEqual({ x: 20, y: 0, z: 9 });
-    // A ground cell clearly nearer than the metre wins.
-    expect(aimUpBeltCell(base, eye, dir, 10, { x: 20, y: 2, z: 3 })).toEqual({ x: 20, y: 2, z: 3 });
+    // The metre's front face is met 3 m along.
+    expect(aimUpBeltCell(base, eye, dir, 10, { x: 20, y: -1, z: -5 }, 9)).toEqual({ x: 20, y: 2, z: 0 });
+    expect(aimUpBeltCell(base, eye, dir, 10, null, Infinity)).toEqual({ x: 20, y: 2, z: 0 });
+    expect(aimUpBeltCell(base, eye, { x: 0, y: 0, z: 1 }, 10, { x: 20, y: 0, z: 9 }, 5)).toEqual({ x: 20, y: 0, z: 9 });
+    // Ground met before the metre wins, however near the two.
+    expect(aimUpBeltCell(base, eye, dir, 10, { x: 20, y: 2, z: 3 }, 2.5)).toEqual({ x: 20, y: 2, z: 3 });
+    expect(aimUpBeltCell(base, eye, dir, 10, { x: 20, y: 2, z: 1 }, 2.9)).toEqual({ x: 20, y: 2, z: 1 });
+  });
+
+  it('aims at the ground just in front of a metre, and at a metre with a wall right behind it', () => {
+    const base = new Base();
+    base.addBelt({ x: 20, y: 0, z: 0, dir: 0, fromKit: true, floor: 0, up: true });
+    const unit = (v: Vec3): Vec3 => {
+      const n = Math.hypot(v.x, v.y, v.z);
+      return { x: v.x / n, y: v.y / n, z: v.z / n };
+    };
+    // Ground rising 0.3 m in front of the metre, met at z 1.2: the ray would go on through it into the metre's face.
+    const eye = { x: 20.5, y: 1.6, z: 3 }, d = unit({ x: 0, y: -1.3, z: -1.8 }), onGround = Math.hypot(1.3, 1.8);
+    expect(aimUpBeltCell(base, eye, d, 10, { x: 20, y: 0, z: 1 }, onGround)).toEqual({ x: 20, y: 0, z: 1 });
+    // Looking just over the metre's top at the wall behind it: the wall's cell.
+    const hi = { x: 20.5, y: 1.2, z: 3 }, over = unit({ x: 0, y: -0.05, z: -1 });
+    expect(aimUpBeltCell(base, hi, over, 10, { x: 20, y: 1, z: 0 }, 3.0 / -over.z)).toEqual({ x: 20, y: 1, z: 0 });
+    // Just under its top, with that wall right behind it: the metre, met first.
+    const under = unit({ x: 0, y: -0.25, z: -1 });
+    expect(aimUpBeltCell(base, hi, under, 10, { x: 20, y: 0, z: 0 }, 3.0 / -under.z)).toEqual({ x: 20, y: 0, z: 0 });
   });
 
   it('swaps the ghost between a belt and an upright metre', () => {
@@ -321,7 +343,7 @@ describe('build mode', () => {
     const { b, added } = mode();
     // Ground under y = 0 and a shaft at (0, 0) from y = -10 up.
     const open = (x: number, y: number, z: number) => y >= 0 || (x === 0 && z === 0 && y >= -10);
-    const lift = { open, surface: () => 0, short: () => null };
+    const lift = { open, surface: () => 0, short: () => null, lander: { x: 0, y: 0, z: 0 } };
     b.start(0);
     b.choose(buildKeyIndex('build12'));
     expect(b.kind).toBe('lift');

@@ -18,7 +18,7 @@ import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, planLift, rayBox, type Lift, type LiftEnv, type LiftPlacement, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, plan, planBelt, planLamp, planPole, planUpBelt, powerOpenFor, rectOf,
+  Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, planLift, rayBox, type Lift, type LiftEnv, type LiftPlacement, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, pickPieceInSight, plan, planBelt, planLamp, planPole, planUpBelt, powerOpenFor, rectOf,
   storeFull, sunHeight, takeBackRefusal, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type Pole,
   type PolePlacement, type PowerEnv, type RoomAir, type RoomStatus, type Side, type Wire,
 } from './base';
@@ -2035,14 +2035,17 @@ export class GameSession {
       // Where a block would go: the aimed partial ground itself, unless it is kept for a piece (conveyor belts, 2); the
       // metre then rests on top of that ground.
       beltCell: () => this.groundCell(cam.position, dir),
-      upBeltCell: () => aimUpBeltCell(this.base, cam.position, dir, T.base.reach, this.groundCell(cam.position, dir)),
+      upBeltCell: () => {
+        const d = this.scene.dig, a = d?.aim(cam.position, dir, T.base.reach);
+        return aimUpBeltCell(this.base, cam.position, dir, T.base.reach, d && a ? d.placeTarget(a, this.keepBlock).at : null, a?.dist ?? Infinity);
+      },
     });
   }
 
   /** What laying a lift needs: open cells, the planet's undug ground, partial ground as for belts, and the kit. */
   private liftEnv(): LiftEnv {
     const heights = this.planet?.heights;
-    return { open: this.powerOpen, surface: (x, z) => heights?.height(x, z) ?? 0, floorAt: this.beltFloor, short: this.shortFor };
+    return { open: this.powerOpen, surface: (x, z) => heights?.height(x, z) ?? 0, floorAt: this.beltFloor, short: this.shortFor, lander: this.lander.at };
   }
 
   // ---------- the lift (mines stage 4) ----------
@@ -2087,7 +2090,9 @@ export class GameSession {
     this.sinceLiftButtons += dt;
     if (this.blocksChanged || b.revision !== this.liftButtonsRev || this.sinceLiftButtons >= 2) this.placeLiftButtons();
     for (const l of b.lifts) {
+      // The tunnel cells beside the shaft decide its stops: wait for those columns too.
       if (this.snapped.has(l.id) || !this.scene.ready(l.x + 0.5, l.z + 0.5)) continue;
+      if (LIFT_SIDES.some(([dx, dz]) => !this.scene.ready(l.x + dx + 0.5, l.z + dz + 0.5))) continue;
       this.snapped.add(l.id);
       const c = this.cageOf(l);
       if (c.target !== null) continue;
@@ -2282,8 +2287,10 @@ export class GameSession {
    * not; what rode the metre is let go there, an ordinary drop.
    */
   private removeAimed(): void {
-    const cam = this.scene.camera;
-    const hit = pickPiece(this.base, cam.position, cam.getWorldDirection(this.ray), T.base.reach);
+    const cam = this.scene.camera, dir = cam.getWorldDirection(this.ray);
+    // Not through the ground: a lift's run or a machine behind rock is not aimed at.
+    const ground = this.scene.dig?.aim(cam.position, dir, T.base.reach)?.dist ?? Infinity;
+    const hit = pickPieceInSight(this.base, cam.position, dir, T.base.reach, ground);
     if (!hit) {
       this.onMessage('Aim at a machine, a hatch, a belt, a pole or a lamp to take it back', true);
       return;

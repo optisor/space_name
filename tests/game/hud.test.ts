@@ -71,7 +71,7 @@ describe('the prompt', () => {
   it('names the build keys while building', () => {
     expect(promptText({ ...S, canBoard: true, build: { chosen: 0, free: true, counts: [], why: null } })).toBe(BUILD_PROMPT);
     expect(promptText({ ...S, canBoard: true, build: null })).toBe('E: board');
-    expect(BUILD_PROMPT).toContain('1–0: choose');
+    expect(BUILD_PROMPT).toContain('1–0, −, =: choose');
   });
 });
 

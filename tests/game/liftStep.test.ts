@@ -98,6 +98,18 @@ describe('the lift step', () => {
     expect(r.player.y).toBeCloseTo(0, 2);
   });
 
+  it('holds no one in a cage that has lost its power, target or not', () => {
+    const r = rig({ powered: false, at: [0.97, -10, 0.5], tunnel: true });
+    r.player.vx = 1;
+    r.cage.target = 0;
+    r.frame();
+    // Unpowered: not pulled in, and free to walk out into the tunnel.
+    expect(r.player.x).toBeGreaterThan(1 - R + 0.02);
+    for (let i = 0; i < 120; i++) r.frame(east);
+    expect(r.player.x).toBeGreaterThan(1.5);
+    expect(r.cage.y).toBe(-10);
+  });
+
   it('carries drops and ground items lying on its floor, never ones under it', () => {
     const onFloor: LiftDrop = { x: 0.5, y: -10 + HALF, z: 0.5, flight: -1 };
     const item: LiftItem = { x: 0.3, y: -10, z: 0.6 };

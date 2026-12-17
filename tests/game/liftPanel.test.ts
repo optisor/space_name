@@ -43,6 +43,10 @@ describe('the lift panel', () => {
     powered = false;
     expect(src.choose(-7)).toBe(NO_POWER);
     expect(cage.target).toBeNull();
+    // A cage that lost its power on the way gives up its stop at a click: it no longer holds its rider in.
+    cage.target = 0;
+    expect(src.choose(0)).toBe(NO_POWER);
+    expect(cage.target).toBeNull();
     riding = false;
     expect(src.view()).toBeNull();
     expect(src.choose(-7)).not.toBeNull();

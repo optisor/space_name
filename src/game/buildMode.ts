@@ -4,7 +4,7 @@ import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import {
-  TOO_FULL, aimGround, dirFacing, hatchYaw, plan, planBelt, planHatch, pickPiece, planLamp, planLift, planPole, planUpBelt, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
+  TOO_FULL, aimGround, dirFacing, hatchYaw, plan, planBelt, planHatch, pickPieceT, inSight, planLamp, planLift, planPole, planUpBelt, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
   type HatchPlacement, type LampPlacement, type LiftEnv, type LiftPlacement, type PlaceEnv, type Placement, type PolePlacement, type PowerEnv,
 } from './base';
 import { MODULE_KEY } from './baseView';
@@ -68,14 +68,13 @@ function powerOrAbove<P extends { why: string | null }>(cell: Cell, env: BuildEn
 
 /**
  * The cell an upright belt aims at: the cell of an upright metre the view meets before the ground (so the next one
- * goes on top of it), else the ground's cell (`ground`, where a block would go).
+ * goes on top of it), else the ground's cell (`ground`, where a block would go). `groundDist` is how far along the
+ * view the ground is met (Infinity when not): the metre wins only when the view enters it no farther than that.
  */
-export function aimUpBeltCell(base: Base, eye: Vec3, dir: Vec3, reach: number, ground: Cell | null): Cell | null {
-  const hit = pickPiece(base, eye, dir, reach);
-  if (hit?.kind !== 'belt' || !hit.belt.up) return ground;
-  const b = hit.belt;
-  if (ground && Math.hypot(ground.x + 0.5 - eye.x, ground.y + 0.5 - eye.y, ground.z + 0.5 - eye.z)
-    < Math.hypot(b.x + 0.5 - eye.x, b.y + 0.5 - eye.y, b.z + 0.5 - eye.z) - 1) return ground;
+export function aimUpBeltCell(base: Base, eye: Vec3, dir: Vec3, reach: number, ground: Cell | null, groundDist: number): Cell | null {
+  const hit = pickPieceT(base, eye, dir, reach);
+  if (!hit || hit.piece.kind !== 'belt' || !hit.piece.belt.up || !inSight(hit.t, groundDist)) return ground;
+  const b = hit.piece.belt;
   return { x: b.x, y: b.y, z: b.z };
 }
 

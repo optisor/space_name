@@ -65,7 +65,7 @@ const onFloor = (l: Lift, x: number, bottom: number, z: number): boolean => {
 
 /**
  * One frame of every lift: each wants power while its cage has a target and steps with the power it has. A cage
- * coming down onto someone in the shaft under it waits (the return is true then). A moving cage first keeps its
+ * coming down onto someone in the shaft under it waits (the return is true then). A moving (powered) cage first keeps its
  * rider in, then carries the rider, the drops and the ground items lying on its floor (only those on it, never ones
  * under it), then moves in the collision shape. Going up the rider moves first and then the floor, going down the
  * floor first; nothing runs in between. Allocates nothing.
@@ -83,8 +83,10 @@ export function stepLifts(dt: number, w: LiftStepWorld): boolean {
       waiting = true;
       continue;
     }
-    if (riding) keepIn(r!, l);
-    const move = c.step(dt, w.powered(l.id));
+    // A cage without power stands still: nothing holds its rider in.
+    const powered = w.powered(l.id);
+    if (riding && powered) keepIn(r!, l);
+    const move = c.step(dt, powered);
     if (move === 0) continue;
     if (riding) r!.carry(move);
     const half = T.blockDig.dropSize / 2;

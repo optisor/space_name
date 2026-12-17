@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
-  Base, LIFT_HERE, LIFT_UNEVEN, ON_WIRE, blockRefusal, digRefusal, pickPiece, plan, planBelt, planHatch, planLamp, planLift, planPole, planUpBelt,
+  Base, LIFT_HERE, LIFT_UNEVEN, ON_WIRE, blockRefusal, digRefusal, pickPiece, pickPieceInSight, inSight, plan, planBelt, planHatch, planLamp, planLift, planPole, planUpBelt,
   takeBackRefusal, wireClear, type LiftEnv, type PlaceEnv,
 } from '../../src/game/base';
 import { LiftCage, liftStops, liftTop, nearestStop } from '../../src/game/lift';
@@ -27,7 +27,7 @@ function shaft(dug: string[] = [], filled: string[] = [], depth = 10) {
   return { open, dug: d, filled: f };
 }
 const lenv = (open: (x: number, y: number, z: number) => boolean, o: Partial<LiftEnv> = {}): LiftEnv =>
-  ({ open, surface: () => 0, short: () => null, ...o });
+  ({ open, surface: () => 0, short: () => null, lander: { x: 0, y: 0, z: 0 }, ...o });
 /** A tunnel off the shaft along +x at floor height y, 2 cells high and n long. */
 const tunnel = (y: number, n = 4, h = 2): string[] =>
   Array.from({ length: n }, (_, i) => Array.from({ length: h }, (_, k) => key(i + 1, y + k, 0))).flat();
@@ -242,6 +242,27 @@ describe('the lift in the base', () => {
     expect(digRefusal(base, { x: 0, y: -11, z: 0 })).toBe('The lift stands on it');
     // Its walls may be dug: that is how stops are made.
     expect(base.protects({ x: 1, y: -5, z: 0 })).toBe(false);
+  });
+
+  it('is refused out of the lander\'s range', () => {
+    expect(planLift(new Base(), { x: 0, y: -10, z: 0 }, lenv(shaft().open, { lander: { x: T.base.range + 2, y: 0, z: 0.5 } })).why)
+      .toBe('Too far from the lander');
+  });
+
+  it('is not picked through the ground: rock nearer along the view than its run hides it', () => {
+    const base = withLift(), eye = { x: 2.5, y: -5.5, z: 0.5 }, dir = { x: -1, y: 0, z: 0 };
+    // The run's side is met 1.5 m along.
+    expect(pickPieceInSight(base, eye, dir, 12, Infinity)).toEqual({ kind: 'lift', lift: base.lifts[0] });
+    expect(pickPieceInSight(base, eye, dir, 12, 1.6)).toEqual({ kind: 'lift', lift: base.lifts[0] });
+    expect(pickPieceInSight(base, eye, dir, 12, 0.5)).toBeNull();
+    // The same for any piece: a belt metre behind a wall.
+    const belts = new Base();
+    belts.addBelt({ x: 0, y: 0, z: 0, dir: 0, fromKit: true });
+    const at = { x: 0.5, y: 0.1, z: 5 }, ahead = { x: 0, y: 0, z: -1 };
+    expect(pickPieceInSight(belts, at, ahead, 12, Infinity)?.kind).toBe('belt');
+    expect(pickPieceInSight(belts, at, ahead, 12, 2)).toBeNull();
+    expect(inSight(4, 4)).toBe(true);
+    expect(inSight(4.5, 4)).toBe(false);
   });
 
   it('is picked and taken back into the kit, but not from inside it', () => {
