@@ -1,0 +1,37 @@
+{
+  "board": "build-menu",
+  "answers": [
+    {
+      "question": "Which bar do you like?",
+      "pick": "B",
+      "choice": "B. Two rows",
+      "note": ""
+    },
+    {
+      "question": "What slides the selector?",
+      "pick": "A",
+      "choice": "A. Mouse wheel",
+      "note": ""
+    },
+    {
+      "question": "How do you choose and go back?",
+      "pick": "A",
+      "choice": "A. Click and right-click",
+      "note": ""
+    },
+    {
+      "question": "While the bar is open…",
+      "pick": "A",
+      "choice": "A. You keep moving",
+      "note": ""
+    },
+    {
+      "question": "How should the pieces be grouped?",
+      "pick": "A",
+      "choice": "A. Four groups by job",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-17T13:31:10.371Z"
+}
