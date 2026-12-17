@@ -423,12 +423,13 @@ export const TUNING = {
     maxFloor: 0.8,   // share of a cell partial ground may fill and still take a belt on top; fuller ground takes it one higher
     maxStep: 1.2,    // m, the most a link between two metres may rise or fall, floors counted
   },
-  // Light underground (mines design, 1): daylight fading with the way in from the open sky; lamp light comes in stage 2.
+  // Light underground (mines design, 1 and 2): daylight fading with the way in from the open sky, and lamp light.
   light: {
     dayFall: 1 / 12,       // daylight lost per metre of the way in: none left 12 m in
     window: { x: 128, y: 64, z: 128, below: 48 }, // m of cells kept around you; `below` of the 64 are under your feet
     recentre: { side: 16, up: 8 }, // m from the window's middle before it moves that far that way
     lampColor: 0xffd9a0,   // the warm light lamps add (stage 2)
+    lampReach: 6,          // m a lamp's light reaches through open cells, fading evenly to nothing
     normalOffset: 0.5,     // m out along a surface's normal where it reads its light, so walls read the cell in front
   },
   // Power lines and lamps (mines design, 2): poles, wires, batteries, lamps.

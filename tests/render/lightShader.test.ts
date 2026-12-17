@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { LightGrid } from '../../src/voxel/light';
 import { injectLight, isLit, LightTexture } from '../../src/render/lightShader';
 
-const CFG = { dayFall: 1 / 12, window: { x: 8, y: 8, z: 8, below: 4 }, recentre: { side: 2, up: 2 }, lampColor: 0xffd9a0, normalOffset: 0.5 };
+const CFG = { dayFall: 1 / 12, window: { x: 8, y: 8, z: 8, below: 4 }, recentre: { side: 2, up: 2 }, lampColor: 0xffd9a0, normalOffset: 0.5, lampReach: 6 };
 const grid = () => { const g = new LightGrid({ open: () => true, ground: () => 0 }, CFG); g.reset(0, 0, 0); return g; };
 const shaderOf = (lib: { vertexShader: string; fragmentShader: string }) => ({ uniforms: {} as Record<string, THREE.IUniform>, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader });
 
