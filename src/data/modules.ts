@@ -2,10 +2,10 @@ import { CRYO_ICE, ICE, ICE_CRUST, ICY_ROCK, METHANE_ICE, STAINED_ICE } from '..
 import type { CommodityId } from './resources';
 
 /** The machines (base part 1b, 1): bought items, standing on legs, placed and taken back in build mode. */
-export type MachineKind = 'solar' | 'extractor' | 'generator' | 'storage';
+export type MachineKind = 'solar' | 'extractor' | 'generator' | 'storage' | 'battery';
 export type ModuleKind = MachineKind;
-export const MODULE_KINDS: readonly ModuleKind[] = ['solar', 'extractor', 'generator', 'storage'];
-export const isMachineKind = (v: unknown): v is MachineKind => v === 'solar' || v === 'extractor' || v === 'generator' || v === 'storage';
+export const MODULE_KINDS: readonly ModuleKind[] = ['solar', 'extractor', 'generator', 'storage', 'battery'];
+export const isMachineKind = (v: unknown): v is MachineKind => v === 'solar' || v === 'extractor' || v === 'generator' || v === 'storage' || v === 'battery';
 
 export interface ModuleDef {
   kind: ModuleKind;
@@ -26,6 +26,8 @@ export const MODULES: Readonly<Record<ModuleKind, ModuleDef>> = {
   extractor: { kind: 'extractor', name: 'Water extractor', half: { x: 1.25, z: 1.25 }, height: 2.5, kw: 2, legs: 0.85 },
   generator: { kind: 'generator', name: 'Oxygen generator', half: { x: 1, z: 1 }, height: 2, kw: 3, legs: 0.85 },
   storage: { kind: 'storage', name: 'Storage unit', half: { x: 0.9, z: 0.9 }, height: 2.6, kw: 0, legs: 0.85 },
+  /** A power source (mines stage 2): holds power.batteryKWh, wired at its access point. */
+  battery: { kind: 'battery', name: 'Battery', half: { x: 0.6, z: 0.6 }, height: 1.3, kw: 0, legs: 0.85 },
 };
 
 /** Water ore is all water. */
@@ -39,14 +41,17 @@ export const WATER_SHARE: Readonly<Record<number, number>> = {
 /** A block material's water share; 0 for one holding none. */
 export const waterShare = (material: number): number => WATER_SHARE[material] ?? 0;
 
-/** What build mode places, in the strip's order: keys 1 to 6 choose them. */
-export type BuildKind = MachineKind | 'hatch' | 'belt';
-export const BUILD_KINDS: readonly BuildKind[] = ['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt'];
+/** What build mode places, in the strip's order: keys 1 to 9 and 0 choose them. */
+export type BuildKind = MachineKind | 'hatch' | 'belt' | 'pole' | 'lamp' | 'polelamp';
+export const BUILD_KINDS: readonly BuildKind[] = ['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp'];
 export const isBuildKind = (v: unknown): v is BuildKind => typeof v === 'string' && (BUILD_KINDS as readonly string[]).includes(v);
 export const BUILD_NAMES: Readonly<Record<BuildKind, string>> = {
   solar: 'Solar array', extractor: 'Water extractor', generator: 'Oxygen generator', hatch: 'Airlock hatch', storage: 'Storage unit', belt: 'Belt',
+  pole: 'Power pole', battery: 'Battery', lamp: 'Wall lamp', polelamp: 'Pole lamp',
 };
 /** The lander's starter kit on each planet (base part 1b, 1); belts count metres. */
-export const STARTER_KIT: Readonly<Record<BuildKind, number>> = { solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2, belt: 100 };
+export const STARTER_KIT: Readonly<Record<BuildKind, number>> = {
+  solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2, belt: 100, pole: 20, battery: 2, lamp: 20, polelamp: 10,
+};
 /** Base part 1's modules, removed from old saves with their cost given back (base part 1b, 6). */
 export const LEGACY_KINDS: readonly string[] = ['habitat', 'corridor', 'airlock'];

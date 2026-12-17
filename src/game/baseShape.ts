@@ -4,8 +4,11 @@ import type { Solidity } from './player';
 
 const B = T.base, SO = B.solar, LP = T.loadingPort, AR = B.arm;
 
-/** Everything with a collision shape: the machines, a hatch, the builder unit, the lander's loading port and a machine arm's post, a belt metre's slab. */
-export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post' | 'belt';
+/**
+ * Everything with a collision shape: the machines, a hatch, the builder unit, the lander's loading port and a machine
+ * arm's post, a belt metre's slab, a floor power pole's post (brackets and lamps have none).
+ */
+export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post' | 'belt' | 'pole';
 
 /** A shape's footprint half extents and height. */
 interface Extent { readonly hx: number; readonly hz: number; readonly height: number }
@@ -14,11 +17,13 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   extractor: { hx: MODULES.extractor.half.x, hz: MODULES.extractor.half.z, height: MODULES.extractor.height },
   generator: { hx: MODULES.generator.half.x, hz: MODULES.generator.half.z, height: MODULES.generator.height },
   storage: { hx: MODULES.storage.half.x, hz: MODULES.storage.half.z, height: MODULES.storage.height },
+  battery: { hx: MODULES.battery.half.x, hz: MODULES.battery.half.z, height: MODULES.battery.height },
   hatch: { hx: B.hatch.size[0] / 2, hz: B.hatch.size[2] / 2, height: B.hatch.size[1] },
   builder: { hx: B.builder.size[0] / 2, hz: B.builder.size[2] / 2, height: B.builder.size[1] },
   port: { hx: LP.size[0] / 2, hz: LP.size[2] / 2, height: LP.size[1] },
   post: { hx: AR.postWidth / 2, hz: AR.postWidth / 2, height: AR.shoulder },
   belt: { hx: 0.5, hz: 0.5, height: T.belts.height },
+  pole: { hx: T.power.poleWidth / 2, hz: T.power.poleWidth / 2, height: T.power.poleHeight },
 });
 
 /** The cached extent of a shape: no allocation per call. */

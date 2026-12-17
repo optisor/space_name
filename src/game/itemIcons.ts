@@ -190,7 +190,11 @@ export function makeBuildIcons(stage: Stage): BuildIcons {
     let root: THREE.Object3D;
     if (k === 'hatch') root = buildHatch(stage.mats).root;
     else if (k === 'belt') root = buildBeltMetre(stage.mats);
-    else {
+    else if (k === 'pole' || k === 'lamp' || k === 'polelamp') {
+      // No models for these yet (mines stage 2): the strip shows their names.
+      out[k] = '';
+      continue;
+    } else {
       const m = buildModule(k, stage.mats);
       setLegs(m, [0.4, 0.4, 0.4, 0.4]);
       root = m.root;

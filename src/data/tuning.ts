@@ -444,6 +444,7 @@ export const TUNING = {
     mastOut: 0.25,      // m, a source's access point out from its edge
     mastHeight: 1.8,    // m, a source's access point above its base
     poleLampLight: 1.6, // m, a pole lamp's light above its floor
+    poleWidth: 0.12,    // m, a floor pole's post, solid to walk against
   },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {

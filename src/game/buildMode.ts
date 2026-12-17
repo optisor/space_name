@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { Group } from 'three';
 import type { Action } from '../data/keys';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
@@ -121,6 +122,13 @@ export class BuildMode {
     if (!this.open) return null;
     this.since += dt;
     const kind = this.kind;
+    // Poles and lamps are not placed from build mode yet (mines stage 2).
+    if (kind === 'pole' || kind === 'lamp' || kind === 'polelamp') {
+      this.placement = null;
+      this.hide();
+      this.last.rev = -1;
+      return null;
+    }
     const hit: Vec3 | null = kind === 'hatch' ? env.aimCell() : kind === 'belt' ? env.beltCell() : aimGround(solid, eye, dir, B.reach);
     if (!hit) {
       this.placement = null;
@@ -175,7 +183,9 @@ export class BuildMode {
   }
 
   private makeGhost(kind: BuildKind): { root: THREE.Object3D; model: ModuleModel | null } {
-    const g = kind === 'hatch' ? { root: buildHatch(this.mats).root, model: null } : kind === 'belt' ? { root: buildBeltMetre(this.mats), model: null } : (() => {
+    const g = kind === 'hatch' ? { root: buildHatch(this.mats).root, model: null } : kind === 'belt' ? { root: buildBeltMetre(this.mats), model: null }
+      // No ghosts for poles and lamps yet (mines stage 2).
+      : kind === 'pole' || kind === 'lamp' || kind === 'polelamp' ? { root: new Group(), model: null } : (() => {
       const m = buildModule(kind, this.mats);
       return { root: m.root, model: m };
     })();

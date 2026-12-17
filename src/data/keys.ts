@@ -15,6 +15,8 @@ export const KEYS = {
   build5: ['Digit5'],
   /** The sixth, Belt (conveyor belts, 1). */
   build6: ['Digit6'],
+  /** Power pole, Battery, Wall lamp and Pole lamp (mines stage 2). */
+  build7: ['Digit7'], build8: ['Digit8'], build9: ['Digit9'], build10: ['Digit0'],
   hands: ['KeyQ'],
   swap: ['KeyR'],
   pickup: ['KeyF'],
