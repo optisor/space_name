@@ -542,7 +542,8 @@ export class GameSession {
     lander.position.set(area.x, area.y, area.z);
     s.addObject(lander, 'lander');
     this.landerModel = lander;
-    this.cockpit = new Cockpit((o, key) => s.addObject(o, key), (o) => s.removeObject(o));
+    // Aboard the lander the light stays as it is (mines design, 1): the cabin does not read the light grid.
+    this.cockpit = new Cockpit((o, key) => s.addObject(o, key, { light: false }), (o) => s.removeObject(o));
     this.cockpit.setIcons(this.icons);
     this.cockpit.place({ x: area.x + C.seat[0], y: area.y + C.seat[1], z: area.z + C.seat[2] }, CABIN_YAW);
     this.screenCache.clear();

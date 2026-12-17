@@ -9,7 +9,7 @@ import { buildChunkData } from '../render/chunkGeometry';
 import { lookOf, WORLD_LOOKS } from '../render/presets';
 import { loadQuality, QUALITY, saveQuality, type Quality } from '../render/quality';
 import { isLit, LightTexture } from '../render/lightShader';
-import { patchObjectMaterial } from '../render/objectPatch';
+import { patchObjectMaterial, type PatchOptions } from '../render/objectPatch';
 import { buildRockMeshes, createRockKit, scatterRocks, type RockKit, type SiteFn } from '../render/rocks';
 import { SurfaceSampler, type SurfaceSample } from '../render/surfaceSampler';
 import {
@@ -178,6 +178,8 @@ export class PlanetScene {
   private lightTiles = new Uint8Array(0);
   /** The volume's load revision the light grid last looked at. */
   private lightLoaded = -1;
+  /** The grid has not been worked out for this visit yet (open defers it to the first frame). */
+  private lightStale = true;
   private world: WorldUniforms = createWorldUniforms(WORLD_LOOKS.moon, this.lightTex.uniforms);
   private sampler!: SurfaceSampler;
   private rockKit: RockKit | null = null;
@@ -340,7 +342,7 @@ export class PlanetScene {
     this.skirtMat.customProgramCacheKey = () => 'skirt-flat';
     if (voxel) this.hole = createHoleUniforms();
     if (this.hole) holeMaterial(this.skirtMat, this.hole, this.world, 'skirt', this.lightTex.uniforms);
-    else this.curved(this.skirtMat, 'skirt');
+    else this.curved(this.skirtMat);
     this.skirtMat.needsUpdate = true;
     this.rockKit = createRockKit(p.meta.seed, look.rocks, this.world);
     this.curveDepth = this.world.uCurve.value > 0 ? createCurveDepthMaterial(this.world) : null;
@@ -377,7 +379,7 @@ export class PlanetScene {
     // Plain around the survey area, matching the height field's flat surroundings.
     const plainMat = new THREE.MeshLambertMaterial({ color: lookOf(REGOLITH, type.id).color });
     if (this.hole) holeMaterial(plainMat, this.hole, null, 'plain', this.lightTex.uniforms);
-    else this.curved(plainMat, 'plain');
+    else this.curved(plainMat);
     const plain = (this.plain = new THREE.Mesh(new THREE.PlaneGeometry(f.size + 16000, f.size + 16000), plainMat));
     plain.rotation.x = -Math.PI / 2;
     plain.position.set(f.size / 2, min - 0.3, f.size / 2);
@@ -392,13 +394,11 @@ export class PlanetScene {
     if (opts.ore) this.buildOre(opts.ore, opts.palette, p.meta.geology.grid.cell);
     if (opts.pads) this.buildPads(p);
 
-    // The light grid, worked out round the spawn point once the dig session can answer for the ground.
+    // The light grid is worked out on the first frame, round wherever the owner has put the camera by then, once.
     this.lightTiles = new Uint8Array(tileCount(p.volume.grid));
     this.lightLoaded = p.volume.loadRevision;
     for (let t = 0; t < this.lightTiles.length; t++) this.lightTiles[t] = p.volume.isLoaded(t) ? 1 : 0;
-    const cam = this.camera.position;
-    this.lightGrid.reset(cam.x, cam.y, cam.z);
-    this.lightTex.update(this.lightGrid);
+    this.lightStale = true;
 
     this.updateLod(Infinity);
     this.applyMode(true);
@@ -984,23 +984,24 @@ export class PlanetScene {
 
   /**
    * Adds an owner's object (the game's lander, astronaut and bodies) to the drawn scene; its lit materials read the
-   * light grid, and all get the curved horizon of curved worlds, one shader program per `key` and material kind. The
-   * scene frees its meshes on close.
+   * light grid (unless `opts.light` is false: the lander's cabin), and all get the curved horizon of curved worlds.
+   * `key` names the owner; programs are shared by every owner (patchObjectMaterial). The scene frees its meshes on
+   * close. An owner that later rebuilds children under an added root must call patchObject on it.
    */
-  addObject(o: THREE.Object3D, key: string): void {
-    this.patchObject(o, key);
+  addObject(o: THREE.Object3D, key: string, opts: PatchOptions = {}): void {
+    this.patchObject(o, key, opts);
     this.scene.add(o);
   }
 
   /**
-   * Patches the materials of an object already added (addObject does this): an owner calls it after putting new parts
-   * or materials under an added root (the game's first-person arms after a change of kit). Marked materials are skipped.
+   * Patches the materials of an object (addObject does this). Owners rebuilding children under an already added root
+   * must call it afterwards (the game's first-person arms after a change of kit). Marked materials are skipped.
    */
-  patchObject(o: THREE.Object3D, key: string): void {
+  patchObject(o: THREE.Object3D, _key: string, opts: PatchOptions = {}): void {
     o.traverse((c) => {
       if (!(c instanceof THREE.Mesh)) return;
       const list = Array.isArray(c.material) ? (c.material as THREE.Material[]) : [c.material as THREE.Material];
-      for (const m of list) this.curved(m, `${key}-${m.type}`);
+      for (const m of list) this.curved(m, opts);
     });
   }
 
@@ -1288,29 +1289,28 @@ export class PlanetScene {
   /** The aim outline, the entry-face highlight, the charge marker, the blast, the laser's beam and the drop instances. */
   private buildBlockMarks(): void {
     const box = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004));
-    this.outline = new THREE.LineSegments(box, this.curved(new THREE.LineBasicMaterial({ color: 0xffffff }), 'aim-outline'));
+    this.outline = new THREE.LineSegments(box, this.curved(new THREE.LineBasicMaterial({ color: 0xffffff })));
     this.faceMark = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
-      this.curved(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false }), 'aim-face'),
+      this.curved(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false })),
     );
-    this.chargeMark = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), this.curved(new THREE.MeshBasicMaterial({ color: 0xff5533 }), 'charge'));
+    this.chargeMark = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), this.curved(new THREE.MeshBasicMaterial({ color: 0xff5533 })));
     this.blastShock = new THREE.Mesh(
       new THREE.RingGeometry(0.8, 1, 48),
       this.curved(
         new THREE.MeshBasicMaterial({ color: 0xffd8a8, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }),
-        'blast',
       ),
     );
     this.blastShock.visible = false;
     this.blastLight = new THREE.PointLight(0xffc27a, 0, 30, 2);
-    this.beam = new LaserBeam((m, key) => this.curved(m, key));
+    this.beam = new LaserBeam((m) => this.curved(m));
     const size = T.blockDig.dropSize;
-    this.dropMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), this.curved(new THREE.MeshLambertMaterial(), 'drop'), T.blockDig.maxDrops);
+    this.dropMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), this.curved(new THREE.MeshLambertMaterial()), T.blockDig.maxDrops);
     this.dropMesh.count = 0;
     this.dropMesh.frustumCulled = false;
     const DO = T.blockDig.dropOutline, ds = size * DO.scale;
     const dropBox = new THREE.EdgesGeometry(new THREE.BoxGeometry(ds, ds, ds));
-    this.dropOutline = new THREE.LineSegments(dropBox, this.curved(new THREE.LineBasicMaterial({ color: DO.colour }), 'drop-outline'));
+    this.dropOutline = new THREE.LineSegments(dropBox, this.curved(new THREE.LineBasicMaterial({ color: DO.colour })));
     this.dropOutline.visible = false;
     this.outline.visible = this.faceMark.visible = false;
     this.scene.add(this.dropOutline, this.outline, this.faceMark, this.dropMesh, this.blastShock, this.blastLight, this.beam.group, this.beam.light);
@@ -1369,8 +1369,8 @@ export class PlanetScene {
    * Patches a material the scene draws (patchObjectMaterial): a lit one reads the light grid, on flat worlds too; on a
    * curved world every one gets the horizon drop. Safe to call again on a shared material.
    */
-  private curved<M extends THREE.Material>(mat: M, key: string): M {
-    return patchObjectMaterial(mat, key, this.world, this.lightTex.uniforms);
+  private curved<M extends THREE.Material>(mat: M, opts?: PatchOptions): M {
+    return patchObjectMaterial(mat, this.world, this.lightTex.uniforms, opts);
   }
 
   /** For browser checks: daylight and lamp light at a point, 0 to 1, from the light grid. */
@@ -1387,7 +1387,7 @@ export class PlanetScene {
     this.scene.traverse((o) => {
       const mat = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
       if (!mat) return;
-      for (const m of Array.isArray(mat) ? mat : [mat]) if (isLit(m) && !m.userData.lit) out.add(`${o.name || o.type}: ${m.type}`);
+      for (const m of Array.isArray(mat) ? mat : [mat]) if (isLit(m) && !m.userData.lit && !m.userData.noLight) out.add(`${o.name || o.type}: ${m.type}`);
     });
     return [...out];
   }
@@ -1416,7 +1416,7 @@ export class PlanetScene {
   /** One box per ore cell, sized by grade and coloured by resource. */
   private buildOre(ore: OreCell[], palette: OrePalette, cell: number): void {
     const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mat = this.curved(new THREE.MeshLambertMaterial({ emissive: 0x222222 }), 'ore');
+    const mat = this.curved(new THREE.MeshLambertMaterial({ emissive: 0x222222 }));
     const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, ore.length));
     mesh.count = ore.length;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), at = new THREE.Vector3();
@@ -1438,7 +1438,7 @@ export class PlanetScene {
       const colour = DIFFICULTY_COLORS[a.difficulty];
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(a.radius - 0.5, a.radius, 40),
-        this.curved(new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide }), 'pad-ring'),
+        this.curved(new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide })),
       );
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(a.x, a.y + 0.1, a.z);
@@ -1446,7 +1446,7 @@ export class PlanetScene {
       // Beacon so pads can be found from the air.
       const beacon = new THREE.Mesh(
         new THREE.CylinderGeometry(0.4, 0.4, 120, 6, 1, true),
-        this.curved(new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.35, depthWrite: false }), 'pad-beacon'),
+        this.curved(new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.35, depthWrite: false })),
       );
       beacon.position.set(a.x, a.y + 60, a.z);
       this.scene.add(beacon);
@@ -1482,8 +1482,9 @@ export class PlanetScene {
     this.world.uEye.value.copy(cam);
     // Far from the window's middle (a respawn or a jump), work it out afresh rather than crawl there a step a frame.
     const L = this.lightGrid;
-    if (Math.abs(cam.x - (L.ox + L.sx / 2)) > L.sx / 2 || Math.abs(cam.y - (L.oy + L.sy / 2)) > L.sy / 2 || Math.abs(cam.z - (L.oz + L.sz / 2)) > L.sz / 2) {
+    if (this.lightStale || Math.abs(cam.x - (L.ox + L.sx / 2)) > L.sx / 2 || Math.abs(cam.y - (L.oy + L.sy / 2)) > L.sy / 2 || Math.abs(cam.z - (L.oz + L.sz / 2)) > L.sz / 2) {
       L.reset(cam.x, cam.y, cam.z);
+      this.lightStale = false;
     } else L.follow(cam.x, cam.y, cam.z);
     this.lightTilesCheck();
     this.lightTex.update(this.lightGrid);

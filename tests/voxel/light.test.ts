@@ -90,6 +90,58 @@ describe('LightGrid', () => {
     expect(Buffer.from(g.data).equals(Buffer.from(fresh.data))).toBe(true);
   });
 
+  /** Daylight as the shader reads it: the texture's trilinear blend of cell centres, 0..1. */
+  const filtered = (g: LightGrid, x: number, y: number, z: number) => {
+    const u = x - g.ox - 0.5, v = y - g.oy - 0.5, t = z - g.oz - 0.5;
+    const i = Math.floor(u), j = Math.floor(v), k = Math.floor(t), fx = u - i, fy = v - j, fz = t - k;
+    const at = (a: number, b: number, c: number) => {
+      const ca = Math.max(0, Math.min(g.sx - 1, a)), cb = Math.max(0, Math.min(g.sy - 1, b)), cc = Math.max(0, Math.min(g.sz - 1, c));
+      return g.data[(ca + g.sx * (cb + g.sy * cc)) * 2] / 255;
+    };
+    let sum = 0;
+    for (let n = 0; n < 8; n++) {
+      const a = n & 1, b = (n >> 1) & 1, c = (n >> 2) & 1;
+      sum += (a ? fx : 1 - fx) * (b ? fy : 1 - fy) * (c ? fz : 1 - fz) * at(i + a, j + b, k + c);
+    }
+    return sum;
+  };
+
+  it('reads full daylight on open ground through the texture blend, wherever the ground sits in its cell', () => {
+    for (const ground of [9.7, 9.95, 10.3, 10.5]) {
+      const w: LightWorld = { open: (_x, y) => y + 0.5 >= ground, ground: () => ground };
+      const g = new LightGrid(w, CFG);
+      g.reset(5, 10, 5);
+      // The surface, read half a metre out along its upward normal, at points across a cell.
+      for (const x of [5.1, 5.5, 5.9]) expect(filtered(g, x, ground + 0.5, 5.3)).toBeCloseTo(1, 5);
+    }
+  });
+
+  it('keeps the unlit inside of a dark tunnel dark, and its closed walls next to it too', () => {
+    const w = world();
+    for (let x = 3; x <= 9; x++) w.dig(x, 6, 5);        // a closed tunnel, 4 m down
+    const g = new LightGrid(w, CFG);
+    g.reset(5, 10, 5);
+    expect(filtered(g, 6.5, 6.5, 5.5)).toBe(0);
+    expect(filtered(g, 6.2, 6.1, 5.4)).toBe(0);
+    expect(g.day(6.5, 7.5, 5.5)).toBe(0);               // the rock over it
+  });
+
+  it('gives a closed cell beside a lit one that lit level, the same after a change as fresh', () => {
+    const w = world();
+    for (let y = 4; y < GROUND; y++) w.dig(5, y, 5);
+    const g = new LightGrid(w, CFG);
+    g.reset(5, 10, 5);
+    expect(g.day(6.5, 9.5, 5.5)).toBeCloseTo(1, 5);      // under open sky
+    expect(g.day(6.5, 6.5, 5.5)).toBeCloseTo(lv(4), 5);  // the shaft wall takes the shaft's level
+    expect(g.day(5.5, 3.5, 5.5)).toBeCloseTo(lv(6), 5);  // the shaft floor
+    w.place(5, 9, 5);
+    g.changed(5, 9, 5, 5, 9, 5);
+    expect(g.day(6.5, 6.5, 5.5)).toBe(0);
+    const f = new LightGrid(w, CFG);
+    f.reset(5, 10, 5);
+    expect(Buffer.from(g.data).equals(Buffer.from(f.data))).toBe(true);
+  });
+
   it('bumps its version on every change', () => {
     const w = world(), g = new LightGrid(w, CFG);
     g.reset(0, 10, 0);

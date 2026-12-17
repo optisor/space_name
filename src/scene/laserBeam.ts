@@ -92,7 +92,7 @@ export function beamPoints(start: Vec3, end: Vec3, t: number, shape: BeamShape, 
   out[n * 3 + 2] = end.z;
 }
 
-type Curved = <M extends THREE.Material>(mat: M, key: string) => M;
+type Curved = <M extends THREE.Material>(mat: M) => M;
 
 /**
  * The hand laser's beam: a bright core and a wider additive halo, both tubes rewritten in place each frame, a glowing
@@ -136,7 +136,7 @@ export class LaserBeam {
     }
     this.core = new THREE.Mesh(
       tube(n, sides),
-      curved(new THREE.MeshBasicMaterial({ color: B.coreColor, side: THREE.DoubleSide }), 'beam-core'),
+      curved(new THREE.MeshBasicMaterial({ color: B.coreColor, side: THREE.DoubleSide })),
     );
     this.halo = new THREE.Mesh(
       tube(n, sides),
@@ -144,10 +144,9 @@ export class LaserBeam {
         new THREE.MeshBasicMaterial({
           color: B.haloColor, transparent: true, opacity: B.haloOpacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
         }),
-        'beam-halo',
       ),
     );
-    this.spot = new THREE.Mesh(new THREE.SphereGeometry(B.spotRadius, 16, 12), curved(new THREE.MeshBasicMaterial({ color: B.spotColor }), 'beam-spot'));
+    this.spot = new THREE.Mesh(new THREE.SphereGeometry(B.spotRadius, 16, 12), curved(new THREE.MeshBasicMaterial({ color: B.spotColor })));
     const count = B.sparks;
     this.sparkPos = new Float32Array(count * 3);
     this.sparkCol = new Float32Array(count * 3);
@@ -158,7 +157,7 @@ export class LaserBeam {
     g.setAttribute('color', new THREE.BufferAttribute(this.sparkCol, 3).setUsage(THREE.DynamicDrawUsage));
     this.sparks = new THREE.Points(
       g,
-      curved(new THREE.PointsMaterial({ size: B.sparkSize, vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }), 'beam-spark'),
+      curved(new THREE.PointsMaterial({ size: B.sparkSize, vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })),
     );
     this.heat = new THREE.Color(B.haloColor);
     // The parts move every frame; their bounds are never recomputed, so they are never culled.

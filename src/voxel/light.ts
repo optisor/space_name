@@ -14,7 +14,7 @@ interface LightTuning {
   recentre: { side: number; up: number };
 }
 
-/** Distance marks: 0 is open sky; FAR is underground and unreached (cells beyond the way-in limit, 11 m, may stay FAR even when open); SHUT is underground and closed (tested). */
+/** Distance marks (a closed cell's texture level is its brightest open neighbour's, see region step 5): 0 is open sky; FAR is underground and unreached (cells beyond the way-in limit, 11 m, may stay FAR even when open); SHUT is underground and closed (tested). */
 const FAR = 255, SHUT = 254;
 
 /**
@@ -214,11 +214,26 @@ export class LightGrid {
         }
       }
     }
-    // 5. Levels from distances.
+    // 5. Levels from distances, one cell wider than the box (a closed cell's level comes from its neighbours).
+    // Open cells take their own level. A closed cell takes the brightest level among its open face neighbours, so the
+    // texture's linear blend between an open cell and the closed one beside it stays at the open cell's level (no dark
+    // smudge on sunlit ground, or on the lowest metre of things standing on it). An untested cell (FAR) next to a lit
+    // one is asked: if it is open, it is open and unreached, and stays dark.
     const { data, levels } = this;
-    for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const i = x + sx * y + sxy * z;
-      data[i * 2] = levels[dist[i]];
+    const wx0 = Math.max(0, x0 - 1), wy0 = Math.max(0, y0 - 1), wz0 = Math.max(0, z0 - 1);
+    const wx1 = Math.min(sx - 1, x1 + 1), wy1 = Math.min(sy - 1, y1 + 1), wz1 = Math.min(sz - 1, z1 + 1);
+    for (let z = wz0; z <= wz1; z++) for (let y = wy0; y <= wy1; y++) for (let x = wx0; x <= wx1; x++) {
+      const i = x + sx * y + sxy * z, d = dist[i];
+      if (d < SHUT) { data[i * 2] = levels[d]; continue; }
+      let m = 0;
+      if (x > 0) m = Math.max(m, levels[dist[i - 1]]);
+      if (x < sx - 1) m = Math.max(m, levels[dist[i + 1]]);
+      if (y > 0) m = Math.max(m, levels[dist[i - sx]]);
+      if (y < sy - 1) m = Math.max(m, levels[dist[i + sx]]);
+      if (z > 0) m = Math.max(m, levels[dist[i - sxy]]);
+      if (z < sz - 1) m = Math.max(m, levels[dist[i + sxy]]);
+      if (m > 0 && d === FAR && world.open(this.ox + x, this.oy + y, this.oz + z)) m = 0;
+      data[i * 2] = m;
     }
     this.version++;
   }

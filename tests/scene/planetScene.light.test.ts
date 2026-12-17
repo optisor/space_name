@@ -19,12 +19,12 @@ describe('object material patch', () => {
     const world = createWorldUniforms(WORLD_LOOKS.giant, l);
     expect(world.uCurve.value).toBe(0);
     const m = new THREE.MeshStandardMaterial();
-    expect(patchObjectMaterial(m, 'mule-MeshStandardMaterial', world, l)).toBe(m);
+    expect(patchObjectMaterial(m, world, l)).toBe(m);
     const first = m.onBeforeCompile;
-    patchObjectMaterial(m, 'other', world, l);
+    patchObjectMaterial(m, world, l);
     expect(m.onBeforeCompile).toBe(first);
     expect(m.customProgramCacheKey().endsWith(LIGHT_KEY)).toBe(true);
-    expect(m.customProgramCacheKey()).toBe(`mule-MeshStandardMaterial${LIGHT_KEY}`);
+    expect(m.customProgramCacheKey()).toBe(`obj${LIGHT_KEY}`);
     expect(m.userData.lit).toBe(true);
     const sh = shaderOf('standard');
     m.onBeforeCompile(sh as never, undefined as never);
@@ -36,8 +36,8 @@ describe('object material patch', () => {
   it('curves a lit material on a curved world, with the light read before the curve', () => {
     const l = light();
     const world = createWorldUniforms(WORLD_LOOKS.asteroid, l);
-    const m = patchObjectMaterial(new THREE.MeshLambertMaterial(), 'drop', world, l);
-    expect(m.customProgramCacheKey()).toBe(`drop-curve${LIGHT_KEY}`);
+    const m = patchObjectMaterial(new THREE.MeshLambertMaterial(), world, l);
+    expect(m.customProgramCacheKey()).toBe(`obj-curve${LIGHT_KEY}`);
     const sh = shaderOf('lambert');
     m.onBeforeCompile(sh as never, undefined as never);
     expect(sh.uniforms.uEye).toBe(world.uEye);
@@ -51,17 +51,45 @@ describe('object material patch', () => {
     const flat = createWorldUniforms(WORLD_LOOKS.giant, l);
     const basic = new THREE.MeshBasicMaterial();
     const before = basic.onBeforeCompile;
-    patchObjectMaterial(basic, 'mark', flat, l);
+    patchObjectMaterial(basic, flat, l);
     expect(basic.onBeforeCompile).toBe(before);
     expect(basic.userData.lit).toBeUndefined();
 
     const curved = createWorldUniforms(WORLD_LOOKS.asteroid, l);
-    const b2 = patchObjectMaterial(new THREE.MeshBasicMaterial(), 'mark', curved, l);
-    expect(b2.customProgramCacheKey()).toBe('mark-curve');
+    const b2 = patchObjectMaterial(new THREE.MeshBasicMaterial(), curved, l);
+    expect(b2.customProgramCacheKey()).toBe('obj-curve');
     expect(b2.userData.lit).toBeUndefined();
     const sh = shaderOf('basic');
     b2.onBeforeCompile(sh as never, undefined as never);
     expect(sh.fragmentShader).not.toContain('litDay');
     expect(sh.uniforms.uLight).toBeUndefined();
+  });
+
+  it('shares one program key among owners: it depends only on lit and curved', () => {
+    const l = light();
+    const world = createWorldUniforms(WORLD_LOOKS.asteroid, l);
+    const a = patchObjectMaterial(new THREE.MeshStandardMaterial(), world, l);
+    const b = patchObjectMaterial(new THREE.MeshLambertMaterial(), world, l);
+    expect(a.customProgramCacheKey()).toBe(b.customProgramCacheKey());
+  });
+
+  it('keeps the cabin out of the light grid: curve only, and left out of the unlit list', () => {
+    const l = light();
+    const curved = createWorldUniforms(WORLD_LOOKS.asteroid, l);
+    const m = patchObjectMaterial(new THREE.MeshStandardMaterial(), curved, l, { light: false });
+    expect(m.customProgramCacheKey()).toBe('obj-curve');
+    expect(m.userData.lit).toBeUndefined();
+    expect(m.userData.noLight).toBe(true);
+    const sh = shaderOf('standard');
+    m.onBeforeCompile(sh as never, undefined as never);
+    expect(sh.uniforms.uLight).toBeUndefined();
+    expect(sh.fragmentShader).not.toContain('litDay');
+    expect(sh.vertexShader).not.toContain('#include <project_vertex>');
+
+    const flat = createWorldUniforms(WORLD_LOOKS.giant, l);
+    const f = new THREE.MeshStandardMaterial(), before = f.onBeforeCompile;
+    patchObjectMaterial(f, flat, l, { light: false });
+    expect(f.onBeforeCompile).toBe(before);
+    expect(f.userData.noLight).toBe(true);
   });
 });
