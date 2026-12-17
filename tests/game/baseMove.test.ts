@@ -28,13 +28,14 @@ function full(): { base: Base; pieces: Piece[] } {
   const lamp = base.addLamp({ kind: 'lamp', x: 60, y: 0, z: 0, fromKit: true, face: 1 });
   const polelamp = base.addLamp({ kind: 'polelamp', x: 62, y: 0, z: 0, fromKit: false });
   const lift = base.addLift({ x: 70, z: 0, y0: 0, y1: 4, fromKit: true, cage: 2 });
+  const big = base.addLift({ x: 80, z: 0, y0: 0, y1: 4, fromKit: false, cage: 1, size: 2 });
   base.addWire(bat.id, pole.id);
   base.addWire(pole.id, bracket.id);
   base.addWire(bracket.id, solar.id);
   const pieces: Piece[] = [
     { kind: 'module', module: gen }, { kind: 'module', module: store }, { kind: 'module', module: bat }, { kind: 'module', module: solar },
     { kind: 'hatch', hatch }, { kind: 'belt', belt }, { kind: 'belt', belt: up }, { kind: 'pole', pole }, { kind: 'pole', pole: bracket },
-    { kind: 'lamp', lamp }, { kind: 'lamp', lamp: polelamp }, { kind: 'lift', lift },
+    { kind: 'lamp', lamp }, { kind: 'lamp', lamp: polelamp }, { kind: 'lift', lift }, { kind: 'lift', lift: big },
   ];
   return { base, pieces };
 }
@@ -126,6 +127,29 @@ describe('moving a piece', () => {
     expect(moved.fromKit).toBe(true);
     expect(base.wires).toEqual([{ a: moved.id, b: far.id }]);
     expect(base.kit.pole).toBe(STARTER_KIT.pole);
+  });
+
+  it('keeps a lift\'s power want while it moves and puts it back with it', () => {
+    const { base, pieces } = full();
+    const big = pieces.find((p) => p.kind === 'lift' && p.lift.size === 2)!;
+    const id = pieceId(big);
+    base.liftWants.set(id, true);
+    base.pickUp(big);
+    expect(base.liftWants.has(id)).toBe(false);
+    base.putBack();
+    expect(base.liftWants.get(id)).toBe(true);
+    expect(base.liftAt(81, 1, 1)).not.toBeNull();
+  });
+
+  it('sets a big lift down only as a big lift, from no kit, laid again at its new place', () => {
+    const { base, pieces } = full();
+    const big = pieces.find((p) => p.kind === 'lift' && p.lift.size === 2)!;
+    const kit = { ...base.kit };
+    base.pickUp(big);
+    expect(() => base.setDown({ kind: 'lift', x: 100, z: 0, y0: -5, y1: 0, size: 1, why: null })).toThrow();
+    base.setDown({ kind: 'lift', x: 100, z: 0, y0: -5, y1: 0, size: 2, why: null });
+    expect(base.lifts.find((l) => l.x === 100)).toMatchObject({ size: 2, y0: -5, y1: 0, fromKit: false });
+    expect(base.kit).toEqual(kit);
   });
 
   it('refuses a placement of another kind, and setting down with nothing moving', () => {

@@ -3,9 +3,9 @@ import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, LIFT_HERE, LIFT_UNEVEN, ON_WIRE, blockRefusal, digRefusal, pickPiece, pickPieceInSight, inSight, plan, planBelt, planHatch, planLamp, planLift, planPole, planUpBelt,
-  takeBackRefusal, wireClear, type LiftEnv, type PlaceEnv,
+  liftCorner, takeBackRefusal, wireClear, type LiftEnv, type PlaceEnv,
 } from '../../src/game/base';
-import { LiftCage, liftStops, liftTop, nearestStop } from '../../src/game/lift';
+import { LiftCage, liftSides, liftStops, liftTop, nearestStop } from '../../src/game/lift';
 import type { Solidity } from '../../src/game/player';
 import { EMPTY, type CellAt } from '../../src/game/rooms';
 import { BASALT } from '../../src/geology/materials';
@@ -107,11 +107,11 @@ describe('planLift', () => {
   it('lays from the shaft floor to flush with the ground, the cage\'s room over it, and building takes it from the kit', () => {
     const base = new Base();
     const p = planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft().open));
-    expect(p).toEqual({ kind: 'lift', x: 0, z: 0, y0: -10, y1: 0, why: null });
+    expect(p).toEqual({ kind: 'lift', x: 0, z: 0, y0: -10, y1: 0, size: 1, why: null });
     // A tunnel part way up, under rock, is not the top.
     expect(planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft(tunnel(-7)).open)).y1).toBe(0);
     base.build(p, true);
-    expect(base.lifts).toEqual([{ id: 1, x: 0, z: 0, y0: -10, y1: 0, cage: -10, fromKit: true }]);
+    expect(base.lifts).toEqual([{ id: 1, x: 0, z: 0, y0: -10, y1: 0, cage: -10, fromKit: true, size: 1 }]);
     expect(base.kit.lift).toBe(STARTER_KIT.lift - 1);
     expect(liftTop(base.lifts[0])).toBe(Math.ceil(T.lift.cageHeight) - 1);
     expect(base.liftAt(0, -10, 0)).toBe(base.lifts[0]);
@@ -281,7 +281,7 @@ describe('the lift in the base', () => {
     const base = withLift();
     base.lifts[0].cage = -6;
     const j = JSON.parse(JSON.stringify(base.toJSON()));
-    expect(j.lifts).toEqual([{ id: 1, x: 0, z: 0, y0: -10, y1: 0, cage: -6, fromKit: true }]);
+    expect(j.lifts).toEqual([{ id: 1, x: 0, z: 0, y0: -10, y1: 0, cage: -6, fromKit: true, size: 1 }]);
     const back = Base.fromJSON(j);
     expect(back.lifts).toEqual(base.lifts);
     expect(back.toJSON()).toEqual(base.toJSON());
@@ -325,5 +325,145 @@ describe('the lift in the base', () => {
     const kitless = good();
     delete kitless.kit.lift;
     expect(Base.fromJSON(kitless).kit.lift).toBe(STARTER_KIT.lift - 1);
+  });
+});
+
+describe('the big lift (edit and big lift, 4)', () => {
+  /** Ground under y = 0, a 2 by 2 shaft over x, z in 0..1 from y = -10 up, and whatever cells are listed dug or filled. */
+  function bigShaft(dug: string[] = [], filled: string[] = []) {
+    const d = new Set(dug), f = new Set(filled);
+    const open = (x: number, y: number, z: number): boolean => {
+      const k = key(x, y, z);
+      if (f.has(k)) return false;
+      if (d.has(k)) return true;
+      if ((x === 0 || x === 1) && (z === 0 || z === 1) && y >= -10) return true;
+      return y >= 0;
+    };
+    return { open, dug: d, filled: f };
+  }
+  const AWAY = { x: 1, z: 1 };
+  const lay = (base: Base, open = bigShaft().open, cell = { x: 0, y: -10, z: 0 }, view = AWAY, o: Partial<LiftEnv> = {}) =>
+    planLift(base, cell, lenv(open, o), 2, view);
+  const withBig = () => {
+    const base = new Base();
+    base.build(lay(base), true);
+    return base;
+  };
+
+  it('has 8 cells beside its footprint, and a stop off any one of them', () => {
+    const run = { x: 0, z: 0, y0: -10, y1: 0, size: 2 };
+    const sides = liftSides(run);
+    expect(sides.map((c) => key(c.x, 0, c.z)).sort()).toEqual(
+      [key(2, 0, 0), key(2, 0, 1), key(-1, 0, 0), key(-1, 0, 1), key(0, 0, 2), key(1, 0, 2), key(0, 0, -1), key(1, 0, -1)].sort());
+    expect(liftSides({ x: 3, z: 4 })).toEqual([{ x: 4, z: 4, dx: 1, dz: 0 }, { x: 2, z: 4, dx: -1, dz: 0 }, { x: 3, z: 5, dx: 0, dz: 1 }, { x: 3, z: 3, dx: 0, dz: -1 }]);
+    expect(liftStops(run, bigShaft().open)).toEqual([-10, 0]);
+    for (const c of sides) {
+      // A mouth 2 cells high off that one side cell, on closed ground.
+      const w = bigShaft([key(c.x, -6, c.z), key(c.x, -5, c.z)]);
+      expect(liftStops(run, w.open)).toEqual([-10, -6, 0]);
+    }
+  });
+
+  it('lays in a clear 2 by 2 shaft from its floor to flush with the ground, from the big lift kit', () => {
+    const base = new Base();
+    const p = lay(base);
+    expect(p).toEqual({ kind: 'lift', x: 0, z: 0, y0: -10, y1: 0, size: 2, why: null });
+    base.build(p, true);
+    expect(base.lifts).toEqual([{ id: 1, x: 0, z: 0, y0: -10, y1: 0, cage: -10, fromKit: true, size: 2 }]);
+    expect(base.kit.biglift).toBe(STARTER_KIT.biglift - 1);
+    expect(base.kit.lift).toBe(STARTER_KIT.lift);
+    expect(lay(new Base(), bigShaft().open, { x: 0, y: -10, z: 0 }, AWAY, { short: (k) => (k === 'biglift' ? 'None left in the kit' : null) }).why)
+      .toBe('None left in the kit');
+  });
+
+  it('is refused with a bottom cell over no ground, a cell blocked, partial ground under one cell, or in a shaft 1 wide', () => {
+    const base = new Base();
+    expect(lay(base, bigShaft([key(1, -11, 1)]).open).why).toBe('Needs ground under it');
+    expect(lay(base, bigShaft([], [key(1, -4, 0)]).open).why).toBe('Blocked');
+    expect(lay(base, bigShaft([], [key(0, 1, 1)]).open).why).toBe('Blocked');
+    expect(lay(base, bigShaft([], [key(1, -10, 1)]).open).why).toBe('Blocked');
+    expect(lay(base, bigShaft().open, { x: 0, y: -10, z: 0 }, AWAY, { floorAt: (c) => (c.x === 1 && c.z === 1 && c.y === -10 ? 0.9 : null) }).why)
+      .toBe(LIFT_UNEVEN);
+    // Every floor cell full: one cell up.
+    const raised = bigShaft([], [key(0, -10, 0), key(1, -10, 0), key(0, -10, 1), key(1, -10, 1)]);
+    expect(lay(base, raised.open, { x: 0, y: -10, z: 0 }, AWAY, { floorAt: (c) => (c.y === -10 ? 0.9 : null) })).toMatchObject({ y0: -9, y1: 0, why: null });
+    expect(lay(base, shaft().open).why).toBe('Blocked');
+    // A small lift already in one column.
+    base.addLift({ x: 1, z: 1, y0: -10, y1: 0, fromKit: false });
+    expect(lay(base).why).toBe('Blocked');
+  });
+
+  it('takes the aimed cell as the corner nearest you, the rest away from you, in each view quadrant', () => {
+    const quadrants: [{ x: number; y: number; z: number }, { x: number; z: number }][] = [
+      [{ x: 0, y: -10, z: 0 }, { x: 1, z: 1 }], [{ x: 1, y: -10, z: 0 }, { x: -1, z: 1 }],
+      [{ x: 0, y: -10, z: 1 }, { x: 1, z: -1 }], [{ x: 1, y: -10, z: 1 }, { x: -1, z: -1 }],
+    ];
+    for (const [cell, view] of quadrants) {
+      expect(liftCorner(cell, 2, view)).toEqual({ x: 0, z: 0 });
+      expect(lay(new Base(), bigShaft().open, cell, view)).toMatchObject({ x: 0, z: 0, size: 2, why: null });
+    }
+    // The small lift is always the aimed cell.
+    expect(liftCorner({ x: 5, z: 6 }, 1, { x: -1, z: -1 })).toEqual({ x: 5, z: 6 });
+  });
+
+  it('takes all 4 columns of its run: blocks, belts, poles and wires are refused in each', () => {
+    const base = withBig();
+    const l = base.lifts[0];
+    for (const [x, z] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      expect(base.liftAt(x, -10, z)).toBe(l);
+      expect(base.liftAt(x, 2, z)).toBe(l);
+      expect(base.liftAt(x, 3, z)).toBeNull();
+      expect(blockRefusal(base, { x, y: -4, z })).toBe(LIFT_HERE);
+    }
+    expect(base.liftAt(2, -5, 0)).toBeNull();
+    expect(base.liftAt(0, -5, 2)).toBeNull();
+    expect(base.liftAt(-1, -5, 0)).toBeNull();
+    const shaftCells: CellAt = (x, y, z) => (bigShaft().open(x, y, z) ? EMPTY : BASALT);
+    expect(planBelt(base, { x: 1, y: -10, z: 1 }, 0, { world: shaftCells, lander: { x: -60, y: 0, z: -60 }, bodies: [], short: () => null }).why).toBe(LIFT_HERE);
+    expect(planPole(base, { x: 1, y: -10, z: 0 }, { open: bigShaft().open, short: () => null }).why).toBe(LIFT_HERE);
+    expect(wireClear(base, { x: -3, y: -5.5, z: 1.5 }, { x: 3, y: -5.5, z: 1.5 }, { open: () => true, short: () => null })).toBe(false);
+    expect(base.protects({ x: 1, y: -11, z: 1 })).toBe(true);
+    // A machine over any part of its mouth.
+    const flat: Solidity = (_x, y) => -y;
+    expect(plan(base, 'generator', { x: 2.4, y: 0, z: 1.5 }, 0, { world: flat, lander: { x: -60, y: 0, z: -60 }, bodies: [], short: () => null }).why).toBe(LIFT_HERE);
+  });
+
+  it('is picked by its whole run, refused from inside any column, and goes back to the big lift kit', () => {
+    const base = withBig();
+    const hit = pickPiece(base, { x: 3.5, y: -5.5, z: 1.5 }, { x: -1, y: 0, z: 0 }, 5);
+    expect(hit).toEqual({ kind: 'lift', lift: base.lifts[0] });
+    expect(takeBackRefusal(base, hit!, { x: 1.5, y: -8.5, z: 1.5 })).toBe('You are in the lift');
+    expect(takeBackRefusal(base, hit!, { x: 3.5, y: -5.5, z: 1.5 })).toBeNull();
+    expect(base.takeBack(hit!)).toEqual({ kind: 'biglift', fromKit: true });
+    expect(base.kit.biglift).toBe(STARTER_KIT.biglift);
+  });
+
+  it('saves its size; an old save\'s lift is size 1, and its kit counts big lifts placed', () => {
+    const base = withBig();
+    const j = JSON.parse(JSON.stringify(base.toJSON()));
+    expect(j.lifts[0].size).toBe(2);
+    expect(Base.fromJSON(j).lifts).toEqual(base.lifts);
+    expect(Base.fromJSON(j).toJSON()).toEqual(base.toJSON());
+    const old = JSON.parse(JSON.stringify(j));
+    delete old.lifts[0].size;
+    delete old.kit.biglift;
+    const b = Base.fromJSON(old);
+    expect(b.lifts[0].size).toBe(1);
+    expect(b.kit.biglift).toBe(STARTER_KIT.biglift);
+    const kitless = JSON.parse(JSON.stringify(j));
+    delete kitless.kit.biglift;
+    expect(Base.fromJSON(kitless).kit.biglift).toBe(STARTER_KIT.biglift - 1);
+    for (const size of [3, 0, '2', null]) {
+      const bad = JSON.parse(JSON.stringify(j));
+      bad.lifts[0].size = size;
+      expect(() => Base.fromJSON(bad)).toThrow('Base is corrupt');
+    }
+    // A small lift in one of its columns.
+    const two = JSON.parse(JSON.stringify(j));
+    two.nextId = 10;
+    two.lifts.push({ id: 5, x: 1, z: 1, y0: -4, y1: -1, cage: -4, fromKit: false, size: 1 });
+    expect(() => Base.fromJSON(two)).toThrow('Base is corrupt');
+    two.lifts[1].x = 2;
+    expect(Base.fromJSON(two).lifts).toHaveLength(2);
   });
 });

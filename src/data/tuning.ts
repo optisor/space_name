@@ -440,6 +440,7 @@ export const TUNING = {
     stopReach: 1.2,    // m, feet at most this far from a stop's floor can call the cage there
     rest: 0.02,        // m a drop or ground item may sink under the cage floor's top and still ride (never one under it)
     button: 1.1,      // m over a stop's floor its call button stands
+    bigPower: 6,       // kW a big lift (2 x 2 cage, edit and big lift, 4) draws while moving: the lift's twice
   },
   // Light underground (mines design, 1 and 2): daylight fading with the way in from the open sky, and lamp light.
   light: {

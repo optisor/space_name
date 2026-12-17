@@ -36,7 +36,7 @@ export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, nu
   // The power pieces (mines stage 2): the battery from its +x side, where its mast is; the wall lamp from in front.
   pole: [1, 0.5, 1.2], battery: [1.3, 0.8, 0.9], lamp: [0.6, 0.5, 1.4], polelamp: [1, 0.5, 1.2],
   // Upright belt and lift (mines stages 3 and 4): from the side, a little above.
-  upbelt: [1, 0.5, 1.2], lift: [1, 0.5, 1.2],
+  upbelt: [1, 0.5, 1.2], lift: [1, 0.5, 1.2], biglift: [1, 0.5, 1.2],
 };
 
 /** An airlock hatch's model: the frame, the door and a status screen on each face (front first). */

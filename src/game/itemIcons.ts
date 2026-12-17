@@ -192,7 +192,8 @@ export function makeBuildIcons(stage: Stage): BuildIcons {
     else if (k === 'belt') root = buildBeltMetre(stage.mats);
     else if (k === 'upbelt') root = buildUpBeltMetre(stage.mats);
     // The lift (mines stage 4): its cage on a short run of rails.
-    else if (k === 'lift') {
+    // The big lift (edit and big lift, 4) pictured as the lift for now.
+    else if (k === 'lift' || k === 'biglift') {
       root = buildLiftRun(stage.mats, T.lift.cageHeight + 0.6);
       root.add(buildLiftCage(stage.mats));
     }

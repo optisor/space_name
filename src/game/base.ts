@@ -13,7 +13,7 @@ import { EMPTY, STEPS, UNKNOWN, cellKey, checkClosed, escapeStart, findEscapeLea
 import type { ShipAir } from './shipAir';
 import type { BaseScreenState } from './screens';
 import { stepPower, type PowerNet, type PowerNode, type PowerUser } from './power';
-import { LIFT_SIDES, liftTop } from './lift';
+import { liftSides, liftTop } from './lift';
 
 const B = T.base;
 /** Leg lengths come from probed ground: this much past a limit still counts as within it. */
@@ -24,7 +24,7 @@ const LEG_SANE = 10;
 const LIFT_SANE = 1000;
 const EPS = 1e-9;
 /** Kit kinds an older record may leave out. */
-const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift'];
+const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift'];
 /** Game seconds of breath in 1 kg of oxygen: a real day's 0.84 kg at the suit's time rate (about 2,143). */
 export const BREATH_SECONDS_PER_KG = 86400 / B.breathKgPerDay / B.timeScale;
 /** The lander's oxygen reserve when full, breathing-seconds (cockpit design, 4). */
@@ -65,7 +65,7 @@ const beltJSON = (b: Belt): BeltJSON => ({
 });
 const poleJSON = (p: Pole): Pole => ({ id: p.id, x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit: p.fromKit, face: p.face });
 const lampJSON = (l: Lamp): Lamp => ({ id: l.id, kind: l.kind, x: l.x, y: l.y, z: l.z, fromKit: l.fromKit, face: l.face });
-const liftJSON = (l: Lift): Lift => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, y1: l.y1, cage: l.cage + 0, fromKit: l.fromKit });
+const liftJSON = (l: Lift): Lift => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, y1: l.y1, cage: l.cage + 0, fromKit: l.fromKit, size: l.size });
 /**
  * A belt metre as saved; `floor` is left out by older records, whose metres rest on their cells' bottoms. `up` is saved
  * (true) only for an upright metre; older records have none.
@@ -84,8 +84,8 @@ export interface BaseJSON {
   charge?: { id: number; kwh: number }[];
   /** Base.legacyPower; left out: true when the record has no poles field, else false. */
   legacyPower?: boolean;
-  /** Older records have no lifts (mines stage 4). */
-  lifts?: Lift[];
+  /** Older records have no lifts (mines stage 4); older lifts have no size, and are size 1 (edit and big lift, 4). */
+  lifts?: (Omit<Lift, 'size'> & { size?: LiftSize })[];
 }
 
 /** A module-frame offset turned by yaw into the world, as Three turns an object about y. */
@@ -263,11 +263,21 @@ const validFace = (f: unknown): f is number => Number.isInteger(f) && (f as numb
 /**
  * A lift (mines stage 4): a column of cells at (x, z) from its bottom cell y0, where the cage floor rests on the floor
  * below, up to its top cell y1, whose floor is flush with the ground beside the shaft's mouth; the run takes the cells
- * over y1 the cage reaches into there too, up to `liftTop`. `cage` is the cage floor's height, m.
+ * over y1 the cage reaches into there too, up to `liftTop`. `cage` is the cage floor's height, m. `size`: its footprint
+ * is size × size cells from (x, z) up x and z, 1 for the lift and 2 for the big lift (edit and big lift, 4).
  */
-export interface Lift { id: number; x: number; z: number; y0: number; y1: number; cage: number; fromKit: boolean }
-/** A new lift: its cage at the bottom unless given. */
-export type NewLift = Omit<Lift, 'id' | 'cage'> & { cage?: number };
+export interface Lift { id: number; x: number; z: number; y0: number; y1: number; cage: number; fromKit: boolean; size: LiftSize }
+/** A lift's footprint, cells a side: 1 for the lift, 2 for the big lift. */
+export type LiftSize = 1 | 2;
+/** A new lift: its cage at the bottom and its size 1 unless given. */
+export type NewLift = Omit<Lift, 'id' | 'cage' | 'size'> & { cage?: number; size?: LiftSize };
+/** A lift's build kind: 'biglift' for size 2. */
+export const liftKind = (l: { size?: number }): 'lift' | 'biglift' => (l.size === 2 ? 'biglift' : 'lift');
+/** Whether a column (x, z) is in a lift's footprint. */
+export const inFootprint = (l: { x: number; z: number; size?: number }, x: number, z: number): boolean => {
+  const s = l.size ?? 1;
+  return x >= l.x && x < l.x + s && z >= l.z && z < l.z + s;
+};
 /** A refusal: the piece would take a lift's cell (mines stage 4). */
 export const LIFT_HERE = 'The lift runs there';
 /** A refusal: the lift's bottom cell holds partial ground too low to stand the cage on. */
@@ -307,14 +317,22 @@ export interface Moving {
   wires: { index: number; wire: Wire }[];
   store: Entry<ArmInput> | null;
   charge: Entry<number> | null;
+  /** A lift's power want and whether it had power (Base.liftWants, liftPowered), put back with it; null for any other piece. */
+  lift: { wants: boolean | undefined; ready: boolean } | null;
 }
 
 /** A piece's id. */
 export const pieceId = (p: Piece): number => pieceRecord(p).id;
 
-/** A piece's build kind: a machine's own, an upright metre's 'upbelt', a lamp's own, a bracket's 'pole'. */
+/** A piece's build kind: a machine's own, an upright metre's 'upbelt', a lamp's own, a bracket's 'pole', a big lift's 'biglift'. */
 export function pieceKind(p: Piece): BuildKind {
-  return p.kind === 'module' ? p.module.kind : p.kind === 'belt' ? (p.belt.up ? 'upbelt' : 'belt') : p.kind === 'lamp' ? p.lamp.kind : p.kind;
+  return p.kind === 'module' ? p.module.kind : p.kind === 'belt' ? (p.belt.up ? 'upbelt' : 'belt') : p.kind === 'lamp' ? p.lamp.kind
+    : p.kind === 'lift' ? liftKind(p.lift) : p.kind;
+}
+
+/** A placement's build kind: as `pieceKind`, an upright metre's 'upbelt', a size 2 lift's 'biglift'. */
+export function placementKind(p: AnyPlacement): BuildKind {
+  return p.kind === 'belt' && p.up ? 'upbelt' : p.kind === 'lift' ? liftKind(p) : p.kind;
 }
 
 /** An axis-aligned box in the world. */
@@ -328,9 +346,9 @@ export interface Box { min: Vec3; max: Vec3 }
  */
 export function pieceBox(_base: Base, p: Piece, out: Box = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } }): Box {
   const { min, max } = out;
-  const cell = (x: number, y: number, z: number, tall: number): Box => {
+  const cell = (x: number, y: number, z: number, tall: number, side = 1): Box => {
     min.x = x; min.y = y; min.z = z;
-    max.x = x + 1; max.y = y + tall; max.z = z + 1;
+    max.x = x + side; max.y = y + tall; max.z = z + side;
     return out;
   };
   switch (p.kind) {
@@ -345,7 +363,7 @@ export function pieceBox(_base: Base, p: Piece, out: Box = { min: { x: 0, y: 0, 
     case 'belt': { const b = p.belt; return cell(b.x, b.y, b.z, b.floor + (b.up ? 1 : T.belts.height)); }
     case 'pole': return cell(p.pole.x, p.pole.y, p.pole.z, p.pole.bracket ? 1 : T.power.poleHeight);
     case 'lamp': return cell(p.lamp.x, p.lamp.y, p.lamp.z, cellsTall(p.lamp));
-    case 'lift': { const l = p.lift; return cell(l.x, l.y0, l.z, liftTop(l) + 1 - l.y0); }
+    case 'lift': { const l = p.lift; return cell(l.x, l.y0, l.z, liftTop(l) + 1 - l.y0, l.size); }
   }
 }
 
@@ -355,12 +373,9 @@ function pieceRecord(p: Piece): Module | Hatch | Belt | Pole | Lamp | Lift {
     : p.kind === 'pole' ? p.pole : p.kind === 'lamp' ? p.lamp : p.lift;
 }
 
-/** Whether a placement is of a piece's own kind: the same machine, an upright metre for an upright one. */
+/** Whether a placement is of a piece's own kind: the same machine, an upright metre for an upright one, a lift of its size. */
 function sameKind(p: Piece, at: AnyPlacement): boolean {
-  if (p.kind === 'module') return at.kind === p.module.kind;
-  if (p.kind === 'belt') return at.kind === 'belt' && !!at.up === !!p.belt.up;
-  if (p.kind === 'lamp') return at.kind === p.lamp.kind;
-  return at.kind === p.kind;
+  return placementKind(at) === pieceKind(p);
 }
 
 /** Takes an id's entry out of a map, with its place in the map's order; null when it has none. */
@@ -477,7 +492,7 @@ export class Base {
   }
 
   addLift(l: NewLift): Lift {
-    const out: Lift = { id: this.nextId++, x: l.x, z: l.z, y0: l.y0, y1: l.y1, cage: l.cage ?? l.y0, fromKit: l.fromKit };
+    const out: Lift = { id: this.nextId++, x: l.x, z: l.z, y0: l.y0, y1: l.y1, cage: l.cage ?? l.y0, fromKit: l.fromKit, size: l.size ?? 1 };
     this.lifts.push(out);
     this.revision++;
     return out;
@@ -493,9 +508,9 @@ export class Base {
     return l;
   }
 
-  /** The lift whose run takes a cell (y0 up to `liftTop`), or null. */
+  /** The lift whose run takes a cell (any column of its footprint, y0 up to `liftTop`), or null. */
   liftAt(x: number, y: number, z: number): Lift | null {
-    for (const l of this.lifts) if (l.x === x && l.z === z && y >= l.y0 && y <= liftTop(l)) return l;
+    for (const l of this.lifts) if (inFootprint(l, x, z) && y >= l.y0 && y <= liftTop(l)) return l;
     return null;
   }
 
@@ -669,13 +684,13 @@ export class Base {
    */
   build(p: AnyPlacement, fromKit: boolean): void {
     this.place(p, fromKit);
-    if (fromKit) this.kit[p.kind === 'belt' && p.up ? 'upbelt' : p.kind]--;
+    if (fromKit) this.kit[placementKind(p)]--;
   }
 
   /** Adds a placement's piece with a new id, and a pole's or source's planned wires; the kit is left alone. Its id. */
   private place(p: AnyPlacement, fromKit: boolean): number {
     let id: number, wires: Wire[] | undefined;
-    if (p.kind === 'lift') id = this.addLift({ x: p.x, z: p.z, y0: p.y0, y1: p.y1, fromKit }).id;
+    if (p.kind === 'lift') id = this.addLift({ x: p.x, z: p.z, y0: p.y0, y1: p.y1, fromKit, size: p.size }).id;
     else if (p.kind === 'hatch') id = this.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit }).id;
     else if (p.kind === 'belt') id = this.addBelt({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit, floor: p.floor, ...(p.up ? { up: true } : {}) }).id;
     else if (p.kind === 'pole') [id, wires] = [this.addPole({ x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit, face: p.face }).id, p.wires];
@@ -710,10 +725,11 @@ export class Base {
     this.wires.forEach((w, i) => {
       if (w.a === id || w.b === id) wires.push({ index: i, wire: w });
     });
-    const mv: Moving = { piece: p, index, wires, store: takeEntry(this.stores, id), charge: takeEntry(this.charge, id) };
+    const lift = p.kind === 'lift' ? { wants: this.liftWants.get(id), ready: this.liftReady.has(id) } : null;
+    const mv: Moving = { piece: p, index, wires, store: takeEntry(this.stores, id), charge: takeEntry(this.charge, id), lift };
     list.splice(index, 1);
     this.dropWires(id);
-    if (p.kind === 'lift') {
+    if (lift) {
       this.liftWants.delete(id);
       this.liftReady.delete(id);
     }
@@ -732,6 +748,10 @@ export class Base {
     for (const w of mv.wires) this.wires.splice(Math.min(w.index, this.wires.length), 0, w.wire);
     if (mv.store) putEntry(this.stores, mv.store.index, id, mv.store.value);
     if (mv.charge) putEntry(this.charge, mv.charge.index, id, mv.charge.value);
+    if (mv.lift) {
+      if (mv.lift.wants !== undefined) this.liftWants.set(id, mv.lift.wants);
+      if (mv.lift.ready) this.liftReady.add(id);
+    }
     this.revision++;
   }
 
@@ -1211,21 +1231,26 @@ export class Base {
           if (!Array.isArray(o.lifts)) throw bad();
           for (const l of o.lifts as Partial<Lift>[]) {
             if (!l || typeof l !== 'object' || ![l.x, l.z, l.y0, l.y1].every(Number.isInteger) || typeof l.fromKit !== 'boolean' || !fin(l.cage)) throw bad();
-            const y0 = l.y0 as number, y1 = l.y1 as number;
+            // Older lifts have no size: size 1 (edit and big lift, 4).
+            if (l.size !== undefined && l.size !== 1 && l.size !== 2) throw bad();
+            const y0 = l.y0 as number, y1 = l.y1 as number, x = l.x as number, z = l.z as number, size: LiftSize = l.size ?? 1;
             if (y1 <= y0 || y1 - y0 >= LIFT_SANE) throw bad();
-            if (b.lifts.some((o2) => o2.x === l.x && o2.z === l.z && o2.y0 <= liftTop({ y1 }) && y0 <= liftTop(o2))) throw bad();
+            // No two footprints sharing a column over heights both runs take.
+            const meets = (o2: Lift): boolean => o2.x < x + size && x < o2.x + o2.size && o2.z < z + size && z < o2.z + o2.size;
+            if (b.lifts.some((o2) => meets(o2) && o2.y0 <= liftTop({ y1 }) && y0 <= liftTop(o2))) throw bad();
             const cage = Math.min(y1, Math.max(y0, Math.round(l.cage)));
-            b.lifts.push({ id: newId(l.id), x: l.x as number, z: l.z as number, y0, y1, cage, fromKit: l.fromKit });
+            b.lifts.push({ id: newId(l.id), x, z, y0, y1, cage, fromKit: l.fromKit, size });
           }
         }
         const kit = o.kit as Partial<Record<BuildKind, unknown>> | null;
         if (!kit || typeof kit !== 'object') throw bad();
         // How many of a kind stand in the base.
         const placed = (k: BuildKind): number => k === 'belt' ? b.belts.filter((t) => !t.up).length
-          : k === 'upbelt' ? b.belts.filter((t) => t.up).length : k === 'lift' ? b.lifts.length : k === 'pole' ? b.poles.length
+          : k === 'upbelt' ? b.belts.filter((t) => t.up).length : k === 'lift' || k === 'biglift' ? b.lifts.filter((l) => liftKind(l) === k).length
+          : k === 'pole' ? b.poles.length
           : k === 'lamp' || k === 'polelamp' ? b.lamps.filter((l) => l.kind === k).length : b.modules.filter((m) => m.kind === k).length;
         for (const k of BUILD_KINDS) {
-          // An older record has no storage units, belt metres, poles, batteries, lamps, upright belts or lifts in its kit:
+          // An older record has no storage units, belt metres, poles, batteries, lamps, upright belts, lifts or big lifts in its kit:
           // the starter kit less those placed.
           if (OLD_KIT.includes(k) && kit[k] === undefined) {
             b.kit[k] = Math.max(0, STARTER_KIT[k] - placed(k));
@@ -1333,8 +1358,8 @@ export class Base {
         if (p) users.push({ id: m.id, x: p.x, y: p.y, z: p.z, kw: kind === 'generator' ? genWant : extWant, flexible: true });
       }
     }
-    // A lift is a fixed user at its top cell's middle while it wants power (mines stage 4), else not a user at all.
-    for (const l of this.lifts) if (this.liftWants.get(l.id)) users.push({ id: l.id, ...liftPoint(l), kw: T.power.liftKW });
+    // A lift is a fixed user at its top cells' middle while it wants power (mines stage 4), else not a user at all.
+    for (const l of this.lifts) if (this.liftWants.get(l.id)) users.push({ id: l.id, ...liftPoint(l), kw: liftKW(l) });
     const r = stepPower({ nodes, wires, users, charge: this.charge }, hours);
     // Which lifts have power: a wanting one when it got it; one wanting none when it would join a network with a source
     // that can give now.
@@ -1521,6 +1546,11 @@ export function builderLooked(u: { x: number; y: number; z: number; yaw: number 
   return (t0 * Math.hypot(v[0], v[2])) / len <= reach;
 }
 const hatchRect = (h: { x: number; z: number }): Rect => ({ x: h.x + 0.5, z: h.z + 0.5, yaw: 0, hx: 0.5, hz: 0.5 });
+/** A lift's footprint on the ground: size × size cells from (x, z). */
+const liftRect = (l: { x: number; z: number; size?: number }): Rect => {
+  const h = (l.size ?? 1) / 2;
+  return { x: l.x + h, z: l.z + h, yaw: 0, hx: h, hz: h };
+};
 
 /** The loading port's footprint. */
 const portRect = (p: ShapeModule): Rect => ({ x: p.x, z: p.z, yaw: p.yaw, hx: extent('port').hx, hz: extent('port').hz });
@@ -1560,7 +1590,7 @@ export function pieceRects(base: Base): Rect[] {
 export function builderFits(base: Base, s: { x: number; y: number; z: number; yaw: number }): boolean {
   const own = [builderRect(s), postRect(builderPost(s), s.yaw)];
   const others = base.belts.map(hatchRect);
-  for (const l of base.lifts) others.push(hatchRect(l));
+  for (const l of base.lifts) others.push(liftRect(l));
   if (base.port) others.push(portRect(base.port));
   return !own.some((r) => others.some((o) => overlap(r, o)));
 }
@@ -1814,74 +1844,102 @@ export interface LiftEnv {
   /** The lander: a lift stands within base.range of it, as every piece does. */
   lander: Vec3;
 }
-/** A lift to lay: its column (x, z) from its bottom cell y0 to its top stop's cell y1. */
-export interface LiftPlacement { kind: 'lift'; x: number; z: number; y0: number; y1: number; why: string | null }
+/**
+ * A lift to lay: its footprint, size × size cells from (x, z) up x and z (1 for the lift, 2 for the big lift), from its
+ * bottom cell y0 to its top stop's cell y1.
+ */
+export interface LiftPlacement { kind: 'lift'; x: number; z: number; y0: number; y1: number; size: LiftSize; why: string | null }
 
 /**
- * Works out a lift laid from an aimed floor cell (mines stage 4), within base.range of the lander. The aimed cell holding partial ground fuller than
- * T.belts.maxFloor starts it one cell up; partial ground less full is refused (LIFT_UNEVEN). Its bottom cell (y0)
- * is open on closed ground. Going up through open cells, its top stop (y1) is the first cell whose column is open to
- * the sky (from it up to 3 cells over it and to 2 m over the column's original ground) with a floor beside it to step
- * out onto: a side cell open, on closed ground, and open to the sky too. A closed cell on the way: blocked; none
- * within lift.maxHeight cells: too tall. A top under 2 cells up is looked past (in a shaft 2 wide the bottom beside it
- * reads as a floor open to the sky) to one from 2 up; with none, it is not a shaft. The cells over y1 the cage reaches into (`liftTop`) must be open.
- * No belt, upright belt or its tip-out, belt ramp, pole, lamp, hatch, other lift, machine, the builder, an arm post or
- * the loading port in any cell of the run; no wire through it; then the kit.
+ * The low corner of a size × size footprint laid from an aimed cell (edit and big lift, 4): the aimed cell is the
+ * corner nearest the viewer, the others lying away from them along x and z. Looking along -x, the footprint runs to -x
+ * of the aimed cell (its corner one lower); along +x, or straight across, up from it; the same in z.
  */
-export function planLift(base: Base, cell: Cell, env: LiftEnv): LiftPlacement {
-  const { x, z } = cell;
-  const out: LiftPlacement = { kind: 'lift', x, z, y0: cell.y, y1: cell.y, why: null };
+export function liftCorner(cell: { x: number; z: number }, size: number, viewDir: { x: number; z: number }): { x: number; z: number } {
+  const back = size - 1;
+  return { x: viewDir.x < 0 ? cell.x - back : cell.x, z: viewDir.z < 0 ? cell.z - back : cell.z };
+}
+
+/**
+ * Works out a lift laid from an aimed floor cell (mines stage 4), within base.range of the lander. A big lift (size 2,
+ * edit and big lift, 4) takes the 2 × 2 footprint whose corner nearest the viewer is the aimed cell (`liftCorner`, by
+ * `viewDir`), and every rule below holds for each of its columns. Each floor cell holding partial ground fuller than
+ * T.belts.maxFloor starts it one cell up; partial ground less full, or floors not all at one height, is refused
+ * (LIFT_UNEVEN). Its bottom cells (y0) are open on closed ground. Going up through open cells, its top stop (y1) is the
+ * first height whose columns are open to the sky (from it up to 3 cells over it and to 2 m over each column's original
+ * ground) with a floor beside the footprint to step out onto: a side cell open, on closed ground, and open to the sky
+ * too. A closed cell on the way: blocked; none within lift.maxHeight cells: too tall. A top under 2 cells up is looked
+ * past (in a shaft a cell wider the bottom beside it reads as a floor open to the sky) to one from 2 up; with none, it
+ * is not a shaft. The cells over y1 the cage reaches into (`liftTop`) must be open. No belt, upright belt or its
+ * tip-out, belt ramp, pole, lamp, hatch, other lift, machine, the builder, an arm post or the loading port in any cell
+ * of the run; no wire through it; then the kit ('lift', or 'biglift' for size 2).
+ */
+export function planLift(base: Base, cell: Cell, env: LiftEnv, size: LiftSize = 1, viewDir: { x: number; z: number } = { x: 0, z: 0 }): LiftPlacement {
+  const { x, z } = liftCorner(cell, size, viewDir);
+  const out: LiftPlacement = { kind: 'lift', x, z, y0: cell.y, y1: cell.y, size, why: null };
   const fail = (why: string): LiftPlacement => {
     out.why = why;
     return out;
   };
-  if (Math.hypot(x + 0.5 - env.lander.x, z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
-  const floor = env.floorAt?.(cell) ?? null;
-  if (floor !== null && floor > EPS) {
-    if (floor <= T.belts.maxFloor + EPS) return fail(LIFT_UNEVEN);
-    out.y0 = out.y1 = cell.y + 1;
+  // Each column of the footprint, (x, z) first.
+  const cols: [number, number][] = [];
+  for (let i = 0; i < size; i++) for (let k = 0; k < size; k++) cols.push([x + i, z + k]);
+  const half = size / 2;
+  if (Math.hypot(x + half - env.lander.x, z + half - env.lander.z) > B.range) return fail('Too far from the lander');
+  // Each floor cell's partial ground: all must start the run at the same height.
+  let up: boolean | null = null;
+  for (const [cx, cz] of cols) {
+    const floor = env.floorAt?.({ x: cx, y: cell.y, z: cz }) ?? null;
+    const full = floor !== null && floor > EPS;
+    if (full && floor <= T.belts.maxFloor + EPS) return fail(LIFT_UNEVEN);
+    if (up !== null && up !== full) return fail(LIFT_UNEVEN);
+    up = full;
   }
+  if (up) out.y0 = out.y1 = cell.y + 1;
   const y0 = out.y0;
-  if (!env.open(x, y0, z)) return fail('Blocked');
-  if (env.open(x, y0 - 1, z)) return fail('Needs ground under it');
+  for (const [cx, cz] of cols) if (!env.open(cx, y0, cz)) return fail('Blocked');
+  for (const [cx, cz] of cols) if (env.open(cx, y0 - 1, cz)) return fail('Needs ground under it');
   // Whether a column is open from y up to 3 cells over it and to 2 m over its original ground.
   const sky = (cx: number, cz: number, y: number): boolean => {
     const top = Math.max(y + 3, Math.ceil(env.surface(cx + 0.5, cz + 0.5) + 2) - 1);
     for (let k = y; k <= top; k++) if (!env.open(cx, k, cz)) return false;
     return true;
   };
-  const stepOut = (y: number): boolean => LIFT_SIDES.some(([dx, dz]) =>
-    env.open(x + dx, y, z + dz) && !env.open(x + dx, y - 1, z + dz) && sky(x + dx, z + dz, y));
+  const sides = liftSides({ x, z, size });
+  const stepOut = (y: number): boolean => sides.some((c) =>
+    env.open(c.x, y, c.z) && !env.open(c.x, y - 1, c.z) && sky(c.x, c.z, y));
+  const allOpen = (y: number): boolean => cols.every(([cx, cz]) => env.open(cx, y, cz));
   // The first top from a height up; null at a closed cell or past maxHeight.
   const find = (from: number): number | null => {
     for (let y = from; y - y0 + 1 <= T.lift.maxHeight; y++) {
-      if (!env.open(x, y, z)) return null;
-      if (stepOut(y) && sky(x, z, y)) return y;
+      if (!allOpen(y)) return null;
+      if (stepOut(y) && cols.every(([cx, cz]) => sky(cx, cz, y))) return y;
     }
     return null;
   };
   const first = find(y0);
   if (first === null) {
-    for (let y = y0; y - y0 + 1 <= T.lift.maxHeight; y++) if (!env.open(x, y, z)) return fail('Blocked');
+    for (let y = y0; y - y0 + 1 <= T.lift.maxHeight; y++) if (!allOpen(y)) return fail('Blocked');
     return fail('Too tall for a lift');
   }
-  // A top under 2 cells up may be only the shaft's own bottom beside it (a shaft 2 wide): look on from 2 up.
+  // A top under 2 cells up may be only the shaft's own bottom beside it (a shaft a cell wider): look on from 2 up.
   const y1 = first - y0 >= 2 ? first : find(y0 + 2);
   out.y1 = y1 ?? first;
   if (y1 === null) return fail('Lay it at the bottom of a shaft');
   const top = liftTop(out);
-  for (let y = y1 + 1; y <= top; y++) if (!env.open(x, y, z)) return fail('Blocked');
-  const rect = hatchRect(cell);
-  for (let y = y0; y <= top; y++) {
-    if (base.beltAt(x, y, z) || base.tipsOutAt(x, y, z) || base.rampUnder(x, y, z)) return fail('Blocked');
-    if (base.powerPieceAt(x, y, z) || base.hatchAt(x, y, z) || base.liftAt(x, y, z)) return fail('Blocked');
+  for (let y = y1 + 1; y <= top; y++) if (!allOpen(y)) return fail('Blocked');
+  for (const [cx, cz] of cols) {
+    for (let y = y0; y <= top; y++) {
+      if (base.beltAt(cx, y, cz) || base.tipsOutAt(cx, y, cz) || base.rampUnder(cx, y, cz)) return fail('Blocked');
+      if (base.powerPieceAt(cx, y, cz) || base.hatchAt(cx, y, cz) || base.liftAt(cx, y, cz)) return fail('Blocked');
+    }
   }
-  const yTop = top + 1;
+  const rect = liftRect(out), yTop = top + 1;
   if (base.modules.some((m) => m.y - Math.max(0, ...m.legs) < yTop && m.y + MODULES[m.kind].height > y0 && overlap(rect, rectOf(m)))) return fail('Blocked');
   if (base.builder && base.builder.y < yTop && base.builder.y + B.builder.size[1] > y0 && overlap(rect, builderRect(base.builder))) return fail('Blocked');
   if (fixtures(base).some((f) => overlap(rect, f))) return fail('Blocked');
-  if (wireHits(base, cellBox({ x, y: y0, z }, top - y0 + 1))) return fail(ON_WIRE);
-  const why = env.short('lift');
+  if (wireHits(base, liftBox(out))) return fail(ON_WIRE);
+  const why = env.short(liftKind(out));
   return why ? fail(why) : out;
 }
 
@@ -1908,8 +1966,14 @@ export function wirePoint(base: Base, id: number): Vec3 | null {
   return m && isSource(m.kind) ? accessPoint(m) : null;
 }
 
-/** Where a lift joins power (mines stage 4): its top cell's middle. */
-export const liftPoint = (l: { x: number; z: number; y1: number }): Vec3 => ({ x: l.x + 0.5, y: l.y1 + 0.5, z: l.z + 0.5 });
+/** Where a lift joins power (mines stage 4): its top cells' middle (the big lift's, over its 2 × 2's middle). */
+export const liftPoint = (l: { x: number; z: number; y1: number; size?: number }): Vec3 => {
+  const h = (l.size ?? 1) / 2;
+  return { x: l.x + h, y: l.y1 + 0.5, z: l.z + h };
+};
+
+/** What a lift draws while it moves, kW: power.liftKW, or lift.bigPower for the big lift (edit and big lift, 4). */
+export const liftKW = (l: { size?: number }): number => (l.size === 2 ? T.lift.bigPower : T.power.liftKW);
 
 /**
  * Where a power user is, for joining and wire distance: a wall lamp's cell middle, a pole lamp's light, a lift's top
@@ -1970,6 +2034,9 @@ export interface WireBox { x: number; z: number; yaw: number; hx: number; hz: nu
 
 /** The box of a cell, or of `cells` cells stacked up from it. */
 export const cellBox = (c: Cell, cells = 1): WireBox => ({ x: c.x + 0.5, z: c.z + 0.5, yaw: 0, hx: 0.5, hz: 0.5, y0: c.y, y1: c.y + cells });
+/** A lift's whole run as a box: its footprint from its bottom cell y0 up through `liftTop`. */
+const liftBox = (l: { x: number; z: number; y0: number; y1: number; size?: number }): WireBox =>
+  ({ ...liftRect(l), y0: l.y0, y1: liftTop(l) + 1 });
 
 /** A box's edges are pulled in this far, so a wire along a face between two cells counts for neither. */
 const WIRE_SKIN = 1e-6;
@@ -2028,7 +2095,7 @@ function pieceBoxes(base: Base): WireBox[] {
   // A belt metre's cell, and the cells over it its ramp rises into; a column's top metre's, and the cell it tips out into.
   for (const b of base.belts) out.push(cellBox(b, b.up ? (base.tipsOutAt(b.x, b.y + 1, b.z) ? 2 : 1) : 1 + base.rampUp(b)));
   // A lift's whole run.
-  for (const l of base.lifts) out.push(cellBox({ x: l.x, y: l.y0, z: l.z }, liftTop(l) - l.y0 + 1));
+  for (const l of base.lifts) out.push(liftBox(l));
   const u = base.builder;
   if (u) out.push(boxOf(builderRect(u), u.y, u.y + B.builder.size[1]), postBox(builderPost(u), u.yaw));
   const pt = base.port;
@@ -2405,7 +2472,7 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
   if (hullBlocked(kind, out.x, y, out.z, out.yaw, env.world)) return fail('Blocked');
   // A pole or lamp under, in or over its footprint, between its feet and its top.
   const feet = y - Math.max(0, ...out.legs), roof = y + MODULES[kind].height;
-  if (base.lifts.some((l) => l.y0 < roof && liftTop(l) + 1 > feet && own.some((r) => overlap(r, hatchRect(l))))) return fail(LIFT_HERE);
+  if (base.lifts.some((l) => l.y0 < roof && liftTop(l) + 1 > feet && own.some((r) => overlap(r, liftRect(l))))) return fail(LIFT_HERE);
   const pieces: (Pole | Lamp)[] = [...base.poles, ...base.lamps];
   if (pieces.some((p) => p.y < roof && p.y + cellsTall(p) > feet && own.some((r) => overlap(r, hatchRect(p))))) return fail('Blocked');
   // Its footprint from its feet to its roof, and its arm's post.
@@ -2493,7 +2560,7 @@ export function pickPieceT(base: Base, eye: Vec3, dir: Vec3, reach: number): { p
   // A lift by its whole run; not from inside it, where every look would meet it.
   for (const l of base.lifts) {
     if (insideLift(l, eye)) continue;
-    const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [l.x, l.y0, l.z], [l.x + 1, liftTop(l) + 1, l.z + 1], bestT);
+    const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [l.x, l.y0, l.z], [l.x + l.size, liftTop(l) + 1, l.z + l.size], bestT);
     if (t < bestT) [best, bestT] = [{ kind: 'lift', lift: l }, t];
   }
   return best ? { piece: best, t: bestT } : null;
@@ -2512,9 +2579,9 @@ export function takeBackRefusal(base: Base, p: Piece, chest: Vec3): string | nul
   return r && r.sides.some((s) => s.id === p.hatch.id) ? 'You are in its room' : null;
 }
 
-/** Whether a point is inside a lift's run. */
-const insideLift = (l: Lift, p: Vec3): boolean =>
-  p.x >= l.x && p.x <= l.x + 1 && p.z >= l.z && p.z <= l.z + 1 && p.y >= l.y0 && p.y <= liftTop(l) + 1;
+/** Whether a point is inside a lift's run (its whole footprint). */
+export const insideLift = (l: Lift, p: Vec3): boolean =>
+  p.x >= l.x && p.x <= l.x + l.size && p.z >= l.z && p.z <= l.z + l.size && p.y >= l.y0 && p.y <= liftTop(l) + 1;
 
 /** Why X may not take a machine back (base design, 5), or null: it holds something, or you are inside it. */
 export function removeRefusal(base: Base, id: number, chest: Vec3): string | null {

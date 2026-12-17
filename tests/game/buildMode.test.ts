@@ -58,7 +58,7 @@ describe('build mode', () => {
     expect(b.kind).toBe('hatch');
     b.turn(1);
     expect(b.yaw).toBeCloseTo(Math.PI / 2, 9);
-    expect(b.choose(12)).toBe(false);
+    expect(b.choose(BUILD_KINDS.length)).toBe(false);
     expect(b.choose(-1)).toBe(false);
     expect(b.kind).toBe('hatch');
     expect(b.choose(4)).toBe(true);
@@ -353,6 +353,30 @@ describe('build mode', () => {
     // Nothing aimed: no placement, no ghost.
     expect(b.update(T.base.recheck, new Base(), EYE, AT_GROUND, FLAT, { ...env({ cell: null }), lift })).toBeNull();
     expect(added[0].visible).toBe(false);
+  });
+
+  it('plans a big lift 2 by 2 away from the view from the aimed cell, and a moving big lift the same', () => {
+    const { b, added } = mode();
+    // Ground under y = 0 and a 2 by 2 shaft over x, z in 0..1 from y = -10 up.
+    const open = (x: number, y: number, z: number) => y >= 0 || ((x === 0 || x === 1) && (z === 0 || z === 1) && y >= -10);
+    const lift = { open, surface: () => 0, short: () => null, lander: { x: 0, y: 0, z: 0 } };
+    b.start(0);
+    b.choose(BUILD_KINDS.indexOf('biglift'));
+    expect(b.kind).toBe('biglift');
+    // The view looks along -z (and straight across x): from (0, 1) the 2 by 2 runs to z 0 and up x.
+    const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, { ...env({ cell: { x: 0, y: -10, z: 1 } }), lift })!;
+    expect(p).toMatchObject({ kind: 'lift', x: 0, z: 0, y0: -10, y1: 0, size: 2, why: null });
+    const box = new THREE.Box3().setFromObject(added[0]);
+    expect(box.min.x).toBeGreaterThan(-0.05);
+    expect(box.max.x).toBeGreaterThan(1.9);
+    expect(box.max.z).toBeGreaterThan(1.9);
+    // Moving a big lift plans a big lift, whatever is chosen.
+    const base = new Base(), big = base.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true, size: 2 });
+    b.choose(BUILD_KINDS.indexOf('lift'));
+    base.pickUp({ kind: 'lift', lift: big });
+    b.startMove({ kind: 'lift', lift: big });
+    expect(b.kind).toBe('biglift');
+    expect(b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, { ...env({ cell: { x: 0, y: -10, z: 1 } }), lift })).toMatchObject({ size: 2, why: null });
   });
 
   it('takes its ghost out on dispose', () => {

@@ -19,15 +19,15 @@ describe('machines and the kit', () => {
 
   it('groups every build kind exactly once, in the bar order', () => {
     expect(BUILD_GROUPS.map((g) => g.name)).toEqual(['Power & light', 'Machines', 'Moving things', 'Rooms']);
-    expect(BUILD_GROUPS.map((g) => g.kinds)).toEqual([['solar', 'battery', 'pole', 'lamp', 'polelamp'], ['extractor', 'generator', 'storage'], ['belt', 'upbelt', 'lift'], ['hatch']]);
+    expect(BUILD_GROUPS.map((g) => g.kinds)).toEqual([['solar', 'battery', 'pole', 'lamp', 'polelamp'], ['extractor', 'generator', 'storage'], ['belt', 'upbelt', 'lift', 'biglift'], ['hatch']]);
     expect([...BUILD_GROUPS.flatMap((g) => g.kinds)].sort()).toEqual([...BUILD_KINDS].sort());
   });
 
   it('builds machines and hatches from a starter kit; base part 1 modules are only names now', () => {
-    expect(BUILD_KINDS).toEqual(['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift']);
-    expect(STARTER_KIT).toEqual({ solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2, belt: 100, pole: 20, battery: 2, lamp: 20, polelamp: 10, upbelt: 30, lift: 1 });
-    expect([BUILD_NAMES.pole, BUILD_NAMES.battery, BUILD_NAMES.lamp, BUILD_NAMES.polelamp, BUILD_NAMES.upbelt, BUILD_NAMES.lift])
-      .toEqual(['Power pole', 'Battery', 'Wall lamp', 'Pole lamp', 'Upright belt', 'Lift']);
+    expect(BUILD_KINDS).toEqual(['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift']);
+    expect(STARTER_KIT).toEqual({ solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2, belt: 100, pole: 20, battery: 2, lamp: 20, polelamp: 10, upbelt: 30, lift: 1, biglift: 1 });
+    expect([BUILD_NAMES.pole, BUILD_NAMES.battery, BUILD_NAMES.lamp, BUILD_NAMES.polelamp, BUILD_NAMES.upbelt, BUILD_NAMES.lift, BUILD_NAMES.biglift])
+      .toEqual(['Power pole', 'Battery', 'Wall lamp', 'Pole lamp', 'Upright belt', 'Lift', 'Big lift']);
     expect(BUILD_NAMES.hatch).toBe('Airlock hatch');
     expect(BUILD_NAMES.belt).toBe('Belt');
     expect(isBuildKind('belt')).toBe(true);

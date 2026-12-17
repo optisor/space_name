@@ -2,26 +2,49 @@
 // and its cage moves toward a stop at lift.speed while it has power.
 import { TUNING as T } from '../data/tuning';
 
-/** A lift's run: its column (x, z), from its bottom cell y0, where the cage rests on the floor below, up to its top cell y1. */
-export interface LiftRun { x: number; z: number; y0: number; y1: number }
+/**
+ * A lift's run: its column, from its bottom cell y0, where the cage rests on the floor below, up to its top cell y1. Its
+ * footprint is size × size cells from (x, z) up x and z: 1 for the lift, 2 for the big lift (edit and big lift, 4);
+ * left out, 1.
+ */
+export interface LiftRun { x: number; z: number; y0: number; y1: number; size?: number }
 
 /** The four sides of the shaft, in x and z. */
 export const LIFT_SIDES: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-const SIDES = LIFT_SIDES;
+
+/** A cell beside a lift's footprint: its column (x, z), and the side (dx, dz) of the shaft it lies off (LIFT_SIDES). */
+export interface LiftSide { x: number; z: number; dx: number; dz: number }
+
+/**
+ * The cells beside a lift's size × size footprint, side by side (4 for the lift, 8 for the big lift): for each of
+ * LIFT_SIDES in order, the cells along that side from low x or z up.
+ */
+export function liftSides(l: { x: number; z: number; size?: number }): LiftSide[] {
+  const s = l.size ?? 1, out: LiftSide[] = [];
+  for (const [dx, dz] of LIFT_SIDES) {
+    for (let i = 0; i < s; i++) {
+      // Off +x or -x the cells run along z; off +z or -z along x.
+      const x = dx > 0 ? l.x + s : dx < 0 ? l.x - 1 : l.x + i;
+      const z = dz > 0 ? l.z + s : dz < 0 ? l.z - 1 : l.z + i;
+      out.push({ x, z, dx, dz });
+    }
+  }
+  return out;
+}
 
 /** The top cell a lift's run takes: the cage at its top stop (y1) reaches up through lift.cageHeight. */
 export const liftTop = (l: { y1: number }): number => l.y1 + Math.ceil(T.lift.cageHeight) - 1;
 
 /**
  * The cage floor heights a lift stops at, bottom to top (mines design, 4): its bottom (y0) and top (y1), and every y
- * between where a side of the shaft opens onto a floor you can step onto: the side cell open, the cell above it open
- * and the cell below it closed. Call again when blocks change: a tunnel dug later is a stop, one filled stops being one.
+ * between where a cell beside its footprint (`liftSides`) opens onto a floor you can step onto: the side cell open, the
+ * cell above it open and the cell below it closed. Call again when blocks change: a tunnel dug later is a stop, one
+ * filled stops being one.
  */
 export function liftStops(lift: LiftRun, open: (ix: number, iy: number, iz: number) => boolean): number[] {
-  const out = [lift.y0];
+  const out = [lift.y0], sides = liftSides(lift);
   for (let y = lift.y0 + 1; y < lift.y1; y++) {
-    for (const [dx, dz] of SIDES) {
-      const x = lift.x + dx, z = lift.z + dz;
+    for (const { x, z } of sides) {
       if (open(x, y, z) && open(x, y + 1, z) && !open(x, y - 1, z)) {
         out.push(y);
         break;

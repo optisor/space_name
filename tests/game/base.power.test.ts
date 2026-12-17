@@ -1004,6 +1004,26 @@ describe('lifts on the power networks', () => {
     expect(base.liftPowered(lift)).toBe(false);
   });
 
+  it(`a big lift joins at its top cells' middle and draws ${T.lift.bigPower} kW while moving`, () => {
+    const { base, pole, lift } = rig();
+    base.removeLift(lift);
+    const big = base.addLift({ x: 7, z: -4, y0: -10, y1: 1, fromKit: true, size: 2 }).id;
+    expect(userPoint(base, big)).toEqual({ x: 8, y: 1.5, z: -3 });
+    expect(T.lift.bigPower).toBe(6);
+    base.liftWants.set(big, true);
+    // 2 kW is not enough for it.
+    base.step(1, 1, () => 0);
+    expect(base.liftPowered(big)).toBe(false);
+    // 8 kW is.
+    for (const [x, z] of [[0, 8], [0, -8], [14, -6]]) base.addWire(base.add({ kind: 'solar', x, y: 0.2, z, yaw: 0, legs: [...LEGS] }).id, pole);
+    base.step(1, 1, () => 0);
+    expect(base.liftPowered(big)).toBe(true);
+    expect(base.power.networks[0].usedKW).toBeCloseTo(T.lift.bigPower + 0.3, 9);
+    base.liftWants.set(big, false);
+    base.step(1, 1, () => 0);
+    expect(base.power.networks[0].usedKW).toBeCloseTo(0.3, 9);
+  });
+
   it('removing a lift forgets what it wanted', () => {
     const { base, lift } = rig();
     base.liftWants.set(lift, true);

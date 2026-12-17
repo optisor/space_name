@@ -21,7 +21,7 @@ import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, planLift, rayBox, type Lift, type LiftEnv, type LiftPlacement, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, pickPieceInSight, plan, planBelt, planLamp, planPole, planUpBelt, powerOpenFor, rectOf,
+  Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, planLift, placementKind, rayBox, type Lift, type LiftEnv, type LiftPlacement, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, pickPieceInSight, plan, planBelt, planLamp, planPole, planUpBelt, powerOpenFor, rectOf,
   storeFull, sunHeight, takeBackRefusal, moveRefusal, pieceBox, pieceId, pieceKind, type Box, type Piece, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type Pole,
   type PolePlacement, type PowerEnv, type RoomAir, type RoomStatus, type Side, type Wire,
 } from './base';
@@ -29,7 +29,7 @@ import type { PowerNet } from './power';
 import { feedIce } from './baseCost';
 import { NO_SHAPE, extent, type BaseShape } from './baseShape';
 import { BaseView, type CallButton } from './baseView';
-import { LIFT_SIDES, LiftCage, liftStops, liftTop, nearestStop } from './lift';
+import { LIFT_SIDES, LiftCage, liftSides, liftStops, liftTop, nearestStop } from './lift';
 import { NO_POWER, liftSource, type LiftRide, type LiftSource } from './liftPanel';
 import { liftNearest, ridesCage, stepLifts, type LiftStepWorld } from './liftStep';
 import { BeltView } from './beltView';
@@ -1162,12 +1162,13 @@ export class GameSession {
 
   /**
    * Browser checks: lays a lift from the floor cell holding (x, y, z) up its shaft, as a click in build mode with = would,
-   * from the kit unless building is free; why not, or null once it stands.
+   * from the kit unless building is free; why not, or null once it stands. Size 2 lays a big lift, its 2 × 2 running up x
+   * and z from that cell.
    */
-  debugBuildLift(x: number, y: number, z: number): string | null {
+  debugBuildLift(x: number, y: number, z: number, size: 1 | 2 = 1): string | null {
     if (![x, y, z].every(Number.isFinite)) return 'Not a cell';
     if (!this.planet || !this.scene.ready(x, z)) return 'Not yet: the ground is loading';
-    return this.debugFinish(planLift(this.base, { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) }, this.liftEnv()));
+    return this.debugFinish(planLift(this.base, { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) }, this.liftEnv(), size === 2 ? 2 : 1));
   }
 
   /** Browser checks (mines stage 4): each lift's cage height, the stop it is going to, its stops (bottom to top) and power. */
@@ -2178,7 +2179,7 @@ export class GameSession {
     for (const l of b.lifts) {
       // The tunnel cells beside the shaft decide its stops: wait for those columns too.
       if (this.snapped.has(l.id) || !this.scene.ready(l.x + 0.5, l.z + 0.5)) continue;
-      if (LIFT_SIDES.some(([dx, dz]) => !this.scene.ready(l.x + dx + 0.5, l.z + dz + 0.5))) continue;
+      if (!this.scene.ready(l.x + l.size - 0.5, l.z + l.size - 0.5) || liftSides(l).some((c) => !this.scene.ready(c.x + 0.5, c.z + 0.5))) continue;
       this.snapped.add(l.id);
       const c = this.cageOf(l);
       if (c.target !== null) continue;
@@ -2364,7 +2365,7 @@ export class GameSession {
     this.baseView?.sync(this.base, true);
     this.recheckRooms();
     b.recheck();
-    this.onMessage(`${BUILD_NAMES[p.kind]} placed`);
+    this.onMessage(`${BUILD_NAMES[placementKind(p)]} placed`);
     this.saveNow();
   }
 

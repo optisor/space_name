@@ -43,24 +43,24 @@ export const WATER_SHARE: Readonly<Record<number, number>> = {
 export const waterShare = (material: number): number => WATER_SHARE[material] ?? 0;
 
 /** What build mode places, in the bar's order. */
-export type BuildKind = MachineKind | 'hatch' | 'belt' | 'pole' | 'lamp' | 'polelamp' | 'upbelt' | 'lift';
-export const BUILD_KINDS: readonly BuildKind[] = ['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift'];
+export type BuildKind = MachineKind | 'hatch' | 'belt' | 'pole' | 'lamp' | 'polelamp' | 'upbelt' | 'lift' | 'biglift';
+export const BUILD_KINDS: readonly BuildKind[] = ['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift'];
 /** The build bar's groups, in order; every build kind is in exactly one. */
 export interface BuildGroup { readonly name: string; readonly kinds: readonly BuildKind[] }
 export const BUILD_GROUPS: readonly BuildGroup[] = [
   { name: 'Power & light', kinds: ['solar', 'battery', 'pole', 'lamp', 'polelamp'] },
   { name: 'Machines', kinds: ['extractor', 'generator', 'storage'] },
-  { name: 'Moving things', kinds: ['belt', 'upbelt', 'lift'] },
+  { name: 'Moving things', kinds: ['belt', 'upbelt', 'lift', 'biglift'] },
   { name: 'Rooms', kinds: ['hatch'] },
 ];
 export const isBuildKind = (v: unknown): v is BuildKind => typeof v === 'string' && (BUILD_KINDS as readonly string[]).includes(v);
 export const BUILD_NAMES: Readonly<Record<BuildKind, string>> = {
   solar: 'Solar array', extractor: 'Water extractor', generator: 'Oxygen generator', hatch: 'Airlock hatch', storage: 'Storage unit', belt: 'Belt',
-  pole: 'Power pole', battery: 'Battery', lamp: 'Wall lamp', polelamp: 'Pole lamp', upbelt: 'Upright belt', lift: 'Lift',
+  pole: 'Power pole', battery: 'Battery', lamp: 'Wall lamp', polelamp: 'Pole lamp', upbelt: 'Upright belt', lift: 'Lift', biglift: 'Big lift',
 };
 /** The lander's starter kit on each planet (base part 1b, 1); belts and upright belts count metres. */
 export const STARTER_KIT: Readonly<Record<BuildKind, number>> = {
-  solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2, belt: 100, pole: 20, battery: 2, lamp: 20, polelamp: 10, upbelt: T.belts.upKit, lift: 1,
+  solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2, belt: 100, pole: 20, battery: 2, lamp: 20, polelamp: 10, upbelt: T.belts.upKit, lift: 1, biglift: 1,
 };
 /** Base part 1's modules, removed from old saves with their cost given back (base part 1b, 6). */
 export const LEGACY_KINDS: readonly string[] = ['habitat', 'corridor', 'airlock'];

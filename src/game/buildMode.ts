@@ -25,7 +25,7 @@ export const snapYaw = (yaw: number): number => Math.round(yaw / STEP) * STEP;
 
 export type BuildPlacement = Placement | HatchPlacement | BeltPlacement | PolePlacement | LampPlacement | LiftPlacement;
 /** Which ghost model a placement needs: a bracket's differs from a floor pole's. */
-type GhostKind = BuildKind | 'bracket';
+type GhostKind = Exclude<BuildKind, 'biglift'> | 'bracket';
 /**
  * What the ghost needs: the machines' placing world, the hatches', the belts'; the cell in front of the aimed face (a
  * hatch's), and the cell a block would go into where you aim (a belt's: the aimed partial ground itself, as a block
@@ -185,11 +185,12 @@ export class BuildMode {
     if (!this.open) return null;
     this.since += dt;
     const kind = this.kind;
-    const inCell = kind === 'lift' || kind === 'belt' || kind === 'upbelt' || kind === 'pole' || kind === 'lamp' || kind === 'polelamp';
+    const isLift = kind === 'lift' || kind === 'biglift';
+    const inCell = isLift || kind === 'belt' || kind === 'upbelt' || kind === 'pole' || kind === 'lamp' || kind === 'polelamp';
     let hit: Vec3 | null = kind === 'hatch' ? env.aimCell() : kind === 'upbelt' && env.upBeltCell ? env.upBeltCell() : inCell ? env.beltCell() : aimGround(solid, eye, dir, B.reach);
     // Aiming at an upright metre, an upright belt goes on top of it.
     if (hit && kind === 'upbelt' && base.beltAt(hit.x, hit.y, hit.z)?.up) hit = { x: hit.x, y: hit.y + 1, z: hit.z };
-    if (!hit || (kind === 'lift' && !env.lift)) {
+    if (!hit || (isLift && !env.lift)) {
       this.placement = null;
       this.hide();
       this.last.rev = -1;
@@ -210,7 +211,8 @@ export class BuildMode {
         : kind === 'upbelt' ? planUpBelt(base, hit, beltDir(this.yaw), env.belt)
         : kind === 'pole' ? powerOrAbove(hit, env, (c, e) => planPole(base, c, e))
         : kind === 'lamp' || kind === 'polelamp' ? powerOrAbove(hit, env, (c, e) => planLamp(base, kind, c, e))
-        : kind === 'lift' ? planLift(base, hit, env.lift!)
+        // A big lift's 2 × 2 lies away from you from the aimed cell (edit and big lift, 4).
+        : isLift ? planLift(base, hit, env.lift!, kind === 'biglift' ? 2 : 1, dir)
         : plan(base, kind, hit, this.yaw, env.place);
       this.show(this.placement);
     }
@@ -234,10 +236,11 @@ export class BuildMode {
     const g = this.ghost;
     g.root.scale.set(1, 1, 1);
     if (p.kind === 'lift') {
-      // The whole run: the 1 m rails stretched from the bottom cell's floor to the top of the cage's room.
-      g.root.position.set(p.x + 0.5, p.y0, p.z + 0.5);
+      // The whole run: the 1 m rails stretched from the bottom cell's floor to the top of the cage's room, and across a
+      // big lift's 2 × 2.
+      g.root.position.set(p.x + p.size / 2, p.y0, p.z + p.size / 2);
       g.root.quaternion.identity();
-      g.root.scale.set(1, liftTop(p) + 1 - p.y0, 1);
+      g.root.scale.set(p.size, liftTop(p) + 1 - p.y0, p.size);
     } else if (p.kind === 'hatch' || p.kind === 'belt') {
       // (An upright metre's placement is a belt's, with `up`.)
       // A belt metre's ghost rests on its floor.

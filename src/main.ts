@@ -297,7 +297,7 @@ if (import.meta.env.DEV) {
       debugPower: () => session.debugPower(),
       debugBuildUpBelt: (x: number, y: number, z: number, dir: Parameters<typeof session.debugBuildUpBelt>[3]) => session.debugBuildUpBelt(x, y, z, dir),
       debugBuildPole: (x: number, y: number, z: number) => session.debugBuildPole(x, y, z),
-      debugBuildLift: (x: number, y: number, z: number) => session.debugBuildLift(x, y, z),
+      debugBuildLift: (x: number, y: number, z: number, size?: 1 | 2) => session.debugBuildLift(x, y, z, size),
       debugLift: () => session.debugLift(),
       debugCallLift: (id: number, stopIndex: number) => session.debugCallLift(id, stopIndex),
       debugLiftPanel: () => liftPanel.debugDom(),

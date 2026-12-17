@@ -152,7 +152,7 @@ describe('the build bar', () => {
     hud.update({ ...base, build: bd({ phase: 'pieces', group: 2, piece: 1 }) });
     expect(groupCells(root).map((c) => c.classList.contains('selected'))).toEqual([false, false, false, false]);
     expect(groupCells(root).map((c) => c.classList.contains('marked'))).toEqual([false, false, true, false]);
-    expect(shownPieces(root).map((c) => c.classList.contains('selected'))).toEqual([false, true, false]);
+    expect(shownPieces(root).map((c) => c.classList.contains('selected'))).toEqual([false, true, false, false]);
     expect(rows().map((r) => r.classList.contains('dim'))).toEqual([true, false]);
   });
 
