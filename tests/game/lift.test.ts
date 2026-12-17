@@ -101,6 +101,24 @@ describe('LiftCage', () => {
     expect(c.y).toBe(0);
     expect(c.target).toBe(1);
   });
+
+  it('is departing from a target set while still until its first move; a new target on the way is not a departure', () => {
+    const c = new LiftCage(0);
+    expect(c.departing).toBe(false);
+    c.target = 3;
+    expect(c.departing).toBe(true);
+    c.step(1, false);
+    expect(c.departing).toBe(true);
+    c.step(0.1, true);
+    expect(c.departing).toBe(false);
+    c.target = 5;
+    expect(c.departing).toBe(false);
+    c.target = null;
+    c.target = 2;
+    expect(c.departing).toBe(true);
+    c.target = null;
+    expect(c.departing).toBe(false);
+  });
 });
 
 describe('planLift', () => {

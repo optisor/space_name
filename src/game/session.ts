@@ -31,9 +31,9 @@ import { NO_SHAPE, extent, type BaseShape } from './baseShape';
 import { BaseView, type CallButton } from './baseView';
 import { LiftCage, liftSides, liftStops, liftTop, nearestStop } from './lift';
 import { NO_POWER, liftSource, type LiftRide, type LiftSource } from './liftPanel';
-import { liftNearest, ridesCage, stepLifts, type LiftStepWorld } from './liftStep';
+import { liftNearest, muleRefusal, muleSavedParked, ridesCage, stepLifts, stepOff, type LiftStepWorld } from './liftStep';
 import { BeltView } from './beltView';
-import { spillSaved } from './belts';
+import { letGoRider } from './belts';
 import { BuildMode, aimUpBeltCell, type BuildPlacement } from './buildMode';
 import { BuilderUnit, builderSpot, canMake, type JobOut } from './builderUnit';
 import { builderScreenState, takeAllText, type BuilderScreenState, type BuilderSource } from './builderScreen';
@@ -2202,6 +2202,13 @@ export class GameSession {
       c.y = nearestStop(this.stopsOf(l), c.y);
       l.cage = c.y;
       this.shape.setCage(l.id, c.y);
+      // A mule saved parked in a big lift (the save keeps no parked state) is parked again and stepped off at this stop;
+      // with no way out it stays parked, and the next ride carries it.
+      const m = this.mule;
+      if (muleSavedParked(l, m)) {
+        m.park(l.id, l.x + 1, c.y, l.z + 1, m.heading);
+        stepOff(m, l, c.y, this.powerOpen, this.aboard ? null : this.player);
+      }
     }
     this.sinceClear += dt;
     const wait = stepLifts(dt, this.liftWorld);
@@ -2400,11 +2407,11 @@ export class GameSession {
     if (this.base.moving) return;
     const hit = this.pieceInSight();
     if (!hit) {
-      this.onMessage('Aim at a machine, a hatch, a belt, a pole or a lamp to take it back', true);
+      this.onMessage('Aim at a machine, a hatch, a belt, a pole, a lamp or a lift to take it back', true);
       return;
     }
     this.setChest();
-    const why = takeBackRefusal(this.base, hit, this.chest);
+    const why = takeBackRefusal(this.base, hit, this.chest) ?? muleRefusal(hit, this.mule);
     if (why) {
       this.onMessage(why, true);
       return;
@@ -2426,12 +2433,9 @@ export class GameSession {
 
   /** A belt metre leaving its place lets go of what rides it there, an ordinary drop. */
   private dropRider(p: Piece): void {
-    const drops = this.scene.dig?.drops, net = this.arms?.net, i = net && p.kind === 'belt' ? net.indexOf(p.belt.id) : -1;
+    const drops = this.scene.dig?.drops;
     // Before the belts are loaded with this visit's drops (no metre in the net yet), the rider is the metre's saved one.
-    if (p.kind === 'belt' && drops) {
-      if (net && i >= 0) net.drop(i, drops);
-      else spillSaved(p.belt, drops, (o) => this.base.orders.onLost(o));
-    }
+    if (p.kind === 'belt' && drops) letGoRider(p.belt, this.arms?.net ?? null, drops, (o) => this.base.orders.onLost(o));
   }
 
   /**
@@ -2481,7 +2485,7 @@ export class GameSession {
     }
     this.setChest();
     const id = pieceId(hit);
-    const why = moveRefusal(this.base, hit, this.chest) ?? (hit.kind === 'module' && this.arms?.storeBusy(id) ? ARM_BUSY : null);
+    const why = moveRefusal(this.base, hit, this.chest) ?? muleRefusal(hit, this.mule) ?? (hit.kind === 'module' && this.arms?.storeBusy(id) ? ARM_BUSY : null);
     if (why) {
       this.onMessage(why, true);
       return;

@@ -3,7 +3,9 @@ import { STARTER_KIT, type ModuleKind } from '../../src/data/modules';
 import {
   Base, MOVE_ABOVE_FIRST, NEW_NODE, moveRefusal, pieceId, planPole, type NewModule, type Piece, type Placement, type PowerEnv,
 } from '../../src/game/base';
-import { REGOLITH } from '../../src/geology/materials';
+import { GRANITE, REGOLITH } from '../../src/geology/materials';
+import { BeltNet, letGoRider } from '../../src/game/belts';
+import { NO_OWNER, Drops } from '../../src/voxel/drops';
 
 const block = { kind: 'block' as const, material: REGOLITH };
 const mod = (kind: ModuleKind, x: number, z: number, fromKit = true): NewModule => ({ kind, x, y: 0.2, z, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit });
@@ -193,5 +195,35 @@ describe('moveRefusal', () => {
     expect(moveRefusal(base, { kind: 'belt', belt: high }, FAR)).toBeNull();
     const lift = base.addLift({ x: 10, z: 0, y0: 0, y1: 3, fromKit: true });
     expect(moveRefusal(base, { kind: 'lift', lift }, { x: 10.5, y: 1, z: 0.5 })).toBe('You are in the lift');
+  });
+});
+
+describe('a belt metre with a rider picked up (final review)', () => {
+  const rider = { item: { kind: 'ore', slot: 3, material: GRANITE, tonnes: 0.4 }, progress: 0.5 };
+
+  it('lets the net rider go and saves no rider while moving', () => {
+    const base = new Base(), drops = new Drops((_x, y) => (y < -5 ? 1 : -1), 1.6), net = new BeltNet();
+    const belt = base.addBelt({ x: 0, y: 0, z: 0, dir: 1, fromKit: true });
+    belt.rider = { ...rider };
+    net.load(base.belts, drops);
+    letGoRider(belt, net, drops);
+    base.pickUp({ kind: 'belt', belt });
+    const saved = base.toJSON().belts ?? [];
+    expect(saved).toHaveLength(1);
+    expect(saved[0].rider).toBeUndefined();
+    expect(drops.items).toHaveLength(1);
+    expect(drops.owner(drops.items[0].id)).toBe(NO_OWNER);
+  });
+
+  it('spills the saved rider once when the metre is not in the net', () => {
+    const base = new Base(), drops = new Drops((_x, y) => (y < -5 ? 1 : -1), 1.6);
+    const belt = base.addBelt({ x: 0, y: 0, z: 0, dir: 1, fromKit: true });
+    belt.rider = { ...rider };
+    letGoRider(belt, new BeltNet(), drops);
+    base.pickUp({ kind: 'belt', belt });
+    const saved = base.toJSON().belts ?? [];
+    expect(saved).toHaveLength(1);
+    expect(saved[0].rider).toBeUndefined();
+    expect(drops.items).toHaveLength(1);
   });
 });

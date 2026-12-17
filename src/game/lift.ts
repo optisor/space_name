@@ -71,10 +71,26 @@ export function nearestStop(stops: readonly number[], y: number): number {
 /** A lift's cage: its floor's height, m, and the stop it is going to, or null when it is still. */
 export class LiftCage {
   y: number;
-  target: number | null = null;
+  private to: number | null = null;
+  /**
+   * The cage was given a target while still and has not moved yet (edit and big lift, final review): its next nonzero
+   * step is a trip's first, the only one the mule boards on. Cleared by that step, or when the target is cleared.
+   */
+  departing = false;
 
   constructor(y: number) {
     this.y = y;
+  }
+
+  /** The stop it is going to, or null when it is still. Set while still, the cage is departing. */
+  get target(): number | null {
+    return this.to;
+  }
+
+  set target(t: number | null) {
+    if (t === null) this.departing = false;
+    else if (this.to === null) this.departing = true;
+    this.to = t;
   }
 
   /**
@@ -82,15 +98,17 @@ export class LiftCage {
    * null). Unpowered, or with no target, it stays. Returns the move, m (up is positive).
    */
   step(dt: number, powered: boolean): number {
-    if (this.target === null || !powered || !(dt > 0)) return 0;
-    const left = this.target - this.y, most = T.lift.speed * dt;
+    if (this.to === null || !powered || !(dt > 0)) return 0;
+    const left = this.to - this.y, most = T.lift.speed * dt;
     if (Math.abs(left) <= most) {
-      this.y = this.target;
-      this.target = null;
+      this.y = this.to;
+      this.to = null;
+      this.departing = false;
       return left;
     }
     const move = left > 0 ? most : -most;
     this.y += move;
+    this.departing = false;
     return move;
   }
 }

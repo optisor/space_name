@@ -55,6 +55,22 @@ export function spillSaved(b: Belt, drops: Pick<Drops, 'restore'>, lost: ((order
 }
 
 /**
+ * A belt metre leaving its place (taken back or picked up) lets go of what rides it there, an ordinary drop: the net's
+ * rider when the metre is in it, else the metre's saved one. Either way the saved rider is cleared, so a save while the
+ * metre is moving does not copy the item (edit and big lift, final review).
+ */
+export function letGoRider(
+  b: Belt, net: { indexOf(id: number): number; drop(i: number, drops: BeltDrops): void } | null,
+  drops: BeltDrops & Pick<Drops, 'restore'>, lost: ((order: number) => void) | null = null,
+): void {
+  const i = net ? net.indexOf(b.id) : -1;
+  if (net && i >= 0) {
+    net.drop(i, drops);
+    delete b.rider;
+  } else spillSaved(b, drops, lost);
+}
+
+/**
  * The belt metres as a graph, and what rides them (conveyor belts, 5 and 6). Pure: tests use plain belt lists. A rider
  * is a drop held and claimed by BELT_OWNER; each metre carries at most one, `progress` of the way (0..1) from its top
  * middle to the next metre's. Each metre's top runs straight between its joint heights (`linkBelts`), and the riders'

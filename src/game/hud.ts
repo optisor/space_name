@@ -60,8 +60,14 @@ export function vignetteCss(oxygen: number, suffocating: number): { opacity: str
 /** The prompt line while a piece is moving (edit and big lift, 3). */
 export const MOVE_PROMPT = 'click: set down · wheel or R: turn · right-click or Esc: put back';
 
-/** The tag under the crosshair naming the built piece aimed at in build mode (edit and big lift, 1). */
-export const aimTag = (kind: BuildKind): string => `${BUILD_NAMES[kind]} · X: take back · M: move`;
+const aimTags = new Map<BuildKind, string>();
+
+/** The tag under the crosshair naming the built piece aimed at in build mode (edit and big lift, 1): made once a kind. */
+export function aimTag(kind: BuildKind): string {
+  let t = aimTags.get(kind);
+  if (t === undefined) aimTags.set(kind, (t = `${BUILD_NAMES[kind]} · X: take back · M: move`));
+  return t;
+}
 
 /** The prompt line while build mode is open, by the build bar's phase; the moving prompt while a piece is moving. */
 export function buildPrompt(phase: MenuPhase, moving = false): string {

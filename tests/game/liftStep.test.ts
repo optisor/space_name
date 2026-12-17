@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { Base } from '../../src/game/base';
+import { Base, type Piece } from '../../src/game/base';
 import { BaseShape } from '../../src/game/baseShape';
 import { LiftCage, liftTop } from '../../src/game/lift';
-import { inColumn, keepIn, liftNearest, muleBoards, muleRides, stepLifts, stepOff, type LiftDrop, type LiftItem, type LiftMule, type LiftStepWorld, type LiftWait } from '../../src/game/liftStep';
+import { MULE_IN_LIFT, inColumn, keepIn, liftNearest, muleBoards, muleRefusal, muleRides, muleSavedParked, stepLifts, stepOff, type LiftDrop, type LiftItem, type LiftMule, type LiftStepWorld, type LiftWait } from '../../src/game/liftStep';
 import { Mule } from '../../src/game/mule';
 import { Player, type MoveEnv, type MoveInput } from '../../src/game/player';
 
@@ -250,6 +250,60 @@ describe('the lift step', () => {
     r4.frame();
     expect(on.parkedOn).toBe(r4.lift.id);
     expect(muleBoards(on, r4.lift, true)).toBe(false);
+  });
+
+  it('boards the mule only as the cage leaves its stop, never one met on the way or one that comes near after (final review)', () => {
+    // You ride the big cage from the bottom to the top; a following mule waits by the shaft at −5, on the way.
+    const mid = fakeMule(3, -5, 1), r = rig({ size: 2, tunnel: true, mule: mid, at: [1, -10, 1] });
+    expect(muleBoards(mid, { ...r.lift, cage: -5 }, true)).toBe(true);
+    ride(r, 0);
+    expect(r.cage.y).toBe(0);
+    expect(mid).toMatchObject({ parkedOn: null, x: 3, y: -5, carried: 0 });
+    // A mule that walks up beside the cage after it has left: not taken.
+    const late = fakeMule(20, -10, 20), r2 = rig({ size: 2, tunnel: true, mule: late, at: [1, -10, 1] });
+    r2.cage.target = 0;
+    r2.frame();
+    r2.frame();
+    Object.assign(late, { x: 3, y: r2.lift.cage, z: 1 });
+    expect(muleBoards(late, r2.lift, true)).toBe(true);
+    for (let i = 0; i < 600 && r2.cage.target !== null; i++) r2.frame();
+    expect(late).toMatchObject({ parkedOn: null, x: 3, z: 1, carried: 0 });
+  });
+
+  it('refuses M and X on the lift the mule is parked in, and nothing else (final review)', () => {
+    const r = rig({ size: 2 }), m = fakeMule(1, -10, 1), lift: Piece = { kind: 'lift', lift: r.lift };
+    expect(muleRefusal(lift, m)).toBeNull();
+    expect(muleRefusal(lift, null)).toBeNull();
+    m.parkedOn = r.lift.id;
+    expect(muleRefusal(lift, m)).toBe(MULE_IN_LIFT);
+    expect(MULE_IN_LIFT).toBe('The mule is in the lift');
+    m.parkedOn = r.lift.id + 1;
+    expect(muleRefusal(lift, m)).toBeNull();
+    m.parkedOn = r.lift.id;
+    const pole = r.base.addPole({ x: 5, y: 0, z: 5, bracket: false, fromKit: true });
+    expect(muleRefusal({ kind: 'pole', pole }, m)).toBeNull();
+  });
+
+  it('finds a mule saved parked: loose in a big column from a metre under it to a metre over its top (final review)', () => {
+    const r = rig({ size: 2 }), top = liftTop(r.lift);
+    expect(muleSavedParked(r.lift, fakeMule(1, -6, 1))).toBe(true);
+    expect(muleSavedParked(r.lift, fakeMule(0.2, -11, 1.9))).toBe(true);
+    expect(muleSavedParked(r.lift, fakeMule(1, top + 1, 1))).toBe(true);
+    expect(muleSavedParked(r.lift, fakeMule(1, -11.1, 1))).toBe(false);
+    expect(muleSavedParked(r.lift, fakeMule(1, top + 1.1, 1))).toBe(false);
+    expect(muleSavedParked(r.lift, fakeMule(3, -6, 1))).toBe(false);
+    const parked = fakeMule(1, -6, 1);
+    parked.parkedOn = r.lift.id;
+    expect(muleSavedParked(r.lift, parked)).toBe(false);
+    expect(muleSavedParked(rig().lift, fakeMule(0.5, -6, 0.5))).toBe(false);
+    // As the session recovers it: parked in the middle at the stop, then stepped off where the stop opens.
+    const m = fakeMule(1, -6, 1), t = rig({ size: 2, tunnel: true, mule: m });
+    m.park(t.lift.id, t.lift.x + 1, -10, t.lift.z + 1, m.heading);
+    const cells = (x: number, y: number, z: number) => (x >= 0 && x < 2 && z >= 0 && z < 2) || (x >= 2 && y >= -10 && y < -8 && z >= 0 && z < 2) || y >= 0;
+    expect(stepOff(m, t.lift, -10, cells, null)).toBe(true);
+    expect(m.parkedOn).toBeNull();
+    expect(m.y).toBe(-10);
+    expect(m.x).toBeGreaterThan(2);
   });
 
   it('steps the mule off only where the cell out from the side is open with a floor, else the next side', () => {

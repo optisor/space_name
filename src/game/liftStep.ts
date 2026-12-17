@@ -1,8 +1,8 @@
 // The lifts each frame (mines stage 4): pure, no Three.js. The session hands in the pieces it owns: the lifts and their
 // cages, the walker, the drops and the ground items, and the collision shape's cage setter.
 import { TUNING as T } from '../data/tuning';
-import type { Lift } from './base';
-import { liftSides, type LiftCage } from './lift';
+import type { Lift, Piece } from './base';
+import { liftSides, liftTop, type LiftCage } from './lift';
 
 const L = T.lift, R = T.onFoot.radius, G = T.gear;
 /** How far from the footprint's edge a mule stepping off is set down: half its length and lift.muleOff. */
@@ -102,6 +102,27 @@ export function muleBoards(m: LiftMule, l: Lift, riding: boolean): boolean {
     && Math.hypot(m.x - l.x - h, m.z - l.z - h) <= G.muleFollow + L.muleBoard;
 }
 
+/** The refusal for moving or taking back a lift the mule is parked in. */
+export const MULE_IN_LIFT = 'The mule is in the lift';
+
+/**
+ * Why M or X may not take a piece because of the mule (edit and big lift, final review): a lift it is parked in (else it
+ * stays parked for good). Null for any other piece, or with no mule.
+ */
+export function muleRefusal(p: Piece, m: Pick<LiftMule, 'parkedOn'> | null): string | null {
+  return p.kind === 'lift' && m !== null && m.parkedOn !== null && p.lift.id === m.parkedOn ? MULE_IN_LIFT : null;
+}
+
+/**
+ * Whether a big lift's cage, just snapped to its stop at a visit's start, should take the mule back as parked (edit and
+ * big lift, final review): the save keeps no parked state, so a mule saved parked is found loose in the column. True
+ * for a big lift, a mule not parked, its middle in the column, its ground from a metre under the shaft's bottom to a
+ * metre over its top.
+ */
+export function muleSavedParked(l: Lift, m: Pick<LiftMule, 'x' | 'y' | 'z' | 'parkedOn'>): boolean {
+  return l.size === 2 && m.parkedOn === null && inColumn(l, m.x, m.z) && m.y >= l.y0 - 1 && m.y <= liftTop(l) + 1;
+}
+
 /** A stop's opening at floor height y in a side cell: open there and over it, with a floor under it. */
 const opening = (open: (x: number, y: number, z: number) => boolean, x: number, y: number, z: number): boolean =>
   open(x, y, z) && open(x, y + 1, z) && !open(x, y - 1, z);
@@ -181,11 +202,12 @@ export function stepLifts(dt: number, w: LiftStepWorld): LiftWait {
     // A cage without power stands still: nothing holds its rider in.
     const powered = w.powered(l.id);
     if (riding && powered) keepIn(r!, l);
-    const target = c.target;
+    const target = c.target, departing = c.departing;
     const move = c.step(dt, powered);
     if (move === 0) continue;
-    // A cage starting off with you takes the following mule near it (or one on its floor), parked in its middle.
-    if (m && muleBoards(m, l, riding)) park(m, l, target, w.open);
+    // A cage starting off with you takes the following mule near it (or one on its floor), parked in its middle: only
+    // on a trip's first moving frame (l.cage is still the stop it left), never one met on the way.
+    if (m && departing && muleBoards(m, l, riding)) park(m, l, target, w.open);
     const mule = !!m && m.parkedOn === l.id;
     if (riding) r!.carry(move);
     if (mule) m!.carry(move);
