@@ -276,6 +276,24 @@ describe('build mode', () => {
     expect(p.x).toBeCloseTo(20, 2);
   });
 
+  it('chooses the upright belt and the lift with keys − and =', () => {
+    expect(BUILD_KINDS[buildKeyIndex('build11')]).toBe('upbelt');
+    expect(BUILD_KINDS[buildKeyIndex('build12')]).toBe('lift');
+  });
+
+  it('plans an upright metre in the aimed cell, and the cell above when aiming at one', () => {
+    const { b, added } = mode();
+    b.start(0);
+    b.choose(10);
+    const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env())!;
+    expect(p).toMatchObject({ kind: 'belt', up: true, x: 20, y: 0, z: 0, why: null });
+    expect(added[0].visible).toBe(true);
+    const base = new Base();
+    base.addBelt({ x: 20, y: 0, z: 0, dir: 0, fromKit: true, floor: 0, up: true });
+    const top = b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, env({ cell: { x: 20, y: 0, z: 0 } }))!;
+    expect(top).toMatchObject({ up: true, x: 20, y: 1, z: 0 });
+  });
+
   it('takes its ghost out on dispose', () => {
     const { b, added } = mode();
     b.dispose();

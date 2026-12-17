@@ -65,7 +65,7 @@ describe('the prompt', () => {
   });
 
   it('labels the build strip 1 to 9, then 0 for the tenth kind', () => {
-    expect([0, 1, 8, 9].map(buildKeyLabel)).toEqual(['1', '2', '9', '0']);
+    expect([0, 1, 8, 9, 10, 11].map(buildKeyLabel)).toEqual(['1', '2', '9', '0', '−', '=']);
   });
 
   it('names the build keys while building', () => {

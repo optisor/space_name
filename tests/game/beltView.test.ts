@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base, type Dir } from '../../src/game/base';
-import { BeltView, TOP_T, buildBeltMetre } from '../../src/game/beltView';
+import { BeltView, TOP_T, buildBeltMetre, buildUpBeltMetre } from '../../src/game/beltView';
 import { ModelMaterials } from '../../src/game/itemModels';
 
 function view(capacity?: number) {
@@ -32,14 +32,14 @@ const at = (mesh: THREE.InstancedMesh, i: number): THREE.Vector3 => {
 describe('the belt view (conveyor belts, 4)', () => {
   it('is four instanced meshes of shared standard materials, in the scene with no belts and drawing one unseen instance until warmed', () => {
     const { v, added, mats } = view();
-    expect(added).toHaveLength(4);
+    expect(added).toHaveLength(6);
     expect(added.every((o) => o instanceof THREE.InstancedMesh)).toBe(true);
     expect(v.meshes.every((m) => m.material instanceof THREE.MeshStandardMaterial)).toBe(true);
     expect(mats.size()).toBe(3);
     v.sync(new Base());
-    expect(v.meshes.map((m) => m.count)).toEqual([1, 1, 1, 1]);
+    expect(v.meshes.map((m) => m.count)).toEqual([1, 1, 1, 1, 1, 1]);
     v.warmed();
-    expect(v.meshes.map((m) => m.count)).toEqual([0, 0, 0, 0]);
+    expect(v.meshes.map((m) => m.count)).toEqual([0, 0, 0, 0, 0, 0]);
   });
 
   it('draws each metre as one piece, a step\'s slope on its lower metre, and runs the chevrons up the slope evenly', () => {
@@ -124,7 +124,7 @@ describe('the belt view (conveyor belts, 4)', () => {
     for (let i = 0; i < 10; i++) lay(base, [[i, 0, 0, 1]]);
     v.sync(base);
     expect(v.capacity).toBeGreaterThanOrEqual(10);
-    expect(added).toHaveLength(4);
+    expect(added).toHaveLength(6);
     expect(added.some((o) => old.includes(o as THREE.InstancedMesh))).toBe(false);
     expect(v.meshes.map((m) => m.material)).toEqual(old.map((m) => m.material));
     expect(v.meshes.map((m) => m.geometry)).toEqual(old.map((m) => m.geometry));
@@ -153,5 +153,31 @@ describe('the belt view (conveyor belts, 4)', () => {
     const box = new THREE.Box3().setFromObject(g);
     expect(box.max.y).toBeCloseTo(T.belts.height + 0.008, 2);
     expect(box.min.y).toBeCloseTo(0, 6);
+  });
+
+  it('draws an upright metre as two rails and buckets that climb with belt time, and leaves the flat meshes to flat metres', () => {
+    const { v } = view(), base = new Base();
+    v.warmed();
+    for (let y = 0; y < 3; y++) base.addBelt({ x: 4, y, z: 4, dir: 1, fromKit: true, floor: 0, up: true });
+    lay(base, [[5, 3, 4, 1]]);
+    v.sync(base);
+    const [frame, , , , rails, buckets] = v.meshes;
+    expect(v.upCount).toBe(3);
+    expect(frame.count).toBe(1);
+    expect(rails.count).toBe(6);
+    expect(bounds(rails, 0).max.y - bounds(rails, 0).min.y).toBeCloseTo(1, 6);
+    v.update(base, 0);
+    expect(buckets.count).toBe(6);
+    const y0 = [0, 1, 2, 3, 4, 5].map((i) => at(buckets, i).y);
+    v.update(base, 0.1);
+    const y1 = [0, 1, 2, 3, 4, 5].map((i) => at(buckets, i).y);
+    // Each bucket rises at the belts' speed.
+    for (let i = 0; i < 6; i++) expect(y1[i] - y0[i]).toBeCloseTo(0.1 * T.belts.speed, 6);
+  });
+
+  it('the upright model is 1 m tall', () => {
+    const box = new THREE.Box3().setFromObject(buildUpBeltMetre(new ModelMaterials()));
+    expect(box.min.y).toBeCloseTo(0, 6);
+    expect(box.max.y).toBeCloseTo(1, 1);
   });
 });

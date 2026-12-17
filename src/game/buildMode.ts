@@ -4,11 +4,11 @@ import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import {
-  TOO_FULL, aimGround, dirFacing, hatchYaw, plan, planBelt, planHatch, planLamp, planPole, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
+  TOO_FULL, aimGround, dirFacing, hatchYaw, plan, planBelt, planHatch, planLamp, planPole, planUpBelt, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
   type HatchPlacement, type LampPlacement, type PlaceEnv, type Placement, type PolePlacement, type PowerEnv,
 } from './base';
 import { MODULE_KEY } from './baseView';
-import { buildBeltMetre } from './beltView';
+import { buildBeltMetre, buildUpBeltMetre } from './beltView';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
 import { buildHatch, buildModule, buildPole, buildPoleLamp, buildWallLamp, ghostMaterial, mountOn, paintGhost, setLegs, type ModuleModel } from './moduleModels';
 import type { Solidity } from './player';
@@ -20,8 +20,8 @@ const QUARTER = Math.PI / 2;
 type Add = (o: THREE.Object3D, key: string) => void;
 type Detach = (o: THREE.Object3D) => void;
 
-/** Keys that choose 1 to 0 in build mode: the four belt keys, then 5 to 9 and 0. */
-const BUILD_KEYS: readonly Action[] = ['belt1', 'belt2', 'belt3', 'belt4', 'build5', 'build6', 'build7', 'build8', 'build9', 'build10'];
+/** Keys that choose 1 to 0, − and = in build mode: the four belt keys, then 5 to 9, 0, − and =. */
+const BUILD_KEYS: readonly Action[] = ['belt1', 'belt2', 'belt3', 'belt4', 'build5', 'build6', 'build7', 'build8', 'build9', 'build10', 'build11', 'build12'];
 /** The build kind a key chooses in build mode (index into BUILD_KINDS), or −1. */
 export const buildKeyIndex = (a: Action): number => BUILD_KEYS.indexOf(a);
 
@@ -124,7 +124,7 @@ export class BuildMode {
   turn(step: number): void {
     if (!step) return;
     const s = Math.sign(step);
-    this.yaw = this.kind === 'hatch' || this.kind === 'belt' ? Math.round(this.yaw / QUARTER) * QUARTER + s * QUARTER : snapYaw(this.yaw + s * STEP);
+    this.yaw = this.kind === 'hatch' || this.kind === 'belt' || this.kind === 'upbelt' ? Math.round(this.yaw / QUARTER) * QUARTER + s * QUARTER : snapYaw(this.yaw + s * STEP);
   }
 
   /**
@@ -137,15 +137,17 @@ export class BuildMode {
     if (!this.open) return null;
     this.since += dt;
     const kind = this.kind;
-    // Upright belts and the lift are planned here in later stages: for now they place nothing.
-    if (kind === 'upbelt' || kind === 'lift') {
+    // The lift is planned here in a later stage: for now it places nothing.
+    if (kind === 'lift') {
       this.placement = null;
       this.hide();
       this.last.rev = -1;
       return null;
     }
-    const inCell = kind === 'belt' || kind === 'pole' || kind === 'lamp' || kind === 'polelamp';
-    const hit: Vec3 | null = kind === 'hatch' ? env.aimCell() : inCell ? env.beltCell() : aimGround(solid, eye, dir, B.reach);
+    const inCell = kind === 'belt' || kind === 'upbelt' || kind === 'pole' || kind === 'lamp' || kind === 'polelamp';
+    let hit: Vec3 | null = kind === 'hatch' ? env.aimCell() : inCell ? env.beltCell() : aimGround(solid, eye, dir, B.reach);
+    // Aiming at an upright metre, an upright belt goes on top of it.
+    if (hit && kind === 'upbelt' && base.belts.some((b) => b.up && b.x === hit!.x && b.y === hit!.y && b.z === hit!.z)) hit = { x: hit.x, y: hit.y + 1, z: hit.z };
     if (!hit) {
       this.placement = null;
       this.hide();
@@ -164,6 +166,7 @@ export class BuildMode {
       l.rev = base.revision;
       this.placement = kind === 'hatch' ? planHatch(base, hit, dirFacing(this.yaw), env.hatch)
         : kind === 'belt' ? beltOrAbove(base, hit, beltDir(this.yaw), env.belt)
+        : kind === 'upbelt' ? planUpBelt(base, hit, beltDir(this.yaw), env.belt)
         : kind === 'pole' ? powerOrAbove(hit, env, (c, e) => planPole(base, c, e))
         : kind === 'lamp' || kind === 'polelamp' ? powerOrAbove(hit, env, (c, e) => planLamp(base, kind, c, e))
         : plan(base, kind, hit, this.yaw, env.place);
@@ -179,7 +182,7 @@ export class BuildMode {
   }
 
   private show(p: BuildPlacement): void {
-    const kind: GhostKind = p.kind === 'pole' && p.bracket ? 'bracket' : p.kind;
+    const kind: GhostKind = p.kind === 'pole' && p.bracket ? 'bracket' : p.kind === 'belt' && p.up ? 'upbelt' : p.kind;
     if (this.ghostKind !== kind) {
       this.detach(this.ghost.root);
       disposeGeometry(this.ghost.root);
@@ -188,6 +191,7 @@ export class BuildMode {
     }
     const g = this.ghost;
     if (p.kind === 'hatch' || p.kind === 'belt') {
+      // (An upright metre's placement is a belt's, with `up`.)
       // A belt metre's ghost rests on its floor.
       g.root.position.set(p.x + 0.5, p.y + (p.kind === 'belt' ? p.floor : 0), p.z + 0.5);
       g.root.rotation.y = hatchYaw(p.dir);
@@ -209,10 +213,11 @@ export class BuildMode {
 
   private makeGhost(kind: GhostKind): { root: THREE.Object3D; model: ModuleModel | null } {
     const g = kind === 'hatch' ? { root: buildHatch(this.mats).root, model: null } : kind === 'belt' ? { root: buildBeltMetre(this.mats), model: null }
+      : kind === 'upbelt' ? { root: buildUpBeltMetre(this.mats), model: null }
       : kind === 'pole' || kind === 'bracket' ? { root: buildPole(this.mats, kind === 'bracket').root, model: null }
       : kind === 'lamp' ? { root: buildWallLamp(this.mats).root, model: null }
       : kind === 'polelamp' ? { root: buildPoleLamp(this.mats).root, model: null }
-      : kind === 'upbelt' || kind === 'lift' ? { root: buildBeltMetre(this.mats), model: null } : (() => {
+      : kind === 'lift' ? { root: buildBeltMetre(this.mats), model: null } : (() => {
       const m = buildModule(kind, this.mats);
       return { root: m.root, model: m };
     })();

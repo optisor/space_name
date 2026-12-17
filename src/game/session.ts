@@ -18,7 +18,7 @@ import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, LampLight, NO_ROOM_AIR, beyond, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, plan, planBelt, planLamp, planPole, powerOpenFor, rectOf,
+  Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, plan, planBelt, planLamp, planPole, planUpBelt, powerOpenFor, rectOf,
   storeFull, sunHeight, takeBackRefusal, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type Pole,
   type PolePlacement, type PowerEnv, type RoomAir, type RoomStatus, type Side, type Wire,
 } from './base';
@@ -1088,6 +1088,16 @@ export class GameSession {
     return this.debugFinish(planPole(this.base, { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) }, this.powerEnv()));
   }
 
+  /** Browser checks: stands an upright belt metre in the cell holding (x, y, z), tipping out toward `dir` (0 +z, 1 +x, 2 −z, 3 −x); why not, or null. */
+  debugBuildUpBelt(x: number, y: number, z: number, dir: Dir): string | null {
+    if (![x, y, z, dir].every(Number.isFinite)) return 'Not a cell';
+    const cells = this.roomWorld();
+    if (!cells) return 'Not yet: the ground is loading';
+    const cell = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
+    const hatch = { world: cells.cell, lander: this.lander.at, bodies: this.standing(), short: this.shortFor };
+    return this.debugFinish(planUpBelt(this.base, cell, (((Math.floor(dir) % 4) + 4) % 4) as Dir, { ...hatch, floorAt: this.beltFloor }));
+  }
+
   /** Browser checks: puts a wall lamp ('lamp') or a pole lamp ('polelamp') in the cell holding (x, y, z); why not, or null. */
   debugBuildLamp(kind: LampKind, x: number, y: number, z: number): string | null {
     if (kind !== 'lamp' && kind !== 'polelamp') return "No such lamp: use 'lamp' or 'polelamp'";
@@ -1123,7 +1133,7 @@ export class GameSession {
   }
 
   /** Builds a debug helper's placement unless refused, as a click in build mode would. */
-  private debugFinish(p: Placement | PolePlacement | LampPlacement): string | null {
+  private debugFinish(p: Placement | PolePlacement | LampPlacement | BeltPlacement): string | null {
     if (p.why) return p.why;
     this.base.build(p, !this.freeBuild);
     this.baseView?.sync(this.base, true);

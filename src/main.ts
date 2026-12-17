@@ -286,6 +286,7 @@ if (import.meta.env.DEV) {
       debugBelts: () => session.debugBelts(),
       debugLight: (x?: number, y?: number, z?: number) => session.debugLight(x, y, z),
       debugPower: () => session.debugPower(),
+      debugBuildUpBelt: (x: number, y: number, z: number, dir: Parameters<typeof session.debugBuildUpBelt>[3]) => session.debugBuildUpBelt(x, y, z, dir),
       debugBuildPole: (x: number, y: number, z: number) => session.debugBuildPole(x, y, z),
       debugBuildLamp: (kind: Parameters<typeof session.debugBuildLamp>[0], x: number, y: number, z: number) => session.debugBuildLamp(kind, x, y, z),
       debugBuildBattery: (x: number, z: number, yaw?: number) => session.debugBuildBattery(x, z, yaw),

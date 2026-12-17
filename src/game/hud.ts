@@ -59,8 +59,8 @@ export function vignetteCss(oxygen: number, suffocating: number): { opacity: str
 /** The build keys, shown while build mode is open. */
 export const BUILD_PROMPT = 'B: done · 1–0: choose · wheel or R: turn · click: place · X: take back';
 
-/** The key shown on the build strip's cell `i` (0-based): 1 to 9, then 0 for the tenth. */
-export const buildKeyLabel = (i: number): string => String((i + 1) % 10);
+/** The key shown on the build strip's cell `i` (0-based): 1 to 9, 0 for the tenth, then − and =. */
+export const buildKeyLabel = (i: number): string => (i === 10 ? '−' : i === 11 ? '=' : String((i + 1) % 10));
 
 /** The prompt line: aboard, what E and a click do; on foot, what E or F would do here (in a room E works the hatch first). */
 export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'storage'> & { build?: BuildHud | null }): string {

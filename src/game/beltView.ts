@@ -7,7 +7,7 @@ import { part, type ModelMaterials } from './itemModels';
 
 type Add = (o: THREE.Object3D, key: string) => void;
 type Detach = (o: THREE.Object3D) => void;
-type Meshes = [THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh];
+type Meshes = [THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh];
 
 const H = T.belts.height;
 /** Colours (the storyboard's): the dark frame, the lighter running top and the yellow chevrons. */
@@ -19,6 +19,10 @@ export const TOP_T = 0.02;
 const MARK = { wing: 0.2, stroke: 0.08, gap: 0.5, thick: 0.006, lift: 0.002 } as const;
 /** The chevrons on one metre: they run MARK.gap apart along the ground, which a metre (slope or flat) covers 1 m of. */
 const MARKS_PER = 2;
+/** An upright metre: two rails 1 m tall each side, and buckets between them as wide, thick and high as these (m). */
+const UP = { rail: 0.08, railDepth: 0.3, side: 0.36, bucketW: 0.56, bucketH: 0.14, bucketD: 0.16, gap: 0.5, bars: 2 } as const;
+/** Buckets on one upright metre: they run UP.gap apart up its column. */
+const BUCKETS_PER = 2;
 /** Metres the instanced meshes hold before they are first rebuilt bigger. */
 const START = 64;
 
@@ -40,6 +44,16 @@ function wedge(): THREE.BufferGeometry {
   // Drawn in the (z, y) plane, then extruded across x.
   const shape = new THREE.Shape([new THREE.Vector2(-0.5, 0), new THREE.Vector2(0.5, 0), new THREE.Vector2(0.5, 1)]);
   return new THREE.ExtrudeGeometry(shape, { depth: FRAME_W, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(FRAME_W / 2, 0, 0);
+}
+
+/** One rail of an upright metre: from y = 0 to 1, middled on the origin across and along. */
+function rail(): THREE.BufferGeometry {
+  return new THREE.BoxGeometry(UP.rail, 1, UP.railDepth).translate(0, 0.5, 0);
+}
+
+/** One bucket of an upright metre: between the rails, standing a little forward (+z) of the column's middle, its bottom at y = 0. */
+function bucket(): THREE.BufferGeometry {
+  return new THREE.BoxGeometry(UP.bucketW, UP.bucketH, UP.bucketD).translate(0, UP.bucketH / 2, 0.05);
 }
 
 /** A flat chevron pointing +z, lying on y = 0 (MARK.thick up), middled on the origin. */
@@ -64,6 +78,18 @@ export function buildBeltMetre(mats: ModelMaterials): THREE.Group {
 }
 
 /**
+ * One upright belt metre as plain meshes, for the build ghost and the strip's picture: two rails 1 m tall with
+ * crossbars, and two buckets between them; carrying up, tipping out toward +z; the origin is the middle of the cell's floor.
+ */
+export function buildUpBeltMetre(mats: ModelMaterials): THREE.Group {
+  const root = new THREE.Group(), frame = mats.get(C.frame, { metal: 0.3, rough: 0.6 }), mark = mats.get(C.mark, { rough: 0.6 });
+  for (const x of [-UP.side, UP.side]) part(rail(), frame, root, x, 0, 0);
+  for (let i = 0; i < UP.bars; i++) part(new THREE.BoxGeometry(2 * UP.side, 0.05, 0.05), frame, root, 0, (i + 0.5) / UP.bars, -0.1);
+  for (let i = 0; i < BUCKETS_PER; i++) part(bucket(), mark, root, 0, 0.1 + i * UP.gap, 0);
+  return root;
+}
+
+/**
  * The belts in the scene (conveyor belts, 4 and 5): each metre's top, one sloped piece from its back edge's height to
  * its front edge's as `BeltNet` gives them (the riders ride it), the chevrons running along it, and its frame from its
  * floor up under the top: a column to the top's low edge and, on a ramp, a wedge from there to its high edge. Four
@@ -75,8 +101,8 @@ export function buildBeltMetre(mats: ModelMaterials): THREE.Group {
 export class BeltView {
   /** The frame's columns, the tops, the chevrons and the ramps' frame wedges. */
   meshes: Meshes;
-  private readonly geos: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
-  private readonly mats: [THREE.Material, THREE.Material, THREE.Material, THREE.Material];
+  private readonly geos: THREE.BufferGeometry[];
+  private readonly mats: THREE.Material[];
   private cap: number;
   private base: Base | null = null;
   private rev = -1;
@@ -94,6 +120,14 @@ export class BeltView {
   private len = new Float64Array(0);
   private quat = new Float64Array(0);
   private ramps = 0;
+  /** Per piece: the metre (index into the base's belts) it draws. */
+  private owner = new Int32Array(0);
+  /** The upright metres: each one's cell middle, its floor's height and its turn. */
+  private ups = 0;
+  private ux = new Float64Array(0);
+  private uy = new Float64Array(0);
+  private uz = new Float64Array(0);
+  private uyaw = new Float64Array(0);
   // Scratch.
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -103,9 +137,10 @@ export class BeltView {
   private static readonly ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
   constructor(private readonly add: Add, private readonly detach: Detach, mats: ModelMaterials, capacity = START) {
-    this.geos = [column(), slab(TOP_W, TOP_T), chevron(), wedge()];
+    this.geos = [column(), slab(TOP_W, TOP_T), chevron(), wedge(), rail(), bucket()];
     const frame = mats.get(C.frame, { metal: 0.3, rough: 0.6 });
-    this.mats = [frame, mats.get(C.top, { rough: 0.85 }), mats.get(C.mark, { rough: 0.6 }), frame];
+    const mark = mats.get(C.mark, { rough: 0.6 });
+    this.mats = [frame, mats.get(C.top, { rough: 0.85 }), mark, frame, frame, mark];
     this.cap = Math.max(1, capacity);
     this.meshes = this.make(this.cap);
   }
@@ -118,6 +153,11 @@ export class BeltView {
   /** Metres drawn as ramps now. */
   get rampCount(): number {
     return this.ramps;
+  }
+
+  /** Upright metres drawn now. */
+  get upCount(): number {
+    return this.ups;
   }
 
   /** The scene's shaders are compiled: meshes with nothing to draw draw nothing. */
@@ -142,24 +182,48 @@ export class BeltView {
     this.ez = new Float64Array(n);
     this.len = new Float64Array(n);
     this.quat = new Float64Array(4 * n);
+    this.owner = new Int32Array(n);
+    this.ux = new Float64Array(n);
+    this.uy = new Float64Array(n);
+    this.uz = new Float64Array(n);
+    this.uyaw = new Float64Array(n);
     this.segs = 0;
     this.ramps = 0;
+    this.ups = 0;
+    const rails = this.meshes[4];
     for (let i = 0; i < n; i++) {
       const b = belts[i], [dx, dz] = DIRS[b.dir], cx = b.x + 0.5, cz = b.z + 0.5, net = this.net;
+      if (net.isUp(i)) {
+        // An upright metre: two rails now; its buckets are placed each frame.
+        const u = this.ups++, yaw = hatchYaw(b.dir), floor = b.y + b.floor;
+        this.ux[u] = cx;
+        this.uy[u] = floor;
+        this.uz[u] = cz;
+        this.uyaw[u] = yaw;
+        this.q.setFromEuler(this.e.set(0, yaw, 0, 'YXZ'));
+        for (let r = 0; r < 2; r++) {
+          const side = r ? UP.side : -UP.side;
+          this.m.compose(this.p.set(cx + Math.cos(yaw) * side, floor, cz - Math.sin(yaw) * side), this.q, this.s.set(1, 1, 1));
+          rails.setMatrixAt(2 * u + r, this.m);
+        }
+        continue;
+      }
+      this.owner[this.segs] = i;
       this.piece(cx - dx / 2, net.surface(i, 0), cz - dz / 2, cx + dx / 2, net.surface(i, 1), cz + dz / 2, hatchYaw(b.dir));
       if (net.isRamp(i)) this.ramps++;
     }
+    rails.instanceMatrix.needsUpdate = true;
     const [frame, top, , wedges] = this.meshes;
     let w = 0;
     for (let k = 0; k < this.segs; k++) {
       this.matrixAt(k, (this.sx[k] + this.ex[k]) / 2, (this.sy[k] + this.ey[k]) / 2, (this.sz[k] + this.ez[k]) / 2, this.len[k]);
       top.setMatrixAt(k, this.m);
       // The frame stands level on the floor, up to under the top's low edge; a ramp's wedge rises toward its high edge.
-      const b = belts[k], cx = b.x + 0.5, cz = b.z + 0.5, yaw = hatchYaw(b.dir), floor = b.y + b.floor, rise = this.ey[k] - this.sy[k];
+      const bi = this.owner[k], b = belts[bi], cx = b.x + 0.5, cz = b.z + 0.5, yaw = hatchYaw(b.dir), floor = b.y + b.floor, rise = this.ey[k] - this.sy[k];
       const low = Math.min(this.sy[k], this.ey[k]) - TOP_T;
       this.m.compose(this.p.set(cx, floor, cz), this.q.setFromEuler(this.e.set(0, yaw, 0, 'YXZ')), this.s.set(1, low - floor, 1));
       frame.setMatrixAt(k, this.m);
-      if (!this.net.isRamp(k)) continue;
+      if (!this.net.isRamp(bi)) continue;
       this.m.compose(this.p.set(cx, low, cz), this.q.setFromEuler(this.e.set(0, rise > 0 ? yaw : yaw + Math.PI, 0, 'YXZ')), this.s.set(1, Math.abs(rise), 1));
       wedges.setMatrixAt(w++, this.m);
     }
@@ -175,17 +239,39 @@ export class BeltView {
   update(base: Base, time: number): void {
     this.sync(base);
     const marks = this.meshes[2], gap = MARK.gap, n = this.segs;
-    if (!n) return;
-    const phase = (((time * T.belts.speed) % gap) + gap) % gap;
+    let c = 0;
+    if (n) {
+      const phase = (((time * T.belts.speed) % gap) + gap) % gap;
+      for (let k = 0; k < n; k++) {
+        for (let u = phase; u < 1; u += gap) {
+          this.matrixAt(k, this.sx[k] + (this.ex[k] - this.sx[k]) * u, this.sy[k] + (this.ey[k] - this.sy[k]) * u + MARK.lift, this.sz[k] + (this.ez[k] - this.sz[k]) * u, 1);
+          marks.setMatrixAt(c++, this.m);
+        }
+      }
+      marks.count = c;
+      marks.instanceMatrix.needsUpdate = true;
+    }
+    this.moveBuckets(time);
+  }
+
+  /** The buckets: UP.gap apart up each upright metre's column, climbing at the belts' speed (the same phase on every metre, so a column's run on). */
+  private moveBuckets(time: number): void {
+    const buckets = this.meshes[5], n = this.ups;
+    if (!n) {
+      if (!this.warming) buckets.count = 0;
+      return;
+    }
+    const gap = UP.gap, phase = (((time * T.belts.speed) % gap) + gap) % gap;
     let c = 0;
     for (let k = 0; k < n; k++) {
+      this.q.setFromEuler(this.e.set(0, this.uyaw[k], 0, 'YXZ'));
       for (let u = phase; u < 1; u += gap) {
-        this.matrixAt(k, this.sx[k] + (this.ex[k] - this.sx[k]) * u, this.sy[k] + (this.ey[k] - this.sy[k]) * u + MARK.lift, this.sz[k] + (this.ez[k] - this.sz[k]) * u, 1);
-        marks.setMatrixAt(c++, this.m);
+        this.m.compose(this.p.set(this.ux[k], this.uy[k] + u, this.uz[k]), this.q, this.s.set(1, 1, 1));
+        buckets.setMatrixAt(c++, this.m);
       }
     }
-    marks.count = c;
-    marks.instanceMatrix.needsUpdate = true;
+    buckets.count = c;
+    buckets.instanceMatrix.needsUpdate = true;
   }
 
   dispose(): void {
@@ -223,10 +309,12 @@ export class BeltView {
 
   /** The frame's, the top's and the wedges' counts; while the shaders warm, each mesh draws at least one (unseen) instance. */
   private writeCounts(): void {
-    const [frame, top, marks, wedges] = this.meshes;
+    const [frame, top, marks, wedges, rails, buckets] = this.meshes;
     frame.count = top.count = this.segs;
     wedges.count = this.ramps;
+    rails.count = 2 * this.ups;
     if (!this.segs) marks.count = 0;
+    if (!this.ups) buckets.count = 0;
     if (!this.warming) return;
     for (const mesh of this.meshes)
       if (mesh.count === 0) {
@@ -238,13 +326,13 @@ export class BeltView {
 
   /** The four instanced meshes for `metres` metres, in the scene. */
   private make(metres: number): Meshes {
-    const sizes = [metres, metres, MARKS_PER * metres, metres];
+    const sizes = [metres, metres, MARKS_PER * metres, metres, 2 * metres, BUCKETS_PER * metres];
     const out = this.geos.map((g, i) => {
       const mesh = new THREE.InstancedMesh(g, this.mats[i], sizes[i]);
-      mesh.instanceMatrix.setUsage(i === 2 ? THREE.DynamicDrawUsage : THREE.StaticDrawUsage);
+      mesh.instanceMatrix.setUsage(i === 2 || i === 5 ? THREE.DynamicDrawUsage : THREE.StaticDrawUsage);
       // Instances spread over the base: the mesh's own bounds would not follow them.
       mesh.frustumCulled = false;
-      mesh.castShadow = i !== 2;
+      mesh.castShadow = i !== 2 && i !== 5;
       mesh.receiveShadow = true;
       mesh.count = 0;
       this.add(mesh, MODULE_KEY);
