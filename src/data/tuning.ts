@@ -441,6 +441,9 @@ export const TUNING = {
     rest: 0.02,        // m a drop or ground item may sink under the cage floor's top and still ride (never one under it)
     button: 1.1,      // m over a stop's floor its call button stands
     bigPower: 6,       // kW a big lift (2 x 2 cage, edit and big lift, 4) draws while moving: the lift's twice
+    muleBoard: 2,      // m beyond gear.muleFollow from a big cage's middle within which a following mule boards with you
+    muleBoardRise: 1,  // m above or below the cage floor a boarding mule may be
+    muleOff: 0.3,      // m past half its length beyond the footprint's edge a mule is set down stepping off
   },
   // Light underground (mines design, 1 and 2): daylight fading with the way in from the open sky, and lamp light.
   light: {

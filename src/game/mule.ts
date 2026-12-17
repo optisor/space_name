@@ -360,23 +360,69 @@ export class Mule {
 
   constructor(public x: number, public y: number, public z: number) {}
 
-  /** A big lift's cage carried it this frame, so its next step holds still (edit and big lift, 4). */
-  private carried = false;
+  /** The id of the big lift it is parked in (edit and big lift, 4), or null. */
+  parkedOn: number | null = null;
   /** It rode a cage: the first step after, its planner forgets the heights it read there and plans again. */
   private rode = false;
 
+  get following(): boolean {
+    return this.mode === 'follow';
+  }
+
+  get parked(): boolean {
+    return this.parkedOn !== null;
+  }
+
   /**
-   * The platform move (edit and big lift, 4): a big lift's moving cage it stands on carries it `dy` up or down, its
-   * ground with it. Its next step holds still where it is (the lift keeps it in) and looks at no ground: the cage
-   * under it is its ground. When the cage stops it goes on as before, its route planned again.
+   * Boards a big lift (edit and big lift, 4): parked at (x, y, z), its cage floor's middle, facing `heading`. Parked it
+   * does nothing of its own (no settle, no route, never stuck or buried; its body may overlap the cage's sides) and is
+   * carried with the cage until it is set down off it (unpark).
    */
+  park(lift: number, x: number, y: number, z: number, heading: number): void {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.heading = heading;
+    this.parkedOn = lift;
+    this.climbStage = 0;
+    this.endManoeuvre();
+    this.searching = this.escaping = this.buried = this.giveUp = false;
+    this.vy = 0;
+    this.onGround = true;
+    this.dirty = false;
+    this.base = y;
+    this.waiting = false;
+    this.progress();
+    this.tracks.halt();
+    this.gen++;
+  }
+
+  /** The platform move: the cage it is parked in carries it `dy` up or down, its ground with it. */
   carry(dy: number): void {
     this.y += dy;
     if (Number.isFinite(this.base)) this.base += dy;
     this.fromY += dy;
     this.vy = 0;
     this.gen++;
-    this.carried = this.rode = true;
+    this.rode = true;
+    this.progress();
+    this.tracks.halt();
+  }
+
+  /** Steps off a big lift (edit and big lift, 4): set down at (x, y, z) on a stop's floor, facing `heading`, and goes on. */
+  unpark(x: number, y: number, z: number, heading: number): void {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.heading = heading;
+    this.parkedOn = null;
+    this.base = y;
+    this.vy = 0;
+    this.onGround = true;
+    this.progress();
+    this.tracks.halt();
+    this.rode = true;
+    this.lookAgain();
   }
 
   /** The table slot for a key. */
@@ -993,11 +1039,11 @@ export class Mule {
       this.lastSolid = s;
       this.gen++;
     }
-    if (this.carried) {
-      // Riding a big lift's cage: held still on it this step (edit and big lift, 4).
-      this.carried = false;
+    if (this.parkedOn !== null) {
+      // Parked in a big lift's cage (edit and big lift, 4): held still, nothing checked; the lift carries it.
       this.owed = 0;
       this.waiting = false;
+      this.stuck = false;
       cap = Infinity;
       return;
     }

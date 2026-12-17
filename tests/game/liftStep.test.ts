@@ -3,7 +3,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { Base } from '../../src/game/base';
 import { BaseShape } from '../../src/game/baseShape';
 import { LiftCage, liftTop } from '../../src/game/lift';
-import { inColumn, keepIn, keepMuleIn, liftNearest, muleRides, stepLifts, type LiftDrop, type LiftItem, type LiftMule, type LiftStepWorld } from '../../src/game/liftStep';
+import { inColumn, keepIn, liftNearest, muleBoards, muleRides, stepLifts, stepOff, type LiftDrop, type LiftItem, type LiftMule, type LiftStepWorld, type LiftWait } from '../../src/game/liftStep';
 import { Mule } from '../../src/game/mule';
 import { Player, type MoveEnv, type MoveInput } from '../../src/game/player';
 
@@ -17,7 +17,11 @@ const env: MoveEnv = { gravity: 1.6, wind: { x: 0, z: 0 }, roofed: true };
  * A lift at (0, 0) from y −10 to 0 in a shaft: ground under −10, and under 0 outside the shaft's column. `size` 2 makes
  * it a big lift in a 2 × 2 shaft; `mule` hands the step a mule.
  */
-function rig(o: { powered?: boolean; drops?: LiftDrop[]; items?: LiftItem[]; at?: [number, number, number]; tunnel?: boolean; size?: 1 | 2; mule?: LiftMule } = {}) {
+function rig(o: {
+  powered?: boolean; drops?: LiftDrop[]; items?: LiftItem[]; at?: [number, number, number]; tunnel?: boolean; size?: 1 | 2; mule?: LiftMule;
+  /** Overrides which cells (by index) count as open for stepping the mule off. */
+  cells?: (x: number, y: number, z: number) => boolean;
+} = {}) {
   const base = new Base(), n = o.size ?? 1;
   const lift = base.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true, size: n });
   const cage = new LiftCage(lift.cage);
@@ -28,21 +32,45 @@ function rig(o: { powered?: boolean; drops?: LiftDrop[]; items?: LiftItem[]; at?
   const solid = shape.over(world);
   const [px, py, pz] = o.at ?? [0.5, -10, 0.5];
   const player = new Player(px, py, pz);
-  let unstuck = 0;
+  let unstuck = 0, trapped = 0;
+  const cells = o.cells ?? ((x: number, y: number, z: number) => world(x + 0.5, y + 0.5, z + 0.5) <= 0);
   const w: LiftStepWorld = {
     lifts: base.lifts, wants: base.liftWants, powered: () => o.powered ?? true, cage: () => cage,
     setCage: (id, y) => void shape.setCage(id, y), rider: player, drops: o.drops ?? null, items: o.items ?? null, mule: o.mule ?? null,
-    unstick: () => void unstuck++,
+    unstick: () => void unstuck++, open: cells, muleTrapped: () => void trapped++,
   };
   /** One frame as the session runs it: the lifts, then the walker. */
-  const frame = (input: MoveInput = idle): boolean => {
+  const frame = (input: MoveInput = idle): LiftWait => {
     const waiting = stepLifts(DT, w);
     player.step(DT, input, env, solid);
     return waiting;
   };
   for (let i = 0; i < 20; i++) player.step(DT, idle, env, solid);
-  return { base, lift, cage, player, frame, unstuck: () => unstuck };
+  return { base, lift, cage, player, frame, unstuck: () => unstuck, trapped: () => trapped };
 }
+
+/** A mule as the lift sees it: parks, is carried and steps off as Mule does. */
+function fakeMule(x: number, y: number, z: number, following = true) {
+  const m = {
+    x, y, z, heading: 0.3, following, parkedOn: null as number | null, carried: 0,
+    park(id: number, px: number, py: number, pz: number, h: number) {
+      Object.assign(m, { parkedOn: id, x: px, y: py, z: pz, heading: h });
+    },
+    carry(dy: number) {
+      m.y += dy;
+      m.carried++;
+    },
+    unpark(px: number, py: number, pz: number, h: number) {
+      Object.assign(m, { parkedOn: null, x: px, y: py, z: pz, heading: h });
+    },
+  };
+  return m;
+}
+/** Runs the cage to its target. */
+const ride = (r: ReturnType<typeof rig>, target: number) => {
+  r.cage.target = target;
+  for (let i = 0; i < 600 && r.cage.target !== null; i++) r.frame();
+};
 
 describe('the lift step', () => {
   it('wants power only while the cage has a target', () => {
@@ -143,7 +171,7 @@ describe('the lift step', () => {
     r.cage.y = r.lift.cage = -7.5;
     r.cage.target = -10;
     let waited = false;
-    for (let i = 0; i < 200; i++) waited = r.frame() || waited;
+    for (let i = 0; i < 200; i++) waited = !!r.frame() || waited;
     expect(waited).toBe(true);
     expect(r.cage.y).toBeGreaterThan(-10 + T.onFoot.height);
     expect(r.player.y).toBeCloseTo(-10, 2);
@@ -177,84 +205,118 @@ describe('the lift step', () => {
     for (const g of items) expect(g.y).toBeCloseTo(-5, 6);
   });
 
-  it("carries a mule standing on a big lift's floor and keeps it in, never one beside it or on a small lift", () => {
-    let carried = 0;
-    const mule = (x: number, y: number, z: number): LiftMule => ({ x, y, z, carry(dy) { this.y += dy; carried++; } });
-    const on = mule(0.3, -10, 1.2), r = rig({ size: 2, mule: on, at: [20, 0, 20] });
-    expect(muleRides(on, r.lift)).toBe(true);
-    r.cage.target = -4;
-    for (let i = 0; i < 400 && r.cage.target !== null; i++) {
+  it('boards the following mule near a big cage starting off with you, parks it in the middle and steps it off by you', () => {
+    // You on the cage's −z half; the mule following in the tunnel off the bottom stop.
+    const m = fakeMule(4, -10, 1), r = rig({ size: 2, tunnel: true, mule: m, at: [1, -10, 0.4] });
+    expect(muleBoards(m, r.lift, true)).toBe(true);
+    r.cage.target = 0;
+    r.frame();
+    expect(m.parkedOn).toBe(r.lift.id);
+    expect(m.x).toBe(1);
+    expect(m.z).toBe(1);
+    // Facing the top stop's first opening: the +x side.
+    expect(m.heading).toBeCloseTo(-Math.PI / 2, 9);
+    for (let i = 0; i < 600 && r.cage.target !== null; i++) {
+      if (m.parkedOn !== null) expect(m.y).toBeCloseTo(r.lift.cage, 9);
       r.frame();
-      expect(Math.abs(on.y - r.lift.cage)).toBeLessThan(1e-9);
     }
-    expect(on.y).toBeCloseTo(-4, 6);
-    // Held half its width inside every side while it moved.
-    expect(on.x).toBeCloseTo(T.gear.muleWidth / 2, 9);
-    expect(on.z).toBeCloseTo(1.2, 9);
-    // Beside the shaft, level with the cage: not carried.
-    const beside = mule(2.5, -10, 1);
-    const r2 = rig({ size: 2, mule: beside, at: [20, 0, 20] });
-    r2.cage.target = -4;
-    for (let i = 0; i < 400 && r2.cage.target !== null; i++) r2.frame();
-    expect(beside).toMatchObject({ x: 2.5, y: -10, z: 1 });
-    // In a small lift's column: it rides only the big one.
-    carried = 0;
-    const small = mule(0.5, -10, 0.5), r3 = rig({ mule: small, at: [20, 0, 20] });
-    expect(muleRides(small, r3.lift)).toBe(false);
-    r3.cage.target = -4;
-    for (let i = 0; i < 400 && r3.cage.target !== null; i++) r3.frame();
-    expect(small.y).toBe(-10);
-    expect(carried).toBe(0);
-    // keepMuleIn alone.
-    const m = mule(-1, 0, 5);
-    keepMuleIn(m, r.lift);
-    expect(m).toMatchObject({ x: T.gear.muleWidth / 2, z: 2 - T.gear.muleWidth / 2 });
+    // At the top, off on the side nearest you (−z), half its length and muleOff out, facing out, on the floor.
+    expect(m.parkedOn).toBeNull();
+    expect(m).toMatchObject({ x: 0.5, y: 0 });
+    expect(m.heading).toBeCloseTo(0, 9);
+    expect(m.z).toBeCloseTo(-(T.gear.muleLength / 2 + T.lift.muleOff), 9);
+    expect(r.trapped()).toBe(0);
   });
 
-  it('waits coming down onto the mule in a big shaft under it', () => {
-    const m: LiftMule = { x: 1, y: -10, z: 1, carry() {} };
-    const r = rig({ size: 2, mule: m, at: [20, 0, 20] });
+  it('boards no mule that stays, is far, is already parked, or meets a small lift; one on the floor always boards', () => {
+    const stay = fakeMule(4, -10, 1, false), r = rig({ size: 2, tunnel: true, mule: stay, at: [1, -10, 1] });
+    ride(r, -5);
+    expect(stay).toMatchObject({ parkedOn: null, x: 4, y: -10, carried: 0 });
+    const far = fakeMule(1 + T.gear.muleFollow + T.lift.muleBoard + 0.1, -10, 1), r2 = rig({ size: 2, tunnel: true, mule: far, at: [1, -10, 1] });
+    ride(r2, -5);
+    expect(far).toMatchObject({ parkedOn: null, y: -10, carried: 0 });
+    // Too far below the floor.
+    expect(muleBoards(fakeMule(3, -10 - T.lift.muleBoardRise - 0.1, 1), r2.lift, true)).toBe(false);
+    // Not with you on it (a near mule boards only with you).
+    expect(muleBoards(fakeMule(4, -5, 1), r2.lift, false)).toBe(false);
+    const small = fakeMule(2, -10, 0.5), r3 = rig({ tunnel: true, mule: small, at: [0.5, -10, 0.5] });
+    expect(muleBoards(small, r3.lift, true)).toBe(false);
+    ride(r3, -5);
+    expect(small).toMatchObject({ parkedOn: null, y: -10, carried: 0 });
+    // A staying mule on the big floor, you elsewhere: it boards, or the cage would leave it in the air.
+    const on = fakeMule(0.8, -10, 1.3, false), r4 = rig({ size: 2, tunnel: true, mule: on, at: [20, 0, 20] });
+    expect(muleRides(on, r4.lift)).toBe(true);
+    r4.cage.target = -5;
+    r4.frame();
+    expect(on.parkedOn).toBe(r4.lift.id);
+    expect(muleBoards(on, r4.lift, true)).toBe(false);
+  });
+
+  it('steps the mule off only where the cell out from the side is open with a floor, else the next side', () => {
+    const r = rig({ size: 2, at: [20, 0, 20] });
+    // At the top stop every side opens; the +x side's step-off cell (3, 0, 0) has no floor, so the next one is used.
+    const cells = (x: number, y: number, z: number) => (x === 3 && y === -1) || y >= 0 || (x >= 0 && x < 2 && z >= 0 && z < 2);
+    const m = fakeMule(1, 0, 1);
+    m.parkedOn = r.lift.id;
+    r.lift.cage = 0;
+    expect(stepOff(m, r.lift, 0, cells, null)).toBe(true);
+    expect(m.parkedOn).toBeNull();
+    expect(m.x).toBeCloseTo(-(T.gear.muleLength / 2 + T.lift.muleOff), 9);
+    expect(m.heading).toBeCloseTo(Math.PI / 2, 9);
+  });
+
+  it("keeps the mule parked and says so once when a stop has no way out, and carries it on the next ride", () => {
+    const m = fakeMule(1, -10, 1), r = rig({ size: 2, mule: m, at: [1, -10, 1], cells: () => false });
+    ride(r, -5);
+    expect(m.parkedOn).toBe(r.lift.id);
+    expect(m.y).toBeCloseTo(-5, 9);
+    expect(r.trapped()).toBe(1);
+    for (let i = 0; i < 30; i++) r.frame();
+    expect(r.trapped()).toBe(1);
+    ride(r, -8);
+    expect(m.y).toBeCloseTo(-8, 9);
+    expect(r.trapped()).toBe(2);
+  });
+
+  it('waits coming down onto the mule in a big shaft under it, not for one parked in it', () => {
+    const m = fakeMule(1, -10, 1), r = rig({ size: 2, mule: m, at: [20, 0, 20] });
     r.cage.y = r.lift.cage = -6;
     r.cage.target = -10;
-    let waited = false;
-    for (let i = 0; i < 300; i++) waited = r.frame() || waited;
-    expect(waited).toBe(true);
+    let wait: LiftWait = false;
+    for (let i = 0; i < 300; i++) wait = r.frame() || wait;
+    expect(wait).toBe('mule');
     expect(r.cage.y).toBeGreaterThan(-10 + T.gear.muleBody[1]);
+    m.parkedOn = 99;
+    m.y = -20;
+    expect(r.frame()).toBe(false);
   });
 
-  it('carries the real mule on a big cage, held still on it, while one beside it stays on its ground', () => {
-    // An open plain at −10 (no shaft walls), the big cage's floor level with it.
+  it('holds a parked mule still and never stuck, carried with the cage, and sets it down not stuck with its tracks halted', () => {
     const base = new Base();
     const lift = base.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true, size: 2 });
-    const cage = new LiftCage(lift.cage);
-    const shape = new BaseShape([], [{ id: lift.id, x: 0, z: 0, y0: -10, top: liftTop(lift), y: lift.cage, size: 2 }]);
-    const solid = shape.over((_x, y) => (y < -10 ? 1 : -1));
+    // Walls round the 2 × 2 shaft, as tight as a real one: a mule left to itself there is stuck or buried.
+    const solid = (x: number, y: number, z: number) => (y < -10 || (y < 0 && !(x >= 0 && x <= 2 && z >= 0 && z <= 2)) ? 1 : -1);
     const ground = { height: () => -10 };
-    const on = new Mule(1, -10, 1), off = new Mule(6, -10, 1);
-    on.heading = off.heading = Math.PI / 2;
-    for (const m of [on, off]) m.toggle();
-    const target = { x: 1, y: -10, z: 1 };
-    const stepMules = () => {
-      for (const m of [on, off]) m.step(DT, target, solid, ground);
-    };
-    for (let i = 0; i < 30; i++) stepMules();
-    expect(on.y).toBeCloseTo(-10, 2);
-    const world = (m: LiftMule): LiftStepWorld => ({
-      lifts: base.lifts, wants: base.liftWants, powered: () => true, cage: () => cage,
-      setCage: (id, y) => void shape.setCage(id, y), rider: null, drops: null, items: null, mule: m, unstick: () => {},
-    });
-    cage.target = -2;
-    for (let i = 0; i < 400 && cage.target !== null; i++) {
-      stepLifts(DT, world(on));
-      stepMules();
-      expect(Math.abs(on.y - lift.cage)).toBeLessThan(0.01);
+    const m = new Mule(1, -10, 1), target = { x: 30, y: 0, z: 30 };
+    m.park(lift.id, 1, -10, 1, Math.PI / 2);
+    for (let i = 0; i < 60 * (T.gear.muleStuck + 2); i++) {
+      if (i % 4 === 0) m.carry(0.01);
+      m.step(DT, target, solid, ground);
     }
-    expect(on.y).toBeCloseTo(-2, 2);
-    expect(on.x).toBeCloseTo(1, 6);
-    expect(off.y).toBeCloseTo(-10, 2);
-    // Stopped, it stands on the cage floor.
-    for (let i = 0; i < 30; i++) stepMules();
-    expect(on.y).toBeCloseTo(-2, 2);
+    expect(m.stuck).toBe(false);
+    expect(m.parked).toBe(true);
+    expect(m.x).toBe(1);
+    expect(m.y).toBeCloseTo(-10 + 0.01 * Math.ceil(60 * (T.gear.muleStuck + 2) / 4), 6);
+    // Set down on a plain at 0: following again, not stuck, its tracks standing.
+    m.unpark(4, 0, 1, -Math.PI / 2);
+    expect(m.parked).toBe(false);
+    expect(m.stuck).toBe(false);
+    expect(m.tracks.speed).toBe(0);
+    const plain = (_x: number, y: number) => (y < 0 ? 1 : -1);
+    for (let i = 0; i < 120; i++) m.step(DT, target, plain, { height: () => 0 });
+    expect(m.stuck).toBe(false);
+    expect(m.y).toBeCloseTo(0, 2);
+    expect(Math.hypot(m.x - 4, m.z - 1)).toBeGreaterThan(0.1);
   });
 
   it('works E on a lift only when nothing looked at is nearer and it is in reach', () => {

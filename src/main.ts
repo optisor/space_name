@@ -300,7 +300,7 @@ if (import.meta.env.DEV) {
       debugBuildLift: (x: number, y: number, z: number, size?: 1 | 2) => session.debugBuildLift(x, y, z, size),
       debugLift: () => session.debugLift(),
       debugCallLift: (id: number, stopIndex: number) => session.debugCallLift(id, stopIndex),
-      debugPutMule: (x: number, y: number, z: number, heading?: number) => session.debugPutMule(x, y, z, heading),
+      debugPutMule: (x: number, y: number, z: number, heading?: number, mode?: 'follow' | 'stay') => session.debugPutMule(x, y, z, heading, mode),
       debugLiftPanel: () => liftPanel.debugDom(),
       debugBuildLamp: (kind: Parameters<typeof session.debugBuildLamp>[0], x: number, y: number, z: number) => session.debugBuildLamp(kind, x, y, z),
       debugBuildBattery: (x: number, z: number, yaw?: number) => session.debugBuildBattery(x, z, yaw),

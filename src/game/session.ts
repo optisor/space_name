@@ -31,7 +31,7 @@ import { NO_SHAPE, extent, type BaseShape } from './baseShape';
 import { BaseView, type CallButton } from './baseView';
 import { LiftCage, liftSides, liftStops, liftTop, nearestStop } from './lift';
 import { NO_POWER, liftSource, type LiftRide, type LiftSource } from './liftPanel';
-import { liftNearest, muleRides, ridesCage, stepLifts, type LiftStepWorld } from './liftStep';
+import { liftNearest, ridesCage, stepLifts, type LiftStepWorld } from './liftStep';
 import { BeltView } from './beltView';
 import { spillSaved } from './belts';
 import { BuildMode, aimUpBeltCell, type BuildPlacement } from './buildMode';
@@ -998,10 +998,10 @@ export class GameSession {
   }
 
   /** Browser checks: the mule's state. */
-  debugMule(): { x: number; y: number; z: number; heading: number; mode: string; stuck: boolean; ready: boolean; plans: number; waiting: boolean; climbing: boolean; speed: number; left: number; right: number; dist: number; kg: number; stacks: { item: ItemKind; count: number; kg: number }[] } {
+  debugMule(): { x: number; y: number; z: number; heading: number; mode: string; parked: number | null; stuck: boolean; ready: boolean; plans: number; waiting: boolean; climbing: boolean; speed: number; left: number; right: number; dist: number; kg: number; stacks: { item: ItemKind; count: number; kg: number }[] } {
     const m = this.mule, pl = this.player;
     return {
-      x: m.x, y: m.y, z: m.z, heading: m.heading, mode: m.mode, stuck: m.stuck, ready: this.muleReady,
+      x: m.x, y: m.y, z: m.z, heading: m.heading, mode: m.mode, parked: m.parkedOn, stuck: m.stuck, ready: this.muleReady,
       plans: m.plans, waiting: m.waiting, climbing: m.climbing,
       speed: m.tracks.speed, left: m.tracks.left, right: m.tracks.right,
       dist: Math.hypot(m.x - pl.x, m.y - pl.y, m.z - pl.z), kg: m.cargo.kg(),
@@ -1178,7 +1178,7 @@ export class GameSession {
         const c = this.cageOf(l);
         return {
           id: l.id, size: l.size, cage: c.y, target: c.target, stops: this.stopsOf(l), powered: this.base.liftPowered(l.id),
-          riding: this.onCage(l), mule: muleRides(this.mule, l),
+          riding: this.onCage(l), mule: this.mule.parkedOn === l.id,
         };
       }),
     };
@@ -1186,16 +1186,14 @@ export class GameSession {
 
   /**
    * Browser checks (edit and big lift, 4): puts the mule at (x, y, z), its feet's ground, facing `heading` (rad; left
-   * out, as it faces), told to stay, and has it settle there. Stood in a big lift's cage, it rides it.
+   * out, as it faces), out of any cage it is parked in, in `mode` ('stay' when left out), and has it settle there. A
+   * following mule near a big lift's cage boards it when the cage starts off with you; one on its floor always does.
    */
-  debugPutMule(x: number, y: number, z: number, heading?: number): void {
+  debugPutMule(x: number, y: number, z: number, heading?: number, mode: 'follow' | 'stay' = 'stay'): void {
     if (![x, y, z].every(Number.isFinite)) return;
     const m = this.mule;
-    m.x = x;
-    m.y = y;
-    m.z = z;
-    if (heading !== undefined && Number.isFinite(heading)) m.heading = heading;
-    if (m.mode === 'follow') m.toggle();
+    m.unpark(x, y, z, heading !== undefined && Number.isFinite(heading) ? heading : m.heading);
+    if (m.mode !== mode) m.toggle();
     m.groundChanged();
   }
 
@@ -2206,9 +2204,10 @@ export class GameSession {
       this.shape.setCage(l.id, c.y);
     }
     this.sinceClear += dt;
-    if (stepLifts(dt, this.liftWorld) && this.sinceClear >= 2) {
+    const wait = stepLifts(dt, this.liftWorld);
+    if (wait && this.sinceClear >= 2) {
       this.sinceClear = 0;
-      this.onMessage('Stand clear of the lift', true);
+      this.onMessage(wait === 'mule' ? 'The mule is under the lift' : 'Stand clear of the lift', true);
     }
   }
 
@@ -2226,6 +2225,8 @@ export class GameSession {
       get items() { return self.groundItems.items; },
       // The mule rides a big lift (edit and big lift, 4) while it is stepped.
       get mule() { return self.muleReady ? self.mule : null; },
+      open: (x: number, y: number, z: number) => self.powerOpen(x, y, z),
+      muleTrapped: () => self.onMessage("The mule can't get out here", true),
       unstick: () => {
         if (self.player.unstick(self.solid) === 'moved') self.stepLag = 0;
       },
