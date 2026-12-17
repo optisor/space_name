@@ -76,6 +76,8 @@ export class BeltNet {
   private e1 = new Float64Array(0);
   /** 1 when a metre's next carries on its way, 0 when it turns into the next from the side. */
   private along = new Uint8Array(0);
+  /** 1 for an upright metre (mines stage 3), which carries straight up its cell. */
+  private upm = new Uint8Array(0);
   /**
    * Joins (a metre with more than one feeder): its feeders' count, where they start in `feed`, the feeder whose rider
    * has the turn (−1 for none yet) and the next feeder's place in the round. A feeder's place in its next's list.
@@ -121,13 +123,15 @@ export class BeltNet {
     this.bx = new Float64Array(n);
     this.bz = new Float64Array(n);
     this.along = new Uint8Array(n);
+    this.upm = Uint8Array.from(belts, (b) => (b.up ? 1 : 0));
     this.rider = new Array<Drop | null>(n).fill(null);
     this.prog = new Float64Array(n);
     this.tag = new Int32Array(n).fill(NO_ORDER);
     belts.forEach((b, i) => {
       this.ax[i] = b.x + 0.5;
       this.az[i] = b.z + 0.5;
-      this.ay[i] = (e0[i] + e1[i]) / 2 + H;
+      // An upright metre's rider starts at its cell's bottom middle.
+      this.ay[i] = b.up ? e0[i] + H : (e0[i] + e1[i]) / 2 + H;
     });
     // Feeders: how many each metre has, and for a join their list.
     this.feeds = new Int32Array(n);
@@ -220,7 +224,15 @@ export class BeltNet {
     return this.nxt[i] < 0;
   }
 
-  /** A metre's top middle, where a rider on it sits, written into `out`: on a ramp, half way up it. */
+  /** Whether a metre is upright (mines stage 3). */
+  isUp(i: number): boolean {
+    return this.upm[i] === 1;
+  }
+
+  /**
+   * A metre's top middle, where a rider on it sits, written into `out`: on a ramp, half way up it; on an upright metre,
+   * its cell's bottom middle, where a rider put on it starts.
+   */
   top(i: number, out: Vec3): Vec3 {
     out.x = this.ax[i];
     out.y = this.ay[i];
@@ -228,13 +240,17 @@ export class BeltNet {
     return out;
   }
 
-  /** Whether a metre's top slopes: its back and front edges are at different heights. */
+  /** Whether a metre's top slopes: its back and front edges are at different heights. An upright metre is no ramp. */
   isRamp(i: number): boolean {
-    return this.e0[i] !== this.e1[i];
+    return this.upm[i] === 0 && this.e0[i] !== this.e1[i];
   }
 
-  /** The height of a metre's top `u` of the way (0..1) from its back edge to its front edge. */
+  /**
+   * The height of a metre's top `u` of the way (0..1) from its back edge to its front edge. An upright metre's is its
+   * bottom's, where a rider comes onto it from a belt or an arm.
+   */
   surface(i: number, u: number): number {
+    if (this.upm[i]) return this.e0[i] + T.belts.height;
     return this.e0[i] * (1 - u) + this.e1[i] * u + T.belts.height;
   }
 
@@ -375,6 +391,10 @@ export class BeltNet {
     const d = this.rider[i];
     if (!d) return;
     const p = this.prog[i], j = this.nxt[i];
+    if (this.upm[i]) {
+      this.placeUp(d, i, p, j);
+      return;
+    }
     d.x = this.ax[i] + (this.bx[i] - this.ax[i]) * p;
     d.z = this.az[i] + (this.bz[i] - this.az[i]) * p;
     // Straight on, the top it is over: this metre's, then the next's. Into a turn, it goes from this metre's middle height
@@ -384,5 +404,26 @@ export class BeltNet {
     else if (this.along[i]) y = p < 0.5 ? this.surface(i, 0.5 + p) : this.surface(j, p - 0.5);
     else y = p < 0.5 ? this.surface(i, 0.5) + (this.surface(j, 0.5) - this.surface(i, 0.5)) * 2 * p : this.surface(j, 0.5);
     d.y = y + T.blockDig.dropSize / 2;
+  }
+
+  /**
+   * An upright metre's rider (mines stage 3): straight up its cell's middle, 1 m over the metre, from its bottom to the
+   * next metre's bottom. An end holds its rider at its bottom. A column's top metre rises the 1 m over the first
+   * T.belts.upRise of the way, to its lip, then tips forward to the belt in front's middle, at that belt's top.
+   */
+  private placeUp(d: Drop, i: number, p: number, j: number): void {
+    const R = T.belts.upRise, y0 = this.ay[i];
+    let x = this.ax[i], z = this.az[i], y = y0;
+    if (j >= 0 && this.upm[j]) y = y0 + p;
+    else if (j >= 0 && p <= R) y = y0 + p / R;
+    else if (j >= 0) {
+      const f = (p - R) / (1 - R);
+      x += (this.bx[i] - x) * f;
+      z += (this.bz[i] - z) * f;
+      y = y0 + 1 + (this.surface(j, 0.5) - y0 - 1) * f;
+    }
+    d.x = x;
+    d.y = y + T.blockDig.dropSize / 2;
+    d.z = z;
   }
 }

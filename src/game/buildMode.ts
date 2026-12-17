@@ -137,6 +137,13 @@ export class BuildMode {
     if (!this.open) return null;
     this.since += dt;
     const kind = this.kind;
+    // Upright belts and the lift are planned here in later stages: for now they place nothing.
+    if (kind === 'upbelt' || kind === 'lift') {
+      this.placement = null;
+      this.hide();
+      this.last.rev = -1;
+      return null;
+    }
     const inCell = kind === 'belt' || kind === 'pole' || kind === 'lamp' || kind === 'polelamp';
     const hit: Vec3 | null = kind === 'hatch' ? env.aimCell() : inCell ? env.beltCell() : aimGround(solid, eye, dir, B.reach);
     if (!hit) {
@@ -204,7 +211,8 @@ export class BuildMode {
     const g = kind === 'hatch' ? { root: buildHatch(this.mats).root, model: null } : kind === 'belt' ? { root: buildBeltMetre(this.mats), model: null }
       : kind === 'pole' || kind === 'bracket' ? { root: buildPole(this.mats, kind === 'bracket').root, model: null }
       : kind === 'lamp' ? { root: buildWallLamp(this.mats).root, model: null }
-      : kind === 'polelamp' ? { root: buildPoleLamp(this.mats).root, model: null } : (() => {
+      : kind === 'polelamp' ? { root: buildPoleLamp(this.mats).root, model: null }
+      : kind === 'upbelt' || kind === 'lift' ? { root: buildBeltMetre(this.mats), model: null } : (() => {
       const m = buildModule(kind, this.mats);
       return { root: m.root, model: m };
     })();

@@ -17,6 +17,8 @@ export const KEYS = {
   build6: ['Digit6'],
   /** Power pole, Battery, Wall lamp and Pole lamp (mines stage 2). */
   build7: ['Digit7'], build8: ['Digit8'], build9: ['Digit9'], build10: ['Digit0'],
+  /** Upright belt and Lift (mines stages 3 and 4): the strip labels them "−" and "=". */
+  build11: ['Minus'], build12: ['Equal'],
   hands: ['KeyQ'],
   swap: ['KeyR'],
   pickup: ['KeyF'],

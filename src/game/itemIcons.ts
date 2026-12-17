@@ -189,7 +189,9 @@ export function makeBuildIcons(stage: Stage): BuildIcons {
   for (const k of BUILD_KINDS) {
     let root: THREE.Object3D;
     if (k === 'hatch') root = buildHatch(stage.mats).root;
-    else if (k === 'belt') root = buildBeltMetre(stage.mats);
+    else if (k === 'belt' || k === 'upbelt') root = buildBeltMetre(stage.mats);
+    // The lift's picture comes with its model (mines stage 4): blank until then.
+    else if (k === 'lift') root = new THREE.Group();
     else if (k === 'pole') root = buildPole(stage.mats, false).root;
     else if (k === 'lamp' || k === 'polelamp') {
       // Pictured lit; a wall lamp fixed to a wall behind it (−z), its glass facing the view.

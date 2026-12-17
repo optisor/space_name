@@ -422,6 +422,8 @@ export const TUNING = {
     putWait: 3,      // s an arm holding a block over an occupied start waits before putting it back
     maxFloor: 0.8,   // share of a cell partial ground may fill and still take a belt on top; fuller ground takes it one higher
     maxStep: 1.2,    // m, the most a link between two metres may rise or fall, floors counted
+    upKit: 30,       // upright belt metres in the starter kit (mines stage 3)
+    upRise: 0.6,     // share of a column's top metre spent rising to its lip before tipping forward onto the belt in front
   },
   // Light underground (mines design, 1 and 2): daylight fading with the way in from the open sky, and lamp light.
   light: {
