@@ -137,9 +137,10 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
 | Tab | The equipment screen (Tab or Esc closes it) |
 | Aboard: mouse, click, Esc | Look around the cockpit; click a screen to lean in; Esc or a second click leans back |
 | B | Build mode (on foot): B or Esc closes it |
-| Build mode: 1 to 4, click | Choose a machine or the hatch on the strip (keys 1 to 4 are the belt keys outside build mode) |
-| Build mode: wheel | Turn the ghost (machines 15°, a hatch a quarter turn) |
-| Build mode: left mouse | Place the ghost (green) from the kit; red shows why not |
+| Build mode: wheel, click | Choose on the build bar: the wheel slides the selector along the groups, a click opens one; the wheel slides along its pieces, a click chooses one |
+| Build mode: right mouse | Back: from placing to the pieces, from the pieces to the groups; from the groups it closes build mode |
+| Placing: wheel or R | Turn the ghost (machines 15°, a hatch or a belt a quarter turn) |
+| Placing: left mouse | Place the ghost (green) from the kit; red shows why not |
 | X | In build mode, take the machine or hatch you aim at back into the kit |
 | E at the builder unit | Open its screen (E or Esc closes it) |
 | E at a hatch | Cycle it (2 s) and step through |
@@ -263,7 +264,12 @@ You build dwellings block by block from the planet's own ground. The design is i
   doesn't feed it. Its light is green while it has room and amber when full. Look at it and press E to open its column
   on the equipment screen and move stacks between it, your backpack and the mule. Its contents are saved with the
   base. The design is in [docs/design/logistics.md](docs/design/logistics.md), section 3.
-- **Conveyor belts.** The kit carries 100 m of belt. Key 6 in build mode lays one metre per click, aimed like a
+- **The build bar.** B opens build mode with a bar of four groups (Power & light, Machines, Moving things, Rooms)
+  and, under it, the pieces of the group under the selector. The mouse wheel slides the selector, a left click goes into
+  a group or chooses a piece, and a right click goes back. You keep walking while choosing, and the ghost shows the
+  piece under the selector. Once chosen, the bar folds to one cell and the clicks place. No number keys. The design is in
+  [docs/design/build-menu.md](docs/design/build-menu.md).
+- **Conveyor belts.** The kit carries 100 m of belt. Belt (Moving things on the build bar) lays one metre per click, aimed like a
   block and pointing the way you face (the wheel or R turns it); X takes a metre back and drops whatever rides on it.
   On ground that only partly fills a cell it rests on top of that ground, which stays. Each metre continues to the one
   ahead at the same height or one block up or down; where two metres meet the belt is at the higher of the two, so a
@@ -288,7 +294,7 @@ You build dwellings block by block from the planet's own ground. The design is i
   this way; the cockpit and the x-ray view are not. The light is a grid of 1 m cells around you, read by every shader
   from one 3D texture. The design is in [docs/design/mine-light-power.md](docs/design/mine-light-power.md), section 1.
 - **Power lines and lamps.**
-  - **Building:** keys 7, 8, 9 and 0 in build mode place a power pole, a battery, a wall lamp and a pole lamp.
+  - **Building:** the Power & light group on the build bar places a power pole, a battery, a wall lamp and a pole lamp.
   - **Poles and brackets:** a pole stands on a floor; with no floor below it is a bracket on the wall, so you can wire
     down a shaft.
   - **Wires:** wires join themselves from a new pole to the nearest pole or source access point of each other network
@@ -303,7 +309,7 @@ You build dwellings block by block from the planet's own ground. The design is i
 
   The design is in [docs/design/mine-light-power.md](docs/design/mine-light-power.md), section 2.
 - **Upright belts.**
-  - **Building:** key − in build mode puts an upright belt metre on a floor. Click the top of one to add another above it.
+  - **Building:** Upright belt (Moving things) puts an upright belt metre on a floor. Click the top of one to add another above it.
   - **Moving things up:** a column carries blocks and ore straight up at belt speed, one to a metre. It is fed at the
     bottom by a belt running into it or by an arm.
   - **The top:** riders tip out onto the belt one cell up and in front of the top metre; with no belt there the column
@@ -311,7 +317,7 @@ You build dwellings block by block from the planet's own ground. The design is i
 
   The design is in [docs/design/mine-light-power.md](docs/design/mine-light-power.md), section 3.
 - **The lift.**
-  - **Laying:** key = and one click on a shaft's floor lays a lift straight up to the first floor open to the sky.
+  - **Laying:** Lift (Moving things) and one click on a shaft's floor lays a lift straight up to the first floor open to the sky.
   - **Stops:** the lift stops at the bottom, the top, and every tunnel that opens onto the shaft.
   - **Riding:** E at a stop calls the 1 m cage. E inside it opens a panel of stops ("Surface", "−7 m", …). The cage
     moves at 2 m/s and carries you, and any blocks, ore or tools lying in it.
