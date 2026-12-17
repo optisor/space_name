@@ -5,6 +5,7 @@ import { BUILD_KINDS } from '../../src/data/modules';
 import { Base, MOUNT_SIDES, dirFacing, planLamp, planPole, type BeltEnv, type HatchEnv, type PlaceEnv, type PowerEnv } from '../../src/game/base';
 import { BuildMode, aimUpBeltCell, buildKeyIndex, snapYaw, type BuildEnv } from '../../src/game/buildMode';
 import { ModelMaterials } from '../../src/game/itemModels';
+import { liftTop } from '../../src/game/lift';
 import type { Solidity } from '../../src/game/player';
 import { EMPTY, type Cell } from '../../src/game/rooms';
 import { BASALT } from '../../src/geology/materials';
@@ -314,6 +315,33 @@ describe('build mode', () => {
     b.update(T.base.recheck, new Base(), EYE, AT_GROUND, FLAT, env());
     expect(added[0]).not.toBe(flat);
     expect(new THREE.Box3().setFromObject(added[0]).getSize(new THREE.Vector3()).y).toBeGreaterThan(0.9);
+  });
+
+  it('plans a lift with = from the aimed floor cell, its ghost the whole run, green or red', () => {
+    const { b, added } = mode();
+    // Ground under y = 0 and a shaft at (0, 0) from y = -10 up.
+    const open = (x: number, y: number, z: number) => y >= 0 || (x === 0 && z === 0 && y >= -10);
+    const lift = { open, surface: () => 0, short: () => null };
+    b.start(0);
+    b.choose(buildKeyIndex('build12'));
+    expect(b.kind).toBe('lift');
+    const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, { ...env({ cell: { x: 0, y: -10, z: 0 } }), lift })!;
+    expect(p).toMatchObject({ kind: 'lift', x: 0, z: 0, y0: -10, y1: 0, why: null });
+    const ghost = added[0];
+    expect(ghost.visible).toBe(true);
+    expect(colourOf(ghost)).toBe(T.base.ghostOk);
+    const box = new THREE.Box3().setFromObject(ghost);
+    expect(box.min.y).toBeCloseTo(-10, 1);
+    expect(box.max.y).toBeCloseTo(liftTop(p as { y1: number }) + 1, 1);
+    expect(box.min.x).toBeGreaterThan(-0.05);
+    expect(box.max.x).toBeLessThan(1.05);
+    // A 1 m pit is no shaft: red, with the reason.
+    const pit = b.update(T.base.recheck, new Base(), EYE, AT_GROUND, FLAT, { ...env({ cell: { x: 5, y: -1, z: 0 } }), lift: { ...lift, open: (x, y, z) => open(x, y, z) || (x === 5 && z === 0 && y === -1) } })!;
+    expect(pit.why).toBe('Lay it at the bottom of a shaft');
+    expect(colourOf(added[0])).toBe(T.base.ghostBad);
+    // Nothing aimed: no placement, no ghost.
+    expect(b.update(T.base.recheck, new Base(), EYE, AT_GROUND, FLAT, { ...env({ cell: null }), lift })).toBeNull();
+    expect(added[0].visible).toBe(false);
   });
 
   it('takes its ghost out on dispose', () => {

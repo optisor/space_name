@@ -8,7 +8,7 @@ import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './item
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
 import { buildBeltMetre, buildUpBeltMetre } from './beltView';
-import { BUILD_VIEW, buildHatch, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs } from './moduleModels';
+import { BUILD_VIEW, buildHatch, buildLiftCage, buildLiftRun, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs } from './moduleModels';
 
 /**
  * Item pictures (equipment design, 1 and 9): every item rendered once at start from its own model, on an offscreen
@@ -191,8 +191,11 @@ export function makeBuildIcons(stage: Stage): BuildIcons {
     if (k === 'hatch') root = buildHatch(stage.mats).root;
     else if (k === 'belt') root = buildBeltMetre(stage.mats);
     else if (k === 'upbelt') root = buildUpBeltMetre(stage.mats);
-    // The lift's picture comes with its model (mines stage 4): blank until then.
-    else if (k === 'lift') root = new THREE.Group();
+    // The lift (mines stage 4): its cage on a short run of rails.
+    else if (k === 'lift') {
+      root = buildLiftRun(stage.mats, T.lift.cageHeight + 0.6);
+      root.add(buildLiftCage(stage.mats));
+    }
     else if (k === 'pole') root = buildPole(stage.mats, false).root;
     else if (k === 'lamp' || k === 'polelamp') {
       // Pictured lit; a wall lamp fixed to a wall behind it (−z), its glass facing the view.

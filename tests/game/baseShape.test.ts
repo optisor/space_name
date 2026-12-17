@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
 import { BaseShape, NO_SHAPE, extent, solidIn, type ShapeModule } from '../../src/game/baseShape';
 import { Player, type MoveEnv, type MoveInput, type Solidity } from '../../src/game/player';
 
@@ -88,5 +89,49 @@ describe('belt slabs', () => {
     const walker = s.over(FLAT), drop: Solidity = (x, y, z) => (s.solid(x, y, z, 'belt') ? 1 : FLAT(x, y, z));
     expect(walker(10.5, 0.1, 10.5)).toBe(1);
     expect(drop(10.5, 0.1, 10.5)).toBe(-0.1);
+  });
+});
+
+describe('lift cages', () => {
+  const cage = (y: number) => ({ id: 7, x: 4, z: -2, y0: -10, top: 2, y });
+
+  it('makes the cage floor and its four corner posts solid at its height', () => {
+    const s = new BaseShape([], [cage(-10)]);
+    expect(s.solid(4.5, -10.02, -1.5)).toBe(true);           // the floor, just under its top
+    expect(s.solid(4.5, -9.5, -1.5)).toBe(false);            // room inside
+    expect(s.solid(4.02, -9, -1.98)).toBe(true);             // a corner post
+    expect(s.solid(4.5, -9, -1.98)).toBe(false);             // the open side between posts
+    expect(s.solid(5.5, -10.02, -1.5)).toBe(false);          // outside the cell
+    expect(s.solid(4.02, -10 + T.lift.cageHeight + 0.1, -1.98)).toBe(false); // over the posts
+  });
+
+  it('moves the cage collision with setCage, keeping the same shape object', () => {
+    const s = new BaseShape([at('generator', 20, 0, 20)], [cage(-10)]);
+    expect(s.setCage(7, -4)).toBe(true);
+    expect(s.solid(4.5, -10.02, -1.5)).toBe(false);
+    expect(s.solid(4.5, -4.02, -1.5)).toBe(true);
+    expect(s.solid(4.02, -3, -1.98)).toBe(true);
+    // Up to its top stop: the bounds cover the whole run.
+    s.setCage(7, 0);
+    expect(s.solid(4.5, -0.02, -1.5)).toBe(true);
+    expect(s.solid(4.02, 2, -1.98)).toBe(true);
+    expect(s.setCage(99, 0)).toBe(false);
+    expect(s.solid(20, 0.5, 20)).toBe(true);
+  });
+
+  it('carries a walker standing on its floor', () => {
+    const s = new BaseShape([], [cage(-10)]);
+    const solid = s.over(() => -1);
+    const pl = new Player(4.5, -10, -1.5);
+    const input: MoveInput = { forward: 0, strafe: 0, run: false, jump: false, yaw: 0 };
+    const env: MoveEnv = { gravity: 1.6, wind: { x: 0, z: 0 }, roofed: true };
+    for (let i = 0; i < 30; i++) pl.step(1 / 60, input, env, solid);
+    for (let y = -10; y < -6; y += 0.05) {
+      pl.carry(0.05);
+      s.setCage(7, y + 0.05);
+      pl.step(1 / 60, input, env, solid);
+    }
+    expect(pl.y).toBeCloseTo(-6, 2);
+    expect(pl.onGround).toBe(true);
   });
 });

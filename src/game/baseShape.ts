@@ -49,6 +49,23 @@ export const hullIn = (kind: ModuleKind, lx: number, h: number, lz: number): boo
 interface Placed { m: ShapeModule; c: number; s: number; r2: number }
 
 /**
+ * A lift's cage as its collision shape sees it (mines stage 4): its column's low corner (x, z), the run's bottom cell
+ * y0 and top cell `top` (the bounds it moves within), and its floor's height y, m, which `setCage` moves.
+ */
+export interface ShapeCage { id: number; x: number; z: number; y0: number; top: number; y: number }
+
+/**
+ * Whether a point in a cage's cell (lx, lz from its low corner, 0..1) h above its floor is solid: the floor, lift.floor
+ * thick under its top, and the four corner posts up to the cage's height. The sides between the posts are open.
+ */
+export function cageSolid(lx: number, h: number, lz: number): boolean {
+  const L = T.lift;
+  if (lx < 0 || lx > 1 || lz < 0 || lz > 1 || h < -L.floor || h > L.cageHeight) return false;
+  if (h <= 0) return true;
+  return (lx < L.post || lx > 1 - L.post) && (lz < L.post || lz > 1 - L.post);
+}
+
+/**
  * The pieces' collision shapes together (base part 1b, 4): what the player, the mule and the shoulder camera move
  * against, with the world's blocks. Built once per change of the base; answering allocates nothing and returns at
  * once outside the base's bounding box.
@@ -57,8 +74,9 @@ export class BaseShape {
   private readonly mods: Placed[];
   private readonly lo = { x: Infinity, y: Infinity, z: Infinity };
   private readonly hi = { x: -Infinity, y: -Infinity, z: -Infinity };
+  private readonly cages: ShapeCage[];
 
-  constructor(mods: readonly ShapeModule[]) {
+  constructor(mods: readonly ShapeModule[], cages: readonly ShapeCage[] = []) {
     this.mods = mods.map((m) => {
       const e = extent(m.kind), r = Math.hypot(e.hx, e.hz);
       this.lo.x = Math.min(this.lo.x, m.x - r);
@@ -69,10 +87,35 @@ export class BaseShape {
       this.hi.y = Math.max(this.hi.y, m.y + e.height);
       return { m, c: Math.cos(m.yaw), s: Math.sin(m.yaw), r2: r * r };
     });
+    // A cage's bounds are its whole run, so moving it never needs them again.
+    this.cages = cages.map((c) => {
+      this.lo.x = Math.min(this.lo.x, c.x);
+      this.hi.x = Math.max(this.hi.x, c.x + 1);
+      this.lo.z = Math.min(this.lo.z, c.z);
+      this.hi.z = Math.max(this.hi.z, c.z + 1);
+      this.lo.y = Math.min(this.lo.y, c.y0 - T.lift.floor);
+      this.hi.y = Math.max(this.hi.y, c.top + 1);
+      return { ...c };
+    });
+  }
+
+  /** Moves a lift's cage floor to height y, m, in place (no rebuild, no allocation); false for no such cage. */
+  setCage(id: number, y: number): boolean {
+    for (const c of this.cages) {
+      if (c.id !== id) continue;
+      c.y = y;
+      return true;
+    }
+    return false;
   }
 
   get count(): number {
     return this.mods.length;
+  }
+
+  /** The number of lift cages. */
+  get cageCount(): number {
+    return this.cages.length;
   }
 
   /** Whether any piece is solid at a world point; pieces of the `ignore` kind are not counted (drops pass belt slabs). */
@@ -84,6 +127,7 @@ export class BaseShape {
       if (dx * dx + dz * dz > p.r2) continue;
       if (solidIn(p.m.kind, dx * p.c - dz * p.s, y - p.m.y, dx * p.s + dz * p.c)) return true;
     }
+    for (const c of this.cages) if (cageSolid(x - c.x, y - c.y, z - c.z)) return true;
     return false;
   }
 

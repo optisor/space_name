@@ -357,4 +357,30 @@ describe('player', () => {
     expect(top).toBeLessThan((O.jumpSpeed ** 2 / (2 * 1.6)) * 1.07);
     expect(p.jet).toBe(0);
   });
+  it('rides a moving platform with carry, feet staying on its floor up and down', () => {
+    let top = 0;
+    // A 1 m platform under x, z in 0..1 whose top is at `top`; nothing else.
+    const plat: Solid = (x, y, z) => (x >= 0 && x <= 1 && z >= 0 && z <= 1 && y <= top && y >= top - 0.1 ? 1 : -1);
+    const p = new Player(0.5, 0, 0.5);
+    run(p, plat, 0.5, idle);
+    expect(p.y).toBeCloseTo(0, 2);
+    // Up 2 m at 2 m/s: the player moves first, then the floor.
+    for (let i = 0; i < 60; i++) {
+      p.carry(2 / 60);
+      top += 2 / 60;
+      p.step(1 / 60, idle, env(1.6), plat);
+      expect(Math.abs(p.y - top)).toBeLessThan(0.02);
+    }
+    expect(p.onGround).toBe(true);
+    // Down again: the floor first, then the player.
+    for (let i = 0; i < 60; i++) {
+      top -= 2 / 60;
+      p.carry(-2 / 60);
+      p.step(1 / 60, idle, env(1.6), plat);
+      expect(Math.abs(p.y - top)).toBeLessThan(0.02);
+    }
+    expect(p.y).toBeCloseTo(0, 2);
+    expect(p.onGround).toBe(true);
+    expect(p.x).toBeCloseTo(0.5, 6);
+  });
 });

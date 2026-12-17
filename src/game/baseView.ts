@@ -4,8 +4,9 @@ import { buildArm, type ArmModel } from './armModel';
 import { hatchYaw, wirePoint, type Base } from './base';
 import { makeCanvas, paintScreen } from './cockpit';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
+import { liftTop } from './lift';
 import {
-  buildHatch, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs, setStoreLight, setUnfold,
+  buildCallButton, buildHatch, buildLiftCage, buildLiftRun, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs, setStoreLight, setUnfold,
   type HatchModel, type ModuleModel, type PowerModel,
 } from './moduleModels';
 import type { Cell } from './rooms';
@@ -23,6 +24,10 @@ export const MODULE_KEY = 'figure';
 
 interface Screen { canvas: HTMLCanvasElement | null; texture: THREE.CanvasTexture | null; material: THREE.MeshBasicMaterial }
 interface Shown { model: ModuleModel; age: number }
+/** A call button's place: its stop's floor height and the side of the shaft it faces out of (LIFT_SIDES' dx, dz). */
+export interface CallButton { y: number; dx: number; dz: number }
+/** A lift as drawn: its rails, its cage, and its call buttons with what they were built from. */
+interface LiftShown { run: THREE.Group; cage: THREE.Group; buttons: THREE.Group | null; key: string }
 
 /** A hatch screen's canvas, texture and unlit material, as the cockpit's (no canvas in node tests). */
 function makeScreen(): Screen {
@@ -107,6 +112,7 @@ export class BaseView {
   private lastLines = '';
   private readonly poleShown = new Map<number, PowerModel>();
   private readonly lampShown = new Map<number, PowerModel>();
+  private readonly liftShown = new Map<number, LiftShown>();
   /** Lit and dark lamp glass, fetched once at the start of the visit: a lamp switching only swaps which one it uses. */
   private readonly glass: ReturnType<typeof lampGlass>;
   /** Every wire in one line mesh with room for maxWires, rewritten only when the base's revision changes. */
@@ -139,6 +145,43 @@ export class BaseView {
     this.portArm.root.visible = false;
     this.isWarmed = true;
     this.wireLines.visible = this.wireLines.geometry.drawRange.count > 0;
+  }
+
+  /** A lift's rails, cage and call buttons, by its id. */
+  liftModel(id: number): { run: THREE.Group; cage: THREE.Group; buttons: THREE.Group | null } | undefined {
+    return this.liftShown.get(id);
+  }
+
+  /**
+   * A lift's call buttons (mines stage 4), one at each stop's opening, a small box on the shaft's side facing out of it
+   * at chest height. Built again only when the list changed (the stops follow the dug blocks).
+   */
+  setLiftButtons(id: number, buttons: readonly CallButton[]): void {
+    const s = this.liftShown.get(id);
+    if (!s) return;
+    const key = buttons.map((b) => `${b.y},${b.dx},${b.dz}`).join('|');
+    if (key === s.key) return;
+    s.key = key;
+    if (s.buttons) {
+      this.detach(s.buttons);
+      disposeGeometry(s.buttons);
+      s.buttons = null;
+    }
+    if (!buttons.length) return;
+    const g = new THREE.Group(), base = s.run.position;
+    for (const b of buttons) {
+      const m = buildCallButton(this.mats);
+      // On the shaft's face toward the opening, beside a corner rail, a hair proud of it.
+      const tx = -b.dz, tz = b.dx, side = 0.5 - T.lift.post - 0.1;
+      m.position.set(base.x + b.dx * 0.5 + tx * side, b.y + T.lift.button, base.z + b.dz * 0.5 + tz * side);
+      m.rotation.y = Math.atan2(b.dx, b.dz);
+      g.add(m);
+    }
+    g.traverse((c) => {
+      if (c instanceof THREE.Mesh) c.castShadow = c.receiveShadow = true;
+    });
+    this.add(g, MODULE_KEY);
+    s.buttons = g;
   }
 
   /** A power pole's model, by its id. */
@@ -235,6 +278,7 @@ export class BaseView {
       this.hatchShown.set(h.id, { model, screen });
     }
     this.syncPower(base);
+    this.syncLifts(base);
     this.roomsRev = -1;
     this.lastLines = '';
   }
@@ -266,6 +310,36 @@ export class BaseView {
       }
       if (m.glass) m.glass.material = base.lampOn(l.id) ? this.glass.lit : this.glass.dark;
       this.showPower(this.lampShown, l.id, m);
+    }
+  }
+
+  /** Rails and a cage for lifts new since the last call; those taken back are freed. */
+  private syncLifts(base: Base): void {
+    for (const [id, s] of this.liftShown) {
+      if (base.getLift(id)) continue;
+      this.freeLift(s);
+      this.liftShown.delete(id);
+    }
+    for (const l of base.lifts) {
+      if (this.liftShown.has(l.id)) continue;
+      const run = buildLiftRun(this.mats, liftTop(l) + 1 - l.y0), cage = buildLiftCage(this.mats);
+      run.position.set(l.x + 0.5, l.y0, l.z + 0.5);
+      cage.position.set(l.x + 0.5, l.cage, l.z + 0.5);
+      for (const o of [run, cage]) {
+        o.traverse((c) => {
+          if (c instanceof THREE.Mesh) c.castShadow = c.receiveShadow = true;
+        });
+        this.add(o, MODULE_KEY);
+      }
+      this.liftShown.set(l.id, { run, cage, buttons: null, key: '' });
+    }
+  }
+
+  private freeLift(s: LiftShown): void {
+    for (const o of [s.run, s.cage, s.buttons]) {
+      if (!o) continue;
+      this.detach(o);
+      disposeGeometry(o);
     }
   }
 
@@ -320,6 +394,11 @@ export class BaseView {
       this.powerRev = base.powerRevision;
       for (const [id, m] of this.lampShown) if (m.glass) m.glass.material = base.lampOn(id) ? this.glass.lit : this.glass.dark;
     }
+    // Each cage at its floor's height (moved by the session's lift step).
+    for (const l of base.lifts) {
+      const s = this.liftShown.get(l.id);
+      if (s && s.cage.position.y !== l.cage) s.cage.position.y = l.cage;
+    }
     for (const s of this.shown.values()) {
       if (s.age >= B.unfold) continue;
       s.age = Math.min(B.unfold, s.age + dt);
@@ -359,6 +438,8 @@ export class BaseView {
     this.hatchShown.clear();
     for (const [id, m] of this.poleShown) this.freePower(this.poleShown, id, m);
     for (const [id, m] of this.lampShown) this.freePower(this.lampShown, id, m);
+    for (const s of this.liftShown.values()) this.freeLift(s);
+    this.liftShown.clear();
     this.detach(this.wireLines);
     this.wireLines.geometry.dispose();
     this.wireLines.material.dispose();

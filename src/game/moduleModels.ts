@@ -248,6 +248,49 @@ export function buildPoleLamp(mats: ModelMaterials): PowerModel {
   return { root, glass };
 }
 
+/**
+ * A lift's run (mines stage 4): four rails up the corners of its column, `height` m tall. The origin is the middle of
+ * its bottom cell's floor. The rails are thinner than the cage's posts, which slide over them, and nothing crosses the
+ * sides, so every stop's opening stays clear; built 1 m tall and scaled, it is the build ghost of any run.
+ */
+export function buildLiftRun(mats: ModelMaterials, height: number): THREE.Group {
+  const root = new THREE.Group(), w = T.lift.post * 0.7, o = 0.5 - T.lift.post / 2, h = Math.max(0.01, height);
+  const steel = mats.get(PC.pole, { metal: 0.5, rough: 0.45 });
+  for (const [sx, sz] of CORNERS) part(new THREE.BoxGeometry(w, h, w), steel, root, sx * o, h / 2, sz * o);
+  return root;
+}
+
+/**
+ * A lift's cage (mines stage 4): 1 m square and lift.cageHeight tall over its floor, four corner posts in the warning
+ * colour, a dark floor lift.floor thick under its top, a top frame and no door; a small panel with a lit mark on one
+ * post. The origin is the middle of its floor's top, which is the cage's height.
+ */
+export function buildLiftCage(mats: ModelMaterials): THREE.Group {
+  const root = new THREE.Group(), L = T.lift, p = L.post, h = L.cageHeight, o = 0.5 - p / 2;
+  const posts = mats.get(C.warn), frame = mats.get(C.trim, { metal: 0.4, rough: 0.5 }), dark = mats.get(C.dark);
+  part(new THREE.BoxGeometry(1, L.floor, 1), dark, root, 0, -L.floor / 2, 0);
+  for (const [sx, sz] of CORNERS) part(new THREE.BoxGeometry(p, h, p), posts, root, sx * o, h / 2, sz * o);
+  for (const s of [-1, 1]) {
+    part(new THREE.BoxGeometry(1, p, p), frame, root, 0, h - p / 2, s * o);
+    part(new THREE.BoxGeometry(p, p, 1 - 2 * p), frame, root, s * o, h - p / 2, 0);
+  }
+  // The stops panel, on the inside of a post at chest height.
+  part(new THREE.BoxGeometry(0.12, 0.18, 0.03), dark, root, -o + 0.08, 1.2, -o + p / 2 + 0.02);
+  part(new THREE.BoxGeometry(0.06, 0.03, 0.01), mats.get(C.glow, { glow: true }), root, -o + 0.08, 1.24, -o + p / 2 + 0.04);
+  return root;
+}
+
+/**
+ * A lift's call button (mines stage 4): a small plate with a lit button, its back at the origin and its front facing
+ * +z, so it is turned to face out of the shaft into a stop's opening.
+ */
+export function buildCallButton(mats: ModelMaterials): THREE.Group {
+  const root = new THREE.Group();
+  part(new THREE.BoxGeometry(0.14, 0.22, 0.03), mats.get(C.trim, { metal: 0.4, rough: 0.5 }), root, 0, 0, 0.015);
+  part(new THREE.BoxGeometry(0.06, 0.06, 0.02), mats.get(C.glow, { glow: true }), root, 0, 0.03, 0.04);
+  return root;
+}
+
 /** The ghost's one see-through material; its colour turns green or red (a uniform: no new program). */
 export function ghostMaterial(): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({ color: B.ghostOk, transparent: true, opacity: B.ghostOpacity, depthWrite: false });

@@ -18,14 +18,16 @@ import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, plan, planBelt, planLamp, planPole, planUpBelt, powerOpenFor, rectOf,
+  Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, planLift, rayBox, type Lift, type LiftEnv, type LiftPlacement, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, plan, planBelt, planLamp, planPole, planUpBelt, powerOpenFor, rectOf,
   storeFull, sunHeight, takeBackRefusal, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type Pole,
   type PolePlacement, type PowerEnv, type RoomAir, type RoomStatus, type Side, type Wire,
 } from './base';
 import type { PowerNet } from './power';
 import { feedIce } from './baseCost';
 import { NO_SHAPE, type BaseShape } from './baseShape';
-import { BaseView } from './baseView';
+import { BaseView, type CallButton } from './baseView';
+import { LIFT_SIDES, LiftCage, liftStops, liftTop, nearestStop } from './lift';
+import { NO_POWER, liftSource, type LiftRide, type LiftSource } from './liftPanel';
 import { BeltView } from './beltView';
 import { spillSaved } from './belts';
 import { BuildMode, aimUpBeltCell, buildKeyIndex, type BuildPlacement } from './buildMode';
@@ -214,6 +216,8 @@ export class GameSession {
   onPanelClose: () => void = () => {};
   /** The Base stores panel opens (the stores screen focused) or closes (main.ts shows it). */
   onStores: (open: boolean) => void = () => {};
+  /** The lift's panel opens (E standing in a cage) or closes (main.ts shows it). */
+  onLift: (open: boolean) => void = () => {};
 
   private planet: PlanetData | null = null;
   /** Laboured breathing while the tank is empty. */
@@ -283,6 +287,16 @@ export class GameSession {
   private readonly builderOuts: Partial<Record<RecipeId, JobOut>> = {};
   /** The modules' collision shapes, added to the world's blocks in `solid`. */
   private shape: BaseShape = NO_SHAPE;
+  /** Each lift's cage (mines stage 4), by lift id: its height and the stop it is going to. Made as lifts are met. */
+  private readonly cages = new Map<number, LiftCage>();
+  /** Lifts whose cage was snapped to its nearest stop this visit, once the ground round it loaded. */
+  private readonly snapped = new Set<number>();
+  /** The lift whose panel is open, or null. */
+  private liftOpen: number | null = null;
+  /** The base revision the call buttons were last placed for, and the seconds since. */
+  private liftButtonsRev = -1;
+  private sinceLiftButtons = Infinity;
+  private readonly liftSrc: LiftSource = liftSource({ ride: () => this.liftRide() });
   /** The room air where the player's chest is, worked out each step. */
   private air: Readonly<RoomAir> = NO_ROOM_AIR;
   /** The builder unit in the scene. */
@@ -445,6 +459,11 @@ export class GameSession {
     this.planet = p;
     this.over = false;
     this.waiting = true;
+    this.cages.clear();
+    this.snapped.clear();
+    this.liftButtonsRev = -1;
+    this.sinceLiftButtons = Infinity;
+    if (this.liftOpen !== null) this.closeLift();
     this.dirty = false;
     this.sinceSave = this.sinceHud = 0;
     this.sinceRoof = Infinity;
@@ -1098,6 +1117,37 @@ export class GameSession {
     return this.debugFinish(planUpBelt(this.base, cell, (((Math.floor(dir) % 4) + 4) % 4) as Dir, { ...hatch, floorAt: this.beltFloor }));
   }
 
+  /**
+   * Browser checks: lays a lift from the floor cell holding (x, y, z) up its shaft, as a click in build mode with = would,
+   * from the kit unless building is free; why not, or null once it stands.
+   */
+  debugBuildLift(x: number, y: number, z: number): string | null {
+    if (![x, y, z].every(Number.isFinite)) return 'Not a cell';
+    if (!this.planet || !this.scene.ready(x, z)) return 'Not yet: the ground is loading';
+    return this.debugFinish(planLift(this.base, { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) }, this.liftEnv()));
+  }
+
+  /** Browser checks (mines stage 4): each lift's cage height, the stop it is going to, its stops (bottom to top) and power. */
+  debugLift(): { lifts: { id: number; cage: number; target: number | null; stops: number[]; powered: boolean; riding: boolean }[] } {
+    return {
+      lifts: this.base.lifts.map((l) => {
+        const c = this.cageOf(l);
+        return { id: l.id, cage: c.y, target: c.target, stops: this.stopsOf(l), powered: this.base.liftPowered(l.id), riding: this.onCage(l) };
+      }),
+    };
+  }
+
+  /** Browser checks: sends a lift's cage to its stop number `stopIndex` (0 the bottom), as its panel would; why not, or null. */
+  debugCallLift(id: number, stopIndex: number): string | null {
+    const l = this.base.getLift(id);
+    if (!l) return 'No such lift';
+    const stops = this.stopsOf(l);
+    if (!Number.isInteger(stopIndex) || stopIndex < 0 || stopIndex >= stops.length) return `No such stop: 0 to ${stops.length - 1}`;
+    if (!this.base.liftPowered(l.id)) return NO_POWER;
+    this.cageOf(l).target = stops[stopIndex];
+    return null;
+  }
+
   /** Browser checks: puts a wall lamp ('lamp') or a pole lamp ('polelamp') in the cell holding (x, y, z); why not, or null. */
   debugBuildLamp(kind: LampKind, x: number, y: number, z: number): string | null {
     if (kind !== 'lamp' && kind !== 'polelamp') return "No such lamp: use 'lamp' or 'polelamp'";
@@ -1133,7 +1183,7 @@ export class GameSession {
   }
 
   /** Builds a debug helper's placement unless refused, as a click in build mode would. */
-  private debugFinish(p: Placement | PolePlacement | LampPlacement | BeltPlacement): string | null {
+  private debugFinish(p: Placement | PolePlacement | LampPlacement | BeltPlacement | LiftPlacement): string | null {
     if (p.why) return p.why;
     this.base.build(p, !this.freeBuild);
     this.baseView?.sync(this.base, true);
@@ -1570,6 +1620,9 @@ export class GameSession {
     const hs = this.base.hatchNear(this.chest), u = this.base.builder, dir = this.scene.camera.getWorldDirection(this.ray);
     const i = this.crew.nearBody(this.chest, O.bodyReach, this.mule);
     const unit = this.storageLooked(dir);
+    // A lift (mines stage 4), unless a screen is open to close first: standing in its cage, its panel; looking at it
+    // from a stop, a call.
+    if (!this.builderOpen && !this.portOpen && this.storageOpen === null && this.liftE(dir)) return;
     // An open screen closes first (the builder and the port stand within boarding distance); in a room the hatch comes
     // first; then the port or a storage unit looked at, the lander, a hatch outside, the builder and a body (logistics
     // design, 1 and 3).
@@ -1974,12 +2027,195 @@ export class GameSession {
       hatch,
       power: this.powerEnv(bodies),
       belt: { ...hatch, floorAt: this.beltFloor },
+      lift: this.liftEnv(),
       aimCell: () => this.scene.dig?.aim(cam.position, dir, T.base.reach)?.place ?? null,
       // Where a block would go: the aimed partial ground itself, unless it is kept for a piece (conveyor belts, 2); the
       // metre then rests on top of that ground.
       beltCell: () => this.groundCell(cam.position, dir),
       upBeltCell: () => aimUpBeltCell(this.base, cam.position, dir, T.base.reach, this.groundCell(cam.position, dir)),
     });
+  }
+
+  /** What laying a lift needs: open cells, the planet's undug ground, partial ground as for belts, and the kit. */
+  private liftEnv(): LiftEnv {
+    const heights = this.planet?.heights;
+    return { open: this.powerOpen, surface: (x, z) => heights?.height(x, z) ?? 0, floorAt: this.beltFloor, short: this.shortFor };
+  }
+
+  // ---------- the lift (mines stage 4) ----------
+
+  /** A lift's cage, made at its saved height the first time it is met. */
+  private cageOf(l: Lift): LiftCage {
+    let c = this.cages.get(l.id);
+    if (!c) {
+      c = new LiftCage(l.cage);
+      this.cages.set(l.id, c);
+    }
+    return c;
+  }
+
+  /** A lift's stops as the world is now, bottom to top. */
+  private stopsOf(l: Lift): number[] {
+    return liftStops(l, this.powerOpen);
+  }
+
+  /** Whether the feet rest on a lift's cage floor: inside its cell, within lift.ride of the floor. */
+  private onCage(l: Lift): boolean {
+    const pl = this.player;
+    return !this.aboard && pl.x >= l.x && pl.x <= l.x + 1 && pl.z >= l.z && pl.z <= l.z + 1 && Math.abs(pl.y - l.cage) <= T.lift.ride;
+  }
+
+  /** Whether the player stands in a lift's cage (on its floor, or just over it in a hop). */
+  private inCage(l: Lift): boolean {
+    const pl = this.player;
+    return !this.aboard && pl.x >= l.x && pl.x <= l.x + 1 && pl.z >= l.z && pl.z <= l.z + 1 && pl.y >= l.cage - 0.1 && pl.y <= l.cage + 0.6;
+  }
+
+  /**
+   * Each frame (mines stage 4): every cage snaps to its nearest stop once the ground round it has loaded; each lift
+   * wants power while its cage has a target and steps with the power it has. A moving cage carries the player whose
+   * feet rest on its floor and the drops lying on it, and moves in the collision shape (no rebuild). The call buttons
+   * follow the stops when the blocks or the base change, and every couple of seconds as the ground loads.
+   */
+  private stepLifts(dt: number): void {
+    const b = this.base;
+    if (this.cages.size > b.lifts.length) for (const id of [...this.cages.keys()]) if (!b.getLift(id)) this.cages.delete(id);
+    if (this.liftOpen !== null && !b.getLift(this.liftOpen)) this.closeLift();
+    if (!b.lifts.length) return;
+    this.sinceLiftButtons += dt;
+    if (this.blocksChanged || b.revision !== this.liftButtonsRev || this.sinceLiftButtons >= 2) this.placeLiftButtons();
+    const pl = this.player;
+    for (const l of b.lifts) {
+      const c = this.cageOf(l);
+      if (!this.snapped.has(l.id) && this.scene.ready(l.x + 0.5, l.z + 0.5)) {
+        this.snapped.add(l.id);
+        if (c.target === null) {
+          c.y = nearestStop(this.stopsOf(l), c.y);
+          l.cage = c.y;
+          this.shape.setCage(l.id, c.y);
+        }
+      }
+      b.liftWants.set(l.id, c.target !== null);
+      if (c.target === null) continue;
+      const riding = this.onCage(l);
+      const near = !this.aboard && pl.x > l.x - O.radius && pl.x < l.x + 1 + O.radius && pl.z > l.z - O.radius && pl.z < l.z + 1 + O.radius;
+      // Coming down onto someone in the shaft under it, the cage waits.
+      if (!riding && near && c.target < c.y && pl.y < c.y && pl.y + O.height > c.y - T.lift.speed * dt - T.lift.floor - 0.05) continue;
+      // Going up the player moves first and then the floor; going down the floor first. Nothing is in between, so
+      // both are done here before the walker's step.
+      const move = c.step(dt, b.liftPowered(l.id));
+      if (move === 0) continue;
+      if (riding) pl.carry(move);
+      this.carryDrops(l, move);
+      l.cage = c.y;
+      this.shape.setCage(l.id, c.y);
+      // Someone the cage rose into, not on it (in a hop, or leaning in), is moved up out of it.
+      if (!riding && near && this.player.unstick(this.solid) === 'moved') this.stepLag = 0;
+    }
+  }
+
+  /** Drops whose middle is in a cage's cell and that lie within one drop size of its floor move with it. */
+  private carryDrops(l: Lift, move: number): void {
+    const items = this.scene.dig?.drops.items;
+    if (!items) return;
+    const size = T.blockDig.dropSize, half = size / 2;
+    for (const d of items) {
+      if (d.held || d.flight >= 0) continue;
+      if (d.x < l.x || d.x > l.x + 1 || d.z < l.z || d.z > l.z + 1) continue;
+      if (Math.abs(d.y - half - l.cage) > size) continue;
+      d.y += move;
+    }
+  }
+
+  /** Each lift's call buttons: one at every stop, on the first side of the shaft that opens onto a floor there. */
+  private placeLiftButtons(): void {
+    this.liftButtonsRev = this.base.revision;
+    this.sinceLiftButtons = 0;
+    const view = this.baseView, open = this.powerOpen;
+    if (!view) return;
+    for (const l of this.base.lifts) {
+      const out: CallButton[] = [];
+      for (const y of this.stopsOf(l)) {
+        for (const [dx, dz] of LIFT_SIDES) {
+          const x = l.x + dx, z = l.z + dz;
+          if (open(x, y, z) && open(x, y + 1, z) && !open(x, y - 1, z)) {
+            out.push({ y, dx, dz });
+            break;
+          }
+        }
+      }
+      view.setLiftButtons(l.id, out);
+    }
+  }
+
+  /** The lift whose run the view meets within lift.callReach, from outside it; null for none. */
+  private liftLooked(dir: Vec3): Lift | null {
+    const e = this.eye;
+    let best: Lift | null = null, bestT: number = T.lift.callReach;
+    for (const l of this.base.lifts) {
+      const top = liftTop(l) + 1;
+      if (e.x >= l.x && e.x <= l.x + 1 && e.z >= l.z && e.z <= l.z + 1 && e.y >= l.y0 && e.y <= top) continue;
+      // The box grown a little, so the call button on its face counts.
+      const t = rayBox([e.x, e.y, e.z], [dir.x, dir.y, dir.z], [l.x - 0.05, l.y0, l.z - 0.05], [l.x + 1.05, top, l.z + 1.05], bestT);
+      if (t < bestT) [best, bestT] = [l, t];
+    }
+    return best;
+  }
+
+  /**
+   * E at a lift: standing in its cage opens its panel; looking at its rails or a call button from a stop calls the cage
+   * to the stop nearest your feet ("No power" without). False when no lift is concerned, so E goes on to the rest.
+   */
+  private liftE(dir: Vec3): boolean {
+    const b = this.base;
+    if (!b.lifts.length) return false;
+    for (const l of b.lifts) {
+      if (!this.inCage(l)) continue;
+      this.liftOpen = l.id;
+      this.onLift(true);
+      return true;
+    }
+    const l = this.liftLooked(dir);
+    if (!l) return false;
+    const stops = this.stopsOf(l), feet = this.player.y, stop = nearestStop(stops, feet);
+    if (!stops.length || Math.abs(stop - feet) > T.lift.stopReach) {
+      this.onMessage('Stand at a stop to call the lift', true);
+      return true;
+    }
+    if (!b.liftPowered(l.id)) {
+      this.onMessage(NO_POWER, true);
+      return true;
+    }
+    const c = this.cageOf(l);
+    if (c.target === null && Math.abs(c.y - stop) < 1e-6) {
+      this.onMessage('The lift is here');
+      return true;
+    }
+    c.target = stop;
+    this.onMessage('Lift called');
+    return true;
+  }
+
+  /** The lift the open panel works on, while the player still stands in its cage; null otherwise. */
+  private liftRide(): LiftRide | null {
+    const id = this.liftOpen, l = id === null ? undefined : this.base.getLift(id);
+    if (!l || !this.inCage(l)) return null;
+    return { stops: this.stopsOf(l), cage: this.cageOf(l), powered: this.base.liftPowered(l.id) };
+  }
+
+  /** What the lift's panel works on. */
+  liftPanelSource(): LiftSource {
+    return this.liftSrc;
+  }
+
+  /** The lift's panel closed itself (a click on a stop, Esc, a click on the view, or leaving the cage). */
+  liftClosed(): void {
+    this.liftOpen = null;
+  }
+
+  private closeLift(): void {
+    this.liftOpen = null;
+    this.onLift(false);
   }
 
   /** The cell a block would go into where the ray meets the ground, or null. */
@@ -2307,6 +2543,8 @@ export class GameSession {
           if (r === 'stuck') this.placeAt(this.lander.spawnPoint());
           else if (r === 'moved') this.stepLag = 0;
         }
+        // The cages move first, carrying whoever stands on one, then the walker steps from there.
+        this.stepLifts(dt);
         // Held still while the view goes dark for boarding, and while a hatch cycles.
         if (!this.aboard && !this.fade.closing() && !this.crossing) this.walk(dt, p);
         this.stepGear(dt);

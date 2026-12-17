@@ -156,4 +156,36 @@ describe('the base view', () => {
     view.dispose();
     expect(added).toHaveLength(0);
   });
+  it("draws a lift's rails up its run and its cage at its height, moves the cage, places call buttons and frees them", () => {
+    const { added, view } = stage();
+    const base = new Base();
+    const l = base.addLift({ x: 4, z: -2, y0: -10, y1: 0, fromKit: true });
+    const before = added.length;
+    view.sync(base, false);
+    expect(added.length).toBe(before + 2);
+    const m = view.liftModel(l.id)!;
+    const run = new THREE.Box3().setFromObject(m.run);
+    expect(run.min.y).toBeCloseTo(-10, 3);
+    expect(run.max.y).toBeCloseTo(3, 3);
+    expect(m.cage.position.toArray()).toEqual([4.5, -10, -1.5]);
+    l.cage = -6.5;
+    view.update(base, 0.016);
+    expect(m.cage.position.y).toBe(-6.5);
+    view.setLiftButtons(l.id, [{ y: -10, dx: 1, dz: 0 }, { y: 0, dx: 0, dz: -1 }]);
+    const buttons = view.liftModel(l.id)!.buttons!;
+    expect(buttons.children).toHaveLength(2);
+    expect(added.length).toBe(before + 3);
+    // The same list builds nothing new; a changed one swaps the group.
+    view.setLiftButtons(l.id, [{ y: -10, dx: 1, dz: 0 }, { y: 0, dx: 0, dz: -1 }]);
+    expect(view.liftModel(l.id)!.buttons).toBe(buttons);
+    expect(buttons.children[0].position.x).toBeCloseTo(5, 1);
+    expect(buttons.children[0].position.y).toBeCloseTo(-10 + T.lift.button, 6);
+    view.setLiftButtons(l.id, [{ y: 0, dx: 0, dz: -1 }]);
+    expect(view.liftModel(l.id)!.buttons).not.toBe(buttons);
+    expect(added.length).toBe(before + 3);
+    base.removeLift(l.id);
+    view.sync(base, false);
+    expect(view.liftModel(l.id)).toBeUndefined();
+    expect(added.length).toBe(before);
+  });
 });

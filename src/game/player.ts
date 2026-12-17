@@ -271,6 +271,17 @@ export class Player {
     this.onGround = false;
   }
 
+  /**
+   * A platform's move (mines stage 4): the feet rest on a lift cage's floor, which moves dy this frame, so the player
+   * moves with it, before `step`. Going up the player moves first and then the floor, going down the floor first, so
+   * neither passes through the other. Standing on it, the player stays on the ground.
+   */
+  carry(dy: number): void {
+    if (!Number.isFinite(dy) || dy === 0) return;
+    this.y += dy;
+    if (this.vy < 0) this.vy = 0;
+  }
+
   /** A sudden push, e.g. from a blast. */
   push(vx: number, vy: number, vz: number): void {
     this.vx += vx;

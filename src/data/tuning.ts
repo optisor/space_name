@@ -431,6 +431,11 @@ export const TUNING = {
     maxHeight: 40,     // cells, the tallest run one lift may have
     cageHeight: 2.2,   // m, the cage's height over its floor
     callReach: 2.5,    // m from a call button (or the cage) that E works it
+    floor: 0.08,       // m, the cage floor's thickness under its top (solid)
+    post: 0.07,        // m, a cage corner post's width (solid), and the run's rails
+    ride: 0.05,        // m, feet at most this far from the cage floor ride with it
+    stopReach: 1.2,    // m, feet at most this far from a stop's floor can call the cage there
+    button: 1.1,       // m over a stop's floor its call button stands
   },
   // Light underground (mines design, 1 and 2): daylight fading with the way in from the open sky, and lamp light.
   light: {

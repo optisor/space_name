@@ -1271,7 +1271,8 @@ export class Base {
     }
     // The port's arm's post with the port (conveyor belts, 9).
     if (this.portShape) shapes.push(this.portShape, { kind: 'post', ...portPost(this.portShape), yaw: this.portShape.yaw });
-    this.shapeNow = new BaseShape(shapes);
+    // Each lift's cage at its floor's height now; the session moves it with setCage between rebuilds.
+    this.shapeNow = new BaseShape(shapes, this.lifts.map((l) => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, top: liftTop(l), y: l.cage })));
   }
 }
 
@@ -2231,7 +2232,7 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
 }
 
 /** Where a ray from o along v meets the box lo..hi (axis-aligned in that frame), within maxT; Infinity when not. */
-function rayBox(o: readonly number[], v: readonly number[], lo: readonly number[], hi: readonly number[], maxT: number): number {
+export function rayBox(o: readonly number[], v: readonly number[], lo: readonly number[], hi: readonly number[], maxT: number): number {
   let t0 = 0, t1 = maxT;
   for (let k = 0; k < 3 && t0 <= t1; k++) {
     if (Math.abs(v[k]) < 1e-12) {
