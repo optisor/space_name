@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
-  Base, NEW_NODE, ON_WIRE, NEEDS_SUPPORT, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
+  Base, MOUNT_SIDES, NEW_NODE, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
   type PlaceEnv, type PowerEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
@@ -170,10 +170,10 @@ describe('sources', () => {
 describe('planLamp', () => {
   it('a wall lamp needs a closed face; a pole lamp needs a floor and headroom', () => {
     const base = new Base();
-    expect(planLamp(base, 'lamp', { x: 10, y: 0, z: 10 }, world())).toEqual({ kind: 'lamp', x: 10, y: 0, z: 10, why: null });
+    expect(planLamp(base, 'lamp', { x: 10, y: 0, z: 10 }, world())).toEqual({ kind: 'lamp', x: 10, y: 0, z: 10, face: 0, why: null });
     expect(planLamp(base, 'lamp', { x: 10, y: 3, z: 10 }, world([key(11, 3, 10)])).why).toBeNull();
     expect(planLamp(base, 'lamp', { x: 10, y: 5, z: 10 }, world()).why).toBe(NEEDS_SUPPORT);
-    expect(planLamp(base, 'polelamp', { x: 10, y: 0, z: 10 }, world())).toEqual({ kind: 'polelamp', x: 10, y: 0, z: 10, why: null });
+    expect(planLamp(base, 'polelamp', { x: 10, y: 0, z: 10 }, world())).toEqual({ kind: 'polelamp', x: 10, y: 0, z: 10, face: 0, why: null });
     expect(planLamp(base, 'polelamp', { x: 10, y: 5, z: 10 }, world([key(11, 5, 10)])).why).toBe('It needs a floor');
     expect(planLamp(base, 'polelamp', { x: 10, y: 0, z: 10 }, world([key(10, 1, 10)])).why).toBe('No room above it');
   });
@@ -195,20 +195,58 @@ describe('planLamp', () => {
 });
 
 describe('protects', () => {
-  it('keeps the block under a floor pole and a pole lamp, and the pieces\' cells; not a bracket\'s wall', () => {
+  it('keeps the block under a floor pole and a pole lamp, a bracket\'s and a wall lamp\'s wall, and the pieces\' cells', () => {
     const base = new Base();
     base.addPole({ x: 1, y: 0, z: 1, bracket: false, fromKit: true });
-    base.addPole({ x: 3, y: 0, z: 1, bracket: true, fromKit: true });
+    // A bracket fixed to the +x wall, a wall lamp to the +z wall.
+    base.addPole({ x: 3, y: 0, z: 1, bracket: true, fromKit: true, face: 3 });
     base.addLamp({ kind: 'polelamp', x: 5, y: 0, z: 1, fromKit: true });
-    base.addLamp({ kind: 'lamp', x: 7, y: 0, z: 1, fromKit: true });
+    base.addLamp({ kind: 'lamp', x: 7, y: 0, z: 1, fromKit: true, face: 5 });
     expect(base.protects({ x: 1, y: -1, z: 1 })).toBe(true);
     expect(base.protects({ x: 1, y: 0, z: 1 })).toBe(true);
     expect(base.protects({ x: 1, y: 1, z: 1 })).toBe(true);
+    expect(base.protects({ x: 4, y: 0, z: 1 })).toBe(true);
     expect(base.protects({ x: 3, y: -1, z: 1 })).toBe(false);
-    expect(base.protects({ x: 4, y: 0, z: 1 })).toBe(false);
+    expect(base.protects({ x: 2, y: 0, z: 1 })).toBe(false);
     expect(base.protects({ x: 5, y: -1, z: 1 })).toBe(true);
+    expect(base.protects({ x: 7, y: 0, z: 2 })).toBe(true);
     expect(base.protects({ x: 7, y: -1, z: 1 })).toBe(false);
     expect(base.protects({ x: 7, y: 0, z: 1 })).toBe(true);
+  });
+
+  it('chooses the side a bracket or wall lamp is fixed to: the first closed neighbour, below, above, -x, +x, -z, +z', () => {
+    const base = new Base();
+    expect(MOUNT_SIDES).toEqual([[0, -1, 0], [0, 1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]]);
+    const air = world([], () => true);
+    expect(mountSide(air.open, 0, 5, 0)).toBe(-1);
+    expect(mountSide(world([key(0, 6, 0), key(1, 5, 0)], () => true).open, 0, 5, 0)).toBe(1);
+    expect(mountSide(world([key(0, 5, 1), key(1, 5, 0)], () => true).open, 0, 5, 0)).toBe(3);
+    // A floor pole is fixed below; a bracket under a ceiling above; a bracket on a +x wall to +x.
+    expect(planPole(base, { x: 10, y: 0, z: 10 }, world())).toMatchObject({ bracket: false, face: 0 });
+    expect(planPole(base, { x: 10, y: 2, z: 10 }, world([], (_x, y) => y >= 0 && y < 3))).toMatchObject({ bracket: true, face: 1 });
+    expect(planPole(base, { x: 10, y: 5, z: 10 }, world([key(11, 5, 10)]))).toMatchObject({ bracket: true, face: 3, why: null });
+    const lamp = planLamp(base, 'lamp', { x: 10, y: 5, z: 10 }, world([key(10, 5, 9)]));
+    expect(lamp).toMatchObject({ face: 4, why: null });
+    expect(planLamp(base, 'polelamp', { x: 10, y: 0, z: 10 }, world()).face).toBe(0);
+    base.build(lamp, false);
+    base.build(planPole(base, { x: 10, y: 5, z: 12 }, world([key(11, 5, 12)])), false);
+    expect(base.lamps[0].face).toBe(4);
+    expect(base.poles[0].face).toBe(3);
+    expect(mountCell(base.lamps[0])).toEqual({ x: 10, y: 5, z: 9 });
+    expect(base.protects({ x: 11, y: 5, z: 12 })).toBe(true);
+  });
+
+  it(`makes no more than ${T.power.maxWires} wires, and refuses a pole that would need more`, () => {
+    const base = new Base();
+    const chain = Array.from({ length: P.maxWires + 2 }, (_, i) => base.addPole({ x: i, y: 0, z: 100, bracket: false, fromKit: true }).id);
+    for (let i = 0; i < P.maxWires; i++) expect(base.addWire(chain[i], chain[i + 1])).toBe(true);
+    expect(base.addWire(chain[P.maxWires], chain[P.maxWires + 1])).toBe(false);
+    expect(base.wires).toHaveLength(P.maxWires);
+    base.addPole({ x: 0, y: 0, z: 0, bracket: false, fromKit: true });
+    expect(planPole(base, { x: 3, y: 0, z: 0 }, world()).why).toBe(TOO_MANY_WIRES);
+    expect(TOO_MANY_WIRES).toBe('Too many wires');
+    // A pole making no wire is still fine.
+    expect(planPole(base, { x: 40, y: 0, z: 40 }, world()).why).toBeNull();
   });
 });
 
@@ -217,10 +255,10 @@ describe('saving', () => {
     const base = new Base();
     const bat = base.add({ kind: 'battery', x: 16, y: 0.2, z: 0.5, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit: true });
     const a = base.addPole({ x: 20, y: 0, z: 0, bracket: false, fromKit: true });
-    const b = base.addPole({ x: 20, y: 4, z: 6, bracket: true, fromKit: false });
+    const b = base.addPole({ x: 20, y: 4, z: 6, bracket: true, fromKit: false, face: 1 });
     base.addWire(bat.id, a.id);
     base.addWire(a.id, b.id);
-    base.addLamp({ kind: 'lamp', x: 22, y: 0, z: 0, fromKit: true });
+    base.addLamp({ kind: 'lamp', x: 22, y: 0, z: 0, fromKit: true, face: 2 });
     base.addLamp({ kind: 'polelamp', x: 22, y: 0, z: 2, fromKit: false });
     base.charge.set(bat.id, 7.5);
     return { base, bat, a, b };
@@ -235,6 +273,24 @@ describe('saving', () => {
     expect(back.lamps).toEqual(base.lamps);
     expect(back.wires).toEqual(base.wires);
     expect([...back.charge]).toEqual([...base.charge]);
+    expect(back.poles.map((p) => p.face)).toEqual([0, 1]);
+    expect(back.lamps.map((l) => l.face)).toEqual([2, 0]);
+  });
+
+  it('fixes a pole or lamp from a save without faces below, and throws on a bad face', () => {
+    const { base } = full();
+    const j = JSON.parse(JSON.stringify(base.toJSON()));
+    for (const p of [...j.poles, ...j.lamps]) delete p.face;
+    const back = Base.fromJSON(j);
+    expect([...back.poles, ...back.lamps].every((p) => p.face === 0)).toBe(true);
+    for (const bad of [6, -1, 1.5, '1']) {
+      const k = JSON.parse(JSON.stringify(base.toJSON()));
+      k.poles[1].face = bad;
+      expect(() => Base.fromJSON(k)).toThrow('Base is corrupt');
+      const l = JSON.parse(JSON.stringify(base.toJSON()));
+      l.lamps[0].face = bad;
+      expect(() => Base.fromJSON(l)).toThrow('Base is corrupt');
+    }
   });
 
   it('clamps a battery\'s charge', () => {

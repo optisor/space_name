@@ -194,7 +194,7 @@ export function makeBuildIcons(stage: Stage): BuildIcons {
     else if (k === 'lamp' || k === 'polelamp') {
       // Pictured lit; a wall lamp fixed to a wall behind it (−z), its glass facing the view.
       const m = k === 'lamp' ? buildWallLamp(stage.mats) : buildPoleLamp(stage.mats);
-      if (k === 'lamp') mountOn(m.root, [0, 0, -1]);
+      if (k === 'lamp') mountOn(m.root, 4);
       if (m.glass) m.glass.material = lampGlass(stage.mats).lit;
       root = m.root;
     } else {

@@ -4,17 +4,17 @@ import { TUNING as T } from '../../src/data/tuning';
 import { Base, accessPoint, wirePoint } from '../../src/game/base';
 import { BaseView } from '../../src/game/baseView';
 import { ModelMaterials } from '../../src/game/itemModels';
-import { buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountFace } from '../../src/game/moduleModels';
+import { buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass } from '../../src/game/moduleModels';
 
 const P = T.power;
 
-function stage(open?: (x: number, y: number, z: number) => boolean) {
+function stage() {
   const added: THREE.Object3D[] = [];
   const mats = new ModelMaterials();
   const view = new BaseView((o) => void added.push(o), (o) => {
     const i = added.indexOf(o);
     if (i >= 0) added.splice(i, 1);
-  }, mats, open);
+  }, mats);
   return { added, mats, view };
 }
 
@@ -46,18 +46,6 @@ describe('power models', () => {
     expect(lamp.max.y).toBeLessThan(2);
   });
 
-  it('faces a bracket or wall lamp to the first closed neighbour, in the order -y, +y, -x, +x, -z, +z', () => {
-    // Every cell is open but the listed ones.
-    const closed = (cells: string[]) => (x: number, y: number, z: number) => !cells.includes(`${x},${y},${z}`);
-    expect(mountFace(closed([]), 0, 5, 0)).toEqual([0, -1, 0]);
-    expect(mountFace(closed(['0,4,0', '0,6,0']), 0, 5, 0)).toEqual([0, -1, 0]);
-    expect(mountFace(closed(['0,6,0', '-1,5,0']), 0, 5, 0)).toEqual([0, 1, 0]);
-    expect(mountFace(closed(['1,5,0', '-1,5,0']), 0, 5, 0)).toEqual([-1, 0, 0]);
-    expect(mountFace(closed(['0,5,1', '1,5,0']), 0, 5, 0)).toEqual([1, 0, 0]);
-    expect(mountFace(closed(['0,5,1', '0,5,-1']), 0, 5, 0)).toEqual([0, 0, -1]);
-    expect(mountFace(closed(['0,5,1']), 0, 5, 0)).toEqual([0, 0, 1]);
-  });
-
   it('puts the battery and solar sockets at the access point', () => {
     for (const kind of ['battery', 'solar'] as const) {
       const { view } = stage();
@@ -72,11 +60,11 @@ describe('power models', () => {
 
 describe('the power pieces in the base view', () => {
   it("puts a floor pole's and a bracket's insulator where wirePoint says", () => {
-    // Open everywhere but the cell left of the bracket, so it fixes to the -x wall.
-    const { view, added } = stage((x, y, z) => !(x === 2 && y === 3 && z === 7));
+    const { view, added } = stage();
     const base = new Base();
     const floor = base.addPole({ x: -4, y: 2, z: 9, bracket: false, fromKit: true });
-    const bracket = base.addPole({ x: 3, y: 3, z: 7, bracket: true, fromKit: true });
+    // Fixed to its -x wall, as stored.
+    const bracket = base.addPole({ x: 3, y: 3, z: 7, bracket: true, fromKit: true, face: 2 });
     view.sync(base, false);
     near(world(view.poleModel(floor.id)!.wire!), wirePoint(base, floor.id)!);
     near(world(view.poleModel(bracket.id)!.wire!), wirePoint(base, bracket.id)!);
@@ -121,6 +109,36 @@ describe('the power pieces in the base view', () => {
     view.update(base, 0.016);
     expect(lines.geometry.drawRange.count).toBe(0);
     expect(lines.material).toBeInstanceOf(THREE.LineBasicMaterial);
+    expect(lines.frustumCulled).toBe(false);
+  });
+
+  it('a sloped wire sags below the straight line between its ends', () => {
+    const { view } = stage();
+    const base = new Base();
+    const a = base.addPole({ x: 0, y: 0, z: 0, bracket: false, fromKit: true });
+    const b = base.addPole({ x: 6, y: 4, z: 3, bracket: true, fromKit: true, face: 1 });
+    base.addWire(a.id, b.id);
+    view.sync(base, false);
+    view.update(base, 0);
+    const pos = view.wireLines.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const pa = wirePoint(base, a.id)!, pb = wirePoint(base, b.id)!, span = Math.hypot(pb.x - pa.x, pb.y - pa.y, pb.z - pa.z);
+    for (let s = 1; s < P.wireSegments; s++) {
+      const t = s / P.wireSegments, v = new THREE.Vector3().fromBufferAttribute(pos, 2 * s);
+      expect(v.x).toBeCloseTo(pa.x + (pb.x - pa.x) * t, 6);
+      expect(v.y).toBeLessThan(pa.y + (pb.y - pa.y) * t);
+    }
+    const mid = new THREE.Vector3().fromBufferAttribute(pos, P.wireSegments);
+    expect(mid.y).toBeCloseTo((pa.y + pb.y) / 2 - P.wireSag * span, 6);
+  });
+
+  it(`draws all ${T.power.maxWires} wires the base can hold`, () => {
+    const { view } = stage();
+    const base = new Base();
+    const ids = Array.from({ length: P.maxWires + 1 }, (_, i) => base.addPole({ x: i, y: 0, z: 0, bracket: false, fromKit: true }).id);
+    for (let i = 0; i < P.maxWires; i++) base.addWire(ids[i], ids[i + 1]);
+    view.sync(base, false);
+    view.update(base, 0);
+    expect(view.wireLines.geometry.drawRange.count).toBe(P.maxWires * P.wireSegments * 2);
   });
 
   it('shows lit or dark glass by whether the lamp has power, making no new material', () => {
@@ -143,6 +161,13 @@ describe('the power pieces in the base view', () => {
     base.powerRevision++;
     view.update(base, 0.016);
     expect(view.lampModel(wall.id)!.glass!.material).toBe(dark);
+    expect(mats.size()).toBe(before);
+    // A lamp built while its network already has power comes lit.
+    base.power = { networks: [], on: new Set([tall.id, tall.id + 1]), unjoined: [] };
+    const late = base.addLamp({ kind: 'lamp', x: 1, y: 1, z: 4, fromKit: true, face: 4 });
+    expect(late.id).toBe(tall.id + 1);
+    view.sync(base, false);
+    expect(view.lampModel(late.id)!.glass!.material).toBe(lit);
     expect(mats.size()).toBe(before);
     // A pole lamp stands on its cell's floor.
     expect(view.lampModel(tall.id)!.root.position.toArray()).toEqual([3.5, 0, 1.5]);

@@ -208,12 +208,34 @@ export type NewModule = Omit<Module, 'id'>;
  * A power pole (mines stage 2): it takes a cell. A floor pole stands on the block below, its post rising into the cell
  * above; a bracket (no floor below) is fixed to a wall or ceiling, its wire point in its cell's middle.
  */
-export interface Pole { id: number; x: number; y: number; z: number; bracket: boolean; fromKit: boolean }
-export type NewPole = Omit<Pole, 'id'>;
+export interface Pole {
+  id: number; x: number; y: number; z: number; bracket: boolean; fromKit: boolean;
+  /** The side it is fixed to, an index into MOUNT_SIDES: a bracket's wall; a floor pole's is below (0). */
+  face: number;
+}
+/** A new pole; with no face it is fixed below. */
+export type NewPole = Omit<Pole, 'id' | 'face'> & { face?: number };
 export type LampKind = 'lamp' | 'polelamp';
-/** A wall lamp in a cell, or a pole lamp standing in its cell on the floor below and taking the cell above too. */
-export interface Lamp { id: number; kind: LampKind; x: number; y: number; z: number; fromKit: boolean }
-export type NewLamp = Omit<Lamp, 'id'>;
+/**
+ * A wall lamp in a cell, fixed to the side `face` (an index into MOUNT_SIDES), or a pole lamp standing in its cell on
+ * the floor below (face 0) and taking the cell above too.
+ */
+export interface Lamp { id: number; kind: LampKind; x: number; y: number; z: number; fromKit: boolean; face: number }
+/** A new lamp; with no face it is fixed below. */
+export type NewLamp = Omit<Lamp, 'id' | 'face'> & { face?: number };
+/** The sides a pole or lamp can be fixed to, by face index: below, above, −x, +x, −z, +z (the order a wall is looked for in). */
+export const MOUNT_SIDES: readonly (readonly [number, number, number])[] = [[0, -1, 0], [0, 1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
+/** The face index of the first closed neighbour of a cell in MOUNT_SIDES order; -1 when all six are open. */
+export function mountSide(open: (ix: number, iy: number, iz: number) => boolean, x: number, y: number, z: number): number {
+  return MOUNT_SIDES.findIndex(([dx, dy, dz]) => !open(x + dx, y + dy, z + dz));
+}
+/** The cell a pole or lamp is fixed to (a floor pole's or pole lamp's is the block under it). */
+export function mountCell(p: Pole | Lamp): Cell {
+  const [dx, dy, dz] = MOUNT_SIDES[p.face] ?? MOUNT_SIDES[0];
+  return { x: p.x + dx, y: p.y + dy, z: p.z + dz };
+}
+const sameCell = (a: Cell, b: Vec3): boolean => a.x === b.x && a.y === b.y && a.z === b.z;
+const validFace = (f: unknown): f is number => Number.isInteger(f) && (f as number) >= 0 && (f as number) < MOUNT_SIDES.length;
 /** A wire between two nodes: a node is a pole's id, or a source's (solar array or battery) module id. */
 export interface Wire { a: number; b: number }
 /** In a planned wire, the piece being planned, which has no id yet: `Base.build` puts the new id in its place. */
@@ -327,7 +349,7 @@ export class Base {
   }
 
   addPole(p: NewPole): Pole {
-    const out: Pole = { id: this.nextId++, x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit: p.fromKit };
+    const out: Pole = { id: this.nextId++, x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit: p.fromKit, face: p.face ?? 0 };
     this.poles.push(out);
     this.revision++;
     return out;
@@ -344,7 +366,7 @@ export class Base {
   }
 
   addLamp(l: NewLamp): Lamp {
-    const out: Lamp = { id: this.nextId++, kind: l.kind, x: l.x, y: l.y, z: l.z, fromKit: l.fromKit };
+    const out: Lamp = { id: this.nextId++, kind: l.kind, x: l.x, y: l.y, z: l.z, fromKit: l.fromKit, face: l.face ?? 0 };
     this.lamps.push(out);
     this.revision++;
     return out;
@@ -365,9 +387,12 @@ export class Base {
     return !!m && isSource(m.kind);
   }
 
-  /** Adds a wire between two nodes; false (and nothing added) for a missing node, a loop or a wire already there. */
+  /**
+   * Adds a wire between two nodes; false (and nothing added) for a missing node, a loop, a wire already there, or with
+   * maxWires wires already.
+   */
   addWire(a: number, b: number): boolean {
-    if (a === b || !this.isNode(a) || !this.isNode(b)) return false;
+    if (this.wires.length >= T.power.maxWires || a === b || !this.isNode(a) || !this.isNode(b)) return false;
     if (this.wires.some((w) => (w.a === a && w.b === b) || (w.a === b && w.b === a))) return false;
     this.wires.push({ a, b });
     this.revision++;
@@ -453,9 +478,9 @@ export class Base {
     let id: number | null = null, wires: Wire[] | undefined;
     if (p.kind === 'hatch') this.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit });
     else if (p.kind === 'belt') this.addBelt({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit, floor: p.floor });
-    else if (p.kind === 'pole') [id, wires] = [this.addPole({ x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit }).id, p.wires];
+    else if (p.kind === 'pole') [id, wires] = [this.addPole({ x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit, face: p.face }).id, p.wires];
     else if ('legs' in p) [id, wires] = [this.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, fromKit }).id, p.wires];
-    else this.addLamp({ kind: p.kind, x: p.x, y: p.y, z: p.z, fromKit });
+    else this.addLamp({ kind: p.kind, x: p.x, y: p.y, z: p.z, fromKit, face: p.face });
     if (id !== null && wires) for (const w of wires) this.addWire(id, w.a === NEW_NODE ? w.b : w.a);
     if (fromKit) this.kit[p.kind]--;
   }
@@ -770,8 +795,8 @@ export class Base {
       iceIn: this.iceIn.toJSON(),
       stores: [...this.stores].map(([id, s]) => ({ id, cargo: s.toJSON() })),
       orders: this.orders.toJSON(),
-      poles: this.poles.map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit: p.fromKit })),
-      lamps: this.lamps.map((l) => ({ id: l.id, kind: l.kind, x: l.x, y: l.y, z: l.z, fromKit: l.fromKit })),
+      poles: this.poles.map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit: p.fromKit, face: p.face })),
+      lamps: this.lamps.map((l) => ({ id: l.id, kind: l.kind, x: l.x, y: l.y, z: l.z, fromKit: l.fromKit, face: l.face })),
       wires: this.wires.map((w) => ({ a: w.a, b: w.b })),
       charge: [...this.charge].map(([id, kwh]) => ({ id, kwh })),
     };
@@ -849,7 +874,9 @@ export class Base {
           if (!Array.isArray(o.poles)) throw bad();
           for (const p of o.poles as Partial<Pole>[]) {
             if (!p || typeof p !== 'object' || ![p.x, p.y, p.z].every(Number.isInteger) || typeof p.bracket !== 'boolean' || typeof p.fromKit !== 'boolean') throw bad();
-            const pole: Pole = { id: newId(p.id), x: p.x as number, y: p.y as number, z: p.z as number, bracket: p.bracket, fromKit: p.fromKit };
+            // Records before faces were kept have none: fixed below.
+            if (p.face !== undefined && !validFace(p.face)) throw bad();
+            const pole: Pole = { id: newId(p.id), x: p.x as number, y: p.y as number, z: p.z as number, bracket: p.bracket, fromKit: p.fromKit, face: p.face ?? 0 };
             if (sharesCell(b, pole)) throw bad();
             b.poles.push(pole);
           }
@@ -859,7 +886,8 @@ export class Base {
           for (const l of o.lamps as Partial<Lamp>[]) {
             if (!l || typeof l !== 'object' || ![l.x, l.y, l.z].every(Number.isInteger) || typeof l.fromKit !== 'boolean') throw bad();
             if (l.kind !== 'lamp' && l.kind !== 'polelamp') throw bad();
-            const lamp: Lamp = { id: newId(l.id), kind: l.kind, x: l.x as number, y: l.y as number, z: l.z as number, fromKit: l.fromKit };
+            if (l.face !== undefined && !validFace(l.face)) throw bad();
+            const lamp: Lamp = { id: newId(l.id), kind: l.kind, x: l.x as number, y: l.y as number, z: l.z as number, fromKit: l.fromKit, face: l.face ?? 0 };
             if (sharesCell(b, lamp)) throw bad();
             b.lamps.push(lamp);
           }
@@ -1033,10 +1061,11 @@ export class Base {
     if (this.hatchAt(b.x, b.y, b.z)) return true;
     // The cell under a belt metre, and the ground in its own cell: the metre stands on them.
     for (const t of this.belts) if (t.x === b.x && t.z === b.z && (t.y - 1 === b.y || t.y === b.y)) return true;
-    // A pole's or lamp's cells, and the block a floor pole or a pole lamp stands on (a bracket's wall is not kept).
+    // A pole's or lamp's cells, and the cell it is fixed to: the block a floor pole or a pole lamp stands on, a
+    // bracket's or wall lamp's wall. Neither can be dug while it is there, so nothing is left floating.
     if (this.powerPieceAt(b.x, b.y, b.z)) return true;
-    for (const t of this.poles) if (!t.bracket && t.x === b.x && t.z === b.z && t.y - 1 === b.y) return true;
-    for (const t of this.lamps) if (t.kind === 'polelamp' && t.x === b.x && t.z === b.z && t.y - 1 === b.y) return true;
+    for (const t of this.poles) if (sameCell(mountCell(t), b)) return true;
+    for (const t of this.lamps) if (sameCell(mountCell(t), b)) return true;
     const pt = this.portShape;
     if (pt) {
       const e = extent('port');
@@ -1551,10 +1580,11 @@ export function wiresFor(base: Base, from: Vec3, env: PowerEnv, extra: readonly 
 /** Whether a cell is taken for a new pole or lamp: by a pole or lamp, a belt, a hatch, or a machine's kept room. */
 const taken = (base: Base, x: number, y: number, z: number): boolean => !!base.powerPieceAt(x, y, z) || base.protects({ x, y, z });
 
-/** Whether any of a cell's six face neighbours is closed. */
-const besideClosed = (env: PowerEnv, c: Cell): boolean => STEPS.some(([dx, dy, dz]) => !env.open(c.x + dx, c.y + dy, c.z + dz));
+/** A refusal: the wires a piece needs would take the base past maxWires. */
+export const TOO_MANY_WIRES = 'Too many wires';
 
-export interface PolePlacement { kind: 'pole'; x: number; y: number; z: number; bracket: boolean; wires: Wire[]; why: string | null }
+/** `face` is the side it is fixed to (MOUNT_SIDES): a bracket's wall, below for a floor pole. */
+export interface PolePlacement { kind: 'pole'; x: number; y: number; z: number; bracket: boolean; face: number; wires: Wire[]; why: string | null }
 
 /**
  * Works out a power pole in a cell (mines stage 2): the cell open and not taken; on a floor (closed below, open above)
@@ -1562,7 +1592,7 @@ export interface PolePlacement { kind: 'pole'; x: number; y: number; z: number; 
  * wires (`wiresFor` from its wire point); then the kit.
  */
 export function planPole(base: Base, cell: Cell, env: PowerEnv): PolePlacement {
-  const out: PolePlacement = { kind: 'pole', x: cell.x, y: cell.y, z: cell.z, bracket: false, wires: [], why: null };
+  const out: PolePlacement = { kind: 'pole', x: cell.x, y: cell.y, z: cell.z, bracket: false, face: 0, wires: [], why: null };
   const fail = (why: string): PolePlacement => {
     out.why = why;
     return out;
@@ -1572,23 +1602,27 @@ export function planPole(base: Base, cell: Cell, env: PowerEnv): PolePlacement {
   const floor = !env.open(x, y - 1, z) && env.open(x, y + 1, z);
   if (floor && taken(base, x, y + 1, z)) return fail('Blocked');
   if (!floor) {
-    if (!besideClosed(env, cell)) return fail(NEEDS_SUPPORT);
+    const face = mountSide(env.open, x, y, z);
+    if (face < 0) return fail(NEEDS_SUPPORT);
     out.bracket = true;
+    out.face = face;
   }
   if (wireHits(base, cellBox(cell, floor ? 2 : 1))) return fail(ON_WIRE);
   out.wires = wiresFor(base, polePoint(out), env);
+  if (base.wires.length + out.wires.length > T.power.maxWires) return fail(TOO_MANY_WIRES);
   const why = env.short('pole');
   return why ? fail(why) : out;
 }
 
-export interface LampPlacement { kind: LampKind; x: number; y: number; z: number; why: string | null }
+/** `face` is the side it is fixed to (MOUNT_SIDES): a wall lamp's wall, below for a pole lamp. */
+export interface LampPlacement { kind: LampKind; x: number; y: number; z: number; face: number; why: string | null }
 
 /**
  * Works out a lamp in a cell (mines stage 2): the cell open and not taken; a wall lamp beside a closed cell (a wall, a
  * floor or a ceiling); a pole lamp on a closed cell with the open cell above free; no wire through its cells; the kit.
  */
 export function planLamp(base: Base, kind: LampKind, cell: Cell, env: PowerEnv): LampPlacement {
-  const out: LampPlacement = { kind, x: cell.x, y: cell.y, z: cell.z, why: null };
+  const out: LampPlacement = { kind, x: cell.x, y: cell.y, z: cell.z, face: 0, why: null };
   const fail = (why: string): LampPlacement => {
     out.why = why;
     return out;
@@ -1596,7 +1630,11 @@ export function planLamp(base: Base, kind: LampKind, cell: Cell, env: PowerEnv):
   const { x, y, z } = cell;
   if (!env.open(x, y, z) || taken(base, x, y, z)) return fail('Blocked');
   if (kind === 'lamp') {
-    if (!besideClosed(env, cell)) return fail(NEEDS_SUPPORT);
+    out.face = mountSide(env.open, x, y, z);
+    if (out.face < 0) {
+      out.face = 0;
+      return fail(NEEDS_SUPPORT);
+    }
   } else {
     if (env.open(x, y - 1, z)) return fail('It needs a floor');
     if (!env.open(x, y + 1, z) || taken(base, x, y + 1, z)) return fail('No room above it');
@@ -1745,6 +1783,7 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
     const open = env.open ?? ((ix: number, iy: number, iz: number) => world(ix + 0.5, iy + 0.5, iz + 0.5) <= 0);
     // Its own boxes, not yet in the base, stand in the way too.
     out.wires = wiresFor(base, accessPoint(out), { open, short: env.short }, boxes);
+    if (base.wires.length + out.wires.length > T.power.maxWires) return fail(TOO_MANY_WIRES);
   }
   const why = env.short(kind);
   return why ? fail(why) : out;

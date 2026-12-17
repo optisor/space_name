@@ -5,7 +5,7 @@ import { hatchYaw, wirePoint, type Base } from './base';
 import { makeCanvas, paintScreen } from './cockpit';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
 import {
-  buildHatch, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountFace, mountOn, setLegs, setStoreLight, setUnfold,
+  buildHatch, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs, setStoreLight, setUnfold,
   type HatchModel, type ModuleModel, type PowerModel,
 } from './moduleModels';
 import type { Cell } from './rooms';
@@ -87,9 +87,6 @@ export class LeakMarker {
   }
 }
 
-/** Whether a world cell is open (no ground or block in it): what a bracket or wall lamp looks at to find its wall. */
-export type OpenCell = (ix: number, iy: number, iz: number) => boolean;
-
 /**
  * The base in the scene (base part 1b): machines on their legs, unfolding when new; each extractor's and storage unit's
  * arm (posed by the session) and each storage unit's light; the loading port's arm; hatches with their status screens;
@@ -118,8 +115,7 @@ export class BaseView {
   private powerRev = -1;
   private isWarmed = false;
 
-  /** `open` finds a bracket's or wall lamp's wall; without it they are fixed to the cell's floor side. */
-  constructor(private readonly add: Add, private readonly detach: Detach, private readonly mats: ModelMaterials, private readonly open?: OpenCell) {
+  constructor(private readonly add: Add, private readonly detach: Detach, private readonly mats: ModelMaterials) {
     this.glass = lampGlass(mats);
     for (const m of [this.glass.lit, this.glass.dark]) this.standIn.add(new THREE.Mesh(this.standIn.geometry, m));
     add(this.standIn, MODULE_KEY);
@@ -248,13 +244,12 @@ export class BaseView {
     const pids = new Set(base.poles.map((p) => p.id)), lids = new Set(base.lamps.map((l) => l.id));
     for (const [id, m] of this.poleShown) if (!pids.has(id)) this.freePower(this.poleShown, id, m);
     for (const [id, m] of this.lampShown) if (!lids.has(id)) this.freePower(this.lampShown, id, m);
-    const open: OpenCell = this.open ?? (() => true);
     for (const p of base.poles) {
       if (this.poleShown.has(p.id)) continue;
       const m = buildPole(this.mats, p.bracket);
       if (p.bracket) {
         m.root.position.set(p.x + 0.5, p.y + 0.5, p.z + 0.5);
-        mountOn(m.root, mountFace(open, p.x, p.y, p.z));
+        mountOn(m.root, p.face);
       } else m.root.position.set(p.x + 0.5, p.y, p.z + 0.5);
       this.showPower(this.poleShown, p.id, m);
     }
@@ -267,7 +262,7 @@ export class BaseView {
       } else {
         m = buildWallLamp(this.mats);
         m.root.position.set(l.x + 0.5, l.y + 0.5, l.z + 0.5);
-        mountOn(m.root, mountFace(open, l.x, l.y, l.z));
+        mountOn(m.root, l.face);
       }
       if (m.glass) m.glass.material = base.lampOn(l.id) ? this.glass.lit : this.glass.dark;
       this.showPower(this.lampShown, l.id, m);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { MODULES, type BuildKind, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
-import { CORNERS } from './base';
+import { CORNERS, MOUNT_SIDES } from './base';
 import { part, type ModelMaterials } from './itemModels';
 
 const B = T.base, PM = T.power.model, PC = T.power.colours;
@@ -195,18 +195,11 @@ export function lampGlass(mats: ModelMaterials): { lit: THREE.MeshStandardMateri
   return { lit: mats.get(PC.glassLit, { glow: true }), dark: mats.get(PC.glassDark, { rough: 0.3 }) };
 }
 
-/** The sides a bracket or a wall lamp looks for a wall on, in order: below, above, then −x, +x, −z, +z. */
-const MOUNT_SIDES: readonly (readonly [number, number, number])[] = [[0, -1, 0], [0, 1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
-
-/** The side of a cell a bracket or wall lamp is fixed to: its first closed neighbour in MOUNT_SIDES order (none: below). */
-export function mountFace(open: (ix: number, iy: number, iz: number) => boolean, x: number, y: number, z: number): readonly [number, number, number] {
-  return MOUNT_SIDES.find(([dx, dy, dz]) => !open(x + dx, y + dy, z + dz)) ?? MOUNT_SIDES[0];
-}
-
 const DOWN = new THREE.Vector3(0, -1, 0);
-/** Turns a bracket or wall lamp (built fixed to the cell's floor, −y) so it is fixed to the given side. */
-export function mountOn(root: THREE.Object3D, face: readonly [number, number, number]): void {
-  root.quaternion.setFromUnitVectors(DOWN, new THREE.Vector3(face[0], face[1], face[2]));
+/** Turns a bracket or wall lamp (built fixed to the cell's floor, −y) so it is fixed to side `face` of MOUNT_SIDES. */
+export function mountOn(root: THREE.Object3D, face: number): void {
+  const [x, y, z] = MOUNT_SIDES[face] ?? MOUNT_SIDES[0];
+  root.quaternion.setFromUnitVectors(DOWN, new THREE.Vector3(x, y, z));
 }
 
 /** An insulator: a short pale cylinder standing at (0, y, 0). */
