@@ -24,10 +24,11 @@ import {
 } from './base';
 import type { PowerNet } from './power';
 import { feedIce } from './baseCost';
-import { NO_SHAPE, type BaseShape } from './baseShape';
+import { NO_SHAPE, extent, type BaseShape } from './baseShape';
 import { BaseView, type CallButton } from './baseView';
 import { LIFT_SIDES, LiftCage, liftStops, liftTop, nearestStop } from './lift';
 import { NO_POWER, liftSource, type LiftRide, type LiftSource } from './liftPanel';
+import { liftNearest, ridesCage, stepLifts, type LiftStepWorld } from './liftStep';
 import { BeltView } from './beltView';
 import { spillSaved } from './belts';
 import { BuildMode, aimUpBeltCell, buildKeyIndex, type BuildPlacement } from './buildMode';
@@ -296,6 +297,8 @@ export class GameSession {
   /** The base revision the call buttons were last placed for, and the seconds since. */
   private liftButtonsRev = -1;
   private sinceLiftButtons = Infinity;
+  /** Seconds since "Stand clear of the lift" was last said. */
+  private sinceClear = Infinity;
   private readonly liftSrc: LiftSource = liftSource({ ride: () => this.liftRide() });
   /** The room air where the player's chest is, worked out each step. */
   private air: Readonly<RoomAir> = NO_ROOM_AIR;
@@ -2061,8 +2064,7 @@ export class GameSession {
 
   /** Whether the feet rest on a lift's cage floor: inside its cell, within lift.ride of the floor. */
   private onCage(l: Lift): boolean {
-    const pl = this.player;
-    return !this.aboard && pl.x >= l.x && pl.x <= l.x + 1 && pl.z >= l.z && pl.z <= l.z + 1 && Math.abs(pl.y - l.cage) <= T.lift.ride;
+    return !this.aboard && ridesCage(this.player, l);
   }
 
   /** Whether the player stands in a lift's cage (on its floor, or just over it in a hop). */
@@ -2072,10 +2074,10 @@ export class GameSession {
   }
 
   /**
-   * Each frame (mines stage 4): every cage snaps to its nearest stop once the ground round it has loaded; each lift
-   * wants power while its cage has a target and steps with the power it has. A moving cage carries the player whose
-   * feet rest on its floor and the drops lying on it, and moves in the collision shape (no rebuild). The call buttons
-   * follow the stops when the blocks or the base change, and every couple of seconds as the ground loads.
+   * Each frame (mines stage 4): every cage snaps to its nearest stop once the ground round it has loaded; then the
+   * lifts step (`stepLifts`: power, keeping the rider in, carrying the rider, drops and ground items on the floor, the
+   * collision shape). A cage waiting for someone under it says so now and then. The call buttons follow the stops when
+   * the blocks or the base change, and every couple of seconds as the ground loads.
    */
   private stepLifts(dt: number): void {
     const b = this.base;
@@ -2084,48 +2086,39 @@ export class GameSession {
     if (!b.lifts.length) return;
     this.sinceLiftButtons += dt;
     if (this.blocksChanged || b.revision !== this.liftButtonsRev || this.sinceLiftButtons >= 2) this.placeLiftButtons();
-    const pl = this.player;
     for (const l of b.lifts) {
+      if (this.snapped.has(l.id) || !this.scene.ready(l.x + 0.5, l.z + 0.5)) continue;
+      this.snapped.add(l.id);
       const c = this.cageOf(l);
-      if (!this.snapped.has(l.id) && this.scene.ready(l.x + 0.5, l.z + 0.5)) {
-        this.snapped.add(l.id);
-        if (c.target === null) {
-          c.y = nearestStop(this.stopsOf(l), c.y);
-          l.cage = c.y;
-          this.shape.setCage(l.id, c.y);
-        }
-      }
-      b.liftWants.set(l.id, c.target !== null);
-      if (c.target === null) continue;
-      const riding = this.onCage(l);
-      const near = !this.aboard && pl.x > l.x - O.radius && pl.x < l.x + 1 + O.radius && pl.z > l.z - O.radius && pl.z < l.z + 1 + O.radius;
-      // Coming down onto someone in the shaft under it, the cage waits.
-      if (!riding && near && c.target < c.y && pl.y < c.y && pl.y + O.height > c.y - T.lift.speed * dt - T.lift.floor - 0.05) continue;
-      // Going up the player moves first and then the floor; going down the floor first. Nothing is in between, so
-      // both are done here before the walker's step.
-      const move = c.step(dt, b.liftPowered(l.id));
-      if (move === 0) continue;
-      if (riding) pl.carry(move);
-      this.carryDrops(l, move);
+      if (c.target !== null) continue;
+      c.y = nearestStop(this.stopsOf(l), c.y);
       l.cage = c.y;
       this.shape.setCage(l.id, c.y);
-      // Someone the cage rose into, not on it (in a hop, or leaning in), is moved up out of it.
-      if (!riding && near && this.player.unstick(this.solid) === 'moved') this.stepLag = 0;
+    }
+    this.sinceClear += dt;
+    if (stepLifts(dt, this.liftWorld) && this.sinceClear >= 2) {
+      this.sinceClear = 0;
+      this.onMessage('Stand clear of the lift', true);
     }
   }
 
-  /** Drops whose middle is in a cage's cell and that lie within one drop size of its floor move with it. */
-  private carryDrops(l: Lift, move: number): void {
-    const items = this.scene.dig?.drops.items;
-    if (!items) return;
-    const size = T.blockDig.dropSize, half = size / 2;
-    for (const d of items) {
-      if (d.held || d.flight >= 0) continue;
-      if (d.x < l.x || d.x > l.x + 1 || d.z < l.z || d.z > l.z + 1) continue;
-      if (Math.abs(d.y - half - l.cage) > size) continue;
-      d.y += move;
-    }
-  }
+  /** What the lift step works on: the session's own pieces, read when it runs (made once, so the step allocates nothing). */
+  private readonly liftWorld: LiftStepWorld = (() => {
+    const self = this;
+    return {
+      get lifts() { return self.base.lifts; },
+      get wants() { return self.base.liftWants; },
+      powered: (id: number) => self.base.liftPowered(id),
+      cage: (l: Lift) => self.cageOf(l),
+      setCage: (id: number, y: number) => void self.shape.setCage(id, y),
+      get rider() { return self.aboard ? null : self.player; },
+      get drops() { return self.scene.dig?.drops.items ?? null; },
+      get items() { return self.groundItems.items; },
+      unstick: () => {
+        if (self.player.unstick(self.solid) === 'moved') self.stepLag = 0;
+      },
+    };
+  })();
 
   /** Each lift's call buttons: one at every stop, on the first side of the shaft that opens onto a floor there. */
   private placeLiftButtons(): void {
@@ -2148,25 +2141,39 @@ export class GameSession {
     }
   }
 
-  /** The lift whose run the view meets within lift.callReach, from outside it; null for none. */
+  /**
+   * The lift the view meets within lift.callReach, from outside its run, when it is the nearest thing looked at: no
+   * other base piece, no ground (rock hiding a shaft), no loading port and no builder unit is met before it. Null else.
+   */
   private liftLooked(dir: Vec3): Lift | null {
-    const e = this.eye;
-    let best: Lift | null = null, bestT: number = T.lift.callReach;
-    for (const l of this.base.lifts) {
-      const top = liftTop(l) + 1;
-      if (e.x >= l.x && e.x <= l.x + 1 && e.z >= l.z && e.z <= l.z + 1 && e.y >= l.y0 && e.y <= top) continue;
-      // The box grown a little, so the call button on its face counts.
-      const t = rayBox([e.x, e.y, e.z], [dir.x, dir.y, dir.z], [l.x - 0.05, l.y0, l.z - 0.05], [l.x + 1.05, top, l.z + 1.05], bestT);
-      if (t < bestT) [best, bestT] = [l, t];
+    const hit = pickPiece(this.base, this.eye, dir, T.lift.callReach);
+    if (hit?.kind !== 'lift') return null;
+    const l = hit.lift, e = this.eye, o = [e.x, e.y, e.z], v = [dir.x, dir.y, dir.z];
+    const t = rayBox(o, v, [l.x, l.y0, l.z], [l.x + 1, liftTop(l) + 1, l.z + 1], Infinity);
+    const ground = this.scene.dig?.aim(e, dir, T.lift.callReach)?.dist ?? Infinity;
+    const pt = this.base.port, pe = extent('port');
+    const port = pt ? rayBox(o, v, [pt.x - pe.hx, pt.y, pt.z - pe.hz], [pt.x + pe.hx, pt.y + pe.height, pt.z + pe.hz], Infinity) : Infinity;
+    const u = this.base.builder;
+    let builder = Infinity;
+    if (u) {
+      // Its footprint's bounding box however it is turned: a little generous, so the builder wins a close call.
+      const [w, h, d] = T.base.builder.size, c = Math.abs(Math.cos(u.yaw)), sn = Math.abs(Math.sin(u.yaw));
+      const hx = (c * w + sn * d) / 2, hz = (sn * w + c * d) / 2;
+      builder = rayBox(o, v, [u.x - hx, u.y, u.z - hz], [u.x + hx, u.y + h, u.z + hz], Infinity);
     }
-    return best;
+    return liftNearest(t, ground, port, builder) ? l : null;
   }
 
   /**
-   * E at a lift: standing in its cage opens its panel; looking at its rails or a call button from a stop calls the cage
-   * to the stop nearest your feet ("No power" without). False when no lift is concerned, so E goes on to the rest.
+   * E at a lift: with its panel open, E closes it; standing in its cage opens its panel; looking at it (the nearest
+   * thing looked at) from a stop calls the cage to the stop nearest your feet ("No power" without). False when no lift
+   * is concerned, or you are not at a stop, so E goes on to the rest.
    */
   private liftE(dir: Vec3): boolean {
+    if (this.liftOpen !== null) {
+      this.closeLift();
+      return true;
+    }
     const b = this.base;
     if (!b.lifts.length) return false;
     for (const l of b.lifts) {
@@ -2178,10 +2185,7 @@ export class GameSession {
     const l = this.liftLooked(dir);
     if (!l) return false;
     const stops = this.stopsOf(l), feet = this.player.y, stop = nearestStop(stops, feet);
-    if (!stops.length || Math.abs(stop - feet) > T.lift.stopReach) {
-      this.onMessage('Stand at a stop to call the lift', true);
-      return true;
-    }
+    if (!stops.length || Math.abs(stop - feet) > T.lift.stopReach) return false;
     if (!b.liftPowered(l.id)) {
       this.onMessage(NO_POWER, true);
       return true;

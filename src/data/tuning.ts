@@ -435,7 +435,8 @@ export const TUNING = {
     post: 0.07,        // m, a cage corner post's width (solid), and the run's rails
     ride: 0.05,        // m, feet at most this far from the cage floor ride with it
     stopReach: 1.2,    // m, feet at most this far from a stop's floor can call the cage there
-    button: 1.1,       // m over a stop's floor its call button stands
+    rest: 0.02,        // m a drop or ground item may sink under the cage floor's top and still ride (never one under it)
+    button: 1.1,      // m over a stop's floor its call button stands
   },
   // Light underground (mines design, 1 and 2): daylight fading with the way in from the open sky, and lamp light.
   light: {
