@@ -31,7 +31,7 @@
 **Files:**
 - Modify: `src/data/tuning.ts`. Add a `light` block after the `belts` block.
 - Create: `src/voxel/light.ts`
-- Test: `src/voxel/light.test.ts`
+- Test: `tests/voxel/light.test.ts`
 
 **Interfaces:**
 - Produces `LightWorld`, `LightGrid` with:
@@ -59,7 +59,7 @@
   },
 ```
 
-- [ ] **Step 2: write the failing tests** in `src/voxel/light.test.ts`:
+- [ ] **Step 2: write the failing tests** in `tests/voxel/light.test.ts`:
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -164,7 +164,7 @@ describe('LightGrid', () => {
 });
 ```
 
-- [ ] **Step 3: run them to see them fail.** Run `npx vitest run src/voxel/light.test.ts`. Expected: they fail because `./light` does not exist yet.
+- [ ] **Step 3: run them to see them fail.** Run `npx vitest run tests/voxel/light.test.ts`. Expected: they fail because `./light` does not exist yet.
 
 - [ ] **Step 4: write `src/voxel/light.ts`:**
 
@@ -387,12 +387,12 @@ Notes for the implementer:
 - **Spread limits.** A cell at distance `far − 1` gets no neighbours: its neighbours would be `far`, which has no light.
   The spread therefore stops at `far − 1`, and `levels[far − 1]` is the last lit level.
 
-- [ ] **Step 5: run the tests to see them pass.** Run `npx vitest run src/voxel/light.test.ts`. Expected: all pass. If the shaft test is off by one, check `tops`: a cell is above the ground when its middle (`iy + 0.5`) is at or above the ground height.
+- [ ] **Step 5: run the tests to see them pass.** Run `npx vitest run tests/voxel/light.test.ts`. Expected: all pass. If the shaft test is off by one, check `tops`: a cell is above the ground when its middle (`iy + 0.5`) is at or above the ground height.
 
 - [ ] **Step 6: commit.**
 
 ```bash
-git add src/data/tuning.ts src/voxel/light.ts src/voxel/light.test.ts
+git add src/data/tuning.ts src/voxel/light.ts tests/voxel/light.test.ts
 git commit -m "feat(light): a light grid underground, daylight fading 1/12 a metre of the way in"
 ```
 
@@ -402,7 +402,7 @@ git commit -m "feat(light): a light grid underground, daylight fading 1/12 a met
 
 **Files:**
 - Create: `src/render/lightShader.ts`
-- Test: `src/render/lightShader.test.ts`
+- Test: `tests/render/lightShader.test.ts`
 
 **Interfaces:**
 - Consumes `LightGrid` (Task 1): `sx`, `sy`, `sz`, `ox`, `oy`, `oz`, `data`, `version`.
@@ -412,7 +412,7 @@ git commit -m "feat(light): a light grid underground, daylight fading 1/12 a met
   - `injectLight(shader, uniforms)`, which patches a lit material's shader, and `isLit(material)`
   - `LIGHT_KEY`, a suffix for program cache keys
 
-- [ ] **Step 1: write the failing tests** in `src/render/lightShader.test.ts`:
+- [ ] **Step 1: write the failing tests** in `tests/render/lightShader.test.ts`:
 
 ```ts
 import * as THREE from 'three';
@@ -487,7 +487,7 @@ describe('injectLight', () => {
 });
 ```
 
-- [ ] **Step 2: run them to see them fail.** Run `npx vitest run src/render/lightShader.test.ts`. Expected: they fail because the module is missing.
+- [ ] **Step 2: run them to see them fail.** Run `npx vitest run tests/render/lightShader.test.ts`. Expected: they fail because the module is missing.
 
 - [ ] **Step 3: write `src/render/lightShader.ts`:**
 
@@ -629,14 +629,14 @@ export function injectLight(shader: Shader, u: LightUniforms): void {
 }
 ```
 
-- [ ] **Step 4: run the tests to see them pass.** Run `npx vitest run src/render/lightShader.test.ts`. Expected: all pass.
+- [ ] **Step 4: run the tests to see them pass.** Run `npx vitest run tests/render/lightShader.test.ts`. Expected: all pass.
   - If a `replaceOnce` throws on Phong or Lambert, read `THREE.ShaderLib.<name>.fragmentShader` and keep the patch working for all three.
   - The test suite has no WebGL, so the shaders are compiled for real in Task 3's browser check.
 
 - [ ] **Step 5: commit.**
 
 ```bash
-git add src/render/lightShader.ts src/render/lightShader.test.ts
+git add src/render/lightShader.ts tests/render/lightShader.test.ts
 git commit -m "feat(light): the light grid as a 3D texture, and a shader patch for lit materials"
 ```
 
@@ -650,8 +650,8 @@ git commit -m "feat(light): the light grid as a 3D texture, and a shader patch f
   - `src/scene/planetScene.ts`: grid, texture, patching, window follow, block changes, dark caves.
   - `src/game/session.ts`: `debugLight`.
 - Test:
-  - `src/scene/planetScene.light.test.ts` (new, small).
-  - Extend existing tests if any assert the old cave lamp or cave ambient values: search `caveLamp` and `caveAmbient` in `src/**/*.test.ts`.
+  - `tests/scene/planetScene.light.test.ts` (new, small).
+  - Extend existing tests if any assert the old cave lamp or cave ambient values: search `caveLamp` and `caveAmbient` in `tests/**/*.test.ts`.
 
 **Interfaces:**
 - Consumes `LightGrid` and `LightWorld` (Task 1), and `LightTexture`, `injectLight`, `isLit` and `LIGHT_KEY` (Task 2).
@@ -711,7 +711,7 @@ git commit -m "feat(light): the light grid as a 3D texture, and a shader patch f
      without `userData.lit`.
    - In `session.ts`, add `debugLight(x?, y?, z?)` beside the other debug helpers (`debugBelts` and the rest). It
      returns `{ day, lamp, unlit: scene.unlitMaterials() }`.
-7. **Test.** `src/scene/planetScene.light.test.ts` tests what can run without WebGL:
+7. **Test.** `tests/scene/planetScene.light.test.ts` tests what can run without WebGL:
    - The helper patches a lit material once: a second call keeps the same `onBeforeCompile`, and the key ends with
      `LIGHT_KEY`.
    - It leaves a `MeshBasicMaterial` alone.
@@ -719,11 +719,11 @@ git commit -m "feat(light): the light grid as a 3D texture, and a shader patch f
    If the helper cannot be reached without a full scene, export it from a small module, for example
    `src/render/objectPatch.ts`: `patchObjectMaterial(mat, key, world, light)`. Test it there.
 
-- [ ] Write the failing test, run it (`npx vitest run src/scene/planetScene.light.test.ts`), implement, run again, then run `npx tsc --noEmit`.
+- [ ] Write the failing test, run it (`npx vitest run tests/scene/planetScene.light.test.ts`), implement, run again, then run `npx tsc --noEmit`.
 - [ ] Commit, staging by name:
 
 ```bash
-git add src/render/terrainMaterial.ts src/scene/planetScene.ts src/game/session.ts src/scene/planetScene.light.test.ts
+git add src/render/terrainMaterial.ts src/scene/planetScene.ts src/game/session.ts tests/scene/planetScene.light.test.ts
 git commit -m "feat(light): the ground and every lit thing read the light grid; caves are pitch black"
 ```
 
