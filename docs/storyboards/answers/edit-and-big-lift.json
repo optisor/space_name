@@ -1,0 +1,37 @@
+{
+  "board": "edit-and-big-lift",
+  "answers": [
+    {
+      "question": "How do you take back or move the piece you point at?",
+      "pick": "A",
+      "choice": "A. Point, then a key",
+      "note": ""
+    },
+    {
+      "question": "Moving a piece: what comes with it?",
+      "pick": "A",
+      "choice": "A. Everything",
+      "note": ""
+    },
+    {
+      "question": "Taking back a storage unit that still holds things?",
+      "pick": "A",
+      "choice": "A. Refused",
+      "note": ""
+    },
+    {
+      "question": "Which \"4 blocks\" lift do you mean?",
+      "pick": "A",
+      "choice": "A. A 2 × 2 cage",
+      "note": ""
+    },
+    {
+      "question": "The big lift and the small one…",
+      "pick": "A",
+      "choice": "A. Both",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-17T16:14:17.005Z"
+}
