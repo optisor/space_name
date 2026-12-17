@@ -19,6 +19,8 @@ const B = T.base;
 const LEG_TOL = 0.01;
 /** M, the longest leg a saved module may have: a sanity bound, not the tuning's legMax, which may change after a save. */
 const LEG_SANE = 10;
+/** Cells, the tallest run a saved lift may have: a sanity bound, not the tuning's maxHeight, which may change after a save. */
+const LIFT_SANE = 1000;
 const EPS = 1e-9;
 /** Kit kinds an older record may leave out. */
 const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift'];
@@ -69,6 +71,8 @@ export interface BaseJSON {
   charge?: { id: number; kwh: number }[];
   /** Base.legacyPower; left out: true when the record has no poles field, else false. */
   legacyPower?: boolean;
+  /** Older records have no lifts (mines stage 4). */
+  lifts?: Lift[];
 }
 
 /** A module-frame offset turned by yaw into the world, as Three turns an object about y. */
@@ -243,6 +247,15 @@ export function mountCell(p: Pole | Lamp): Cell {
 }
 const sameCell = (a: Cell, b: Vec3): boolean => a.x === b.x && a.y === b.y && a.z === b.z;
 const validFace = (f: unknown): f is number => Number.isInteger(f) && (f as number) >= 0 && (f as number) < MOUNT_SIDES.length;
+/**
+ * A lift (mines stage 4): a column of cells at (x, z) from its bottom cell y0, where the cage floor rests on the floor
+ * below, up to its top cell y1, one above the ground's surface. `cage` is the cage floor's height, m.
+ */
+export interface Lift { id: number; x: number; z: number; y0: number; y1: number; cage: number; fromKit: boolean }
+/** A new lift: its cage at the bottom unless given. */
+export type NewLift = Omit<Lift, 'id' | 'cage'> & { cage?: number };
+/** A refusal: the piece would take a lift's cell (mines stage 4). */
+export const LIFT_HERE = 'The lift runs there';
 /** A wire between two nodes: a node is a pole's id, or a source's (solar array or battery) module id. */
 export interface Wire { a: number; b: number }
 /** In a planned wire, the piece being planned, which has no id yet: `Base.build` puts the new id in its place. */
@@ -296,6 +309,15 @@ export class Base {
   readonly wires: Wire[] = [];
   /** Each battery's charge, kWh, by module id. */
   readonly charge = new Map<number, number>();
+  /** The lifts (mines stage 4), in the order they were laid. */
+  readonly lifts: Lift[] = [];
+  /**
+   * Whether each lift (by id) wants power: set by the session each frame its cage has a target, read by the power step
+   * as the lift's need (power.liftKW while true, nothing otherwise). Not saved.
+   */
+  readonly liftWants = new Map<number, boolean>();
+  /** The lifts that had power in the last power step, or would have (joined to a network with a source) wanting none. */
+  private liftReady = new Set<number>();
   /**
    * A base loaded from a save made before power lines (no poles in it): its generators and extractors run on all its
    * solar arrays together, wherever they stand, until the first pole is built. Saved.
@@ -330,6 +352,41 @@ export class Base {
   /** Whether a lamp got power in the last power step. */
   lampOn(id: number): boolean {
     return this.power.on.has(id);
+  }
+
+  /**
+   * Whether a lift had power in the last power step. One wanting none reads as powered when its top cell is joined to
+   * a network with a source, so its panel can say "No power" before it is asked to move.
+   */
+  liftPowered(id: number): boolean {
+    return this.liftReady.has(id);
+  }
+
+  getLift(id: number): Lift | undefined {
+    return this.lifts.find((l) => l.id === id);
+  }
+
+  addLift(l: NewLift): Lift {
+    const out: Lift = { id: this.nextId++, x: l.x, z: l.z, y0: l.y0, y1: l.y1, cage: l.cage ?? l.y0, fromKit: l.fromKit };
+    this.lifts.push(out);
+    this.revision++;
+    return out;
+  }
+
+  removeLift(id: number): Lift | null {
+    const i = this.lifts.findIndex((l) => l.id === id);
+    if (i < 0) return null;
+    const [l] = this.lifts.splice(i, 1);
+    this.liftWants.delete(id);
+    this.liftReady.delete(id);
+    this.revision++;
+    return l;
+  }
+
+  /** The lift whose run takes a cell, or null. */
+  liftAt(x: number, y: number, z: number): Lift | null {
+    for (const l of this.lifts) if (l.x === x && l.z === z && y >= l.y0 && y <= l.y1) return l;
+    return null;
   }
 
   /** Adds a machine with a new id. */
@@ -500,9 +557,10 @@ export class Base {
    * Builds a placement (base part 1b, 5): placed from the kit (`fromKit`) it leaves the kit; free building takes nothing.
    * A pole's or source's planned wires are made, to their nodes still standing.
    */
-  build(p: Placement | HatchPlacement | BeltPlacement | PolePlacement | LampPlacement, fromKit: boolean): void {
+  build(p: Placement | HatchPlacement | BeltPlacement | PolePlacement | LampPlacement | LiftPlacement, fromKit: boolean): void {
     let id: number | null = null, wires: Wire[] | undefined;
-    if (p.kind === 'hatch') this.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit });
+    if (p.kind === 'lift') this.addLift({ x: p.x, z: p.z, y0: p.y0, y1: p.y1, fromKit });
+    else if (p.kind === 'hatch') this.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit });
     else if (p.kind === 'belt') this.addBelt({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit, floor: p.floor, ...(p.up ? { up: true } : {}) });
     else if (p.kind === 'pole') [id, wires] = [this.addPole({ x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit, face: p.face }).id, p.wires];
     else if ('legs' in p) [id, wires] = [this.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, fromKit }).id, p.wires];
@@ -518,8 +576,10 @@ export class Base {
     else if (p.kind === 'belt') [kind, fromKit] = [p.belt.up ? 'upbelt' : 'belt', p.belt.fromKit];
     else if (p.kind === 'pole') [kind, fromKit] = ['pole', p.pole.fromKit];
     else if (p.kind === 'lamp') [kind, fromKit] = [p.lamp.kind, p.lamp.fromKit];
+    else if (p.kind === 'lift') [kind, fromKit] = ['lift', p.lift.fromKit];
     else [kind, fromKit] = [p.module.kind, !!p.module.fromKit];
     if (p.kind === 'hatch') this.removeHatch(p.hatch.id);
+    else if (p.kind === 'lift') this.removeLift(p.lift.id);
     else if (p.kind === 'belt') this.removeBelt(p.belt.id);
     else if (p.kind === 'pole') this.removePole(p.pole.id);
     else if (p.kind === 'lamp') this.removeLamp(p.lamp.id);
@@ -834,6 +894,7 @@ export class Base {
       wires: this.wires.map((w) => ({ a: w.a, b: w.b })),
       charge: [...this.charge].map(([id, kwh]) => ({ id, kwh })),
       legacyPower: this.legacyPower,
+      lifts: this.lifts.map((l) => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, y1: l.y1, cage: l.cage + 0, fromKit: l.fromKit })),
     };
   }
 
@@ -956,11 +1017,24 @@ export class Base {
             b.charge.set(c.id as number, Math.min(T.power.batteryKWh, Math.max(0, c.kwh)));
           }
         }
+        // Older records have no lifts (mines stage 4). A cage saved mid-move loads on the nearest whole metre of its run;
+        // the session puts it on the nearest stop once it has the world.
+        if (o.lifts !== undefined) {
+          if (!Array.isArray(o.lifts)) throw bad();
+          for (const l of o.lifts as Partial<Lift>[]) {
+            if (!l || typeof l !== 'object' || ![l.x, l.z, l.y0, l.y1].every(Number.isInteger) || typeof l.fromKit !== 'boolean' || !fin(l.cage)) throw bad();
+            const y0 = l.y0 as number, y1 = l.y1 as number;
+            if (y1 <= y0 || y1 - y0 >= LIFT_SANE) throw bad();
+            if (b.lifts.some((o2) => o2.x === l.x && o2.z === l.z && o2.y0 <= y1 && y0 <= o2.y1)) throw bad();
+            const cage = Math.min(y1, Math.max(y0, Math.round(l.cage)));
+            b.lifts.push({ id: newId(l.id), x: l.x as number, z: l.z as number, y0, y1, cage, fromKit: l.fromKit });
+          }
+        }
         const kit = o.kit as Partial<Record<BuildKind, unknown>> | null;
         if (!kit || typeof kit !== 'object') throw bad();
         // How many of a kind stand in the base.
         const placed = (k: BuildKind): number => k === 'belt' ? b.belts.filter((t) => !t.up).length
-          : k === 'upbelt' ? b.belts.filter((t) => t.up).length : k === 'lift' ? 0 : k === 'pole' ? b.poles.length
+          : k === 'upbelt' ? b.belts.filter((t) => t.up).length : k === 'lift' ? b.lifts.length : k === 'pole' ? b.poles.length
           : k === 'lamp' || k === 'polelamp' ? b.lamps.filter((l) => l.kind === k).length : b.modules.filter((m) => m.kind === k).length;
         for (const k of BUILD_KINDS) {
           // An older record has no storage units, belt metres, poles, batteries, lamps, upright belts or lifts in its kit:
@@ -1071,7 +1145,24 @@ export class Base {
         if (p) users.push({ id: m.id, x: p.x, y: p.y, z: p.z, kw: kind === 'generator' ? genWant : extWant, flexible: true });
       }
     }
+    // A lift is a fixed user at its top cell's middle while it wants power (mines stage 4), else not a user at all.
+    for (const l of this.lifts) if (this.liftWants.get(l.id)) users.push({ id: l.id, ...liftPoint(l), kw: T.power.liftKW });
     const r = stepPower({ nodes, wires, users, charge: this.charge }, hours);
+    // Which lifts have power: a wanting one when it got it; one wanting none when it would join a network with a source.
+    const ready = new Set<number>();
+    if (this.lifts.length) {
+      const net = networks(this, nodes.map((nd) => nd.id)), sourced = new Set<number>();
+      for (const nd of nodes) if (nd.kw !== undefined || nd.battery) sourced.add(net.get(nd.id)!);
+      for (const l of this.lifts) {
+        if (this.liftWants.get(l.id)) {
+          if (r.on.has(l.id)) ready.add(l.id);
+          continue;
+        }
+        const at = nearestNode(nodes, liftPoint(l), net);
+        if (at !== null && sourced.has(net.get(at)!)) ready.add(l.id);
+      }
+    }
+    this.liftReady = ready;
 
     let genKW = 0, extKW = 0;
     for (const m of this.modules) {
@@ -1128,6 +1219,8 @@ export class Base {
     // However the footprint is turned, a block whose middle is within its half diagonal of the margin touches it.
     const reach = P.margin + Math.SQRT1_2;
     if (this.hatchAt(b.x, b.y, b.z)) return true;
+    // The block under a lift's bottom: its cage rests on it there.
+    if (this.liftAt(b.x, b.y + 1, b.z)?.y0 === b.y + 1) return true;
     // The cell under a belt metre, and the ground in its own cell: the metre stands on them.
     for (const t of this.belts) if (t.x === b.x && t.z === b.z && (t.y - 1 === b.y || t.y === b.y)) return true;
     // A pole's or lamp's cells, and the cell it is fixed to: the block a floor pole or a pole lamp stands on, a
@@ -1302,6 +1395,7 @@ export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): Hatc
     return out;
   };
   if (Math.hypot(cell.x + 0.5 - env.lander.x, cell.z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
+  if (base.liftAt(cell.x, cell.y, cell.z) || base.liftAt(cell.x, cell.y + 1, cell.z)) return fail(LIFT_HERE);
   for (const k of [0, 1]) if (env.world(cell.x, cell.y + k, cell.z) !== EMPTY) return fail('Blocked');
   const below = env.world(cell.x, cell.y - 1, cell.z);
   if (below === UNKNOWN) return fail('Blocked');
@@ -1399,7 +1493,7 @@ function rampRoom(base: Base, nb: Belt, world: CellAt): string | null {
   const was = linkBelts(base.belts), belts = [...base.belts, nb], now = linkBelts(belts), m = belts.length - 1;
   const check = (b: Belt, up: number): string | null => {
     const { x, z } = b, y = b.y + up;
-    if (world(x, y, z) !== EMPTY || base.beltAt(x, y, z) || base.powerPieceAt(x, y, z)) return 'No room for the ramp';
+    if (world(x, y, z) !== EMPTY || base.beltAt(x, y, z) || base.powerPieceAt(x, y, z) || base.liftAt(x, y, z)) return 'No room for the ramp';
     return wireHits(base, cellBox({ x, y, z })) ? ON_WIRE : null;
   };
   for (let k = 0; k <= m; k++) {
@@ -1443,6 +1537,7 @@ export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPl
     return out;
   };
   if (Math.hypot(cell.x + 0.5 - env.lander.x, cell.z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
+  if (base.liftAt(cell.x, cell.y, cell.z)) return fail(LIFT_HERE);
   if (env.world(cell.x, cell.y, cell.z) !== EMPTY && floor === null) return fail('Blocked');
   if (base.tipsOutAt(cell.x, cell.y, cell.z)) return fail(TIPS_OUT);
   if (floor !== null && floor > T.belts.maxFloor + EPS) return fail(TOO_FULL);
@@ -1485,6 +1580,8 @@ export function planUpBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): Belt
   };
   const { x, y, z } = cell;
   if (Math.hypot(x + 0.5 - env.lander.x, z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
+  // Its own cell, and the cell over it that what it carries tips out into.
+  if (base.liftAt(x, y, z) || base.liftAt(x, y + 1, z)) return fail(LIFT_HERE);
   if (env.world(x, y, z) !== EMPTY || env.floorAt?.(cell) != null || base.beltAt(x, y, z)) return fail('Blocked');
   const below = env.world(x, y - 1, z), under = base.beltAt(x, y - 1, z);
   if (below === UNKNOWN) return fail('Blocked');
@@ -1503,6 +1600,61 @@ export function planUpBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): Belt
   if (base.rampUnder(x, y, z) || base.rampUnder(x, y + 1, z)) return fail(RAMP_UNDER);
   if (wireHits(base, cellBox(cell, 2))) return fail(ON_WIRE);
   const why = env.short('upbelt');
+  return why ? fail(why) : out;
+}
+
+/** What laying a lift needs from the world. */
+export interface LiftEnv {
+  /** Whether a world cell is open (no ground or block in it). */
+  open(ix: number, iy: number, iz: number): boolean;
+  /** The ground's surface height over a column's middle, m: the planet's undug ground, not the shaft's floor. */
+  surface(x: number, z: number): number;
+  /** Why the kit cannot give a piece, or null. */
+  short(kind: BuildKind): string | null;
+}
+/** A lift to lay: its column (x, z) from its bottom cell y0 to its top cell y1. */
+export interface LiftPlacement { kind: 'lift'; x: number; z: number; y0: number; y1: number; why: string | null }
+
+/**
+ * Works out a lift laid from an aimed floor cell (mines stage 4): the cell open on closed ground; the run going up
+ * through open cells to the first cell whose middle is at or over the ground's surface plus 1, its top (y1), open too;
+ * no taller than lift.maxHeight; at least 2 of its cells under the surface (a shaft, not a pit); no belt, upright belt
+ * or its tip-out, belt ramp, pole, lamp, hatch, other lift, machine, the builder, an arm post or the loading port in
+ * any cell of it; no wire through it; then the kit.
+ */
+export function planLift(base: Base, cell: Cell, env: LiftEnv): LiftPlacement {
+  const { x, z } = cell;
+  const out: LiftPlacement = { kind: 'lift', x, z, y0: cell.y, y1: cell.y, why: null };
+  const fail = (why: string): LiftPlacement => {
+    out.why = why;
+    return out;
+  };
+  if (!env.open(x, cell.y, z)) return fail('Blocked');
+  if (env.open(x, cell.y - 1, z)) return fail('Needs ground under it');
+  const surface = env.surface(x + 0.5, z + 0.5), top = surface + 1, max = T.lift.maxHeight;
+  let y1 = cell.y;
+  for (; y1 + 0.5 < top - EPS; y1++) {
+    if (y1 - cell.y + 1 > max) return fail('Too tall for a lift');
+    if (!env.open(x, y1, z)) return fail('Blocked');
+  }
+  out.y1 = y1;
+  if (y1 - cell.y + 1 > max) return fail('Too tall for a lift');
+  if (!env.open(x, y1, z)) return fail('Blocked');
+  // How many of its cells are under the ground: a shaft at least 2 deep.
+  let under = 0;
+  for (let y = cell.y; y <= y1 && y + 0.5 < surface - EPS; y++) under++;
+  if (under < 2) return fail('Lay it at the bottom of a shaft');
+  const rect = hatchRect(cell);
+  for (let y = cell.y; y <= y1; y++) {
+    if (base.beltAt(x, y, z) || base.tipsOutAt(x, y, z) || base.rampUnder(x, y, z)) return fail('Blocked');
+    if (base.powerPieceAt(x, y, z) || base.hatchAt(x, y, z) || base.liftAt(x, y, z)) return fail('Blocked');
+  }
+  const y0 = cell.y, yTop = y1 + 1;
+  if (base.modules.some((m) => m.y - Math.max(0, ...m.legs) < yTop && m.y + MODULES[m.kind].height > y0 && overlap(rect, rectOf(m)))) return fail('Blocked');
+  if (base.builder && base.builder.y < yTop && base.builder.y + B.builder.size[1] > y0 && overlap(rect, builderRect(base.builder))) return fail('Blocked');
+  if (fixtures(base).some((f) => overlap(rect, f))) return fail('Blocked');
+  if (wireHits(base, cellBox(cell, y1 - y0 + 1))) return fail(ON_WIRE);
+  const why = env.short('lift');
   return why ? fail(why) : out;
 }
 
@@ -1529,13 +1681,18 @@ export function wirePoint(base: Base, id: number): Vec3 | null {
   return m && isSource(m.kind) ? accessPoint(m) : null;
 }
 
+/** Where a lift joins power (mines stage 4): its top cell's middle. */
+export const liftPoint = (l: { x: number; z: number; y1: number }): Vec3 => ({ x: l.x + 0.5, y: l.y1 + 0.5, z: l.z + 0.5 });
+
 /**
- * Where a power user is, for joining and wire distance: a wall lamp's cell middle, a pole lamp's light, a generator's or
- * extractor's middle 1 m up; null for anything else.
+ * Where a power user is, for joining and wire distance: a wall lamp's cell middle, a pole lamp's light, a lift's top
+ * cell's middle, a generator's or extractor's middle 1 m up; null for anything else.
  */
 export function userPoint(base: Base, id: number): Vec3 | null {
   const l = base.lamps.find((o) => o.id === id);
   if (l) return { x: l.x + 0.5, y: l.y + (l.kind === 'polelamp' ? T.power.poleLampLight : 0.5), z: l.z + 0.5 };
+  const lift = base.getLift(id);
+  if (lift) return liftPoint(lift);
   const m = base.get(id);
   return m && (m.kind === 'generator' || m.kind === 'extractor') ? { x: m.x, y: m.y + 1, z: m.z } : null;
 }
@@ -1643,6 +1800,8 @@ function pieceBoxes(base: Base): WireBox[] {
   for (const h of base.hatches) out.push(cellBox(h, 2));
   // A belt metre's cell, and the cells over it its ramp rises into; a column's top metre's, and the cell it tips out into.
   for (const b of base.belts) out.push(cellBox(b, b.up ? (base.tipsOutAt(b.x, b.y + 1, b.z) ? 2 : 1) : 1 + base.rampUp(b)));
+  // A lift's whole run.
+  for (const l of base.lifts) out.push(cellBox({ x: l.x, y: l.y0, z: l.z }, l.y1 - l.y0 + 1));
   const u = base.builder;
   if (u) out.push(boxOf(builderRect(u), u.y, u.y + B.builder.size[1]), postBox(builderPost(u), u.yaw));
   const pt = base.port;
@@ -1769,8 +1928,10 @@ export function planPole(base: Base, cell: Cell, env: PowerEnv): PolePlacement {
     return out;
   };
   const { x, y, z } = cell;
+  if (base.liftAt(x, y, z)) return fail(LIFT_HERE);
   if (!env.open(x, y, z) || taken(base, x, y, z)) return fail('Blocked');
   const floor = !env.open(x, y - 1, z) && env.open(x, y + 1, z);
+  if (floor && base.liftAt(x, y + 1, z)) return fail(LIFT_HERE);
   if (floor && taken(base, x, y + 1, z)) return fail('Blocked');
   if (base.tipsOutAt(x, y, z) || (floor && base.tipsOutAt(x, y + 1, z))) return fail(TIPS_OUT);
   if (base.rampUnder(x, y, z) || (floor && base.rampUnder(x, y + 1, z))) return fail(RAMP_UNDER);
@@ -1803,6 +1964,7 @@ export function planLamp(base: Base, kind: LampKind, cell: Cell, env: PowerEnv):
     return out;
   };
   const { x, y, z } = cell;
+  if (base.liftAt(x, y, z) || (kind === 'polelamp' && base.liftAt(x, y + 1, z))) return fail(LIFT_HERE);
   if (!env.open(x, y, z) || taken(base, x, y, z)) return fail('Blocked');
   if (base.tipsOutAt(x, y, z) || (kind === 'polelamp' && base.tipsOutAt(x, y + 1, z))) return fail(TIPS_OUT);
   if (kind === 'lamp') {
@@ -1828,6 +1990,7 @@ export function planLamp(base: Base, kind: LampKind, cell: Cell, env: PowerEnv):
  * or a lamp in it, a machine's, the builder's or a hatch's footprint, a belt ramp under it, a wire through it.
  */
 export function blockRefusal(base: Base, b: Cell): string | null {
+  if (base.liftAt(b.x, b.y, b.z)) return LIFT_HERE;
   if (base.beltAt(b.x, b.y, b.z)) return "Can't place a block on a belt";
   if (base.tipsOutAt(b.x, b.y, b.z)) return TIPS_OUT;
   const piece = base.powerPieceAt(b.x, b.y, b.z);
@@ -1847,6 +2010,7 @@ export function digRefusal(base: Base, b: Cell): string {
   const piece = base.powerPieceAt(b.x, b.y, b.z) ?? base.poles.find((p) => sameCell(mountCell(p), b))
     ?? base.lamps.find((l) => sameCell(mountCell(l), b));
   if (piece) return 'kind' in piece ? 'A lamp is fixed to it: take it back first' : 'A power pole stands on it: take it back first';
+  if (base.liftAt(b.x, b.y + 1, b.z)?.y0 === b.y + 1) return 'The lift stands on it';
   return 'Protected by a module';
 }
 
@@ -2014,6 +2178,7 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
   if (hullBlocked(kind, out.x, y, out.z, out.yaw, env.world)) return fail('Blocked');
   // A pole or lamp under, in or over its footprint, between its feet and its top.
   const feet = y - Math.max(0, ...out.legs), roof = y + MODULES[kind].height;
+  if (base.lifts.some((l) => l.y0 < roof && l.y1 + 1 > feet && own.some((r) => overlap(r, hatchRect(l))))) return fail(LIFT_HERE);
   const pieces: (Pole | Lamp)[] = [...base.poles, ...base.lamps];
   if (pieces.some((p) => p.y < roof && p.y + cellsTall(p) > feet && own.some((r) => overlap(r, hatchRect(p))))) return fail('Blocked');
   // Its footprint from its feet to its roof, and its arm's post.
@@ -2055,7 +2220,7 @@ function moduleT(m: Module, eye: Vec3, dir: Vec3, maxT: number): number {
 
 /** A machine, a hatch, a belt metre, a pole or a lamp: what X takes back. */
 export type Piece = { kind: 'module'; module: Module } | { kind: 'hatch'; hatch: Hatch } | { kind: 'belt'; belt: Belt }
-  | { kind: 'pole'; pole: Pole } | { kind: 'lamp'; lamp: Lamp };
+  | { kind: 'pole'; pole: Pole } | { kind: 'lamp'; lamp: Lamp } | { kind: 'lift'; lift: Lift };
 
 /** The machine, hatch, belt metre, pole or lamp a view ray meets first within reach, or null. */
 export function pickPiece(base: Base, eye: Vec3, dir: Vec3, reach: number): Piece | null {
@@ -2081,6 +2246,12 @@ export function pickPiece(base: Base, eye: Vec3, dir: Vec3, reach: number): Piec
     const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [l.x, l.y, l.z], [l.x + 1, l.y + cellsTall(l), l.z + 1], bestT);
     if (t < bestT) [best, bestT] = [{ kind: 'lamp', lamp: l }, t];
   }
+  // A lift by its whole run; not from inside it, where every look would meet it.
+  for (const l of base.lifts) {
+    if (insideLift(l, eye)) continue;
+    const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [l.x, l.y0, l.z], [l.x + 1, l.y1 + 1, l.z + 1], bestT);
+    if (t < bestT) [best, bestT] = [{ kind: 'lift', lift: l }, t];
+  }
   return best;
 }
 
@@ -2091,10 +2262,15 @@ export function pickPiece(base: Base, eye: Vec3, dir: Vec3, reach: number): Piec
 export function takeBackRefusal(base: Base, p: Piece, chest: Vec3): string | null {
   if (p.kind === 'module') return removeRefusal(base, p.module.id, chest);
   if (p.kind === 'belt' && p.belt.up && base.beltAt(p.belt.x, p.belt.y + 1, p.belt.z)?.up) return 'Take the metres above it back first';
+  if (p.kind === 'lift') return insideLift(p.lift, chest) ? 'You are in the lift' : null;
   if (p.kind === 'belt' || p.kind === 'pole' || p.kind === 'lamp') return null;
   const r = base.roomHere(chest);
   return r && r.sides.some((s) => s.id === p.hatch.id) ? 'You are in its room' : null;
 }
+
+/** Whether a point is inside a lift's run. */
+const insideLift = (l: Lift, p: Vec3): boolean =>
+  p.x >= l.x && p.x <= l.x + 1 && p.z >= l.z && p.z <= l.z + 1 && p.y >= l.y0 && p.y <= l.y1 + 1;
 
 /** Why X may not take a machine back (base design, 5), or null: you are inside it. */
 export function removeRefusal(base: Base, id: number, chest: Vec3): string | null {

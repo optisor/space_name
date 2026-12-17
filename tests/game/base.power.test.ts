@@ -920,3 +920,72 @@ describe('fix wave', () => {
     });
   });
 });
+
+describe('lifts on the power networks', () => {
+  const LEGS = [0.2, 0.2, 0.2, 0.2];
+  const lines = (b: Base, sun: number) => baseScreen(b.screenState(sun)).map((l) => l.text);
+  /**
+   * One solar array (2 kW in full sun), a pole wired to it, three lamps near the pole (2.0, 2.6 and 4.0 m away along
+   * the ground) and a lift whose top cell's middle is 3 m from the pole.
+   */
+  function rig(): { base: Base; solar: number; pole: number; lamps: number[]; lift: number } {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    const pole = base.addPole({ x: 8, y: 0, z: -1, bracket: false, fromKit: true }).id;
+    base.addWire(solar, pole);
+    const lamps = [[10, 1, -1], [12, 1, -1], [8, 1, 2]].map(([x, y, z]) => base.addLamp({ kind: 'lamp', x, y, z, fromKit: true }).id);
+    const lift = base.addLift({ x: 8, z: -4, y0: -10, y1: 1, fromKit: true }).id;
+    return { base, solar, pole, lamps, lift };
+  }
+
+  it('a lift is a user at its top cell\'s middle', () => {
+    const { base, lift } = rig();
+    expect(userPoint(base, lift)).toEqual({ x: 8.5, y: 1.5, z: -3.5 });
+  });
+
+  it('wanting nothing, it draws nothing, and reads as powered when joined to a network with a source', () => {
+    const { base, lamps, lift } = rig();
+    base.step(1, 1, () => 0);
+    expect(base.power.networks[0].usedKW).toBeCloseTo(0.3, 9);
+    for (const id of lamps) expect(base.lampOn(id)).toBe(true);
+    expect(base.liftPowered(lift)).toBe(true);
+    // At night with no battery the network still has its solar array: it reads as powered until it is asked to move.
+    base.step(1, 0, () => 0);
+    expect(base.liftPowered(lift)).toBe(true);
+    // Near no node, or near a pole with no source.
+    const far = base.addLift({ x: 40, z: 40, y0: -10, y1: 1, fromKit: false }).id;
+    base.addPole({ x: 30, y: 0, z: -30, bracket: false, fromKit: true });
+    const lone = base.addLift({ x: 31, z: -31, y0: -10, y1: 1, fromKit: false }).id;
+    base.step(1, 1, () => 0);
+    expect(base.liftPowered(far)).toBe(false);
+    expect(base.liftPowered(lone)).toBe(false);
+    expect(base.liftPowered(999)).toBe(false);
+  });
+
+  it(`wanting, it draws ${T.power.liftKW} kW; short of that it is off, the furthest users along the wires off first`, () => {
+    const { base, pole, lamps, lift } = rig();
+    base.liftWants.set(lift, true);
+    base.step(1, 1, () => 0);
+    // 3.3 kW wanted of 2: the lamp 4 m out goes off, then the lift (3 m); the two nearer lamps stay lit.
+    expect(base.lampOn(lamps[0])).toBe(true);
+    expect(base.lampOn(lamps[2])).toBe(true);
+    expect(base.lampOn(lamps[1])).toBe(false);
+    expect(base.liftPowered(lift)).toBe(false);
+    expect(base.power.networks[0].offUsers.sort()).toEqual([lamps[1], lift].sort());
+    const t = lines(base, 1);
+    expect(t).toContain('1 lamp off: not enough power');
+    expect(t).toContain('1 machine off: not enough power');
+    // A second array: 4 kW is enough for all.
+    const two = base.add({ kind: 'solar', x: 0, y: 0.2, z: 8, yaw: 0, legs: [...LEGS] }).id;
+    base.addWire(two, pole);
+    base.step(1, 1, () => 0);
+    expect(base.liftPowered(lift)).toBe(true);
+    for (const id of lamps) expect(base.lampOn(id)).toBe(true);
+    expect(base.power.networks[0].usedKW).toBeCloseTo(T.power.liftKW + 0.3, 9);
+    // Done wanting: it draws nothing again.
+    base.liftWants.set(lift, false);
+    base.step(1, 1, () => 0);
+    expect(base.power.networks[0].usedKW).toBeCloseTo(0.3, 9);
+    expect(base.liftPowered(lift)).toBe(true);
+  });
+});

@@ -425,6 +425,13 @@ export const TUNING = {
     upKit: 30,       // upright belt metres in the starter kit (mines stage 3)
     upRise: 0.6,     // share of a column's top metre spent rising to its lip before tipping forward onto the belt in front
   },
+  // The lift (mines design, 4): a 1 m cage up a shaft, laid with one click from its floor to one above the surface.
+  lift: {
+    speed: 2,          // m/s the cage moves
+    maxHeight: 40,     // cells, the tallest run one lift may have
+    cageHeight: 2.2,   // m, the cage's height over its floor
+    callReach: 2.5,    // m from a call button (or the cage) that E works it
+  },
   // Light underground (mines design, 1 and 2): daylight fading with the way in from the open sky, and lamp light.
   light: {
     dayFall: 1 / 12,       // daylight lost per metre of the way in: none left 12 m in
