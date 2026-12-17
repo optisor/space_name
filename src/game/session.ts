@@ -28,7 +28,7 @@ import { NO_SHAPE, type BaseShape } from './baseShape';
 import { BaseView } from './baseView';
 import { BeltView } from './beltView';
 import { spillSaved } from './belts';
-import { BuildMode, buildKeyIndex, type BuildPlacement } from './buildMode';
+import { BuildMode, aimUpBeltCell, buildKeyIndex, type BuildPlacement } from './buildMode';
 import { BuilderUnit, builderSpot, canMake, type JobOut } from './builderUnit';
 import { builderScreenState, takeAllText, type BuilderScreenState, type BuilderSource } from './builderScreen';
 import { BuilderView } from './builderView';
@@ -1977,11 +1977,15 @@ export class GameSession {
       aimCell: () => this.scene.dig?.aim(cam.position, dir, T.base.reach)?.place ?? null,
       // Where a block would go: the aimed partial ground itself, unless it is kept for a piece (conveyor belts, 2); the
       // metre then rests on top of that ground.
-      beltCell: () => {
-        const d = this.scene.dig, a = d?.aim(cam.position, dir, T.base.reach);
-        return d && a ? d.placeTarget(a, this.keepBlock).at : null;
-      },
+      beltCell: () => this.groundCell(cam.position, dir),
+      upBeltCell: () => aimUpBeltCell(this.base, cam.position, dir, T.base.reach, this.groundCell(cam.position, dir)),
     });
+  }
+
+  /** The cell a block would go into where the ray meets the ground, or null. */
+  private groundCell(eye: Vec3, dir: Vec3): Cell | null {
+    const d = this.scene.dig, a = d?.aim(eye, dir, T.base.reach);
+    return d && a ? d.placeTarget(a, this.keepBlock).at : null;
   }
 
   /** A block a piece stands on or in: digging and placing leave it whole. */

@@ -266,7 +266,8 @@ export class BeltView {
     for (let k = 0; k < n; k++) {
       this.q.setFromEuler(this.e.set(0, this.uyaw[k], 0, 'YXZ'));
       for (let u = phase; u < 1; u += gap) {
-        this.m.compose(this.p.set(this.ux[k], this.uy[k] + u, this.uz[k]), this.q, this.s.set(1, 1, 1));
+        // A bucket near the top is held under the rails' top.
+        this.m.compose(this.p.set(this.ux[k], this.uy[k] + Math.min(u, 1 - UP.bucketH), this.uz[k]), this.q, this.s.set(1, 1, 1));
         buckets.setMatrixAt(c++, this.m);
       }
     }

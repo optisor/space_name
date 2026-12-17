@@ -4,7 +4,7 @@ import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import {
-  TOO_FULL, aimGround, dirFacing, hatchYaw, plan, planBelt, planHatch, planLamp, planPole, planUpBelt, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
+  TOO_FULL, aimGround, dirFacing, hatchYaw, plan, planBelt, planHatch, pickPiece, planLamp, planPole, planUpBelt, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
   type HatchPlacement, type LampPlacement, type PlaceEnv, type Placement, type PolePlacement, type PowerEnv,
 } from './base';
 import { MODULE_KEY } from './baseView';
@@ -36,7 +36,7 @@ type GhostKind = BuildKind | 'bracket';
  * hatch's), and the cell a block would go into where you aim (a belt's: the aimed partial ground itself, as a block
  * would replace it).
  */
-export interface BuildEnv { place: PlaceEnv; hatch: HatchEnv; belt: BeltEnv; power: PowerEnv; aimCell: () => Cell | null; beltCell: () => Cell | null }
+export interface BuildEnv { place: PlaceEnv; hatch: HatchEnv; belt: BeltEnv; power: PowerEnv; aimCell: () => Cell | null; beltCell: () => Cell | null; upBeltCell?: () => Cell | null }
 
 /**
  * A belt metre in a cell, or where its ground is too full for one, in the cell above standing on that ground when that
@@ -60,6 +60,19 @@ function powerOrAbove<P extends { why: string | null }>(cell: Cell, env: BuildEn
   const fill: PowerEnv = { ...env.power, open: (x, y, z) => !(x === cell.x && y === cell.y && z === cell.z) && open(x, y, z) };
   const up = planAt({ x: cell.x, y: cell.y + 1, z: cell.z }, fill);
   return up.why ? p : up;
+}
+
+/**
+ * The cell an upright belt aims at: the cell of an upright metre the view meets before the ground (so the next one
+ * goes on top of it), else the ground's cell (`ground`, where a block would go).
+ */
+export function aimUpBeltCell(base: Base, eye: Vec3, dir: Vec3, reach: number, ground: Cell | null): Cell | null {
+  const hit = pickPiece(base, eye, dir, reach);
+  if (hit?.kind !== 'belt' || !hit.belt.up) return ground;
+  const b = hit.belt;
+  if (ground && Math.hypot(ground.x + 0.5 - eye.x, ground.y + 0.5 - eye.y, ground.z + 0.5 - eye.z)
+    < Math.hypot(b.x + 0.5 - eye.x, b.y + 0.5 - eye.y, b.z + 0.5 - eye.z) - 1) return ground;
+  return { x: b.x, y: b.y, z: b.z };
 }
 
 /** A belt metre's direction from the build yaw: the way you face (the view's yaw turns −z, its heading being yaw + π). */
@@ -145,9 +158,9 @@ export class BuildMode {
       return null;
     }
     const inCell = kind === 'belt' || kind === 'upbelt' || kind === 'pole' || kind === 'lamp' || kind === 'polelamp';
-    let hit: Vec3 | null = kind === 'hatch' ? env.aimCell() : inCell ? env.beltCell() : aimGround(solid, eye, dir, B.reach);
+    let hit: Vec3 | null = kind === 'hatch' ? env.aimCell() : kind === 'upbelt' && env.upBeltCell ? env.upBeltCell() : inCell ? env.beltCell() : aimGround(solid, eye, dir, B.reach);
     // Aiming at an upright metre, an upright belt goes on top of it.
-    if (hit && kind === 'upbelt' && base.belts.some((b) => b.up && b.x === hit!.x && b.y === hit!.y && b.z === hit!.z)) hit = { x: hit.x, y: hit.y + 1, z: hit.z };
+    if (hit && kind === 'upbelt' && base.beltAt(hit.x, hit.y, hit.z)?.up) hit = { x: hit.x, y: hit.y + 1, z: hit.z };
     if (!hit) {
       this.placement = null;
       this.hide();

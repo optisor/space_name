@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { BUILD_KINDS } from '../../src/data/modules';
 import { Base, MOUNT_SIDES, dirFacing, planLamp, planPole, type BeltEnv, type HatchEnv, type PlaceEnv, type PowerEnv } from '../../src/game/base';
-import { BuildMode, buildKeyIndex, snapYaw, type BuildEnv } from '../../src/game/buildMode';
+import { BuildMode, aimUpBeltCell, buildKeyIndex, snapYaw, type BuildEnv } from '../../src/game/buildMode';
 import { ModelMaterials } from '../../src/game/itemModels';
 import type { Solidity } from '../../src/game/player';
 import { EMPTY, type Cell } from '../../src/game/rooms';
@@ -292,6 +292,28 @@ describe('build mode', () => {
     base.addBelt({ x: 20, y: 0, z: 0, dir: 0, fromKit: true, floor: 0, up: true });
     const top = b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, env({ cell: { x: 20, y: 0, z: 0 } }))!;
     expect(top).toMatchObject({ up: true, x: 20, y: 1, z: 0 });
+  });
+
+  it('aims at an upright metre the view meets before the ground, else the ground cell', () => {
+    const base = new Base();
+    for (let y = 0; y < 3; y++) base.addBelt({ x: 20, y, z: 0, dir: 0, fromKit: true, floor: 0, up: true });
+    const eye = { x: 20.5, y: 2.5, z: 4 }, dir = { x: 0, y: 0, z: -1 };
+    expect(aimUpBeltCell(base, eye, dir, 10, { x: 20, y: -1, z: -5 })).toEqual({ x: 20, y: 2, z: 0 });
+    expect(aimUpBeltCell(base, eye, { x: 0, y: 0, z: 1 }, 10, { x: 20, y: 0, z: 9 })).toEqual({ x: 20, y: 0, z: 9 });
+    // A ground cell clearly nearer than the metre wins.
+    expect(aimUpBeltCell(base, eye, dir, 10, { x: 20, y: 2, z: 3 })).toEqual({ x: 20, y: 2, z: 3 });
+  });
+
+  it('swaps the ghost between a belt and an upright metre', () => {
+    const { b, added } = mode();
+    b.start(0);
+    b.choose(5);
+    b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env());
+    const flat = added[0];
+    b.choose(10);
+    b.update(T.base.recheck, new Base(), EYE, AT_GROUND, FLAT, env());
+    expect(added[0]).not.toBe(flat);
+    expect(new THREE.Box3().setFromObject(added[0]).getSize(new THREE.Vector3()).y).toBeGreaterThan(0.9);
   });
 
   it('takes its ghost out on dispose', () => {

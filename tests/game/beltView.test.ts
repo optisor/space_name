@@ -180,4 +180,34 @@ describe('the belt view (conveyor belts, 4)', () => {
     expect(box.min.y).toBeCloseTo(0, 6);
     expect(box.max.y).toBeCloseTo(1, 1);
   });
+
+  it('puts each upright metre\'s rails to the sides of its facing, and wraps a bucket back to the bottom', () => {
+    const { v } = view(), base = new Base();
+    v.warmed();
+    for (const dir of [0, 1, 2, 3] as Dir[]) base.addBelt({ x: 10 * dir, y: 0, z: 0, dir, fromKit: true, floor: 0, up: true });
+    v.sync(base);
+    const rails = v.meshes[4];
+    // dir 0 carries +z: rails to ±x; dir 1 (+x): rails to ∓z.
+    const a = at(rails, 0), b = at(rails, 1), c = at(rails, 2), d = at(rails, 3);
+    expect(Math.abs(b.x - a.x)).toBeGreaterThan(0.6);
+    expect(a.z).toBeCloseTo(b.z, 6);
+    expect(Math.abs(d.z - c.z)).toBeGreaterThan(0.6);
+    expect(c.x).toBeCloseTo(d.x, 6);
+    // Half a gap on, a bucket is back near the bottom.
+    v.update(base, 0);
+    const before = at(v.meshes[5], 0).y;
+    v.update(base, 0.5 / T.belts.speed);
+    expect(at(v.meshes[5], 0).y).toBeCloseTo(before, 6);
+  });
+
+  it('grows with upright metres too', () => {
+    const { v, added } = view(2), base = new Base();
+    v.warmed();
+    for (let y = 0; y < 9; y++) base.addBelt({ x: 0, y, z: 0, dir: 0, fromKit: true, floor: 0, up: true });
+    v.update(base, 0);
+    expect(v.capacity).toBeGreaterThanOrEqual(9);
+    expect(added).toHaveLength(6);
+    expect(v.meshes[4].count).toBe(18);
+    expect(v.meshes[5].count).toBe(18);
+  });
 });
