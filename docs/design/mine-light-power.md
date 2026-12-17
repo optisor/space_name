@@ -118,7 +118,7 @@ Each stage is usable on its own and is built in this order.
 | Wires (1A) | When a pole is built, wires join it to the nearest pole or access point of each separate network within `power.wireReach` (10 m) with nothing in the way. A wire is a straight line between two wire points, drawn with a slight sag |
 | Nothing in the way (note) | A wire cannot pass through ground, blocks, machines, belts, lamps or the lift. A new wire is not made if anything is in its way. Building anything (a block, machine, belt, lamp, lift metre) where a wire passes is refused: "A power wire runs there" |
 | Removing | Taking a pole or source back takes its wires too. Everything that was powered only through it goes off |
-| Digging | Digging ground does not cut a wire (wires only refuse things being built). Digging out the floor under a pole leaves the pole where it is |
+| Digging | Digging ground does not cut a wire (wires only refuse things being built). The block under a floor pole or pole lamp cannot be dug; take the pole back first. A bracket's wall can be dug, and the bracket stays |
 | Joining things (2B) | A lamp, the lift, or a base machine that uses power is joined when it is within `power.area` (5 m) of a pole or access point of a network with a source. The 5 m is measured straight, through rock |
 | Networks | Each set of poles and access points joined by wires is a network of its own, with its own sources, batteries and users. Separate networks share nothing |
 | Battery | It holds `power.batteryKWh` (20 kWh) and charges or gives out at up to `power.batteryKW` (5 kW). It starts empty. It charges from a network's spare power and gives out when the network needs more than its sources make |
