@@ -8,9 +8,15 @@ import { WORLD_LOOKS } from '../../src/render/presets';
 const H = 48 / 3600; // real hours in one game second
 const LEGS = [0.2, 0.2, 0.2, 0.2];
 const mod = (kind: ModuleKind, x: number, z: number, yaw = 0, y = 0.2): NewModule => ({ kind, x, y, z, yaw, legs: [...LEGS] });
+/** Machines 10 m apart, all on one power network: a pole 3 m beside each user, every pole and source wired in a chain. */
 const net = (kinds: ModuleKind[]): Base => {
   const b = new Base();
-  kinds.forEach((k, i) => b.add(mod(k, 20 + 10 * i, 30)));
+  const nodes: number[] = [];
+  kinds.forEach((k, i) => {
+    const m = b.add(mod(k, 20 + 10 * i, 30));
+    nodes.push(k === 'solar' || k === 'battery' ? m.id : b.addPole({ x: m.x, y: 0, z: 33, bracket: false, fromKit: true }).id);
+  });
+  for (let i = 1; i < nodes.length; i++) b.addWire(nodes[i - 1], nodes[i]);
   return b;
 };
 describe('the network', () => {

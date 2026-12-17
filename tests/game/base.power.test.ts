@@ -7,6 +7,7 @@ import {
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
 import { EMPTY, type CellAt } from '../../src/game/rooms';
+import { baseScreen } from '../../src/game/screens';
 import { BASALT } from '../../src/geology/materials';
 
 const P = T.power;
@@ -400,5 +401,102 @@ describe('fix round 1', () => {
     const lampOver = j();
     lampOver.lamps.push({ id: lampOver.nextId++, kind: 'lamp', x: 1, y: 1, z: 1, fromKit: true });
     expect(() => Base.fromJSON(lampOver)).toThrow('Base is corrupt');
+  });
+});
+
+describe('the base runs its power through networks', () => {
+  const H = (T.base.tick * T.base.timeScale) / 3600;
+  const LEGS = [0.2, 0.2, 0.2, 0.2];
+  const lines = (b: Base, sun: number) => baseScreen(b.screenState(sun)).map((l) => l.text);
+  /** One solar array, a pole wired to it 6 m away, three lamps near the pole. */
+  function lit(): { base: Base; solar: number; pole: number; lamps: number[] } {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    const pole = base.addPole({ x: 8, y: 0, z: -1, bracket: false, fromKit: true }).id;
+    expect(base.addWire(solar, pole)).toBe(true);
+    const lamps = [[10, 1, -1], [12, 1, -1], [8, 1, 2]].map(([x, y, z]) => base.addLamp({ kind: 'lamp', x, y, z, fromKit: true }).id);
+    return { base, solar, pole, lamps };
+  }
+
+  it('lights the lamps in full sun and lists the network', () => {
+    const { base, lamps } = lit();
+    base.step(1, 1, () => 0);
+    for (const id of lamps) expect(base.lampOn(id)).toBe(true);
+    expect(base.power.networks).toHaveLength(1);
+    expect(base.power.networks[0]).toMatchObject({ id: 1, off: 0 });
+    expect(base.power.networks[0].inKW).toBeCloseTo(2, 9);
+    expect(base.power.networks[0].usedKW).toBeCloseTo(0.3, 9);
+    expect(base.network.solarKW).toBeCloseTo(2, 9);
+    expect(base.network.usedKW).toBeCloseTo(0.3, 9);
+    const t = lines(base, 1);
+    expect(t).toContain('Solar array 1: 2.0 kW');
+    expect(t).toContain('Network 1: 2.0 kW in · 0.3 kW used');
+    expect(t.some((s) => s.includes('off') || s.startsWith('Not joined'))).toBe(false);
+  });
+
+  it('puts the lamps out with no sun and an empty battery', () => {
+    const { base, pole, lamps } = lit();
+    const bat = base.add({ kind: 'battery', x: 4, y: 0.2, z: 4, yaw: 0, legs: [...LEGS] }).id;
+    base.addWire(bat, pole);
+    base.step(1, 0, () => 0);
+    for (const id of lamps) expect(base.lampOn(id)).toBe(false);
+    const t = lines(base, 0);
+    expect(t).toContain('Network 1: 0.0 kW in · 0.0 kW used · battery 0/20 kWh');
+    expect(t).toContain('3 lamps off: not enough power');
+  });
+
+  it('a charged battery keeps them lit, its charge falling', () => {
+    const { base, pole, lamps } = lit();
+    const bat = base.add({ kind: 'battery', x: 4, y: 0.2, z: 4, yaw: 0, legs: [...LEGS] }).id;
+    base.addWire(bat, pole);
+    base.charge.set(bat, 10);
+    base.step(1, 0, () => 0);
+    for (const id of lamps) expect(base.lampOn(id)).toBe(true);
+    expect(base.charge.get(bat)).toBeCloseTo(10 - 0.3 * H, 9);
+    base.step(1, 0, () => 0);
+    expect(base.charge.get(bat)).toBeCloseTo(10 - 0.6 * H, 9);
+    expect(lines(base, 0)).toContain('Network 1: 0.0 kW in · 0.3 kW used · battery 10/20 kWh');
+  });
+
+  it('a generator 8 m from the array needs a pole', () => {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    const gen = base.add({ kind: 'generator', x: 10.25, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    base.water = 10;
+    base.step(1, 1, () => 0);
+    expect(base.water).toBe(10);
+    expect(base.network.machines[1]).toEqual({ name: 'Oxygen generator 1', text: 'No power' });
+    expect(base.power.unjoined).toEqual([gen]);
+    expect(lines(base, 1)).toContain('Not joined: 1 machine');
+    const pole = base.addPole({ x: 7, y: 0, z: -1, bracket: false, fromKit: true }).id;
+    base.addWire(solar, pole);
+    base.step(1, 1, () => 0);
+    expect(base.water).toBeCloseTo(10 - (2 * H) / T.base.splitKWhPerKg, 9);
+    expect(base.network.machines[1]).toEqual({ name: 'Oxygen generator 1', text: 'Splitting water · 2.0 kW' });
+    expect(base.power.unjoined).toEqual([]);
+  });
+
+  it('counts unjoined lamps and machines apart', () => {
+    const { base } = lit();
+    base.addLamp({ kind: 'lamp', x: 40, y: 0, z: 40, fromKit: true });
+    base.addLamp({ kind: 'lamp', x: 44, y: 0, z: 40, fromKit: true });
+    base.add({ kind: 'extractor', x: -30, y: 0.2, z: -30, yaw: 0, legs: [...LEGS] });
+    base.step(1, 1, () => 0);
+    expect(lines(base, 1)).toContain('Not joined: 2 lamps, 1 machine');
+  });
+
+  it('powerRevision rises only when the lit lamps change', () => {
+    const { base } = lit();
+    const r0 = base.powerRevision;
+    base.step(1, 1, () => 0);
+    const r1 = base.powerRevision;
+    expect(r1).toBeGreaterThan(r0);
+    base.step(1, 1, () => 0);
+    expect(base.powerRevision).toBe(r1);
+    base.step(1, 0, () => 0);
+    const r2 = base.powerRevision;
+    expect(r2).toBeGreaterThan(r1);
+    base.step(1, 0, () => 0);
+    expect(base.powerRevision).toBe(r2);
   });
 });

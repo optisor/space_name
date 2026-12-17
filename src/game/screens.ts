@@ -183,6 +183,10 @@ export interface BaseScreenState {
   oxygenKg: number;
   oxygenMaxKg: number;
   machines: { name: string; text: string }[];
+  /** Each power network (mines stage 2); none when left out. */
+  networks?: { id: number; inKW: number; usedKW: number; batteryKWh: number; batteryMaxKWh: number; off: number }[];
+  /** Lamps and machines near no pole or access point. */
+  unjoined?: { lamps: number; machines: number };
 }
 
 export function baseScreen(s: BaseScreenState): ScreenLine[] {
@@ -194,9 +198,19 @@ export function baseScreen(s: BaseScreenState): ScreenLine[] {
     { text: `Oxygen ${store(s.oxygenKg)} / ${store(s.oxygenMaxKg)}`, bar: share(s.oxygenKg, s.oxygenMaxKg), warn: !(s.oxygenKg > 0) },
   ];
   if (s.machines.length === 0) out.push({ text: 'No machines' });
+  // The machines, then each network and its lamps off, then what is near no pole: all under the one room limit.
+  const items: ScreenLine[] = s.machines.map((m) => ({ text: `${m.name}: ${m.text}` }));
+  for (const n of s.networks ?? []) {
+    const battery = n.batteryMaxKWh > 0 ? ` · battery ${num(n.batteryKWh)}/${num(n.batteryMaxKWh)} kWh` : '';
+    items.push({ text: `Network ${n.id}: ${finite(n.inKW).toFixed(1)} kW in · ${finite(n.usedKW).toFixed(1)} kW used${battery}` });
+    if (n.off > 0) items.push({ text: `${plural(n.off, 'lamp')} off: not enough power`, warn: true });
+  }
+  const u = s.unjoined ?? { lamps: 0, machines: 0 };
+  const loose = [u.lamps > 0 ? plural(u.lamps, 'lamp') : '', u.machines > 0 ? plural(u.machines, 'machine') : ''].filter((t) => t);
+  if (loose.length) items.push({ text: `Not joined: ${loose.join(', ')}`, warn: true });
   const room = MAX_SCREEN_LINES - (out.length - 1);
-  const shown = s.machines.length > room ? room - 1 : s.machines.length;
-  for (const m of s.machines.slice(0, shown)) out.push({ text: `${m.name}: ${m.text}` });
-  if (s.machines.length > shown) out.push({ text: `and ${s.machines.length - shown} more` });
+  const shown = items.length > room ? room - 1 : items.length;
+  out.push(...items.slice(0, shown));
+  if (items.length > shown) out.push({ text: `and ${items.length - shown} more` });
   return out;
 }

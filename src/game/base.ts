@@ -12,6 +12,7 @@ import type { Solidity } from './player';
 import { EMPTY, STEPS, UNKNOWN, cellKey, checkClosed, escapeStart, findEscapeLeak, type Cell, type CellAt, type RoomWorld } from './rooms';
 import type { ShipAir } from './shipAir';
 import type { BaseScreenState } from './screens';
+import { stepPower, type PowerNet, type PowerNode, type PowerUser } from './power';
 
 const B = T.base;
 /** Leg lengths come from probed ground: this much past a limit still counts as within it. */
@@ -36,6 +37,8 @@ export function sunHeight(dir: readonly [number, number, number]): number {
 export interface Machine { name: string; text: string }
 /** What the last network step made and used. */
 export interface Network { solarKW: number; usedKW: number; machines: Machine[] }
+/** The last power step (mines stage 2): each network, the users that got power, and the users near no node (lamp and module ids). */
+export interface PowerReport { networks: PowerNet[]; on: ReadonlySet<number>; unjoined: number[] }
 
 /** A module in a base part 1 save (version 1). */
 interface ModuleJSONv1 { id: number; kind: string; x: number; y: number; z: number; yaw: number; legs: number[]; paid: unknown; lock?: 'in' | 'out' }
@@ -249,6 +252,12 @@ export class Base {
   orders = new Orders();
   /** What the last network step made and used, and each machine's state. */
   network: Network = { solarKW: 0, usedKW: 0, machines: [] };
+  /** The last power step's networks and who got power (mines stage 2). */
+  power: PowerReport = { networks: [], on: new Set(), unjoined: [] };
+  /** Bumped whenever the set of lit lamps changes, so the lamps' light is pushed only then. */
+  powerRevision = 0;
+  /** The lamps lit in the last power step. */
+  private lit = new Set<number>();
   readonly hatches: Hatch[] = [];
   /** The belt metres, in the order they were laid. */
   readonly belts: Belt[] = [];
@@ -282,6 +291,11 @@ export class Base {
 
   get(id: number): Module | undefined {
     return this.modules.find((m) => m.id === id);
+  }
+
+  /** Whether a lamp got power in the last power step. */
+  lampOn(id: number): boolean {
+    return this.power.on.has(id);
   }
 
   /** Adds a machine with a new id. */
@@ -727,9 +741,12 @@ export class Base {
   /** What a hatch's wall screen shows: the last network step and the stores. */
   screenState(sun: number): BaseScreenState {
     const n = this.network;
+    let lamps = 0, machines = 0;
+    for (const id of this.power.unjoined) if (this.lamps.some((l) => l.id === id)) lamps++; else machines++;
     return {
       solarKW: n.solarKW, usedKW: n.usedKW, sun, waterKg: this.water, waterMaxKg: B.waterMaxKg,
       oxygenKg: this.oxygen, oxygenMaxKg: B.oxygenMaxKg, machines: n.machines,
+      networks: this.power.networks, unjoined: { lamps, machines },
     };
   }
 
@@ -918,44 +935,74 @@ export class Base {
   }
 
   /**
-   * One network step of dt seconds (base design, 3): solar power at the sun's height; the oxygen generator first (up to
-   * its kW each), then the water extractor with what is left, fed one item at a time while the water store has room.
-   * Machines run timeScale times their real rate.
+   * One network step of dt seconds (base design, 3; mines stage 2): the power networks run through the solver. Solar
+   * arrays give their kW at the sun's height, batteries give and take; lamps come first, then the oxygen generators,
+   * then the water extractors, each with what its network has left, fed one item at a time while the water store has
+   * room. Machines run timeScale times their real rate.
    */
   private tick(dt: number, sun: number, feed: () => number): void {
     const hours = (dt * B.timeScale) / 3600;
     const n = { solar: 0, generator: 0, extractor: 0 };
     for (const m of this.modules) if (m.kind === 'solar' || m.kind === 'generator' || m.kind === 'extractor') n[m.kind]++;
-    const solarKW = n.solar * MODULES.solar.kw * Math.max(0, sun);
-    let left = solarKW;
+    const panelKW = MODULES.solar.kw * Math.max(0, sun);
+    // What each machine wants this step, as today: its share of the stores' room, at most its kW.
     const splitWant = Math.min(this.water, Math.max(0, (B.oxygenMaxKg - this.oxygen) / B.o2PerWaterKg));
-    const genKW = n.generator ? Math.min(left, n.generator * MODULES.generator.kw, (splitWant * B.splitKWhPerKg) / hours) : 0;
-    const split = (genKW * hours) / B.splitKWhPerKg;
-    this.water = Math.max(0, this.water - split);
-    this.oxygen = Math.min(B.oxygenMaxKg, this.oxygen + split * B.o2PerWaterKg);
-    left -= genKW;
+    const genWant = n.generator ? Math.min(MODULES.generator.kw, (splitWant * B.splitKWhPerKg) / hours / n.generator) : 0;
     const room = Math.max(0, B.waterMaxKg - this.water);
     if (n.extractor && room > EPS && this.hopper <= EPS) this.hopper = Math.max(0, feed());
     const meltWant = Math.min(room, this.hopper);
-    const extKW = n.extractor ? Math.min(left, n.extractor * MODULES.extractor.kw, (meltWant * B.meltKWhPerKg) / hours) : 0;
-    const melt = (extKW * hours) / B.meltKWhPerKg;
+    const extWant = n.extractor ? Math.min(MODULES.extractor.kw, (meltWant * B.meltKWhPerKg) / hours / n.extractor) : 0;
+
+    const nodes: PowerNode[] = [], users: PowerUser[] = [];
+    for (const p of this.poles) nodes.push({ id: p.id, ...polePoint(p) });
+    for (const m of this.modules) {
+      if (m.kind === 'solar') nodes.push({ id: m.id, ...accessPoint(m), kw: panelKW });
+      else if (m.kind === 'battery') nodes.push({ id: m.id, ...accessPoint(m), battery: true });
+    }
+    for (const l of this.lamps) users.push({ id: l.id, ...userPoint(this, l.id)!, kw: T.power.lampKW });
+    for (const kind of ['generator', 'extractor'] as const) {
+      for (const m of this.modules) if (m.kind === kind) users.push({ id: m.id, ...userPoint(this, m.id)!, kw: kind === 'generator' ? genWant : extWant, flexible: true });
+    }
+    const r = stepPower({ nodes, wires: this.wires, users, charge: this.charge }, hours);
+
+    let genKW = 0, extKW = 0;
+    for (const m of this.modules) {
+      if (m.kind === 'generator') genKW += r.granted.get(m.id) ?? 0;
+      else if (m.kind === 'extractor') extKW += r.granted.get(m.id) ?? 0;
+    }
+    const split = Math.min(this.water, (genKW * hours) / B.splitKWhPerKg);
+    this.water = Math.max(0, this.water - split);
+    this.oxygen = Math.min(B.oxygenMaxKg, this.oxygen + split * B.o2PerWaterKg);
+    const melt = Math.min(this.hopper, (extKW * hours) / B.meltKWhPerKg);
     this.water = Math.min(B.waterMaxKg, this.water + melt);
     this.hopper = Math.max(0, this.hopper - melt);
+
     const kw = (v: number) => `${v.toFixed(1)} kW`;
-    const solarText = solarKW > EPS ? kw(solarKW / Math.max(1, n.solar)) : 'No sun';
-    const genText = genKW > EPS ? `Splitting water · ${kw(genKW / n.generator)}`
-      : this.oxygen >= B.oxygenMaxKg - EPS ? 'Oxygen store full' : this.water <= EPS ? 'No water' : 'No power';
-    const extText = extKW > EPS ? `Melting ice · ${kw(extKW / n.extractor)}`
-      : room <= EPS ? 'Water store full' : this.hopper <= EPS ? 'No ice in the hold' : 'No power';
-    const count: Partial<Record<ModuleKind, number>> = {};
+    const solarText = panelKW > EPS ? kw(panelKW) : 'No sun';
     const machines: Machine[] = [];
+    const count: Partial<Record<ModuleKind, number>> = {};
     for (const m of this.modules) {
-      const text = m.kind === 'solar' ? solarText : m.kind === 'generator' ? genText : m.kind === 'extractor' ? extText : null;
-      if (text === null) continue;
+      if (m.kind !== 'solar' && m.kind !== 'generator' && m.kind !== 'extractor') continue;
+      const g = r.granted.get(m.id) ?? 0;
+      const text = m.kind === 'solar' ? solarText
+        : m.kind === 'generator'
+          ? g > EPS ? `Splitting water · ${kw(g)}` : this.oxygen >= B.oxygenMaxKg - EPS ? 'Oxygen store full' : this.water <= EPS ? 'No water' : 'No power'
+          : g > EPS ? `Melting ice · ${kw(g)}` : room <= EPS ? 'Water store full' : this.hopper <= EPS ? 'No ice in the hold' : 'No power';
       const i = (count[m.kind] = (count[m.kind] ?? 0) + 1);
       machines.push({ name: `${MODULES[m.kind].name} ${i}`, text });
     }
-    this.network = { solarKW, usedKW: genKW + extKW, machines };
+
+    // The lamps' light changes only when the set of lit lamps does.
+    const lit = new Set<number>();
+    for (const l of this.lamps) if (r.on.has(l.id)) lit.add(l.id);
+    let changed = lit.size !== this.lit.size;
+    if (!changed) for (const id of lit) if (!this.lit.has(id)) { changed = true; break; }
+    if (changed) this.powerRevision++;
+    this.lit = lit;
+    this.power = { networks: r.networks, on: r.on, unjoined: r.unjoined };
+    let solarKW = 0, usedKW = 0;
+    for (const net of r.networks) { solarKW += net.inKW; usedKW += net.usedKW; }
+    this.network = { solarKW, usedKW, machines };
   }
 
   /** The pieces' collision shapes; the same object until the base changes. */
