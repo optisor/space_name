@@ -63,14 +63,20 @@
  * placed. Cells are 84 px, shrinking with the window so twelve fit in a row down to 1024 px (12 cells, 11 gaps and the
  * 16 px margins); narrower than 48 px a cell stops shrinking and the strip wraps onto a second row.
  */
-.build-strip { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: max-content; max-width: calc(100vw - 32px); pointer-events: auto; }
-.build-cell { position: relative; box-sizing: border-box; width: clamp(48px, calc((100vw - 32px - 66px) / 12), 84px); padding: 4px 4px 5px; background: rgba(8, 10, 18, 0.7); border: 2px solid rgba(255, 255, 255, 0.2); border-radius: 4px; cursor: pointer; text-align: center; }
-.build-cell.chosen { border-color: #f4f6ff; }
+.build-bar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 32px); pointer-events: auto; }
+.build-row { display: flex; justify-content: center; gap: 6px; transition: opacity 0.15s; }
+.build-row[hidden] { display: none; }
+.build-row.dim { opacity: 0.45; }
+.build-cell { position: relative; box-sizing: border-box; width: clamp(48px, calc((100vw - 32px - 66px) / 12), 84px); padding: 4px 4px 3px; background: rgba(8, 10, 18, 0.7); border: 2px solid rgba(255, 255, 255, 0.2); border-radius: 8px; cursor: pointer; text-align: center; transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s; }
+.build-cell[hidden] { display: none; }
+.build-group { width: clamp(44px, calc((100vw - 32px - 66px) / 12 - 6px), 74px); }
+.build-cell.selected { border-color: #ffe38a; box-shadow: 0 0 12px rgba(255, 227, 138, 0.6); transform: translateY(-3px); }
+.build-cell.marked { border-color: rgba(255, 227, 138, 0.6); }
 .build-pic { display: block; width: 100%; height: auto; aspect-ratio: 1; margin: 0 auto; object-fit: contain; pointer-events: none; }
+.build-pic[hidden], .build-alt[hidden] { display: none; }
 .build-alt { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; font-size: 12px; }
-.build-key { position: absolute; left: 6px; top: 3px; font-size: 12px; opacity: 0.7; }
-.build-count { position: absolute; right: 6px; top: 3px; font-size: 13px; }
-.build-cell.none { opacity: 0.45; }
+.build-name { display: block; font-size: 11px; line-height: 1.15; margin-top: 2px; }
+.build-count { position: absolute; right: 6px; top: 3px; font-size: 13px; text-shadow: 0 0 3px #000; }
 .build-free { position: absolute; left: 0; right: 0; top: -22px; text-align: center; font-size: 12px; opacity: 0.8; }
 .build-why { padding: 2px 8px; font-size: 15px; color: #ff8a7a; background: rgba(8, 10, 18, 0.6); border-radius: 4px; }
 .hud-layer.building .slots, .hud-layer.building .tool { display: none; }

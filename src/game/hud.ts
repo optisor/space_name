@@ -1,4 +1,4 @@
-import { BUILD_KINDS, BUILD_NAMES } from '../data/modules';
+import { BUILD_GROUPS, BUILD_KINDS, BUILD_NAMES } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
 import { el, hex, setText, setTitle } from './dom';
@@ -68,9 +68,6 @@ export function buildPrompt(phase: MenuPhase): string {
       return 'click: place · wheel or R: turn · X: take back · right-click: choose · B: done';
   }
 }
-
-/** The key shown on the build strip's cell `i` (0-based): 1 to 9, 0 for the tenth, then − and =. */
-export const buildKeyLabel = (i: number): string => (i === 10 ? '−' : i === 11 ? '=' : String((i + 1) % 10));
 
 /** The prompt line: aboard, what E and a click do; on foot, what E or F would do here (in a room E works the hatch first). */
 export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'storage'> & { build?: BuildHud | null }): string {
@@ -146,19 +143,27 @@ export class Hud {
   private readonly toolText: HTMLElement;
   private readonly messages: HTMLElement;
   private readonly bannerEl: HTMLElement;
-  /** Build mode: the strip of module pictures, its cells, the free-building note and the reason under the crosshair. */
-  private readonly strip: HTMLElement;
+  /** Build mode: the two-row bar (groups on top, the group's pieces below), the placing cell, the free-building note and the reason under the crosshair. */
+  private readonly bar: HTMLElement;
   private readonly freeNote: HTMLElement;
-  private readonly cells: { root: HTMLElement; count: HTMLElement }[] = [];
+  private readonly groupRow: HTMLElement;
+  private readonly pieceRow: HTMLElement;
+  private readonly groupCells: HTMLElement[] = [];
+  /** One per build kind; `group` and `idx` place it in BUILD_GROUPS, `kind` indexes BUILD_KINDS. */
+  private readonly pieceCells: { root: HTMLElement; count: HTMLElement; group: number; idx: number; kind: number }[] = [];
+  private readonly placeCell: { root: HTMLElement; pic: HTMLImageElement; alt: HTMLElement; name: HTMLElement; count: HTMLElement };
   private readonly buildWhy: HTMLElement;
-  /** A click on the strip chose module i. */
-  onChooseModule: (i: number) => void = () => {};
+  private readonly buildIcons: BuildIcons;
+  /** A click on a group cell. */
   onChooseGroup: (g: number) => void = () => {};
+  /** A click on a piece cell: its index within the current group. */
+  onChoosePiece: (i: number) => void = () => {};
   private lastPack = '';
   private lastVignette = '';
   private timers = new Set<ReturnType<typeof setTimeout>>();
 
   constructor(root: HTMLElement, private readonly icons: Icons, buildIcons: BuildIcons, private readonly blockIcons: BlockIcons) {
+    this.buildIcons = buildIcons;
     const b = (this.box = el('div', 'hud-layer', root));
     this.vignette = el('div', 'vignette', b);
     this.fadeEl = el('div', 'fade', b);
@@ -211,28 +216,54 @@ export class Hud {
     for (let i = 0; i < T.blockDig.crackStages; i++) this.pips.push(el('i', 'pip', pips));
     this.buildWhy = el('div', 'build-why', under);
     this.buildWhy.hidden = true;
-    this.strip = el('div', 'build-strip', b);
-    this.strip.hidden = true;
-    this.freeNote = el('div', 'build-free', this.strip, 'Free building');
-    BUILD_KINDS.forEach((k, i) => {
-      const cell = el('div', 'build-cell', this.strip);
-      setTitle(cell, BUILD_NAMES[k]);
-      el('span', 'build-key', cell, buildKeyLabel(i));
-      const pic = el('img', 'build-pic', cell);
-      pic.alt = '';
-      if (buildIcons[k]) pic.src = buildIcons[k];
-      else {
-        // No WebGL: no picture could be drawn, so the name stands in.
-        pic.hidden = true;
-        el('span', 'build-alt', cell, BUILD_NAMES[k]);
-      }
-      const count = el('span', 'build-count', cell);
-      cell.addEventListener('click', () => this.onChooseModule(i));
-      this.cells.push({ root: cell, count });
+    this.bar = el('div', 'build-bar', b);
+    this.bar.hidden = true;
+    this.freeNote = el('div', 'build-free', this.bar, 'Free building');
+    this.groupRow = el('div', 'build-row build-groups', this.bar);
+    this.pieceRow = el('div', 'build-row build-pieces', this.bar);
+    BUILD_GROUPS.forEach((g, gi) => {
+      const cell = this.makeCell(this.groupRow, 'build-cell build-group', g.kinds[0], g.name);
+      cell.addEventListener('click', () => this.onChooseGroup(gi));
+      this.groupCells.push(cell);
     });
+    BUILD_GROUPS.forEach((g, gi) => g.kinds.forEach((k, idx) => {
+      const cell = this.makeCell(this.pieceRow, 'build-cell', k, BUILD_NAMES[k]);
+      cell.hidden = true;
+      const count = el('span', 'build-count', cell);
+      cell.addEventListener('click', () => this.onChoosePiece(idx));
+      this.pieceCells.push({ root: cell, count, group: gi, idx, kind: BUILD_KINDS.indexOf(k) });
+    }));
+    const pc = this.makeCell(this.bar, 'build-cell build-place', BUILD_KINDS[0], '');
+    pc.hidden = true;
+    this.placeCell = {
+      root: pc, pic: pc.querySelector('.build-pic') as HTMLImageElement, alt: pc.querySelector('.build-alt') as HTMLElement,
+      name: pc.querySelector('.build-name') as HTMLElement, count: el('span', 'build-count', pc),
+    };
     this.messages = el('div', 'messages', b);
     this.bannerEl = el('div', 'banner', b);
     this.bannerEl.hidden = true;
+  }
+
+  /** A bar cell: the kind's picture (its name stands in without WebGL) and a small name under it. */
+  private makeCell(parent: HTMLElement, cls: string, kind: (typeof BUILD_KINDS)[number], name: string): HTMLElement {
+    const cell = el('div', cls, parent);
+    setTitle(cell, name);
+    const pic = el('img', 'build-pic', cell);
+    pic.alt = '';
+    el('span', 'build-alt', cell, BUILD_NAMES[kind]);
+    el('span', 'build-name', cell, name);
+    this.setCellPic(cell, kind);
+    return cell;
+  }
+
+  private setCellPic(cell: HTMLElement, kind: (typeof BUILD_KINDS)[number]): void {
+    const pic = cell.querySelector('.build-pic') as HTMLImageElement, alt = cell.querySelector('.build-alt') as HTMLElement;
+    const src = this.buildIcons[kind];
+    if (src) {
+      if (pic.getAttribute('src') !== src) pic.src = src;
+    } else pic.removeAttribute('src');
+    pic.hidden = !src;
+    alt.hidden = !!src;
   }
 
   /** Shows the state; text and styles change in place, lists are rebuilt only when their contents change. */
@@ -338,17 +369,41 @@ export class Hud {
 
     const bd = s.build;
     this.box.classList.toggle('building', !!bd);
-    this.strip.hidden = !bd;
+    this.bar.hidden = !bd;
     this.buildWhy.hidden = !bd?.why;
     if (bd) {
-      this.freeNote.hidden = !bd.free;
       if (bd.why) setText(this.buildWhy, bd.why);
-      this.cells.forEach((c, i) => {
-        c.root.classList.toggle('chosen', i === bd.chosen);
-        const n = bd.counts[i];
+      const placing = bd.phase === 'placing';
+      this.groupRow.hidden = placing;
+      this.pieceRow.hidden = placing;
+      this.freeNote.hidden = !bd.free || placing;
+      this.groupRow.classList.toggle('dim', bd.phase === 'pieces');
+      this.pieceRow.classList.toggle('dim', bd.phase === 'groups');
+      this.groupCells.forEach((c, g) => {
+        c.classList.toggle('selected', bd.phase === 'groups' && g === bd.group);
+        c.classList.toggle('marked', bd.phase === 'pieces' && g === bd.group);
+      });
+      for (const c of this.pieceCells) {
+        const show = c.group === bd.group;
+        c.root.hidden = !show;
+        if (!show) continue;
+        c.root.classList.toggle('selected', bd.phase === 'pieces' && c.idx === bd.piece);
+        const n = bd.counts[c.kind];
         setText(c.count, n === null || n === undefined ? '∞' : `×${n}`);
         c.root.classList.toggle('none', n === 0);
-      });
+      }
+      const pl = this.placeCell;
+      pl.root.hidden = !placing;
+      if (placing && bd.chosen >= 0) {
+        const k = BUILD_KINDS[bd.chosen];
+        setTitle(pl.root, BUILD_NAMES[k]);
+        setText(pl.name, BUILD_NAMES[k]);
+        setText(pl.alt, BUILD_NAMES[k]);
+        this.setCellPic(pl.root, k);
+        const n = bd.counts[bd.chosen];
+        setText(pl.count, n === null || n === undefined ? '∞' : `×${n}`);
+        pl.root.classList.toggle('none', n === 0);
+      }
     }
 
     this.syncPack(s);

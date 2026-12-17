@@ -250,7 +250,7 @@ session.onPanel = (tab) => (tab && screen.isOpen() ? screen.open(tab) : screen.t
 session.onPanelClose = () => screen.close();
 screen.onClose = () => session.equipClosed();
 session.onFade = (v) => hud.fade(v);
-hud.onChooseModule = (i) => session.choosePiece(i);
+hud.onChoosePiece = (i) => session.choosePiece(i);
 hud.onChooseGroup = (g) => session.chooseGroup(g);
 
 // ---------- debug panel ----------

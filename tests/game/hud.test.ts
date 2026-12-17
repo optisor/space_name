@@ -1,5 +1,8 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { batteryText, buildPrompt, buildKeyLabel, formatDistance, loadText, muleText, oxygenText, promptText, roomText, stackText, vignetteCss } from '../../src/game/hud';
+import { BUILD_GROUPS, BUILD_KINDS, BUILD_NAMES } from '../../src/data/modules';
+import type { BuildHud, HudState } from '../../src/game/session';
+import { Hud, batteryText, buildPrompt, formatDistance, loadText, muleText, oxygenText, promptText, roomText, stackText, vignetteCss } from '../../src/game/hud';
 
 describe('hud formatters', () => {
   it('formats distances in metres and kilometres', () => {
@@ -64,10 +67,6 @@ describe('the prompt', () => {
     expect(promptText({ ...S, bodyAimed: true })).toBe('F: load the body onto the mule');
   });
 
-  it('labels the build strip 1 to 9, then 0 for the tenth kind', () => {
-    expect([0, 1, 8, 9, 10, 11].map(buildKeyLabel)).toEqual(['1', '2', '9', '0', '−', '=']);
-  });
-
   it('shows the prompt for the build bar phase', () => {
     const b = (phase: 'groups' | 'pieces' | 'placing') => ({ phase, group: 0, piece: 0, chosen: -1, free: true, counts: [], why: null });
     expect(buildPrompt('groups')).toBe('wheel: group · click: open · right-click or B: done');
@@ -86,5 +85,88 @@ describe('the room line', () => {
     expect(roomText({ status: { kind: 'leaks', cell: { x: 0, y: 0, z: 0 } }, dist: 4.2 })).toBe('Room: leaks (4 m)');
     expect(roomText({ status: { kind: 'empty', share: 0.1 }, dist: 0 })).toBe('No oxygen to fill the room');
     expect(roomText({ status: { kind: 'none' }, dist: 0 })).toBeNull();
+  });
+});
+
+describe('the build bar', () => {
+  const icons = Object.fromEntries(BUILD_KINDS.map((k) => [k, `data:image/png;base64,${k}`])) as never;
+  const base = {
+    oxygen: 1, suffocating: 0, jet: 1, jetLocked: false, suitKg: 0, suitLimitKg: 600, battery: 1, swapping: 0,
+    hands: { right: null, left: null, belt: [] }, pack: [], selected: null, tier: 1, chargeSize: 1, crewLeft: 1,
+    aboard: false, canBoard: false, nearBody: false, bodyAimed: false, lander: { dist: 5, bearing: 0 }, bodies: [],
+    mule: { state: 'Following', kg: 0, dist: 3, bearing: 0, near: true, load: [] }, aimed: null, drop: null, visor: null,
+    baseAir: false, inRoom: false, hatch: false, builder: false, port: false, storage: false, room: null, build: null,
+  } as unknown as HudState;
+  const counts = BUILD_KINDS.map((_, i) => (i === 0 ? 0 : i));
+  const bd = (o: Partial<BuildHud>): BuildHud => ({ phase: 'groups', group: 0, piece: 0, chosen: -1, free: false, counts, why: null, ...o });
+  const make = (build: BuildHud | null, withIcons = true) => {
+    const root = document.createElement('div');
+    const hud = new Hud(root, {} as never, withIcons ? icons : ({} as never), {});
+    hud.update({ ...base, build });
+    return { root, hud };
+  };
+  const groupCells = (r: HTMLElement) => [...r.querySelectorAll<HTMLElement>('.build-group')];
+  const shownPieces = (r: HTMLElement) => [...r.querySelectorAll<HTMLElement>('.build-pieces .build-cell')].filter((c) => !c.hidden);
+  const name = (c: Element) => c.querySelector('.build-name')?.textContent;
+
+  it('is hidden with no build state', () => {
+    expect((make(null).root.querySelector('.build-bar') as HTMLElement).hidden).toBe(true);
+  });
+
+  it('shows the four groups in order with their names', () => {
+    const { root } = make(bd({}));
+    expect(groupCells(root).map(name)).toEqual(BUILD_GROUPS.map((g) => g.name));
+    expect(groupCells(root)[0].querySelector('img')?.getAttribute('src')).toContain(BUILD_GROUPS[0].kinds[0]);
+  });
+
+  it('shows only the current group\'s pieces, with counts and infinity when free', () => {
+    const { root, hud } = make(bd({ phase: 'pieces', group: 1 }));
+    expect(shownPieces(root).map(name)).toEqual(BUILD_GROUPS[1].kinds.map((k) => BUILD_NAMES[k]));
+    const g0 = (hud.update({ ...base, build: bd({ phase: 'pieces', group: 0 }) }), shownPieces(root));
+    expect(g0.map((c) => c.querySelector('.build-count')?.textContent)).toEqual(BUILD_GROUPS[0].kinds.map((k) => `×${counts[BUILD_KINDS.indexOf(k)]}`));
+    expect(g0[0].classList.contains('none')).toBe(true);
+    hud.update({ ...base, build: bd({ phase: 'pieces', group: 0, free: true, counts: BUILD_KINDS.map(() => null) }) });
+    expect(shownPieces(root)[1].querySelector('.build-count')?.textContent).toBe('∞');
+    expect((root.querySelector('.build-free') as HTMLElement).hidden).toBe(false);
+  });
+
+  it('moves the selector and dims the other row by phase', () => {
+    const { root, hud } = make(bd({ group: 2 }));
+    const rows = () => [root.querySelector('.build-groups')!, root.querySelector('.build-pieces')!];
+    expect(groupCells(root).map((c) => c.classList.contains('selected'))).toEqual([false, false, true, false]);
+    expect(rows().map((r) => r.classList.contains('dim'))).toEqual([false, true]);
+    hud.update({ ...base, build: bd({ phase: 'pieces', group: 2, piece: 1 }) });
+    expect(groupCells(root).map((c) => c.classList.contains('selected'))).toEqual([false, false, false, false]);
+    expect(groupCells(root).map((c) => c.classList.contains('marked'))).toEqual([false, false, true, false]);
+    expect(shownPieces(root).map((c) => c.classList.contains('selected'))).toEqual([false, true, false]);
+    expect(rows().map((r) => r.classList.contains('dim'))).toEqual([true, false]);
+  });
+
+  it('placing hides the rows and shows the chosen piece', () => {
+    const { root } = make(bd({ phase: 'placing', group: 1, piece: 0, chosen: BUILD_KINDS.indexOf('extractor') }));
+    expect((root.querySelector('.build-groups') as HTMLElement).hidden).toBe(true);
+    expect((root.querySelector('.build-pieces') as HTMLElement).hidden).toBe(true);
+    const p = root.querySelector('.build-place') as HTMLElement;
+    expect(p.hidden).toBe(false);
+    expect(name(p)).toBe(BUILD_NAMES.extractor);
+    expect(p.querySelector('.build-count')?.textContent).toBe(`×${BUILD_KINDS.indexOf('extractor')}`);
+    expect(p.querySelector('img')?.getAttribute('src')).toContain('extractor');
+  });
+
+  it('calls the callbacks with the group and the index within the group', () => {
+    const { root, hud } = make(bd({ phase: 'pieces', group: 1 }));
+    const got: string[] = [];
+    hud.onChooseGroup = (g) => got.push(`g${g}`);
+    hud.onChoosePiece = (i) => got.push(`p${i}`);
+    groupCells(root)[3].click();
+    shownPieces(root)[2].click();
+    expect(got).toEqual(['g3', 'p2']);
+  });
+
+  it('puts the name in place of the picture without icons', () => {
+    const { root } = make(bd({ phase: 'pieces', group: 0 }), false);
+    const c = shownPieces(root)[0];
+    expect(c.querySelector('img')?.hidden).toBe(true);
+    expect((c.querySelector('.build-alt') as HTMLElement).hidden).toBe(false);
   });
 });
