@@ -1,8 +1,10 @@
+import * as THREE from 'three';
 // tests/render/rocks.test.ts
 import { describe, expect, it } from 'vitest';
 import { BASALT, REGOLITH, SAND, TALUS } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { createWorldUniforms } from '../../src/render/terrainMaterial';
+import { LIGHT_KEY, LightTexture } from '../../src/render/lightShader';
 import { buildRockMeshes, chaosStrength, createRockKit, densityAt, rimStrength, ROCK_STRIDE, scatterRocks } from '../../src/render/rocks';
 import type { Landform } from '../../src/landforms/types';
 
@@ -82,6 +84,17 @@ describe('rocks', () => {
     expect(meshes.reduce((n, m) => n + m.count, 0)).toBe(r.length / ROCK_STRIDE);
     expect(meshes.every((m) => m.castShadow && m.receiveShadow)).toBe(true);
     expect(meshes.every((m) => m.material === kit.material)).toBe(true);
+    kit.dispose();
+  });
+  it('reads the light grid the world carries', () => {
+    const light = new LightTexture({ sx: 1, sy: 1, sz: 1, ox: 0, oy: 0, oz: 0, data: new Uint8Array(2), version: 0 }).uniforms;
+    const kit = createRockKit(1, WORLD_LOOKS.giant.rocks, createWorldUniforms(WORLD_LOOKS.giant, light));
+    const sh = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader, uniforms: {} as Record<string, THREE.IUniform> };
+    kit.material.onBeforeCompile(sh as never, undefined as never);
+    expect(sh.uniforms.uLight).toBe(light.uLight);
+    expect(sh.fragmentShader).toContain('litDay');
+    expect(kit.material.userData.lit).toBe(true);
+    expect(kit.material.customProgramCacheKey().endsWith(LIGHT_KEY)).toBe(true);
     kit.dispose();
   });
   it('uses the detail-0 shapes for rocks under 1 m', () => {

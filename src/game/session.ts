@@ -994,6 +994,17 @@ export class GameSession {
   }
 
   /**
+   * Browser checks (mines design, 1): daylight and lamp light, 0 to 1, at a point (the camera by default), every lit
+   * material in the scene that does not read the light grid (should be empty), and owners' materials put on after
+   * addObject that the scene had to patch late (each costs a shader compile; best patched when added).
+   */
+  debugLight(x?: number, y?: number, z?: number): { day: number; lamp: number; unlit: string[]; late: string[] } {
+    const c = this.scene.camera.position;
+    const { day, lamp } = this.scene.lightAt(x ?? c.x, y ?? c.y, z ?? c.z);
+    return { day, lamp, unlit: this.scene.unlitMaterials(), late: this.scene.lateMaterials() };
+  }
+
+  /**
    * Browser checks (conveyor belts, 13): each belt metre (by index, as the arms' graph has them: its id, cell, direction,
    * next metre, start or end, and its rider's drop id and progress), each end's owner (the arm's key: 0 the builder's,
    * −3 the port's, a storage unit's id; −1 nobody) and run end, and the riders as a save keeps them.

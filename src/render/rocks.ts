@@ -5,6 +5,7 @@ import type { Landform } from '../landforms/types';
 import { valueNoise3 } from '../world/noise';
 import { srgbToLinear } from './colour';
 import type { RockStyle } from './presets';
+import { injectLight, LIGHT_KEY } from './lightShader';
 import { createCurveDepthMaterial, curveVertex, type WorldUniforms } from './terrainMaterial';
 
 export interface RockSite { material: number; slope: number; height: number }
@@ -127,11 +128,14 @@ export interface RockKit {
 export function createRockKit(seed: number, style: RockStyle, world: WorldUniforms): RockKit {
   const geos = rockGeometries(seed, style.round);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, flatShading: true });
+  // Rocks read the light grid (the world carries its uniforms), before the drop at project_vertex.
+  material.userData.lit = true;
   material.onBeforeCompile = (shader) => {
+    injectLight(shader, world);
     Object.assign(shader.uniforms, { uCurve: world.uCurve, uEye: world.uEye });
     shader.vertexShader = curveVertex(shader.vertexShader);
   };
-  material.customProgramCacheKey = () => 'rock-look-2';
+  material.customProgramCacheKey = () => `rock-look-2${LIGHT_KEY}`;
   const depth = world.uCurve.value > 0 ? createCurveDepthMaterial(world) : null;
   const base = new THREE.Color().setRGB(...srgbToLinear(style.colour), THREE.LinearSRGBColorSpace);
   return {

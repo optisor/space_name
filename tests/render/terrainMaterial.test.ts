@@ -7,6 +7,7 @@ import { WORLD_LOOKS } from '../../src/render/presets';
 import { createCurveDepthMaterial, createTerrainMaterial, createWorldUniforms, curveVertex, injectTerrain } from '../../src/render/terrainMaterial';
 import { FRAGMENT_COLOUR, FRAGMENT_HEAD, FRAGMENT_NORMAL } from '../../src/render/terrainShader';
 import { createHoleDepthMaterial, createHoleUniforms, holeMaterial } from '../../src/render/terrainMaterial';
+import { LIGHT_KEY, LightTexture } from '../../src/render/lightShader';
 
 const shaderOf = () => ({
   vertexShader: THREE.ShaderLib.standard.vertexShader,
@@ -25,6 +26,22 @@ describe('terrain material', () => {
     expect(sh.fragmentShader).toContain('normal = normalize(abs(det) * normal');
     expect(sh.uniforms.uSlotCol).toBeDefined();
     expect(sh.vertexShader.split('uniform vec3 uEye').length - 1).toBe(1);
+  });
+  it('reads the light grid at the uncurved position, before the horizon drop', () => {
+    const sh = shaderOf();
+    const light = new LightTexture({ sx: 1, sy: 1, sz: 1, ox: 0, oy: 0, oz: 0, data: new Uint8Array(2), version: 0 }).uniforms;
+    const world = createWorldUniforms(WORLD_LOOKS.asteroid, light);
+    injectTerrain(sh, { ...world });
+    expect(sh.uniforms.uLight).toBe(light.uLight);
+    expect(sh.fragmentShader).toContain('litDay');
+    const lit = sh.vertexShader.indexOf('vLitPos =');
+    expect(lit).toBeGreaterThan(0);
+    expect(lit).toBeLessThan(sh.vertexShader.indexOf('transformed.y -= dot(d, d)'));
+    expect(createTerrainMaterial(world, [REGOLITH], 'asteroid').userData.lit).toBe(true);
+  });
+  it('gives worlds made without a grid full daylight', () => {
+    const w = createWorldUniforms(WORLD_LOOKS.storm);
+    expect(w.uLightOn.value).toBe(0);
   });
   it('throws when Three changes a chunk it relies on', () => {
     expect(() => injectTerrain({ vertexShader: 'void main(){}', fragmentShader: 'void main(){}', uniforms: {} }, {})).toThrow(/injection point/);
@@ -160,9 +177,9 @@ describe('carvable look', () => {
     const grid = createTerrainMaterial(world, [REGOLITH], 'storm', hole);
     const carved = createTerrainMaterial(world, [REGOLITH], 'storm');
     const surface = createTerrainMaterial(world, [REGOLITH], 'storm', hole, -1);
-    expect(grid.customProgramCacheKey()).toBe('terrain-look-5');
-    expect(carved.customProgramCacheKey()).toBe('terrain-look-5');
-    expect(surface.customProgramCacheKey()).toBe('terrain-look-5');
+    expect(grid.customProgramCacheKey()).toBe('terrain-look-6');
+    expect(carved.customProgramCacheKey()).toBe('terrain-look-6');
+    expect(surface.customProgramCacheKey()).toBe('terrain-look-6');
     const sg = shaderOf(), sc = shaderOf(), ss = shaderOf();
     grid.onBeforeCompile(sg as never, undefined as never);
     carved.onBeforeCompile(sc as never, undefined as never);
@@ -198,5 +215,16 @@ describe('carvable look', () => {
     expect(ds.vertexShader).toContain('instanceMatrix * mvPosition');
     expect(ds.fragmentShader).toContain('discard');
     expect(depth.customProgramCacheKey()).toBe('hole-curve-depth-1');
+  });
+  it('lets skirts and the plain read the light grid when given it', () => {
+    const light = new LightTexture({ sx: 1, sy: 1, sz: 1, ox: 0, oy: 0, oz: 0, data: new Uint8Array(2), version: 0 }).uniforms;
+    const world = createWorldUniforms(WORLD_LOOKS.asteroid, light);
+    const skirt = holeMaterial(new THREE.MeshStandardMaterial(), createHoleUniforms(4), world, 'skirt', light);
+    expect(skirt.customProgramCacheKey()).toBe(`skirt-hole-curve${LIGHT_KEY}`);
+    expect(skirt.userData.lit).toBe(true);
+    const sh = shaderOf();
+    skirt.onBeforeCompile(sh as never, undefined as never);
+    expect(sh.uniforms.uLight).toBe(light.uLight);
+    expect(sh.fragmentShader).toContain('discard');
   });
 });

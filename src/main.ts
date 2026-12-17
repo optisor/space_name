@@ -284,6 +284,7 @@ if (import.meta.env.DEV) {
       debugBuilder: () => session.debugBuilder(),
       debugArms: () => session.debugArms(),
       debugBelts: () => session.debugBelts(),
+      debugLight: (x?: number, y?: number, z?: number) => session.debugLight(x, y, z),
       debugLayBelt: (x: number, y: number, z: number, dir: Parameters<typeof session.debugLayBelt>[3]) => session.debugLayBelt(x, y, z, dir),
       debugBuilderOut: (r: Parameters<typeof session.debugBuilderOut>[0], out: Parameters<typeof session.debugBuilderOut>[1]) => session.debugBuilderOut(r, out),
       debugFillBase: (water: number, oxygen: number) => session.debugFillBase(water, oxygen),

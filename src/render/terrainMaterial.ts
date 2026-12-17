@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import type { PlanetTypeId } from '../data/planetTypes';
 import { MAX_SLOTS } from './chunkGeometry';
+import { injectLight, isLit, LIGHT_KEY, LightTexture, type LightUniforms } from './lightShader';
 import { srgbToLinear } from './colour';
 import { lookOf, type WorldLook } from './presets';
 import {
@@ -9,7 +10,8 @@ import {
   HOLE_READY, HOLE_TEST, PROJECT_CURVED, VERTEX_BODY, VERTEX_HEAD,
 } from './terrainShader';
 
-export interface WorldUniforms {
+/** The world's shared uniforms; the light grid's five are among them, so every terrain program reads the grid. */
+export interface WorldUniforms extends LightUniforms {
   uTiny: { value: number };
   uBump: { value: number };
   uWind: { value: THREE.Vector2 };
@@ -28,8 +30,21 @@ export interface WorldUniforms {
   uCrack: { value: THREE.Vector4 };
 }
 
-export function createWorldUniforms(look: WorldLook): WorldUniforms {
+let noLight: LightUniforms | null = null;
+/** Light uniforms for worlds made without a grid (tests, look-only checks): the grid is off, so full daylight. */
+function fullDaylight(): LightUniforms {
+  if (!noLight) {
+    const tex = new LightTexture({ sx: 1, sy: 1, sz: 1, ox: 0, oy: 0, oz: 0, data: new Uint8Array([255, 0]), version: 0 });
+    tex.setOn(false);
+    noLight = tex.uniforms;
+  }
+  return noLight;
+}
+
+/** The world uniforms for a look; `light` is the scene's light grid on the graphics card (PlanetScene's LightTexture). */
+export function createWorldUniforms(look: WorldLook, light: LightUniforms = fullDaylight()): WorldUniforms {
   return {
+    ...light,
     uTiny: { value: look.tiny },
     uBump: { value: look.bump },
     uWind: { value: new THREE.Vector2(...look.wind).normalize() },
@@ -103,17 +118,23 @@ export function addHoleTestFor(shader: Shader, hole: HoleUniforms): void {
   shader.fragmentShader = put(shader.fragmentShader, '#include <clipping_planes_fragment>', `{ vec2 p = vHoleP; ${HOLE_DISCARD} }`);
 }
 
-/** Gives a built-in material (skirts, the plain) the hole, and the horizon drop when the world is curved. */
-export function holeMaterial<M extends THREE.Material>(mat: M, hole: HoleUniforms, world: WorldUniforms | null, key: string): M {
+/**
+ * Gives a built-in material (skirts, the plain) the hole, the horizon drop when the world is curved, and with `light`
+ * the light grid when the material is lit.
+ */
+export function holeMaterial<M extends THREE.Material>(mat: M, hole: HoleUniforms, world: WorldUniforms | null, key: string, light?: LightUniforms): M {
   const curved = !!world && world.uCurve.value > 0;
+  const lit = !!light && isLit(mat);
+  if (lit) mat.userData.lit = true;
   mat.onBeforeCompile = (shader) => {
+    if (lit) injectLight(shader, light!);
     if (curved) {
       Object.assign(shader.uniforms, { uCurve: world!.uCurve, uEye: world!.uEye });
       shader.vertexShader = curveVertex(shader.vertexShader);
     }
     addHoleTestFor(shader as unknown as Shader, hole);
   };
-  mat.customProgramCacheKey = () => `${key}-hole${curved ? '-curve' : ''}`;
+  mat.customProgramCacheKey = () => `${key}-hole${curved ? '-curve' : ''}${lit ? LIGHT_KEY : ''}`;
   mat.needsUpdate = true;
   return mat;
 }
@@ -133,11 +154,17 @@ export function createHoleDepthMaterial(world: WorldUniforms, hole: HoleUniforms
   return mat;
 }
 
+/**
+ * The terrain's shader patch, and the light grid's (the light uniforms come in `uniforms`, from the world). The light
+ * patch goes in after the terrain's own body at `#include <begin_vertex>`: both insert right after that line, so it
+ * lands before the body and its curve, and reads the light at the uncurved position.
+ */
 export function injectTerrain(shader: Shader, uniforms: Record<string, THREE.IUniform>): void {
   Object.assign(shader.uniforms, uniforms);
   let v = put(shader.vertexShader, '#include <common>', VERTEX_HEAD);
   v = put(v, '#include <begin_vertex>', VERTEX_BODY + CURVE);
   shader.vertexShader = v;
+  injectLight(shader, uniforms as unknown as LightUniforms);
   let f = put(shader.fragmentShader, '#include <common>', FRAGMENT_HEAD);
   f = put(f, '#include <clipping_planes_fragment>', HOLE_TEST);
   f = put(f, '#include <color_fragment>', FRAGMENT_COLOUR);
@@ -171,7 +198,8 @@ export function createTerrainMaterial(
     mat.polygonOffset = true;
     mat.polygonOffsetFactor = mat.polygonOffsetUnits = T.voxel.tileDepthOffset;
   }
+  mat.userData.lit = true;
   mat.onBeforeCompile = (shader) => injectTerrain(shader as unknown as Shader, { ...world, ...own });
-  mat.customProgramCacheKey = () => 'terrain-look-5';
+  mat.customProgramCacheKey = () => 'terrain-look-6';
   return mat;
 }

@@ -197,9 +197,6 @@ export const TUNING = {
     glintDensity: 0.4,   // share of grid cells that hold a speck at the richest grade; it falls in proportion to grade
     edgeWidth: 0.03,     // m, width of the darkened line along each block edge on cut and placed faces (tune by eye)
     edgeDark: 0.35,      // how much that line darkens the face, 0 to 1 (tune by eye)
-    caveLamp: 3,         // intensity of the camera lamp in open space underground, where walls are close and opaque (tune by eye)
-    caveLampDecay: 2,    // its fall-off with distance (tune by eye)
-    caveAmbient: 0.25,   // sky-light intensity in open space underground (tune by eye)
   },
   // Mass, carrying, equipment and batteries (gear design).
   gear: {
