@@ -287,8 +287,8 @@ export class GameSession {
   private baseView: BaseView | null = null;
   /** Build mode and its ghost, made at the start of each visit. */
   private build: BuildMode | null = null;
-  /** The build bar's selector, kept for the visit. */
-  private readonly menu = new BuildMenu();
+  /** The build bar's selector, kept for the visit and made anew at its start. */
+  private menu = new BuildMenu();
   /** The belt metres in the scene (conveyor belts, 4), made at the start of each visit. */
   private beltView: BeltView | null = null;
   /** Each builder card's Tray / Belt switch (conveyor belts, 10): Tray where unset. */
@@ -620,6 +620,7 @@ export class GameSession {
     s.setProtected((b) => this.base.protects(b));
     // The ghost is in the scene (shown) while the shaders warm, so its see-through material compiles now.
     this.build = new BuildMode((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
+    this.menu = new BuildMenu();
     // The see-through shaders, compiled now that the cabin and helmet lamps are in the scene (open was told to wait).
     // The cabin and the outside lander are both shown meanwhile, so whichever is hidden now is compiled too: the cabin's
     // screens otherwise linked their program on first boarding, a 70 ms frame.
@@ -2043,6 +2044,8 @@ export class GameSession {
       // The groups phase: no ghost, nothing to place.
       b.placement = null;
       b.hide();
+      // So that going into a group with the same kind and aim plans at once, not up to a recheck later.
+      b.recheck();
       return;
     }
     const at = BUILD_KINDS.indexOf(kind);

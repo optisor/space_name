@@ -180,7 +180,7 @@ export function makeBlockIcons(stage: Stage): BlockIcons {
   return out;
 }
 
-/** The build strip's pictures: the machines, the hatch, the storage unit and a belt metre (base part 1b, 5); '' without WebGL. */
+/** The build bar's pictures (groups row, pieces row and placing cell): the machines, the hatch, the storage unit and a belt metre (base part 1b, 5); '' without WebGL. */
 export type BuildIcons = Readonly<Record<BuildKind, string>>;
 export const NO_BUILD_ICONS: BuildIcons = Object.fromEntries(BUILD_KINDS.map((k) => [k, ''])) as Record<BuildKind, string>;
 

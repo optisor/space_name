@@ -27,7 +27,7 @@ export interface ModuleModel {
 /** The two panels of a storage unit's light, in the body (so they unfold with it); `setStoreLight` shows one. */
 export interface StoreLights { green: THREE.Mesh; amber: THREE.Mesh }
 
-/** The direction each build kind is pictured from on the build strip. */
+/** The direction each build kind is pictured from on the build bar. */
 export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, number]>> = {
   // The storage unit from its −z side, where its light is.
   solar: [0.9, 0.7, -1.2], extractor: [1, 0.8, 1.2], generator: [1, 0.8, 1.2], hatch: [1.2, 0.6, 1.6], storage: [1.1, 0.75, -1.2],

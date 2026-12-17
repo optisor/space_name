@@ -154,6 +154,20 @@ describe('the build bar', () => {
     expect(p.querySelector('img')?.getAttribute('src')).toContain('extractor');
   });
 
+  it('placing hides the free-building note and dims the cell at count 0', () => {
+    const { root, hud } = make(bd({ phase: 'pieces', free: true, counts: BUILD_KINDS.map(() => null) }));
+    const note = root.querySelector('.build-free') as HTMLElement, p = root.querySelector('.build-place') as HTMLElement;
+    expect(note.hidden).toBe(false);
+    hud.update({ ...base, build: bd({ phase: 'placing', free: true, chosen: 1, counts: BUILD_KINDS.map(() => null) }) });
+    expect(note.hidden).toBe(true);
+    expect(p.classList.contains('none')).toBe(false);
+    hud.update({ ...base, build: bd({ phase: 'placing', chosen: 0 }) });
+    expect(p.querySelector('.build-count')?.textContent).toBe('×0');
+    expect(p.classList.contains('none')).toBe(true);
+    hud.update({ ...base, build: bd({ phase: 'placing', chosen: 1 }) });
+    expect(p.classList.contains('none')).toBe(false);
+  });
+
   it('calls the callbacks with the group and the index within the group', () => {
     const { root, hud } = make(bd({ phase: 'pieces', group: 1 }));
     const got: string[] = [];

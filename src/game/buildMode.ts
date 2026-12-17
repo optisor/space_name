@@ -76,7 +76,7 @@ export function aimUpBeltCell(base: Base, eye: Vec3, dir: Vec3, reach: number, g
 export const beltDir = (yaw: number): Dir => dirFacing(yaw + Math.PI);
 
 /**
- * Build mode (base part 1b, 5): the machine, hatch or belt chosen from the strip, the ghost's turn, and the ghost
+ * Build mode (base part 1b, 5): the machine, hatch or belt chosen on the build bar, the ghost's turn, and the ghost
  * standing where you aim (a machine on its legs, a hatch or a belt metre in the aimed cell), green or red with the
  * reason. The ghost is one model painted in one see-through material, in the scene from the start of a visit (shown
  * until the shaders are warmed) and rebuilt only when the kind changes.

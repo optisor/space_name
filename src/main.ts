@@ -39,7 +39,7 @@ try {
   }
   stage = null;
 }
-/** The build strip's pictures, rendered once on the same stage. */
+/** The build bar's pictures (groups row, pieces row and placing cell), rendered once on the same stage. */
 let buildIcons: BuildIcons = NO_BUILD_ICONS;
 if (stage) {
   try {

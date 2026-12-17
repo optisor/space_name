@@ -250,21 +250,20 @@ export class Hud {
     setTitle(cell, name);
     const pic = el('img', 'build-pic', cell);
     pic.alt = '';
-    el('span', 'build-alt', cell, name);
-    el('span', 'build-name', cell, name);
-    this.setCellPic(cell, kind);
+    const alt = el('span', 'build-alt', cell, name);
+    const nm = el('span', 'build-name', cell, name);
+    this.setCellPic(pic, alt, nm, kind);
     return cell;
   }
 
-  private setCellPic(cell: HTMLElement, kind: (typeof BUILD_KINDS)[number]): void {
-    const pic = cell.querySelector('.build-pic') as HTMLImageElement, alt = cell.querySelector('.build-alt') as HTMLElement;
+  private setCellPic(pic: HTMLImageElement, alt: HTMLElement, nm: HTMLElement, kind: (typeof BUILD_KINDS)[number]): void {
     const src = this.buildIcons[kind];
     if (src) {
       if (pic.getAttribute('src') !== src) pic.src = src;
     } else pic.removeAttribute('src');
     pic.hidden = !src;
     alt.hidden = !!src;
-    (cell.querySelector('.build-name') as HTMLElement).hidden = !src;
+    nm.hidden = !src;
   }
 
   /** Shows the state; text and styles change in place, lists are rebuilt only when their contents change. */
@@ -382,10 +381,11 @@ export class Hud {
       this.freeNote.hidden = !bd.free || placing;
       this.groupRow.classList.toggle('dim', bd.phase === 'pieces');
       this.pieceRow.classList.toggle('dim', bd.phase === 'groups');
-      this.groupCells.forEach((c, g) => {
+      for (let g = 0; g < this.groupCells.length; g++) {
+        const c = this.groupCells[g];
         c.classList.toggle('selected', bd.phase === 'groups' && g === bd.group);
         c.classList.toggle('marked', bd.phase === 'pieces' && g === bd.group);
-      });
+      }
       for (const c of this.pieceCells) {
         const show = c.group === bd.group;
         c.root.hidden = !show;
@@ -402,7 +402,7 @@ export class Hud {
         setTitle(pl.root, BUILD_NAMES[k]);
         setText(pl.name, BUILD_NAMES[k]);
         setText(pl.alt, BUILD_NAMES[k]);
-        this.setCellPic(pl.root, k);
+        this.setCellPic(pl.pic, pl.alt, pl.name, k);
         const n = bd.counts[bd.chosen];
         setText(pl.count, n === null || n === undefined ? '∞' : `×${n}`);
         pl.root.classList.toggle('none', n === 0);
