@@ -302,6 +302,24 @@ You build dwellings block by block from the planet's own ground. The design is i
   - **Old saves:** they keep their machines powered until the first pole is built.
 
   The design is in [docs/design/mine-light-power.md](docs/design/mine-light-power.md), section 2.
+- **Upright belts.**
+  - **Building:** key − in build mode puts an upright belt metre on a floor. Click the top of one to add another above it.
+  - **Moving things up:** a column carries blocks and ore straight up at belt speed, one to a metre. It is fed at the
+    bottom by a belt running into it or by an arm.
+  - **The top:** riders tip out onto the belt one cell up and in front of the top metre; with no belt there the column
+    backs up. The cell they tip out into stays clear.
+
+  The design is in [docs/design/mine-light-power.md](docs/design/mine-light-power.md), section 3.
+- **The lift.**
+  - **Laying:** key = and one click on a shaft's floor lays a lift straight up to the first floor open to the sky.
+  - **Stops:** the lift stops at the bottom, the top, and every tunnel that opens onto the shaft.
+  - **Riding:** E at a stop calls the 1 m cage. E inside it opens a panel of stops ("Surface", "−7 m", …). The cage
+    moves at 2 m/s and carries you, and any blocks, ore or tools lying in it.
+  - **Power:** it uses 3 kW while moving, from a pole or access point within 5 m of its top. Without power it stays put
+    and says so.
+  - **Safety:** you are held in while it moves. Nothing can be built in its shaft, and X won't take it back through rock.
+
+  The design is in [docs/design/mine-light-power.md](docs/design/mine-light-power.md), section 4.
 - **The network.** Each second the solar arrays give power, the generator runs first and the extractor takes ice from
   the hold with what is left. The base holds up to 2 t of water and 200 kg of oxygen, and its oxygen tops up the
   lander's first.
