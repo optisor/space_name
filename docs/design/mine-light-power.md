@@ -195,8 +195,8 @@ Each stage is usable on its own and is built in this order.
 | What (1C) | An **upright belt** metre is a belt standing in one 1 m cell. Riders go straight up, at the belt speed (1 m/s), one to a metre. Upright metres stacked in a column join into one climb |
 | Facing | Each upright metre faces one of the four sides (the wheel or R turns it, as for belts). The column's facing is its top metre's |
 | Feeding it | The bottom metre takes things from a belt whose front is its cell (a belt running into its side, at the same height), or from an arm putting onto it, like any belt's start |
-| Handing over | The top metre hands each rider over to the belt in the cell in front of its top (same height), the rider tipping over onto it. With no belt there, the rider waits at the top, and the column backs up |
-| Laying | Pick Upright belt and click a floor or a block face to put one metre. Clicking the top of an upright metre puts one more above it. Each metre needs its cell clear, as a belt does. A column may stand free; it is held up by its frame |
+| Handing over | A rider rises out of the top metre into the cell above it, then tips forward onto the belt in front of that cell (one cell up and one forward from the top metre). With no belt there, the rider waits at the top, and the column backs up |
+| Laying | Pick Upright belt (key −) and click a floor to put one metre. Clicking the top of an upright metre puts one more above it. Each metre needs its cell clear, as a belt does, and stands on a floor or on another upright metre |
 | Headroom | The cell above the top metre must be open (things tip out there) |
 | In the kit | 30 metres |
 | Saving | Upright metres are belts with an `up` mark, saved in the base's `belts` list |
@@ -229,11 +229,11 @@ Each stage is usable on its own and is built in this order.
 | Topic | Decision |
 |---|---|
 | What (2A) | A cage 1 m square and 2.2 m tall, for you and what you carry. Blocks or ore dropped in it ride along. The mule does not fit |
-| Laying (3A) | Pick Lift and drag from the bottom of a 1 m shaft to the top, as a belt is laid. Every cell of the run must be open and 1 m wide. The run is one lift, a frame of rails in each cell, with the cage starting at the bottom |
+| Laying (3A) | Pick Lift (key =) and click the floor at the bottom of a shaft. The lift is laid at once from there straight up through every open cell to one cell above the ground's surface; the ghost shows the whole run first. Every cell of the run must be open. The run is one lift, a frame of rails in each cell, with the cage starting at the bottom |
 | Stops (3A) | The lift stops wherever a side of the shaft opens onto a floor you can step onto: an open cell beside the shaft with an open cell above it and ground below it, at the shaft's bottom, its top, and every tunnel in between. A tunnel dug later becomes a stop; one filled in stops being one |
 | Calling | At each stop a call button stands on the shaft's side. E at it calls the cage |
 | Riding | Standing in the cage, E opens a small panel with the stops, named by depth ("Surface", "−7 m", "−15 m"). Click one and the cage goes there at `lift.speed` (2 m/s). You ride on its floor; the cage has rails, no door, and keeps you in |
-| Power (7B) | The lift uses `power.liftKW` (3 kW) while moving and must be joined to a network (within 5 m of a pole). Without power it stays where it is, and the panel and call buttons say "No power". It is a user for the shortage rule like a lamp |
+| Power (7B) | The lift uses `power.liftKW` (3 kW) while moving and must be joined to a network: its top cell within 5 m of a pole or access point, so a pole by the shaft's mouth powers it. Without power it stays where it is, and the panel and call buttons say "No power". It is a user for the shortage rule like a lamp |
 | Shaft | The lift's cells are taken: nothing can be built in them, and blocks cannot be placed there. Digging into a lift cell from beside it is allowed (that is how stops are made) |
 | In the kit | One lift, up to `lift.maxHeight` (40 m) |
 | Saving | The lift is saved with the base: its cells, its facing and the cage's height. A cage saved mid-move loads at the nearest stop |
