@@ -378,6 +378,9 @@ export const TUNING = {
     ghostOpacity: 0.4,
     ghostOk: 0x5dff8f,       // the ghost when it can be built
     ghostBad: 0xff5a4a,      // and when it cannot
+    aimGlow: 0x3ff4ff,       // the outline round the built piece aimed at in build mode (edit and big lift, 1)
+    aimMove: 0.02,           // m the eye moves before the aimed piece is looked for again
+    aimTurn: 0.25,           // degrees the view turns before the aimed piece is looked for again
     recheck: 0.1,            // s between placement checks while the ghost keeps still
     builder: { size: [2, 1.6, 1.4], reach: 3, fromLander: 6, search: 2, maxSlope: 20, landerReach: 30, queueMax: 99, queueShown: 20 }, // m (w, h, d), m, m, m, degrees, m, jobs, queued jobs pictured on its screen
     hatch: { size: [1, 2, 1], reach: 2, out: 1.5, screenSize: [0.5, 0.32], fitProbes: [0.2, 0.9, 1.6] }, // m: the hatch, E reach from a face, where you stand after crossing, its face screen, heights over the feet checked clear there

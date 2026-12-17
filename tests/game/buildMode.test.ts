@@ -361,3 +361,40 @@ describe('build mode', () => {
     expect(added).toHaveLength(0);
   });
 });
+
+describe('moving a piece in build mode', () => {
+  it('plans the picked-up piece\'s kind, turned as it stood, through the same planners, and gives the choice back after', () => {
+    const { b } = mode();
+    const base = new Base();
+    b.start(0);
+    b.choose(0);
+    b.turn(1);
+    const hatch = base.addHatch({ x: 3, y: 0, z: 3, dir: 1, fromKit: true });
+    base.pickUp({ kind: 'hatch', hatch });
+    b.startMove({ kind: 'hatch', hatch });
+    expect(b.moving).toBe('hatch');
+    expect(b.kind).toBe('hatch');
+    expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, env())!).toEqual({ kind: 'hatch', x: 20, y: 0, z: 0, dir: 1, why: null });
+    // Turned a quarter, as a hatch is when building.
+    b.turn(1);
+    expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, env())!).toMatchObject({ kind: 'hatch', dir: 2 });
+    b.endMove();
+    expect(b.moving).toBeNull();
+    expect(b.kind).toBe(BUILD_KINDS[0]);
+    expect(b.yaw).toBeCloseTo(STEP, 9);
+    expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, env())!.kind).toBe(BUILD_KINDS[0]);
+  });
+
+  it('moves a machine at its own yaw, and closing build mode ends the move', () => {
+    const { b } = mode();
+    const base = new Base();
+    b.start(0);
+    const m = base.add({ kind: 'generator', x: 40, y: 0.2, z: 0, yaw: 2 * STEP, legs: [0.2, 0.2, 0.2, 0.2], fromKit: true });
+    base.pickUp({ kind: 'module', module: m });
+    b.startMove({ kind: 'module', module: m });
+    expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, env())!).toMatchObject({ kind: 'generator', yaw: 2 * STEP });
+    b.close();
+    expect(b.moving).toBeNull();
+    expect(b.placement).toBeNull();
+  });
+});

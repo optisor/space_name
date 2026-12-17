@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BUILD_GROUPS, BUILD_KINDS, BUILD_NAMES } from '../../src/data/modules';
 import type { BuildHud, HudState } from '../../src/game/session';
-import { Hud, batteryText, buildPrompt, formatDistance, loadText, muleText, oxygenText, promptText, roomText, stackText, vignetteCss } from '../../src/game/hud';
+import { Hud, MOVE_PROMPT, aimTag, batteryText, buildPrompt, formatDistance, loadText, muleText, oxygenText, promptText, roomText, stackText, vignetteCss } from '../../src/game/hud';
 
 describe('hud formatters', () => {
   it('formats distances in metres and kilometres', () => {
@@ -75,6 +75,19 @@ describe('the prompt', () => {
     expect(buildPrompt('placing')).toBe('click: place · wheel or R: turn · X: take back · right-click: choose · B: done');
     for (const p of ['groups', 'pieces', 'placing'] as const) expect(promptText({ ...S, canBoard: true, build: b(p) })).toBe(buildPrompt(p));
     expect(promptText({ ...S, canBoard: true, build: null })).toBe('E: board');
+  });
+
+  it('shows the moving prompt while a piece is moving, whatever the phase', () => {
+    expect(MOVE_PROMPT).toBe('click: set down · wheel or R: turn · right-click or Esc: put back');
+    for (const p of ['groups', 'pieces', 'placing'] as const) expect(buildPrompt(p, true)).toBe(MOVE_PROMPT);
+    const b = { phase: 'placing' as const, group: 0, piece: 0, chosen: 4, free: false, counts: [], why: null, moving: true };
+    expect(promptText({ ...S, canBoard: true, build: b })).toBe(MOVE_PROMPT);
+  });
+
+  it('tags the aimed piece with its name and keys', () => {
+    expect(aimTag('storage')).toBe('Storage unit · X: take back · M: move');
+    expect(aimTag('upbelt')).toBe('Upright belt · X: take back · M: move');
+    expect(aimTag('lift')).toBe('Lift · X: take back · M: move');
   });
 });
 
@@ -165,6 +178,29 @@ describe('the build bar', () => {
     expect(p.querySelector('.build-count')?.textContent).toBe('×0');
     expect(p.classList.contains('none')).toBe(true);
     hud.update({ ...base, build: bd({ phase: 'placing', chosen: 1 }) });
+    expect(p.classList.contains('none')).toBe(false);
+  });
+
+  it('shows the aimed piece\'s tag under the crosshair only while one is aimed', () => {
+    const { root, hud } = make(bd({}));
+    const tag = root.querySelector('.under .build-tag') as HTMLElement;
+    expect(tag.hidden).toBe(true);
+    hud.update({ ...base, build: bd({ phase: 'pieces', tag: aimTag('battery') }) });
+    expect(tag.hidden).toBe(false);
+    expect(tag.textContent).toBe('Battery · X: take back · M: move');
+    hud.update({ ...base, build: bd({ phase: 'pieces', tag: null }) });
+    expect(tag.hidden).toBe(true);
+    hud.update({ ...base, build: bd({ tag: aimTag('battery') }) });
+    hud.update({ ...base, build: null });
+    expect(tag.hidden).toBe(true);
+  });
+
+  it('folds to the placing cell with the moving piece, with no count and never dimmed', () => {
+    const { root } = make(bd({ phase: 'placing', chosen: 0, moving: true }));
+    const p = root.querySelector('.build-place') as HTMLElement;
+    expect(p.hidden).toBe(false);
+    expect(name(p)).toBe(BUILD_NAMES[BUILD_KINDS[0]]);
+    expect((p.querySelector('.build-count') as HTMLElement).hidden).toBe(true);
     expect(p.classList.contains('none')).toBe(false);
   });
 

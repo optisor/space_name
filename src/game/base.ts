@@ -312,6 +312,43 @@ export interface Moving {
 /** A piece's id. */
 export const pieceId = (p: Piece): number => pieceRecord(p).id;
 
+/** A piece's build kind: a machine's own, an upright metre's 'upbelt', a lamp's own, a bracket's 'pole'. */
+export function pieceKind(p: Piece): BuildKind {
+  return p.kind === 'module' ? p.module.kind : p.kind === 'belt' ? (p.belt.up ? 'upbelt' : 'belt') : p.kind === 'lamp' ? p.lamp.kind : p.kind;
+}
+
+/** An axis-aligned box in the world. */
+export interface Box { min: Vec3; max: Vec3 }
+
+/**
+ * The world box round a piece (edit and big lift, 1: the aimed piece's outline), the bounds it is aimed by: a machine's
+ * turned footprint from its legs' feet to its top, a hatch's two cells, a belt metre from its cell's bottom to its top,
+ * a pole or lamp by the cells it takes (a floor pole to its wire point), a lift's whole run. Written into `out` when
+ * given (no allocation).
+ */
+export function pieceBox(_base: Base, p: Piece, out: Box = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } }): Box {
+  const { min, max } = out;
+  const cell = (x: number, y: number, z: number, tall: number): Box => {
+    min.x = x; min.y = y; min.z = z;
+    max.x = x + 1; max.y = y + tall; max.z = z + 1;
+    return out;
+  };
+  switch (p.kind) {
+    case 'module': {
+      const m = p.module, d = MODULES[m.kind], c = Math.abs(Math.cos(m.yaw)), s = Math.abs(Math.sin(m.yaw));
+      const hx = c * d.half.x + s * d.half.z, hz = s * d.half.x + c * d.half.z;
+      min.x = m.x - hx; min.y = m.y - Math.max(0, ...m.legs); min.z = m.z - hz;
+      max.x = m.x + hx; max.y = m.y + d.height; max.z = m.z + hz;
+      return out;
+    }
+    case 'hatch': return cell(p.hatch.x, p.hatch.y, p.hatch.z, 2);
+    case 'belt': { const b = p.belt; return cell(b.x, b.y, b.z, b.floor + (b.up ? 1 : T.belts.height)); }
+    case 'pole': return cell(p.pole.x, p.pole.y, p.pole.z, p.pole.bracket ? 1 : T.power.poleHeight);
+    case 'lamp': return cell(p.lamp.x, p.lamp.y, p.lamp.z, cellsTall(p.lamp));
+    case 'lift': { const l = p.lift; return cell(l.x, l.y0, l.z, liftTop(l) + 1 - l.y0); }
+  }
+}
+
 /** A piece's own record. */
 function pieceRecord(p: Piece): Module | Hatch | Belt | Pole | Lamp | Lift {
   return p.kind === 'module' ? p.module : p.kind === 'hatch' ? p.hatch : p.kind === 'belt' ? p.belt
@@ -720,13 +757,7 @@ export class Base {
 
   /** Takes a piece back (base part 1b, 5): one placed from the kit goes back into it. Returns its kind and whether it did. */
   takeBack(p: Piece): { kind: BuildKind; fromKit: boolean } {
-    let kind: BuildKind, fromKit: boolean;
-    if (p.kind === 'hatch') [kind, fromKit] = ['hatch', p.hatch.fromKit];
-    else if (p.kind === 'belt') [kind, fromKit] = [p.belt.up ? 'upbelt' : 'belt', p.belt.fromKit];
-    else if (p.kind === 'pole') [kind, fromKit] = ['pole', p.pole.fromKit];
-    else if (p.kind === 'lamp') [kind, fromKit] = [p.lamp.kind, p.lamp.fromKit];
-    else if (p.kind === 'lift') [kind, fromKit] = ['lift', p.lift.fromKit];
-    else [kind, fromKit] = [p.module.kind, !!p.module.fromKit];
+    const kind = pieceKind(p), fromKit = !!pieceRecord(p).fromKit;
     if (p.kind === 'hatch') this.removeHatch(p.hatch.id);
     else if (p.kind === 'lift') this.removeLift(p.lift.id);
     else if (p.kind === 'belt') this.removeBelt(p.belt.id);

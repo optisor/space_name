@@ -1,4 +1,4 @@
-import { BUILD_GROUPS, BUILD_KINDS, BUILD_NAMES } from '../data/modules';
+import { BUILD_GROUPS, BUILD_KINDS, BUILD_NAMES, type BuildKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
 import { el, hex, setText, setTitle } from './dom';
@@ -57,8 +57,15 @@ export function vignetteCss(oxygen: number, suffocating: number): { opacity: str
   return { opacity: opacity.toFixed(3), background: `radial-gradient(ellipse closest-side at 50% 50%, transparent ${clear.toFixed(1)}%, #000 100%)` };
 }
 
-/** The prompt line while build mode is open, by the build bar's phase. */
-export function buildPrompt(phase: MenuPhase): string {
+/** The prompt line while a piece is moving (edit and big lift, 3). */
+export const MOVE_PROMPT = 'click: set down · wheel or R: turn · right-click or Esc: put back';
+
+/** The tag under the crosshair naming the built piece aimed at in build mode (edit and big lift, 1). */
+export const aimTag = (kind: BuildKind): string => `${BUILD_NAMES[kind]} · X: take back · M: move`;
+
+/** The prompt line while build mode is open, by the build bar's phase; the moving prompt while a piece is moving. */
+export function buildPrompt(phase: MenuPhase, moving = false): string {
+  if (moving) return MOVE_PROMPT;
   switch (phase) {
     case 'groups':
       return 'wheel: group · click: open · right-click or B: done';
@@ -71,7 +78,7 @@ export function buildPrompt(phase: MenuPhase): string {
 
 /** The prompt line: aboard, what E and a click do; on foot, what E or F would do here (in a room E works the hatch first). */
 export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'storage'> & { build?: BuildHud | null }): string {
-  if (s.build) return buildPrompt(s.build.phase);
+  if (s.build) return buildPrompt(s.build.phase, !!s.build.moving);
   if (s.aboard) return 'E: step out · click a screen';
   if (s.hatch && s.inRoom) return 'E: cycle the hatch';
   if (s.port) return 'E: the hold';
@@ -153,6 +160,8 @@ export class Hud {
   private readonly pieceCells: { root: HTMLElement; count: HTMLElement; group: number; idx: number; kind: number }[] = [];
   private readonly placeCell: { root: HTMLElement; pic: HTMLImageElement; alt: HTMLElement; name: HTMLElement; count: HTMLElement };
   private readonly buildWhy: HTMLElement;
+  /** The aimed piece's name and keys under the crosshair (edit and big lift, 1). */
+  private readonly buildTag: HTMLElement;
   private readonly buildIcons: BuildIcons;
   /** A click on a group cell. */
   onChooseGroup: (g: number) => void = () => {};
@@ -214,6 +223,8 @@ export class Hud {
     this.aimName = el('span', 'aim-name', this.aim);
     const pips = el('span', 'pips', this.aim);
     for (let i = 0; i < T.blockDig.crackStages; i++) this.pips.push(el('i', 'pip', pips));
+    this.buildTag = el('div', 'build-tag', under);
+    this.buildTag.hidden = true;
     this.buildWhy = el('div', 'build-why', under);
     this.buildWhy.hidden = true;
     this.bar = el('div', 'build-bar', b);
@@ -373,8 +384,10 @@ export class Hud {
     this.box.classList.toggle('build-rows', !!bd && bd.phase !== 'placing');
     this.box.classList.toggle('build-placing', bd?.phase === 'placing');
     this.buildWhy.hidden = !bd?.why;
+    this.buildTag.hidden = !bd?.tag;
     if (bd) {
       if (bd.why) setText(this.buildWhy, bd.why);
+      if (bd.tag) setText(this.buildTag, bd.tag);
       const placing = bd.phase === 'placing';
       this.groupRow.hidden = placing;
       this.pieceRow.hidden = placing;
@@ -403,9 +416,11 @@ export class Hud {
         setText(pl.name, BUILD_NAMES[k]);
         setText(pl.alt, BUILD_NAMES[k]);
         this.setCellPic(pl.pic, pl.alt, pl.name, k);
+        // A moving piece is not taken from the kit: no count.
         const n = bd.counts[bd.chosen];
+        pl.count.hidden = !!bd.moving;
         setText(pl.count, n === null || n === undefined ? '∞' : `×${n}`);
-        pl.root.classList.toggle('none', n === 0);
+        pl.root.classList.toggle('none', n === 0 && !bd.moving);
       }
     }
 

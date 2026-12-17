@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import type { Action } from '../data/keys';
 import { BUILD_KINDS, BUILD_NAMES, type BuildKind } from '../data/modules';
+import { AimGlow } from './aimGlow';
+import { aimTag } from './hud';
 import { BuildMenu, backAction, clickAction, turnKeyTurns, wheelAction, type MenuPhase } from './buildMenu';
 import { TUNING as T } from '../data/tuning';
 import type { RecipeId } from '../data/recipes';
@@ -20,7 +22,7 @@ import { BUILDER_ARM, BaseArms } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
   Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, planLift, rayBox, type Lift, type LiftEnv, type LiftPlacement, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, pickPieceInSight, plan, planBelt, planLamp, planPole, planUpBelt, powerOpenFor, rectOf,
-  storeFull, sunHeight, takeBackRefusal, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type Pole,
+  storeFull, sunHeight, takeBackRefusal, moveRefusal, pieceBox, pieceId, pieceKind, type Box, type Piece, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type Pole,
   type PolePlacement, type PowerEnv, type RoomAir, type RoomStatus, type Side, type Wire,
 } from './base';
 import type { PowerNet } from './power';
@@ -148,10 +150,22 @@ export interface BuildHud {
   free: boolean;
   counts: (number | null)[];
   why: string | null;
+  /** A piece is moving (edit and big lift, 3): the bar shows it in the placing cell, and the prompt is the moving one. */
+  moving?: boolean;
+  /** The built piece aimed at, named with its keys under the crosshair (edit and big lift, 1); null when none. */
+  tag?: string | null;
 }
 
 const O = T.onFoot;
 const G = T.gear;
+/** The cosine of the turn of the view past which the aimed piece is looked for again. */
+const AIM_COS = Math.cos((T.base.aimTurn * Math.PI) / 180);
+/** A moving piece is not taken from the kit: nothing is short. */
+const NOT_SHORT = (): string | null => null;
+/** The refusal to pick up a storage unit whose arm is at work. */
+const ARM_BUSY = 'Its arm is busy: wait a moment';
+/** A debug helper's refusal while a piece is moving: nothing else changes the base meanwhile. */
+const MOVING_NOW = 'A piece is moving';
 /** The most thrust any jetpack holds: a saved jetpack's fuel is kept up to it (the worn one's limit applies on the next step). */
 const MAX_JET = Math.max(...ITEM_IDS.map((id) => ITEMS[id].stats.jetSeconds ?? 0));
 /** The kit after the last death: nothing worn or held. */
@@ -289,6 +303,13 @@ export class GameSession {
   private build: BuildMode | null = null;
   /** The build bar's selector, kept for the visit and made anew at its start. */
   private menu = new BuildMenu();
+  /** The aimed piece's outline in build mode (edit and big lift, 1), made at the start of each visit. */
+  private aimGlow: AimGlow | null = null;
+  /** The built piece aimed at in build mode, looked for again only when the view moves or the base changes. */
+  private aimed: Piece | null = null;
+  /** The eye, the view and the base revision the aim was last looked for at. */
+  private readonly aimLast = { x: NaN, y: NaN, z: NaN, dx: 0, dy: 0, dz: 0, rev: -1 };
+  private readonly aimBox: Box = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
   /** The belt metres in the scene (conveyor belts, 4), made at the start of each visit. */
   private beltView: BeltView | null = null;
   /** Each builder card's Tray / Belt switch (conveyor belts, 10): Tray where unset. */
@@ -621,6 +642,10 @@ export class GameSession {
     // The ghost is in the scene (shown) while the shaders warm, so its see-through material compiles now.
     this.build = new BuildMode((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.menu = new BuildMenu();
+    // The aimed piece's outline, shown while the shaders warm like the ghost.
+    this.aimGlow = new AimGlow((o, k) => s.addObject(o, k), (o) => s.detachObject(o));
+    this.aimed = null;
+    this.aimLast.rev = -1;
     // The see-through shaders, compiled now that the cabin and helmet lamps are in the scene (open was told to wait).
     // The cabin and the outside lander are both shown meanwhile, so whichever is hidden now is compiled too: the cabin's
     // screens otherwise linked their program on first boarding, a 70 ms frame.
@@ -633,6 +658,7 @@ export class GameSession {
     this.groundView.warmed();
     this.groundView.sync(this.groundItems.items);
     this.build.hide();
+    this.aimGlow.warmed();
     this.showAboard(this.aboard);
     this.drawMule();
     this.drawArms();
@@ -648,6 +674,8 @@ export class GameSession {
 
   /** Closes the visit; resolves once every save has landed. */
   async stop(): Promise<void> {
+    // A moving piece goes back where it was before anything closes.
+    this.putBackMove();
     this.breathing.stop();
     if (this.planet && !this.over) this.saveNow();
     this.input?.dispose();
@@ -663,6 +691,9 @@ export class GameSession {
     this.bodies?.dispose();
     this.build?.dispose();
     this.build = null;
+    this.aimGlow?.dispose();
+    this.aimGlow = null;
+    this.aimed = null;
     this.baseView?.dispose();
     this.baseView = null;
     this.beltView?.dispose();
@@ -1083,6 +1114,7 @@ export class GameSession {
   debugLayBelt(x: number, y: number, z: number, dir: Dir): string | null {
     const cells = this.roomWorld();
     if (!cells) return 'Not yet: the ground is loading';
+    if (this.base.moving) return MOVING_NOW;
     const cell = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
     const p = planBelt(this.base, cell, (((dir % 4) + 4) % 4) as Dir, {
       world: cells.cell, lander: this.lander.at, bodies: this.standing(), short: this.shortFor, floorAt: this.beltFloor,
@@ -1196,6 +1228,7 @@ export class GameSession {
   /** Builds a debug helper's placement unless refused, as a click in build mode would. */
   private debugFinish(p: Placement | PolePlacement | LampPlacement | BeltPlacement | LiftPlacement): string | null {
     if (p.why) return p.why;
+    if (this.base.moving) return MOVING_NOW;
     this.base.build(p, !this.freeBuild);
     this.baseView?.sync(this.base, true);
     this.recheckRooms();
@@ -1250,10 +1283,11 @@ export class GameSession {
     input.onPlace = () => this.place();
     input.onWheel = (step) => {
       if (!this.build?.open) this.cycleMaterial(step);
-      else if (wheelAction(this.menu, step) === 'turn') this.build.turn(step);
+      else if (this.build.moving || wheelAction(this.menu, step) === 'turn') this.build.turn(step);
     };
     input.onPause = (paused) => {
       if (paused) {
+        this.putBackMove();
         this.breathing.stop();
         this.scene.stopTools();
         this.firing = false;
@@ -1409,7 +1443,9 @@ export class GameSession {
     if (this.build?.open) {
       // In build mode the tools are away and a click builds.
       this.firing = false;
-      if (down && this.active() && clickAction(this.menu) === 'place') this.buildHere();
+      if (!down || !this.active()) return;
+      if (this.build.moving) this.setDownMove();
+      else if (clickAction(this.menu) === 'place') this.buildHere();
       return;
     }
     if (this.aboard) {
@@ -1545,7 +1581,9 @@ export class GameSession {
   private place(): void {
     if (this.build?.open) {
       // A right click in build mode backs out of the build bar (and closes from its first row).
-      if (this.active() && !this.crossing && backAction(this.menu) === 'close') this.closeBuild();
+      if (!this.active() || this.crossing) return;
+      if (this.build.moving) this.putBackMove();
+      else if (backAction(this.menu) === 'close') this.closeBuild();
       return;
     }
     if (!this.active() || this.crossing) return;
@@ -1853,6 +1891,8 @@ export class GameSession {
    * world metres, kept clear of the lander's real point.
    */
   private unloadBuilder(): void {
+    // Nothing else changes the base while a piece is moving.
+    if (this.base.moving) return;
     const at = this.lander.at;
     if (!this.scene.ready(at.x, at.z + T.base.builder.fromLander)) return;
     const spot = builderSpot((x, z) => groundBelow(this.worldSolid, x, z, at.y + 20, 60), at, (p) => builderFits(this.base, p));
@@ -1933,6 +1973,12 @@ export class GameSession {
    * ones run, a side that meets unloaded ground keeping its room as it was.
    */
   private recheckRooms(): void {
+    // A room's key holds its hatches' ids: while a hatch is moving its room would be wrongly lost. Checked once it is
+    // set down or put back.
+    if (this.base.moving?.piece.kind === 'hatch') {
+      this.roomsDirty = true;
+      return;
+    }
     const w = this.roomWorld();
     if (!w || (!this.base.checked && !this.base.hatches.every((h) => this.scene.ready(h.x, h.z)))) {
       this.roomsDirty = true;
@@ -1991,7 +2037,9 @@ export class GameSession {
   /** B or Esc: build mode closes and the tool in hand comes back. */
   private closeBuild(): void {
     if (!this.build?.open) return;
+    this.putBackMove();
     this.build.close();
+    this.hideAim();
     this.applyHand();
   }
 
@@ -2003,14 +2051,20 @@ export class GameSession {
     switch (a) {
       case 'build':
       case 'unfocus':
-        this.closeBuild();
+        // While a piece is moving, B or Esc puts it back and build mode stays open.
+        if (this.base.moving) this.putBackMove();
+        else this.closeBuild();
         return true;
       case 'swap':
         // R turns the ghost as the wheel does.
-        if (turnKeyTurns(this.menu)) this.build?.turn(1);
+        if (this.build?.moving || turnKeyTurns(this.menu)) this.build?.turn(1);
         return true;
       case 'remove':
-        this.removeAimed();
+        // X does nothing while a piece is moving.
+        if (!this.base.moving) this.removeAimed();
+        return true;
+      case 'move':
+        this.moveAimed();
         return true;
       case 'camera':
       case 'mule':
@@ -2039,7 +2093,9 @@ export class GameSession {
       this.closeBuild();
       return;
     }
-    const kind = this.menu.kind;
+    this.stepAim();
+    // A moving piece is planned as its own kind, not the menu's.
+    const kind = b.moving ?? this.menu.kind;
     if (!kind) {
       // The groups phase: no ghost, nothing to place.
       b.placement = null;
@@ -2049,16 +2105,18 @@ export class GameSession {
       return;
     }
     const at = BUILD_KINDS.indexOf(kind);
-    if (b.chosen !== at) b.choose(at);
+    if (!b.moving && b.chosen !== at) b.choose(at);
+    // A moving piece is not taken from the kit: the kit's count does not refuse it.
+    const short = b.moving ? NOT_SHORT : this.shortFor;
     const cam = this.scene.camera, dir = cam.getWorldDirection(this.ray), cells = this.roomWorld(), bodies = this.standing();
-    const hatch = { world: cells ? cells.cell : () => UNKNOWN, lander: this.lander.at, bodies, short: this.shortFor };
+    const hatch = { world: cells ? cells.cell : () => UNKNOWN, lander: this.lander.at, bodies, short };
     b.update(dt, this.base, cam.position, dir, this.solid, {
       // A source's wires see the world as poles and lamps do.
-      place: { world: this.worldSolid, lander: this.lander.at, bodies, short: this.shortFor, open: this.powerOpen },
+      place: { world: this.worldSolid, lander: this.lander.at, bodies, short, open: this.powerOpen },
       hatch,
-      power: this.powerEnv(bodies),
+      power: { ...this.powerEnv(bodies), short },
       belt: { ...hatch, floorAt: this.beltFloor },
-      lift: this.liftEnv(),
+      lift: { ...this.liftEnv(), short },
       aimCell: () => this.scene.dig?.aim(cam.position, dir, T.base.reach)?.place ?? null,
       // Where a block would go: the aimed partial ground itself, unless it is kept for a piece (conveyor belts, 2); the
       // metre then rests on top of that ground.
@@ -2315,10 +2373,8 @@ export class GameSession {
    * not; what rode the metre is let go there, an ordinary drop.
    */
   private removeAimed(): void {
-    const cam = this.scene.camera, dir = cam.getWorldDirection(this.ray);
-    // Not through the ground: a lift's run or a machine behind rock is not aimed at.
-    const ground = this.scene.dig?.aim(cam.position, dir, T.base.reach)?.dist ?? Infinity;
-    const hit = pickPieceInSight(this.base, cam.position, dir, T.base.reach, ground);
+    if (this.base.moving) return;
+    const hit = this.pieceInSight();
     if (!hit) {
       this.onMessage('Aim at a machine, a hatch, a belt, a pole or a lamp to take it back', true);
       return;
@@ -2329,12 +2385,7 @@ export class GameSession {
       this.onMessage(why, true);
       return;
     }
-    const drops = this.scene.dig?.drops, net = this.arms?.net, i = net && hit.kind === 'belt' ? net.indexOf(hit.belt.id) : -1;
-    // Before the belts are loaded with this visit's drops (no metre in the net yet), the rider is the metre's saved one.
-    if (hit.kind === 'belt' && drops) {
-      if (net && i >= 0) net.drop(i, drops);
-      else spillSaved(hit.belt, drops, (o) => this.base.orders.onLost(o));
-    }
+    this.dropRider(hit);
     const { kind, fromKit } = this.base.takeBack(hit);
     this.baseView?.sync(this.base, false);
     this.recheckRooms();
@@ -2342,18 +2393,140 @@ export class GameSession {
     this.saveNow();
   }
 
+  /** The piece the view meets within reach, not through the ground (a lift's run or a machine behind rock is not). */
+  private pieceInSight(): Piece | null {
+    const cam = this.scene.camera, dir = cam.getWorldDirection(this.ray);
+    const ground = this.scene.dig?.aim(cam.position, dir, T.base.reach)?.dist ?? Infinity;
+    return pickPieceInSight(this.base, cam.position, dir, T.base.reach, ground);
+  }
+
+  /** A belt metre leaving its place lets go of what rides it there, an ordinary drop. */
+  private dropRider(p: Piece): void {
+    const drops = this.scene.dig?.drops, net = this.arms?.net, i = net && p.kind === 'belt' ? net.indexOf(p.belt.id) : -1;
+    // Before the belts are loaded with this visit's drops (no metre in the net yet), the rider is the metre's saved one.
+    if (p.kind === 'belt' && drops) {
+      if (net && i >= 0) net.drop(i, drops);
+      else spillSaved(p.belt, drops, (o) => this.base.orders.onLost(o));
+    }
+  }
+
+  /**
+   * Each step in build mode (edit and big lift, 1): the built piece aimed at, looked for again only when the eye moves
+   * or the view turns more than a little, or the base changed, with its outline fitted round it. None while moving.
+   */
+  private stepAim(): void {
+    const g = this.aimGlow, l = this.aimLast;
+    if (this.base.moving) {
+      if (this.aimed) this.hideAim();
+      return;
+    }
+    const cam = this.scene.camera, e = cam.position, d = cam.getWorldDirection(this.ray), rev = this.base.revision;
+    if (rev === l.rev && Math.hypot(e.x - l.x, e.y - l.y, e.z - l.z) <= T.base.aimMove && d.x * l.dx + d.y * l.dy + d.z * l.dz >= AIM_COS) return;
+    l.x = e.x;
+    l.y = e.y;
+    l.z = e.z;
+    l.dx = d.x;
+    l.dy = d.y;
+    l.dz = d.z;
+    l.rev = rev;
+    const ground = this.scene.dig?.aim(e, d, T.base.reach)?.dist ?? Infinity;
+    const hit = (this.aimed = pickPieceInSight(this.base, e, d, T.base.reach, ground));
+    if (hit) g?.fit(pieceBox(this.base, hit, this.aimBox));
+    else g?.hide();
+  }
+
+  /** No piece aimed: the outline and the tag go, and the next step looks again. */
+  private hideAim(): void {
+    this.aimed = null;
+    this.aimGlow?.hide();
+    this.aimLast.rev = -1;
+  }
+
+  /**
+   * M in build mode (edit and big lift, 3): the aimed piece is picked up, unless it may not be, and its ghost follows the
+   * aim. A belt metre's rider is let go at its old place. A storage unit whose arm is at work is refused (nothing it
+   * holds or hands out is let go), and one whose column is open, or a lift whose panel is, has it closed first.
+   */
+  private moveAimed(): void {
+    const b = this.build;
+    if (!b?.open || this.base.moving) return;
+    const hit = this.pieceInSight();
+    if (!hit) {
+      this.onMessage('Aim at a machine, a hatch, a belt, a pole, a lamp or a lift to move it', true);
+      return;
+    }
+    this.setChest();
+    const id = pieceId(hit);
+    const why = moveRefusal(this.base, hit, this.chest) ?? (hit.kind === 'module' && this.arms?.storeBusy(id) ? ARM_BUSY : null);
+    if (why) {
+      this.onMessage(why, true);
+      return;
+    }
+    if (hit.kind === 'module' && this.storageOpen === id) this.closePort();
+    if (hit.kind === 'lift' && this.liftOpen === id) this.closeLift();
+    this.dropRider(hit);
+    this.base.pickUp(hit);
+    b.startMove(hit);
+    this.hideAim();
+    this.baseView?.sync(this.base, false);
+  }
+
+  /** A click while moving: the piece is set down where its ghost is green, with its wires planned there. */
+  private setDownMove(): void {
+    const b = this.build;
+    if (!b?.moving || !this.base.moving) return;
+    // The placement now, not the one cached up to a recheck ago.
+    b.recheck();
+    this.stepBuild(0);
+    if (!b.moving || !this.base.moving) return;
+    const p = b.placement;
+    if (!p) {
+      this.onMessage(`Aim within ${T.base.reach} m`, true);
+      return;
+    }
+    if (p.why !== null) {
+      this.onMessage(p.why, true);
+      return;
+    }
+    const kind = b.moving;
+    this.base.setDown(p);
+    b.endMove();
+    this.baseView?.sync(this.base, false);
+    this.recheckRooms();
+    this.onMessage(`${BUILD_NAMES[kind]} moved`);
+    this.saveNow();
+  }
+
+  /**
+   * The moving piece goes back exactly where it was, with its old wires (right click, Esc or B; and before build mode
+   * closes any other way, going aboard, dying, a pause or the visit's end). Nothing when no piece is moving.
+   */
+  private putBackMove(): void {
+    const mv = this.base.moving;
+    if (!mv) return;
+    this.base.putBack();
+    // Its cage was let go while it was away: it settles on its nearest stop again.
+    if (mv.piece.kind === 'lift') this.snapped.delete(mv.piece.lift.id);
+    this.build?.endMove();
+    this.baseView?.sync(this.base, false);
+    this.recheckRooms();
+  }
+
   /** Build mode on the HUD: the chosen kind, each kind's count in the kit, and the ghost's reason. */
   private buildHud(b: BuildMode): BuildHud {
     const p = b.placement;
-    const m = this.menu, kind = m.kind;
+    const m = this.menu, moving = b.moving, kind = moving ?? m.kind;
     return {
-      phase: m.phase,
+      // A moving piece folds the bar to the placing cell, with its picture and name.
+      phase: moving ? 'placing' : m.phase,
       group: m.group,
       piece: m.piece,
       chosen: kind ? BUILD_KINDS.indexOf(kind) : -1,
       free: this.freeBuild,
       counts: BUILD_KINDS.map((k) => (this.freeBuild ? null : this.base.kit[k])),
       why: !kind ? null : p ? p.why : `Aim within ${T.base.reach} m`,
+      moving: !!moving,
+      tag: !moving && this.aimed ? aimTag(pieceKind(this.aimed)) : null,
     };
   }
 

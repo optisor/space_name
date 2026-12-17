@@ -649,6 +649,18 @@ export class BaseArms {
     return false;
   }
 
+  /**
+   * Whether a storage unit's arm is at work (edit and big lift, 3: such a unit is not picked up, so nothing it holds or
+   * hands out is let go): reaching, gripping, carrying or folding, or handing a block out. Allocates nothing.
+   */
+  storeBusy(unit: number): boolean {
+    for (let i = 0; i < this.list.length; i++) {
+      const a = this.list[i];
+      if (a.kind === 'storage' && a.key === unit && (a.phase !== 'rest' || a.handing !== null)) return true;
+    }
+    return false;
+  }
+
   /** Whether a drop holds water: what the hold feed takes (an ice-bearing block, a lump of water ore). */
   private icy(d: Drop): boolean {
     return d.kind === 'block' ? waterShare(d.material) > 0 : this.commodities[d.slot - 1] === WATER_ORE;

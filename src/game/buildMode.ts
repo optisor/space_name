@@ -3,8 +3,8 @@ import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import {
-  TOO_FULL, aimGround, dirFacing, hatchYaw, plan, planBelt, planHatch, pickPieceT, inSight, planLamp, planLift, planPole, planUpBelt, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
-  type HatchPlacement, type LampPlacement, type LiftEnv, type LiftPlacement, type PlaceEnv, type Placement, type PolePlacement, type PowerEnv,
+  TOO_FULL, aimGround, dirFacing, hatchYaw, pieceKind, plan, planBelt, planHatch, pickPieceT, inSight, planLamp, planLift, planPole, planUpBelt, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
+  type HatchPlacement, type LampPlacement, type LiftEnv, type LiftPlacement, type Piece, type PlaceEnv, type Placement, type PolePlacement, type PowerEnv,
 } from './base';
 import { MODULE_KEY } from './baseView';
 import { buildBeltMetre, buildUpBeltMetre } from './beltView';
@@ -76,6 +76,17 @@ export function aimUpBeltCell(base: Base, eye: Vec3, dir: Vec3, reach: number, g
 export const beltDir = (yaw: number): Dir => dirFacing(yaw + Math.PI);
 
 /**
+ * The build yaw a piece stood at, so its ghost is turned as it stood (edit and big lift, 3): a machine's own yaw, a
+ * hatch's facing, a belt metre's carrying way (the opposite of `beltDir`'s heading), 0 for the rest.
+ */
+export function pieceYaw(p: Piece): number {
+  if (p.kind === 'module') return p.module.yaw;
+  if (p.kind === 'hatch') return hatchYaw(p.hatch.dir);
+  if (p.kind === 'belt') return hatchYaw(((p.belt.dir + 2) % 4) as Dir);
+  return 0;
+}
+
+/**
  * Build mode (base part 1b, 5): the machine, hatch or belt chosen on the build bar, the ghost's turn, and the ghost
  * standing where you aim (a machine on its legs, a hatch or a belt metre in the aimed cell), green or red with the
  * reason. The ghost is one model painted in one see-through material, in the scene from the start of a visit (shown
@@ -85,6 +96,10 @@ export class BuildMode {
   open = false;
   chosen = 0;
   yaw = 0;
+  /** The kind of the piece being moved (edit and big lift, 3), planned in place of the chosen kind; null when none. */
+  moving: BuildKind | null = null;
+  /** The ghost's turn before the move, given back when it ends. */
+  private yawBefore = 0;
   placement: BuildPlacement | null = null;
   private readonly material = ghostMaterial();
   private ghostKind: GhostKind = 'solar';
@@ -97,7 +112,7 @@ export class BuildMode {
   }
 
   get kind(): BuildKind {
-    return BUILD_KINDS[this.chosen];
+    return this.moving ?? BUILD_KINDS[this.chosen];
   }
 
   /** B: opens with the ghost turned to the view, in wheel steps. */
@@ -109,8 +124,30 @@ export class BuildMode {
   }
 
   close(): void {
+    this.endMove();
     this.open = false;
     this.placement = null;
+    this.hide();
+  }
+
+  /** M: the ghost becomes the picked-up piece, of its kind and turned as it stood, planned by the same planners. */
+  startMove(p: Piece): void {
+    if (!this.moving) this.yawBefore = this.yaw;
+    this.moving = pieceKind(p);
+    this.yaw = pieceYaw(p);
+    this.placement = null;
+    this.last.rev = -1;
+    this.recheck();
+  }
+
+  /** The move ended (set down or put back): the chosen kind and its turn again. */
+  endMove(): void {
+    if (!this.moving) return;
+    this.moving = null;
+    this.yaw = this.yawBefore;
+    this.placement = null;
+    this.last.rev = -1;
+    this.recheck();
     this.hide();
   }
 

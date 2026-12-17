@@ -79,6 +79,8 @@
 .build-count { position: absolute; right: 6px; top: 3px; font-size: 13px; text-shadow: 0 0 3px #000; }
 .build-free { position: absolute; left: 0; right: 0; top: -22px; text-align: center; font-size: 12px; opacity: 0.8; }
 .build-why { padding: 2px 8px; font-size: 15px; color: #ff8a7a; background: rgba(8, 10, 18, 0.6); border-radius: 4px; }
+/* The built piece aimed at (edit and big lift, 1): its name and keys, in the outline's cyan. */
+.build-tag { padding: 2px 8px; font-size: 15px; color: #7ff7ff; background: rgba(8, 10, 18, 0.6); border: 1px solid rgba(63, 244, 255, 0.45); border-radius: 4px; white-space: nowrap; }
 .hud-layer.building .slots, .hud-layer.building .tool { display: none; }
 .hud-layer.building .prompt { bottom: 168px; }
 .hud-layer.build-rows .prompt { bottom: 290px; }
