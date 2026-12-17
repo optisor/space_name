@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { BUILD_KINDS } from '../../src/data/modules';
 import { Base, MOUNT_SIDES, dirFacing, planLamp, planPole, type BeltEnv, type HatchEnv, type PlaceEnv, type PowerEnv } from '../../src/game/base';
-import { BuildMode, aimUpBeltCell, buildKeyIndex, snapYaw, type BuildEnv } from '../../src/game/buildMode';
+import { BuildMode, aimUpBeltCell, snapYaw, type BuildEnv } from '../../src/game/buildMode';
 import { ModelMaterials } from '../../src/game/itemModels';
 import { liftTop } from '../../src/game/lift';
 import type { Solidity } from '../../src/game/player';
@@ -103,14 +103,10 @@ describe('build mode', () => {
     expect(added[0].rotation.y).toBeCloseTo(Math.PI / 2, 9);
   });
 
-  it('chooses Belt with key 6 and turns it a quarter at a time', () => {
-    expect(buildKeyIndex('belt1')).toBe(0);
-    expect(buildKeyIndex('build5')).toBe(4);
-    expect(BUILD_KINDS[buildKeyIndex('build6')]).toBe('belt');
-    expect(buildKeyIndex('jump')).toBe(-1);
+  it('chooses Belt and turns it a quarter at a time', () => {
     const { b } = mode();
     b.start(0.3);
-    expect(b.choose(buildKeyIndex('build6'))).toBe(true);
+    expect(b.choose(BUILD_KINDS.indexOf('belt'))).toBe(true);
     expect(b.kind).toBe('belt');
     b.turn(-1);
     expect(b.yaw).toBeCloseTo(-Math.PI / 2, 9);
@@ -185,12 +181,10 @@ describe('build mode', () => {
     expect(added[0].visible).toBe(false);
   });
 
-  it('chooses the pole, the battery and the two lamps with keys 7, 8, 9 and 0', () => {
-    expect(['build7', 'build8', 'build9', 'build10'].map((k) => BUILD_KINDS[buildKeyIndex(k as Parameters<typeof buildKeyIndex>[0])]))
-      .toEqual(['pole', 'battery', 'lamp', 'polelamp']);
+  it('chooses the two lamps by their index', () => {
     const { b } = mode();
     b.start(0);
-    expect(b.choose(buildKeyIndex('build10'))).toBe(true);
+    expect(b.choose(BUILD_KINDS.indexOf('polelamp'))).toBe(true);
     expect(b.kind).toBe('polelamp');
   });
 
@@ -278,11 +272,6 @@ describe('build mode', () => {
     expect(p.x).toBeCloseTo(20, 2);
   });
 
-  it('chooses the upright belt and the lift with keys − and =', () => {
-    expect(BUILD_KINDS[buildKeyIndex('build11')]).toBe('upbelt');
-    expect(BUILD_KINDS[buildKeyIndex('build12')]).toBe('lift');
-  });
-
   it('plans an upright metre in the aimed cell, and the cell above when aiming at one', () => {
     const { b, added } = mode();
     b.start(0);
@@ -345,7 +334,7 @@ describe('build mode', () => {
     const open = (x: number, y: number, z: number) => y >= 0 || (x === 0 && z === 0 && y >= -10);
     const lift = { open, surface: () => 0, short: () => null, lander: { x: 0, y: 0, z: 0 } };
     b.start(0);
-    b.choose(buildKeyIndex('build12'));
+    b.choose(BUILD_KINDS.indexOf('lift'));
     expect(b.kind).toBe('lift');
     const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, { ...env({ cell: { x: 0, y: -10, z: 0 } }), lift })!;
     expect(p).toMatchObject({ kind: 'lift', x: 0, z: 0, y0: -10, y1: 0, why: null });

@@ -42,9 +42,17 @@ export const WATER_SHARE: Readonly<Record<number, number>> = {
 /** A block material's water share; 0 for one holding none. */
 export const waterShare = (material: number): number => WATER_SHARE[material] ?? 0;
 
-/** What build mode places, in the strip's order: keys 1 to 9, 0, − and = choose them. */
+/** What build mode places, in the bar's order. */
 export type BuildKind = MachineKind | 'hatch' | 'belt' | 'pole' | 'lamp' | 'polelamp' | 'upbelt' | 'lift';
 export const BUILD_KINDS: readonly BuildKind[] = ['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift'];
+/** The build bar's groups, in order; every build kind is in exactly one. */
+export interface BuildGroup { readonly name: string; readonly kinds: readonly BuildKind[] }
+export const BUILD_GROUPS: readonly BuildGroup[] = [
+  { name: 'Power & light', kinds: ['solar', 'battery', 'pole', 'lamp', 'polelamp'] },
+  { name: 'Machines', kinds: ['extractor', 'generator', 'storage'] },
+  { name: 'Moving things', kinds: ['belt', 'upbelt', 'lift'] },
+  { name: 'Rooms', kinds: ['hatch'] },
+];
 export const isBuildKind = (v: unknown): v is BuildKind => typeof v === 'string' && (BUILD_KINDS as readonly string[]).includes(v);
 export const BUILD_NAMES: Readonly<Record<BuildKind, string>> = {
   solar: 'Solar array', extractor: 'Water extractor', generator: 'Oxygen generator', hatch: 'Airlock hatch', storage: 'Storage unit', belt: 'Belt',

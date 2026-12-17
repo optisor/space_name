@@ -1,5 +1,4 @@
 import type * as THREE from 'three';
-import type { Action } from '../data/keys';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
@@ -20,11 +19,6 @@ const STEP = (B.turnStep * Math.PI) / 180;
 const QUARTER = Math.PI / 2;
 type Add = (o: THREE.Object3D, key: string) => void;
 type Detach = (o: THREE.Object3D) => void;
-
-/** Keys that choose 1 to 0, − and = in build mode: the four belt keys, then 5 to 9, 0, − and =. */
-const BUILD_KEYS: readonly Action[] = ['belt1', 'belt2', 'belt3', 'belt4', 'build5', 'build6', 'build7', 'build8', 'build9', 'build10', 'build11', 'build12'];
-/** The build kind a key chooses in build mode (index into BUILD_KINDS), or −1. */
-export const buildKeyIndex = (a: Action): number => BUILD_KEYS.indexOf(a);
 
 /** A yaw held to the wheel's steps. */
 export const snapYaw = (yaw: number): number => Math.round(yaw / STEP) * STEP;
@@ -124,7 +118,7 @@ export class BuildMode {
     this.ghost.root.visible = false;
   }
 
-  /** 1 to 0, or a click on the strip; false for no such kind. */
+  /** Choose the kind at this index of BUILD_KINDS; false for no such kind. */
   choose(i: number): boolean {
     if (!Number.isInteger(i) || i < 0 || i >= BUILD_KINDS.length) return false;
     this.chosen = i;

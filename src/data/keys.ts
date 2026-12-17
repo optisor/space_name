@@ -11,14 +11,6 @@ export const KEYS = {
   equipment: ['Tab'],
   debug: ['Backquote'],
   belt1: ['Digit1'], belt2: ['Digit2'], belt3: ['Digit3'], belt4: ['Digit4'],
-  /** The fifth kind on the build strip (storage units design): 1 to 4 are the belt keys, which choose the first four. */
-  build5: ['Digit5'],
-  /** The sixth, Belt (conveyor belts, 1). */
-  build6: ['Digit6'],
-  /** Power pole, Battery, Wall lamp and Pole lamp (mines stage 2). */
-  build7: ['Digit7'], build8: ['Digit8'], build9: ['Digit9'], build10: ['Digit0'],
-  /** Upright belt and Lift (mines stages 3 and 4): the strip labels them "−" and "=". */
-  build11: ['Minus'], build12: ['Equal'],
   hands: ['KeyQ'],
   swap: ['KeyR'],
   pickup: ['KeyF'],

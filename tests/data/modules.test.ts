@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BUILD_KINDS, BUILD_NAMES, LEGACY_KINDS, MODULES, MODULE_KINDS, STARTER_KIT, isBuildKind, isMachineKind,
+  BUILD_GROUPS, BUILD_KINDS, BUILD_NAMES, LEGACY_KINDS, MODULES, MODULE_KINDS, STARTER_KIT, isBuildKind, isMachineKind,
 } from '../../src/data/modules';
 
 describe('machines and the kit', () => {
@@ -15,6 +15,12 @@ describe('machines and the kit', () => {
     expect(isMachineKind('solar')).toBe(true);
     expect(isMachineKind('battery')).toBe(true);
     expect(isMachineKind('habitat')).toBe(false);
+  });
+
+  it('groups every build kind exactly once, in the bar order', () => {
+    expect(BUILD_GROUPS.map((g) => g.name)).toEqual(['Power & light', 'Machines', 'Moving things', 'Rooms']);
+    expect(BUILD_GROUPS.map((g) => g.kinds)).toEqual([['solar', 'battery', 'pole', 'lamp', 'polelamp'], ['extractor', 'generator', 'storage'], ['belt', 'upbelt', 'lift'], ['hatch']]);
+    expect([...BUILD_GROUPS.flatMap((g) => g.kinds)].sort()).toEqual([...BUILD_KINDS].sort());
   });
 
   it('builds machines and hatches from a starter kit; base part 1 modules are only names now', () => {

@@ -31,7 +31,7 @@ import { NO_POWER, liftSource, type LiftRide, type LiftSource } from './liftPane
 import { liftNearest, ridesCage, stepLifts, type LiftStepWorld } from './liftStep';
 import { BeltView } from './beltView';
 import { spillSaved } from './belts';
-import { BuildMode, aimUpBeltCell, buildKeyIndex, type BuildPlacement } from './buildMode';
+import { BuildMode, aimUpBeltCell, type BuildPlacement } from './buildMode';
 import { BuilderUnit, builderSpot, canMake, type JobOut } from './builderUnit';
 import { builderScreenState, takeAllText, type BuilderScreenState, type BuilderSource } from './builderScreen';
 import { BuilderView } from './builderView';
@@ -1979,15 +1979,10 @@ export class GameSession {
   }
 
   /**
-   * A key while build mode is open: 1 to 0 choose, R turns, X takes back, B or Esc close; V, G and the
+   * A key while build mode is open: R turns, X takes back, B or Esc close; V, G and the
    * backquote act as usual (false: not handled here); the rest wait until build mode closes.
    */
   private buildKey(a: Action): boolean {
-    const n = buildKeyIndex(a);
-    if (n >= 0) {
-      this.build?.choose(n);
-      return true;
-    }
     switch (a) {
       case 'build':
       case 'unfocus':
