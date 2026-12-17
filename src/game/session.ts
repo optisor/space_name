@@ -18,7 +18,7 @@ import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, LampLight, NO_ROOM_AIR, beyond, blockRefusal, builderFits, builderLooked, cellFloor, distToRect, groundBelow, pickPiece, plan, planBelt, planLamp, planPole, rectOf,
+  Base, LampLight, NO_ROOM_AIR, beyond, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, plan, planBelt, planLamp, planPole, powerOpenFor, rectOf,
   storeFull, sunHeight, takeBackRefusal, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type Pole,
   type PolePlacement, type PowerEnv, type RoomAir, type RoomStatus, type Side, type Wire,
 } from './base';
@@ -381,13 +381,10 @@ export class GameSession {
   private readonly armPose: ArmPose = { yaw: 0, upper: 0, fore: 0, wrist: 0, grip: 0 };
   /** Why the kit has none of a kind, or null (also with free building). */
   /**
-   * Whether a world cell is open for poles, lamps and wires (mines stage 2): no ground at its middle (not loaded counts
-   * as closed) and no part of the base there.
+   * Whether a world cell is open for poles, lamps and wires (mines stage 2): no ground or placed block at its middle
+   * (not loaded counts as closed). The base's pieces are not read (`powerOpenFor`).
    */
-  private readonly powerOpen = (x: number, y: number, z: number): boolean => {
-    const cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
-    return this.worldSolid(cx, cy, cz) <= 0 && !this.base.shape().solid(cx, cy, cz);
-  };
+  private readonly powerOpen = powerOpenFor(this.worldSolid);
   /** Pushes the lit lamps' light cells to the light grid when they change. */
   private readonly lampLight = new LampLight();
   private readonly pushLamps = (cells: Cell[]): void => this.scene.setLamps(cells);
@@ -1531,14 +1528,13 @@ export class GameSession {
   }
 
   /**
-   * "Protected by a module" ("A belt stands on it" under a belt metre or in its cell: conveyor belts, 3), at most every
+   * "Protected by a module" (or what keeps it: a belt, a power pole or a lamp, `digRefusal`), at most every
    * fullNoteEvery seconds while firing at such a block.
    */
   private protectedNote(b: Vec3): void {
     if (this.clock - this.lastProtected < O.fullNoteEvery) return;
     this.lastProtected = this.clock;
-    const belt = this.base.beltAt(b.x, b.y + 1, b.z) || this.base.beltAt(b.x, b.y, b.z);
-    this.onMessage(belt ? 'A belt stands on it' : 'Protected by a module', true);
+    this.onMessage(digRefusal(this.base, b), true);
   }
 
   // ---------- boarding, bodies, blasts and death ----------

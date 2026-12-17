@@ -3,6 +3,7 @@ import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, LampLight, MOUNT_SIDES, NEW_NODE, blockRefusal, litLampCells, polePoint, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
+  RAMP_UNDER, digRefusal, powerOpenFor,
   type PlaceEnv, type PowerEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
@@ -667,10 +668,9 @@ describe('the session\'s hooks', () => {
     // Ground under y = 0, and a shaft at x = 1, z = 0 open down to y = -5.
     const base = new Base();
     const ground = (x: number, y: number, z: number) => y >= 0 || (x === 1 && z === 0 && y >= -5);
-    // As the session reads cells: the base's shape counts too, so a floor pole's post closes its lower cell.
-    const env: PowerEnv = { open: (x, y, z) => ground(x, y, z) && !base.shape().solid(x + 0.5, y + 0.5, z + 0.5), short: () => null };
+    // As the session reads cells: the ground only (the base's pieces are not read).
+    const env: PowerEnv = { open: powerOpenFor((x, y, z) => (ground(Math.floor(x), Math.floor(y), Math.floor(z)) ? -1 : 1)), short: () => null };
     const rim = base.addPole({ x: 0, y: 0, z: 0, bracket: false, fromKit: true });
-    expect(env.open(0, 0, 0)).toBe(false);
     const p = planPole(base, { x: 1, y: -2, z: 0 }, env);
     expect(p).toMatchObject({ bracket: true, face: 2, why: null });
     expect(p.wires).toEqual([{ a: NEW_NODE, b: rim.id }]);
@@ -703,5 +703,220 @@ describe('the session\'s hooks', () => {
     base.step(1, 1, () => 0);
     expect(sync()).toBe(true);
     expect(pushed.at(-1)).toEqual([]);
+  });
+});
+
+describe('fix wave', () => {
+  const LEGS = [0.2, 0.2, 0.2, 0.2];
+  const H = (T.base.tick * T.base.timeScale) / 3600;
+  /** The session's open: ground under y = 0 and any cells listed as blocks; the base is not read. */
+  const sessionEnv = (blocks: string[] = []): PowerEnv => ({
+    open: powerOpenFor((x, y, z) => (blocks.includes(key(Math.floor(x), Math.floor(y), Math.floor(z))) ? 1 : -y)),
+    short: () => null,
+  });
+
+  it('a pole 5 m from a battery wires to it in every direction: the battery\'s body does not shut its access point in', () => {
+    const base = new Base();
+    const bat = base.add({ kind: 'battery', x: 10, y: 0.2, z: 0.5, yaw: 0, legs: [...LEGS] });
+    const ap = accessPoint(bat), env = sessionEnv();
+    for (let k = 0; k < 16; k++) {
+      const x = Math.floor(ap.x + 5 * Math.cos((k * Math.PI) / 8)), z = Math.floor(ap.z + 5 * Math.sin((k * Math.PI) / 8));
+      const p = planPole(base, { x, y: 0, z }, env);
+      expect(p.why).toBeNull();
+      expect(p.wires).toEqual([{ a: NEW_NODE, b: bat.id }]);
+    }
+  });
+
+  it('a floor pole is not stood on another pole\'s post, nor a bracket or wall lamp fixed to a hatch', () => {
+    const base = new Base();
+    base.addPole({ x: 5, y: 0, z: 5, bracket: false, fromKit: true });
+    const env = sessionEnv();
+    expect(planPole(base, { x: 5, y: 2, z: 5 }, env).why).toBe(NEEDS_SUPPORT);
+    expect(planLamp(base, 'polelamp', { x: 5, y: 2, z: 5 }, env).why).toBe('It needs a floor');
+    expect(planLamp(base, 'lamp', { x: 5, y: 2, z: 5 }, env).why).toBe(NEEDS_SUPPORT);
+    base.addHatch({ x: 10, y: 0, z: 5, dir: 1, fromKit: true });
+    expect(planPole(base, { x: 11, y: 1, z: 5 }, env).why).toBe(NEEDS_SUPPORT);
+    expect(planLamp(base, 'lamp', { x: 11, y: 1, z: 5 }, env).why).toBe(NEEDS_SUPPORT);
+    // A placed block is a wall.
+    expect(planPole(base, { x: 11, y: 1, z: 5 }, sessionEnv([key(12, 1, 5)]))).toMatchObject({ bracket: true, face: 3, why: null });
+  });
+
+  it('an access point inside rock wires nowhere', () => {
+    const base = new Base();
+    const bat = base.add({ kind: 'battery', x: 10, y: 0.3, z: 0.5, yaw: 0, legs: [0.3, 0.3, 0.3, 0.3] });
+    const ap = accessPoint(bat), cell = key(Math.floor(ap.x), Math.floor(ap.y), Math.floor(ap.z));
+    expect(planPole(base, { x: 15, y: 0, z: 0 }, sessionEnv()).wires).toEqual([{ a: NEW_NODE, b: bat.id }]);
+    expect(planPole(base, { x: 15, y: 0, z: 0 }, sessionEnv([cell])).wires).toEqual([]);
+  });
+
+  describe('belt ramps', () => {
+    const solidAt = (cells: string[]): CellAt => (x, y, z) => (y < 0 || cells.includes(key(x, y, z)) ? BASALT : EMPTY);
+    const benv = (world: CellAt) => ({ world, lander: FAR, bodies: [], short: () => null });
+    /** A step up: A at (10, 0, 10) along +x, B at (11, 1, 10) on a block: A's ramp rises into (10, 1, 10). */
+    const step = () => {
+      const base = new Base();
+      base.addBelt({ x: 10, y: 0, z: 10, dir: 1, fromKit: true });
+      return base;
+    };
+
+    it('no pole or lamp goes in a cell a ramp rises into', () => {
+      const base = step();
+      base.addBelt({ x: 11, y: 1, z: 10, dir: 1, fromKit: true });
+      expect(base.rampUnder(10, 1, 10)).toBe(true);
+      // A wall at (10, 1, 11) to fix a lamp to.
+      const env = sessionEnv([key(11, 0, 10), key(10, 1, 11)]);
+      expect(planPole(base, { x: 10, y: 1, z: 10 }, env).why).toBe(RAMP_UNDER);
+      expect(planLamp(base, 'lamp', { x: 10, y: 1, z: 10 }, env).why).toBe(RAMP_UNDER);
+      expect(RAMP_UNDER).toBe('A belt ramp runs under it');
+      // A wire over the ramp, through its headroom, is in the way.
+      expect(wireClear(base, { x: 10.5, y: 1.5, z: 6.5 }, { x: 10.5, y: 1.5, z: 14.5 }, env)).toBe(false);
+      expect(wireClear(base, { x: 10.5, y: 2.5, z: 6.5 }, { x: 10.5, y: 2.5, z: 14.5 }, env)).toBe(true);
+    });
+
+    it('no ramp rises into a pole\'s or lamp\'s cell, or a wire', () => {
+      const world = solidAt(['11,0,10']), b = { x: 11, y: 1, z: 10 };
+      expect(planBelt(step(), b, 1, benv(world)).why).toBeNull();
+      const lamp = step();
+      lamp.addLamp({ kind: 'lamp', x: 10, y: 1, z: 10, fromKit: true, face: 4 });
+      expect(planBelt(lamp, b, 1, benv(world)).why).toBe('No room for the ramp');
+      const pole = step();
+      pole.addPole({ x: 10, y: 1, z: 10, bracket: true, fromKit: true, face: 4 });
+      expect(planBelt(pole, b, 1, benv(world)).why).toBe('No room for the ramp');
+      // A wire along z through (10, 1, 10) only, between two brackets.
+      const wired = step();
+      const p = wired.addPole({ x: 10, y: 1, z: 5, bracket: true, fromKit: true, face: 4 });
+      const q = wired.addPole({ x: 10, y: 1, z: 15, bracket: true, fromKit: true, face: 5 });
+      wired.addWire(p.id, q.id);
+      expect(planBelt(wired, b, 1, benv(world)).why).toBe(ON_WIRE);
+    });
+  });
+
+  it('firing at a pole\'s or a lamp\'s block names it', () => {
+    const base = new Base();
+    base.addPole({ x: 0, y: 0, z: 0, bracket: false, fromKit: true });
+    base.addPole({ x: 4, y: 2, z: 0, bracket: true, fromKit: true, face: 3 });
+    base.addLamp({ kind: 'lamp', x: 8, y: 1, z: 0, fromKit: true, face: 1 });
+    base.addLamp({ kind: 'polelamp', x: 12, y: 0, z: 0, fromKit: true });
+    base.addBelt({ x: 16, y: 0, z: 0, dir: 0, fromKit: true });
+    const POLE = 'A power pole stands on it: take it back first', LAMP = 'A lamp is fixed to it: take it back first';
+    expect(digRefusal(base, { x: 0, y: -1, z: 0 })).toBe(POLE);
+    expect(digRefusal(base, { x: 0, y: 1, z: 0 })).toBe(POLE);
+    expect(digRefusal(base, { x: 5, y: 2, z: 0 })).toBe(POLE);
+    expect(digRefusal(base, { x: 8, y: 2, z: 0 })).toBe(LAMP);
+    expect(digRefusal(base, { x: 12, y: -1, z: 0 })).toBe(LAMP);
+    expect(digRefusal(base, { x: 16, y: -1, z: 0 })).toBe('A belt stands on it');
+    expect(digRefusal(base, { x: 30, y: -1, z: 0 })).toBe('Protected by a module');
+  });
+
+  it('a save\'s floor pole or pole lamp must be fixed below', () => {
+    const base = new Base();
+    base.addPole({ x: 0, y: 0, z: 0, bracket: false, fromKit: true });
+    base.addPole({ x: 4, y: 0, z: 0, bracket: true, fromKit: true, face: 0 });
+    base.addLamp({ kind: 'polelamp', x: 8, y: 0, z: 0, fromKit: true });
+    base.addLamp({ kind: 'lamp', x: 12, y: 0, z: 0, fromKit: true, face: 0 });
+    const j = () => JSON.parse(JSON.stringify(base.toJSON()));
+    expect(() => Base.fromJSON(j())).not.toThrow();
+    const floor = j();
+    floor.poles[0].face = 2;
+    expect(() => Base.fromJSON(floor)).toThrow('Base is corrupt');
+    const tall = j();
+    tall.lamps[0].face = 3;
+    expect(() => Base.fromJSON(tall)).toThrow('Base is corrupt');
+    const ok = j();
+    ok.poles[1].face = 5;
+    ok.lamps[1].face = 1;
+    expect(() => Base.fromJSON(ok)).not.toThrow();
+  });
+
+  it('a lamp joins a pole with a source before a nearer pole with none', () => {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    const pole = base.addPole({ x: 8, y: 0, z: -1, bracket: false, fromKit: true }).id;
+    base.addWire(solar, pole);
+    base.addPole({ x: 11, y: 0, z: -1, bracket: false, fromKit: true });
+    const lamp = base.addLamp({ kind: 'lamp', x: 10, y: 1, z: -1, fromKit: true }).id;
+    // A generator nearer the sourceless pole too, and one near the wired pole only: both count as able to run, so
+    // they share the want (water for 1 kW of splitting).
+    base.add({ kind: 'generator', x: 11.5, y: 0.2, z: 2, yaw: 0, legs: [...LEGS] });
+    base.add({ kind: 'generator', x: 6, y: 0.2, z: 2, yaw: 0, legs: [...LEGS] });
+    base.water = H / T.base.splitKWhPerKg;
+    base.step(1, 1, () => 0);
+    expect(base.lampOn(lamp)).toBe(true);
+    expect(base.water).toBeCloseTo(0, 12);
+    expect(base.network.machines.slice(1)).toEqual([
+      { name: 'Oxygen generator 1', text: 'Splitting water · 0.5 kW' },
+      { name: 'Oxygen generator 2', text: 'Splitting water · 0.5 kW' },
+    ]);
+  });
+
+  it('the screen tells a network with no source from one short of power, and counts machines apart from lamps', () => {
+    const base = new Base();
+    base.addPole({ x: 0, y: 0, z: 0, bracket: false, fromKit: true });
+    base.addLamp({ kind: 'lamp', x: 2, y: 1, z: 0, fromKit: true });
+    base.addLamp({ kind: 'lamp', x: 0, y: 1, z: 2, fromKit: true });
+    base.step(1, 1, () => 0);
+    const t = baseScreen(base.screenState(1)).map((l) => l.text);
+    expect(t).toContain('2 lamps off: no power source');
+    expect(base.screenState(1).networks![0]).toMatchObject({ off: 2, machinesOff: 0, source: false });
+    const lines = baseScreen({
+      solarKW: 0, usedKW: 0, sun: 0, waterKg: 0, waterMaxKg: 1, oxygenKg: 1, oxygenMaxKg: 1, machines: [],
+      networks: [
+        { id: 1, inKW: 0, usedKW: 0, batteryKWh: 0, batteryMaxKWh: 20, off: 1, machinesOff: 2, source: true },
+        { id: 2, inKW: 0, usedKW: 0, batteryKWh: 0, batteryMaxKWh: 0, off: 0, machinesOff: 1, source: false },
+      ],
+    }).map((l) => l.text);
+    expect(lines).toEqual(expect.arrayContaining(['1 lamp off: not enough power', '2 machines off: not enough power', '1 machine off: no power source']));
+  });
+
+  it('userPoint is null for a machine that uses no power, and the tick passes over it', () => {
+    const base = new Base();
+    const store = base.add({ kind: 'storage', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    expect(userPoint(base, store)).toBeNull();
+    expect(userPoint(base, 999)).toBeNull();
+    expect(() => base.step(1, 1, () => 0)).not.toThrow();
+  });
+
+  describe('an old save\'s power', () => {
+    /** A save from before power lines: a solar array and a generator 20 m apart, no pole near either. */
+    const oldSave = (): Base => {
+      const base = new Base();
+      base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS], fromKit: true });
+      base.add({ kind: 'generator', x: 20, y: 0.2, z: 0, yaw: 0, legs: [...LEGS], fromKit: true });
+      const j = JSON.parse(JSON.stringify(base.toJSON()));
+      for (const k of ['poles', 'lamps', 'wires', 'charge', 'legacyPower']) delete j[k];
+      return Base.fromJSON(j);
+    };
+
+    it('keeps splitting water wherever its machines stand, and saves that', () => {
+      const base = oldSave();
+      expect(base.legacyPower).toBe(true);
+      base.water = 10;
+      base.step(1, 1, () => 0);
+      expect(base.water).toBeCloseTo(10 - (2 * H) / T.base.splitKWhPerKg, 9);
+      expect(base.network.machines[1]).toEqual({ name: 'Oxygen generator 1', text: 'Splitting water · 2.0 kW' });
+      expect(base.power.unjoined).toEqual([]);
+      const back = Base.fromJSON(JSON.parse(JSON.stringify(base.toJSON())));
+      expect(back.legacyPower).toBe(true);
+      expect(new Base().legacyPower).toBe(false);
+    });
+
+    it('after the first pole, machines need a node within 5 m', () => {
+      const base = oldSave();
+      base.build(planPole(base, { x: 40, y: 0, z: 40 }, world()), true);
+      expect(base.legacyPower).toBe(false);
+      base.water = 10;
+      base.step(1, 1, () => 0);
+      expect(base.water).toBe(10);
+      expect(base.network.machines[1].text).toBe('No power');
+      expect(base.power.unjoined).toHaveLength(1);
+      const j = JSON.parse(JSON.stringify(base.toJSON()));
+      expect(j.legacyPower).toBe(false);
+      expect(Base.fromJSON(j).legacyPower).toBe(false);
+      // A record with poles is never old power, whatever it says.
+      j.legacyPower = true;
+      expect(Base.fromJSON(j).legacyPower).toBe(false);
+      j.legacyPower = 'yes';
+      expect(() => Base.fromJSON(j)).toThrow('Base is corrupt');
+    });
   });
 });

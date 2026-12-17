@@ -184,17 +184,50 @@ describe('flexible users and batteries', () => {
 });
 
 describe('power review cases', () => {
-  it('uses the shorter wire path for distance', () => {
-    // Triangle: S(0), A(10), B(2) wired S-A (10), S-B (2), B-A (2). A's distance is 4, not 10.
-    // Lamp 10 near A (dist 4), lamp 11 near B... put it at wire distance 5 via a further node.
-    const r = stepPower(input({
-      nodes: [node(1, 0, 0, 0, { kw: 0.1 }), node(2, 10, 0, 0), node(3, 2, 0, 0)],
-      wires: [{ a: 1, b: 2 }, { a: 1, b: 3 }, { a: 3, b: 2 }],
-      users: [lamp(20, 13, 0, 0), lamp(21, 2, 4, 0)],
+  it('uses the shorter wire path for distance, not the straight line or one pass', () => {
+    // An L: S(1) at the origin, B(2) 8 m along z, A(3) 6 m along x from B: A is 14 m along the wires, 10 m straight.
+    // D(4) 12 m along x on its own wire from S.
+    const L = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 0.1 }), node(2, 0, 0, 8), node(3, 6, 0, 8), node(4, 12, 0, 0)],
+      wires: [{ a: 1, b: 2 }, { a: 2, b: 3 }, { a: 1, b: 4 }],
+      users: [lamp(20, 6, 3, 8), lamp(21, 12, 3, 0)],
     }), 1);
-    // lamp 20 at node 2: 8 (via 3) + 3 = 11; lamp 21 at node 3: 2 + 4 = 6. Direct path would give 13.
-    // Only one fits: the nearer, lamp 21.
-    expect([...r.on]).toEqual([21]);
+    // Lamp 20 at A: 14 + 3 = 17; lamp 21 at D: 12 + 3 = 15. Measured straight, 20 would be 13: the nearer one wins.
+    expect([...L.on]).toEqual([21]);
+    // A second way to A through D(4) at (14, 0, 0): 14 + 11.3. Wires listed so one pass finds only that longer way.
+    const order = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 0.1 }), node(2, 0, 0, 8), node(3, 6, 0, 8), node(4, 14, 0, 0)],
+      wires: [{ a: 3, b: 2 }, { a: 2, b: 1 }, { a: 1, b: 4 }, { a: 4, b: 3 }],
+      users: [lamp(20, 6, 3, 8), lamp(21, 14, 4.5, 0)],
+    }), 1);
+    // Lamp 20: 14 + 3 = 17 (one pass: 25.3 + 3); lamp 21 at D: 14 + 4.5 = 18.5. Lamp 20 is nearer.
+    expect([...order.on]).toEqual([20]);
+  });
+
+  it('joins a node of a network with a source before a nearer node of one with none', () => {
+    const r = stepPower(input({
+      // Pole 2 (sourceless, 1 m from the lamp) and pole 3 (wired to the array, 3 m from it).
+      nodes: [node(1, 0, 0, 0, { kw: 1 }), node(2, 21, 0, 0), node(3, 17, 0, 0)],
+      wires: [{ a: 1, b: 3 }],
+      users: [lamp(10, 20, 0, 0)],
+    }), 1);
+    expect(r.on.has(10)).toBe(true);
+    expect(r.networks.find((n) => n.inKW === 1)!.usedKW).toBeCloseTo(0.1, 9);
+    // A solar network at night still has a source: the lamp joins it rather than the sourceless pole.
+    const night = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 0 }), node(2, 21, 0, 0), node(3, 17, 0, 0)],
+      wires: [{ a: 1, b: 3 }],
+      users: [lamp(10, 20, 0, 0)],
+    }), 1);
+    expect(night.networks[0]).toMatchObject({ off: 1, offUsers: [10], source: true });
+    // With no network with a source in reach, the nearest node of any: counted off there, its network with no source.
+    const none = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 1 }), node(2, 21, 0, 0), node(3, 40, 0, 0)],
+      wires: [{ a: 1, b: 3 }],
+      users: [lamp(10, 20, 0, 0)],
+    }), 1);
+    expect(none.unjoined).toEqual([]);
+    expect(none.networks.find((n) => n.off === 1)).toMatchObject({ offUsers: [10], source: false });
   });
 
   it('measures from the nearest of two sources', () => {

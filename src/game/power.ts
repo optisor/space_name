@@ -17,7 +17,14 @@ export interface PowerInput {
   users: PowerUser[];
   charge: Map<number, number>;
 }
-export interface PowerNet { id: number; inKW: number; usedKW: number; batteryKWh: number; batteryMaxKWh: number; off: number }
+export interface PowerNet {
+  id: number; inKW: number; usedKW: number; batteryKWh: number; batteryMaxKWh: number;
+  /** How many fixed users (lamps, lifts) are off, and their ids. */
+  off: number;
+  offUsers: number[];
+  /** Whether it has a source at all: a solar array (even giving nothing at night) or a battery. */
+  source: boolean;
+}
 export interface PowerResult {
   networks: PowerNet[];
   on: Set<number>;
@@ -69,17 +76,26 @@ export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = T
     if (!changed) break;
   }
 
-  // Joining: each user takes the nearest node within the area; the lower id wins a tie.
+  // Networks with a source: a solar array (even at night) or a battery among their nodes.
+  const sourced = new Set<number>();
+  for (let i = 0; i < n; i++) if (nodes[i].kw !== undefined || nodes[i].battery) sourced.add(find(i));
+
+  // Joining: each user takes the nearest node within the area of a network with a source; only with none in reach, the
+  // nearest node of any network (so it is counted off there). The lower id wins a tie.
   const reach2 = cfg.area * cfg.area;
   const users = input.users;
   const userNode = new Array<number>(users.length).fill(-1);
   const userDist = new Array<number>(users.length).fill(0);
   for (let u = 0; u < users.length; u++) {
     let best = -1, bestD2 = Infinity;
-    for (let i = 0; i < n; i++) {
-      const dx = nodes[i].x - users[u].x, dy = nodes[i].y - users[u].y, dz = nodes[i].z - users[u].z;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 <= reach2 && d2 < bestD2 - EPS) { best = i; bestD2 = d2; }
+    for (const withSource of [true, false]) {
+      for (let i = 0; i < n; i++) {
+        if (withSource && !sourced.has(find(i))) continue;
+        const dx = nodes[i].x - users[u].x, dy = nodes[i].y - users[u].y, dz = nodes[i].z - users[u].z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 <= reach2 && d2 < bestD2 - EPS) { best = i; bestD2 = d2; }
+      }
+      if (best >= 0) break;
     }
     if (best < 0) { result.unjoined.push(users[u].id); continue; }
     userNode[u] = best;
@@ -126,7 +142,10 @@ export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = T
       giveCap += g;
     }
 
-    const net: PowerNet = { id: result.networks.length + 1, inKW: solar, usedKW: 0, batteryKWh: 0, batteryMaxKWh: batteries * cfg.batteryKWh, off: 0 };
+    const net: PowerNet = {
+      id: result.networks.length + 1, inKW: solar, usedKW: 0, batteryKWh: 0, batteryMaxKWh: batteries * cfg.batteryKWh, off: 0, offUsers: [],
+      source: panels > 0 || batteries > 0,
+    };
     const hasSource = solar > 0 || batteries > 0;
 
     // Fixed users, nearest along the wires first; drop from the far end until the rest fit.
@@ -139,6 +158,7 @@ export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = T
       while (kept > 0 && wanted > solar + giveCap + EPS) wanted -= users[fixed[--kept]].kw;
     }
     net.off = fixed.length - kept;
+    for (let k = kept; k < fixed.length; k++) net.offUsers.push(users[fixed[k]].id);
     let served = 0;
     for (let k = 0; k < kept; k++) {
       const u = fixed[k];

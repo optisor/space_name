@@ -183,8 +183,11 @@ export interface BaseScreenState {
   oxygenKg: number;
   oxygenMaxKg: number;
   machines: { name: string; text: string }[];
-  /** Each power network (mines stage 2); none when left out. */
-  networks?: { id: number; inKW: number; usedKW: number; batteryKWh: number; batteryMaxKWh: number; off: number }[];
+  /**
+   * Each power network (mines stage 2); none when left out. `off` counts its lamps off, `machinesOff` its other users
+   * off (a lift); `source` is false for a network with no solar array or battery at all (left out: it has one).
+   */
+  networks?: { id: number; inKW: number; usedKW: number; batteryKWh: number; batteryMaxKWh: number; off: number; machinesOff?: number; source?: boolean }[];
   /** Lamps and machines near no pole or access point. */
   unjoined?: { lamps: number; machines: number };
 }
@@ -203,7 +206,9 @@ export function baseScreen(s: BaseScreenState): ScreenLine[] {
   for (const n of s.networks ?? []) {
     const battery = n.batteryMaxKWh > 0 ? ` · battery ${num(n.batteryKWh)}/${num(n.batteryMaxKWh)} kWh` : '';
     items.push({ text: `Network ${n.id}: ${finite(n.inKW).toFixed(1)} kW in · ${finite(n.usedKW).toFixed(1)} kW used${battery}` });
-    if (n.off > 0) items.push({ text: `${plural(n.off, 'lamp')} off: not enough power`, warn: true });
+    const why = n.source === false ? 'no power source' : 'not enough power';
+    if (n.off > 0) items.push({ text: `${plural(n.off, 'lamp')} off: ${why}`, warn: true });
+    if ((n.machinesOff ?? 0) > 0) items.push({ text: `${plural(n.machinesOff ?? 0, 'machine')} off: ${why}`, warn: true });
   }
   const u = s.unjoined ?? { lamps: 0, machines: 0 };
   const loose = [u.lamps > 0 ? plural(u.lamps, 'lamp') : '', u.machines > 0 ? plural(u.machines, 'machine') : ''].filter((t) => t);
