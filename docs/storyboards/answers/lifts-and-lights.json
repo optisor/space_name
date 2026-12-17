@@ -1,0 +1,49 @@
+{
+  "board": "lifts-and-lights",
+  "answers": [
+    {
+      "question": "How do things go straight up a shaft?",
+      "pick": "C",
+      "choice": "C. Both",
+      "note": ""
+    },
+    {
+      "question": "How big is the lift?",
+      "pick": "A",
+      "choice": "A. A cage for you",
+      "note": ""
+    },
+    {
+      "question": "How do you build a lift?",
+      "pick": "A",
+      "choice": "A. Lay it like a belt",
+      "note": ""
+    },
+    {
+      "question": "How does daylight fade underground?",
+      "pick": "A",
+      "choice": "A. With the way in",
+      "note": ""
+    },
+    {
+      "question": "How dark is a place no light reaches?",
+      "pick": "A",
+      "choice": "A. Pitch black",
+      "note": ""
+    },
+    {
+      "question": "Which lamps can you build?",
+      "pick": "B",
+      "choice": "B. Wall lamp and pole lamp",
+      "note": ""
+    },
+    {
+      "question": "Do lamps and lifts need power?",
+      "pick": "B",
+      "choice": "B. Yes, from the base",
+      "note": ""
+    }
+  ],
+  "note": "Also we need power transmission logic ,  Something like in fallout 4",
+  "sent": "2026-12-17T06:56:17.382Z"
+}
