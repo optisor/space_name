@@ -82,3 +82,23 @@ export class BuildMenu {
     return this.phase !== 'groups';
   }
 }
+
+/** What the wheel does while build mode is open: slides the selector, or (placing) turns the ghost. */
+export function wheelAction(menu: BuildMenu, step: number): 'slide' | 'turn' {
+  return menu.slide(step) ? 'slide' : 'turn';
+}
+
+/** What a left click does while build mode is open: chooses (no placing), or (placing) places. */
+export function clickAction(menu: BuildMenu): 'choose' | 'place' {
+  return menu.click() ? 'choose' : 'place';
+}
+
+/** What a right click does while build mode is open: closes it from the groups phase, else steps back. */
+export function backAction(menu: BuildMenu): 'close' | 'back' {
+  return menu.back() === 'close' ? 'close' : 'back';
+}
+
+/** R turns the ghost only while placing. */
+export function turnKeyTurns(menu: BuildMenu): boolean {
+  return menu.phase === 'placing';
+}

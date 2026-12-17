@@ -5,6 +5,7 @@ import { el, hex, setText, setTitle } from './dom';
 import type { BlockIcons, BuildIcons, Icons } from './itemIcons';
 import { itemTitle } from './kitPlay';
 import { formatMass } from './pickup';
+import type { MenuPhase } from './buildMenu';
 import type { BuildHud, CargoLine, HudState } from './session';
 
 const O = T.onFoot;
@@ -56,15 +57,24 @@ export function vignetteCss(oxygen: number, suffocating: number): { opacity: str
   return { opacity: opacity.toFixed(3), background: `radial-gradient(ellipse closest-side at 50% 50%, transparent ${clear.toFixed(1)}%, #000 100%)` };
 }
 
-/** The build keys, shown while build mode is open. */
-export const BUILD_PROMPT = 'B: done · 1–0, −, =: choose · wheel or R: turn · click: place · X: take back';
+/** The prompt line while build mode is open, by the build bar's phase. */
+export function buildPrompt(phase: MenuPhase): string {
+  switch (phase) {
+    case 'groups':
+      return 'wheel: group · click: open · right-click or B: done';
+    case 'pieces':
+      return 'wheel: piece · click: choose · right-click: back';
+    case 'placing':
+      return 'click: place · wheel or R: turn · X: take back · right-click: choose · B: done';
+  }
+}
 
 /** The key shown on the build strip's cell `i` (0-based): 1 to 9, 0 for the tenth, then − and =. */
 export const buildKeyLabel = (i: number): string => (i === 10 ? '−' : i === 11 ? '=' : String((i + 1) % 10));
 
 /** The prompt line: aboard, what E and a click do; on foot, what E or F would do here (in a room E works the hatch first). */
 export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'storage'> & { build?: BuildHud | null }): string {
-  if (s.build) return BUILD_PROMPT;
+  if (s.build) return buildPrompt(s.build.phase);
   if (s.aboard) return 'E: step out · click a screen';
   if (s.hatch && s.inRoom) return 'E: cycle the hatch';
   if (s.port) return 'E: the hold';
@@ -143,6 +153,7 @@ export class Hud {
   private readonly buildWhy: HTMLElement;
   /** A click on the strip chose module i. */
   onChooseModule: (i: number) => void = () => {};
+  onChooseGroup: (g: number) => void = () => {};
   private lastPack = '';
   private lastVignette = '';
   private timers = new Set<ReturnType<typeof setTimeout>>();

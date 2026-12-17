@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import type { Action } from '../data/keys';
 import { BUILD_KINDS, BUILD_NAMES, type BuildKind } from '../data/modules';
+import { BuildMenu, backAction, clickAction, turnKeyTurns, wheelAction, type MenuPhase } from './buildMenu';
 import { TUNING as T } from '../data/tuning';
 import type { RecipeId } from '../data/recipes';
 import { material, seals } from '../geology/materials';
@@ -139,6 +140,10 @@ export interface HudState {
 
 /** Build mode on the HUD (base part 1b, 5): the chosen kind, each kind's count in the kit (null: free building), why not. */
 export interface BuildHud {
+  phase: MenuPhase;
+  group: number;
+  piece: number;
+  /** Index into BUILD_KINDS of the menu's kind; -1 in the groups phase. */
   chosen: number;
   free: boolean;
   counts: (number | null)[];
@@ -282,6 +287,8 @@ export class GameSession {
   private baseView: BaseView | null = null;
   /** Build mode and its ghost, made at the start of each visit. */
   private build: BuildMode | null = null;
+  /** The build bar's selector, kept for the visit. */
+  private readonly menu = new BuildMenu();
   /** The belt metres in the scene (conveyor belts, 4), made at the start of each visit. */
   private beltView: BeltView | null = null;
   /** Each builder card's Tray / Belt switch (conveyor belts, 10): Tray where unset. */
@@ -1240,7 +1247,10 @@ export class GameSession {
     input.onPress = (a) => this.press(a);
     input.onFire = (down) => this.fire(down);
     input.onPlace = () => this.place();
-    input.onWheel = (step) => (this.build?.open ? this.build.turn(step) : this.cycleMaterial(step));
+    input.onWheel = (step) => {
+      if (!this.build?.open) this.cycleMaterial(step);
+      else if (wheelAction(this.menu, step) === 'turn') this.build.turn(step);
+    };
     input.onPause = (paused) => {
       if (paused) {
         this.breathing.stop();
@@ -1398,7 +1408,7 @@ export class GameSession {
     if (this.build?.open) {
       // In build mode the tools are away and a click builds.
       this.firing = false;
-      if (down && this.active()) this.buildHere();
+      if (down && this.active() && clickAction(this.menu) === 'place') this.buildHere();
       return;
     }
     if (this.aboard) {
@@ -1532,7 +1542,12 @@ export class GameSession {
    * a hatch near it. Not while a hatch crossing holds you still.
    */
   private place(): void {
-    if (!this.active() || this.build?.open || this.crossing) return;
+    if (this.build?.open) {
+      // A right click in build mode backs out of the build bar (and closes from its first row).
+      if (this.active() && !this.crossing && backAction(this.menu) === 'close') this.closeBuild();
+      return;
+    }
+    if (!this.active() || this.crossing) return;
     // The leaks shown are the ones a loose block is refused at: found against the world as it is now.
     if (this.roomsDirty) this.recheckRooms();
     const why = { text: '' }, m = this.selected, leaks = !this.roomsDirty;
@@ -1967,6 +1982,7 @@ export class GameSession {
     const b = this.build;
     if (!b || !this.outside()) return;
     this.swapLeft = 0;
+    this.menu.open();
     b.start(this.yaw);
     this.applyHand();
   }
@@ -1990,7 +2006,7 @@ export class GameSession {
         return true;
       case 'swap':
         // R turns the ghost as the wheel does.
-        this.build?.turn(1);
+        if (turnKeyTurns(this.menu)) this.build?.turn(1);
         return true;
       case 'remove':
         this.removeAimed();
@@ -2004,9 +2020,14 @@ export class GameSession {
     }
   }
 
-  /** A click on the build strip. */
-  chooseModule(i: number): void {
-    if (this.build?.open) this.build.choose(i);
+  /** A click on a group cell of the build bar. */
+  chooseGroup(g: number): void {
+    if (this.build?.open) this.menu.enterGroup(g);
+  }
+
+  /** A click on a piece cell of the current group. */
+  choosePiece(i: number): void {
+    if (this.build?.open && this.menu.phase !== 'groups') this.menu.pickPiece(i);
   }
 
   /** Each step in build mode: closed on going aboard or dying; else the ghost follows the aim. */
@@ -2017,6 +2038,15 @@ export class GameSession {
       this.closeBuild();
       return;
     }
+    const kind = this.menu.kind;
+    if (!kind) {
+      // The groups phase: no ghost, nothing to place.
+      b.placement = null;
+      b.hide();
+      return;
+    }
+    const at = BUILD_KINDS.indexOf(kind);
+    if (b.chosen !== at) b.choose(at);
     const cam = this.scene.camera, dir = cam.getWorldDirection(this.ray), cells = this.roomWorld(), bodies = this.standing();
     const hatch = { world: cells ? cells.cell : () => UNKNOWN, lander: this.lander.at, bodies, short: this.shortFor };
     b.update(dt, this.base, cam.position, dir, this.solid, {
@@ -2312,11 +2342,15 @@ export class GameSession {
   /** Build mode on the HUD: the chosen kind, each kind's count in the kit, and the ghost's reason. */
   private buildHud(b: BuildMode): BuildHud {
     const p = b.placement;
+    const m = this.menu, kind = m.kind;
     return {
-      chosen: b.chosen,
+      phase: m.phase,
+      group: m.group,
+      piece: m.piece,
+      chosen: kind ? BUILD_KINDS.indexOf(kind) : -1,
       free: this.freeBuild,
       counts: BUILD_KINDS.map((k) => (this.freeBuild ? null : this.base.kit[k])),
-      why: p ? p.why : `Aim within ${T.base.reach} m`,
+      why: !kind ? null : p ? p.why : `Aim within ${T.base.reach} m`,
     };
   }
 

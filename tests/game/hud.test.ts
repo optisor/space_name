@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILD_PROMPT, batteryText, buildKeyLabel, formatDistance, loadText, muleText, oxygenText, promptText, roomText, stackText, vignetteCss } from '../../src/game/hud';
+import { batteryText, buildPrompt, buildKeyLabel, formatDistance, loadText, muleText, oxygenText, promptText, roomText, stackText, vignetteCss } from '../../src/game/hud';
 
 describe('hud formatters', () => {
   it('formats distances in metres and kilometres', () => {
@@ -68,10 +68,13 @@ describe('the prompt', () => {
     expect([0, 1, 8, 9, 10, 11].map(buildKeyLabel)).toEqual(['1', '2', '9', '0', '−', '=']);
   });
 
-  it('names the build keys while building', () => {
-    expect(promptText({ ...S, canBoard: true, build: { chosen: 0, free: true, counts: [], why: null } })).toBe(BUILD_PROMPT);
+  it('shows the prompt for the build bar phase', () => {
+    const b = (phase: 'groups' | 'pieces' | 'placing') => ({ phase, group: 0, piece: 0, chosen: -1, free: true, counts: [], why: null });
+    expect(buildPrompt('groups')).toBe('wheel: group · click: open · right-click or B: done');
+    expect(buildPrompt('pieces')).toBe('wheel: piece · click: choose · right-click: back');
+    expect(buildPrompt('placing')).toBe('click: place · wheel or R: turn · X: take back · right-click: choose · B: done');
+    for (const p of ['groups', 'pieces', 'placing'] as const) expect(promptText({ ...S, canBoard: true, build: b(p) })).toBe(buildPrompt(p));
     expect(promptText({ ...S, canBoard: true, build: null })).toBe('E: board');
-    expect(BUILD_PROMPT).toContain('1–0, −, =: choose');
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BuildMenu } from '../../src/game/buildMenu';
+import { BuildMenu, backAction, clickAction, turnKeyTurns, wheelAction } from '../../src/game/buildMenu';
 
 const opened = (): BuildMenu => {
   const m = new BuildMenu();
@@ -128,5 +128,52 @@ describe('BuildMenu', () => {
     m.pickPiece(2);
     expect(m.phase).toBe('placing');
     expect(m.kind).toBe('storage');
+  });
+});
+
+describe('routing of the wheel, clicks and R', () => {
+  it('the wheel slides in groups and pieces and turns only in placing', () => {
+    const m = opened();
+    expect(wheelAction(m, 1)).toBe('slide');
+    expect(m.group).toBe(1);
+    m.enterGroup(1);
+    expect(wheelAction(m, 1)).toBe('slide');
+    expect(m.piece).toBe(1);
+    m.pickPiece(1);
+    const piece = m.piece;
+    expect(wheelAction(m, 1)).toBe('turn');
+    expect(m.piece).toBe(piece);
+  });
+
+  it('a click enters and chooses without placing, then places', () => {
+    const m = opened();
+    expect(clickAction(m)).toBe('choose');
+    expect(m.phase).toBe('pieces');
+    expect(clickAction(m)).toBe('choose');
+    expect(m.phase).toBe('placing');
+    expect(clickAction(m)).toBe('place');
+    expect(m.phase).toBe('placing');
+  });
+
+  it('a right click backs out and closes from groups', () => {
+    const m = opened();
+    m.enterGroup(0);
+    m.pickPiece(0);
+    expect(backAction(m)).toBe('back');
+    expect(m.phase).toBe('pieces');
+    expect(backAction(m)).toBe('back');
+    expect(m.phase).toBe('groups');
+    expect(backAction(m)).toBe('close');
+  });
+
+  it('R turns only in placing, and the groups phase has no kind (no ghost, no placement)', () => {
+    const m = opened();
+    expect(turnKeyTurns(m)).toBe(false);
+    expect(m.kind).toBeNull();
+    expect(m.ghost).toBe(false);
+    m.enterGroup(0);
+    expect(turnKeyTurns(m)).toBe(false);
+    m.pickPiece(0);
+    expect(turnKeyTurns(m)).toBe(true);
   });
 });
