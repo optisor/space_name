@@ -147,6 +147,13 @@ Each stage is usable on its own and is built in this order.
 - **Refusing builds on a wire:** every plan (`plan`, `planHatch`, `planBelt`, the block-place test in `DigSession`)
   checks the wire set: a box of the thing against each wire's segment.
 - **Lamps** are light sources in the stage 1 grid. Each is added or removed when its power changes.
+  - The grid needs its own lamp pass, `lampRegion(box)`. It zeroes the lamp channel in the box and spreads again every
+    lamp whose reach meets the box.
+  - It uses its own scratch distances, not the daylight ones, which later daylight work reads back.
+  - It is called from `reset`, from both bands of a window move (a move slides the lamp channel too), from digs within
+    `lampReach` of a lamp, and from a lamp turning on or off.
+- **A known glow:** stage 1 left a faint glow, up to half a metre wide, along the dark side of a 1 m wall that has light
+  on its other side. Fix it with lamps: a wall cell takes the least light of its open neighbours, not the most.
 - **Drawing:**
   - Poles, brackets, batteries, access points and lamps are new models in `moduleModels.ts` from `ModelMaterials`.
   - A lamp's lit and dark glass are two materials made at the start of a visit.
