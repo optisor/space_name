@@ -97,4 +97,52 @@ describe('LightGrid', () => {
     g.changed(0, 5, 0, 0, 5, 0);
     expect(g.version).toBeGreaterThan(v);
   });
+
+  function rough() {
+    // Cliffy ground: height steps with x and z; tunnels cross the window edge.
+    const dug = new Set<string>(), k = (x: number, y: number, z: number) => `${x},${y},${z}`;
+    const h = (x: number, z: number) => 10 + 3 * Math.sin(Math.floor(x / 5) * 1.7 + Math.floor(z / 7) * 0.9);
+    const w = {
+      open: (x: number, y: number, z: number) => y + 0.5 >= h(x + 0.5, z + 0.5) || dug.has(k(x, y, z)),
+      ground: h,
+      dig: (x: number, y: number, z: number) => { dug.add(k(x, y, z)); },
+    };
+    for (let x = -40; x <= 60; x++) w.dig(x, 6, 3);
+    for (let z = -40; z <= 60; z++) w.dig(2, 7, z);
+    for (let y = 0; y < 14; y++) for (const [x, z] of [[-8, 3], [14, 3], [2, -9], [2, 20], [30, 3], [2, 40]]) w.dig(x, y, z);
+    return w;
+  }
+  const same = (g: LightGrid, w: LightWorld) => {
+    const f = new LightGrid(w, CFG);
+    f.reset(g.ox + 16, g.oy + 16, g.oz + 16);
+    expect([f.ox, f.oy, f.oz]).toEqual([g.ox, g.oy, g.oz]);
+    expect(Buffer.from(g.data).equals(Buffer.from(f.data))).toBe(true);
+  };
+
+  it.each([
+    [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0],
+  ])('matches a fresh grid after window steps along (%i, %i, %i) from several starts', (ax, ay, az) => {
+    for (const [sx, sy, sz] of [[2, 10, 3], [-5, 8, 12], [14, 12, -3], [20, 9, 25]]) {
+      const w = rough(), g = new LightGrid(w, CFG);
+      g.reset(sx, sy, sz);
+      let x = sx, y = sy, z = sz;
+      for (let n = 0; n < 4; n++) {
+        x += ax * 6; y += ay * 6; z += az * 6;
+        while (g.follow(x, y, z));
+        same(g, w);
+      }
+    }
+  });
+
+  it('equals a fresh grid after digs, places and a change box straddling the window edge', () => {
+    const w = rough(), g = new LightGrid(w, CFG);
+    g.reset(2, 10, 3);
+    const dig = (x: number, y: number, z: number) => { w.dig(x, y, z); g.changed(x, y, z, x, y, z); };
+    dig(2, 5, 3); dig(2, 4, 3); dig(9, 6, 5);
+    dig(2 - 16, 6, 3);                 // on the window's edge
+    dig(2 + 15, 7, 3);                 // ~11 m from the shaft at x 14
+    for (let y = 0; y < 10; y++) w.dig(2 - 17, y, 3 + 4);
+    g.changed(2 - 18, 0, 3, 2 - 15, 9, 3 + 6); // box straddling the edge
+    same(g, w);
+  });
 });

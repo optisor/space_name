@@ -12,11 +12,9 @@ interface LightTuning {
   dayFall: number;
   window: { x: number; y: number; z: number; below: number };
   recentre: { side: number; up: number };
-  lampColor: number;
-  normalOffset: number;
 }
 
-/** Distance marks: 0 is open sky; FAR is underground and unreached; SHUT is underground and closed (tested). */
+/** Distance marks: 0 is open sky; FAR is underground and unreached (cells beyond the way-in limit, 11 m, may stay FAR even when open); SHUT is underground and closed (tested). */
 const FAR = 255, SHUT = 254;
 
 /**
@@ -58,6 +56,7 @@ export class LightGrid {
     this.extra = new Int32Array(2 * (this.sx * this.sy + this.sy * this.sz + this.sx * this.sz) + 8);
     this.tops = new Int32Array((this.sx + 2) * (this.sz + 2));
     this.far = Math.min(SHUT, Math.ceil(1 / cfg.dayFall - 1e-9));
+    // d / (1 / dayFall), not d * dayFall: the product rounds an exact tie such as 42.5 the other way.
     this.levels = new Uint8Array(256);
     for (let d = 0; d < 256; d++) this.levels[d] = d >= this.far ? 0 : Math.round(255 * Math.max(0, 1 - d / (1 / cfg.dayFall)));
   }
@@ -126,11 +125,29 @@ export class LightGrid {
     // `far` cells at the side left behind, whose ways in may have passed through cells no longer covered.
     const lo = d > 0 ? len - a - m : 0, hi = d > 0 ? len - 1 : a - 1 + m;
     const lo2 = d > 0 ? 0 : len - m, hi2 = d > 0 ? m - 1 : len - 1;
-    for (const [p, q] of [[lo, hi], [lo2, hi2]]) {
-      if (axis === 0) this.region(p, 0, 0, q, sy - 1, sz - 1, true);
-      else if (axis === 1) this.region(0, p, 0, sx - 1, q, sz - 1, true);
-      else this.region(0, 0, p, sx - 1, sy - 1, q, true);
-    }
+    this.shiftBand(axis, lo, hi);
+    this.shiftBand(axis, lo2, hi2);
+  }
+
+  private shiftBand(axis: 0 | 1 | 2, p: number, q: number): void {
+    const { sx, sy, sz } = this;
+    if (axis === 0) this.region(p, 0, 0, q, sy - 1, sz - 1, true);
+    else if (axis === 1) this.region(0, p, 0, sx - 1, q, sz - 1, true);
+    else this.region(0, 0, p, sx - 1, sy - 1, q, true);
+  }
+
+  /** Ground top (local y) of the column at local (x, z) within the tops table of a region box. */
+  private top(x: number, z: number, x0: number, z0: number, tw: number): number {
+    return this.tops[(x - x0 + 1) + tw * (z - z0 + 1)];
+  }
+
+  /** Queues the lit cell at local (x, y, z), just outside the box, to join the spread at its own distance. */
+  private addExtra(x: number, y: number, z: number, ne: number): number {
+    const { sx, sy, sz } = this;
+    if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) return ne;
+    const i = x + sx * (y + sy * z), d = this.dist[i];
+    if (d > 0 && d < this.far - 1) this.extra[ne++] = i;
+    return ne;
   }
 
   /** Within arr[start, start + len), moves values so new[i] = old[i + by]; the uncovered end is left as it was. */
@@ -149,21 +166,20 @@ export class LightGrid {
     x1 = Math.min(sx - 1, x1); y1 = Math.min(sy - 1, y1); z1 = Math.min(sz - 1, z1);
     if (x0 > x1 || y0 > y1 || z0 > z1) return;
     const sxy = sx * sy, tw = x1 - x0 + 3;
-    const top = (x: number, z: number) => this.tops[(x - x0 + 1) + tw * (z - z0 + 1)];
     // 1. Each column's ground top (its border too), and every cell's start: open sky, or unreached.
     for (let z = z0 - 1; z <= z1 + 1; z++) for (let x = x0 - 1; x <= x1 + 1; x++) {
       const g = world.ground(this.ox + x + 0.5, this.oz + z + 0.5);
       this.tops[(x - x0 + 1) + tw * (z - z0 + 1)] = Math.ceil(g - 0.5) - this.oy; // first local y whose middle is >= g
     }
     for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-      const t = top(x, z);
+      const t = this.top(x, z, x0, z0, tw);
       for (let y = y0; y <= y1; y++) dist[x + sx * y + sxy * z] = y >= t ? 0 : FAR;
     }
     let tail = 0;
     // 2. Seeds: open underground cells with a face neighbour above the ground are 1 m in.
     if (far > 1) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-      const t = top(x, z);
-      const tn = Math.min(top(x - 1, z), top(x + 1, z), top(x, z - 1), top(x, z + 1));
+      const t = this.top(x, z, x0, z0, tw);
+      const tn = Math.min(this.top(x - 1, z, x0, z0, tw), this.top(x + 1, z, x0, z0, tw), this.top(x, z - 1, x0, z0, tw), this.top(x, z + 1, x0, z0, tw));
       const ya = Math.max(y0, Math.min(t - 1, tn)), yb = Math.min(y1, t - 1);
       for (let y = ya; y <= yb; y++) {
         const i = x + sx * y + sxy * z;
@@ -174,14 +190,9 @@ export class LightGrid {
     // 3. Lit cells just outside the box light into it, joining the spread at their own distance.
     let ne = 0;
     if (keepOutside) {
-      const add = (x: number, y: number, z: number) => {
-        if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) return;
-        const i = x + sx * y + sxy * z, d = dist[i];
-        if (d > 0 && d < far - 1) this.extra[ne++] = i;
-      };
-      for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) { add(x0 - 1, y, z); add(x1 + 1, y, z); }
-      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { add(x, y0 - 1, z); add(x, y1 + 1, z); }
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { add(x, y, z0 - 1); add(x, y, z1 + 1); }
+      for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) { ne = this.addExtra(x0 - 1, y, z, ne); ne = this.addExtra(x1 + 1, y, z, ne); }
+      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { ne = this.addExtra(x, y0 - 1, z, ne); ne = this.addExtra(x, y1 + 1, z, ne); }
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { ne = this.addExtra(x, y, z0 - 1, ne); ne = this.addExtra(x, y, z1 + 1, ne); }
     }
     // 4. The spread, one distance at a time, so every cell takes its shortest way in.
     let head = 0;
