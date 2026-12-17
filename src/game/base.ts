@@ -2,7 +2,7 @@ import { BUILD_KINDS, LEGACY_KINDS, MODULES, STARTER_KIT, isMachineKind, waterSh
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { refund } from './baseCost';
-import { BaseShape, extent, hullIn, solidIn, type ShapeModule } from './baseShape';
+import { BaseShape, extent, hullIn, type ShapeModule } from './baseShape';
 import { BuilderUnit, type BuilderJSON } from './builderUnit';
 import { BlockCargo, Cargo } from './cargo';
 import { ArmInput } from './machineArm';
@@ -219,6 +219,11 @@ export const NEW_NODE = 0;
 export const isSource = (kind: ModuleKind): boolean => kind === 'solar' || kind === 'battery';
 /** How many cells up from its own a pole or lamp takes: a floor pole and a pole lamp take the cell above too. */
 const cellsTall = (p: Pole | Lamp): number => (('bracket' in p ? !p.bracket : p.kind === 'polelamp') ? 2 : 1);
+/** Whether a pole or lamp would take a cell some pole or lamp of the base already takes. */
+function sharesCell(base: Base, p: Pole | Lamp): boolean {
+  for (let k = 0; k < cellsTall(p); k++) if (base.powerPieceAt(p.x, p.y + k, p.z)) return true;
+  return false;
+}
 
 /**
  * The base on one planet (base part 1b): its machines, hatches, builder unit, rooms and stores, and the collision
@@ -827,7 +832,9 @@ export class Base {
           if (!Array.isArray(o.poles)) throw bad();
           for (const p of o.poles as Partial<Pole>[]) {
             if (!p || typeof p !== 'object' || ![p.x, p.y, p.z].every(Number.isInteger) || typeof p.bracket !== 'boolean' || typeof p.fromKit !== 'boolean') throw bad();
-            b.poles.push({ id: newId(p.id), x: p.x as number, y: p.y as number, z: p.z as number, bracket: p.bracket, fromKit: p.fromKit });
+            const pole: Pole = { id: newId(p.id), x: p.x as number, y: p.y as number, z: p.z as number, bracket: p.bracket, fromKit: p.fromKit };
+            if (sharesCell(b, pole)) throw bad();
+            b.poles.push(pole);
           }
         }
         if (o.lamps !== undefined) {
@@ -835,7 +842,9 @@ export class Base {
           for (const l of o.lamps as Partial<Lamp>[]) {
             if (!l || typeof l !== 'object' || ![l.x, l.y, l.z].every(Number.isInteger) || typeof l.fromKit !== 'boolean') throw bad();
             if (l.kind !== 'lamp' && l.kind !== 'polelamp') throw bad();
-            b.lamps.push({ id: newId(l.id), kind: l.kind, x: l.x as number, y: l.y as number, z: l.z as number, fromKit: l.fromKit });
+            const lamp: Lamp = { id: newId(l.id), kind: l.kind, x: l.x as number, y: l.y as number, z: l.z as number, fromKit: l.fromKit };
+            if (sharesCell(b, lamp)) throw bad();
+            b.lamps.push(lamp);
           }
         }
         if (o.wires !== undefined) {
@@ -1348,28 +1357,84 @@ export function wireHits(base: Base, box: WireBox): boolean {
   return false;
 }
 
-/** M between the sight test's samples, and how far from each end it starts. */
-const SIGHT_STEP = 0.05, SIGHT_SKIP = 0.3;
+/** A footprint as a box from y0 up to y1. */
+const boxOf = (r: Rect, y0: number, y1: number): WireBox => ({ x: r.x, z: r.z, yaw: r.yaw, hx: r.hx, hz: r.hz, y0, y1 });
+
+/** A machine arm's post as a box, from its foot up to its shoulder. */
+const postBox = (foot: Vec3, yaw: number): WireBox => boxOf(postRect(foot, yaw), foot.y, foot.y + extent('post').height);
 
 /**
- * Whether a wire from a to b has nothing in its way (mines stage 2): every sample, each SIGHT_STEP along it past the
- * first and last SIGHT_SKIP, is in an open cell, outside every piece's shape, and outside every pole's or lamp's cells
- * but those of the pieces at its two ends. `blocked`, if given, is one more thing in the way (a machine being planned).
+ * A machine's boxes for wires: its footprint from its lowest foot to its roof (between the legs and under a solar panel
+ * too), and its arm's post, if it has one.
  */
-export function wireClear(base: Base, a: Vec3, b: Vec3, env: PowerEnv, blocked?: (x: number, y: number, z: number) => boolean): boolean {
-  const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, len = Math.hypot(dx, dy, dz);
-  if (len <= 2 * SIGHT_SKIP) return true;
-  const shape = base.shape();
-  const endA = base.powerPieceAt(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z));
-  const endB = base.powerPieceAt(Math.floor(b.x), Math.floor(b.y), Math.floor(b.z));
-  for (let s = SIGHT_SKIP; s <= len - SIGHT_SKIP + 1e-9; s += SIGHT_STEP) {
-    const k = s / len, x = a.x + dx * k, y = a.y + dy * k, z = a.z + dz * k;
-    const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
-    if (!env.open(ix, iy, iz) || shape.solid(x, y, z) || blocked?.(x, y, z)) return false;
-    const p = base.powerPieceAt(ix, iy, iz);
-    if (p && p !== endA && p !== endB) return false;
+export function moduleBoxes(m: { kind: ModuleKind; x: number; y: number; z: number; yaw: number; legs: readonly number[] }): WireBox[] {
+  const out = [boxOf(rectOf(m), m.y - Math.max(0, ...m.legs), m.y + MODULES[m.kind].height)];
+  const post = armPost(m);
+  if (post) out.push(postBox(post, m.yaw));
+  return out;
+}
+
+/** Every piece's box a wire may not pass through, but poles and lamps (cells, which `wireClear` walks). */
+function pieceBoxes(base: Base): WireBox[] {
+  const out: WireBox[] = [];
+  for (const m of base.modules) out.push(...moduleBoxes(m));
+  for (const h of base.hatches) out.push(cellBox(h, 2));
+  for (const b of base.belts) out.push(cellBox(b));
+  const u = base.builder;
+  if (u) out.push(boxOf(builderRect(u), u.y, u.y + B.builder.size[1]), postBox(builderPost(u), u.yaw));
+  const pt = base.port;
+  if (pt) out.push(boxOf(portRect(pt), pt.y, pt.y + extent('port').height), postBox(portPost(pt), pt.yaw));
+  return out;
+}
+
+/**
+ * Calls `visit` with each cell the segment a..b passes through, from a's cell to b's in order (a voxel walk), until it
+ * returns false; false then.
+ */
+function walkCells(a: Vec3, b: Vec3, visit: (x: number, y: number, z: number) => boolean): boolean {
+  const p = [a.x, a.y, a.z], d = [b.x - a.x, b.y - a.y, b.z - a.z];
+  const c = p.map(Math.floor), e = [b.x, b.y, b.z].map(Math.floor);
+  const step = [0, 0, 0], tMax = [Infinity, Infinity, Infinity], tDelta = [Infinity, Infinity, Infinity];
+  for (let k = 0; k < 3; k++) {
+    if (d[k] > 0) [step[k], tMax[k], tDelta[k]] = [1, (c[k] + 1 - p[k]) / d[k], 1 / d[k]];
+    else if (d[k] < 0) [step[k], tMax[k], tDelta[k]] = [-1, (c[k] - p[k]) / d[k], -1 / d[k]];
   }
+  // One step per cell boundary crossed: the walk ends in b's cell.
+  const n = Math.abs(e[0] - c[0]) + Math.abs(e[1] - c[1]) + Math.abs(e[2] - c[2]);
+  for (let i = 0; ; i++) {
+    if (!visit(c[0], c[1], c[2])) return false;
+    if (i >= n) return true;
+    const k = tMax[0] <= tMax[1] && tMax[0] <= tMax[2] ? 0 : tMax[1] <= tMax[2] ? 1 : 2;
+    c[k] += step[k];
+    tMax[k] += tDelta[k];
+  }
+}
+
+/**
+ * Whether a wire from a to b has nothing in its way (mines stage 2). Every cell it passes through but its two end cells
+ * is open; no cell it passes through holds a pole or lamp other than the pieces at its two ends; and it meets no
+ * piece's box (`moduleBoxes`, hatches' and belts' cells, the builder, the port and the arm posts: the boxes `wireHits`
+ * refuses building in). `extra` boxes are in the way too (a machine being planned).
+ */
+export function wireClear(base: Base, a: Vec3, b: Vec3, env: PowerEnv, extra: readonly WireBox[] = []): boolean {
+  const ax = Math.floor(a.x), ay = Math.floor(a.y), az = Math.floor(a.z), bx = Math.floor(b.x), by = Math.floor(b.y), bz = Math.floor(b.z);
+  const endA = base.powerPieceAt(ax, ay, az), endB = base.powerPieceAt(bx, by, bz);
+  const cells = walkCells(a, b, (x, y, z) => {
+    const end = (x === ax && y === ay && z === az) || (x === bx && y === by && z === bz);
+    if (!end && !env.open(x, y, z)) return false;
+    const p = base.powerPieceAt(x, y, z);
+    return !p || p === endA || p === endB;
+  });
+  if (!cells) return false;
+  for (const box of pieceBoxes(base)) if (segmentHits(a, b, box)) return false;
+  for (const box of extra) if (segmentHits(a, b, box)) return false;
   return true;
+}
+
+/** Each power node's network (a pole's or source's id to the lowest node id joined to it by wires). */
+export function networkOf(base: Base): Map<number, number> {
+  const ids = [...base.poles.map((p) => p.id), ...base.modules.filter((m) => isSource(m.kind)).map((m) => m.id)];
+  return networks(base, ids);
 }
 
 /** Each node's network: the connected parts of the wire graph, by the lowest node id in each. */
@@ -1398,7 +1463,7 @@ function networks(base: Base, ids: readonly number[]): Map<number, number> {
  * sources, one wire to its nearest node (ties: the lower id) within wireReach whose wire is clear. Each wire's `a` is
  * NEW_NODE, standing for the new piece.
  */
-export function wiresFor(base: Base, from: Vec3, env: PowerEnv, blocked?: (x: number, y: number, z: number) => boolean): Wire[] {
+export function wiresFor(base: Base, from: Vec3, env: PowerEnv, extra: readonly WireBox[] = []): Wire[] {
   const nodes: { id: number; p: Vec3; d: number }[] = [];
   for (const p of base.poles) nodes.push({ id: p.id, p: polePoint(p), d: 0 });
   for (const m of base.modules) if (isSource(m.kind)) nodes.push({ id: m.id, p: accessPoint(m), d: 0 });
@@ -1408,7 +1473,7 @@ export function wiresFor(base: Base, from: Vec3, env: PowerEnv, blocked?: (x: nu
   const net = networks(base, nodes.map((n) => n.id)), done = new Set<number>(), out: Wire[] = [];
   for (const n of near) {
     const r = net.get(n.id) as number;
-    if (done.has(r) || !wireClear(base, from, n.p, env, blocked)) continue;
+    if (done.has(r) || !wireClear(base, from, n.p, env, extra)) continue;
     done.add(r);
     out.push({ a: NEW_NODE, b: n.id });
   }
@@ -1604,16 +1669,14 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
   const feet = y - Math.max(0, ...out.legs), roof = y + MODULES[kind].height;
   const pieces: (Pole | Lamp)[] = [...base.poles, ...base.lamps];
   if (pieces.some((p) => p.y < roof && p.y + cellsTall(p) > feet && own.some((r) => overlap(r, hatchRect(p))))) return fail('Blocked');
-  if (wireHits(base, { x: out.x, z: out.z, yaw: out.yaw, hx: rect.hx, hz: rect.hz, y0: feet, y1: roof })) return fail(ON_WIRE);
+  // Its footprint from its feet to its roof, and its arm's post.
+  const boxes = moduleBoxes(out);
+  if (boxes.some((b) => wireHits(base, b))) return fail(ON_WIRE);
   if (isSource(kind)) {
     const world = env.world;
     const open = env.open ?? ((ix: number, iy: number, iz: number) => world(ix + 0.5, iy + 0.5, iz + 0.5) <= 0);
-    // Its own body, not yet in the base's shape, stands in the way too.
-    const body = (x: number, yy: number, z: number) => {
-      const [lx, lz] = toLocal(out, x, z);
-      return solidIn(kind, lx, yy - y, lz);
-    };
-    out.wires = wiresFor(base, accessPoint(out), { open, short: env.short }, body);
+    // Its own boxes, not yet in the base, stand in the way too.
+    out.wires = wiresFor(base, accessPoint(out), { open, short: env.short }, boxes);
   }
   const why = env.short(kind);
   return why ? fail(why) : out;

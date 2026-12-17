@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
-  Base, NEW_NODE, ON_WIRE, NEEDS_SUPPORT, accessPoint, cellBox, plan, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
+  Base, NEW_NODE, ON_WIRE, NEEDS_SUPPORT, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
   type PlaceEnv, type PowerEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
@@ -300,5 +300,105 @@ describe('taking back', () => {
     expect(base.wires).toEqual([]);
     expect(base.kit.pole).toBe(STARTER_KIT.pole + 1);
     expect(base.revision).toBeGreaterThan(rev);
+  });
+});
+
+describe('fix round 1', () => {
+  // A wire 1.9 m up along z = 0.5, from x = 20.5 to x = 28.5.
+  const wired = () => {
+    const { base, ids } = poles([20, 0, 0], [28, 0, 0]);
+    base.addWire(ids[0], ids[1]);
+    return base;
+  };
+
+  it('refuses a turned machine whose corner reaches the wire', () => {
+    const base = wired();
+    // At z = 1.7 an unturned generator (half 1) stops at z = 0.7; turned 45 degrees its corner reaches z = 0.29.
+    expect(plan(base, 'generator', { x: 24.5, y: 0, z: 1.7 }, 0, penv()).why).toBeNull();
+    expect(plan(base, 'generator', { x: 24.5, y: 0, z: 1.7 }, Math.PI / 4, penv()).why).toBe(ON_WIRE);
+  });
+
+  it('a wire may not pass between a machine\'s legs or under its floor', () => {
+    const base = new Base();
+    base.add({ kind: 'generator', x: 24.5, y: 1.7, z: 0.5, yaw: 0, legs: [1.5, 1.5, 1.5, 1.5] });
+    expect(wireClear(base, { x: 20.5, y: 1, z: 0.5 }, { x: 28.5, y: 1, z: 0.5 }, world())).toBe(false);
+    expect(wireClear(base, { x: 20.5, y: 1, z: 5.5 }, { x: 28.5, y: 1, z: 5.5 }, world())).toBe(true);
+    // Under a solar panel, beside its mast.
+    const s = new Base();
+    s.add({ kind: 'solar', x: 24.5, y: 0.2, z: 0.5, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2] });
+    expect(wireClear(s, { x: 20.5, y: 1.5, z: 0.0 }, { x: 28.5, y: 1.5, z: 0.0 }, world())).toBe(false);
+  });
+
+  it('refuses a planned extractor whose arm post stands on a wire', () => {
+    const probe = plan(new Base(), 'extractor', { x: 0, y: 0, z: 0 }, 0, penv());
+    const post = extractorPost(probe);
+    // Aim so the post's middle is at x = 40.5, under a low wire along z there.
+    const aim = { x: 40.5 - post.x, y: 0, z: 10 };
+    const pz = Math.floor(10 + post.z);
+    const base = new Base();
+    const a = base.addPole({ x: 40, y: 0, z: pz - 4, bracket: true, fromKit: true }), b = base.addPole({ x: 40, y: 0, z: pz + 4, bracket: true, fromKit: true });
+    expect(plan(base, 'extractor', aim, 0, penv()).why).toBeNull();
+    base.addWire(a.id, b.id);
+    expect(plan(base, 'extractor', aim, 0, penv()).why).toBe(ON_WIRE);
+  });
+
+  it('a wire is blocked by another pole\'s or lamp\'s cell, not by its own end pieces\'', () => {
+    const { base, ids } = poles([0, 0, 0], [8, 0, 0]);
+    const from = wirePoint(base, ids[0])!, to = wirePoint(base, ids[1])!;
+    expect(wireClear(base, from, to, world())).toBe(true);
+    const l = base.addLamp({ kind: 'lamp', x: 4, y: 1, z: 0, fromKit: true });
+    expect(wireClear(base, from, to, world())).toBe(false);
+    base.removeLamp(l.id);
+    base.addPole({ x: 4, y: 1, z: 0, bracket: true, fromKit: true });
+    expect(wireClear(base, from, to, world())).toBe(false);
+    // Steeply down from a floor pole's top through its own lower cell.
+    const steep = { x: 1.1, y: 0.1, z: 0.5 };
+    expect(wireClear(base, from, steep, world())).toBe(true);
+    // The same pole's cells block a wire that does not end at it.
+    expect(wireClear(base, { x: -0.5, y: 1.9, z: 0.5 }, steep, world())).toBe(false);
+  });
+
+  it('agrees with wireHits on a block cell whose corner the wire just clips', () => {
+    // z reaches 1 at x = 2.98: the wire clips cell (2, 1, 1) for 2 cm.
+    const a = { x: 0.5, y: 1.5, z: 0.5 }, slope = 0.5 / 2.48, b = { x: 4.5, y: 1.5, z: 0.5 + 4 * slope };
+    expect(segmentHits(a, b, cellBox({ x: 2, y: 1, z: 1 }))).toBe(true);
+    expect(wireClear(new Base(), a, b, world([key(2, 1, 1)]))).toBe(false);
+    expect(segmentHits(a, b, cellBox({ x: 3, y: 1, z: 0 }))).toBe(false);
+    expect(wireClear(new Base(), a, b, world([key(3, 1, 0)]))).toBe(true);
+  });
+
+  it('a new pole joining two networks merges them', () => {
+    const { base, ids } = poles([0, 0, 0], [3, 0, 0], [0, 0, 6]);
+    base.addWire(ids[0], ids[1]);
+    let net = networkOf(base);
+    expect(net.get(ids[2])).not.toBe(net.get(ids[0]));
+    base.build(planPole(base, { x: 5, y: 0, z: 0 }, world()), true);
+    net = networkOf(base);
+    const id = base.poles[3].id;
+    expect(new Set([ids[0], ids[1], ids[2], id].map((n) => net.get(n)))).toEqual(new Set([ids[0]]));
+  });
+
+  it('a wall lamp goes back to the kit as a wall lamp', () => {
+    const base = new Base();
+    base.build(planLamp(base, 'lamp', { x: 3, y: 0, z: 3 }, world()), true);
+    expect(base.kit.lamp).toBe(STARTER_KIT.lamp - 1);
+    expect(base.takeBack({ kind: 'lamp', lamp: base.lamps[0] })).toEqual({ kind: 'lamp', fromKit: true });
+    expect(base.kit.lamp).toBe(STARTER_KIT.lamp);
+    expect(base.kit.polelamp).toBe(STARTER_KIT.polelamp);
+  });
+
+  it('throws on two poles or lamps in one cell in a save', () => {
+    const base = new Base();
+    base.addPole({ x: 1, y: 0, z: 1, bracket: false, fromKit: true });
+    base.addLamp({ kind: 'lamp', x: 3, y: 0, z: 1, fromKit: true });
+    const j = () => JSON.parse(JSON.stringify(base.toJSON()));
+    expect(() => Base.fromJSON(j())).not.toThrow();
+    const twoPoles = j();
+    twoPoles.poles.push({ ...twoPoles.poles[0], id: twoPoles.nextId++, bracket: true });
+    expect(() => Base.fromJSON(twoPoles)).toThrow('Base is corrupt');
+    // A lamp in the floor pole's upper cell.
+    const lampOver = j();
+    lampOver.lamps.push({ id: lampOver.nextId++, kind: 'lamp', x: 1, y: 1, z: 1, fromKit: true });
+    expect(() => Base.fromJSON(lampOver)).toThrow('Base is corrupt');
   });
 });
