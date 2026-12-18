@@ -97,8 +97,7 @@ export class BeltNet {
   private along = new Uint8Array(0);
   /** 1 for an upright metre (mines stage 3), which carries straight up its cell. */
   private upm = new Uint8Array(0);
-  /** Each metre's floor (its slab's foot) and its carry (its way at belt speed); the metres by cell. */
-  private fl = new Float64Array(0);
+  /** Each metre's carry (its way at belt speed); the metres by cell. */
   private cvx = new Float64Array(0);
   private cvz = new Float64Array(0);
   private readonly byCell = new Map<number, number>();
@@ -148,7 +147,6 @@ export class BeltNet {
     this.bz = new Float64Array(n);
     this.along = new Uint8Array(n);
     this.upm = Uint8Array.from(belts, (b) => (b.up ? 1 : 0));
-    this.fl = Float64Array.from(belts, (b) => b.y + b.floor);
     this.cvx = Float64Array.from(belts, (b) => DIRS[b.dir][0] * T.belts.speed);
     this.cvz = Float64Array.from(belts, (b) => DIRS[b.dir][1] * T.belts.speed);
     this.byCell.clear();
@@ -233,8 +231,11 @@ export class BeltNet {
     for (let k = 0; k < 3; k++) {
       const i = this.byCell.get(cellNum(ix, iy - k, iz));
       if (i === undefined || this.upm[i]) continue;
-      const f = this.fl[i];
-      if (y >= f - 0.05 && y <= f + T.belts.height + above) return i;
+      // The slab's top under the point: a ramp's runs from its back edge to its front along its way.
+      const fx = x - ix, fz = z - iz, vx = this.cvx[i], vz = this.cvz[i];
+      const u = vx > 0 ? fx : vx < 0 ? 1 - fx : vz > 0 ? fz : 1 - fz;
+      const top = this.surface(i, u);
+      if (y >= top - T.belts.height - 0.05 && y <= top + above) return i;
     }
     return -1;
   }
