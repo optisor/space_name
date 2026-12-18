@@ -1,0 +1,37 @@
+{
+  "board": "solid-things",
+  "answers": [
+    {
+      "question": "How solid?",
+      "pick": "A",
+      "choice": "A. Their real shape",
+      "note": ""
+    },
+    {
+      "question": "An arm swings into you",
+      "pick": "B",
+      "choice": "B. It pushes you aside",
+      "note": ""
+    },
+    {
+      "question": "The mule drives into you",
+      "pick": "B",
+      "choice": "B. It nudges you aside",
+      "note": ""
+    },
+    {
+      "question": "What rides a belt?",
+      "pick": "A",
+      "choice": "A. Everything",
+      "note": ""
+    },
+    {
+      "question": "Where does the lift screen go?",
+      "pick": "B",
+      "choice": "B. Always at the top stop",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-18T18:00:10.069Z"
+}
