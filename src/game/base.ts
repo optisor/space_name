@@ -145,6 +145,10 @@ export const builderPost = (u: { x: number; y: number; z: number; yaw: number })
 export const extractorPost = (m: { x: number; y: number; z: number; yaw: number; legs: readonly number[] }): Vec3 =>
   postFoot(m, m.y - m.legs[1], B.arm.post.extractor);
 
+/** An enricher's arm's post (reactors design): off its +x side, standing where its +x −z leg's foot does. */
+export const enricherPost = (m: { x: number; y: number; z: number; yaw: number; legs: readonly number[] }): Vec3 =>
+  postFoot(m, m.y - m.legs[1], B.arm.post.enricher);
+
 /** A storage unit's arm's post: off its +x side, standing where its +x −z leg's foot does. */
 export const storagePost = (m: { x: number; y: number; z: number; yaw: number; legs: readonly number[] }): Vec3 =>
   postFoot(m, m.y - m.legs[1], B.arm.post.storage);
@@ -158,9 +162,9 @@ export const portPost = (p: { x: number; y: number; z: number; yaw: number }): V
  */
 export const storeFull = (s: ArmInput): boolean => s.put.limitKg - s.inKg() < B.storage.fullBelowKg;
 
-/** Where a machine's arm's post stands: an extractor's or a storage unit's; null for any other kind. */
+/** Where a machine's arm's post stands: an extractor's, a storage unit's or an enricher's; null for any other kind. */
 export function armPost(m: { kind: ModuleKind; x: number; y: number; z: number; yaw: number; legs: readonly number[] }): Vec3 | null {
-  return m.kind === 'extractor' ? extractorPost(m) : m.kind === 'storage' ? storagePost(m) : null;
+  return m.kind === 'extractor' ? extractorPost(m) : m.kind === 'storage' ? storagePost(m) : m.kind === 'enricher' ? enricherPost(m) : null;
 }
 
 /** A machine arm's post's footprint, from its foot and its machine's turn. */

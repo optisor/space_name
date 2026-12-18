@@ -15,7 +15,7 @@ const FAR2 = (2 * A.link - SLACK) ** 2;
 /** What an arm uses of the drops. */
 export type ArmDrops = Pick<Drops, 'items' | 'claim' | 'owner' | 'release' | 'hold' | 'letGo' | 'take' | 'groundBetween' | 'putHeld' | 'transfer'>;
 export type ArmPhase = 'rest' | 'reach' | 'grip' | 'swing' | 'fold';
-export type ArmKind = 'builder' | 'extractor' | 'storage' | 'port';
+export type ArmKind = 'builder' | 'extractor' | 'storage' | 'port' | 'enricher';
 /**
  * Where an arm works: its post's foot, the point over the hopper where it lets go, where its folded claw points, and the
  * height over the foot the claw swings across at so a drop in it clears its machine's top.

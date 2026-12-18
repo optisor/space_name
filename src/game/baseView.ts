@@ -292,7 +292,7 @@ export class BaseView {
       this.shown.set(m.id, { model, age: unfold ? 0 : B.unfold });
       // A water extractor's or a storage unit's arm (machine arms design, 2; logistics design, 3), from the shared
       // materials the builder's arm compiled.
-      if (m.kind === 'extractor' || m.kind === 'storage') {
+      if (m.kind === 'extractor' || m.kind === 'storage' || m.kind === 'enricher') {
         const arm = buildArm(this.mats);
         // Out of sight until the session poses it (and its machine has unfolded), so it never shows at the origin.
         arm.root.visible = false;

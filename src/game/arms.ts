@@ -1,9 +1,9 @@
 import { density } from '../data/densities';
-import { MODULES, WATER_ORE, waterShare } from '../data/modules';
+import { MODULES, URANIUM_ORE, WATER_ORE, waterShare } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Drop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import { builderPost, distToRect, extractorPost, pieceRects, portPost, storagePost, turn, type Base, type Module, type Rect } from './base';
+import { builderPost, distToRect, enricherPost, extractorPost, pieceRects, portPost, storagePost, turn, type Base, type Module, type Rect } from './base';
 import type { ShapeModule } from './baseShape';
 import { BeltNet } from './belts';
 import type { BuilderUnit } from './builderUnit';
@@ -42,6 +42,10 @@ function site(x: number, y: number, z: number, yaw: number, foot: Vec3, into: re
 /** The builder's arm: its post off the builder's +x side, behind its front, on the builder's ground. */
 export const builderSite = (u: { x: number; y: number; z: number; yaw: number }): ArmSite =>
   site(u.x, u.y, u.z, u.yaw, builderPost(u), A.into.builder, u.y + T.base.builder.size[1]);
+
+/** An enricher's arm (reactors design): its post off its +x side, standing where its +x −z leg's foot does. */
+export const enricherSite = (m: Module): ArmSite =>
+  site(m.x, m.y, m.z, m.yaw, enricherPost(m), A.into.enricher, m.y + MODULES.enricher.height);
 
 /** An extractor's arm: its post off its +x side beside the +x −z leg, standing where that leg's foot does. */
 export const extractorSite = (m: Module): ArmSite =>
@@ -104,7 +108,7 @@ const dropKg = (d: Drop): number => (d.kind === 'block' ? density(d.material) * 
 
 /**
  * The base's arms (machine arms design, 2; logistics design, 3): one for the builder unit, one for each water extractor
- * and one for each storage unit, made and dropped as the base changes. The builder's takes the blocks its queue lacks;
+ * and one for each storage unit (and, reactors design, one for each enricher, taking uranium lumps), made and dropped as the base changes. The builder's takes the blocks its queue lacks;
  * an extractor's, water-bearing drops while the shared hopper has room; a storage unit's, any drop its store has room
  * for that no machine's arm wants and reaches, and it hands the builder blocks its queue lacks from the store.
  *
@@ -131,6 +135,10 @@ export class BaseArms {
   private readonly wantBlock: Want = (d) => (d.kind === 'block' && this.unit ? (d.held ? 0 : this.unit.wanted(d.material)) : -1);
   private readonly wantIce: Want = (d, arm) =>
     (this.base && this.icy(d) && this.base.iceIn.count() + this.reaching(arm) < A.iceHopper ? 0 : -1);
+  /** An enricher's arm (reactors design): a uranium lump while the shared hopper has room for it. */
+  private readonly wantUranium: Want = (d, arm) =>
+    (this.base && d.kind === 'ore' && this.commodities[d.slot - 1] === URANIUM_ORE
+      && this.base.uraniumIn.count() + this.reaching(arm) < T.enricher.oreHopper ? 0 : -1);
   private readonly wantStore: Want = (d, arm) => {
     const store = this.stores.get(arm.key);
     // Its unit's settings (equipment screens): a resting arm takes nothing; it takes only what the unit takes in. This
@@ -217,7 +225,7 @@ export class BaseArms {
       if (!input) continue;
       if (guard?.(a, dt)) continue;
       if (a.step(dt, drops, this.wantOf(a), input)) n++;
-      if (a.kind === 'extractor') continue;
+      if (a.kind === 'extractor' || a.kind === 'enricher') continue;
       if (a.phase !== 'rest' || a.handing !== null) this.sinceLook[i] = 0;
       else if ((this.sinceLook[i] += dt) >= A.scanEvery) {
         this.sinceLook[i] = 0;
@@ -233,6 +241,7 @@ export class BaseArms {
       case 'builder': return this.unit?.input ?? null;
       case 'storage': return this.stores.get(a.key) ?? null;
       case 'port': return this.holdIn;
+      case 'enricher': return base?.uraniumIn ?? null;
       default: return base?.iceIn ?? null;
     }
   }
@@ -242,6 +251,7 @@ export class BaseArms {
       case 'builder': return this.wantBlock;
       case 'storage': return this.wantStore;
       case 'port': return this.wantHold;
+      case 'enricher': return this.wantUranium;
       default: return this.wantIce;
     }
   }
@@ -573,6 +583,7 @@ export class BaseArms {
     for (const m of base.modules) {
       if (this.list.some((a) => a.key === m.id)) continue;
       if (m.kind === 'extractor') this.add(new MachineArm(m.id, 'extractor', extractorSite(m)));
+      else if (m.kind === 'enricher') this.add(new MachineArm(m.id, 'enricher', enricherSite(m)));
       else if (m.kind === 'storage') {
         const store = base.stores.get(m.id);
         if (!store) continue;
@@ -599,6 +610,7 @@ export class BaseArms {
     if (a.kind === 'port') return base.port === this.port && this.holdIn?.put === this.hold;
     const m = base.get(a.key);
     if (a.kind === 'extractor') return m?.kind === 'extractor';
+    if (a.kind === 'enricher') return m?.kind === 'enricher';
     return m?.kind === 'storage' && base.stores.get(a.key) === this.stores.get(a.key);
   }
 
@@ -610,8 +622,8 @@ export class BaseArms {
   private machineTakes(d: Drop): boolean {
     for (let i = 0; i < this.list.length; i++) {
       const o = this.list[i];
-      if ((o.kind !== 'builder' && o.kind !== 'extractor') || !o.reaches(d)) continue;
-      if ((o.kind === 'builder' ? this.wantBlock(d, o) : this.wantIce(d, o)) >= 0 && o.reaches(d, this.drops)) return true;
+      if ((o.kind !== 'builder' && o.kind !== 'extractor' && o.kind !== 'enricher') || !o.reaches(d)) continue;
+      if ((o.kind === 'builder' ? this.wantBlock(d, o) : o.kind === 'enricher' ? this.wantUranium(d, o) : this.wantIce(d, o)) >= 0 && o.reaches(d, this.drops)) return true;
     }
     return false;
   }
@@ -704,12 +716,12 @@ export class BaseArms {
     return d.kind === 'block' ? waterShare(d.material) > 0 : this.commodities[d.slot - 1] === WATER_ORE;
   }
 
-  /** Extractor arms other than `arm` reaching for or gripping ice: hopper room they will fill. */
+  /** Arms of `arm`'s kind (extractors and enrichers each count their own) other than it, reaching for or gripping: hopper room they will fill. */
   private reaching(arm: MachineArm): number {
     let n = 0;
     for (let i = 0; i < this.list.length; i++) {
       const o = this.list[i];
-      if (o !== arm && o.kind === 'extractor' && (o.phase === 'reach' || o.phase === 'grip')) n++;
+      if (o !== arm && o.kind === arm.kind && (o.phase === 'reach' || o.phase === 'grip')) n++;
     }
     return n;
   }

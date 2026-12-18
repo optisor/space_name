@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { BUILDER_ARM, BaseArms, PORT_ARM, builderSite, extractorSite, handOffSpot, portSite, storageSite } from '../../src/game/arms';
+import { BUILDER_ARM, BaseArms, PORT_ARM, builderSite, enricherSite, extractorSite, handOffSpot, portSite, storageSite } from '../../src/game/arms';
 import { BELT_OWNER } from '../../src/game/belts';
 import type { Dir } from '../../src/game/base';
 import { Base, builderLooked, builderRect, distToRect, rectOf, toLocal, turn } from '../../src/game/base';
-import { feedIce } from '../../src/game/baseCost';
+import { feedIce, feedUranium } from '../../src/game/baseCost';
 import { BuilderUnit } from '../../src/game/builderUnit';
 import { Cargo } from '../../src/game/cargo';
 import { itemKg } from '../../src/game/mass';
@@ -1259,5 +1259,43 @@ describe('orders to the hold (capsule ordering, 6 to 8)', () => {
     base.orders.add(m.id, basalt, 3, ctx(arms, base, m.id, hold));
     base.remove(m.id);
     expect(base.orders.lines).toEqual([]);
+  });
+});
+
+describe("the enricher's arm (reactors design)", () => {
+  const COMM_U = ['iron', 'uranium'];
+  const lump = (slot: number): Pickup => ({ kind: 'ore', material: BASALT, slot, tonnes: 1 });
+  /** Ore lumps (slot, x, z) rested on flat ground at y = 0. */
+  function layOre(...at: [number, number, number][]): Drops {
+    const drops = new Drops((_x, y) => (y < 0 ? 1 : -1), 1.6);
+    drops.setLife(Infinity);
+    drops.put(at.map(([s]) => lump(s)), at.map(([, x, z]) => ({ x, y: 0.5, z })));
+    for (let i = 0; i < 120; i++) drops.step(DT, far);
+    return drops;
+  }
+
+  it('stands its post off the +x side and fills its hopper with uranium lumps up to oreHopper, leaving other ore', () => {
+    const base = new Base(), m = base.add({ kind: 'enricher', x: 0, y: 0.3, z: 0, yaw: 0, legs }), f = enricherSite(m).foot;
+    expect(f.x).toBeCloseTo(T.base.arm.post.enricher[0], 9);
+    const at: [number, number, number][] = [];
+    for (let i = 0; i < T.enricher.oreHopper + 2; i++) at.push([2, f.x + 1 + (i % 3), f.z - 1 - Math.floor(i / 3)]);
+    const drops = layOre(...at, [1, f.x + 1, f.z + 1]);
+    const arms = new BaseArms(COMM_U);
+    run(arms, base, drops, 30);
+    expect(base.uraniumIn.count()).toBe(T.enricher.oreHopper);
+    expect(drops.items.filter((d) => d.slot === 1)).toHaveLength(1);
+    expect(feedUranium(base.uraniumIn.put, new Cargo(Infinity), COMM_U)).toBeCloseTo(T.enricher.fuelPerT, 9);
+    run(arms, base, drops, 4);
+    expect(base.uraniumIn.count()).toBe(T.enricher.oreHopper);
+  });
+
+  it('drops its arm with its machine, letting go of a lump it held', () => {
+    const base = new Base(), m = base.add({ kind: 'enricher', x: 0, y: 0.3, z: 0, yaw: 0, legs }), f = enricherSite(m).foot;
+    const drops = layOre([2, f.x + 1.5, f.z - 1]), arms = new BaseArms(COMM_U);
+    run(arms, base, drops, 1.2);
+    expect(arms.list.some((a) => a.kind === 'enricher')).toBe(true);
+    base.remove(m.id);
+    run(arms, base, drops, 0.1);
+    expect(arms.list.some((a) => a.kind === 'enricher')).toBe(false);
   });
 });
