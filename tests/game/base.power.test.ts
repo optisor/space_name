@@ -939,9 +939,10 @@ describe('lifts on the power networks', () => {
     return { base, solar, pole, lamps, lift };
   }
 
-  it('a lift is a node and a user at its tower\'s socket: the footprint\'s +x/+z corner, lift.tower.socket up', () => {
+  it('a lift is a node and a user at its tower\'s socket: in the footprint\'s +x/+z corner, lift.tower.socket up', () => {
     const { base, lift } = rig();
-    const socket = { x: 9, y: 1 + T.lift.tower.socket, z: -3 };
+    // Half a post in from the corner (9, -3), so it lies in the lift's own tower cell.
+    const socket = { x: 9 - T.lift.post / 2, y: 1 + T.lift.tower.socket, z: -3 - T.lift.post / 2 };
     expect(liftSocket(base.getLift(lift)!)).toEqual(socket);
     expect(userPoint(base, lift)).toEqual(socket);
     expect(wirePoint(base, lift)).toEqual(socket);
@@ -1052,7 +1053,7 @@ describe('lifts on the power networks', () => {
     base.removeLift(lift);
     const big = base.addLift({ x: 7, z: -4, y0: -10, y1: 1, fromKit: true, size: 2 }).id;
     base.addWire(big, pole);
-    expect(userPoint(base, big)).toEqual({ x: 9, y: 1 + T.lift.tower.socket, z: -2 });
+    expect(userPoint(base, big)).toEqual({ x: 9 - T.lift.post / 2, y: 1 + T.lift.tower.socket, z: -2 - T.lift.post / 2 });
     expect(T.lift.bigPower).toBe(5);
     base.liftWants.set(big, true);
     // 2 kW is not enough for it.

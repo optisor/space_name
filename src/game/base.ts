@@ -541,7 +541,7 @@ export class Base {
       }
       this.oldLifts.splice(i, 1);
       if (!l) continue;
-      for (const w of wiresFor(this, liftSocket(l), env, [liftBox(l)], l.id)) this.addWire(l.id, w.b);
+      for (const w of wiresFor(this, liftSocket(l), env, [], l.id)) this.addWire(l.id, w.b);
     }
   }
 
@@ -1260,12 +1260,18 @@ export class Base {
             if (l.size !== undefined && l.size !== 1 && l.size !== 2) throw bad();
             const y0 = l.y0 as number, y1 = l.y1 as number, x = l.x as number, z = l.z as number, size: LiftSize = l.size ?? 1;
             if (y1 <= y0 || y1 - y0 >= LIFT_SANE) throw bad();
-            // No two footprints sharing a column over heights both runs take.
+            // No two footprints sharing a column over heights both take: their runs, and in a record made with towers
+            // (liftWires) their towers too. An older record is held only to the runs, as when it was made.
             const meets = (o2: Lift): boolean => o2.x < x + size && x < o2.x + o2.size && o2.z < z + size && z < o2.z + o2.size;
-            if (b.lifts.some((o2) => meets(o2) && o2.y0 <= liftTop({ y1 }) && y0 <= liftTop(o2))) throw bad();
+            const top = o.liftWires === true ? liftRoomTop : liftTop;
+            if (b.lifts.some((o2) => meets(o2) && o2.y0 <= top({ y1 }) && y0 <= top(o2))) throw bad();
             const cage = Math.min(y1, Math.max(y0, Math.round(l.cage)));
             b.lifts.push({ id: newId(l.id), x, z, y0, y1, cage, fromKit: l.fromKit, size });
           }
+        }
+        // In a record made with towers, no pole or lamp stands in a lift's run or tower cells.
+        if (o.liftWires === true) {
+          for (const p of [...b.poles, ...b.lamps]) for (let k = 0; k < cellsTall(p); k++) if (b.liftAt(p.x, p.y + k, p.z)) throw bad();
         }
         if (o.wires !== undefined) {
           if (!Array.isArray(o.wires)) throw bad();
@@ -1986,7 +1992,8 @@ export function planLift(base: Base, cell: Cell, env: LiftEnv, size: LiftSize = 
   const why = env.short(liftKind(out));
   if (why) return fail(why);
   // Its wires from the tower's socket, as a source's; none is no refusal (it says "No power" until a pole is near).
-  out.wires = wiresFor(base, liftSocket(out), env, [box]);
+  // Its own tower is no obstacle to them: only its cage's room is.
+  out.wires = wiresFor(base, liftSocket(out), env, [liftRunBox(out)]);
   return out;
 }
 
@@ -2026,12 +2033,12 @@ export const liftPoint = (l: { x: number; z: number; y1: number; size?: number }
 };
 
 /**
- * A lift's wire point (lift power tower): the socket box on its tower's leg at the footprint's +x/+z outer corner,
- * lift.tower.socket over its top stop's floor.
+ * A lift's wire point (lift power tower): the socket box on its tower's leg at the footprint's +x/+z corner, half a
+ * post in from the corner so it lies in the lift's own tower cell, lift.tower.socket over its top stop's floor.
  */
 export const liftSocket = (l: { x: number; z: number; y1: number; size?: number }): Vec3 => {
-  const s = l.size ?? 1;
-  return { x: l.x + s, y: l.y1 + T.lift.tower.socket, z: l.z + s };
+  const s = l.size ?? 1, inset = T.lift.post / 2;
+  return { x: l.x + s - inset, y: l.y1 + T.lift.tower.socket, z: l.z + s - inset };
 };
 
 /** What a lift draws while it moves, kW: power.liftKW, or lift.bigPower for the big lift (edit and big lift, 4). */
@@ -2099,6 +2106,15 @@ export const cellBox = (c: Cell, cells = 1): WireBox => ({ x: c.x + 0.5, z: c.z 
 /** A lift's whole run and its tower as a box: its footprint from its bottom cell y0 up through `liftRoomTop`. */
 const liftBox = (l: { x: number; z: number; y0: number; y1: number; size?: number }): WireBox =>
   ({ ...liftRect(l), y0: l.y0, y1: liftRoomTop(l) + 1 });
+/**
+ * A lift's run without its tower: its footprint from y0 up through `liftTop`, the cage's room. Its own wires, from the
+ * socket high in the tower, keep out of only this.
+ */
+const liftRunBox = (l: { x: number; z: number; y0: number; y1: number; size?: number }): WireBox =>
+  ({ ...liftRect(l), y0: l.y0, y1: liftTop(l) + 1 });
+/** Whether a point lies in a lift's run or tower (its footprint, edges included, from y0 to over `liftRoomTop`). */
+const inLiftRoom = (l: Lift, p: Vec3): boolean =>
+  p.x >= l.x && p.x <= l.x + l.size && p.z >= l.z && p.z <= l.z + l.size && p.y >= l.y0 && p.y <= liftRoomTop(l) + 1;
 
 /** A box's edges are pulled in this far, so a wire along a face between two cells counts for neither. */
 const WIRE_SKIN = 1e-6;
@@ -2150,14 +2166,14 @@ export function moduleBoxes(m: { kind: ModuleKind; x: number; y: number; z: numb
 }
 
 /** Every piece's box a wire may not pass through, but poles and lamps (cells, which `wireClear` walks). */
-function pieceBoxes(base: Base): WireBox[] {
+function pieceBoxes(base: Base, own: readonly Lift[] = []): WireBox[] {
   const out: WireBox[] = [];
   for (const m of base.modules) out.push(...moduleBoxes(m));
   for (const h of base.hatches) out.push(cellBox(h, 2));
   // A belt metre's cell, and the cells over it its ramp rises into; a column's top metre's, and the cell it tips out into.
   for (const b of base.belts) out.push(cellBox(b, b.up ? (base.tipsOutAt(b.x, b.y + 1, b.z) ? 2 : 1) : 1 + base.rampUp(b)));
-  // A lift's whole run.
-  for (const l of base.lifts) out.push(liftBox(l));
+  // A lift's whole run and tower; a lift a wire ends at (its socket) keeps it out of only its cage's room.
+  for (const l of base.lifts) out.push(own.includes(l) ? liftRunBox(l) : liftBox(l));
   const u = base.builder;
   if (u) out.push(boxOf(builderRect(u), u.y, u.y + B.builder.size[1]), postBox(builderPost(u), u.yaw));
   const pt = base.port;
@@ -2193,20 +2209,24 @@ function walkCells(a: Vec3, b: Vec3, visit: (x: number, y: number, z: number) =>
  * pieces take (both of a floor pole's or a pole lamp's) is open, its end cells too (an access point inside rock wires
  * nowhere); no cell it passes through holds a pole or lamp other than the pieces at its two ends; and it meets no
  * piece's box (`moduleBoxes`, hatches' and belts' cells, the builder, the port and the arm posts: the boxes `wireHits`
- * refuses building in). `extra` boxes are in the way too (a machine being planned).
+ * refuses building in). `extra` boxes are in the way too (a machine or lift being planned). A lift a wire ends at (its
+ * socket inside its tower) is in its way only by its cage's room: its tower's cells and box are its own.
  */
 export function wireClear(base: Base, a: Vec3, b: Vec3, env: PowerEnv, extra: readonly WireBox[] = []): boolean {
   const endA = base.powerPieceAt(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z));
   const endB = base.powerPieceAt(Math.floor(b.x), Math.floor(b.y), Math.floor(b.z));
+  const ownLifts = base.lifts.filter((l) => inLiftRoom(l, a) || inLiftRoom(l, b));
   const cells = walkCells(a, b, (x, y, z) => {
     const p = base.powerPieceAt(x, y, z);
-    // Every cell an end piece takes is its own.
+    // Every cell an end piece takes is its own; so are an end lift's tower cells.
     const own = p !== null && (p === endA || p === endB);
+    const lift = ownLifts.length ? base.liftAt(x, y, z) : null;
+    if (lift && ownLifts.includes(lift) && y > liftTop(lift)) return !p;
     if (!own && !env.open(x, y, z)) return false;
     return !p || own;
   });
   if (!cells) return false;
-  for (const box of pieceBoxes(base)) if (segmentHits(a, b, box)) return false;
+  for (const box of pieceBoxes(base, ownLifts)) if (segmentHits(a, b, box)) return false;
   for (const box of extra) if (segmentHits(a, b, box)) return false;
   return true;
 }
