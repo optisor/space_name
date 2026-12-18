@@ -15,6 +15,7 @@ import type { BaseScreenState } from './screens';
 import { stepPower, type PowerNet, type PowerNode, type PowerUser } from './power';
 import { DEFAULTS, RANK, screenKind, settingsFromJSON, settingsJSON, validSetting, withSetting, type PieceSettings, type ScreenKind, type SettingValue, type SettingsOf } from './pieceSettings';
 import { liftRoomTop, liftSides, liftTop, type StopOpening } from './lift';
+import { solarRows, type SolarRows } from './solarRows';
 
 const B = T.base;
 /** Leg lengths come from probed ground: this much past a limit still counts as within it. */
@@ -635,6 +636,45 @@ export class Base {
     return m;
   }
 
+  private rowsRev = -1;
+  private rowsNow: SolarRows = solarRows([]);
+
+  /** The solar rows (solar rows design), worked out again only when `revision` changed. */
+  rows(): SolarRows {
+    if (this.rowsRev !== this.revision) {
+      this.rowsRev = this.revision;
+      this.rowsNow = solarRows(this.modules.filter((m) => m.kind === 'solar'));
+    }
+    return this.rowsNow;
+  }
+
+  /** A panel's row head (the lowest id of its row); the id itself for anything else. */
+  rowHead(id: number): number {
+    return this.rows().head.get(id) ?? id;
+  }
+
+  /**
+   * Whether a piece shows a status screen: one with a screen kind, but not a solar array that isn't its row's head
+   * (solar rows: one screen for the array). Its settings are still kept and saved.
+   */
+  screenShown(id: number): boolean {
+    if (this.screenKindOf(id) === null) return false;
+    return this.get(id)?.kind !== 'solar' || this.rowHead(id) === id;
+  }
+
+  /** Gives every panel of a solar array's row its head's settings: what a panel joining a row takes (solar rows). */
+  private matchRow(id: number): void {
+    const rows = this.rows(), head = rows.head.get(id);
+    if (head === undefined) return;
+    const s = this.settingsMap.get(head);
+    for (const p of rows.rows.get(head) ?? []) {
+      if (p === head) continue;
+      if (s) this.settingsMap.set(p, s);
+      else this.settingsMap.delete(p);
+    }
+    this.settingsRevision++;
+  }
+
   /** The screen kind of a module or lift id, or null for any other id. */
   screenKindOf(id: number): ScreenKind | null {
     const m = this.get(id);
@@ -658,7 +698,11 @@ export class Base {
   setSetting(id: number, key: string, value: SettingValue): boolean {
     const kind = this.screenKindOf(id);
     if (!kind || !validSetting(kind, key, value)) return false;
-    this.settingsMap.set(id, withSetting(this.settingsMap.get(id) ?? DEFAULTS[kind], key, value));
+    const next = withSetting(this.settingsMap.get(id) ?? DEFAULTS[kind], key, value);
+    // An array's switch sets every panel of its row (solar rows). Settings records are only ever replaced, so the
+    // panels can share one.
+    const ids = kind === 'solar' ? this.rows().rows.get(this.rowHead(id)) ?? [id] : [id];
+    for (const p of ids) this.settingsMap.set(p, next);
     this.settingsRevision++;
     return true;
   }
@@ -808,8 +852,9 @@ export class Base {
    * A pole's, source's or lift's planned wires are made, to their nodes still standing.
    */
   build(p: AnyPlacement, fromKit: boolean): void {
-    this.place(p, fromKit);
+    const id = this.place(p, fromKit);
     if (fromKit) this.kit[placementKind(p)]--;
+    if (p.kind === 'solar') this.matchRow(id);
   }
 
   /** Adds a placement's piece with a new id, and a pole's, source's or lift's planned wires; the kit is left alone. Its id. */
@@ -900,6 +945,7 @@ export class Base {
     let moved = false;
     for (const l of this.orders.lines) if (l.unit === old) [l.unit, moved] = [id, true];
     if (moved) this.orders.revision++;
+    if (p.kind === 'solar') this.matchRow(id);
   }
 
   /** Takes a piece back (base part 1b, 5): one placed from the kit goes back into it. Returns its kind and whether it did. */
@@ -1479,7 +1525,9 @@ export class Base {
     const solarIds = this.modules.filter((m) => m.kind === 'solar').map((m) => m.id);
     const legacy = this.legacyPower && solarIds.length > 0;
     const legacyAt = legacy ? accessPoint(this.get(solarIds[0])!) : null;
-    const wires = legacy ? [...this.wires, ...solarIds.slice(1).map((id) => ({ a: solarIds[0], b: id }))] : this.wires;
+    // A row's cables join its panels as wires do (solar rows); they are not wires. This runs once a tick, not each frame.
+    const cables = this.rows().cables, own = cables.length ? [...this.wires, ...cables] : this.wires;
+    const wires = legacy ? [...own, ...solarIds.slice(1).map((id) => ({ a: solarIds[0], b: id }))] : own;
     const machineAt = (m: Module): Vec3 | null => legacyAt ?? userPoint(this, m.id);
     // The machines that can run: switched on and below their share of their store (equipment screens). Only these are
     // counted in `fed`; an idle one is still a user, wanting nothing, so it joins (or is not joined) as before.
@@ -2412,6 +2460,12 @@ function networks(base: Base, ids: readonly number[]): Map<number, number> {
     return r;
   };
   for (const w of base.wires) {
+    if (!up.has(w.a) || !up.has(w.b)) continue;
+    const ra = root(w.a), rb = root(w.b);
+    if (ra !== rb) up.set(Math.max(ra, rb), Math.min(ra, rb));
+  }
+  // A row's cables join its panels as wires do (solar rows); they are not wires.
+  for (const w of base.rows().cables) {
     if (!up.has(w.a) || !up.has(w.b)) continue;
     const ra = root(w.a), rb = root(w.b);
     if (ra !== rb) up.set(Math.max(ra, rb), Math.min(ra, rb));

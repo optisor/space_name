@@ -4,7 +4,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, LampLight, MOUNT_SIDES, liftSocket, NEW_NODE, blockRefusal, litLampCells, polePoint, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
   RAMP_UNDER, digRefusal, powerOpenFor, NO_POWER, NOT_ENOUGH_POWER,
-  type PlaceEnv, type PowerEnv,
+  type PlaceEnv, type Placement, type PowerEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
 import { EMPTY, type CellAt } from '../../src/game/rooms';
@@ -1261,5 +1261,81 @@ describe('the power controls', () => {
   it('starts with empty flow maps', () => {
     const base = new Base();
     expect(base.power.granted.size + base.power.battery.size + base.power.solar.size + base.power.netOf.size).toBe(0);
+  });
+});
+
+describe('solar rows: one array', () => {
+  const LEGS = [0.2, 0.2, 0.2, 0.2];
+  const panelAt = (b: Base, x: number) => b.add({ kind: 'solar', x, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+  const pole = (b: Base, x: number) => b.addPole({ x, y: 0, z: -1, bracket: false, fromKit: true }).id;
+  const at = (x: number): Placement => ({ kind: 'solar', x, y: 0.2, z: 0, yaw: 0, legs: [...LEGS], why: null });
+
+  it('powers the whole row through one pole wired to any panel, and the cables are not wires', () => {
+    const base = new Base();
+    const ids = [0, 4, 8].map((x) => panelAt(base, x));
+    const p = pole(base, 14);
+    expect(base.addWire(ids[2], p)).toBe(true);
+    expect(base.wires).toHaveLength(1);
+    expect(base.rows().cables).toEqual([{ a: ids[0], b: ids[1] }, { a: ids[1], b: ids[2] }]);
+    const net = networkOf(base);
+    expect(new Set([...ids, p].map((id) => net.get(id)))).toEqual(new Set([ids[0]]));
+    base.step(1, 1, () => 0);
+    expect(base.power.networks).toHaveLength(1);
+    expect(base.power.networks[0].inKW).toBeCloseTo(6, 9);
+  });
+
+  it('splits the row when a middle panel is taken back; each half keeps the wires of its own panels', () => {
+    const base = new Base();
+    const [a, mid, c] = [0, 4, 8].map((x) => panelAt(base, x));
+    const p1 = pole(base, -6), p2 = pole(base, 14);
+    base.addWire(a, p1);
+    base.addWire(c, p2);
+    expect(networkOf(base).get(p2)).toBe(a);
+    base.takeBack({ kind: 'module', module: base.get(mid)! });
+    const net = networkOf(base);
+    expect(net.get(a)).not.toBe(net.get(c));
+    expect(net.get(p1)).toBe(net.get(a));
+    expect(net.get(p2)).toBe(net.get(c));
+    expect(base.rows().cables).toEqual([]);
+  });
+
+  it("switches the whole row from any panel, and a joining panel takes its row's switch", () => {
+    const base = new Base();
+    const [a, b] = [0, 4].map((x) => panelAt(base, x));
+    expect(base.setSetting(b, 'on', false)).toBe(true);
+    expect(base.setting(a, 'solar').on).toBe(false);
+    base.build(at(8), false);
+    const c = base.modules[2].id;
+    expect(base.setting(c, 'solar').on).toBe(false);
+    expect(base.rowHead(c)).toBe(a);
+    expect([a, b, c].map((id) => base.screenShown(id))).toEqual([true, false, false]);
+    // Two rows joined by the panel between them take the first panel's switch.
+    const two = new Base(), p = panelAt(two, 0), q = panelAt(two, 8);
+    two.setSetting(q, 'on', false);
+    two.build(at(4), false);
+    expect(two.setting(q, 'solar').on).toBe(true);
+    // The first panel taken back, the next one built shows the screen.
+    base.takeBack({ kind: 'module', module: base.get(a)! });
+    expect(base.screenShown(b)).toBe(true);
+  });
+
+  it('keeps the cable clear: not solid to walk, and nothing is built or dug on it', () => {
+    const base = new Base();
+    [0, 4].forEach((x) => panelAt(base, x));
+    // The cable runs along z = 0 from x = 0 to x = 4, 3 cm over the ground (y = 0).
+    for (const x of [0.5, 2, 3.5]) expect(base.shape().solid(x, T.base.solarRow.cableLift, 0)).toBe(false);
+    expect(planPole(base, { x: 2, y: 0, z: 0 }, world()).why).toBe('Blocked');
+    expect(base.protects({ x: 2, y: -1, z: 0 })).toBe(true);
+  });
+
+  it('finds the rows again in a loaded save, which holds nothing new', () => {
+    const base = new Base();
+    const [a, b] = [0, 4].map((x) => panelAt(base, x));
+    base.setSetting(a, 'on', false);
+    const j = base.toJSON();
+    expect(Object.keys(j).some((k) => /row|cable/i.test(k))).toBe(false);
+    const back = Base.fromJSON(JSON.parse(JSON.stringify(j)));
+    expect(back.rows().rows.get(a)).toEqual([a, b]);
+    expect(back.setting(b, 'solar').on).toBe(false);
   });
 });
