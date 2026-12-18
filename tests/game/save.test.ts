@@ -163,7 +163,7 @@ describe('player record', () => {
       expect(packIdsIn(r.locker).sort()).toEqual([3, 4]);
       expect(stack(r.locker, { kind: 'item', id: 'laser1', pack: null })?.count).toBe(2); // the second laser and the every-tier one
       expect(stack(r.locker, { kind: 'item', id: 'charge' })?.count).toBe(5);
-      for (const id of ITEM_IDS) expect(r.locker.stacks.some((s) => s.item.kind === 'item' && s.item.id === id)).toBe(true);
+      for (const id of ITEM_IDS) if (id !== 'fuel') expect(r.locker.stacks.some((s) => s.item.kind === 'item' && s.item.id === id)).toBe(true); // Old saves get no starter fuel (reactors design).
       expect(r.gear.reserveKWh).toBe(42);
       expect(r.gear.chargeOf(1)).toBe(0.4);
       expect(r.oxygen.capacity).toBe(T.onFoot.o2Seconds);
