@@ -205,3 +205,17 @@ describe('the lander and the lift towers (solid things)', () => {
     expect(pl.z).toBeGreaterThan(1.5);
   });
 });
+
+describe('the big reactor is solid in its shape (reactors design)', () => {
+  it('has its block, dome, hall and radiator field, and open air over the hall and the fins', () => {
+    expect(extent('bigreactor')).toEqual({ hx: 8, hz: 4, height: 8 });
+    expect(solidIn('bigreactor', -6, 4, 0)).toBe(true);    // the containment block
+    expect(solidIn('bigreactor', -4.5, 7.5, 0)).toBe(true);  // the dome's top
+    expect(solidIn('bigreactor', -7.8, 7.5, 3.8)).toBe(false); // beside the dome, over the block's corner
+    expect(solidIn('bigreactor', 0.2, 3, 0)).toBe(true);    // the turbine hall
+    expect(solidIn('bigreactor', 0.2, 4.5, 0)).toBe(false);  // over the hall
+    expect(solidIn('bigreactor', 5, 5, 0)).toBe(true);      // the radiator field
+    expect(solidIn('bigreactor', 5, 6, 0)).toBe(false);     // over the fins
+    expect(solidIn('smr', 1.4, 3.4, 1.4)).toBe(true);       // the SMR is a box
+  });
+});

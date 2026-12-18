@@ -124,6 +124,21 @@ describe('the base view', () => {
     expect(added.some((a) => a.o === arm.root)).toBe(false);
   });
 
+  it("shows a reactor's light from its look: dark when new, hot over its working heat", () => {
+    const { view } = stage();
+    const base = new Base(), r = base.add({ kind: 'smr', x: 10, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2] });
+    view.sync(base, false);
+    view.update(base, 0);
+    const l = view.modelOf(r.id)!.reactorLight!;
+    expect(base.reactorLook(r.id)).toBe('off');
+    expect([l.run.visible, l.hot.visible, l.off.visible]).toEqual([false, false, true]);
+    base.reactors.get(r.id)!.heat = T.reactor.workC + 40;
+    expect(base.reactorLook(r.id)).toBe('hot');
+    view.update(base, 0);
+    expect([l.run.visible, l.hot.visible, l.off.visible]).toEqual([false, true, false]);
+    expect(base.reactorLook(999)).toBe('off');
+  });
+
   it('draws a storage unit with its arm and a light that is green with room and amber when full (a visibility swap)', () => {
     const { added, view } = stage();
     const base = new Base(), s = base.add(mod('storage', 10, 0));

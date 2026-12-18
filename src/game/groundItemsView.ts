@@ -9,7 +9,7 @@ type Add = (o: THREE.Object3D, key: string) => void;
 type Detach = (o: THREE.Object3D) => void;
 
 /** What can lie on the ground as an item drop (hold design, 2): the hand items. */
-export const GROUND_ITEM_IDS: readonly ItemId[] = ['laser1', 'laser2', 'laser3', 'pack', 'charge'];
+export const GROUND_ITEM_IDS: readonly ItemId[] = ['laser1', 'laser2', 'laser3', 'pack', 'charge', 'fuel'];
 
 interface Shown { obj: THREE.Group; lift: number; mark: number }
 

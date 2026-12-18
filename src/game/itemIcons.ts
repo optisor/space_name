@@ -15,18 +15,18 @@ import { BUILD_VIEW, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, bu
  * stage lit as the approved mockup was. The stage is kept for the equipment screen's figures; it is its own WebGL
  * context, so nothing here touches the planet scene's shaders.
  */
-export type IconView = 'suit' | 'helmet' | 'breath' | 'jet' | 'backpack' | 'boots' | 'laser' | 'pack' | 'charge';
+export type IconView = 'suit' | 'helmet' | 'breath' | 'jet' | 'backpack' | 'boots' | 'laser' | 'pack' | 'charge' | 'fuel';
 
 /** The direction each kind of item is pictured from (the mockup's ICON_DIR). */
 export const ICON_VIEW: Readonly<Record<IconView, readonly [number, number, number]>> = {
   suit: [0.6, 0.25, -1], helmet: [0.7, 0.3, -1], breath: [0.8, 0.5, 1], jet: [0.9, 0.4, 1], backpack: [0.8, 0.5, 1],
-  boots: [0.9, 0.6, -0.8], laser: [1, 0.6, 0.2], pack: [0.6, 0.4, -1], charge: [0.6, 0.9, -1],
+  boots: [0.9, 0.6, -0.8], laser: [1, 0.6, 0.2], pack: [0.6, 0.4, -1], charge: [0.6, 0.9, -1], fuel: [0.7, 0.5, -1],
 };
 
 export function iconView(id: ItemId): IconView {
   const slot = ITEMS[id].slot;
   if (slot !== 'hand') return slot;
-  return id === 'pack' || id === 'charge' ? id : 'laser';
+  return id === 'pack' || id === 'charge' || id === 'fuel' ? id : 'laser';
 }
 
 /** How far a camera of vertical fov (degrees) and aspect sits from a box's centre to fit it, with `pad` to spare. */

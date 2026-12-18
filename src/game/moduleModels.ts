@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { MODULES, type BuildKind, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
-import { CORNERS, MOUNT_SIDES } from './base';
+import { CORNERS, MOUNT_SIDES, isSource } from './base';
 import { part, type ModelMaterials } from './itemModels';
-import { screenMount, type ScreenMount } from './screenMounts';
+import { RADIATORS, isReactor } from './reactor';
+import { machineMount, screenMount, type ScreenMount } from './screenMounts';
 
 const B = T.base, PM = T.power.model, PC = T.power.colours;
 /** Colours: hull panels, trim, dark parts, solar cells, tanks, the lit marks, the hatch's door and the storage unit's body. */
@@ -27,6 +28,17 @@ export interface ModuleModel {
   screen?: THREE.Mesh;
   /** A solar array's screen, its plate and its post: hidden on a panel that isn't its row's first (solar rows). */
   screenParts?: THREE.Mesh[];
+  /** A reactor's light by its screen (reactors design): one look shown at a time. */
+  reactorLight?: ReactorLight;
+}
+
+/** A reactor's light by its screen: green running, amber hot, dark shut down; one shown at a time. */
+export interface ReactorLight { run: THREE.Mesh; hot: THREE.Mesh; off: THREE.Mesh }
+export type ReactorLook = 'run' | 'hot' | 'off';
+export function setReactorLight(l: ReactorLight, look: ReactorLook): void {
+  l.run.visible = look === 'run';
+  l.hot.visible = look === 'hot';
+  l.off.visible = look === 'off';
 }
 
 /** Shows or hides a solar array's screen with its plate and post (solar rows); nothing for another machine. */
@@ -150,6 +162,56 @@ function battery(g: THREE.Group, m: ModelMaterials): void {
   part(new THREE.BoxGeometry(0.3, 0.05, 0.3), m.get(PC.batteryLight, { glow: true }), g, 0.15, box + rim + 0.025, 0);
 }
 
+/** A bank of radiator fins filling RADIATORS[kind] (x across, fins thin across z), in a group named 'radiators'. */
+function radiators(g: THREE.Group, m: ModelMaterials, kind: 'smr' | 'bigreactor'): void {
+  const r = RADIATORS[kind], grp = new THREE.Group(), fin = m.get(C.trim, { metal: 0.5, rough: 0.45 });
+  grp.name = 'radiators';
+  const n = Math.max(4, Math.round((r.z1 - r.z0) / 0.3)), t = 0.04;
+  for (let i = 0; i < n; i++) {
+    const z = r.z0 + ((i + 0.5) * (r.z1 - r.z0)) / n;
+    part(new THREE.BoxGeometry(r.x1 - r.x0, r.top - 0.3, t), fin, grp, (r.x0 + r.x1) / 2, 0.3 + (r.top - 0.3) / 2, z);
+  }
+  part(new THREE.BoxGeometry(r.x1 - r.x0, 0.06, r.z1 - r.z0), fin, grp, (r.x0 + r.x1) / 2, r.top - 0.03, (r.z0 + r.z1) / 2);
+  g.add(grp);
+}
+
+/** The lit marks beside a reactor's screen. */
+function reactorLight(g: THREE.Group, m: ModelMaterials, at: ScreenMount): ReactorLight {
+  const nx = Math.sin(at.yaw), nz = Math.cos(at.yaw), y = at.y + 0.35;
+  const mk = (c: number, glow: boolean) => part(new THREE.BoxGeometry(0.24, 0.1, 0.02), m.get(c, glow ? { glow: true } : {}), g, at.x + nx * 0.005, y, at.z + nz * 0.005);
+  const l = { run: mk(C.glow, true), hot: mk(C.warn, true), off: mk(C.dark, false) };
+  for (const p of [l.run, l.hot, l.off]) p.rotation.y = at.yaw;
+  setReactorLight(l, 'off');
+  return l;
+}
+
+/** The SMR: a plinth, a round core vessel with a domed top, a control cabinet on -z, and its radiator bank on +x. */
+function smr(g: THREE.Group, m: ModelMaterials): void {
+  const d = MODULES.smr, hull = m.get(C.hull, { rough: 0.6 });
+  part(new THREE.BoxGeometry(2 * d.half.x, 0.3, 2 * d.half.z), m.get(C.trim), g, 0, 0.15, 0);
+  part(new THREE.CylinderGeometry(0.9, 0.9, 2.7, 20), hull, g, -0.5, 0.3 + 1.35, 0);
+  part(new THREE.SphereGeometry(0.9, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), hull, g, -0.5, 3.0, 0).scale.y = 0.55;
+  part(new THREE.BoxGeometry(0.9, 1.8, 0.4), m.get(C.store, { metal: 0.3, rough: 0.55 }), g, -0.5, 0.3 + 0.9, -d.half.z + 0.2);
+  radiators(g, m, 'smr');
+}
+
+/** The big reactor: its containment block and dome, the turbine hall, the radiator field (baseShape's parts). */
+function bigReactor(g: THREE.Group, m: ModelMaterials): void {
+  const d = MODULES.bigreactor, hull = m.get(C.hull, { rough: 0.6 });
+  part(new THREE.BoxGeometry(d.half.x - 1.2, 4.5, 2 * d.half.z), hull, g, (-d.half.x - 1.2) / 2, 2.25, 0);
+  part(new THREE.SphereGeometry(3.5, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), m.get(C.tank, { metal: 0.3, rough: 0.5 }), g, -4.6, 4.5, 0);
+  part(new THREE.BoxGeometry(3, 3.5, 6), m.get(C.store, { metal: 0.3, rough: 0.55 }), g, 0.3, 1.75, 0);
+  radiators(g, m, 'bigreactor');
+}
+
+/** The enricher: a box with a row of tall centrifuge tubes on top. */
+function enricher(g: THREE.Group, m: ModelMaterials): void {
+  const d = MODULES.enricher, w = 2 * d.half.x, tube = m.get(C.tank, { metal: 0.5, rough: 0.35 });
+  part(new THREE.BoxGeometry(w, 1.2, w), m.get(C.hull, { rough: 0.6 }), g, 0, 0.6, 0);
+  for (let i = 0; i < 4; i++) part(new THREE.CylinderGeometry(0.14, 0.14, 1.4, 12), tube, g, -0.6 + i * 0.4, 1.9, 0);
+  part(new THREE.BoxGeometry(0.25, 0.1, 0.04), m.get(C.glow, { glow: true }), g, 0, 0.9, d.half.z + 0.02);
+}
+
 /**
  * A source's mast (mines stage 2): a thin post standing mastOut past its +x side from its floor to the socket at
  * mastHeight, joined to the side by a strut. The socket's middle is the access point. The mast is a group named 'mast'.
@@ -186,19 +248,22 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   let lights: StoreLights | undefined, socket: THREE.Mesh | undefined;
-  if (kind === 'solar' || kind === 'battery') socket = mast(body, mats, kind);
+  if (isSource(kind)) socket = mast(body, mats, kind);
   if (kind === 'solar') solar(body, mats);
   else if (kind === 'extractor') extractor(body, mats);
   else if (kind === 'storage') lights = storage(body, mats);
   else if (kind === 'battery') battery(body, mats);
+  else if (kind === 'smr') smr(body, mats);
+  else if (kind === 'bigreactor') bigReactor(body, mats);
+  else if (kind === 'enricher') enricher(body, mats);
   else generator(body, mats);
   let plane: THREE.Mesh | undefined;
   const parts: THREE.Mesh[] = [];
-  if (kind === 'solar' || kind === 'battery' || kind === 'extractor' || kind === 'generator' || kind === 'storage') {
-    // The solar array's stands on a post under the panel's low front edge, inside its footprint.
-    if (kind === 'solar') parts.push(part(new THREE.BoxGeometry(0.06, 1.0, 0.06), mats.get(PC.pole, { metal: 0.5, rough: 0.45 }), body, 0, 0.5, -1.0));
-    plane = screenAt(body, mats, screenMount(kind), screen, kind === 'solar' ? parts : undefined);
-  }
+  let rLight: ReactorLight | undefined;
+  // The solar array's stands on a post under the panel's low front edge, inside its footprint.
+  if (kind === 'solar') parts.push(part(new THREE.BoxGeometry(0.06, 1.0, 0.06), mats.get(PC.pole, { metal: 0.5, rough: 0.45 }), body, 0, 0.5, -1.0));
+  plane = screenAt(body, mats, machineMount(kind), screen, kind === 'solar' ? parts : undefined);
+  if (isReactor(kind)) rLight = reactorLight(body, mats, machineMount(kind));
   const d = MODULES[kind], leg = mats.get(C.trim, { metal: 0.4, rough: 0.5 });
   const legs = CORNERS.map(([sx, sz]) =>
     part(new THREE.CylinderGeometry(0.07, 0.09, 1, 6).translate(0, -0.5, 0), leg, root, sx * d.half.x * d.legs, 0, sz * d.half.z * d.legs));
@@ -206,6 +271,7 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   if (lights) model.lights = lights;
   if (socket) model.socket = socket;
   if (plane) model.screen = plane;
+  if (rLight) model.reactorLight = rLight;
   if (kind === 'solar') model.screenParts = parts;
   setLegs(model, [B.legMin, B.legMin, B.legMin, B.legMin]);
   return model;

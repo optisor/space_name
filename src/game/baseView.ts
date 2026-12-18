@@ -9,8 +9,8 @@ import { liftTop, type StopOpening } from './lift';
 import type { ScreenMount } from './screenMounts';
 import { screenKind } from './pieceSettings';
 import {
-  buildCallButton, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, placeTowerScreen, setLegs, setScreenShown, setStoreLight, setUnfold,
-  type HatchModel, type ModuleModel, type PowerModel,
+  buildCallButton, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, placeTowerScreen, setLegs, setReactorLight, setScreenShown, setStoreLight, setUnfold,
+  type HatchModel, type ModuleModel, type PowerModel, type ReactorLook,
 } from './moduleModels';
 import type { Cell } from './rooms';
 import type { Vec3 } from '../voxel/solidity';
@@ -27,7 +27,7 @@ type Detach = (o: THREE.Object3D) => void;
 export const MODULE_KEY = 'figure';
 
 interface Screen { canvas: HTMLCanvasElement | null; texture: THREE.CanvasTexture | null; material: THREE.MeshBasicMaterial }
-interface Shown { model: ModuleModel; age: number }
+interface Shown { model: ModuleModel; age: number; look?: ReactorLook }
 /**
  * A call button's place: its stop's floor height, and the cell beside the lift's footprint it faces out into with the
  * side of the shaft that cell lies off (a LiftSide: x, z the cell, dx, dz outward).
@@ -482,6 +482,15 @@ export class BaseView {
     for (const l of base.lifts) {
       const s = this.liftShown.get(l.id);
       if (s && s.cage.position.y !== l.cage) s.cage.position.y = l.cage;
+    }
+    // A reactor's light, written only when its look changed.
+    for (const [id, s] of this.shown) {
+      const l = s.model.reactorLight;
+      if (!l) continue;
+      const look = base.reactorLook(id);
+      if (look === s.look) continue;
+      s.look = look;
+      setReactorLight(l, look);
     }
     for (const s of this.shown.values()) {
       if (s.age >= B.unfold) continue;

@@ -2,6 +2,7 @@ import { MODULES, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import { CAP, inCapsule } from './capsule';
 import type { Solidity } from './player';
+import { RADIATORS } from './reactor';
 
 const B = T.base, SO = B.solar, LP = T.loadingPort, AR = B.arm, TW = T.lift.tower;
 
@@ -99,6 +100,21 @@ function towerSolid(size: number, lx: number, h: number, lz: number): boolean {
 }
 
 /**
+ * The big reactor's parts in its frame (reactors design; moduleModels draws them): its containment block on -x with a
+ * dome over it, its turbine hall in the middle, its radiator field on +x up to the bank's top. Numbers only.
+ */
+const BR = { blockX: -1.2, blockH: 4.5, domeX: -4.6, domeR: 3.5, hallX: 1.8, hallH: 3.5, hallZ: 3 } as const;
+function bigReactorSolid(lx: number, h: number, lz: number): boolean {
+  if (lx <= BR.blockX) {
+    if (h <= BR.blockH) return true;
+    const dx = lx - BR.domeX, dy = h - BR.blockH;
+    return dx * dx + dy * dy + lz * lz <= BR.domeR * BR.domeR;
+  }
+  if (lx <= BR.hallX) return h <= BR.hallH && Math.abs(lz) <= BR.hallZ;
+  return h <= RADIATORS.bigreactor.top;
+}
+
+/**
  * Whether a point in a piece's frame (h above its floor) is solid: a box from the floor up, but for the solar array,
  * a mast up to the panel and then the panel as a slab, so you walk under it.
  */
@@ -107,6 +123,7 @@ export function solidIn(kind: ShapeKind, lx: number, h: number, lz: number): boo
   if (h < 0 || h > e.height || Math.abs(lx) > e.hx || Math.abs(lz) > e.hz) return false;
   if (kind === 'lander') return landerSolid(lx, h, lz);
   if (kind === 'tower' || kind === 'bigtower') return towerSolid(kind === 'tower' ? 1 : 2, lx, h, lz);
+  if (kind === 'bigreactor') return bigReactorSolid(lx, h, lz);
   if (kind === 'solar') return (Math.abs(lx) <= SO.mast && Math.abs(lz) <= SO.mast) || h >= SO.panelLow;
   return true;
 }

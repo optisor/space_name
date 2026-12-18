@@ -694,6 +694,14 @@ export class Base {
     return this.rows().head.get(id) ?? id;
   }
 
+  /** A reactor's light (reactors design): 'hot' over workC + 30 °C, 'run' while it offers power, else 'off'. */
+  reactorLook(id: number): 'run' | 'hot' | 'off' {
+    const s = this.reactors.get(id);
+    if (!s) return 'off';
+    if (s.heat > T.reactor.workC + 30) return 'hot';
+    return (this.reactorOffer.get(id) ?? 0) > 0 ? 'run' : 'off';
+  }
+
   /**
    * Whether a piece shows a status screen: one with a screen kind, but not a solar array that isn't its row's head
    * (solar rows: one screen for the array). Its settings are still kept and saved.

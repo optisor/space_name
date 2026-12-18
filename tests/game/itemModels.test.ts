@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { ITEMS, ITEM_IDS } from '../../src/data/items';
+import { iconView } from '../../src/game/itemIcons';
 import { ModelMaterials, buildItem, disposeGeometry } from '../../src/game/itemModels';
 
 const meshes = (o: THREE.Object3D) => {
@@ -59,4 +60,10 @@ describe('item models', () => {
     expect(matFreed).toBe(true);
     expect(m.size()).toBe(0);
   });
+});
+
+it('draws the fuel canister small, in the shared materials', () => {
+  const g = buildItem('fuel', new ModelMaterials())!, box = new THREE.Box3().setFromObject(g);
+  expect(box.max.y - box.min.y).toBeLessThan(0.35);
+  expect(iconView('fuel')).toBe('fuel');
 });

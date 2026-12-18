@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { MODULES, MODULE_KINDS } from '../../src/data/modules';
 import { ModelMaterials } from '../../src/game/itemModels';
 import { TUNING as T } from '../../src/data/tuning';
-import { buildLiftCage, buildLiftRun, buildLiftTower, buildModule, ghostMaterial, paintGhost, setLegs, placeTowerScreen, setScreenShown, setUnfold, towerScreen } from '../../src/game/moduleModels';
+import { RADIATORS } from '../../src/game/reactor';
+import { isSource } from '../../src/game/base';
+import { machineMount } from '../../src/game/screenMounts';
+import { setReactorLight, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, ghostMaterial, paintGhost, setLegs, placeTowerScreen, setScreenShown, setUnfold, towerScreen } from '../../src/game/moduleModels';
 import { screenMount } from '../../src/game/screenMounts';
 
 describe('machine models', () => {
@@ -14,7 +17,7 @@ describe('machine models', () => {
       expect(m.legs).toHaveLength(4);
       const box = new THREE.Box3();
       for (const c of m.body.children) if (c.name !== 'mast') box.expandByObject(c);
-      expect(!!m.body.getObjectByName('mast')).toBe(k === 'solar' || k === 'battery');
+      expect(!!m.body.getObjectByName('mast')).toBe(isSource(k));
       expect(box.max.y).toBeLessThanOrEqual(d.height + 0.15);
       expect(box.min.y).toBeGreaterThanOrEqual(-0.05);
       expect(Math.max(box.max.x, -box.min.x)).toBeLessThanOrEqual(d.half.x + 0.15);
@@ -23,6 +26,21 @@ describe('machine models', () => {
         if (c instanceof THREE.Mesh) expect(c.material).toBeInstanceOf(THREE.MeshStandardMaterial);
       });
     }
+  });
+
+  it('draws the reactors: radiator fins inside their bank, a screen at the mount, a light that shows one look', () => {
+    const mats = new ModelMaterials();
+    for (const k of ['smr', 'bigreactor'] as const) {
+      const m = buildModule(k, mats), r = RADIATORS[k], fins = m.body.getObjectByName('radiators')!;
+      const box = new THREE.Box3().setFromObject(fins);
+      expect(box.min.x).toBeGreaterThanOrEqual(r.x0 - 0.01);
+      expect(box.max.x).toBeLessThanOrEqual(r.x1 + 0.01);
+      expect(box.max.y).toBeCloseTo(r.top, 1);
+      expect(m.screen!.position.z).toBeCloseTo(machineMount(k).z, 6);
+      setReactorLight(m.reactorLight!, 'hot');
+      expect([m.reactorLight!.run.visible, m.reactorLight!.hot.visible, m.reactorLight!.off.visible]).toEqual([false, true, false]);
+    }
+    expect(buildModule('enricher', mats).reactorLight).toBeUndefined();
   });
 
   it('sets the legs and unfolds the body', () => {

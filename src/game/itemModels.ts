@@ -189,6 +189,16 @@ function buildCharge(m: ModelMaterials): THREE.Group {
   return g;
 }
 
+/** The fuel canister (reactors design): a yellow cylinder 0.12 m round, 0.28 m tall, a dark band and a trefoil disc on its side. */
+function buildFuel(m: ModelMaterials): THREE.Group {
+  const g = new THREE.Group(), dk = m.get(0x23262b);
+  part(new THREE.CylinderGeometry(0.06, 0.06, 0.28, 14), m.get(0xe2c230), g);
+  part(new THREE.CylinderGeometry(0.062, 0.062, 0.03, 14), dk, g, 0, 0.1, 0);
+  part(new THREE.CylinderGeometry(0.062, 0.062, 0.03, 14), dk, g, 0, -0.1, 0);
+  part(new THREE.CylinderGeometry(0.02, 0.02, 0.006, 12), dk, g, 0, 0.0, 0.06).rotation.x = Math.PI / 2;
+  return g;
+}
+
 function buildPack(m: ModelMaterials): THREE.Group {
   const g = new THREE.Group();
   part(new THREE.BoxGeometry(0.1, 0.16, 0.06), m.get(0x2f353c), g);
@@ -214,6 +224,6 @@ export function buildItem(id: ItemId, m: ModelMaterials, k = 1): THREE.Group | n
       g.add(a, b);
       return g;
     }
-    case 'hand': return id === 'pack' ? buildPack(m) : id === 'charge' ? buildCharge(m) : buildLaser(t, m);
+    case 'hand': return id === 'pack' ? buildPack(m) : id === 'charge' ? buildCharge(m) : id === 'fuel' ? buildFuel(m) : buildLaser(t, m);
   }
 }
