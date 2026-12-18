@@ -1023,7 +1023,10 @@ export class Mule {
     return ok ? MOVED : IDLE;
   }
 
-  /** Moves the footprint by (dx, dz), keeping its heading, where it is passable; false (it stays) otherwise, or while parked or climbing. */
+  /**
+   * Moves the footprint by (dx, dz), keeping its heading, where it is passable and no blocker (an arm, or you with no
+   * room to be nudged) holds it; false (it stays) otherwise, or while parked or climbing.
+   */
   carryAlong(s: Solidity, dx: number, dz: number): boolean {
     if (this.parkedOn !== null || this.climbStage === CLIMB || (dx === 0 && dz === 0)) return false;
     if (s !== this.lastSolid) {
@@ -1034,6 +1037,7 @@ export class Mule {
     cap = Infinity;
     this.out = false;
     const x = this.x + dx, z = this.z + dz;
+    if (this.blockers?.(x, this.y, z, this.heading)) return false;
     if (!this.passable(s, x, z, this.heading)) return false;
     this.x = x;
     this.z = z;

@@ -162,6 +162,24 @@ describe('the mule nudges', () => {
   });
 });
 
+describe('a mule caught in an arm (final review)', () => {
+  it('drives out of it, never further in, and never into one from clear', () => {
+    const m = new MovingShapes();
+    // A beam 0.1 m thick along x at 0.5 m over the floor, across a mule facing −z.
+    m.caps = new Float64Array([-2, 0.5, 0, 2, 0.5, 0, 0.1]);
+    m.capCount = 1;
+    expect(m.muleArmDepth(0, 0, 1.2, 0)).toBe(0);
+    expect(m.muleArmDepth(0, 0, 0.5, 0)).toBeGreaterThan(m.muleArmDepth(0, 0, 0.53, 0));
+    // Caught at z 0.5: out (+z) goes, in (−z) does not; clear of it, any move goes.
+    expect(m.muleArmBlocks(0, 0, 0.5, 0, 0, 0, 0.53, 0)).toBe(false);
+    expect(m.muleArmBlocks(0, 0, 0.5, 0, 0, 0, 0.47, 0)).toBe(true);
+    expect(m.muleArmBlocks(0, 0, 0.5, 0, 0, 0, 1.2, 0)).toBe(false);
+    // From clear, no move into it.
+    expect(m.muleArmBlocks(0, 0, 1.2, 0, 0, 0, 1.05, 0)).toBe(true);
+    expect(m.muleArmBlocks(0, 0, 1.2, 0, 0, 0, 1.3, 0)).toBe(false);
+  });
+});
+
 /** Whether (x, y, z) is in capsule 0 of `c` (a straight beam along z). */
 function inBeam(c: Float64Array, x: number, y: number, z: number): boolean {
   return z >= c[2] && z <= c[5] && (x - c[0]) ** 2 + (y - c[1]) ** 2 < c[6] * c[6];

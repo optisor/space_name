@@ -483,10 +483,12 @@ export class GameSession {
   };
   /**
    * The mule's other blockers (solid things): the arms, and you when there is no room to nudge you (no crushing: rock,
-   * an arm or a still piece behind you). The mule itself is left out of the room check, as it is what pushes.
+   * an arm or a still piece behind you). The mule itself is left out of the room check, as it is what pushes. One
+   * already in an arm (a climb or a step off a lift took it there) may drive out of it, never further in.
    */
   private readonly muleBlock = (x: number, y: number, z: number, heading: number): boolean => {
-    if (this.moving.muleHitsArms(x, y, z, heading)) return true;
+    const mu = this.mule;
+    if (this.moving.muleArmBlocks(mu.x, mu.y, mu.z, mu.heading, x, y, z, heading)) return true;
     if (this.aboard) return false;
     const pl = this.player, r = mulePush(x, y, z, heading, pl.x, pl.y, pl.z, 0, this.push);
     if (r === 'clear') return false;

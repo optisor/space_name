@@ -247,6 +247,34 @@ export class MovingShapes {
     return hit;
   }
 
+  /**
+   * Whether the arms hold a mule moving from (fx, fy, fz, fh) to (x, y, z, h): it would touch one there, and (when it
+   * touches one where it is, after a climb, a step off a lift or an arm's move) the move takes it no less deep in, so a
+   * mule caught in an arm can drive out of it and never further in (solid things, final review). Allocates nothing.
+   */
+  muleArmBlocks(fx: number, fy: number, fz: number, fh: number, x: number, y: number, z: number, h: number): boolean {
+    const to = this.muleArmDepth(x, y, z, h);
+    return to > 0 && to >= this.muleArmDepth(fx, fy, fz, fh);
+  }
+
+  /**
+   * How deep the arms reach into a mule at (x, y, z) facing heading, sideways: the sum over the capsule points capsHitMule
+   * finds in it of how far each is in from its nearer side or end; 0 when none touches. The mule set stays as it was.
+   */
+  muleArmDepth(x: number, y: number, z: number, heading: number): number {
+    const c = Math.cos(heading), s = Math.sin(heading), k = this.caps;
+    let sum = 0;
+    for (let i = 0; i < this.capCount * CAP; i += CAP) {
+      const r = k[i + 6];
+      for (let j = 0; j <= 4; j++) {
+        const t = j / 4, dx = k[i] + (k[i + 3] - k[i]) * t - x, dz = k[i + 2] + (k[i + 5] - k[i + 2]) * t - z;
+        const hh = k[i + 1] + (k[i + 4] - k[i + 1]) * t - y, gx = HX + r - Math.abs(dx * c - dz * s), gz = HZ + r - Math.abs(dx * s + dz * c);
+        if (hh >= -r && hh <= MS.rim + r && gx >= 0 && gz >= 0) sum += (gx < gz ? gx : gz) + 1e-9;
+      }
+    }
+    return sum;
+  }
+
   /** Whether capsules [at, at + n) of `c` touch the mule where it is now (5 points along each). Allocates nothing. */
   capsHitMule(c: Float64Array, at: number, n: number): boolean {
     const m = this.mule;

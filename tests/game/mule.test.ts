@@ -1594,3 +1594,24 @@ it('is carried along by a belt, and stays where the way is blocked', () => {
   expect(m.carryAlong(wall, 1, 0)).toBe(false); // its side would reach x = 2.2
   expect(m.x).toBeCloseTo(0.5, 6);
 });
+
+it("waits on a belt short of a still arm's claw over its end, and is carried on once it is gone (final review)", () => {
+  const m = new Mule(0, 0, 0), arms = new MovingShapes();
+  run(m, floor, 0.5, { x: 0, y: 0, z: 0 });
+  // A claw hanging at x = 3 from 1 m down to 0.3 m over the floor.
+  arms.caps = new Float64Array([3, 1, m.z, 3, 0.3, m.z, 0.15]);
+  arms.capCount = 1;
+  m.blockers = (x, y, z, h) => arms.muleArmBlocks(m.x, m.y, m.z, m.heading, x, y, z, h);
+  /** A frame as the session runs it: the mule's step (it waits where it is), then the belt's carry. */
+  const frame = () => {
+    m.step(DT, { x: m.x, y: m.y, z: m.z }, floor, groundOf(floor));
+    m.carryAlong(floor, DT, 0);
+  };
+  for (let k = 0; k < 5 * 60; k++) frame();
+  expect(arms.muleHitsArms(m.x, m.y, m.z, m.heading)).toBe(false);
+  expect(m.x).toBeGreaterThan(1.5);
+  expect(m.x).toBeLessThan(3);
+  arms.capCount = 0;
+  for (let k = 0; k < 60; k++) frame();
+  expect(m.x).toBeGreaterThan(3);
+});
