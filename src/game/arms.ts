@@ -10,6 +10,7 @@ import type { BuilderUnit } from './builderUnit';
 import type { Cargo } from './cargo';
 import { ArmInput, MachineArm, type ArmDrops, type ArmSite, type Want } from './machineArm';
 import { heldIn, kgIn, type OrderLine, type Orders } from './orders';
+import { takesItem } from './pieceSettings';
 
 const A = T.base.arm;
 const S = T.base.storage;
@@ -21,6 +22,9 @@ export const BUILDER_ARM = 0;
 export const PORT_ARM = -3;
 /** No arm: an end nobody's arm reaches. */
 const NOBODY = -1;
+
+/** What a storage unit's arm is doing, for its screen (equipment screens). */
+export type ArmDoing = 'idle' | 'resting' | 'collecting' | 'feeding' | 'sending';
 
 /**
  * An arm's site from its machine's middle, floor and turn, its post's foot (the base's collision post), its hopper point
@@ -127,6 +131,10 @@ export class BaseArms {
     (this.base && this.icy(d) && this.base.iceIn.count() + this.reaching(arm) < A.iceHopper ? 0 : -1);
   private readonly wantStore: Want = (d, arm) => {
     const store = this.stores.get(arm.key);
+    // Its unit's settings (equipment screens): a resting arm takes nothing; it takes only what the unit takes in. This
+    // governs gathering and taking riders off belt ends alike; hands put anything in.
+    const set = this.base?.setting(arm.key, 'storage');
+    if (set && (set.arm === 'resting' || !takesItem(set.takesIn, d.kind))) return -1;
     // A rider (held by its belt) is offered only by an end this arm owns: no machine's arm is asked.
     return store && store.put.limitKg - store.inKg() >= dropKg(d) && (d.held || !this.machineTakes(d)) ? 0 : -1;
   };
@@ -247,7 +255,9 @@ export class BaseArms {
   private look(a: MachineArm, input: ArmInput, drops: ArmDrops, groundAt: (x: number, z: number) => number): void {
     if (this.takeOff(a, input, drops)) return;
     if (a.kind === 'storage') {
-      if (!this.handOut(a, input, drops, groundAt) && !this.putOn(a, input, drops)) this.send(a, input, drops);
+      // A resting arm (equipment screens) feeds the builder nothing, but still sends what was ordered to the port.
+      if (this.resting(a.key)) this.send(a, input, drops);
+      else if (!this.handOut(a, input, drops, groundAt) && !this.putOn(a, input, drops)) this.send(a, input, drops);
     } else if (a.kind === 'builder' && this.unit) this.putOn(a, this.unit.outbox, drops);
   }
 
@@ -659,6 +669,29 @@ export class BaseArms {
       if (a.kind === 'storage' && a.key === unit && (a.phase !== 'rest' || a.handing !== null)) return true;
     }
     return false;
+  }
+
+  /** Whether a storage unit's arm is set to rest (equipment screens). */
+  private resting(unit: number): boolean {
+    return !!this.base && this.base.setting(unit, 'storage').arm === 'resting';
+  }
+
+  /**
+   * What a storage unit's arm is doing (equipment screens): resting when set to and at rest with nothing handed, sending
+   * an ordered item to the port, feeding the builder (a hand-out), collecting (any other move), else idle. Idle with no
+   * arm. Allocates nothing.
+   */
+  storageDoing(unit: number): ArmDoing {
+    for (let i = 0; i < this.list.length; i++) {
+      const a = this.list[i];
+      if (a.kind !== 'storage' || a.key !== unit) continue;
+      if (a.phase === 'rest' && a.handing === null && this.resting(unit)) return 'resting';
+      if (a.sendingOrder >= 0) return 'sending';
+      if (a.handing !== null) return 'feeding';
+      if (a.phase !== 'rest') return 'collecting';
+      return 'idle';
+    }
+    return this.resting(unit) ? 'resting' : 'idle';
   }
 
   /** Whether a drop holds water: what the hold feed takes (an ice-bearing block, a lump of water ore). */

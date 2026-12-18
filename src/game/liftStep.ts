@@ -50,6 +50,11 @@ export interface LiftStepWorld {
   muleTrapped?(): void;
   /** Someone a rising cage met, not riding it, is moved up out of it. */
   unstick(): void;
+  /**
+   * Where an idle cage goes back to (equipment screens): the top stop when the lift waits at the surface and its stops
+   * are known, else null (it waits where it stopped). Left out, none does.
+   */
+  home?(l: Lift): number | null;
 }
 
 /** Whether a point's x, z lie in a lift's column: its whole size × size footprint. */
@@ -172,6 +177,22 @@ export function stepOff(m: LiftMule, l: Lift, y: number, open: (x: number, y: nu
 }
 
 /**
+ * A still cage's idle time (equipment screens): after lift.homeAfter s still, one whose lift waits at the surface goes
+ * back to its top stop, when it has power and nobody is in it (the walker in its cage's room, the mule parked on it or
+ * standing on its floor).
+ */
+function goHome(dt: number, w: LiftStepWorld, l: Lift, c: LiftCage, r: LiftRider | null): void {
+  c.idle += dt;
+  if (c.idle < L.homeAfter) return;
+  const home = w.home?.(l) ?? null;
+  if (home === null || Math.abs(c.y - home) <= 1e-6 || !w.powered(l.id)) return;
+  if (r && inColumn(l, r.x, r.z) && r.y >= l.cage - 0.1 && r.y <= l.cage + L.cageHeight) return;
+  const m = w.mule ?? null;
+  if (m && (m.parkedOn === l.id || muleRides(m, l))) return;
+  c.target = home;
+}
+
+/**
  * One frame of every lift: each wants power while its cage has a target and steps with the power it has. A cage
  * coming down onto someone (or, a big one, the mule) in the shaft under it waits (the return says who). A moving
  * (powered) cage first keeps its rider in, then (a big one starting off) parks the mule that boards, then carries the
@@ -184,6 +205,7 @@ export function stepLifts(dt: number, w: LiftStepWorld): LiftWait {
   const r = w.rider;
   for (const l of w.lifts) {
     const c = w.cage(l);
+    if (c.target === null) goHome(dt, w, l, c, r);
     w.wants.set(l.id, c.target !== null);
     if (c.target === null) continue;
     const riding = !!r && ridesCage(r, l);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LiftCage } from '../../src/game/lift';
-import { NOT_ENOUGH_POWER, NO_POWER, liftPanelState, liftSource, liftStructureKey, stopName } from '../../src/game/liftPanel';
+import { LIFT_HERE_NOW, NOT_ENOUGH_POWER, NO_POWER, NO_STOP, liftPanelState, sendTo, liftSource, liftStructureKey, stopName } from '../../src/game/liftPanel';
 
 describe('the lift panel', () => {
   const stops = [-15, -7, 0];
@@ -56,5 +56,25 @@ describe('the lift panel', () => {
     riding = powered = true;
     expect(src.choose(-3)).not.toBeNull();
     expect(cage.target).toBeNull();
+  });
+});
+
+describe('sending a cage from outside (equipment screens)', () => {
+  const stops = [-15, -7, 0];
+
+  it('sends it to a stop, or says why not', () => {
+    const cage = new LiftCage(-15);
+    expect(sendTo({ stops, cage, powered: true }, 0)).toBeNull();
+    expect(cage.target).toBe(0);
+    const c2 = new LiftCage(-15);
+    c2.target = -7;
+    expect(sendTo({ stops, cage: c2, powered: false }, 0)).toBe(NO_POWER);
+    expect(c2.target).toBe(-7);
+    expect(sendTo({ stops, cage: c2, powered: false, why: NOT_ENOUGH_POWER }, 0)).toBe(NOT_ENOUGH_POWER);
+    expect(sendTo({ stops, cage: new LiftCage(-15), powered: true }, -3)).toBe(NO_STOP);
+    const c3 = new LiftCage(-7);
+    expect(sendTo({ stops, cage: c3, powered: true }, -7)).toBe(LIFT_HERE_NOW);
+    expect(c3.target).toBeNull();
+    expect(LIFT_HERE_NOW).toBe('The lift is here');
   });
 });

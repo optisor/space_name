@@ -445,6 +445,7 @@ export const TUNING = {
     muleBoard: 2,      // m beyond gear.muleFollow from a big cage's middle within which a following mule boards with you
     muleBoardRise: 1,  // m above or below the cage floor a boarding mule may be
     muleOff: 0.3,      // m past half its length beyond the footprint's edge a mule is set down stepping off
+    homeAfter: 20,     // s an idle, empty, powered cage waits before going back to the top stop, when it waits at the surface (equipment screens)
     // The power tower over the shaft's top (lift power tower): its wire point is a socket on one leg.
     tower: {
       height: 5,       // m the tower stands over the top stop's floor; its cells, y1 up, belong to the lift

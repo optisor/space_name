@@ -102,6 +102,17 @@ describe('LiftCage', () => {
     expect(c.target).toBe(1);
   });
 
+  it('counts its idle time from 0, set back to 0 by a target and by moving (equipment screens)', () => {
+    const c = new LiftCage(0);
+    expect(c.idle).toBe(0);
+    c.idle = 5;
+    c.target = 3;
+    expect(c.idle).toBe(0);
+    c.idle = 2;
+    c.step(0.1, true);
+    expect(c.idle).toBe(0);
+  });
+
   it('is departing from a target set while still until its first move; a new target on the way is not a departure', () => {
     const c = new LiftCage(0);
     expect(c.departing).toBe(false);

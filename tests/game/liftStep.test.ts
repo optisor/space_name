@@ -19,6 +19,8 @@ const env: MoveEnv = { gravity: 1.6, wind: { x: 0, z: 0 }, roofed: true };
  */
 function rig(o: {
   powered?: boolean; drops?: LiftDrop[]; items?: LiftItem[]; at?: [number, number, number]; tunnel?: boolean; size?: 1 | 2; mule?: LiftMule;
+  /** The lift's home stop (equipment screens: waits at the surface), or null; left out, the world has no `home`. */
+  home?: number | null;
   /** Overrides which cells (by index) count as open for stepping the mule off. */
   cells?: (x: number, y: number, z: number) => boolean;
 } = {}) {
@@ -39,6 +41,7 @@ function rig(o: {
     setCage: (id, y) => void shape.setCage(id, y), rider: player, drops: o.drops ?? null, items: o.items ?? null, mule: o.mule ?? null,
     unstick: () => void unstuck++, open: cells, muleTrapped: () => void trapped++,
   };
+  if (o.home !== undefined) w.home = () => o.home ?? null;
   /** One frame as the session runs it: the lifts, then the walker. */
   const frame = (input: MoveInput = idle): LiftWait => {
     const waiting = stepLifts(DT, w);
@@ -379,5 +382,58 @@ describe('the lift step', () => {
     expect(liftNearest(1.5, 3, 1.2, Infinity)).toBe(false);        // the port nearer
     expect(liftNearest(T.lift.callReach + 0.1)).toBe(false);
     expect(liftNearest(Infinity)).toBe(false);
+  });
+});
+
+describe('a lift that waits at the surface (equipment screens)', () => {
+  const OUT: [number, number, number] = [5, 0, 5];
+  const frames = (r: ReturnType<typeof rig>, seconds: number) => {
+    for (let i = 0; i < Math.round(seconds * 60); i++) r.frame();
+  };
+
+  it(`sends an idle, empty, powered cage to the top stop after ${T.lift.homeAfter} s`, () => {
+    const r = rig({ at: OUT, home: 0 });
+    frames(r, 19.9);
+    expect([r.cage.target, r.base.liftWants.get(r.lift.id)]).toEqual([null, false]);
+    frames(r, 0.1);
+    expect([r.cage.target, r.base.liftWants.get(r.lift.id)]).toEqual([0, true]);
+    frames(r, 10);
+    expect([r.cage.y, r.cage.target]).toEqual([0, null]);
+  });
+
+  it('never goes with the walker in the cage, unpowered, with no home, or already there', () => {
+    for (const o of [{ home: 0 }, { at: OUT, home: 0, powered: false }, { at: OUT, home: null }, { at: OUT }]) {
+      const r = rig(o);
+      frames(r, 40);
+      expect([r.cage.target, r.cage.y]).toEqual([null, -10]);
+    }
+    const r = rig({ at: OUT, home: -10 });
+    frames(r, 40);
+    expect([r.cage.target, r.cage.y]).toEqual([null, -10]);
+  });
+
+  it('never goes with the mule on a big cage, parked or standing', () => {
+    for (const parked of [true, false]) {
+      const m = fakeMule(1, -10, 1, false);
+      const r = rig({ at: OUT, home: 0, size: 2, mule: m });
+      if (parked) m.parkedOn = r.lift.id;
+      frames(r, 40);
+      expect(r.cage.target).toBeNull();
+    }
+  });
+
+  it('waits a further 20 s after a trip', () => {
+    const r = rig({ at: OUT, home: 0 });
+    frames(r, 15);
+    r.cage.target = -5;
+    frames(r, 5);
+    expect([r.cage.y, r.cage.target]).toEqual([-5, null]);
+    r.cage.target = -10;
+    frames(r, 3);
+    expect([r.cage.y, r.cage.target]).toEqual([-10, null]);
+    frames(r, 17);
+    expect(r.cage.target).toBeNull();
+    frames(r, 3);
+    expect(r.cage.target).toBe(0);
   });
 });

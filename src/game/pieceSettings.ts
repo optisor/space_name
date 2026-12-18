@@ -67,6 +67,11 @@ export const DEFAULTS: { readonly [K in ScreenKind]: Readonly<SettingsOf<K>> } =
 /** 0 for high, 1 for normal, 2 for low. */
 export const RANK: Readonly<Record<Priority, 0 | 1 | 2>> = Object.freeze({ high: 0, normal: 1, low: 2 });
 
+/** Whether a storage unit set to take in `t` takes an item of `kind` (by arm or belt): any both, ore ore, blocks blocks, none neither. */
+export function takesItem(t: TakesIn, kind: 'block' | 'ore'): boolean {
+  return t === 'any' || (t === 'ore' ? kind === 'ore' : t === 'blocks' && kind === 'block');
+}
+
 /** The screen kind of a build kind: biglift is 'lift'; hatch, belt, upbelt, pole, lamp and polelamp are null. */
 export function screenKind(kind: BuildKind): ScreenKind | null {
   switch (kind) {

@@ -30,7 +30,7 @@ import { feedIce } from './baseCost';
 import { NO_SHAPE, extent, type BaseShape } from './baseShape';
 import { BaseView, type CallButton } from './baseView';
 import { LiftCage, liftRoomTop, liftSides, liftStops, liftTop, nearestStop } from './lift';
-import { liftSource, type LiftRide, type LiftSource } from './liftPanel';
+import { LIFT_HERE_NOW, liftSource, type LiftRide, type LiftSource } from './liftPanel';
 import { liftNearest, muleRefusal, muleSavedParked, ridesCage, stepLifts, stepOff, type LiftStepWorld } from './liftStep';
 import { BeltView } from './beltView';
 import { letGoRider } from './belts';
@@ -2235,6 +2235,9 @@ export class GameSession {
       get mule() { return self.muleReady ? self.mule : null; },
       open: (x: number, y: number, z: number) => self.powerOpen(x, y, z),
       muleTrapped: () => self.onMessage("The mule can't get out here", true),
+      // A lift set to wait at the surface (equipment screens) goes back to its top stop (y1, the last of its stops) once
+      // its cage has been snapped to a stop this visit.
+      home: (l: Lift) => (self.snapped.has(l.id) && self.base.setting(l.id, 'lift').waitsAt === 'surface' ? l.y1 : null),
       unstick: () => {
         if (self.player.unstick(self.solid) === 'moved') self.stepLag = 0;
       },
@@ -2317,7 +2320,7 @@ export class GameSession {
     }
     const c = this.cageOf(l);
     if (c.target === null && Math.abs(c.y - stop) < 1e-6) {
-      this.onMessage('The lift is here');
+      this.onMessage(LIFT_HERE_NOW);
       return true;
     }
     c.target = stop;

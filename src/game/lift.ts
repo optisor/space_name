@@ -83,6 +83,8 @@ export class LiftCage {
    * step is a trip's first, the only one the mule boards on. Cleared by that step, or when the target is cleared.
    */
   departing = false;
+  /** Seconds still since its last trip (or since made); 0 whenever a target is set (equipment screens). */
+  idle = 0;
 
   constructor(y: number) {
     this.y = y;
@@ -96,6 +98,7 @@ export class LiftCage {
   set target(t: number | null) {
     if (t === null) this.departing = false;
     else if (this.to === null) this.departing = true;
+    if (t !== null) this.idle = 0;
     this.to = t;
   }
 
@@ -106,6 +109,7 @@ export class LiftCage {
   step(dt: number, powered: boolean): number {
     if (this.to === null || !powered || !(dt > 0)) return 0;
     const left = this.to - this.y, most = T.lift.speed * dt;
+    this.idle = 0;
     if (Math.abs(left) <= most) {
       this.y = this.to;
       this.to = null;

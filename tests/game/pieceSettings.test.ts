@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildKind } from '../../src/data/modules';
 import {
-  DEFAULTS, RANK, SETTING_ROWS, screenKind, settingsFromJSON, settingsJSON, validSetting, withSetting, type ScreenKind,
+  DEFAULTS, RANK, SETTING_ROWS, screenKind, settingsFromJSON, settingsJSON, takesItem, validSetting, withSetting, type ScreenKind,
 } from '../../src/game/pieceSettings';
 
 const KINDS: ScreenKind[] = ['battery', 'solar', 'extractor', 'generator', 'storage', 'lift'];
@@ -57,5 +57,12 @@ describe('piece settings', () => {
     expect(() => settingsFromJSON('battery', { colour: 'red' })).toThrow('Bad settings');
     expect(() => settingsFromJSON('extractor', { stopAt: 0.7 })).toThrow('Bad settings');
     expect(() => settingsFromJSON('lift', null)).toThrow('Bad settings');
+  });
+
+  it('says what a storage unit takes in by kind', () => {
+    expect([takesItem('ore', 'block'), takesItem('ore', 'ore')]).toEqual([false, true]);
+    expect(takesItem('blocks', 'ore')).toBe(false);
+    expect(takesItem('blocks', 'block')).toBe(true);
+    for (const k of ['block', 'ore'] as const) expect([takesItem('none', k), takesItem('any', k)]).toEqual([false, true]);
   });
 });

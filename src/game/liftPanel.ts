@@ -16,6 +16,9 @@ export const NOT_RIDING = 'Stand in the lift';
 /** A click on a height that is no stop (the stops changed under the panel). */
 export const NO_STOP = 'No stop there';
 
+/** Sending a still cage to the stop it stands at. */
+export const LIFT_HERE_NOW = 'The lift is here';
+
 /** A stop's name: "Surface" for the top stop, else "−N m", its whole metres below the top. */
 export function stopName(y: number, top: number): string {
   const d = Math.round(top - y);
@@ -83,6 +86,18 @@ export function liftSource(w: LiftWorld): LiftSource {
       return null;
     },
   };
+}
+
+/**
+ * Sends a cage to stop y from outside it (the lift's full screen): NO_STOP, or the reason without power (the target left
+ * as it is), or LIFT_HERE_NOW when it already stands there; null when sent.
+ */
+export function sendTo(r: { stops: readonly number[]; cage: LiftCage; powered: boolean; why?: string }, y: number): string | null {
+  if (!r.stops.some((s) => Math.abs(s - y) < 1e-6)) return NO_STOP;
+  if (!r.powered) return r.why ?? NO_POWER;
+  if (r.cage.target === null && Math.abs(r.cage.y - y) < 1e-6) return LIFT_HERE_NOW;
+  r.cage.target = y;
+  return null;
 }
 
 interface StopEls { button: HTMLButtonElement; y: number }
