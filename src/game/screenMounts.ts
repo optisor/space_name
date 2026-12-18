@@ -1,6 +1,6 @@
 import { MODULES } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
-import type { StopOpening } from './lift';
+import { liftSides, towerTop, type StopOpening } from './lift';
 import { inSight, pickPieceT, rayBox, turn, type Base, type Box } from './base';
 import type { ScreenKind } from './pieceSettings';
 import type { Vec3 } from '../voxel/solidity';
@@ -43,7 +43,7 @@ const LIFT_MOUNTS = [screenMount('lift', 1), screenMount('lift', 2)] as const;
 const OFF_FACE = 0.02, OFF_SIDE = 0.01;
 
 /** A lift's screen mount in its tower's frame: beside the top stop's opening (`o`), or over the ring with none. Into `out`. */
-export function liftScreenMount(l: { x: number; z: number; size: number }, o: StopOpening | null, out: ScreenMount): ScreenMount {
+export function liftScreenMount(l: { x: number; z: number; size: number; y1?: number }, o: StopOpening | null, out: ScreenMount): ScreenMount {
   const def = LIFT_MOUNTS[l.size === 2 ? 1 : 0];
   if (!o) {
     out.x = def.x; out.y = def.y; out.z = def.z; out.yaw = def.yaw;
@@ -56,10 +56,24 @@ export function liftScreenMount(l: { x: number; z: number; size: number }, o: St
   const at = cx * ax + cz * az, sgn = at < 0 ? -1 : 1, along = at + sgn * (0.5 - OFF_SIDE), out_ = half + OFF_FACE + SW / 2;
   out.x = o.dx * out_ + ax * along;
   out.z = o.dz * out_ + az * along;
-  out.y = T.lift.screenHeight;
+  out.y = o.y - ((l as { y1?: number }).y1 ?? o.y) + T.lift.screenHeight;
   // It faces across the opening, away from the corner it stands at.
   out.yaw = Math.atan2(-sgn * ax, -sgn * az);
   return out;
+}
+/**
+ * The floor a lift's screen stands over: the highest standable cell beside its tower (open at y and y + 1, solid under;
+ * `open` as the call buttons test it) from the top stop `l.y1` up to where the screen still fits on the tower. The top
+ * stop's own floor gives `top` (its call button's opening). Null when none.
+ */
+export function liftScreenSpot(l: { x: number; z: number; size: number; y1: number }, top: StopOpening | null, open: (x: number, y: number, z: number) => boolean): StopOpening | null {
+  const most = Math.min(towerTop(l), l.y1 + Math.floor(T.lift.tower.height - T.lift.screenHeight - SH / 2));
+  for (let y = most; y > l.y1; y--) {
+    for (const { x, z, dx, dz } of liftSides(l)) {
+      if (open(x, y, z) && open(x, y + 1, z) && !open(x, y - 1, z)) return { y, x, z, dx, dz };
+    }
+  }
+  return top;
 }
 const LIFT_M: ScreenMount = { x: 0, y: 0, z: 0, yaw: 0 };
 
@@ -75,7 +89,7 @@ function frame(base: Base, id: number, o: { m: ScreenMount; x: number; y: number
   }
   const l = base.getLift(id);
   if (!l) return false;
-  o.m = liftScreenMount(l, base.liftOpening(l.id), LIFT_M);
+  o.m = liftScreenMount(l, base.liftScreenSpot(l.id) ?? base.liftOpening(l.id), LIFT_M);
   o.x = l.x + l.size / 2; o.y = l.y1; o.z = l.z + l.size / 2; o.yaw = 0;
   return true;
 }

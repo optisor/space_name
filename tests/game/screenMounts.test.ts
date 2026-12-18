@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MODULES } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base, turn, type Box } from '../../src/game/base';
-import { ScreenPacer, screenBox, screenLooked, screenMount, screenPoint, worldScreenLayout } from '../../src/game/screenMounts';
+import { ScreenPacer, liftScreenMount, liftScreenSpot, screenBox, screenLooked, screenMount, screenPoint, worldScreenLayout } from '../../src/game/screenMounts';
 import type { Vec3 } from '../../src/voxel/solidity';
 
 const v = (): Vec3 => ({ x: 0, y: 0, z: 0 });
@@ -80,6 +80,36 @@ describe('screen mounts', () => {
     expect(screenPoint(b, pole, v())).toBeNull();
     expect(screenBox(b, pole, box())).toBeNull();
     expect(screenPoint(b, 999, v())).toBeNull();
+  });
+});
+
+describe('liftScreenSpot', () => {
+  const l = { x: 0, z: 0, size: 1, y1: 0 }, top = { y: 0, x: 0, z: -1, dx: 0, dz: -1 };
+  // Ground at gy beside the tower (outside the footprint cells 0..0): open above gy, solid at and under gy - 1.
+  const ground = (gy: number) => (x: number, y: number, z: number): boolean => (x === 0 && z === 0) || y >= gy;
+
+  it('stands over the highest floor beside the tower: a pit 3 deep, the ground at the top', () => {
+    const s = liftScreenSpot(l, top, ground(3))!;
+    expect(s.y).toBe(3);
+    const m = liftScreenMount(l, s, { x: 0, y: 0, z: 0, yaw: 0 });
+    expect(m.y).toBeCloseTo(3 + T.lift.screenHeight, 9);
+  });
+
+  it('stays beside the top stop when it is at the surface', () => {
+    expect(liftScreenSpot(l, top, ground(0))).toBe(top);
+  });
+
+  it('falls back to the top stop opening (or null) when nothing can be stood on', () => {
+    expect(liftScreenSpot(l, top, () => false)).toBe(top);
+    expect(liftScreenSpot(l, null, () => false)).toBeNull();
+  });
+
+  it('is found by screenLooked from the standing cell', () => {
+    const b = new Base(), id = b.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true }).id;
+    const s = liftScreenSpot(l, top, ground(3))!;
+    b.setLiftScreenSpot(id, s);
+    const p = screenPoint(b, id, v())!;
+    expect(screenLooked(b, { x: p.x - 0.6, y: p.y, z: p.z }, { x: 1, y: 0, z: 0 }, 3, Infinity)).toBe(id);
   });
 });
 

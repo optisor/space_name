@@ -550,6 +550,18 @@ export class Base {
     else this.openings.delete(id);
   }
 
+  private readonly spots = new Map<number, StopOpening>();
+
+  /** The floor beside a lift's tower its screen stands over (the highest one to stand on), as the session found it; not saved. */
+  setLiftScreenSpot(id: number, o: StopOpening | null): void {
+    if (o) this.spots.set(id, o);
+    else this.spots.delete(id);
+  }
+
+  liftScreenSpot(id: number): StopOpening | null {
+    return this.spots.get(id) ?? null;
+  }
+
   liftOpening(id: number): StopOpening | null {
     return this.openings.get(id) ?? null;
   }
@@ -562,6 +574,7 @@ export class Base {
     this.liftWants.delete(id);
     this.liftReady.delete(id);
     this.openings.delete(id);
+    this.spots.delete(id);
     this.settingsMap.delete(id);
     this.revision++;
     return l;
