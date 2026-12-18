@@ -1,3 +1,4 @@
+import { NOT_ENOUGH_POWER, NO_POWER } from './base';
 import { el } from './dom';
 import { nearestStop, type LiftCage } from './lift';
 
@@ -8,8 +9,8 @@ import { nearestStop, type LiftCage } from './lift';
  * power it is refused, and a cage stopped on the way gives up its stop); Esc closes it. The state is pure (`liftPanelState`), and so is what a click does (`liftSource`); the DOM is `LiftPanel`.
  */
 
-/** The panel's and a call button's word for a lift with no power. */
-export const NO_POWER = 'No power';
+/** The panel's and a call button's words for a lift with no power, or too little (Base.liftNoPower). */
+export { NO_POWER, NOT_ENOUGH_POWER };
 /** A click while not riding the lift. */
 export const NOT_RIDING = 'Stand in the lift';
 /** A click on a height that is no stop (the stops changed under the panel). */
@@ -34,12 +35,12 @@ export interface LiftStopView {
 export interface LiftPanelState {
   /** Top first. */
   stops: LiftStopView[];
-  /** "No power" while the lift has none, else null. */
+  /** "No power" (or "Not enough power") while the lift has none, else null. */
   power: string | null;
 }
 
 /** What the panel shows: the stops (bottom to top, as liftStops gives them) top first, with the cage's marks. */
-export function liftPanelState(stops: readonly number[], cage: { y: number; target: number | null }, powered: boolean): LiftPanelState {
+export function liftPanelState(stops: readonly number[], cage: { y: number; target: number | null }, powered: boolean, why = NO_POWER): LiftPanelState {
   const top = stops.length ? stops[stops.length - 1] : 0;
   const at = cage.target === null ? nearestStop(stops, cage.y) : NaN;
   const out: LiftStopView[] = [];
@@ -47,14 +48,14 @@ export function liftPanelState(stops: readonly number[], cage: { y: number; targ
     const y = stops[i];
     out.push({ y, name: stopName(y, top), here: y === at, going: cage.target !== null && Math.abs(cage.target - y) < 1e-6 });
   }
-  return { stops: out, power: powered ? null : NO_POWER };
+  return { stops: out, power: powered ? null : why };
 }
 
 /** The panel's buttons: rebuilt only when the stops change. */
 export const liftStructureKey = (s: LiftPanelState): string => s.stops.map((t) => `${t.y}:${t.name}`).join('|');
 
-/** The lift being ridden: its stops (bottom to top), its cage and its power; null while not riding one. */
-export interface LiftRide { stops: readonly number[]; cage: LiftCage; powered: boolean }
+/** The lift being ridden: its stops (bottom to top), its cage, its power and why it has none; null while not riding one. */
+export interface LiftRide { stops: readonly number[]; cage: LiftCage; powered: boolean; why?: string }
 export interface LiftWorld { ride(): LiftRide | null }
 
 /** What the panel works on: what it shows (null closes it) and a click on a stop (null, or why not). */
@@ -67,7 +68,7 @@ export function liftSource(w: LiftWorld): LiftSource {
   return {
     view: () => {
       const r = w.ride();
-      return r ? liftPanelState(r.stops, r.cage, r.powered) : null;
+      return r ? liftPanelState(r.stops, r.cage, r.powered, r.why) : null;
     },
     choose: (y) => {
       const r = w.ride();
@@ -76,7 +77,7 @@ export function liftSource(w: LiftWorld): LiftSource {
       // Without power the cage is let go of where it stands: it no longer wants a stop, so it holds no one in.
       if (!r.powered) {
         r.cage.target = null;
-        return NO_POWER;
+        return r.why ?? NO_POWER;
       }
       r.cage.target = y;
       return null;

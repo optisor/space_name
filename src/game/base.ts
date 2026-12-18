@@ -443,6 +443,8 @@ export class Base {
   readonly liftWants = new Map<number, boolean>();
   /** The lifts that had power in the last power step, or would have (joined to a network with a source) wanting none. */
   private liftReady = new Set<number>();
+  /** Lifts without power whose network gives some, only not enough (the last power step's PowerResult.short). */
+  private liftShort = new Set<number>();
   /**
    * A base loaded from a save made before power lines (no poles in it): its generators and extractors run on all its
    * solar arrays together, wherever they stand, until the first pole is built. Saved.
@@ -485,6 +487,11 @@ export class Base {
    */
   liftPowered(id: number): boolean {
     return this.liftReady.has(id);
+  }
+
+  /** Why a lift cannot move now: null with power, "Not enough power" when its network gives too little, else "No power". */
+  liftNoPower(id: number): string | null {
+    return this.liftReady.has(id) ? null : this.liftShort.has(id) ? NOT_ENOUGH_POWER : NO_POWER;
   }
 
   getLift(id: number): Lift | undefined {
@@ -1358,26 +1365,16 @@ export class Base {
         if (p) users.push({ id: m.id, x: p.x, y: p.y, z: p.z, kw: kind === 'generator' ? genWant : extWant, flexible: true });
       }
     }
-    // A lift is a fixed user at its top cells' middle while it wants power (mines stage 4), else not a user at all.
-    for (const l of this.lifts) if (this.liftWants.get(l.id)) users.push({ id: l.id, ...liftPoint(l), kw: liftKW(l) });
+    // A lift is a fixed user at its top cells' middle while it wants power (mines stage 4); standing, it is a probe that
+    // takes nothing and asks whether it could run now, so its panel says so before it is asked to move.
+    for (const l of this.lifts) users.push({ id: l.id, ...liftPoint(l), kw: liftKW(l), probe: !this.liftWants.get(l.id) });
     const r = stepPower({ nodes, wires, users, charge: this.charge }, hours);
-    // Which lifts have power: a wanting one when it got it; one wanting none when it would join a network with a source
-    // that can give now.
+    // Which lifts have power: a wanting one when it got it, a standing one when it could get it. One without is short
+    // when its network's sources give something now, only not enough.
     const ready = new Set<number>();
-    if (this.lifts.length) {
-      // A source here is one that can give now: an array in sun, or a battery with charge.
-      const net = networks(this, nodes.map((nd) => nd.id)), sourced = new Set<number>();
-      for (const nd of nodes) if ((nd.kw ?? 0) > EPS || (nd.battery && (this.charge.get(nd.id) ?? 0) > EPS)) sourced.add(net.get(nd.id)!);
-      for (const l of this.lifts) {
-        if (this.liftWants.get(l.id)) {
-          if (r.on.has(l.id)) ready.add(l.id);
-          continue;
-        }
-        const at = nearestNode(nodes, liftPoint(l), net);
-        if (at !== null && sourced.has(net.get(at)!)) ready.add(l.id);
-      }
-    }
+    for (const l of this.lifts) if (this.liftWants.get(l.id) ? r.on.has(l.id) : r.ready.has(l.id)) ready.add(l.id);
     this.liftReady = ready;
+    this.liftShort = r.short;
 
     let genKW = 0, extKW = 0;
     for (const m of this.modules) {
@@ -1942,6 +1939,10 @@ export function planLift(base: Base, cell: Cell, env: LiftEnv, size: LiftSize = 
   const why = env.short(liftKind(out));
   return why ? fail(why) : out;
 }
+
+/** A lift's words while it has no power, or too little (its panel's and its call button's). */
+export const NO_POWER = 'No power';
+export const NOT_ENOUGH_POWER = 'Not enough power';
 
 /** A refusal: a power wire passes through the piece's room (mines stage 2). */
 export const ON_WIRE = 'A power wire runs there';

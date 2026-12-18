@@ -79,7 +79,10 @@ describe('lift models', () => {
     const box = new THREE.Box3().setFromObject(cage);
     expect(box.min.x).toBeCloseTo(-1, 6);
     expect(box.max.z).toBeCloseTo(1, 6);
-    const floor = meshes(cage).find((m) => Math.abs(m.position.y + T.lift.floor / 2) < 1e-9)!;
+    const floor = meshes(cage).find((m) => Math.abs(m.position.y - T.lift.deck + T.lift.floor / 2) < 1e-9)!;
+    // Its top stands deck over the cage's height, never level with the ground at the bottom stop (which flickered).
+    expect(T.lift.deck).toBeGreaterThan(0);
+    expect(floor.position.y + size(floor).y / 2).toBeCloseTo(T.lift.deck, 6);
     expect(size(floor).x).toBeCloseTo(2, 5);
     expect(size(floor).z).toBeCloseTo(2, 5);
     const posts = meshes(cage).filter((m) => Math.abs(size(m).y - T.lift.cageHeight) < 1e-5);

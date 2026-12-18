@@ -304,3 +304,34 @@ describe('power review cases', () => {
     expect(dead.granted.get(20)).toBe(0);
   });
 });
+
+describe('probe users (a standing lift asking whether it could run)', () => {
+  const probe = (id: number, x: number, kw: number): PowerUser => ({ id, x, y: 0, z: 0, kw, probe: true });
+
+  it('is ready only when the network can give its kW now, and takes nothing', () => {
+    const charge = new Map([[1, 20]]);
+    const r = stepPower(input({ nodes: [node(1, 0, 0, 0, { battery: true })], users: [probe(10, 1, 6), probe(11, 1, 5)], charge }), 1 / 3600);
+    expect(r.ready.has(10)).toBe(false); // 6 kW of a battery's 5 (a made-up user)
+    expect(r.ready.has(11)).toBe(true);
+    expect(r.on.size).toBe(0);
+    expect(r.networks[0].usedKW).toBe(0);
+    expect(charge.get(1)).toBe(20);
+  });
+
+  it('counts the fixed users nearer the sources first, as the solver would keep them', () => {
+    // 2 kW of solar: a 1.5 kW lamp at 1 m, a 1 kW probe at 2 m (1.5 + 1 > 2: not ready) and one at 0.5 m (ready: the
+    // lamp would go off for it).
+    const r = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 2 })],
+      users: [lamp(5, 1, 0, 0, 1.5), probe(10, 2, 1), probe(11, 0.5, 1)],
+    }), 1);
+    expect(r.ready.has(10)).toBe(false);
+    expect(r.ready.has(11)).toBe(true);
+    expect(r.on.has(5)).toBe(true); // the probe takes nothing from the lamp
+  });
+
+  it('is never ready without a source, at night, or with an empty battery', () => {
+    const r = stepPower(input({ nodes: [node(1, 0, 0, 0, { kw: 0 }), node(2, 100, 0, 0, { battery: true })], users: [probe(10, 1, 1), probe(11, 101, 1)] }), 1);
+    expect(r.ready.size).toBe(0);
+  });
+});

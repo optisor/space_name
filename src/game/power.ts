@@ -10,7 +10,11 @@ export interface PowerTuning {
 }
 
 export interface PowerNode { id: number; x: number; y: number; z: number; kw?: number; battery?: boolean }
-export interface PowerUser { id: number; x: number; y: number; z: number; kw: number; flexible?: boolean }
+/**
+ * A user of a network. A `probe` (a standing lift) takes nothing: it asks only whether it could be served now, as a
+ * fixed user in its place along the wires, and is listed in `ready` when it could.
+ */
+export interface PowerUser { id: number; x: number; y: number; z: number; kw: number; flexible?: boolean; probe?: boolean }
 export interface PowerInput {
   nodes: PowerNode[];
   wires: readonly { a: number; b: number }[];
@@ -31,13 +35,17 @@ export interface PowerResult {
   /** kW given to each user that was served; every joined flexible user is listed, at 0 when it got nothing. */
   granted: Map<number, number>;
   unjoined: number[];
+  /** The probes that could be served now. */
+  ready: Set<number>;
+  /** Fixed users off and probes not ready on a network whose sources give something now, only not enough. */
+  short: Set<number>;
 }
 
 const EPS = 1e-9;
 
 /** One step of `hours`: mutates `input.charge` (battery kWh) and returns who got power. */
 export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = TUNING.power): PowerResult {
-  const result: PowerResult = { networks: [], on: new Set(), granted: new Map(), unjoined: [] };
+  const result: PowerResult = { networks: [], on: new Set(), granted: new Map(), unjoined: [], ready: new Set(), short: new Set() };
   const h = hours > 0 ? hours : 1e-9;
 
   // Nodes in id order, so "in node id order" and "lower id wins" fall out of the index.
@@ -149,13 +157,24 @@ export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = T
     const hasSource = solar > 0 || batteries > 0;
 
     // Fixed users, nearest along the wires first; drop from the far end until the rest fit.
-    const fixed = joined.filter((u) => !users[u].flexible)
+    const fixed = joined.filter((u) => !users[u].flexible && !users[u].probe)
       .sort((p, q) => userDist[p] - userDist[q] || users[p].id - users[q].id);
     let wanted = 0;
     for (const u of fixed) wanted += users[u].kw;
     let kept = hasSource ? fixed.length : 0;
     if (hasSource) {
       while (kept > 0 && wanted > solar + giveCap + EPS) wanted -= users[fixed[--kept]].kw;
+    }
+    // A probe would be kept when the fixed users nearer along the wires (the lower id first at the same distance) and
+    // it fit in what the sources can give now.
+    if (solar + giveCap > EPS) {
+      for (const u of joined) {
+        if (!users[u].probe) continue;
+        let before = users[u].kw;
+        for (const f of fixed) if (userDist[f] < userDist[u] || (userDist[f] === userDist[u] && users[f].id < users[u].id)) before += users[f].kw;
+        result[before <= solar + giveCap + EPS ? 'ready' : 'short'].add(users[u].id);
+      }
+      for (let k = kept; k < fixed.length; k++) result.short.add(users[fixed[k]].id);
     }
     net.off = fixed.length - kept;
     for (let k = kept; k < fixed.length; k++) net.offUsers.push(users[fixed[k]].id);
@@ -179,7 +198,7 @@ export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = T
 
     // Flexible users, in the order given, from solar only.
     for (const u of joined) {
-      if (!users[u].flexible) continue;
+      if (!users[u].flexible || users[u].probe) continue;
       if (!hasSource) { result.granted.set(users[u].id, 0); continue; }
       const g = Math.min(users[u].kw, solarLeft);
       solarLeft -= g;

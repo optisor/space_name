@@ -30,7 +30,7 @@ import { feedIce } from './baseCost';
 import { NO_SHAPE, extent, type BaseShape } from './baseShape';
 import { BaseView, type CallButton } from './baseView';
 import { LiftCage, liftSides, liftStops, liftTop, nearestStop } from './lift';
-import { NO_POWER, liftSource, type LiftRide, type LiftSource } from './liftPanel';
+import { liftSource, type LiftRide, type LiftSource } from './liftPanel';
 import { liftNearest, muleRefusal, muleSavedParked, ridesCage, stepLifts, stepOff, type LiftStepWorld } from './liftStep';
 import { BeltView } from './beltView';
 import { letGoRider } from './belts';
@@ -1203,7 +1203,8 @@ export class GameSession {
     if (!l) return 'No such lift';
     const stops = this.stopsOf(l);
     if (!Number.isInteger(stopIndex) || stopIndex < 0 || stopIndex >= stops.length) return `No such stop: 0 to ${stops.length - 1}`;
-    if (!this.base.liftPowered(l.id)) return NO_POWER;
+    const why = this.base.liftNoPower(l.id);
+    if (why) return why;
     this.cageOf(l).target = stops[stopIndex];
     return null;
   }
@@ -2308,8 +2309,9 @@ export class GameSession {
     if (!l) return false;
     const stops = this.stopsOf(l), feet = this.player.y, stop = nearestStop(stops, feet);
     if (!stops.length || Math.abs(stop - feet) > T.lift.stopReach) return false;
-    if (!b.liftPowered(l.id)) {
-      this.onMessage(NO_POWER, true);
+    const why = b.liftNoPower(l.id);
+    if (why) {
+      this.onMessage(why, true);
       return true;
     }
     const c = this.cageOf(l);
@@ -2326,7 +2328,7 @@ export class GameSession {
   private liftRide(): LiftRide | null {
     const id = this.liftOpen, l = id === null ? undefined : this.base.getLift(id);
     if (!l || !this.inCage(l)) return null;
-    return { stops: this.stopsOf(l), cage: this.cageOf(l), powered: this.base.liftPowered(l.id) };
+    return { stops: this.stopsOf(l), cage: this.cageOf(l), powered: this.base.liftPowered(l.id), why: this.base.liftNoPower(l.id) ?? undefined };
   }
 
   /** What the lift's panel works on. */

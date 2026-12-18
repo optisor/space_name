@@ -333,8 +333,8 @@ You build dwellings block by block from the planet's own ground. The design is i
   joining up again there. Right-click or Esc puts it back where it was. The design is in
   [docs/design/edit-and-big-lift.md](docs/design/edit-and-big-lift.md).
 - **The big lift.** Big lift (Moving things) is laid like the lift but in a 2 × 2 shaft. It has a 2 × 2 cage with room for
-  you, big loads and the mule. A mule following you boards with you and steps off where you arrive. It uses 6 kW while
-  moving, more than one battery gives, so give it two power sources (for example a battery and a solar array).
+  you, big loads and the mule. A mule following you boards with you and steps off where you arrive. It uses 5 kW while
+  moving, all one battery gives, so lamps on the same line can leave it short ("Not enough power").
 - **The network.** Each second the solar arrays give power, the generator runs first and the extractor takes ice from
   the hold with what is left. The base holds up to 2 t of water and 200 kg of oxygen, and its oxygen tops up the
   lander's first.

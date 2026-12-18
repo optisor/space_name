@@ -435,12 +435,13 @@ export const TUNING = {
     cageHeight: 2.2,   // m, the cage's height over its floor
     callReach: 2.5,    // m from a call button (or the cage) that E works it
     floor: 0.08,       // m, the cage floor's thickness under its top (solid)
+    deck: 0.02,        // m the drawn cage floor stands over the cage's height, so at the bottom stop it is not level with the ground (they flickered)
     post: 0.07,        // m, a cage corner post's width (solid), and the run's rails
     ride: 0.05,        // m, feet at most this far from the cage floor ride with it
     stopReach: 1.2,    // m, feet at most this far from a stop's floor can call the cage there
     rest: 0.02,        // m a drop or ground item may sink under the cage floor's top and still ride (never one under it)
     button: 1.1,      // m over a stop's floor its call button stands
-    bigPower: 6,       // kW a big lift (2 x 2 cage, edit and big lift, 4) draws while moving: the lift's twice
+    bigPower: 5,       // kW a big lift (2 x 2 cage, edit and big lift, 4) draws while moving: what one battery gives
     muleBoard: 2,      // m beyond gear.muleFollow from a big cage's middle within which a following mule boards with you
     muleBoardRise: 1,  // m above or below the cage floor a boarding mule may be
     muleOff: 0.3,      // m past half its length beyond the footprint's edge a mule is set down stepping off

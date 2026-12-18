@@ -265,12 +265,12 @@ export function buildLiftRun(mats: ModelMaterials, height: number, size = 1): TH
  * A lift's cage (mines stage 4): `size` m square (1, or 2 for the big lift: edit and big lift, 4) and lift.cageHeight
  * tall over its floor, four outer corner posts in the warning colour, a dark floor lift.floor thick under its top, a top
  * frame and no door; a small panel with a lit mark on one post. The origin is the middle of its floor's top, which is
- * the cage's height.
+ * the cage's height; the drawn floor stands lift.deck over it, so at the bottom stop it is not level with the ground.
  */
 export function buildLiftCage(mats: ModelMaterials, size = 1): THREE.Group {
   const root = new THREE.Group(), L = T.lift, p = L.post, h = L.cageHeight, o = size / 2 - p / 2;
   const posts = mats.get(C.warn), frame = mats.get(C.trim, { metal: 0.4, rough: 0.5 }), dark = mats.get(C.dark);
-  part(new THREE.BoxGeometry(size, L.floor, size), dark, root, 0, -L.floor / 2, 0);
+  part(new THREE.BoxGeometry(size, L.floor, size), dark, root, 0, L.deck - L.floor / 2, 0);
   for (const [sx, sz] of CORNERS) part(new THREE.BoxGeometry(p, h, p), posts, root, sx * o, h / 2, sz * o);
   for (const s of [-1, 1]) {
     part(new THREE.BoxGeometry(size, p, p), frame, root, 0, h - p / 2, s * o);

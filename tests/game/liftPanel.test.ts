@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LiftCage } from '../../src/game/lift';
-import { NO_POWER, liftPanelState, liftSource, liftStructureKey, stopName } from '../../src/game/liftPanel';
+import { NOT_ENOUGH_POWER, NO_POWER, liftPanelState, liftSource, liftStructureKey, stopName } from '../../src/game/liftPanel';
 
 describe('the lift panel', () => {
   const stops = [-15, -7, 0];
@@ -22,6 +22,7 @@ describe('the lift panel', () => {
     expect(moving.stops.map((t) => t.going)).toEqual([true, false, false]);
     expect(moving.stops.map((t) => t.here)).toEqual([false, false, false]);
     expect(liftPanelState(stops, { y: -7, target: null }, false).power).toBe(NO_POWER);
+    expect(liftPanelState(stops, { y: -7, target: null }, false, NOT_ENOUGH_POWER).power).toBe('Not enough power');
   });
 
   it('keeps its structure while only the marks change', () => {

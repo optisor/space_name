@@ -3,7 +3,7 @@ import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, LampLight, MOUNT_SIDES, NEW_NODE, blockRefusal, litLampCells, polePoint, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
-  RAMP_UNDER, digRefusal, powerOpenFor,
+  RAMP_UNDER, digRefusal, powerOpenFor, NO_POWER, NOT_ENOUGH_POWER,
   type PlaceEnv, type PowerEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
@@ -943,30 +943,34 @@ describe('lifts on the power networks', () => {
     expect(userPoint(base, lift)).toEqual({ x: 8.5, y: 1.5, z: -3.5 });
   });
 
-  it('wanting nothing, it draws nothing, and reads as powered when joined to a network with a source', () => {
+  it('wanting nothing, it draws nothing, and reads as powered only when its network could run it now', () => {
     const { base, pole, lamps, lift } = rig();
     base.step(1, 1, () => 0);
     expect(base.power.networks[0].usedKW).toBeCloseTo(0.3, 9);
     for (const id of lamps) expect(base.lampOn(id)).toBe(true);
-    expect(base.liftPowered(lift)).toBe(true);
-    // At night with no battery nothing can give: it reads as unpowered, so its panel can say "No power".
-    base.step(1, 0, () => 0);
+    // 2 kW of sun, and the two lamps nearer the pole than it take 0.2: its 3 kW would not fit. It says so before moving.
     expect(base.liftPowered(lift)).toBe(false);
-    // An empty battery is no help; a charged one is.
+    expect(base.liftNoPower(lift)).toBe(NOT_ENOUGH_POWER);
+    // At night with no battery nothing can give.
+    base.step(1, 0, () => 0);
+    expect(base.liftNoPower(lift)).toBe(NO_POWER);
+    // An empty battery is no help; a charged one is, and it reads as powered while taking nothing from it.
     const bat = base.add({ kind: 'battery', x: 4, y: 0.2, z: 4, yaw: 0, legs: [...LEGS] }).id;
     base.addWire(bat, pole);
     base.step(1, 0, () => 0);
-    expect(base.liftPowered(lift)).toBe(false);
+    expect(base.liftNoPower(lift)).toBe(NO_POWER);
     base.charge.set(bat, 5);
     base.step(1, 0, () => 0);
     expect(base.liftPowered(lift)).toBe(true);
+    expect(base.liftNoPower(lift)).toBe(null);
+    expect(base.power.networks[0].usedKW).toBeCloseTo(0.3, 9);
     // Near no node, or near a pole with no source.
     const far = base.addLift({ x: 40, z: 40, y0: -10, y1: 1, fromKit: false }).id;
     base.addPole({ x: 30, y: 0, z: -30, bracket: false, fromKit: true });
     const lone = base.addLift({ x: 31, z: -31, y0: -10, y1: 1, fromKit: false }).id;
     base.step(1, 1, () => 0);
-    expect(base.liftPowered(far)).toBe(false);
-    expect(base.liftPowered(lone)).toBe(false);
+    expect(base.liftNoPower(far)).toBe(NO_POWER);
+    expect(base.liftNoPower(lone)).toBe(NO_POWER);
     expect(base.liftPowered(999)).toBe(false);
   });
 
@@ -990,7 +994,7 @@ describe('lifts on the power networks', () => {
     expect(base.liftPowered(lift)).toBe(true);
     for (const id of lamps) expect(base.lampOn(id)).toBe(true);
     expect(base.power.networks[0].usedKW).toBeCloseTo(T.power.liftKW + 0.3, 9);
-    // Done wanting: it draws nothing again.
+    // Done wanting: it draws nothing again, and could still run.
     base.liftWants.set(lift, false);
     base.step(1, 1, () => 0);
     expect(base.power.networks[0].usedKW).toBeCloseTo(0.3, 9);
@@ -1009,7 +1013,7 @@ describe('lifts on the power networks', () => {
     base.removeLift(lift);
     const big = base.addLift({ x: 7, z: -4, y0: -10, y1: 1, fromKit: true, size: 2 }).id;
     expect(userPoint(base, big)).toEqual({ x: 8, y: 1.5, z: -3 });
-    expect(T.lift.bigPower).toBe(6);
+    expect(T.lift.bigPower).toBe(5);
     base.liftWants.set(big, true);
     // 2 kW is not enough for it.
     base.step(1, 1, () => 0);
@@ -1022,6 +1026,20 @@ describe('lifts on the power networks', () => {
     base.liftWants.set(big, false);
     base.step(1, 1, () => 0);
     expect(base.power.networks[0].usedKW).toBeCloseTo(0.3, 9);
+  });
+
+  it('one charged battery alone runs a big lift, standing and moving', () => {
+    const base = new Base();
+    const bat = base.add({ kind: 'battery', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    const pole = base.addPole({ x: 4, y: 0, z: 0, bracket: false, fromKit: true }).id;
+    base.addWire(bat, pole);
+    base.charge.set(bat, T.power.batteryKWh);
+    const big = base.addLift({ x: 4, z: 1, y0: -10, y1: 1, fromKit: true, size: 2 }).id;
+    base.step(1, 0, () => 0);
+    expect(base.liftNoPower(big)).toBe(null);
+    base.liftWants.set(big, true);
+    base.step(1, 0, () => 0);
+    expect(base.liftPowered(big)).toBe(true);
   });
 
   it('removing a lift forgets what it wanted', () => {

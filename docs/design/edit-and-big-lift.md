@@ -77,7 +77,7 @@ M picks the aimed piece up:
     onto the floor outside the opening nearest you, then follows again. A 2 m mule can't drive into a 2 m cage, so it
     parks instead. If no opening there has a floor, it stays in the cage ("The mule can't get out here") and rides on
     the next trip. A lift with the mule parked in it can't be moved or taken back.
-- **Power:** 6 kW while moving (the lift's 3 kW twice), joined at its top cells like the lift.
+- **Power:** 5 kW while moving (all one battery gives), joined at its top cells like the lift.
 - **Saves:** a lift gets a size, 1 or 2. Old saves' lifts are size 1.
 
 ## Rulings
@@ -88,6 +88,10 @@ M picks the aimed piece up:
 - **Moving a lift lays its run again from the new floor.** A lift is a run through a shaft, not an object; its old stops
   mean nothing elsewhere.
 - **The big lift is 2 × 2 in x and z, laid away from you.** This needs no extra key to turn it.
-- **The big lift uses 6 kW.** One battery gives at most 5 kW, so a big lift needs two sources on its line, such as a battery and a solar array.
+- **The big lift uses 5 kW.** At first it used 6 kW, so one battery (5 kW at most) could never run it: the cage set off
+  and stopped. Now one charged battery runs it alone.
+- **A standing lift says "No power" or "Not enough power" before it is asked to move.** It reads as powered only when
+  its line could give its kW now, after the lamps nearer the sources, so a cage never sets off and stops for want of
+  power it never had.
 - **The mule rides the big lift but not the small one.** The small cage is too small for it.
 - **The mule boards rather than drives in, and steps off at the opening nearest you.** It is 2 m long in a 2 m cage, so it couldn't turn or path in. A saved game with the mule in the cage puts it back in the cage on load.
