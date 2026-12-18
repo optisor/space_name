@@ -146,6 +146,7 @@ describe('PieceScreen', () => {
       ],
       stops: [],
       contents: false,
+      fuel: null,
     });
     s.dispose();
   });
@@ -160,6 +161,38 @@ describe('PieceScreen', () => {
     document.dispatchEvent(new Event('pointerlockchange'));
     expect(s.isOpen()).toBe(false);
     Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => null });
+    s.dispose();
+  });
+
+  it("the reactor's Load fuel button calls fuel, shows its note, and stays open", () => {
+    const fuel = vi.fn(() => 'Loaded 4 kg of fuel');
+    const st = (): PieceScreenState => pieceScreenState(5, status('reactor', 'Small reactor 1', [{ text: 'No fuel', warn: true }]), DEFAULTS.reactor, null);
+    const source: PieceScreenSource = { view: st, set: vi.fn(), send: vi.fn(() => null), contents: vi.fn(), fuel };
+    const s = new PieceScreen(document.body, source);
+    const notes: string[] = [];
+    s.onRefused = (why) => notes.push(why);
+    s.open();
+    (document.querySelector('.ps-fuel') as HTMLButtonElement).click();
+    expect(fuel).toHaveBeenCalledTimes(1);
+    expect(notes).toEqual(['Loaded 4 kg of fuel']);
+    expect(s.isOpen()).toBe(true);
+    expect((document.querySelector('.ps-fuel') as HTMLElement).textContent).toBe('Load fuel');
+    expect(s.debugDom().fuel).toBe('Load fuel');
+    s.dispose();
+  });
+
+  it("the enricher's button says Take fuel; a null note shows nothing", () => {
+    const fuel = vi.fn(() => null);
+    const st = (): PieceScreenState => pieceScreenState(6, status('enricher', 'Enricher 1', []), DEFAULTS.enricher, null);
+    const s = new PieceScreen(document.body, { view: st, set: vi.fn(), send: vi.fn(() => null), contents: vi.fn(), fuel });
+    const notes: string[] = [];
+    s.onRefused = (why) => notes.push(why);
+    s.open();
+    const b = document.querySelector('.ps-fuel') as HTMLButtonElement;
+    expect(b.textContent).toBe('Take fuel');
+    b.click();
+    expect(fuel).toHaveBeenCalledTimes(1);
+    expect(notes).toEqual([]);
     s.dispose();
   });
 });

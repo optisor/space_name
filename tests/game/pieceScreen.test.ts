@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULTS, withSetting } from '../../src/game/pieceSettings';
 import { pieceScreenState, pieceStructureKey } from '../../src/game/pieceScreen';
-import type { PieceStatus } from '../../src/game/pieceStatus';
+import { Base } from '../../src/game/base';
+import { pieceStatus, type PieceStatus, type StatusWorld } from '../../src/game/pieceStatus';
 
 const status = (kind: PieceStatus['kind'], name: string): PieceStatus => ({
   kind, name, world: [{ text: name.toUpperCase() }], full: [{ text: 'Charge 45% · 9.0 kWh', bar: 0.45 }, { text: 'No power', warn: true }],
@@ -65,5 +66,18 @@ describe('pieceScreenState', () => {
     expect(pieceStructureKey(c)).not.toBe(pieceStructureKey(a));
     const d = pieceScreenState(10, status('lift', 'Lift 1'), DEFAULTS.lift, lift);
     expect(pieceStructureKey(d)).not.toBe(pieceStructureKey(a));
+  });
+
+  it('gives a reactor a Load fuel button and an enricher a Take fuel button; others none', () => {
+    const W: StatusWorld = { sun: 0.8, holdIce: 0, nameOf: () => 'Thing', armDoing: () => 'idle', lift: () => ({ y: 0, target: null, stops: [0] }) };
+    const b = new Base();
+    const smr = b.add({ kind: 'smr', x: 0, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0] }).id;
+    const enr = b.add({ kind: 'enricher', x: 9, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0] }).id;
+    const bat = b.add({ kind: 'battery', x: -9, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0] }).id;
+    const state = (id: number) => pieceScreenState(id, pieceStatus(b, id, W)!, b.settingsOf(id)!, null);
+    expect(state(smr).fuel).toBe('load');
+    expect(state(enr).fuel).toBe('take');
+    expect(state(bat).fuel ?? null).toBeNull();
+    expect(pieceStructureKey(state(smr))).not.toBe(pieceStructureKey({ ...state(smr), fuel: null }));
   });
 });

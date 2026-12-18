@@ -5,6 +5,7 @@ import type { ArmDoing } from './arms';
 import { nearestStop } from './lift';
 import { stopName } from './liftPanel';
 import { formatMass, ofText, type ItemKind } from './mass';
+import { safeKW, tankKg } from './reactor';
 import { SETTING_ROWS, type ScreenKind } from './pieceSettings';
 import type { ScreenLine } from './screens';
 
@@ -14,6 +15,8 @@ export interface StatusWorld {
   sun: number;
   /** Water-bearing items waiting for the extractors: base.iceIn plus the hold's (iceCount). */
   holdIce: number;
+  /** Uranium lumps waiting for the enrichers: base.uraniumIn plus the hold's (uraniumCount) (reactors design). */
+  holdUranium?: number;
   nameOf(item: ItemKind): string;
   armDoing(unit: number): ArmDoing;
   /** A lift's cage and stops as the session has them. */
@@ -191,6 +194,33 @@ function lift(base: Base, l: Lift, w: StatusWorld, title: ScreenLine): PieceStat
   return { kind: 'lift', name: '', world, full };
 }
 
+function reactor(base: Base, id: number, title: ScreenLine): PieceStatus {
+  const m = base.get(id)!, kind = m.kind as 'smr' | 'bigreactor', s = base.reactors.get(id)!, R = T.reactor;
+  const rated = MODULES[kind].kw, tank = tankKg(kind), kw = base.power.solar.get(id) ?? 0, run = base.setting(id, 'reactor').run;
+  const state: ScreenLine = s.scram ? { text: 'SCRAM: too hot', warn: true } : !run ? { text: 'Shut down' }
+    : s.fuel <= EPS ? { text: 'No fuel', warn: true } : kw > EPS ? { text: `Giving ${kw1(kw)}` } : { text: 'Idle: nothing to power' };
+  const fuel: ScreenLine = { text: `Fuel ${s.fuel.toFixed(1)} / ${tank} kg`, bar: Math.min(1, s.fuel / tank) };
+  const core: ScreenLine = s.heat > R.workC + 30 ? { text: `Core ${Math.round(s.heat)} °C`, warn: true } : { text: `Core ${Math.round(s.heat)} °C` };
+  const open = Math.round(s.open * 100);
+  const full: ScreenLine[] = [state, { text: `Giving ${kw.toFixed(1)} of ${rated.toFixed(1)} kW` }, fuel];
+  if (kw > EPS) full.push({ text: `Lasts ${clockText(((s.fuel * R.fuelKWhPerKg) / kw) * 3600 / B.timeScale)}` });
+  full.push(core, open < 100 ? { text: `Radiators ${open}% under open sky`, warn: true } : { text: `Radiators ${open}% under open sky` });
+  if (open < 100) full.push({ text: `Safe up to ${kw1(safeKW(rated, s.open))}` });
+  full.push({ text: netLine(base, id) });
+  return { kind: 'reactor', name: '', world: [title, state, fuel, core], full };
+}
+
+function enricher(base: Base, id: number, w: StatusWorld, title: ScreenLine): PieceStatus {
+  const E = T.enricher, kw = base.power.granted.get(id) ?? 0, st = base.machineState(id);
+  const state: ScreenLine = st === 'running' ? { text: `Enriching · ${kw1(kw)}` } : st === 'off' ? { text: 'Switched off' }
+    : st === 'trayFull' ? { text: 'Fuel tray full' } : st === 'noOre' ? { text: 'No uranium ore' } : { text: 'No power', warn: true };
+  const tray: ScreenLine = { text: `Fuel ready ${base.fuelReady.toFixed(1)} / ${E.trayKg} kg`, bar: Math.min(1, base.fuelReady / E.trayKg) };
+  const ore: ScreenLine = { text: `Uranium waiting: ${w.holdUranium ?? 0}` };
+  const full: ScreenLine[] = [state, { text: `Using ${kw1(kw)}` }, tray, ore, { text: `Made ${base.fuelMade.toFixed(1)} kg in all` }];
+  if (base.fuelMade < E.arrivesAt) full.push({ text: `The big reactor arrives at ${E.arrivesAt} kg` });
+  return { kind: 'enricher', name: '', world: [title, state, tray, ore], full };
+}
+
 export function pieceStatus(base: Base, id: number, w: StatusWorld): PieceStatus | null {
   if (!base.screenShown(id)) return null;
   const kind = base.screenKindOf(id), name = pieceName(base, id);
@@ -203,8 +233,8 @@ export function pieceStatus(base: Base, id: number, w: StatusWorld): PieceStatus
     case 'extractor': s = extractor(base, id, w, title); break;
     case 'generator': s = generator(base, id, title); break;
     case 'storage': s = storage(base, id, w, title); break;
-    // Their lines come with their screens (reactors design).
-    case 'reactor': case 'enricher': return null;
+    case 'reactor': s = reactor(base, id, title); break;
+    case 'enricher': s = enricher(base, id, w, title); break;
     default: s = lift(base, base.getLift(id)!, w, title);
   }
   s.name = name;

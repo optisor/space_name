@@ -836,6 +836,48 @@ describe('reactors in saves and moves (reactors design)', () => {
     b.lookUpRadiators(() => -1);
     expect(b.reactors.get(b.modules[0].id)!.open).toBe(1);
   });
+
+  it('the session looks up when due at once, then every reactor.skyEvery s (skyStep)', () => {
+    const b = new Base(), m = b.add({ kind: 'smr', x: 0, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit: true });
+    let roof = true, looks = 0;
+    const solid: Solidity = (_x, y) => { looks++; return roof && y > 10 && y < 11 ? 1 : -1; };
+    b.skyStep(0.01, solid);
+    expect(b.radiatorsDue).toBe(false);
+    expect(b.reactors.get(m.id)!.open).toBe(0);
+    roof = false;
+    looks = 0;
+    b.skyStep(T.reactor.skyEvery / 2, solid);
+    expect(looks).toBe(0);
+    expect(b.reactors.get(m.id)!.open).toBe(0);
+    b.skyStep(T.reactor.skyEvery / 2 + 0.01, solid);
+    expect(b.reactors.get(m.id)!.open).toBe(1);
+    // Due again (moved or placed): at once, whatever the period.
+    roof = true;
+    b.radiatorsDue = true;
+    b.skyStep(0.01, solid);
+    expect(b.reactors.get(m.id)!.open).toBe(0);
+  });
+
+  it('hands its news over once (takeNews)', () => {
+    const b = new Base(), said: string[] = [];
+    expect(b.takeNews((t) => said.push(t))).toBe(false);
+    b.news.push('Small reactor 1 shut down', 'A 1000 kW reactor has arrived');
+    expect(b.takeNews((t) => said.push(t))).toBe(true);
+    expect(b.takeNews((t) => said.push(t))).toBe(false);
+    expect(said).toEqual(['Small reactor 1 shut down', 'A 1000 kW reactor has arrived']);
+    expect(b.news).toEqual([]);
+  });
+
+  it('refuses Start while the core is over restartC, and says why', () => {
+    const b = new Base(), m = b.add({ kind: 'smr', x: 0, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit: true });
+    b.setSetting(m.id, 'run', false);
+    Object.assign(b.reactors.get(m.id)!, { heat: T.reactor.restartC + 50, scram: true });
+    expect(b.setSetting(m.id, 'run', true)).toBe(false);
+    expect(b.startRefusal(m.id)).toBe(`Too hot to start: ${T.reactor.restartC + 50} °C; it starts at ${T.reactor.restartC} °C or under`);
+    b.reactors.get(m.id)!.heat = T.reactor.restartC;
+    expect(b.startRefusal(m.id)).toBeNull();
+    expect(b.setSetting(m.id, 'run', true)).toBe(true);
+  });
 });
 
 describe('the fuel tray in saves (reactors design)', () => {

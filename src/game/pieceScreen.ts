@@ -23,6 +23,8 @@ export interface PieceScreenState {
   stops: LiftStopView[] | null;
   /** A storage unit's Contents button. */
   contents: boolean;
+  /** A reactor's Load fuel button, an enricher's Take fuel button (reactors design); null for any other piece. */
+  fuel?: 'load' | 'take' | null;
 }
 
 /** What the panel shows for piece `id`: its status's full lines, its settings' rows, and a lift's stops. */
@@ -41,12 +43,13 @@ export function pieceScreenState(
     })),
     stops: lift ? liftPanelState(lift.stops, lift.cage, true).stops : null,
     contents: st.kind === 'storage',
+    fuel: st.kind === 'reactor' ? 'load' : st.kind === 'enricher' ? 'take' : null,
   };
 }
 
-/** Rebuilt only when this changes: the id, the rows' keys and labels, the stops' names, contents. */
+/** Rebuilt only when this changes: the id, the rows' keys and labels, the stops' names, contents, the fuel button. */
 export const pieceStructureKey = (s: PieceScreenState): string => {
-  let k = `${s.id}|${s.contents ? 'c' : ''}`;
+  let k = `${s.id}|${s.contents ? 'c' : ''}|f:${s.fuel ?? ''}`;
   for (const r of s.rows) k += `|${r.key}:${r.label}:${r.choices.map((c) => c.label).join(',')}`;
   if (s.stops) for (const t of s.stops) k += `|@${t.y}:${t.name}`;
   return k;
@@ -61,6 +64,8 @@ export interface PieceScreenSource {
   send(y: number): string | null;
   /** A storage unit's column opens (the panel closes first). */
   contents(): void;
+  /** The fuel button (reactors design): loads fuel at a reactor, takes it at an enricher; a note for the HUD, or null. */
+  fuel?: () => string | null;
 }
 
 /** The lift's stop row's label. */
@@ -79,7 +84,7 @@ interface RowEls { label: string; buttons: HTMLButtonElement[] }
  */
 export class PieceScreen {
   onClose: () => void = () => {};
-  /** A refused stop, for the HUD. */
+  /** A refused stop, or the fuel button's note, for the HUD. */
   onRefused: (why: string) => void = () => {};
   private readonly root: HTMLElement;
   private readonly title: HTMLElement;
@@ -88,6 +93,7 @@ export class PieceScreen {
   private rows: RowEls[] = [];
   private stops: HTMLButtonElement[] = [];
   private contents = false;
+  private fuel: HTMLButtonElement | null = null;
   private key: string | null = null;
   private readonly unbind: () => void;
 
@@ -163,7 +169,7 @@ export class PieceScreen {
   }
 
   /** Browser checks: what the panel shows, read back from the page. */
-  debugDom(): { open: boolean; title: string; status: string[]; rows: { label: string; choices: string[]; on: string }[]; stops: string[]; contents: boolean } {
+  debugDom(): { open: boolean; title: string; status: string[]; rows: { label: string; choices: string[]; on: string }[]; stops: string[]; contents: boolean; fuel: string | null } {
     return {
       open: this.isOpen(),
       title: this.title.textContent ?? '',
@@ -175,6 +181,7 @@ export class PieceScreen {
       })),
       stops: this.stops.map((b) => b.textContent ?? ''),
       contents: this.contents,
+      fuel: this.fuel?.textContent ?? null,
     };
   }
 
@@ -231,6 +238,16 @@ export class PieceScreen {
       b.onclick = () => {
         this.source.contents();
         this.close();
+      };
+    }
+    this.fuel = null;
+    if (s.fuel) {
+      const b = (this.fuel = el('button', 'bs-btn ps-fuel', box, s.fuel === 'load' ? 'Load fuel' : 'Take fuel'));
+      b.type = 'button';
+      b.onclick = () => {
+        const note = this.source.fuel?.() ?? null;
+        if (note) this.onRefused(note);
+        this.refresh();
       };
     }
   }

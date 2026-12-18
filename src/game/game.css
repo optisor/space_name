@@ -202,7 +202,7 @@
 .piece-screen .bs-btn.on { color: #e9fff0; background: #1f7a4a; border-color: #2f9a5e; }
 .piece-screen .ps-stop.here { border-color: #5dff8f; box-shadow: 0 0 6px #5dff8f66; }
 .piece-screen .ps-stop.going { border-color: #7ff3ff; box-shadow: 0 0 6px #7ff3ff66; }
-.piece-screen .ps-contents { align-self: flex-start; }
+.piece-screen .ps-contents, .piece-screen .ps-fuel { align-self: flex-start; }
 .bs-making { width: 24px; height: 24px; }
 .room-line { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); padding: 2px 10px; font-size: 14px; color: #bfe9ff; background: rgba(8, 10, 18, 0.6); border-radius: 4px; }
 .room-line.warn { color: #ff8a7a; }

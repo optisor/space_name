@@ -26,7 +26,7 @@ import {
   type PolePlacement, type PowerEnv, type RoomAir, type RoomStatus, type Side, type Wire,
 } from './base';
 import type { PowerNet } from './power';
-import { feedIce, iceCount } from './baseCost';
+import { feedIce, feedUranium, iceCount, uraniumCount } from './baseCost';
 import { NO_SHAPE, extent, type BaseShape } from './baseShape';
 import { BaseView, type CallButton } from './baseView';
 import { LiftCage, liftRoomTop, liftSides, liftStops, liftTop, nearestStop } from './lift';
@@ -47,7 +47,8 @@ import { SCREEN_IDS } from './cockpitLayout';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
 import { Crew, aimedBody, type Body } from './crew';
 import { Equipment, HAND_SLOTS, SLOT_IDS, itemMass, move as moveItem, packIdsIn, startLocker, type MoveResult } from './equipment';
-import { loadAt, loadsOnly, moveLoadAt, resolveSpot, storeCargo, type EquipContext, type SpotRef, type StoreId } from './equipView';
+import { loadAt, loadEnd, loadsOnly, moveLoadAt, resolveSpot, storeCargo, type EquipContext, type SpotRef, type StoreId } from './equipView';
+import { isReactor, loadFuel, takeFuel, tankKg } from './reactor';
 import type { EquipSource } from './equipmentScreen';
 import { Gait } from './figurePose';
 import { FpArms } from './fpArms';
@@ -505,6 +506,10 @@ export class GameSession {
   private readonly worldSolid: Solidity = (x, y, z) => this.scene.dig?.solidAt(x, y, z) ?? NaN;
   /** The extractor's feed: the ice its arms brought first, then the water in the hold's next ice-bearing item. */
   private readonly feed = (): number => feedIce(this.base.iceIn.put, this.lander.hold, this.planet?.meta.geology.commodities ?? []);
+  /** The enrichers' feed (reactors design): their arms' uranium first, then the hold's. */
+  private readonly feedU = (): number => feedUranium(this.base.uraniumIn.put, this.lander.hold, this.planet?.meta.geology.commodities ?? []);
+  /** Shows a base news line (a SCRAM, the big reactor's arrival) on the HUD, made once. */
+  private readonly sayNews = (text: string): void => this.onMessage(text, true);
   /** The machines' arms on this visit (machine arms design, 2). */
   private arms: BaseArms | null = null;
   /** The belts' carry under a point, made once for the ground items. */
@@ -1928,7 +1933,12 @@ export class GameSession {
     set: (key, value) => {
       const id = this.pieceOpen;
       if (id === null) return;
-      this.base.setSetting(id, key, value);
+      if (!this.base.setSetting(id, key, value)) {
+        // A reactor's Start refused while its core is hot (reactors design): say why.
+        const why = key === 'run' ? this.base.startRefusal(id) : null;
+        if (why) this.onMessage(why, true);
+        return;
+      }
       this.dirty = true;
     },
     send: (y) => {
@@ -1947,6 +1957,29 @@ export class GameSession {
       this.closePiece();
       this.storageOpen = id;
       this.onPanel('storage');
+    },
+    // Reactors (reactors design): Load fuel from the backpack at a reactor, Take fuel into it at an enricher.
+    fuel: () => {
+      const id = this.pieceOpen, m = id === null ? undefined : this.base.get(id), bag = this.kit.backpack();
+      if (!m) return null;
+      if (!bag) return 'No backpack to carry fuel in';
+      if (isReactor(m.kind)) {
+        const s = this.base.reactors.get(m.id);
+        if (!s) return null;
+        const n = loadFuel(bag, s, tankKg(m.kind));
+        if (n === 0) return s.fuel > tankKg(m.kind) - 1 ? 'Its tank is full' : 'No fuel canisters in your backpack';
+        this.kitChanged();
+        this.dirty = true;
+        return `Loaded ${n} kg of fuel`;
+      }
+      if (m.kind !== 'enricher') return null;
+      const end = loadEnd('backpack', this.equipContext());
+      const n = end ? takeFuel(this.base.fuelReady, bag, end.freeKg) : 0;
+      if (n === 0) return this.base.fuelReady < 1 ? 'No fuel ready yet' : end?.full ?? 'No room';
+      this.base.fuelReady -= n;
+      this.kitChanged();
+      this.dirty = true;
+      return `Took ${n} kg of fuel`;
     },
   };
 
@@ -3202,7 +3235,7 @@ export class GameSession {
     const b = this.base;
     // An old save's lifts get their wires once the world is loaded over their wire reach (lift power tower).
     if (b.oldLifts.length) b.wireOldLifts(this.powerEnv(), (x, z) => this.scene.ready(x, z));
-    b.step(dt, this.sun, this.feed);
+    b.step(dt, this.sun, this.feed, this.feedU);
     // The lit lamps light the mine through the light grid, pushed only when the lit set changed.
     this.lampLight.sync(b, this.pushLamps);
     b.topUp(this.shipAir);
@@ -3218,6 +3251,10 @@ export class GameSession {
       this.mule.groundChanged();
       this.muleDrawn.x = NaN;
     }
+    // Reactors (reactors design): their radiators looked up over once the shapes follow the base (at once when one was
+    // placed or moved, else every reactor.skyEvery s); the base's news (a SCRAM, the big reactor) shown once each.
+    b.skyStep(dt, this.stillSolid);
+    if (b.takeNews(this.sayNews)) this.dirty = true;
     this.setChest();
     this.air = this.aboard ? NO_ROOM_AIR : b.roomAir(this.chest);
     if (this.air.refill) b.refill(this.oxygen);
@@ -3248,7 +3285,9 @@ export class GameSession {
   private statusNow(): StatusWorld {
     const w = this.statusWorld;
     w.sun = this.sun;
-    w.holdIce = this.base.iceIn.count() + iceCount(this.lander.hold, this.planet?.meta.geology.commodities ?? []);
+    const commodities = this.planet?.meta.geology.commodities ?? [];
+    w.holdIce = this.base.iceIn.count() + iceCount(this.lander.hold, commodities);
+    w.holdUranium = this.base.uraniumIn.count() + uraniumCount(this.lander.hold, commodities);
     return w;
   }
 

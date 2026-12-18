@@ -489,6 +489,8 @@ export class Base {
    * not at its next period (lookUpRadiators). Not saved.
    */
   radiatorsDue = false;
+  /** S since the radiators were last looked up over (skyStep). Not saved. */
+  private sinceSky = Infinity;
   /** What each reactor offers in the current power step, by module id. */
   private readonly reactorOffer = new Map<number, number>();
   /** Each piece's settings by id, only once changed from the defaults. */
@@ -771,6 +773,26 @@ export class Base {
   lookUpRadiators(solid: Solidity): void {
     this.radiatorsDue = false;
     for (const m of this.modules) if (isReactor(m.kind)) this.setRadiators(m.id, openShare(m as Module & { kind: ReactorKind }, solid));
+  }
+
+  /**
+   * The session's each step, after the shapes follow the base: looks up over the radiators at once when
+   * `radiatorsDue`, else every reactor.skyEvery s. Allocates nothing.
+   */
+  skyStep(dt: number, solid: Solidity): void {
+    this.sinceSky += dt;
+    if (!this.radiatorsDue && this.sinceSky < T.reactor.skyEvery) return;
+    this.sinceSky = 0;
+    this.lookUpRadiators(solid);
+  }
+
+  /** Hands each news line to `say` once and empties the list; whether there were any. */
+  takeNews(say: (text: string) => void): boolean {
+    const n = this.news.length;
+    if (n === 0) return false;
+    for (let i = 0; i < n; i++) say(this.news[i]);
+    this.news.length = 0;
+    return true;
   }
 
   /** Why a reactor's Start is refused now, or null. */

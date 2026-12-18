@@ -233,3 +233,48 @@ describe('odd values', () => {
     expect(pieceStatus(b, l.id, world({ lift: () => ({ y: 0, target: null, stops: [0] }) }))!.world[3].text).toBe('1 stop');
   });
 });
+
+describe('reactor and enricher screens (reactors design)', () => {
+  const add = (b: Base, kind: 'smr' | 'bigreactor' | 'enricher') =>
+    b.add({ kind, x: 0, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0], fromKit: true });
+
+  it('reads a running SMR: giving, fuel, core, radiators, how long it lasts', () => {
+    const b = new Base(), m = add(b, 'smr');
+    Object.assign(b.reactors.get(m.id)!, { fuel: 12, heat: 320, open: 1 });
+    setPower(b, { solar: new Map([[m.id, 50]]), netOf: new Map([[m.id, 1]]) });
+    const st = pieceStatus(b, m.id, world())!;
+    expect(st.name).toBe('Small reactor 1');
+    expect(st.world.map((l) => l.text)).toEqual(['SMALL REACTOR 1', 'Giving 50.0 kW', 'Fuel 12.0 / 30 kg', 'Core 320 °C']);
+    expect(st.world[2].bar).toBeCloseTo(0.4, 9);
+    // 12 kg × 2,400 kWh at 50 kW: 576 h at the machines' rate, 43,200 s of play.
+    expect(st.full.map((l) => l.text)).toEqual([
+      'Giving 50.0 kW', 'Giving 50.0 of 100.0 kW', 'Fuel 12.0 / 30 kg', 'Lasts 12:00:00', 'Core 320 °C', 'Radiators 100% under open sky', 'Network 1',
+    ]);
+  });
+
+  it('warns for no fuel, a SCRAM and covered radiators, and says what it gives safely', () => {
+    const b = new Base(), m = add(b, 'bigreactor');
+    expect(pieceStatus(b, m.id, world())!.world[1]).toEqual({ text: 'No fuel', warn: true });
+    Object.assign(b.reactors.get(m.id)!, { fuel: 50, heat: 455, scram: true, open: 0.5 });
+    b.setSetting(m.id, 'limit', 0.5);
+    const st = pieceStatus(b, m.id, world())!;
+    expect(st.world[0].text).toBe('REACTOR 1 · Most power 50%');
+    expect(st.world[1]).toEqual({ text: 'SCRAM: too hot', warn: true });
+    expect(st.world[3]).toEqual({ text: 'Core 455 °C', warn: true });
+    expect(st.full).toContainEqual({ text: 'Radiators 50% under open sky', warn: true });
+    expect(st.full).toContainEqual({ text: 'Safe up to 625.0 kW' });
+  });
+
+  it('reads the enricher: its state, the tray, the uranium waiting, and the big reactor to come', () => {
+    const b = new Base(), m = add(b, 'enricher');
+    b.fuelReady = 3.2;
+    b.fuelMade = 4.1;
+    const st = pieceStatus(b, m.id, world({ holdUranium: 2 }))!;
+    expect(st.world.map((l) => l.text)).toEqual(['ENRICHER 1', 'No power', 'Fuel ready 3.2 / 50 kg', 'Uranium waiting: 2']);
+    expect(st.full.map((l) => l.text)).toEqual([
+      'No power', 'Using 0.0 kW', 'Fuel ready 3.2 / 50 kg', 'Uranium waiting: 2', 'Made 4.1 kg in all', 'The big reactor arrives at 10 kg',
+    ]);
+    b.fuelMade = 10;
+    expect(pieceStatus(b, m.id, world())!.full.map((l) => l.text)).not.toContain('The big reactor arrives at 10 kg');
+  });
+});
