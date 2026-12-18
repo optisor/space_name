@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import type { Action } from '../data/keys';
-import { BUILD_KINDS, BUILD_NAMES, type BuildKind } from '../data/modules';
+import { BUILD_KINDS, BUILD_NAMES, type BuildKind, type ModuleKind } from '../data/modules';
 import { AimGlow } from './aimGlow';
 import { aimTag } from './hud';
 import { BuildMenu, backAction, clickAction, turnKeyTurns, wheelAction, type MenuPhase } from './buildMenu';
@@ -1322,6 +1322,17 @@ export class GameSession {
    * Browser checks: stands a battery on the ground at (x, z), turned `yaw` (radians, default 0), as a click in build mode
    * would, wired from its mast to each network in reach; why not, or null once it is built.
    */
+  /** Browser checks (reactors): stands a machine of `kind` on the ground at (x, z), as a click in build mode would; why not, or null once built. */
+  debugBuildMachine(kind: ModuleKind, x: number, z: number, yaw = 0): string | null {
+    if (![x, z, yaw].every(Number.isFinite)) return 'Not a spot';
+    if (!this.scene.ready(x, z)) return 'Not yet: the ground is loading';
+    const g = groundBelow(this.worldSolid, x, z, this.lander.at.y + 20, 60);
+    if (!Number.isFinite(g)) return 'No ground there';
+    return this.debugFinish(plan(this.base, kind, { x, y: g, z }, yaw, {
+      world: this.worldSolid, lander: this.lander.at, bodies: this.standing(), short: this.shortFor, open: this.powerOpen,
+    }));
+  }
+
   debugBuildBattery(x: number, z: number, yaw = 0): string | null {
     if (![x, z, yaw].every(Number.isFinite)) return 'Not a spot';
     if (!this.scene.ready(x, z)) return 'Not yet: the ground is loading';
