@@ -15,7 +15,7 @@ import type { BaseScreenState } from './screens';
 import { stepPower, type PowerNet, type PowerNode, type PowerUser } from './power';
 import { DEFAULTS, RANK, screenKind, settingsFromJSON, settingsJSON, validSetting, withSetting, type PieceSettings, type ScreenKind, type SettingValue, type SettingsOf } from './pieceSettings';
 import { liftRoomTop, liftSides, liftTop, type StopOpening } from './lift';
-import { solarRows, type SolarRows } from './solarRows';
+import { besideOf, groundUnder, snapSlot, solarRows, type RowPanel, type SolarRows } from './solarRows';
 
 const B = T.base;
 /** Leg lengths come from probed ground: this much past a limit still counts as within it. */
@@ -2348,9 +2348,13 @@ export function segmentHits(a: Vec3, b: Vec3, box: WireBox): boolean {
   return true;
 }
 
-/** Whether any of the base's wires passes through a box: what refuses building there ("A power wire runs there"). */
-export function wireHits(base: Base, box: WireBox): boolean {
+/**
+ * Whether any of the base's wires passes through a box: what refuses building there ("A power wire runs there"). A
+ * wire with an end in `skip` is passed over (solar rows: the masts a snapped panel stands over).
+ */
+export function wireHits(base: Base, box: WireBox, skip?: ReadonlySet<number>): boolean {
   for (const w of base.wires) {
+    if (skip && (skip.has(w.a) || skip.has(w.b))) continue;
     const a = wirePoint(base, w.a), b = wirePoint(base, w.b);
     if (a && b && segmentHits(a, b, box)) return true;
   }
@@ -2476,9 +2480,10 @@ function networks(base: Base, ids: readonly number[]): Map<number, number> {
 /**
  * The wires a new node at `from` makes (mines stage 2): to each network of today's wire graph over the poles, sources
  * and lifts, one wire to its nearest node (ties: the lower id) within wireReach whose wire is clear. Each wire's `a` is
- * NEW_NODE, standing for the new piece. `self`, a node already in the base (an old save's lift), is passed over.
+ * NEW_NODE, standing for the new piece. `self`, a node already in the base (an old save's lift), is passed over; so are
+ * the networks of the `joined` nodes, which the new piece joins by its cable (solar rows).
  */
-export function wiresFor(base: Base, from: Vec3, env: PowerEnv, extra: readonly WireBox[] = [], self?: number): Wire[] {
+export function wiresFor(base: Base, from: Vec3, env: PowerEnv, extra: readonly WireBox[] = [], self?: number, joined: readonly number[] = []): Wire[] {
   const nodes: { id: number; p: Vec3; d: number }[] = [];
   for (const p of base.poles) nodes.push({ id: p.id, p: polePoint(p), d: 0 });
   for (const m of base.modules) if (isSource(m.kind)) nodes.push({ id: m.id, p: accessPoint(m), d: 0 });
@@ -2487,6 +2492,8 @@ export function wiresFor(base: Base, from: Vec3, env: PowerEnv, extra: readonly 
   if (!near.length) return [];
   near.sort((a, b) => a.d - b.d || a.id - b.id);
   const net = networks(base, nodes.map((n) => n.id)), done = new Set<number>(), out: Wire[] = [];
+  // The networks the new node joins by its cable (solar rows) get no wire.
+  for (const id of joined) done.add(net.get(id) ?? id);
   for (const n of near) {
     const r = net.get(n.id) as number;
     if (done.has(r) || !wireClear(base, from, n.p, env, extra)) continue;
@@ -2717,7 +2724,12 @@ export interface Placement {
   why: string | null;
   /** A solar array's or battery's wires to make from its access point (each `a` is NEW_NODE); left out for others. */
   wires?: Wire[];
+  /** A solar array snapped into a row (solar rows): the panel it touches; left out for one placed where aimed. */
+  next?: number;
 }
+
+/** What a snapped solar array joins (solar rows): wires ending at `skip` don't refuse it; `joined` nodes' networks get no wire. */
+export interface RowJoin { skip: ReadonlySet<number>; joined: readonly number[] }
 
 /**
  * Whether ground is in the space a module would take up: probed every `probe` m, and every `probeFine` m just over
@@ -2745,7 +2757,7 @@ function hullBlocked(kind: ModuleKind, x: number, y: number, z: number, yaw: num
  * machine, a hatch, the builder, an arm post, the loading port, the lander, the player or the mule; ground missing or in rock at the probe's top (too steep); legs too long (too
  * steep); ground in its room (blocked); the kit. Belt metres block it as hatches do.
  */
-export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: PlaceEnv): Placement {
+export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: PlaceEnv, row?: RowJoin): Placement {
   const out: Placement = { kind, x: aim.x, y: aim.y, z: aim.z, yaw: wrap(yaw), legs: [0, 0, 0, 0], why: null };
   const fail = (why: string): Placement => {
     out.why = why;
@@ -2775,16 +2787,44 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
   if (pieces.some((p) => p.y < roof && p.y + cellsTall(p) > feet && own.some((r) => overlap(r, hatchRect(p))))) return fail('Blocked');
   // Its footprint from its feet to its roof, and its arm's post.
   const boxes = moduleBoxes(out);
-  if (boxes.some((b) => wireHits(base, b))) return fail(ON_WIRE);
+  if (boxes.some((b) => wireHits(base, b, row?.skip))) return fail(ON_WIRE);
   if (isSource(kind)) {
     const world = env.world;
     const open = env.open ?? ((ix: number, iy: number, iz: number) => world(ix + 0.5, iy + 0.5, iz + 0.5) <= 0);
     // Its own boxes, not yet in the base, stand in the way too.
-    out.wires = wiresFor(base, accessPoint(out), { open, short: env.short }, boxes);
+    out.wires = wiresFor(base, accessPoint(out), { open, short: env.short }, boxes, undefined, row?.joined);
     if (base.wires.length + out.wires.length > T.power.maxWires) return fail(TOO_MANY_WIRES);
   }
   const why = env.short(kind);
   return why ? fail(why) : out;
+}
+
+/** A refusal: a panel snapped into a row more than solarRow.step up or down from the panel it touches. */
+export const ROW_STEP = 'Not level with the row';
+
+/**
+ * Works out a solar array (solar rows design): aimed within solarRow.snap of the free slot past a row's end, it stands
+ * in that slot, turned as the row, touching `next`; else where aimed, as `plan` does. Snapped, the rows it touches (on
+ * either side of the slot) are passed to `plan`: their wires don't refuse it (their masts stand under it) and their
+ * network gets no wire (its cable joins it). It is refused ROW_STEP more than solarRow.step up or down from `next`.
+ */
+export function planSolar(base: Base, aim: Vec3, yaw: number, env: PlaceEnv): Placement {
+  const panels = base.modules.filter((m) => m.kind === 'solar'), rows = base.rows();
+  const slot = snapSlot(panels, rows, aim.x, aim.z);
+  if (!slot) return plan(base, 'solar', aim, yaw, env);
+  const next = base.get(slot.next)!;
+  const probe: RowPanel = { id: NEW_NODE, x: slot.x, y: next.y, z: slot.z, yaw: slot.yaw, legs: next.legs };
+  const skip = new Set<number>(), joined: number[] = [];
+  for (const m of panels) {
+    if (besideOf(probe, m) === 0) continue;
+    joined.push(m.id);
+    for (const id of rows.rows.get(rows.head.get(m.id) ?? m.id) ?? [m.id]) skip.add(id);
+  }
+  // Its legs are found from the ground under the panel it touches.
+  const out = plan(base, 'solar', { x: slot.x, y: groundUnder(next), z: slot.z }, slot.yaw, env, { skip, joined });
+  out.next = slot.next;
+  if (!out.why && Math.abs(out.y - next.y) > T.base.solarRow.step) out.why = ROW_STEP;
+  return out;
 }
 
 /** Where a ray from o along v meets the box lo..hi (axis-aligned in that frame), within maxT; Infinity when not. */

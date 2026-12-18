@@ -21,7 +21,7 @@ import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms, type ArmGuard } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
-  Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, planLift, placementKind, rayBox, type Lift, type LiftEnv, type LiftPlacement, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, pickPieceInSight, plan, planBelt, planLamp, planPole, planUpBelt, powerOpenFor, rectOf,
+  Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, planLift, placementKind, rayBox, type Lift, type LiftEnv, type LiftPlacement, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, pickPieceInSight, plan, planBelt, planLamp, planPole, planSolar, planUpBelt, powerOpenFor, rectOf,
   storeFull, sunHeight, takeBackRefusal, moveRefusal, pieceBox, pieceId, pieceKind, type Box, type Piece, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type Pole,
   type PolePlacement, type PowerEnv, type RoomAir, type RoomStatus, type Side, type Wire,
 } from './base';
@@ -1325,6 +1325,25 @@ export class GameSession {
     return this.debugFinish(plan(this.base, 'battery', { x, y: g, z }, yaw, {
       world: this.worldSolid, lander: this.lander.at, bodies: this.standing(), short: this.shortFor, open: this.powerOpen,
     }));
+  }
+
+  /**
+   * Browser checks (solar rows): stands a solar array on the ground at (x, z), turned `yaw` (radians, default 0), as a
+   * click in build mode would: snapped into a row's slot within 3 m of its end; why not, or null once it is built.
+   */
+  debugBuildSolar(x: number, z: number, yaw = 0): string | null {
+    if (![x, z, yaw].every(Number.isFinite)) return 'Not a spot';
+    if (!this.scene.ready(x, z)) return 'Not yet: the ground is loading';
+    const g = groundBelow(this.worldSolid, x, z, this.lander.at.y + 20, 60);
+    if (!Number.isFinite(g)) return 'No ground there';
+    return this.debugFinish(planSolar(this.base, { x, y: g, z }, yaw, {
+      world: this.worldSolid, lander: this.lander.at, bodies: this.standing(), short: this.shortFor, open: this.powerOpen,
+    }));
+  }
+
+  /** Browser checks (solar rows): each row's head and its panels along +x. */
+  debugRows(): { head: number; panels: number[] }[] {
+    return [...this.base.rows().rows].map(([head, panels]) => ({ head, panels: [...panels] }));
   }
 
   /** Browser checks: why a block may not go in the cell holding (x, y, z) for the base's sake (the block-place hook's check), or null. */

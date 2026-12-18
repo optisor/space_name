@@ -3,7 +3,7 @@ import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import {
-  NEW_NODE, TOO_FULL, accessPoint, aimGround, liftSocket, polePoint, wirePoint, dirFacing, hatchYaw, pieceKind, plan, planBelt, planHatch, pickPieceT, inSight, planLamp, planLift, planPole, planUpBelt, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
+  NEW_NODE, TOO_FULL, accessPoint, aimGround, liftSocket, polePoint, wirePoint, dirFacing, hatchYaw, pieceKind, plan, planBelt, planHatch, pickPieceT, inSight, planLamp, planLift, planPole, planSolar, planUpBelt, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
   type HatchPlacement, type LampPlacement, type LiftEnv, type LiftPlacement, type Piece, type PlaceEnv, type Placement, type PolePlacement, type PowerEnv,
 } from './base';
 import { MODULE_KEY, wireLines, writeWire } from './baseView';
@@ -196,7 +196,8 @@ export class BuildMode {
    * Each frame while open: a machine aims up to `reach` along the view against `solid`, a hatch at the cell in front of
    * the aimed face, a belt metre at the cell a block would go into, pointing the way you face, a pole or a lamp at that
    * cell too (planPole / planLamp, which choose a floor pole or a bracket, and the side it is fixed to), a lift from that
-   * cell as its floor cell, its ghost the whole run (planLift); the placement is worked
+   * cell as its floor cell, its ghost the whole run (planLift), a solar array snapped into a row's slot when aimed
+   * near its end (planSolar); the placement is worked
    * out again when the aim, the kind, the turn or the base changed, or `recheck` passed, and the ghost follows it.
    */
   update(dt: number, base: Base, eye: Vec3, dir: Vec3, solid: Solidity, env: BuildEnv): BuildPlacement | null {
@@ -231,6 +232,8 @@ export class BuildMode {
         : kind === 'lamp' || kind === 'polelamp' ? powerOrAbove(hit, env, (c, e) => planLamp(base, kind, c, e))
         // A big lift's 2 × 2 lies away from you from the aimed cell (edit and big lift, 4).
         : isLift ? planLift(base, hit, env.lift!, kind === 'biglift' ? 2 : 1, dir)
+        // A solar array near a row's end snaps into line (solar rows), built or moved.
+        : kind === 'solar' ? planSolar(base, hit, this.yaw, env.place)
         : plan(base, kind, hit, this.yaw, env.place);
       this.show(this.placement, base);
     }

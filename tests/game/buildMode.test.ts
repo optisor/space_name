@@ -50,6 +50,16 @@ const colourOf = (o: THREE.Object3D): number => {
 };
 
 describe('build mode', () => {
+  it('snaps a solar array aimed near a row end into its slot, turned as the row, whatever the wheel says', () => {
+    const { b } = mode();
+    const base = new Base(), a = base.add({ kind: 'solar', x: 17, y: 0.2, z: 0.5, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit: true });
+    b.start(0);
+    b.choose(BUILD_KINDS.indexOf('solar'));
+    b.turn(1);
+    // The aim meets the ground at (20, 0, 0); the slot past a's +x end is at (21, 0.5).
+    expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, env())).toMatchObject({ kind: 'solar', x: 21, z: 0.5, yaw: 0, next: a.id, why: null });
+  });
+
   it('chooses among the three machines, the hatch and the storage unit, and turns a hatch a quarter at a time', () => {
     expect(snapYaw(0.3)).toBeCloseTo(STEP, 9);
     const { b } = mode();
@@ -461,6 +471,18 @@ describe('build mode', () => {
 });
 
 describe('moving a piece in build mode', () => {
+  it('snaps a moved solar array into a row too', () => {
+    const { b } = mode();
+    const base = new Base();
+    const legs = [0.2, 0.2, 0.2, 0.2];
+    const left = base.add({ kind: 'solar', x: 13, y: 0.2, z: 0.5, yaw: 0, legs, fromKit: true });
+    const right = base.add({ kind: 'solar', x: 17, y: 0.2, z: 0.5, yaw: 0, legs, fromKit: true });
+    b.start(0);
+    base.pickUp({ kind: 'module', module: left });
+    b.startMove({ kind: 'module', module: left });
+    expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, env())).toMatchObject({ kind: 'solar', x: 21, z: 0.5, next: right.id, why: null });
+  });
+
   it('plans the picked-up piece\'s kind, turned as it stood, through the same planners, and gives the choice back after', () => {
     const { b } = mode();
     const base = new Base();

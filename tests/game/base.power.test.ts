@@ -3,7 +3,7 @@ import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, LampLight, MOUNT_SIDES, liftSocket, NEW_NODE, blockRefusal, litLampCells, polePoint, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
-  RAMP_UNDER, digRefusal, powerOpenFor, NO_POWER, NOT_ENOUGH_POWER,
+  RAMP_UNDER, digRefusal, planSolar, ROW_STEP, powerOpenFor, NO_POWER, NOT_ENOUGH_POWER,
   type PlaceEnv, type Placement, type PowerEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
@@ -1337,5 +1337,48 @@ describe('solar rows: one array', () => {
     const back = Base.fromJSON(JSON.parse(JSON.stringify(j)));
     expect(back.rows().rows.get(a)).toEqual([a, b]);
     expect(back.setting(b, 'solar').on).toBe(false);
+  });
+});
+
+describe('planSolar (solar rows)', () => {
+  const LEGS = [0.2, 0.2, 0.2, 0.2];
+  const panelAt = (b: Base, x: number) => b.add({ kind: 'solar', x, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+
+  it('snaps a panel aimed within 3 m of a row end into line, turned as the row; further out it stands where aimed', () => {
+    const base = new Base(), a = panelAt(base, 0);
+    const p = planSolar(base, { x: 5, y: 0, z: 1 }, 1.2, penv());
+    expect(p).toMatchObject({ kind: 'solar', x: 4, z: 0, yaw: 0, next: a, why: null });
+    expect(p.y).toBeCloseTo(0.2, 3); // groundBelow finds the ground to within a few hundredths of a millimetre
+    expect(planSolar(base, { x: -6, y: 0, z: -1 }, 1.2, penv())).toMatchObject({ x: -4, z: 0, yaw: 0, next: a });
+    const free = planSolar(base, { x: 9, y: 0, z: 0 }, 1.2, penv());
+    expect(free).toMatchObject({ x: 9, z: 0, yaw: 1.2, why: null });
+    expect(free.next).toBeUndefined();
+  });
+
+  it('refuses a snapped panel more than 1 m up or down from the panel it touches', () => {
+    const base = new Base();
+    panelAt(base, 0);
+    const shelf: Solidity = (x, y) => (x >= 2 ? 1.5 : 0) - y;
+    expect(planSolar(base, { x: 4, y: 1.5, z: 0 }, 0, penv({ world: shelf })).why).toBe(ROW_STEP);
+    const low: Solidity = (x, y) => (x >= 2 ? 0.5 : 0) - y;
+    expect(planSolar(base, { x: 4, y: 0.5, z: 0 }, 0, penv({ world: low })).why).toBeNull();
+  });
+
+  it("is not refused by a wire to the row's mast it will stand over, and wires only to other networks", () => {
+    const base = new Base(), a = panelAt(base, 0);
+    const p = base.addPole({ x: 8, y: 0, z: -1, bracket: false, fromKit: true }).id;
+    // The wire runs from the pole to a's mast at x = 2.25, through the slot past a's +x end.
+    expect(base.addWire(a, p)).toBe(true);
+    expect(plan(base, 'solar', { x: 4, y: 0, z: 0 }, 0, penv()).why).toBe(ON_WIRE);
+    const snapped = planSolar(base, { x: 4.5, y: 0, z: 0.3 }, 0, penv());
+    expect(snapped.why).toBeNull();
+    expect(snapped.wires).toEqual([]);   // the pole is a's network already
+    // An unwired pole in reach of the new mast is another network: it is wired.
+    const lone = base.addPole({ x: 9, y: 0, z: 3, bracket: false, fromKit: true }).id;
+    const p2 = planSolar(base, { x: 4.5, y: 0, z: 0.3 }, 0, penv());
+    expect(p2.wires).toEqual([{ a: NEW_NODE, b: lone }]);
+    base.build(p2, false);
+    const net = networkOf(base);
+    expect(net.get(lone)).toBe(net.get(a));
   });
 });

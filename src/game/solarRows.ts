@@ -34,6 +34,9 @@ export function besideOf(a: RowPanel, b: RowPanel): -1 | 0 | 1 {
   return Math.abs(lx + PITCH) <= R.tol ? -1 : 0;
 }
 
+/** The ground under a panel's middle: its floor less its mean leg (exact on a flat slope). */
+export const groundUnder = (p: RowPanel): number => p.y - (p.legs[0] + p.legs[1] + p.legs[2] + p.legs[3]) / 4;
+
 export interface SolarRows {
   /** Each panel's row head: the lowest id of its row (a lone panel heads its own). */
   head: Map<number, number>;

@@ -316,6 +316,8 @@ if (import.meta.env.DEV) {
       debugSetting: (id: number, key: string, value: Parameters<typeof session.debugSetting>[2]) => session.debugSetting(id, key, value),
       debugBuildLamp: (kind: Parameters<typeof session.debugBuildLamp>[0], x: number, y: number, z: number) => session.debugBuildLamp(kind, x, y, z),
       debugBuildBattery: (x: number, z: number, yaw?: number) => session.debugBuildBattery(x, z, yaw),
+      debugBuildSolar: (x: number, z: number, yaw?: number) => session.debugBuildSolar(x, z, yaw),
+      debugRows: () => session.debugRows(),
       debugSun: (share: number) => session.debugSun(share),
       debugBlockRefusal: (x: number, y: number, z: number) => session.debugBlockRefusal(x, y, z),
       debugLayBelt: (x: number, y: number, z: number, dir: Parameters<typeof session.debugLayBelt>[3]) => session.debugLayBelt(x, y, z, dir),
