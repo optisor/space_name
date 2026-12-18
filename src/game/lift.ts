@@ -122,3 +122,6 @@ export class LiftCage {
     return move;
   }
 }
+
+/** A stop's opening (mines stage 4): the open cell (x, z) beside the footprint at floor y, and the way out to it (dx, dz). */
+export interface StopOpening { y: number; x: number; z: number; dx: number; dz: number }

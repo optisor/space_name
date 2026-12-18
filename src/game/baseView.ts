@@ -4,10 +4,11 @@ import { buildArm, type ArmModel } from './armModel';
 import { hatchYaw, wirePoint, type Base } from './base';
 import { makeCanvas, paintScreen, paintWorldScreen } from './cockpit';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
-import { liftTop } from './lift';
+import { liftTop, type StopOpening } from './lift';
+import type { ScreenMount } from './screenMounts';
 import { screenKind } from './pieceSettings';
 import {
-  buildCallButton, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs, setStoreLight, setUnfold,
+  buildCallButton, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, placeTowerScreen, setLegs, setStoreLight, setUnfold,
   type HatchModel, type ModuleModel, type PowerModel,
 } from './moduleModels';
 import type { Cell } from './rooms';
@@ -30,7 +31,7 @@ interface Shown { model: ModuleModel; age: number }
  * A call button's place: its stop's floor height, and the cell beside the lift's footprint it faces out into with the
  * side of the shaft that cell lies off (a LiftSide: x, z the cell, dx, dz outward).
  */
-export interface CallButton { y: number; x: number; z: number; dx: number; dz: number }
+export type CallButton = StopOpening;
 /**
  * An empty line mesh with room for `max` hanging wires (written by `writeWire`). Its points are world points that change
  * with the wires: no bounds kept up to date, so never culled.
@@ -190,9 +191,10 @@ export class BaseView {
    * A lift's call buttons (mines stage 4), one at each stop's opening, a small box on the shaft's side facing out of it
    * at chest height. Built again only when the list changed (the stops follow the dug blocks).
    */
-  setLiftButtons(id: number, buttons: readonly CallButton[]): void {
+  setLiftButtons(id: number, buttons: readonly CallButton[], screen: ScreenMount): void {
     const s = this.liftShown.get(id);
     if (!s) return;
+    placeTowerScreen(s.tower, screen);
     const key = buttons.map((b) => `${b.y},${b.x},${b.z},${b.dx},${b.dz}`).join('|');
     if (key === s.key) return;
     s.key = key;

@@ -14,7 +14,7 @@ import type { ShipAir } from './shipAir';
 import type { BaseScreenState } from './screens';
 import { stepPower, type PowerNet, type PowerNode, type PowerUser } from './power';
 import { DEFAULTS, RANK, screenKind, settingsFromJSON, settingsJSON, validSetting, withSetting, type PieceSettings, type ScreenKind, type SettingValue, type SettingsOf } from './pieceSettings';
-import { liftRoomTop, liftSides, liftTop } from './lift';
+import { liftRoomTop, liftSides, liftTop, type StopOpening } from './lift';
 
 const B = T.base;
 /** Leg lengths come from probed ground: this much past a limit still counts as within it. */
@@ -542,6 +542,18 @@ export class Base {
     return out;
   }
 
+  private readonly openings = new Map<number, StopOpening>();
+
+  /** A lift's top-stop opening, as the session found it placing the call buttons; not saved, not a base change. */
+  setLiftOpening(id: number, o: StopOpening | null): void {
+    if (o) this.openings.set(id, o);
+    else this.openings.delete(id);
+  }
+
+  liftOpening(id: number): StopOpening | null {
+    return this.openings.get(id) ?? null;
+  }
+
   removeLift(id: number): Lift | null {
     const i = this.lifts.findIndex((l) => l.id === id);
     if (i < 0) return null;
@@ -549,6 +561,7 @@ export class Base {
     this.dropWires(id);
     this.liftWants.delete(id);
     this.liftReady.delete(id);
+    this.openings.delete(id);
     this.settingsMap.delete(id);
     this.revision++;
     return l;

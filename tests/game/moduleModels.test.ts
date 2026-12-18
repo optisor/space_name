@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MODULES, MODULE_KINDS } from '../../src/data/modules';
 import { ModelMaterials } from '../../src/game/itemModels';
 import { TUNING as T } from '../../src/data/tuning';
-import { buildLiftCage, buildLiftRun, buildLiftTower, buildModule, ghostMaterial, paintGhost, setLegs, setUnfold, towerScreen } from '../../src/game/moduleModels';
+import { buildLiftCage, buildLiftRun, buildLiftTower, buildModule, ghostMaterial, paintGhost, setLegs, placeTowerScreen, setUnfold, towerScreen } from '../../src/game/moduleModels';
 import { screenMount } from '../../src/game/screenMounts';
 
 describe('machine models', () => {
@@ -197,8 +197,18 @@ describe('status screens on the models (equipment screens)', () => {
   it("puts a lift's screen on its tower's −z face over the ring of beams", () => {
     const s = towerScreen(buildLiftTower(new ModelMaterials(), 2))!;
     expect(s.name).toBe('screen');
-    expect(s.position.toArray().map((n) => +n.toFixed(3))).toEqual([0, 2.75, -1.005]);
+    const at = (t: THREE.Group) => { t.updateMatrixWorld(true); return towerScreen(t)!.getWorldPosition(new THREE.Vector3()); };
+    const big = buildLiftTower(new ModelMaterials(), 2);
+    expect(at(big).toArray().map((n) => +n.toFixed(3))).toEqual([0, 2.75, -1.005]);
     expect(normal(s).z).toBeLessThan(-0.99);
-    expect(towerScreen(buildLiftTower(new ModelMaterials()))!.position.z).toBeCloseTo(-0.505, 9);
+    expect(at(buildLiftTower(new ModelMaterials())).z).toBeCloseTo(-0.505, 9);
+  });
+
+  it("moves a tower's screen with its plate to a mount", () => {
+    const t = buildLiftTower(new ModelMaterials(), 1), m = { x: 0.49, y: 1.55, z: -0.77, yaw: -Math.PI / 2 };
+    placeTowerScreen(t, m);
+    t.updateMatrixWorld(true);
+    const p = towerScreen(t)!.getWorldPosition(new THREE.Vector3());
+    expect([p.x, p.y, p.z].map((n) => +n.toFixed(3))).toEqual([0.49, 1.55, -0.77]);
   });
 });

@@ -315,8 +315,8 @@ export function buildLiftCage(mats: ModelMaterials, size = 1): THREE.Group {
  * - Two head beams across the top carrying a sheave wheel on its side (axle along z) in bearing blocks.
  * - A dark socket box round the +x/+z leg at lift.tower.socket (the wire point, `liftSocket`), with a lit mark on its
  *   two outer faces.
- * - Its status screen (equipment screens) on the −z face just above the lower ring, centred: over the cage and every
- *   opening, so stepping out stays clear. Drawn with `screen` when given.
+ * - Its status screen (equipment screens) beside the top stop's call button, at eye height, clear of the way out; over
+ *   the lower ring until that is known (placeTowerScreen). Drawn with `screen` when given.
  * Only the run's and the cage's materials (and `screen`); no lights.
  */
 export function buildLiftTower(mats: ModelMaterials, size = 1, screen?: THREE.Material): THREE.Group {
@@ -355,8 +355,22 @@ export function buildLiftTower(mats: ModelMaterials, size = 1, screen?: THREE.Ma
   part(new THREE.BoxGeometry(sb, 0.2, sb), dark, root, sc, TW.socket, sc);
   part(new THREE.BoxGeometry(0.006, 0.04, 0.06), glow, root, so, TW.socket + 0.04, sc);
   part(new THREE.BoxGeometry(0.06, 0.04, 0.006), glow, root, sc, TW.socket + 0.04, so);
-  screenAt(root, mats, screenMount('lift', size), screen);
+  // Its status screen (solid things): plate and plane in one group, moved by placeTowerScreen to the top stop's
+  // opening once that is known; until then over the lower ring.
+  const mount = new THREE.Group();
+  mount.name = 'screenMount';
+  root.add(mount);
+  screenAt(mount, mats, { x: 0, y: 0, z: 0, yaw: 0 }, screen);
+  placeTowerScreen(root, screenMount('lift', size));
   return root;
+}
+
+/** Moves a tower's screen (its plate and plane, the group 'screenMount') to a mount. */
+export function placeTowerScreen(tower: THREE.Object3D, m: ScreenMount): void {
+  const g = tower.getObjectByName('screenMount');
+  if (!g) return;
+  g.position.set(m.x, m.y, m.z);
+  g.rotation.y = m.yaw;
 }
 
 /** The tower's screen plane (named 'screen'). */

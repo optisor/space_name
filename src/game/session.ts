@@ -82,7 +82,7 @@ import { storesSource, type StoresPanelState, type StoresSource, type StoresUnit
 import { surveyColumn, surveyText } from './survey';
 import { pieceStatus, type StatusWorld } from './pieceStatus';
 import type { ScreenKind, SettingValue } from './pieceSettings';
-import { ScreenPacer, screenBox, screenLooked, screenPoint } from './screenMounts';
+import { ScreenPacer, liftScreenMount, screenBox, screenLooked, screenPoint } from './screenMounts';
 
 /** One stack of a cargo as the HUD lists it. */
 export interface CargoLine {
@@ -2448,7 +2448,6 @@ export class GameSession {
     this.liftButtonsRev = this.base.revision;
     this.sinceLiftButtons = 0;
     const view = this.baseView, open = this.powerOpen;
-    if (!view) return;
     for (const l of this.base.lifts) {
       const out: CallButton[] = [];
       for (const y of this.stopsOf(l)) {
@@ -2459,7 +2458,10 @@ export class GameSession {
           }
         }
       }
-      view.setLiftButtons(l.id, out);
+      // The screen stands beside the top stop's button; the opening is kept for E on it.
+      const top = out.find((b) => b.y === l.y1) ?? null;
+      this.base.setLiftOpening(l.id, top);
+      view?.setLiftButtons(l.id, out, liftScreenMount(l, top, { x: 0, y: 0, z: 0, yaw: 0 }));
     }
   }
 

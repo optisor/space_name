@@ -443,6 +443,7 @@ export const TUNING = {
     ride: 0.05,        // m, feet at most this far from the cage floor ride with it
     stopReach: 1.2,    // m, feet at most this far from a stop's floor can call the cage there
     rest: 0.02,        // m a drop or ground item may sink under the cage floor's top and still ride (never one under it)
+    screenHeight: 1.55, // m over the top stop's floor of the lift's screen's middle, at eye height beside the call button (solid things)
     button: 1.1,      // m over a stop's floor its call button stands
     bigPower: 5,       // kW a big lift (2 x 2 cage, edit and big lift, 4) draws while moving: what one battery gives
     muleBoard: 2,      // m beyond gear.muleFollow from a big cage's middle within which a following mule boards with you

@@ -42,6 +42,32 @@ describe('screen mounts', () => {
     expect(T.lift.tower.clear + 0.25).toBe(2.75);
   });
 
+  it("puts a lift's screen at eye height beside its top stop's call button, on the opening's side", () => {
+    const b = new Base(), id = b.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true }).id;
+    b.setLiftOpening(id, { y: 0, x: 0, z: -1, dx: 0, dz: -1 });
+    const p = screenPoint(b, id, v())!;
+    expect([p.x, p.y, p.z].map((n) => +n.toFixed(3))).toEqual([0.99, T.lift.screenHeight, -0.27]);
+    const box = screenBox(b, id, { min: v(), max: v() })!;
+    // Flat against the opening cell's +x side (the button's corner), clear of the way out.
+    expect(box.max.x).toBeLessThanOrEqual(1 + 1e-9);
+    expect(box.min.x).toBeGreaterThan(0.95);
+    expect(box.min.z).toBeCloseTo(-0.52, 2);
+    expect(box.max.z).toBeCloseTo(-0.02, 2);
+  });
+
+  it("puts a big lift's screen beside its button's corner too", () => {
+    const b = new Base(), id = b.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true, size: 2 }).id;
+    b.setLiftOpening(id, { y: 0, x: 1, z: -1, dx: 0, dz: -1 });
+    const p = screenPoint(b, id, v())!;
+    expect([p.x, p.z].map((n) => +n.toFixed(3))).toEqual([1.99, -0.27]);
+  });
+
+  it('keeps the screen over the ring while no top-stop opening is known', () => {
+    const b = new Base(), id = b.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true }).id;
+    b.setLiftOpening(id, null);
+    expect(screenPoint(b, id, v())!.y).toBeCloseTo(2.75, 6);
+  });
+
   it("puts the solar array's screen inside its footprint, under the panel", () => {
     const m = screenMount('solar');
     expect(Math.abs(m.x)).toBeLessThanOrEqual(MODULES.solar.half.x);
@@ -71,6 +97,12 @@ describe('screenLooked', () => {
     expect(screenLooked(b, { x: 0.9, y: 2.75, z: -2.5 }, PLUS_Z, 3, Infinity)).toBeNull();
     expect(screenLooked(b, { x: 0.5, y: -6.4, z: -2 }, PLUS_Z, 3, Infinity)).toBeNull();
     expect(screenLooked(b, { x: 0.5, y: 2.75, z: -2.5 }, PLUS_Z, 3, 1)).toBeNull();
+  });
+
+  it('finds a lift by its screen beside the top stop, looked at from the opening', () => {
+    const b = new Base(), id = b.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true }).id;
+    b.setLiftOpening(id, { y: 0, x: 0, z: -1, dx: 0, dz: -1 });
+    expect(screenLooked(b, { x: 0.4, y: 1.55, z: -0.27 }, { x: 1, y: 0, z: 0 }, 3, Infinity)).toBe(id);
   });
 
   it('gives null for a pole or a hatch', () => {

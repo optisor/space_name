@@ -1,5 +1,6 @@
 import { MODULES } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
+import type { StopOpening } from './lift';
 import { inSight, pickPieceT, rayBox, turn, type Base, type Box } from './base';
 import type { ScreenKind } from './pieceSettings';
 import type { Vec3 } from '../voxel/solidity';
@@ -38,6 +39,30 @@ export function screenMount(kind: ScreenKind, size = 1): ScreenMount {
 /** Lift mounts by size, made once. */
 const LIFT_MOUNTS = [screenMount('lift', 1), screenMount('lift', 2)] as const;
 
+/** M the screen stands off the shaft's face, and in from the opening cell's side, so it touches neither. */
+const OFF_FACE = 0.02, OFF_SIDE = 0.01;
+
+/** A lift's screen mount in its tower's frame: beside the top stop's opening (`o`), or over the ring with none. Into `out`. */
+export function liftScreenMount(l: { x: number; z: number; size: number }, o: StopOpening | null, out: ScreenMount): ScreenMount {
+  const def = LIFT_MOUNTS[l.size === 2 ? 1 : 0];
+  if (!o) {
+    out.x = def.x; out.y = def.y; out.z = def.z; out.yaw = def.yaw;
+    return out;
+  }
+  const half = l.size / 2;
+  // The footprint cell beside the opening, from the footprint's middle, and the face's way along (as the view places
+  // the button: on the side of the face away from the middle, or +along for a 1 m lift).
+  const cx = o.x - o.dx + 0.5 - (l.x + half), cz = o.z - o.dz + 0.5 - (l.z + half), ax = -o.dz, az = o.dx;
+  const at = cx * ax + cz * az, sgn = at < 0 ? -1 : 1, along = at + sgn * (0.5 - OFF_SIDE), out_ = half + OFF_FACE + SW / 2;
+  out.x = o.dx * out_ + ax * along;
+  out.z = o.dz * out_ + az * along;
+  out.y = T.lift.screenHeight;
+  // It faces across the opening, away from the corner it stands at.
+  out.yaw = Math.atan2(-sgn * ax, -sgn * az);
+  return out;
+}
+const LIFT_M: ScreenMount = { x: 0, y: 0, z: 0, yaw: 0 };
+
 /** The mount, the frame's origin and its yaw for a piece; false for an id with no screen. Written into `o`. */
 function frame(base: Base, id: number, o: { m: ScreenMount; x: number; y: number; z: number; yaw: number }): boolean {
   const mod = base.get(id);
@@ -50,7 +75,7 @@ function frame(base: Base, id: number, o: { m: ScreenMount; x: number; y: number
   }
   const l = base.getLift(id);
   if (!l) return false;
-  o.m = LIFT_MOUNTS[l.size === 2 ? 1 : 0];
+  o.m = liftScreenMount(l, base.liftOpening(l.id), LIFT_M);
   o.x = l.x + l.size / 2; o.y = l.y1; o.z = l.z + l.size / 2; o.yaw = 0;
   return true;
 }
