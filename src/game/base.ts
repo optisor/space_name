@@ -528,14 +528,16 @@ export class Base {
 
   /**
    * Wires an old record's lifts (`oldLifts`) as a lift built now is wired: `wiresFor` from its tower's socket, past its
-   * own run and tower. `ready` says whether the world is loaded about a lift (left out, it is); one not ready waits for
-   * a later call, as does one being moved. A lift gone meanwhile is forgotten. Run in order, so a later lift may wire to an earlier one.
+   * own run and tower. `ready(x, z)` says whether the world is loaded at a column (left out, it is): a lift waits for a
+   * later call until every column of the wireReach square about its socket is (`reachReady`), so no node in reach is
+   * refused for rock not yet loaded; one being moved waits too. A lift gone meanwhile is forgotten. Run in order, so a
+   * later lift may wire to an earlier one.
    */
-  wireOldLifts(env: PowerEnv, ready: (l: Lift) => boolean = () => true): void {
+  wireOldLifts(env: PowerEnv, ready: (x: number, z: number) => boolean = () => true): void {
     for (let i = 0; i < this.oldLifts.length;) {
       const id = this.oldLifts[i], l = this.getLift(id), mv = this.movingNow?.piece;
       // One picked up to move waits too: put back, it is still unwired; set down, it is gone under this id.
-      if ((l && !ready(l)) || (mv?.kind === 'lift' && mv.lift.id === id)) {
+      if ((l && !reachReady(liftSocket(l), ready)) || (mv?.kind === 'lift' && mv.lift.id === id)) {
         i++;
         continue;
       }
@@ -1260,18 +1262,13 @@ export class Base {
             if (l.size !== undefined && l.size !== 1 && l.size !== 2) throw bad();
             const y0 = l.y0 as number, y1 = l.y1 as number, x = l.x as number, z = l.z as number, size: LiftSize = l.size ?? 1;
             if (y1 <= y0 || y1 - y0 >= LIFT_SANE) throw bad();
-            // No two footprints sharing a column over heights both take: their runs, and in a record made with towers
-            // (liftWires) their towers too. An older record is held only to the runs, as when it was made.
+            // No two footprints sharing a column over heights both runs take. Only the runs (the cage's room), not the
+            // towers: a record made before the towers may hold pieces in what are now tower cells, and still loads.
             const meets = (o2: Lift): boolean => o2.x < x + size && x < o2.x + o2.size && o2.z < z + size && z < o2.z + o2.size;
-            const top = o.liftWires === true ? liftRoomTop : liftTop;
-            if (b.lifts.some((o2) => meets(o2) && o2.y0 <= top({ y1 }) && y0 <= top(o2))) throw bad();
+            if (b.lifts.some((o2) => meets(o2) && o2.y0 <= liftTop({ y1 }) && y0 <= liftTop(o2))) throw bad();
             const cage = Math.min(y1, Math.max(y0, Math.round(l.cage)));
             b.lifts.push({ id: newId(l.id), x, z, y0, y1, cage, fromKit: l.fromKit, size });
           }
-        }
-        // In a record made with towers, no pole or lamp stands in a lift's run or tower cells.
-        if (o.liftWires === true) {
-          for (const p of [...b.poles, ...b.lamps]) for (let k = 0; k < cellsTall(p); k++) if (b.liftAt(p.x, p.y + k, p.z)) throw bad();
         }
         if (o.wires !== undefined) {
           if (!Array.isArray(o.wires)) throw bad();
@@ -1994,6 +1991,8 @@ export function planLift(base: Base, cell: Cell, env: LiftEnv, size: LiftSize = 
   // Its wires from the tower's socket, as a source's; none is no refusal (it says "No power" until a pole is near).
   // Its own tower is no obstacle to them: only its cage's room is.
   out.wires = wiresFor(base, liftSocket(out), env, [liftRunBox(out)]);
+  // Past maxWires none would be made: it plans none, so its ghost shows none.
+  if (base.wires.length + out.wires.length > T.power.maxWires) out.wires = [];
   return out;
 }
 
@@ -2031,6 +2030,16 @@ export const liftPoint = (l: { x: number; z: number; y1: number; size?: number }
   const h = (l.size ?? 1) / 2;
   return { x: l.x + h, y: l.y1 + 0.5, z: l.z + h };
 };
+
+/**
+ * Whether the world is loaded over the wireReach square about a point: `ready` at every column of a grid over it, a
+ * quarter of wireReach apart (its corners, edges and middle among them).
+ */
+export function reachReady(p: Vec3, ready: (x: number, z: number) => boolean): boolean {
+  const r = T.power.wireReach, step = r / 4;
+  for (let dx = -r; dx <= r + EPS; dx += step) for (let dz = -r; dz <= r + EPS; dz += step) if (!ready(p.x + dx, p.z + dz)) return false;
+  return true;
+}
 
 /**
  * A lift's wire point (lift power tower): the socket box on its tower's leg at the footprint's +x/+z corner, half a

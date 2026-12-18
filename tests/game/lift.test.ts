@@ -469,23 +469,63 @@ describe('the lift in the base', () => {
     expect(() => Base.fromJSON(j)).toThrow('Base is corrupt');
   });
 
-  it('a save with towers is corrupt with a pole or another lift in a tower\'s cells; an older one still loads', () => {
+  it('loads a record holding pieces in what are now tower cells, before and after its lifts are wired and saved', () => {
     const base = withLift();
     const good = () => JSON.parse(JSON.stringify(base.toJSON()));
-    // A bracket pole in the tower's top cell (0, 4, 0).
-    const pole = good();
-    pole.nextId = 10;
-    pole.poles = [{ id: 5, x: 0, y: 4, z: 0, bracket: true, fromKit: true, face: 2 }];
-    expect(() => Base.fromJSON(pole)).toThrow('Base is corrupt');
-    delete pole.liftWires;
-    expect(Base.fromJSON(pole).poles).toHaveLength(1);
-    // A second lift whose run starts in the first's tower (cells 3 and 4), clear of its cage's room (up to 2).
+    // An old record: a bracket pole in the tower's top cell (0, 4, 0), and a pole 3 m off to wire to.
+    const old = good();
+    delete old.liftWires;
+    old.nextId = 10;
+    old.poles = [{ id: 5, x: 0, y: 4, z: 0, bracket: true, fromKit: true, face: 2 }, { id: 6, x: 3, y: 0, z: 3, bracket: false, fromKit: true, face: 0 }];
+    const b = Base.fromJSON(old);
+    expect(b.oldLifts).toEqual([1]);
+    b.wireOldLifts(penv);
+    expect(b.oldLifts).toEqual([]);
+    const saved = JSON.parse(JSON.stringify(b.toJSON()));
+    expect(saved.liftWires).toBe(true);
+    const back = Base.fromJSON(saved);
+    expect(back.poles).toHaveLength(2);
+    expect(back.wires).toEqual(b.wires);
+    // A second lift whose run starts in the first's tower (cells 3 and 4), clear of its cage's room (up to 2): loads,
+    // with the marker or without, as before the towers.
     const two = good();
     two.nextId = 10;
     two.lifts.push({ ...two.lifts[0], id: 5, y0: 4, y1: 8, cage: 4 });
-    expect(() => Base.fromJSON(two)).toThrow('Base is corrupt');
+    expect(Base.fromJSON(two).lifts).toHaveLength(2);
     delete two.liftWires;
     expect(Base.fromJSON(two).lifts).toHaveLength(2);
+  });
+
+  it('an old lift waits until the world is loaded over its whole wire reach', () => {
+    const base = withLift();
+    const pole = base.addPole({ x: 3, y: 0, z: 3, bracket: false, fromKit: true });
+    const j = JSON.parse(JSON.stringify(base.toJSON()));
+    delete j.liftWires;
+    const old = Base.fromJSON(j);
+    const s = liftSocket(old.lifts[0]);
+    // Its own column loaded, but not a column 9 m off: it waits.
+    old.wireOldLifts(penv, (x, z) => Math.hypot(x - s.x, z - s.z) < 9);
+    expect(old.oldLifts).toEqual([1]);
+    expect(old.wires).toEqual([]);
+    // Every column within wireReach (the square's corners too) loaded: wired.
+    old.wireOldLifts(penv, (x, z) => Math.max(Math.abs(x - s.x), Math.abs(z - s.z)) <= T.power.wireReach + 1e-6);
+    expect(old.oldLifts).toEqual([]);
+    expect(old.wires).toEqual([{ a: 1, b: pole.id }]);
+  });
+
+  it('plans no wires when they would pass the wire limit, and is still built', () => {
+    const base = new Base();
+    const pole = base.addPole({ x: 3, y: 0, z: 3, bracket: false, fromKit: true });
+    expect(planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft().open)).wires).toEqual([{ a: NEW_NODE, b: pole.id }]);
+    // Fill the base up to maxWires with wires between far poles.
+    let prev = base.addPole({ x: 100, y: 0, z: 0, bracket: false, fromKit: true }).id;
+    for (let i = 1; base.wires.length < T.power.maxWires; i++) {
+      const next = base.addPole({ x: 100 + i, y: 0, z: 0, bracket: false, fromKit: true }).id;
+      base.addWire(prev, next);
+      prev = next;
+    }
+    const p = planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft().open));
+    expect(p).toMatchObject({ wires: [], why: null });
   });
 
   it('an old save\'s lifts are wired once from their sockets, when the world is loaded about them', () => {
