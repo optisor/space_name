@@ -177,18 +177,22 @@ export function stepOff(m: LiftMule, l: Lift, y: number, open: (x: number, y: nu
 }
 
 /**
- * A still cage's idle time (equipment screens): after lift.homeAfter s still, one whose lift waits at the surface goes
- * back to its top stop, when it has power and nobody is in it (the walker in its cage's room, the mule parked on it or
- * standing on its floor).
+ * A still cage's idle time (equipment screens): after lift.homeAfter s still, empty and powered, one whose lift waits
+ * at the surface goes back to its top stop. The count starts again while it has no power or someone is in it (the
+ * walker in its cage's room, the mule parked on it or standing on its floor), so it runs from when it was last empty
+ * and powered.
  */
 function goHome(dt: number, w: LiftStepWorld, l: Lift, c: LiftCage, r: LiftRider | null): void {
+  const m = w.mule ?? null;
+  if (!w.powered(l.id) || (r && inColumn(l, r.x, r.z) && r.y >= l.cage - 0.1 && r.y <= l.cage + L.cageHeight)
+    || (m && (m.parkedOn === l.id || muleRides(m, l)))) {
+    c.idle = 0;
+    return;
+  }
   c.idle += dt;
   if (c.idle < L.homeAfter) return;
   const home = w.home?.(l) ?? null;
-  if (home === null || Math.abs(c.y - home) <= 1e-6 || !w.powered(l.id)) return;
-  if (r && inColumn(l, r.x, r.z) && r.y >= l.cage - 0.1 && r.y <= l.cage + L.cageHeight) return;
-  const m = w.mule ?? null;
-  if (m && (m.parkedOn === l.id || muleRides(m, l))) return;
+  if (home === null || Math.abs(c.y - home) <= 1e-6) return;
   c.target = home;
 }
 

@@ -422,6 +422,33 @@ describe('a lift that waits at the surface (equipment screens)', () => {
     }
   });
 
+  it('counts the 20 s from when the walker left the cage, not from when it stopped', () => {
+    const r = rig({ home: 0 });
+    frames(r, 25);
+    expect(r.cage.target).toBeNull();
+    r.player.x = OUT[0]; r.player.y = OUT[1]; r.player.z = OUT[2];
+    frames(r, 1);
+    expect(r.cage.target).toBeNull();
+    frames(r, 18.9);
+    expect(r.cage.target).toBeNull();
+    frames(r, 0.2);
+    expect(r.cage.target).toBe(0);
+  });
+
+  it('counts the 20 s from when power came back, not from when it stopped', () => {
+    const o = { at: OUT, home: 0, powered: false };
+    const r = rig(o);
+    frames(r, 30);
+    expect(r.cage.target).toBeNull();
+    o.powered = true;
+    frames(r, 1);
+    expect(r.cage.target).toBeNull();
+    frames(r, 18.9);
+    expect(r.cage.target).toBeNull();
+    frames(r, 0.2);
+    expect(r.cage.target).toBe(0);
+  });
+
   it('waits a further 20 s after a trip', () => {
     const r = rig({ at: OUT, home: 0 });
     frames(r, 15);

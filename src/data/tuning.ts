@@ -411,7 +411,6 @@ export const TUNING = {
     storage: {
       kg: 10000,          // most a unit holds, blocks and ore: about 4 to 6 rock blocks; bigger models later
       fullBelowKg: 1500,  // room under which its light turns amber: no room for a light block
-      useReach: 2.5,      // m within which E opens it
       closeReach: 4,      // m past which its screen closes
       spotStep: 0.5,      // m between the points tried for a hand-off spot
       spotSide: 1,        // m either side of the line between the posts that points are tried

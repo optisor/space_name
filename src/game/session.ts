@@ -2179,6 +2179,7 @@ export class GameSession {
     const b = this.build;
     if (!b || !this.outside()) return;
     this.swapLeft = 0;
+    this.closePiece();
     this.menu.open();
     b.start(this.yaw);
     // The screen looked at on foot is forgotten while build mode aims its own pieces.
@@ -3160,7 +3161,8 @@ export class GameSession {
   private stepScreenAim(): void {
     if (this.build?.open) return;
     let id: number | null = null;
-    if (!this.aboard) {
+    // A panel open over the view (a piece's screen, the builder's, the lift's) hides the aim behind it.
+    if (!this.aboard && !this.panelOpen()) {
       const dir = this.scene.camera.getWorldDirection(this.ray), e = this.eye, r = T.screens.reach;
       const ground = this.scene.dig?.aim(e, dir, r)?.dist ?? Infinity;
       id = screenLooked(this.base, e, dir, r, ground);
@@ -3169,6 +3171,17 @@ export class GameSession {
     const box = id === null ? null : screenBox(this.base, id, this.screenBoxOut);
     if (box) this.aimGlow?.fit(box);
     else this.aimGlow?.hide();
+  }
+
+  /** A panel is open over the view: a piece's full screen, the builder screen or the lift's panel. */
+  private panelOpen(): boolean {
+    return this.pieceOpen !== null || this.builderOpen || this.liftOpen !== null;
+  }
+
+  /** The player stands in some lift's cage (E there opens its stop panel). */
+  private inAnyCage(): boolean {
+    for (const l of this.base.lifts) if (this.inCage(l)) return true;
+    return false;
   }
 
   /** A storage unit's light: amber once it has no room for a light block (logistics design, 3). */
@@ -3516,7 +3529,8 @@ export class GameSession {
 
   private hud(): HudState {
     const s = this.scene, a = s.aimed(), info = s.aimedBlock(), damage = s.dig?.damage;
-    const aim = this.aboard ? null : this.aimedThing(), d = aim?.drop ?? null, lying = aim?.item?.item ?? null;
+    const panel = this.panelOpen();
+    const aim = this.aboard || panel ? null : this.aimedThing(), d = aim?.drop ?? null, lying = aim?.item?.item ?? null;
     const pl = this.player, l = this.lander.at, m = this.mule;
     const ids = this.planet?.meta.geology.commodities ?? [];
     const limit = this.suitLimit(), bag = this.bag();
@@ -3553,7 +3567,7 @@ export class GameSession {
         state: m.stuck ? 'Stuck' : m.waiting ? 'Waiting' : m.mode === 'follow' ? 'Following' : 'Staying',
         kg: m.cargo.kg(), dist: mb.dist, bearing: mb.bearing, near: !!near, load: this.lines(m.cargo, ids),
       },
-      aimed: a && info?.exists && damage
+      aimed: !panel && a && info?.exists && damage
         ? { name: material(info.material).name, crack: crackStage(damage.get(a.block), health(info.hardness, info.fractured)) }
         : null,
       drop: lying ? `${itemTitle(slotView(lying, this.chargeOf)!)} · ${formatMass(itemMass(lying))}`
@@ -3567,8 +3581,9 @@ export class GameSession {
       port: portHint({ aboard: this.aboard, portOpen: this.portOpen || this.storageOpen !== null, portLooked: this.lander.portLooked(this.eye, this.scene.camera.getWorldDirection(this.ray)) }),
       screen: screenHint({
         aboard: this.aboard,
-        open: this.portOpen || this.storageOpen !== null || this.pieceOpen !== null || this.builderOpen || this.liftOpen !== null,
-        screen: this.screenAimed === null ? null : this.screenName(this.screenAimed),
+        open: this.portOpen || this.storageOpen !== null || panel,
+        // In a cage E opens its stop panel, whatever screen the aim box catches.
+        screen: this.screenAimed === null || this.inAnyCage() ? null : this.screenName(this.screenAimed),
       }),
       room: this.roomLine(),
       build: this.build?.open ? this.buildHud(this.build) : null,
