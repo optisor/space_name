@@ -4,6 +4,7 @@ import { MODULES, type ModuleKind } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base, type NewModule } from '../../src/game/base';
 import { BaseView, MODULE_KEY } from '../../src/game/baseView';
+import { CABLE_PIECES } from '../../src/game/solarRows';
 import { ModelMaterials } from '../../src/game/itemModels';
 import { towerScreen } from '../../src/game/moduleModels';
 
@@ -21,6 +22,23 @@ function stage() {
 const MOUNT = { x: 0.49, y: 1.55, z: -0.77, yaw: -Math.PI / 2 };
 
 describe('the base view', () => {
+  it("lays each row's cables in the wire lines and shows only the first panel's screen", () => {
+    const { view } = stage();
+    const base = new Base();
+    const ids = [0, 4, 8].map((x) => base.add({ kind: 'solar', x, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2] }).id);
+    view.sync(base, false);
+    view.update(base, 0);
+    expect(view.wireLines.geometry.drawRange.count).toBe(2 * CABLE_PIECES * 2);
+    expect(view.wireLines.visible).toBe(true);
+    expect(view.modelOf(ids[0])!.screenParts!.every((p) => p.visible)).toBe(true);
+    expect(view.modelOf(ids[1])!.screenParts!.every((p) => !p.visible)).toBe(true);
+    base.takeBack({ kind: 'module', module: base.get(ids[0])! });
+    view.sync(base, false);
+    view.update(base, 0);
+    expect(view.wireLines.geometry.drawRange.count).toBe(CABLE_PIECES * 2);
+    expect(view.modelOf(ids[1])!.screenParts!.every((p) => p.visible)).toBe(true);
+  });
+
   it("puts a hatch-screen stand-in, the leak marker, the port's arm and the wire lines in the scene from the start, shown until warmed", () => {
     const { added, view } = stage();
     expect(added.map((a) => a.key)).toEqual([MODULE_KEY, MODULE_KEY, MODULE_KEY, MODULE_KEY]);

@@ -88,7 +88,7 @@ describe('the power pieces in the base view', () => {
     view.update(base, 0);
     const lines = view.wireLines;
     const pos = lines.geometry.getAttribute('position') as THREE.BufferAttribute;
-    expect(pos.count).toBe(P.maxWires * P.wireSegments * 2);
+    expect(pos.count).toBe((P.maxWires + T.base.solarRow.maxCables) * P.wireSegments * 2);
     expect(lines.geometry.drawRange.count).toBe(P.wireSegments * 2);
     const pa = wirePoint(base, a.id)!, pb = wirePoint(base, b.id)!;
     near(new THREE.Vector3().fromBufferAttribute(pos, 0), pa);

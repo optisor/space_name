@@ -4,11 +4,12 @@ import { buildArm, type ArmModel } from './armModel';
 import { hatchYaw, wirePoint, type Base } from './base';
 import { makeCanvas, paintScreen, paintWorldScreen } from './cockpit';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
+import { writeCable } from './solarRows';
 import { liftTop, type StopOpening } from './lift';
 import type { ScreenMount } from './screenMounts';
 import { screenKind } from './pieceSettings';
 import {
-  buildCallButton, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, placeTowerScreen, setLegs, setStoreLight, setUnfold,
+  buildCallButton, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, placeTowerScreen, setLegs, setScreenShown, setStoreLight, setUnfold,
   type HatchModel, type ModuleModel, type PowerModel,
 } from './moduleModels';
 import type { Cell } from './rooms';
@@ -168,7 +169,7 @@ export class BaseView {
     this.leak = new LeakMarker(add, detach);
     this.portArm = buildArm(mats);
     add(this.portArm.root, MODULE_KEY);
-    this.wireLines = wireLines(P.maxWires, new THREE.LineBasicMaterial({ color: P.colours.wire }));
+    this.wireLines = wireLines(P.maxWires + T.base.solarRow.maxCables, new THREE.LineBasicMaterial({ color: P.colours.wire }));
     add(this.wireLines, MODULE_KEY);
   }
 
@@ -286,6 +287,7 @@ export class BaseView {
       model.root.traverse((c) => {
         if (c instanceof THREE.Mesh) c.castShadow = c.receiveShadow = true;
       });
+      if (m.kind === 'solar') setScreenShown(model, base.screenShown(m.id));
       this.add(model.root, MODULE_KEY);
       this.shown.set(m.id, { model, age: unfold ? 0 : B.unfold });
       // A water extractor's or a storage unit's arm (machine arms design, 2; logistics design, 3), from the shared
@@ -447,9 +449,18 @@ export class BaseView {
       k = writeWire(arr, k, a, b);
       drawn++;
     }
+    // Each row's cables (solar rows), on the ground, after the wires, in the wires' colour.
+    let cables = 0;
+    for (const c of base.rows().cables) {
+      if (cables >= T.base.solarRow.maxCables) break;
+      const a = base.get(c.a), b = base.get(c.b);
+      if (!a || !b) continue;
+      k = writeCable(arr, k, a, b);
+      cables++;
+    }
     pos.needsUpdate = true;
-    this.wireLines.geometry.setDrawRange(0, drawn * P.wireSegments * 2);
-    this.wireLines.visible = !this.isWarmed || drawn > 0;
+    this.wireLines.geometry.setDrawRange(0, k / 3);
+    this.wireLines.visible = !this.isWarmed || k > 0;
   }
 
   /** Each frame: unfolding, the hatch screens when the rooms changed, the wires when the base changed, and lamp glass. */
@@ -457,6 +468,11 @@ export class BaseView {
     if (base.revision !== this.wireRev) {
       this.wireRev = base.revision;
       this.drawWires(base);
+      // Only a row's first panel shows its screen (solar rows).
+      for (const m of base.modules) {
+        const s = m.kind === 'solar' ? this.shown.get(m.id) : undefined;
+        if (s) setScreenShown(s.model, base.screenShown(m.id));
+      }
     }
     if (base.powerRevision !== this.powerRev) {
       this.powerRev = base.powerRevision;

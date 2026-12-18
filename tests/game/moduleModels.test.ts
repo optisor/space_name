@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MODULES, MODULE_KINDS } from '../../src/data/modules';
 import { ModelMaterials } from '../../src/game/itemModels';
 import { TUNING as T } from '../../src/data/tuning';
-import { buildLiftCage, buildLiftRun, buildLiftTower, buildModule, ghostMaterial, paintGhost, setLegs, placeTowerScreen, setUnfold, towerScreen } from '../../src/game/moduleModels';
+import { buildLiftCage, buildLiftRun, buildLiftTower, buildModule, ghostMaterial, paintGhost, setLegs, placeTowerScreen, setScreenShown, setUnfold, towerScreen } from '../../src/game/moduleModels';
 import { screenMount } from '../../src/game/screenMounts';
 
 describe('machine models', () => {
@@ -156,6 +156,17 @@ describe('lift models', () => {
 describe('status screens on the models (equipment screens)', () => {
   const KINDS = ['battery', 'solar', 'extractor', 'generator', 'storage'] as const;
   const normal = (m: THREE.Mesh): THREE.Vector3 => new THREE.Vector3(0, 0, 1).applyQuaternion(m.getWorldQuaternion(new THREE.Quaternion()));
+
+  it("keeps the solar array's screen, its plate and its post as parts that hide together", () => {
+    const m = buildModule('solar', new ModelMaterials());
+    expect(m.screenParts).toHaveLength(3);
+    expect(m.screenParts).toContain(m.screen);
+    setScreenShown(m, false);
+    expect(m.screenParts!.every((p) => !p.visible)).toBe(true);
+    setScreenShown(m, true);
+    expect(m.screenParts!.every((p) => p.visible)).toBe(true);
+    expect(buildModule('battery', new ModelMaterials()).screenParts).toBeUndefined();
+  });
 
   it('puts a screen at its mount on every screen kind, in the body, drawn dark when no screen material is given', () => {
     const mats = new ModelMaterials();

@@ -5,6 +5,7 @@ import { BUILD_KINDS } from '../../src/data/modules';
 import { Base, MOUNT_SIDES, NEW_NODE, accessPoint, dirFacing, liftSocket, planLamp, planPole, polePoint, type BeltEnv, type LiftPlacement, type Placement, type HatchEnv, type PlaceEnv, type PowerEnv } from '../../src/game/base';
 import { BuildMode, aimUpBeltCell, snapYaw, type BuildEnv } from '../../src/game/buildMode';
 import { ModelMaterials } from '../../src/game/itemModels';
+import { CABLE_PIECES } from '../../src/game/solarRows';
 import { liftTop } from '../../src/game/lift';
 import type { Solidity } from '../../src/game/player';
 import type { Vec3 } from '../../src/voxel/solidity';
@@ -58,6 +59,25 @@ describe('build mode', () => {
     b.turn(1);
     // The aim meets the ground at (20, 0, 0); the slot past a's +x end is at (21, 0.5).
     expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, env())).toMatchObject({ kind: 'solar', x: 21, z: 0.5, yaw: 0, next: a.id, why: null });
+  });
+
+  it("draws a snapped ghost's cable to the panel it touches, and hides the ghost's screen", () => {
+    const { b, added, lines } = mode();
+    const base = new Base();
+    base.add({ kind: 'solar', x: 17, y: 0.2, z: 0.5, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit: true });
+    b.start(0);
+    b.choose(BUILD_KINDS.indexOf('solar'));
+    const p = b.update(0.016, base, EYE, AT_GROUND, FLAT, env()) as Placement;
+    expect(p.next).toBeDefined();
+    const w = lines[0] as THREE.LineSegments;
+    expect(w.visible).toBe(true);
+    expect(w.geometry.drawRange.count).toBe(CABLE_PIECES * 2);
+    const pos = w.geometry.getAttribute('position');
+    expect(pos.getX(0)).toBeCloseTo(17, 5);
+    expect(pos.getX(CABLE_PIECES * 2 - 1)).toBeCloseTo(21, 5);
+    const screens: THREE.Object3D[] = [];
+    added[0].traverse((c) => { if (c.name === 'screen') screens.push(c); });
+    expect(screens.every((s) => !s.visible)).toBe(true);
   });
 
   it('chooses among the three machines, the hatch and the storage unit, and turns a hatch a quarter at a time', () => {

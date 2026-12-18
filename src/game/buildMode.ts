@@ -9,9 +9,10 @@ import {
 import { MODULE_KEY, wireLines, writeWire } from './baseView';
 import { buildBeltMetre, buildUpBeltMetre } from './beltView';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
+import { writeCable } from './solarRows';
 import { liftTop } from './lift';
 import {
-  buildHatch, buildLiftGhost, buildModule, buildPole, buildPoleLamp, buildWallLamp, ghostMaterial, ghostWireMaterial, mountOn, paintGhost, setLegs, type ModuleModel,
+  buildHatch, buildLiftGhost, buildModule, buildPole, buildPoleLamp, buildWallLamp, ghostMaterial, ghostWireMaterial, mountOn, paintGhost, setLegs, setScreenShown, type ModuleModel,
 } from './moduleModels';
 import type { Solidity } from './player';
 import type { Cell } from './rooms';
@@ -116,7 +117,7 @@ export class BuildMode {
   placement: BuildPlacement | null = null;
   private readonly material = ghostMaterial();
   /** The wires the placement would make (lift power tower), in the ghost's colours, drawn as the base's wires hang. */
-  readonly wires = wireLines(GHOST_WIRES, ghostWireMaterial());
+  readonly wires = wireLines(GHOST_WIRES + 1, ghostWireMaterial());
   private ghostKind: GhostKind = 'solar';
   private ghost: Ghost;
   private since = Infinity;
@@ -282,7 +283,11 @@ export class BuildMode {
     } else {
       g.root.position.set(p.x, p.y, p.z);
       g.root.rotation.y = p.yaw;
-      if (g.model) setLegs(g.model, p.legs);
+      if (g.model) {
+        setLegs(g.model, p.legs);
+        // A panel joining a row is never its first.
+        setScreenShown(g.model, p.kind !== 'solar' || p.next === undefined);
+      }
     }
     g.root.visible = true;
     this.material.color.setHex(p.why ? B.ghostBad : B.ghostOk);
@@ -306,9 +311,14 @@ export class BuildMode {
         drawn++;
       }
     }
+    // A snapped solar array's cable to the panel it touches (solar rows), in the ghost's green.
+    if (!p.why && 'legs' in p && p.next !== undefined) {
+      const nb = base.get(p.next);
+      if (nb) k = writeCable(arr, k, nb, { id: NEW_NODE, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs });
+    }
     pos.needsUpdate = true;
-    lines.geometry.setDrawRange(0, drawn * T.power.wireSegments * 2);
-    lines.visible = drawn > 0;
+    lines.geometry.setDrawRange(0, k / 3);
+    lines.visible = k > 0;
   }
 
   private makeGhost(kind: GhostKind): Ghost {

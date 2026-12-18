@@ -25,6 +25,13 @@ export interface ModuleModel {
   socket?: THREE.Mesh;
   /** The status screen's plane (equipment screens), on the pieces that have one, in the body. */
   screen?: THREE.Mesh;
+  /** A solar array's screen, its plate and its post: hidden on a panel that isn't its row's first (solar rows). */
+  screenParts?: THREE.Mesh[];
+}
+
+/** Shows or hides a solar array's screen with its plate and post (solar rows); nothing for another machine. */
+export function setScreenShown(m: ModuleModel, shown: boolean): void {
+  if (m.screenParts) for (const p of m.screenParts) p.visible = shown;
 }
 
 /** The two panels of a storage unit's light, in the body (so they unfold with it); `setStoreLight` shows one. */
@@ -161,12 +168,14 @@ function mast(g: THREE.Group, m: ModelMaterials, kind: ModuleKind): THREE.Mesh {
  * A status screen (equipment screens) at its mount: the hatch screen's plane, drawn with `screen` (else dark), in front
  * of a dark back plate 0.04 m larger and 0.02 m thick, a hair behind it. The plane.
  */
-function screenAt(g: THREE.Object3D, m: ModelMaterials, at: ScreenMount, screen?: THREE.Material): THREE.Mesh {
+function screenAt(g: THREE.Object3D, m: ModelMaterials, at: ScreenMount, screen?: THREE.Material, parts?: THREE.Mesh[]): THREE.Mesh {
   const [sw, sh] = B.hatch.screenSize, back = 0.011, nx = Math.sin(at.yaw), nz = Math.cos(at.yaw), dark = m.get(C.dark);
-  part(new THREE.BoxGeometry(sw + 0.04, sh + 0.04, 0.02), dark, g, at.x - nx * back, at.y, at.z - nz * back).rotation.y = at.yaw;
+  const plate = part(new THREE.BoxGeometry(sw + 0.04, sh + 0.04, 0.02), dark, g, at.x - nx * back, at.y, at.z - nz * back);
+  plate.rotation.y = at.yaw;
   const plane = part(new THREE.PlaneGeometry(sw, sh), screen ?? dark, g, at.x, at.y, at.z);
   plane.rotation.y = at.yaw;
   plane.name = 'screen';
+  parts?.push(plate, plane);
   return plane;
 }
 
@@ -182,10 +191,11 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   else if (kind === 'battery') battery(body, mats);
   else generator(body, mats);
   let plane: THREE.Mesh | undefined;
+  const parts: THREE.Mesh[] = [];
   if (kind === 'solar' || kind === 'battery' || kind === 'extractor' || kind === 'generator' || kind === 'storage') {
     // The solar array's stands on a post under the panel's low front edge, inside its footprint.
-    if (kind === 'solar') part(new THREE.BoxGeometry(0.06, 1.0, 0.06), mats.get(PC.pole, { metal: 0.5, rough: 0.45 }), body, 0, 0.5, -1.0);
-    plane = screenAt(body, mats, screenMount(kind), screen);
+    if (kind === 'solar') parts.push(part(new THREE.BoxGeometry(0.06, 1.0, 0.06), mats.get(PC.pole, { metal: 0.5, rough: 0.45 }), body, 0, 0.5, -1.0));
+    plane = screenAt(body, mats, screenMount(kind), screen, kind === 'solar' ? parts : undefined);
   }
   const d = MODULES[kind], leg = mats.get(C.trim, { metal: 0.4, rough: 0.5 });
   const legs = CORNERS.map(([sx, sz]) =>
@@ -194,6 +204,7 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   if (lights) model.lights = lights;
   if (socket) model.socket = socket;
   if (plane) model.screen = plane;
+  if (kind === 'solar') model.screenParts = parts;
   setLegs(model, [B.legMin, B.legMin, B.legMin, B.legMin]);
   return model;
 }

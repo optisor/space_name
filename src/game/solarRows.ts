@@ -37,6 +37,31 @@ export function besideOf(a: RowPanel, b: RowPanel): -1 | 0 | 1 {
 /** The ground under a panel's middle: its floor less its mean leg (exact on a flat slope). */
 export const groundUnder = (p: RowPanel): number => p.y - (p.legs[0] + p.legs[1] + p.legs[2] + p.legs[3]) / 4;
 
+/** Line pieces per cable: down the first stand, along the ground, up the second. */
+export const CABLE_PIECES = 3;
+
+function put(arr: Float32Array, k: number, x: number, y: number, z: number): number {
+  arr[k] = x;
+  arr[k + 1] = y;
+  arr[k + 2] = z;
+  return k + 3;
+}
+
+/**
+ * Writes a cable (solar rows) into line positions from float `k`, two points a piece: from the foot of a's stand (the
+ * middle of its floor) down to solarRow.cableLift over the ground under it, straight along to the same over the
+ * ground under b's, and up to b's stand foot. The next free float. Allocates nothing.
+ */
+export function writeCable(arr: Float32Array, k: number, a: RowPanel, b: RowPanel): number {
+  const ga = groundUnder(a) + R.cableLift, gb = groundUnder(b) + R.cableLift;
+  k = put(arr, k, a.x, a.y, a.z);
+  k = put(arr, k, a.x, ga, a.z);
+  k = put(arr, k, a.x, ga, a.z);
+  k = put(arr, k, b.x, gb, b.z);
+  k = put(arr, k, b.x, gb, b.z);
+  return put(arr, k, b.x, b.y, b.z);
+}
+
 export interface SolarRows {
   /** Each panel's row head: the lowest id of its row (a lone panel heads its own). */
   head: Map<number, number>;

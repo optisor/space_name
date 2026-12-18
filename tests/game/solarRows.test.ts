@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { PITCH, besideOf, snapSlot, solarRows, type RowPanel } from '../../src/game/solarRows';
+import { CABLE_PIECES, PITCH, besideOf, groundUnder, snapSlot, writeCable, solarRows, type RowPanel } from '../../src/game/solarRows';
 
 const LEGS = [0.2, 0.2, 0.2, 0.2];
 const panel = (id: number, x: number, z = 0, yaw = 0, y = 0.2): RowPanel => ({ id, x, y, z, yaw, legs: LEGS });
@@ -59,5 +59,17 @@ describe('solar rows', () => {
     expect(s.x).toBeCloseTo(want.x, 9);
     expect(s.z).toBeCloseTo(want.z, 9);
     expect(s.yaw).toBe(t);
+  });
+
+  it('lays a cable from stand foot to stand foot, straight along the ground under them', () => {
+    const lift = T.base.solarRow.cableLift;
+    const a = { ...panel(1, 0), legs: [0.2, 0.4, 0.4, 0.2] }, b = { ...panel(2, 4), legs: [0.4, 0.6, 0.6, 0.4] };
+    expect(groundUnder(a)).toBeCloseTo(-0.1, 9);
+    expect(CABLE_PIECES * 2).toBeLessThanOrEqual(T.power.wireSegments * 2); // fits one wire's room in the wire lines
+    const arr = new Float32Array(CABLE_PIECES * 6);
+    expect(writeCable(arr, 0, a, b)).toBe(CABLE_PIECES * 6);
+    const pts = [0, 1, 2, 3, 4, 5].map((i) => [arr[i * 3], arr[i * 3 + 1], arr[i * 3 + 2]]);
+    const want = [[0, 0.2, 0], [0, -0.1 + lift, 0], [0, -0.1 + lift, 0], [4, -0.3 + lift, 0], [4, -0.3 + lift, 0], [4, 0.2, 0]];
+    pts.forEach((p, i) => p.forEach((c, j) => expect(c).toBeCloseTo(want[i][j], 5)));
   });
 });
