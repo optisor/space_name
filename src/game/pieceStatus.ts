@@ -35,7 +35,7 @@ const kw1 = (v: number): string => `${v.toFixed(1)} kW`;
 
 /** Real seconds as "m:ss" or "h:mm:ss", as the cockpit's clock. */
 export function clockText(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds));
+  const s = Number.isFinite(seconds) ? Math.max(0, Math.round(seconds)) : 0;
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   const ss = String(r).padStart(2, '0');
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
@@ -91,7 +91,8 @@ const usersText = (n: number): string => `${n} ${n === 1 ? 'user' : 'users'}`;
 
 function battery(base: Base, id: number, title: ScreenLine): PieceStatus {
   const kwh = base.charge.get(id) ?? 0, kw = base.power.battery.get(id) ?? 0, ts = B.timeScale;
-  const charge: ScreenLine = { text: `Charge ${Math.round((kwh / T.power.batteryKWh) * 100)}% · ${kwh.toFixed(1)} kWh`, bar: kwh / T.power.batteryKWh };
+  const share = Math.min(1, Math.max(0, kwh / T.power.batteryKWh));
+  const charge: ScreenLine = { text: `Charge ${Math.round(share * 100)}% · ${kwh.toFixed(1)} kWh`, bar: share };
   const net = netLine(base, id);
   let head: string, time: string | null = null;
   if (kw > EPS) { head = `Giving ${kw1(kw)}`; time = `${clockText((kwh / kw) * 3600 / ts)}`; }
@@ -106,7 +107,7 @@ function battery(base: Base, id: number, title: ScreenLine): PieceStatus {
 }
 
 function solar(base: Base, id: number, w: StatusWorld, title: ScreenLine): PieceStatus {
-  const sun = Math.round(Math.min(1, Math.max(0, w.sun)) * 100);
+  const sun = Number.isFinite(w.sun) ? Math.round(Math.min(1, Math.max(0, w.sun)) * 100) : 0;
   const sunLine: ScreenLine = { text: `Sun ${sun}%`, bar: sun / 100 };
   const on = base.setting(id, 'solar').on, kw = base.power.solar.get(id) ?? 0, most = MODULES.solar.kw;
   const net = netLine(base, id), n = usersText(users(base, id));
@@ -174,7 +175,7 @@ function lift(base: Base, l: Lift, w: StatusWorld, title: ScreenLine): PieceStat
   const wired = base.wires.some((x) => x.a === l.id || x.b === l.id), why = base.liftNoPower(l.id);
   const kw = liftKW(l);
   const power: ScreenLine = !wired ? { text: 'Not wired', warn: true } : why ? { text: why, warn: true } : { text: `Power ${kw1(kw)}` };
-  const world = [title, cage, power, { text: `${v.stops.length} stops` }];
+  const world = [title, cage, power, { text: `${v.stops.length} ${v.stops.length === 1 ? 'stop' : 'stops'}` }];
   const full: ScreenLine[] = [
     cage,
     wired ? { text: `Wired · ${kw1(kw)} while moving` } : { text: 'Not wired', warn: true },

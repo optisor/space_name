@@ -42,14 +42,14 @@ describe('pieceStatus', () => {
     b.charge.set(id, 9);
     setPower(b, { battery: new Map([[id, 2.5]]), netOf: new Map([[id, 1]]) });
     expect(pieceStatus(b, id, world())!.world).toEqual([
-      { text: 'BATTERY 1' }, { text: 'Charge 45% · 9.0 kWh', bar: 0.45 }, { text: 'Giving 2.5 kW · empty in 4:30' }, { text: 'Network 1' }]);
-    expect(pieceStatus(b, id, world())!.full.map((l) => l.text)).toEqual(['Charge 45% · 9.0 kWh', 'Giving 2.5 kW', 'Empty in 4:30', 'Network 1']);
+      { text: 'BATTERY 1' }, { text: 'Charge 45% \u00b7 9.0 kWh', bar: 0.45 }, { text: 'Giving 2.5 kW \u00b7 empty in 4:30' }, { text: 'Network 1' }]);
+    expect(pieceStatus(b, id, world())!.full.map((l) => l.text)).toEqual(['Charge 45% \u00b7 9.0 kWh', 'Giving 2.5 kW', 'Empty in 4:30', 'Network 1']);
     setPower(b, { battery: new Map([[id, -1]]) });
-    expect(pieceStatus(b, id, world())!.world[2].text).toBe('Charging 1.0 kW · full in 13:45');
+    expect(pieceStatus(b, id, world())!.world[2].text).toBe('Charging 1.0 kW \u00b7 full in 13:45');
     setPower(b, { battery: new Map([[id, 0]]) });
     expect(pieceStatus(b, id, world())!.world[2].text).toBe('Idle');
     b.setSetting(id, 'mode', 'charge'); b.setSetting(id, 'priority', 'high');
-    expect(pieceStatus(b, id, world())!.world[0].text).toBe('BATTERY 1 · Only charge · High');
+    expect(pieceStatus(b, id, world())!.world[0].text).toBe('BATTERY 1 \u00b7 Only charge \u00b7 High');
     expect(pieceName(b, mod(b, 'battery').id)).toBe('Battery 2');
   });
 
@@ -57,7 +57,7 @@ describe('pieceStatus', () => {
     const b = new Base(), id = mod(b, 'solar').id;
     setPower(b, { solar: new Map([[id, 1.2]]), netOf: new Map([[id, 1]]), networks: [{ id: 1, users: 3 } as never] });
     expect(pieceStatus(b, id, world())!.world).toEqual([
-      { text: 'SOLAR ARRAY 1' }, { text: 'Sun 80%', bar: 0.8 }, { text: 'Giving 1.2 of 2.0 kW' }, { text: 'Network 1 · 3 users' }]);
+      { text: 'SOLAR ARRAY 1' }, { text: 'Sun 80%', bar: 0.8 }, { text: 'Giving 1.2 of 2.0 kW' }, { text: 'Network 1 \u00b7 3 users' }]);
     expect(pieceStatus(b, id, world())!.full.map((l) => l.text)).toEqual(['Sun 80%', 'Giving 1.2 kW', 'Most 2.0 kW', 'Network 1', '3 users']);
     b.setSetting(id, 'on', false);
     expect(pieceStatus(b, id, world())!.world[2]).toEqual({ text: 'Switched off', warn: true });
@@ -73,7 +73,7 @@ describe('pieceStatus', () => {
     };
     const r = st('running', 1.5);
     expect(r.world.length).toBeLessThanOrEqual(4);
-    expect(r.world[1].text).toBe('Melting ice · 1.5 kW');
+    expect(r.world[1].text).toBe('Melting ice \u00b7 1.5 kW');
     expect(r.world[2]).toEqual({ text: 'Water 1 / 2 t', bar: 0.5 });
     expect(r.world[3].text).toBe('Ice in the hold: 3');
     expect(r.full.map((l) => l.text).slice(0, 2)).toEqual(['Melting ice', 'Using 1.5 kW']);
@@ -83,9 +83,9 @@ describe('pieceStatus', () => {
     b.setSetting(id, 'stopAt', 0.9);
     expect(st('waterFull').world[1].text).toBe('Water store at 90%');
     expect(st('off').world[1].text).toBe('Switched off');
-    expect(pieceStatus(b, id, world())!.world[0].text).toBe('WATER EXTRACTOR 1 · Stop at 90%');
+    expect(pieceStatus(b, id, world())!.world[0].text).toBe('WATER EXTRACTOR 1 \u00b7 Stop at 90%');
     b.setSetting(id, 'on', false);
-    expect(pieceStatus(b, id, world())!.world[0].text).toBe('WATER EXTRACTOR 1 · Off · Stop at 90%');
+    expect(pieceStatus(b, id, world())!.world[0].text).toBe('WATER EXTRACTOR 1 \u00b7 Off \u00b7 Stop at 90%');
     vi.restoreAllMocks();
   });
 
@@ -95,7 +95,7 @@ describe('pieceStatus', () => {
     vi.spyOn(b, 'machineState').mockReturnValue('running');
     setPower(b, { granted: new Map([[id, 2]]) });
     const s = pieceStatus(b, id, world())!;
-    expect(s.world[1].text).toBe('Splitting water · 2.0 kW');
+    expect(s.world[1].text).toBe('Splitting water \u00b7 2.0 kW');
     expect(s.world[3].text).toBe('Water used 0.3 kg/min');
     expect(s.full[0].text).toBe('Splitting water');
     vi.restoreAllMocks();
@@ -136,11 +136,78 @@ describe('pieceStatus', () => {
     vi.spyOn(b, 'liftNoPower').mockReturnValue(null);
     const ok = pieceStatus(b, l.id, world())!;
     expect(ok.world[2].text).toBe('Power 3.0 kW');
-    expect(ok.full.map((x) => x.text)).toEqual(['At −7 m', 'Wired · 3.0 kW while moving', 'Has power', 'Stops: Surface, −7 m, −15 m']);
+    expect(ok.full.map((x) => x.text)).toEqual(['At −7 m', 'Wired \u00b7 3.0 kW while moving', 'Has power', 'Stops: Surface, −7 m, −15 m']);
     b.setSetting(l.id, 'waitsAt', 'surface');
-    expect(ok && pieceStatus(b, l.id, world())!.world[0].text).toBe('LIFT 1 · Waits at surface');
+    expect(ok && pieceStatus(b, l.id, world())!.world[0].text).toBe('LIFT 1 \u00b7 Waits at surface');
     expect(pieceName(b, big.id)).toBe('Big lift 1');
     expect(pieceStatus(b, pole.id, world())).toBeNull();
     vi.restoreAllMocks();
+  });
+});
+
+describe('pieceStatus from a real power step', () => {
+  const LEGS = [0.2, 0.2, 0.2, 0.2];
+  function rig() {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    const pole = base.addPole({ x: 8, y: 0, z: -1, bracket: false, fromKit: true }).id;
+    base.addWire(solar, pole);
+    const bat = base.add({ kind: 'battery', x: 4, y: 0.2, z: 4, yaw: 0, legs: [...LEGS] }).id;
+    base.addWire(bat, pole);
+    const ext = base.add({ kind: 'extractor', x: 10, y: 0.2, z: 4, yaw: 0, legs: [...LEGS] }).id;
+    const lift = base.addLift({ x: 12, z: -3, y0: -15, y1: 0, fromKit: true }).id;
+    base.addWire(lift, pole);
+    return { base, solar, pole, bat, ext, lift };
+  }
+  const texts = (b: Base, id: number, w = world()) => pieceStatus(b, id, w)!.world.map((l) => l.text);
+
+  it('reads the battery, network, extractor and lift from a day step', () => {
+    const { base, bat, ext, lift, solar } = rig();
+    base.charge.set(bat, 5); base.hopper = 500;
+    base.step(1, 1, () => 0);
+    const net = base.power.networks[0];
+    expect(texts(base, ext)[1]).toBe(`Melting ice \u00b7 ${(base.power.granted.get(ext) ?? 0).toFixed(1)} kW`);
+    expect(base.machineState(ext)).toBe('running');
+    expect(net.users).toBeGreaterThanOrEqual(2);
+    expect(texts(base, solar, world({ sun: 1 }))[3]).toBe(`Network 1 \u00b7 ${net.users} users`);
+    expect(texts(base, bat)[3]).toBe('Network 1');
+    expect(texts(base, lift)[2]).toBe('Power 3.0 kW');
+  });
+
+  it('charges the battery from spare sun and gives at night', () => {
+    const { base, bat, lift } = rig();
+    base.charge.set(bat, 5); base.hopper = 0;
+    base.step(1, 1, () => 0);
+    expect(base.power.battery.get(bat)!).toBeLessThan(0);
+    expect(texts(base, bat)[2]).toMatch(/^Charging \d\.\d kW \u00b7 full in \d+:\d\d$/);
+    // Machines never draw on batteries: a moving lift does.
+    base.liftWants.set(lift, true);
+    base.step(1, 0, () => 0);
+    expect(base.power.battery.get(bat)!).toBeGreaterThan(0);
+    expect(texts(base, bat)[2]).toMatch(/^Giving \d\.\d kW \u00b7 empty in \d+:\d\d$/);
+  });
+
+  it('says no power for an extractor and a lift at night with an empty battery', () => {
+    const { base, ext, lift, bat } = rig();
+    base.hopper = 500;
+    base.step(1, 0, () => 0);
+    expect(base.machineState(ext)).toBe('noPower');
+    expect(pieceStatus(base, ext, world())!.world[1]).toEqual({ text: 'No power', warn: true });
+    const why = base.liftNoPower(lift)!;
+    expect(why).toBeTruthy();
+    expect(pieceStatus(base, lift, world())!.world[2]).toEqual({ text: why, warn: true });
+    expect(texts(base, bat)[2]).toBe('Idle');
+  });
+});
+
+describe('odd values', () => {
+  it('guards NaN, one stop and a battery over its size', () => {
+    expect(clockText(NaN)).toBe('0:00');
+    const b = new Base(), s = mod(b, 'solar').id, bat = mod(b, 'battery').id;
+    expect(pieceStatus(b, s, world({ sun: NaN }))!.world[1]).toEqual({ text: 'Sun 0%', bar: 0 });
+    b.charge.set(bat, 25);
+    expect(pieceStatus(b, bat, world())!.world[1]).toEqual({ text: 'Charge 100% \u00b7 25.0 kWh', bar: 1 });
+    const l = b.addLift({ x: 0, z: 0, y0: -15, y1: 0, fromKit: true });
+    expect(pieceStatus(b, l.id, world({ lift: () => ({ y: 0, target: null, stops: [0] }) }))!.world[3].text).toBe('1 stop');
   });
 });
