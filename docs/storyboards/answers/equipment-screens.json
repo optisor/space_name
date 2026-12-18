@@ -1,0 +1,31 @@
+{
+  "board": "equipment-screens",
+  "answers": [
+    {
+      "question": "How do you use a piece's controls?",
+      "pick": "A",
+      "choice": "A. Point, then E",
+      "note": ""
+    },
+    {
+      "question": "Which pieces get a screen?",
+      "pick": "B",
+      "choice": "B. Machines, power and lifts",
+      "note": ""
+    },
+    {
+      "question": "How many controls?",
+      "pick": "A",
+      "choice": "A. The full list",
+      "note": ""
+    },
+    {
+      "question": "The stand, for a piece with no room for a screen",
+      "pick": "A",
+      "choice": "A. Comes with the piece",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-18T12:57:16.674Z"
+}
