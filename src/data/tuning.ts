@@ -368,9 +368,9 @@ export const TUNING = {
     cycle: 2,                // s a hatch crossing takes
     solar: { mast: 0.2, panelLow: 2, panelHigh: 3.2 }, // m: half width of the mast; the panel's lowest and highest points
     // Solar rows (solar rows design): a solar array aimed within `snap` m of a free slot past a row's end stands in it;
-    // two panels turned alike, touching in line (within `tol`, m and radians) and at most `step` m up or down are one
+    // two panels turned alike, touching in line (within `tol`, m and radians) and at most `step` m up or down (more and a mast would show through its neighbour) are one
     // row. Its cables lie `cableLift` m over the ground; at most `maxCables` are drawn.
-    solarRow: { snap: 3, step: 1, tol: 0.001, cableLift: 0.03, maxCables: 256 },
+    solarRow: { snap: 3, step: 0.7, tol: 0.001, cableLift: 0.03, maxCables: 256 },
     protect: { margin: 0.5, below: 2, above: 1 }, // m round a footprint, below the lowest leg's foot and above the roof: blocks there are kept whole
     timeScale: 48,           // machines run this many times their real rate (a 10-minute tank stands for an 8-hour suit)
     breathKgPerDay: 0.84,    // kg of oxygen a person breathes in a real day

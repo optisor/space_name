@@ -1495,6 +1495,8 @@ export class Base {
       b.oxygen = Math.min(o.oxygen, B.oxygenMaxKg);
       b.hopper = o.hopper;
       b.revision++;
+      // An old save's mixed row: every panel takes its row head's switch, so a later split can't flip one.
+      for (const [head, ids] of b.rows().rows) if (ids.length > 1) b.matchRow(head);
       return b;
     } catch {
       throw bad();
@@ -2807,9 +2809,9 @@ export const ROW_STEP = 'Not level with the row';
 
 /**
  * Works out a solar array (solar rows design): aimed within solarRow.snap of the free slot past a row's end, it stands
- * in that slot, turned as the row, touching `next`; else where aimed, as `plan` does. Snapped, the rows it touches (on
- * either side of the slot) are passed to `plan`: their wires don't refuse it (their masts stand under it) and their
- * network gets no wire (its cable joins it). It is refused ROW_STEP more than solarRow.step up or down from `next`.
+ * in that slot, turned as the row, touching `next`; else where aimed, as `plan` does. Snapped, the panels it touches (on
+ * either side of the slot) are passed to `plan`: only the wire of the one on its −x side doesn't refuse it (its mast
+ * stands under it), and their network gets no wire (its cable joins it). It is refused ROW_STEP more than solarRow.step up or down from `next`.
  */
 export function planSolar(base: Base, aim: Vec3, yaw: number, env: PlaceEnv): Placement {
   const panels = base.modules.filter((m) => m.kind === 'solar'), rows = base.rows();
@@ -2821,7 +2823,7 @@ export function planSolar(base: Base, aim: Vec3, yaw: number, env: PlaceEnv): Pl
   for (const m of panels) {
     if (besideOf(probe, m) === 0) continue;
     joined.push(m.id);
-    for (const id of rows.rows.get(rows.head.get(m.id) ?? m.id) ?? [m.id]) skip.add(id);
+    if (besideOf(probe, m) === -1) skip.add(m.id); // only the panel whose mast it stands over
   }
   // Its legs are found from the ground under the panel it touches.
   const out = plan(base, 'solar', { x: slot.x, y: groundUnder(next), z: slot.z }, slot.yaw, env, { skip, joined });

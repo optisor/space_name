@@ -1338,6 +1338,18 @@ describe('solar rows: one array', () => {
     expect(back.rows().rows.get(a)).toEqual([a, b]);
     expect(back.setting(b, 'solar').on).toBe(false);
   });
+
+  it("loads an old save's mixed row with every panel on its head's switch, so a later split can't flip one", () => {
+    const base = new Base();
+    const [a, b, c] = [0, 4, 8].map((x) => panelAt(base, x));
+    base.setSetting(a, 'on', false);
+    const j = JSON.parse(JSON.stringify(base.toJSON()));
+    j.settings = j.settings.filter((e: { id: number }) => e.id === a);   // b and c: no record, as an old save may have
+    const back = Base.fromJSON(j);
+    expect([a, b, c].map((id) => back.setting(id, 'solar').on)).toEqual([false, false, false]);
+    back.takeBack({ kind: 'module', module: back.get(b)! });
+    expect(back.setting(c, 'solar').on).toBe(false);
+  });
 });
 
 describe('planSolar (solar rows)', () => {
@@ -1380,5 +1392,28 @@ describe('planSolar (solar rows)', () => {
     base.build(p2, false);
     const net = networkOf(base);
     expect(net.get(lone)).toBe(net.get(a));
+  });
+
+  it("builds through no wire but the one to the mast it stands over: a far panel's wire still refuses it", () => {
+    const base = new Base(), a = panelAt(base, 0);
+    const p = base.addPole({ x: 11.5, y: 0, z: -2, bracket: false, fromKit: true }).id;
+    expect(base.addWire(a, p)).toBe(true);
+    const b = planSolar(base, { x: 4.5, y: 0, z: 0.3 }, 0, penv());
+    expect(b.why).toBeNull();
+    base.build(b, false);
+    expect(planSolar(base, { x: 8.5, y: 0, z: 0.3 }, 0, penv()).why).toBe(ON_WIRE);
+  });
+
+  it('refuses a panel more than 0.7 m up or down from the one it touches, and takes 0.6 m', () => {
+    expect(T.base.solarRow.step).toBe(0.7);
+    const base = new Base();
+    panelAt(base, 0);
+    const lowBy = (d: number): Solidity => (x, y) => (x >= 2 ? -d : 0) - y;
+    // A panel 0.8 m lower on the +x side would show the mast through it; 0.6 m is fine.
+    expect(planSolar(base, { x: 4, y: -0.6, z: 0 }, 0, penv({ world: lowBy(0.8) })).why).toBe(ROW_STEP);
+    expect(planSolar(base, { x: 4, y: -0.4, z: 0 }, 0, penv({ world: lowBy(0.6) })).why).toBeNull();
+    // From the -x end, the panel above its neighbour by 0.8 m is refused too.
+    const high: Solidity = (x, y) => (x <= -2 ? 0.8 : 0) - y;
+    expect(planSolar(base, { x: -4, y: 0.8, z: 0 }, 0, penv({ world: high })).why).toBe(ROW_STEP);
   });
 });

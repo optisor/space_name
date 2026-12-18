@@ -31,10 +31,10 @@ screen stands on a post.
   the row as under one panel.
 - **The same way.** Every panel of a row has the same turn.
 - **Level enough.** Each panel stands on its own legs, so a row can follow gentle ground. Two touching panels whose
-  floors are more than 1 m apart are not in one row.
+  floors are more than 0.7 m apart are not in one row.
 
 What makes a row is only where the panels stand: two solar arrays turned alike, their middles 4 m apart along their x
-and in line, at most 1 m up or down from each other, are neighbours. A row is a chain of neighbours. Nothing new is
+and in line, at most 0.7 m up or down from each other, are neighbours. A row is a chain of neighbours. Nothing new is
 saved.
 
 ## Placing: the snap
@@ -46,7 +46,7 @@ saved.
 - **A gap of one panel.** The slot between two rows in line belongs to both. A panel placed there joins them into one
   row.
 - **Red in the slot.** A slot the panel can't stand in (rock, a machine, too steep) shows the ghost red there with the
-  reason, as anywhere else. More than 1 m up or down from the panel it touches, it is red with "Not level with the row".
+  reason, as anywhere else. More than 0.7 m up or down from the panel it touches, it is red with "Not level with the row".
 - **Free further out.** Aimed more than 3 m from every slot, the ghost stands where you aim and turns with the wheel,
   as today.
 - **The ghost.** A snapped ghost shows the cable it would lay, in the ghost's green. It shows no screen, since only the
@@ -124,9 +124,9 @@ Each ruling says what it costs if it is wrong.
 - **Nearest slot wins; a tie goes to the row built first.** *(added)* *If wrong:* between two rows the ghost may join
   the one you didn't mean; you move the aim a little.
 - **Rows are found from placement, not saved.** *(added)* Two panels are neighbours when they are turned alike (within
-  0.001 rad), 4 m apart along their x and in line (within 1 mm), and no more than 1 m up or down. *If wrong:* two panels
+  0.001 rad), 4 m apart along their x and in line (within 1 mm), and no more than 0.7 m up or down. *If wrong:* two panels
   in an old save that happen to touch in line join on load.
-- **A row steps at most 1 m.** *(added)* A snapped panel more than 1 m up or down from the panel it touches is refused
+- **A row steps at most 0.7 m.** *(changed from 1 m after the final review: a mast stands 1.86 m over its own floor and the next panel's underside is about 2.58 m, so over about 0.72 m of step the mast shows through its neighbour)* A snapped panel more than 0.7 m up or down from the panel it touches is refused
   with "Not level with the row". *If wrong:* a row can't climb a steep hill; you start a new row.
 - **The first panel is the one built first.** *(added)* Its screen stays put as the row grows at either end. *If wrong:*
   after two rows join, the screen can be in the middle of the row.
