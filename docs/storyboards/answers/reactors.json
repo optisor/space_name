@@ -1,0 +1,31 @@
+{
+  "board": "reactors",
+  "answers": [
+    {
+      "question": "What does a reactor burn?",
+      "pick": "A",
+      "choice": "A. Uranium ore you mine",
+      "note": "feed it enriched uranium that can be enriched with a special machine or later purchased from dealers"
+    },
+    {
+      "question": "Does it need water to cool?",
+      "pick": "B",
+      "choice": "B. No: its radiators do it",
+      "note": ""
+    },
+    {
+      "question": "If it overheats",
+      "pick": "B",
+      "choice": "B. It shuts down",
+      "note": ""
+    },
+    {
+      "question": "How do you get one?",
+      "pick": "B",
+      "choice": "B. The SMR now, the big one later",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-18T19:13:30.394Z"
+}

@@ -1,0 +1,31 @@
+{
+  "board": "solar-rows",
+  "answers": [
+    {
+      "question": "Which way do they line up?",
+      "pick": "A",
+      "choice": "A. Side by side",
+      "note": ""
+    },
+    {
+      "question": "The gap between panels",
+      "pick": "B",
+      "choice": "B. Touching",
+      "note": ""
+    },
+    {
+      "question": "What does the cable look like?",
+      "pick": "B",
+      "choice": "B. Along the ground",
+      "note": ""
+    },
+    {
+      "question": "Screens on an array",
+      "pick": "A",
+      "choice": "A. One screen for the array",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-18T20:15:07.179Z"
+}
