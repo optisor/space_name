@@ -151,19 +151,19 @@ describe('the power pieces in the base view', () => {
     const { lit, dark } = lampGlass(mats);
     const before = mats.size();
     expect(view.lampModel(wall.id)!.glass!.material).toBe(dark);
-    base.power = { networks: [], on: new Set([wall.id, tall.id]), unjoined: [] };
+    base.power = { networks: [], on: new Set([wall.id, tall.id]), unjoined: [], granted: new Map(), battery: new Map(), solar: new Map(), netOf: new Map() };
     base.powerRevision++;
     view.update(base, 0.016);
     expect(view.lampModel(wall.id)!.glass!.material).toBe(lit);
     expect(view.lampModel(tall.id)!.glass!.material).toBe(lit);
     expect(lit.emissive.getHex()).not.toBe(0);
-    base.power = { networks: [], on: new Set([tall.id]), unjoined: [] };
+    base.power = { networks: [], on: new Set([tall.id]), unjoined: [], granted: new Map(), battery: new Map(), solar: new Map(), netOf: new Map() };
     base.powerRevision++;
     view.update(base, 0.016);
     expect(view.lampModel(wall.id)!.glass!.material).toBe(dark);
     expect(mats.size()).toBe(before);
     // A lamp built while its network already has power comes lit.
-    base.power = { networks: [], on: new Set([tall.id, tall.id + 1]), unjoined: [] };
+    base.power = { networks: [], on: new Set([tall.id, tall.id + 1]), unjoined: [], granted: new Map(), battery: new Map(), solar: new Map(), netOf: new Map() };
     const late = base.addLamp({ kind: 'lamp', x: 1, y: 1, z: 4, fromKit: true, face: 4 });
     expect(late.id).toBe(tall.id + 1);
     view.sync(base, false);

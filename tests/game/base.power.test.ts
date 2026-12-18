@@ -1091,3 +1091,151 @@ describe('lifts on the power networks', () => {
     expect(base.liftWants.has(lift)).toBe(false);
   });
 });
+
+describe('the power controls', () => {
+  const H = (T.base.tick * T.base.timeScale) / 3600;
+  const LEGS = [0.2, 0.2, 0.2, 0.2];
+  /** One 2 kW solar array, with the machines given beside it. */
+  function near(...kinds: ('generator' | 'extractor')[]): { base: Base; solar: number; ids: number[] } {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    const at = [{ x: 5.5, z: 0 }, { x: 5.5, z: 2.6 }];
+    const ids = kinds.map((kind, i) => base.add({ kind, x: at[i].x, y: 0.2, z: at[i].z, yaw: 0, legs: [...LEGS] }).id);
+    return { base, solar, ids };
+  }
+  const text = (b: Base, i: number) => b.network.machines[i].text;
+
+  it('a high machine gets the solar first, a low one last', () => {
+    const { base, ids: [a, b] } = near('generator', 'generator');
+    base.water = 1000;
+    base.oxygen = 0;
+    base.step(1, 1, () => 0);
+    expect(base.power.unjoined).toEqual([]);
+    expect(base.power.granted.get(a)).toBeCloseTo(2, 9);
+    expect(base.power.granted.get(b) ?? 0).toBe(0);
+    expect(base.setSetting(b, 'priority', 'high')).toBe(true);
+    base.oxygen = 0;
+    base.step(1, 1, () => 0);
+    expect(base.power.granted.get(a) ?? 0).toBe(0);
+    expect(base.power.granted.get(b)).toBeCloseTo(2, 9);
+    base.setSetting(b, 'priority', 'normal');
+    base.setSetting(a, 'priority', 'low');
+    base.oxygen = 0;
+    base.step(1, 1, () => 0);
+    expect(base.power.granted.get(b)).toBeCloseTo(2, 9);
+    expect(base.power.granted.get(a) ?? 0).toBe(0);
+  });
+
+  it('an extractor stops at its share of the water store', () => {
+    const { base, ids: [e] } = near('extractor');
+    base.setSetting(e, 'stopAt', 0.9);
+    base.water = 1900;
+    base.step(1, 1, () => 5);
+    expect(base.power.granted.get(e) ?? 0).toBe(0);
+    expect(base.machineState(e)).toBe('waterFull');
+    expect(text(base, 1)).toBe('Water store at 90%');
+    expect(base.water).toBe(1900);
+    base.setSetting(e, 'stopAt', 1);
+    base.step(1, 1, () => 5);
+    expect(base.machineState(e)).toBe('running');
+    expect(base.water).toBeGreaterThan(1900);
+    base.water = T.base.waterMaxKg;
+    base.step(1, 1, () => 5);
+    expect(base.machineState(e)).toBe('waterFull');
+    expect(text(base, 1)).toBe('Water store full');
+  });
+
+  it('a generator keeps oxygen at its share', () => {
+    const { base, ids: [g] } = near('generator');
+    base.setSetting(g, 'keepAt', 0.8);
+    base.water = 100;
+    base.oxygen = 170;
+    base.step(1, 1, () => 0);
+    expect(base.machineState(g)).toBe('oxygenFull');
+    expect(text(base, 1)).toBe('Oxygen store at 80%');
+    expect(base.oxygen).toBe(170);
+    base.oxygen = 150;
+    base.step(1, 1, () => 0);
+    expect(base.machineState(g)).toBe('running');
+    expect(base.oxygen).toBeGreaterThan(150);
+    expect(base.oxygen).toBeLessThanOrEqual(160 + 1e-9);
+    base.setSetting(g, 'keepAt', 1);
+    base.oxygen = T.base.oxygenMaxKg;
+    base.step(1, 1, () => 0);
+    expect(text(base, 1)).toBe('Oxygen store full');
+  });
+
+  it('a machine switched off takes nothing, and the others get its share', () => {
+    const { base, ids: [a, b] } = near('generator', 'generator');
+    base.water = H / T.base.splitKWhPerKg; // water for 1 kW of splitting this step
+    base.setSetting(a, 'on', false);
+    base.step(1, 1, () => 0);
+    expect(base.machineState(a)).toBe('off');
+    expect(base.power.granted.get(a) ?? 0).toBe(0);
+    expect(text(base, 1)).toBe('Switched off');
+    expect(base.machineState(b)).toBe('running');
+    expect(base.power.granted.get(b)).toBeCloseTo(1, 9);
+    expect(base.water).toBeCloseTo(0, 12);
+  });
+
+  it('tells no ice, no water and no power apart, and an unknown id has no power', () => {
+    const { base, ids: [e, g] } = near('extractor', 'generator');
+    base.water = 0;
+    base.step(1, 1, () => 0);
+    expect(base.machineState(e)).toBe('noIce');
+    expect(base.machineState(g)).toBe('noWater');
+    base.step(1, 0, () => 5);
+    expect(base.machineState(e)).toBe('noPower');
+    expect(base.machineState(9999)).toBe('noPower');
+  });
+
+  it('a solar array switched off gives nothing, but its network keeps a source', () => {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    const pole = base.addPole({ x: 8, y: 0, z: -1, bracket: false, fromKit: true }).id;
+    base.addWire(solar, pole);
+    const lamp = base.addLamp({ kind: 'lamp', x: 10, y: 1, z: -1, fromKit: true }).id;
+    base.step(1, 1, () => 0);
+    expect(base.lampOn(lamp)).toBe(true);
+    expect(base.power.solar.get(solar)).toBeCloseTo(0.1, 9);
+    expect(base.power.netOf.get(solar)).toBe(1);
+    base.setSetting(solar, 'on', false);
+    base.step(1, 1, () => 0);
+    expect(base.lampOn(lamp)).toBe(false);
+    expect(base.power.solar.get(solar)).toBe(0);
+    expect(base.power.networks[0].source).toBe(true);
+    expect(base.network.machines[0].text).toBe('Switched off');
+  });
+
+  it('a solar array switched off feeds no machine', () => {
+    const { base, solar, ids: [g] } = near('generator');
+    base.water = 100;
+    base.setSetting(solar, 'on', false);
+    base.step(1, 1, () => 0);
+    expect(base.machineState(g)).toBe('noPower');
+    expect(base.water).toBe(100);
+  });
+
+  it('an only-charge battery keeps no lamp lit at night; its flow is in the report', () => {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    const pole = base.addPole({ x: 8, y: 0, z: -1, bracket: false, fromKit: true }).id;
+    base.addWire(solar, pole);
+    const lamp = base.addLamp({ kind: 'lamp', x: 10, y: 1, z: -1, fromKit: true }).id;
+    const bat = base.add({ kind: 'battery', x: 4, y: 0.2, z: 4, yaw: 0, legs: [...LEGS] }).id;
+    base.addWire(bat, pole);
+    base.charge.set(bat, 20);
+    base.step(1, 0, () => 0);
+    expect(base.lampOn(lamp)).toBe(true);
+    expect(base.power.battery.get(bat)).toBeCloseTo(0.1, 9);
+    base.setSetting(bat, 'mode', 'charge');
+    base.step(1, 0, () => 0);
+    expect(base.lampOn(lamp)).toBe(false);
+    expect(base.power.battery.get(bat)).toBe(0);
+  });
+
+  it('starts with empty flow maps', () => {
+    const base = new Base();
+    expect(base.power.granted.size + base.power.battery.size + base.power.solar.size + base.power.netOf.size).toBe(0);
+  });
+});

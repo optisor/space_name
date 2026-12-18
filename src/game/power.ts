@@ -9,7 +9,12 @@ export interface PowerTuning {
   readonly batteryKW: number;
 }
 
-export interface PowerNode { id: number; x: number; y: number; z: number; kw?: number; battery?: boolean }
+/**
+ * A node: a pole, a lift's socket, a solar array (`kw`, 0 at night) or a battery. A battery never gives when `give` is
+ * false and never charges when `take` is false; its `rank` (0 high, 1 normal, 2 low; 1 when left out) orders it among
+ * the batteries of its network, for giving and for charging.
+ */
+export interface PowerNode { id: number; x: number; y: number; z: number; kw?: number; battery?: boolean; give?: boolean; take?: boolean; rank?: 0 | 1 | 2 }
 /**
  * A user of a network. A `probe` (a standing lift) takes nothing: it asks only whether it could be served now, as a
  * fixed user in its place along the wires, and is listed in `ready` when it could. A user with a `node` (a lift, wired
@@ -29,6 +34,8 @@ export interface PowerNet {
   offUsers: number[];
   /** Whether it has a source at all: a solar array (even giving nothing at night) or a battery. */
   source: boolean;
+  /** How many users are joined to it, probes included. */
+  users: number;
 }
 export interface PowerResult {
   networks: PowerNet[];
@@ -40,13 +47,20 @@ export interface PowerResult {
   ready: Set<number>;
   /** Fixed users off and probes not ready on a network whose sources give something now, only not enough. */
   short: Set<number>;
+  /** kW each battery node gave (positive) or took (negative) this step; every battery of a listed network, 0 when idle. */
+  battery: Map<number, number>;
+  /** kW each solar node gave this step: its share (by its kw) of what its network used from solar, charging included. */
+  solar: Map<number, number>;
+  /** The network id (PowerNet.id) of every node of a listed network. */
+  netOf: Map<number, number>;
 }
 
 const EPS = 1e-9;
+const rankOf = (nd: PowerNode): number => nd.rank ?? 1;
 
 /** One step of `hours`: mutates `input.charge` (battery kWh) and returns who got power. */
 export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = TUNING.power): PowerResult {
-  const result: PowerResult = { networks: [], on: new Set(), granted: new Map(), unjoined: [], ready: new Set(), short: new Set() };
+  const result: PowerResult = { networks: [], on: new Set(), granted: new Map(), unjoined: [], ready: new Set(), short: new Set(), battery: new Map(), solar: new Map(), netOf: new Map() };
   const h = hours > 0 ? hours : 1e-9;
 
   // Nodes in id order, so "in node id order" and "lower id wins" fall out of the index.
@@ -155,6 +169,8 @@ export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = T
     const kwhOf = (i: number): number => Math.min(cfg.batteryKWh, Math.max(0, input.charge.get(nodes[i].id) ?? 0));
     for (const i of members) {
       if (!nodes[i].battery) continue;
+      result.battery.set(nodes[i].id, 0);
+      if (nodes[i].give === false) continue;
       const g = Math.min(cfg.batteryKW, kwhOf(i) / h);
       give.set(i, g);
       giveCap += g;
@@ -162,8 +178,9 @@ export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = T
 
     const net: PowerNet = {
       id: result.networks.length + 1, inKW: solar, usedKW: 0, batteryKWh: 0, batteryMaxKWh: batteries * cfg.batteryKWh, off: 0, offUsers: [],
-      source: panels > 0 || batteries > 0,
+      source: panels > 0 || batteries > 0, users: joined.length,
     };
+    for (const i of members) result.netOf.set(nodes[i].id, net.id);
     const hasSource = solar > 0 || batteries > 0;
 
     // Fixed users, nearest along the wires first; drop from the far end until the rest fit.
@@ -198,11 +215,21 @@ export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = T
     const fromSolar = Math.min(solar, served);
     const fromBattery = served - fromSolar;
     let solarLeft = solar - fromSolar;
-    if (fromBattery > EPS && giveCap > 0) {
+    // Drawn tier by tier, high batteries first: a tier gives all it can before the next gives anything. Within a tier
+    // the draw is shared by each battery's give limit.
+    let draw = fromBattery;
+    for (let rank = 0; rank <= 2 && draw > EPS; rank++) {
+      let tierCap = 0;
+      for (const [i, g] of give) if (rankOf(nodes[i]) === rank) tierCap += g;
+      if (tierCap <= 0) continue;
+      const take = Math.min(draw, tierCap);
       for (const [i, g] of give) {
-        const share = fromBattery * (g / giveCap);
+        if (rankOf(nodes[i]) !== rank) continue;
+        const share = take * (g / tierCap);
         input.charge.set(nodes[i].id, Math.max(0, kwhOf(i) - share * h));
+        result.battery.set(nodes[i].id, share);
       }
+      draw -= take;
     }
     net.usedKW = served;
 
@@ -217,16 +244,28 @@ export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = T
       if (g > 0) result.on.add(users[u].id);
     }
 
-    // Batteries fill from what solar is left, in id order.
-    for (const i of members) {
-      if (!nodes[i].battery) continue;
-      const kwh = kwhOf(i);
-      const take = Math.min(cfg.batteryKW, (cfg.batteryKWh - kwh) / h, solarLeft);
-      if (take > 0) {
-        solarLeft -= take;
-        input.charge.set(nodes[i].id, Math.min(cfg.batteryKWh, kwh + take * h));
+    // Batteries fill from what solar is left, high ones first, then in id order.
+    for (let rank = 0; rank <= 2; rank++) {
+      for (const i of members) {
+        const nd = nodes[i];
+        if (!nd.battery || nd.take === false || rankOf(nd) !== rank) continue;
+        const kwh = kwhOf(i);
+        const take = Math.min(cfg.batteryKW, (cfg.batteryKWh - kwh) / h, solarLeft);
+        if (take > 0) {
+          solarLeft -= take;
+          input.charge.set(nd.id, Math.min(cfg.batteryKWh, kwh + take * h));
+          result.battery.set(nd.id, -take);
+        }
       }
-      net.batteryKWh += kwhOf(i);
+    }
+    for (const i of members) if (nodes[i].battery) net.batteryKWh += kwhOf(i);
+
+    // Each panel's share, by its kW, of the solar used.
+    const usedSolar = solar - solarLeft;
+    for (const i of members) {
+      const kw = nodes[i].kw;
+      if (kw === undefined) continue;
+      result.solar.set(nodes[i].id, solar > 0 && kw > 0 ? (usedSolar * kw) / solar : 0);
     }
 
     result.networks.push(net);

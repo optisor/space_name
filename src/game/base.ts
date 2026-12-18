@@ -13,7 +13,7 @@ import { EMPTY, STEPS, UNKNOWN, cellKey, checkClosed, escapeStart, findEscapeLea
 import type { ShipAir } from './shipAir';
 import type { BaseScreenState } from './screens';
 import { stepPower, type PowerNet, type PowerNode, type PowerUser } from './power';
-import { DEFAULTS, screenKind, settingsFromJSON, settingsJSON, validSetting, withSetting, type PieceSettings, type ScreenKind, type SettingValue, type SettingsOf } from './pieceSettings';
+import { DEFAULTS, RANK, screenKind, settingsFromJSON, settingsJSON, validSetting, withSetting, type PieceSettings, type ScreenKind, type SettingValue, type SettingsOf } from './pieceSettings';
 import { liftRoomTop, liftSides, liftTop } from './lift';
 
 const B = T.base;
@@ -41,8 +41,18 @@ export function sunHeight(dir: readonly [number, number, number]): number {
 export interface Machine { name: string; text: string }
 /** What the last network step made and used. */
 export interface Network { solarKW: number; usedKW: number; machines: Machine[] }
-/** The last power step (mines stage 2): each network, the users that got power, and the users near no node (lamp and module ids). */
-export interface PowerReport { networks: PowerNet[]; on: ReadonlySet<number>; unjoined: number[] }
+/**
+ * The last power step (mines stage 2): each network, the users that got power, the users near no node (lamp and module
+ * ids), and the step's flows (equipment screens): kW granted to each user, given (+) or taken (-) by each battery, given
+ * by each solar array, and each node's network id.
+ */
+export interface PowerReport {
+  networks: PowerNet[]; on: ReadonlySet<number>; unjoined: number[];
+  granted: ReadonlyMap<number, number>; battery: ReadonlyMap<number, number>; solar: ReadonlyMap<number, number>; netOf: ReadonlyMap<number, number>;
+}
+/** What a machine did in the last power step (equipment screens). */
+export type MachineState = 'running' | 'off' | 'noPower' | 'noIce' | 'noWater' | 'waterFull' | 'oxygenFull';
+const MACHINE_KINDS = ['generator', 'extractor'] as const;
 
 /** A module in a base part 1 save (version 1). */
 interface ModuleJSONv1 { id: number; kind: string; x: number; y: number; z: number; yaw: number; legs: number[]; paid: unknown; lock?: 'in' | 'out' }
@@ -429,7 +439,11 @@ export class Base {
   /** What the last network step made and used, and each machine's state. */
   network: Network = { solarKW: 0, usedKW: 0, machines: [] };
   /** The last power step's networks and who got power (mines stage 2). */
-  power: PowerReport = { networks: [], on: new Set(), unjoined: [] };
+  power: PowerReport = { networks: [], on: new Set(), unjoined: [], granted: new Map(), battery: new Map(), solar: new Map(), netOf: new Map() };
+  /** Each machine's state in the last power step (equipment screens). */
+  private readonly machineStates = new Map<number, MachineState>();
+  /** The machines that could run in the last power step: on and below their share of their store. */
+  private readonly activeMachines = new Set<number>();
   /** Bumped whenever the set of lit lamps changes, so the lamps' light is pushed only then. */
   powerRevision = 0;
   /** The lamps lit in the last power step. */
@@ -492,6 +506,11 @@ export class Base {
 
   get(id: number): Module | undefined {
     return this.modules.find((m) => m.id === id);
+  }
+
+  /** What a machine did in the last power step; 'noPower' for an id never stepped. */
+  machineState(id: number): MachineState {
+    return this.machineStates.get(id) ?? 'noPower';
   }
 
   /** Whether a lamp got power in the last power step. */
@@ -1415,16 +1434,18 @@ export class Base {
    */
   private tick(dt: number, sun: number, feed: () => number): void {
     const hours = (dt * B.timeScale) / 3600;
-    const n = { solar: 0, generator: 0, extractor: 0 };
-    for (const m of this.modules) if (m.kind === 'solar' || m.kind === 'generator' || m.kind === 'extractor') n[m.kind]++;
     const panelKW = MODULES.solar.kw * Math.max(0, sun);
     const nodes: PowerNode[] = [], users: PowerUser[] = [];
     for (const p of this.poles) nodes.push({ id: p.id, ...polePoint(p) });
     // A lift is a plain node at its tower's socket: no source.
     for (const l of this.lifts) nodes.push({ id: l.id, ...liftSocket(l) });
+    // A solar array switched off gives 0 kW, as at night; a battery gives and takes as its mode says, by its priority.
     for (const m of this.modules) {
-      if (m.kind === 'solar') nodes.push({ id: m.id, ...accessPoint(m), kw: panelKW });
-      else if (m.kind === 'battery') nodes.push({ id: m.id, ...accessPoint(m), battery: true });
+      if (m.kind === 'solar') nodes.push({ id: m.id, ...accessPoint(m), kw: this.setting(m.id, 'solar').on ? panelKW : 0 });
+      else if (m.kind === 'battery') {
+        const s = this.setting(m.id, 'battery');
+        nodes.push({ id: m.id, ...accessPoint(m), battery: true, give: s.mode !== 'charge', take: s.mode !== 'give', rank: RANK[s.priority] });
+      }
     }
     // An old save's base (no poles yet): its machines run on all the solar arrays together, wherever they stand, as
     // before power lines. The arrays are joined by wires made for this step only, and each machine is put at the first
@@ -1434,40 +1455,64 @@ export class Base {
     const legacyAt = legacy ? accessPoint(this.get(solarIds[0])!) : null;
     const wires = legacy ? [...this.wires, ...solarIds.slice(1).map((id) => ({ a: solarIds[0], b: id }))] : this.wires;
     const machineAt = (m: Module): Vec3 | null => legacyAt ?? userPoint(this, m.id);
-    // The machines that can get power: joined to a network with solar giving power (machines never draw on batteries).
+    // The machines that can run: switched on and below their share of their store (equipment screens). Only these are
+    // users of the networks.
+    const active = this.activeMachines;
+    active.clear();
+    let extractorActive = false;
+    for (const m of this.modules) {
+      if (m.kind === 'extractor') {
+        const s = this.setting(m.id, 'extractor');
+        if (s.on && this.water < s.stopAt * B.waterMaxKg - EPS) { active.add(m.id); extractorActive = true; }
+      } else if (m.kind === 'generator') {
+        const s = this.setting(m.id, 'generator');
+        if (s.on && this.oxygen < s.keepAt * B.oxygenMaxKg - EPS) active.add(m.id);
+      }
+    }
+    // The active machines that can get power: joined to a network with a switched-on solar array giving power (machines
+    // never draw on batteries).
     const fed = { generator: 0, extractor: 0 };
     if (panelKW > 0) {
       const net = networkOf(this), lit = new Set<number>();
-      for (const m of this.modules) if (m.kind === 'solar') lit.add(net.get(m.id)!);
+      for (const m of this.modules) if (m.kind === 'solar' && this.setting(m.id, 'solar').on) lit.add(net.get(m.id)!);
       for (const m of this.modules) {
-        if (m.kind !== 'generator' && m.kind !== 'extractor') continue;
+        if ((m.kind !== 'generator' && m.kind !== 'extractor') || !active.has(m.id)) continue;
         const p = machineAt(m);
         if (!p) continue;
         if (legacy) {
-          fed[m.kind]++;
+          if (lit.size > 0) fed[m.kind]++;
           continue;
         }
         const at = nearestNode(nodes, p, net);
         if (at !== null && lit.has(net.get(at)!)) fed[m.kind]++;
       }
     }
-    // What each machine wants this step, as today: its share of the stores' room among the machines that can run, at
-    // most its kW.
-    const splitWant = Math.min(this.water, Math.max(0, (B.oxygenMaxKg - this.oxygen) / B.o2PerWaterKg));
-    const genWant = Math.min(MODULES.generator.kw, (splitWant * B.splitKWhPerKg) / hours / Math.max(1, fed.generator));
-    const room = Math.max(0, B.waterMaxKg - this.water);
-    if (n.extractor && room > EPS && this.hopper <= EPS) this.hopper = Math.max(0, feed());
-    const meltWant = Math.min(room, this.hopper);
-    const extWant = Math.min(MODULES.extractor.kw, (meltWant * B.meltKWhPerKg) / hours / Math.max(1, fed.extractor));
+    if (extractorActive && this.hopper <= EPS) this.hopper = Math.max(0, feed());
     for (const l of this.lamps) {
       const p = userPoint(this, l.id);
       if (p) users.push({ id: l.id, ...p, kw: T.power.lampKW });
     }
-    for (const kind of ['generator', 'extractor'] as const) {
-      for (const m of this.modules) {
-        if (m.kind !== kind) continue;
-        const p = machineAt(m);
-        if (p) users.push({ id: m.id, x: p.x, y: p.y, z: p.z, kw: kind === 'generator' ? genWant : extWant, flexible: true });
+    // What each active machine wants this step: its share, among the machines that can run, of the room up to its own
+    // stop (or keep) level, at most its kW. High machines are users first, then normal, then low; within a rank the
+    // generators come before the extractors, each in module order.
+    for (let rank = 0; rank <= 2; rank++) {
+      for (const kind of MACHINE_KINDS) {
+        for (const m of this.modules) {
+          if (m.kind !== kind || !active.has(m.id)) continue;
+          const s = this.setting(m.id, kind);
+          if (RANK[s.priority] !== rank) continue;
+          const p = machineAt(m);
+          if (!p) continue;
+          let kw: number;
+          if (kind === 'generator') {
+            const keep = (this.setting(m.id, 'generator').keepAt * B.oxygenMaxKg - this.oxygen) / B.o2PerWaterKg;
+            kw = Math.min(MODULES.generator.kw, (Math.min(this.water, keep) * B.splitKWhPerKg) / hours / Math.max(1, fed.generator));
+          } else {
+            const room = this.setting(m.id, 'extractor').stopAt * B.waterMaxKg - this.water;
+            kw = Math.min(MODULES.extractor.kw, (Math.min(room, this.hopper) * B.meltKWhPerKg) / hours / Math.max(1, fed.extractor));
+          }
+          users.push({ id: m.id, x: p.x, y: p.y, z: p.z, kw, flexible: true });
+        }
       }
     }
     // A lift is a fixed user while it wants power (mines stage 4); standing, it is a probe that takes nothing and asks
@@ -1494,17 +1539,32 @@ export class Base {
     this.water = Math.min(B.waterMaxKg, this.water + melt);
     this.hopper = Math.max(0, this.hopper - melt);
 
+    // Each machine's state, and the hatch screen's line for it.
+    const states = this.machineStates;
+    states.clear();
     const kw = (v: number) => `${v.toFixed(1)} kW`;
     const solarText = panelKW > EPS ? kw(panelKW) : 'No sun';
+    const share = (v: number) => `${Math.round(v * 100)}%`;
     const machines: Machine[] = [];
     const count: Partial<Record<ModuleKind, number>> = {};
     for (const m of this.modules) {
       if (m.kind !== 'solar' && m.kind !== 'generator' && m.kind !== 'extractor') continue;
       const g = r.granted.get(m.id) ?? 0;
-      const text = m.kind === 'solar' ? solarText
-        : m.kind === 'generator'
-          ? g > EPS ? `Splitting water · ${kw(g)}` : this.oxygen >= B.oxygenMaxKg - EPS ? 'Oxygen store full' : this.water <= EPS ? 'No water' : 'No power'
-          : g > EPS ? `Melting ice · ${kw(g)}` : room <= EPS ? 'Water store full' : this.hopper <= EPS ? 'No ice in the hold' : 'No power';
+      let text: string;
+      if (m.kind === 'solar') text = this.setting(m.id, 'solar').on ? solarText : 'Switched off';
+      else if (m.kind === 'generator') {
+        const s = this.setting(m.id, 'generator');
+        const st: MachineState = !s.on ? 'off' : !active.has(m.id) ? 'oxygenFull' : g > EPS ? 'running' : this.water <= EPS ? 'noWater' : 'noPower';
+        states.set(m.id, st);
+        text = st === 'off' ? 'Switched off' : st === 'oxygenFull' ? (s.keepAt === 1 ? 'Oxygen store full' : `Oxygen store at ${share(s.keepAt)}`)
+          : st === 'running' ? `Splitting water · ${kw(g)}` : st === 'noWater' ? 'No water' : 'No power';
+      } else {
+        const s = this.setting(m.id, 'extractor');
+        const st: MachineState = !s.on ? 'off' : !active.has(m.id) ? 'waterFull' : g > EPS ? 'running' : this.hopper <= EPS ? 'noIce' : 'noPower';
+        states.set(m.id, st);
+        text = st === 'off' ? 'Switched off' : st === 'waterFull' ? (s.stopAt === 1 ? 'Water store full' : `Water store at ${share(s.stopAt)}`)
+          : st === 'running' ? `Melting ice · ${kw(g)}` : st === 'noIce' ? 'No ice in the hold' : 'No power';
+      }
       const i = (count[m.kind] = (count[m.kind] ?? 0) + 1);
       machines.push({ name: `${MODULES[m.kind].name} ${i}`, text });
     }
@@ -1516,7 +1576,7 @@ export class Base {
     if (!changed) for (const id of lit) if (!this.lit.has(id)) { changed = true; break; }
     if (changed) this.powerRevision++;
     this.lit = lit;
-    this.power = { networks: r.networks, on: r.on, unjoined: r.unjoined };
+    this.power = { networks: r.networks, on: r.on, unjoined: r.unjoined, granted: r.granted, battery: r.battery, solar: r.solar, netOf: r.netOf };
     let solarKW = 0, usedKW = 0;
     for (const net of r.networks) { solarKW += net.inKW; usedKW += net.usedKW; }
     this.network = { solarKW, usedKW, machines };

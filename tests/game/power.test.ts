@@ -359,3 +359,111 @@ describe('users with their own node (a lift wired at its tower)', () => {
     expect(r.short.has(11)).toBe(true);
   });
 });
+
+describe('battery mode and priority', () => {
+  /** Two batteries wired together, optionally a 3 kW fixed user at the first, and the charge they start with. */
+  const two = (a: Partial<PowerNode>, b: Partial<PowerNode>, charge: Map<number, number>, userKW = 3, solar = 0) => stepPower(input({
+    nodes: [node(1, 0, 0, 0, { battery: true, ...a }), node(2, 2, 0, 0, { battery: true, ...b }), ...(solar ? [node(3, 4, 0, 0, { kw: solar })] : [])],
+    wires: [{ a: 1, b: 2 }, ...(solar ? [{ a: 2, b: 3 }] : [])],
+    users: userKW ? [lamp(10, 0, 1, 0, userKW)] : [],
+    charge,
+  }), 1, cfg);
+
+  it('a high battery gives before a normal one; equal ranks share by give limit', () => {
+    const charge = new Map([[1, 10], [2, 10]]);
+    const r = two({ rank: 0 }, { rank: 1 }, charge);
+    expect(r.on.has(10)).toBe(true);
+    expect(charge.get(1)).toBeCloseTo(7);
+    expect(charge.get(2)).toBeCloseTo(10);
+    expect(r.battery.get(1)).toBeCloseTo(3);
+    expect(r.battery.get(2)).toBe(0);
+    const same = new Map([[1, 10], [2, 10]]);
+    two({ rank: 1 }, {}, same);
+    expect(same.get(1)).toBeCloseTo(8.5);
+    expect(same.get(2)).toBeCloseTo(8.5);
+  });
+
+  it('a low battery gives after a normal one', () => {
+    const charge = new Map([[1, 10], [2, 10]]);
+    const r = two({ rank: 2 }, { rank: 1 }, charge);
+    expect(r.battery.get(1)).toBe(0);
+    expect(r.battery.get(2)).toBeCloseTo(3);
+    expect(charge.get(1)).toBeCloseTo(10);
+    expect(charge.get(2)).toBeCloseTo(7);
+  });
+
+  it('a tier gives all it can before the next gives anything', () => {
+    const charge = new Map([[1, 1], [2, 10]]);
+    const r = two({ rank: 0 }, { rank: 1 }, charge);
+    expect(r.battery.get(1)).toBeCloseTo(1);
+    expect(r.battery.get(2)).toBeCloseTo(2);
+    expect(charge.get(1)).toBeCloseTo(0);
+    expect(charge.get(2)).toBeCloseTo(8);
+  });
+
+  it('charges a high battery first, else in id order', () => {
+    const charge = new Map([[1, 0], [2, 0]]);
+    const r = two({ rank: 1 }, { rank: 0 }, charge, 0, 6);
+    expect(charge.get(1)).toBeCloseTo(1);
+    expect(charge.get(2)).toBeCloseTo(5);
+    expect(r.battery.get(1)).toBeCloseTo(-1);
+    expect(r.battery.get(2)).toBeCloseTo(-5);
+    const same = new Map([[1, 0], [2, 0]]);
+    two({ rank: 1 }, { rank: 1 }, same, 0, 6);
+    expect(same.get(1)).toBeCloseTo(5);
+    expect(same.get(2)).toBeCloseTo(1);
+  });
+
+  it('an only-charge battery never gives', () => {
+    const charge = new Map([[1, 10]]);
+    const r = stepPower(input({ nodes: [node(1, 0, 0, 0, { battery: true, give: false })], users: [lamp(10, 0, 1, 0, 3)], charge }), 1, cfg);
+    expect(r.on.has(10)).toBe(false);
+    expect(r.networks[0].off).toBe(1);
+    expect(charge.get(1)).toBe(10);
+    expect(r.battery.get(1)).toBe(0);
+  });
+
+  it('an only-give battery never charges', () => {
+    const charge = new Map([[1, 0]]);
+    const r = stepPower(input({ nodes: [node(1, 0, 0, 0, { battery: true, take: false }), node(2, 2, 0, 0, { kw: 2 })], wires: [{ a: 1, b: 2 }], charge }), 1, cfg);
+    expect(charge.get(1)).toBe(0);
+    expect(r.battery.get(1)).toBe(0);
+  });
+});
+
+describe('flows and networks', () => {
+  it("shares the solar used among the panels by their kW", () => {
+    const r = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 1.5 }), node(2, 2, 0, 0, { kw: 1.5 })],
+      wires: [{ a: 1, b: 2 }],
+      users: [lamp(10, 1, 0, 0, 2)],
+    }), 1, cfg);
+    expect(r.solar.get(1)).toBeCloseTo(1);
+    expect(r.solar.get(2)).toBeCloseTo(1);
+  });
+
+  it('counts battery charging as solar used', () => {
+    const r = stepPower(input({ nodes: [node(1, 0, 0, 0, { kw: 2 }), node(2, 2, 0, 0, { battery: true })], wires: [{ a: 1, b: 2 }] }), 1, cfg);
+    expect(r.solar.get(1)).toBeCloseTo(2);
+    expect(r.battery.get(2)).toBeCloseTo(-2);
+  });
+
+  it('lists a panel at night at 0, with its network', () => {
+    const r = stepPower(input({ nodes: [node(1, 0, 0, 0, { kw: 0 })] }), 1, cfg);
+    expect(r.solar.get(1)).toBe(0);
+    expect(r.netOf.get(1)).toBe(1);
+  });
+
+  it('maps each node to its network and counts the users joined', () => {
+    const r = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 1 }), node(2, 4), node(3, 50)],
+      wires: [{ a: 1, b: 2 }],
+      users: [lamp(10, 0), lamp(11, 50)],
+    }), 1);
+    expect(r.netOf.get(1)).toBe(1);
+    expect(r.netOf.get(2)).toBe(1);
+    expect(r.netOf.get(3)).toBe(2);
+    expect(r.networks[0].users).toBe(1);
+    expect(r.networks[1].users).toBe(1);
+  });
+});
