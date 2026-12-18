@@ -901,4 +901,12 @@ describe('the fuel tray in saves (reactors design)', () => {
     expect(() => Base.fromJSON(blocks)).toThrow('Base is corrupt');
     expect(Base.fromJSON({ ...b.toJSON(), fuel: { ready: 999, hopper: 0, made: 0 } }).fuelReady).toBe(T.enricher.trayKg);
   });
+
+  it('loads a tray a float hair under 0 as empty, still refuses a really negative one, and cuts the hopper to trayKg', () => {
+    const b = new Base();
+    const hair = Base.fromJSON({ ...b.toJSON(), fuel: { ready: -1e-13, hopper: 0, made: 0 } });
+    expect(hair.fuelReady).toBe(0);
+    expect(() => Base.fromJSON({ ...b.toJSON(), fuel: { ready: -0.5, hopper: 0, made: 0 } })).toThrow('Base is corrupt');
+    expect(Base.fromJSON({ ...b.toJSON(), fuel: { ready: 0, hopper: 1e9, made: 0 } }).fuelHopper).toBe(T.enricher.trayKg);
+  });
 });

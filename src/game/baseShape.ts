@@ -115,6 +115,14 @@ function bigReactorSolid(lx: number, h: number, lz: number): boolean {
 }
 
 /**
+ * The SMR's parts in its frame (moduleModels draws them): its plinth, can and dome on -x of its radiator bank, solid to
+ * its full height; over the bank, only up to the fins' top, so the bank looks up at open sky.
+ */
+function smrSolid(lx: number, h: number): boolean {
+  return lx < RADIATORS.smr.x0 || h <= RADIATORS.smr.top;
+}
+
+/**
  * Whether a point in a piece's frame (h above its floor) is solid: a box from the floor up, but for the solar array,
  * a mast up to the panel and then the panel as a slab, so you walk under it.
  */
@@ -124,6 +132,7 @@ export function solidIn(kind: ShapeKind, lx: number, h: number, lz: number): boo
   if (kind === 'lander') return landerSolid(lx, h, lz);
   if (kind === 'tower' || kind === 'bigtower') return towerSolid(kind === 'tower' ? 1 : 2, lx, h, lz);
   if (kind === 'bigreactor') return bigReactorSolid(lx, h, lz);
+  if (kind === 'smr') return smrSolid(lx, h);
   if (kind === 'solar') return (Math.abs(lx) <= SO.mast && Math.abs(lz) <= SO.mast) || h >= SO.panelLow;
   return true;
 }

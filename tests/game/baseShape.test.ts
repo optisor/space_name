@@ -216,6 +216,8 @@ describe('the big reactor is solid in its shape (reactors design)', () => {
     expect(solidIn('bigreactor', 0.2, 4.5, 0)).toBe(false);  // over the hall
     expect(solidIn('bigreactor', 5, 5, 0)).toBe(true);      // the radiator field
     expect(solidIn('bigreactor', 5, 6, 0)).toBe(false);     // over the fins
-    expect(solidIn('smr', 1.4, 3.4, 1.4)).toBe(true);       // the SMR is a box
+    expect(solidIn('smr', -0.5, 3.4, 0)).toBe(true);        // the SMR's can and dome, to its full height
+    expect(solidIn('smr', 1.4, 2.9, 1.4)).toBe(true);       // its radiator bank, up to the fins' top
+    expect(solidIn('smr', 1.4, 3.4, 1.4)).toBe(false);      // open air over its fins
   });
 });

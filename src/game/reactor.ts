@@ -104,10 +104,16 @@ export function loadFuel(bag: Cargo, s: ReactorState, tank: number): number {
   return n;
 }
 
-/** How many whole canisters of `kg` of tray fuel go into `bag`, up to `freeKg`: adds them, returns how many. */
+/**
+ * How many whole canisters of `kg` of tray fuel go into `bag`, up to `freeKg`: adds them, returns how many. A tray a
+ * float hair (EPS) under a whole canister counts it; never more than that.
+ */
 export function takeFuel(kg: number, bag: Cargo, freeKg: number): number {
   const per = ITEMS.fuel.kg, n = Math.max(0, Math.min(Math.floor(kg / per + EPS), Math.floor(freeKg / per + EPS)));
   let k = 0;
   while (k < n && bag.add(FUEL, per)) k++;
   return k;
 }
+
+/** The tray's fuel after `n` canisters were taken from `kg`: never under 0 (a tray a float hair short gives a whole one). */
+export const trayLeft = (kg: number, n: number): number => Math.max(0, kg - n * ITEMS.fuel.kg);

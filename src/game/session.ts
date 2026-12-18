@@ -48,7 +48,7 @@ import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
 import { Crew, aimedBody, type Body } from './crew';
 import { Equipment, HAND_SLOTS, SLOT_IDS, itemMass, move as moveItem, packIdsIn, startLocker, type MoveResult } from './equipment';
 import { loadAt, loadEnd, loadsOnly, moveLoadAt, resolveSpot, storeCargo, type EquipContext, type SpotRef, type StoreId } from './equipView';
-import { isReactor, loadFuel, takeFuel, tankKg } from './reactor';
+import { isReactor, loadFuel, takeFuel, tankKg, trayLeft } from './reactor';
 import type { EquipSource } from './equipmentScreen';
 import { Gait } from './figurePose';
 import { FpArms } from './fpArms';
@@ -1318,10 +1318,6 @@ export class GameSession {
     return this.debugFinish(planLamp(this.base, kind, { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) }, this.powerEnv()));
   }
 
-  /**
-   * Browser checks: stands a battery on the ground at (x, z), turned `yaw` (radians, default 0), as a click in build mode
-   * would, wired from its mast to each network in reach; why not, or null once it is built.
-   */
   /** Browser checks (reactors): stands a machine of `kind` on the ground at (x, z), as a click in build mode would; why not, or null once built. */
   debugBuildMachine(kind: ModuleKind, x: number, z: number, yaw = 0): string | null {
     if (![x, z, yaw].every(Number.isFinite)) return 'Not a spot';
@@ -1333,6 +1329,10 @@ export class GameSession {
     }));
   }
 
+  /**
+   * Browser checks: stands a battery on the ground at (x, z), turned `yaw` (radians, default 0), as a click in build mode
+   * would, wired from its mast to each network in reach; why not, or null once it is built.
+   */
   debugBuildBattery(x: number, z: number, yaw = 0): string | null {
     if (![x, z, yaw].every(Number.isFinite)) return 'Not a spot';
     if (!this.scene.ready(x, z)) return 'Not yet: the ground is loading';
@@ -1987,7 +1987,7 @@ export class GameSession {
       const end = loadEnd('backpack', this.equipContext());
       const n = end ? takeFuel(this.base.fuelReady, bag, end.freeKg) : 0;
       if (n === 0) return this.base.fuelReady < 1 ? 'No fuel ready yet' : end?.full ?? 'No room';
-      this.base.fuelReady -= n;
+      this.base.fuelReady = trayLeft(this.base.fuelReady, n);
       this.kitChanged();
       this.dirty = true;
       return `Took ${n} kg of fuel`;

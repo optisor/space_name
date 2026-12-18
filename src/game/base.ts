@@ -1623,9 +1623,10 @@ export class Base {
         }
         if (o.fuel !== undefined) {
           const f = o.fuel as { ready?: unknown; hopper?: unknown; made?: unknown } | null;
-          if (!f || typeof f !== 'object' || !fin(f.ready) || f.ready < 0 || !fin(f.hopper) || f.hopper < 0 || !fin(f.made) || f.made < 0) throw bad();
-          b.fuelReady = Math.min(E.trayKg, f.ready);
-          b.fuelHopper = f.hopper;
+          // A tray a float hair under 0 (taking canisters rounds) loads as empty; a really negative one is corrupt.
+          if (!f || typeof f !== 'object' || !fin(f.ready) || f.ready < -1e-6 || !fin(f.hopper) || f.hopper < 0 || !fin(f.made) || f.made < 0) throw bad();
+          b.fuelReady = Math.min(E.trayKg, Math.max(0, f.ready));
+          b.fuelHopper = Math.min(E.trayKg, f.hopper);
           b.fuelMade = f.made;
         }
         // Older records have no orders. A line may outlive its unit (taken back): it finishes as its riders arrive. One

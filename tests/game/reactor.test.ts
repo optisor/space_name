@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Cargo } from '../../src/game/cargo';
+import { ITEMS } from '../../src/data/items';
+import { BaseShape, type ShapeModule } from '../../src/game/baseShape';
 import type { Solidity } from '../../src/game/player';
 import {
-  FUEL, RADIATORS, isReactor, loadFuel, newReactor, offerKW, openShare, safeKW, shedKW, startRefusal, stepReactor, takeFuel, tankKg,
+  FUEL, RADIATORS, isReactor, loadFuel, newReactor, offerKW, openShare, safeKW, shedKW, startRefusal, stepReactor, takeFuel, tankKg, trayLeft,
+  type ReactorKind,
 } from '../../src/game/reactor';
 
 const R = T.reactor;
@@ -125,5 +128,38 @@ describe('a reactor (reactors design)', () => {
     expect(takeFuel(3.7, into, 100)).toBe(3);
     expect(into.stacks[0]).toMatchObject({ item: { kind: 'item', id: 'fuel' }, count: 3, kg: 3 });
     expect(takeFuel(9, into, 2.5)).toBe(2);
+  });
+
+  it('takes no canister from nothing out of a tray a hair under whole kilograms, and never leaves it negative', () => {
+    const tray = 2.9999999999997, into = new Cargo(Infinity);
+    const n = takeFuel(tray, into, 100);
+    expect(n === 2 || (n === 3 && tray > 3 * ITEMS.fuel.kg - 1e-9)).toBe(true);
+    expect(n * ITEMS.fuel.kg).toBeLessThanOrEqual(tray + 1e-9);
+    expect(trayLeft(tray, n)).toBeGreaterThanOrEqual(0);
+    expect(trayLeft(tray, n)).toBeCloseTo(tray - n * ITEMS.fuel.kg, 9);
+    expect(trayLeft(3.7, 3)).toBeCloseTo(0.7, 9);
+    expect(takeFuel(0.9999, new Cargo(Infinity), 100)).toBe(0);
+  });
+
+  describe("its radiators against the base's real collision shapes", () => {
+    const turns = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
+    for (const kind of ['smr', 'bigreactor'] as ReactorKind[]) {
+      for (const yaw of turns) {
+        it(`${kind} turned ${yaw.toFixed(2)}: its own body leaves its bank open; a block over the fins covers it`, () => {
+          const m = { kind, x: 20, y: 3, z: -7, yaw };
+          const own = new BaseShape([m as ShapeModule]);
+          const world = (x: number, y: number, z: number) => (own.solid(x, y, z) ? 1 : y < 3 ? 1 : -1);
+          expect(openShare(m, world)).toBe(1);
+          // A slab over the whole bank, 2 m over its fins.
+          const r = RADIATORS[kind], c = Math.cos(yaw), s = Math.sin(yaw), y0 = m.y + r.top + 2;
+          const roof = (x: number, y: number, z: number) => {
+            if (world(x, y, z) > 0) return 1;
+            const dx = x - m.x, dz = z - m.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
+            return y >= y0 && y <= y0 + 1 && lx >= r.x0 && lx <= r.x1 && lz >= r.z0 && lz <= r.z1 ? 1 : -1;
+          };
+          expect(openShare(m, roof)).toBe(0);
+        });
+      }
+    }
   });
 });
