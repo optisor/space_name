@@ -272,6 +272,7 @@ You build dwellings block by block from the planet's own ground. The design is i
   beside the top stop's opening. Point at the piece within 3 m and press E for its full screen with its controls; a click applies at once.
   - **Battery:** Charge & give / Only charge / Only give; priority Normal / High / Low (who gives and charges first).
   - **Solar array:** On / Off (for its whole row; see Solar rows).
+  - **Reactor:** Run / Shut down, Most power, Load fuel. **Enricher:** On / Off, priority, Take fuel.
   - **Water extractor and oxygen generator:** On / Off; priority for the solar power left after lamps and lifts; stop
     melting at Full / 90% / 50% of the water store, or keep oxygen at Full / 80% / 50%.
   - **Storage unit:** takes in Anything / Ore only / Blocks only / Nothing (its arm and belts; your hands can still put
@@ -280,6 +281,18 @@ You build dwellings block by block from the planet's own ground. The design is i
 
   Settings are saved and move with a piece; the defaults work as before. The design is in
   [docs/design/equipment-screens.md](docs/design/equipment-screens.md).
+- **Reactors.** A small reactor (SMR, 3 × 3 m, 100 kW, in the kit) and a big reactor (16 × 8 m, 1000 kW) give power day
+  and night through the power lines, wired at a mast like a solar array.
+  - **Fuel:** 1 kg fuel canisters, loaded at the reactor's screen (Load fuel) from your backpack. 1 kg runs the SMR a day
+    at full power; the locker starts with 5 canisters.
+  - **Heat:** no water. The radiators shed the heat under open sky. Covered (in a room, under a roof, underground), a
+    reactor heats with its load; at 450 °C it shuts itself down (SCRAM). Start it again from its screen at 300 °C or
+    under, and set its Most power so its radiators keep up.
+  - **The big reactor** arrives in the kit once the base has made 10 kg of fuel.
+- **Enricher.** Makes reactor fuel from uranium ore (near granite faults, along sandstone redox fronts): its arm gathers
+  uranium lumps within 5 m, and it takes them from the hold too. It makes 2 kg of fuel a tonne at up to 5 kW into a
+  shared 50 kg tray; Take fuel at its screen fills your backpack with canisters. The design is in
+  [docs/design/reactors.md](docs/design/reactors.md).
 - **Solar rows.** A solar array aimed within 3 m of the end of another array's row snaps into line beside it, edge to
   edge and turned the same way, and a cable on the ground joins their feet (you step over it). The panels in a row are one
   array: one pole near any of them powers the lot, and only the first panel keeps a screen, showing the whole row's power
