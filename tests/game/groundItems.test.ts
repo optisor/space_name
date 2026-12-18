@@ -199,13 +199,37 @@ describe('belts under item drops', () => {
     net.rebuild([1, 2, 3].map((i) => ({ id: i, x: i - 1, y: 0, z: 0, dir: 1 as const, fromKit: true, floor: 0 })));
     const item = g.put(laser, { x: 0.5, y: 0.5, z: 0.5 });
     run(g, 1);
-    const carry = (x: number, y: number, z: number, o: { x: number; z: number }) => net.carryAt(x, y, z, o);
+    const carry = (x: number, y: number, z: number, o: { x: number; y: number; z: number }) => net.carryItem(x, y, z, o);
     for (let t = 0; t < 5; t += 1 / 60) {
       g.slide(1 / 60, carry);
       g.step(1 / 60);
+      // Carried, it lies on the belt's top, not sunk in its slab (final review).
+      if (item.x > 0.6 && item.x < 2.9) expect(item.y).toBeCloseTo(T.belts.height, 6);
     }
     expect(item.x).toBeGreaterThanOrEqual(3);
     expect(item.x).toBeLessThan(3.1);
+    expect(item.resting).toBe(true);
+  });
+
+  it("slides up a ramp metre on its surface to the belt's end (final review)", () => {
+    // A ramp at x 0..1 up onto two flat metres a level up; ground at 0, and at 1 from x = 1 on.
+    const g = new GroundItems((x, y) => (y < 0 || (x >= 1 && y < 1) ? 1 : -1), 1.6), net = new BeltNet();
+    net.rebuild([
+      { id: 1, x: 0, y: 0, z: 0, dir: 1 as const, fromKit: true, floor: 0 },
+      { id: 2, x: 1, y: 1, z: 0, dir: 1 as const, fromKit: true, floor: 0 },
+      { id: 3, x: 2, y: 1, z: 0, dir: 1 as const, fromKit: true, floor: 0 },
+    ]);
+    const item = g.put(laser, { x: 0.3, y: 0.5, z: 0.5 });
+    run(g, 1);
+    const carry = (x: number, y: number, z: number, o: { x: number; y: number; z: number }) => net.carryItem(x, y, z, o);
+    for (let t = 0; t < 5; t += 1 / 60) {
+      g.slide(1 / 60, carry);
+      g.step(1 / 60);
+      if (item.x > 0.4 && item.x < 0.95) expect(item.y).toBeCloseTo(net.surface(0, item.x), 6);
+    }
+    expect(item.x).toBeGreaterThanOrEqual(3);
+    expect(item.x).toBeLessThan(3.1);
+    expect(item.y).toBeCloseTo(1, 1);
     expect(item.resting).toBe(true);
   });
 });

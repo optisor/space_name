@@ -506,7 +506,7 @@ export class GameSession {
   /** The machines' arms on this visit (machine arms design, 2). */
   private arms: BaseArms | null = null;
   /** The belts' carry under a point, made once for the ground items. */
-  private readonly carryAt = (x: number, y: number, z: number, o: { x: number; z: number }): boolean => this.arms?.net.carryAt(x, y, z, o) ?? false;
+  private readonly carryAt = (x: number, y: number, z: number, o: { x: number; y: number; z: number }): boolean => this.arms?.net.carryItem(x, y, z, o) ?? false;
   /** Whether an extractor's arm waits: its machine is still unfolding. Made once. */
   private readonly armWaits = (key: number): boolean => this.baseView?.unfolding(key) ?? false;
   /** Scratch for posing an arm's model. */

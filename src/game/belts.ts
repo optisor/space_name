@@ -103,6 +103,10 @@ export class BeltNet {
   /** Each metre's carry (its way at belt speed); the metres by cell. */
   private cvx = new Float64Array(0);
   private cvz = new Float64Array(0);
+  /** Each metre's cell floor (its y and floor), where dropped things lie under its slab. */
+  private fl = new Float64Array(0);
+  /** The top under the point metreUnder last found a metre at. */
+  private underTop = 0;
   private readonly byCell = new Map<number, number>();
   /**
    * Joins (a metre with more than one feeder): its feeders' count, where they start in `feed`, the feeder whose rider
@@ -152,6 +156,7 @@ export class BeltNet {
     this.upm = Uint8Array.from(belts, (b) => (b.up ? 1 : 0));
     this.cvx = Float64Array.from(belts, (b) => DIRS[b.dir][0] * T.belts.speed);
     this.cvz = Float64Array.from(belts, (b) => DIRS[b.dir][1] * T.belts.speed);
+    this.fl = Float64Array.from(belts, (b) => b.y + b.floor);
     this.byCell.clear();
     belts.forEach((b, i) => this.byCell.set(cellNum(b.x, b.y, b.z), i));
     this.rider = new Array<Drop | null>(n).fill(null);
@@ -228,8 +233,12 @@ export class BeltNet {
     });
   }
 
-  /** The flat or ramp metre whose slab a body (feet or lowest point at y) rests on: at most `above` over its top, a little under its floor; −1 for none or an upright metre. Allocates nothing. */
-  metreUnder(x: number, y: number, z: number, above: number): number {
+  /**
+   * The flat or ramp metre whose slab a body (feet or lowest point at y) rests on: at most `above` over its top, down to
+   * a little under the slab (`fromFloor`: down to a little under its cell's floor, for dropped things, which lie on the
+   * floor under the slab); −1 for none or an upright metre. The top under the point goes to `underTop`. Allocates nothing.
+   */
+  metreUnder(x: number, y: number, z: number, above: number, fromFloor = false): number {
     const ix = Math.floor(x), iz = Math.floor(z), iy = Math.floor(y + 0.05);
     for (let k = 0; k < 3; k++) {
       const i = this.byCell.get(cellNum(ix, iy - k, iz));
@@ -237,10 +246,26 @@ export class BeltNet {
       // The slab's top under the point: a ramp's runs from its back edge to its front along its way.
       const fx = x - ix, fz = z - iz, vx = this.cvx[i], vz = this.cvz[i];
       const u = vx > 0 ? fx : vx < 0 ? 1 - fx : vz > 0 ? fz : 1 - fz;
-      const top = this.surface(i, u);
-      if (y >= top - T.belts.height - 0.05 && y <= top + above) return i;
+      const top = this.surface(i, u), slab = top - T.belts.height, low = fromFloor && this.fl[i] < slab ? this.fl[i] : slab;
+      if (y >= low - 0.05 && y <= top + above) {
+        this.underTop = top;
+        return i;
+      }
     }
     return -1;
+  }
+
+  /**
+   * As carryAt, for a ground item (its lowest point at y) lying from its metre's cell floor to just over its top (solid
+   * things): `out.y` is the belt's top under it, where it lies while carried. Allocates nothing.
+   */
+  carryItem(x: number, y: number, z: number, out: { x: number; y: number; z: number }): boolean {
+    const i = this.metreUnder(x, y, z, T.belts.ride, true);
+    if (i < 0) return false;
+    out.x = this.cvx[i];
+    out.y = this.underTop;
+    out.z = this.cvz[i];
+    return true;
   }
 
   /** The belt's motion (m/s, its way at belt speed) under feet at (x, y, z), into `out`; false when not on a flat or ramp metre. */
@@ -260,7 +285,7 @@ export class BeltNet {
     const half = T.blockDig.dropSize / 2;
     for (const d of drops.items) {
       if (d.held || !d.resting || d.flight >= 0 || drops.owner(d.id) !== NO_OWNER) continue;
-      const i = this.metreUnder(d.x, d.y - half, d.z, T.belts.maxStep);
+      const i = this.metreUnder(d.x, d.y - half, d.z, T.belts.maxStep, true);
       if (i < 0) continue;
       if (this.rider[i]) {
         // Waits on the belt's top until the metre is free.

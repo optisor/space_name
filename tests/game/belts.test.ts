@@ -556,6 +556,27 @@ describe('dropped on a belt (solid things)', () => {
     expect(drops.owner(b.id)).toBe(BELT_OWNER);
   });
 
+  it('boards a block dropped 60% up a ramp metre, lying on the cell floor under the slab (final review)', () => {
+    const { drops, net } = ground();
+    net.rebuild([belt(0, 0, 0, 1), belt(1, 1, 0, 1), belt(2, 1, 0, 1)]);
+    expect(net.isRamp(0)).toBe(true);
+    net.step(FRAME, drops);
+    const d = drop(drops, 0.6, 0.5);
+    expect(d.y - T.blockDig.dropSize / 2).toBeLessThan(0.05);
+    net.boardResting(drops);
+    expect(net.riderAt(0)).toBe(d);
+    expect(drops.owner(d.id)).toBe(BELT_OWNER);
+  });
+
+  it('boards nothing lying a cell under a metre, nor far over its top', () => {
+    const { drops, net } = ground();
+    net.rebuild(row(2, 0, 1));
+    net.step(FRAME, drops);
+    const d = drop(drops, 0.5, 0.5);
+    net.boardResting(drops);
+    expect(drops.owner(d.id)).toBe(NO_OWNER);
+  });
+
   it('leaves drops in flight, held, claimed or on an upright metre alone', () => {
     const { drops, net } = ground();
     net.rebuild([{ ...belt(0, 0, 0, 1), up: true }]);
