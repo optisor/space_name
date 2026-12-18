@@ -13,6 +13,7 @@ import { EMPTY, STEPS, UNKNOWN, cellKey, checkClosed, escapeStart, findEscapeLea
 import type { ShipAir } from './shipAir';
 import type { BaseScreenState } from './screens';
 import { stepPower, type PowerNet, type PowerNode, type PowerUser } from './power';
+import { DEFAULTS, screenKind, settingsFromJSON, settingsJSON, validSetting, withSetting, type PieceSettings, type ScreenKind, type SettingValue, type SettingsOf } from './pieceSettings';
 import { liftRoomTop, liftSides, liftTop } from './lift';
 
 const B = T.base;
@@ -82,6 +83,8 @@ export interface BaseJSON {
   lamps?: Lamp[];
   wires?: Wire[];
   charge?: { id: number; kwh: number }[];
+  /** Each piece's settings not at their default (equipment screens); left out when all are. */
+  settings?: { id: number; s: Record<string, SettingValue> }[];
   /** Base.legacyPower; left out: true when the record has no poles field, else false. */
   legacyPower?: boolean;
   /** Older records have no lifts (mines stage 4); older lifts have no size, and are size 1 (edit and big lift, 4). */
@@ -322,6 +325,7 @@ export interface Moving {
   wires: { index: number; wire: Wire }[];
   store: Entry<ArmInput> | null;
   charge: Entry<number> | null;
+  settings: Entry<PieceSettings> | null;
   /** A lift's power want and whether it had power (Base.liftWants, liftPowered), put back with it; null for any other piece. */
   lift: { wants: boolean | undefined; ready: boolean } | null;
 }
@@ -439,6 +443,10 @@ export class Base {
   readonly wires: Wire[] = [];
   /** Each battery's charge, kWh, by module id. */
   readonly charge = new Map<number, number>();
+  /** Each piece's settings by id, only once changed from the defaults. */
+  private readonly settingsMap = new Map<number, PieceSettings>();
+  /** Bumped by every setting change. */
+  settingsRevision = 0;
   /** The lifts (mines stage 4), in the order they were laid. */
   readonly lifts: Lift[] = [];
   /**
@@ -522,6 +530,7 @@ export class Base {
     this.dropWires(id);
     this.liftWants.delete(id);
     this.liftReady.delete(id);
+    this.settingsMap.delete(id);
     this.revision++;
     return l;
   }
@@ -573,11 +582,40 @@ export class Base {
     const [m] = this.modules.splice(i, 1);
     this.stores.delete(id);
     this.charge.delete(id);
+    this.settingsMap.delete(id);
     this.dropWires(id);
     // What its order lines have not sent is cancelled; what is on its way still counts.
     this.orders.dropUnit(id);
     this.revision++;
     return m;
+  }
+
+  /** The screen kind of a module or lift id, or null for any other id. */
+  screenKindOf(id: number): ScreenKind | null {
+    const m = this.get(id);
+    if (m) return screenKind(m.kind);
+    return this.getLift(id) ? 'lift' : null;
+  }
+
+  /** The piece's settings: its stored record, else DEFAULTS[kind]; null for an id with no screen kind. */
+  settingsOf(id: number): Readonly<PieceSettings> | null {
+    const kind = this.screenKindOf(id);
+    return kind ? this.settingsMap.get(id) ?? DEFAULTS[kind] : null;
+  }
+
+  /** Typed: the stored record when it is of `kind`, else DEFAULTS[kind]. No allocation. */
+  setting<K extends ScreenKind>(id: number, kind: K): Readonly<SettingsOf<K>> {
+    const s = this.settingsMap.get(id);
+    return (s && s.kind === kind ? s : DEFAULTS[kind]) as Readonly<SettingsOf<K>>;
+  }
+
+  /** Sets one setting; false (nothing changed) for an id with no screen kind, an unknown key or a bad value. */
+  setSetting(id: number, key: string, value: SettingValue): boolean {
+    const kind = this.screenKindOf(id);
+    if (!kind || !validSetting(kind, key, value)) return false;
+    this.settingsMap.set(id, withSetting(this.settingsMap.get(id) ?? DEFAULTS[kind], key, value));
+    this.settingsRevision++;
+    return true;
   }
 
   getPole(id: number): Pole | undefined {
@@ -768,7 +806,7 @@ export class Base {
       if (w.a === id || w.b === id) wires.push({ index: i, wire: w });
     });
     const lift = p.kind === 'lift' ? { wants: this.liftWants.get(id), ready: this.liftReady.has(id) } : null;
-    const mv: Moving = { piece: p, index, wires, store: takeEntry(this.stores, id), charge: takeEntry(this.charge, id), lift };
+    const mv: Moving = { piece: p, index, wires, store: takeEntry(this.stores, id), charge: takeEntry(this.charge, id), settings: takeEntry(this.settingsMap, id), lift };
     list.splice(index, 1);
     this.dropWires(id);
     if (lift) {
@@ -790,6 +828,7 @@ export class Base {
     for (const w of mv.wires) this.wires.splice(Math.min(w.index, this.wires.length), 0, w.wire);
     if (mv.store) putEntry(this.stores, mv.store.index, id, mv.store.value);
     if (mv.charge) putEntry(this.charge, mv.charge.index, id, mv.charge.value);
+    if (mv.settings) putEntry(this.settingsMap, mv.settings.index, id, mv.settings.value);
     if (mv.lift) {
       if (mv.lift.wants !== undefined) this.liftWants.set(id, mv.lift.wants);
       if (mv.lift.ready) this.liftReady.add(id);
@@ -812,6 +851,7 @@ export class Base {
     const id = this.place(p, pieceRecord(piece).fromKit ?? false);
     if (mv.store) this.stores.set(id, mv.store.value);
     if (mv.charge) this.charge.set(id, mv.charge.value);
+    if (mv.settings) this.settingsMap.set(id, mv.settings.value);
     let moved = false;
     for (const l of this.orders.lines) if (l.unit === old) [l.unit, moved] = [id, true];
     if (moved) this.orders.revision++;
@@ -1119,6 +1159,7 @@ export class Base {
     const wires = this.wires.map((w) => ({ a: w.a, b: w.b }));
     const stores = [...this.stores].map(([id, s]) => ({ id, cargo: s.toJSON() }));
     const charge = [...this.charge].map(([id, kwh]) => ({ id, kwh }));
+    const settingsAll: { id: number; s: PieceSettings }[] = [...this.settingsMap].map(([id, s]) => ({ id, s }));
     const mv = this.movingNow;
     if (mv) {
       const p = mv.piece, at = mv.index;
@@ -1131,6 +1172,12 @@ export class Base {
       for (const w of mv.wires) wires.splice(w.index, 0, { a: w.wire.a, b: w.wire.b });
       if (mv.store) stores.splice(mv.store.index, 0, { id: pieceId(p), cargo: mv.store.value.toJSON() });
       if (mv.charge) charge.splice(mv.charge.index, 0, { id: pieceId(p), kwh: mv.charge.value });
+      if (mv.settings) settingsAll.splice(mv.settings.index, 0, { id: pieceId(p), s: mv.settings.value });
+    }
+    const settings: { id: number; s: Record<string, SettingValue> }[] = [];
+    for (const e of settingsAll) {
+      const s = settingsJSON(e.s);
+      if (s) settings.push({ id: e.id, s });
     }
     return {
       v: 2, nextId: this.nextId, water: this.water, oxygen: this.oxygen, hopper: this.hopper,
@@ -1143,6 +1190,7 @@ export class Base {
       stores,
       orders: this.orders.toJSON(),
       poles, lamps, wires, charge,
+      ...(settings.length ? { settings } : {}),
       legacyPower: this.legacyPower,
       lifts,
       // Lifts are wired at their towers; false while an old record's lifts still wait for their wires.
@@ -1291,6 +1339,17 @@ export class Base {
             if (!c || typeof c !== 'object' || !fin(c.kwh) || seen.has(c.id as number) || b.get(c.id as number)?.kind !== 'battery') throw bad();
             seen.add(c.id as number);
             b.charge.set(c.id as number, Math.min(T.power.batteryKWh, Math.max(0, c.kwh)));
+          }
+        }
+        if (o.settings !== undefined) {
+          if (!Array.isArray(o.settings)) throw bad();
+          const seen = new Set<number>();
+          for (const e of o.settings as { id?: unknown; s?: unknown }[]) {
+            if (!e || typeof e !== 'object' || seen.has(e.id as number)) throw bad();
+            const kind = b.screenKindOf(e.id as number);
+            if (!kind) throw bad();
+            seen.add(e.id as number);
+            b.settingsMap.set(e.id as number, settingsFromJSON(kind, e.s));
           }
         }
         const kit = o.kit as Partial<Record<BuildKind, unknown>> | null;

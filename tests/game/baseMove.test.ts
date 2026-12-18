@@ -6,6 +6,7 @@ import {
 import { GRANITE, REGOLITH } from '../../src/geology/materials';
 import { BeltNet, letGoRider } from '../../src/game/belts';
 import { NO_OWNER, Drops } from '../../src/voxel/drops';
+import { DEFAULTS } from '../../src/game/pieceSettings';
 
 const block = { kind: 'block' as const, material: REGOLITH };
 const mod = (kind: ModuleKind, x: number, z: number, fromKit = true): NewModule => ({ kind, x, y: 0.2, z, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit });
@@ -236,5 +237,60 @@ describe('a belt metre with a rider picked up (final review)', () => {
     expect(saved).toHaveLength(1);
     expect(saved[0].rider).toBeUndefined();
     expect(drops.items).toHaveLength(1);
+  });
+
+  describe('piece settings', () => {
+    it('puts a picked-up piece back with its settings at its old id', () => {
+      const { base, pieces } = full();
+      const st = pieces[1], id = pieceId(st);
+      base.setSetting(id, 'takesIn', 'ore');
+      base.pickUp(st);
+      expect(base.settingsOf(id)).toBeNull();
+      base.putBack();
+      expect(base.setting(id, 'storage').takesIn).toBe('ore');
+    });
+
+    it('sets a piece down with its settings under the new id', () => {
+      const { base, pieces } = full();
+      const st = pieces[1], old = pieceId(st);
+      base.setSetting(old, 'takesIn', 'ore');
+      base.pickUp(st);
+      base.setDown(placeAt('storage', 100, 50));
+      const moved = base.modules.find((m) => m.kind === 'storage')!;
+      expect(moved.id).not.toBe(old);
+      expect(base.setting(moved.id, 'storage').takesIn).toBe('ore');
+      expect(base.settingsOf(old)).toBeNull();
+    });
+
+    it('keeps a lift\'s setting through a set-down', () => {
+      const { base, pieces } = full();
+      const big = pieces.find((p) => p.kind === 'lift' && p.lift.size === 2)!;
+      base.setSetting(pieceId(big), 'waitsAt', 'surface');
+      base.pickUp(big);
+      const pole = base.poles[0];
+      base.setDown({ kind: 'lift', x: 100, z: 0, y0: -5, y1: 0, size: 2, wires: [{ a: NEW_NODE, b: pole.id }], why: null });
+      const laid = base.lifts.find((l) => l.x === 100)!;
+      expect(base.setting(laid.id, 'lift').waitsAt).toBe('surface');
+    });
+
+    it('saves a moving piece\'s settings at its old id', () => {
+      const { base, pieces } = full();
+      const bat = pieces[2], id = pieceId(bat);
+      base.setSetting(id, 'mode', 'give');
+      base.pickUp(bat);
+      expect(base.toJSON().settings).toEqual([{ id, s: { mode: 'give' } }]);
+    });
+
+    it('forgets the settings of a piece taken back', () => {
+      const { base, pieces } = full();
+      const bat = pieces[2];
+      base.setSetting(pieceId(bat), 'mode', 'give');
+      base.pickUp(bat);
+      base.putBack();
+      base.takeBack(bat);
+      const fresh = base.add(mod('battery', 300, 0));
+      expect(base.settingsOf(fresh.id)).toBe(DEFAULTS.battery);
+      expect('settings' in base.toJSON()).toBe(false);
+    });
   });
 });

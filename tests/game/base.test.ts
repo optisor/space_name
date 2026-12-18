@@ -6,6 +6,7 @@ import {
   pieceRects, planBelt, planHatch, pickPiece, portPost, removeRefusal, storeFull, toLocal, turn, wrap, type BeltEnv, type NewModule, type PlaceEnv,
 } from '../../src/game/base';
 import { BlockCargo } from '../../src/game/cargo';
+import { DEFAULTS } from '../../src/game/pieceSettings';
 import { BuilderUnit } from '../../src/game/builderUnit';
 import type { Solidity } from '../../src/game/player';
 import { EMPTY, type CellAt } from '../../src/game/rooms';
@@ -684,5 +685,75 @@ describe('belt metres (conveyor belts, 1)', () => {
     odd.orders.lines[2].sent = 1;
     const o = Base.fromJSON(odd);
     expect(o.orders.lines[2]).toMatchObject({ unit: 999, n: 1, sent: 1, gone: true });
+  });
+});
+
+describe('piece settings (equipment screens, 1)', () => {
+  const kitMod = (kind: ModuleKind, x: number): NewModule => ({ ...mod(kind, x, 0), fromKit: true });
+  it('stores defaults and changes', () => {
+    const b = new Base();
+    const bat = b.add(kitMod('battery', 0)), pole = b.addPole({ x: 5, y: 0, z: 0, bracket: false, fromKit: true });
+    const lift = b.addLift({ x: 9, z: 0, y0: 0, y1: 4, fromKit: true }), big = b.addLift({ x: 20, z: 0, y0: 0, y1: 4, fromKit: true, size: 2 });
+    expect(b.settingsOf(bat.id)).toBe(DEFAULTS.battery);
+    expect(b.settingsOf(pole.id)).toBeNull();
+    expect(b.screenKindOf(big.id)).toBe('lift');
+    const rev = b.settingsRevision;
+    expect(b.setSetting(bat.id, 'mode', 'give')).toBe(true);
+    expect(b.setting(bat.id, 'battery').mode).toBe('give');
+    expect(b.settingsRevision).toBe(rev + 1);
+    expect(b.setSetting(bat.id, 'stopAt', 0.9)).toBe(false);
+    expect(b.setSetting(pole.id, 'on', false)).toBe(false);
+    expect(b.setSetting(lift.id, 'waitsAt', 'top')).toBe(false);
+    expect(b.settingsRevision).toBe(rev + 1);
+    expect(b.setSetting(big.id, 'waitsAt', 'surface')).toBe(true);
+  });
+
+  it('forgets settings of a removed piece', () => {
+    const b = new Base();
+    const bat = b.add(kitMod('battery', 0)), lift = b.addLift({ x: 9, z: 0, y0: 0, y1: 4, fromKit: true });
+    b.setSetting(bat.id, 'mode', 'give');
+    b.setSetting(lift.id, 'waitsAt', 'surface');
+    b.remove(bat.id);
+    b.removeLift(lift.id);
+    b.add(kitMod('battery', 0));
+    expect('settings' in b.toJSON()).toBe(false);
+    expect(b.settingsOf(bat.id)).toBeNull();
+  });
+
+  it('saves only non-default settings and round-trips them', () => {
+    const b = new Base();
+    const bat = b.add(kitMod('battery', 0)), st = b.add(kitMod('storage', 10));
+    expect('settings' in b.toJSON()).toBe(false);
+    b.setSetting(bat.id, 'priority', 'high');
+    b.setSetting(st.id, 'takesIn', 'ore');
+    b.setSetting(st.id, 'arm', 'working');
+    const j = b.toJSON();
+    expect(j.settings).toEqual([{ id: bat.id, s: { priority: 'high' } }, { id: st.id, s: { takesIn: 'ore' } }]);
+    const r = Base.fromJSON(JSON.parse(JSON.stringify(j)));
+    expect(r.setting(bat.id, 'battery').priority).toBe('high');
+    expect(r.setting(st.id, 'storage').takesIn).toBe('ore');
+    expect(r.setting(st.id, 'storage').arm).toBe('working');
+  });
+
+  it('loads an old save with defaults', () => {
+    const b = new Base();
+    const bat = b.add(kitMod('battery', 0));
+    const j = JSON.parse(JSON.stringify(b.toJSON()));
+    delete j.settings;
+    expect(Base.fromJSON(j).settingsOf(bat.id)).toBe(DEFAULTS.battery);
+  });
+
+  it('refuses a corrupt settings list', () => {
+    const b = new Base();
+    const bat = b.add(kitMod('battery', 0));
+    const pole = b.addPole({ x: 5, y: 0, z: 0, bracket: false, fromKit: true });
+    const hatch = b.addHatch({ x: 40, y: 0, z: 0, dir: 1, fromKit: true });
+    const base = JSON.parse(JSON.stringify(b.toJSON()));
+    const load = (settings: unknown) => () => Base.fromJSON({ ...base, settings });
+    expect(load([{ id: bat.id, s: { mode: 'give' } }])).not.toThrow();
+    for (const id of [pole.id, hatch.id, 999]) expect(load([{ id, s: { mode: 'give' } }])).toThrow('Base is corrupt');
+    expect(load([{ id: bat.id, s: { mode: 'give' } }, { id: bat.id, s: { priority: 'low' } }])).toThrow('Base is corrupt');
+    expect(load([{ id: bat.id, s: { colour: 'red' } }])).toThrow('Base is corrupt');
+    expect(load([{ id: bat.id, s: { mode: 'off' } }])).toThrow('Base is corrupt');
   });
 });

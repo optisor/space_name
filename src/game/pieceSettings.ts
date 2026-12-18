@@ -1,0 +1,108 @@
+import type { BuildKind } from '../data/modules';
+
+/** Per-piece settings (equipment screens): the data behind each screen's controls. Pure: no Three.js. */
+export type ScreenKind = 'battery' | 'solar' | 'extractor' | 'generator' | 'storage' | 'lift';
+export type Priority = 'normal' | 'high' | 'low';
+export type BatteryMode = 'both' | 'charge' | 'give';
+export type TakesIn = 'any' | 'ore' | 'blocks' | 'none';
+export type ArmMode = 'working' | 'resting';
+export type WaitsAt = 'stopped' | 'surface';
+export type SettingValue = string | number | boolean;
+export interface BatterySettings { kind: 'battery'; mode: BatteryMode; priority: Priority }
+export interface SolarSettings { kind: 'solar'; on: boolean }
+export interface ExtractorSettings { kind: 'extractor'; on: boolean; priority: Priority; stopAt: 1 | 0.9 | 0.5 }
+export interface GeneratorSettings { kind: 'generator'; on: boolean; priority: Priority; keepAt: 1 | 0.8 | 0.5 }
+export interface StorageSettings { kind: 'storage'; takesIn: TakesIn; arm: ArmMode }
+export interface LiftSettings { kind: 'lift'; waitsAt: WaitsAt }
+export type PieceSettings = BatterySettings | SolarSettings | ExtractorSettings | GeneratorSettings | StorageSettings | LiftSettings;
+export type SettingsOf<K extends ScreenKind> = Extract<PieceSettings, { kind: K }>;
+/** One control row: its key in the record, its label, its choices in order; the first is the default. */
+export interface SettingRow { key: string; label: string; choices: readonly { value: SettingValue; label: string }[] }
+
+const PRIORITY: SettingRow = {
+  key: 'priority', label: 'Priority',
+  choices: [{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'High' }, { value: 'low', label: 'Low' }],
+};
+const POWER: SettingRow = { key: 'on', label: 'Power', choices: [{ value: true, label: 'On' }, { value: false, label: 'Off' }] };
+
+export const SETTING_ROWS: { readonly [K in ScreenKind]: readonly SettingRow[] } = {
+  battery: [
+    { key: 'mode', label: 'Mode', choices: [{ value: 'both', label: 'Charge & give' }, { value: 'charge', label: 'Only charge' }, { value: 'give', label: 'Only give' }] },
+    PRIORITY,
+  ],
+  solar: [POWER],
+  extractor: [
+    POWER, PRIORITY,
+    { key: 'stopAt', label: 'Stop at', choices: [{ value: 1, label: 'Full' }, { value: 0.9, label: '90%' }, { value: 0.5, label: '50%' }] },
+  ],
+  generator: [
+    POWER, PRIORITY,
+    { key: 'keepAt', label: 'Keep oxygen at', choices: [{ value: 1, label: 'Full' }, { value: 0.8, label: '80%' }, { value: 0.5, label: '50%' }] },
+  ],
+  storage: [
+    { key: 'takesIn', label: 'Takes in', choices: [{ value: 'any', label: 'Anything' }, { value: 'ore', label: 'Ore only' }, { value: 'blocks', label: 'Blocks only' }, { value: 'none', label: 'Nothing' }] },
+    { key: 'arm', label: 'Its arm', choices: [{ value: 'working', label: 'Working' }, { value: 'resting', label: 'Resting' }] },
+  ],
+  lift: [
+    { key: 'waitsAt', label: 'Waits at', choices: [{ value: 'stopped', label: 'Where it stopped' }, { value: 'surface', label: 'Surface' }] },
+  ],
+};
+
+const makeDefault = (kind: ScreenKind): PieceSettings => {
+  const o: Record<string, SettingValue> = { kind };
+  for (const r of SETTING_ROWS[kind]) o[r.key] = r.choices[0].value;
+  return Object.freeze(o) as unknown as PieceSettings;
+};
+
+/** The defaults, frozen (the first choice of each row). */
+export const DEFAULTS: { readonly [K in ScreenKind]: Readonly<SettingsOf<K>> } = {
+  battery: makeDefault('battery') as BatterySettings,
+  solar: makeDefault('solar') as SolarSettings,
+  extractor: makeDefault('extractor') as ExtractorSettings,
+  generator: makeDefault('generator') as GeneratorSettings,
+  storage: makeDefault('storage') as StorageSettings,
+  lift: makeDefault('lift') as LiftSettings,
+};
+
+/** 0 for high, 1 for normal, 2 for low. */
+export const RANK: Readonly<Record<Priority, 0 | 1 | 2>> = Object.freeze({ high: 0, normal: 1, low: 2 });
+
+/** The screen kind of a build kind: biglift is 'lift'; hatch, belt, upbelt, pole, lamp and polelamp are null. */
+export function screenKind(kind: BuildKind): ScreenKind | null {
+  switch (kind) {
+    case 'battery': case 'solar': case 'extractor': case 'generator': case 'storage': case 'lift': return kind;
+    case 'biglift': return 'lift';
+    default: return null;
+  }
+}
+
+export function validSetting(kind: ScreenKind, key: string, value: unknown): boolean {
+  const row = SETTING_ROWS[kind].find((r) => r.key === key);
+  return !!row && row.choices.some((c) => c.value === value);
+}
+
+/** A copy with one setting changed. */
+export function withSetting<S extends PieceSettings>(s: S, key: string, value: SettingValue): S {
+  return { ...s, [key]: value };
+}
+
+/** The settings not at their default, or null when all are. */
+export function settingsJSON(s: PieceSettings): Record<string, SettingValue> | null {
+  const d = DEFAULTS[s.kind] as unknown as Record<string, SettingValue>, r = s as unknown as Record<string, SettingValue>;
+  let out: Record<string, SettingValue> | null = null;
+  for (const row of SETTING_ROWS[s.kind]) {
+    if (r[row.key] !== d[row.key]) (out ??= {})[row.key] = r[row.key];
+  }
+  return out;
+}
+
+/** Settings from a save: missing keys default. Throws `new Error('Bad settings')` on an unknown key or a bad value. */
+export function settingsFromJSON(kind: ScreenKind, j: unknown): PieceSettings {
+  if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('Bad settings');
+  const out: Record<string, unknown> = { ...DEFAULTS[kind] };
+  for (const [k, v] of Object.entries(j)) {
+    if (!validSetting(kind, k, v)) throw new Error('Bad settings');
+    out[k] = v;
+  }
+  return out as unknown as PieceSettings;
+}
