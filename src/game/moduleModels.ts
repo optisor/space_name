@@ -185,6 +185,22 @@ function reactorLight(g: THREE.Group, m: ModelMaterials, at: ScreenMount): React
   return l;
 }
 
+/**
+ * A radiation sign (reactors design) facing +z at (x, y, z): a yellow disc, three black blades and a yellow centre, in
+ * a group named 'radiationSign'. Its geometry is its own (models free theirs when dropped); its materials are shared.
+ */
+function radiationSign(g: THREE.Group, m: ModelMaterials, x: number, y: number, z: number, r: number): void {
+  const grp = new THREE.Group(), yellow = m.get(0xe2c230, { rough: 0.5 }), black = m.get(C.dark);
+  grp.name = 'radiationSign';
+  grp.position.set(x, y, z);
+  part(new THREE.CircleGeometry(r, 24), yellow, grp);
+  for (let i = 0; i < 3; i++) {
+    part(new THREE.CircleGeometry(r * 0.85, 8, Math.PI / 6 + (i * 2 * Math.PI) / 3, Math.PI / 3), black, grp, 0, 0, 0.004);
+  }
+  part(new THREE.CircleGeometry(r * 0.2, 16), yellow, grp, 0, 0, 0.008);
+  g.add(grp);
+}
+
 /** The SMR: a plinth, a round core vessel with a domed top, a control cabinet on -z, and its radiator bank on +x. */
 function smr(g: THREE.Group, m: ModelMaterials): void {
   const d = MODULES.smr, hull = m.get(C.hull, { rough: 0.6 });
@@ -192,6 +208,7 @@ function smr(g: THREE.Group, m: ModelMaterials): void {
   part(new THREE.CylinderGeometry(0.9, 0.9, 2.7, 20), hull, g, -0.5, 0.3 + 1.35, 0);
   part(new THREE.SphereGeometry(0.9, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), hull, g, -0.5, 3.0, 0).scale.y = 0.55;
   part(new THREE.BoxGeometry(0.9, 1.8, 0.4), m.get(C.store, { metal: 0.3, rough: 0.55 }), g, -0.5, 0.3 + 0.9, -d.half.z + 0.2);
+  radiationSign(g, m, -0.5, 0.3 + 1.35, 0.93, 0.25);
   radiators(g, m, 'smr');
 }
 
@@ -201,6 +218,7 @@ function bigReactor(g: THREE.Group, m: ModelMaterials): void {
   part(new THREE.BoxGeometry(d.half.x - 1.2, 4.5, 2 * d.half.z), hull, g, (-d.half.x - 1.2) / 2, 2.25, 0);
   part(new THREE.SphereGeometry(3.5, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), m.get(C.tank, { metal: 0.3, rough: 0.5 }), g, -4.6, 4.5, 0);
   part(new THREE.BoxGeometry(3, 3.5, 6), m.get(C.store, { metal: 0.3, rough: 0.55 }), g, 0.3, 1.75, 0);
+  radiationSign(g, m, -5, 2.4, d.half.z + 0.01, 0.9);
   radiators(g, m, 'bigreactor');
 }
 

@@ -37,6 +37,7 @@ describe('machine models', () => {
       expect(box.max.x).toBeLessThanOrEqual(r.x1 + 0.01);
       expect(box.max.y).toBeCloseTo(r.top, 1);
       expect(m.screen!.position.z).toBeCloseTo(machineMount(k).z, 6);
+      expect(m.body.getObjectByName('radiationSign')!.children).toHaveLength(5);
       setReactorLight(m.reactorLight!, 'hot');
       expect([m.reactorLight!.run.visible, m.reactorLight!.hot.visible, m.reactorLight!.off.visible]).toEqual([false, true, false]);
     }
