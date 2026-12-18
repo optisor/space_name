@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { ArmInput, MachineArm, type ArmPose, type ArmSite } from '../../src/game/machineArm';
-import { ALL_ARMS, ARM_CAPS, MAX_PUSH, MovingShapes, armCapsules, capsPush, muleIn, withMoving } from '../../src/game/movingShapes';
+import { ALL_ARMS, ARM_CAPS, MAX_PUSH, MovingShapes, armCapsules, capsPush, muleIn, mulePush, withMoving } from '../../src/game/movingShapes';
 import { Player, type Solidity } from '../../src/game/player';
 
 const A = T.base.arm, MS = T.gear.muleShape;
@@ -115,6 +115,50 @@ describe('pushes from an arm', () => {
     expect(capsPush(c, 0, 1, p.x, p.y, p.z, out)).toBe('push');
     expect(p.shove(FLOOR, out.x, out.z)).toBe(true);
     expect(p.fits(s)).toBe(true);
+  });
+});
+
+describe('the mule nudges', () => {
+  const out = { x: 0, z: 0 }, R = T.onFoot.radius, G = T.gear;
+
+  it('pushes a body at its side straight out sideways', () => {
+    // Facing −z; a body 0.9 m to its right (+x) overlaps 0.15 m.
+    expect(mulePush(0, 0, 0, 0, 0.9, 0, 0, 1 / 60, out)).toBe('push');
+    expect(0.9 + out.x).toBeCloseTo(G.muleWidth / 2 + R + 0.01, 6);
+    expect(out.z).toBeCloseTo(0, 9);
+  });
+
+  it('pushes a body at its nose ahead, and slides it off sideways', () => {
+    expect(mulePush(0, 0, 0, 0, 0.1, 0, -1.3, 1 / 60, out)).toBe('push');
+    expect(out.z).toBeLessThan(0);
+    expect(out.x).toBeCloseTo(G.muleNudge / 60, 6);
+  });
+
+  it('leaves a body standing on it, or clear of it, alone', () => {
+    expect(mulePush(0, 0, 0, 0, 0, T.gear.muleShape.body, 0.2, 1 / 60, out)).toBe('clear');
+    expect(mulePush(0, 0, 0, 0, 2, 0, 0, 1 / 60, out)).toBe('clear');
+  });
+
+  it('knows who stands on it, and when an arm is in its way', () => {
+    const m = new MovingShapes(), MS = T.gear.muleShape;
+    m.setMule(0, 0, 0, 0);
+    expect(m.onMule(0, MS.body, MS.bedZ)).toBe(true);
+    expect(m.onMule(0, 0, 3)).toBe(false);
+    m.setArms([]);
+    expect(m.muleHitsArms(0, 0, 0, 0)).toBe(false);
+  });
+
+  it('meets an arm folded at rest over its post, and not one 5 m off; and keeps where it is', () => {
+    const m = new MovingShapes(), arm = new MachineArm(1, 'extractor', SITE), f = SITE.foot;
+    expect(arm.claw.y).toBeCloseTo(f.y + A.shoulder + A.rest[1], 9);
+    m.setArms([arm]);
+    m.setMule(9, 0, 9, 1);
+    // Folded, the claw hangs to 1.3 m and the shoulder is at 1.2 m: a mule on the post's own floor (rim 0.94 m) passes
+    // under; one 0.5 m higher meets the claw, there but not 5 m off.
+    expect(m.muleHitsArms(f.x, f.y, f.z, 0)).toBe(false);
+    expect(m.muleHitsArms(f.x, f.y + 0.5, f.z, 0)).toBe(true);
+    expect(m.muleHitsArms(f.x + 5, f.y + 0.5, f.z, 0)).toBe(false);
+    expect([m.mule.on, m.mule.x, m.mule.z, m.mule.c]).toEqual([true, 9, 9, Math.cos(1)]);
   });
 });
 

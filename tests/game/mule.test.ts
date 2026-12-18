@@ -75,6 +75,17 @@ const footprint = (m: Mule, inset = 0) => {
 };
 
 describe('mule', () => {
+  it('treats a blocker as a wall, and drives on once it is gone', () => {
+    const m = new Mule(0, 0, 0);
+    let wall = true;
+    m.blockers = (x) => wall && x > 3;
+    run(m, floor, 8, far);
+    expect(m.x).toBeLessThanOrEqual(3);
+    wall = false;
+    run(m, floor, 12, far);
+    expect(m.x).toBeGreaterThan(10);
+  });
+
   // A clock that stands still, so the time budget never cuts a step short and runs are deterministic.
   const realClock = Mule.clock;
   beforeEach(() => {

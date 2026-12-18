@@ -103,6 +103,33 @@ export function capsPush(c: Float64Array, at: number, n: number, x: number, y: n
   return Math.hypot(out.x, out.z) > MAX_PUSH ? 'stuck' : 'push';
 }
 
+/**
+ * The push that takes a body (feet at x, y, z) clear of a mule at (mx, my, mz) facing heading (solid things): out of its
+ * side the short way; at its nose or tail out ahead or behind, and with dt, sliding off sideways at muleNudge so it does
+ * not shove you along in front of it. 'clear' for a body standing on it, or wholly over or under or beside it; 'stuck'
+ * past MAX_PUSH. Allocates nothing.
+ */
+export function mulePush(mx: number, my: number, mz: number, heading: number, x: number, y: number, z: number, dt: number, out: Push): PushResult {
+  out.x = out.z = 0;
+  // Standing on it (feet at or over its bed floor) or wholly over or under it: no push.
+  if (y >= my + MS.body - MS.ride || y + O.height <= my) return 'clear';
+  const c = Math.cos(heading), s = Math.sin(heading), dx = x - mx, dz = z - mz;
+  const lx = dx * c - dz * s, lz = dx * s + dz * c, r = O.radius;
+  const px = HX + r - Math.abs(lx), pz = HZ + r - Math.abs(lz);
+  if (px <= 0 || pz <= 0) return 'clear';
+  const sx = lx < 0 ? -1 : 1, sz = lz < 0 ? -1 : 1;
+  let ox = 0, oz = 0;
+  if (px <= pz) ox = sx * (px + SKIN);
+  else {
+    // At its nose or tail: out ahead, and sliding off sideways so it does not push you along in front of it.
+    oz = sz * (pz + SKIN);
+    ox = sx * G.muleNudge * dt;
+  }
+  out.x = c * ox + s * oz;
+  out.z = -s * ox + c * oz;
+  return Math.hypot(ox, oz) > MAX_PUSH ? 'stuck' : 'push';
+}
+
 function setCap(c: Float64Array, i: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number): void {
   c[i] = ax; c[i + 1] = ay; c[i + 2] = az; c[i + 3] = bx; c[i + 4] = by; c[i + 5] = bz; c[i + 6] = r;
 }
@@ -183,6 +210,32 @@ export class MovingShapes {
   /** No mule out. */
   clearMule(): void {
     this.mule.on = false;
+  }
+
+  /** As mulePush, for the mule where it is now ('clear' with none). */
+  mulePushNow(x: number, y: number, z: number, dt: number, out: Push): PushResult {
+    const m = this.mule;
+    if (!m.on) return 'clear';
+    return mulePush(m.x, m.y, m.z, Math.atan2(m.s, m.c), x, y, z, dt, out);
+  }
+
+  /** Whether feet at (x, y, z) stand on the mule: within its footprint, on its bed floor or the top of its walls. */
+  onMule(x: number, y: number, z: number): boolean {
+    const m = this.mule;
+    if (!m.on) return false;
+    const dx = x - m.x, dz = z - m.z, lx = dx * m.c - dz * m.s, lz = dx * m.s + dz * m.c;
+    if (Math.abs(lx) > HX || Math.abs(lz) > HZ) return false;
+    const h = y - m.y;
+    return Math.abs(h - MS.body) <= MS.ride || Math.abs(h - MS.rim) <= MS.ride;
+  }
+
+  /** Whether a mule at (x, y, z) facing heading would touch an arm where it is now; the mule set stays as it was. */
+  muleHitsArms(x: number, y: number, z: number, heading: number): boolean {
+    const m = this.mule, was = m.on, ox = m.x, oy = m.y, oz = m.z, oc = m.c, os = m.s;
+    this.setMule(x, y, z, heading);
+    const hit = this.capsHitMule(this.caps, 0, this.capCount);
+    m.on = was; m.x = ox; m.y = oy; m.z = oz; m.c = oc; m.s = os;
+    return hit;
   }
 
   /** Whether capsules [at, at + n) of `c` touch the mule where it is now (5 points along each). Allocates nothing. */

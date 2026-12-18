@@ -66,7 +66,7 @@ import { ModelMaterials } from './itemModels';
 import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
 import { CAP } from './capsule';
-import { ALL_ARMS, ARM_CAPS, MovingShapes, armCapsules, capsPush, withMoving, type Push } from './movingShapes';
+import { ALL_ARMS, ARM_CAPS, MovingShapes, armCapsules, capsPush, mulePush, withMoving, type Push } from './movingShapes';
 import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
 import { lineWait, orderItemOf, type OrderLine } from './orders';
@@ -477,6 +477,22 @@ export class GameSession {
     m.skipArm = this.arms ? this.arms.list.indexOf(a) : -1;
     const room = pl.room(this.solid, this.push.x, this.push.z) && pl.shove(this.solid, this.push.x, this.push.z);
     m.skipArm = -1;
+    return !room;
+  };
+  /**
+   * The mule's other blockers (solid things): the arms, and you when there is no room to nudge you (no crushing: rock,
+   * an arm or a still piece behind you). The mule itself is left out of the room check, as it is what pushes.
+   */
+  private readonly muleBlock = (x: number, y: number, z: number, heading: number): boolean => {
+    if (this.moving.muleHitsArms(x, y, z, heading)) return true;
+    if (this.aboard) return false;
+    const pl = this.player, r = mulePush(x, y, z, heading, pl.x, pl.y, pl.z, 0, this.push);
+    if (r === 'clear') return false;
+    if (r === 'stuck') return true;
+    const mm = this.moving.mule, on = mm.on;
+    mm.on = false;
+    const room = pl.room(this.solid, this.push.x, this.push.z);
+    mm.on = on;
     return !room;
   };
   /** What dropped things rest on: as `solid`, but a belt's low slab does not stop them. */
@@ -3108,9 +3124,33 @@ export class GameSession {
     }
     const ground = this.muleGround;
     if (!ground) return;
-    m.step(dt, this.player, this.stillSolid, ground, gravity);
+    m.blockers = this.muleBlock;
+    const pl = this.player, riding = !this.aboard && this.moving.onMule(pl.x, pl.y, pl.z), x0 = m.x, z0 = m.z;
+    m.step(dt, pl, this.stillSolid, ground, gravity);
+    this.moving.setMule(m.x, m.y, m.z, m.heading);
+    if (!this.aboard) this.afterMule(dt, riding, m.x - x0, m.z - z0);
     if (m.stuck && !this.muleWasStuck) this.onMessage('Mule stuck: dig a way, build a ramp, or go back to it', true);
     this.muleWasStuck = m.stuck;
+  }
+
+  /**
+   * You after the mule moved (solid things): carried by its move while standing on it (not turned), then nudged clear
+   * of it; with no room left (it climbed onto you) lifted out on top of it. The carry is checked against everything
+   * (the mule where it now is holds you up); the nudge against everything but the mule, which is what pushes.
+   */
+  private afterMule(dt: number, riding: boolean, dx: number, dz: number): void {
+    const pl = this.player;
+    if (riding && (dx !== 0 || dz !== 0)) pl.shove(this.solid, dx, dz);
+    const r = this.moving.mulePushNow(pl.x, pl.y, pl.z, dt, this.push);
+    if (r === 'clear') return;
+    if (r === 'push') {
+      const mm = this.moving.mule;
+      mm.on = false;
+      const done = pl.shove(this.solid, this.push.x, this.push.z);
+      mm.on = true;
+      if (done) return;
+    }
+    if (pl.unstick(this.solid) === 'moved') this.stepLag = 0;
   }
 
   /**

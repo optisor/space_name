@@ -149,6 +149,8 @@ const level = (h: number, c: number): number => (h === -Infinity ? c : h);
 export class Mule {
   heading = 0;
   mode: MuleMode = 'follow';
+  /** Solid things: what else blocks a move (the arms where they stand, you when you can't be nudged); null for nothing. */
+  blockers: ((x: number, y: number, z: number, heading: number) => boolean) | null = null;
   readonly cargo = new Cargo(G.muleKg);
   /** Has not closed on the target for muleStuck seconds while following, or is buried with no room above. */
   stuck = false;
@@ -860,6 +862,7 @@ export class Mule {
       tr.commit(h, dt);
       return true;
     }
+    if (this.blockers?.(x, this.y, z, h)) return false;
     // Along the line its looks swept, the ground is known: no check of its own.
     if (!(Math.abs(turn(h - this.heading)) <= ON_LINE && this.swept(x, z, h)) && !this.passable(s, x, z, h)) return false;
     const from = this.heading;
