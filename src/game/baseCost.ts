@@ -42,3 +42,10 @@ export function feedIce(input: Cargo, hold: Cargo, commodities: readonly string[
   const w = takeIce(input, commodities);
   return w > 0 ? w : takeIce(hold, commodities);
 }
+
+/** How many water-bearing items a cargo holds (waterOf > 0), counted by stack counts. */
+export function iceCount(c: Cargo, commodities: readonly string[]): number {
+  let n = 0;
+  for (const s of c.stacks) if (waterOf(s.item, commodities) > 0) n += s.count;
+  return n;
+}
