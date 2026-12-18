@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STARTER_KIT } from '../../src/data/modules';
+import { MODULES, STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, LampLight, MOUNT_SIDES, liftSocket, NEW_NODE, blockRefusal, litLampCells, polePoint, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
@@ -1517,5 +1517,48 @@ describe('planSolar (solar rows)', () => {
     // From the -x end, the panel above its neighbour by 0.8 m is refused too.
     const high: Solidity = (x, y) => (x <= -2 ? 0.8 : 0) - y;
     expect(planSolar(base, { x: -4, y: 0.8, z: 0 }, 0, penv({ world: high })).why).toBe(ROW_STEP);
+  });
+});
+
+describe('the enricher (reactors design)', () => {
+  const H = (T.base.tick * T.base.timeScale) / 3600, E = T.enricher;
+  const LEGS = [0.2, 0.2, 0.2, 0.2];
+  /** An SMR with fuel wired to a pole, an enricher by the pole. */
+  function plant(): { base: Base; enr: number } {
+    const base = new Base();
+    const smr = base.add({ kind: 'smr', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    base.reactors.get(smr)!.fuel = 30;
+    const pole = base.addPole({ x: 8, y: 0, z: -1, bracket: false, fromKit: true }).id;
+    base.addWire(smr, pole);
+    const enr = base.add({ kind: 'enricher', x: 10, y: 0.2, z: 1.5, yaw: 0, legs: [...LEGS] }).id;
+    return { base, enr };
+  }
+
+  it('makes fuel from the ore it is fed at its kW, into the tray, and says why it waits', () => {
+    const { base, enr } = plant();
+    base.step(1, 0, () => 0, () => 0);
+    expect(base.machineState(enr)).toBe('noOre');
+    base.step(1, 0, () => 0, () => 2); // a 1 t lump: 2 kg of fuel to make
+    expect(base.power.granted.get(enr)).toBeCloseTo(MODULES.enricher.kw, 9);
+    expect(base.fuelReady).toBeCloseTo((5 * H) / E.kWhPerKg, 12);
+    expect(base.fuelHopper).toBeCloseTo(2 - (5 * H) / E.kWhPerKg, 12);
+    expect(base.machineState(enr)).toBe('running');
+    base.fuelReady = E.trayKg;
+    base.step(1, 0, () => 0, () => 2);
+    expect(base.machineState(enr)).toBe('trayFull');
+    expect(base.setSetting(enr, 'on', false)).toBe(true);
+    base.step(1, 0, () => 0, () => 2);
+    expect(base.machineState(enr)).toBe('off');
+  });
+
+  it('puts the big reactor in the kit once arrivesAt kg have been made, once', () => {
+    const { base } = plant();
+    base.kit.bigreactor = 0;
+    base.fuelMade = E.arrivesAt - 1e-6;
+    base.step(1, 0, () => 0, () => 2);
+    expect(base.kit.bigreactor).toBe(1);
+    expect(base.news).toContain('A 1000 kW reactor has arrived: it is on the build bar.');
+    base.step(1, 0, () => 0, () => 2);
+    expect(base.kit.bigreactor).toBe(1);
   });
 });

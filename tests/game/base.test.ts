@@ -5,7 +5,7 @@ import {
   Base, aimGround, armPost, cellFloor, builderFits, builderLooked, builderPost, builderRect, distToRect, extractorPost, groundBelow, heading, legPoints, overlap, plan,
   pieceRects, planBelt, planHatch, pickPiece, portPost, removeRefusal, storeFull, toLocal, turn, wrap, type BeltEnv, type NewModule, type PlaceEnv,
 } from '../../src/game/base';
-import { BlockCargo } from '../../src/game/cargo';
+import { BlockCargo, Cargo } from '../../src/game/cargo';
 import { DEFAULTS } from '../../src/game/pieceSettings';
 import { BuilderUnit } from '../../src/game/builderUnit';
 import type { Solidity } from '../../src/game/player';
@@ -835,5 +835,28 @@ describe('reactors in saves and moves (reactors design)', () => {
     expect(b.radiatorsDue).toBe(true);
     b.lookUpRadiators(() => -1);
     expect(b.reactors.get(b.modules[0].id)!.open).toBe(1);
+  });
+});
+
+describe('the fuel tray in saves (reactors design)', () => {
+  it("keeps the fuel tray, the enricher's hopper and its arms' uranium through a save; older records have none", () => {
+    const b = new Base();
+    b.fuelReady = 3.5; b.fuelHopper = 1.25; b.fuelMade = 7;
+    b.uraniumIn.put.add({ kind: 'ore', slot: 2 }, 900);
+    const back = Base.fromJSON(JSON.parse(JSON.stringify(b.toJSON())));
+    expect([back.fuelReady, back.fuelHopper, back.fuelMade]).toEqual([3.5, 1.25, 7]);
+    expect(back.uraniumIn.count()).toBe(1);
+    const old = b.toJSON() as unknown as Record<string, unknown>;
+    delete old.fuel;
+    delete old.uraniumIn;
+    const o = Base.fromJSON(old);
+    expect([o.fuelReady, o.fuelHopper, o.fuelMade, o.uraniumIn.count()]).toEqual([0, 0, 0, 0]);
+    // Blocks in the uranium hopper are corrupt; a tray over trayKg is cut to it.
+    const blocks = b.toJSON();
+    const withBlock = new Cargo(Infinity);
+    withBlock.add({ kind: 'block', material: 1 }, 1000);
+    blocks.uraniumIn = withBlock.toJSON();
+    expect(() => Base.fromJSON(blocks)).toThrow('Base is corrupt');
+    expect(Base.fromJSON({ ...b.toJSON(), fuel: { ready: 999, hopper: 0, made: 0 } }).fuelReady).toBe(T.enricher.trayKg);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { refund, takeIce, waterOf } from '../../src/game/baseCost';
+import { feedUranium, isUranium, refund, takeIce, uraniumCount, waterOf } from '../../src/game/baseCost';
+import { URANIUM_ORE } from '../../src/data/modules';
 import { Cargo } from '../../src/game/cargo';
 import { itemKg, type ItemKind } from '../../src/game/mass';
 import { GRANITE, ICE, ICY_ROCK } from '../../src/geology/materials';
@@ -67,5 +68,21 @@ describe("the extractor's feed", () => {
     expect(takeIce(h, IDS)).toBeCloseTo(icy * 0.4, 9);
     expect(takeIce(h, IDS)).toBe(0);
     expect(h.stacks).toHaveLength(1);
+  });
+});
+
+describe('the enricher feed (reactors design)', () => {
+  const COMM = ['iron', URANIUM_ORE];
+  it('takes a uranium lump from its arms first, then the hold, and gives fuelPerT kg a tonne', () => {
+    const arm = new Cargo(Infinity), hold = new Cargo(Infinity);
+    hold.add({ kind: 'ore', slot: 1 }, 2000);              // iron
+    hold.add({ kind: 'ore', slot: 2 }, 1500);              // uranium, 1.5 t
+    arm.add({ kind: 'ore', slot: 2 }, 500);
+    expect(uraniumCount(hold, COMM)).toBe(1);
+    expect(feedUranium(arm, hold, COMM)).toBeCloseTo(0.5 * T.enricher.fuelPerT, 9);
+    expect(feedUranium(arm, hold, COMM)).toBeCloseTo(1.5 * T.enricher.fuelPerT, 9);
+    expect(feedUranium(arm, hold, COMM)).toBe(0);
+    expect(hold.stacks).toHaveLength(1);
+    expect(isUranium({ kind: 'block', material: 1 }, COMM)).toBe(false);
   });
 });
