@@ -308,6 +308,34 @@ export class Player {
     return 'stuck';
   }
 
+  /** Whether the body touches nothing solid where it stands. Changes nothing. */
+  fits(s: Solidity): boolean {
+    return !this.blocked(s, this.x, this.y, this.z);
+  }
+
+  /** Whether the body fits moved by (dx, dz), stepping up an edge when on the ground. Changes nothing. */
+  room(s: Solidity, dx: number, dz: number): boolean {
+    const x = this.x + dx, z = this.z + dz;
+    if (!this.blocked(s, x, this.y, z)) return true;
+    if (!this.onGround) return false;
+    for (let k = 1; k * LIFT <= this.stepUp + 1e-9; k++) {
+      const lift = (k * Math.round(LIFT * 100)) / 100;
+      if (!this.blocked(s, x, this.y + lift, z, true) && !this.blocked(s, this.x, this.y + lift, this.z, true)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * A push (solid things): moves the body by (dx, dz) in steps of at most SUB, stepping up edges on the ground; true
+   * when it got all the way. Stops at the first step with no room, so it never ends in anything solid.
+   */
+  shove(s: Solidity, dx: number, dz: number): boolean {
+    const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / SUB));
+    for (let i = 0; i < n; i++) if (!this.tryFlat(s, dx / n, dz / n)) return false;
+    if (this.onGround) this.snapDown(s);
+    return true;
+  }
+
   /** Whether a 1 m block would overlap the capsule (placing refuses it). */
   overlaps(b: BlockPos): boolean {
     const nx = Math.max(b.x, Math.min(b.x + 1, this.x)), nz = Math.max(b.z, Math.min(b.z + 1, this.z));

@@ -384,3 +384,38 @@ describe('player', () => {
     expect(p.x).toBeCloseTo(0.5, 6);
   });
 });
+
+describe('pushed', () => {
+  it('is shoved along the floor', () => {
+    const p = new Player(0.5, 0, 0.5);
+    run(p, floor, 0.5, idle);
+    expect(p.room(floor, 0.3, 0)).toBe(true);
+    expect(p.shove(floor, 0.3, 0)).toBe(true);
+    expect(p.x).toBeCloseTo(0.8, 6);
+  });
+
+  it('is not shoved into a wall: room says so, and a shove goes only as far as it can', () => {
+    const wall: Solid = (x, y) => (y < 0 || x >= 1.1 ? 1 : -1);
+    const p = new Player(0.5, 0, 0.5);
+    run(p, wall, 0.5, idle);
+    expect(p.room(wall, 0.3, 0)).toBe(false);
+    const x0 = p.x;
+    expect(p.shove(wall, 0.3, 0)).toBe(false);
+    expect(p.x).toBeGreaterThanOrEqual(x0);
+    expect(p.x + O.radius).toBeLessThan(1.1);
+  });
+
+  it('steps up a low edge when shoved onto it', () => {
+    const p = new Player(1.5, 0, 0.5);
+    run(p, ledge(0.3), 0.5, idle);
+    expect(p.shove(ledge(0.3), 0.3, 0)).toBe(true);
+    expect(p.y).toBeCloseTo(0.3, 1);
+  });
+
+  it('says whether the body fits where it stands', () => {
+    const p = new Player(0.5, 0, 0.5);
+    run(p, floor, 0.5, idle);
+    expect(p.fits(floor)).toBe(true);
+    expect(p.fits((x, y) => (y < 0 || x < 0.6 ? 1 : -1))).toBe(false);
+  });
+});

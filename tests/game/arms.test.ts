@@ -88,6 +88,22 @@ describe('the arms at work (machine arms design, 2)', () => {
     }
   });
 
+  it('holds an arm still while its guard says wait, and lets it carry on after', () => {
+    const base = busyBuilder(), f = builderSite(base.builder!).foot, drops = lay([REGOLITH, f.x - 2, f.z + 1]), arms = new BaseArms(COMM);
+    let wait = false;
+    const guard = () => wait;
+    for (let s = 0; s < 0.5; s += DT) arms.step(DT, base, drops, null, FLAT_GROUND, null, guard);
+    const a = arms.list.find((x) => x.key === BUILDER_ARM)!;
+    expect(a.phase).not.toBe('rest');
+    wait = true;
+    const claw = { ...a.claw }, t = a.t;
+    for (let s = 0; s < 1; s += DT) arms.step(DT, base, drops, null, FLAT_GROUND, null, guard);
+    expect(a.claw).toEqual(claw);
+    expect(a.t).toBe(t);
+    wait = false;
+    expect(run(arms, base, drops, 4)).toBe(1);
+  });
+
   it('brings the builder only what its queue lacks, from within 5 m, and leaves the rest', () => {
     const base = busyBuilder(), f = builderSite(base.builder!).foot;
     const drops = lay([REGOLITH, f.x - 2, f.z + 1], [REGOLITH, f.x + 1, f.z + 3], [REGOLITH, f.x - 3, f.z - 2], [ICE, f.x, f.z + 2], [REGOLITH, f.x + 6, f.z]);

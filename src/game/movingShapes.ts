@@ -10,6 +10,96 @@ export const ARM_CAPS = 3;
 const HX = G.muleWidth / 2, HZ = G.muleLength / 2;
 /** The mule's footprint's half diagonal, squared: points farther from its middle are never in it. */
 const MULE_R2 = HX * HX + HZ * HZ;
+const O = T.onFoot;
+
+/** A sideways push, m. */
+export interface Push { x: number; z: number }
+/** No touch; a push that takes the body clear; or no push will do (none sideways, or more than MAX_PUSH). */
+export type PushResult = 'clear' | 'push' | 'stuck';
+/** The most a push moves you in a frame, m. */
+export const MAX_PUSH = 0.3;
+/** How far past touching a push takes a body, m, so the next check finds it clear. */
+const SKIN = 0.01;
+/** The point found by nearAxis. */
+const NEAR = { x: 0, y: 0, z: 0 };
+
+/** The capsule's axis at t: into NEAR. */
+function axisAt(c: Float64Array, i: number, t: number): void {
+  NEAR.x = c[i] + (c[i + 3] - c[i]) * t;
+  NEAR.y = c[i + 1] + (c[i + 4] - c[i + 1]) * t;
+  NEAR.z = c[i + 2] + (c[i + 5] - c[i + 2]) * t;
+}
+
+/** The squared distance from the axis point at t to the vertical axis at (px, pz) from y0 to y1. */
+function axisGap(c: Float64Array, i: number, t: number, px: number, y0: number, y1: number, pz: number): number {
+  axisAt(c, i, t);
+  const vy = NEAR.y < y0 ? y0 - NEAR.y : NEAR.y > y1 ? NEAR.y - y1 : 0;
+  return (NEAR.x - px) * (NEAR.x - px) + vy * vy + (NEAR.z - pz) * (NEAR.z - pz);
+}
+
+/** The t in [lo, hi] nearest the vertical axis, where the capsule's axis stays on one side of y0..y1 (or within it). */
+function bestOn(c: Float64Array, i: number, lo: number, hi: number, px: number, y0: number, y1: number, pz: number): number {
+  const ax = c[i] - px, bx = c[i + 3] - c[i], az = c[i + 2] - pz, bz = c[i + 5] - c[i + 2], ay = c[i + 1], by = c[i + 4] - c[i + 1];
+  const my = ay + by * (lo + hi) / 2, ref = my < y0 ? y0 : my > y1 ? y1 : NaN;
+  let qa = bx * bx + bz * bz, qb = ax * bx + az * bz;
+  if (!Number.isNaN(ref)) {
+    qa += by * by;
+    qb += (ay - ref) * by;
+  }
+  const t = qa > 1e-12 ? -qb / qa : lo;
+  return t < lo ? lo : t > hi ? hi : t;
+}
+
+/**
+ * The point of capsule i's axis nearest a vertical axis at (px, pz) from y0 to y1, into NEAR; the squared distance.
+ * Exact: the distance squared is quadratic along each piece of the axis below, within and above y0..y1.
+ */
+function nearAxis(c: Float64Array, i: number, px: number, y0: number, y1: number, pz: number): number {
+  const ay = c[i + 1], by = c[i + 4] - ay;
+  let ta = 0, tb = 1;
+  if (Math.abs(by) > 1e-12) {
+    ta = Math.min(1, Math.max(0, (y0 - ay) / by));
+    tb = Math.min(1, Math.max(0, (y1 - ay) / by));
+    if (ta > tb) {
+      const s = ta;
+      ta = tb;
+      tb = s;
+    }
+  }
+  let best = 0, bestD = Infinity;
+  for (let k = 0; k < 3; k++) {
+    const lo = k === 0 ? 0 : k === 1 ? ta : tb, hi = k === 0 ? ta : k === 1 ? tb : 1;
+    if (hi < lo || (hi === lo && k !== 1)) continue;
+    const t = bestOn(c, i, lo, hi, px, y0, y1, pz), d = axisGap(c, i, t, px, y0, y1, pz);
+    if (d < bestD) {
+      bestD = d;
+      best = t;
+    }
+  }
+  return axisGap(c, i, best, px, y0, y1, pz);
+}
+
+/**
+ * The sideways push that takes a body (feet at x, y, z) clear of capsules [at, at + n) of `c` (solid things): from each
+ * capsule it touches, straight away from that capsule's nearest point, just past touching. 'stuck' when a capsule is
+ * straight over or under the body's axis, or the push is more than MAX_PUSH. Allocates nothing.
+ */
+export function capsPush(c: Float64Array, at: number, n: number, x: number, y: number, z: number, out: Push): PushResult {
+  out.x = out.z = 0;
+  let any = false;
+  for (let i = at; i < at + n * CAP; i += CAP) {
+    const reach = O.radius + c[i + 6], d2 = nearAxis(c, i, x, y, y + O.height, z);
+    if (d2 >= reach * reach) continue;
+    any = true;
+    const hx = x - NEAR.x, hz = z - NEAR.z, hl = Math.hypot(hx, hz), v2 = d2 - hl * hl;
+    if (hl < 0.01) return 'stuck';
+    const need = Math.sqrt(Math.max(0, reach * reach - v2)) - hl + SKIN;
+    out.x += (hx / hl) * need;
+    out.z += (hz / hl) * need;
+  }
+  if (!any) return 'clear';
+  return Math.hypot(out.x, out.z) > MAX_PUSH ? 'stuck' : 'push';
+}
 
 function setCap(c: Float64Array, i: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number): void {
   c[i] = ax; c[i + 1] = ay; c[i + 2] = az; c[i + 3] = bx; c[i + 4] = by; c[i + 5] = bz; c[i + 6] = r;
@@ -89,6 +179,21 @@ export class MovingShapes {
   /** No mule out. */
   clearMule(): void {
     this.mule.on = false;
+  }
+
+  /** Whether capsules [at, at + n) of `c` touch the mule where it is now (5 points along each). Allocates nothing. */
+  capsHitMule(c: Float64Array, at: number, n: number): boolean {
+    const m = this.mule;
+    if (!m.on) return false;
+    for (let i = at; i < at + n * CAP; i += CAP) {
+      const r = c[i + 6];
+      for (let k = 0; k <= 4; k++) {
+        const t = k / 4, dx = c[i] + (c[i + 3] - c[i]) * t - m.x, dz = c[i + 2] + (c[i + 5] - c[i + 2]) * t - m.z;
+        const h = c[i + 1] + (c[i + 4] - c[i + 1]) * t - m.y, lx = dx * m.c - dz * m.s, lz = dx * m.s + dz * m.c;
+        if (h >= -r && h <= MS.rim + r && Math.abs(lx) <= HX + r && Math.abs(lz) <= HZ + r) return true;
+      }
+    }
+    return false;
   }
 
   /** Whether (x, y, z) is in an arm or the mule. Allocates nothing. */

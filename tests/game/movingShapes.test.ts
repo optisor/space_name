@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { ArmInput, MachineArm, type ArmPose, type ArmSite } from '../../src/game/machineArm';
-import { ARM_CAPS, MovingShapes, armCapsules, muleIn, withMoving } from '../../src/game/movingShapes';
-import type { Solidity } from '../../src/game/player';
+import { ARM_CAPS, MAX_PUSH, MovingShapes, armCapsules, capsPush, muleIn, withMoving } from '../../src/game/movingShapes';
+import { Player, type Solidity } from '../../src/game/player';
 
 const A = T.base.arm, MS = T.gear.muleShape;
 const SITE: ArmSite = { foot: { x: 0, y: 0, z: 0 }, into: { x: -1.5, y: 1.8, z: 0 }, restYaw: Math.PI / 2, clear: 2.1 };
@@ -60,3 +60,49 @@ describe("the mule's shape", () => {
     expect(withMoving(FLOOR, m)(5, 0.3, 0)).toBe(-1);
   });
 });
+
+describe('pushes from an arm', () => {
+  /** A beam along z at chest height through x = 0. */
+  const beam = (x: number) => new Float64Array([x, 1.2, -3, x, 1.2, 3, 0.1]);
+  const out = { x: 0, z: 0 };
+
+  it('is clear when the beam does not touch the body', () => {
+    expect(capsPush(beam(0), 0, 1, 1, 0, 0, out)).toBe('clear');
+  });
+
+  it('pushes the body sideways, away from the beam, just clear of it', () => {
+    expect(capsPush(beam(0), 0, 1, 0.3, 0, 0, out)).toBe('push');
+    expect(out.z).toBeCloseTo(0, 9);
+    expect(0.3 + out.x).toBeCloseTo(T.onFoot.radius + 0.1 + 0.01, 6);
+  });
+
+  it('is stuck when the beam is straight over or under the axis, or the push is more than MAX_PUSH', () => {
+    expect(capsPush(new Float64Array([0, 0.5, 0, 0, 1.5, 0, 0.1]), 0, 1, 0, 0, 0, out)).toBe('stuck');
+    expect(capsPush(beam(0), 0, 1, 0.005, 0, 0, out)).toBe('stuck');
+    expect(MAX_PUSH).toBe(0.3);
+  });
+
+  it('meets the mule where it is now', () => {
+    const m = new MovingShapes();
+    m.setMule(0, 0, 0, 0);
+    expect(m.capsHitMule(new Float64Array([-2, 0.5, 0, 2, 0.5, 0, 0.1]), 0, 1)).toBe(true);
+    expect(m.capsHitMule(new Float64Array([-2, 2, 0, 2, 2, 0, 0.1]), 0, 1)).toBe(false);
+  });
+
+  it('takes a body already in a beam out of it with a shove, so it fits again', () => {
+    // At 0.9 m, one of the body's sample heights.
+    const c = new Float64Array([0, 0.9, -3, 0, 0.9, 3, 0.1]);
+    const s: Solidity = (x, y, z) => (inBeam(c, x, y, z) ? 1 : FLOOR(x, y, z));
+    const p = new Player(0.3, 0, 0);
+    p.onGround = true;
+    expect(p.fits(s)).toBe(false);
+    expect(capsPush(c, 0, 1, p.x, p.y, p.z, out)).toBe('push');
+    expect(p.shove(FLOOR, out.x, out.z)).toBe(true);
+    expect(p.fits(s)).toBe(true);
+  });
+});
+
+/** Whether (x, y, z) is in capsule 0 of `c` (a straight beam along z). */
+function inBeam(c: Float64Array, x: number, y: number, z: number): boolean {
+  return z >= c[2] && z <= c[5] && (x - c[0]) ** 2 + (y - c[1]) ** 2 < c[6] * c[6];
+}

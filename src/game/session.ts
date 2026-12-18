@@ -18,7 +18,7 @@ import { replacesGround } from '../voxel/tools';
 import type { Drop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import { poseArm } from './armModel';
-import { BUILDER_ARM, BaseArms } from './arms';
+import { BUILDER_ARM, BaseArms, type ArmGuard } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
   Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, planLift, placementKind, rayBox, type Lift, type LiftEnv, type LiftPlacement, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, pickPieceInSight, plan, planBelt, planLamp, planPole, planUpBelt, powerOpenFor, rectOf,
@@ -60,12 +60,13 @@ import { Lander } from './lander';
 import { boards, equipStores, portGround, portHint, screenHint, whatE } from './loadingPort';
 import { buildLander, fitPort } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
-import type { ArmInput, ArmPose } from './machineArm';
+import type { ArmInput, ArmPoint, ArmPose } from './machineArm';
 import { handTool, handsView, itemTitle, moveKit, slotView, stepOutRefusal, swapRefusal, toolTier, type HandsView } from './kitPlay';
 import { ModelMaterials } from './itemModels';
 import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
-import { MovingShapes, withMoving } from './movingShapes';
+import { CAP } from './capsule';
+import { ARM_CAPS, MovingShapes, armCapsules, capsPush, withMoving, type Push } from './movingShapes';
 import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
 import { lineWait, orderItemOf, type OrderLine } from './orders';
@@ -449,8 +450,29 @@ export class GameSession {
    * arms are not in it: its ground checks remember what they saw), and pushes are checked against it.
    */
   private readonly stillSolid: Solidity = (x, y, z) => (this.shape.solid(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
-  /** What the player, unstick and the shoulder camera move against: the still world and the moving shapes. */
+  /**
+   * What the player and the shoulder camera move against: the still world and the moving shapes. Unstick, the roof,
+   * build aiming and setting down use the still world: a moving thing in you pushes you sideways instead (leaveMoving).
+   */
   private readonly solid: Solidity = withMoving(this.stillSolid, this.moving);
+  /** Solid things: an arm's claw a frame on, its capsules there, its pose, and a push (scratch: no allocation). */
+  private readonly armAt: ArmPoint = { x: 0, y: 0, z: 0, yaw: 0, r: 0, h: 0, grip: 0 };
+  private readonly armNext = new Float64Array(ARM_CAPS * CAP);
+  private readonly shapePose: ArmPose = { yaw: 0, upper: 0, fore: 0, wrist: 0, grip: 0 };
+  private readonly push: Push = { x: 0, z: 0 };
+  /**
+   * Whether an arm waits this frame (solid things): where it will be would meet the mule, or would push you where
+   * there is no room (no crushing). A push with room is made now, before the arm moves.
+   */
+  private readonly armGuard: ArmGuard = (a, dt) => {
+    const p = a.ahead(dt, this.armAt);
+    armCapsules(a.site.foot, p.yaw, p.x, p.y, p.z, this.shapePose, this.armNext, 0);
+    if (this.moving.capsHitMule(this.armNext, 0, ARM_CAPS)) return true;
+    if (this.aboard) return false;
+    const pl = this.player, r = capsPush(this.armNext, 0, ARM_CAPS, pl.x, pl.y, pl.z, this.push);
+    if (r === 'clear') return false;
+    return r === 'stuck' || !pl.shove(this.stillSolid, this.push.x, this.push.z);
+  };
   /** What dropped things rest on: as `solid`, but a belt's low slab does not stop them. */
   private readonly dropSolid: Solidity = (x, y, z) => (this.shape.solid(x, y, z, 'belt') ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
   /** The world's blocks alone: where modules may stand. */
@@ -956,7 +978,7 @@ export class GameSession {
     const pl = this.player, y = pl.y + S.lift;
     // Forward is (-sin yaw, -cos yaw).
     const x = pl.x - Math.sin(this.yaw) * S.ahead, z = pl.z - Math.cos(this.yaw) * S.ahead;
-    return this.solid(x, y, z) > 0 ? { x: pl.x, y, z: pl.z } : { x, y, z };
+    return this.stillSolid(x, y, z) > 0 ? { x: pl.x, y, z: pl.z } : { x, y, z };
   }
 
   /** Browser checks: sets the seconds of air left in the tank. */
@@ -1982,7 +2004,7 @@ export class GameSession {
     pl.z = at.z;
     pl.vx = pl.vy = pl.vz = 0;
     this.stepLag = 0;
-    if (pl.unstick(this.solid) === 'stuck') this.placeAt(this.lander.spawnPoint());
+    if (pl.unstick(this.stillSolid) === 'stuck') this.placeAt(this.lander.spawnPoint());
     this.dirty = true;
     this.saveNow();
   }
@@ -2015,7 +2037,7 @@ export class GameSession {
   private stepArms(dt: number): void {
     const drops = this.scene.dig?.drops;
     // The belts move their riders inside this step; the port's arm puts into the hold.
-    if (drops && this.arms) this.arms.step(dt, this.base, drops, this.armWaits, this.armGround, this.lander.hold);
+    if (drops && this.arms) this.arms.step(dt, this.base, drops, this.armWaits, this.armGround, this.lander.hold, this.armGuard);
     if (this.arms) this.moving.setArms(this.arms.list);
   }
 
@@ -2277,7 +2299,8 @@ export class GameSession {
     const short = b.moving ? NOT_SHORT : this.shortFor;
     const cam = this.scene.camera, dir = cam.getWorldDirection(this.ray), cells = this.roomWorld(), bodies = this.standing();
     const hatch = { world: cells ? cells.cell : () => UNKNOWN, lander: this.lander.at, bodies, short };
-    b.update(dt, this.base, cam.position, dir, this.solid, {
+    // Aimed at the still world: a preview never lands on the mule or a beam.
+    b.update(dt, this.base, cam.position, dir, this.stillSolid, {
       // A source's wires see the world as poles and lamps do.
       place: { world: this.worldSolid, lander: this.lander.at, bodies, short, open: this.powerOpen },
       hatch,
@@ -2388,7 +2411,7 @@ export class GameSession {
       // its cage has been snapped to a stop this visit.
       home: (l: Lift) => (self.snapped.has(l.id) && self.base.setting(l.id, 'lift').waitsAt === 'surface' ? l.y1 : null),
       unstick: () => {
-        if (self.player.unstick(self.solid) === 'moved') self.stepLag = 0;
+        if (self.player.unstick(self.stillSolid) === 'moved') self.stepLag = 0;
       },
     };
   })();
@@ -2907,7 +2930,7 @@ export class GameSession {
     pl.z = s.z;
     pl.vx = pl.vy = pl.vz = 0;
     this.stepLag = 0;
-    pl.unstick(this.solid);
+    pl.unstick(this.stillSolid);
   }
 
   /** A point moved down or up onto the old ground surface. */
@@ -2918,7 +2941,7 @@ export class GameSession {
 
   /** Once the ground is loaded: out of any rock, or back to the lander when there is no room. */
   private settle(): void {
-    if (this.player.unstick(this.solid) !== 'stuck') return;
+    if (this.player.unstick(this.stillSolid) !== 'stuck') return;
     this.placeAt(this.lander.spawnPoint());
   }
 
@@ -2940,14 +2963,17 @@ export class GameSession {
       } else {
         if (this.blocksChanged && !this.aboard) {
           // A block changed nearby: out of rock if the body is in it (unstick does nothing when it is free).
-          const r = this.player.unstick(this.solid);
+          const r = this.player.unstick(this.stillSolid);
           if (r === 'stuck') this.placeAt(this.lander.spawnPoint());
           else if (r === 'moved') this.stepLag = 0;
         }
         // The cages move first, carrying whoever stands on one, then the walker steps from there.
         this.stepLifts(dt);
         // Held still while the view goes dark for boarding, and while a hatch cycles.
-        if (!this.aboard && !this.fade.closing() && !this.crossing) this.walk(dt, p);
+        if (!this.aboard && !this.fade.closing() && !this.crossing) {
+          this.leaveMoving();
+          this.walk(dt, p);
+        }
         this.stepGear(dt);
         this.stepMule(dt, typeOf(p).gravity);
         // Its shape where it now stands, for the walker and the camera (solid things); none while it waits unloaded.
@@ -3099,7 +3125,7 @@ export class GameSession {
     if (shape !== this.shape) {
       this.shape = shape;
       if (!this.aboard) {
-        const r = this.player.unstick(this.solid);
+        const r = this.player.unstick(this.stillSolid);
         if (r === 'stuck') this.placeAt(this.lander.spawnPoint());
         else if (r === 'moved') this.stepLag = 0;
       }
@@ -3269,6 +3295,16 @@ export class GameSession {
     }
   }
 
+  /**
+   * Solid things: a body already in an arm (one that moved while you were placed, carried or loaded into it, or the
+   * frame's lag) is pushed out sideways against the still world, never lifted or sent to the lander as from rock.
+   */
+  private leaveMoving(): void {
+    const pl = this.player, m = this.moving;
+    if (m.capCount === 0) return;
+    if (capsPush(m.caps, 0, m.capCount, pl.x, pl.y, pl.z, this.push) === 'push') pl.shove(this.stillSolid, this.push.x, this.push.z);
+  }
+
   private walk(dt: number, p: PlanetData): void {
     const pl = this.player, type = typeOf(p), env = this.env;
     this.sinceRoof += dt;
@@ -3278,7 +3314,7 @@ export class GameSession {
       const R = O.roofRay, head = pl.y + O.height;
       const up = Math.max(R.min, p.heights.height(pl.x, pl.z) - head + R.above);
       let roofed = false;
-      for (let t = R.step; t <= up + 1e-9 && !roofed; t += R.step) roofed = !(this.solid(pl.x, head + t, pl.z) <= 0);
+      for (let t = R.step; t <= up + 1e-9 && !roofed; t += R.step) roofed = !(this.stillSolid(pl.x, head + t, pl.z) <= 0);
       this.roofed = roofed;
     }
     const gust = 0.5 + 0.5 * Math.sin(this.clock * O.gust[0]) * Math.sin(this.clock * O.gust[1]);
@@ -3306,7 +3342,10 @@ export class GameSession {
       this.onMessage(`Too heavy to jump: ${Math.round(kg)} of ${Math.round(this.suitLimit())} kg. Put something down (Tab)`, true);
     }
     this.jumpWas = jump;
-    pl.step(dt, moveInput(held, this.yaw, this.move), env, this.solid, load, this.walkKit);
+    // Still in a moving thing (no push took you out): walk against the still world, so you can step out of it.
+    const m = this.moving, inMoving = (m.capCount > 0 || m.mule.on) && !pl.fits(this.solid) && pl.fits(this.stillSolid);
+    const s = inMoving ? this.stillSolid : this.solid;
+    pl.step(dt, moveInput(held, this.yaw, this.move), env, s, load, this.walkKit);
     // A step-up on the ground lifts the feet at once; the drawn eye eases after them. Slopes are followed as they are.
     const rise = pl.y - y0;
     if (wasGround && pl.onGround && rise > O.stepEaseMin) this.stepLag = Math.max(-this.walkKit.stepUp, this.stepLag - rise);

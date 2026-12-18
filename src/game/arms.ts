@@ -23,6 +23,8 @@ export const PORT_ARM = -3;
 /** No arm: an end nobody's arm reaches. */
 const NOBODY = -1;
 
+/** Solid things: whether arm `a` waits this frame rather than move dt seconds on (it would meet the mule, or crush you). */
+export type ArmGuard = (a: MachineArm, dt: number) => boolean;
 /** What a storage unit's arm is doing, for its screen (equipment screens). */
 export type ArmDoing = 'idle' | 'resting' | 'collecting' | 'feeding' | 'sending';
 
@@ -192,11 +194,12 @@ export class BaseArms {
    * scanEvery for a rider to take off an end it owns, then (storage) a block to hand the builder, then for a block to put
    * on a belt's start; `groundAt` (NaN where unknown) finds a hand-off spot. `hold` is the lander's hold, the port arm's
    * input (no port arm without one). How many drops landed in their own machines (a hand-out into the builder's tray is
-   * not counted). Allocates nothing once in step with the base, but a hand-out's block.
+   * not counted). An arm whose `guard` says true (solid things: it would meet the mule, or crush you) waits this frame:
+   * it neither moves nor looks. Allocates nothing once in step with the base, but a hand-out's block.
    */
   step(
     dt: number, base: Base, drops: ArmDrops, waits: ((key: number) => boolean) | null = null,
-    groundAt: (x: number, z: number) => number = NO_GROUND, hold: Cargo | null = null,
+    groundAt: (x: number, z: number) => number = NO_GROUND, hold: Cargo | null = null, guard: ArmGuard | null = null,
   ): number {
     if (hold !== this.hold) {
       this.hold = hold;
@@ -211,6 +214,7 @@ export class BaseArms {
       if (waits && a.kind !== 'builder' && a.kind !== 'port' && waits(a.key)) continue;
       const input = this.inputOf(a, base);
       if (!input) continue;
+      if (guard?.(a, dt)) continue;
       if (a.step(dt, drops, this.wantOf(a), input)) n++;
       if (a.kind === 'extractor') continue;
       if (a.phase !== 'rest' || a.handing !== null) this.sinceLook[i] = 0;
