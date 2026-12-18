@@ -82,6 +82,20 @@ describe('pushes from an arm', () => {
     expect(MAX_PUSH).toBe(0.3);
   });
 
+  it("lets you stand under a beam clear of your head, and over one under your feet (final review)", () => {
+    const H = T.onFoot.height, along = (x: number, y: number) => new Float64Array([x, y, -3, x, y, 3, 0.1]);
+    // 0.05 m over the head, straight over or a little to the side: no touch; 0.05 m into it, straight over: stuck.
+    expect(capsPush(along(0, H + 0.15), 0, 1, 0, 0, 0, out)).toBe('clear');
+    expect(capsPush(along(0.3, H + 0.15), 0, 1, 0, 0, 0, out)).toBe('clear');
+    expect(capsPush(along(0, H + 0.05), 0, 1, 0, 0, 0, out)).toBe('stuck');
+    // Just under the feet.
+    expect(capsPush(along(0.3, -0.15), 0, 1, 0, 0, 0, out)).toBe('clear');
+    // Grazing the head's edge from the side: a short push out.
+    expect(capsPush(along(0.4, H + 0.05), 0, 1, 0, 0, 0, out)).toBe('push');
+    expect(out.x).toBeLessThan(0);
+    expect(out.x).toBeGreaterThan(-0.1);
+  });
+
   it('meets the mule where it is now', () => {
     const m = new MovingShapes();
     m.setMule(0, 0, 0, 0);

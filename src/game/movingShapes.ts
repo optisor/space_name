@@ -90,12 +90,15 @@ export function capsPush(c: Float64Array, at: number, n: number, x: number, y: n
   out.x = out.z = 0;
   let any = false;
   for (let i = at; i < at + n * CAP; i += CAP) {
-    const reach = O.radius + c[i + 6], d2 = nearAxis(c, i, x, y, y + O.height, z);
-    if (d2 >= reach * reach) continue;
+    // The body is an upright cylinder: past its head or feet a capsule touches only within its own radius (final review).
+    const r = c[i + 6], d2 = nearAxis(c, i, x, y, y + O.height, z);
+    const hx = x - NEAR.x, hz = z - NEAR.z, hl = Math.hypot(hx, hz), v2 = Math.max(0, d2 - hl * hl);
+    if (v2 >= r * r) continue;
+    const reach = O.radius + Math.sqrt(r * r - v2);
+    if (hl >= reach) continue;
     any = true;
-    const hx = x - NEAR.x, hz = z - NEAR.z, hl = Math.hypot(hx, hz), v2 = d2 - hl * hl;
     if (hl < 0.01) return 'stuck';
-    const need = Math.sqrt(Math.max(0, reach * reach - v2)) - hl + SKIN;
+    const need = reach - hl + SKIN;
     out.x += (hx / hl) * need;
     out.z += (hz / hl) * need;
   }
