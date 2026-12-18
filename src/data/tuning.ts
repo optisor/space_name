@@ -408,7 +408,7 @@ export const TUNING = {
       post: { builder: [1.3, -0.4], extractor: [1.55, -0.95], storage: [1.15, -0.55], port: [0.9, -0.6] }, // m in the machine's frame (x, z): each post, in the protected margin, off its front
       postWidth: 0.3,        // m across each post: a collision piece from its foot up to the shoulder, which walkers, the mule and set-down things keep off
       into: { builder: [-0.45, 1.85, -0.2], extractor: [0, 2.65, 0], storage: [0, 2.75, 0], port: [0, 1.3, 0] }, // m in the machine's frame (x, up from its floor, z): where the claw lets go, over the hopper
-      solid: { upper: 0.12, fore: 0.1, claw: 0.2, clawDrop: 0.3 }, // m, solid things: the beams' radii as capsules (at least 0.1, so 0.2 thick), the claw's, and how far under the wrist it reaches
+      solid: { upper: 0.12, fore: 0.1, claw: 0.2, clawDrop: 0.3, maxPush: 0.3, skin: 0.01 }, // m, solid things: the beams' radii as capsules (at least 0.1, so 0.2 thick), the claw's, how far under the wrist it reaches; the most a push moves you in a frame, and how far past touching it takes you
     },
     // Storage units (logistics design, 3).
     storage: {

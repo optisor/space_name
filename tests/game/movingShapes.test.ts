@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { ArmInput, MachineArm, type ArmPose, type ArmSite } from '../../src/game/machineArm';
-import { ARM_CAPS, MAX_PUSH, MovingShapes, armCapsules, capsPush, muleIn, withMoving } from '../../src/game/movingShapes';
+import { ALL_ARMS, ARM_CAPS, MAX_PUSH, MovingShapes, armCapsules, capsPush, muleIn, withMoving } from '../../src/game/movingShapes';
 import { Player, type Solidity } from '../../src/game/player';
 
 const A = T.base.arm, MS = T.gear.muleShape;
@@ -87,6 +87,22 @@ describe('pushes from an arm', () => {
     m.setMule(0, 0, 0, 0);
     expect(m.capsHitMule(new Float64Array([-2, 0.5, 0, 2, 0.5, 0, 0.1]), 0, 1)).toBe(true);
     expect(m.capsHitMule(new Float64Array([-2, 2, 0, 2, 2, 0, 0.1]), 0, 1)).toBe(false);
+  });
+
+  it('can leave one arm out, for the push that arm makes', () => {
+    const m = new MovingShapes();
+    const arm = new MachineArm(1, 'extractor', SITE);
+    m.setArms([arm]);
+    const c = m.caps, x = (c[0] + c[3]) / 2, y = (c[1] + c[4]) / 2, z = (c[2] + c[5]) / 2;
+    expect(m.solid(x, y, z)).toBe(true);
+    m.skipArm = 0;
+    expect(m.solid(x, y, z)).toBe(false);
+    m.skipArm = -1;
+    expect(m.solid(x, y, z)).toBe(true);
+    m.skipArm = ALL_ARMS;
+    m.setMule(x, 0, z, 0);
+    expect(m.solid(x, y, z)).toBe(false);
+    expect(m.solid(x, 0.5, z)).toBe(true);
   });
 
   it('takes a body already in a beam out of it with a shove, so it fits again', () => {

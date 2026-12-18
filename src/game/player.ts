@@ -223,24 +223,24 @@ export class Player {
     this.vz = 0;
   }
 
-  private tryFlat(s: Solidity, dx: number, dz: number): boolean {
-    const x = this.x + dx, z = this.z + dz;
-    if (!this.blocked(s, x, this.y, z)) {
-      this.x = x;
-      this.z = z;
-      return true;
-    }
-    if (!this.onGround) return false;
+  /** How far up the body must step to stand at (x, z): 0 when it fits as it is, −1 when no step-up (on the ground) will do. */
+  private fitLift(s: Solidity, x: number, z: number): number {
+    if (!this.blocked(s, x, this.y, z)) return 0;
+    if (!this.onGround) return -1;
     for (let k = 1; k * LIFT <= this.stepUp + 1e-9; k++) {
       const lift = (k * Math.round(LIFT * 100)) / 100;
-      if (!this.blocked(s, x, this.y + lift, z, true) && !this.blocked(s, this.x, this.y + lift, this.z, true)) {
-        this.x = x;
-        this.z = z;
-        this.y += lift;
-        return true;
-      }
+      if (!this.blocked(s, x, this.y + lift, z, true) && !this.blocked(s, this.x, this.y + lift, this.z, true)) return lift;
     }
-    return false;
+    return -1;
+  }
+
+  private tryFlat(s: Solidity, dx: number, dz: number): boolean {
+    const x = this.x + dx, z = this.z + dz, lift = this.fitLift(s, x, z);
+    if (lift < 0) return false;
+    this.x = x;
+    this.z = z;
+    this.y += lift;
+    return true;
   }
 
   private moveUp(s: Solidity, dy: number): void {
@@ -315,14 +315,47 @@ export class Player {
 
   /** Whether the body fits moved by (dx, dz), stepping up an edge when on the ground. Changes nothing. */
   room(s: Solidity, dx: number, dz: number): boolean {
-    const x = this.x + dx, z = this.z + dz;
-    if (!this.blocked(s, x, this.y, z)) return true;
-    if (!this.onGround) return false;
-    for (let k = 1; k * LIFT <= this.stepUp + 1e-9; k++) {
-      const lift = (k * Math.round(LIFT * 100)) / 100;
-      if (!this.blocked(s, x, this.y + lift, z, true) && !this.blocked(s, this.x, this.y + lift, this.z, true)) return true;
+    return this.fitLift(s, this.x + dx, this.z + dz) >= 0;
+  }
+
+  /** How many of the body's sample points at feet (x, y, z) are in something solid. */
+  private depth(s: Solidity, x: number, y: number, z: number): number {
+    let n = 0;
+    for (const h of BODY) {
+      if (Player.solid(s, x, y + h, z)) n++;
+      for (const [c, d] of RING) if (Player.solid(s, x + c * O.radius, y + h, z + d * O.radius)) n++;
     }
-    return false;
+    return n;
+  }
+
+  /**
+   * One step against `all` (solid things: the still world and the moving shapes), as `step`. A body already in a moving
+   * thing (in `all`, clear of `still`) steps against `still` instead, but keeps a move across only when it heads out:
+   * the body is in fewer sample points where it ends, or a radius further along. It can step out, never in or through.
+   */
+  stepLeaving(
+    dt: number, input: MoveInput, env: MoveEnv, still: Solidity, all: Solidity, load: Readonly<LoadEffect> = NO_LOAD, kit: Readonly<Kit> = BASE_KIT,
+  ): void {
+    if (this.fits(all) || !this.fits(still)) {
+      this.step(dt, input, env, all, load, kit);
+      return;
+    }
+    const x0 = this.x, y0 = this.y, z0 = this.z, before = this.depth(all, x0, y0, z0);
+    this.step(dt, input, env, still, load, kit);
+    // A move across is kept on the way out: shallower where it ends, or a body's width further along it.
+    const dx = this.x - x0, dz = this.z - z0, d = Math.hypot(dx, dz);
+    const out = d < 1e-9 || this.depth(all, this.x, y0, this.z) < before
+      || this.depth(all, this.x + (dx / d) * O.radius, y0, this.z + (dz / d) * O.radius) < before;
+    if (!out) {
+      this.x = x0;
+      this.z = z0;
+      this.vx = this.vz = 0;
+    }
+    // A move up or down that alone takes it deeper in is refused too.
+    if (this.y !== y0 && this.depth(all, this.x, this.y, this.z) > this.depth(all, this.x, y0, this.z)) {
+      this.y = y0;
+      this.vy = 0;
+    }
   }
 
   /**

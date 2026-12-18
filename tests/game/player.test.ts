@@ -419,3 +419,40 @@ describe('pushed', () => {
     expect(p.fits((x, y) => (y < 0 || x < 0.6 ? 1 : -1))).toBe(false);
   });
 });
+
+describe('in a moving thing', () => {
+  /** A box from x = 1 to 3, 1 m tall, that moved onto the body (the mule, say). */
+  const box: Solid = (x, y) => (y < 0 || (x >= 1 && x <= 3 && y < 1) ? 1 : -1);
+  const west: MoveInput = { ...idle, forward: 1, yaw: Math.PI / 2 };
+  const steps = (p: Player, seconds: number, input: MoveInput) => {
+    for (let t = 0; t < seconds; t += 1 / 60) p.stepLeaving(1 / 60, input, env(1.6), floor, box);
+  };
+  const inside = () => {
+    const p = new Player(1.1, 0, 0.5);
+    p.onGround = true;
+    return p;
+  };
+
+  it('walks out of it', () => {
+    const p = inside();
+    expect(p.fits(box)).toBe(false);
+    steps(p, 1, west);
+    expect(p.fits(box)).toBe(true);
+    expect(p.x).toBeLessThan(1 - O.radius);
+  });
+
+  it('does not walk deeper in, or through it', () => {
+    const p = inside();
+    steps(p, 3, east);
+    expect(p.x).toBeLessThan(1.2);
+    expect(p.fits(box)).toBe(false);
+  });
+
+  it('walks freely once out', () => {
+    const p = new Player(0, 0, 0.5);
+    p.onGround = true;
+    steps(p, 0.5, idle);
+    steps(p, 3, east);
+    expect(p.x + O.radius).toBeLessThanOrEqual(1 + 1e-9);
+  });
+});

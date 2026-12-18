@@ -7,6 +7,8 @@ import type { Solidity } from './player';
 const A = T.base.arm, AS = A.solid, G = T.gear, MS = G.muleShape;
 /** Capsules per arm: the upper arm, the forearm and the claw. */
 export const ARM_CAPS = 3;
+/** MovingShapes.skipArm: leave every arm out (the mule stays). */
+export const ALL_ARMS = -2;
 const HX = G.muleWidth / 2, HZ = G.muleLength / 2;
 /** The mule's footprint's half diagonal, squared: points farther from its middle are never in it. */
 const MULE_R2 = HX * HX + HZ * HZ;
@@ -17,9 +19,9 @@ export interface Push { x: number; z: number }
 /** No touch; a push that takes the body clear; or no push will do (none sideways, or more than MAX_PUSH). */
 export type PushResult = 'clear' | 'push' | 'stuck';
 /** The most a push moves you in a frame, m. */
-export const MAX_PUSH = 0.3;
+export const MAX_PUSH: number = AS.maxPush;
 /** How far past touching a push takes a body, m, so the next check finds it clear. */
-const SKIN = 0.01;
+const SKIN: number = AS.skin;
 /** The point found by nearAxis. */
 const NEAR = { x: 0, y: 0, z: 0 };
 
@@ -134,6 +136,8 @@ export class MovingShapes {
   /** The arms' capsules now (CAP floats each), and how many. */
   caps = new Float64Array(0);
   capCount = 0;
+  /** An arm (its index in the list setArms had) that `solid` leaves out, the arm whose push is being checked; −1 none, ALL_ARMS every arm. */
+  skipArm = -1;
   /** Each arm's capsules' box, 6 floats: low x, y, z, high x, y, z. */
   private box = new Float64Array(0);
   private readonly pose: ArmPose = { yaw: 0, upper: 0, fore: 0, wrist: 0, grip: 0 };
@@ -200,6 +204,7 @@ export class MovingShapes {
   solid(x: number, y: number, z: number): boolean {
     for (let k = 0, at = 0; at < this.capCount * CAP; k++, at += ARM_CAPS * CAP) {
       const b = k * 6;
+      if (k === this.skipArm || this.skipArm === ALL_ARMS) continue;
       if (x < this.box[b] || y < this.box[b + 1] || z < this.box[b + 2] || x > this.box[b + 3] || y > this.box[b + 4] || z > this.box[b + 5]) continue;
       for (let i = at; i < at + ARM_CAPS * CAP; i += CAP) if (inCapsule(this.caps, i, x, y, z)) return true;
     }

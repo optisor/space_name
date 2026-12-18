@@ -66,7 +66,7 @@ import { ModelMaterials } from './itemModels';
 import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
 import { CAP } from './capsule';
-import { ARM_CAPS, MovingShapes, armCapsules, capsPush, withMoving, type Push } from './movingShapes';
+import { ALL_ARMS, ARM_CAPS, MovingShapes, armCapsules, capsPush, withMoving, type Push } from './movingShapes';
 import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
 import { lineWait, orderItemOf, type OrderLine } from './orders';
@@ -462,7 +462,7 @@ export class GameSession {
   private readonly push: Push = { x: 0, z: 0 };
   /**
    * Whether an arm waits this frame (solid things): where it will be would meet the mule, or would push you where
-   * there is no room (no crushing). A push with room is made now, before the arm moves.
+   * there is no room (no crushing: rock, the mule or another arm). A push with room is made now, before the arm moves.
    */
   private readonly armGuard: ArmGuard = (a, dt) => {
     const p = a.ahead(dt, this.armAt);
@@ -471,7 +471,13 @@ export class GameSession {
     if (this.aboard) return false;
     const pl = this.player, r = capsPush(this.armNext, 0, ARM_CAPS, pl.x, pl.y, pl.z, this.push);
     if (r === 'clear') return false;
-    return r === 'stuck' || !pl.shove(this.stillSolid, this.push.x, this.push.z);
+    if (r === 'stuck') return true;
+    // Pushed against everything but this arm: never into rock, the mule or another arm.
+    const m = this.moving;
+    m.skipArm = this.arms ? this.arms.list.indexOf(a) : -1;
+    const room = pl.room(this.solid, this.push.x, this.push.z) && pl.shove(this.solid, this.push.x, this.push.z);
+    m.skipArm = -1;
+    return !room;
   };
   /** What dropped things rest on: as `solid`, but a belt's low slab does not stop them. */
   private readonly dropSolid: Solidity = (x, y, z) => (this.shape.solid(x, y, z, 'belt') ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
@@ -3297,12 +3303,17 @@ export class GameSession {
 
   /**
    * Solid things: a body already in an arm (one that moved while you were placed, carried or loaded into it, or the
-   * frame's lag) is pushed out sideways against the still world, never lifted or sent to the lander as from rock.
+   * frame's lag) is pushed out sideways against the still world and the mule, never lifted or sent to the lander as
+   * from rock.
    */
   private leaveMoving(): void {
     const pl = this.player, m = this.moving;
     if (m.capCount === 0) return;
-    if (capsPush(m.caps, 0, m.capCount, pl.x, pl.y, pl.z, this.push) === 'push') pl.shove(this.stillSolid, this.push.x, this.push.z);
+    if (capsPush(m.caps, 0, m.capCount, pl.x, pl.y, pl.z, this.push) !== 'push') return;
+    // Out against the still world and the mule, never into it.
+    m.skipArm = ALL_ARMS;
+    pl.shove(this.solid, this.push.x, this.push.z);
+    m.skipArm = -1;
   }
 
   private walk(dt: number, p: PlanetData): void {
@@ -3342,10 +3353,10 @@ export class GameSession {
       this.onMessage(`Too heavy to jump: ${Math.round(kg)} of ${Math.round(this.suitLimit())} kg. Put something down (Tab)`, true);
     }
     this.jumpWas = jump;
-    // Still in a moving thing (no push took you out): walk against the still world, so you can step out of it.
-    const m = this.moving, inMoving = (m.capCount > 0 || m.mule.on) && !pl.fits(this.solid) && pl.fits(this.stillSolid);
-    const s = inMoving ? this.stillSolid : this.solid;
-    pl.step(dt, moveInput(held, this.yaw, this.move), env, s, load, this.walkKit);
+    // Still in a moving thing (no push took you out), you can step out of it, never further in or through.
+    const m = this.moving, input = moveInput(held, this.yaw, this.move);
+    if (m.capCount > 0 || m.mule.on) pl.stepLeaving(dt, input, env, this.stillSolid, this.solid, load, this.walkKit);
+    else pl.step(dt, input, env, this.solid, load, this.walkKit);
     // A step-up on the ground lifts the feet at once; the drawn eye eases after them. Slopes are followed as they are.
     const rise = pl.y - y0;
     if (wasGround && pl.onGround && rise > O.stepEaseMin) this.stepLag = Math.max(-this.walkKit.stepUp, this.stepLag - rise);
