@@ -267,8 +267,9 @@ You build dwellings block by block from the planet's own ground. The design is i
   on the equipment screen and move stacks between it, your backpack and the mule. Its contents are saved with the
   base. The design is in [docs/design/logistics.md](docs/design/logistics.md), section 3.
 - **Equipment screens.** Each battery, water extractor, oxygen generator, storage unit, solar array and lift shows its
-  status on a green screen: on its body, on a stand under a solar array's panel, and on a lift's tower above the ring
-  of beams. Point at the piece within 3 m and press E for its full screen with its controls; a click applies at once.
+  status on a green screen: on its body, on a stand under a solar array's panel, and on a lift's tower at the highest
+  floor you can stand on beside it (up at the ground when the lift's top stop is down a pit), else at eye height
+  beside the top stop's opening. Point at the piece within 3 m and press E for its full screen with its controls; a click applies at once.
   - **Battery:** Charge & give / Only charge / Only give; priority Normal / High / Low (who gives and charges first).
   - **Solar array:** On / Off.
   - **Water extractor and oxygen generator:** On / Off; priority for the solar power left after lamps and lifts; stop
@@ -295,6 +296,16 @@ You build dwellings block by block from the planet's own ground. The design is i
   switch on each recipe card on its screen; click a queued picture to flip it). Machines, hatches and blocks keep off
   belts, and the block under a belt can't be dug. Belts and their riders are saved with the base. The design is in
   [docs/design/logistics.md](docs/design/logistics.md), section 4.
+- **Solid things.** The lander (body, legs and pads), the mule (tracks and bed), every arm (post, beams and claw) and
+  each lift's tower (legs and beams; the cage's open sides stay open) stop you, the mule and the camera in their real
+  shape: walk between the lander's legs, duck under a beam, stand on the mule's bed and ride it.
+  - **Arms and the mule push you aside** as they work or drive. If a push would put you into rock or anything solid,
+    the arm or the mule waits until you move. An arm waits for the mule; the mule goes round arms or waits.
+  - **Belts carry what stands on them:** you (at your walk plus the belt's speed), the mule, and anything you drop on a
+    belt. Blocks and ore become riders (one waits on a taken metre until it frees); tools slide to the end and fall
+    off. Upright belts carry only riders.
+
+  The design is in [docs/design/solid-things.md](docs/design/solid-things.md).
 - **Ordering from the capsule.** Seated in the capsule, the dash's Base stores screen (between Hold and Life support)
   shows your storage units and open orders; click it to open its panel. Each unit is a column of pictures of what it
   holds; click a picture to order one to the hold, Shift-click for five (topped up to what the unit has), right-click

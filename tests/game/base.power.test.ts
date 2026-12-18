@@ -947,7 +947,7 @@ describe('lifts on the power networks', () => {
     expect(userPoint(base, lift)).toEqual(socket);
     expect(wirePoint(base, lift)).toEqual(socket);
     expect(base.isNode(lift)).toBe(true);
-    expect(T.lift.tower).toEqual({ height: 5, clear: 2.5, socket: 4.5 });
+    expect(T.lift.tower).toMatchObject({ height: 5, clear: 2.5, socket: 4.5 });
   });
 
   it('has power only through a wire to its tower: a sourced pole in reach without one is no help', () => {

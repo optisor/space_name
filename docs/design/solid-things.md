@@ -60,7 +60,11 @@ a piece and jump onto it. Each one stops you, the mule and the shoulder camera, 
 
 ## The lift screen
 
-- **Where.** Every lift's screen, small or big, is at eye height (1.55 m) beside the call button at its top stop.
+- **At the top (user, in game).** The screen goes on the tower at the highest floor you can stand on directly beside
+  it, from the top stop up to where the tower still stands above that floor: at eye height, lowered so it stays under
+  the tower's top (never under 0.5 m over the floor), facing that floor. A lift whose top stop is down a pit has it up
+  at the ground beside the tower. When the top stop is the highest such floor, the placement below applies.
+- **Where (top stop).** Every lift's screen, small or big, is at eye height (1.55 m) beside the call button at its top stop.
 - **How it sits.** It stands at the button's corner, on the side of the opening you step out into. It faces across the
   opening and sticks out 0.5 m from the shaft. It is in the plane of that opening's side wall, so it never crosses the
   way out.
@@ -135,3 +139,12 @@ Each ruling says what it costs if it is wrong.
   see it edge on.
 - **With no known top-stop opening, the screen stays above the ring.** *(added)* *If wrong:* a lift whose top stop has
   no floor beside it keeps today's screen.
+
+- **The screen goes to the highest floor beside the tower.** *(added after the user's "the lift control needs to be
+  at the top")* *If wrong:* a screen above a stop you can't reach from the cage.
+- **A pit wider than the tower keeps the screen at the top stop.** *(added)* Only the cells directly beside the tower
+  are looked at, since the screen hangs on the tower. *If wrong:* the screen is down in the pit again.
+- **A mule parked in a lift is not solid, and doesn't nudge you, while parked and on the frame it steps off.** *(added)*
+  *If wrong:* you can stand inside a parked mule.
+- **A rider spilled by taking its metre back boards the belt again, untagged.** *(added)* *If wrong:* the hold gets one
+  block more than ordered.
