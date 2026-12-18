@@ -3,8 +3,9 @@ import { TUNING as T } from '../../src/data/tuning';
 import { Base, type Piece } from '../../src/game/base';
 import { BaseShape } from '../../src/game/baseShape';
 import { LiftCage, liftTop } from '../../src/game/lift';
-import { MULE_IN_LIFT, inColumn, keepIn, liftNearest, muleBoards, muleRefusal, muleRides, muleSavedParked, stepLifts, stepOff, type LiftDrop, type LiftItem, type LiftMule, type LiftStepWorld, type LiftWait } from '../../src/game/liftStep';
+import { MULE_IN_LIFT, inColumn, keepIn, liftNearest, muleBoards, muleRefusal, muleRides, muleSavedParked, ridesCage, stepLifts, stepOff, type LiftDrop, type LiftItem, type LiftMule, type LiftStepWorld, type LiftWait } from '../../src/game/liftStep';
 import { Mule } from '../../src/game/mule';
+import { MovingShapes, mulePush, muleNudges, withMoving } from '../../src/game/movingShapes';
 import { Player, type MoveEnv, type MoveInput } from '../../src/game/player';
 
 const R = T.onFoot.radius, DT = 1 / 60, HALF = T.blockDig.dropSize / 2;
@@ -23,6 +24,8 @@ function rig(o: {
   home?: number | null;
   /** Overrides which cells (by index) count as open for stepping the mule off. */
   cells?: (x: number, y: number, z: number) => boolean;
+  /** The moving shapes, with the mule's set from it each frame as the session does (solid things); the walker steps against them. */
+  moving?: MovingShapes;
 } = {}) {
   const base = new Base(), n = o.size ?? 1;
   const lift = base.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true, size: n });
@@ -31,7 +34,7 @@ function rig(o: {
   // With `tunnel`, a tunnel 2 m high runs off the shaft's bottom along +x.
   const open = (x: number, y: number, z: number) => (x >= 0 && x <= n && z >= 0 && z <= n) || (!!o.tunnel && x > n && y < -8 && z >= -0.5 && z <= n + 0.5);
   const world = (x: number, y: number, z: number) => (y < -10 || (y < 0 && !open(x, y, z)) ? 1 : -1);
-  const solid = shape.over(world);
+  const still = shape.over(world), solid = o.moving ? withMoving(still, o.moving) : still;
   const [px, py, pz] = o.at ?? [0.5, -10, 0.5];
   const player = new Player(px, py, pz);
   let unstuck = 0, trapped = 0;
@@ -45,6 +48,7 @@ function rig(o: {
   /** One frame as the session runs it: the lifts, then the walker. */
   const frame = (input: MoveInput = idle): LiftWait => {
     const waiting = stepLifts(DT, w);
+    o.moving?.syncMule(o.mule ?? null);
     player.step(DT, input, env, solid);
     return waiting;
   };
@@ -229,6 +233,41 @@ describe('the lift step', () => {
     expect(m.heading).toBeCloseTo(0, 9);
     expect(m.z).toBeCloseTo(-(T.gear.muleLength / 2 + T.lift.muleOff), 9);
     expect(r.trapped()).toBe(0);
+  });
+
+  it('carries a rider beside the parked mule up and down a big lift, never moved by it (solid things, final review)', () => {
+    // You on the cage's −z half, 0.6 m from its middle: the parked mule's 1.4 × 2 m body would hold you.
+    const m = fakeMule(4, -10, 1), moving = new MovingShapes(), r = rig({ size: 2, tunnel: true, mule: m, at: [1, -10, 0.4], moving });
+    const push = { x: 0, z: 0 };
+    let was = false, nudged = 0, parkedFrames = 0;
+    /** As the session: after the lifts, the mule's nudge (afterMule) only when it is not parked nor just stepped off. */
+    const run = (target: number) => {
+      r.cage.target = target;
+      for (let i = 0; i < 900 && r.cage.target !== null; i++) {
+        r.frame();
+        const parked = m.parkedOn !== null;
+        if (parked) {
+          parkedFrames++;
+          expect(moving.mule.on).toBe(false);
+          // Its body where it is parked would hold you: no push takes you out of it.
+          expect(mulePush(m.x, m.y, m.z, m.heading, r.player.x, r.player.y, r.player.z, DT, push)).toBe('stuck');
+          if (r.cage.target !== null) expect(ridesCage(r.player, r.lift)).toBe(true);
+        }
+        if (muleNudges(parked, was) && moving.mulePushNow(r.player.x, r.player.y, r.player.z, DT, push) !== 'clear') nudged++;
+        was = parked;
+      }
+    };
+    run(0);
+    expect(r.player.y).toBeCloseTo(0, 1);
+    // Back down with it: it boards again from the top stop, where it stepped off by you.
+    expect(m.parkedOn).toBeNull();
+    m.x = 1;
+    m.z = 1;
+    run(-10);
+    expect(r.player.y).toBeCloseTo(-10, 1);
+    expect(parkedFrames).toBeGreaterThan(200);
+    expect(nudged).toBe(0);
+    expect(r.unstuck()).toBe(0);
   });
 
   it('boards no mule that stays, is far, is already parked, or meets a small lift; one on the floor always boards', () => {

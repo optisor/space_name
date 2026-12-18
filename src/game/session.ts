@@ -66,7 +66,7 @@ import { ModelMaterials } from './itemModels';
 import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
 import { CAP } from './capsule';
-import { ALL_ARMS, ARM_CAPS, MovingShapes, armCapsules, capsPush, mulePush, withMoving, type Push } from './movingShapes';
+import { ALL_ARMS, ARM_CAPS, MovingShapes, armCapsules, capsPush, mulePush, muleNudges, withMoving, type Push } from './movingShapes';
 import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
 import { lineWait, orderItemOf, type OrderLine } from './orders';
@@ -295,6 +295,8 @@ export class GameSession {
   /** The ground under the mule is loaded, so it may be stepped. */
   private muleReady = false;
   private muleWasStuck = false;
+  /** The mule was parked in a cage when last stepped: the frame it steps off, it does not nudge you. */
+  private muleWasParked = false;
   private muleModel: MuleModel | null = null;
   /** The ground the mule plans its routes over, for the visit. */
   private muleGround: MuleGround | null = null;
@@ -597,6 +599,7 @@ export class GameSession {
     this.load = NO_LOAD;
     this.muleReady = false;
     this.muleWasStuck = false;
+    this.muleWasParked = false;
     this.pad = r && r.pad < p.meta.landingAreas.length ? r.pad : Math.max(0, Math.min(p.meta.landingAreas.length - 1, pad));
     const area = p.meta.landingAreas[this.pad];
     this.lander = new Lander({ x: area.x, y: area.y, z: area.z });
@@ -3005,8 +3008,8 @@ export class GameSession {
         this.stepGear(dt);
         this.stepMule(dt, typeOf(p).gravity);
         // Its shape where it now stands, for the walker and the camera (solid things); none while it waits unloaded.
-        if (this.muleReady) this.moving.setMule(this.mule.x, this.mule.y, this.mule.z, this.mule.heading);
-        else this.moving.clearMule();
+        // Parked in a big lift's cage it rides as a passenger: no shape (solid things, final review).
+        this.moving.syncMule(this.muleReady ? this.mule : null);
         this.groundItems.slide(dt, this.carryAt);
         this.groundItems.step(dt);
         // A hatch placed or taken (the base changed) has the rooms checked again; at most one check a frame, before the
@@ -3139,8 +3142,11 @@ export class GameSession {
     m.step(dt, pl, this.stillSolid, ground, gravity);
     const net = this.arms?.net;
     if (net && net.carryAt(m.x, m.y, m.z, this.muleCarry)) m.carryAlong(this.stillSolid, this.muleCarry.x * dt, this.muleCarry.z * dt);
-    this.moving.setMule(m.x, m.y, m.z, m.heading);
-    if (!this.aboard) this.afterMule(dt, riding, m.x - x0, m.z - z0);
+    this.moving.syncMule(m);
+    // Parked, or just stepped off a cage (a jump of a metre or two): it does not nudge or carry you (final review).
+    const nudges = muleNudges(m.parked, this.muleWasParked);
+    this.muleWasParked = m.parked;
+    if (!this.aboard && nudges) this.afterMule(dt, riding, m.x - x0, m.z - z0);
     if (m.stuck && !this.muleWasStuck) this.onMessage('Mule stuck: dig a way, build a ramp, or go back to it', true);
     this.muleWasStuck = m.stuck;
   }

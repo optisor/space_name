@@ -212,6 +212,15 @@ export class MovingShapes {
     this.mule.on = false;
   }
 
+  /**
+   * The mule's shape from where it stands (solid things): none while it is not out (`m` null) or is parked in a big
+   * lift's cage, where it rides as a passenger (its body may overlap the cage's sides, and a rider beside it).
+   */
+  syncMule(m: { x: number; y: number; z: number; heading: number; readonly parkedOn: number | null } | null): void {
+    if (m && m.parkedOn === null) this.setMule(m.x, m.y, m.z, m.heading);
+    else this.clearMule();
+  }
+
   /** As mulePush, for the mule where it is now ('clear' with none). */
   mulePushNow(x: number, y: number, z: number, dt: number, out: Push): PushResult {
     const m = this.mule;
@@ -268,6 +277,12 @@ export class MovingShapes {
     return muleIn(dx * m.c - dz * m.s, y - m.y, dx * m.s + dz * m.c);
   }
 }
+
+/**
+ * Whether the mule's move nudges you this frame (solid things): not while it is parked in a cage, nor on the frame it
+ * steps off one (it jumps out to the stop's floor, beside the cage; the frame after, it nudges as ever).
+ */
+export const muleNudges = (parked: boolean, wasParked: boolean): boolean => !parked && !wasParked;
 
 /** A solidity with the moving shapes added: 1 where one is solid, else `s`'s value. */
 export const withMoving = (s: Solidity, m: MovingShapes): Solidity => (x, y, z) => (m.solid(x, y, z) ? 1 : s(x, y, z));
