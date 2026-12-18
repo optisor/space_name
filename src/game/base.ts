@@ -1456,7 +1456,7 @@ export class Base {
     const wires = legacy ? [...this.wires, ...solarIds.slice(1).map((id) => ({ a: solarIds[0], b: id }))] : this.wires;
     const machineAt = (m: Module): Vec3 | null => legacyAt ?? userPoint(this, m.id);
     // The machines that can run: switched on and below their share of their store (equipment screens). Only these are
-    // users of the networks.
+    // counted in `fed`; an idle one is still a user, wanting nothing, so it joins (or is not joined) as before.
     const active = this.activeMachines;
     active.clear();
     let extractorActive = false;
@@ -1498,13 +1498,15 @@ export class Base {
     for (let rank = 0; rank <= 2; rank++) {
       for (const kind of MACHINE_KINDS) {
         for (const m of this.modules) {
-          if (m.kind !== kind || !active.has(m.id)) continue;
+          if (m.kind !== kind) continue;
           const s = this.setting(m.id, kind);
           if (RANK[s.priority] !== rank) continue;
           const p = machineAt(m);
           if (!p) continue;
-          let kw: number;
-          if (kind === 'generator') {
+          // An idle machine (off, or at its share) still joins its network, wanting nothing.
+          let kw = 0;
+          if (!active.has(m.id)) { /* idle: wants nothing */ }
+          else if (kind === 'generator') {
             const keep = (this.setting(m.id, 'generator').keepAt * B.oxygenMaxKg - this.oxygen) / B.o2PerWaterKg;
             kw = Math.min(MODULES.generator.kw, (Math.min(this.water, keep) * B.splitKWhPerKg) / hours / Math.max(1, fed.generator));
           } else {

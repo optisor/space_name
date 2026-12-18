@@ -1234,6 +1234,30 @@ describe('the power controls', () => {
     expect(base.power.battery.get(bat)).toBe(0);
   });
 
+  it('an idle machine still joins its network: one near no pole counts as not joined, full or switched off', () => {
+    const base = new Base();
+    base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] });
+    const full = base.add({ kind: 'extractor', x: -30, y: 0.2, z: -30, yaw: 0, legs: [...LEGS] }).id;
+    const off = base.add({ kind: 'generator', x: 30, y: 0.2, z: 30, yaw: 0, legs: [...LEGS] }).id;
+    base.setSetting(off, 'on', false);
+    base.water = T.base.waterMaxKg;
+    base.step(1, 1, () => 0);
+    expect([...base.power.unjoined].sort((p, q) => p - q)).toEqual([full, off]);
+    expect(baseScreen(base.screenState(1)).map((l) => l.text)).toContain('Not joined: 2 machines');
+    expect(base.machineState(full)).toBe('waterFull');
+    expect(base.machineState(off)).toBe('off');
+  });
+
+  it('a wired machine that is off is still a user of its network, granted 0, and takes no share', () => {
+    const { base, ids: [a, b] } = near('generator', 'generator');
+    base.water = H / T.base.splitKWhPerKg;
+    base.setSetting(a, 'on', false);
+    base.step(1, 1, () => 0);
+    expect(base.power.networks[0].users).toBe(2);
+    expect(base.power.granted.get(a)).toBe(0);
+    expect(base.power.granted.get(b)).toBeCloseTo(1, 9);
+  });
+
   it('starts with empty flow maps', () => {
     const base = new Base();
     expect(base.power.granted.size + base.power.battery.size + base.power.solar.size + base.power.netOf.size).toBe(0);
