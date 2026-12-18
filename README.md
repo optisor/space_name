@@ -322,8 +322,12 @@ You build dwellings block by block from the planet's own ground. The design is i
   - **Stops:** the lift stops at the bottom, the top, and every tunnel that opens onto the shaft.
   - **Riding:** E at a stop calls the 1 m cage. E inside it opens a panel of stops ("Surface", "−7 m", …). The cage
     moves at 2 m/s and carries you, and any blocks, ore or tools lying in it.
-  - **Power:** it uses 3 kW while moving, from a pole or access point within 5 m of its top. Without power it stays put
-    and says so.
+  - **Power tower:** a 5 m steel tower stands over the top of its shaft. A wire runs into the socket on the tower, as
+    into a solar array's mast: when the lift is built it joins the nearest pole or source of each network within 10 m,
+    and a pole built later within 10 m joins it. It has power only through that wire. It uses 3 kW while moving.
+    Without power it stays put and says "No power", or "Not enough power" when its line gives too little. Lifts in old
+    saves get their wire when the save loads. The design is in
+    [docs/design/lift-power-tower.md](docs/design/lift-power-tower.md).
   - **Safety:** you are held in while it moves. Nothing can be built in its shaft, and X won't take it back through rock.
 
   The design is in [docs/design/mine-light-power.md](docs/design/mine-light-power.md), section 4.
