@@ -453,6 +453,12 @@ export const TUNING = {
       socket: 4.5,     // m over the top stop's floor of the socket box on its leg at the footprint's +x/+z corner: the lift's wire point
     },
   },
+  // The pieces' status screens (equipment screens): the small screen on each machine, power piece and lift tower.
+  screens: {
+    hz: 2,     // world-screen redraws a second at most
+    near: 12,  // m from the player within which world screens redraw (and past which an open full screen closes)
+    reach: 3,  // m within which E opens a piece's full screen
+  },
   // Light underground (mines design, 1 and 2): daylight fading with the way in from the open sky, and lamp light.
   light: {
     dayFall: 1 / 12,       // daylight lost per metre of the way in: none left 12 m in

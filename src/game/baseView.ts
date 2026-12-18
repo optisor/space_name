@@ -5,6 +5,7 @@ import { hatchYaw, wirePoint, type Base } from './base';
 import { makeCanvas, paintScreen } from './cockpit';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
 import { liftTop } from './lift';
+import { screenKind } from './pieceSettings';
 import {
   buildCallButton, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs, setStoreLight, setUnfold,
   type HatchModel, type ModuleModel, type PowerModel,
@@ -141,6 +142,11 @@ export class BaseView {
   /** The loading port's arm (conveyor belts, 9): made at load, posed by the session once the port has its arm. */
   readonly portArm: ArmModel;
   private readonly hatchShown = new Map<number, { model: HatchModel; screen: Screen }>();
+  /**
+   * Each machine's, power piece's and lift's status screen (equipment screens) by piece id: its canvas, the key of the
+   * lines last painted and how many times it was painted.
+   */
+  private readonly pieceScreens = new Map<number, { screen: Screen; key: string; paints: number }>();
   private roomsRev = -1;
   private lastLines = '';
   private readonly poleShown = new Map<number, PowerModel>();
@@ -261,6 +267,7 @@ export class BaseView {
       if (ids.has(id)) continue;
       this.drop(s);
       this.shown.delete(id);
+      this.freePieceScreen(id);
     }
     for (const [id, a] of this.arms) {
       if (ids.has(id)) continue;
@@ -269,7 +276,7 @@ export class BaseView {
     }
     for (const m of base.modules) {
       if (this.shown.has(m.id)) continue;
-      const model = buildModule(m.kind, this.mats);
+      const model = buildModule(m.kind, this.mats, screenKind(m.kind) ? this.newPieceScreen(m.id) : undefined);
       model.root.position.set(m.x, m.y, m.z);
       model.root.rotation.y = m.yaw;
       setLegs(model, m.legs);
@@ -350,13 +357,14 @@ export class BaseView {
       if (base.getLift(id)) continue;
       this.freeLift(s);
       this.liftShown.delete(id);
+      this.freePieceScreen(id);
     }
     for (const l of base.lifts) {
       if (this.liftShown.has(l.id)) continue;
       // A big lift's rails and cage span its 2 × 2 (edit and big lift, 4), from its footprint's middle.
       const n = l.size, run = buildLiftRun(this.mats, liftTop(l) + 1 - l.y0, n), cage = buildLiftCage(this.mats, n);
       // The power tower stands on the top stop's floor, over the run (lift power tower).
-      const tower = buildLiftTower(this.mats, n);
+      const tower = buildLiftTower(this.mats, n, this.newPieceScreen(l.id));
       run.position.set(l.x + n / 2, l.y0, l.z + n / 2);
       tower.position.set(l.x + n / 2, l.y1, l.z + n / 2);
       cage.position.set(l.x + n / 2, l.cage, l.z + n / 2);
@@ -368,6 +376,37 @@ export class BaseView {
       }
       this.liftShown.set(l.id, { run, tower, cage, buttons: null, key: '' });
     }
+  }
+
+  /** A new status screen for a piece, kept by its id (freeing any it had); its material. */
+  private newPieceScreen(id: number): THREE.MeshBasicMaterial {
+    this.freePieceScreen(id);
+    const screen = makeScreen();
+    this.pieceScreens.set(id, { screen, key: '', paints: 0 });
+    return screen.material;
+  }
+
+  private freePieceScreen(id: number): void {
+    const s = this.pieceScreens.get(id);
+    if (!s) return;
+    this.freeScreen(s.screen);
+    this.pieceScreens.delete(id);
+  }
+
+  /** Paints a piece's screen with `lines` when `key` differs from the last painted key; whether the key changed. */
+  drawPieceScreen(id: number, lines: readonly ScreenLine[], key: string): boolean {
+    const s = this.pieceScreens.get(id);
+    if (!s || s.key === key) return false;
+    s.key = key;
+    s.paints++;
+    const scr = s.screen;
+    if (scr.canvas && scr.texture && paintScreen(scr.canvas, lines, null)) scr.texture.needsUpdate = true;
+    return true;
+  }
+
+  /** Browser checks: how many times each piece's screen was painted. */
+  screenPaints(id: number): number {
+    return this.pieceScreens.get(id)?.paints ?? 0;
   }
 
   private freeLift(s: LiftShown): void {
@@ -467,6 +506,8 @@ export class BaseView {
     for (const [id, m] of this.lampShown) this.freePower(this.lampShown, id, m);
     for (const s of this.liftShown.values()) this.freeLift(s);
     this.liftShown.clear();
+    for (const s of this.pieceScreens.values()) this.freeScreen(s.screen);
+    this.pieceScreens.clear();
     this.detach(this.wireLines);
     this.wireLines.geometry.dispose();
     this.wireLines.material.dispose();

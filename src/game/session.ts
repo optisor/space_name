@@ -26,7 +26,7 @@ import {
   type PolePlacement, type PowerEnv, type RoomAir, type RoomStatus, type Side, type Wire,
 } from './base';
 import type { PowerNet } from './power';
-import { feedIce } from './baseCost';
+import { feedIce, iceCount } from './baseCost';
 import { NO_SHAPE, extent, type BaseShape } from './baseShape';
 import { BaseView, type CallButton } from './baseView';
 import { LiftCage, liftRoomTop, liftSides, liftStops, liftTop, nearestStop } from './lift';
@@ -77,6 +77,9 @@ import { UNKNOWN, worldCells, type Cell, type RoomWorld } from './rooms';
 import { ShipAir } from './shipAir';
 import { storesSource, type StoresPanelState, type StoresSource, type StoresUnit } from './storesPanel';
 import { surveyColumn, surveyText } from './survey';
+import { pieceStatus, type StatusWorld } from './pieceStatus';
+import type { ScreenKind } from './pieceSettings';
+import { ScreenPacer, screenBox, screenLooked, screenPoint } from './screenMounts';
 
 /** One stack of a cargo as the HUD lists it. */
 export interface CargoLine {
@@ -360,6 +363,25 @@ export class GameSession {
   /** The sun's height factor on this planet (its world look's sunDir). */
   private sun = 0;
   private sinceBaseScreens = Infinity;
+  /** The pieces' status screens (equipment screens): paced to screens.hz, and drawn at once when settings or the base change. */
+  private readonly screenPacer = new ScreenPacer(T.screens.hz);
+  private screensRev = -1;
+  private screensBaseRev = -1;
+  private readonly screenAt: Vec3 = { x: 0, y: 0, z: 0 };
+  /** The piece whose screen E would open (equipment screens), found at the HUD's rate on foot outside build mode. */
+  private screenAimed: number | null = null;
+  private readonly screenBoxOut: Box = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
+  /** What the status lines read from the session, made once. */
+  private readonly statusWorld: StatusWorld = {
+    sun: 0,
+    holdIce: 0,
+    nameOf: (item) => itemName(item, this.planet?.meta.geology.commodities ?? []),
+    armDoing: (unit) => this.arms?.storageDoing(unit) ?? 'idle',
+    lift: (l) => {
+      const c = this.cageOf(l);
+      return { y: c.y, target: c.target, stops: this.stopsOf(l) };
+    },
+  };
   /** The walker's load with the jetpack held off, used inside the base (the fuel is kept). */
   private readonly noJet: LoadEffect = { ...NO_LOAD };
   /** The survey visor's reading, updated every surveyEvery. */
@@ -575,6 +597,8 @@ export class GameSession {
       this.onMessage(`Base part 1 modules came down: ${formatMass(kg)} of their cost is back in the hold${this.base.owed.empty() ? '' : ', the rest as it has room'}`);
     }
     this.sinceBaseScreens = Infinity;
+    this.screensRev = this.screensBaseRev = -1;
+    this.screenAimed = null;
     this.sun = sunHeight(WORLD_LOOKS[typeOf(p).id].atmosphere.sunDir);
 
     const s = this.scene;
@@ -1238,6 +1262,16 @@ export class GameSession {
   }
 
   /** Browser checks: sets the sun's height factor (0 night, 1 overhead) until the next visit, to force a shortage. */
+  /** Browser checks (equipment screens): each piece's world screen lines now, and how many times it was painted. */
+  debugScreens(): { id: number; kind: ScreenKind; lines: string[]; paints: number }[] {
+    const out: { id: number; kind: ScreenKind; lines: string[]; paints: number }[] = [], w = this.statusNow();
+    for (const id of [...this.base.modules.map((m) => m.id), ...this.base.lifts.map((l) => l.id)]) {
+      const st = pieceStatus(this.base, id, w);
+      if (st) out.push({ id, kind: st.kind, lines: st.world.map((l) => l.text), paints: this.baseView?.screenPaints(id) ?? 0 });
+    }
+    return out;
+  }
+
   debugSun(share: number): number {
     this.sun = Number.isFinite(share) ? Math.max(0, Math.min(1, share)) : 0;
     return this.sun;
@@ -2847,6 +2881,7 @@ export class GameSession {
     this.scene.setDropOutline(!this.itemWinsF());
     this.drawScreens(dt);
     this.drawBaseScreens(dt);
+    this.drawPieceScreens(dt);
     this.scene.setActive(this.active());
     this.sinceHud += dt;
     if (this.sinceHud >= O.hudEvery) {
@@ -2976,6 +3011,59 @@ export class GameSession {
     if (this.sinceBaseScreens < 1 / C.screenHz) return;
     this.sinceBaseScreens = 0;
     v.drawScreens(baseScreen(this.base.screenState(this.sun)));
+  }
+
+  /** The status world for the lines now: the sun, and the ice waiting in the base's input and the hold. */
+  private statusNow(): StatusWorld {
+    const w = this.statusWorld;
+    w.sun = this.sun;
+    w.holdIce = this.base.iceIn.count() + iceCount(this.lander.hold, this.planet?.meta.geology.commodities ?? []);
+    return w;
+  }
+
+  /**
+   * The pieces' status screens (equipment screens), on foot: at most screens.hz times a second, or at once when a
+   * setting or the base changed, each within screens.near of the player painted when its text changed. Far screens keep
+   * their last picture.
+   */
+  private drawPieceScreens(dt: number): void {
+    const v = this.baseView;
+    if (!v || this.aboard) return;
+    const b = this.base, fire = this.screenPacer.step(dt);
+    if (!fire && b.settingsRevision === this.screensRev && b.revision === this.screensBaseRev) return;
+    this.screensRev = b.settingsRevision;
+    this.screensBaseRev = b.revision;
+    const w = this.statusNow();
+    for (const m of b.modules) this.drawPieceScreen(v, m.id, w);
+    for (const l of b.lifts) this.drawPieceScreen(v, l.id, w);
+  }
+
+  private drawPieceScreen(v: BaseView, id: number, w: StatusWorld): void {
+    const at = screenPoint(this.base, id, this.screenAt), pl = this.player;
+    if (!at || Math.hypot(at.x - pl.x, at.y - pl.y, at.z - pl.z) > T.screens.near) return;
+    const st = pieceStatus(this.base, id, w);
+    if (!st) return;
+    let key = '';
+    for (const l of st.world) key += `${l.warn ? '!' : ''}${l.text}\n`;
+    v.drawPieceScreen(id, st.world, key);
+  }
+
+  /**
+   * The screen looked at on foot outside build mode (equipment screens), at the HUD's rate: the aim glow fitted round
+   * it, else hidden. Build mode's aim keeps the glow while it is open.
+   */
+  private stepScreenAim(): void {
+    if (this.build?.open) return;
+    let id: number | null = null;
+    if (!this.aboard) {
+      const dir = this.scene.camera.getWorldDirection(this.ray), e = this.eye, r = T.screens.reach;
+      const ground = this.scene.dig?.aim(e, dir, r)?.dist ?? Infinity;
+      id = screenLooked(this.base, e, dir, r, ground);
+    }
+    this.screenAimed = id;
+    const box = id === null ? null : screenBox(this.base, id, this.screenBoxOut);
+    if (box) this.aimGlow?.fit(box);
+    else this.aimGlow?.hide();
   }
 
   /** A storage unit's light: amber once it has no room for a light block (logistics design, 3). */
@@ -3328,6 +3416,7 @@ export class GameSession {
     const ids = this.planet?.meta.geology.commodities ?? [];
     const limit = this.suitLimit(), bag = this.bag();
     this.eyeAt(this.eye);
+    this.stepScreenAim();
     this.fixSelected();
     const near = this.muleIfNear();
     const dropItem: ItemKind | null = d ? (d.kind === 'block' ? { kind: 'block', material: d.material } : { kind: 'ore', slot: d.slot }) : null;

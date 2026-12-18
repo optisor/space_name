@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { MODULES } from '../../src/data/modules';
+import { TUNING as T } from '../../src/data/tuning';
+import { Base, turn, type Box } from '../../src/game/base';
+import { ScreenPacer, screenBox, screenLooked, screenMount, screenPoint } from '../../src/game/screenMounts';
+import type { Vec3 } from '../../src/voxel/solidity';
+
+const v = (): Vec3 => ({ x: 0, y: 0, z: 0 });
+const box = (): Box => ({ min: v(), max: v() });
+const battery = (b: Base, yaw = 0) => b.add({ kind: 'battery', x: 10, y: 0.2, z: 5, yaw, legs: [0, 0, 0, 0], fromKit: true }).id;
+const PLUS_X = { x: 1, y: 0, z: 0 }, PLUS_Z = { x: 0, y: 0, z: 1 };
+
+describe('screen mounts', () => {
+  it("gives a battery's screen box on its −x face", () => {
+    const b = new Base(), id = battery(b), out = screenBox(b, id, box())!;
+    expect(out.min.x).toBeCloseTo(9.505, 3);
+    expect(out.min.y).toBeCloseTo(0.54, 3);
+    expect(out.min.z).toBeCloseTo(4.75, 3);
+    expect(out.max.x).toBeCloseTo(9.525, 3);
+    expect(out.max.y).toBeCloseTo(0.86, 3);
+    expect(out.max.z).toBeCloseTo(5.25, 3);
+  });
+
+  it('turns the middle with the piece', () => {
+    const b = new Base(), id = battery(b, Math.PI / 2), p = screenPoint(b, id, v())!;
+    const m = screenMount('battery'), [dx, dz] = turn(m.x, m.z, Math.PI / 2);
+    expect(p.x).toBeCloseTo(10 + dx, 6);
+    expect(p.x).toBeCloseTo(10, 3);
+    expect(p.y).toBeCloseTo(0.7, 3);
+    expect(p.z).toBeCloseTo(5 + dz, 6);
+    expect(p.z).toBeCloseTo(5.485, 3);
+  });
+
+  it("puts a lift's screen on its tower's −z face over the top stop", () => {
+    const b = new Base(), small = b.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true }).id;
+    const p = screenPoint(b, small, v())!;
+    expect([p.x, p.y, p.z].map((n) => +n.toFixed(3))).toEqual([0.5, 2.75, -0.005]);
+    const b2 = new Base(), big = b2.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true, size: 2 }).id;
+    expect(screenMount('lift', 2)).toEqual({ x: 0, y: 2.75, z: -1.005, yaw: Math.PI });
+    const q = screenPoint(b2, big, v())!;
+    expect([q.x, q.y, q.z].map((n) => +n.toFixed(3))).toEqual([1, 2.75, -0.005]);
+    expect(T.lift.tower.clear + 0.25).toBe(2.75);
+  });
+
+  it("puts the solar array's screen inside its footprint, under the panel", () => {
+    const m = screenMount('solar');
+    expect(Math.abs(m.x)).toBeLessThanOrEqual(MODULES.solar.half.x);
+    expect(Math.abs(m.z)).toBeLessThanOrEqual(MODULES.solar.half.z);
+    expect(m.y + 0.16).toBeLessThan(T.base.solar.panelLow);
+  });
+
+  it('gives null for an id with no screen', () => {
+    const b = new Base(), pole = b.addPole({ x: 1, y: 0, z: 1, bracket: false, fromKit: true }).id;
+    expect(screenPoint(b, pole, v())).toBeNull();
+    expect(screenBox(b, pole, box())).toBeNull();
+    expect(screenPoint(b, 999, v())).toBeNull();
+  });
+});
+
+describe('screenLooked', () => {
+  it('finds a battery in reach and in sight', () => {
+    const b = new Base(), id = battery(b);
+    expect(screenLooked(b, { x: 8, y: 0.7, z: 5 }, PLUS_X, 3, Infinity)).toBe(id);
+    expect(screenLooked(b, { x: 6, y: 0.7, z: 5 }, PLUS_X, 3, Infinity)).toBeNull();
+    expect(screenLooked(b, { x: 8, y: 0.7, z: 5 }, PLUS_X, 3, 1.0)).toBeNull();
+  });
+
+  it("finds a lift by its screen, not by its tower or run", () => {
+    const b = new Base(), id = b.addLift({ x: 0, z: 0, y0: -10, y1: 0, fromKit: true }).id;
+    expect(screenLooked(b, { x: 0.5, y: 2.75, z: -2.5 }, PLUS_Z, 3, Infinity)).toBe(id);
+    expect(screenLooked(b, { x: 0.9, y: 2.75, z: -2.5 }, PLUS_Z, 3, Infinity)).toBeNull();
+    expect(screenLooked(b, { x: 0.5, y: -6.4, z: -2 }, PLUS_Z, 3, Infinity)).toBeNull();
+    expect(screenLooked(b, { x: 0.5, y: 2.75, z: -2.5 }, PLUS_Z, 3, 1)).toBeNull();
+  });
+
+  it('gives null for a pole or a hatch', () => {
+    const b = new Base();
+    b.addPole({ x: 1, y: 0, z: 1, bracket: false, fromKit: true });
+    b.addHatch({ x: 5, y: 0, z: 1, dir: 0, fromKit: true });
+    expect(screenLooked(b, { x: -0.5, y: 1, z: 1.5 }, PLUS_X, 3, Infinity)).toBeNull();
+    expect(screenLooked(b, { x: 3.5, y: 1, z: 1.5 }, PLUS_X, 3, Infinity)).toBeNull();
+  });
+});
+
+describe('ScreenPacer', () => {
+  it('fires at most hz times a second', () => {
+    const p = new ScreenPacer(2);
+    expect(p.step(0.3)).toBe(false);
+    expect(p.step(0.3)).toBe(true);
+    expect(p.step(0.4)).toBe(false);
+    expect(p.step(0.1)).toBe(true);
+  });
+});

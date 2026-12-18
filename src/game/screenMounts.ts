@@ -1,0 +1,124 @@
+import { MODULES } from '../data/modules';
+import { TUNING as T } from '../data/tuning';
+import { inSight, pickPieceT, rayBox, turn, type Base, type Box } from './base';
+import type { ScreenKind } from './pieceSettings';
+import type { Vec3 } from '../voxel/solidity';
+
+/**
+ * Where each piece's status screen sits (equipment screens: which pieces, and where the screen is). Pure: no Three.js.
+ * The plane is the hatch screen's size; its plate is 0.02 m thick.
+ */
+
+/** A screen's middle and facing in its piece's frame: a machine's (origin the middle of its floor, before its yaw) or a lift tower's (origin the middle of the top stop's floor). The plane faces +z turned by `yaw`. */
+export interface ScreenMount { x: number; y: number; z: number; yaw: number }
+
+const [SW, SH] = T.base.hatch.screenSize, THICK = 0.02;
+
+const MOUNTS: { readonly [K in Exclude<ScreenKind, 'lift'>]: ScreenMount } = {
+  // The −x face, away from the mast on +x.
+  battery: { x: -T.power.model.batteryBox / 2 - 0.01, y: 0.5, z: 0, yaw: -Math.PI / 2 },
+  // The −x face, away from the pipe on +x.
+  extractor: { x: -MODULES.extractor.half.x - 0.01, y: 1.0, z: 0, yaw: -Math.PI / 2 },
+  generator: { x: -MODULES.generator.half.x - 0.01, y: 0.55, z: 0, yaw: -Math.PI / 2 },
+  // The −z face, beside the light (which spans x ±0.31).
+  storage: { x: -0.58, y: MODULES.storage.height / 2, z: -MODULES.storage.half.z - 0.01, yaw: Math.PI },
+  // On its stand under the panel's low front edge (−z), inside the footprint.
+  solar: { x: 0, y: 1.15, z: -1.05, yaw: Math.PI },
+};
+
+/**
+ * The screen's mount for a kind; a lift's (`size` 1 or 2) on its tower's −z face just above its ring of beams, centred:
+ * above the cage and every opening, a hair proud of the footprint as the call buttons are.
+ */
+export function screenMount(kind: ScreenKind, size = 1): ScreenMount {
+  if (kind === 'lift') return { x: 0, y: T.lift.tower.clear + 0.25, z: -size / 2 - 0.005, yaw: Math.PI };
+  return MOUNTS[kind];
+}
+
+/** Lift mounts by size, made once. */
+const LIFT_MOUNTS = [screenMount('lift', 1), screenMount('lift', 2)] as const;
+
+/** The mount, the frame's origin and its yaw for a piece; false for an id with no screen. Written into `o`. */
+function frame(base: Base, id: number, o: { m: ScreenMount; x: number; y: number; z: number; yaw: number }): boolean {
+  const mod = base.get(id);
+  if (mod) {
+    const kind = base.screenKindOf(id);
+    if (!kind || kind === 'lift') return false;
+    o.m = MOUNTS[kind];
+    o.x = mod.x; o.y = mod.y; o.z = mod.z; o.yaw = mod.yaw;
+    return true;
+  }
+  const l = base.getLift(id);
+  if (!l) return false;
+  o.m = LIFT_MOUNTS[l.size === 2 ? 1 : 0];
+  o.x = l.x + l.size / 2; o.y = l.y1; o.z = l.z + l.size / 2; o.yaw = 0;
+  return true;
+}
+const F = { m: MOUNTS.battery, x: 0, y: 0, z: 0, yaw: 0 };
+
+/** The screen's middle in the world, written into out; null for an id with no screen. */
+export function screenPoint(base: Base, id: number, out: Vec3): Vec3 | null {
+  if (!frame(base, id, F)) return null;
+  const [dx, dz] = turn(F.m.x, F.m.z, F.yaw);
+  out.x = F.x + dx;
+  out.y = F.y + F.m.y;
+  out.z = F.z + dz;
+  return out;
+}
+
+/** The screen's world box (its plate, 0.02 m thick), written into out; null for an id with no screen. */
+export function screenBox(base: Base, id: number, out: Box): Box | null {
+  if (!screenPoint(base, id, out.min)) return null;
+  const yaw = F.yaw + F.m.yaw, c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
+  const ex = c * SW / 2 + s * THICK / 2, ez = s * SW / 2 + c * THICK / 2, ey = SH / 2;
+  const { min, max } = out;
+  max.x = min.x + ex; max.y = min.y + ey; max.z = min.z + ez;
+  min.x -= ex; min.y -= ey; min.z -= ez;
+  return out;
+}
+
+const SB: Box = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
+const O = [0, 0, 0], D = [0, 0, 0], LO = [0, 0, 0], HI = [0, 0, 0];
+
+/**
+ * The piece whose screen E would open (spec, the full screen): a battery, solar array, extractor, generator or storage
+ * unit that is the first piece the view meets within reach (pickPieceT) in sight (inSight with `ground`); or a lift
+ * whose screen box the view meets within reach, in sight and no farther than the first piece met (+0.05). Null else.
+ */
+export function screenLooked(base: Base, eye: Vec3, dir: Vec3, reach: number, ground: number): number | null {
+  const hit = pickPieceT(base, eye, dir, reach);
+  const first = hit ? hit.t : Infinity;
+  O[0] = eye.x; O[1] = eye.y; O[2] = eye.z;
+  D[0] = dir.x; D[1] = dir.y; D[2] = dir.z;
+  let lift: number | null = null, liftT = Infinity;
+  for (const l of base.lifts) {
+    if (!screenBox(base, l.id, SB)) continue;
+    LO[0] = SB.min.x; LO[1] = SB.min.y; LO[2] = SB.min.z;
+    HI[0] = SB.max.x; HI[1] = SB.max.y; HI[2] = SB.max.z;
+    const t = rayBox(O, D, LO, HI, reach);
+    if (t < liftT && inSight(t, ground) && t <= first + 0.05) {
+      lift = l.id;
+      liftT = t;
+    }
+  }
+  if (hit && hit.piece.kind === 'module' && hit.t < liftT && inSight(hit.t, ground)) {
+    const id = hit.piece.module.id, kind = base.screenKindOf(id);
+    if (kind && kind !== 'lift') return id;
+  }
+  return lift;
+}
+
+/** True at most hz times a second: `step(dt)` adds dt and, once 1/hz has passed, resets and is true. */
+export class ScreenPacer {
+  private t = 0;
+  private readonly every: number;
+  constructor(hz: number) {
+    this.every = 1 / hz;
+  }
+  step(dt: number): boolean {
+    this.t += dt;
+    if (this.t < this.every - 1e-9) return false;
+    this.t = 0;
+    return true;
+  }
+}

@@ -3,6 +3,7 @@ import { MODULES, type BuildKind, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import { CORNERS, MOUNT_SIDES } from './base';
 import { part, type ModelMaterials } from './itemModels';
+import { screenMount, type ScreenMount } from './screenMounts';
 
 const B = T.base, PM = T.power.model, PC = T.power.colours;
 /** Colours: hull panels, trim, dark parts, solar cells, tanks, the lit marks, the hatch's door and the storage unit's body. */
@@ -22,6 +23,8 @@ export interface ModuleModel {
   lights?: StoreLights;
   /** A source's socket (mines stage 2): its middle is the access point, where wires meet it. */
   socket?: THREE.Mesh;
+  /** The status screen's plane (equipment screens), on the pieces that have one, in the body. */
+  screen?: THREE.Mesh;
 }
 
 /** The two panels of a storage unit's light, in the body (so they unfold with it); `setStoreLight` shows one. */
@@ -154,8 +157,21 @@ function mast(g: THREE.Group, m: ModelMaterials, kind: ModuleKind): THREE.Mesh {
   return socket;
 }
 
-/** Builds a machine's model from the shared materials. */
-export function buildModule(kind: ModuleKind, mats: ModelMaterials): ModuleModel {
+/**
+ * A status screen (equipment screens) at its mount: the hatch screen's plane, drawn with `screen` (else dark), in front
+ * of a dark back plate 0.04 m larger and 0.02 m thick, a hair behind it. The plane.
+ */
+function screenAt(g: THREE.Object3D, m: ModelMaterials, at: ScreenMount, screen?: THREE.Material): THREE.Mesh {
+  const [sw, sh] = B.hatch.screenSize, back = 0.011, nx = Math.sin(at.yaw), nz = Math.cos(at.yaw), dark = m.get(C.dark);
+  part(new THREE.BoxGeometry(sw + 0.04, sh + 0.04, 0.02), dark, g, at.x - nx * back, at.y, at.z - nz * back).rotation.y = at.yaw;
+  const plane = part(new THREE.PlaneGeometry(sw, sh), screen ?? dark, g, at.x, at.y, at.z);
+  plane.rotation.y = at.yaw;
+  plane.name = 'screen';
+  return plane;
+}
+
+/** Builds a machine's model from the shared materials; a screen kind's status screen drawn with `screen` when given. */
+export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THREE.Material): ModuleModel {
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   let lights: StoreLights | undefined, socket: THREE.Mesh | undefined;
@@ -165,12 +181,19 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials): ModuleModel
   else if (kind === 'storage') lights = storage(body, mats);
   else if (kind === 'battery') battery(body, mats);
   else generator(body, mats);
+  let plane: THREE.Mesh | undefined;
+  if (kind === 'solar' || kind === 'battery' || kind === 'extractor' || kind === 'generator' || kind === 'storage') {
+    // The solar array's stands on a post under the panel's low front edge, inside its footprint.
+    if (kind === 'solar') part(new THREE.BoxGeometry(0.06, 1.0, 0.06), mats.get(PC.pole, { metal: 0.5, rough: 0.45 }), body, 0, 0.5, -1.0);
+    plane = screenAt(body, mats, screenMount(kind), screen);
+  }
   const d = MODULES[kind], leg = mats.get(C.trim, { metal: 0.4, rough: 0.5 });
   const legs = CORNERS.map(([sx, sz]) =>
     part(new THREE.CylinderGeometry(0.07, 0.09, 1, 6).translate(0, -0.5, 0), leg, root, sx * d.half.x * d.legs, 0, sz * d.half.z * d.legs));
   const model: ModuleModel = { root, body, legs };
   if (lights) model.lights = lights;
   if (socket) model.socket = socket;
+  if (plane) model.screen = plane;
   setLegs(model, [B.legMin, B.legMin, B.legMin, B.legMin]);
   return model;
 }
@@ -292,9 +315,11 @@ export function buildLiftCage(mats: ModelMaterials, size = 1): THREE.Group {
  * - Two head beams across the top carrying a sheave wheel on its side (axle along z) in bearing blocks.
  * - A dark socket box round the +x/+z leg at lift.tower.socket (the wire point, `liftSocket`), with a lit mark on its
  *   two outer faces.
- * Only the run's and the cage's materials; no lights.
+ * - Its status screen (equipment screens) on the −z face just above the lower ring, centred: over the cage and every
+ *   opening, so stepping out stays clear. Drawn with `screen` when given.
+ * Only the run's and the cage's materials (and `screen`); no lights.
  */
-export function buildLiftTower(mats: ModelMaterials, size = 1): THREE.Group {
+export function buildLiftTower(mats: ModelMaterials, size = 1, screen?: THREE.Material): THREE.Group {
   const root = new THREE.Group(), L = T.lift, TW = L.tower, p = L.post, o = size / 2 - p / 2, h = TW.height;
   const steel = mats.get(PC.pole, { metal: 0.5, rough: 0.45 }), frame = mats.get(C.trim, { metal: 0.4, rough: 0.5 });
   const dark = mats.get(C.dark), glow = mats.get(C.glow, { glow: true });
@@ -330,7 +355,14 @@ export function buildLiftTower(mats: ModelMaterials, size = 1): THREE.Group {
   part(new THREE.BoxGeometry(sb, 0.2, sb), dark, root, sc, TW.socket, sc);
   part(new THREE.BoxGeometry(0.006, 0.04, 0.06), glow, root, so, TW.socket + 0.04, sc);
   part(new THREE.BoxGeometry(0.06, 0.04, 0.006), glow, root, sc, TW.socket + 0.04, so);
+  screenAt(root, mats, screenMount('lift', size), screen);
   return root;
+}
+
+/** The tower's screen plane (named 'screen'). */
+export function towerScreen(tower: THREE.Group): THREE.Mesh | undefined {
+  const s = tower.getObjectByName('screen');
+  return s instanceof THREE.Mesh ? s : undefined;
 }
 
 /**

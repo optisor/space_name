@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { MODULES, MODULE_KINDS } from '../../src/data/modules';
 import { ModelMaterials } from '../../src/game/itemModels';
 import { TUNING as T } from '../../src/data/tuning';
-import { buildLiftCage, buildLiftRun, buildLiftTower, buildModule, ghostMaterial, paintGhost, setLegs, setUnfold } from '../../src/game/moduleModels';
+import { buildLiftCage, buildLiftRun, buildLiftTower, buildModule, ghostMaterial, paintGhost, setLegs, setUnfold, towerScreen } from '../../src/game/moduleModels';
+import { screenMount } from '../../src/game/screenMounts';
 
 describe('machine models', () => {
   it("builds every machine within its size (a source's mast aside), on four legs, in the shared materials", () => {
@@ -117,7 +118,8 @@ describe('lift models', () => {
         // (the socket box and its mark stand at most 2 cm proud of the +x/+z corner)
         expect(box.max.x).toBeLessThanOrEqual(n / 2 + 0.02);
         expect(box.min.x).toBeGreaterThanOrEqual(-n / 2 - 1e-6);
-        expect(box.min.z).toBeGreaterThanOrEqual(-n / 2 - 1e-6);
+        // (its status screen stands half a centimetre proud of the −z face, as the call buttons do)
+        expect(box.min.z).toBeGreaterThanOrEqual(-n / 2 - 0.006);
         // Nothing but the legs reaches below the ring at clear: the sides stay open over the top stop.
         for (const m of all) {
           if (legs.includes(m)) continue;
@@ -148,5 +150,55 @@ describe('lift models', () => {
       for (const m of meshes(buildLiftTower(mats, 2))) expect(known.has(m.material)).toBe(true);
       for (const m of meshes(buildLiftTower(mats))) expect(known.has(m.material)).toBe(true);
     });
+  });
+});
+
+describe('status screens on the models (equipment screens)', () => {
+  const KINDS = ['battery', 'solar', 'extractor', 'generator', 'storage'] as const;
+  const normal = (m: THREE.Mesh): THREE.Vector3 => new THREE.Vector3(0, 0, 1).applyQuaternion(m.getWorldQuaternion(new THREE.Quaternion()));
+
+  it('puts a screen at its mount on every screen kind, in the body, drawn dark when no screen material is given', () => {
+    const mats = new ModelMaterials();
+    for (const k of KINDS) {
+      const m = buildModule(k, mats), s = m.screen!, at = screenMount(k);
+      expect(s).toBeDefined();
+      expect(s.parent).toBe(m.body);
+      expect(s.position.x).toBeCloseTo(at.x, 9);
+      expect(s.position.y).toBeCloseTo(at.y, 9);
+      expect(s.position.z).toBeCloseTo(at.z, 9);
+      expect(s.rotation.y).toBeCloseTo(at.yaw, 9);
+      expect(s.material).toBeInstanceOf(THREE.MeshStandardMaterial);
+      const [w, h] = T.base.hatch.screenSize, size = new THREE.Box3().setFromObject(s).getSize(new THREE.Vector3());
+      expect(Math.max(size.x, size.z)).toBeCloseTo(w, 6);
+      expect(size.y).toBeCloseTo(h, 6);
+    }
+    expect(buildModule('generator', mats).screen).toBeDefined();
+  });
+
+  it("faces the battery's and the extractor's screens away from their mast or pipe (both on +x)", () => {
+    const mats = new ModelMaterials();
+    for (const k of ['battery', 'extractor'] as const) expect(normal(buildModule(k, mats).screen!).x).toBeLessThan(-0.99);
+  });
+
+  it('stands the solar array\'s screen on a post under its panel', () => {
+    const m = buildModule('solar', new ModelMaterials());
+    const post = m.body.children.find((c) => c instanceof THREE.Mesh && Math.abs(c.position.z + 1.0) < 1e-9 && Math.abs(c.position.y - 0.5) < 1e-9);
+    expect(post).toBeDefined();
+    expect(new THREE.Box3().setFromObject(post!).getSize(new THREE.Vector3()).toArray().map((n) => +n.toFixed(3))).toEqual([0.06, 1, 0.06]);
+  });
+
+  it('draws the plane with the screen material given', () => {
+    const scr = new THREE.MeshBasicMaterial();
+    expect(buildModule('battery', new ModelMaterials(), scr).screen!.material).toBe(scr);
+    const tower = buildLiftTower(new ModelMaterials(), 1, scr);
+    expect(towerScreen(tower)!.material).toBe(scr);
+  });
+
+  it("puts a lift's screen on its tower's −z face over the ring of beams", () => {
+    const s = towerScreen(buildLiftTower(new ModelMaterials(), 2))!;
+    expect(s.name).toBe('screen');
+    expect(s.position.toArray().map((n) => +n.toFixed(3))).toEqual([0, 2.75, -1.005]);
+    expect(normal(s).z).toBeLessThan(-0.99);
+    expect(towerScreen(buildLiftTower(new ModelMaterials()))!.position.z).toBeCloseTo(-0.505, 9);
   });
 });

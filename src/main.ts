@@ -299,6 +299,7 @@ if (import.meta.env.DEV) {
       debugBuildPole: (x: number, y: number, z: number) => session.debugBuildPole(x, y, z),
       debugBuildLift: (x: number, y: number, z: number, size?: 1 | 2) => session.debugBuildLift(x, y, z, size),
       debugLift: () => session.debugLift(),
+      debugScreens: () => session.debugScreens(),
       debugCallLift: (id: number, stopIndex: number) => session.debugCallLift(id, stopIndex),
       debugPutMule: (x: number, y: number, z: number, heading?: number, mode?: 'follow' | 'stay') => session.debugPutMule(x, y, z, heading, mode),
       debugLiftPanel: () => liftPanel.debugDom(),

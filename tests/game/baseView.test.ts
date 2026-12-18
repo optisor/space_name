@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MODULES, type ModuleKind } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base, type NewModule } from '../../src/game/base';
 import { BaseView, MODULE_KEY } from '../../src/game/baseView';
 import { ModelMaterials } from '../../src/game/itemModels';
+import { towerScreen } from '../../src/game/moduleModels';
 
 const mod = (kind: ModuleKind, x: number, z: number, yaw = 0, y = 0.2): NewModule => ({ kind, x, y, z, yaw, legs: [0.2, 0.3, 0.4, 0.5] });
 function stage() {
@@ -219,5 +220,61 @@ describe('the base view', () => {
     expect(b.position.z).toBeCloseTo(-2, 6);
     expect(b.position.x).toBeGreaterThan(5.5);
     expect(b.position.x).toBeLessThan(6);
+  });
+
+  describe('status screens (equipment screens)', () => {
+    it("builds a battery with an unlit canvas screen like the hatch screens' and a pole with none", () => {
+      const { view } = stage();
+      const base = new Base(), bat = base.add(mod('battery', 10, 10)).id;
+      const pole = base.addPole({ x: 3, y: 0, z: 3, bracket: false, fromKit: true }).id;
+      view.sync(base, false);
+      const mat = view.modelOf(bat)!.screen!.material as THREE.MeshBasicMaterial;
+      expect(mat).toBeInstanceOf(THREE.MeshBasicMaterial);
+      expect(mat.toneMapped).toBe(false);
+      let screens = 0;
+      view.poleModel(pole)!.root.traverse((c) => void (c.name === 'screen' && screens++));
+      expect(screens).toBe(0);
+    });
+
+    it('paints a screen only when its key changed, and counts the paints', () => {
+      const { view } = stage();
+      const base = new Base(), bat = base.add(mod('battery', 10, 10)).id;
+      view.sync(base, false);
+      const lines = [{ text: 'BATTERY 1' }];
+      expect(view.drawPieceScreen(bat, lines, 'a')).toBe(true);
+      expect(view.drawPieceScreen(bat, lines, 'a')).toBe(false);
+      expect(view.drawPieceScreen(bat, lines, 'b')).toBe(true);
+      expect(view.screenPaints(bat)).toBe(2);
+      expect(view.drawPieceScreen(999, lines, 'a')).toBe(false);
+      expect(view.screenPaints(999)).toBe(0);
+    });
+
+    it('frees a screen when its piece is taken back, and on dispose', () => {
+      const { view } = stage();
+      const base = new Base(), bat = base.add(mod('battery', 10, 10)).id, gen = base.add(mod('generator', 20, 10)).id;
+      view.sync(base, false);
+      const a = view.modelOf(bat)!.screen!.material as THREE.Material, b = view.modelOf(gen)!.screen!.material as THREE.Material;
+      const freeA = vi.spyOn(a, 'dispose'), freeB = vi.spyOn(b, 'dispose');
+      base.remove(bat);
+      view.sync(base, false);
+      expect(freeA).toHaveBeenCalled();
+      expect(freeB).not.toHaveBeenCalled();
+      expect(view.drawPieceScreen(bat, [], 'a')).toBe(false);
+      view.dispose();
+      expect(freeB).toHaveBeenCalled();
+    });
+
+    it("puts a lift's screen on its tower, and frees it with the lift", () => {
+      const { view } = stage();
+      const base = new Base(), l = base.addLift({ x: 4, z: -2, y0: -10, y1: 0, fromKit: true });
+      view.sync(base, false);
+      const s = towerScreen(view.liftModel(l.id)!.tower)!;
+      expect(s.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+      expect(view.drawPieceScreen(l.id, [{ text: 'LIFT 1' }], 'x')).toBe(true);
+      const free = vi.spyOn(s.material as THREE.Material, 'dispose');
+      base.removeLift(l.id);
+      view.sync(base, false);
+      expect(free).toHaveBeenCalled();
+    });
   });
 });
