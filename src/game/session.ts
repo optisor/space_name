@@ -3108,6 +3108,9 @@ export class GameSession {
     s.setToolPowered(powered);
   }
 
+  private readonly beltCarry = { x: 0, z: 0 };
+  private readonly muleCarry = { x: 0, z: 0 };
+
   /** The mule follows the player once the ground under it is loaded; it waits (and is not stepped) while it is not. */
   private stepMule(dt: number, gravity: number): void {
     const m = this.mule;
@@ -3127,6 +3130,8 @@ export class GameSession {
     m.blockers = this.muleBlock;
     const pl = this.player, riding = !this.aboard && this.moving.onMule(pl.x, pl.y, pl.z), x0 = m.x, z0 = m.z;
     m.step(dt, pl, this.stillSolid, ground, gravity);
+    const net = this.arms?.net;
+    if (net && net.carryAt(m.x, m.y, m.z, this.muleCarry)) m.carryAlong(this.stillSolid, this.muleCarry.x * dt, this.muleCarry.z * dt);
     this.moving.setMule(m.x, m.y, m.z, m.heading);
     if (!this.aboard) this.afterMule(dt, riding, m.x - x0, m.z - z0);
     if (m.stuck && !this.muleWasStuck) this.onMessage('Mule stuck: dig a way, build a ramp, or go back to it', true);
@@ -3394,6 +3399,8 @@ export class GameSession {
     }
     this.jumpWas = jump;
     // Still in a moving thing (no push took you out), you can step out of it, never further in or through.
+    const net = this.arms?.net;
+    env.carry = net && net.carryAt(pl.x, pl.y, pl.z, this.beltCarry) ? this.beltCarry : undefined;
     const m = this.moving, input = moveInput(held, this.yaw, this.move);
     if (m.capCount > 0 || m.mule.on) pl.stepLeaving(dt, input, env, this.stillSolid, this.solid, load, this.walkKit);
     else pl.step(dt, input, env, this.solid, load, this.walkKit);

@@ -1,7 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import { NO_OWNER, type Drop, type Drops } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import { linkBelts, type Belt, type RiderJSON } from './base';
+import { DIRS, linkBelts, type Belt, type RiderJSON } from './base';
 
 /** The owner a drop riding a belt reports (conveyor belts, 6). */
 export const BELT_OWNER = -2;
@@ -27,6 +27,9 @@ export interface BeltTags {
   off(order: number, toKey: number): void;
   lost(order: number): void;
 }
+
+/** A cell as one number for the metre map (coordinates within ±32768). */
+const cellNum = (x: number, y: number, z: number): number => ((x + 32768) * 65536 + (y + 32768)) * 65536 + (z + 32768);
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 /** A saved rider's order tag: a whole number from 0, else none. */
@@ -94,6 +97,11 @@ export class BeltNet {
   private along = new Uint8Array(0);
   /** 1 for an upright metre (mines stage 3), which carries straight up its cell. */
   private upm = new Uint8Array(0);
+  /** Each metre's floor (its slab's foot) and its carry (its way at belt speed); the metres by cell. */
+  private fl = new Float64Array(0);
+  private cvx = new Float64Array(0);
+  private cvz = new Float64Array(0);
+  private readonly byCell = new Map<number, number>();
   /**
    * Joins (a metre with more than one feeder): its feeders' count, where they start in `feed`, the feeder whose rider
    * has the turn (−1 for none yet) and the next feeder's place in the round. A feeder's place in its next's list.
@@ -140,6 +148,11 @@ export class BeltNet {
     this.bz = new Float64Array(n);
     this.along = new Uint8Array(n);
     this.upm = Uint8Array.from(belts, (b) => (b.up ? 1 : 0));
+    this.fl = Float64Array.from(belts, (b) => b.y + b.floor);
+    this.cvx = Float64Array.from(belts, (b) => DIRS[b.dir][0] * T.belts.speed);
+    this.cvz = Float64Array.from(belts, (b) => DIRS[b.dir][1] * T.belts.speed);
+    this.byCell.clear();
+    belts.forEach((b, i) => this.byCell.set(cellNum(b.x, b.y, b.z), i));
     this.rider = new Array<Drop | null>(n).fill(null);
     this.prog = new Float64Array(n);
     this.tag = new Int32Array(n).fill(NO_ORDER);
@@ -212,6 +225,27 @@ export class BeltNet {
       this.tag[i] = tagOf(b.rider);
       this.place(i);
     });
+  }
+
+  /** The flat or ramp metre whose slab a body (feet or lowest point at y) rests on: at most `above` over its top, a little under its floor; −1 for none or an upright metre. Allocates nothing. */
+  metreUnder(x: number, y: number, z: number, above: number): number {
+    const ix = Math.floor(x), iz = Math.floor(z), iy = Math.floor(y + 0.05);
+    for (let k = 0; k < 3; k++) {
+      const i = this.byCell.get(cellNum(ix, iy - k, iz));
+      if (i === undefined || this.upm[i]) continue;
+      const f = this.fl[i];
+      if (y >= f - 0.05 && y <= f + T.belts.height + above) return i;
+    }
+    return -1;
+  }
+
+  /** The belt's motion (m/s, its way at belt speed) under feet at (x, y, z), into `out`; false when not on a flat or ramp metre. */
+  carryAt(x: number, y: number, z: number, out: { x: number; z: number }): boolean {
+    const i = this.metreUnder(x, y, z, T.belts.ride);
+    if (i < 0) return false;
+    out.x = this.cvx[i];
+    out.z = this.cvz[i];
+    return true;
   }
 
   /** The riders for a save, each as the belt metre's id, its item, its progress and its order tag (when it has one). */

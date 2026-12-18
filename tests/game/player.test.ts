@@ -456,3 +456,26 @@ describe('in a moving thing', () => {
     expect(p.x + O.radius).toBeLessThanOrEqual(1 + 1e-9);
   });
 });
+
+describe('on a belt', () => {
+  const carried = (c: { x: number; z: number }) => ({ ...env(1.6), carry: c });
+
+  it('is carried at belt speed while standing, and walks at walk plus belt speed', () => {
+    const p = new Player(0.5, 0, 0.5);
+    run(p, floor, 0.5, idle);
+    for (let t = 0; t < 2; t += 1 / 60) p.step(1 / 60, idle, carried({ x: 1, z: 0 }), floor);
+    expect(p.x).toBeCloseTo(2.5, 1);
+    const q = new Player(0.5, 0, 0.5), r = new Player(0.5, 0, 0.5);
+    for (let t = 0; t < 2; t += 1 / 60) {
+      q.step(1 / 60, east, env(1.6), floor);
+      r.step(1 / 60, east, carried({ x: 1, z: 0 }), floor);
+    }
+    expect(r.x - q.x).toBeCloseTo(2, 1);
+  });
+
+  it('is not carried in the air', () => {
+    const p = new Player(0.5, 5, 0.5);
+    p.step(1 / 60, idle, carried({ x: 1, z: 0 }), floor);
+    expect(p.x).toBe(0.5);
+  });
+});

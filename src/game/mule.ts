@@ -1023,6 +1023,27 @@ export class Mule {
     return ok ? MOVED : IDLE;
   }
 
+  /** Moves the footprint by (dx, dz), keeping its heading, where it is passable; false (it stays) otherwise, or while parked or climbing. */
+  carryAlong(s: Solidity, dx: number, dz: number): boolean {
+    if (this.parkedOn !== null || this.climbStage === CLIMB || (dx === 0 && dz === 0)) return false;
+    if (s !== this.lastSolid) {
+      this.lastSolid = s;
+      this.gen++;
+    }
+    spent = 0;
+    cap = Infinity;
+    this.out = false;
+    const x = this.x + dx, z = this.z + dz;
+    if (!this.passable(s, x, z, this.heading)) return false;
+    this.x = x;
+    this.z = z;
+    this.y = this.checkRest;
+    this.base = this.checkCentre;
+    this.gA = this.checkA;
+    this.gR = this.checkR;
+    return true;
+  }
+
   /**
    * Follow: drives its route over `ground` toward the target until within muleFollow of it (see follow), and waits where
    * it cannot reach it. Escaping undermined ground comes first, in either mode. It settles onto the ground (digs out, or falls) first

@@ -1584,3 +1584,13 @@ describe('mule', () => {
     expect(ran).toBeLessThan(4);
   });
 });
+
+it('is carried along by a belt, and stays where the way is blocked', () => {
+  const m = new Mule(0, 0, 0);
+  run(m, floor, 0.5, { x: 0, y: 0, z: 0 });
+  expect(m.carryAlong(floor, 0.5, 0)).toBe(true);
+  expect(m.x).toBeCloseTo(0.5, 6);
+  const wall: Solid = (x, y) => (y < 0 || (x > 2 && y < 3) ? 1 : -1);
+  expect(m.carryAlong(wall, 1, 0)).toBe(false); // its side would reach x = 2.2
+  expect(m.x).toBeCloseTo(0.5, 6);
+});

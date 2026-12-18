@@ -478,3 +478,32 @@ describe('riders remember their order (capsule ordering, 7)', () => {
     expect(lost).toEqual([8]);
   });
 });
+
+describe('belts carry what stands on them (solid things)', () => {
+  const H = T.belts.height, v = { x: 0, z: 0 };
+
+  it('gives the way of a flat metre at belt speed to feet on its slab', () => {
+    const net = new BeltNet();
+    net.rebuild([...row(3), belt(0, 0, 5, 0)]);
+    expect(net.carryAt(1.5, H, 0.5, v)).toBe(true);
+    expect(v).toEqual({ x: T.belts.speed, z: 0 });
+    expect(net.carryAt(0.5, H, 5.5, v)).toBe(true);
+    expect(v).toEqual({ x: 0, z: T.belts.speed });
+  });
+
+  it('carries off the end metre too, and nothing past it, above it or beside it', () => {
+    const net = new BeltNet();
+    net.rebuild(row(3));
+    expect(net.carryAt(2.9, H, 0.5, v)).toBe(true);
+    expect(net.carryAt(3.1, 0, 0.5, v)).toBe(false);
+    expect(net.carryAt(1.5, H + 0.5, 0.5, v)).toBe(false);
+    expect(net.carryAt(1.5, H, 1.5, v)).toBe(false);
+  });
+
+  it('carries on a metre resting on partial ground, and not on an upright one', () => {
+    const net = new BeltNet();
+    net.rebuild([belt(0, 0, 0, 1, 0.4), { ...belt(5, 0, 0, 1), up: true }]);
+    expect(net.carryAt(0.5, 0.4 + H, 0.5, v)).toBe(true);
+    expect(net.carryAt(5.5, H, 0.5, v)).toBe(false);
+  });
+});

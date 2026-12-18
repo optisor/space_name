@@ -21,6 +21,8 @@ export interface MoveEnv {
   wind: { x: number; z: number };
   /** Rock overhead: no wind. */
   roofed: boolean;
+  /** The ground's own motion under the feet (a belt, solid things), m/s; added to the walk while on the ground. */
+  carry?: { x: number; z: number };
 }
 
 const O = T.onFoot;
@@ -154,12 +156,13 @@ export class Player {
     if (!input.jump) this.jetArmed = this.jetArmed && !this.onGround;
 
     // Move in sub-steps: horizontal with step-up and sliding, then vertical.
-    const dist = Math.max(Math.hypot(this.vx, this.vz) * dt, Math.abs(this.vy) * dt);
+    const cx = this.onGround && env.carry ? env.carry.x : 0, cz = this.onGround && env.carry ? env.carry.z : 0;
+    const dist = Math.max(Math.hypot(this.vx + cx, this.vz + cz) * dt, Math.abs(this.vy) * dt);
     const n = Math.min(50, Math.max(1, Math.ceil(dist / SUB)));
     const h = dt / n;
     for (let i = 0; i < n; i++) {
       const walking = this.onGround && this.vy <= 0;
-      this.moveFlat(s, this.vx * h, this.vz * h);
+      this.moveFlat(s, (this.vx + cx) * h, (this.vz + cz) * h);
       if (walking) this.snapDown(s);
       this.moveUp(s, this.vy * h);
     }
