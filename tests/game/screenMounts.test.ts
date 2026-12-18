@@ -95,6 +95,15 @@ describe('liftScreenSpot', () => {
     expect(m.y).toBeCloseTo(3 + T.lift.screenHeight, 9);
   });
 
+  it('puts the screen up at the surface of a pit 4 deep, lowered to stay under the tower top', () => {
+    const s = liftScreenSpot(l, top, ground(4))!;
+    expect(s.y).toBe(4);
+    const m = liftScreenMount(l, s, { x: 0, y: 0, z: 0, yaw: 0 });
+    expect(m.y - 4).toBeGreaterThanOrEqual(0.5);
+    expect(m.y - 4).toBeLessThan(T.lift.screenHeight);
+    expect(m.y + T.base.hatch.screenSize[1] / 2).toBeLessThanOrEqual(T.lift.tower.height + 1e-9);
+  });
+
   it('stays beside the top stop when it is at the surface', () => {
     expect(liftScreenSpot(l, top, ground(0))).toBe(top);
   });

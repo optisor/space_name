@@ -56,19 +56,24 @@ export function liftScreenMount(l: { x: number; z: number; size: number; y1?: nu
   const at = cx * ax + cz * az, sgn = at < 0 ? -1 : 1, along = at + sgn * (0.5 - OFF_SIDE), out_ = half + OFF_FACE + SW / 2;
   out.x = o.dx * out_ + ax * along;
   out.z = o.dz * out_ + az * along;
-  out.y = o.y - ((l as { y1?: number }).y1 ?? o.y) + T.lift.screenHeight;
+  out.y = screenOver(o.y - ((l as { y1?: number }).y1 ?? o.y)) + (o.y - ((l as { y1?: number }).y1 ?? o.y));
   // It faces across the opening, away from the corner it stands at.
   out.yaw = Math.atan2(-sgn * ax, -sgn * az);
   return out;
 }
+/** M the screen's middle stands over a floor `dy` over the top stop's: eye height, lowered to keep its top edge under the tower's top. */
+const screenOver = (dy: number): number => Math.min(T.lift.screenHeight, T.lift.tower.height - dy - SH / 2);
+/** The least a screen's middle may be over its floor. */
+const MIN_OVER = 0.5;
+
 /**
  * The floor a lift's screen stands over: the highest standable cell beside its tower (open at y and y + 1, solid under;
- * `open` as the call buttons test it) from the top stop `l.y1` up to where the screen still fits on the tower. The top
+ * `open` as the call buttons test it) from the top stop `l.y1` up to the highest floor with tower still above it, where the screen's middle can be at least 0.5 m over it. The top
  * stop's own floor gives `top` (its call button's opening). Null when none.
  */
 export function liftScreenSpot(l: { x: number; z: number; size: number; y1: number }, top: StopOpening | null, open: (x: number, y: number, z: number) => boolean): StopOpening | null {
-  const most = Math.min(towerTop(l), l.y1 + Math.floor(T.lift.tower.height - T.lift.screenHeight - SH / 2));
-  for (let y = most; y > l.y1; y--) {
+  for (let y = towerTop(l); y > l.y1; y--) {
+    if (screenOver(y - l.y1) < MIN_OVER) continue;
     for (const { x, z, dx, dz } of liftSides(l)) {
       if (open(x, y, z) && open(x, y + 1, z) && !open(x, y - 1, z)) return { y, x, z, dx, dz };
     }
