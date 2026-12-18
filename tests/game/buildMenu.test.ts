@@ -122,7 +122,7 @@ describe('BuildMenu', () => {
     m.enterGroup(1);
     expect(m.phase).toBe('pieces');
     expect(m.group).toBe(1);
-    m.pickPiece(3);
+    m.pickPiece(4);
     m.pickPiece(-1);
     expect(m.phase).toBe('pieces');
     m.pickPiece(2);

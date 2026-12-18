@@ -9,6 +9,11 @@ describe('items', () => {
     expect((['laser1', 'laser2', 'laser3', 'pack', 'charge'] as const).every((id) => ITEMS[id].slot === 'hand')).toBe(true);
   });
 
+  it('has the 1 kg fuel canister, a hand item (reactors design)', () => {
+    expect(ITEMS.fuel).toMatchObject({ id: 'fuel', slot: 'hand', tier: 1, name: 'Fuel canister', kg: 1 });
+    expect(isItemId('fuel')).toBe(true);
+  });
+
   it('knows its ids', () => {
     expect(isItemId('jet2')).toBe(true);
     expect(isItemId('jet4')).toBe(false);

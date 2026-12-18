@@ -160,7 +160,7 @@ export function packIdsIn(c: Cargo): number[] {
 /** One of every item but packs and charges (equipment design, 1: every tier in the locker until buying exists). */
 export function everyTier(c: Cargo): Cargo {
   for (const id of ITEM_IDS) {
-    if (id === 'pack' || id === 'charge') continue;
+    if (id === 'pack' || id === 'charge' || id === 'fuel') continue;
     put(c, isLaser(id) ? { id, pack: null } : { id });
   }
   return c;
@@ -171,6 +171,8 @@ export function startLocker(newPack: () => number): Cargo {
   const c = everyTier(new Cargo(Infinity)), S = T.equip.start;
   for (let i = 0; i < S.lockerPacks; i++) put(c, { id: 'pack', pack: newPack() });
   put(c, { id: 'charge', count: S.lockerCharges });
+  // Reactors (reactors design): the first fuel, enough to start the SMR and run an enricher from it.
+  for (let i = 0; i < T.reactor.startFuel; i++) put(c, { id: 'fuel' });
   return c;
 }
 

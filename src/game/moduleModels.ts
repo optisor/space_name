@@ -47,6 +47,8 @@ export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, nu
   pole: [1, 0.5, 1.2], battery: [1.3, 0.8, 0.9], lamp: [0.6, 0.5, 1.4], polelamp: [1, 0.5, 1.2],
   // Upright belt and lift (mines stages 3 and 4): from the side, a little above.
   upbelt: [1, 0.5, 1.2], lift: [1, 0.5, 1.2], biglift: [1, 0.5, 1.2],
+  // Reactors (reactors design): the two reactors from −z, where both screens are; the enricher from the front.
+  smr: [1.1, 0.8, -1.2], bigreactor: [0.9, 0.6, -1.2], enricher: [1, 0.8, 1.2],
 };
 
 /** An airlock hatch's model: the frame, the door and a status screen on each face (front first). */

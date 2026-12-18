@@ -3,7 +3,7 @@ export type SlotKind = 'suit' | 'helmet' | 'breath' | 'jet' | 'backpack' | 'boot
 export type ItemId =
   | 'suit1' | 'suit2' | 'suit3' | 'helmet1' | 'helmet2' | 'helmet3' | 'breath1' | 'breath2' | 'breath3'
   | 'jet1' | 'jet2' | 'jet3' | 'backpack1' | 'backpack2' | 'backpack3' | 'boots1' | 'boots2' | 'boots3'
-  | 'laser1' | 'laser2' | 'laser3' | 'pack' | 'charge';
+  | 'laser1' | 'laser2' | 'laser3' | 'pack' | 'charge' | 'fuel';
 
 export interface ItemStats {
   /** Suit: N borne beyond itself; the carry limit is loadN / gravity. */
@@ -64,6 +64,8 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
   laser3: def('laser3', 'hand', 3, 'Laser 3', 9, { toolTier: 3 }),
   pack: def('pack', 'hand', 1, 'Battery pack', 4),
   charge: def('charge', 'hand', 1, 'Charge', 2.5),
+  // Reactor fuel (reactors design): enriched uranium in a 1 kg canister, loaded into a reactor at its screen.
+  fuel: def('fuel', 'hand', 1, 'Fuel canister', 1),
 };
 
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];

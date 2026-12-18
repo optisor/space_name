@@ -409,9 +409,9 @@ export const TUNING = {
       rest: [0, 0.6],        // m, the folded wrist: out from the post toward its machine (0: straight over the post, clear of every hull and the builder's panel), and over the shoulder
       below: 1.5,            // m under its post's foot a drop may lie and still be taken: not down a shaft or over a drop
       iceHopper: 4,          // ice-bearing items the extractor's hopper takes from its arms, besides the one melting
-      post: { builder: [1.3, -0.4], extractor: [1.55, -0.95], storage: [1.15, -0.55], port: [0.9, -0.6] }, // m in the machine's frame (x, z): each post, in the protected margin, off its front
+      post: { builder: [1.3, -0.4], extractor: [1.55, -0.95], storage: [1.15, -0.55], port: [0.9, -0.6], enricher: [1.25, -0.6] }, // m in the machine's frame (x, z): each post, in the protected margin, off its front
       postWidth: 0.3,        // m across each post: a collision piece from its foot up to the shoulder, which walkers, the mule and set-down things keep off
-      into: { builder: [-0.45, 1.85, -0.2], extractor: [0, 2.65, 0], storage: [0, 2.75, 0], port: [0, 1.3, 0] }, // m in the machine's frame (x, up from its floor, z): where the claw lets go, over the hopper
+      into: { builder: [-0.45, 1.85, -0.2], extractor: [0, 2.65, 0], storage: [0, 2.75, 0], port: [0, 1.3, 0], enricher: [0, 2.75, 0] }, // m in the machine's frame (x, up from its floor, z): where the claw lets go, over the hopper
       solid: { upper: 0.12, fore: 0.1, claw: 0.2, clawDrop: 0.3, maxPush: 0.3, skin: 0.01 }, // m, solid things: the beams' radii as capsules (at least 0.1, so 0.2 thick), the claw's, how far under the wrist it reaches; the most a push moves you in a frame, and how far past touching it takes you
     },
     // Storage units (logistics design, 3).
@@ -479,6 +479,29 @@ export const TUNING = {
     lampColor: 0xffd9a0,   // the warm light lamps add (stage 2)
     lampReach: 6,          // m a lamp's light reaches through open cells, fading evenly to nothing
     normalOffset: 0.5,     // m out along a surface's normal where it reads its light, so walls read the cell in front
+  },
+  // Reactors (reactors design): the SMR and the big reactor burn fuel canisters; their radiators shed the heat.
+  reactor: {
+    fuelKWhPerKg: 2400, // kWh 1 kg of fuel gives: a day of the SMR at 100 kW at the machines' rate (30 minutes of play)
+    tank: { smr: 30, bigreactor: 100 }, // kg of fuel each holds
+    startFuel: 5,       // fuel canisters in the lander's locker at the start of a new run
+    coldC: 20,          // °C a shut-down core cools toward
+    workC: 320,         // °C a running core heads for while its radiators shed all it gives
+    scramC: 450,        // °C at which a running core shuts itself down (SCRAM)
+    restartC: 300,      // °C at or under which Start works again
+    ease: 0.05,         // share of the way to its heat the core moves each second (most of the way in about 20 s)
+    covered: 0.25,      // share of its heat a radiator point with no open sky still sheds
+    sky: 30,            // m looked up over each radiator point for anything solid
+    skyEvery: 2,        // s between looks at the radiators
+    keepFuel: 1,        // kg: a reactor holding this much fuel or more can't be taken back
+  },
+  // The enricher (reactors design): makes fuel from uranium ore.
+  enricher: {
+    fuelPerT: 2,        // kg of fuel from 1 t of uranium ore (a lump's mass carries its grade)
+    kWhPerKg: 50,       // kWh to make 1 kg of fuel: at 5 kW, 0.1 kg an hour at the machines' rate
+    trayKg: 50,         // kg of fuel the base's tray holds, waiting to be taken
+    oreHopper: 4,       // uranium lumps its arm's hopper takes besides the one being worked
+    arrivesAt: 10,      // kg of fuel made in all when the big reactor arrives in the kit
   },
   // Power lines and lamps (mines design, 2): poles, wires, batteries, lamps.
   power: {

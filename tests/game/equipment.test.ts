@@ -62,7 +62,9 @@ describe('equipment', () => {
     for (const id of ITEM_IDS) expect(stackOf(locker, id)).toBeGreaterThanOrEqual(0);
     expect(packIdsIn(locker)).toEqual([3, 4]);
     expect(locker.stacks[stackOf(locker, 'charge')].count).toBe(T.equip.start.lockerCharges);
-    expect(everyTier(new Cargo(Infinity)).stacks).toHaveLength(ITEM_IDS.length - 2);
+    expect(locker.stacks[stackOf(locker, 'fuel')].count).toBe(T.reactor.startFuel);
+    expect(locker.stacks[stackOf(locker, 'fuel')].kg).toBe(T.reactor.startFuel);
+    expect(everyTier(new Cargo(Infinity)).stacks).toHaveLength(ITEM_IDS.length - 3);
   });
 
   it('takes its stats from the worn tiers', () => {
