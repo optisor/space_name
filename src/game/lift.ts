@@ -35,6 +35,12 @@ export function liftSides(l: { x: number; z: number; size?: number }): LiftSide[
 /** The top cell a lift's run takes: the cage at its top stop (y1) reaches up through lift.cageHeight. */
 export const liftTop = (l: { y1: number }): number => l.y1 + Math.ceil(T.lift.cageHeight) - 1;
 
+/** The highest cell the lift's power tower takes (lift power tower): lift.tower.height over its top stop's floor. */
+export const towerTop = (l: { y1: number }): number => l.y1 + Math.ceil(T.lift.tower.height) - 1;
+
+/** The highest cell a lift owns: the cage's room or the tower's, whichever is higher. */
+export const liftRoomTop = (l: { y1: number }): number => Math.max(liftTop(l), towerTop(l));
+
 /**
  * The cage floor heights a lift stops at, bottom to top (mines design, 4): its bottom (y0) and top (y1), and every y
  * between where a cell beside its footprint (`liftSides`) opens onto a floor you can step onto: the side cell open, the

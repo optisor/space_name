@@ -13,7 +13,7 @@ import { EMPTY, STEPS, UNKNOWN, cellKey, checkClosed, escapeStart, findEscapeLea
 import type { ShipAir } from './shipAir';
 import type { BaseScreenState } from './screens';
 import { stepPower, type PowerNet, type PowerNode, type PowerUser } from './power';
-import { liftSides, liftTop } from './lift';
+import { liftRoomTop, liftSides, liftTop } from './lift';
 
 const B = T.base;
 /** Leg lengths come from probed ground: this much past a limit still counts as within it. */
@@ -86,6 +86,11 @@ export interface BaseJSON {
   legacyPower?: boolean;
   /** Older records have no lifts (mines stage 4); older lifts have no size, and are size 1 (edit and big lift, 4). */
   lifts?: (Omit<Lift, 'size'> & { size?: LiftSize })[];
+  /**
+   * Written true by records whose lifts are wired at their towers (lift power tower). Left out or false: the lifts no
+   * wire ends at are wired once after loading (`Base.wireOldLifts`).
+   */
+  liftWires?: boolean;
 }
 
 /** A module-frame offset turned by yaw into the world, as Three turns an object about y. */
@@ -282,7 +287,7 @@ export const inFootprint = (l: { x: number; z: number; size?: number }, x: numbe
 export const LIFT_HERE = 'The lift runs there';
 /** A refusal: the lift's bottom cell holds partial ground too low to stand the cage on. */
 export const LIFT_UNEVEN = 'Not level: dig the floor clear first';
-/** A wire between two nodes: a node is a pole's id, or a source's (solar array or battery) module id. */
+/** A wire between two nodes: a node is a pole's id, a source's (solar array or battery) module id, or a lift's id. */
 export interface Wire { a: number; b: number }
 /** In a planned wire, the piece being planned, which has no id yet: `Base.build` puts the new id in its place. */
 export const NEW_NODE = 0;
@@ -441,6 +446,11 @@ export class Base {
    * as the lift's need (power.liftKW while true, nothing otherwise). Not saved.
    */
   readonly liftWants = new Map<number, boolean>();
+  /**
+   * An old record's lifts (by id) that no wire ended at when it loaded, waiting for `wireOldLifts` (lift power tower).
+   * While any wait the record is saved as old (liftWires false), so they still get their wires after a reload.
+   */
+  readonly oldLifts: number[] = [];
   /** The lifts that had power in the last power step, or would have (joined to a network with a source) wanting none. */
   private liftReady = new Set<number>();
   /** Lifts without power whose network gives some, only not enough (the last power step's PowerResult.short). */
@@ -482,7 +492,7 @@ export class Base {
   }
 
   /**
-   * Whether a lift had power in the last power step. One wanting none reads as powered when its top cell is joined to
+   * Whether a lift had power in the last power step. One wanting none reads as powered when its tower is wired to
    * a network with a source, so its panel can say "No power" before it is asked to move.
    */
   liftPowered(id: number): boolean {
@@ -509,15 +519,38 @@ export class Base {
     const i = this.lifts.findIndex((l) => l.id === id);
     if (i < 0) return null;
     const [l] = this.lifts.splice(i, 1);
+    this.dropWires(id);
     this.liftWants.delete(id);
     this.liftReady.delete(id);
     this.revision++;
     return l;
   }
 
-  /** The lift whose run takes a cell (any column of its footprint, y0 up to `liftTop`), or null. */
+  /**
+   * Wires an old record's lifts (`oldLifts`) as a lift built now is wired: `wiresFor` from its tower's socket, past its
+   * own run and tower. `ready` says whether the world is loaded about a lift (left out, it is); one not ready waits for
+   * a later call, as does one being moved. A lift gone meanwhile is forgotten. Run in order, so a later lift may wire to an earlier one.
+   */
+  wireOldLifts(env: PowerEnv, ready: (l: Lift) => boolean = () => true): void {
+    for (let i = 0; i < this.oldLifts.length;) {
+      const id = this.oldLifts[i], l = this.getLift(id), mv = this.movingNow?.piece;
+      // One picked up to move waits too: put back, it is still unwired; set down, it is gone under this id.
+      if ((l && !ready(l)) || (mv?.kind === 'lift' && mv.lift.id === id)) {
+        i++;
+        continue;
+      }
+      this.oldLifts.splice(i, 1);
+      if (!l) continue;
+      for (const w of wiresFor(this, liftSocket(l), env, [liftBox(l)], l.id)) this.addWire(l.id, w.b);
+    }
+  }
+
+  /**
+   * The lift whose run or tower takes a cell (any column of its footprint, y0 up to `liftRoomTop`: the cage's room and
+   * the power tower's), or null.
+   */
   liftAt(x: number, y: number, z: number): Lift | null {
-    for (const l of this.lifts) if (inFootprint(l, x, z) && y >= l.y0 && y <= liftTop(l)) return l;
+    for (const l of this.lifts) if (inFootprint(l, x, z) && y >= l.y0 && y <= liftRoomTop(l)) return l;
     return null;
   }
 
@@ -583,9 +616,9 @@ export class Base {
     return l;
   }
 
-  /** Whether an id names a wire's possible end: a pole, or a solar array or battery. */
+  /** Whether an id names a wire's possible end: a pole, a solar array or battery, or a lift (at its tower's socket). */
   isNode(id: number): boolean {
-    if (this.poles.some((p) => p.id === id)) return true;
+    if (this.poles.some((p) => p.id === id) || this.lifts.some((l) => l.id === id)) return true;
     const m = this.get(id);
     return !!m && isSource(m.kind);
   }
@@ -687,17 +720,17 @@ export class Base {
 
   /**
    * Builds a placement (base part 1b, 5): placed from the kit (`fromKit`) it leaves the kit; free building takes nothing.
-   * A pole's or source's planned wires are made, to their nodes still standing.
+   * A pole's, source's or lift's planned wires are made, to their nodes still standing.
    */
   build(p: AnyPlacement, fromKit: boolean): void {
     this.place(p, fromKit);
     if (fromKit) this.kit[placementKind(p)]--;
   }
 
-  /** Adds a placement's piece with a new id, and a pole's or source's planned wires; the kit is left alone. Its id. */
+  /** Adds a placement's piece with a new id, and a pole's, source's or lift's planned wires; the kit is left alone. Its id. */
   private place(p: AnyPlacement, fromKit: boolean): number {
     let id: number, wires: Wire[] | undefined;
-    if (p.kind === 'lift') id = this.addLift({ x: p.x, z: p.z, y0: p.y0, y1: p.y1, fromKit, size: p.size }).id;
+    if (p.kind === 'lift') [id, wires] = [this.addLift({ x: p.x, z: p.z, y0: p.y0, y1: p.y1, fromKit, size: p.size }).id, p.wires];
     else if (p.kind === 'hatch') id = this.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit }).id;
     else if (p.kind === 'belt') id = this.addBelt({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit, floor: p.floor, ...(p.up ? { up: true } : {}) }).id;
     else if (p.kind === 'pole') [id, wires] = [this.addPole({ x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit, face: p.face }).id, p.wires];
@@ -1110,6 +1143,8 @@ export class Base {
       poles, lamps, wires, charge,
       legacyPower: this.legacyPower,
       lifts,
+      // Lifts are wired at their towers; false while an old record's lifts still wait for their wires.
+      liftWires: this.oldLifts.length === 0,
     };
   }
 
@@ -1215,24 +1250,7 @@ export class Base {
             b.lamps.push(lamp);
           }
         }
-        if (o.wires !== undefined) {
-          if (!Array.isArray(o.wires)) throw bad();
-          for (const w of o.wires as Partial<Wire>[]) {
-            if (!w || typeof w !== 'object' || !Number.isInteger(w.a) || !Number.isInteger(w.b)) throw bad();
-            // Each end a node, no loop, none listed twice.
-            if (!b.addWire(w.a as number, w.b as number)) throw bad();
-          }
-        }
-        if (o.charge !== undefined) {
-          if (!Array.isArray(o.charge)) throw bad();
-          const seen = new Set<number>();
-          for (const c of o.charge as { id?: unknown; kwh?: unknown }[]) {
-            if (!c || typeof c !== 'object' || !fin(c.kwh) || seen.has(c.id as number) || b.get(c.id as number)?.kind !== 'battery') throw bad();
-            seen.add(c.id as number);
-            b.charge.set(c.id as number, Math.min(T.power.batteryKWh, Math.max(0, c.kwh)));
-          }
-        }
-        // Older records have no lifts (mines stage 4). A cage saved mid-move loads on the nearest whole metre of its run;
+        // Older records have no lifts (mines stage 4). Read before the wires, which may end at a lift (lift power tower). A cage saved mid-move loads on the nearest whole metre of its run;
         // the session puts it on the nearest stop once it has the world.
         if (o.lifts !== undefined) {
           if (!Array.isArray(o.lifts)) throw bad();
@@ -1247,6 +1265,29 @@ export class Base {
             if (b.lifts.some((o2) => meets(o2) && o2.y0 <= liftTop({ y1 }) && y0 <= liftTop(o2))) throw bad();
             const cage = Math.min(y1, Math.max(y0, Math.round(l.cage)));
             b.lifts.push({ id: newId(l.id), x, z, y0, y1, cage, fromKit: l.fromKit, size });
+          }
+        }
+        if (o.wires !== undefined) {
+          if (!Array.isArray(o.wires)) throw bad();
+          for (const w of o.wires as Partial<Wire>[]) {
+            if (!w || typeof w !== 'object' || !Number.isInteger(w.a) || !Number.isInteger(w.b)) throw bad();
+            // Each end a node, no loop, none listed twice.
+            if (!b.addWire(w.a as number, w.b as number)) throw bad();
+          }
+        }
+        // A record from before lifts were wired (no liftWires: true) has lifts no wire ends at: each is wired once, by
+        // `wireOldLifts` (the session's first steps with the world loaded there), as a lift built now would be.
+        if (o.liftWires !== undefined && typeof o.liftWires !== 'boolean') throw bad();
+        if (o.liftWires !== true) {
+          for (const l of b.lifts) if (!b.wires.some((w) => w.a === l.id || w.b === l.id)) b.oldLifts.push(l.id);
+        }
+        if (o.charge !== undefined) {
+          if (!Array.isArray(o.charge)) throw bad();
+          const seen = new Set<number>();
+          for (const c of o.charge as { id?: unknown; kwh?: unknown }[]) {
+            if (!c || typeof c !== 'object' || !fin(c.kwh) || seen.has(c.id as number) || b.get(c.id as number)?.kind !== 'battery') throw bad();
+            seen.add(c.id as number);
+            b.charge.set(c.id as number, Math.min(T.power.batteryKWh, Math.max(0, c.kwh)));
           }
         }
         const kit = o.kit as Partial<Record<BuildKind, unknown>> | null;
@@ -1317,6 +1358,8 @@ export class Base {
     const panelKW = MODULES.solar.kw * Math.max(0, sun);
     const nodes: PowerNode[] = [], users: PowerUser[] = [];
     for (const p of this.poles) nodes.push({ id: p.id, ...polePoint(p) });
+    // A lift is a plain node at its tower's socket: no source.
+    for (const l of this.lifts) nodes.push({ id: l.id, ...liftSocket(l) });
     for (const m of this.modules) {
       if (m.kind === 'solar') nodes.push({ id: m.id, ...accessPoint(m), kw: panelKW });
       else if (m.kind === 'battery') nodes.push({ id: m.id, ...accessPoint(m), battery: true });
@@ -1365,9 +1408,10 @@ export class Base {
         if (p) users.push({ id: m.id, x: p.x, y: p.y, z: p.z, kw: kind === 'generator' ? genWant : extWant, flexible: true });
       }
     }
-    // A lift is a fixed user at its top cells' middle while it wants power (mines stage 4); standing, it is a probe that
-    // takes nothing and asks whether it could run now, so its panel says so before it is asked to move.
-    for (const l of this.lifts) users.push({ id: l.id, ...liftPoint(l), kw: liftKW(l), probe: !this.liftWants.get(l.id) });
+    // A lift is a fixed user while it wants power (mines stage 4); standing, it is a probe that takes nothing and asks
+    // whether it could run now, so its panel says so before it is asked to move. It joins only its own node, so it has
+    // power only through a wire to its tower (lift power tower).
+    for (const l of this.lifts) users.push({ id: l.id, ...liftSocket(l), kw: liftKW(l), probe: !this.liftWants.get(l.id), node: l.id });
     const r = stepPower({ nodes, wires, users, charge: this.charge }, hours);
     // Which lifts have power: a wanting one when it got it, a standing one when it could get it. One without is short
     // when its network's sources give something now, only not enough.
@@ -1845,7 +1889,7 @@ export interface LiftEnv {
  * A lift to lay: its footprint, size × size cells from (x, z) up x and z (1 for the lift, 2 for the big lift), from its
  * bottom cell y0 to its top stop's cell y1.
  */
-export interface LiftPlacement { kind: 'lift'; x: number; z: number; y0: number; y1: number; size: LiftSize; why: string | null }
+export interface LiftPlacement { kind: 'lift'; x: number; z: number; y0: number; y1: number; size: LiftSize; wires: Wire[]; why: string | null }
 
 /**
  * The low corner of a size × size footprint laid from an aimed cell (edit and big lift, 4): the aimed cell is the
@@ -1867,13 +1911,14 @@ export function liftCorner(cell: { x: number; z: number }, size: number, viewDir
  * ground) with a floor beside the footprint to step out onto: a side cell open, on closed ground, and open to the sky
  * too. A closed cell on the way: blocked; none within lift.maxHeight cells: too tall. A top under 2 cells up is looked
  * past (in a shaft a cell wider the bottom beside it reads as a floor open to the sky) to one from 2 up; with none, it
- * is not a shaft. The cells over y1 the cage reaches into (`liftTop`) must be open. No belt, upright belt or its
+ * is not a shaft. The cells over y1 the cage reaches into (`liftTop`) and the power tower's (`towerTop`) must be open. No belt, upright belt or its
  * tip-out, belt ramp, pole, lamp, hatch, other lift, machine, the builder, an arm post or the loading port in any cell
- * of the run; no wire through it; then the kit ('lift', or 'biglift' for size 2).
+ * of the run or the tower; no wire through them; then the kit ('lift', or 'biglift' for size 2); then its wires (`wiresFor`
+ * from its tower's socket, `liftSocket`).
  */
 export function planLift(base: Base, cell: Cell, env: LiftEnv, size: LiftSize = 1, viewDir: { x: number; z: number } = { x: 0, z: 0 }): LiftPlacement {
   const { x, z } = liftCorner(cell, size, viewDir);
-  const out: LiftPlacement = { kind: 'lift', x, z, y0: cell.y, y1: cell.y, size, why: null };
+  const out: LiftPlacement = { kind: 'lift', x, z, y0: cell.y, y1: cell.y, size, wires: [], why: null };
   const fail = (why: string): LiftPlacement => {
     out.why = why;
     return out;
@@ -1923,7 +1968,8 @@ export function planLift(base: Base, cell: Cell, env: LiftEnv, size: LiftSize = 
   const y1 = first - y0 >= 2 ? first : find(y0 + 2);
   out.y1 = y1 ?? first;
   if (y1 === null) return fail('Lay it at the bottom of a shaft');
-  const top = liftTop(out);
+  // The cage's room over the top stop and the power tower's cells, up to the higher.
+  const top = liftRoomTop(out);
   for (let y = y1 + 1; y <= top; y++) if (!allOpen(y)) return fail('Blocked');
   for (const [cx, cz] of cols) {
     for (let y = y0; y <= top; y++) {
@@ -1935,9 +1981,13 @@ export function planLift(base: Base, cell: Cell, env: LiftEnv, size: LiftSize = 
   if (base.modules.some((m) => m.y - Math.max(0, ...m.legs) < yTop && m.y + MODULES[m.kind].height > y0 && overlap(rect, rectOf(m)))) return fail('Blocked');
   if (base.builder && base.builder.y < yTop && base.builder.y + B.builder.size[1] > y0 && overlap(rect, builderRect(base.builder))) return fail('Blocked');
   if (fixtures(base).some((f) => overlap(rect, f))) return fail('Blocked');
-  if (wireHits(base, liftBox(out))) return fail(ON_WIRE);
+  const box = liftBox(out);
+  if (wireHits(base, box)) return fail(ON_WIRE);
   const why = env.short(liftKind(out));
-  return why ? fail(why) : out;
+  if (why) return fail(why);
+  // Its wires from the tower's socket, as a source's; none is no refusal (it says "No power" until a pole is near).
+  out.wires = wiresFor(base, liftSocket(out), env, [box]);
+  return out;
 }
 
 /** A lift's words while it has no power, or too little (its panel's and its call button's). */
@@ -1959,10 +2009,12 @@ export function accessPoint(m: { kind: ModuleKind; x: number; y: number; z: numb
   return { x: m.x + ox, y: m.y + T.power.mastHeight, z: m.z + oz };
 }
 
-/** Where wires meet a node: a pole's wire point or a source's access point; null for anything else. */
+/** Where wires meet a node: a pole's wire point, a source's access point or a lift's socket; null for anything else. */
 export function wirePoint(base: Base, id: number): Vec3 | null {
   const p = base.getPole(id);
   if (p) return polePoint(p);
+  const l = base.getLift(id);
+  if (l) return liftSocket(l);
   const m = base.get(id);
   return m && isSource(m.kind) ? accessPoint(m) : null;
 }
@@ -1973,18 +2025,27 @@ export const liftPoint = (l: { x: number; z: number; y1: number; size?: number }
   return { x: l.x + h, y: l.y1 + 0.5, z: l.z + h };
 };
 
+/**
+ * A lift's wire point (lift power tower): the socket box on its tower's leg at the footprint's +x/+z outer corner,
+ * lift.tower.socket over its top stop's floor.
+ */
+export const liftSocket = (l: { x: number; z: number; y1: number; size?: number }): Vec3 => {
+  const s = l.size ?? 1;
+  return { x: l.x + s, y: l.y1 + T.lift.tower.socket, z: l.z + s };
+};
+
 /** What a lift draws while it moves, kW: power.liftKW, or lift.bigPower for the big lift (edit and big lift, 4). */
 export const liftKW = (l: { size?: number }): number => (l.size === 2 ? T.lift.bigPower : T.power.liftKW);
 
 /**
- * Where a power user is, for joining and wire distance: a wall lamp's cell middle, a pole lamp's light, a lift's top
- * cell's middle, a generator's or extractor's middle 1 m up; null for anything else.
+ * Where a power user is, for joining and wire distance: a wall lamp's cell middle, a pole lamp's light, a lift's
+ * socket (it joins its own node there), a generator's or extractor's middle 1 m up; null for anything else.
  */
 export function userPoint(base: Base, id: number): Vec3 | null {
   const l = base.lamps.find((o) => o.id === id);
   if (l) return { x: l.x + 0.5, y: l.y + (l.kind === 'polelamp' ? T.power.poleLampLight : 0.5), z: l.z + 0.5 };
   const lift = base.getLift(id);
-  if (lift) return liftPoint(lift);
+  if (lift) return liftSocket(lift);
   const m = base.get(id);
   return m && (m.kind === 'generator' || m.kind === 'extractor') ? { x: m.x, y: m.y + 1, z: m.z } : null;
 }
@@ -2035,9 +2096,9 @@ export interface WireBox { x: number; z: number; yaw: number; hx: number; hz: nu
 
 /** The box of a cell, or of `cells` cells stacked up from it. */
 export const cellBox = (c: Cell, cells = 1): WireBox => ({ x: c.x + 0.5, z: c.z + 0.5, yaw: 0, hx: 0.5, hz: 0.5, y0: c.y, y1: c.y + cells });
-/** A lift's whole run as a box: its footprint from its bottom cell y0 up through `liftTop`. */
+/** A lift's whole run and its tower as a box: its footprint from its bottom cell y0 up through `liftRoomTop`. */
 const liftBox = (l: { x: number; z: number; y0: number; y1: number; size?: number }): WireBox =>
-  ({ ...liftRect(l), y0: l.y0, y1: liftTop(l) + 1 });
+  ({ ...liftRect(l), y0: l.y0, y1: liftRoomTop(l) + 1 });
 
 /** A box's edges are pulled in this far, so a wire along a face between two cells counts for neither. */
 const WIRE_SKIN = 1e-6;
@@ -2150,9 +2211,9 @@ export function wireClear(base: Base, a: Vec3, b: Vec3, env: PowerEnv, extra: re
   return true;
 }
 
-/** Each power node's network (a pole's or source's id to the lowest node id joined to it by wires). */
+/** Each power node's network (a pole's, source's or lift's id to the lowest node id joined to it by wires). */
 export function networkOf(base: Base): Map<number, number> {
-  const ids = [...base.poles.map((p) => p.id), ...base.modules.filter((m) => isSource(m.kind)).map((m) => m.id)];
+  const ids = [...base.poles.map((p) => p.id), ...base.modules.filter((m) => isSource(m.kind)).map((m) => m.id), ...base.lifts.map((l) => l.id)];
   return networks(base, ids);
 }
 
@@ -2178,14 +2239,15 @@ function networks(base: Base, ids: readonly number[]): Map<number, number> {
 }
 
 /**
- * The wires a new node at `from` makes (mines stage 2): to each network of today's wire graph over the poles and
- * sources, one wire to its nearest node (ties: the lower id) within wireReach whose wire is clear. Each wire's `a` is
- * NEW_NODE, standing for the new piece.
+ * The wires a new node at `from` makes (mines stage 2): to each network of today's wire graph over the poles, sources
+ * and lifts, one wire to its nearest node (ties: the lower id) within wireReach whose wire is clear. Each wire's `a` is
+ * NEW_NODE, standing for the new piece. `self`, a node already in the base (an old save's lift), is passed over.
  */
-export function wiresFor(base: Base, from: Vec3, env: PowerEnv, extra: readonly WireBox[] = []): Wire[] {
+export function wiresFor(base: Base, from: Vec3, env: PowerEnv, extra: readonly WireBox[] = [], self?: number): Wire[] {
   const nodes: { id: number; p: Vec3; d: number }[] = [];
   for (const p of base.poles) nodes.push({ id: p.id, p: polePoint(p), d: 0 });
   for (const m of base.modules) if (isSource(m.kind)) nodes.push({ id: m.id, p: accessPoint(m), d: 0 });
+  for (const l of base.lifts) if (l.id !== self) nodes.push({ id: l.id, p: liftSocket(l), d: 0 });
   const near = nodes.filter((n) => (n.d = Math.hypot(n.p.x - from.x, n.p.y - from.y, n.p.z - from.z)) <= T.power.wireReach);
   if (!near.length) return [];
   near.sort((a, b) => a.d - b.d || a.id - b.id);
@@ -2473,7 +2535,7 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
   if (hullBlocked(kind, out.x, y, out.z, out.yaw, env.world)) return fail('Blocked');
   // A pole or lamp under, in or over its footprint, between its feet and its top.
   const feet = y - Math.max(0, ...out.legs), roof = y + MODULES[kind].height;
-  if (base.lifts.some((l) => l.y0 < roof && liftTop(l) + 1 > feet && own.some((r) => overlap(r, liftRect(l))))) return fail(LIFT_HERE);
+  if (base.lifts.some((l) => l.y0 < roof && liftRoomTop(l) + 1 > feet && own.some((r) => overlap(r, liftRect(l))))) return fail(LIFT_HERE);
   const pieces: (Pole | Lamp)[] = [...base.poles, ...base.lamps];
   if (pieces.some((p) => p.y < roof && p.y + cellsTall(p) > feet && own.some((r) => overlap(r, hatchRect(p))))) return fail('Blocked');
   // Its footprint from its feet to its roof, and its arm's post.

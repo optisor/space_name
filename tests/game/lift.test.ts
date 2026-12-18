@@ -3,9 +3,9 @@ import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, LIFT_HERE, LIFT_UNEVEN, ON_WIRE, blockRefusal, digRefusal, pickPiece, pickPieceInSight, inSight, plan, planBelt, planHatch, planLamp, planLift, planPole, planUpBelt,
-  liftCorner, takeBackRefusal, wireClear, type LiftEnv, type PlaceEnv,
+  NEW_NODE, liftCorner, liftSocket, takeBackRefusal, wireClear, wireHits, wirePoint, type LiftEnv, type PlaceEnv,
 } from '../../src/game/base';
-import { LiftCage, liftSides, liftStops, liftTop, nearestStop } from '../../src/game/lift';
+import { LiftCage, liftSides, liftStops, liftTop, nearestStop, towerTop } from '../../src/game/lift';
 import type { Solidity } from '../../src/game/player';
 import { EMPTY, type CellAt } from '../../src/game/rooms';
 import { BASALT } from '../../src/geology/materials';
@@ -125,7 +125,7 @@ describe('planLift', () => {
   it('lays from the shaft floor to flush with the ground, the cage\'s room over it, and building takes it from the kit', () => {
     const base = new Base();
     const p = planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft().open));
-    expect(p).toEqual({ kind: 'lift', x: 0, z: 0, y0: -10, y1: 0, size: 1, why: null });
+    expect(p).toEqual({ kind: 'lift', x: 0, z: 0, y0: -10, y1: 0, size: 1, wires: [], why: null });
     // A tunnel part way up, under rock, is not the top.
     expect(planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft(tunnel(-7)).open)).y1).toBe(0);
     base.build(p, true);
@@ -134,7 +134,10 @@ describe('planLift', () => {
     expect(liftTop(base.lifts[0])).toBe(Math.ceil(T.lift.cageHeight) - 1);
     expect(base.liftAt(0, -10, 0)).toBe(base.lifts[0]);
     expect(base.liftAt(0, 2, 0)).toBe(base.lifts[0]);
-    expect(base.liftAt(0, 3, 0)).toBeNull();
+    // The power tower's cells over the top stop are the lift's too, up to towerTop.
+    expect(towerTop(base.lifts[0])).toBe(Math.ceil(T.lift.tower.height) - 1);
+    expect(base.liftAt(0, 4, 0)).toBe(base.lifts[0]);
+    expect(base.liftAt(0, 5, 0)).toBeNull();
     expect(base.liftAt(0, -11, 0)).toBeNull();
     // A second one in the same shaft is blocked.
     expect(planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft().open)).why).toBe('Blocked');
@@ -215,6 +218,66 @@ describe('planLift', () => {
   });
 });
 
+describe('the lift\'s power tower', () => {
+  it('needs its tower\'s cells open over the top stop, and free of pieces', () => {
+    // The sky check over a column reaches 3 cells over y1; the tower takes one more.
+    expect(planLift(new Base(), { x: 0, y: -10, z: 0 }, lenv(shaft([], [key(0, 4, 0)]).open)).why).toBe('Blocked');
+    expect(planLift(new Base(), { x: 0, y: -10, z: 0 }, lenv(shaft([], [key(0, 5, 0)]).open)).why).toBeNull();
+    const lamp = new Base();
+    lamp.addLamp({ kind: 'lamp', x: 0, y: 4, z: 0, fromKit: true, face: 2 });
+    expect(planLift(lamp, { x: 0, y: -10, z: 0 }, lenv(shaft().open)).why).toBe('Blocked');
+    // A lift lower down the same column: its cage's room ends at -11, its tower's cells reach up into this one's run.
+    const deep = shaft([], [key(0, -11, 0)], 20).open, under = new Base();
+    under.addLift({ x: 0, z: 0, y0: -20, y1: -13, fromKit: false });
+    expect(liftTop({ y1: -13 })).toBe(-11);
+    expect(planLift(under, { x: 0, y: -10, z: 0 }, lenv(deep)).why).toBe('Blocked');
+    expect(planLift(new Base(), { x: 0, y: -10, z: 0 }, lenv(deep)).why).toBeNull();
+  });
+
+  it('is refused with a wire through its tower', () => {
+    const wired = new Base();
+    // Two bracket poles 4.5 m over the ground, either side of the shaft: the wire crosses the tower, over the cage's room.
+    const a = wired.addPole({ x: -3, y: 4, z: 0, bracket: true, fromKit: true, face: 2 });
+    const b = wired.addPole({ x: 3, y: 4, z: 0, bracket: true, fromKit: true, face: 2 });
+    wired.addWire(a.id, b.id);
+    expect(planLift(wired, { x: 0, y: -10, z: 0 }, lenv(shaft().open)).why).toBe(ON_WIRE);
+  });
+
+  it('wires itself from its socket to the nearest node of each network within reach, and building makes the wires', () => {
+    const base = new Base();
+    const near = base.addPole({ x: 3, y: 0, z: 3, bracket: false, fromKit: true });
+    const other = base.addPole({ x: 4, y: 0, z: 1, bracket: false, fromKit: true });
+    base.addWire(near.id, other.id);
+    const lone = base.addPole({ x: 1, y: 0, z: 5, bracket: false, fromKit: true });
+    base.addPole({ x: 40, y: 0, z: 0, bracket: false, fromKit: true });
+    const p = planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft().open));
+    expect(p.why).toBeNull();
+    expect(liftSocket(p)).toEqual({ x: 1, y: T.lift.tower.socket, z: 1 });
+    // From the socket (1, 4.5, 1): one wire to the two-pole network (its two poles 4.39 m off, the lower id wins) and one
+    // to the lone pole (5.22 m); none to the pole 40 m away.
+    expect(p.wires).toEqual([{ a: NEW_NODE, b: near.id }, { a: NEW_NODE, b: lone.id }]);
+    base.build(p, true);
+    const id = base.lifts[0].id;
+    expect(base.wires.filter((w) => w.a === id || w.b === id).map((w) => w.b).sort()).toEqual([near.id, lone.id].sort());
+    expect(wirePoint(base, id)).toEqual(liftSocket(base.lifts[0]));
+    // No node in reach is no refusal: it is built, and says "No power" until a pole is put near it.
+    const bare = planLift(new Base(), { x: 0, y: -10, z: 0 }, lenv(shaft().open));
+    expect(bare).toMatchObject({ wires: [], why: null });
+  });
+
+  it('a pole built later within reach wires itself to the lift\'s socket', () => {
+    const base = new Base();
+    base.build(planLift(base, { x: 0, y: -10, z: 0 }, lenv(shaft().open)), true);
+    const id = base.lifts[0].id;
+    const pole = planPole(base, { x: 4, y: 0, z: 4 }, { open: shaft().open, short: () => null });
+    expect(pole.why).toBeNull();
+    expect(pole.wires).toEqual([{ a: NEW_NODE, b: id }]);
+    // Its own wire into the socket does not count as one through the tower.
+    base.build(pole, true);
+    expect(wireHits(base, { x: 0.5, z: 0.5, yaw: 0, hx: 0.5, hz: 0.5, y0: -10, y1: 5 })).toBe(false);
+  });
+});
+
 describe('the lift in the base', () => {
   const FAR = { x: -60, y: 0, z: -60 };
   /** A base with a lift from (0, -10, 0) to (0, 1, 0). */
@@ -234,7 +297,11 @@ describe('the lift in the base', () => {
     // The cage's room over the top stop is the lift's too.
     expect(blockRefusal(base, { x: 0, y: 1, z: 0 })).toBe(LIFT_HERE);
     expect(blockRefusal(base, { x: 0, y: 2, z: 0 })).toBe(LIFT_HERE);
-    expect(blockRefusal(base, { x: 0, y: 3, z: 0 })).toBeNull();
+    // And the tower's, up to its top.
+    expect(blockRefusal(base, { x: 0, y: 4, z: 0 })).toBe(LIFT_HERE);
+    expect(blockRefusal(base, { x: 0, y: 5, z: 0 })).toBeNull();
+    expect(planPole(base, { x: 0, y: 3, z: 0 }, penv).why).toBe(LIFT_HERE);
+    expect(planLamp(base, 'lamp', { x: 0, y: 4, z: 0 }, penv).why).toBe(LIFT_HERE);
     expect(planBelt(base, { x: 0, y: -10, z: 0 }, 0, benv).why).toBe(LIFT_HERE);
     expect(planUpBelt(base, { x: 0, y: -10, z: 0 }, 0, benv).why).toBe(LIFT_HERE);
     expect(planPole(base, { x: 0, y: -10, z: 0 }, penv).why).toBe(LIFT_HERE);
@@ -255,7 +322,9 @@ describe('the lift in the base', () => {
     const base = withLift();
     expect(wireClear(base, { x: -3, y: -5.5, z: 0.5 }, { x: 3, y: -5.5, z: 0.5 }, { open: () => true, short: () => null })).toBe(false);
     expect(wireClear(base, { x: -3, y: 2.5, z: 0.5 }, { x: 3, y: 2.5, z: 0.5 }, { open: () => true, short: () => null })).toBe(false);
-    expect(wireClear(base, { x: -3, y: 3.5, z: 0.5 }, { x: 3, y: 3.5, z: 0.5 }, { open: () => true, short: () => null })).toBe(true);
+    // Nor through its tower's box.
+    expect(wireClear(base, { x: -3, y: 4.5, z: 0.5 }, { x: 3, y: 4.5, z: 0.5 }, { open: () => true, short: () => null })).toBe(false);
+    expect(wireClear(base, { x: -3, y: 5.5, z: 0.5 }, { x: 3, y: 5.5, z: 0.5 }, { open: () => true, short: () => null })).toBe(true);
     expect(base.protects({ x: 0, y: -11, z: 0 })).toBe(true);
     expect(digRefusal(base, { x: 0, y: -11, z: 0 })).toBe('The lift stands on it');
     // Its walls may be dug: that is how stops are made.
@@ -344,6 +413,52 @@ describe('the lift in the base', () => {
     delete kitless.kit.lift;
     expect(Base.fromJSON(kitless).kit.lift).toBe(STARTER_KIT.lift - 1);
   });
+
+  it('saves and loads its wires; a save marks its lifts wired, so one unwired on purpose stays unwired', () => {
+    const base = withLift();
+    const pole = base.addPole({ x: 3, y: 0, z: 3, bracket: false, fromKit: true });
+    const id = base.lifts[0].id;
+    base.addWire(id, pole.id);
+    const j = JSON.parse(JSON.stringify(base.toJSON()));
+    expect(j.liftWires).toBe(true);
+    const back = Base.fromJSON(j);
+    expect(back.wires).toEqual([{ a: id, b: pole.id }]);
+    expect(back.oldLifts).toEqual([]);
+    // Unwired in a new save: loaded, nothing waits to wire it.
+    j.wires = [];
+    const bare = Base.fromJSON(j);
+    expect(bare.oldLifts).toEqual([]);
+    bare.wireOldLifts(penv);
+    expect(bare.wires).toEqual([]);
+    j.liftWires = 'yes';
+    expect(() => Base.fromJSON(j)).toThrow('Base is corrupt');
+  });
+
+  it('an old save\'s lifts are wired once from their sockets, when the world is loaded about them', () => {
+    const base = withLift();
+    const pole = base.addPole({ x: 3, y: 0, z: 3, bracket: false, fromKit: true });
+    const id = base.lifts[0].id;
+    const j = JSON.parse(JSON.stringify(base.toJSON()));
+    delete j.liftWires;
+    const old = Base.fromJSON(j);
+    expect(old.oldLifts).toEqual([id]);
+    // Not loaded yet: it waits, and a save made meanwhile is still an old one.
+    old.wireOldLifts(penv, () => false);
+    expect(old.wires).toEqual([]);
+    expect(old.toJSON().liftWires).toBe(false);
+    expect(Base.fromJSON(JSON.parse(JSON.stringify(old.toJSON()))).oldLifts).toEqual([id]);
+    // Loaded: wired as a lift built now would be, once.
+    old.wireOldLifts(penv);
+    expect(old.wires).toEqual([{ a: id, b: pole.id }]);
+    expect(old.oldLifts).toEqual([]);
+    expect(old.toJSON().liftWires).toBe(true);
+    old.step(1, 0, () => 0);
+    expect(old.liftNoPower(id)).toBe('No power');
+    // An old save's lift that already has a wire is left as it is.
+    const wired = JSON.parse(JSON.stringify(old.toJSON()));
+    delete wired.liftWires;
+    expect(Base.fromJSON(wired).oldLifts).toEqual([]);
+  });
 });
 
 describe('the big lift (edit and big lift, 4)', () => {
@@ -385,7 +500,7 @@ describe('the big lift (edit and big lift, 4)', () => {
   it('lays in a clear 2 by 2 shaft from its floor to flush with the ground, from the big lift kit', () => {
     const base = new Base();
     const p = lay(base);
-    expect(p).toEqual({ kind: 'lift', x: 0, z: 0, y0: -10, y1: 0, size: 2, why: null });
+    expect(p).toEqual({ kind: 'lift', x: 0, z: 0, y0: -10, y1: 0, size: 2, wires: [], why: null });
     base.build(p, true);
     expect(base.lifts).toEqual([{ id: 1, x: 0, z: 0, y0: -10, y1: 0, cage: -10, fromKit: true, size: 2 }]);
     expect(base.kit.biglift).toBe(STARTER_KIT.biglift - 1);
@@ -430,7 +545,8 @@ describe('the big lift (edit and big lift, 4)', () => {
     for (const [x, z] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
       expect(base.liftAt(x, -10, z)).toBe(l);
       expect(base.liftAt(x, 2, z)).toBe(l);
-      expect(base.liftAt(x, 3, z)).toBeNull();
+      expect(base.liftAt(x, 4, z)).toBe(l);
+      expect(base.liftAt(x, 5, z)).toBeNull();
       expect(blockRefusal(base, { x, y: -4, z })).toBe(LIFT_HERE);
     }
     expect(base.liftAt(2, -5, 0)).toBeNull();

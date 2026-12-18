@@ -2930,6 +2930,8 @@ export class GameSession {
    */
   private stepBase(dt: number): void {
     const b = this.base;
+    // An old save's lifts get their wires once the world is loaded about their towers (lift power tower).
+    if (b.oldLifts.length) b.wireOldLifts(this.powerEnv(), (l) => this.scene.ready(l.x + l.size, l.z + l.size));
     b.step(dt, this.sun, this.feed);
     // The lit lamps light the mine through the light grid, pushed only when the lit set changed.
     this.lampLight.sync(b, this.pushLamps);

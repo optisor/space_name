@@ -445,6 +445,12 @@ export const TUNING = {
     muleBoard: 2,      // m beyond gear.muleFollow from a big cage's middle within which a following mule boards with you
     muleBoardRise: 1,  // m above or below the cage floor a boarding mule may be
     muleOff: 0.3,      // m past half its length beyond the footprint's edge a mule is set down stepping off
+    // The power tower over the shaft's top (lift power tower): its wire point is a socket on one leg.
+    tower: {
+      height: 5,       // m the tower stands over the top stop's floor; its cells, y1 up, belong to the lift
+      clear: 2.5,      // m over the top stop's floor of its ring of beams, over the cage and over your head
+      socket: 4.5,     // m over the top stop's floor of the socket box on its leg at the footprint's +x/+z corner: the lift's wire point
+    },
   },
   // Light underground (mines design, 1 and 2): daylight fading with the way in from the open sky, and lamp light.
   light: {

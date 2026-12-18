@@ -335,3 +335,27 @@ describe('probe users (a standing lift asking whether it could run)', () => {
     expect(r.ready.size).toBe(0);
   });
 });
+
+describe('users with their own node (a lift wired at its tower)', () => {
+  it('joins exactly its node, with no reach search, and is unjoined when the node is missing', () => {
+    // A sourced node 1 m away and a lone node 20 m away: the user names the lone one, so it is off there.
+    const r = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 5 }), node(2, 20)],
+      users: [{ id: 10, x: 1, y: 0, z: 0, kw: 1, node: 2 }, { id: 11, x: 1, y: 0, z: 0, kw: 1, node: 99 }],
+    }), 1);
+    expect(r.on.has(10)).toBe(false);
+    expect(r.unjoined).toEqual([11]);
+    expect(r.networks.find((n) => n.offUsers.includes(10))).toBeDefined();
+  });
+
+  it('far past the area, wired to a source, it is served there', () => {
+    const r = stepPower(input({
+      nodes: [node(1, 0, 0, 0, { kw: 5 }), node(2, 9)],
+      wires: [{ a: 1, b: 2 }],
+      users: [{ id: 10, x: 9, y: 0, z: 0, kw: 3, node: 2 }, { id: 11, x: 9, y: 0, z: 0, kw: 3, node: 2, probe: true }],
+    }), 1);
+    expect(r.on.has(10)).toBe(true);
+    // The probe after the 3 kW user would need 6 of 5: short.
+    expect(r.short.has(11)).toBe(true);
+  });
+});

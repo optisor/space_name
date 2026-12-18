@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
-  Base, LampLight, MOUNT_SIDES, NEW_NODE, blockRefusal, litLampCells, polePoint, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
+  Base, LampLight, MOUNT_SIDES, liftSocket, NEW_NODE, blockRefusal, litLampCells, polePoint, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
   RAMP_UNDER, digRefusal, powerOpenFor, NO_POWER, NOT_ENOUGH_POWER,
   type PlaceEnv, type PowerEnv,
 } from '../../src/game/base';
@@ -926,7 +926,7 @@ describe('lifts on the power networks', () => {
   const lines = (b: Base, sun: number) => baseScreen(b.screenState(sun)).map((l) => l.text);
   /**
    * One solar array (2 kW in full sun), a pole wired to it, three lamps near the pole (2.0, 2.6 and 4.0 m away along
-   * the ground) and a lift whose top cell's middle is 3 m from the pole.
+   * the ground) and a lift wired to the pole at its tower's socket, 4.4 m from the pole's wire point.
    */
   function rig(): { base: Base; solar: number; pole: number; lamps: number[]; lift: number } {
     const base = new Base();
@@ -935,12 +935,52 @@ describe('lifts on the power networks', () => {
     base.addWire(solar, pole);
     const lamps = [[10, 1, -1], [12, 1, -1], [8, 1, 2]].map(([x, y, z]) => base.addLamp({ kind: 'lamp', x, y, z, fromKit: true }).id);
     const lift = base.addLift({ x: 8, z: -4, y0: -10, y1: 1, fromKit: true }).id;
+    base.addWire(lift, pole);
     return { base, solar, pole, lamps, lift };
   }
 
-  it('a lift is a user at its top cell\'s middle', () => {
+  it('a lift is a node and a user at its tower\'s socket: the footprint\'s +x/+z corner, lift.tower.socket up', () => {
     const { base, lift } = rig();
-    expect(userPoint(base, lift)).toEqual({ x: 8.5, y: 1.5, z: -3.5 });
+    const socket = { x: 9, y: 1 + T.lift.tower.socket, z: -3 };
+    expect(liftSocket(base.getLift(lift)!)).toEqual(socket);
+    expect(userPoint(base, lift)).toEqual(socket);
+    expect(wirePoint(base, lift)).toEqual(socket);
+    expect(base.isNode(lift)).toBe(true);
+    expect(T.lift.tower).toEqual({ height: 5, clear: 2.5, socket: 4.5 });
+  });
+
+  it('has power only through a wire to its tower: a sourced pole in reach without one is no help', () => {
+    const { base, pole, lift } = rig();
+    base.wires.splice(base.wires.findIndex((w) => w.a === lift || w.b === lift), 1);
+    base.step(1, 1, () => 0);
+    expect(base.liftNoPower(lift)).toBe(NO_POWER);
+    base.liftWants.set(lift, true);
+    base.step(1, 1, () => 0);
+    expect(base.liftPowered(lift)).toBe(false);
+    // Wired, and with sun enough (a second array), it has power.
+    base.addWire(lift, pole);
+    base.addWire(base.add({ kind: 'solar', x: 0, y: 0.2, z: 8, yaw: 0, legs: [...LEGS] }).id, pole);
+    base.step(1, 1, () => 0);
+    expect(base.liftPowered(lift)).toBe(true);
+    base.liftWants.set(lift, false);
+    base.step(1, 1, () => 0);
+    expect(base.liftNoPower(lift)).toBe(null);
+  });
+
+  it('wired far past the pole\'s area, it has power through the wire; its network counts it', () => {
+    const base = new Base();
+    const bat = base.add({ kind: 'battery', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    base.charge.set(bat, T.power.batteryKWh);
+    const lift = base.addLift({ x: 6, z: 0, y0: -10, y1: 0, fromKit: true }).id;
+    base.step(1, 0, () => 0);
+    expect(base.liftNoPower(lift)).toBe(NO_POWER);
+    expect(base.addWire(lift, bat)).toBe(true);
+    expect(networkOf(base).get(lift)).toBe(networkOf(base).get(bat));
+    base.step(1, 0, () => 0);
+    expect(base.liftNoPower(lift)).toBe(null);
+    // Taken away, its wires go with it.
+    base.removeLift(lift);
+    expect(base.wires).toEqual([]);
   });
 
   it('wanting nothing, it draws nothing, and reads as powered only when its network could run it now', () => {
@@ -978,14 +1018,13 @@ describe('lifts on the power networks', () => {
     const { base, pole, lamps, lift } = rig();
     base.liftWants.set(lift, true);
     base.step(1, 1, () => 0);
-    // 3.3 kW wanted of 2: the lamp 4 m out goes off, then the lift (3 m); the two nearer lamps stay lit.
-    expect(base.lampOn(lamps[0])).toBe(true);
-    expect(base.lampOn(lamps[2])).toBe(true);
-    expect(base.lampOn(lamps[1])).toBe(false);
+    // 3.3 kW wanted of 2: the lift (its socket 4.4 m along the wire) goes off first, and then the rest fit; the lamps
+    // (2.0, 2.6 and 4.0 m) stay lit.
+    for (const id of lamps) expect(base.lampOn(id)).toBe(true);
     expect(base.liftPowered(lift)).toBe(false);
-    expect(base.power.networks[0].offUsers.sort()).toEqual([lamps[1], lift].sort());
+    expect(base.liftNoPower(lift)).toBe(NOT_ENOUGH_POWER);
+    expect(base.power.networks[0].offUsers).toEqual([lift]);
     const t = lines(base, 1);
-    expect(t).toContain('1 lamp off: not enough power');
     expect(t).toContain('1 machine off: not enough power');
     // A second array: 4 kW is enough for all.
     const two = base.add({ kind: 'solar', x: 0, y: 0.2, z: 8, yaw: 0, legs: [...LEGS] }).id;
@@ -1008,11 +1047,12 @@ describe('lifts on the power networks', () => {
     expect(base.liftPowered(lift)).toBe(false);
   });
 
-  it(`a big lift joins at its top cells' middle and draws ${T.lift.bigPower} kW while moving`, () => {
+  it(`a big lift joins at its tower's socket and draws ${T.lift.bigPower} kW while moving`, () => {
     const { base, pole, lift } = rig();
     base.removeLift(lift);
     const big = base.addLift({ x: 7, z: -4, y0: -10, y1: 1, fromKit: true, size: 2 }).id;
-    expect(userPoint(base, big)).toEqual({ x: 8, y: 1.5, z: -3 });
+    base.addWire(big, pole);
+    expect(userPoint(base, big)).toEqual({ x: 9, y: 1 + T.lift.tower.socket, z: -2 });
     expect(T.lift.bigPower).toBe(5);
     base.liftWants.set(big, true);
     // 2 kW is not enough for it.
@@ -1035,6 +1075,7 @@ describe('lifts on the power networks', () => {
     base.addWire(bat, pole);
     base.charge.set(bat, T.power.batteryKWh);
     const big = base.addLift({ x: 4, z: 1, y0: -10, y1: 1, fromKit: true, size: 2 }).id;
+    base.addWire(big, pole);
     base.step(1, 0, () => 0);
     expect(base.liftNoPower(big)).toBe(null);
     base.liftWants.set(big, true);

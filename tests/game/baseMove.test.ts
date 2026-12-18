@@ -34,6 +34,10 @@ function full(): { base: Base; pieces: Piece[] } {
   base.addWire(bat.id, pole.id);
   base.addWire(pole.id, bracket.id);
   base.addWire(bracket.id, solar.id);
+  // The lifts are wire ends at their towers' sockets (lift power tower).
+  const liftPole = base.addPole({ x: 72, y: 0, z: 0, bracket: false, fromKit: true });
+  base.addWire(lift.id, liftPole.id);
+  base.addWire(big.id, lift.id);
   const pieces: Piece[] = [
     { kind: 'module', module: gen }, { kind: 'module', module: store }, { kind: 'module', module: bat }, { kind: 'module', module: solar },
     { kind: 'hatch', hatch }, { kind: 'belt', belt }, { kind: 'belt', belt: up }, { kind: 'pole', pole }, { kind: 'pole', pole: bracket },
@@ -51,6 +55,8 @@ describe('moving a piece', () => {
       const mv = base.pickUp(p);
       expect(base.moving).toBe(mv);
       expect(base.revision).toBeGreaterThan(rev);
+      // A lift is a wire end like a pole: its wires are kept to put back.
+      if (p.kind === 'lift') expect(mv.wires.length).toBeGreaterThan(0);
       // Out of the world: no record, no wires, no store or charge under its id.
       const j = JSON.stringify({ m: base.modules, h: base.hatches, b: base.belts, p: base.poles, l: base.lamps, f: base.lifts });
       expect(j).not.toMatch(new RegExp(`"id":${id}[,}]`));
@@ -148,9 +154,14 @@ describe('moving a piece', () => {
     const big = pieces.find((p) => p.kind === 'lift' && p.lift.size === 2)!;
     const kit = { ...base.kit };
     base.pickUp(big);
-    expect(() => base.setDown({ kind: 'lift', x: 100, z: 0, y0: -5, y1: 0, size: 1, why: null })).toThrow();
-    base.setDown({ kind: 'lift', x: 100, z: 0, y0: -5, y1: 0, size: 2, why: null });
-    expect(base.lifts.find((l) => l.x === 100)).toMatchObject({ size: 2, y0: -5, y1: 0, fromKit: false });
+    expect(() => base.setDown({ kind: 'lift', x: 100, z: 0, y0: -5, y1: 0, size: 1, wires: [], why: null })).toThrow();
+    // Its old wires were let go; the placement's are made at the new place.
+    const pole = base.poles[0];
+    base.setDown({ kind: 'lift', x: 100, z: 0, y0: -5, y1: 0, size: 2, wires: [{ a: NEW_NODE, b: pole.id }], why: null });
+    const laid = base.lifts.find((l) => l.x === 100)!;
+    expect(laid).toMatchObject({ size: 2, y0: -5, y1: 0, fromKit: false });
+    expect(base.wires.filter((w) => w.a === laid.id || w.b === laid.id)).toEqual([{ a: laid.id, b: pole.id }]);
+    expect(base.wires.some((w) => w.a === pieceId(big) || w.b === pieceId(big))).toBe(false);
     expect(base.kit).toEqual(kit);
   });
 

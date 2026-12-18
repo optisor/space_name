@@ -12,9 +12,10 @@ export interface PowerTuning {
 export interface PowerNode { id: number; x: number; y: number; z: number; kw?: number; battery?: boolean }
 /**
  * A user of a network. A `probe` (a standing lift) takes nothing: it asks only whether it could be served now, as a
- * fixed user in its place along the wires, and is listed in `ready` when it could.
+ * fixed user in its place along the wires, and is listed in `ready` when it could. A user with a `node` (a lift, wired
+ * at its tower's socket) joins exactly that node, at its place, and none other: unjoined when the node is missing.
  */
-export interface PowerUser { id: number; x: number; y: number; z: number; kw: number; flexible?: boolean; probe?: boolean }
+export interface PowerUser { id: number; x: number; y: number; z: number; kw: number; flexible?: boolean; probe?: boolean; node?: number }
 export interface PowerInput {
   nodes: PowerNode[];
   wires: readonly { a: number; b: number }[];
@@ -88,13 +89,22 @@ export function stepPower(input: PowerInput, hours: number, cfg: PowerTuning = T
   const sourced = new Set<number>();
   for (let i = 0; i < n; i++) if (nodes[i].kw !== undefined || nodes[i].battery) sourced.add(find(i));
 
-  // Joining: each user takes the nearest node within the area of a network with a source; only with none in reach, the
-  // nearest node of any network (so it is counted off there). The lower id wins a tie.
+  // Joining: a user with its own node takes that one, or none. Every other user takes the nearest node within the area
+  // of a network with a source; only with none in reach, the nearest node of any network (so it is counted off there).
+  // The lower id wins a tie.
   const reach2 = cfg.area * cfg.area;
   const users = input.users;
   const userNode = new Array<number>(users.length).fill(-1);
   const userDist = new Array<number>(users.length).fill(0);
   for (let u = 0; u < users.length; u++) {
+    const own = users[u].node;
+    if (own !== undefined) {
+      const i = index.get(own);
+      if (i === undefined) { result.unjoined.push(users[u].id); continue; }
+      userNode[u] = i;
+      userDist[u] = dist[i];
+      continue;
+    }
     let best = -1, bestD2 = Infinity;
     for (const withSource of [true, false]) {
       for (let i = 0; i < n; i++) {
