@@ -54,3 +54,12 @@ Storyboard: [docs/storyboards/lift-wire-mockup.html](../storyboards/lift-wire-mo
 - **Every lift gets the tower.** A lift's top stop is always open to the sky (its placement demands it), so every lift
   "goes all the way to the top".
 - **Old saves.** Old saves' lifts get their wires when the save loads, rather than every old lift going dark.
+- **The socket sits half a post inside the +x/+z corner.** A wire that ends at a lift ignores that lift's own tower, so a
+  pole on any side can wire to it. It is still refused through the cage's room below, where it would cross the cage.
+- **Loading is never stricter than before.** An old save that holds a pole or lamp where a tower now stands still loads.
+  Building there is refused.
+- **Old lifts wait for their whole wire reach.** An old lift is wired once, when the world is loaded over the 10 m
+  around its socket, so a pole in ground not yet loaded is not missed.
+- **A lift past the wire limit is built with no wires.** Its ghost shows none.
+- **Every wired piece's ghost shows its planned wires.** Pole, solar array and battery ghosts now show them too, not only
+  the lift's.
