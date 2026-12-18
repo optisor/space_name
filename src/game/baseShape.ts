@@ -1,14 +1,15 @@
 import { MODULES, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
+import { CAP, inCapsule } from './capsule';
 import type { Solidity } from './player';
 
-const B = T.base, SO = B.solar, LP = T.loadingPort, AR = B.arm;
+const B = T.base, SO = B.solar, LP = T.loadingPort, AR = B.arm, TW = T.lift.tower;
 
 /**
  * Everything with a collision shape: the machines, a hatch, the builder unit, the lander's loading port and a machine
  * arm's post, a belt metre's slab, a floor power pole's post (brackets and lamps have none).
  */
-export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post' | 'belt' | 'pole';
+export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post' | 'belt' | 'pole' | 'lander' | 'tower' | 'bigtower';
 
 /** A shape's footprint half extents and height. */
 interface Extent { readonly hx: number; readonly hz: number; readonly height: number }
@@ -24,6 +25,9 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   post: { hx: AR.postWidth / 2, hz: AR.postWidth / 2, height: AR.shoulder },
   belt: { hx: 0.5, hz: 0.5, height: T.belts.height },
   pole: { hx: T.power.poleWidth / 2, hz: T.power.poleWidth / 2, height: T.power.poleHeight },
+  lander: { hx: 2.4, hz: 2.4, height: 4.2 },
+  tower: { hx: 0.5 + TW.legOut, hz: 0.5 + TW.legOut, height: TW.height + TW.head },
+  bigtower: { hx: 1 + TW.legOut, hz: 1 + TW.legOut, height: TW.height + TW.head },
 });
 
 /** The cached extent of a shape: no allocation per call. */
@@ -32,6 +36,65 @@ export const extent = (kind: ShapeKind): Extent => EXTENTS[kind];
 /** A piece as its collision shape sees it: where it stands (the middle of its floor) and its turn. */
 export interface ShapeModule { kind: ShapeKind; x: number; y: number; z: number; yaw: number }
 
+/** A part thinner than this is solid this thick, so the body's ring of samples can't slip past it (solid things). */
+const THIN = 0.2;
+/** Octagons as circles through their flats. */
+const OCT = Math.cos(Math.PI / 8);
+/**
+ * The lander's body (buildLander) as round sections, 4 floats each: bottom, top, radius at the bottom and at the top.
+ * The nozzle, the descent stage, the cabin and the cone; the mast is not solid.
+ */
+const LANDER_BODY = new Float64Array([
+  0.7, 1.2, 0.6 * OCT, 0.35 * OCT,
+  1.2, 2.3, 1.5 * OCT, 1.5 * OCT,
+  2.3, 3.6, 1.4 * OCT, 1.15 * OCT,
+  3.6, 4.2, 1.15 * OCT, 0,
+]);
+/** Its four legs and their braces as capsules (THIN thick), and its foot pads' middles (x, z); a pad is PAD_R round and PAD_H tall. */
+const LANDER_LEGS = new Float64Array(8 * CAP);
+const LANDER_PADS = new Float64Array(8);
+const PAD_R = 0.38, PAD_H = 0.1;
+for (let i = 0; i < 4; i++) {
+  const a = Math.PI / 4 + (i * Math.PI) / 2, c = Math.cos(a), s = Math.sin(a);
+  const tx = c * 1.3, tz = s * 1.3, fx = c * 2, fz = s * 2, k = 0.35;
+  LANDER_LEGS.set([tx, 1.9, tz, fx, 0.12, fz, THIN / 2], 2 * i * CAP);
+  LANDER_LEGS.set([c * 1.45, 1.25, s * 1.45, fx + (tx - fx) * k, 0.12 + (1.9 - 0.12) * k, fz + (tz - fz) * k, THIN / 2], (2 * i + 1) * CAP);
+  LANDER_PADS[2 * i] = fx;
+  LANDER_PADS[2 * i + 1] = fz;
+}
+
+/** Whether a point in the lander's frame (h over its pad point) is solid. Allocates nothing. */
+function landerSolid(lx: number, h: number, lz: number): boolean {
+  const rr = lx * lx + lz * lz;
+  for (let i = 0; i < LANDER_BODY.length; i += 4) {
+    const y0 = LANDER_BODY[i], y1 = LANDER_BODY[i + 1];
+    if (h < y0 || h > y1) continue;
+    const r = LANDER_BODY[i + 2] + ((LANDER_BODY[i + 3] - LANDER_BODY[i + 2]) * (h - y0)) / (y1 - y0);
+    if (rr <= r * r) return true;
+  }
+  if (h <= PAD_H) {
+    for (let i = 0; i < 8; i += 2) {
+      const dx = lx - LANDER_PADS[i], dz = lz - LANDER_PADS[i + 1];
+      if (dx * dx + dz * dz <= PAD_R * PAD_R) return true;
+    }
+  }
+  for (let i = 0; i < LANDER_LEGS.length; i += CAP) if (inCapsule(LANDER_LEGS, i, lx, h, lz)) return true;
+  return false;
+}
+
+/**
+ * Whether a point in a lift tower's frame (h over the top stop's floor, from the footprint's middle) is solid: the four
+ * legs (the cage's post squares, grown outward by legOut), from the lower ring up each side's band (its beams and the
+ * braces between them), and the head frame over the top. Below the lower ring the sides are open.
+ */
+function towerSolid(size: number, lx: number, h: number, lz: number): boolean {
+  const half = size / 2, p = T.lift.post, ax = Math.abs(lx), az = Math.abs(lz);
+  if (ax >= half - p && az >= half - p) return h <= TW.height;
+  if (ax > half || az > half) return false;
+  if (h > TW.height) return az <= TW.headDepth / 2;
+  return h >= TW.clear - TW.beam && (ax >= half - p || az >= half - p);
+}
+
 /**
  * Whether a point in a piece's frame (h above its floor) is solid: a box from the floor up, but for the solar array,
  * a mast up to the panel and then the panel as a slab, so you walk under it.
@@ -39,6 +102,8 @@ export interface ShapeModule { kind: ShapeKind; x: number; y: number; z: number;
 export function solidIn(kind: ShapeKind, lx: number, h: number, lz: number): boolean {
   const e = extent(kind);
   if (h < 0 || h > e.height || Math.abs(lx) > e.hx || Math.abs(lz) > e.hz) return false;
+  if (kind === 'lander') return landerSolid(lx, h, lz);
+  if (kind === 'tower' || kind === 'bigtower') return towerSolid(kind === 'tower' ? 1 : 2, lx, h, lz);
   if (kind === 'solar') return (Math.abs(lx) <= SO.mast && Math.abs(lz) <= SO.mast) || h >= SO.panelLow;
   return true;
 }
@@ -136,11 +201,12 @@ export class BaseShape {
 
   /**
    * Whether ground point (x, z) lies under a piece, at any height (under the solar panel too), its footprint grown by
-   * `margin`. Allocates nothing.
+   * `margin`. Allocates nothing. The lift towers don't cover ground, so the mule can still plan into a big lift.
    */
   covers(x: number, z: number, margin: number): boolean {
     if (x < this.lo.x - margin || x > this.hi.x + margin || z < this.lo.z - margin || z > this.hi.z + margin) return false;
     for (const p of this.mods) {
+      if (p.m.kind === 'tower' || p.m.kind === 'bigtower') continue;
       const e = extent(p.m.kind), dx = x - p.m.x, dz = z - p.m.z;
       if (Math.abs(dx * p.c - dz * p.s) <= e.hx + margin && Math.abs(dx * p.s + dz * p.c) <= e.hz + margin) return true;
     }

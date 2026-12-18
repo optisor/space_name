@@ -151,3 +151,57 @@ describe('lift cages', () => {
     expect(pl.onGround).toBe(true);
   });
 });
+
+describe('the lander and the lift towers (solid things)', () => {
+  const c = Math.SQRT1_2;
+
+  it('makes the lander solid in its real shape: body, legs and pads, open between the legs', () => {
+    expect(extent('lander')).toEqual({ hx: 2.4, hz: 2.4, height: 4.2 });
+    expect(solidIn('lander', 0, 1.8, 0)).toBe(true);              // the descent stage
+    expect(solidIn('lander', 0, 3, 1.1)).toBe(true);              // the cabin
+    expect(solidIn('lander', 0, 0.5, 0)).toBe(false);             // under the nozzle
+    expect(solidIn('lander', 1.2, 1, 0)).toBe(false);             // under the stage, between the legs
+    expect(solidIn('lander', 2 * c, 0.05, 2 * c)).toBe(true);     // a foot pad
+    expect(solidIn('lander', 1.65 * c, 1, 1.65 * c)).toBe(true);  // a leg half way down
+    expect(solidIn('lander', 0, 1, 2)).toBe(false);               // the hatch side, between two legs
+    expect(solidIn('lander', 0, 4.4, 0)).toBe(false);             // the mast is not solid
+  });
+
+  it('stops a walker at a lander leg from every side outside it, and lets one stand on a pad', () => {
+    const s = new BaseShape([at('lander', 0, 0, 0)]).over(FLAT), fx = 2 * c, fz = 2 * c;
+    for (let k = 0; k < 16; k++) {
+      const a = (k * Math.PI) / 8, sx = fx + 3 * Math.cos(a), sz = fz + 3 * Math.sin(a);
+      if (Math.hypot(sx, sz) < 3.2) continue; // starts under the lander's body
+      const pl = new Player(sx, 0, sz);
+      walk(pl, s, Math.atan2(Math.cos(a), Math.sin(a)), 3);
+      expect(Math.hypot(pl.x - fx, pl.z - fz)).toBeGreaterThan(0.25);
+    }
+    // On a pad's outer half, clear of its leg (which leans in toward the body), the feet rest on the pad's top.
+    const pl = new Player(fx + 0.47 * c, 0.2, fz + 0.47 * c);
+    const still: MoveInput = { forward: 0, strafe: 0, run: false, jump: false, yaw: 0 };
+    for (let i = 0; i < 30; i++) pl.step(1 / 60, still, { gravity: 1.6, wind: { x: 0, z: 0 }, roofed: true }, s);
+    expect(pl.y).toBeCloseTo(0.1, 1);
+  });
+
+  it("makes a lift's tower solid: its legs, its rings and braced sides, its head; the cage's sides stay open", () => {
+    expect(extent('tower')).toEqual({ hx: 0.6, hz: 0.6, height: 5.3 });
+    expect(extent('bigtower')).toEqual({ hx: 1.1, hz: 1.1, height: 5.3 });
+    expect(solidIn('tower', 0.46, 1, 0.46)).toBe(true);   // a leg, in the footprint's corner
+    expect(solidIn('tower', 0.55, 1, 0.55)).toBe(true);   // the same leg, grown out past the footprint
+    expect(solidIn('tower', 0.38, 1, 0.38)).toBe(false);  // inside the cage
+    expect(solidIn('tower', 0, 1, 0.46)).toBe(false);     // the open side under the ring
+    expect(solidIn('tower', 0, 2.48, 0.47)).toBe(true);   // the lower ring
+    expect(solidIn('tower', 0, 3.5, -0.47)).toBe(true);   // a braced side
+    expect(solidIn('tower', 0, 3.5, 0)).toBe(false);      // the middle, where the cable runs
+    expect(solidIn('tower', 0.3, 5.2, 0)).toBe(true);     // the head frame
+    expect(solidIn('bigtower', 0.96, 1, -0.96)).toBe(true);
+    expect(solidIn('bigtower', 0, 1, 0.96)).toBe(false);
+  });
+
+  it('leaves a parked cage at the top stop as roomy as before', () => {
+    const shape = new BaseShape([at('tower', 0.5, 0, 0.5)], [{ id: 1, x: 0, z: 0, y0: -10, top: 1, y: 0 }]);
+    const pl = new Player(0.5, 0, 0.5);
+    walk(pl, shape.over(FLAT), Math.PI, 2); // out through the +z side
+    expect(pl.z).toBeGreaterThan(1.5);
+  });
+});

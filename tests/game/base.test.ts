@@ -323,6 +323,18 @@ describe('storage units', () => {
     expect(Base.fromJSON(old).kit.storage).toBe(STARTER_KIT.storage - 1);
   });
 
+  it("adds the lander once its pad is known, and each lift's tower over its top stop", () => {
+    const b = new Base();
+    expect(b.shape().solid(0, 1.8, 0)).toBe(false);
+    b.setLander({ x: 0, y: 0, z: 0 });
+    expect(b.shape().solid(0, 1.8, 0)).toBe(true);
+    expect(b.shape().covers(0, 0, 0)).toBe(true);
+    b.addLift({ x: 10, z: 10, y0: -10, y1: 0, fromKit: true });
+    expect(b.shape().solid(10.04, 3, 10.04)).toBe(true);   // a tower leg over the top stop
+    expect(b.shape().solid(10.5, 1, 10.04)).toBe(false);   // an open side under the ring
+    expect(b.shape().covers(10.5, 10.5, 0)).toBe(false);   // towers don't cover ground: the mule can plan into a big lift
+  });
+
   it("puts the storage arm's post at [1.15, -0.55] turned by yaw, with a post shape and a placement gap", () => {
     const base = new Base(), s = base.add({ ...mod('storage', 30, 5, 0.7), legs: [0.3, 0.4, 0.5, 0.6] });
     const [px, pz] = turn(1.15, -0.55, 0.7), p = armPost(s)!;

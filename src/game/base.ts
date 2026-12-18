@@ -1645,6 +1645,11 @@ export class Base {
     }
     // The port's arm's post with the port (conveyor belts, 9).
     if (this.portShape) shapes.push(this.portShape, { kind: 'post', ...portPost(this.portShape), yaw: this.portShape.yaw });
+    // The lander (solid things): its body, legs and pads, once its pad point is known.
+    const ld = this.landerAt;
+    if (ld) shapes.push({ kind: 'lander', x: ld.x, y: ld.y, z: ld.z, yaw: 0 });
+    // Each lift's power tower over its top stop.
+    for (const l of this.lifts) shapes.push({ kind: l.size === 2 ? 'bigtower' : 'tower', x: l.x + l.size / 2, y: l.y1, z: l.z + l.size / 2, yaw: 0 });
     // Each lift's cage at its floor's height now; the session moves it with setCage between rebuilds.
     this.shapeNow = new BaseShape(shapes, this.lifts.map((l) => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, top: liftTop(l), y: l.cage, size: l.size })));
   }

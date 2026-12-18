@@ -450,6 +450,10 @@ export const TUNING = {
       height: 5,       // m the tower stands over the top stop's floor; its cells, y1 up, belong to the lift
       clear: 2.5,      // m over the top stop's floor of its ring of beams, over the cage and over your head
       socket: 4.5,     // m over the top stop's floor of the socket box on its leg at the footprint's +x/+z corner: the lift's wire point
+      beam: 0.06,      // m, the rings' beams: the lower ring's solid band starts this far under `clear`
+      legOut: 0.1,     // m a leg is solid past the footprint (outward only, so the cage's inside is as before)
+      head: 0.3,       // m the head frame stands over the top ring (solid)
+      headDepth: 0.4,  // m across z of the solid head frame, centred
     },
   },
   // The pieces' status screens (equipment screens): the small screen on each machine, power piece and lift tower.
