@@ -246,7 +246,9 @@ export class BeltNet {
       // The slab's top under the point: a ramp's runs from its back edge to its front along its way.
       const fx = x - ix, fz = z - iz, vx = this.cvx[i], vz = this.cvz[i];
       const u = vx > 0 ? fx : vx < 0 ? 1 - fx : vz > 0 ? fz : 1 - fz;
-      const top = this.surface(i, u), slab = top - T.belts.height, low = fromFloor && this.fl[i] < slab ? this.fl[i] : slab;
+      // The collision slab is flat at the cell floor, so feet may rest at fl + height even under a ramp's drawn surface.
+      const top = this.surface(i, u), drawn = top - T.belts.height, flat = this.fl[i] + T.belts.height;
+      const slab = drawn < flat ? drawn : flat, low = fromFloor && this.fl[i] < slab ? this.fl[i] : slab;
       if (y >= low - 0.05 && y <= top + above) {
         this.underTop = top;
         return i;

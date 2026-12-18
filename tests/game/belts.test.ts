@@ -512,6 +512,12 @@ describe('belts carry what stands on them (solid things)', () => {
     net.rebuild([belt(0, 0, 0, 1), belt(1, 1, 0, 1), belt(2, 1, 0, 1)]);
     for (const u of [0.05, 0.5, 0.95]) expect(net.carryAt(u, net.surface(0, u), 0.5, v)).toBe(true);
   });
+
+  it('carries feet on the flat collision slab of a ramp metre over partial ground', () => {
+    const net = new BeltNet();
+    net.rebuild([belt(0, 0, 0, 1, 0.47), belt(1, 1, 0, 1), belt(2, 1, 0, 1)]);
+    expect(net.carryAt(0.5, 0.47 + H, 0.5, v)).toBe(true);
+  });
 });
 
 describe('dropped on a belt (solid things)', () => {
