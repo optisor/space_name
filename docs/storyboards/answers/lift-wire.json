@@ -1,0 +1,25 @@
+{
+  "board": "lift-wire",
+  "answers": [
+    {
+      "question": "Where is the lift's socket?",
+      "pick": "C",
+      "choice": "C. A box on the rim",
+      "note": "none of it"
+    },
+    {
+      "question": "Can a lift still get power without a wire?",
+      "pick": "A",
+      "choice": "A. Wire only",
+      "note": ""
+    },
+    {
+      "question": "Building a lift with no pole or source within 10 m?",
+      "pick": "A",
+      "choice": "A. Build it, no power yet",
+      "note": ""
+    }
+  ],
+  "note": "This is great, and if I build a lift that goes all the way to the top i want a structure on the top (lift tower to be seen and the wire will connect to it) big tower\n",
+  "sent": "2026-12-18T11:45:22.967Z"
+}
