@@ -87,7 +87,7 @@ function frame(base: Base, id: number, o: { m: ScreenMount; x: number; y: number
   const mod = base.get(id);
   if (mod) {
     const kind = base.screenKindOf(id);
-    if (!kind || kind === 'lift') return false;
+    if (!kind || kind === 'lift' || !base.screenShown(id)) return false;
     o.m = MOUNTS[kind];
     o.x = mod.x; o.y = mod.y; o.z = mod.z; o.yaw = mod.yaw;
     return true;
@@ -126,7 +126,7 @@ const O = [0, 0, 0], D = [0, 0, 0], LO = [0, 0, 0], HI = [0, 0, 0];
 
 /**
  * The piece whose screen E would open (spec, the full screen): a battery, solar array, extractor, generator or storage
- * unit that is the first piece the view meets within reach (pickPieceT) in sight (inSight with `ground`); or a lift
+ * unit (a solar array that isn't its row's first panel has no screen) that is the first piece the view meets within reach (pickPieceT) in sight (inSight with `ground`); or a lift
  * whose screen box the view meets within reach, in sight and no farther than the first piece met (+0.05). Null else.
  */
 export function screenLooked(base: Base, eye: Vec3, dir: Vec3, reach: number, ground: number): number | null {
@@ -147,7 +147,7 @@ export function screenLooked(base: Base, eye: Vec3, dir: Vec3, reach: number, gr
   }
   if (hit && hit.piece.kind === 'module' && hit.t < liftT && inSight(hit.t, ground)) {
     const id = hit.piece.module.id, kind = base.screenKindOf(id);
-    if (kind && kind !== 'lift') return id;
+    if (kind && kind !== 'lift' && base.screenShown(id)) return id;
   }
   return lift;
 }

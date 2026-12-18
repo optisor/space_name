@@ -53,6 +53,28 @@ describe('pieceStatus', () => {
     expect(pieceName(b, mod(b, 'battery').id)).toBe('Battery 2');
   });
 
+  it("solar row: the first panel's screen adds up the array; the others have none", () => {
+    const b = new Base();
+    const ids = [0, 4, 8].map((x) => mod(b, 'solar', x).id);
+    setPower(b, { solar: new Map(ids.map((id) => [id, 1.2])), netOf: new Map(ids.map((id) => [id, 1])), networks: [{ id: 1, users: 3 } as never] });
+    expect(pieceStatus(b, ids[0], world())!.world).toEqual([
+      { text: 'SOLAR ARRAY 1 · 3 PANELS' }, { text: 'Sun 80%', bar: 0.8 }, { text: 'Giving 3.6 of 6.0 kW' }, { text: 'Network 1 · 3 users' }]);
+    expect(pieceStatus(b, ids[0], world())!.full.map((l) => l.text)).toEqual(['3 panels', 'Sun 80%', 'Giving 3.6 kW', 'Most 6.0 kW', 'Network 1', '3 users']);
+    expect(pieceStatus(b, ids[1], world())).toBeNull();
+    expect(pieceStatus(b, ids[2], world())).toBeNull();
+  });
+
+  it("solar row: every panel's switch reads its row head's record, even from an old save", () => {
+    const b = new Base();
+    const ids = [0, 4].map((x) => mod(b, 'solar', x).id);
+    expect(b.setting(ids[1], 'solar').on).toBe(true);
+    (b as unknown as { settingsMap: Map<number, unknown> }).settingsMap.set(ids[1], { kind: 'solar', on: false });
+    expect(b.setting(ids[1], 'solar').on).toBe(true);
+    expect(b.settingsOf(ids[1])).toBe(b.settingsOf(ids[0]));
+    (b as unknown as { settingsMap: Map<number, unknown> }).settingsMap.set(ids[0], { kind: 'solar', on: false });
+    expect(b.setting(ids[1], 'solar').on).toBe(false);
+  });
+
   it('solar', () => {
     const b = new Base(), id = mod(b, 'solar').id;
     setPower(b, { solar: new Map([[id, 1.2]]), netOf: new Map([[id, 1]]), networks: [{ id: 1, users: 3 } as never] });

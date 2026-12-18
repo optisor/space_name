@@ -109,10 +109,16 @@ function battery(base: Base, id: number, title: ScreenLine): PieceStatus {
 function solar(base: Base, id: number, w: StatusWorld, title: ScreenLine): PieceStatus {
   const sun = Number.isFinite(w.sun) ? Math.round(Math.min(1, Math.max(0, w.sun)) * 100) : 0;
   const sunLine: ScreenLine = { text: `Sun ${sun}%`, bar: sun / 100 };
-  const on = base.setting(id, 'solar').on, kw = base.power.solar.get(id) ?? 0, most = MODULES.solar.kw;
-  const net = netLine(base, id), n = usersText(users(base, id));
-  const world = [title, sunLine, on ? { text: `Giving ${kw.toFixed(1)} of ${most.toFixed(1)} kW` } : { text: 'Switched off', warn: true }, { text: `${net} · ${n}` }];
-  const full: ScreenLine[] = [sunLine, on ? { text: `Giving ${kw1(kw)}` } : { text: 'Switched off', warn: true }, { text: `Most ${kw1(most)}` }, { text: net }, { text: n }];
+  // An array's screen is its first panel's and shows every panel of its row (solar rows).
+  const row = base.rows().rows.get(id) ?? [id], n = row.length;
+  let kw = 0;
+  for (const p of row) kw += base.power.solar.get(p) ?? 0;
+  const on = base.setting(id, 'solar').on, most = MODULES.solar.kw * n;
+  const head: ScreenLine = n > 1 ? { text: `${title.text} · ${n} PANELS` } : title;
+  const net = netLine(base, id), u = usersText(users(base, id));
+  const world = [head, sunLine, on ? { text: `Giving ${kw.toFixed(1)} of ${most.toFixed(1)} kW` } : { text: 'Switched off', warn: true }, { text: `${net} · ${u}` }];
+  const full: ScreenLine[] = [sunLine, on ? { text: `Giving ${kw1(kw)}` } : { text: 'Switched off', warn: true }, { text: `Most ${kw1(most)}` }, { text: net }, { text: u }];
+  if (n > 1) full.unshift({ text: `${n} panels` });
   return { kind: 'solar', name: '', world, full };
 }
 
@@ -186,6 +192,7 @@ function lift(base: Base, l: Lift, w: StatusWorld, title: ScreenLine): PieceStat
 }
 
 export function pieceStatus(base: Base, id: number, w: StatusWorld): PieceStatus | null {
+  if (!base.screenShown(id)) return null;
   const kind = base.screenKindOf(id), name = pieceName(base, id);
   if (!kind || !name) return null;
   const title = titleOf(base, id, kind, name);

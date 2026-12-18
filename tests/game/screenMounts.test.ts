@@ -123,6 +123,16 @@ describe('liftScreenSpot', () => {
 });
 
 describe('screenLooked', () => {
+  it("finds a solar row by its first panel's screen only", () => {
+    const b = new Base();
+    const [a, c] = [0, 4].map((x) => b.add({ kind: 'solar', x, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0], fromKit: true }).id);
+    expect(screenLooked(b, { x: 0, y: 1.15, z: -3 }, PLUS_Z, 3, Infinity)).toBe(a);
+    expect(screenLooked(b, { x: 4, y: 1.15, z: -3 }, PLUS_Z, 3, Infinity)).toBeNull();
+    expect(screenPoint(b, a, v())).not.toBeNull();
+    expect(screenPoint(b, c, v())).toBeNull();
+    expect(screenBox(b, c, box())).toBeNull();
+  });
+
   it('finds a battery in reach and in sight', () => {
     const b = new Base(), id = battery(b);
     expect(screenLooked(b, { x: 8, y: 0.7, z: 5 }, PLUS_X, 3, Infinity)).toBe(id);

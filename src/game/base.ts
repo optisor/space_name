@@ -685,12 +685,15 @@ export class Base {
   /** The piece's settings: its stored record, else DEFAULTS[kind]; null for an id with no screen kind. */
   settingsOf(id: number): Readonly<PieceSettings> | null {
     const kind = this.screenKindOf(id);
-    return kind ? this.settingsMap.get(id) ?? DEFAULTS[kind] : null;
+    return kind ? this.settingsMap.get(kind === 'solar' ? this.rowHead(id) : id) ?? DEFAULTS[kind] : null;
   }
 
-  /** Typed: the stored record when it is of `kind`, else DEFAULTS[kind]. No allocation. */
+  /**
+   * Typed: the stored record when it is of `kind`, else DEFAULTS[kind]. No allocation. A solar panel reads its row
+   * head's record, so an old save's panels with differing switches still act as their array's one.
+   */
   setting<K extends ScreenKind>(id: number, kind: K): Readonly<SettingsOf<K>> {
-    const s = this.settingsMap.get(id);
+    const s = this.settingsMap.get(kind === 'solar' ? this.rowHead(id) : id);
     return (s && s.kind === kind ? s : DEFAULTS[kind]) as Readonly<SettingsOf<K>>;
   }
 
