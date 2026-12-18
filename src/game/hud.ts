@@ -82,13 +82,16 @@ export function buildPrompt(phase: MenuPhase, moving = false): string {
   }
 }
 
-/** The prompt line: aboard, what E and a click do; on foot, what E or F would do here (in a room E works the hatch first). */
-export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'storage'> & { build?: BuildHud | null }): string {
+/**
+ * The prompt line: aboard, what E and a click do; on foot, what E or F would do here, in whatE's order (a piece's screen
+ * looked at first, then in a room the hatch).
+ */
+export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen'> & { build?: BuildHud | null }): string {
   if (s.build) return buildPrompt(s.build.phase, !!s.build.moving);
   if (s.aboard) return 'E: step out · click a screen';
+  if (s.screen && !s.port) return `E: ${s.screen}`;
   if (s.hatch && s.inRoom) return 'E: cycle the hatch';
   if (s.port) return 'E: the hold';
-  if (s.storage) return 'E: storage unit';
   if (s.canBoard) return 'E: board';
   if (s.hatch) return 'E: cycle the hatch';
   if (s.builder) return 'E: the builder unit';

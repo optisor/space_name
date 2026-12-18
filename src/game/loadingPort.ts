@@ -26,8 +26,11 @@ export function portGround(ground: (x: number, z: number) => number, lander: Vec
 /** Whether the prompt says "E: the hold": outside, aimed at the port, its screen not already open. */
 export const portHint = (s: { aboard: boolean; portOpen: boolean; portLooked: boolean }): boolean => !s.aboard && !s.portOpen && s.portLooked;
 
-/** Whether the prompt says "E: storage unit": outside, aimed at a unit within its reach, no port or unit screen open. */
-export const storageHint = (s: { aboard: boolean; portOpen: boolean; storageLooked: boolean }): boolean => !s.aboard && !s.portOpen && s.storageLooked;
+/**
+ * What the prompt names after "E: " for the piece screen looked at (equipment screens): its name ("battery", "storage
+ * unit"), outside with no screen open; else null.
+ */
+export const screenHint = (s: { aboard: boolean; open: boolean; screen: string | null }): string | null => (s.aboard || s.open ? null : s.screen);
 
 /**
  * What E weighs on foot (logistics design, 1 and 3; base part 1b, 3 and 4): the screens open and what is looked at or
@@ -46,8 +49,10 @@ export interface EState {
   canBoard: boolean;
   /** Looking at the loading port within its reach. */
   portLooked: boolean;
-  /** Looking at a storage unit within its reach (logistics design, 3). */
-  storageLooked: boolean;
+  /** A piece's full screen is open (equipment screens). */
+  screenOpen: boolean;
+  /** Looking at a piece's screen within screens.reach (equipment screens). */
+  screenLooked: boolean;
   /** Looking at the builder unit within its reach. */
   builderLooked: boolean;
   /** Within the builder's reach of its box. */
@@ -56,21 +61,23 @@ export interface EState {
   nearBody: boolean;
 }
 
-export type EAction = 'closeBuilder' | 'closePort' | 'hatch' | 'port' | 'storage' | 'board' | 'builder' | 'body' | null;
+export type EAction = 'closeScreen' | 'closeBuilder' | 'closePort' | 'hatch' | 'port' | 'screen' | 'board' | 'builder' | 'body' | null;
 
 /** Whether E boards here: within boarding distance, looking at neither the builder nor the loading port. */
 export const boards = (s: Pick<EState, 'canBoard' | 'portLooked' | 'builderLooked'>): boolean => s.canBoard && !s.portLooked && !s.builderLooked;
 
 /**
- * What E does on foot: an open screen closes first; in a room the hatch comes first; then the port or a storage unit
- * when looked at, boarding, a hatch, the builder and a body, in that order.
+ * What E does on foot: an open screen closes first (a piece's full screen before all); a piece's screen looked at
+ * (and not the port) opens before a room's hatch, which is only near, not chosen; in a room the hatch comes next; then
+ * the port or a piece's screen when looked at, boarding, a hatch, the builder and a body, in that order.
  */
 export function whatE(s: EState): EAction {
+  if (s.screenOpen) return 'closeScreen';
   if (s.builderOpen) return 'closeBuilder';
   if (s.portOpen) return 'closePort';
+  if (s.screenLooked && !s.portLooked) return 'screen';
   if (s.hatch && s.inRoom) return 'hatch';
   if (s.portLooked) return 'port';
-  if (s.storageLooked) return 'storage';
   if (boards(s)) return 'board';
   if (s.hatch) return 'hatch';
   if (s.nearBuilder) return 'builder';

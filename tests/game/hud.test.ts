@@ -48,7 +48,7 @@ describe('hud formatters', () => {
 });
 
 describe('the prompt', () => {
-  const S = { aboard: false, canBoard: false, nearBody: false, bodyAimed: false, hatch: false, inRoom: false, builder: false, port: false, storage: false };
+  const S = { aboard: false, canBoard: false, nearBody: false, bodyAimed: false, hatch: false, inRoom: false, builder: false, port: false, screen: null as string | null };
 
   it('says what E does here, the hatch first inside a room', () => {
     expect(promptText(S)).toBe('');
@@ -61,9 +61,14 @@ describe('the prompt', () => {
     expect(promptText({ ...S, port: true })).toBe('E: the hold');
     expect(promptText({ ...S, port: true, canBoard: true })).toBe('E: the hold');
     expect(promptText({ ...S, port: true, hatch: true, inRoom: true })).toBe('E: cycle the hatch');
-    expect(promptText({ ...S, storage: true })).toBe('E: storage unit');
-    expect(promptText({ ...S, storage: true, canBoard: true })).toBe('E: storage unit');
-    expect(promptText({ ...S, storage: true, hatch: true, inRoom: true })).toBe('E: cycle the hatch');
+    expect(promptText({ ...S, screen: 'storage unit' })).toBe('E: storage unit');
+    expect(promptText({ ...S, screen: 'battery' })).toBe('E: battery');
+    expect(promptText({ ...S, screen: 'storage unit', canBoard: true })).toBe('E: storage unit');
+    expect(promptText({ ...S, screen: 'battery', hatch: true })).toBe('E: battery');
+    // A screen looked at wins over a room's hatch, as E does; the port looked at keeps the room's hatch first.
+    expect(promptText({ ...S, screen: 'battery', hatch: true, inRoom: true })).toBe('E: battery');
+    expect(promptText({ ...S, screen: 'battery', port: true })).toBe('E: the hold');
+    expect(promptText({ ...S, screen: 'battery', port: true, hatch: true, inRoom: true })).toBe('E: cycle the hatch');
     expect(promptText({ ...S, nearBody: true })).toBe("E: the body's kit");
     expect(promptText({ ...S, bodyAimed: true })).toBe('F: load the body onto the mule');
   });
@@ -109,7 +114,7 @@ describe('the build bar', () => {
     hands: { right: null, left: null, belt: [] }, pack: [], selected: null, tier: 1, chargeSize: 1, crewLeft: 1,
     aboard: false, canBoard: false, nearBody: false, bodyAimed: false, lander: { dist: 5, bearing: 0 }, bodies: [],
     mule: { state: 'Following', kg: 0, dist: 3, bearing: 0, near: true, load: [] }, aimed: null, drop: null, visor: null,
-    baseAir: false, inRoom: false, hatch: false, builder: false, port: false, storage: false, room: null, build: null,
+    baseAir: false, inRoom: false, hatch: false, builder: false, port: false, screen: null, room: null, build: null,
   } as unknown as HudState;
   const counts = BUILD_KINDS.map((_, i) => (i === 0 ? 0 : i));
   const bd = (o: Partial<BuildHud>): BuildHud => ({ phase: 'groups', group: 0, piece: 0, chosen: -1, free: false, counts, why: null, ...o });

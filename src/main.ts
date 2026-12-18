@@ -10,6 +10,7 @@ import { Hud } from './game/hud';
 import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import { LiftPanel } from './game/liftPanel';
+import { PieceScreen } from './game/pieceScreen';
 import { StoresPanel } from './game/storesPanel';
 import type { PlanetData } from './planetgen/generate';
 import { DIFFICULTY_LABELS } from './planetgen/landing';
@@ -94,6 +95,10 @@ session.onStores = (open) => (open ? storesPanel.open() : storesPanel.close());
 const liftPanel = new LiftPanel(hudRoot, session.liftPanelSource());
 liftPanel.onClose = () => session.liftClosed();
 session.onLift = (open) => (open ? liftPanel.open() : liftPanel.close());
+const pieceScreen = new PieceScreen(hudRoot, session.pieceScreenSource());
+pieceScreen.onClose = () => session.pieceClosed();
+session.onScreen = (open) => (open ? pieceScreen.open() : pieceScreen.close());
+pieceScreen.onRefused = (why) => hud.message(why, true);
 /** Bumped by every planet open, so a slow load that was overtaken drops its result. */
 let loadToken = 0;
 
@@ -216,6 +221,7 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
   builderScreen.close();
   storesPanel.close();
   liftPanel.close();
+  pieceScreen.close();
   $('debug').hidden = true;
   hudRoot.hidden = false;
   session.onRunOver = () => {
@@ -223,6 +229,7 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
     builderScreen.close();
     storesPanel.close();
     liftPanel.close();
+    pieceScreen.close();
     showOver(p, bytes);
   };
   try {
@@ -243,6 +250,7 @@ session.onHud = (h) => {
   builderScreen.refresh();
   storesPanel.refresh();
   liftPanel.refresh();
+  pieceScreen.refresh();
 };
 // E at a body or the cockpit's Equip screen opens on (or switches to) their tab; Tab alone opens and closes it.
 session.onPanel = (tab) => (tab && screen.isOpen() ? screen.open(tab) : screen.toggle(tab));
@@ -303,6 +311,9 @@ if (import.meta.env.DEV) {
       debugCallLift: (id: number, stopIndex: number) => session.debugCallLift(id, stopIndex),
       debugPutMule: (x: number, y: number, z: number, heading?: number, mode?: 'follow' | 'stay') => session.debugPutMule(x, y, z, heading, mode),
       debugLiftPanel: () => liftPanel.debugDom(),
+      debugPieceScreen: () => pieceScreen.debugDom(),
+      debugOpenScreen: (id: number) => session.debugOpenScreen(id),
+      debugSetting: (id: number, key: string, value: Parameters<typeof session.debugSetting>[2]) => session.debugSetting(id, key, value),
       debugBuildLamp: (kind: Parameters<typeof session.debugBuildLamp>[0], x: number, y: number, z: number) => session.debugBuildLamp(kind, x, y, z),
       debugBuildBattery: (x: number, z: number, yaw?: number) => session.debugBuildBattery(x, z, yaw),
       debugSun: (share: number) => session.debugSun(share),

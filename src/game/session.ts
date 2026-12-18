@@ -30,7 +30,8 @@ import { feedIce, iceCount } from './baseCost';
 import { NO_SHAPE, extent, type BaseShape } from './baseShape';
 import { BaseView, type CallButton } from './baseView';
 import { LiftCage, liftRoomTop, liftSides, liftStops, liftTop, nearestStop } from './lift';
-import { LIFT_HERE_NOW, liftSource, type LiftRide, type LiftSource } from './liftPanel';
+import { LIFT_HERE_NOW, NO_STOP, liftSource, sendTo, type LiftRide, type LiftSource } from './liftPanel';
+import { pieceScreenState, type PieceScreenSource } from './pieceScreen';
 import { liftNearest, muleRefusal, muleSavedParked, ridesCage, stepLifts, stepOff, type LiftStepWorld } from './liftStep';
 import { BeltView } from './beltView';
 import { letGoRider } from './belts';
@@ -56,7 +57,7 @@ import { GroundItemsView } from './groundItemsView';
 import { HelmetLamp } from './helmetLamp';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
-import { boards, equipStores, portGround, portHint, storageHint, whatE } from './loadingPort';
+import { boards, equipStores, portGround, portHint, screenHint, whatE } from './loadingPort';
 import { buildLander, fitPort } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
 import type { ArmInput, ArmPose } from './machineArm';
@@ -78,7 +79,7 @@ import { ShipAir } from './shipAir';
 import { storesSource, type StoresPanelState, type StoresSource, type StoresUnit } from './storesPanel';
 import { surveyColumn, surveyText } from './survey';
 import { pieceStatus, type StatusWorld } from './pieceStatus';
-import type { ScreenKind } from './pieceSettings';
+import type { ScreenKind, SettingValue } from './pieceSettings';
 import { ScreenPacer, screenBox, screenLooked, screenPoint } from './screenMounts';
 
 /** One stack of a cargo as the HUD lists it. */
@@ -135,8 +136,8 @@ export interface HudState {
   builder: boolean;
   /** E opens the Hold at the loading port from here (logistics design, 1). */
   port: boolean;
-  /** E opens a storage unit's column from here (logistics design, 3). */
-  storage: boolean;
+  /** The piece whose full screen E opens from here, by its name in lower case ("battery", "storage unit"), or null. */
+  screen: string | null;
   /** The nearest hatch's room within room.near, or null (base part 1b, 4). */
   room: { status: RoomStatus; dist: number } | null;
   /** Build mode, or null when it is closed. */
@@ -165,6 +166,10 @@ const G = T.gear;
 const AIM_COS = Math.cos((T.base.aimTurn * Math.PI) / 180);
 /** A moving piece is not taken from the kit: nothing is short. */
 const NOT_SHORT = (): string | null => null;
+/** Each build kind's name in lower case, for the prompt "E: battery" (made once). */
+const SCREEN_NAMES: Readonly<Record<BuildKind, string>> = Object.fromEntries(
+  BUILD_KINDS.map((k) => [k, BUILD_NAMES[k].toLowerCase()]),
+) as Record<BuildKind, string>;
 /** The refusal to pick up a storage unit whose arm is at work. */
 const ARM_BUSY = 'Its arm is busy: wait a moment';
 /** A debug helper's refusal while a piece is moving: nothing else changes the base meanwhile. */
@@ -241,6 +246,8 @@ export class GameSession {
   onStores: (open: boolean) => void = () => {};
   /** The lift's panel opens (E standing in a cage) or closes (main.ts shows it). */
   onLift: (open: boolean) => void = () => {};
+  /** A piece's full screen opens (E at its screen) or closes (main.ts shows it). */
+  onScreen: (open: boolean) => void = () => {};
 
   private planet: PlanetData | null = null;
   /** Laboured breathing while the tank is empty. */
@@ -344,6 +351,8 @@ export class GameSession {
    * (logistics design, 3).
    */
   private storageOpen: number | null = null;
+  /** The piece (its id) whose full screen E opened and is still open, or null (equipment screens). */
+  private pieceOpen: number | null = null;
   /** Tools, packs and charges lying on the ground (hold design, 2); `begin` makes them for the planet. */
   private groundItems = new GroundItems(() => NaN, 0);
   /** Their models in the scene. */
@@ -587,6 +596,7 @@ export class GameSession {
     this.builderOpen = false;
     this.portOpen = false;
     this.storageOpen = null;
+    this.closePiece();
     this.roomsDirty = true;
     this.roomsBaseRev = -1;
     this.cells = null;
@@ -731,6 +741,7 @@ export class GameSession {
       this.builderOpen = false;
       this.onBuilder(false);
     }
+    this.closePiece();
     this.closePort();
     this.scene.setProtected(null);
     this.scene.close();
@@ -1413,6 +1424,7 @@ export class GameSession {
           this.builderOpen = false;
           this.onBuilder(false);
         }
+        this.closePiece();
         this.onStores(false);
         this.onPanel();
         break;
@@ -1728,18 +1740,22 @@ export class GameSession {
     this.setChest();
     const hs = this.base.hatchNear(this.chest), u = this.base.builder, dir = this.scene.camera.getWorldDirection(this.ray);
     const i = this.crew.nearBody(this.chest, O.bodyReach, this.mule);
-    const unit = this.storageLooked(dir);
+    const screen = this.screenLookedNow(dir);
     // A lift (mines stage 4), unless a screen is open to close first: standing in its cage, its panel; looking at it
-    // from a stop, a call.
-    if (!this.builderOpen && !this.portOpen && this.storageOpen === null && this.liftE(dir)) return;
-    // An open screen closes first (the builder and the port stand within boarding distance); in a room the hatch comes
-    // first; then the port or a storage unit looked at, the lander, a hatch outside, the builder and a body (logistics
-    // design, 1 and 3).
+    // from a stop, a call (looking at its tower's screen opens that instead).
+    if (!this.builderOpen && !this.portOpen && this.storageOpen === null && this.pieceOpen === null && this.liftE(dir, screen)) return;
+    // An open screen closes first (the builder and the port stand within boarding distance); a piece's screen looked
+    // at opens next (equipment screens); in a room the hatch comes next; then the port, the lander, a hatch outside,
+    // the builder and a body (logistics design, 1 and 3).
     switch (whatE({
       builderOpen: this.builderOpen, portOpen: this.portOpen || this.storageOpen !== null, hatch: !!hs, inRoom: !!this.air.room,
-      canBoard: this.lander.canBoard(this.eye), portLooked: this.lander.portLooked(this.eye, dir), storageLooked: unit !== null,
+      canBoard: this.lander.canBoard(this.eye), portLooked: this.lander.portLooked(this.eye, dir),
+      screenOpen: this.pieceOpen !== null, screenLooked: screen !== null,
       builderLooked: !!u && builderLooked(u, this.eye, dir), nearBuilder: !!u && this.nearBuilder(u), nearBody: i >= 0,
     })) {
+      case 'closeScreen':
+        this.closePiece();
+        break;
       case 'closeBuilder':
         this.builderOpen = false;
         this.onBuilder(false);
@@ -1754,9 +1770,9 @@ export class GameSession {
         this.portOpen = true;
         this.onPanel('hold');
         break;
-      case 'storage':
-        this.storageOpen = unit;
-        this.onPanel('storage');
+      case 'screen':
+        this.pieceOpen = screen;
+        this.onScreen(true);
         break;
       case 'board':
         this.firing = false;
@@ -1786,11 +1802,92 @@ export class GameSession {
     this.onPanelClose();
   }
 
-  /** The storage unit looked at within its reach (logistics design, 3), by module id, or null. */
-  private storageLooked(dir: Vec3): number | null {
+  /** The piece whose screen is looked at within screens.reach on foot, now (E's look), or null. */
+  private screenLookedNow(dir: Vec3): number | null {
     if (this.aboard) return null;
-    const hit = pickPiece(this.base, this.eye, dir, T.base.storage.useReach);
-    return hit?.kind === 'module' && hit.module.kind === 'storage' ? hit.module.id : null;
+    const e = this.eye, r = T.screens.reach;
+    return screenLooked(this.base, e, dir, r, this.scene.dig?.aim(e, dir, r)?.dist ?? Infinity);
+  }
+
+  /** The prompt's name for a piece with a screen: its build name in lower case. */
+  private screenName(id: number): string | null {
+    const m = this.base.get(id);
+    if (m) return SCREEN_NAMES[m.kind];
+    const l = this.base.getLift(id);
+    return l ? SCREEN_NAMES[l.size === 2 ? 'biglift' : 'lift'] : null;
+  }
+
+  /** A piece's full screen closes (E there, walking off, boarding, the piece gone or picked up). */
+  private closePiece(): void {
+    if (this.pieceOpen === null) return;
+    this.pieceOpen = null;
+    this.onScreen(false);
+  }
+
+  /** The piece's full screen closed itself (Esc, the pointer lock back, or a null view). */
+  pieceClosed(): void {
+    this.pieceOpen = null;
+  }
+
+  /** What a piece's full screen works on (made once). */
+  pieceScreenSource(): PieceScreenSource {
+    return this.pieceSrc;
+  }
+
+  private readonly pieceSrc: PieceScreenSource = {
+    view: () => {
+      const id = this.pieceOpen, b = this.base;
+      if (id === null || this.aboard) return null;
+      const at = screenPoint(b, id, this.screenAt), pl = this.player;
+      if (!at || Math.hypot(at.x - pl.x, at.y - pl.y, at.z - pl.z) > T.screens.near) return null;
+      const st = pieceStatus(b, id, this.statusNow()), set = b.settingsOf(id);
+      if (!st || !set) return null;
+      const l = b.getLift(id);
+      return pieceScreenState(id, st, set, l ? { stops: this.stopsOf(l), cage: this.cageOf(l) } : null);
+    },
+    set: (key, value) => {
+      const id = this.pieceOpen;
+      if (id === null) return;
+      this.base.setSetting(id, key, value);
+      this.dirty = true;
+    },
+    send: (y) => {
+      const id = this.pieceOpen, l = id === null ? undefined : this.base.getLift(id);
+      if (!l) return NO_STOP;
+      const why = sendTo({ stops: this.stopsOf(l), cage: this.cageOf(l), powered: this.base.liftPowered(l.id), why: this.base.liftNoPower(l.id) ?? undefined }, y);
+      if (why === LIFT_HERE_NOW) {
+        this.onMessage(why);
+        return null;
+      }
+      return why;
+    },
+    contents: () => {
+      const id = this.pieceOpen;
+      if (id === null || this.base.get(id)?.kind !== 'storage') return;
+      this.closePiece();
+      this.storageOpen = id;
+      this.onPanel('storage');
+    },
+  };
+
+  /** Browser checks: opens a piece's full screen as E at its screen would (false for a piece with no screen). */
+  debugOpenScreen(id: number): boolean {
+    if (this.aboard || this.base.screenKindOf(id) === null) return false;
+    this.closePort();
+    if (this.builderOpen) {
+      this.builderOpen = false;
+      this.onBuilder(false);
+    }
+    this.pieceOpen = id;
+    this.onScreen(true);
+    return true;
+  }
+
+  /** Browser checks: sets a piece's setting, as a click on its full screen would (false when refused). */
+  debugSetting(id: number, key: string, value: SettingValue): boolean {
+    if (!this.base.setSetting(id, key, value)) return false;
+    this.dirty = true;
+    return true;
   }
 
   /**
@@ -1826,6 +1923,7 @@ export class GameSession {
    */
   private stepPort(): void {
     if (!this.base.port) this.placePort();
+    if (this.aboard) this.closePiece();
     if (this.portOpen && (this.aboard || !this.lander.nearPort(this.player))) this.closePort();
     const id = this.storageOpen;
     if (id === null) return;
@@ -2335,7 +2433,7 @@ export class GameSession {
    * thing looked at) from a stop calls the cage to the stop nearest your feet ("No power" without). False when no lift
    * is concerned, or you are not at a stop, so E goes on to the rest.
    */
-  private liftE(dir: Vec3): boolean {
+  private liftE(dir: Vec3, screen: number | null): boolean {
     if (this.liftOpen !== null) {
       this.closeLift();
       return true;
@@ -2349,7 +2447,7 @@ export class GameSession {
       return true;
     }
     const l = this.liftLooked(dir);
-    if (!l) return false;
+    if (!l || screen === l.id) return false;
     const stops = this.stopsOf(l), feet = this.player.y, stop = nearestStop(stops, feet);
     if (!stops.length || Math.abs(stop - feet) > T.lift.stopReach) return false;
     const why = b.liftNoPower(l.id);
@@ -2537,6 +2635,7 @@ export class GameSession {
     }
     if (hit.kind === 'module' && this.storageOpen === id) this.closePort();
     if (hit.kind === 'lift' && this.liftOpen === id) this.closeLift();
+    if (this.pieceOpen === id) this.closePiece();
     this.dropRider(hit);
     this.base.pickUp(hit);
     b.startMove(hit);
@@ -2735,6 +2834,7 @@ export class GameSession {
   private die(): void {
     this.closeBuild();
     this.closePort();
+    this.closePiece();
     if (this.builderOpen) {
       this.builderOpen = false;
       this.onBuilder(false);
@@ -3465,9 +3565,10 @@ export class GameSession {
       hatch: !this.aboard && !!this.base.hatchNear(this.chest),
       builder: !this.aboard && !!this.base.builder && this.nearBuilder(this.base.builder),
       port: portHint({ aboard: this.aboard, portOpen: this.portOpen || this.storageOpen !== null, portLooked: this.lander.portLooked(this.eye, this.scene.camera.getWorldDirection(this.ray)) }),
-      storage: storageHint({
-        aboard: this.aboard, portOpen: this.portOpen || this.storageOpen !== null,
-        storageLooked: this.storageLooked(this.scene.camera.getWorldDirection(this.ray)) !== null,
+      screen: screenHint({
+        aboard: this.aboard,
+        open: this.portOpen || this.storageOpen !== null || this.pieceOpen !== null || this.builderOpen || this.liftOpen !== null,
+        screen: this.screenAimed === null ? null : this.screenName(this.screenAimed),
       }),
       room: this.roomLine(),
       build: this.build?.open ? this.buildHud(this.build) : null,

@@ -14,7 +14,7 @@ import { groundLabel } from '../../src/game/equipmentScreen';
 import { loadEnd, moveLoadAt, storeTabs, tabVerdict, type EquipContext } from '../../src/game/equipView';
 import { Lander } from '../../src/game/lander';
 import { buildLander, fitPort } from '../../src/game/landerModel';
-import { equipStores, portGround, portHint, whatE, type EState } from '../../src/game/loadingPort';
+import { equipStores, portGround, portHint, screenHint, whatE, type EState } from '../../src/game/loadingPort';
 import type { ItemKind } from '../../src/game/mass';
 
 const P = T.loadingPort;
@@ -91,20 +91,33 @@ describe('the loading port: looking at it', () => {
 describe('E at the port, the lander and the builder', () => {
   const S: EState = {
     builderOpen: false, portOpen: false, hatch: false, inRoom: false,
-    canBoard: false, portLooked: false, storageLooked: false, builderLooked: false, nearBuilder: false, nearBody: false,
+    canBoard: false, portLooked: false, screenOpen: false, screenLooked: false, builderLooked: false, nearBuilder: false, nearBody: false,
   };
 
   it('opens the hold at the port, even within boarding distance', () => {
     expect(whatE({ ...S, canBoard: true, portLooked: true })).toBe('port');
   });
 
-  it('opens a storage unit looked at, at the port’s priority: before boarding, after a room’s hatch', () => {
-    expect(whatE({ ...S, storageLooked: true })).toBe('storage');
-    expect(whatE({ ...S, canBoard: true, storageLooked: true })).toBe('storage');
-    expect(whatE({ ...S, nearBuilder: true, storageLooked: true })).toBe('storage');
-    expect(whatE({ ...S, hatch: true, inRoom: true, storageLooked: true })).toBe('hatch');
-    // Its screen is the port's: open, E closes it.
-    expect(whatE({ ...S, portOpen: true, storageLooked: true })).toBe('closePort');
+  it('opens a piece’s screen looked at: before boarding, the builder and a room’s hatch; after the port', () => {
+    expect(whatE({ ...S, screenLooked: true })).toBe('screen');
+    expect(whatE({ ...S, canBoard: true, screenLooked: true })).toBe('screen');
+    expect(whatE({ ...S, nearBuilder: true, screenLooked: true })).toBe('screen');
+    expect(whatE({ ...S, hatch: true, screenLooked: true })).toBe('screen');
+    // Looking at a screen is a choice; a room's hatch is only near: the screen wins, and looking away cycles the hatch.
+    expect(whatE({ ...S, hatch: true, inRoom: true, screenLooked: true })).toBe('screen');
+    expect(whatE({ ...S, hatch: true, inRoom: true })).toBe('hatch');
+    expect(whatE({ ...S, portLooked: true, screenLooked: true })).toBe('port');
+    expect(whatE({ ...S, hatch: true, inRoom: true, portLooked: true, screenLooked: true })).toBe('hatch');
+    // A storage unit's column is the port's screen: open, E closes it.
+    expect(whatE({ ...S, portOpen: true, screenLooked: true })).toBe('closePort');
+  });
+
+  it('closes an open piece screen first, whatever else is true', () => {
+    expect(whatE({ ...S, screenOpen: true })).toBe('closeScreen');
+    expect(whatE({
+      builderOpen: true, portOpen: true, hatch: true, inRoom: true, canBoard: true, portLooked: true, screenOpen: true, screenLooked: true,
+      builderLooked: true, nearBuilder: true, nearBody: true,
+    })).toBe('closeScreen');
   });
 
   it('boards looking elsewhere, and works the builder looking at it', () => {
@@ -346,7 +359,7 @@ describe('the loading port is solid', () => {
     const { lander } = world();
     expect(lander.canBoard(lander.spawnPoint())).toBe(true);
     expect(whatE({
-      builderOpen: false, portOpen: false, hatch: false, inRoom: false, storageLooked: false, builderLooked: false, nearBuilder: false, nearBody: false,
+      builderOpen: false, portOpen: false, hatch: false, inRoom: false, screenOpen: false, screenLooked: false, builderLooked: false, nearBuilder: false, nearBody: false,
       canBoard: lander.canBoard({ x: 4.3, y: 1.65, z: 0 }), portLooked: lander.portLooked({ x: 4.3, y: 1.65, z: 0 }, { x: -1, y: -0.35, z: 0 }),
     })).toBe('port');
   });
@@ -358,5 +371,14 @@ describe('the port’s prompt', () => {
     expect(portHint({ aboard: false, portOpen: true, portLooked: true })).toBe(false);
     expect(portHint({ aboard: true, portOpen: false, portLooked: true })).toBe(false);
     expect(portHint({ aboard: false, portOpen: false, portLooked: false })).toBe(false);
+  });
+});
+
+describe('a piece screen’s prompt', () => {
+  it('names the piece looked at outside, not aboard or with a screen open', () => {
+    expect(screenHint({ aboard: false, open: false, screen: 'battery' })).toBe('battery');
+    expect(screenHint({ aboard: true, open: false, screen: 'battery' })).toBeNull();
+    expect(screenHint({ aboard: false, open: true, screen: 'battery' })).toBeNull();
+    expect(screenHint({ aboard: false, open: false, screen: null })).toBeNull();
   });
 });
