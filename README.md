@@ -271,7 +271,7 @@ You build dwellings block by block from the planet's own ground. The design is i
   floor you can stand on beside it (up at the ground when the lift's top stop is down a pit), else at eye height
   beside the top stop's opening. Point at the piece within 3 m and press E for its full screen with its controls; a click applies at once.
   - **Battery:** Charge & give / Only charge / Only give; priority Normal / High / Low (who gives and charges first).
-  - **Solar array:** On / Off.
+  - **Solar array:** On / Off (for its whole row; see Solar rows).
   - **Water extractor and oxygen generator:** On / Off; priority for the solar power left after lamps and lifts; stop
     melting at Full / 90% / 50% of the water store, or keep oxygen at Full / 80% / 50%.
   - **Storage unit:** takes in Anything / Ore only / Blocks only / Nothing (its arm and belts; your hands can still put
@@ -280,6 +280,12 @@ You build dwellings block by block from the planet's own ground. The design is i
 
   Settings are saved and move with a piece; the defaults work as before. The design is in
   [docs/design/equipment-screens.md](docs/design/equipment-screens.md).
+- **Solar rows.** A solar array aimed within 3 m of the end of another array's row snaps into line beside it, edge to
+  edge and turned the same way, and a cable on the ground joins their feet (you step over it). The panels in a row are one
+  array: one pole near any of them powers the lot, and only the first panel keeps a screen, showing the whole row's power
+  and switching all of it on or off. Touching panels may step up or down at most 0.7 m. Taking a panel back from the
+  middle splits the row in two. Rows are found from where the panels stand, so saves are unchanged. The design is in
+  [docs/design/solar-rows.md](docs/design/solar-rows.md).
 - **The build bar.** B opens build mode with a bar of four groups (Power & light, Machines, Moving things, Rooms)
   and, under it, the pieces of the group under the selector. The mouse wheel slides the selector, a left click goes into
   a group or chooses a piece, and a right click goes back. You keep walking while choosing, and the ghost shows the
