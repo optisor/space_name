@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import { buildArm, type ArmModel } from './armModel';
 import { hatchYaw, wirePoint, type Base } from './base';
-import { makeCanvas, paintScreen } from './cockpit';
+import { makeCanvas, paintScreen, paintWorldScreen } from './cockpit';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
 import { liftTop } from './lift';
 import { screenKind } from './pieceSettings';
@@ -400,7 +400,7 @@ export class BaseView {
     s.key = key;
     s.paints++;
     const scr = s.screen;
-    if (scr.canvas && scr.texture && paintScreen(scr.canvas, lines, null)) scr.texture.needsUpdate = true;
+    if (scr.canvas && scr.texture && paintWorldScreen(scr.canvas, lines)) scr.texture.needsUpdate = true;
     return true;
   }
 

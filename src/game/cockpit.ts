@@ -4,6 +4,7 @@ import type { Vec3 } from '../voxel/solidity';
 import { CABIN_HALF_WIDTH, DASH_IDS, focusPose, pickScreen, screenRects, toCabin, type ScreenId, type ScreenRect } from './cockpitLayout';
 import type { ItemId } from '../data/items';
 import type { ScreenLine } from './screens';
+import { worldScreenLayout } from './screenMounts';
 
 export { clampLook, type ScreenId } from './cockpitLayout';
 
@@ -87,6 +88,43 @@ export function paintScreen(canvas: HTMLCanvasElement, lines: readonly ScreenLin
         }
       });
       y += size + row * 0.2;
+    }
+  });
+  return true;
+}
+
+/**
+ * Paints a piece's world screen (equipment screens): the title and its status lines as 4 rows filling the canvas
+ * (`worldScreenLayout`), each line's text shrunk to fit the width, a bar thin under its row's text. Big enough to read
+ * from a few metres. False when the canvas gives no 2D context.
+ */
+export function paintWorldScreen(canvas: HTMLCanvasElement, lines: readonly ScreenLine[]): boolean {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  const W = canvas.width, H = canvas.height, L = worldScreenLayout(W, H, 4);
+  ctx.fillStyle = INK.bg;
+  ctx.fillRect(0, 0, W, H);
+  ctx.textBaseline = 'top';
+  lines.slice(0, 4).forEach((l, i) => {
+    const title = i === 0, top = L.pad + i * L.row, weight = title ? 700 : 500;
+    let px = title ? L.titlePx : L.px;
+    ctx.font = `${weight} ${px}px ${FONT}`;
+    const fitted = L.fit(px, ctx.measureText(l.text).width);
+    if (fitted !== px) ctx.font = `${weight} ${(px = fitted)}px ${FONT}`;
+    ctx.fillStyle = l.warn ? INK.warn : title ? INK.title : INK.text;
+    // Without a bar the text sits in the middle of its row; with one, over the bar at the row's foot.
+    const textTop = l.bar !== undefined ? top + L.gap : top + (L.row - px) / 2;
+    ctx.fillText(l.text, L.pad, textTop, L.width);
+    if (title) {
+      ctx.fillStyle = INK.rule;
+      ctx.fillRect(L.pad, top + L.row - 2, L.width, 2);
+    }
+    if (l.bar !== undefined) {
+      const share = Math.max(0, Math.min(1, Number.isFinite(l.bar) ? l.bar : 0)), by = top + L.row - L.gap - L.bar;
+      ctx.fillStyle = l.warn ? INK.warnTrack : INK.track;
+      ctx.fillRect(L.pad, by, L.width, L.bar);
+      ctx.fillStyle = l.warn ? INK.warn : INK.text;
+      ctx.fillRect(L.pad, by, Math.round(L.width * share), L.bar);
     }
   });
   return true;

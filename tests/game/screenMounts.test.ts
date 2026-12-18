@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MODULES } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base, turn, type Box } from '../../src/game/base';
-import { ScreenPacer, screenBox, screenLooked, screenMount, screenPoint } from '../../src/game/screenMounts';
+import { ScreenPacer, screenBox, screenLooked, screenMount, screenPoint, worldScreenLayout } from '../../src/game/screenMounts';
 import type { Vec3 } from '../../src/voxel/solidity';
 
 const v = (): Vec3 => ({ x: 0, y: 0, z: 0 });
@@ -89,5 +89,28 @@ describe('ScreenPacer', () => {
     expect(p.step(0.3)).toBe(true);
     expect(p.step(0.4)).toBe(false);
     expect(p.step(0.1)).toBe(true);
+  });
+});
+
+describe('worldScreenLayout', () => {
+  it('fills the canvas with 4 rows: the title and 3 status rows, each about a quarter of its height', () => {
+    const [w, h] = T.base.screenPx, L = worldScreenLayout(w, h, 4);
+    expect(L.pad * 2 + L.row * 4).toBeCloseTo(h, 6);
+    expect(L.row).toBeGreaterThan(h * 0.2);
+    // Text far bigger than the hatch screens' (at most 12% of the height a row, 78% of it the font).
+    expect(L.px).toBeGreaterThan(h * 0.12 * 0.78 * 1.4);
+    expect(L.titlePx).toBeLessThan(L.px);
+    expect(L.titlePx).toBeGreaterThan(L.px * 0.7);
+    // A thin bar under its row's text, inside the row.
+    expect(L.bar).toBeGreaterThan(0);
+    expect(L.bar).toBeLessThan(L.row * 0.2);
+    expect(L.px + L.bar + L.gap).toBeLessThanOrEqual(L.row);
+    expect(L.width).toBe(w - 2 * L.pad);
+  });
+
+  it('shrinks text to fit the width', () => {
+    const L = worldScreenLayout(512, 320, 4);
+    expect(L.fit(L.px, L.width / 2)).toBe(L.px);
+    expect(L.fit(L.px, L.width * 2)).toBe(Math.floor(L.px / 2));
   });
 });

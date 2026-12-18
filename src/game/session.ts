@@ -1261,7 +1261,6 @@ export class GameSession {
     return blockRefusal(this.base, { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) });
   }
 
-  /** Browser checks: sets the sun's height factor (0 night, 1 overhead) until the next visit, to force a shortage. */
   /** Browser checks (equipment screens): each piece's world screen lines now, and how many times it was painted. */
   debugScreens(): { id: number; kind: ScreenKind; lines: string[]; paints: number }[] {
     const out: { id: number; kind: ScreenKind; lines: string[]; paints: number }[] = [], w = this.statusNow();
@@ -1272,6 +1271,7 @@ export class GameSession {
     return out;
   }
 
+  /** Browser checks: sets the sun's height factor (0 night, 1 overhead) until the next visit, to force a shortage. */
   debugSun(share: number): number {
     this.sun = Number.isFinite(share) ? Math.max(0, Math.min(1, share)) : 0;
     return this.sun;
@@ -2083,6 +2083,9 @@ export class GameSession {
     this.swapLeft = 0;
     this.menu.open();
     b.start(this.yaw);
+    // The screen looked at on foot is forgotten while build mode aims its own pieces.
+    this.screenAimed = null;
+    this.hideAim();
     this.applyHand();
   }
 
@@ -2092,6 +2095,8 @@ export class GameSession {
     this.putBackMove();
     this.build.close();
     this.hideAim();
+    // Looked for again at the next HUD update.
+    this.screenAimed = null;
     this.applyHand();
   }
 

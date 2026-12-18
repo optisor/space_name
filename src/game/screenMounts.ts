@@ -122,3 +122,22 @@ export class ScreenPacer {
     return true;
   }
 }
+
+/**
+ * A world screen's layout (equipment screens): `rows` rows filling the canvas between a pad, the status text big in
+ * each (the title a little smaller), a thin bar under a row's text, and `fit` to shrink a font whose text, `measured`
+ * px wide at that size, would overrun the width. Read from a few metres, unlike the hatch screens' many small lines.
+ */
+export interface WorldScreenLayout {
+  pad: number; row: number; px: number; titlePx: number; bar: number; gap: number; width: number;
+  fit(px: number, measured: number): number;
+}
+export function worldScreenLayout(w: number, h: number, rows: number): WorldScreenLayout {
+  const pad = Math.round(h * 0.05), row = (h - 2 * pad) / Math.max(1, rows), width = w - 2 * pad;
+  const bar = Math.max(3, Math.round(row * 0.1)), gap = Math.max(2, Math.round(row * 0.06));
+  const px = Math.floor(row - bar - 2 * gap), titlePx = Math.floor(px * 0.82);
+  return {
+    pad, row, px, titlePx, bar, gap, width,
+    fit: (size, measured) => (measured > width ? Math.max(8, Math.floor(size * width / measured)) : size),
+  };
+}
