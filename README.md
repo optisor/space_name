@@ -144,6 +144,7 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
 | X | In build mode, take the piece you point at (it glows, with its name) back into the kit |
 | M | In build mode, move the piece you point at: click sets it down, right-click or Esc puts it back |
 | E at the builder unit | Open its screen (E or Esc closes it) |
+| E at a machine, battery, solar array or lift's screen | Open its full screen with its controls (E or Esc closes it) |
 | E at a hatch | Cycle it (2 s) and step through |
 | ` | Debug panel: tool tier override, charge size and free building |
 
@@ -262,9 +263,22 @@ You build dwellings block by block from the planet's own ground. The design is i
   lying within 5 m, leaving any drop the builder's or an extractor's arm wants. It feeds the builder arm to arm, one
   block at a time and only what the queue needs: straight into the tray when the tray is within its reach, otherwise
   set down where both arms reach for the builder's arm to pick up. A unit with no reach in common with the builder
-  doesn't feed it. Its light is green while it has room and amber when full. Look at it and press E to open its column
+  doesn't feed it. Its light is green while it has room and amber when full. Look at it and press E to open its screen; its Contents button opens its column
   on the equipment screen and move stacks between it, your backpack and the mule. Its contents are saved with the
   base. The design is in [docs/design/logistics.md](docs/design/logistics.md), section 3.
+- **Equipment screens.** Each battery, water extractor, oxygen generator, storage unit, solar array and lift shows its
+  status on a green screen: on its body, on a stand under a solar array's panel, and on a lift's tower above the ring
+  of beams. Point at the piece within 3 m and press E for its full screen with its controls; a click applies at once.
+  - **Battery:** Charge & give / Only charge / Only give; priority Normal / High / Low (who gives and charges first).
+  - **Solar array:** On / Off.
+  - **Water extractor and oxygen generator:** On / Off; priority for the solar power left after lamps and lifts; stop
+    melting at Full / 90% / 50% of the water store, or keep oxygen at Full / 80% / 50%.
+  - **Storage unit:** takes in Anything / Ore only / Blocks only / Nothing (its arm and belts; your hands can still put
+    anything in); its arm Working / Resting; Contents opens its column.
+  - **Lift:** send the cage to any stop; wait where it stopped, or go back to the surface after 20 s idle.
+
+  Settings are saved and move with a piece; the defaults work as before. The design is in
+  [docs/design/equipment-screens.md](docs/design/equipment-screens.md).
 - **The build bar.** B opens build mode with a bar of four groups (Power & light, Machines, Moving things, Rooms)
   and, under it, the pieces of the group under the selector. The mouse wheel slides the selector, a left click goes into
   a group or chooses a piece, and a right click goes back. You keep walking while choosing, and the ghost shows the

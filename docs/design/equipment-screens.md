@@ -111,3 +111,15 @@ Each setting below lists its choices; the first one is the default.
   Lamps and lifts have no priority and are served as today.
 - **"Takes in" governs the arm and belts, not your hands.**
 - **Defaults keep today's behaviour.**
+- **The lift's screen sits above the tower's ring of beams (2.75 m), centred on one face.** An eye-height plate would
+  cross an opening you step out through.
+- **A looked-at screen beats a room's hatch for E.** In a small room the hatch is almost always in reach, so a battery
+  there could never be opened otherwise. Look away from the screen to cycle the hatch.
+- **A resting storage arm still sends items you ordered to the port.** It only stops collecting and feeding the
+  builder.
+- **A switched-off or idle machine still counts as joined to its network**, so the hatch's "Not joined" line works as
+  before.
+- **A lift waiting at the surface counts its 20 s only while it is empty and powered.**
+- **The full screen closes when you walk more than 12 m away, or press B.**
+- **A piece on no network shows "Not joined" on its screen.**
+- **A belt into a storage unit that won't take its rider waits at the end**, as it does for a full unit.
