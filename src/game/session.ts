@@ -29,7 +29,7 @@ import type { PowerNet } from './power';
 import { feedIce } from './baseCost';
 import { NO_SHAPE, extent, type BaseShape } from './baseShape';
 import { BaseView, type CallButton } from './baseView';
-import { LiftCage, liftSides, liftStops, liftTop, nearestStop } from './lift';
+import { LiftCage, liftRoomTop, liftSides, liftStops, liftTop, nearestStop } from './lift';
 import { liftSource, type LiftRide, type LiftSource } from './liftPanel';
 import { liftNearest, muleRefusal, muleSavedParked, ridesCage, stepLifts, stepOff, type LiftStepWorld } from './liftStep';
 import { BeltView } from './beltView';
@@ -2272,7 +2272,8 @@ export class GameSession {
     const hit = pickPiece(this.base, this.eye, dir, T.lift.callReach);
     if (hit?.kind !== 'lift') return null;
     const l = hit.lift, e = this.eye, o = [e.x, e.y, e.z], v = [dir.x, dir.y, dir.z];
-    const t = rayBox(o, v, [l.x, l.y0, l.z], [l.x + l.size, liftTop(l) + 1, l.z + l.size], Infinity);
+    // Its run and its power tower, as it is picked.
+    const t = rayBox(o, v, [l.x, l.y0, l.z], [l.x + l.size, liftRoomTop(l) + 1, l.z + l.size], Infinity);
     const ground = this.scene.dig?.aim(e, dir, T.lift.callReach)?.dist ?? Infinity;
     const pt = this.base.port, pe = extent('port');
     const port = pt ? rayBox(o, v, [pt.x - pe.hx, pt.y, pt.z - pe.hz], [pt.x + pe.hx, pt.y + pe.height, pt.z + pe.hz], Infinity) : Infinity;

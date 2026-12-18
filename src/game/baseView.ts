@@ -6,10 +6,11 @@ import { makeCanvas, paintScreen } from './cockpit';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
 import { liftTop } from './lift';
 import {
-  buildCallButton, buildHatch, buildLiftCage, buildLiftRun, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs, setStoreLight, setUnfold,
+  buildCallButton, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs, setStoreLight, setUnfold,
   type HatchModel, type ModuleModel, type PowerModel,
 } from './moduleModels';
 import type { Cell } from './rooms';
+import type { Vec3 } from '../voxel/solidity';
 import type { ScreenLine } from './screens';
 
 const B = T.base, P = T.power;
@@ -29,8 +30,37 @@ interface Shown { model: ModuleModel; age: number }
  * side of the shaft that cell lies off (a LiftSide: x, z the cell, dx, dz outward).
  */
 export interface CallButton { y: number; x: number; z: number; dx: number; dz: number }
-/** A lift as drawn: its rails, its cage, and its call buttons with what they were built from. */
-interface LiftShown { run: THREE.Group; cage: THREE.Group; buttons: THREE.Group | null; key: string }
+/**
+ * An empty line mesh with room for `max` hanging wires (written by `writeWire`). Its points are world points that change
+ * with the wires: no bounds kept up to date, so never culled.
+ */
+export function wireLines<M extends THREE.Material>(max: number, material: M): THREE.LineSegments<THREE.BufferGeometry, M> {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(max * P.wireSegments * 2 * 3), 3));
+  geo.setDrawRange(0, 0);
+  const lines = new THREE.LineSegments(geo, material);
+  lines.frustumCulled = false;
+  return lines;
+}
+
+/**
+ * Writes one wire from `a` to `b` into a line mesh's positions from `k`: wireSegments straight pieces, the middle
+ * hanging wireSag of the span below the straight line (a parabola). The next free index.
+ */
+export function writeWire(arr: Float32Array, k: number, a: Vec3, b: Vec3): number {
+  const n = P.wireSegments, sag = P.wireSag * Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+  // Each piece's two ends: point i/n of the curve goes out once for i = 0 and n, twice between.
+  for (let v = 0; v < 2 * n; v++) {
+    const t = ((v + 1) >> 1) / n;
+    arr[k++] = a.x + (b.x - a.x) * t;
+    arr[k++] = a.y + (b.y - a.y) * t - 4 * sag * t * (1 - t);
+    arr[k++] = a.z + (b.z - a.z) * t;
+  }
+  return k;
+}
+
+/** A lift as drawn: its rails, its power tower, its cage, and its call buttons with what they were built from. */
+interface LiftShown { run: THREE.Group; tower: THREE.Group; cage: THREE.Group; buttons: THREE.Group | null; key: string }
 
 /** A hatch screen's canvas, texture and unlit material, as the cockpit's (no canvas in node tests). */
 function makeScreen(): Screen {
@@ -131,12 +161,7 @@ export class BaseView {
     this.leak = new LeakMarker(add, detach);
     this.portArm = buildArm(mats);
     add(this.portArm.root, MODULE_KEY);
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P.maxWires * P.wireSegments * 2 * 3), 3));
-    geo.setDrawRange(0, 0);
-    this.wireLines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: P.colours.wire }));
-    // Its points are world points that change with the wires: no bounds kept up to date, so never culled.
-    this.wireLines.frustumCulled = false;
+    this.wireLines = wireLines(P.maxWires, new THREE.LineBasicMaterial({ color: P.colours.wire }));
     add(this.wireLines, MODULE_KEY);
   }
 
@@ -150,8 +175,8 @@ export class BaseView {
     this.wireLines.visible = this.wireLines.geometry.drawRange.count > 0;
   }
 
-  /** A lift's rails, cage and call buttons, by its id. */
-  liftModel(id: number): { run: THREE.Group; cage: THREE.Group; buttons: THREE.Group | null } | undefined {
+  /** A lift's rails, power tower, cage and call buttons, by its id. */
+  liftModel(id: number): { run: THREE.Group; tower: THREE.Group; cage: THREE.Group; buttons: THREE.Group | null } | undefined {
     return this.liftShown.get(id);
   }
 
@@ -319,7 +344,7 @@ export class BaseView {
     }
   }
 
-  /** Rails and a cage for lifts new since the last call; those taken back are freed. */
+  /** Rails, a power tower and a cage for lifts new since the last call; those taken back are freed. */
   private syncLifts(base: Base): void {
     for (const [id, s] of this.liftShown) {
       if (base.getLift(id)) continue;
@@ -330,20 +355,23 @@ export class BaseView {
       if (this.liftShown.has(l.id)) continue;
       // A big lift's rails and cage span its 2 × 2 (edit and big lift, 4), from its footprint's middle.
       const n = l.size, run = buildLiftRun(this.mats, liftTop(l) + 1 - l.y0, n), cage = buildLiftCage(this.mats, n);
+      // The power tower stands on the top stop's floor, over the run (lift power tower).
+      const tower = buildLiftTower(this.mats, n);
       run.position.set(l.x + n / 2, l.y0, l.z + n / 2);
+      tower.position.set(l.x + n / 2, l.y1, l.z + n / 2);
       cage.position.set(l.x + n / 2, l.cage, l.z + n / 2);
-      for (const o of [run, cage]) {
+      for (const o of [run, tower, cage]) {
         o.traverse((c) => {
           if (c instanceof THREE.Mesh) c.castShadow = c.receiveShadow = true;
         });
         this.add(o, MODULE_KEY);
       }
-      this.liftShown.set(l.id, { run, cage, buttons: null, key: '' });
+      this.liftShown.set(l.id, { run, tower, cage, buttons: null, key: '' });
     }
   }
 
   private freeLift(s: LiftShown): void {
-    for (const o of [s.run, s.cage, s.buttons]) {
+    for (const o of [s.run, s.tower, s.cage, s.buttons]) {
       if (!o) continue;
       this.detach(o);
       disposeGeometry(o);
@@ -370,24 +398,16 @@ export class BaseView {
    */
   private drawWires(base: Base): void {
     const pos = this.wireLines.geometry.getAttribute('position') as THREE.BufferAttribute, arr = pos.array as Float32Array;
-    const n = P.wireSegments;
     let k = 0, drawn = 0;
     for (const w of base.wires) {
       if (drawn >= P.maxWires) break;
       const a = wirePoint(base, w.a), b = wirePoint(base, w.b);
       if (!a || !b) continue;
-      const sag = P.wireSag * Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-      // Each piece's two ends: point i/n of the curve goes out once for i = 0 and n, twice between.
-      for (let v = 0; v < 2 * n; v++) {
-        const t = ((v + 1) >> 1) / n;
-        arr[k++] = a.x + (b.x - a.x) * t;
-        arr[k++] = a.y + (b.y - a.y) * t - 4 * sag * t * (1 - t);
-        arr[k++] = a.z + (b.z - a.z) * t;
-      }
+      k = writeWire(arr, k, a, b);
       drawn++;
     }
     pos.needsUpdate = true;
-    this.wireLines.geometry.setDrawRange(0, drawn * n * 2);
+    this.wireLines.geometry.setDrawRange(0, drawn * P.wireSegments * 2);
     this.wireLines.visible = !this.isWarmed || drawn > 0;
   }
 

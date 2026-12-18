@@ -8,7 +8,7 @@ import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './item
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
 import { buildBeltMetre, buildUpBeltMetre } from './beltView';
-import { BUILD_VIEW, buildHatch, buildLiftCage, buildLiftRun, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs } from './moduleModels';
+import { BUILD_VIEW, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs } from './moduleModels';
 
 /**
  * Item pictures (equipment design, 1 and 9): every item rendered once at start from its own model, on an offscreen
@@ -191,11 +191,13 @@ export function makeBuildIcons(stage: Stage): BuildIcons {
     if (k === 'hatch') root = buildHatch(stage.mats).root;
     else if (k === 'belt') root = buildBeltMetre(stage.mats);
     else if (k === 'upbelt') root = buildUpBeltMetre(stage.mats);
-    // The lift (mines stage 4): its cage on a short run of rails; the big lift (edit and big lift, 4) its 2 × 2 one.
+    // The lift (mines stage 4): its cage at the top stop, a metre of rails below it and its power tower over it (lift
+    // power tower); the big lift (edit and big lift, 4) its 2 × 2 one.
     else if (k === 'lift' || k === 'biglift') {
-      const n = k === 'biglift' ? 2 : 1;
-      root = buildLiftRun(stage.mats, T.lift.cageHeight + 0.6, n);
-      root.add(buildLiftCage(stage.mats, n));
+      const n = k === 'biglift' ? 2 : 1, run = buildLiftRun(stage.mats, 1 + Math.ceil(T.lift.cageHeight), n);
+      run.position.y = -1;
+      root = new THREE.Group();
+      root.add(run, buildLiftCage(stage.mats, n), buildLiftTower(stage.mats, n));
     }
     else if (k === 'pole') root = buildPole(stage.mats, false).root;
     else if (k === 'lamp' || k === 'polelamp') {

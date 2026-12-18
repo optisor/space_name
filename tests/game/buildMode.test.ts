@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { BUILD_KINDS } from '../../src/data/modules';
-import { Base, MOUNT_SIDES, dirFacing, planLamp, planPole, type BeltEnv, type HatchEnv, type PlaceEnv, type PowerEnv } from '../../src/game/base';
+import { Base, MOUNT_SIDES, NEW_NODE, accessPoint, dirFacing, liftSocket, planLamp, planPole, polePoint, type BeltEnv, type LiftPlacement, type Placement, type HatchEnv, type PlaceEnv, type PowerEnv } from '../../src/game/base';
 import { BuildMode, aimUpBeltCell, snapYaw, type BuildEnv } from '../../src/game/buildMode';
 import { ModelMaterials } from '../../src/game/itemModels';
 import { liftTop } from '../../src/game/lift';
@@ -30,13 +30,16 @@ const l = Math.hypot(1.65, 6);
 const AT_GROUND = { x: 0, y: -1.65 / l, z: -6 / l };
 const UP = { x: 0, y: 1, z: 0 };
 
+/** A build mode whose ghost models go in `added`, and its planned wires' line mesh in `lines`. */
 function mode() {
-  const added: THREE.Object3D[] = [];
-  const b = new BuildMode((o) => void added.push(o), (o) => {
-    const i = added.indexOf(o);
-    if (i >= 0) added.splice(i, 1);
+  const added: THREE.Object3D[] = [], lines: THREE.Object3D[] = [];
+  const b = new BuildMode((o) => void (o instanceof THREE.LineSegments ? lines : added).push(o), (o) => {
+    for (const list of [added, lines]) {
+      const i = list.indexOf(o);
+      if (i >= 0) list.splice(i, 1);
+    }
   }, new ModelMaterials());
-  return { b, added };
+  return { b, added, lines };
 }
 const colourOf = (o: THREE.Object3D): number => {
   const found: THREE.MeshBasicMaterial[] = [];
@@ -341,7 +344,9 @@ describe('build mode', () => {
     const ghost = added[0];
     expect(ghost.visible).toBe(true);
     expect(colourOf(ghost)).toBe(T.base.ghostOk);
-    const box = new THREE.Box3().setFromObject(ghost);
+    // Its run (the first child; the tower stands over it) from the bottom to the top of the cage's room.
+    ghost.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(ghost.children[0]);
     expect(box.min.y).toBeCloseTo(-10, 1);
     expect(box.max.y).toBeCloseTo(liftTop(p as { y1: number }) + 1, 1);
     expect(box.min.x).toBeGreaterThan(-0.05);
@@ -372,7 +377,7 @@ describe('build mode', () => {
     expect(box.max.z).toBeGreaterThan(1.9);
     // Its own 2 × 2 rails, as thin as the small lift's: not the small run stretched.
     const rails: THREE.Mesh[] = [];
-    added[0].traverse((c) => void (c instanceof THREE.Mesh && rails.push(c)));
+    added[0].children[0].traverse((c) => void (c instanceof THREE.Mesh && rails.push(c)));
     expect(rails).toHaveLength(4);
     expect(added[0].scale.x).toBe(1);
     expect(new THREE.Box3().setFromObject(rails[0]).getSize(new THREE.Vector3()).x).toBeCloseTo(T.lift.post * 0.7, 6);
@@ -385,10 +390,73 @@ describe('build mode', () => {
     expect(b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, { ...env({ cell: { x: 0, y: -10, z: 1 } }), lift })).toMatchObject({ size: 2, why: null });
   });
 
-  it('takes its ghost out on dispose', () => {
-    const { b, added } = mode();
+  it('takes its ghost and its wires out on dispose', () => {
+    const { b, added, lines } = mode();
+    expect(lines).toHaveLength(1);
     b.dispose();
     expect(added).toHaveLength(0);
+    expect(lines).toHaveLength(0);
+  });
+
+  it("stands a lift's power tower, unscaled, on its planned top stop, and shows the wires it would make", () => {
+    const { b, added, lines } = mode();
+    const open = (x: number, y: number, z: number) => y >= 0 || (x === 0 && z === 0 && y >= -10);
+    const lift = { open, surface: () => 0, short: () => null, lander: { x: 0, y: 0, z: 0 } };
+    // Shown (empty) from the start, so its material compiles while the shaders warm.
+    expect(lines[0].visible).toBe(true);
+    b.start(0);
+    b.choose(BUILD_KINDS.indexOf('lift'));
+    // No node near: green, no wires shown.
+    const base = new Base();
+    expect(b.update(0.016, base, EYE, AT_GROUND, FLAT, { ...env({ cell: { x: 0, y: -10, z: 0 } }), lift })).toMatchObject({ why: null, wires: [] });
+    expect(lines[0].visible).toBe(false);
+    const box = new THREE.Box3().setFromObject(added[0]);
+    expect(box.max.y).toBeGreaterThanOrEqual(T.lift.tower.height);
+    expect(box.max.y).toBeLessThan(T.lift.tower.height + 0.6);
+    // The tower's legs are its full height (not stretched with the run).
+    const tall: THREE.Mesh[] = [];
+    added[0].traverse((c) => {
+      if (c instanceof THREE.Mesh && Math.abs(new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y - T.lift.tower.height) < 1e-5) tall.push(c);
+    });
+    expect(tall).toHaveLength(4);
+    for (const leg of tall) expect(new THREE.Box3().setFromObject(leg).min.y).toBeCloseTo(0, 5);
+    // A pole 3 m off: the planned wire runs from the socket to its wire point, hanging as the base's wires do.
+    const pole = base.addPole({ x: 3, y: 0, z: 0, bracket: false, fromKit: true, face: 0 });
+    const p = b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, { ...env({ cell: { x: 0, y: -10, z: 0 } }), lift }) as LiftPlacement;
+    expect(p.wires).toEqual([{ a: NEW_NODE, b: pole.id }]);
+    const w = lines[0] as THREE.LineSegments;
+    expect(w.visible).toBe(true);
+    expect(w.geometry.drawRange.count).toBe(T.power.wireSegments * 2);
+    const pos = w.geometry.getAttribute('position'), s = liftSocket(p), e = polePoint(pole), last = T.power.wireSegments * 2 - 1;
+    expect([pos.getX(0), pos.getY(0), pos.getZ(0)]).toEqual([s.x, s.y, s.z].map(Math.fround));
+    expect(pos.getX(last)).toBeCloseTo(e.x, 5);
+    expect(pos.getY(last)).toBeCloseTo(e.y, 5);
+    expect((w.material as THREE.LineBasicMaterial).color.getHex()).toBe(T.base.ghostOk);
+    // Red: no wires shown; closing hides them.
+    b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, { ...env({ cell: { x: 5, y: -1, z: 0 } }), lift: { ...lift, open: (x, y, z) => open(x, y, z) || (x === 5 && z === 0 && y === -1) } });
+    expect(w.visible).toBe(false);
+    b.update(T.base.recheck, base, EYE, AT_GROUND, FLAT, { ...env({ cell: { x: 0, y: -10, z: 0 } }), lift });
+    expect(w.visible).toBe(true);
+    b.close();
+    expect(w.visible).toBe(false);
+  });
+
+  it("shows a pole's and a solar array's planned wires the same way", () => {
+    const { b, lines } = mode();
+    const base = new Base(), pole = base.addPole({ x: 24, y: 0, z: 0, bracket: false, fromKit: true, face: 0 });
+    b.start(0);
+    b.choose(BUILD_KINDS.indexOf('pole'));
+    const p = b.update(0.016, base, EYE, AT_GROUND, FLAT, env())!;
+    expect(p).toMatchObject({ kind: 'pole', why: null, wires: [{ a: NEW_NODE, b: pole.id }] });
+    expect(lines[0].visible).toBe(true);
+    b.choose(BUILD_KINDS.indexOf('solar'));
+    const s = b.update(0.016, base, EYE, AT_GROUND, FLAT, env()) as Placement;
+    expect(s.why).toBeNull();
+    expect(s.wires).toEqual([{ a: NEW_NODE, b: pole.id }]);
+    expect(lines[0].visible).toBe(true);
+    const pos = (lines[0] as THREE.LineSegments).geometry.getAttribute('position'), a = accessPoint(s);
+    expect(pos.getX(0)).toBeCloseTo(a.x, 5);
+    expect(pos.getY(0)).toBeCloseTo(a.y, 5);
   });
 });
 

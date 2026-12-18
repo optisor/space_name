@@ -3,14 +3,16 @@ import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import {
-  TOO_FULL, aimGround, dirFacing, hatchYaw, pieceKind, plan, planBelt, planHatch, pickPieceT, inSight, planLamp, planLift, planPole, planUpBelt, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
+  NEW_NODE, TOO_FULL, accessPoint, aimGround, liftSocket, polePoint, wirePoint, dirFacing, hatchYaw, pieceKind, plan, planBelt, planHatch, pickPieceT, inSight, planLamp, planLift, planPole, planUpBelt, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
   type HatchPlacement, type LampPlacement, type LiftEnv, type LiftPlacement, type Piece, type PlaceEnv, type Placement, type PolePlacement, type PowerEnv,
 } from './base';
-import { MODULE_KEY } from './baseView';
+import { MODULE_KEY, wireLines, writeWire } from './baseView';
 import { buildBeltMetre, buildUpBeltMetre } from './beltView';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
 import { liftTop } from './lift';
-import { buildHatch, buildLiftRun, buildModule, buildPole, buildPoleLamp, buildWallLamp, ghostMaterial, mountOn, paintGhost, setLegs, type ModuleModel } from './moduleModels';
+import {
+  buildHatch, buildLiftGhost, buildModule, buildPole, buildPoleLamp, buildWallLamp, ghostMaterial, ghostWireMaterial, mountOn, paintGhost, setLegs, type ModuleModel,
+} from './moduleModels';
 import type { Solidity } from './player';
 import type { Cell } from './rooms';
 
@@ -26,6 +28,17 @@ export const snapYaw = (yaw: number): number => Math.round(yaw / STEP) * STEP;
 export type BuildPlacement = Placement | HatchPlacement | BeltPlacement | PolePlacement | LampPlacement | LiftPlacement;
 /** Which ghost model a placement needs: a bracket's differs from a floor pole's. */
 type GhostKind = BuildKind | 'bracket';
+/** A ghost: its model, a machine's legs and body, and a lift's run (scaled up its shaft) and tower (lifted to its top). */
+interface Ghost { root: THREE.Object3D; model: ModuleModel | null; run?: THREE.Object3D; tower?: THREE.Object3D }
+/** The most planned wires a ghost shows. */
+const GHOST_WIRES = 16;
+
+/** Where a placement's planned wires start: a pole's wire point, a source's access point, a lift's socket; else null. */
+function plannedWirePoint(p: BuildPlacement): Vec3 | null {
+  if (p.kind === 'lift') return liftSocket(p);
+  if (p.kind === 'pole') return polePoint(p);
+  return 'legs' in p && p.wires ? accessPoint(p) : null;
+}
 /**
  * What the ghost needs: the machines' placing world, the hatches', the belts'; the cell in front of the aimed face (a
  * hatch's), and the cell a block would go into where you aim (a belt's: the aimed partial ground itself, as a block
@@ -102,13 +115,17 @@ export class BuildMode {
   private yawBefore = 0;
   placement: BuildPlacement | null = null;
   private readonly material = ghostMaterial();
+  /** The wires the placement would make (lift power tower), in the ghost's colours, drawn as the base's wires hang. */
+  readonly wires = wireLines(GHOST_WIRES, ghostWireMaterial());
   private ghostKind: GhostKind = 'solar';
-  private ghost: { root: THREE.Object3D; model: ModuleModel | null };
+  private ghost: Ghost;
   private since = Infinity;
   private readonly last = { x: NaN, y: NaN, z: NaN, yaw: NaN, kind: '', rev: -1 };
 
   constructor(private readonly add: Add, private readonly detach: Detach, private readonly mats: ModelMaterials) {
     this.ghost = this.makeGhost(this.ghostKind);
+    // In the scene (shown, empty) from the start too, so its material compiles while the shaders warm.
+    add(this.wires, MODULE_KEY);
   }
 
   get kind(): BuildKind {
@@ -153,6 +170,7 @@ export class BuildMode {
 
   hide(): void {
     this.ghost.root.visible = false;
+    this.wires.visible = false;
   }
 
   /** Choose the kind at this index of BUILD_KINDS; false for no such kind. */
@@ -214,7 +232,7 @@ export class BuildMode {
         // A big lift's 2 × 2 lies away from you from the aimed cell (edit and big lift, 4).
         : isLift ? planLift(base, hit, env.lift!, kind === 'biglift' ? 2 : 1, dir)
         : plan(base, kind, hit, this.yaw, env.place);
-      this.show(this.placement);
+      this.show(this.placement, base);
     }
     return this.placement;
   }
@@ -223,9 +241,12 @@ export class BuildMode {
     this.detach(this.ghost.root);
     disposeGeometry(this.ghost.root);
     this.material.dispose();
+    this.detach(this.wires);
+    this.wires.geometry.dispose();
+    this.wires.material.dispose();
   }
 
-  private show(p: BuildPlacement): void {
+  private show(p: BuildPlacement, base: Base): void {
     const kind: GhostKind = p.kind === 'pole' && p.bracket ? 'bracket' : p.kind === 'belt' && p.up ? 'upbelt'
       : p.kind === 'lift' && p.size === 2 ? 'biglift' : p.kind;
     if (this.ghostKind !== kind) {
@@ -238,10 +259,11 @@ export class BuildMode {
     g.root.scale.set(1, 1, 1);
     if (p.kind === 'lift') {
       // The whole run: the 1 m rails of its size (a big lift's at its 2 × 2's outer corners) stretched from the bottom
-      // cells' floor to the top of the cage's room.
+      // cells' floor to the top of the cage's room; the power tower, unscaled, on the planned top stop's floor.
       g.root.position.set(p.x + p.size / 2, p.y0, p.z + p.size / 2);
       g.root.quaternion.identity();
-      g.root.scale.set(1, liftTop(p) + 1 - p.y0, 1);
+      g.run!.scale.set(1, liftTop(p) + 1 - p.y0, 1);
+      g.tower!.position.y = p.y1 - p.y0;
     } else if (p.kind === 'hatch' || p.kind === 'belt') {
       // (An upright metre's placement is a belt's, with `up`.)
       // A belt metre's ghost rests on its floor.
@@ -261,15 +283,38 @@ export class BuildMode {
     }
     g.root.visible = true;
     this.material.color.setHex(p.why ? B.ghostBad : B.ghostOk);
+    this.showWires(p, base);
   }
 
-  private makeGhost(kind: GhostKind): { root: THREE.Object3D; model: ModuleModel | null } {
-    const g = kind === 'hatch' ? { root: buildHatch(this.mats).root, model: null } : kind === 'belt' ? { root: buildBeltMetre(this.mats), model: null }
+  /**
+   * The wires a green placement would make (lift power tower), each from its wire point to the node's, hanging as the
+   * base's wires do; none for a red one or a piece that makes none.
+   */
+  private showWires(p: BuildPlacement, base: Base): void {
+    const lines = this.wires, pos = lines.geometry.getAttribute('position'), arr = pos.array as Float32Array;
+    const wires = !p.why && 'wires' in p ? p.wires : undefined, from = wires ? plannedWirePoint(p) : null;
+    let k = 0, drawn = 0;
+    if (wires && from) {
+      for (const w of wires) {
+        if (drawn >= GHOST_WIRES) break;
+        const to = wirePoint(base, w.a === NEW_NODE ? w.b : w.a);
+        if (!to) continue;
+        k = writeWire(arr, k, from, to);
+        drawn++;
+      }
+    }
+    pos.needsUpdate = true;
+    lines.geometry.setDrawRange(0, drawn * T.power.wireSegments * 2);
+    lines.visible = drawn > 0;
+  }
+
+  private makeGhost(kind: GhostKind): Ghost {
+    const g: Ghost = kind === 'hatch' ? { root: buildHatch(this.mats).root, model: null } : kind === 'belt' ? { root: buildBeltMetre(this.mats), model: null }
       : kind === 'upbelt' ? { root: buildUpBeltMetre(this.mats), model: null }
       : kind === 'pole' || kind === 'bracket' ? { root: buildPole(this.mats, kind === 'bracket').root, model: null }
       : kind === 'lamp' ? { root: buildWallLamp(this.mats).root, model: null }
       : kind === 'polelamp' ? { root: buildPoleLamp(this.mats).root, model: null }
-      : kind === 'lift' || kind === 'biglift' ? { root: buildLiftRun(this.mats, 1, kind === 'biglift' ? 2 : 1), model: null } : (() => {
+      : kind === 'lift' || kind === 'biglift' ? { ...buildLiftGhost(this.mats, kind === 'biglift' ? 2 : 1), model: null } : (() => {
       const m = buildModule(kind, this.mats);
       return { root: m.root, model: m };
     })();

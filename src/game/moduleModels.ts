@@ -283,6 +283,57 @@ export function buildLiftCage(mats: ModelMaterials, size = 1): THREE.Group {
 }
 
 /**
+ * A lift's power tower (lift power tower): a mine headframe over the top of its shaft. Its origin is the middle of the
+ * top stop's floor (y1), its footprint `size` m square like the run's.
+ * - Four steel legs at the outer corners, the run's steel a little thicker (thinner than the cage's posts, which slide
+ *   over them at the top stop), from 0 up to lift.tower.height.
+ * - A ring of 4 beams at lift.tower.clear, over the cage and the head of anyone stepping out, and one at the top.
+ * - X braces on each side between the two rings; below the lower ring only the legs, so the sides stay open.
+ * - Two head beams across the top carrying a sheave wheel on its side (axle along z) in bearing blocks.
+ * - A dark socket box round the +x/+z leg at lift.tower.socket (the wire point, `liftSocket`), with a lit mark on its
+ *   two outer faces.
+ * Only the run's and the cage's materials; no lights.
+ */
+export function buildLiftTower(mats: ModelMaterials, size = 1): THREE.Group {
+  const root = new THREE.Group(), L = T.lift, TW = L.tower, p = L.post, o = size / 2 - p / 2, h = TW.height;
+  const steel = mats.get(PC.pole, { metal: 0.5, rough: 0.45 }), frame = mats.get(C.trim, { metal: 0.4, rough: 0.5 });
+  const dark = mats.get(C.dark), glow = mats.get(C.glow, { glow: true });
+  const b = 0.06, t = 0.04, span = 2 * o;
+  // Between the rails' width and the cage's posts', so the cage at the top stop hides them (no faces in one plane).
+  const leg = p * 0.85;
+  for (const [sx, sz] of CORNERS) part(new THREE.BoxGeometry(leg, h, leg), steel, root, sx * o, h / 2, sz * o);
+  // The two rings, their beams from leg to leg.
+  for (const y of [TW.clear - b / 2, h - b / 2]) {
+    for (const s of [-1, 1]) {
+      part(new THREE.BoxGeometry(span, b, b), frame, root, 0, y, s * o);
+      part(new THREE.BoxGeometry(b, b, span), frame, root, s * o, y, 0);
+    }
+  }
+  // An X on each side between the rings' middles.
+  const dy = h - TW.clear, len = Math.hypot(span, dy), a = Math.atan2(dy, span), my = (TW.clear + h - b) / 2;
+  for (const s of [-1, 1]) {
+    for (const d of [-1, 1]) {
+      part(new THREE.BoxGeometry(len, t, t), frame, root, 0, my, s * o).rotation.z = d * a;
+      part(new THREE.BoxGeometry(t, t, len), frame, root, s * o, my, 0).rotation.x = d * a;
+    }
+  }
+  // The head frame: two beams along x on the top ring, bearing blocks on them, and the sheave wheel between.
+  const hb = 0.1, gap = 0.08, r = 0.2 + 0.1 * size, wy = h + hb + 0.06;
+  for (const s of [-1, 1]) {
+    part(new THREE.BoxGeometry(span, hb, 0.06), frame, root, 0, h + hb / 2, s * gap);
+    part(new THREE.BoxGeometry(0.1, 0.06, 0.07), frame, root, 0, h + hb + 0.03, s * gap);
+  }
+  part(new THREE.CylinderGeometry(r, r, 0.06, 16), dark, root, 0, wy, 0).rotation.x = Math.PI / 2;
+  part(new THREE.CylinderGeometry(0.025, 0.025, 2 * gap + 0.07, 8), frame, root, 0, wy, 0).rotation.x = Math.PI / 2;
+  // The socket box, round the +x/+z leg, and its lit mark on each outer face.
+  const sb = 0.15, sc = size / 2 - p, so = sc + sb / 2 + 0.008;
+  part(new THREE.BoxGeometry(sb, 0.2, sb), dark, root, sc, TW.socket, sc);
+  part(new THREE.BoxGeometry(0.006, 0.04, 0.06), glow, root, so, TW.socket + 0.04, sc);
+  part(new THREE.BoxGeometry(0.06, 0.04, 0.006), glow, root, sc, TW.socket + 0.04, so);
+  return root;
+}
+
+/**
  * A lift's call button (mines stage 4): a small plate with a lit button, its back at the origin and its front facing
  * +z, so it is turned to face out of the shaft into a stop's opening.
  */
@@ -296,6 +347,21 @@ export function buildCallButton(mats: ModelMaterials): THREE.Group {
 /** The ghost's one see-through material; its colour turns green or red (a uniform: no new program). */
 export function ghostMaterial(): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({ color: B.ghostOk, transparent: true, opacity: B.ghostOpacity, depthWrite: false });
+}
+
+/** The ghost's planned wires' see-through line material, in the ghost's green (wires show only on a green ghost). */
+export function ghostWireMaterial(): THREE.LineBasicMaterial {
+  return new THREE.LineBasicMaterial({ color: B.ghostOk, transparent: true, opacity: B.ghostOpacity, depthWrite: false });
+}
+
+/**
+ * A lift's build ghost: its 1 m run (scaled up the run by the caller) and its power tower, unscaled, which the caller
+ * lifts to the planned top stop. The origin is the middle of the bottom cells' floor.
+ */
+export function buildLiftGhost(mats: ModelMaterials, size = 1): { root: THREE.Group; run: THREE.Group; tower: THREE.Group } {
+  const root = new THREE.Group(), run = buildLiftRun(mats, 1, size), tower = buildLiftTower(mats, size);
+  root.add(run, tower);
+  return { root, run, tower };
 }
 
 /** Draws every mesh of a model in the ghost's material, casting and taking no shadow. */

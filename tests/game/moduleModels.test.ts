@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MODULES, MODULE_KINDS } from '../../src/data/modules';
 import { ModelMaterials } from '../../src/game/itemModels';
 import { TUNING as T } from '../../src/data/tuning';
-import { buildLiftCage, buildLiftRun, buildModule, ghostMaterial, paintGhost, setLegs, setUnfold } from '../../src/game/moduleModels';
+import { buildLiftCage, buildLiftRun, buildLiftTower, buildModule, ghostMaterial, paintGhost, setLegs, setUnfold } from '../../src/game/moduleModels';
 
 describe('machine models', () => {
   it("builds every machine within its size (a source's mast aside), on four legs, in the shared materials", () => {
@@ -89,5 +89,64 @@ describe('lift models', () => {
     expect(posts).toHaveLength(4);
     for (const p of posts) expect(Math.abs(p.position.x)).toBeCloseTo(1 - T.lift.post / 2, 9);
     expect(new Set(meshes(cage).map((m) => m.material))).toEqual(new Set(meshes(small).map((m) => m.material)));
+  });
+  describe("the lift's power tower", () => {
+    const TW = T.lift.tower;
+    for (const n of [1, 2]) {
+      it(`stands over a ${n} × ${n} run: legs at the outer corners, its top at height, open below clear`, () => {
+        const mats = new ModelMaterials(), tower = buildLiftTower(mats, n), run = meshes(buildLiftRun(mats, 1, n));
+        const all = meshes(tower), o = n / 2 - T.lift.post / 2;
+        const legs = all.filter((m) => Math.abs(size(m).y - TW.height) < 1e-5);
+        expect(legs).toHaveLength(4);
+        for (const l of legs) {
+          expect(Math.abs(l.position.x)).toBeCloseTo(o, 9);
+          expect(Math.abs(l.position.z)).toBeCloseTo(o, 9);
+          expect(new THREE.Box3().setFromObject(l).min.y).toBeCloseTo(0, 6);
+          // The same steel as the rails, a little thicker.
+          expect(l.material).toBe(run[0].material);
+          expect(size(l).x).toBeGreaterThan(size(run[0]).x);
+          // Thinner than the cage's posts, which pass over them at the top stop.
+          expect(size(l).x).toBeLessThan(T.lift.post);
+        }
+        expect(new Set(legs.map((l) => `${Math.sign(l.position.x)},${Math.sign(l.position.z)}`)).size).toBe(4);
+        // Its frame tops out at height (the sheave wheel may sit a little over it), and stays in its footprint.
+        const box = new THREE.Box3().setFromObject(tower);
+        expect(box.min.y).toBeCloseTo(0, 6);
+        expect(box.max.y).toBeGreaterThanOrEqual(TW.height - 1e-6);
+        expect(box.max.y).toBeLessThanOrEqual(TW.height + 0.6);
+        // (the socket box and its mark stand at most 2 cm proud of the +x/+z corner)
+        expect(box.max.x).toBeLessThanOrEqual(n / 2 + 0.02);
+        expect(box.min.x).toBeGreaterThanOrEqual(-n / 2 - 1e-6);
+        expect(box.min.z).toBeGreaterThanOrEqual(-n / 2 - 1e-6);
+        // Nothing but the legs reaches below the ring at clear: the sides stay open over the top stop.
+        for (const m of all) {
+          if (legs.includes(m)) continue;
+          expect(new THREE.Box3().setFromObject(m).min.y).toBeGreaterThanOrEqual(TW.clear - T.lift.post - 1e-6);
+        }
+        // A ring at clear and one at height: beams across the whole side at each.
+        for (const y of [TW.clear, TW.height]) {
+          const ring = all.filter((m) => !legs.includes(m) && Math.abs(new THREE.Box3().setFromObject(m).max.y - y) < T.lift.post + 1e-6
+            && Math.max(size(m).x, size(m).z) >= n - 2 * T.lift.post - 1e-6 && size(m).y < 0.2);
+          expect(ring.length).toBeGreaterThanOrEqual(4);
+        }
+        // A sheave wheel on its side on top, and a lit mark at the socket on the +x/+z leg.
+        expect(all.some((m) => m.geometry instanceof THREE.CylinderGeometry && m.position.y > TW.height - 0.1)).toBe(true);
+        const glow = all.filter((m) => (m.material as THREE.MeshStandardMaterial).emissiveIntensity > 0
+          && (m.material as THREE.MeshStandardMaterial).emissive.getHex() !== 0);
+        expect(glow.length).toBeGreaterThanOrEqual(1);
+        for (const g of glow) {
+          expect(g.position.y).toBeCloseTo(TW.socket, 0);
+          expect(g.position.x).toBeGreaterThan(0);
+          expect(g.position.z).toBeGreaterThan(0);
+        }
+      });
+    }
+
+    it('uses only the run\'s and the cage\'s materials', () => {
+      const mats = new ModelMaterials();
+      const known = new Set([...meshes(buildLiftRun(mats, 1)), ...meshes(buildLiftCage(mats))].map((m) => m.material));
+      for (const m of meshes(buildLiftTower(mats, 2))) expect(known.has(m.material)).toBe(true);
+      for (const m of meshes(buildLiftTower(mats))) expect(known.has(m.material)).toBe(true);
+    });
   });
 });

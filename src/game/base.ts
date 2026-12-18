@@ -346,7 +346,7 @@ export interface Box { min: Vec3; max: Vec3 }
 /**
  * The world box round a piece (edit and big lift, 1: the aimed piece's outline), the bounds it is aimed by: a machine's
  * turned footprint from its legs' feet to its top, a hatch's two cells, a belt metre from its cell's bottom to its top,
- * a pole or lamp by the cells it takes (a floor pole to its wire point), a lift's whole run. Written into `out` when
+ * a pole or lamp by the cells it takes (a floor pole to its wire point), a lift's whole run and its power tower. Written into `out` when
  * given (no allocation).
  */
 export function pieceBox(_base: Base, p: Piece, out: Box = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } }): Box {
@@ -368,7 +368,7 @@ export function pieceBox(_base: Base, p: Piece, out: Box = { min: { x: 0, y: 0, 
     case 'belt': { const b = p.belt; return cell(b.x, b.y, b.z, b.floor + (b.up ? 1 : T.belts.height)); }
     case 'pole': return cell(p.pole.x, p.pole.y, p.pole.z, p.pole.bracket ? 1 : T.power.poleHeight);
     case 'lamp': return cell(p.lamp.x, p.lamp.y, p.lamp.z, cellsTall(p.lamp));
-    case 'lift': { const l = p.lift; return cell(l.x, l.y0, l.z, liftTop(l) + 1 - l.y0, l.size); }
+    case 'lift': { const l = p.lift; return cell(l.x, l.y0, l.z, liftRoomTop(l) + 1 - l.y0, l.size); }
   }
 }
 
@@ -2640,10 +2640,10 @@ export function pickPieceT(base: Base, eye: Vec3, dir: Vec3, reach: number): { p
     const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [l.x, l.y, l.z], [l.x + 1, l.y + cellsTall(l), l.z + 1], bestT);
     if (t < bestT) [best, bestT] = [{ kind: 'lamp', lamp: l }, t];
   }
-  // A lift by its whole run; not from inside it, where every look would meet it.
+  // A lift by its whole run and its power tower; not from inside them, where every look would meet it.
   for (const l of base.lifts) {
-    if (insideLift(l, eye)) continue;
-    const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [l.x, l.y0, l.z], [l.x + l.size, liftTop(l) + 1, l.z + l.size], bestT);
+    if (inLiftRoom(l, eye)) continue;
+    const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [l.x, l.y0, l.z], [l.x + l.size, liftRoomTop(l) + 1, l.z + l.size], bestT);
     if (t < bestT) [best, bestT] = [{ kind: 'lift', lift: l }, t];
   }
   return best ? { piece: best, t: bestT } : null;
@@ -2662,7 +2662,7 @@ export function takeBackRefusal(base: Base, p: Piece, chest: Vec3): string | nul
   return r && r.sides.some((s) => s.id === p.hatch.id) ? 'You are in its room' : null;
 }
 
-/** Whether a point is inside a lift's run (its whole footprint). */
+/** Whether a point is inside a lift's run (its whole footprint, up to the cage's room; not its tower, `inLiftRoom`). */
 export const insideLift = (l: Lift, p: Vec3): boolean =>
   p.x >= l.x && p.x <= l.x + l.size && p.z >= l.z && p.z <= l.z + l.size && p.y >= l.y0 && p.y <= liftTop(l) + 1;
 

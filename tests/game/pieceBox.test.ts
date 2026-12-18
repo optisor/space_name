@@ -3,7 +3,7 @@ import { MODULES } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base, dirFacing, pieceBox, pieceKind, type Box, type Piece } from '../../src/game/base';
 import { beltDir, pieceYaw } from '../../src/game/buildMode';
-import { liftTop } from '../../src/game/lift';
+import { liftTop, towerTop } from '../../src/game/lift';
 
 const v = (x: number, y: number, z: number) => ({ x, y, z });
 const close = (b: Box, min: [number, number, number], max: [number, number, number]) => {
@@ -30,7 +30,7 @@ describe('the box round a piece', () => {
     close(pieceBox(base, { kind: 'module', module: m }), [10 - h, 0.5, 4 - h], [10 + h, 1 + d.height, 4 + h]);
   });
 
-  it('fits a hatch\'s two cells, a belt metre, an upright metre, poles, lamps and a lift\'s run', () => {
+  it('fits a hatch\'s two cells, a belt metre, an upright metre, poles, lamps and a lift\'s run and tower', () => {
     const hatch = base.addHatch({ x: 3, y: 2, z: -1, dir: 1, fromKit: true });
     close(pieceBox(base, { kind: 'hatch', hatch }), [3, 2, -1], [4, 4, 0]);
     const belt = base.addBelt({ x: 5, y: 0, z: 5, dir: 0, fromKit: true, floor: 0.25 });
@@ -46,7 +46,9 @@ describe('the box round a piece', () => {
     const polelamp = base.addLamp({ kind: 'polelamp', x: 6, y: 0, z: 9, fromKit: true });
     close(pieceBox(base, { kind: 'lamp', lamp: polelamp }), [6, 0, 9], [7, 2, 10]);
     const lift = base.addLift({ x: 20, z: 20, y0: -6, y1: 0, fromKit: true });
-    close(pieceBox(base, { kind: 'lift', lift }), [20, -6, 20], [21, liftTop(lift) + 1, 21]);
+    // A lift's whole run and its power tower over it.
+    close(pieceBox(base, { kind: 'lift', lift }), [20, -6, 20], [21, towerTop(lift) + 1, 21]);
+    expect(towerTop(lift)).toBeGreaterThan(liftTop(lift));
   });
 
   it('writes into the box given', () => {

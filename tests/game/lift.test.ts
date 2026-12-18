@@ -3,7 +3,7 @@ import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, LIFT_HERE, LIFT_UNEVEN, ON_WIRE, blockRefusal, digRefusal, pickPiece, pickPieceInSight, inSight, plan, planBelt, planHatch, planLamp, planLift, planPole, planUpBelt,
-  NEW_NODE, liftCorner, liftSocket, takeBackRefusal, wireClear, wireHits, wirePoint, type LiftEnv, type PlaceEnv,
+  NEW_NODE, insideLift, liftCorner, liftSocket, takeBackRefusal, wireClear, wireHits, wirePoint, type LiftEnv, type PlaceEnv,
 } from '../../src/game/base';
 import { LiftCage, liftSides, liftStops, liftTop, nearestStop, towerTop } from '../../src/game/lift';
 import type { Solidity } from '../../src/game/player';
@@ -373,6 +373,18 @@ describe('the lift in the base', () => {
     expect(pickPieceInSight(belts, at, ahead, 12, 2)).toBeNull();
     expect(inSight(4, 4)).toBe(true);
     expect(inSight(4.5, 4)).toBe(false);
+  });
+
+  it('is picked by its tower too, but riding in it never takes in the tower over the cage', () => {
+    const base = withLift(), l = base.lifts[0];
+    // Looking at the tower over the top stop, from beside it, aims at the lift.
+    expect(pickPiece(base, { x: 2.5, y: towerTop(l) + 0.5, z: 0.5 }, { x: -1, y: 0, z: 0 }, 5)).toEqual({ kind: 'lift', lift: l });
+    expect(pickPiece(base, { x: 2.5, y: towerTop(l) + 1.5, z: 0.5 }, { x: -1, y: 0, z: 0 }, 5)).toBeNull();
+    // From inside the tower nothing of it is aimed at, as from inside its run; but that is not being in the lift.
+    expect(pickPiece(base, { x: 0.5, y: towerTop(l) + 0.5, z: 0.5 }, { x: 1, y: 0, z: 0 }, 5)).toBeNull();
+    expect(insideLift(l, { x: 0.5, y: towerTop(l) + 0.5, z: 0.5 })).toBe(false);
+    expect(insideLift(l, { x: 0.5, y: l.y1 + 1.6, z: 0.5 })).toBe(true);
+    expect(takeBackRefusal(base, { kind: 'lift', lift: l }, { x: 0.5, y: towerTop(l) + 0.5, z: 0.5 })).toBeNull();
   });
 
   it('is picked and taken back into the kit, but not from inside it', () => {

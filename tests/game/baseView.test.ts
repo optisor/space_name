@@ -162,11 +162,14 @@ describe('the base view', () => {
     const l = base.addLift({ x: 4, z: -2, y0: -10, y1: 0, fromKit: true });
     const before = added.length;
     view.sync(base, false);
-    expect(added.length).toBe(before + 2);
+    expect(added.length).toBe(before + 3);
     const m = view.liftModel(l.id)!;
     const run = new THREE.Box3().setFromObject(m.run);
     expect(run.min.y).toBeCloseTo(-10, 3);
     expect(run.max.y).toBeCloseTo(3, 3);
+    // The power tower stands on the top stop's floor over the run.
+    expect(m.tower.position.toArray()).toEqual([4.5, 0, -1.5]);
+    expect(new THREE.Box3().setFromObject(m.tower).min.y).toBeCloseTo(0, 6);
     expect(m.cage.position.toArray()).toEqual([4.5, -10, -1.5]);
     l.cage = -6.5;
     view.update(base, 0.016);
@@ -174,7 +177,7 @@ describe('the base view', () => {
     view.setLiftButtons(l.id, [{ y: -10, x: 5, z: -2, dx: 1, dz: 0 }, { y: 0, x: 4, z: -3, dx: 0, dz: -1 }]);
     const buttons = view.liftModel(l.id)!.buttons!;
     expect(buttons.children).toHaveLength(2);
-    expect(added.length).toBe(before + 3);
+    expect(added.length).toBe(before + 4);
     // The same list builds nothing new; a changed one swaps the group.
     view.setLiftButtons(l.id, [{ y: -10, x: 5, z: -2, dx: 1, dz: 0 }, { y: 0, x: 4, z: -3, dx: 0, dz: -1 }]);
     expect(view.liftModel(l.id)!.buttons).toBe(buttons);
@@ -182,7 +185,7 @@ describe('the base view', () => {
     expect(buttons.children[0].position.y).toBeCloseTo(-10 + T.lift.button, 6);
     view.setLiftButtons(l.id, [{ y: 0, x: 4, z: -3, dx: 0, dz: -1 }]);
     expect(view.liftModel(l.id)!.buttons).not.toBe(buttons);
-    expect(added.length).toBe(before + 3);
+    expect(added.length).toBe(before + 4);
     base.removeLift(l.id);
     view.sync(base, false);
     expect(view.liftModel(l.id)).toBeUndefined();
@@ -196,6 +199,10 @@ describe('the base view', () => {
     view.sync(base, false);
     const m = view.liftModel(l.id)!;
     expect(m.cage.position.toArray()).toEqual([5, -10, -1]);
+    expect(m.tower.position.toArray()).toEqual([5, 0, -1]);
+    const tower = new THREE.Box3().setFromObject(m.tower);
+    expect(tower.min.x).toBeCloseTo(4, 1);
+    expect(tower.max.y).toBeGreaterThanOrEqual(T.lift.tower.height);
     const run = new THREE.Box3().setFromObject(m.run), cage = new THREE.Box3().setFromObject(m.cage);
     expect(run.min.x).toBeCloseTo(4, 1);
     expect(run.max.x).toBeCloseTo(6, 1);
