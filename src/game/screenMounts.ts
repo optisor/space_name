@@ -1,4 +1,4 @@
-import { MODULES } from '../data/modules';
+import { MODULES, type ModuleKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import { liftSides, towerTop, type StopOpening } from './lift';
 import { inSight, pickPieceT, rayBox, turn, type Base, type Box } from './base';
@@ -15,7 +15,7 @@ export interface ScreenMount { x: number; y: number; z: number; yaw: number }
 
 const [SW, SH] = T.base.hatch.screenSize, THICK = 0.02;
 
-const MOUNTS: { readonly [K in Exclude<ScreenKind, 'lift'>]: ScreenMount } = {
+const MOUNTS: { readonly [K in ModuleKind]: ScreenMount } = {
   // The −x face, away from the mast on +x.
   battery: { x: -T.power.model.batteryBox / 2 - 0.01, y: 0.5, z: 0, yaw: -Math.PI / 2 },
   // The −x face, away from the pipe on +x.
@@ -25,7 +25,15 @@ const MOUNTS: { readonly [K in Exclude<ScreenKind, 'lift'>]: ScreenMount } = {
   storage: { x: -0.58, y: MODULES.storage.height / 2, z: -MODULES.storage.half.z - 0.01, yaw: Math.PI },
   // On its stand under the panel's low front edge (−z), inside the footprint.
   solar: { x: 0, y: 1.15, z: -1.05, yaw: Math.PI },
+  // Reactors (reactors design): the SMR's on its control cabinet's −z face; the big reactor's on its turbine hall's −z face.
+  smr: { x: -0.5, y: 1.3, z: -MODULES.smr.half.z - 0.01, yaw: Math.PI },
+  bigreactor: { x: 0.25, y: 1.5, z: -3.01, yaw: Math.PI },
+  // The enricher's −x face, away from its arm on +x.
+  enricher: { x: -MODULES.enricher.half.x - 0.01, y: 1.0, z: 0, yaw: -Math.PI / 2 },
 };
+
+/** A machine's screen mount, by its kind (the two reactors share a screen kind but not a mount). */
+export const machineMount = (kind: ModuleKind): ScreenMount => MOUNTS[kind];
 
 /**
  * The screen's mount for a kind; a lift's (`size` 1 or 2) on its tower's −z face just above its ring of beams, centred:
@@ -33,7 +41,7 @@ const MOUNTS: { readonly [K in Exclude<ScreenKind, 'lift'>]: ScreenMount } = {
  */
 export function screenMount(kind: ScreenKind, size = 1): ScreenMount {
   if (kind === 'lift') return { x: 0, y: T.lift.tower.clear + 0.25, z: -size / 2 - 0.005, yaw: Math.PI };
-  return MOUNTS[kind];
+  return MOUNTS[kind === 'reactor' ? 'smr' : kind];
 }
 
 /** Lift mounts by size, made once. */
@@ -88,7 +96,7 @@ function frame(base: Base, id: number, o: { m: ScreenMount; x: number; y: number
   if (mod) {
     const kind = base.screenKindOf(id);
     if (!kind || kind === 'lift' || !base.screenShown(id)) return false;
-    o.m = MOUNTS[kind];
+    o.m = MOUNTS[mod.kind];
     o.x = mod.x; o.y = mod.y; o.z = mod.z; o.yaw = mod.yaw;
     return true;
   }

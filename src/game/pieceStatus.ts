@@ -72,7 +72,7 @@ function titleOf(base: Base, id: number, kind: ScreenKind, name: string): Screen
     if (s[row.key] === c.value) continue;
     const pick = row.choices.find((x) => x.value === s[row.key]);
     if (!pick) continue;
-    if (row.key === 'stopAt' || row.key === 'keepAt') text += ` · ${row.label} ${pick.label}`;
+    if (row.key === 'stopAt' || row.key === 'keepAt' || row.key === 'limit') text += ` · ${row.label} ${pick.label}`;
     else if (row.key === 'waitsAt') text += ` · ${row.label} ${pick.label.toLowerCase()}`;
     else text += ` · ${pick.label}`;
   }
@@ -203,6 +203,8 @@ export function pieceStatus(base: Base, id: number, w: StatusWorld): PieceStatus
     case 'extractor': s = extractor(base, id, w, title); break;
     case 'generator': s = generator(base, id, title); break;
     case 'storage': s = storage(base, id, w, title); break;
+    // Their lines come with their screens (reactors design).
+    case 'reactor': case 'enricher': return null;
     default: s = lift(base, base.getLift(id)!, w, title);
   }
   s.name = name;

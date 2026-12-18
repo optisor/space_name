@@ -1,7 +1,7 @@
 import type { BuildKind } from '../data/modules';
 
 /** Per-piece settings (equipment screens): the data behind each screen's controls. Pure: no Three.js. */
-export type ScreenKind = 'battery' | 'solar' | 'extractor' | 'generator' | 'storage' | 'lift';
+export type ScreenKind = 'battery' | 'solar' | 'extractor' | 'generator' | 'storage' | 'lift' | 'reactor' | 'enricher';
 export type Priority = 'normal' | 'high' | 'low';
 export type BatteryMode = 'both' | 'charge' | 'give';
 export type TakesIn = 'any' | 'ore' | 'blocks' | 'none';
@@ -14,7 +14,9 @@ export interface ExtractorSettings { kind: 'extractor'; on: boolean; priority: P
 export interface GeneratorSettings { kind: 'generator'; on: boolean; priority: Priority; keepAt: 1 | 0.8 | 0.5 }
 export interface StorageSettings { kind: 'storage'; takesIn: TakesIn; arm: ArmMode }
 export interface LiftSettings { kind: 'lift'; waitsAt: WaitsAt }
-export type PieceSettings = BatterySettings | SolarSettings | ExtractorSettings | GeneratorSettings | StorageSettings | LiftSettings;
+export interface ReactorSettings { kind: 'reactor'; run: boolean; limit: 1 | 0.75 | 0.5 | 0.25 }
+export interface EnricherSettings { kind: 'enricher'; on: boolean; priority: Priority }
+export type PieceSettings = BatterySettings | SolarSettings | ExtractorSettings | GeneratorSettings | StorageSettings | LiftSettings | ReactorSettings | EnricherSettings;
 export type SettingsOf<K extends ScreenKind> = Extract<PieceSettings, { kind: K }>;
 /** One control row: its key in the record, its label, its choices in order; the first is the default. */
 export interface SettingRow { key: string; label: string; choices: readonly { value: SettingValue; label: string }[] }
@@ -46,6 +48,12 @@ export const SETTING_ROWS: { readonly [K in ScreenKind]: readonly SettingRow[] }
   lift: [
     { key: 'waitsAt', label: 'Waits at', choices: [{ value: 'stopped', label: 'Where it stopped' }, { value: 'surface', label: 'Surface' }] },
   ],
+  // Reactors (reactors design): Start and Shut down by hand (a SCRAM turns it to Shut down), and the most it offers.
+  reactor: [
+    { key: 'run', label: 'Run', choices: [{ value: true, label: 'Start' }, { value: false, label: 'Shut down' }] },
+    { key: 'limit', label: 'Most power', choices: [{ value: 1, label: '100%' }, { value: 0.75, label: '75%' }, { value: 0.5, label: '50%' }, { value: 0.25, label: '25%' }] },
+  ],
+  enricher: [POWER, PRIORITY],
 };
 
 const makeDefault = (kind: ScreenKind): PieceSettings => {
@@ -62,6 +70,8 @@ export const DEFAULTS: { readonly [K in ScreenKind]: Readonly<SettingsOf<K>> } =
   generator: makeDefault('generator') as GeneratorSettings,
   storage: makeDefault('storage') as StorageSettings,
   lift: makeDefault('lift') as LiftSettings,
+  reactor: makeDefault('reactor') as ReactorSettings,
+  enricher: makeDefault('enricher') as EnricherSettings,
 };
 
 /** 0 for high, 1 for normal, 2 for low. */
@@ -72,11 +82,15 @@ export function takesItem(t: TakesIn, kind: 'block' | 'ore'): boolean {
   return t === 'any' || (t === 'ore' ? kind === 'ore' : t === 'blocks' && kind === 'block');
 }
 
-/** The screen kind of a build kind: biglift is 'lift'; hatch, belt, upbelt, pole, lamp and polelamp are null. */
+/**
+ * The screen kind of a build kind: biglift is 'lift', smr and bigreactor 'reactor'; hatch, belt, upbelt, pole, lamp
+ * and polelamp are null.
+ */
 export function screenKind(kind: BuildKind): ScreenKind | null {
   switch (kind) {
-    case 'battery': case 'solar': case 'extractor': case 'generator': case 'storage': case 'lift': return kind;
+    case 'battery': case 'solar': case 'extractor': case 'generator': case 'storage': case 'lift': case 'enricher': return kind;
     case 'biglift': return 'lift';
+    case 'smr': case 'bigreactor': return 'reactor';
     default: return null;
   }
 }

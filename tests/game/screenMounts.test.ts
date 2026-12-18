@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MODULES } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base, turn, type Box } from '../../src/game/base';
-import { ScreenPacer, liftScreenMount, liftScreenSpot, screenBox, screenLooked, screenMount, screenPoint, worldScreenLayout } from '../../src/game/screenMounts';
+import { ScreenPacer, liftScreenMount, machineMount, liftScreenSpot, screenBox, screenLooked, screenMount, screenPoint, worldScreenLayout } from '../../src/game/screenMounts';
 import type { Vec3 } from '../../src/voxel/solidity';
 
 const v = (): Vec3 => ({ x: 0, y: 0, z: 0 });
@@ -193,5 +193,18 @@ describe('worldScreenLayout', () => {
     const L = worldScreenLayout(512, 320, 4);
     expect(L.fit(L.px, L.width / 2)).toBe(L.px);
     expect(L.fit(L.px, L.width * 2)).toBe(Math.floor(L.px / 2));
+  });
+  it("puts each reactor's and the enricher's screen on its −z or −x face, and E finds them", () => {
+    const b = new Base();
+    for (const [kind, x] of [['smr', 0], ['bigreactor', 30], ['enricher', -20]] as const) {
+      const m = b.add({ kind, x, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0] }), mt = machineMount(kind), d = MODULES[kind];
+      expect(Math.abs(mt.x) <= d.half.x + 0.02 && Math.abs(mt.z) <= d.half.z + 0.02).toBe(true);
+      expect(mt.y).toBeLessThan(d.height);
+      const p = screenPoint(b, m.id, v())!;
+      expect(p.x).toBeCloseTo(x + mt.x, 6);
+      // Looking at it from 2 m in front of its face.
+      const nx = Math.sin(mt.yaw), nz = Math.cos(mt.yaw), eye = { x: p.x + 2 * nx, y: p.y, z: p.z + 2 * nz };
+      expect(screenLooked(b, eye, { x: -nx, y: 0, z: -nz }, 3, Infinity)).toBe(m.id);
+    }
   });
 });

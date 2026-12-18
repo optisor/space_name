@@ -3,7 +3,7 @@ import { STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, LampLight, MOUNT_SIDES, liftSocket, NEW_NODE, blockRefusal, litLampCells, polePoint, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
-  RAMP_UNDER, digRefusal, planSolar, ROW_STEP, powerOpenFor, NO_POWER, NOT_ENOUGH_POWER,
+  RAMP_UNDER, digRefusal, isSource, planSolar, ROW_STEP, powerOpenFor, NO_POWER, NOT_ENOUGH_POWER,
   type PlaceEnv, type Placement, type PowerEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
@@ -605,6 +605,108 @@ describe('the base runs its power through networks', () => {
     expect(r2).toBeGreaterThan(r1);
     base.step(1, 0, () => 0);
     expect(base.powerRevision).toBe(r2);
+  });
+});
+
+describe('reactors on the power lines (reactors design)', () => {
+  const H = (T.base.tick * T.base.timeScale) / 3600;
+  const LEGS = [0.2, 0.2, 0.2, 0.2];
+  /** An SMR with fuel, a pole wired to it 6 m off, three lamps near the pole and a generator by it. */
+  function smr(fuel = 10): { base: Base; smr: number; pole: number; gen: number } {
+    const base = new Base();
+    const smr = base.add({ kind: 'smr', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    base.reactors.get(smr)!.fuel = fuel;
+    const pole = base.addPole({ x: 8, y: 0, z: -1, bracket: false, fromKit: true }).id;
+    expect(base.addWire(smr, pole)).toBe(true);
+    for (const [x, y, z] of [[10, 1, -1], [12, 1, -1], [8, 1, 2]]) base.addLamp({ kind: 'lamp', x, y, z, fromKit: true });
+    const gen = base.add({ kind: 'generator', x: 11, y: 0.2, z: 1.5, yaw: 0, legs: [...LEGS] }).id;
+    return { base, smr, pole, gen };
+  }
+
+  it('is a source wired at its access point, with a new reactor state', () => {
+    expect(isSource('smr')).toBe(true);
+    expect(isSource('bigreactor')).toBe(true);
+    expect(isSource('enricher')).toBe(false);
+    const { base, smr: id } = smr(0);
+    expect(base.isNode(id)).toBe(true);
+    expect(base.reactors.get(id)).toEqual({ fuel: 0, heat: T.reactor.coldC, scram: false, open: 1 });
+  });
+
+  it('lights the lamps and runs the generator at night, burning fuel for what it gives', () => {
+    const { base, smr: id, gen } = smr();
+    base.water = 100;
+    base.step(1, 0, () => 0);
+    expect(base.power.networks[0].inKW).toBeCloseTo(100, 9);
+    // Three lamps and the generator's 3 kW.
+    expect(base.power.networks[0].usedKW).toBeCloseTo(3.3, 9);
+    expect(base.power.solar.get(id)).toBeCloseTo(3.3, 9);
+    expect(base.power.granted.get(gen)).toBeCloseTo(3, 9);
+    expect(base.reactors.get(id)!.fuel).toBeCloseTo(10 - (3.3 * H) / T.reactor.fuelKWhPerKg, 12);
+  });
+
+  it('gives nothing with no fuel, shut down, or SCRAMmed', () => {
+    const { base, smr: id } = smr(0);
+    base.step(1, 0, () => 0);
+    expect(base.power.networks[0].inKW).toBe(0);
+    base.reactors.get(id)!.fuel = 5;
+    expect(base.setSetting(id, 'run', false)).toBe(true);
+    base.step(1, 0, () => 0);
+    expect(base.power.networks[0].inKW).toBe(0);
+  });
+
+  it('SCRAMs with its radiators covered at full load, turns Run off, says so, and refuses Start while hot', () => {
+    const { base, smr: id } = smr(30);
+    // Ten empty batteries charging take 50 kW, twice what its covered radiators shed.
+    for (let i = 0; i < 10; i++) {
+      const b = base.add({ kind: 'battery', x: -6 - 2 * i, y: 0.2, z: 6, yaw: 0, legs: [...LEGS] }).id;
+      base.addWire(id, b);
+    }
+    base.setRadiators(id, 0);
+    let t = 0;
+    while (!base.reactors.get(id)!.scram && t < 60) {
+      base.step(1, 0, () => 0);
+      t++;
+    }
+    expect(base.reactors.get(id)!.scram).toBe(true);
+    expect(base.setting(id, 'reactor').run).toBe(false);
+    expect(base.news).toEqual([`Small reactor 1 shut down: too hot (SCRAM). Start it again from its screen at ${T.reactor.restartC} °C or under.`]);
+    expect(base.startRefusal(id)).toMatch(/^Too hot to start/);
+    expect(base.setSetting(id, 'run', true)).toBe(false);
+    while (base.reactors.get(id)!.heat > T.reactor.restartC) base.step(1, 0, () => 0);
+    // Said once for the SCRAM, however many steps it stood hot after.
+    expect(base.news).toHaveLength(1);
+    expect(base.setSetting(id, 'run', true)).toBe(true);
+    expect(base.reactors.get(id)!.scram).toBe(false);
+  });
+
+  it('says a SCRAM once even with its Run turned back on by a save edit while it stands scrammed', () => {
+    const { base, smr: id } = smr(30);
+    Object.assign(base.reactors.get(id)!, { scram: true, heat: T.reactor.scramC + 50 });
+    // Run left at Start (as an older save or a hand edit may leave it): a scrammed core still gives nothing and says nothing.
+    for (let i = 0; i < 5; i++) base.step(1, 0, () => 0);
+    expect(base.news).toEqual([]);
+    expect(base.power.networks[0].inKW).toBe(0);
+  });
+
+  it('shares what is used with a sunlit solar array by what each offers', () => {
+    const { base, smr: id, pole } = smr();
+    const sol = base.add({ kind: 'solar', x: 4, y: 0.2, z: -8, yaw: 0, legs: [...LEGS] }).id;
+    base.addWire(sol, pole);
+    base.step(1, 1, () => 0);
+    expect(base.power.solar.get(id)! / base.power.solar.get(sol)!).toBeCloseTo(50, 6);
+  });
+
+  it("lists each reactor in the hatch screen's machines", () => {
+    const { base, smr: id } = smr(0);
+    base.step(1, 0, () => 0);
+    expect(base.network.machines).toContainEqual({ name: 'Small reactor 1', text: 'No fuel' });
+    base.reactors.get(id)!.fuel = 5;
+    base.step(1, 0, () => 0);
+    expect(base.network.machines).toContainEqual({ name: 'Small reactor 1', text: '0.3 kW' });
+    base.setSetting(id, 'run', false);
+    base.step(1, 0, () => 0);
+    expect(base.network.machines).toContainEqual({ name: 'Small reactor 1', text: 'Shut down' });
+    expect(base.numbered(base.get(id)!)).toBe('Small reactor 1');
   });
 });
 

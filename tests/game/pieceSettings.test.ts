@@ -4,7 +4,8 @@ import {
   DEFAULTS, RANK, SETTING_ROWS, screenKind, settingsFromJSON, settingsJSON, takesItem, validSetting, withSetting, type ScreenKind,
 } from '../../src/game/pieceSettings';
 
-const KINDS: ScreenKind[] = ['battery', 'solar', 'extractor', 'generator', 'storage', 'lift'];
+/** The screen kinds that are build kinds of their own. */
+const KINDS: (ScreenKind & BuildKind)[] = ['battery', 'solar', 'extractor', 'generator', 'storage', 'lift', 'enricher'];
 
 describe('piece settings', () => {
   it('maps build kinds to screen kinds', () => {
@@ -23,7 +24,7 @@ describe('piece settings', () => {
   });
 
   it('freezes each default and makes it the first choice of each row', () => {
-    for (const k of KINDS) {
+    for (const k of [...KINDS, 'reactor'] as ScreenKind[]) {
       expect(Object.isFrozen(DEFAULTS[k])).toBe(true);
       const d = DEFAULTS[k] as unknown as Record<string, unknown>;
       expect(d.kind).toBe(k);
@@ -64,5 +65,17 @@ describe('piece settings', () => {
     expect(takesItem('blocks', 'ore')).toBe(false);
     expect(takesItem('blocks', 'block')).toBe(true);
     for (const k of ['block', 'ore'] as const) expect([takesItem('none', k), takesItem('any', k)]).toEqual([false, true]);
+  });
+  it('has a reactor screen for both reactors and an enricher screen (reactors design)', () => {
+    expect(screenKind('smr')).toBe('reactor');
+    expect(screenKind('bigreactor')).toBe('reactor');
+    expect(screenKind('enricher')).toBe('enricher');
+    expect(DEFAULTS.reactor).toEqual({ kind: 'reactor', run: true, limit: 1 });
+    expect(DEFAULTS.enricher).toEqual({ kind: 'enricher', on: true, priority: 'normal' });
+    expect(SETTING_ROWS.reactor.map((r) => [r.label, r.choices.map((c) => c.label)])).toEqual([
+      ['Run', ['Start', 'Shut down']], ['Most power', ['100%', '75%', '50%', '25%']],
+    ]);
+    expect(validSetting('reactor', 'limit', 0.25)).toBe(true);
+    expect(validSetting('reactor', 'limit', 0.3)).toBe(false);
   });
 });

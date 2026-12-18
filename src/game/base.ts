@@ -13,6 +13,7 @@ import { EMPTY, STEPS, UNKNOWN, cellKey, checkClosed, escapeStart, findEscapeLea
 import type { ShipAir } from './shipAir';
 import type { BaseScreenState } from './screens';
 import { stepPower, type PowerNet, type PowerNode, type PowerUser } from './power';
+import { isReactor, newReactor, offerKW, openShare, startRefusal, stepReactor, tankKg, type ReactorKind, type ReactorState } from './reactor';
 import { DEFAULTS, RANK, screenKind, settingsFromJSON, settingsJSON, validSetting, withSetting, type PieceSettings, type ScreenKind, type SettingValue, type SettingsOf } from './pieceSettings';
 import { liftRoomTop, liftSides, liftTop, type StopOpening } from './lift';
 import { besideOf, groundUnder, snapSlot, solarRows, type RowPanel, type SolarRows } from './solarRows';
@@ -94,6 +95,8 @@ export interface BaseJSON {
   lamps?: Lamp[];
   wires?: Wire[];
   charge?: { id: number; kwh: number }[];
+  /** Each reactor's fuel kg, core heat °C and SCRAM (reactors design); older records have none: fresh reactors. */
+  reactors?: { id: number; fuel: number; heat: number; scram?: boolean }[];
   /** Each piece's settings not at their default (equipment screens); left out when all are. */
   settings?: { id: number; s: Record<string, SettingValue> }[];
   /** Base.legacyPower; left out: true when the record has no poles field, else false. */
@@ -305,8 +308,8 @@ export const LIFT_UNEVEN = 'Not level: dig the floor clear first';
 export interface Wire { a: number; b: number }
 /** In a planned wire, the piece being planned, which has no id yet: `Base.build` puts the new id in its place. */
 export const NEW_NODE = 0;
-/** Whether a machine is a power source, wired at its access point. */
-export const isSource = (kind: ModuleKind): boolean => kind === 'solar' || kind === 'battery';
+/** Whether a machine is a power source, wired at its access point: a solar array, a battery, a reactor. */
+export const isSource = (kind: ModuleKind): boolean => kind === 'solar' || kind === 'battery' || isReactor(kind);
 /** How many cells up from its own a pole or lamp takes: a floor pole and a pole lamp take the cell above too. */
 const cellsTall = (p: Pole | Lamp): number => (('bracket' in p ? !p.bracket : p.kind === 'polelamp') ? 2 : 1);
 /** Whether a pole or lamp would take a cell some pole or lamp of the base already takes. */
@@ -336,6 +339,8 @@ export interface Moving {
   wires: { index: number; wire: Wire }[];
   store: Entry<ArmInput> | null;
   charge: Entry<number> | null;
+  /** A reactor's fuel, heat and SCRAM (reactors design). */
+  reactor: Entry<ReactorState> | null;
   settings: Entry<PieceSettings> | null;
   /** A lift's power want and whether it had power (Base.liftWants, liftPowered), put back with it; null for any other piece. */
   lift: { wants: boolean | undefined; ready: boolean } | null;
@@ -458,6 +463,17 @@ export class Base {
   readonly wires: Wire[] = [];
   /** Each battery's charge, kWh, by module id. */
   readonly charge = new Map<number, number>();
+  /** Each reactor's fuel, heat, SCRAM and radiators' open share, by module id (reactors design). */
+  readonly reactors = new Map<number, ReactorState>();
+  /** Lines for the HUD: a SCRAM, the big reactor's arrival. The session shows them and empties the list. */
+  readonly news: string[] = [];
+  /**
+   * Whether a reactor was placed or moved since its radiators were last looked up over: the session then looks now,
+   * not at its next period (lookUpRadiators). Not saved.
+   */
+  radiatorsDue = false;
+  /** What each reactor offers in the current power step, by module id. */
+  private readonly reactorOffer = new Map<number, number>();
   /** Each piece's settings by id, only once changed from the defaults. */
   private readonly settingsMap = new Map<number, PieceSettings>();
   /** Bumped by every setting change. */
@@ -618,6 +634,11 @@ export class Base {
     if (mod.kind === 'storage') this.stores.set(mod.id, new ArmInput(new BlockCargo(B.storage.kg)));
     // A battery starts empty.
     if (mod.kind === 'battery') this.charge.set(mod.id, 0);
+    // A reactor starts empty and cold; its radiators are looked up over at once.
+    if (isReactor(mod.kind)) {
+      this.reactors.set(mod.id, newReactor());
+      this.radiatorsDue = true;
+    }
     this.revision++;
     return mod;
   }
@@ -628,6 +649,7 @@ export class Base {
     const [m] = this.modules.splice(i, 1);
     this.stores.delete(id);
     this.charge.delete(id);
+    this.reactors.delete(id);
     this.settingsMap.delete(id);
     this.dropWires(id);
     // What its order lines have not sent is cancelled; what is on its way still counts.
@@ -697,10 +719,19 @@ export class Base {
     return (s && s.kind === kind ? s : DEFAULTS[kind]) as Readonly<SettingsOf<K>>;
   }
 
-  /** Sets one setting; false (nothing changed) for an id with no screen kind, an unknown key or a bad value. */
+  /**
+   * Sets one setting; false (nothing changed) for an id with no screen kind, an unknown key or a bad value, or a
+   * reactor's Start while its core is too hot.
+   */
   setSetting(id: number, key: string, value: SettingValue): boolean {
     const kind = this.screenKindOf(id);
     if (!kind || !validSetting(kind, key, value)) return false;
+    // A reactor's Start (reactors design): refused while its core is too hot; Start or Shut down by hand ends a SCRAM.
+    if (kind === 'reactor' && key === 'run') {
+      const s = this.reactors.get(id);
+      if (s && value === true && startRefusal(s)) return false;
+      if (s) s.scram = false;
+    }
     const next = withSetting(this.settingsMap.get(id) ?? DEFAULTS[kind], key, value);
     // An array's switch sets every panel of its row (solar rows). Settings records are only ever replaced, so the
     // panels can share one.
@@ -708,6 +739,37 @@ export class Base {
     for (const p of ids) this.settingsMap.set(p, next);
     this.settingsRevision++;
     return true;
+  }
+
+  /** A reactor's radiators' open share, from the session's look up (not saved). */
+  setRadiators(id: number, open: number): void {
+    const s = this.reactors.get(id);
+    if (s) s.open = open;
+  }
+
+  /**
+   * Looks up over every reactor's radiators (openShare in `solid`): the session's, every reactor.skyEvery s and at once
+   * when `radiatorsDue`, which it clears.
+   */
+  lookUpRadiators(solid: Solidity): void {
+    this.radiatorsDue = false;
+    for (const m of this.modules) if (isReactor(m.kind)) this.setRadiators(m.id, openShare(m as Module & { kind: ReactorKind }, solid));
+  }
+
+  /** Why a reactor's Start is refused now, or null. */
+  startRefusal(id: number): string | null {
+    const s = this.reactors.get(id);
+    return s ? startRefusal(s) : null;
+  }
+
+  /** "Small reactor 1": a machine's name numbered within its kind, in base order (as the screens number them). */
+  numbered(m: Module): string {
+    let n = 0;
+    for (const o of this.modules) {
+      if (o.kind === m.kind) n++;
+      if (o === m) break;
+    }
+    return `${MODULES[m.kind].name} ${n}`;
   }
 
   getPole(id: number): Pole | undefined {
@@ -899,7 +961,7 @@ export class Base {
       if (w.a === id || w.b === id) wires.push({ index: i, wire: w });
     });
     const lift = p.kind === 'lift' ? { wants: this.liftWants.get(id), ready: this.liftReady.has(id) } : null;
-    const mv: Moving = { piece: p, index, wires, store: takeEntry(this.stores, id), charge: takeEntry(this.charge, id), settings: takeEntry(this.settingsMap, id), lift };
+    const mv: Moving = { piece: p, index, wires, store: takeEntry(this.stores, id), charge: takeEntry(this.charge, id), reactor: takeEntry(this.reactors, id), settings: takeEntry(this.settingsMap, id), lift };
     list.splice(index, 1);
     this.dropWires(id);
     if (lift) {
@@ -921,6 +983,7 @@ export class Base {
     for (const w of mv.wires) this.wires.splice(Math.min(w.index, this.wires.length), 0, w.wire);
     if (mv.store) putEntry(this.stores, mv.store.index, id, mv.store.value);
     if (mv.charge) putEntry(this.charge, mv.charge.index, id, mv.charge.value);
+    if (mv.reactor) putEntry(this.reactors, mv.reactor.index, id, mv.reactor.value);
     if (mv.settings) putEntry(this.settingsMap, mv.settings.index, id, mv.settings.value);
     if (mv.lift) {
       if (mv.lift.wants !== undefined) this.liftWants.set(id, mv.lift.wants);
@@ -944,6 +1007,7 @@ export class Base {
     const id = this.place(p, pieceRecord(piece).fromKit ?? false);
     if (mv.store) this.stores.set(id, mv.store.value);
     if (mv.charge) this.charge.set(id, mv.charge.value);
+    if (mv.reactor) this.reactors.set(id, mv.reactor.value);
     if (mv.settings) this.settingsMap.set(id, mv.settings.value);
     let moved = false;
     for (const l of this.orders.lines) if (l.unit === old) [l.unit, moved] = [id, true];
@@ -1253,6 +1317,7 @@ export class Base {
     const wires = this.wires.map((w) => ({ a: w.a, b: w.b }));
     const stores = [...this.stores].map(([id, s]) => ({ id, cargo: s.toJSON() }));
     const charge = [...this.charge].map(([id, kwh]) => ({ id, kwh }));
+    const reactors = [...this.reactors].map(([id, s]) => reactorJSON(id, s));
     const settingsAll: { id: number; s: PieceSettings }[] = [...this.settingsMap].map(([id, s]) => ({ id, s }));
     const mv = this.movingNow;
     if (mv) {
@@ -1266,6 +1331,7 @@ export class Base {
       for (const w of mv.wires) wires.splice(w.index, 0, { a: w.wire.a, b: w.wire.b });
       if (mv.store) stores.splice(mv.store.index, 0, { id: pieceId(p), cargo: mv.store.value.toJSON() });
       if (mv.charge) charge.splice(mv.charge.index, 0, { id: pieceId(p), kwh: mv.charge.value });
+      if (mv.reactor) reactors.splice(mv.reactor.index, 0, reactorJSON(pieceId(p), mv.reactor.value));
       if (mv.settings) settingsAll.splice(mv.settings.index, 0, { id: pieceId(p), s: mv.settings.value });
     }
     const settings: { id: number; s: Record<string, SettingValue> }[] = [];
@@ -1285,6 +1351,7 @@ export class Base {
       orders: this.orders.toJSON(),
       poles, lamps, wires, charge,
       ...(settings.length ? { settings } : {}),
+      ...(reactors.length ? { reactors } : {}),
       legacyPower: this.legacyPower,
       lifts,
       // Lifts are wired at their towers; false while an old record's lifts still wait for their wires.
@@ -1320,6 +1387,7 @@ export class Base {
         b.modules.push({ id, kind: m.kind, x: m.x as number, y: m.y as number, z: m.z as number, yaw: m.yaw as number, legs: [...m.legs], fromKit });
         if (m.kind === 'storage') b.stores.set(id, new ArmInput(new BlockCargo(B.storage.kg)));
         if (m.kind === 'battery') b.charge.set(id, 0);
+        if (isReactor(m.kind)) b.reactors.set(id, newReactor());
       };
       if (o.v === 1) {
         for (const m of o.modules as Partial<ModuleJSONv1>[]) {
@@ -1435,6 +1503,21 @@ export class Base {
             b.charge.set(c.id as number, Math.min(T.power.batteryKWh, Math.max(0, c.kwh)));
           }
         }
+        // Reactors (reactors design): older records have none. Fuel over the tank is cut to it; heat is held to the
+        // sane range; an entry for a machine that isn't a reactor is corrupt.
+        if (o.reactors !== undefined) {
+          if (!Array.isArray(o.reactors)) throw bad();
+          const seen = new Set<number>();
+          for (const e of o.reactors as { id?: unknown; fuel?: unknown; heat?: unknown; scram?: unknown }[]) {
+            const m = e && typeof e === 'object' ? b.get(e.id as number) : undefined;
+            if (!m || !isReactor(m.kind) || seen.has(m.id) || !fin(e.fuel) || e.fuel < 0 || !fin(e.heat)) throw bad();
+            if (e.scram !== undefined && typeof e.scram !== 'boolean') throw bad();
+            seen.add(m.id);
+            Object.assign(b.reactors.get(m.id)!, {
+              fuel: Math.min(tankKg(m.kind), e.fuel), heat: Math.min(2000, Math.max(-300, e.heat)), scram: e.scram === true,
+            });
+          }
+        }
         if (o.settings !== undefined) {
           if (!Array.isArray(o.settings)) throw bad();
           const seen = new Set<number>();
@@ -1517,11 +1600,20 @@ export class Base {
     // A lift is a plain node at its tower's socket: no source.
     for (const l of this.lifts) nodes.push({ id: l.id, ...liftSocket(l) });
     // A solar array switched off gives 0 kW, as at night; a battery gives and takes as its mode says, by its priority.
+    // A reactor (reactors design) offers rated × its Most power while it runs with fuel; 0 otherwise, as a solar array at night.
+    const offer = this.reactorOffer;
+    offer.clear();
+    let reactorOn = false;
     for (const m of this.modules) {
       if (m.kind === 'solar') nodes.push({ id: m.id, ...accessPoint(m), kw: this.setting(m.id, 'solar').on ? panelKW : 0 });
       else if (m.kind === 'battery') {
         const s = this.setting(m.id, 'battery');
         nodes.push({ id: m.id, ...accessPoint(m), battery: true, give: s.mode !== 'charge', take: s.mode !== 'give', rank: RANK[s.priority] });
+      } else if (isReactor(m.kind)) {
+        const set = this.setting(m.id, 'reactor'), kw = offerKW(MODULES[m.kind].kw, this.reactors.get(m.id)!, set.run, set.limit);
+        offer.set(m.id, kw);
+        if (kw > 0) reactorOn = true;
+        nodes.push({ id: m.id, ...accessPoint(m), kw });
       }
     }
     // An old save's base (no poles yet): its machines run on all the solar arrays together, wherever they stand, as
@@ -1548,12 +1640,14 @@ export class Base {
         if (s.on && this.oxygen < s.keepAt * B.oxygenMaxKg - EPS) active.add(m.id);
       }
     }
-    // The active machines that can get power: joined to a network with a switched-on solar array giving power (machines
-    // never draw on batteries).
+    // The active machines that can get power: joined to a network with a source giving power now, a switched-on solar
+    // array in sun or a running reactor (machines never draw on batteries).
     const fed = { generator: 0, extractor: 0 };
-    if (panelKW > 0) {
+    if (panelKW > 0 || reactorOn) {
       const net = networkOf(this), lit = new Set<number>();
-      for (const m of this.modules) if (m.kind === 'solar' && this.setting(m.id, 'solar').on) lit.add(net.get(m.id)!);
+      for (const m of this.modules) {
+        if (m.kind === 'solar' ? panelKW > 0 && this.setting(m.id, 'solar').on : (offer.get(m.id) ?? 0) > 0) lit.add(net.get(m.id)!);
+      }
       for (const m of this.modules) {
         if ((m.kind !== 'generator' && m.kind !== 'extractor') || !active.has(m.id)) continue;
         const p = machineAt(m);
@@ -1607,6 +1701,17 @@ export class Base {
     for (const l of this.lifts) if (this.liftWants.get(l.id) ? r.on.has(l.id) : r.ready.has(l.id)) ready.add(l.id);
     this.liftReady = ready;
     this.liftShort = r.short;
+    // Reactors (reactors design): each burns fuel for its share of what was used and its core heads for its heat. A
+    // running one (offering power: so never one already SCRAMmed) at scramC shuts down, its Run turned to Shut down,
+    // and the HUD is told once.
+    for (const m of this.modules) {
+      if (!isReactor(m.kind)) continue;
+      const s = this.reactors.get(m.id)!, given = r.solar.get(m.id) ?? 0;
+      if (!stepReactor(s, MODULES[m.kind].kw, given, (offer.get(m.id) ?? 0) > 0, dt, hours)) continue;
+      this.settingsMap.set(m.id, withSetting(this.setting(m.id, 'reactor'), 'run', false));
+      this.settingsRevision++;
+      this.news.push(`${this.numbered(m)} shut down: too hot (SCRAM). Start it again from its screen at ${T.reactor.restartC} °C or under.`);
+    }
 
     let genKW = 0, extKW = 0;
     for (const m of this.modules) {
@@ -1629,11 +1734,15 @@ export class Base {
     const machines: Machine[] = [];
     const count: Partial<Record<ModuleKind, number>> = {};
     for (const m of this.modules) {
-      if (m.kind !== 'solar' && m.kind !== 'generator' && m.kind !== 'extractor') continue;
+      if (m.kind !== 'solar' && m.kind !== 'generator' && m.kind !== 'extractor' && !isReactor(m.kind)) continue;
       const g = r.granted.get(m.id) ?? 0;
       let text: string;
       if (m.kind === 'solar') text = this.setting(m.id, 'solar').on ? solarText : 'Switched off';
-      else if (m.kind === 'generator') {
+      else if (isReactor(m.kind)) {
+        const s = this.reactors.get(m.id)!;
+        // What it gives (a source's share), not a user's grant.
+        text = s.scram ? 'SCRAM: too hot' : !this.setting(m.id, 'reactor').run ? 'Shut down' : s.fuel <= EPS ? 'No fuel' : kw(r.solar.get(m.id) ?? 0);
+      } else if (m.kind === 'generator') {
         const s = this.setting(m.id, 'generator');
         const st: MachineState = !s.on ? 'off' : !active.has(m.id) ? 'oxygenFull' : g > EPS ? 'running' : this.water <= EPS ? 'noWater' : 'noPower';
         states.set(m.id, st);
@@ -2922,6 +3031,10 @@ export function takeBackRefusal(base: Base, p: Piece, chest: Vec3): string | nul
   return r && r.sides.some((s) => s.id === p.hatch.id) ? 'You are in its room' : null;
 }
 
+/** A reactor's save entry: its fuel and heat, and its SCRAM only when set. */
+const reactorJSON = (id: number, s: ReactorState): { id: number; fuel: number; heat: number; scram?: boolean } =>
+  ({ id, fuel: s.fuel, heat: s.heat, ...(s.scram ? { scram: true } : {}) });
+
 /** Whether a point is inside a lift's run (its whole footprint, up to the cage's room; not its tower, `inLiftRoom`). */
 export const insideLift = (l: Lift, p: Vec3): boolean =>
   p.x >= l.x && p.x <= l.x + l.size && p.z >= l.z && p.z <= l.z + l.size && p.y >= l.y0 && p.y <= liftTop(l) + 1;
@@ -2931,6 +3044,7 @@ export function removeRefusal(base: Base, id: number, chest: Vec3): string | nul
   const m = base.get(id);
   if (!m) return 'Nothing to take down';
   if (base.stores.get(id)?.holds()) return 'Empty it first';
+  if ((base.reactors.get(id)?.fuel ?? 0) >= T.reactor.keepFuel) return 'It holds fuel: burn it first';
   return insideRefusal(m, chest);
 }
 

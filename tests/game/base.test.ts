@@ -769,3 +769,71 @@ describe('piece settings (equipment screens, 1)', () => {
     expect(load([{ id: bat.id, s: { mode: 'off' } }])).toThrow('Base is corrupt');
   });
 });
+
+describe('reactors in saves and moves (reactors design)', () => {
+  it("keeps each reactor's fuel, heat and SCRAM through a save, and loads an older record with fresh reactors", () => {
+    const b = new Base(), id = b.add({ kind: 'smr', x: 0, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0], fromKit: true }).id;
+    Object.assign(b.reactors.get(id)!, { fuel: 12.5, heat: 410, scram: true, open: 0.5 });
+    const back = Base.fromJSON(JSON.parse(JSON.stringify(b.toJSON())));
+    expect(back.reactors.get(id)).toEqual({ fuel: 12.5, heat: 410, scram: true, open: 1 });
+    const old = b.toJSON() as unknown as Record<string, unknown>;
+    delete old.reactors;
+    expect(Base.fromJSON(old).reactors.get(id)).toEqual({ fuel: 0, heat: T.reactor.coldC, scram: false, open: 1 });
+    // Fuel over the tank is cut to it; a reactor entry for a machine that isn't a reactor is corrupt.
+    const over = { ...b.toJSON(), reactors: [{ id, fuel: 99, heat: 20 }] };
+    expect(Base.fromJSON(over).reactors.get(id)!.fuel).toBe(30);
+    const gen = b.add({ kind: 'generator', x: 9, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0] }).id;
+    expect(() => Base.fromJSON({ ...b.toJSON(), reactors: [{ id: gen, fuel: 1, heat: 20 }] })).toThrow('Base is corrupt');
+  });
+
+  it('saves a moving reactor in its place, and leaves reactors out of a base with none', () => {
+    const b = new Base();
+    expect(b.toJSON().reactors).toBeUndefined();
+    const g = b.add({ kind: 'generator', x: 9, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0] });
+    const m = b.add({ kind: 'smr', x: 0, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0], fromKit: true });
+    Object.assign(b.reactors.get(m.id)!, { fuel: 2, heat: 100 });
+    const j = JSON.parse(JSON.stringify(b.toJSON()));
+    b.pickUp({ kind: 'module', module: m });
+    expect(JSON.parse(JSON.stringify(b.toJSON()))).toEqual(j);
+    expect(g.kind).toBe('generator');
+  });
+
+  it('moves a reactor with its fuel and heat, and refuses to take one back holding a kilogram of fuel', () => {
+    const b = new Base(), m = b.add({ kind: 'smr', x: 0, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0], fromKit: true });
+    b.reactors.get(m.id)!.fuel = 3;
+    b.pickUp({ kind: 'module', module: m });
+    expect(b.reactors.has(m.id)).toBe(false);
+    b.putBack();
+    expect(b.reactors.get(m.id)!.fuel).toBe(3);
+    expect(removeRefusal(b, m.id, { x: 50, y: 0, z: 50 })).toBe('It holds fuel: burn it first');
+    b.reactors.get(m.id)!.fuel = 0.4;
+    expect(removeRefusal(b, m.id, { x: 50, y: 0, z: 50 })).toBeNull();
+  });
+
+  it('sets a moved reactor down on its new id with its fuel and heat', () => {
+    const b = new Base(), m = b.add({ kind: 'smr', x: 0, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit: true });
+    Object.assign(b.reactors.get(m.id)!, { fuel: 7, heat: 200 });
+    b.pickUp({ kind: 'module', module: m });
+    b.setDown({ kind: 'smr', x: 20, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], why: null, wires: [] });
+    const now = b.modules.find((x) => x.kind === 'smr')!;
+    expect(now.id).not.toBe(m.id);
+    expect(b.reactors.get(now.id)).toMatchObject({ fuel: 7, heat: 200 });
+    expect(b.reactors.has(m.id)).toBe(false);
+  });
+
+  it("looks up over a reactor's radiators as soon as one is placed or moved, then on the session's period", () => {
+    const b = new Base();
+    expect(b.radiatorsDue).toBe(false);
+    const m = b.add({ kind: 'smr', x: 0, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit: true });
+    expect(b.radiatorsDue).toBe(true);
+    // A roof over everything: every radiator point covered.
+    b.lookUpRadiators((_x, y) => (y > 10 && y < 11 ? 1 : -1));
+    expect(b.radiatorsDue).toBe(false);
+    expect(b.reactors.get(m.id)!.open).toBe(0);
+    b.pickUp({ kind: 'module', module: m });
+    b.setDown({ kind: 'smr', x: 20, y: 0.2, z: 0, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], why: null, wires: [] });
+    expect(b.radiatorsDue).toBe(true);
+    b.lookUpRadiators(() => -1);
+    expect(b.reactors.get(b.modules[0].id)!.open).toBe(1);
+  });
+});
