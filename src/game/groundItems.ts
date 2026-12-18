@@ -73,6 +73,19 @@ export class GroundItems {
     return best && !hiddenByGround(this.solidity, o, d, this.aim.dist) ? { item: best, dist: this.aim.dist } : null;
   }
 
+  private readonly v = { x: 0, z: 0 };
+
+  /** Items resting on a belt slide along it at its speed and fall off its end (solid things). Allocates nothing. */
+  slide(dt: number, carryAt: (x: number, y: number, z: number, out: { x: number; z: number }) => boolean): void {
+    for (const g of this.items) {
+      if (!g.resting || g.unsettled || !carryAt(g.x, g.y, g.z, this.v)) continue;
+      g.x += this.v.x * dt;
+      g.z += this.v.z * dt;
+      // Past the belt's end it looks at its ground again: it falls, or rests on the ground there.
+      if (!carryAt(g.x, g.y, g.z, this.v)) g.resting = false;
+    }
+  }
+
   /** Moves every item on by dt seconds: falling ones fall and come to rest; resting ones look at changed ground. */
   step(dt: number): void {
     const recheck = this.groundDirty;

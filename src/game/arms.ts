@@ -208,6 +208,7 @@ export class BaseArms {
     }
     this.sync(base, drops);
     this.net.step(dt, drops);
+    this.net.boardResting(drops);
     let n = 0;
     for (let i = 0; i < this.list.length; i++) {
       const a = this.list[i];

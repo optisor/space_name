@@ -503,6 +503,8 @@ export class GameSession {
   private readonly feed = (): number => feedIce(this.base.iceIn.put, this.lander.hold, this.planet?.meta.geology.commodities ?? []);
   /** The machines' arms on this visit (machine arms design, 2). */
   private arms: BaseArms | null = null;
+  /** The belts' carry under a point, made once for the ground items. */
+  private readonly carryAt = (x: number, y: number, z: number, o: { x: number; z: number }): boolean => this.arms?.net.carryAt(x, y, z, o) ?? false;
   /** Whether an extractor's arm waits: its machine is still unfolding. Made once. */
   private readonly armWaits = (key: number): boolean => this.baseView?.unfolding(key) ?? false;
   /** Scratch for posing an arm's model. */
@@ -3001,6 +3003,7 @@ export class GameSession {
         // Its shape where it now stands, for the walker and the camera (solid things); none while it waits unloaded.
         if (this.muleReady) this.moving.setMule(this.mule.x, this.mule.y, this.mule.z, this.mule.heading);
         else this.moving.clearMule();
+        this.groundItems.slide(dt, this.carryAt);
         this.groundItems.step(dt);
         // A hatch placed or taken (the base changed) has the rooms checked again; at most one check a frame, before the
         // room air, the leak marker and the HUD read them.

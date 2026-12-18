@@ -6,6 +6,9 @@ import { DIRS, linkBelts, type Belt, type RiderJSON } from './base';
 /** The owner a drop riding a belt reports (conveyor belts, 6). */
 export const BELT_OWNER = -2;
 
+/** What `boardResting` needs of the drops. */
+export type BoardDrops = Pick<Drops, 'items' | 'claim' | 'hold' | 'owner'>;
+
 /** What the belts use of the drops. */
 export type BeltDrops = Pick<Drops, 'putHeld' | 'transfer' | 'letGo' | 'owner'>;
 
@@ -247,6 +250,31 @@ export class BeltNet {
     out.x = this.cvx[i];
     out.z = this.cvz[i];
     return true;
+  }
+
+  /**
+   * Resting, unclaimed drops lying on a flat or ramp metre board it, as riders (BELT_OWNER), from where they lie along
+   * it. One on a taken metre is set on the belt's top to wait. Allocates nothing.
+   */
+  boardResting(drops: BoardDrops): void {
+    const half = T.blockDig.dropSize / 2;
+    for (const d of drops.items) {
+      if (d.held || !d.resting || d.flight >= 0 || drops.owner(d.id) !== NO_OWNER) continue;
+      const i = this.metreUnder(d.x, d.y - half, d.z, T.belts.maxStep);
+      if (i < 0) continue;
+      if (this.rider[i]) {
+        // Waits on the belt's top until the metre is free.
+        d.y = this.surface(i, 0.5) + half;
+        continue;
+      }
+      if (!drops.claim(d, BELT_OWNER) || !drops.hold(d, BELT_OWNER)) continue;
+      const j = this.nxt[i], ex = this.bx[i] - this.ax[i], ez = this.bz[i] - this.az[i], l2 = ex * ex + ez * ez;
+      const p = j < 0 || l2 === 0 ? 0 : ((d.x - this.ax[i]) * ex + (d.z - this.az[i]) * ez) / l2;
+      this.rider[i] = d;
+      this.prog[i] = Math.min(0.99, Math.max(0, p));
+      this.tag[i] = NO_ORDER;
+      this.place(i);
+    }
   }
 
   /** The riders for a save, each as the belt metre's id, its item, its progress and its order tag (when it has one). */

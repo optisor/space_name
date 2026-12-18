@@ -739,6 +739,14 @@ describe('arms and belts (conveyor belts, 7 to 12)', () => {
     expect(drops.items).toEqual([]);
   });
 
+  it("boards a block laid on a run's middle metre, rides it to the end and has the storage unit's arm take it in (solid things)", () => {
+    const base = new Base(), m = unit(base, -14, 0), store = base.stores.get(m.id)!;
+    lay3(base, -3, 2, 9, 3);
+    const drops = lay([REGOLITH, -6.5, 2.5]), arms = new BaseArms(COMM);
+    go(arms, base, drops, 10);
+    expect([store.put.count(REGOLITH), drops.items.length]).toEqual([1, 0]);
+  });
+
   it("sends a Belt job's brick to the outbox, from which the builder's arm puts it on a run a storage unit's arm takes it off", () => {
     const base = new Base(), u = new BuilderUnit(0, 0, 0, Math.PI);
     base.setBuilder(u);
@@ -1141,9 +1149,9 @@ describe('orders to the hold (capsule ordering, 6 to 8)', () => {
     base.addBelt({ x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: true });
     go(arms, base, drops, 70, hold);
     expect(line).toMatchObject({ n: 2, sent: 2, aboard: 2 });
-    expect([hold.count(BASALT), store.put.count(BASALT)]).toEqual([2, 0]);
-    // The spilled block lies where it fell.
-    expect(drops.items).toHaveLength(1);
+    // The spilled block lay on the laid-again metre, boarded it untagged (solid things) and came in with the others.
+    expect([hold.count(BASALT), store.put.count(BASALT)]).toEqual([3, 0]);
+    expect(drops.items).toHaveLength(0);
   });
 
   it('saves and loads its lines and tagged riders mid-send, and counts nothing twice', () => {
@@ -1210,7 +1218,8 @@ describe('orders to the hold (capsule ordering, 6 to 8)', () => {
     go(arms, base, drops, 40, hold);
     expect(line).toMatchObject({ n: 1, sent: 1, aboard: 1 });
     expect(base.orders.pendingKg()).toBe(0);
-    expect(hold.count(BASALT)).toBe(1);
+    // The one lost lay on its metre and rode it too (solid things), untagged: it came in as well.
+    expect(hold.count(BASALT)).toBe(2);
     base.orders.clearDone();
     expect(base.orders.lines).toEqual([]);
   });

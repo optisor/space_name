@@ -513,3 +513,59 @@ describe('belts carry what stands on them (solid things)', () => {
     for (const u of [0.05, 0.5, 0.95]) expect(net.carryAt(u, net.surface(0, u), 0.5, v)).toBe(true);
   });
 });
+
+describe('dropped on a belt (solid things)', () => {
+  const ground = () => {
+    const drops = new Drops((_x, y) => (y < 0 ? 1 : -1), 1.6), net = new BeltNet();
+    drops.setLife(Infinity);
+    return { drops, net };
+  };
+  const drop = (drops: Drops, x: number, z: number) => {
+    drops.put([{ kind: 'block', material: GRANITE, slot: 0, tonnes: 0 }], [{ x, y: 0.6, z }]);
+    for (let k = 0; k < 120; k++) drops.step(FRAME, { x: 500, y: 500, z: 500 });
+    return drops.items[drops.items.length - 1];
+  };
+
+  it('boards a block lying on a metre, which then rides to the end and waits there', () => {
+    const { drops, net } = ground();
+    net.rebuild(row(3));
+    net.step(FRAME, drops);
+    const d = drop(drops, 0.5, 0.5);
+    net.boardResting(drops);
+    expect(net.riderAt(0)).toBe(d);
+    expect(drops.owner(d.id)).toBe(BELT_OWNER);
+    frames(net, drops, 4 * 60);
+    expect(net.riderAt(2)).toBe(d);
+  });
+
+  it('sets a second block on the taken metre on the belt top, and boards it once the metre is free', () => {
+    const { drops, net } = ground();
+    net.rebuild(row(4));
+    net.step(FRAME, drops);
+    const a = drop(drops, 0.5, 0.5);
+    net.boardResting(drops);
+    const b = drop(drops, 0.6, 0.5);
+    net.boardResting(drops);
+    expect(net.riderAt(0)).toBe(a);
+    expect(drops.owner(b.id)).toBe(NO_OWNER);
+    expect(b.y - T.blockDig.dropSize / 2).toBeCloseTo(net.surface(0, 0.5), 6);
+    for (let k = 0; k < 90; k++) {
+      net.step(FRAME, drops);
+      net.boardResting(drops);
+    }
+    expect(drops.owner(b.id)).toBe(BELT_OWNER);
+  });
+
+  it('leaves drops in flight, held, claimed or on an upright metre alone', () => {
+    const { drops, net } = ground();
+    net.rebuild([{ ...belt(0, 0, 0, 1), up: true }]);
+    net.step(FRAME, drops);
+    const d = drop(drops, 0.5, 0.5);
+    net.boardResting(drops);
+    expect(drops.owner(d.id)).toBe(NO_OWNER);
+    net.rebuild(row(2));
+    drops.claim(d, 7);
+    net.boardResting(drops);
+    expect(net.riderAt(0)).toBe(null);
+  });
+});

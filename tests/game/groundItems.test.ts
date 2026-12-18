@@ -3,6 +3,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { Cargo } from '../../src/game/cargo';
 import { Equipment, startLocker, type Item } from '../../src/game/equipment';
 import { GroundItems, groundItemAt, loadPickups, itemSpot, pileSpots, stowItem, stowText, takeOff } from '../../src/game/groundItems';
+import { BeltNet } from '../../src/game/belts';
 import { BRICK } from '../../src/geology/materials';
 
 const ids = () => {
@@ -189,5 +190,22 @@ describe('what picking an item up says', () => {
     expect(stowText({ id: 'laser1', pack: null }, 'right')).toBe('Laser 1 into the right hand');
     expect(stowText({ id: 'charge', count: 30 }, 'belt3')).toBe('Charges ×30 onto belt 3');
     expect(stowText({ id: 'pack', pack: 4 }, 'backpack')).toBe('Battery pack into the backpack');
+  });
+});
+
+describe('belts under item drops', () => {
+  it('slides along a belt and drops off its end (solid things)', () => {
+    const g = new GroundItems((_x, y) => (y < 0 ? 1 : -1), 1.6), net = new BeltNet();
+    net.rebuild([1, 2, 3].map((i) => ({ id: i, x: i - 1, y: 0, z: 0, dir: 1 as const, fromKit: true, floor: 0 })));
+    const item = g.put(laser, { x: 0.5, y: 0.5, z: 0.5 });
+    run(g, 1);
+    const carry = (x: number, y: number, z: number, o: { x: number; z: number }) => net.carryAt(x, y, z, o);
+    for (let t = 0; t < 5; t += 1 / 60) {
+      g.slide(1 / 60, carry);
+      g.step(1 / 60);
+    }
+    expect(item.x).toBeGreaterThanOrEqual(3);
+    expect(item.x).toBeLessThan(3.1);
+    expect(item.resting).toBe(true);
   });
 });
