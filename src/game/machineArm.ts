@@ -26,6 +26,11 @@ export type Want = (d: Drop, arm: MachineArm) => number;
 /** The joints: the turn about the post, the upper arm's lift, the elbow's and the wrist's bends (radians), the claw. */
 export interface ArmPose { yaw: number; upper: number; fore: number; wrist: number; grip: number }
 
+/** A claw point and the move's turn, radius, height over the foot and grip at some time. */
+export interface ArmPoint { x: number; y: number; z: number; yaw: number; r: number; h: number; grip: number }
+/** Scratch for `place`. */
+const NOW: ArmPoint = { x: 0, y: 0, z: 0, yaw: 0, r: 0, h: 0, grip: 0 };
+
 const smooth = (s: number): number => s * s * (3 - 2 * s);
 function wrapAngle(a: number): number {
   const t = Math.PI * 2;
@@ -653,30 +658,53 @@ export class MachineArm {
   }
 
   /**
-   * The claw where the move has it now, eased, the turn the short way round: a grip in place; any other move up to its
-   * top, across and down (each part eased, so the claw never jumps).
+   * Where the claw is `t` s into the move under way (held at its end), eased, the turn the short way round: a grip in
+   * place; any other move up to its top, across and down (each part eased, so the claw never jumps). Writes `out`;
+   * changes nothing.
    */
-  private place(): void {
-    const u = Math.min(1, Math.max(0, this.t / this.dur)), s = smooth(u), q = A.rise;
-    let across = s;
-    if (this.phase === 'grip') this.h = this.h0 + (this.h1 - this.h0) * s;
+  clawAt(t: number, out: ArmPoint): ArmPoint {
+    const u = Math.min(1, Math.max(0, t / this.dur)), s = smooth(u), q = A.rise;
+    let across = s, h: number;
+    if (this.phase === 'grip') h = this.h0 + (this.h1 - this.h0) * s;
     else if (u < q) {
       across = 0;
-      this.h = this.h0 + (this.top - this.h0) * smooth(u / q);
+      h = this.h0 + (this.top - this.h0) * smooth(u / q);
     } else if (u > 1 - q) {
       across = 1;
-      this.h = this.top + (this.h1 - this.top) * smooth((u - 1 + q) / q);
+      h = this.top + (this.h1 - this.top) * smooth((u - 1 + q) / q);
     } else {
       across = smooth((u - q) / (1 - 2 * q));
-      this.h = this.top;
+      h = this.top;
     }
-    this.yaw = this.a0 + wrapAngle(this.a1 - this.a0) * across;
-    this.r = this.r0 + (this.r1 - this.r0) * across;
     const f = this.site.foot;
-    this.claw.x = f.x + Math.sin(this.yaw) * this.r;
-    this.claw.y = f.y + this.h;
-    this.claw.z = f.z + Math.cos(this.yaw) * this.r;
-    this.grip = this.g0 + (this.g1 - this.g0) * s;
+    out.yaw = this.a0 + wrapAngle(this.a1 - this.a0) * across;
+    out.r = this.r0 + (this.r1 - this.r0) * across;
+    out.h = h;
+    out.x = f.x + Math.sin(out.yaw) * out.r;
+    out.y = f.y + h;
+    out.z = f.z + Math.cos(out.yaw) * out.r;
+    out.grip = this.g0 + (this.g1 - this.g0) * s;
+    return out;
+  }
+
+  /**
+   * Where the claw will be after dt more of this move, into `out`; changes nothing. It does not see a phase change
+   * inside dt: the next move starts from where this one ends, eased, so its first frame barely moves.
+   */
+  ahead(dt: number, out: ArmPoint): ArmPoint {
+    return this.clawAt(this.t + dt, out);
+  }
+
+  /** The claw where the move has it now. */
+  private place(): void {
+    const p = this.clawAt(this.t, NOW);
+    this.yaw = p.yaw;
+    this.r = p.r;
+    this.h = p.h;
+    this.claw.x = p.x;
+    this.claw.y = p.y;
+    this.claw.z = p.z;
+    this.grip = p.grip;
   }
 }
 
@@ -685,14 +713,19 @@ export class MachineArm {
  * the claw hanging straight down (upper + fore + wrist = −π/2). Lifts are up from level. Writes `out`; allocates nothing.
  */
 export function solveArm(arm: MachineArm, out: ArmPose): ArmPose {
-  const f = arm.site.foot, L = A.link;
-  const h = Math.hypot(arm.claw.x - f.x, arm.claw.z - f.z), v = arm.claw.y - (f.y + A.shoulder);
+  return solveAt(arm.site.foot, arm.claw.x, arm.claw.y, arm.claw.z, arm.yaw, arm.grip, out);
+}
+
+/** The joints that put the wrist of an arm on `foot` on claw point (cx, cy, cz) turned `yaw`; writes `out`. */
+export function solveAt(foot: Vec3, cx: number, cy: number, cz: number, yaw: number, grip: number, out: ArmPose): ArmPose {
+  const f = foot, L = A.link;
+  const h = Math.hypot(cx - f.x, cz - f.z), v = cy - (f.y + A.shoulder);
   const d = Math.min(Math.hypot(h, v), 2 * L - 1e-9);
   const e = Math.atan2(v, h), k = Math.acos(d / (2 * L));
-  out.yaw = arm.yaw;
+  out.yaw = yaw;
   out.upper = e + k;
   out.fore = -2 * k;
   out.wrist = -Math.PI / 2 - (e - k);
-  out.grip = arm.grip;
+  out.grip = grip;
   return out;
 }

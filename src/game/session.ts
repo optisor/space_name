@@ -65,6 +65,7 @@ import { handTool, handsView, itemTitle, moveKit, slotView, stepOutRefusal, swap
 import { ModelMaterials } from './itemModels';
 import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
+import { MovingShapes, withMoving } from './movingShapes';
 import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
 import { lineWait, orderItemOf, type OrderLine } from './orders';
@@ -441,8 +442,15 @@ export class GameSession {
   private readonly ray = new THREE.Vector3();
   /** The shoulder camera's extra reach, as the scene was last told (setReachBonus), so item drops aim as far as drops. */
   private reachBonus = 0;
-  /** The world's blocks and the base's modules: what the player, the mule and the shoulder camera move against. */
-  private readonly solid: Solidity = (x, y, z) => (this.shape.solid(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
+  /** The arms and the mule as they stand this frame (solid things). */
+  private readonly moving = new MovingShapes();
+  /**
+   * The still world: the ground, placed blocks and the base's pieces. The mule moves against it (its own body and the
+   * arms are not in it: its ground checks remember what they saw), and pushes are checked against it.
+   */
+  private readonly stillSolid: Solidity = (x, y, z) => (this.shape.solid(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
+  /** What the player, unstick and the shoulder camera move against: the still world and the moving shapes. */
+  private readonly solid: Solidity = withMoving(this.stillSolid, this.moving);
   /** What dropped things rest on: as `solid`, but a belt's low slab does not stop them. */
   private readonly dropSolid: Solidity = (x, y, z) => (this.shape.solid(x, y, z, 'belt') ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
   /** The world's blocks alone: where modules may stand. */
@@ -735,6 +743,8 @@ export class GameSession {
     this.builderView?.dispose();
     this.builderView = null;
     this.arms = null;
+    this.moving.setArms([]);
+    this.moving.clearMule();
     this.groundView?.dispose();
     this.groundView = null;
     if (this.builderOpen) {
@@ -2006,6 +2016,7 @@ export class GameSession {
     const drops = this.scene.dig?.drops;
     // The belts move their riders inside this step; the port's arm puts into the hold.
     if (drops && this.arms) this.arms.step(dt, this.base, drops, this.armWaits, this.armGround, this.lander.hold);
+    if (this.arms) this.moving.setArms(this.arms.list);
   }
 
   /**
@@ -2939,6 +2950,9 @@ export class GameSession {
         if (!this.aboard && !this.fade.closing() && !this.crossing) this.walk(dt, p);
         this.stepGear(dt);
         this.stepMule(dt, typeOf(p).gravity);
+        // Its shape where it now stands, for the walker and the camera (solid things); none while it waits unloaded.
+        if (this.muleReady) this.moving.setMule(this.mule.x, this.mule.y, this.mule.z, this.mule.heading);
+        else this.moving.clearMule();
         this.groundItems.step(dt);
         // A hatch placed or taken (the base changed) has the rooms checked again; at most one check a frame, before the
         // room air, the leak marker and the HUD read them.
@@ -3062,7 +3076,7 @@ export class GameSession {
     }
     const ground = this.muleGround;
     if (!ground) return;
-    m.step(dt, this.player, this.solid, ground, gravity);
+    m.step(dt, this.player, this.stillSolid, ground, gravity);
     if (m.stuck && !this.muleWasStuck) this.onMessage('Mule stuck: dig a way, build a ramp, or go back to it', true);
     this.muleWasStuck = m.stuck;
   }
@@ -3235,7 +3249,7 @@ export class GameSession {
         d.y = m.y;
         d.z = m.z;
         d.heading = m.heading;
-        d.rise = this.muleReady ? m.rise(this.solid) : 0;
+        d.rise = this.muleReady ? m.rise(this.stillSolid) : 0;
       }
       // The higher end rests at the mule's height; the model pitches nose up for a rise. After a climb stopped it eases
       // from the pose it stopped in to that tilt as it settles.

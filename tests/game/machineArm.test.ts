@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { ArmInput, MachineArm, solveArm, type ArmPose, type ArmSite, type Want } from '../../src/game/machineArm';
+import { ArmInput, MachineArm, solveArm, solveAt, type ArmPose, type ArmSite, type Want } from '../../src/game/machineArm';
 import { BlockCargo } from '../../src/game/cargo';
 import { itemKg } from '../../src/game/mass';
 import { ICE, REGOLITH, SAND } from '../../src/geology/materials';
@@ -328,6 +328,25 @@ describe('a machine arm', () => {
     expect(worst).toBeGreaterThan(0);
     expect(worst).toBeLessThanOrEqual(most);
     expect(jump).toBeLessThan(0.3);
+  });
+
+  it('tells where its claw will be dt ahead without moving it, and gets there', () => {
+    const drops = world(flat, [REGOLITH, 3, 0]), arm = new MachineArm(7, 'extractor', SITE), input = new ArmInput();
+    for (let s = 0; s < 0.5; s += DT) arm.step(DT, drops, regolith, input);
+    const p = { x: 0, y: 0, z: 0, yaw: 0, r: 0, h: 0, grip: 0 }, before = { ...arm.claw };
+    arm.ahead(DT, p);
+    expect(arm.claw).toEqual(before);
+    arm.step(DT, drops, regolith, input);
+    expect(arm.claw.x).toBeCloseTo(p.x, 9);
+    expect(arm.claw.y).toBeCloseTo(p.y, 9);
+    expect(arm.claw.z).toBeCloseTo(p.z, 9);
+  });
+
+  it('solves the same joints from a claw point as from the arm', () => {
+    const arm = new MachineArm(7, 'extractor', SITE), a: ArmPose = { yaw: 0, upper: 0, fore: 0, wrist: 0, grip: 0 }, b = { ...a };
+    solveArm(arm, a);
+    solveAt(SITE.foot, arm.claw.x, arm.claw.y, arm.claw.z, arm.yaw, arm.grip, b);
+    expect(b).toEqual(a);
   });
 
   it('works out joints that put the wrist on the claw with the claw hanging down, folded over its post at rest', () => {

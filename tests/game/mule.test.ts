@@ -4,6 +4,7 @@ import { Mule } from '../../src/game/mule';
 import { ARM_FOLD } from '../../src/game/muleClimb';
 import { PathPlanner, Route, UP, WALK, type PathGround } from '../../src/game/mulePath';
 import { accel, stopReach, turnRate } from '../../src/game/muleDrive';
+import { MovingShapes, withMoving } from '../../src/game/movingShapes';
 
 const G = T.gear;
 type Solid = (x: number, y: number, z: number) => number;
@@ -197,6 +198,13 @@ describe('mule', () => {
       expect(t).toBeGreaterThan(free * 0.75);
       expect(t).toBeLessThan(free * 1.25);
     }
+  });
+
+  it("follows as before while its own shape is in the walker's solidity but not in its own", () => {
+    const m = new Mule(0, 0, 0), shapes = new MovingShapes();
+    run(m, floor, 15, far, (mm) => shapes.setMule(mm.x, mm.y, mm.z, mm.heading));
+    expect(flat(m, far)).toBeLessThan(G.muleFollow + 0.5);
+    expect(withMoving(floor, shapes)(m.x, m.y + 0.3, m.z)).toBe(1);
   });
 
   it('follows on flat ground and stops about 4 m behind', () => {

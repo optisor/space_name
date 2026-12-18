@@ -213,6 +213,8 @@ export const TUNING = {
     muleStuck: 10,           // s without closing on you before "Mule stuck"
     muleUphillMin: 0.4,      // speed factor at its steepest climb (speed × max(this, 1 − gradient / tan muleSlope))
     muleLength: 2, muleWidth: 1.4, // m, footprint
+    muleShape: { body: 0.65, rim: 0.94, bedZ: 0.2, bedL: 1.5, bedW: 1.3, wall: 0.2, ride: 0.05 }, // m, its solid shape (muleModel): tracks and chassis up to the bed floor, the bed's walls up to the rim, the bed's middle back along its length, its length and width, a wall's solid thickness, and how near its top feet ride with it
+    muleNudge: 1,            // m/s you slide off its nose sideways while it pushes you from the front
     muleBody: [0.65, 1.2],   // m above the ground checked for the body's clearance
     muleTurns: [20, 40, 60, 90], // degrees either side of the direct heading it tries when blocked
     muleBackOff: [135, 180], // degrees either side it tries last, to back out of a corner it is wedged in
@@ -406,6 +408,7 @@ export const TUNING = {
       post: { builder: [1.3, -0.4], extractor: [1.55, -0.95], storage: [1.15, -0.55], port: [0.9, -0.6] }, // m in the machine's frame (x, z): each post, in the protected margin, off its front
       postWidth: 0.3,        // m across each post: a collision piece from its foot up to the shoulder, which walkers, the mule and set-down things keep off
       into: { builder: [-0.45, 1.85, -0.2], extractor: [0, 2.65, 0], storage: [0, 2.75, 0], port: [0, 1.3, 0] }, // m in the machine's frame (x, up from its floor, z): where the claw lets go, over the hopper
+      solid: { upper: 0.12, fore: 0.1, claw: 0.2, clawDrop: 0.3 }, // m, solid things: the beams' radii as capsules (at least 0.1, so 0.2 thick), the claw's, and how far under the wrist it reaches
     },
     // Storage units (logistics design, 3).
     storage: {
