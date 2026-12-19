@@ -35,7 +35,7 @@ function setup(tool: string, kind: number = KIND.rock) {
     camera: { position: new THREE.Vector3(x - r - 3, y, z) }, aim: new THREE.Vector3(1, 0, 0),
     decor, decorOut: { id: -1, dist: 0, x: 0, y: 0, z: 0 }, outline: null, faceMark: null,
     planet: { meta: { typeId: 'storm' } }, healthGroup: -1, healthField: null, groupHealth: 0,
-    onDecorRefused: vi.fn(), onDecorBroken: vi.fn(), onDug: vi.fn(), hit: vi.fn(() => null),
+    onDecorBroken: vi.fn(), onDug: vi.fn(), hit: vi.fn(() => null),
   });
   const call = (name: string, ...args: unknown[]) => (PlanetScene.prototype as unknown as Record<string, (...a: unknown[]) => unknown>)[name].apply(s, args);
   return { s, call, id, decor };
@@ -57,18 +57,12 @@ describe('aiming at decor (surface decor design, 5)', () => {
     }
   });
 
-  it('does not count a refused piece as cut, so the pack is not drained for it', () => {
-    const met = setup('laser', KIND.meteorite);
-    met.call('updateAim');
-    expect(met.call('decorCuttable')).toBe(false);
-    met.call('stepHand', 1 / 60);
-    expect(met.s.onDecorRefused).toHaveBeenCalled();
-    const vent = setup('laser', KIND.vent);
-    vent.call('updateAim');
-    expect(vent.call('decorCuttable')).toBe(false);
-    const rock = setup('laser');
-    rock.call('updateAim');
-    expect(rock.call('decorCuttable')).toBe(true);
+  it('cuts meteorites and vents with Laser 1 (procedural decor design, 5)', () => {
+    for (const kind of [KIND.meteorite, KIND.vent, KIND.rock]) {
+      const t = setup('laser', kind);
+      t.call('updateAim');
+      expect(t.call('decorCuttable')).toBe(true);
+    }
   });
 
   it('works out the aimed group\'s health once, not each firing frame', () => {

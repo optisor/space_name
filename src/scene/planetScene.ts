@@ -4,7 +4,7 @@ import { DecorField, type DecorHit } from '../decor/field';
 import { KIND, KINDS, WORLD_ROCK } from '../decor/kinds';
 import { BIG, perSide, SMALL } from '../decor/scatter';
 import { H, KIND_AT, LIFT, reachOf, STRIDE, X, Y, Z } from '../decor/shape';
-import { groupHealth, tierRefusal } from '../decor/yield';
+import { groupHealth } from '../decor/yield';
 import type { DecorState } from '../decor/state';
 import { REGOLITH } from '../geology/materials';
 import { tileCount, tileRect } from '../geology/volume';
@@ -306,8 +306,6 @@ export class PlanetScene {
   private readonly decorOut: DecorHit = { id: -1, dist: 0, x: 0, y: 0, z: 0 };
   /** A broken group's floats (surface decor design, 5); the session drops its lumps. */
   onDecorBroken: (members: Float32Array) => void = () => {};
-  /** A laser that can't cut the aimed piece: why. */
-  onDecorRefused: (why: string) => void = () => {};
   private outline: THREE.LineSegments | null = null;
   private faceMark: THREE.Mesh | null = null;
   /** While true no game time passes here: fuses, the blast effect and drops stand still (the pause menu). Drawing goes on. */
@@ -1312,10 +1310,10 @@ export class PlanetScene {
     return this.decorHit;
   }
 
-  /** Whether the hand laser cuts the aimed decor piece: one is aimed and its kind is not refused at this tier. */
+  /** Whether the hand laser cuts the aimed decor piece: one is aimed and still there (every kind breaks, with any laser). */
   decorCuttable(): boolean {
     const d = this.decorHit, f = this.decor;
-    return !!d && !!f && this.tool === 'laser' && f.locate(d.id) && !tierRefusal(f.arr[f.off + KIND_AT], this.tier);
+    return !!d && !!f && this.tool === 'laser' && f.locate(d.id);
   }
 
   /** What the aimed block is (null when nothing is aimed). */
@@ -1473,17 +1471,12 @@ export class PlanetScene {
 
   /** The hand laser damages the aimed block at its tier's rate while held; a block worn through breaks and reports. */
   private stepHand(dt: number): void {
-    // A decor piece aimed takes the damage as one group (surface decor design, 5), if the laser's tier can cut it.
+    // A decor piece aimed takes the damage as one group (surface decor design, 5), at any tier.
     const d = this.tool === 'laser' && this.firing && this.activeOn && this.powered ? this.decorHit : null;
     if (d && this.decor && this.planet) {
       const f = this.decor;
       if (!f.locate(d.id)) {
         this.decorHit = null;
-        return;
-      }
-      const why = tierRefusal(f.arr[f.off + KIND_AT], this.tier);
-      if (why) {
-        this.onDecorRefused(why);
         return;
       }
       // The group's health is worked out once per aimed group, not each firing frame.

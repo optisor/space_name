@@ -17,14 +17,15 @@ describe('decor kinds (surface decor design, 2)', () => {
     expect(KINDS[KIND.meteorite].prim).toBe(DOME);
   });
 
-  it('rolls only rocks, ice boulders, impact glass, concretions and salt-stained ice; vents never break', () => {
+  it('rolls only rocks, ice boulders, impact glass, concretions and salt-stained ice', () => {
     expect(KINDS.filter((k) => k.rolls).map((k) => k.id).sort((a, b) => a - b))
       .toEqual([KIND.rock, KIND.iceBoulder, KIND.glass, KIND.concretion, KIND.stainedIce]);
-    expect(KINDS.filter((k) => !k.breaks).map((k) => k.id)).toEqual([KIND.vent]);
   });
 
-  it('gates meteorites and geodes at Laser 2', () => {
-    expect(KINDS.filter((k) => k.minTier > 1).map((k) => k.id)).toEqual([KIND.meteorite, KIND.geode]);
+  it('breaks every kind, with no laser gate: a vent gives the world\'s rock and sulfur (procedural decor design, 5 and 6)', () => {
+    expect(KINDS.every((k) => !('minTier' in k) && !('breaks' in k))).toBe(true);
+    expect(materialOf(KIND.vent, 'giant')).toBe(BASALT);
+    expect(oreOf(KIND.vent, ['iron', 'sulfur'])).toEqual({ slot: 2, perM3: 0.6 });
   });
 
   it('breaks rocks into the world rock and the rest into their own material', () => {

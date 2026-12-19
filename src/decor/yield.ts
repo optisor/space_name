@@ -4,7 +4,7 @@ import { MATERIALS } from '../geology/materials';
 import { health } from '../voxel/damage';
 import type { Pickup } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import { KIND, KINDS, NONE, WORLD_ROCK, materialOf, oreOf } from './kinds';
+import { KIND, NONE, WORLD_ROCK, materialOf, oreOf } from './kinds';
 import { KIND_AT, STRIDE, X, Y, Z, reachOf, volumeOf } from './shape';
 
 const D = T.decor;
@@ -42,13 +42,6 @@ export function groupHealth(members: Float32Array, typeId: PlanetTypeId): number
   }
   const n = groupYield(members, typeId, []).blocks.reduce((s, b) => s + b.n, 0);
   return (n > 0 ? n : 0.5) * health(hard, false);
-}
-
-/** Why a laser of `tier` can't break a kind, or null. */
-export function tierRefusal(kind: number, tier: number): string | null {
-  const k = KINDS[kind];
-  if (!k.breaks) return 'A gas vent: tap it with a vent tap';
-  return tier < k.minTier ? `Too hard for Laser ${tier}: it takes Laser ${k.minTier} or better` : null;
 }
 
 /** The drops of a yield: its blocks, then its ore lump (coloured as the group's rock). */

@@ -592,6 +592,7 @@ export const TUNING = {
     },
     step: 0.25,              // m tall: lower pieces are stepped over
     knee: 0.6,               // m tall: rolling kinds from step to this roll; taller decor refuses building
+    crush: 1,                // m tall: the vehicle crushes decor this tall or less at once; a taller group stops it while it grinds
     shrink: [0.9, 0.95],     // a rock-look piece's solid dome against its drawn half width and its drawn top
     // The game's decor: m built round you and round the mule, ms of building a frame, squares kept, m per index cell.
     game: { player: 48, mule: 44, ms: 3, keep: 400, index: 4 },
@@ -607,9 +608,13 @@ export const TUNING = {
     smallOre: 0.02,          // t, ore lumps lighter than this are not made
     maxBlocks: 8,            // blocks a broken piece gives at most
     // The vent tap (design, 8): kg of water an hour at the machines' rate, m it snaps to a vent from; the plumes: m
-    // they animate within, at most at once, s between puffs, and m the camera goes before the vents are looked up again.
-    vent: { kgPerH: 8, snap: 4, puffRange: 300, puffMax: 16, puff: [3, 8], recheck: 10 },
+    // they animate within, at most at once, s between puffs, and m the camera goes before the vents are looked up again;
+    // s on the planet a broken vent takes to crust over and puff again (procedural decor design, 6: a day at the machines' rate).
+    vent: { kgPerH: 8, snap: 4, puffRange: 300, puffMax: 16, puff: [3, 8], recheck: 10, regrow: 1800 },
     wreck: { near: [150, 400], extra: 2 }, // m from each landing area its wreck lies; wrecks anywhere else
+    // Procedural shapes (procedural decor design, 2 and 4): m across a theme's area, m its borders wander, and the sizes
+    // (m) from which a body is split once and twice.
+    look: { area: 60, wobble: 8, detail: [1, 3] },
   },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {

@@ -30,34 +30,33 @@ export interface DecorKind {
   material: number;
   /** Its ores with tonnes per m³: the first the planet's palette holds is used. */
   ores: readonly (readonly [CommodityId, number])[];
-  minTier: 1 | 2 | 3;
   rolls: boolean;
-  breaks: boolean;
   /** Display colour; rocks take their world's. */
   colour: number;
 }
 
 const k = (
   id: KindId, name: string, big: string, prim: Prim, rockLook: boolean, material: number, ores: DecorKind['ores'],
-  minTier: 1 | 2 | 3, rolls: boolean, breaks: boolean, colour: number,
-): DecorKind => ({ id, name, big, prim, rockLook, material, ores, minTier, rolls, breaks, colour });
+  rolls: boolean, colour: number,
+): DecorKind => ({ id, name, big, prim, rockLook, material, ores, rolls, colour });
 
-/** Every kind, in KIND order. */
+/** Every kind, in KIND order. Every kind breaks, with any laser (procedural decor design, 5). */
 export const KINDS: readonly DecorKind[] = [
-  k(KIND.rock, 'Rock', 'A boulder', DOME, true, WORLD, [], 1, true, true, 0),
-  k(KIND.meteorite, 'Meteorite', 'A meteorite', DOME, true, IRON_NICKEL, [['nickel', 0.6], ['iron', 0.6]], 2, false, true, 0x3b3734),
-  k(KIND.iceBoulder, 'Ice boulder', 'An ice boulder', DOME, true, ICE, [], 1, true, true, 0xbfe6ff),
-  k(KIND.iceSpike, 'Ice spike', 'An ice spike', CONE, false, ICE, [], 1, false, true, 0xd8f0ff),
-  k(KIND.geode, 'Crystal geode', 'A geode', DOME, false, VEIN_QUARTZ, [['voidcrystal', 0.15], ['frostopal', 0.15], ['moonglass', 0.15]], 2, false, true, 0x6c6660),
-  k(KIND.pillar, 'Wind pillar', 'A wind pillar', COLUMN, false, SANDSTONE, [], 1, false, true, 0xa5785a),
-  k(KIND.pillarCap, 'Wind pillar', 'A wind pillar', DOME, true, LIMESTONE, [], 1, false, true, 0x5b4a3e),
-  k(KIND.basalt, 'Basalt column', 'A basalt column', COLUMN, false, BASALT, [], 1, false, true, 0x35383d),
-  k(KIND.vent, 'Gas vent', 'A gas vent', DOME, false, NONE, [], 1, false, false, 0xc9b84a),
-  k(KIND.wreck, 'Old probe', 'An old probe', BOX, false, PROBE_ALLOY, [], 1, false, true, 0x9aa3ad),
-  k(KIND.glass, 'Impact glass', 'A glass bomb', DOME, true, IMPACT_MELT, [['moonglass', 0.4]], 1, true, true, 0x2a2b30),
-  k(KIND.concretion, 'Iron concretion', 'A concretion', DOME, false, NONE, [['stormpearl', 1.5], ['iron', 2]], 1, true, true, 0x5a3a2c),
-  k(KIND.sulfur, 'Sulfur crust', 'A sulfur mound', DOME, true, NONE, [['sulfur', 1.2]], 1, false, true, 0xd8c24a),
-  k(KIND.stainedIce, 'Salt-stained ice', 'An ice block', DOME, true, STAINED_ICE, [['salts', 0.2]], 1, true, true, 0xb08a6a),
+  k(KIND.rock, 'Rock', 'A boulder', DOME, true, WORLD, [], true, 0),
+  k(KIND.meteorite, 'Meteorite', 'A meteorite', DOME, true, IRON_NICKEL, [['nickel', 0.6], ['iron', 0.6]], false, 0x3b3734),
+  k(KIND.iceBoulder, 'Ice boulder', 'An ice boulder', DOME, true, ICE, [], true, 0xbfe6ff),
+  k(KIND.iceSpike, 'Ice spike', 'An ice spike', CONE, false, ICE, [], false, 0xd8f0ff),
+  k(KIND.geode, 'Crystal geode', 'A geode', DOME, false, VEIN_QUARTZ, [['voidcrystal', 0.15], ['frostopal', 0.15], ['moonglass', 0.15]], false, 0x6c6660),
+  k(KIND.pillar, 'Wind pillar', 'A wind pillar', COLUMN, false, SANDSTONE, [], false, 0xa5785a),
+  k(KIND.pillarCap, 'Wind pillar', 'A wind pillar', DOME, true, LIMESTONE, [], false, 0x5b4a3e),
+  k(KIND.basalt, 'Basalt column', 'A basalt column', COLUMN, false, BASALT, [], false, 0x35383d),
+  // A vent's mound breaks into the world's rock, with sulfur where the palette holds it (procedural decor design, 6).
+  k(KIND.vent, 'Gas vent', 'A gas vent', DOME, false, WORLD, [['sulfur', 0.6]], false, 0xc9b84a),
+  k(KIND.wreck, 'Old probe', 'An old probe', BOX, false, PROBE_ALLOY, [], false, 0x9aa3ad),
+  k(KIND.glass, 'Impact glass', 'A glass bomb', DOME, true, IMPACT_MELT, [['moonglass', 0.4]], true, 0x2a2b30),
+  k(KIND.concretion, 'Iron concretion', 'A concretion', DOME, false, NONE, [['stormpearl', 1.5], ['iron', 2]], true, 0x5a3a2c),
+  k(KIND.sulfur, 'Sulfur crust', 'A sulfur mound', DOME, true, NONE, [['sulfur', 1.2]], false, 0xd8c24a),
+  k(KIND.stainedIce, 'Salt-stained ice', 'An ice block', DOME, true, STAINED_ICE, [['salts', 0.2]], true, 0xb08a6a),
 ];
 
 /** The rock each world's rocks are made of (design, 2). */

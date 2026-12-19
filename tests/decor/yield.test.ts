@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { KIND } from '../../src/decor/kinds';
 import { STRIDE } from '../../src/decor/shape';
-import { CRUMBLED, groupHealth, groupYield, lumpSpots, tierRefusal, yieldPickups } from '../../src/decor/yield';
+import { CRUMBLED, groupHealth, groupYield, lumpSpots, yieldPickups } from '../../src/decor/yield';
 import { BASALT, IRON_NICKEL, LIMESTONE, SANDSTONE } from '../../src/geology/materials';
-import { health } from '../../src/voxel/damage';
+import { health, tierDamage } from '../../src/voxel/damage';
 
 /** x, y, z, r, h, lift, yaw, tilt, shade, kind, shape, group, size, cy. */
 const p = (kind: number, r: number, h: number, lift = 0) => [10, 0, 10, r, h, lift, 0, 0.5, 1, kind, 0, 0, 2 * r, 0];
@@ -54,11 +54,16 @@ describe('breaking decor (surface decor design, 5)', () => {
     expect(groupHealth(g(p(KIND.rock, 0.2, 0.2)), 'giant')).toBeCloseTo(0.5 * health(3, false), 6);
   });
 
-  it('gates meteorites and geodes at Laser 2, and never breaks a vent', () => {
-    expect(tierRefusal(KIND.meteorite, 1)).toBe('Too hard for Laser 1: it takes Laser 2 or better');
-    expect(tierRefusal(KIND.meteorite, 2)).toBeNull();
-    expect(tierRefusal(KIND.rock, 1)).toBeNull();
-    expect(tierRefusal(KIND.vent, 3)).toBe('A gas vent: tap it with a vent tap');
+  it('lets any laser cut a meteorite, slower at a lower tier (procedural decor design, 5)', () => {
+    const met = g(p(KIND.meteorite, 1, 1)), hp = groupHealth(met, 'moon');
+    expect(hp).toBeCloseTo(2 * health(5, false), 6);
+    expect((hp / tierDamage(1)) / (hp / tierDamage(2))).toBeCloseTo(tierDamage(2) / tierDamage(1), 6);
+    expect(tierDamage(2) / tierDamage(1)).toBeGreaterThan(1);
+  });
+
+  it('breaks a vent into the world\'s rock (procedural decor design, 6)', () => {
+    // A dome of r 1.6, h 0.6: 3.22 m³.
+    expect(groupYield(g(p(KIND.vent, 1.6, 0.6)), 'giant', []).blocks).toEqual([{ material: BASALT, n: 3 }]);
   });
 
   it('lays its lumps round where it stood, outside its footprint', () => {

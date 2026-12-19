@@ -629,7 +629,6 @@ export class GameSession {
       // Past maxDrops the oldest drops go, as when digging: the group is gone already, so its lumps are never lost.
       s.putDrops(list, lumpSpots(members, list.length), true);
     };
-    s.onDecorRefused = (why) => this.onMessageOnce(why, true);
   }
 
   /** The unsearched wreck whose middle is within T.decor.search of you, or -1. */
