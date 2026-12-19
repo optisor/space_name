@@ -46,7 +46,7 @@ describe('machine models', () => {
   });
 
   it("keeps the vent tap's condenser fins clear of its screen on −x", () => {
-    const m = buildModule('venttap', new ModelMaterials()), [sw] = T.base.hatch.screenSize, mount = screenMount('venttap')!;
+    const m = buildModule('venttap', new ModelMaterials()), [sw] = T.base.hatch.screenSize, mount = machineMount('venttap');
     const fins = m.body.children.filter((c) => c instanceof THREE.Mesh && c.geometry instanceof THREE.BoxGeometry
       && c.geometry.parameters.width === 0.05 && c.geometry.parameters.depth === 0.3);
     expect(fins).toHaveLength(12);
