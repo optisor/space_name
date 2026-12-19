@@ -1,11 +1,7 @@
-import * as THREE from 'three';
-// tests/render/rocks.test.ts
 import { describe, expect, it } from 'vitest';
 import { BASALT, REGOLITH, SAND, TALUS } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
-import { createWorldUniforms } from '../../src/render/terrainMaterial';
-import { LIGHT_KEY, LightTexture } from '../../src/render/lightShader';
-import { chaosStrength, createRockKit, densityAt, rimStrength } from '../../src/render/rocks';
+import { chaosStrength, densityAt, rimStrength } from '../../src/render/rocks';
 import type { Landform } from '../../src/landforms/types';
 
 describe('rocks', () => {
@@ -20,30 +16,6 @@ describe('rocks', () => {
     const chaos: Landform = { id: 'chaos', x: 0, z: 0, radius: 100, size: 10, angle: 0, seed: 1, data: [] };
     expect(chaosStrength([chaos], 10, 0)).toBe(1);
     expect(chaosStrength([chaos], 120, 0)).toBe(0);
-  });
-  it('builds eight rock shapes from one kit', () => {
-    const kit = createRockKit(1, WORLD_LOOKS.giant.rocks, createWorldUniforms(WORLD_LOOKS.giant));
-    expect(kit.geos).toHaveLength(8);
-    kit.dispose();
-  });
-  it('shares the shadow depth material on curved worlds only', () => {
-    const curved = createRockKit(3, WORLD_LOOKS.asteroid.rocks, createWorldUniforms(WORLD_LOOKS.asteroid));
-    expect(curved.depth).not.toBeNull();
-    curved.dispose();
-    const flatKit = createRockKit(3, WORLD_LOOKS.giant.rocks, createWorldUniforms(WORLD_LOOKS.giant));
-    expect(flatKit.depth).toBeNull();
-    flatKit.dispose();
-  });
-  it('reads the light grid the world carries', () => {
-    const light = new LightTexture({ sx: 1, sy: 1, sz: 1, ox: 0, oy: 0, oz: 0, data: new Uint8Array(2), version: 0 }).uniforms;
-    const kit = createRockKit(1, WORLD_LOOKS.giant.rocks, createWorldUniforms(WORLD_LOOKS.giant, light));
-    const sh = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader, uniforms: {} as Record<string, THREE.IUniform> };
-    kit.material.onBeforeCompile(sh as never, undefined as never);
-    expect(sh.uniforms.uLight).toBe(light.uLight);
-    expect(sh.fragmentShader).toContain('litDay');
-    expect(kit.material.userData.lit).toBe(true);
-    expect(kit.material.customProgramCacheKey().endsWith(LIGHT_KEY)).toBe(true);
-    kit.dispose();
   });
 });
 

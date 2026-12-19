@@ -2,9 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { KIND } from '../../src/decor/kinds';
 import {
-  BOX_W, STRIDE, inPiece, pieceQuat, rayPiece, reachOf, rockAxes, rockDome, topOf, volumeOf,
+  BOX_W, STRIDE, inPiece, pieceQuat, rayPiece, reachOf, rockDome, topOf, volumeOf,
 } from '../../src/decor/shape';
-import { rockGeometries } from '../../src/render/rocks';
 
 /** One piece: x, y, z, r, h, lift, yaw, tilt, shade, kind, shape, group, size, cy. */
 const piece = (kind: number, r: number, h: number, o: { x?: number; y?: number; z?: number; lift?: number; yaw?: number } = {}) => {
@@ -64,17 +63,6 @@ describe('a piece is solid in its shape (surface decor design, 4)', () => {
 });
 
 describe('rock shapes', () => {
-  it('draws each shape with the axes rockAxes gives', () => {
-    const geos = rockGeometries(9, true);
-    for (let n = 0; n < 4; n++) {
-      const ax = rockAxes(9, n), box = new THREE.Box3().setFromBufferAttribute(geos[n].attributes.position as THREE.BufferAttribute);
-      expect(box.max.y).toBeGreaterThan(ax.y * 0.9);
-      expect(box.max.y).toBeLessThan(ax.y * 1.1);
-      expect(box.max.z).toBeGreaterThan(ax.z * 0.9);
-      expect(box.max.z).toBeLessThan(ax.z * 1.1);
-    }
-  });
-
   it('sets a rock\'s dome inside its drawn shape', () => {
     const d = rockDome(2, 0.3, { y: 0.5, z: 0.8 });
     expect(d.cy).toBeCloseTo(0.2, 6);

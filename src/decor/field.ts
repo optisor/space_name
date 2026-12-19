@@ -391,6 +391,11 @@ export class DecorField {
     return this.movedData.keys();
   }
 
+  /** Whether a piece is rolling now (moved quietly, not yet settled). */
+  isRolling(id: number): boolean {
+    return this.rolling.has(id);
+  }
+
   wreckIds(): number[] {
     return Array.from({ length: this.wrecks.length / STRIDE }, (_, k) => WRECK_BASE + k);
   }

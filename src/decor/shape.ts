@@ -1,4 +1,3 @@
-import { mulberry32 } from '../core/random';
 import { TUNING as T } from '../data/tuning';
 import { BOX, COLUMN, CONE, KINDS } from './kinds';
 
@@ -63,14 +62,6 @@ export function volumeOf(a: ArrayLike<number>, o: number): number {
   if (prim === COLUMN) return Math.PI * r * r * h;
   if (prim === CONE) return (Math.PI * r * r * h) / 3;
   return (2 / 3) * Math.PI * r * r * h;
-}
-
-/** The y and z axes of a world's rock shape n: rockGeometries draws its shapes with these. */
-export function rockAxes(seed: number, n: number): { y: number; z: number } {
-  const rr = mulberry32(seed * 31 + n + 1);
-  const z = 0.62 + 0.25 * rr();
-  const y = 0.42 + 0.2 * rr();
-  return { y, z };
 }
 
 /**

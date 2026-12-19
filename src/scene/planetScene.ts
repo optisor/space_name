@@ -16,7 +16,11 @@ import { lookOf, WORLD_LOOKS } from '../render/presets';
 import { loadQuality, QUALITY, saveQuality, type Quality } from '../render/quality';
 import { isLit, LightTexture } from '../render/lightShader';
 import { patchObjectMaterial, type PatchOptions } from '../render/objectPatch';
-import { buildDecorMeshes, buildLooseMeshes, createDecorKit, hideInstance, pieceMatrix, VentPuffs, type DecorKit, type DecorMesh } from '../render/decorView';
+import { anchorOf, drawPieces, joinOuts, newOuts, type MeshOut } from '../decor/mesh';
+import {
+  buildDecorMeshes, buildLooseMeshes, buildUniqueMeshes, createDecorKit, disposeDecorMesh, disposeRolling, hideInstance, rollingMesh,
+  VentPuffs, type DecorKit, type DecorMesh,
+} from '../render/decorView';
 import type { SiteFn } from '../render/rocks';
 import { SurfaceSampler, type SurfaceSample } from '../render/surfaceSampler';
 import {
@@ -89,8 +93,8 @@ interface Chunk {
   decor: DecorMesh[];
   /** The ring the meshes were built for; -1 when unbuilt or to be rebuilt. */
   ring: number;
-  /** A build in progress: the squares joined so far, spread over frames. */
-  pending: { ring: number; k: number; data: Float32Array[]; ids: Float64Array[] } | null;
+  /** A build in progress: the squares joined so far, spread over frames; for the near ring, their pieces drawn so far. */
+  pending: { ring: number; k: number; data: Float32Array[]; ids: Float64Array[]; outs: MeshOut[] | null } | null;
   /** The vents drawn here (ring 0 only), for the plumes. */
   vents: { id: number; x: number; y: number; z: number }[];
   material: THREE.MeshStandardMaterial | null;
@@ -232,8 +236,8 @@ export class PlanetScene {
   /** The small pass of every square within rings.near of the camera, and its build in progress. */
   private near: DecorMesh[] = [];
   private nearBuild: { list: number[]; k: number } | null = null;
-  /** The joined small pass of the squares seen lately (by square), kept so a new camera square builds only what is new. */
-  private nearParts = new Map<number, { data: Float32Array; ids: Float64Array }>();
+  /** The small pass of the squares seen lately, drawn (by square), kept so a new camera square draws only what is new. */
+  private nearParts = new Map<number, MeshOut[]>();
   private nearKey = '';
   private nearDirty = true;
   /** The decor pieces moved from where the scatter put them, and the wrecks. */
@@ -245,8 +249,9 @@ export class PlanetScene {
   private readonly movedAt = new THREE.Vector3(Infinity, 0, Infinity);
   /** Set while decorGroundChanged runs, so redrawDecor can tell a ground change from a break or a move. */
   private groundChange = false;
-  private readonly scratch = new THREE.Matrix4();
-  private readonly rollTurn: [number, number, number, number] = [0, 0, 0, 1];
+  /** Pieces rolling now, each drawn by its own mesh until it stops (procedural decor design, 4). */
+  private readonly rolling = new Map<number, THREE.Group>();
+  private readonly anchor = [0, 0, 0];
   private readonly ventList: { id: number; x: number; y: number; z: number }[] = [];
   /** The chunks nearest the camera first, sorted when it crosses into another chunk. */
   private byDistance: Chunk[] = [];
@@ -453,6 +458,7 @@ export class PlanetScene {
     this.nearDirty = true;
     this.byDistance = [];
     this.moved = [];
+    this.freeRolling();
     this.movedState = null;
     this.movedDirty = true;
     this.curveDepth = this.world.uCurve.value > 0 ? createCurveDepthMaterial(this.world) : null;
@@ -595,7 +601,9 @@ export class PlanetScene {
     const solids = () => {
       const m = createTerrainMaterial(this.world, slots, p.meta.typeId);
       this.warm.push(m);
-      const out = solidStandIns(g, [m, ...(this.seamMat ? [this.seamMat] : [])], [...(this.decorKit ? Object.values(this.decorKit.materials) : []), this.dropMesh?.material as THREE.Material | undefined]);
+      // The decor materials draw both instanced (the pool, far) and plain (the merged near pieces): both programs warm.
+      const decorMats = this.decorKit ? this.decorKit.materials : [];
+      const out = solidStandIns(g, [m, ...(this.seamMat ? [this.seamMat] : []), ...decorMats], [...decorMats, this.dropMesh?.material as THREE.Material | undefined]);
       for (const o of out) if (o instanceof THREE.InstancedMesh) this.warmOre.push(o);
       return out;
     };
@@ -645,6 +653,7 @@ export class PlanetScene {
     this.freeMeshes(this.moved);
     this.near = [];
     this.moved = [];
+    this.freeRolling();
     this.nearBuild = null;
     this.nearParts.clear();
     this.puffs?.dispose();
@@ -789,8 +798,17 @@ export class PlanetScene {
   private freeMeshes(list: readonly DecorMesh[]): void {
     for (const d of list) {
       this.scene.remove(d.mesh);
-      d.mesh.dispose();
+      disposeDecorMesh(d);
     }
+  }
+
+  /** Frees the meshes of rolling pieces (a planet closes, or a visit's state comes). */
+  private freeRolling(): void {
+    for (const g of this.rolling.values()) {
+      this.scene.remove(g);
+      disposeRolling(g);
+    }
+    this.rolling.clear();
   }
 
   private addMeshes(list: readonly DecorMesh[]): void {
@@ -819,6 +837,7 @@ export class PlanetScene {
     for (const c of this.chunks) for (const d of c.decor) d.mesh.visible = on;
     for (const d of this.near) d.mesh.visible = on;
     for (const d of this.moved) d.mesh.visible = on;
+    for (const g of this.rolling.values()) g.visible = on;
   }
 
   /**
@@ -878,13 +897,16 @@ export class PlanetScene {
         const si = nb.list[nb.k], sk = nb.list[nb.k + 1];
         nb.k += 2;
         if (this.nearParts.has(si * sides + sk)) continue;
-        this.nearParts.set(si * sides + sk, decor.liveSquare(si, sk, SMALL));
+        const part = decor.liveSquare(si, sk, SMALL), outs = newOuts();
+        drawPieces(part.data, part.ids, kit.seed, kit.round, kit.paint, null, outs);
+        this.nearParts.set(si * sides + sk, outs);
         own--;
       }
       if (nb.k >= nb.list.length) {
-        const parts = [...this.nearParts.values()];
+        // Pieces broken or rolled away since a square was drawn are left out as the squares are joined.
+        const keep = (id: number) => !decor.state.moved.has(id) && decor.live(id);
         this.freeMeshes(this.near);
-        this.near = buildDecorMeshes(joinFloats(parts.map((x) => x.data)), joinIds(parts.map((x) => x.ids)), kit, 0);
+        this.near = buildUniqueMeshes(joinOuts(this.nearParts.values(), keep), kit);
         this.addMeshes(this.near);
         this.nearBuild = null;
       }
@@ -907,7 +929,7 @@ export class PlanetScene {
       if (!c.pending || c.pending.ring !== want) {
         if (starts <= 0) continue;
         starts--;
-        c.pending = { ring: want, k: 0, data: [], ids: [] };
+        c.pending = { ring: want, k: 0, data: [], ids: [], outs: want === 0 ? newOuts() : null };
       }
       const pend = c.pending;
       while (pend.k < per * per && joins > 0 && (forced || !late())) {
@@ -919,12 +941,14 @@ export class PlanetScene {
         const r = decor.liveSquare(si, sk, BIG);
         pend.data.push(r.data);
         pend.ids.push(r.ids);
+        // The near ring's pieces are generated square by square as they join, inside the frame's budget.
+        if (pend.outs) drawPieces(r.data, r.ids, kit.seed, kit.round, kit.paint, null, pend.outs);
       }
       if (pend.k < per * per) continue;
       const min = want === 0 ? 0 : Math.max(q.rockMin, want === 1 ? R.midMin : R.farMin);
       const data = joinFloats(pend.data), ids = joinIds(pend.ids);
       this.freeMeshes(c.decor);
-      c.decor = buildDecorMeshes(data, ids, kit, min);
+      c.decor = pend.outs ? buildUniqueMeshes(pend.outs, kit) : buildDecorMeshes(data, ids, kit, min);
       this.addMeshes(c.decor);
       c.vents = want === 0 ? ventsIn(data, ids) : [];
       c.ring = want;
@@ -942,32 +966,39 @@ export class PlanetScene {
     this.movedState = decor.state;
     this.movedRevision = decor.state.revision;
     this.movedAt.copy(cam);
+    // A piece that stopped rolling leaves its own mesh and joins the moved layer.
+    for (const [id, g] of this.rolling) {
+      if (decor.isRolling(id)) continue;
+      this.scene.remove(g);
+      disposeRolling(g);
+      this.rolling.delete(id);
+    }
     this.freeMeshes(this.moved);
     // Rolled pieces within the middle ring of the camera (they are knee-high at most), and every wreck.
-    this.moved = buildLooseMeshes(decor, kit, cam.x, cam.z, T.decor.rings.mid);
+    this.moved = buildLooseMeshes(decor, kit, cam.x, cam.z, T.decor.rings.mid, (id) => this.rolling.has(id));
     this.addMeshes(this.moved);
   }
 
   /**
-   * A step of a roll: the piece's instance in the moved layer follows it. On its first step it is not there yet, so
-   * it is hidden where its square draws it and the moved layer is built again once.
+   * A step of a roll: the piece is drawn by its own mesh, moved and turned each step. On its first step the mesh is
+   * made and the piece is hidden where the chunks, the near layer or the moved layer draw it.
    */
   private rollDrawn(id: number, q: readonly number[]): void {
-    const decor = this.decor;
-    if (!decor || !decor.locate(id)) return;
-    const turn = this.rollTurn;
-    for (let i = 0; i < 4; i++) turn[i] = q[i];
-    for (const d of this.moved) {
-      const slot = d.ids.indexOf(id);
-      if (slot < 0) continue;
-      d.mesh.setMatrixAt(slot, pieceMatrix(decor.arr, decor.off, turn, this.scratch));
-      d.mesh.instanceMatrix.needsUpdate = true;
-      return;
+    const decor = this.decor, kit = this.decorKit;
+    if (!decor || !kit || !decor.locate(id)) return;
+    let g = this.rolling.get(id);
+    if (!g) {
+      for (const c of this.chunks) hideInstance(c.decor, id);
+      hideInstance(this.near, id);
+      hideInstance(this.moved, id);
+      g = rollingMesh(decor.arr, decor.off, id, kit);
+      g.visible = !this.see;
+      this.scene.add(g);
+      this.rolling.set(id, g);
     }
-    if (this.movedDirty) return;
-    for (const c of this.chunks) hideInstance(c.decor, id);
-    hideInstance(this.near, id);
-    this.movedDirty = true;
+    anchorOf(decor.arr, decor.off, this.anchor);
+    g.position.set(this.anchor[0], this.anchor[1], this.anchor[2]);
+    g.quaternion.set(q[0], q[1], q[2], q[3]);
   }
 
   /** Zeroes the drawn pieces centred in the box that are no longer there (broken, moved away, or over lost ground). */
@@ -977,8 +1008,7 @@ export class PlanetScene {
     const gone: number[] = [];
     for (const d of list) {
       for (let slot = 0; slot < d.ids.length; slot++) {
-        d.mesh.getMatrixAt(slot, this.scratch);
-        const x = this.scratch.elements[12], z = this.scratch.elements[14];
+        const x = d.xz[2 * slot], z = d.xz[2 * slot + 1];
         if (x < x0 || x > x1 || z < z0 || z > z1) continue;
         const id = d.ids[slot];
         if (decor.state.moved.has(id) || !decor.live(id)) gone.push(id);
@@ -1003,8 +1033,8 @@ export class PlanetScene {
       if (this.groundChange || c.pending) this.dirtyChunk(c);
     }
     if (x1 >= cam.x - nr - S && x0 <= cam.x + nr + S && z1 >= cam.z - nr - S && z0 <= cam.z + nr + S) {
-      // What was joined is stale now; a later build joins the squares again.
-      this.nearParts.clear();
+      // A ground change makes the drawn squares stale; a break or a move is left out when they are joined again.
+      if (this.groundChange) this.nearParts.clear();
       this.hideGone(this.near, x0, z0, x1, z1);
       if (this.groundChange || this.nearBuild) this.nearDirty = true;
     }
@@ -1026,6 +1056,7 @@ export class PlanetScene {
    */
   setDecorState(s: DecorState): void {
     this.decor?.useState(s);
+    this.freeRolling();
     this.nearParts.clear();
     this.decorManaged = true;
     for (const c of this.chunks) this.dirtyChunk(c);

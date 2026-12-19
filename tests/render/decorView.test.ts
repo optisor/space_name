@@ -2,29 +2,40 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { DecorField } from '../../src/decor/field';
 import { KIND } from '../../src/decor/kinds';
+import { drawPieces, newOuts } from '../../src/decor/mesh';
 import type { DecorWorld } from '../../src/decor/scatter';
 import { STRIDE } from '../../src/decor/shape';
+import { shapeCode } from '../../src/decor/themes';
 import { REGOLITH } from '../../src/geology/materials';
-import { buildDecorMeshes, buildLooseMeshes, createDecorKit, geometryKey, hideInstance, pieceMatrix } from '../../src/render/decorView';
+import {
+  buildDecorMeshes, buildLooseMeshes, buildUniqueMeshes, createDecorKit, disposeDecorMesh, geometryKey, hideInstance, pieceMatrix,
+  rollingMesh, type DecorMesh,
+} from '../../src/render/decorView';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { createWorldUniforms } from '../../src/render/terrainMaterial';
 
 /** x, y, z, r, h, lift, yaw, tilt, shade, kind, shape, group, size, cy. */
 const rows = (...p: number[][]) => Float32Array.from(p.flat());
-const rock = (x: number, size: number, shape = 0) => [x, 0, 0, size * 0.4, size * 0.3, 0, 0.5, 0.5, 1, KIND.rock, shape, 0, size, 0.1];
+const rock = (x: number, size: number, theme = 0) => [x, 0, 0, size * 0.4, size * 0.3, 0, 0.5, 0.5, 1, KIND.rock, shapeCode(0, theme), 0, size, 0.1];
 const column = (x: number) => [x, 0, 0, 0.4, 3, 0, 0, 0.5, 1, KIND.basalt, 0, 0, 3, 0];
+const merged = (a: Float32Array, ids: number[], kit: ReturnType<typeof createDecorKit>) => {
+  const outs = newOuts();
+  drawPieces(a, Float64Array.from(ids), kit.seed, kit.round, kit.paint, null, outs);
+  return buildUniqueMeshes(outs, kit);
+};
 
-describe('decor drawing (surface decor design, 12)', () => {
+describe('decor drawing (procedural decor design, 4)', () => {
   const kit = createDecorKit(1, 'giant', createWorldUniforms(WORLD_LOOKS.giant));
 
-  it('draws rocks with the old rock shapes, detail 0 under 1 m', () => {
-    const a = rows(rock(0, 2, 2), rock(1, 0.5, 2));
-    expect(geometryKey(a, 0)).toBe('rock:1:1');
-    expect(geometryKey(a, STRIDE)).toBe('rock:1:0');
-    expect(geometryKey(rows(column(0)), 0)).toBe('basalt');
+  it('makes a pool of 88 shapes: per kind and theme, per side for geodes, two details for rock looks', () => {
+    expect(kit.pool.size).toBe(88);
+    const a = rows(rock(0, 2, 1), rock(1, 0.5, 3));
+    expect(geometryKey(a, 0)).toBe(`${KIND.rock}:1:0:1`);
+    expect(geometryKey(a, STRIDE)).toBe(`${KIND.rock}:3:0:0`);
+    expect(kit.pool.has(geometryKey(rows(column(0)), 0))).toBe(true);
   });
 
-  it('places a rock at its drawn middle scaled by half its size, and a column on its foot scaled to its shape', () => {
+  it('places a pool rock at its drawn middle scaled by half its size, and a column on its foot scaled to its shape', () => {
     const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
     pieceMatrix(rows(rock(3, 2)), 0, null, m).decompose(p, q, s);
     expect([p.x, p.y, p.z]).toEqual([3, expect.closeTo(0.1, 5), 0]);
@@ -33,24 +44,63 @@ describe('decor drawing (surface decor design, 12)', () => {
     expect([s.x, s.y, s.z].map((v) => Number(v.toFixed(5)))).toEqual([0.4, 3, 0.4]);
   });
 
-  it('builds one instanced mesh per shape, skipping pieces under the ring\'s smallest size', () => {
-    const a = rows(rock(0, 2, 1), rock(1, 2, 1), rock(2, 0.5, 1), column(3));
-    const ids = Float64Array.from([10, 11, 12, 13]);
-    expect(buildDecorMeshes(a, ids, kit, 0).map((d) => d.mesh.count).sort()).toEqual([1, 1, 2]);
-    expect(buildDecorMeshes(a, ids, kit, 1).map((d) => d.mesh.count).sort()).toEqual([1, 2]);
+  it('draws the middle and far rings instanced from the pool, one mesh per shape', () => {
+    const a = rows(rock(0, 2, 1), rock(1, 2, 1), rock(2, 0.5, 1), column(3)), ids = Float64Array.from([10, 11, 12, 13]);
+    const counts = (min: number) => buildDecorMeshes(a, ids, kit, min).map((d) => (d.mesh as THREE.InstancedMesh).count).sort();
+    expect(counts(0)).toEqual([1, 1, 2]);
+    expect(counts(1)).toEqual([1, 2]);
   });
 
-  it('hides a broken piece in place by zeroing its instance', () => {
-    const meshes = buildDecorMeshes(rows(rock(0, 2, 1), rock(1, 2, 1)), Float64Array.from([10, 11]), kit, 0);
-    expect(hideInstance(meshes, 11)).toBe(true);
+  it('draws the near ring as one merged mesh per look, every piece its own shape', () => {
+    const meshes = merged(rows(rock(0, 2), rock(1, 2), column(3)), [10, 11, 13], kit);
+    expect(meshes).toHaveLength(1);
+    const d = meshes[0], p = d.mesh.geometry.getAttribute('position');
+    expect(Array.from(d.ids)).toEqual([10, 11, 13]);
+    expect(Array.from(d.xz)).toEqual([0, 0, 1, 0, 3, 0]);
+    expect(d.mesh.geometry.getAttribute('color').itemSize).toBe(3);
+    // The two rocks have the same size and theme, 1 m apart, but not the same shape.
+    let same = true;
+    for (let v = 0; v < 42; v++) if (Math.abs(p.getX(v) + 1 - p.getX(v + 42)) > 1e-4 || Math.abs(p.getY(v) - p.getY(v + 42)) > 1e-4) same = false;
+    expect(same).toBe(false);
+  });
+
+  it('hides a broken piece in place: an instance zeroed, or a merged piece\'s triangles folded to one point', () => {
+    const inst = buildDecorMeshes(rows(rock(0, 2), rock(1, 2)), Float64Array.from([10, 11]), kit, 0);
+    expect(hideInstance(inst, 11)).toBe(true);
     const m = new THREE.Matrix4();
-    meshes[0].mesh.getMatrixAt(1, m);
+    (inst[0].mesh as THREE.InstancedMesh).getMatrixAt(1, m);
     expect(m.elements.every((v) => v === 0)).toBe(true);
-    expect(hideInstance(meshes, 99)).toBe(false);
+    const [d] = merged(rows(rock(0, 2), rock(1, 2)), [10, 11], kit), idx = d.mesh.geometry.index!.array as Uint32Array;
+    const s = d.ranges![2], n = d.ranges![3], before = Array.from(idx.subarray(0, s));
+    expect(hideInstance([d], 11)).toBe(true);
+    expect(new Set(idx.subarray(s, s + n)).size).toBe(1);
+    expect(Array.from(idx.subarray(0, s))).toEqual(before);
+    expect(hideInstance([d], 99)).toBe(false);
   });
 
-  it('reads the light grid in every material', () => {
-    for (const m of Object.values(kit.materials)) expect(m.userData.lit).toBe(true);
+  it('frees a merged mesh\'s own geometry, never a pool shape', () => {
+    const [own] = merged(rows(rock(0, 2)), [10], kit), [inst] = buildDecorMeshes(rows(rock(0, 2)), Float64Array.from([10]), kit, 0);
+    let freed = 0;
+    own.mesh.geometry.addEventListener('dispose', () => freed++);
+    inst.mesh.geometry.addEventListener('dispose', () => (freed += 10));
+    disposeDecorMesh(own);
+    disposeDecorMesh(inst);
+    expect(freed).toBe(1);
+  });
+
+  it('gives a rolling piece its own small mesh, in its own frame', () => {
+    const g = rollingMesh(rows(rock(5, 2)), 0, 10, kit);
+    expect(g.children).toHaveLength(1);
+    expect(new THREE.Box3().setFromObject(g).max.x).toBeLessThan(1.5);
+  });
+
+  it('reads the light grid and vertex colours in every material; a shadow material on curved worlds only', () => {
+    for (const m of kit.materials) {
+      expect(m.userData.lit).toBe(true);
+      expect(m.vertexColors).toBe(true);
+    }
+    expect(kit.depth).toBeNull();
+    expect(createDecorKit(3, 'asteroid', createWorldUniforms(WORLD_LOOKS.asteroid)).depth).not.toBeNull();
   });
 });
 
@@ -60,17 +110,16 @@ describe('wrecks and moved pieces (surface decor design, 12)', () => {
     height: () => 0, landforms: [], deposits: [], palette: [], pads: [{ x: 2000, z: 2000, radius: 20 }],
   });
   const kit = createDecorKit(1, 'moon', createWorldUniforms(WORLD_LOOKS.moon));
-  const total = (m: { mesh: THREE.InstancedMesh }[]) => m.reduce((n, d) => n + d.mesh.count, 0);
+  const count = (m: DecorMesh[]) => new Set(m.flatMap((d) => Array.from(d.ids))).size;
 
   it('draws every live wreck, keeps a searched one and drops a broken one', () => {
     const f = new DecorField(world()), n = f.wreckIds().length;
     expect(n).toBeGreaterThan(0);
-    const all = buildLooseMeshes(f, kit);
-    expect(total(all)).toBe(n);
-    expect(all.some((d) => d.mesh.geometry === kit.geos.wreck)).toBe(true);
+    expect(count(buildLooseMeshes(f, kit))).toBe(n);
     f.search(f.wreckIds()[0]);
-    expect(total(buildLooseMeshes(f, kit))).toBe(n);
+    expect(count(buildLooseMeshes(f, kit))).toBe(n);
     f.breakGroup(f.wreckIds()[0]);
-    expect(total(buildLooseMeshes(f, kit))).toBe(n - 1);
+    expect(count(buildLooseMeshes(f, kit))).toBe(n - 1);
+    expect(count(buildLooseMeshes(f, kit, 0, 0, Infinity, (id) => id === f.wreckIds()[1]))).toBe(n - 2);
   });
 });

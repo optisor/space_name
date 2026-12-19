@@ -1,91 +1,107 @@
 import * as THREE from 'three';
 import type { PlanetTypeId } from '../data/planetTypes';
 import { TUNING as T } from '../data/tuning';
-import { KIND, KINDS } from '../decor/kinds';
 import type { DecorField } from '../decor/field';
-import { themeOf } from '../decor/themes';
-import { BOX_W, CY, H, KIND_AT, LIFT, R, SHADE, SIZE, STRIDE, TILT, X, Y, YAW, Z } from '../decor/shape';
+import { ACCENT, GeoOut, LOOK_OF, LOOKS, genPiece } from '../decor/gen';
+import { KIND, KINDS } from '../decor/kinds';
+import { drawPiece, drawPieces, newOuts, type MeshOut, type Painter } from '../decor/mesh';
+import { CY, H, KIND_AT, LIFT, R, SHADE, SIZE, STRIDE, TILT, X, Y, YAW, Z } from '../decor/shape';
+import { THEMES, sideOf, themeOf } from '../decor/themes';
 import { srgbToLinear } from './colour';
 import { injectLight, LIGHT_KEY } from './lightShader';
 import { WORLD_LOOKS } from './presets';
-import { createRockKit, type RockKit } from './rocks';
-import { curveVertex, type WorldUniforms } from './terrainMaterial';
+import { createCurveDepthMaterial, curveVertex, type WorldUniforms } from './terrainMaterial';
 
-type Look = 'stone' | 'ice' | 'metal' | 'crystal';
-const LOOK_OF: Record<number, Look> = {
-  [KIND.meteorite]: 'metal', [KIND.wreck]: 'metal', [KIND.iceBoulder]: 'ice', [KIND.iceSpike]: 'ice', [KIND.stainedIce]: 'ice',
-  [KIND.glass]: 'crystal',
-};
-
+/**
+ * One planet's decor drawing assets (procedural decor design, 4): the pool of generated shapes the middle and far rings
+ * draw instanced, one vertex-coloured material per look, the shadow material of curved worlds, and the colours.
+ */
 export interface DecorKit {
-  rock: RockKit;
-  /** Unit shapes of the other kinds: foot at y 0, radius 1, height 1 (a box: half length 1). */
-  geos: Record<string, THREE.BufferGeometry>;
-  materials: Record<Look, THREE.MeshStandardMaterial>;
+  seed: number;
+  round: boolean;
+  pool: Map<string, THREE.BufferGeometry>;
+  materials: THREE.MeshStandardMaterial[];
+  depth: THREE.MeshDepthMaterial | null;
+  paint: Painter;
   dispose(): void;
 }
 
-/** A drawn mesh and the piece id of each of its instances. */
-export interface DecorMesh { mesh: THREE.InstancedMesh; ids: Float64Array }
+/**
+ * A drawn mesh: instanced from the pool (ranges null) or merged from unique pieces (ranges: each piece's index start
+ * and count). ids and xz (its middle) are by instance or by piece.
+ */
+export interface DecorMesh { mesh: THREE.Mesh; ids: Float64Array; xz: Float32Array; ranges: Uint32Array | null }
 
-/** A material that reads the light grid and gets the horizon drop, as the rocks' does. */
+/** A material that reads the light grid and gets the horizon drop, as the rocks' does; vertex colours carry the detail. */
 function litMaterial(world: WorldUniforms, key: string, o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ flatShading: true, ...o });
+  const m = new THREE.MeshStandardMaterial({ flatShading: true, vertexColors: true, ...o });
   m.userData.lit = true;
   m.onBeforeCompile = (shader) => {
     injectLight(shader, world);
     Object.assign(shader.uniforms, { uCurve: world.uCurve, uEye: world.uEye });
     shader.vertexShader = curveVertex(shader.vertexShader);
   };
-  m.customProgramCacheKey = () => `decor-${key}${LIGHT_KEY}`;
+  m.customProgramCacheKey = () => `decor-${key}-v${LIGHT_KEY}`;
   return m;
 }
 
-/** Shifts a geometry so its foot sits at y 0. */
-const onFoot = (g: THREE.BufferGeometry, h = 1): THREE.BufferGeometry => g.translate(0, h / 2, 0);
+/** A pool shape from a generated part: its tone as a grey vertex colour (the instance colour tints it). */
+function poolGeometry(g: GeoOut): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry(), col = new Float32Array(g.nv * 3);
+  for (let v = 0; v < g.nv; v++) col.fill(g.tone[v], v * 3, v * 3 + 3);
+  geo.setAttribute('position', new THREE.BufferAttribute(g.pos.slice(0, g.nv * 3), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(g.nrm.slice(0, g.nv * 3), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(new THREE.BufferAttribute(Uint16Array.from(g.idx.subarray(0, g.ni)), 1));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+const poolKey = (kind: number, theme: number, side: number, detail: number): string => `${kind}:${theme}:${side}:${detail}`;
 
 export function createDecorKit(seed: number, typeId: PlanetTypeId, world: WorldUniforms): DecorKit {
-  const rock = createRockKit(seed, WORLD_LOOKS[typeId].rocks, world);
-  const half = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
-  const geos: Record<string, THREE.BufferGeometry> = {
-    iceSpike: onFoot(new THREE.ConeGeometry(1, 1, 6)),
-    geode: new THREE.SphereGeometry(1, 10, 6, 0, Math.PI, 0, Math.PI / 2),
-    pillar: onFoot(new THREE.CylinderGeometry(0.8, 1, 1, 10)),
-    basalt: onFoot(new THREE.CylinderGeometry(1, 1, 1, 6)),
-    vent: onFoot(new THREE.CylinderGeometry(0.3, 1, 1, 14)),
-    wreck: onFoot(new THREE.BoxGeometry(2, 1, 2 * BOX_W)),
-    concretion: half,
-  };
-  const materials: Record<Look, THREE.MeshStandardMaterial> = {
-    stone: litMaterial(world, 'stone', { roughness: 0.95, metalness: 0 }),
-    ice: litMaterial(world, 'ice', { roughness: 0.35, metalness: 0 }),
-    metal: litMaterial(world, 'metal', { roughness: 0.5, metalness: 0.6 }),
-    crystal: litMaterial(world, 'crystal', { roughness: 0.2, metalness: 0.1 }),
-  };
+  const style = WORLD_LOOKS[typeId].rocks, round = style.round, rock = srgbToLinear(style.colour);
+  const bases = KINDS.map((k) => (k.id === KIND.rock ? rock : srgbToLinear(k.colour))), accents = ACCENT.map(srgbToLinear);
+  const paint: Painter = { base: (k) => bases[k], accent: (k) => accents[k] };
+  // The pool: per kind, one shape per theme (and per side for geodes), detail 0 and 1 for rock looks (88 in all).
+  const pool = new Map<string, THREE.BufferGeometry>(), outs = Array.from({ length: LOOKS }, () => new GeoOut());
+  for (const k of KINDS) for (let t = 0; t < 4; t++) for (let side = 0; side < (k.id === KIND.geode ? 2 : 1); side++) {
+    for (const d of k.rockLook ? [0, 1] : [1]) {
+      for (const o of outs) o.reset();
+      const th = THEMES[k.id][t], ax = { y: (th.ay[0] + th.ay[1]) / 2, z: (th.az[0] + th.az[1]) / 2 };
+      genPiece((seed ^ Math.imul(k.id * 16 + t * 2 + side + 1, 0x9e3779b1)) >>> 0, k.id, t, side, d === 0 ? 0.8 : 1.5, ax, round, outs);
+      pool.set(poolKey(k.id, t, side, d), poolGeometry(outs[LOOK_OF[k.id]]));
+    }
+  }
+  const materials = [
+    litMaterial(world, 'stone', { roughness: 0.95, metalness: 0 }),
+    litMaterial(world, 'ice', { roughness: 0.35, metalness: 0 }),
+    litMaterial(world, 'metal', { roughness: 0.5, metalness: 0.6 }),
+    litMaterial(world, 'crystal', { roughness: 0.2, metalness: 0.1 }),
+  ];
+  const depth = world.uCurve.value > 0 ? createCurveDepthMaterial(world) : null;
   return {
-    rock, geos, materials,
+    seed, round, pool, materials, depth, paint,
     dispose() {
-      rock.dispose();
-      for (const g of Object.values(geos)) g.dispose();
-      for (const m of Object.values(materials)) m.dispose();
+      for (const g of pool.values()) g.dispose();
+      for (const m of materials) m.dispose();
+      depth?.dispose();
     },
   };
 }
 
-/** Which shape draws a piece: rock looks use the rock shapes (detail 0 under 1 m), the rest their kind's. */
+/** Which pool shape draws a piece far away: its kind, its area's theme, its side (geodes) and, for rock looks, detail 0 under 1 m. */
 export function geometryKey(a: ArrayLike<number>, o: number): string {
-  const k = a[o + KIND_AT];
-  if (KINDS[k].rockLook) return `rock:${themeOf(a, o)}:${a[o + SIZE] < 1 ? 0 : 1}`;
-  return Object.keys(KIND).find((name) => KIND[name as keyof typeof KIND] === k)!;
+  const k = a[o + KIND_AT], rock = KINDS[k].rockLook;
+  return poolKey(k, themeOf(a, o), k === KIND.geode ? sideOf(a, o) : 0, rock && a[o + SIZE] < 1 ? 0 : 1);
 }
 
 const E = new THREE.Euler(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3();
 /**
- * A piece's matrix: a rock look at its drawn middle, scaled by half its size and turned by its tilt and yaw (as the
- * old rocks); any other on its foot, scaled to its radius and height, turned by its yaw. `q` overrides the turn (a
- * rolled piece).
+ * A pool instance's matrix: a rock look at its drawn middle, scaled by half its size and turned by its tilt and yaw;
+ * any other on its foot, scaled to its radius and height, turned by its yaw. `q` overrides the turn.
  */
-export function pieceMatrix(a: ArrayLike<number>, o: number, q: [number, number, number, number] | null, out: THREE.Matrix4): THREE.Matrix4 {
+export function pieceMatrix(a: ArrayLike<number>, o: number, q: ArrayLike<number> | null, out: THREE.Matrix4): THREE.Matrix4 {
   if (KINDS[a[o + KIND_AT]].rockLook) {
     const t = a[o + TILT] - 0.5;
     Q.setFromEuler(E.set(t * 0.5, a[o + YAW], t * 0.4));
@@ -94,14 +110,13 @@ export function pieceMatrix(a: ArrayLike<number>, o: number, q: [number, number,
   } else {
     Q.setFromEuler(E.set(0, a[o + YAW], 0));
     P.set(a[o + X], a[o + Y] + a[o + LIFT], a[o + Z]);
-    // Unit shapes: radius 1 (a box: half length 1, half width BOX_W), height 1.
     S.set(a[o + R], a[o + H], a[o + R]);
   }
   if (q) Q.set(q[0], q[1], q[2], q[3]);
   return out.compose(P, Q, S);
 }
 
-/** Instanced meshes for the pieces of size `minSize` and up, one per shape, each knowing its pieces' ids. */
+/** Instanced meshes from the pool for the pieces of size `minSize` and up (the middle and far rings), one per shape. */
 export function buildDecorMeshes(data: Float32Array, ids: Float64Array, kit: DecorKit, minSize: number): DecorMesh[] {
   const groups = new Map<string, number[]>();
   for (let i = 0; i < data.length / STRIDE; i++) {
@@ -112,65 +127,114 @@ export function buildDecorMeshes(data: Float32Array, ids: Float64Array, kit: Dec
   }
   const m4 = new THREE.Matrix4(), c = new THREE.Color(), out: DecorMesh[] = [];
   for (const [key, list] of groups) {
-    const rock = key.startsWith('rock:'), [, shape, detail] = key.split(':');
-    const geo = rock ? kit.rock.geos[(detail === '0' ? 4 : 0) + Number(shape)] : kit.geos[key];
-    const k = data[list[0] * STRIDE + KIND_AT], look = LOOK_OF[k] ?? 'stone';
-    const mesh = new THREE.InstancedMesh(geo, kit.materials[look], list.length), own = new Float64Array(list.length);
+    const kind = data[list[0] * STRIDE + KIND_AT];
+    const mesh = new THREE.InstancedMesh(kit.pool.get(key)!, kit.materials[LOOK_OF[kind]], list.length);
+    const own = new Float64Array(list.length), xz = new Float32Array(2 * list.length);
     list.forEach((i, slot) => {
-      const o = i * STRIDE, kind = data[o + KIND_AT];
+      const o = i * STRIDE, [r, g, b] = kit.paint.base(data[o + KIND_AT]);
       mesh.setMatrixAt(slot, pieceMatrix(data, o, null, m4));
-      const base = kind === KIND.rock ? kit.rock.base : c.setRGB(...srgbToLinear(KINDS[kind].colour), THREE.LinearSRGBColorSpace);
-      mesh.setColorAt(slot, c.copy(base).multiplyScalar(data[o + SHADE]));
+      mesh.setColorAt(slot, c.setRGB(r * data[o + SHADE], g * data[o + SHADE], b * data[o + SHADE], THREE.LinearSRGBColorSpace));
       own[slot] = ids[i];
+      xz[2 * slot] = data[o + X];
+      xz[2 * slot + 1] = data[o + Z];
     });
     mesh.castShadow = mesh.receiveShadow = true;
-    if (kit.rock.depth) mesh.customDepthMaterial = kit.rock.depth;
-    out.push({ mesh, ids: own });
+    if (kit.depth) mesh.customDepthMaterial = kit.depth;
+    out.push({ mesh, ids: own, xz, ranges: null });
   }
+  return out;
+}
+
+/** Merged meshes of unique pieces (the near ring), one per look that has any, each knowing its pieces' index ranges. */
+export function buildUniqueMeshes(outs: readonly MeshOut[], kit: DecorKit): DecorMesh[] {
+  const out: DecorMesh[] = [];
+  outs.forEach((o, look) => {
+    if (!o.ni) return;
+    const g = new THREE.BufferGeometry();
+    // Views of the used part of the grown lists: only that is uploaded. 8-bit normals and linear colours, normalised.
+    g.setAttribute('position', new THREE.BufferAttribute(o.pos.subarray(0, o.nv * 3), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(o.nrm.subarray(0, o.nv * 3), 3, true));
+    g.setAttribute('color', new THREE.BufferAttribute(o.col.subarray(0, o.nv * 3), 3, true));
+    g.setIndex(new THREE.BufferAttribute(o.idx.subarray(0, o.ni), 1));
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, kit.materials[look]), n = o.ids.length, ranges = new Uint32Array(2 * n);
+    for (let i = 0; i < n; i++) {
+      ranges[2 * i] = o.is[i];
+      ranges[2 * i + 1] = o.ic[i];
+    }
+    mesh.castShadow = mesh.receiveShadow = true;
+    if (kit.depth) mesh.customDepthMaterial = kit.depth;
+    out.push({ mesh, ids: Float64Array.from(o.ids), xz: Float32Array.from(o.xz), ranges });
+  });
   return out;
 }
 
 /**
- * The pieces outside the squares' lists that are there: the wrecks (their own floats) and the pieces rolled from their
- * places (drawn with their saved turn) within range of (x, z). Searched wrecks stay; broken ones, and any under the base
- * or over lost ground, go.
+ * The pieces outside the squares' lists that are there, as merged unique meshes: the wrecks and the pieces rolled from
+ * their places (with their saved turn) within range of (x, z), but those `skip` names (rolling now, drawn on their
+ * own). Searched wrecks stay; broken ones, and any under the base or over lost ground, go.
  */
-export function buildLooseMeshes(decor: DecorField, kit: DecorKit, x = 0, z = 0, range = Infinity): DecorMesh[] {
-  const ids: number[] = [], rows: number[] = [], wrecks = new Set(decor.wreckIds());
+export function buildLooseMeshes(decor: DecorField, kit: DecorKit, x = 0, z = 0, range = Infinity, skip: (id: number) => boolean = () => false): DecorMesh[] {
+  const ids: number[] = [], rows: number[] = [], turns: (number[] | null)[] = [], wrecks = new Set(decor.wreckIds());
   for (const id of [...decor.movedIds(), ...wrecks]) {
-    if (!decor.live(id) || !decor.locate(id)) continue;
-    // Moved pieces only within range of (x, z); wrecks wherever they are.
+    if (skip(id) || !decor.live(id)) continue;
+    // turnOf looks the piece up itself, so locate it after.
+    const turn = decor.state.moved.has(id) ? decor.turnOf(id) : null;
+    if (!decor.locate(id)) continue;
     if (!wrecks.has(id) && Math.hypot(decor.arr[decor.off + X] - x, decor.arr[decor.off + Z] - z) > range) continue;
     ids.push(id);
+    turns.push(turn);
     for (let j = 0; j < STRIDE; j++) rows.push(decor.arr[decor.off + j]);
   }
-  const out = buildDecorMeshes(Float32Array.from(rows), Float64Array.from(ids), kit, 0), m4 = new THREE.Matrix4();
-  for (const d of out) {
-    for (let slot = 0; slot < d.ids.length; slot++) {
-      const id = d.ids[slot];
-      if (!decor.state.moved.has(id)) continue;
-      // turnOf looks the piece up itself, so locate it after.
-      const turn = decor.turnOf(id);
-      decor.locate(id);
-      d.mesh.setMatrixAt(slot, pieceMatrix(decor.arr, decor.off, turn, m4));
-    }
-    d.mesh.instanceMatrix.needsUpdate = true;
-  }
-  return out;
+  const outs = newOuts();
+  drawPieces(Float32Array.from(rows), ids, kit.seed, kit.round, kit.paint, (i) => turns[i], outs);
+  return buildUniqueMeshes(outs, kit);
 }
 
 // All sixteen elements zero (makeScale leaves the last at 1), so the instance draws nothing.
 const ZERO = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-/** Hides a piece where it is drawn: its instance's matrix zeroed. False when none of the meshes draws it. */
+/**
+ * Hides a piece where it is drawn, allocating nothing: an instance's matrix zeroed, or a merged piece's index range
+ * folded onto its first vertex (only that range is uploaded). False when none of the meshes draws it.
+ */
 export function hideInstance(meshes: readonly DecorMesh[], id: number): boolean {
+  let found = false;
   for (const d of meshes) {
     const slot = d.ids.indexOf(id);
     if (slot < 0) continue;
-    d.mesh.setMatrixAt(slot, ZERO);
-    d.mesh.instanceMatrix.needsUpdate = true;
-    return true;
+    found = true;
+    if (!d.ranges) {
+      (d.mesh as THREE.InstancedMesh).setMatrixAt(slot, ZERO);
+      (d.mesh as THREE.InstancedMesh).instanceMatrix.needsUpdate = true;
+      return true;
+    }
+    const index = d.mesh.geometry.index!, a = index.array as Uint32Array, s = d.ranges[2 * slot], n = d.ranges[2 * slot + 1];
+    a.fill(a[s], s, s + n);
+    index.addUpdateRange(s, n);
+    index.needsUpdate = true;
   }
-  return false;
+  return found;
+}
+
+/** A rolling piece's own mesh (one per look it has), drawn in its own frame: the caller moves and turns it. */
+export function rollingMesh(a: ArrayLike<number>, o: number, id: number, kit: DecorKit): THREE.Group {
+  const outs = newOuts(), g = new THREE.Group();
+  drawPiece(a, o, id, kit.seed, kit.round, kit.paint, null, outs, true);
+  for (const d of buildUniqueMeshes(outs, kit)) g.add(d.mesh);
+  return g;
+}
+
+/** Frees a drawn mesh: a merged one's own geometry, an instanced one's instance buffers (never a pool shape). */
+export function disposeDecorMesh(d: DecorMesh): void {
+  if (d.ranges) d.mesh.geometry.dispose();
+  else (d.mesh as THREE.InstancedMesh).dispose();
+}
+
+/** Frees a rolling piece's own geometries. */
+export function disposeRolling(g: THREE.Group): void {
+  g.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.geometry.dispose();
+  });
 }
 
 /** Puffs over the nearest vents (and vent taps): a few sprites rising and fading, at most puffMax vents. */
