@@ -4,7 +4,7 @@ import type { Stack } from './cargo';
 import { el, setTitle } from './dom';
 import { ABOARD_ONLY, SLOT_IDS, fits, statsOf, type Look, type MoveResult, type SlotId } from './equipment';
 import {
-  FIG, contextKey, dragTitle, fillBar, fitLoad, groundVerdict, itemAt, loadAt, loadTiles, previewLook, previewSlot, refindLoad, slotPositions, statRows,
+  FIG, contextKey, dragTitle, fillBar, fitLoad, groundVerdict, itemAt, jumpButton, loadAt, loadTiles, previewLook, previewSlot, refindLoad, slotPositions, statRows,
   loadsOnly, storeTabs, storeTiles, tabVerdict, type EquipContext, type Px, type SpotRef, type StoreId,
 } from './equipView';
 import type { BlockIcons, Icons, OreIcons, Stage } from './itemIcons';
@@ -21,12 +21,16 @@ export interface EquipSource {
   moveLoad(from: SpotRef, to: StoreId, n: number): MoveResult;
   /** Sets n of a block or ore stack, or a tool, pack or charge stack whole, down on the ground (hold design, 1 and 2). */
   setDown(from: SpotRef, n: number): MoveResult;
+  /** Jump on the mule's tab (mule jets design, 1): null when the mule starts looking for a place to land, else why not. */
+  muleJump?(): string | null;
 }
 
 /** The pictures of blocks (by material) and ore lumps (by commodity id) on the store tabs (hold design, 1). */
 /** The pictures of blocks and ore, and of a storage unit for its tab (the build strip's, '' or absent for none). */
 export interface LoadIcons { blocks: BlockIcons; ores: OreIcons; storage?: string }
 export const NO_LOAD_ICONS: LoadIcons = { blocks: {}, ores: {} };
+/** A flame, on the mule's Jump button. */
+const FLAME_SVG = '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 1c1 3 4 4.5 4 8a4 4 0 0 1-8 0c0-2 1-3 2-4 0 1.5.6 2.4 1.4 2.6C7 6 7 3.5 8 1z" fill="#ffa040"/></svg>';
 
 /** One of the picker's buttons (hold design, 3): how many, its words, whether it is the marked one, whether it fits. */
 export interface PickChoice { n: number; label: string; max: boolean; ok: boolean }
@@ -589,6 +593,20 @@ export class EquipmentScreen {
           this.refresh();
         };
       }
+    }
+    // The mule's jets (mule jets design, 7): a Jump button under its load.
+    if (tab === 'mule' && c.muleJets) {
+      const j = jumpButton(c.muleJets), row = el('div', 'eq-jets', this.grid), b = el('button', 'eq-jump', row);
+      b.type = 'button';
+      b.disabled = !j.ok;
+      el('span', 'eq-jump-pic', b).innerHTML = FLAME_SVG;
+      el('span', '', b, j.text);
+      b.onclick = () => {
+        const why = this.source.muleJump?.() ?? null;
+        this.say(why ?? 'The mule looks for a place to land', why !== null);
+        this.key = '';
+        this.refresh();
+      };
     }
   }
 }

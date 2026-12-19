@@ -6,7 +6,7 @@ import { TAB_NAME } from '../../src/game/equipmentScreen';
 import type { ItemKind } from '../../src/game/mass';
 import { Equipment, SLOT_IDS, move, startLocker, statsOf, type SlotId } from '../../src/game/equipment';
 import {
-  STORE_NAME, contextKey, dragTitle, fillBar, fitLoad, groundVerdict, fitText, itemAt, loadEnd, loadTiles, loadsOnly, moveLoadAt, previewLook, previewSlot,
+  STORE_NAME, contextKey, dragTitle, fillBar, fitLoad, groundVerdict, fitText, itemAt, jumpButton, loadEnd, loadTiles, loadsOnly, moveLoadAt, previewLook, previewSlot,
   refindLoad, resolveSpot, slotPositions, statRows, storeTabs, storeTiles, tabVerdict,
   type EquipContext, type Px,
 } from '../../src/game/equipView';
@@ -289,5 +289,23 @@ describe('wording of refused loads and the Set down strip', () => {
     expect(groundVerdict({ kind: 'slot', owner: 'me', slot: 'suit' }, c)).toEqual({ ok: false, text: 'Only tools, packs and charges can be set down' });
     expect(groundVerdict({ kind: 'slot', owner: 'body', slot: 'right' }, c)).toEqual({ ok: false, text: 'Take it from the body first' });
     expect(groundVerdict({ kind: 'store', store: 'body', stack: 0 }, c)).toEqual({ ok: false, text: 'Take it from the body first' });
+  });
+});
+
+describe('the mule tab Jump button (mule jets design, 7)', () => {
+  it('says what the jets can do now', () => {
+    expect(jumpButton({ tier: 3, wait: 0, busy: false })).toEqual({ text: 'Jump · Jets 3', ok: true });
+    expect(jumpButton({ tier: 3, wait: 41.2, busy: false })).toEqual({ text: 'Jets 3 cooling · 42 s', ok: false });
+    expect(jumpButton({ tier: 2, wait: 0, busy: true })).toEqual({ text: 'Jumping…', ok: false });
+    expect(jumpButton({ tier: 0, wait: 0, busy: false })).toEqual({ text: 'No jets: a basic mule', ok: false });
+  });
+
+  it('redraws the screen as the cooldown passes a whole second, not within one', () => {
+    const c = ctx({ muleJets: { tier: 3, wait: 41.6, busy: false } });
+    const k = contextKey(c);
+    expect(contextKey({ ...c, muleJets: { tier: 3, wait: 41.2, busy: false } })).toBe(k);
+    expect(contextKey({ ...c, muleJets: { tier: 3, wait: 40.9, busy: false } })).not.toBe(k);
+    expect(contextKey({ ...c, muleJets: { tier: 3, wait: 41.6, busy: true } })).not.toBe(k);
+    expect(contextKey({ ...c, muleJets: null })).not.toBe(k);
   });
 });

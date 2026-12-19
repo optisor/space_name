@@ -162,6 +162,10 @@
 .equip-screen[hidden] { display: none; }
 .eq-alt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 4px; font-size: 10px; line-height: 1.15; text-align: center; color: #aab4be; pointer-events: none; }
 .eq-grid .muted { margin: 0; color: #7f889c; }
+.eq-jets { flex-basis: 100%; display: flex; margin-top: 4px; }
+.eq-jump { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid #ffa04088; border-radius: 6px; background: #2a1d10; color: #ffd9a8; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+.eq-jump:disabled { border-color: #3a4152; background: #1a1f2a; color: #7f889c; cursor: default; }
+.eq-jump-pic { display: inline-flex; }
 .eq-slot img[hidden] { display: none; }
 
 #debug { position: absolute; top: 40px; right: 16px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; pointer-events: auto; font-family: 'Work Sans', system-ui, sans-serif; font-size: 13px; text-shadow: none; background: rgba(16, 19, 29, 0.9); border: 1px solid #262c3d; border-radius: 6px; }

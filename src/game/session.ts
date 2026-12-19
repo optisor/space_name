@@ -1048,6 +1048,7 @@ export class GameSession {
       toggleKeep: (store, i) => this.toggleKeep(store, i),
       moveLoad: (from, to, n) => this.equipLoad(from, to, n),
       setDown: (from, n) => this.setDown(from, n),
+      muleJump: () => this.muleJump(),
     };
   }
 
@@ -1072,6 +1073,9 @@ export class GameSession {
       charge: this.chargeOf,
       commodities: p?.meta.geology.commodities ?? [],
       suitLimitKg: this.suitLimit(),
+      muleJets: this.muleOpen()
+        ? { tier: this.mule.jets.tier, wait: this.mule.jets.wait, busy: this.mule.jets.looking || this.mule.jets.flight !== null }
+        : null,
     };
   }
 

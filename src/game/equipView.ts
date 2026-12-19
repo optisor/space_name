@@ -31,6 +31,23 @@ export interface EquipContext {
   commodities: readonly string[];
   /** What the worn suit bears on this planet. */
   suitLimitKg: number;
+  /** The mule's jets while its tab is open (mule jets design, 7); absent or null otherwise. */
+  muleJets?: MuleJetsView | null;
+}
+
+/** The mule's jets as its tab shows them: the tier, s of cooldown left, a look or jump under way. */
+export interface MuleJetsView {
+  tier: number;
+  wait: number;
+  busy: boolean;
+}
+
+/** The mule tab's Jump button (mule jets design, 7): its words and whether it may be pressed. */
+export function jumpButton(v: MuleJetsView): { text: string; ok: boolean } {
+  if (v.tier <= 0) return { text: 'No jets: a basic mule', ok: false };
+  if (v.busy) return { text: 'Jumping…', ok: false };
+  if (v.wait > 0) return { text: `Jets ${v.tier} cooling · ${Math.ceil(v.wait)} s`, ok: false };
+  return { text: `Jump · Jets ${v.tier}`, ok: true };
 }
 
 /** A body's slots that can be taken from on the spot (equipment design, 7). */
@@ -150,7 +167,8 @@ export function contextKey(c: EquipContext): string {
     return `${k}:${s.count}:${Math.round(s.kg)}:${s.keep ? 1 : 0}`;
   }).join(',') : 'none');
   return [kit(c.me), kit(c.body), c.aboard, c.gravity, Math.round(c.suitLimitKg), cargo(c.stores.locker), cargo(c.stores.hold),
-    cargo(c.stores.storage), cargo(c.stores.backpack), cargo(c.stores.mule), cargo(c.body?.backpack())].join('|');
+    cargo(c.stores.storage), cargo(c.stores.backpack), cargo(c.stores.mule), cargo(c.body?.backpack()),
+    c.muleJets ? `${c.muleJets.tier}:${Math.ceil(c.muleJets.wait)}:${c.muleJets.busy ? 1 : 0}` : 'none'].join('|');
 }
 
 /** Said of a load dragged onto the Body tab: a body's own load stays with it. */
