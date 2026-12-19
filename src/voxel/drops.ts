@@ -182,6 +182,22 @@ export class Drops {
     return true;
   }
 
+  /**
+   * Lays the lumps of broken decor as a dug block's drops (procedural decor design, 5): each pops up from its point at
+   * dropPop and falls; past maxDrops the oldest go, as when digging.
+   */
+  burst(list: readonly Pickup[], at: readonly Vec3[]): void {
+    list.forEach((p, i) => {
+      const a = at[i] ?? at[at.length - 1];
+      this.items.push({
+        id: this.next++, kind: p.kind, material: p.material, slot: p.slot, tonnes: p.tonnes, x: a.x, y: a.y, z: a.z,
+        vy: T.blockDig.dropPop, age: 0, resting: false, spin: dropSpin(a.x, a.z), flight: -1, from: { x: a.x, y: a.y, z: a.z },
+      });
+    });
+    this.trim();
+    this.revision++;
+  }
+
   /** A block item for every broken block that keeps its drops, and an ore lump for one that held ore. */
   spawn(b: BrokenBlock): void {
     if (!b.drops) return;

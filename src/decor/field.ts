@@ -3,6 +3,7 @@ import { KIND } from './kinds';
 import { BIG, ID_SPAN, SMALL, SMALL_BASE, WRECK_BASE, perSide, scatterSquare, squareOf, type DecorWorld, type Pass } from './scatter';
 import { CY, GROUP, H, KIND_AT, LIFT, STRIDE, X, Y, Z, inPiece, pieceQuat, rayPiece, reachOf, topOf } from './shape';
 import { DecorState } from './state';
+import { groupHealth } from './yield';
 import { wreckPiece, wreckSites } from './wrecks';
 
 const D = T.decor, G = D.game;
@@ -47,6 +48,7 @@ export class DecorField {
   private readonly wrecks: Float32Array;
   private readonly queue: number[] = [];
   private readonly damage = new Map<number, number>();
+  private readonly hp = new Map<number, number>();
   private ground: DecorGround = OPEN_GROUND;
   private stamp = 0;
   private readonly seen: number[] = [];
@@ -73,6 +75,7 @@ export class DecorField {
     this.rolling.clear();
     this.state = s;
     this.damage.clear();
+    this.hp.clear();
     for (const id of this.wreckIds()) if (this.live(id)) this.insert(id);
     this.loadMoved();
     for (const q of indexed) this.indexSquare(q);
@@ -291,6 +294,7 @@ export class DecorField {
     this.state.gone.add(g);
     this.state.revision++;
     this.damage.delete(g);
+    this.hp.delete(g);
     this.changed(parts);
     return parts;
   }
@@ -410,6 +414,23 @@ export class DecorField {
     const d = (this.damage.get(groupId) ?? 0) + amount;
     this.damage.set(groupId, d);
     return d;
+  }
+
+  /** A group's health (its lumps times one block's health at its hardness), worked out once per group. */
+  healthOf(id: number): number {
+    const g = this.groupOf(id);
+    let h = this.hp.get(g);
+    if (h === undefined) {
+      h = groupHealth(this.members(g), this.world.typeId);
+      this.hp.set(g, h);
+    }
+    return h;
+  }
+
+  /** Adds damage to a piece's group; true once it reaches the group's health (the caller breaks it). */
+  wear(id: number, amount: number): boolean {
+    const g = this.groupOf(id);
+    return this.addDamage(g, amount) >= this.healthOf(g) * (1 - 1e-9);
   }
 
   private build(si: number, sk: number, index: boolean): Square {

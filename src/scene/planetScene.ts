@@ -4,7 +4,7 @@ import { DecorField, type DecorHit } from '../decor/field';
 import { KIND, KINDS, WORLD_ROCK } from '../decor/kinds';
 import { BIG, perSide, SMALL } from '../decor/scatter';
 import { H, KIND_AT, LIFT, reachOf, STRIDE, X, Y, Z } from '../decor/shape';
-import { groupHealth } from '../decor/yield';
+import { decorPickups, lumpSpots } from '../decor/yield';
 import type { DecorState } from '../decor/state';
 import { REGOLITH } from '../geology/materials';
 import { tileCount, tileRect } from '../geology/volume';
@@ -311,13 +311,9 @@ export class PlanetScene {
   private aimedInfo: BlockInfo | null = null;
   /** The decor piece the tool points at, in front of any block (it then clears aimedHit). */
   private decorHit: DecorHit | null = null;
-  /** The aimed decor group whose health is in groupHealth, and its field. */
-  private healthGroup = -1;
-  private healthField: DecorField | null = null;
-  private groupHealth = 0;
   private readonly decorOut: DecorHit = { id: -1, dist: 0, x: 0, y: 0, z: 0 };
-  /** A broken group's floats (surface decor design, 5); the session drops its lumps. */
-  onDecorBroken: (members: Float32Array) => void = () => {};
+  /** A broken decor group's floats, the tool and how many lumps it dropped (the session spills a wreck, says what happened). */
+  onDecorBroken: (members: Float32Array, tool: ToolId, lumps: number) => void = () => {};
   private outline: THREE.LineSegments | null = null;
   private faceMark: THREE.Mesh | null = null;
   /** While true no game time passes here: fuses, the blast effect and drops stand still (the pause menu). Drawing goes on. */
@@ -1639,16 +1635,8 @@ export class PlanetScene {
         this.decorHit = null;
         return;
       }
-      // The group's health is worked out once per aimed group, not each firing frame.
-      const g = f.groupOf(d.id);
-      if (g !== this.healthGroup || f !== this.healthField) {
-        this.healthGroup = g;
-        this.healthField = f;
-        this.groupHealth = groupHealth(f.members(d.id), this.planet.meta.typeId);
-      }
-      if (f.addDamage(g, tierDamage(this.tier) * dt) >= this.groupHealth * (1 - 1e-9)) {
-        this.healthGroup = -1;
-        this.onDecorBroken(f.breakGroup(d.id));
+      if (f.wear(d.id, tierDamage(this.tier) * dt)) {
+        this.breakDecor('laser', d.id);
         this.decorHit = null;
       }
       return;
@@ -1657,6 +1645,15 @@ export class PlanetScene {
     if (!a || !this.aimedInfo?.exists || !this.firing || !this.activeOn || !this.powered) return;
     const r = this.hit('laser', [a.block], tierDamage(this.tier) * dt, false);
     if (r && Object.keys(r.removed).length) this.onDug(r);
+  }
+
+  /** Breaks a decor group with a tool (procedural decor design, 5): its lumps pop out where it stood, as a dug block's. */
+  private breakDecor(tool: ToolId, id: number): void {
+    const f = this.decor, p = this.planet;
+    if (!f || !p) return;
+    const members = f.breakGroup(id), list = decorPickups(tool, members, p.meta.typeId, p.meta.geology.commodities), drops = this.dig?.drops;
+    if (list.length && drops) drops.burst(list, lumpSpots(members, list.length));
+    this.onDecorBroken(members, tool, list.length);
   }
 
   /**

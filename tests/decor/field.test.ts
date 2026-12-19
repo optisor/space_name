@@ -203,4 +203,11 @@ describe('DecorField (surface decor design, 1, 4 and 11)', () => {
     expect(most).toBeGreaterThan(T.decor.game.keep);
     expect(squares()).toBeLessThanOrEqual(T.decor.game.keep);
   });
+
+  it('wears a group down to its health, worked out once (procedural decor design, 5)', () => {
+    const { f, id } = setup(), hp = f.healthOf(id);
+    expect(hp).toBeGreaterThan(0);
+    expect(f.wear(id, hp / 2)).toBe(false);
+    expect(f.wear(id, hp / 2)).toBe(true);
+  });
 });

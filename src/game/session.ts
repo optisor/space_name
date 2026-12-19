@@ -15,7 +15,7 @@ import { WRECK_BASE } from '../decor/scatter';
 import { lootText, wreckLoot } from '../decor/wrecks';
 import { DecorState } from '../decor/state';
 import type { DecorField } from '../decor/field';
-import { CRUMBLED, groupYield, lumpSpots, yieldPickups } from '../decor/yield';
+import { CRUMBLED, VENT_BROKEN } from '../decor/yield';
 import type { RecipeId } from '../data/recipes';
 import { material, seals } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
@@ -610,24 +610,16 @@ export class GameSession {
       if (p && dig) this.saves.queueDamage(p, dig.damage);
     };
     s.onBlast = (at, size) => this.blasted(at, size);
-    // A broken decor group drops its blocks and ore lump round where it stood (surface decor design, 5).
-    s.onDecorBroken = (members) => {
-      const p = this.planet;
-      if (!p) return;
-      // A broken wreck spills what it still holds, saying nothing of it (design, 7).
+    // A broken decor group (procedural decor design, 5): the scene has dropped its lumps. A wreck spills what it still
+    // holds, saying nothing of it (surface decor design, 7); a vent says its gas stops; a laser that found nothing says so.
+    s.onDecorBroken = (members, tool, lumps) => {
       if (this.scene.decor) {
         for (let o = 0; o < members.length; o += STRIDE) {
           if (members[o + KIND_AT] === KIND.wreck) this.searchWreck(this.wreckIdAt(members[o + X], members[o + Z]), true);
         }
       }
-      const y = groupYield(members, p.meta.typeId, p.meta.geology.commodities);
-      const list = yieldPickups(y, members, p.meta.typeId);
-      if (!list.length) {
-        this.onMessage(CRUMBLED);
-        return;
-      }
-      // Past maxDrops the oldest drops go, as when digging: the group is gone already, so its lumps are never lost.
-      s.putDrops(list, lumpSpots(members, list.length), true);
+      if (members.length && members[KIND_AT] === KIND.vent) this.onMessage(VENT_BROKEN);
+      else if (!lumps && tool === 'laser') this.onMessage(CRUMBLED);
     };
   }
 

@@ -34,7 +34,7 @@ function setup(tool: string, kind: number = KIND.rock) {
     dig: { info: () => ({ exists: true, material: 1 }) }, aimNow: () => block,
     camera: { position: new THREE.Vector3(x - r - 3, y, z) }, aim: new THREE.Vector3(1, 0, 0),
     decor, decorOut: { id: -1, dist: 0, x: 0, y: 0, z: 0 }, outline: null, faceMark: null,
-    planet: { meta: { typeId: 'storm' } }, healthGroup: -1, healthField: null, groupHealth: 0,
+    planet: { meta: { typeId: 'storm', geology: { commodities: [] } } },
     onDecorBroken: vi.fn(), onDug: vi.fn(), hit: vi.fn(() => null),
   });
   const call = (name: string, ...args: unknown[]) => (PlanetScene.prototype as unknown as Record<string, (...a: unknown[]) => unknown>)[name].apply(s, args);
@@ -80,5 +80,16 @@ describe('aiming at decor (surface decor design, 5)', () => {
     t.call('stepHand', 1 / 60);
     expect(t.call('decorAimed')).toBeNull();
     expect(t.s.onDecorBroken).not.toHaveBeenCalled();
+  });
+
+  it('breaks a worn-through piece and pops its lumps out where it stood (procedural decor design, 5)', () => {
+    const t = setup('laser'), burst = vi.fn();
+    Object.assign(t.s, { dig: { info: () => ({ exists: true, material: 1 }), drops: { burst } } });
+    t.call('updateAim');
+    t.call('stepHand', 1e6);
+    expect(t.decor.live(t.id)).toBe(false);
+    const lumps = burst.mock.calls.length ? burst.mock.calls[0][0].length : 0;
+    expect(t.s.onDecorBroken).toHaveBeenCalledWith(expect.any(Float32Array), 'laser', lumps);
+    expect(t.call('decorAimed')).toBeNull();
   });
 });

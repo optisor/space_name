@@ -21,6 +21,16 @@ const run = (d: Drops, seconds: number, eye = far) => {
 };
 
 describe('drops', () => {
+  it('pops lumps of broken decor up like dug blocks, pushing out the oldest past the limit (procedural decor design, 5)', () => {
+    const { solidity } = world(), d = new Drops(solidity, 1.6), lump = { kind: 'block' as const, material: GRANITE, slot: 0, tonnes: 0 };
+    d.burst([lump], [{ x: 20.5, y: 12, z: 5.5 }]);
+    expect(d.items[0]).toMatchObject({ vy: T.blockDig.dropPop, resting: false, x: 20.5, z: 5.5 });
+    const first = d.items[0].id;
+    d.burst(Array.from({ length: T.blockDig.maxDrops }, () => lump), [{ x: 20.5, y: 12, z: 5.5 }]);
+    expect(d.items).toHaveLength(T.blockDig.maxDrops);
+    expect(d.items.some((i) => i.id === first)).toBe(false);
+  });
+
   it('drops one block item, and an ore lump for an ore block', () => {
     const { solidity } = world(), d = new Drops(solidity, 1.6);
     d.spawn(block());

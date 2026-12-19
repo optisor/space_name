@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { KIND } from '../../src/decor/kinds';
 import { STRIDE } from '../../src/decor/shape';
-import { CRUMBLED, groupHealth, groupYield, lumpSpots, yieldPickups } from '../../src/decor/yield';
+import { CRUMBLED, VENT_BROKEN, decorPickups, groupHealth, groupYield, lumpSpots, yieldPickups } from '../../src/decor/yield';
 import { BASALT, IRON_NICKEL, LIMESTONE, SANDSTONE } from '../../src/geology/materials';
 import { health, tierDamage } from '../../src/voxel/damage';
+import { chargeKeeps } from '../../src/voxel/tools';
 
 /** x, y, z, r, h, lift, yaw, tilt, shade, kind, shape, group, size, cy. */
 const p = (kind: number, r: number, h: number, lift = 0) => [10, 0, 10, r, h, lift, 0, 0.5, 1, kind, 0, 0, 2 * r, 0];
@@ -66,9 +67,21 @@ describe('breaking decor (surface decor design, 5)', () => {
     expect(groupYield(g(p(KIND.vent, 1.6, 0.6)), 'giant', []).blocks).toEqual([{ material: BASALT, n: 3 }]);
   });
 
-  it('lays its lumps round where it stood, outside its footprint', () => {
+  it('pops its lumps out where it stood: inside its footprint, from half its height (procedural decor design, 5)', () => {
     const m = g(p(KIND.rock, 1.2, 1)), spots = lumpSpots(m, 4);
     expect(spots).toHaveLength(4);
-    for (const s of spots) expect(Math.hypot(s.x - 10, s.z - 10)).toBeGreaterThan(1.2);
+    for (const s of spots) {
+      expect(Math.hypot(s.x - 10, s.z - 10)).toBeLessThanOrEqual(0.6 * 1.2 + 1e-6);
+      expect(s.y).toBeCloseTo(0.5, 6);
+    }
+  });
+
+  it('drops every lump for the laser, borer and vehicle, and loses half by the blast\'s hash for a charge', () => {
+    const m = g(p(KIND.rock, 3, 3));
+    for (const tool of ['laser', 'borer', 'vehicle'] as const) expect(decorPickups(tool, m, 'giant', [])).toHaveLength(T.decor.maxBlocks);
+    const blast = decorPickups('charge', m, 'giant', []);
+    expect(blast).toEqual(decorPickups('charge', m, 'giant', []));
+    expect(blast).toHaveLength([...Array(T.decor.maxBlocks).keys()].filter((i) => chargeKeeps(10, i, 10)).length);
+    expect(VENT_BROKEN).toBe('The vent is broken: its gas stops until it crusts over again, in about a day');
   });
 });
