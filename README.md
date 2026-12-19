@@ -117,12 +117,17 @@ with keys 1 to 9 or the Place menu. The map's Player edits layer shows where the
 
 ## Playing on foot
 
-Run `npm run dev` and open http://localhost:5173/. Pick a planet, then a landing pad: you stand beside the landed
-lander (flight comes later). The design is in [docs/design/on-foot.md](docs/design/on-foot.md).
+Run `npm run dev` and open http://localhost:5173/. Pick a planet, then where to land on its map: the planet seen from
+above, with its landing zones as dots coloured by difficulty (hover for the name; a ring marks a zone with a saved run,
+which says how many crew are left). Choose one and press Land here or Continue here: you stand beside the landed
+lander (flight comes later). Each landing zone is its own run, with its own crew, base, gear and digging, so you can
+keep several runs going on one planet. Press Esc while playing to free the mouse and pause: Resume, or Back to the
+planets, which saves and goes straight to the planet list. Nothing moves while paused. The designs are in
+[docs/design/on-foot.md](docs/design/on-foot.md) and [docs/design/back-and-landing.md](docs/design/back-and-landing.md).
 
 | Key | Action |
 |---|---|
-| Click the view | Lock the mouse to look around (Esc frees it; dragging looks if the lock is refused) |
+| Click the view | Lock the mouse to look around (Esc frees it and pauses; dragging looks if the lock is refused) |
 | W A S D or arrows | Walk; Shift runs |
 | Space | Jump; hold it in the air to fire the jetpack (fuel by the jetpack worn, recharges on the ground) |
 | 1 to 4 | Swap that belt slot with the right hand |
@@ -213,10 +218,12 @@ lander (flight comes later). The design is in [docs/design/on-foot.md](docs/desi
 - **Oxygen and crew.** The breathing pack lasts 10 to 40 minutes outside. At 0% you suffocate over 30 s; reach the lander in time or
   that crew member is dead for good. The body stays where it fell with its kit; take what is in its hands, belt and
   backpack on the spot, or load the body onto the mule (F) and bring it aboard, which returns its whole kit to the
-  locker. The next crew member steps out of the lander in their own kit. The run starts with 2 crew; when the last one dies, the run is over and a new run clears that
-  planet's saves.
-- **Saving.** Position, view, each crew member's kit, the locker, hold, oxygen, crew and bodies are saved per planet as `<planet>#player`, next
-  to the block saves, so a reload continues where you were.
+  locker. The next crew member steps out of the lander in their own kit. The run starts with 2 crew; when the last one dies, that zone's run is over: start a new run there (which
+  clears only that zone's saves), choose another zone, or go back to the planets.
+- **Saving.** Everything is saved per run, a run being a planet's landing zone (`<planet>@<zone>`): position, view,
+  each crew member's kit, the locker, hold, oxygen, crew and bodies as `<planet>@<zone>#player`, and the blocks, stock,
+  damage and base under the same run, so a reload continues where you were and one zone's run never sees another's.
+  A save from before zones had their own runs moves into the zone it was played at the first time the planet opens.
 
 The code: `src/scene/` holds the planet scene shared with the viewer (terrain, blocks, tools, drops) and its
 renderer-free digging logic; `src/game/` holds the player, items and equipment, the astronaut figure and item pictures, the equipment screen, mass and suit load, cargo, gear, the mule, the cockpit, oxygen, crew, lander, saving, input, camera, HUD and the
