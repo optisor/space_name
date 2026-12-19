@@ -39,6 +39,8 @@ export const newSample = (): NaturalSample => ({ solidity: -1, material: 0, cell
 
 const own = new Uint8Array(3);
 const near = { open: 0 };
+// Numeric method, not behaviour: the voxels a SolidityField remembers (a power of two).
+const MEMO = 8192;
 
 /** max(a, b), rounded over a band k wide so the crease where one takes over from the other does not show. */
 function smoothMax(a: number, b: number, k: number): number {
@@ -95,6 +97,16 @@ export function naturalSample(heights: HeightField, cells: CellLookup, seed: num
  */
 export class SolidityField {
   private readonly s = newSample();
+  /**
+   * Voxels read before, remembered (natural ground never changes; blocks are looked at before it): a point blends the
+   * eight voxels round it, each blending 27 cells, and nearby points (a ground scan's) share them. Keyed by voxel, one
+   * per slot; a voxel whose tiles are not loaded is not kept.
+   */
+  private readonly mx = new Int32Array(MEMO);
+  private readonly my = new Int32Array(MEMO);
+  private readonly mz = new Int32Array(MEMO);
+  private readonly mv = new Float64Array(MEMO);
+  private readonly mk = new Uint8Array(MEMO);
 
   constructor(readonly heights: HeightField, readonly cells: CellLookup, readonly seed: number, readonly blocks: BlockLookup = NO_BLOCKS) {}
 
@@ -104,7 +116,14 @@ export class SolidityField {
 
   /** Natural solidity of voxel (ix, iy, iz) at its centre; NaN when its tiles are not loaded. */
   voxel(ix: number, iy: number, iz: number): number {
+    const i = (Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663) ^ Math.imul(iz, 83492791)) & (MEMO - 1);
+    if (this.mk[i] === 1 && this.mx[i] === ix && this.my[i] === iy && this.mz[i] === iz) return this.mv[i];
     if (!this.natural(ix + 0.5, iy + 0.5, iz + 0.5, this.s)) return NaN;
+    this.mx[i] = ix;
+    this.my[i] = iy;
+    this.mz[i] = iz;
+    this.mv[i] = this.s.solidity;
+    this.mk[i] = 1;
     return this.s.solidity;
   }
 

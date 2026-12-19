@@ -267,6 +267,38 @@ describe('natural solidity', () => {
     expect(f.naturalAt(30.5, 40.5, 30.5)).toBe(f.voxel(30, 40, 30));
   });
 
+  it('remembers each voxel it read: a scan down one column reads every voxel once, giving the same answers', () => {
+    // A mule's ground scan reads a column of points 0.2 m apart and finds the surface by halving: each point blends the
+    // eight voxels round it, and the points share them. Reading the cells for each again made a step cost about 10 µs a call.
+    let reads = 0;
+    const counted: CellLookup = { grid: vol.grid, cell: (ci, ck, j, out) => (reads++, vol.cell(ci, ck, j, out)) };
+    const f = new SolidityField(heights, counted, SEED), fresh = new SolidityField(heights, vol, SEED);
+    const x = 40.37, z = 61.81, h = heights.height(x, z), seen = new Set<string>();
+    for (let y = h + 1; y > h - 1; y -= 0.05) {
+      const before = reads;
+      expect(f.solidity(x, y, z)).toBe(fresh.solidity(x, y, z));
+      const i = Math.floor(x - 0.5), j = Math.floor(y - 0.5), k = Math.floor(z - 0.5);
+      let fresh8 = 0;
+      for (let c = 0; c < 8; c++) {
+        const key = `${i + (c & 1)},${j + ((c >> 1) & 1)},${k + ((c >> 2) & 1)}`;
+        if (!seen.has(key)) fresh8++;
+        seen.add(key);
+      }
+      // No cells read for voxels read before.
+      if (fresh8 === 0) expect(reads).toBe(before);
+    }
+    // 2 m of points span at most four voxels high, two across each way: 16 voxels for the 40 points, each read once.
+    expect(seen.size).toBeLessThanOrEqual(16);
+    expect(reads).toBeLessThanOrEqual(seen.size * 27 + 40 * 3);
+    // A voxel whose tiles are not loaded is not remembered: it is read again once they are.
+    const v2 = new FakeVolume(heights);
+    v2.unloaded.add(tileOf(GRID, 5, 5));
+    const g = new SolidityField(heights, v2, SEED);
+    expect(g.solidity(22.5, 40.5, 22.5)).toBeNaN();
+    v2.unloaded.clear();
+    expect(g.solidity(22.5, 40.5, 22.5)).toBe(fresh.solidity(22.5, 40.5, 22.5));
+  });
+
   it('fills chunk samples exactly as point samples', () => {
     const out = newChunkSamples();
     expect(fillChunkSamples(heights, vol, SEED, 2, 1, 2, out)).toBe(true);
