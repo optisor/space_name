@@ -294,6 +294,7 @@ export class DecorField {
   setGround(g: DecorGround): void {
     this.ground = g;
     this.reindex(() => true);
+    this.reindexLoose(-Infinity, -Infinity, Infinity, Infinity);
     this.revision++;
   }
 
@@ -301,6 +302,7 @@ export class DecorField {
   groundChanged(x0: number, z0: number, x1: number, z1: number): void {
     const S = D.square, m = S / 2;
     this.reindex((s) => s.si * S < x1 + m && (s.si + 1) * S > x0 - m && s.sk * S < z1 + m && (s.sk + 1) * S > z0 - m);
+    this.reindexLoose(x0 - m, z0 - m, x1 + m, z1 + m);
     this.revision++;
     this.onChange(x0, z0, x1, z1);
   }
@@ -375,6 +377,22 @@ export class DecorField {
     }
   }
 
+  /**
+   * Moved pieces and wrecks with their middle in the box are indexed again by the same rule as square pieces, so what
+   * is drawn (live) is what is solid and aimable after the ground or the base changes under them.
+   */
+  private reindexLoose(x0: number, z0: number, x1: number, z1: number): void {
+    const again = (id: number) => {
+      if (!this.locate(id)) return;
+      const x = this.arr[this.off + X], z = this.arr[this.off + Z];
+      if (x < x0 || x > x1 || z < z0 || z > z1) return;
+      this.remove(id);
+      if (this.live(id)) this.insert(id);
+    };
+    for (const id of this.movedData.keys()) again(id);
+    for (let k = 0; k < this.wrecks.length / STRIDE; k++) again(WRECK_BASE + k);
+  }
+
   private loadMoved(): void {
     const n = perSide(this.world);
     for (const [id, m] of this.state.moved) {
@@ -388,7 +406,7 @@ export class DecorField {
       own[Y] = y;
       own[Z] = m.z;
       this.movedData.set(id, own);
-      this.insert(id);
+      if (this.live(id)) this.insert(id);
     }
   }
 

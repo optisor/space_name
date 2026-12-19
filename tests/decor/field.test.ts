@@ -113,6 +113,66 @@ describe('DecorField (surface decor design, 1, 4 and 11)', () => {
     expect(f.tallAt(px, m.z, 0, 100)).toBe(false);
   });
 
+  it('drops a moved piece and a wreck from the index when the ground under them no longer holds, and takes them back', () => {
+    const pads = [{ x: 1000, z: 1000, radius: 6 }];
+    const f = new DecorField(world({ pads }));
+    f.want(1010, 1010, 0);
+    const { data, ids } = f.liveSquare(50, 50, BIG);
+    let best = 0;
+    for (let i = 1; i < ids.length; i++) if (data[i * STRIDE + H] > data[best * STRIDE + H]) best = i;
+    const id = ids[best], m = mid(f, id);
+    f.move(id, m.x + 6, m.z, [0, 0, 0, 1]);
+    f.locate(WRECK_BASE);
+    const wx = f.arr[f.off + X], wz = f.arr[f.off + Z];
+    let dug = true;
+    f.setGround({ holds: (x, _y, z) => !dug || (Math.hypot(x - m.x - 6, z - m.z) > 0.5 && Math.hypot(x - wx, z - wz) > 0.5), covered: () => false });
+    expect(f.solidAt(m.x + 6, m.y, m.z)).toBe(false);
+    expect(f.solidAt(wx, 0.5, wz)).toBe(false);
+    dug = false;
+    f.groundChanged(m.x + 5, m.z - 1, m.x + 7, m.z + 1);
+    expect(f.solidAt(m.x + 6, m.y, m.z)).toBe(true);
+    expect(f.solidAt(wx, 0.5, wz)).toBe(false); // outside the changed box: not looked at again
+    f.groundChanged(wx - 1, wz - 1, wx + 1, wz + 1);
+    expect(f.solidAt(wx, 0.5, wz)).toBe(true);
+    dug = true;
+    f.groundChanged(m.x + 5, m.z - 1, m.x + 7, m.z + 1);
+    expect(f.solidAt(m.x + 6, m.y, m.z)).toBe(false);
+    // Loading a saved roll onto ground that no longer holds leaves it out too.
+    const g = new DecorField(world({ pads }), f.state);
+    g.setGround({ holds: (x, _y, z) => Math.hypot(x - m.x - 6, z - m.z) > 0.5, covered: () => false });
+    g.want(1010, 1010, 0);
+    expect(g.solidAt(m.x + 6, m.y, m.z)).toBe(false);
+  });
+
+  it('takes a new state for a visit, searches wrecks, and gives the same field after a save and load', () => {
+    const pads = [{ x: 1000, z: 1000, radius: 6 }];
+    const f = new DecorField(world({ pads }));
+    f.want(1010, 1010, 0);
+    const { data, ids } = f.liveSquare(50, 50, BIG);
+    const order = [...ids.keys()].sort((i, j) => data[j * STRIDE + H] - data[i * STRIDE + H]);
+    const a = ids[order[0]], b = ids[order[1]], ma = mid(f, a), mb = mid(f, b);
+    f.breakGroup(a);
+    f.move(b, mb.x + 7, mb.z, [0, 0.6, 0, 0.8]);
+    const rev = f.state.revision;
+    f.search(WRECK_BASE + 1);
+    expect(f.state.searched.has(WRECK_BASE + 1)).toBe(true);
+    expect(f.state.revision).toBe(rev + 1);
+    // Round trip through the save.
+    const back = DecorState.fromJSON(JSON.parse(JSON.stringify(f.state.toJSON())));
+    const g = new DecorField(world({ pads }));
+    g.want(1010, 1010, 0);
+    expect(g.solidAt(ma.x, ma.y, ma.z)).toBe(true);
+    g.useState(back);
+    expect(g.solidAt(ma.x, ma.y, ma.z)).toBe(false);
+    expect(g.solidAt(mb.x + 7, mb.y, mb.z)).toBe(true);
+    expect(g.turnOf(b)).toEqual([0, 0.6, 0, 0.8]);
+    expect(g.state.searched.has(WRECK_BASE + 1)).toBe(true);
+    // A fresh state (another visit) puts everything back.
+    g.useState(new DecorState());
+    expect(g.solidAt(ma.x, ma.y, ma.z)).toBe(true);
+    expect(g.solidAt(mb.x + 7, mb.y, mb.z)).toBe(false);
+  });
+
   it('keeps no more than its squares', () => {
     const f = new DecorField(world());
     const squares = () => (f as unknown as { squares: Map<number, unknown> }).squares.size;

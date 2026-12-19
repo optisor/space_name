@@ -17,8 +17,17 @@ describe('DecorState (surface decor design, 11)', () => {
   });
 
   it('drops the changes of another scatter version: all decor is new again', () => {
-    const j = { v: 1, gen: T.decor.gen + 1, gone: [5], searched: [], moved: [] };
-    expect(DecorState.fromJSON(j).gone.size).toBe(0);
+    const j = { v: 1, gen: T.decor.gen + 1, gone: [5], searched: [], moved: [4096 * 9 + 2050, 10.5, 20.25, 0, 0.6, 0, 0.8] };
+    const s = DecorState.fromJSON(j);
+    expect(s.gone.size).toBe(0);
+    expect(s.moved.size).toBe(0);
+  });
+
+  it('keeps searched and broken wrecks across a new scatter version (their ids do not come from the scatter)', () => {
+    const j = { v: 1, gen: T.decor.gen - 1, gone: [5, 2 ** 31 + 2], searched: [2 ** 31, 2 ** 31 + 1], moved: [] };
+    const s = DecorState.fromJSON(j);
+    expect([...s.gone]).toEqual([2 ** 31 + 2]);
+    expect([...s.searched]).toEqual([2 ** 31, 2 ** 31 + 1]);
   });
 
   it('refuses a corrupt record', () => {
