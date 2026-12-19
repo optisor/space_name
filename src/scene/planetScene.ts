@@ -15,7 +15,7 @@ import { lookOf, WORLD_LOOKS } from '../render/presets';
 import { loadQuality, QUALITY, saveQuality, type Quality } from '../render/quality';
 import { isLit, LightTexture } from '../render/lightShader';
 import { patchObjectMaterial, type PatchOptions } from '../render/objectPatch';
-import { buildDecorMeshes, createDecorKit, hideInstance, pieceMatrix, VentPuffs, type DecorKit, type DecorMesh } from '../render/decorView';
+import { buildDecorMeshes, buildLooseMeshes, createDecorKit, hideInstance, VentPuffs, type DecorKit, type DecorMesh } from '../render/decorView';
 import type { SiteFn } from '../render/rocks';
 import { SurfaceSampler, type SurfaceSample } from '../render/surfaceSampler';
 import {
@@ -230,10 +230,12 @@ export class PlanetScene {
   private puffs: VentPuffs | null = null;
   /** The small pass of every square within rings.near of the camera, and its build in progress. */
   private near: DecorMesh[] = [];
-  private nearBuild: { list: number[]; k: number; data: Float32Array[]; ids: Float64Array[] } | null = null;
+  private nearBuild: { list: number[]; k: number } | null = null;
+  /** The joined small pass of the squares seen lately (by square), kept so a new camera square builds only what is new. */
+  private nearParts = new Map<number, { data: Float32Array; ids: Float64Array }>();
   private nearKey = '';
   private nearDirty = true;
-  /** The decor pieces moved from where the scatter put them. */
+  /** The decor pieces moved from where the scatter put them, and the wrecks. */
   private moved: DecorMesh[] = [];
   private movedState: DecorState | null = null;
   private movedRevision = -1;
@@ -423,6 +425,7 @@ export class PlanetScene {
     this.decorCovers = () => false;
     this.near = [];
     this.nearBuild = null;
+    this.nearParts.clear();
     this.nearDirty = true;
     this.byDistance = [];
     this.moved = [];
@@ -619,6 +622,7 @@ export class PlanetScene {
     this.near = [];
     this.moved = [];
     this.nearBuild = null;
+    this.nearParts.clear();
     this.puffs?.dispose();
     this.puffs = null;
     this.decor = null;
@@ -807,7 +811,10 @@ export class PlanetScene {
       decor.work(T.decor.game.ms);
     }
     const span = CHUNK * p.heights.spacing, per = Math.round(span / S), sides = perSide(decor.world);
-    let joins = 25, starts = this.rockBudget;
+    // Joining a square builds it when the field has not (about 1.5 ms), so a frame stops joining at the build budget.
+    const t0 = performance.now(), late = () => performance.now() - t0 >= T.decor.game.ms;
+    // One chunk square joins every frame whatever the clock says, so the rings always progress.
+    let joins = 25, starts = this.rockBudget, forced = true;
     this.rockBudget = 1;
     const at = `${Math.floor(cam.x / span)},${Math.floor(cam.z / span)}`;
     if (at !== this.orderKey || this.byDistance.length !== this.chunks.length) {
@@ -815,6 +822,48 @@ export class PlanetScene {
       const dist = (c: Chunk) => Math.hypot(cam.x - Math.max(c.ci * span, Math.min((c.ci + 1) * span, cam.x)), cam.z - Math.max(c.ck * span, Math.min((c.ck + 1) * span, cam.z)));
       this.byDistance = [...this.chunks].sort((a, b) => dist(a) - dist(b));
     }
+    // The near layer: the small pass of every square within rings.near of the camera. It joins first, with its own share
+    // of the frame (12 squares, half the budget), and keeps the squares it joined across camera squares.
+    const key = `${Math.floor(cam.x / S)},${Math.floor(cam.z / S)}`;
+    if (key !== this.nearKey) {
+      this.nearKey = key;
+      this.nearDirty = true;
+    }
+    if (this.nearDirty) {
+      this.nearDirty = false;
+      const list: number[] = [], inList = new Set<number>();
+      for (let i = Math.floor((cam.x - R.near) / S); i <= Math.floor((cam.x + R.near) / S); i++) {
+        for (let k = Math.floor((cam.z - R.near) / S); k <= Math.floor((cam.z + R.near) / S); k++) {
+          if (i < 0 || k < 0 || i >= sides || k >= sides) continue;
+          const dx = Math.max(i * S - cam.x, 0, cam.x - (i + 1) * S), dz = Math.max(k * S - cam.z, 0, cam.z - (k + 1) * S);
+          if (Math.hypot(dx, dz) <= R.near) {
+            list.push(i, k);
+            inList.add(i * sides + k);
+          }
+        }
+      }
+      for (const sq of this.nearParts.keys()) if (!inList.has(sq)) this.nearParts.delete(sq);
+      this.nearBuild = { list, k: 0 };
+    }
+    const nb = this.nearBuild;
+    if (nb) {
+      let own = 12;
+      while (nb.k < nb.list.length && own > 0 && performance.now() - t0 < T.decor.game.ms / 2) {
+        const si = nb.list[nb.k], sk = nb.list[nb.k + 1];
+        nb.k += 2;
+        if (this.nearParts.has(si * sides + sk)) continue;
+        this.nearParts.set(si * sides + sk, decor.liveSquare(si, sk, SMALL));
+        own--;
+      }
+      if (nb.k >= nb.list.length) {
+        const parts = [...this.nearParts.values()];
+        this.freeMeshes(this.near);
+        this.near = buildDecorMeshes(joinFloats(parts.map((x) => x.data)), joinIds(parts.map((x) => x.ids)), kit, 0);
+        this.addMeshes(this.near);
+        this.nearBuild = null;
+      }
+    }
+
     for (const c of this.byDistance) {
       const nx = Math.max(c.ci * span, Math.min((c.ci + 1) * span, cam.x));
       const nz = Math.max(c.ck * span, Math.min((c.ck + 1) * span, cam.z));
@@ -835,7 +884,8 @@ export class PlanetScene {
         c.pending = { ring: want, k: 0, data: [], ids: [] };
       }
       const pend = c.pending;
-      while (pend.k < per * per && joins > 0) {
+      while (pend.k < per * per && joins > 0 && (forced || !late())) {
+        forced = false;
         const si = c.ci * per + Math.floor(pend.k / per), sk = c.ck * per + (pend.k % per);
         pend.k++;
         joins--;
@@ -855,41 +905,6 @@ export class PlanetScene {
       c.pending = null;
     }
 
-    // The near layer: the small pass of every square within rings.near of the camera.
-    const key = `${Math.floor(cam.x / S)},${Math.floor(cam.z / S)}`;
-    if (key !== this.nearKey) {
-      this.nearKey = key;
-      this.nearDirty = true;
-    }
-    if (this.nearDirty) {
-      this.nearDirty = false;
-      const list: number[] = [];
-      for (let i = Math.floor((cam.x - R.near) / S); i <= Math.floor((cam.x + R.near) / S); i++) {
-        for (let k = Math.floor((cam.z - R.near) / S); k <= Math.floor((cam.z + R.near) / S); k++) {
-          if (i < 0 || k < 0 || i >= sides || k >= sides) continue;
-          const dx = Math.max(i * S - cam.x, 0, cam.x - (i + 1) * S), dz = Math.max(k * S - cam.z, 0, cam.z - (k + 1) * S);
-          if (Math.hypot(dx, dz) <= R.near) list.push(i, k);
-        }
-      }
-      this.nearBuild = { list, k: 0, data: [], ids: [] };
-    }
-    const nb = this.nearBuild;
-    if (nb) {
-      while (nb.k < nb.list.length && joins > 0) {
-        const r = decor.liveSquare(nb.list[nb.k], nb.list[nb.k + 1], SMALL);
-        nb.k += 2;
-        joins--;
-        nb.data.push(r.data);
-        nb.ids.push(r.ids);
-      }
-      if (nb.k >= nb.list.length) {
-        this.freeMeshes(this.near);
-        this.near = buildDecorMeshes(joinFloats(nb.data), joinIds(nb.ids), kit, 0);
-        this.addMeshes(this.near);
-        this.nearBuild = null;
-      }
-    }
-
     // The moved layer: pieces rolled from their places, drawn with their saved turn.
     if (this.movedDirty || decor.state !== this.movedState || decor.state.revision !== this.movedRevision) this.rebuildMoved(decor, kit);
   }
@@ -898,24 +913,8 @@ export class PlanetScene {
     this.movedDirty = false;
     this.movedState = decor.state;
     this.movedRevision = decor.state.revision;
-    const ids: number[] = [], rows: number[] = [];
-    for (const id of decor.movedIds()) {
-      if (!decor.live(id) || !decor.locate(id)) continue;
-      ids.push(id);
-      for (let j = 0; j < STRIDE; j++) rows.push(decor.arr[decor.off + j]);
-    }
     this.freeMeshes(this.moved);
-    const data = Float32Array.from(rows), all = Float64Array.from(ids), m4 = new THREE.Matrix4();
-    this.moved = buildDecorMeshes(data, all, kit, 0);
-    for (const d of this.moved) {
-      for (let slot = 0; slot < d.ids.length; slot++) {
-        // turnOf looks the piece up itself, so locate it after.
-        const turn = decor.turnOf(d.ids[slot]);
-        decor.locate(d.ids[slot]);
-        d.mesh.setMatrixAt(slot, pieceMatrix(decor.arr, decor.off, turn, m4));
-      }
-      d.mesh.instanceMatrix.needsUpdate = true;
-    }
+    this.moved = buildLooseMeshes(decor, kit);
     this.addMeshes(this.moved);
   }
 
@@ -952,6 +951,8 @@ export class PlanetScene {
       if (this.groundChange || c.pending) this.dirtyChunk(c);
     }
     if (x1 >= cam.x - nr - S && x0 <= cam.x + nr + S && z1 >= cam.z - nr - S && z0 <= cam.z + nr + S) {
+      // What was joined is stale now; a later build joins the squares again.
+      this.nearParts.clear();
       this.hideGone(this.near, x0, z0, x1, z1);
       if (this.groundChange || this.nearBuild) this.nearDirty = true;
     }
@@ -967,9 +968,13 @@ export class PlanetScene {
     return out;
   }
 
-  /** The saved decor changes of this visit (the session's record; the viewer leaves the empty one). */
+  /**
+   * The saved decor changes of this visit (the session's record; the viewer leaves the empty one). Once this is called
+   * the scene no longer builds squares itself: the caller must drive decor.want and decor.work every frame.
+   */
   setDecorState(s: DecorState): void {
     this.decor?.useState(s);
+    this.nearParts.clear();
     this.decorManaged = true;
     for (const c of this.chunks) this.dirtyChunk(c);
     this.nearDirty = true;

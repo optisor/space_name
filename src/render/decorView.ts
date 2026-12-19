@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { PlanetTypeId } from '../data/planetTypes';
 import { TUNING as T } from '../data/tuning';
 import { KIND, KINDS } from '../decor/kinds';
+import type { DecorField } from '../decor/field';
 import { BOX_W, CY, H, KIND_AT, LIFT, R, SHADE, SHAPE, SIZE, STRIDE, TILT, X, Y, YAW, Z } from '../decor/shape';
 import { srgbToLinear } from './colour';
 import { injectLight, LIGHT_KEY } from './lightShader';
@@ -128,6 +129,32 @@ export function buildDecorMeshes(data: Float32Array, ids: Float64Array, kit: Dec
   return out;
 }
 
+/**
+ * The pieces outside the squares' lists that are there: the wrecks (their own floats) and the pieces rolled from their
+ * places (drawn with their saved turn). Searched wrecks stay; broken ones, and any under the base or over lost ground, go.
+ */
+export function buildLooseMeshes(decor: DecorField, kit: DecorKit): DecorMesh[] {
+  const ids: number[] = [], rows: number[] = [];
+  for (const id of [...decor.movedIds(), ...decor.wreckIds()]) {
+    if (!decor.live(id) || !decor.locate(id)) continue;
+    ids.push(id);
+    for (let j = 0; j < STRIDE; j++) rows.push(decor.arr[decor.off + j]);
+  }
+  const out = buildDecorMeshes(Float32Array.from(rows), Float64Array.from(ids), kit, 0), m4 = new THREE.Matrix4();
+  for (const d of out) {
+    for (let slot = 0; slot < d.ids.length; slot++) {
+      const id = d.ids[slot];
+      if (!decor.state.moved.has(id)) continue;
+      // turnOf looks the piece up itself, so locate it after.
+      const turn = decor.turnOf(id);
+      decor.locate(id);
+      d.mesh.setMatrixAt(slot, pieceMatrix(decor.arr, decor.off, turn, m4));
+    }
+    d.mesh.instanceMatrix.needsUpdate = true;
+  }
+  return out;
+}
+
 // All sixteen elements zero (makeScale leaves the last at 1), so the instance draws nothing.
 const ZERO = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 /** Hides a piece where it is drawn: its instance's matrix zeroed. False when none of the meshes draws it. */
@@ -161,21 +188,33 @@ export class VentPuffs {
   update(dt: number, vents: readonly { x: number; y: number; z: number }[], eye: THREE.Vector3): void {
     const V = T.decor.vent;
     this.clock += dt;
-    const near = vents.filter((v) => Math.hypot(v.x - eye.x, v.z - eye.z) <= V.puffRange).slice(0, V.puffMax);
-    this.sprites.forEach((s, i) => {
-      const v = near[Math.floor(i / 3)];
+    // The first puffMax vents within range, found without allocating: each sprite reads its vent by walking the list.
+    for (let i = 0; i < this.sprites.length; i++) {
+      const s = this.sprites[i];
+      const v = this.nth(vents, Math.floor(i / 3), eye, V.puffRange, V.puffMax);
       if (!v) {
         s.visible = false;
-        return;
+        continue;
       }
-      // Each vent puffs every puff[0] to puff[1] s, from its place; each of its three sprites is a third of a puff on.
       const period = V.puff[0] + ((Math.abs(Math.sin(v.x * 12.9898 + v.z * 78.233)) * 43758.5453) % 1) * (V.puff[1] - V.puff[0]);
       const k = ((this.clock / period + (i % 3) / 3) % 1);
       s.visible = true;
       s.position.set(v.x, v.y + 0.6 + k * 6, v.z);
       s.scale.setScalar(0.8 + k * 3);
       (s.material as THREE.SpriteMaterial).opacity = 0.45 * (1 - k);
-    });
+    }
+  }
+
+  /** The n-th vent within range of the eye (n below max), or null. */
+  private nth(vents: readonly { x: number; y: number; z: number }[], n: number, eye: THREE.Vector3, range: number, max: number): { x: number; y: number; z: number } | null {
+    if (n >= max) return null;
+    let seen = 0;
+    for (let i = 0; i < vents.length; i++) {
+      const v = vents[i];
+      if (Math.hypot(v.x - eye.x, v.z - eye.z) > range) continue;
+      if (seen++ === n) return v;
+    }
+    return null;
   }
 
   dispose(): void {

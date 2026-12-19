@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { DecorField } from '../../src/decor/field';
 import { KIND } from '../../src/decor/kinds';
+import type { DecorWorld } from '../../src/decor/scatter';
 import { STRIDE } from '../../src/decor/shape';
-import { buildDecorMeshes, createDecorKit, geometryKey, hideInstance, pieceMatrix } from '../../src/render/decorView';
+import { REGOLITH } from '../../src/geology/materials';
+import { buildDecorMeshes, buildLooseMeshes, createDecorKit, geometryKey, hideInstance, pieceMatrix } from '../../src/render/decorView';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { createWorldUniforms } from '../../src/render/terrainMaterial';
 
@@ -48,5 +51,26 @@ describe('decor drawing (surface decor design, 12)', () => {
 
   it('reads the light grid in every material', () => {
     for (const m of Object.values(kit.materials)) expect(m.userData.lit).toBe(true);
+  });
+});
+
+describe('wrecks and moved pieces (surface decor design, 12)', () => {
+  const world = (): DecorWorld => ({
+    seed: 3, typeId: 'moon', size: 4000, style: WORLD_LOOKS.moon.rocks, site: () => ({ material: REGOLITH, slope: 0, height: 0 }),
+    height: () => 0, landforms: [], deposits: [], palette: [], pads: [{ x: 2000, z: 2000, radius: 20 }],
+  });
+  const kit = createDecorKit(1, 'moon', createWorldUniforms(WORLD_LOOKS.moon));
+  const total = (m: { mesh: THREE.InstancedMesh }[]) => m.reduce((n, d) => n + d.mesh.count, 0);
+
+  it('draws every live wreck, keeps a searched one and drops a broken one', () => {
+    const f = new DecorField(world()), n = f.wreckIds().length;
+    expect(n).toBeGreaterThan(0);
+    const all = buildLooseMeshes(f, kit);
+    expect(total(all)).toBe(n);
+    expect(all.some((d) => d.mesh.geometry === kit.geos.wreck)).toBe(true);
+    f.search(f.wreckIds()[0]);
+    expect(total(buildLooseMeshes(f, kit))).toBe(n);
+    f.breakGroup(f.wreckIds()[0]);
+    expect(total(buildLooseMeshes(f, kit))).toBe(n - 1);
   });
 });
