@@ -821,6 +821,8 @@ export class GameSession {
       return plumes;
     });
     s.setDecorState(r?.decor ?? new DecorState());
+    // A vent tap has no gas while the vent under it is broken (procedural decor design, 6).
+    this.base.ventGas = (x, z) => !s.decor?.state.ventStopped(x, z, T.decor.vent.snap);
     this.watchDecor();
     this.refreshKit();
     s.setChargeSize(this.chargeSize);
@@ -3290,6 +3292,7 @@ export class GameSession {
         f.want(this.player.x, this.player.z, D.player);
         f.want(this.mule.x, this.mule.z, D.mule);
         f.work(D.ms);
+        f.tick(dt);
       }
       if (this.waiting) {
         const pl = this.player;

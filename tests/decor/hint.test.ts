@@ -17,9 +17,9 @@ describe('reading decor (surface decor design, 6)', () => {
 
   it('says what a vent\'s gas comes from', () => {
     expect(decorHint(KIND.vent, 0.6, 0, 0, ctx({ typeId: 'ice', deposits: [dep({ kind: 'cryoDikes', reach: 0 })] })))
-      .toBe('Gas vent: water vapour and ammonia from a cryovolcanic dike below. A vent tap collects its water');
+      .toBe('Gas vent: water vapour and ammonia from a cryovolcanic dike below. A vent tap collects its water. A broken vent grows back in time');
     expect(decorHint(KIND.vent, 0.6, 0, 0, ctx({ typeId: 'giant' })))
-      .toBe('Gas vent: steam and sulfur gases from hot rock below. A vent tap collects its water');
+      .toBe('Gas vent: steam and sulfur gases from hot rock below. A vent tap collects its water. A broken vent grows back in time');
   });
 
   it('says whether a wreck was searched', () => {

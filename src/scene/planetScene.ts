@@ -455,6 +455,15 @@ export class PlanetScene {
     });
     this.decor.onChange = (x0, z0, x1, z1) => this.redrawDecor(x0, z0, x1, z1);
     this.decor.onRoll = (id, q) => this.rollDrawn(id, q);
+    // A regrown vent (procedural decor design, 6) is drawn again: its chunk and the near layer are built again.
+    this.decor.onReturn = (x0, z0, x1, z1) => {
+      this.groundChange = true;
+      try {
+        this.redrawDecor(x0, z0, x1, z1);
+      } finally {
+        this.groundChange = false;
+      }
+    };
     this.puffs = new VentPuffs(this.scene);
     this.decorManaged = false;
     this.decorCovers = () => false;

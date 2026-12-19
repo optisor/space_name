@@ -55,7 +55,9 @@ export interface PowerReport {
   granted: ReadonlyMap<number, number>; battery: ReadonlyMap<number, number>; solar: ReadonlyMap<number, number>; netOf: ReadonlyMap<number, number>;
 }
 /** What a machine did in the last power step (equipment screens). */
-export type MachineState = 'running' | 'off' | 'noPower' | 'noIce' | 'noWater' | 'waterFull' | 'oxygenFull' | 'noOre' | 'trayFull';
+export type MachineState = 'running' | 'off' | 'noPower' | 'noIce' | 'noWater' | 'waterFull' | 'oxygenFull' | 'noOre' | 'trayFull' | 'noGas';
+/** A vent tap's line while the vent under it is broken (procedural decor design, 6). */
+export const NO_GAS = 'No gas: the vent is broken';
 const MACHINE_KINDS = ['generator', 'extractor', 'enricher', 'venttap'] as const;
 const E = T.enricher;
 
@@ -465,6 +467,8 @@ export class Base {
   power: PowerReport = { networks: [], on: new Set(), unjoined: [], granted: new Map(), battery: new Map(), solar: new Map(), netOf: new Map() };
   /** Each machine's state in the last power step (equipment screens). */
   private readonly machineStates = new Map<number, MachineState>();
+  /** Whether the vent under a vent tap at (x, z) has gas: set by the session from the decor; true with none. */
+  ventGas: (x: number, z: number) => boolean = () => true;
   /** The machines that could run in the last power step: on and below their share of their store. */
   private readonly activeMachines = new Set<number>();
   /** Bumped whenever the set of lit lamps changes, so the lamps' light is pushed only then. */
@@ -1704,7 +1708,7 @@ export class Base {
       } else if (m.kind === 'venttap') {
         // A vent tap (surface decor design, 8) runs while switched on and the water store is under its Stop at.
         const s = this.setting(m.id, 'extractor');
-        if (s.on && this.water < s.stopAt * B.waterMaxKg - EPS) active.add(m.id);
+        if (s.on && this.water < s.stopAt * B.waterMaxKg - EPS && this.ventGas(m.x, m.z)) active.add(m.id);
       } else if (m.kind === 'generator') {
         const s = this.setting(m.id, 'generator');
         if (s.on && this.oxygen < s.keepAt * B.oxygenMaxKg - EPS) active.add(m.id);
@@ -1850,9 +1854,9 @@ export class Base {
           : st === 'running' ? `Splitting water · ${kw(g)}` : st === 'noWater' ? 'No water' : 'No power';
       } else if (m.kind === 'venttap') {
         const s = this.setting(m.id, 'extractor');
-        const st: MachineState = !s.on ? 'off' : !active.has(m.id) ? 'waterFull' : g > EPS ? 'running' : 'noPower';
+        const st: MachineState = !s.on ? 'off' : !this.ventGas(m.x, m.z) ? 'noGas' : !active.has(m.id) ? 'waterFull' : g > EPS ? 'running' : 'noPower';
         states.set(m.id, st);
-        text = st === 'off' ? 'Switched off' : st === 'waterFull' ? (s.stopAt === 1 ? 'Water store full' : `Water store at ${share(s.stopAt)}`)
+        text = st === 'off' ? 'Switched off' : st === 'noGas' ? NO_GAS : st === 'waterFull' ? (s.stopAt === 1 ? 'Water store full' : `Water store at ${share(s.stopAt)}`)
           : st === 'running' ? `Tapping · ${kw(g)}` : 'No power';
       } else {
         const s = this.setting(m.id, 'extractor');

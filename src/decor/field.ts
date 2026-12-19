@@ -42,6 +42,8 @@ export class DecorField {
   onChange: (x0: number, z0: number, x1: number, z1: number) => void = () => {};
   /** Called on each step of a roll (a quiet move) with the piece and its turn: the renderer moves its instance. */
   onRoll: (id: number, q: readonly number[]) => void = () => {};
+  /** Called with the box of a piece that is there again (a regrown vent): the renderer builds its squares again. */
+  onReturn: (x0: number, z0: number, x1: number, z1: number) => void = () => {};
   private readonly squares = new Map<number, Square>();
   private readonly index = new Map<number, number[]>();
   private readonly movedData = new Map<number, Float32Array>();
@@ -335,6 +337,8 @@ export class DecorField {
     const g = this.groupOf(id), parts = this.members(id);
     this.forEachMember(g, (m) => this.remove(m));
     this.state.gone.add(g);
+    // A broken vent grows back (procedural decor design, 6): when and where it broke is saved.
+    if (parts.length && parts[KIND_AT] === KIND.vent) this.state.regrow.set(g, { at: this.state.clock, x: parts[X], z: parts[Z] });
     this.state.revision++;
     this.damage.delete(g);
     this.hp.delete(g);
@@ -474,6 +478,29 @@ export class DecorField {
   wear(id: number, amount: number): boolean {
     const g = this.groupOf(id);
     return this.addDamage(g, amount) >= this.healthOf(g) * (1 - 1e-9);
+  }
+
+  /**
+   * Time on the planet passes (procedural decor design, 6): a vent broken vent.regrow seconds ago crusts over and is
+   * there again (solid, drawn, puffing), and is saved as no longer gone.
+   */
+  tick(dt: number): void {
+    const s = this.state;
+    s.clock += dt;
+    if (!s.regrow.size) return;
+    for (const [g, v] of s.regrow) {
+      if (s.clock - v.at < D.vent.regrow) continue;
+      s.regrow.delete(g);
+      s.gone.delete(g);
+      s.revision++;
+      this.damage.delete(g);
+      this.hp.delete(g);
+      if (this.live(g) && this.squares.get(Math.floor(g / ID_SPAN))?.indexed) this.forEachMember(g, (m) => this.insert(m));
+      // A vent is under 2 m round: its box with a margin.
+      this.revision++;
+      this.onChange(v.x - 3, v.z - 3, v.x + 3, v.z + 3);
+      this.onReturn(v.x - 3, v.z - 3, v.x + 3, v.z + 3);
+    }
   }
 
   private build(si: number, sk: number, index: boolean): Square {

@@ -1,6 +1,6 @@
 import { BUILD_NAMES, MODULES } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
-import { liftKW, type Base, type Lift, type MachineState } from './base';
+import { liftKW, NO_GAS, type Base, type Lift, type MachineState } from './base';
 import type { ArmDoing } from './arms';
 import { nearestStop } from './lift';
 import { stopName } from './liftPanel';
@@ -138,6 +138,7 @@ function stateLine(base: Base, id: number, st: MachineState, kind: 'extractor' |
     case 'noWater': return { text: 'No water' };
     case 'waterFull': { const s = base.setting(id, 'extractor').stopAt; return { text: s === 1 ? 'Water store full' : `Water store at ${pct(s)}` }; }
     case 'oxygenFull': { const s = base.setting(id, 'generator').keepAt; return { text: s === 1 ? 'Oxygen store full' : `Oxygen store at ${pct(s)}` }; }
+    case 'noGas': return { text: NO_GAS, warn: true };
     default: return { text: 'No power', warn: true };
   }
 }

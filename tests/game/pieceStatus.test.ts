@@ -111,6 +111,13 @@ describe('pieceStatus', () => {
     vi.restoreAllMocks();
   });
 
+  it('vent tap over a broken vent: no gas, a warning (procedural decor design, 6)', () => {
+    const b = new Base(), id = mod(b, 'venttap').id;
+    vi.spyOn(b, 'machineState').mockReturnValue('noGas');
+    expect(pieceStatus(b, id, world())!.world[1]).toEqual({ text: 'No gas: the vent is broken', warn: true });
+    vi.restoreAllMocks();
+  });
+
   it('vent tap: Tapping, no ice line', () => {
     const b = new Base(), id = mod(b, 'venttap').id;
     vi.spyOn(b, 'machineState').mockReturnValue('running');

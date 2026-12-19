@@ -53,7 +53,7 @@ export function decorHint(kind: number, h: number, x: number, z: number, c: Hint
     case KIND.vent: {
       const src = VENT_SOURCES.find(([k]) => c.deposits.some((d) => d.kind === k));
       const what = src ? src[1] : c.typeId === 'giant' ? 'steam and sulfur gases from hot rock below' : 'water vapour from buried ice';
-      return `Gas vent: ${what}. A vent tap collects its water`;
+      return `Gas vent: ${what}. A vent tap collects its water. A broken vent grows back in time`;
     }
     case KIND.wreck: return c.searched ? 'Old probe: searched. Break it for probe alloy' : 'Old probe: crashed long ago. E to search it';
     case KIND.glass: return `Impact glass: melt thrown out by a fresh crater${c.palette.includes('moonglass') ? '. Moon glass inside' : ''}`;

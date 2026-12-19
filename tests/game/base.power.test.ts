@@ -3,7 +3,7 @@ import { MODULES, STARTER_KIT } from '../../src/data/modules';
 import { TUNING as T } from '../../src/data/tuning';
 import {
   Base, LampLight, MOUNT_SIDES, liftSocket, NEW_NODE, blockRefusal, litLampCells, polePoint, ON_WIRE, NEEDS_SUPPORT, TOO_MANY_WIRES, mountCell, mountSide, accessPoint, cellBox, extractorPost, networkOf, plan, segmentHits, planBelt, planHatch, planLamp, planPole, userPoint, wireClear, wireHits, wirePoint,
-  RAMP_UNDER, digRefusal, isSource, planSolar, ROW_STEP, powerOpenFor, NO_POWER, NOT_ENOUGH_POWER,
+  RAMP_UNDER, digRefusal, isSource, planSolar, ROW_STEP, powerOpenFor, NO_POWER, NOT_ENOUGH_POWER, NO_GAS,
   type PlaceEnv, type Placement, type PowerEnv,
 } from '../../src/game/base';
 import type { Solidity } from '../../src/game/player';
@@ -590,6 +590,20 @@ describe('the base runs its power through networks', () => {
     base.step(1, 1, () => 0);
     expect(base.water).toBe(T.base.waterMaxKg);
     expect(base.network.machines[1].text).toBe('Water store full');
+  });
+
+  it('stops a vent tap while its vent is broken, and says so (procedural decor design, 6)', () => {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    base.add({ kind: 'venttap', x: 10.5, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] });
+    base.addWire(solar, base.addPole({ x: 7, y: 0, z: -2, bracket: false, fromKit: true }).id);
+    base.ventGas = (x) => x !== 10.5;
+    base.step(1, 1, () => 0);
+    expect(base.water).toBe(0);
+    expect(base.network.machines[1].text).toBe(NO_GAS);
+    base.ventGas = () => true;
+    base.step(1, 1, () => 0);
+    expect(base.water).toBeGreaterThan(0);
   });
 
   it('taking away a lit lamp bumps powerRevision', () => {
