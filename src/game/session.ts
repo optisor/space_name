@@ -252,6 +252,11 @@ export class GameSession {
   onHud: (state: HudState) => void = () => {};
   /** The last crew member died. */
   onRunOver: () => void = () => {};
+  /**
+   * The mouse was freed during play, not by stepping back from a focused screen (back and landing design, 1). Main
+   * shows the pause menu unless a panel is open (each panel frees the mouse itself when it opens).
+   */
+  onMouseFreed: () => void = () => {};
   /** The debug key (backquote) was pressed. */
   onDebug: () => void = () => {};
   /** Tab: the equipment screen; E at a body opens its tab (and the cockpit's Equip screen the locker's). */
@@ -433,6 +438,8 @@ export class GameSession {
   /** The screen being looked at (or eased back from), whether it is wanted, and the share of the way there. */
   private focus: ScreenId | null = null;
   private focusOn = false;
+  /** The pause menu is up: the world stands still and keys do nothing (back and landing design, 1). */
+  private menuHeld = false;
   private focusK = 0;
   private sinceScreens = Infinity;
   private readonly screenCache = new ScreenCache<ScreenId>();
@@ -696,6 +703,7 @@ export class GameSession {
     this.recordFailed = false;
     this.stepLag = 0;
     this.debugHeld = false;
+    this.menuHeld = false;
     this.firing = false;
     this.swapLeft = 0;
     this.loadKg = this.loadG = -1;
@@ -903,6 +911,7 @@ export class GameSession {
     // A moving piece goes back where it was before anything closes.
     this.putBackMove();
     this.breathing.stop();
+    this.menuHeld = false;
     if (this.planet && !this.over) this.saveNow();
     this.input?.dispose();
     this.input = null;
@@ -952,6 +961,23 @@ export class GameSession {
     this.lamp = null;
     this.planet = null;
     await this.saves.flush();
+  }
+
+  /**
+   * Holds the world still while the pause menu is up (back and landing design, 1), as losing the page's focus does:
+   * tools stop, a piece being moved goes back and the record is saved; no time passes and keys do nothing. Letting go
+   * asks for the mouse again.
+   */
+  hold(on: boolean): void {
+    if (on === this.menuHeld) return;
+    this.menuHeld = on;
+    if (on) {
+      this.putBackMove();
+      this.breathing.stop();
+      this.scene.stopTools();
+      this.firing = false;
+      this.saveNow();
+    } else this.input?.lock();
   }
 
   /** The debug panel's tool tier, or null to take it from the laser in hand (not saved). */
@@ -1593,9 +1619,13 @@ export class GameSession {
       if (document.visibilityState === 'hidden') flush();
     };
     // Esc with the mouse captured only frees it: that also returns from a focused screen (the equipment and stores
-    // screens keep their focus while their panels, which free the mouse, are open).
+    // screens keep their focus while their panels, which free the mouse, are open). Freed otherwise in play, the pause
+    // menu may show (back and landing design, 1).
     const lock = () => {
-      if (!document.pointerLockElement && this.focusOn && this.focus !== 'equip' && this.focus !== 'stores') this.focusOn = false;
+      if (document.pointerLockElement) return;
+      const wasFocused = this.focusOn;
+      if (this.focusOn && this.focus !== 'equip' && this.focus !== 'stores') this.focusOn = false;
+      if (!wasFocused && !this.over && !this.waiting && this.planet) this.onMouseFreed();
     };
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', visibility);
@@ -1609,7 +1639,7 @@ export class GameSession {
 
   /** Tools may act: the mouse is captured (or a check holds the tool), the crew member is alive and outside. */
   private active(): boolean {
-    return (this.debugHeld || !!this.input?.looking()) && !this.over && !this.aboard && !this.waiting && !this.input?.paused && !this.fade.busy();
+    return (this.debugHeld || !!this.input?.looking()) && !this.over && !this.aboard && !this.waiting && !this.input?.paused && !this.menuHeld && !this.fade.busy();
   }
 
   /** Out on foot and able to act (keys work without the mouse captured). */
@@ -1619,7 +1649,7 @@ export class GameSession {
 
   private press(a: Action): void {
     // A hatch crossing holds you still: no key acts until it is done.
-    if (this.over || this.crossing) return;
+    if (this.over || this.crossing || this.menuHeld) return;
     if (this.build?.open && this.buildKey(a)) return;
     const n = BELT_KEYS.indexOf(a);
     if (n >= 0) {
@@ -3214,7 +3244,7 @@ export class GameSession {
   private frame(dt: number): void {
     const p = this.planet;
     if (!p) return;
-    const paused = !!this.input?.paused;
+    const paused = !!this.input?.paused || this.menuHeld;
     if (!paused && !this.over) {
       this.clock += dt;
       if (this.fade.step(dt)) this.fadeSwap();

@@ -52,6 +52,11 @@ export class Input {
     return document.pointerLockElement === this.el || this.dragging || this.lockRefused;
   }
 
+  /** Asks for the mouse again (Resume on the pause menu); a refusal lets dragging and the buttons work without it. */
+  lock(): void {
+    if (document.pointerLockElement !== this.el) this.requestLock();
+  }
+
   /** The keys for this frame: those held, and those tapped since the last frame. */
   frameHeld(): ReadonlySet<Action> {
     return this.frameKeys;

@@ -18,3 +18,4 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .list button span { color: #8f98ac; font-size: 12px; }
 #menu .dot { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; }
 #menu .link { padding: 0; color: #8fb0ff; font: inherit; font-size: 13px; background: none; border: 0; cursor: pointer; }
+#menu .panel.pause { width: min(300px, 90vw); }
