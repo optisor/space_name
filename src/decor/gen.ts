@@ -383,8 +383,11 @@ function concretion(r: () => number, nz: number, th: Theme, out: GeoOut): void {
   const s = SPHERES[0], v0 = out.nv, i0 = out.ni;
   mound(r, out, 0.88 + 0.07 * r(), 0.9, 0.4);
   for (let b = 0, n = partsOf(r, th); b < n; b++) {
-    const rad = b === 0 ? 0.52 + 0.1 * r() : 0.22 + 0.16 * r(), a = r() * TAU, y = b === 0 ? 0.45 : 0.45 * rad;
-    const sx = b === 0 ? 0.9 + 0.15 * r() : 1, sz = b === 0 ? 0.9 + 0.15 * r() : 1, off = b === 0 ? 0.07 * r() : 0;
+    let rad = b === 0 ? 0.52 + 0.1 * r() : 0.22 + 0.16 * r();
+    const a = r() * TAU, y = b === 0 ? 0.45 : 0.45 * rad;
+    const sx = b === 0 ? 0.9 + 0.15 * r() : 1, sz = b === 0 ? 0.9 + 0.15 * r() : 1, off = b === 0 ? 0.07 * r() : 0;
+    // The first ball, widened and set off centre, stays inside the solid dome.
+    if (b === 0) rad = Math.min(rad, (1.01 - Math.hypot(off, y)) / Math.max(sx, sz, 1));
     const far = b === 0 ? 0 : Math.min(0.4 + 0.2 * r(), Math.sqrt(Math.max(0, (0.98 - rad) ** 2 - y * y)));
     const cx = Math.cos(a) * (far + off), cz = Math.sin(a) * (far + off), first = out.nv;
     for (let i = 0; i < s.v.length; i += 3) {

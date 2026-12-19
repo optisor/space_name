@@ -69,6 +69,13 @@ describe('the shape generator (procedural decor design, 1 to 4)', () => {
     }
   });
 
+  it('keeps every concretion ball inside its solid over many seeds', () => {
+    for (let t = 0; t < 4; t++) for (let seed = 1; seed <= 1500; seed++) {
+      const p = verts(draw(seed, KIND.concretion, t));
+      expect(p.every((q) => inside(KINDS[KIND.concretion].prim, q)), `theme ${t} seed ${seed}`).toBe(true);
+    }
+  });
+
   it('builds the make-up from the theme: blades, crystals, balls', () => {
     for (let t = 0; t < 4; t++) for (let seed = 1; seed <= 10; seed++) {
       const ts = THEMES[KIND.iceSpike][t], blades = (draw(seed, KIND.iceSpike, t)[LOOK_OF[KIND.iceSpike]].nv - 17) / 5;
