@@ -50,6 +50,9 @@ const R = Math.ceil(G.mulePathRange / CELL);
 const N = 2 * R + 1;
 const CELLS = N * N;
 const MAX_SLOPE = Math.tan((G.muleSlope * Math.PI) / 180);
+/** The most a straight and a diagonal neighbour may lie above or below a drivable cell: a step, or the slope limit's rise. */
+const RISE = Math.max(G.muleStep, CELL * MAX_SLOPE);
+const RISE_DIAG = Math.max(G.muleStep, Math.SQRT2 * CELL * MAX_SLOPE);
 /**
  * A climb, in cells along its axis: from its start, TURN cells are level with it (the footprint turns on the spot
  * there), the edge is between TURN and EDGE_AT, the climb ends at END_AT (its rear just past the edge), and the
@@ -356,13 +359,14 @@ export class PathPlanner {
   }
 
   /**
-   * Each neighbour within muleStep of the cell (a step the tracks take) and the slope across it within muleSlope.
-   * A wall (+∞) or hole (−∞) here or beside it is neither.
+   * Each neighbour within muleStep of the cell (a step the tracks take), or no steeper from it than muleSlope (a hillside
+   * steeper than a step over a diagonal), and the slope across it within muleSlope. A wall (+∞) or hole (−∞) here or
+   * beside it is neither.
    */
   private level(i: number, k: number): boolean {
     const h = this.height(i, k);
     if (!Number.isFinite(h)) return false;
-    for (let d = 0; d < 8; d++) if (!(Math.abs(this.height(i + DI[d], k + DK[d]) - h) <= G.muleStep + EPS)) return false;
+    for (let d = 0; d < 8; d++) if (!(Math.abs(this.height(i + DI[d], k + DK[d]) - h) <= (d < 4 ? RISE : RISE_DIAG) + EPS)) return false;
     const gx = (this.height(i + 1, k) - this.height(i - 1, k)) / (2 * CELL);
     const gz = (this.height(i, k + 1) - this.height(i, k - 1)) / (2 * CELL);
     return Math.hypot(gx, gz) <= MAX_SLOPE + EPS;

@@ -782,15 +782,18 @@ export class Mule {
   }
 
   /**
-   * The slope of the footprint just sampled (resting at r): false when steeper than muleSlope. Sets checkA and checkR.
-   * A sample in a hole (lower than muleStep and its steepest slope out to it under where it stands) is no slope: it
-   * counts as level with the centre.
+   * The slope of the footprint just sampled (resting at r): false when the plane fitted through all its samples is
+   * steeper than muleSlope (so a bump under one sample, a real hillside's fine detail, does not tip the verdict), or a
+   * sample lies more than muleStep under that plane (a gap it would bridge, standing on its rims; escaping undermined
+   * ground, it holds on over the hole). A step up is the
+   * step rule's (passable). Sets checkA and checkR. A sample in a hole (lower than muleStep and its steepest slope out
+   * to it under where it stands) is no slope: it counts as level with the centre.
    */
   private tilt(r: number): boolean {
     const h = this.h, hole = this.base - G.muleStep - EPS;
     for (let i = 0; i < PTS.length; i++) if (h[i] < hole - DIST[i] * MAX_SLOPE) h[i] = -Infinity;
     const c = level(h[CENTRE], r);
-    // The ground's rise from the centre to the front row, and from the back row to the centre; the tilt across.
+    // The rise from the back row to the front, and from the left column to the right, for its pitch and roll.
     let front = 0, back = 0, left = 0, right = 0;
     for (let k = 0; k < 3; k++) {
       front += level(h[k], c);
@@ -800,11 +803,24 @@ export class Mule {
       left += level(h[i * 3], c);
       right += level(h[i * 3 + 2], c);
     }
-    const along = Math.max(front / 3 - c, c - back / 3) / HALF_L;
-    const across = Math.abs(left - right) / ROWS / (2 * HALF_W);
     this.checkA = (front - back) / 3 / (2 * HALF_L);
     this.checkR = (right - left) / ROWS / (2 * HALF_W);
-    return Math.hypot(along, across) <= MAX_SLOPE;
+    // The plane's rise per m along and across (the samples are symmetric about the centre: least squares by sums).
+    let sum = 0, ga = 0, gb = 0;
+    for (let i = 0; i < PTS.length; i++) {
+      const v = level(h[i], c);
+      sum += v;
+      ga += PTS[i][0] * v;
+      gb += PTS[i][1] * v;
+    }
+    ga /= PTS_A2;
+    gb /= PTS_B2;
+    if (!(Math.hypot(ga, gb) <= MAX_SLOPE)) return false;
+    // Escaping undermined ground, it holds on over the hole.
+    if (this.escaping) return true;
+    const under = sum / PTS.length - G.muleStep - EPS;
+    for (let i = 0; i < PTS.length; i++) if (level(h[i], c) < under + ga * PTS[i][0] + gb * PTS[i][1]) return false;
+    return true;
   }
 
   /** passable() for the footprint `look` m along `h`, facing `face`, as if it stood `rise` m higher (its slope carried on). */

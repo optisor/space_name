@@ -209,9 +209,9 @@ export const TUNING = {
     muleFollow: 4,           // m it keeps behind you
     muleSpeed: 2, muleSpeedLoaded: 1, // m/s empty and at the limit
     muleStep: 0.5,           // m it climbs
-    muleSlope: 35,           // degrees it climbs
+    muleSlope: 45,           // degrees it climbs and comes down: the plane through its footprint's ground samples, so small bumps do not count
     muleStuck: 10,           // s without closing on you before "Mule stuck"
-    muleUphillMin: 0.4,      // speed factor at its steepest climb (speed × max(this, 1 − gradient / tan muleSlope))
+    muleUphillMin: 0.4,      // speed factor at its steepest climbs, from about 31° up (speed × max(this, 1 − gradient / tan muleSlope))
     muleLength: 2, muleWidth: 1.4, // m, footprint
     muleShape: { body: 0.65, rim: 0.94, bedZ: 0.2, bedL: 1.5, bedW: 1.3, wall: 0.2, ride: 0.05 }, // m, its solid shape (muleModel): tracks and chassis up to the bed floor, the bed's walls up to the rim, the bed's middle back along its length, its length and width, a wall's solid thickness, and how near its top feet ride with it
     muleNudge: 1,            // m/s you slide off its nose sideways while it pushes you from the front
@@ -294,7 +294,7 @@ export const TUNING = {
       keep: 2.5,     // m from the target (you) a landing spot keeps at least
       slack: 0.5,    // m a spot's map height may pass the tier's reach up or down and still be checked
       flat: 0.3,     // m the ground under a landing footprint may lie off the plane through it (bumps, steps)
-      landSlope: 25, // degrees that plane may slope at most: hillsides well within what it drives on (muleSlope 35)
+      landSlope: 25, // degrees that plane may slope at most: hillsides well within what it drives on (muleSlope 45)
       over: 1,       // m over the higher end the path crosses
       step: 0.5,     // m between the clearance checks along the path
       time: 1, perM: 0.08, // s a jump takes: this, plus this per m of path

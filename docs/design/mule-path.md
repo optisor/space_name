@@ -11,7 +11,7 @@ and `docs/storyboards/mule-climb-mockup.html`, and answered their questions:
 Anything the storyboards do not show is a ruling, listed in the hand-over.
 
 It builds on [gear.md](gear.md) section 5, the mule as it is: a 2 m × 1.4 m tracked carrier that follows 4 m behind
-you, climbs 0.5 m and 35°, and steers round what it cannot pass.
+you, climbs 0.5 m and 45° (35° when this was written), and steers round what it cannot pass.
 
 ## 1. Why it gets stuck today
 
@@ -28,7 +28,7 @@ The mule has no route. Each step it drives straight at you; when that is blocked
 | Topic | Decision |
 |---|---|
 | Route | The mule plans a route to you over the ground around it and drives along it, waypoint by waypoint. The local steering it has stays, for the metre-scale detail between waypoints |
-| The map | A grid of ground cells (0.5 m) out to 40 m around it. A cell's height is the ground's top there; a cell is drivable for the mule's footprint when the ground under the whole footprint is within its slope limit (35°) and the body has room |
+| The map | A grid of ground cells (0.5 m) out to 40 m around it. A cell's height is the ground's top there; a cell is drivable for the mule's footprint when the ground under the whole footprint is within its slope limit (45°; it was 35° until real hillsides showed it stopping on 31° slopes) and the body has room |
 | Moving between cells | A neighbour is reachable when the rise between them is within the slope limit, or within one block (up to 1.05 m) as a **climb** (section 3). A drop of more than one block is never taken. Diagonal moves are allowed where both side cells are drivable |
 | Cost | Distance, with uphill and climbs costing more (a climb counts as 4 m), so it prefers the gentle way when that is not much longer |
 | Goal | Any drivable cell within the follow distance (4 m) of you. You may stand where it cannot; it only needs to come near |
@@ -85,7 +85,7 @@ down onto them and rolls down, the arms taking the nose.
 ## 6. Tests
 
 - Plans: a straight route on flat ground; round a hole; out of a pocket the way it came; the gentler way up a hill
-  (longer but under 35°) instead of a steeper straight line; across a one-block step as a climb; never down a 2 m drop;
+  (longer but under 45°) instead of a steeper straight line; across a one-block step as a climb; never down a 2 m drop;
   to the nearest reachable cell when you stand where it cannot reach, and then waits.
 - A plan larger than one step's budget carries over and gives the same route as one done in a single step.
 - Replanning: after you move 2 m; after the ground changes on the route.

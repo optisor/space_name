@@ -71,8 +71,8 @@ describe('mule route planner', () => {
   });
 
   it('takes the gentler way up a hill rather than a straight line steeper than it climbs', () => {
-    // A rise of 6 m: straight ahead at 45°, or up a 27° ramp to the side (8 ≤ z < 14).
-    const h: H = (x, z) => (z >= 8 && z < 14 ? Math.max(0, Math.min(6, (x - 4) / 2)) : Math.max(0, Math.min(6, x - 10)));
+    // A rise of 6 m: straight ahead at 55°, or up a 27° ramp to the side (8 ≤ z < 14).
+    const h: H = (x, z) => (z >= 8 && z < 14 ? Math.max(0, Math.min(6, (x - 4) / 2)) : Math.max(0, Math.min(6, (x - 10) * Math.tan((55 * Math.PI) / 180))));
     const { r } = plan(ground(h), O, O, { x: 20 + O, y: 6, z: O });
     expect(r.reached).toBe(true);
     expect(Math.max(...legs(r).map((p) => p.z))).toBeGreaterThan(8);
@@ -197,6 +197,21 @@ describe('mule route planner', () => {
       const { r } = plan(ground(h), from, O, to);
       expect(r.reached).toBe(true);
       expect(legs(r).every((q) => q.kind === WALK)).toBe(true);
+    }
+  });
+
+  it('drives a 40° slope lying any way across its cells, up and down, but not a 50° one', () => {
+    for (const dir of [0, 30, 45]) {
+      const ux = Math.cos((dir * Math.PI) / 180), uz = Math.sin((dir * Math.PI) / 180);
+      // From 2 m along (ux, uz) the ground rises at `deg` for 8 m, then is level.
+      const hill = (deg: number): H => (x, z) => Math.max(0, Math.min(8, x * ux + z * uz - 2)) * Math.tan((deg * Math.PI) / 180);
+      const top = { x: 16 * ux + O, y: hill(40)(16 * ux, 16 * uz), z: 16 * uz + O }, foot = { x: O, y: 0, z: O };
+      for (const [from, to] of [[foot, top], [top, foot]] as const) {
+        const { r } = plan(ground(hill(40)), from.x, from.z, to);
+        expect(r.reached).toBe(true);
+        expect(legs(r).every((q) => q.kind === WALK)).toBe(true);
+      }
+      expect(plan(ground(hill(50)), foot.x, foot.z, { ...top, y: hill(50)(16 * ux, 16 * uz) }).r.reached).toBe(false);
     }
   });
 

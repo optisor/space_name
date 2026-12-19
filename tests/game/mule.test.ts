@@ -17,6 +17,16 @@ const floor: Solid = (_x, y) => (y < 0 ? 1 : -1);
 const ledge = (h: number): Solid => (x, y) => (y < 0 || (x >= 2 && y < h) ? 1 : -1);
 /** The floor rising at `deg` degrees for x ≥ 2. */
 const slope = (deg: number): Solid => (x, y) => (y < 0 || (x >= 2 && y < (x - 2) * Math.tan((deg * Math.PI) / 180)) ? 1 : -1);
+/** Bumps on a hillside, m: up to `amp` either way, about 1.2 m apart along and across it. */
+const bump = (x: number, z: number, amp: number): number => amp * Math.sin(5.3 * x) * Math.cos(5.1 * z + 0.7);
+/** slope(deg), with bumps of 0.1 m on the rising part (a real hillside's fine detail). */
+const bumpy = (deg: number, amp = 0.1): Solid => (x, y, z) =>
+  (y < 0 || (x >= 2 && y < (x - 2) * Math.tan((deg * Math.PI) / 180) + bump(x, z, amp)) ? 1 : -1);
+/** Level at 8 m for x < 2, then falling at `deg` degrees to the floor at 0, with bumps of `amp` on the way down. */
+const fall = (deg: number, amp = 0): Solid => (x, y, z) => {
+  const top = x < 2 ? 8 : 8 - (x - 2) * Math.tan((deg * Math.PI) / 180);
+  return y < Math.max(0, top + (x >= 2 && top > 0 ? bump(x, z, amp) : 0)) ? 1 : -1;
+};
 /**
  * The ground a solidity fixture makes, as the route planner sees it: the top of each column, scanned down from 8 m in
  * 0.25 m steps and found to 1 mm by halving (+∞ when solid at 8 m, −∞ with no ground above −8 m). One per fixture, so
@@ -614,18 +624,34 @@ describe('mule', () => {
     }
   });
 
-  it('climbs a 30° slope but not a 40° one', () => {
-    const a = new Mule(0, 0, 0);
-    run(a, slope(30), 15, far);
-    expect(a.x).toBeGreaterThan(8);
-    expect(a.y).toBeGreaterThan(3);
+  it('climbs a 40° slope, bumps and all, but not a 50° one', () => {
+    for (const s of [slope(40), bumpy(40)]) {
+      const a = new Mule(0, 0, 0);
+      run(a, s, 20, far);
+      expect(a.x).toBeGreaterThan(8);
+      expect(a.y).toBeGreaterThan(5);
+    }
     const b = new Mule(0, 0, 0);
-    // It may nose onto the foot of it (y is the footprint's highest point), but gets no further: measured, its centre
-    // stays under x = 2.81 and its height under 1.61 m; the bounds allow 0.2 m more.
-    run(b, slope(40), 20, far, (m) => {
+    // It may nose onto the foot of it (y is the footprint's highest point), but gets no further.
+    run(b, slope(50), 20, far, (m) => {
       expect(m.x).toBeLessThan(3);
-      expect(m.y).toBeLessThan(1.81);
+      expect(m.y).toBeLessThan(1.81 * Math.tan((50 * Math.PI) / 180) / Math.tan((40 * Math.PI) / 180));
     });
+  });
+
+  it('drives down a 40° slope, bumps and all, but not down a 50° one', () => {
+    for (const s of [fall(40), fall(40, 0.1)]) {
+      const a = new Mule(0, 8, 0);
+      run(a, s, 25, far);
+      expect(a.x).toBeGreaterThan(10);
+      expect(a.y).toBeLessThan(1);
+    }
+    const b = new Mule(0, 8, 0);
+    // It stops at the rim, at most nosing over it.
+    run(b, fall(50), 20, far, (m) => {
+      expect(m.x).toBeLessThan(3);
+    });
+    expect(b.y).toBeGreaterThan(7);
   });
 
   it('goes around a wall\'s end on either side', () => {

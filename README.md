@@ -162,11 +162,11 @@ planets, which saves and goes straight to the planet list. Nothing moves while p
   follows you (G makes it stay) and hauls 10 t. Boarding with the mule within 10 m unloads it and your backpack into
   the lander's 40 t hold. The design is in [docs/design/gear.md](docs/design/gear.md).
 - **The mule finds its way.** It plans a route to you over the ground within 40 m of it — round dug holes, out of
-  pockets, the gentler way up a hill — and drives it, planning again as you move or the ground changes. It climbs or
-  comes down a one-block step (up to 1 m) on two front flipper arms, the body tipping up to 30° with its load
-  strapped in. Where there is no way to you at all, it waits at the nearest spot it can reach and the HUD reads
-  "Can't reach you: waiting"; it comes on as soon as you open a way. "Mule stuck" now means it cannot follow its own
-  route. The design is in [docs/design/mule-path.md](docs/design/mule-path.md).
+  pockets, the gentler way up a hill — and drives it, up and down slopes as steep as 45°, planning again as you move
+  or the ground changes. It climbs or comes down a one-block step (up to 1 m) on two front flipper arms, the body
+  tipping up to 30° with its load strapped in. Where there is no way to you at all, it waits at the nearest spot it
+  can reach and the HUD reads "Can't reach you: waiting"; it comes on as soon as you open a way. "Mule stuck" now
+  means it cannot follow its own route. The design is in [docs/design/mule-path.md](docs/design/mule-path.md).
 - **Mule jets.** A mule with jets jumps itself free. When it is stuck, or has waited 10 s with no way to you, it looks
   for the shortest jump to a flat spot it cannot drive to, in any direction (the nearer you on a tie), checks the
   path clears the ground and anything built, and jumps there on two flames: straight up, across, and down. J makes it
