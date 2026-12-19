@@ -26,7 +26,7 @@ Storyboard: [docs/storyboards/mule-jets-mockup.html](../storyboards/mule-jets-mo
 - **On command.** Press **J**, or **Jump** on the mule's tab of the equipment screen. This works whether it follows or
   stays, stuck or not. For example, it is a shortcut up a cliff. J works at any distance, like G. The button shows
   only when the mule's tab is open, so only within reach.
-- **Toward you.** Both ways, the jump aims to get nearer to you (the player), in any direction (section 2).
+- **Shortest jump.** Both ways, it takes the shortest jump to a spot it can't already drive to, in any direction, ties toward you (the player) (section 2).
 - It holds still while it looks for a landing spot. The jump starts as soon as one is found, usually within a few
   frames.
 
@@ -34,16 +34,15 @@ Storyboard: [docs/storyboards/mule-jets-mockup.html](../storyboards/mule-jets-mo
 
 It looks round for the best open, flat spot within one jump, in any direction:
 
-- **Candidates.** The points of a 1 m grid (`grid`) round the mule, from 1.5 m (`min`) out to the tier's reach
+- **Candidates.** The points of a 1 m grid (`grid`) round the mule, from 2 m (`min`) out to the tier's reach
   across. The route planner's ground map (`PathGround.height`, no solidity calls) gives each one a height. A point is
   kept when:
   - its map height is within the tier's reach up or down, with 0.5 m of slack;
   - it is not within 2.5 m (`keep`) of you;
-  - its estimated distance to you is at least 1 m (`gain`) less than the mule's now. The estimate is across the
-    ground plus up or down to the map height.
+  - the session does not skip it: a spot the mule can already drive to is no jump.
 
-  A spot that gets it no nearer is no jump. The kept points are sorted by that estimate, nearest you first, ties by
-  the shorter hop. At most 80 (`spots`) are tried.
+  The kept points are sorted shortest jump first, in any direction, ties toward you (by the distance to you, across
+  the ground plus up or down to the map height). At most 80 (`spots`) are tried, so the cap keeps the shortest hops.
 - **Landing check**, in that order, for each point. The mule faces the way it jumps:
   - the session does not rule the point out (`noLand`). It rules out the base's pieces and tall decor (the planner's
     walls, `muleCovers`) and every lift's run, within the footprint's half diagonal plus 0.3 m;

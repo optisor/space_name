@@ -285,6 +285,25 @@ export const TUNING = {
     muleArmPivot: 0.19,      // m, the arms' pivot (the front road wheel's axle) over the ground
     muleArmFold: 14,         // degrees up from forward the folded arms point while driving
     muleArmPress: -15,       // degrees from the body the arms press to as the nose comes up (mirrored going down)
+    // Mule jets (mule jets design): per tier m across at most, m the landing may be higher, m it may be lower.
+    muleJets: {
+      tiers: [{ across: 5, up: 3, down: 6 }, { across: 10, up: 5.5, down: 10 }, { across: 15, up: 8, down: 15 }],
+      cooldown: 60,  // s after a take-off before the next jump
+      grid: 1,       // m between the landing spots it looks at
+      min: 2,        // m across a jump goes at least (nearer spots are not tried)
+      keep: 2.5,     // m from the target (you) a landing spot keeps at least
+      slack: 0.5,    // m a spot's map height may pass the tier's reach up or down and still be checked
+      flat: 0.3,     // m the ground under a landing footprint may lie below its highest point
+      over: 1,       // m over the higher end the path crosses
+      step: 0.5,     // m between the clearance checks along the path
+      time: 1, perM: 0.08, // s a jump takes: this, plus this per m of path
+      spots: 80,     // landing spots tried at most in one look
+      perStep: 12,   // landing checks a frame at most
+      waitAuto: 10,  // s waiting where it cannot reach you before it jumps by itself (as muleStuck)
+      retry: 10,     // s after finding nowhere to land before it looks again by itself
+      flameIn: 0.15, // s its flames take to grow at take-off
+      margin: 0.3,   // m past the footprint's half diagonal a landing keeps off the base, tall decor and lifts
+    },
     packLines: 6,            // backpack stacks listed on the HUD before "and n more"
     holdKg: 40000,
     // Setting things down (hold design, 2): m between the things of a pile; m ahead of you the pile is centred; m a
