@@ -346,12 +346,22 @@ You build dwellings block by block from the planet's own ground. The design is i
 - **Surface decor.** The ground carries 3 to 30 times as much decor as before, in thirteen kinds that fit each world:
   rocks and pebbles everywhere, meteorites, crystal geodes, ice boulders and ice spikes, wind pillars, basalt columns,
   gas vents, impact glass, iron concretions, sulfur crust, salt-stained ice, and old probe wrecks.
+  - **Every piece its own shape.** Each piece is grown from its own number: a lumpy faceted outline, its surface
+    (cracks, bands up a wind pillar, pits in a meteorite, frost streaks, crystals in a geode) and how it is made up
+    (2 to 6 basalt columns, a fan of ice blades on a mound, a probe with or without its wing and antenna, clumps of
+    concretions). Each area about 60 m across has a theme per kind (tall and slender or squat columns, angular or
+    rounded rocks, more or fewer blades), so neighbouring pieces look related and areas differ. Within 48 m every piece
+    is drawn unique; further out pieces use 88 themed shapes per world at the same place, size and colour.
   - **Solid.** Every piece of 0.3 m or more has its real shape for you, the mule, the camera and building. You walk
     over pebbles, go round or climb boulders, and rocks of 0.25 to 0.6 m roll aside when you walk into them. The mule
     routes round anything over 0.5 m.
-  - **Break it.** Hold the laser on a piece: it breaks into blocks of its material and, for some kinds, an ore lump
-    (meteorites give iron-nickel and nickel, geodes quartz and gems, ice gives water ice). They fly to you, the mule
-    or the hold like dug blocks. Meteorites and geodes need Laser 2. Gas vents don't break.
+  - **Break it, with anything.** Every piece breaks: it crumbles away and leaves its parts on the ground where it
+    stood, blocks of its material and, for some kinds, an ore lump (meteorites give iron-nickel and nickel, geodes
+    quartz and gems, ice gives water ice), to pick up like dug blocks. The laser cuts one piece (harder pieces take
+    longer with a weaker laser; any laser breaks a meteorite or geode); a charge breaks every piece in its blast and
+    keeps about half the lumps; the borer grinds what it touches; the vehicle crushes pieces up to 1 m and grinds taller
+    ones. A broken gas vent stops its vent tap ("No gas: the vent is broken") and grows back after 30 minutes of time on
+    the planet, as soon as nobody stands on it.
   - **Read it.** Aim at a piece and the visor names it and what it hints at below. The survey helmet adds where.
   - **Search old probes.** Press E beside a wreck once: a battery pack, charges, and sometimes a Laser 2 or 3 or a
     better helmet.
@@ -359,8 +369,9 @@ You build dwellings block by block from the planet's own ground. The design is i
     8 kg an hour, like a water extractor with no ice to haul. Every landing area on the giant and the ice moon has 2
     vents within 130 m.
   - You can't build over decor taller than 0.6 m, vents or wrecks; smaller decor is hidden under what you build.
-    Broken, rolled and searched decor is saved. The design is in
-    [docs/design/surface-decor.md](docs/design/surface-decor.md).
+    Broken, rolled and searched decor and broken vents are saved. The designs are in
+    [docs/design/surface-decor.md](docs/design/surface-decor.md) and
+    [docs/design/procedural-decor.md](docs/design/procedural-decor.md).
 - **Ordering from the capsule.** Seated in the capsule, the dash's Base stores screen (between Hold and Life support)
   shows your storage units and open orders; click it to open its panel. Each unit is a column of pictures of what it
   holds; click a picture to order one to the hold, Shift-click for five (topped up to what the unit has), right-click
