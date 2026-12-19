@@ -704,6 +704,7 @@ export class GameSession {
     this.stepLag = 0;
     this.debugHeld = false;
     this.menuHeld = false;
+    this.scene.setHeld(false);
     this.firing = false;
     this.swapLeft = 0;
     this.loadKg = this.loadG = -1;
@@ -912,6 +913,7 @@ export class GameSession {
     this.putBackMove();
     this.breathing.stop();
     this.menuHeld = false;
+    this.scene.setHeld(false);
     if (this.planet && !this.over) this.saveNow();
     this.input?.dispose();
     this.input = null;
@@ -971,6 +973,7 @@ export class GameSession {
   hold(on: boolean): void {
     if (on === this.menuHeld) return;
     this.menuHeld = on;
+    this.scene.setHeld(on);
     if (on) {
       this.putBackMove();
       this.breathing.stop();

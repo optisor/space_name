@@ -310,6 +310,14 @@ export class PlanetScene {
   onDecorRefused: (why: string) => void = () => {};
   private outline: THREE.LineSegments | null = null;
   private faceMark: THREE.Mesh | null = null;
+  /** While true no game time passes here: fuses, the blast effect and drops stand still (the pause menu). Drawing goes on. */
+  private held = false;
+
+  /** Holds or releases the scene's own game time (set by the session while its pause menu is up). */
+  setHeld(on: boolean): void {
+    this.held = on;
+  }
+
   /** Charges set and burning: the block each sits on, the face it sits on, its size, its tier and the seconds left on its fuse. */
   private charges: { at: BlockPos; normal: Vec3; size: number; tier: number; fuse: number; mark: THREE.Mesh }[] = [];
   /** Whether tools may act (setActive). */
@@ -1871,17 +1879,18 @@ export class PlanetScene {
     this.updateAim();
     this.stepHand(dt);
     this.stepBeam(dt);
-    this.stepCharges(dt);
+    const live = this.held ? 0 : dt;
+    this.stepCharges(live);
     this.stepBorer(dt);
     this.stepDrive(dt);
-    this.stepBlast(dt);
+    this.stepBlast(live);
     this.updateCrack();
     const damage = this.dig?.damage;
     if (damage && damage.revision !== this.damageRevision) {
       this.damageRevision = damage.revision;
       this.onDamage();
     }
-    this.stepDrops(dt);
+    this.stepDrops(live);
     this.updateDropAim();
     this.lamp.position.copy(cam);
     this.world.uEye.value.copy(cam);
