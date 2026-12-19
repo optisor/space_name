@@ -374,6 +374,11 @@ export class DecorField {
     this.onChange(x0, z0, x1, z1);
   }
 
+  /** Whether square (si, sk) is built: joining one that is not builds it first (about 1.5 ms). */
+  ready(si: number, sk: number): boolean {
+    return this.squares.has(squareOf(this.world, si, sk));
+  }
+
   /** The live pieces of a square's pass for the renderer, building it (not indexed) if needed, with their ids. */
   liveSquare(si: number, sk: number, pass: Pass): { data: Float32Array; ids: Float64Array } {
     const s = this.squares.get(squareOf(this.world, si, sk)) ?? this.build(si, sk, false);

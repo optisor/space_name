@@ -116,33 +116,64 @@ export function pieceMatrix(a: ArrayLike<number>, o: number, q: ArrayLike<number
   return out.compose(P, Q, S);
 }
 
+interface Group { kind: number; key: string; m: number[]; shade: number[]; ids: number[]; xz: number[] }
+
+/**
+ * Pool instances gathered piece by piece as a chunk's squares join (the middle and far rings), so the work spreads
+ * over frames inside the build budget; finish() makes the meshes, one per shape, with little left to do.
+ */
+export class InstanceBatch {
+  private readonly groups = new Map<number, Group>();
+  private readonly m4 = new THREE.Matrix4();
+  /** Instances gathered so far: finish() costs about 0.15 µs each, on top of about 0.2 ms. */
+  count = 0;
+
+  /** Adds piece i of a list (STRIDE floats each, with its ids) when its size is `minSize` or more. */
+  add(data: Float32Array, ids: ArrayLike<number>, i: number, minSize: number): void {
+    const o = i * STRIDE;
+    if (data[o + SIZE] < minSize) return;
+    const k = data[o + KIND_AT], rock = KINDS[k].rockLook;
+    // The pool shape as a number (geometryKey's parts), so grouping builds no string a piece.
+    const code = ((k * 4 + themeOf(data, o)) * 2 + (k === KIND.geode ? sideOf(data, o) : 0)) * 2 + (rock && data[o + SIZE] < 1 ? 0 : 1);
+    let g = this.groups.get(code);
+    if (!g) this.groups.set(code, (g = { kind: k, key: geometryKey(data, o), m: [], shade: [], ids: [], xz: [] }));
+    const e = pieceMatrix(data, o, null, this.m4).elements;
+    for (let j = 0; j < 16; j++) g.m.push(e[j]);
+    g.shade.push(data[o + SHADE]);
+    g.ids.push(ids[i]);
+    g.xz.push(data[o + X], data[o + Z]);
+    this.count++;
+  }
+
+  /** The gathered instances as meshes, one per pool shape; the batch is empty after. */
+  finish(kit: DecorKit): DecorMesh[] {
+    const out: DecorMesh[] = [];
+    for (const g of this.groups.values()) {
+      const n = g.ids.length, mesh = new THREE.InstancedMesh(kit.pool.get(g.key)!, kit.materials[LOOK_OF[g.kind]], n);
+      mesh.instanceMatrix.array.set(g.m);
+      // Linear colours: the kind's base times each piece's shade.
+      const [r, gr, b] = kit.paint.base(g.kind), col = new Float32Array(3 * n);
+      for (let s = 0; s < n; s++) {
+        col[3 * s] = r * g.shade[s];
+        col[3 * s + 1] = gr * g.shade[s];
+        col[3 * s + 2] = b * g.shade[s];
+      }
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(col, 3);
+      mesh.castShadow = mesh.receiveShadow = true;
+      if (kit.depth) mesh.customDepthMaterial = kit.depth;
+      out.push({ mesh, ids: Float64Array.from(g.ids), xz: Float32Array.from(g.xz), ranges: null });
+    }
+    this.groups.clear();
+    this.count = 0;
+    return out;
+  }
+}
+
 /** Instanced meshes from the pool for the pieces of size `minSize` and up (the middle and far rings), one per shape. */
 export function buildDecorMeshes(data: Float32Array, ids: Float64Array, kit: DecorKit, minSize: number): DecorMesh[] {
-  const groups = new Map<string, number[]>();
-  for (let i = 0; i < data.length / STRIDE; i++) {
-    if (data[i * STRIDE + SIZE] < minSize) continue;
-    const key = geometryKey(data, i * STRIDE), g = groups.get(key);
-    if (g) g.push(i);
-    else groups.set(key, [i]);
-  }
-  const m4 = new THREE.Matrix4(), c = new THREE.Color(), out: DecorMesh[] = [];
-  for (const [key, list] of groups) {
-    const kind = data[list[0] * STRIDE + KIND_AT];
-    const mesh = new THREE.InstancedMesh(kit.pool.get(key)!, kit.materials[LOOK_OF[kind]], list.length);
-    const own = new Float64Array(list.length), xz = new Float32Array(2 * list.length);
-    list.forEach((i, slot) => {
-      const o = i * STRIDE, [r, g, b] = kit.paint.base(data[o + KIND_AT]);
-      mesh.setMatrixAt(slot, pieceMatrix(data, o, null, m4));
-      mesh.setColorAt(slot, c.setRGB(r * data[o + SHADE], g * data[o + SHADE], b * data[o + SHADE], THREE.LinearSRGBColorSpace));
-      own[slot] = ids[i];
-      xz[2 * slot] = data[o + X];
-      xz[2 * slot + 1] = data[o + Z];
-    });
-    mesh.castShadow = mesh.receiveShadow = true;
-    if (kit.depth) mesh.customDepthMaterial = kit.depth;
-    out.push({ mesh, ids: own, xz, ranges: null });
-  }
-  return out;
+  const batch = new InstanceBatch();
+  for (let i = 0; i < ids.length; i++) batch.add(data, ids, i, minSize);
+  return batch.finish(kit);
 }
 
 /** Merged meshes of unique pieces (the near ring), one per look that has any, each knowing its pieces' index ranges. */
@@ -156,7 +187,9 @@ export function buildUniqueMeshes(outs: readonly MeshOut[], kit: DecorKit): Deco
     g.setAttribute('normal', new THREE.BufferAttribute(o.nrm.subarray(0, o.nv * 3), 3, true));
     g.setAttribute('color', new THREE.BufferAttribute(o.col.subarray(0, o.nv * 3), 3, true));
     g.setIndex(new THREE.BufferAttribute(o.idx.subarray(0, o.ni), 1));
-    g.computeBoundingSphere();
+    // Bounds from the box the list kept as it grew: a walk over 100,000 vertices would take about 2 ms.
+    const c = new THREE.Vector3((o.min[0] + o.max[0]) / 2, (o.min[1] + o.max[1]) / 2, (o.min[2] + o.max[2]) / 2);
+    g.boundingSphere = new THREE.Sphere(c, Math.hypot(o.max[0] - o.min[0], o.max[1] - o.min[1], o.max[2] - o.min[2]) / 2);
     const mesh = new THREE.Mesh(g, kit.materials[look]), n = o.ids.length, ranges = new Uint32Array(2 * n);
     for (let i = 0; i < n; i++) {
       ranges[2 * i] = o.is[i];

@@ -8,7 +8,7 @@ import { STRIDE } from '../../src/decor/shape';
 import { shapeCode } from '../../src/decor/themes';
 import { REGOLITH } from '../../src/geology/materials';
 import {
-  buildDecorMeshes, buildLooseMeshes, buildUniqueMeshes, createDecorKit, disposeDecorMesh, geometryKey, hideInstance, pieceMatrix,
+  buildDecorMeshes, buildLooseMeshes, buildUniqueMeshes, createDecorKit, disposeDecorMesh, geometryKey, hideInstance, InstanceBatch, pieceMatrix,
   rollingMesh, type DecorMesh,
 } from '../../src/render/decorView';
 import { WORLD_LOOKS } from '../../src/render/presets';
@@ -62,6 +62,23 @@ describe('decor drawing (procedural decor design, 4)', () => {
     let same = true;
     for (let v = 0; v < 42; v++) if (Math.abs(p.getX(v) + 1 - p.getX(v + 42)) > 1e-4 || Math.abs(p.getY(v) - p.getY(v + 42)) > 1e-4) same = false;
     expect(same).toBe(false);
+  });
+
+  it('gathers pool instances piece by piece as squares join, the same meshes as drawn at once', () => {
+    const a = rows(rock(0, 2, 1), rock(1, 2, 1), rock(2, 0.5, 1), column(3)), ids = Float64Array.from([10, 11, 12, 13]);
+    const batch = new InstanceBatch();
+    for (let i = 0; i < 4; i++) batch.add(a, ids, i, 1);
+    const late = batch.finish(kit), once = buildDecorMeshes(a, ids, kit, 1);
+    const sig = (m: DecorMesh[]) => m.map((d) => [d.mesh.geometry.uuid, Array.from(d.ids), Array.from((d.mesh as THREE.InstancedMesh).instanceMatrix.array)]).sort();
+    expect(sig(late)).toEqual(sig(once));
+    expect(new InstanceBatch().finish(kit)).toEqual([]);
+  });
+
+  it('bounds a merged mesh from the pieces\' box, every vertex inside, without walking the vertices', () => {
+    const [d] = merged(rows(rock(0, 2), rock(9, 2), column(3)), [10, 11, 13], kit), g = d.mesh.geometry, p = g.getAttribute('position'), v = new THREE.Vector3();
+    expect(g.boundingSphere).not.toBeNull();
+    for (let i = 0; i < p.count; i++) expect(g.boundingSphere!.distanceToPoint(v.fromBufferAttribute(p, i))).toBeLessThanOrEqual(1e-5);
+    expect(g.boundingSphere!.radius).toBeLessThan(8);
   });
 
   it('hides a broken piece in place: an instance zeroed, or a merged piece\'s triangles folded to one point', () => {

@@ -24,6 +24,9 @@ export class MeshOut {
   idx = new Uint32Array(0);
   nv = 0;
   ni = 0;
+  /** A box round every vertex held (x, y, z), so a mesh's bounds need no walk over its vertices. */
+  readonly min = [Infinity, Infinity, Infinity];
+  readonly max = [-Infinity, -Infinity, -Infinity];
   readonly ids: number[] = [];
   readonly xz: number[] = [];
   readonly vs: number[] = [];
@@ -38,15 +41,22 @@ export class MeshOut {
   add(id: number, mx: number, mz: number, g: GeoOut, px: number, py: number, pz: number, q: ArrayLike<number>,
     sx: number, sy: number, sz: number, base: readonly number[], accent: readonly number[], shade: number): void {
     this.room(g.nv, g.ni);
-    const v0 = this.nv, i0 = this.ni, qx = q[0], qy = q[1], qz = q[2], qw = q[3];
+    const v0 = this.nv, i0 = this.ni, qx = q[0], qy = q[1], qz = q[2], qw = q[3], lo = this.min, hi = this.max;
     for (let v = 0; v < g.nv; v++) {
       const s = v * 3, d = (v0 + v) * 3;
       // Position: scale, then turn (v + w·t + q × t with t = 2 q × v), then move.
       let x = g.pos[s] * sx, y = g.pos[s + 1] * sy, z = g.pos[s + 2] * sz;
       let tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
-      this.pos[d] = x + qw * tx + (qy * tz - qz * ty) + px;
-      this.pos[d + 1] = y + qw * ty + (qz * tx - qx * tz) + py;
-      this.pos[d + 2] = z + qw * tz + (qx * ty - qy * tx) + pz;
+      const wx = x + qw * tx + (qy * tz - qz * ty) + px, wy = y + qw * ty + (qz * tx - qx * tz) + py, wz = z + qw * tz + (qx * ty - qy * tx) + pz;
+      this.pos[d] = wx;
+      this.pos[d + 1] = wy;
+      this.pos[d + 2] = wz;
+      if (wx < lo[0]) lo[0] = wx;
+      if (wx > hi[0]) hi[0] = wx;
+      if (wy < lo[1]) lo[1] = wy;
+      if (wy > hi[1]) hi[1] = wy;
+      if (wz < lo[2]) lo[2] = wz;
+      if (wz > hi[2]) hi[2] = wz;
       // Normal: divided by the scale, normalised, turned.
       x = g.nrm[s] / sx;
       y = g.nrm[s + 1] / sy;
@@ -79,6 +89,11 @@ export class MeshOut {
 
   /** Copies the pieces of another list that `keep` keeps, their triangles moved onto their new vertex range. */
   append(o: MeshOut, keep: (id: number) => boolean): void {
+    // The other list's box holds whatever is kept of it (a box a little large is fine for bounds).
+    for (let c = 0; c < 3; c++) {
+      this.min[c] = Math.min(this.min[c], o.min[c]);
+      this.max[c] = Math.max(this.max[c], o.max[c]);
+    }
     for (let k = 0; k < o.ids.length; k++) {
       if (!keep(o.ids[k])) continue;
       const vs = o.vs[k], vc = o.vc[k], is = o.is[k], ic = o.ic[k];
@@ -158,4 +173,19 @@ export function drawPiece(a: ArrayLike<number>, o: number, id: number, seed: num
 export function drawPieces(data: Float32Array, ids: ArrayLike<number>, seed: number, round: boolean, paint: Painter,
   turn: ((i: number) => ArrayLike<number> | null) | null, outs: readonly MeshOut[]): void {
   for (let i = 0; i < ids.length; i++) drawPiece(data, i * STRIDE, ids[i], seed, round, paint, turn ? turn(i) : null, outs);
+}
+
+/** A list of pieces being drawn, resumed across frames: the pieces' floats and ids, and the next to draw. */
+export interface DrawJob { data: Float32Array; ids: ArrayLike<number>; i: number }
+
+/**
+ * Draws the job's pieces into `outs` while `more()` allows, at least one each call, so a square's generation spreads
+ * over frames inside the build budget (procedural decor design, 4). True when every piece is drawn.
+ */
+export function drawSome(job: DrawJob, seed: number, round: boolean, paint: Painter, outs: readonly MeshOut[], more: () => boolean): boolean {
+  for (let first = true; job.i < job.ids.length && (first || more()); first = false) {
+    drawPiece(job.data, job.i * STRIDE, job.ids[job.i], seed, round, paint, null, outs);
+    job.i++;
+  }
+  return job.i >= job.ids.length;
 }

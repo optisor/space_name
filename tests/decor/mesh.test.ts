@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { GeoOut, LOOKS, LOOK_OF, genPiece } from '../../src/decor/gen';
 import { KIND, KINDS } from '../../src/decor/kinds';
-import { anchorOf, drawPiece, joinOuts, newOuts, type Painter } from '../../src/decor/mesh';
+import { anchorOf, drawPiece, drawPieces, drawSome, joinOuts, newOuts, type Painter } from '../../src/decor/mesh';
 import { KIND_AT, SIZE } from '../../src/decor/shape';
 import { axesOf, pieceSeed, shapeCode, sideOf, themeOf } from '../../src/decor/themes';
 import { pieceMatrix } from '../../src/render/decorView';
@@ -65,5 +65,36 @@ describe('placing generated pieces (procedural decor design, 4)', () => {
     let most = 0;
     for (let i = 0; i < outs[0].nv * 3; i++) most = Math.max(most, Math.abs(outs[0].pos[i]));
     expect(most).toBeLessThanOrEqual(0.7 * 1.25 + 1e-6);
+  });
+
+  it('keeps a box round every vertex it holds, joined lists included', () => {
+    const a = newOuts(), b = newOuts();
+    drawPiece(rock, 0, 1, 9, false, paint, null, a);
+    drawPiece(column, 0, 2, 9, false, paint, null, b);
+    const o = joinOuts([a, b], () => true)[0];
+    for (let v = 0; v < o.nv; v++) for (let c = 0; c < 3; c++) {
+      expect(o.pos[v * 3 + c]).toBeGreaterThanOrEqual(o.min[c]);
+      expect(o.pos[v * 3 + c]).toBeLessThanOrEqual(o.max[c]);
+    }
+    expect(o.max[1] - o.min[1]).toBeLessThan(5);
+  });
+});
+
+describe('drawing a square over several frames (procedural decor design, 4: the build budget)', () => {
+  const list = Float32Array.from([...rock, ...column, ...rock.map((v, i) => (i === 0 ? v + 3 : v))]), ids = [1, 2, 3];
+
+  it('draws pieces while the budget allows, at least one, and resumes where it stopped', () => {
+    const outs = newOuts(), job = { data: list, ids, i: 0 };
+    let calls = 0;
+    // A budget that allows one more piece after the first: the first piece is always drawn.
+    expect(drawSome(job, 9, false, paint, outs, () => ++calls <= 1)).toBe(false);
+    expect(job.i).toBe(2);
+    expect(drawSome(job, 9, false, paint, outs, () => false)).toBe(true);
+    expect(job.i).toBe(3);
+    expect(drawSome(job, 9, false, paint, outs, () => true)).toBe(true);
+    const whole = newOuts();
+    drawPieces(list, ids, 9, false, paint, null, whole);
+    expect(outs[0].ids).toEqual(whole[0].ids);
+    expect(Array.from(outs[0].pos.subarray(0, outs[0].nv * 3))).toEqual(Array.from(whole[0].pos.subarray(0, whole[0].nv * 3)));
   });
 });
