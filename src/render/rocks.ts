@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/random';
+import { rockAxes } from '../decor/shape';
 import { BASALT, SALT, SAND, TALUS } from '../geology/materials';
 import type { Landform } from '../landforms/types';
 import { valueNoise3 } from '../world/noise';
@@ -97,12 +98,11 @@ export function rockGeometries(seed: number, round: boolean): THREE.BufferGeomet
   const shape = (n: number, detail: number) => {
     const g = new THREE.IcosahedronGeometry(1, detail);
     const p = g.attributes.position;
-    const rr = mulberry32(seed * 31 + n + 1);
-    const ax = [1, 0.62 + 0.25 * rr(), 0.42 + 0.2 * rr()];
+    const ax = rockAxes(seed, n);
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       const k = 1 + (round ? 0.08 : 0.28) * (valueNoise3(x * 2, y * 2, z * 2, seed + n * 17) - 0.5) * 2;
-      p.setXYZ(i, x * ax[0] * k, y * ax[2] * k, z * ax[1] * k);
+      p.setXYZ(i, x * k, y * ax.y * k, z * ax.z * k);
     }
     // PolyhedronGeometry is already non-indexed, so the normals are per face (flat shading).
     g.computeVertexNormals();
