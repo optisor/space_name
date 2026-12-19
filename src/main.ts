@@ -13,10 +13,10 @@ import { LiftPanel } from './game/liftPanel';
 import { PieceScreen } from './game/pieceScreen';
 import { StoresPanel } from './game/storesPanel';
 import type { PlanetData } from './planetgen/generate';
-import { DIFFICULTY_LABELS } from './planetgen/landing';
 import { HttpBlobStore } from './store/httpBlobStore';
-import { DIFFICULTY_COLORS } from './viewer/model';
-import { DigStore, openIdbKv } from './voxel/store';
+import { DigStore, openIdbKv, type RunSummary } from './voxel/store';
+import { PauseMenu, wantsPauseMenu } from './game/pauseMenu';
+import { ZoneMap, clampPad, runOver } from './game/zoneMap';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -99,6 +99,19 @@ const pieceScreen = new PieceScreen(hudRoot, session.pieceScreenSource());
 pieceScreen.onClose = () => session.pieceClosed();
 session.onScreen = (open) => (open ? pieceScreen.open() : pieceScreen.close());
 pieceScreen.onRefused = (why) => hud.message(why, true);
+/** Every panel over play: each frees the mouse when it opens, so the pause menu stays away while one is open. */
+const panels = [screen, builderScreen, storesPanel, liftPanel, pieceScreen];
+const closePanels = () => panels.forEach((s) => s.close());
+const pauseMenu = new PauseMenu(menu);
+// Esc frees the mouse; with nothing else open, the pause menu shows and the world stands still (back and landing
+// design, 1).
+session.onMouseFreed = () => {
+  if (!wantsPauseMenu(!menu.hidden, panels)) return;
+  session.hold(true);
+  pauseMenu.open();
+};
+pauseMenu.onResume = () => session.hold(false);
+pauseMenu.onLeave = () => void leave();
 /** Bumped by every planet open, so a slow load that was overtaken drops its result. */
 let loadToken = 0;
 
@@ -134,7 +147,7 @@ async function showPlanets(error?: string): Promise<void> {
   }
 }
 
-/** Loads a planet and unpacks its underground; then the pad list, or straight into play with `pad`. */
+/** Loads a planet and unpacks its underground; then its map, or straight into zone `pad`'s run. */
 async function openPlanet(id: string, pad?: number): Promise<void> {
   const token = ++loadToken;
   panel(`<h2>${esc(id)}</h2><p id="progress" class="muted">Loading…</p>`);
@@ -148,89 +161,92 @@ async function openPlanet(id: string, pad?: number): Promise<void> {
       if (token === loadToken) $('progress').textContent = `Unpacking the underground… ${Math.round((done / total) * 100)}%`;
     });
     if (token !== loadToken) return;
-    if (pad === undefined) await showPads(p, bytes);
+    const ds = await digStore;
+    // A run saved before each zone had its own moves into the zone it was played at (back and landing design, 3).
+    if (ds) await ds.migratePlanet(p.meta.id, p.meta.landingAreas.length).catch((err) => console.warn(`Could not move this planet's old run into its zone: ${errText(err)}`));
+    if (token !== loadToken) return;
+    if (pad === undefined) await showZones(p, bytes);
     else {
-      const ds = await digStore;
-      const saved = ds ? await ds.loadPlayer(p.meta.id).catch(() => ({ record: null, corrupt: false })) : null;
-      if (saved?.record && saved.record.crew.left <= 0) return showOver(p, bytes);
-      await play(p, bytes, pad);
+      const zone = clampPad(p.meta.landingAreas.length, pad);
+      const saved = ds ? await ds.loadPlayer(DigStore.runId(p.meta.id, zone)).catch(() => ({ record: null, corrupt: false })) : null;
+      if (saved?.record && saved.record.crew.left <= 0) return showOver(p, bytes, zone);
+      await play(p, bytes, zone);
     }
   } catch (err) {
     if (token === loadToken) void showPlanets(`Couldn't open ${id}: ${errText(err)}`);
   }
 }
 
-// ---------- pads ----------
+// ---------- zones ----------
 
-async function showPads(p: PlanetData, bytes: Uint8Array): Promise<void> {
+/** The planet's map with its landing zones and their runs (back and landing design, 4); `chosen` is picked first. */
+async function showZones(p: PlanetData, bytes: Uint8Array, chosen?: number): Promise<void> {
   hudRoot.hidden = true;
   const ds = await digStore;
-  const saved = ds ? await ds.loadPlayer(p.meta.id).catch(() => ({ record: null, corrupt: false })) : null;
-  const r = saved?.record;
-  if (r && r.crew.left <= 0) return showOver(p, bytes);
-  const name = PLANET_TYPES[p.meta.typeId].name;
-  const back = '<button type="button" class="link" data-back>Back to the planets</button>';
-  if (r) {
-    const area = p.meta.landingAreas[r.pad];
-    panel(`<h2>${esc(name)} <span class="muted">${esc(p.meta.id)}</span></h2>
-      <p>Your crew is down at ${esc(area?.name ?? 'a pad')}: ${r.crew.left} left.</p>
-      <div class="list"><button type="button" data-continue><b>Continue</b></button></div>${back}`);
-    menu.querySelector<HTMLButtonElement>('[data-continue]')!.onclick = () => void play(p, bytes, r.pad);
-  } else {
-    const c = p.meta.size / 2;
-    const pads = p.meta.landingAreas
-      .map((a, i) => ({ a, i, d: Math.hypot(a.x - c, a.z - c) }))
-      .sort((u, v) => u.a.difficulty - v.a.difficulty || u.d - v.d);
-    const rows = pads
-      .map(({ a, i, d }) => `<button type="button" data-pad="${i}"><b><span class="dot" style="background:${DIFFICULTY_COLORS[a.difficulty]}"></span>${esc(a.name)}</b>
-        <span>${DIFFICULTY_LABELS[a.difficulty]} · ${(d / 1000).toFixed(1)} km from the centre</span></button>`)
-      .join('');
-    panel(`<h2>${esc(name)} <span class="muted">${esc(p.meta.id)}</span></h2><h3>Choose a landing pad</h3><div class="list">${rows}</div>${back}`);
-    menu.querySelectorAll<HTMLButtonElement>('button[data-pad]').forEach((b) => (b.onclick = () => void play(p, bytes, Number(b.dataset.pad))));
+  let runs: RunSummary[] = [];
+  if (ds) {
+    try {
+      runs = await ds.runs(p.meta.id, p.meta.landingAreas.length);
+    } catch (err) {
+      console.warn(`Could not read this planet's runs: ${errText(err)}`);
+    }
   }
-  menu.querySelector<HTMLButtonElement>('[data-back]')!.onclick = () => void showPlanets();
+  const map = new ZoneMap(menu, p, runs, PLANET_TYPES[p.meta.typeId].name, chosen);
+  map.onBack = () => void showPlanets();
+  map.onChoose = (pad) => void land(p, bytes, pad, runs.find((r) => r.pad === pad));
 }
 
-function showOver(p: PlanetData, bytes: Uint8Array): void {
-  panel(`<h2>Your last crew member is gone. This run is over.</h2>
-    <div class="list"><button type="button" data-new><b>New run on this planet</b></button></div>
+/** Lands at a zone; a run there that is over is cleared first, so "Start again here" begins a new one. */
+async function land(p: PlanetData, bytes: Uint8Array, pad: number, run: RunSummary | undefined): Promise<void> {
+  if (runOver(run)) await clearRun(p, pad);
+  await play(p, bytes, pad);
+}
+
+/** Deletes one zone's run; the planet's other runs stay. */
+async function clearRun(p: PlanetData, pad: number): Promise<void> {
+  try {
+    const ds = await digStore;
+    await ds?.clearPlanet(DigStore.runId(p.meta.id, pad));
+  } catch (err) {
+    console.warn(`Could not clear the zone's run: ${errText(err)}`);
+  }
+}
+
+/** A zone's run is over (back and landing design, 5): start again there, choose another zone, or leave. */
+function showOver(p: PlanetData, bytes: Uint8Array, pad: number): void {
+  const area = p.meta.landingAreas[pad];
+  panel(`<h2>Your last crew member at ${esc(area?.name ?? 'this zone')} is gone. This run is over.</h2>
+    <div class="list"><button type="button" data-new><b>New run here</b></button><button type="button" data-zones><b>Choose another zone</b></button></div>
     <button type="button" class="link" data-back>Back to the planets</button>`);
-  menu.querySelector<HTMLButtonElement>('[data-new]')!.onclick = async () => {
+  const closeVisit = async () => {
     await session.stop();
     hudRoot.hidden = true;
-    try {
-      const ds = await digStore;
-      await ds?.clearPlanet(p.meta.id);
-    } catch (err) {
-      console.warn(`Could not clear the planet's saves: ${errText(err)}`);
-    }
-    await showPads(p, bytes);
   };
-  menu.querySelector<HTMLButtonElement>('[data-back]')!.onclick = async () => {
-    await session.stop();
-    void showPlanets();
+  menu.querySelector<HTMLButtonElement>('[data-new]')!.onclick = async () => {
+    await closeVisit();
+    await clearRun(p, pad);
+    await play(p, bytes, pad);
   };
+  menu.querySelector<HTMLButtonElement>('[data-zones]')!.onclick = async () => {
+    await closeVisit();
+    await showZones(p, bytes, pad);
+  };
+  menu.querySelector<HTMLButtonElement>('[data-back]')!.onclick = () => void leave();
 }
 
 // ---------- play ----------
 
 async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void> {
+  pauseMenu.close();
   menu.hidden = true;
   hud.reset();
-  screen.close();
-  builderScreen.close();
-  storesPanel.close();
-  liftPanel.close();
-  pieceScreen.close();
+  closePanels();
   $('debug').hidden = true;
   hudRoot.hidden = false;
   session.onRunOver = () => {
-    screen.close();
-    builderScreen.close();
-    storesPanel.close();
-    liftPanel.close();
-    pieceScreen.close();
-    showOver(p, bytes);
+    pauseMenu.close();
+    closePanels();
+    showOver(p, bytes, pad);
   };
   try {
     await session.start(p, bytes, pad);
@@ -239,7 +255,24 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
     void showPlanets(`Couldn't open ${p.meta.id}: ${errText(err)}`);
     return;
   }
-  hud.message('Click the view to look around; Esc frees the mouse.');
+  hud.message('Click the view to look around; Esc frees the mouse and pauses.');
+}
+
+/**
+ * Back to the planets from play (back and landing design, 2): no question; the visit saves once more, closes and
+ * waits for its writes, then the planet list shows. The address loses ?planet=&pad= so a reload shows the list.
+ */
+async function leave(): Promise<void> {
+  pauseMenu.close();
+  closePanels();
+  $('debug').hidden = true;
+  try {
+    await session.stop();
+  } catch (err) {
+    console.warn(`The visit did not close cleanly: ${errText(err)}`);
+  }
+  if (location.search) history.replaceState(null, '', location.pathname);
+  void showPlanets();
 }
 
 session.onMessage = (text, warn) => hud.message(text, warn);
