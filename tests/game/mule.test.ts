@@ -1249,7 +1249,7 @@ describe('mule', () => {
 
   it('turns and changes speed by no more than a step of its own time when cut steps are made up', () => {
     // Each solidity call takes 20 µs, so steps are cut short and their time made up on the next whole step. Facing away
-    // from you 1 m beyond its keep (it reverses), then you step 7 m to its side, then 2 m beyond its keep behind it.
+    // from you 1 m beyond its keep (it turns round), then you step 7 m to its side, then 2 m beyond its keep behind it.
     let now = 0;
     Mule.clock = () => now;
     const s: Solid = (x, y, z) => ((now += 0.02), floor(x, y, z));
@@ -1482,9 +1482,9 @@ describe('mule', () => {
     expect(m.x).toBeGreaterThan(5);
   });
 
-  it('backs up to a point a short way behind it instead of turning round, and turns round for one farther', () => {
-    // Facing east with you to the west: 2 m beyond its 4 m keep it reverses; 5 m beyond, it turns round.
-    for (const [beyond, backs] of [[2, true], [5, false]] as const) {
+  it('turns round on the spot to follow you when you are a short way behind it, never reversing', () => {
+    // Facing east with you to the west: half a metre, 2 m and 5 m beyond its 4 m keep.
+    for (const beyond of [0.5, 2, 5]) {
       const m = new Mule(0, 0, 0);
       m.heading = -Math.PI / 2;
       const h = m.heading, to = { x: -(G.muleFollow + beyond), y: 0, z: 0 };
@@ -1492,16 +1492,24 @@ describe('mule', () => {
       run(m, floor, 15, to, (n) => {
         turned = Math.max(turned, Math.abs(turn(n.heading - h)));
         slowest = Math.min(slowest, n.tracks.speed);
+        // It turns where it stands, then drives.
+        if (Math.abs(turn(n.heading - h - Math.PI)) > 1e-6) expect(Math.hypot(n.x, n.z)).toBeLessThan(1e-9);
       });
       expect(flat(m, to)).toBeCloseTo(G.muleFollow, 2);
-      if (backs) {
-        expect(turned).toBeLessThan(1e-9);
-        expect(slowest).toBeLessThan(0);
-        expect(slowest).toBeGreaterThanOrEqual(-G.muleSpeed * G.muleReverseSpeed - 1e-9);
-      } else {
-        expect(turned).toBeCloseTo(Math.PI, 6);
-        expect(slowest).toBe(0);
-      }
+      expect(turned).toBeCloseTo(Math.PI, 6);
+      expect(slowest).toBe(0);
+    }
+  });
+
+  it('stays put, not turning, while you stand within its follow distance behind or beside it', () => {
+    for (const [x, z] of [[3.9, 0], [3, 2], [0, 3.9], [-2, 3]]) {
+      const m = new Mule(0, 0, 0);
+      // Facing west (−x): you are behind it or to its side.
+      m.heading = Math.PI / 2;
+      run(m, floor, 3, { x, y: 0, z }, (n) => {
+        expect(n.heading).toBe(Math.PI / 2);
+        expect([n.x, n.z]).toEqual([0, 0]);
+      });
     }
   });
 

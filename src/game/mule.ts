@@ -157,9 +157,9 @@ const level = (h: number, c: number): number => (h === -Infinity ? c : h);
  * The tracked carrier (gear design, 5): a 2 m × 1.4 m footprint that rests on the ground and follows a target point,
  * steering round what it cannot climb. It moves as a tracked vehicle (mule tracks design): the steering chooses a way,
  * and its tracks turn toward it at their rate and move it along the heading they face, easing its speed and slowing in
- * time for where it must stop. A point a short way behind it it reverses to rather than turning round. x, y, z is the
- * footprint's centre on the ground; forward is
- * (−sin heading, −cos heading), as the player's yaw. Solid is > 0; unknown (NaN) counts as solid.
+ * time for where it must stop. A point it must stop on exactly a short way behind it (a climb's start) it reverses to
+ * rather than turning round; you behind it, it turns on the spot to face. x, y, z is the footprint's centre on the
+ * ground; forward is (−sin heading, −cos heading), as the player's yaw. Solid is > 0; unknown (NaN) counts as solid.
  *
  * Following, it plans a route to the target (mule path design, 2) and drives it waypoint by waypoint with this
  * steering; with no way, it drives to the spot nearest the target it can reach and waits there.
@@ -1032,8 +1032,9 @@ export class Mule {
       return this.waiting && edge ? EDGE : IDLE;
     }
     const direct = Math.atan2(-(tx - this.x), -(tz - this.z)), x0 = this.x, z0 = this.z;
-    // A point a short way behind it is reversed to (mule tracks design, 2): the ways it tries then face back.
-    const back = this.tracks.reverse(this.heading, direct, room);
+    // A point it must stop on exactly (keep 0: a climb's start, an escape spot) a short way behind it is reversed to
+    // (mule tracks design, 2): the ways it tries then face back. One it follows (you, a waypoint) it turns to face.
+    const back = this.tracks.reverse(this.heading, direct, room, keep === 0);
     // The direct heading, the kept steering heading, then the nearest turns either side: kept while it stays passable
     // (choosing afresh each step dithers between the two sides along a wall). A side way picked at a refusal is tried
     // before the direct one for muleSteerHold of travel, so it cannot dither between the two either.

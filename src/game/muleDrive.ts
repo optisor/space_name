@@ -58,6 +58,8 @@ export class Tracks {
   back = false;
   /** Turning on the spot (slowing to a stop first) until it faces the way. */
   spinning = false;
+  /** The way a turn on the spot under way goes (+1 left, −1 right; 0 when none), kept while the way is near behind it. */
+  private spinSide = 0;
   /** m/s each track ran in the last step, left and right as it faces (+ forward); 0 in a step it did not move. */
   left = 0;
   right = 0;
@@ -74,25 +76,30 @@ export class Tracks {
   landed = false;
 
   /**
-   * Whether it is to reverse to a point `room` m off whose way is `direct`, facing `heading`: when the point is within
-   * muleReverse and within PIVOT of straight back, and it is neither driving forward nor turning on the spot (a turn
-   * round under way is finished, never swapped for a reverse that would turn it back); once reversing, while the point
-   * stays within muleReverse and muleReverseHold and less than BACK_HOLD off straight back, so a point hovering about
-   * muleReverse does not swap it between the two each step. A turn on the spot ends when it swaps.
+   * Whether it is to reverse to a point `room` m off whose way is `direct`, facing `heading`. Only a point it must stop on
+   * exactly (`hard`: a climb's start, an escape spot) is reversed to; one it follows (you, a waypoint) it turns on the
+   * spot to face, however near. A hard point is reversed to when within muleReverse and within PIVOT of straight back,
+   * and it is neither driving forward nor turning on the spot (a turn round under way is finished, never swapped for a
+   * reverse that would turn it back); once reversing, while the point stays within muleReverse and muleReverseHold and
+   * less than BACK_HOLD off straight back, so a point hovering about muleReverse does not swap it between the two each
+   * step. A turn on the spot ends when it swaps.
    */
-  reverse(heading: number, direct: number, room: number): boolean {
+  reverse(heading: number, direct: number, room: number, hard: boolean): boolean {
     const off = Math.abs(turn(direct - heading - Math.PI)), was = this.back;
-    this.back = was
+    this.back = !hard
+      ? false
+      : was
       ? room <= G.muleReverse + G.muleReverseHold && off < BACK_HOLD
       : room <= G.muleReverse && this.speed <= 0 && !this.spinning && off < PIVOT;
-    if (this.back !== was) this.spinning = false;
+    if (this.back !== was) this.stopSpin();
     return this.back;
   }
 
   /**
    * Works out this step's move toward the way `want`, facing `heading` (facing away from the way while reversing). More
    * than PIVOT off, it slows to a stop at `a`, turning at `rate` as it slows, and turns on the spot until it faces the
-   * way. Within that it turns while driving, at a share of `rate` in proportion to how far off it is (all of it from
+   * way: the way it started turning, while the way stays within PIVOT of straight behind it (so a point that swings
+   * from one side of straight back to the other does not turn it back and forth). Within that it turns while driving, at a share of `rate` in proportion to how far off it is (all of it from
    * muleTurnFull off), at `top` less muleCurveSlow of it at the full rate (reversing: muleReverseSpeed of `top`, turning
    * as it goes up to a right angle off, the farthest it keeps reversing to). Its speed changes by at most a × dt and is
    * no more than lets it slow to `exit` within `room` m after this step's move. Coming to a stop (exit 0) it never goes
@@ -102,12 +109,17 @@ export class Tracks {
    */
   plan(heading: number, want: number, dt: number, top: number, a: number, rate: number, room: number, exit: number, run = dt): void {
     const face = this.back ? turn(want + Math.PI) : want, e = turn(face - heading), most = rate * dt, dv = a * dt;
+    // A side is kept only by a turn on the spot already under way.
+    if (!this.spinning) this.spinSide = 0;
     // Reversing, it turns as it goes for as long as it reverses (the point less than a right angle off straight back),
     // so it never swaps between backing and stopping to spin; forward, past PIVOT it stops and turns on the spot.
     if (Math.abs(e) > (this.back ? BACK_HOLD : PIVOT)) this.spinning = true;
-    let step: number, target: number;
+    let step: number, target: number, left = e;
     if (this.spinning) {
-      step = Math.sign(e) * Math.min(Math.abs(e), most);
+      // The other way round is kept while the way lies near behind it.
+      if (this.spinSide !== 0 && Math.sign(e) !== this.spinSide && Math.abs(e) > Math.PI - PIVOT) left = e + 2 * Math.PI * this.spinSide;
+      step = Math.sign(left) * Math.min(Math.abs(left), most);
+      this.spinSide = Math.sign(left);
       target = 0;
     } else {
       step = Math.sign(e) * Math.min(Math.abs(e), most * Math.max(SETTLE, Math.min(1, Math.abs(e) / FULL)));
@@ -116,9 +128,9 @@ export class Tracks {
       const ar = a * run, stop = -ar + Math.sqrt(ar * ar + 2 * a * Math.max(0, room) + exit * exit);
       target = (this.back ? -1 : 1) * Math.min(cap, stop);
     }
-    const lands = Math.abs(step) >= Math.abs(e);
+    const lands = Math.abs(step) >= Math.abs(left);
     this.turnTo = lands ? face : heading + step;
-    if (lands) this.spinning = false;
+    if (lands) this.stopSpin();
     let v = Math.max(this.speed - dv, Math.min(this.speed + dv, target)), d = v * run;
     this.landed = false;
     if (exit === 0) {
@@ -142,7 +154,7 @@ export class Tracks {
     this.next = this.speed > 0 ? Math.max(0, this.speed - dv) : Math.min(0, this.speed + dv);
     this.dist = this.next * run;
     this.landed = false;
-    this.spinning = false;
+    this.stopSpin();
   }
 
   /**
@@ -153,7 +165,7 @@ export class Tracks {
   backStraight(heading: number, dt: number, top: number, a: number, room: number, run = dt): void {
     const was = this.back;
     this.back = true;
-    this.spinning = false;
+    this.stopSpin();
     this.plan(heading, heading + Math.PI, dt, top, a, 0, room, 0, run);
     this.back = was;
     this.turnTo = heading;
@@ -202,9 +214,15 @@ export class Tracks {
   halt(): void {
     this.speed = 0;
     this.back = false;
-    this.spinning = false;
+    this.stopSpin();
     this.left = 0;
     this.right = 0;
+  }
+
+  /** A turn on the spot ends (or is dropped): the next starts whichever way is nearer. */
+  stopSpin(): void {
+    this.spinning = false;
+    this.spinSide = 0;
   }
 
   /** Both tracks run `ds` m over dt (along a climb's path). */

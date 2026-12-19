@@ -9,10 +9,11 @@ type Step = { h: number; v: number; x: number; z: number; left: number; right: n
 
 /**
  * Drives free tracks (no ground) from the origin, facing `heading` (forward is (−sin, −cos)), toward the point (px, pz)
- * for `seconds`, as the mule's drive does: reversing decided, the move planned and made along the heading it turns to
- * (onto the point when it stops there), and committed; standing once there. Every step's state.
+ * for `seconds`, as the mule's drive does: reversing decided (only to a point it must stop on exactly, `hard`), the move
+ * planned and made along the heading it turns to (onto the point when it stops there), and committed; standing once
+ * there. Every step's state.
  */
-function drive(px: number, pz: number, o: { heading?: number; load?: number; seconds?: number } = {}): Step[] {
+function drive(px: number, pz: number, o: { heading?: number; load?: number; seconds?: number; hard?: boolean } = {}): Step[] {
   const t = new Tracks(), load = o.load ?? 0, out: Step[] = [];
   let x = 0, z = 0, h = o.heading ?? 0;
   for (let s = 0; s < (o.seconds ?? 20) - 1e-9; s += DT) {
@@ -20,7 +21,7 @@ function drive(px: number, pz: number, o: { heading?: number; load?: number; sec
     if (room <= ARRIVE && t.speed === 0) t.still();
     else {
       const direct = Math.atan2(-(px - x), -(pz - z));
-      t.reverse(h, direct, room);
+      t.reverse(h, direct, room, o.hard ?? false);
       t.plan(h, direct, DT, topSpeed(load), accel(load), turnRate(load), room, 0);
       const from = h;
       h = t.turnTo;
@@ -157,8 +158,19 @@ describe('mule tracks', () => {
     expect(cornerSpeed(50 * RAD, 2)).toBe(0);
   });
 
-  it('reverses to a point 2 m behind at no more than half speed without turning, and turns round for one 5 m behind', () => {
-    const back = drive(0, 2, { seconds: 10 });
+  it('turns round on the spot for a point it follows 2 m behind it, never reversing to it', () => {
+    for (const z of [0.5, 2, 5]) {
+      const round = drive(0, z, { seconds: 15 });
+      expect(round.every((s) => !s.back && s.v >= 0)).toBe(true);
+      // It turns where it stands, then drives.
+      for (const s of round) if (Math.abs(turn(s.h - Math.PI)) > 1e-9) expect([s.x, s.z]).toEqual([0, 0]);
+      expect(Math.max(...round.map((s) => Math.abs(turn(s.h))))).toBeCloseTo(Math.PI, 9);
+      expect(round[round.length - 1].z).toBeCloseTo(z, 9);
+    }
+  });
+
+  it('reverses to a point 2 m behind that it must stop on exactly, at no more than half speed without turning, and turns round for one 5 m behind', () => {
+    const back = drive(0, 2, { seconds: 10, hard: true });
     for (const s of back) {
       expect(Math.abs(turn(s.h))).toBeLessThan(1e-12);
       expect(s.v).toBeLessThanOrEqual(0);
@@ -167,10 +179,31 @@ describe('mule tracks', () => {
     expect(back.some((s) => s.back && s.v < 0)).toBe(true);
     const end = back[back.length - 1];
     expect([end.x, end.z]).toEqual([0, 2]);
-    const round = drive(0, 5, { seconds: 15 });
+    const round = drive(0, 5, { seconds: 15, hard: true });
     expect(round.every((s) => !s.back && s.v >= 0)).toBe(true);
     expect(Math.max(...round.map((s) => Math.abs(turn(s.h))))).toBeCloseTo(Math.PI, 9);
     expect(round[round.length - 1].z).toBeCloseTo(5, 9);
+  });
+
+  it('turning round for a point behind it that swings either side of straight back, keeps turning the way it started', () => {
+    const t = new Tracks(), top = topSpeed(0), a = accel(0), rate = turnRate(0);
+    let h = 0, turnSign = 0;
+    // 5 m behind where it first faced, 10° either side of straight back by turns each step (you shuffling behind it).
+    for (let i = 0; i < 300; i++) {
+      const direct = Math.PI + (i % 2 === 0 ? 10 : -10) * RAD;
+      t.reverse(h, direct, 5, false);
+      t.plan(h, direct, DT, top, a, rate, 5, 0);
+      const from = h;
+      h = t.turnTo;
+      t.commit(from, DT);
+      expect(t.back).toBe(false);
+      // On the spot, its heading only ever turns one way.
+      const d = t.speed === 0 ? Math.sign(turn(h - from)) : 0;
+      if (d !== 0 && turnSign !== 0) expect(d).toBe(turnSign);
+      if (d !== 0) turnSign = d;
+    }
+    expect(turnSign).not.toBe(0);
+    expect(Math.abs(turn(h - Math.PI))).toBeLessThan(20 * RAD);
   });
 
   it('keeps reversing, turning as it goes, while the point drifts from 30° to 70° off straight behind: never stopping to spin', () => {
@@ -179,7 +212,7 @@ describe('mule tracks', () => {
     // 2 m off, its offset from straight behind (seen from where it faces) growing evenly over 2 s.
     for (let i = 0; i < 120; i++) {
       const off = (30 + (40 * i) / 119) * RAD, direct = h + Math.PI + off;
-      expect(t.reverse(h, direct, 2)).toBe(true);
+      expect(t.reverse(h, direct, 2, true)).toBe(true);
       t.plan(h, direct, DT, top, a, rate, 2, 0);
       expect(t.spinning).toBe(false);
       expect(Math.abs(turn(t.turnTo - h))).toBeLessThanOrEqual(rate * DT + 1e-12);
@@ -192,7 +225,7 @@ describe('mule tracks', () => {
     }
     expect(moving).toBe(true);
     // Past a right angle off straight back it no longer reverses: it turns round for it.
-    expect(t.reverse(h, h + Math.PI + 95 * RAD, 2)).toBe(false);
+    expect(t.reverse(h, h + Math.PI + 95 * RAD, 2, true)).toBe(false);
   });
 
   it('keeps reversing while the point hovers about muleReverse behind it: no heading shimmer, no tread flicker', () => {
@@ -201,7 +234,7 @@ describe('mule tracks', () => {
     for (let i = 0; i < 240; i++) {
       // 20° off straight behind it, its distance swinging either side of muleReverse each step.
       const room = G.muleReverse + (i % 2 === 0 ? -0.02 : 0.02), direct = h + Math.PI + 20 * RAD;
-      t.reverse(h, direct, room);
+      t.reverse(h, direct, room, true);
       t.plan(h, direct, DT, top, a, rate, room, 0);
       const from = h;
       h = t.turnTo;
@@ -228,7 +261,7 @@ describe('mule tracks', () => {
     t.speed = 0.2;
     const direct = Math.PI + 30 * RAD;
     for (let i = 0; i < 300; i++) {
-      t.reverse(h, direct, 2.5);
+      t.reverse(h, direct, 2.5, true);
       t.plan(h, direct, DT, top, a, rate, 2.5, 0);
       const from = h;
       h = t.turnTo;

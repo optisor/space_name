@@ -178,10 +178,11 @@ planets, which saves and goes straight to the planet list. Nothing moves while p
   and forth. A basic mule has no jets; for now your mule has Jets 3 (upgrades will come with trade), and the debug
   panel (backquote) sets None to Jets 3. The design is in [docs/design/mule-jets.md](docs/design/mule-jets.md).
 - **It moves like a tracked vehicle.** It pivots on the spot with its tracks running opposite ways, at 45° a second
-  empty and 25° a second at its 10 t limit, and turns while driving by slowing its inner track, so it curves instead of
-  snapping round. It pulls away and slows down smoothly (to full speed in 1 s empty, 2 s full) and brakes in time for
-  where it stops; it backs up a short way instead of turning round twice, and gets out of a tight spot with a
-  three-point turn. Its tread runs round each track and its road wheels turn at that side's speed. The design is in
+  empty and 25° a second at its 10 t limit, and turns while driving by slowing its inner track, so it curves instead
+  of snapping round. It pulls away and slows down smoothly (to full speed in 1 s empty, 2 s full) and brakes in time
+  for where it stops; when you are behind it, it turns on the spot to face you and then drives. It backs up only a
+  short way to a climb's start, and to get out of a tight spot with a three-point turn. Its tread runs round each
+  track and its road wheels turn at that side's speed. The design is in
   [docs/design/mule-tracks.md](docs/design/mule-tracks.md).
 - **The suit's load.** Your suit bears a fixed load beyond itself (300, 400 or 550 N by tier), so the same suit
   carries far more on the asteroid than on the heavy giant. What you wear on the body is part of the suit system;

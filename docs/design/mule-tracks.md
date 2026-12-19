@@ -23,7 +23,7 @@ It builds on [mule-path.md](mule-path.md) (route planning, climbs) and [gear.md]
 | Turning on the spot | When the way it must go is far off its heading (more than about 45°), it stops and pivots on its centre, one track forward and the other back, at a steady rate: **45° a second empty**, falling with the load to **25° a second at the 10 t limit** (a half turn in 4 s empty, about 7 s full) |
 | Turning while driving | Within that, it drives on while turning: the outer track runs faster than the inner, so it follows a curve. The turn rate is the same limit; the sharper the turn, the slower it goes (a turn at the full rate is driven at half speed) |
 | Pulling away and stopping | Speed changes smoothly: from rest to full speed in **1 s** empty, **2 s** at the limit, and it slows down at the same rate, so it never starts or stops dead. Before a waypoint, the edge of a drop, or a stop near you, it slows in time to stop there |
-| Reversing | To go back a short way (up to 3 m) to a point behind it, such as a climb's start after a stopped climb, it reverses instead of turning round, at half speed |
+| Reversing | To go back a short way (up to 3 m) to a point it must stop on exactly, such as a climb's start after a stopped climb, it reverses instead of turning round, at half speed. When you are behind it, it turns on the spot to face you and then drives, however near you are (it never reverses to follow you); once it has started turning one way it keeps turning that way |
 | Steering round things | The local steering keeps choosing a way round what it can't pass, but it no longer jumps to that heading: the chosen heading is the one it turns toward, at the turn rate, and it moves only along the heading it actually faces |
 | Lining up for a climb | Uses the same on-the-spot turn and rate (the old 90° a second for lining up goes) |
 | The tracks drawn | Tread links travel round each track as fast as that track runs: forward, backward, or opposite ways when pivoting. Each side's four road wheels turn with its track. When it stops, they stop |
@@ -36,7 +36,7 @@ It builds on [mule-path.md](mule-path.md) (route planning, climbs) and [gear.md]
 - It comes round on the spot, tracks running opposite ways, instead of snapping.
 - It drives curves, not zigzags, and slows into corners.
 - It eases away and to a stop.
-- It backs up short distances instead of turning round twice.
+- It backs up short distances to a climb's start instead of turning round twice; when you are behind it, it turns on the spot to face you.
 - The tread runs and the wheels turn at the speed of each side.
 
 ## 4. Out of scope
@@ -50,7 +50,8 @@ It builds on [mule-path.md](mule-path.md) (route planning, climbs) and [gear.md]
   empty and about 7 s at the limit.
 - Speed never changes by more than the acceleration × the step's time; it reaches top speed after about 1 s empty.
 - It stops at a waypoint, a drop's edge and the follow distance without overshooting.
-- A point 2 m behind it is reached in reverse, with no turn; one 5 m behind is reached by turning.
+- A climb's start 2 m behind it is reached in reverse, with no turn; one 5 m behind is reached by turning. You 2 m or 5 m
+  past its follow distance behind it: it turns on the spot to face you, then drives, never reversing.
 - The tracks' speeds: equal and forward driving straight; opposite when pivoting; the outer faster on a curve; zero
   when stopped or falling; the drawn tread offset and wheel angle follow the distance each track has run.
 - The existing route, climb, wait and stuck tests still pass (times may grow with the slower turns; adjust only
