@@ -538,7 +538,7 @@ export const TUNING = {
   },
   // Surface decor (surface decor design). Densities are per hectare, sizes in m.
   decor: {
-    gen: 1,                  // scatter version, saved with the changes: raise it with any change here that moves pieces
+    gen: 2,                  // scatter version, saved with the changes: raise it with any change here that moves pieces
     square: 20,              // m, side of a decor square: its pieces come from the seed and the square alone
     cell: 5,                 // m, side of a scatter cell: the ground is read once at its middle
     minSize: 0.3,            // m, the smallest piece; smaller is the ground's look
@@ -548,11 +548,23 @@ export const TUNING = {
     padClear: 5,             // m past a landing area's radius with no decor
     // Multipliers on the rock density's parts (design, 3): open ground, crater rims, steep ground, talus, lava, chaos.
     more: {
-      moon: { plain: 4, rim: 12, talus: 10, scree: 10, lava: 1, chaos: 1 },
-      storm: { plain: 3, rim: 1, talus: 6, scree: 6, lava: 1, chaos: 1 },
-      giant: { plain: 3, rim: 1, talus: 6, scree: 6, lava: 10, chaos: 1 },
-      ice: { plain: 8, rim: 20, talus: 15, scree: 15, lava: 1, chaos: 30 },
+      moon: { plain: 12, rim: 15, talus: 12, scree: 12, lava: 1, chaos: 1 },
+      storm: { plain: 3, rim: 1, talus: 8, scree: 8, lava: 1, chaos: 1 },
+      giant: { plain: 3, rim: 1, talus: 8, scree: 8, lava: 10, chaos: 1 },
+      ice: { plain: 30, rim: 25, talus: 20, scree: 20, lava: 1, chaos: 30 },
       asteroid: { plain: 3, rim: 1, talus: 1, scree: 1, lava: 1, chaos: 1 },
+    },
+    // Boulders (design, 3): big rocks from 1 m to the world's largest, sitting on the ground rather than in it. Per
+    // hectare on open ground, times `rough` on rims, steep ground, talus, lava and chaos fields at full strength; their
+    // sizes follow d^−exp (flatter than the rocks'), and a share bury of 5 to 25% is under the ground.
+    boulders: { moon: 50, storm: 14, giant: 14, ice: 50, asteroid: 60, rough: 3, exp: 1.8, bury: [0.05, 0.25] },
+    // Other kinds per hectare (design, 2): meteorites (asteroid), geodes, impact glass on any ground of its worlds and
+    // per unit of crater ejecta, ice boulders on icy ground, salt-stained ice on icy ground, wind pillars on their
+    // slopes and elsewhere, basalt column clusters on bare and on covered basalt, gas vents; the share of ice squares
+    // with a penitente field.
+    rate: {
+      meteorite: 1, meteoriteAsteroid: 3, geode: 0.6, glass: 3, glassRim: 60, iceBoulder: 15, iceBoulderMoon: 30,
+      stainedIce: 2, stainedChaos: 40, pillarSlope: 6, pillar: 1.5, basalt: 3, basaltCovered: 1, vent: 0.3, spikes: 0.1,
     },
     step: 0.25,              // m tall: lower pieces are stepped over
     knee: 0.6,               // m tall: rolling kinds from step to this roll; taller decor refuses building

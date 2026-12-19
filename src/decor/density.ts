@@ -2,7 +2,9 @@ import { BASALT, SALT, SAND, TALUS } from '../geology/materials';
 import type { Landform } from '../landforms/types';
 import type { RockStyle } from '../render/presets';
 
-export interface RockSite { material: number; slope: number; height: number }
+/** The ground at a point: its top material, slope in degrees, height, and the rock under its regolith or talus (the
+ * material itself where there is none; left out by callers that only need the top). */
+export interface RockSite { material: number; slope: number; height: number; under?: number }
 export type SiteFn = (x: number, z: number) => RockSite;
 
 export const ss = (a: number, b: number, t: number) => { const k = Math.max(0, Math.min(1, (t - a) / (b - a))); return k * k * (3 - 2 * k); };

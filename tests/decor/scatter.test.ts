@@ -3,7 +3,7 @@ import type { PlanetTypeId } from '../../src/data/planetTypes';
 import { TUNING as T } from '../../src/data/tuning';
 import { KIND } from '../../src/decor/kinds';
 import { BIG, SMALL, SMALL_BASE, scatterSquare, type DecorWorld } from '../../src/decor/scatter';
-import { GROUP, KIND_AT, LIFT, SIZE, STRIDE, X, Z } from '../../src/decor/shape';
+import { GROUP, H, KIND_AT, LIFT, SIZE, STRIDE, X, Z } from '../../src/decor/shape';
 import { BASALT, ICE, REGOLITH, SANDSTONE } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
 
@@ -41,13 +41,52 @@ describe('scatterSquare (surface decor design, 1 to 3)', () => {
     }
   });
 
-  it('puts the open-ground multiplier on the storm world\'s rocks of 1 m and more (22 × 3 a hectare)', () => {
+  it('puts the open-ground multiplier on the storm world\'s rocks of 1 m and more (22 × 3 a hectare), plus its boulders', () => {
     const w = flat('storm');
     let n = 0;
     for (const a of area(w, 25)) for (let o = 0; o < a.length; o += STRIDE) if (a[o + KIND_AT] === KIND.rock && a[o + SIZE] >= 1) n++;
     // 25 × 25 squares of 400 m² are 25 ha.
-    expect(n / 25).toBeGreaterThan(66 * 0.85);
-    expect(n / 25).toBeLessThan(66 * 1.15);
+    const want = 22 * 3 + T.decor.boulders.storm;
+    expect(n / 25).toBeGreaterThan(want * 0.85);
+    expect(n / 25).toBeLessThan(want * 1.15);
+  });
+
+  it('sets boulders on the ground: of 1 m to the largest, buried less than rocks, more on rough ground', () => {
+    const count = (slope: number) => {
+      let n = 0;
+      for (const a of area(flat('moon', REGOLITH, { site: () => ({ material: REGOLITH, slope, height: 0 }) }), 10)) {
+        for (let o = 0; o < a.length; o += STRIDE) if (a[o + KIND_AT] === KIND.rock && a[o + H] + a[o + LIFT] > 1) n++;
+      }
+      return n;
+    };
+    // 10 × 10 squares are 4 ha: at least 2 pieces over 1 m tall in a 40 m disc (0.5 ha) is 16 here.
+    expect(count(0)).toBeGreaterThan(16);
+    expect(count(35)).toBeGreaterThan(count(0) * 1.8);
+  });
+
+  it('clips a pass at 2048 pieces, so ids never reach the other pass or the next square', () => {
+    const D = T.decor as unknown as { cap: number; more: { asteroid: { plain: number } } }, was = [D.cap, D.more.asteroid.plain];
+    try {
+      D.cap = 1000;
+      D.more.asteroid.plain = 60;
+      for (const pass of [BIG, SMALL] as const) expect(scatterSquare(flat('asteroid'), 70, 80, pass).length / STRIDE).toBe(SMALL_BASE);
+    } finally {
+      [D.cap, D.more.asteroid.plain] = was;
+    }
+  });
+
+  it('keeps the densest real squares well under the clip', () => {
+    // A fresh crater's rim on the ice moon at the ceiling, with a chaos field over it, and the asteroid anywhere.
+    const crater = { id: 'crater', x: 1010, z: 1010, radius: 60, data: [40, 0, 0.05] } as never;
+    const chaos = { id: 'chaos', x: 1010, z: 1010, radius: 200, data: [] } as never;
+    const ice = flat('ice', ICE, { landforms: [crater, chaos], site: () => ({ material: ICE, slope: 25, height: 0 }) });
+    let most = 0;
+    for (const w of [ice, flat('asteroid')]) for (let i = 48; i < 54; i++) for (const pass of [BIG, SMALL] as const) {
+      most = Math.max(most, scatterSquare(w, i, 50, pass).length / STRIDE);
+    }
+    console.log(`densest square pass: ${most} pieces`);
+    expect(most).toBeGreaterThan(100);
+    expect(most).toBeLessThan(SMALL_BASE / 4);
   });
 
   it('holds the asteroid\'s rubble to the ceiling of 0.6 pieces a square metre', () => {

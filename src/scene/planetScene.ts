@@ -106,7 +106,7 @@ export function rockSite(p: PlanetData, sampler: SurfaceSampler): SiteFn {
     const dz = (f.height(x, z + 1) - f.height(x, z - 1)) / 2;
     const slope = (Math.atan(Math.hypot(dx, dz)) * 180) / Math.PI;
     sampler.sample(x, height, z, tmp);
-    return { material: tmp.material, slope, height };
+    return { material: tmp.material, slope, height, under: tmp.under };
   };
 }
 

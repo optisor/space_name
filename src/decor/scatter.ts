@@ -1,11 +1,11 @@
 import { mulberry32 } from '../core/random';
 import type { PlanetTypeId } from '../data/planetTypes';
 import { TUNING as T } from '../data/tuning';
-import { BASALT, CRYO_ICE, ICE, ICE_CRUST, SAND, SANDSTONE, SILTSTONE, STAINED_ICE, TALUS } from '../geology/materials';
+import { BASALT, CRYO_ICE, ICE, ICE_CRUST, SALT, SAND, SANDSTONE, SILTSTONE, STAINED_ICE, TALUS } from '../geology/materials';
 import type { Deposit } from '../geology/systems/types';
 import type { Landform } from '../landforms/types';
 import type { RockStyle } from '../render/presets';
-import { chaosStrength, moreDensityAt, rimStrength, type SiteFn } from './density';
+import { chaosStrength, moreDensityAt, rimStrength, ss, type SiteFn } from './density';
 import { KIND } from './kinds';
 import { GROUP, STRIDE, rockAxes, rockDome } from './shape';
 
@@ -77,8 +77,13 @@ function craterAt(near: readonly Landform[], x: number, z: number): { floor: boo
 class Out {
   readonly a: number[] = [];
   n = 0;
+  /**
+   * Adds a piece and returns its index, or −1 once the pass holds SMALL_BASE pieces: ids hold no more per pass, so a
+   * piece past that is never made (a hard clip, so an overflow can't alias into the other pass or the next square).
+   */
   push(x: number, y: number, z: number, r: number, h: number, lift: number, yaw: number, tilt: number, shade: number,
     kind: number, shape: number, group: number, size: number, cy: number): number {
+    if (this.n >= SMALL_BASE) return -1;
     this.a.push(x, y, z, r, h, lift, yaw, tilt, shade, kind, shape, group, size, cy);
     return this.n++;
   }
@@ -88,7 +93,7 @@ class Out {
 export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass): Float32Array {
   const S = D.square, C = D.cell, x0 = si * S, z0 = sk * S, cxm = x0 + S / 2, czm = z0 + S / 2;
   const rand = mulberry32((w.seed ^ Math.imul(si + 7919, 73856093) ^ Math.imul(sk + 104729, 19349663) ^ Math.imul(pass + 1, 83492791)) >>> 0);
-  const style = w.style, more = D.more[w.typeId], a = D.sizeExp, t = w.typeId;
+  const style = w.style, more = D.more[w.typeId], a = D.sizeExp, t = w.typeId, K = D.rate, B = D.boulders;
   // Only landforms and pads that can reach this square.
   const near = w.landforms.filter((l) => {
     if (l.id !== 'crater' && l.id !== 'glassCrater' && l.id !== 'chaos') return false;
@@ -110,9 +115,9 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass)
     return out.push(x, y, z, r, h, 0, yaw, 0.5, shade, kind, shape, group, Math.max(2 * r, h), y);
   };
   /** n rock-look pieces of a kind over the cell at (cx, cz), sizes by the law from lo to hi, buried f0 to f1. */
-  const rockKind = (cx: number, cz: number, kind: number, e: number, lo: number, hi: number, f0: number, f1: number) => {
+  const rockKind = (cx: number, cz: number, kind: number, e: number, lo: number, hi: number, f0: number, f1: number, exp: number = a) => {
     for (let i = 0, n = count(rand, e); i < n; i++) {
-      const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, d = lawSize(rand(), lo, hi), f = f0 + (f1 - f0) * rand();
+      const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, d = lawSize(rand(), lo, hi, exp), f = f0 + (f1 - f0) * rand();
       const yaw = rand() * TAU, tilt = rand(), shade = 0.75 + 0.5 * rand(), shape = Math.min(3, Math.floor(rand() * 4));
       if (!bare(x, z)) rockPiece(x, z, d, f, yaw, tilt, shade, shape, kind);
     }
@@ -123,30 +128,36 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass)
   const passShare = lo ** -a - hi ** -a, allShare = D.minSize ** -a - style.maxSize ** -a, ha = (C * C) / 10000;
   const hasPearl = w.palette.includes('stormpearl') || w.palette.includes('iron');
   for (let ci = 0; ci < S / C; ci++) for (let ck = 0; ck < S / C; ck++) {
-    const cx = x0 + (ci + 0.5) * C, cz = z0 + (ck + 0.5) * C, s = w.site(cx, cz), m = s.material;
-    const rim = style.rim ? rimStrength(near, cx, cz) : 0, chaos = style.chaos ? chaosStrength(near, cx, cz) : 0;
+    // m is the top of the ground (sand, talus, bare lava); u the rock under its regolith, which the kinds weather out of.
+    const cx = x0 + (ci + 0.5) * C, cz = z0 + (ck + 0.5) * C, s = w.site(cx, cz), m = s.material, u = s.under ?? m;
+    // Crater ejecta for impact glass on every world with craters; the rock density's rim part only where it has one.
+    const ejecta = rimStrength(near, cx, cz), rim = style.rim ? ejecta : 0, chaos = style.chaos ? chaosStrength(near, cx, cz) : 0;
     const per1m = moreDensityAt(style, more, s, rim, chaos);
-    // The ceiling (design, 3): past it every rock in the cell is kept with the same chance.
-    const keep = Math.min(1, (D.cap * C * C) / Math.max(1e-9, per1m * allShare * ha));
+    // Boulders: more on rough ground (the strongest of rim, steep, talus, lava and chaos).
+    const rough = Math.max(rim, ss(18, 30, s.slope), m === TALUS ? 1 : 0, m === BASALT ? 1 : 0, chaos);
+    const boulders = B[t] * (m === SAND || m === SALT ? 0.03 : 1) * (1 + (B.rough - 1) * rough) * ha;
+    // The ceiling (design, 3): past it every rock and boulder in the cell is kept with the same chance (both passes).
+    const keep = Math.min(1, (D.cap * C * C) / Math.max(1e-9, per1m * allShare * ha + boulders));
     rockKind(cx, cz, KIND.rock, per1m * passShare * ha * keep, lo, hi, 0.15, 0.45);
+    if (pass === BIG) rockKind(cx, cz, KIND.rock, boulders * keep, 1, style.maxSize, B.bury[0], B.bury[1], B.exp);
     if (pass === SMALL) {
       // Iron concretions (design, 2): round balls weathered out of sandstone, where the palette has their ore.
-      const e = t === 'storm' && hasPearl ? (m === SANDSTONE || m === SILTSTONE ? 60 : m === SAND ? 0 : 10) * ha : 0;
+      const e = t === 'storm' && hasPearl ? (u === SANDSTONE || u === SILTSTONE ? 60 : m === SAND ? 0 : 10) * ha : 0;
       for (let i = 0, n = count(rand, e); i < n; i++) {
         const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, r = 0.15 + 0.15 * rand(), yaw = rand() * TAU, shade = 0.8 + 0.4 * rand();
         if (!bare(x, z)) plain(x, z, r, 0.7 * r, yaw, shade, KIND.concretion);
       }
       continue;
     }
-    const crater = craterAt(near, cx, cz), steep = s.slope >= 18 || m === TALUS;
-    const met = (t === 'asteroid' ? 0.5 : 0.15) * (crater.floor && crater.fresh ? 6 : 1) * (metalNear(w.deposits, cx, cz) ? 4 : 1);
+    const crater = craterAt(near, cx, cz), steep = s.slope >= 18 || m === TALUS, icy = ICY.has(m) || ICY.has(u);
+    const met = (t === 'asteroid' ? K.meteoriteAsteroid : K.meteorite) * (crater.floor && crater.fresh ? 6 : 1) * (metalNear(w.deposits, cx, cz) ? 4 : 1);
     rockKind(cx, cz, KIND.meteorite, met * ha, 0.5, 2, 0.3, 0.5);
-    if (t === 'ice') rockKind(cx, cz, KIND.iceBoulder, ((ICY.has(m) ? 6 : 0) + 20 * chaos) * ha, 0.4, 3, 0.15, 0.4);
-    if (t === 'moon') rockKind(cx, cz, KIND.iceBoulder, (crater.floor && crater.wide ? 15 : 0) * ha, 0.4, 3, 0.15, 0.4);
-    if (t === 'moon' || t === 'asteroid') rockKind(cx, cz, KIND.glass, 40 * rim * ha, 0.3, 1.2, 0.2, 0.4);
-    if (t === 'ice') rockKind(cx, cz, KIND.stainedIce, 30 * chaos * ha, 0.5, 2.5, 0.15, 0.4);
+    if (t === 'ice') rockKind(cx, cz, KIND.iceBoulder, ((icy ? 1 : m === SAND ? 0 : 0.4) * K.iceBoulder + 20 * chaos) * ha, 0.4, 3, 0.15, 0.4);
+    if (t === 'moon') rockKind(cx, cz, KIND.iceBoulder, (crater.floor && crater.wide ? K.iceBoulderMoon : 0) * ha, 0.4, 3, 0.15, 0.4);
+    if (t === 'moon' || t === 'asteroid') rockKind(cx, cz, KIND.glass, (K.glass + K.glassRim * ejecta) * ha, 0.3, 1.2, 0.2, 0.4);
+    if (t === 'ice') rockKind(cx, cz, KIND.stainedIce, ((icy ? 1 : m === SAND ? 0 : 0.4) * K.stainedIce + K.stainedChaos * chaos) * ha, 0.5, 2.5, 0.15, 0.4);
     // Crystal geodes (not the storm world): two halves split along their yaw, one group.
-    for (let i = 0, n = count(rand, t === 'storm' ? 0 : (steep ? 0.24 : 0.08) * ha); i < n; i++) {
+    for (let i = 0, n = count(rand, t === 'storm' ? 0 : (steep ? 3 : 1) * K.geode * ha); i < n; i++) {
       const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, d = 1 + 1.5 * rand(), yaw = rand() * TAU, shade = 0.8 + 0.4 * rand();
       const ux = Math.cos(yaw) * 0.2 * d, uz = -Math.sin(yaw) * 0.2 * d, first = out.n;
       if (bare(x + ux, z + uz) || bare(x - ux, z - uz)) continue;
@@ -154,17 +165,18 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass)
       plain(x - ux, z - uz, 0.35 * d, 0.45 * d, yaw, shade, KIND.geode, 1, first);
     }
     // Wind pillars (storm): a stem and a cap 1.4 times as wide, lifted onto it.
-    const pil = t !== 'storm' ? 0 : s.slope >= 12 && s.slope <= 35 && (m === SANDSTONE || m === SILTSTONE || m === TALUS) ? 1.5 : m === SAND ? 0 : 0.2;
+    const pillarRock = u === SANDSTONE || u === SILTSTONE || m === TALUS;
+    const pil = t !== 'storm' ? 0 : s.slope >= 12 && s.slope <= 35 && pillarRock ? K.pillarSlope : m === SAND ? 0 : K.pillar;
     for (let i = 0, n = count(rand, pil * ha); i < n; i++) {
       const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, tall = 3 + 5 * rand(), r = 0.6 + 0.8 * rand();
       const yaw = rand() * TAU, tilt = rand(), shade = 0.8 + 0.4 * rand(), shape = Math.min(3, Math.floor(rand() * 4));
       if (bare(x, z)) continue;
       const stem = plain(x, z, r, 0.85 * tall, yaw, shade, KIND.pillar);
-      const cap = rockPiece(x, z, 2.8 * r, 0.3, yaw, tilt, shade, shape, KIND.pillarCap, 0.85 * tall - 0.2);
-      out.a[cap * STRIDE + GROUP] = stem;
+      const cap = stem < 0 ? -1 : rockPiece(x, z, 2.8 * r, 0.3, yaw, tilt, shade, shape, KIND.pillarCap, 0.85 * tall - 0.2);
+      if (cap >= 0) out.a[cap * STRIDE + GROUP] = stem;
     }
-    // Basalt columns where the ground is basalt: clusters of 3 to 9, packed round a middle one.
-    for (let i = 0, n = count(rand, m === BASALT ? 2 * ha : 0); i < n; i++) {
+    // Basalt columns where the ground is basalt (fewer where regolith covers it): clusters of 3 to 9 round a middle one.
+    for (let i = 0, n = count(rand, (m === BASALT ? K.basalt : u === BASALT ? K.basaltCovered : 0) * ha); i < n; i++) {
       const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, r = 0.35 + 0.15 * rand(), yaw = rand() * TAU, cols = 3 + Math.floor(7 * rand());
       for (let j = 0; j < cols; j++) {
         const h = 1 + 3 * rand(), shade = 0.8 + 0.4 * rand();
@@ -174,7 +186,7 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass)
       }
     }
     // Gas vents (giant, ice) with sulfur crust round them on the giant.
-    for (let i = 0, n = count(rand, t === 'giant' || t === 'ice' ? 0.05 * ha : 0); i < n; i++) {
+    for (let i = 0, n = count(rand, t === 'giant' || t === 'ice' ? K.vent * ha : 0); i < n; i++) {
       const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C;
       ventAt(x, z, rand);
     }
@@ -194,10 +206,10 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass)
   }
 
   if (pass === BIG && t === 'ice') {
-    // Penitente fields (ice): in 4% of squares, on ice flatter than 10°, 8 to 24 spikes within 7 m.
-    const u = rand(), fx = x0 + 3 + 14 * rand(), fz = z0 + 3 + 14 * rand(), n = 8 + Math.floor(17 * rand());
+    // Penitente fields (ice): in a share of squares, on ice flatter than 10°, 8 to 24 spikes within 7 m.
+    const v = rand(), fx = x0 + 3 + 14 * rand(), fz = z0 + 3 + 14 * rand(), n = 8 + Math.floor(17 * rand());
     const s = w.site(fx, fz);
-    if (u < 0.04 && s.slope < 10 && ICY.has(s.material)) {
+    if (v < K.spikes && s.slope < 10 && (ICY.has(s.material) || ICY.has(s.under ?? s.material))) {
       for (let j = 0; j < n; j++) {
         const ang = rand() * TAU, dist = 7 * Math.sqrt(rand()), r = 0.25 + 0.35 * rand(), h = 1 + 2.5 * rand(), shade = 0.85 + 0.3 * rand();
         const px = fx + Math.cos(ang) * dist, pz = fz + Math.sin(ang) * dist;
