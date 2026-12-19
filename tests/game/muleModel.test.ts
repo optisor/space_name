@@ -40,6 +40,25 @@ describe('mule model load', () => {
     expect(m.bed.position.y).toBeGreaterThan(0.5);
   });
 
+  it('has two jet flames under the body, scaled to nothing until it jumps, never hidden (mule jets design, 7)', () => {
+    const m = buildMule();
+    const flames = m.root.children.filter((c) => c.name === 'jet');
+    expect(flames).toHaveLength(2);
+    for (const f of flames) {
+      expect(f.visible).toBe(true);
+      expect(f.scale.y).toBeLessThan(0.01);
+      expect(f.position.y).toBeLessThan(0.5);
+    }
+    expect(flames[0].position.z).toBeLessThan(0);
+    expect(flames[1].position.z).toBeGreaterThan(0);
+    m.setJets(1);
+    for (const f of flames) expect(f.scale.y).toBeCloseTo(1, 9);
+    m.setJets(0.5);
+    for (const f of flames) expect(f.scale.y).toBeCloseTo(0.5, 9);
+    m.setJets(0);
+    for (const f of flames) expect(f.scale.y).toBeLessThan(0.01);
+  });
+
   it('has two front flipper arms on the front axle, folded forward, that swing up onto a step', () => {
     const G = T.gear;
     const m = buildMule();
@@ -169,13 +188,13 @@ describe('mule model load', () => {
     }
   });
 
-  it('draws everything with its own four materials, all in the scene from the start', () => {
+  it('draws everything with its own five materials, all in the scene from the start', () => {
     const m = buildMule();
     const mats = new Set<THREE.Material>();
     m.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh && o.visible) mats.add(mesh.material as THREE.Material);
     });
-    expect(mats.size).toBe(4);
+    expect(mats.size).toBe(5);
   });
 });

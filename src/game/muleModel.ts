@@ -151,6 +151,8 @@ export interface MuleModel {
    * faces), and turns that side's road wheels, its flipper arm's links and the arm's tip wheel with it.
    */
   setTracks(left: number, right: number): void;
+  /** The jet flames under the body (mule jets design, 7): 0 none, up to 1 full; scaled, never hidden. */
+  setJets(power: number): void;
 }
 
 /**
@@ -262,6 +264,23 @@ export function buildMule(): MuleModel {
   }
   const split: LoadBoxes = { count: 0, last: 1, stack: [] };
 
+  // Jet flames (mule jets design, 7): front and back under the chassis, a cone pointing down from each group's origin.
+  // An unlit material like the eye's, so no new shader compiles at the first jump; scaled to nothing, never hidden.
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa040 });
+  const flameGeo = new THREE.ConeGeometry(0.16, 0.9, 8);
+  const flames = [-0.55, 0.55].map((z) => {
+    const g = new THREE.Group();
+    g.name = 'jet';
+    g.position.set(0, 0.3, z);
+    const cone = new THREE.Mesh(flameGeo, flameMat);
+    cone.rotation.x = Math.PI;
+    cone.position.y = -0.45;
+    g.add(cone);
+    g.scale.set(0.001, 0.001, 0.001);
+    root.add(g);
+    return g;
+  });
+
   return {
     root,
     bed,
@@ -276,6 +295,10 @@ export function buildMule(): MuleModel {
     },
     setArms(angle) {
       for (const a of arms) a.rotation.x = angle;
+    },
+    setJets(power) {
+      const p = Math.max(0.001, Math.min(1, power));
+      for (const g of flames) g.scale.set(0.6 + 0.4 * p, p, 0.6 + 0.4 * p);
     },
     setLoad(colours, kgs, limitKg) {
       loadBoxes(kgs, limitKg, shapes.length, split);
