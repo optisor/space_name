@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
-import { DecorField } from '../decor/field';
-import { KIND } from '../decor/kinds';
+import { DecorField, type DecorHit } from '../decor/field';
+import { KIND, KINDS, WORLD_ROCK } from '../decor/kinds';
 import { BIG, perSide, SMALL } from '../decor/scatter';
-import { H, KIND_AT, STRIDE, X, Y, Z } from '../decor/shape';
+import { H, KIND_AT, LIFT, reachOf, STRIDE, X, Y, Z } from '../decor/shape';
+import { groupHealth, tierRefusal } from '../decor/yield';
 import type { DecorState } from '../decor/state';
 import { REGOLITH } from '../geology/materials';
 import { tileCount, tileRect } from '../geology/volume';
@@ -286,11 +287,20 @@ export class PlanetScene {
   /** The drops revision the instance colours were last written for, and the colour per material or ore slot. */
   private dropRevision = -1;
   private dropColours = new Map<number, THREE.Color>();
+  /** The beam's colour on each decor kind. */
+  private decorColours = new Map<number, THREE.Color>();
   /** The damage revision onDamage was last called for. */
   private damageRevision = 0;
   /** The block the tool points at, and what it is. */
   private aimedHit: AimHit | null = null;
   private aimedInfo: BlockInfo | null = null;
+  /** The decor piece the tool points at, in front of any block (it then clears aimedHit). */
+  private decorHit: DecorHit | null = null;
+  private readonly decorOut: DecorHit = { id: -1, dist: 0, x: 0, y: 0, z: 0 };
+  /** A broken group's floats (surface decor design, 5); the session drops its lumps. */
+  onDecorBroken: (members: Float32Array) => void = () => {};
+  /** A laser that can't cut the aimed piece: why. */
+  onDecorRefused: (why: string) => void = () => {};
   private outline: THREE.LineSegments | null = null;
   private faceMark: THREE.Mesh | null = null;
   /** Charges set and burning: the block each sits on, the face it sits on, its size, its tier and the seconds left on its fuse. */
@@ -653,6 +663,7 @@ export class PlanetScene {
     this.dropMesh = null;
     this.dropRevision = -1;
     this.dropColours.clear();
+    this.decorColours.clear();
     // The scene sweep below frees meshes only (the blast's shock sphere among them): the outline is a LineSegments and
     // the charge template is never added.
     this.outline?.geometry.dispose();
@@ -674,6 +685,7 @@ export class PlanetScene {
     this.beam = null;
     this.aimedHit = null;
     this.aimedInfo = null;
+    this.decorHit = null;
     this.charges = [];
     this.world.uCrack.value.set(0, 0, 0, 0);
     this.dugColumns = new Set();
@@ -1250,6 +1262,11 @@ export class PlanetScene {
     return this.aimedHit;
   }
 
+  /** The decor piece the tool aims at this frame (null when a block or nothing is aimed). */
+  decorAimed(): DecorHit | null {
+    return this.decorHit;
+  }
+
   /** What the aimed block is (null when nothing is aimed). */
   aimedBlock(): BlockInfo | null {
     return this.aimedInfo;
@@ -1350,16 +1367,38 @@ export class PlanetScene {
     this.borer = null;
   }
 
-  /** The aimed block and its outline and entry face, shown while a block tool is chosen and the view is active. */
+  /**
+   * The aimed block and its outline and entry face, shown while a block tool is chosen and the view is active. A decor
+   * piece in front of the block is aimed instead: its box is outlined and no face is marked.
+   */
   private updateAim(): void {
     const on = this.tool !== 'fly' && this.activeOn && !!this.dig;
     this.aimedHit = on ? this.aimNow(this.reach()) : null;
+    const cam = this.camera.position, dir = this.aim;
+    this.decorHit = on && this.decor
+      ? this.decor.aim(cam.x, cam.y, cam.z, dir.x, dir.y, dir.z, Math.min(this.reach(), T.decor.reach + this.reachBonus), this.decorOut)
+      : null;
+    if (this.decorHit && this.aimedHit && this.aimedHit.dist < this.decorHit.dist) this.decorHit = null;
+    if (this.decorHit) {
+      this.aimedHit = null;
+      this.aimedInfo = null;
+    }
     const a = this.aimedHit;
     this.aimedInfo = a && this.dig ? this.dig.info(a.block) : null;
     const o = this.outline, f = this.faceMark;
     if (!o || !f) return;
+    const d = this.decorHit, decor = this.decor;
+    if (d && decor && decor.locate(d.id)) {
+      const ar = decor.arr, k = decor.off, w = reachOf(ar, k) * 2, h = ar[k + H];
+      o.visible = true;
+      f.visible = false;
+      o.position.set(ar[k + X], ar[k + Y] + ar[k + LIFT] + h / 2, ar[k + Z]);
+      o.scale.set(w, h, w);
+      return;
+    }
     o.visible = f.visible = !!a;
     if (!a) return;
+    o.scale.set(1, 1, 1);
     o.position.set(a.block.x + 0.5, a.block.y + 0.5, a.block.z + 0.5);
     f.position.set(a.block.x + 0.5 + a.normal.x * 0.501, a.block.y + 0.5 + a.normal.y * 0.501, a.block.z + 0.5 + a.normal.z * 0.501);
     f.lookAt(f.position.x + a.normal.x, f.position.y + a.normal.y, f.position.z + a.normal.z);
@@ -1381,17 +1420,38 @@ export class PlanetScene {
 
   /** The hand laser damages the aimed block at its tier's rate while held; a block worn through breaks and reports. */
   private stepHand(dt: number): void {
+    // A decor piece aimed takes the damage as one group (surface decor design, 5), if the laser's tier can cut it.
+    const d = this.tool === 'laser' && this.firing && this.activeOn && this.powered ? this.decorHit : null;
+    if (d && this.decor && this.planet) {
+      const f = this.decor;
+      f.locate(d.id);
+      const why = tierRefusal(f.arr[f.off + KIND_AT], this.tier);
+      if (why) {
+        this.onDecorRefused(why);
+        return;
+      }
+      const g = f.groupOf(d.id), members = f.members(d.id);
+      if (f.addDamage(g, tierDamage(this.tier) * dt) >= groupHealth(members, this.planet.meta.typeId) * (1 - 1e-9)) {
+        this.onDecorBroken(f.breakGroup(d.id));
+        this.decorHit = null;
+      }
+      return;
+    }
     const a = this.tool === 'laser' ? this.aimedHit : null;
     if (!a || !this.aimedInfo?.exists || !this.firing || !this.activeOn || !this.powered) return;
     const r = this.hit('laser', [a.block], tierDamage(this.tier) * dt, false);
     if (r && Object.keys(r.removed).length) this.onDug(r);
   }
 
-  /** The beam shows while the hand laser fires at a block (as stepHand damages it) and hides at once otherwise. */
+  /**
+   * The beam shows while the hand laser fires at a block or a decor piece (as stepHand damages it) and hides at once
+   * otherwise.
+   */
   private stepBeam(dt: number): void {
-    const beam = this.beam, a = this.aimedHit, info = this.aimedInfo;
+    const beam = this.beam, a = this.aimedHit, info = this.aimedInfo, d = this.decorHit, decor = this.decor;
     if (!beam) return;
-    if (this.tool !== 'laser' || !a || !info?.exists || !this.firing || !this.activeOn || !this.powered) {
+    const onDecor = !!d && !!decor && decor.locate(d.id);
+    if (this.tool !== 'laser' || (!onDecor && (!a || !info?.exists)) || !this.firing || !this.activeOn || !this.powered) {
       beam.hide();
       return;
     }
@@ -1402,7 +1462,9 @@ export class PlanetScene {
       this.camera.updateMatrixWorld();
       from = this.muzzleAt.set(x, y, z).applyMatrix4(this.camera.matrixWorld);
     }
-    beam.show(from,a.block, dt, typeOf(this.planet!).gravity, this.dropColour(info.material));
+    const gravity = typeOf(this.planet!).gravity;
+    if (onDecor) beam.showTo(from, d!, dt, gravity, this.decorColour(decor!.arr[decor!.off + KIND_AT]));
+    else beam.show(from, a!.block, dt, gravity, this.dropColour(info!.material));
   }
 
   /** Cracks on the aimed block from its stored damage, whichever tool aims at it (after this frame's damage). */
@@ -1550,6 +1612,17 @@ export class PlanetScene {
   }
 
   /** A drop's colour, cached: a material's look for a block (key = material), a commodity's colour for ore (key = −slot). */
+  /** The beam's spark colour on a decor kind: its display colour, a rock its world's rock's. */
+  private decorColour(kind: number): THREE.Color {
+    let c = this.decorColours.get(kind);
+    if (!c) {
+      const typeId = this.planet!.meta.typeId;
+      c = new THREE.Color(KINDS[kind].colour || lookOf(WORLD_ROCK[typeId], typeId).color);
+      this.decorColours.set(kind, c);
+    }
+    return c;
+  }
+
   private dropColour(key: number): THREE.Color {
     let c = this.dropColours.get(key);
     if (!c) {

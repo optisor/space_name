@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
+import { KIND } from '../../src/decor/kinds';
+import { STRIDE } from '../../src/decor/shape';
+import { CRUMBLED, groupHealth, groupYield, lumpSpots, tierRefusal, yieldPickups } from '../../src/decor/yield';
+import { BASALT, IRON_NICKEL, LIMESTONE, SANDSTONE } from '../../src/geology/materials';
+import { health } from '../../src/voxel/damage';
+
+/** x, y, z, r, h, lift, yaw, tilt, shade, kind, shape, group, size, cy. */
+const p = (kind: number, r: number, h: number, lift = 0) => [10, 0, 10, r, h, lift, 0, 0.5, 1, kind, 0, 0, 2 * r, 0];
+const g = (...ps: number[][]) => Float32Array.from(ps.flat());
+
+describe('breaking decor (surface decor design, 5)', () => {
+  it('gives its volume in blocks of its material, rounded, at most maxBlocks', () => {
+    // A dome of r 1.2, h 1: 3.02 m³.
+    expect(groupYield(g(p(KIND.rock, 1.2, 1)), 'giant', []).blocks).toEqual([{ material: BASALT, n: 3 }]);
+    expect(groupYield(g(p(KIND.rock, 3, 3)), 'giant', []).blocks).toEqual([{ material: BASALT, n: T.decor.maxBlocks }]);
+  });
+
+  it('gives a meteorite iron-nickel and one nickel lump where the palette holds nickel', () => {
+    const y = groupYield(g(p(KIND.meteorite, 1, 1)), 'moon', ['iron', 'nickel']);
+    expect(y.blocks).toEqual([{ material: IRON_NICKEL, n: 2 }]);
+    expect(y.ore).toEqual({ slot: 2, tonnes: expect.closeTo((2 / 3) * Math.PI * 0.6, 6) });
+  });
+
+  it('breaks a wind pillar as one: sandstone from its stem, limestone from its cap', () => {
+    // A stem of r 0.8 and h 4 is 8.04 m³: its 8 blocks reach maxBlocks, so the cap adds none.
+    expect(groupYield(g(p(KIND.pillar, 0.8, 4), p(KIND.pillarCap, 1.1, 0.6, 3.8)), 'storm', []).blocks)
+      .toEqual([{ material: SANDSTONE, n: 8 }]);
+    // A smaller stem leaves room for limestone from the cap.
+    expect(groupYield(g(p(KIND.pillar, 0.5, 3), p(KIND.pillarCap, 1.1, 0.8, 2.8)), 'storm', []).blocks)
+      .toEqual([{ material: SANDSTONE, n: 2 }, { material: LIMESTONE, n: 2 }]);
+  });
+
+  it('crumbles a small rock to nothing', () => {
+    const y = groupYield(g(p(KIND.rock, 0.2, 0.2)), 'moon', []);
+    expect(y).toEqual({ blocks: [], ore: null });
+    expect(yieldPickups(y, g(p(KIND.rock, 0.2, 0.2)), 'moon')).toEqual([]);
+    expect(CRUMBLED).toBe('Too small to keep: it crumbled');
+  });
+
+  it('makes no ore lump under smallOre', () => {
+    expect(groupYield(g(p(KIND.concretion, 0.1, 0.07)), 'storm', ['stormpearl']).ore).toBeNull();
+    expect(groupYield(g(p(KIND.concretion, 0.3, 0.21)), 'storm', ['stormpearl']).ore?.slot).toBe(1);
+  });
+
+  it('takes as long as digging its blocks: their count times a block\'s health', () => {
+    expect(groupHealth(g(p(KIND.rock, 1.2, 1)), 'giant')).toBeCloseTo(3 * health(3, false), 6);
+    expect(groupHealth(g(p(KIND.rock, 0.2, 0.2)), 'giant')).toBeCloseTo(0.5 * health(3, false), 6);
+  });
+
+  it('gates meteorites and geodes at Laser 2, and never breaks a vent', () => {
+    expect(tierRefusal(KIND.meteorite, 1)).toBe('Too hard for Laser 1: it takes Laser 2 or better');
+    expect(tierRefusal(KIND.meteorite, 2)).toBeNull();
+    expect(tierRefusal(KIND.rock, 1)).toBeNull();
+    expect(tierRefusal(KIND.vent, 3)).toBe('A gas vent: tap it with a vent tap');
+  });
+
+  it('lays its lumps round where it stood, outside its footprint', () => {
+    const m = g(p(KIND.rock, 1.2, 1)), spots = lumpSpots(m, 4);
+    expect(spots).toHaveLength(4);
+    for (const s of spots) expect(Math.hypot(s.x - 10, s.z - 10)).toBeGreaterThan(1.2);
+  });
+});

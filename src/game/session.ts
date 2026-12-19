@@ -7,7 +7,10 @@ import { aimTag } from './hud';
 import { BuildMenu, backAction, clickAction, turnKeyTurns, wheelAction, type MenuPhase } from './buildMenu';
 import { TUNING as T } from '../data/tuning';
 import { Roller, type RollWorld } from '../decor/roll';
+import { decorHint } from '../decor/hint';
+import { H, KIND_AT, X, Z } from '../decor/shape';
 import { DecorState } from '../decor/state';
+import { CRUMBLED, groupYield, lumpSpots, yieldPickups } from '../decor/yield';
 import type { RecipeId } from '../data/recipes';
 import { material, seals } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
@@ -237,6 +240,8 @@ export class GameSession {
   selected = 0;
   /** A short message: "Suit at its limit", "Oxygen 10%" and the like. */
   onMessage: (text: string, warn?: boolean) => void = () => {};
+  /** When onMessageOnce last showed each text, ms. */
+  private readonly messagedAt = new Map<string, number>();
   onHud: (state: HudState) => void = () => {};
   /** The last crew member died. */
   onRunOver: () => void = () => {};
@@ -579,6 +584,30 @@ export class GameSession {
       if (p && dig) this.saves.queueDamage(p, dig.damage);
     };
     s.onBlast = (at, size) => this.blasted(at, size);
+    // A broken decor group drops its blocks and ore lump round where it stood (surface decor design, 5).
+    s.onDecorBroken = (members) => {
+      const p = this.planet;
+      if (!p) return;
+      const y = groupYield(members, p.meta.typeId, p.meta.geology.commodities);
+      const list = yieldPickups(y, members, p.meta.typeId);
+      if (!list.length) {
+        this.onMessage(CRUMBLED);
+        return;
+      }
+      if (!s.putDrops(list, lumpSpots(members, list.length))) {
+        this.onMessage(`Too many things lie on this planet (${T.blockDig.maxDrops}): its pieces were lost`, true);
+      }
+    };
+    s.onDecorRefused = (why) => this.onMessageOnce(why, true);
+  }
+
+  /** onMessage, but a text already shown within the last second is not shown again (a refusal said every frame). */
+  onMessageOnce(text: string, warn?: boolean): void {
+    const now = performance.now(), last = this.messagedAt.get(text);
+    if (last !== undefined && now - last < 1000) return;
+    if (this.messagedAt.size > 32) this.messagedAt.clear();
+    this.messagedAt.set(text, now);
+    this.onMessage(text, warn);
   }
 
   /**
@@ -3170,9 +3199,19 @@ export class GameSession {
     if (this.sinceSurvey >= T.equip.surveyEvery) {
       this.sinceSurvey = 0;
       const depth = this.kit.stats().survey, hit = this.scene.aimed(), dig = this.scene.dig;
-      this.visor = depth > 0 && hit && dig && !this.aboard
-        ? surveyText(surveyColumn(hit.block, hit.normal, depth, (b) => dig.info(b), this.surveyIds), (id) => material(id).name)
-        : null;
+      // An aimed decor piece is named with any helmet; the survey helmet adds where its hint points (design, 6).
+      const dh = this.scene.decorAimed(), f = this.scene.decor, p = this.planet;
+      if (dh && f && p && !this.aboard && f.locate(dh.id)) {
+        const a = f.arr, o = f.off;
+        this.visor = decorHint(a[o + KIND_AT], a[o + H], a[o + X], a[o + Z], {
+          typeId: p.meta.typeId, deposits: p.meta.geology.deposits, palette: p.meta.geology.commodities,
+          survey: depth > 0, searched: f.state.searched.has(dh.id),
+        });
+      } else {
+        this.visor = depth > 0 && hit && dig && !this.aboard
+          ? surveyText(surveyColumn(hit.block, hit.normal, depth, (b) => dig.info(b), this.surveyIds), (id) => material(id).name)
+          : null;
+      }
     }
     this.setFade();
     this.drawMule();
@@ -3224,13 +3263,14 @@ export class GameSession {
     // Charged again (aboard): the warning shows again the next time the pack runs low.
     if (this.laserCharge() > G.batteryWarn) this.batteryWarned = false;
     let powered = this.swapLeft <= 0 && this.laserCharge() > EMPTY;
-    // Firing at a block drains the pack; the scene digs (after this) only while it has power. The aim is last frame's.
+    // Firing at a block or a decor piece drains the pack; the scene digs (after this) only while it has power. The aim is last frame's.
     const s = this.scene, laser = handTool(this.kit.slots.right) === 'laser';
     const aim = s.aimed();
     if (powered && this.firing && laser && this.active() && aim && s.aimedBlock()?.exists && this.base.protects(aim.block)) {
       // The beam does nothing to a block a module stands on, so the pack is not drained for it.
       this.protectedNote(aim.block);
-    } else if (powered && this.firing && laser && this.active() && aim && s.aimedBlock()?.exists) {
+    } else if (powered && this.firing && laser && this.active() && ((aim && s.aimedBlock()?.exists) || s.decorAimed())) {
+      // A decor piece aimed (in front of any block) drains the pack as a block does.
       powered = g.drain(this.loadedPack(), dt, this.tier);
       const c = this.laserCharge();
       if (c <= G.batteryWarn && c > EMPTY && !this.batteryWarned) {

@@ -175,12 +175,30 @@ export class LaserBeam {
    * corner) enters it; sparks fall under `gravity` m/s² in `colour`, the cut material's.
    */
   show(start: Vec3, block: Vec3, dt: number, gravity: number, colour: THREE.Color): void {
-    const B = T.laserBeam;
     const s = this.start, e = this.end;
     s.x = start.x;
     s.y = start.y;
     s.z = start.z;
     beamEnd(s, block, e);
+    this.draw(dt, gravity, colour);
+  }
+
+  /** Draws the beam this frame from `start` to `end` (a decor hit): as `show`, without finding a block's face. */
+  showTo(start: Vec3, end: Vec3, dt: number, gravity: number, colour: THREE.Color): void {
+    const s = this.start, e = this.end;
+    s.x = start.x;
+    s.y = start.y;
+    s.z = start.z;
+    e.x = end.x;
+    e.y = end.y;
+    e.z = end.z;
+    this.draw(dt, gravity, colour);
+  }
+
+  /** The beam from `this.start` to `this.end`: its tubes, spot, light and sparks. */
+  private draw(dt: number, gravity: number, colour: THREE.Color): void {
+    const B = T.laserBeam;
+    const s = this.start, e = this.end;
     this.clock += dt;
     beamPoints(s, e, this.clock, B, this.points);
     const dx = e.x - s.x, dy = e.y - s.y, dz = e.z - s.z, len = Math.hypot(dx, dy, dz) || 1;
