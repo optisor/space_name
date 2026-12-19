@@ -1703,6 +1703,18 @@ describe('mule jets (mule jets design)', () => {
       expect(count(m, 100, { x: 12 + T.gear.muleJets.latchMove + 1, y: 3, z: 0 })).toBe(1);
     });
 
+    it('does not loop slowly: driving about inside the pit toward you does not release it (300 s, one jump)', () => {
+      // A wider trench (4 m) before the cliff: in it the mule drives toward the far wall, closing on you, but is no nearer.
+      const wide: Solid = (x, y) => (y < (x >= 4.5 ? 3 : x >= 0.5 ? -3 : 0) ? 1 : -1);
+      const m = new Mule(-2, 0, 0);
+      m.jets.tier = 2;
+      let jumps = 0;
+      run(m, wide, 300, upThere, (mm) => {
+        if (mm.jets.take() === 'jumped' && mm.jets.auto) jumps++;
+      });
+      expect(jumps).toBeLessThanOrEqual(1);
+    });
+
     it('never stops a jump on command', () => {
       const m = new Mule(-2, 0, 0);
       m.jets.tier = 1;

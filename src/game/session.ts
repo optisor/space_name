@@ -76,7 +76,7 @@ import { handTool, handsView, itemTitle, moveKit, slotView, stepOutRefusal, swap
 import { ModelMaterials } from './itemModels';
 import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
-import { AUTO_JUMP, WAIT_JUMP, JET_FAR, JET_LOOK, JUMPED, MAX_MULE_JETS, NOWHERE, NOWHERE_AUTO, ON_MULE } from './muleJets';
+import { AUTO_JUMP, WAIT_JUMP, JET_FAR, JET_LOOK, JUMPED, MAX_MULE_JETS, NOWHERE, NOWHERE_AUTO, NOWHERE_WAIT, ON_MULE } from './muleJets';
 import { CAP } from './capsule';
 import { ALL_ARMS, ARM_CAPS, MovingShapes, armCapsules, capsPush, mulePush, muleNudges, withMoving, type Push } from './movingShapes';
 import { MuleGround } from './muleGround';
@@ -3486,7 +3486,7 @@ export class GameSession {
     // starting says so as it jumps instead of the old message.
     const jets = m.jets, news = jets.take();
     if (news === 'jumped') this.onMessage(jets.auto ? (m.lookStuck ? AUTO_JUMP : WAIT_JUMP) : JUMPED);
-    else if (news === 'nowhere') this.onMessage(jets.auto ? NOWHERE_AUTO : NOWHERE, true);
+    else if (news === 'nowhere') this.onMessage(jets.auto ? (m.lookStuck ? NOWHERE_AUTO : NOWHERE_WAIT) : NOWHERE, true);
     if (m.stuck && !this.muleWasStuck && !jets.looking && jets.flight === null) this.onMessage('Mule stuck: dig a way, build a ramp, or go back to it', true);
     this.muleWasStuck = m.stuck;
   }

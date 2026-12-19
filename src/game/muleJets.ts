@@ -150,11 +150,13 @@ export class MuleJets {
   told = false;
   /**
    * After a jump by itself, no new look by itself starts until the mule makes progress toward its target or the target
-   * moves latchMove m from (lx, lz), where it was at that jump. Not saved: a reload forgets it (at worst one more hop).
+   * is latchMove m from (lx, lz), where it was at that jump; or it is latchClose m nearer the target than where that jump came down (ld). Not saved: a reload forgets it (at worst one more hop).
    */
   latched = false;
   lx = 0;
   lz = 0;
+  /** The flat distance to the target where that jump came down (-Infinity while it flies). */
+  ld = 0;
   /** What happened since the session last took it. */
   news: JetNews = null;
 
@@ -218,6 +220,7 @@ export class MuleJets {
       this.latched = true;
       this.lx = this.tx;
       this.lz = this.tz;
+      this.ld = -Infinity;
     }
   }
 
@@ -229,6 +232,8 @@ export class MuleJets {
     jetPath(f, ease(f.t / f.dur), out);
     if (f.t < f.dur) return false;
     this.flight = null;
+    // After a jump by itself, the distance to measure from is where it came down (the jump itself closes on the target).
+    if (this.latched && this.ld === -Infinity) this.ld = Math.hypot(this.lz - f.z1, this.lx - f.x1);
     this.news = 'landed';
     return true;
   }
@@ -254,6 +259,7 @@ export const JUMPED = 'Mule jumps';
 export const WAIT_JUMP = 'The mule jumps to get closer';
 export const AUTO_JUMP = 'Mule stuck: it jumps free';
 export const NOWHERE = 'Mule jets: nowhere better to land within reach';
+export const NOWHERE_WAIT = 'The mule cannot reach you, and its jets find nowhere to land: dig a way, build a ramp, or go back to it';
 export const NOWHERE_AUTO = 'Mule stuck, and its jets find nowhere to land: dig a way, build a ramp, or go back to it';
 
 /** "Mule jets cooling: 42 s". */
