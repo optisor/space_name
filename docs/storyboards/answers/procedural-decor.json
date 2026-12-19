@@ -1,0 +1,43 @@
+{
+  "board": "procedural-decor",
+  "answers": [
+    {
+      "question": "How far should the shapes go?",
+      "pick": "C",
+      "choice": "Outline, surface and make-up",
+      "note": ""
+    },
+    {
+      "question": "How many different shapes?",
+      "pick": "C",
+      "choice": "Every piece unique",
+      "note": "But there should be a theme selected for each area and the design should follow it (columns, shapes etc) "
+    },
+    {
+      "question": "What happens when you break a piece?",
+      "pick": "A",
+      "choice": "It crumbles away",
+      "note": "it breaks like other blocks leaving behind the parts of it (minerals, drop, what ever)\n"
+    },
+    {
+      "question": "Which tools break decor?",
+      "pick": "B",
+      "choice": "Every tool",
+      "note": ""
+    },
+    {
+      "question": "Meteorites and geodes (Laser 2 today)",
+      "pick": "A",
+      "choice": "Any laser, just slower",
+      "note": ""
+    },
+    {
+      "question": "Gas vents",
+      "pick": "C",
+      "choice": "It grows back",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-19T09:47:12.825Z"
+}

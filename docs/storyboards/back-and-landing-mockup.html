@@ -1,0 +1,156 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Back to the planets, and switching landing zone</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+</style></head><body>
+<header><h1>A way back to the planets, and choosing where to land</h1>
+<p>Today, once you're playing there's no way back to the planet list: you have to reload the page. And once a planet has a saved run, its pad screen offers only "Continue" at the pad you first chose. Step 3 is a <b>try it</b> of the planet map. Four questions below.</p></header>
+<main></main>
+<script>
+const BOARD = 'back-and-landing';
+const TAU = Math.PI * 2;
+function fit(cv) { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = r.width * d; cv.height = r.height * d; const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); return [x, r.width, r.height]; }
+function rnd(s) { s = (s * 2654435761) >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+const DIFF = ['#4fd27a', '#ffd27a', '#ff8a4a', '#ff5a4f'], DIFFN = ['Easy', 'Fair', 'Hard', 'Brutal'];
+const PADS = [
+  { n: 'Grey Shelf', x: 0.32, y: 0.4, d: 0, base: true }, { n: 'Basin Rim', x: 0.62, y: 0.3, d: 1 }, { n: 'Old Flow', x: 0.7, y: 0.66, d: 2 },
+  { n: 'Ridge Gap', x: 0.22, y: 0.72, d: 1 }, { n: 'Crater Floor', x: 0.48, y: 0.58, d: 0 }, { n: 'Far Scarp', x: 0.85, y: 0.45, d: 3 },
+];
+// A game frame: dark ground with rocks and a HUD strip.
+function game(x, w, h, dim = 0) {
+  let q = x.createLinearGradient(0, 0, 0, h * 0.55); q.addColorStop(0, '#0a0c12'); q.addColorStop(1, '#2a2f3a'); x.fillStyle = q; x.fillRect(0, 0, w, h * 0.55);
+  q = x.createLinearGradient(0, h * 0.55, 0, h); q.addColorStop(0, '#6d6a66'); q.addColorStop(1, '#3a3836'); x.fillStyle = q; x.fillRect(0, h * 0.55, w, h * 0.45);
+  const r = rnd(3); for (let i = 0; i < 9; i++) { x.fillStyle = '#8b8780'; x.beginPath(); x.ellipse(r() * w, h * (0.6 + 0.35 * r()), 8 + r() * 20, 5 + r() * 10, 0, Math.PI, TAU); x.fill(); }
+  x.fillStyle = '#9aa3ad'; x.fillRect(w * 0.6, h * 0.42, 60, 40); x.fillStyle = '#26406a'; x.fillRect(w * 0.6 + 60, h * 0.45, 40, 6);
+  x.fillStyle = '#0009'; x.fillRect(w / 2 - 120, h - 34, 240, 26); x.fillStyle = '#cfe'; x.font = '600 11px system-ui'; x.textAlign = 'center'; x.fillText('Laser · charge · borer · build', w / 2, h - 17);
+  x.strokeStyle = '#fff8'; x.beginPath(); x.moveTo(w / 2 - 6, h * 0.45); x.lineTo(w / 2 + 6, h * 0.45); x.moveTo(w / 2, h * 0.45 - 6); x.lineTo(w / 2, h * 0.45 + 6); x.stroke();
+  if (dim) { x.fillStyle = `rgba(5,8,14,${dim})`; x.fillRect(0, 0, w, h); }
+}
+function btn(x, cx, cy, wd, s, hot, c = '#243246') { x.fillStyle = hot ? '#7ff3ff' : c; x.beginPath(); x.roundRect(cx - wd / 2, cy - 15, wd, 30, 6); x.fill(); x.fillStyle = hot ? '#0d1117' : '#e6edf3'; x.font = '600 13px system-ui'; x.textAlign = 'center'; x.fillText(s, cx, cy + 5); }
+function card(x, cx, cy, wd, ht) { x.fillStyle = '#151b24f2'; x.strokeStyle = '#263040'; x.beginPath(); x.roundRect(cx - wd / 2, cy - ht / 2, wd, ht, 10); x.fill(); x.stroke(); }
+function txt(x, s, cx, cy, c = '#e6edf3', f = '600 14px system-ui') { x.fillStyle = c; x.font = f; x.textAlign = 'center'; x.fillText(s, cx, cy); }
+// The planet seen from above, with its pads.
+function planetMap(x, w, h, sel = -1, hover = -1, opts = {}) {
+  x.fillStyle = '#0b0f16'; x.fillRect(0, 0, w, h);
+  const cx = w * (opts.cx ?? 0.5), cy = h / 2, R = Math.min(w * (opts.rw ?? 0.42), h * 0.44);
+  const q = x.createRadialGradient(cx - R * 0.3, cy - R * 0.3, R * 0.1, cx, cy, R); q.addColorStop(0, '#9a958c'); q.addColorStop(1, '#3e3b37'); x.fillStyle = q; x.beginPath(); x.arc(cx, cy, R, 0, TAU); x.fill();
+  const r = rnd(11); x.save(); x.beginPath(); x.arc(cx, cy, R, 0, TAU); x.clip();
+  for (let i = 0; i < 30; i++) { const a = cx + (r() - 0.5) * 2 * R, b = cy + (r() - 0.5) * 2 * R, rr = 3 + r() * R * 0.12; x.strokeStyle = '#0004'; x.lineWidth = 2; x.beginPath(); x.arc(a, b, rr, 0, TAU); x.stroke(); x.fillStyle = '#ffffff10'; x.beginPath(); x.arc(a - 1, b - 1, rr * 0.8, 0, TAU); x.fill(); }
+  x.restore();
+  const pts = PADS.map((p) => [cx + (p.x - 0.5) * 2 * R * 0.8, cy + (p.y - 0.5) * 2 * R * 0.8]);
+  PADS.forEach((p, i) => {
+    const [px, py] = pts[i], on = i === sel || i === hover;
+    if (p.base && opts.base !== false) { x.fillStyle = '#7ff3ff'; x.fillRect(px - 9, py - 22, 18, 10); x.fillStyle = '#0d1117'; x.font = '700 8px system-ui'; x.textAlign = 'center'; x.fillText('BASE', px, py - 14); }
+    x.fillStyle = DIFF[p.d]; x.beginPath(); x.arc(px, py, on ? 9 : 6, 0, TAU); x.fill(); x.strokeStyle = on ? '#fff' : '#0008'; x.lineWidth = 2; x.stroke();
+    if (on || opts.names) { x.font = '600 12px system-ui'; const m = x.measureText(p.n).width; x.fillStyle = '#000b'; x.fillRect(px + 12, py - 10, m + 10, 18); x.fillStyle = '#e6edf3'; x.textAlign = 'left'; x.fillText(p.n, px + 17, py + 3); }
+  });
+  return pts;
+}
+
+const STEPS = [
+  { t: 'Today: no way out', p: 'While you play, the only exit is reloading the page. Esc just frees the mouse.', draw(x, w, h) { game(x, w, h); txt(x, 'reload the page to leave?', w / 2, 30, '#ffd27a'); } },
+  { t: 'Today: one pad per run', p: 'Once you have landed, the planet\'s screen shows only "Continue" at that pad. To land somewhere else you must lose your crew and start a new run.', draw(x, w, h) { x.fillStyle = '#0b0f16'; x.fillRect(0, 0, w, h); card(x, w / 2, h / 2, 360, 200); txt(x, 'Moon  moon-1001', w / 2, h / 2 - 60); txt(x, 'Your crew is down at Grey Shelf: 3 left.', w / 2, h / 2 - 25, '#8b97a6', '13px system-ui'); btn(x, w / 2, h / 2 + 15, 260, 'Continue', true); txt(x, 'Back to the planets', w / 2, h / 2 + 70, '#7ff3ff', '13px system-ui'); } },
+  { t: 'Try it: pick a landing zone on the planet', p: 'Hover a pad to see its name and how hard it is; click to choose it. Your base is marked. (Whether you keep your base, crew and gear when you move is question 3.)', live: true },
+];
+
+function LIVE(stage) {
+  const cv = document.createElement('canvas'); stage.appendChild(cv);
+  let hover = -1, sel = 0, pts = [], ctx, w, h;
+  const draw = () => {
+    [ctx, w, h] = fit(cv); pts = planetMap(ctx, w, h, sel, hover, { cx: 0.36, rw: 0.3 });
+    card(ctx, w * 0.8, h / 2, 300, 230); const p = PADS[hover >= 0 ? hover : sel];
+    txt(ctx, 'Moon · moon-1001', w * 0.8, h / 2 - 85, '#8b97a6', '13px system-ui');
+    txt(ctx, p.n, w * 0.8, h / 2 - 55, '#e6edf3', '700 18px system-ui');
+    txt(ctx, `${DIFFN[p.d]}${p.base ? ' · your base is here' : ''}`, w * 0.8, h / 2 - 28, DIFF[p.d], '600 13px system-ui');
+    btn(ctx, w * 0.8, h / 2 + 20, 240, p.base ? 'Continue here' : 'Land here', true);
+    txt(ctx, 'Back to the planets', w * 0.8, h / 2 + 80, '#7ff3ff', '13px system-ui');
+  };
+  cv.onmousemove = (e) => { const b = cv.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top; const i = pts.findIndex(([a, c]) => Math.hypot(a - mx, c - my) < 14); if (i !== hover) { hover = i; cv.style.cursor = i >= 0 ? 'pointer' : ''; draw(); } };
+  cv.onclick = () => { if (hover >= 0) { sel = hover; draw(); } };
+  new ResizeObserver(draw).observe(cv);
+}
+function still(cv, fn) { const re = () => { const [ctx, w, h] = fit(cv); fn(ctx, w, h); }; new ResizeObserver(re).observe(cv); re(); }
+
+const QUESTIONS = [
+  { q: 'Where is the back button?', opts: [
+    { t: 'In a pause menu on Esc', d: 'Esc frees the mouse and shows a small menu: Resume, Back to the planets. Nothing on screen while you play.', draw(x, w, h) { game(x, w, h, 0.6); card(x, w / 2, h / 2, 220, 130); txt(x, 'Paused', w / 2, h / 2 - 35); btn(x, w / 2, h / 2 - 2, 180, 'Resume'); btn(x, w / 2, h / 2 + 38, 180, 'Back to the planets', true); } },
+    { t: 'A button in a corner', d: 'Always on screen in the top-left, click it once the mouse is free (Esc).', draw(x, w, h) { game(x, w, h); btn(x, 70, 26, 120, '← Planets', true); } },
+    { t: 'Both', d: 'The corner button and the Esc menu.', draw(x, w, h) { game(x, w, h, 0.6); btn(x, 70, 26, 120, '← Planets', true); card(x, w / 2, h / 2 + 10, 200, 110); txt(x, 'Paused', w / 2, h / 2 - 22); btn(x, w / 2, h / 2 + 8, 160, 'Resume'); btn(x, w / 2, h / 2 + 46, 160, 'Back to the planets', true); } },
+  ] },
+  { q: 'Leaving: ask first?', opts: [
+    { t: 'Just go', d: 'Everything is saved as you play, so it saves once more and goes straight to the planet list.', draw(x, w, h) { x.fillStyle = '#0b0f16'; x.fillRect(0, 0, w, h); card(x, w / 2, h / 2, 260, 150); txt(x, 'Choose a planet', w / 2, h / 2 - 40); btn(x, w / 2, h / 2, 200, 'Moon'); btn(x, w / 2, h / 2 + 40, 200, 'Storm world'); txt(x, 'saved ✓', w - 50, 24, '#4fd27a', '600 12px system-ui'); } },
+    { t: 'Ask "Leave? Your progress is saved."', d: 'One extra click, so a stray press never throws you out mid-dig.', draw(x, w, h) { game(x, w, h, 0.6); card(x, w / 2, h / 2, 280, 130); txt(x, 'Leave? Your progress is saved.', w / 2, h / 2 - 25); btn(x, w / 2 - 65, h / 2 + 25, 110, 'Stay'); btn(x, w / 2 + 65, h / 2 + 25, 110, 'Leave', true); } },
+  ] },
+  { q: 'You land at another zone on a planet you already play. What comes with you?', opts: [
+    { t: 'Everything moves, the base stays', d: 'One run per planet. Crew, suit, backpack and the mule fly with you; buildings and what you dug stay where they are, and you can land back at your base later.', draw(x, w, h) { const pts = planetMap(x, w, h, 1, -1, {}); x.strokeStyle = '#7ff3ff'; x.setLineDash([5, 4]); x.lineWidth = 2; x.beginPath(); x.moveTo(pts[0][0], pts[0][1]); x.quadraticCurveTo((pts[0][0] + pts[1][0]) / 2, pts[1][1] - 40, pts[1][0], pts[1][1]); x.stroke(); x.setLineDash([]); txt(x, 'crew + gear fly over', w / 2, 22, '#7ff3ff', '600 12px system-ui'); } },
+    { t: 'Each zone is its own run', d: 'Every landing zone keeps its own save: its own crew, base and gear. Switching is like picking up a different game on the same planet.', draw(x, w, h) { const pts = planetMap(x, w, h, -1, -1, { base: false }); [0, 1, 4].forEach((i, k) => { x.fillStyle = ['#7ff3ff', '#b8ff9a', '#ffd27a'][k]; x.fillRect(pts[i][0] - 10, pts[i][1] - 24, 20, 12); x.fillStyle = '#0d1117'; x.font = '700 8px system-ui'; x.textAlign = 'center'; x.fillText(`RUN ${k + 1}`, pts[i][0], pts[i][1] - 15); }); } },
+    { t: 'Starting over', d: 'Landing elsewhere ends the run on this planet: a warning first, then everything here is wiped and you start fresh at the new zone.', draw(x, w, h) { x.fillStyle = '#0b0f16'; x.fillRect(0, 0, w, h); card(x, w / 2, h / 2, 300, 140); txt(x, 'Land at Basin Rim?', w / 2, h / 2 - 35); txt(x, 'Your base, crew and digging here are lost.', w / 2, h / 2 - 10, '#ffd27a', '13px system-ui'); btn(x, w / 2 - 70, h / 2 + 35, 120, 'Cancel'); btn(x, w / 2 + 70, h / 2 + 35, 120, 'Start over', true, '#7a2a24'); } },
+  ] },
+  { q: 'How do you pick the zone?', opts: [
+    { t: 'On a map of the planet', d: 'The planet from above with its pads as coloured dots, as in step 3. You see where they are and how far from your base.', draw(x, w, h) { planetMap(x, w, h, 1, -1, { names: true }); } },
+    { t: 'From a list', d: 'Today\'s list of pads by difficulty and distance, with your base on top.', draw(x, w, h) { x.fillStyle = '#0b0f16'; x.fillRect(0, 0, w, h); card(x, w / 2, h / 2, 300, 175); PADS.slice(0, 4).forEach((p, i) => { const y = h / 2 - 60 + i * 38; x.fillStyle = '#243246'; x.beginPath(); x.roundRect(w / 2 - 130, y - 14, 260, 30, 6); x.fill(); x.fillStyle = DIFF[p.d]; x.beginPath(); x.arc(w / 2 - 115, y + 1, 5, 0, TAU); x.fill(); x.fillStyle = '#e6edf3'; x.font = '600 13px system-ui'; x.textAlign = 'left'; x.fillText(p.n + (p.base ? '  · base' : ''), w / 2 - 102, y + 5); x.fillStyle = '#8b97a6'; x.textAlign = 'right'; x.fillText(DIFFN[p.d], w / 2 + 120, y + 5); }); } },
+    { t: 'Map and list side by side', d: 'The map on the left, the list on the right; hovering one lights up the other.', draw(x, w, h) { planetMap(x, w, h, 1, -1, { cx: 0.3, rw: 0.27 }); PADS.slice(0, 4).forEach((p, i) => { const y = 40 + i * 34; x.fillStyle = i === 1 ? '#7ff3ff' : '#243246'; x.fillRect(w * 0.6, y - 12, w * 0.36, 26); x.fillStyle = i === 1 ? '#0d1117' : '#e6edf3'; x.font = '600 12px system-ui'; x.textAlign = 'left'; x.fillText(p.n, w * 0.6 + 8, y + 5); }); } },
+  ] },
+];
+
+const main = document.querySelector('main');
+STEPS.forEach((s, i) => {
+  const el = document.createElement('section'); el.className = 'step' + (s.live ? ' wide' : '');
+  el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.live ? '' : '<canvas></canvas>'}</div>`;
+  main.appendChild(el);
+  if (s.live) LIVE(el.querySelector('.stage')); else still(el.querySelector('canvas'), s.draw);
+});
+const picks = {}, notes = {};
+QUESTIONS.forEach((q, qi) => {
+  const el = document.createElement('section'); el.className = 'step wide q';
+  el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini"><canvas></canvas></div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note (optional)"></textarea>`;
+  main.appendChild(el);
+  el.querySelectorAll('.opt').forEach((o, k) => {
+    still(o.querySelector('canvas'), q.opts[k].draw);
+    o.onclick = () => { picks[qi] = [k]; el.querySelectorAll('.opt').forEach((x2, j) => x2.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+  });
+  el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+});
+const send = document.createElement('section'); send.className = 'step wide sendbox'; send.id = 'send';
+send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+main.appendChild(send);
+const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+const letters = (a) => a.map((k) => String.fromCharCode(65 + k)).join('');
+function bar() {
+  const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+  const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] ? letters(picks[i]) : '?'}`).join(', ');
+  send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+  send.querySelector('button').disabled = !all;
+  sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+}
+bar();
+send.querySelector('button').onclick = async () => {
+  const st = send.querySelector('.st');
+  const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letters(picks[i]), choice: picks[i].map((k) => q.opts[k].t).join(' + '), note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+  const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+  try {
+    const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+  } catch {
+    try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+    catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+    st.className = 'st warn';
+  }
+};
+</script></body></html>

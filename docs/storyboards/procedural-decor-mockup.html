@@ -1,0 +1,263 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Decor: made fresh for every piece, and everything breaks</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:300px}.stage.tall{height:380px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:180px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}.bar button{font-size:13px;padding:6px 12px;background:#243246}.bar button.on{background:var(--cy);color:#0d1117}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+.hud{position:absolute;right:10px;top:10px;font:600 12px/1.5 ui-monospace,Consolas,monospace;color:#dff3ff;background:#0008;border:1px solid #fff2;border-radius:6px;padding:4px 8px;pointer-events:none}
+.keys{position:absolute;left:10px;bottom:10px;font:600 12px system-ui;color:#cfe;background:#0008;border-radius:6px;padding:4px 8px;pointer-events:none}
+.multi{font:600 12px system-ui;color:var(--cy);margin-left:8px}
+</style></head><body>
+<header><h1>Decor made fresh for every piece, and every piece breaks</h1>
+<p>Today rocks come from a handful of fixed shapes per world, and the other kinds all use one stock shape each (one cone, one cylinder, one box, only resized). Only the laser touches decor: vents refuse it, meteorites and geodes need Laser 2, and the charge, borer and vehicle pass through. Steps 1–2 show the idea, step 3 is a <b>try it</b> field. Six questions below: click your picks, then press Send my answers.</p></header>
+<main></main>
+<script>
+const BOARD = 'procedural-decor';
+const TAU = Math.PI * 2;
+function fit(cv) { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = r.width * d; cv.height = r.height * d; const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); return [x, r.width, r.height]; }
+function rnd(s) { s = (s * 2654435761) >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+const WORLDS = {
+  moon: { name: 'Moon', top: '#05070b', bot: '#1c2028', gr: '#6d6a66', rock: '#8b8780', kinds: ['rock', 'rock', 'rock', 'meteorite', 'glass', 'rock', 'iceBoulder', 'wreck'] },
+  storm: { name: 'Storm world', top: '#3a2418', bot: '#a0643c', gr: '#8a5a3c', rock: '#9a6a4c', kinds: ['rock', 'pillar', 'rock', 'concretion', 'pillar', 'rock', 'geode', 'wreck'] },
+  giant: { name: 'Giant', top: '#20182a', bot: '#5a4a3a', gr: '#4a4440', rock: '#4c4a48', kinds: ['rock', 'basalt', 'vent', 'sulfur', 'basalt', 'rock', 'geode', 'wreck'] },
+  ice: { name: 'Ice moon', top: '#08101c', bot: '#2a4258', gr: '#a8c4d8', rock: '#7d8a96', kinds: ['iceBoulder', 'iceSpike', 'rock', 'stainedIce', 'iceSpike', 'vent', 'iceBoulder', 'wreck'] },
+  asteroid: { name: 'Asteroid', top: '#040406', bot: '#14141a', gr: '#3a3836', rock: '#4a4642', kinds: ['rock', 'rock', 'meteorite', 'glass', 'rock', 'rock', 'meteorite', 'wreck'] },
+};
+const COL = { meteorite: '#3b3734', iceBoulder: '#bfe6ff', iceSpike: '#d8f0ff', geode: '#6c6660', pillar: '#a5785a', basalt: '#35383d', vent: '#8a7a3a', wreck: '#9aa3ad', glass: '#2a2b30', concretion: '#5a3a2c', sulfur: '#d8c24a', stainedIce: '#b08a6a' };
+const NAME = { rock: 'Rock', meteorite: 'Meteorite', iceBoulder: 'Ice boulder', iceSpike: 'Ice spikes', geode: 'Crystal geode', pillar: 'Wind pillar', basalt: 'Basalt columns', vent: 'Gas vent', wreck: 'Old probe', glass: 'Impact glass', concretion: 'Iron concretion', sulfur: 'Sulfur crust', stainedIce: 'Salt-stained ice' };
+function shade(hex, k) { const n = parseInt(hex.slice(1), 16), f = (v) => Math.max(0, Math.min(255, Math.round(v * k))); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; }
+function sky(x, w, h, g, W) {
+  let q = x.createLinearGradient(0, 0, 0, g); q.addColorStop(0, W.top); q.addColorStop(1, W.bot); x.fillStyle = q; x.fillRect(0, 0, w, g);
+  q = x.createLinearGradient(0, g, 0, h); q.addColorStop(0, W.gr); q.addColorStop(1, shade(W.gr, 0.45)); x.fillStyle = q; x.fillRect(0, g, w, h - g);
+  x.fillStyle = '#ffffff22'; x.fillRect(0, g, w, 2);
+}
+// ---------- procedural side-view shapes: every piece from its own seed ----------
+// A lumpy outline over the ground: n points on a half ellipse, each pushed in or out by the seed.
+function lumpPts(r, w, h, n, rough) {
+  const pts = [], lean = (r() - 0.5) * 0.5;
+  for (let i = 0; i <= n; i++) { const a = Math.PI + (i / n) * Math.PI, k = 1 - rough / 2 + rough * r(); pts.push([Math.cos(a) * w / 2 * k + lean * w * Math.sin(-a) * 0.3, Math.sin(a) * h * (0.85 + 0.3 * r()) * k]); }
+  return pts;
+}
+function poly(x, cx, g, pts, fill) { x.beginPath(); pts.forEach(([px, py], i) => (i ? x.lineTo(cx + px, g + py) : x.moveTo(cx + px, g + py))); x.closePath(); x.fillStyle = fill; x.fill(); }
+function facets(x, cx, g, pts, col, r) {
+  // Flat-shaded faces: fan from a point inside, lit from the upper left.
+  const ix = (r() - 0.5) * 0.3 * Math.abs(pts[0][0] * 2), iy = Math.min(...pts.map((p) => p[1])) * (0.35 + 0.2 * r());
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[i + 1], nx = -(by - ay), ny = bx - ax, len = Math.hypot(nx, ny) || 1;
+    const lit = 0.75 + 0.45 * ((-nx * 0.6 - ny * 0.8) / len);
+    x.beginPath(); x.moveTo(cx + ix, g + iy); x.lineTo(cx + ax, g + ay); x.lineTo(cx + bx, g + by); x.closePath(); x.fillStyle = shade(col, lit); x.fill();
+  }
+}
+const GEN = {
+  rock(x, p, W) { const r = rnd(p.seed); const pts = lumpPts(r, p.w, p.h, 6 + Math.floor(r() * 7), 0.45); poly(x, p.x, p.g, pts, W.rock); facets(x, p.x, p.g, pts, W.rock, r); if (r() < 0.5) { x.strokeStyle = '#0005'; x.lineWidth = 1; x.beginPath(); x.moveTo(p.x - p.w * 0.1, p.g - p.h * 0.8); x.lineTo(p.x + p.w * (r() - 0.3) * 0.3, p.g - p.h * 0.3); x.stroke(); } },
+  meteorite(x, p) { const r = rnd(p.seed); x.fillStyle = '#0004'; x.beginPath(); x.ellipse(p.x, p.g + 2, p.w * 1.1, p.h * 0.18, 0, 0, TAU); x.fill(); const pts = lumpPts(r, p.w, p.h, 12, 0.25); poly(x, p.x, p.g, pts, COL.meteorite); facets(x, p.x, p.g, pts, '#4a4440', r); for (let i = 0, n = 3 + Math.floor(r() * 5); i < n; i++) { x.fillStyle = '#0006'; x.beginPath(); x.ellipse(p.x + (r() - 0.5) * p.w * 0.6, p.g - p.h * (0.2 + 0.5 * r()), p.w * 0.06 + r() * p.w * 0.05, p.h * 0.06, 0, 0, TAU); x.fill(); } x.fillStyle = '#c8d0d888'; x.fillRect(p.x - p.w * 0.15, p.g - p.h * 0.75, p.w * 0.08, 2); },
+  iceBoulder(x, p) { const r = rnd(p.seed); const pts = lumpPts(r, p.w, p.h, 5 + Math.floor(r() * 4), 0.35); poly(x, p.x, p.g, pts, COL.iceBoulder); facets(x, p.x, p.g, pts, '#a8d4f0', r); x.strokeStyle = '#ffffffaa'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(p.x - p.w * 0.2, p.g - p.h * 0.7); x.lineTo(p.x, p.g - p.h * 0.4); x.lineTo(p.x + p.w * 0.1, p.g - p.h * 0.55); x.stroke(); },
+  iceSpike(x, p) { const r = rnd(p.seed), n = 2 + Math.floor(r() * 4); for (let i = 0; i < n; i++) { const bx = p.x + (i / Math.max(1, n - 1) - 0.5) * p.w * 0.8, bw = p.w * (0.15 + 0.12 * r()), bh = p.h * (0.45 + 0.55 * r()), tip = (r() - 0.5) * bw * 0.8; x.fillStyle = shade(COL.iceSpike, 0.8 + 0.25 * r()); x.beginPath(); x.moveTo(bx - bw, p.g); x.lineTo(bx + tip, p.g - bh); x.lineTo(bx + bw, p.g); x.fill(); x.fillStyle = '#ffffff55'; x.beginPath(); x.moveTo(bx - bw * 0.2, p.g); x.lineTo(bx + tip, p.g - bh); x.lineTo(bx + bw * 0.15, p.g); x.fill(); } },
+  geode(x, p) { const r = rnd(p.seed); const pts = lumpPts(r, p.w, p.h, 10, 0.3); poly(x, p.x, p.g, pts, COL.geode); facets(x, p.x, p.g, pts, COL.geode, r); const cr = ['#c58cff', '#e3c4ff', '#9a5cf0', '#7fd8ff'], base = Math.floor(r() * 4); x.fillStyle = '#1a1420'; x.beginPath(); x.ellipse(p.x, p.g - p.h * 0.45, p.w * 0.25, p.h * 0.3, 0, 0, TAU); x.fill(); for (let i = 0, n = 5 + Math.floor(r() * 6); i < n; i++) { const a = -Math.PI / 2 + (r() - 0.5) * 2.4, L = p.h * (0.12 + 0.18 * r()), ox = p.x + (r() - 0.5) * p.w * 0.3, oy = p.g - p.h * 0.32; x.fillStyle = cr[(base + i) % (r() < 0.7 ? 1 : 4)]; x.beginPath(); x.moveTo(ox - 2, oy); x.lineTo(ox + Math.cos(a) * L, oy + Math.sin(a) * L); x.lineTo(ox + 2, oy); x.fill(); } },
+  pillar(x, p) { const r = rnd(p.seed), bands = 4 + Math.floor(r() * 5); let y = p.g; const sw = p.w * (0.25 + 0.15 * r()); for (let i = 0; i < bands; i++) { const bh = (p.h * 0.78) / bands, k = 0.7 + 0.45 * Math.sin(i * 1.7 + r() * 3) * 0.5 + (i === bands - 1 ? -0.15 : 0); x.fillStyle = shade(COL.pillar, 0.75 + 0.35 * r()); x.fillRect(p.x - sw * k, y - bh, sw * k * 2, bh + 0.5); y -= bh; } const cap = lumpPts(r, p.w * (0.7 + 0.4 * r()), p.h * 0.22, 9, 0.3); poly(x, p.x, y + 2, cap.map(([a, b]) => [a, b]), '#5b4a3e'); facets(x, p.x, y + 2, cap, '#5b4a3e', r); },
+  basalt(x, p) { const r = rnd(p.seed), n = 2 + Math.floor(r() * 5), cw = p.w / n; for (let i = 0; i < n; i++) { const hh = p.h * (0.35 + 0.65 * r()), cx0 = p.x - p.w / 2 + i * cw, tilt = (r() - 0.5) * 6; x.fillStyle = shade(COL.basalt, 0.8 + 0.4 * (i % 2 ? 0.3 : 0.8)); x.beginPath(); x.moveTo(cx0, p.g); x.lineTo(cx0, p.g - hh); x.lineTo(cx0 + cw * 0.5, p.g - hh - tilt); x.lineTo(cx0 + cw, p.g - hh); x.lineTo(cx0 + cw, p.g); x.fill(); x.fillStyle = '#ffffff18'; x.fillRect(cx0, p.g - hh, cw * 0.35, hh); if (r() < 0.5) { x.fillStyle = '#0004'; x.fillRect(cx0, p.g - hh * (0.3 + 0.4 * r()), cw, 1.5); } } },
+  vent(x, p, W, t = 0) { const r = rnd(p.seed); const pts = []; for (let i = 0; i <= 12; i++) { const s = i / 12 - 0.5, k = 0.85 + 0.3 * r(); pts.push([s * p.w, -p.h * (1 - Math.pow(Math.abs(s) * 2, 0.7 + r() * 0.6)) * k]); } pts.push([p.w / 2, 0]); poly(x, p.x, p.g, pts, COL.vent); facets(x, p.x, p.g, pts, COL.vent, r); x.fillStyle = '#e8d86a'; for (let i = 0; i < 6; i++) { x.beginPath(); x.arc(p.x + (r() - 0.5) * p.w * 0.5, p.g - p.h * (0.4 + 0.5 * r()), 1.5 + r() * 2, 0, TAU); x.fill(); } if (!p.dead) for (let i = 0; i < 4; i++) { const k = ((t / 1800 + i / 4) % 1); x.fillStyle = `rgba(235,235,210,${0.35 * (1 - k)})`; x.beginPath(); x.arc(p.x + Math.sin(k * 5 + i) * 5, p.g - p.h - k * 50, 4 + k * 14, 0, TAU); x.fill(); } },
+  wreck(x, p) { const r = rnd(p.seed), tilt = (r() - 0.5) * 0.35, bw = p.w * 0.55, bh = p.h * 0.55; x.save(); x.translate(p.x, p.g); x.rotate(tilt); x.fillStyle = '#7f8892'; x.fillRect(-bw / 2, -bh, bw, bh); x.fillStyle = '#5b636c'; for (let i = 0; i < 3; i++) x.fillRect(-bw / 2 + 3, -bh + 4 + i * bh / 3.2, bw - 6, 2); const wing = r() < 0.7; if (wing) { x.fillStyle = '#26406a'; x.save(); x.translate(bw / 2, -bh * 0.6); x.rotate(0.2 + r() * 0.7); x.fillRect(0, -3, p.w * (0.25 + 0.3 * r()), 6); x.restore(); } if (r() < 0.6) { x.strokeStyle = '#c8ccd2'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(-bw * 0.2, -bh); x.lineTo(-bw * 0.2 + (r() - 0.5) * 20, -bh - p.h * 0.4); x.stroke(); x.beginPath(); x.ellipse(-bw * 0.2, -bh - 6, 7, 3, 0.4, 0, Math.PI); x.stroke(); } x.fillStyle = '#c9772a'; x.fillRect(-bw / 2 + bw * r() * 0.6, -bh * 0.4, 6, 4); x.restore(); },
+  glass(x, p) { const r = rnd(p.seed); const pts = lumpPts(r, p.w, p.h, 8, 0.3); poly(x, p.x, p.g, pts, COL.glass); x.fillStyle = '#9fb8d077'; x.beginPath(); x.ellipse(p.x - p.w * 0.15, p.g - p.h * 0.65, p.w * 0.18, p.h * 0.1, -0.4, 0, TAU); x.fill(); x.strokeStyle = '#6a7a8a'; x.lineWidth = 1; x.beginPath(); x.moveTo(p.x - p.w * 0.4, p.g - p.h * 0.2); x.quadraticCurveTo(p.x, p.g - p.h * (0.6 + r() * 0.3), p.x + p.w * 0.35, p.g - p.h * 0.25); x.stroke(); },
+  concretion(x, p) { const r = rnd(p.seed), n = 1 + Math.floor(r() * 3); for (let i = 0; i < n; i++) { const rr = p.h * (0.35 + 0.25 * r()), ox = p.x + (i - (n - 1) / 2) * rr * 1.3; const q = x.createRadialGradient(ox - rr * 0.3, p.g - rr * 1.2, 1, ox, p.g - rr * 0.8, rr); q.addColorStop(0, '#8a5a40'); q.addColorStop(1, COL.concretion); x.fillStyle = q; x.beginPath(); x.arc(ox, p.g - rr * 0.8, rr, 0, TAU); x.fill(); x.strokeStyle = '#3a2418aa'; x.beginPath(); x.arc(ox, p.g - rr * 0.8, rr * 0.7, -2.5, -0.6); x.stroke(); } },
+  sulfur(x, p) { const r = rnd(p.seed); const pts = lumpPts(r, p.w, p.h * 0.6, 14, 0.5); poly(x, p.x, p.g, pts, COL.sulfur); facets(x, p.x, p.g, pts, COL.sulfur, r); x.fillStyle = '#fff2a0'; for (let i = 0; i < 8; i++) { const ox = p.x + (r() - 0.5) * p.w * 0.7, oy = p.g - p.h * 0.3 * r(); x.beginPath(); x.moveTo(ox - 2, oy); x.lineTo(ox, oy - 4 - r() * 6); x.lineTo(ox + 2, oy); x.fill(); } },
+  stainedIce(x, p) { const r = rnd(p.seed); const pts = lumpPts(r, p.w, p.h, 6, 0.3); poly(x, p.x, p.g, pts, '#c9d8e4'); facets(x, p.x, p.g, pts, '#c9d8e4', r); x.fillStyle = '#b06a3a66'; for (let i = 0; i < 3; i++) { x.beginPath(); x.ellipse(p.x + (r() - 0.5) * p.w * 0.5, p.g - p.h * r() * 0.7, p.w * 0.2, p.h * 0.06, (r() - 0.5), 0, TAU); x.fill(); } },
+};
+// Today's look: one stock shape per kind, only resized; rocks from 3 fixed shapes.
+function stock(x, kind, cx, g, s, W, i) {
+  if (kind === 'rock') { GEN.rock(x, { x: cx, g, w: 50 * s, h: 30 * s, seed: 11 + (i % 3) }, W); return; }
+  if (kind === 'basalt') { x.fillStyle = COL.basalt; x.fillRect(cx - 14 * s, g - 50 * s, 28 * s, 50 * s); x.fillStyle = '#ffffff18'; x.fillRect(cx - 14 * s, g - 50 * s, 9 * s, 50 * s); return; }
+  if (kind === 'iceSpike') { x.fillStyle = COL.iceSpike; x.beginPath(); x.moveTo(cx - 14 * s, g); x.lineTo(cx, g - 55 * s); x.lineTo(cx + 14 * s, g); x.fill(); }
+}
+// ---------- breaking: a piece cracks, then splits into smaller pieces of itself, down to rubble ----------
+const CHUNKY = new Set(['rock', 'meteorite', 'iceBoulder', 'glass', 'stainedIce', 'geode', 'concretion', 'sulfur']);
+function chunkKind(k) { return CHUNKY.has(k) ? k : k === 'iceSpike' ? 'iceBoulder' : k === 'wreck' ? 'scrap' : k === 'vent' ? 'sulfur' : 'rock'; }
+GEN.scrap = (x, p) => { const r = rnd(p.seed); x.save(); x.translate(p.x, p.g); x.rotate((r() - 0.5) * 0.8); x.fillStyle = shade('#9aa3ad', 0.7 + 0.4 * r()); x.fillRect(-p.w / 2, -p.h, p.w, p.h); x.fillStyle = '#5b636c'; x.fillRect(-p.w / 2 + 2, -p.h + 3, p.w - 4, 1.5); x.restore(); };
+function colourOf(p, W) { return p.kind === 'rock' ? W.rock : p.kind === 'scrap' ? '#9aa3ad' : COL[p.kind] ?? W.rock; }
+
+// ---------- STEPS ----------
+const STEPS = [
+  { t: 'Today: the same few shapes, again and again', p: 'Rocks come from 3–6 fixed shapes per world; basalt is always one hex column, ice spikes always one cone. Turned and resized, but you start to recognise them.', draw(x, w, h) {
+    const W = WORLDS.giant, g = h * 0.78; sky(x, w, h, g, W);
+    for (let i = 0; i < 6; i++) stock(x, 'rock', w * (0.07 + i * 0.085), g, 1 + (i % 2) * 0.35, W, i);
+    for (let i = 0; i < 4; i++) stock(x, 'basalt', w * (0.6 + i * 0.1), g, 1.3 + (i % 2) * 0.5, W, i);
+    x.fillStyle = '#ffd27a'; x.font = '600 13px system-ui'; x.textAlign = 'center'; x.fillText('3 rock shapes, repeated', w * 0.28, 24); x.fillText('1 column shape, resized', w * 0.75, 24);
+  } },
+  { t: 'Procedural: every piece built from its own number', p: 'Each piece grows from a seed: its outline, its facets, how many columns or spikes, cracks, crystal clusters, a bent antenna. No two match, and the same place always grows the same piece.', draw(x, w, h) {
+    const W = WORLDS.giant, g = h * 0.78; sky(x, w, h, g, W);
+    for (let i = 0; i < 6; i++) GEN.rock(x, { x: w * (0.07 + i * 0.085), g, w: (40 + (i * 37) % 30) * 1.5, h: (22 + (i * 23) % 25) * 1.7, seed: 100 + i * 7 }, W);
+    for (let i = 0; i < 4; i++) GEN.basalt(x, { x: w * (0.6 + i * 0.1), g, w: (30 + (i * 13) % 20) * 1.6, h: (40 + (i * 29) % 40) * 1.8, seed: 300 + i * 5 }, W);
+    x.fillStyle = '#7ff3ff'; x.font = '600 13px system-ui'; x.textAlign = 'center'; x.fillText('6 rocks, 6 shapes', w * 0.28, 24); x.fillText('every cluster different', w * 0.75, 24);
+  } },
+  { t: 'Try it: reroll the ground, then break anything', p: 'Pick a world and press New ground to grow a fresh field. Pick Laser and hold the mouse on a piece: it cracks, then splits into smaller pieces of itself that you can break again, down to rubble you walk over. Pick Charge and click: everything near the blast breaks at once. Vents and probes break too.', live: true, wide: true },
+];
+
+// ---------- live field ----------
+function LIVE(stage) {
+  stage.classList.add('tall');
+  const bar = document.createElement('div'); bar.className = 'bar'; stage.before(bar);
+  let world = 'giant', tool = 'laser', seed = 1, pieces = [], bits = [], lumps = 0, mx = -1, my = -1, down = false, flash = null;
+  const mk = (label, fn, group) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { fn(); if (group) bar.querySelectorAll(`[data-g="${group}"]`).forEach((o) => o.classList.toggle('on', o === b)); }; if (group) b.dataset.g = group; bar.appendChild(b); return b; };
+  Object.keys(WORLDS).forEach((k) => { const b = mk(WORLDS[k].name, () => { world = k; grow(); }, 'w'); if (k === world) b.classList.add('on'); });
+  mk('New ground ↻', () => { seed++; grow(); });
+  const sep = document.createElement('span'); sep.style.width = '20px'; bar.appendChild(sep);
+  mk('Laser (hold)', () => { tool = 'laser'; }, 't').classList.add('on');
+  mk('Charge (click)', () => { tool = 'charge'; }, 't');
+  const cv = document.createElement('canvas'); stage.appendChild(cv);
+  const hud = document.createElement('div'); hud.className = 'hud'; stage.appendChild(hud);
+  const keys = document.createElement('div'); keys.className = 'keys'; keys.textContent = 'Hover: name · Laser: hold on a piece · Charge: click'; stage.appendChild(keys);
+  let W = WORLDS[world], ctx, w, h, g;
+  function grow() {
+    W = WORLDS[world]; [ctx, w, h] = fit(cv); g = h * 0.8; pieces = []; bits = []; lumps = 0;
+    const r = rnd(seed * 977 + world.length * 31); let px = 40;
+    while (px < w - 40) {
+      const kind = W.kinds[Math.floor(r() * W.kinds.length)], big = kind === 'wreck' ? 1.4 : kind === 'pillar' || kind === 'basalt' || kind === 'iceSpike' ? 1.2 : 0.6 + r() * 0.9;
+      const pw = (kind === 'pillar' ? 50 : kind === 'wreck' ? 80 : 46) * big, ph = (kind === 'pillar' ? 120 : kind === 'basalt' ? 90 : kind === 'iceSpike' ? 100 : kind === 'wreck' ? 70 : 40) * big * (0.7 + 0.5 * r());
+      pieces.push({ kind, x: px + pw / 2, w: pw, h: ph, seed: Math.floor(r() * 1e9), hp: 0, max: Math.max(0.6, pw * ph / 2500), gen: 0 });
+      px += pw + 10 + r() * 30;
+    }
+  }
+  function split(p) {
+    const r = rnd(p.seed + 1), n = p.w * p.h > 900 ? 2 + Math.floor(r() * 3) : 0, ck = chunkKind(p.kind);
+    lumps += Math.max(1, Math.round(p.w * p.h / 1500));
+    for (let i = 0; i < 10; i++) bits.push({ x: p.x + (r() - 0.5) * p.w, y: g - p.h * r(), vx: (r() - 0.5) * 3, vy: -1 - r() * 3, s: 2 + r() * 3, c: colourOf({ kind: ck }, W), life: 60 + r() * 40 });
+    pieces.splice(pieces.indexOf(p), 1);
+    if (!n) { for (let i = 0; i < 3; i++) bits.push({ x: p.x + (r() - 0.5) * p.w, y: g - 2, vx: 0, vy: 0, s: 2 + r() * 2, c: colourOf({ kind: ck }, W), life: Infinity, rubble: true }); return; }
+    for (let i = 0; i < n; i++) {
+      const cw = p.w * (0.35 + 0.2 * r()), chh = Math.min(p.h, cw) * (0.5 + 0.4 * r());
+      pieces.push({ kind: ck, x: p.x + (i / Math.max(1, n - 1) - 0.5) * p.w * 0.9, w: cw, h: chh, seed: Math.floor(r() * 1e9), hp: 0, max: Math.max(0.4, cw * chh / 2500), gen: p.gen + 1, vx: (r() - 0.5) * 2, lift: 18 + r() * 20, vy: -2 });
+    }
+  }
+  const hit = () => pieces.slice().reverse().find((p) => Math.abs(mx - p.x) < p.w / 2 && my < g + 4 && my > g - p.h - 6);
+  cv.onmousemove = (e) => { const b = cv.getBoundingClientRect(); mx = e.clientX - b.left; my = e.clientY - b.top; };
+  cv.onmouseleave = () => { mx = -1; down = false; };
+  cv.onmousedown = () => { down = true; if (tool === 'charge') { flash = { x: mx, y: my, t: 0 }; pieces.filter((p) => Math.hypot(p.x - mx, g - p.h / 2 - my) < 110).forEach(split); } };
+  window.addEventListener('mouseup', () => { down = false; });
+  new ResizeObserver(grow).observe(cv);
+  grow();
+  (function frame(t) {
+    sky(ctx, w, h, g, W);
+    const target = hit();
+    for (const p of pieces) {
+      if (p.lift > 0) { p.lift += p.vy; p.vy += 0.4; p.x += p.vx; if (p.lift <= 0) { p.lift = 0; p.vx = 0; } }
+      ctx.save(); ctx.translate(0, -(p.lift ?? 0));
+      (GEN[p.kind] ?? GEN.rock)(ctx, { ...p, g }, W, t);
+      if (p.hp > 0) { const r = rnd(p.seed + 9), k = p.hp / p.max; ctx.strokeStyle = '#000c'; ctx.lineWidth = 1.5; for (let i = 0; i < 1 + k * 5; i++) { let cx = p.x + (r() - 0.5) * p.w * 0.6, cy = g - p.h * (0.2 + 0.6 * r()); ctx.beginPath(); ctx.moveTo(cx, cy); for (let j = 0; j < 3; j++) { cx += (r() - 0.5) * 12; cy += (r() - 0.3) * 10; ctx.lineTo(cx, cy); } ctx.stroke(); } }
+      ctx.restore();
+    }
+    if (target && tool === 'laser') { ctx.strokeStyle = '#7ff3ff'; ctx.setLineDash([4, 3]); ctx.strokeRect(target.x - target.w / 2 - 3, g - target.h - 3, target.w + 6, target.h + 6); ctx.setLineDash([]); }
+    if (down && tool === 'laser' && target) {
+      ctx.strokeStyle = '#ff6a4a'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(0, h * 0.3); ctx.lineTo(mx, my); ctx.stroke();
+      ctx.fillStyle = '#ffd0a0'; ctx.beginPath(); ctx.arc(mx, my, 4 + Math.random() * 3, 0, TAU); ctx.fill();
+      target.hp += 0.02; if (target.hp >= target.max) split(target);
+    }
+    if (flash) { flash.t++; ctx.fillStyle = `rgba(255,210,140,${Math.max(0, 0.6 - flash.t / 30)})`; ctx.beginPath(); ctx.arc(flash.x, flash.y, 20 + flash.t * 4, 0, TAU); ctx.fill(); if (flash.t > 30) flash = null; }
+    bits = bits.filter((b) => b.life-- > 0);
+    for (const b of bits) { if (!b.rubble) { b.x += b.vx; b.y += b.vy; b.vy += 0.15; if (b.y > g - b.s / 2) { b.y = g - b.s / 2; b.vy *= -0.3; b.vx *= 0.6; } } ctx.fillStyle = b.c; ctx.fillRect(b.x - b.s / 2, b.y - b.s / 2, b.s, b.s); }
+    hud.innerHTML = `${target ? NAME[target.kind] ?? 'Probe scrap' : '—'}<br>pieces ${pieces.length} · lumps collected ${lumps}`;
+    requestAnimationFrame(frame);
+  })(0);
+}
+function anim(cv, fn) { let ctx, w, h; const re = () => ([ctx, w, h] = fit(cv)); new ResizeObserver(re).observe(cv); re(); (function f(t) { fn(ctx, w, h, t); requestAnimationFrame(f); })(0); }
+function still(cv, fn) { const re = () => { const [ctx, w, h] = fit(cv); fn(ctx, w, h, 0); }; new ResizeObserver(re).observe(cv); re(); }
+
+// ---------- question pictures ----------
+const label = (x, s, cx, cy, c = '#dff3ff') => { x.font = '600 12px system-ui'; x.textAlign = 'center'; x.fillStyle = '#000a'; const m = x.measureText(s).width; x.fillRect(cx - m / 2 - 6, cy - 13, m + 12, 18); x.fillStyle = c; x.fillText(s, cx, cy); };
+function row(x, w, h, kinds, seed0, W = WORLDS.giant, sc = 1) { const g = h * 0.82; sky(x, w, h, g, W); kinds.forEach((k, i) => { const px = w * (i + 0.5) / kinds.length, big = k === 'pillar' || k === 'basalt' || k === 'iceSpike'; GEN[k](x, { kind: k, x: px, g, w: (k === 'wreck' ? 70 : 44) * sc * 1.6, h: (big ? 90 : k === 'wreck' ? 60 : 36) * sc * 1.6, seed: seed0 + i * 13 }, W, 0); }); return g; }
+function crack(x, cx, cy, n, seed) { const r = rnd(seed); x.strokeStyle = '#000d'; x.lineWidth = 1.5; for (let i = 0; i < n; i++) { let a = cx + (r() - 0.5) * 20, b = cy + (r() - 0.5) * 16; x.beginPath(); x.moveTo(a, b); for (let j = 0; j < 3; j++) { a += (r() - 0.5) * 12; b += (r() - 0.3) * 9; x.lineTo(a, b); } x.stroke(); } }
+function man(x, cx, g, s = 0.8) { x.fillStyle = '#d8dde4'; x.fillRect(cx - 6 * s, g - 44 * s, 12 * s, 26 * s); x.fillRect(cx - 5 * s, g - 18 * s, 4 * s, 18 * s); x.fillRect(cx + 1 * s, g - 18 * s, 4 * s, 18 * s); x.fillStyle = '#9fd3ff'; x.beginPath(); x.arc(cx, g - 52 * s, 8 * s, 0, TAU); x.fill(); }
+function beam(x, a, b, c, d) { x.strokeStyle = '#ff6a4a'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); }
+function chips(x, cx, g, n, col, seed, spread = 40) { const r = rnd(seed); for (let i = 0; i < n; i++) { const s = 2 + r() * 4; x.fillStyle = shade(col, 0.7 + 0.5 * r()); x.fillRect(cx + (r() - 0.5) * spread * 2, g - s - r() * 3, s, s); } }
+
+const QUESTIONS = [
+  { q: 'How far should the shapes go?', opts: [
+    { t: 'Outline only', d: 'Each piece gets its own lumpy outline and facets. Kinds keep their simple make-up (one column, one cone).', draw(x, w, h) { row(x, w, h, ['rock', 'rock', 'meteorite', 'iceBoulder'], 41); } },
+    { t: 'Outline and surface', d: 'Plus cracks, layers in pillars, pits in meteorites, frost streaks, crystal clusters in geodes.', draw(x, w, h) { row(x, w, h, ['rock', 'meteorite', 'geode', 'pillar'], 51, WORLDS.storm); } },
+    { t: 'Outline, surface and make-up', d: 'Plus how a piece is put together: 2–6 basalt columns of different heights, a fan of ice blades, a probe with or without its wing and antenna, clumps of concretions.', draw(x, w, h) { row(x, w, h, ['basalt', 'iceSpike', 'wreck', 'concretion'], 61); } },
+  ] },
+  { q: 'How many different shapes?', opts: [
+    { t: 'A set per world', d: 'About 32 shapes for each kind on each world, picked by seed. Cheapest to draw; with that many you rarely notice a repeat.', draw(x, w, h) { const g = row(x, w, h, ['rock', 'rock', 'rock', 'rock', 'rock'], 900, WORLDS.moon, 0.9); label(x, '32 per kind', w / 2, 22); } },
+    { t: 'Big pieces unique, small from a set', d: 'Anything taller than about 1 m is built just for itself; pebbles and knee rocks come from the set. What you look at closely never repeats.', draw(x, w, h) { const W = WORLDS.moon, g = h * 0.82; sky(x, w, h, g, W); GEN.rock(x, { x: w * 0.35, g, w: 110, h: 80, seed: 77 }, W); for (let i = 0; i < 6; i++) GEN.rock(x, { x: w * (0.6 + i * 0.07), g, w: 18, h: 10, seed: 3 + (i % 2) }, W); label(x, 'one of a kind', w * 0.35, 22); label(x, 'from the set', w * 0.78, 22); } },
+    { t: 'Every piece unique', d: 'Every pebble too. Most variety; costs more memory and build time as you walk, which may show on slow machines.', draw(x, w, h) { const g = row(x, w, h, ['rock', 'rock', 'rock', 'rock', 'rock'], 1300, WORLDS.moon, 0.9); label(x, 'all different', w / 2, 22); } },
+  ] },
+  { q: 'What happens when you break a piece?', opts: [
+    { t: 'It crumbles away', d: 'It cracks as you hit it, then falls apart into chips and is gone. You get its lumps. Simple and quick.', draw(x, w, h) { const W = WORLDS.moon, g = h * 0.82; sky(x, w, h, g, W); GEN.rock(x, { x: w * 0.3, g, w: 80, h: 50, seed: 5 }, W); crack(x, w * 0.3, g - 25, 5, 3); x.fillStyle = '#7ff3ff'; x.font = '600 20px system-ui'; x.fillText('→', w * 0.52, g - 25); chips(x, w * 0.75, g, 18, W.rock, 9); } },
+    { t: 'It wears down', d: 'Every hit chips some off: it shrinks step by step until nothing is left. You see exactly how far along you are.', draw(x, w, h) { const W = WORLDS.moon, g = h * 0.82; sky(x, w, h, g, W); [1, 0.72, 0.45, 0.2].forEach((s, i) => GEN.rock(x, { x: w * (0.15 + i * 0.23), g, w: 80 * s, h: 50 * s, seed: 5 }, W)); } },
+    { t: 'It splits into smaller pieces', d: 'It cracks, then breaks into 2–4 smaller pieces of itself. Break those again, down to rubble you walk over. Small ones can be pushed and roll. (The try-it field does this.)', draw(x, w, h) { const W = WORLDS.moon, g = h * 0.82; sky(x, w, h, g, W); GEN.rock(x, { x: w * 0.2, g, w: 90, h: 55, seed: 5 }, W); crack(x, w * 0.2, g - 28, 5, 4); x.fillStyle = '#7ff3ff'; x.font = '600 20px system-ui'; x.fillText('→', w * 0.4, g - 25); [0, 1, 2].forEach((i) => GEN.rock(x, { x: w * (0.55 + i * 0.13), g, w: 40, h: 26, seed: 20 + i }, W)); chips(x, w * 0.88, g, 6, W.rock, 4, 14); } },
+  ] },
+  { q: 'Which tools break decor?', opts: [
+    { t: 'Laser and charge', d: 'The laser cuts one piece and keeps its lumps. A charge breaks everything near the blast; you keep about half the lumps, the rest is scattered.', draw(x, w, h) { const W = WORLDS.storm, g = h * 0.82; sky(x, w, h, g, W); man(x, w * 0.12, g); GEN.rock(x, { x: w * 0.4, g, w: 60, h: 40, seed: 8 }, W); beam(x, w * 0.12 + 8, g - 30, w * 0.4 - 10, g - 20); x.fillStyle = '#ffd08c99'; x.beginPath(); x.arc(w * 0.78, g - 20, 40, 0, TAU); x.fill(); chips(x, w * 0.78, g, 20, W.rock, 5, 45); } },
+    { t: 'Every tool', d: 'Laser and charge as on the left; the borer grinds through anything in its path; the vehicle crushes small pieces under its wheels and stops at big ones.', draw(x, w, h) { const W = WORLDS.storm, g = h * 0.82; sky(x, w, h, g, W); GEN.rock(x, { x: w * 0.25, g, w: 60, h: 40, seed: 8 }, W); x.fillStyle = '#c9a24a'; x.fillRect(w * 0.4, g - 34, 44, 26); x.fillStyle = '#888'; x.beginPath(); x.moveTo(w * 0.4, g - 34); x.lineTo(w * 0.33, g - 21); x.lineTo(w * 0.4, g - 8); x.fill(); x.fillStyle = '#6a6e74'; x.fillRect(w * 0.62, g - 30, 70, 18); [0, 1].forEach((i) => { x.fillStyle = '#222'; x.beginPath(); x.arc(w * 0.62 + 12 + i * 46, g - 8, 9, 0, TAU); x.fill(); }); chips(x, w * 0.62 + 35, g, 10, W.rock, 6, 30); label(x, 'borer', w * 0.42, 22); label(x, 'vehicle', w * 0.7, 22); } },
+  ] },
+  { q: 'Meteorites and geodes (Laser 2 today)', opts: [
+    { t: 'Any laser, just slower', d: 'Laser 1 breaks them in about three times as long. Same lumps and ore either way.', draw(x, w, h) { const W = WORLDS.moon, g = h * 0.82; sky(x, w, h, g, W); man(x, w * 0.15, g); GEN.meteorite(x, { x: w * 0.6, g, w: 70, h: 45, seed: 4 }, W); beam(x, w * 0.15 + 8, g - 30, w * 0.6 - 15, g - 22); crack(x, w * 0.6, g - 22, 2, 2); label(x, 'Laser 1 · 30 s', w * 0.6, 22); } },
+    { t: 'Laser 1 smashes, Laser 2 saves', d: 'Laser 1 breaks them as fast as rock but they shatter into plain rubble with no ore. Laser 2 cuts them clean and you keep the metal or crystals.', draw(x, w, h) { const W = WORLDS.moon, g = h * 0.82; sky(x, w, h, g, W); chips(x, w * 0.27, g, 16, '#4a4440', 3); label(x, 'Laser 1: rubble', w * 0.27, 22, '#ffd27a'); GEN.geode(x, { x: w * 0.72, g, w: 70, h: 50, seed: 7 }, W); label(x, 'Laser 2: crystals', w * 0.72, 22, '#b8ff9a'); } },
+  ] },
+  { q: 'Gas vents', opts: [
+    { t: 'The cone breaks, the gas keeps coming', d: 'You break the crusted cone into sulfur and rock lumps; the hole stays and still puffs, so a vent tap still works there.', draw(x, w, h, t) { const W = WORLDS.giant, g = h * 0.82; sky(x, w, h, g, W); GEN.vent(x, { x: w * 0.28, g, w: 70, h: 40, seed: 3 }, W, t); x.fillStyle = '#7ff3ff'; x.font = '600 20px system-ui'; x.fillText('→', w * 0.48, g - 20); GEN.vent(x, { x: w * 0.72, g, w: 30, h: 6, seed: 3 }, W, t); chips(x, w * 0.72, g, 10, COL.sulfur, 2, 40); }, live: true },
+    { t: 'Breaking it plugs the vent', d: 'Break a vent and it caves in for good: no more gas there, and a vent tap on it stops. Think before you blast.', draw(x, w, h) { const W = WORLDS.giant, g = h * 0.82; sky(x, w, h, g, W); chips(x, w * 0.5, g, 26, COL.vent, 8, 45); label(x, 'gone: no more gas', w * 0.5, 22, '#ffd27a'); } },
+    { t: 'It grows back', d: 'The cone breaks and the gas stops, but the vent crusts over and puffs again after a while (about a game day).', draw(x, w, h, t) { const W = WORLDS.giant, g = h * 0.82; sky(x, w, h, g, W); GEN.vent(x, { x: w * 0.28, g, w: 20, h: 6, seed: 5, dead: true }, W, t); x.fillStyle = '#7ff3ff'; x.font = '600 13px system-ui'; x.textAlign = 'center'; x.fillText('a day later →', w * 0.5, g - 20); GEN.vent(x, { x: w * 0.75, g, w: 60, h: 34, seed: 5 }, W, t); }, live: true },
+  ] },
+];
+
+// ---------- build page ----------
+const main = document.querySelector('main');
+STEPS.forEach((s, i) => {
+  const el = document.createElement('section'); el.className = 'step' + (s.wide ? ' wide' : '');
+  el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.live ? '' : '<canvas></canvas>'}</div>`;
+  main.appendChild(el);
+  if (s.live) LIVE(el.querySelector('.stage')); else still(el.querySelector('canvas'), s.draw);
+});
+const picks = {}, notes = {};
+QUESTIONS.forEach((q, qi) => {
+  const el = document.createElement('section'); el.className = 'step wide q';
+  el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini"><canvas></canvas></div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note (optional)"></textarea>`;
+  main.appendChild(el);
+  el.querySelectorAll('.opt').forEach((o, k) => {
+    const cv = o.querySelector('canvas'), d = q.opts[k].draw; if (q.opts[k].live) anim(cv, d); else still(cv, d);
+    o.onclick = () => { picks[qi] = [k]; el.querySelectorAll('.opt').forEach((x2, j) => x2.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+  });
+  el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+});
+const send = document.createElement('section'); send.className = 'step wide sendbox'; send.id = 'send';
+send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+main.appendChild(send);
+const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+const letters = (a) => a.map((k) => String.fromCharCode(65 + k)).join('');
+function bar() {
+  const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+  const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] ? letters(picks[i]) : '?'}`).join(', ');
+  send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+  send.querySelector('button').disabled = !all;
+  sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+}
+bar();
+send.querySelector('button').onclick = async () => {
+  const st = send.querySelector('.st');
+  const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letters(picks[i]), choice: picks[i].map((k) => q.opts[k].t).join(' + '), note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+  const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+  try {
+    const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+  } catch {
+    try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+    catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+    st.className = 'st warn';
+  }
+};
+</script></body></html>

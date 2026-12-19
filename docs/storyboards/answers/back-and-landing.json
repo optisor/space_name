@@ -1,0 +1,31 @@
+{
+  "board": "back-and-landing",
+  "answers": [
+    {
+      "question": "Where is the back button?",
+      "pick": "A",
+      "choice": "In a pause menu on Esc",
+      "note": ""
+    },
+    {
+      "question": "Leaving: ask first?",
+      "pick": "A",
+      "choice": "Just go",
+      "note": ""
+    },
+    {
+      "question": "You land at another zone on a planet you already play. What comes with you?",
+      "pick": "B",
+      "choice": "Each zone is its own run",
+      "note": ""
+    },
+    {
+      "question": "How do you pick the zone?",
+      "pick": "A",
+      "choice": "On a map of the planet",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-19T09:43:08.980Z"
+}
