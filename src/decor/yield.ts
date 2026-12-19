@@ -17,7 +17,7 @@ export const VENT_BROKEN = 'The vent is broken: its gas stops until it crusts ov
 /** What a broken group gives (surface decor design, 5). */
 export interface Yield { blocks: { material: number; n: number }[]; ore: { slot: number; tonnes: number } | null }
 
-/** Per member its volume rounded in blocks of its material, maxBlocks in all; one ore lump of the group's volume. */
+/** Per member its volume rounded in blocks of its material, maxBlocks in all (one at least for the group); one ore lump of the group's volume. */
 export function groupYield(members: Float32Array, typeId: PlanetTypeId, palette: readonly string[]): Yield {
   const blocks: Yield['blocks'] = [];
   let total = 0, vol = 0;
@@ -31,11 +31,18 @@ export function groupYield(members: Float32Array, typeId: PlanetTypeId, palette:
     if (b) b.n += n;
     else blocks.push({ material: m, n });
   }
+  // A broken group always leaves a block, of its first member's material (when it has one).
+  if (total === 0) {
+    for (let o = 0; o < members.length; o += STRIDE) {
+      const m = materialOf(members[o + KIND_AT], typeId);
+      if (m !== NONE) { blocks.push({ material: m, n: 1 }); break; }
+    }
+  }
   const ore = members.length ? oreOf(members[KIND_AT], palette) : null, tonnes = ore ? vol * ore.perM3 : 0;
   return { blocks, ore: ore && tonnes >= D.smallOre ? { slot: ore.slot, tonnes } : null };
 }
 
-/** Its blocks (at least half of one) times the health of a block of its hardest material. */
+/** Its blocks (at least one, bar a group of no material) times the health of a block of its hardest material. */
 export function groupHealth(members: Float32Array, typeId: PlanetTypeId): number {
   let hard = 1;
   for (let o = 0; o < members.length; o += STRIDE) {

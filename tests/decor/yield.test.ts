@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { KIND } from '../../src/decor/kinds';
 import { STRIDE } from '../../src/decor/shape';
-import { CRUMBLED, VENT_BROKEN, decorPickups, groupHealth, groupYield, lumpSpots, yieldPickups } from '../../src/decor/yield';
+import { VENT_BROKEN, decorPickups, groupHealth, groupYield, lumpSpots, yieldPickups } from '../../src/decor/yield';
 import { BASALT, IRON_NICKEL, LIMESTONE, SANDSTONE } from '../../src/geology/materials';
 import { health, tierDamage } from '../../src/voxel/damage';
 import { chargeKeeps } from '../../src/voxel/tools';
@@ -38,11 +38,12 @@ describe('breaking decor (surface decor design, 5)', () => {
       .toEqual([{ material: SANDSTONE, n: 2 }, { material: LIMESTONE, n: 2 }]);
   });
 
-  it('crumbles a small rock to nothing', () => {
-    const y = groupYield(g(p(KIND.rock, 0.2, 0.2)), 'moon', []);
-    expect(y).toEqual({ blocks: [], ore: null });
-    expect(yieldPickups(y, g(p(KIND.rock, 0.2, 0.2)), 'moon')).toEqual([]);
-    expect(CRUMBLED).toBe('Too small to keep: it crumbled');
+  it('leaves one block of a small rock whose volume rounds to none', () => {
+    const y = groupYield(g(p(KIND.rock, 0.2, 0.2)), 'giant', []);
+    expect(y).toEqual({ blocks: [{ material: BASALT, n: 1 }], ore: null });
+    expect(yieldPickups(y, g(p(KIND.rock, 0.2, 0.2)), 'giant')).toEqual([{ kind: 'block', material: BASALT, slot: 0, tonnes: 0 }]);
+    // Every group leaves at least one block: a 0.45 m rock is 0.1 m³.
+    expect(groupYield(g(p(KIND.rock, 0.45, 0.3)), 'ice', []).blocks.reduce((s, b) => s + b.n, 0)).toBe(1);
   });
 
   it('makes no ore lump under smallOre', () => {
@@ -52,7 +53,7 @@ describe('breaking decor (surface decor design, 5)', () => {
 
   it('takes as long as digging its blocks: their count times a block\'s health', () => {
     expect(groupHealth(g(p(KIND.rock, 1.2, 1)), 'giant')).toBeCloseTo(3 * health(3, false), 6);
-    expect(groupHealth(g(p(KIND.rock, 0.2, 0.2)), 'giant')).toBeCloseTo(0.5 * health(3, false), 6);
+    expect(groupHealth(g(p(KIND.rock, 0.2, 0.2)), 'giant')).toBeCloseTo(health(3, false), 6);
   });
 
   it('lets any laser cut a meteorite, slower at a lower tier (procedural decor design, 5)', () => {
