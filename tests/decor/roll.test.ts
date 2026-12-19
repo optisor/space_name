@@ -104,6 +104,23 @@ describe('rolling (surface decor design, 4)', () => {
     expect(a.f.arr[a.f.off + X] - a.x).toBeGreaterThan(1);
   });
 
+  it('pushes a rock from the ground uphill of it even when the feet are above its top', () => {
+    const slope = (x: number) => -1.5 * (x - 1000);
+    const a = rollingRock(world(slope)), w = open(slope), roll = new Roller();
+    a.f.locate(a.id);
+    const top = slope(a.x) + a.f.arr[a.f.off + H], px = a.x - a.r - T.onFoot.radius - 0.01;
+    expect(slope(px)).toBeGreaterThanOrEqual(top - 0.1);
+    roll.nudge(a.f, w, px, slope(px), a.z, 1, 0, 1.2, 1 / 60);
+    expect(roll.list.map((l) => l.id)).toEqual([a.id]);
+  });
+
+  it('does not push a rock the walker stands on top of', () => {
+    const { f, x, z, id } = rollingRock(), roll = new Roller();
+    f.locate(id);
+    roll.nudge(f, open(), x - 0.1, f.arr[f.off + H], z, 1, 0, 1.2, 1 / 60);
+    expect(roll.list).toEqual([]);
+  });
+
   it('never rolls into something solid: it stops at a wall', () => {
     const { f, id, x, z, r } = rollingRock(), w = open(() => 0, x + r + 0.1), roll = new Roller(), stopped: number[] = [];
     roll.nudge(f, w, x - r - T.onFoot.radius - 0.01, 0, z, 1, 0, 3, 1 / 60);
