@@ -84,12 +84,13 @@ export class Roller {
     }
   }
 
-  /** Rolls each rolling piece on by dt; those that stop are listed in `stopped` and leave the list. */
+  /** Rolls each rolling piece on by dt; those that stop settle (one change each), are listed in `stopped` and leave. */
   step(field: DecorField, w: RollWorld, dt: number, stopped: number[]): void {
     stopped.length = 0;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const l = this.list[i];
       if (!field.locate(l.id)) {
+        field.settle(l.id);
         this.list.splice(i, 1);
         continue;
       }
@@ -109,6 +110,7 @@ export class Roller {
       if (slowed < RL.stop || got < want * 0.999 || l.dist >= RL.far || l.time >= RL.time) {
         stopped.push(l.id);
         this.list.splice(i, 1);
+        field.settle(l.id);
       }
     }
   }
@@ -127,7 +129,8 @@ export class Roller {
     }
     if (moved <= 0) return 0;
     turn(q, mz / len, -mx / len, moved / r);
-    field.move(id, x, z, q);
+    // Quiet: the renderer follows it each step, the rest hear of it once, when it settles.
+    field.move(id, x, z, q, true);
     return moved;
   }
 }

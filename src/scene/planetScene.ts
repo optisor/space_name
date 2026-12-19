@@ -16,7 +16,7 @@ import { lookOf, WORLD_LOOKS } from '../render/presets';
 import { loadQuality, QUALITY, saveQuality, type Quality } from '../render/quality';
 import { isLit, LightTexture } from '../render/lightShader';
 import { patchObjectMaterial, type PatchOptions } from '../render/objectPatch';
-import { buildDecorMeshes, buildLooseMeshes, createDecorKit, hideInstance, VentPuffs, type DecorKit, type DecorMesh } from '../render/decorView';
+import { buildDecorMeshes, buildLooseMeshes, createDecorKit, hideInstance, pieceMatrix, VentPuffs, type DecorKit, type DecorMesh } from '../render/decorView';
 import type { SiteFn } from '../render/rocks';
 import { SurfaceSampler, type SurfaceSample } from '../render/surfaceSampler';
 import {
@@ -241,9 +241,12 @@ export class PlanetScene {
   private movedState: DecorState | null = null;
   private movedRevision = -1;
   private movedDirty = true;
+  /** Where the camera was when the moved layer was built: it holds rolled pieces within rings.mid of there. */
+  private readonly movedAt = new THREE.Vector3(Infinity, 0, Infinity);
   /** Set while decorGroundChanged runs, so redrawDecor can tell a ground change from a break or a move. */
   private groundChange = false;
   private readonly scratch = new THREE.Matrix4();
+  private readonly rollTurn: [number, number, number, number] = [0, 0, 0, 1];
   private readonly ventList: { id: number; x: number; y: number; z: number }[] = [];
   /** The chunks nearest the camera first, sorted when it crosses into another chunk. */
   private byDistance: Chunk[] = [];
@@ -430,6 +433,7 @@ export class PlanetScene {
       pads: p.meta.landingAreas,
     });
     this.decor.onChange = (x0, z0, x1, z1) => this.redrawDecor(x0, z0, x1, z1);
+    this.decor.onRoll = (id, q) => this.rollDrawn(id, q);
     this.puffs = new VentPuffs(this.scene);
     this.decorManaged = false;
     this.decorCovers = () => false;
@@ -917,17 +921,43 @@ export class PlanetScene {
       c.pending = null;
     }
 
-    // The moved layer: pieces rolled from their places, drawn with their saved turn.
-    if (this.movedDirty || decor.state !== this.movedState || decor.state.revision !== this.movedRevision) this.rebuildMoved(decor, kit);
+    // The moved layer: pieces rolled from their places, drawn with their saved turn. Built again on a change of the
+    // saved decor (a roll settling, a break, a search) and when the camera has gone half the middle ring.
+    if (this.movedDirty || decor.state !== this.movedState || decor.state.revision !== this.movedRevision
+      || Math.hypot(cam.x - this.movedAt.x, cam.z - this.movedAt.z) > R.mid / 2) this.rebuildMoved(decor, kit, cam);
   }
 
-  private rebuildMoved(decor: DecorField, kit: DecorKit): void {
+  private rebuildMoved(decor: DecorField, kit: DecorKit, cam: THREE.Vector3): void {
     this.movedDirty = false;
     this.movedState = decor.state;
     this.movedRevision = decor.state.revision;
+    this.movedAt.copy(cam);
     this.freeMeshes(this.moved);
-    this.moved = buildLooseMeshes(decor, kit);
+    // Rolled pieces within the middle ring of the camera (they are knee-high at most), and every wreck.
+    this.moved = buildLooseMeshes(decor, kit, cam.x, cam.z, T.decor.rings.mid);
     this.addMeshes(this.moved);
+  }
+
+  /**
+   * A step of a roll: the piece's instance in the moved layer follows it. On its first step it is not there yet, so
+   * it is hidden where its square draws it and the moved layer is built again once.
+   */
+  private rollDrawn(id: number, q: readonly number[]): void {
+    const decor = this.decor;
+    if (!decor || !decor.locate(id)) return;
+    const turn = this.rollTurn;
+    for (let i = 0; i < 4; i++) turn[i] = q[i];
+    for (const d of this.moved) {
+      const slot = d.ids.indexOf(id);
+      if (slot < 0) continue;
+      d.mesh.setMatrixAt(slot, pieceMatrix(decor.arr, decor.off, turn, this.scratch));
+      d.mesh.instanceMatrix.needsUpdate = true;
+      return;
+    }
+    if (this.movedDirty) return;
+    for (const c of this.chunks) hideInstance(c.decor, id);
+    hideInstance(this.near, id);
+    this.movedDirty = true;
   }
 
   /** Zeroes the drawn pieces centred in the box that are no longer there (broken, moved away, or over lost ground). */

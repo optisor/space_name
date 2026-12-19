@@ -678,6 +678,8 @@ export class GameSession {
     this.waiting = true;
     this.cages.clear();
     this.snapped.clear();
+    // A roll left from the last visit would move a piece of this planet with the same id.
+    this.roller.list.length = 0;
     this.liftButtonsRev = -1;
     this.sinceLiftButtons = Infinity;
     if (this.liftOpen !== null) this.closeLift();

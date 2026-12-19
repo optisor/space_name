@@ -39,6 +39,8 @@ export class DecorField {
   off = 0;
   /** Called with the box of every change of the decor (a break, a move, a ground change). */
   onChange: (x0: number, z0: number, x1: number, z1: number) => void = () => {};
+  /** Called on each step of a roll (a quiet move) with the piece and its turn: the renderer moves its instance. */
+  onRoll: (id: number, q: readonly number[]) => void = () => {};
   private readonly squares = new Map<number, Square>();
   private readonly index = new Map<number, number[]>();
   private readonly movedData = new Map<number, Float32Array>();
@@ -49,6 +51,8 @@ export class DecorField {
   private stamp = 0;
   private readonly seen: number[] = [];
   private readonly ids: number[] = [];
+  /** Pieces rolling now: their floats where the roll began, reported as one change when they stop. */
+  private readonly rolling = new Map<number, Float32Array>();
 
   constructor(readonly world: DecorWorld, public state: DecorState = new DecorState()) {
     const sites = wreckSites(world);
@@ -66,6 +70,7 @@ export class DecorField {
     for (const id of this.movedData.keys()) this.remove(id);
     for (const id of this.wreckIds()) this.remove(id);
     this.movedData.clear();
+    this.rolling.clear();
     this.state = s;
     this.damage.clear();
     for (const id of this.wreckIds()) if (this.live(id)) this.insert(id);
@@ -274,13 +279,19 @@ export class DecorField {
     return parts;
   }
 
-  /** A rolled piece comes to (x, z) turned by q: its own floats from then on, saved. */
-  move(id: number, x: number, z: number, q: [number, number, number, number]): void {
+  /**
+   * A rolled piece comes to (x, z) turned by q: its own floats from then on, saved. A quiet move (a step of a roll) is
+   * solid at once and tells the renderer alone (onRoll); the change is reported once, by settle, when it stops.
+   */
+  move(id: number, x: number, z: number, q: [number, number, number, number], quiet = false): void {
     if (!this.locate(id)) return;
-    const before = this.arr.slice(this.off, this.off + STRIDE);
+    const own = this.movedData.get(id);
+    // Its floats where the roll began, kept until it settles; a loud move reports from where it is.
+    const before = quiet && this.rolling.has(id) ? null : this.arr.slice(this.off, this.off + STRIDE);
+    if (quiet && before) this.rolling.set(id, before);
     // Out of the index where it is (its square's floats, or its own once moved), then its own floats from here on.
     this.remove(id);
-    const m = this.movedData.get(id) ?? before.slice();
+    const m = own ?? before!.slice();
     this.movedData.set(id, m);
     const y = this.world.height(x, z);
     m[CY] = y + (m[CY] - m[Y]);
@@ -288,10 +299,33 @@ export class DecorField {
     m[Y] = y;
     m[Z] = z;
     this.insert(id);
-    this.state.moved.set(id, { x, z, q: [q[0], q[1], q[2], q[3]] });
+    const was = this.state.moved.get(id);
+    if (was) {
+      was.x = x;
+      was.z = z;
+      for (let i = 0; i < 4; i++) was.q[i] = q[i];
+    } else this.state.moved.set(id, { x, z, q: [q[0], q[1], q[2], q[3]] });
+    if (quiet) {
+      this.onRoll(id, q);
+      return;
+    }
     this.state.revision++;
-    this.changed(before);
+    this.changed(before!);
     this.changed(m);
+  }
+
+  /** A rolling piece stopped: its roll is saved and reported as one change, from where it began to where it is. */
+  settle(id: number): void {
+    const from = this.rolling.get(id);
+    if (!from) return;
+    this.rolling.delete(id);
+    this.state.revision++;
+    const now = this.movedData.get(id);
+    if (!now) return this.changed(from);
+    const both = new Float32Array(2 * STRIDE);
+    both.set(from);
+    both.set(now, STRIDE);
+    this.changed(both);
   }
 
   /** The turn a piece is drawn with: its saved one when moved, else from its yaw and tilt. */

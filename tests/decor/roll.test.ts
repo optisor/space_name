@@ -69,6 +69,30 @@ describe('rolling (surface decor design, 4)', () => {
     expect(f.state.moved.has(id)).toBe(true);
   });
 
+  it('tells the renderer each step and everyone else once, when it stops', () => {
+    const { f, id, x, z, r } = rollingRock(), w = open(), roll = new Roller(), stopped: number[] = [];
+    const changes: number[][] = [], steps: number[] = [];
+    f.onChange = (x0, z0, x1, z1) => changes.push([x0, z0, x1, z1]);
+    f.onRoll = (rid) => steps.push(rid);
+    const rev = f.state.revision;
+    roll.nudge(f, w, x - r - T.onFoot.radius - 0.01, 0, z, 1, 0, 1.2, 1 / 60);
+    let frames = 0;
+    for (; frames < 400 && roll.list.length; frames++) {
+      roll.step(f, w, 1 / 60, stopped);
+      if (roll.list.length) expect(changes).toEqual([]);
+    }
+    expect(stopped).toEqual([id]);
+    expect(steps.length).toBeGreaterThan(10);
+    expect(steps.every((s) => s === id)).toBe(true);
+    // One change: from where it began to where it stopped; the saved state counts one change.
+    expect(changes.length).toBe(1);
+    f.locate(id);
+    const [x0, , x1] = changes[0];
+    expect(x0).toBeLessThanOrEqual(x - r + 1e-4);
+    expect(x1).toBeGreaterThanOrEqual(f.arr[f.off + X] + r - 1e-3);
+    expect(f.state.revision).toBe(rev + 1);
+  });
+
   it('runs on down a steep slope of a heavy world', () => {
     // Falling 0.6 m a metre along +x: 3.8 × 0.6 × 0.6 = 1.37 m/s² downhill, more than its slowing.
     const slope = (x: number) => -0.6 * (x - 1000);

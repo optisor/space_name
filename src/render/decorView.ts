@@ -131,12 +131,15 @@ export function buildDecorMeshes(data: Float32Array, ids: Float64Array, kit: Dec
 
 /**
  * The pieces outside the squares' lists that are there: the wrecks (their own floats) and the pieces rolled from their
- * places (drawn with their saved turn). Searched wrecks stay; broken ones, and any under the base or over lost ground, go.
+ * places (drawn with their saved turn) within range of (x, z). Searched wrecks stay; broken ones, and any under the base
+ * or over lost ground, go.
  */
-export function buildLooseMeshes(decor: DecorField, kit: DecorKit): DecorMesh[] {
-  const ids: number[] = [], rows: number[] = [];
-  for (const id of [...decor.movedIds(), ...decor.wreckIds()]) {
+export function buildLooseMeshes(decor: DecorField, kit: DecorKit, x = 0, z = 0, range = Infinity): DecorMesh[] {
+  const ids: number[] = [], rows: number[] = [], wrecks = new Set(decor.wreckIds());
+  for (const id of [...decor.movedIds(), ...wrecks]) {
     if (!decor.live(id) || !decor.locate(id)) continue;
+    // Moved pieces only within range of (x, z); wrecks wherever they are.
+    if (!wrecks.has(id) && Math.hypot(decor.arr[decor.off + X] - x, decor.arr[decor.off + Z] - z) > range) continue;
     ids.push(id);
     for (let j = 0; j < STRIDE; j++) rows.push(decor.arr[decor.off + j]);
   }
