@@ -602,8 +602,8 @@ export class EquipmentScreen {
       el('span', 'eq-jump-pic', b).innerHTML = FLAME_SVG;
       el('span', '', b, j.text);
       b.onclick = () => {
-        const why = this.source.muleJump?.() ?? null;
-        this.say(why ?? 'The mule looks for a place to land', why !== null);
+        // The session says it (the look, or why not): one line only.
+        this.source.muleJump?.();
         this.key = '';
         this.refresh();
       };
