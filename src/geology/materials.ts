@@ -8,6 +8,8 @@ export const LEUCOGRANITE = 42, BIF = 43, POTASH = 44, LATERITE = 45, IMPACT_MEL
 export const CRYO_ICE = 49, STAINED_ICE = 50, PALLASITE = 51, GRAVEL = 52;
 /** Blocks the builder unit makes (base part 1b, 2): never written by a generator. */
 export const BRICK = 53, GLASS = 54, CUT_STONE = 55;
+/** Salvage (surface decor design, 5): an old probe's hull. Never written by a generator. */
+export const PROBE_ALLOY = 56;
 
 export interface MaterialDef {
   id: number;
@@ -80,6 +82,7 @@ export const MATERIALS: Record<number, MaterialDef> = Object.fromEntries(
     def(BRICK, 'brick', 'Brick', 0xa4553a, 2, { cap: true }),
     def(GLASS, 'glass', 'Glass', 0xcfe8f2, 2, { cap: true }),
     def(CUT_STONE, 'cutstone', 'Cut stone', 0xd8d0bc, 2, { cap: true }),
+    def(PROBE_ALLOY, 'probealloy', 'Probe alloy', 0xb9c2cc, 3),
   ].map((m) => [m.id, m]),
 );
 

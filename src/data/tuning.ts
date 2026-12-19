@@ -536,6 +536,45 @@ export const TUNING = {
       housing: 0x4a5058, battery: 0x3b4654, batteryLight: 0x5dff8f, copper: 0xb87333,
     },
   },
+  // Surface decor (surface decor design). Densities are per hectare, sizes in m.
+  decor: {
+    gen: 1,                  // scatter version, saved with the changes: raise it with any change here that moves pieces
+    square: 20,              // m, side of a decor square: its pieces come from the seed and the square alone
+    cell: 5,                 // m, side of a scatter cell: the ground is read once at its middle
+    minSize: 0.3,            // m, the smallest piece; smaller is the ground's look
+    split: 0.6,              // m, rocks this size and up are in the big pass, smaller in the small pass
+    sizeExp: 2.6,            // the count of rocks of size d or more goes as d^−sizeExp (the old scatter's)
+    cap: 0.6,                // pieces per m² at most, from minSize up; past it every rock is kept with the same chance
+    padClear: 5,             // m past a landing area's radius with no decor
+    // Multipliers on the rock density's parts (design, 3): open ground, crater rims, steep ground, talus, lava, chaos.
+    more: {
+      moon: { plain: 4, rim: 12, talus: 10, scree: 10, lava: 1, chaos: 1 },
+      storm: { plain: 3, rim: 1, talus: 6, scree: 6, lava: 1, chaos: 1 },
+      giant: { plain: 3, rim: 1, talus: 6, scree: 6, lava: 10, chaos: 1 },
+      ice: { plain: 8, rim: 20, talus: 15, scree: 15, lava: 1, chaos: 30 },
+      asteroid: { plain: 3, rim: 1, talus: 1, scree: 1, lava: 1, chaos: 1 },
+    },
+    step: 0.25,              // m tall: lower pieces are stepped over
+    knee: 0.6,               // m tall: rolling kinds from step to this roll; taller decor refuses building
+    shrink: [0.9, 0.95],     // a rock-look piece's solid dome against its drawn half width and its drawn top
+    // The game's decor: m built round you and round the mule, ms of building a frame, squares kept, m per index cell.
+    game: { player: 48, mule: 44, ms: 3, keep: 400, index: 4 },
+    // Drawing rings by a chunk's nearest edge, m, and the smallest piece drawn in the middle and far rings, m.
+    rings: { near: 48, mid: 150, midMin: 0.6, farMin: 1.5 },
+    // Rolling (design, 4): m clear of the walker, m/s² slowing, share of the slope's pull, m/s it stops under, m and s
+    // it rolls at most, pieces rolling at once, m per step, ground rise refused per step as a share of its radius.
+    roll: { skin: 0.05, slow: 1.2, downhill: 0.6, stop: 0.05, far: 4, time: 3, max: 8, step: 0.05, rise: 0.3 },
+    reach: 7,                // m, the laser and the visor read decor this far
+    search: 2.5,             // m from a wreck's middle E searches it
+    metalNear: 400,          // m from a metal deposit meteorites are 4 times as common
+    hintRange: 600,          // m a meteorite's hint looks for metal
+    smallOre: 0.02,          // t, ore lumps lighter than this are not made
+    maxBlocks: 8,            // blocks a broken piece gives at most
+    // The vent tap (design, 8): kg of water an hour at the machines' rate, m it snaps to a vent from; the plumes: m
+    // they animate within, at most at once, and s between puffs.
+    vent: { kgPerH: 8, snap: 4, puffRange: 300, puffMax: 16, puff: [3, 8] },
+    wreck: { near: [150, 400], extra: 2 }, // m from each landing area its wreck lies; wrecks anywhere else
+  },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {
     segments: 48,                // points along the beam, less one
