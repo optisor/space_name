@@ -235,8 +235,9 @@ function ventTap(g: THREE.Group, m: ModelMaterials): void {
   const hull = m.get(C.hull, { rough: 0.6 }), fin = m.get(C.dark, { metal: 0.4, rough: 0.5 });
   part(new THREE.CylinderGeometry(0.85, 0.85, 1.2, 20), hull, g, 0, 0.6, 0);
   part(new THREE.SphereGeometry(0.85, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), hull, g, 0, 1.2, 0).scale.y = 0.3;
+  // Half a step round, so two fins stand either side of the screen on −x and none runs through it.
   for (let i = 0; i < 12; i++) {
-    const a = (i * Math.PI) / 6, f = part(new THREE.BoxGeometry(0.05, 0.6, 0.3), fin, g, Math.sin(a) * 0.87, 0.9, Math.cos(a) * 0.87);
+    const a = ((i + 0.5) * Math.PI) / 6, f = part(new THREE.BoxGeometry(0.05, 0.6, 0.3), fin, g, Math.sin(a) * 0.87, 0.9, Math.cos(a) * 0.87);
     f.rotation.y = a;
   }
   part(new THREE.CylinderGeometry(0.075, 0.075, 1, 8), m.get(C.tank, { metal: 0.5, rough: 0.35 }), g, 0, 1.8, 0);

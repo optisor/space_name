@@ -45,6 +45,19 @@ describe('machine models', () => {
     expect(buildModule('venttap', mats).reactorLight).toBeUndefined();
   });
 
+  it("keeps the vent tap's condenser fins clear of its screen on −x", () => {
+    const m = buildModule('venttap', new ModelMaterials()), [sw] = T.base.hatch.screenSize, mount = screenMount('venttap')!;
+    const fins = m.body.children.filter((c) => c instanceof THREE.Mesh && c.geometry instanceof THREE.BoxGeometry
+      && c.geometry.parameters.width === 0.05 && c.geometry.parameters.depth === 0.3);
+    expect(fins).toHaveLength(12);
+    for (const f of fins) {
+      const box = new THREE.Box3().setFromObject(f);
+      // No fin reaches the screen's plane where the screen is; none points straight at it.
+      expect(box.min.x > mount.x || Math.min(Math.abs(box.min.z), Math.abs(box.max.z)) > sw / 2).toBe(true);
+      expect(Math.abs(f.position.z)).toBeGreaterThan(0.1);
+    }
+  });
+
   it('sets the legs and unfolds the body', () => {
     const m = buildModule('generator', new ModelMaterials());
     setLegs(m, [0.3, 0.6, 0.9, 1.2]);
