@@ -90,7 +90,7 @@ export class Roller {
     stopped.length = 0;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const l = this.list[i];
-      if (!field.locate(l.id)) {
+      if (!field.locate(l.id) || !field.live(l.id)) {
         field.settle(l.id);
         this.list.splice(i, 1);
         continue;

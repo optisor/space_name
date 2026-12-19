@@ -42,9 +42,9 @@ export class DecorField {
   onChange: (x0: number, z0: number, x1: number, z1: number) => void = () => {};
   /** Called on each step of a roll (a quiet move) with the piece and its turn: the renderer moves its instance. */
   onRoll: (id: number, q: readonly number[]) => void = () => {};
-  /** Called with the box of a piece that is there again (a regrown vent): the renderer builds its squares again. */
   /** The clock at which the next broken vent is due back (0 before the first look, Infinity with none). */
   private nextDue = 0;
+  /** Called with the box of a piece that is there again (a regrown vent): the renderer builds its squares again. */
   onReturn: (x0: number, z0: number, x1: number, z1: number) => void = () => {};
   private readonly squares = new Map<number, Square>();
   private readonly index = new Map<number, number[]>();
@@ -336,7 +336,13 @@ export class DecorField {
 
   /** Breaks a piece's group: saved as gone by its first piece, out of the index. Returns the members' floats. */
   breakGroup(id: number): Float32Array {
-    const g = this.groupOf(id), parts = this.members(id);
+    const g = this.groupOf(id);
+    // Already broken: nothing to break again (its lumps were dropped the first time).
+    if (this.state.gone.has(g)) return new Float32Array(0);
+    const parts = this.members(id), from = this.rolling.get(g);
+    // A roll ends with the break; the start of it is reported as a change so the renderer redraws there.
+    this.rolling.delete(g);
+    if (from) this.changed(from);
     this.forEachMember(g, (m) => this.remove(m));
     this.state.gone.add(g);
     // A broken vent grows back (procedural decor design, 6): when and where it broke is saved.
@@ -356,7 +362,8 @@ export class DecorField {
    * solid at once and tells the renderer alone (onRoll); the change is reported once, by settle, when it stops.
    */
   move(id: number, x: number, z: number, q: [number, number, number, number], quiet = false): void {
-    if (!this.locate(id)) return;
+    // A broken piece (broken while it rolled) does not come back.
+    if (!this.locate(id) || !this.live(id)) return;
     const own = this.movedData.get(id);
     // Its floats where the roll began, kept until it settles; a loud move reports from where it is.
     const before = quiet && this.rolling.has(id) ? null : this.arr.slice(this.off, this.off + STRIDE);

@@ -193,3 +193,22 @@ describe('rolling (surface decor design, 4)', () => {
     expect(Math.hypot(...q)).toBeCloseTo(1, 6);
   });
 });
+
+describe('a piece broken while it rolls', () => {
+  it('is gone for good: not solid, not found, not breakable twice, and the roll ends', () => {
+    const { f, id, x, z, r } = rollingRock(), w = open(), roll = new Roller(), stopped: number[] = [];
+    roll.nudge(f, w, x - r - T.onFoot.radius - 0.01, 0, z, 1, 0, 1.2, 1 / 60);
+    roll.step(f, w, 1 / 60, stopped);
+    expect(f.isRolling(id)).toBe(true);
+    f.locate(id);
+    const bx = f.arr[f.off + X], bz = f.arr[f.off + Z], y = f.arr[f.off + 1] + 0.05;
+    expect(f.breakGroup(id).length).toBeGreaterThan(0);
+    expect(f.isRolling(id)).toBe(false);
+    for (let i = 0; i < 5; i++) roll.step(f, w, 1 / 60, stopped);
+    expect(roll.list.length).toBe(0);
+    expect(f.near(bx, bz, 1, []).includes(id)).toBe(false);
+    expect(f.solidAt(bx, y, bz)).toBe(false);
+    expect(f.blast(bx, y, bz, 1, []).includes(id)).toBe(false);
+    expect(f.breakGroup(id).length).toBe(0);
+  });
+});
