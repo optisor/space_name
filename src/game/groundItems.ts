@@ -37,10 +37,11 @@ export class GroundItems {
 
   constructor(private readonly solidity: (x: number, y: number, z: number) => number, private readonly gravity: number) {}
 
-  /** Lays an item (a copy) at a point; it falls from there. */
+  /** Lays an item (a copy) at a point; it falls from there. Past maxDrops lying, the oldest go, as drops do. */
   put(item: Item, at: Vec3): GroundItem {
     const g: GroundItem = { id: this.next++, item: { ...item }, x: at.x, y: at.y, z: at.z, vy: 0, resting: false, unsettled: false };
     this.items.push(g);
+    if (this.items.length > T.blockDig.maxDrops) this.items.splice(0, this.items.length - T.blockDig.maxDrops);
     return g;
   }
 

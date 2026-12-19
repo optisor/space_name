@@ -607,9 +607,8 @@ export class GameSession {
         this.onMessage(CRUMBLED);
         return;
       }
-      if (!s.putDrops(list, lumpSpots(members, list.length))) {
-        this.onMessage(`Too many things lie on this planet (${T.blockDig.maxDrops}): its pieces were lost`, true);
-      }
+      // Past maxDrops the oldest drops go, as when digging: the group is gone already, so its lumps are never lost.
+      s.putDrops(list, lumpSpots(members, list.length), true);
     };
     s.onDecorRefused = (why) => this.onMessageOnce(why, true);
   }

@@ -22,6 +22,14 @@ const run = (g: GroundItems, seconds: number) => {
 const laser: Item = { id: 'laser2', pack: null };
 
 describe('item drops', () => {
+  it('keeps at most maxDrops items lying, the oldest going first', () => {
+    const { solidity } = world(), g = new GroundItems(solidity, 1.6), max = T.blockDig.maxDrops;
+    for (let n = 0; n < max + 3; n++) g.put({ id: 'charge', count: 1 }, { x: n, y: 12, z: 0 });
+    expect(g.items).toHaveLength(max);
+    expect(g.items[0].x).toBe(3);
+    expect(g.items[max - 1].x).toBe(max + 2);
+  });
+
   it('fall and rest with their lowest point on the ground, and fall again when it goes', () => {
     const { w, solidity } = world(), g = new GroundItems(solidity, 1.6);
     const it = g.put(laser, { x: 20.5, y: 12, z: 5 });

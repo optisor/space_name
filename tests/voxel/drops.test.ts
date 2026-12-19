@@ -310,6 +310,18 @@ describe('drops', () => {
     expect(d.put([one, one], [at, at])).toBe(false);
     expect(d.items).toHaveLength(n);
   });
+
+  it('lays broken decor\'s lumps past maxDrops, the oldest drops going as when digging', () => {
+    const { solidity } = world(), d = new Drops(solidity, 1.6);
+    const one: Pickup = { kind: 'block', material: GRANITE, slot: 0, tonnes: 0 }, at = { x: 0, y: 11, z: 0 };
+    const n = T.blockDig.maxDrops;
+    d.put(Array.from({ length: n }, () => one), Array.from({ length: n }, () => at));
+    const first = d.items[0].id, lump: Pickup = { kind: 'ore', material: GRANITE, slot: 1, tonnes: 0.1 };
+    expect(d.put([lump, lump], [at, at], true)).toBe(true);
+    expect(d.items).toHaveLength(n);
+    expect(d.items.some((i) => i.id === first)).toBe(false);
+    expect(d.items.slice(-2).map((i) => i.kind)).toEqual(['ore', 'ore']);
+  });
 });
 
 describe('claims and held drops (machine arms design, 2)', () => {

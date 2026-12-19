@@ -1273,9 +1273,12 @@ export class PlanetScene {
     this.dig?.drops.restore(list);
   }
 
-  /** Lays set-down blocks and ore as drops at the points given (the game's hold design, 2); false, adding none, past maxDrops. */
-  putDrops(list: readonly Pickup[], at: readonly Vec3[]): boolean {
-    return this.dig?.drops.put(list, at) ?? false;
+  /**
+   * Lays set-down blocks and ore as drops at the points given (the game's hold design, 2); false, adding none, past
+   * maxDrops. With `evict` (decor lumps) the oldest drops go instead, as digging does.
+   */
+  putDrops(list: readonly Pickup[], at: readonly Vec3[], evict = false): boolean {
+    return this.dig?.drops.put(list, at, evict) ?? false;
   }
 
   /** The point drops fly to (the camera by default; the game passes the player's chest). */

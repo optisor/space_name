@@ -165,10 +165,11 @@ export class Drops {
 
   /**
    * Lays pickups down as drops, one at each point of `at` (the hold design's set-down, 2): they fall from there and
-   * rest like any drop. Refused, adding none, when the drops would pass maxDrops, so nothing set down pushes one out.
+   * rest like any drop. Refused, adding none, when the drops would pass maxDrops, so nothing set down pushes one out;
+   * with `evict` (lumps of broken decor, as digging) they are laid and the oldest drops go instead.
    */
-  put(list: readonly Pickup[], at: readonly Vec3[]): boolean {
-    if (this.items.length + list.length > T.blockDig.maxDrops) return false;
+  put(list: readonly Pickup[], at: readonly Vec3[], evict = false): boolean {
+    if (!evict && this.items.length + list.length > T.blockDig.maxDrops) return false;
     list.forEach((p, i) => {
       const a = at[i] ?? at[at.length - 1];
       this.items.push({
@@ -176,6 +177,7 @@ export class Drops {
         resting: false, spin: dropSpin(a.x, a.z), flight: -1, from: { x: a.x, y: a.y, z: a.z },
       });
     });
+    if (evict) this.trim();
     this.revision++;
     return true;
   }
