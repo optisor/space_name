@@ -59,7 +59,7 @@ export class Tracks {
   /** Turning on the spot (slowing to a stop first) until it faces the way. */
   spinning = false;
   /** The way a turn on the spot under way goes (+1 left, −1 right; 0 when none), kept while the way is near behind it. */
-  private spinSide = 0;
+  spinSide = 0;
   /** m/s each track ran in the last step, left and right as it faces (+ forward); 0 in a step it did not move. */
   left = 0;
   right = 0;

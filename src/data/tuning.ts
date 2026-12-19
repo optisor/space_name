@@ -252,6 +252,7 @@ export const TUNING = {
     mulePathAlign: 0.1,      // m from a climb's start it drives to before it lines up
     mulePathExpand: 500,     // cells a plan looks at a step at most: the whole 40 m (20 081 cells) in 41 steps by this cap; reading every height afresh, mulePathMs cuts it to about 70 steps (measured 69 to 73, about 1.2 s at 60 fps)
     mulePathMs: 0.5,         // ms of a step the plan may use, on top of the driving's muleMsBudget (it makes no solidity calls)
+    mulePathAvoid: 1.5,      // m across the ground just ahead that a plan leaves out once its tracks were blocked there on a route mulePathBlocked s (the map read it drivable); kept until the ground there changes, mulePathRefused at most
     mulePathRefused: 8,      // climbs refused on the spot that the planner leaves out until the ground changes
     mulePathEdge: 1,         // m a route's cost grows per cell it enters beside one the footprint cannot stand on, so it keeps off walls and rims where there is room
     mulePathAbove: 4,        // blocks over the natural ground the planner looks at in a dug or built column: higher is a wall

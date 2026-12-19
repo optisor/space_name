@@ -199,6 +199,8 @@ export class Mule {
   private centreLow = false;
   /** A passable() since this was cleared failed for ground more than muleStep below. */
   private dropSeen = false;
+  /** A passable() since the last progress (or the last avoidAhead) failed for ground steeper than muleSlope. */
+  private steepSeen = false;
   /**
    * The ground's rise per metre forward along the footprint and to its right, where it stands (from its last settle or
    * move), for slowing uphill; and the same from the last passable() check, with its rest height and centre ground.
@@ -777,17 +779,20 @@ export class Mule {
     if (r === Infinity || r === -Infinity || r - this.y > G.muleStep + EPS) return false;
     this.checkRest = r;
     this.checkCentre = level(this.h[CENTRE], r);
-    if (!this.tilt(r)) return false;
+    if (!this.tilt(r)) {
+      this.steepSeen = true;
+      return false;
+    }
     return this.clear(s, x, z, heading, r);
   }
 
   /**
    * The slope of the footprint just sampled (resting at r): false when the plane fitted through all its samples is
-   * steeper than muleSlope (so a bump under one sample, a real hillside's fine detail, does not tip the verdict), or a
-   * sample lies more than muleStep under that plane (a gap it would bridge, standing on its rims; escaping undermined
-   * ground, it holds on over the hole). A step up is the
-   * step rule's (passable). Sets checkA and checkR. A sample in a hole (lower than muleStep and its steepest slope out
-   * to it under where it stands) is no slope: it counts as level with the centre.
+   * steeper than muleSlope (so a bump under one sample, a real hillside's fine detail, does not tip the verdict), or its
+   * middle lies more than muleStep under that plane (a gap it would bridge, standing on its rims; escaping undermined
+   * ground, it holds on over the hole). A step up is the step rule's (passable). Sets checkA and checkR. A sample in a
+   * hole (lower than muleStep and its steepest slope out to it under where it stands) is no slope: it counts as level
+   * with the centre.
    */
   private tilt(r: number): boolean {
     const h = this.h, hole = this.base - G.muleStep - EPS;
@@ -818,9 +823,9 @@ export class Mule {
     if (!(Math.hypot(ga, gb) <= MAX_SLOPE)) return false;
     // Escaping undermined ground, it holds on over the hole.
     if (this.escaping) return true;
-    const under = sum / PTS.length - G.muleStep - EPS;
-    for (let i = 0; i < PTS.length; i++) if (level(h[i], c) < under + ga * PTS[i][0] + gb * PTS[i][1]) return false;
-    return true;
+    // Its middle (the centre sample, where the plane's offsets are 0) no more than muleStep under that plane: it never
+    // bridges a gap standing on the rims. An edge or corner over a drop is no gap: it may turn or back away from it.
+    return c >= sum / PTS.length - G.muleStep - EPS;
   }
 
   /** passable() for the footprint `look` m along `h`, facing `face`, as if it stood `rise` m higher (its slope carried on). */
@@ -863,7 +868,7 @@ export class Mule {
     }
     // Turning on the spot is toward one way: the steering choosing another within PIVOT of its heading (the turn toward
     // the first refused where it stands), it drives toward that instead. A way whose move is refused leaves all as it was.
-    const spun = tr.spinning, was = this.spinWay;
+    const spun = tr.spinning, side = tr.spinSide, was = this.spinWay;
     if (spun && h !== was && Math.abs(turn(face - this.heading)) <= PIVOT) tr.spinning = false;
     // A soft stop point (keep over 0: the follow distance, a waypoint's reach) coming nearer faster than it can brake
     // (you walking toward it, a nearer waypoint) is braked for at its acceleration and may be rolled past; only a hard
@@ -892,6 +897,7 @@ export class Mule {
       if (!this.out && Number.isNaN(this.turnBlocked)) this.turnBlocked = h;
     }
     tr.spinning = spun;
+    tr.spinSide = side;
     this.spinWay = was;
     return false;
   }
@@ -1298,6 +1304,7 @@ export class Mule {
             if (this.blocked >= G.mulePathBlocked) {
               this.blocked = 0;
               this.replan = true;
+              this.avoidAhead();
             }
             if (this.stall >= this.nextFlip) {
               this.side = -this.side;
@@ -1772,6 +1779,22 @@ export class Mule {
     return true;
   }
 
+  /**
+   * Blocked on its route driving toward a waypoint, ground too steep among what it was refused (the planner's map read
+   * it gentler than the rock is): the planner leaves out the ground just ahead that way, mulePathAvoid across, its
+   * middle that far plus half its length from its centre (clear of the cell it stands in), so the plan it makes next
+   * goes another way rather than the same one until it is stuck. A wall or step the map shows itself: left as it was.
+   */
+  private avoidAhead(): void {
+    const r = this.route, steep = this.steepSeen;
+    this.steepSeen = false;
+    if (!steep || !this.planner || this.wp >= r.length || r.kind[this.wp] !== WALK) return;
+    const dx = r.x[this.wp] - this.x, dz = r.z[this.wp] - this.z, d = Math.hypot(dx, dz);
+    if (!(d > 0)) return;
+    const at = HALF_L + G.mulePathAvoid / 2;
+    this.planner.avoid(this.x + (dx / d) * at, this.z + (dz / d) * at);
+  }
+
   /** The climb from (ax, az) to (bx, bz) cannot be made here: the planner leaves it out, and it plans again. */
   private refuse(ax: number, az: number, bx: number, bz: number): number {
     this.planner?.refuse(ax, az, bx, bz);
@@ -2075,6 +2098,7 @@ export class Mule {
     this.nextFlip = G.muleFlip;
     this.backUps = 0;
     this.backed = 0;
+    this.steepSeen = false;
   }
 
   /**

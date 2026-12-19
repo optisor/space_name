@@ -215,6 +215,21 @@ describe('mule route planner', () => {
     }
   });
 
+  it('leaves out ground its tracks were blocked on until the ground there changes', () => {
+    const p = new PathPlanner(), g = ground(() => 0), to = { x: 12 + O, y: 0, z: O };
+    // A first plan on this ground (other ground forgets all of it), straight; then it is blocked at x = 6.
+    expect(legs(plan(g, O, O, to, Infinity, p).r).every((q) => Math.abs(q.z - O) < 1e-9)).toBe(true);
+    p.avoid(6, O);
+    const round = plan(g, O, O, to, Infinity, p).r;
+    expect(round.reached).toBe(true);
+    // Its cells are left out: the route bends off the straight line round them.
+    expect(Math.max(...along(round).map((q) => Math.abs(q.z - O)))).toBeGreaterThanOrEqual(G.mulePathAvoid / 2 - C / 2);
+    // A block changed there: it may drive it again.
+    p.forget(5.5, 0, 6.5, 1);
+    const straight = plan(g, O, O, to, Infinity, p).r;
+    expect(legs(straight).every((q) => Math.abs(q.z - O) < 1e-9)).toBe(true);
+  });
+
   it('climbs no more than one block, and only onto a footprint\'s length of ground', () => {
     // 2 m up: no climb; it plans to the nearest cell below.
     const two = plan(ground((x) => (x >= 6 ? 2 : 0)), O, O, { x: 14 + O, y: 2, z: O }).r;

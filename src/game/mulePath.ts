@@ -50,6 +50,8 @@ const R = Math.ceil(G.mulePathRange / CELL);
 const N = 2 * R + 1;
 const CELLS = N * N;
 const MAX_SLOPE = Math.tan((G.muleSlope * Math.PI) / 180);
+/** The radius round ground its tracks were blocked on that a plan leaves out, m. */
+const AVOID = G.mulePathAvoid / 2;
 /** The most a straight and a diagonal neighbour may lie above or below a drivable cell: a step, or the slope limit's rise. */
 const RISE = Math.max(G.muleStep, CELL * MAX_SLOPE);
 const RISE_DIAG = Math.max(G.muleStep, Math.SQRT2 * CELL * MAX_SLOPE);
@@ -168,6 +170,12 @@ export class PathPlanner {
    */
   private readonly refused = new Int32Array(4 * G.mulePathRefused);
   private refusedN = 0;
+  /**
+   * Ground its tracks were blocked on along a route this planner called drivable (the map reads it gentler than the
+   * rock is): the middles (x, z) of discs mulePathAvoid across, oldest first, left out until the ground changes there.
+   */
+  private readonly avoided = new Float64Array(2 * G.mulePathRefused);
+  private avoidedN = 0;
   /** Heights read ahead for the cell being readied. */
   private reads = 0;
 
@@ -271,12 +279,24 @@ export class PathPlanner {
       n++;
     }
     this.refusedN = n;
+    // Avoided ground is driven again once the change touches its disc.
+    n = 0;
+    for (let j = 0; j < this.avoidedN; j++) {
+      const ax = this.avoided[2 * j], az = this.avoided[2 * j + 1];
+      const nx = Math.max(x0, Math.min(x1, ax)) - ax, nz = Math.max(z0, Math.min(z1, az)) - az;
+      if (nx * nx + nz * nz <= AVOID * AVOID) continue;
+      this.avoided[2 * n] = ax;
+      this.avoided[2 * n + 1] = az;
+      n++;
+    }
+    this.avoidedN = n;
   }
 
   /** Forgets every height: the ground changed everywhere, or it is other ground. */
   forgetAll(): void {
     this.gen++;
     this.refusedN = 0;
+    this.avoidedN = 0;
   }
 
   /**
@@ -350,7 +370,7 @@ export class PathPlanner {
   private drivable(i: number, k: number): boolean {
     const c = this.local(i, k);
     if (c >= 0 && this.dseen[c] === this.stamp) return this.drive[c] === 1;
-    const ok = this.level(i, k);
+    const ok = this.level(i, k) && !this.avoids(i, k);
     if (c >= 0) {
       this.dseen[c] = this.stamp;
       this.drive[c] = ok ? 1 : 2;
@@ -434,6 +454,27 @@ export class PathPlanner {
     this.refused[o + 1] = Math.floor(az / CELL);
     this.refused[o + 2] = Math.floor(bx / CELL);
     this.refused[o + 3] = Math.floor(bz / CELL);
+  }
+
+  /**
+   * Its tracks were blocked on its route at (x, z), ground this planner called drivable: the cells within mulePathAvoid /
+   * 2 of it are left out of plans until the ground changes there, so the next plan goes another way.
+   */
+  avoid(x: number, z: number): void {
+    // Full: the oldest makes room.
+    if (this.avoidedN === G.mulePathRefused) this.avoided.copyWithin(0, 2, 2 * this.avoidedN--);
+    const o = 2 * this.avoidedN++;
+    this.avoided[o] = x;
+    this.avoided[o + 1] = z;
+  }
+
+  /** Whether cell (i, k) lies in ground its tracks were blocked on (avoid). */
+  private avoids(i: number, k: number): boolean {
+    for (let j = 0; j < this.avoidedN; j++) {
+      const dx = centre(i) - this.avoided[2 * j], dz = centre(k) - this.avoided[2 * j + 1];
+      if (dx * dx + dz * dz <= AVOID * AVOID) return true;
+    }
+    return false;
   }
 
   private isRefused(ai: number, ak: number, bi: number, bk: number): boolean {

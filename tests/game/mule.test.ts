@@ -639,6 +639,61 @@ describe('mule', () => {
     });
   });
 
+  it('never drives up a bank much steeper than its limit: 1.5 m at 70°, or a 3 m ridge with 60° sides', () => {
+    const k70 = Math.tan((70 * Math.PI) / 180), k60 = Math.tan((60 * Math.PI) / 180);
+    const bank: Solid = (x, y) => (y < Math.max(0, Math.min(1.5, (x - 2) * k70)) ? 1 : -1);
+    const ridge: Solid = (x, y) => (y < Math.max(0, 3 - Math.abs(x - 7) * k60) ? 1 : -1);
+    for (const [s, foot] of [[bank, 2], [ridge, 7 - 3 / k60]] as const) {
+      const m = new Mule(0, 0, 0);
+      m.heading = -Math.PI / 2;
+      // Its tracks refuse it, even with the planner's map reading the ground flat: it may nose onto the foot, its middle
+      // never more than a quarter metre onto it (measured: 1.96 against the bank's foot at 2, 5.41 against the ridge's
+      // at 5.27).
+      let most = 0;
+      run(m, s, 20, far, (n) => (most = Math.max(most, n.x)), flatGround);
+      expect(most).toBeLessThan(foot + 0.25);
+    }
+  });
+
+  it('turns and follows you away from a drop of 1.1 to 1.5 m it stands nosed up to', () => {
+    for (const d of [1.1, 1.2, 1.3, 1.5]) {
+      // The ground drops d m from x = 2; it faces the drop with its front edge at the rim.
+      const s: Solid = (x, y) => (y < (x >= 2 ? -d : 0) ? 1 : -1);
+      const m = new Mule(2 - G.muleLength / 2 - 0.02, 0, 0);
+      m.heading = -Math.PI / 2;
+      run(m, s, 20, { x: -14, y: 0, z: 0 });
+      expect(m.x).toBeLessThan(-8);
+      expect(m.stuck).toBe(false);
+    }
+  });
+
+  it('drives away from a drop of 1.1 to 1.5 m its nose or one corner already hangs over', () => {
+    for (const d of [1.1, 1.2, 1.3, 1.5])
+      for (const corner of [false, true]) {
+        // Its front row's samples lie over the drop (all of them, or only the front left corner's).
+        const s: Solid = (x, y, z) => (y < (x >= 0.6 && (!corner || z <= -0.4) ? -d : 0) ? 1 : -1);
+        const m = new Mule(0, 0, 0);
+        m.heading = -Math.PI / 2;
+        run(m, s, 20, { x: -14, y: 0, z: 0 });
+        expect(m.x).toBeLessThan(-8);
+        expect(m.stuck).toBe(false);
+      }
+  });
+
+  it('plans round ground its route says it can drive but its tracks refuse, rather than trying the same way until stuck', () => {
+    // A ridge 3 m high with 60° sides from z = −3 to 3 across the way, which the planner's map does not show (as on a
+    // hillside the map reads gentler than the rock is): too steep there, it has the planner leave that ground out and
+    // goes round (measured: past it in 33 s; without, stuck at 16 s, still facing the ridge).
+    const k = Math.tan((60 * Math.PI) / 180);
+    const ridge: Solid = (x, y, z) => (y < 0 || (Math.abs(z) < 3 && y < 3 - Math.abs(x - 8) * k) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    m.heading = -Math.PI / 2;
+    let stuck = false;
+    run(m, ridge, 45, far, (n) => (stuck ||= n.stuck), flatGround);
+    expect(m.x).toBeGreaterThan(10);
+    expect(stuck).toBe(false);
+  });
+
   it('drives down a 40° slope, bumps and all, but not down a 50° one', () => {
     for (const s of [fall(40), fall(40, 0.1)]) {
       const a = new Mule(0, 8, 0);
