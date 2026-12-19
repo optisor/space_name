@@ -48,6 +48,10 @@ function plannedWirePoint(p: BuildPlacement): Vec3 | null {
 export interface BuildEnv {
   place: PlaceEnv; hatch: HatchEnv; belt: BeltEnv; power: PowerEnv; lift?: LiftEnv;
   aimCell: () => Cell | null; beltCell: () => Cell | null; upBeltCell?: () => Cell | null;
+  /** Why decor refuses a placement the base allows (surface decor design, 9), or null. */
+  decor?: (p: BuildPlacement) => string | null;
+  /** The middle of the untapped vent a vent tap aimed at `at` snaps onto, or null (design, 8). */
+  vent?: (at: Vec3) => Vec3 | null;
 }
 
 /**
@@ -236,6 +240,10 @@ export class BuildMode {
         // A solar array near a row's end snaps into line (solar rows), built or moved.
         : kind === 'solar' ? planSolar(base, hit, this.yaw, env.place)
         : plan(base, kind, hit, this.yaw, env.place);
+      if (this.placement && !this.placement.why && env.decor) {
+        const why = env.decor(this.placement);
+        if (why) this.placement = { ...this.placement, why } as BuildPlacement;
+      }
       this.show(this.placement, base);
     }
     return this.placement;

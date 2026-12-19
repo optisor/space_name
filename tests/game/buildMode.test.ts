@@ -21,9 +21,9 @@ const belt = (o: Partial<BeltEnv> = {}): BeltEnv => ({ ...hatch(), ...o });
 const power = (o: Partial<PowerEnv> & { tunnel?: boolean } = {}): PowerEnv => ({
   open: (_x, y) => y >= 0 && (!o.tunnel || y < 3), short: () => null, bodies: [], ...o,
 });
-const env = (o: { place?: Partial<PlaceEnv>; hatch?: Partial<HatchEnv>; belt?: Partial<BeltEnv>; power?: Partial<PowerEnv> & { tunnel?: boolean }; cell?: Cell | null } = {}): BuildEnv => {
+const env = (o: { place?: Partial<PlaceEnv>; hatch?: Partial<HatchEnv>; belt?: Partial<BeltEnv>; power?: Partial<PowerEnv> & { tunnel?: boolean }; cell?: Cell | null; decor?: BuildEnv['decor'] } = {}): BuildEnv => {
   const cell = () => (o.cell === undefined ? { x: 20, y: 0, z: 0 } : o.cell);
-  return { place: place(o.place), hatch: hatch(o.hatch), belt: belt(o.belt), power: power(o.power), aimCell: cell, beltCell: cell };
+  return { place: place(o.place), hatch: hatch(o.hatch), belt: belt(o.belt), power: power(o.power), aimCell: cell, beltCell: cell, decor: o.decor };
 };
 const EYE = { x: 20, y: 1.65, z: 6 };
 const l = Math.hypot(1.65, 6);
@@ -51,6 +51,14 @@ const colourOf = (o: THREE.Object3D): number => {
 };
 
 describe('build mode', () => {
+  it('takes the decor refusal of a placement the base allows (surface decor design, 9)', () => {
+    const { b } = mode();
+    b.start(0);
+    b.choose(BUILD_KINDS.indexOf('solar'));
+    const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env({ decor: () => 'A boulder is in the way: break it first' }));
+    expect(p?.why).toBe('A boulder is in the way: break it first');
+  });
+
   it('snaps a solar array aimed near a row end into its slot, turned as the row, whatever the wheel says', () => {
     const { b } = mode();
     const base = new Base(), a = base.add({ kind: 'solar', x: 17, y: 0.2, z: 0.5, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2], fromKit: true });

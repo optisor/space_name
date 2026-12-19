@@ -6,6 +6,7 @@ import { AimGlow } from './aimGlow';
 import { aimTag } from './hud';
 import { BuildMenu, backAction, clickAction, turnKeyTurns, wheelAction, type MenuPhase } from './buildMenu';
 import { TUNING as T } from '../data/tuning';
+import { blockRefusal as decorBlockRefusal, decorRefusal, placementBox, type FootBox } from '../decor/build';
 import { Roller, type RollWorld } from '../decor/roll';
 import { decorHint } from '../decor/hint';
 import { KIND } from '../decor/kinds';
@@ -1846,7 +1847,7 @@ export class GameSession {
     if (this.roomsDirty) this.recheckRooms();
     const why = { text: '' }, m = this.selected, leaks = !this.roomsDirty;
     const r = this.scene.placeAimed(m, placeFrom(this.bag(), this.muleIfNear), (b) => {
-      const base = blockRefusal(this.base, b);
+      const decor = this.scene.decor ? decorBlockRefusal(this.scene.decor, b) : null, base = decor ?? blockRefusal(this.base, b);
       if (base) why.text = base;
       else if (!seals(m) && this.base.refusesLeaky(b, leaks)) why.text = 'That block leaks: use brick, glass or cut stone';
       else if (this.player.overlaps(b)) why.text = "Can't place a block where you stand";
@@ -2498,6 +2499,11 @@ export class GameSession {
       power: { ...this.powerEnv(bodies), short },
       belt: { ...hatch, floorAt: this.beltFloor },
       lift: { ...this.liftEnv(), short },
+      // Big decor refuses a piece; the vent tap alone stands over a vent (surface decor design, 9).
+      decor: (p) => {
+        const f = this.scene.decor;
+        return f ? decorRefusal(f, placementBox(p, this.footBox), false) : null;
+      },
       aimCell: () => this.scene.dig?.aim(cam.position, dir, T.base.reach)?.place ?? null,
       // Where a block would go: the aimed partial ground itself, unless it is kept for a piece (conveyor belts, 2); the
       // metre then rests on top of that ground.
@@ -2508,6 +2514,8 @@ export class GameSession {
       },
     });
   }
+
+  private readonly footBox: FootBox = { x0: 0, z0: 0, x1: 0, z1: 0, y0: 0, y1: 0 };
 
   /** What laying a lift needs: open cells, the planet's undug ground, partial ground as for belts, and the kit. */
   private liftEnv(): LiftEnv {
