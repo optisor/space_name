@@ -1625,7 +1625,7 @@ export class GameSession {
       if (document.pointerLockElement) return;
       const wasFocused = this.focusOn;
       if (this.focusOn && this.focus !== 'equip' && this.focus !== 'stores') this.focusOn = false;
-      if (!wasFocused && !this.over && !this.waiting && !this.aboard && !this.fade.busy() && this.planet) this.onMouseFreed();
+      if (!wasFocused && !this.over && !this.waiting && !this.fade.busy() && this.planet) this.onMouseFreed();
     };
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', visibility);

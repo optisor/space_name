@@ -198,8 +198,20 @@ async function showZones(p: PlanetData, bytes: Uint8Array, chosen?: number): Pro
 
 /** Lands at a zone; a run there that is over is cleared first, so "Start again here" begins a new one. */
 async function land(p: PlanetData, bytes: Uint8Array, pad: number, run: RunSummary | undefined): Promise<void> {
-  if (runOver(run)) await clearRun(p, pad);
-  await play(p, bytes, pad);
+  if (landing) return;
+  landing = true;
+  try {
+    if (runOver(run)) await clearRun(p, pad);
+    await play(p, bytes, pad);
+  } finally {
+    landing = false;
+  }
+}
+let landing = false;
+
+/** The address loses ?planet=&pad= so a reload shows the planet list. */
+function clearAddress(): void {
+  if (location.search) history.replaceState(null, '', location.pathname);
 }
 
 /** Deletes one zone's run; the planet's other runs stay. */
@@ -218,7 +230,9 @@ function showOver(p: PlanetData, bytes: Uint8Array, pad: number): void {
   panel(`<h2>Your last crew member at ${esc(area?.name ?? 'this zone')} is gone. This run is over.</h2>
     <div class="list"><button type="button" data-new><b>New run here</b></button><button type="button" data-zones><b>Choose another zone</b></button></div>
     <button type="button" class="link" data-back>Back to the planets</button>`);
+  const busy = () => menu.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.disabled = true));
   const closeVisit = async () => {
+    busy();
     await session.stop();
     hudRoot.hidden = true;
   };
@@ -229,9 +243,13 @@ function showOver(p: PlanetData, bytes: Uint8Array, pad: number): void {
   };
   menu.querySelector<HTMLButtonElement>('[data-zones]')!.onclick = async () => {
     await closeVisit();
+    clearAddress();
     await showZones(p, bytes, pad);
   };
-  menu.querySelector<HTMLButtonElement>('[data-back]')!.onclick = () => void leave();
+  menu.querySelector<HTMLButtonElement>('[data-back]')!.onclick = () => {
+    busy();
+    void leave();
+  };
 }
 
 // ---------- play ----------
@@ -271,7 +289,7 @@ async function leave(): Promise<void> {
   } catch (err) {
     console.warn(`The visit did not close cleanly: ${errText(err)}`);
   }
-  if (location.search) history.replaceState(null, '', location.pathname);
+  clearAddress();
   void showPlanets();
 }
 
