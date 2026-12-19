@@ -2,9 +2,9 @@ import { TUNING as T } from '../data/tuning';
 import type { PlanetData } from '../planetgen/generate';
 import { BlockGrids } from '../voxel/blocks';
 import { BlockDamage } from '../voxel/damage';
-import { laterSave, type LaterSave } from '../voxel/laterSave';
+import { laterSave, type LaterSave, type SaveTarget } from '../voxel/laterSave';
 import { SaveQueue } from '../voxel/saveQueue';
-import type { DigStore } from '../voxel/store';
+import { DigStore } from '../voxel/store';
 import type { PlayerRecord } from './save';
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -22,7 +22,8 @@ export interface LoadedGame {
 
 /**
  * The game page's saves (on-foot design, 4.8): block grids through a SaveQueue, block damage and the player record
- * through laterSave, as the viewer saves its grids and damage. `onNoSave` hears of a missing or failing store.
+ * through laterSave, as the viewer saves its grids and damage. Everything is kept per run, a planet's landing zone
+ * (back and landing design, 3). `onNoSave` hears of a missing or failing store.
  */
 export class GameSaves {
   onNoSave: () => void = () => {};
@@ -33,6 +34,8 @@ export class GameSaves {
   private damageUnread = false;
   /** The same for the open planet's player record. */
   private playerUnread = false;
+  /** The open run's id (the planet and a landing zone); empty until a run is loaded, and nothing is written then. */
+  private run = '';
 
   constructor(readonly store: Promise<DigStore | null>) {
     const noSave = () => this.onNoSave();
@@ -48,14 +51,18 @@ export class GameSaves {
     this.player = laterSave<PlayerRecord>(store, 'the player', (ds, id, _version, r) => ds.savePlayer(id, r), noSave);
   }
 
-  /** Reads a planet's grids, damage and player record, after any write still landing. */
-  async load(p: PlanetData): Promise<LoadedGame> {
+  /**
+   * Reads the run of planet `p` at landing zone `pad`: its grids, damage and player record, after any write still
+   * landing. Every later write goes to this run.
+   */
+  async load(p: PlanetData, pad: number): Promise<LoadedGame> {
     const out: LoadedGame = { blocks: new BlockGrids(), damage: new BlockDamage(), record: null, corrupt: false, unread: false };
     this.damageUnread = false;
     this.playerUnread = false;
+    this.run = DigStore.runId(p.meta.id, pad);
     const ds = await this.store;
     if (!ds) return out;
-    const { id, generatorVersion: version } = p.meta;
+    const id = this.run, version = p.meta.generatorVersion;
     try {
       await this.grids.drain();
       const r = await ds.load(id, version);
@@ -84,18 +91,23 @@ export class GameSaves {
     return out;
   }
 
+  /** The open run as laterSave's target: its id with the planet's generator version. */
+  private target(p: PlanetData): SaveTarget {
+    return { meta: { id: this.run, generatorVersion: p.meta.generatorVersion } };
+  }
+
   queueGrids(p: PlanetData, blocks: BlockGrids, keys: string[]): void {
-    this.grids.queue(p.meta.id, p.meta.generatorVersion, blocks, keys);
+    if (this.run) this.grids.queue(this.run, p.meta.generatorVersion, blocks, keys);
   }
 
   queueDamage(p: PlanetData, damage: BlockDamage): void {
-    if (!this.damageUnread) this.damage.queue(p, damage);
+    if (this.run && !this.damageUnread) this.damage.queue(this.target(p), damage);
   }
 
   /** Writes the player record now (after earlier writes); never over a record that could not be read this visit. */
   savePlayer(p: PlanetData, r: PlayerRecord): void {
-    if (this.playerUnread) return;
-    this.player.queue(p, r);
+    if (!this.run || this.playerUnread) return;
+    this.player.queue(this.target(p), r);
     void this.player.flush();
   }
 

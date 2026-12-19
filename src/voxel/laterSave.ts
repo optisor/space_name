@@ -1,10 +1,14 @@
 import { TUNING as T } from '../data/tuning';
-import type { PlanetData } from '../planetgen/generate';
 import type { DigStore } from './store';
+
+/** What a value is saved under: a planet, or a planet's run. Only the id and the generator version are read. */
+export interface SaveTarget {
+  meta: { id: string; generatorVersion: number };
+}
 
 export interface LaterSave<V> {
   /** Holds the planet's value for a write a moment later (an earlier different value or planet is written first). */
-  queue(p: PlanetData, value: V): void;
+  queue(p: SaveTarget, value: V): void;
   /** Writes a waiting value now; resolves when it and every earlier write are done. */
   flush(): Promise<void>;
 }
@@ -42,7 +46,7 @@ export function laterSave<V>(
     }
     return writes;
   };
-  const queue = (p: PlanetData, value: V): void => {
+  const queue = (p: SaveTarget, value: V): void => {
     if (pending && (pending.value !== value || pending.id !== p.meta.id)) void flush();
     const now = Date.now(), since = pending?.since ?? now;
     if (pending) clearTimeout(pending.timer);

@@ -655,8 +655,9 @@ export class GameSession {
   }
 
   /**
-   * Opens a planet on foot: continues its saved record, or starts beside the lander on pad `pad`. A call made while an
-   * earlier start is still loading is refused (it resolves at once and changes nothing).
+   * Opens the run at landing zone `pad` on foot: continues its saved record, or starts beside the lander there. Each
+   * zone is its own run (back and landing design, 3). A call made while an earlier start is still loading is refused
+   * (it resolves at once and changes nothing).
    */
   async start(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void> {
     if (this.starting) return;
@@ -670,7 +671,9 @@ export class GameSession {
 
   private async begin(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void> {
     await this.stop();
-    const saved = await this.saves.load(p);
+    // Each landing zone is its own run (back and landing design, 3): the saves are opened on this one.
+    const zone = Math.max(0, Math.min(p.meta.landingAreas.length - 1, Math.round(pad) || 0));
+    const saved = await this.saves.load(p, zone);
     const r = saved.record;
     this.planet = p;
     this.over = false;
@@ -700,7 +703,7 @@ export class GameSession {
     this.muleReady = false;
     this.muleWasStuck = false;
     this.muleWasParked = false;
-    this.pad = r && r.pad < p.meta.landingAreas.length ? r.pad : Math.max(0, Math.min(p.meta.landingAreas.length - 1, pad));
+    this.pad = zone;
     const area = p.meta.landingAreas[this.pad];
     this.lander = new Lander({ x: area.x, y: area.y, z: area.z });
     if (r && r.pad === this.pad) {
@@ -734,8 +737,8 @@ export class GameSession {
       this.shipAir = ShipAir.full();
       this.base = new Base();
       this.chargeSize = Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2);
-      if (saved.corrupt) this.onMessage('Your saved progress for this planet could not be read; starting fresh at the pad. Your digging is kept.', true);
-      if (saved.unread) this.onMessage("Your saved progress for this planet could not be read, so this visit won't be saved over it.", true);
+      if (saved.corrupt) this.onMessage('Your saved progress at this landing zone could not be read; starting fresh at the pad. Your digging is kept.', true);
+      if (saved.unread) this.onMessage("Your saved progress at this landing zone could not be read, so this visit won't be saved over it.", true);
     }
     // The lander stands on this pad: a storage arm's hand-off spot keeps off its footprint.
     this.base.setLander(this.lander.at);
