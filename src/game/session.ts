@@ -6,6 +6,7 @@ import { AimGlow } from './aimGlow';
 import { aimTag } from './hud';
 import { BuildMenu, backAction, clickAction, turnKeyTurns, wheelAction, type MenuPhase } from './buildMenu';
 import { TUNING as T } from '../data/tuning';
+import { DecorState } from '../decor/state';
 import type { RecipeId } from '../data/recipes';
 import { material, seals } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
@@ -79,6 +80,7 @@ import type { GameSaves } from './saving';
 import { baseScreen, equipScreen, holdScreen, lifeScreen, planetScreen, powerScreen, storesScreen, type ScreenLine, type ScreenState } from './screens';
 import { UNKNOWN, worldCells, type Cell, type RoomWorld } from './rooms';
 import { ShipAir } from './shipAir';
+import { stillSolidOf } from './stillSolid';
 import { storesSource, type StoresPanelState, type StoresSource, type StoresUnit } from './storesPanel';
 import { surveyColumn, surveyText } from './survey';
 import { pieceStatus, type StatusWorld } from './pieceStatus';
@@ -165,6 +167,8 @@ export interface BuildHud {
 
 const O = T.onFoot;
 const G = T.gear;
+/** The most metre cells a decor change lists to the mule; a larger box tells it its ground changed anywhere. */
+const DECOR_CELLS = 1024;
 /** The cosine of the turn of the view past which the aimed piece is looked for again. */
 const AIM_COS = Math.cos((T.base.aimTurn * Math.PI) / 180);
 /** A moving piece is not taken from the kit: nothing is short. */
@@ -449,10 +453,15 @@ export class GameSession {
   /** The arms and the mule as they stand this frame (solid things). */
   private readonly moving = new MovingShapes();
   /**
-   * The still world: the ground, placed blocks and the base's pieces. The mule moves against it (its own body and the
-   * arms are not in it: its ground checks remember what they saw), and pushes are checked against it.
+   * The still world: the ground, placed blocks, the base's pieces and the decor (surface decor design, 4). The mule
+   * moves against it (its own body and the arms are not in it: its ground checks remember what they saw), and pushes
+   * are checked against it.
    */
-  private readonly stillSolid: Solidity = (x, y, z) => (this.shape.solid(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
+  private readonly stillSolid: Solidity = stillSolidOf(() => this.shape, () => this.scene.decor, () => this.scene.dig);
+  /** The base's shapes and decor over the mule's climb, as walls to its route planner (surface decor design, 10). */
+  private readonly muleCovers = {
+    covers: (x: number, z: number, m: number) => this.shape.covers(x, z, m) || (this.scene.decor?.tallAt(x, z, m, T.gear.muleStep) ?? false),
+  };
   /**
    * What the player and the shoulder camera move against: the still world and the moving shapes. Unstick, the roof,
    * build aiming and setting down use the still world: a moving thing in you pushes you sideways instead (leaveMoving).
@@ -681,7 +690,12 @@ export class GameSession {
     s.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     s.open(p, { palette: commoditiesOf(p), pads: false, warmLater: true, voxel: { bytes, blocks: saved.blocks, damage: saved.damage, log: (m) => console.warn(m) } });
     // The mule's route planner reads the height field, the dug and placed blocks and the base's shapes (mule path design, 2).
-    this.muleGround = new MuleGround(p.heights, s.dig?.blocks ?? null, this.shape);
+    this.muleGround = new MuleGround(p.heights, s.dig?.blocks ?? null, this.muleCovers);
+    // Decor under the base is hidden (surface decor design, 9); a change of decor tells the mule and whatever rests
+    // there, and is saved. Restored whatever the pad: the decor belongs to the planet.
+    s.setDecorCovers((x, z) => this.shape.covers(x, z, 0.1));
+    s.setDecorState(r?.decor ?? new DecorState());
+    this.watchDecor();
     this.refreshKit();
     s.setChargeSize(this.chargeSize);
     s.setChargeReach(O.chargeReach);
@@ -3035,6 +3049,30 @@ export class GameSession {
     return { x: at.x, y: h ?? at.y, z: at.z };
   }
 
+  /**
+   * A change of decor (a break, a move, a ground or base change; surface decor design, 4 and 11) has the mule look at
+   * its ground again, whatever rests there settle again, and is saved. A box of more than DECOR_CELLS metre cells (a
+   * base change reaches about ±170 m) tells the mule that its ground changed anywhere, without a list of every cell.
+   */
+  private watchDecor(): void {
+    const f = this.scene.decor;
+    if (!f) return;
+    const base = f.onChange;
+    f.onChange = (x0, z0, x1, z1) => {
+      base(x0, z0, x1, z1);
+      const i0 = Math.floor(x0), i1 = Math.floor(x1), k0 = Math.floor(z0), k1 = Math.floor(z1);
+      if ((i1 - i0 + 1) * (k1 - k0 + 1) > DECOR_CELLS) this.mule.groundChanged();
+      else {
+        const at: { x: number; z: number }[] = [];
+        for (let x = i0; x <= i1; x++) for (let z = k0; z <= k1; z++) at.push({ x, z });
+        this.mule.groundChanged(at);
+      }
+      this.groundItems.groundChanged();
+      this.scene.dig?.drops.groundChanged();
+      this.dirty = true;
+    };
+  }
+
   /** Once the ground is loaded: out of any rock, or back to the lander when there is no room. */
   private settle(): void {
     if (this.player.unstick(this.stillSolid) !== 'stuck') return;
@@ -3050,6 +3088,13 @@ export class GameSession {
     if (!paused && !this.over) {
       this.clock += dt;
       if (this.fade.step(dt)) this.fadeSwap();
+      // The decor squares round you and the mule (surface decor design, 12): before the walk, so it meets them.
+      const f = this.scene.decor, D = T.decor.game;
+      if (f) {
+        f.want(this.player.x, this.player.z, D.player);
+        f.want(this.mule.x, this.mule.z, D.mule);
+        f.work(D.ms);
+      }
       if (this.waiting) {
         const pl = this.player;
         if (this.scene.ready(pl.x, pl.z)) {
@@ -3258,7 +3303,9 @@ export class GameSession {
         if (r === 'stuck') this.placeAt(this.lander.spawnPoint());
         else if (r === 'moved') this.stepLag = 0;
       }
-      this.muleGround?.setShape(shape);
+      this.muleGround?.setShape(this.muleCovers);
+      const l = this.lander.at, m = T.base.range + 20;
+      this.scene.decorGroundChanged(l.x - m, l.z - m, l.x + m, l.z + m);
       this.mule.groundChanged();
       this.muleDrawn.x = NaN;
     }
@@ -3799,7 +3846,7 @@ export class GameSession {
       v: 4, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, hold, locker: this.lander.locker, mule: this.mule, oxygen: this.oxygen,
       crew: this.crew, chargeSize: this.chargeSize, drops: this.scene.savedDrops(), groundItems: this.groundItems.saved(), shipAir: this.shipAir,
-      base: this.base,
+      base: this.base, decor: this.scene.decor?.state,
     }));
   }
 
