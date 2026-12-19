@@ -23,22 +23,22 @@ export interface Theme {
 }
 
 const BASE: Theme = {
-  lump: 0.1, freq: 1.6, cuts: 0, ay: [0.42, 0.62], az: [0.62, 0.87], slender: 1, cracks: 0, bands: 0, pits: 0, frost: 0, parts: [1, 1],
+  lump: 0.1, freq: 1.6, cuts: 0, ay: [0.6, 0.8], az: [0.62, 0.87], slender: 1, cracks: 0, bands: 0, pits: 0, frost: 0, parts: [1, 1],
 };
 const th = (o: Partial<Theme>): Theme => ({ ...BASE, ...o });
 type Four = readonly [Theme, Theme, Theme, Theme];
 
 // Angular blocks, rounded, flat slabs, knobbly.
 const ROCK: Four = [
-  th({ cuts: 4, lump: 0.06, ay: [0.45, 0.62], az: [0.7, 0.9], cracks: 1 }),
-  th({ lump: 0.08, ay: [0.48, 0.62], az: [0.75, 0.9] }),
-  th({ cuts: 2, lump: 0.06, ay: [0.32, 0.45], az: [0.8, 0.95], cracks: 2 }),
-  th({ cuts: 1, lump: 0.18, freq: 2.6 }),
+  th({ cuts: 4, lump: 0.06, ay: [0.62, 0.82], az: [0.7, 0.9], cracks: 1 }),
+  th({ lump: 0.08, ay: [0.65, 0.82], az: [0.75, 0.9] }),
+  th({ cuts: 2, lump: 0.06, ay: [0.45, 0.62], az: [0.8, 0.95], cracks: 2 }),
+  th({ cuts: 1, lump: 0.18, freq: 2.6, ay: [0.6, 0.8] }),
 ];
 // Pitted, deeply pitted and lumpy, faceted, smooth and tall.
 const METEORITE: Four = [
   th({ cuts: 1, lump: 0.08, pits: 6 }), th({ lump: 0.14, freq: 2.2, pits: 10 }), th({ cuts: 3, lump: 0.05, pits: 4 }),
-  th({ lump: 0.05, pits: 8, ay: [0.5, 0.62] }),
+  th({ lump: 0.05, pits: 8, ay: [0.65, 0.8] }),
 ];
 // Faceted under heavy frost, rounded, sharp, lumpy.
 const ICE: Four = [

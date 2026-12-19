@@ -111,6 +111,19 @@ describe('decor on each world (surface decor design, 3)', () => {
       + `${(tall / at.length).toFixed(1)} over 1 m; 48 m round you ${game}; drawn ${drawn}; kinds near ${[...seen[0]].sort((a, b) => a - b).join(',')}`);
   });
 
+  // The real game's worlds, sampled as the density check does: 40 m discs 150 m from the first landing area, each way.
+  const REAL: [PlanetTypeId, number][] = [['moon', 1001], ['storm', 1002], ['asteroid', 1003], ['giant', 1004], ['ice', 1005]];
+  for (const [t, seed] of REAL) it(`${t} ${seed}: at least 2 pieces over 1 m in every 40 m disc near the first pad`, () => {
+    const w = worldOf(seed, t), p = w.pads[0], counts: number[] = [];
+    for (const [dx, dz] of [[150, 0], [0, 150], [-150, 0], [0, -150], [120, 0], [0, 120], [-120, 0], [0, -120]]) {
+      counts.push(disc(w, p.x + dx, p.z + dz, 40).filter((q) => q.tall > 1).length);
+    }
+    console.log(`${t} ${seed}: over 1 m per disc ${counts.join(', ')}`);
+    // The first four are the 150 m spots (each must hold 2); the 120 m ones lie partly in the pad's clear ring and only count toward the average.
+    for (const n of counts.slice(0, 4)) expect(n, `${t}: ${counts.join(',')}`).toBeGreaterThanOrEqual(2);
+    expect(counts.reduce((a, b) => a + b, 0) / counts.length).toBeGreaterThanOrEqual(t === 'moon' ? 5 : 3);
+  });
+
   for (const t of ['giant', 'ice'] as const) it(`${t}: vents away from the pads, one or more per 300 × 300 m`, () => {
     const w = worldOf(11, t), S = T.decor.square;
     // 1.2 km × 1.2 km round the middle, leaving out squares within 150 m of a landing area (and so its own 2 vents).
