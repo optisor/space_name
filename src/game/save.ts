@@ -232,6 +232,19 @@ function savedGroundItems(j: unknown): SavedGroundItem[] {
 }
 
 /**
+ * A record's decor changes; a corrupt list loses only the decor (every piece is as the scatter made it), with a warning,
+ * not the base and the gear with it.
+ */
+function decorOf(j: unknown): { decor?: DecorState } {
+  try {
+    return { decor: DecorState.fromJSON(j) };
+  } catch (e) {
+    console.warn(`Saved decor changes dropped: ${(e as Error).message}`);
+    return {};
+  }
+}
+
+/**
  * Rebuilds a record, checking every field; throws 'Player record is corrupt' on anything wrong. Versions 1 and 2 are
  * converted; `landers` are the planet's landing areas, where a version 1 record's mule is placed. Version 3 has no item drops.
  */
@@ -262,7 +275,7 @@ export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): Play
       shipAir: o.shipAir === undefined ? ShipAir.full() : ShipAir.fromJSON(o.shipAir),
       ...(o.v !== 1 && o.drops !== undefined ? { drops: savedDrops(o.drops) } : {}),
       ...(o.base !== undefined ? { base: Base.fromJSON(o.base) } : {}),
-      ...(o.decor !== undefined ? { decor: DecorState.fromJSON(o.decor) } : {}),
+      ...(o.decor !== undefined ? decorOf(o.decor) : {}),
       ...(ground ? { groundItems: ground } : {}),
     };
   } catch {

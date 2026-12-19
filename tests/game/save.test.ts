@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { density } from '../../src/data/densities';
 import { Base } from '../../src/game/base';
@@ -126,6 +126,18 @@ describe('player record', () => {
     expect([...back.decor!.gone]).toEqual([4096 * 3 + 1]);
     delete r.decor;
     expect(decodePlayer(encodePlayer(r)).decor).toBeUndefined();
+  });
+
+  it('drops only a corrupt decor list, with a warning, and keeps the rest of the record', () => {
+    const r = record();
+    r.base = new Base();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const back = decodePlayer(bytes({ ...json(r), decor: { v: 1, gen: T.decor.gen, gone: [-5], searched: [], moved: [] } }));
+    expect(back.decor).toBeUndefined();
+    expect(back.base).toBeDefined();
+    expect(back.pad).toBe(r.pad);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('rejects worn kit or a bad place on the ground, and counts a pack lying there as held', () => {
