@@ -273,8 +273,8 @@ You build dwellings block by block from the planet's own ground. The design is i
   - **Battery:** Charge & give / Only charge / Only give; priority Normal / High / Low (who gives and charges first).
   - **Solar array:** On / Off (for its whole row; see Solar rows).
   - **Reactor:** Run / Shut down, Most power, Load fuel. **Enricher:** On / Off, priority, Take fuel.
-  - **Water extractor and oxygen generator:** On / Off; priority for the solar power left after lamps and lifts; stop
-    melting at Full / 90% / 50% of the water store, or keep oxygen at Full / 80% / 50%.
+  - **Water extractor, vent tap and oxygen generator:** On / Off; priority for the solar power left after lamps and
+    lifts; stop filling at Full / 90% / 50% of the water store, or keep oxygen at Full / 80% / 50%.
   - **Storage unit:** takes in Anything / Ore only / Blocks only / Nothing (its arm and belts; your hands can still put
     anything in); its arm Working / Resting; Contents opens its column.
   - **Lift:** send the cage to any stop; wait where it stopped, or go back to the surface after 20 s idle.
@@ -325,6 +325,24 @@ You build dwellings block by block from the planet's own ground. The design is i
     off. Upright belts carry only riders.
 
   The design is in [docs/design/solid-things.md](docs/design/solid-things.md).
+- **Surface decor.** The ground carries 3 to 30 times as much decor as before, in thirteen kinds that fit each world:
+  rocks and pebbles everywhere, meteorites, crystal geodes, ice boulders and ice spikes, wind pillars, basalt columns,
+  gas vents, impact glass, iron concretions, sulfur crust, salt-stained ice, and old probe wrecks.
+  - **Solid.** Every piece of 0.3 m or more has its real shape for you, the mule, the camera and building. You walk
+    over pebbles, go round or climb boulders, and rocks of 0.25 to 0.6 m roll aside when you walk into them. The mule
+    routes round anything over 0.5 m.
+  - **Break it.** Hold the laser on a piece: it breaks into blocks of its material and, for some kinds, an ore lump
+    (meteorites give iron-nickel and nickel, geodes quartz and gems, ice gives water ice). They fly to you, the mule
+    or the hold like dug blocks. Meteorites and geodes need Laser 2. Gas vents don't break.
+  - **Read it.** Aim at a piece and the visor names it and what it hints at below. The survey helmet adds where.
+  - **Search old probes.** Press E beside a wreck once: a battery pack, charges, and sometimes a Laser 2 or 3 or a
+    better helmet.
+  - **Vent tap.** A new machine (Machines group) that stands only over a gas vent and fills the base's water store at
+    8 kg an hour, like a water extractor with no ice to haul. Every landing area on the giant and the ice moon has 2
+    vents within 130 m.
+  - You can't build over decor taller than 0.6 m, vents or wrecks; smaller decor is hidden under what you build.
+    Broken, rolled and searched decor is saved. The design is in
+    [docs/design/surface-decor.md](docs/design/surface-decor.md).
 - **Ordering from the capsule.** Seated in the capsule, the dash's Base stores screen (between Hold and Life support)
   shows your storage units and open orders; click it to open its panel. Each unit is a column of pictures of what it
   holds; click a picture to order one to the hold, Shift-click for five (topped up to what the unit has), right-click
