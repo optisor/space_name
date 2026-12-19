@@ -1839,7 +1839,6 @@ describe('mule jets (mule jets design)', () => {
     m.toggle();
     run(m, pit, 0.5, rim);
     expect(m.jump(rim)).toBeNull();
-    m.step(DT, rim, pit, groundOf(pit));
     expect(m.carryAlong(pit, -0.5, 0)).toBe(true);
     const x = m.x;
     let from = NaN;
@@ -1855,6 +1854,40 @@ describe('mule jets (mule jets design)', () => {
     run(m, pit, 30, rim);
     expect(m.waiting).toBe(true);
     expect(Math.abs(m.x)).toBeLessThan(3);
+  });
+
+  it('takes off within a second from a blown crater in rough ground at Jets 3, with no step over its look budget', () => {
+    // A crater 6 m across, walls at 45° up to 3 m, then bumpy ground (±0.15 m); its map is exact. A clock that runs
+    // 0.8 µs a solidity call and 0.3 µs a map read, about the real game's costs.
+    const surf = (x: number, z: number) => {
+      const r = Math.hypot(x, z);
+      return r < 3 ? 0 : r < 6 ? r - 3 : 3 + 0.15 * Math.sin(1.7 * x) * Math.cos(1.3 * z);
+    };
+    let us = 0;
+    const crater: Solid = (x, y, z) => ((us += 0.8), y < surf(x, z) ? 1 : -1);
+    const map: PathGround = { height: (x, z) => ((us += 0.3), surf(x, z)) };
+    const real = Mule.clock;
+    Mule.clock = () => us / 1000;
+    try {
+      const m = new Mule(0, 0, 0);
+      m.jets.tier = 3;
+      m.toggle();
+      const you: P = { x: 20, y: 3, z: 0 };
+      run(m, crater, 0.5, you, undefined, map);
+      expect(m.jump(you)).toBeNull();
+      let frames = 0, most = 0;
+      while (!m.jets.flight && m.jets.looking && frames < 600) {
+        const t0 = us;
+        m.step(DT, you, crater, map);
+        most = Math.max(most, (us - t0) / 1000);
+        frames++;
+      }
+      expect(m.jets.flight).not.toBeNull();
+      expect(frames).toBeLessThanOrEqual(60);
+      expect(most).toBeLessThanOrEqual(3);
+    } finally {
+      Mule.clock = real;
+    }
   });
 
   it('saves its jets and their cooldown; an old record is fitted, a bad tier or wait is corrupt', () => {

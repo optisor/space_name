@@ -78,7 +78,7 @@ const JET_PTS: readonly (readonly [number, number])[] = [HALF_L, 0, -HALF_L].fla
 const JET_BODY: readonly number[] = [0.2, ...G.muleBody];
 /** Solidity calls one point of the path takes. */
 const JET_CHECKS = JET_PTS.length * JET_BODY.length;
-/** The flood of what it can drive to (drivable): the widest lattice, cells across, and a cell's flags. */
+/** The flood of what it can drive to (skipSpot): the widest lattice, cells across, and a cell's flags. */
 const FLOOD_SIDE = 2 * Math.floor(Math.max(...G.muleJets.tiers.map((t) => t.across)) / G.muleJets.grid) + 1;
 const READ = 1;
 const BLOCKED = 2;
@@ -396,7 +396,7 @@ export class Mule {
   /** The look under way was started by itself because it is stuck: every spot may be tried (mule jets design, 1). */
   lookStuck = false;
   /**
-   * The flood of the lattice the look's spots lie on (drivable): its half width in cells and its centre; per cell the
+   * The flood of the lattice the look's spots lie on (skipSpot): its half width in cells and its centre; per cell the
    * route map's height and its flags (READ, BLOCKED, REACHED); the queue of reached cells and how far it has got; done
    * once it has spread everywhere it can. Made once, reused by every look.
    */
@@ -424,11 +424,32 @@ export class Mule {
       return c >= 0 && (this.floodF[c] & READ) !== 0 ? this.floodH[c] : this.floodMap!.height(x, z);
     },
   };
-  /** Whether (x, z), a point of the look's lattice, can be driven to from where it stands: bound once. */
-  private readonly drivable = (x: number, z: number): boolean => {
-    const c = this.floodCell(x, z);
-    return c >= 0 && (this.floodF[c] & REACHED) !== 0;
+  /** The next lattice cell the look reads the map at once the flood is done (every cell is read, for skipSpot). */
+  private floodFill = 0;
+  /**
+   * The spots jetSpots leaves out, before its cap (mule jets design, 2), from the lattice's map heights alone: those it
+   * can drive to (unless stuck), those the session rules out, and those whose cell and four neighbours (1 m round)
+   * differ by more than `flat` + `slack` or have no height (a wall, a drop, a slope). Bound once.
+   */
+  private readonly skipSpot = (x: number, z: number): boolean => {
+    const c = this.floodCell(x, z), F = this.floodF, H = this.floodH;
+    if (c < 0 || (!this.lookStuck && (F[c] & REACHED) !== 0) || this.noLand?.(x, z)) return true;
+    const side = 2 * this.floodN + 1, i = Math.floor(c / side), k = c - i * side;
+    let lo = H[c], hi = lo;
+    for (let d = 0; d < 4; d++) {
+      const ni = i + (d === 0 ? 1 : d === 1 ? -1 : 0), nk = k + (d === 2 ? 1 : d === 3 ? -1 : 0);
+      if (ni < 0 || ni >= side || nk < 0 || nk >= side || !(F[ni * side + nk] & READ)) continue;
+      const h = H[ni * side + nk];
+      if (h < lo) lo = h;
+      if (h > hi) hi = h;
+    }
+    return !(hi - lo <= J.flat + J.slack);
   };
+  /** The time a step may take, ms: muleMsBudget, or lookMs while it looks for a landing spot. */
+  private msCap: number = G.muleMsBudget;
+  /** The route map's lowest and highest under the footprint last found flat on the map (mapFlat). */
+  private mapLo = 0;
+  private mapHi = 0;
 
   get following(): boolean {
     return this.mode === 'follow';
@@ -671,7 +692,7 @@ export class Mule {
    */
   private afford(n: number): boolean {
     const took = Mule.clock() - this.started - this.planTook;
-    if (this.out || spent + n > cap || took + (spent > 0 ? (took / spent) * n : 0) > G.muleMsBudget) {
+    if (this.out || spent + n > cap || took + (spent > 0 ? (took / spent) * n : 0) > this.msCap) {
       this.out = true;
       return false;
     }
@@ -1124,6 +1145,7 @@ export class Mule {
   step(dt: number, target: Vec3, s: Solidity, ground: PathGround, gravity: number = G.muleFall): void {
     spent = 0;
     cap = G.muleCallBudget;
+    this.msCap = G.muleMsBudget;
     this.out = false;
     this.used = false;
     this.started = Mule.clock();
@@ -1201,6 +1223,9 @@ export class Mule {
     } else if (this.jets.looking) {
       // Looking for a landing spot: it holds still (mule jets design, 1).
       this.waiting = false;
+      // A look is rare: it has its own, larger share of the step (lookMs, lookCalls).
+      cap = J.lookCalls;
+      this.msCap = J.lookMs;
       this.lookSome(s, ground);
     } else if (following && !this.buried) {
       const r = this.follow(s, t, target, ground);
@@ -1302,9 +1327,10 @@ export class Mule {
   }
 
   /**
-   * Goes on looking for a landing spot (mule jets design, 2). The spots are those it cannot drive to from where it
-   * stands (drivable), shortest jump first; it tries them in turn, checking each where it would land and then along
-   * the path there. It does up to perStep landing checks, within this step's budget. The first spot that passes is
+   * Goes on looking for a landing spot (mule jets design, 2). The spots are those skipSpot leaves in (not drivable
+   * from where it stands, unless stuck; flat enough on the map's lattice), shortest jump first; it tries them in turn:
+   * flat on the map under the footprint (mapFlat, no solidity), then where it would land, then along the path there.
+   * It does up to perStep landing checks, within the look's budget (lookMs, lookCalls). The first spot that passes is
    * jumped to. With none, it gives up.
    */
   private lookSome(s: Solidity, ground: PathGround): void {
@@ -1315,21 +1341,23 @@ export class Mule {
       return;
     }
     if (!j.spots) {
-      // Stuck, its map is wrong where it stands, so every spot may be tried; else only those it cannot drive to.
-      if (!this.lookStuck && !this.flood(tier, ground)) return;
-      if (this.lookStuck) j.spots = jetSpots(tier, this.x, this.y, this.z, j.tx, j.ty, j.tz, ground);
-      else {
-        this.floodMap = ground;
-        j.spots = jetSpots(tier, this.x, this.y, this.z, j.tx, j.ty, j.tz, this.floodGround, this.drivable);
-        this.floodMap = null;
-      }
+      // The lattice's map heights first (flood: what it can drive to, unless stuck, its map being wrong where it
+      // stands); then the spots, those skipSpot rules out left out before the cap.
+      if (!this.flood(tier, ground)) return;
+      this.floodMap = ground;
+      j.spots = jetSpots(tier, this.x, this.y, this.z, j.tx, j.ty, j.tz, this.floodGround, this.skipSpot);
+      this.floodMap = null;
       this.floodBusy = this.floodDone = false;
     }
     let left = J.perStep;
     for (; j.next < j.spots.length; j.next += 2) {
       if (!j.plan) {
+        const x = j.spots[j.next], z = j.spots[j.next + 1];
+        // The footprint's map heights first (no solidity): a spot not flat on the map is not checked, nor counted.
+        if (!this.afford(0)) return;
+        if (!this.mapFlat(ground, x, z)) continue;
         if (left-- <= 0) return;
-        const x = j.spots[j.next], z = j.spots[j.next + 1], r = this.landing(s, tier, x, z);
+        const r = this.landing(s, tier, x, z);
         if (this.out) return;
         if (r === -Infinity) continue;
         j.plan = jetFlight(this.x, this.y, this.z, this.heading, x, r, z);
@@ -1349,9 +1377,9 @@ export class Mule {
   /**
    * Spreads over the look's lattice (jetSpots' grid round where it stands, out to the tier's reach) from its own cell,
    * to the four neighbours of each cell reached, the route map's height there within muleStep of the cell it comes from
-   * and no blocker there (drivable, mule jets design, 2). Each cell's height is read once: at most one height read and
-   * one blocker call per cell. No solidity calls, no allocation. It goes on from where it stopped when this step's time
-   * runs out: true once done.
+   * and no blocker there (mule jets design, 2); stuck, it does not spread. Then it reads the map at every other cell.
+   * Each cell's height is read once: at most one height read and one blocker call per cell. No solidity calls, no
+   * allocation. It goes on from where it stopped when this step's time runs out: true once done.
    */
   private flood(tier: JetTier, ground: PathGround): boolean {
     if (this.floodDone) return true;
@@ -1367,7 +1395,9 @@ export class Mule {
       F[c] = READ | REACHED;
       Q[0] = c;
       this.floodHead = 0;
-      this.floodTail = 1;
+      // Stuck, it does not spread: every spot may be tried.
+      this.floodTail = this.lookStuck ? 0 : 1;
+      this.floodFill = 0;
     }
     const step = G.muleStep + EPS;
     let chunk = 0;
@@ -1393,8 +1423,34 @@ export class Mule {
         F[e] = f;
       }
     }
+    // Then the map at every cell it did not reach, for skipSpot and jetSpots: each cell is read once in all.
+    for (const cells = side * side; this.floodFill < cells; this.floodFill++) {
+      if (F[this.floodFill] & READ) continue;
+      if (++chunk % FLOOD_CHUNK === 0 && !this.afford(0)) return false;
+      const i = Math.floor(this.floodFill / side), k = this.floodFill - i * side;
+      H[this.floodFill] = ground.height(this.floodX + (i - n) * J.grid, this.floodZ + (k - n) * J.grid);
+      F[this.floodFill] = READ;
+    }
     this.floodDone = true;
     return true;
+  }
+
+  /**
+   * Whether the footprint landing on (x, z), facing away from where it stands, is flat on the route map: its corners and
+   * centre within `flat` of each other, all with a height. Sets mapLo and mapHi. Map reads only, no solidity.
+   */
+  private mapFlat(ground: PathGround, x: number, z: number): boolean {
+    const h = Math.atan2(this.x - x, this.z - z), fx = -Math.sin(h), fz = -Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
+    let lo = ground.height(x, z), hi = lo;
+    for (let q = 0; q < 4; q++) {
+      const a = q < 2 ? HALF_L : -HALF_L, b = q % 2 === 0 ? HALF_W : -HALF_W;
+      const v = ground.height(x + fx * a + rx * b, z + fz * a + rz * b);
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    this.mapLo = lo;
+    this.mapHi = hi;
+    return hi - lo <= J.flat + EPS;
   }
 
   /**
@@ -1406,7 +1462,11 @@ export class Mule {
   private landing(s: Solidity, tier: JetTier, x: number, z: number): number {
     if (this.noLand?.(x, z)) return -Infinity;
     const h = Math.atan2(this.x - x, this.z - z);
-    const r = this.rest(s, x, z, h, this.y + tier.up, this.y - tier.down - G.muleStep);
+    // The ground is looked for only round its map height (mapFlat): from `slack` over the highest to `flat` and
+    // `slack` under the lowest, within the tier's reach. Ground outside that (the map wrong there) is no landing.
+    const top = Math.min(this.mapHi + J.slack, this.y + tier.up), floor = Math.max(this.mapLo - J.flat - J.slack, this.y - tier.down - G.muleStep);
+    if (!(top > floor)) return -Infinity;
+    const r = this.rest(s, x, z, h, top - G.muleStep, floor);
     if (this.out) return NaN;
     if (!Number.isFinite(r) || r - this.y > tier.up + EPS || this.y - r > tier.down + EPS) return -Infinity;
     for (let i = 0; i < PTS.length; i++) if (!(r - this.h[i] <= J.flat)) return -Infinity;

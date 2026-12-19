@@ -305,6 +305,8 @@ export const TUNING = {
       retry: 10,     // s after finding nowhere to land before it looks again by itself
       flameIn: 0.15, // s its flames take to grow at take-off
       margin: 0.3,   // m past the footprint's half diagonal a landing keeps off the base, tall decor and lifts
+      lookMs: 2.5,   // ms of a step a look for a landing spot may use (looks are rare), instead of muleMsBudget
+      lookCalls: 3000, // solidity calls a step of a look may make, instead of muleCallBudget
     },
     packLines: 6,            // backpack stacks listed on the HUD before "and n more"
     holdKg: 40000,
