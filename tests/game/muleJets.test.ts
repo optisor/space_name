@@ -79,6 +79,12 @@ describe('mule jets (mule jets design)', () => {
     expect(jetSpots(t1, 0, 0, 0, 12, 0, 0, flatGround, () => true)).toEqual([]);
   });
 
+  it('rules spots out before the cap, so the cap keeps the shortest hops left', () => {
+    const s = jetSpots(jetTier(3)!, 0, 0, 0, 30, 0, 0, flatGround, (px, pz) => Math.hypot(px, pz) < 8);
+    expect(s.length).toBeGreaterThan(0);
+    for (let i = 0; i < s.length; i += 2) expect(Math.hypot(s[i], s[i + 1])).toBeGreaterThanOrEqual(8);
+  });
+
   it('cools down from take-off, flames up, lands, and tells the session once each', () => {
     const j = new MuleJets();
     j.tier = 1;

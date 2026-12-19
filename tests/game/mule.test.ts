@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Mule } from '../../src/game/mule';
+import { IN_LIFT, JUMPING, NO_JETS, ON_MULE, coolingText } from '../../src/game/muleJets';
 import { ARM_FOLD } from '../../src/game/muleClimb';
 import { PathPlanner, Route, UP, WALK, type PathGround } from '../../src/game/mulePath';
 import { accel, stopReach, turnRate } from '../../src/game/muleDrive';
@@ -1614,4 +1615,120 @@ it("waits on a belt short of a still arm's claw over its end, and is carried on 
   arms.capCount = 0;
   for (let k = 0; k < 60; k++) frame();
   expect(m.x).toBeGreaterThan(3);
+});
+
+describe('mule jets (mule jets design)', () => {
+  // The closed pit of the tests above (6 m across, 2 m deep), and one 5 m across and 10 m deep.
+  const pit: Solid = (x, y, z) => (y < 0 || (y < 2 && (Math.abs(x) >= 3 || Math.abs(z) >= 3)) ? 1 : -1);
+  const deep: Solid = (x, y, z) => (y < 0 || (y < 10 && (Math.abs(x) >= 2.5 || Math.abs(z) >= 2.5)) ? 1 : -1);
+  const rim: P = { x: 12, y: 2, z: 0 };
+  const top: P = { x: 12, y: 10, z: 0 };
+  /** On the rim: about 2 m up, its centre out of the pit. */
+  const onRim = (m: Mule) => {
+    expect(m.y).toBeCloseTo(2, 2);
+    expect(Math.max(Math.abs(m.x), Math.abs(m.z))).toBeGreaterThanOrEqual(3.9);
+  };
+
+  it('jumps out of a pit on command onto flat ground on the rim, up, across and down, then cools down', () => {
+    const m = new Mule(0, 0, 0);
+    m.jets.tier = 1;
+    m.toggle();
+    run(m, pit, 0.5, rim);
+    expect(m.jump(rim)).toBeNull();
+    let flew = 0, high = -Infinity;
+    const news: string[] = [];
+    run(m, pit, 5, rim, (mm) => {
+      if (mm.jets.flight) flew++;
+      high = Math.max(high, mm.y);
+      const n = mm.jets.take();
+      if (n) news.push(n);
+    });
+    expect(flew).toBeGreaterThan(30);
+    expect(news).toEqual(['jumped', 'landed']);
+    onRim(m);
+    // The shortest hop out: onto the rim nearest it, toward you.
+    expect(m.x).toBeGreaterThan(3.9);
+    expect(m.x).toBeLessThanOrEqual(5 + 1e-9);
+    expect(high).toBeCloseTo(3, 1);
+    expect(m.jets.wait).toBeGreaterThan(T.gear.muleJets.cooldown - 5);
+    expect(m.jump(rim)).toBe(coolingText(m.jets.wait));
+  });
+
+  it('never lands where the session rules out: it takes the next best spot', () => {
+    const m = new Mule(0, 0, 0);
+    m.jets.tier = 1;
+    m.toggle();
+    m.noLand = (_x, z) => Math.abs(z) < 0.5;
+    run(m, pit, 0.5, rim);
+    expect(m.jump(rim)).toBeNull();
+    run(m, pit, 5, rim);
+    onRim(m);
+    expect(Math.abs(m.z)).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('jumps by itself once it has waited 10 s where it cannot reach you, then follows on', () => {
+    const m = new Mule(0, 0, 0);
+    m.jets.tier = 1;
+    run(m, pit, 30, rim);
+    expect(m.y).toBeCloseTo(2, 1);
+    expect(m.x).toBeGreaterThan(5);
+    expect(m.jets.wait).toBeGreaterThan(0);
+  });
+
+  it('finds nowhere to land in a pit deeper than it jumps: no jump, nothing spent', () => {
+    const m = new Mule(0, 0, 0);
+    m.jets.tier = 1;
+    m.toggle();
+    run(m, deep, 0.5, top);
+    expect(m.jump(top)).toBeNull();
+    const news: string[] = [];
+    run(m, deep, 2, top, (mm) => {
+      const n = mm.jets.take();
+      if (n) news.push(n);
+    });
+    expect(news).toEqual(['nowhere']);
+    expect(m.jets.wait).toBe(0);
+    expect(m.jets.looking).toBe(false);
+    expect(Math.hypot(m.x, m.z)).toBeLessThan(0.01);
+    expect(m.y).toBeLessThan(0.1);
+  });
+
+  it('on open flat ground with nothing in the way it finds nowhere: it can drive anywhere, so nothing is spent', () => {
+    const m = new Mule(0, 0, 0);
+    m.jets.tier = 3;
+    m.toggle();
+    run(m, floor, 0.5, far);
+    expect(m.jump(far)).toBeNull();
+    const news: string[] = [];
+    run(m, floor, 1, far, (mm) => {
+      const n = mm.jets.take();
+      if (n) news.push(n);
+    });
+    expect(news).toEqual(['nowhere']);
+    expect(m.jets.wait).toBe(0);
+    expect(m.jets.looking).toBe(false);
+    expect(m.jets.flight).toBeNull();
+    expect(Math.hypot(m.x, m.z)).toBeLessThan(0.01);
+  });
+
+  it('refuses without jets, with you on it, parked in a lift, or with a look under way', () => {
+    const m = new Mule(0, 0, 0);
+    expect(m.jump(rim)).toBe(NO_JETS);
+    m.jets.tier = 2;
+    m.jetVeto = ON_MULE;
+    expect(m.jump(rim)).toBe(ON_MULE);
+    m.jetVeto = null;
+    m.park(7, 0, 0, 0, 0);
+    expect(m.jump(rim)).toBe(IN_LIFT);
+    m.unpark(0, 0, 0, 0);
+    expect(m.jump(rim)).toBeNull();
+    expect(m.jump(rim)).toBe(JUMPING);
+  });
+
+  it('a basic mule in the same pit only waits, as before', () => {
+    const m = new Mule(0, 0, 0);
+    run(m, pit, 30, rim);
+    expect(m.waiting).toBe(true);
+    expect(Math.abs(m.x)).toBeLessThan(3);
+  });
 });

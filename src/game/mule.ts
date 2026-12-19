@@ -4,9 +4,13 @@ import { Cargo } from './cargo';
 import { ARM_FOLD, restPose, climbPose, type ClimbPose } from './muleClimb';
 import { ARRIVE, PIVOT, Tracks, accel, cornerSpeed, stopReach, topSpeed, turn, turnRate } from './muleDrive';
 import { PathPlanner, Route, UP, WALK, touchesClimb, type PathGround } from './mulePath';
+import {
+  BURIED, CLIMBING, IN_LIFT, JUMPING, MuleJets, NO_JETS, coolingText, jetFlight, jetPath, jetSpots, jetTier, type JetPoint, type JetTier,
+} from './muleJets';
 import type { Solidity } from './player';
 
 const G = T.gear;
+const J = G.muleJets;
 export type MuleMode = 'follow' | 'stay';
 
 /** Half the footprint's length and width, m. */
@@ -68,6 +72,14 @@ const CLIMB = 3;
 const BLOCK = 1;
 /** Every candidate drive() may try: the direct heading, the kept steering heading, then each turn either side. */
 const CANDIDATES = 2 + 2 * TURNS.length;
+/** The footprint points a jump's path is checked clear at (mule jets design, 2): corners, edge middles and centre. */
+const JET_PTS: readonly (readonly [number, number])[] = [HALF_L, 0, -HALF_L].flatMap((a) => [-HALF_W, 0, HALF_W].map((b) => [a, b] as const));
+/** Heights over the path, m, checked at each of them: under the tracks, and the body's own (muleBody). */
+const JET_BODY: readonly number[] = [0.2, ...G.muleBody];
+/** Solidity calls one point of the path takes. */
+const JET_CHECKS = JET_PTS.length * JET_BODY.length;
+/** m between the route map's heights read along the straight drive to a landing spot (drivable). */
+const DRIVE_STEP = 0.5;
 
 /** The distance from (x, z) to the segment from (ax, az) to (bx, bz). */
 function segDist(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
@@ -366,6 +378,20 @@ export class Mule {
   parkedOn: number | null = null;
   /** It rode a cage: the first step after, its planner forgets the heights it read there and plans again. */
   private rode = false;
+  /** Its jets (mule jets design): the tier, the cooldown, a look for a landing spot and a jump under way. */
+  readonly jets = new MuleJets();
+  /** Why no jump may start now, set by the session each frame (you stand on it); null when nothing stops one. */
+  jetVeto: string | null = null;
+  /** Where a jump may not land (mule jets design, 2), set by the session; null when nowhere is ruled out. */
+  noLand: ((x: number, z: number) => boolean) | null = null;
+  /** Seconds it has waited, following, where it cannot reach the target (mule jets design, 1). */
+  private waitFor = 0;
+  /** Where the jump under way has it this step. */
+  private readonly jetAt: JetPoint = { x: 0, y: 0, z: 0, heading: 0 };
+  /** The route map the look for a landing spot reads (drivable), set while jetSpots runs. */
+  private jetGround: PathGround | null = null;
+  /** Whether (x, z) can be driven to from where it stands: bound once, no allocation per look. */
+  private readonly drivable = (x: number, z: number): boolean => this.driveTo(x, z);
 
   get following(): boolean {
     return this.mode === 'follow';
@@ -389,6 +415,7 @@ export class Mule {
     this.climbStage = 0;
     this.endManoeuvre();
     this.searching = this.escaping = this.buried = this.giveUp = false;
+    this.jets.stop();
     this.vy = 0;
     this.onGround = true;
     this.dirty = false;
@@ -563,6 +590,8 @@ export class Mule {
       else this.climbStage = 0;
     }
     if (this.searching || this.escaping) this.rethink = true;
+    // A look for a landing spot starts again on the changed ground (mule jets design, 2).
+    if (this.jets.looking) this.jets.restart();
     if (!at) {
       this.planner?.forgetAll();
       this.replan = true;
@@ -1028,7 +1057,7 @@ export class Mule {
    * room to be nudged) holds it; false (it stays) otherwise, or while parked or climbing.
    */
   carryAlong(s: Solidity, dx: number, dz: number): boolean {
-    if (this.parkedOn !== null || this.climbStage === CLIMB || (dx === 0 && dz === 0)) return false;
+    if (this.parkedOn !== null || this.climbStage === CLIMB || this.jets.flight !== null || (dx === 0 && dz === 0)) return false;
     if (s !== this.lastSolid) {
       this.lastSolid = s;
       this.gen++;
@@ -1063,6 +1092,7 @@ export class Mule {
     this.frame = dt;
     this.tracks.still();
     this.drove = false;
+    this.jets.cool(dt);
     if (s !== this.lastSolid) {
       this.lastSolid = s;
       this.gen++;
@@ -1079,6 +1109,14 @@ export class Mule {
       this.rode = false;
       this.planner?.forgetAll();
       this.replan = true;
+    }
+    if (this.jets.flight) {
+      // A jump goes on along its path; it does nothing else meanwhile (mule jets design, 3).
+      this.flyOn(dt);
+      this.owed = 0;
+      this.waiting = false;
+      cap = Infinity;
+      return;
     }
     if (this.climbStage === CLIMB) {
       // A climb goes on along its fixed path; it does nothing else meanwhile (mule path design, 3).
@@ -1121,6 +1159,10 @@ export class Mule {
           this.dirty = true;
         }
       }
+    } else if (this.jets.looking) {
+      // Looking for a landing spot: it holds still (mule jets design, 1).
+      this.waiting = false;
+      this.lookSome(s, ground);
     } else if (following && !this.buried) {
       const r = this.follow(s, t, target, ground);
       // Waiting at its route's end, lining up, or with no route yet: it slows to a stop.
@@ -1177,9 +1219,170 @@ export class Mule {
       } else this.progress();
     }
     if (this.buried) this.stuck = true;
+    // Jets (mule jets design, 1): stuck, or waiting waitAuto seconds where it cannot reach the target, it jumps by
+    // itself when it can (else as before); after nowhere to land it looks again `retry` seconds later. That it said
+    // "nowhere to land" is forgotten only once it no longer looks, waits to look again, waits or is stuck.
+    if (whole) this.waitFor = following && this.waiting ? this.waitFor + t : 0;
+    const j = this.jets;
+    if (following && (this.stuck || this.waitFor >= J.waitAuto)) {
+      if (j.tier > 0 && !j.looking && !j.flight && j.retry <= 0 && j.wait <= 0) this.jump(target, true);
+    } else if (!j.looking && j.retry <= 0 && !this.waiting && !this.stuck) j.told = false;
     cap = Infinity;
   }
 
+  /**
+   * Starts a jump toward `target` (mule jets design, 1): it holds still and looks for a landing spot, and jumps once it
+   * finds one. Null when it starts looking; else why not (section 6). `auto`: it starts by itself.
+   */
+  jump(target: Vec3, auto = false): string | null {
+    const j = this.jets;
+    if (j.tier <= 0) return NO_JETS;
+    if (j.looking || j.flight) return JUMPING;
+    if (this.parkedOn !== null) return IN_LIFT;
+    if (this.climbStage === CLIMB) return CLIMBING;
+    if (this.buried) return BURIED;
+    if (this.jetVeto) return this.jetVeto;
+    if (j.wait > 0) return coolingText(j.wait);
+    // A climb being lined up is dropped: it jumps instead.
+    this.climbStage = 0;
+    this.endManoeuvre();
+    j.look(target, auto);
+    return null;
+  }
+
+  /**
+   * Goes on looking for a landing spot (mule jets design, 2). The spots are those it cannot drive to from where it
+   * stands (drivable), shortest jump first; it tries them in turn, checking each where it would land and then along
+   * the path there. It does up to perStep landing checks, within this step's budget. The first spot that passes is
+   * jumped to. With none, it gives up.
+   */
+  private lookSome(s: Solidity, ground: PathGround): void {
+    const j = this.jets, tier = jetTier(j.tier);
+    if (!tier) {
+      j.stop();
+      return;
+    }
+    if (!j.spots) {
+      this.jetGround = ground;
+      j.spots = jetSpots(tier, this.x, this.y, this.z, j.tx, j.ty, j.tz, ground, this.drivable);
+      this.jetGround = null;
+    }
+    let left = J.perStep;
+    for (; j.next < j.spots.length; j.next += 2) {
+      if (!j.plan) {
+        if (left-- <= 0) return;
+        const x = j.spots[j.next], z = j.spots[j.next + 1], r = this.landing(s, tier, x, z);
+        if (this.out) return;
+        if (r === -Infinity) continue;
+        j.plan = jetFlight(this.x, this.y, this.z, this.heading, x, r, z);
+        j.arc = 1;
+      }
+      const ok = this.pathClear(s);
+      if (this.out) return;
+      if (ok) {
+        this.takeOff();
+        return;
+      }
+      j.plan = null;
+    }
+    j.nowhere();
+  }
+
+  /**
+   * Whether it can already drive to (x, z) from where it stands, so a jump there gains nothing (mule jets design, 2):
+   * the route map's height there within muleStep of its own, and along the straight line to it, every DRIVE_STEP m, no
+   * step over muleStep from the last and no blocker. A cheap stand-in for a route (no solidity calls, no allocation):
+   * a way round something is not seen, so such a spot counts as not drivable.
+   */
+  private driveTo(x: number, z: number): boolean {
+    const g = this.jetGround;
+    if (!g) return false;
+    const step = G.muleStep + EPS;
+    if (!(Math.abs(g.height(x, z) - this.y) <= step)) return false;
+    const dx = x - this.x, dz = z - this.z, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / DRIVE_STEP));
+    const h = Math.atan2(-dx, -dz);
+    let last = this.y;
+    for (let i = 1; i <= n; i++) {
+      const px = this.x + (dx * i) / n, pz = this.z + (dz * i) / n, y = g.height(px, pz);
+      if (!(Math.abs(y - last) <= step) || this.blockers?.(px, y, pz, h)) return false;
+      last = y;
+    }
+    return true;
+  }
+
+  /**
+   * The height the footprint would land at on (x, z), facing away from where it stands (mule jets design, 2). −∞ when
+   * it may not land there: ruled out by the session, out of the tier's reach up or down, not flat (a sample more than
+   * `flat` under the highest, or no ground), no room for the body, or a blocker there. NaN, with `out` set, when the
+   * budget ran out first.
+   */
+  private landing(s: Solidity, tier: JetTier, x: number, z: number): number {
+    if (this.noLand?.(x, z)) return -Infinity;
+    const h = Math.atan2(this.x - x, this.z - z);
+    const r = this.rest(s, x, z, h, this.y + tier.up, this.y - tier.down - G.muleStep);
+    if (this.out) return NaN;
+    if (!Number.isFinite(r) || r - this.y > tier.up + EPS || this.y - r > tier.down + EPS) return -Infinity;
+    for (let i = 0; i < PTS.length; i++) if (!(r - this.h[i] <= J.flat)) return -Infinity;
+    const ok = this.clear(s, x, z, h, r);
+    if (this.out) return NaN;
+    return ok && !this.blockers?.(x, r, z, h) ? r : -Infinity;
+  }
+
+  /**
+   * Whether the body is clear of rock along the planned jump's path (mule jets design, 2): every `step` m of it, at
+   * each JET_PTS of the footprint, JET_BODY over the path. It goes on from the check it stopped at. False with `out`
+   * set when the budget ran out first.
+   */
+  private pathClear(s: Solidity): boolean {
+    const j = this.jets, f = j.plan;
+    if (!f) return false;
+    const n = Math.max(2, Math.ceil(f.len / J.step)), p = this.jetAt;
+    for (; j.arc < n; j.arc++) {
+      if (!this.afford(JET_CHECKS)) return false;
+      jetPath(f, j.arc / n, p);
+      const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading), rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
+      for (const [a, b] of JET_PTS) {
+        const px = p.x + fx * a + rx * b, pz = p.z + fz * a + rz * b;
+        for (const up of JET_BODY) if (solid(s, px, p.y + up, pz)) return false;
+      }
+    }
+    return true;
+  }
+
+  /** Takes off on the planned jump (mule jets design, 3): what it was doing stops. */
+  private takeOff(): void {
+    this.jets.fly();
+    this.endManoeuvre();
+    this.climbStage = 0;
+    this.steer = NaN;
+    this.waiting = false;
+    this.tracks.halt();
+  }
+
+  /**
+   * The jump goes on dt seconds (mule jets design, 3). Down, it settles onto the ground there, forgets its route and
+   * plans afresh from where it is.
+   */
+  private flyOn(dt: number): void {
+    const p = this.jetAt, down = this.jets.flyOn(dt, p);
+    this.x = p.x;
+    this.y = p.y;
+    this.z = p.z;
+    this.heading = p.heading;
+    this.tracks.halt();
+    if (!down) return;
+    this.vy = 0;
+    this.onGround = true;
+    this.dirty = true;
+    this.base = p.y;
+    this.gen++;
+    this.steer = NaN;
+    this.planner?.cancel();
+    this.planned = false;
+    this.replan = true;
+    this.waitFor = 0;
+    this.progress();
+  }
   /** How far it is from what it drives at: the next waypoint, or the target (no route, or on a reaching route's last leg). */
   private aim(target: Vec3): number {
     const r = this.route, i = this.wp;
