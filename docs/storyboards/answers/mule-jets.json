@@ -1,0 +1,37 @@
+{
+  "board": "mule-jets",
+  "answers": [
+    {
+      "question": "When does it jump?",
+      "pick": "C",
+      "choice": "By itself, and on command",
+      "note": ""
+    },
+    {
+      "question": "Where does it jump to?",
+      "pick": "C",
+      "choice": "Whichever is easiest",
+      "note": ""
+    },
+    {
+      "question": "How big a jump?",
+      "pick": "C",
+      "choice": "Three upgrades",
+      "note": ""
+    },
+    {
+      "question": "What does a jump cost?",
+      "pick": "A",
+      "choice": "Nothing, but a wait",
+      "note": ""
+    },
+    {
+      "question": "How do you get it?",
+      "pick": "A",
+      "choice": "Order from the capsule",
+      "note": "on a basic mule it will not work but on an upgraded one it will, the upgrades will come with the commerce module later. for now just add this to my mule"
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-19T10:04:51.887Z"
+}

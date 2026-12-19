@@ -1,0 +1,163 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Mule jets: it jumps itself free</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}.bar button{font-size:13px;padding:6px 12px;background:#243246}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+</style></head><body>
+<header><h1>Mule jets: when it can't move, it jumps away</h1>
+<p>Today a stuck mule just stops, and you get "Mule stuck: dig a way, build a ramp, or go back to it". With a jet upgrade it would hop itself out of a pit, over a wall, or off a ledge it can't drive down. Step 3 is a <b>try it</b>. Five questions below.</p></header>
+<main></main>
+<script>
+const BOARD = 'mule-jets';
+const TAU = Math.PI * 2;
+function fit(cv) { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = r.width * d; cv.height = r.height * d; const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); return [x, r.width, r.height]; }
+// Ground as a polyline of [x, y] in 0..1 of the canvas.
+function land(x, w, h, pts, col = '#6d6a66') {
+  let q = x.createLinearGradient(0, 0, 0, h); q.addColorStop(0, '#0a0c12'); q.addColorStop(1, '#2a2f3a'); x.fillStyle = q; x.fillRect(0, 0, w, h);
+  x.beginPath(); x.moveTo(0, h); pts.forEach(([a, b]) => x.lineTo(a * w, b * h)); x.lineTo(w, h); x.closePath();
+  q = x.createLinearGradient(0, h * 0.4, 0, h); q.addColorStop(0, col); q.addColorStop(1, '#3a3836'); x.fillStyle = q; x.fill();
+  x.strokeStyle = '#ffffff30'; x.lineWidth = 2; x.beginPath(); pts.forEach(([a, b], i) => (i ? x.lineTo(a * w, b * h) : x.moveTo(a * w, b * h))); x.stroke();
+}
+function mule(x, cx, by, s = 1, jets = 0, tilt = 0) {
+  x.save(); x.translate(cx, by); x.rotate(tilt); x.scale(s, s);
+  if (jets) for (const ox of [-16, 16]) { const L = 14 + jets * 18 * (0.8 + Math.random() * 0.4); const q = x.createLinearGradient(0, 0, 0, L); q.addColorStop(0, '#fff2c0'); q.addColorStop(0.4, '#ffa040'); q.addColorStop(1, '#ff400000'); x.fillStyle = q; x.beginPath(); x.moveTo(ox - 5, 0); x.lineTo(ox, L); x.lineTo(ox + 5, 0); x.fill(); }
+  x.fillStyle = '#c9a24a'; x.fillRect(-26, -26, 52, 18); x.fillStyle = '#8a6e30'; x.fillRect(-22, -36, 30, 10);
+  x.fillStyle = '#55595f'; x.fillRect(-21, -8, 8, 4); x.fillRect(13, -8, 8, 4);
+  x.fillStyle = '#222'; for (const ox of [-17, 0, 17]) { x.beginPath(); x.arc(ox, -3, 5, 0, TAU); x.fill(); }
+  x.fillStyle = '#7ff3ff'; x.fillRect(18, -24, 6, 4);
+  x.restore();
+}
+function man(x, cx, g, s = 0.8) { x.fillStyle = '#d8dde4'; x.fillRect(cx - 6 * s, g - 44 * s, 12 * s, 26 * s); x.fillRect(cx - 5 * s, g - 18 * s, 4 * s, 18 * s); x.fillRect(cx + 1 * s, g - 18 * s, 4 * s, 18 * s); x.fillStyle = '#9fd3ff'; x.beginPath(); x.arc(cx, g - 52 * s, 8 * s, 0, TAU); x.fill(); }
+function txt(x, s, cx, cy, c = '#e6edf3', f = '600 13px system-ui') { x.font = f; x.textAlign = 'center'; const m = x.measureText(s).width; x.fillStyle = '#000a'; x.fillRect(cx - m / 2 - 6, cy - 13, m + 12, 18); x.fillStyle = c; x.fillText(s, cx, cy); }
+function arc(x, a, b, c, d, up, col = '#7ff3ff') { x.strokeStyle = col; x.setLineDash([5, 4]); x.lineWidth = 2; x.beginPath(); x.moveTo(a, b); x.quadraticCurveTo((a + c) / 2, Math.min(b, d) - up, c, d); x.stroke(); x.setLineDash([]); }
+const PIT = [[0, 0.6], [0.3, 0.6], [0.34, 0.86], [0.52, 0.86], [0.56, 0.6], [1, 0.6]];
+
+const STEPS = [
+  { t: 'Today: stuck means stuck', p: 'The mule drove into a hole it can\'t climb out of. It stops and waits for you to dig a ramp.', draw(x, w, h) { land(x, w, h, PIT); mule(x, w * 0.43, h * 0.86); man(x, w * 0.8, h * 0.6); txt(x, 'Mule stuck: dig a way, build a ramp, or go back to it', w / 2, 26, '#ffd27a'); } },
+  { t: 'With jets: it hops out', p: 'After a few seconds without progress it fires two jets under its body, hops up and out, lands on ground it can drive, and carries on.', draw(x, w, h) { land(x, w, h, PIT); arc(x, w * 0.43, h * 0.86, w * 0.66, h * 0.6, h * 0.35); mule(x, w * 0.52, h * 0.5, 1, 1, 0.1); mule(x, w * 0.66, h * 0.6); man(x, w * 0.86, h * 0.6); } },
+  { t: 'Try it: watch it get free', p: 'Pick a trap and press Go. The mule tries to drive to you; when it can\'t, it jumps.', live: true },
+];
+
+function LIVE(stage) {
+  stage.classList.add('wide');
+  const bar = document.createElement('div'); bar.className = 'bar'; stage.before(bar);
+  const TRAPS = {
+    'A pit': PIT,
+    'A wall': [[0, 0.75], [0.48, 0.75], [0.48, 0.5], [0.56, 0.5], [0.56, 0.75], [1, 0.75]],
+    'A ledge up': [[0, 0.8], [0.5, 0.8], [0.5, 0.55], [1, 0.55]],
+  };
+  let trap = 'A pit', t = -1, ctx, w, h;
+  const cv = document.createElement('canvas'); stage.appendChild(cv);
+  Object.keys(TRAPS).forEach((k) => { const b = document.createElement('button'); b.textContent = k; b.onclick = () => { trap = k; t = -1; }; bar.appendChild(b); });
+  const go = document.createElement('button'); go.textContent = 'Go ▶'; go.style.background = '#1f7a4a'; go.onclick = () => { t = 0; }; bar.appendChild(go);
+  const re = () => ([ctx, w, h] = fit(cv)); new ResizeObserver(re).observe(cv); re();
+  const groundAt = (pts, u) => { for (let i = 1; i < pts.length; i++) if (u <= pts[i][0]) { const [a, b] = pts[i - 1], [c, d] = pts[i]; return c === a ? Math.min(b, d) : b + (d - b) * (u - a) / (c - a); } return pts[pts.length - 1][1]; };
+  (function frame() {
+    const pts = TRAPS[trap]; land(ctx, w, h, pts); man(ctx, w * 0.9, h * groundAt(pts, 0.9));
+    const startU = trap === 'A pit' ? 0.4 : 0.38, stopU = trap === 'A pit' ? 0.5 : 0.46, landU = trap === 'A pit' ? 0.64 : 0.64;
+    let u = startU, lift = 0, jets = 0, msg = '';
+    if (t >= 0) {
+      t += 1 / 60;
+      if (t < 1.2) u = startU + (stopU - startU) * (t / 1.2);
+      else if (t < 3) { u = stopU; msg = `no progress… ${Math.ceil(3 - t)}`; }
+      else if (t < 4.2) { const k = (t - 3) / 1.2; u = stopU + (landU - stopU) * k; lift = Math.sin(k * Math.PI) * h * 0.32; jets = k < 0.7 ? 1 : 0.3; msg = 'jets!'; }
+      else { u = Math.min(0.82, landU + (t - 4.2) * 0.08); msg = 'free'; }
+    }
+    const gy = h * (lift ? groundAt(pts, stopU) + (groundAt(pts, landU) - groundAt(pts, stopU)) * Math.min(1, (u - stopU) / (landU - stopU)) : groundAt(pts, u));
+    mule(ctx, w * u, gy - lift, 1, jets);
+    if (msg) txt(ctx, msg, w * u, gy - lift - 60, msg === 'free' ? '#4fd27a' : '#7ff3ff');
+    if (t < 0) txt(ctx, 'press Go', w / 2, 26);
+    requestAnimationFrame(frame);
+  })();
+}
+function still(cv, fn) { const re = () => { const [ctx, w, h] = fit(cv); fn(ctx, w, h); }; new ResizeObserver(re).observe(cv); re(); }
+
+const QUESTIONS = [
+  { q: 'When does it jump?', opts: [
+    { t: 'By itself when stuck', d: 'As soon as it counts as stuck (a few seconds with no progress) it jumps. You don\'t have to do anything.', draw(x, w, h) { land(x, w, h, PIT); arc(x, w * 0.43, h * 0.86, w * 0.66, h * 0.6, h * 0.35); mule(x, w * 0.43, h * 0.86, 1, 1); txt(x, 'auto', w / 2, 24); } },
+    { t: 'When you tell it', d: 'It stops and says it\'s stuck; you press a key at the mule (or from its screen) and it jumps.', draw(x, w, h) { land(x, w, h, PIT); mule(x, w * 0.43, h * 0.86); man(x, w * 0.75, h * 0.6); txt(x, 'J: jump the mule', w * 0.62, 24, '#7ff3ff'); } },
+    { t: 'By itself, and on command', d: 'It jumps when stuck, and you can also make it jump any time, for shortcuts up a cliff.', draw(x, w, h) { land(x, w, h, [[0, 0.8], [0.5, 0.8], [0.5, 0.45], [1, 0.45]]); arc(x, w * 0.35, h * 0.8, w * 0.65, h * 0.45, h * 0.25); mule(x, w * 0.35, h * 0.8, 1, 1); txt(x, 'auto + J', w / 2, 24); } },
+  ] },
+  { q: 'Where does it jump to?', opts: [
+    { t: 'Towards you', d: 'Up and out in your direction, landing on the nearest ground it can drive on from there.', draw(x, w, h) { land(x, w, h, PIT); arc(x, w * 0.43, h * 0.86, w * 0.66, h * 0.6, h * 0.35); mule(x, w * 0.43, h * 0.86); man(x, w * 0.88, h * 0.6); } },
+    { t: 'Back the way it came', d: 'Hops back to the last spot it drove through fine, then plans a new route from there.', draw(x, w, h) { land(x, w, h, PIT); arc(x, w * 0.43, h * 0.86, w * 0.2, h * 0.6, h * 0.35, '#ffd27a'); mule(x, w * 0.43, h * 0.86); man(x, w * 0.88, h * 0.6); } },
+    { t: 'Whichever is easiest', d: 'Looks round for the closest open, flat spot it can reach in one hop, any direction.', draw(x, w, h) { land(x, w, h, PIT); arc(x, w * 0.43, h * 0.86, w * 0.2, h * 0.6, h * 0.3, '#8b97a6'); arc(x, w * 0.43, h * 0.86, w * 0.66, h * 0.6, h * 0.3); mule(x, w * 0.43, h * 0.86); } },
+  ] },
+  { q: 'How big a jump?', opts: [
+    { t: 'A hop', d: 'About 3 m up and 5 m across: out of a hole or over a knee-high wall.', draw(x, w, h) { land(x, w, h, PIT); arc(x, w * 0.43, h * 0.86, w * 0.66, h * 0.6, h * 0.25); mule(x, w * 0.43, h * 0.86); txt(x, '3 m up · 5 m across', w / 2, 24); } },
+    { t: 'A big jump', d: 'About 8 m up and 15 m across: out of deep pits and up cliffs.', draw(x, w, h) { land(x, w, h, [[0, 0.9], [0.4, 0.9], [0.45, 0.35], [1, 0.35]]); arc(x, w * 0.3, h * 0.9, w * 0.7, h * 0.35, h * 0.2); mule(x, w * 0.3, h * 0.9); txt(x, '8 m up · 15 m across', w / 2, 24); } },
+    { t: 'Three upgrades', d: 'Mule jets 1, 2 and 3, like your jetpacks: a hop, a jump, a big jump. Better ones cost more.', draw(x, w, h) { land(x, w, h, [[0, 0.85], [1, 0.85]]); [0.25, 0.4, 0.6].forEach((up, i) => arc(x, w * 0.15, h * 0.85, w * (0.4 + i * 0.2), h * 0.85, h * up, ['#4fd27a', '#ffd27a', '#ff8a4a'][i])); mule(x, w * 0.15, h * 0.85); } },
+  ] },
+  { q: 'What does a jump cost?', opts: [
+    { t: 'Nothing, but a wait', d: 'Free, then the jets cool down for about a minute before the next jump.', draw(x, w, h) { land(x, w, h, [[0, 0.75], [1, 0.75]]); mule(x, w / 2, h * 0.75); txt(x, 'jets cooling · 42 s', w / 2, 40, '#7ff3ff'); } },
+    { t: 'Fuel it carries', d: 'A small tank holds a few jumps; it refills at the base\'s water store (jets burn water as steam).', draw(x, w, h) { land(x, w, h, [[0, 0.75], [1, 0.75]]); mule(x, w / 2, h * 0.75); txt(x, 'jet fuel ▮▮▯▯', w / 2, 40, '#7ff3ff'); } },
+    { t: 'Power from the base', d: 'Each jump uses stored power from the base\'s batteries, wherever the mule is.', draw(x, w, h) { land(x, w, h, [[0, 0.75], [1, 0.75]]); mule(x, w / 2, h * 0.75); txt(x, '−2 kWh per jump', w / 2, 40, '#ffd27a'); } },
+  ] },
+  { q: 'How do you get it?', opts: [
+    { t: 'Order from the capsule', d: 'Like your gear: pick it in the capsule\'s order screen and it comes down with the next drop.', draw(x, w, h) { x.fillStyle = '#0b0f16'; x.fillRect(0, 0, w, h); x.fillStyle = '#151b24'; x.fillRect(w / 2 - 140, h / 2 - 60, 280, 120); txt(x, 'Order: Mule jets', w / 2, h / 2 - 25); mule(x, w / 2, h / 2 + 40, 0.8, 0.6); } },
+    { t: 'Salvage from probe wrecks', d: 'Now and then a wreck has a jet unit. Bring it to the mule to fit it.', draw(x, w, h) { land(x, w, h, [[0, 0.75], [1, 0.75]]); x.fillStyle = '#7f8892'; x.fillRect(w * 0.35, h * 0.75 - 40, 70, 40); txt(x, 'E: search · found mule jets!', w / 2, 30, '#b8ff9a'); } },
+    { t: 'Fitted from the start', d: 'Every mule has jets. No upgrade to find.', draw(x, w, h) { land(x, w, h, [[0, 0.75], [1, 0.75]]); mule(x, w / 2, h * 0.75, 1.2, 0.5); txt(x, 'standard', w / 2, 30); } },
+  ] },
+];
+
+const main = document.querySelector('main');
+STEPS.forEach((s, i) => {
+  const el = document.createElement('section'); el.className = 'step' + (s.live ? ' wide' : '');
+  el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.live ? '' : '<canvas></canvas>'}</div>`;
+  main.appendChild(el);
+  if (s.live) LIVE(el.querySelector('.stage')); else still(el.querySelector('canvas'), s.draw);
+});
+const picks = {}, notes = {};
+QUESTIONS.forEach((q, qi) => {
+  const el = document.createElement('section'); el.className = 'step wide q';
+  el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini"><canvas></canvas></div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note (optional)"></textarea>`;
+  main.appendChild(el);
+  el.querySelectorAll('.opt').forEach((o, k) => {
+    still(o.querySelector('canvas'), q.opts[k].draw);
+    o.onclick = () => { picks[qi] = [k]; el.querySelectorAll('.opt').forEach((x2, j) => x2.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+  });
+  el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+});
+const send = document.createElement('section'); send.className = 'step wide sendbox'; send.id = 'send';
+send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+main.appendChild(send);
+const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+const letters = (a) => a.map((k) => String.fromCharCode(65 + k)).join('');
+function bar() {
+  const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+  const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] ? letters(picks[i]) : '?'}`).join(', ');
+  send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+  send.querySelector('button').disabled = !all;
+  sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+}
+bar();
+send.querySelector('button').onclick = async () => {
+  const st = send.querySelector('.st');
+  const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letters(picks[i]), choice: picks[i].map((k) => q.opts[k].t).join(' + '), note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+  const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+  try {
+    const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+  } catch {
+    try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+    catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+    st.className = 'st warn';
+  }
+};
+</script></body></html>
