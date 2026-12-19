@@ -71,13 +71,13 @@ describe('the shape generator (procedural decor design, 1 to 4)', () => {
 
   it('builds the make-up from the theme: blades, crystals, balls', () => {
     for (let t = 0; t < 4; t++) for (let seed = 1; seed <= 10; seed++) {
-      const ts = THEMES[KIND.iceSpike][t], blades = draw(seed, KIND.iceSpike, t)[LOOK_OF[KIND.iceSpike]].nv / 5;
+      const ts = THEMES[KIND.iceSpike][t], blades = (draw(seed, KIND.iceSpike, t)[LOOK_OF[KIND.iceSpike]].nv - 17) / 5;
       expect(blades).toBeGreaterThanOrEqual(ts.parts[0]);
       expect(blades).toBeLessThanOrEqual(ts.parts[1]);
       const tg = THEMES[KIND.geode][t], gems = draw(seed, KIND.geode, t)[GLASSY].nv / 13;
       expect(gems).toBeGreaterThanOrEqual(tg.parts[0]);
       expect(gems).toBeLessThanOrEqual(tg.parts[1]);
-      const tc = THEMES[KIND.concretion][t], balls = draw(seed, KIND.concretion, t)[LOOK_OF[KIND.concretion]].nv / 12;
+      const tc = THEMES[KIND.concretion][t], balls = (draw(seed, KIND.concretion, t)[LOOK_OF[KIND.concretion]].nv - 17) / 12;
       expect(balls).toBeGreaterThanOrEqual(tc.parts[0]);
       expect(balls).toBeLessThanOrEqual(tc.parts[1]);
     }
@@ -115,5 +115,38 @@ describe('the shape generator (procedural decor design, 1 to 4)', () => {
     for (const g of o) g.reset();
     genPiece(2, KIND.rock, 0, 0, 4, { y: 0.5, z: 0.8 }, false, o);
     expect(o[0].pos).toBe(buf);
+  });
+
+  const SIZES = [0.5, 2, 4];
+
+  it('fills its solid near the ground: the widest vertex below y 0.3 reaches 0.8 (no walking into air)', () => {
+    for (const kind of [...ROCKS, ...PLAIN]) for (let t = 0; t < 4; t++) for (const size of SIZES) for (let seed = 1; seed <= 6; seed++) {
+      const p = verts(draw(seed, kind, t, size, 0, { y: 0.5, z: 1 })).filter((q) => q[1] < 0.3);
+      const w = Math.max(...p.map((q) => Math.hypot(q[0], q[2])));
+      expect(w, `kind ${kind} theme ${t} seed ${seed} size ${size}`).toBeGreaterThanOrEqual(0.8);
+    }
+  });
+
+  it('never makes a NaN or an infinite position or normal', () => {
+    for (const kind of [...ROCKS, ...PLAIN]) for (let t = 0; t < 4; t++) for (const size of [0.1, ...SIZES]) for (let seed = 1; seed <= 5; seed++) {
+      for (const g of draw(seed, kind, t, size)) {
+        for (let i = 0; i < g.nv * 3; i++) {
+          expect(Number.isFinite(g.pos[i]) && Number.isFinite(g.nrm[i]), `kind ${kind} theme ${t} seed ${seed}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('draws two seeds of one kind and theme visibly different: 5% of the unit size, RMS over the vertices', () => {
+    for (const kind of [...ROCKS, ...PLAIN]) for (let t = 0; t < 4; t++) {
+      let sum = 0;
+      for (let seed = 1; seed <= 8; seed++) {
+        const a = verts(draw(seed, kind, t, 2)), b = verts(draw(seed + 1000, kind, t, 2)), n = Math.min(a.length, b.length);
+        let s2 = 0;
+        for (let i = 0; i < n; i++) s2 += (a[i][0] - b[i][0]) ** 2 + (a[i][1] - b[i][1]) ** 2 + (a[i][2] - b[i][2]) ** 2;
+        sum += Math.sqrt(s2 / n);
+      }
+      expect(sum / 8, `kind ${kind} theme ${t}`).toBeGreaterThanOrEqual(0.05);
+    }
   });
 });

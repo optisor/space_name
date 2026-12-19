@@ -203,6 +203,15 @@ function prism(out: GeoOut, bx: number, by: number, bz: number, dx: number, dy: 
   out.normals(v0, i0);
 }
 
+/** A low base of 8 + 8 + 1 vertices (17) the make-up stands on, reaching about `rad` at the ground. Normals are the caller's. */
+function mound(r: () => number, out: GeoOut, rad: number, tone: number, acc: number): void {
+  const n = 8, a0 = r() * TAU;
+  const base = ring(out, n, a0, () => rad * (0.94 + 0.06 * r()), () => -0.05, tone * 0.9, acc);
+  const mid = ring(out, n, a0, () => rad * (0.66 + 0.1 * r()), () => 0.14 + 0.06 * r(), tone, acc);
+  band(out, base, mid, n);
+  capTop(out, mid, n, out.vert(0, 0.2 + 0.05 * r(), 0, tone * 1.1, acc));
+}
+
 /** n from a theme's [least, most] parts. */
 const partsOf = (r: () => number, th: Theme): number => th.parts[0] + Math.floor(r() * (th.parts[1] - th.parts[0] + 1));
 
@@ -215,7 +224,7 @@ const partsOf = (r: () => number, th: Theme): number => th.parts[0] + Math.floor
  */
 function rockLook(r: () => number, nz: number, th: Theme, detail: number, ax: { y: number; z: number }, round: boolean, kind: number, out: GeoOut): void {
   const s = SPHERES[detail], v0 = out.nv, i0 = out.ni, k = round ? 0.5 : 1;
-  const lump = th.lump * k, cuts = detail === 0 ? 0 : Math.round(th.cuts * k);
+  const lump = th.lump * k * (0.6 + 0.9 * r()), squeeze = 0.05 - 0.35 * r(), cuts = detail === 0 ? 0 : Math.round(th.cuts * k);
   const planes: number[] = [], cracks: number[] = [], pits: number[] = [];
   for (let c = 0; c < cuts; c++) {
     const a = r() * TAU, e = (r() - 0.3) * 0.9, ce = Math.cos(e);
@@ -256,7 +265,8 @@ function rockLook(r: () => number, nz: number, th: Theme, detail: number, ax: { 
     for (let c = 0; c < cracks.length; c += 4) if (Math.abs(x * cracks[c] + y * cracks[c + 1] + z * cracks[c + 2] - cracks[c + 3]) < 0.06) tone *= 0.55;
     if (th.frost > 0) acc = th.frost * smooth(0.05, 0.6, y + 0.3 * (valueNoise3(x * 3, y * 7, z * 3, nz + 11) - 0.5));
     if (spots > 0) acc = Math.max(acc, spots * smooth(0.62, 0.8, valueNoise3(x * 3, y * 3, z * 3, nz + 13)));
-    out.vert(x, y * ax.y, z * ax.z, tone, acc);
+    const pear = 1 + squeeze * y;
+    out.vert(x * pear, y * ax.y, z * ax.z * pear, tone, acc);
   }
   for (let i = 0; i < s.t.length; i += 3) out.tri(v0 + s.t[i], v0 + s.t[i + 1], v0 + s.t[i + 2]);
   out.normals(v0, i0);
@@ -289,6 +299,7 @@ function geode(r: () => number, nz: number, th: Theme, detail: number, side: num
 /** Ice blades in a fan: the first upright in the middle, the rest round it, each tip inside the cone; frost toward the tips. */
 function spikes(r: () => number, th: Theme, out: GeoOut): void {
   const n = partsOf(r, th), v0 = out.nv, i0 = out.ni, a0 = r() * TAU;
+  mound(r, out, 0.88 + 0.07 * r(), 0.85, th.frost * 0.5);
   for (let j = 0; j < n; j++) {
     const a = a0 + (j * TAU) / n + (r() - 0.5) * 0.6, rho = j === 0 ? 0 : 0.25 + 0.35 * r(), w = 0.1 + 0.12 * r(), d = 0.05;
     const h = j === 0 ? 0.97 : Math.min(0.97 - 0.3 * rho, 0.5 + 0.45 * r());
@@ -306,17 +317,27 @@ function spikes(r: () => number, th: Theme, out: GeoOut): void {
   out.normals(v0, i0);
 }
 
-/** A wind pillar's stem: 8 to 12 sides, tapering to 0.8, its strata as rings alternately cut in (darker) and paler. */
-function pillar(nz: number, th: Theme, detail: number, out: GeoOut): void {
-  const n = 8 + 2 * detail, rings = 2 * th.bands, v0 = out.nv, i0 = out.ni;
+/**
+ * A wind pillar's stem: 8 to 12 sides, tapering by 0.12 to 0.28 (the theme's band count give or take one), its strata as
+ * rings alternately cut in (darker) and paler, at jittered heights, with a waist and a lean that stays inside the cone's taper.
+ */
+function pillar(r: () => number, nz: number, th: Theme, detail: number, out: GeoOut): void {
+  const n = 8 + 2 * detail, rings = 2 * Math.max(2, th.bands + Math.floor(r() * 3) - 1), v0 = out.nv, i0 = out.ni;
+  const taper = 0.12 + 0.16 * r(), notch = 0.84 + 0.1 * r(), waist = 0.12 * r(), waistAt = 0.3 + 0.4 * r(), pal = r() < 0.5 ? 0 : 1;
+  const la = r() * TAU, lean = 0.8 * taper * r(), lx = Math.cos(la) * lean, lz = Math.sin(la) * lean;
   let prev = -1;
   for (let m = 0; m <= rings; m++) {
-    const y = m === 0 ? -0.05 : m / rings, notch = m % 2 === 1 ? 0.9 : 1, pale = Math.floor(m / 2) % 2 === 1 ? 0.35 : 0;
-    const at = ring(out, n, 0, (_j, a) => (1 - 0.2 * Math.max(0, y)) * notch * (1 - th.lump * valueNoise3(Math.cos(a) * 2, y * 3, Math.sin(a) * 2, nz)), () => y, m % 2 === 1 ? 0.8 : 1, pale);
+    const y = m === 0 ? -0.05 : m === rings ? 1 : Math.min(0.99, m / rings + ((r() - 0.5) * 0.6) / rings), yy = Math.max(0, y);
+    const w = 1 - waist * Math.exp(-(((yy - waistAt) / 0.2) ** 2)), cut = m % 2 === 1 ? notch : 1, pale = (Math.floor(m / 2) + pal) % 2 === 1 ? 0.35 : 0;
+    const at = ring(out, n, 0, (_j, a) => (1 - taper * yy) * w * cut * (1 - th.lump * valueNoise3(Math.cos(a) * 2, yy * 3, Math.sin(a) * 2, nz)), () => y, m % 2 === 1 ? 0.8 : 1, pale);
+    for (let j = at; j < at + n; j++) {
+      out.pos[j * 3] += lx * yy;
+      out.pos[j * 3 + 2] += lz * yy;
+    }
     if (prev >= 0) band(out, prev, at, n);
     prev = at;
   }
-  capTop(out, prev, n, out.vert(0, 1, 0, 1, 0));
+  capTop(out, prev, n, out.vert(lx, 1, lz, 1, 0));
   out.normals(v0, i0);
 }
 
@@ -341,55 +362,71 @@ function basalt(r: () => number, th: Theme, out: GeoOut): void {
   out.normals(v0, i0);
 }
 
-/** A gas vent: a mound, a crusted rim and a dark crater floor. 49 vertices. */
-function vent(nz: number, th: Theme, out: GeoOut): void {
+/** A gas vent: a mound, a crusted rim and a dark crater floor, each with its own slope, rim height and lip lumps. 49 vertices. */
+function vent(r: () => number, nz: number, th: Theme, out: GeoOut): void {
   const v0 = out.nv, i0 = out.ni, n = 12, lump = (a: number, y: number) => 1 - th.lump * valueNoise3(Math.cos(a) * 2, y * 2, Math.sin(a) * 2, nz);
-  const base = ring(out, n, 0, (_j, a) => lump(a, 0), () => -0.05, 0.9);
-  const mid = ring(out, n, 0, (_j, a) => 0.66 * lump(a, 0.45), () => 0.45, 0.95, 0.3);
-  const rim = ring(out, n, 0, (_j, a) => 0.32 * lump(a, 0.9), () => 0.9, 1, 1);
-  const inner = ring(out, n, 0, () => 0.24, () => 0.84, 0.8, 1);
+  const midR = 0.58 + 0.14 * r(), midY = 0.35 + 0.15 * r(), rimR = 0.26 + 0.06 * r(), rimY = 0.86 + 0.06 * r();
+  const inR = rimR * (0.6 + 0.15 * r()), floor = 0.45 + 0.25 * r(), a0 = r() * TAU;
+  const base = ring(out, n, a0, (_j, a) => lump(a, 0), () => -0.05, 0.9);
+  const mid = ring(out, n, a0, (_j, a) => midR * lump(a, 0.45), () => midY, 0.95, 0.3);
+  const rim = ring(out, n, a0, (_j, a) => rimR * lump(a, 0.9) * (0.9 + 0.2 * r()), () => rimY + 0.03 * r(), 1, 1);
+  const inner = ring(out, n, a0, () => inR, () => rimY - 0.04 - 0.04 * r(), 0.8, 1);
   band(out, base, mid, n);
   band(out, mid, rim, n);
   band(out, rim, inner, n);
-  capTop(out, inner, n, out.vert(0, 0.6, 0, 0.45, 0));
+  capTop(out, inner, n, out.vert(0, floor, 0, 0.45, 0));
   out.normals(v0, i0);
 }
 
 /** An iron concretion: 1 to 4 fused balls inside its dome, the first the largest, with rust spots. */
 function concretion(r: () => number, nz: number, th: Theme, out: GeoOut): void {
   const s = SPHERES[0], v0 = out.nv, i0 = out.ni;
+  mound(r, out, 0.88 + 0.07 * r(), 0.9, 0.4);
   for (let b = 0, n = partsOf(r, th); b < n; b++) {
-    const rad = b === 0 ? 0.62 : 0.22 + 0.16 * r(), a = r() * TAU, y = b === 0 ? 0.4 : 0.45 * rad;
+    const rad = b === 0 ? 0.52 + 0.1 * r() : 0.22 + 0.16 * r(), a = r() * TAU, y = b === 0 ? 0.45 : 0.45 * rad;
+    const sx = b === 0 ? 0.9 + 0.15 * r() : 1, sz = b === 0 ? 0.9 + 0.15 * r() : 1, off = b === 0 ? 0.07 * r() : 0;
     const far = b === 0 ? 0 : Math.min(0.4 + 0.2 * r(), Math.sqrt(Math.max(0, (0.98 - rad) ** 2 - y * y)));
-    const cx = Math.cos(a) * far, cz = Math.sin(a) * far, first = out.nv;
+    const cx = Math.cos(a) * (far + off), cz = Math.sin(a) * (far + off), first = out.nv;
     for (let i = 0; i < s.v.length; i += 3) {
       const x = s.v[i], yy = s.v[i + 1], z = s.v[i + 2], k = rad * (1 - th.lump * valueNoise3(x * 2 + b, yy * 2, z * 2, nz));
-      out.vert(cx + x * k, y + yy * k, cz + z * k, 0.9 + 0.2 * valueNoise3(x * 5, yy * 5, z * 5, nz + b), 0.6 * smooth(0.6, 0.8, valueNoise3(x * 3, yy * 3, z * 3, nz + 17 + b)));
+      out.vert(cx + x * k * sx, y + yy * k, cz + z * k * sz, 0.9 + 0.2 * valueNoise3(x * 5, yy * 5, z * 5, nz + b), 0.6 * smooth(0.6, 0.8, valueNoise3(x * 3, yy * 3, z * 3, nz + 17 + b)));
     }
     for (let i = 0; i < s.t.length; i += 3) out.tri(first + s.t[i], first + s.t[i + 1], first + s.t[i + 2]);
   }
   out.normals(v0, i0);
 }
 
-/** An old probe: a dented body; half have an antenna on the −x end (metal), 60% a folded solar wing on the +z side (glassy). */
-function wreck(r: () => number, body: GeoOut, glassy: GeoOut): void {
-  const v0 = body.nv, i0 = body.ni, W = BOX_W;
-  box(body, -0.9, 0, -0.78 * W, 0.9, 0.96, 0.78 * W, 0.95);
+// A probe's body by theme: half length, half width (of BOX_W), height, chance of a wing, of a second wing, of an antenna.
+const PROBE = [[0.9, 0.78, 0.98, 0.6, 0, 0.5], [0.84, 0.62, 0.96, 0.8, 0.5, 0.4], [0.95, 0.7, 0.95, 0.4, 0, 0.7], [0.76, 0.84, 0.97, 0.7, 0.3, 0.3]];
+
+/**
+ * An old probe: a dented, sheared body whose proportions follow the theme; an antenna on the −x end (metal) of its own
+ * length and bend; one or two folded solar wings on the ±z sides (glassy) of their own length and tilt.
+ */
+function wreck(r: () => number, theme: number, body: GeoOut, glassy: GeoOut): void {
+  const v0 = body.nv, i0 = body.ni, W = BOX_W, [len, wide, high, pWing, pTwo, pAnt] = PROBE[theme & 3], wb = wide + 0.04 * r(), h = high - 0.02 * r();
+  box(body, -len, 0, -wb * W, len, h, wb * W, 0.95);
+  const shear = (r() - 0.5) * 0.14;
   for (const c of [2, 3, 6, 7]) {
     const p = (v0 + c) * 3;
-    body.pos[p] *= 1 - 0.05 * r();
-    body.pos[p + 1] -= 0.04 * r();
-    body.pos[p + 2] *= 1 - 0.05 * r();
+    body.pos[p] = body.pos[p] * (1 - 0.1 * r()) + shear;
+    body.pos[p + 1] -= 0.05 * r();
+    body.pos[p + 2] *= 1 - 0.1 * r();
   }
-  if (r() < 0.5) {
-    box(body, -0.98, 0.3, -0.02, -0.94, 0.98, 0.02, 0.8);
-    box(body, -0.99, 0.92, -0.08, -0.9, 1, 0.08, 1.1);
+  if (r() < pAnt) {
+    const top = 0.7 + 0.28 * r(), bend = (r() - 0.5) * 0.3 * W;
+    box(body, -0.98, 0.3, -0.02, -0.94, top, 0.02, 0.8);
+    box(body, -0.99, top - 0.06, bend - 0.08, -0.9, top + 0.02, bend + 0.08, 1.1);
   }
   body.normals(v0, i0);
-  if (r() < 0.6) {
-    const g0 = glassy.nv, gi = glassy.ni;
-    box(glassy, -0.85, 0.15, 0.84 * W, 0.5, 0.85, 0.97 * W, 1);
-    glassy.normals(g0, gi);
+  if (r() < pWing) {
+    const wings = r() < pTwo ? 2 : 1;
+    for (let k = 0; k < wings; k++) {
+      const g0 = glassy.nv, gi = glassy.ni, sgn = k === 0 ? 1 : -1, x0 = -0.85 + 0.2 * r(), x1 = Math.min(len, x0 + 0.6 + 0.5 * r()), tilt = r() * 0.04 * W;
+      box(glassy, x0, 0.15, Math.min(wb, 0.88) * W * (sgn > 0 ? 1 : -1) - (sgn > 0 ? 0 : 0.07 * W), x1, 0.85, Math.min(wb, 0.88) * W * (sgn > 0 ? 1 : -1) + (sgn > 0 ? 0.07 * W : 0), 1);
+      for (let c = 0; c < 8; c++) if (c & 2) glassy.pos[(g0 + c) * 3 + 2] += sgn * tilt;
+      glassy.normals(g0, gi);
+    }
   }
 }
 
@@ -404,10 +441,10 @@ export function genPiece(seed: number, kind: number, theme: number, side: number
   switch (kind) {
     case KIND.iceSpike: return spikes(r, th, out);
     case KIND.geode: return geode(r, nz, th, Math.max(1, d), side, out, outs[GLASSY]);
-    case KIND.pillar: return pillar(nz, th, d, out);
+    case KIND.pillar: return pillar(r, nz, th, d, out);
     case KIND.basalt: return basalt(r, th, out);
-    case KIND.vent: return vent(nz, th, out);
+    case KIND.vent: return vent(r, nz, th, out);
     case KIND.concretion: return concretion(r, nz, th, out);
-    default: return wreck(r, out, outs[GLASSY]);
+    default: return wreck(r, theme, out, outs[GLASSY]);
   }
 }

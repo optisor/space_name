@@ -55,7 +55,7 @@ const PILLAR: Four = [th({ bands: 4, slender: 0.7, lump: 0.05 }), th({ bands: 6,
 // Tall and slender, as today, short and broad, tall with tilted tops.
 const BASALT: Four = [th({ slender: 0.6, cuts: 1 }), th({ cuts: 2, cracks: 1 }), th({ slender: 1.6, cracks: 2 }), th({ slender: 0.8, cuts: 3, cracks: 1 })];
 const VENT: Four = [th({ lump: 0.06 }), th({ lump: 0.1 }), th({ lump: 0.04 }), th({ lump: 0.12 })];
-const CONCRETION: Four = [th({ parts: [1, 1] }), th({ parts: [2, 3] }), th({ parts: [3, 4] }), th({ parts: [2, 2], lump: 0.06 })];
+const CONCRETION: Four = [th({ parts: [1, 2] }), th({ parts: [2, 3] }), th({ parts: [3, 4] }), th({ parts: [2, 2], lump: 0.06 })];
 const WRECK: Four = [th({}), th({}), th({}), th({})];
 
 /** Each kind's four themes, in KIND order. */
