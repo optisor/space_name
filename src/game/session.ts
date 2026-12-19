@@ -3359,8 +3359,9 @@ export class GameSession {
     if (powered && this.firing && laser && this.active() && aim && s.aimedBlock()?.exists && this.base.protects(aim.block)) {
       // The beam does nothing to a block a module stands on, so the pack is not drained for it.
       this.protectedNote(aim.block);
-    } else if (powered && this.firing && laser && this.active() && ((aim && s.aimedBlock()?.exists) || s.decorAimed())) {
-      // A decor piece aimed (in front of any block) drains the pack as a block does.
+    } else if (powered && this.firing && laser && this.active() && ((aim && s.aimedBlock()?.exists) || s.decorCuttable())) {
+      // A decor piece aimed (in front of any block) drains the pack as a block does, unless the beam is refused on it
+      // (a vent, or too hard for this laser): then it does nothing and costs nothing.
       powered = g.drain(this.loadedPack(), dt, this.tier);
       const c = this.laserCharge();
       if (c <= G.batteryWarn && c > EMPTY && !this.batteryWarned) {

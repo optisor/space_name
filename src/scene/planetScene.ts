@@ -299,6 +299,10 @@ export class PlanetScene {
   private aimedInfo: BlockInfo | null = null;
   /** The decor piece the tool points at, in front of any block (it then clears aimedHit). */
   private decorHit: DecorHit | null = null;
+  /** The aimed decor group whose health is in groupHealth, and its field. */
+  private healthGroup = -1;
+  private healthField: DecorField | null = null;
+  private groupHealth = 0;
   private readonly decorOut: DecorHit = { id: -1, dist: 0, x: 0, y: 0, z: 0 };
   /** A broken group's floats (surface decor design, 5); the session drops its lumps. */
   onDecorBroken: (members: Float32Array) => void = () => {};
@@ -1292,9 +1296,15 @@ export class PlanetScene {
     return this.aimedHit;
   }
 
-  /** The decor piece the tool aims at this frame (null when a block or nothing is aimed). */
+  /** The decor piece in front of the crosshair this frame (null when a block or nothing is nearer). */
   decorAimed(): DecorHit | null {
     return this.decorHit;
+  }
+
+  /** Whether the hand laser cuts the aimed decor piece: one is aimed and its kind is not refused at this tier. */
+  decorCuttable(): boolean {
+    const d = this.decorHit, f = this.decor;
+    return !!d && !!f && this.tool === 'laser' && f.locate(d.id) && !tierRefusal(f.arr[f.off + KIND_AT], this.tier);
   }
 
   /** What the aimed block is (null when nothing is aimed). */
@@ -1398,8 +1408,9 @@ export class PlanetScene {
   }
 
   /**
-   * The aimed block and its outline and entry face, shown while a block tool is chosen and the view is active. A decor
-   * piece in front of the block is aimed instead: its box is outlined and no face is marked.
+   * The aimed block and its outline and entry face, shown while a block tool is chosen and the view is active. The decor
+   * piece in front of the block is found for every tool (the visor reads it), but takes the aim only for the laser:
+   * then its box is outlined and no face is marked. Placing, charges and the borer aim at the block behind it.
    */
   private updateAim(): void {
     const on = this.tool !== 'fly' && this.activeOn && !!this.dig;
@@ -1409,7 +1420,8 @@ export class PlanetScene {
       ? this.decor.aim(cam.x, cam.y, cam.z, dir.x, dir.y, dir.z, Math.min(this.reach(), T.decor.reach + this.reachBonus), this.decorOut)
       : null;
     if (this.decorHit && this.aimedHit && this.aimedHit.dist < this.decorHit.dist) this.decorHit = null;
-    if (this.decorHit) {
+    const laser = this.tool === 'laser';
+    if (this.decorHit && laser) {
       this.aimedHit = null;
       this.aimedInfo = null;
     }
@@ -1417,7 +1429,7 @@ export class PlanetScene {
     this.aimedInfo = a && this.dig ? this.dig.info(a.block) : null;
     const o = this.outline, f = this.faceMark;
     if (!o || !f) return;
-    const d = this.decorHit, decor = this.decor;
+    const d = laser ? this.decorHit : null, decor = this.decor;
     if (d && decor && decor.locate(d.id)) {
       const ar = decor.arr, k = decor.off, w = reachOf(ar, k) * 2, h = ar[k + H];
       o.visible = true;
@@ -1454,14 +1466,24 @@ export class PlanetScene {
     const d = this.tool === 'laser' && this.firing && this.activeOn && this.powered ? this.decorHit : null;
     if (d && this.decor && this.planet) {
       const f = this.decor;
-      f.locate(d.id);
+      if (!f.locate(d.id)) {
+        this.decorHit = null;
+        return;
+      }
       const why = tierRefusal(f.arr[f.off + KIND_AT], this.tier);
       if (why) {
         this.onDecorRefused(why);
         return;
       }
-      const g = f.groupOf(d.id), members = f.members(d.id);
-      if (f.addDamage(g, tierDamage(this.tier) * dt) >= groupHealth(members, this.planet.meta.typeId) * (1 - 1e-9)) {
+      // The group's health is worked out once per aimed group, not each firing frame.
+      const g = f.groupOf(d.id);
+      if (g !== this.healthGroup || f !== this.healthField) {
+        this.healthGroup = g;
+        this.healthField = f;
+        this.groupHealth = groupHealth(f.members(d.id), this.planet.meta.typeId);
+      }
+      if (f.addDamage(g, tierDamage(this.tier) * dt) >= this.groupHealth * (1 - 1e-9)) {
+        this.healthGroup = -1;
         this.onDecorBroken(f.breakGroup(d.id));
         this.decorHit = null;
       }
