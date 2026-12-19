@@ -14,6 +14,7 @@ import { H, KIND_AT, STRIDE, X, Y, Z } from '../decor/shape';
 import { WRECK_BASE } from '../decor/scatter';
 import { lootText, wreckLoot } from '../decor/wrecks';
 import { DecorState } from '../decor/state';
+import type { DecorField } from '../decor/field';
 import { CRUMBLED, groupYield, lumpSpots, yieldPickups } from '../decor/yield';
 import type { RecipeId } from '../data/recipes';
 import { material, seals } from '../geology/materials';
@@ -776,17 +777,31 @@ export class GameSession {
     // Decor under the base is hidden (surface decor design, 9); a change of decor tells the mule and whatever rests
     // there, and is saved. Restored whatever the pad: the decor belongs to the planet.
     s.setDecorCovers((x, z) => this.shape.covers(x, z, 0.1));
-    // Plumes rise from the live vents near the camera and from every vent tap's stack top (design, 8).
-    const plumes: { x: number; y: number; z: number }[] = [], ids: number[] = [];
+    // Plumes rise from the live vents near the camera and from the stack top of every running vent tap (design, 8).
+    // The vents are looked up again only when the decor changes or the camera has gone `recheck` metres, from the
+    // squares' own vent lists; the points are pooled, so a frame allocates nothing.
+    const plumes: { x: number; y: number; z: number }[] = [], pool: { x: number; y: number; z: number }[] = [], vents: number[] = [];
+    const V = T.decor.vent;
+    let atField: DecorField | null = null, atRev = -1, atX = Infinity, atZ = Infinity;
+    const put = (x: number, y: number, z: number) => {
+      const p = pool[plumes.length] ?? (pool[plumes.length] = { x: 0, y: 0, z: 0 });
+      p.x = x;
+      p.y = y;
+      p.z = z;
+      plumes.push(p);
+    };
     s.setDecorVents(() => {
-      plumes.length = 0;
       const f = s.decor, c = s.camera.position;
-      if (f) {
-        for (const id of f.near(c.x, c.z, T.decor.vent.puffRange, ids)) {
-          if (f.locate(id) && f.arr[f.off + KIND_AT] === KIND.vent && f.live(id)) plumes.push({ x: f.arr[f.off + X], y: f.arr[f.off + Y], z: f.arr[f.off + Z] });
-        }
+      plumes.length = 0;
+      if (f && (f !== atField || f.revision !== atRev || Math.hypot(c.x - atX, c.z - atZ) > V.recheck)) {
+        atField = f;
+        atRev = f.revision;
+        atX = c.x;
+        atZ = c.z;
+        f.ventsNear(c.x, c.z, V.puffRange + V.recheck, vents);
       }
-      for (const m of this.base.modules) if (m.kind === 'venttap') plumes.push({ x: m.x, y: m.y + 3.2, z: m.z });
+      if (f) for (const id of vents) if (f.locate(id)) put(f.arr[f.off + X], f.arr[f.off + Y], f.arr[f.off + Z]);
+      for (const m of this.base.modules) if (m.kind === 'venttap' && this.base.machineState(m.id) === 'running') put(m.x, m.y + 3.2, m.z);
       return plumes;
     });
     s.setDecorState(r?.decor ?? new DecorState());

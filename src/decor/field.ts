@@ -19,7 +19,11 @@ export const OPEN_GROUND: DecorGround = { holds: () => true, covered: () => fals
 /** The piece a ray meets: its id, the distance along the ray, and the point. */
 export interface DecorHit { id: number; dist: number; x: number; y: number; z: number }
 
-interface Square { sq: number; si: number; sk: number; big: Float32Array; small: Float32Array; used: number; indexed: boolean }
+interface Square {
+  sq: number; si: number; sk: number; big: Float32Array; small: Float32Array; used: number; indexed: boolean;
+  /** The ids of its vents (big pass), for the plumes. */
+  vents: number[];
+}
 
 const cellKey = (cx: number, cz: number): number => cx * 65536 + cz;
 
@@ -237,6 +241,19 @@ export class DecorField {
     return best;
   }
 
+  /**
+   * The live vents of every built square (indexed or only drawn) with their middle within r of (x, z), by id into
+   * `out`. It walks the squares' own vent lists, not the index, so a wide radius costs one look per square.
+   */
+  ventsNear(x: number, z: number, r: number, out: number[]): number[] {
+    out.length = 0;
+    for (const s of this.squares.values()) for (const id of s.vents) {
+      if (!this.live(id) || !this.locate(id)) continue;
+      if (Math.hypot(this.arr[this.off + X] - x, this.arr[this.off + Z] - z) <= r) out.push(id);
+    }
+    return out;
+  }
+
   /** A copy of the floats of every piece in the piece's group. */
   members(id: number): Float32Array {
     const g = this.groupOf(id);
@@ -339,7 +356,9 @@ export class DecorField {
     const sq = squareOf(this.world, si, sk);
     let s = this.squares.get(sq);
     if (!s) {
-      s = { sq, si, sk, big: scatterSquare(this.world, si, sk, BIG), small: scatterSquare(this.world, si, sk, SMALL), used: this.stamp, indexed: false };
+      const big = scatterSquare(this.world, si, sk, BIG), vents: number[] = [];
+      for (let o = 0; o < big.length; o += STRIDE) if (big[o + KIND_AT] === KIND.vent) vents.push(sq * ID_SPAN + o / STRIDE);
+      s = { sq, si, sk, big, small: scatterSquare(this.world, si, sk, SMALL), used: this.stamp, indexed: false, vents };
       this.squares.set(sq, s);
     }
     s.used = this.stamp;

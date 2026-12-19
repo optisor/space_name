@@ -571,8 +571,8 @@ export const TUNING = {
     smallOre: 0.02,          // t, ore lumps lighter than this are not made
     maxBlocks: 8,            // blocks a broken piece gives at most
     // The vent tap (design, 8): kg of water an hour at the machines' rate, m it snaps to a vent from; the plumes: m
-    // they animate within, at most at once, and s between puffs.
-    vent: { kgPerH: 8, snap: 4, puffRange: 300, puffMax: 16, puff: [3, 8] },
+    // they animate within, at most at once, s between puffs, and m the camera goes before the vents are looked up again.
+    vent: { kgPerH: 8, snap: 4, puffRange: 300, puffMax: 16, puff: [3, 8], recheck: 10 },
     wreck: { near: [150, 400], extra: 2 }, // m from each landing area its wreck lies; wrecks anywhere else
   },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.

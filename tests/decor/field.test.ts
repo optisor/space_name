@@ -173,6 +173,23 @@ describe('DecorField (surface decor design, 1, 4 and 11)', () => {
     expect(g.solidAt(mb.x + 7, mb.y, mb.z)).toBe(false);
   });
 
+  it('lists the live vents of its built squares within a radius, from their own lists', () => {
+    const w = world({ typeId: 'giant', style: WORLD_LOOKS.giant.rocks, pads: [{ x: 1000, z: 1000, radius: 6 }] });
+    const f = new DecorField(w), out: number[] = [];
+    for (let x = 900; x <= 1100; x += 20) for (let z = 900; z <= 1100; z += 20) f.liveSquare(Math.floor(x / 20), Math.floor(z / 20), BIG);
+    f.ventsNear(1000, 1000, 300, out);
+    // Every landing area has 2 vents 40 to 130 m off (design, 8).
+    expect(out.length).toBeGreaterThanOrEqual(2);
+    for (const id of out) {
+      f.locate(id);
+      expect(f.arr[f.off + KIND_AT]).toBe(KIND.vent);
+    }
+    const n = out.length;
+    f.breakGroup(out[0]);
+    expect(f.ventsNear(1000, 1000, 300, out).length).toBe(n - 1);
+    expect(f.ventsNear(5000, 5000, 10, out)).toEqual([]);
+  });
+
   it('keeps no more than its squares', () => {
     const f = new DecorField(world());
     const squares = () => (f as unknown as { squares: Map<number, unknown> }).squares.size;
