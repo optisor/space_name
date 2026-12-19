@@ -3252,6 +3252,12 @@ export class GameSession {
    * its ground again, whatever rests there settle again, and is saved. A box of more than DECOR_CELLS metre cells (a
    * base change reaches about ±170 m) tells the mule that its ground changed anywhere, without a list of every cell.
    */
+  /** Whether the player or the mule stands where a vent would grow back (procedural decor design, 6). */
+  private readonly ventBlocked = (x: number, z: number): boolean => {
+    const c = T.decor.vent.clear;
+    return Math.hypot(this.player.x - x, this.player.z - z) < c + T.onFoot.radius || Math.hypot(this.mule.x - x, this.mule.z - z) < c + 3;
+  };
+
   private watchDecor(): void {
     const f = this.scene.decor;
     if (!f) return;
@@ -3292,7 +3298,7 @@ export class GameSession {
         f.want(this.player.x, this.player.z, D.player);
         f.want(this.mule.x, this.mule.z, D.mule);
         f.work(D.ms);
-        f.tick(dt);
+        f.tick(dt, this.ventBlocked);
       }
       if (this.waiting) {
         const pl = this.player;

@@ -43,6 +43,8 @@ export class DecorField {
   /** Called on each step of a roll (a quiet move) with the piece and its turn: the renderer moves its instance. */
   onRoll: (id: number, q: readonly number[]) => void = () => {};
   /** Called with the box of a piece that is there again (a regrown vent): the renderer builds its squares again. */
+  /** The clock at which the next broken vent is due back (0 before the first look, Infinity with none). */
+  private nextDue = 0;
   onReturn: (x0: number, z0: number, x1: number, z1: number) => void = () => {};
   private readonly squares = new Map<number, Square>();
   private readonly index = new Map<number, number[]>();
@@ -338,7 +340,10 @@ export class DecorField {
     this.forEachMember(g, (m) => this.remove(m));
     this.state.gone.add(g);
     // A broken vent grows back (procedural decor design, 6): when and where it broke is saved.
-    if (parts.length && parts[KIND_AT] === KIND.vent) this.state.regrow.set(g, { at: this.state.clock, x: parts[X], z: parts[Z] });
+    if (parts.length && parts[KIND_AT] === KIND.vent) {
+      this.state.regrow.set(g, { at: this.state.clock, x: parts[X], z: parts[Z] });
+      this.nextDue = Math.min(this.nextDue, this.state.clock + D.vent.regrow);
+    }
     this.state.revision++;
     this.damage.delete(g);
     this.hp.delete(g);
@@ -484,12 +489,20 @@ export class DecorField {
    * Time on the planet passes (procedural decor design, 6): a vent broken vent.regrow seconds ago crusts over and is
    * there again (solid, drawn, puffing), and is saved as no longer gone.
    */
-  tick(dt: number): void {
+  tick(dt: number, blocked?: (x: number, z: number) => boolean): void {
     const s = this.state;
     s.clock += dt;
-    if (!s.regrow.size) return;
+    // Nothing is looked at before the first vent is due: no per-frame work, no iterator.
+    if (s.clock < this.nextDue) return;
+    this.nextDue = Infinity;
     for (const [g, v] of s.regrow) {
-      if (s.clock - v.at < D.vent.regrow) continue;
+      if (s.clock - v.at < D.vent.regrow) { this.nextDue = Math.min(this.nextDue, v.at + D.vent.regrow); continue; }
+      // Not while someone stands in it: try again in a few seconds.
+      if (blocked?.(v.x, v.z)) {
+        v.at = s.clock - D.vent.regrow + D.vent.retry;
+        this.nextDue = Math.min(this.nextDue, s.clock + D.vent.retry);
+        continue;
+      }
       s.regrow.delete(g);
       s.gone.delete(g);
       s.revision++;

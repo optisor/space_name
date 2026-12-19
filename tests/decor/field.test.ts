@@ -51,6 +51,29 @@ describe('DecorField (surface decor design, 1, 4 and 11)', () => {
     expect(back).toHaveLength(4);
   });
 
+  it('keeps a due vent broken while someone stands in it, and looks at nothing before it is due (procedural decor design, 6)', () => {
+    const w = world({ typeId: 'giant', style: WORLD_LOOKS.giant.rocks, pads: [{ x: 1000, z: 1000, radius: 6 }] });
+    const f = new DecorField(w), out: number[] = [];
+    for (let x = 860; x <= 1140; x += 20) for (let z = 860; z <= 1140; z += 20) f.liveSquare(Math.floor(x / 20), Math.floor(z / 20), BIG);
+    const id = f.ventsNear(1000, 1000, 300, out)[0];
+    f.locate(id);
+    f.want(f.arr[f.off + X], f.arr[f.off + Z], 0);
+    f.breakGroup(id);
+    let asked = 0, standing = true;
+    const blocked = () => { asked++; return standing; };
+    f.tick(T.decor.vent.regrow - 5, blocked);
+    f.tick(1, blocked);
+    expect(asked).toBe(0);
+    f.tick(10, blocked);
+    expect(asked).toBe(1);
+    expect(f.live(id)).toBe(false);
+    f.tick(1, blocked);
+    expect(asked).toBe(1);
+    standing = false;
+    f.tick(T.decor.vent.retry, blocked);
+    expect(f.live(id)).toBe(true);
+  });
+
   it('finds the groups a box or a blast reaches, and how tall each stands (procedural decor design, 5)', () => {
     const { f, id } = setup(), m = mid(f, id), g = f.groupOf(id), out: number[] = [];
     expect(f.touching(m.x - 0.1, m.y, m.z - 0.1, m.x + 0.1, m.y + 0.1, m.z + 0.1, out)).toContain(g);

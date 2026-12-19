@@ -12,6 +12,14 @@ export interface Moved { x: number; z: number; q: [number, number, number, numbe
 /** A broken vent growing back: the decor clock when it broke, and its middle. */
 export interface Regrow { at: number; x: number; z: number }
 
+/** A map of broken vents that keeps a flat list of their spots, so a tap asks without making an iterator. */
+class RegrowMap extends Map<number, Regrow> {
+  version = 0;
+  override set(k: number, v: Regrow): this { this.version++; return super.set(k, v); }
+  override delete(k: number): boolean { this.version++; return super.delete(k); }
+  override clear(): void { this.version++; super.clear(); }
+}
+
 const bad = () => new Error('Decor record is corrupt');
 const isId = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
@@ -22,7 +30,9 @@ export class DecorState {
   readonly searched = new Set<number>();
   readonly moved = new Map<number, Moved>();
   /** Broken vents growing back, by id (procedural decor design, 6). */
-  readonly regrow = new Map<number, Regrow>();
+  readonly regrow = new RegrowMap();
+  private spots: number[] = [];
+  private spotsAt = -1;
   /** Seconds spent on the planet. */
   clock = 0;
   /** Counts changes, so the owner knows when to save. */
@@ -37,7 +47,14 @@ export class DecorState {
 
   /** Whether a broken vent, not yet grown back, had its middle within r of (x, z): a vent tap there has no gas. */
   ventStopped(x: number, z: number, r: number): boolean {
-    for (const v of this.regrow.values()) if (Math.hypot(v.x - x, v.z - z) <= r) return true;
+    if (!this.regrow.size) return false;
+    if (this.spotsAt !== this.regrow.version) {
+      this.spots = [];
+      for (const v of this.regrow.values()) this.spots.push(v.x, v.z);
+      this.spotsAt = this.regrow.version;
+    }
+    const a = this.spots;
+    for (let i = 0; i < a.length; i += 2) if (Math.hypot(a[i] - x, a[i + 1] - z) <= r) return true;
     return false;
   }
 
@@ -71,7 +88,8 @@ export class DecorState {
     for (let i = 0; i < rg.length; i += 4) {
       const v = rg.slice(i, i + 4);
       if (!isId(v[0]) || !v.slice(1).every(finite)) throw bad();
-      s.regrow.set(v[0], { at: v[1], x: v[2], z: v[3] });
+      // A break time past the clock (a corrupt record) is clamped, so a tap cannot stay stopped for ever.
+      s.regrow.set(v[0], { at: Math.min(v[1], s.clock), x: v[2], z: v[3] });
     }
     return s;
   }

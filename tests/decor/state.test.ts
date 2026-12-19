@@ -27,6 +27,8 @@ describe('DecorState (surface decor design, 11)', () => {
     expect(back.regrow.get(4096 * 3 + 4)).toEqual({ at: 100, x: 12.5, z: 30 });
     expect(back.ventStopped(13, 30, 4)).toBe(true);
     expect(back.ventStopped(20, 30, 4)).toBe(false);
+    const lying = DecorState.fromJSON({ v: 1, gen: T.decor.gen, gone: [], searched: [], moved: [], regrow: [1, 9999, 0, 0], clock: 5 });
+    expect(lying.regrow.get(1)!.at).toBe(5);
     const old = DecorState.fromJSON({ v: 1, gen: T.decor.gen, gone: [], searched: [], moved: [] });
     expect([old.clock, old.regrow.size]).toEqual([0, 0]);
     expect(() => DecorState.fromJSON({ v: 1, gen: T.decor.gen, gone: [], searched: [], moved: [], regrow: [1, 2, 3] })).toThrow();

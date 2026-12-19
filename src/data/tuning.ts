@@ -610,7 +610,7 @@ export const TUNING = {
     // The vent tap (design, 8): kg of water an hour at the machines' rate, m it snaps to a vent from; the plumes: m
     // they animate within, at most at once, s between puffs, and m the camera goes before the vents are looked up again;
     // s on the planet a broken vent takes to crust over and puff again (procedural decor design, 6: a day at the machines' rate).
-    vent: { kgPerH: 8, snap: 4, puffRange: 300, puffMax: 16, puff: [3, 8], recheck: 10, regrow: 1800 },
+    vent: { kgPerH: 8, snap: 4, puffRange: 300, puffMax: 16, puff: [3, 8], recheck: 10, regrow: 1800, retry: 3, clear: 4 },
     wreck: { near: [150, 400], extra: 2 }, // m from each landing area its wreck lies; wrecks anywhere else
     // Procedural shapes (procedural decor design, 2 and 4): m across a theme's area, m its borders wander, and the sizes
     // (m) from which a body is split once and twice.
