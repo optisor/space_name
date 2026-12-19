@@ -3247,17 +3247,17 @@ export class GameSession {
     return { x: at.x, y: h ?? at.y, z: at.z };
   }
 
-  /**
-   * A change of decor (a break, a move, a ground or base change; surface decor design, 4 and 11) has the mule look at
-   * its ground again, whatever rests there settle again, and is saved. A box of more than DECOR_CELLS metre cells (a
-   * base change reaches about ±170 m) tells the mule that its ground changed anywhere, without a list of every cell.
-   */
   /** Whether the player or the mule stands where a vent would grow back (procedural decor design, 6). */
   private readonly ventBlocked = (x: number, z: number): boolean => {
     const c = T.decor.vent.clear;
     return Math.hypot(this.player.x - x, this.player.z - z) < c + T.onFoot.radius || Math.hypot(this.mule.x - x, this.mule.z - z) < c + 3;
   };
 
+  /**
+   * A change of decor (a break, a move, a ground or base change; surface decor design, 4 and 11) has the mule look at
+   * its ground again, whatever rests there settle again, and is saved. A box of more than DECOR_CELLS metre cells (a
+   * base change reaches about ±170 m) tells the mule that its ground changed anywhere, without a list of every cell.
+   */
   private watchDecor(): void {
     const f = this.scene.decor;
     if (!f) return;
