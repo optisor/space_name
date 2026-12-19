@@ -78,8 +78,13 @@ const JET_PTS: readonly (readonly [number, number])[] = [HALF_L, 0, -HALF_L].fla
 const JET_BODY: readonly number[] = [0.2, ...G.muleBody];
 /** Solidity calls one point of the path takes. */
 const JET_CHECKS = JET_PTS.length * JET_BODY.length;
-/** m between the route map's heights read along the straight drive to a landing spot (drivable). */
-const DRIVE_STEP = 0.5;
+/** The flood of what it can drive to (drivable): the widest lattice, cells across, and a cell's flags. */
+const FLOOD_SIDE = 2 * Math.floor(Math.max(...G.muleJets.tiers.map((t) => t.across)) / G.muleJets.grid) + 1;
+const READ = 1;
+const BLOCKED = 2;
+const REACHED = 4;
+/** Numeric method, not behaviour: cells the flood spreads to between looks at the clock. */
+const FLOOD_CHUNK = 16;
 
 /** The distance from (x, z) to the segment from (ax, az) to (bx, bz). */
 function segDist(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
@@ -388,10 +393,42 @@ export class Mule {
   private waitFor = 0;
   /** Where the jump under way has it this step. */
   private readonly jetAt: JetPoint = { x: 0, y: 0, z: 0, heading: 0 };
-  /** The route map the look for a landing spot reads (drivable), set while jetSpots runs. */
-  private jetGround: PathGround | null = null;
-  /** Whether (x, z) can be driven to from where it stands: bound once, no allocation per look. */
-  private readonly drivable = (x: number, z: number): boolean => this.driveTo(x, z);
+  /** The look under way was started by itself because it is stuck: every spot may be tried (mule jets design, 1). */
+  private lookStuck = false;
+  /**
+   * The flood of the lattice the look's spots lie on (drivable): its half width in cells and its centre; per cell the
+   * route map's height and its flags (READ, BLOCKED, REACHED); the queue of reached cells and how far it has got; done
+   * once it has spread everywhere it can. Made once, reused by every look.
+   */
+  private floodN = 0;
+  private floodX = 0;
+  private floodZ = 0;
+  private floodBusy = false;
+  private floodDone = false;
+  private readonly floodH = new Float64Array(FLOOD_SIDE * FLOOD_SIDE);
+  private readonly floodF = new Uint8Array(FLOOD_SIDE * FLOOD_SIDE);
+  private readonly floodQ = new Int32Array(FLOOD_SIDE * FLOOD_SIDE);
+  private floodHead = 0;
+  private floodTail = 0;
+  /** The look's lattice cell of (x, z), or −1 off it. */
+  private floodCell(x: number, z: number): number {
+    const n = this.floodN, side = 2 * n + 1;
+    const i = Math.round((x - this.floodX) / J.grid) + n, k = Math.round((z - this.floodZ) / J.grid) + n;
+    return i >= 0 && i < side && k >= 0 && k < side ? i * side + k : -1;
+  }
+  /** The route map jetSpots reads, while it runs: the heights the flood read, else the map's own. */
+  private floodMap: PathGround | null = null;
+  private readonly floodGround: PathGround = {
+    height: (x, z) => {
+      const c = this.floodCell(x, z);
+      return c >= 0 && (this.floodF[c] & READ) !== 0 ? this.floodH[c] : this.floodMap!.height(x, z);
+    },
+  };
+  /** Whether (x, z), a point of the look's lattice, can be driven to from where it stands: bound once. */
+  private readonly drivable = (x: number, z: number): boolean => {
+    const c = this.floodCell(x, z);
+    return c >= 0 && (this.floodF[c] & REACHED) !== 0;
+  };
 
   get following(): boolean {
     return this.mode === 'follow';
@@ -591,7 +628,7 @@ export class Mule {
     }
     if (this.searching || this.escaping) this.rethink = true;
     // A look for a landing spot starts again on the changed ground (mule jets design, 2).
-    if (this.jets.looking) this.jets.restart();
+    if (this.jets.looking) this.restartLook();
     if (!at) {
       this.planner?.forgetAll();
       this.replan = true;
@@ -1074,6 +1111,8 @@ export class Mule {
     this.base = this.checkCentre;
     this.gA = this.checkA;
     this.gR = this.checkR;
+    // A look under way starts again from where it was carried to: its spots and plan were from the old place.
+    if (this.jets.looking) this.restartLook();
     return true;
   }
 
@@ -1225,7 +1264,9 @@ export class Mule {
     if (whole) this.waitFor = following && this.waiting ? this.waitFor + t : 0;
     const j = this.jets;
     if (following && (this.stuck || this.waitFor >= J.waitAuto)) {
-      if (j.tier > 0 && !j.looking && !j.flight && j.retry <= 0 && j.wait <= 0) this.jump(target, true);
+      if (j.tier > 0 && !j.looking && !j.flight && j.retry <= 0 && j.wait <= 0 && this.jump(target, true) === null) {
+        this.lookStuck = this.stuck;
+      }
     } else if (!j.looking && j.retry <= 0 && !this.waiting && !this.stuck) j.told = false;
     cap = Infinity;
   }
@@ -1247,7 +1288,15 @@ export class Mule {
     this.climbStage = 0;
     this.endManoeuvre();
     j.look(target, auto);
+    this.lookStuck = false;
+    this.floodBusy = this.floodDone = false;
     return null;
+  }
+
+  /** The look starts again from its first spot (the ground changed, or it was carried): its flood too. */
+  private restartLook(): void {
+    this.jets.restart();
+    this.floodBusy = this.floodDone = false;
   }
 
   /**
@@ -1258,14 +1307,21 @@ export class Mule {
    */
   private lookSome(s: Solidity, ground: PathGround): void {
     const j = this.jets, tier = jetTier(j.tier);
-    if (!tier) {
+    // No jets, you on it, or buried: the look stops, nothing said or spent (mule jets design, 6).
+    if (!tier || this.jetVeto || this.buried) {
       j.stop();
       return;
     }
     if (!j.spots) {
-      this.jetGround = ground;
-      j.spots = jetSpots(tier, this.x, this.y, this.z, j.tx, j.ty, j.tz, ground, this.drivable);
-      this.jetGround = null;
+      // Stuck, its map is wrong where it stands, so every spot may be tried; else only those it cannot drive to.
+      if (!this.lookStuck && !this.flood(tier, ground)) return;
+      if (this.lookStuck) j.spots = jetSpots(tier, this.x, this.y, this.z, j.tx, j.ty, j.tz, ground);
+      else {
+        this.floodMap = ground;
+        j.spots = jetSpots(tier, this.x, this.y, this.z, j.tx, j.ty, j.tz, this.floodGround, this.drivable);
+        this.floodMap = null;
+      }
+      this.floodBusy = this.floodDone = false;
     }
     let left = J.perStep;
     for (; j.next < j.spots.length; j.next += 2) {
@@ -1289,24 +1345,53 @@ export class Mule {
   }
 
   /**
-   * Whether it can already drive to (x, z) from where it stands, so a jump there gains nothing (mule jets design, 2):
-   * the route map's height there within muleStep of its own, and along the straight line to it, every DRIVE_STEP m, no
-   * step over muleStep from the last and no blocker. A cheap stand-in for a route (no solidity calls, no allocation):
-   * a way round something is not seen, so such a spot counts as not drivable.
+   * Spreads over the look's lattice (jetSpots' grid round where it stands, out to the tier's reach) from its own cell,
+   * to the four neighbours of each cell reached, the route map's height there within muleStep of the cell it comes from
+   * and no blocker there (drivable, mule jets design, 2). Each cell's height is read once: at most one height read and
+   * one blocker call per cell. No solidity calls, no allocation. It goes on from where it stopped when this step's time
+   * runs out: true once done.
    */
-  private driveTo(x: number, z: number): boolean {
-    const g = this.jetGround;
-    if (!g) return false;
-    const step = G.muleStep + EPS;
-    if (!(Math.abs(g.height(x, z) - this.y) <= step)) return false;
-    const dx = x - this.x, dz = z - this.z, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / DRIVE_STEP));
-    const h = Math.atan2(-dx, -dz);
-    let last = this.y;
-    for (let i = 1; i <= n; i++) {
-      const px = this.x + (dx * i) / n, pz = this.z + (dz * i) / n, y = g.height(px, pz);
-      if (!(Math.abs(y - last) <= step) || this.blockers?.(px, y, pz, h)) return false;
-      last = y;
+  private flood(tier: JetTier, ground: PathGround): boolean {
+    if (this.floodDone) return true;
+    const n = Math.floor(tier.across / J.grid), side = 2 * n + 1, H = this.floodH, F = this.floodF, Q = this.floodQ;
+    if (!this.floodBusy) {
+      this.floodBusy = true;
+      this.floodN = n;
+      this.floodX = this.x;
+      this.floodZ = this.z;
+      F.fill(0, 0, side * side);
+      const c = n * side + n;
+      H[c] = this.y;
+      F[c] = READ | REACHED;
+      Q[0] = c;
+      this.floodHead = 0;
+      this.floodTail = 1;
     }
+    const step = G.muleStep + EPS;
+    let chunk = 0;
+    while (this.floodHead < this.floodTail) {
+      if (++chunk % FLOOD_CHUNK === 0 && !this.afford(0)) return false;
+      const c = Q[this.floodHead++], ci = Math.floor(c / side), ck = c - ci * side, hc = H[c];
+      for (let d = 0; d < 4; d++) {
+        const i = ci + (d === 0 ? 1 : d === 1 ? -1 : 0), k = ck + (d === 2 ? 1 : d === 3 ? -1 : 0);
+        if (i < 0 || i >= side || k < 0 || k >= side) continue;
+        const e = i * side + k;
+        let f = F[e];
+        if (f & REACHED) continue;
+        if (!(f & READ)) {
+          const dx = (i - n) * J.grid, dz = (k - n) * J.grid, px = this.floodX + dx, pz = this.floodZ + dz;
+          const h = ground.height(px, pz);
+          H[e] = h;
+          f = READ | (this.blockers?.(px, h, pz, Math.atan2(-dx, -dz)) ? BLOCKED : 0);
+        }
+        if (!(f & BLOCKED) && Math.abs(H[e] - hc) <= step) {
+          f |= REACHED;
+          Q[this.floodTail++] = e;
+        }
+        F[e] = f;
+      }
+    }
+    this.floodDone = true;
     return true;
   }
 
@@ -1341,8 +1426,8 @@ export class Mule {
       if (!this.afford(JET_CHECKS)) return false;
       jetPath(f, j.arc / n, p);
       const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading), rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
-      for (const [a, b] of JET_PTS) {
-        const px = p.x + fx * a + rx * b, pz = p.z + fz * a + rz * b;
+      for (let q = 0; q < JET_PTS.length; q++) {
+        const a = JET_PTS[q][0], b = JET_PTS[q][1], px = p.x + fx * a + rx * b, pz = p.z + fz * a + rz * b;
         for (const up of JET_BODY) if (solid(s, px, p.y + up, pz)) return false;
       }
     }
@@ -1882,6 +1967,8 @@ export class Mule {
   toggle(): MuleMode {
     this.mode = this.mode === 'follow' ? 'stay' : 'follow';
     this.endManoeuvre();
+    // Staying, it never jumps by itself (mule jets design, 1): a look it started stops; one you asked for goes on.
+    if (this.jets.looking && this.jets.auto) this.jets.stop();
     // Staying it plans nothing; following again it plans afresh (mule path design, 2).
     this.planner?.cancel();
     if (this.climbStage !== CLIMB) this.climbStage = 0;

@@ -1725,6 +1725,79 @@ describe('mule jets (mule jets design)', () => {
     expect(m.jump(rim)).toBe(JUMPING);
   });
 
+  it('drives round a rock rather than jump past it: a spot it can drive to the long way round is not tried', () => {
+    // A tall rock 2 m wide, 1 m deep, right in front: the ground past it is reached round its ends.
+    const rock: Solid = (x, y, z) => (y < 0 || (y < 3 && x >= 3 && x < 4 && Math.abs(z) < 1) ? 1 : -1);
+    const m = new Mule(0, 0, 0);
+    m.jets.tier = 2;
+    m.toggle();
+    run(m, rock, 0.5, far);
+    expect(m.jump(far)).toBeNull();
+    const news: string[] = [];
+    run(m, rock, 2, far, (mm) => {
+      const n = mm.jets.take();
+      if (n) news.push(n);
+    });
+    expect(news).toEqual(['nowhere']);
+    expect(m.jets.wait).toBe(0);
+  });
+
+  it('stops a look when you step on, and never takes off with you', () => {
+    const m = new Mule(0, 0, 0);
+    m.jets.tier = 1;
+    m.toggle();
+    run(m, pit, 0.5, rim);
+    expect(m.jump(rim)).toBeNull();
+    m.jetVeto = ON_MULE;
+    let flew = false;
+    run(m, pit, 3, rim, (mm) => (flew ||= mm.jets.flight !== null));
+    expect(flew).toBe(false);
+    expect(m.jets.looking).toBe(false);
+    expect(m.jets.wait).toBe(0);
+  });
+
+  it('stuck where its map says the ground is level, it takes the shortest hop it can land', () => {
+    // The stuck test's closed pit, the planner told the ground is flat: every spot looks drivable on its map.
+    const m = new Mule(0, 0, 0);
+    m.jets.tier = 1;
+    const news: string[] = [];
+    run(m, pit, 20, far, (mm) => {
+      const n = mm.jets.take();
+      if (n) news.push(n);
+    }, flatGround);
+    expect(news[0]).toBe('jumped');
+    expect(m.jets.wait).toBeGreaterThan(0);
+  });
+
+  it('switched to Stay during a look it started by itself, it stops looking; a look you asked for goes on', () => {
+    const m = new Mule(0, 0, 0);
+    m.jets.tier = 1;
+    m.jump(rim, true);
+    m.toggle();
+    expect(m.jets.looking).toBe(false);
+    m.toggle();
+    m.jump(rim);
+    m.toggle();
+    expect(m.jets.looking).toBe(true);
+  });
+
+  it('carried by a belt during a look, it jumps from where it was carried to', () => {
+    const m = new Mule(0, 0, 0);
+    m.jets.tier = 1;
+    m.toggle();
+    run(m, pit, 0.5, rim);
+    expect(m.jump(rim)).toBeNull();
+    m.step(DT, rim, pit, groundOf(pit));
+    expect(m.carryAlong(pit, -0.5, 0)).toBe(true);
+    const x = m.x;
+    let from = NaN;
+    run(m, pit, 5, rim, (mm) => {
+      if (mm.jets.flight && Number.isNaN(from)) from = mm.jets.flight.x0;
+    });
+    expect(from).toBeCloseTo(x, 6);
+    onRim(m);
+  });
+
   it('a basic mule in the same pit only waits, as before', () => {
     const m = new Mule(0, 0, 0);
     run(m, pit, 30, rim);
