@@ -293,7 +293,8 @@ export const TUNING = {
       min: 2,        // m across a jump goes at least (nearer spots are not tried)
       keep: 2.5,     // m from the target (you) a landing spot keeps at least
       slack: 0.5,    // m a spot's map height may pass the tier's reach up or down and still be checked
-      flat: 0.3,     // m the ground under a landing footprint may lie below its highest point
+      flat: 0.3,     // m the ground under a landing footprint may lie off the plane through it (bumps, steps)
+      landSlope: 25, // degrees that plane may slope at most: hillsides well within what it drives on (muleSlope 35)
       over: 1,       // m over the higher end the path crosses
       step: 0.5,     // m between the clearance checks along the path
       time: 1, perM: 0.08, // s a jump takes: this, plus this per m of path

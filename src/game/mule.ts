@@ -78,6 +78,11 @@ const JET_PTS: readonly (readonly [number, number])[] = [HALF_L, 0, -HALF_L].fla
 const JET_BODY: readonly number[] = [0.2, ...G.muleBody];
 /** Solidity calls one point of the path takes. */
 const JET_CHECKS = JET_PTS.length * JET_BODY.length;
+/** The steepest a landing's ground may slope, rise per m (mule jets design, 2). */
+const LAND_GRADE = Math.tan(G.muleJets.landSlope * RAD);
+/** Σa² and Σb² over the ground samples (they are symmetric about the centre), for the plane through them. */
+const PTS_A2 = PTS.reduce((t, p) => t + p[0] * p[0], 0);
+const PTS_B2 = PTS.reduce((t, p) => t + p[1] * p[1], 0);
 /** The flood of what it can drive to (skipSpot): the widest lattice, cells across, and a cell's flags. */
 const FLOOD_SIDE = 2 * Math.floor(Math.max(...G.muleJets.tiers.map((t) => t.across)) / G.muleJets.grid) + 1;
 const READ = 1;
@@ -428,22 +433,28 @@ export class Mule {
   private floodFill = 0;
   /**
    * The spots jetSpots leaves out, before its cap (mule jets design, 2), from the lattice's map heights alone: those it
-   * can drive to (unless stuck), those the session rules out, and those whose cell and four neighbours (1 m round)
-   * differ by more than `flat` + `slack` or have no height (a wall, a drop, a slope). Bound once.
+   * can drive to (unless stuck), those the session rules out, and those where the map, from the cell and its four
+   * neighbours (1 m round), slopes more than landSlope or bends more than `flat`, each with `slack` to spare, or has no
+   * height (a wall, a drop, a cliff). Bound once.
    */
   private readonly skipSpot = (x: number, z: number): boolean => {
     const c = this.floodCell(x, z), F = this.floodF, H = this.floodH;
     if (c < 0 || (!this.lookStuck && (F[c] & REACHED) !== 0) || this.noLand?.(x, z)) return true;
-    const side = 2 * this.floodN + 1, i = Math.floor(c / side), k = c - i * side;
-    let lo = H[c], hi = lo;
-    for (let d = 0; d < 4; d++) {
-      const ni = i + (d === 0 ? 1 : d === 1 ? -1 : 0), nk = k + (d === 2 ? 1 : d === 3 ? -1 : 0);
-      if (ni < 0 || ni >= side || nk < 0 || nk >= side || !(F[ni * side + nk] & READ)) continue;
-      const h = H[ni * side + nk];
-      if (h < lo) lo = h;
-      if (h > hi) hi = h;
+    const side = 2 * this.floodN + 1, i = Math.floor(c / side), k = c - i * side, hc = H[c];
+    if (!Number.isFinite(hc)) return true;
+    const at = (ni: number, nk: number): number =>
+      ni >= 0 && ni < side && nk >= 0 && nk < side && (F[ni * side + nk] & READ) !== 0 ? H[ni * side + nk] : NaN;
+    let grade = 0;
+    for (let axis = 0; axis < 2; axis++) {
+      const p = axis === 0 ? at(i + 1, k) : at(i, k + 1), q = axis === 0 ? at(i - 1, k) : at(i, k - 1);
+      if (p === Infinity || p === -Infinity || q === Infinity || q === -Infinity) return true;
+      const hp = Number.isNaN(p) ? hc : p, hq = Number.isNaN(q) ? hc : q;
+      if (!(Math.abs(hc - (hp + hq) / 2) <= J.flat + J.slack)) return true;
+      const g = (hp - hq) / ((Number.isNaN(p) ? 0 : J.grid) + (Number.isNaN(q) ? 0 : J.grid) || 1);
+      grade += g * g;
     }
-    return !(hi - lo <= J.flat + J.slack);
+    // Half `slack` a grid step to spare on the slope (about 40° in all), so the walls of a crater stay out.
+    return !(Math.sqrt(grade) <= LAND_GRADE + J.slack / (2 * J.grid));
   };
   /** The time a step may take, ms: muleMsBudget, or lookMs while it looks for a landing spot. */
   private msCap: number = G.muleMsBudget;
@@ -1436,21 +1447,58 @@ export class Mule {
   }
 
   /**
-   * Whether the footprint landing on (x, z), facing away from where it stands, is flat on the route map: its corners and
-   * centre within `flat` of each other, all with a height. Sets mapLo and mapHi. Map reads only, no solidity.
+   * Whether the footprint landing on (x, z), facing away from where it stands, is flat enough on the route map: its
+   * corners and centre within `flat` of the plane through the corners, and that plane no steeper than landSlope (with a
+   * little to spare, the map being coarse), all with a height. Sets mapLo and mapHi. Map reads only, no solidity.
    */
   private mapFlat(ground: PathGround, x: number, z: number): boolean {
     const h = Math.atan2(this.x - x, this.z - z), fx = -Math.sin(h), fz = -Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
-    let lo = ground.height(x, z), hi = lo;
+    const c = ground.height(x, z), k = this.mapK;
+    let lo = c, hi = c;
     for (let q = 0; q < 4; q++) {
       const a = q < 2 ? HALF_L : -HALF_L, b = q % 2 === 0 ? HALF_W : -HALF_W;
       const v = ground.height(x + fx * a + rx * b, z + fz * a + rz * b);
+      k[q] = v;
       if (v < lo) lo = v;
       if (v > hi) hi = v;
     }
     this.mapLo = lo;
     this.mapHi = hi;
-    return hi - lo <= J.flat + EPS;
+    if (!Number.isFinite(lo) || !Number.isFinite(hi)) return false;
+    // The plane through the corners: its slope along and across, its height at the centre; the corners' twist off it.
+    const along = (k[0] + k[1] - k[2] - k[3]) / (4 * HALF_L), across = (k[0] + k[2] - k[1] - k[3]) / (4 * HALF_W);
+    const mid = (k[0] + k[1] + k[2] + k[3]) / 4, twist = Math.abs(k[0] - k[1] - k[2] + k[3]) / 4;
+    return Math.abs(c - mid) <= J.flat + EPS && twist <= J.flat + EPS && Math.hypot(along, across) <= LAND_GRADE + 0.1;
+  }
+
+  /** mapFlat's corner heights (scratch). */
+  private readonly mapK = new Float64Array(4);
+
+  /**
+   * Whether the footprint just rested (rest, at the ground samples in `h`) is flat enough to land on: every sample has
+   * ground; the plane fitted through them all slopes at most landSlope; and set down on that plane raised to touch the
+   * highest, no sample lies more than `flat` under it (no bump or step; mule jets design, 2).
+   */
+  private landFlat(): boolean {
+    const h = this.h;
+    let sum = 0, sa = 0, sb = 0;
+    for (let i = 0; i < PTS.length; i++) {
+      const v = h[i];
+      if (!Number.isFinite(v)) return false;
+      sum += v;
+      sa += PTS[i][0] * v;
+      sb += PTS[i][1] * v;
+    }
+    const mean = sum / PTS.length, ga = sa / PTS_A2, gb = sb / PTS_B2;
+    if (!(Math.hypot(ga, gb) <= LAND_GRADE)) return false;
+    // Resting on that plane raised to its highest sample, no sample lies more than `flat` under it.
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < PTS.length; i++) {
+      const d = h[i] - (mean + ga * PTS[i][0] + gb * PTS[i][1]);
+      if (d < lo) lo = d;
+      if (d > hi) hi = d;
+    }
+    return hi - lo <= J.flat;
   }
 
   /**
@@ -1469,7 +1517,7 @@ export class Mule {
     const r = this.rest(s, x, z, h, top - G.muleStep, floor);
     if (this.out) return NaN;
     if (!Number.isFinite(r) || r - this.y > tier.up + EPS || this.y - r > tier.down + EPS) return -Infinity;
-    for (let i = 0; i < PTS.length; i++) if (!(r - this.h[i] <= J.flat)) return -Infinity;
+    if (!this.landFlat()) return -Infinity;
     const ok = this.clear(s, x, z, h, r);
     if (this.out) return NaN;
     return ok && !this.blockers?.(x, r, z, h) ? r : -Infinity;

@@ -47,8 +47,10 @@ It looks round for the best open, flat spot within one jump, in any direction:
   - the session does not rule the point out (`noLand`). It rules out the base's pieces and tall decor (the planner's
     walls, `muleCovers`) and every lift's run, within the footprint's half diagonal plus 0.3 m;
   - its footprint rests within the tier's reach up or down;
-  - **flat**: every ground sample of the footprint lies within 0.3 m (`flat`) of its highest one. There is no hole
-    under any sample;
+  - **flat**: the plane fitted through the footprint's ground samples slopes at most 25° (`landSlope`; it drives up
+    35°), and set down on that plane, no sample lies more than 0.3 m (`flat`) under it: a hillside is fine, a bump
+    or a step is not. There is no hole under any sample. (Before any solidity is read, spots whose map heights slope
+    or bend past these, with some to spare, are left out, so walls and slopes do not use up the 80-spot cap);
   - room for the body (the same clearance check as driving). The still world holds the ground, blocks, the base
     and decor, so no building or decor is landed in;
   - no blocker there (an arm, or you).

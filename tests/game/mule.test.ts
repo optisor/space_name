@@ -1856,6 +1856,65 @@ describe('mule jets (mule jets design)', () => {
     expect(Math.abs(m.x)).toBeLessThan(3);
   });
 
+  /** A pit 6 m across with its floor 2 m down, cut into a hillside rising at `deg` toward +z. */
+  const hillPit = (deg: number): Solid => {
+    const k = Math.tan((deg * Math.PI) / 180);
+    return (x, y, z) => (y < (Math.hypot(x, z) < 3 ? -2 : k * z) ? 1 : -1);
+  };
+
+  it('lands on a hillside it can drive on: ground that slopes but is not bumpy counts as flat', () => {
+    const s = hillPit(20), m = new Mule(0, -2, 0);
+    m.jets.tier = 1;
+    m.toggle();
+    const you: P = { x: 0, y: 4, z: 12 };
+    run(m, s, 0.5, you);
+    expect(m.jump(you)).toBeNull();
+    const news: string[] = [];
+    run(m, s, 6, you, (mm) => {
+      const n = mm.jets.take();
+      if (n) news.push(n);
+    });
+    expect(news).toEqual(['jumped', 'landed']);
+    expect(Math.hypot(m.x, m.z)).toBeGreaterThan(3.5);
+    // Down on the hillside, not in the air or in it.
+    expect(m.y).toBeGreaterThan(Math.tan((20 * Math.PI) / 180) * m.z - 0.1);
+    expect(m.y).toBeLessThan(Math.tan((20 * Math.PI) / 180) * m.z + 1);
+  });
+
+  it('never lands on a hillside steeper than landSlope', () => {
+    const s = hillPit(T.gear.muleJets.landSlope + 8), m = new Mule(0, -2, 0);
+    m.jets.tier = 1;
+    m.toggle();
+    const you: P = { x: 0, y: 4, z: 12 };
+    run(m, s, 0.5, you);
+    expect(m.jump(you)).toBeNull();
+    const news: string[] = [];
+    run(m, s, 3, you, (mm) => {
+      const n = mm.jets.take();
+      if (n) news.push(n);
+    });
+    expect(news).toEqual(['nowhere']);
+  });
+
+  it('never lands on bumpy ground: a sample more than flat off the footprint\'s plane', () => {
+    // The 20° hillside in 0.75 m squares, every other one 0.5 m higher: no footprint rests within 0.3 m of the ground.
+    const k = Math.tan((20 * Math.PI) / 180);
+    const bump = (x: number, z: number) => ((Math.floor(x / 0.75) + Math.floor(z / 0.75)) % 2 === 0 ? 0.5 : 0);
+    const s: Solid = (x, y, z) => (y < (Math.hypot(x, z) < 3 ? -2 : k * z + bump(x, z)) ? 1 : -1);
+    const m = new Mule(0, -2, 0);
+    m.jets.tier = 1;
+    m.toggle();
+    const you: P = { x: 0, y: 4, z: 12 };
+    run(m, s, 0.5, you);
+    expect(m.jump(you)).toBeNull();
+    const news: string[] = [];
+    run(m, s, 3, you, (mm) => {
+      const n = mm.jets.take();
+      if (n) news.push(n);
+    });
+    expect(news).toEqual(['nowhere']);
+  });
+
   it('takes off within a second from a blown crater in rough ground at Jets 3, with no step over its look budget', () => {
     // A crater 6 m across, walls at 45° up to 3 m, then bumpy ground (±0.15 m); its map is exact. A clock that runs
     // 0.8 µs a solidity call and 0.3 µs a map read, about the real game's costs.
