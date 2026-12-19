@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { KIND } from '../../src/decor/kinds';
-import { wreckPiece, wreckSites } from '../../src/decor/wrecks';
+import { lootText, wreckLoot, wreckPiece, wreckSites } from '../../src/decor/wrecks';
 import { KIND_AT, STRIDE } from '../../src/decor/shape';
 import type { DecorWorld } from '../../src/decor/scatter';
 import { REGOLITH } from '../../src/geology/materials';
@@ -36,5 +36,34 @@ describe('old probe wrecks (surface decor design, 2 and 7)', () => {
     expect(a[1]).toBe(2);
     expect(a[3]).toBeCloseTo(1.2, 6);
     expect(a[4]).toBeCloseTo(1.1, 6);
+  });
+});
+
+describe('a wreck\'s loot (surface decor design, 7)', () => {
+  it('is the same for the same wreck, and always a pack and 2 to 6 charges', () => {
+    for (let k = 0; k < 40; k++) {
+      const l = wreckLoot(3, k);
+      expect(wreckLoot(3, k)).toEqual(l);
+      expect(l[0].id).toBe('pack');
+      expect(l[0].charge).toBeGreaterThanOrEqual(0.2);
+      expect(l[0].charge).toBeLessThanOrEqual(0.8);
+      expect(l[1].id).toBe('charge');
+      expect(l[1].count).toBeGreaterThanOrEqual(2);
+      expect(l[1].count).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it('now and then holds a better laser or helmet', () => {
+    const all = Array.from({ length: 400 }, (_, k) => wreckLoot(3, k)).flat().map((l) => l.id);
+    const share = (ids: string[]) => all.filter((id) => ids.includes(id)).length / 400;
+    expect(share(['laser2', 'laser3'])).toBeGreaterThan(0.22);
+    expect(share(['laser2', 'laser3'])).toBeLessThan(0.38);
+    expect(share(['helmet2', 'helmet3'])).toBeGreaterThan(0.18);
+    expect(share(['helmet2', 'helmet3'])).toBeLessThan(0.32);
+  });
+
+  it('is listed plainly', () => {
+    expect(lootText([{ id: 'pack', count: 1, charge: 0.5 }, { id: 'charge', count: 4 }, { id: 'laser2', count: 1 }]))
+      .toBe('battery pack, 4 charges, Laser 2');
   });
 });

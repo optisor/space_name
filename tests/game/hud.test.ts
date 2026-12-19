@@ -48,7 +48,7 @@ describe('hud formatters', () => {
 });
 
 describe('the prompt', () => {
-  const S = { aboard: false, canBoard: false, nearBody: false, bodyAimed: false, hatch: false, inRoom: false, builder: false, port: false, screen: null as string | null };
+  const S = { aboard: false, canBoard: false, nearBody: false, bodyAimed: false, wreck: false, hatch: false, inRoom: false, builder: false, port: false, screen: null as string | null };
 
   it('says what E does here, the hatch first inside a room', () => {
     expect(promptText(S)).toBe('');
@@ -70,6 +70,7 @@ describe('the prompt', () => {
     expect(promptText({ ...S, screen: 'battery', port: true })).toBe('E: the hold');
     expect(promptText({ ...S, screen: 'battery', port: true, hatch: true, inRoom: true })).toBe('E: cycle the hatch');
     expect(promptText({ ...S, nearBody: true })).toBe("E: the body's kit");
+    expect(promptText({ ...S, wreck: true })).toBe('E: search the probe');
     expect(promptText({ ...S, bodyAimed: true })).toBe('F: load the body onto the mule');
   });
 

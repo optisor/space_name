@@ -1,4 +1,5 @@
 import { mulberry32 } from '../core/random';
+import { ITEMS, type ItemId } from '../data/items';
 import { TUNING as T } from '../data/tuning';
 import { KIND } from './kinds';
 import type { DecorWorld } from './scatter';
@@ -28,4 +29,26 @@ export function wreckSites(w: DecorWorld): Wreck[] {
 export function wreckPiece(w: DecorWorld, s: Wreck, out: Float32Array, o: number): void {
   const y = w.height(s.x, s.z);
   out.set([s.x, y, s.z, 1.2, 1.1, 0, s.yaw, 0.5, 1, KIND.wreck, 0, 0, 2.4, y], o);
+}
+
+/** One kind of loot: an item, how many, and a pack's charge (0 to 1). */
+export interface Loot { id: ItemId; count: number; charge?: number }
+
+/**
+ * A wreck's loot (design, 7), fixed by the planet's seed and its number: a battery pack charged 20 to 80%, 2 to 6
+ * charges; in 30% a laser (Laser 2 three times in four, else Laser 3); in 25% a helmet (Lamp helmet two times in three,
+ * else Survey helmet).
+ */
+export function wreckLoot(seed: number, k: number): Loot[] {
+  const r = mulberry32((seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0);
+  const out: Loot[] = [{ id: 'pack', count: 1, charge: 0.2 + 0.6 * r() }, { id: 'charge', count: 2 + Math.floor(r() * 5) }];
+  const laser = r(), which = r(), helmet = r(), kind = r();
+  if (laser < 0.3) out.push({ id: which < 0.75 ? 'laser2' : 'laser3', count: 1 });
+  if (helmet < 0.25) out.push({ id: kind < 2 / 3 ? 'helmet2' : 'helmet3', count: 1 });
+  return out;
+}
+
+/** "battery pack, 4 charges, Laser 2". */
+export function lootText(l: readonly Loot[]): string {
+  return l.map((x) => (x.id === 'charge' ? `${x.count} charges` : x.id === 'pack' ? 'battery pack' : ITEMS[x.id].name)).join(', ');
 }

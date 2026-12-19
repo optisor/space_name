@@ -8,7 +8,10 @@ import { BuildMenu, backAction, clickAction, turnKeyTurns, wheelAction, type Men
 import { TUNING as T } from '../data/tuning';
 import { Roller, type RollWorld } from '../decor/roll';
 import { decorHint } from '../decor/hint';
-import { H, KIND_AT, X, Z } from '../decor/shape';
+import { KIND } from '../decor/kinds';
+import { H, KIND_AT, STRIDE, X, Y, Z } from '../decor/shape';
+import { WRECK_BASE } from '../decor/scatter';
+import { lootText, wreckLoot } from '../decor/wrecks';
 import { DecorState } from '../decor/state';
 import { CRUMBLED, groupYield, lumpSpots, yieldPickups } from '../decor/yield';
 import type { RecipeId } from '../data/recipes';
@@ -51,7 +54,7 @@ import { Cockpit, clampLook, type ScreenId } from './cockpit';
 import { SCREEN_IDS } from './cockpitLayout';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
 import { Crew, aimedBody, type Body } from './crew';
-import { Equipment, HAND_SLOTS, SLOT_IDS, itemMass, move as moveItem, packIdsIn, startLocker, type MoveResult } from './equipment';
+import { Equipment, HAND_SLOTS, SLOT_IDS, itemMass, move as moveItem, packIdsIn, startLocker, type Item, type MoveResult } from './equipment';
 import { loadAt, loadEnd, loadsOnly, moveLoadAt, resolveSpot, storeCargo, type EquipContext, type SpotRef, type StoreId } from './equipView';
 import { isReactor, loadFuel, takeFuel, tankKg, trayLeft } from './reactor';
 import type { EquipSource } from './equipmentScreen';
@@ -125,6 +128,8 @@ export interface HudState {
   aboard: boolean;
   canBoard: boolean;
   nearBody: boolean;
+  /** An unsearched wreck within reach: E searches it. */
+  wreck: boolean;
   /** A body in the line of sight with the mule near: F loads it. */
   bodyAimed: boolean;
   lander: { dist: number; bearing: number };   // bearing: radians relative to the view, 0 = ahead
@@ -588,6 +593,12 @@ export class GameSession {
     s.onDecorBroken = (members) => {
       const p = this.planet;
       if (!p) return;
+      // A broken wreck spills what it still holds, saying nothing of it (design, 7).
+      if (this.scene.decor) {
+        for (let o = 0; o < members.length; o += STRIDE) {
+          if (members[o + KIND_AT] === KIND.wreck) this.searchWreck(this.wreckIdAt(members[o + X], members[o + Z]), true);
+        }
+      }
       const y = groupYield(members, p.meta.typeId, p.meta.geology.commodities);
       const list = yieldPickups(y, members, p.meta.typeId);
       if (!list.length) {
@@ -599,6 +610,38 @@ export class GameSession {
       }
     };
     s.onDecorRefused = (why) => this.onMessageOnce(why, true);
+  }
+
+  /** The unsearched wreck whose middle is within T.decor.search of you, or -1. */
+  private wreckNear(): number {
+    const f = this.scene.decor, pl = this.player;
+    if (!f) return -1;
+    for (const id of f.wreckIds()) {
+      if (f.state.searched.has(id) || !f.live(id) || !f.locate(id)) continue;
+      if (Math.hypot(f.arr[f.off + X] - pl.x, f.arr[f.off + Z] - pl.z) <= T.decor.search + 1.2) return id;
+    }
+    return -1;
+  }
+
+  /** The wreck whose middle is at (x, z). */
+  private wreckIdAt(x: number, z: number): number {
+    const f = this.scene.decor!;
+    return f.wreckIds().find((id) => f.locate(id) && Math.hypot(f.arr[f.off + X] - x, f.arr[f.off + Z] - z) < 0.01) ?? -1;
+  }
+
+  /** Lays a wreck's loot on the ground beside it, once (design, 7); `quiet` from a break, which says nothing of it. */
+  private searchWreck(id: number, quiet = false): void {
+    const f = this.scene.decor, p = this.planet;
+    if (!f || !p || id < 0 || f.state.searched.has(id) || !f.locate(id)) return;
+    const loot = wreckLoot(p.meta.seed, id - WRECK_BASE), at = { x: f.arr[f.off + X], y: f.arr[f.off + Y] + 0.3, z: f.arr[f.off + Z] };
+    const items: Item[] = loot.map((l) => (l.id === 'pack' ? { id: 'pack', pack: this.gear.newPack(l.charge) }
+      : l.id === 'charge' ? { id: 'charge', count: l.count } : { id: l.id }));
+    const free = (x: number, z: number) => !f.solidAt(x, at.y, z);
+    const spots = pileSpots(items.length, at, 0.6, free) ?? pileSpots(items.length, at, 0.6);
+    items.forEach((it, i) => this.groundItems.put(it, spots[i]));
+    f.search(id);
+    if (!quiet) this.onMessage(`Searched the probe: ${lootText(loot)}`);
+    this.saveNow();
   }
 
   /** onMessage, but a text already shown within the last second is not shown again (a refusal said every frame). */
@@ -1900,6 +1943,7 @@ export class GameSession {
       canBoard: this.lander.canBoard(this.eye), portLooked: this.lander.portLooked(this.eye, dir),
       screenOpen: this.pieceOpen !== null, screenLooked: screen !== null,
       builderLooked: !!u && builderLooked(u, this.eye, dir), nearBuilder: !!u && this.nearBuilder(u), nearBody: i >= 0,
+      wreck: this.wreckNear() >= 0,
     })) {
       case 'closeScreen':
         this.closePiece();
@@ -1933,6 +1977,9 @@ export class GameSession {
         break;
       case 'body':
         this.onPanel('body');
+        break;
+      case 'wreck':
+        this.searchWreck(this.wreckNear());
         break;
       default:
         break;
@@ -3867,6 +3914,7 @@ export class GameSession {
       aboard: this.aboard,
       canBoard: !this.aboard && this.boardsLander(),
       nearBody: !this.aboard && this.crew.nearBody(this.chest, O.bodyReach, this.mule) >= 0,
+      wreck: !this.aboard && this.wreckNear() >= 0,
       bodyAimed: !this.aboard && this.muleNear() && aimedBody(this.crew.bodies, this.eye, this.scene.camera.getWorldDirection(this.ray), G.reach, T.equip.bodyAim) >= 0,
       lander: this.bearingTo(l.x, l.z, l.y),
       bodies: this.bodyBearings(),

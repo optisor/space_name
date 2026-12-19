@@ -59,9 +59,11 @@ export interface EState {
   nearBuilder: boolean;
   /** Within reach of a fallen crew member's body. */
   nearBody: boolean;
+  /** An unsearched wreck within T.decor.search (surface decor design, 7). */
+  wreck?: boolean;
 }
 
-export type EAction = 'closeScreen' | 'closeBuilder' | 'closePort' | 'hatch' | 'port' | 'screen' | 'board' | 'builder' | 'body' | null;
+export type EAction = 'closeScreen' | 'closeBuilder' | 'closePort' | 'hatch' | 'port' | 'screen' | 'board' | 'builder' | 'body' | 'wreck' | null;
 
 /** Whether E boards here: within boarding distance, looking at neither the builder nor the loading port. */
 export const boards = (s: Pick<EState, 'canBoard' | 'portLooked' | 'builderLooked'>): boolean => s.canBoard && !s.portLooked && !s.builderLooked;
@@ -82,6 +84,7 @@ export function whatE(s: EState): EAction {
   if (s.hatch) return 'hatch';
   if (s.nearBuilder) return 'builder';
   if (s.nearBody) return 'body';
+  if (s.wreck) return 'wreck';
   return null;
 }
 

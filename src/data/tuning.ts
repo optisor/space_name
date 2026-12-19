@@ -565,7 +565,7 @@ export const TUNING = {
     // it rolls at most, pieces rolling at once, m per step, ground rise refused per step as a share of its radius.
     roll: { skin: 0.05, slow: 1.2, downhill: 0.6, stop: 0.05, far: 4, time: 3, max: 8, step: 0.05, rise: 0.3 },
     reach: 7,                // m, the laser and the visor read decor this far
-    search: 2.5,             // m from a wreck's middle E searches it
+    search: 2.5,             // m beyond a wreck's half length (1.2 m) within which E searches it, so 3.7 m from its middle
     metalNear: 400,          // m from a metal deposit meteorites are 4 times as common
     hintRange: 600,          // m a meteorite's hint looks for metal
     smallOre: 0.02,          // t, ore lumps lighter than this are not made

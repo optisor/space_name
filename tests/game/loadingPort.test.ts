@@ -381,4 +381,14 @@ describe('a piece screen’s prompt', () => {
     expect(screenHint({ aboard: false, open: true, screen: 'battery' })).toBeNull();
     expect(screenHint({ aboard: false, open: false, screen: null })).toBeNull();
   });
+
+  it('searches a wreck last, after every other use of E (surface decor design, 7)', () => {
+    const none = {
+      builderOpen: false, portOpen: false, hatch: false, inRoom: false, canBoard: false, portLooked: false, screenOpen: false,
+      screenLooked: false, builderLooked: false, nearBuilder: false, nearBody: false,
+    };
+    expect(whatE({ ...none, wreck: true })).toBe('wreck');
+    expect(whatE({ ...none, wreck: true, nearBody: true })).toBe('body');
+    expect(whatE({ ...none })).toBeNull();
+  });
 });
