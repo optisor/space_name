@@ -137,6 +137,7 @@ planets, which saves and goes straight to the planet list. Nothing moves while p
 | F | Pick up the drop you aim at (its name and mass show under the crosshair); aimed at a body with the mule within 8 m, load the body onto the mule |
 | R | Swap the laser's battery pack (2 s) for the fullest one in your hands, belt or backpack |
 | G | Mule: stay or follow |
+| J | Mule jumps (with jets), to the shortest spot it can't drive to |
 | E | Board the lander or step out; beside a body, open its kit on the equipment screen |
 | V | First person or over the shoulder |
 | Tab | The equipment screen (Tab or Esc closes it) |
@@ -166,6 +167,16 @@ planets, which saves and goes straight to the planet list. Nothing moves while p
   strapped in. Where there is no way to you at all, it waits at the nearest spot it can reach and the HUD reads
   "Can't reach you: waiting"; it comes on as soon as you open a way. "Mule stuck" now means it cannot follow its own
   route. The design is in [docs/design/mule-path.md](docs/design/mule-path.md).
+- **Mule jets.** A mule with jets jumps itself free. When it is stuck, or has waited 10 s with no way to you, it looks
+  for the shortest jump to a flat spot it cannot drive to, in any direction (the nearer you on a tie), checks the
+  path clears the ground and anything built, and jumps there on two flames: straight up, across, and down. J makes it
+  jump any time (also a Jump button on its tab of the equipment screen), for example up a cliff; it refuses while you
+  stand on it, while it is in a lift, climbing or buried. It never lands on base parts, lifts or decor taller than
+  0.5 m. Three sizes: Jets 1 hops 5 m across, 3 m up or 6 m down; Jets 2 jumps 10 m across, 5.5 m up
+  or 10 m down; Jets 3 jumps 15 m across, 8 m up or 15 m down. Every jump is free and the jets then cool for 60 s. After a jump of
+  its own it jumps by itself again only once it has got 2 m nearer you or you have moved 5 m, so it never hops back
+  and forth. A basic mule has no jets; for now your mule has Jets 3 (upgrades will come with trade), and the debug
+  panel (backquote) sets None to Jets 3. The design is in [docs/design/mule-jets.md](docs/design/mule-jets.md).
 - **It moves like a tracked vehicle.** It pivots on the spot with its tracks running opposite ways, at 45° a second
   empty and 25° a second at its 10 t limit, and turns while driving by slowing its inner track, so it curves instead of
   snapping round. It pulls away and slows down smoothly (to full speed in 1 s empty, 2 s full) and brakes in time for
