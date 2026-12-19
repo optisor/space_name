@@ -21,8 +21,8 @@ const open = (height: (x: number, z: number) => number = () => 0, wall = Infinit
 function rollingRock(w = world()): { f: DecorField; id: number; x: number; z: number; r: number } {
   const f = new DecorField(w);
   f.want(1010, 1010, 0);
-  for (const pass of [BIG, SMALL] as const) {
-    const { data, ids } = f.liveSquare(50, 50, pass);
+  for (const [si, sk] of [[50, 50], [49, 50], [51, 50], [50, 49], [50, 51]]) for (const pass of [BIG, SMALL] as const) {
+    const { data, ids } = f.liveSquare(si, sk, pass);
     for (let i = 0; i < ids.length; i++) {
       const o = i * STRIDE;
       if (data[o + KIND_AT] !== KIND.rock || !rolls(f, ids[i])) continue;

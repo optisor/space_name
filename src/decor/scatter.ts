@@ -7,7 +7,8 @@ import type { Landform } from '../landforms/types';
 import type { RockStyle } from '../render/presets';
 import { chaosStrength, moreDensityAt, rimStrength, ss, type SiteFn } from './density';
 import { KIND } from './kinds';
-import { GROUP, STRIDE, rockAxes, rockDome } from './shape';
+import { GROUP, STRIDE, rockDome } from './shape';
+import { THEMES, rockAxesFor, shapeCode, skew, themeAt } from './themes';
 
 const D = T.decor, TAU = Math.PI * 2;
 
@@ -104,22 +105,22 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass)
   const bare = (x: number, z: number) => pads.some((p) => Math.hypot(x - p.x, z - p.z) <= p.radius + D.padClear);
   const out = new Out();
 
-  /** A rock-look piece of size d with a share f buried. */
-  const rockPiece = (x: number, z: number, d: number, f: number, yaw: number, tilt: number, shade: number, shape: number, kind: number, lift = 0): number => {
-    const dome = rockDome(d, f, rockAxes(w.seed, shape)), y = w.height(x, z);
-    return out.push(x, y, z, dome.r, dome.h, lift, yaw, tilt, shade, kind, shape, out.n, d, y + lift + dome.cy);
+  /** A rock-look piece of size d with a share f buried; u (0 to 1) picks its axes within its area's theme. */
+  const rockPiece = (x: number, z: number, d: number, f: number, yaw: number, tilt: number, shade: number, u: number, kind: number, lift = 0): number => {
+    const theme = themeAt(w.seed, x, z), dome = rockDome(d, f, rockAxesFor(kind, theme, u)), y = w.height(x, z);
+    return out.push(x, y, z, dome.r, dome.h, lift, yaw, tilt, shade, kind, shapeCode(0, theme), out.n, d, y + lift + dome.cy);
   };
   /** A piece of a plain shape: radius r, height h; its size (for the drawing rings) is its width or height, the larger. */
-  const plain = (x: number, z: number, r: number, h: number, yaw: number, shade: number, kind: number, shape = 0, group = out.n): number => {
+  const plain = (x: number, z: number, r: number, h: number, yaw: number, shade: number, kind: number, side = 0, group = out.n): number => {
     const y = w.height(x, z);
-    return out.push(x, y, z, r, h, 0, yaw, 0.5, shade, kind, shape, group, Math.max(2 * r, h), y);
+    return out.push(x, y, z, r, h, 0, yaw, 0.5, shade, kind, shapeCode(side, themeAt(w.seed, x, z)), group, Math.max(2 * r, h), y);
   };
   /** n rock-look pieces of a kind over the cell at (cx, cz), sizes by the law from lo to hi, buried f0 to f1. */
   const rockKind = (cx: number, cz: number, kind: number, e: number, lo: number, hi: number, f0: number, f1: number, exp: number = a) => {
     for (let i = 0, n = count(rand, e); i < n; i++) {
       const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, d = lawSize(rand(), lo, hi, exp), f = f0 + (f1 - f0) * rand();
-      const yaw = rand() * TAU, tilt = rand(), shade = 0.75 + 0.5 * rand(), shape = Math.min(3, Math.floor(rand() * 4));
-      if (!bare(x, z)) rockPiece(x, z, d, f, yaw, tilt, shade, shape, kind);
+      const yaw = rand() * TAU, tilt = rand(), shade = 0.75 + 0.5 * rand(), u = rand();
+      if (!bare(x, z)) rockPiece(x, z, d, f, yaw, tilt, shade, u, kind);
     }
   };
 
@@ -168,18 +169,20 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass)
     const pillarRock = u === SANDSTONE || u === SILTSTONE || m === TALUS;
     const pil = t !== 'storm' ? 0 : s.slope >= 12 && s.slope <= 35 && pillarRock ? K.pillarSlope : m === SAND ? 0 : K.pillar;
     for (let i = 0, n = count(rand, pil * ha); i < n; i++) {
-      const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, tall = 3 + 5 * rand(), r = 0.6 + 0.8 * rand();
-      const yaw = rand() * TAU, tilt = rand(), shade = 0.8 + 0.4 * rand(), shape = Math.min(3, Math.floor(rand() * 4));
+      const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, pt = THEMES[KIND.pillar][themeAt(w.seed, x, z)];
+      const tall = 3 + 5 * skew(rand(), pt.slender), r = 0.6 + 0.8 * skew(rand(), 1 / pt.slender);
+      const yaw = rand() * TAU, tilt = rand(), shade = 0.8 + 0.4 * rand(), u = rand();
       if (bare(x, z)) continue;
       const stem = plain(x, z, r, 0.85 * tall, yaw, shade, KIND.pillar);
-      const cap = stem < 0 ? -1 : rockPiece(x, z, 2.8 * r, 0.3, yaw, tilt, shade, shape, KIND.pillarCap, 0.85 * tall - 0.2);
+      const cap = stem < 0 ? -1 : rockPiece(x, z, 2.8 * r, 0.3, yaw, tilt, shade, u, KIND.pillarCap, 0.85 * tall - 0.2);
       if (cap >= 0) out.a[cap * STRIDE + GROUP] = stem;
     }
     // Basalt columns where the ground is basalt (fewer where regolith covers it): clusters of 3 to 9 round a middle one.
     for (let i = 0, n = count(rand, (m === BASALT ? K.basalt : u === BASALT ? K.basaltCovered : 0) * ha); i < n; i++) {
-      const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, r = 0.35 + 0.15 * rand(), yaw = rand() * TAU, cols = 3 + Math.floor(7 * rand());
+      const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, bt = THEMES[KIND.basalt][themeAt(w.seed, x, z)];
+      const r = 0.35 + 0.15 * skew(rand(), 1 / bt.slender), yaw = rand() * TAU, cols = 3 + Math.floor(7 * rand());
       for (let j = 0; j < cols; j++) {
-        const h = 1 + 3 * rand(), shade = 0.8 + 0.4 * rand();
+        const h = 1 + 3 * skew(rand(), bt.slender), shade = 0.8 + 0.4 * rand();
         const ring = j === 0 ? 0 : 1.9 * r, ang = yaw + ((j - 1) * TAU) / 6;
         const px = x + Math.cos(ang) * ring, pz = z + Math.sin(ang) * ring;
         if (!bare(px, pz)) plain(px, pz, r, h, yaw, shade, KIND.basalt);
@@ -199,9 +202,9 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass)
     plain(x, z, rad, h, yaw, shade, KIND.vent);
     if (t !== 'giant' || !w.palette.includes('sulfur')) return;
     for (let j = 0; j < mounds; j++) {
-      const ang = r() * TAU, dist = 3 + 7 * r(), d = 1 + 2 * r(), f = 0.45 + 0.15 * r(), sh = Math.min(3, Math.floor(r() * 4));
+      const ang = r() * TAU, dist = 3 + 7 * r(), d = 1 + 2 * r(), f = 0.45 + 0.15 * r(), su = r();
       const px = x + Math.cos(ang) * dist, pz = z + Math.sin(ang) * dist;
-      if (!bare(px, pz)) rockPiece(px, pz, d, f, ang, 0.5, 0.9, sh, KIND.sulfur);
+      if (!bare(px, pz)) rockPiece(px, pz, d, f, ang, 0.5, 0.9, su, KIND.sulfur);
     }
   }
 
@@ -209,9 +212,10 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass)
     // Penitente fields (ice): in a share of squares, on ice flatter than 10°, 8 to 24 spikes within 7 m.
     const v = rand(), fx = x0 + 3 + 14 * rand(), fz = z0 + 3 + 14 * rand(), n = 8 + Math.floor(17 * rand());
     const s = w.site(fx, fz);
+    const st = THEMES[KIND.iceSpike][themeAt(w.seed, fx, fz)];
     if (v < K.spikes && s.slope < 10 && (ICY.has(s.material) || ICY.has(s.under ?? s.material))) {
       for (let j = 0; j < n; j++) {
-        const ang = rand() * TAU, dist = 7 * Math.sqrt(rand()), r = 0.25 + 0.35 * rand(), h = 1 + 2.5 * rand(), shade = 0.85 + 0.3 * rand();
+        const ang = rand() * TAU, dist = 7 * Math.sqrt(rand()), r = 0.25 + 0.35 * skew(rand(), 1 / st.slender), h = 1 + 2.5 * skew(rand(), st.slender), shade = 0.85 + 0.3 * rand();
         const px = fx + Math.cos(ang) * dist, pz = fz + Math.sin(ang) * dist;
         if (!bare(px, pz)) plain(px, pz, r, h, ang, shade, KIND.iceSpike);
       }

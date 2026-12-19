@@ -3,7 +3,8 @@ import type { PlanetTypeId } from '../data/planetTypes';
 import { TUNING as T } from '../data/tuning';
 import { KIND, KINDS } from '../decor/kinds';
 import type { DecorField } from '../decor/field';
-import { BOX_W, CY, H, KIND_AT, LIFT, R, SHADE, SHAPE, SIZE, STRIDE, TILT, X, Y, YAW, Z } from '../decor/shape';
+import { themeOf } from '../decor/themes';
+import { BOX_W, CY, H, KIND_AT, LIFT, R, SHADE, SIZE, STRIDE, TILT, X, Y, YAW, Z } from '../decor/shape';
 import { srgbToLinear } from './colour';
 import { injectLight, LIGHT_KEY } from './lightShader';
 import { WORLD_LOOKS } from './presets';
@@ -74,7 +75,7 @@ export function createDecorKit(seed: number, typeId: PlanetTypeId, world: WorldU
 /** Which shape draws a piece: rock looks use the rock shapes (detail 0 under 1 m), the rest their kind's. */
 export function geometryKey(a: ArrayLike<number>, o: number): string {
   const k = a[o + KIND_AT];
-  if (KINDS[k].rockLook) return `rock:${a[o + SHAPE]}:${a[o + SIZE] < 1 ? 0 : 1}`;
+  if (KINDS[k].rockLook) return `rock:${themeOf(a, o)}:${a[o + SIZE] < 1 ? 0 : 1}`;
   return Object.keys(KIND).find((name) => KIND[name as keyof typeof KIND] === k)!;
 }
 

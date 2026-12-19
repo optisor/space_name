@@ -18,7 +18,7 @@ describe('decor drawing (surface decor design, 12)', () => {
   const kit = createDecorKit(1, 'giant', createWorldUniforms(WORLD_LOOKS.giant));
 
   it('draws rocks with the old rock shapes, detail 0 under 1 m', () => {
-    const a = rows(rock(0, 2, 1), rock(1, 0.5, 1));
+    const a = rows(rock(0, 2, 2), rock(1, 0.5, 2));
     expect(geometryKey(a, 0)).toBe('rock:1:1');
     expect(geometryKey(a, STRIDE)).toBe('rock:1:0');
     expect(geometryKey(rows(column(0)), 0)).toBe('basalt');

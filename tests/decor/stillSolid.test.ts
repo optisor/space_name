@@ -20,8 +20,8 @@ const dig = { solidAt: (_x: number, y: number) => -y };
 /** The field round square (52, 48) of an asteroid (whose boulders are big) and its tallest big piece there. */
 function boulder(): { f: DecorField; x: number; z: number; r: number } {
   const f = new DecorField(world), S = T.decor.square;
-  f.want(52.5 * S, 48.5 * S, 0);
-  const { data } = f.liveSquare(52, 48, BIG);
+  f.want(52.5 * S, 47.5 * S, 0);
+  const { data } = f.liveSquare(52, 47, BIG);
   let best = 0;
   for (let o = 0; o < data.length; o += STRIDE) if (data[o + H] > data[best + H]) best = o;
   expect(data[best + H]).toBeGreaterThan(1.5);
