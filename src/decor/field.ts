@@ -238,6 +238,49 @@ export class DecorField {
     return -1;
   }
 
+  /**
+   * The groups (by their first piece) with a live piece whose solid meets the box, into `out` (procedural decor design,
+   * 5): its footprint touches the box's x and z, and its height, from half a metre under its foot to its top, meets
+   * y0..y1. Allocates nothing.
+   */
+  touching(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: number[]): number[] {
+    out.length = 0;
+    for (const id of this.near((x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2, this.ids)) {
+      if (!this.locate(id)) continue;
+      const a = this.arr, o = this.off, r = reachOf(a, o);
+      const nx = Math.max(x0, Math.min(x1, a[o + X])) - a[o + X], nz = Math.max(z0, Math.min(z1, a[o + Z])) - a[o + Z];
+      if (nx * nx + nz * nz > r * r || topOf(a, o) < y0 || a[o + Y] + a[o + LIFT] - 0.5 > y1) continue;
+      const g = this.groupOf(id);
+      if (!out.includes(g)) out.push(g);
+    }
+    return out;
+  }
+
+  /** The groups with a live piece whose solid comes within r of (x, y, z), into `out`: a charge's blast. Allocates nothing. */
+  blast(x: number, y: number, z: number, r: number, out: number[]): number[] {
+    out.length = 0;
+    for (const id of this.near(x, z, r, this.ids)) {
+      if (!this.locate(id)) continue;
+      const a = this.arr, o = this.off, side = Math.max(0, Math.hypot(a[o + X] - x, a[o + Z] - z) - reachOf(a, o));
+      const up = Math.max(0, a[o + Y] + a[o + LIFT] - 0.5 - y, y - topOf(a, o));
+      if (Math.hypot(side, up) > r) continue;
+      const g = this.groupOf(id);
+      if (!out.includes(g)) out.push(g);
+    }
+    return out;
+  }
+
+  /** How tall a piece's group stands over its ground: its tallest member's lift and height. Allocates nothing. */
+  tallest(id: number): number {
+    const g = this.groupOf(id);
+    if (!this.locate(g)) return 0;
+    if (g >= WRECK_BASE || this.movedData.has(g)) return this.arr[this.off + LIFT] + this.arr[this.off + H];
+    const a = this.arr, n = g % ID_SPAN, lead = n - (n >= SMALL_BASE ? SMALL_BASE : 0);
+    let top = 0;
+    for (let o = 0; o < a.length; o += STRIDE) if (a[o + GROUP] === lead) top = Math.max(top, a[o + LIFT] + a[o + H]);
+    return top;
+  }
+
   /** Whether a piece taller than `over` stands within `margin` of (x, z): a wall to the mule's planner (design, 10). */
   tallAt(x: number, z: number, margin: number, over: number): boolean {
     // A piece within reach + margin has its footprint within margin of the point, so it is in a cell the box x ± margin touches.

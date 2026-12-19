@@ -312,6 +312,8 @@ export class PlanetScene {
   /** The decor piece the tool points at, in front of any block (it then clears aimedHit). */
   private decorHit: DecorHit | null = null;
   private readonly decorOut: DecorHit = { id: -1, dist: 0, x: 0, y: 0, z: 0 };
+  /** The decor groups a tool reaches this step (reused, so a step allocates nothing). */
+  private readonly decorGroups: number[] = [];
   /** A broken decor group's floats, the tool and how many lumps it dropped (the session spills a wreck, says what happened). */
   onDecorBroken: (members: Float32Array, tool: ToolId, lumps: number) => void = () => {};
   private outline: THREE.LineSegments | null = null;
@@ -1656,6 +1658,42 @@ export class PlanetScene {
     this.onDecorBroken(members, tool, list.length);
   }
 
+  /** A charge's blast breaks every decor group its sphere reaches, at once, whatever its hardness (procedural decor design, 5). */
+  private decorBlast(x: number, y: number, z: number, r: number): void {
+    const f = this.decor;
+    if (!f) return;
+    for (const g of f.blast(x, y, z, r, this.decorGroups)) this.breakDecor('charge', g);
+  }
+
+  /**
+   * The borer or the vehicle on the decor groups a box touches, at its tier's rate (procedural decor design, 5): the
+   * vehicle crushes a group no taller than decor.crush at once. True while a group it grinds still stands.
+   */
+  private grindDecor(tool: ToolId, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, dt: number): boolean {
+    const f = this.decor;
+    if (!f) return false;
+    let standing = false;
+    for (const g of f.touching(x0, y0, z0, x1, y1, z1, this.decorGroups)) {
+      if ((tool === 'vehicle' && f.tallest(g) <= T.decor.crush) || f.wear(g, tierDamage(this.tier) * dt)) this.breakDecor(tool, g);
+      else standing = true;
+    }
+    return standing;
+  }
+
+  /** The vehicle meets the decor in a slice of its tunnel; true when a tall group there stops it while it grinds. */
+  private driveDecor(slice: readonly BlockPos[], dt: number): boolean {
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (const b of slice) {
+      x0 = Math.min(x0, b.x);
+      y0 = Math.min(y0, b.y);
+      z0 = Math.min(z0, b.z);
+      x1 = Math.max(x1, b.x + 1);
+      y1 = Math.max(y1, b.y + 1);
+      z1 = Math.max(z1, b.z + 1);
+    }
+    return this.grindDecor('vehicle', x0, y0, z0, x1, y1, z1, dt);
+  }
+
   /**
    * The beam shows while the hand laser fires at a block or a decor piece (as stepHand damages it) and hides at once
    * otherwise.
@@ -1697,6 +1735,9 @@ export class PlanetScene {
       this.charges.splice(i, 1);
       this.scene.remove(c.mark);
       this.hit('charge', chargeBlocks(c.at, c.size), chargeDamage(c.tier), true, c.tier);
+      // Decor in the blast shatters at once: the blocks' sphere, plus half a block.
+      const across = Math.max(T.blockDig.chargeMin, Math.min(T.blockDig.chargeMax, Math.round(c.size)));
+      this.decorBlast(c.at.x + 0.5, c.at.y + 0.5, c.at.z + 0.5, across / 2 + 0.5);
       this.startBlast(c.mark.position, c.normal, c.size);
       const at = c.mark.position;
       this.onBlast({ x: at.x, y: at.y, z: at.z }, c.size);
@@ -1739,10 +1780,13 @@ export class PlanetScene {
     const step = borerStep(b, loaded);
     if (step === 'retry') return;
     if (step === 'dig') {
+      // Decor on the layer is ground with it; the borer goes down once both are gone (procedural decor design, 5).
+      const side = T.blockDig.borerSize, lo = -Math.floor((side - 1) / 2);
+      const grinding = this.grindDecor('borer', b.x + lo, b.y, b.z + lo, b.x + lo + side, b.y + 1, b.z + lo + side, dt);
       const r = this.hit('borer', layer, tierDamage(this.tier) * dt, false);
       if (!r) return;
       const standing = Object.values(r.damaged).reduce((s, v) => s + v, 0);
-      if (standing === 0 && !r.incomplete) b.y--;
+      if (standing === 0 && !grinding && !r.incomplete) b.y--;
       if (standing || Object.keys(r.removed).length) {
         this.borerReport = this.borerReport ? mergeReports(this.borerReport, r) : r;
         this.emitRunning(this.borerReport, r, dt);
@@ -1769,6 +1813,7 @@ export class PlanetScene {
     const eye = this.camera.position, dir = this.camera.getWorldDirection(this.aim);
     for (let n = 1; n <= T.blockDig.vehicleAhead; n++) {
       const slice = vehicleSlice(eye, dir, n);
+      if (this.driveDecor(slice, dt)) return;
       const infos = slice.map((q) => dig.info(q));
       if (infos.some((i) => i === null)) return;
       if (!infos.some((i) => i!.exists)) continue;

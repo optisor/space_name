@@ -30,6 +30,16 @@ const mid = (f: DecorField, id: number) => {
 };
 
 describe('DecorField (surface decor design, 1, 4 and 11)', () => {
+  it('finds the groups a box or a blast reaches, and how tall each stands (procedural decor design, 5)', () => {
+    const { f, id } = setup(), m = mid(f, id), g = f.groupOf(id), out: number[] = [];
+    expect(f.touching(m.x - 0.1, m.y, m.z - 0.1, m.x + 0.1, m.y + 0.1, m.z + 0.1, out)).toContain(g);
+    expect(f.touching(m.x - 0.1, m.top + 2, m.z - 0.1, m.x + 0.1, m.top + 3, m.z + 0.1, out)).not.toContain(g);
+    expect(f.blast(m.x + m.r + 1, m.y, m.z, 1.5, out)).toContain(g);
+    expect(f.blast(m.x + m.r + 3, m.y, m.z, 1.5, out)).not.toContain(g);
+    f.locate(id);
+    expect(f.tallest(id)).toBeGreaterThanOrEqual(f.arr[f.off + LIFT] + f.arr[f.off + H] - 1e-6);
+  });
+
   it('is solid inside a built piece and open well above it', () => {
     const { f, id } = setup(), m = mid(f, id);
     expect(f.solidAt(m.x, m.y, m.z)).toBe(true);
