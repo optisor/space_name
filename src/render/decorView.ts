@@ -45,10 +45,15 @@ function litMaterial(world: WorldUniforms, key: string, o: THREE.MeshStandardMat
   return m;
 }
 
-/** A pool shape from a generated part: its tone as a grey vertex colour (the instance colour tints it). */
-function poolGeometry(g: GeoOut): THREE.BufferGeometry {
+/**
+ * A pool shape from a generated part: its tone, mixed toward the kind's accent by each vertex's accent share, as the
+ * vertex colour. The instance colour (the kind's base times the piece's shade) multiplies it, so the accent is stored
+ * as its ratio to the base, and a far piece carries the frost, rust or strata a near one has.
+ */
+function poolGeometry(g: GeoOut, base: readonly number[], accent: readonly number[]): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry(), col = new Float32Array(g.nv * 3);
-  for (let v = 0; v < g.nv; v++) col.fill(g.tone[v], v * 3, v * 3 + 3);
+  const ratio = [0, 1, 2].map((c) => Math.min(8, accent[c] / Math.max(base[c], 0.02)));
+  for (let v = 0; v < g.nv; v++) for (let c = 0; c < 3; c++) col[v * 3 + c] = g.tone[v] * (1 - g.acc[v]) + ratio[c] * g.acc[v];
   geo.setAttribute('position', new THREE.BufferAttribute(g.pos.slice(0, g.nv * 3), 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(g.nrm.slice(0, g.nv * 3), 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -70,7 +75,7 @@ export function createDecorKit(seed: number, typeId: PlanetTypeId, world: WorldU
       for (const o of outs) o.reset();
       const th = THEMES[k.id][t], ax = { y: (th.ay[0] + th.ay[1]) / 2, z: (th.az[0] + th.az[1]) / 2 };
       genPiece((seed ^ Math.imul(k.id * 16 + t * 2 + side + 1, 0x9e3779b1)) >>> 0, k.id, t, side, d === 0 ? 0.8 : 1.5, ax, round, outs);
-      pool.set(poolKey(k.id, t, side, d), poolGeometry(outs[LOOK_OF[k.id]]));
+      pool.set(poolKey(k.id, t, side, d), poolGeometry(outs[LOOK_OF[k.id]], paint.base(k.id), paint.accent(k.id)));
     }
   }
   const materials = [

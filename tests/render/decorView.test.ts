@@ -35,6 +35,16 @@ describe('decor drawing (procedural decor design, 4)', () => {
     expect(kit.pool.has(geometryKey(rows(column(0)), 0))).toBe(true);
   });
 
+  it('gives far pool shapes their accent colour, so frost, rust and strata do not pop in at the ring', () => {
+    // Each vertex colour is the tone alone (grey) without an accent; with one it leans toward accent over base.
+    let tinted = 0;
+    for (const geo of kit.pool.values()) {
+      const c = geo.getAttribute('color');
+      for (let v = 0; v < c.count; v++) if (Math.abs(c.getX(v) - c.getY(v)) > 0.02 || Math.abs(c.getY(v) - c.getZ(v)) > 0.02) { tinted++; break; }
+    }
+    expect(tinted).toBeGreaterThan(10);
+  });
+
   it('places a pool rock at its drawn middle scaled by half its size, and a column on its foot scaled to its shape', () => {
     const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
     pieceMatrix(rows(rock(3, 2)), 0, null, m).decompose(p, q, s);
