@@ -1,51 +1,12 @@
 import * as THREE from 'three';
-import { mulberry32 } from '../core/random';
-import { chaosStrength, densityAt, rimStrength, type SiteFn } from '../decor/density';
 import { rockAxes } from '../decor/shape';
-import type { Landform } from '../landforms/types';
 import { valueNoise3 } from '../world/noise';
 import { srgbToLinear } from './colour';
 import type { RockStyle } from './presets';
 import { injectLight, LIGHT_KEY } from './lightShader';
 import { createCurveDepthMaterial, curveVertex, type WorldUniforms } from './terrainMaterial';
 
-/** Floats per rock: [x, y, z, diameter, yaw, tilt, shade, shape]. Shape is an integer 0 to 3. */
-export const ROCK_STRIDE = 8;
-
-const SIZE_EXP = 2.6;
-
 export { chaosStrength, densityAt, rimStrength, type RockSite, type SiteFn } from '../decor/density';
-
-/** Rocks for the square [x0, x0 + size) × [z0, z0 + size), deterministic from the seed and the square. */
-export function scatterRocks(seed: number, x0: number, z0: number, size: number, style: RockStyle, site: SiteFn, landforms: readonly Landform[], minSize = 0.25): Float32Array {
-  /** All rocks from minSize up, per rock of 1 m or more. */
-  const ALL_PER_1M = 1 / Math.pow(minSize, SIZE_EXP);
-  const r = mulberry32((seed ^ Math.imul(Math.round(x0) + 7919, 73856093) ^ Math.imul(Math.round(z0) + 104729, 19349663)) >>> 0);
-  const maxDensity = style.plain + style.rim + Math.max(style.talus, style.scree) + style.lava + style.chaos;
-  const perM2 = (maxDensity * ALL_PER_1M) / 10000;
-  const tries = Math.ceil(size * size * perM2 * 1.5);
-  const out: number[] = [];
-  // Only landforms that can reach this square: rim boulders reach 3 crater radii, chaos fields their own radius.
-  const cx = x0 + size / 2, cz = z0 + size / 2;
-  const near = landforms.filter((l) => {
-    if (l.id !== 'crater' && l.id !== 'glassCrater' && l.id !== 'chaos') return false;
-    const reach = (l.id === 'chaos' ? l.radius : 3 * (l.data[0] || 0)) + size / 2;
-    return Math.abs(l.x - cx) <= reach && Math.abs(l.z - cz) <= reach;
-  });
-  for (let t = 0; t < tries; t++) {
-    // Every random value is drawn on every try, before the keep test, so the result is deterministic.
-    const x = x0 + r() * size, z = z0 + r() * size, u = r(), a = r(), b = r(), c = r(), keep = r(), shadeR = r(), shapeR = r();
-    const s = site(x, z);
-    const dens = densityAt(style, s, style.rim ? rimStrength(near, x, z) : 0, style.chaos ? chaosStrength(near, x, z) : 0);
-    if (keep >= (dens * ALL_PER_1M) / 10000 / (perM2 * 1.5)) continue;
-    const d = Math.min(style.maxSize, minSize * Math.pow(1 - u, -1 / SIZE_EXP));
-    // Nominal height H = d / 2. The buried fraction f is 15 to 45%, so the centre sits at H × (0.5 − f) above the ground.
-    const H = 0.5 * d;
-    const f = 0.15 + 0.3 * a;
-    out.push(x, s.height + H * (0.5 - f), z, d, b * Math.PI * 2, c, 0.75 + 0.5 * shadeR, Math.min(3, Math.floor(shapeR * 4)));
-  }
-  return Float32Array.from(out);
-}
 
 /**
  * Eight irregular low-poly rock shapes. Indices 0–3 are the four shapes at icosahedron detail 1;
@@ -103,32 +64,4 @@ export function createRockKit(seed: number, style: RockStyle, world: WorldUnifor
       depth?.dispose();
     },
   };
-}
-
-/** Instanced meshes for the rocks, sharing the kit's geometries and material. Rocks under 1 m use the detail-0 shapes. */
-export function buildRockMeshes(rocks: Float32Array, kit: RockKit): THREE.InstancedMesh[] {
-  const n = rocks.length / ROCK_STRIDE;
-  const groups: number[][] = kit.geos.map(() => []);
-  for (let i = 0; i < n; i++) {
-    const o = i * ROCK_STRIDE;
-    const small = rocks[o + 3] < 1 ? 4 : 0;
-    groups[small + rocks[o + 7]].push(i);
-  }
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), at = new THREE.Vector3(), c = new THREE.Color();
-  return groups.flatMap((ids, gi) => {
-    if (!ids.length) return [];
-    const mesh = new THREE.InstancedMesh(kit.geos[gi], kit.material, ids.length);
-    ids.forEach((i, slot) => {
-      const o = i * ROCK_STRIDE, tilt = rocks[o + 5] - 0.5;
-      e.set(tilt * 0.5, rocks[o + 4], tilt * 0.4);
-      q.setFromEuler(e);
-      sc.setScalar(rocks[o + 3] / 2);
-      at.set(rocks[o], rocks[o + 1], rocks[o + 2]);
-      mesh.setMatrixAt(slot, m4.compose(at, q, sc));
-      mesh.setColorAt(slot, c.copy(kit.base).multiplyScalar(rocks[o + 6]));
-    });
-    mesh.castShadow = mesh.receiveShadow = true;
-    if (kit.depth) mesh.customDepthMaterial = kit.depth;
-    return [mesh];
-  });
 }

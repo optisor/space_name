@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
+import { DecorField } from '../decor/field';
+import { KIND } from '../decor/kinds';
+import { BIG, perSide, SMALL } from '../decor/scatter';
+import { H, KIND_AT, STRIDE, X, Y, Z } from '../decor/shape';
+import type { DecorState } from '../decor/state';
 import { REGOLITH } from '../geology/materials';
 import { tileCount, tileRect } from '../geology/volume';
 import type { PlanetData } from '../planetgen/generate';
@@ -10,7 +15,8 @@ import { lookOf, WORLD_LOOKS } from '../render/presets';
 import { loadQuality, QUALITY, saveQuality, type Quality } from '../render/quality';
 import { isLit, LightTexture } from '../render/lightShader';
 import { patchObjectMaterial, type PatchOptions } from '../render/objectPatch';
-import { buildRockMeshes, createRockKit, scatterRocks, type RockKit, type SiteFn } from '../render/rocks';
+import { buildDecorMeshes, createDecorKit, hideInstance, pieceMatrix, VentPuffs, type DecorKit, type DecorMesh } from '../render/decorView';
+import type { SiteFn } from '../render/rocks';
 import { SurfaceSampler, type SurfaceSample } from '../render/surfaceSampler';
 import {
   createCurveDepthMaterial, createHoleDepthMaterial, createHoleUniforms, createTerrainMaterial, createWorldUniforms, holeMaterial,
@@ -32,7 +38,7 @@ import {
   type BlockPos, type DigReport, type PlaceResult, type ToolId,
 } from '../voxel/tools';
 import { borerStep, type Borer } from '../viewer/borer';
-import { CarvableLayer, CarveBatch, keepRocks } from '../viewer/carvable';
+import { CarvableLayer, CarveBatch } from '../viewer/carvable';
 import type { ReportLine } from '../viewer/digReport';
 import type { OreCell, OrePalette } from '../viewer/geoRender';
 import { DIFFICULTY_COLORS, typeOf } from '../viewer/model';
@@ -78,9 +84,14 @@ interface Chunk {
   ck: number;
   step: number;
   mesh: THREE.Mesh | null;
-  rocks: THREE.InstancedMesh[];
-  /** The scattered rocks the meshes were built from, so a cut can drop the ones over cut ground. */
-  rockData: Float32Array | null;
+  /** The decor drawn on this chunk (the big pass). */
+  decor: DecorMesh[];
+  /** The ring the meshes were built for; -1 when unbuilt or to be rebuilt. */
+  ring: number;
+  /** A build in progress: the squares joined so far, spread over frames. */
+  pending: { ring: number; k: number; data: Float32Array[]; ids: Float64Array[] } | null;
+  /** The vents drawn here (ring 0 only), for the plumes. */
+  vents: { id: number; x: number; y: number; z: number }[];
   material: THREE.MeshStandardMaterial | null;
 }
 
@@ -126,6 +137,37 @@ export function solidStandIns(geo: THREE.BufferGeometry, plain: THREE.Material[]
     const mesh = new THREE.InstancedMesh(geo, m, 1);
     mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     out.push(mesh);
+  }
+  return out;
+}
+
+/** Joins the floats of several squares into one array. */
+function joinFloats(parts: readonly Float32Array[]): Float32Array {
+  const out = new Float32Array(parts.reduce((n, a) => n + a.length, 0));
+  let at = 0;
+  for (const a of parts) {
+    out.set(a, at);
+    at += a.length;
+  }
+  return out;
+}
+
+function joinIds(parts: readonly Float64Array[]): Float64Array {
+  const out = new Float64Array(parts.reduce((n, a) => n + a.length, 0));
+  let at = 0;
+  for (const a of parts) {
+    out.set(a, at);
+    at += a.length;
+  }
+  return out;
+}
+
+/** The vents among joined pieces, with the top of each for its plume. */
+function ventsIn(data: Float32Array, ids: Float64Array): { id: number; x: number; y: number; z: number }[] {
+  const out: { id: number; x: number; y: number; z: number }[] = [];
+  for (let i = 0; i < ids.length; i++) {
+    const o = i * STRIDE;
+    if (data[o + KIND_AT] === KIND.vent) out.push({ id: ids[i], x: data[o + X], y: data[o + Y] + data[o + H], z: data[o + Z] });
   }
   return out;
 }
@@ -182,7 +224,31 @@ export class PlanetScene {
   private lightStale = true;
   private world: WorldUniforms = createWorldUniforms(WORLD_LOOKS.moon, this.lightTex.uniforms);
   private sampler!: SurfaceSampler;
-  private rockKit: RockKit | null = null;
+  private decorKit: DecorKit | null = null;
+  /** The planet's decor as the game and the renderer see it; null when closed. */
+  decor: DecorField | null = null;
+  private puffs: VentPuffs | null = null;
+  /** The small pass of every square within rings.near of the camera, and its build in progress. */
+  private near: DecorMesh[] = [];
+  private nearBuild: { list: number[]; k: number; data: Float32Array[]; ids: Float64Array[] } | null = null;
+  private nearKey = '';
+  private nearDirty = true;
+  /** The decor pieces moved from where the scatter put them. */
+  private moved: DecorMesh[] = [];
+  private movedState: DecorState | null = null;
+  private movedRevision = -1;
+  private movedDirty = true;
+  /** Set while decorGroundChanged runs, so redrawDecor can tell a ground change from a break or a move. */
+  private groundChange = false;
+  private readonly scratch = new THREE.Matrix4();
+  private readonly ventList: { id: number; x: number; y: number; z: number }[] = [];
+  /** The chunks nearest the camera first, sorted when it crosses into another chunk. */
+  private byDistance: Chunk[] = [];
+  private orderKey = '';
+  /** The session set the decor state: it builds the decor round the player and the mule; the viewer builds its own. */
+  private decorManaged = false;
+  private decorCovers: (x: number, z: number) => boolean = () => false;
+  private decorVents: () => readonly { x: number; y: number; z: number }[] = () => this.ventsDrawn();
   private curveDepth: THREE.MeshDepthMaterial | null = null;
   private quality: Quality = 'high';
   private rigFog: THREE.Scene["fog"] = null;
@@ -195,8 +261,8 @@ export class PlanetScene {
   private see = false;
   private readonly focus = new THREE.Vector3();
   private readonly aim = new THREE.Vector3();
-  /** Number of chunks updateRocks may build on its next call; reset to 2 after each call. */
-  private rockBudget = 2;
+  /** Number of chunks updateDecor may start building on its next call; reset to 1 after each call. */
+  private rockBudget = 1;
   private ore: THREE.InstancedMesh | null = null;
   private orePalette: OrePalette = [];
   private lamp = new THREE.PointLight(0xfff2dd, 0, 60, 1.2);
@@ -344,7 +410,24 @@ export class PlanetScene {
     if (this.hole) holeMaterial(this.skirtMat, this.hole, this.world, 'skirt', this.lightTex.uniforms);
     else this.curved(this.skirtMat);
     this.skirtMat.needsUpdate = true;
-    this.rockKit = createRockKit(p.meta.seed, look.rocks, this.world);
+    this.decorKit = createDecorKit(p.meta.seed, p.meta.typeId, this.world);
+    const g = p.meta.geology;
+    this.decor = new DecorField({
+      seed: p.meta.seed, typeId: p.meta.typeId, size: p.heights.size, style: look.rocks, site: rockSite(p, this.sampler),
+      height: (x, z) => p.heights.height(x, z), landforms: g.landforms, deposits: g.deposits, palette: g.commodities,
+      pads: p.meta.landingAreas,
+    });
+    this.decor.onChange = (x0, z0, x1, z1) => this.redrawDecor(x0, z0, x1, z1);
+    this.puffs = new VentPuffs(this.scene);
+    this.decorManaged = false;
+    this.decorCovers = () => false;
+    this.near = [];
+    this.nearBuild = null;
+    this.nearDirty = true;
+    this.byDistance = [];
+    this.moved = [];
+    this.movedState = null;
+    this.movedDirty = true;
     this.curveDepth = this.world.uCurve.value > 0 ? createCurveDepthMaterial(this.world) : null;
     if (voxel && this.hole) {
       this.damageRevision = voxel.damage.revision;
@@ -355,6 +438,12 @@ export class PlanetScene {
         voxel.blocks, voxel.damage,
       ));
       dig.onChange = (c) => this.blocksChanged(c);
+      const field = dig.field, decor = this.decor;
+      decor.setGround({
+        // The old keepRocks rule (design, 9): half a metre under a dug column's ground must still be solid (NaN keeps it).
+        holds: (x, y, z) => !this.isDug(x, z) || !(field.solidity(x, y - 0.5, z) <= 0),
+        covered: (x, y, z) => this.placedAt(x, y, z) || this.decorCovers(x, z),
+      });
       this.client = new VoxelClient({ bytes: voxel.bytes, world: voxelWorld(p), blocks: voxel.blocks, log: voxel.log });
       this.buildBlockMarks();
       // Flat worlds get it too, or height tiles over a dug pit would cast their shadow into it.
@@ -388,7 +477,7 @@ export class PlanetScene {
     this.scene.add(plain);
 
     const per = f.size / f.spacing / CHUNK;
-    for (let ck = 0; ck < per; ck++) for (let ci = 0; ci < per; ci++) this.chunks.push({ ci, ck, step: 0, mesh: null, rocks: [], rockData: null, material: null });
+    for (let ck = 0; ck < per; ck++) for (let ci = 0; ci < per; ci++) this.chunks.push({ ci, ck, step: 0, mesh: null, decor: [], ring: -1, pending: null, vents: [], material: null });
 
     this.orePalette = opts.palette;
     if (opts.ore) this.buildOre(opts.ore, opts.palette, p.meta.geology.grid.cell);
@@ -479,7 +568,7 @@ export class PlanetScene {
     const solids = () => {
       const m = createTerrainMaterial(this.world, slots, p.meta.typeId);
       this.warm.push(m);
-      const out = solidStandIns(g, [m, ...(this.seamMat ? [this.seamMat] : [])], [this.rockKit?.material, this.dropMesh?.material as THREE.Material | undefined]);
+      const out = solidStandIns(g, [m, ...(this.seamMat ? [this.seamMat] : [])], [...(this.decorKit ? Object.values(this.decorKit.materials) : []), this.dropMesh?.material as THREE.Material | undefined]);
       for (const o of out) if (o instanceof THREE.InstancedMesh) this.warmOre.push(o);
       return out;
     };
@@ -522,13 +611,21 @@ export class PlanetScene {
     this.resizeObs.disconnect();
     if (document.pointerLockElement) document.exitPointerLock();
     for (const c of this.chunks) {
-      this.freeRocks(c);
+      this.freeDecor(c);
       c.material?.dispose();
     }
+    this.freeMeshes(this.near);
+    this.freeMeshes(this.moved);
+    this.near = [];
+    this.moved = [];
+    this.nearBuild = null;
+    this.puffs?.dispose();
+    this.puffs = null;
+    this.decor = null;
     this.rig?.dispose();
     this.rig = null;
-    this.rockKit?.dispose();
-    this.rockKit = null;
+    this.decorKit?.dispose();
+    this.decorKit = null;
     this.curveDepth?.dispose();
     this.curveDepth = null;
     this.skirtMat.dispose();
@@ -659,47 +756,243 @@ export class PlanetScene {
     mat.needsUpdate = true;
   }
 
-  private freeRocks(c: Chunk): void {
-    for (const m of c.rocks) {
-      this.scene.remove(m);
-      m.dispose();
+  private freeMeshes(list: readonly DecorMesh[]): void {
+    for (const d of list) {
+      this.scene.remove(d.mesh);
+      d.mesh.dispose();
     }
-    c.rocks = [];
-    c.rockData = null;
   }
 
-  /** Builds rocks for chunks near the camera (at most 2 per call) and frees those that are far. */
-  private updateRocks(): void {
-    const p = this.planet!, kit = this.rockKit;
-    if (!kit) return;
-    const look = WORLD_LOOKS[p.meta.typeId];
-    const q = QUALITY[this.quality];
-    const cam = this.camera.position;
-    const span = CHUNK * p.heights.spacing;
-    let budget = this.rockBudget;
-    this.rockBudget = 2;
-    for (const c of this.chunks) {
+  private addMeshes(list: readonly DecorMesh[]): void {
+    for (const d of list) {
+      d.mesh.visible = !this.see;
+      this.scene.add(d.mesh);
+    }
+  }
+
+  private freeDecor(c: Chunk): void {
+    this.freeMeshes(c.decor);
+    c.decor = [];
+    c.ring = -1;
+    c.pending = null;
+    c.vents = [];
+  }
+
+  /** Marks a chunk to be built again (its meshes stay until the new ones are whole). */
+  private dirtyChunk(c: Chunk): void {
+    c.ring = -1;
+    c.pending = null;
+  }
+
+  /** The see-through view hides every decor mesh, as it hid the rocks. */
+  private showDecor(on: boolean): void {
+    for (const c of this.chunks) for (const d of c.decor) d.mesh.visible = on;
+    for (const d of this.near) d.mesh.visible = on;
+    for (const d of this.moved) d.mesh.visible = on;
+  }
+
+  /**
+   * Draws the decor from the field in three rings by a chunk's nearest edge (design, 12): ring 0 within rings.near with
+   * every piece, ring 1 within rings.mid without the smallest, ring 2 within the quality's range with only the large.
+   * A chunk whose ring changed is built again, at most one started a frame and its squares joined 25 a frame; the near
+   * layer (the small pass round the camera) and the moved layer follow the same way.
+   */
+  private updateDecor(): void {
+    const p = this.planet, kit = this.decorKit, decor = this.decor;
+    if (!p || !kit || !decor) return;
+    const q = QUALITY[this.quality], R = T.decor.rings, S = T.decor.square, cam = this.camera.position;
+    if (!this.decorManaged) {
+      // No session builds the decor here (the viewer): build what the game would see.
+      decor.want(cam.x, cam.z, R.near);
+      decor.work(T.decor.game.ms);
+    }
+    const span = CHUNK * p.heights.spacing, per = Math.round(span / S), sides = perSide(decor.world);
+    let joins = 25, starts = this.rockBudget;
+    this.rockBudget = 1;
+    const at = `${Math.floor(cam.x / span)},${Math.floor(cam.z / span)}`;
+    if (at !== this.orderKey || this.byDistance.length !== this.chunks.length) {
+      this.orderKey = at;
+      const dist = (c: Chunk) => Math.hypot(cam.x - Math.max(c.ci * span, Math.min((c.ci + 1) * span, cam.x)), cam.z - Math.max(c.ck * span, Math.min((c.ck + 1) * span, cam.z)));
+      this.byDistance = [...this.chunks].sort((a, b) => dist(a) - dist(b));
+    }
+    for (const c of this.byDistance) {
       const nx = Math.max(c.ci * span, Math.min((c.ci + 1) * span, cam.x));
       const nz = Math.max(c.ck * span, Math.min((c.ck + 1) * span, cam.z));
-      const near = Math.hypot(cam.x - nx, cam.z - nz) <= q.rockRange;
-      if (!near) {
-        if (c.rocks.length) this.freeRocks(c);
+      const d = Math.hypot(cam.x - nx, cam.z - nz);
+      const want = d <= R.near ? 0 : d <= R.mid ? 1 : d <= q.rockRange ? 2 : -1;
+      if (want < 0) {
+        if (c.decor.length || c.pending || c.ring >= 0) this.freeDecor(c);
         continue;
       }
-      if (c.rocks.length || budget <= 0 || !c.mesh) continue;
-      budget--;
-      let rocks = scatterRocks(p.meta.seed, c.ci * span, c.ck * span, span, look.rocks, rockSite(p, this.sampler), p.meta.geology.landforms, q.rockMin);
-      if (this.dig && this.dugColumns.size) {
-        const field = this.dig.field;
-        rocks = keepRocks(rocks, (x, y, z) => field.solidity(x, y, z), (x, z) => p.heights.height(x, z), (x, z) => this.isDug(x, z), this.placedAt);
+      if (!c.mesh) continue;
+      if (c.ring === want) {
+        c.pending = null;
+        continue;
       }
-      c.rockData = rocks;
-      c.rocks = buildRockMeshes(rocks, kit);
-      for (const m of c.rocks) {
-        m.visible = !this.see;
-        this.scene.add(m);
+      if (!c.pending || c.pending.ring !== want) {
+        if (starts <= 0) continue;
+        starts--;
+        c.pending = { ring: want, k: 0, data: [], ids: [] };
+      }
+      const pend = c.pending;
+      while (pend.k < per * per && joins > 0) {
+        const si = c.ci * per + Math.floor(pend.k / per), sk = c.ck * per + (pend.k % per);
+        pend.k++;
+        joins--;
+        if (si >= sides || sk >= sides) continue;
+        const r = decor.liveSquare(si, sk, BIG);
+        pend.data.push(r.data);
+        pend.ids.push(r.ids);
+      }
+      if (pend.k < per * per) continue;
+      const min = want === 0 ? 0 : Math.max(q.rockMin, want === 1 ? R.midMin : R.farMin);
+      const data = joinFloats(pend.data), ids = joinIds(pend.ids);
+      this.freeMeshes(c.decor);
+      c.decor = buildDecorMeshes(data, ids, kit, min);
+      this.addMeshes(c.decor);
+      c.vents = want === 0 ? ventsIn(data, ids) : [];
+      c.ring = want;
+      c.pending = null;
+    }
+
+    // The near layer: the small pass of every square within rings.near of the camera.
+    const key = `${Math.floor(cam.x / S)},${Math.floor(cam.z / S)}`;
+    if (key !== this.nearKey) {
+      this.nearKey = key;
+      this.nearDirty = true;
+    }
+    if (this.nearDirty) {
+      this.nearDirty = false;
+      const list: number[] = [];
+      for (let i = Math.floor((cam.x - R.near) / S); i <= Math.floor((cam.x + R.near) / S); i++) {
+        for (let k = Math.floor((cam.z - R.near) / S); k <= Math.floor((cam.z + R.near) / S); k++) {
+          if (i < 0 || k < 0 || i >= sides || k >= sides) continue;
+          const dx = Math.max(i * S - cam.x, 0, cam.x - (i + 1) * S), dz = Math.max(k * S - cam.z, 0, cam.z - (k + 1) * S);
+          if (Math.hypot(dx, dz) <= R.near) list.push(i, k);
+        }
+      }
+      this.nearBuild = { list, k: 0, data: [], ids: [] };
+    }
+    const nb = this.nearBuild;
+    if (nb) {
+      while (nb.k < nb.list.length && joins > 0) {
+        const r = decor.liveSquare(nb.list[nb.k], nb.list[nb.k + 1], SMALL);
+        nb.k += 2;
+        joins--;
+        nb.data.push(r.data);
+        nb.ids.push(r.ids);
+      }
+      if (nb.k >= nb.list.length) {
+        this.freeMeshes(this.near);
+        this.near = buildDecorMeshes(joinFloats(nb.data), joinIds(nb.ids), kit, 0);
+        this.addMeshes(this.near);
+        this.nearBuild = null;
       }
     }
+
+    // The moved layer: pieces rolled from their places, drawn with their saved turn.
+    if (this.movedDirty || decor.state !== this.movedState || decor.state.revision !== this.movedRevision) this.rebuildMoved(decor, kit);
+  }
+
+  private rebuildMoved(decor: DecorField, kit: DecorKit): void {
+    this.movedDirty = false;
+    this.movedState = decor.state;
+    this.movedRevision = decor.state.revision;
+    const ids: number[] = [], rows: number[] = [];
+    for (const id of decor.movedIds()) {
+      if (!decor.live(id) || !decor.locate(id)) continue;
+      ids.push(id);
+      for (let j = 0; j < STRIDE; j++) rows.push(decor.arr[decor.off + j]);
+    }
+    this.freeMeshes(this.moved);
+    const data = Float32Array.from(rows), all = Float64Array.from(ids), m4 = new THREE.Matrix4();
+    this.moved = buildDecorMeshes(data, all, kit, 0);
+    for (const d of this.moved) {
+      for (let slot = 0; slot < d.ids.length; slot++) {
+        // turnOf looks the piece up itself, so locate it after.
+        const turn = decor.turnOf(d.ids[slot]);
+        decor.locate(d.ids[slot]);
+        d.mesh.setMatrixAt(slot, pieceMatrix(decor.arr, decor.off, turn, m4));
+      }
+      d.mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.addMeshes(this.moved);
+  }
+
+  /** Zeroes the drawn pieces centred in the box that are no longer there (broken, moved away, or over lost ground). */
+  private hideGone(list: readonly DecorMesh[], x0: number, z0: number, x1: number, z1: number): void {
+    const decor = this.decor;
+    if (!decor) return;
+    const gone: number[] = [];
+    for (const d of list) {
+      for (let slot = 0; slot < d.ids.length; slot++) {
+        d.mesh.getMatrixAt(slot, this.scratch);
+        const x = this.scratch.elements[12], z = this.scratch.elements[14];
+        if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+        const id = d.ids[slot];
+        if (decor.state.moved.has(id) || !decor.live(id)) gone.push(id);
+      }
+    }
+    for (const id of gone) hideInstance(list, id);
+  }
+
+  /** Draws the decor again where it changed: a break or a move hides the gone pieces, a ground change builds again. */
+  private redrawDecor(x0: number, z0: number, x1: number, z1: number): void {
+    const p = this.planet;
+    if (!p || !this.decor) return;
+    const S = T.decor.square, span = CHUNK * p.heights.spacing, cam = this.camera.position, nr = T.decor.rings.near;
+    const m = this.groundChange ? S / 2 : 0;
+    x0 -= m;
+    z0 -= m;
+    x1 += m;
+    z1 += m;
+    for (const c of this.chunks) {
+      if (x1 < c.ci * span || x0 > (c.ci + 1) * span || z1 < c.ck * span || z0 > (c.ck + 1) * span) continue;
+      this.hideGone(c.decor, x0, z0, x1, z1);
+      if (this.groundChange || c.pending) this.dirtyChunk(c);
+    }
+    if (x1 >= cam.x - nr - S && x0 <= cam.x + nr + S && z1 >= cam.z - nr - S && z0 <= cam.z + nr + S) {
+      this.hideGone(this.near, x0, z0, x1, z1);
+      if (this.groundChange || this.nearBuild) this.nearDirty = true;
+    }
+    if (this.groundChange) this.movedDirty = true;
+  }
+
+  /** The live vents among ring 0's pieces, for the plumes. */
+  private ventsDrawn(): readonly { x: number; y: number; z: number }[] {
+    const out = this.ventList, decor = this.decor;
+    out.length = 0;
+    if (!decor) return out;
+    for (const c of this.chunks) if (c.ring === 0) for (const v of c.vents) if (decor.live(v.id)) out.push(v);
+    return out;
+  }
+
+  /** The saved decor changes of this visit (the session's record; the viewer leaves the empty one). */
+  setDecorState(s: DecorState): void {
+    this.decor?.useState(s);
+    this.decorManaged = true;
+    for (const c of this.chunks) this.dirtyChunk(c);
+    this.nearDirty = true;
+    this.movedDirty = true;
+  }
+
+  /** What hides decor under the base (design, 9): set by the session; base changes call decorGroundChanged. */
+  setDecorCovers(f: (x: number, z: number) => boolean): void {
+    this.decorCovers = f;
+  }
+
+  decorGroundChanged(x0: number, z0: number, x1: number, z1: number): void {
+    this.groundChange = true;
+    try {
+      this.decor?.groundChanged(x0, z0, x1, z1);
+    } finally {
+      this.groundChange = false;
+    }
+  }
+
+  /** Where vent plumes rise: the live vents near the camera and the vent taps (set by the session). */
+  setDecorVents(f: () => readonly { x: number; y: number; z: number }[]): void {
+    this.decorVents = f;
   }
 
   private isDug(x: number, z: number): boolean {
@@ -711,36 +1004,7 @@ export class PlanetScene {
     (this.dig?.blocks.state(Math.floor(x), Math.floor(y), Math.floor(z)) ?? 0) >= PLACED;
 
   /**
-   * Rebuilds the rocks of height chunks round changed blocks, without the rocks whose ground is gone or that a placed
-   * block covers.
-   */
-  private cutRocks(at: BlockPos[]): void {
-    const kit = this.rockKit, field = this.dig?.field, p = this.planet;
-    if (!kit || !field || !p || !at.length) return;
-    const min = { x: Math.min(...at.map((b) => b.x)), z: Math.min(...at.map((b) => b.z)) };
-    const max = { x: Math.max(...at.map((b) => b.x)) + 1, z: Math.max(...at.map((b) => b.z)) + 1 };
-    const span = CHUNK * p.heights.spacing;
-    const inside = (x: number, z: number) => x >= min.x - 1 && x <= max.x + 1 && z >= min.z - 1 && z <= max.z + 1;
-    for (const c of this.chunks) {
-      if (!c.rockData || !c.rocks.length) continue;
-      if (max.x < c.ci * span || min.x > (c.ci + 1) * span || max.z < c.ck * span || min.z > (c.ck + 1) * span) continue;
-      const kept = keepRocks(c.rockData, (x, y, z) => field.solidity(x, y, z), (x, z) => p.heights.height(x, z), inside, this.placedAt);
-      if (kept === c.rockData) continue;
-      for (const m of c.rocks) {
-        this.scene.remove(m);
-        m.dispose();
-      }
-      c.rockData = kept;
-      c.rocks = buildRockMeshes(kept, kit);
-      for (const m of c.rocks) {
-        m.visible = !this.see;
-        this.scene.add(m);
-      }
-    }
-  }
-
-  /**
-   * Sends changed block grids and their re-meshes in one batch, drops the rocks it undermines or buries, and tells the
+   * Sends changed block grids and their re-meshes in one batch, tells the decor the ground changed, and tells the
    * page. The dig session has already told the drops the ground changed.
    */
   private blocksChanged({ changed, remesh, at }: DigChange): void {
@@ -748,7 +1012,11 @@ export class PlanetScene {
     // The frame count starts at the first change of a batch.
     if (this.carves.add(changed, remesh)) this.carveFrame = this.frame;
     this.relight(at);
-    this.cutRocks(at);
+    if (at.length) {
+      const x0 = Math.min(...at.map((b) => b.x)), z0 = Math.min(...at.map((b) => b.z));
+      const x1 = Math.max(...at.map((b) => b.x)) + 1, z1 = Math.max(...at.map((b) => b.z)) + 1;
+      this.decorGroundChanged(x0 - 1, z0 - 1, x1 + 1, z1 + 1);
+    }
     this.onBlocks(changed, at);
   }
 
@@ -1361,7 +1629,7 @@ export class PlanetScene {
     this.rig.setQuality(QUALITY[qn]);
     this.renderer.setPixelRatio(Math.min(QUALITY[qn].pixelRatio, window.devicePixelRatio));
     this.resize();
-    for (const c of this.chunks) this.freeRocks(c);
+    for (const c of this.chunks) this.freeDecor(c);
     this.rockBudget = 12;
   }
 
@@ -1415,7 +1683,6 @@ export class PlanetScene {
         budget--;
       }
     }
-    this.updateRocks();
   }
 
   /** One box per ore cell, sized by grade and coloured by resource. */
@@ -1509,6 +1776,8 @@ export class PlanetScene {
       this.carvable?.update(cam, this.dugColumns, undefined, this.dugChunks);
     }
     this.roofAge += dt;
+    this.updateDecor();
+    this.puffs?.update(dt, this.decorVents(), cam);
   }
 
   // ---------- modes ----------
@@ -1539,7 +1808,7 @@ export class PlanetScene {
     for (const c of this.chunks) if (c.material) this.styleTerrain(c.material);
     this.carvable?.restyle((m) => this.styleTerrain(m));
     this.carvable?.setSeamVisible(!see);
-    for (const c of this.chunks) for (const m of c.rocks) m.visible = !see;
+    this.showDecor(!see);
     this.skirtMat.visible = !see;
     // Ore boxes are the x-ray view's markers; opaque ground used to hide them, but a dig would now lay them bare.
     if (this.ore) this.ore.visible = see;

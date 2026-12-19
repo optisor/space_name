@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import type { HeightField } from '../planetgen/heightField';
-import { ROCK_STRIDE } from '../render/rocks';
 import type { HoleUniforms } from '../render/terrainMaterial';
 import type { BuiltMesh } from '../voxel/builder';
 import { holeMask, seamSkirt, type ChunkStreamer } from '../voxel/chunks';
@@ -21,33 +20,6 @@ export function meshGeometry(m: MeshData): THREE.BufferGeometry {
   g.setIndex(new THREE.BufferAttribute(m.index, 1));
   g.computeBoundingSphere();
   return g;
-}
-
-/**
- * Rocks (ROCK_STRIDE floats each: x, y, z, size, …) whose ground is still there. Only rocks where `check` says so
- * are tested: half a metre under the ground height at the rock (`ground`) must be solid. A rock's centre sits up to
- * a third of its size above the ground, so the centre is no guide. Unknown solidity (NaN) keeps the rock. A rock
- * that `placed` says a placed block covers (just above its base, or at its centre) goes too, or it pokes through.
- */
-export function keepRocks(
-  rocks: Float32Array,
-  solidity: (x: number, y: number, z: number) => number,
-  ground: (x: number, z: number) => number,
-  check: (x: number, z: number) => boolean,
-  placed?: (x: number, y: number, z: number) => boolean,
-): Float32Array {
-  const keep: number[] = [];
-  let dropped = false;
-  for (let o = 0; o < rocks.length; o += ROCK_STRIDE) {
-    const x = rocks[o], z = rocks[o + 2];
-    const gone = (gy: number) => solidity(x, gy - 0.5, z) <= 0 || (placed !== undefined && (placed(x, gy + 0.05, z) || placed(x, rocks[o + 1], z)));
-    if (check(x, z) && gone(ground(x, z))) {
-      dropped = true;
-      continue;
-    }
-    for (let k = 0; k < ROCK_STRIDE; k++) keep.push(rocks[o + k]);
-  }
-  return dropped ? Float32Array.from(keep) : rocks;
 }
 
 /** Where a batch of carves goes: the changed dig grids first, then the re-meshes that read them. */

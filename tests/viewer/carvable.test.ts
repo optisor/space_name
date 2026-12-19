@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { ROCK_STRIDE } from '../../src/render/rocks';
 import { createHoleUniforms } from '../../src/render/terrainMaterial';
-import { CarvableLayer, CarveBatch, keepRocks, meshGeometry } from '../../src/viewer/carvable';
+import { CarvableLayer, CarveBatch, meshGeometry } from '../../src/viewer/carvable';
 import type { BuiltMesh } from '../../src/voxel/builder';
 import { ChunkStreamer } from '../../src/voxel/chunks';
 import { parseChunkKey } from '../../src/voxel/blocks';
@@ -207,38 +206,6 @@ describe('carvable layer', () => {
     const g = meshGeometry(fakeMesh());
     for (const a of ['position', 'normal', 'aW0', 'aW1', 'aUnder', 'aCut', 'aGlint']) expect(g.getAttribute(a)).toBeDefined();
     expect(g.getIndex()!.count).toBe(3);
-  });
-});
-
-describe('rocks over cut ground', () => {
-  it('drops rocks whose ground is gone, only where asked to look', () => {
-    const rocks = new Float32Array(ROCK_STRIDE * 3);
-    rocks.set([10, 5, 10, 1], 0);
-    rocks.set([20, 5, 20, 1], ROCK_STRIDE);
-    rocks.set([30, 5, 30, 1], ROCK_STRIDE * 2);
-    const solidity = (x: number, y: number) => (y !== 5 ? NaN : x === 10 ? -1 : x === 20 ? 1 : NaN);
-    expect([...keepRocks(rocks, solidity, () => 5.5, () => true)].filter((_, i) => i % ROCK_STRIDE === 0)).toEqual([20, 30]);
-    expect(keepRocks(rocks, solidity, () => 5.5, () => false).length).toBe(rocks.length);
-  });
-
-  it('tests the ground under a big rock, not below its centre', () => {
-    const rocks = new Float32Array(ROCK_STRIDE);
-    rocks.set([10, 12, 10, 6], 0); // a 6 m rock whose centre sits 2 m above the ground at 10 m
-    const solidity = (_x: number, y: number) => (y < 10 ? 1 : -1);
-    expect(keepRocks(rocks, solidity, () => 10, () => true).length).toBe(ROCK_STRIDE);
-  });
-
-  it('drops rocks a placed block covers at the base or the centre, where asked to look', () => {
-    const rocks = new Float32Array(ROCK_STRIDE * 3);
-    rocks.set([10.5, 10.3, 10.5, 1], 0); // base at 10 m, in the block placed at (10, 10, 10)
-    rocks.set([20.5, 11.2, 20.5, 3], ROCK_STRIDE); // centre in the block placed at (20, 11, 20), one above its base
-    rocks.set([30.5, 10.3, 30.5, 1], ROCK_STRIDE * 2); // nothing placed here
-    const solidity = (_x: number, y: number) => (y < 10 ? 1 : -1);
-    const cubes = ['10,10,10', '20,11,20'];
-    const placed = (x: number, y: number, z: number) => cubes.includes(`${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`);
-    expect([...keepRocks(rocks, solidity, () => 10, () => true, placed)].filter((_, i) => i % ROCK_STRIDE === 0)).toEqual([30.5]);
-    expect(keepRocks(rocks, solidity, () => 10, () => false, placed).length).toBe(rocks.length);
-    expect(keepRocks(rocks, solidity, () => 10, () => true).length).toBe(rocks.length);
   });
 });
 
