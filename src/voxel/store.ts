@@ -117,13 +117,21 @@ export interface LoadedDigs {
   corrupt: string[];
 }
 
+/** A planet's saved run at one landing zone (back and landing design, 3). */
+export interface RunSummary {
+  /** The zone: its index in the planet's landingAreas. */
+  pad: number;
+  /** Crew members left; null when the run is saved but its record does not read. */
+  crewLeft: number | null;
+}
+
 /** The key's format marker: block-state grids. Keys without it hold smooth-carving digs. */
 const FORMAT = 'blocks';
 
 /**
- * Block grids per planet, keyed by planet id, generator version, format marker and chunk; each planet's stock and its
- * block damage, keyed by planet id alone (no "/", so they never show among the planet's chunks and clearing stale
- * chunks leaves them).
+ * Block grids keyed by id, generator version, format marker and chunk; the stock, block damage and player record keyed
+ * by id alone (no "/", so they never show among the chunks and clearing stale chunks leaves them). The viewer saves
+ * under a planet's id; the game saves under a run's id (`runId`: the planet and a landing zone).
  */
 export class DigStore {
   constructor(private readonly kv: KvBackend) {}
@@ -142,6 +150,15 @@ export class DigStore {
 
   static playerKey(planetId: string): string {
     return `${planetId}#player`;
+  }
+
+  /**
+   * A run's id: the planet and the landing zone (its index in landingAreas). Every value the game saves for a run
+   * (grids, damage, player record) is kept under it in place of a planet id. Planet ids never hold "@", and every
+   * key's id part ends at "/" or "#", so a run's keys never mix with its planet's or another zone's.
+   */
+  static runId(planetId: string, pad: number): string {
+    return `${planetId}@${pad}`;
   }
 
   /** A key of this planet that is current: this generator version and the block format. */
@@ -239,9 +256,52 @@ export class DigStore {
     await this.kv.put(DigStore.playerKey(planetId), encodePlayer(r));
   }
 
-  /** Deletes everything saved for a planet: block grids of every version, stock, damage and the player record. */
+  /** Deletes everything saved under an id (a planet or a run): block grids of every version, stock, damage, player record. */
   async clearPlanet(planetId: string): Promise<void> {
     const keys = [...(await this.kv.keys(`${planetId}/`)), DigStore.stockKey(planetId), DigStore.damageKey(planetId), DigStore.playerKey(planetId)];
     await this.kv.write(keys.map((k): [string, null] => [k, null]));
+  }
+
+  /** Each landing zone's saved run on a planet with `pads` zones, in zone order; zones with nothing saved are left out. */
+  async runs(planetId: string, pads: number): Promise<RunSummary[]> {
+    const out: RunSummary[] = [];
+    for (let pad = 0; pad < pads; pad++) {
+      const { record, corrupt } = await this.loadPlayer(DigStore.runId(planetId, pad));
+      if (record) out.push({ pad, crewLeft: record.crew.left });
+      else if (corrupt) out.push({ pad, crewLeft: null });
+    }
+    return out;
+  }
+
+  /**
+   * Moves a planet's run saved before each zone had its own (under the planet id) into the run of the zone it was
+   * played at, in one write: the player record, the block grids of every version and the block damage. The stock
+   * stays (only the viewer uses it). A record that does not read, or names a zone past `pads`, goes to zone 0.
+   * Nothing moves when the planet has no record of its own, or that zone already has a run. Returns the zone moved
+   * to, or null.
+   */
+  async migratePlanet(planetId: string, pads: number): Promise<number | null> {
+    const old = await this.kv.get(DigStore.playerKey(planetId));
+    if (!old) return null;
+    let pad = 0;
+    try {
+      pad = decodePlayer(old).pad;
+    } catch {
+      // Unreadable: zone 0 keeps the bytes, and the game says it could not be read, as before.
+    }
+    if (pad >= pads) pad = 0;
+    const run = DigStore.runId(planetId, pad);
+    if (await this.kv.get(DigStore.playerKey(run))) return null;
+    const entries: [string, Uint8Array | null][] = [];
+    for (const key of await this.kv.keys(`${planetId}/`)) {
+      const bytes = await this.kv.get(key);
+      entries.push([key, null]);
+      if (bytes) entries.push([`${run}${key.slice(planetId.length)}`, bytes]);
+    }
+    const damage = await this.kv.get(DigStore.damageKey(planetId));
+    if (damage) entries.push([DigStore.damageKey(run), damage], [DigStore.damageKey(planetId), null]);
+    entries.push([DigStore.playerKey(run), old], [DigStore.playerKey(planetId), null]);
+    await this.kv.write(entries);
+    return pad;
   }
 }

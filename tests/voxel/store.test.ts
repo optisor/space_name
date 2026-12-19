@@ -177,3 +177,99 @@ describe('dig store', () => {
     expect(await openIdbKv('test-digs')).toBeNull();
   });
 });
+
+describe('runs per landing zone (back and landing design, 3)', () => {
+  function record(pad: number, x = 1): PlayerRecord {
+    const gear = new Gear();
+    return {
+      v: 4, pad, x, y: 2, z: 3, yaw: 0, pitch: 0, shoulder: false, aboard: false, jet: 0,
+      gear, hold: new Cargo(T.gear.holdKg), locker: new Cargo(Infinity), mule: new Mule(0, 0, 0),
+      crew: Crew.start(() => gear.newPack()), oxygen: new Oxygen(), chargeSize: T.blockDig.chargeMin, shipAir: ShipAir.full(),
+    };
+  }
+
+  it('names a run by planet and zone, apart from the planet and from other zones', () => {
+    expect(DigStore.runId('moon-1', 3)).toBe('moon-1@3');
+    expect(DigStore.playerKey(DigStore.runId('moon-1', 3))).toBe('moon-1@3#player');
+    expect(DigStore.damageKey(DigStore.runId('moon-1', 3))).toBe('moon-1@3#damage');
+    expect(DigStore.key(DigStore.runId('moon-1', 3), 7, '0,1,1')).toBe('moon-1@3/7/blocks/0,1,1');
+  });
+
+  it("clears one run and leaves the planet's other runs, including ones sharing its prefix", async () => {
+    const kv = new MemoryKv(), store = new DigStore(kv), b = dug();
+    for (const pad of [1, 10]) {
+      const run = DigStore.runId('moon-1', pad);
+      await store.save(run, 7, b, b.keys());
+      await store.saveDamage(run, 7, new BlockDamage());
+      await store.savePlayer(run, record(pad));
+    }
+    await store.clearPlanet(DigStore.runId('moon-1', 1));
+    expect(await kv.keys('moon-1@1/')).toEqual([]);
+    expect(await kv.get('moon-1@1#player')).toBeUndefined();
+    expect(await kv.get('moon-1@1#damage')).toBeUndefined();
+    expect((await kv.keys('moon-1@10')).length).toBe(b.keys().length + 2);
+  });
+
+  it("lists each zone's saved run with its crew left, and an unreadable one with null", async () => {
+    const kv = new MemoryKv(), store = new DigStore(kv);
+    await store.savePlayer(DigStore.runId('moon-1', 0), record(0));
+    const over = record(2);
+    while (over.crew.left > 0) over.crew.die({ x: 0, y: 0, z: 0 });
+    await store.savePlayer(DigStore.runId('moon-1', 2), over);
+    await kv.put('moon-1@3#player', new Uint8Array([1, 2, 3]));
+    // The planet's own old record is not a zone's run, and a zone past the planet's is not read.
+    await store.savePlayer('moon-1', record(1));
+    await store.savePlayer(DigStore.runId('moon-1', 4), record(4));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(await store.runs('moon-1', 4)).toEqual([
+        { pad: 0, crewLeft: T.onFoot.crew },
+        { pad: 2, crewLeft: 0 },
+        { pad: 3, crewLeft: null },
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(await store.runs('moon-2', 4)).toEqual([]);
+  });
+
+  it("moves a planet's old run into the zone it was played at, digs and damage too, once", async () => {
+    const kv = new MemoryKv(), store = new DigStore(kv), b = dug(), d = new BlockDamage();
+    d.add({ x: 1, y: 2, z: 3 }, 9);
+    await store.save('moon-1', 7, b, b.keys());
+    await store.save('moon-1', 6, b, b.keys());
+    await store.saveDamage('moon-1', 7, d);
+    await store.saveStock('moon-1', new Stock());
+    await store.savePlayer('moon-1', record(2, 42));
+    expect(await store.migratePlanet('moon-1', 4)).toBe(2);
+    const run = DigStore.runId('moon-1', 2);
+    expect((await store.loadPlayer(run)).record?.x).toBe(42);
+    const loaded = await store.load(run, 7);
+    expect(loaded.grids.keys().sort()).toEqual(b.keys().sort());
+    // The version-6 chunks came along, set aside as before.
+    expect(loaded.stale).toBe(b.keys().length);
+    expect((await store.loadDamage(run, 7)).get({ x: 1, y: 2, z: 3 })).toBe(9);
+    expect(await kv.keys('moon-1/')).toEqual([]);
+    expect(await kv.get('moon-1#player')).toBeUndefined();
+    expect(await kv.get('moon-1#damage')).toBeUndefined();
+    // Only the viewer uses the stock: it stays with the planet.
+    expect(await kv.get('moon-1#stock')).toBeDefined();
+    expect(await store.migratePlanet('moon-1', 4)).toBeNull();
+    expect((await store.loadPlayer(run)).record?.x).toBe(42);
+  });
+
+  it('moves an unreadable record, or one past the zones, to zone 0, and never over a run already there', async () => {
+    const kv = new MemoryKv(), store = new DigStore(kv);
+    await kv.put('moon-1#player', new Uint8Array([1, 2, 3]));
+    expect(await store.migratePlanet('moon-1', 4)).toBe(0);
+    expect(await kv.get('moon-1@0#player')).toEqual(new Uint8Array([1, 2, 3]));
+    await store.savePlayer('moon-3', record(9, 8));
+    expect(await store.migratePlanet('moon-3', 4)).toBe(0);
+    expect((await store.loadPlayer(DigStore.runId('moon-3', 0))).record?.x).toBe(8);
+    await store.savePlayer('moon-2', record(1, 5));
+    await store.savePlayer(DigStore.runId('moon-2', 1), record(1, 6));
+    expect(await store.migratePlanet('moon-2', 4)).toBeNull();
+    expect((await store.loadPlayer('moon-2')).record?.x).toBe(5);
+    expect((await store.loadPlayer(DigStore.runId('moon-2', 1))).record?.x).toBe(6);
+  });
+});
