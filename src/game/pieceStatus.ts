@@ -223,7 +223,8 @@ function enricher(base: Base, id: number, w: StatusWorld, title: ScreenLine): Pi
 
 /** A vent tap: the extractor's screen with no ice, its running line the water it makes. */
 function ventTap(base: Base, id: number, title: ScreenLine): PieceStatus {
-  const kw = base.power.granted.get(id) ?? 0, st = base.machineState(id);
+  // Switched off shows as off, whatever the last power step found.
+  const kw = base.power.granted.get(id) ?? 0, st = base.setting(id, 'extractor').on ? base.machineState(id) : 'off';
   const water: ScreenLine = { text: `Water ${ofText(base.water, B.waterMaxKg, ' / ')}`, bar: base.water / B.waterMaxKg };
   const line = (withKW: boolean): ScreenLine => st === 'running' ? { text: withKW ? `Tapping · ${T.decor.vent.kgPerH} kg/h` : 'Tapping' } : stateLine(base, id, st, 'extractor', kw, false);
   return { kind: 'extractor', name: '', world: [title, line(true), water], full: [line(false), { text: `Using ${kw1(kw)}` }, { text: `Makes ${T.decor.vent.kgPerH} kg/h` }, water] };

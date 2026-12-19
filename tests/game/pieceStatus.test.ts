@@ -120,6 +120,10 @@ describe('pieceStatus', () => {
     expect(r.world.some((l) => l.text.startsWith('Ice'))).toBe(false);
     vi.spyOn(b, 'machineState').mockReturnValue('waterFull');
     expect(pieceStatus(b, id, world())!.world[1].text).toBe('Water store full');
+    // Switched off, it says so even where the power step found no power for it.
+    vi.spyOn(b, 'machineState').mockReturnValue('noPower');
+    b.setSetting(id, 'on', false);
+    expect(pieceStatus(b, id, world())!.world[1].text).toBe('Switched off');
     vi.restoreAllMocks();
   });
 
