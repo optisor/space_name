@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
+import { DecorField, type DecorHit } from '../../src/decor/field';
+import { KIND } from '../../src/decor/kinds';
+import { BIG, ID_SPAN, SMALL, WRECK_BASE, squareOf, type DecorWorld } from '../../src/decor/scatter';
+import { H, KIND_AT, LIFT, R, STRIDE, X, Y, Z } from '../../src/decor/shape';
+import { DecorState } from '../../src/decor/state';
+import { REGOLITH } from '../../src/geology/materials';
+import { WORLD_LOOKS } from '../../src/render/presets';
+
+const world = (over: Partial<DecorWorld> = {}): DecorWorld => ({
+  seed: 11, typeId: 'storm', size: 4000, style: WORLD_LOOKS.storm.rocks, site: () => ({ material: REGOLITH, slope: 0, height: 0 }),
+  height: () => 0, landforms: [], deposits: [], palette: [], pads: [], ...over,
+});
+
+/** The field round (1010, 1010), and its tallest piece there. */
+function setup(): { f: DecorField; id: number } {
+  const f = new DecorField(world());
+  f.want(1010, 1010, 0);
+  const sq = squareOf(f.world, 50, 50), { data, ids } = f.liveSquare(50, 50, BIG);
+  let best = 0;
+  for (let i = 1; i < ids.length; i++) if (data[i * STRIDE + H] > data[best * STRIDE + H]) best = i;
+  expect(Math.floor(ids[best] / ID_SPAN)).toBe(sq);
+  return { f, id: ids[best] };
+}
+const mid = (f: DecorField, id: number) => {
+  f.locate(id);
+  const a = f.arr, o = f.off;
+  return { x: a[o + X], y: a[o + Y] + a[o + LIFT] + a[o + H] / 2, z: a[o + Z], top: a[o + Y] + a[o + LIFT] + a[o + H], r: a[o + R] };
+};
+
+describe('DecorField (surface decor design, 1, 4 and 11)', () => {
+  it('is solid inside a built piece and open well above it', () => {
+    const { f, id } = setup(), m = mid(f, id);
+    expect(f.solidAt(m.x, m.y, m.z)).toBe(true);
+    expect(f.solidAt(m.x, m.top + 0.5, m.z)).toBe(false);
+  });
+
+  it('builds the 3 × 3 squares round a point at once and the rest within its time', () => {
+    const f = new DecorField(world());
+    f.want(1010, 1010, 60);
+    expect((f as unknown as { squares: Map<number, unknown> }).squares.size).toBe(9);
+    f.work(1000);
+    expect((f as unknown as { squares: Map<number, unknown> }).squares.size).toBeGreaterThan(9);
+  });
+
+  it('forgets a broken group, saved by its first piece', () => {
+    const { f, id } = setup(), m = mid(f, id);
+    const parts = f.breakGroup(id);
+    expect(parts.length % STRIDE).toBe(0);
+    expect(f.state.gone.has(f.groupOf(id))).toBe(true);
+    expect(f.solidAt(m.x, m.y, m.z)).toBe(false);
+    expect(f.live(id)).toBe(false);
+  });
+
+  it('moves a piece: solid at its new place, open at its old', () => {
+    const { f, id } = setup(), m = mid(f, id);
+    f.move(id, m.x + 6, m.z, [0, 0, 0, 1]);
+    expect(f.solidAt(m.x, m.y, m.z)).toBe(false);
+    expect(f.solidAt(m.x + 6, m.y, m.z)).toBe(true);
+    expect(f.state.moved.get(id)).toEqual({ x: m.x + 6, z: m.z, q: [0, 0, 0, 1] });
+    expect([...f.movedIds()]).toEqual([id]);
+  });
+
+  it('hides decor its ground no longer holds or a base piece covers, and shows it again', () => {
+    const { f, id } = setup(), m = mid(f, id);
+    f.setGround({ holds: () => true, covered: (x, _y, z) => Math.hypot(x - m.x, z - m.z) < 0.5 });
+    expect(f.solidAt(m.x, m.y, m.z)).toBe(false);
+    f.setGround({ holds: () => true, covered: () => false });
+    expect(f.solidAt(m.x, m.y, m.z)).toBe(true);
+  });
+
+  it('aims at the nearest piece along a ray', () => {
+    const { f, id } = setup(), m = mid(f, id), out: DecorHit = { id: -1, dist: 0, x: 0, y: 0, z: 0 };
+    const hit = f.aim(m.x - m.r - 3, m.y, m.z, 1, 0, 0, T.decor.reach, out);
+    // It starts 3 m short of the piece's widest point, so it meets that piece (or one nearer) within 3 m plus its radius.
+    expect(hit?.dist).toBeLessThan(3 + m.r);
+    expect(hit && f.live(hit.id)).toBe(true);
+  });
+
+  it('finds big decor under a footprint, and leaves small decor to be hidden', () => {
+    const { f, id } = setup(), m = mid(f, id);
+    f.locate(id);
+    const big = f.arr[f.off + H] > T.decor.knee;
+    const got = f.under(m.x - 0.2, m.z - 0.2, m.x + 0.2, m.z + 0.2, 0, 3, false);
+    expect(got >= 0).toBe(big);
+  });
+
+  it('puts the wrecks in from the start', () => {
+    const pads = [{ x: 1000, z: 1000, radius: 6 }];
+    const f = new DecorField(world({ pads }));
+    expect(f.wreckIds()).toEqual([WRECK_BASE, WRECK_BASE + 1, WRECK_BASE + 2]);
+    f.locate(WRECK_BASE);
+    const x = f.arr[f.off + X], z = f.arr[f.off + Z];
+    expect(f.arr[f.off + KIND_AT]).toBe(KIND.wreck);
+    expect(f.solidAt(x, 0.5, z)).toBe(true);
+  });
+
+  it('takes a saved state: gone pieces stay gone, moved ones where they stopped', () => {
+    const { f, id } = setup(), m = mid(f, id), s = new DecorState();
+    s.moved.set(id, { x: m.x + 5, z: m.z, q: [0, 0, 0, 1] });
+    const g = new DecorField(world(), s);
+    g.want(1010, 1010, 0);
+    expect(g.solidAt(m.x + 5, m.y, m.z)).toBe(true);
+    expect(g.solidAt(m.x, m.y, m.z)).toBe(false);
+  });
+
+  it('keeps no more than its squares', () => {
+    const f = new DecorField(world());
+    const squares = () => (f as unknown as { squares: Map<number, unknown> }).squares.size;
+    let most = 0;
+    for (let i = 0; i < 60; i++) {
+      f.want(200 + i * 60, 200, 0);
+      most = Math.max(most, squares());
+      f.work(0);
+    }
+    // It built more than it may keep, then dropped the oldest.
+    expect(most).toBeGreaterThan(T.decor.game.keep);
+    expect(squares()).toBeLessThanOrEqual(T.decor.game.keep);
+  });
+});

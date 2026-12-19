@@ -1,5 +1,6 @@
 import { ITEMS } from '../data/items';
 import { TUNING as T } from '../data/tuning';
+import { DecorState } from '../decor/state';
 import type { SavedDrop } from '../voxel/drops';
 import { Inventory } from '../voxel/inventory';
 import type { Vec3 } from '../voxel/solidity';
@@ -44,6 +45,8 @@ export interface PlayerRecord {
   shipAir?: ShipAir;
   /** The base on this planet (base design, 6); a record written without it has none. */
   base?: Base;
+  /** The planet's decor changes (surface decor design, 11); missing in records written before them. */
+  decor?: DecorState;
   /** Tools, packs and charges lying on the planet (hold design, 2); missing in records written before version 4. */
   groundItems?: SavedGroundItem[];
 }
@@ -59,6 +62,7 @@ export function encodePlayer(r: PlayerRecord): Uint8Array {
     ...r, gear: r.gear.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(), mule: r.mule.toJSON(),
     oxygen: r.oxygen.toJSON(), crew: r.crew.toJSON(), ...(r.shipAir ? { shipAir: r.shipAir.toJSON() } : {}),
     ...(r.base ? { base: r.base.toJSON() } : {}),
+    ...(r.decor ? { decor: r.decor.toJSON() } : {}),
     ...(r.groundItems ? { groundItems: r.groundItems.map((g) => ({ item: itemToJSON(g.item), x: g.x, y: g.y, z: g.z })) } : {}),
   };
   return new TextEncoder().encode(JSON.stringify(j));
@@ -258,6 +262,7 @@ export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): Play
       shipAir: o.shipAir === undefined ? ShipAir.full() : ShipAir.fromJSON(o.shipAir),
       ...(o.v !== 1 && o.drops !== undefined ? { drops: savedDrops(o.drops) } : {}),
       ...(o.base !== undefined ? { base: Base.fromJSON(o.base) } : {}),
+      ...(o.decor !== undefined ? { decor: DecorState.fromJSON(o.decor) } : {}),
       ...(ground ? { groundItems: ground } : {}),
     };
   } catch {

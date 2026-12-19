@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { density } from '../../src/data/densities';
 import { Base } from '../../src/game/base';
+import { DecorState } from '../../src/decor/state';
 import { Cargo } from '../../src/game/cargo';
 import { Crew } from '../../src/game/crew';
 import { ITEM_IDS } from '../../src/data/items';
@@ -115,6 +116,16 @@ describe('player record', () => {
     expect(decodePlayer(bytes(without)).groundItems).toBeUndefined();
     // Version 3 never wrote them: a v3 record loads with none.
     expect(decodePlayer(bytes({ ...json(r), v: 3 })).groundItems).toBeUndefined();
+  });
+
+  it('keeps the decor changes of a planet, and loads an older record with none (surface decor design, 11)', () => {
+    const r = record();
+    r.decor = new DecorState();
+    r.decor.gone.add(4096 * 3 + 1);
+    const back = decodePlayer(encodePlayer(r));
+    expect([...back.decor!.gone]).toEqual([4096 * 3 + 1]);
+    delete r.decor;
+    expect(decodePlayer(encodePlayer(r)).decor).toBeUndefined();
   });
 
   it('rejects worn kit or a bad place on the ground, and counts a pack lying there as held', () => {
