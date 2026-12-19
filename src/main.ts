@@ -236,16 +236,28 @@ function showOver(p: PlanetData, bytes: Uint8Array, pad: number): void {
     await session.stop();
     hudRoot.hidden = true;
   };
-  menu.querySelector<HTMLButtonElement>('[data-new]')!.onclick = async () => {
-    await closeVisit();
-    await clearRun(p, pad);
-    await play(p, bytes, pad);
+  const idle = () => menu.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.disabled = false));
+  /** Runs a choice; when it throws, the buttons come back and the message says why. */
+  const attempt = async (go: () => Promise<void>) => {
+    try {
+      await go();
+    } catch (err) {
+      console.warn(`Could not leave the finished run: ${errText(err)}`);
+      idle();
+    }
   };
-  menu.querySelector<HTMLButtonElement>('[data-zones]')!.onclick = async () => {
-    await closeVisit();
-    clearAddress();
-    await showZones(p, bytes, pad);
-  };
+  menu.querySelector<HTMLButtonElement>('[data-new]')!.onclick = () =>
+    attempt(async () => {
+      await closeVisit();
+      await clearRun(p, pad);
+      await play(p, bytes, pad);
+    });
+  menu.querySelector<HTMLButtonElement>('[data-zones]')!.onclick = () =>
+    attempt(async () => {
+      await closeVisit();
+      clearAddress();
+      await showZones(p, bytes, pad);
+    });
   menu.querySelector<HTMLButtonElement>('[data-back]')!.onclick = () => {
     busy();
     void leave();
