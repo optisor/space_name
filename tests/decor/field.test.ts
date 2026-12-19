@@ -105,6 +105,14 @@ describe('DecorField (surface decor design, 1, 4 and 11)', () => {
     expect(g.solidAt(m.x, m.y, m.z)).toBe(false);
   });
 
+  it('sees a tall piece across an index cell edge within its margin', () => {
+    const { f, id } = setup(), m = mid(f, id), c = T.decor.game.index;
+    const edge = (Math.floor((m.x + m.r) / c) + 1) * c, px = edge + 0.1, margin = px - (m.x + m.r) + 0.1;
+    expect(Math.floor(px / c)).not.toBe(Math.floor((m.x + m.r) / c));
+    expect(f.tallAt(px, m.z, margin, m.top - m.y - 0.01)).toBe(true);
+    expect(f.tallAt(px, m.z, 0, 100)).toBe(false);
+  });
+
   it('keeps no more than its squares', () => {
     const f = new DecorField(world());
     const squares = () => (f as unknown as { squares: Map<number, unknown> }).squares.size;

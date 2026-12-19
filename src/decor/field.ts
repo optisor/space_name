@@ -1,7 +1,7 @@
 import { TUNING as T } from '../data/tuning';
-import { KIND, KINDS } from './kinds';
+import { KIND } from './kinds';
 import { BIG, ID_SPAN, SMALL, SMALL_BASE, WRECK_BASE, perSide, scatterSquare, squareOf, type DecorWorld, type Pass } from './scatter';
-import { CY, GROUP, H, KIND_AT, LIFT, R, STRIDE, X, Y, Z, inPiece, pieceQuat, rayPiece, reachOf, topOf } from './shape';
+import { CY, GROUP, H, KIND_AT, LIFT, STRIDE, X, Y, Z, inPiece, pieceQuat, rayPiece, reachOf, topOf } from './shape';
 import { DecorState } from './state';
 import { wreckPiece, wreckSites } from './wrecks';
 
@@ -212,12 +212,16 @@ export class DecorField {
 
   /** Whether a piece taller than `over` stands within `margin` of (x, z): a wall to the mule's planner (design, 10). */
   tallAt(x: number, z: number, margin: number, over: number): boolean {
-    const ids = this.index.get(cellKey(Math.floor(x / G.index), Math.floor(z / G.index)));
-    if (!ids) return false;
-    for (const id of ids) {
-      if (!this.locate(id)) continue;
-      const a = this.arr, o = this.off;
-      if (a[o + H] + a[o + LIFT] > over && Math.hypot(a[o + X] - x, a[o + Z] - z) <= reachOf(a, o) + margin) return true;
+    // A piece within reach + margin has its footprint within margin of the point, so it is in a cell the box x ± margin touches.
+    const c = G.index, i1 = Math.floor((x + margin) / c), k1 = Math.floor((z + margin) / c), k0 = Math.floor((z - margin) / c);
+    for (let i = Math.floor((x - margin) / c); i <= i1; i++) for (let k = k0; k <= k1; k++) {
+      const ids = this.index.get(cellKey(i, k));
+      if (!ids) continue;
+      for (let j = 0; j < ids.length; j++) {
+        if (!this.locate(ids[j])) continue;
+        const a = this.arr, o = this.off;
+        if (a[o + H] + a[o + LIFT] > over && Math.hypot(a[o + X] - x, a[o + Z] - z) <= reachOf(a, o) + margin) return true;
+      }
     }
     return false;
   }
