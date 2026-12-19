@@ -40,7 +40,7 @@ export function rollRoom(field: DecorField, w: RollWorld, id: number, x: number,
     if (!(w.solid(px, gy + 0.1, pz) <= 0) || !(w.solid(px, gy + h * 0.6, pz) <= 0)) return false;
   }
   // Coming from (x0, z0): a neighbour it already touches only blocks a step towards it.
-  if (x0 === x0 ? field.overlapsCloser(x0, z0, x, z, r, id) : field.overlaps(x, z, r, id)) return false;
+  if (field.overlapsCloser(x0, z0, x, z, r, id)) return false;
   const b = w.body;
   return !(b && b.y < y + h && b.y + O.height > y && Math.hypot(b.x - x, b.z - z) < r + O.radius);
 }

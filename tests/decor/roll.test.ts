@@ -122,47 +122,51 @@ describe('rolling (surface decor design, 4)', () => {
   });
 
   it('lets a rock that touches a neighbour be pushed away from it, never into one', () => {
-    const f = new DecorField(world()), w = open();
-    f.want(1010, 1010, 0);
-    let away = 0, into = 0;
-    for (let si = 46; si <= 54 && !(away && into); si++) for (let sk = 46; sk <= 54 && !(away && into); sk++) for (const pass of [BIG, SMALL] as const) {
+    const { f, id, x, z, r } = rollingRock(), w = open();
+    let knee = -1;
+    for (let si = 46; si <= 54 && knee < 0; si++) for (let sk = 46; sk <= 54 && knee < 0; sk++) {
+      const { data, ids } = f.liveSquare(si, sk, BIG);
+      for (let i = 0; i < ids.length; i++) if (ids[i] !== id && data[i * STRIDE + H] >= T.decor.step) { knee = ids[i]; break; }
+    }
+    expect(knee).toBeGreaterThanOrEqual(0);
+    f.locate(knee);
+    const reach = reachOf(f.arr, f.off), q = f.turnOf(knee);
+    // The neighbour touches the rock's +x side, overlapping it by 5 cm.
+    f.move(knee, x + r + reach - 0.05, z, q);
+    expect(f.overlaps(x, z, r, id)).toBe(true);
+    expect(rollRoom(f, w, id, x - 0.05, z, 0, x, z)).toBe(true);
+    expect(rollRoom(f, w, id, x + 0.05, z, 0, x, z)).toBe(false);
+    // Clear of it, a step that meets it is refused too.
+    f.move(knee, x + r + reach + 0.1, z, q);
+    expect(rollRoom(f, w, id, x + 0.05, z, 0, x, z)).toBe(true);
+    expect(rollRoom(f, w, id, x + 0.3, z, 0, x, z)).toBe(false);
+  });
+
+  it('rolls over a pebble but not a knee-high neighbour', () => {
+    const { f, id, x, z, r } = rollingRock(), w = open();
+    let pebble = -1, knee = -1;
+    for (let si = 46; si <= 54; si++) for (let sk = 46; sk <= 54; sk++) for (const pass of [BIG, SMALL] as const) {
       const { data, ids } = f.liveSquare(si, sk, pass);
       for (let i = 0; i < ids.length; i++) {
-        const o = i * STRIDE, id = ids[i], x = data[o + X], z = data[o + Z], r = data[o + R];
-        if (data[o + KIND_AT] !== KIND.rock || !rolls(f, id)) continue;
-        const near = f.near(x, z, r, []).filter((n) => n !== id);
-        if (!near.length) continue;
-        f.locate(near[0]);
-        const nx = f.arr[f.off + X], nz = f.arr[f.off + Z], d = Math.hypot(x - nx, z - nz) || 1, ux = (x - nx) / d, uz = (z - nz) / d;
-        // Touching: a step straight away from the neighbour is free of it, and a step straight at it is not.
-        if (!f.overlaps(x, z, r, id) || near.length > 1) continue;
-        expect(f.overlapsCloser(x, z, x + ux * 0.05, z + uz * 0.05, r, id)).toBe(false);
-        expect(f.overlapsCloser(x, z, x - ux * 0.05, z - uz * 0.05, r, id)).toBe(true);
-        expect(rollRoom(f, w, id, x + ux * 0.05, z + uz * 0.05, 0, x, z)).toBe(true);
-        expect(rollRoom(f, w, id, x - ux * 0.05, z - uz * 0.05, 0, x, z)).toBe(false);
-        away++;
+        const h = data[i * STRIDE + H];
+        if (ids[i] === id) continue;
+        if (pebble < 0 && h < T.decor.step) pebble = ids[i];
+        else if (knee < 0 && h >= T.decor.step) knee = ids[i];
       }
     }
-    expect(away).toBeGreaterThan(0);
-    // A rock clear of its neighbour may not roll into it.
-    const { f: g, id, x, z, r } = rollingRock();
-    expect(g.overlaps(x, z, r, id)).toBe(false);
-    g.locate(id);
-    const h = g.arr[g.off + H];
-    expect(h).toBeGreaterThan(0);
-    const blocker = g.near(x, z, 6, []).find((n) => n !== id);
-    if (blocker !== undefined) {
-      g.locate(blocker);
-      const bx = g.arr[g.off + X], bz = g.arr[g.off + Z], d = Math.hypot(bx - x, bz - z);
-      const reach = reachOf(g.arr, g.off), gap = d - r - reach;
-      if (gap > 0.02) {
-        const k = (gap - 0.01) / d;
-        expect(rollRoom(g, open(), id, x + (bx - x) * k, z + (bz - z) * k, 0, x, z)).toBe(true);
-        expect(rollRoom(g, open(), id, x + (bx - x) * (gap + 0.05) / d, z + (bz - z) * (gap + 0.05) / d, 0, x, z)).toBe(false);
-        into++;
-      }
-    }
-    expect(into).toBeGreaterThan(0);
+    expect(pebble).toBeGreaterThanOrEqual(0);
+    expect(knee).toBeGreaterThanOrEqual(0);
+    const put = (n: number, ax: number) => {
+      f.locate(n);
+      const q = f.turnOf(n), reach = reachOf(f.arr, f.off);
+      f.move(n, ax + r + reach + 0.1, z, q);
+    };
+    // The neighbour stands 10 cm clear of the rock's side; a 30 cm step towards it meets it.
+    put(pebble, x);
+    expect(rollRoom(f, w, id, x + 0.3, z, 0, x, z)).toBe(true);
+    f.move(pebble, x + 100, z + 100, f.turnOf(pebble));
+    put(knee, x);
+    expect(rollRoom(f, w, id, x + 0.3, z, 0, x, z)).toBe(false);
   });
 
   it('never rolls into something solid: it stops at a wall', () => {
