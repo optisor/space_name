@@ -29,7 +29,7 @@ export function rolls(field: DecorField, id: number): boolean {
  * Whether a piece fits with its middle at (x, z), coming from ground height fromY: the ground there rises no more than
  * rise × its radius, has ground under it, and nothing solid, no other decor and not the walker touch its footprint.
  */
-export function rollRoom(field: DecorField, w: RollWorld, id: number, x: number, z: number, fromY: number): boolean {
+export function rollRoom(field: DecorField, w: RollWorld, id: number, x: number, z: number, fromY: number, x0 = NaN, z0 = NaN): boolean {
   if (!field.locate(id)) return false;
   const r = field.arr[field.off + R], h = field.arr[field.off + H], y = field.world.height(x, z);
   if (y - fromY > RL.rise * r) return false;
@@ -39,7 +39,8 @@ export function rollRoom(field: DecorField, w: RollWorld, id: number, x: number,
     const px = x + c * r * 0.95, pz = z + s * r * 0.95, gy = field.world.height(px, pz);
     if (!(w.solid(px, gy + 0.1, pz) <= 0) || !(w.solid(px, gy + h * 0.6, pz) <= 0)) return false;
   }
-  if (field.overlaps(x, z, r, id)) return false;
+  // Coming from (x0, z0): a neighbour it already touches only blocks a step towards it.
+  if (x0 === x0 ? field.overlapsCloser(x0, z0, x, z, r, id) : field.overlaps(x, z, r, id)) return false;
   const b = w.body;
   return !(b && b.y < y + h && b.y + O.height > y && Math.hypot(b.x - x, b.z - z) < r + O.radius);
 }
@@ -122,7 +123,7 @@ export class Roller {
     let x = field.arr[field.off + X], z = field.arr[field.off + Z], moved = 0;
     for (let k = 0; k < n; k++) {
       const nx = x + mx / n, nz = z + mz / n, fromY = field.world.height(x, z);
-      if (!rollRoom(field, w, id, nx, nz, fromY)) break;
+      if (!rollRoom(field, w, id, nx, nz, fromY, x, z)) break;
       x = nx;
       z = nz;
       moved += len / n;

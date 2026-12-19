@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { DecorField } from '../../src/decor/field';
 import { KIND, KINDS } from '../../src/decor/kinds';
-import { Roller, rolls, type RollWorld } from '../../src/decor/roll';
+import { Roller, rollRoom, rolls, type RollWorld } from '../../src/decor/roll';
 import { BIG, SMALL, type DecorWorld } from '../../src/decor/scatter';
-import { H, KIND_AT, R, STRIDE, X, Z } from '../../src/decor/shape';
+import { H, KIND_AT, R, STRIDE, X, Z, reachOf } from '../../src/decor/shape';
 import { REGOLITH } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
 
@@ -119,6 +119,50 @@ describe('rolling (surface decor design, 4)', () => {
     f.locate(id);
     roll.nudge(f, open(), x - 0.1, f.arr[f.off + H], z, 1, 0, 1.2, 1 / 60);
     expect(roll.list).toEqual([]);
+  });
+
+  it('lets a rock that touches a neighbour be pushed away from it, never into one', () => {
+    const f = new DecorField(world()), w = open();
+    f.want(1010, 1010, 0);
+    let away = 0, into = 0;
+    for (let si = 46; si <= 54 && !(away && into); si++) for (let sk = 46; sk <= 54 && !(away && into); sk++) for (const pass of [BIG, SMALL] as const) {
+      const { data, ids } = f.liveSquare(si, sk, pass);
+      for (let i = 0; i < ids.length; i++) {
+        const o = i * STRIDE, id = ids[i], x = data[o + X], z = data[o + Z], r = data[o + R];
+        if (data[o + KIND_AT] !== KIND.rock || !rolls(f, id)) continue;
+        const near = f.near(x, z, r, []).filter((n) => n !== id);
+        if (!near.length) continue;
+        f.locate(near[0]);
+        const nx = f.arr[f.off + X], nz = f.arr[f.off + Z], d = Math.hypot(x - nx, z - nz) || 1, ux = (x - nx) / d, uz = (z - nz) / d;
+        // Touching: a step straight away from the neighbour is free of it, and a step straight at it is not.
+        if (!f.overlaps(x, z, r, id) || near.length > 1) continue;
+        expect(f.overlapsCloser(x, z, x + ux * 0.05, z + uz * 0.05, r, id)).toBe(false);
+        expect(f.overlapsCloser(x, z, x - ux * 0.05, z - uz * 0.05, r, id)).toBe(true);
+        expect(rollRoom(f, w, id, x + ux * 0.05, z + uz * 0.05, 0, x, z)).toBe(true);
+        expect(rollRoom(f, w, id, x - ux * 0.05, z - uz * 0.05, 0, x, z)).toBe(false);
+        away++;
+      }
+    }
+    expect(away).toBeGreaterThan(0);
+    // A rock clear of its neighbour may not roll into it.
+    const { f: g, id, x, z, r } = rollingRock();
+    expect(g.overlaps(x, z, r, id)).toBe(false);
+    g.locate(id);
+    const h = g.arr[g.off + H];
+    expect(h).toBeGreaterThan(0);
+    const blocker = g.near(x, z, 6, []).find((n) => n !== id);
+    if (blocker !== undefined) {
+      g.locate(blocker);
+      const bx = g.arr[g.off + X], bz = g.arr[g.off + Z], d = Math.hypot(bx - x, bz - z);
+      const reach = reachOf(g.arr, g.off), gap = d - r - reach;
+      if (gap > 0.02) {
+        const k = (gap - 0.01) / d;
+        expect(rollRoom(g, open(), id, x + (bx - x) * k, z + (bz - z) * k, 0, x, z)).toBe(true);
+        expect(rollRoom(g, open(), id, x + (bx - x) * (gap + 0.05) / d, z + (bz - z) * (gap + 0.05) / d, 0, x, z)).toBe(false);
+        into++;
+      }
+    }
+    expect(into).toBeGreaterThan(0);
   });
 
   it('never rolls into something solid: it stops at a wall', () => {
