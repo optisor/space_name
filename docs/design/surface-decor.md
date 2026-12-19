@@ -29,9 +29,14 @@ Storyboard: [docs/storyboards/surface-decor-mockup.html](../storyboards/surface-
 - **Cells.** A square is read as 4 × 4 cells of 5 m. The ground (its material, slope and the landforms over it) is
   read once at each cell's middle, and the cell's pieces are scattered over it. Only each piece's height is read
   where it stands. This keeps a square's cost to 16 ground reads.
+- **Which rock.** Most ground has regolith or talus on top. The ground's look (sand, talus, bare lava) is the top
+  material. The kinds tied to a rock (ice, sandstone, basalt) read the rock under the regolith, since that is what
+  weathers out onto the surface. Without this, regolith hid nearly every ice and sandstone ground.
 - **Ids.** A piece's id is its square and its place in the square's list: `(square × 4096) + n`. The big pass numbers
   its pieces from 0, the small pass from 2048. Probe wrecks, which are placed per planet, use ids from 2³¹ up. An id
   never changes while the scatter stays the same.
+  - A pass never holds more than 2048 pieces: past that no piece is made. The densest real square holds about 200
+    in a pass, so this never cuts in today; it keeps an id from running into the other pass or the next square.
 - **The smallest piece is 0.3 m across.** Anything smaller is left to the ground's look, as today. Every piece of
   0.3 m and more is solid.
 - **The game does not depend on the quality setting.** The game builds the decor within 48 m of you and 44 m of the
@@ -45,19 +50,19 @@ lowest laser that cuts it. "Per ha" is pieces per hectare (100 × 100 m).
 
 | Kind | Worlds | Where | Size | Solid shape | Rolls | Breaks into | Laser |
 |---|---|---|---|---|---|---|---|
-| Rock (boulders, rocks, pebbles) | all | everywhere: today's rule times section 3's table | 0.3 m to the world's largest (6 m; 14 m on the asteroid) | dome | 0.25 to 0.6 m tall | the world's rock (below) | 1 |
-| Meteorite | all | 0.15 per ha (0.5 on the asteroid); 6× on the floors of fresh craters; 4× within 400 m of a metal deposit | 0.5 to 2 m | dome, in a drawn pit ring | no | iron-nickel; nickel ore | 2 |
-| Ice boulder | ice, moon | ice world: 6 per ha on ice ground, plus 20 per ha in chaos fields; moon: 15 per ha on the floors of craters 50 m across or more | 0.4 to 3 m | dome | yes | water ice | 1 |
-| Ice spike (penitentes) | ice | fields of 8 to 24 spikes within 7 m, in 4% of squares on ground flatter than 10° | 1 to 3.5 m tall, 0.25 to 0.6 m base radius | cone | no | water ice | 1 |
-| Crystal geode | moon, giant, ice, asteroid | 0.08 per ha; 3× on steep ground and talus | 1 to 2.5 m | two dome halves; the crystals inside are drawn only | no | vein quartz; gem ore | 2 |
-| Wind pillar (hoodoo) | storm | 1.5 per ha on slopes of 12 to 35° of sandstone, siltstone or talus; 0.2 per ha on other ground but sand | 3 to 8 m tall; stem radius 0.6 to 1.4 m; cap 1.4× the stem | column, with a dome cap | no | sandstone (stem), limestone (cap) | 1 |
-| Basalt columns | any world where the ground is basalt (the giant's lava fields) | 2 clusters per ha; 3 to 9 columns each | 1 to 4 m tall, 0.35 to 0.5 m radius | column (drawn as a hexagon) | no | basalt | 1 |
-| Gas vent | giant, ice | 0.05 per ha; plus 2 within 40 to 130 m of each landing area | mound 1.2 to 2 m radius, 0.4 to 0.8 m tall | dome | no | does not break | none |
+| Rock (boulders, rocks, pebbles) | all | everywhere: today's rule times section 3's table, plus section 3's boulders | 0.3 m to the world's largest (6 m; 14 m on the asteroid) | dome | 0.25 to 0.6 m tall | the world's rock (below) | 1 |
+| Meteorite | all | 1 per ha (3 on the asteroid); 6× on the floors of fresh craters; 4× within 400 m of a metal deposit | 0.5 to 2 m | dome, in a drawn pit ring | no | iron-nickel; nickel ore | 2 |
+| Ice boulder | ice, moon | ice world: 15 per ha on ice ground (6 on other ground but sand), plus 20 per ha in chaos fields; moon: 30 per ha on the floors of craters 50 m across or more | 0.4 to 3 m | dome | yes | water ice | 1 |
+| Ice spike (penitentes) | ice | fields of 8 to 24 spikes within 7 m, in 10% of squares on ice ground flatter than 10° | 1 to 3.5 m tall, 0.25 to 0.6 m base radius | cone | no | water ice | 1 |
+| Crystal geode | moon, giant, ice, asteroid | 0.6 per ha; 3× on steep ground and talus | 1 to 2.5 m | two dome halves; the crystals inside are drawn only | no | vein quartz; gem ore | 2 |
+| Wind pillar (hoodoo) | storm | 6 per ha on slopes of 12 to 35° of sandstone, siltstone or talus; 1.5 per ha on other ground but sand | 3 to 8 m tall; stem radius 0.6 to 1.4 m; cap 1.4× the stem | column, with a dome cap | no | sandstone (stem), limestone (cap) | 1 |
+| Basalt columns | any world where the ground is basalt (the giant's lava fields) | 3 clusters per ha on bare basalt, 1 where regolith covers it; 3 to 9 columns each | 1 to 4 m tall, 0.35 to 0.5 m radius | column (drawn as a hexagon) | no | basalt | 1 |
+| Gas vent | giant, ice | 0.3 per ha (about 3 in every 300 × 300 m); plus 2 within 40 to 130 m of each landing area | mound 1.2 to 2 m radius, 0.4 to 0.8 m tall | dome | no | does not break | none |
 | Old probe | all | one 150 to 400 m from each landing area, and 2 more anywhere | body 2.4 × 1.4 × 1.1 m; its panel and mast are drawn only | box | no | probe alloy (new), 2 blocks | 1 |
-| Impact glass | moon, asteroid | 40 per ha times the crater ejecta strength (fresh craters, 1 to 2 radii out) | 0.3 to 1.2 m | dome | yes | impact melt rock; moon glass ore | 1 |
+| Impact glass | moon, asteroid | 3 per ha anywhere, plus 60 per ha times the crater ejecta strength (fresh craters, 1 to 2 radii out) | 0.3 to 1.2 m | dome | yes | impact melt rock; moon glass ore | 1 |
 | Iron concretions | storm | 60 per ha on sandstone and siltstone, 10 per ha on other ground but sand | 0.3 to 0.6 m | dome (round) | yes | storm pearl ore, else iron ore | 1 |
 | Sulfur crust | giant | 3 to 8 mounds 3 to 10 m round each vent | 0.5 to 1.5 m radius, 0.3 to 0.8 m tall | dome (flat) | no | sulfur ore | 1 |
-| Salt-stained ice | ice | 30 per ha times the chaos strength | 0.5 to 2.5 m | dome | yes | salt-stained ice; sea salts ore | 1 |
+| Salt-stained ice | ice | 2 per ha on ice ground (0.8 on other ground but sand), plus 40 per ha times the chaos strength | 0.5 to 2.5 m | dome | yes | salt-stained ice; sea salts ore | 1 |
 
 - **The world's rock.** Rocks break into the rock of their world: impact breccia on the moon, sandstone on the storm
   world, basalt on the giant, icy rock on the ice moon, carbon-rich rock on the asteroid.
@@ -83,23 +88,43 @@ lowest laser that cuts it. "Per ha" is pieces per hectare (100 × 100 m).
 
 | World | Open ground | Crater rims | Steep ground | Talus | Lava | Chaos fields |
 |---|---|---|---|---|---|---|
-| Moon | 4 | 12 | 10 | 10 | none | none |
-| Storm | 3 | none | 6 | 6 | none | none |
-| Giant | 3 | none | 6 | 6 | 10 | none |
-| Ice | 8 | 20 | 15 | 15 | none | 30 |
+| Moon | 12 | 15 | 12 | 12 | none | none |
+| Storm | 3 | none | 8 | 8 | none | none |
+| Giant | 3 | none | 8 | 8 | 10 | none |
+| Ice | 30 | 25 | 20 | 20 | none | 30 |
 | Asteroid | 3 | none | none | none | none | none |
 
-  So open plains get 3 to 8 times today's rocks, and rims, talus, lava and chaos fields 6 to 30 times. "None" is a part
-  the world has none of today.
-- **The ceiling.** No square holds more than 0.6 pieces per m², counting every piece from 0.3 m. Where the multiplied
-  density would pass that, every piece in the square is kept with the same lower chance, so the mix of sizes stays
-  the same. A rim's rubble field is about one piece in every 2 m²; most of those are pebbles you step over.
-- **Sizes.** Sizes follow today's rule: the number of rocks of size d or more goes as d^−2.6, capped at the world's
+  So open plains get 3 to 30 times today's rocks (the moon and the ice moon, whose plains were nearly bare, the
+  most), and rims, talus, lava and chaos fields 8 to 30 times. "None" is a part the world has none of today.
+- **Boulders.** On top of that, big rocks that sit on the ground rather than in it: the boulders you see from afar and
+  walk round.
+  - Per hectare on open ground: moon 50, storm 14, giant 14, ice moon 50, asteroid 60.
+  - Three times as many at full strength of the roughest part there (a fresh rim, steep ground, talus, bare lava or a
+    chaos field). Almost none on sand and salt, as for rocks.
+  - From 1 m to the world's largest, the count of size d or more going as d^−1.8 (flatter than the rocks', so more
+    big ones). A share of 5 to 25% is buried, against 15 to 45% for rocks.
+  - All in the big pass.
+- **The ceiling.** No square holds more than 0.6 pieces per m², counting every piece from 0.3 m, boulders too. Where
+  the multiplied density would pass that, every rock and boulder in the square is kept with the same lower chance, so
+  the mix of sizes stays the same. A rim's rubble field is about one piece in every 2 m²; most of those are pebbles you
+  step over.
+- **Sizes.** Rocks follow today's rule: the number of rocks of size d or more goes as d^−2.6, capped at the world's
   largest. Counting from 0.3 m instead of 1 m gives about 23 times as many pieces, most of them small.
-- **What that looks like.**
-  - A moon plain has about 55 pieces per hectare (2 in a 20 m square), against about 4 drawn today.
-  - A fresh rim on the moon reaches the ceiling.
-  - The asteroid's rubble reaches the ceiling everywhere.
+- **What that looks like.** Measured by a test on a generated planet of each world, on 6 discs of 40 m radius on open
+  ground 150 to 300 m from the landing areas (`tests/decor/worlds.test.ts`), on average per disc:
+
+| World | Pieces | 0.3 m tall or more | Over 1 m tall | Before this retune |
+|---|---|---|---|---|
+| Moon | 279 | 49 | 6.5 | 32 to 137 pieces, none over 1 m |
+| Storm | 1711 | 125 | 7.5 | 1000 to 1800, a few over 1 m |
+| Giant | 2827 | 205 | 15 | 1800 to 3000 |
+| Ice moon | 158 | 45 | 16 | 29 to 1103 |
+| Asteroid | 3020 | 222 | 10 | 1800 to 3000 |
+
+  - Every kind of each world is met within 150 m of a typical spot (2 of 3 spots or more); ice on the moon lies only
+    on wide crater floors, so near some spots and not others.
+  - Vents away from the landing areas: about 3 in every 300 × 300 m on the giant, 2 on the ice moon.
+  - A fresh rim on the moon reaches the ceiling, and the asteroid's rubble reaches it everywhere.
 
 ## 4. Solid
 
@@ -142,6 +167,8 @@ lowest laser that cuts it. "Per ha" is pieces per hectare (100 × 100 m).
 
 - **With the laser.** Aim the laser at a piece within the laser's reach (7 m) and hold. Decor in front of a block is hit
   first.
+- **Only the laser.** Decor takes the aim from a block only for the laser. Placing a block, a charge and the borer aim
+  at the block behind a piece as before; the visor still reads the piece.
 - **How long.** A piece's health is its lumps (below, at least 1) times the health of one block of its material at
   that material's hardness: breaking a piece takes as long as digging out its lumps. Damage stays on the piece while
   you are near it, but is not saved. Small pieces with no lumps take half a block's health.
@@ -149,9 +176,9 @@ lowest laser that cuts it. "Per ha" is pieces per hectare (100 × 100 m).
   - meteorites (iron-nickel, hardness 5) need Laser 2;
   - geodes (quartz, hardness 4) need Laser 2.
   - With a lower laser, the beam shows but does no damage, and the HUD says "Too hard for Laser 1: it takes Laser 2 or
-    better".
+    better". The pack is not drained for it, nor for a vent.
 - **What it gives.** A broken piece drops lumps round where it stood. They fly to you, the mule or the hold as dug
-  blocks do.
+  blocks do. Past the drop limit (1024 lying) the oldest drops go, as when digging.
   - **Blocks.** Its volume above the ground, rounded, at most 8, in blocks of its kind's material.
   - **Ore.** If its kind has an ore that the planet's palette holds, one ore lump of `volume × t per m³`:
     - meteorite: nickel (or iron), 0.6 t per m³;
@@ -206,6 +233,7 @@ lowest laser that cuts it. "Per ha" is pieces per hectare (100 × 100 m).
   pack, 4 charges, Laser 2".
 - **Once each.** A wreck is searched once, and that is saved. A searched wreck looks dark: its light is off and its
   hatch is open.
+- **Room on the ground.** Items lying on the ground keep to the drop limit too: past 1024 the oldest go.
 - **The loot is fixed per wreck,** from the planet's seed and the wreck's number:
   - always a battery pack, charged 20 to 80%;
   - always 2 to 6 charges;
@@ -227,10 +255,12 @@ lowest laser that cuts it. "Per ha" is pieces per hectare (100 × 100 m).
   - The oxygen generators split that water into air for the rooms, the suit and the lander, as they do now.
   - Every vent gives the same flow.
 - **Running.** It runs while it has power and the water store is under its "Stop at" setting, as an extractor does.
-  - Its world screen says "Tapping · 8 kg/h", "Water store full", "No power" or "Switched off".
+  - Its world screen says "Tapping · 8 kg/h", "Water store full", "No power" or "Switched off". Switched off, it says
+    so, whatever the power.
+  - Its screen sits on its −x side just outside its fin ring, between two fins.
   - Its screen's controls are the extractor's: Power and Stop at.
-- **The vent under it.** While a tap stands on it the vent's plume is hidden and the tap puffs from its own stack.
-  Taking the tap back frees the vent.
+- **The vent under it.** While a tap stands on it the vent's plume is hidden and the tap puffs from its own stack while
+  it runs. Taking the tap back frees the vent.
 - **Gas for fuel is out of scope.** The reactors burn uranium, and nothing in the game burns gas.
 
 ## 9. Building and digging over decor
@@ -263,13 +293,17 @@ lowest laser that cuts it. "Per ha" is pieces per hectare (100 × 100 m).
 - **Only the changes are saved.** Untouched decor is made again from the seed. The player record of a planet gets an
   optional `decor` field:
   - `v`: 1;
-  - `gen`: the scatter's version, 1 now;
+  - `gen`: the scatter's version, 2 now;
   - `gone`: the ids of broken pieces (a group by its first piece's id);
   - `searched`: the ids of searched wrecks;
   - `moved`: for each rolled piece, its id, x, z and its turn as a quaternion (x, y, z, w), 7 numbers in one flat list.
 - **Old saves** have no `decor` field. They load with every piece untouched.
 - **A new scatter version** (any change of the scatter's numbers or rules raises `gen`) drops a save's changes on
   load: all decor is new again, rather than the changes landing on the wrong pieces.
+  - Wrecks keep theirs (searched, broken): they are placed apart from the scatter, so their ids still hold, and a wreck
+    is never searched twice.
+- **A corrupt decor list** loses only the decor changes, with a warning in the console. The rest of the record (the
+  base, the gear) loads.
 - **Not saved.**
   - Damage on a piece.
   - What is hidden under base pieces and placed blocks, or gone over dug ground: each follows from what is saved
@@ -290,6 +324,10 @@ Real-GPU (ANGLE D3D11) numbers, checked by the controller on all five worlds:
     not yet built.
 - **The game's index.**
   - It keeps at most 400 squares (the oldest go first).
+  - Within 48 m of you it holds about 160 pieces on the moon, 250 on the ice moon, 2,200 on the storm world, 3,900 on
+    the giant and 4,300 on the asteroid.
+  - Rolled pieces and wrecks follow the ground like the rest: dug from under or built over, they leave the index as
+    they leave the drawing.
   - A solidity test looks up one 4 m cell and checks the few pieces in it: at most 0.3 ms a frame for decor in all
     collision.
 - **Drawing.** It draws in three rings, by the distance from the camera to a chunk's nearest edge:
@@ -304,10 +342,16 @@ Real-GPU (ANGLE D3D11) numbers, checked by the controller on all five worlds:
 - **Instances and triangles.**
   - At most 80,000 decor instances and 2.5 million decor triangles drawn on the asteroid; about 30,000 instances on
     other worlds.
+  - Counted by the test at a spot on high quality (the small pass to 48 m, the big pass from 0.6 m to 150 m and from
+    1.5 m to 300 m, each with a chunk of slack): moon 4,100, ice moon 3,500, storm 12,900, giant 20,900, asteroid 24,200.
+- **Rolling.** A rolling rock moves its own instance each frame. Its change is reported once, when it stops: to the
+  save, the mule, items and drops. The layer of rolled pieces is built again only then (or on a break or a search, or
+  when the camera has gone 75 m), and holds rolled pieces within 150 m.
   - Pieces under 1 m use the 20-triangle rock shapes, as today.
 - **Draw calls.** At most one per kind's mesh per chunk, and the same for the near ring and for rolled pieces.
 - **Chunks** are built at most one a frame after the first frame (today it is two).
-- **Vent plumes** animate only within 300 m, at most 16 at once.
+- **Vent plumes** animate only within 300 m, at most 16 at once. Each square keeps a list of its vents; they are
+  looked up again only on a change of decor or when the camera has gone 10 m.
 
 ## 13. Out of scope
 
@@ -327,6 +371,15 @@ Each ruling says what it costs if it is wrong.
 - **Rocks get a multiplier per density part and world (3 to 30), with a ceiling of 0.6 pieces per m².** *(added: the user
   gave the range, the split by place is ours)* *If wrong:* the numbers are in `tuning.ts` (`decor.more`, `decor.cap`).
   Raising them changes every planet's decor and drops old saves' decor changes (`gen`).
+- **Boulders on top, and every other kind made commoner (scatter version 2).** *(added: the first numbers left the moon
+  and the ice moon nearly bare, no piece over 1 m, and the new kinds almost never met)* The targets: on average in a
+  40 m disc of open ground at least 2 pieces over 1 m tall and 25 of 0.3 m tall or more, every kind of the world within
+  150 m, vents away from the pads. *If wrong:* busier ground, mule routes bend more, more instances drawn. The numbers
+  are in `tuning.ts` (`decor.boulders`, `decor.rate`).
+- **Kinds tied to a rock read the rock under the regolith.** *(added)* *If wrong:* ice, sandstone and basalt kinds
+  appear where regolith covers that rock, which is most of it.
+- **Decor takes the aim only for the laser.** *(added)* *If wrong:* you can't place a block on a pebble's far side by
+  aiming at the pebble; you aim at the ground beside it.
 - **Pieces under 0.25 m tall are stepped over; 0.25 to 0.6 m roll; taller are fixed.** *(added: "knee height")* *If
   wrong:* two numbers in `tuning.ts`.
 - **Meteorites, geodes, pillars, columns, spikes, vents, wrecks and sulfur crust never roll.** *(added)* *If wrong:*
@@ -372,6 +425,11 @@ Each ruling says what it costs if it is wrong.
   makes it vanish without lumps.
 - **Drops and set-down items ignore decor; set-down spots avoid it.** *(added)* *If wrong:* a block dropped from above
   onto a boulder falls into it and lies on the ground inside it. You break the boulder to reach it.
-- **A new scatter version drops saved decor changes.** *(added)* *If wrong:* after an update that changes the scatter,
-  rocks you broke are back and rolled ones are where they began.
+- **A new scatter version drops saved decor changes, but for the wrecks'.** *(added)* *If wrong:* after an update that
+  changes the scatter, rocks you broke are back and rolled ones are where they began. Searched and broken wrecks stay
+  so.
+- **A corrupt decor list loses only the decor.** *(changed: it lost the whole record)* *If wrong:* broken and rolled
+  decor is back as the scatter made it, with no word to the player but a console warning.
+- **Decor lumps and items on the ground push out the oldest drops past the limit.** *(added)* *If wrong:* an old drop
+  far away vanishes when you break a rock with 1024 things lying about.
 - **No decor within a landing area's radius plus 5 m.** *(added)* *If wrong:* pads are bare, as today they mostly are.
