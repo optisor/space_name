@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
+import { DecorField } from '../../src/decor/field';
+import { KIND, KINDS } from '../../src/decor/kinds';
+import { Roller, rolls, type RollWorld } from '../../src/decor/roll';
+import { BIG, SMALL, type DecorWorld } from '../../src/decor/scatter';
+import { H, KIND_AT, R, STRIDE, X, Z } from '../../src/decor/shape';
+import { REGOLITH } from '../../src/geology/materials';
+import { WORLD_LOOKS } from '../../src/render/presets';
+
+const RL = T.decor.roll;
+const world = (height: (x: number, z: number) => number = () => 0): DecorWorld => ({
+  seed: 5, typeId: 'storm', size: 4000, style: WORLD_LOOKS.storm.rocks, site: () => ({ material: REGOLITH, slope: 0, height: 0 }),
+  height, landforms: [], deposits: [], palette: [], pads: [],
+});
+const open = (height: (x: number, z: number) => number = () => 0, wall = Infinity): RollWorld => ({
+  solid: (x, y, z) => (x >= wall ? 1 : y - height(x, z) < 0 ? 1 : -1), gravity: 3.8, body: null,
+});
+
+/** A field round (1010, 1010) and a rolling rock in it with open ground 5 m round it along +x. */
+function rollingRock(w = world()): { f: DecorField; id: number; x: number; z: number; r: number } {
+  const f = new DecorField(w);
+  f.want(1010, 1010, 0);
+  for (const pass of [BIG, SMALL] as const) {
+    const { data, ids } = f.liveSquare(50, 50, pass);
+    for (let i = 0; i < ids.length; i++) {
+      const o = i * STRIDE;
+      if (data[o + KIND_AT] !== KIND.rock || !rolls(f, ids[i])) continue;
+      const x = data[o + X], z = data[o + Z];
+      if (Array.from({ length: 21 }, (_, k) => k * 0.25).every((d) => !f.overlaps(x + d, z, data[o + R], ids[i]))) return { f, id: ids[i], x, z, r: data[o + R] };
+    }
+  }
+  throw new Error('no rolling rock with room in the square');
+}
+
+describe('rolling (surface decor design, 4)', () => {
+  it('rolls only rolling kinds from step to knee height', () => {
+    const { f, id } = rollingRock();
+    expect(rolls(f, id)).toBe(true);
+    let notRolling = 0, tooTall = 0;
+    for (let si = 46; si <= 54; si++) for (let sk = 46; sk <= 54; sk++) for (const pass of [BIG, SMALL] as const) {
+      const { data, ids } = f.liveSquare(si, sk, pass);
+      for (let i = 0; i < ids.length; i++) {
+        const o = i * STRIDE, h = data[o + H], kind = KINDS[data[o + KIND_AT]];
+        if (!kind.rolls) {
+          expect(rolls(f, ids[i])).toBe(false);
+          notRolling++;
+        } else if (h > T.decor.knee) {
+          expect(rolls(f, ids[i])).toBe(false);
+          tooTall++;
+        }
+      }
+    }
+    expect(notRolling).toBeGreaterThan(0);
+    expect(tooTall).toBeGreaterThan(0);
+  });
+
+  it('pushes a rock ahead of a walker and lets it roll to a stop on the flat', () => {
+    const { f, id, x, z, r } = rollingRock(), w = open(), roll = new Roller(), stopped: number[] = [];
+    const px = x - r - T.onFoot.radius - 0.01;
+    roll.nudge(f, w, px, 0, z, 1, 0, 1.2, 1 / 60);
+    expect(roll.list.map((l) => l.id)).toEqual([id]);
+    for (let t = 0; t < RL.time + 1 && roll.list.length; t += 1 / 60) roll.step(f, w, 1 / 60, stopped);
+    f.locate(id);
+    const moved = f.arr[f.off + X] - x;
+    // Pushed 6 cm clear, then from 1.2 m/s slowing at 1.2 m/s²: about 0.66 m on the flat.
+    expect(moved).toBeGreaterThan(0.45);
+    expect(moved).toBeLessThan(0.85);
+    expect(f.state.moved.has(id)).toBe(true);
+  });
+
+  it('runs on down a steep slope of a heavy world', () => {
+    // Falling 0.6 m a metre along +x: 3.8 × 0.6 × 0.6 = 1.37 m/s² downhill, more than its slowing.
+    const slope = (x: number) => -0.6 * (x - 1000);
+    const a = rollingRock(world(slope)), w = open(slope), roll = new Roller(), stopped: number[] = [];
+    const px = a.x - a.r - T.onFoot.radius - 0.01;
+    roll.nudge(a.f, w, px, slope(px), a.z, 1, 0, 1.2, 1 / 60);
+    for (let t = 0; t < RL.time + 1 && roll.list.length; t += 1 / 60) roll.step(a.f, w, 1 / 60, stopped);
+    a.f.locate(a.id);
+    expect(a.f.arr[a.f.off + X] - a.x).toBeGreaterThan(1);
+  });
+
+  it('never rolls into something solid: it stops at a wall', () => {
+    const { f, id, x, z, r } = rollingRock(), w = open(() => 0, x + r + 0.1), roll = new Roller(), stopped: number[] = [];
+    roll.nudge(f, w, x - r - T.onFoot.radius - 0.01, 0, z, 1, 0, 3, 1 / 60);
+    for (let t = 0; t < RL.time + 1 && roll.list.length; t += 1 / 60) roll.step(f, w, 1 / 60, stopped);
+    f.locate(id);
+    expect(f.arr[f.off + X] + r * 0.95).toBeLessThan(x + r + 0.1);
+  });
+
+  it('leaves a rock with no room where it was', () => {
+    const { f, id, x, z, r } = rollingRock(), w = open(() => 0, x + r * 0.95 + 0.005), roll = new Roller();
+    roll.nudge(f, w, x - r - T.onFoot.radius - 0.01, 0, z, 1, 0, 1.2, 1 / 60);
+    expect(roll.list).toEqual([]);
+    f.locate(id);
+    expect(f.arr[f.off + X]).toBe(x);
+  });
+
+  it('keeps its turn a unit quaternion', () => {
+    const { f, id, x, z, r } = rollingRock(), w = open(), roll = new Roller(), stopped: number[] = [];
+    roll.nudge(f, w, x - r - T.onFoot.radius - 0.01, 0, z, 1, 0, 1.2, 1 / 60);
+    for (let i = 0; i < 20; i++) roll.step(f, w, 1 / 60, stopped);
+    const q = f.turnOf(id);
+    expect(Math.hypot(...q)).toBeCloseTo(1, 6);
+  });
+});

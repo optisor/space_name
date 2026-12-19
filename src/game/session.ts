@@ -6,6 +6,7 @@ import { AimGlow } from './aimGlow';
 import { aimTag } from './hud';
 import { BuildMenu, backAction, clickAction, turnKeyTurns, wheelAction, type MenuPhase } from './buildMenu';
 import { TUNING as T } from '../data/tuning';
+import { Roller, type RollWorld } from '../decor/roll';
 import { DecorState } from '../decor/state';
 import type { RecipeId } from '../data/recipes';
 import { material, seals } from '../geology/materials';
@@ -467,6 +468,14 @@ export class GameSession {
    * build aiming and setting down use the still world: a moving thing in you pushes you sideways instead (leaveMoving).
    */
   private readonly solid: Solidity = withMoving(this.stillSolid, this.moving);
+  /** Knee-high rocks rolling (surface decor design, 4). */
+  private readonly roller = new Roller();
+  private readonly rollStopped: number[] = [];
+  /** What a rolling piece meets: the world without decor, with the moving shapes. */
+  private readonly rollWorld: RollWorld = {
+    solid: withMoving((x, y, z) => (this.shape.solid(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN)), this.moving),
+    gravity: 1, body: null,
+  };
   /** Solid things: an arm's claw a frame on, its capsules there, its pose, and a push (scratch: no allocation). */
   private readonly armAt: ArmPoint = { x: 0, y: 0, z: 0, yaw: 0, r: 0, h: 0, grip: 0 };
   private readonly armNext = new Float64Array(ARM_CAPS * CAP);
@@ -3115,6 +3124,11 @@ export class GameSession {
           this.leaveMoving();
           this.walk(dt, p);
         }
+        if (f && this.roller.list.length) {
+          this.rollWorld.body = this.aboard ? null : this.player;
+          this.rollWorld.gravity = typeOf(p).gravity;
+          this.roller.step(f, this.rollWorld, dt, this.rollStopped);
+        }
         this.stepGear(dt);
         this.stepMule(dt, typeOf(p).gravity);
         // Its shape where it now stands, for the walker and the camera (solid things); none while it waits unloaded.
@@ -3533,6 +3547,17 @@ export class GameSession {
     const net = this.arms?.net;
     env.carry = net && net.carryAt(pl.x, pl.y, pl.z, this.beltCarry) ? this.beltCarry : undefined;
     const m = this.moving, input = moveInput(held, this.yaw, this.move);
+    // Knee-high rocks ahead roll aside (surface decor design, 4).
+    const decor = this.scene.decor;
+    if (decor && pl.onGround) {
+      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+      const wx = fx * input.forward + rx * input.strafe, wz = fz * input.forward + rz * input.strafe, len = Math.hypot(wx, wz);
+      if (len > 1e-6) {
+        const speed = (input.run && !load.over ? O.run : O.walk) * this.walkKit.speed * load.move;
+        this.rollWorld.gravity = type.gravity;
+        this.roller.nudge(decor, this.rollWorld, pl.x, pl.y, pl.z, wx / len, wz / len, speed, dt);
+      }
+    }
     if (m.capCount > 0 || m.mule.on) pl.stepLeaving(dt, input, env, this.stillSolid, this.solid, load, this.walkKit);
     else pl.step(dt, input, env, this.solid, load, this.walkKit);
     // A step-up on the ground lifts the feet at once; the drawn eye eases after them. Slopes are followed as they are.
