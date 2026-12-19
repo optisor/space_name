@@ -1,0 +1,31 @@
+{
+  "board": "surface-decor",
+  "answers": [
+    {
+      "question": "Walking into rocks",
+      "pick": "B",
+      "choice": "Solid, small ones roll aside",
+      "note": ""
+    },
+    {
+      "question": "Which new decor do you want?",
+      "pick": "ABCDEFGH",
+      "choice": "Meteorites + Ice + Crystal geodes + Wind pillars + Basalt columns + Gas vents + Old probe wrecks + More boulders, pebbles and rubble",
+      "note": "and more"
+    },
+    {
+      "question": "What can you do with it?",
+      "pick": "ABCD",
+      "choice": "Break it for material + Read what is under it + Salvage wrecks + Tap vents",
+      "note": ""
+    },
+    {
+      "question": "How much more?",
+      "pick": "A",
+      "choice": "About 3× as much",
+      "note": "from x3 to x30 depending on the world and location\n"
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-19T06:10:46.143Z"
+}
