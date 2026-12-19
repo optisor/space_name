@@ -108,7 +108,7 @@ describe('rolling (surface decor design, 4)', () => {
     const slope = (x: number) => -1.5 * (x - 1000);
     const a = rollingRock(world(slope)), w = open(slope), roll = new Roller();
     a.f.locate(a.id);
-    const top = slope(a.x) + a.f.arr[a.f.off + H], px = a.x - a.r - T.onFoot.radius - 0.01;
+    const top = slope(a.x) + a.f.arr[a.f.off + H], px = a.x - a.r - T.onFoot.radius + 0.02;
     expect(slope(px)).toBeGreaterThanOrEqual(top - 0.1);
     roll.nudge(a.f, w, px, slope(px), a.z, 1, 0, 1.2, 1 / 60);
     expect(roll.list.map((l) => l.id)).toEqual([a.id]);
