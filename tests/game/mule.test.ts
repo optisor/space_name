@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Mule } from '../../src/game/mule';
-import { IN_LIFT, JUMPING, NO_JETS, ON_MULE, coolingText } from '../../src/game/muleJets';
+import { IN_LIFT, JUMPING, MULE_JETS_FITTED, NO_JETS, ON_MULE, coolingText, jetFlight } from '../../src/game/muleJets';
 import { ARM_FOLD } from '../../src/game/muleClimb';
 import { PathPlanner, Route, UP, WALK, type PathGround } from '../../src/game/mulePath';
 import { accel, stopReach, turnRate } from '../../src/game/muleDrive';
@@ -1803,5 +1803,31 @@ describe('mule jets (mule jets design)', () => {
     run(m, pit, 30, rim);
     expect(m.waiting).toBe(true);
     expect(Math.abs(m.x)).toBeLessThan(3);
+  });
+
+  it('saves its jets and their cooldown; an old record is fitted, a bad tier or wait is corrupt', () => {
+    const m = new Mule(1, 2, 3);
+    m.jets.tier = 2;
+    m.jets.wait = 12.5;
+    const j = JSON.parse(JSON.stringify(m));
+    expect(j).toMatchObject({ jets: 2, jetWait: 12.5 });
+    const r = Mule.fromJSON(j);
+    expect([r.jets.tier, r.jets.wait]).toEqual([2, 12.5]);
+    const { jets: _j, jetWait: _w, ...old } = j;
+    expect(Mule.fromJSON(old).jets.tier).toBe(MULE_JETS_FITTED);
+    expect(Mule.fromJSON(old).jets.wait).toBe(0);
+    for (const bad of [4, -1, 1.5, '3']) expect(() => Mule.fromJSON({ ...j, jets: bad })).toThrow('Mule is corrupt');
+    expect(() => Mule.fromJSON({ ...j, jetWait: -1 })).toThrow('Mule is corrupt');
+    expect(Mule.fitted(0, 0, 0).jets.tier).toBe(MULE_JETS_FITTED);
+    expect(new Mule(0, 0, 0).jets.tier).toBe(0);
+  });
+
+  it('is saved mid-jump where it lands, facing the way it jumped', () => {
+    const m = new Mule(0, 0, 0);
+    m.jets.plan = jetFlight(0, 0, 0, 0, 5, 2, 0);
+    m.jets.fly();
+    const j = JSON.parse(JSON.stringify(m));
+    expect([j.x, j.y, j.z]).toEqual([5, 2, 0]);
+    expect(j.heading).toBeCloseTo(-Math.PI / 2, 9);
   });
 });

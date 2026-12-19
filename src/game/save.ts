@@ -118,7 +118,7 @@ function v1ToV2(o: Record<string, unknown>, landers: readonly Vec3[] | undefined
   const at = landers?.[pad] ? new Lander(landers[pad]).spawnPoint() : pos;
   return {
     ...o, gear: V2_START, pack: new Cargo(Infinity).toJSON(), hold: hold.toJSON(),
-    mule: new Mule(at.x + T.gear.muleStart, at.y, at.z).toJSON(), crew: { left: crew.left, bodies },
+    mule: Mule.fitted(at.x + T.gear.muleStart, at.y, at.z).toJSON(), crew: { left: crew.left, bodies },
   };
 }
 

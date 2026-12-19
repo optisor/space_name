@@ -5,7 +5,7 @@ import { ARM_FOLD, restPose, climbPose, type ClimbPose } from './muleClimb';
 import { ARRIVE, PIVOT, Tracks, accel, cornerSpeed, stopReach, topSpeed, turn, turnRate } from './muleDrive';
 import { PathPlanner, Route, UP, WALK, touchesClimb, type PathGround } from './mulePath';
 import {
-  BURIED, CLIMBING, IN_LIFT, JUMPING, MuleJets, NO_JETS, coolingText, jetFlight, jetPath, jetSpots, jetTier, type JetPoint, type JetTier,
+  BURIED, CLIMBING, IN_LIFT, JUMPING, MAX_MULE_JETS, MULE_JETS_FITTED, MuleJets, NO_JETS, coolingText, jetFlight, jetPath, jetSpots, jetTier, type JetPoint, type JetTier,
 } from './muleJets';
 import type { Solidity } from './player';
 
@@ -1981,8 +1981,20 @@ export class Mule {
     return Math.hypot(p.x - this.x, p.y - this.y, p.z - this.z) <= reach;
   }
 
-  toJSON(): { v: 1; x: number; y: number; z: number; heading: number; mode: MuleMode; cargo: unknown } {
-    return { v: 1, x: this.x, y: this.y, z: this.z, heading: this.heading, mode: this.mode, cargo: this.cargo.toJSON() };
+  toJSON(): { v: 1; x: number; y: number; z: number; heading: number; mode: MuleMode; cargo: unknown; jets: number; jetWait: number } {
+    // Mid-jump it is saved where it lands, facing the way it jumped (mule jets design, 5).
+    const f = this.jets.flight;
+    return {
+      v: 1, x: f ? f.x1 : this.x, y: f ? f.y1 : this.y, z: f ? f.z1 : this.z, heading: f ? f.h1 : this.heading, mode: this.mode,
+      cargo: this.cargo.toJSON(), jets: this.jets.tier, jetWait: this.jets.wait,
+    };
+  }
+
+  /** A new mule as you have it for now: fitted with jets (mule jets design, 4). */
+  static fitted(x: number, y: number, z: number): Mule {
+    const m = new Mule(x, y, z);
+    m.jets.tier = MULE_JETS_FITTED;
+    return m;
   }
 
   static fromJSON(j: unknown): Mule {
@@ -1990,11 +2002,16 @@ export class Mule {
     const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     if (!o || typeof o !== 'object' || o.v !== 1 || !num(o.x) || !num(o.y) || !num(o.z) || !num(o.heading)
       || (o.mode !== 'follow' && o.mode !== 'stay')) throw new Error('Mule is corrupt');
+    // A record from before jets is the mule you have: fitted for now (mule jets design, 4 and 5).
+    const jets = o.jets === undefined ? MULE_JETS_FITTED : o.jets, wait = o.jetWait === undefined ? 0 : o.jetWait;
+    if (!num(jets) || !Number.isInteger(jets) || jets < 0 || jets > MAX_MULE_JETS || !num(wait) || wait < 0) throw new Error('Mule is corrupt');
     const cargo = Cargo.fromJSON(o.cargo);
     if (cargo.limitKg !== G.muleKg) throw new Error('Mule is corrupt');
     const m = new Mule(o.x, o.y, o.z);
     m.heading = o.heading;
     m.mode = o.mode;
+    m.jets.tier = jets;
+    m.jets.wait = Math.min(wait, J.cooldown);
     for (const st of cargo.stacks) m.cargo.stacks.push(st);
     return m;
   }

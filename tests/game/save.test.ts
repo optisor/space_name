@@ -10,6 +10,7 @@ import { packIdsIn, put, startLocker } from '../../src/game/equipment';
 import { Gear } from '../../src/game/gear';
 import { Lander } from '../../src/game/lander';
 import { Mule } from '../../src/game/mule';
+import { MULE_JETS_FITTED } from '../../src/game/muleJets';
 import { Oxygen } from '../../src/game/oxygen';
 import { ShipAir } from '../../src/game/shipAir';
 import { decodePlayer, encodePlayer, type PlayerRecord } from '../../src/game/save';
@@ -284,6 +285,11 @@ describe('player record', () => {
       expect([r.mule.x, r.mule.y, r.mule.z]).toEqual([s.x + 3, s.y, s.z]);
       const q = decodePlayer(bytes(v1(inventory([]), inventory([]), inventory([]))));
       expect([q.mule.x, q.mule.y, q.mule.z]).toEqual([13.5, -20, 30]);
+    });
+
+    it('fits the converted mule with the jets every mule has for now (mule jets design, 4)', () => {
+      const r = decodePlayer(bytes(v1(inventory([]), inventory([]), inventory([]))), landers);
+      expect(r.mule.jets.tier).toBe(MULE_JETS_FITTED);
     });
 
     it('raises the hold limit rather than drop items', () => {

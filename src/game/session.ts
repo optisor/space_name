@@ -741,7 +741,7 @@ export class GameSession {
       this.gear = new Gear();
       this.crew = Crew.start(() => this.gear.newPack());
       this.lander.locker = startLocker(() => this.gear.newPack());
-      this.mule = new Mule(s.x + G.muleStart, this.groundAt({ x: s.x + G.muleStart, y: s.y, z: s.z }).y, s.z);
+      this.mule = Mule.fitted(s.x + G.muleStart, this.groundAt({ x: s.x + G.muleStart, y: s.y, z: s.z }).y, s.z);
       this.oxygen = new Oxygen();
       this.shipAir = ShipAir.full();
       this.base = new Base();
