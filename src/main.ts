@@ -3,6 +3,7 @@ import './game/game.css';
 import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
+import { MAX_MULE_JETS } from './game/muleJets';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
 import { EquipmentScreen } from './game/equipmentScreen';
@@ -73,6 +74,7 @@ hudRoot.insertAdjacentHTML('beforeend', `
     <b>Debug</b>
     <label>Tier <select id="debug-tier"></select></label>
     <label>Charge size <select id="debug-charge"></select></label>
+    <label>Mule jets <select id="debug-jets"></select></label>
     <label><input type="checkbox" id="debug-free" checked> Free building</label>
   </div>`);
 hudRoot.hidden = true;
@@ -332,6 +334,10 @@ hud.onChooseGroup = (g) => session.chooseGroup(g);
   charge.innerHTML = Array.from({ length: T.blockDig.chargeMax - T.blockDig.chargeMin + 1 }, (_, i) => `<option>${T.blockDig.chargeMin + i}</option>`).join('');
   tier.onchange = () => session.setTier(tier.value ? Number(tier.value) : null);
   charge.onchange = () => session.setChargeSize(Number(charge.value));
+  // Mule jets (mule jets design, 4): None or Jets 1 to 3, to try every tier until the commerce module sells them.
+  const jets = $<HTMLSelectElement>('debug-jets');
+  jets.innerHTML = Array.from({ length: MAX_MULE_JETS + 1 }, (_, i) => `<option value="${i}">${i === 0 ? 'None' : `Jets ${i}`}</option>`).join('');
+  jets.onchange = () => session.setMuleJets(Number(jets.value));
   const free = $<HTMLInputElement>('debug-free');
   free.onchange = () => {
     session.freeBuild = free.checked;
@@ -341,6 +347,7 @@ hud.onChooseGroup = (g) => session.chooseGroup(g);
     d.hidden = !d.hidden;
     tier.value = session.tierOverride === null ? '' : String(session.tierOverride);
     charge.value = String(session.chargeSize);
+    jets.value = String(session.mule.jets.tier);
     free.checked = session.freeBuild;
   };
 }
@@ -358,6 +365,7 @@ if (import.meta.env.DEV) {
     game: {
       session, scene: session.scene,
       debugMule: () => session.debugMule(),
+      debugMuleJump: () => session.debugMuleJump(),
       debugGive: (material: number, n: number) => session.debugGive(material, n),
       debugBattery: (charge: number) => session.debugBattery(charge),
       debugBase: () => session.debugBase(),

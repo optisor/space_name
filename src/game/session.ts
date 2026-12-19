@@ -76,6 +76,7 @@ import { handTool, handsView, itemTitle, moveKit, slotView, stepOutRefusal, swap
 import { ModelMaterials } from './itemModels';
 import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
+import { AUTO_JUMP, JET_FAR, JET_LOOK, JUMPED, MAX_MULE_JETS, NOWHERE, NOWHERE_AUTO, ON_MULE } from './muleJets';
 import { CAP } from './capsule';
 import { ALL_ARMS, ARM_CAPS, MovingShapes, armCapsules, capsPush, mulePush, muleNudges, withMoving, type Push } from './movingShapes';
 import { MuleGround } from './muleGround';
@@ -136,7 +137,7 @@ export interface HudState {
   bodyAimed: boolean;
   lander: { dist: number; bearing: number };   // bearing: radians relative to the view, 0 = ahead
   bodies: { dist: number; bearing: number }[];
-  mule: { state: 'Following' | 'Staying' | 'Stuck' | 'Waiting'; kg: number; dist: number; bearing: number; near: boolean; load: CargoLine[] };
+  mule: { state: 'Following' | 'Staying' | 'Stuck' | 'Waiting' | 'Jumping'; kg: number; dist: number; bearing: number; near: boolean; load: CargoLine[] };
   aimed: { name: string; crack: number } | null;
   /** The aimed drop: "Granite block · 2.7 t". */
   drop: string | null;
@@ -482,6 +483,17 @@ export class GameSession {
   private readonly muleCovers = {
     covers: (x: number, z: number, m: number) => this.shape.covers(x, z, m) || (this.scene.decor?.tallAt(x, z, m, T.gear.muleStep) ?? false),
   };
+  /**
+   * Where a mule's jump may not land (mule jets design, 2): the base's pieces and tall decor (the planner's walls) or a
+   * lift's run, within the footprint's half diagonal plus muleJets.margin.
+   */
+  private readonly muleNoLand = (x: number, z: number): boolean => {
+    const r = Math.hypot(G.muleLength, G.muleWidth) / 2 + G.muleJets.margin;
+    if (this.muleCovers.covers(x, z, r)) return true;
+    for (const l of this.base.lifts) if (x >= l.x - r && x <= l.x + l.size + r && z >= l.z - r && z <= l.z + l.size + r) return true;
+    return false;
+  };
+
   /**
    * What the player and the shoulder camera move against: the still world and the moving shapes. Unstick, the roof,
    * build aiming and setting down use the still world: a moving thing in you pushes you sideways instead (leaveMoving).
@@ -1007,6 +1019,27 @@ export class GameSession {
     this.dirty = true;
   }
 
+  /**
+   * J, or Jump on the mule's tab (mule jets design, 1): the mule looks for a place to land toward you and jumps. Null
+   * when it starts; else why not, which is also said.
+   */
+  muleJump(): string | null {
+    const why = this.muleReady ? this.mule.jump(this.player) : JET_FAR;
+    this.onMessage(why ?? JET_LOOK, why !== null);
+    return why;
+  }
+
+  /** The debug panel's mule jets, 0 (a basic mule) to 3 (saved with the mule). */
+  setMuleJets(n: number): void {
+    this.mule.jets.tier = Math.max(0, Math.min(MAX_MULE_JETS, Math.round(n)));
+    this.dirty = true;
+  }
+
+  /** Browser checks: presses J. */
+  debugMuleJump(): string | null {
+    return this.muleJump();
+  }
+
   /** What the equipment screen works on (equipment design, 5; hold design, 1). */
   equipSource(): EquipSource {
     return {
@@ -1256,11 +1289,12 @@ export class GameSession {
   }
 
   /** Browser checks: the mule's state. */
-  debugMule(): { x: number; y: number; z: number; heading: number; mode: string; parked: number | null; stuck: boolean; ready: boolean; plans: number; waiting: boolean; climbing: boolean; speed: number; left: number; right: number; dist: number; kg: number; stacks: { item: ItemKind; count: number; kg: number }[] } {
+  debugMule(): { x: number; y: number; z: number; heading: number; mode: string; parked: number | null; stuck: boolean; ready: boolean; plans: number; waiting: boolean; climbing: boolean; jets: number; jetWait: number; jumping: boolean; looking: boolean; speed: number; left: number; right: number; dist: number; kg: number; stacks: { item: ItemKind; count: number; kg: number }[] } {
     const m = this.mule, pl = this.player;
     return {
       x: m.x, y: m.y, z: m.z, heading: m.heading, mode: m.mode, parked: m.parkedOn, stuck: m.stuck, ready: this.muleReady,
       plans: m.plans, waiting: m.waiting, climbing: m.climbing,
+      jets: m.jets.tier, jetWait: m.jets.wait, jumping: m.jets.flight !== null, looking: m.jets.looking,
       speed: m.tracks.speed, left: m.tracks.left, right: m.tracks.right,
       dist: Math.hypot(m.x - pl.x, m.y - pl.y, m.z - pl.z), kg: m.cargo.kg(),
       stacks: m.cargo.stacks.map((s) => ({ item: s.item, count: s.count, kg: s.kg })),
@@ -1690,6 +1724,9 @@ export class GameSession {
         break;
       case 'pickup':
         this.pickup();
+        break;
+      case 'muleJump':
+        this.muleJump();
         break;
       case 'mule': {
         const m = this.mule.toggle();
@@ -2514,6 +2551,7 @@ export class GameSession {
         return true;
       case 'camera':
       case 'mule':
+      case 'muleJump':
       case 'debug':
         return false;
       default:
@@ -2673,7 +2711,7 @@ export class GameSession {
       get drops() { return self.scene.dig?.drops.items ?? null; },
       get items() { return self.groundItems.items; },
       // The mule rides a big lift (edit and big lift, 4) while it is stepped.
-      get mule() { return self.muleReady ? self.mule : null; },
+      get mule() { return self.muleReady && self.mule.jets.flight === null ? self.mule : null; },
       open: (x: number, y: number, z: number) => self.powerOpen(x, y, z),
       muleTrapped: () => self.onMessage("The mule can't get out here", true),
       // A lift set to wait at the surface (equipment screens) goes back to its top stop (y1, the last of its stops) once
@@ -3429,15 +3467,23 @@ export class GameSession {
     if (!ground) return;
     m.blockers = this.muleBlock;
     const pl = this.player, riding = !this.aboard && this.moving.onMule(pl.x, pl.y, pl.z), x0 = m.x, z0 = m.z;
+    // Jets (mule jets design, 2 and 6): no jump starts while you stand on it; none lands on the base or in a lift.
+    m.jetVeto = riding ? ON_MULE : null;
+    m.noLand = this.muleNoLand;
     m.step(dt, pl, this.stillSolid, ground, gravity);
     const net = this.arms?.net;
     if (net && net.carryAt(m.x, m.y, m.z, this.muleCarry)) m.carryAlong(this.stillSolid, this.muleCarry.x * dt, this.muleCarry.z * dt);
     this.moving.syncMule(m);
     // Parked, or just stepped off a cage (a jump of a metre or two): it does not nudge or carry you (final review).
-    const nudges = muleNudges(m.parked, this.muleWasParked);
+    const nudges = muleNudges(m.parked, this.muleWasParked) && m.jets.flight === null;
     this.muleWasParked = m.parked;
     if (!this.aboard && nudges) this.afterMule(dt, riding, m.x - x0, m.z - z0);
-    if (m.stuck && !this.muleWasStuck) this.onMessage('Mule stuck: dig a way, build a ramp, or go back to it', true);
+    // Jets (mule jets design, 7): a take-off and a look that found nowhere are said once; a stuck mule whose jets are
+    // starting says so as it jumps instead of the old message.
+    const jets = m.jets, news = jets.take();
+    if (news === 'jumped') this.onMessage(jets.auto ? AUTO_JUMP : JUMPED);
+    else if (news === 'nowhere') this.onMessage(jets.auto ? NOWHERE_AUTO : NOWHERE, true);
+    if (m.stuck && !this.muleWasStuck && !jets.looking && jets.flight === null) this.onMessage('Mule stuck: dig a way, build a ramp, or go back to it', true);
     this.muleWasStuck = m.stuck;
   }
 
@@ -3626,7 +3672,13 @@ export class GameSession {
   private drawMule(): void {
     const md = this.muleModel, m = this.mule, d = this.muleDrawn;
     if (!md) return;
-    if (m.climbing) {
+    md.setJets(m.jets.flame);
+    if (m.jets.flight) {
+      // In the air (mule jets design, 3): level, facing the way it flies; tilted to the ground again once down.
+      md.root.position.set(m.x, m.y, m.z);
+      md.root.rotation.set(0, m.heading, 0);
+      d.x = NaN;
+    } else if (m.climbing) {
       md.root.position.set(m.x, m.y, m.z);
       md.root.rotation.set(m.pose.pitch, m.heading, 0);
       // Tilted to the ground again once it is down.
@@ -3998,7 +4050,7 @@ export class GameSession {
       lander: this.bearingTo(l.x, l.z, l.y),
       bodies: this.bodyBearings(),
       mule: {
-        state: m.stuck ? 'Stuck' : m.waiting ? 'Waiting' : m.mode === 'follow' ? 'Following' : 'Staying',
+        state: m.jets.flight ? 'Jumping' : m.stuck ? 'Stuck' : m.waiting ? 'Waiting' : m.mode === 'follow' ? 'Following' : 'Staying',
         kg: m.cargo.kg(), dist: mb.dist, bearing: mb.bearing, near: !!near, load: this.lines(m.cargo, ids),
       },
       aimed: !panel && a && info?.exists && damage

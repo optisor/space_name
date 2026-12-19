@@ -7,6 +7,8 @@ describe('keys', () => {
     expect(keyAction('KeyX')).toBe('remove');
     expect(keyAction('Digit1')).toBe('belt1');
     expect(keyAction('KeyM')).toBe('move');
+    expect(keyAction('KeyG')).toBe('mule');
+    expect(keyAction('KeyJ')).toBe('muleJump');
     for (const c of ['Digit5', 'Digit6', 'Digit7', 'Digit9', 'Digit0', 'Minus', 'Equal']) expect(keyAction(c)).toBeNull();
     expect(keyAction('BracketLeft')).toBeNull();
   });
