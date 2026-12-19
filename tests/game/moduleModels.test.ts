@@ -42,6 +42,7 @@ describe('machine models', () => {
       expect([m.reactorLight!.run.visible, m.reactorLight!.hot.visible, m.reactorLight!.off.visible]).toEqual([false, true, false]);
     }
     expect(buildModule('enricher', mats).reactorLight).toBeUndefined();
+    expect(buildModule('venttap', mats).reactorLight).toBeUndefined();
   });
 
   it('sets the legs and unfolds the body', () => {

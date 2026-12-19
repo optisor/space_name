@@ -570,6 +570,28 @@ describe('the base runs its power through networks', () => {
     expect(base.network.machines[1]).toEqual({ name: 'Water extractor 1', text: 'Melting ice · 2.0 kW' });
   });
 
+  it('runs a vent tap through a network: water with no ice (surface decor design, 8)', () => {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    base.add({ kind: 'venttap', x: 10.5, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] });
+    const pole = base.addPole({ x: 7, y: 0, z: -2, bracket: false, fromKit: true }).id;
+    base.addWire(solar, pole);
+    base.step(1, 1, () => 0);
+    expect(base.water).toBeCloseTo(T.decor.vent.kgPerH * H, 9);
+    expect(base.network.machines[1]).toEqual({ name: 'Vent tap 1', text: 'Tapping · 1.0 kW' });
+  });
+
+  it('stops a vent tap at its Stop at share of the water store', () => {
+    const base = new Base();
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    base.add({ kind: 'venttap', x: 10.5, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] });
+    base.addWire(solar, base.addPole({ x: 7, y: 0, z: -2, bracket: false, fromKit: true }).id);
+    base.water = T.base.waterMaxKg;
+    base.step(1, 1, () => 0);
+    expect(base.water).toBe(T.base.waterMaxKg);
+    expect(base.network.machines[1].text).toBe('Water store full');
+  });
+
   it('taking away a lit lamp bumps powerRevision', () => {
     const { base, lamps } = lit();
     base.step(1, 1, () => 0);

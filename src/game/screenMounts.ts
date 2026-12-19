@@ -30,6 +30,8 @@ const MOUNTS: { readonly [K in ModuleKind]: ScreenMount } = {
   bigreactor: { x: 0.25, y: 1.5, z: -3.01, yaw: Math.PI },
   // The enricher's −x face, away from its arm on +x.
   enricher: { x: -MODULES.enricher.half.x - 0.01, y: 1.0, z: 0, yaw: -Math.PI / 2 },
+  // The vent tap's −x face, as the extractor's.
+  venttap: { x: -MODULES.venttap.half.x - 0.01, y: 1.0, z: 0, yaw: -Math.PI / 2 },
 };
 
 /** A machine's screen mount, by its kind (the two reactors share a screen kind but not a mount). */

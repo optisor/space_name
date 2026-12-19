@@ -89,6 +89,7 @@ export function takesItem(t: TakesIn, kind: 'block' | 'ore'): boolean {
 export function screenKind(kind: BuildKind): ScreenKind | null {
   switch (kind) {
     case 'battery': case 'solar': case 'extractor': case 'generator': case 'storage': case 'lift': case 'enricher': return kind;
+    case 'venttap': return 'extractor';
     case 'biglift': return 'lift';
     case 'smr': case 'bigreactor': return 'reactor';
     default: return null;

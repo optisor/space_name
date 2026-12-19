@@ -23,6 +23,7 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   smr: { hx: MODULES.smr.half.x, hz: MODULES.smr.half.z, height: MODULES.smr.height },
   bigreactor: { hx: MODULES.bigreactor.half.x, hz: MODULES.bigreactor.half.z, height: MODULES.bigreactor.height },
   enricher: { hx: MODULES.enricher.half.x, hz: MODULES.enricher.half.z, height: MODULES.enricher.height },
+  venttap: { hx: MODULES.venttap.half.x, hz: MODULES.venttap.half.z, height: MODULES.venttap.height },
   hatch: { hx: B.hatch.size[0] / 2, hz: B.hatch.size[2] / 2, height: B.hatch.size[1] },
   builder: { hx: B.builder.size[0] / 2, hz: B.builder.size[2] / 2, height: B.builder.size[1] },
   port: { hx: LP.size[0] / 2, hz: LP.size[2] / 2, height: LP.size[1] },

@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
+import { NO_VENT } from '../decor/build';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import {
@@ -230,6 +231,16 @@ export class BuildMode {
       l.yaw = this.yaw;
       l.kind = kind;
       l.rev = base.revision;
+      // A vent tap snaps onto the untapped vent near the aim, and stands nowhere else (surface decor design, 8).
+      if (kind === 'venttap') {
+        const v = env.vent?.(hit) ?? null;
+        if (!v) {
+          this.placement = { ...plan(base, kind, hit, this.yaw, env.place), why: NO_VENT };
+          this.show(this.placement, base);
+          return this.placement;
+        }
+        hit = v;
+      }
       this.placement = kind === 'hatch' ? planHatch(base, hit, dirFacing(this.yaw), env.hatch)
         : kind === 'belt' ? beltOrAbove(base, hit, beltDir(this.yaw), env.belt)
         : kind === 'upbelt' ? planUpBelt(base, hit, beltDir(this.yaw), env.belt)

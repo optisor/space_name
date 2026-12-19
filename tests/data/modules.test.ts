@@ -5,7 +5,8 @@ import {
 
 describe('machines and the kit', () => {
   it('lists the three machines with the spec sizes and power', () => {
-    expect(MODULE_KINDS).toEqual(['solar', 'extractor', 'generator', 'storage', 'battery', 'smr', 'bigreactor', 'enricher']);
+    expect(MODULE_KINDS).toEqual(['solar', 'extractor', 'generator', 'storage', 'battery', 'smr', 'bigreactor', 'enricher', 'venttap']);
+    expect(MODULES.venttap).toEqual({ kind: 'venttap', name: 'Vent tap', half: { x: 0.9, z: 0.9 }, height: 2.2, kw: 1, legs: 0.85 });
     for (const k of MODULE_KINDS) expect(MODULES[k].kind).toBe(k);
     expect([2 * MODULES.solar.half.x, 2 * MODULES.solar.half.z]).toEqual([4, 2.5]);
     expect(2 * MODULES.extractor.half.x).toBe(2.5);
@@ -24,13 +25,14 @@ describe('machines and the kit', () => {
 
   it('groups every build kind exactly once, in the bar order', () => {
     expect(BUILD_GROUPS.map((g) => g.name)).toEqual(['Power & light', 'Machines', 'Moving things', 'Rooms']);
-    expect(BUILD_GROUPS.map((g) => g.kinds)).toEqual([['solar', 'battery', 'pole', 'lamp', 'polelamp', 'smr', 'bigreactor'], ['extractor', 'generator', 'storage', 'enricher'], ['belt', 'upbelt', 'lift', 'biglift'], ['hatch']]);
+    expect(BUILD_GROUPS.map((g) => g.kinds)).toEqual([['solar', 'battery', 'pole', 'lamp', 'polelamp', 'smr', 'bigreactor'], ['extractor', 'generator', 'storage', 'enricher', 'venttap'], ['belt', 'upbelt', 'lift', 'biglift'], ['hatch']]);
     expect([...BUILD_GROUPS.flatMap((g) => g.kinds)].sort()).toEqual([...BUILD_KINDS].sort());
   });
 
   it('builds machines and hatches from a starter kit; base part 1 modules are only names now', () => {
-    expect(BUILD_KINDS).toEqual(['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher']);
-    expect(STARTER_KIT).toEqual({ solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2, belt: 100, pole: 20, battery: 2, lamp: 20, polelamp: 10, upbelt: 30, lift: 1, biglift: 1, smr: 1, bigreactor: 0, enricher: 1 });
+    expect(BUILD_KINDS).toEqual(['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap']);
+    expect(STARTER_KIT).toEqual({ solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2, belt: 100, pole: 20, battery: 2, lamp: 20, polelamp: 10, upbelt: 30, lift: 1, biglift: 1, smr: 1, bigreactor: 0, enricher: 1, venttap: 1 });
+    expect(BUILD_NAMES.venttap).toBe('Vent tap');
     expect([BUILD_NAMES.smr, BUILD_NAMES.bigreactor, BUILD_NAMES.enricher]).toEqual(['Small reactor', 'Reactor', 'Enricher']);
     expect([BUILD_NAMES.pole, BUILD_NAMES.battery, BUILD_NAMES.lamp, BUILD_NAMES.polelamp, BUILD_NAMES.upbelt, BUILD_NAMES.lift, BUILD_NAMES.biglift])
       .toEqual(['Power pole', 'Battery', 'Wall lamp', 'Pole lamp', 'Upright belt', 'Lift', 'Big lift']);

@@ -221,6 +221,14 @@ function enricher(base: Base, id: number, w: StatusWorld, title: ScreenLine): Pi
   return { kind: 'enricher', name: '', world: [title, state, tray, ore], full };
 }
 
+/** A vent tap: the extractor's screen with no ice, its running line the water it makes. */
+function ventTap(base: Base, id: number, title: ScreenLine): PieceStatus {
+  const kw = base.power.granted.get(id) ?? 0, st = base.machineState(id);
+  const water: ScreenLine = { text: `Water ${ofText(base.water, B.waterMaxKg, ' / ')}`, bar: base.water / B.waterMaxKg };
+  const line = (withKW: boolean): ScreenLine => st === 'running' ? { text: withKW ? `Tapping · ${T.decor.vent.kgPerH} kg/h` : 'Tapping' } : stateLine(base, id, st, 'extractor', kw, false);
+  return { kind: 'extractor', name: '', world: [title, line(true), water], full: [line(false), { text: `Using ${kw1(kw)}` }, { text: `Makes ${T.decor.vent.kgPerH} kg/h` }, water] };
+}
+
 export function pieceStatus(base: Base, id: number, w: StatusWorld): PieceStatus | null {
   if (!base.screenShown(id)) return null;
   const kind = base.screenKindOf(id), name = pieceName(base, id);
@@ -230,7 +238,7 @@ export function pieceStatus(base: Base, id: number, w: StatusWorld): PieceStatus
   switch (kind) {
     case 'battery': s = battery(base, id, title); break;
     case 'solar': s = solar(base, id, w, title); break;
-    case 'extractor': s = extractor(base, id, w, title); break;
+    case 'extractor': s = base.get(id)?.kind === 'venttap' ? ventTap(base, id, title) : extractor(base, id, w, title); break;
     case 'generator': s = generator(base, id, title); break;
     case 'storage': s = storage(base, id, w, title); break;
     case 'reactor': s = reactor(base, id, title); break;

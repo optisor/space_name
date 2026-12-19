@@ -4,10 +4,12 @@ import { MATERIALS } from '../geology/materials';
 import { health } from '../voxel/damage';
 import type { Pickup } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import { KINDS, NONE, WORLD_ROCK, materialOf, oreOf } from './kinds';
+import { KIND, KINDS, NONE, WORLD_ROCK, materialOf, oreOf } from './kinds';
 import { KIND_AT, STRIDE, X, Y, Z, reachOf, volumeOf } from './shape';
 
 const D = T.decor;
+/** Blocks of probe alloy a broken wreck gives, whatever its volume (design, 5). */
+const WRECK_BLOCKS = 2;
 export const CRUMBLED = 'Too small to keep: it crumbled';
 
 /** What a broken group gives (surface decor design, 5). */
@@ -20,7 +22,7 @@ export function groupYield(members: Float32Array, typeId: PlanetTypeId, palette:
   for (let o = 0; o < members.length; o += STRIDE) {
     const v = volumeOf(members, o), m = materialOf(members[o + KIND_AT], typeId);
     vol += v;
-    const n = m === NONE ? 0 : Math.min(Math.round(v), D.maxBlocks - total);
+    const n = m === NONE ? 0 : Math.min(members[o + KIND_AT] === KIND.wreck ? WRECK_BLOCKS : Math.round(v), D.maxBlocks - total);
     if (n <= 0) continue;
     total += n;
     const b = blocks.find((x) => x.material === m);

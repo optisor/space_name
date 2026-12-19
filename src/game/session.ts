@@ -776,6 +776,19 @@ export class GameSession {
     // Decor under the base is hidden (surface decor design, 9); a change of decor tells the mule and whatever rests
     // there, and is saved. Restored whatever the pad: the decor belongs to the planet.
     s.setDecorCovers((x, z) => this.shape.covers(x, z, 0.1));
+    // Plumes rise from the live vents near the camera and from every vent tap's stack top (design, 8).
+    const plumes: { x: number; y: number; z: number }[] = [], ids: number[] = [];
+    s.setDecorVents(() => {
+      plumes.length = 0;
+      const f = s.decor, c = s.camera.position;
+      if (f) {
+        for (const id of f.near(c.x, c.z, T.decor.vent.puffRange, ids)) {
+          if (f.locate(id) && f.arr[f.off + KIND_AT] === KIND.vent && f.live(id)) plumes.push({ x: f.arr[f.off + X], y: f.arr[f.off + Y], z: f.arr[f.off + Z] });
+        }
+      }
+      for (const m of this.base.modules) if (m.kind === 'venttap') plumes.push({ x: m.x, y: m.y + 3.2, z: m.z });
+      return plumes;
+    });
     s.setDecorState(r?.decor ?? new DecorState());
     this.watchDecor();
     this.refreshKit();
@@ -2502,7 +2515,12 @@ export class GameSession {
       // Big decor refuses a piece; the vent tap alone stands over a vent (surface decor design, 9).
       decor: (p) => {
         const f = this.scene.decor;
-        return f ? decorRefusal(f, placementBox(p, this.footBox), false) : null;
+        return f ? decorRefusal(f, placementBox(p, this.footBox), placementKind(p) === 'venttap') : null;
+      },
+      vent: (at) => {
+        const f = this.scene.decor, id = f ? f.ventNear(at.x, at.z, T.decor.vent.snap) : -1;
+        if (!f || id < 0 || !f.locate(id)) return null;
+        return { x: f.arr[f.off + X], y: f.arr[f.off + Y], z: f.arr[f.off + Z] };
       },
       aimCell: () => this.scene.dig?.aim(cam.position, dir, T.base.reach)?.place ?? null,
       // Where a block would go: the aimed partial ground itself, unless it is kept for a piece (conveyor belts, 2); the

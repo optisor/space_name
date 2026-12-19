@@ -60,7 +60,7 @@ export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, nu
   // Upright belt and lift (mines stages 3 and 4): from the side, a little above.
   upbelt: [1, 0.5, 1.2], lift: [1, 0.5, 1.2], biglift: [1, 0.5, 1.2],
   // Reactors (reactors design): the two reactors from −z, where both screens are; the enricher from the front.
-  smr: [1.1, 0.8, -1.2], bigreactor: [0.9, 0.6, -1.2], enricher: [1, 0.8, 1.2],
+  smr: [1.1, 0.8, -1.2], bigreactor: [0.9, 0.6, -1.2], enricher: [1, 0.8, 1.2], venttap: [1, 0.8, 1.2],
 };
 
 /** An airlock hatch's model: the frame, the door and a status screen on each face (front first). */
@@ -230,6 +230,18 @@ function enricher(g: THREE.Group, m: ModelMaterials): void {
   part(new THREE.BoxGeometry(0.25, 0.1, 0.04), m.get(C.glow, { glow: true }), g, 0, 0.9, d.half.z + 0.02);
 }
 
+/** The vent tap: a squat domed hood, a ring of condenser fins round its upper half and a stack rising from the top. */
+function ventTap(g: THREE.Group, m: ModelMaterials): void {
+  const hull = m.get(C.hull, { rough: 0.6 }), fin = m.get(C.dark, { metal: 0.4, rough: 0.5 });
+  part(new THREE.CylinderGeometry(0.85, 0.85, 1.2, 20), hull, g, 0, 0.6, 0);
+  part(new THREE.SphereGeometry(0.85, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), hull, g, 0, 1.2, 0).scale.y = 0.3;
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6, f = part(new THREE.BoxGeometry(0.05, 0.6, 0.3), fin, g, Math.sin(a) * 0.87, 0.9, Math.cos(a) * 0.87);
+    f.rotation.y = a;
+  }
+  part(new THREE.CylinderGeometry(0.075, 0.075, 1, 8), m.get(C.tank, { metal: 0.5, rough: 0.35 }), g, 0, 1.8, 0);
+}
+
 /**
  * A source's mast (mines stage 2): a thin post standing mastOut past its +x side from its floor to the socket at
  * mastHeight, joined to the side by a strut. The socket's middle is the access point. The mast is a group named 'mast'.
@@ -274,6 +286,7 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   else if (kind === 'smr') smr(body, mats);
   else if (kind === 'bigreactor') bigReactor(body, mats);
   else if (kind === 'enricher') enricher(body, mats);
+  else if (kind === 'venttap') ventTap(body, mats);
   else generator(body, mats);
   let plane: THREE.Mesh | undefined;
   const parts: THREE.Mesh[] = [];

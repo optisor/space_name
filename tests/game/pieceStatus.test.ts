@@ -9,7 +9,7 @@ import { WATER_ORE } from '../../src/data/modules';
 import type { ArmDoing } from '../../src/game/arms';
 import type { ItemKind } from '../../src/game/mass';
 
-const mod = (b: Base, kind: 'battery' | 'solar' | 'extractor' | 'generator' | 'storage', x = 0) =>
+const mod = (b: Base, kind: 'battery' | 'solar' | 'extractor' | 'generator' | 'storage' | 'venttap', x = 0) =>
   b.add({ kind, x, y: 0, z: 0, yaw: 0, legs: [0, 0, 0, 0], fromKit: true } as never);
 const world = (o: Partial<StatusWorld> = {}): StatusWorld => ({
   sun: 0.8, holdIce: 3, nameOf: (i: ItemKind) => (i.kind === 'block' ? (i.material === BASALT ? 'Basalt' : 'Iron ore') : 'Thing'),
@@ -108,6 +108,18 @@ describe('pieceStatus', () => {
     expect(pieceStatus(b, id, world())!.world[0].text).toBe('WATER EXTRACTOR 1 \u00b7 Stop at 90%');
     b.setSetting(id, 'on', false);
     expect(pieceStatus(b, id, world())!.world[0].text).toBe('WATER EXTRACTOR 1 \u00b7 Off \u00b7 Stop at 90%');
+    vi.restoreAllMocks();
+  });
+
+  it('vent tap: Tapping, no ice line', () => {
+    const b = new Base(), id = mod(b, 'venttap').id;
+    vi.spyOn(b, 'machineState').mockReturnValue('running');
+    setPower(b, { granted: new Map([[id, 1]]) });
+    const r = pieceStatus(b, id, world())!;
+    expect(r.world[1].text).toBe('Tapping \u00b7 8 kg/h');
+    expect(r.world.some((l) => l.text.startsWith('Ice'))).toBe(false);
+    vi.spyOn(b, 'machineState').mockReturnValue('waterFull');
+    expect(pieceStatus(b, id, world())!.world[1].text).toBe('Water store full');
     vi.restoreAllMocks();
   });
 

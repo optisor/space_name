@@ -17,6 +17,11 @@ describe('breaking decor (surface decor design, 5)', () => {
     expect(groupYield(g(p(KIND.rock, 3, 3)), 'giant', []).blocks).toEqual([{ material: BASALT, n: T.decor.maxBlocks }]);
   });
 
+  it('gives a broken wreck 2 blocks of probe alloy, not its volume\'s', () => {
+    const y = groupYield(g(p(KIND.wreck, 1.2, 1.2)), 'moon', []);
+    expect(y.blocks.reduce((s, b) => s + b.n, 0)).toBe(2);
+  });
+
   it('gives a meteorite iron-nickel and one nickel lump where the palette holds nickel', () => {
     const y = groupYield(g(p(KIND.meteorite, 1, 1)), 'moon', ['iron', 'nickel']);
     expect(y.blocks).toEqual([{ material: IRON_NICKEL, n: 2 }]);

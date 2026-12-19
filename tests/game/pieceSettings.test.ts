@@ -11,6 +11,7 @@ describe('piece settings', () => {
   it('maps build kinds to screen kinds', () => {
     for (const k of KINDS) expect(screenKind(k)).toBe(k);
     expect(screenKind('biglift')).toBe('lift');
+    expect(screenKind('venttap')).toBe('extractor');
     for (const k of ['hatch', 'belt', 'upbelt', 'pole', 'lamp', 'polelamp'] as BuildKind[]) expect(screenKind(k)).toBeNull();
   });
 

@@ -11,6 +11,7 @@ import type { Solidity } from '../../src/game/player';
 import type { Vec3 } from '../../src/voxel/solidity';
 import { EMPTY, type Cell } from '../../src/game/rooms';
 import { BASALT } from '../../src/geology/materials';
+import { NO_VENT } from '../../src/decor/build';
 
 const FLAT: Solidity = (_x, y) => -y;
 const STEP = (15 * Math.PI) / 180;
@@ -21,9 +22,9 @@ const belt = (o: Partial<BeltEnv> = {}): BeltEnv => ({ ...hatch(), ...o });
 const power = (o: Partial<PowerEnv> & { tunnel?: boolean } = {}): PowerEnv => ({
   open: (_x, y) => y >= 0 && (!o.tunnel || y < 3), short: () => null, bodies: [], ...o,
 });
-const env = (o: { place?: Partial<PlaceEnv>; hatch?: Partial<HatchEnv>; belt?: Partial<BeltEnv>; power?: Partial<PowerEnv> & { tunnel?: boolean }; cell?: Cell | null; decor?: BuildEnv['decor'] } = {}): BuildEnv => {
+const env = (o: { place?: Partial<PlaceEnv>; hatch?: Partial<HatchEnv>; belt?: Partial<BeltEnv>; power?: Partial<PowerEnv> & { tunnel?: boolean }; cell?: Cell | null; decor?: BuildEnv['decor']; vent?: BuildEnv['vent'] } = {}): BuildEnv => {
   const cell = () => (o.cell === undefined ? { x: 20, y: 0, z: 0 } : o.cell);
-  return { place: place(o.place), hatch: hatch(o.hatch), belt: belt(o.belt), power: power(o.power), aimCell: cell, beltCell: cell, decor: o.decor };
+  return { place: place(o.place), hatch: hatch(o.hatch), belt: belt(o.belt), power: power(o.power), aimCell: cell, beltCell: cell, decor: o.decor, vent: o.vent };
 };
 const EYE = { x: 20, y: 1.65, z: 6 };
 const l = Math.hypot(1.65, 6);
@@ -51,6 +52,17 @@ const colourOf = (o: THREE.Object3D): number => {
 };
 
 describe('build mode', () => {
+  it('refuses a vent tap away from a vent, and snaps it onto one (surface decor design, 8)', () => {
+    const { b } = mode();
+    b.start(0);
+    b.choose(BUILD_KINDS.indexOf('venttap'));
+    expect(b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env({ vent: () => null }))?.why).toBe(NO_VENT);
+    const { b: c } = mode();
+    c.start(0);
+    c.choose(BUILD_KINDS.indexOf('venttap'));
+    expect(c.update(0.016, new Base(), EYE, AT_GROUND, FLAT, env({ vent: () => ({ x: 12, y: 0, z: 7 }) }))).toMatchObject({ kind: 'venttap', x: 12, z: 7 });
+  });
+
   it('takes the decor refusal of a placement the base allows (surface decor design, 9)', () => {
     const { b } = mode();
     b.start(0);
