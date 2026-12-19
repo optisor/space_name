@@ -148,6 +148,13 @@ export class MuleJets {
   arc = 0;
   /** It said "nowhere to land" by itself since it last stopped wanting to jump by itself. */
   told = false;
+  /**
+   * After a jump by itself, no new look by itself starts until the mule makes progress toward its target or the target
+   * moves latchMove m from (lx, lz), where it was at that jump. Not saved: a reload forgets it (at worst one more hop).
+   */
+  latched = false;
+  lx = 0;
+  lz = 0;
   /** What happened since the session last took it. */
   news: JetNews = null;
 
@@ -207,6 +214,11 @@ export class MuleJets {
     this.stop();
     this.wait = J.cooldown;
     this.news = 'jumped';
+    if (this.auto) {
+      this.latched = true;
+      this.lx = this.tx;
+      this.lz = this.tz;
+    }
   }
 
   /** The jump goes on dt seconds: `out` is where it is. True once it is down (the flight is over). */
@@ -239,6 +251,7 @@ export const ON_MULE = 'Step off the mule first';
 export const JET_FAR = 'The mule is too far away';
 export const JET_LOOK = 'Mule jets: looking for a place to land';
 export const JUMPED = 'Mule jumps';
+export const WAIT_JUMP = 'The mule jumps to get closer';
 export const AUTO_JUMP = 'Mule stuck: it jumps free';
 export const NOWHERE = 'Mule jets: nowhere better to land within reach';
 export const NOWHERE_AUTO = 'Mule stuck, and its jets find nowhere to land: dig a way, build a ramp, or go back to it';

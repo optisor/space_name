@@ -1670,9 +1670,49 @@ describe('mule jets (mule jets design)', () => {
     const m = new Mule(0, 0, 0);
     m.jets.tier = 1;
     run(m, pit, 30, rim);
+    expect(m.lookStuck).toBe(false); // it waited; it was not stuck (the session words it so)
     expect(m.y).toBeCloseTo(2, 1);
     expect(m.x).toBeGreaterThan(5);
     expect(m.jets.wait).toBeGreaterThan(0);
+  });
+
+  describe('the auto-jump does not repeat without progress', () => {
+    // You on a 3 m cliff top beyond it; a 3 m deep trench between, too wide to drive round. Shortest first, it hops into the trench.
+    const scene: Solid = (x, y, z) => (y < (x >= 3.5 ? 3 : x >= 0.5 ? -3 : 0) ? 1 : -1);
+    const upThere: P = { x: 12, y: 3, z: 0 };
+    const count = (m: Mule, secs: number, target: P) => {
+      let jumps = 0;
+      run(m, scene, secs, target, (mm) => {
+        if (mm.jets.take() === 'jumped' && mm.jets.auto) jumps++;
+      });
+      return jumps;
+    };
+
+    it('jumps at most once in 200 s, though the jump did not help', () => {
+      const m = new Mule(-2, 0, 0);
+      m.jets.tier = 1;
+      expect(count(m, 200, upThere)).toBeLessThanOrEqual(1);
+    });
+
+    it('may jump again once you have moved more than muleJets.latchMove away', () => {
+      const m = new Mule(-2, 0, 0);
+      m.jets.tier = 1;
+      const first = count(m, 100, upThere);
+      expect(first).toBe(1);
+      expect(count(m, 100, upThere)).toBe(0);
+      expect(count(m, 100, { x: 12 + T.gear.muleJets.latchMove + 1, y: 3, z: 0 })).toBe(1);
+    });
+
+    it('never stops a jump on command', () => {
+      const m = new Mule(-2, 0, 0);
+      m.jets.tier = 1;
+      count(m, 100, upThere);
+      expect(m.jets.latched).toBe(true);
+      m.jets.wait = 0;
+      m.toggle();
+      m.jets.stop();
+      expect(m.jump(upThere)).toBeNull();
+    });
   });
 
   it('finds nowhere to land in a pit deeper than it jumps: no jump, nothing spent', () => {

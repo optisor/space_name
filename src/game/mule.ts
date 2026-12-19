@@ -394,7 +394,7 @@ export class Mule {
   /** Where the jump under way has it this step. */
   private readonly jetAt: JetPoint = { x: 0, y: 0, z: 0, heading: 0 };
   /** The look under way was started by itself because it is stuck: every spot may be tried (mule jets design, 1). */
-  private lookStuck = false;
+  lookStuck = false;
   /**
    * The flood of the lattice the look's spots lie on (drivable): its half width in cells and its centre; per cell the
    * route map's height and its flags (READ, BLOCKED, REACHED); the queue of reached cells and how far it has got; done
@@ -1232,12 +1232,18 @@ export class Mule {
       if (following && this.planned && this.climbStage === 0 && off > G.muleFollow + 1 && !this.waiting && !this.escaping && !this.searching) {
         if (this.route !== route) {
           // A new route: its distances are to another point, so this step counts neither way.
-        } else if (this.wp !== wp) this.progress();
+        } else if (this.wp !== wp) {
+          this.progress();
+          this.jets.latched = false;
+        }
         else {
           // Net closing since it last made progress: what it moved away (backing up, a side way, a turn round) must be made
           // up first, so going back and forth is never progress (mule tracks design, 2).
           this.gain += before - after;
-          if (this.gain >= G.muleGain) this.progress();
+          if (this.gain >= G.muleGain) {
+            this.progress();
+            this.jets.latched = false;
+          }
           else {
             this.stall += t;
             // A deliberate turn on the spot (toward a passable way) is not blocked.
@@ -1263,8 +1269,10 @@ export class Mule {
     // "nowhere to land" is forgotten only once it no longer looks, waits to look again, waits or is stuck.
     if (whole) this.waitFor = following && this.waiting ? this.waitFor + t : 0;
     const j = this.jets;
+    // After a jump by itself it jumps by itself again only once it has made progress, reached you, or you have moved on.
+    if (j.latched && (!following || off <= G.muleFollow + 1 || Math.hypot(target.x - j.lx, target.z - j.lz) > J.latchMove)) j.latched = false;
     if (following && (this.stuck || this.waitFor >= J.waitAuto)) {
-      if (j.tier > 0 && !j.looking && !j.flight && j.retry <= 0 && j.wait <= 0 && this.jump(target, true) === null) {
+      if (j.tier > 0 && !j.looking && !j.flight && j.retry <= 0 && j.wait <= 0 && !j.latched && this.jump(target, true) === null) {
         this.lookStuck = this.stuck;
       }
     } else if (!j.looking && j.retry <= 0 && !this.waiting && !this.stuck) j.told = false;

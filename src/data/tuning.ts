@@ -300,6 +300,7 @@ export const TUNING = {
       spots: 80,     // landing spots tried at most in one look
       perStep: 12,   // landing checks a frame at most
       waitAuto: 10,  // s waiting where it cannot reach you before it jumps by itself (as muleStuck)
+      latchMove: 5,  // m you must move, or the mule must make progress, before it jumps by itself again after a jump by itself
       retry: 10,     // s after finding nowhere to land before it looks again by itself
       flameIn: 0.15, // s its flames take to grow at take-off
       margin: 0.3,   // m past the footprint's half diagonal a landing keeps off the base, tall decor and lifts
