@@ -27,7 +27,7 @@ export interface SkyNow {
   hour: number;
   suns: SunNow[];
   bodies: BodyNow[];
-  /** Night light, share of day ambient: starlight plus what the bodies reflect. */
+  /** Night light, share of full sunlight: starlight plus what the bodies reflect. */
   night: number;
   /** Solar panel share, 0 to 1 (replaces the base's fixed sun height factor). */
   solar: number;

@@ -4,7 +4,8 @@ import { AtmosphereRig } from '../../src/render/atmosphere';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { QUALITY } from '../../src/render/quality';
 import { makeSystem } from '../../src/sky/system';
-import { skyAt } from '../../src/sky/sky';
+import { skyAt, type SkyNow } from '../../src/sky/sky';
+import { SkyView } from '../../src/render/skyView';
 
 describe('AtmosphereRig', () => {
   it('gives airless worlds stars, a black sky and no haze', () => {
@@ -98,5 +99,68 @@ describe('AtmosphereRig.apply', () => {
     rig.apply(at(12));
     expect(other.color.getHex()).toBe(0x123456);
     expect(own.color.getHex()).toBe(rig.horizonColour().getHex());
+  });
+
+  // The main sun at height h (on a vertical circle), with this share covered, and this much night light.
+  const now = (h: number, covered = 0, night = 0.012): SkyNow => {
+    const n = skyAt(sys, (12 / 24) * 7200);
+    const c = Math.sqrt(1 - h * h);
+    n.suns[0].dir = [c, h, 0];
+    n.suns[0].height = h;
+    n.suns[0].covered = covered;
+    n.suns[0].light = h > 0 ? 1 - covered : 0;
+    n.night = night;
+    return n;
+  };
+  // Light the hemisphere puts on flat ground: its intensity times its sky colour's luminance.
+  const groundLight = (rig: AtmosphereRig) => rig.surfaceHemi.intensity * (0.2126 * rig.surfaceHemi.sky.r + 0.7152 * rig.surfaceHemi.sky.g + 0.0722 * rig.surfaceHemi.sky.b);
+
+  it('draws the stars before the sky\'s suns and bodies, so a planet hides the stars behind it', () => {
+    const rig = new AtmosphereRig(new THREE.Scene(), WORLD_LOOKS.moon.atmosphere, QUALITY.low);
+    const view = new SkyView(makeSystem(1001, 'moon'), false);
+    // Three sorts transparent draws by the nearest group's renderOrder, then the object's own.
+    const order = (o: THREE.Object3D) => {
+      let g = o.parent;
+      while (g && !(g as THREE.Group).isGroup) g = g.parent;
+      return (g?.renderOrder ?? 0) * 1000 + o.renderOrder;
+    };
+    for (const c of view.group.children) expect(order(rig.stars)).toBeLessThan(order(c));
+  });
+  it('lets a full parent planet light an airless night you can see by, and leaves a bare sky pitch black', () => {
+    const a = WORLD_LOOKS.moon.atmosphere;
+    const rig = new AtmosphereRig(new THREE.Scene(), a, QUALITY.low);
+    rig.apply(now(-0.9, 0, 0.25));
+    expect(groundLight(rig)).toBeGreaterThan(a.sunIntensity * 0.05);
+    rig.apply(now(-0.9, 0, 0.012));
+    expect(groundLight(rig)).toBeLessThan(a.sunIntensity * 0.01);
+  });
+  it('keeps the day\'s sky light as it was while the sun is well up', () => {
+    const a = WORLD_LOOKS.moon.atmosphere;
+    const rig = new AtmosphereRig(new THREE.Scene(), a, QUALITY.low);
+    rig.apply(now(0.8, 0, 0.25));
+    expect(rig.surfaceHemi.intensity).toBeCloseTo(a.ambient);
+    expect(rig.surfaceHemi.sky.getHex()).toBe(new THREE.Color(a.ambientSky).getHex());
+  });
+  it('fades an air world\'s sky light through twilight, with no jump at sunset', () => {
+    const rig = new AtmosphereRig(new THREE.Scene(), WORLD_LOOKS.storm.atmosphere, QUALITY.low);
+    rig.apply(now(0.001));
+    const atSet = rig.surfaceHemi.intensity;
+    rig.apply(now(-0.001));
+    expect(rig.surfaceHemi.intensity).toBeCloseTo(atSet, 2);
+    rig.apply(now(-0.1));
+    const dusk = groundLight(rig);
+    expect(dusk).toBeGreaterThan(0);
+    expect(rig.surfaceHemi.intensity).toBeLessThan(atSet);
+    rig.apply(now(-0.5));
+    expect(groundLight(rig)).toBeLessThan(dusk / 2);
+  });
+  it('darkens an air world\'s sky and light in a full eclipse and brings out the stars', () => {
+    const rig = new AtmosphereRig(new THREE.Scene(), WORLD_LOOKS.storm.atmosphere, QUALITY.low);
+    rig.apply(now(0.7));
+    const sky = rig.skyColour().getHSL({ h: 0, s: 0, l: 0 }).l, light = rig.surfaceHemi.intensity;
+    rig.apply(now(0.7, 1));
+    expect(rig.skyColour().getHSL({ h: 0, s: 0, l: 0 }).l).toBeLessThan(sky / 3);
+    expect(rig.surfaceHemi.intensity).toBeLessThan(light / 4);
+    expect(rig.starOpacity()).toBeGreaterThan(0.5);
   });
 });

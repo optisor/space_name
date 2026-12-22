@@ -5,6 +5,8 @@ import type { QualitySettings } from './quality';
 import type { SkyNow } from '../sky/sky';
 
 const SUN_DISTANCE = 1500;
+/** The night light's colours (starlight, planetshine, moonlight): a cool grey from above, a dark one from below. */
+const NIGHT_SKY = 0x9aa4b8, NIGHT_GROUND = 0x30343c;
 const Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 
 /** Sky, stars, haze, the sun with a shadow box that follows the camera, and ambient light. */
@@ -19,6 +21,10 @@ export class AtmosphereRig {
   private readonly daySky: THREE.Color;
   private readonly duskSky: THREE.Color;
   private readonly nightSky: THREE.Color;
+  private readonly ambientSky: THREE.Color;
+  private readonly ambientGround: THREE.Color;
+  private readonly nightLightSky = new THREE.Color(NIGHT_SKY);
+  private readonly nightLightGround = new THREE.Color(NIGHT_GROUND);
   private stars01 = 1;
   /** Each extra sun's direction toward it (the main sun's is `dir`). */
   private readonly dirs: THREE.Vector3[] = [];
@@ -26,6 +32,7 @@ export class AtmosphereRig {
   private readonly sunColour = new THREE.Color();
   readonly hemi: THREE.HemisphereLight;
   readonly stars: THREE.Points;
+  private readonly starLayer = new THREE.Group();
   /** The fog this rig made. apply colours it even while the owner has swapped scene.fog for an underground fog. */
   private readonly fog: THREE.FogExp2 | null;
   private dir: THREE.Vector3;
@@ -56,6 +63,8 @@ export class AtmosphereRig {
     this.daySky = new THREE.Color(a.sky);
     this.duskSky = new THREE.Color(a.sky).lerp(new THREE.Color(0xc8603a), 0.6);
     this.nightSky = new THREE.Color(a.sky).multiplyScalar(0.06);
+    this.ambientSky = new THREE.Color(a.ambientSky);
+    this.ambientGround = new THREE.Color(a.ambientGround);
     this.sky.set(a.sky);
     this.horizon.set(a.sky);
     this.surfaceHemi.intensity = a.ambient;
@@ -72,8 +81,12 @@ export class AtmosphereRig {
     this.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 1 }));
     this.stars.visible = a.stars;
     this.stars.frustumCulled = false;
+    // Three sorts transparent things by their group's renderOrder first: the stars' group draws before the sky's
+    // (SkyView, -10), so a planet's disc hides the stars behind it.
+    this.starLayer.renderOrder = -13;
+    this.starLayer.add(this.stars);
     for (const l of this.suns) scene.add(l, l.target);
-    scene.add(this.hemi, this.stars);
+    scene.add(this.hemi, this.starLayer);
     this.setQuality(q);
   }
 
@@ -137,17 +150,30 @@ export class AtmosphereRig {
     }
     this.basis();
     const h = now.suns[0].height, air = !a.stars;
+    // An eclipse of the main sun darkens the sky and its light as the night does, and brings out the stars (design 5).
+    const ecl = h > 0 ? now.suns[0].covered : 0;
     if (air) {
       if (h > 0) this.sky.copy(this.duskSky).lerp(this.daySky, Math.min(1, h * 3));
       else this.sky.copy(this.duskSky).lerp(this.nightSky, Math.min(1, -h * 4));
-      this.horizon.copy(this.sky).lerp(this.duskSky, Math.max(0, 1 - Math.abs(h) * 4) * 0.7);
+      if (ecl > 0) this.sky.lerp(this.nightSky, ecl * 0.9);
+      this.horizon.copy(this.sky).lerp(this.duskSky, Math.max(0, 1 - Math.abs(h) * 4) * 0.7 * (1 - ecl));
     } else {
       this.sky.setHex(0x000000);
       this.horizon.setHex(0x000000);
     }
-    const day = air ? Math.max(0, Math.min(1, h * 4 + 0.15)) : Math.max(0, Math.min(1, h * 10));
-    this.surfaceHemi.intensity = a.ambient * Math.max(day, now.night);
-    this.stars01 = air ? Math.max(0, Math.min(1, -h * 5)) * (a.haze > 0.0025 ? 0.3 : 0.8) : 1;
+    // The day's sky light; on air worlds a twilight share lingers after sunset until the sky is night-dark.
+    const lit = air ? (h > 0 ? Math.min(1, h * 4 + 0.15) : 0.15 * Math.max(0, 1 + h * 4)) : Math.max(0, Math.min(1, h * 10));
+    const day = lit * (1 - ecl);
+    // Night light (starlight, planetshine, moonlight) is a share of full sunlight: what lets a full parent planet
+    // light a night you can work in, where the airless worlds' day sky light is far too faint to scale.
+    const dayI = a.ambient * day, nightI = now.night * a.sunIntensity * (1 - day), sum = dayI + nightI;
+    this.surfaceHemi.intensity = sum;
+    if (sum > 0) {
+      const k = nightI / sum;
+      this.surfaceHemi.sky.copy(this.ambientSky).lerp(this.nightLightSky, k);
+      this.surfaceHemi.ground.copy(this.ambientGround).lerp(this.nightLightGround, k);
+    }
+    this.stars01 = air ? Math.max(Math.max(0, Math.min(1, -h * 5)), ecl * ecl) * (a.haze > 0.0025 ? 0.3 : 0.8) : 1;
     const m = this.stars.material as THREE.PointsMaterial;
     m.opacity = this.stars01;
     this.stars.visible = this.stars01 > 0;
@@ -164,7 +190,7 @@ export class AtmosphereRig {
 
   dispose(): void {
     for (const l of this.suns) { this.scene.remove(l, l.target); l.shadow.dispose(); }
-    this.scene.remove(this.hemi, this.stars);
+    this.scene.remove(this.hemi, this.starLayer);
     this.stars.geometry.dispose();
     (this.stars.material as THREE.Material).dispose();
   }

@@ -577,8 +577,8 @@ export const TUNING = {
     moonTilt: 0.12,            // rad, a moon's path is tilted by up to this
     nodeDays: [10, 40],        // days for a moon's tilt to come round (eclipses only some days)
     nightK: 10,                // night light per (lit share × albedo × angular radius²)
-    nightMax: 0.25,            // night light at most, share of day ambient
-    starlight: 0.012,          // night light from the stars alone, share of day ambient
+    nightMax: 0.25,            // night light at most, share of full sunlight
+    starlight: 0.012,          // night light from the stars alone, share of full sunlight
     horizonFade: 0.08,         // sine of elevation over which a sun's light fades in at the horizon
   },
   // Surface decor (surface decor design). Densities are per hectare, sizes in m.
