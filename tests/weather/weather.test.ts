@@ -72,6 +72,27 @@ describe('dust devils', () => {
   });
 });
 
+describe('dust devils as their state comes and goes', () => {
+  it('none snaps in or out, and the nearest come first', () => {
+    const w = storm(6), now = newWeatherNow(), a: Devil[] = [], b: Devil[] = [];
+    let spell = w.spell(1), jump = 0, seen = 0, order = true;
+    for (let n = 1; w.spell(n).id !== 'devils'; n++) spell = w.spell(n + 1);
+    for (let t = spell.start; t < spell.end + 200; t += 0.5) {
+      const na = devilsNear(6, 'storm', t, w.at(t, now).devils, 0, 0, 200, a), nb = devilsNear(6, 'storm', t + 0.1, w.at(t + 0.1, now).devils, 0, 0, 230, b);
+      seen += na;
+      for (let i = 0; i < na; i++) {
+        if (i && a[i].dist < a[i - 1].dist) order = false;
+        let left = 0;
+        for (let j = 0; j < nb; j++) if (Math.hypot(b[j].x - a[i].x, b[j].z - a[i].z) < 2) left = b[j].strength;
+        jump = Math.max(jump, Math.abs(a[i].strength - left));
+      }
+    }
+    expect(seen).toBeGreaterThan(100);
+    expect(order).toBe(true);
+    expect(jump).toBeLessThan(0.1);
+  });
+});
+
 describe('the forecast (day and night design, 8)', () => {
   it('is wrong about strength 1 time in 8 and very wrong 1 time in 50', () => {
     let bad = 0, strength = 0, all = 0, wild = 0;
@@ -114,6 +135,26 @@ describe('the forecast (day and night design, 8)', () => {
       }
     }
     throw new Error('no dust storm found');
+  });
+  it('in bad weather the chip still warns of what follows it', () => {
+    const sys = makeSystem(2, 'asteroid');
+    let n = 0;
+    for (let seed = 1; seed < 80; seed++) {
+      const w = storm(seed);
+      for (let k = 2; k < 20; k++) {
+        const s = w.spell(k);
+        if (s.id !== 'duststorm' || w.spell(k - 1).id !== 'devils' || calledAs(w, s) !== 'duststorm') continue;
+        n++;
+        expect(forecastChip(w, sys, s.start - 200)!.text).toMatch(/^Dust devils · dust storm in [345] min$/);
+      }
+    }
+    expect(n).toBeGreaterThan(5);
+  });
+  it('the page has every sunset and sunrise of its hours', () => {
+    const sys = makeSystem(3, 'storm');
+    sys.dayLength = 7200;
+    const suns = forecastLines(null, sys, 0, 40).filter((l) => /sunset|sunrise/.test(l.text));
+    expect(suns.length).toBeGreaterThanOrEqual(3);
   });
   it('eclipses are exact, and the page lists what comes soonest first', () => {
     let sys = makeSystem(1, 'moon');

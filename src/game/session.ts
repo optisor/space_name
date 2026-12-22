@@ -426,6 +426,7 @@ export class GameSession {
   /** The dust devils near the player now, the first `devilCount` of them. */
   private readonly devils: Devil[] = [];
   private devilCount = 0;
+  private readonly baseDevils: Devil[] = [];
   /** The wind now, m/s², but for the devils' swirl. */
   private readonly blow = { x: 0, z: 0 };
   /** What the scene draws of the weather, filled each frame. */
@@ -437,7 +438,8 @@ export class GameSession {
   /** The mule under a roof (no wind there), looked up every onFoot.roofCheck s. */
   private muleRoofed = false;
   private sinceMuleRoof = Infinity;
-  private muleWasTipped = false;
+  /** Null at the start of a visit: a mule saved on its side is no news. */
+  private muleWasTipped: boolean | null = null;
   /** The chip, worked out again at most twice a second (nextSunEvent steps through a day), or at once when stale. */
   private skyChip: HudState['sky'] = null;
   private lastSkyChipAt = -Infinity;
@@ -756,6 +758,7 @@ export class GameSession {
     this.load = NO_LOAD;
     this.muleReady = false;
     this.muleWasStuck = false;
+    this.muleWasTipped = null;
     this.muleWasParked = false;
     this.pad = zone;
     const area = p.meta.landingAreas[this.pad];
@@ -3386,8 +3389,10 @@ export class GameSession {
     this.devilCount = devilsNear(p.meta.seed, type.id, this.skyClock, w.devils, at.x, at.z, D.range, this.devils);
     if (dt <= 0) return;
     this.base.settleDust((dt * w.settle) / T.weather.dustFull);
-    for (let i = 0; i < this.devilCount; i++) {
-      const d = this.devils[i];
+    // Those round the base, wherever you are.
+    const l = this.lander.at, n = devilsNear(p.meta.seed, type.id, this.skyClock, w.devils, l.x, l.z, T.base.range + D.radius, this.baseDevils);
+    for (let i = 0; i < n; i++) {
+      const d = this.baseDevils[i];
       this.base.blowDust(d.x, d.z, D.radius, dt * D.clean * d.strength);
     }
   }
@@ -3462,7 +3467,7 @@ export class GameSession {
         this.lookNow.dust = this.weatherNow.dust;
         this.lookNow.rain = this.weatherNow.rain;
         this.lookNow.devilCount = this.devilCount;
-        this.scene.setWeather(dt, this.lookNow);
+
       }
       if (this.fade.step(dt)) this.fadeSwap();
       // The decor squares round you and the mule (surface decor design, 12): before the walk, so it meets them.
@@ -3535,6 +3540,8 @@ export class GameSession {
     this.breathing.run(breathe, this.oxygen.suffocating / O.suffocateSeconds, dt);
     this.setChest();
     this.placeCamera(dt);
+    // After the camera, which the dust and rain are drawn round.
+    if (!paused && !this.over) this.scene.setWeather(dt, this.lookNow);
     this.sinceSurvey += dt;
     if (this.sinceSurvey >= T.equip.surveyEvery) {
       this.sinceSurvey = 0;
@@ -3670,7 +3677,7 @@ export class GameSession {
     else if (news === 'nowhere') this.onMessage(jets.auto ? (m.lookStuck ? NOWHERE_AUTO : NOWHERE_WAIT) : NOWHERE, true);
     if (m.stuck && !this.muleWasStuck && !jets.looking && jets.flight === null) this.onMessage('Mule stuck: dig a way, build a ramp, or go back to it', true);
     this.muleWasStuck = m.stuck;
-    if (m.tipped !== 0 && !this.muleWasTipped) {
+    if (m.tipped !== 0 && this.muleWasTipped === false) {
       this.onMessage('The wind tipped the mule over: E beside it rights it', true);
       this.dirty = true;
     }

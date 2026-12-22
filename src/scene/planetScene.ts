@@ -2220,11 +2220,13 @@ export class PlanetScene {
     this.paintSky();
   }
 
+  private readonly heightAt = (x: number, z: number): number => this.planet?.heights.height(x, z) ?? NaN;
+
   /** Blows the dust, the rain and the dust devils on by dt (day and night design, 6); nothing on a world without air. */
   setWeather(dt: number, look: WeatherLook): void {
-    const v = this.weatherView, p = this.planet;
-    if (!v || !p || !this.rig) return;
-    v.update(dt, look, this.camera.position, this.rig.horizonColour(), (x, z) => p.heights.height(x, z), this.renderer?.domElement.height ?? 720);
+    const v = this.weatherView;
+    if (!v || !this.rig) return;
+    v.update(dt, look, this.camera.position, this.rig.horizonColour(), this.heightAt, this.renderer?.domElement.height ?? 720);
   }
 
   /** Sets background, fog, sky light and lamp for the current mode from the rig's present sky. */

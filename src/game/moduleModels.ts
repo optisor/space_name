@@ -33,6 +33,8 @@ export interface ModuleModel {
   reactorLight?: ReactorLight;
   /** A solar array's cells: their material shows the dust on them (setDust). */
   cells?: THREE.Mesh;
+  /** Which of the dust looks the cells show now. */
+  dustLook?: number;
 }
 
 /** A reactor's light by its screen: green running, amber hot, dark shut down; one shown at a time. */
@@ -55,8 +57,10 @@ const DUST_COLOURS = Array.from({ length: DUST_LOOKS + 1 }, (_, i) => clean.clon
  */
 export function setDust(m: ModuleModel, mats: ModelMaterials, share: number): void {
   if (!m.cells) return;
-  const to = mats.get(DUST_COLOURS[Math.round(Math.max(0, Math.min(1, share)) * DUST_LOOKS)], CELL_LOOK);
-  if (m.cells.material !== to) m.cells.material = to;
+  const look = Math.round(Math.max(0, Math.min(1, share)) * DUST_LOOKS);
+  if (look === (m.dustLook ?? 0)) return;
+  m.dustLook = look;
+  m.cells.material = mats.get(DUST_COLOURS[look], CELL_LOOK);
 }
 
 /** Shows or hides a solar array's screen with its plate and post (solar rows); nothing for another machine. */

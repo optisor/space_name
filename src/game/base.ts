@@ -1105,6 +1105,9 @@ export class Base {
     if (mv.charge) this.charge.set(id, mv.charge.value);
     if (mv.reactor) this.reactors.set(id, mv.reactor.value);
     if (mv.settings) this.settingsMap.set(id, mv.settings.value);
+    const dust = this.dustOf(old);
+    this.dustMap.delete(old);
+    this.setDust(id, dust);
     let moved = false;
     for (const l of this.orders.lines) if (l.unit === old) [l.unit, moved] = [id, true];
     if (moved) this.orders.revision++;

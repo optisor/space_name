@@ -47,18 +47,21 @@ export function callsAhead(w: Weather | null, clock: number, within: number): Ca
   return out.sort((a, b) => a.in - b.in);
 }
 
-/** The next eclipse of the main sun within `within` s (exact): when it starts and the most it covers; null for none. */
-export function eclipseAhead(sys: StarSystem, clock: number, within: number, step = 30): { in: number; most: number } | null {
+/** The next eclipse of the main sun within `within` s (exact): when it starts, the most it covers and how long it lasts; null for none. */
+export function eclipseAhead(sys: StarSystem, clock: number, within: number, step = 30): { in: number; most: number; lasts: number } | null {
   if (!sys.bodies.length) return null;
   const now = newSkyNow(sys);
-  let at = -1, most = 0;
+  let at = -1, most = 0, end = 0;
   for (let t = 0; t <= within || at >= 0; t += step) {
     const s = skyAt(sys, clock + t, now).suns[0], on = s.height > 0 && s.covered > 0.02;
     if (on && at < 0) at = t;
     if (!on && at >= 0) break;
-    if (on) most = Math.max(most, s.covered);
+    if (on) {
+      most = Math.max(most, s.covered);
+      end = t;
+    }
   }
-  return at < 0 ? null : { in: at, most };
+  return at < 0 ? null : { in: at, most, lasts: end - at };
 }
 
 const mins = (s: number): string => {
@@ -72,7 +75,11 @@ export function forecastChip(w: Weather | null, sys: StarSystem, clock: number):
     if (w.force) return isBad(w.force) ? { text: WEATHER_NAMES[w.force], warn: true } : null;
     const s = w.current(clock);
     if (isBad(s.id)) {
-      const next = w.spell(s.n + 1);
+      const next = w.spell(s.n + 1), after = callsAhead(w, clock, F.soon)[0], dark = eclipseAhead(sys, clock, F.soon);
+      // What comes after it, when that is worth a warning too.
+      const then = dark && (!after || dark.in <= after.in) ? `eclipse${dark.in > 0 ? ` in ${mins(dark.in)}` : ''}`
+        : after ? `${WEATHER_NAMES[after.id].toLowerCase()} in ${mins(after.in)}` : null;
+      if (then) return { text: `${WEATHER_NAMES[s.id]} · ${then}`, warn: true };
       return { text: `${WEATHER_NAMES[s.id]} · changing in ${mins(calledIn(w, next, clock))}`, warn: true };
     }
   }
@@ -86,10 +93,19 @@ export function forecastLines(w: Weather | null, sys: StarSystem, clock: number,
   const now = w ? WEATHER_NAMES[w.force ?? w.current(clock).id] : 'No air, no weather';
   const items: { at: number; text: string; warn?: boolean }[] = [];
   const when = (t: number) => clockText(localHour(sys, clock + t));
-  const sun = nextSunEvent(sys, clock);
-  if (sun) items.push({ at: sun.in, text: `${when(sun.in)} ${sun.kind} · in ${mins(sun.in)}` });
-  const e = eclipseAhead(sys, clock, F.page, 60);
-  if (e) items.push({ at: e.in, text: e.in <= 0 ? `Eclipse now · ${Math.round(e.most * 100)}%` : `${when(e.in)} eclipse ${Math.round(e.most * 100)}% · in ${mins(e.in)}` });
+  for (let t = 0; ;) {
+    const sun = nextSunEvent(sys, clock + t);
+    if (!sun || t + sun.in > F.page) break;
+    t += sun.in;
+    items.push({ at: t, text: `${when(t)} ${sun.kind} · in ${mins(t)}` });
+  }
+  for (let t = 0; t < F.page;) {
+    const found = eclipseAhead(sys, clock + t, F.page - t, 60);
+    if (!found) break;
+    const e = { in: t + found.in, most: found.most };
+    t = e.in + found.lasts + 60;
+    items.push({ at: e.in, text: e.in <= 0 ? `Eclipse now · ${Math.round(e.most * 100)}%` : `${when(e.in)} eclipse ${Math.round(e.most * 100)}% · in ${mins(e.in)}` });
+  }
   for (const c of callsAhead(w, clock, F.page)) items.push({ at: c.in, text: `${when(c.in)} ${WEATHER_NAMES[c.id].toLowerCase()} · in ${mins(c.in)}`, warn: true });
   items.sort((a, b) => a.at - b.at);
   return [{ text: `Now: ${now}` }, ...items.slice(0, max - 1).map(({ text, warn }) => (warn ? { text, warn } : { text }))];

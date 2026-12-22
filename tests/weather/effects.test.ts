@@ -48,6 +48,15 @@ describe('dust on the panels (day and night design, 7)', () => {
     b.remove(ids[0]);
     expect(b.toJSON().dust!.some((d) => d.id === ids[0])).toBe(false);
   });
+  it('goes with a panel that is moved', () => {
+    const { b, ids } = panels(), far = b.get(ids[2])!;
+    b.settleDust(0.8);
+    b.pickUp({ kind: 'module', module: far });
+    b.setDown({ kind: 'solar', x: 60, y: 0, z: 0, yaw: 0, legs: far.legs, wires: [] } as never);
+    const now = b.modules.find((m) => m.x === 60)!;
+    expect(b.dustOf(now.id)).toBeCloseTo(0.8);
+    expect(b.toJSON().dust!.map((d) => d.id).sort()).toEqual(b.modules.map((m) => m.id).sort());
+  });
   it('is on the row screen, a warning past dustWarn', () => {
     const { b, ids } = panels(), head = b.rowHead(ids[0]);
     const w = { sun: 0.8, holdIce: 0, nameOf: () => '', armDoing: () => 'off' as never, lift: () => ({ y: 0, target: null, stops: [] }) };
@@ -122,6 +131,21 @@ describe('the wind and the mule (day and night design, 7)', () => {
     run(m, 5, 0);
     expect(m.gusted).toBe(false);
     expect(m.z).toBeLessThan(-1.5);
+  });
+  it('a gust does not clear a stuck mule, so it is said once', () => {
+    const m = new Mule(0, 0, 0), walls = (x: number, y: number, z: number) => (y < 0 || (y < 6 && Math.max(Math.abs(x), Math.abs(z)) > 2) ? 1 : -1);
+    const ground = { height: (x: number, z: number) => (Math.max(Math.abs(x), Math.abs(z)) > 2 ? 6 : 0) };
+    m.jets.tier = 0;
+    let rises = 0, was = false, gusts = 0;
+    for (let i = 0; i < 90 / DT; i++) {
+      m.wind.x = i * DT > 20 && (i * DT) % 14 < 4 ? 2.4 : 0;
+      m.step(DT, { x: 0, y: 6, z: -40 }, walls, ground, 3.8);
+      if (m.gusted) gusts++;
+      if (m.stuck && !was) rises++;
+      was = m.stuck;
+    }
+    expect(gusts).toBeGreaterThan(100);
+    expect(rises).toBe(1);
   });
   it('goes slower into the wind', () => {
     const calm = new Mule(0, 0, 0), into = new Mule(0, 0, 0);

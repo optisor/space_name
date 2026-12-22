@@ -247,10 +247,12 @@ function decorOf(j: unknown): { decor?: DecorState } {
 }
 
 /** A record's sky clock: a finite number of seconds, 0 or more. A bad one is dropped with a warning, and the visit starts at the landing hour. */
+/** s, more than three years on one planet: a clock past it is a broken one (the weather is worked out from 0 up to it). */
+const MAX_CLOCK = 1e8;
 function skyOf(j: unknown): { sky?: { clock: number } } {
   const c = (j as { clock?: unknown } | null)?.clock;
-  if (typeof c !== 'number' || !Number.isFinite(c) || c < 0) {
-    console.warn('Saved sky clock dropped: not a finite number of seconds');
+  if (typeof c !== 'number' || !(c >= 0 && c <= MAX_CLOCK)) {
+    console.warn('Saved sky clock dropped: not a sound number of seconds');
     return {};
   }
   return { sky: { clock: c } };

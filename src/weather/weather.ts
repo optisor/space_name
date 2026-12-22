@@ -42,7 +42,7 @@ export interface WeatherNow {
 export const newWeatherNow = (): WeatherNow => ({ id: 'clear', wind: 0, fog: 0, loss: 0, murk: 0, dust: 0, rain: 0, settle: 0, devils: 0 });
 
 /** A dust devil: where it stands and how strong it is, 0 to 1 (it grows and dies away). */
-export interface Devil { x: number; z: number; strength: number }
+export interface Devil { x: number; z: number; strength: number; /** m from the point it was looked for from. */ dist: number }
 
 /**
  * A world's weather: a chain of states worked out from the seed alone, so it is the same whenever you look and can be
@@ -128,8 +128,8 @@ function blend(a: WeatherId, b: WeatherId, k: number, out: WeatherNow): WeatherN
 export const gustAt = (clock: number): number => 0.5 + 0.5 * Math.sin(clock * T.onFoot.gust[0]) * Math.sin(clock * T.onFoot.gust[1]);
 
 /**
- * The dust devils within `range` of (x, z) at `clock`, nearest squares first come, into `out` (its objects are kept and
- * reused); how many. Each square of ground has at most one at a time, blown along the wind and swinging as it goes, from
+ * The dust devils within `range` of (x, z) at `clock`, nearest first, into `out` (its objects are kept and reused); how
+ * many. `share` is how much of a dust devil state it is: fewer and weaker ones as it blends in and out. Each square of ground has at most one at a time, blown along the wind and swinging as it goes, from
  * the seed and the clock alone.
  */
 export function devilsNear(seed: number, type: PlanetTypeId, clock: number, share: number, x: number, z: number, range: number, out: Devil[]): number {
@@ -140,14 +140,22 @@ export function devilsNear(seed: number, type: PlanetTypeId, clock: number, shar
     for (let j = Math.floor((z - reach) / C); j <= Math.floor((z + reach) / C); j++) {
       // Each square's devils start at their own time, so they do not all come and go together.
       const t = clock / D.every + hash3(i, j, seed + 11), life = Math.floor(t), k = t - life, s = seed + life * 7919;
-      if (hash3(i, j, s + 1) >= D.chance * share) continue;
+      const over = share - hash3(i, j, s + 1) / D.chance;
+      if (over <= 0) continue;
       const run = (k - 0.5) * D.speed * D.every, sway = Math.sin(k * TAU * 2 + hash3(i, j, s + 2) * TAU) * D.wander;
       const dx = (i + hash3(i, j, s + 3)) * C + wx * run - wz * sway, dz = (j + hash3(i, j, s + 4)) * C + wz * run + wx * sway;
-      if (Math.hypot(dx - x, dz - z) > range) continue;
-      const d = out[n] ?? (out[n] = { x: 0, z: 0, strength: 0 });
+      const dist = Math.hypot(dx - x, dz - z);
+      if (dist > range) continue;
+      const d = out[n] ?? (out[n] = { x: 0, z: 0, strength: 0, dist: 0 });
       d.x = dx;
       d.z = dz;
-      d.strength = Math.min(1, Math.min(k, 1 - k) * 6);
+      d.dist = dist;
+      // It grows and dies away over its life, and with the state itself, so none snaps in or out.
+      d.strength = Math.min(1, Math.min(k, 1 - k) * 6) * Math.min(1, over * 8);
+      for (let m = n; m > 0 && out[m - 1].dist > dist; m--) {
+        out[m] = out[m - 1];
+        out[m - 1] = d;
+      }
       n++;
     }
   }

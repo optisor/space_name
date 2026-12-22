@@ -466,7 +466,7 @@ export class Mule {
   private mapHi = 0;
 
   get following(): boolean {
-    return this.mode === 'follow';
+    return this.mode === 'follow' && this.tipped === 0;
   }
 
   get parked(): boolean {
@@ -484,6 +484,7 @@ export class Mule {
     this.z = z;
     this.heading = heading;
     this.parkedOn = lift;
+    this.gusted = false;
     this.climbStage = 0;
     this.endManoeuvre();
     this.searching = this.escaping = this.buried = this.giveUp = false;
@@ -1269,16 +1270,18 @@ export class Mule {
     this.stepWind(dt, gravity);
     // Waiting out a gust, or on its side, it does not follow.
     const following = this.mode === 'follow' && !this.gusted && this.tipped === 0;
+    // Held by a gust, what it counts toward stuck and waiting stands still: it goes on from there after it.
+    const held = this.mode === 'follow' && this.gusted && this.tipped === 0;
     // Progress is measured toward what it drives at: the next waypoint, or the target.
     const route = this.route, wp = this.wp, before = this.aim(target);
     if (this.rethink) this.recheck(s);
     if (!this.out && (this.dirty || !this.onGround)) this.settle(s, t, gravity);
     const x0 = this.x, z0 = this.z, h0 = this.heading;
-    if (this.searching && !this.out) {
+    if (this.searching && !this.out && this.tipped === 0) {
       this.waiting = false;
       this.searchSome(s);
     }
-    if (this.searching || this.out || this.dirty || !this.onGround || this.easeLeft > 0) {
+    if (this.tipped !== 0 || this.searching || this.out || this.dirty || !this.onGround || this.easeLeft > 0) {
       // Still looking, out of budget, not yet settled, in the air, or a stopped climb still easing to rest: holds still
       // (its speed kept for the next step; its tracks stand while it falls or settles, mule tracks design, 2).
     } else if (this.escaping) {
@@ -1309,7 +1312,7 @@ export class Mule {
       if (!this.drove && !this.out) this.coast(s, t);
       if (!this.out) this.waiting = r === EDGE || r === WAIT;
     } else {
-      this.waiting = false;
+      if (!held) this.waiting = false;
       // Staying: it slows to a stop where it is.
       if (!this.buried) this.coast(s, t);
     }
@@ -1329,7 +1332,7 @@ export class Mule {
     // muleStuck seconds, having planned again since (blocked for mulePathBlocked seconds, it plans again), while
     // following with a route and far, neither waiting nor escaping; lining up and looking at a climb (and climbing)
     // count as progress. Counted on whole steps only.
-    if (whole) {
+    if (whole && !held) {
       if (following && this.planned && this.climbStage === 0 && off > G.muleFollow + 1 && !this.waiting && !this.escaping && !this.searching) {
         if (this.route !== route) {
           // A new route: its distances are to another point, so this step counts neither way.
@@ -1363,7 +1366,7 @@ export class Mule {
     // Jets (mule jets design, 1): stuck, or waiting waitAuto seconds where it cannot reach the target, it jumps by
     // itself when it can (else as before); after nowhere to land it looks again `retry` seconds later. That it said
     // "nowhere to land" is forgotten only once it no longer looks, waits to look again, waits or is stuck.
-    if (whole) this.waitFor = following && this.waiting ? this.waitFor + t : 0;
+    if (whole && !held) this.waitFor = following && this.waiting ? this.waitFor + t : 0;
     const j = this.jets;
     // After a jump by itself it jumps by itself again only once it is latchClose m nearer you than where that jump came down, or you have moved on.
     if (j.latched && (this.mode !== 'follow' || off <= G.muleFollow + 1 || off <= j.ld - J.latchClose || Math.hypot(target.x - j.lx, target.z - j.lz) > J.latchMove)) j.latched = false;
@@ -1371,7 +1374,7 @@ export class Mule {
       if (j.tier > 0 && !j.looking && !j.flight && j.retry <= 0 && j.wait <= 0 && !j.latched && this.jump(target, true) === null) {
         this.lookStuck = this.stuck;
       }
-    } else if (!j.looking && j.retry <= 0 && !this.waiting && !this.stuck) j.told = false;
+    } else if (!held && !j.looking && j.retry <= 0 && !this.waiting && !this.stuck) j.told = false;
     cap = Infinity;
   }
 
