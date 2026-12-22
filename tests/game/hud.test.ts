@@ -245,3 +245,25 @@ describe('the build bar', () => {
     expect(css).toMatch(/\.hud-layer\.build-placing \.prompt/);
   });
 });
+
+describe('the sky chip', () => {
+  const state = {
+    oxygen: 1, suffocating: 0, jet: 1, jetLocked: false, suitKg: 0, suitLimitKg: 600, battery: 1, swapping: 0,
+    hands: { right: null, left: null, belt: [] }, pack: [], selected: null, tier: 1, chargeSize: 1, crewLeft: 1,
+    aboard: false, canBoard: false, nearBody: false, bodyAimed: false, lander: { dist: 5, bearing: 0 }, bodies: [],
+    mule: { state: 'Following', kg: 0, dist: 3, bearing: 0, near: true, load: [] }, aimed: null, drop: null, visor: null,
+    baseAir: false, inRoom: false, hatch: false, builder: false, port: false, screen: null, room: null, build: null, sky: null,
+  } as unknown as HudState;
+
+  it('shows the sky chip and hides it with no sky', () => {
+    const root = document.createElement('div');
+    const hud = new Hud(root, {} as never, {} as never, {});
+    hud.update({ ...state, sky: { text: '☀ 14:20 · sunset in 38 min', night: false, title: 'Day: 3 h 20 min' } });
+    const chip = root.querySelector('.sky-clock') as HTMLElement;
+    expect(chip.hidden).toBe(false);
+    expect(chip.textContent).toBe('☀ 14:20 · sunset in 38 min');
+    expect(chip.title).toBe('Day: 3 h 20 min');
+    hud.update({ ...state, sky: null });
+    expect(chip.hidden).toBe(true);
+  });
+});

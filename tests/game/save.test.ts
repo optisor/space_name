@@ -324,3 +324,13 @@ describe('the base in the record', () => {
     expect(() => decodePlayer(bytes({ ...j, base: { v: 1, nextId: 1, water: -1, oxygen: 0, hopper: 0, modules: [] } }))).toThrow(BAD);
   });
 });
+
+describe('the sky in the record', () => {
+  it('keeps the sky clock, and loads a record without one', () => {
+    const r = { ...record(), sky: { clock: 1234.5 } };
+    expect(decodePlayer(encodePlayer(r)).sky).toEqual({ clock: 1234.5 });
+    const { sky: _, ...old } = r;
+    expect(decodePlayer(encodePlayer(old)).sky).toBeUndefined();
+    expect(() => decodePlayer(encodePlayer({ ...r, sky: { clock: -1 } }))).toThrow(BAD);
+  });
+});

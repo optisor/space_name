@@ -47,6 +47,8 @@ export interface PlayerRecord {
   base?: Base;
   /** The planet's decor changes (surface decor design, 11); missing in records written before them. */
   decor?: DecorState;
+  /** The sky clock: seconds of play on this planet (day and night design, 10); missing in older records. */
+  sky?: { clock: number };
   /** Tools, packs and charges lying on the planet (hold design, 2); missing in records written before version 4. */
   groundItems?: SavedGroundItem[];
 }
@@ -244,6 +246,13 @@ function decorOf(j: unknown): { decor?: DecorState } {
   }
 }
 
+/** A record's sky clock: a finite number of seconds, 0 or more. */
+function skyOf(j: unknown): { clock: number } {
+  const c = (j as { clock?: unknown } | null)?.clock;
+  if (typeof c !== 'number' || !Number.isFinite(c) || c < 0) return fail();
+  return { clock: c };
+}
+
 /**
  * Rebuilds a record, checking every field; throws 'Player record is corrupt' on anything wrong. Versions 1 and 2 are
  * converted; `landers` are the planet's landing areas, where a version 1 record's mule is placed. Version 3 has no item drops.
@@ -276,6 +285,7 @@ export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): Play
       ...(o.v !== 1 && o.drops !== undefined ? { drops: savedDrops(o.drops) } : {}),
       ...(o.base !== undefined ? { base: Base.fromJSON(o.base) } : {}),
       ...(o.decor !== undefined ? decorOf(o.decor) : {}),
+      ...(o.sky !== undefined ? { sky: skyOf(o.sky) } : {}),
       ...(ground ? { groundItems: ground } : {}),
     };
   } catch {

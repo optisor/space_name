@@ -20,7 +20,8 @@ import type { RecipeId } from '../data/recipes';
 import { material, seals } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
-import { WORLD_LOOKS } from '../render/presets';
+import { makeSystem, type StarSystem } from '../sky/system';
+import { dayLengthText, newSkyNow, skyAt, skyChipText, type SkyNow } from '../sky/sky';
 import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
@@ -32,7 +33,7 @@ import { BUILDER_ARM, BaseArms, type ArmGuard } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
   Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, planLift, placementKind, rayBox, type Lift, type LiftEnv, type LiftPlacement, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, pickPieceInSight, plan, planBelt, planLamp, planPole, planSolar, planUpBelt, powerOpenFor, rectOf,
-  storeFull, sunHeight, takeBackRefusal, moveRefusal, pieceBox, pieceId, pieceKind, type Box, type Piece, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type Pole,
+  storeFull, takeBackRefusal, moveRefusal, pieceBox, pieceId, pieceKind, type Box, type Piece, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type Pole,
   type PolePlacement, type PowerEnv, type RoomAir, type RoomStatus, type Side, type Wire,
 } from './base';
 import type { PowerNet } from './power';
@@ -110,6 +111,8 @@ export interface CargoLine {
 
 /** What the HUD shows (on-foot design, 4.7; gear design, 3 to 8; equipment design, 4). */
 export interface HudState {
+  /** The sky chip (day and night design, 8): local time and the next sunrise or sunset; null before landing. */
+  sky: { text: string; night: boolean; title: string } | null;
   oxygen: number;            // 0 to 1
   suffocating: number;       // 0 to 1 of suffocateSeconds
   jet: number;               // 0 to 1
@@ -399,6 +402,15 @@ export class GameSession {
   private owedFree = -1;
   /** The sun's height factor on this planet (its world look's sunDir). */
   private sun = 0;
+  /** The star system over this planet, and seconds of play on it (saved), and the sky now. */
+  private skySys: StarSystem | null = null;
+  private skyClock = 0;
+  private skyNow: SkyNow | null = null;
+  /** Browser checks: a fixed sun share from debugSun, until the next visit. */
+  private sunOverride: number | null = null;
+  /** The chip, worked out again at most twice a second (nextSunEvent steps through a day), or at once when stale. */
+  private skyChip: HudState['sky'] = null;
+  private lastSkyChipAt = -Infinity;
   private sinceBaseScreens = Infinity;
   /** The pieces' status screens (equipment screens): paced to screens.hz, and drawn at once when settings or the base change. */
   private readonly screenPacer = new ScreenPacer(T.screens.hz);
@@ -781,13 +793,18 @@ export class GameSession {
     this.sinceBaseScreens = Infinity;
     this.screensRev = this.screensBaseRev = -1;
     this.screenAimed = null;
-    this.sun = sunHeight(WORLD_LOOKS[typeOf(p).id].atmosphere.sunDir);
+    this.skySys = makeSystem(p.meta.seed, typeOf(p).id, this.pad);
+    this.skyClock = r?.sky?.clock ?? 0;
+    this.skyNow = skyAt(this.skySys, this.skyClock, newSkyNow(this.skySys));
+    this.sunOverride = null;
+    this.sun = this.skyNow.solar;
+    this.lastSkyChipAt = -Infinity;
 
     const s = this.scene;
     const e = this.player.eye();
     s.camera.position.set(e.x, e.y, e.z);
     s.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-    s.open(p, { palette: commoditiesOf(p), pads: false, warmLater: true, voxel: { bytes, blocks: saved.blocks, damage: saved.damage, log: (m) => console.warn(m) } });
+    s.open(p, { palette: commoditiesOf(p), sky: this.skySys, pads: false, warmLater: true, voxel: { bytes, blocks: saved.blocks, damage: saved.damage, log: (m) => console.warn(m) } });
     // The mule's route planner reads the height field, the dug and placed blocks and the base's shapes (mule path design, 2).
     this.muleGround = new MuleGround(p.heights, s.dig?.blocks ?? null, this.muleCovers);
     // Decor under the base is hidden (surface decor design, 9); a change of decor tells the mule and whatever rests
@@ -1568,8 +1585,19 @@ export class GameSession {
 
   /** Browser checks: sets the sun's height factor (0 night, 1 overhead) until the next visit, to force a shortage. */
   debugSun(share: number): number {
-    this.sun = Number.isFinite(share) ? Math.max(0, Math.min(1, share)) : 0;
+    this.sun = this.sunOverride = Number.isFinite(share) ? Math.max(0, Math.min(1, share)) : 0;
     return this.sun;
+  }
+
+  /** Browser checks: jumps the sky clock to this local hour (0-24) today; returns the clock. */
+  debugSkyHour(hour: number): number {
+    const sys = this.skySys;
+    if (!sys || !Number.isFinite(hour)) return this.skyClock;
+    const day = Math.floor(this.skyClock / sys.dayLength) * sys.dayLength;
+    this.skyClock = day + ((((hour - sys.landHour) % 24) + 24) % 24) / 24 * sys.dayLength;
+    if (this.skyNow) this.scene.setSky(skyAt(sys, this.skyClock, this.skyNow));
+    this.lastSkyChipAt = -Infinity;
+    return this.skyClock;
   }
 
   /** Builds a debug helper's placement unless refused, as a click in build mode would. */
@@ -3291,6 +3319,12 @@ export class GameSession {
     const paused = !!this.input?.paused || this.menuHeld;
     if (!paused && !this.over) {
       this.clock += dt;
+      if (this.skySys && this.skyNow) {
+        this.skyClock += dt;
+        skyAt(this.skySys, this.skyClock, this.skyNow);
+        this.sun = this.sunOverride ?? this.skyNow.solar;
+        this.scene.setSky(this.skyNow);
+      }
       if (this.fade.step(dt)) this.fadeSwap();
       // The decor squares round you and the mule (surface decor design, 12): before the walk, so it meets them.
       const f = this.scene.decor, D = T.decor.game;
@@ -4076,8 +4110,20 @@ export class GameSession {
         screen: this.screenAimed === null || this.inAnyCage() ? null : this.screenName(this.screenAimed),
       }),
       room: this.roomLine(),
+      sky: this.skyChipNow(),
       build: this.build?.open ? this.buildHud(this.build) : null,
     };
+  }
+
+  /** The sky chip, worked out again at most twice a second of session clock. */
+  private skyChipNow(): HudState['sky'] {
+    const sys = this.skySys, now = this.skyNow;
+    if (!sys || !now) return null;
+    if (this.clock - this.lastSkyChipAt >= 0.5) {
+      this.lastSkyChipAt = this.clock;
+      this.skyChip = { text: skyChipText(sys, this.skyClock, now), night: now.suns[0].height <= 0, title: dayLengthText(sys) };
+    }
+    return this.skyChip;
   }
 
   /**
@@ -4094,7 +4140,7 @@ export class GameSession {
       v: 4, pad: this.pad, x: pl.x, y: pl.y, z: pl.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, hold, locker: this.lander.locker, mule: this.mule, oxygen: this.oxygen,
       crew: this.crew, chargeSize: this.chargeSize, drops: this.scene.savedDrops(), groundItems: this.groundItems.saved(), shipAir: this.shipAir,
-      base: this.base, decor: this.scene.decor?.state,
+      base: this.base, decor: this.scene.decor?.state, sky: { clock: this.skyClock },
     }));
   }
 

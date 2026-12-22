@@ -151,6 +151,8 @@ export class Hud {
   private readonly baseAir: HTMLElement;
   /** The nearest hatch's room (base part 1b, 4). */
   private readonly roomLine: HTMLElement;
+  /** The sky chip: local time and the next sunrise or sunset (day and night design, 8). */
+  private readonly skyEl: HTMLElement;
   /** The block chosen for placing: its picture and the "leaks" badge. */
   private readonly chosen: { root: HTMLElement; pic: HTMLImageElement; badge: HTMLElement };
   private readonly pips: HTMLElement[] = [];
@@ -212,6 +214,8 @@ export class Hud {
     this.prompt = el('div', 'prompt', b);
     this.arrows = el('div', 'arrows', b);
     const side = el('div', 'side', b);
+    this.skyEl = el('div', 'sky-clock', side);
+    this.skyEl.hidden = true;
     this.crew = el('div', 'crew', side);
     this.muleEl = el('div', 'mule-state', side);
     this.packShort = el('div', 'pack-short', side);
@@ -368,6 +372,12 @@ export class Hud {
     this.visor.hidden = !s.visor;
     if (s.visor) setText(this.visor, s.visor);
     this.baseAir.hidden = !s.baseAir;
+    this.skyEl.hidden = !s.sky;
+    if (s.sky) {
+      setText(this.skyEl, s.sky.text);
+      setTitle(this.skyEl, s.sky.title);
+      this.skyEl.classList.toggle('night', s.sky.night);
+    }
     const rt = roomText(s.room);
     this.roomLine.hidden = !rt;
     if (rt) {
