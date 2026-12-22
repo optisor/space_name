@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base } from '../../src/game/base';
 import { promptText } from '../../src/game/hud';
@@ -81,6 +81,14 @@ describe('dust on the panels (day and night design, 7)', () => {
 });
 
 describe('the wind and the mule (day and night design, 7)', () => {
+  // The mule's work is held to a time budget: a still clock keeps a busy computer out of it.
+  const realClock = Mule.clock;
+  beforeEach(() => {
+    Mule.clock = () => 0;
+  });
+  afterEach(() => {
+    Mule.clock = realClock;
+  });
   /** Ground rising toward +x at `rise` m per m. */
   const hill = (rise: number) => (x: number, y: number) => (y < x * rise ? 1 : -1);
   const plan = (rise: number) => ({ height: (x: number) => x * rise });

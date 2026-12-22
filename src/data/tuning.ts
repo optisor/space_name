@@ -634,6 +634,7 @@ export const TUNING = {
       dust: 2600, dustBox: [44, 22, 44],  // specks at most, and the box round the camera they fill, m
       rain: 2400, rainBox: [30, 18, 30],  // drops at most, and theirs
       devil: 900, devilHeight: 26,        // specks in one dust devil, and its height, m
+      sand: 0xe6bd8c,                     // their colour by day: paler than the sky, so they show against it
       speed: 6.5,                         // m/s things blow by, for each m/s² of wind
       fall: 11,                           // m/s the rain falls
       streak: 0.045,                      // s of its fall one drop is drawn as

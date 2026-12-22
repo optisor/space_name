@@ -46,7 +46,7 @@ export function setReactorLight(l: ReactorLight, look: ReactorLook): void {
 
 /** Looks from clean to covered. */
 const DUST_LOOKS = 8;
-const clean = new THREE.Color(C.cell), covered = new THREE.Color(T.weather.colours.dust);
+const clean = new THREE.Color(C.cell), covered = new THREE.Color(T.weather.view.sand);
 const DUST_COLOURS = Array.from({ length: DUST_LOOKS + 1 }, (_, i) => clean.clone().lerp(covered, (i / DUST_LOOKS) * 0.9).getHex());
 
 /**

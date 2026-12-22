@@ -55,9 +55,9 @@ describe('how the weather looks (day and night design, 6)', () => {
   it('dust and rain show with the weather, fade under a roof, and a devil stands on the ground', () => {
     const v = new WeatherView(), cam = new THREE.Vector3(1000, 5, -300), grey = new THREE.Color(0.3, 0.3, 0.3);
     const look: WeatherLook = { dust: 1, rain: 0, wind: { x: 2, z: 0 }, devils: [{ x: 1020, z: -300, strength: 1 }], devilCount: 1, sheltered: false };
-    const [dust, rain, devil, spare] = v.group.children as THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>[];
+    const [dust, rain, grit, devil, spare] = v.group.children as THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>[];
     v.update(0.1, look, cam, grey, () => 7, 720);
-    expect([dust.visible, rain.visible, devil.visible, spare.visible]).toEqual([true, false, true, false]);
+    expect([dust.visible, rain.visible, grit.visible, devil.visible, spare.visible]).toEqual([true, false, true, true, false]);
     expect(devil.material.uniforms.uAt.value.y).toBe(7);
     const shift = dust.material.uniforms.uShift.value as THREE.Vector3;
     for (const k of ['x', 'y', 'z'] as const) expect(shift[k]).toBeGreaterThanOrEqual(0);

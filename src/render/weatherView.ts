@@ -36,7 +36,7 @@ void main() {
   gl_Position = projectionMatrix * mv;
   float d = max(0.3, -mv.z), size = mix(0.03, 0.12, fract(aSeed * 57.0));
   gl_PointSize = clamp(size * projectionMatrix[1][1] * uHeight * 0.5 / d, 1.0, 40.0);
-  vA = edge(p) * smoothstep(0.4, 2.0, d) * 0.5;
+  vA = edge(p) * smoothstep(0.4, 2.0, d) * 0.8;
 }`;
 const SPECK_FS = /* glsl */ `
 uniform vec3 uColour; varying float vA;
@@ -73,7 +73,7 @@ void main() {
   gl_Position = projectionMatrix * mv;
   float d = max(0.5, -mv.z);
   gl_PointSize = clamp(mix(0.5, 1.6, k) * projectionMatrix[1][1] * uHeight * 0.5 / d, 1.0, 64.0);
-  vA = uStrength * (1.0 - k * k) * 0.34 * (1.0 - smoothstep(${(T.weather.devils.range * 0.7).toFixed(1)}, ${T.weather.devils.range.toFixed(1)}, d));
+  vA = uStrength * (1.0 - k * k) * 0.6 * (1.0 - smoothstep(${(T.weather.devils.range * 0.7).toFixed(1)}, ${T.weather.devils.range.toFixed(1)}, d));
 }`;
 
 const material = (vs: string, fs: string, uniforms: Record<string, THREE.IUniform>) =>
@@ -86,11 +86,14 @@ export class WeatherView {
   readonly group = new THREE.Group();
   private readonly dust: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly rain: THREE.LineSegments<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  /** Grit streaking by in a dust storm: the rain's geometry and program, along the wind. */
+  private readonly grit: THREE.LineSegments<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly devils: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>[] = [];
   private readonly drift = new THREE.Vector3();
   private readonly fallen = new THREE.Vector3();
+  private readonly blown = new THREE.Vector3();
   private readonly pale = new THREE.Color(1, 1, 1);
-  private readonly sand = new THREE.Color(T.weather.colours.dust);
+  private readonly sand = new THREE.Color(V.sand);
   private readonly tint = new THREE.Color();
   private time = 0;
   /** 1 in the open, 0 sheltered; eased, so stepping under a roof does not switch it off. */
@@ -117,13 +120,14 @@ export class WeatherView {
     const box = (b: readonly number[]) => ({ uBox: { value: new THREE.Vector3(...b) }, uShift: { value: new THREE.Vector3() }, uAmount: { value: 0 }, uColour: colour() });
     this.dust = new THREE.Points(specks(V.dust, V.dustBox, 1), material(DUST_VS, SPECK_FS, { ...box(V.dustBox), uHeight: { value: 1 } }));
     this.rain = new THREE.LineSegments(specks(V.rain, V.rainBox, 2), material(RAIN_VS, RAIN_FS, { ...box(V.rainBox), uFall: { value: new THREE.Vector3() } }));
+    this.grit = new THREE.LineSegments(this.rain.geometry, material(RAIN_VS, RAIN_FS, { ...box(V.rainBox), uFall: { value: new THREE.Vector3() } }));
     const funnel = specks(V.devil, [1, 1, 1], 1);
     for (let i = 0; i < T.weather.devils.max; i++) {
       this.devils.push(new THREE.Points(funnel, material(DEVIL_VS, SPECK_FS, {
         uAt: { value: new THREE.Vector3() }, uTime: { value: 0 }, uStrength: { value: 0 }, uHeight: { value: 1 }, uColour: colour(),
       })));
     }
-    for (const o of [this.dust, this.rain, ...this.devils]) {
+    for (const o of [this.dust, this.rain, this.grit, ...this.devils]) {
       o.frustumCulled = false;
       o.visible = false;
       this.group.add(o);
@@ -140,11 +144,19 @@ export class WeatherView {
     const wx = look.wind.x * V.speed, wz = look.wind.z * V.speed;
     this.step(this.drift, V.dustBox, wx * dt, -V.settle * dt, wz * dt);
     this.step(this.fallen, V.rainBox, wx * dt, -V.fall * dt, wz * dt);
+    // How bright the air is: what is lit by the sky is no brighter.
     const light = Math.max(horizon.r, horizon.g, horizon.b);
     const dust = this.show(this.dust, look.dust * this.open, V.dustBox, this.drift, cam);
     if (dust) {
       dust.uHeight.value = px;
-      (dust.uColour.value as THREE.Color).copy(horizon).lerp(this.tint.copy(this.sand).multiplyScalar(light * 1.6), 0.5);
+      (dust.uColour.value as THREE.Color).copy(horizon).lerp(this.tint.copy(this.sand).multiplyScalar(Math.min(1, light * 1.9)), 0.8);
+    }
+    // Only thick dust carries grit.
+    this.step(this.blown, V.rainBox, wx * dt, -V.settle * dt, wz * dt);
+    const grit = this.show(this.grit, look.dust * look.dust * this.open, V.rainBox, this.blown, cam);
+    if (grit) {
+      (grit.uFall.value as THREE.Vector3).set(wx, -V.settle, wz).multiplyScalar(V.streak);
+      (grit.uColour.value as THREE.Color).copy(this.sand).multiplyScalar(Math.min(1, light * 1.9));
     }
     const rain = this.show(this.rain, look.rain * this.open, V.rainBox, this.fallen, cam);
     if (rain) {
@@ -181,7 +193,7 @@ export class WeatherView {
   }
 
   dispose(): void {
-    for (const o of [this.dust, this.rain, ...this.devils]) {
+    for (const o of [this.dust, this.rain, this.grit, ...this.devils]) {
       o.geometry.dispose();
       o.material.dispose();
     }
