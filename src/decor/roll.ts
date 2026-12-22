@@ -5,7 +5,8 @@ import { KINDS } from './kinds';
 import { H, KIND_AT, LIFT, R, X, Y, Z } from './shape';
 
 const D = T.decor, RL = D.roll, O = T.onFoot;
-const ROUND = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)] as const);
+/** Eight points round a rim, (cos, sin) pairs: read by index so a step makes no iterator. */
+const RIM = Float64Array.from({ length: 16 }, (_, i) => (i % 2 ? Math.sin : Math.cos)((Math.floor(i / 2) * Math.PI) / 4));
 
 /** What a rolling piece meets (surface decor design, 4). */
 export interface RollWorld {
@@ -35,9 +36,9 @@ export function rollRoom(field: DecorField, w: RollWorld, id: number, x: number,
   const r = field.arr[field.off + R], h = field.arr[field.off + H], y = field.world.height(x, z);
   if (y - fromY > RL.rise * r) return false;
   if (w.solid(x, y - 0.3, z) <= 0) return false;
-  for (const [c, s] of ROUND) {
+  for (let j = 0; j < 16; j += 2) {
     // Over the ground at each point of its rim, so a slope it lies on is not a wall.
-    const px = x + c * r * 0.95, pz = z + s * r * 0.95, gy = field.world.height(px, pz);
+    const px = x + RIM[j] * r * 0.95, pz = z + RIM[j + 1] * r * 0.95, gy = field.world.height(px, pz);
     if (!(w.solid(px, gy + 0.1, pz) <= 0) || !(w.solid(px, gy + h * 0.6, pz) <= 0)) return false;
   }
   // Coming from (x0, z0): a neighbour it already touches only blocks a step towards it.
@@ -62,6 +63,8 @@ export class Roller {
   readonly list: Rolling[] = [];
   private readonly ids: number[] = [];
   private readonly noBody: RollWorld = { solid: () => -1, gravity: 0, body: null };
+  /** The last slide stopped at a square not yet indexed (it waits for it), not at a wall. */
+  private waited = false;
 
   /**
    * A walker with feet at (px, py, pz) going along the unit (dx, dz) at `speed` pushes each rolling piece ahead of it
@@ -88,9 +91,10 @@ export class Roller {
 
   /**
    * Rolls each rolling piece on by dt (mountain decor design, 1): down the fall line it gains downhill × g sin θ,
-   * against its way it loses resist × g cos θ, and it goes no faster than top. It stops slower than stop on ground that
+   * against its way it loses resist × g cos θ, and it goes no faster than top. It asks for the square it will be in
+   * `ahead` seconds on, and waits (keeping its speed) at one not yet indexed. It stops slower than stop on ground that
    * holds it (downhill × tan θ no more than resist), with no room for its next step, or past far or time; those that
-   * stop settle (one change each), are listed in `stopped` and leave.
+   * stop settle (one change each, two for a long roll), are listed in `stopped` and leave.
    */
   step(field: DecorField, w: RollWorld, dt: number, stopped: number[]): void {
     stopped.length = 0;
@@ -115,10 +119,13 @@ export class Roller {
       }
       l.time += dt;
       const want = slowed * dt;
+      this.waited = false;
       const got = want > 0 ? this.slide(field, w, l.id, l.vx * dt, l.vz * dt, l.q) : 0;
       l.dist += got;
-      const holds = RL.downhill * tan <= RL.resist;
-      if ((slowed < RL.stop && holds) || got < want * 0.999 || l.dist >= RL.far || l.time >= RL.time) {
+      // The square it will be in, asked for ahead so work() builds it before it gets there.
+      if (field.locate(l.id)) field.request(field.arr[field.off + X] + l.vx * RL.ahead, field.arr[field.off + Z] + l.vz * RL.ahead);
+      const holds = RL.downhill * tan <= RL.resist, blocked = got < want * 0.999 && !this.waited;
+      if ((slowed < RL.stop && holds) || blocked || l.dist >= RL.far || l.time >= RL.time) {
         stopped.push(l.id);
         this.list.splice(i, 1);
         field.settle(l.id);
@@ -133,6 +140,11 @@ export class Roller {
     let x = field.arr[field.off + X], z = field.arr[field.off + Z], moved = 0;
     for (let k = 0; k < n; k++) {
       const nx = x + mx / n, nz = z + mz / n, fromY = field.world.height(x, z);
+      // Into a square not yet indexed its pieces are not solid: ask for it and wait; off the planet it is a wall.
+      if (!field.indexedAt(nx, nz)) {
+        this.waited = field.request(nx, nz);
+        break;
+      }
       if (!rollRoom(field, w, id, nx, nz, fromY, x, z)) break;
       x = nx;
       z = nz;

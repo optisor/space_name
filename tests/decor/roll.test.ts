@@ -4,7 +4,8 @@ import { DecorField } from '../../src/decor/field';
 import { KIND, KINDS } from '../../src/decor/kinds';
 import { Roller, rollRoom, rolls, type RollWorld } from '../../src/decor/roll';
 import { BIG, SMALL, type DecorWorld } from '../../src/decor/scatter';
-import { H, KIND_AT, R, STRIDE, X, Z, reachOf } from '../../src/decor/shape';
+import { H, KIND_AT, R, STRIDE, X, Y, Z, reachOf } from '../../src/decor/shape';
+import { DecorState } from '../../src/decor/state';
 import { REGOLITH } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
 
@@ -230,5 +231,151 @@ describe('a piece broken while it rolls', () => {
     expect(f.solidAt(bx, y, bz)).toBe(false);
     expect(f.blast(bx, y, bz, 1, []).includes(id)).toBe(false);
     expect(f.breakGroup(id).length).toBe(0);
+  });
+});
+
+/** A 35° slope falling along +x from x 1000 to 1150, then flat at −105 m. */
+const fall = (x: number) => -0.7 * (Math.min(1150, x) - 1000);
+/** The slope's world, a landing area keeping it bare from about x 1018 to 1420 near z 1010 (no decor in the way down). */
+const mountain = (): DecorWorld => ({ ...world(fall), pads: [{ x: 1222, z: 1010, radius: 200 }] });
+
+/** A rolling rock just uphill of the bare ground, with nothing as tall as it (no piece, no wreck) in its way to x 1200. */
+function downhillRock(): { f: DecorField; id: number; x: number; z: number; r: number; h: number } {
+  const f = new DecorField(mountain()), seen: number[] = [], cands: { id: number; x: number; z: number; r: number; h: number }[] = [];
+  f.want(1010, 1010, 0);
+  for (let si = 49; si <= 51; si++) for (let sk = 49; sk <= 51; sk++) for (const pass of [BIG, SMALL] as const) {
+    const { data, ids } = f.liveSquare(si, sk, pass);
+    for (let i = 0; i < ids.length; i++) {
+      const o = i * STRIDE;
+      if (Math.abs(data[o + Z] - 1010) > 20 || !rolls(f, ids[i])) continue;
+      cands.push({ id: ids[i], x: data[o + X], z: data[o + Z], r: data[o + R], h: data[o + H] });
+    }
+  }
+  cands.sort((a, b) => b.x - a.x);
+  const clear = (c: (typeof cands)[number]): boolean => {
+    for (let px = c.x; px <= 1200; px += 0.25) for (const n of f.near(px, c.z, c.r, seen)) {
+      if (n === c.id) continue;
+      f.locate(n);
+      if (f.arr[f.off + H] >= Math.max(T.decor.step, c.h)) return false;
+    }
+    return true;
+  };
+  const c = cands.find(clear);
+  if (!c) throw new Error('no rolling rock with a clear way down');
+  return { f, ...c };
+}
+
+/** Kicks it down the slope and runs the roll (and the field's building) until it stops, two minutes at most. */
+function kickDown(c: ReturnType<typeof downhillRock>, w: RollWorld): Roller {
+  const roll = new Roller(), stopped: number[] = [], px = c.x - c.r - T.onFoot.radius - 0.01;
+  roll.nudge(c.f, w, px, fall(px), c.z, 1, 0, 1.2, 1 / 60);
+  expect(roll.list.length).toBe(1);
+  for (let i = 0; i < 60 * 120 && roll.list.length; i++) {
+    roll.step(c.f, w, 1 / 60, stopped);
+    c.f.work(50);
+  }
+  return roll;
+}
+
+describe('a long roll (mountain decor design, 1)', () => {
+  it('rolls all the way down a long steep slope and stops where the ground levels out, on the ground', () => {
+    const c = downhillRock(), changes: number[][] = [];
+    c.f.onChange = (x0, z0, x1, z1) => changes.push([x0, z0, x1, z1]);
+    const roll = kickDown(c, open(fall));
+    expect(roll.list.length).toBe(0);
+    c.f.locate(c.id);
+    const x = c.f.arr[c.f.off + X], y = c.f.arr[c.f.off + Y], z = c.f.arr[c.f.off + Z];
+    // Down 150 m of slope at up to 8 m/s, then 8² / (2 × 1.14) = 28 m on the flat.
+    expect(x).toBeGreaterThan(1160);
+    expect(x).toBeLessThan(1200);
+    expect(z).toBeCloseTo(c.z, 3);
+    expect(y).toBeCloseTo(-105, 3);
+    expect(c.f.solidAt(x, y + 0.05, z)).toBe(true);
+    expect(c.f.near(c.x, c.z, 0.01, []).includes(c.id)).toBe(false);
+    // Two changes, each round one end of the roll, not the box between.
+    expect(changes.length).toBe(2);
+    for (const [x0, , x1] of changes) expect(x1 - x0).toBeLessThan(2);
+  });
+
+  it('stops at the edge of the loaded ground', () => {
+    const c = downhillRock();
+    const w: RollWorld = { solid: (x, y) => (x > 1100 ? NaN : y - fall(x) < 0 ? 1 : -1), gravity: 3.8, body: null };
+    const roll = kickDown(c, w);
+    expect(roll.list.length).toBe(0);
+    c.f.locate(c.id);
+    const x = c.f.arr[c.f.off + X];
+    expect(x + c.r * 0.95).toBeLessThanOrEqual(1100 + 1e-3);
+    expect(x + c.r * 0.95).toBeGreaterThan(1099.9);
+  });
+
+  it('stops against a piece as tall as itself, and rolls over a lower one without moving it', () => {
+    const c = downhillRock();
+    let low = -1, tall = -1;
+    for (let si = 49; si <= 51; si++) for (let sk = 49; sk <= 51; sk++) for (const pass of [BIG, SMALL] as const) {
+      const { data, ids } = c.f.liveSquare(si, sk, pass);
+      for (let i = 0; i < ids.length; i++) {
+        const h = data[i * STRIDE + H];
+        if (ids[i] === c.id) continue;
+        if (low < 0 && h < c.h) low = ids[i];
+        else if (tall < 0 && h >= Math.max(T.decor.step, c.h)) tall = ids[i];
+      }
+    }
+    expect(low).toBeGreaterThanOrEqual(0);
+    expect(tall).toBeGreaterThanOrEqual(0);
+    c.f.move(low, 1060, c.z, c.f.turnOf(low));
+    c.f.move(tall, 1100, c.z, c.f.turnOf(tall));
+    c.f.locate(tall);
+    const reach = reachOf(c.f.arr, c.f.off);
+    kickDown(c, open(fall));
+    c.f.locate(c.id);
+    const gap = 1100 - c.f.arr[c.f.off + X];
+    expect(gap).toBeGreaterThan(reach + c.r - 1e-3);
+    expect(gap).toBeLessThan(reach + c.r + 0.06);
+    expect(c.f.state.moved.get(low)).toMatchObject({ x: 1060, z: c.z });
+  });
+});
+
+describe('a long roll across squares (mountain decor design, 1)', () => {
+  it('is saved where it stopped: a reload has it there, on the ground, and nowhere along its way or at home', () => {
+    const c = downhillRock();
+    kickDown(c, open(fall));
+    c.f.locate(c.id);
+    const x = c.f.arr[c.f.off + X], z = c.f.arr[c.f.off + Z];
+    expect(Math.floor(x / T.decor.square)).toBeGreaterThan(Math.floor(c.x / T.decor.square) + 5);
+    const again = new DecorField(mountain(), DecorState.fromJSON(JSON.parse(JSON.stringify(c.f.state))));
+    again.want(c.x, c.z, 0);
+    again.want(x, z, 0);
+    expect(again.locate(c.id)).toBe(true);
+    expect(again.arr[again.off + X]).toBeCloseTo(x, 3);
+    expect(again.arr[again.off + Y]).toBeCloseTo(fall(x), 3);
+    expect(again.near(x, z, 0.01, []).includes(c.id)).toBe(true);
+    expect(again.solidAt(x, again.arr[again.off + Y] + 0.05, z)).toBe(true);
+    expect(again.near(c.x, c.z, 0.01, []).includes(c.id)).toBe(false);
+    expect(again.near(1100, c.z, 2, []).includes(c.id)).toBe(false);
+    const si = Math.floor(c.x / T.decor.square), sk = Math.floor(c.z / T.decor.square);
+    for (const pass of [BIG, SMALL] as const) expect(Array.from(again.liveSquare(si, sk, pass).ids).includes(c.id)).toBe(false);
+  });
+
+  it('keeps a rolling and a rested piece solid however few squares are kept', () => {
+    const G = T.decor.game as { keep: number }, keep = G.keep;
+    G.keep = 4;
+    try {
+      const c = downhillRock(), roll = kickDown(c, open(fall));
+      expect(roll.list.length).toBe(0);
+      c.f.locate(c.id);
+      const x = c.f.arr[c.f.off + X], y = c.f.arr[c.f.off + Y], z = c.f.arr[c.f.off + Z];
+      expect(x).toBeGreaterThan(1160);
+      // The squares round it dropped for others far off: it stays where it is, solid, and nowhere else.
+      for (let k = 0; k < 3; k++) {
+        c.f.want(3000 + k * 200, 3000, 0);
+        c.f.work(1000);
+      }
+      expect(c.f.indexedAt(x, z)).toBe(false);
+      expect(c.f.near(x, z, 0.01, []).includes(c.id)).toBe(true);
+      expect(c.f.solidAt(x, y + 0.05, z)).toBe(true);
+      expect(c.f.near(c.x, c.z, 0.01, []).includes(c.id)).toBe(false);
+    } finally {
+      G.keep = keep;
+    }
   });
 });

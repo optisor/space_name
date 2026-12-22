@@ -264,4 +264,33 @@ describe('DecorField (surface decor design, 1, 4 and 11)', () => {
     expect(f.wear(id, hp / 2)).toBe(false);
     expect(f.wear(id, hp / 2)).toBe(true);
   });
+
+  it('builds the square a rolling piece asks for first, and says which squares are indexed (mountain decor design, 1)', () => {
+    const f = new DecorField(world());
+    f.want(1010, 1010, 0);
+    expect(f.indexedAt(1010, 1010)).toBe(true);
+    expect(f.indexedAt(1510, 1510)).toBe(false);
+    expect(f.indexedAt(-5, 10)).toBe(false);
+    expect(f.request(1510, 1510)).toBe(true);
+    expect(f.request(-5, 10)).toBe(false);
+    expect(f.request(10, 4005)).toBe(false);
+    f.work(1000);
+    expect(f.indexedAt(1510, 1510)).toBe(true);
+    const { data, ids } = f.liveSquare(75, 75, BIG);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(f.near(data[X], data[Z], 0.01, []).includes(ids[0])).toBe(true);
+  });
+
+  it('finds a piece moved through many index cells only where it is now', () => {
+    const { f, id } = setup();
+    f.locate(id);
+    const x0 = f.arr[f.off + X], z0 = f.arr[f.off + Z], q = f.turnOf(id);
+    for (let k = 1; k <= 200; k++) f.move(id, x0 + k * 0.5, z0, q, true);
+    expect(f.near(x0, z0, 0.01, []).includes(id)).toBe(false);
+    expect(f.near(x0 + 50, z0, 0.01, []).includes(id)).toBe(false);
+    expect(f.near(x0 + 100, z0, 0.01, []).includes(id)).toBe(true);
+    const m = mid(f, id);
+    expect(m.x).toBeCloseTo(x0 + 100, 3);
+    expect(f.solidAt(m.x, m.y, m.z)).toBe(true);
+  });
 });

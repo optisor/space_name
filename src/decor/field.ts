@@ -7,6 +7,8 @@ import { groupHealth } from './yield';
 import { wreckPiece, wreckSites } from './wrecks';
 
 const D = T.decor, G = D.game;
+/** Emptied index cell lists kept for reuse, at most. */
+const SPARE = 256;
 
 /** What the field asks of the ground and the base (design, 9). */
 export interface DecorGround {
@@ -59,6 +61,8 @@ export class DecorField {
   private readonly ids: number[] = [];
   /** Pieces rolling now: their floats where the roll began, reported as one change when they stop. */
   private readonly rolling = new Map<number, Float32Array>();
+  /** Emptied index cell lists, reused so a long roll through new cells makes no garbage. */
+  private readonly spare: number[][] = [];
 
   constructor(readonly world: DecorWorld, public state: DecorState = new DecorState()) {
     const sites = wreckSites(world);
@@ -393,7 +397,10 @@ export class DecorField {
     this.changed(m);
   }
 
-  /** A rolling piece stopped: its roll is saved and reported as one change, from where it began to where it is. */
+  /**
+   * A rolling piece stopped: its roll is saved and reported as one change, from where it began to where it is; a roll
+   * longer than a square as two, round each end (mountain decor design, 1), never the box between.
+   */
   settle(id: number): void {
     const from = this.rolling.get(id);
     if (!from) return;
@@ -401,6 +408,11 @@ export class DecorField {
     this.state.revision++;
     const now = this.movedData.get(id);
     if (!now) return this.changed(from);
+    if (Math.hypot(now[X] - from[X], now[Z] - from[Z]) > D.square) {
+      this.changed(from);
+      this.changed(now);
+      return;
+    }
     const both = new Float32Array(2 * STRIDE);
     both.set(from);
     both.set(now, STRIDE);
@@ -440,6 +452,34 @@ export class DecorField {
   /** Whether square (si, sk) is built: joining one that is not builds it first (about 1.5 ms). */
   ready(si: number, sk: number): boolean {
     return this.squares.has(squareOf(this.world, si, sk));
+  }
+
+  /** Whether the square holding (x, z) is built and indexed: its pieces are solid. False off the planet. */
+  indexedAt(x: number, z: number): boolean {
+    const S = D.square, n = perSide(this.world), i = Math.floor(x / S), k = Math.floor(z / S);
+    if (i < 0 || k < 0 || i >= n || k >= n) return false;
+    return this.squares.get(squareOf(this.world, i, k))?.indexed === true;
+  }
+
+  /**
+   * Asks for the square holding (x, z) first in the queue, so the next work() builds and indexes it: a rolling piece's
+   * way (mountain decor design, 1). False off the planet; true when it is indexed or asked for.
+   */
+  request(x: number, z: number): boolean {
+    const S = D.square, n = perSide(this.world), i = Math.floor(x / S), k = Math.floor(z / S);
+    if (i < 0 || k < 0 || i >= n || k >= n) return false;
+    const sq = squareOf(this.world, i, k);
+    if (this.squares.get(sq)?.indexed) return true;
+    const at = this.queue.indexOf(sq);
+    if (at === 0) return true;
+    if (at < 0) {
+      this.queue.unshift(sq);
+      return true;
+    }
+    // To the front in place: splice would make an array.
+    for (let j = at; j > 0; j--) this.queue[j] = this.queue[j - 1];
+    this.queue[0] = sq;
+    return true;
   }
 
   /** The live pieces of a square's pass for the renderer, building it (not indexed) if needed, with their ids. */
@@ -609,29 +649,39 @@ export class DecorField {
     for (let i = 0; i < a.length / STRIDE; i++) if (a[i * STRIDE + GROUP] === lead) f(base + i);
   }
 
-  /** Each index cell a piece's footprint touches. */
-  private cells(id: number, f: (key: number) => void): void {
+  /** Adds a piece to each index cell its footprint touches. Allocates nothing once the spare lists are warm. */
+  private insert(id: number): void {
     if (!this.locate(id)) return;
     const a = this.arr, o = this.off, r = reachOf(a, o), c = G.index;
-    for (let i = Math.floor((a[o + X] - r) / c); i <= Math.floor((a[o + X] + r) / c); i++)
-      for (let k = Math.floor((a[o + Z] - r) / c); k <= Math.floor((a[o + Z] + r) / c); k++) f(cellKey(i, k));
+    const i1 = Math.floor((a[o + X] + r) / c), k0 = Math.floor((a[o + Z] - r) / c), k1 = Math.floor((a[o + Z] + r) / c);
+    for (let i = Math.floor((a[o + X] - r) / c); i <= i1; i++) for (let k = k0; k <= k1; k++) {
+      const key = cellKey(i, k);
+      let l = this.index.get(key);
+      if (!l) {
+        l = this.spare.pop() ?? [];
+        this.index.set(key, l);
+      }
+      if (!l.includes(id)) l.push(id);
+    }
   }
 
-  private insert(id: number): void {
-    this.cells(id, (key) => {
-      const l = this.index.get(key);
-      if (!l) this.index.set(key, [id]);
-      else if (!l.includes(id)) l.push(id);
-    });
-  }
-
+  /** Takes a piece out of each index cell its footprint touches; an emptied cell's list is kept for reuse. */
   private remove(id: number): void {
-    this.cells(id, (key) => {
-      const l = this.index.get(key), i = l ? l.indexOf(id) : -1;
-      if (i < 0) return;
-      l!.splice(i, 1);
-      if (!l!.length) this.index.delete(key);
-    });
+    if (!this.locate(id)) return;
+    const a = this.arr, o = this.off, r = reachOf(a, o), c = G.index;
+    const i1 = Math.floor((a[o + X] + r) / c), k0 = Math.floor((a[o + Z] - r) / c), k1 = Math.floor((a[o + Z] + r) / c);
+    for (let i = Math.floor((a[o + X] - r) / c); i <= i1; i++) for (let k = k0; k <= k1; k++) {
+      const key = cellKey(i, k), l = this.index.get(key);
+      if (!l) continue;
+      const at = l.indexOf(id);
+      if (at < 0) continue;
+      // The last into its place: no new array, as splice would make.
+      l[at] = l[l.length - 1];
+      l.length--;
+      if (l.length) continue;
+      this.index.delete(key);
+      if (this.spare.length < SPARE) this.spare.push(l);
+    }
   }
 
   private changed(parts: Float32Array): void {
