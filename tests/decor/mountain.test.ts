@@ -8,6 +8,9 @@ import { ANGULAR, BLOCK, CINDER, FIN, LEDGE, RIB, ROUNDED, SLABS } from '../../s
 import { REGOLITH, TALUS } from '../../src/geology/materials';
 import type { Landform, LandformId } from '../../src/landforms/types';
 
+import { atFaultFoot } from '../../src/decor/mountain';
+import { faultFoot } from '../../src/landforms/tectonic';
+
 const M = T.decor.mountain, B = T.decor.boulders;
 const lf = (id: LandformId, x = 0, z = 0, radius = 300): Landform => ({ id, x, z, radius, size: 100, angle: 0, seed: 1, data: [] });
 /** Inside within half its radius of its middle. */
@@ -101,5 +104,26 @@ describe('the look of mountain ground (mountain decor design, 3)', () => {
     expect(side.cragThemes).toEqual([LEDGE, BLOCK]);
     expect([top.boulderTheme, top.crags]).toEqual([SLABS, M.crag]);
     expect(top.cragThemes).toEqual([BLOCK, BLOCK]);
+  });
+});
+
+describe('the foot of a fault cliff (mountain decor design, 3)', () => {
+  // Strike along x through the origin, 400 m long, a 10 m face centred on the trace; the dropped side is +z.
+  const trace = Array.from({ length: 26 }, () => 0);
+  const cliff: Landform = { ...lf('faultCliff', 0, 0, 300), data: [0, 0, 0, 200, 1, 10, -200, ...trace] };
+
+  it('measures metres out from the face on the dropped side', () => {
+    expect(faultFoot(cliff, 0, 5 + 5)).toBeCloseTo(5, 6);
+    expect(faultFoot(cliff, 0, -5)).toBeLessThan(0);
+    // Past the tip the taper is gone.
+    expect(faultFoot(cliff, 250, 10)).toBeNaN();
+  });
+
+  it('is the foot within cliffFoot of the face on the dropped side, and nowhere else', () => {
+    expect(M.cliffFoot).toBe(15);
+    expect(atFaultFoot([cliff], 0, 5 + 5)).toBe(true);
+    expect(atFaultFoot([cliff], 0, 5 + 20)).toBe(false);
+    expect(atFaultFoot([cliff], 0, -5)).toBe(false);
+    expect(atFaultFoot([lf('volcano')], 0, 10)).toBe(false);
   });
 });

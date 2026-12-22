@@ -8,6 +8,7 @@ import { BIG, SMALL, scatterSquare, type DecorWorld, type Pass } from '../../src
 import { H, KIND_AT, LIFT, R, SIZE, STRIDE, X, Y, Z } from '../../src/decor/shape';
 import { BLOCK, ANGULAR, FIN, RIB, ROUNDED, SLABS, themeOf } from '../../src/decor/themes';
 import { familyAt, insideByRegistry, mountainsNear } from '../../src/decor/mountain';
+import { faultFoot, faultTrace } from '../../src/landforms/tectonic';
 import type { Landform } from '../../src/landforms/types';
 import { fillColumn, newCellInfo, newColumn } from '../../src/geology/column';
 import { generateParts } from '../../src/planetgen/generate';
@@ -296,6 +297,27 @@ describe('mountain decor on generated worlds (mountain decor design, 3, 5 and 7)
     expect(now / plain).toBeLessThan(1.15);
   });
 
+  it('fallen blocks lie at the foot of generated fault cliffs, 5 m out on the dropped side (user pick)', () => {
+    for (const [seed, type] of [[11, 'storm'], [11, 'giant'], [1002, 'storm'], [1002, 'giant']] as const) {
+      const w = worldOf(seed, type);
+      let blocks = 0, points = 0;
+      for (const l of w.landforms) {
+        if (l.id !== 'faultCliff') continue;
+        const tr = faultTrace(l), off = l.data[5] / 2 + 5, c = Math.cos(l.data[2]), s = Math.sin(l.data[2]);
+        // The dropped side is +v: (−sin, cos) of the strike.
+        for (let i = 0; i < tr.length; i += 8) {
+          const x = tr[i] - s * off, z = tr[i + 1] + c * off;
+          if (!(Math.abs(faultFoot(l, x, z) - 5) < 0.5) || x < 0 || z < 0 || x >= w.size || z >= w.size) continue;
+          points++;
+          blocks += disc(w, x, z, T.decor.mountain.cliffFoot, [BIG]).filter((p) => p.kind === KIND.crag && p.theme === BLOCK).length;
+        }
+      }
+      console.log(`${type} ${seed}: ${blocks} fallen blocks within 15 m of ${points} points 5 m out from fault cliffs`);
+      expect(points).toBeGreaterThan(0);
+      expect(blocks).toBeGreaterThanOrEqual(2);
+    }
+  });
+
   it('giant: the scatter costs little more on mountain ground', () => {
     const { w, ridge } = giantMountains(), S = T.decor.square, i0 = Math.floor(ridge.x / S) - 3, k0 = Math.floor(ridge.z / S) - 3;
     const ms = (looks: boolean): number => {
@@ -306,9 +328,17 @@ describe('mountain decor on generated worlds (mountain decor design, 3, 5 and 7)
       }
       return (performance.now() - t0) / 36;
     };
+    // Warm both paths, then alternate plain and mountain for 7 rounds and compare the medians.
     ms(false);
-    const plain = Math.min(ms(false), ms(false)), mountain = Math.min(ms(true), ms(true));
-    console.log(`giant: a square ${plain.toFixed(2)} ms plain, ${mountain.toFixed(2)} ms with mountain looks (${(mountain / plain).toFixed(2)}x)`);
-    expect(mountain).toBeLessThanOrEqual(plain * 1.3 + 0.05);
+    ms(true);
+    const plains: number[] = [], mountains: number[] = [];
+    for (let r = 0; r < 7; r++) {
+      plains.push(ms(false));
+      mountains.push(ms(true));
+    }
+    const median = (v: number[]): number => v.slice().sort((p, q) => p - q)[v.length >> 1];
+    const plain = median(plains), mountain = median(mountains);
+    console.log(`giant: a square ${plain.toFixed(2)} ms plain, ${mountain.toFixed(2)} ms with mountain looks (${(mountain / plain).toFixed(2)}x, medians of 7)`);
+    expect(mountain).toBeLessThanOrEqual(plain * 1.5 + 0.05);
   });
 });

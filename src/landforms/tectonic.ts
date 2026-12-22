@@ -47,6 +47,12 @@ function traceSide(l: Landform, x: number, z: number, out: { side: number; taper
   out.side = v - (l.data[i] + (l.data[i + 1] - l.data[i]) * f);
 }
 
+/** Metres out from a fault cliff's face on its dropped side at (x, z) (negative on the raised side); NaN where the cliff has tapered away. */
+export function faultFoot(l: Landform, x: number, z: number): number {
+  traceSide(l, x, z, side);
+  return side.taper > 0.2 ? side.side - l.data[5] / 2 : NaN;
+}
+
 /** The trace as map points [x0, z0, x1, z1, …], the same line the cliff stands on. */
 export function faultTrace(l: Landform): number[] {
   const [fx, fz, strike] = l.data;

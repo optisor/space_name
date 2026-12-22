@@ -1,6 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import { TALUS } from '../geology/materials';
 import { landformModule } from '../landforms';
+import { faultFoot } from '../landforms/tectonic';
 import type { Landform, LandformId } from '../landforms/types';
 import { ss } from './density';
 import { KIND } from './kinds';
@@ -31,6 +32,16 @@ export function mountainsNear(all: readonly Landform[], cx: number, cz: number, 
     const reach = l.radius + half + M.foot;
     return Math.abs(l.x - cx) <= reach && Math.abs(l.z - cz) <= reach;
   });
+}
+
+/** Whether (x, z) lies on the dropped side of a fault cliff in `near`, within cliffFoot of its face: where its blocks fall. */
+export function atFaultFoot(near: readonly Landform[], x: number, z: number): boolean {
+  for (const l of near) {
+    if (l.id !== 'faultCliff') continue;
+    const f = faultFoot(l, x, z);
+    if (f >= 0 && f <= M.cliffFoot) return true;
+  }
+  return false;
 }
 
 /**

@@ -7,7 +7,7 @@ import type { Landform } from '../landforms/types';
 import type { RockStyle } from '../render/presets';
 import { chaosStrength, moreDensityAt, rimStrength, ss, type SiteFn } from './density';
 import { KIND } from './kinds';
-import { FLAT, cellLook, familyAt, mountainsNear, newLook, type Family } from './mountain';
+import { FLAT, LAYERED, atFaultFoot, cellLook, familyAt, mountainsNear, newLook, type Family } from './mountain';
 import { BOX_W, GROUP, STRIDE, rockDome } from './shape';
 import { THEMES, rockAxesFor, shapeCode, skew, themeAt } from './themes';
 
@@ -179,7 +179,8 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass,
       fam = familyAt(peaks, cx, cz, s.slope, m, gx * up, gz * up);
       crest = hm - (he + hw + hn + hs) / 4 > M.crest;
     }
-    const L = cellLook(fam, m, s.slope, crest, look), rocks = per1m * passShare * ha;
+    // Fallen blocks lie at the foot of a fault cliff as on talus: its look only, the material and the counts stay.
+    const L = cellLook(fam, fam === LAYERED && atFaultFoot(peaks, cx, cz) ? TALUS : m, s.slope, crest, look), rocks = per1m * passShare * ha;
     // Scree thicker the steeper, never past the ceiling.
     rockKind(cx, cz, L.kind, pass === SMALL ? rocks * Math.min(keep * L.thick, ceil) : rocks * keep, lo, hi, 0.15, 0.45, a,
       pass === SMALL ? L.smallTheme : L.rockTheme);
