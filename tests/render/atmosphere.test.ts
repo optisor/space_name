@@ -89,4 +89,14 @@ describe('AtmosphereRig.apply', () => {
     expect(rig.skyColour().getHex()).toBe(0x000000);
     expect(rig.starOpacity()).toBe(1);
   });
+  it('colours only its own fog, not one the owner swapped in', () => {
+    const scene = new THREE.Scene();
+    const rig = new AtmosphereRig(scene, WORLD_LOOKS.storm.atmosphere, QUALITY.low);
+    const own = scene.fog as THREE.FogExp2;
+    const other = new THREE.FogExp2(0x123456, 0.01);
+    scene.fog = other;
+    rig.apply(at(12));
+    expect(other.color.getHex()).toBe(0x123456);
+    expect(own.color.getHex()).toBe(rig.horizonColour().getHex());
+  });
 });

@@ -11,6 +11,9 @@ import { tileCount, tileRect } from '../geology/volume';
 import type { PlanetData } from '../planetgen/generate';
 import type { HeightField } from '../planetgen/heightField';
 import { AtmosphereRig } from '../render/atmosphere';
+import { SkyView } from '../render/skyView';
+import type { StarSystem } from '../sky/system';
+import type { SkyNow } from '../sky/sky';
 import { buildChunkData } from '../render/chunkGeometry';
 import { lookOf, WORLD_LOOKS } from '../render/presets';
 import { loadQuality, QUALITY, saveQuality, type Quality } from '../render/quality';
@@ -71,6 +74,8 @@ export type DigTool = 'fly' | ToolId;
 const NEVER = (): boolean => false;
 
 export interface SceneOptions {
+  /** The world's star system (day and night design): the sky moves with setSky. Without it the sun stands still (the viewer). */
+  sky?: StarSystem;
   /** Viewer only: see-through ground. */
   ghost?: boolean;
   /** Viewer only: ore boxes for the x-ray view. */
@@ -118,6 +123,21 @@ export function rockSite(p: PlanetData, sampler: SurfaceSampler): SiteFn {
     sampler.sample(x, height, z, tmp);
     return { material: tmp.material, slope, height, under: tmp.under };
   };
+}
+
+/** The surface hemisphere light follows the rig's present sky (day and night design). */
+export function paintSurfaceHemi(rig: AtmosphereRig): void {
+  const h = rig.surfaceHemi;
+  rig.hemi.intensity = h.intensity;
+  rig.hemi.color.copy(h.sky);
+  rig.hemi.groundColor.copy(h.ground);
+}
+
+/** Surface background, fog and sky light from the rig's present sky. */
+export function paintSurfaceSky(rig: AtmosphereRig, scene: THREE.Scene, rigFog: THREE.Scene['fog']): void {
+  (scene.background instanceof THREE.Color ? scene.background : (scene.background = new THREE.Color())).copy(rig.horizonColour());
+  scene.fog = rigFog;
+  paintSurfaceHemi(rig);
 }
 
 /**
@@ -271,9 +291,8 @@ export class PlanetScene {
   private quality: Quality = 'high';
   private rigFog: THREE.Scene["fog"] = null;
   private underFog = new THREE.Fog(0x000000, 15, 220);
-  private hemiNormal = 1;
-  private hemiSky = new THREE.Color();
-  private hemiGround = new THREE.Color();
+  private skyView: SkyView | null = null;
+  private readonly darkBg = new THREE.Color();
   private readonly hemiUnderSky = new THREE.Color(0xffffff);
   private readonly hemiUnderGround = new THREE.Color(0x888888);
   private see = false;
@@ -431,11 +450,12 @@ export class PlanetScene {
     this.scene = new THREE.Scene();
     // In the scene so the owner can hang objects on it (the game's tool in first person).
     this.scene.add(this.camera);
-    this.rig = new AtmosphereRig(this.scene, look.atmosphere, q);
+    this.rig = new AtmosphereRig(this.scene, look.atmosphere, q, opts.sky?.suns.length ?? 1);
     this.rigFog = this.scene.fog;
-    this.hemiNormal = this.rig.hemi.intensity;
-    this.hemiSky.copy(this.rig.hemi.color);
-    this.hemiGround.copy(this.rig.hemi.groundColor);
+    if (opts.sky) {
+      this.skyView = new SkyView(opts.sky, !look.atmosphere.stars);
+      this.scene.add(this.skyView.group);
+    }
     this.skirtMat.color.set(lookOf(REGOLITH, type.id).color);
     // The skirt material lives as long as the scene: last visit's patch and mark go.
     this.skirtMat.userData = {};
@@ -644,7 +664,7 @@ export class PlanetScene {
     // The seam skirt first shows a few seconds in, when the first carvable columns are ready. The skirt and plain with
     // the hole are on screen from the first frame; compiling them here lets them link in parallel with the rest.
     // The hole shadow depth is used by every height tile, so the first frame's shadow pass compiles it.
-    const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat), ...solids()];
+    const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat), ...solids(), ...(this.skyView ? [this.skyView.group] : [])];
     if (this.plain?.visible) surface.push(new THREE.Mesh(g, this.plain.material as THREE.Material));
     if (this.beam) surface.push(...this.beam.standIns(g));
     compile(this.rigFog, surface);
@@ -676,6 +696,11 @@ export class PlanetScene {
     this.puffs?.dispose();
     this.puffs = null;
     this.decor = null;
+    if (this.skyView) {
+      this.scene.remove(this.skyView.group);
+      this.skyView.dispose();
+      this.skyView = null;
+    }
     this.rig?.dispose();
     this.rig = null;
     this.freeDecorShadowWarm();
@@ -2166,25 +2191,48 @@ export class PlanetScene {
     if (this.ore) this.ore.visible = see;
     // The plain sits at the lowest ground height, above the deepest ore, so it would hide that ore.
     if (this.plain) this.plain.visible = !see && this.world.uCurve.value <= 0;
+    this.paintSky();
+  }
+
+  /** Moves the sky to this moment (day and night design): suns, sky colour, sky light, stars and the sky's discs. */
+  setSky(now: SkyNow): void {
+    const rig = this.rig;
+    if (!rig) return;
+    rig.apply(now);
+    this.skyView?.update(now, this.camera.position, rig.skyColour(), rig.horizonColour());
+    this.paintSky();
+  }
+
+  /** Sets background, fog, sky light and lamp for the current mode from the rig's present sky. */
+  private paintSky(): void {
+    const rig = this.rig;
+    const p = this.planet;
+    if (!rig || !p) return;
+    const type = typeOf(p);
+    const mode = this.mode;
+    const see = this.see;
     // An open pit keeps the surface sky, fog and light; caves and the x-ray view get the underground ones.
-    const darkSky = mode === 'cave' || (under && mode === 'xray');
+    const darkSky = mode === 'cave' || (this.underground && mode === 'xray');
     if (darkSky) {
-      const bg = new THREE.Color(type.rock[1]).multiplyScalar(0.35);
+      const bg = this.darkBg.set(type.rock[1]).multiplyScalar(0.35);
       this.scene.background = bg;
       this.underFog.color.copy(bg);
       this.scene.fog = this.underFog;
     } else {
-      (this.scene.background instanceof THREE.Color ? this.scene.background : (this.scene.background = new THREE.Color())).copy(this.rig!.horizonColour());
-      this.scene.fog = this.rigFog;
+      paintSurfaceSky(rig, this.scene, this.rigFog);
     }
     // The x-ray lamp lights a faint, far ceiling. In a pit or cave the light grid darkens the ground, so there is no
     // camera lamp (pitch black where no daylight reaches) and the sky light keeps its surface strength and colours.
-    const xrayUnder = under && see;
+    const xrayUnder = this.underground && see;
     this.lamp.intensity = xrayUnder ? 40 : 0;
-    const hemi = this.rig!.hemi;
-    hemi.intensity = xrayUnder ? 1.6 : this.hemiNormal;
-    hemi.color.copy(xrayUnder ? this.hemiUnderSky : this.hemiSky);
-    hemi.groundColor.copy(xrayUnder ? this.hemiUnderGround : this.hemiGround);
+    if (xrayUnder) {
+      rig.hemi.intensity = 1.6;
+      rig.hemi.color.copy(this.hemiUnderSky);
+      rig.hemi.groundColor.copy(this.hemiUnderGround);
+    } else if (darkSky) {
+      paintSurfaceHemi(rig);
+    }
+    if (this.skyView) this.skyView.group.visible = !darkSky && !see;
     this.lightTex.setOn(!see);
   }
 

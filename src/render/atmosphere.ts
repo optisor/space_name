@@ -26,6 +26,8 @@ export class AtmosphereRig {
   private readonly sunColour = new THREE.Color();
   readonly hemi: THREE.HemisphereLight;
   readonly stars: THREE.Points;
+  /** The fog this rig made. apply colours it even while the owner has swapped scene.fog for an underground fog. */
+  private readonly fog: THREE.FogExp2 | null;
   private dir: THREE.Vector3;
   /** The shadow camera's right and up axes in world space; texel snapping happens along these. */
   private right = new THREE.Vector3();
@@ -35,7 +37,8 @@ export class AtmosphereRig {
 
   constructor(private scene: THREE.Scene, private a: Atmosphere, q: QualitySettings, sunCount = 1) {
     scene.background = new THREE.Color(a.sky);
-    scene.fog = a.haze > 0 ? new THREE.FogExp2(a.sky, a.haze) : null;
+    this.fog = a.haze > 0 ? new THREE.FogExp2(a.sky, a.haze) : null;
+    scene.fog = this.fog;
     this.dir = new THREE.Vector3(...a.sunDir).normalize();
     this.basis();
     for (let i = 0; i < Math.max(1, sunCount); i++) {
@@ -148,7 +151,7 @@ export class AtmosphereRig {
     const m = this.stars.material as THREE.PointsMaterial;
     m.opacity = this.stars01;
     this.stars.visible = this.stars01 > 0;
-    if (this.scene.fog) this.scene.fog.color.copy(this.horizon);
+    if (this.fog) this.fog.color.copy(this.horizon);
   }
 
   starOpacity(): number { return this.stars01; }
