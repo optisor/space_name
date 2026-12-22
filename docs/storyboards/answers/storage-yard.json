@@ -1,0 +1,37 @@
+{
+  "board": "storage-yard",
+  "answers": [
+    {
+      "question": "What is a huge block?",
+      "pick": "A",
+      "choice": "Real blocks, stacked tidy (my pick)",
+      "note": "As a tower that can go way up"
+    },
+    {
+      "question": "What does the machine look like?",
+      "pick": "A",
+      "choice": "One huge arm in the middle (my pick)",
+      "note": "Actually i like both the rail crane and the arm witht he huge towers. in any case to build the machine the player will have to create a flat surfice for it to sit on enough to for the entire machine"
+    },
+    {
+      "question": "How big?",
+      "pick": "A",
+      "choice": "Small: reaches 8 m",
+      "note": "I like all options of the configurations of the machine the user starts with the smallest one and can buy a bigger one when he has money (later will be developed)"
+    },
+    {
+      "question": "Who decides what goes where?",
+      "pick": "A",
+      "choice": "The arm sorts by itself (my pick)",
+      "note": ""
+    },
+    {
+      "question": "How do blocks come back out?",
+      "pick": "B",
+      "choice": "Only when you ask at its screen",
+      "note": "A computer near the power connection somewhere near the machine\n"
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-22T16:57:45.936Z"
+}
