@@ -19,7 +19,8 @@ void main() {
   float glow = pow(max(0.0, 1.0 - r), 3.0) * 0.6;
   float a = (core + glow) * uLight;
   if (a < 0.002) discard;
-  gl_FragColor = vec4(uColour * a, a);
+  gl_FragColor = vec4(uColour * a, 1.0);
+  #include <colorspace_fragment>
 }`;
 
 // A planet or moon: a lit sphere seen as a disc, bands, an optional ring; the dark side takes the sky's colour on air
@@ -31,21 +32,29 @@ varying vec2 vUv;
 void main() {
   vec2 p = vUv * (uRings > 0.5 ? 2.4 : 1.0);
   float r2 = dot(p, p);
-  // The ring: a thin tilted ellipse round the disc, drawn where the disc isn't in front of it.
+  // The ring: a thin tilted ellipse round the disc. Its near half (ry < 0) is drawn over the disc, its far half
+  // only where the disc does not cover it.
   float ry = p.y + p.x * 0.25;
-  float ring = uRings * step(r2, 5.76) * (1.0 - smoothstep(0.0, 0.07, abs(length(vec2(p.x, ry * 4.5)) - 1.9))) * step(1.0, r2 + step(0.0, ry) * 2.0);
+  float ring = uRings * step(r2, 5.76) * (1.0 - smoothstep(0.0, 0.07, abs(length(vec2(p.x, ry * 4.5)) - 1.9)));
+  float ringA = ring * 0.85;
+  vec3 ringC = mix(uDark, uC, 0.8);
   if (r2 > 1.0) {
     if (ring < 0.01) discard;
-    gl_FragColor = vec4(mix(uDark, uC, 0.8) , ring * 0.85);
+    gl_FragColor = vec4(ringC, ringA);
+    #include <colorspace_fragment>
     return;
   }
   // The disc's +z points away from the camera (SkyView.place), so the seen half has negative z.
   vec3 n = vec3(p, -sqrt(1.0 - r2));
-  float lit = smoothstep(-0.05, 0.12, dot(n, uSun));
+  float d = dot(n, uSun);
+  float lit = smoothstep(-0.05, 0.12, d);
   float band = 0.5 + 0.5 * sin((p.y + 0.15 * sin(p.x * 3.0 + uSeed)) * uBands);
   vec3 surface = mix(uA, uB, band * step(0.5, uBands * 0.1));
   surface = mix(surface, uC, smoothstep(0.85, 1.0, band) * 0.4);
-  gl_FragColor = vec4(mix(uDark, surface * (0.35 + 0.65 * dot(n, uSun) * 0.5 + 0.5 * lit), lit), 1.0);
+  vec3 col = mix(uDark, surface * (0.35 + 0.65 * max(d, 0.0)), lit);
+  col = mix(col, ringC, ringA * step(ry, 0.0));
+  gl_FragColor = vec4(col, 1.0);
+  #include <colorspace_fragment>
 }`;
 
 const DOME_VS = /* glsl */ `
@@ -54,7 +63,10 @@ void main() { vDir = normalize(position); gl_Position = projectionMatrix * model
 const DOME_FS = /* glsl */ `
 uniform vec3 uTop; uniform vec3 uHorizon;
 varying vec3 vDir;
-void main() { gl_FragColor = vec4(mix(uHorizon, uTop, smoothstep(0.0, 0.45, max(vDir.y, 0.0))), 1.0); }`;
+void main() {
+  gl_FragColor = vec4(mix(uHorizon, uTop, smoothstep(0.0, 0.45, max(vDir.y, 0.0))), 1.0);
+  #include <colorspace_fragment>
+}`;
 
 const shader = (vs: string, fs: string, uniforms: Record<string, THREE.IUniform>, additive = false) =>
   new THREE.ShaderMaterial({

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { SkyView, SKY_DISTANCE } from '../../src/render/skyView';
 import { makeSystem } from '../../src/sky/system';
-import { skyAt } from '../../src/sky/sky';
+import { newSkyNow, skyAt } from '../../src/sky/sky';
 
 const findMoon = () => { for (let s = 1; ; s++) { const sys = makeSystem(s, 'moon'); if (sys.bodies.length >= 2) return sys; } };
 
@@ -36,6 +36,28 @@ describe('SkyView', () => {
       const u = (m.material as THREE.ShaderMaterial).uniforms;
       expect(u.uSun.value).toBeInstanceOf(THREE.Vector3);
     });
+  });
+  it('pins the lit side: sun behind the disc gives uSun.z +1, sun in front gives -1', () => {
+    const sys = findMoon();
+    const v = new SkyView(sys, false), now = newSkyNow(sys);
+    const dir = new THREE.Vector3(0.3, 0.6, 0.7).normalize();
+    now.bodies.forEach((b) => b.dir = [dir.x, dir.y, dir.z]);
+    const z = (sign: number) => {
+      now.suns[0].dir = [dir.x * sign, dir.y * sign, dir.z * sign];
+      v.update(now, new THREE.Vector3(), new THREE.Color(0), new THREE.Color(0));
+      const m = v.group.children[sys.suns.length] as THREE.Mesh;
+      return (m.material as THREE.ShaderMaterial).uniforms.uSun.value.z as number;
+    };
+    expect(z(1)).toBeCloseTo(1, 5);
+    expect(z(-1)).toBeCloseTo(-1, 5);
+  });
+  it('widens a ringed body quad by 2.4', () => {
+    const base = findMoon();
+    const sys = { ...base, bodies: base.bodies.map((b, i) => (i === 0 ? { ...b, rings: true } : b)) };
+    const v = new SkyView(sys, false), now = skyAt(sys, 1000);
+    v.update(now, new THREE.Vector3(), new THREE.Color(0), new THREE.Color(0));
+    const m = v.group.children[sys.suns.length] as THREE.Mesh;
+    expect(m.scale.x).toBeCloseTo(2 * SKY_DISTANCE * Math.tan(sys.bodies[0].radius) * 2.4, 3);
   });
   it('uses no loops in its shaders', () => {
     const v = new SkyView(findMoon(), true);
