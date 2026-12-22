@@ -78,12 +78,12 @@ export class Roller {
   /**
    * A walker with feet at (px, py, pz) going along the unit (dx, dz) at `speed` pushes each rolling piece ahead of it
    * that it would touch this step: clear of its body by the skin, then rolling on at its speed. A piece with no room
-   * stays (it is then solid as any rock). At most RL.max roll at once.
+   * stays (it is then solid as any rock). At most RL.max roll at once: past that the roll farthest from the walker settles
+   * where it is, so the rock being pushed always rolls.
    */
   nudge(field: DecorField, w: RollWorld, px: number, py: number, pz: number, dx: number, dz: number, speed: number, dt: number): void {
     const reach = O.radius + D.knee + speed * dt + RL.skin;
     for (const id of field.near(px, pz, reach, this.ids)) {
-      if (this.list.length >= RL.max) return;
       if (this.list.some((l) => l.id === id) || !rolls(field, id)) continue;
       const a = field.arr, o = field.off, ox = a[o + X] - px, oz = a[o + Z] - pz, d = Math.hypot(ox, oz);
       if (d < 1e-6 || (ox * dx + oz * dz) / d < 0.3 || (py >= a[o + Y] + a[o + H] - 0.1 && d < a[o + R] + O.radius && py > field.world.height(px, pz) + 0.15)) continue;
@@ -94,8 +94,22 @@ export class Roller {
       this.noBody.gravity = w.gravity;
       const q = field.turnOf(id);
       if (this.slide(field, this.noBody, id, dx * want, dz * want, q) <= 0) continue;
+      if (this.list.length >= RL.max) this.settleFarthest(field, px, pz);
       this.list.push({ id, vx: dx * speed, vz: dz * speed, dist: 0, time: 0, q });
     }
+  }
+
+  /** Settles the roll farthest from (px, pz) where it lies and drops it from the list (no allocation). */
+  private settleFarthest(field: DecorField, px: number, pz: number): void {
+    let at = -1, far = -1;
+    for (let i = 0; i < this.list.length; i++) {
+      const id = this.list[i].id;
+      const d = field.locate(id) ? Math.hypot(field.arr[field.off + X] - px, field.arr[field.off + Z] - pz) : Infinity;
+      if (d > far) { far = d; at = i; }
+    }
+    if (at < 0) return;
+    field.settle(this.list[at].id);
+    this.list.splice(at, 1);
   }
 
   /**

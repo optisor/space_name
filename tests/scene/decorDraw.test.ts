@@ -74,8 +74,8 @@ describe('drawing rolling decor (procedural decor design, 4)', () => {
   it('keeps at most a roll cap of far rocks drawn by their own meshes', () => {
     const { s, call, decor, scene, kit } = bare(), { data, ids } = decor.liveSquare(50, 50, BIG);
     const rocks: number[] = [];
-    for (let i = 0; i < ids.length && rocks.length < T.decor.roll.max + 3; i++) if (data[i * STRIDE + KIND_AT] === KIND.rock) rocks.push(i);
-    expect(rocks.length).toBe(T.decor.roll.max + 3);
+    for (let i = 0; i < ids.length && rocks.length < T.decor.roll.mesh + 3; i++) if (data[i * STRIDE + KIND_AT] === KIND.rock) rocks.push(i);
+    expect(rocks.length).toBe(T.decor.roll.mesh + 3);
     for (const i of rocks) {
       decor.move(ids[i], data[i * STRIDE + X] + 0.3, data[i * STRIDE + Z], [0, 0, 0, 1], true);
       call('rollDrawn', ids[i], [0, 0, 0, 1]);
@@ -83,7 +83,7 @@ describe('drawing rolling decor (procedural decor design, 4)', () => {
     }
     call('rebuildMoved', decor, kit, new THREE.Vector3(1010 - T.decor.rings.mid - 50, 0, 1010));
     const rolling = s.rolling as Map<number, THREE.Group>;
-    expect(rolling.size).toBe(T.decor.roll.max);
-    expect(scene.children.filter((c) => c instanceof THREE.Group).length).toBe(T.decor.roll.max);
+    expect(rolling.size).toBe(T.decor.roll.mesh);
+    expect(scene.children.filter((c) => c instanceof THREE.Group).length).toBe(T.decor.roll.mesh);
   });
 });

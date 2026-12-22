@@ -603,7 +603,7 @@ export const TUNING = {
     // fall line (5/7); rolling resistance as a share of g cos θ (it holds on ground under about 23°); m/s it stops under
     // where the ground holds it, and m/s at most; m and s a roll lasts at most (a safety net); pieces rolling at once; m
     // per step; ground rise refused per step as a share of its radius; s ahead it asks for the square it will be in.
-    roll: { skin: 0.05, downhill: 0.714, resist: 0.3, stop: 0.05, top: 8, far: 1500, time: 240, max: 8, step: 0.05, rise: 0.3, ahead: 1 },
+    roll: { skin: 0.05, downhill: 0.714, resist: 0.3, stop: 0.05, top: 8, far: 1500, time: 240, max: 24, mesh: 8, step: 0.05, rise: 0.3, ahead: 1 },
     reach: 7,                // m, the laser and the visor read decor this far
     search: 2.5,             // m beyond a wreck's half length (1.2 m) within which E searches it, so 3.7 m from its middle
     metalNear: 400,          // m from a metal deposit meteorites are 4 times as common
@@ -625,7 +625,7 @@ export const TUNING = {
     // layered mountain's talus; the smallest perched boulder, m; the buried share of perched boulders and talus blocks.
     mountain: {
       steep: 25, steepest: 50, thick: [0.75, 0.5], probe: 6, crest: 0.8, foot: 15, crag: 10, craggy: 1.5, fallen: 6,
-      perch: 1.5, perchBury: [0, 0.05], talusBury: [0.05, 0.15],
+      perch: 1.5, perchBury: [0, 0.05], talusBury: [0.05, 0.15], cliffFoot: 15,
     },
   },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.

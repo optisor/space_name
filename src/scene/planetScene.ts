@@ -1086,7 +1086,7 @@ export class PlanetScene {
     // keeps its mesh till the camera comes near (mountain decor design, 1), the latest roll cap of them at most.
     const range = T.decor.rings.mid, past = (id: number) =>
       decor.live(id) && decor.locate(id) && Math.hypot(decor.arr[decor.off + X] - cam.x, decor.arr[decor.off + Z] - cam.z) > range;
-    let drop = -T.decor.roll.max;
+    let drop = -T.decor.roll.mesh;
     for (const id of this.rolling.keys()) if (!decor.isRolling(id) && past(id)) drop++;
     for (const [id, g] of this.rolling) {
       if (decor.isRolling(id)) continue;

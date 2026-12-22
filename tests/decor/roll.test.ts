@@ -215,6 +215,57 @@ describe('rolling (surface decor design, 4)', () => {
   });
 });
 
+describe('the rolling cap (mountain decor design, 1)', () => {
+  it('lets the rock near the walker roll when the list is full of far rolls, and settles the farthest', () => {
+    const t = rollingRock(), { f, id, x, z, r } = t, w = open(), roll = new Roller();
+    // Kick RL.max rolling rocks one by one, each from a walker standing just behind it, all well clear of the target.
+    for (let si = 46; si <= 54 && roll.list.length < RL.max; si++) for (let sk = 46; sk <= 54 && roll.list.length < RL.max; sk++) for (const pass of [BIG, SMALL] as const) {
+      const { data, ids } = f.liveSquare(si, sk, pass);
+      for (let i = 0; i < ids.length && roll.list.length < RL.max; i++) {
+        const o = i * STRIDE, cx = data[o + X], cz = data[o + Z];
+        if (ids[i] === id || Math.hypot(cx - x, cz - z) < 12 || !rolls(f, ids[i])) continue;
+        roll.nudge(f, w, cx - data[o + R] - T.onFoot.radius - 0.01, 0, cz, 1, 0, 1.2, 1 / 60);
+      }
+    }
+    expect(roll.list.length).toBe(RL.max);
+    const far = roll.list.map((l) => l.id);
+    const px = x - r - T.onFoot.radius - 0.01;
+    let worst = -1, farthest = 0;
+    for (const lid of far) {
+      f.locate(lid);
+      const d = Math.hypot(f.arr[f.off + X] - px, f.arr[f.off + Z] - z);
+      if (d > farthest) { farthest = d; worst = lid; }
+    }
+    roll.nudge(f, w, px, 0, z, 1, 0, 1.2, 1 / 60);
+    expect(roll.list.length).toBe(RL.max);
+    expect(roll.list.some((l) => l.id === id)).toBe(true);
+    expect(f.isRolling(id)).toBe(true);
+    expect(roll.list.some((l) => l.id === worst)).toBe(false);
+    expect(f.isRolling(worst)).toBe(false);
+    // Every other far roll goes on.
+    for (const lid of far) if (lid !== worst) expect(roll.list.some((l) => l.id === lid)).toBe(true);
+  });
+
+  it('rolls up to 24 at once, and the scene keeps its own cap of 8 far meshes', () => {
+    expect(RL.max).toBe(24);
+    expect((RL as { mesh?: number }).mesh).toBe(8);
+  });
+});
+
+describe('a rolling rock and the walker', () => {
+  it('stops at its radius and the walker\'s from the walker, never inside, and the walker does not move', () => {
+    const slope = (x: number) => -0.7 * (x - 1000);
+    const c = downhillRock(), body = { x: c.x + 20, y: fall(c.x + 20), z: c.z };
+    const w: RollWorld = { ...open(fall), body };
+    kickDown(c, w);
+    c.f.locate(c.id);
+    const d = Math.hypot(c.f.arr[c.f.off + X] - body.x, c.f.arr[c.f.off + Z] - body.z);
+    expect(d).toBeGreaterThanOrEqual(c.r + T.onFoot.radius - 1e-6);
+    expect(d).toBeLessThan(c.r + T.onFoot.radius + 0.06);
+    expect(body).toEqual({ x: c.x + 20, y: slope(c.x + 20), z: c.z });
+  });
+});
+
 describe('a piece broken while it rolls', () => {
   it('is gone for good: not solid, not found, not breakable twice, and the roll ends', () => {
     const { f, id, x, z, r } = rollingRock(), w = open(), roll = new Roller(), stopped: number[] = [];
