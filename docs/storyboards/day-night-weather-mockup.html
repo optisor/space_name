@@ -1,0 +1,284 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Day, night, weather and the sky</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.step.wide .stage{height:430px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px;align-items:center}.bar button{font-size:13px;padding:6px 12px;background:#243246}.bar button.on{background:#2f6f8f}.bar label{color:var(--dim);font-size:13px;display:flex;gap:8px;align-items:center}
+.bar input[type=range]{width:260px}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+</style></head><body>
+<header><h1>Day and night, weather, and what's in the sky</h1>
+<p>Today the sun stands still on every world, so it's never night and the solar arrays never go dark. This storyboard shows the sun crossing the sky, nights you need lamps for, two-sun systems, moons that cross the sky, the parent planet hanging overhead when you stand on a moon, and weather on worlds with air. Step 9 is a <b>try it</b>. Seven questions are below it.</p></header>
+<main></main>
+<script>
+const BOARD = 'day-night-weather';
+const TAU = Math.PI * 2;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const mix = (a, b, k) => { const p = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); const A = p(a), B = p(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * clamp(k)).toString(16).padStart(2, '0')).join(''); };
+const hex = (c) => c.length === 4 ? '#' + [...c.slice(1)].map((d) => d + d).join('') : c;
+function fit(cv) { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = r.width * d; cv.height = r.height * d; const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); return [x, r.width, r.height]; }
+function still(cv, fn) { const re = () => { const [ctx, w, h] = fit(cv); fn(ctx, w, h); }; new ResizeObserver(re).observe(cv); re(); }
+
+// ---------- worlds (examples; the real sky is made per world) ----------
+const WORLDS = {
+  moon: { name: 'Calm moon', air: 0, ground: '#8a8782', suns: [{ c: '#ffffff', o: 0, s: 1 }], planet: { bands: ['#c9a27a', '#a77a55', '#e0c49c', '#b08860'], r: 0.2, x: 0.72, y: 0.24 }, kw: 12 },
+  storm: { name: 'Storm world', air: 1, day: '#c08a62', dusk: '#c8603a', night: '#0e0806', ground: '#a0603a', suns: [{ c: '#fff0dc', o: 0, s: 0.8 }], moons: [{ r: 0.05, o: 0.48, c: '#d9d4cb', sp: 1.6 }, { r: 0.03, o: 0.985, c: '#bab4aa', sp: 0.7 }], kw: 9 },
+  asteroid: { name: 'Asteroid', air: 0, ground: '#6e655c', suns: [{ c: '#ffffff', o: 0, s: 1 }, { c: '#ffb070', o: 0.07, s: 0.7 }], kw: 14 },
+  giant: { name: 'Heavy giant', air: 2, day: '#b07040', dusk: '#8a3a1a', night: '#120604', ground: '#5a3a28', suns: [{ c: '#ffd8a0', o: 0, s: 0.6 }], moons: [{ r: 0.05, o: 0.4, c: '#d8c8b0', sp: 0.5 }], kw: 5 },
+  ice: { name: 'Ice moon', air: 0, ground: '#cfd8e4', suns: [{ c: '#f2f6ff', o: 0, s: 0.8 }], planet: { bands: ['#7fa8d8', '#5a86c0', '#a8c8ec', '#6c96cc'], r: 0.26, x: 0.3, y: 0.3, ring: 1 }, kw: 6 },
+};
+const HILLS = [[0, 0.7], [0.1, 0.66], [0.22, 0.69], [0.35, 0.64], [0.5, 0.7], [0.62, 0.72], [0.75, 0.67], [0.88, 0.7], [1, 0.66]];
+const STARS = Array.from({ length: 140 }, (_, i) => [(Math.sin(i * 91.7) * 0.5 + 0.5), (Math.sin(i * 37.3) * 0.5 + 0.5) * 0.62, (i % 7 === 0 ? 1.6 : 0.9)]);
+const groundY = (u) => { for (let i = 1; i < HILLS.length; i++) if (u <= HILLS[i][0]) { const [a, b] = HILLS[i - 1], [c, d] = HILLS[i]; return b + (d - b) * (u - a) / (c - a); } return 0.7; };
+
+// Sun position: t is the time of day, 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset.
+function sunAt(t, o, w, h) { const a = (t - o - 0.25) * TAU; return { x: w * (0.5 - 0.46 * Math.cos(a)), y: h * 0.66 - Math.sin(a) * h * 0.56, e: Math.sin(a) }; }
+
+// A lit disc with its phase: k = how much of the disc faces the sun, 0..1; side = +1 when the sun is to the right.
+function phaseDisc(x, cx, cy, r, k, side, draw, dark = '#0a0a10') {
+  x.save(); x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.clip(); x.fillStyle = dark; x.fill();
+  x.save(); x.beginPath();
+  const c = 1 - 2 * k; // 1 new, -1 full
+  x.translate(cx, cy); x.scale(side, 1);
+  x.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
+  x.ellipse(0, 0, Math.abs(c) * r, r, 0, Math.PI / 2, -Math.PI / 2, c > 0);
+  x.closePath(); x.clip(); x.scale(side, 1); x.translate(-cx, -cy); draw(); x.restore(); x.restore();
+}
+
+function lightOf(W, t) {
+  let sun = 0; for (const s of W.suns) sun = Math.max(sun, clamp(sunAt(t, s.o, 1, 1).e * (W.air ? 3 : 8) + (W.air ? 0.25 : 0.05)) * s.s / W.suns[0].s);
+  return clamp(sun);
+}
+
+/** The whole scene. o: { t, weather, lamp, hud, noPlanet, eclipse } */
+function scene(x, w, h, W, o) {
+  const t = o.t, L = lightOf(W, t), gy = (u) => groundY(u) * h, wx = o.weather;
+  const s0 = sunAt(t, W.suns[0].o, w, h);
+  // sky
+  if (W.air) {
+    const dusk = clamp(1 - Math.abs(s0.e) * 4);
+    const top = s0.e > 0 ? mix(W.dusk, W.day, clamp(s0.e * 3)) : mix(W.dusk, W.night, clamp(-s0.e * 4));
+    const g = x.createLinearGradient(0, 0, 0, h * 0.7); g.addColorStop(0, mix(top, '#000000', 0.25)); g.addColorStop(1, mix(top, W.dusk, dusk * 0.7)); x.fillStyle = g;
+  } else x.fillStyle = '#000';
+  x.fillRect(0, 0, w, h);
+  const starA = W.air ? clamp(-s0.e * 5) * (W.air > 1 ? 0.3 : 0.8) : 1;
+  if (starA > 0) { x.fillStyle = `rgba(255,255,255,${starA})`; STARS.forEach(([sx, sy, r]) => { x.beginPath(); x.arc(sx * w, sy * h, r, 0, TAU); x.fill(); }); }
+  // parent planet (on a moon): fixed in the sky, phase by where the sun is
+  let shine = 0;
+  if (W.planet && !o.noPlanet) {
+    const P = W.planet, cx = P.x * w, cy = P.y * h, r = P.r * h, sx = s0.x;
+    const k = clamp(0.5 + 0.5 * Math.cos(t * TAU)); // full at midnight, new at noon
+    shine = k;
+    if (P.ring) { x.strokeStyle = '#c8d8ee55'; x.lineWidth = r * 0.12; x.beginPath(); x.ellipse(cx, cy, r * 1.8, r * 0.35, -0.25, Math.PI * 0.05, Math.PI * 0.95, true); x.stroke(); }
+    phaseDisc(x, cx, cy, r, k, sx > cx ? 1 : -1, () => {
+      P.bands.forEach((b, i) => { x.fillStyle = b; x.fillRect(cx - r, cy - r + i * (2 * r / P.bands.length), 2 * r, 2 * r / P.bands.length + 1); });
+      x.fillStyle = '#ffffff22'; x.beginPath(); x.ellipse(cx + r * 0.3, cy + r * 0.25, r * 0.18, r * 0.09, 0, 0, TAU); x.fill();
+    }, '#06070c');
+    if (P.ring) { x.strokeStyle = '#c8d8ee88'; x.lineWidth = r * 0.12; x.beginPath(); x.ellipse(cx, cy, r * 1.8, r * 0.35, -0.25, Math.PI * 0.05, Math.PI * 0.95, false); x.stroke(); }
+  }
+  // suns
+  W.suns.forEach((S, i) => {
+    const p = sunAt(t, S.o, w, h); if (p.e < -0.05) return;
+    const ecl = o.eclipse && i === 0;
+    const g = x.createRadialGradient(p.x, p.y, 0, p.x, p.y, 60 * S.s); g.addColorStop(0, S.c); g.addColorStop(0.15, S.c); g.addColorStop(1, S.c + '00');
+    if (!ecl) { x.fillStyle = g; x.beginPath(); x.arc(p.x, p.y, 60 * S.s, 0, TAU); x.fill(); }
+    x.fillStyle = S.c; x.beginPath(); x.arc(p.x, p.y, 9 * S.s, 0, TAU); x.fill();
+    if (ecl) { x.strokeStyle = '#ffffffaa'; x.lineWidth = 3; x.beginPath(); x.arc(p.x, p.y, 13, 0, TAU); x.stroke(); x.fillStyle = '#000'; x.beginPath(); x.arc(p.x, p.y, 11, 0, TAU); x.fill(); }
+  });
+  // moons in the sky: they cross at their own speed, phase by angle to the sun
+  (W.moons ?? []).forEach((M) => {
+    const a = ((t * M.sp + M.o) % 1) * TAU, mx = w * (0.5 - 0.46 * Math.cos(a)), my = h * 0.66 - Math.sin(a) * h * 0.5;
+    if (Math.sin(a) < 0) return;
+    const k = clamp(0.5 - 0.5 * Math.cos(a - (t - 0.25) * TAU));
+    shine = Math.max(shine, k * M.r * 12);
+    phaseDisc(x, mx, my, M.r * h, k, s0.x > mx ? 1 : -1, () => { x.fillStyle = M.c; x.fillRect(mx - 99, my - 99, 198, 198); x.fillStyle = '#00000022'; x.beginPath(); x.arc(mx - M.r * h * 0.3, my, M.r * h * 0.25, 0, TAU); x.fill(); }, W.air ? '#00000000' : '#05050a');
+  });
+  const lit = o.eclipse ? 0.08 : Math.max(L, shine * 0.16);
+  // haze in front of the far sky on air worlds
+  if (W.air) { const g = x.createLinearGradient(0, h * 0.45, 0, h * 0.72); g.addColorStop(0, '#00000000'); g.addColorStop(1, mix(W.dusk, '#000000', 1 - L * 0.7) + '80'); x.fillStyle = g; x.fillRect(0, h * 0.4, w, h * 0.35); }
+  // ground
+  x.beginPath(); x.moveTo(0, h); HILLS.forEach(([a]) => x.lineTo(a * w, gy(a))); x.lineTo(w, h); x.closePath();
+  const gc = mix('#000000', W.ground, 0.05 + lit * 0.95), g2 = x.createLinearGradient(0, h * 0.62, 0, h); g2.addColorStop(0, gc); g2.addColorStop(1, mix('#000000', W.ground, 0.02 + lit * 0.5)); x.fillStyle = g2; x.fill();
+  x.strokeStyle = `rgba(255,255,255,${0.05 + lit * 0.25})`; x.lineWidth = 2; x.beginPath(); HILLS.forEach(([a], i) => (i ? x.lineTo(a * w, gy(a)) : x.moveTo(a * w, gy(a)))); x.stroke();
+  // shadows: one per sun that is up
+  const things = [{ u: 0.3, hgt: 58, wd: 46 }, { u: 0.52, hgt: 36, wd: 34 }, { u: 0.66, hgt: 30, wd: 10 }];
+  if (!o.eclipse) W.suns.forEach((S) => {
+    const p = sunAt(t, S.o, w, h); if (p.e <= 0.02) return;
+    const len = clamp(1 / Math.tan(Math.asin(clamp(p.e, 0.02, 1))) * 0.5, 0, 6), dir = p.x > w / 2 ? -1 : 1;
+    x.fillStyle = `rgba(0,0,0,${0.45 * S.s * (W.air > 1 ? 0.5 : 1)})`;
+    things.forEach((T) => { const bx = T.u * w, by = gy(T.u); x.beginPath(); x.moveTo(bx - T.wd / 2, by); x.lineTo(bx + T.wd / 2, by); x.lineTo(bx + T.wd / 2 + dir * T.hgt * len, by + 4); x.lineTo(bx - T.wd / 2 + dir * T.hgt * len, by + 4); x.fill(); });
+  });
+  const shade = (c) => mix('#000000', c, 0.12 + lit * 0.88);
+  // lander
+  { const bx = 0.3 * w, by = gy(0.3); x.strokeStyle = shade('#9aa3ad'); x.lineWidth = 3; x.beginPath(); x.moveTo(bx - 14, by - 22); x.lineTo(bx - 28, by); x.moveTo(bx + 14, by - 22); x.lineTo(bx + 28, by); x.stroke();
+    x.fillStyle = shade('#c8ced6'); x.beginPath(); x.moveTo(bx - 20, by - 22); x.lineTo(bx + 20, by - 22); x.lineTo(bx + 12, by - 58); x.lineTo(bx - 12, by - 58); x.fill();
+    x.fillStyle = L < 0.35 ? '#ffe9a8' : shade('#3a6b8a'); x.fillRect(bx - 6, by - 50, 12, 9); }
+  // habitat dome with a window
+  { const bx = 0.52 * w, by = gy(0.52); x.fillStyle = shade('#b8a58a'); x.beginPath(); x.arc(bx, by, 22, Math.PI, 0); x.fill(); x.fillStyle = L < 0.35 ? '#ffd88a' : shade('#40566a'); x.fillRect(bx - 5, by - 14, 10, 8);
+    if (L < 0.35) { const g = x.createRadialGradient(bx, by - 10, 0, bx, by - 10, 40); g.addColorStop(0, '#ffd88a55'); g.addColorStop(1, '#ffd88a00'); x.fillStyle = g; x.beginPath(); x.arc(bx, by - 10, 40, 0, TAU); x.fill(); } }
+  // solar panel
+  { const bx = 0.66 * w, by = gy(0.66); x.fillStyle = shade('#777'); x.fillRect(bx - 1.5, by - 22, 3, 22); x.save(); x.translate(bx, by - 24); x.rotate(-0.35); x.fillStyle = shade('#2a4a8a'); x.fillRect(-22, -4, 44, 8);
+    if (wx === 'dust' || o.dirty) { x.fillStyle = '#b07a4a99'; x.fillRect(-22, -4, 44, 8); } x.restore(); }
+  // astronaut with a helmet lamp
+  { const bx = 0.8 * w, by = gy(0.8); if (L < 0.4 || o.lamp) { const g = x.createLinearGradient(bx, by - 40, bx - 160, by); g.addColorStop(0, '#fff6d8aa'); g.addColorStop(1, '#fff6d800'); x.fillStyle = g; x.beginPath(); x.moveTo(bx - 4, by - 40); x.lineTo(bx - 170, by - 10); x.lineTo(bx - 150, by + 24); x.fill(); }
+    x.fillStyle = shade('#d8dde4'); x.fillRect(bx - 5, by - 34, 10, 20); x.fillRect(bx - 4, by - 14, 3, 14); x.fillRect(bx + 1, by - 14, 3, 14); x.fillStyle = L < 0.4 ? '#fff2c8' : shade('#9fd3ff'); x.beginPath(); x.arc(bx, by - 40, 6, 0, TAU); x.fill(); }
+  // weather
+  const now = performance.now() / 1000;
+  if (wx === 'dust') { x.fillStyle = 'rgba(150,90,50,0.55)'; x.fillRect(0, 0, w, h); x.strokeStyle = 'rgba(220,170,120,0.45)'; x.lineWidth = 1.5; for (let i = 0; i < 70; i++) { const yy = (Math.sin(i * 12.9) * 0.5 + 0.5) * h, xx = ((i * 97 + now * 260 * (0.6 + (i % 5) * 0.15)) % (w + 80)) - 40; x.beginPath(); x.moveTo(xx, yy); x.lineTo(xx + 34, yy + 3); x.stroke(); } }
+  if (wx === 'devil') { const bx = 0.14 * w + Math.sin(now * 0.6) * 20, by = gy(0.14); for (let i = 0; i < 26; i++) { const k = i / 26, r = 4 + k * 26; x.strokeStyle = `rgba(200,140,90,${0.5 - k * 0.35})`; x.lineWidth = 3; x.beginPath(); x.ellipse(bx + Math.sin(now * 3 + i) * 3, by - k * h * 0.55, r, r * 0.25, 0, 0, TAU); x.stroke(); } }
+  if (wx === 'rain') { x.fillStyle = 'rgba(70,40,25,0.35)'; x.fillRect(0, 0, w, h); x.strokeStyle = 'rgba(230,200,170,0.4)'; x.lineWidth = 1; for (let i = 0; i < 160; i++) { const xx = (Math.sin(i * 7.7) * 0.5 + 0.5) * w, yy = ((i * 53 + now * 520) % h); x.beginPath(); x.moveTo(xx, yy); x.lineTo(xx - 5, yy + 16); x.stroke(); }
+    for (let k = 0; k < 3; k++) { const g = x.createLinearGradient(0, h * (0.5 + k * 0.08), 0, h * (0.66 + k * 0.08)); g.addColorStop(0, 'rgba(180,120,80,0)'); g.addColorStop(1, 'rgba(180,120,80,0.35)'); x.fillStyle = g; x.fillRect(0, h * (0.5 + k * 0.08), w, h * 0.16); } }
+  if (wx === 'plume') { const px = 0.9 * w, py = gy(0.9); const g = x.createLinearGradient(px, py, px, h * 0.05); g.addColorStop(0, 'rgba(230,240,255,0.7)'); g.addColorStop(1, 'rgba(230,240,255,0)'); x.fillStyle = g; x.beginPath(); x.moveTo(px - 6, py); x.lineTo(px - 60, h * 0.05); x.lineTo(px + 60, h * 0.05); x.lineTo(px + 6, py); x.fill();
+    x.fillStyle = 'rgba(240,248,255,0.85)'; for (let i = 0; i < 120; i++) { const xx = ((Math.sin(i * 3.1) * 0.5 + 0.5) * w + Math.sin(now + i) * 6), yy = ((i * 41 + now * 22) % h); x.fillRect(xx, yy, 2, 2); } }
+  if (wx === 'flare') { x.fillStyle = `rgba(255,60,40,${0.08 + 0.05 * Math.sin(now * 6)})`; x.fillRect(0, 0, w, h); }
+  if (wx === 'meteor') { x.strokeStyle = '#fff'; x.lineWidth = 1.5; for (let i = 0; i < 4; i++) { const k = ((now * 0.5 + i * 0.27) % 1), sx = w * (0.2 + i * 0.2), sy = h * 0.05; x.strokeStyle = `rgba(255,240,210,${1 - k})`; x.beginPath(); x.moveTo(sx + k * 120, sy + k * 90); x.lineTo(sx + k * 120 - 40, sy + k * 90 - 30); x.stroke(); } }
+  if (o.hud) hud(x, w, h, W, t, L, wx, o);
+}
+const chip = (x, s, cx, cy, c = '#e6edf3', al = 'left') => { x.font = '600 13px system-ui'; const m = x.measureText(s).width, left = al === 'left' ? cx : al === 'right' ? cx - m - 16 : cx - m / 2 - 8; x.fillStyle = '#0b0f16cc'; x.fillRect(left, cy - 14, m + 16, 22); x.fillStyle = c; x.textAlign = 'left'; x.fillText(s, left + 8, cy + 2); };
+function clock(t) { const m = Math.floor(t * 24 * 60) % (24 * 60); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; }
+function hud(x, w, h, W, t, L, wx, o) {
+  const s0 = sunAt(t, 0, 1, 1).e, icon = s0 > 0 ? '☀' : '☾';
+  chip(x, `${icon} ${clock(t)}  ·  ${W.name}`, 12, 24);
+  const kw = Math.round(W.kw * clamp(L) * (wx === 'dust' ? 0.3 : wx === 'rain' ? 0.5 : 1) * (o.eclipse ? 0 : 1));
+  chip(x, `Solar ${kw} kW${kw === 0 ? '  ·  on batteries' : ''}`, 12, 52, kw === 0 ? '#ffd27a' : '#b8ff9a');
+  const fc = { dust: 'Dust storm · seeing 40 m · solar −70%', devil: 'Dust devil nearby', rain: 'Rain and fog · seeing 60 m', plume: 'Frost falling from the geysers', flare: 'Solar storm · radiation · get inside', meteor: 'Meteor shower' }[wx];
+  if (fc) chip(x, fc, w - 12, 24, wx === 'flare' ? '#ff8a7a' : '#ffd27a', 'right');
+  else if (o.forecast) chip(x, o.forecast, w - 12, 24, '#7ff3ff', 'right');
+}
+const label = (x, s, cx, cy) => { x.font = '700 13px system-ui'; x.textAlign = 'center'; const m = x.measureText(s).width; x.fillStyle = '#000b'; x.fillRect(cx - m / 2 - 7, cy - 14, m + 14, 20); x.fillStyle = '#e6edf3'; x.fillText(s, cx, cy); };
+// Several moments side by side in one canvas.
+function strip(x, w, h, W, frames) {
+  const n = frames.length, fw = w / n;
+  frames.forEach((f, i) => { x.save(); x.beginPath(); x.rect(i * fw, 0, fw - 2, h); x.clip(); x.translate(i * fw, 0); scene(x, fw - 2, h, W, f); label(x, f.lab, fw / 2, h - 12); x.restore(); });
+}
+function animated(cv, fn) { let ctx, w, h; const re = () => ([ctx, w, h] = fit(cv)); new ResizeObserver(re).observe(cv); re(); (function f() { fn(ctx, w, h); requestAnimationFrame(f); })(); }
+
+const STEPS = [
+  { t: 'Today: the sun never moves', p: 'Every world sits at one time of day for ever. Solar arrays always give full power, and the batteries are never needed.', draw(x, w, h) { scene(x, w, h, WORLDS.moon, { t: 0.38, hud: 1, noPlanet: 1 }); label(x, 'always this', w / 2, h - 14); } },
+  { t: 'A day passes on the calm moon', p: 'The sun rises, crosses and sets. Shadows stretch long at dawn and dusk. With no air, night falls fast and is black: the helmet lamp comes on, base windows glow, and solar drops to 0 so the batteries take over.', draw(x, w, h) { strip(x, w, h, WORLDS.moon, [{ t: 0.27, lab: 'sunrise', noPlanet: 1 }, { t: 0.5, lab: 'noon', noPlanet: 1 }, { t: 0.73, lab: 'sunset', noPlanet: 1 }, { t: 0.95, lab: 'night', noPlanet: 1 }]); } },
+  { t: 'On a moon, its planet hangs in the sky', p: 'A moon keeps one face to its planet, so the planet never moves in your sky. It only goes through phases: thin by day, full at midnight. A full planet lights the night like strong moonlight.', draw(x, w, h) { strip(x, w, h, WORLDS.moon, [{ t: 0.42, lab: 'day: thin crescent' }, { t: 0.78, lab: 'evening: half' }, { t: 0.0, lab: 'midnight: full, lights the ground' }]); } },
+  { t: 'Two suns: two shadows', p: 'In a double star system everything casts two shadows of different colour and strength. When one sun has set and the other hasn\'t, you get a dim orange "half night".', draw(x, w, h) { strip(x, w, h, WORLDS.asteroid, [{ t: 0.45, lab: 'both up: two shadows' }, { t: 0.79, lab: 'one set: half night' }, { t: 0.9, lab: 'both set' }]); } },
+  { t: 'On a planet, its moons cross the sky', p: 'Moons rise and set at their own pace, each with its own phase. On a clear night a big full moon is enough to see by. A moon passing in front of the sun is an eclipse.', draw(x, w, h) { strip(x, w, h, WORLDS.storm, [{ t: 0.45, lab: 'day: two moons up' }, { t: 0.82, lab: 'dusk: sky goes red' }, { t: 0.52, lab: 'eclipse: dark for a minute', eclipse: 1 }]); } },
+  { t: 'Weather on the storm world: dust', p: 'Thin dusty air. Dust devils wander across the plains. Now and then a dust storm rolls in: the sky goes brown, you see 40 m, solar drops by 70%, and dust settles on the panels.', live: 'dust' },
+  { t: 'Weather on the heavy giant: rain and fog', p: 'Thick air. Fog banks sit in the low ground and heavy rain sweeps through. The sky never gets black, and stars barely show.', live: 'rain' },
+  { t: 'Airless worlds: what weather they could have', p: 'Without air there is no real weather. The only candidates are frost falling from ice geysers (ice moon), solar storms (radiation: get inside), and meteor showers. Question 5 asks which, if any.', live: 'airless' },
+  { t: 'Try it: run the clock', p: 'Pick a world, drag the time or press Play, and switch the weather. The chips show the clock, solar output and a warning.', live: 'try', wide: 1 },
+];
+
+const LIVE = {
+  dust(stage) { const cv = document.createElement('canvas'); stage.appendChild(cv); let k = 0; animated(cv, (x, w, h) => { k += 1 / 60; const wx = (k % 10) < 5 ? 'devil' : 'dust'; scene(x, w, h, WORLDS.storm, { t: 0.42, weather: wx, hud: 1 }); }); },
+  rain(stage) { const cv = document.createElement('canvas'); stage.appendChild(cv); animated(cv, (x, w, h) => scene(x, w, h, WORLDS.giant, { t: 0.45, weather: 'rain', hud: 1 })); },
+  airless(stage) { const cv = document.createElement('canvas'); stage.appendChild(cv); let k = 0; animated(cv, (x, w, h) => { k += 1 / 60; const i = Math.floor(k / 4) % 3; strip(x, w, h, i === 0 ? WORLDS.ice : WORLDS.moon, [{ t: [0.4, 0.45, 0.05][i], weather: ['plume', 'flare', 'meteor'][i], lab: ['ice moon: geyser frost', 'solar storm', 'meteor shower'][i], noPlanet: i > 0, hud: 1 }]); }); },
+  try(stage) {
+    const bar = document.createElement('div'); bar.className = 'bar'; stage.before(bar);
+    let world = 'moon', t = 0.3, play = true, wx = '';
+    const wbtn = Object.keys(WORLDS).map((k) => { const b = document.createElement('button'); b.textContent = WORLDS[k].name; b.onclick = () => { world = k; wx = ''; sync(); }; bar.appendChild(b); return [k, b]; });
+    const lab = document.createElement('label'); lab.innerHTML = 'time <input type="range" min="0" max="1000">'; bar.appendChild(lab); const rng = lab.querySelector('input'); rng.oninput = () => { t = rng.value / 1000; play = false; sync(); };
+    const pb = document.createElement('button'); pb.onclick = () => { play = !play; sync(); }; bar.appendChild(pb);
+    const wxBar = document.createElement('div'); wxBar.className = 'bar'; stage.before(wxBar);
+    const WX = { moon: ['flare', 'meteor'], storm: ['devil', 'dust'], asteroid: ['meteor'], giant: ['rain'], ice: ['plume', 'flare'] };
+    const WXN = { '': 'Clear', dust: 'Dust storm', devil: 'Dust devil', rain: 'Rain + fog', plume: 'Geyser frost', flare: 'Solar storm', meteor: 'Meteors' };
+    function sync() { wbtn.forEach(([k, b]) => b.classList.toggle('on', k === world)); pb.textContent = play ? '❚❚ Pause' : '▶ Play'; rng.value = Math.round(t * 1000);
+      wxBar.innerHTML = '<label>weather</label>'; ['', ...WX[world]].forEach((k) => { const b = document.createElement('button'); b.textContent = WXN[k]; b.classList.toggle('on', k === wx); b.onclick = () => { wx = k; sync(); }; wxBar.appendChild(b); }); }
+    sync();
+    const cv = document.createElement('canvas'); stage.appendChild(cv);
+    animated(cv, (x, w, h) => { if (play) { t = (t + 1 / 60 / 40) % 1; rng.value = Math.round(t * 1000); } const W = WORLDS[world]; scene(x, w, h, W, { t, weather: wx, hud: 1, forecast: W.air ? 'Clear for the next 2 h' : '' }); });
+  },
+};
+
+const QUESTIONS = [
+  { q: 'How long is a day?', opts: [
+    { t: 'The same everywhere: 30 min', d: 'Every world has a 30-minute day (about 20 min light, 10 min dark). Easy to plan around.', draw(x, w, h) { strip(x, w, h, WORLDS.moon, [{ t: 0.5, lab: '20 min day', noPlanet: 1 }, { t: 0.95, lab: '10 min night', noPlanet: 1 }]); } },
+    { t: 'Each world its own, from its spin', d: 'A fast-spinning asteroid has a 6-minute day, the storm world about 30, a big moon 90. The lander shows the length when you pick a world.', draw(x, w, h) { strip(x, w, h, WORLDS.asteroid, [{ t: 0.5, lab: 'asteroid · 6 min' }]); } },
+    { t: 'Long and real-feeling: 2 h+', d: 'Days long enough that a whole work session happens in daylight, and night is a rare, big event you prepare for.', draw(x, w, h) { strip(x, w, h, WORLDS.storm, [{ t: 0.73, lab: 'sunset after 2 h' }]); } },
+  ] },
+  { q: 'How dark is night?', opts: [
+    { t: 'Truly dark', d: 'With nothing in the sky, night is black. You need the helmet lamp and base lights to see anything.', draw(x, w, h) { scene(x, w, h, WORLDS.moon, { t: 0.95, noPlanet: 1 }); } },
+    { t: 'Dim but readable', d: 'Always some faint blue light so you can still see the ground. Lamps help but aren\'t needed.', draw(x, w, h) { scene(x, w, h, WORLDS.moon, { t: 0.95, noPlanet: 1 }); x.fillStyle = 'rgba(70,100,160,0.3)'; x.fillRect(0, 0, w, h); } },
+    { t: 'As dark as the sky makes it', d: 'Black on a bare sky, but a full planet or big moons light the ground. A moon night under its planet is bright; an asteroid night is pitch black.', draw(x, w, h) { strip(x, w, h, WORLDS.moon, [{ t: 0.0, lab: 'full planet' }, { t: 0.95, lab: 'bare sky', noPlanet: 1 }]); } },
+  ] },
+  { q: 'What\'s in the sky?', opts: [
+    { t: 'Made per world, from its system', d: 'Each star system has 1–3 suns. A planet gets 0–4 moons. A moon sees its planet (rings and all) and its sister moons. All from the world seed, like the ground.', draw(x, w, h) { scene(x, w, h, WORLDS.ice, { t: 0.42 }); } },
+    { t: 'Fixed per world type', d: 'Each world type has a set sky: the calm moon always has the brown planet, the storm world always two moons, and so on.', draw(x, w, h) { scene(x, w, h, WORLDS.storm, { t: 0.45 }); } },
+    { t: 'One sun always; moons and planets made per world', d: 'Keep one sun everywhere (simpler shadows). Moons and the parent planet are made per world.', draw(x, w, h) { scene(x, w, h, WORLDS.moon, { t: 0.42 }); } },
+  ] },
+  { q: 'What does weather do?', opts: [
+    { t: 'Only looks', d: 'Storms, rain and fog change the sky and how far you see. Nothing else changes.', draw(x, w, h) { scene(x, w, h, WORLDS.giant, { t: 0.45, weather: 'rain' }); } },
+    { t: 'Looks, solar and seeing', d: 'Storms cut solar output and how far you see, so batteries matter. Dust settles on panels and slowly cuts their output until it blows off or you wipe it (E).', draw(x, w, h) { scene(x, w, h, WORLDS.storm, { t: 0.42, weather: 'dust', hud: 1 }); } },
+    { t: 'All that, plus the wind pushes', d: 'Strong gusts push you and the mule, slow you walking into the wind, and can tip the mule on a slope. Dust can bury small things.', draw(x, w, h) { scene(x, w, h, WORLDS.storm, { t: 0.42, weather: 'dust' }); label(x, '← gusts push you', w * 0.75, h * 0.45); } },
+  ] },
+  { q: 'Airless worlds: any weather?', opts: [
+    { t: 'None, like the real thing', d: 'Moon, asteroid and ice moon only get day and night. Weather is for worlds with air.', draw(x, w, h) { scene(x, w, h, WORLDS.moon, { t: 0.45, noPlanet: 1 }); } },
+    { t: 'Space weather', d: 'Solar storms (warning first, then radiation: get inside or behind rock) and meteor showers that can crater the ground.', draw(x, w, h) { scene(x, w, h, WORLDS.moon, { t: 0.45, weather: 'flare', hud: 1, noPlanet: 1 }); } },
+    { t: 'Space weather + ice geysers', d: 'Both of those, plus geysers on ice worlds that drop frost and fresh ice nearby.', draw(x, w, h) { scene(x, w, h, WORLDS.ice, { t: 0.4, weather: 'plume' }); } },
+  ] },
+  { q: 'How do you know what\'s coming?', opts: [
+    { t: 'Clock and forecast on the HUD', d: 'A small chip with the time of day and the next sunset; a weather warning shows a few minutes ahead.', draw(x, w, h) { scene(x, w, h, WORLDS.storm, { t: 0.62, hud: 1, forecast: 'Dust storm in 4 min' }); } },
+    { t: 'Only on the lander\'s screens', d: 'The HUD stays clean. Check the forecast and sunset time in the lander or on a base screen.', draw(x, w, h) { x.fillStyle = '#0b0f16'; x.fillRect(0, 0, w, h); x.fillStyle = '#151b24'; x.fillRect(w / 2 - 150, h / 2 - 62, 300, 124); label(x, 'Sunset in 12 min', w / 2, h / 2 - 28); label(x, 'Dust storm in 40 min', w / 2, h / 2 + 4); label(x, 'Solar tomorrow: 60%', w / 2, h / 2 + 36); } },
+    { t: 'No forecast: read the sky', d: 'You see it coming: the horizon goes brown before a storm, the sun gets low before night.', draw(x, w, h) { scene(x, w, h, WORLDS.storm, { t: 0.7 }); x.fillStyle = 'rgba(150,90,50,0.6)'; x.fillRect(0, h * 0.35, w * 0.35, h * 0.4); } },
+  ] },
+  { q: 'Eclipses?', opts: [
+    { t: 'Yes, when they line up', d: 'Real eclipses when a moon or the planet passes in front of a sun: a minute or more of dark, stars come out, solar drops to 0.', draw(x, w, h) { scene(x, w, h, WORLDS.storm, { t: 0.52, eclipse: 1, hud: 1 }); } },
+    { t: 'No', d: 'Moons and planets cross the sky but never block a sun.', draw(x, w, h) { scene(x, w, h, WORLDS.storm, { t: 0.52 }); } },
+  ] },
+];
+
+const main = document.querySelector('main');
+STEPS.forEach((s, i) => {
+  const el = document.createElement('section'); el.className = 'step' + (s.wide ? ' wide' : '');
+  el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live === 'try' ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.live ? '' : '<canvas></canvas>'}</div>`;
+  main.appendChild(el);
+  if (s.live) LIVE[s.live](el.querySelector('.stage')); else still(el.querySelector('canvas'), s.draw);
+});
+const picks = {}, notes = {};
+QUESTIONS.forEach((q, qi) => {
+  const el = document.createElement('section'); el.className = 'step wide q';
+  el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini"><canvas></canvas></div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note (optional)"></textarea>`;
+  main.appendChild(el);
+  el.querySelectorAll('.opt').forEach((o, k) => {
+    still(o.querySelector('canvas'), q.opts[k].draw);
+    o.onclick = () => { picks[qi] = [k]; el.querySelectorAll('.opt').forEach((x2, j) => x2.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+  });
+  el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+});
+const send = document.createElement('section'); send.className = 'step wide sendbox'; send.id = 'send';
+send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+main.appendChild(send);
+const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+const letters = (a) => a.map((k) => String.fromCharCode(65 + k)).join('');
+function bar() {
+  const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+  const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] ? letters(picks[i]) : '?'}`).join(', ');
+  send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+  send.querySelector('button').disabled = !all;
+  sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+}
+bar();
+send.querySelector('button').onclick = async () => {
+  const st = send.querySelector('.st');
+  const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letters(picks[i]), choice: picks[i].map((k) => q.opts[k].t).join(' + '), note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+  const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+  try {
+    const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+  } catch {
+    try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+    catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+    st.className = 'st warn';
+  }
+};
+</script></body></html>
