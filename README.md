@@ -164,7 +164,8 @@ planets, which saves and goes straight to the planet list. Nothing moves while p
   artifacts). Boarding with the mule within 10 m unloads it and your backpack into
   the lander's 40 t hold. The design is in [docs/design/gear.md](docs/design/gear.md).
 - **The mule finds its way.** It plans a route to you over the ground within 40 m of it — round dug holes, out of
-  pockets, the gentler way up a hill — and drives it, up and down slopes as steep as 45°, planning again as you move
+  pockets, the gentler way up a hill — and drives it at up to 4.5 m/s empty (2.25 m/s at its 10 t limit), a little
+  faster than you walk, up and down slopes as steep as 45°, planning again as you move
   or the ground changes. It climbs or comes down a one-block step (up to 1 m) on two front flipper arms, the body
   tipping up to 30° with its load strapped in. Where there is no way to you at all, it waits at the nearest spot it
   can reach and the HUD reads "Can't reach you: waiting"; it comes on as soon as you open a way. "Mule stuck" now
@@ -249,7 +250,8 @@ You build dwellings block by block from the planet's own ground. The design is i
 [docs/design/base-blocks.md](docs/design/base-blocks.md), which builds on [docs/design/base.md](docs/design/base.md).
 
 - **The builder unit.** The lander unloads it beside itself the first time you step outside on a planet. E opens its
-  screen: three recipe cards drawn as block pictures, a queue, a tray with "Take all" and the base's status. It
+  screen: three recipe cards drawn as block pictures, a queue, a tray with "Take all" and the base's status. Take
+  all hops each block onto a belt within 4 m of you, else puts it in the mule near you, never the backpack. It
   takes blocks from the backpack, the mule near it and the lander hold within 30 m, and runs on its own panel.
 
   | Makes | From | Time |

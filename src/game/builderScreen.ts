@@ -72,7 +72,7 @@ export function builderScreenState(
 
 /** What Take all says once it has moved `took` blocks and `left` remain to take (none when nothing was there). */
 export function takeAllText(took: number, left: number): { text: string; warn: boolean } | null {
-  if (left > 0) return { text: took ? `Took ${took} blocks; no room for the rest` : 'No room for the blocks', warn: true };
+  if (left > 0) return { text: took ? `Took ${took} blocks; no room for the rest` : 'No belt or mule near with room for the blocks', warn: true };
   return took ? { text: `Took ${took} blocks`, warn: false } : null;
 }
 

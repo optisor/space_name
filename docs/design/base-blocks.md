@@ -80,8 +80,8 @@ Brick, glass and cut stone seal. A floor on regolith ground leaks: lay a brick o
 - Inputs are taken when a job starts, not when it is queued. A job that cannot start because inputs ran out stays
   queued and waits.
 - It runs on its own panel and battery, with no network power, so it works from the first minute.
-- Outputs go to its tray, with no limit. "Take all" moves them into the backpack, then the near mule, as far as mass
-  allows.
+- Outputs go to its tray, with no limit. "Take all" hands them over as F does a block: each hops onto a free spot of a
+  belt within 4 m of you, else goes into the near mule as far as its room allows; never into the backpack.
 - A made block has the mass of a 1 m block of its material: brick 1,800 kg/m³, glass 2,500, cut stone 2,300. The
   densities table gets these three.
 

@@ -2674,13 +2674,20 @@ export class GameSession {
     this.dirty = true;
   }
 
-  /** "Take all": into the backpack as far as the suit bears it, then the near mule (base part 1b, 3). */
+  /**
+   * "Take all": as F does with a block (F to belt), each onto a free metre of a belt within T.belts.fReach of you,
+   * hopping from the builder's top, then into the near mule; never the backpack, which is for gear.
+   */
   private builderTakeAll(): void {
     const u = this.base.builder;
     if (!u || !this.builderOpen) return;
-    const bag = this.kit.backpack(), limit = this.suitLimit(), cargo = this.mule.cargo;
+    const cargo = this.mule.cargo, net = this.arms?.net, drops = this.scene.dig?.drops, pl = this.player;
+    const top = { x: u.x, y: u.y + T.base.builder.size[1], z: u.z };
     const n = u.takeAll((item, kg) => {
-      if (bag && kg <= limit - this.kit.carriedKg() && bag.add(item, kg)) return true;
+      if (net && drops && item.kind === 'block') {
+        const i = net.freeNear(pl.x, pl.y, pl.z, T.belts.fReach);
+        if (i >= 0 && net.hopNew(item.material, top, i, drops)) return true;
+      }
       return this.muleNear() && cargo.add(item, kg);
     });
     if (n) {

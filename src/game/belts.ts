@@ -486,6 +486,23 @@ export class BeltNet {
     return true;
   }
 
+  /**
+   * The builder's Take all puts a block straight onto free flat or ramp metre i: a new drop held by the belt at `at`
+   * (the builder's tray), which hops over to the metre as F's do. Null when the metre is taken or upright.
+   */
+  hopNew(material: number, at: Vec3, i: number, drops: Pick<Drops, 'putHeld'>): Drop | null {
+    if (i < 0 || i >= this.ids.length || this.upm[i] || this.rider[i]) return null;
+    const d = drops.putHeld('block', material, 0, 0, at, BELT_OWNER);
+    this.rider[i] = d;
+    this.prog[i] = 0;
+    this.tag[i] = NO_ORDER;
+    this.hopT[i] = 0;
+    this.hfx[i] = d.x;
+    this.hfy[i] = d.y;
+    this.hfz[i] = d.z;
+    return d;
+  }
+
   /** Hands an end's waiting rider to an arm: its claim and hold move to `toKey` and it leaves the belt (a tagged one told `off`). */
   release(d: Drop, toKey: number): boolean {
     const i = this.rider.indexOf(d);

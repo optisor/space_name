@@ -87,7 +87,7 @@ describe('the builder screen state', () => {
     expect(builderScreenState(u, [u.input.put], []).takeable).toBe(1);
     expect(takeAllText(3, 0)).toEqual({ text: 'Took 3 blocks', warn: false });
     expect(takeAllText(2, 1)).toEqual({ text: 'Took 2 blocks; no room for the rest', warn: true });
-    expect(takeAllText(0, 1)).toEqual({ text: 'No room for the blocks', warn: true });
+    expect(takeAllText(0, 1)).toEqual({ text: 'No belt or mule near with room for the blocks', warn: true });
     expect(takeAllText(0, 0)).toBeNull();
   });
 });

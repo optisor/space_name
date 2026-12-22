@@ -676,6 +676,24 @@ describe('F puts a drop onto a nearby belt (F to belt)', () => {
     expect(net.freeNear(0.5, 0, 1, 1.5)).toBe(-1);
   });
 
+  it('puts a new block from the builder onto a free metre: it hops from the tray, held by the belt, and rides on', () => {
+    const { drops, net } = ground();
+    net.load(row(4), drops);
+    const n0 = drops.items.length;
+    const d = net.hopNew(GRANITE, { x: 1.5, y: 1, z: 3 }, 1, drops);
+    expect(d).not.toBeNull();
+    expect(drops.items.length).toBe(n0 + 1);
+    expect(drops.owner(d!.id)).toBe(BELT_OWNER);
+    expect(net.taken(1)).toBe(true);
+    expect(net.hopping(1)).toBe(true);
+    // The metre is taken now: a second block goes to the next free one, and none onto a taken one.
+    expect(net.hopNew(GRANITE, { x: 1.5, y: 1, z: 3 }, 1, drops)).toBeNull();
+    expect(net.freeNear(1.5, 0, 2.5, R)).not.toBe(1);
+    frames(net, drops, Math.round(T.belts.hopTime / FRAME) + 1);
+    expect(net.hopping(1)).toBe(false);
+    expect(d!.z).toBeCloseTo(0.5, 1);
+  });
+
   it('hops a lying drop over in an arc in hopTime, then it rides on from that metre', () => {
     const { drops, net } = ground();
     net.load(row(4), drops);
