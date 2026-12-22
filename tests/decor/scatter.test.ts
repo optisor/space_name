@@ -3,7 +3,7 @@ import type { PlanetTypeId } from '../../src/data/planetTypes';
 import { TUNING as T } from '../../src/data/tuning';
 import { KIND } from '../../src/decor/kinds';
 import { BIG, SMALL, SMALL_BASE, scatterSquare, type DecorWorld, type Pass } from '../../src/decor/scatter';
-import { GROUP, H, KIND_AT, LIFT, SHAPE, SIZE, STRIDE, X, Y, YAW, Z } from '../../src/decor/shape';
+import { GROUP, H, KIND_AT, LIFT, SHAPE, R, SIZE, STRIDE, X, Y, YAW, Z } from '../../src/decor/shape';
 import { ANGULAR, BLOCK, CINDER, FIN, RIB, ROUNDED, SLABS } from '../../src/decor/themes';
 import { BASALT, ICE, REGOLITH, SANDSTONE, TALUS } from '../../src/geology/materials';
 import { landformModule, registerLandform } from '../../src/landforms';
@@ -241,6 +241,19 @@ describe('mountain decor (mountain decor design, 2 to 6)', () => {
     } finally {
       registerLandform(real);
     }
+  });
+
+  it('skips a crag whose footprint drops too far, and stands the rest within 1.5 radii of their ground', () => {
+    const t = Math.tan((35 * Math.PI) / 180);
+    // A 35 degree slope with a 5 m cliff down it every 6 m.
+    const step = (x: number) => -t * x - 5 * Math.floor(x / 6);
+    const w = slope(35, 'moon', REGOLITH, { height: step });
+    const crags = rows(w, BIG, true, 49, 12).filter((p) => p[KIND_AT] === KIND.crag);
+    expect(crags.length).toBeGreaterThan(0);
+    for (const c of crags) expect(step(c[X])).toBeLessThanOrEqual(c[Y] + 1.5 * c[R] + 1e-3);
+    const even = rows(slope(35), BIG).filter((p) => p[KIND_AT] === KIND.crag);
+    expect(even.length).toBeGreaterThanOrEqual(3);
+    for (const c of even) expect(-t * c[X]).toBeLessThanOrEqual(c[Y] + 1.5 * c[R] + 1e-3);
   });
 
   it('perches big rounded boulders on a crest and nowhere off it', () => {

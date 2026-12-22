@@ -132,7 +132,8 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass,
   /**
    * A crag in the cell at (cx, cz) (mountain decor design, 3): one of two themes; 3 to 8 m long along the slope's
    * contour (the ground rising (gx, gz) a metre), give or take 17 degrees; standing from the lowest ground under its
-   * footprint, so its uphill side is buried, 1.2 to 4.7 m out of the slope at its middle.
+   * footprint, so its uphill side is buried, 1.2 to 4.7 m out of the slope at its middle; none where that foot is more than 1.5
+   * radii below the ground at its middle.
    */
   const cragAt = (cx: number, cz: number, themes: readonly [number, number], gx: number, gz: number): void => {
     const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, theme = themes[rand() < 0.5 ? 0 : 1], ct = THEMES[KIND.crag][theme];
@@ -146,6 +147,8 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass,
       const lx = j & 1 ? r : -r, lz = j & 2 ? half : -half;
       y = Math.min(y, w.height(x + lx * c + lz * s, z - lx * s + lz * c));
     }
+    // Over a cliff or a rim the foot would drop to the bottom: past 1.5 radii of drop it is no crag of the slope, so none (its draws are made).
+    if (mid - y > 1.5 * r) return;
     const h = mid - y + tall;
     out.push(x, y, z, r, h, 0, yaw, 0.5, shade, KIND.crag, shapeCode(0, theme), out.n, Math.max(2 * r, h), y);
   };
