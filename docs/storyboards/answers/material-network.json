@@ -1,0 +1,31 @@
+{
+  "board": "material-network",
+  "answers": [
+    {
+      "question": "Where do finished blocks go?",
+      "pick": "A",
+      "choice": "Back to storage by themselves (my pick)",
+      "note": ""
+    },
+    {
+      "question": "How much do the stores send?",
+      "pick": "A",
+      "choice": "Just what the queue needs (my pick)",
+      "note": ""
+    },
+    {
+      "question": "How does a belt reach more than one store?",
+      "pick": "A",
+      "choice": "A fork piece (my pick)",
+      "note": ""
+    },
+    {
+      "question": "Which store fills first?",
+      "pick": "A",
+      "choice": "The nearest, then the next (my pick)",
+      "note": "the first one to which the material first got is the first one (minimal dastans of belt travelled "
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-22T20:17:29.815Z"
+}
