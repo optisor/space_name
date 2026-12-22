@@ -88,6 +88,7 @@ All numbers live in `src/data/tuning.ts` under `onFoot`.
 ### 4.4 Tools
 
 - 1 selects the hand laser, 2 the charges. Left mouse uses the tool. Right mouse places a block from the backpack. The wheel or 3–9 picks the material to place.
+- Later (F to belt, 2026-12-22): F on an aimed block or ore lump sends it onto a belt within 4 m, else into the mule within 8 m, else it stays; blocks and ore no longer go into the backpack from the ground (see [logistics.md](logistics.md), section 4).
 - Laser reach 7 m; damage, tiers, cracks and drops work as in [block-digging.md](block-digging.md).
 - Charges are thrown, up to 15 m along the view, and go off 2 s after landing. A blast within its radius + 2 m pushes you away; it does no harm.
 - Tier and charge size are set in a debug panel (backquote key) until the economy adds upgrades.

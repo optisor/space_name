@@ -22,7 +22,7 @@ on [gear.md](gear.md) (the hold, unloading on boarding, keep marks) and on block
 | Aboard | "Set down outside": the items land on the ground by the lander's door |
 | Outside | "Set down here": the items land at your feet. Your backpack, hands and belt can be set down; worn suit parts stay locked outside, as now |
 | Nothing destroyed | Set-down blocks and ore become ordinary drops, which last forever in the game and are saved. Set-down tools, packs and charges become item drops |
-| Picking up | F picks up an aimed drop as now. A block goes to the mule if near, else it is refused as too heavy. Ore goes to the backpack, then the mule. An item drop goes to a free hand, then the belt, then the backpack. F says why if nothing has room |
+| Picking up | F on an aimed block or ore lump: onto a conveyor belt within 4 m of you, else into the mule within 8 m, else it stays ("No belt or mule near: the granite block stays"); never into the backpack (F to belt, 2026-12-22: the backpack is for gear and, later, artifacts). An item drop goes to a free hand, then the belt, then the backpack. F says why if nothing has room |
 | Unloading on boarding | Unchanged: everything not marked "keep" goes to the hold and locker |
 | Over the limit | The "Too heavy to jump" message added earlier now ends "Put something down (Tab)" outside |
 

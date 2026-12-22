@@ -134,7 +134,7 @@ planets, which saves and goes straight to the planet list. Nothing moves while p
 | Q | Swap the two hands |
 | Left mouse | Use the tool in the right hand |
 | Right mouse | Place a block from the backpack, or from the mule within 8 m; the wheel chooses which. Aimed at partly filled ground, the block takes that cube and its ground is gone |
-| F | Pick up the drop you aim at (its name and mass show under the crosshair); aimed at a body with the mule within 8 m, load the body onto the mule |
+| F | The block or ore lump you aim at (its name and mass show under the crosshair) hops onto a belt within 4 m of you, else goes into the mule within 8 m, else stays where it lies; the prompt says which ("F: onto the belt", "F: into the mule"). A tool, pack or charge you aim at goes to a free hand, the belt or the backpack. Aimed at a body with the mule within 8 m, load the body onto the mule |
 | R | Swap the laser's battery pack (2 s) for the fullest one in your hands, belt or backpack |
 | G | Mule: stay or follow |
 | J | Mule jumps (with jets), to the shortest spot it can't drive to |
@@ -158,8 +158,10 @@ planets, which saves and goes straight to the planet list. Nothing moves while p
   heavy giant, where a 1 m block needs the jetpack or a placed step.
 - **Real mass and the mule.** Everything weighs what it would: a 1 m block is its material's density in tonnes
   (regolith 1.5 t, granite 2.7 t, iron-nickel 7.8 t). Nothing is picked up on its own: aim at a drop and press F.
-  Small things go into your backpack if your suit can bear them; blocks go into the mule, a tracked carrier that
-  follows you (G makes it stay) and hauls 10 t. Boarding with the mule within 10 m unloads it and your backpack into
+  A block or ore lump hops onto a conveyor belt within 4 m of you, else goes into the mule, a tracked carrier that
+  follows you (G makes it stay) and hauls 10 t, when it is within 8 m; with neither near it stays where it lies.
+  Blocks and ore never go into the backpack from the ground: it is for tools, packs and charges (and, later,
+  artifacts). Boarding with the mule within 10 m unloads it and your backpack into
   the lander's 40 t hold. The design is in [docs/design/gear.md](docs/design/gear.md).
 - **The mule finds its way.** It plans a route to you over the ground within 40 m of it — round dug holes, out of
   pockets, the gentler way up a hill — and drives it, up and down slopes as steep as 45°, planning again as you move
@@ -327,8 +329,9 @@ You build dwellings block by block from the planet's own ground. The design is i
   block and pointing the way you face (the wheel or R turns it); X takes a metre back and drops whatever rides on it.
   On ground that only partly fills a cell it rests on top of that ground, which stays. Each metre continues to the one
   ahead at the same height or one block up or down; where two metres meet the belt is at the higher of the two, so a
-  step is a ramp on the lower metre and a dip is bridged level (a ramp needs a clear cell above it). Blocks and ore ride at 1 m/s, a metre apart, and queue at a run's end. The arm
-  that reaches a run's end takes things off it: the builder's first, then the loading port's own arm (into the hold,
+  step is a ramp on the lower metre and a dip is bridged level (a ramp needs a clear cell above it). Blocks and ore ride at 1 m/s, a metre apart, and queue at a run's end. F on
+  an aimed block or ore lump within 4 m of a belt puts it on the nearest metre of the nearest belt (or the next free one
+  back up that run): it hops over in an arc and rides. The arm that reaches a run's end takes things off it: the builder's first, then the loading port's own arm (into the hold,
   while there is room), then the nearest storage unit. A storage unit by a run's start puts on the blocks the
   builder's queue needs; the builder puts finished bricks on a run when their job is set to Belt (the Tray / Belt
   switch on each recipe card on its screen; click a queued picture to flip it). Machines, hatches and blocks keep off
