@@ -1,0 +1,49 @@
+{
+  "board": "day-night-weather",
+  "answers": [
+    {
+      "question": "How long is a day?",
+      "pick": "C",
+      "choice": "Long and real-feeling: 2 h+",
+      "note": ""
+    },
+    {
+      "question": "How dark is night?",
+      "pick": "C",
+      "choice": "As dark as the sky makes it",
+      "note": ""
+    },
+    {
+      "question": "What's in the sky?",
+      "pick": "A",
+      "choice": "Made per world, from its system",
+      "note": ""
+    },
+    {
+      "question": "What does weather do?",
+      "pick": "C",
+      "choice": "All that, plus the wind pushes",
+      "note": ""
+    },
+    {
+      "question": "Airless worlds: any weather?",
+      "pick": "C",
+      "choice": "Space weather + ice geysers",
+      "note": ""
+    },
+    {
+      "question": "How do you know what's coming?",
+      "pick": "A",
+      "choice": "Clock and forecast on the HUD",
+      "note": "forcast but just like in real life it can be wrong and sometimes very wrong (very rerly)"
+    },
+    {
+      "question": "Eclipses?",
+      "pick": "A",
+      "choice": "Yes, when they line up",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-22T07:29:57.245Z"
+}
