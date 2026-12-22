@@ -738,13 +738,13 @@ describe('piece settings (equipment screens, 1)', () => {
     expect('settings' in b.toJSON()).toBe(false);
     b.setSetting(bat.id, 'priority', 'high');
     b.setSetting(st.id, 'takesIn', 'ore');
-    b.setSetting(st.id, 'arm', 'working');
+    b.setSetting(st.id, 'mode', 'both');
     const j = b.toJSON();
     expect(j.settings).toEqual([{ id: bat.id, s: { priority: 'high' } }, { id: st.id, s: { takesIn: 'ore' } }]);
     const r = Base.fromJSON(JSON.parse(JSON.stringify(j)));
     expect(r.setting(bat.id, 'battery').priority).toBe('high');
     expect(r.setting(st.id, 'storage').takesIn).toBe('ore');
-    expect(r.setting(st.id, 'storage').arm).toBe('working');
+    expect(r.setting(st.id, 'storage').mode).toBe('both');
   });
 
   it('loads an old save with defaults', () => {

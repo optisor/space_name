@@ -3,7 +3,8 @@ import { PLACED, placedMaterial, type BlockLookup, type BlockPos } from '../voxe
 import type { Drop, Drops, Pickup } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import { DIRS, NO_POWER, linkBelts, type Base, type Belt, type Module } from './base';
-import type { BeltNet } from './belts';
+import { BUILDER_KEY, NO_ORDER, NO_TO, OPEN_END, type BeltNet } from './belts';
+import { takesIn } from './pieceSettings';
 import { SMALL_YARD, type Cell, type Yard, type YardItem, type YardWorld } from './yard';
 import { padPart, toWorld, toYard, trayAt } from './yardPlace';
 
@@ -24,6 +25,11 @@ function trayOf(base: Base, x: number, y: number, z: number): number {
 
 /** The yard a belt metre starts beside the tray of and leads away from; −1 for none. */
 const leaves = (base: Base, b: Belt): number => trayOf(base, b.x - DIRS[b.dir][0], b.y, b.z - DIRS[b.dir][1]);
+/** The yard whose tray a belt metre touches with a side; −1 for none. */
+function beside(base: Base, b: Belt): number {
+  const side = trayOf(base, b.x + DIRS[b.dir][1], b.y, b.z + DIRS[b.dir][0]);
+  return side >= 0 ? side : trayOf(base, b.x - DIRS[b.dir][1], b.y, b.z - DIRS[b.dir][0]);
+}
 /**
  * The yard a belt metre feeds, if it is a run's end: the one whose tray it points into, else one whose tray it touches
  * with a side, unless it is a belt out itself; −1 for none.
@@ -32,22 +38,44 @@ function feeds(base: Base, b: Belt): number {
   if (b.up) return -1;
   const into = trayOf(base, b.x + DIRS[b.dir][0], b.y, b.z + DIRS[b.dir][1]);
   if (into >= 0 || leaves(base, b) >= 0) return into;
-  const side = trayOf(base, b.x + DIRS[b.dir][1], b.y, b.z + DIRS[b.dir][0]);
-  return side >= 0 ? side : trayOf(base, b.x - DIRS[b.dir][1], b.y, b.z - DIRS[b.dir][0]);
+  return beside(base, b);
 }
-const fedYards = new WeakMap<Base, { rev: number; ids: Set<number> }>();
-/** Whether any belt ends at a yard's tray. Worked out again only when the base changes. */
-function isFed(base: Base, id: number): boolean {
-  let f = fedYards.get(base);
-  if (!f || f.rev !== base.revision) {
-    const { next } = linkBelts(base.belts);
-    f = { rev: base.revision, ids: new Set(base.belts.filter((_, i) => next[i] < 0).map((b) => feeds(base, b))) };
-    fedYards.set(base, f);
+/** A belt metre at a yard's tray: its index among the base's belts, and the yard. */
+export interface TrayBelt { i: number; id: number }
+const trayBelts = new WeakMap<Base, { rev: number; ins: TrayBelt[]; outs: TrayBelt[] }>();
+/**
+ * The belts at the yards' trays: the ends that feed one (`feeds`), and the metres things leave by. Those lead away from
+ * the tray, or start alongside it and run off elsewhere: a run that starts and ends at the same tray only feeds it. A
+ * fork is neither. Worked out again only when the base changes.
+ */
+export function yardBelts(base: Base): { ins: readonly TrayBelt[]; outs: readonly TrayBelt[] } {
+  let f = trayBelts.get(base);
+  if (f && f.rev === base.revision) return f;
+  f = { rev: base.revision, ins: [], outs: [] };
+  trayBelts.set(base, f);
+  if (!base.yards.size) return f;
+  const belts = base.belts, { next, exits } = linkBelts(belts), fed = new Set(next);
+  for (const out of exits.values()) for (const j of out) fed.add(j);
+  for (let i = 0; i < belts.length; i++) {
+    const b = belts[i];
+    if (b.fork) continue;
+    if (next[i] < 0) {
+      const id = feeds(base, b);
+      if (id >= 0) f.ins.push({ i, id });
+    }
+    const away = leaves(base, b);
+    if (away >= 0) f.outs.push({ i, id: away });
+    if (away >= 0 || fed.has(i) || b.up) continue;
+    const id = beside(base, b);
+    if (id < 0) continue;
+    let e = i;
+    for (let k = 0; k < belts.length && next[e] >= 0; k++) e = next[e];
+    if (next[e] >= 0 || belts[e].fork || feeds(base, belts[e]) !== id) f.outs.push({ i, id });
   }
-  return f.ids.has(id);
+  return f;
 }
-/** Whether the end at index i of the base's belts feeds a yard. */
-export const yardFedBy = (base: Base, i: number): boolean => base.yards.size > 0 && feeds(base, base.belts[i]) >= 0;
+/** The yard the end at index i of the base's belts feeds; −1 for none. */
+export const yardFed = (base: Base, i: number): number => yardBelts(base).ins.find((e) => e.i === i)?.id ?? -1;
 
 /** What the yards need of the world. */
 export interface YardGround {
@@ -141,7 +169,8 @@ export class YardSite implements YardWorld {
   }
 }
 
-const itemOf = (d: Drop): YardItem => (d.kind === 'block' ? { kind: 'block', material: d.material } : { kind: 'ore', slot: d.slot, material: d.material, tonnes: d.tonnes });
+/** A drop as a yard's item. */
+export const itemOf = (d: Drop): YardItem => (d.kind === 'block' ? { kind: 'block', material: d.material } : { kind: 'ore', slot: d.slot, material: d.material, tonnes: d.tonnes });
 /** An item as a drop holds it. */
 export const pickupOf = (i: YardItem): Pickup =>
   i.kind === 'block' ? { kind: 'block', material: i.material, slot: 0, tonnes: 0 } : { kind: 'ore', material: i.material, slot: i.slot, tonnes: i.tonnes };
@@ -149,15 +178,11 @@ export const pickupOf = (i: YardItem): Pickup =>
 /** All the base's yards, stepped by the session. */
 export class YardWork {
   readonly sites = new Map<number, YardSite>();
-  /** Each belt metre feeding a yard or leaving one: its index, and its yard. Worked out again when the base changes. */
-  private ins: { i: number; id: number }[] = [];
-  private outs: { i: number; id: number }[] = [];
   private rev = -1;
 
   /** Whether a yard has a belt to send by. */
   hasOut(base: Base, id: number): boolean {
-    this.sync(base);
-    return this.outs.some((o) => o.id === id);
+    return yardBelts(base).outs.some((o) => o.id === id);
   }
 
   /** Forgets what it looked up: another visit's world. */
@@ -169,15 +194,7 @@ export class YardWork {
   private sync(base: Base): void {
     if (this.rev === base.revision) return;
     this.rev = base.revision;
-    this.ins = [];
-    this.outs = [];
     for (const [id, s] of this.sites) if (base.get(id) !== s.m) this.sites.delete(id);
-    if (!base.yards.size) return;
-    base.belts.forEach((b, i) => {
-      const f = feeds(base, b), l = leaves(base, b);
-      if (f >= 0) this.ins.push({ i, id: f });
-      if (l >= 0) this.outs.push({ i, id: l });
-    });
   }
 
   /** Moves every yard on by dt seconds, after the belts have moved. Whether anything a save keeps changed. */
@@ -191,19 +208,19 @@ export class YardWork {
       let site = this.sites.get(m.id);
       if (!site) this.sites.set(m.id, (site = new YardSite(m)));
       site.world = g;
-      const on = base.setting(m.id, 'yard').on;
+      const mode = base.setting(m.id, 'yard').mode, on = mode !== 'off', belts = yardBelts(base);
       y.step(dt, site, on, base.yardPowered(m.id));
       base.yardWants.set(m.id, on && y.wants && y.doing !== 'far');
-      this.takeIn(m.id, y, net, drops);
-      this.sendOut(m, y, net, drops);
+      if (takesIn(mode)) this.takeIn(m.id, y, belts.ins, net, drops);
+      this.sendOut(m, y, belts.outs, net, drops);
       if (y.dirty) dirty = true;
       y.dirty = false;
     }
     return dirty;
   }
 
-  private takeIn(id: number, y: Yard, net: BeltNet, drops: Pick<Drops, 'take'>): void {
-    for (const e of this.ins) {
+  private takeIn(id: number, y: Yard, ins: readonly TrayBelt[], net: BeltNet, drops: Pick<Drops, 'take'>): void {
+    for (const e of ins) {
       if (e.id !== id) continue;
       const d = net.endRider(e.i);
       if (!d) continue;
@@ -214,16 +231,20 @@ export class YardWork {
     }
   }
 
-  private sendOut(m: Module, y: Yard, net: BeltNet, drops: Pick<Drops, 'putHeld' | 'take'>): void {
+  private sendOut(m: Module, y: Yard, outs: readonly TrayBelt[], net: BeltNet, drops: Pick<Drops, 'putHeld' | 'take'>): void {
     if (!y.leaving()) return;
     let any = false;
-    for (const o of this.outs) {
+    for (const o of outs) {
       if (o.id !== m.id || !net.isStart(o.i)) continue;
+      // What the builder lacks leaves only by a belt that leads there; what you asked for, to a belt's open end if one is that way.
+      const feed = y.leavingToBuilder;
+      if (feed && net.far(o.i, BUILDER_KEY) < 0) continue;
+      const to = feed ? BUILDER_KEY : net.far(o.i, OPEN_END) >= 0 ? OPEN_END : NO_TO;
       any = true;
       const item = y.leaving();
       if (!item || net.taken(o.i)) continue;
       const p = pickupOf(item), key = yardKey(m.id), d = drops.putHeld(p.kind, p.material, p.slot, p.tonnes, trayAt(m), key);
-      if (net.accept(d, o.i, key)) y.sent();
+      if (net.accept(d, o.i, key, NO_ORDER, to)) y.sent();
       else drops.take(d.id);
     }
     if (!any) y.keep();
@@ -236,15 +257,15 @@ export const NO_IN = 'No belt ends at the tray';
 /** What a yard is doing, for its screen; `warn` lights its lamp amber. `name` names an item. */
 export function yardLine(base: Base, id: number, name: (i: { kind: 'block'; material: number } | { kind: 'ore'; slot: number }) => string): { text: string; warn: boolean } {
   const y = base.yards.get(id)!;
-  if (!base.setting(id, 'yard').on) return { text: 'Switched off', warn: false };
+  if (base.setting(id, 'yard').mode === 'off') return { text: 'Switched off', warn: false };
   if (y.wants && !base.yardPowered(id)) return { text: base.yardNoPower(id) ?? NO_POWER, warn: true };
   if (y.doing === 'body') return { text: 'Waiting: someone is under the arm', warn: true };
   if (y.doing === 'storm') return { text: 'Folded: too windy', warn: true };
   if (y.jammed) return { text: 'The belt out is full', warn: true };
   const o = y.outgoing();
-  if (o) return { text: `Sending ${name(o.item)}: ${o.left} left`, warn: false };
+  if (o) return { text: `${y.feeding ? 'For the builder' : 'Sending'}: ${name(o.item)}, ${o.left} left`, warn: false };
   if (y.refused) return { text: `Full: no room for ${name(y.refused)}`, warn: true };
   if (!base.yardPowered(id)) return { text: base.yardNoPower(id) ?? NO_POWER, warn: true };
   if (y.doing === 'stacking') return { text: 'Stacking', warn: false };
-  return !isFed(base, id) ? { text: NO_IN, warn: true } : { text: 'Waiting for blocks', warn: false };
+  return !yardBelts(base).ins.some((e) => e.id === id) ? { text: NO_IN, warn: true } : { text: 'Waiting for blocks', warn: false };
 }

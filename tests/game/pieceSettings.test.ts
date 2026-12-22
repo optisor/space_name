@@ -19,7 +19,7 @@ describe('piece settings', () => {
     expect(DEFAULTS.battery).toEqual({ kind: 'battery', mode: 'both', priority: 'normal' });
     expect(DEFAULTS.extractor.stopAt).toBe(1);
     expect(DEFAULTS.generator.keepAt).toBe(1);
-    expect(DEFAULTS.storage).toEqual({ kind: 'storage', takesIn: 'any', arm: 'working' });
+    expect(DEFAULTS.storage).toEqual({ kind: 'storage', mode: 'both', takesIn: 'any', priority: 'normal' });
     expect(DEFAULTS.lift.waitsAt).toBe('stopped');
     expect(RANK).toEqual({ high: 0, normal: 1, low: 2 });
   });
@@ -65,7 +65,16 @@ describe('piece settings', () => {
     expect([takesItem('ore', 'block'), takesItem('ore', 'ore')]).toEqual([false, true]);
     expect(takesItem('blocks', 'ore')).toBe(false);
     expect(takesItem('blocks', 'block')).toBe(true);
-    for (const k of ['block', 'ore'] as const) expect([takesItem('none', k), takesItem('any', k)]).toEqual([false, true]);
+    for (const k of ['block', 'ore'] as const) expect(takesItem('any', k)).toBe(true);
+  });
+  it('reads the switches of older saves in the words of now (material network)', () => {
+    expect(settingsFromJSON('storage', { takesIn: 'none' })).toEqual({ kind: 'storage', mode: 'give', takesIn: 'any', priority: 'normal' });
+    expect(settingsFromJSON('storage', { takesIn: 'ore', arm: 'resting' })).toEqual({ kind: 'storage', mode: 'off', takesIn: 'ore', priority: 'normal' });
+    expect(settingsFromJSON('storage', { takesIn: 'none', arm: 'resting' }).kind).toBe('storage');
+    expect(settingsFromJSON('storage', { arm: 'working' })).toEqual(DEFAULTS.storage);
+    expect(settingsFromJSON('yard', { on: false })).toEqual({ kind: 'yard', mode: 'off', priority: 'normal' });
+    expect(settingsFromJSON('yard', { on: true })).toEqual(DEFAULTS.yard);
+    expect(() => settingsFromJSON('storage', { arm: 'asleep' })).toThrow('Bad settings');
   });
   it('has a reactor screen for both reactors and an enricher screen (reactors design)', () => {
     expect(screenKind('smr')).toBe('reactor');

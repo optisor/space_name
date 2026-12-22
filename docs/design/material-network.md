@@ -71,6 +71,16 @@ Everything below that the answers don't settle is a ruling, open to change. This
   its arm's "Resting" becomes Off, when an older save loads.
 - **Only give** still lets your own hands put things in. **Only take** still gives what you ask for yourself.
 
+## Settled while building
+
+- **The belt out leaves by the front or the lane.** Straight out of the tray's side it would cross a tower's place, which
+  belts can't.
+- **A store that comes first but doesn't deliver.** Another store that has the block waits for it 15 s, then sends the
+  block itself, so a stuck arm never starves the builder.
+- **A stuck way.** When the belt past a fork has stood still for 30 s, the fork picks another way for the next block.
+- **An open end.** A belt that leaves a fork and ends where nothing takes things is used only when no store and no
+  loading port is reachable at all. So a fork still works before its stores are built.
+
 ## Not moved by itself
 
 - Stores don't pass blocks between each other to level out. Two joined stores would send the same blocks round and round.

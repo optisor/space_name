@@ -297,6 +297,20 @@ You build dwellings block by block from the planet's own ground. The design is i
   Send, which brings blocks back to the tray and out on a belt laid from the tray's front. It waits for you and the
   mule, and folds in a storm. X takes the machine back and leaves the towers. The design is in
   [docs/design/storage-yard.md](docs/design/storage-yard.md).
+- **Material network.** Storage units and yards work like batteries, for materials: joined by belts, they give what is
+  needed and take what is spare, by themselves.
+  - **Feeding the builder:** a belt from a store to the builder (from a yard: off the front of its tray, or alongside it
+    down the lane) brings just the blocks the queue lacks, and stops when it has them. What you ask for at a yard's
+    computer goes first.
+  - **Finished blocks** go back to a store by themselves when a belt leads from the builder to one; with none, to the
+    tray.
+  - **Belt fork** (Moving things, 10 in the kit): belts lead into it from any side and away on up to three. A block for
+    the builder turns that way. Any other goes to the nearest store by belt that has room, then the next, then the
+    ship's hold. With everything full it waits, and the belt behind it stops.
+  - **Each store's switches:** Mode (Take & give, Only take, Only give, Off) and Priority (Normal, High, Low): High is
+    filled and emptied before a nearer store.
+
+  The design is in [docs/design/material-network.md](docs/design/material-network.md).
 - **Equipment screens.** Each battery, water extractor, oxygen generator, storage unit, solar array and lift shows its
   status on a green screen: on its body, on a stand under a solar array's panel, and on a lift's tower at the highest
   floor you can stand on beside it (up at the ground when the lift's top stop is down a pit), else at eye height
@@ -306,8 +320,9 @@ You build dwellings block by block from the planet's own ground. The design is i
   - **Reactor:** Run / Shut down, Most power, Load fuel. **Enricher:** On / Off, priority, Take fuel.
   - **Water extractor, vent tap and oxygen generator:** On / Off; priority for the solar power left after lamps and
     lifts; stop filling at Full / 90% / 50% of the water store, or keep oxygen at Full / 80% / 50%.
-  - **Storage unit:** takes in Anything / Ore only / Blocks only / Nothing (its arm and belts; your hands can still put
-    anything in); its arm Working / Resting; Contents opens its column.
+  - **Storage unit:** Mode Take & give / Only take / Only give / Off (its arm and belts; your hands can still put
+    anything in and take it out); takes in Anything / Ore only / Blocks only; priority; Contents opens its column.
+  - **Storage yard:** the same modes and priority, on its computer.
   - **Lift:** send the cage to any stop; wait where it stopped, or go back to the surface after 20 s idle.
 
   Settings are saved and move with a piece; the defaults work as before. The design is in
@@ -343,8 +358,8 @@ You build dwellings block by block from the planet's own ground. The design is i
   an aimed block or ore lump within 4 m of a belt puts it on the nearest metre of the nearest belt (or the next free one
   back up that run): it hops over in an arc and rides. The arm that reaches a run's end takes things off it: the builder's first, then the loading port's own arm (into the hold,
   while there is room), then the nearest storage unit. A storage unit by a run's start puts on the blocks the
-  builder's queue needs; the builder puts finished bricks on a run when their job is set to Belt (the Tray / Belt
-  switch on each recipe card on its screen; click a queued picture to flip it). Machines, hatches and blocks keep off
+  builder's queue needs; the builder puts finished bricks on a run when their job is set to Belt, as a new job is when a
+  belt leads from it to a store (the Tray / Belt switch on each recipe card on its screen; click a queued picture to flip it). Machines, hatches and blocks keep off
   belts, and the block under a belt can't be dug. Belts and their riders are saved with the base. The design is in
   [docs/design/logistics.md](docs/design/logistics.md), section 4.
 - **Solid things.** The lander (body, legs and pads), the mule (tracks and bed), every arm (post, beams and claw) and

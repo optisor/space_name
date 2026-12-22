@@ -466,6 +466,7 @@ export const TUNING = {
     mastGrows: 1,       // m/s the mast grows and shrinks
     binKg: 100000,      // most ore a yard's steel bin holds
     jam: 4,             // s a block waits to leave before the screen says the belt out is full
+    defer: 15,          // s a store leaves the builder's blocks to one that comes before it, before it sends them itself (material network)
     scanEvery: 0.25,    // s between looks at a tower's blocks, one tower at a time
     foldWind: 0.7,      // share of the world's strongest wind at which it starts nothing new
   },
@@ -478,6 +479,9 @@ export const TUNING = {
     maxFloor: 0.8,   // share of a cell partial ground may fill and still take a belt on top; fuller ground takes it one higher
     maxStep: 1.2,    // m, the most a link between two metres may rise or fall, floors counted
     upKit: 30,       // upright belt metres in the starter kit (mines stage 3)
+    forkKit: 10,     // belt forks in the starter kit (material network)
+    forkLook: 0.25,  // s between a fork's looks for a way on for the block waiting on it
+    forkStuck: 30,   // s a block stands on the belt past a fork before the fork counts that way as stuck and looks for another
     upRise: 0.6,     // share of a column's top metre spent rising to its lip before tipping forward onto the belt in front
     fReach: 4,       // m from you to a belt metre within which F puts an aimed block or lump onto the belt, not the mule
     fWithin: 6,      // m from you the belt metre F puts it on may be, looking along the run from the nearest

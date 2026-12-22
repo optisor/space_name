@@ -80,7 +80,7 @@ export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, nu
   // The storage unit from its −z side, where its light is.
   solar: [0.9, 0.7, -1.2], extractor: [1, 0.8, 1.2], generator: [1, 0.8, 1.2], hatch: [1.2, 0.6, 1.6], storage: [1.1, 0.75, -1.2],
   // A belt metre from above and its side, its chevrons pointing off to the right.
-  belt: [-1.1, 1.3, 0.5],
+  belt: [-1.1, 1.3, 0.5], fork: [-0.7, 1.6, -0.9],
   // The power pieces (mines stage 2): the battery from its +x side, where its mast is; the wall lamp from in front.
   pole: [1, 0.5, 1.2], battery: [1.3, 0.8, 0.9], lamp: [0.6, 0.5, 1.4], polelamp: [1, 0.5, 1.2],
   // Upright belt and lift (mines stages 3 and 4): from the side, a little above.

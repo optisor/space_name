@@ -158,7 +158,7 @@ describe('pieceStatus', () => {
     expect(s.world[1].bar).toBeCloseTo(4050 / T.base.storage.kg);
     const kinds: ArmDoing[] = ['idle', 'resting', 'collecting', 'feeding', 'sending'];
     expect(kinds.map((k) => pieceStatus(b, id, world({ armDoing: () => k }))!.world[3].text)).toEqual([
-      'Arm idle', 'Arm resting', 'Arm collecting', 'Arm feeding the builder', 'Arm sending to the port']);
+      'Arm idle', 'Switched off', 'Arm collecting', 'Arm feeding the builder', 'Arm sending to the port']);
     const e = pieceStatus(b, mod(b, 'storage').id, world())!;
     expect(e.world[2].text).toBe('Empty');
     expect(e.world[0].text).toBe('STORAGE UNIT 2');

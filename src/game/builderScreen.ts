@@ -36,6 +36,8 @@ export interface BuilderScreenState {
   waiting: boolean;
   /** The builder's arm is bringing it a block (machine arms design, 2). */
   fetching: boolean;
+  /** The names of what it waits for that no store joined to it has; empty when that is not why. */
+  none: string[];
   /** The base network, as the hatch screens show it. */
   network: ScreenLine[];
 }
@@ -45,7 +47,7 @@ export interface BuilderScreenState {
  * switch (`outs`, the session's; Tray where unset).
  */
 export function builderScreenState(
-  u: BuilderUnit, sources: readonly Cargo[], network: ScreenLine[], fetching = false, outs: Readonly<Partial<Record<RecipeId, JobOut>>> = {},
+  u: BuilderUnit, sources: readonly Cargo[], network: ScreenLine[], fetching = false, outs: Readonly<Partial<Record<RecipeId, JobOut>>> = {}, missing: readonly number[] | null = null,
 ): BuilderScreenState {
   let toBelt = 0;
   for (const st of u.outbox.put.stacks) toBelt += st.count;
@@ -66,6 +68,7 @@ export function builderScreenState(
     takeable: u.takeable(),
     waiting: !u.job && u.queue.length > 0,
     fetching,
+    none: (missing ?? []).map((m) => material(m).name.toLowerCase()),
     network,
   };
 }
@@ -78,12 +81,12 @@ export function takeAllText(took: number, left: number): { text: string; warn: b
 
 /**
  * "25% · 2 waiting" (the job's block is shown as a picture beside it), "Arm fetching blocks · 2 queued" (its arm brings
- * them), "Waiting for blocks · 2 queued", "Idle"; then " · 3 to belt" while finished blocks wait for the belt.
+ * them), "Waiting for blocks · 2 queued" or, with none in any store joined to it, "No sand, regolith or sandstone in any store · 2 queued", "Idle"; then " · 3 to belt" while finished blocks wait for the belt.
  */
 export function statusText(s: BuilderScreenState): string {
   const belt = s.toBelt > 0 ? ` · ${s.toBelt} to belt` : '';
   if (s.job) return `${Math.round(s.job.share * 100)}%${s.queue.length ? ` · ${s.queue.length} waiting` : ''}${belt}`;
-  if (s.waiting) return `${s.fetching ? 'Arm fetching blocks' : 'Waiting for blocks'} · ${s.queue.length} queued${belt}`;
+  if (s.waiting) return `${s.fetching ? 'Arm fetching blocks' : s.none.length ? `No ${s.none.join(', ').replace(/, ([^,]*)$/, ' or $1')} in any store` : 'Waiting for blocks'} · ${s.queue.length} queued${belt}`;
   return `Idle${belt}`;
 }
 

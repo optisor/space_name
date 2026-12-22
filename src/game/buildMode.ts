@@ -8,7 +8,7 @@ import {
   type HatchPlacement, type LampPlacement, type LiftEnv, type LiftPlacement, type Piece, type PlaceEnv, type Placement, type PolePlacement, type PowerEnv,
 } from './base';
 import { MODULE_KEY, wireLines, writeWire } from './baseView';
-import { buildBeltMetre, buildUpBeltMetre } from './beltView';
+import { buildBeltMetre, buildFork, buildUpBeltMetre } from './beltView';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
 import { writeCable } from './solarRows';
 import { liftTop } from './lift';
@@ -63,10 +63,10 @@ export interface BuildEnv {
  * A belt metre in a cell, or where its ground is too full for one, in the cell above standing on that ground when that
  * one can be laid (conveyor belts, 1); else the refusal for the aimed cell.
  */
-function beltOrAbove(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPlacement {
-  const p = planBelt(base, cell, dir, env);
+function beltOrAbove(base: Base, cell: Cell, dir: Dir, env: BeltEnv, fork: boolean): BeltPlacement {
+  const p = planBelt(base, cell, dir, env, fork);
   if (p.why !== TOO_FULL) return p;
-  const up = planBelt(base, { x: cell.x, y: cell.y + 1, z: cell.z }, dir, env);
+  const up = planBelt(base, { x: cell.x, y: cell.y + 1, z: cell.z }, dir, env, fork);
   return up.why ? p : up;
 }
 
@@ -208,7 +208,7 @@ export class BuildMode {
   turn(step: number): void {
     if (!step) return;
     const s = Math.sign(step);
-    this.yaw = this.kind === 'hatch' || this.kind === 'belt' || this.kind === 'upbelt' || this.kind === 'yardarm' ? Math.round(this.yaw / QUARTER) * QUARTER + s * QUARTER : snapYaw(this.yaw + s * STEP);
+    this.yaw = this.kind === 'hatch' || this.kind === 'belt' || this.kind === 'fork' || this.kind === 'upbelt' || this.kind === 'yardarm' ? Math.round(this.yaw / QUARTER) * QUARTER + s * QUARTER : snapYaw(this.yaw + s * STEP);
   }
 
   /**
@@ -224,7 +224,7 @@ export class BuildMode {
     this.since += dt;
     const kind = this.kind;
     const isLift = kind === 'lift' || kind === 'biglift';
-    const inCell = isLift || kind === 'belt' || kind === 'upbelt' || kind === 'pole' || kind === 'lamp' || kind === 'polelamp';
+    const inCell = isLift || kind === 'belt' || kind === 'fork' || kind === 'upbelt' || kind === 'pole' || kind === 'lamp' || kind === 'polelamp';
     let hit: Vec3 | null = kind === 'hatch' ? env.aimCell() : kind === 'upbelt' && env.upBeltCell ? env.upBeltCell() : inCell ? env.beltCell() : aimGround(solid, eye, dir, B.reach);
     // Aiming at an upright metre, an upright belt goes on top of it.
     if (hit && kind === 'upbelt' && base.beltAt(hit.x, hit.y, hit.z)?.up) hit = { x: hit.x, y: hit.y + 1, z: hit.z };
@@ -257,7 +257,7 @@ export class BuildMode {
         hit = v;
       }
       this.placement = kind === 'hatch' ? planHatch(base, hit, dirFacing(this.yaw), env.hatch)
-        : kind === 'belt' ? beltOrAbove(base, hit, beltDir(this.yaw), env.belt)
+        : kind === 'belt' || kind === 'fork' ? beltOrAbove(base, hit, beltDir(this.yaw), env.belt, kind === 'fork')
         : kind === 'upbelt' ? planUpBelt(base, hit, beltDir(this.yaw), env.belt)
         : kind === 'pole' ? powerOrAbove(hit, env, (c, e) => planPole(base, c, e))
         : kind === 'lamp' || kind === 'polelamp' ? powerOrAbove(hit, env, (c, e) => planLamp(base, kind, c, e))
@@ -290,7 +290,7 @@ export class BuildMode {
   }
 
   private show(p: BuildPlacement, base: Base): void {
-    const kind: GhostKind = p.kind === 'pole' && p.bracket ? 'bracket' : p.kind === 'belt' && p.up ? 'upbelt'
+    const kind: GhostKind = p.kind === 'pole' && p.bracket ? 'bracket' : p.kind === 'belt' && p.up ? 'upbelt' : p.kind === 'belt' && p.fork ? 'fork'
       : p.kind === 'lift' && p.size === 2 ? 'biglift' : p.kind;
     if (this.ghostKind !== kind) {
       this.freeGhost();
@@ -368,6 +368,7 @@ export class BuildMode {
 
   private makeGhost(kind: GhostKind): Ghost {
     const g: Ghost = kind === 'hatch' ? { root: buildHatch(this.mats).root, model: null } : kind === 'belt' ? { root: buildBeltMetre(this.mats), model: null }
+      : kind === 'fork' ? { root: buildFork(this.mats), model: null }
       : kind === 'upbelt' ? { root: buildUpBeltMetre(this.mats), model: null }
       : kind === 'pole' || kind === 'bracket' ? { root: buildPole(this.mats, kind === 'bracket').root, model: null }
       : kind === 'lamp' ? { root: buildWallLamp(this.mats).root, model: null }

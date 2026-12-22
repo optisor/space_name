@@ -140,11 +140,12 @@ export function nextCells(bay: { x: number; z: number }, l: BayLook, n: number):
 }
 
 export type YardDoing = 'idle' | 'stacking' | 'fetching' | 'off' | 'noPower' | 'storm' | 'body' | 'far';
-/** What was asked for at the computer: `left` still to come down. */
-export interface YardRequest { item: OrderItem; left: number }
+/** What is to come down, `left` still: asked for at the computer, or (`builder`) what the builder's queue lacks (material network). */
+export interface YardRequest { item: OrderItem; left: number; builder?: true }
 /** One thing the yard holds, for the computer. `ready`: how many can be sent now. */
 export interface YardHolds { item: OrderItem; count: number; ready: number }
-interface TrayItem { item: YardItem; out: boolean }
+/** `builder`: on its way out to the builder, not to wherever the belt goes. */
+interface TrayItem { item: YardItem; out: boolean; builder?: true }
 /** A move of the claw: where to (turn, reach and height of its plate, the load's top) and what it does there. */
 interface Leg { a: number; r: number; h: number; act: ((w: YardWorld) => boolean) | null; t: number }
 
@@ -161,7 +162,7 @@ const orderOf = (i: YardItem): OrderItem => (i.kind === 'block' ? { kind: 'block
 const same = (a: OrderItem, b: OrderItem): boolean =>
   a.kind === 'block' ? b.kind === 'block' && a.material === b.material : b.kind === 'ore' && a.slot === b.slot;
 
-export interface YardJSON { id: number; tray: { item: YardItem; out: boolean }[]; bin: unknown; binBay: number; mixed: number; ask?: YardRequest }
+export interface YardJSON { id: number; tray: TrayItem[]; bin: unknown; binBay: number; mixed: number; ask?: YardRequest }
 
 export class Yard {
   /** What lies on the tray: `out` on its way out. */
@@ -169,6 +170,8 @@ export class Yard {
   /** What the claw holds, and whether it is bringing it out. */
   readonly claw: YardItem[] = [];
   private bringing = false;
+  /** Whether what it is bringing out is for the builder. */
+  private forBuilder = false;
   /** The ore in the steel bin, and the bay it stands in (−1: none). */
   bin = new Cargo(Y.binKg);
   binBay = -1;
@@ -245,21 +248,24 @@ export class Yard {
   /** Whether the tray takes an item from a belt now. One there is no room for is remembered as `refused`. */
   accepts(item: YardItem): boolean {
     if (!this.scanned || this.request || this.bringing || this.tray.length >= Y.tray || this.tray.some((t) => t.out)) return false;
-    const hand = this.inHand();
-    let ok: boolean;
-    if (item.kind === 'ore') {
-      const kg = hand.reduce((n, i) => n + (i.kind === 'ore' ? i.tonnes * 1000 : 0), this.bin.kg()) + item.tonnes * 1000;
-      ok = kg <= Y.binKg && (this.binBay >= 0 || this.looks.some((_, i) => this.bayEmpty(i)));
-    } else {
-      // Room in its own towers, in empty bays and in the mixed one, less all the blocks in hand.
-      let free = 0;
-      this.looks.forEach((l, i) => {
-        if (i !== this.binBay && (i === this.mixed || isEmpty(l) || l.own === item.material)) free += freeIn(l);
-      });
-      ok = hand.reduce((n, i) => n + (i.kind === 'block' ? 1 : 0), 0) < free;
-    }
+    const ok = this.room(item);
     this.refused = ok ? null : orderOf(item);
     return ok;
+  }
+
+  /** Whether its towers have room for an item over all in hand and what is on its way here: so many blocks, so much ore. */
+  room(item: YardItem, blocks = 0, oreKg = 0): boolean {
+    if (!this.scanned) return false;
+    let n = blocks, kg = this.bin.kg() + oreKg;
+    for (const t of this.tray) if (t.item.kind === 'ore') kg += t.item.tonnes * 1000; else n++;
+    for (const i of this.claw) if (i.kind === 'ore') kg += i.tonnes * 1000; else n++;
+    if (item.kind === 'ore') return kg + item.tonnes * 1000 <= Y.binKg && (this.binBay >= 0 || this.looks.some((_, i) => this.bayEmpty(i)));
+    // Room in its own towers, in empty bays and in the mixed one.
+    let free = 0;
+    this.looks.forEach((l, i) => {
+      if (i !== this.binBay && (i === this.mixed || isEmpty(l) || l.own === item.material)) free += freeIn(l);
+    });
+    return n < free;
   }
 
   /** An item from a belt, which `accepts` took. */
@@ -272,6 +278,11 @@ export class Yard {
   /** The next item leaving by the belt out, or null; `sent` once it is on the belt. */
   leaving(): YardItem | null {
     return this.tray.find((t) => t.out)?.item ?? null;
+  }
+
+  /** Whether the next item leaving is for the builder. */
+  get leavingToBuilder(): boolean {
+    return !!this.tray.find((t) => t.out)?.builder;
   }
 
   sent(): void {
@@ -309,13 +320,47 @@ export class Yard {
     return out;
   }
 
-  /** Asks for n of an item; how many will come (0: none can). */
+  /** Asks for n of an item; how many will come (0: none can). It goes before what the builder still lacks. */
   ask(item: OrderItem, n: number): number {
     const have = this.holds().find((h) => same(h.item, item))?.ready ?? 0, k = Math.min(Math.floor(n), have);
-    if (!(k > 0) || this.request) return 0;
+    if (!(k > 0) || (this.request && !this.request.builder)) return 0;
     this.request = { item, left: k };
     this.dirty = true;
     return k;
+  }
+
+  /** Whether it could start on a load for the builder now: nothing asked for, nothing on its way out. */
+  get free(): boolean {
+    return this.scanned && !this.request && !this.bringing && !this.sending;
+  }
+
+  /** Brings n blocks of a material down for the builder, a load at most (material network). */
+  supply(material: number, n: number): void {
+    this.request = { item: { kind: 'block', material }, left: Math.min(n, Y.tray), builder: true };
+    this.dirty = true;
+  }
+
+  /** The builder lacks only n of what is still to come down for it: no more than that is fetched. */
+  trim(n: number): void {
+    const q = this.request;
+    if (!q?.builder || q.left <= n) return;
+    if (n > 0) q.left = n;
+    else this.request = null;
+    this.dirty = true;
+  }
+
+  /** Writes the material of each block on its way to the builder from `n` on in `out`; returns the count after them. */
+  coming(out: number[], n: number, withRequest = true): number {
+    const q = this.request;
+    if (withRequest && q?.builder && q.item.kind === 'block') for (let i = 0; i < q.left; i++) out[n++] = q.item.material;
+    if (this.bringing && this.forBuilder) for (const i of this.claw) if (i.kind === 'block') out[n++] = i.material;
+    for (const t of this.tray) if (t.out && t.builder && t.item.kind === 'block') out[n++] = t.item.material;
+    return n;
+  }
+
+  /** Whether all that is on its way out is for the builder. */
+  get feeding(): boolean {
+    return !(this.request && !this.request.builder) && !(this.bringing && !this.forBuilder) && !this.tray.some((t) => t.out && !t.builder);
   }
 
   /** Whether something on the tray waits to leave by a belt out. */
@@ -326,7 +371,12 @@ export class Yard {
   /** With no belt to leave by and nothing asked for, what waited to leave is put away again. */
   keep(): void {
     if (this.request) return;
-    for (const t of this.tray) t.out = false;
+    for (const t of this.tray) this.stay(t);
+  }
+
+  private stay(t: TrayItem): void {
+    t.out = false;
+    delete t.builder;
   }
 
   /** Stops the request: what the claw already has still comes. With nothing more asked for, what waits on the tray is put away again. */
@@ -465,6 +515,8 @@ export class Yard {
 
   /** On a tower's top layer: takes up to a claw's load of the material. */
   private fetch(at: number, m: number, w: YardWorld): boolean {
+    // Asked for something else since it set out.
+    if (this.request && !same(this.request.item, { kind: 'block', material: m })) return this.home(), true;
     const l = this.look(at, w), b = this.spec.bays[at], y = l.top - 1, cells: Cell[] = [];
     const n = Math.min(Y.tray, this.request?.left ?? 0);
     for (let i = 0; i < 9 && cells.length < n; i++) {
@@ -480,6 +532,7 @@ export class Yard {
 
   private fetchOre(): boolean {
     const q = this.request;
+    if (q && q.item.kind !== 'ore') return this.home(), true;
     let n = 0;
     if (q) for (; n < Math.min(Y.tray, q.left); n++) {
       const i = this.bin.stacks.findIndex((s) => same(s.item as OrderItem, q.item));
@@ -494,6 +547,7 @@ export class Yard {
 
   private bringOut(n: number): void {
     const q = this.request;
+    if (n) this.forBuilder = !!q?.builder;
     if (q) {
       q.left -= n;
       if (q.left <= 0 || n === 0) this.request = null;
@@ -503,7 +557,7 @@ export class Yard {
     this.bringing = true;
     this.go(0, PITCH, 1.15, () => {
       if (this.tray.length) return false;
-      for (const item of this.claw.splice(0)) this.tray.push({ item, out: true });
+      for (const item of this.claw.splice(0)) this.tray.push({ item, out: true, ...(this.forBuilder ? { builder: true } : {}) });
       this.bringing = false;
       this.dirty = true;
       this.home();
@@ -629,8 +683,9 @@ export class Yard {
 
   /** The claw's load is saved as on the tray: a load coming out still goes out. */
   toJSON(id: number): YardJSON {
-    const tray = [...this.tray, ...this.claw.map((item) => ({ item, out: this.bringing }))].map((t) => ({ item: { ...t.item }, out: t.out }));
-    return { id, tray, bin: this.bin.toJSON(), binBay: this.binBay, mixed: this.mixed, ...(this.request ? { ask: { item: { ...this.request.item }, left: this.request.left } } : {}) };
+    const tray = [...this.tray, ...this.claw.map((item) => ({ item, out: this.bringing, builder: this.bringing && this.forBuilder }))]
+      .map((t) => ({ item: { ...t.item }, out: t.out, ...(t.out && t.builder ? { builder: true as const } : {}) }));
+    return { id, tray, bin: this.bin.toJSON(), binBay: this.binBay, mixed: this.mixed, ...(this.request ? { ask: { item: { ...this.request.item }, left: this.request.left, ...(this.request.builder ? { builder: true as const } : {}) } } : {}) };
   }
 
   /** From a save; throws on anything corrupt. */
@@ -641,10 +696,10 @@ export class Yard {
       return v as number;
     };
     if (!o || typeof o !== 'object' || !Array.isArray(o.tray) || o.tray.length > 2 * Y.tray) throw bad();
-    for (const t of o.tray as { item?: unknown; out?: unknown }[]) {
+    for (const t of o.tray as { item?: unknown; out?: unknown; builder?: unknown }[]) {
       const item = yardItemOf(t?.item);
       if (!item || typeof t.out !== 'boolean') throw bad();
-      y.tray.push({ item, out: t.out });
+      y.tray.push({ item, out: t.out, ...(t.out && t.builder === true ? { builder: true } : {}) });
     }
     const bin = Cargo.fromJSON(o.bin);
     for (const st of bin.stacks) {
@@ -659,7 +714,7 @@ export class Yard {
       const item: OrderItem | null = it?.kind === 'block' && Number.isInteger(it.material) ? { kind: 'block', material: it.material! }
         : it?.kind === 'ore' && Number.isInteger(it.slot) ? { kind: 'ore', slot: it.slot! } : null;
       if (!item || !Number.isInteger(q!.left) || q!.left! < 1) throw bad();
-      y.request = { item, left: q!.left! };
+      y.request = { item, left: q!.left!, ...(q!.builder === true ? { builder: true } : {}) };
     }
     return y;
   }

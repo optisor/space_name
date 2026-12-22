@@ -19,7 +19,7 @@ export interface YardView {
   /** Whether a belt leaves the tray. */
   out: boolean;
   /** What is being sent and how many are still to come; null for nothing asked. */
-  sending: { name: string; left: number; jammed: boolean } | null;
+  sending: { name: string; left: number; jammed: boolean; feeding: boolean } | null;
 }
 
 const keyOf = (i: OrderItem): string => (i.kind === 'block' ? `b${i.material}` : `o${i.slot}`);
@@ -36,7 +36,7 @@ export function yardView(y: Yard, out: boolean, name: (i: OrderItem) => string, 
   return {
     places, out,
     things: y.holds().map((h) => ({ key: keyOf(h.item), item: h.item, name: name(h.item), count: h.count, ready: h.ready })),
-    sending: o ? { name: name(o.item), left: o.left, jammed: y.jammed } : null,
+    sending: o ? { name: name(o.item), left: o.left, jammed: y.jammed, feeding: y.feeding } : null,
   };
 }
 
@@ -45,7 +45,7 @@ export function askYard(base: Base, id: number, out: boolean, item: OrderItem, n
   const y = base.yards.get(id);
   if (!y) return 'No storage yard here';
   if (!out) return NO_OUT;
-  if (y.outgoing()) return 'Still sending the last request';
+  if (y.outgoing() && !y.feeding) return 'Still sending the last request';
   return y.ask(item, n) > 0 ? null : 'None can be reached: only the top of a mixed tower can';
 }
 
@@ -189,11 +189,11 @@ export class YardPanel {
       setText(c.top, t.ready < t.count ? `${t.ready} in reach` : '');
     }
     this.amounts.forEach((b, i) => b.classList.toggle('on', !this.typed.value && this.amount === (AMOUNTS[i] ?? 'all')));
-    const t = v.things.find((x) => x.key === this.picked), s = v.sending;
-    this.send.disabled = !v.out || !!s || !t || t.ready < 1;
-    this.cancel.disabled = !s;
+    const t = v.things.find((x) => x.key === this.picked), s = v.sending, busy = !!s && !s.feeding;
+    this.send.disabled = !v.out || busy || !t || t.ready < 1;
+    this.cancel.disabled = !busy;
     const n = t ? Math.min(t.ready, this.amount === 'all' ? t.ready : this.amount) : 0;
-    setText(this.send, t && n > 0 && !s ? `Send ${n}` : 'Send');
-    setText(this.note, s ? `Sending ${s.name}: ${s.left} left${s.jammed ? '. The belt out is full' : ''}` : !v.out ? NO_OUT : t && t.ready < 1 ? 'None on top to take' : '');
+    setText(this.send, t && n > 0 && !busy ? `Send ${n}` : 'Send');
+    setText(this.note, s ? `${s.feeding ? 'For the builder' : 'Sending'}: ${s.name}, ${s.left} left${s.jammed ? '. The belt out is full' : ''}` : !v.out ? NO_OUT : t && t.ready < 1 ? 'None on top to take' : '');
   }
 }

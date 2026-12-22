@@ -150,11 +150,11 @@ describe('a storage yard in the base', () => {
     const b = new Base(), m = put(b), y = b.yards.get(m.id)!;
     y.tray.push({ item: { kind: 'block', material: 3 }, out: false });
     y.request = { item: { kind: 'block', material: 3 }, left: 4 };
-    b.setSetting(m.id, 'on', false);
+    b.setSetting(m.id, 'mode', 'off');
     const j = JSON.parse(JSON.stringify(b.toJSON())), c = Base.fromJSON(j);
     expect(c.toJSON()).toEqual(b.toJSON());
     expect(c.yards.get(m.id)!.tray).toHaveLength(1);
-    expect(c.setting(m.id, 'yard').on).toBe(false);
+    expect(c.setting(m.id, 'yard').mode).toBe('off');
     const old = JSON.parse(JSON.stringify(new Base().toJSON()));
     delete old.kit.yardarm;
     expect(Base.fromJSON(old).kit.yardarm).toBe(STARTER_KIT.yardarm);

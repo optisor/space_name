@@ -30,16 +30,16 @@ const at = (mesh: THREE.InstancedMesh, i: number): THREE.Vector3 => {
 };
 
 describe('the belt view (conveyor belts, 4)', () => {
-  it('is four instanced meshes of shared standard materials, in the scene with no belts and drawing one unseen instance until warmed', () => {
+  it('is seven instanced meshes of shared standard materials, in the scene with no belts and drawing one unseen instance until warmed', () => {
     const { v, added, mats } = view();
-    expect(added).toHaveLength(6);
+    expect(added).toHaveLength(7);
     expect(added.every((o) => o instanceof THREE.InstancedMesh)).toBe(true);
     expect(v.meshes.every((m) => m.material instanceof THREE.MeshStandardMaterial)).toBe(true);
     expect(mats.size()).toBe(3);
     v.sync(new Base());
-    expect(v.meshes.map((m) => m.count)).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(v.meshes.map((m) => m.count)).toEqual([1, 1, 1, 1, 1, 1, 1]);
     v.warmed();
-    expect(v.meshes.map((m) => m.count)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(v.meshes.map((m) => m.count)).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 
   it('draws each metre as one piece, a step\'s slope on its lower metre, and runs the chevrons up the slope evenly', () => {
@@ -124,7 +124,7 @@ describe('the belt view (conveyor belts, 4)', () => {
     for (let i = 0; i < 10; i++) lay(base, [[i, 0, 0, 1]]);
     v.sync(base);
     expect(v.capacity).toBeGreaterThanOrEqual(10);
-    expect(added).toHaveLength(6);
+    expect(added).toHaveLength(7);
     expect(added.some((o) => old.includes(o as THREE.InstancedMesh))).toBe(false);
     expect(v.meshes.map((m) => m.material)).toEqual(old.map((m) => m.material));
     expect(v.meshes.map((m) => m.geometry)).toEqual(old.map((m) => m.geometry));
@@ -141,6 +141,28 @@ describe('the belt view (conveyor belts, 4)', () => {
     const a = at(marks, 0).x;
     v.update(base, 0.1);
     expect(at(marks, 0).x - a).toBeCloseTo(0.1 * T.belts.speed, 6);
+  });
+
+  it('draws a fork as a hub, with a chevron growing out of its ring toward each exit and never over it', () => {
+    const { v } = view(), base = new Base();
+    base.addBelt({ x: 0, y: 0, z: 0, dir: 0, fromKit: true, fork: true });
+    lay(base, [[0, 0, 1, 0], [1, 0, 0, 1]]);
+    const forkMarks = (time: number): THREE.Box3[] => {
+      v.update(base, time);
+      return Array.from({ length: v.meshes[2].count }, (_, i) => bounds(v.meshes[2], i)).filter((b, i) => {
+        const p = at(v.meshes[2], i);
+        return !b.isEmpty() && p.x > 0 && p.x < 0.999 && p.z > 0 && p.z < 0.999;
+      });
+    };
+    v.sync(base);
+    expect(v.meshes[6].count).toBe(1);
+    expect(forkMarks(0.1 / T.belts.speed)).toHaveLength(0);
+    for (const run of [0.2, 0.3, 0.45]) {
+      const marks = forkMarks(run / T.belts.speed);
+      expect(marks).toHaveLength(2);
+      // Each one's tail stays off the ring's middle, on its own exit's side.
+      for (const b of marks) expect(Math.max(b.min.x, b.min.z)).toBeGreaterThan(0.5 + 0.16);
+    }
   });
 
   it('builds one metre of plain meshes for the ghost and the strip', () => {
@@ -206,7 +228,7 @@ describe('the belt view (conveyor belts, 4)', () => {
     for (let y = 0; y < 9; y++) base.addBelt({ x: 0, y, z: 0, dir: 0, fromKit: true, floor: 0, up: true });
     v.update(base, 0);
     expect(v.capacity).toBeGreaterThanOrEqual(9);
-    expect(added).toHaveLength(6);
+    expect(added).toHaveLength(7);
     expect(v.meshes[4].count).toBe(18);
     expect(v.meshes[5].count).toBe(18);
   });

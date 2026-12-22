@@ -16,7 +16,7 @@ import { lootText, wreckLoot } from '../decor/wrecks';
 import { DecorState } from '../decor/state';
 import type { DecorField } from '../decor/field';
 import { CRUMBLED, VENT_BROKEN } from '../decor/yield';
-import type { RecipeId } from '../data/recipes';
+import { RECIPE_IDS, type RecipeId } from '../data/recipes';
 import { material, seals } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
@@ -388,7 +388,7 @@ export class GameSession {
   private readonly aimBox: Box = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
   /** The belt metres in the scene (conveyor belts, 4), made at the start of each visit. */
   private beltView: BeltView | null = null;
-  /** Each builder card's Tray / Belt switch (conveyor belts, 10): Tray where unset. */
+  /** Each builder card's Tray / Belt switch (conveyor belts, 10) once you set it. */
   private readonly builderOuts: Partial<Record<RecipeId, JobOut>> = {};
   /** The modules' collision shapes, added to the world's blocks in `solid`. */
   private shape: BaseShape = NO_SHAPE;
@@ -1435,7 +1435,7 @@ export class GameSession {
   /** Browser checks: the builder screen's state (whether or not it is open), or null before the builder arrives. */
   debugBuilder(): BuilderScreenState | null {
     const u = this.base.builder;
-    return u ? builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun)), false, this.builderOuts) : null;
+    return u ? this.builderState(u, false) : null;
   }
 
   /**
@@ -1503,14 +1503,14 @@ export class GameSession {
    * Browser checks: lays a belt metre in a cell pointing `dir` (0 +z, 1 +x, 2 −z, 3 −x) as a click in build mode would,
    * from the kit unless building is free; returns why not, or null once it is laid.
    */
-  debugLayBelt(x: number, y: number, z: number, dir: Dir): string | null {
+  debugLayBelt(x: number, y: number, z: number, dir: Dir, fork = false): string | null {
     const cells = this.roomWorld();
     if (!cells) return 'Not yet: the ground is loading';
     if (this.base.moving) return MOVING_NOW;
     const cell = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
     const p = planBelt(this.base, cell, (((dir % 4) + 4) % 4) as Dir, {
       world: cells.cell, lander: this.lander.at, bodies: this.standing(), short: this.shortFor, floorAt: this.beltFloor,
-    });
+    }, fork);
     if (p.why) return p.why;
     this.base.build(p, !this.freeBuild);
     this.saveNow();
@@ -2639,13 +2639,23 @@ export class GameSession {
     this.builderOpen = false;
   }
 
+  /** Where a card's block goes: as you set it, else onto the belt when one leads from the builder to a store (material network). */
+  private outOf(r: RecipeId): JobOut {
+    return this.builderOuts[r] ?? (this.arms?.returns ? 'belt' : 'tray');
+  }
+
+  private builderState(u: BuilderUnit, fetching: boolean): BuilderScreenState {
+    const outs = Object.fromEntries(RECIPE_IDS.map((r) => [r, this.outOf(r)])) as Record<RecipeId, JobOut>;
+    return builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun)), fetching, outs, this.arms?.missing() ?? null);
+  }
+
   /** What the builder screen works on. */
   builderSource(): BuilderSource {
     return {
       view: () => {
         const u = this.base.builder;
         return u && this.builderOpen
-          ? builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun)), this.arms?.fetching() ?? false, this.builderOuts)
+          ? this.builderState(u, this.arms?.fetching() ?? false)
           : null;
       },
       make: (r, n) => this.builderMake(r, n),
@@ -2670,7 +2680,7 @@ export class GameSession {
     const u = this.base.builder;
     if (!u || !this.builderOpen) return;
     const want = n === 'all' ? canMake(r, this.builderSources(u)) : n;
-    if (u.enqueue(r, want, this.builderOuts[r] ?? 'tray') < want) this.onMessage('The builder queue is full', true);
+    if (u.enqueue(r, want, this.outOf(r)) < want) this.onMessage('The builder queue is full', true);
     this.dirty = true;
   }
 
@@ -4120,7 +4130,7 @@ export class GameSession {
     this.screensBaseRev = b.revision;
     for (const id of b.yards.keys()) {
       const m = v.yardOf(id);
-      if (m) setYardLight(m, !b.setting(id, 'yard').on ? 'off' : yardLine(b, id, NO_NAME).warn ? 'warn' : 'ok');
+      if (m) setYardLight(m, b.setting(id, 'yard').mode === 'off' ? 'off' : yardLine(b, id, NO_NAME).warn ? 'warn' : 'ok');
     }
     const w = this.statusNow();
     for (const m of b.modules) this.drawPieceScreen(v, m.id, w);

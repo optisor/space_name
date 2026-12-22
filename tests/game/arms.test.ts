@@ -443,9 +443,9 @@ describe('storage arms (logistics design, 3)', () => {
   const ORE: Pickup = { kind: 'ore', material: 0, slot: 1, tonnes: 0 };
 
   it('takes in only what it is set to (equipment screens): ore only, blocks only, nothing', () => {
-    const at = (takesIn: string) => {
+    const at = (takesIn: string, key = 'takesIn') => {
       const base = new Base(), m = unit(base, 0, 0), f = storageSite(m).foot;
-      expect(base.setSetting(m.id, 'takesIn', takesIn)).toBe(true);
+      expect(base.setSetting(m.id, key, takesIn)).toBe(true);
       const drops = layAny([block(REGOLITH), f.x + 3, f.z], [ORE, f.x, f.z + 3]), arms = new BaseArms(COMM);
       run(arms, base, drops, 12);
       const st = base.stores.get(m.id)!;
@@ -453,13 +453,14 @@ describe('storage arms (logistics design, 3)', () => {
     };
     expect(at('ore')).toEqual([0, 1, ['block']]);
     expect(at('blocks')).toEqual([1, 0, ['ore']]);
-    expect(at('none')).toEqual([0, 0, ['block', 'ore']]);
+    for (const mode of ['give', 'off']) expect(at(mode, 'mode')).toEqual([0, 0, ['block', 'ore']]);
+    expect(at('take', 'mode')).toEqual([1, 1, []]);
     expect(at('any')).toEqual([1, 1, []]);
   });
 
-  it("feeds the builder nothing while its arm rests, and leaves a block 3 m off its post", () => {
+  it("feeds the builder nothing while it is Off, and leaves a block 3 m off its post", () => {
     const base = busyBuilder(), m = unit(base, -4, 0), store = fill(base, m.id, REGOLITH, 3);
-    base.setSetting(m.id, 'arm', 'resting');
+    base.setSetting(m.id, 'mode', 'off');
     const drops = lay(), arms = new BaseArms(COMM);
     let tray = false;
     for (let t = 0; t < 20; t += DT) {
@@ -469,7 +470,7 @@ describe('storage arms (logistics design, 3)', () => {
     }
     expect([tray, base.builder!.input.count(), store.put.count(REGOLITH)]).toEqual([false, 0, 3]);
     const b2 = new Base(), m2 = unit(b2, 0, 0), f = storageSite(m2).foot;
-    b2.setSetting(m2.id, 'arm', 'resting');
+    b2.setSetting(m2.id, 'mode', 'off');
     const d2 = lay([REGOLITH, f.x + 3, f.z]), a2 = new BaseArms(COMM);
     expect(run(a2, b2, d2, 10)).toBe(0);
     expect([b2.stores.get(m2.id)!.put.count(REGOLITH), d2.items.length]).toEqual([0, 1]);
@@ -489,7 +490,7 @@ describe('storage arms (logistics design, 3)', () => {
     run(ab, bb, lay(), A.scanEvery + A.reachSeconds + A.gripSeconds + 0.3);
     expect(ab.list.find((x) => x.kind === 'storage')!.handing).toBe('tray');
     expect(ab.storageDoing(k.id)).toBe('feeding');
-    base.setSetting(m.id, 'arm', 'resting');
+    base.setSetting(m.id, 'mode', 'off');
     expect(arms.storageDoing(m.id)).toBe('resting');
     expect(arms.storageDoing(9999)).toBe('idle');
   });
@@ -1047,7 +1048,7 @@ describe('orders to the hold (capsule ordering, 6 to 8)', () => {
 
   it('sends what was ordered while its arm rests (equipment screens)', () => {
     const { base, hold, m, store, drops, arms } = portRun();
-    base.setSetting(m.id, 'arm', 'resting');
+    base.setSetting(m.id, 'mode', 'off');
     base.setSetting(m.id, 'takesIn', 'none');
     expect(base.orders.add(m.id, basalt, 2, ctx(arms, base, m.id, hold))).toBeNull();
     let sending = false;

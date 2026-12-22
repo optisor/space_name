@@ -45,9 +45,9 @@ describe("the storage yard's computer", () => {
     expect(st.world[1].warn).toBe(true);
     expect(st.world.length).toBeLessThanOrEqual(4);
     const s = pieceScreenState(m.id, st, b.settingsOf(m.id)!, null, yardView(y, true, name, () => 0));
-    expect(s.rows.map((r) => r.label)).toHaveLength(1);
+    expect(s.rows.map((r) => r.label)).toEqual(['Mode', 'Priority']);
     expect(pieceStructureKey(s)).toContain('|y');
-    b.setSetting(m.id, 'on', false);
+    b.setSetting(m.id, 'mode', 'off');
     expect(pieceStatus(b, m.id, w)!.world[1]).toEqual({ text: 'Switched off' });
   });
 });

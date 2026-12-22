@@ -5,20 +5,22 @@ import type { Drop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import { builderPost, distToRect, enricherPost, extractorPost, pieceRects, portPost, storagePost, turn, type Base, type Module, type Rect } from './base';
 import type { ShapeModule } from './baseShape';
-import { BeltNet } from './belts';
+import { BUILDER_KEY, BeltNet, NO_ORDER, NO_TO, OPEN_END, type Router } from './belts';
 import type { BuilderUnit } from './builderUnit';
 import type { Cargo } from './cargo';
 import { ArmInput, MachineArm, type ArmDrops, type ArmSite, type Want } from './machineArm';
 import { heldIn, kgIn, type OrderLine, type Orders } from './orders';
-import { takesItem } from './pieceSettings';
-import { yardFedBy } from './yardWork';
+import { RECIPES } from '../data/recipes';
+import { RANK, givesOut, takesIn, takesItem } from './pieceSettings';
+import type { Yard } from './yard';
+import { itemOf, yardBelts, yardFed } from './yardWork';
 
 const A = T.base.arm;
 const S = T.base.storage;
 /** No ground known anywhere: no hand-off spot is found. */
 const NO_GROUND = (): number => NaN;
 /** The builder unit's arm's key (and claim owner); an extractor's arm is keyed by its machine's id, from 1. */
-export const BUILDER_ARM = 0;
+export const BUILDER_ARM = BUILDER_KEY;
 /** The loading port's arm's key (conveyor belts, 9). */
 export const PORT_ARM = -3;
 /** No arm: an end nobody's arm reaches. */
@@ -122,6 +124,10 @@ const dropKg = (d: Drop): number => (d.kind === 'block' ? density(d.material) * 
  * unit's ordered blocks and ore on a start whose run ends at the port's arm, tagged with their order line, while the
  * hold has room for them and all that is on its way to it. The belts tell the base's `Orders` of tagged riders: put on
  * (sent), taken off by the port's arm (aboard) or by any other, or let go off the belts (unsent again).
+ *
+ * With forks (material network) it chooses each rider's way on (`route`): toward the builder what its queue lacks, else
+ * to a store with room, High priority first, then the least belt. It has the yards bring down what the builder lacks,
+ * and of the stores that hold a block lets the one that comes first give it.
  */
 export class BaseArms {
   readonly list: MachineArm[] = [];
@@ -142,12 +148,18 @@ export class BaseArms {
       && this.base.uraniumIn.count() + this.reaching(arm) < T.enricher.oreHopper ? 0 : -1);
   private readonly wantStore: Want = (d, arm) => {
     const store = this.stores.get(arm.key);
-    // Its unit's settings (equipment screens): a resting arm takes nothing; it takes only what the unit takes in. This
+    // Its unit's settings (equipment screens): one that is Off or Only gives takes nothing; it takes only what the unit takes in. This
     // governs gathering and taking riders off belt ends alike; hands put anything in.
     const set = this.base?.setting(arm.key, 'storage');
-    if (set && (set.arm === 'resting' || !takesItem(set.takesIn, d.kind))) return -1;
+    if (set && (!takesIn(set.mode) || !takesItem(set.takesIn, d.kind))) return -1;
+    // What rides a forked belt to it has its room kept.
+    let way = 0;
+    if (!d.held && this.net.forked) {
+      this.tally(arm.key, -1);
+      way = this.wayKg;
+    }
     // A rider (held by its belt) is offered only by an end this arm owns: no machine's arm is asked.
-    return store && store.put.limitKg - store.inKg() >= dropKg(d) && (d.held || !this.machineTakes(d)) ? 0 : -1;
+    return store && store.put.limitKg - store.inKg() - way >= dropKg(d) && (d.held || !this.machineTakes(d)) ? 0 : -1;
   };
   /** Each storage arm's store, by its key: kept so an arm whose unit is gone still lets go into it. */
   private readonly stores = new Map<number, ArmInput>();
@@ -174,6 +186,21 @@ export class BaseArms {
   /** Each metre's run's end (−1 round a loop), and each end's owner's key (NOBODY for no end, or no arm), as at `rev`. */
   private endOf = new Int32Array(0);
   private owners = new Int32Array(0);
+  /** Who takes from each end, a yard's id included (`BeltNet.setSinks`), and the stores among them. */
+  private sinks = new Int32Array(0);
+  private takers: number[] = [];
+  /** The stores that can give to the builder: each one's m of belt to it, 0 for a unit handing arm to arm. */
+  private readonly giveFar = new Map<number, number>();
+  /** Whether the builder's arm reaches a belt that leads to a store. */
+  private home = false;
+  /** S run; and since when each store has left the builder's blocks to one before it, with nothing on its way. */
+  private clock = 0;
+  private readonly waited = new Map<number, number>();
+  private sinceFeed = 0;
+  /** Scratch: what is on its way to a store by belt (`tally`). */
+  private wayKg = 0;
+  private wayBlocks = 0;
+  private wayOreKg = 0;
   /** Scratch: blocks on their way to the builder (riding to it, in claws), for `BuilderUnit.wanted`. */
   private readonly extra: number[] = [];
   private extraN = 0;
@@ -188,6 +215,7 @@ export class BaseArms {
   private readonly inStore = (l: OrderLine): boolean => !!this.sendFrom && heldIn(this.sendFrom.put, l.item) > 0;
 
   constructor(private readonly commodities: readonly string[]) {
+    this.net.router = this.route;
     // A tagged rider put on is sent; taken off by the port's arm it is aboard (the hold keeps its room from the grip, and
     // a save then has it in the hold); taken off by any other arm, or let go off the belts, it is unsent again.
     this.net.tags = {
@@ -233,6 +261,11 @@ export class BaseArms {
         this.look(a, input, drops, groundAt);
       }
     }
+    this.clock += dt;
+    if (base.yards.size && (this.sinceFeed += dt) >= A.scanEvery) {
+      this.sinceFeed = 0;
+      this.feedFromYards(base);
+    }
     return n;
   }
 
@@ -271,8 +304,8 @@ export class BaseArms {
   private look(a: MachineArm, input: ArmInput, drops: ArmDrops, groundAt: (x: number, z: number) => number): void {
     if (this.takeOff(a, input, drops)) return;
     if (a.kind === 'storage') {
-      // A resting arm (equipment screens) feeds the builder nothing, but still sends what was ordered to the port.
-      if (this.resting(a.key)) this.send(a, input, drops);
+      // A unit that gives nothing by itself (Off, Only take) still sends what was ordered to the port.
+      if (!this.gives(a.key)) this.send(a, input, drops);
       else if (!this.handOut(a, input, drops, groundAt) && !this.putOn(a, input, drops)) this.send(a, input, drops);
     } else if (a.kind === 'builder' && this.unit) this.putOn(a, this.unit.outbox, drops);
   }
@@ -294,8 +327,9 @@ export class BaseArms {
 
   /**
    * Puts a block on a free start within the arm's reach that no other arm is putting on: for a storage arm, the best
-   * ranked block the builder lacks (counting what is on its way to it), on a run the builder's arm owns the end of; for
-   * the builder's, a block from its outbox, on a run a storage unit's or the port's arm owns the end of.
+   * ranked block the builder lacks (counting what is on its way to it), on a belt that leads to the builder's arm; for
+   * the builder's, a block from its outbox, on a belt that leads to a store or the port's arm. Onto a belt with a fork
+   * it puts that only while one of them has room.
    */
   private putOn(a: MachineArm, store: ArmInput, drops: ArmDrops): boolean {
     const net = this.net, u = this.unit, half = T.blockDig.dropSize / 2;
@@ -303,16 +337,15 @@ export class BaseArms {
     let material = -1;
     for (let i = 0; i < net.length; i++) {
       if (!net.isStart(i) || net.taken(i) || this.putting(i)) continue;
-      const e = this.endOf[i];
-      const owner = e < 0 ? NOBODY : this.owners[e];
-      if (owner === NOBODY || (a.kind === 'storage') !== (owner === BUILDER_ARM)) continue;
+      if (a.kind === 'storage' ? net.far(i, BUILDER_ARM) < 0 : !this.leadsAway(i)) continue;
       const p = net.top(i, this.at);
       if (!a.reachesClaw(p.x, p.y + half + A.over, p.z)) continue;
       if (material < 0) {
-        material = a.kind === 'storage' ? this.lacked(store) : firstBlock(store);
+        material = a.kind === 'storage' ? this.lacked(a.key, store) : firstBlock(store);
         if (material < 0) return false;
       }
-      return a.handOutToBelt(drops, store, material, i, net);
+      if (a.kind === 'builder' && this.endOf[i] < 0 && !this.placeFor(i, material)) continue;
+      return a.handOutToBelt(drops, store, material, i, net, NO_ORDER, a.kind === 'storage' ? this.via(i, BUILDER_ARM) : NO_TO);
     }
     return false;
   }
@@ -330,10 +363,10 @@ export class BaseArms {
     this.sendFrom = null;
     if (!line || !this.sendRoom(kgIn(store.put, line.item))) return false;
     for (let i = 0; i < net.length; i++) {
-      if (!net.isStart(i) || net.taken(i) || this.putting(i) || !this.toPort(i)) continue;
+      if (!net.isStart(i) || net.taken(i) || this.putting(i) || net.far(i, PORT_ARM) < 0) continue;
       const p = net.top(i, this.at);
       if (!a.reachesClaw(p.x, p.y + half + A.over, p.z)) continue;
-      return a.handOutToBelt(drops, store, line.item, i, net, line.id);
+      return a.handOutToBelt(drops, store, line.item, i, net, line.id, this.via(i, PORT_ARM));
     }
     return false;
   }
@@ -349,11 +382,11 @@ export class BaseArms {
     let way = 0;
     for (let i = 0; i < net.length; i++) {
       const d = net.riderAt(i);
-      if (d && this.toPort(i)) way += dropKg(d);
+      if (d && this.headed(i) === PORT_ARM) way += dropKg(d);
     }
     for (let k = 0; k < this.list.length; k++) {
       const o = this.list[k];
-      if (o.handing === 'belt' && this.toPort(o.beltIndex)) way += o.handingKg;
+      if (o.handing === 'belt' && this.handedTo(o) === PORT_ARM) way += o.handingKg;
     }
     return this.hold.fits(way + kg);
   }
@@ -385,56 +418,280 @@ export class BaseArms {
     return false;
   }
 
-  /** The block a store holds that the builder's queue lacks, best ranked, counting what is on its way to it; −1 for none. */
-  private lacked(store: ArmInput): number {
+  /**
+   * The block store `key` holds that the builder's queue lacks, best ranked, counting what is on its way to it, and that
+   * no store before it is to give (`leaves`); −1 for none.
+   */
+  private lacked(key: number, store: ArmInput): number {
     const u = this.unit;
     if (!u) return -1;
     this.onTheWay();
-    let material = -1, rank = Infinity;
+    let material = -1, rank = Infinity, any = false;
     const st = store.put.stacks;
     for (let i = 0; i < st.length; i++) {
       const it = st[i].item;
       if (it.kind !== 'block' || st[i].count <= 0) continue;
       const r = u.wanted(it.material, this.extra, this.extraN);
-      if (r >= 0 && r < rank) {
+      if (r < 0) continue;
+      any = true;
+      if (r < rank && !this.leaves(key, it.material)) {
         material = it.material;
         rank = r;
       }
     }
+    if (!any) this.waited.delete(key);
     return material;
   }
 
+  /** Whether a store's mode has it feed the builder. */
+  private gives(key: number): boolean {
+    const b = this.base;
+    return !!b && givesOut(b.yards.has(key) ? b.setting(key, 'yard').mode : b.setting(key, 'storage').mode);
+  }
+
+  private rankOf(key: number): number {
+    const b = this.base!;
+    return RANK[b.yards.has(key) ? b.setting(key, 'yard').priority : b.setting(key, 'storage').priority];
+  }
+
+  /** Whether a yard's arm can work now: it has power and no storm folds it. */
+  private works(id: number, y: Yard): boolean {
+    return !!this.base && this.base.yardPowered(id) && y.doing !== 'storm' && this.base.setting(id, 'yard').mode !== 'off';
+  }
+
+  /** Whether a store has a block of `material` it could give now. */
+  private hasReady(key: number, material: number): boolean {
+    const y = this.base!.yards.get(key);
+    if (!y) return (this.stores.get(key)?.put.count(material) ?? 0) > 0;
+    if (!this.works(key, y)) return false;
+    for (let i = 0; i < y.looks.length; i++) if (y.looks[i].loose.has(material)) return true;
+    return false;
+  }
+
   /**
-   * Fills `extra` with the blocks on their way to the builder: riding a run its arm owns the end of, being put on such a
-   * run's start, or riding into its input in a claw. Allocates nothing once `extra` has grown.
+   * Whether store `key` leaves a block the builder lacks to another that comes before it (material network): one that
+   * holds it, of higher priority, or of the same with less belt to the builder. Not for ever: once T.yard.defer has gone
+   * by with nothing on its way to the builder, it gives the block itself. Asked after `onTheWay`.
    */
-  private onTheWay(): void {
-    const ex = this.extra, net = this.net, u = this.unit;
-    let n = 0;
+  private leaves(key: number, material: number): boolean {
+    const far = this.giveFar.get(key) ?? 0;
+    if (this.giveFar.size < 2) return false;
+    const rank = this.rankOf(key);
+    for (const [k, f] of this.giveFar) {
+      if (k === key || !this.gives(k)) continue;
+      const r = this.rankOf(k);
+      if (r > rank || (r === rank && f >= far) || !this.hasReady(k, material)) continue;
+      const since = this.waited.get(key);
+      if (since === undefined || this.extraN > 0) this.waited.set(key, this.clock);
+      return since === undefined || this.extraN > 0 || this.clock - since < T.yard.defer;
+    }
+    return false;
+  }
+
+  /**
+   * Has each yard joined to the builder bring down what its queue lacks (material network), a load at a time: for the
+   * first job that is short, of what it takes the material the yard has most of. A load not fetched yet is cut to what
+   * is still lacking.
+   */
+  private feedFromYards(base: Base): void {
+    const u = this.unit;
+    for (const [id, y] of base.yards) {
+      const on = !!u && this.giveFar.has(id) && this.gives(id) && this.works(id, y), q = y.request;
+      if (q?.builder) {
+        if (!on || q.item.kind !== 'block') y.trim(0);
+        else {
+          this.onTheWay(y);
+          y.trim(u!.short(q.item.material, this.extra, this.extraN));
+        }
+        continue;
+      }
+      if (!on || !y.free) continue;
+      this.onTheWay();
+      let material = -1, rank = Infinity, n = 0, any = false;
+      if (u!.queue.length) for (const h of y.holds()) {
+        if (h.item.kind !== 'block' || !h.ready) continue;
+        const r = u!.wanted(h.item.material, this.extra, this.extraN);
+        if (r < 0) continue;
+        any = true;
+        if (r >= rank || this.leaves(id, h.item.material)) continue;
+        material = h.item.material;
+        rank = r;
+        n = Math.min(h.ready, u!.short(material, this.extra, this.extraN));
+      }
+      if (!any) this.waited.delete(id);
+      if (n > 0) y.supply(material, n);
+    }
+  }
+
+  /**
+   * What the builder waits for that no store joined to it holds: the materials its first short job takes. Null while it
+   * works, something is on its way to it, a store has what one of its jobs lacks, or none is joined.
+   */
+  missing(): readonly number[] | null {
+    const u = this.unit;
+    if (!u || u.job || !u.queue.length || !this.base) return null;
+    this.onTheWay();
+    if (this.extraN > 0) return null;
+    let joined = false, first: readonly number[] | null = null;
+    for (const key of this.giveFar.keys()) joined ||= this.gives(key);
+    if (!joined) return null;
+    for (const r of new Set(u.queue)) {
+      const takes = RECIPES[r].takes;
+      if (!takes.some((m) => u.wanted(m) >= 0)) continue;
+      first ??= takes;
+      for (const key of this.giveFar.keys()) if (this.gives(key) && takes.some((m) => u.wanted(m) >= 0 && this.hasReady(key, m))) return null;
+    }
+    return first;
+  }
+
+  /** Whether a belt leads from the builder's arm to a store: a new job's block then goes to the belt. */
+  get returns(): boolean {
+    return this.home;
+  }
+
+  /** Whether metre i leads to a store or the port. */
+  private leadsAway(i: number): boolean {
+    if (this.net.far(i, PORT_ARM) >= 0) return true;
+    for (let k = 0; k < this.takers.length; k++) if (this.net.far(i, this.takers[k]) >= 0) return true;
+    return false;
+  }
+
+  /** What a rider put on metre i for `key` is sent to: said only when the way there forks. */
+  private via(i: number, key: number): number {
+    return this.endOf[i] < 0 ? key : NO_TO;
+  }
+
+  /** Where metre i's rider will get to: its run's end's taker, else (a fork on the way) where it is sent. */
+  private headed(i: number): number {
+    const e = i >= 0 && i < this.endOf.length ? this.endOf[i] : -1;
+    return e >= 0 ? this.sinks[e] : this.net.toAt(i);
+  }
+
+  /** The same for what an arm is putting on a belt. */
+  private handedTo(o: MachineArm): number {
+    const e = this.endOf[o.beltIndex] ?? -1;
+    return e >= 0 ? this.sinks[e] : o.handingTo;
+  }
+
+  /** Adds up what rides to store `key`, metre `skip`'s rider left out. Allocates nothing. */
+  private tally(key: number, skip: number): void {
+    const net = this.net;
+    this.wayKg = this.wayBlocks = this.wayOreKg = 0;
     for (let i = 0; i < net.length; i++) {
-      if (!net.taken(i) || !this.toBuilder(i)) continue;
+      const d = net.riderAt(i);
+      if (!d || i === skip || this.headed(i) !== key) continue;
+      this.wayKg += dropKg(d);
+      if (d.kind === 'block') this.wayBlocks++;
+      else this.wayOreKg += d.tonnes * 1000;
+    }
+  }
+
+  /** Whether store `key` takes `d` in by itself and has room for it over what is on its way there. */
+  private takes(key: number, d: Drop, skip: number): boolean {
+    const b = this.base!, y = b.yards.get(key);
+    if (y) {
+      if (!this.works(key, y) || !takesIn(b.setting(key, 'yard').mode)) return false;
+      this.tally(key, skip);
+      return y.room(itemOf(d), this.wayBlocks, this.wayOreKg);
+    }
+    const store = this.stores.get(key), set = b.setting(key, 'storage');
+    if (!store || !takesIn(set.mode) || !takesItem(set.takesIn, d.kind)) return false;
+    this.tally(key, skip);
+    return store.put.limitKg - store.inKg() - this.wayKg >= dropKg(d);
+  }
+
+  /** The exit of fork i with the least belt to `key`; −1 when none leads there. */
+  private exitTo(i: number, key: number): number {
+    const out = this.net.exitsOf(i);
+    let best = -1, bd = Infinity;
+    for (let k = 0; k < out.length; k++) {
+      const d = this.net.far(out[k], key);
+      if (d >= 0 && d < bd) (best = out[k], bd = d);
+    }
+    return best;
+  }
+
+  /**
+   * The store a rider at metre i goes to: with room and taking its kind, High priority first, then the least belt; none
+   * by an exit whose belt has stood still for T.belts.forkStuck. −1 for none.
+   */
+  private storeFrom(i: number, d: Drop): number {
+    const net = this.net, fork = net.isFork(i);
+    let best = -1, br = Infinity, bd = Infinity;
+    for (let k = 0; k < this.takers.length; k++) {
+      const key = this.takers[k], far = net.far(i, key);
+      if (far < 0) continue;
+      const r = this.rankOf(key);
+      if (r > br || (r === br && far >= bd)) continue;
+      if (fork && net.stillAt(this.exitTo(i, key)) > T.belts.forkStuck) continue;
+      if (this.takes(key, d, i)) (best = key, br = r, bd = far);
+    }
+    return best;
+  }
+
+  /** Whether a finished block of `material` put on metre i would have somewhere to go: a store with room, the hold, or the builder's own queue. */
+  private placeFor(i: number, material: number): boolean {
+    this.probe.material = material;
+    if (this.storeFrom(i, this.probe) >= 0) return true;
+    if (this.net.far(i, PORT_ARM) >= 0 && this.sendRoom(dropKg(this.probe))) return true;
+    this.onTheWay();
+    return this.net.far(i, BUILDER_ARM) >= 0 && !!this.unit && this.unit.wanted(material, this.extra, this.extraN) >= 0;
+  }
+  private readonly probe = { kind: 'block', material: 0, slot: 0, tonnes: 0 } as Drop;
+
+  /**
+   * A fork's choice (material network). What is sent for the builder or by an order goes only toward that; else a block
+   * the builder's queue lacks goes to it; else to a store (`storeFrom`); else to the hold. With no store and no port that
+   * way it goes to an end nothing takes from, if there is one. Otherwise it waits.
+   */
+  private readonly route: Router = (i, d, out) => {
+    const net = this.net, u = this.unit, sent = net.orderAt(i) !== NO_ORDER ? PORT_ARM : out.to;
+    let key = NO_TO;
+    if ((sent === BUILDER_ARM || sent === OPEN_END || net.orderAt(i) !== NO_ORDER) && net.far(i, sent) >= 0) key = sent;
+    else {
+      if (d.kind === 'block' && u && net.far(i, BUILDER_ARM) >= 0) {
+        this.onTheWay();
+        if (u.wanted(d.material, this.extra, this.extraN) >= 0) key = BUILDER_ARM;
+      }
+      if (key === NO_TO) key = this.storeFrom(i, d);
+      // A rider already on its way to the hold has its room.
+      if (key === NO_TO && net.far(i, PORT_ARM) >= 0 && (sent === PORT_ARM || this.sendRoom(dropKg(d)))) key = PORT_ARM;
+      if (key === NO_TO && !this.leadsAway(i) && net.far(i, OPEN_END) >= 0) key = OPEN_END;
+    }
+    out.to = key;
+    out.exit = key === NO_TO ? -1 : this.exitTo(i, key);
+  };
+
+  /**
+   * Fills `extra` with the blocks on their way to the builder: riding a belt to it, being put on one, handed or riding
+   * into its input in a claw, lying where its arm takes it, or coming down for it in a yard (but for what `yard` has yet to fetch). Allocates nothing once
+   * `extra` has grown, with no yard.
+   */
+  private onTheWay(yard: Yard | null = null): void {
+    const ex = this.extra, net = this.net, u = this.unit;
+    let n = 0, b: MachineArm | null = null;
+    for (let i = 0; i < net.length; i++) {
+      if (!net.taken(i) || this.headed(i) !== BUILDER_ARM) continue;
       const d = net.riderAt(i);
       if (d && d.kind === 'block') ex[n++] = d.material;
     }
     for (let k = 0; k < this.list.length; k++) {
       // Counted from the start of its reach: the block's drop is made only at the reach's end.
       const o = this.list[k];
-      if (o.handing === 'belt' && o.kind === 'storage' && this.toBuilder(o.beltIndex)) ex[n++] = o.handingMaterial;
+      if (o.handing === 'belt' && o.kind === 'storage' && this.handedTo(o) === BUILDER_ARM) ex[n++] = o.handingMaterial;
+      // Hand to hand: into the tray it rides in the input from the grip on.
+      else if (o.handing === 'spot' || (o.handing === 'tray' && o.phase === 'reach')) ex[n++] = o.handingMaterial;
+      else if (o.key === BUILDER_ARM && o.kind === 'builder') b = o;
     }
     if (u) n = u.input.ridingBlocks(ex, n);
+    // What lies where the builder's arm will take it.
+    const items = this.drops?.items;
+    if (u && b && items) for (let i = 0; i < items.length; i++) {
+      const d = items[i];
+      if (d.kind === 'block' && !d.held && (d === b.target || (b.reaches(d) && u.wanted(d.material) >= 0 && b.reaches(d, this.drops)))) ex[n++] = d.material;
+    }
+    if (this.base?.yards.size) for (const [id, y] of this.base.yards) if (this.works(id, y)) n = y.coming(ex, n, y !== yard);
     this.extraN = n;
-  }
-
-  /** Whether metre i's run ends where the builder's arm takes it off. */
-  private toBuilder(i: number): boolean {
-    const e = i >= 0 && i < this.endOf.length ? this.endOf[i] : -1;
-    return e >= 0 && this.owners[e] === BUILDER_ARM;
-  }
-
-  /** Whether metre i's run ends where the port's arm takes it off. */
-  private toPort(i: number): boolean {
-    const e = i >= 0 && i < this.endOf.length ? this.endOf[i] : -1;
-    return e >= 0 && this.owners[e] === PORT_ARM;
   }
 
   /**
@@ -445,12 +702,15 @@ export class BaseArms {
     return i >= 0 && i < this.owners.length ? this.owners[i] : NOBODY;
   }
 
-  /** The end a start's run leads to, following it at most as many steps as there are metres; −1 round a loop. */
+  /** The end a start's run leads to, following it at most as many steps as there are metres; −1 round a loop, or when it comes to a fork. */
   runEnd(i: number): number {
     const net = this.net, n = net.length;
     if (i < 0 || i >= n) return -1;
     let j = i;
-    for (let k = 0; k < n && !net.isEnd(j); k++) j = net.next(j);
+    for (let k = 0; k < n && !net.isEnd(j); k++) {
+      if (net.isFork(j)) return -1;
+      j = net.next(j);
+    }
     return net.isEnd(j) ? j : -1;
   }
 
@@ -463,7 +723,7 @@ export class BaseArms {
     const kinds = ['builder', 'port'] as const;
     for (let i = 0; i < n; i++) {
       // An end that feeds a storage yard's tray is the yard's: no arm takes from it.
-      if (!net.isEnd(i) || (this.base && yardFedBy(this.base, i))) continue;
+      if (!net.isEnd(i) || (this.base && yardFed(this.base, i) >= 0)) continue;
       const p = net.top(i, this.at), y = p.y + half + A.over;
       let owner = NOBODY;
       for (const kind of kinds) {
@@ -480,12 +740,21 @@ export class BaseArms {
       }
       this.owners[i] = owner;
     }
-    // The units that can send to the hold: their arm reaches a start of a run to the port.
+    this.sinks = new Int32Array(n).fill(NO_TO);
+    for (let i = 0; i < n; i++) {
+      if (!net.isEnd(i)) continue;
+      const yard = this.base ? yardFed(this.base, i) : -1;
+      this.sinks[i] = yard >= 0 ? yard : this.owners[i] !== NOBODY ? this.owners[i] : OPEN_END;
+    }
+    net.setSinks(this.sinks);
+    this.takers = [...new Set(this.sinks)].filter((k) => k > BUILDER_ARM);
+    this.findGivers();
+    // The units that can send to the hold: their arm reaches a start of a belt to the port.
     this.sendable.clear();
     for (const a of this.list) {
       if (a.kind !== 'storage') continue;
       for (let i = 0; i < n; i++) {
-        if (!net.isStart(i) || !this.toPort(i)) continue;
+        if (!net.isStart(i) || net.far(i, PORT_ARM) < 0) continue;
         const p = net.top(i, this.at);
         if (a.reachesClaw(p.x, p.y + half + A.over, p.z)) {
           this.sendable.add(a.key);
@@ -493,6 +762,29 @@ export class BaseArms {
         }
       }
     }
+  }
+
+  /** Which stores can give to the builder and how far each is, and whether what it makes can go back to one. */
+  private findGivers(): void {
+    const net = this.net, n = net.length, half = T.blockDig.dropSize / 2, b = this.list.find((a) => a.kind === 'builder');
+    this.giveFar.clear();
+    this.home = false;
+    if (!b) return;
+    const give = (key: number, far: number): void => {
+      if (far >= 0 && far < (this.giveFar.get(key) ?? Infinity)) this.giveFar.set(key, far);
+    };
+    for (const a of this.list) {
+      if (a.kind !== 'storage' && a !== b) continue;
+      if (a !== b && Math.hypot(a.site.foot.x - b.site.foot.x, a.site.foot.z - b.site.foot.z) <= 2 * (A.reach - S.spotMargin)) give(a.key, 0);
+      for (let i = 0; i < n; i++) {
+        if (!net.isStart(i)) continue;
+        const p = net.top(i, this.at);
+        if (!a.reachesClaw(p.x, p.y + half + A.over, p.z)) continue;
+        if (a !== b) give(a.key, net.far(i, BUILDER_ARM));
+        else if (this.takers.some((k) => net.far(i, k) >= 0)) this.home = true;
+      }
+    }
+    if (this.base) for (const o of yardBelts(this.base).outs) if (net.isStart(o.i)) give(o.id, net.far(o.i, BUILDER_ARM));
   }
 
   /**
@@ -512,7 +804,7 @@ export class BaseArms {
     const byId = new Map(this.net.riders().map((r) => [r.id, r]));
     for (const b of base.belts) {
       const r = byId.get(b.id);
-      if (r) b.rider = { item: r.item, progress: r.progress, ...(r.order !== undefined ? { order: r.order } : {}) };
+      if (r) b.rider = { item: r.item, progress: r.progress, ...(r.order !== undefined ? { order: r.order } : {}), ...(r.to !== undefined ? { to: r.to } : {}) };
       else delete b.rider;
     }
   }
@@ -647,7 +939,7 @@ export class BaseArms {
       else if (o !== a && (o.handing === 'tray' || o.handing === 'spot')) return false;
     }
     if (!u || !b) return false;
-    const material = this.lacked(store);
+    const material = this.lacked(a.key, store);
     if (material < 0) return false;
     const items = drops.items;
     for (let i = 0; i < items.length; i++) {
@@ -668,13 +960,15 @@ export class BaseArms {
 
   /**
    * Whether a block is on its way to the builder: its arm reaching for, gripping or carrying one (off the ground or a
-   * belt's end), or a storage unit's arm handing one out (into its tray, onto a spot for its arm, or onto a belt to it).
+   * belt's end), a storage unit's arm handing one out (into its tray, onto a spot for its arm, or onto a belt to it), or
+   * a yard's bringing some down.
    */
   fetching(): boolean {
     for (let i = 0; i < this.list.length; i++) {
       const a = this.list[i];
       if (a.kind === 'storage' ? a.handing !== null : a.kind === 'builder' && a.handing === null && (a.phase === 'reach' || a.phase === 'grip' || a.phase === 'swing')) return true;
     }
+    if (this.base) for (const [id, y] of this.base.yards) if (this.works(id, y) && y.coming(this.extra, 0) > 0) return true;
     return false;
   }
 
@@ -690,9 +984,9 @@ export class BaseArms {
     return false;
   }
 
-  /** Whether a storage unit's arm is set to rest (equipment screens). */
+  /** Whether a storage unit is set to do nothing by itself (its mode Off). */
   private resting(unit: number): boolean {
-    return !!this.base && this.base.setting(unit, 'storage').arm === 'resting';
+    return !!this.base && this.base.setting(unit, 'storage').mode === 'off';
   }
 
   /**

@@ -31,7 +31,7 @@ const EPS = 1e-9;
 /** No uranium to feed: the enricher's feed when the caller gives none. */
 const NO_FEED = (): number => 0;
 /** Kit kinds an older record may leave out. */
-const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm'];
+const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm', 'fork'];
 /** Game seconds of breath in 1 kg of oxygen: a real day's 0.84 kg at the suit's time rate (about 2,143). */
 export const BREATH_SECONDS_PER_KG = 86400 / B.breathKgPerDay / B.timeScale;
 /** The lander's oxygen reserve when full, breathing-seconds (cockpit design, 4). */
@@ -69,18 +69,19 @@ export interface MachineJSON { id: number; kind: MachineKind; x: number; y: numb
 export interface HatchJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean }
 /**
  * What rides a belt metre: its item as the belt's net saves it (passed through verbatim here), how far along, 0..1, and
- * the order line it is sent for (capsule ordering, 7; left out for none).
+ * the order line it is sent for (capsule ordering, 7; left out for none), and where it is sent (material network: `BeltNet`'s
+ * `to`; left out for anywhere).
  */
-export interface RiderJSON { item: unknown; progress: number; order?: number }
+export interface RiderJSON { item: unknown; progress: number; order?: number; to?: number }
 /** A copy of a saved rider, its order tag kept only when it has one. */
-const riderJSON = (r: RiderJSON): RiderJSON => ({ item: r.item, progress: r.progress, ...(r.order !== undefined ? { order: r.order } : {}) });
+const riderJSON = (r: RiderJSON): RiderJSON => ({ item: r.item, progress: r.progress, ...(r.order !== undefined ? { order: r.order } : {}), ...(r.to !== undefined ? { to: r.to } : {}) });
 // Each piece as saved; + 0 turns -0 into 0, as JSON does.
 const moduleJSON = (m: Module): MachineJSON => ({
   id: m.id, kind: m.kind, x: m.x + 0, y: m.y + 0, z: m.z + 0, yaw: m.yaw + 0, legs: [...m.legs], fromKit: !!m.fromKit,
 });
 const hatchJSON = (h: Hatch): HatchJSON => ({ id: h.id, x: h.x, y: h.y, z: h.z, dir: h.dir, fromKit: h.fromKit });
 const beltJSON = (b: Belt): BeltJSON => ({
-  id: b.id, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit, floor: b.floor, ...(b.up ? { up: true } : {}),
+  id: b.id, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit, floor: b.floor, ...(b.up ? { up: true } : {}), ...(b.fork ? { fork: true } : {}),
   ...(b.rider ? { rider: riderJSON(b.rider) } : {}),
 });
 const poleJSON = (p: Pole): Pole => ({ id: p.id, x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit: p.fromKit, face: p.face });
@@ -90,7 +91,7 @@ const liftJSON = (l: Lift): Lift => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, y1: l
  * A belt metre as saved; `floor` is left out by older records, whose metres rest on their cells' bottoms. `up` is saved
  * (true) only for an upright metre; older records have none.
  */
-export interface BeltJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; floor?: number; up?: boolean; rider?: RiderJSON }
+export interface BeltJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; floor?: number; up?: boolean; fork?: boolean; rider?: RiderJSON }
 export interface BaseJSON {
   v: 2; nextId: number; water: number; oxygen: number; hopper: number; modules: MachineJSON[]; hatches: HatchJSON[]; belts?: BeltJSON[];
   kit: Kit; builder: BuilderJSON | null; rooms: { key: string; fill: number }[]; owed: ReturnType<Cargo['toJSON']>;
@@ -214,9 +215,9 @@ export type NewHatch = Omit<Hatch, 'id'>;
  * One metre of conveyor belt (conveyor belts, 1): a cell, the direction it carries toward, what rides it now, and its
  * floor: how far up its cell it rests (0..1), the top of the partial ground it was laid on, else 0. It rests at y + floor.
  * An upright metre (`up`, mines stage 3) carries straight up its cell; a column's top metre tips out one cell up and
- * one forward along `dir`.
+ * one forward along `dir`. A fork (`fork`, material network) sends each rider on to one of the belts that lead away from it.
  */
-export interface Belt { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; floor: number; up?: boolean; rider?: RiderJSON }
+export interface Belt { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; floor: number; up?: boolean; fork?: boolean; rider?: RiderJSON }
 /** A metre to add: its floor 0 unless given. */
 export type NewBelt = Omit<Belt, 'id' | 'rider' | 'floor'> & { floor?: number };
 export interface HatchSide { id: number; side: Side }
@@ -374,13 +375,13 @@ export const pieceId = (p: Piece): number => pieceRecord(p).id;
 
 /** A piece's build kind: a machine's own, an upright metre's 'upbelt', a lamp's own, a bracket's 'pole', a big lift's 'biglift'. */
 export function pieceKind(p: Piece): BuildKind {
-  return p.kind === 'module' ? p.module.kind : p.kind === 'belt' ? (p.belt.up ? 'upbelt' : 'belt') : p.kind === 'lamp' ? p.lamp.kind
+  return p.kind === 'module' ? p.module.kind : p.kind === 'belt' ? (p.belt.up ? 'upbelt' : p.belt.fork ? 'fork' : 'belt') : p.kind === 'lamp' ? p.lamp.kind
     : p.kind === 'lift' ? liftKind(p.lift) : p.kind;
 }
 
 /** A placement's build kind: as `pieceKind`, an upright metre's 'upbelt', a size 2 lift's 'biglift'. */
 export function placementKind(p: AnyPlacement): BuildKind {
-  return p.kind === 'belt' && p.up ? 'upbelt' : p.kind === 'lift' ? liftKind(p) : p.kind;
+  return p.kind === 'belt' && p.up ? 'upbelt' : p.kind === 'belt' && p.fork ? 'fork' : p.kind === 'lift' ? liftKind(p) : p.kind;
 }
 
 /** An axis-aligned box in the world. */
@@ -984,7 +985,7 @@ export class Base {
   }
 
   addBelt(b: NewBelt): Belt {
-    const out: Belt = { id: this.nextId++, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit, floor: b.floor ?? 0, ...(b.up ? { up: true } : {}) };
+    const out: Belt = { id: this.nextId++, x: b.x, y: b.y, z: b.z, dir: b.dir, fromKit: b.fromKit, floor: b.floor ?? 0, ...(b.up ? { up: true } : {}), ...(b.fork ? { fork: true } : {}) };
     this.belts.push(out);
     this.revision++;
     return out;
@@ -1050,7 +1051,7 @@ export class Base {
     let id: number, wires: Wire[] | undefined;
     if (p.kind === 'lift') [id, wires] = [this.addLift({ x: p.x, z: p.z, y0: p.y0, y1: p.y1, fromKit, size: p.size }).id, p.wires];
     else if (p.kind === 'hatch') id = this.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit }).id;
-    else if (p.kind === 'belt') id = this.addBelt({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit, floor: p.floor, ...(p.up ? { up: true } : {}) }).id;
+    else if (p.kind === 'belt') id = this.addBelt({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit, floor: p.floor, ...(p.up ? { up: true } : {}), ...(p.fork ? { fork: true } : {}) }).id;
     else if (p.kind === 'pole') [id, wires] = [this.addPole({ x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit, face: p.face }).id, p.wires];
     else if ('legs' in p) [id, wires] = [this.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, fromKit }).id, p.wires];
     else id = this.addLamp({ kind: p.kind, x: p.x, y: p.y, z: p.z, fromKit, face: p.face }).id;
@@ -1555,12 +1556,16 @@ export class Base {
             if (h.floor !== undefined && (!fin(h.floor) || h.floor < 0 || h.floor >= 1)) throw bad();
             // An older record has no upright metres.
             if (h.up !== undefined && typeof h.up !== 'boolean') throw bad();
+            // Nor forks.
+            if (h.fork !== undefined && (typeof h.fork !== 'boolean' || (h.fork && h.up))) throw bad();
             const belt: Belt = { id: newId(h.id), x: h.x as number, y: h.y as number, z: h.z as number, dir: h.dir, fromKit: h.fromKit, floor: h.floor ?? 0 };
             if (h.up) belt.up = true;
+            if (h.fork) belt.fork = true;
             if (h.rider !== undefined) {
               const r = h.rider as Partial<RiderJSON> | null;
               if (!r || typeof r !== 'object' || !fin(r.progress) || r.progress < 0 || r.progress > 1) throw bad();
               if (r.order !== undefined && !(Number.isInteger(r.order) && r.order >= 0)) throw bad();
+              if (r.to !== undefined && !Number.isInteger(r.to)) throw bad();
               belt.rider = riderJSON(r as RiderJSON);
             }
             b.belts.push(belt);
@@ -1684,7 +1689,8 @@ export class Base {
         const kit = o.kit as Partial<Record<BuildKind, unknown>> | null;
         if (!kit || typeof kit !== 'object') throw bad();
         // How many of a kind stand in the base.
-        const placed = (k: BuildKind): number => k === 'belt' ? b.belts.filter((t) => !t.up).length
+        const placed = (k: BuildKind): number => k === 'belt' ? b.belts.filter((t) => !t.up && !t.fork).length
+          : k === 'fork' ? b.belts.filter((t) => t.fork).length
           : k === 'upbelt' ? b.belts.filter((t) => t.up).length : k === 'lift' || k === 'biglift' ? b.lifts.filter((l) => liftKind(l) === k).length
           : k === 'pole' ? b.poles.length
           : k === 'lamp' || k === 'polelamp' ? b.lamps.filter((l) => l.kind === k).length : b.modules.filter((m) => m.kind === k).length;
@@ -2254,6 +2260,9 @@ export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): Hatc
   return why ? fail(why) : out;
 }
 
+/** What `linkBelts` works out. */
+export interface BeltLinks { next: Int32Array<ArrayBuffer>; e0: Float64Array<ArrayBuffer>; e1: Float64Array<ArrayBuffer>; exits: ReadonlyMap<number, readonly number[]> }
+
 /**
  * The belts' run graph and joint heights (conveyor belts, 5). A metre's next is the belt one step along its direction
  * at the same height, else a step up, else a step down, never one pointing straight back into it, and never one whose
@@ -2268,8 +2277,13 @@ export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): Hatc
  * is the highest floor of the metre and every metre feeding it, and the front edge is its next's back edge, or its own
  * floor at a run's end. Its top runs straight between them, T.belts.height up, so a whole-block step is a ramp on the
  * lower metre, a dip is bridged level and a join's feeders share its back edge; the top is never under either floor.
+ *
+ * A fork (material network) has no next of its own: `exits` has the belts it can send on to, by its index. Those are the
+ * belts beside it (a step up or down as for a next) that lead straight away from it, or start there and lead off to a
+ * side; and, straight ahead of it (`dir`), another fork. Any belt pointing at a fork leads into it. It stands level, as high as the
+ * highest floor of its own, its feeders' and its exits'.
  */
-export function linkBelts(belts: readonly Belt[]): { next: Int32Array<ArrayBuffer>; e0: Float64Array<ArrayBuffer>; e1: Float64Array<ArrayBuffer> } {
+export function linkBelts(belts: readonly Belt[]): BeltLinks {
   const n = belts.length, next = new Int32Array(n).fill(-1), e0 = new Float64Array(n), e1 = new Float64Array(n);
   const cell = new Map<number, number>();
   belts.forEach((b, i) => cell.set(cellKey(b.x, b.y, b.z), i));
@@ -2280,6 +2294,7 @@ export function linkBelts(belts: readonly Belt[]): { next: Int32Array<ArrayBuffe
   };
   belts.forEach((b, i) => {
     const [dx, dz] = DIRS[b.dir];
+    if (b.fork) return;
     if (b.up) {
       const j = at(b.x, b.y + 1, b.z);
       if (j !== undefined && belts[j].up) next[i] = j;
@@ -2298,22 +2313,64 @@ export function linkBelts(belts: readonly Belt[]): { next: Int32Array<ArrayBuffe
         next[i] = j;
         break;
       }
-      if (o.x + ex === b.x && o.z + ez === b.z) continue;
+      if (!o.fork && o.x + ex === b.x && o.z + ez === b.z) continue;
       if (Math.abs(o.y + o.floor - b.y - b.floor) > T.belts.maxStep + EPS) continue;
       next[i] = j;
       break;
     }
   });
+  const exits = forkExits(belts, next, at, upAt);
   belts.forEach((b, i) => (e0[i] = b.y + b.floor));
   for (let i = 0; i < n; i++) {
     const j = next[i];
     if (j >= 0 && !belts[i].up && !belts[j].up) e0[j] = Math.max(e0[j], belts[i].y + belts[i].floor);
   }
+  // Forks stand level with their highest neighbour; one leading into another settles in a few rounds.
+  for (let k = 0, again = exits.size > 0; again && k < 8; k++) {
+    again = false;
+    for (const [i, out] of exits) {
+      let top = e0[i];
+      for (const j of out) if (!belts[j].up) top = Math.max(top, belts[j].fork ? e0[j] : belts[j].y + belts[j].floor);
+      if (top > e0[i]) (e0[i] = top, again = true);
+      for (const j of out) if (!belts[j].up && e0[j] < top) (e0[j] = top, again = true);
+    }
+  }
   for (let i = 0; i < n; i++) {
     const b = belts[i];
-    e1[i] = b.up ? b.y + 1 + b.floor : next[i] >= 0 ? e0[next[i]] : b.y + b.floor;
+    e1[i] = b.fork ? e0[i] : b.up ? b.y + 1 + b.floor : next[i] >= 0 ? e0[next[i]] : b.y + b.floor;
   }
-  return { next, e0, e1 };
+  return { next, e0, e1, exits };
+}
+
+/** Each fork's exits (`linkBelts`), by its index, in the order of DIRS. */
+function forkExits(
+  belts: readonly Belt[], next: Int32Array, at: (x: number, y: number, z: number) => number | undefined, upAt: (x: number, y: number, z: number) => boolean,
+): Map<number, number[]> {
+  const out = new Map<number, number[]>();
+  let fed: Set<number> | null = null;
+  belts.forEach((b, i) => {
+    if (!b.fork) return;
+    fed ??= new Set(next);
+    const list: number[] = [];
+    DIRS.forEach(([dx, dz], d) => {
+      for (const dy of [0, 1, -1]) {
+        const j = at(b.x + dx, b.y + dy, b.z + dz);
+        if (j === undefined) continue;
+        const o = belts[j], back = o.dir === (d + 2) % 4;
+        if (o.fork) {
+          if (b.dir !== d || back) break;
+        } else if (o.up) {
+          if (dy !== 0) continue;
+          if (upAt(o.x, o.y - 1, o.z) || fed!.has(j)) break;
+        } else if (back || (o.dir !== d && fed!.has(j))) break;
+        if (!o.up && Math.abs(o.y + o.floor - b.y - b.floor) > T.belts.maxStep + EPS) continue;
+        list.push(j);
+        break;
+      }
+    });
+    out.set(i, list);
+  });
+  return out;
 }
 
 /**
@@ -2361,8 +2418,8 @@ export interface BeltEnv extends HatchEnv {
    */
   floorAt?: (cell: Cell) => number | null;
 }
-/** `up` marks an upright metre (mines stage 3): `planUpBelt`'s; left out for a flat one. */
-export interface BeltPlacement { kind: 'belt'; x: number; y: number; z: number; dir: Dir; floor: number; up?: boolean; why: string | null }
+/** `up` marks an upright metre (mines stage 3): `planUpBelt`'s; `fork` a belt fork (material network); left out for a flat one. */
+export interface BeltPlacement { kind: 'belt'; x: number; y: number; z: number; dir: Dir; floor: number; up?: boolean; fork?: boolean; why: string | null }
 
 /**
  * Works out a belt metre in a cell (conveyor belts, 1): within range of the lander; the cell empty or partial ground no
@@ -2370,9 +2427,9 @@ export interface BeltPlacement { kind: 'belt'; x: number; y: number; z: number; 
  * clear of the lander, machines, the builder, hatches, the arm posts, the loading port, anyone standing, and any belt
  * there or straight over or under it; room over every top it makes rise into the cell above (conveyor belts, 5); then the kit.
  */
-export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPlacement {
+export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv, fork = false): BeltPlacement {
   const floor = env.floorAt?.(cell) ?? null;
-  const out: BeltPlacement = { kind: 'belt', x: cell.x, y: cell.y, z: cell.z, dir, floor: floor ?? 0, why: null };
+  const out: BeltPlacement = { kind: 'belt', x: cell.x, y: cell.y, z: cell.z, dir, floor: floor ?? 0, ...(fork ? { fork: true } : {}), why: null };
   const fail = (why: string): BeltPlacement => {
     out.why = why;
     return out;
@@ -2398,10 +2455,10 @@ export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPl
   if (fixtures(base).some((f) => overlap(rect, f))) return fail('Blocked');
   if (env.bodies.some((b) => distToRect(rect, b) < T.onFoot.radius && b.y < cell.y + out.floor + H && b.y + T.onFoot.height > cell.y)) return fail('Blocked');
   if (base.powerPieceAt(cell.x, cell.y, cell.z)) return fail('Blocked');
-  const ramp = rampRoom(base, { id: -1, x: cell.x, y: cell.y, z: cell.z, dir, fromKit: false, floor: out.floor }, env.world);
+  const ramp = rampRoom(base, { id: -1, x: cell.x, y: cell.y, z: cell.z, dir, fromKit: false, floor: out.floor, ...(fork ? { fork: true } : {}) }, env.world);
   if (ramp) return fail(ramp);
   if (wireHits(base, cellBox(cell))) return fail(ON_WIRE);
-  const why = env.short('belt');
+  const why = env.short(fork ? 'fork' : 'belt');
   return why ? fail(why) : out;
 }
 

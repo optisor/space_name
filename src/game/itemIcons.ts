@@ -7,7 +7,7 @@ import { buildFigure, type Figure } from './figure';
 import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './itemModels';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
-import { buildBeltMetre, buildUpBeltMetre } from './beltView';
+import { buildBeltMetre, buildFork, buildUpBeltMetre } from './beltView';
 import { poseSample } from './yardModel';
 import { BUILD_VIEW, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs } from './moduleModels';
 
@@ -191,6 +191,7 @@ export function makeBuildIcons(stage: Stage): BuildIcons {
     let root: THREE.Object3D;
     if (k === 'hatch') root = buildHatch(stage.mats).root;
     else if (k === 'belt') root = buildBeltMetre(stage.mats);
+    else if (k === 'fork') root = buildFork(stage.mats);
     else if (k === 'upbelt') root = buildUpBeltMetre(stage.mats);
     // The lift (mines stage 4): its cage at the top stop, a metre of rails below it and its power tower over it (lift
     // power tower); the big lift (edit and big lift, 4) its 2 × 2 one.

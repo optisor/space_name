@@ -67,6 +67,8 @@ export class BuilderUnit {
   /** Scratch for `wanted`: the input's blocks left per stack while they are shared out, and which extra blocks are used. */
   private readonly share: number[] = [];
   private readonly used: boolean[] = [];
+  /** How many blocks of the material last asked about the queue is short of. */
+  private shortN = 0;
 
   constructor(readonly x: number, readonly y: number, readonly z: number, readonly yaw: number) {}
 
@@ -101,6 +103,8 @@ export class BuilderUnit {
    * Allocates nothing.
    */
   wanted(material: number, extra: readonly number[] | null = null, extraN = 0): number {
+    let first = -1;
+    this.shortN = 0;
     const st = this.input.put.stacks, sh = this.share, used = this.used;
     for (let i = 0; i < st.length; i++) sh[i] = st[i].item.kind === 'block' ? st[i].count : 0;
     for (let i = 0; i < extraN; i++) used[i] = false;
@@ -119,9 +123,18 @@ export class BuilderUnit {
         used[i] = true;
         need--;
       }
-      if (need > 0 && accepts(r, material)) return j;
+      if (need > 0 && accepts(r, material)) {
+        if (first < 0) first = j;
+        this.shortN += need;
+      }
     }
-    return -1;
+    return first;
+  }
+
+  /** How many blocks of `material` its queue is short of, counting as `wanted` does. */
+  short(material: number, extra: readonly number[] | null = null, extraN = 0): number {
+    this.wanted(material, extra, extraN);
+    return this.shortN;
   }
 
   /** Runs dt real seconds: starts jobs whose inputs are at hand, finishes them into the tray; returns what finished. */

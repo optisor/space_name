@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BaseArms } from '../../src/game/arms';
 import { Base } from '../../src/game/base';
-import { YardWork, yardFedBy, yardLine, type YardGround } from '../../src/game/yardWork';
+import { YardWork, yardFed, yardLine, type YardGround } from '../../src/game/yardWork';
 import { planYard } from '../../src/game/yardPlan';
 import { toWorld } from '../../src/game/yardPlace';
 import { DigSession } from '../../src/scene/digSession';
@@ -84,8 +84,8 @@ describe('a storage yard on its belts', () => {
 
   it("is fed by its belt's end alone, which no storage arm takes from", () => {
     const r = rig();
-    expect(yardFedBy(r.base, 6)).toBe(true);
-    expect(yardFedBy(r.base, 13)).toBe(false);
+    expect(yardFed(r.base, 6) >= 0).toBe(true);
+    expect(yardFed(r.base, 13) >= 0).toBe(false);
     r.base.add({ kind: 'storage', x: 3, y: 0.2, z: 7.5, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2] });
     r.run(1);
     expect(r.arms.endOwner(6)).toBe(-1);
@@ -94,7 +94,7 @@ describe('a storage yard on its belts', () => {
   for (const q of [0, 1, 2, 3]) for (const last of [3, 4]) it(`takes from a belt that ends alongside the tray, not turned into it (${q} quarters, at ${last})`, () => {
     // As a player laid it: down the lane beside the tray, its last metre touching the tray's side.
     const r = rig((q * Math.PI) / 2, false, [-2, 12, last]);
-    expect(yardFedBy(r.base, r.base.belts.length - 1)).toBe(true);
+    expect(yardFed(r.base, r.base.belts.length - 1) >= 0).toBe(true);
     r.run(60, 18);
     expect(r.grid.size).toBe(18);
   });
@@ -102,7 +102,7 @@ describe('a storage yard on its belts', () => {
   it('does not take back what it sends out by a belt of one metre', () => {
     const r = rig(0, false);
     r.base.addBelt({ x: 1, y: 0, z: 6, dir: 0, fromKit: true });
-    expect(yardFedBy(r.base, r.base.belts.length - 1)).toBe(false);
+    expect(yardFed(r.base, r.base.belts.length - 1) >= 0).toBe(false);
     expect(r.work.hasOut(r.base, r.m.id)).toBe(true);
   });
 

@@ -38,10 +38,10 @@ describe('pieceScreenState', () => {
     expect(rows(s).map((x) => x.label)).toEqual(['Power', 'Priority', 'Stop at']);
   });
 
-  it('storage: a Contents button, and the rows Takes in and Its arm', () => {
+  it('storage: a Contents button, and the rows Mode, Takes in and Priority', () => {
     const s = pieceScreenState(3, status('storage', 'Storage unit 1'), DEFAULTS.storage, null);
     expect(s.contents).toBe(true);
-    expect(rows(s).map((r) => r.label)).toEqual(['Takes in', 'Its arm']);
+    expect(rows(s).map((r) => r.label)).toEqual(['Mode', 'Takes in', 'Priority']);
     expect(s.stops).toBeNull();
   });
 

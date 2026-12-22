@@ -166,7 +166,7 @@ function generator(base: Base, id: number, title: ScreenLine): PieceStatus {
 }
 
 const ARM_TEXT: Record<ArmDoing, string> = {
-  idle: 'Arm idle', resting: 'Arm resting', collecting: 'Arm collecting', feeding: 'Arm feeding the builder', sending: 'Arm sending to the port',
+  idle: 'Arm idle', resting: 'Switched off', collecting: 'Arm collecting', feeding: 'Arm feeding the builder', sending: 'Arm sending to the port',
 };
 
 function storage(base: Base, id: number, w: StatusWorld, title: ScreenLine): PieceStatus {

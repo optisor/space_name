@@ -4,20 +4,21 @@ import type { BuildKind } from '../data/modules';
 export type ScreenKind = 'battery' | 'solar' | 'extractor' | 'generator' | 'storage' | 'lift' | 'reactor' | 'enricher' | 'yard';
 export type Priority = 'normal' | 'high' | 'low';
 export type BatteryMode = 'both' | 'charge' | 'give';
-export type TakesIn = 'any' | 'ore' | 'blocks' | 'none';
-export type ArmMode = 'working' | 'resting';
+export type TakesIn = 'any' | 'ore' | 'blocks';
+/** What a store does by itself (material network), as a battery: takes in and gives out, one of them, or neither. */
+export type StoreMode = 'both' | 'take' | 'give' | 'off';
 export type WaitsAt = 'stopped' | 'surface';
 export type SettingValue = string | number | boolean;
 export interface BatterySettings { kind: 'battery'; mode: BatteryMode; priority: Priority }
 export interface SolarSettings { kind: 'solar'; on: boolean }
 export interface ExtractorSettings { kind: 'extractor'; on: boolean; priority: Priority; stopAt: 1 | 0.9 | 0.5 }
 export interface GeneratorSettings { kind: 'generator'; on: boolean; priority: Priority; keepAt: 1 | 0.8 | 0.5 }
-export interface StorageSettings { kind: 'storage'; takesIn: TakesIn; arm: ArmMode }
+export interface StorageSettings { kind: 'storage'; mode: StoreMode; takesIn: TakesIn; priority: Priority }
 export interface LiftSettings { kind: 'lift'; waitsAt: WaitsAt }
 export interface ReactorSettings { kind: 'reactor'; run: boolean; limit: 1 | 0.75 | 0.5 | 0.25 }
 export interface EnricherSettings { kind: 'enricher'; on: boolean; priority: Priority }
-/** A storage yard's arm (storage yard design): its power is a lift's, first of all, so it has no priority. */
-export interface YardSettings { kind: 'yard'; on: boolean }
+/** A storage yard (storage yard design): its priority is a store's (material network); its power is a lift's, first of all. */
+export interface YardSettings { kind: 'yard'; mode: StoreMode; priority: Priority }
 export type PieceSettings = BatterySettings | SolarSettings | ExtractorSettings | GeneratorSettings | StorageSettings | LiftSettings | ReactorSettings | EnricherSettings | YardSettings;
 export type SettingsOf<K extends ScreenKind> = Extract<PieceSettings, { kind: K }>;
 /** One control row: its key in the record, its label, its choices in order; the first is the default. */
@@ -26,6 +27,10 @@ export interface SettingRow { key: string; label: string; choices: readonly { va
 const PRIORITY: SettingRow = {
   key: 'priority', label: 'Priority',
   choices: [{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'High' }, { value: 'low', label: 'Low' }],
+};
+const STORE_MODE: SettingRow = {
+  key: 'mode', label: 'Mode',
+  choices: [{ value: 'both', label: 'Take & give' }, { value: 'take', label: 'Only take' }, { value: 'give', label: 'Only give' }, { value: 'off', label: 'Off' }],
 };
 const POWER: SettingRow = { key: 'on', label: 'Power', choices: [{ value: true, label: 'On' }, { value: false, label: 'Off' }] };
 
@@ -44,8 +49,9 @@ export const SETTING_ROWS: { readonly [K in ScreenKind]: readonly SettingRow[] }
     { key: 'keepAt', label: 'Keep oxygen at', choices: [{ value: 1, label: 'Full' }, { value: 0.8, label: '80%' }, { value: 0.5, label: '50%' }] },
   ],
   storage: [
-    { key: 'takesIn', label: 'Takes in', choices: [{ value: 'any', label: 'Anything' }, { value: 'ore', label: 'Ore only' }, { value: 'blocks', label: 'Blocks only' }, { value: 'none', label: 'Nothing' }] },
-    { key: 'arm', label: 'Its arm', choices: [{ value: 'working', label: 'Working' }, { value: 'resting', label: 'Resting' }] },
+    STORE_MODE,
+    { key: 'takesIn', label: 'Takes in', choices: [{ value: 'any', label: 'Anything' }, { value: 'ore', label: 'Ore only' }, { value: 'blocks', label: 'Blocks only' }] },
+    PRIORITY,
   ],
   lift: [
     { key: 'waitsAt', label: 'Waits at', choices: [{ value: 'stopped', label: 'Where it stopped' }, { value: 'surface', label: 'Surface' }] },
@@ -56,7 +62,7 @@ export const SETTING_ROWS: { readonly [K in ScreenKind]: readonly SettingRow[] }
     { key: 'limit', label: 'Most power', choices: [{ value: 1, label: '100%' }, { value: 0.75, label: '75%' }, { value: 0.5, label: '50%' }, { value: 0.25, label: '25%' }] },
   ],
   enricher: [POWER, PRIORITY],
-  yard: [POWER],
+  yard: [STORE_MODE, PRIORITY],
 };
 
 const makeDefault = (kind: ScreenKind): PieceSettings => {
@@ -81,13 +87,34 @@ export const DEFAULTS: { readonly [K in ScreenKind]: Readonly<SettingsOf<K>> } =
 /** 0 for high, 1 for normal, 2 for low. */
 export const RANK: Readonly<Record<Priority, 0 | 1 | 2>> = Object.freeze({ high: 0, normal: 1, low: 2 });
 
-/** Whether a storage unit set to take in `t` takes an item of `kind` (by arm or belt): any both, ore ore, blocks blocks, none neither. */
+/** Whether a store in mode `m` takes in by itself. */
+export const takesIn = (m: StoreMode): boolean => m === 'both' || m === 'take';
+/** Whether a store in mode `m` feeds the builder. */
+export const givesOut = (m: StoreMode): boolean => m === 'both' || m === 'give';
+/** Whether a storage unit set to take in `t` takes an item of `kind` (by arm or belt): any both, ore ore, blocks blocks. */
 export function takesItem(t: TakesIn, kind: 'block' | 'ore'): boolean {
   return t === 'any' || (t === 'ore' ? kind === 'ore' : t === 'blocks' && kind === 'block');
 }
 
+/** An older save's switches in today's words (material network): a resting arm or a switched-off yard is Off, a unit taking in nothing Only gives. */
+function today(kind: ScreenKind, j: object): Record<string, unknown> {
+  const o = { ...j } as Record<string, unknown>;
+  if (kind === 'yard' && typeof o.on === 'boolean') {
+    if (!o.on) o.mode = 'off';
+    delete o.on;
+  }
+  if (kind !== 'storage') return o;
+  if (o.takesIn === 'none') {
+    o.mode = 'give';
+    delete o.takesIn;
+  }
+  if (o.arm === 'resting') o.mode = 'off';
+  if (o.arm === 'resting' || o.arm === 'working') delete o.arm;
+  return o;
+}
+
 /**
- * The screen kind of a build kind: biglift is 'lift', smr and bigreactor 'reactor'; hatch, belt, upbelt, pole, lamp
+ * The screen kind of a build kind: biglift is 'lift', smr and bigreactor 'reactor'; hatch, belt, upbelt, fork, pole, lamp
  * and polelamp are null.
  */
 export function screenKind(kind: BuildKind): ScreenKind | null {
@@ -125,7 +152,7 @@ export function settingsJSON(s: PieceSettings): Record<string, SettingValue> | n
 export function settingsFromJSON(kind: ScreenKind, j: unknown): PieceSettings {
   if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('Bad settings');
   const out: Record<string, unknown> = { ...DEFAULTS[kind] };
-  for (const [k, v] of Object.entries(j)) {
+  for (const [k, v] of Object.entries(today(kind, j))) {
     if (!validSetting(kind, k, v)) throw new Error('Bad settings');
     out[k] = v;
   }

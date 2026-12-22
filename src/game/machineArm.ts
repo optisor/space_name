@@ -1,7 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import { NO_OWNER, type Drop, type Drops } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import type { BeltNet } from './belts';
+import { NO_TO, type BeltNet } from './belts';
 import { BlockCargo, Cargo, NONE } from './cargo';
 import { itemKg, type ItemKind } from './mass';
 import { heldIn, kgIn, type OrderItem } from './orders';
@@ -213,6 +213,7 @@ export class MachineArm {
   private slot = 0;
   private kg = 0;
   private order = -1;
+  private to = NO_TO;
   private readonly dest = { x: 0, y: 0, z: 0 };
   /** Where a handed-out block is made. */
   private readonly at = { x: 0, y: 0, z: 0 };
@@ -349,10 +350,10 @@ export class MachineArm {
   /**
    * Starts a hand-out onto a belt's start (conveyor belts, 8), as `handOut` does: the block (a material) or the order's
    * block or ore lump (capsule ordering, 8) is swung to over the start's top, where the belt takes it (`BeltNet.accept`,
-   * tagged with `order`). A start taken meanwhile keeps it waiting there, holding it, until it is free; after putWait it
+   * tagged with `order` and where it is sent, `to`). A start taken meanwhile keeps it waiting there, holding it, until it is free; after putWait it
    * puts it back in its store and folds. False as `handOut`.
    */
-  handOutToBelt(_drops: ArmDrops, store: ArmInput, item: number | OrderItem, beltIndex: number, net: BeltNet, order = -1): boolean {
+  handOutToBelt(_drops: ArmDrops, store: ArmInput, item: number | OrderItem, beltIndex: number, net: BeltNet, order = -1, to = NO_TO): boolean {
     // The claw over a rider's middle on the start's top.
     const p = net.top(beltIndex, this.at);
     p.y += T.blockDig.dropSize / 2 + A.over;
@@ -361,6 +362,7 @@ export class MachineArm {
     this.net = net;
     this.beltIndex = beltIndex;
     this.order = order;
+    this.to = to;
     return true;
   }
 
@@ -408,6 +410,11 @@ export class MachineArm {
     return this.handing === 'belt' && this.phase !== 'reach' ? this.order : -1;
   }
 
+  /** Where what is being put on a belt is sent (`BeltNet`'s `to`); NO_TO otherwise. */
+  get handingTo(): number {
+    return this.to;
+  }
+
   /** The mass of what is being handed out, kg, from the start of the reach; 0 with none. */
   get handingKg(): number {
     return this.handing !== null ? this.kg : 0;
@@ -430,7 +437,7 @@ export class MachineArm {
     if (this.t < this.dur) return;
     if (this.handing === 'belt' && this.phase === 'swing') {
       const d = this.target!;
-      if (this.net!.accept(d, this.beltIndex, key, this.order)) store.unlend(key);
+      if (this.net!.accept(d, this.beltIndex, key, this.order, this.to)) store.unlend(key);
       else if (this.t - this.dur < T.belts.putWait) return;
       else {
         // Given up: the block goes back in its store, and the claw folds from where it is.
@@ -511,6 +518,7 @@ export class MachineArm {
     this.slot = 0;
     this.kg = 0;
     this.order = -1;
+    this.to = NO_TO;
     this.store = null;
     this.destInput = null;
     this.unbelt();

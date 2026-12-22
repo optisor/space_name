@@ -108,9 +108,10 @@ Stage 1 keeps every size in data, so stage 3 adds buying and checks, not a new m
 - **Belt out.** A belt that starts beside the tray, on its front side, and leads away from it. Without one, Send is
   greyed: "Lay a belt from the tray". While it sends, what comes in waits. When that belt has nowhere to unload, the
   screen says "The belt out is full", and Cancel puts what is left on the tray away again.
-- **Nothing takes from it by itself**, until the [material network](material-network.md) is built. The builder unit, the storage units' arms and orders from the capsule leave the
-  yard alone.
-- **Switches.** Power on or off. It has no priority: like a lift, it takes its power only through a wire to its post.
+- **It feeds the builder by itself** over a belt, as every store does: see the [material network](material-network.md).
+  The storage units' arms and orders from the capsule leave the yard alone.
+- **Switches.** Mode (Take & give, Only take, Only give, Off) and Priority, which say how it shares materials with the
+  other stores. Its power has no priority: like a lift, it takes it only through a wire to its post.
 - **No power.** It stops where it is and keeps hold of its load.
 
 ## Safety and weather
