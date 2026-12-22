@@ -24,7 +24,7 @@ import { makeSystem, type StarSystem } from '../sky/system';
 import { forecastChip, forecastLines } from '../weather/forecast';
 import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
 import type { WeatherLook } from '../render/weatherView';
-import { dustyLooked } from './panelDust';
+import { dustyLooked, screenOverDust } from './panelDust';
 import { dayLengthText, newSkyNow, skyAt, anySunUp, skyChipText, type SkyNow } from '../sky/sky';
 import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
@@ -2194,7 +2194,7 @@ export class GameSession {
   private screenLookedNow(dir: Vec3): number | null {
     if (this.aboard) return null;
     const e = this.eye, r = T.screens.reach;
-    return screenLooked(this.base, e, dir, r, this.scene.dig?.aim(e, dir, r)?.dist ?? Infinity);
+    return screenOverDust(this.base, screenLooked(this.base, e, dir, r, this.scene.dig?.aim(e, dir, r)?.dist ?? Infinity), this.dustyNow(dir), e, dir);
   }
 
   /** The prompt's name for a piece with a screen: its build name in lower case. */
@@ -3805,7 +3805,7 @@ export class GameSession {
     if (!this.aboard && !this.panelOpen()) {
       const dir = this.scene.camera.getWorldDirection(this.ray), e = this.eye, r = T.screens.reach;
       const ground = this.scene.dig?.aim(e, dir, r)?.dist ?? Infinity;
-      id = screenLooked(this.base, e, dir, r, ground);
+      id = screenOverDust(this.base, screenLooked(this.base, e, dir, r, ground), this.dustyNow(dir), e, dir);
     }
     this.screenAimed = id;
     const box = id === null ? null : screenBox(this.base, id, this.screenBoxOut);

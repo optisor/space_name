@@ -2,6 +2,7 @@ import { MODULES } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { turn, type Base } from './base';
+import { screenBox } from './screenMounts';
 
 const W = T.weather, S = MODULES.solar;
 
@@ -23,6 +24,29 @@ export function dustyLooked(base: Base, eye: Vec3, dir: Vec3, clear: number): nu
     id = head;
   }
   return id;
+}
+
+const BOX = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
+/** m round a screen that still counts as looking at it. */
+const NEAR = 0.12;
+
+/**
+ * Which of the two E means at a dusty row (`screen`: the piece whose screen E would open, looking anywhere at it): the
+ * screen when the look meets the screen itself, else null, so that E wipes the row.
+ */
+export function screenOverDust(base: Base, screen: number | null, dusty: number | null, eye: Vec3, dir: Vec3): number | null {
+  if (screen === null || dusty === null || base.get(screen)?.kind !== 'solar' || !screenBox(base, screen, BOX)) return screen;
+  let near = 0, far = Infinity;
+  for (const k of ['x', 'y', 'z'] as const) {
+    const lo = BOX.min[k] - NEAR - eye[k], hi = BOX.max[k] + NEAR - eye[k], d = dir[k];
+    if (Math.abs(d) < 1e-9) {
+      if (lo > 0 || hi < 0) return null;
+      continue;
+    }
+    near = Math.max(near, Math.min(lo / d, hi / d));
+    far = Math.min(far, Math.max(lo / d, hi / d));
+  }
+  return near <= far ? screen : null;
 }
 
 /** How far along a look the panel's box is met; Infinity for never. */

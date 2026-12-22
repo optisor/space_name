@@ -4,7 +4,8 @@ import { Base } from '../../src/game/base';
 import { promptText } from '../../src/game/hud';
 import { whatE, type EState } from '../../src/game/loadingPort';
 import { Mule } from '../../src/game/mule';
-import { dustyLooked } from '../../src/game/panelDust';
+import { dustyLooked, screenOverDust } from '../../src/game/panelDust';
+import { screenLooked, screenPoint } from '../../src/game/screenMounts';
 import { pieceStatus } from '../../src/game/pieceStatus';
 
 const W = T.weather, DT = 1 / 60;
@@ -64,6 +65,19 @@ describe('dust on the panels (day and night design, 7)', () => {
     expect(dustyLooked(b, eye, { x: 0, y: 0.1, z: 1 }, Infinity)).toBeNull();
     expect(dustyLooked(b, { ...eye, z: 9 }, dir, Infinity)).toBeNull();
     expect(dustyLooked(b, eye, dir, 1)).toBeNull();
+  });
+  it('looking at a dusty array wipes it, but looking at its screen opens the screen', () => {
+    const { b, ids } = panels(), head = b.rowHead(ids[0]), m = b.get(head)!, eye = { x: m.x, y: 1.7, z: m.z - 3 };
+    const at = screenPoint(b, head, { x: 0, y: 0, z: 0 })!, to = { x: at.x - eye.x, y: at.y - eye.y, z: at.z - eye.z }, l = Math.hypot(to.x, to.y, to.z);
+    const screen = { x: to.x / l, y: to.y / l, z: to.z / l }, up = { x: 0, y: 0.3, z: 0.95 };
+    const e = (dir: typeof up) => {
+      const dusty = dustyLooked(b, eye, dir, Infinity);
+      return [screenOverDust(b, screenLooked(b, eye, dir, T.screens.reach, Infinity), dusty, eye, dir), dusty];
+    };
+    expect(e(up)).toEqual([head, null]); // clean: anywhere on it opens the screen, as ever
+    b.settleDust(0.5);
+    expect(e(up)).toEqual([null, head]);
+    expect(e(screen)).toEqual([head, head]);
   });
   it('E and the prompt agree: a tipped mule and dusty panels come before boarding, a screen before both', () => {
     const e: EState = {
