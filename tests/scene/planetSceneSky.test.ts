@@ -5,7 +5,7 @@ import { WORLD_LOOKS } from '../../src/render/presets';
 import { QUALITY } from '../../src/render/quality';
 import { makeSystem } from '../../src/sky/system';
 import { skyAt } from '../../src/sky/sky';
-import { paintSurfaceSky } from '../../src/scene/planetScene';
+import { paintSurfaceSky, skyStandIns } from '../../src/scene/planetScene';
 
 // A PlanetScene needs a WebGL renderer to open, so the sky's painting is tested through its exported piece.
 describe('paintSurfaceSky', () => {
@@ -41,5 +41,24 @@ describe('paintSurfaceSky', () => {
     paintSurfaceSky(rig, scene, scene.fog);
     expect(scene.children.filter((c) => c instanceof THREE.DirectionalLight).length).toBe(1);
     expect(rig.hemi.intensity).toBe(WORLD_LOOKS.storm.atmosphere.ambient);
+  });
+});
+
+describe('skyStandIns', () => {
+  it('copies the parts for compiling and leaves the live group in its scene', () => {
+    const scene = new THREE.Scene();
+    const group = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial();
+    const geo = new THREE.BufferGeometry();
+    group.add(new THREE.Mesh(geo, mat));
+    scene.add(group);
+    const stand = new THREE.Scene();
+    stand.add(...skyStandIns(group));
+    expect(group.parent).toBe(scene);
+    expect(group.children.length).toBe(1);
+    const copy = stand.children[0] as THREE.Mesh;
+    expect(copy).not.toBe(group.children[0]);
+    expect(copy.material).toBe(mat);
+    expect(copy.geometry).toBe(geo);
   });
 });

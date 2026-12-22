@@ -125,6 +125,11 @@ export function rockSite(p: PlanetData, sampler: SurfaceSampler): SiteFn {
   };
 }
 
+/** Clones of a sky group's parts, sharing its geometry and materials, for the compile stand scene (adding the live group would pull it out of the scene). */
+export function skyStandIns(group: THREE.Object3D): THREE.Object3D[] {
+  return group.children.map((c) => c.clone());
+}
+
 /** The surface hemisphere light follows the rig's present sky (day and night design). */
 export function paintSurfaceHemi(rig: AtmosphereRig): void {
   const h = rig.surfaceHemi;
@@ -664,7 +669,7 @@ export class PlanetScene {
     // The seam skirt first shows a few seconds in, when the first carvable columns are ready. The skirt and plain with
     // the hole are on screen from the first frame; compiling them here lets them link in parallel with the rest.
     // The hole shadow depth is used by every height tile, so the first frame's shadow pass compiles it.
-    const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat), ...solids(), ...(this.skyView ? [this.skyView.group] : [])];
+    const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat), ...solids(), ...(this.skyView ? skyStandIns(this.skyView.group) : [])];
     if (this.plain?.visible) surface.push(new THREE.Mesh(g, this.plain.material as THREE.Material));
     if (this.beam) surface.push(...this.beam.standIns(g));
     compile(this.rigFog, surface);
