@@ -12,7 +12,8 @@ import { screenMount } from '../../src/game/screenMounts';
 describe('machine models', () => {
   it("builds every machine within its size (a source's mast aside), on four legs, in the shared materials", () => {
     const mats = new ModelMaterials();
-    for (const k of MODULE_KINDS) {
+    // A storage yard reaches over its whole pad: yardModel.test.ts.
+    for (const k of MODULE_KINDS.filter((k) => k !== 'yardarm')) {
       const m = buildModule(k, mats), d = MODULES[k];
       expect(m.legs).toHaveLength(4);
       const box = new THREE.Box3();

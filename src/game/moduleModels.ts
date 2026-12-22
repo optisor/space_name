@@ -5,6 +5,8 @@ import { CORNERS, MOUNT_SIDES, isSource } from './base';
 import { part, type ModelMaterials } from './itemModels';
 import { RADIATORS, isReactor } from './reactor';
 import { machineMount, screenMount, type ScreenMount } from './screenMounts';
+import { SMALL_YARD } from './yard';
+import { buildYard, type YardModel } from './yardModel';
 
 const B = T.base, PM = T.power.model, PC = T.power.colours;
 /** Colours: hull panels, trim, dark parts, solar cells, tanks, the lit marks, the hatch's door and the storage unit's body. */
@@ -35,6 +37,8 @@ export interface ModuleModel {
   cells?: THREE.Mesh;
   /** Which of the dust looks the cells show now. */
   dustLook?: number;
+  /** A storage yard's moving parts, posed by the session. */
+  yard?: YardModel;
 }
 
 /** A reactor's light by its screen: green running, amber hot, dark shut down; one shown at a time. */
@@ -83,6 +87,8 @@ export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, nu
   upbelt: [1, 0.5, 1.2], lift: [1, 0.5, 1.2], biglift: [1, 0.5, 1.2],
   // Reactors (reactors design): the two reactors from −z, where both screens are; the enricher from the front.
   smr: [1.1, 0.8, -1.2], bigreactor: [0.9, 0.6, -1.2], enricher: [1, 0.8, 1.2], venttap: [1, 0.8, 1.2],
+  // The storage yard's arm from its tray's side, where its control post is.
+  yardarm: [1.1, 0.5, 1.2],
 };
 
 /** An airlock hatch's model: the frame, the door and a status screen on each face (front first). */
@@ -303,7 +309,7 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   root.add(body);
   let lights: StoreLights | undefined, socket: THREE.Mesh | undefined;
   if (isSource(kind)) socket = mast(body, mats, kind);
-  let cells: THREE.Mesh | undefined;
+  let cells: THREE.Mesh | undefined, yard: YardModel | undefined;
   if (kind === 'solar') cells = solar(body, mats);
   else if (kind === 'extractor') extractor(body, mats);
   else if (kind === 'storage') lights = storage(body, mats);
@@ -312,6 +318,7 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   else if (kind === 'bigreactor') bigReactor(body, mats);
   else if (kind === 'enricher') enricher(body, mats);
   else if (kind === 'venttap') ventTap(body, mats);
+  else if (kind === 'yardarm') yard = buildYard(body, mats);
   else generator(body, mats);
   let plane: THREE.Mesh | undefined;
   const parts: THREE.Mesh[] = [];
@@ -330,6 +337,11 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   if (rLight) model.reactorLight = rLight;
   if (kind === 'solar') model.screenParts = parts;
   if (cells) model.cells = cells;
+  if (yard) {
+    // It stands on its pad, on no legs.
+    model.yard = yard;
+    for (const l of legs) l.visible = false;
+  }
   setLegs(model, [B.legMin, B.legMin, B.legMin, B.legMin]);
   return model;
 }
@@ -529,6 +541,18 @@ export function buildCallButton(mats: ModelMaterials): THREE.Group {
 /** The ghost's one see-through material; its colour turns green or red (a uniform: no new program). */
 export function ghostMaterial(): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({ color: B.ghostOk, transparent: true, opacity: B.ghostOpacity, depthWrite: false });
+}
+
+/**
+ * A storage yard's pad in its ghost (storage yard design): a flat square for each cell, row by row as the plan's `pad`,
+ * seen through the ground so a cell to dig shows too. Each is painted green, red (dig) or yellow (fill).
+ */
+export function buildPadGhost(): { root: THREE.Group; cells: THREE.Mesh[]; looks: readonly THREE.MeshBasicMaterial[] } {
+  const root = new THREE.Group(), geo = new THREE.PlaneGeometry(0.92, 0.92).rotateX(-Math.PI / 2), h = SMALL_YARD.half;
+  const looks = [B.ghostOk, B.ghostBad, 0xffd23a].map((color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: B.ghostOpacity, depthWrite: false, depthTest: false }));
+  const cells: THREE.Mesh[] = [];
+  for (let z = -h; z <= h; z++) for (let x = -h; x <= h; x++) cells.push(part(geo, looks[0], root, x, 0.03, z));
+  return { root, cells, looks };
 }
 
 /** The ghost's planned wires' see-through line material, in the ghost's green (wires show only on a green ghost). */

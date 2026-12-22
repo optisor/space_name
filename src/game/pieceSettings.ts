@@ -1,7 +1,7 @@
 import type { BuildKind } from '../data/modules';
 
 /** Per-piece settings (equipment screens): the data behind each screen's controls. Pure: no Three.js. */
-export type ScreenKind = 'battery' | 'solar' | 'extractor' | 'generator' | 'storage' | 'lift' | 'reactor' | 'enricher';
+export type ScreenKind = 'battery' | 'solar' | 'extractor' | 'generator' | 'storage' | 'lift' | 'reactor' | 'enricher' | 'yard';
 export type Priority = 'normal' | 'high' | 'low';
 export type BatteryMode = 'both' | 'charge' | 'give';
 export type TakesIn = 'any' | 'ore' | 'blocks' | 'none';
@@ -16,7 +16,9 @@ export interface StorageSettings { kind: 'storage'; takesIn: TakesIn; arm: ArmMo
 export interface LiftSettings { kind: 'lift'; waitsAt: WaitsAt }
 export interface ReactorSettings { kind: 'reactor'; run: boolean; limit: 1 | 0.75 | 0.5 | 0.25 }
 export interface EnricherSettings { kind: 'enricher'; on: boolean; priority: Priority }
-export type PieceSettings = BatterySettings | SolarSettings | ExtractorSettings | GeneratorSettings | StorageSettings | LiftSettings | ReactorSettings | EnricherSettings;
+/** A storage yard's arm (storage yard design): its power is a lift's, first of all, so it has no priority. */
+export interface YardSettings { kind: 'yard'; on: boolean }
+export type PieceSettings = BatterySettings | SolarSettings | ExtractorSettings | GeneratorSettings | StorageSettings | LiftSettings | ReactorSettings | EnricherSettings | YardSettings;
 export type SettingsOf<K extends ScreenKind> = Extract<PieceSettings, { kind: K }>;
 /** One control row: its key in the record, its label, its choices in order; the first is the default. */
 export interface SettingRow { key: string; label: string; choices: readonly { value: SettingValue; label: string }[] }
@@ -54,6 +56,7 @@ export const SETTING_ROWS: { readonly [K in ScreenKind]: readonly SettingRow[] }
     { key: 'limit', label: 'Most power', choices: [{ value: 1, label: '100%' }, { value: 0.75, label: '75%' }, { value: 0.5, label: '50%' }, { value: 0.25, label: '25%' }] },
   ],
   enricher: [POWER, PRIORITY],
+  yard: [POWER],
 };
 
 const makeDefault = (kind: ScreenKind): PieceSettings => {
@@ -72,6 +75,7 @@ export const DEFAULTS: { readonly [K in ScreenKind]: Readonly<SettingsOf<K>> } =
   lift: makeDefault('lift') as LiftSettings,
   reactor: makeDefault('reactor') as ReactorSettings,
   enricher: makeDefault('enricher') as EnricherSettings,
+  yard: makeDefault('yard') as YardSettings,
 };
 
 /** 0 for high, 1 for normal, 2 for low. */
@@ -91,6 +95,7 @@ export function screenKind(kind: BuildKind): ScreenKind | null {
     case 'battery': case 'solar': case 'extractor': case 'generator': case 'storage': case 'lift': case 'enricher': return kind;
     case 'venttap': return 'extractor';
     case 'biglift': return 'lift';
+    case 'yardarm': return 'yard';
     case 'smr': case 'bigreactor': return 'reactor';
     default: return null;
   }

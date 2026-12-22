@@ -3,6 +3,8 @@ import { liftPanelState, type LiftStopView } from './liftPanel';
 import { SETTING_ROWS, type PieceSettings, type ScreenKind, type SettingValue } from './pieceSettings';
 import type { PieceStatus } from './pieceStatus';
 import type { ScreenLine } from './screens';
+import type { OrderItem } from './orders';
+import { YardPanel, type YardIcons, type YardView } from './yardScreen';
 
 /**
  * A piece's full screen (equipment screens, "The full screen (E)"): E at a piece's screen opens a panel in the builder
@@ -25,12 +27,14 @@ export interface PieceScreenState {
   contents: boolean;
   /** A reactor's Load fuel button, an enricher's Take fuel button (reactors design); null for any other piece. */
   fuel?: 'load' | 'take' | null;
+  /** A storage yard's map, what it holds and what it sends (storage yard design); null for any other piece. */
+  yard?: YardView | null;
 }
 
 /** What the panel shows for piece `id`: its status's full lines, its settings' rows, and a lift's stops. */
 export function pieceScreenState(
   id: number, st: PieceStatus, s: Readonly<PieceSettings>,
-  lift: { stops: readonly number[]; cage: { y: number; target: number | null } } | null,
+  lift: { stops: readonly number[]; cage: { y: number; target: number | null } } | null, yard: YardView | null = null,
 ): PieceScreenState {
   const r = s as unknown as Record<string, SettingValue>;
   return {
@@ -44,12 +48,13 @@ export function pieceScreenState(
     stops: lift ? liftPanelState(lift.stops, lift.cage, true).stops : null,
     contents: st.kind === 'storage',
     fuel: st.kind === 'reactor' ? 'load' : st.kind === 'enricher' ? 'take' : null,
+    yard,
   };
 }
 
 /** Rebuilt only when this changes: the id, the rows' keys and labels, the stops' names, contents, the fuel button. */
 export const pieceStructureKey = (s: PieceScreenState): string => {
-  let k = `${s.id}|${s.contents ? 'c' : ''}|f:${s.fuel ?? ''}`;
+  let k = `${s.id}|${s.contents ? 'c' : ''}|f:${s.fuel ?? ''}${s.yard ? '|y' : ''}`;
   for (const r of s.rows) k += `|${r.key}:${r.label}:${r.choices.map((c) => c.label).join(',')}`;
   if (s.stops) for (const t of s.stops) k += `|@${t.y}:${t.name}`;
   return k;
@@ -66,6 +71,10 @@ export interface PieceScreenSource {
   contents(): void;
   /** The fuel button (reactors design): loads fuel at a reactor, takes it at an enricher; a note for the HUD, or null. */
   fuel?: () => string | null;
+  /** A storage yard's Send: why not, or null; its Cancel; and the commodity an ore slot is here. */
+  yardAsk?: (item: OrderItem, n: number) => string | null;
+  yardCancel?: () => void;
+  commodity?: (slot: number) => string | undefined;
 }
 
 /** The lift's stop row's label. */
@@ -94,10 +103,11 @@ export class PieceScreen {
   private stops: HTMLButtonElement[] = [];
   private contents = false;
   private fuel: HTMLButtonElement | null = null;
+  private yard: YardPanel | null = null;
   private key: string | null = null;
   private readonly unbind: () => void;
 
-  constructor(parent: HTMLElement, private readonly source: PieceScreenSource) {
+  constructor(parent: HTMLElement, private readonly source: PieceScreenSource, private readonly icons: Pick<YardIcons, 'blocks' | 'ores'> = { blocks: {}, ores: {} }) {
     const r = (this.root = el('div', 'piece-screen', parent));
     r.hidden = true;
     this.title = el('div', 'bs-title', r);
@@ -155,6 +165,7 @@ export class PieceScreen {
       const row = s.rows[i], els = this.rows[i];
       for (let j = 0; j < row.choices.length; j++) setClass(els.buttons[j], row.choices[j].on ? 'bs-btn on' : 'bs-btn');
     }
+    if (s.yard) this.yard?.refresh(s.yard);
     if (s.stops) {
       for (let i = 0; i < s.stops.length; i++) {
         const t = s.stops[i];
@@ -201,6 +212,18 @@ export class PieceScreen {
     const box = this.rowsEl;
     box.textContent = '';
     this.stops = [];
+    this.yard = s.yard ? new YardPanel(box, s.yard, { ...this.icons, commodity: (slot) => this.source.commodity?.(slot) }, {
+      ask: (item, n) => {
+        const why = this.source.yardAsk?.(item, n) ?? null;
+        this.refresh();
+        return why;
+      },
+      cancel: () => {
+        this.source.yardCancel?.();
+        this.refresh();
+      },
+      refused: (why) => this.onRefused(why),
+    }) : null;
     if (s.stops) {
       el('div', 'bs-label', box, SEND_LABEL);
       const row = el('div', 'bs-row', box);

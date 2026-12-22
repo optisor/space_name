@@ -28,6 +28,8 @@ class Pad implements YardWorld {
     return !!s && s.x >= x0 && s.x <= x1 && s.y + 1.8 >= y0 && s.y <= y1 && s.z >= z0 && s.z <= z1;
   }
   windy = () => this.wind;
+  hill = 0;
+  rim = () => this.hill;
   fill(bay: number, m: number, h: number): void {
     const b = SMALL_YARD.bays[bay];
     for (let y = 0; y < h; y++) for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) this.blocks.set(this.key(b.x + x, y, b.z + z), m);
@@ -221,6 +223,22 @@ describe("the arm's way", () => {
     run(y, w, 20);
     expect(w.blocks.size).toBe(1);
     expect(y.doing).toBe('storm');
+  });
+
+  it('turns over a hill beside its pad, and folds in over its foot in a storm', () => {
+    const w = new Pad(), y = new Yard();
+    w.hill = 12;
+    let turned = Infinity, was = 0;
+    run(y, w, 30, [block(3)], () => { if (y.a !== was) (turned = Math.min(turned, y.h), was = y.a); });
+    expect(turned).toBeGreaterThan(13);
+    w.wind = true;
+    run(y, w, 10);
+    expect(y.doing).toBe('storm');
+    expect(y.r).toBe(2);
+    w.wind = false;
+    run(y, w, 10);
+    expect(y.r).toBe(4);
+    expect(y.doing).toBe('idle');
   });
 
   it('stands still without power, and while its ground is not loaded', () => {

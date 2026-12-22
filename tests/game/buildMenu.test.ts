@@ -42,7 +42,7 @@ describe('BuildMenu', () => {
     expect(m.kind).toBe('belt');
     expect(m.ghost).toBe(true);
     m.slide(-1);
-    expect(m.kind).toBe('biglift');
+    expect(m.kind).toBe('yardarm');
     m.slide(1);
     expect(m.kind).toBe('belt');
   });

@@ -201,6 +201,47 @@ export type PlaceResult =
   | { ok: true; changed: string[]; remesh: string[] }
   | { ok: false; reason: 'empty' | 'occupied' | 'camera' | 'loading' | 'player' };
 
+/** What setting or taking many placed blocks changed: chunk keys, and the chunks to mesh again. */
+export interface BlocksChange { changed: string[]; remesh: string[] }
+
+function changeAll(at: readonly BlockPos[], grids: BlockGrids, damage: BlockDamage | undefined, next: (p: BlockPos, i: number) => number): BlocksChange {
+  const changed = new Set<string>(), remesh = new Set<string>();
+  at.forEach((p, i) => {
+    grids.set(p.x, p.y, p.z, next(p, i));
+    damage?.clear(p);
+    changed.add(chunkKey(Math.floor(p.x / CHUNK), Math.floor(p.y / CHUNK), Math.floor(p.z / CHUNK)));
+    meshesUsing(p.x, p.y, p.z, remesh);
+  });
+  return { changed: [...changed].sort(), remesh: [...remesh].sort() };
+}
+
+/**
+ * Sets many whole blocks at once, as a storage yard's arm does: all of them, or none (null) when one's cell is taken or
+ * not loaded. No eye keeps them off: the arm looks for bodies itself.
+ */
+export function placeBlocks(field: NaturalField, grids: BlockGrids, at: readonly BlockPos[], materials: readonly number[], damage?: BlockDamage): BlocksChange | null {
+  for (const p of at) {
+    const st = grids.state(p.x, p.y, p.z);
+    if (st >= PLACED) return null;
+    if (st === BROKEN) continue;
+    const n = naturalBlock(field, p.x, p.y, p.z);
+    if (!n || n.exists) return null;
+  }
+  return changeAll(at, grids, damage, (_p, i) => placedState(materials[i]));
+}
+
+/** Takes many placed blocks out whole, leaving no drops: all of them, or none (null) when one is not a placed block or not loaded. */
+export function takeBlocks(field: NaturalField, grids: BlockGrids, at: readonly BlockPos[], damage?: BlockDamage): BlocksChange | null {
+  const next: number[] = [];
+  for (const p of at) {
+    if (grids.state(p.x, p.y, p.z) < PLACED) return null;
+    const n = naturalBlock(field, p.x, p.y, p.z);
+    if (!n) return null;
+    next.push(n.exists ? BROKEN : UNTOUCHED);
+  }
+  return changeAll(at, grids, damage, (_p, i) => next[i]);
+}
+
 /**
  * Whether a block placed at an aimed block takes that block's own cube (partial-ground placing): untouched natural
  * ground the smooth surface passes through, part ground and part air. A placed block or a cut face keeps the new block

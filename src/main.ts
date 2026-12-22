@@ -97,7 +97,7 @@ session.onStores = (open) => (open ? storesPanel.open() : storesPanel.close());
 const liftPanel = new LiftPanel(hudRoot, session.liftPanelSource());
 liftPanel.onClose = () => session.liftClosed();
 session.onLift = (open) => (open ? liftPanel.open() : liftPanel.close());
-const pieceScreen = new PieceScreen(hudRoot, session.pieceScreenSource());
+const pieceScreen = new PieceScreen(hudRoot, session.pieceScreenSource(), { blocks: blockIcons, ores: oreIcons });
 pieceScreen.onClose = () => session.pieceClosed();
 session.onScreen = (open) => (open ? pieceScreen.open() : pieceScreen.close());
 pieceScreen.onRefused = (why) => hud.message(why, true);

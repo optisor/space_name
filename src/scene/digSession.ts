@@ -7,7 +7,7 @@ import type { BlockDamage } from '../voxel/damage';
 import { Drops, type Drop, type Pickup } from '../voxel/drops';
 import type { PlaceSource } from '../voxel/inventory';
 import { SolidityField, type Vec3 } from '../voxel/solidity';
-import { clearOfCamera, damageBlocks, placeBlock, replacesGround, type BlockPos, type DigReport, type PlaceResult, type ToolId } from '../voxel/tools';
+import { clearOfCamera, damageBlocks, placeBlock, placeBlocks, replacesGround, takeBlocks, type BlockPos, type DigReport, type PlaceResult, type ToolId } from '../voxel/tools';
 
 /** Where the ground comes from: what the solidity field reads cells through. */
 export type DigVolume = ConstructorParameters<typeof SolidityField>[1];
@@ -108,6 +108,20 @@ export class DigSession {
       this.changed(r.changed, r.remesh, [at]);
     }
     return r;
+  }
+
+  /** Sets a storage yard's layer, all or none, meshed again once. */
+  setLayer(at: readonly BlockPos[], materials: readonly number[]): boolean {
+    const r = placeBlocks(this.field, this.blocks, at, materials, this.damage);
+    if (r) this.changed(r.changed, r.remesh, [...at]);
+    return r !== null;
+  }
+
+  /** Takes a storage yard's layer of placed blocks, all or none, leaving no drops. */
+  takeLayer(at: readonly BlockPos[]): boolean {
+    const r = takeBlocks(this.field, this.blocks, at, this.damage);
+    if (r) this.changed(r.changed, r.remesh, [...at]);
+    return r !== null;
   }
 
   stepDrops(dt: number, eye: Vec3, take?: (p: Pickup) => boolean, radius?: number): Pickup[] {

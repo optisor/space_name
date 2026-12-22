@@ -35,7 +35,7 @@ import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
 import { replacesGround } from '../voxel/tools';
-import { NO_OWNER, type Drop, type Pickup } from '../voxel/drops';
+import { NO_OWNER, type Drop, type Drops, type Pickup } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms, type ArmGuard } from './arms';
@@ -54,7 +54,7 @@ import { LIFT_HERE_NOW, NO_STOP, liftSource, sendTo, type LiftRide, type LiftSou
 import { pieceScreenState, type PieceScreenSource } from './pieceScreen';
 import { liftNearest, muleRefusal, muleSavedParked, ridesCage, stepLifts, stepOff, type LiftStepWorld } from './liftStep';
 import { BeltView } from './beltView';
-import { letGoRider } from './belts';
+import { letGoRider, type BeltNet } from './belts';
 import { BuildMode, aimUpBeltCell, type BuildPlacement } from './buildMode';
 import { BuilderUnit, builderSpot, canMake, type JobOut } from './builderUnit';
 import { builderScreenState, takeAllText, type BuilderScreenState, type BuilderSource } from './builderScreen';
@@ -93,6 +93,12 @@ import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
 import { lineWait, orderItemOf, type OrderLine } from './orders';
 import { Oxygen } from './oxygen';
+import { planYard, type PadCell } from './yardPlan';
+import { toWorld } from './yardPlace';
+import { askYard, yardView } from './yardScreen';
+import { YardWork, pickupOf, yardLine, type YardGround } from './yardWork';
+import { setYardLight } from './yardModel';
+import type { YardItem } from './yard';
 import { dropMessage, dropPrompt, fTarget, formatMass, itemColour, itemName, placeFrom, placeMaterials, routeDrop, type DropCheck, type DropRoute } from './pickup';
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
@@ -228,6 +234,9 @@ const CHEST = O.chest;
 const EMPTY = 1e-9;
 const BELT_KEYS: readonly Action[] = ['belt1', 'belt2', 'belt3', 'belt4'];
 const C = T.cockpit;
+/** Where you stand, to the storage yards' arms, while aboard; and an unnamed item, when only a yard's light is asked. */
+const OUT_OF_REACH: Vec3 = { x: 0, y: -1e9, z: 0 };
+const NO_NAME = (): string => '';
 /** The weather of a world without air. */
 const NO_WEATHER = newWeatherNow();
 /** The cabin's yaw: the lander's hatch faces +z, so the seat looks out of the front window toward −z (camera yaw 0). */
@@ -919,6 +928,8 @@ export class GameSession {
     if (r && r.pad === this.pad && r.drops) s.restoreDrops(r.drops);
     // A visit's own arms: none carries a claim over from another visit's drops.
     this.arms = new BaseArms(p.meta.geology.commodities);
+    this.yardWork.reset();
+    this.yardGround = null;
     this.groundItems = new GroundItems(this.dropSolid, typeOf(p).gravity);
     if (r && r.pad === this.pad && r.groundItems) this.groundItems.restore(r.groundItems);
     this.setChest();
@@ -1635,6 +1646,14 @@ export class GameSession {
     }));
   }
 
+  /** Browser checks (storage yards): stands a yard with its mast on the column at (x, z), the pad's level y; why not, or null. */
+  debugBuildYard(x: number, y: number, z: number, yaw = 0): string | null {
+    if (![x, y, z, yaw].every(Number.isFinite)) return 'Not a spot';
+    return this.debugFinish(planYard(this.base, { x, y, z }, yaw, {
+      world: this.worldSolid, lander: this.lander.at, bodies: this.standing(), short: this.shortFor, open: this.powerOpen, cell: this.padCell,
+    }));
+  }
+
   /** Browser checks (solar rows): each row's head and its panels along +x. */
   debugRows(): { head: number; panels: number[] }[] {
     return [...this.base.rows().rows].map(([head, panels]) => ({ head, panels: [...panels] }));
@@ -2291,8 +2310,22 @@ export class GameSession {
       const st = pieceStatus(b, id, this.statusNow()), set = b.settingsOf(id);
       if (!st || !set) return null;
       const l = b.getLift(id);
-      return pieceScreenState(id, st, set, l ? { stops: this.stopsOf(l), cage: this.cageOf(l) } : null);
+      const y = b.yards.get(id), ids = this.planet?.meta.geology.commodities ?? [];
+      return pieceScreenState(id, st, set, l ? { stops: this.stopsOf(l), cage: this.cageOf(l) } : null,
+        y ? yardView(y, this.yardWork.hasOut(b, id), (i) => itemName(i, ids), (i) => itemColour(i, ids)) : null);
     },
+    // A storage yard's Send and Cancel (storage yard design).
+    yardAsk: (item, n) => {
+      const id = this.pieceOpen;
+      if (id === null) return null;
+      this.dirty = true;
+      return askYard(this.base, id, this.yardWork.hasOut(this.base, id), item, n);
+    },
+    yardCancel: () => {
+      if (this.pieceOpen !== null) this.base.yards.get(this.pieceOpen)?.cancel();
+      this.dirty = true;
+    },
+    commodity: (slot) => this.planet?.meta.geology.commodities[slot - 1],
     set: (key, value) => {
       const id = this.pieceOpen;
       if (id === null) return;
@@ -2483,7 +2516,62 @@ export class GameSession {
     // The belts move their riders inside this step; the port's arm puts into the hold.
     if (drops && this.arms) this.arms.step(dt, this.base, drops, this.armWaits, this.armGround, this.lander.hold, this.armGuard);
     if (this.arms) this.moving.setArms(this.arms.list);
+    if (drops && this.arms) this.stepYards(dt, this.arms.net, drops);
   }
+
+  /** The storage yards at work (storage yard design), after the belts have moved. */
+  private readonly yardWork = new YardWork();
+  private readonly yardBodies: Vec3[] = [];
+  private readonly yardCell = { x: 0, y: 0, z: 0 };
+  private yardGround: YardGround | null = null;
+
+  private stepYards(dt: number, net: BeltNet, drops: Drops): void {
+    const dig = this.scene.dig;
+    if (!dig || !this.base.yards.size) return;
+    const g = (this.yardGround ??= {
+      blocks: dig.blocks,
+      natural: (x, y, z) => {
+        const c = this.yardCell;
+        c.x = x; c.y = y; c.z = z;
+        return this.scene.dig?.info(c)?.exists ?? null;
+      },
+      ready: (x, z) => this.scene.ready(x, z),
+      surface: (x, z) => this.planet?.heights.height(x, z) ?? 0,
+      setLayer: (at, materials) => this.scene.dig?.setLayer(at, materials) ?? false,
+      takeLayer: (at) => this.scene.dig?.takeLayer(at) ?? false,
+      bodies: this.yardBodies, wind: 0,
+    });
+    const who = this.yardBodies;
+    who.length = 0;
+    who.push(this.aboard ? OUT_OF_REACH : this.player, this.mule);
+    for (const b of this.crew.bodies) if (!b.onMule) who.push(b);
+    g.wind = this.weather ? this.weatherNow.wind : 0;
+    if (this.yardWork.step(dt, this.base, net, drops, g)) this.dirty = true;
+    for (const [id, y] of this.base.yards) this.shape.setMast(id, y.mast);
+  }
+
+  /** What a storage yard holds in its claw and on its tray is let go over the tray, as ordinary drops. */
+  private spillYard(p: Piece): void {
+    const m = p.kind === 'module' ? p.module : null, y = m && this.base.yards.get(m.id), drops = this.scene.dig?.drops;
+    if (!m || !y || !drops) return;
+    const items = y.spill();
+    if (!items.length) return;
+    const t = y.spec.tray;
+    drops.put(items.map(pickupOf), items.map((_, i) => {
+      const c = toWorld(m, t.x + (i % 3) - 1, 0, t.z + (Math.floor(i / 3) % 3) - 1);
+      return { x: c.x + 0.5, y: c.y + 0.6, z: c.z + 0.5 };
+    }), true);
+  }
+
+  /** How a storage yard's pad reads a cell (storage yard design, "The pad"). */
+  private readonly padCell = (x: number, y: number, z: number): PadCell => {
+    const c = this.yardCell;
+    c.x = x; c.y = y; c.z = z;
+    const b = this.scene.dig?.info(c) ?? null;
+    return !b ? 'unknown' : !b.exists ? 'open' : b.placed ? 'block' : b.surface ? 'part' : 'full';
+  };
+
+  private readonly yardColour = (i: YardItem): number => itemColour(i, this.planet?.meta.geology.commodities ?? []);
 
   /**
    * The ground under a point near the base, for a storage arm's hand-off spot (logistics design, 3): NaN while it is not
@@ -2752,6 +2840,7 @@ export class GameSession {
       power: { ...this.powerEnv(bodies), short },
       belt: { ...hatch, floorAt: this.beltFloor },
       lift: { ...this.liftEnv(), short },
+      padCell: this.padCell,
       // Big decor refuses a piece; the vent tap alone stands over a vent (surface decor design, 9).
       decor: (p) => {
         const f = this.scene.decor;
@@ -3056,6 +3145,7 @@ export class GameSession {
       return;
     }
     this.dropRider(hit);
+    this.spillYard(hit);
     const { kind, fromKit } = this.base.takeBack(hit);
     this.baseView?.sync(this.base, false);
     this.recheckRooms();
@@ -3133,6 +3223,7 @@ export class GameSession {
     if (hit.kind === 'lift' && this.liftOpen === id) this.closeLift();
     if (this.pieceOpen === id) this.closePiece();
     this.dropRider(hit);
+    this.spillYard(hit);
     this.base.pickUp(hit);
     b.startMove(hit);
     this.hideAim();
@@ -3780,7 +3871,7 @@ export class GameSession {
     }
     this.setFade();
     this.drawMule();
-    this.drawArms();
+    this.drawArms(dt);
     this.beltView?.update(this.base, this.clock);
     this.groundView?.sync(this.groundItems.items);
     // One cue for F: while an item drop wins it, the block drop's outline is not drawn.
@@ -4004,6 +4095,10 @@ export class GameSession {
     if (!fire && b.settingsRevision === this.screensRev && b.revision === this.screensBaseRev) return;
     this.screensRev = b.settingsRevision;
     this.screensBaseRev = b.revision;
+    for (const id of b.yards.keys()) {
+      const m = v.yardOf(id);
+      if (m) setYardLight(m, !b.setting(id, 'yard').on ? 'off' : yardLine(b, id, NO_NAME).warn ? 'warn' : 'ok');
+    }
     const w = this.statusNow();
     for (const m of b.modules) this.drawPieceScreen(v, m.id, w);
     for (const l of b.lifts) this.drawPieceScreen(v, l.id, w);
@@ -4059,9 +4154,10 @@ export class GameSession {
    * unfolded (the builder's shows with the builder, the port's once posed). Sets each storage unit's light. Allocates
    * nothing.
    */
-  private drawArms(): void {
+  private drawArms(dt = 0): void {
     this.base.stores.forEach(this.drawStore);
     const a = this.arms, v = this.baseView;
+    if (v) for (const [id, y] of this.base.yards) v.poseYard(id, y, dt, this.yardColour);
     if (!a) return;
     for (let i = 0; i < a.list.length; i++) {
       const arm = a.list[i];

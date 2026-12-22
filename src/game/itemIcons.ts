@@ -8,6 +8,7 @@ import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './item
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
 import { buildBeltMetre, buildUpBeltMetre } from './beltView';
+import { poseSample } from './yardModel';
 import { BUILD_VIEW, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs } from './moduleModels';
 
 /**
@@ -209,6 +210,7 @@ export function makeBuildIcons(stage: Stage): BuildIcons {
     } else {
       const m = buildModule(k, stage.mats);
       setLegs(m, [0.4, 0.4, 0.4, 0.4]);
+      if (m.yard) poseSample(m.yard, stage.mats, 0x9a9186);
       root = m.root;
     }
     stage.shoot(root, BUILD_VIEW[k], px, px, 28, 1.15);

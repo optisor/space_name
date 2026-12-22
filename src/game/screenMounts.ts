@@ -4,6 +4,8 @@ import { liftSides, towerTop, type StopOpening } from './lift';
 import { inSight, pickPieceT, rayBox, turn, type Base, type Box } from './base';
 import type { ScreenKind } from './pieceSettings';
 import type { Vec3 } from '../voxel/solidity';
+import { SMALL_YARD } from './yard';
+import { POST } from './yardPlace';
 
 /**
  * Where each piece's status screen sits (equipment screens: which pieces, and where the screen is). Pure: no Three.js.
@@ -33,6 +35,8 @@ const MOUNTS: { readonly [K in ModuleKind]: ScreenMount } = {
   // The vent tap's −x side, as the extractor's: just outside its hood's fin ring (tips at 1.02 m), the two fins either
   // side of −x behind it.
   venttap: { x: -1.03, y: 1.0, z: 0, yaw: -Math.PI / 2 },
+  // The storage yard's, on its control post's +z face, at the pad's edge.
+  yardarm: { x: SMALL_YARD.post.x, y: 1.36, z: SMALL_YARD.post.z + POST.half + 0.01, yaw: 0 },
 };
 
 /** A machine's screen mount, by its kind (the two reactors share a screen kind but not a mount). */
@@ -44,7 +48,7 @@ export const machineMount = (kind: ModuleKind): ScreenMount => MOUNTS[kind];
  */
 export function screenMount(kind: ScreenKind, size = 1): ScreenMount {
   if (kind === 'lift') return { x: 0, y: T.lift.tower.clear + 0.25, z: -size / 2 - 0.005, yaw: Math.PI };
-  return MOUNTS[kind === 'reactor' ? 'smr' : kind];
+  return MOUNTS[kind === 'reactor' ? 'smr' : kind === 'yard' ? 'yardarm' : kind];
 }
 
 /** Lift mounts by size, made once. */

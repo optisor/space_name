@@ -3,6 +3,7 @@ import { TUNING as T } from '../data/tuning';
 import { CAP, inCapsule } from './capsule';
 import type { Solidity } from './player';
 import { RADIATORS } from './reactor';
+import { MAST_HALF, POST, TRAY_HEIGHT } from './yardPlace';
 
 const B = T.base, SO = B.solar, LP = T.loadingPort, AR = B.arm, TW = T.lift.tower;
 
@@ -10,7 +11,7 @@ const B = T.base, SO = B.solar, LP = T.loadingPort, AR = B.arm, TW = T.lift.towe
  * Everything with a collision shape: the machines, a hatch, the builder unit, the lander's loading port and a machine
  * arm's post, a belt metre's slab, a floor power pole's post (brackets and lamps have none).
  */
-export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post' | 'belt' | 'pole' | 'lander' | 'tower' | 'bigtower';
+export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post' | 'belt' | 'pole' | 'lander' | 'tower' | 'bigtower' | 'yardmast' | 'yardtray' | 'yardpost';
 
 /** A shape's footprint half extents and height. */
 interface Extent { readonly hx: number; readonly hz: number; readonly height: number }
@@ -24,6 +25,11 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   bigreactor: { hx: MODULES.bigreactor.half.x, hz: MODULES.bigreactor.half.z, height: MODULES.bigreactor.height },
   enricher: { hx: MODULES.enricher.half.x, hz: MODULES.enricher.half.z, height: MODULES.enricher.height },
   venttap: { hx: MODULES.venttap.half.x, hz: MODULES.venttap.half.z, height: MODULES.venttap.height },
+  yardarm: { hx: MODULES.yardarm.half.x, hz: MODULES.yardarm.half.z, height: MODULES.yardarm.height },
+  // A storage yard's mast, up to its `top` now, its tray's low slab and its control post.
+  yardmast: { hx: MAST_HALF, hz: MAST_HALF, height: 80 },
+  yardtray: { hx: 1.5, hz: 1.5, height: TRAY_HEIGHT },
+  yardpost: { hx: POST.half, hz: POST.half, height: POST.height },
   hatch: { hx: B.hatch.size[0] / 2, hz: B.hatch.size[2] / 2, height: B.hatch.size[1] },
   builder: { hx: B.builder.size[0] / 2, hz: B.builder.size[2] / 2, height: B.builder.size[1] },
   port: { hx: LP.size[0] / 2, hz: LP.size[2] / 2, height: LP.size[1] },
@@ -39,7 +45,11 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
 export const extent = (kind: ShapeKind): Extent => EXTENTS[kind];
 
 /** A piece as its collision shape sees it: where it stands (the middle of its floor) and its turn. */
-export interface ShapeModule { kind: ShapeKind; x: number; y: number; z: number; yaw: number }
+export interface ShapeModule {
+  kind: ShapeKind; x: number; y: number; z: number; yaw: number;
+  /** A yard's mast: its yard's id, and how tall it stands now (`setMast`). */
+  id?: number; top?: number;
+}
 
 /** A part thinner than this is solid this thick, so the body's ring of samples can't slip past it (solid things). */
 const THIN = 0.2;
@@ -207,6 +217,11 @@ export class BaseShape {
     return false;
   }
 
+  /** Sets how tall a yard's mast stands, in place (no rebuild, no allocation). */
+  setMast(id: number, top: number): void {
+    for (const p of this.mods) if (p.m.kind === 'yardmast' && p.m.id === id) p.m.top = top;
+  }
+
   get count(): number {
     return this.mods.length;
   }
@@ -222,7 +237,7 @@ export class BaseShape {
     for (const p of this.mods) {
       if (p.m.kind === ignore) continue;
       const dx = x - p.m.x, dz = z - p.m.z;
-      if (dx * dx + dz * dz > p.r2) continue;
+      if (dx * dx + dz * dz > p.r2 || (p.m.top !== undefined && y - p.m.y > p.m.top)) continue;
       if (solidIn(p.m.kind, dx * p.c - dz * p.s, y - p.m.y, dx * p.s + dz * p.c)) return true;
     }
     for (const c of this.cages) if (cageSolid(x - c.x, y - c.y, z - c.z, c.size)) return true;

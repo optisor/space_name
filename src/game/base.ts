@@ -16,6 +16,8 @@ import { stepPower, type PowerNet, type PowerNode, type PowerUser } from './powe
 import { isReactor, newReactor, offerKW, openShare, startRefusal, stepReactor, tankKg, type ReactorKind, type ReactorState } from './reactor';
 import { DEFAULTS, RANK, screenKind, settingsFromJSON, settingsJSON, validSetting, withSetting, type PieceSettings, type ScreenKind, type SettingValue, type SettingsOf } from './pieceSettings';
 import { liftRoomTop, liftSides, liftTop, type StopOpening } from './lift';
+import { SMALL_YARD, Yard } from './yard';
+import { padPart, postAt, toYard, trayAt, wireRooms, yardSocket, type YardAt } from './yardPlace';
 import { besideOf, groundUnder, snapSlot, solarRows, type RowPanel, type SolarRows } from './solarRows';
 
 const B = T.base;
@@ -29,7 +31,7 @@ const EPS = 1e-9;
 /** No uranium to feed: the enricher's feed when the caller gives none. */
 const NO_FEED = (): number => 0;
 /** Kit kinds an older record may leave out. */
-const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap'];
+const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm'];
 /** Game seconds of breath in 1 kg of oxygen: a real day's 0.84 kg at the suit's time rate (about 2,143). */
 export const BREATH_SECONDS_PER_KG = 86400 / B.breathKgPerDay / B.timeScale;
 /** The lander's oxygen reserve when full, breathing-seconds (cockpit design, 4). */
@@ -108,6 +110,8 @@ export interface BaseJSON {
   dust?: { id: number; share: number }[];
   /** Each reactor's fuel kg, core heat °C and SCRAM (reactors design); older records have none: fresh reactors. */
   reactors?: { id: number; fuel: number; heat: number; scram?: boolean }[];
+  /** Each storage yard's tray, claw, ore bin and request (storage yard design); older records have none. */
+  yards?: unknown[];
   /** Each piece's settings not at their default (equipment screens); left out when all are. */
   settings?: { id: number; s: Record<string, SettingValue> }[];
   /** Base.legacyPower; left out: true when the record has no poles field, else false. */
@@ -325,6 +329,8 @@ export interface Wire { a: number; b: number }
 export const NEW_NODE = 0;
 /** Whether a machine is a power source, wired at its access point: a solar array, a battery, a reactor. */
 export const isSource = (kind: ModuleKind): boolean => kind === 'solar' || kind === 'battery' || isReactor(kind);
+/** Whether a machine takes wires itself, as a node: a power source, or a storage yard at its control post. */
+export const isWired = (kind: ModuleKind): boolean => isSource(kind) || kind === 'yardarm';
 /** How many cells up from its own a pole or lamp takes: a floor pole and a pole lamp take the cell above too. */
 const cellsTall = (p: Pole | Lamp): number => (('bracket' in p ? !p.bracket : p.kind === 'polelamp') ? 2 : 1);
 /** Whether a pole or lamp would take a cell some pole or lamp of the base already takes. */
@@ -356,6 +362,8 @@ export interface Moving {
   charge: Entry<number> | null;
   /** A reactor's fuel, heat and SCRAM (reactors design). */
   reactor: Entry<ReactorState> | null;
+  /** A storage yard's working; it holds nothing while it moves (the session lets its load go first). */
+  yard: Entry<Yard> | null;
   settings: Entry<PieceSettings> | null;
   /** A lift's power want and whether it had power (Base.liftWants, liftPowered), put back with it; null for any other piece. */
   lift: { wants: boolean | undefined; ready: boolean } | null;
@@ -488,6 +496,12 @@ export class Base {
   readonly charge = new Map<number, number>();
   /** Each reactor's fuel, heat, SCRAM and radiators' open share, by module id (reactors design). */
   readonly reactors = new Map<number, ReactorState>();
+  /** Each storage yard's working, by module id (storage yard design). */
+  readonly yards = new Map<number, Yard>();
+  /** Whether each yard's arm wants power, set by the session as the lifts' are, and the yards that had it, or could. */
+  readonly yardWants = new Map<number, boolean>();
+  private yardReady = new Set<number>();
+  private yardShort = new Set<number>();
   /** Lines for the HUD: a SCRAM, the big reactor's arrival. The session shows them and empties the list. */
   readonly news: string[] = [];
   /**
@@ -571,6 +585,16 @@ export class Base {
   /** Why a lift cannot move now: null with power, "Not enough power" when its network gives too little, else "No power". */
   liftNoPower(id: number): string | null {
     return this.liftReady.has(id) ? null : this.liftShort.has(id) ? NOT_ENOUGH_POWER : NO_POWER;
+  }
+
+  /** Whether a storage yard had power in the last power step; one wanting none, whether it could have. */
+  yardPowered(id: number): boolean {
+    return this.yardReady.has(id);
+  }
+
+  /** Why a yard has no power: null when it has. */
+  yardNoPower(id: number): string | null {
+    return this.yardReady.has(id) ? null : this.yardShort.has(id) ? NOT_ENOUGH_POWER : NO_POWER;
   }
 
   getLift(id: number): Lift | undefined {
@@ -664,6 +688,7 @@ export class Base {
       this.reactors.set(mod.id, newReactor());
       this.radiatorsDue = true;
     }
+    if (mod.kind === 'yardarm') this.yards.set(mod.id, new Yard());
     this.revision++;
     return mod;
   }
@@ -675,6 +700,8 @@ export class Base {
     this.stores.delete(id);
     this.charge.delete(id);
     this.reactors.delete(id);
+    this.yards.delete(id);
+    this.yardWants.delete(id);
     this.settingsMap.delete(id);
     this.dustMap.delete(id);
     this.dropWires(id);
@@ -906,11 +933,11 @@ export class Base {
     return l;
   }
 
-  /** Whether an id names a wire's possible end: a pole, a solar array or battery, or a lift (at its tower's socket). */
+  /** Whether an id names a wire's possible end: a pole, a solar array or battery, a storage yard, or a lift (at its tower's socket). */
   isNode(id: number): boolean {
     if (this.poles.some((p) => p.id === id) || this.lifts.some((l) => l.id === id)) return true;
     const m = this.get(id);
-    return !!m && isSource(m.kind);
+    return !!m && isWired(m.kind);
   }
 
   /**
@@ -1057,7 +1084,7 @@ export class Base {
       if (w.a === id || w.b === id) wires.push({ index: i, wire: w });
     });
     const lift = p.kind === 'lift' ? { wants: this.liftWants.get(id), ready: this.liftReady.has(id) } : null;
-    const mv: Moving = { piece: p, index, wires, store: takeEntry(this.stores, id), charge: takeEntry(this.charge, id), reactor: takeEntry(this.reactors, id), settings: takeEntry(this.settingsMap, id), lift };
+    const mv: Moving = { piece: p, index, wires, store: takeEntry(this.stores, id), charge: takeEntry(this.charge, id), reactor: takeEntry(this.reactors, id), yard: takeEntry(this.yards, id), settings: takeEntry(this.settingsMap, id), lift };
     list.splice(index, 1);
     this.dropWires(id);
     if (lift) {
@@ -1080,6 +1107,7 @@ export class Base {
     if (mv.store) putEntry(this.stores, mv.store.index, id, mv.store.value);
     if (mv.charge) putEntry(this.charge, mv.charge.index, id, mv.charge.value);
     if (mv.reactor) putEntry(this.reactors, mv.reactor.index, id, mv.reactor.value);
+    if (mv.yard) putEntry(this.yards, mv.yard.index, id, mv.yard.value);
     if (mv.settings) putEntry(this.settingsMap, mv.settings.index, id, mv.settings.value);
     if (mv.lift) {
       if (mv.lift.wants !== undefined) this.liftWants.set(id, mv.lift.wants);
@@ -1434,6 +1462,8 @@ export class Base {
       if (mv.reactor) reactors.splice(mv.reactor.index, 0, reactorJSON(pieceId(p), mv.reactor.value));
       if (mv.settings) settingsAll.splice(mv.settings.index, 0, { id: pieceId(p), s: mv.settings.value });
     }
+    const yards = [...this.yards].map(([id, y]): unknown => y.toJSON(id));
+    if (mv?.yard) yards.splice(mv.yard.index, 0, mv.yard.value.toJSON(pieceId(mv.piece)));
     const settings: { id: number; s: Record<string, SettingValue> }[] = [];
     for (const e of settingsAll) {
       const s = settingsJSON(e.s);
@@ -1454,6 +1484,7 @@ export class Base {
       poles, lamps, wires, charge,
       ...(settings.length ? { settings } : {}),
       ...(reactors.length ? { reactors } : {}),
+      ...(yards.length ? { yards } : {}),
       ...(this.dustMap.size ? { dust: [...this.dustMap].map(([id, share]) => ({ id, share })) } : {}),
       legacyPower: this.legacyPower,
       lifts,
@@ -1491,6 +1522,7 @@ export class Base {
         if (m.kind === 'storage') b.stores.set(id, new ArmInput(new BlockCargo(B.storage.kg)));
         if (m.kind === 'battery') b.charge.set(id, 0);
         if (isReactor(m.kind)) b.reactors.set(id, newReactor());
+        if (m.kind === 'yardarm') b.yards.set(id, new Yard());
       };
       if (o.v === 1) {
         for (const m of o.modules as Partial<ModuleJSONv1>[]) {
@@ -1621,6 +1653,17 @@ export class Base {
             });
           }
         }
+        // Storage yards (storage yard design): older records have none. A yard with no entry is empty-handed.
+        if (o.yards !== undefined) {
+          if (!Array.isArray(o.yards)) throw bad();
+          const seen = new Set<number>();
+          for (const e of o.yards as { id?: unknown }[]) {
+            const id = e && typeof e === 'object' ? (e.id as number) : NaN;
+            if (!b.yards.has(id) || seen.has(id)) throw bad();
+            seen.add(id);
+            b.yards.set(id, Yard.fromJSON(e));
+          }
+        }
         if (o.settings !== undefined) {
           if (!Array.isArray(o.settings)) throw bad();
           const seen = new Set<number>();
@@ -1738,7 +1781,7 @@ export class Base {
         offer.set(m.id, kw);
         if (kw > 0) reactorOn = true;
         nodes.push({ id: m.id, ...accessPoint(m), kw });
-      }
+      } else if (m.kind === 'yardarm') nodes.push({ id: m.id, ...accessPoint(m) });
     }
     // An old save's base (no poles yet): its machines run on all the solar arrays together, wherever they stand, as
     // before power lines. The arrays are joined by wires made for this step only, and each machine is put at the first
@@ -1832,13 +1875,20 @@ export class Base {
     // whether it could run now, so its panel says so before it is asked to move. It joins only its own node, so it has
     // power only through a wire to its tower (lift power tower).
     for (const l of this.lifts) users.push({ id: l.id, ...liftSocket(l), kw: liftKW(l), probe: !this.liftWants.get(l.id), node: l.id });
+    // A storage yard's arm the same, at its control post: a battery can run it.
+    for (const m of this.modules) {
+      if (m.kind === 'yardarm') users.push({ id: m.id, ...accessPoint(m), kw: MODULES.yardarm.kw, probe: !this.yardWants.get(m.id), node: m.id });
+    }
     const r = stepPower({ nodes, wires, users, charge: this.charge }, hours);
     // Which lifts have power: a wanting one when it got it, a standing one when it could get it. One without is short
     // when its network's sources give something now, only not enough.
     const ready = new Set<number>();
     for (const l of this.lifts) if (this.liftWants.get(l.id) ? r.on.has(l.id) : r.ready.has(l.id)) ready.add(l.id);
     this.liftReady = ready;
-    this.liftShort = r.short;
+    this.liftShort = this.yardShort = r.short;
+    const yardReady = new Set<number>();
+    for (const m of this.modules) if (m.kind === 'yardarm' && (this.yardWants.get(m.id) ? r.on.has(m.id) : r.ready.has(m.id))) yardReady.add(m.id);
+    this.yardReady = yardReady;
     // Reactors (reactors design): each burns fuel for its share of what was used and its core heads for its heat. A
     // running one (offering power: so never one already SCRAMmed) at scramC shuts down, its Run turned to Shut down,
     // and the HUD is told once.
@@ -1978,7 +2028,34 @@ export class Base {
       const [lx, lz] = toLocal(m, cx, cz);
       if (Math.abs(lx) <= d.half.x + reach && Math.abs(lz) <= d.half.z + reach) return true;
     }
+    return this.padUnder(b);
+  }
+
+  private readonly padCell = { x: 0, y: 0, z: 0 };
+
+  /** Whether a block is the top layer of a storage yard's pad: it is kept whole. */
+  padUnder(b: Vec3): boolean {
+    for (const m of this.modules) {
+      if (m.kind !== 'yardarm') continue;
+      const c = toYard(m, b.x, b.y, b.z, this.padCell);
+      if (c.y === -1 && padPart(c.x, c.z)) return true;
+    }
     return false;
+  }
+
+  /**
+   * Why nothing may be put in a cell for a storage yard's sake, or null: over its tray, its mast or its post, and for a
+   * piece (`tower` true) in a tower's place too. Its lanes are free.
+   */
+  yardRefusal(x: number, y: number, z: number, tower: boolean): string | null {
+    for (const m of this.modules) {
+      if (m.kind !== 'yardarm') continue;
+      const c = toYard(m, x, y, z, this.padCell), part = c.y >= 0 && c.y < SMALL_YARD.high + 10 ? padPart(c.x, c.z) : null;
+      if (part === null || part === 'lane' || (part === 'post' && c.y > 2)) continue;
+      if (part !== 'bay') return YARD_ARM;
+      if (tower) return YARD_TOWER;
+    }
+    return null;
   }
 
   private refresh(): void {
@@ -1997,6 +2074,12 @@ export class Base {
       const post = armPost(m);
       if (post) shapes.push({ kind: 'post', ...post, yaw: m.yaw });
     }
+    // A storage yard's mast, tray and control post, with its foot.
+    for (const m of this.modules) {
+      if (m.kind !== 'yardarm') continue;
+      shapes.push({ kind: 'yardmast', x: m.x, y: m.y, z: m.z, yaw: m.yaw, id: m.id, top: this.yards.get(m.id)?.mast ?? 0 });
+      shapes.push({ kind: 'yardtray', ...trayAt(m), yaw: m.yaw }, { kind: 'yardpost', ...postAt(m), yaw: m.yaw });
+    }
     // The port's arm's post with the port (conveyor belts, 9).
     if (this.portShape) shapes.push(this.portShape, { kind: 'post', ...portPost(this.portShape), yaw: this.portShape.yaw });
     // The lander (solid things): its body, legs and pads, once its pad point is known.
@@ -2014,6 +2097,14 @@ export interface Rect { x: number; z: number; yaw: number; hx: number; hz: numbe
 
 export const rectOf = (m: { kind: ModuleKind; x: number; z: number; yaw: number }): Rect =>
   ({ x: m.x, z: m.z, yaw: m.yaw, hx: MODULES[m.kind].half.x, hz: MODULES[m.kind].half.z });
+
+/** A storage yard's whole pad on the ground. */
+export const padRect = (m: { x: number; z: number; yaw: number }): Rect => ({ x: m.x, z: m.z, yaw: m.yaw, hx: SMALL_YARD.half + 0.5, hz: SMALL_YARD.half + 0.5 });
+/** The storage yards' pads: no machine, hatch, lift or builder stands on one. */
+const padRects = (base: Base): Rect[] => base.modules.filter((m) => m.kind === 'yardarm').map(padRect);
+/** Refusals: the cell is the yard's arm's, or a tower's. */
+export const YARD_ARM = "The storage yard's arm needs that open";
+export const YARD_TOWER = 'A storage yard tower stands there';
 
 function project(r: Rect, ax: number, az: number): [number, number] {
   const c = Math.cos(r.yaw), s = Math.sin(r.yaw), mid = r.x * ax + r.z * az;
@@ -2103,7 +2194,7 @@ export function pieceRects(base: Base): Rect[] {
   for (const h of base.hatches) out.push(hatchRect(h));
   for (const b of base.belts) out.push(hatchRect(b));
   if (base.builder) out.push(builderRect(base.builder));
-  out.push(...fixtures(base));
+  out.push(...fixtures(base), ...padRects(base));
   return out;
 }
 
@@ -2115,6 +2206,7 @@ export function builderFits(base: Base, s: { x: number; y: number; z: number; ya
   const own = [builderRect(s), postRect(builderPost(s), s.yaw)];
   const others = base.belts.map(hatchRect);
   for (const l of base.lifts) others.push(liftRect(l));
+  others.push(...padRects(base));
   if (base.port) others.push(portRect(base.port));
   return !own.some((r) => others.some((o) => overlap(r, o)));
 }
@@ -2151,7 +2243,7 @@ export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): Hatc
   if (below === EMPTY) return fail('Needs ground under it');
   const rect = hatchRect(cell), H = T.base.hatch.size[1];
   if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
-  if (base.modules.some((m) => overlap(rect, rectOf(m)))) return fail('Blocked');
+  if ([...base.modules.map(rectOf), ...padRects(base)].some((r) => overlap(rect, r))) return fail('Blocked');
   if (base.builder && overlap(rect, builderRect(base.builder))) return fail('Blocked');
   if (fixtures(base).some((f) => overlap(rect, f))) return fail('Blocked');
   if (base.beltAt(cell.x, cell.y, cell.z) || base.beltAt(cell.x, cell.y + 1, cell.z)) return fail('Blocked');
@@ -2287,6 +2379,8 @@ export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): BeltPl
   };
   if (Math.hypot(cell.x + 0.5 - env.lander.x, cell.z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
   if (base.liftAt(cell.x, cell.y, cell.z)) return fail(LIFT_HERE);
+  const yard = base.yardRefusal(cell.x, cell.y, cell.z, true);
+  if (yard) return fail(yard);
   if (env.world(cell.x, cell.y, cell.z) !== EMPTY && floor === null) return fail('Blocked');
   if (base.tipsOutAt(cell.x, cell.y, cell.z)) return fail(TIPS_OUT);
   if (floor !== null && floor > T.belts.maxFloor + EPS) return fail(TOO_FULL);
@@ -2331,6 +2425,8 @@ export function planUpBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): Belt
   if (Math.hypot(x + 0.5 - env.lander.x, z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
   // Its own cell, and the cell over it that what it carries tips out into.
   if (base.liftAt(x, y, z) || base.liftAt(x, y + 1, z)) return fail(LIFT_HERE);
+  const yard = base.yardRefusal(x, y, z, true);
+  if (yard) return fail(yard);
   if (env.world(x, y, z) !== EMPTY || env.floorAt?.(cell) != null || base.beltAt(x, y, z)) return fail('Blocked');
   const below = env.world(x, y - 1, z), under = base.beltAt(x, y - 1, z);
   if (below === UNKNOWN) return fail('Blocked');
@@ -2462,6 +2558,7 @@ export function planLift(base: Base, cell: Cell, env: LiftEnv, size: LiftSize = 
   }
   const rect = liftRect(out), yTop = top + 1;
   if (base.modules.some((m) => m.y - Math.max(0, ...m.legs) < yTop && m.y + MODULES[m.kind].height > y0 && overlap(rect, rectOf(m)))) return fail('Blocked');
+  if (padRects(base).some((r) => overlap(rect, r))) return fail('Blocked');
   if (base.builder && base.builder.y < yTop && base.builder.y + B.builder.size[1] > y0 && overlap(rect, builderRect(base.builder))) return fail('Blocked');
   if (fixtures(base).some((f) => overlap(rect, f))) return fail('Blocked');
   const box = liftBox(out);
@@ -2489,8 +2586,12 @@ export const NEEDS_SUPPORT = 'It needs a floor, a wall or a ceiling';
 export const polePoint = (p: { x: number; y: number; z: number; bracket: boolean }): Vec3 =>
   ({ x: p.x + 0.5, y: p.y + (p.bracket ? 0.5 : T.power.poleHeight), z: p.z + 0.5 });
 
-/** A source's access point: the socket on its mast, mastOut past its +x side, mastHeight over its floor. */
+/**
+ * A source's access point: the socket on its mast, mastOut past its +x side, mastHeight over its floor. A storage
+ * yard's: the top of its control post.
+ */
 export function accessPoint(m: { kind: ModuleKind; x: number; y: number; z: number; yaw: number }): Vec3 {
+  if (m.kind === 'yardarm') return yardSocket(m);
   const [ox, oz] = turn(MODULES[m.kind].half.x + T.power.mastOut, 0, m.yaw);
   return { x: m.x + ox, y: m.y + T.power.mastHeight, z: m.z + oz };
 }
@@ -2502,7 +2603,7 @@ export function wirePoint(base: Base, id: number): Vec3 | null {
   const l = base.getLift(id);
   if (l) return liftSocket(l);
   const m = base.get(id);
-  return m && isSource(m.kind) ? accessPoint(m) : null;
+  return m && isWired(m.kind) ? accessPoint(m) : null;
 }
 
 /** Where a lift joins power (mines stage 4): its top cells' middle (the big lift's, over its 2 × 2's middle). */
@@ -2543,6 +2644,7 @@ export function userPoint(base: Base, id: number): Vec3 | null {
   const lift = base.getLift(id);
   if (lift) return liftSocket(lift);
   const m = base.get(id);
+  if (m?.kind === 'yardarm') return accessPoint(m);
   return m && (m.kind === 'generator' || m.kind === 'extractor' || m.kind === 'enricher' || m.kind === 'venttap') ? { x: m.x, y: m.y + 1, z: m.z } : null;
 }
 
@@ -2652,9 +2754,21 @@ const postBox = (foot: Vec3, yaw: number): WireBox => boxOf(postRect(foot, yaw),
  * too), and its arm's post, if it has one.
  */
 export function moduleBoxes(m: { kind: ModuleKind; x: number; y: number; z: number; yaw: number; legs: readonly number[] }): WireBox[] {
+  if (m.kind === 'yardarm') return yardBoxes(m);
   const out = [boxOf(rectOf(m), m.y - Math.max(0, ...m.legs), m.y + MODULES[m.kind].height)];
   const post = armPost(m);
   if (post) out.push(postBox(post, m.yaw));
+  return out;
+}
+
+/** A storage yard's boxes: its towers' room, but the lane its control post stands in, and the post. */
+function yardBoxes(m: YardAt): WireBox[] {
+  const out = wireRooms().map(([x0, x1, z0, z1]): WireBox => {
+    const [ox, oz] = turn((x0 + x1) / 2, (z0 + z1) / 2, m.yaw);
+    return { x: m.x + ox, z: m.z + oz, yaw: m.yaw, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, y0: m.y, y1: m.y + SMALL_YARD.high };
+  });
+  const e = extent('yardpost');
+  out.push({ ...postAt(m), yaw: m.yaw, hx: e.hx, hz: e.hz, y0: m.y, y1: m.y + e.height });
   return out;
 }
 
@@ -2726,7 +2840,7 @@ export function wireClear(base: Base, a: Vec3, b: Vec3, env: PowerEnv, extra: re
 
 /** Each power node's network (a pole's, source's or lift's id to the lowest node id joined to it by wires). */
 export function networkOf(base: Base): Map<number, number> {
-  const ids = [...base.poles.map((p) => p.id), ...base.modules.filter((m) => isSource(m.kind)).map((m) => m.id), ...base.lifts.map((l) => l.id)];
+  const ids = [...base.poles.map((p) => p.id), ...base.modules.filter((m) => isWired(m.kind)).map((m) => m.id), ...base.lifts.map((l) => l.id)];
   return networks(base, ids);
 }
 
@@ -2766,7 +2880,7 @@ function networks(base: Base, ids: readonly number[]): Map<number, number> {
 export function wiresFor(base: Base, from: Vec3, env: PowerEnv, extra: readonly WireBox[] = [], self?: number, joined: readonly number[] = []): Wire[] {
   const nodes: { id: number; p: Vec3; d: number }[] = [];
   for (const p of base.poles) nodes.push({ id: p.id, p: polePoint(p), d: 0 });
-  for (const m of base.modules) if (isSource(m.kind)) nodes.push({ id: m.id, p: accessPoint(m), d: 0 });
+  for (const m of base.modules) if (isWired(m.kind)) nodes.push({ id: m.id, p: accessPoint(m), d: 0 });
   for (const l of base.lifts) if (l.id !== self) nodes.push({ id: l.id, p: liftSocket(l), d: 0 });
   const near = nodes.filter((n) => (n.d = Math.hypot(n.p.x - from.x, n.p.y - from.y, n.p.z - from.z)) <= T.power.wireReach);
   if (!near.length) return [];
@@ -2808,6 +2922,8 @@ export function planPole(base: Base, cell: Cell, env: PowerEnv): PolePlacement {
   };
   const { x, y, z } = cell;
   if (base.liftAt(x, y, z)) return fail(LIFT_HERE);
+  const yard = base.yardRefusal(x, y, z, true);
+  if (yard) return fail(yard);
   if (!env.open(x, y, z) || taken(base, x, y, z)) return fail('Blocked');
   const floor = !env.open(x, y - 1, z) && env.open(x, y + 1, z);
   if (floor && base.liftAt(x, y + 1, z)) return fail(LIFT_HERE);
@@ -2844,6 +2960,8 @@ export function planLamp(base: Base, kind: LampKind, cell: Cell, env: PowerEnv):
   };
   const { x, y, z } = cell;
   if (base.liftAt(x, y, z) || (kind === 'polelamp' && base.liftAt(x, y + 1, z))) return fail(LIFT_HERE);
+  const yard = base.yardRefusal(x, y, z, true);
+  if (yard) return fail(yard);
   if (!env.open(x, y, z) || taken(base, x, y, z)) return fail('Blocked');
   if (base.tipsOutAt(x, y, z) || (kind === 'polelamp' && base.tipsOutAt(x, y + 1, z))) return fail(TIPS_OUT);
   if (kind === 'lamp') {
@@ -2870,6 +2988,8 @@ export function planLamp(base: Base, kind: LampKind, cell: Cell, env: PowerEnv):
  */
 export function blockRefusal(base: Base, b: Cell): string | null {
   if (base.liftAt(b.x, b.y, b.z)) return LIFT_HERE;
+  const yard = base.yardRefusal(b.x, b.y, b.z, false);
+  if (yard) return yard;
   if (base.beltAt(b.x, b.y, b.z)) return "Can't place a block on a belt";
   if (base.tipsOutAt(b.x, b.y, b.z)) return TIPS_OUT;
   const piece = base.powerPieceAt(b.x, b.y, b.z);
@@ -2890,6 +3010,7 @@ export function digRefusal(base: Base, b: Cell): string {
     ?? base.lamps.find((l) => sameCell(mountCell(l), b));
   if (piece) return 'kind' in piece ? 'A lamp is fixed to it: take it back first' : 'A power pole stands on it: take it back first';
   if (base.liftAt(b.x, b.y + 1, b.z)?.y0 === b.y + 1) return 'The lift stands on it';
+  if (base.padUnder(b)) return 'The storage yard stands on it';
   return 'Protected by a module';
 }
 
@@ -3046,7 +3167,7 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
   if (Math.hypot(out.x - env.lander.x, out.z - env.lander.z) > B.range) return fail('Too far from the lander');
   // Its footprint and, for a machine with an arm, its post's (machine arms design, 2).
   const rect = rectOf(out), post = armPost(out), own = post ? [rect, postRect(post, out.yaw)] : [rect];
-  const others = [...base.modules.map(rectOf), ...base.hatches.map(hatchRect), ...base.belts.map(hatchRect), ...fixtures(base)];
+  const others = [...base.modules.map(rectOf), ...base.hatches.map(hatchRect), ...base.belts.map(hatchRect), ...fixtures(base), ...padRects(base)];
   if (base.builder) others.push(builderRect(base.builder));
   if (own.some((r) => others.some((o) => overlap(r, o)))) return fail('Blocked');
   if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
@@ -3157,6 +3278,11 @@ export function pickPieceT(base: Base, eye: Vec3, dir: Vec3, reach: number): { p
   for (const m of base.modules) {
     const t = moduleT(m, eye, dir, bestT);
     if (t < bestT) [best, bestT] = [{ kind: 'module', module: m }, t];
+    if (m.kind !== 'yardarm') continue;
+    // A storage yard by its control post too.
+    const p = postAt(m), e = extent('yardpost');
+    const tp = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [p.x - e.hx, p.y, p.z - e.hz], [p.x + e.hx, p.y + e.height, p.z + e.hz], bestT);
+    if (tp < bestT) [best, bestT] = [{ kind: 'module', module: m }, tp];
   }
   for (const h of base.hatches) {
     const t = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [h.x, h.y, h.z], [h.x + 1, h.y + 2, h.z + 1], bestT);
@@ -3211,8 +3337,12 @@ export function removeRefusal(base: Base, id: number, chest: Vec3): string | nul
   if (!m) return 'Nothing to take down';
   if (base.stores.get(id)?.holds()) return 'Empty it first';
   if ((base.reactors.get(id)?.fuel ?? 0) >= T.reactor.keepFuel) return 'It holds fuel: burn it first';
+  if (base.yards.get(id)?.bin.empty() === false) return EMPTY_BIN;
   return insideRefusal(m, chest);
 }
+
+/** A refusal: a storage yard with ore in its bin stays where it is. */
+export const EMPTY_BIN = 'Empty the ore bin first';
 
 /** 'You are inside it' when the chest is inside a machine; null else. */
 function insideRefusal(m: Module, chest: Vec3): string | null {
@@ -3225,6 +3355,7 @@ function insideRefusal(m: Module, chest: Vec3): string | null {
  * in the hatch's room), but a storage unit's contents go with it; an upright metre with metres above it is refused.
  */
 export function moveRefusal(base: Base, p: Piece, chest: Vec3): string | null {
+  if (p.kind === 'module' && base.yards.get(p.module.id)?.bin.empty() === false) return EMPTY_BIN;
   if (p.kind === 'module') return base.get(p.module.id) ? insideRefusal(p.module, chest) : 'Nothing to move';
   if (p.kind === 'belt' && p.belt.up && base.beltAt(p.belt.x, p.belt.y + 1, p.belt.z)?.up) return MOVE_ABOVE_FIRST;
   return takeBackRefusal(base, p, chest);

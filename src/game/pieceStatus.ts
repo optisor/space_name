@@ -8,6 +8,8 @@ import { formatMass, ofText, type ItemKind } from './mass';
 import { safeKW, tankKg } from './reactor';
 import { SETTING_ROWS, type ScreenKind } from './pieceSettings';
 import type { ScreenLine } from './screens';
+import { yardRoom } from './yard';
+import { yardLine } from './yardWork';
 
 /** Each piece's status text for its screens (equipment screens). Pure: no Three.js. */
 export interface StatusWorld {
@@ -235,6 +237,21 @@ function ventTap(base: Base, id: number, title: ScreenLine): PieceStatus {
   return { kind: 'extractor', name: '', world: [title, line(true), water], full: [line(false), { text: `Using ${kw1(kw)}` }, { text: `Makes ${T.decor.vent.kgPerH} kg/h` }, water] };
 }
 
+/** A storage yard (storage yard design): what it is doing, the blocks in its towers and the ore in its bin. */
+function yard(base: Base, id: number, w: StatusWorld, title: ScreenLine): PieceStatus {
+  const y = base.yards.get(id)!, room = yardRoom(y.spec), l = yardLine(base, id, (i) => w.nameOf(i));
+  const state: ScreenLine = l.warn ? { text: l.text, warn: true } : { text: l.text };
+  const blocks: ScreenLine = { text: `Blocks ${y.blocks} / ${room}`, bar: Math.min(1, y.blocks / room) };
+  const world = [title, state, blocks], full = [state, blocks];
+  if (y.binBay >= 0) {
+    const kg = y.bin.kg(), ore: ScreenLine = { text: `Ore ${ofText(kg, T.yard.binKg, ' / ')}`, bar: Math.min(1, kg / T.yard.binKg) };
+    world.push(ore);
+    full.push(ore);
+  }
+  full.push({ text: `${netLine(base, id)} · ${kw1(MODULES.yardarm.kw)} while moving` });
+  return { kind: 'yard', name: '', world, full };
+}
+
 export function pieceStatus(base: Base, id: number, w: StatusWorld): PieceStatus | null {
   if (!base.screenShown(id)) return null;
   const kind = base.screenKindOf(id), name = pieceName(base, id);
@@ -249,6 +266,7 @@ export function pieceStatus(base: Base, id: number, w: StatusWorld): PieceStatus
     case 'storage': s = storage(base, id, w, title); break;
     case 'reactor': s = reactor(base, id, title); break;
     case 'enricher': s = enricher(base, id, w, title); break;
+    case 'yard': s = yard(base, id, w, title); break;
     default: s = lift(base, base.getLift(id)!, w, title);
   }
   s.name = name;

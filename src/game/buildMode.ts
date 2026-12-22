@@ -13,10 +13,11 @@ import { disposeGeometry, type ModelMaterials } from './itemModels';
 import { writeCable } from './solarRows';
 import { liftTop } from './lift';
 import {
-  buildHatch, buildLiftGhost, buildModule, buildPole, buildPoleLamp, buildWallLamp, ghostMaterial, ghostWireMaterial, mountOn, paintGhost, setLegs, setScreenShown, type ModuleModel,
+  buildHatch, buildLiftGhost, buildModule, buildPadGhost, buildPole, buildPoleLamp, buildWallLamp, ghostMaterial, ghostWireMaterial, mountOn, paintGhost, setLegs, setScreenShown, type ModuleModel,
 } from './moduleModels';
 import type { Solidity } from './player';
 import type { Cell } from './rooms';
+import { planYard, type YardEnv, type YardPlacement } from './yardPlan';
 
 const B = T.base;
 const STEP = (B.turnStep * Math.PI) / 180;
@@ -31,7 +32,7 @@ export type BuildPlacement = Placement | HatchPlacement | BeltPlacement | PolePl
 /** Which ghost model a placement needs: a bracket's differs from a floor pole's. */
 type GhostKind = BuildKind | 'bracket';
 /** A ghost: its model, a machine's legs and body, and a lift's run (scaled up its shaft) and tower (lifted to its top). */
-interface Ghost { root: THREE.Object3D; model: ModuleModel | null; run?: THREE.Object3D; tower?: THREE.Object3D }
+interface Ghost { root: THREE.Object3D; model: ModuleModel | null; pad?: ReturnType<typeof buildPadGhost>; run?: THREE.Object3D; tower?: THREE.Object3D }
 /** The most planned wires a ghost shows. */
 const GHOST_WIRES = 16;
 
@@ -53,6 +54,8 @@ export interface BuildEnv {
   decor?: (p: BuildPlacement) => string | null;
   /** The middle of the untapped vent a vent tap aimed at `at` snaps onto, or null (design, 8). */
   vent?: (at: Vec3) => Vec3 | null;
+  /** How a storage yard's pad reads a cell (left out, no yard is planned level). */
+  padCell?: YardEnv['cell'];
 }
 
 /**
@@ -195,7 +198,7 @@ export class BuildMode {
   turn(step: number): void {
     if (!step) return;
     const s = Math.sign(step);
-    this.yaw = this.kind === 'hatch' || this.kind === 'belt' || this.kind === 'upbelt' ? Math.round(this.yaw / QUARTER) * QUARTER + s * QUARTER : snapYaw(this.yaw + s * STEP);
+    this.yaw = this.kind === 'hatch' || this.kind === 'belt' || this.kind === 'upbelt' || this.kind === 'yardarm' ? Math.round(this.yaw / QUARTER) * QUARTER + s * QUARTER : snapYaw(this.yaw + s * STEP);
   }
 
   /**
@@ -250,6 +253,8 @@ export class BuildMode {
         : isLift ? planLift(base, hit, env.lift!, kind === 'biglift' ? 2 : 1, dir)
         // A solar array near a row's end snaps into line (solar rows), built or moved.
         : kind === 'solar' ? planSolar(base, hit, this.yaw, env.place)
+        // A storage yard on its pad, in quarter turns (storage yard design).
+        : kind === 'yardarm' ? planYard(base, hit, this.yaw, this.yardOf(env))
         : plan(base, kind, hit, this.yaw, env.place);
       if (this.placement && !this.placement.why && env.decor) {
         const why = env.decor(this.placement);
@@ -260,9 +265,12 @@ export class BuildMode {
     return this.placement;
   }
 
+  private yardOf(env: BuildEnv): YardEnv {
+    return { ...env.place, cell: env.padCell ?? (() => 'unknown') };
+  }
+
   dispose(): void {
-    this.detach(this.ghost.root);
-    disposeGeometry(this.ghost.root);
+    this.freeGhost();
     this.material.dispose();
     this.detach(this.wires);
     this.wires.geometry.dispose();
@@ -273,8 +281,7 @@ export class BuildMode {
     const kind: GhostKind = p.kind === 'pole' && p.bracket ? 'bracket' : p.kind === 'belt' && p.up ? 'upbelt'
       : p.kind === 'lift' && p.size === 2 ? 'biglift' : p.kind;
     if (this.ghostKind !== kind) {
-      this.detach(this.ghost.root);
-      disposeGeometry(this.ghost.root);
+      this.freeGhost();
       this.ghostKind = kind;
       this.ghost = this.makeGhost(kind);
     }
@@ -308,6 +315,7 @@ export class BuildMode {
         setScreenShown(g.model, p.kind !== 'solar' || p.next === undefined);
       }
     }
+    if (g.pad && 'pad' in p) (p as YardPlacement).pad.forEach((look, i) => (g.pad!.cells[i].material = g.pad!.looks[look]));
     g.root.visible = true;
     this.material.color.setHex(p.why ? B.ghostBad : B.ghostOk);
     this.showWires(p, base);
@@ -340,6 +348,12 @@ export class BuildMode {
     lines.visible = k > 0;
   }
 
+  private freeGhost(): void {
+    this.detach(this.ghost.root);
+    disposeGeometry(this.ghost.root);
+    for (const m of this.ghost.pad?.looks ?? []) m.dispose();
+  }
+
   private makeGhost(kind: GhostKind): Ghost {
     const g: Ghost = kind === 'hatch' ? { root: buildHatch(this.mats).root, model: null } : kind === 'belt' ? { root: buildBeltMetre(this.mats), model: null }
       : kind === 'upbelt' ? { root: buildUpBeltMetre(this.mats), model: null }
@@ -351,6 +365,7 @@ export class BuildMode {
       return { root: m.root, model: m };
     })();
     paintGhost(g, this.material);
+    if (kind === 'yardarm') g.root.add((g.pad = buildPadGhost()).root);
     this.add(g.root, MODULE_KEY);
     return g;
   }

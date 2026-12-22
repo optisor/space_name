@@ -11,6 +11,7 @@ import type { Cargo } from './cargo';
 import { ArmInput, MachineArm, type ArmDrops, type ArmSite, type Want } from './machineArm';
 import { heldIn, kgIn, type OrderLine, type Orders } from './orders';
 import { takesItem } from './pieceSettings';
+import { yardFedBy } from './yardWork';
 
 const A = T.base.arm;
 const S = T.base.storage;
@@ -461,7 +462,8 @@ export class BaseArms {
     for (let i = 0; i < n; i++) this.endOf[i] = this.runEnd(i);
     const kinds = ['builder', 'port'] as const;
     for (let i = 0; i < n; i++) {
-      if (!net.isEnd(i)) continue;
+      // An end that feeds a storage yard's tray is the yard's: no arm takes from it.
+      if (!net.isEnd(i) || (this.base && yardFedBy(this.base, i))) continue;
       const p = net.top(i, this.at), y = p.y + half + A.over;
       let owner = NOBODY;
       for (const kind of kinds) {

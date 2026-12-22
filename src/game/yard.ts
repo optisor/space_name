@@ -55,7 +55,12 @@ export interface YardWorld {
   body(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean;
   /** Whether the wind is too strong to start anything. */
   windy(): boolean;
+  /** M the ground round the pad stands over it, which the arm must turn over too. */
+  rim(): number;
 }
+
+/** Where the claw folds to in a storm: in over the mast's foot. */
+const FOLD = { r: 2, h: 3 } as const;
 
 /** What stands in a bay: each column's height and how high it may go, its blocks by material, and its lowest block's. */
 export interface BayLook {
@@ -186,6 +191,9 @@ export class Yard {
   private scanAt = 0;
   private sinceScan = 0;
   private scanned = false;
+  /** Bays read since it was made: one a step, so the first look costs no hitch. */
+  private read = 0;
+  private rim = 0;
   /** Whether anything a save keeps changed; the session clears it. */
   dirty = false;
 
@@ -295,6 +303,17 @@ export class Yard {
     return k;
   }
 
+  /** Whether something on the tray waits to leave by a belt out. */
+  get sending(): boolean {
+    return this.tray.some((t) => t.out);
+  }
+
+  /** With no belt to leave by and nothing asked for, what waited to leave is put away again. */
+  keep(): void {
+    if (this.request) return;
+    for (const t of this.tray) t.out = false;
+  }
+
   /** Stops the request: what the claw already has still comes. */
   cancel(): void {
     this.request = null;
@@ -308,7 +327,7 @@ export class Yard {
 
   /** The plate's height at which its load passes `clear` over every tower. */
   private safe(): number {
-    let top = 1;
+    let top = Math.max(1, this.rim);
     for (const l of this.looks) top = Math.max(top, l.top);
     return top + Y.clear + 1;
   }
@@ -336,7 +355,6 @@ export class Yard {
 
   private lookAll(w: YardWorld): void {
     for (let i = 0; i < this.looks.length; i++) this.look(i, w);
-    this.scanned = true;
   }
 
   /** Plans the next job, if there is one. */
@@ -491,7 +509,13 @@ export class Yard {
       this.doing = 'far';
       return;
     }
-    if (!this.scanned) this.lookAll(w);
+    if (!this.scanned) {
+      this.look(this.read++, w);
+      this.doing = 'far';
+      if (this.read < this.looks.length) return;
+      this.rim = Math.min(this.spec.high, w.rim());
+      this.scanned = true;
+    }
     this.since += dt;
     this.sinceScan += dt;
     if (this.sinceScan >= Y.scanEvery) {
@@ -508,10 +532,13 @@ export class Yard {
       }
       if (!this.path.length) {
         if (w.windy()) {
-          this.doing = 'storm';
-          return;
-        }
-        this.plan(w);
+          if (Math.abs(this.r - FOLD.r) < 1e-6) {
+            this.doing = 'storm';
+            return;
+          }
+          this.path.push({ a: this.a, r: FOLD.r, h: Math.max(FOLD.h, this.h), act: null, t: 0 });
+        } else this.plan(w);
+        if (!this.path.length && Math.abs(this.r - PITCH) > 1e-6 && !w.windy()) this.home();
         if (!this.path.length) {
           this.doing = 'idle';
           return;

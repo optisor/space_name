@@ -15,6 +15,8 @@ import {
 import type { Cell } from './rooms';
 import type { Vec3 } from '../voxel/solidity';
 import type { ScreenLine } from './screens';
+import type { Yard, YardItem } from './yard';
+import { poseYard, type YardModel } from './yardModel';
 
 const B = T.base, P = T.power;
 type Add = (o: THREE.Object3D, key: string) => void;
@@ -241,6 +243,17 @@ export class BaseView {
   /** An extractor's or a storage unit's arm model, by its machine's id. */
   armOf(id: number): ArmModel | undefined {
     return this.arms.get(id);
+  }
+
+  /** Poses a storage yard's arm, its load, its tray and its bin as they are now. */
+  poseYard(id: number, y: Yard, dt: number, colour: (i: YardItem) => number): void {
+    const m = this.yardOf(id);
+    if (m) poseYard(m, y, dt, colour, this.mats);
+  }
+
+  /** A storage yard's moving parts, by its id. */
+  yardOf(id: number): YardModel | undefined {
+    return this.shown.get(id)?.model.yard;
   }
 
   /** A storage unit's light (logistics design, 3): amber when `full`, else green; nothing for another id. */

@@ -271,3 +271,23 @@
 .lp-stop.going { border-color: #7ff3ff; box-shadow: 0 0 8px #7ff3ff66; }
 .lp-stop.going::after { content: 'going'; position: absolute; right: 10px; color: #7ff3ff; font-weight: 400; }
 .lp-power { color: #ff8a80; font-size: 12px; }
+/* The storage yard's computer (storage yard design): the pad from above beside what it holds. */
+.ys { display: flex; gap: 18px; pointer-events: auto; }
+.ys-side { display: flex; flex-direction: column; gap: 6px; }
+.ys-map { display: grid; grid-template: repeat(3, 74px) / repeat(3, 74px); gap: 8px; }
+.ys-place { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 2px; text-align: center; text-shadow: none; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 4px; overflow: hidden; }
+.ys-place b { font-size: 16px; }
+.ys-place span { font-size: 11px; line-height: 1.1; }
+.ys-place.arm { color: #10131a; background: #d9a441; border-radius: 50%; }
+.ys-place.tray { border: 2px dashed #e2c230; }
+.ys-list { display: grid; grid-template-columns: repeat(3, 92px); gap: 6px; max-height: 236px; overflow-y: auto; align-content: start; }
+.ys-card { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 3px; font: inherit; font-size: 12px; color: #f4f6ff; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 4px; cursor: pointer; }
+.ys-card img { width: 46px; height: 46px; object-fit: contain; }
+.ys-card.on { border-color: #5dff8f; box-shadow: 0 0 6px #5dff8f66; }
+.ys-card b { font-size: 15px; }
+.ys-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ys-top { font-size: 11px; color: #ffe38a; }
+.ys-typed { width: 52px; font: inherit; font-size: 12px; padding: 3px 6px; color: #f4f6ff; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 3px; }
+.ys-send:not(:disabled) { color: #e9fff0; background: #1f7a4a; border-color: #2f9a5e; }
+.ys-list .ys-note { grid-column: 1 / -1; }
+.ys-note { min-height: 16px; font-size: 12px; color: #ffe38a; }
