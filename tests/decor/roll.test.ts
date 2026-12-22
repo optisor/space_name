@@ -4,9 +4,9 @@ import { DecorField } from '../../src/decor/field';
 import { KIND, KINDS } from '../../src/decor/kinds';
 import { Roller, rollRoom, rolls, type RollWorld } from '../../src/decor/roll';
 import { BIG, SMALL, type DecorWorld } from '../../src/decor/scatter';
-import { H, KIND_AT, R, STRIDE, X, Y, Z, reachOf } from '../../src/decor/shape';
+import { H, KIND_AT, LIFT, R, STRIDE, X, Y, Z, reachOf } from '../../src/decor/shape';
 import { DecorState } from '../../src/decor/state';
-import { REGOLITH } from '../../src/geology/materials';
+import { REGOLITH, SANDSTONE } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
 
 const RL = T.decor.roll;
@@ -558,5 +558,24 @@ describe('a roll through scree (mountain decor design, 1)', () => {
     expect(1080 - c.f.arr[c.f.off + X]).toBeGreaterThan(0);
     expect(gap).toBeGreaterThan(reach + c.r - 1e-3);
     expect(gap).toBeLessThan(reach + c.r + 0.1);
+  });
+});
+
+describe('concretions on a slope (vent slope fix)', () => {
+  it('rolls a concretion on a 30 degree slope as on flat ground: it is never sunk, only its height decides', () => {
+    const t = Math.tan((30 * Math.PI) / 180), g = (x: number) => -t * x;
+    const w = { ...world(g), site: (x: number) => ({ material: SANDSTONE, slope: 30, height: g(x) }), palette: ['stormpearl'] };
+    const f = new DecorField(w);
+    f.want(1010, 1010, 0);
+    const { data, ids } = f.liveSquare(50, 50, SMALL);
+    let seen = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const o = i * STRIDE;
+      if (data[o + KIND_AT] !== KIND.concretion) continue;
+      seen++;
+      expect(data[o + LIFT]).toBe(0);
+      expect(rolls(f, ids[i])).toBe(data[o + H] >= T.decor.step && data[o + H] <= T.decor.knee);
+    }
+    expect(seen).toBeGreaterThan(0);
   });
 });

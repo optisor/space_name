@@ -6,7 +6,7 @@ import type { Deposit } from '../geology/systems/types';
 import type { Landform } from '../landforms/types';
 import type { RockStyle } from '../render/presets';
 import { chaosStrength, moreDensityAt, rimStrength, ss, type SiteFn } from './density';
-import { KIND } from './kinds';
+import { KIND, KINDS } from './kinds';
 import { FLAT, LAYERED, atFaultFoot, cellLook, familyAt, mountainsNear, newLook, type Family } from './mountain';
 import { BOX_W, GROUP, STRIDE, rockDome, sinkUnder } from './shape';
 import { THEMES, rockAxesFor, shapeCode, skew, themeAt } from './themes';
@@ -119,10 +119,11 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass,
   /**
    * A piece of a plain shape: radius r, height h; its size (for the drawing rings) is its width or height, the larger.
    * On a slope its flat base is sunk to the lowest ground under it (a negative lift) and it is that much taller, so its
-   * top stays h over its middle's ground and no edge of it hangs over the ground downhill.
+   * top stays h over its middle's ground and no edge of it hangs over the ground downhill. A kind that rolls (a
+   * concretion: a dome, its underside barely shows) is never sunk, so it can still be kicked down the slope.
    */
   const plain = (x: number, z: number, r: number, h: number, yaw: number, shade: number, kind: number, side = 0, group = out.n): number => {
-    const y = w.height(x, z), sink = sinkUnder(w.height, x, z, r, yaw, false);
+    const y = w.height(x, z), sink = KINDS[kind].rolls ? 0 : sinkUnder(w.height, x, z, r, yaw, false);
     return out.push(x, y, z, r, h + sink, sink > 0 ? -sink : 0, yaw, 0.5, shade, kind, shapeCode(side, themeAt(w.seed, x, z)), group, Math.max(2 * r, h), y);
   };
   /** n rock-look pieces of a kind over the cell at (cx, cz), sizes by the law from lo to hi, buried f0 to f1, of a theme (-1: the area's). */

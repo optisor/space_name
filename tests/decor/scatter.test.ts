@@ -333,7 +333,6 @@ describe('pieces standing on slopes (vent slope fix)', () => {
       [slope(40, 'moon'), BIG, [KIND.geode]],
       [slope(40, 'giant', BASALT), BIG, [KIND.basalt]],
       [slope(30, 'storm', SANDSTONE), BIG, [KIND.pillar]],
-      [slope(40, 'storm', SANDSTONE, { palette: ['stormpearl'] }), SMALL, [KIND.concretion]],
       [slope(9, 'ice', ICE), BIG, [KIND.iceSpike]],
     ];
     for (const [w, pass, want] of cases) {
@@ -343,6 +342,15 @@ describe('pieces standing on slopes (vent slope fix)', () => {
         expect(p[Y] + p[LIFT], `kind ${p[KIND_AT]} foot`).toBeLessThanOrEqual(lowest(w, p[X], p[Z], p[R]) + 1e-3);
         for (const [x, y, z] of baseVerts(p, n, w.seed)) expect(y, `kind ${p[KIND_AT]} base`).toBeLessThanOrEqual(w.height(x, z) + 1e-3);
       }
+    }
+  });
+
+  it('never sinks a kind that rolls (a concretion), so it can still be kicked down a slope', () => {
+    const got = rows(slope(30, 'storm', SANDSTONE, { palette: ['stormpearl'] }), SMALL, true, 50, 6).filter((p) => p[KIND_AT] === KIND.concretion);
+    expect(got.length).toBeGreaterThan(3);
+    for (const p of got) {
+      expect(p[LIFT]).toBe(0);
+      expect(p[H]).toBeCloseTo(0.7 * p[R], 5);
     }
   });
 

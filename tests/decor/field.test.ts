@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { DecorField, type DecorHit } from '../../src/decor/field';
 import { KIND } from '../../src/decor/kinds';
-import { BIG, ID_SPAN, SMALL, WRECK_BASE, squareOf, type DecorWorld } from '../../src/decor/scatter';
+import { BIG, ID_SPAN, SMALL, WRECK_BASE, scatterSquare, squareOf, type DecorWorld } from '../../src/decor/scatter';
 import { H, KIND_AT, LIFT, R, STRIDE, X, Y, Z } from '../../src/decor/shape';
 import { DecorState } from '../../src/decor/state';
-import { REGOLITH, SANDSTONE } from '../../src/geology/materials';
+import { REGOLITH } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
 
 const world = (over: Partial<DecorWorld> = {}): DecorWorld => ({
@@ -132,17 +132,21 @@ describe('DecorField (surface decor design, 1, 4 and 11)', () => {
     expect(hit && f.live(hit.id)).toBe(true);
   });
 
-  it('steps over a low piece sunk into a slope, as on flat ground: what counts is what stands over its middle', () => {
-    const t = Math.tan((40 * Math.PI) / 180), g = (x: number) => -t * x;
-    const f = new DecorField(world({ site: (x) => ({ material: SANDSTONE, slope: 40, height: g(x) }), height: g, palette: ['stormpearl'] }));
-    f.want(1010, 1010, 0);
-    const { data, ids } = f.liveSquare(50, 50, SMALL);
+  it('counts a piece sunk into a slope by what stands over its middle, for stepping over', () => {
+    const t = Math.tan((40 * Math.PI) / 180), g = (x: number) => -t * x, pads = [{ x: 2000, z: 2000, radius: 6 }];
+    const f = new DecorField(world({ typeId: 'giant', style: WORLD_LOOKS.giant.rocks, site: (x) => ({ material: REGOLITH, slope: 40, height: g(x) }), height: g, pads }));
     let seen = 0;
-    for (let i = 0; i < ids.length; i++) {
-      const o = i * STRIDE;
-      if (data[o + KIND_AT] !== KIND.concretion || data[o + H] < T.decor.step) continue;
-      seen++;
-      expect(f.closer(NaN, NaN, data[o + X], data[o + Z], 0.01, -1)).not.toBe(ids[i]);
+    for (let si = 93; si < 107; si++) for (let sk = 93; sk < 107; sk++) {
+      const a = scatterSquare(f.world, si, sk, BIG);
+      for (let o = 0; o < a.length; o += STRIDE) {
+        if (a[o + KIND_AT] !== KIND.vent || !(a[o + LIFT] < 0)) continue;
+        const id = squareOf(f.world, si, sk) * ID_SPAN + o / STRIDE, x = a[o + X], z = a[o + Z], stand = a[o + H] + a[o + LIFT];
+        f.want(x, z, 0);
+        seen++;
+        // Taller than `over` by its standing part it blocks; lower than `over` by it, though its sunk height is not, it is passed.
+        expect(f.closer(NaN, NaN, x, z, 0.01, -1, stand - 0.01)).toBeGreaterThanOrEqual(0);
+        expect(f.closer(NaN, NaN, x, z, 0.01, -1, stand + 0.01)).not.toBe(id);
+      }
     }
     expect(seen).toBeGreaterThan(0);
   });

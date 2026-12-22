@@ -3,7 +3,7 @@ import { TUNING as T } from '../data/tuning';
 import { DecorField, type DecorHit } from '../decor/field';
 import { KIND, KINDS, WORLD_ROCK } from '../decor/kinds';
 import { BIG, perSide, SMALL } from '../decor/scatter';
-import { H, KIND_AT, LIFT, reachOf, STRIDE, topOf, X, Y, Z } from '../decor/shape';
+import { H, KIND_AT, LIFT, reachOf, standOf, STRIDE, topOf, X, Y, Z } from '../decor/shape';
 import { decorPickups, lumpSpots } from '../decor/yield';
 import type { DecorState } from '../decor/state';
 import { REGOLITH } from '../geology/materials';
@@ -1703,10 +1703,11 @@ export class PlanetScene {
     if (!o || !f) return;
     const d = laser ? this.decorHit : null, decor = this.decor;
     if (d && decor && decor.locate(d.id)) {
-      const ar = decor.arr, k = decor.off, w = reachOf(ar, k) * 2, h = ar[k + H];
+      // Round the part that stands over the ground (a piece sunk into a slope from its middle's ground up).
+      const ar = decor.arr, k = decor.off, w = reachOf(ar, k) * 2, h = standOf(ar, k);
       o.visible = true;
       f.visible = false;
-      o.position.set(ar[k + X], ar[k + Y] + ar[k + LIFT] + h / 2, ar[k + Z]);
+      o.position.set(ar[k + X], ar[k + Y] + Math.max(0, ar[k + LIFT]) + h / 2, ar[k + Z]);
       o.scale.set(w, h, w);
       return;
     }
