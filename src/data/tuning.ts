@@ -649,6 +649,36 @@ export const TUNING = {
       wild: 0.02,              // share of states called very wrong: a storm that never comes, or comes unforecast
     },
   },
+  // Space weather, geysers and burying (day and night design, 9).
+  space: {
+    // One spell at most in each stretch of `every` s, with this chance; mins: how long, minutes; ramp: s it takes to
+    // rise and to fall.
+    solar: { every: 7200, chance: 0.5, mins: [6, 14], ramp: 60, power: 0.15 }, // power: share more the panels give
+    meteors: {
+      every: 9000, chance: 0.45, mins: [5, 12], ramp: 45,
+      streak: 1.6,             // s between shooting stars at the height of a shower
+      strike: 75,              // s between impacts near you at its height
+      range: [60, 220],        // m from you an impact lands
+      clear: 60,               // m kept clear of you, the lander, the mule, bodies and every base piece
+      size: [2, 4],            // m across, the crater
+    },
+    dose: {
+      full: 240,               // s in the open at a storm's height that reach the limit
+      fade: 7200,              // s out of it that clear a full dose
+      most: 1.25,              // the dose stops here, so shelter can still bring it under the limit
+      sicken: 1500,            // s past the limit before death
+    },
+    geyser: {
+      every: [240, 600],       // s between one vent's eruptions
+      blow: 40, ramp: 4,       // s one lasts, and s it takes to rise and to fall
+      range: 400,              // m from you they are drawn within
+      drops: 2,                // loose water-ice pieces an eruption leaves near a vent you are near
+      dropRange: 120,          // m from you a vent must be to leave any
+      dropMost: 12,            // pieces lying about at most before it leaves no more
+      frost: 14,               // m round the vent the frost falls
+    },
+    bury: { full: 900, sink: 0.5 }, // s of full dust storm that bury an item, and the share of its height it sinks
+  },
   // Surface decor (surface decor design). Densities are per hectare, sizes in m.
   decor: {
     gen: 4,                  // scatter version, saved with the changes: raise it with any change here that moves pieces (4: mountain decor)
