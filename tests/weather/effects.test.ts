@@ -134,12 +134,13 @@ describe('the wind and the mule (day and night design, 7)', () => {
   });
   it('a gust does not clear a stuck mule, so it is said once', () => {
     const m = new Mule(0, 0, 0), walls = (x: number, y: number, z: number) => (y < 0 || (y < 6 && Math.max(Math.abs(x), Math.abs(z)) > 2) ? 1 : -1);
-    const ground = { height: (x: number, z: number) => (Math.max(Math.abs(x), Math.abs(z)) > 2 ? 6 : 0) };
+    // Its planner is told the way is flat, so it keeps trying the walls: stuck, not waiting.
+    const ground = { height: () => 0 };
     m.jets.tier = 0;
     let rises = 0, was = false, gusts = 0;
     for (let i = 0; i < 90 / DT; i++) {
-      m.wind.x = i * DT > 20 && (i * DT) % 14 < 4 ? 2.4 : 0;
-      m.step(DT, { x: 0, y: 6, z: -40 }, walls, ground, 3.8);
+      m.wind.x = i * DT > 20 && (i * DT) % 24 < 4 ? 2.4 : 0;
+      m.step(DT, { x: 0, y: 0, z: -40 }, walls, ground, 3.8);
       if (m.gusted) gusts++;
       if (m.stuck && !was) rises++;
       was = m.stuck;
