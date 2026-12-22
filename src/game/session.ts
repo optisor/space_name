@@ -93,7 +93,7 @@ import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
 import { lineWait, orderItemOf, type OrderLine } from './orders';
 import { Oxygen } from './oxygen';
-import { dropMessage, dropPrompt, fTarget, formatMass, itemColour, itemName, placeFrom, placeMaterials, routeDrop, type DropRoute } from './pickup';
+import { dropMessage, dropPrompt, fTarget, formatMass, itemColour, itemName, placeFrom, placeMaterials, routeDrop, type DropCheck, type DropRoute } from './pickup';
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import type { GameSaves } from './saving';
@@ -238,6 +238,10 @@ const NO_ROOM = 'No room here: step away from the machines and the lander';
 const SCREENS: Record<ScreenId, (s: ScreenState) => ScreenLine[]> = {
   hold: holdScreen, stores: storesScreen, life: lifeScreen, power: powerScreen, equip: equipScreen, planet: planetScreen, forecast: forecastScreen,
 };
+
+/** F's route for an aimed drop, and what it is worked out from: one each, reused (the HUD asks every frame). */
+const DROP_CHECK: DropCheck = { kg: 0, beltFree: false, muleNear: false, muleFreeKg: 0, muleLimitKg: 0 };
+const DROP_ROUTE: { route: DropRoute; metre: number } = { route: 'stays', metre: -1 };
 
 /**
  * One visit on foot (on-foot design, section 4; gear design): the player beside the lander on a pad, walking, digging,
@@ -2013,13 +2017,21 @@ export class GameSession {
 
   /**
    * Where F sends the lying drop `d` of `kg` (F to belt), with the belt metre it would hop to (−1 when not the belt): the
-   * free metre nearest you within T.belts.fReach, or the next free one back up its run, for a drop no arm has claimed.
+   * free metre on the run of the metre nearest you within T.belts.fReach (BeltNet.freeNear), for a drop no arm has
+   * claimed. Written into one shared object, so the HUD asking each frame allocates nothing.
    */
   private dropRoute(d: Drop, kg: number): { route: DropRoute; metre: number } {
     const net = this.arms?.net, drops = this.scene.dig?.drops, pl = this.player, cargo = this.mule.cargo;
     const metre = net && drops && drops.owner(d.id) === NO_OWNER ? net.freeNear(pl.x, pl.y, pl.z, T.belts.fReach) : -1;
-    const route = routeDrop({ kg, beltFree: metre >= 0, muleNear: this.muleNear(), muleFreeKg: cargo.free(), muleLimitKg: cargo.limitKg });
-    return { route, metre };
+    const c = DROP_CHECK;
+    c.kg = kg;
+    c.beltFree = metre >= 0;
+    c.muleNear = this.muleNear();
+    c.muleFreeKg = cargo.free();
+    c.muleLimitKg = cargo.limitKg;
+    DROP_ROUTE.route = routeDrop(c);
+    DROP_ROUTE.metre = metre;
+    return DROP_ROUTE;
   }
 
   /**

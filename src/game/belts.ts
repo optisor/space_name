@@ -425,23 +425,34 @@ export class BeltNet {
   }
 
   /**
-   * Where F puts a drop (F to belt): the flat or ramp metre whose top middle is nearest (x, y, z), within `reach`; when
-   * a rider is on it, the next free metre back up its run (at a join, the feeder carrying straight on, else the first),
-   * never an upright one. −1 when no flat or ramp metre is within reach, or that run is full back to its start.
-   * Allocates nothing.
+   * Where F puts a drop (F to belt): on the run of the flat or ramp metre whose top middle is nearest (x, y, z) within
+   * `reach`, the free metre nearest the point, looked for back up the run (at a join, the feeder carrying straight on,
+   * else the first) and on down it to its end, never past an upright metre and never farther than `within` from the
+   * point; ties go upstream. −1 when no flat or ramp metre is within reach or none on its run is free. Allocates nothing.
    */
-  freeNear(x: number, y: number, z: number, reach: number): number {
+  freeNear(x: number, y: number, z: number, reach: number, within: number = T.belts.fWithin): number {
+    const n = this.ids.length, d2 = (i: number) => (this.ax[i] - x) ** 2 + (this.ay[i] - y) ** 2 + (this.az[i] - z) ** 2;
     let best = -1, bd = reach * reach;
-    for (let i = 0; i < this.ids.length; i++) {
-      if (this.upm[i]) continue;
-      const dx = this.ax[i] - x, dy = this.ay[i] - y, dz = this.az[i] - z, d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 <= bd) (best = i, bd = d2);
+    for (let i = 0; i < n; i++) if (!this.upm[i] && d2(i) <= bd) (best = i, bd = d2(i));
+    if (best < 0) return -1;
+    let out = -1, od = within * within + 1e-9;
+    for (let i = best, k = 0; i >= 0 && k < n; k++, i = this.upstream(i)) if (this.freeFor(i) && d2(i) < od) (out = i, od = d2(i));
+    for (let i = this.nxt[best], k = 0; i >= 0 && !this.upm[i] && k < n; k++, i = this.nxt[i]) if (this.freeFor(i) && d2(i) < od) (out = i, od = d2(i));
+    return out;
+  }
+
+  /**
+   * Whether a drop F puts on metre i would sit clear: no rider on it, and none behind on a feeder so far along that it
+   * would be within a drop's size of it (it waits where it is behind a hopper).
+   */
+  private freeFor(i: number): boolean {
+    if (this.rider[i]) return false;
+    const at = this.feedAt[i], lim = 1 - T.blockDig.dropSize;
+    for (let k = 0; k < this.feeds[i]; k++) {
+      const f = this.feed[at + k];
+      if (this.rider[f] && this.prog[f] > lim) return false;
     }
-    for (let i = best, k = 0; i >= 0 && k < this.ids.length; k++) {
-      if (!this.rider[i]) return i;
-      i = this.upstream(i);
-    }
-    return -1;
+    return true;
   }
 
   /** The flat or ramp metre feeding metre i: one carrying straight on into it first, else its first feeder; −1 for none. */

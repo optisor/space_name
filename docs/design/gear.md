@@ -53,11 +53,13 @@ that shows and manages all of this comes next, in its own design.
 
 - Drops lie where they fall and are never collected on their own. Aim at one (the same ray as the tools, out to the
   hand reach of 7 m) and the HUD shows its name and mass under the crosshair: "Granite block · 2.7 t".
-- F takes the aimed drop:
-  - a drop the suit can bear within its limit goes into the backpack;
-  - otherwise it goes into the mule, if the mule is within 8 m and has room;
-  - otherwise a message says why: "Too heavy to carry: bring the mule closer", "Mule full (9.2 of 10 t)", or
-    "Suit at its limit".
+- F takes the aimed block or ore lump (changed by F to belt, 2026-12-22; see logistics.md, section 4):
+  - onto a conveyor belt within 4 m of you, when its run has a free metre;
+  - otherwise into the mule, if the mule is within 8 m and has room;
+  - otherwise it stays, and a message says why: "No belt or mule near: the granite block stays", "Mule full (9.2 of
+    10 t)" or "Too heavy even for the mule (12 t)".
+  - Blocks and ore never go into the backpack from the ground; it is for tools, packs and charges (and, later,
+    artifacts). Tools, packs and charges go to a free hand, the belt or the backpack.
 - The viewer keeps its automatic pickup into its stock (it is a developer tool).
 
 ## 4. The suit's load

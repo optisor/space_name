@@ -462,6 +462,7 @@ export const TUNING = {
     upKit: 30,       // upright belt metres in the starter kit (mines stage 3)
     upRise: 0.6,     // share of a column's top metre spent rising to its lip before tipping forward onto the belt in front
     fReach: 4,       // m from you to a belt metre within which F puts an aimed block or lump onto the belt, not the mule
+    fWithin: 6,      // m from you the belt metre F puts it on may be, looking along the run from the nearest
     hopTime: 0.5,    // s a block F puts on a belt takes to hop over to it
     hopArc: 0.8,     // m the hop rises over the straight line between where it lay and the belt's top, at its middle
   },

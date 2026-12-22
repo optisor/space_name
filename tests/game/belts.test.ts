@@ -633,6 +633,42 @@ describe('F puts a drop onto a nearby belt (F to belt)', () => {
     expect(net.freeNear(2.5, 0, 1.5, R)).toBe(-1);
   });
 
+  const loose = (drops: Drops, x = 0, z = 3) => {
+    drops.put([{ kind: 'block', material: GRANITE, slot: 0, tonnes: 0 }], [{ x, y: 0.6, z }]);
+    return drops.items[drops.items.length - 1];
+  };
+
+  it('takes the free metre nearest you either way along the run when the nearest is taken (ties: upstream)', () => {
+    const { drops, net } = ground();
+    net.load(row(5), drops);
+    // A hopping rider holds metre 2 still.
+    expect(net.hop(loose(drops), 2, drops)).toBe(true);
+    expect(net.freeNear(2.9, 0, 1.5, R)).toBe(3);
+    expect(net.freeNear(2.1, 0, 1.5, R)).toBe(1);
+    expect(net.freeNear(2.5, 0, 1.5, R)).toBe(1);
+  });
+
+  it('goes no farther along the run than fWithin from you: past it, none', () => {
+    const { drops, net } = ground();
+    net.load(row(10), drops);
+    for (let i = 3; i < 10; i++) expect(net.hop(loose(drops, i), i, drops)).toBe(true);
+    // Metres 0 to 2 are free but more than fWithin away.
+    expect(net.freeNear(9.5, 0, 1.5, R)).toBe(-1);
+    expect(net.freeNear(6.5, 0, 1.5, R)).toBe(2);
+  });
+
+  it('skips a free metre a rider behind is about to enter, so the hopper never lands on it', () => {
+    const { drops, net } = ground();
+    net.load(row(3), drops);
+    net.accept(put(drops), 0, 7);
+    frames(net, drops, 15);
+    // 0.25 m along metre 0: metre 1 is free to take.
+    expect(net.freeNear(1.5, 0, 1.5, R)).toBe(1);
+    frames(net, drops, 39);
+    // 0.9 m along: a block put on metre 1 would sit inside it.
+    expect(net.freeNear(1.5, 0, 1.5, R)).toBe(2);
+  });
+
   it('never picks an upright metre: the nearest flat one within reach instead', () => {
     const { drops, net } = ground();
     net.load([{ ...belt(0, 0, 0, 1), up: true }, belt(2, 0, 0, 1), belt(3, 0, 0, 1)], drops);
