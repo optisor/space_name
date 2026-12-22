@@ -1082,9 +1082,15 @@ export class PlanetScene {
     this.movedState = decor.state;
     this.movedRevision = decor.state.revision;
     this.movedAt.copy(cam);
-    // A piece that stopped rolling leaves its own mesh and joins the moved layer.
+    // A piece that stopped rolling leaves its own mesh and joins the moved layer; one that stopped past the layer's reach
+    // keeps its mesh till the camera comes near (mountain decor design, 1), the latest roll cap of them at most.
+    const range = T.decor.rings.mid, past = (id: number) =>
+      decor.live(id) && decor.locate(id) && Math.hypot(decor.arr[decor.off + X] - cam.x, decor.arr[decor.off + Z] - cam.z) > range;
+    let drop = -T.decor.roll.max;
+    for (const id of this.rolling.keys()) if (!decor.isRolling(id) && past(id)) drop++;
     for (const [id, g] of this.rolling) {
       if (decor.isRolling(id)) continue;
+      if (past(id) && drop-- <= 0) continue;
       this.scene.remove(g);
       disposeRolling(g);
       this.rolling.delete(id);

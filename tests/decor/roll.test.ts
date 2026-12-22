@@ -297,15 +297,31 @@ describe('a long roll (mountain decor design, 1)', () => {
     for (const [x0, , x1] of changes) expect(x1 - x0).toBeLessThan(2);
   });
 
-  it('stops at the edge of the loaded ground', () => {
+  it('rolls on past the edge of the loaded ground on the planet\'s own height, and rests on it', () => {
     const c = downhillRock();
+    // Below x 1100 the ground is not loaded (NaN): never dug there, so the planet's height is its ground.
     const w: RollWorld = { solid: (x, y) => (x > 1100 ? NaN : y - fall(x) < 0 ? 1 : -1), gravity: 3.8, body: null };
     const roll = kickDown(c, w);
     expect(roll.list.length).toBe(0);
     c.f.locate(c.id);
+    const x = c.f.arr[c.f.off + X], y = c.f.arr[c.f.off + Y], z = c.f.arr[c.f.off + Z];
+    expect(x).toBeGreaterThan(1160);
+    expect(x).toBeLessThan(1200);
+    expect(y).toBeCloseTo(-105, 3);
+    expect(c.f.solidAt(x, y + 0.05, z)).toBe(true);
+  });
+
+  it('stops against a placed block on unloaded ground', () => {
+    const c = downhillRock();
+    // A block (solid 1) standing on the unloaded ground at x 1130.
+    const w: RollWorld = {
+      solid: (x, y) => (x >= 1130 && x < 1131 && y < fall(x) + 2 ? 1 : x > 1100 ? NaN : y - fall(x) < 0 ? 1 : -1), gravity: 3.8, body: null,
+    };
+    kickDown(c, w);
+    c.f.locate(c.id);
     const x = c.f.arr[c.f.off + X];
-    expect(x + c.r * 0.95).toBeLessThanOrEqual(1100 + 1e-3);
-    expect(x + c.r * 0.95).toBeGreaterThan(1099.9);
+    expect(x + c.r * 0.95).toBeLessThanOrEqual(1130 + 1e-3);
+    expect(x + c.r * 0.95).toBeGreaterThan(1129.9);
   });
 
   it('stops against a piece as tall as itself, and rolls over a lower one without moving it', () => {

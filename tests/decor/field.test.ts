@@ -267,15 +267,20 @@ describe('DecorField (surface decor design, 1, 4 and 11)', () => {
 
   it('builds the square a rolling piece asks for first, and says which squares are indexed (mountain decor design, 1)', () => {
     const f = new DecorField(world());
-    f.want(1010, 1010, 0);
+    // The outer ring round (1010, 1010) queued, then a far square asked for.
+    f.want(1010, 1010, 48);
     expect(f.indexedAt(1010, 1010)).toBe(true);
+    expect(f.indexedAt(1060, 1010)).toBe(false);
     expect(f.indexedAt(1510, 1510)).toBe(false);
     expect(f.indexedAt(-5, 10)).toBe(false);
     expect(f.request(1510, 1510)).toBe(true);
     expect(f.request(-5, 10)).toBe(false);
     expect(f.request(10, 4005)).toBe(false);
-    f.work(1000);
+    // A budget of one build: the asked-for square first, the ring still waiting.
+    let t = 0;
+    f.work(2, () => t++);
     expect(f.indexedAt(1510, 1510)).toBe(true);
+    expect(f.indexedAt(1060, 1010)).toBe(false);
     const { data, ids } = f.liveSquare(75, 75, BIG);
     expect(ids.length).toBeGreaterThan(0);
     expect(f.near(data[X], data[Z], 0.01, []).includes(ids[0])).toBe(true);

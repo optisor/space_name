@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
 import { DecorField } from '../../src/decor/field';
 import { KIND } from '../../src/decor/kinds';
 import { BIG, type DecorWorld } from '../../src/decor/scatter';
@@ -47,5 +48,42 @@ describe('drawing rolling decor (procedural decor design, 4)', () => {
     expect(rolling.has(id)).toBe(false);
     expect(scene.children).not.toContain(g);
     expect((s.moved as DecorMesh[]).some((d) => Array.from(d.ids).includes(id))).toBe(true);
+  });
+
+  it('keeps drawing a rock that stopped past the moved layer by its own mesh until the camera comes near, then hands it over', () => {
+    const { s, call, decor, scene, kit } = bare(), { data, ids } = decor.liveSquare(50, 50, BIG);
+    let i = 0;
+    while (data[i * STRIDE + KIND_AT] !== KIND.rock) i++;
+    const id = ids[i], x = data[i * STRIDE + X], z = data[i * STRIDE + Z];
+    decor.move(id, x + 0.3, z, [0, 0, 0, 1], true);
+    call('rollDrawn', id, [0, 0, 0, 1]);
+    const rolling = s.rolling as Map<number, THREE.Group>, g = rolling.get(id)!;
+    decor.settle(id);
+    const far = T.decor.rings.mid + 50;
+    call('rebuildMoved', decor, kit, new THREE.Vector3(x - far, 0, z));
+    // Too far for the moved layer: still drawn, by its own mesh.
+    expect(rolling.get(id)).toBe(g);
+    expect(scene.children).toContain(g);
+    expect((s.moved as DecorMesh[]).some((d) => Array.from(d.ids).includes(id))).toBe(false);
+    call('rebuildMoved', decor, kit, new THREE.Vector3(x, 0, z));
+    expect(rolling.has(id)).toBe(false);
+    expect(scene.children).not.toContain(g);
+    expect((s.moved as DecorMesh[]).some((d) => Array.from(d.ids).includes(id))).toBe(true);
+  });
+
+  it('keeps at most a roll cap of far rocks drawn by their own meshes', () => {
+    const { s, call, decor, scene, kit } = bare(), { data, ids } = decor.liveSquare(50, 50, BIG);
+    const rocks: number[] = [];
+    for (let i = 0; i < ids.length && rocks.length < T.decor.roll.max + 3; i++) if (data[i * STRIDE + KIND_AT] === KIND.rock) rocks.push(i);
+    expect(rocks.length).toBe(T.decor.roll.max + 3);
+    for (const i of rocks) {
+      decor.move(ids[i], data[i * STRIDE + X] + 0.3, data[i * STRIDE + Z], [0, 0, 0, 1], true);
+      call('rollDrawn', ids[i], [0, 0, 0, 1]);
+      decor.settle(ids[i]);
+    }
+    call('rebuildMoved', decor, kit, new THREE.Vector3(1010 - T.decor.rings.mid - 50, 0, 1010));
+    const rolling = s.rolling as Map<number, THREE.Group>;
+    expect(rolling.size).toBe(T.decor.roll.max);
+    expect(scene.children.filter((c) => c instanceof THREE.Group).length).toBe(T.decor.roll.max);
   });
 });

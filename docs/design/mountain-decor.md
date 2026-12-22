@@ -31,13 +31,14 @@ A walked-into rock (a rolling kind, step to knee height, as today) rolls like a 
   (tan θ = 0.3 / 0.714), and slows on gentler ground. Kicked on the flat it rolls as today (about 0.7 m from a
   walker's 1.2 m/s on the storm world).
 - **Stopping.** It stops when it is slower than 5 cm/s on ground that holds it (under about 23°), when the next step
-  has no room (something as tall as it or taller, the ground rising, anything solid), or at the edge of the loaded
-  ground. Its speed is held to 8 m/s, so a step never jumps a wall. A roll of 1,500 m or 240 s ends anyway: a safety net,
+  has no room (something as tall as it or taller, the ground rising, anything solid), or at the planet's edge. Its speed is held to 8 m/s, so a step never jumps a wall. A roll of 1,500 m or 240 s ends anyway: a safety net,
   not a rule anyone meets.
 - **What it meets.** It rolls over (through) decor lower than itself and stops against decor as tall as itself or
   taller. Nothing else is knocked loose, and it hurts no one. It stops against the walker, the mule, the arms, placed
-  blocks and base pieces as today (they are in its world's solidity). Where the ground is not loaded the solidity is
-  NaN, so it stops there.
+  blocks and base pieces as today (they are in its world's solidity). Where the ground is not loaded (the solidity is
+  NaN, about 100 m from the camera) it rolls on the planet's own height: ground that far off was never dug.
+- **Drawn where it stops.** A rock that stops past the moved layer's reach (150 m) keeps its rolling mesh until the
+  camera comes within that reach, then joins the layer; the latest 8 such rocks at most.
 - **On real ground.** Each step puts its foot at the ground's height under its middle, as every scattered rock stands.
   Where it stops is where it rests.
 - **Run-out on the flat from 8 m/s:** 8² / (2 × 0.3 g): moon 67 m, storm 28 m, giant 15 m, ice moon 89 m, asteroid
@@ -182,8 +183,9 @@ Each ruling says what it costs if it is wrong.
   against something big"; with "kicked the rocks, they stopped after a few meters" the old rule, every piece a step
   tall, would stop it in the scree)* *If wrong:* a rolling rock is seen passing through smaller ones; it may come to
   rest overlapping a smaller one.
-- **A rolling piece waits a frame for a square not yet built, and stops at the planet's edge and where the ground is
-  not loaded.** *(added)* *If wrong:* a rare one-frame stutter.
+- **A rolling piece waits a frame for a square not yet built, stops at the planet's edge, and rolls on the planet's
+  height where the ground is not loaded.** *(added; at first it stopped where the ground was not loaded, about 80 m
+  down a 35° slope, which was the complaint again)* *If wrong:* a rare one-frame stutter.
 - **A long roll is two changes.** *(added)* *If wrong:* nothing a player sees; one change would redraw everything
   between.
 - **Crag and lava bomb are new kinds; scree, talus, slabs and perched boulders are rock themes.** *(added)* *If wrong:*

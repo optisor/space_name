@@ -10,7 +10,7 @@ const RIM = Float64Array.from({ length: 16 }, (_, i) => (i % 2 ? Math.sin : Math
 
 /** What a rolling piece meets (surface decor design, 4). */
 export interface RollWorld {
-  /** Everything solid but decor: the ground, placed blocks, base pieces, the mule and the arms. NaN counts as solid. */
+  /** Everything solid but decor: the ground, placed blocks, base pieces, the mule and the arms. NaN where it is not loaded: the planet's height stands in. */
   solid: Solidity;
   gravity: number;
   /** The walker's feet; null aboard. */
@@ -27,6 +27,15 @@ export function rolls(field: DecorField, id: number): boolean {
 }
 
 /**
+ * What a rolling piece meets at a point: the world's solidity, or where the ground is not loaded (NaN) the planet's own
+ * height (mountain decor design, 1). Unloaded ground was never dug; placed blocks and base pieces still answer first.
+ */
+function meets(field: DecorField, w: RollWorld, x: number, y: number, z: number): number {
+  const s = w.solid(x, y, z);
+  return s === s ? s : y < field.world.height(x, z) ? 1 : -1;
+}
+
+/**
  * Whether a piece fits with its middle at (x, z), coming from ground height fromY: the ground there rises no more than
  * rise × its radius, has ground under it, and nothing solid, no decor as tall as it or taller (lower decor it rolls
  * over: mountain decor design, 1) and not the walker touch its footprint.
@@ -35,11 +44,11 @@ export function rollRoom(field: DecorField, w: RollWorld, id: number, x: number,
   if (!field.locate(id)) return false;
   const r = field.arr[field.off + R], h = field.arr[field.off + H], y = field.world.height(x, z);
   if (y - fromY > RL.rise * r) return false;
-  if (w.solid(x, y - 0.3, z) <= 0) return false;
+  if (meets(field, w, x, y - 0.3, z) <= 0) return false;
   for (let j = 0; j < 16; j += 2) {
     // Over the ground at each point of its rim, so a slope it lies on is not a wall.
     const px = x + RIM[j] * r * 0.95, pz = z + RIM[j + 1] * r * 0.95, gy = field.world.height(px, pz);
-    if (!(w.solid(px, gy + 0.1, pz) <= 0) || !(w.solid(px, gy + h * 0.6, pz) <= 0)) return false;
+    if (meets(field, w, px, gy + 0.1, pz) > 0 || meets(field, w, px, gy + h * 0.6, pz) > 0) return false;
   }
   // Coming from (x0, z0): a neighbour it already touches only blocks a step towards it.
   if (field.overlapsCloser(x0, z0, x, z, r, id, Math.max(D.step, h))) return false;
