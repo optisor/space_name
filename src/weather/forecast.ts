@@ -1,0 +1,96 @@
+import { hash3 } from '../core/random';
+import { TUNING as T } from '../data/tuning';
+import { clockText, localHour, newSkyNow, nextSunEvent, skyAt } from '../sky/sky';
+import type { StarSystem } from '../sky/system';
+import { WEATHER_NAMES, isBad, type Spell, type Weather, type WeatherId } from './weather';
+
+const F = T.weather.forecast;
+
+/** What a forecast says of one spell: null when it says nothing of it. */
+export interface Call { id: WeatherId; in: number }
+
+/** Bad weather called as another strength of the same kind. */
+const WRONG: Partial<Record<WeatherId, WeatherId>> = {
+  devils: 'duststorm', duststorm: 'devils', fog: 'rain', rain: 'rainstorm', rainstorm: 'rain',
+};
+/** What a storm that never comes is called, by the world's fair weather. */
+const PHANTOM: Partial<Record<WeatherId, WeatherId>> = { clear: 'duststorm', breezy: 'duststorm', hazy: 'rainstorm' };
+
+/**
+ * What the forecast calls a spell (day and night design, 8): mostly what it will be; for `strength` of the bad ones the
+ * wrong strength; for `wild` of all, very wrong (bad weather not seen coming, or a storm called where fair weather
+ * comes). From the seed, so loading a save changes nothing.
+ */
+export function calledAs(w: Weather, s: Spell): WeatherId | null {
+  if (hash3(w.seed, s.n, 2203) < F.wild) return isBad(s.id) ? null : PHANTOM[s.id] ?? s.id;
+  if (isBad(s.id) && hash3(w.seed, s.n, 2207) < F.strength) return WRONG[s.id] ?? s.id;
+  return s.id;
+}
+
+/** How long until a coming spell starts, as forecast: off by up to `timing` of the way there, always the same way. */
+export function calledIn(w: Weather, s: Spell, clock: number): number {
+  const ahead = s.start - clock;
+  return ahead * (1 + (hash3(w.seed, s.n, 2213) * 2 - 1) * F.timing);
+}
+
+/** The bad weather called within `within` s, soonest first; `null` weather has none. */
+export function callsAhead(w: Weather | null, clock: number, within: number): Call[] {
+  const out: Call[] = [];
+  if (!w) return out;
+  const most = within / (1 - F.timing);
+  for (let n = w.current(clock).n + 1; ; n++) {
+    const s = w.spell(n);
+    if (s.start - clock > most) break;
+    const id = calledAs(w, s), at = calledIn(w, s, clock);
+    if (id && isBad(id) && at <= within) out.push({ id, in: at });
+  }
+  return out.sort((a, b) => a.in - b.in);
+}
+
+/** The next eclipse of the main sun within `within` s (exact): when it starts and the most it covers; null for none. */
+export function eclipseAhead(sys: StarSystem, clock: number, within: number, step = 30): { in: number; most: number } | null {
+  if (!sys.bodies.length) return null;
+  const now = newSkyNow(sys);
+  let at = -1, most = 0;
+  for (let t = 0; t <= within || at >= 0; t += step) {
+    const s = skyAt(sys, clock + t, now).suns[0], on = s.height > 0 && s.covered > 0.02;
+    if (on && at < 0) at = t;
+    if (!on && at >= 0) break;
+    if (on) most = Math.max(most, s.covered);
+  }
+  return at < 0 ? null : { in: at, most };
+}
+
+const mins = (s: number): string => {
+  const m = Math.max(1, Math.round(s / 60));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+};
+
+/** The HUD's forecast chip: the bad weather now, or what is called for the next minutes; null when there is nothing. */
+export function forecastChip(w: Weather | null, sys: StarSystem, clock: number): { text: string; warn: boolean } | null {
+  if (w) {
+    if (w.force) return isBad(w.force) ? { text: WEATHER_NAMES[w.force], warn: true } : null;
+    const s = w.current(clock);
+    if (isBad(s.id)) {
+      const next = w.spell(s.n + 1);
+      return { text: `${WEATHER_NAMES[s.id]} · changing in ${mins(calledIn(w, next, clock))}`, warn: true };
+    }
+  }
+  const c = callsAhead(w, clock, F.soon)[0], e = eclipseAhead(sys, clock, F.soon);
+  if (e && (!c || e.in <= c.in)) return { text: e.in <= 0 ? 'Eclipse' : `Eclipse in ${mins(e.in)}`, warn: false };
+  return c ? { text: `${WEATHER_NAMES[c.id]} in ${mins(c.in)}`, warn: true } : null;
+}
+
+/** The forecast screen's lines, soonest first, at most `max`: the weather called, the sun, and eclipses. */
+export function forecastLines(w: Weather | null, sys: StarSystem, clock: number, max: number): { text: string; warn?: boolean }[] {
+  const now = w ? WEATHER_NAMES[w.force ?? w.current(clock).id] : 'No air, no weather';
+  const items: { at: number; text: string; warn?: boolean }[] = [];
+  const when = (t: number) => clockText(localHour(sys, clock + t));
+  const sun = nextSunEvent(sys, clock);
+  if (sun) items.push({ at: sun.in, text: `${when(sun.in)} ${sun.kind} · in ${mins(sun.in)}` });
+  const e = eclipseAhead(sys, clock, F.page, 60);
+  if (e) items.push({ at: e.in, text: e.in <= 0 ? `Eclipse now · ${Math.round(e.most * 100)}%` : `${when(e.in)} eclipse ${Math.round(e.most * 100)}% · in ${mins(e.in)}` });
+  for (const c of callsAhead(w, clock, F.page)) items.push({ at: c.in, text: `${when(c.in)} ${WEATHER_NAMES[c.id].toLowerCase()} · in ${mins(c.in)}`, warn: true });
+  items.sort((a, b) => a.at - b.at);
+  return [{ text: `Now: ${now}` }, ...items.slice(0, max - 1).map(({ text, warn }) => (warn ? { text, warn } : { text }))];
+}

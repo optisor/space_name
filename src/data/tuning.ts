@@ -576,7 +576,7 @@ export const TUNING = {
     moonPeriod: [0.5, 6],      // days between a moon's new phases
     moonTilt: 0.12,            // rad, a moon's path is tilted by up to this
     nodeDays: [10, 40],        // days for a moon's tilt to come round (eclipses only some days)
-    nightK: 10,                // night light per (lit share × albedo × angular radius²)
+    nightK: 24,                // night light per (lit share × albedo × angular radius²)
     nightMax: 0.25,            // night light at most, share of full sunlight
     starlight: 0.012,          // night light from the stars alone, share of full sunlight
     horizonFade: 0.08,         // sine of elevation over which a sun's light fades in at the horizon
@@ -584,6 +584,51 @@ export const TUNING = {
     nightGround: 0x30343c,     // night light's colour from below: a dark grey
     eclipseDark: 0.9,          // share of the sky's night darkening a fully covered main sun brings on air worlds
     twilight: 0.15,            // share of the day's sky light left at sunset on air worlds, fading out as the sun sinks
+  },
+  // Weather on worlds with air (day and night design, 6 to 8).
+  weather: {
+    blend: 180,                // s one state takes to turn into the next (at most half of the shorter state)
+    states: {
+      // weight: how often; mins: how long, minutes; wind: share of the world's strongest gust; see: m you can see
+      // (0: only the world's own haze); loss: share of the sun lost; murk: how much of the sky is hidden; dust and
+      // rain: how thick the air is with them; settle: dust landing on panels (1: as in a full dust storm).
+      clear: { weight: 5, mins: [15, 45], wind: 0.15, see: 0, loss: 0, murk: 0, dust: 0, rain: 0, settle: 0.04 },
+      breezy: { weight: 4, mins: [10, 30], wind: 0.45, see: 0, loss: 0, murk: 0.05, dust: 0.12, rain: 0, settle: 0.1 },
+      devils: { weight: 2.2, mins: [8, 20], wind: 0.4, see: 0, loss: 0, murk: 0.05, dust: 0.1, rain: 0, settle: 0.08 },
+      duststorm: { weight: 0.8, mins: [20, 60], wind: 1, see: 40, loss: 0.7, murk: 1, dust: 1, rain: 0, settle: 1 },
+      hazy: { weight: 5, mins: [15, 45], wind: 0.3, see: 0, loss: 0.2, murk: 0.1, dust: 0, rain: 0, settle: 0 },
+      fog: { weight: 2, mins: [10, 25], wind: 0.12, see: 90, loss: 0.35, murk: 0.9, dust: 0, rain: 0, settle: 0 },
+      rain: { weight: 2, mins: [10, 30], wind: 0.6, see: 180, loss: 0.5, murk: 0.7, dust: 0, rain: 0.5, settle: 0 },
+      rainstorm: { weight: 0.8, mins: [8, 25], wind: 1, see: 60, loss: 0.6, murk: 1, dust: 0, rain: 1, settle: 0 },
+    },
+    seeAt: 1.73,               // fog density × seeing distance (5% of a thing's contrast is left there)
+    colours: { dust: 0xb0703c, fog: 0x6b4a36, rain: 0x33241d }, // the sky's colour inside each, by day
+    dustFull: 2400,            // s of full dust storm that covers a panel
+    dustLoss: 0.6,             // share of its power a covered panel loses
+    dustWipe: 0.05,            // dust share from which E wipes a row
+    wipeReach: 3.5,            // m from a panel's middle, along the ground, to wipe its row
+    muleHead: 0.35,            // share of its speed a full head wind takes from the mule (a tail wind gives half back)
+    muleHold: [2.1, 1.7],      // m/s² of gust at which the mule stops and waits, and at which it goes on
+    muleTip: 1.05,             // side slope (rise per m) + side gust ÷ gravity at which the mule tips over
+    muleTipFor: 1.2,           // s it must stay past that
+    devils: {
+      cell: 170,               // m, each square of this size may have one devil at a time
+      every: 80,               // s, one devil's life
+      chance: 0.45,            // of a square having one
+      speed: 3.2,              // m/s along the wind
+      wander: 14,              // m it swings to each side
+      radius: 5,               // m, it cleans panels and pushes you within this
+      push: 7,                 // m/s² of swirl at most, before onFoot.windShare
+      range: 260,              // m from the camera they are drawn within
+      max: 4,                  // drawn at most
+    },
+    forecast: {
+      soon: 600,               // s ahead the HUD chip warns
+      page: 14400,             // s ahead the forecast screen shows
+      timing: 0.25,            // a change's time is off by up to this share of how far ahead it is
+      strength: 0.125,         // share of bad-weather forecasts that call the wrong strength
+      wild: 0.02,              // share of states called very wrong: a storm that never comes, or comes unforecast
+    },
   },
   // Surface decor (surface decor design). Densities are per hectare, sizes in m.
   decor: {
