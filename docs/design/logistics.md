@@ -67,7 +67,7 @@ The user asked to carry on through implementation without stopping for questions
 | The arm | A jointed arm on a short post beside the machine: base, upper arm, forearm and a claw, built with the machine at load from its existing materials (nothing new compiles in play) |
 | Reach | 5 m from the arm's post, along the ground |
 | What it takes | Block and ore drops lying on the ground within reach that the machine needs now: the builder, materials its queued jobs need (next job first) and no more than they need; the extractor, ice-bearing blocks and ore (what the hold feed already accepts) while its hopper has room. Item drops (tools, packs, charges) are never taken |
-| Order | The arm's drops come first; the machine's present supplies (the builder: your backpack and the mule within its reach while you are beside it, the hold within 30 m; the extractor: the hold) stay as they are until belts replace them in stage 4 |
+| Order | The arm's drops come first; the machine's present supplies (the builder: your backpack beside it, the mule within its reach, the hold within 30 m; the extractor: the hold) stay as they are until belts replace them in stage 4 |
 | Motion | One drop at a time, the nearest needed one: it reaches out, grips, lifts, swings round and lowers it into the hopper, about 2.5 s a drop (1 s reach, 0.3 s grip, 1.2 s swing and lower). The drop rides in the claw and joins the machine's input when released |
 | Claims | A drop being reached for is claimed: no other arm reaches for it. If you pick it up first (F), or the ground under it changes, the arm goes back empty |
 | Idle | With nothing to take it rests folded over its post |

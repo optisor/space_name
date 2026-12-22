@@ -56,7 +56,7 @@ import { liftNearest, muleRefusal, muleSavedParked, ridesCage, stepLifts, stepOf
 import { BeltView } from './beltView';
 import { letGoRider } from './belts';
 import { BuildMode, aimUpBeltCell, type BuildPlacement } from './buildMode';
-import { BuilderUnit, builderSources, builderSpot, canMake, type JobOut } from './builderUnit';
+import { BuilderUnit, builderSpot, canMake, type JobOut } from './builderUnit';
 import { builderScreenState, takeAllText, type BuilderScreenState, type BuilderSource } from './builderScreen';
 import { BuilderView } from './builderView';
 import { Breathing } from './breathing';
@@ -2441,15 +2441,14 @@ export class GameSession {
 
   /**
    * Where the builder takes blocks from, in order: what its arm brought (machine arms design, 2), then (base part 1b, 3)
-   * the backpack and the mule while you are beside it, the hold.
+   * the backpack (you beside it), the mule, the hold.
    */
   private builderSources(u: BuilderUnit): Cargo[] {
-    const m = this.mule, l = this.lander.at;
-    return builderSources(u.input.put, {
-      bag: this.kit.backpack(), beside: !this.aboard && this.nearBuilder(u),
-      mule: m.cargo, muleDist: Math.hypot(m.x - u.x, m.z - u.z),
-      hold: this.lander.hold, holdDist: Math.hypot(l.x - u.x, l.z - u.z),
-    }, G.muleReach);
+    const out: Cargo[] = [u.input.put], bag = this.kit.backpack(), m = this.mule, l = this.lander.at;
+    if (bag && !this.aboard && this.nearBuilder(u)) out.push(bag);
+    if (Math.hypot(m.x - u.x, m.z - u.z) <= G.muleReach) out.push(m.cargo);
+    if (Math.hypot(l.x - u.x, l.z - u.z) <= T.base.builder.landerReach) out.push(this.lander.hold);
+    return out;
   }
 
   /** The machines' arms (machine arms design, 2): each takes what its machine needs from the drops within its reach. */

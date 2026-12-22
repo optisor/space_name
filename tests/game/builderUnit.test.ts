@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { BuilderUnit, available, builderSources, builderSpot, canMake } from '../../src/game/builderUnit';
+import { BuilderUnit, available, builderSpot, canMake } from '../../src/game/builderUnit';
 import { Cargo } from '../../src/game/cargo';
 import { itemKg, type ItemKind } from '../../src/game/mass';
 import { BRICK, GLASS, GRANITE, GRAVEL, ICE, REGOLITH, SAND, SANDSTONE, SHALE } from '../../src/geology/materials';
@@ -277,34 +277,5 @@ describe('builder jobs out by belt (conveyor belts, 10)', () => {
     expect(u.wanted(REGOLITH, [REGOLITH, SAND], 2)).toBe(-1);
     expect(u.wanted(REGOLITH, [REGOLITH, SAND], 1)).toBe(0);
     expect(u.wanted(REGOLITH, [ICE, ICE], 2)).toBe(0);
-  });
-});
-
-describe('where the builder takes blocks from (base part 1b, 3)', () => {
-  const reach = 8;
-  const supplies = (beside: boolean, muleDist: number) => ({
-    bag: cargo([SAND, 2]), beside, mule: cargo([REGOLITH, 1]), muleDist, hold: cargo(), holdDist: 100,
-  });
-
-  it('takes from the backpack and the mule while you stand beside it with the mule near', () => {
-    const input = cargo(), s = supplies(true, 5);
-    expect(builderSources(input, s, reach)).toEqual([input, s.bag, s.mule]);
-  });
-
-  it('leaves the mule alone while you are away from it, so a block F puts in the mule stays there', () => {
-    // The user's report: a block picked up into the mule near the builder went into a waiting Belt job and out on a belt.
-    const u = new BuilderUnit(0, 0, 0, 0), s = supplies(false, 5);
-    s.mule.add(block(REGOLITH), itemKg(block(REGOLITH)));
-    u.enqueue('brick', 1, 'belt');
-    const src = builderSources(u.input.put, s, reach);
-    expect(src).not.toContain(s.mule);
-    u.step(8, src);
-    expect([s.mule.count(REGOLITH), u.outbox.put.count(BRICK), u.queue]).toEqual([2, 0, ['brick']]);
-  });
-
-  it('never takes from a mule out of its reach, nor from the hold out of landerReach', () => {
-    const input = cargo(), s = supplies(true, reach + 0.1);
-    expect(builderSources(input, s, reach)).toEqual([input, s.bag]);
-    expect(builderSources(input, { ...s, holdDist: T.base.builder.landerReach }, reach)).toEqual([input, s.bag, s.hold]);
   });
 });

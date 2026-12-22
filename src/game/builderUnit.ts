@@ -17,33 +17,6 @@ export interface BuilderJSON {
   input?: ReturnType<Cargo['toJSON']>; out?: JobOut[]; outbox?: ReturnType<Cargo['toJSON']>;
 }
 
-/** What the builder may take blocks from besides its arm's input, and how near each is. */
-export interface BuilderSupplies {
-  /** The worn backpack, or null. */
-  bag: Cargo | null;
-  /** You stand beside the builder, on foot (within its reach of its box). */
-  beside: boolean;
-  mule: Cargo;
-  /** Metres along the ground from the mule to the builder. */
-  muleDist: number;
-  hold: Cargo;
-  /** Metres along the ground from the lander to the builder. */
-  holdDist: number;
-}
-
-/**
- * Where the builder takes blocks from, in order (base part 1b, 3): what its arm brought (machine arms design, 2), then,
- * while you stand beside it, the backpack and the mule within muleReach of it; then the hold within landerReach. The
- * mule is yours to bring: a waiting job never empties it while you work elsewhere (a block F put in it stays there).
- */
-export function builderSources(input: Cargo, s: BuilderSupplies, muleReach: number): Cargo[] {
-  const out: Cargo[] = [input];
-  if (s.bag && s.beside) out.push(s.bag);
-  if (s.beside && s.muleDist <= muleReach) out.push(s.mule);
-  if (s.holdDist <= BU.landerReach) out.push(s.hold);
-  return out;
-}
-
 /** Blocks of one material held across the sources. */
 export function held(material: number, sources: readonly Cargo[]): number {
   return sources.reduce((n, c) => n + c.count(material), 0);
