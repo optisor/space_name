@@ -111,8 +111,13 @@ describe('player record', () => {
   it('round-trips the tools, packs and charges lying on the ground; older records load with none', () => {
     const r = record();
     r.groundItems = [{ item: { id: 'laser2', pack: null }, x: 1, y: 10, z: 2 }, { item: { id: 'charge', count: 30 }, x: 1.6, y: 10, z: 2 }];
+    r.groundItems[0].buried = 0.4;
     const back = decodePlayer(encodePlayer(r));
     expect(back.groundItems).toEqual(r.groundItems);
+    // A bad depth in the dust is none; it never loses the item.
+    const odd = json(r) as { groundItems: { buried?: unknown }[] };
+    odd.groundItems[0].buried = 'deep';
+    expect(decodePlayer(bytes(odd as never)).groundItems![0].buried).toBeUndefined();
     const { groundItems: _g, ...without } = json(r);
     expect(decodePlayer(bytes(without)).groundItems).toBeUndefined();
     // Version 3 never wrote them: a v3 record loads with none.

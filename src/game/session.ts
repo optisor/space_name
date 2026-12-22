@@ -21,8 +21,13 @@ import { material, seals } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import { makeSystem, type StarSystem } from '../sky/system';
-import { forecastChip, forecastLines } from '../weather/forecast';
+import { forecastChip, forecastLines, spaceNow, type Space } from '../weather/forecast';
 import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
+import { eruptionOf, geyserAt, type SpaceKind } from '../weather/space';
+import type { Frost, Plume } from '../render/spaceView';
+import { hash3 } from '../core/random';
+import type { DoseEvent } from './dose';
+import { ICE } from '../geology/materials';
 import type { WeatherLook } from '../render/weatherView';
 import { dustyLooked, screenOverDust } from './panelDust';
 import { dayLengthText, newSkyNow, skyAt, anySunUp, skyChipText, type SkyNow } from '../sky/sky';
@@ -30,7 +35,7 @@ import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
 import { replacesGround } from '../voxel/tools';
-import type { Drop } from '../voxel/drops';
+import type { Drop, Pickup } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms, type ArmGuard } from './arms';
@@ -148,6 +153,8 @@ export interface HudState {
   muleTipped?: boolean;
   /** Looking at a dusty solar row to wipe (day and night design, 7); left out: no. */
   dusty?: boolean;
+  /** The radiation dose, 1 at the limit (day and night design, 9); left out: none. */
+  dose?: number;
   /** The forecast chip (day and night design, 8); left out or null: nothing to say. */
   forecast?: { text: string; warn: boolean } | null;
   mule: { state: 'Following' | 'Staying' | 'Stuck' | 'Waiting' | 'Jumping' | 'Tipped' | 'Gust'; kg: number; dist: number; bearing: number; near: boolean; load: CargoLine[] };
@@ -437,6 +444,18 @@ export class GameSession {
   private lastForecastAt = -Infinity;
   /** The mule under a roof (no wind there), looked up every onFoot.roofCheck s. */
   private muleRoofed = false;
+  /** Space weather (day and night design, 9): this world's, the stretch of the last meteor looked at, one coming down. */
+  private space: Space = { seed: 0, force: null };
+  private lastStrike = -1;
+  private lastStreak = -1;
+  private falling: { at: Vec3; size: number; left: number } | null = null;
+  /** The ice moon's vents near you, looked up now and then, each with the last eruption seen; their plumes and frost now. */
+  private readonly geysers: { x: number; y: number; z: number; last: number; frostAt: number; dist: number }[] = [];
+  private readonly ventIds: number[] = [];
+  private sinceGeysers = Infinity;
+  private readonly plumes: Plume[] = [];
+  private readonly frost: Frost[] = [];
+  private sinceBury = 0;
   private sinceMuleRoof = Infinity;
   /** Null at the start of a visit: a mule saved on its side is no news. */
   private muleWasTipped: boolean | null = null;
@@ -831,10 +850,16 @@ export class GameSession {
     this.skyNow = skyAt(this.skySys, this.skyClock, newSkyNow(this.skySys));
     this.sunOverride = null;
     this.weather = Weather.of(p.meta.seed, typeOf(p).id);
+    this.space = { seed: p.meta.seed, force: null };
+    this.lastStrike = this.lastStreak = -1;
+    this.falling = null;
+    this.geysers.length = this.frost.length = 0;
+    this.sinceGeysers = Infinity;
+    this.sinceBury = 0;
     this.lastForecastAt = -Infinity;
     this.sinceMuleRoof = Infinity;
     this.stepWeather(0, p);
-    this.sun = this.skyNow.solar * (1 - this.weatherNow.loss);
+    this.sun = this.sunNow();
     this.lastSkyChipAt = -Infinity;
 
     const s = this.scene;
@@ -948,7 +973,7 @@ export class GameSession {
     s.warmShaders();
     // Paint the saved hour now, not at the first unpaused frame: a night save opened in an unfocused window shows night.
     if (this.skyNow) {
-      this.sun = this.sunOverride ?? this.skyNow.solar * (1 - this.weatherNow.loss);
+      this.sun = this.sunNow();
       s.setSky(this.skyNow, this.weatherNow, this.skyClock);
     }
     this.baseView.warmed();
@@ -1637,6 +1662,12 @@ export class GameSession {
     this.weather.force = id !== null && id in WEATHER_NAMES ? id : null;
     this.lastSkyChipAt = this.lastForecastAt = -Infinity;
     return this.weather.force;
+  }
+
+  /** Browser checks: holds a kind of space weather on; null lets the chain have it again. */
+  debugSpace(kind: SpaceKind | null): void {
+    this.space.force = kind;
+    this.lastSkyChipAt = this.lastForecastAt = -Infinity;
   }
 
   /** Browser checks: every panel's dust, 0 to 1. */
@@ -3397,6 +3428,155 @@ export class GameSession {
     }
   }
 
+  /** The sun's share the panels get: its height and cover, the weather, and a little more in a solar storm. */
+  private sunNow(): number {
+    if (this.sunOverride !== null) return this.sunOverride;
+    return (this.skyNow?.solar ?? 0) * (1 - this.weatherNow.loss) * (1 + T.space.solar.power * spaceNow(this.space, 'solar', this.skyClock));
+  }
+
+  /** Space weather, geysers and burying each frame (day and night design, 9). */
+  private stepSpace(dt: number, p: PlanetData): void {
+    // Radiation: out in the open only. Those waiting aboard lose theirs.
+    const open = !this.aboard && !this.roofed && !this.air.room;
+    const doses = this.crew.doses, e = doses[0]?.step(dt, open ? spaceNow(this.space, 'solar', this.skyClock) : 0) ?? null;
+    for (let i = 1; i < doses.length; i++) doses[i].step(dt, 0);
+    this.stepMeteors(dt, p);
+    if (typeOf(p).id === 'ice') this.stepGeysers(dt, p);
+    this.sinceBury += dt;
+    if (this.sinceBury >= 1) {
+      const share = (this.sinceBury * this.weatherNow.settle * (this.weatherNow.dust > 0.5 ? 1 : 0)) / T.space.bury.full;
+      if (share > 0) this.groundItems.bury(share, (g) => !this.roofOver(p, g.x, g.y + 0.3, g.z));
+      this.sinceBury = 0;
+    }
+    if (e) this.doseEvent(e);
+  }
+
+  private doseEvent(e: DoseEvent): void {
+    if (e === 'half') this.onMessage('Radiation 50%: get under rock or into the lander', true);
+    else if (e === 'high') this.onMessage('Radiation 75%: get under cover now', true);
+    else if (e === 'limit') this.onMessage('Radiation past the limit: it will kill you unless you stay under cover', true);
+    else this.die();
+  }
+
+  /** Shooting stars, and now and then an impact near you, never near anything of yours. */
+  private stepMeteors(dt: number, p: PlanetData): void {
+    const M = T.space.meteors, v = this.scene.spaceView, f = this.falling;
+    if (f) {
+      f.left -= dt;
+      if (f.left <= 0) {
+        this.falling = null;
+        // Looked at again: you may have run that way meanwhile.
+        if (this.strikeClear(f.at.x, f.at.z) && this.scene.ready(f.at.x, f.at.z)) this.scene.impact(f.at, f.size);
+      }
+    }
+    const k = spaceNow(this.space, 'meteors', this.skyClock);
+    if (k <= 0) return;
+    const seed = this.space.seed, streak = Math.floor(this.skyClock / M.streak), strike = Math.floor(this.skyClock / M.strike);
+    if (streak !== this.lastStreak) {
+      this.lastStreak = streak;
+      // By day through air they are faint, and thick weather hides them.
+      const seen = this.scene.starsSeen();
+      if (hash3(seed, streak, 3511) < k && seen > 0.05) v?.shoot(this.scene.camera.position, 0.3 + 0.7 * seen);
+    }
+    if (strike === this.lastStrike) return;
+    const first = this.lastStrike < 0;
+    this.lastStrike = strike;
+    if (first || hash3(seed, strike, 3517) >= k) return;
+    for (let i = 0; i < 6; i++) {
+      const a = hash3(seed + i, strike, 3527) * Math.PI * 2, r = M.range[0] + (M.range[1] - M.range[0]) * hash3(seed + i, strike, 3529);
+      const x = this.player.x + Math.cos(a) * r, z = this.player.z + Math.sin(a) * r;
+      if (!this.strikeClear(x, z) || !this.scene.ready(x, z)) continue;
+      const y = groundBelow(this.worldSolid, x, z, p.heights.height(x, z) + 30, 60);
+      if (!Number.isFinite(y)) continue;
+      this.falling = { at: { x, y, z }, size: Math.round(M.size[0] + (M.size[1] - M.size[0]) * hash3(seed, strike, 3533)), left: M.falls };
+      v?.fall(this.falling.at, M.falls);
+      return;
+    }
+  }
+
+  /** Whether (x, z) is at least meteors.clear m from you, the lander, the mule, every body and every piece of the base. */
+  private strikeClear(x: number, z: number): boolean {
+    // Pieces are measured from their middles, so a big one's half and the crater's go on top.
+    const M = T.space.meteors, far = (o: { x: number; z: number }) => Math.hypot(o.x - x, o.z - z) >= M.clear + M.size[1] + 10;
+    const b = this.base;
+    return far(this.player) && far(this.lander.at) && far(this.mule) && this.crew.bodies.every(far) && b.modules.every(far) && b.hatches.every(far)
+      && b.belts.every(far) && b.poles.every(far) && b.lamps.every(far) && b.lifts.every(far) && (!b.builder || far(b.builder)) && this.groundItems.items.every(far);
+  }
+
+  /** The ice moon's geysers: their plumes and frost for the scene, and the ice they leave. */
+  private stepGeysers(dt: number, p: PlanetData): void {
+    const G = T.space.geyser, f = this.scene.decor, pl = this.player, seed = this.space.seed, clock = this.skyClock;
+    this.sinceGeysers += dt;
+    if (f && this.sinceGeysers >= 2) {
+      this.sinceGeysers = 0;
+      const old = this.geysers.slice();
+      this.geysers.length = 0;
+      for (const id of f.ventsNear(pl.x, pl.z, G.range, this.ventIds)) {
+        if (!f.locate(id)) continue;
+        const x = f.arr[f.off + X], y = f.arr[f.off + Y], z = f.arr[f.off + Z];
+        // A tapped vent gives its gas to the tap.
+        if (this.base.modules.some((m) => m.kind === 'venttap' && Math.hypot(m.x - x, m.z - z) < T.decor.vent.snap)) continue;
+        const was = old.find((g) => g.x === x && g.z === z);
+        // One seen first in mid-eruption has left its ice already.
+        this.geysers.push(was ?? { x, y, z, last: eruptionOf(seed, x, z, clock), frostAt: -Infinity, dist: 0 });
+      }
+      for (const g of this.geysers) g.dist = Math.hypot(g.x - pl.x, g.z - pl.z);
+      this.geysers.sort((a, b) => a.dist - b.dist);
+    }
+    let n = 0;
+    this.frost.length = 0;
+    for (const g of this.geysers) {
+      const k = geyserAt(seed, g.x, g.z, clock), e = eruptionOf(seed, g.x, g.z, clock);
+      if (k > 0) {
+        const o = this.plumes[n] ?? (this.plumes[n] = { x: 0, y: 0, z: 0, strength: 0 });
+        o.x = g.x;
+        o.y = g.y;
+        o.z = g.z;
+        o.strength = k;
+        n++;
+        if (k >= 1) g.frostAt = clock;
+        if (e !== g.last && k >= 1) {
+          g.last = e;
+          if (g.dist <= G.dropRange) this.dropIce(g, e, p);
+        }
+      }
+      const white = 1 - (clock - g.frostAt) / G.melt;
+      if (white > 0 && this.frost.length < 4) this.frost.push({ id: `${g.x},${g.z},${g.last}`, x: g.x, y: g.y, z: g.z, white });
+    }
+    this.plumeCount = n;
+  }
+  private plumeCount = 0;
+
+  /** Loose water ice an eruption throws out round its vent, unless enough lies about already. */
+  private dropIce(g: { x: number; y: number; z: number }, e: number, p: PlanetData): void {
+    const G = T.space.geyser, lying = this.scene.dig?.drops.items;
+    if (!lying) return;
+    let near = 0;
+    for (const d of lying) if (d.kind === 'block' && d.material === ICE && Math.hypot(d.x - g.x, d.z - g.z) < G.frost * 2) near++;
+    if (near >= G.dropMost) return;
+    const at: Vec3[] = [], list: Pickup[] = [];
+    for (let i = 0; i < G.drops; i++) {
+      const a = hash3(Math.round(g.x), e, 3541 + i) * Math.PI * 2, r = 3 + (G.frost - 5) * hash3(Math.round(g.z), e, 3547 + i);
+      const x = g.x + Math.cos(a) * r, z = g.z + Math.sin(a) * r;
+      if (!this.scene.ready(x, z)) continue;
+      at.push({ x, y: Math.max(g.y, p.heights.height(x, z)) + 6, z });
+      list.push({ kind: 'block', material: ICE, slot: 0, tonnes: 0 });
+    }
+    if (list.length && this.scene.putDrops(list, at)) this.dirty = true;
+  }
+
+  /** Draws the space weather, after the camera. */
+  private drawSpace(dt: number): void {
+    const p = this.planet, now = this.skyNow;
+    if (!p || !now) return;
+    const light = Math.min(1, Math.max(now.night, Math.max(0, Math.min(1, now.suns[0].height * 6)) * (1 - now.suns[0].covered)));
+    this.scene.spaceView?.update(dt, this.plumes, this.plumeCount, this.frost, light, this.frostGround, this.scene.pictureHeight);
+  }
+  private readonly frostGround = (x: number, z: number, y: number): number => {
+    const g = this.scene.ready(x, z) ? groundBelow(this.worldSolid, x, z, y + 8, 20) : NaN;
+    return Number.isFinite(g) ? g : this.planet?.heights.height(x, z) ?? NaN;
+  };
+
   /** The wind at a point, m/s²: the wind and the swirl of any dust devil it stands in, into `out`. */
   private windAt(x: number, z: number, out: { x: number; z: number }): void {
     const D = T.weather.devils;
@@ -3438,7 +3618,7 @@ export class GameSession {
     if (!sys) return [];
     if (this.clock - this.lastForecastAt >= 5 || this.clock < this.lastForecastAt) {
       this.lastForecastAt = this.clock;
-      this.forecastPage = forecastLines(this.weather, sys, this.skyClock, MAX_SCREEN_LINES);
+      this.forecastPage = forecastLines(this.weather, sys, this.skyClock, MAX_SCREEN_LINES, this.space);
     }
     return this.forecastPage;
   }
@@ -3461,7 +3641,7 @@ export class GameSession {
         this.skyClock += dt;
         skyAt(this.skySys, this.skyClock, this.skyNow);
         this.stepWeather(dt, p);
-        this.sun = this.sunOverride ?? this.skyNow.solar * (1 - this.weatherNow.loss);
+        this.sun = this.sunNow();
         this.scene.setSky(this.skyNow, this.weatherNow, this.skyClock);
         this.lookNow.sheltered = this.aboard || this.roofed || !!this.air.room;
         this.lookNow.dust = this.weatherNow.dust;
@@ -3530,6 +3710,7 @@ export class GameSession {
         const cabinAir = this.aboard ? this.shipAir.breathe(dt) : this.air.breathable && this.base.breathe(dt, true);
         if (this.shipAir.warned()) this.onMessage(`Ship's oxygen ${Math.round(C.o2Warn * 100)}%`, true);
         for (const e of this.oxygen.step(dt, cabinAir)) this.oxygenEvent(e);
+        if (!this.over && !this.waiting) this.stepSpace(dt, p);
         this.dirty = true;
       }
     } else this.scene.setToolPowered(false);
@@ -3541,7 +3722,10 @@ export class GameSession {
     this.setChest();
     this.placeCamera(dt);
     // After the camera, which the dust and rain are drawn round.
-    if (!paused && !this.over) this.scene.setWeather(dt, this.lookNow);
+    if (!paused && !this.over) {
+      this.scene.setWeather(dt, this.lookNow);
+      this.drawSpace(dt);
+    }
     this.sinceSurvey += dt;
     if (this.sinceSurvey >= T.equip.surveyEvery) {
       this.sinceSurvey = 0;
@@ -4226,7 +4410,9 @@ export class GameSession {
     const mb = this.bearingTo(m.x, m.z, m.y);
     return {
       oxygen: this.oxygen.share(),
-      suffocating: Math.min(1, this.oxygen.suffocating / O.suffocateSeconds),
+      // The view closes in for radiation sickness too, late on.
+      suffocating: Math.min(1, Math.max(this.oxygen.suffocating / O.suffocateSeconds, ((this.crew.doses[0]?.sick ?? 0) / T.space.dose.sicken) ** 3)),
+      dose: this.crew.doses[0]?.share ?? 0,
       jet: this.walkKit.jetSeconds > 0 ? pl.jet / this.walkKit.jetSeconds : 0,
       jetLocked: pl.jetLocked,
       suitKg: this.suitKg(),
@@ -4286,7 +4472,7 @@ export class GameSession {
     if (this.clock - this.lastSkyChipAt >= 0.5) {
       this.lastSkyChipAt = this.clock;
       this.skyChip = { text: skyChipText(sys, this.skyClock, now), night: !anySunUp(now), title: dayLengthText(sys) };
-      this.forecastNow = forecastChip(this.weather, sys, this.skyClock);
+      this.forecastNow = forecastChip(this.weather, sys, this.skyClock, this.space);
     }
     return this.skyChip;
   }

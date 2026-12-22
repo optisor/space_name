@@ -12,7 +12,7 @@ const meshes = (o: THREE.Object3D) => {
 };
 const hexOf = (m: THREE.Mesh) => (m.material as THREE.MeshStandardMaterial).color.getHex();
 const lying = (id: number, x: number, item: GroundItem['item'] = { id: 'laser1', pack: null }): GroundItem =>
-  ({ id, item, x, y: 10, z: 3, vy: 0, resting: true, unsettled: false });
+  ({ id, item, x, y: 10, z: 3, vy: 0, resting: true, unsettled: false, buried: 0 });
 
 describe('the ore lump', () => {
   it('is a grey rock with flecks of its commodity’s colour, from the shared materials, about a metre across', () => {

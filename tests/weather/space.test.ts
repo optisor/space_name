@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Dose } from '../../src/game/dose';
+import { makeSystem } from '../../src/sky/system';
+import { forecastChip, forecastLines } from '../../src/weather/forecast';
 import { eruptionOf, geyserAt, spaceAt, spaceCall, spaceSpell, type SpaceKind } from '../../src/weather/space';
 
 const S = T.space, KINDS: SpaceKind[] = ['solar', 'meteors'];
@@ -91,10 +93,29 @@ describe('the radiation dose (day and night design, 9)', () => {
     expect(d.share).toBeLessThan(1);
     expect(d.sick).toBe(0);
   });
+  it('can be brought back under the limit by getting under cover at once, however high it is', () => {
+    expect((S.dose.most - 1) * S.dose.fade).toBeLessThan(S.dose.sicken - (S.dose.most - 1) * S.dose.full);
+  });
   it('is saved, and a bad record is no dose', () => {
     const d = new Dose();
     run(d, 100, 1);
     expect(Dose.fromJSON(JSON.parse(JSON.stringify(d.toJSON())))).toEqual(d);
     for (const bad of [undefined, null, 3, {}, { share: -1, sick: 0 }, { share: NaN, sick: 0 }]) expect(Dose.fromJSON(bad).share).toBe(0);
+  });
+});
+
+describe('the forecast of space weather', () => {
+  const sys = makeSystem(2, 'moon');
+  it('puts a solar storm before all else, and warns of it 5 to 10 minutes ahead', () => {
+    expect(forecastChip(null, sys, 100, { seed: 1, force: 'solar' })).toEqual({ text: 'Solar storm: get under cover', warn: true });
+    expect(forecastLines(null, sys, 100, 8, { seed: 1, force: 'solar' })[0]).toMatchObject({ text: expect.stringMatching(/solar storm/), warn: true });
+    let found = 0;
+    for (let seed = 1; seed < 60; seed++) {
+      const s = spaceSpell(seed, 'solar', 1);
+      if (!s || spaceCall(seed, 'solar', s.start - 300, 500) === null) continue;
+      found++;
+      expect(forecastChip(null, sys, s.start - 300, { seed })!.text).toMatch(/^Solar storm in [3-7] min$/);
+    }
+    expect(found).toBeGreaterThan(5);
   });
 });

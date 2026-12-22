@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ItemId } from '../data/items';
+import { TUNING as T } from '../data/tuning';
 import { MODULE_KEY } from './baseView';
 import type { GroundItem } from './groundItems';
 import { buildItem, disposeGeometry, type ModelMaterials } from './itemModels';
@@ -11,7 +12,7 @@ type Detach = (o: THREE.Object3D) => void;
 /** What can lie on the ground as an item drop (hold design, 2): the hand items. */
 export const GROUND_ITEM_IDS: readonly ItemId[] = ['laser1', 'laser2', 'laser3', 'pack', 'charge', 'fuel'];
 
-interface Shown { obj: THREE.Group; lift: number; mark: number }
+interface Shown { obj: THREE.Group; lift: number; high: number; mark: number; dust: THREE.Mesh | null }
 
 /**
  * Tools, packs and charges lying on the ground (hold design, 2), each drawn with its own item model on the shared
@@ -46,12 +47,22 @@ export class GroundItemsView {
       if (!s) {
         const obj = buildItem(it.item.id, this.mats)!;
         this.box.setFromObject(obj, true);
-        s = { obj, lift: -this.box.min.y, mark: m };
+        s = { obj, lift: -this.box.min.y, high: this.box.max.y - this.box.min.y, mark: m, dust: null };
         this.shown.set(it.id, s);
         this.add(obj, MODULE_KEY);
       }
       s.mark = m;
-      s.obj.position.set(it.x, it.y + s.lift, it.z);
+      const sunk = it.buried * T.space.bury.sink * s.high;
+      s.obj.position.set(it.x, it.y + s.lift - sunk, it.z);
+      if (it.buried > 0.02) {
+        // The dust drifted over it: a low mound at ground level, the model sunk into it.
+        if (!s.dust) {
+          s.dust = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), this.mats.get(T.space.bury.colour, { rough: 1 }));
+          s.obj.add(s.dust);
+        }
+        s.dust.position.y = sunk - s.lift - 0.02;
+        s.dust.scale.set(0.4 + it.buried * 0.35, it.buried * s.high * 0.9, 0.4 + it.buried * 0.25);
+      }
       s.obj.rotation.y = dropSpin(it.x, it.z);
     }
     // Items are told apart by id: a take and a put between syncs leave a newcomer, so the sizes differ and the taken one is freed.

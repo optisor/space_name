@@ -19,10 +19,12 @@ export interface GroundItem {
   resting: boolean;
   /** Restored from a save: it looks at its ground once that is loaded (it may lie in or over it). */
   unsettled: boolean;
+  /** How far dust storms have buried it, 0 to 1 (day and night design, 9). */
+  buried: number;
 }
 
 /** An item drop as the player record keeps it. */
-export interface SavedGroundItem { item: Item; x: number; y: number; z: number }
+export interface SavedGroundItem { item: Item; x: number; y: number; z: number; buried?: number }
 
 /**
  * The item drops of a planet (hold design, 2): they fall under its gravity, rest on the first solid surface, lie still
@@ -39,7 +41,7 @@ export class GroundItems {
 
   /** Lays an item (a copy) at a point; it falls from there. Past maxDrops lying, the oldest go, as drops do. */
   put(item: Item, at: Vec3): GroundItem {
-    const g: GroundItem = { id: this.next++, item: { ...item }, x: at.x, y: at.y, z: at.z, vy: 0, resting: false, unsettled: false };
+    const g: GroundItem = { id: this.next++, item: { ...item }, x: at.x, y: at.y, z: at.z, vy: 0, resting: false, unsettled: false, buried: 0 };
     this.items.push(g);
     if (this.items.length > T.blockDig.maxDrops) this.items.splice(0, this.items.length - T.blockDig.maxDrops);
     return g;
@@ -52,12 +54,17 @@ export class GroundItems {
   }
 
   saved(): SavedGroundItem[] {
-    return this.items.map((g) => ({ item: { ...g.item }, x: g.x, y: g.y, z: g.z }));
+    return this.items.map((g) => ({ item: { ...g.item }, x: g.x, y: g.y, z: g.z, ...(g.buried > 0 ? { buried: g.buried } : {}) }));
   }
 
   /** Puts saved items back where they lay; each settles onto its ground once that is loaded. */
   restore(list: readonly SavedGroundItem[]): void {
-    for (const s of list) this.items.push({ id: this.next++, item: { ...s.item }, x: s.x, y: s.y, z: s.z, vy: 0, resting: true, unsettled: true });
+    for (const s of list) this.items.push({ id: this.next++, item: { ...s.item }, x: s.x, y: s.y, z: s.z, vy: 0, resting: true, unsettled: true, buried: s.buried ?? 0 });
+  }
+
+  /** Dust falls on the items lying in the open: `share` of a burying more. */
+  bury(share: number, open: (g: GroundItem) => boolean): void {
+    for (const g of this.items) if (g.resting && g.buried < 1 && open(g)) g.buried = Math.min(1, g.buried + share);
   }
 
   /** Blocks were broken or placed: resting items check whether they still lie on something. */

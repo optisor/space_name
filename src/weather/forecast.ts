@@ -2,6 +2,7 @@ import { hash3 } from '../core/random';
 import { TUNING as T } from '../data/tuning';
 import { clockText, localHour, newSkyNow, nextSunEvent, skyAt } from '../sky/sky';
 import type { StarSystem } from '../sky/system';
+import { SPACE_NAMES, spaceAt, spaceCall, type SpaceKind } from './space';
 import { WEATHER_NAMES, isBad, type Spell, type Weather, type WeatherId } from './weather';
 
 const F = T.weather.forecast;
@@ -69,8 +70,30 @@ const mins = (s: number): string => {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
 };
 
-/** The HUD's forecast chip: the bad weather now, or what is called for the next minutes; null when there is nothing. */
-export function forecastChip(w: Weather | null, sys: StarSystem, clock: number): { text: string; warn: boolean } | null {
+/** The space weather of a world: its seed, and a kind held on by a browser check. */
+export interface Space { seed: number; force?: SpaceKind | null }
+/** How strong a kind of space weather is now, 0 to 1. */
+export const spaceNow = (s: Space, kind: SpaceKind, clock: number): number => (s.force === kind ? 1 : spaceAt(s.seed, kind, clock));
+
+/**
+ * The HUD's forecast chip: a solar storm now or soon before anything else (it kills), then the weather and eclipses,
+ * then a meteor shower; null when there is nothing.
+ */
+export function forecastChip(w: Weather | null, sys: StarSystem, clock: number, space?: Space): { text: string; warn: boolean } | null {
+  if (space) {
+    if (spaceNow(space, 'solar', clock) > 0) return { text: 'Solar storm: get under cover', warn: true };
+    const solar = spaceCall(space.seed, 'solar', clock, F.soon);
+    if (solar !== null) return { text: `Solar storm in ${mins(solar)}`, warn: true };
+  }
+  const chip = weatherChip(w, sys, clock);
+  if (chip || !space) return chip;
+  if (spaceNow(space, 'meteors', clock) > 0) return { text: SPACE_NAMES.meteors, warn: true };
+  const meteors = spaceCall(space.seed, 'meteors', clock, F.soon);
+  return meteors === null ? null : { text: `${SPACE_NAMES.meteors} in ${mins(meteors)}`, warn: true };
+}
+
+/** The chip for the weather and eclipses. */
+function weatherChip(w: Weather | null, sys: StarSystem, clock: number): { text: string; warn: boolean } | null {
   if (w) {
     if (w.force) return isBad(w.force) ? { text: WEATHER_NAMES[w.force], warn: true } : null;
     const s = w.current(clock);
@@ -89,8 +112,9 @@ export function forecastChip(w: Weather | null, sys: StarSystem, clock: number):
 }
 
 /** The forecast screen's lines, soonest first, at most `max`: the weather called, the sun, and eclipses. */
-export function forecastLines(w: Weather | null, sys: StarSystem, clock: number, max: number): { text: string; warn?: boolean }[] {
-  const now = w ? WEATHER_NAMES[w.force ?? w.current(clock).id] : 'No air, no weather';
+export function forecastLines(w: Weather | null, sys: StarSystem, clock: number, max: number, space?: Space): { text: string; warn?: boolean }[] {
+  const on = space ? (['solar', 'meteors'] as const).filter((k) => spaceNow(space, k, clock) > 0).map((k) => SPACE_NAMES[k].toLowerCase()) : [];
+  const air = w ? WEATHER_NAMES[w.force ?? w.current(clock).id] : 'No air, no weather';
   const items: { at: number; text: string; warn?: boolean }[] = [];
   const when = (t: number) => clockText(localHour(sys, clock + t));
   for (let t = 0; ;) {
@@ -107,6 +131,12 @@ export function forecastLines(w: Weather | null, sys: StarSystem, clock: number,
     items.push({ at: e.in, text: e.in <= 0 ? `Eclipse now · ${Math.round(e.most * 100)}%` : `${when(e.in)} eclipse ${Math.round(e.most * 100)}% · in ${mins(e.in)}` });
   }
   for (const c of callsAhead(w, clock, F.page)) items.push({ at: c.in, text: `${when(c.in)} ${WEATHER_NAMES[c.id].toLowerCase()} · in ${mins(c.in)}`, warn: true });
+  if (space) {
+    for (const k of ['solar', 'meteors'] as const) {
+      const t = spaceCall(space.seed, k, clock, F.page);
+      if (t !== null) items.push({ at: t, text: `${when(t)} ${SPACE_NAMES[k].toLowerCase()} · in ${mins(t)}`, warn: true });
+    }
+  }
   items.sort((a, b) => a.at - b.at);
-  return [{ text: `Now: ${now}` }, ...items.slice(0, max - 1).map(({ text, warn }) => (warn ? { text, warn } : { text }))];
+  return [{ text: `Now: ${[air, ...on].join(', ')}`, ...(on.length ? { warn: true } : {}) }, ...items.slice(0, max - 1).map(({ text, warn }) => (warn ? { text, warn } : { text }))];
 }

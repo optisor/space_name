@@ -141,6 +141,8 @@ export class Hud {
   private readonly jet: Bar;
   private readonly load: Bar;
   private readonly battery: Bar;
+  /** The radiation dose (day and night design, 9), shown while there is any. */
+  private readonly dose: Bar;
   /** `shown` is the charge bar's last width in percent, -1 while hidden (written only when it changes). */
   private readonly toolSlots: { root: HTMLElement; pic: HTMLImageElement; count: HTMLElement; charge: HTMLElement; shown: number }[] = [];
   private readonly arrows: HTMLElement;
@@ -204,6 +206,8 @@ export class Hud {
     this.jet = bar('jet', 'Jet');
     this.load = bar('load');
     this.battery = bar('battery');
+    this.dose = bar('dose');
+    this.dose.root.hidden = true;
 
     const slots = el('div', 'slots', b);
     for (const label of SLOT_LABELS) {
@@ -304,6 +308,13 @@ export class Hud {
     setText(this.o2.text, oxygenText(s.oxygen));
     this.o2.fill.style.width = `${pct(s.oxygen)}%`;
     this.o2.root.classList.toggle('low', s.oxygen < O.lowOxygen);
+    const dose = s.dose ?? 0;
+    this.dose.root.hidden = dose < 0.005;
+    if (dose >= 0.005) {
+      setText(this.dose.text, `Radiation ${pct(dose)}%`);
+      this.dose.fill.style.width = `${Math.min(100, pct(dose))}%`;
+      this.dose.root.classList.toggle('low', dose >= 0.75);
+    }
     this.jet.fill.style.width = `${pct(s.jet)}%`;
     this.jet.root.classList.toggle('locked', s.jetLocked);
     const share = Number.isFinite(s.suitLimitKg) ? s.suitKg / s.suitLimitKg : 0;

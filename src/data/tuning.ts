@@ -658,14 +658,15 @@ export const TUNING = {
       every: 9000, chance: 0.45, mins: [5, 12], ramp: 45,
       streak: 1.6,             // s between shooting stars at the height of a shower
       strike: 75,              // s between impacts near you at its height
-      range: [60, 220],        // m from you an impact lands
+      range: [80, 240],        // m from you an impact lands
       clear: 60,               // m kept clear of you, the lander, the mule, bodies and every base piece
       size: [2, 4],            // m across, the crater
+      falls: 1.2,              // s one is seen coming down
     },
     dose: {
       full: 240,               // s in the open at a storm's height that reach the limit
       fade: 7200,              // s out of it that clear a full dose
-      most: 1.25,              // the dose stops here, so shelter can still bring it under the limit
+      most: 1.15,              // the dose stops here; fading back under the limit from it takes less than `sicken`
       sicken: 1500,            // s past the limit before death
     },
     geyser: {
@@ -676,8 +677,11 @@ export const TUNING = {
       dropRange: 120,          // m from you a vent must be to leave any
       dropMost: 12,            // pieces lying about at most before it leaves no more
       frost: 14,               // m round the vent the frost falls
+      high: 30,                // m the plume reaches
+      melt: 420,               // s the frost takes to fade
     },
-    bury: { full: 900, sink: 0.5 }, // s of full dust storm that bury an item, and the share of its height it sinks
+    // s of full dust storm that bury an item, the share of its height it sinks, and the dust's colour (the ground's).
+    bury: { full: 900, sink: 0.5, colour: 0xdc9a62 },
   },
   // Surface decor (surface decor design). Densities are per hectare, sizes in m.
   decor: {

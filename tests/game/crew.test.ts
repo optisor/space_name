@@ -27,6 +27,19 @@ describe('crew', () => {
     expect(c.current()).toBeNull();
   });
 
+  it('keeps a radiation dose for each, which goes with its owner and is saved; a bad one is none', () => {
+    const c = Crew.start(ids()), n = c.left;
+    expect(c.toJSON().doses).toBeUndefined();
+    c.doses[0].step(60, 1);
+    c.doses[1].step(30, 1);
+    const own = c.doses[1].share, back = Crew.fromJSON(JSON.parse(JSON.stringify(c.toJSON())));
+    expect(back.doses.map((d) => d.share)).toEqual(c.doses.map((d) => d.share));
+    expect(Crew.fromJSON({ ...JSON.parse(JSON.stringify(c.toJSON())), doses: ['x'] }).doses).toHaveLength(n);
+    c.die({ x: 0, y: 0, z: 0 });
+    expect(c.doses).toHaveLength(n - 1);
+    expect(c.doses[0].share).toBe(own);
+  });
+
   it('finds the nearest body within reach', () => {
     const c = new Crew([Equipment.dressed(), Equipment.dressed(), Equipment.dressed()]);
     c.die({ x: 0, y: 0, z: 0 });

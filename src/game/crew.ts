@@ -1,3 +1,4 @@
+import { Dose } from './dose';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { Cargo } from './cargo';
@@ -62,7 +63,11 @@ function stow(kit: Equipment, locker: Cargo, hold: Cargo): number {
 /** The crew: a kit for each one still alive (the first is the one on foot), and the bodies of the lost. */
 export class Crew {
   readonly bodies: Body[] = [];
-  constructor(readonly kits: Equipment[]) {}
+  /** Each living crew member's radiation dose (day and night design, 9), as `kits`. */
+  readonly doses: Dose[];
+  constructor(readonly kits: Equipment[]) {
+    this.doses = kits.map(() => new Dose());
+  }
 
   /** A new run: every crew member with the starting kit. */
   static start(newPack: () => number): Crew {
@@ -81,6 +86,7 @@ export class Crew {
   /** The crew member on foot dies at `at` in their kit: 'next' when someone is left, 'over' when the run ends. */
   die(at: Vec3): 'next' | 'over' {
     const kit = this.kits.shift() ?? Equipment.dressed();
+    this.doses.shift();
     this.bodies.push({ x: at.x, y: at.y, z: at.z, kit, onMule: false });
     return this.kits.length > 0 ? 'next' : 'over';
   }
@@ -139,8 +145,9 @@ export class Crew {
     return { brought, toLocker };
   }
 
-  toJSON(): { kits: unknown[]; bodies: { x: number; y: number; z: number; kit: unknown; onMule: boolean }[] } {
+  toJSON(): { kits: unknown[]; bodies: { x: number; y: number; z: number; kit: unknown; onMule: boolean }[]; doses?: unknown[] } {
     return {
+      ...(this.doses.some((d) => d.share > 0) ? { doses: this.doses.map((d) => d.toJSON()) } : {}),
       kits: this.kits.map((k) => k.toJSON()),
       bodies: this.bodies.map((b) => ({ x: b.x, y: b.y, z: b.z, kit: b.kit.toJSON(), onMule: b.onMule })),
     };
@@ -154,6 +161,9 @@ export class Crew {
     if (!o || typeof o !== 'object' || !Array.isArray(o.kits) || !Array.isArray(o.bodies)) return bad();
     try {
       const c = new Crew((o.kits as unknown[]).map((k) => Equipment.fromJSON(k)));
+      // Older records have none.
+      const doses = (o as { doses?: unknown }).doses;
+      if (Array.isArray(doses)) for (let i = 0; i < c.doses.length; i++) c.doses[i] = Dose.fromJSON(doses[i]);
       for (const b of o.bodies as { x?: unknown; y?: unknown; z?: unknown; kit?: unknown; onMule?: unknown }[]) {
         if (![b?.x, b?.y, b?.z].every((v) => typeof v === 'number' && Number.isFinite(v)) || typeof b.onMule !== 'boolean') bad();
         c.bodies.push({ x: b.x as number, y: b.y as number, z: b.z as number, kit: Equipment.fromJSON(b.kit), onMule: b.onMule as boolean });

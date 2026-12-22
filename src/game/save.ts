@@ -65,7 +65,7 @@ export function encodePlayer(r: PlayerRecord): Uint8Array {
     oxygen: r.oxygen.toJSON(), crew: r.crew.toJSON(), ...(r.shipAir ? { shipAir: r.shipAir.toJSON() } : {}),
     ...(r.base ? { base: r.base.toJSON() } : {}),
     ...(r.decor ? { decor: r.decor.toJSON() } : {}),
-    ...(r.groundItems ? { groundItems: r.groundItems.map((g) => ({ item: itemToJSON(g.item), x: g.x, y: g.y, z: g.z })) } : {}),
+    ...(r.groundItems ? { groundItems: r.groundItems.map((g) => ({ item: itemToJSON(g.item), x: g.x, y: g.y, z: g.z, ...(g.buried ? { buried: g.buried } : {}) })) } : {}),
   };
   return new TextEncoder().encode(JSON.stringify(j));
 }
@@ -225,11 +225,13 @@ function savedDrops(j: unknown): SavedDrop[] {
 function savedGroundItems(j: unknown): SavedGroundItem[] {
   if (!Array.isArray(j)) return fail();
   const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
-  return (j as { item?: unknown; x?: unknown; y?: unknown; z?: unknown }[]).map((g) => {
+  return (j as { item?: unknown; x?: unknown; y?: unknown; z?: unknown; buried?: unknown }[]).map((g) => {
     if (!g || typeof g !== 'object' || !fin(g.x) || !fin(g.y) || !fin(g.z)) return fail();
     const item = itemFromJSON(g.item);
     if (ITEMS[item.id].slot !== 'hand') fail();
-    return { item, x: g.x as number, y: g.y as number, z: g.z as number };
+    // How far dust has buried it: optional, and a bad one is none.
+    const buried = fin(g.buried) ? Math.max(0, Math.min(1, g.buried as number)) : 0;
+    return { item, x: g.x as number, y: g.y as number, z: g.z as number, ...(buried > 0 ? { buried } : {}) };
   });
 }
 

@@ -18,6 +18,9 @@
 .bar.load .fill { background: #8fd18a; }
 .bar.load.heavy .fill { background: #ffb36b; }
 .bar.load.over .fill { background: #ff5a4f; }
+.bar.dose .fill { background: #c7e04a; }
+.bar.dose.low .fill { background: #ff5a4f; }
+.bar[hidden] { display: none; }
 .bar.battery .fill { background: #9fe6ff; }
 .bar.battery.low .fill { background: #ff5a4f; }
 .bar-text { position: absolute; left: 6px; top: -1px; font-size: 13px; line-height: 16px; }

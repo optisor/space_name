@@ -12,6 +12,7 @@ import type { PlanetData } from '../planetgen/generate';
 import type { HeightField } from '../planetgen/heightField';
 import { AtmosphereRig } from '../render/atmosphere';
 import { SkyView } from '../render/skyView';
+import { SpaceView } from '../render/spaceView';
 import { WeatherView, type WeatherLook } from '../render/weatherView';
 import type { WeatherNow } from '../weather/weather';
 import type { StarSystem } from '../sky/system';
@@ -131,6 +132,12 @@ export function rockSite(p: PlanetData, sampler: SurfaceSampler): SiteFn {
 export function skyStandIns(group: THREE.Object3D): THREE.Object3D[] {
   return group.children.map((c) => c.clone());
 }
+
+/**
+ * s from the last frame to this one, 0 to 0.1. Opening a world holds the page up for seconds, and the first frame after it
+ * can carry a stamp from before: time never runs back (a clock below 0 would be saved, and dropped as broken on loading).
+ */
+export const frameStep = (now: number, last: number): number => Math.max(0, Math.min(0.1, (now - last) / 1000));
 
 /** The surface hemisphere light follows the rig's present sky (day and night design). */
 export function paintSurfaceHemi(rig: AtmosphereRig): void {
@@ -300,6 +307,8 @@ export class PlanetScene {
   private underFog = new THREE.Fog(0x000000, 15, 220);
   private skyView: SkyView | null = null;
   private weatherView: WeatherView | null = null;
+  /** Meteors, and the ice moon's geysers (day and night design, 9). */
+  spaceView: SpaceView | null = null;
   private readonly darkBg = new THREE.Color();
   private readonly hemiUnderSky = new THREE.Color(0xffffff);
   private readonly hemiUnderGround = new THREE.Color(0x888888);
@@ -463,6 +472,8 @@ export class PlanetScene {
     if (opts.sky) {
       this.skyView = new SkyView(opts.sky, !look.atmosphere.stars);
       this.scene.add(this.skyView.group);
+      this.spaceView = new SpaceView(type.id === 'ice');
+      this.scene.add(this.spaceView.group);
       if (!look.atmosphere.stars) {
         this.weatherView = new WeatherView();
         this.scene.add(this.weatherView.group);
@@ -579,7 +590,7 @@ export class PlanetScene {
     const token = ++this.loopToken;
     const loop = (now: number) => {
       if (token !== this.loopToken || !this.running || !this.renderer) return;
-      const dt = Math.min(0.1, (now - this.last) / 1000);
+      const dt = frameStep(now, this.last);
       this.last = now;
       this.frame++;
       this.onFrame(dt);
@@ -676,7 +687,7 @@ export class PlanetScene {
     // The seam skirt first shows a few seconds in, when the first carvable columns are ready. The skirt and plain with
     // the hole are on screen from the first frame; compiling them here lets them link in parallel with the rest.
     // The hole shadow depth is used by every height tile, so the first frame's shadow pass compiles it.
-    const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat), ...solids(), ...(this.skyView ? skyStandIns(this.skyView.group) : []), ...(this.weatherView ? skyStandIns(this.weatherView.group) : [])];
+    const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat), ...solids(), ...(this.skyView ? skyStandIns(this.skyView.group) : []), ...(this.weatherView ? skyStandIns(this.weatherView.group) : []), ...(this.spaceView ? skyStandIns(this.spaceView.group) : [])];
     if (this.plain?.visible) surface.push(new THREE.Mesh(g, this.plain.material as THREE.Material));
     if (this.beam) surface.push(...this.beam.standIns(g));
     compile(this.rigFog, surface);
@@ -708,6 +719,11 @@ export class PlanetScene {
     this.puffs?.dispose();
     this.puffs = null;
     this.decor = null;
+    if (this.spaceView) {
+      this.scene.remove(this.spaceView.group);
+      this.spaceView.dispose();
+      this.spaceView = null;
+    }
     if (this.weatherView) {
       this.scene.remove(this.weatherView.group);
       this.weatherView.dispose();
@@ -1465,6 +1481,26 @@ export class PlanetScene {
   /** Shows or hides the aimed drop's outline (the game hides it while F would take something else). */
   setDropOutline(on: boolean): void {
     this.dropOutlineOn = on;
+  }
+
+  /** A meteor strikes the ground at a point (day and night design, 9): a crater `size` m across, as a strong charge's. */
+  impact(at: Vec3, size: number): void {
+    const cell = { x: Math.floor(at.x), y: Math.floor(at.y - 0.5), z: Math.floor(at.z) };
+    this.hit('charge', chargeBlocks(cell, size), chargeDamage(T.tools.tiers), true, T.tools.tiers);
+    this.decorBlast(at.x, at.y, at.z, size / 2 + 0.5);
+    this.startBlast(this.impactAt.set(at.x, at.y, at.z), { x: 0, y: 1, z: 0 }, size);
+    this.onBlast(at, size);
+  }
+  private readonly impactAt = new THREE.Vector3();
+
+  /** How plainly the stars show now, 0 to 1. */
+  starsSeen(): number {
+    return this.rig?.starOpacity() ?? 0;
+  }
+
+  /** The height of the picture, pixels. */
+  get pictureHeight(): number {
+    return this.renderer?.domElement.height ?? 720;
   }
 
   /** The drop aimed at this frame (setDropAim); null when none or aiming is off. */
@@ -2263,6 +2299,7 @@ export class PlanetScene {
       rig.stars.visible = !darkSky && rig.starOpacity() > 0;
     }
     if (this.weatherView) this.weatherView.group.visible = !darkSky && !see;
+    if (this.spaceView) this.spaceView.group.visible = !darkSky && !see;
     this.lightTex.setOn(!see);
   }
 

@@ -45,6 +45,17 @@ describe('item drops', () => {
     expect(it.y).toBeLessThan(9.5);
   });
 
+  it('are buried by dust in the open, up to the top and no further, and picked up as before', () => {
+    const { solidity } = world(), g = new GroundItems(solidity, 1.6);
+    const a = g.put(laser, { x: 1, y: 10.1, z: 0 }), b = g.put(laser, { x: 5, y: 10.1, z: 0 });
+    run(g, 1);
+    g.bury(0.7, (i) => i.x < 3);
+    g.bury(0.7, (i) => i.x < 3);
+    expect([a.buried, b.buried]).toEqual([1, 0]);
+    expect(g.saved().map((s) => s.buried)).toEqual([1, undefined]);
+    expect(g.take(a.id)).toEqual(laser);
+  });
+
   it('are aimed at in front within reach, not through the ground, and taken once', () => {
     const { w, solidity } = world(), g = new GroundItems(solidity, 1.6);
     const it = g.put({ id: 'charge', count: 30 }, { x: 20.5, y: 10, z: 5 });
