@@ -112,6 +112,9 @@ function battery(base: Base, id: number, title: ScreenLine): PieceStatus {
 function solar(base: Base, id: number, w: StatusWorld, title: ScreenLine): PieceStatus {
   const sun = Number.isFinite(w.sun) ? Math.round(Math.min(1, Math.max(0, w.sun)) * 100) : 0;
   const sunLine: ScreenLine = { text: `Sun ${sun}%`, bar: sun / 100 };
+  // Dust on the row (day and night design, 7): beside the sun on the small screen, a line of its own on the full one.
+  const dust = base.rowDust(id), dustText = `Dust ${Math.round(dust * 100)}%`, warn = dust >= T.weather.dustWarn;
+  const sunDust: ScreenLine = dust >= 0.005 ? { ...sunLine, text: `${sunLine.text} · ${dustText.toLowerCase()}`, ...(warn ? { warn } : {}) } : sunLine;
   // An array's screen is its first panel's and shows every panel of its row (solar rows).
   const row = base.rows().rows.get(id) ?? [id], n = row.length;
   let kw = 0;
@@ -119,8 +122,9 @@ function solar(base: Base, id: number, w: StatusWorld, title: ScreenLine): Piece
   const on = base.setting(id, 'solar').on, most = MODULES.solar.kw * n;
   const head: ScreenLine = n > 1 ? { text: `${title.text} · ${n} PANELS` } : title;
   const net = netLine(base, id), u = usersText(users(base, id));
-  const world = [head, sunLine, on ? { text: `Giving ${kw.toFixed(1)} of ${most.toFixed(1)} kW` } : { text: 'Switched off', warn: true }, { text: `${net} · ${u}` }];
+  const world = [head, sunDust, on ? { text: `Giving ${kw.toFixed(1)} of ${most.toFixed(1)} kW` } : { text: 'Switched off', warn: true }, { text: `${net} · ${u}` }];
   const full: ScreenLine[] = [sunLine, on ? { text: `Giving ${kw1(kw)}` } : { text: 'Switched off', warn: true }, { text: `Most ${kw1(most)}` }, { text: net }, { text: u }];
+  if (dust >= 0.005) full.splice(1, 0, { text: `${dustText} · takes ${Math.round(dust * T.weather.dustLoss * 100)}% of its power`, bar: dust, ...(warn ? { warn } : {}) });
   if (n > 1) full.unshift({ text: `${n} panels` });
   return { kind: 'solar', name: '', world, full };
 }

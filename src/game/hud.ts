@@ -39,6 +39,8 @@ export function batteryText(charge: number, swapping: number): string {
 
 /** "Mule following · 2.7 t · 6 m", "Mule stuck · 23 m", "Can't reach you: waiting · 9 m" (mule path design, 4). */
 export function muleText(m: HudState['mule']): string {
+  if (m.state === 'Tipped') return `Mule tipped over · ${formatDistance(m.dist)}`;
+  if (m.state === 'Gust') return `Mule waiting out the gust · ${formatDistance(m.dist)}`;
   if (m.state === 'Stuck') return `Mule stuck · ${formatDistance(m.dist)}`;
   if (m.state === 'Waiting') return `Can't reach you: waiting · ${formatDistance(m.dist)}`;
   return `Mule ${m.state.toLowerCase()} · ${formatMass(m.kg)} · ${formatDistance(m.dist)}`;
@@ -86,12 +88,14 @@ export function buildPrompt(phase: MenuPhase, moving = false): string {
  * The prompt line: aboard, what E and a click do; on foot, what E or F would do here, in whatE's order (a piece's screen
  * looked at first, then in a room the hatch).
  */
-export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen'> & { build?: BuildHud | null }): string {
+export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty'> & { build?: BuildHud | null }): string {
   if (s.build) return buildPrompt(s.build.phase, !!s.build.moving);
   if (s.aboard) return 'E: step out · click a screen';
   if (s.screen && !s.port) return `E: ${s.screen}`;
   if (s.hatch && s.inRoom) return 'E: cycle the hatch';
   if (s.port) return 'E: the hold';
+  if (s.muleTipped) return 'E: right the mule';
+  if (s.dusty) return 'E: wipe the dust off the panels';
   if (s.canBoard) return 'E: board';
   if (s.hatch) return 'E: cycle the hatch';
   if (s.builder) return 'E: the builder unit';
@@ -153,6 +157,8 @@ export class Hud {
   private readonly roomLine: HTMLElement;
   /** The sky chip: local time and the next sunrise or sunset (day and night design, 8). */
   private readonly skyEl: HTMLElement;
+  /** The forecast chip: bad weather now or soon, and eclipses (day and night design, 8). */
+  private readonly forecastEl: HTMLElement;
   /** The block chosen for placing: its picture and the "leaks" badge. */
   private readonly chosen: { root: HTMLElement; pic: HTMLImageElement; badge: HTMLElement };
   private readonly pips: HTMLElement[] = [];
@@ -216,6 +222,8 @@ export class Hud {
     const side = el('div', 'side', b);
     this.skyEl = el('div', 'sky-clock', side);
     this.skyEl.hidden = true;
+    this.forecastEl = el('div', 'sky-clock forecast', side);
+    this.forecastEl.hidden = true;
     this.crew = el('div', 'crew', side);
     this.muleEl = el('div', 'mule-state', side);
     this.packShort = el('div', 'pack-short', side);
@@ -372,6 +380,11 @@ export class Hud {
     this.visor.hidden = !s.visor;
     if (s.visor) setText(this.visor, s.visor);
     this.baseAir.hidden = !s.baseAir;
+    this.forecastEl.hidden = !s.forecast;
+    if (s.forecast) {
+      setText(this.forecastEl, s.forecast.text);
+      this.forecastEl.classList.toggle('warn', s.forecast.warn);
+    }
     this.skyEl.hidden = !s.sky;
     if (s.sky) {
       setText(this.skyEl, s.sky.text);

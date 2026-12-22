@@ -9,7 +9,7 @@ import { liftTop, type StopOpening } from './lift';
 import type { ScreenMount } from './screenMounts';
 import { screenKind } from './pieceSettings';
 import {
-  buildCallButton, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, placeTowerScreen, setLegs, setReactorLight, setScreenShown, setStoreLight, setUnfold,
+  buildCallButton, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, placeTowerScreen, setDust, setLegs, setReactorLight, setScreenShown, setStoreLight, setUnfold,
   type HatchModel, type ModuleModel, type PowerModel, type ReactorLook,
 } from './moduleModels';
 import type { Cell } from './rooms';
@@ -27,7 +27,7 @@ type Detach = (o: THREE.Object3D) => void;
 export const MODULE_KEY = 'figure';
 
 interface Screen { canvas: HTMLCanvasElement | null; texture: THREE.CanvasTexture | null; material: THREE.MeshBasicMaterial }
-interface Shown { model: ModuleModel; age: number; look?: ReactorLook }
+interface Shown { id: number; model: ModuleModel; age: number; look?: ReactorLook }
 /**
  * A call button's place: its stop's floor height, and the cell beside the lift's footprint it faces out into with the
  * side of the shaft that cell lies off (a LiftSide: x, z the cell, dx, dz outward).
@@ -289,7 +289,7 @@ export class BaseView {
       });
       if (m.kind === 'solar') setScreenShown(model, base.screenShown(m.id));
       this.add(model.root, MODULE_KEY);
-      this.shown.set(m.id, { model, age: unfold ? 0 : B.unfold });
+      this.shown.set(m.id, { id: m.id, model, age: unfold ? 0 : B.unfold });
       // A water extractor's or a storage unit's arm (machine arms design, 2; logistics design, 3), from the shared
       // materials the builder's arm compiled.
       if (m.kind === 'extractor' || m.kind === 'storage' || m.kind === 'enricher') {
@@ -483,6 +483,8 @@ export class BaseView {
       const s = this.liftShown.get(l.id);
       if (s && s.cage.position.y !== l.cage) s.cage.position.y = l.cage;
     }
+    // Dust on the panels (day and night design, 7).
+    for (const s of this.shown.values()) if (s.model.cells) setDust(s.model, this.mats, base.dustOf(s.id));
     // A reactor's light, written only when its look changed.
     for (const [id, s] of this.shown) {
       const l = s.model.reactorLight;

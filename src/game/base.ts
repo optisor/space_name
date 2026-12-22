@@ -104,6 +104,8 @@ export interface BaseJSON {
   lamps?: Lamp[];
   wires?: Wire[];
   charge?: { id: number; kwh: number }[];
+  /** Each solar panel's dust, 0 to 1 (day and night design, 7), those with any; older records have none. */
+  dust?: { id: number; share: number }[];
   /** Each reactor's fuel kg, core heat °C and SCRAM (reactors design); older records have none: fresh reactors. */
   reactors?: { id: number; fuel: number; heat: number; scram?: boolean }[];
   /** Each piece's settings not at their default (equipment screens); left out when all are. */
@@ -674,11 +676,54 @@ export class Base {
     this.charge.delete(id);
     this.reactors.delete(id);
     this.settingsMap.delete(id);
+    this.dustMap.delete(id);
     this.dropWires(id);
     // What its order lines have not sent is cancelled; what is on its way still counts.
     this.orders.dropUnit(id);
     this.revision++;
     return m;
+  }
+
+  /** Dust on each solar panel, 0 to 1 (day and night design, 7), those with any. A panel being moved keeps its own. */
+  private readonly dustMap = new Map<number, number>();
+
+  /** A solar panel's dust, 0 (clean) to 1 (covered). */
+  dustOf(id: number): number {
+    return this.dustMap.get(id) ?? 0;
+  }
+
+  /** The mean dust of the panels of the row a panel stands in. */
+  rowDust(id: number): number {
+    if (this.dustMap.size === 0) return 0;
+    const row = this.rows().rows.get(this.rowHead(id));
+    if (!row) return this.dustOf(id);
+    let sum = 0;
+    for (const p of row) sum += this.dustOf(p);
+    return sum / row.length;
+  }
+
+  /** Dust falls on every panel: `share` of a covering more. */
+  settleDust(share: number): void {
+    if (!(share > 0)) return;
+    for (const m of this.modules) if (m.kind === 'solar') this.dustMap.set(m.id, Math.min(1, this.dustOf(m.id) + share));
+  }
+
+  /** Blows `share` of a covering off each panel within `r` m of (x, z): a dust devil passing over. */
+  blowDust(x: number, z: number, r: number, share: number): void {
+    if (this.dustMap.size === 0 || !(share > 0)) return;
+    for (const m of this.modules) {
+      if (m.kind === 'solar' && Math.hypot(m.x - x, m.z - z) <= r) this.setDust(m.id, this.dustOf(m.id) - share);
+    }
+  }
+
+  /** Wipes every panel of a panel's row clean. */
+  wipeRow(id: number): void {
+    for (const p of this.rows().rows.get(this.rowHead(id)) ?? [id]) this.dustMap.delete(p);
+  }
+
+  private setDust(id: number, share: number): void {
+    if (share > 0) this.dustMap.set(id, Math.min(1, share));
+    else this.dustMap.delete(id);
   }
 
   private rowsRev = -1;
@@ -1406,6 +1451,7 @@ export class Base {
       poles, lamps, wires, charge,
       ...(settings.length ? { settings } : {}),
       ...(reactors.length ? { reactors } : {}),
+      ...(this.dustMap.size ? { dust: [...this.dustMap].map(([id, share]) => ({ id, share })) } : {}),
       legacyPower: this.legacyPower,
       lifts,
       // Lifts are wired at their towers; false while an old record's lifts still wait for their wires.
@@ -1583,6 +1629,12 @@ export class Base {
             b.settingsMap.set(e.id as number, settingsFromJSON(kind, e.s));
           }
         }
+        // Dust is no reason to lose a base: a bad entry is left out, its panel clean.
+        if (Array.isArray(o.dust)) {
+          for (const e of o.dust as { id?: unknown; share?: unknown }[]) {
+            if (e && typeof e === 'object' && fin(e.share) && b.get(e.id as number)?.kind === 'solar') b.setDust(e.id as number, e.share);
+          }
+        }
         const kit = o.kit as Partial<Record<BuildKind, unknown>> | null;
         if (!kit || typeof kit !== 'object') throw bad();
         // How many of a kind stand in the base.
@@ -1661,7 +1713,9 @@ export class Base {
    */
   private tick(dt: number, sun: number, feed: () => number, feedUranium: () => number): void {
     const hours = (dt * B.timeScale) / 3600;
+    // A clean panel's; dust takes up to weather.dustLoss of each one's (day and night design, 7).
     const panelKW = MODULES.solar.kw * Math.max(0, sun);
+    const dusty = (id: number) => panelKW * (1 - T.weather.dustLoss * this.dustOf(id));
     const nodes: PowerNode[] = [], users: PowerUser[] = [];
     for (const p of this.poles) nodes.push({ id: p.id, ...polePoint(p) });
     // A lift is a plain node at its tower's socket: no source.
@@ -1672,7 +1726,7 @@ export class Base {
     offer.clear();
     let reactorOn = false;
     for (const m of this.modules) {
-      if (m.kind === 'solar') nodes.push({ id: m.id, ...accessPoint(m), kw: this.setting(m.id, 'solar').on ? panelKW : 0 });
+      if (m.kind === 'solar') nodes.push({ id: m.id, ...accessPoint(m), kw: this.setting(m.id, 'solar').on ? dusty(m.id) : 0 });
       else if (m.kind === 'battery') {
         const s = this.setting(m.id, 'battery');
         nodes.push({ id: m.id, ...accessPoint(m), battery: true, give: s.mode !== 'charge', take: s.mode !== 'give', rank: RANK[s.priority] });
@@ -1828,7 +1882,6 @@ export class Base {
     const states = this.machineStates;
     states.clear();
     const kw = (v: number) => `${v.toFixed(1)} kW`;
-    const solarText = panelKW > EPS ? kw(panelKW) : 'No sun';
     const share = (v: number) => `${Math.round(v * 100)}%`;
     const machines: Machine[] = [];
     const count: Partial<Record<ModuleKind, number>> = {};
@@ -1836,7 +1889,7 @@ export class Base {
       if (m.kind !== 'solar' && m.kind !== 'generator' && m.kind !== 'extractor' && m.kind !== 'enricher' && m.kind !== 'venttap' && !isReactor(m.kind)) continue;
       const g = r.granted.get(m.id) ?? 0;
       let text: string;
-      if (m.kind === 'solar') text = this.setting(m.id, 'solar').on ? solarText : 'Switched off';
+      if (m.kind === 'solar') text = !this.setting(m.id, 'solar').on ? 'Switched off' : panelKW > EPS ? kw(dusty(m.id)) : 'No sun';
       else if (isReactor(m.kind)) {
         const s = this.reactors.get(m.id)!;
         // What it gives (a source's share), not a user's grant.

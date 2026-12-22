@@ -31,6 +31,8 @@ export interface ScreenState {
   lander: { dist: number; bearing: number };
   bodies: { dist: number; bearing: number }[];
   surfaceSeconds: number;
+  /** The forecast's lines (day and night design, 8); left out: none. */
+  forecast?: readonly ScreenLine[];
   /** The base's stores, once a module is built (base design, 4); absent before. */
   base?: { waterKg: number; waterMaxKg: number; oxygenKg: number; oxygenMaxKg: number };
   /**
@@ -152,6 +154,11 @@ export function planetScreen(s: ScreenState): ScreenLine[] {
   if (s.bodies.length > shown) out.push({ text: `and ${s.bodies.length - shown} more` });
   out.push({ text: `On surface ${clock(s.surfaceSeconds)}` });
   return out;
+}
+
+/** The forecast page (day and night design, 8), in the cockpit and on the hatch screens. */
+export function forecastScreen(s: Pick<ScreenState, 'forecast'>): ScreenLine[] {
+  return [{ text: 'FORECAST' }, ...(s.forecast ?? []).slice(0, MAX_SCREEN_LINES)];
 }
 
 /**

@@ -5,7 +5,7 @@ import { ARM_FOLD, restPose, climbPose, type ClimbPose } from './muleClimb';
 import { ARRIVE, PIVOT, Tracks, accel, cornerSpeed, stopReach, topSpeed, turn, turnRate } from './muleDrive';
 import { PathPlanner, Route, UP, WALK, touchesClimb, type PathGround } from './mulePath';
 import {
-  BURIED, CLIMBING, IN_LIFT, JUMPING, MAX_MULE_JETS, MULE_JETS_FITTED, MuleJets, NO_JETS, coolingText, jetFlight, jetPath, jetSpots, jetTier, type JetPoint, type JetTier,
+  BURIED, CLIMBING, IN_LIFT, JUMPING, MAX_MULE_JETS, MULE_JETS_FITTED, MuleJets, NO_JETS, TIPPED, coolingText, jetFlight, jetPath, jetSpots, jetTier, type JetPoint, type JetTier,
 } from './muleJets';
 import type { Solidity } from './player';
 
@@ -16,6 +16,7 @@ export type MuleMode = 'follow' | 'stay';
 /** Half the footprint's length and width, m. */
 const HALF_L = G.muleLength / 2;
 const HALF_W = G.muleWidth / 2;
+const W = T.weather;
 /**
  * Ground samples as (along, across) offsets from the centre: five rows from the front back, each left, middle, right.
  * Besides the corners and centre they take the edges, so a block's corner pokes in at most half their spacing.
@@ -642,7 +643,46 @@ export class Mule {
   /** m/s it may go along the heading it faces (backward when `back`): speed() slowed uphill, to muleUphillMin at most. */
   private top(back: boolean): number {
     const grade = back ? -this.gA : this.gA;
-    return this.speed() * Math.max(G.muleUphillMin, Math.min(1, 1 - grade / MAX_SLOPE));
+    // A head wind slows it (day and night design, 7).
+    const head = (this.wind.x * Math.sin(this.heading) + this.wind.z * Math.cos(this.heading)) * (back ? -1 : 1);
+    const blown = 1 - W.muleHead * Math.max(0, Math.min(1, head / W.muleHold[0]));
+    return this.speed() * blown * Math.max(G.muleUphillMin, Math.min(1, 1 - grade / MAX_SLOPE));
+  }
+
+  /** The wind on it now, m/s², set by the session before each step (0 under a roof) (day and night design, 7). */
+  readonly wind = { x: 0, z: 0 };
+  /** Whether it is waiting out a gust too strong to drive in. */
+  gusted = false;
+  /** Which side it lies on: 1 its right, -1 its left, 0 standing. Saved. */
+  tipped: -1 | 0 | 1 = 0;
+  /** s the gust and the slope have been past muleTip; under 0, s left that it holds after being righted. */
+  private tipFor = 0;
+
+  /**
+   * The wind each step: it stops in gusts past muleHold and goes on once they drop; a gust pushing it down a side slope,
+   * together past muleTip for muleTipFor s, tips it over.
+   */
+  private stepWind(dt: number, gravity: number): void {
+    const w = this.wind, blow = Math.hypot(w.x, w.z);
+    this.gusted = blow > W.muleHold[this.gusted ? 1 : 0];
+    if (this.tipped !== 0) return;
+    const side = (w.x * Math.cos(this.heading) - w.z * Math.sin(this.heading)) / Math.max(0.1, gravity);
+    // Toward its right: the gust that way, and the ground falling that way. The slope alone never tips it.
+    const lean = side - this.gR, past = this.onGround && blow > 0 && side * lean > 0 && Math.abs(lean) > W.muleTip;
+    this.tipFor = this.tipFor < 0 ? Math.min(0, this.tipFor + dt) : past ? this.tipFor + dt : 0;
+    if (this.tipFor < W.muleTipFor) return;
+    this.tipped = lean > 0 ? 1 : -1;
+    this.tipFor = 0;
+    this.endManoeuvre();
+    this.climbStage = 0;
+    if (this.jets.looking) this.jets.stop();
+  }
+
+  /** Back on its tracks: it holds for muleRighted s, so you have time to lead it off the slope. */
+  right(): void {
+    this.tipped = 0;
+    this.tipFor = -W.muleRighted;
+    this.dirty = true;
   }
 
   /**
@@ -1226,7 +1266,9 @@ export class Mule {
     // The time of steps cut short before anything moved is made up now (at most muleCatchUp), so a mule over budget
     // keeps its pace and falls at the right speed.
     const t = Math.min(dt + this.owed, G.muleCatchUp);
-    const following = this.mode === 'follow';
+    this.stepWind(dt, gravity);
+    // Waiting out a gust, or on its side, it does not follow.
+    const following = this.mode === 'follow' && !this.gusted && this.tipped === 0;
     // Progress is measured toward what it drives at: the next waypoint, or the target.
     const route = this.route, wp = this.wp, before = this.aim(target);
     if (this.rethink) this.recheck(s);
@@ -1324,7 +1366,7 @@ export class Mule {
     if (whole) this.waitFor = following && this.waiting ? this.waitFor + t : 0;
     const j = this.jets;
     // After a jump by itself it jumps by itself again only once it is latchClose m nearer you than where that jump came down, or you have moved on.
-    if (j.latched && (!following || off <= G.muleFollow + 1 || off <= j.ld - J.latchClose || Math.hypot(target.x - j.lx, target.z - j.lz) > J.latchMove)) j.latched = false;
+    if (j.latched && (this.mode !== 'follow' || off <= G.muleFollow + 1 || off <= j.ld - J.latchClose || Math.hypot(target.x - j.lx, target.z - j.lz) > J.latchMove)) j.latched = false;
     if (following && (this.stuck || this.waitFor >= J.waitAuto)) {
       if (j.tier > 0 && !j.looking && !j.flight && j.retry <= 0 && j.wait <= 0 && !j.latched && this.jump(target, true) === null) {
         this.lookStuck = this.stuck;
@@ -1344,6 +1386,7 @@ export class Mule {
     if (this.parkedOn !== null) return IN_LIFT;
     if (this.climbStage === CLIMB) return CLIMBING;
     if (this.buried) return BURIED;
+    if (this.tipped !== 0) return TIPPED;
     if (this.jetVeto) return this.jetVeto;
     if (j.wait > 0) return coolingText(j.wait);
     // A climb being lined up is dropped: it jumps instead.
@@ -2132,12 +2175,12 @@ export class Mule {
     return Math.hypot(p.x - this.x, p.y - this.y, p.z - this.z) <= reach;
   }
 
-  toJSON(): { v: 1; x: number; y: number; z: number; heading: number; mode: MuleMode; cargo: unknown; jets: number; jetWait: number } {
+  toJSON(): { v: 1; x: number; y: number; z: number; heading: number; mode: MuleMode; cargo: unknown; jets: number; jetWait: number; tipped?: number } {
     // Mid-jump it is saved where it lands, facing the way it jumped (mule jets design, 5).
     const f = this.jets.flight;
     return {
       v: 1, x: f ? f.x1 : this.x, y: f ? f.y1 : this.y, z: f ? f.z1 : this.z, heading: f ? f.h1 : this.heading, mode: this.mode,
-      cargo: this.cargo.toJSON(), jets: this.jets.tier, jetWait: this.jets.wait,
+      cargo: this.cargo.toJSON(), jets: this.jets.tier, jetWait: this.jets.wait, ...(this.tipped ? { tipped: this.tipped } : {}),
     };
   }
 
@@ -2163,6 +2206,8 @@ export class Mule {
     m.mode = o.mode;
     m.jets.tier = jets;
     m.jets.wait = Math.min(wait, J.cooldown);
+    // Older records have none: it stands.
+    if (o.tipped === 1 || o.tipped === -1) m.tipped = o.tipped;
     for (const st of cargo.stacks) m.cargo.stacks.push(st);
     return m;
   }

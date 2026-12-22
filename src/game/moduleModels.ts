@@ -9,6 +9,7 @@ import { machineMount, screenMount, type ScreenMount } from './screenMounts';
 const B = T.base, PM = T.power.model, PC = T.power.colours;
 /** Colours: hull panels, trim, dark parts, solar cells, tanks, the lit marks, the hatch's door and the storage unit's body. */
 const C = { hull: 0xd9dcd6, trim: 0x5a6068, dark: 0x2a2e35, cell: 0x2f55a8, tank: 0xb8bec6, glow: 0x5dff8f, warn: 0xffb030, store: 0x8696aa } as const;
+const CELL_LOOK = { metal: 0.15, rough: 0.35 } as const;
 
 /**
  * A machine's model (base design, 2): the origin is the middle of its floor, legs hang from y = 0. Shapes and colours
@@ -30,6 +31,8 @@ export interface ModuleModel {
   screenParts?: THREE.Mesh[];
   /** A reactor's light by its screen (reactors design): one look shown at a time. */
   reactorLight?: ReactorLight;
+  /** A solar array's cells: their material shows the dust on them (setDust). */
+  cells?: THREE.Mesh;
 }
 
 /** A reactor's light by its screen: green running, amber hot, dark shut down; one shown at a time. */
@@ -39,6 +42,21 @@ export function setReactorLight(l: ReactorLight, look: ReactorLook): void {
   l.run.visible = look === 'run';
   l.hot.visible = look === 'hot';
   l.off.visible = look === 'off';
+}
+
+/** Looks from clean to covered. */
+const DUST_LOOKS = 8;
+const clean = new THREE.Color(C.cell), covered = new THREE.Color(T.weather.colours.dust);
+const DUST_COLOURS = Array.from({ length: DUST_LOOKS + 1 }, (_, i) => clean.clone().lerp(covered, (i / DUST_LOOKS) * 0.9).getHex());
+
+/**
+ * Colours a solar array's cells by the dust on them, 0 to 1 (day and night design, 7): plain materials like the clean
+ * cells' own, so no program is built.
+ */
+export function setDust(m: ModuleModel, mats: ModelMaterials, share: number): void {
+  if (!m.cells) return;
+  const to = mats.get(DUST_COLOURS[Math.round(Math.max(0, Math.min(1, share)) * DUST_LOOKS)], CELL_LOOK);
+  if (m.cells.material !== to) m.cells.material = to;
 }
 
 /** Shows or hides a solar array's screen with its plate and post (solar rows); nothing for another machine. */
@@ -89,16 +107,17 @@ export function buildHatch(mats: ModelMaterials, screen?: THREE.Material): Hatch
   return { root, screens: [screens[0], screens[1]] };
 }
 
-/** The solar array: a mast and a tilted panel of cells, from panelLow to panelHigh. */
-function solar(g: THREE.Group, m: ModelMaterials): void {
+/** The solar array: a mast and a tilted panel of cells, from panelLow to panelHigh; its cells. */
+function solar(g: THREE.Group, m: ModelMaterials): THREE.Mesh {
   const d = MODULES.solar, S = B.solar, mid = (S.panelLow + S.panelHigh) / 2;
   part(new THREE.CylinderGeometry(0.1, 0.14, mid, 8), m.get(C.trim, { metal: 0.5, rough: 0.4 }), g, 0, mid / 2, 0);
   const panel = new THREE.Group();
   panel.position.set(0, mid, 0);
   panel.rotation.x = -Math.asin((S.panelHigh - S.panelLow) / (2 * d.half.z));
-  part(new THREE.BoxGeometry(2 * d.half.x, 0.05, 2 * d.half.z), m.get(C.cell, { metal: 0.15, rough: 0.35 }), panel, 0, 0.03, 0);
+  const cells = part(new THREE.BoxGeometry(2 * d.half.x, 0.05, 2 * d.half.z), m.get(C.cell, CELL_LOOK), panel, 0, 0.03, 0);
   part(new THREE.BoxGeometry(2 * d.half.x + 0.08, 0.04, 2 * d.half.z + 0.08), m.get(C.trim), panel);
   g.add(panel);
+  return cells;
 }
 
 /** The water extractor: a box with a hopper on top, a pipe and a lit mark. */
@@ -280,7 +299,8 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   root.add(body);
   let lights: StoreLights | undefined, socket: THREE.Mesh | undefined;
   if (isSource(kind)) socket = mast(body, mats, kind);
-  if (kind === 'solar') solar(body, mats);
+  let cells: THREE.Mesh | undefined;
+  if (kind === 'solar') cells = solar(body, mats);
   else if (kind === 'extractor') extractor(body, mats);
   else if (kind === 'storage') lights = storage(body, mats);
   else if (kind === 'battery') battery(body, mats);
@@ -305,6 +325,7 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   if (plane) model.screen = plane;
   if (rLight) model.reactorLight = rLight;
   if (kind === 'solar') model.screenParts = parts;
+  if (cells) model.cells = cells;
   setLegs(model, [B.legMin, B.legMin, B.legMin, B.legMin]);
   return model;
 }

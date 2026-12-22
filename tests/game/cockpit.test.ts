@@ -40,9 +40,9 @@ describe('cockpit look', () => {
 describe('cockpit screen layout', () => {
   const rects = screenRects();
 
-  it('has the six screens once each', () => {
+  it('has the seven screens once each', () => {
     expect(rects.map((r) => r.id).sort()).toEqual([...SCREEN_IDS].sort());
-    expect(SCREEN_IDS).toHaveLength(6);
+    expect(SCREEN_IDS).toHaveLength(7);
   });
 
   it('keeps the canvas shape and stays inside the cabin', () => {

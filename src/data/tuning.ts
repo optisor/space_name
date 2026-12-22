@@ -213,6 +213,7 @@ export const TUNING = {
     muleStuck: 10,           // s without closing on you before "Mule stuck"
     muleUphillMin: 0.4,      // speed factor at its steepest climbs, from about 31° up (speed × max(this, 1 − gradient / tan muleSlope))
     muleLength: 2, muleWidth: 1.4, // m, footprint
+    muleHeight: 1.3,         // m, its body: the roof check over it, and how it lies when tipped
     muleShape: { body: 0.65, rim: 0.94, bedZ: 0.2, bedL: 1.5, bedW: 1.3, wall: 0.2, ride: 0.05 }, // m, its solid shape (muleModel): tracks and chassis up to the bed floor, the bed's walls up to the rim, the bed's middle back along its length, its length and width, a wall's solid thickness, and how near its top feet ride with it
     muleNudge: 1,            // m/s you slide off its nose sideways while it pushes you from the front
     muleBody: [0.65, 1.2],   // m above the ground checked for the body's clearance
@@ -370,6 +371,7 @@ export const TUNING = {
     yaw: 110, pitchDown: 60, pitchUp: 40, // degrees the head turns from straight ahead
     focusEase: 0.25,         // s to ease toward a clicked screen
     screenHz: 4,             // screen redraws per second at most
+    basePages: [10, 6],      // s a hatch screen shows the base, then the forecast, by turns
     screenPx: [512, 320],    // canvas size of a screen
     o2Refills: 20,           // ship's oxygen in suit-tank refills when full
     o2Warn: 0.25,            // share of the reserve that warns
@@ -606,11 +608,14 @@ export const TUNING = {
     dustFull: 2400,            // s of full dust storm that covers a panel
     dustLoss: 0.6,             // share of its power a covered panel loses
     dustWipe: 0.05,            // dust share from which E wipes a row
-    wipeReach: 3.5,            // m from a panel's middle, along the ground, to wipe its row
-    muleHead: 0.35,            // share of its speed a full head wind takes from the mule (a tail wind gives half back)
+    dustWarn: 0.3,             // dust share from which a row's screen shows it as a warning
+    wipeReach: 3.5,            // m along your look to a panel to wipe its row
+    muleHead: 0.35,            // share of its speed a head wind at muleHold takes from the mule
     muleHold: [2.1, 1.7],      // m/s² of gust at which the mule stops and waits, and at which it goes on
     muleTip: 1.05,             // side slope (rise per m) + side gust ÷ gravity at which the mule tips over
     muleTipFor: 1.2,           // s it must stay past that
+    muleRighted: 20,           // s after you right it that it holds, whatever blows
+    rightReach: 3.2,           // m from you to a tipped mule to right it
     devils: {
       cell: 170,               // m, each square of this size may have one devil at a time
       every: 80,               // s, one devil's life
@@ -619,6 +624,7 @@ export const TUNING = {
       wander: 14,              // m it swings to each side
       radius: 5,               // m, it cleans panels and pushes you within this
       push: 7,                 // m/s² of swirl at most, before onFoot.windShare
+      clean: 0.5,              // share of a panel's dust it blows off in a second
       range: 260,              // m from the camera they are drawn within
       max: 4,                  // drawn at most
     },

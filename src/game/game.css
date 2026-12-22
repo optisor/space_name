@@ -45,6 +45,8 @@
 .mule-state.wait { color: #ffe27a; }
 .sky-clock { font-size: 14px; padding: 2px 10px; color: #ffe9b0; background: rgba(8, 10, 18, 0.6); border-radius: 4px; }
 .sky-clock.night { color: #bcd2ff; }
+.sky-clock.forecast { color: #cfe0ea; margin-top: 4px; }
+.sky-clock.forecast.warn { color: #ffc46b; }
 .pack-short { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; }
 .pack-short .line { display: flex; align-items: center; gap: 6px; }
 .pack-short .swatch { width: 10px; height: 10px; }

@@ -392,6 +392,8 @@ if (import.meta.env.DEV) {
       debugRows: () => session.debugRows(),
       debugSun: (share: number) => session.debugSun(share),
       debugSkyHour: (hour: number) => session.debugSkyHour(hour),
+      debugWeather: (id: Parameters<typeof session.debugWeather>[0]) => session.debugWeather(id),
+      debugDust: (share: number) => session.debugDust(share),
       debugBlockRefusal: (x: number, y: number, z: number) => session.debugBlockRefusal(x, y, z),
       debugLayBelt: (x: number, y: number, z: number, dir: Parameters<typeof session.debugLayBelt>[3]) => session.debugLayBelt(x, y, z, dir),
       debugBuilderOut: (r: Parameters<typeof session.debugBuilderOut>[0], out: Parameters<typeof session.debugBuilderOut>[1]) => session.debugBuilderOut(r, out),

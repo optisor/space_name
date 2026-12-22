@@ -21,6 +21,9 @@ import { material, seals } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import { makeSystem, type StarSystem } from '../sky/system';
+import { forecastChip, forecastLines } from '../weather/forecast';
+import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
+import { dustyLooked } from './panelDust';
 import { dayLengthText, newSkyNow, skyAt, anySunUp, skyChipText, type SkyNow } from '../sky/sky';
 import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
@@ -88,7 +91,7 @@ import { fTarget, formatMass, itemColour, itemName, pickupMessage, placeFrom, pl
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import type { GameSaves } from './saving';
-import { baseScreen, equipScreen, holdScreen, lifeScreen, planetScreen, powerScreen, storesScreen, type ScreenLine, type ScreenState } from './screens';
+import { MAX_SCREEN_LINES, baseScreen, equipScreen, forecastScreen, holdScreen, lifeScreen, planetScreen, powerScreen, storesScreen, type ScreenLine, type ScreenState } from './screens';
 import { UNKNOWN, worldCells, type Cell, type RoomWorld } from './rooms';
 import { ShipAir } from './shipAir';
 import { stillSolidOf } from './stillSolid';
@@ -140,7 +143,13 @@ export interface HudState {
   bodyAimed: boolean;
   lander: { dist: number; bearing: number };   // bearing: radians relative to the view, 0 = ahead
   bodies: { dist: number; bearing: number }[];
-  mule: { state: 'Following' | 'Staying' | 'Stuck' | 'Waiting' | 'Jumping'; kg: number; dist: number; bearing: number; near: boolean; load: CargoLine[] };
+  /** Beside the mule lying on its side (day and night design, 7); left out: no. */
+  muleTipped?: boolean;
+  /** Looking at a dusty solar row to wipe (day and night design, 7); left out: no. */
+  dusty?: boolean;
+  /** The forecast chip (day and night design, 8); left out or null: nothing to say. */
+  forecast?: { text: string; warn: boolean } | null;
+  mule: { state: 'Following' | 'Staying' | 'Stuck' | 'Waiting' | 'Jumping' | 'Tipped' | 'Gust'; kg: number; dist: number; bearing: number; near: boolean; load: CargoLine[] };
   aimed: { name: string; crack: number } | null;
   /** The aimed drop: "Granite block · 2.7 t". */
   drop: string | null;
@@ -209,13 +218,15 @@ const CHEST = O.chest;
 const EMPTY = 1e-9;
 const BELT_KEYS: readonly Action[] = ['belt1', 'belt2', 'belt3', 'belt4'];
 const C = T.cockpit;
+/** The weather of a world without air. */
+const NO_WEATHER = newWeatherNow();
 /** The cabin's yaw: the lander's hatch faces +z, so the seat looks out of the front window toward −z (camera yaw 0). */
 const CABIN_YAW = 0;
 /** Why a set-down found no ground clear of the base and the lander near the set-down point. */
 const NO_ROOM = 'No room here: step away from the machines and the lander';
 /** What each cockpit screen shows. */
 const SCREENS: Record<ScreenId, (s: ScreenState) => ScreenLine[]> = {
-  hold: holdScreen, stores: storesScreen, life: lifeScreen, power: powerScreen, equip: equipScreen, planet: planetScreen,
+  hold: holdScreen, stores: storesScreen, life: lifeScreen, power: powerScreen, equip: equipScreen, planet: planetScreen, forecast: forecastScreen,
 };
 
 /**
@@ -408,6 +419,22 @@ export class GameSession {
   private skyNow: SkyNow | null = null;
   /** Browser checks: a fixed sun share from debugSun, until the next visit. */
   private sunOverride: number | null = null;
+  /** The weather (day and night design, 6 to 8): null on a world without air. */
+  private weather: Weather | null = null;
+  private readonly weatherNow = newWeatherNow();
+  /** The dust devils near the player now, the first `devilCount` of them. */
+  private readonly devils: Devil[] = [];
+  private devilCount = 0;
+  /** The wind now, m/s², but for the devils' swirl. */
+  private readonly blow = { x: 0, z: 0 };
+  /** The HUD's forecast chip, with the sky chip; the forecast page's lines and the session clock they are from. */
+  private forecastNow: HudState['forecast'] = null;
+  private forecastPage: ScreenLine[] = [];
+  private lastForecastAt = -Infinity;
+  /** The mule under a roof (no wind there), looked up every onFoot.roofCheck s. */
+  private muleRoofed = false;
+  private sinceMuleRoof = Infinity;
+  private muleWasTipped = false;
   /** The chip, worked out again at most twice a second (nextSunEvent steps through a day), or at once when stale. */
   private skyChip: HudState['sky'] = null;
   private lastSkyChipAt = -Infinity;
@@ -797,7 +824,11 @@ export class GameSession {
     this.skyClock = r?.sky?.clock ?? 0;
     this.skyNow = skyAt(this.skySys, this.skyClock, newSkyNow(this.skySys));
     this.sunOverride = null;
-    this.sun = this.skyNow.solar;
+    this.weather = Weather.of(p.meta.seed, typeOf(p).id);
+    this.lastForecastAt = -Infinity;
+    this.sinceMuleRoof = Infinity;
+    this.stepWeather(0, p);
+    this.sun = this.skyNow.solar * (1 - this.weatherNow.loss);
     this.lastSkyChipAt = -Infinity;
 
     const s = this.scene;
@@ -911,7 +942,7 @@ export class GameSession {
     s.warmShaders();
     // Paint the saved hour now, not at the first unpaused frame: a night save opened in an unfocused window shows night.
     if (this.skyNow) {
-      this.sun = this.sunOverride ?? this.skyNow.solar;
+      this.sun = this.sunOverride ?? this.skyNow.solar * (1 - this.weatherNow.loss);
       s.setSky(this.skyNow);
     }
     this.baseView.warmed();
@@ -1594,8 +1625,23 @@ export class GameSession {
     return this.sun;
   }
 
+  /** Browser checks: holds this weather, whatever the chain says (null: the chain's again); the weather held. */
+  debugWeather(id: WeatherId | null): string | null {
+    if (!this.weather) return null;
+    this.weather.force = id !== null && id in WEATHER_NAMES ? id : null;
+    this.lastSkyChipAt = this.lastForecastAt = -Infinity;
+    return this.weather.force;
+  }
+
+  /** Browser checks: every panel's dust, 0 to 1. */
+  debugDust(share: number): void {
+    for (const m of this.base.modules) if (m.kind === 'solar') this.base.wipeRow(m.id);
+    if (Number.isFinite(share)) this.base.settleDust(share);
+  }
+
   /** Browser checks: jumps the sky clock to this local hour (0-24) today; returns the clock. */
   debugSkyHour(hour: number): number {
+    this.lastForecastAt = -Infinity;
     const sys = this.skySys;
     if (!sys || !Number.isFinite(hour)) return this.skyClock;
     const day = Math.floor(this.skyClock / sys.dayLength) * sys.dayLength;
@@ -2064,7 +2110,7 @@ export class GameSession {
     this.setChest();
     const hs = this.base.hatchNear(this.chest), u = this.base.builder, dir = this.scene.camera.getWorldDirection(this.ray);
     const i = this.crew.nearBody(this.chest, O.bodyReach, this.mule);
-    const screen = this.screenLookedNow(dir);
+    const screen = this.screenLookedNow(dir), dusty = this.dustyNow(dir);
     // A lift (mines stage 4), unless a screen is open to close first: standing in its cage, its panel; looking at it
     // from a stop, a call (looking at its tower's screen opens that instead).
     if (!this.builderOpen && !this.portOpen && this.storageOpen === null && this.pieceOpen === null && this.liftE(dir, screen)) return;
@@ -2076,7 +2122,7 @@ export class GameSession {
       canBoard: this.lander.canBoard(this.eye), portLooked: this.lander.portLooked(this.eye, dir),
       screenOpen: this.pieceOpen !== null, screenLooked: screen !== null,
       builderLooked: !!u && builderLooked(u, this.eye, dir), nearBuilder: !!u && this.nearBuilder(u), nearBody: i >= 0,
-      wreck: this.wreckNear() >= 0,
+      wreck: this.wreckNear() >= 0, muleTipped: this.byTippedMule(), dusty: dusty !== null,
     })) {
       case 'closeScreen':
         this.closePiece();
@@ -2113,6 +2159,17 @@ export class GameSession {
         break;
       case 'wreck':
         this.searchWreck(this.wreckNear());
+        break;
+      case 'right':
+        this.mule.right();
+        this.muleDrawn.x = NaN;
+        this.dirty = true;
+        this.onMessage('The mule is back on its tracks');
+        break;
+      case 'wipe':
+        this.base.wipeRow(dusty!);
+        this.dirty = true;
+        this.onMessage('Panels wiped clean');
         break;
       default:
         break;
@@ -3310,6 +3367,74 @@ export class GameSession {
     };
   }
 
+  /**
+   * The weather each frame (day and night design, 6 and 7): the state now, the wind, the devils about, and the dust it
+   * lays on the panels.
+   */
+  private stepWeather(dt: number, p: PlanetData): void {
+    const type = typeOf(p), w = this.weatherNow;
+    if (this.weather) this.weather.at(this.skyClock, w);
+    else Object.assign(w, NO_WEATHER);
+    // A world without weather keeps its steady breath of wind.
+    const g = type.wind * (this.weather ? w.wind : 1) * gustAt(this.clock);
+    this.blow.x = type.windDir[0] * g;
+    this.blow.z = type.windDir[1] * g;
+    const D = T.weather.devils, at = this.player;
+    this.devilCount = devilsNear(p.meta.seed, type.id, this.skyClock, w.devils, at.x, at.z, D.range, this.devils);
+    if (dt <= 0) return;
+    this.base.settleDust((dt * w.settle) / T.weather.dustFull);
+    for (let i = 0; i < this.devilCount; i++) {
+      const d = this.devils[i];
+      this.base.blowDust(d.x, d.z, D.radius, dt * D.clean * d.strength);
+    }
+  }
+
+  /** The wind at a point, m/s²: the wind and the swirl of any dust devil it stands in, into `out`. */
+  private windAt(x: number, z: number, out: { x: number; z: number }): void {
+    const D = T.weather.devils;
+    out.x = this.blow.x;
+    out.z = this.blow.z;
+    for (let i = 0; i < this.devilCount; i++) {
+      const d = this.devils[i], dx = x - d.x, dz = z - d.z, r = Math.hypot(dx, dz);
+      if (r >= D.radius || r < 1e-3) continue;
+      const k = (D.push * d.strength * (1 - r / D.radius)) / r;
+      // Round it, and a little inward.
+      out.x += (-dz - dx * 0.3) * k;
+      out.z += (dx - dz * 0.3) * k;
+    }
+  }
+
+  /** Whether rock (or ground not loaded: unknown counts as solid) stands anywhere straight above a point. */
+  private roofOver(p: PlanetData, x: number, y: number, z: number): boolean {
+    const R = O.roofRay, up = Math.max(R.min, p.heights.height(x, z) - y + R.above);
+    for (let t = R.step; t <= up + 1e-9; t += R.step) if (!(this.stillSolid(x, y + t, z) <= 0)) return true;
+    return false;
+  }
+
+  /** Beside the mule lying on its side, on foot. */
+  private byTippedMule(): boolean {
+    const m = this.mule, pl = this.player;
+    return !this.aboard && m.tipped !== 0 && Math.hypot(m.x - pl.x, m.y - pl.y, m.z - pl.z) <= T.weather.rightReach;
+  }
+
+  /** The dusty row looked at within reach on foot, or null. */
+  private dustyNow(dir: Vec3): number | null {
+    if (this.aboard) return null;
+    const r = T.weather.wipeReach;
+    return dustyLooked(this.base, this.eye, dir, this.scene.dig?.aim(this.eye, dir, r)?.dist ?? Infinity);
+  }
+
+  /** The forecast page's lines, worked out again every few seconds. */
+  private forecastLinesNow(): readonly ScreenLine[] {
+    const sys = this.skySys;
+    if (!sys) return [];
+    if (this.clock - this.lastForecastAt >= 5 || this.clock < this.lastForecastAt) {
+      this.lastForecastAt = this.clock;
+      this.forecastPage = forecastLines(this.weather, sys, this.skyClock, MAX_SCREEN_LINES);
+    }
+    return this.forecastPage;
+  }
+
   /** Once the ground is loaded: out of any rock, or back to the lander when there is no room. */
   private settle(): void {
     if (this.player.unstick(this.stillSolid) !== 'stuck') return;
@@ -3327,7 +3452,8 @@ export class GameSession {
       if (this.skySys && this.skyNow) {
         this.skyClock += dt;
         skyAt(this.skySys, this.skyClock, this.skyNow);
-        this.sun = this.sunOverride ?? this.skyNow.solar;
+        this.stepWeather(dt, p);
+        this.sun = this.sunOverride ?? this.skyNow.solar * (1 - this.weatherNow.loss);
         this.scene.setSky(this.skyNow);
       }
       if (this.fade.step(dt)) this.fadeSwap();
@@ -3513,6 +3639,14 @@ export class GameSession {
     // Jets (mule jets design, 2 and 6): no jump starts while you stand on it; none lands on the base or in a lift.
     m.jetVeto = riding ? ON_MULE : null;
     m.noLand = this.muleNoLand;
+    // The wind on it (day and night design, 7): none under a roof.
+    this.sinceMuleRoof += dt;
+    if (this.sinceMuleRoof >= O.roofCheck && this.planet) {
+      this.sinceMuleRoof = 0;
+      this.muleRoofed = this.roofOver(this.planet, m.x, m.y + G.muleHeight, m.z);
+    }
+    if (this.muleRoofed) m.wind.x = m.wind.z = 0;
+    else this.windAt(m.x, m.z, m.wind);
     m.step(dt, pl, this.stillSolid, ground, gravity);
     const net = this.arms?.net;
     if (net && net.carryAt(m.x, m.y, m.z, this.muleCarry)) m.carryAlong(this.stillSolid, this.muleCarry.x * dt, this.muleCarry.z * dt);
@@ -3528,6 +3662,11 @@ export class GameSession {
     else if (news === 'nowhere') this.onMessage(jets.auto ? (m.lookStuck ? NOWHERE_AUTO : NOWHERE_WAIT) : NOWHERE, true);
     if (m.stuck && !this.muleWasStuck && !jets.looking && jets.flight === null) this.onMessage('Mule stuck: dig a way, build a ramp, or go back to it', true);
     this.muleWasStuck = m.stuck;
+    if (m.tipped !== 0 && !this.muleWasTipped) {
+      this.onMessage('The wind tipped the mule over: E beside it rights it', true);
+      this.dirty = true;
+    }
+    this.muleWasTipped = m.tipped !== 0;
   }
 
   /**
@@ -3605,7 +3744,9 @@ export class GameSession {
     this.sinceBaseScreens += dt;
     if (this.sinceBaseScreens < 1 / C.screenHz) return;
     this.sinceBaseScreens = 0;
-    v.drawScreens(baseScreen(this.base.screenState(this.sun)));
+    // The two pages take turns: the base's, then the forecast (day and night design, 8).
+    const [a, f] = C.basePages, page = this.clock % (a + f) < a;
+    v.drawScreens(page ? baseScreen(this.base.screenState(this.sun)) : forecastScreen({ forecast: this.forecastLinesNow() }));
   }
 
   /** The status world for the lines now: the sun, and the ice waiting in the base's input and the hold. */
@@ -3739,6 +3880,12 @@ export class GameSession {
       const g = 1 - m.settling;
       md.root.position.set(m.x, m.y - (Math.abs(d.rise) / 2) * g, m.z);
       md.root.rotation.set(m.pose.pitch + Math.atan2(d.rise, G.muleLength) * g, m.heading, 0);
+      if (m.tipped !== 0) {
+        // On its side (day and night design, 7): rolled over, its lower side on the ground, its middle where it stood.
+        const h = m.heading, side = (-m.tipped * G.muleHeight) / 2;
+        md.root.rotation.z = -m.tipped * 1.45;
+        md.root.position.set(m.x + Math.cos(h) * side, m.y + G.muleWidth / 2, m.z - Math.sin(h) * side);
+      }
     }
     md.setArms(m.pose.arm);
     // Each track's tread and wheels by how far it has run (mule tracks design, 2).
@@ -3772,17 +3919,10 @@ export class GameSession {
     this.sinceRoof += dt;
     if (this.sinceRoof >= O.roofCheck) {
       this.sinceRoof = 0;
-      // Rock (or ground not loaded: unknown counts as solid) anywhere straight above the head.
-      const R = O.roofRay, head = pl.y + O.height;
-      const up = Math.max(R.min, p.heights.height(pl.x, pl.z) - head + R.above);
-      let roofed = false;
-      for (let t = R.step; t <= up + 1e-9 && !roofed; t += R.step) roofed = !(this.stillSolid(pl.x, head + t, pl.z) <= 0);
-      this.roofed = roofed;
+      this.roofed = this.roofOver(p, pl.x, pl.y + O.height, pl.z);
     }
-    const gust = 0.5 + 0.5 * Math.sin(this.clock * O.gust[0]) * Math.sin(this.clock * O.gust[1]);
     env.gravity = type.gravity;
-    env.wind.x = type.wind * type.windDir[0] * gust;
-    env.wind.z = type.wind * type.windDir[1] * gust;
+    this.windAt(pl.x, pl.z, env.wind);
     env.roofed = this.roofed;
     // The suit's load slows the walker (worked out again only when the load or the gravity changes).
     const kg = this.suitKg();
@@ -4033,6 +4173,7 @@ export class GameSession {
       lander: this.bearingTo(l.x, l.z, l.y),
       bodies: this.bodyBearings(),
       surfaceSeconds: this.clock,
+      forecast: this.forecastLinesNow(),
       base: this.base.modules.length || this.base.hatches.length
         ? { waterKg: this.base.water, waterMaxKg: T.base.waterMaxKg, oxygenKg: this.base.oxygen, oxygenMaxKg: T.base.oxygenMaxKg }
         : undefined,
@@ -4093,7 +4234,7 @@ export class GameSession {
       lander: this.bearingTo(l.x, l.z, l.y),
       bodies: this.bodyBearings(),
       mule: {
-        state: m.jets.flight ? 'Jumping' : m.stuck ? 'Stuck' : m.waiting ? 'Waiting' : m.mode === 'follow' ? 'Following' : 'Staying',
+        state: m.jets.flight ? 'Jumping' : m.tipped !== 0 ? 'Tipped' : m.gusted && m.mode === 'follow' ? 'Gust' : m.stuck ? 'Stuck' : m.waiting ? 'Waiting' : m.mode === 'follow' ? 'Following' : 'Staying',
         kg: m.cargo.kg(), dist: mb.dist, bearing: mb.bearing, near: !!near, load: this.lines(m.cargo, ids),
       },
       aimed: !panel && a && info?.exists && damage
@@ -4115,7 +4256,10 @@ export class GameSession {
         screen: this.screenAimed === null || this.inAnyCage() ? null : this.screenName(this.screenAimed),
       }),
       room: this.roomLine(),
+      muleTipped: !panel && this.byTippedMule(),
+      dusty: !panel && !this.aboard && this.dustyNow(this.scene.camera.getWorldDirection(this.ray)) !== null,
       sky: this.skyChipNow(),
+      forecast: this.forecastNow,
       build: this.build?.open ? this.buildHud(this.build) : null,
     };
   }
@@ -4127,6 +4271,7 @@ export class GameSession {
     if (this.clock - this.lastSkyChipAt >= 0.5) {
       this.lastSkyChipAt = this.clock;
       this.skyChip = { text: skyChipText(sys, this.skyClock, now), night: !anySunUp(now), title: dayLengthText(sys) };
+      this.forecastNow = forecastChip(this.weather, sys, this.skyClock);
     }
     return this.skyChip;
   }

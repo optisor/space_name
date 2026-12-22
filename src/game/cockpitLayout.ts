@@ -7,8 +7,8 @@ import type { Vec3 } from '../voxel/solidity';
  * +x to the right, +y up and −z straight ahead, as the camera at yaw 0; the cabin is turned by the lander's yaw.
  */
 
-export type ScreenId = 'hold' | 'stores' | 'life' | 'power' | 'equip' | 'planet';
-export const SCREEN_IDS: readonly ScreenId[] = ['hold', 'stores', 'life', 'power', 'equip', 'planet'];
+export type ScreenId = 'hold' | 'stores' | 'life' | 'power' | 'equip' | 'planet' | 'forecast';
+export const SCREEN_IDS: readonly ScreenId[] = ['hold', 'stores', 'life', 'power', 'equip', 'planet', 'forecast'];
 /** The dashboard's screens, left to right (capsule ordering, 9); the others are on the side walls. */
 export const DASH_IDS: readonly ScreenId[] = ['hold', 'stores', 'life', 'power'];
 
@@ -40,8 +40,8 @@ export interface ScreenRect {
 const ASPECT = C.screenPx[1] / C.screenPx[0];
 /** Dashboard screens: on an arc this far ahead of the eye, this far below it, leaning back by `tilt`, `spread` apart. */
 const DASH = { radius: 0.85, y: -0.5, tilt: 0.55, width: 0.44, spread: 34 * DEG };
-/** Wall screens: on each side wall, a little ahead of the eye and just under it. */
-const WALL = { y: -0.05, z: -0.05, width: 0.5, off: 0.03 };
+/** Wall screens: on each side wall, a little ahead of the eye and just under it; a second one `next` m behind the first. */
+const WALL = { y: -0.05, z: -0.11, width: 0.5, off: 0.03, next: 0.53 };
 
 function rect(id: ScreenId, c: Vec3, rx: number, ry: number, w: number): ScreenRect {
   const sx = Math.sin(rx), cx = Math.cos(rx), sy = Math.sin(ry), cy = Math.cos(ry);
@@ -54,8 +54,8 @@ function rect(id: ScreenId, c: Vec3, rx: number, ry: number, w: number): ScreenR
 }
 
 /**
- * The six screens: hold, base stores, life support and power on the dashboard from left to right, evenly spread about
- * straight ahead; equipment and planet on the walls.
+ * The seven screens: hold, base stores, life support and power on the dashboard from left to right, evenly spread about
+ * straight ahead; equipment on the left wall, planet and the forecast on the right.
  */
 export function screenRects(): ScreenRect[] {
   const dash = (id: ScreenId, k: number) => {
@@ -67,6 +67,7 @@ export function screenRects(): ScreenRect[] {
     ...DASH_IDS.map(dash),
     rect('equip', { x: -wx, y: WALL.y, z: WALL.z }, 0, Math.PI / 2, WALL.width),
     rect('planet', { x: wx, y: WALL.y, z: WALL.z }, 0, -Math.PI / 2, WALL.width),
+    rect('forecast', { x: wx, y: WALL.y, z: WALL.z + WALL.next }, 0, -Math.PI / 2, WALL.width),
   ];
 }
 

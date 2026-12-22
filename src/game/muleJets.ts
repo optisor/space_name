@@ -252,6 +252,7 @@ export const JUMPING = 'The mule is already jumping';
 export const IN_LIFT = 'The mule is in the lift';
 export const CLIMBING = 'The mule is climbing';
 export const BURIED = 'The mule is buried';
+export const TIPPED = 'The mule is on its side: E beside it rights it';
 export const ON_MULE = 'Step off the mule first';
 export const JET_FAR = 'The mule is too far away';
 export const JET_LOOK = 'Mule jets: looking for a place to land';
