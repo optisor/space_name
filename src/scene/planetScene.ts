@@ -2174,7 +2174,7 @@ export class PlanetScene {
       this.underFog.color.copy(bg);
       this.scene.fog = this.underFog;
     } else {
-      this.scene.background = this.rig!.skyColour();
+      (this.scene.background instanceof THREE.Color ? this.scene.background : (this.scene.background = new THREE.Color())).copy(this.rig!.horizonColour());
       this.scene.fog = this.rigFog;
     }
     // The x-ray lamp lights a faint, far ceiling. In a pit or cave the light grid darkens the ground, so there is no

@@ -2,12 +2,28 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/random';
 import type { Atmosphere } from './presets';
 import type { QualitySettings } from './quality';
+import type { SkyNow } from '../sky/sky';
 
 const SUN_DISTANCE = 1500;
+const Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 
 /** Sky, stars, haze, the sun with a shadow box that follows the camera, and ambient light. */
 export class AtmosphereRig {
+  /** One light per sun (fixed at construction, so shader programs never rebuild); the first is the main sun and casts the shadow. */
+  readonly suns: THREE.DirectionalLight[] = [];
   readonly sun: THREE.DirectionalLight;
+  /** The sky and sky light on the surface now (planetScene copies these unless underground or in the x-ray view). */
+  readonly surfaceHemi = { intensity: 0, sky: new THREE.Color(), ground: new THREE.Color() };
+  private readonly sky = new THREE.Color();
+  private readonly horizon = new THREE.Color();
+  private readonly daySky: THREE.Color;
+  private readonly duskSky: THREE.Color;
+  private readonly nightSky: THREE.Color;
+  private stars01 = 1;
+  /** Each extra sun's direction toward it (the main sun's is `dir`). */
+  private readonly dirs: THREE.Vector3[] = [];
+  private readonly tint: THREE.Color;
+  private readonly sunColour = new THREE.Color();
   readonly hemi: THREE.HemisphereLight;
   readonly stars: THREE.Points;
   private dir: THREE.Vector3;
@@ -17,18 +33,31 @@ export class AtmosphereRig {
   private range = 600;
   private mapSize = 4096;
 
-  constructor(private scene: THREE.Scene, private a: Atmosphere, q: QualitySettings) {
+  constructor(private scene: THREE.Scene, private a: Atmosphere, q: QualitySettings, sunCount = 1) {
     scene.background = new THREE.Color(a.sky);
     scene.fog = a.haze > 0 ? new THREE.FogExp2(a.sky, a.haze) : null;
     this.dir = new THREE.Vector3(...a.sunDir).normalize();
-    // Same basis Object3D.lookAt gives the shadow camera: z toward the sun, x = up × z, y = z × x.
-    const worldUp = Math.abs(this.dir.y) > 0.999 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
-    this.right.crossVectors(worldUp, this.dir).normalize();
-    this.up.crossVectors(this.dir, this.right);
-    this.sun = new THREE.DirectionalLight(a.sun, a.sunIntensity);
-    this.sun.castShadow = true;
-    this.sun.shadow.bias = -0.0015;
-    this.sun.shadow.normalBias = 1.2;
+    this.basis();
+    for (let i = 0; i < Math.max(1, sunCount); i++) {
+      const l = new THREE.DirectionalLight(a.sun, i === 0 ? a.sunIntensity : 0);
+      l.castShadow = i === 0;
+      if (i === 0) {
+        l.shadow.bias = -0.0015;
+        l.shadow.normalBias = 1.2;
+      }
+      this.suns.push(l);
+      this.dirs.push(this.dir.clone());
+    }
+    this.sun = this.suns[0];
+    this.tint = new THREE.Color(a.sun);
+    this.daySky = new THREE.Color(a.sky);
+    this.duskSky = new THREE.Color(a.sky).lerp(new THREE.Color(0xc8603a), 0.6);
+    this.nightSky = new THREE.Color(a.sky).multiplyScalar(0.06);
+    this.sky.set(a.sky);
+    this.horizon.set(a.sky);
+    this.surfaceHemi.intensity = a.ambient;
+    this.surfaceHemi.sky.set(a.ambientSky);
+    this.surfaceHemi.ground.set(a.ambientGround);
     this.hemi = new THREE.HemisphereLight(a.ambientSky, a.ambientGround, a.ambient);
     const r = mulberry32(5), p = new Float32Array(3000 * 3);
     for (let i = 0; i < 3000; i++) {
@@ -37,11 +66,19 @@ export class AtmosphereRig {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    this.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false }));
+    this.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 1 }));
     this.stars.visible = a.stars;
     this.stars.frustumCulled = false;
-    scene.add(this.sun, this.sun.target, this.hemi, this.stars);
+    for (const l of this.suns) scene.add(l, l.target);
+    scene.add(this.hemi, this.stars);
     this.setQuality(q);
+  }
+
+  /** The shadow camera's right and up axes for the main sun's direction (same basis as Object3D.lookAt). */
+  private basis(): void {
+    const worldUp = Math.abs(this.dir.y) > 0.999 ? Z : Y;
+    this.right.crossVectors(worldUp, this.dir).normalize();
+    this.up.crossVectors(this.dir, this.right);
   }
 
   setQuality(q: QualitySettings): void {
@@ -75,17 +112,57 @@ export class AtmosphereRig {
     this.sun.target.position.copy(t);
     this.sun.position.copy(t).addScaledVector(this.dir, SUN_DISTANCE);
     this.sun.target.updateMatrixWorld();
+    for (let i = 1; i < this.suns.length; i++) {
+      const l = this.suns[i];
+      l.target.position.copy(t);
+      l.position.copy(t).addScaledVector(this.dirs[i], SUN_DISTANCE);
+      l.target.updateMatrixWorld();
+    }
     this.stars.position.set(target.x, 0, target.z);
   }
 
+  /** Moves the suns and sets the sky, the sky light and the stars for this moment (day and night design, 3 and 5). */
+  apply(now: SkyNow): void {
+    const a = this.a;
+    for (let i = 0; i < this.suns.length; i++) {
+      const s = now.suns[i], l = this.suns[i];
+      if (!s) { l.intensity = 0; continue; }
+      const d = i === 0 ? this.dir : this.dirs[i];
+      d.set(s.dir[0], Math.max(s.dir[1], 0.02), s.dir[2]).normalize();
+      l.intensity = a.sunIntensity * s.light;
+      l.color.copy(this.sunColour.setHex(s.star.colour)).multiply(this.tint);
+    }
+    this.basis();
+    const h = now.suns[0].height, air = !a.stars;
+    if (air) {
+      if (h > 0) this.sky.copy(this.duskSky).lerp(this.daySky, Math.min(1, h * 3));
+      else this.sky.copy(this.duskSky).lerp(this.nightSky, Math.min(1, -h * 4));
+      this.horizon.copy(this.sky).lerp(this.duskSky, Math.max(0, 1 - Math.abs(h) * 4) * 0.7);
+    } else {
+      this.sky.setHex(0x000000);
+      this.horizon.setHex(0x000000);
+    }
+    const day = air ? Math.max(0, Math.min(1, h * 4 + 0.15)) : Math.max(0, Math.min(1, h * 10));
+    this.surfaceHemi.intensity = a.ambient * Math.max(day, now.night);
+    this.stars01 = air ? Math.max(0, Math.min(1, -h * 5)) * (a.haze > 0.0025 ? 0.3 : 0.8) : 1;
+    const m = this.stars.material as THREE.PointsMaterial;
+    m.opacity = this.stars01;
+    this.stars.visible = this.stars01 > 0;
+    if (this.scene.fog) this.scene.fog.color.copy(this.horizon);
+  }
+
+  starOpacity(): number { return this.stars01; }
+  horizonColour(): THREE.Color { return this.horizon; }
+
+  /** The current sky colour (a shared instance: copy it, don't keep it). */
   skyColour(): THREE.Color {
-    return new THREE.Color(this.a.sky);
+    return this.sky;
   }
 
   dispose(): void {
-    this.scene.remove(this.sun, this.sun.target, this.hemi, this.stars);
+    for (const l of this.suns) { this.scene.remove(l, l.target); l.shadow.dispose(); }
+    this.scene.remove(this.hemi, this.stars);
     this.stars.geometry.dispose();
     (this.stars.material as THREE.Material).dispose();
-    this.sun.shadow.dispose();
   }
 }

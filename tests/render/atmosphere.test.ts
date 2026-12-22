@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { AtmosphereRig } from '../../src/render/atmosphere';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { QUALITY } from '../../src/render/quality';
+import { makeSystem } from '../../src/sky/system';
+import { skyAt } from '../../src/sky/sky';
 
 describe('AtmosphereRig', () => {
   it('gives airless worlds stars, a black sky and no haze', () => {
@@ -40,5 +42,51 @@ describe('AtmosphereRig', () => {
     expect(Math.hypot(local.x, local.y)).toBeLessThan(1e-6);
     expect(rig.sun.target.position.distanceTo(new THREE.Vector3(1000.07, 0, 2000.03))).toBeLessThan(texel);
     expect(rig.sun.position.distanceTo(rig.sun.target.position)).toBeCloseTo(1500, 0);
+  });
+});
+
+describe('AtmosphereRig.apply', () => {
+  const sys = { ...makeSystem(5, 'storm'), latitude: 0, sunDec: 0, landHour: 0, dayLength: 7200 };
+  sys.suns = [sys.suns[0]];
+  sys.bodies = [];
+  const at = (h: number) => skyAt(sys, (h / 24) * 7200);
+
+  it('keeps today\'s fixed sun until apply is called', () => {
+    const rig = new AtmosphereRig(new THREE.Scene(), WORLD_LOOKS.storm.atmosphere, QUALITY.low);
+    expect(rig.suns.length).toBe(1);
+    expect(rig.sun.intensity).toBe(WORLD_LOOKS.storm.atmosphere.sunIntensity);
+  });
+  it('makes one light per sun, only the first casting a shadow', () => {
+    const scene = new THREE.Scene();
+    const rig = new AtmosphereRig(scene, WORLD_LOOKS.moon.atmosphere, QUALITY.high, 3);
+    expect(rig.suns.length).toBe(3);
+    expect(rig.suns.map((s) => s.castShadow)).toEqual([true, false, false]);
+    expect(scene.children.filter((c) => c instanceof THREE.DirectionalLight).length).toBe(3);
+  });
+  it('puts the sun overhead at noon and turns it off at night', () => {
+    const rig = new AtmosphereRig(new THREE.Scene(), WORLD_LOOKS.storm.atmosphere, QUALITY.low);
+    rig.apply(at(12));
+    rig.follow(new THREE.Vector3(0, 0, 0));
+    const d = rig.sun.position.clone().sub(rig.sun.target.position).normalize();
+    expect(d.y).toBeGreaterThan(0.99);
+    expect(rig.sun.intensity).toBeCloseTo(WORLD_LOOKS.storm.atmosphere.sunIntensity);
+    rig.apply(at(0));
+    expect(rig.sun.intensity).toBe(0);
+  });
+  it('darkens an air world\'s sky and hemisphere at night and shows its stars', () => {
+    const rig = new AtmosphereRig(new THREE.Scene(), WORLD_LOOKS.storm.atmosphere, QUALITY.low);
+    rig.apply(at(12));
+    const day = rig.skyColour().clone(), dayHemi = rig.surfaceHemi.intensity;
+    expect(rig.starOpacity()).toBe(0);
+    rig.apply(at(0));
+    expect(rig.skyColour().getHSL({ h: 0, s: 0, l: 0 }).l).toBeLessThan(day.getHSL({ h: 0, s: 0, l: 0 }).l / 4);
+    expect(rig.surfaceHemi.intensity).toBeLessThan(dayHemi / 4);
+    expect(rig.starOpacity()).toBeGreaterThan(0.5);
+  });
+  it('keeps an airless world\'s sky black with stars always out', () => {
+    const rig = new AtmosphereRig(new THREE.Scene(), WORLD_LOOKS.moon.atmosphere, QUALITY.low);
+    rig.apply(at(12));
+    expect(rig.skyColour().getHex()).toBe(0x000000);
+    expect(rig.starOpacity()).toBe(1);
   });
 });
