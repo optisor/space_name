@@ -1,0 +1,756 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Storage that works like batteries</title><style>
+  :root { --bg:#0d1117; --panel:#151b24; --ink:#e6edf3; --dim:#8b97a6; --line:#263040; --ok:#4fd27a; --bad:#ff5a4f; --air:#59b8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { padding:28px 36px 8px; }
+  h1 { margin:0 0 4px; font-size:24px; }
+  header p { margin:0; color:var(--dim); }
+  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(560px, 1fr)); gap:22px; padding:20px 36px 48px; }
+  .step { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .step h2 { margin:0; padding:12px 16px 4px; font-size:17px; }
+  .step h2 b { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:#2b3a52; margin-right:8px; font-size:14px; }
+  .step p { margin:0; padding:0 16px 14px; color:var(--dim); }
+  .stage { position:relative; height:380px; background:radial-gradient(ellipse at 50% 0%, #1d2638 0%, #0a0e15 75%); }
+  .stage > canvas { position:absolute; inset:0; width:100%; height:100%; }
+  /* HUD mock pieces */
+  .hud { position:absolute; font:600 13px/1.2 ui-monospace, Consolas, monospace; color:#dff3ff; text-shadow:0 1px 2px #000; }
+  .hud.tl { top:10px; left:12px; }
+  .hud.tr { top:10px; right:12px; text-align:right; }
+  .chip { display:inline-block; padding:4px 8px; border-radius:6px; background:#0008; border:1px solid #fff2; margin:0 0 4px; }
+  .chip.ok { color:var(--ok); border-color:#4fd27a66; }
+  .chip.bad { color:var(--bad); border-color:#ff5a4f88; animation:pulse 1s infinite alternate; }
+  .chip.air { color:var(--air); border-color:#59b8ff88; }
+  .msg { position:absolute; left:50%; top:16px; transform:translateX(-50%); padding:6px 12px; border-radius:6px; background:#000a; font:600 13px system-ui; white-space:nowrap; }
+  .msg.bad { color:#ffb3ad; border:1px solid #ff5a4f88; }
+  .msg.warn { color:#ffd27a; border:1px solid #ffd27a66; }
+  .bar { width:150px; height:8px; border-radius:4px; background:#fff2; overflow:hidden; display:inline-block; vertical-align:middle; margin-left:6px; }
+  .bar i { display:block; height:100%; background:var(--air); }
+  .hotbar { position:absolute; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:6px; }
+  .slot { position:relative; width:52px; height:52px; border-radius:8px; background:#0009; border:2px solid #fff2; display:grid; place-items:center; }
+  .slot.sel { border-color:#ffe38a; box-shadow:0 0 10px #ffe38a66; }
+  .slot canvas { position:static; width:40px; height:40px; }
+  .slot .n { position:absolute; right:3px; bottom:1px; font:700 11px ui-monospace, monospace; color:#fff; text-shadow:0 1px 2px #000; }
+  .badge { position:absolute; top:-8px; left:50%; transform:translateX(-50%); font:800 9px system-ui; letter-spacing:.04em; padding:2px 5px; border-radius:4px; background:var(--bad); color:#fff; text-transform:uppercase; }
+  .cross { position:absolute; left:50%; top:50%; width:14px; height:14px; transform:translate(-50%,-50%); }
+  .cross::before, .cross::after { content:""; position:absolute; background:#fff9; }
+  .cross::before { left:6px; top:0; width:2px; height:14px; } .cross::after { top:6px; left:0; height:2px; width:14px; }
+  @keyframes pulse { from { opacity:1 } to { opacity:.55 } }
+  /* builder screen */
+  .screen { position:absolute; inset:16px; border-radius:10px; background:linear-gradient(#18263a, #0f1724); border:1px solid #3b5878; padding:12px 14px; display:grid; grid-template-columns:1fr 150px; gap:12px; }
+  .screen h3 { margin:0 0 8px; font:700 13px system-ui; color:#9fc4ea; letter-spacing:.06em; text-transform:uppercase; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .card { background:#0c1420; border:1px solid #2c415c; border-radius:8px; padding:8px; text-align:center; }
+  .card canvas.big { width:72px; height:72px; }
+  .card .in { display:flex; align-items:center; justify-content:center; gap:3px; margin:4px 0 6px; font:700 12px ui-monospace, monospace; color:#9fb3c8; }
+  .card .in canvas { width:30px; height:30px; }
+  .card .name { font:600 11px system-ui; color:#c9d6e3; margin-top:-2px; }
+  .btns { display:flex; gap:3px; justify-content:center; }
+  .btns span { font:700 10px system-ui; padding:3px 5px; border-radius:4px; background:#2b4566; color:#dbe9f7; }
+  .q { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  .q .job { position:relative; width:42px; height:42px; border-radius:6px; background:#0c1420; border:1px solid #2c415c; display:grid; place-items:center; }
+  .q .job canvas { width:32px; height:32px; }
+  .q .job .p { position:absolute; left:3px; right:3px; bottom:3px; height:4px; background:#fff2; border-radius:2px; overflow:hidden; }
+  .q .job .p i { display:block; height:100%; background:#ffd27a; }
+  .side { border-left:1px solid #2c415c; padding-left:12px; font:600 12px ui-monospace, monospace; color:#bcd0e4; }
+  .side .row { display:flex; align-items:center; gap:6px; margin:6px 0; }
+  .side canvas { width:28px; height:28px; }
+  .take { margin-top:8px; display:inline-block; padding:5px 10px; border-radius:5px; background:#3b8a52; color:#fff; font:700 11px system-ui; }
+  .legend { grid-column:1 / -1; }
+  .legend .grid { display:flex; flex-wrap:wrap; gap:14px; padding:6px 16px 18px; }
+  .legend .it { width:92px; text-align:center; font:600 12px system-ui; color:#c9d6e3; }
+  .legend .it canvas { width:72px; height:72px; display:block; margin:0 auto 2px; }
+  .legend .it .v { font:800 12px system-ui; }
+  .legend .it .v.ok { color:var(--ok); } .legend .it .v.bad { color:var(--bad); }
+  .note { position:absolute; font:600 12px system-ui; color:#ffe6a8; background:#000a; border:1px solid #ffe6a855; padding:4px 8px; border-radius:6px; }
+
+.step.wide{grid-column:1/-1}
+.opts{display:grid;gap:14px;padding:0 16px 16px}
+.opt{background:#0b0f16;border:1px solid var(--line);border-radius:10px;padding:2px 0}
+.opt h3{margin:10px 12px 2px;font-size:15px}.opt p{padding:0 12px 12px}
+.mini{position:relative;height:200px}.mini>canvas{position:absolute;inset:0;width:100%;height:100%}
+.sscreen{position:absolute;inset:26px 30px;background:#06100c;border:2px solid #2f6b4a;border-radius:10px;padding:12px 14px;font:600 13px ui-monospace,Consolas,monospace;color:#8cf0b4;box-shadow:0 0 30px #1d5a3a inset}
+.sc-title{letter-spacing:2px;margin-bottom:10px;color:#c8ffd9}.sc-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.sc-h{display:flex;justify-content:space-between;border-bottom:1px solid #1b3a2a;padding-bottom:4px;margin-bottom:6px;color:#c8ffd9}.sc-h span{color:#8cf0b4;font-weight:400}
+.sc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}.sc-slot{position:relative;height:46px;border:1px solid #1f4a33;border-radius:5px;display:flex;align-items:center;justify-content:center}
+.sc-slot.e{opacity:.4}.sc-slot canvas{width:34px;height:34px}.sc-slot i{position:absolute;right:3px;bottom:1px;font-style:normal;color:#e9fff0;font-size:11px}
+.q-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #1b3a2a}.q-row canvas{width:34px;height:34px}.q-tog{margin-left:auto;display:flex;gap:6px}.q-tog b{border:1px solid #2f6b4a;border-radius:4px;padding:2px 9px;font-weight:600;color:#5d9c78}.q-tog b.on{background:#1f7a4a;color:#e9fff0}
+.sc-note{margin-top:12px;color:#ffd27a;font-size:12px}
+</style></head><body><header><h1>Storage that works like batteries, for materials</h1><p>Storyboard: pictures of how it would work, not the working game. Every store, big or small, takes in what is spare and gives out what is needed, over belts. Try steps 6 and 7, then answer four questions at the bottom.</p></header><main></main><script>const COL = {
+  regolith:'#9a948a', sand:'#d9b77a', sandstone:'#d2a65e', limestone:'#c9c3ae', siltstone:'#b89b72', shale:'#5d6270',
+  basalt:'#4a5160', gravel:'#a39477', talus:'#8f8a84', brick:'#a4553a', glass:'#cfe8f2', stone:'#d8d0bc',
+  metal:'#8d96a3', builder:'#d9a441', suit:'#eef1f4', visor:'#d4a73a', air:'#59b8ff',
+};
+const NAMES = { regolith:'Regolith', sand:'Sand', sandstone:'Sandstone', limestone:'Limestone', siltstone:'Siltstone', shale:'Shale',
+  basalt:'Basalt', gravel:'Gravel', talus:'Talus', brick:'Brick', glass:'Glass', stone:'Cut stone' };
+
+function shade(hex, k) {
+  const m = /^rgb\((\d+),(\d+),(\d+)\)$/.exec(hex), n = m ? (+m[1] << 16) | (+m[2] << 8) | +m[3] : parseInt(hex.slice(1), 16);
+  const f = (c) => Math.max(0, Math.min(255, Math.round(c * k)));
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+// deterministic noise
+function rnd(a, b, c) { let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0; h = (h ^ (h >> 13)) * 1274126177; return ((h ^ (h >> 16)) >>> 0) / 4294967295; }
+
+// ---------- iso renderer ----------
+const ISO = (x, y, z) => [(x - z) * 0.866, (x + z) * 0.5 - y * 1.0];
+
+class Scene {
+  constructor() { this.boxes = []; this.extras = []; this.cells = new Set(); }
+  key(x, y, z) { return x + ',' + y + ',' + z; }
+  cube(x, y, z, mat, o = {}) {
+    const b = { x, y, z, w: 1, h: 1, d: 1, mat, color: COL[mat] || mat, grid: true, ...o };
+    this.boxes.push(b);
+    if (!o.alpha && !o.ghost && mat !== 'glass') this.cells.add(this.key(x, y, z));
+    return b;
+  }
+  box(x, y, z, w, h, d, color, o = {}) { this.boxes.push({ x, y, z, w, h, d, color, grid: false, ...o }); }
+  remove(x, y, z) {
+    this.boxes = this.boxes.filter((b) => !(b.grid && b.x === x && b.y === y && b.z === z));
+    this.cells.delete(this.key(x, y, z));
+  }
+  has(x, y, z) { return this.cells.has(this.key(x, y, z)); }
+}
+
+function drawScene(canvas, scene, opt = {}) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext('2d');
+  g.scale(dpr, dpr);
+  // fit
+  let mnx = 1e9, mny = 1e9, mxx = -1e9, mxy = -1e9;
+  const pts = [];
+  for (const b of scene.boxes) for (const [dx, dy, dz] of [[0,0,0],[b.w,0,0],[0,0,b.d],[b.w,0,b.d],[0,b.h,0],[b.w,b.h,0],[0,b.h,b.d],[b.w,b.h,b.d]]) pts.push(ISO(b.x + dx, b.y + dy, b.z + dz));
+  for (const [x, y] of pts) { mnx = Math.min(mnx, x); mxx = Math.max(mxx, x); mny = Math.min(mny, y); mxy = Math.max(mxy, y); }
+  const padT = opt.padTop ?? 40, padB = opt.padBottom ?? 30, padX = opt.padX ?? 30;
+  const s = Math.min((W - 2 * padX) / (mxx - mnx), (H - padT - padB) / (mxy - mny)) * (opt.zoom ?? 1);
+  const ox = W / 2 - ((mnx + mxx) / 2) * s, oy = padT + (H - padT - padB) / 2 - ((mny + mxy) / 2) * s;
+  const P = (x, y, z) => { const [a, b] = ISO(x, y, z); return [ox + a * s, oy + b * s]; };
+  scene.P = P; scene.s = s;
+
+  const items = scene.boxes.slice().sort((a, b) => {
+    const ka = a.x + a.w / 2 + a.z + a.d / 2 + a.y * 0.3, kb = b.x + b.w / 2 + b.z + b.d / 2 + b.y * 0.3;
+    return Math.floor(a.y + 1e-6) - Math.floor(b.y + 1e-6) || ka - kb;
+  });
+  for (const b of items) drawBox(g, P, b, scene, s);
+  for (const e of scene.extras) e(g, P, s);
+}
+
+function face(g, P, quad, fill, stroke, alpha) {
+  g.beginPath();
+  quad.forEach(([x, y, z], i) => { const [a, b] = P(x, y, z); i ? g.lineTo(a, b) : g.moveTo(a, b); });
+  g.closePath();
+  g.globalAlpha = alpha ?? 1;
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); }
+  g.globalAlpha = 1;
+}
+// draw a line on a face given in face-local (u,v) coords
+function faceLine(g, P, quad, u0, v0, u1, v1) {
+  const at = (u, v) => {
+    const [a, b, c, d] = quad;
+    const lerp = (p, q, t) => p.map((k, i) => k + (q[i] - k) * t);
+    const top = lerp(a, b, u), bot = lerp(d, c, u);
+    return P(...lerp(top, bot, v));
+  };
+  const [x0, y0] = at(u0, v0), [x1, y1] = at(u1, v1);
+  g.moveTo(x0, y0); g.lineTo(x1, y1);
+}
+
+function pattern(g, P, quad, mat, which, b) {
+  if (!mat) return;
+  g.save(); g.beginPath();
+  if (mat === 'brick') {
+    g.strokeStyle = 'rgba(40,18,10,0.55)'; g.lineWidth = 1.1;
+    if (which === 'top') { faceLine(g, P, quad, 0.5, 0, 0.5, 1); }
+    else {
+      faceLine(g, P, quad, 0, 0.5, 1, 0.5);
+      faceLine(g, P, quad, 0.5, 0, 0.5, 0.5);
+      faceLine(g, P, quad, 0.02, 0.5, 0.02, 1); faceLine(g, P, quad, 0.98, 0.5, 0.98, 1);
+    }
+    g.stroke();
+  } else if (mat === 'stone') {
+    g.strokeStyle = 'rgba(80,70,50,0.35)'; g.lineWidth = 1;
+    faceLine(g, P, quad, 0.1, 0.1, 0.9, 0.1); faceLine(g, P, quad, 0.9, 0.1, 0.9, 0.9);
+    faceLine(g, P, quad, 0.9, 0.9, 0.1, 0.9); faceLine(g, P, quad, 0.1, 0.9, 0.1, 0.1);
+    g.stroke();
+  } else if (mat === 'glass') {
+    g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 1.4;
+    faceLine(g, P, quad, 0.2, 0.75, 0.55, 0.2); faceLine(g, P, quad, 0.45, 0.85, 0.75, 0.4);
+    g.stroke();
+  } else if (['regolith','sand','gravel','talus','sandstone','siltstone','limestone','basalt','shale'].includes(mat)) {
+    const n = mat === 'gravel' || mat === 'talus' ? 9 : 6;
+    for (let i = 0; i < n; i++) {
+      const u = 0.1 + 0.8 * rnd(b.x * 7 + i, b.y * 13 + which.length, b.z * 5 + i * 3), v = 0.1 + 0.8 * rnd(b.z * 11 + i, b.x * 3 + i, b.y + which.length * 7);
+      const [a, bb, c, d] = quad;
+      const lerp = (p, q, t) => p.map((k, j) => k + (q[j] - k) * t);
+      const pt = P(...lerp(lerp(a, bb, u), lerp(d, c, u), v));
+      g.fillStyle = rnd(i, b.x, b.z) > 0.5 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.12)';
+      g.fillRect(pt[0] - 1, pt[1] - 1, mat === 'gravel' || mat === 'talus' ? 3 : 2, 2);
+    }
+    if (mat === 'sandstone' || mat === 'siltstone' || mat === 'shale') {
+      g.strokeStyle = 'rgba(0,0,0,0.15)'; g.lineWidth = 1;
+      if (which !== 'top') { g.beginPath(); faceLine(g, P, quad, 0, 0.35, 1, 0.35); faceLine(g, P, quad, 0, 0.7, 1, 0.7); g.stroke(); }
+    }
+  }
+  g.restore();
+}
+
+function drawBox(g, P, b, scene) {
+  const { x, y, z, w, h, d } = b;
+  const top = [[x, y + h, z], [x + w, y + h, z], [x + w, y + h, z + d], [x, y + h, z + d]];
+  const right = [[x + w, y + h, z], [x + w, y + h, z + d], [x + w, y, z + d], [x + w, y, z]];
+  const left = [[x, y + h, z + d], [x + w, y + h, z + d], [x + w, y, z + d], [x, y, z + d]];
+  if (b.ghost) {
+    const c = b.ghost === 'bad' ? '#ff5a4f' : '#4fd27a';
+    for (const q of [top, right, left]) face(g, P, q, c, null, 0.22);
+    g.save(); g.setLineDash([4, 3]); g.lineWidth = 1.6; g.strokeStyle = c;
+    wire(g, P, x, y, z, w, h, d); g.restore();
+    return;
+  }
+  const alpha = b.alpha ?? (b.mat === 'glass' ? 0.78 : 1);
+  const cull = b.grid && !b.alpha && b.mat !== 'glass';
+  const show = (dx, dy, dz) => !(cull && scene.has(x + dx, y + dy, z + dz));
+  const edge = b.alpha ? null : 'rgba(0,0,0,0.25)';
+  if (show(0, 1, 0)) { face(g, P, top, shade(b.color, 1.12), edge, alpha); if (!b.alpha) pattern(g, P, top, b.mat, 'top', b); }
+  if (show(1, 0, 0)) { face(g, P, right, shade(b.color, 0.84), edge, alpha); if (!b.alpha) pattern(g, P, right, b.mat, 'right', b); }
+  if (show(0, 0, 1)) { face(g, P, left, shade(b.color, 0.64), edge, alpha); if (!b.alpha) pattern(g, P, left, b.mat, 'left', b); }
+  if (b.stripe) { // hazard stripe on a hatch frame
+    g.save(); g.beginPath(); g.strokeStyle = '#ffcc33'; g.lineWidth = 2;
+    faceLine(g, P, right, 0, 0.04, 1, 0.04); g.stroke(); g.restore();
+  }
+}
+
+function wire(g, P, x, y, z, w, h, d) {
+  const c = [[0,0,0],[w,0,0],[w,0,d],[0,0,d],[0,h,0],[w,h,0],[w,h,d],[0,h,d]].map(([a, b, e]) => P(x + a, y + b, z + e));
+  const E = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+  g.beginPath(); for (const [i, j] of E) { g.moveTo(...c[i]); g.lineTo(...c[j]); } g.stroke();
+}
+
+// ---------- scene pieces ----------
+function ground(sc, x0, x1, z0, z1, mat = 'regolith', y = -1, holes = []) {
+  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+    if (holes.some(([hx, hz]) => hx === x && hz === z)) continue;
+    const m = typeof mat === 'function' ? mat(x, z) : mat;
+    sc.cube(x, y, z, m);
+  }
+}
+function figure(sc, fx, fy, fz, face = '+x') {
+  const s = COL.suit;
+  sc.box(fx - 0.18, fy, fz - 0.2, 0.16, 0.75, 0.16, shade(s, 0.9));
+  sc.box(fx - 0.18, fy, fz + 0.04, 0.16, 0.75, 0.16, shade(s, 0.9));
+  sc.box(fx - 0.38, fy + 0.85, fz - 0.24, 0.16, 0.55, 0.48, '#9aa3ad'); // backpack
+  sc.box(fx - 0.22, fy + 0.75, fz - 0.24, 0.42, 0.65, 0.48, s);
+  sc.box(fx - 0.16, fy + 1.4, fz - 0.17, 0.34, 0.34, 0.34, s);
+  if (face === '+x') sc.box(fx + 0.18, fy + 1.46, fz - 0.12, 0.02, 0.22, 0.24, COL.visor);
+  else sc.box(fx - 0.11, fy + 1.46, fz + 0.17, 0.24, 0.22, 0.02, COL.visor);
+}
+function hatch(sc, x, y, z) { // fills (x,y,z) and (x,y+1,z), facing +x
+  sc.box(x, y, z, 1, 2, 1, '#5d6673', { grid: false });
+  sc.cells.add(sc.key(x, y, z)); sc.cells.add(sc.key(x, y + 1, z));
+  sc.box(x + 0.98, y + 0.12, z + 0.18, 0.06, 1.72, 0.64, COL.metal, { stripe: true });
+  sc.box(x + 1.04, y + 0.95, z + 0.68, 0.04, 0.16, 0.08, '#4fd27a'); // status light
+}
+function builderUnit(sc, x, y, z) {
+  sc.box(x, y, z, 2, 1.1, 1.4, COL.builder);
+  sc.box(x + 0.4, y + 1.1, z + 0.25, 1.2, 0.5, 0.9, shade(COL.builder, 0.7));    // hopper
+  sc.box(x + 0.15, y + 1.6, z + 0.1, 1.7, 0.06, 1.2, '#2a4f86');                  // solar panel
+  sc.box(x + 2, y + 0.2, z + 0.3, 0.45, 0.25, 0.8, '#6b7480');                    // output tray
+  sc.box(x + 2.05, y + 0.45, z + 0.4, 0.3, 0.3, 0.3, COL.brick);                  // a brick in the tray
+  sc.box(x + 1.7, y + 1.12, z + 1.25, 0.12, 0.12, 0.12, '#4fd27a');               // status light
+}
+function lander(sc, x, y, z) {
+  for (const [lx, lz] of [[0, 0], [2.6, 0], [0, 2.6], [2.6, 2.6]]) sc.box(x + lx, y, z + lz, 0.25, 1.5, 0.25, '#7a828d');
+  sc.box(x - 0.1, y + 1.3, z - 0.1, 3.05, 1.9, 3.05, '#c4c9d1');
+  sc.box(x + 0.4, y + 3.2, z + 0.4, 2.05, 0.9, 2.05, '#d8dce2');
+  sc.box(x + 1.0, y + 4.1, z + 1.0, 0.85, 0.5, 0.85, '#aab1bb');
+  sc.box(x + 2.96, y + 1.6, z + 1.0, 0.04, 1.2, 0.9, '#5d6673'); // door
+}
+function label(text, at, dx = 0, dy = -30, color = '#ffe6a8') {
+  return (g, P) => {
+    const [x, y] = P(...at);
+    g.save(); g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + dx, y + dy); g.stroke();
+    g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill();
+    g.font = '600 12px system-ui';
+    const tw = g.measureText(text).width, bx = x + dx - (dx < 0 ? tw + 10 : 0), by = y + dy - 10;
+    g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(bx - 2, by - 3, tw + 12, 20);
+    g.strokeRect(bx - 2, by - 3, tw + 12, 20);
+    g.fillStyle = color; g.fillText(text, bx + 4, by + 11);
+    g.restore();
+  };
+}
+function leakMarker(x, y, z) {
+  return (g, P) => {
+    g.save();
+    g.shadowColor = '#ff3b30'; g.shadowBlur = 14; g.strokeStyle = '#ff5a4f'; g.lineWidth = 2.6;
+    wire(g, P, x - 0.06, y - 0.06, z - 0.06, 1.12, 1.12, 1.12);
+    g.shadowBlur = 0; g.lineWidth = 1; g.strokeStyle = 'rgba(255,90,79,0.5)';
+    wire(g, P, x - 0.22, y - 0.22, z - 0.22, 1.44, 1.44, 1.44);
+    g.restore();
+  };
+}
+function beam(from, to, color = '#7ff3ff') {
+  return (g, P) => {
+    const [a, b] = P(...from), [c, d] = P(...to);
+    g.save(); g.shadowColor = color; g.shadowBlur = 10; g.strokeStyle = color; g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(c, d, 4, 0, 7); g.fill(); g.restore();
+  };
+}
+function puffs(at, dir) {
+  return (g, P) => {
+    g.save();
+    for (let i = 0; i < 14; i++) {
+      const t = i / 14, sp = rnd(i, 3, 9) - 0.5;
+      const p = P(at[0] + dir[0] * t * 3 + sp * t, at[1] + dir[1] * t * 3 + (rnd(i, 1, 2) - 0.3) * t * 1.5, at[2] + dir[2] * t * 3 + sp * t);
+      g.fillStyle = `rgba(220,240,255,${0.7 - t * 0.55})`;
+      g.beginPath(); g.arc(p[0], p[1], 3 + t * 9, 0, 7); g.fill();
+    }
+    g.restore();
+  };
+}
+function arrow(from, to, text) {
+  return (g, P) => {
+    const [a, b] = P(...from), [c, d] = P(...to);
+    g.save(); g.strokeStyle = '#ffe6a8'; g.fillStyle = '#ffe6a8'; g.lineWidth = 2; g.setLineDash([6, 5]);
+    const mx = (a + c) / 2, my = Math.min(b, d) - 50;
+    g.beginPath(); g.moveTo(a, b); g.quadraticCurveTo(mx, my, c, d); g.stroke(); g.setLineDash([]);
+    const ang = Math.atan2(d - (my + d) / 2, c - (mx + c) / 2);
+    g.beginPath(); g.moveTo(c, d); g.lineTo(c - 11 * Math.cos(ang - 0.4), d - 11 * Math.sin(ang - 0.4)); g.lineTo(c - 11 * Math.cos(ang + 0.4), d - 11 * Math.sin(ang + 0.4)); g.fill();
+    g.font = '700 13px system-ui'; g.fillText(text, mx - g.measureText(text).width / 2, my + 14);
+    g.restore();
+  };
+}
+
+// The 5×5 room footprint: floor y=0, walls y=1..2, roof y=3, hatch at x=4,z=2.
+function room(sc, o = {}) {
+  const wall = o.wall ?? ((x, y, z) => (y === 2 && (x === 2 || z === 2) ? 'glass' : 'brick'));
+  for (let x = 0; x <= 4; x++) for (let z = 0; z <= 4; z++) sc.cube(x, 0, z, o.floor ?? 'brick');
+  for (let y = 1; y <= 2; y++) for (let x = 0; x <= 4; x++) for (let z = 0; z <= 4; z++) {
+    const edge = x === 0 || x === 4 || z === 0 || z === 4;
+    if (!edge) continue;
+    if (x === 4 && z === 2) continue; // hatch
+    if (o.cut && (x === 4 || z === 4)) continue;
+    sc.cube(x, y, z, wall(x, y, z));
+  }
+  if (!o.cut) for (let x = 0; x <= 4; x++) for (let z = 0; z <= 4; z++) sc.cube(x, 3, z, 'stone');
+  hatch(sc, 4, 1, 2);
+}
+function air(sc, level) { // interior x,z 1..3, y 1..2; level 0..1
+  const cells = [];
+  for (let y = 1; y <= 2; y++) for (let x = 1; x <= 3; x++) for (let z = 1; z <= 3; z++) cells.push([x, y, z]);
+  const n = Math.round(cells.length * level);
+  cells.slice(0, n).forEach(([x, y, z]) => sc.box(x + 0.02, y, z + 0.02, 0.96, 1, 0.96, COL.air, { alpha: 0.28 }));
+}
+
+// ---------- icons ----------
+function cubeIcon(canvas, mat, size) {
+  const sc = new Scene(); sc.cube(0, 0, 0, mat);
+  canvas.style.width = canvas.style.width || size + 'px';
+  requestAnimationFrame(() => drawScene(canvas, sc, { padTop: 3, padBottom: 3, padX: 3 }));
+}
+function iconHTML(mat, cls = '') { return `<canvas class="${cls}" data-cube="${mat}" title="${NAMES[mat] ?? mat}"></canvas>`; }
+function hotbar(slots) {
+  return `<div class="hotbar">${slots.map((s) => `<div class="slot ${s.sel ? 'sel' : ''}">${s.leaks ? '<span class="badge">leaks</span>' : ''}${iconHTML(s.mat)}<span class="n">${s.n}</span></div>`).join('')}</div>`;
+}
+
+
+// Storyboard: stage 4, conveyor belts.
+function pad(sc, x0, x1, z0, z1) { for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) sc.cube(x, -1, z, 'regolith'); }
+function drop(sc, x, z, mat = 'regolith', y = 0) { sc.box(x - 0.18, y, z - 0.18, 0.36, 0.36, 0.36, COL[mat] || mat); }
+/** A robot arm on a post at (x, z): base, upper arm, forearm reaching toward (tx, ty, tz), a claw. */
+function arm(sc, x, y, z, tx, ty, tz, o = {}) {
+  sc.box(x - 0.25, y, z - 0.25, 0.5, 0.5, 0.5, '#59606b');
+  const ex = x + (tx - x) * 0.5, ey = y + 1.6, ez = z + (tz - z) * 0.5;
+  const seg = (ax, ay, az, bx, by, bz, n) => { for (let i = 0; i <= n; i++) { const t = i / n; sc.box(ax + (bx - ax) * t - 0.09, ay + (by - ay) * t - 0.09, az + (bz - az) * t - 0.09, 0.18, 0.18, 0.18, o.col || '#e0a43a'); } };
+  seg(x, y + 0.5, z, ex, ey, ez, 6); seg(ex, ey, ez, tx, ty + 0.35, tz, 6);
+  sc.box(tx - 0.15, ty + 0.25, tz - 0.15, 0.3, 0.1, 0.3, '#3a3f46');
+}
+/** A storage unit: a silo with a hopper, at (x, z). */
+function silo(sc, x, z, h = 2.6) {
+  sc.box(x - 0.9, 0, z - 0.9, 1.8, h, 1.8, '#9aa4b0');
+  sc.box(x - 0.95, h, z - 0.95, 1.9, 0.2, 1.9, '#7c8794');
+  sc.box(x - 0.3, h * 0.45, z + 0.9, 0.6, 0.6, 0.06, '#4fd27a');
+}
+/** A run of belt from (x0, z0) to (x1, z1) on whole metres, with items on it at the given positions along it. */
+function belt(sc, x0, z0, x1, z1, items = []) {
+  const n = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0)), dx = Math.sign(x1 - x0), dz = Math.sign(z1 - z0);
+  for (let i = 0; i <= n; i++) {
+    const x = x0 + dx * i, z = z0 + dz * i;
+    sc.box(x - 0.45, 0, z - 0.45, 0.9, 0.18, 0.9, '#2d3036');
+    sc.box(x - 0.4, 0.18, z - 0.4, 0.8, 0.02, 0.8, '#4b5058');
+  }
+  for (const [t, mat] of items) drop(sc, x0 + dx * t, z0 + dz * t, mat, 0.2);
+  sc.extras.push((g, P) => { // direction chevrons
+    g.save(); g.strokeStyle = '#ffe38a'; g.lineWidth = 2;
+    for (let i = 0; i < n; i += 2) { const x = x0 + dx * (i + 0.5), z = z0 + dz * (i + 0.5); const [a, b] = P(x - dx * 0.2 - dz * 0.2, 0.21, z - dz * 0.2 + dx * 0.2), [c, d] = P(x + dx * 0.15, 0.21, z + dz * 0.15), [e, f] = P(x - dx * 0.2 + dz * 0.2, 0.21, z - dz * 0.2 - dx * 0.2); g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.lineTo(e, f); g.stroke(); }
+    g.restore();
+  });
+}
+function reach(x, z, r, col = 'rgba(127,243,255,0.5)') {
+  return (g, P) => { g.save(); g.strokeStyle = col; g.setLineDash([5, 5]); g.lineWidth = 1.5; g.beginPath(); for (let i = 0; i <= 48; i++) { const a = (i / 48) * Math.PI * 2; const [px, py] = P(x + Math.cos(a) * r, 0.02, z + Math.sin(a) * r); i ? g.lineTo(px, py) : g.moveTo(px, py); } g.stroke(); g.restore(); };
+}
+function port(sc, x, z) { // the lander's loading port: a chute with a door
+  sc.box(x - 0.5, 0, z - 0.5, 1, 1.1, 1, '#c4c9d1');
+  sc.box(x - 0.42, 0.25, z + 0.5, 0.84, 0.6, 0.04, '#3a3f46');
+  sc.box(x - 0.1, 1.1, z - 0.1, 0.2, 0.9, 0.2, '#aab1bb');
+}
+
+
+function extractor(sc, x, z) { sc.box(x - 1.1, 0, z - 1.1, 2.2, 1.7, 2.2, '#6b8f9e'); sc.box(x - 0.5, 1.7, z - 0.5, 1, 0.6, 1, '#4d6b78'); sc.box(x - 0.2, 2.3, z - 0.2, 0.4, 0.5, 0.4, '#cfe8f2'); }
+function storage(sc, x, z, o = {}) { // a storage unit with its arm's post on +x; o.full: amber light
+  silo(sc, x, z);
+  if (o.full) sc.box(x - 0.3, 2.6 * 0.45, z + 0.9, 0.6, 0.6, 0.07, '#ffb347');
+}
+const ICE = '#cfe3f0';
+function screen(rows, title, note = '') {
+  const col = (name, items, w) => `<div class="sc-col"><div class="sc-h">${name}<span>${w}</span></div><div class="sc-grid">${items.map(([m, n]) => `<div class="sc-slot">${iconHTML(m)}<i>${n}</i></div>`).join('')}${'<div class="sc-slot e"></div>'.repeat(Math.max(0, 8 - items.length))}</div></div>`;
+  return `<div class="sscreen"><div class="sc-title">${title}</div><div class="sc-cols">${rows.map((r) => col(...r)).join('')}</div>${note ? `<div class="sc-note">${note}</div>` : ''}</div>`;
+}
+/** A belt run through whole-metre cells [[x, z], ...], each pointing at the next; o.ghost draws it as a placement ghost (o.bad red). */
+function run(sc, cells, items = [], o = {}) {
+  const dirOf = (i) => { const a = cells[i], b = cells[Math.min(i + 1, cells.length - 1)], p = cells[Math.max(i - 1, 0)]; return i < cells.length - 1 ? [b[0] - a[0], b[1] - a[1]] : [a[0] - p[0], a[1] - p[1]]; };
+  cells.forEach(([x, z], i) => {
+    const y = o.y ? o.y(i) : 0;
+    const top = o.ghost ? (o.bad ? 'rgba(255,90,79,0.55)' : 'rgba(127,243,255,0.45)') : '#4b5058';
+    if (o.ghost) sc.box(x - 0.45, y, z - 0.45, 0.9, 0.2, 0.9, top, { alpha: 0.5 });
+    else { sc.box(x - 0.45, y, z - 0.45, 0.9, 0.18, 0.9, '#2d3036'); sc.box(x - 0.4, y + 0.18, z - 0.4, 0.8, 0.02, 0.8, top); }
+  });
+  for (const [t, mat] of items) { const i = Math.floor(t), f = t - i, a = cells[i], b = cells[Math.min(i + 1, cells.length - 1)]; drop(sc, a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, mat, (o.y ? o.y(i) : 0) + 0.2); }
+  sc.extras.push((g, P) => {
+    g.save(); g.strokeStyle = o.bad ? '#ff8a80' : '#ffe38a'; g.lineWidth = 2;
+    cells.forEach(([x, z], i) => { const [dx, dz] = dirOf(i), y = (o.y ? o.y(i) : 0) + 0.21; const [a, b] = P(x - dx * 0.2 - dz * 0.2, y, z - dz * 0.2 + dx * 0.2), [c, d] = P(x + dx * 0.15, y, z + dz * 0.15), [e, f] = P(x - dx * 0.2 + dz * 0.2, y, z - dz * 0.2 - dx * 0.2); g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.lineTo(e, f); g.stroke(); });
+    g.restore();
+  });
+}
+const line = (x0, z0, x1, z1) => { const out = [], n = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0)), dx = Math.sign(x1 - x0), dz = Math.sign(z1 - z0); for (let i = 0; i <= n; i++) out.push([x0 + dx * i, z0 + dz * i]); return out; };
+const L = (...pts) => { let out = []; for (let i = 0; i < pts.length - 1; i++) { const seg = line(...pts[i], ...pts[i + 1]); out = out.concat(i ? seg.slice(1) : seg); } return out; };
+Object.assign(COL, { ice:'#cfe3f0', iron:'#8a4b3a' }); Object.assign(NAMES, { ice:'Ice', iron:'Ironstone' });
+const _drawBox = drawBox;
+drawBox = function (g, P, b, scene) {
+  _drawBox(g, P, b, scene);
+  if (!b.lines) return;
+  const { x, y, z, w, h, d } = b;
+  const top = [[x, y + h, z], [x + w, y + h, z], [x + w, y + h, z + d], [x, y + h, z + d]];
+  const right = [[x + w, y + h, z], [x + w, y + h, z + d], [x + w, y, z + d], [x + w, y, z]];
+  const left = [[x, y + h, z + d], [x + w, y + h, z + d], [x + w, y, z + d], [x, y, z + d]];
+  g.save(); g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 1; g.beginPath();
+  for (const [q, nu, nv] of [[top, w, d], [right, d, h], [left, w, h]]) {
+    for (let i = 1; i < nu; i++) faceLine(g, P, q, i / nu, 0, i / nu, 1);
+    for (let i = 1; i < nv; i++) faceLine(g, P, q, 0, i / nv, 1, i / nv);
+  }
+  g.stroke(); g.restore();
+};
+// Reach (m), mast, link length, huge blocks stacked. Pitch 4 m: 3 m cubes with 1 m lanes. Bay (1,0) is the loading tray.
+const SIZES = {
+  s: { name: 'Small', reach: 8, mast: 5, link: 5.5, high: 1, r: 7 },
+  m: { name: 'Medium', reach: 12, mast: 8, link: 8, high: 2, r: 11 },
+  l: { name: 'Large', reach: 17, mast: 12, link: 11.5, high: 3, r: 16 },
+};
+const TRAY = [4, 0];
+function bays(z) {
+  const out = [];
+  for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) {
+    if ((!i && !j) || (i === 1 && !j)) continue;
+    if (Math.hypot(4 * Math.abs(i) + 1, 4 * Math.abs(j) + 1) <= z.reach) out.push([4 * i, 4 * j]);
+  }
+  return out.sort((a, b) => a[0] + a[1] - b[0] - b[1] || a[0] - b[0]);
+}
+const room27 = (k) => { const z = SIZES[k]; return bays(z).length * 27 * z.high; };
+function slabGround(sc, r, y1 = 0) {
+  for (let x = -r; x < r; x += 2) for (let z = -r; z < r; z += 2) { const w = Math.min(2, r - x), d = Math.min(2, r - z); sc.box(x, -0.6, z, w, 0.6, d, shade(COL.regolith, 0.72 + 0.07 * rnd(x, 3, z))); }
+  if (y1) sc.box(-0.1, y1, -0.1, 0.2, 0.1, 0.2, '#000000', { alpha: 0 });
+}
+/** n blocks of a material as a huge block's layers, with its middle at (cx, cz) from height y. */
+function huge(sc, cx, cz, y, mat, n = 27, o = {}) {
+  const full = Math.floor(n / 9), rest = n % 9, c = COL[mat] || mat;
+  if (n >= 27) { sc.box(cx - 1.5, y, cz - 1.5, 3, 3, 3, c, { lines: !o.fused }); return; }
+  for (let l = 0; l < full; l++) sc.box(cx - 1.5, y + l, cz - 1.5, 3, 1, 3, c, { lines: true });
+  for (let k = 0; k < rest; k++) sc.box(cx - 1.5 + (k % 3), y + full, cz - 1.5 + Math.floor(k / 3), 1, 1, 1, c);
+}
+function pile(sc, cx, cz, mat, n) { for (let l = 0; n > 0; l++, n -= 27) huge(sc, cx, cz, l * 3, mat, Math.min(27, n)); }
+function tray(sc, mat, n) {
+  sc.box(TRAY[0] - 1.5, 0, TRAY[1] - 1.5, 3, 0.15, 3, '#59606b');
+  for (let k = 0; k < n; k++) sc.box(TRAY[0] - 1.5 + (k % 3), 0.15, TRAY[1] - 1.5 + Math.floor(k / 3), 1, 1, 1, COL[mat]);
+}
+function thick(pts, w, col) {
+  return (g, P, s) => { const q = pts.map((p) => P(...p)); g.save(); g.lineCap = g.lineJoin = 'round';
+    for (const [lw, c] of [[w * s + 3, '#2a1f0c'], [w * s, col], [w * s * 0.3, shade(col, 1.25)]]) { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); q.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.stroke(); }
+    g.fillStyle = '#3a3f46'; for (const p of q) { g.beginPath(); g.arc(p[0], p[1], w * s * 0.72, 0, 7); g.fill(); }
+    g.restore(); };
+}
+/** The machine: a foot, a mast, a two-link arm to a claw at [x, y, z] (its underside), carrying n blocks. */
+function giant(sc, z, claw, mat, n = 0) {
+  sc.box(-1.5, 0, -1.5, 3, 0.9, 3, '#59606b');
+  for (let y = 0; y < z.mast - 1; y++) sc.box(-0.55, 0.9 + y, -0.55, 1.1, Math.min(1, z.mast - 0.9 - y), 1.1, y % 2 ? '#d9a441' : '#c08d33');
+  sc.box(-0.9, z.mast, -0.9, 1.8, 0.5, 1.8, '#3a3f46');
+  const S = [0, z.mast + 0.5, 0], T = [claw[0], claw[1] + 0.9, claw[2]];
+  const r = Math.max(0.3, Math.hypot(T[0], T[2])), dy = T[1] - S[1], d = Math.min(2 * z.link - 0.01, Math.hypot(r, dy));
+  const a = Math.atan2(dy, r) + Math.acos(d / (2 * z.link)), ux = T[0] / r, uz = T[2] / r;
+  const E = [ux * z.link * Math.cos(a), S[1] + z.link * Math.sin(a), uz * z.link * Math.cos(a)];
+  sc.box(claw[0] - 1.5, claw[1], claw[2] - 1.5, 3, 0.25, 3, '#3a3f46', {});
+  for (const [ax, az] of [[-1.55, -0.2], [1.35, -0.2], [-0.2, -1.55], [-0.2, 1.35]]) sc.box(claw[0] + ax, claw[1] - 0.5, claw[2] + az, 0.2, 0.5, 0.4, '#e0a43a');
+  for (let k = 0; k < n; k++) sc.box(claw[0] - 1.5 + (k % 3), claw[1] - 1, claw[2] - 1.5 + Math.floor(k / 3), 1, 1, 1, COL[mat]);
+  sc.extras.push(thick([S, E, T], z.reach > 8 ? 0.6 : 0.45, '#e0a43a'), thick([T, [claw[0], claw[1] + 0.25, claw[2]]], 0.3, '#8d96a3'));
+}
+function lanes(sc, z, inn, out, matAt = 'basalt') {
+  const e = z.r - 0;
+  const a = [], b = []; for (let x = e; x >= 4; x--) a.push([x, 2]); for (let x = 4; x <= e; x++) b.push([x, -2]);
+  run(sc, a, inn ?? []); if (out) run(sc, b, out);
+}
+const MATS = ['basalt', 'sandstone', 'ice', 'iron'];
+/** A yard part filled: list of [bay index, material, blocks]. */
+function filled(sc, k, list) { const b = bays(SIZES[k]); for (const [i, m, n] of list) pile(sc, ...b[i], m, n); }
+const hud = (h) => `<canvas></canvas>${h}`;
+Object.assign(COL, { cut:'#e6dcc0' }); Object.assign(NAMES, { cut:'Cut stone', brick:'Brick', glass:'Glass' });
+const Z = SIZES.s, B = bays(Z), BX = 12.2;
+const MAKE = { brick: { m: 'regolith', n: 2, s: 3 }, glass: { m: 'sand', n: 2, s: 3.6 }, cut: { m: 'limestone', n: 1, s: 2.4 } };
+function flat(sc, x0 = -7, x1 = 16, z0 = -7, z1 = 7) { for (let x = x0; x < x1; x += 2) for (let z = z0; z < z1; z += 2) sc.box(x, -0.6, z, Math.min(2, x1 - x), 0.6, Math.min(2, z1 - z), shade(COL.regolith, 0.6 + 0.06 * rnd(x, 3, z))); }
+const stock = (sc, list) => list.forEach(([i, m, n]) => pile(sc, ...B[i], m, n));
+function post(sc) { sc.box(6.1, 0, 3.6, 0.35, 1.5, 0.35, '#59606b'); sc.box(6.0, 1.0, 3.95, 0.55, 0.45, 0.06, '#7ff3ff'); }
+/** The builder and its own small arm; at: where the arm's claw is. */
+function maker(sc, at = [10, 1.2, -2]) { builderUnit(sc, BX, 0, -0.9); arm(sc, 11.2, 0, 0.9, ...at); }
+const OUT = L([4, -2], [10, -2]), BACK = L([10, 2], [4, 2]);
+const both = (sc, o, b) => { if (o) run(sc, OUT, o); if (b) run(sc, BACK, b); };
+const some = [[0, 'regolith', 27], [1, 'sand', 27], [2, 'limestone', 18], [3, 'basalt', 27]];
+
+const LIVE = {
+  feed(stage) {
+    const canvas = stage.querySelector('canvas'), panel = stage.querySelector('.yp');
+    const tower = B.map(([x, z], i) => ({ x, z, m: ['regolith', 'sand', 'limestone', 'basalt'][i] ?? null, n: i < 4 ? 27 : 0 }));
+    let queue = [], job = null, input = {}, home = true, keep = 0, tr = [], out = [], back = [], claw = [], path = [], at = [4, 4.3, 0], idle = 0, off = 0, done = [], hand = 0, t0 = 0;
+    const say = { v: '' };
+    const count = (m) => tower.reduce((s, p) => s + (p.m === m ? p.n : 0), 0);
+    /** What the queue is still short of, counting what is on its way: the first material short, and how many. */
+    function lack() {
+      const have = { ...input }; for (const e of [...tr.filter((t) => t.out), ...out, ...claw.filter((c) => c.out)]) have[e.m] = (have[e.m] ?? 0) + 1;
+      const need = {}; let first = null;
+      for (const r of queue) { const k = MAKE[r]; let n = k.n; const use = Math.min(n, have[k.m] ?? 0); have[k.m] = (have[k.m] ?? 0) - use; n -= use; if (n && count(k.m)) { first ??= k.m; need[k.m] = (need[k.m] ?? 0) + n; } }
+      return first && { m: first, n: Math.min(9, need[first], count(first)) };
+    }
+    function go(x, y, z, act) { const h = 5.6, a = path.length ? path[path.length - 1].to : at; path.push({ to: [a[0], h, a[2]] }, { to: [x, h, z] }, { to: [x, y, z], act }); }
+    function plan() {
+      if (path.length || claw.length) return;
+      const w = tr.length ? null : lack();
+      if (w) {
+        const p = tower.filter((q) => q.m === w.m && q.n).sort((a, b) => a.n - b.n)[0], n = Math.min(w.n, p.n % 9 || 9);
+        say.v = `Fetching ${n} ${NAMES[w.m].toLowerCase()} for the builder`;
+        for (let i = 0; i < n; i++) claw.push({ m: w.m, out: true, wait: true });
+        go(p.x, Math.ceil(p.n / 9), p.z, () => { p.n -= n; claw.forEach((c) => { c.wait = false; }); ui(); });
+        go(4, 1.15, 0, () => { tr.push(...claw.splice(0)); });
+        return;
+      }
+      if (tr.length && !tr[0].out && (tr.length >= 9 || idle > 1.6 || lack())) {
+        const m = tr[0].m, p = tower.find((q) => q.m === m && q.n < 81) ?? tower.find((q) => !q.n); if (!p) return;
+        say.v = `Putting ${NAMES[m].toLowerCase()} away`;
+        go(4, 1.15, 0, () => { claw = tr.filter((t) => t.m === m).map((t) => ({ m: t.m })); tr = tr.filter((t) => t.m !== m); });
+        go(p.x, Math.floor(p.n / 9) + 1, p.z, () => { p.m = m; p.n += claw.length; claw = []; ui(); });
+        return;
+      }
+      say.v = queue.length || job ? 'The builder has what it needs' : 'Nothing to build: the arm rests';
+    }
+    function step(dt) {
+      idle += dt; off += dt;
+      if (tr.length && tr[0].out && off > 0.45 && !out.some((o) => o.t < 1)) { const e = tr.shift(); out.push({ m: e.m, t: 0 }); off = 0; }
+      out.forEach((o, i) => { o.t = Math.min(o.t + dt * 2.2, i ? out[i - 1].t - 1 : 6); });
+      hand += dt;
+      if (out[0] && out[0].t >= 6 && hand > 0.5) { const e = out.shift(); input[e.m] = (input[e.m] ?? 0) + 1; hand = 0; ui(); }
+      if (!job) { const i = queue.findIndex((r) => (input[MAKE[r].m] ?? 0) >= MAKE[r].n); if (i >= 0) { const r = queue.splice(i, 1)[0]; input[MAKE[r].m] -= MAKE[r].n; job = { r, t: 0 }; ui(); } }
+      else if ((job.t += dt) >= MAKE[job.r].s) { if (home) back.push({ m: job.r, t: 0 }); else done.push(job.r); job = null; ui(); }
+      back.forEach((o, i) => { o.t = Math.min(o.t + dt * 2.2, i ? back[i - 1].t - 1 : 6); });
+      if (back[0] && back[0].t >= 6 && tr.length < 9 && !tr.some((t) => t.out) && !path.length && !lack()) { tr.push({ m: back.shift().m }); idle = 0; }
+      let left = dt * 14;
+      while (left > 0 && path.length) { const p = path[0], v = p.to.map((c, i) => c - at[i]), d = Math.hypot(...v); if (d <= left) { at = p.to.slice(); left -= d; path.shift(); p.act?.(); } else { at = at.map((c, i) => c + v[i] / d * left); left = 0; } }
+      plan();
+      const s = panel.querySelector('.say'); if (s.textContent !== say.v) s.textContent = say.v;
+      const b = panel.querySelector('.jb i'); if (b) b.style.width = `${job ? 100 * job.t / MAKE[job.r].s : 0}%`;
+    }
+    function ui() {
+      panel.innerHTML = `<div><h4>Click to queue at the builder</h4>${Object.keys(MAKE).map((r) => `<button data-q="${r}" title="${NAMES[r]}">${iconHTML(r)}</button>`).join('')}<button class="tx" data-ten="1">+5 bricks</button></div>
+      <div><h4>Being built${queue.length ? `, ${queue.length} waiting` : ''}</h4><span class="jb">${job ? iconHTML(job.r) : '<em>nothing</em>'}<u><i></i></u></span>${queue.slice(0, 7).map((r) => iconHTML(r)).join('')}</div>
+      <div><h4>Finished blocks</h4><button class="tx ${home ? 'on' : ''}" data-h="1">back to the yard</button><button class="tx ${home ? '' : 'on'}" data-h="0">stay in the builder${done.length ? ` (${done.length})` : ''}</button></div>
+      <div><h4>In the yard</h4>${['regolith', 'sand', 'limestone', 'brick', 'glass', 'cut'].map((m) => `<span class="cn" title="${NAMES[m]}">${iconHTML(m)}<i>${count(m)}</i></span>`).join('')}</div><div class="say"></div>`;
+      panel.querySelectorAll('canvas').forEach((c) => cubeIcon(c, c.dataset.cube, 30));
+    }
+    panel.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const add = (r, n) => { for (let i = 0; i < n && queue.length < 20; i++) queue.push(r); };
+      if (b.dataset.q) add(b.dataset.q, 1); if (b.dataset.ten) add('brick', 5); if (b.dataset.h) home = b.dataset.h === '1'; ui(); };
+    function draw() {
+      const sc = new Scene(); flat(sc); sc.box(0, 6.5, 0, 0.1, 0.1, 0.1, '#000', { alpha: 0 });
+      for (const p of tower) if (p.n) pile(sc, p.x, p.z, p.m, p.n); else sc.box(p.x - 1.5, 0, p.z - 1.5, 3, 0.03, 3, '#7fd8ff', { alpha: 0.13 });
+      both(sc, out.map((o) => [o.t, o.m]), back.map((o) => [o.t, o.m])); post(sc);
+      sc.box(2.5, 0, -1.5, 3, 0.15, 3, '#59606b'); tr.slice(0, 9).forEach((t, k) => sc.box(2.5 + (k % 3), 0.15, -1.5 + Math.floor(k / 3), 1, 1, 1, COL[t.m]));
+      maker(sc, hand < 0.25 ? [12, 1.9, -0.4] : [10, 1.1, -2]);
+      const held = claw.filter((c) => !c.wait); giant(sc, Z, at, held[0]?.m, held.length);
+      drawScene(canvas, sc, { padTop: 20, padBottom: 16 });
+    }
+    queue = ['brick', 'brick', 'glass']; ui();
+    let seen = false; new IntersectionObserver((e) => { seen = e[e.length - 1].isIntersecting; }).observe(stage);
+    const tick = (t) => { const dt = Math.min(0.05, (t - t0) / 1000); t0 = t; if (seen && canvas.clientWidth) { step(dt); draw(); } requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  },
+  route(stage) {
+    const canvas = stage.querySelector('canvas'), panel = stage.querySelector('.yp'), CAP = 6;
+    const U = [-6, -1, 4].map((x, i) => ({ x, n: [5, 2, 0][i], due: 0, mode: 'both' })), yard = { x: 10, n: 9, due: 0, mode: 'both' }, all = [...U, yard];
+    let items = [], spawn = 0, even = false, t0 = 0, feed = true, nr = 0;
+    const cap = (u) => (u === yard ? 81 : CAP), room = (u) => u.mode !== 'give' && u.n + u.due < cap(u);
+    const pick = () => { const c = all.filter(room); if (!c.length) return null; return even ? c.sort((a, b) => (a.n + a.due) / cap(a) - (b.n + b.due) / cap(b))[0] : c[0]; };
+    function ui() {
+      panel.innerHTML = `<div><h4>The belt</h4><button class="tx ${feed ? 'on' : ''}" data-a="feed">${feed ? 'running' : 'stopped'}</button></div><div><h4>Which store fills first</h4><button class="tx ${even ? '' : 'on'}" data-a="first">nearest, then the next</button><button class="tx ${even ? 'on' : ''}" data-a="even">all evenly</button></div>
+      <div><h4>Click a store to change it</h4>${all.map((u, i) => `<button class="tx" data-u="${i}">${u === yard ? 'Yard' : `Unit ${i + 1}`}: <b></b></button>`).join('')}</div><div class="say"></div>`;
+    }
+    panel.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const a = b.dataset.a; if (a === 'feed') feed = !feed; if (a === 'first') even = false; if (a === 'even') even = true;
+      if (b.dataset.u) { const u = all[b.dataset.u]; if (u.mode === 'give') { u.mode = 'both'; u.n = 0; } else if (u.n >= cap(u)) u.mode = 'give'; else u.n = Math.max(u.n, cap(u) - u.due); } ui(); };
+    function step(dt) {
+      spawn += dt;
+      const last = items.filter((i) => i.leg === 0).at(-1);
+      if (feed && spawn > 0.7 && !(last && last.x < -9.6)) { items.push({ x: -11, z: 0, leg: 0, to: null, m: MATS[nr++ % 2 ? 1 : 0] }); spawn = 0; }
+      let ahead = 99;
+      for (const it of items) {
+        if (it.leg === 0) {
+          // It is sent on only once some store has room for it.
+          if (!it.to && it.x >= -9) { it.to = pick(); if (it.to) it.to.due++; }
+          const stop = it.to ? it.to.x : -9; it.x = Math.max(it.x, Math.min(it.x + dt * 3, stop, ahead - 1)); ahead = it.x;
+          if (it.to && it.x >= it.to.x) it.leg = 1;
+        } else if ((it.z -= dt * 3) <= -2.2) { it.to.due--; if (it.to.n < cap(it.to)) it.to.n++; it.gone = true; }
+      }
+      items = items.filter((i) => !i.gone);
+      panel.querySelectorAll('[data-u] b').forEach((b, i) => { const u = all[i]; b.textContent = u.mode === 'give' ? 'only gives' : u.n >= cap(u) ? 'full' : `${Math.round(100 * u.n / cap(u))}%`; });
+      const p = pick(); panel.querySelector('.say').textContent = p ? `Next block goes to ${p === yard ? 'the yard' : `unit ${U.indexOf(p) + 1}`}` : 'Every store is full: the belt waits';
+    }
+    function draw() {
+      const sc = new Scene(); flat(sc, -12, 14, -7, 4); sc.box(0, 4.5, 0, 0.1, 0.1, 0.1, '#000', { alpha: 0 });
+      row(sc, U.map((u) => [u.n / CAP, u.mode === 'give']), yard.n);
+      for (const i of items) drop(sc, i.x, i.z, i.m, 0.2);
+      drawScene(canvas, sc, { padTop: 90, padBottom: 14, padX: 20 });
+    }
+    ui(); let seen = false; new IntersectionObserver((e) => { seen = e[e.length - 1].isIntersecting; }).observe(stage);
+    const tick = (t) => { const dt = Math.min(0.05, (t - t0) / 1000); t0 = t; if (seen && canvas.clientWidth) { step(dt); draw(); } requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  },
+};
+/** A storage unit with a level gauge like a battery's: how full (0..1); only: it only gives. */
+function store(sc, x, z, full, only) {
+  storage(sc, x, z, { full: full >= 1 });
+  sc.box(x - 0.9, 0.3, z + 1.05, 0.3, 1.8, 0.08, '#10131a'); if (full > 0) sc.box(x - 0.88, 0.32, z + 1.14, 0.26, 1.76 * Math.min(1, full), 0.05, only ? '#59b8ff' : full >= 1 ? '#ffb347' : '#4fd27a');
+}
+function fork(sc, x, z) { sc.box(x - 0.48, 0, z - 0.48, 0.96, 0.24, 0.96, '#c08d33'); sc.box(x - 0.3, 0.24, z - 0.3, 0.6, 0.02, 0.6, '#2d3036'); }
+/** A belt with forks to three storage units and on to the yard. */
+function row(sc, units, n = 9, items = []) {
+  run(sc, L([-11, 0], [10, 0], [10, -2]), items);
+  [-6, -1, 4].forEach((x, i) => { run(sc, line(x, -1, x, -2), []); fork(sc, x, 0); store(sc, x, -4, units[i][0], units[i][1]); });
+  sc.box(8.5, 0, -5.8, 3, 0.05, 3, '#59606b'); if (n) pile(sc, 10, -4.3, 'basalt', Math.min(27, Math.ceil(n / 3)));
+}
+
+const STEPS = [
+  { t: 'Join a store to the builder', p: 'Lay a belt from the yard’s tray, or from beside a storage unit, to the builder. That is all the setting up: the store sees where the belt ends and starts feeding it.',
+    scene: (sc) => { flat(sc); stock(sc, some); both(sc, []); post(sc); tray(sc, 'sand', 0); maker(sc); giant(sc, Z, [4, 4.3, 0]); sc.extras.push(label('from the tray', [4, 0.3, -2], -40, -130), label('to the builder', [10, 0.3, -2], 10, -110)); } },
+  { t: 'Queue something, and the arm fetches it', p: 'Two bricks need four regolith. The arm takes exactly four off the tower, counting what is already on the belt.',
+    html: hud('<div class="hud tl"><div class="chip ok">Fetching 4 regolith for the builder</div></div>'),
+    scene: (sc) => { flat(sc); stock(sc, [[0, 'regolith', 23], ...some.slice(1)]); both(sc, []); post(sc); tray(sc, 'sand', 0); maker(sc); giant(sc, Z, [B[0][0], 5.4, B[0][1]], 'regolith', 4); } },
+  { t: 'Finished blocks go back', p: 'Lay a second belt from the builder to the tray. Bricks ride home and get a tower of their own, ready for you to call out.',
+    scene: (sc) => { flat(sc); stock(sc, [...some, [4, 'brick', 14]]); both(sc, [], [[1, 'brick'], [3, 'brick'], [5, 'brick']]); post(sc); tray(sc, 'brick', 3); maker(sc, [10, 1.2, 2]); giant(sc, Z, [4, 4.3, 0]); sc.extras.push(label('finished blocks', [8, 0.4, 2], 30, 70)); } },
+  { t: 'When no store has it', p: 'The builder’s screen says which block is missing and moves on to the next job it can make. A block buried in the mixed tower can’t be reached until what is above it goes.',
+    html: hud('<div class="hud tl"><div class="chip bad">No sand in any store</div></div>'),
+    scene: (sc) => { flat(sc); stock(sc, [[0, 'regolith', 9], [2, 'limestone', 18], [3, 'basalt', 27]]); both(sc, [[2, 'limestone']], []); post(sc); tray(sc, 'sand', 0); maker(sc); giant(sc, Z, [4, 4.3, 0]); } },
+  { t: 'A full store is skipped', p: 'A fork sends each block to a store that has room. When unit 1 is full, blocks go on to unit 2, then to the yard. Only when every store is full does the belt wait.',
+    html: hud('<div class="hud tl"><div class="chip bad">Unit 1 full</div><br><div class="chip ok">Sending on to unit 2</div></div>'),
+    scene: (sc) => { flat(sc, -12, 14, -7, 4); row(sc, [[1], [0.5], [0]], 27, [[1, 'basalt'], [3, 'basalt'], [7, 'basalt'], [9, 'basalt']]); } },
+  { live: 'feed', t: 'The two working together', p: 'Queue blocks at the builder and watch the arm. Switch where the finished ones go. Sped up; the real one is slower.', html: '<canvas></canvas><div class="yp"></div>' },
+  { live: 'route', t: 'Blocks finding a store with room', p: 'Click a store to fill it, click again so it only gives, again to empty it. Like a battery’s switch: take and give, only take, or only give.', html: '<canvas></canvas><div class="yp wide"></div>' },
+];
+const near = (sc) => flat(sc, 5, 16, -5, 5);
+const spare = (sc, m, n, x, z) => { for (let i = 0; i < n; i++) sc.box(x + (i % 3) * 0.55, Math.floor(i / 3) * 0.55, z, 0.5, 0.5, 0.5, COL[m]); };
+const QUESTIONS = [
+  { q: 'Where do finished blocks go?', opts: [
+    { t: 'Back to storage by themselves (my pick)', d: 'As soon as a belt runs from the builder to any store. For a job you want to carry off yourself, click Tray on it.', scene: (sc) => { flat(sc, 1, 16, -5, 5); both(sc, [], [[1, 'brick'], [3, 'brick'], [5, 'brick']]); tray(sc, 'brick', 5); maker(sc, [10, 1.2, 2]); } },
+    { t: 'Only the jobs you mark', d: 'As now: every job stays in the builder’s tray unless you switch it to Belt.', scene: (sc) => { flat(sc, 1, 16, -5, 5); both(sc, [], [[3, 'glass']]); tray(sc, 'glass', 1); maker(sc, [10, 1.2, 2]); spare(sc, 'brick', 6, 14.6, 1.2); } },
+  ] },
+  { q: 'How much do the stores send?', opts: [
+    { t: 'Just what the queue needs (my pick)', d: 'Nothing piles up at the builder. The first block of a new job takes 10 to 20 seconds to arrive.', scene: (sc) => { near(sc); run(sc, L([5, -2], [10, -2]), [[1, 'regolith'], [3, 'regolith']]); maker(sc); } },
+    { t: 'That, plus a few spare', d: 'It keeps nine of each block you used last beside the builder, so new jobs start at once. Those nine are out of the stores.', scene: (sc) => { near(sc); run(sc, L([5, -2], [10, -2]), [[1, 'sand'], [2, 'regolith'], [3, 'sand'], [4, 'regolith']]); maker(sc); spare(sc, 'regolith', 9, 12.2, 1.6); spare(sc, 'sand', 9, 14.2, 1.6); } },
+  ] },
+  { q: 'How does a belt reach more than one store?', opts: [
+    { t: 'A fork piece (my pick)', d: 'A new belt piece. Belts leave it in up to three directions, and it turns each block toward a store with room. Works with any layout.', scene: (sc) => { flat(sc, -7, 7, -7, 5); run(sc, L([-6, 1], [4, 1], [4, -1]), [[1, 'basalt'], [3, 'basalt']]); run(sc, line(-3, 0, -3, -1), []); fork(sc, -3, 1); store(sc, -3, -3, 1); store(sc, 4, -3, 0.4); sc.extras.push(label('fork', [-3, 0.3, 1], -30, 60)); } },
+    { t: 'One belt past them all', d: 'No new piece. The stores stand along one belt and each arm picks blocks off as they pass; full ones let them go by. Everything must stand in a line.', scene: (sc) => { flat(sc, -7, 7, -7, 5); store(sc, -3, -2, 1); store(sc, 3, -2, 0.4); run(sc, L([-6, 1], [6, 1]), [[1, 'basalt'], [5, 'basalt'], [7, 'basalt']]); } },
+    { t: 'Stores pass it on', d: 'A full unit’s arm lifts the block over to a belt on its other side, on to the next store. No new piece, but slow: about one block every 2.5 s.', scene: (sc) => { flat(sc, -7, 7, -5, 5); run(sc, L([-6, 0], [-5, 0]), [[0, 'basalt']]); store(sc, -3, 0, 1); run(sc, L([0, 0], [2, 0]), [[1, 'basalt']]); store(sc, 4, 0, 0.4); } },
+  ] },
+  { q: 'Which store fills first?', opts: [
+    { t: 'The nearest, then the next (my pick)', d: 'Easy to follow. You can give a store High or Low priority, as with batteries.', scene: (sc) => { flat(sc, -7, 7, -5, 3); [1, 0.5, 0].forEach((f, i) => store(sc, -4.5 + i * 4.5, -1, f)); } },
+    { t: 'All evenly', d: 'Every store fills at the same pace. No store runs out of room early, but each ends up holding a bit of everything.', scene: (sc) => { flat(sc, -7, 7, -5, 3); [0.5, 0.5, 0.5].forEach((f, i) => store(sc, -4.5 + i * 4.5, -1, f)); } },
+  ] },
+];
+const BOARD = 'material-network';
+
+// Shared storyboard page code, inlined into each docs/storyboards/*.html by its build script.
+// Shared storyboard page: steps (with optional live screens), clickable questions, and a Send my answers bar.
+// Needs: STEPS, QUESTIONS, BOARD (the name answers are saved under), and optionally LIVE { key(stage) }.
+function buildBoard() {
+  const main = document.querySelector('main');
+  const draw = (el, fn, pad) => { const sc = new Scene(), ex = []; fn(sc, ex); sc.extras.push(...ex); requestAnimationFrame(() => drawScene(el, sc, pad)); };
+  STEPS.forEach((s, i) => {
+    const el = document.createElement('section'); el.className = 'step' + (s.live ? ' live' : '');
+    el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.html ?? '<canvas></canvas>'}</div>`;
+    main.appendChild(el);
+    if (s.scene) draw(el.querySelector('canvas'), s.scene, { padTop: 50, padBottom: 30 });
+    if (s.live && typeof LIVE !== 'undefined') LIVE[s.live](el.querySelector('.stage'));
+  });
+  const picks = {}, notes = {};
+  QUESTIONS.forEach((q, qi) => {
+    const el = document.createElement('section'); el.className = 'step wide q';
+    el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini">${o.html ?? '<canvas></canvas>'}</div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note for this question (optional)"></textarea>`;
+    main.appendChild(el);
+    el.querySelectorAll('.opt').forEach((o, k) => {
+      if (q.opts[k].scene) draw(o.querySelector('canvas'), q.opts[k].scene, { padTop: 20, padBottom: 14 });
+      o.onclick = () => { picks[qi] = k; el.querySelectorAll('.opt').forEach((x, j) => x.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+    });
+    el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+  });
+  const send = document.createElement('section'); send.className = 'step wide sendbox';
+  send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+  main.appendChild(send);
+  const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+  const letter = (k) => String.fromCharCode(65 + k);
+  function bar() {
+    const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+    const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] != null ? letter(picks[i]) : '?'}`).join(', ');
+    send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+    send.querySelector('button').disabled = !all;
+    sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+    sticky.querySelector('a')?.addEventListener('click', (e) => { e.preventDefault(); send.scrollIntoView({ behavior: 'smooth' }); });
+  }
+  bar();
+  send.querySelector('button').onclick = async () => {
+    const st = send.querySelector('.st');
+    const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letter(picks[i]), choice: q.opts[picks[i]].t, note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+    const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+    try {
+      const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+    } catch {
+      try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+      catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+      st.className = 'st warn';
+    }
+  };
+  document.querySelectorAll('canvas[data-cube]').forEach((c) => cubeIcon(c, c.dataset.cube, 34));
+}
+const BOARD_CSS = `
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+`;
+
+const st = document.createElement('style'); st.textContent = BOARD_CSS + "\n.step.live{grid-column:1/-1}.step.live .stage{height:620px}.mini{height:250px}.opt p{min-height:64px}\n.yp{position:absolute;left:14px;top:12px;display:grid;gap:10px}.yp>div{background:#0b0f16d9;border:1px solid #263040;border-radius:8px;padding:8px 10px}.yp h4{margin:0 0 6px;font:600 12px system-ui;color:#8b97a6}\n.yp button{position:relative;background:#151b24;border:1px solid #263040;border-radius:6px;padding:3px;margin-right:5px;cursor:pointer;color:#e6edf3;font:600 12px system-ui;vertical-align:middle;min-height:38px}.yp button.tx{padding:3px 10px}.yp button:hover{border-color:#7ff3ff88}.yp button.on{border-color:#7ff3ff;box-shadow:0 0 0 1px #7ff3ff}\n.yp canvas{display:block;width:30px;height:30px}.yp i{position:absolute;right:3px;bottom:0;font:700 11px system-ui;text-shadow:0 0 3px #000,0 0 3px #000}.yp .cn,.yp .jb{position:relative;display:inline-block;margin-right:8px;vertical-align:middle}.yp>div>canvas{display:inline-block;vertical-align:middle;opacity:.6}.yp .jb u{display:block;height:4px;width:30px;background:#fff2;margin-top:3px}.yp .jb i{position:static;display:block;height:4px;background:#ffd27a;width:0}.yp.wide{grid-template-columns:auto auto auto;align-items:start}.yp .say{font:600 13px system-ui;color:#7ff3ff}.yp em{color:#ffb347;font-style:normal}"; document.head.appendChild(st);
+buildBoard();
+</script></body></html>
