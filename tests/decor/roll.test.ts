@@ -131,6 +131,20 @@ describe('rolling (surface decor design, 4)', () => {
     expect(roll.list.map((l) => l.id)).toEqual([a.id]);
   });
 
+  it('is pushed by a walker on the ground walking down a 35° slope into it, not by one in the air over its top', () => {
+    const slope = (x: number) => -0.7 * (x - 1000);
+    const a = rollingRock(world(slope)), w = open(slope), px = a.x - a.r - T.onFoot.radius + 0.01;
+    a.f.locate(a.id);
+    const top = slope(a.x) + a.f.arr[a.f.off + H];
+    // On the ground uphill of it the feet are about at its top (0.7 × its reach plus the walker's).
+    const grounded = new Roller();
+    grounded.nudge(a.f, w, px, slope(px), a.z, 1, 0, 1.2, 1 / 60);
+    expect(grounded.list.map((l) => l.id)).toEqual([a.id]);
+    const b = rollingRock(world(slope)), flying = new Roller();
+    flying.nudge(b.f, w, px, Math.max(top, slope(px) + 0.8), b.z, 1, 0, 1.2, 1 / 60);
+    expect(flying.list).toEqual([]);
+  });
+
   it('does not push a rock the walker stands on top of', () => {
     const { f, x, z, id } = rollingRock(), roll = new Roller();
     f.locate(id);
