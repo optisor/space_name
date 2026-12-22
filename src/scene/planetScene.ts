@@ -3,7 +3,7 @@ import { TUNING as T } from '../data/tuning';
 import { DecorField, type DecorHit } from '../decor/field';
 import { KIND, KINDS, WORLD_ROCK } from '../decor/kinds';
 import { BIG, perSide, SMALL } from '../decor/scatter';
-import { H, KIND_AT, LIFT, reachOf, STRIDE, X, Y, Z } from '../decor/shape';
+import { H, KIND_AT, LIFT, reachOf, STRIDE, topOf, X, Y, Z } from '../decor/shape';
 import { decorPickups, lumpSpots } from '../decor/yield';
 import type { DecorState } from '../decor/state';
 import { REGOLITH } from '../geology/materials';
@@ -200,7 +200,7 @@ function ventsIn(data: Float32Array, ids: Float64Array): { id: number; x: number
   const out: { id: number; x: number; y: number; z: number }[] = [];
   for (let i = 0; i < ids.length; i++) {
     const o = i * STRIDE;
-    if (data[o + KIND_AT] === KIND.vent) out.push({ id: ids[i], x: data[o + X], y: data[o + Y] + data[o + H], z: data[o + Z] });
+    if (data[o + KIND_AT] === KIND.vent) out.push({ id: ids[i], x: data[o + X], y: topOf(data, o), z: data[o + Z] });
   }
   return out;
 }

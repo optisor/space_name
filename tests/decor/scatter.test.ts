@@ -3,7 +3,9 @@ import type { PlanetTypeId } from '../../src/data/planetTypes';
 import { TUNING as T } from '../../src/data/tuning';
 import { KIND } from '../../src/decor/kinds';
 import { BIG, SMALL, SMALL_BASE, scatterSquare, type DecorWorld, type Pass } from '../../src/decor/scatter';
-import { GROUP, H, KIND_AT, LIFT, SHAPE, R, SIZE, STRIDE, X, Y, YAW, Z } from '../../src/decor/shape';
+import { GROUP, H, KIND_AT, LIFT, SHAPE, R, SIZE, STRIDE, X, Y, YAW, Z, volumeOf } from '../../src/decor/shape';
+import { GeoOut, LOOKS, genPiece } from '../../src/decor/gen';
+import { pieceSeed } from '../../src/decor/themes';
 import { ANGULAR, BLOCK, CINDER, FIN, RIB, ROUNDED, SLABS } from '../../src/decor/themes';
 import { BASALT, ICE, REGOLITH, SANDSTONE, TALUS } from '../../src/geology/materials';
 import { landformModule, registerLandform } from '../../src/landforms';
@@ -264,6 +266,89 @@ describe('mountain decor (mountain decor design, 2 to 6)', () => {
     for (const p of perched) {
       expect(Math.abs(p[X] - 1010)).toBeLessThanOrEqual(5.01);
       expect(p[SIZE]).toBeGreaterThanOrEqual(T.decor.mountain.perch - 1e-6);
+    }
+  });
+});
+
+describe('pieces standing on slopes (vent slope fix)', () => {
+  const t40 = Math.tan((40 * Math.PI) / 180);
+  /** The lowest ground on a ring of radius r round (x, z), finely sampled. */
+  const lowest = (w: DecorWorld, x: number, z: number, r: number): number => {
+    let lo = w.height(x, z);
+    for (let j = 0; j < 256; j++) lo = Math.min(lo, w.height(x + Math.cos((j * TAU) / 256) * r, z + Math.sin((j * TAU) / 256) * r));
+    return lo;
+  };
+  const TAU = Math.PI * 2;
+  /** Every vertex of a piece's drawn shape at its base (unit y at or under 0), in the world. */
+  const baseVerts = (p: number[], id: number, seed: number): number[][] => {
+    const outs = Array.from({ length: LOOKS }, () => new GeoOut()), out: number[][] = [];
+    genPiece(pieceSeed(seed, id), p[KIND_AT], themeIn(p), p[SHAPE] % 2, p[SIZE], { y: 1, z: 1 }, false, outs);
+    const c = Math.cos(p[YAW]), s = Math.sin(p[YAW]), foot = p[Y] + p[LIFT];
+    for (const g of outs) for (let v = 0; v < g.nv; v++) {
+      const ux = g.pos[v * 3] * p[R], uy = g.pos[v * 3 + 1], uz = g.pos[v * 3 + 2] * p[R];
+      if (uy > 1e-6) continue;
+      out.push([p[X] + ux * c + uz * s, foot + uy * p[H], p[Z] - ux * s + uz * c]);
+    }
+    return out;
+  };
+  const padVents = (w: DecorWorld): number[][] => {
+    const out: number[][] = [];
+    for (let i = 93; i < 107; i++) for (let k = 93; k < 107; k++) {
+      const a = scatterSquare(w, i, k, BIG);
+      for (let o = 0; o < a.length; o += STRIDE) if (a[o + KIND_AT] === KIND.vent) out.push(Array.from(a.subarray(o, o + STRIDE)));
+    }
+    return out;
+  };
+
+  it('stands a vent on a 40 degree slope from the lowest ground under it, its top and yield where they were', () => {
+    const pad = { x: 2000, z: 2000, radius: 6 };
+    const g = (x: number) => -t40 * x;
+    const steep = slope(40, 'giant', REGOLITH, { pads: [pad] }), even = flat('giant', REGOLITH, { pads: [pad] });
+    const on = padVents(steep), off = padVents(even);
+    // The pad's own vents (from the pad's stream) are the same draws on both; the cells' own vents are not.
+    const pairs = on.map((v) => [v, off.find((u) => u[X] === v[X] && u[Z] === v[Z])] as const).filter((p) => p[1]);
+    expect(pairs.length).toBeGreaterThanOrEqual(2);
+    for (const [v, f] of pairs as [number[], number[]][]) {
+      expect(v[R]).toBe(f[R]);
+      expect(v[Y]).toBeCloseTo(g(v[X]), 3);
+      const foot = v[Y] + v[LIFT], lo = lowest(steep, v[X], v[Z], v[R]);
+      expect(foot).toBeLessThanOrEqual(lo + 1e-3);
+      expect(foot).toBeGreaterThan(lo - 0.1 * v[R]);
+      expect(v[Y] + v[LIFT] + v[H]).toBeCloseTo(g(v[X]) + f[H], 3);
+      expect(volumeOf(v, 0)).toBeCloseTo(volumeOf(f, 0), 4);
+      expect(v[SIZE]).toBeCloseTo(f[SIZE], 5);
+    }
+  });
+
+  it('buries the base of every drawn vent in the slope all round', () => {
+    const pad = { x: 2000, z: 2000, radius: 6 };
+    const w = slope(40, 'giant', REGOLITH, { pads: [pad] });
+    for (const [n, v] of padVents(w).entries()) for (let id = n; id < n + 40; id++) {
+      for (const [x, y, z] of baseVerts(v, id * 7919, w.seed)) expect(y).toBeLessThanOrEqual(w.height(x, z) + 1e-3);
+    }
+  });
+
+  it('buries the base of the other kinds that stand on a flat base, on slopes up to 40 degrees', () => {
+    const cases: [DecorWorld, Pass, number[]][] = [
+      [slope(40, 'moon'), BIG, [KIND.geode]],
+      [slope(40, 'giant', BASALT), BIG, [KIND.basalt]],
+      [slope(30, 'storm', SANDSTONE), BIG, [KIND.pillar]],
+      [slope(40, 'storm', SANDSTONE, { palette: ['stormpearl'] }), SMALL, [KIND.concretion]],
+      [slope(9, 'ice', ICE), BIG, [KIND.iceSpike]],
+    ];
+    for (const [w, pass, want] of cases) {
+      const got = rows(w, pass, true, 50, 12).filter((p) => want.includes(p[KIND_AT]));
+      expect(got.length, `kind ${want}`).toBeGreaterThan(3);
+      for (const [n, p] of got.entries()) {
+        expect(p[Y] + p[LIFT], `kind ${p[KIND_AT]} foot`).toBeLessThanOrEqual(lowest(w, p[X], p[Z], p[R]) + 1e-3);
+        for (const [x, y, z] of baseVerts(p, n, w.seed)) expect(y, `kind ${p[KIND_AT]} base`).toBeLessThanOrEqual(w.height(x, z) + 1e-3);
+      }
+    }
+  });
+
+  it('keeps every piece on flat ground on its foot', () => {
+    for (const w of [flat('giant', BASALT), flat('storm', SANDSTONE, { palette: ['stormpearl'] }), flat('moon')]) {
+      for (const p of [...rows(w, BIG), ...rows(w, SMALL)]) expect(p[LIFT]).toBeGreaterThanOrEqual(0);
     }
   });
 });

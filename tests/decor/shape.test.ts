@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { KIND } from '../../src/decor/kinds';
 import {
-  BOX_W, STRIDE, inPiece, pieceQuat, rayPiece, reachOf, rockDome, topOf, volumeOf,
+  BOX_W, STRIDE, inPiece, pieceQuat, rayPiece, reachOf, rockDome, sinkUnder, standOf, topOf, volumeOf,
 } from '../../src/decor/shape';
 
 /** One piece: x, y, z, r, h, lift, yaw, tilt, shade, kind, shape, group, size, cy. */
@@ -59,6 +59,26 @@ describe('a piece is solid in its shape (surface decor design, 4)', () => {
     expect(volumeOf(piece(KIND.basalt, 1, 1), 0)).toBeCloseTo(Math.PI, 6);
     expect(volumeOf(piece(KIND.iceSpike, 1, 3), 0)).toBeCloseTo(Math.PI, 6);
     expect(volumeOf(piece(KIND.wreck, 1.2, 1.1), 0)).toBeCloseTo(2.4 * 1.4 * 1.1, 5);
+  });
+
+  it('counts a piece sunk into a slope by what stands over its middle\'s ground', () => {
+    const sunk = piece(KIND.vent, 1, 2.5, { lift: -1.5 });
+    expect(standOf(sunk, 0)).toBeCloseTo(1, 6);
+    expect(volumeOf(sunk, 0)).toBeCloseTo(volumeOf(piece(KIND.vent, 1, 1), 0), 6);
+    expect(standOf(piece(KIND.pillarCap, 1, 0.5, { lift: 3 }), 0)).toBeCloseTo(0.5, 6);
+  });
+
+  it('sinks a piece to the lowest ground under its footprint, round or a box, and not at all on flat ground', () => {
+    const t = Math.tan((40 * Math.PI) / 180), plane = (x: number) => -t * x;
+    expect(sinkUnder(() => 3, 10, 10, 2, 0, false)).toBe(0);
+    expect(sinkUnder(() => 3, 10, 10, 2, 0, true)).toBe(0);
+    expect(sinkUnder(plane, 10, 10, 2, 0, false)).toBeGreaterThanOrEqual(2 * t);
+    expect(sinkUnder(plane, 10, 10, 2, 0, false)).toBeLessThan(2 * t + 0.05);
+    // A box turned a quarter lies across the slope: its half width is what falls.
+    expect(sinkUnder(plane, 10, 10, 1.2, Math.PI / 2, true)).toBeGreaterThanOrEqual(1.2 * BOX_W * t);
+    expect(sinkUnder(plane, 10, 10, 1.2, Math.PI / 2, true)).toBeLessThan(1.2 * BOX_W * t + 0.05);
+    // Over a cliff, at most 1.5 radii (and the spare).
+    expect(sinkUnder((x) => (x > 10.5 ? -50 : 0), 10, 10, 1, 0, false)).toBeCloseTo(1.52, 6);
   });
 });
 

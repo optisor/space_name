@@ -5,7 +5,7 @@ import { KIND } from '../../src/decor/kinds';
 import { BIG, ID_SPAN, SMALL, WRECK_BASE, squareOf, type DecorWorld } from '../../src/decor/scatter';
 import { H, KIND_AT, LIFT, R, STRIDE, X, Y, Z } from '../../src/decor/shape';
 import { DecorState } from '../../src/decor/state';
-import { REGOLITH } from '../../src/geology/materials';
+import { REGOLITH, SANDSTONE } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
 
 const world = (over: Partial<DecorWorld> = {}): DecorWorld => ({
@@ -130,6 +130,21 @@ describe('DecorField (surface decor design, 1, 4 and 11)', () => {
     // It starts 3 m short of the piece's widest point, so it meets that piece (or one nearer) within 3 m plus its radius.
     expect(hit?.dist).toBeLessThan(3 + m.r);
     expect(hit && f.live(hit.id)).toBe(true);
+  });
+
+  it('steps over a low piece sunk into a slope, as on flat ground: what counts is what stands over its middle', () => {
+    const t = Math.tan((40 * Math.PI) / 180), g = (x: number) => -t * x;
+    const f = new DecorField(world({ site: (x) => ({ material: SANDSTONE, slope: 40, height: g(x) }), height: g, palette: ['stormpearl'] }));
+    f.want(1010, 1010, 0);
+    const { data, ids } = f.liveSquare(50, 50, SMALL);
+    let seen = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const o = i * STRIDE;
+      if (data[o + KIND_AT] !== KIND.concretion || data[o + H] < T.decor.step) continue;
+      seen++;
+      expect(f.closer(NaN, NaN, data[o + X], data[o + Z], 0.01, -1)).not.toBe(ids[i]);
+    }
+    expect(seen).toBeGreaterThan(0);
   });
 
   it('finds big decor under a footprint, and leaves small decor to be hidden', () => {

@@ -3,6 +3,7 @@ import { ITEMS, type ItemId } from '../data/items';
 import { TUNING as T } from '../data/tuning';
 import { KIND } from './kinds';
 import type { DecorWorld } from './scatter';
+import { sinkUnder } from './shape';
 
 const D = T.decor, TAU = Math.PI * 2;
 
@@ -25,10 +26,13 @@ export function wreckSites(w: DecorWorld): Wreck[] {
   return out;
 }
 
-/** A wreck as a box piece at offset o: half length 1.2 m, 1.1 m tall, on its ground. */
+/**
+ * A wreck as a box piece at offset o: half length 1.2 m, 1.1 m tall, on its ground; on a slope sunk to the lowest ground
+ * under its box and that much taller, so its top stays 1.1 m over its middle (vent slope fix).
+ */
 export function wreckPiece(w: DecorWorld, s: Wreck, out: Float32Array, o: number): void {
-  const y = w.height(s.x, s.z);
-  out.set([s.x, y, s.z, 1.2, 1.1, 0, s.yaw, 0.5, 1, KIND.wreck, 0, 0, 2.4, y], o);
+  const y = w.height(s.x, s.z), sink = sinkUnder(w.height, s.x, s.z, 1.2, s.yaw, true);
+  out.set([s.x, y, s.z, 1.2, 1.1 + sink, sink > 0 ? -sink : 0, s.yaw, 0.5, 1, KIND.wreck, 0, 0, 2.4, y], o);
 }
 
 /** One kind of loot: an item, how many, and a pack's charge (0 to 1). */

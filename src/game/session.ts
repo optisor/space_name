@@ -10,7 +10,7 @@ import { blockRefusal as decorBlockRefusal, decorRefusal, placementBox, type Foo
 import { Roller, type RollWorld } from '../decor/roll';
 import { decorHint } from '../decor/hint';
 import { KIND } from '../decor/kinds';
-import { H, KIND_AT, STRIDE, X, Y, Z } from '../decor/shape';
+import { H, KIND_AT, STRIDE, X, Y, Z, standOf } from '../decor/shape';
 import { WRECK_BASE } from '../decor/scatter';
 import { lootText, wreckLoot } from '../decor/wrecks';
 import { DecorState } from '../decor/state';
@@ -3742,7 +3742,7 @@ export class GameSession {
       const dh = this.scene.decorAimed(), f = this.scene.decor, p = this.planet;
       if (dh && f && p && !this.aboard && f.locate(dh.id)) {
         const a = f.arr, o = f.off;
-        this.visor = decorHint(a[o + KIND_AT], a[o + H], a[o + X], a[o + Z], {
+        this.visor = decorHint(a[o + KIND_AT], standOf(a, o), a[o + X], a[o + Z], {
           typeId: p.meta.typeId, deposits: p.meta.geology.deposits, palette: p.meta.geology.commodities,
           survey: depth > 0, searched: f.state.searched.has(dh.id),
         });

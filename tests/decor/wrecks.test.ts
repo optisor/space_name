@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { KIND } from '../../src/decor/kinds';
 import { lootText, wreckLoot, wreckPiece, wreckSites } from '../../src/decor/wrecks';
-import { KIND_AT, STRIDE } from '../../src/decor/shape';
+import { H, KIND_AT, LIFT, STRIDE, Y } from '../../src/decor/shape';
 import type { DecorWorld } from '../../src/decor/scatter';
 import { REGOLITH } from '../../src/geology/materials';
 import { WORLD_LOOKS } from '../../src/render/presets';
@@ -36,6 +36,18 @@ describe('old probe wrecks (surface decor design, 2 and 7)', () => {
     expect(a[1]).toBe(2);
     expect(a[3]).toBeCloseTo(1.2, 6);
     expect(a[4]).toBeCloseTo(1.1, 6);
+    expect(a[LIFT]).toBe(0);
+  });
+
+  it('stands a wreck on a slope from the lowest ground under its box, its top where it was', () => {
+    const t = Math.tan((35 * Math.PI) / 180), g = (x: number) => -t * x, a = new Float32Array(STRIDE), s = wreckSites(w)[0];
+    wreckPiece({ ...w, height: g }, s, a, 0);
+    expect(a[Y]).toBeCloseTo(g(s.x), 3);
+    expect(a[Y] + a[LIFT] + a[H]).toBeCloseTo(g(s.x) + 1.1, 3);
+    const c = Math.cos(s.yaw), sn = Math.sin(s.yaw);
+    for (const [lx, lz] of [[-1.2, -0.7], [1.2, -0.7], [-1.2, 0.7], [1.2, 0.7]]) {
+      expect(a[Y] + a[LIFT]).toBeLessThanOrEqual(g(s.x + lx * c + lz * sn) + 1e-3);
+    }
   });
 });
 

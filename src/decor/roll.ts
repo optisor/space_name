@@ -2,7 +2,7 @@ import { TUNING as T } from '../data/tuning';
 import type { Solidity } from '../game/player';
 import type { DecorField } from './field';
 import { KINDS } from './kinds';
-import { H, KIND_AT, LIFT, R, X, Y, Z } from './shape';
+import { H, KIND_AT, LIFT, R, X, Y, Z, standOf } from './shape';
 
 const D = T.decor, RL = D.roll, O = T.onFoot;
 /** Eight points round a rim, (cos, sin) pairs: read by index so a step makes no iterator. */
@@ -105,7 +105,7 @@ export class Roller {
     for (const id of field.near(px, pz, reach, this.ids)) {
       if (this.list.some((l) => l.id === id) || !rolls(field, id)) continue;
       const a = field.arr, o = field.off, ox = a[o + X] - px, oz = a[o + Z] - pz, d = Math.hypot(ox, oz);
-      if (d < 1e-6 || (ox * dx + oz * dz) / d < 0.3 || (py >= a[o + Y] + a[o + H] - 0.1 && d < a[o + R] + O.radius && py > field.world.height(px, pz) + 0.15)) continue;
+      if (d < 1e-6 || (ox * dx + oz * dz) / d < 0.3 || (py >= a[o + Y] + standOf(a, o) - 0.1 && d < a[o + R] + O.radius && py > field.world.height(px, pz) + 0.15)) continue;
       const want = speed * dt + RL.skin - (d - a[o + R] - O.radius);
       if (want <= 0) continue;
       // The push moves it away from the walker, so the walker is left out of its room check.

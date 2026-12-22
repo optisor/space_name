@@ -55,9 +55,40 @@ export function rayPiece(a: ArrayLike<number>, o: number, ox: number, oy: number
   return Infinity;
 }
 
-/** The piece's volume over its foot, m³. */
+/**
+ * How tall a piece stands over the ground at its middle: its height, less the part sunk under that ground (a negative
+ * lift, a piece on a slope standing from the lowest ground under it).
+ */
+export const standOf = (a: ArrayLike<number>, o: number): number => a[o + H] + Math.min(0, a[o + LIFT]);
+
+/** A box's corners and the middles of its sides, as (x, z) shares of its half length and half width. */
+const BOX_FOOT = [-1, -1, 1, -1, -1, 1, 1, 1, -1, 0, 1, 0, 0, -1, 0, 1];
+
+/**
+ * How far a piece of radius r standing on its middle's ground at (x, z) is sunk, so its flat base reaches the lowest
+ * ground under its footprint (a ring of 16 points round it, or a box's corners and sides turned by its yaw), with 2% of
+ * r to spare; at most 1.5 r over a cliff, and 0 on ground within a centimetre of flat (vent slope fix).
+ */
+export function sinkUnder(height: (x: number, z: number) => number, x: number, z: number, r: number, yaw: number, box: boolean): number {
+  const mid = height(x, z);
+  let lo = mid;
+  if (box) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (let j = 0; j < BOX_FOOT.length; j += 2) {
+      // Point (lx, lz) of its box in the world (the inverse of inPiece's turn).
+      const lx = BOX_FOOT[j] * r, lz = BOX_FOOT[j + 1] * r * BOX_W;
+      lo = Math.min(lo, height(x + lx * c + lz * s, z - lx * s + lz * c));
+    }
+  } else {
+    for (let j = 0; j < 16; j++) lo = Math.min(lo, height(x + Math.cos((j * Math.PI) / 8) * r, z + Math.sin((j * Math.PI) / 8) * r));
+  }
+  const drop = mid - lo;
+  return drop > 0.01 ? Math.min(drop, 1.5 * r) + 0.02 * r : 0;
+}
+
+/** The piece's volume over its middle's ground (a sunk piece's buried part not counted), m³. */
 export function volumeOf(a: ArrayLike<number>, o: number): number {
-  const r = a[o + R], h = a[o + H], prim = PRIM[a[o + KIND_AT]];
+  const r = a[o + R], h = standOf(a, o), prim = PRIM[a[o + KIND_AT]];
   if (prim === BOX) return 4 * r * r * BOX_W * h;
   if (prim === COLUMN) return Math.PI * r * r * h;
   if (prim === CONE) return (Math.PI * r * r * h) / 3;

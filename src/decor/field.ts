@@ -1,7 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import { KIND } from './kinds';
 import { BIG, ID_SPAN, SMALL, SMALL_BASE, WRECK_BASE, perSide, scatterSquare, squareOf, type DecorWorld, type Pass } from './scatter';
-import { CY, GROUP, H, KIND_AT, LIFT, STRIDE, X, Y, Z, inPiece, pieceQuat, rayPiece, reachOf, topOf } from './shape';
+import { CY, GROUP, H, KIND_AT, LIFT, STRIDE, X, Y, Z, inPiece, pieceQuat, rayPiece, reachOf, standOf, topOf } from './shape';
 import { DecorState } from './state';
 import { groupHealth } from './yield';
 import { wreckPiece, wreckSites } from './wrecks';
@@ -225,7 +225,7 @@ export class DecorField {
   closer(x0: number, z0: number, x: number, z: number, r: number, skip: number, over: number = D.step): number {
     for (const id of this.near(x, z, r, this.ids)) {
       // Pieces lower than `over` are rolled over (the walker's step, or a rolling piece's own height).
-      if (id === skip || !this.locate(id) || this.arr[this.off + H] < over) continue;
+      if (id === skip || !this.locate(id) || standOf(this.arr, this.off) < over) continue;
       const ox = this.arr[this.off + X], oz = this.arr[this.off + Z];
       // With no start (NaN) any piece within reach blocks.
       if (x0 !== x0 || Math.hypot(ox - x, oz - z) < Math.hypot(ox - x0, oz - z0) - 1e-6) return id;
@@ -242,7 +242,7 @@ export class DecorField {
     for (const id of this.near(cx, cz, Math.hypot(hx, hz), this.ids)) {
       if (!this.locate(id)) continue;
       const a = this.arr, o = this.off, k = a[o + KIND_AT], r = reachOf(a, o);
-      const big = a[o + H] > D.knee || k === KIND.vent || k === KIND.wreck;
+      const big = standOf(a, o) > D.knee || k === KIND.vent || k === KIND.wreck;
       if (!big || (allowVent && k === KIND.vent)) continue;
       const nx = Math.max(x0, Math.min(x1, a[o + X])) - a[o + X], nz = Math.max(z0, Math.min(z1, a[o + Z])) - a[o + Z];
       if (nx * nx + nz * nz > r * r) continue;
