@@ -7,7 +7,8 @@ import type { Landform } from '../landforms/types';
 import type { RockStyle } from '../render/presets';
 import { chaosStrength, moreDensityAt, rimStrength, ss, type SiteFn } from './density';
 import { KIND } from './kinds';
-import { GROUP, STRIDE, rockDome } from './shape';
+import { FLAT, cellLook, familyAt, mountainsNear, newLook, type Family } from './mountain';
+import { BOX_W, GROUP, STRIDE, rockDome } from './shape';
 import { THEMES, rockAxesFor, shapeCode, skew, themeAt } from './themes';
 
 const D = T.decor, TAU = Math.PI * 2;
@@ -90,8 +91,11 @@ class Out {
   }
 }
 
-/** The pieces of square (si, sk) in one pass: STRIDE floats each, deterministic from the seed, square and pass. */
-export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass): Float32Array {
+/**
+ * The pieces of square (si, sk) in one pass: STRIDE floats each, deterministic from the seed, square and pass. With
+ * `looks` (the game's way) mountain ground gets its own decor (mountain decor design, 3); without it, the plain look.
+ */
+export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass, looks = true): Float32Array {
   const S = D.square, C = D.cell, x0 = si * S, z0 = sk * S, cxm = x0 + S / 2, czm = z0 + S / 2;
   const rand = mulberry32((w.seed ^ Math.imul(si + 7919, 73856093) ^ Math.imul(sk + 104729, 19349663) ^ Math.imul(pass + 1, 83492791)) >>> 0);
   const style = w.style, more = D.more[w.typeId], a = D.sizeExp, t = w.typeId, K = D.rate, B = D.boulders;
@@ -104,10 +108,12 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass)
   const pads = w.pads.filter((p) => Math.abs(p.x - cxm) <= p.radius + D.padClear + S && Math.abs(p.z - czm) <= p.radius + D.padClear + S);
   const bare = (x: number, z: number) => pads.some((p) => Math.hypot(x - p.x, z - p.z) <= p.radius + D.padClear);
   const out = new Out();
+  // The mountains that can reach this square, found once, and a look reused cell to cell.
+  const M = D.mountain, peaks = looks ? mountainsNear(w.landforms, cxm, czm, S / 2) : [], look = newLook();
 
-  /** A rock-look piece of size d with a share f buried; u (0 to 1) picks its axes within its area's theme. */
-  const rockPiece = (x: number, z: number, d: number, f: number, yaw: number, tilt: number, shade: number, u: number, kind: number, lift = 0): number => {
-    const theme = themeAt(w.seed, x, z), dome = rockDome(d, f, rockAxesFor(kind, theme, u)), y = w.height(x, z);
+  /** A rock-look piece of size d with a share f buried; u (0 to 1) picks its axes within its theme: `th`, or its area's when -1. */
+  const rockPiece = (x: number, z: number, d: number, f: number, yaw: number, tilt: number, shade: number, u: number, kind: number, lift = 0, th = -1): number => {
+    const theme = th >= 0 ? th : themeAt(w.seed, x, z), dome = rockDome(d, f, rockAxesFor(kind, theme, u)), y = w.height(x, z);
     return out.push(x, y, z, dome.r, dome.h, lift, yaw, tilt, shade, kind, shapeCode(0, theme), out.n, d, y + lift + dome.cy);
   };
   /** A piece of a plain shape: radius r, height h; its size (for the drawing rings) is its width or height, the larger. */
@@ -115,13 +121,33 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass)
     const y = w.height(x, z);
     return out.push(x, y, z, r, h, 0, yaw, 0.5, shade, kind, shapeCode(side, themeAt(w.seed, x, z)), group, Math.max(2 * r, h), y);
   };
-  /** n rock-look pieces of a kind over the cell at (cx, cz), sizes by the law from lo to hi, buried f0 to f1. */
-  const rockKind = (cx: number, cz: number, kind: number, e: number, lo: number, hi: number, f0: number, f1: number, exp: number = a) => {
+  /** n rock-look pieces of a kind over the cell at (cx, cz), sizes by the law from lo to hi, buried f0 to f1, of a theme (-1: the area's). */
+  const rockKind = (cx: number, cz: number, kind: number, e: number, lo: number, hi: number, f0: number, f1: number, exp: number = a, theme = -1) => {
     for (let i = 0, n = count(rand, e); i < n; i++) {
       const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, d = lawSize(rand(), lo, hi, exp), f = f0 + (f1 - f0) * rand();
       const yaw = rand() * TAU, tilt = rand(), shade = 0.75 + 0.5 * rand(), u = rand();
-      if (!bare(x, z)) rockPiece(x, z, d, f, yaw, tilt, shade, u, kind);
+      if (!bare(x, z)) rockPiece(x, z, d, f, yaw, tilt, shade, u, kind, 0, theme);
     }
+  };
+  /**
+   * A crag in the cell at (cx, cz) (mountain decor design, 3): one of two themes; 3 to 8 m long along the slope's
+   * contour (the ground rising (gx, gz) a metre), give or take 17 degrees; standing from the lowest ground under its
+   * footprint, so its uphill side is buried, 1.2 to 4.7 m out of the slope at its middle.
+   */
+  const cragAt = (cx: number, cz: number, themes: readonly [number, number], gx: number, gz: number): void => {
+    const x = cx + (rand() - 0.5) * C, z = cz + (rand() - 0.5) * C, theme = themes[rand() < 0.5 ? 0 : 1], ct = THEMES[KIND.crag][theme];
+    const r = 1.5 + 2.5 * skew(rand(), 1 / ct.slender), tall = 1.2 + 3.5 * skew(rand(), ct.slender), shade = 0.8 + 0.4 * rand(), spin = rand();
+    if (bare(x, z)) return;
+    const yaw = (Math.hypot(gx, gz) > 0.05 ? Math.atan2(-gx, -gz) : spin * TAU) + (spin - 0.5) * 0.6;
+    const c = Math.cos(yaw), s = Math.sin(yaw), half = r * BOX_W, mid = w.height(x, z);
+    let y = mid;
+    for (let j = 0; j < 4; j++) {
+      // Corner (lx, lz) of its box in the world (the inverse of inPiece's turn).
+      const lx = j & 1 ? r : -r, lz = j & 2 ? half : -half;
+      y = Math.min(y, w.height(x + lx * c + lz * s, z - lx * s + lz * c));
+    }
+    const h = mid - y + tall;
+    out.push(x, y, z, r, h, 0, yaw, 0.5, shade, KIND.crag, shapeCode(0, theme), out.n, Math.max(2 * r, h), y);
   };
 
   const lo = pass === BIG ? D.split : D.minSize, hi = pass === BIG ? style.maxSize : D.split;
@@ -138,9 +164,28 @@ export function scatterSquare(w: DecorWorld, si: number, sk: number, pass: Pass)
     const rough = Math.max(rim, ss(18, 30, s.slope), m === TALUS ? 1 : 0, m === BASALT ? 1 : 0, chaos);
     const boulders = B[t] * (m === SAND || m === SALT ? 0.03 : 1) * (1 + (B.rough - 1) * rough) * ha;
     // The ceiling (design, 3): past it every rock and boulder in the cell is kept with the same chance (both passes).
-    const keep = Math.min(1, (D.cap * C * C) / Math.max(1e-9, per1m * allShare * ha + boulders));
-    rockKind(cx, cz, KIND.rock, per1m * passShare * ha * keep, lo, hi, 0.15, 0.45);
-    if (pass === BIG) rockKind(cx, cz, KIND.rock, boulders * keep, 1, style.maxSize, B.bury[0], B.bury[1], B.exp);
+    const ceil = (D.cap * C * C) / Math.max(1e-9, per1m * allShare * ha + boulders), keep = Math.min(1, ceil);
+    // Mountain ground (mountain decor design, 2): the slope's way and a crest from the ground 6 m round the middle, the
+    // family from the landforms there and uphill. No random draws, so flat ground makes today's pieces.
+    let fam: Family = FLAT, gx = 0, gz = 0, crest = false;
+    if (looks && (peaks.length > 0 || s.slope >= M.steep || m === TALUS)) {
+      const P = M.probe, hm = w.height(cx, cz), he = w.height(cx + P, cz), hw = w.height(cx - P, cz), hn = w.height(cx, cz + P), hs = w.height(cx, cz - P);
+      gx = (he - hw) / (2 * P);
+      gz = (hn - hs) / (2 * P);
+      const g = Math.hypot(gx, gz), up = g > 1e-6 ? M.foot / g : 0;
+      fam = familyAt(peaks, cx, cz, s.slope, m, gx * up, gz * up);
+      crest = hm - (he + hw + hn + hs) / 4 > M.crest;
+    }
+    const L = cellLook(fam, m, s.slope, crest, look), rocks = per1m * passShare * ha;
+    // Scree thicker the steeper, never past the ceiling.
+    rockKind(cx, cz, L.kind, pass === SMALL ? rocks * Math.min(keep * L.thick, ceil) : rocks * keep, lo, hi, 0.15, 0.45, a,
+      pass === SMALL ? L.smallTheme : L.rockTheme);
+    if (pass === BIG) {
+      // Crags take boulders' places one for one, so the count stays as it was.
+      const cragE = Math.min(boulders, L.crags * ha) * keep;
+      rockKind(cx, cz, L.kind, boulders * keep - cragE, Math.min(L.boulderLo, style.maxSize), style.maxSize, L.bury[0], L.bury[1], B.exp, L.boulderTheme);
+      if (cragE > 0) for (let i = 0, n = count(rand, cragE); i < n; i++) cragAt(cx, cz, L.cragThemes, gx, gz);
+    }
     if (pass === SMALL) {
       // Iron concretions (design, 2): round balls weathered out of sandstone, where the palette has their ore.
       const e = t === 'storm' && hasPearl ? (u === SANDSTONE || u === SILTSTONE ? 60 : m === SAND ? 0 : 10) * ha : 0;

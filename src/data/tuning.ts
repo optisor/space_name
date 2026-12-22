@@ -563,7 +563,7 @@ export const TUNING = {
   },
   // Surface decor (surface decor design). Densities are per hectare, sizes in m.
   decor: {
-    gen: 3,                  // scatter version, saved with the changes: raise it with any change here that moves pieces
+    gen: 4,                  // scatter version, saved with the changes: raise it with any change here that moves pieces (4: mountain decor)
     square: 20,              // m, side of a decor square: its pieces come from the seed and the square alone
     cell: 5,                 // m, side of a scatter cell: the ground is read once at its middle
     minSize: 0.3,            // m, the smallest piece; smaller is the ground's look

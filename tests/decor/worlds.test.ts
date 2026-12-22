@@ -96,7 +96,8 @@ describe('decor on each world (surface decor design, 3)', () => {
     expect(tall / at.length).toBeGreaterThanOrEqual(2);
     expect(knee / at.length).toBeGreaterThanOrEqual(25);
     // Every kind the world is given within 150 m of a typical spot: of 2 of 3 spots or more (the rarer ones: of any).
-    const seen: Set<number>[] = at.slice(0, 3).map((s) => new Set(disc(w, s.x, s.z, 150).map((p) => p.kind)));
+    // A lava bomb is a volcano's rock (mountain decor design, 3).
+    const seen: Set<number>[] = at.slice(0, 3).map((s) => new Set(disc(w, s.x, s.z, 150).map((p) => (p.kind === KIND.bomb ? KIND.rock : p.kind))));
     for (const k of GIVEN[t]) expect(seen.filter((s) => s.has(k)).length, `${t}: kind ${k}`).toBeGreaterThanOrEqual(2);
     for (const k of SOMEWHERE[t] ?? []) expect(seen.some((s) => s.has(k)), `${t}: kind ${k} somewhere`).toBe(true);
     // The drawing budget (design, 12) at the first spot on high quality: the small pass within the near ring, the big

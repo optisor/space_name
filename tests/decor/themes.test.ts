@@ -62,8 +62,8 @@ describe('the scatter follows the themes (procedural decor design, 2)', () => {
     height: () => 0, landforms: [], deposits: [], palette: [], pads: [],
   };
 
-  it('raises the scatter version to 3', () => {
-    expect(T.decor.gen).toBe(3);
+  it('raises the scatter version to 4 (mountain decor design, 6)', () => {
+    expect(T.decor.gen).toBe(4);
   });
 
   it('stamps each piece with its area\'s theme', () => {

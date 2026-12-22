@@ -77,6 +77,8 @@ describe('the look of mountain ground (mountain decor design, 3)', () => {
     expect(lo.cragThemes).toEqual([FIN, RIB]);
     expect(at(CRAGGY, REGOLITH, 30, false).crags).toBe(M.crag * M.craggy);
     expect(at(STEEP, REGOLITH, 24, false).crags).toBe(0);
+    // Mountain cells flatter than the steep limit keep today's count of small rocks.
+    expect(at(STEEP, TALUS, 20, false).thick).toBe(1);
   });
 
   it('perches big rounded boulders on crests, barely buried', () => {

@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { PlanetTypeId } from '../../src/data/planetTypes';
 import { TUNING as T } from '../../src/data/tuning';
 import { KIND } from '../../src/decor/kinds';
-import { BIG, SMALL, SMALL_BASE, scatterSquare, type DecorWorld } from '../../src/decor/scatter';
-import { GROUP, H, KIND_AT, LIFT, SIZE, STRIDE, X, Z } from '../../src/decor/shape';
-import { BASALT, ICE, REGOLITH, SANDSTONE } from '../../src/geology/materials';
+import { BIG, SMALL, SMALL_BASE, scatterSquare, type DecorWorld, type Pass } from '../../src/decor/scatter';
+import { GROUP, H, KIND_AT, LIFT, SHAPE, SIZE, STRIDE, X, Y, YAW, Z } from '../../src/decor/shape';
+import { ANGULAR, BLOCK, CINDER, FIN, RIB, ROUNDED, SLABS } from '../../src/decor/themes';
+import { BASALT, ICE, REGOLITH, SANDSTONE, TALUS } from '../../src/geology/materials';
+import { landformModule, registerLandform } from '../../src/landforms';
+import type { Landform } from '../../src/landforms/types';
 import { WORLD_LOOKS } from '../../src/render/presets';
 
 const flat = (typeId: PlanetTypeId, material = REGOLITH, over: Partial<DecorWorld> = {}): DecorWorld => ({
@@ -18,6 +21,22 @@ function area(w: DecorWorld, n: number, i0 = 50, k0 = 50): Float32Array[] {
   for (let i = i0; i < i0 + n; i++) for (let k = k0; k < k0 + n; k++) out.push(scatterSquare(w, i, k, BIG), scatterSquare(w, i, k, SMALL));
   return out;
 }
+
+/** A world on a plane falling along +x at `deg` degrees (the moon by default, no landforms). */
+const slope = (deg: number, typeId: PlanetTypeId = 'moon', material = REGOLITH, over: Partial<DecorWorld> = {}): DecorWorld => {
+  const t = Math.tan((deg * Math.PI) / 180);
+  return flat(typeId, material, { site: (x) => ({ material, slope: deg, height: -t * x }), height: (x) => -t * x, ...over });
+};
+/** Every piece of one pass over n x n squares from square (i0, i0), a row of STRIDE numbers each. */
+function rows(w: DecorWorld, pass: Pass, looks = true, i0 = 50, n = 5): number[][] {
+  const out: number[][] = [];
+  for (let i = i0; i < i0 + n; i++) for (let k = i0; k < i0 + n; k++) {
+    const a = scatterSquare(w, i, k, pass, looks);
+    for (let o = 0; o < a.length; o += STRIDE) out.push(Array.from(a.subarray(o, o + STRIDE)));
+  }
+  return out;
+}
+const themeIn = (p: number[]): number => Math.floor(p[SHAPE] / 2) & 3;
 
 describe('scatterSquare (surface decor design, 1 to 3)', () => {
   it('gives the same pieces for the same square and pass, and other pieces for the other pass', () => {
@@ -159,5 +178,79 @@ describe('scatterSquare (surface decor design, 1 to 3)', () => {
     };
     expect(vents('giant').length).toBeGreaterThanOrEqual(2);
     expect(vents('moon')).toEqual([]);
+  });
+});
+
+describe('mountain decor (mountain decor design, 2 to 6)', () => {
+  it('makes the same pieces as before on flat ground', () => {
+    const fp = (a: Float32Array) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * ((i % 97) + 1); return `${a.length}:${s.toFixed(1)}`; };
+    const got = [flat('storm'), flat('giant', BASALT), flat('moon')].flatMap((w) => [BIG, SMALL].map((p) => fp(scatterSquare(w, 50, 50, p as Pass))));
+    expect(got).toEqual(['154:825079.0', '728:4869592.6', '588:4005863.4', '2758:20319030.6', '70:306935.2', '112:633138.1']);
+  });
+
+  it('gives steep ground angular rocks and scree, and crags along the contour standing out of the slope', () => {
+    const w = slope(35), all = [...rows(w, BIG), ...rows(w, SMALL)];
+    const rocks = all.filter((p) => p[KIND_AT] === KIND.rock), crags = all.filter((p) => p[KIND_AT] === KIND.crag);
+    expect(rocks.length).toBeGreaterThan(100);
+    expect(rocks.every((p) => themeIn(p) === ANGULAR)).toBe(true);
+    expect(crags.length).toBeGreaterThanOrEqual(3);
+    for (const c of crags) {
+      const ground = -Math.tan((35 * Math.PI) / 180) * c[X];
+      expect(Math.abs(c[YAW] - Math.PI / 2)).toBeLessThanOrEqual(0.31);
+      expect(c[Y]).toBeLessThan(ground);
+      expect(c[Y] + c[H]).toBeGreaterThanOrEqual(ground + 1.2 - 1e-3);
+      expect([FIN, RIB]).toContain(themeIn(c));
+    }
+  });
+
+  it('thickens scree with the slope', () => {
+    const n = (deg: number) => rows(slope(deg), SMALL).length;
+    expect(n(45) / n(30)).toBeGreaterThan(1.3);
+  });
+
+  it('keeps about as many pieces on steep ground as the plain look', () => {
+    const w = slope(35), n = (looks: boolean) => rows(w, BIG, looks).length + rows(w, SMALL, looks).length;
+    const r = n(true) / n(false);
+    expect(r).toBeGreaterThan(0.85);
+    expect(r).toBeLessThan(1.1);
+  });
+
+  it('covers a volcano in lava bombs, cinder in the small pass, and no crags', () => {
+    const volcano: Landform = { id: 'volcano', x: 1050, z: 1050, radius: 500, size: 200, angle: 0, seed: 1, data: [0, 30, 10] };
+    const w = slope(30, 'giant', REGOLITH, { landforms: [volcano] }), big = rows(w, BIG), small = rows(w, SMALL);
+    const kinds = new Set([...big, ...small].map((p) => p[KIND_AT]));
+    expect(kinds.has(KIND.rock)).toBe(false);
+    expect(kinds.has(KIND.crag)).toBe(false);
+    expect(big.filter((p) => p[KIND_AT] === KIND.bomb).length).toBeGreaterThan(10);
+    const cinder = small.filter((p) => p[KIND_AT] === KIND.bomb);
+    expect(cinder.length).toBeGreaterThan(100);
+    expect(cinder.every((p) => themeIn(p) === CINDER)).toBe(true);
+  });
+
+  it('lays a layered mountain in slabs, with fallen blocks on the talus at its foot', () => {
+    const real = landformModule('plateau');
+    registerLandform({ ...real, inside: (l, x, z) => Math.hypot(x - l.x, z - l.z) < l.radius });
+    try {
+      const plateau: Landform = { id: 'plateau', x: 1080, z: 1080, radius: 500, size: 100, angle: 0, seed: 1, data: [3] };
+      const w = slope(30, 'moon', TALUS, { landforms: [plateau] }), big = rows(w, BIG, true, 50, 8), small = rows(w, SMALL, true, 50, 8);
+      const crags = big.filter((p) => p[KIND_AT] === KIND.crag);
+      expect(crags.length).toBeGreaterThanOrEqual(1);
+      expect(crags.every((p) => themeIn(p) === BLOCK)).toBe(true);
+      expect(small.filter((p) => p[KIND_AT] === KIND.rock).every((p) => themeIn(p) === SLABS)).toBe(true);
+      expect(big.filter((p) => p[KIND_AT] === KIND.rock).every((p) => themeIn(p) === SLABS || themeIn(p) === ANGULAR)).toBe(true);
+    } finally {
+      registerLandform(real);
+    }
+  });
+
+  it('perches big rounded boulders on a crest and nowhere off it', () => {
+    const ridge = (x: number) => -Math.abs(x - 1010);
+    const w = flat('moon', REGOLITH, { site: (x) => ({ material: REGOLITH, slope: 45, height: ridge(x) }), height: ridge });
+    const perched = rows(w, BIG, true, 49, 3).filter((p) => p[KIND_AT] === KIND.rock && themeIn(p) === ROUNDED);
+    expect(perched.length).toBeGreaterThan(0);
+    for (const p of perched) {
+      expect(Math.abs(p[X] - 1010)).toBeLessThanOrEqual(5.01);
+      expect(p[SIZE]).toBeGreaterThanOrEqual(T.decor.mountain.perch - 1e-6);
+    }
   });
 });

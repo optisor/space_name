@@ -91,7 +91,8 @@ export function cellLook(fam: Family, material: number, slope: number, crest: bo
   const layered = fam === LAYERED;
   out.rockTheme = out.smallTheme = out.boulderTheme = layered ? SLABS : ANGULAR;
   // Scree thicker the steeper.
-  out.thick = M.thick[0] + M.thick[1] * ss(M.steep, M.steepest, slope);
+  // (Mountain ground flatter than that keeps today's count.)
+  out.thick = slope < M.steep ? 1 : M.thick[0] + M.thick[1] * ss(M.steep, M.steepest, slope);
   if (material === TALUS) {
     // Talus at the foot: big angular blocks; under a layered mountain, fallen blocks of it too.
     out.boulderTheme = ANGULAR;

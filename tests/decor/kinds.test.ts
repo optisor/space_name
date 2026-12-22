@@ -74,7 +74,7 @@ describe('decor tuning', () => {
     expect([D.square, D.cell, D.minSize, D.split, D.cap, D.step, D.knee]).toEqual([20, 5, 0.3, 0.6, 0.6, 0.25, 0.6]);
     expect(D.more.ice).toEqual({ plain: 30, rim: 25, talus: 20, scree: 20, lava: 1, chaos: 30 });
     expect([D.boulders.moon, D.boulders.asteroid, D.boulders.rough]).toEqual([50, 60, 3]);
-    expect(D.gen).toBe(3);
+    expect(D.gen).toBe(4);
     expect([D.game.player, D.game.mule]).toEqual([48, 44]);
     expect(D.vent.kgPerH).toBe(8);
   });
