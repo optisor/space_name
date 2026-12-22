@@ -57,11 +57,11 @@ describe('AtmosphereRig.apply', () => {
     expect(rig.suns.length).toBe(1);
     expect(rig.sun.intensity).toBe(WORLD_LOOKS.storm.atmosphere.sunIntensity);
   });
-  it('makes one light per sun, only the first casting a shadow', () => {
+  it('makes one light per sun, the first two casting shadows on High', () => {
     const scene = new THREE.Scene();
     const rig = new AtmosphereRig(scene, WORLD_LOOKS.moon.atmosphere, QUALITY.high, 3);
     expect(rig.suns.length).toBe(3);
-    expect(rig.suns.map((s) => s.castShadow)).toEqual([true, false, false]);
+    expect(rig.suns.map((s) => s.castShadow)).toEqual([true, true, false]);
     expect(scene.children.filter((c) => c instanceof THREE.DirectionalLight).length).toBe(3);
   });
   it('puts the sun overhead at noon and turns it off at night', () => {

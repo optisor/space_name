@@ -5,7 +5,7 @@ import { anySunUp, clockText, dayLengthText, discCover, localHour, nextSunEvent,
 /** A plain one-sun system on the equator with the sun on the equator: noon overhead. */
 function plain(extra: Partial<StarSystem> = {}): StarSystem {
   return {
-    suns: [{ cls: 'G', colour: 0xffffff, brightness: 1, radius: 0.005, offset: 0, dec: 0 }], bodies: [], isMoon: false,
+    suns: [{ cls: 'G', colour: 0xffffff, brightness: 1, radius: 0.005, offset: 0, dec: 0 }], bodies: [], isMoon: false, belt: false,
     dayLength: 7200, landHour: 0, latitude: 0, sunDec: 0, ...extra,
   };
 }
@@ -59,7 +59,7 @@ describe('skyAt', () => {
   });
   it('shows the fixed parent full at midnight and new at noon, with its lit side to the sun', () => {
     const sys = plain({
-      isMoon: true,
+      isMoon: true, belt: false,
       bodies: [{ kind: 'banded', radius: 0.15, albedo: 0.5, colours: [0, 0, 0], rings: false, fixed: { ha: 0, dec: 0.3 }, period: 0, phase0: 0, tilt: 0, node0: 0, nodeDays: 1 }],
     });
     const mid = skyAt(sys, at(sys, 0)), noon = skyAt(sys, at(sys, 12)), eve = skyAt(sys, at(sys, 18));
@@ -75,7 +75,7 @@ describe('skyAt', () => {
   it('dims a sun by the share a body covers', () => {
     // The parent sits exactly where the sun is at noon: a total eclipse at noon.
     const sys = plain({
-      isMoon: true,
+      isMoon: true, belt: false,
       bodies: [{ kind: 'rocky', radius: 0.1, albedo: 0.3, colours: [0, 0, 0], rings: false, fixed: { ha: 0, dec: 0 }, period: 0, phase0: 0, tilt: 0, node0: 0, nodeDays: 1 }],
     });
     const noon = skyAt(sys, at(sys, 12));

@@ -23,6 +23,7 @@ import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import { makeSystem, type StarSystem } from '../sky/system';
 import { forecastChip, forecastLines } from '../weather/forecast';
 import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
+import type { WeatherLook } from '../render/weatherView';
 import { dustyLooked } from './panelDust';
 import { dayLengthText, newSkyNow, skyAt, anySunUp, skyChipText, type SkyNow } from '../sky/sky';
 import { PlanetScene } from '../scene/planetScene';
@@ -427,6 +428,8 @@ export class GameSession {
   private devilCount = 0;
   /** The wind now, m/s², but for the devils' swirl. */
   private readonly blow = { x: 0, z: 0 };
+  /** What the scene draws of the weather, filled each frame. */
+  private readonly lookNow: WeatherLook = { dust: 0, rain: 0, wind: this.blow, devils: this.devils, devilCount: 0, sheltered: false };
   /** The HUD's forecast chip, with the sky chip; the forecast page's lines and the session clock they are from. */
   private forecastNow: HudState['forecast'] = null;
   private forecastPage: ScreenLine[] = [];
@@ -943,7 +946,7 @@ export class GameSession {
     // Paint the saved hour now, not at the first unpaused frame: a night save opened in an unfocused window shows night.
     if (this.skyNow) {
       this.sun = this.sunOverride ?? this.skyNow.solar * (1 - this.weatherNow.loss);
-      s.setSky(this.skyNow);
+      s.setSky(this.skyNow, this.weatherNow, this.skyClock);
     }
     this.baseView.warmed();
     this.beltView.warmed();
@@ -1646,7 +1649,7 @@ export class GameSession {
     if (!sys || !Number.isFinite(hour)) return this.skyClock;
     const day = Math.floor(this.skyClock / sys.dayLength) * sys.dayLength;
     this.skyClock = day + ((((hour - sys.landHour) % 24) + 24) % 24) / 24 * sys.dayLength;
-    if (this.skyNow) this.scene.setSky(skyAt(sys, this.skyClock, this.skyNow));
+    if (this.skyNow) this.scene.setSky(skyAt(sys, this.skyClock, this.skyNow), this.weatherNow, this.skyClock);
     this.lastSkyChipAt = -Infinity;
     return this.skyClock;
   }
@@ -3454,7 +3457,12 @@ export class GameSession {
         skyAt(this.skySys, this.skyClock, this.skyNow);
         this.stepWeather(dt, p);
         this.sun = this.sunOverride ?? this.skyNow.solar * (1 - this.weatherNow.loss);
-        this.scene.setSky(this.skyNow);
+        this.scene.setSky(this.skyNow, this.weatherNow, this.skyClock);
+        this.lookNow.sheltered = this.aboard || this.roofed || !!this.air.room;
+        this.lookNow.dust = this.weatherNow.dust;
+        this.lookNow.rain = this.weatherNow.rain;
+        this.lookNow.devilCount = this.devilCount;
+        this.scene.setWeather(dt, this.lookNow);
       }
       if (this.fade.step(dt)) this.fadeSwap();
       // The decor squares round you and the mule (surface decor design, 12): before the walk, so it meets them.

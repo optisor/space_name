@@ -585,7 +585,9 @@ export const TUNING = {
     nightSky: 0x9aa4b8,        // night light's colour from above (starlight, planetshine, moonlight): a cool grey
     nightGround: 0x30343c,     // night light's colour from below: a dark grey
     eclipseDark: 0.9,          // share of the sky's night darkening a fully covered main sun brings on air worlds
-    twilight: 0.15,            // share of the day's sky light left at sunset on air worlds, fading out as the sun sinks
+    red: 0.75,                 // how far a sun at the horizon turns red through air, 0 to 1
+    redBelow: 0.3,             // sine of elevation from which it starts to
+    twilight: 0.25,            // share of the day's sky light left at sunset on air worlds, fading out as the sun sinks
   },
   // Weather on worlds with air (day and night design, 6 to 8).
   weather: {
@@ -627,6 +629,16 @@ export const TUNING = {
       clean: 0.5,              // share of a panel's dust it blows off in a second
       range: 260,              // m from the camera they are drawn within
       max: 4,                  // drawn at most
+    },
+    view: {
+      dust: 2600, dustBox: [44, 22, 44],  // specks at most, and the box round the camera they fill, m
+      rain: 2400, rainBox: [30, 18, 30],  // drops at most, and theirs
+      devil: 900, devilHeight: 26,        // specks in one dust devil, and its height, m
+      speed: 6.5,                         // m/s things blow by, for each m/s² of wind
+      fall: 11,                           // m/s the rain falls
+      streak: 0.045,                      // s of its fall one drop is drawn as
+      settle: 0.4,                        // m/s the dust sinks
+      shelter: 0.6,                       // s it takes to fade under a roof
     },
     forecast: {
       soon: 600,               // s ahead the HUD chip warns

@@ -12,6 +12,8 @@ import type { PlanetData } from '../planetgen/generate';
 import type { HeightField } from '../planetgen/heightField';
 import { AtmosphereRig } from '../render/atmosphere';
 import { SkyView } from '../render/skyView';
+import { WeatherView, type WeatherLook } from '../render/weatherView';
+import type { WeatherNow } from '../weather/weather';
 import type { StarSystem } from '../sky/system';
 import type { SkyNow } from '../sky/sky';
 import { buildChunkData } from '../render/chunkGeometry';
@@ -297,6 +299,7 @@ export class PlanetScene {
   private rigFog: THREE.Scene["fog"] = null;
   private underFog = new THREE.Fog(0x000000, 15, 220);
   private skyView: SkyView | null = null;
+  private weatherView: WeatherView | null = null;
   private readonly darkBg = new THREE.Color();
   private readonly hemiUnderSky = new THREE.Color(0xffffff);
   private readonly hemiUnderGround = new THREE.Color(0x888888);
@@ -460,6 +463,10 @@ export class PlanetScene {
     if (opts.sky) {
       this.skyView = new SkyView(opts.sky, !look.atmosphere.stars);
       this.scene.add(this.skyView.group);
+      if (!look.atmosphere.stars) {
+        this.weatherView = new WeatherView();
+        this.scene.add(this.weatherView.group);
+      }
     }
     this.skirtMat.color.set(lookOf(REGOLITH, type.id).color);
     // The skirt material lives as long as the scene: last visit's patch and mark go.
@@ -669,7 +676,7 @@ export class PlanetScene {
     // The seam skirt first shows a few seconds in, when the first carvable columns are ready. The skirt and plain with
     // the hole are on screen from the first frame; compiling them here lets them link in parallel with the rest.
     // The hole shadow depth is used by every height tile, so the first frame's shadow pass compiles it.
-    const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat), ...solids(), ...(this.skyView ? skyStandIns(this.skyView.group) : [])];
+    const surface: THREE.Object3D[] = [terrain(false), new THREE.Mesh(g, this.skirtMat), ...solids(), ...(this.skyView ? skyStandIns(this.skyView.group) : []), ...(this.weatherView ? skyStandIns(this.weatherView.group) : [])];
     if (this.plain?.visible) surface.push(new THREE.Mesh(g, this.plain.material as THREE.Material));
     if (this.beam) surface.push(...this.beam.standIns(g));
     compile(this.rigFog, surface);
@@ -701,6 +708,11 @@ export class PlanetScene {
     this.puffs?.dispose();
     this.puffs = null;
     this.decor = null;
+    if (this.weatherView) {
+      this.scene.remove(this.weatherView.group);
+      this.weatherView.dispose();
+      this.weatherView = null;
+    }
     if (this.skyView) {
       this.scene.remove(this.skyView.group);
       this.skyView.dispose();
@@ -2200,12 +2212,19 @@ export class PlanetScene {
   }
 
   /** Moves the sky to this moment (day and night design): suns, sky colour, sky light, stars and the sky's discs. */
-  setSky(now: SkyNow): void {
+  setSky(now: SkyNow, weather?: WeatherNow, clock = 0): void {
     const rig = this.rig;
     if (!rig) return;
-    rig.apply(now);
-    this.skyView?.update(now, this.camera.position, rig.skyColour(), rig.horizonColour());
+    rig.apply(now, weather);
+    this.skyView?.update(now, this.camera.position, rig.skyColour(), rig.horizonColour(), weather?.murk ?? 0, clock);
     this.paintSky();
+  }
+
+  /** Blows the dust, the rain and the dust devils on by dt (day and night design, 6); nothing on a world without air. */
+  setWeather(dt: number, look: WeatherLook): void {
+    const v = this.weatherView, p = this.planet;
+    if (!v || !p || !this.rig) return;
+    v.update(dt, look, this.camera.position, this.rig.horizonColour(), (x, z) => p.heights.height(x, z), this.renderer?.domElement.height ?? 720);
   }
 
   /** Sets background, fog, sky light and lamp for the current mode from the rig's present sky. */
@@ -2237,7 +2256,11 @@ export class PlanetScene {
     } else if (darkSky) {
       paintSurfaceHemi(rig);
     }
-    if (this.skyView) this.skyView.group.visible = !darkSky && !see;
+    if (this.skyView) {
+      this.skyView.group.visible = !darkSky && !see;
+      rig.stars.visible = !darkSky && rig.starOpacity() > 0;
+    }
+    if (this.weatherView) this.weatherView.group.visible = !darkSky && !see;
     this.lightTex.setOn(!see);
   }
 

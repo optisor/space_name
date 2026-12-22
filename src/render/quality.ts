@@ -8,12 +8,14 @@ export interface QualitySettings {
   /** Width of the sun's shadow box, metres. */
   shadowRange: number;
   shadowMap: number;
+  /** How many suns cast shadows (the choice counts from the next visit). */
+  shadowSuns: number;
   pixelRatio: number;
 }
 
 export const QUALITY: Record<Quality, QualitySettings> = {
-  high: { rockRange: 300, rockMin: 0.5, shadowRange: 600, shadowMap: 4096, pixelRatio: 2 },
-  low: { rockRange: 150, rockMin: 0.8, shadowRange: 300, shadowMap: 2048, pixelRatio: 1 },
+  high: { rockRange: 300, rockMin: 0.5, shadowRange: 600, shadowMap: 4096, shadowSuns: 2, pixelRatio: 2 },
+  low: { rockRange: 150, rockMin: 0.8, shadowRange: 300, shadowMap: 2048, shadowSuns: 1, pixelRatio: 1 },
 };
 
 const KEY = 'look.quality';

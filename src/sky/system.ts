@@ -41,6 +41,8 @@ export interface StarSystem {
   bodies: SkyBody[];
   /** Whether this world is a moon (it has a fixed parent planet in its sky). */
   isMoon: boolean;
+  /** Whether this world drifts in an asteroid belt: its rocks are faint points along the sky. */
+  belt: boolean;
   /** Real seconds in one day. */
   dayLength: number;
   /** Local hour (0-24) when the clock is 0. */
@@ -110,7 +112,7 @@ export function makeSystem(seed: number, typeId: PlanetTypeId, pad = 0): StarSys
     for (let i = 0; i < count; i++) bodies.push(moon(r));
   }
   return {
-    suns, bodies, isMoon, dayLength: lerp(S.day, r()), landHour: lerp(S.landHour, r()),
+    suns, bodies, isMoon, belt: typeId === 'asteroid', dayLength: lerp(S.day, r()), landHour: lerp(S.landHour, r()),
     latitude: (hash3(seed, pad, 4003) * 2 - 1) * S.latitude, sunDec: (r() * 2 - 1) * S.sunDec,
   };
 }

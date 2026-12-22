@@ -1,12 +1,17 @@
 import * as THREE from 'three';
 import type { SkyNow } from '../sky/sky';
 import type { StarSystem } from '../sky/system';
+import { mulberry32 } from '../core/random';
+import { LOW_SUN, redness } from './atmosphere';
 
 /** The sky group's render order; the stars (STARS_RENDER_ORDER in atmosphere.ts) draw below it. */
 export const SKY_GROUP_ORDER = -10;
 
 /** How far out the sky discs are drawn, metres: inside the camera's far plane (9000), beyond the stars' fog. */
 export const SKY_DISTANCE = 4500;
+
+/** Days the belt's rocks take to go once round the sky, and how many are drawn. */
+const BELT_DAYS = 14, BELT_ROCKS = 260;
 
 const QUAD_VS = /* glsl */ `
 varying vec2 vUv;
@@ -30,7 +35,7 @@ void main() {
 // worlds (it hides what is behind it, as the real one does).
 const BODY_FS = /* glsl */ `
 uniform vec3 uSun; uniform vec3 uA; uniform vec3 uB; uniform vec3 uC; uniform vec3 uDark;
-uniform float uRings; uniform float uBands; uniform float uSeed;
+uniform float uRings; uniform float uBands; uniform float uSeed; uniform float uFade; uniform vec3 uRim;
 varying vec2 vUv;
 void main() {
   vec2 p = vUv * (uRings > 0.5 ? 2.4 : 1.0);
@@ -43,7 +48,7 @@ void main() {
   vec3 ringC = mix(uDark, uC, 0.8);
   if (r2 > 1.0) {
     if (ring < 0.01) discard;
-    gl_FragColor = vec4(ringC, ringA);
+    gl_FragColor = vec4(ringC, ringA * uFade);
     #include <colorspace_fragment>
     return;
   }
@@ -56,7 +61,9 @@ void main() {
   surface = mix(surface, uC, smoothstep(0.85, 1.0, band) * 0.4);
   vec3 col = mix(uDark, surface * (0.35 + 0.65 * max(d, 0.0)), lit);
   col = mix(col, ringC, ringA * step(ry, 0.0));
-  gl_FragColor = vec4(col, 1.0);
+  // While it covers the sun, light bends round its edge.
+  col += uRim * smoothstep(0.86, 1.0, r2);
+  gl_FragColor = vec4(col, uFade);
   #include <colorspace_fragment>
 }`;
 
@@ -92,6 +99,8 @@ export class SkyView {
   private readonly upY = new THREE.Vector3(0, 1, 0);
   private readonly sunLocal = new THREE.Vector3();
   private readonly inv = new THREE.Quaternion();
+  private readonly low = new THREE.Color(LOW_SUN);
+  private readonly belt: THREE.Points | null = null;
 
   constructor(private readonly sys: StarSystem, air: boolean) {
     this.group.renderOrder = SKY_GROUP_ORDER;
@@ -104,6 +113,22 @@ export class SkyView {
       this.dome.frustumCulled = false;
       this.materials.push(mat);
       this.group.add(this.dome);
+    }
+    if (sys.belt) {
+      // The belt: faint rocks thinning out from a tilted band, slowly drifting past (day and night design, 4).
+      const r = mulberry32(17), p = new Float32Array(BELT_ROCKS * 3);
+      for (let i = 0; i < BELT_ROCKS; i++) {
+        const a = r() * Math.PI * 2, up = (r() + r() + r() - 1.5) * 0.28 + Math.sin(a) * 0.5;
+        this.v.set(Math.cos(a), up, Math.sin(a)).normalize().multiplyScalar(SKY_DISTANCE + 100).toArray(p, i * 3);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+      const mat = new THREE.PointsMaterial({ color: 0xb09a80, size: 2.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.75, depthWrite: false });
+      this.belt = new THREE.Points(g, mat);
+      this.belt.renderOrder = -12;
+      this.belt.frustumCulled = false;
+      this.materials.push(mat);
+      this.group.add(this.belt);
     }
     for (const s of sys.suns) {
       const mat = shader(QUAD_VS, SUN_FS, { uColour: { value: new THREE.Color(s.colour) }, uLight: { value: 1 }, uCore: { value: 0.12 } }, true);
@@ -119,6 +144,7 @@ export class SkyView {
         uSun: { value: new THREE.Vector3(0, 0, 1) }, uA: { value: new THREE.Color(b.colours[0]) }, uB: { value: new THREE.Color(b.colours[1]) },
         uC: { value: new THREE.Color(b.colours[2]) }, uDark: { value: new THREE.Color(0x05060a) }, uRings: { value: b.rings ? 1 : 0 },
         uBands: { value: b.kind === 'banded' || b.kind === 'ringed' ? 14 : 0 }, uSeed: { value: i * 1.7 },
+        uFade: { value: 1 }, uRim: { value: new THREE.Color(0) },
       });
       const mesh = new THREE.Mesh(this.quad, mat);
       mesh.renderOrder = SKY_GROUP_ORDER;
@@ -129,8 +155,16 @@ export class SkyView {
     });
   }
 
-  /** Places everything round the camera for this moment; `sky` and `horizon` are the rig's colours now. */
-  update(now: SkyNow, cam: THREE.Vector3, sky: THREE.Color, horizon: THREE.Color): void {
+  /**
+   * Places everything round the camera for this moment; `sky` and `horizon` are the rig's colours now, `murk` how much
+   * of the sky the weather hides, `clock` the sky clock (the belt drifts with it).
+   */
+  update(now: SkyNow, cam: THREE.Vector3, sky: THREE.Color, horizon: THREE.Color, murk = 0, clock = 0): void {
+    const seen = 1 - murk;
+    if (this.belt) {
+      this.belt.position.copy(cam);
+      this.belt.rotation.y = (clock / (this.sys.dayLength * BELT_DAYS)) * Math.PI * 2;
+    }
     if (this.dome) {
       this.dome.position.copy(cam);
       const u = (this.dome.material as THREE.ShaderMaterial).uniforms;
@@ -139,23 +173,34 @@ export class SkyView {
     }
     now.suns.forEach((s, i) => {
       const mesh = this.suns[i];
-      mesh.visible = s.height > -0.05;
+      mesh.visible = s.height > -0.05 && seen > 0.01;
       if (!mesh.visible) return;
       this.place(mesh, cam, s.dir, s.star.radius * 8);
       // An eclipsed sun keeps its core but loses its glow (the body disc drawn after it hides the core).
-      (mesh.material as THREE.ShaderMaterial).uniforms.uLight.value = 1 - s.covered * 0.8;
+      (mesh.material as THREE.ShaderMaterial).uniforms.uLight.value = (1 - s.covered * 0.8) * seen;
+      const c = (mesh.material as THREE.ShaderMaterial).uniforms.uColour.value as THREE.Color;
+      c.setHex(s.star.colour);
+      if (this.dome) c.lerp(this.low, redness(s.height));
     });
     const main = now.suns[0].dir;
     now.bodies.forEach((b, i) => {
       const mesh = this.bodies[i];
-      mesh.visible = b.height > -0.3;
+      mesh.visible = b.height > -0.3 && seen > 0.01;
       if (!mesh.visible) return;
       this.place(mesh, cam, b.dir, b.body.radius, b.body.rings ? 2.4 : 1);
       const u = (mesh.material as THREE.ShaderMaterial).uniforms;
       // The main sun's direction in the disc's own frame: x right, y up, z toward the camera.
       this.inv.copy(mesh.quaternion).invert();
       (u.uSun.value as THREE.Vector3).copy(this.sunLocal.set(main[0], main[1], main[2]).applyQuaternion(this.inv));
-      (u.uDark.value as THREE.Color).copy(this.dome ? sky : (u.uDark.value as THREE.Color).setHex(0x05060a));
+      u.uFade.value = seen;
+      const dark = u.uDark.value as THREE.Color;
+      if (this.dome) dark.copy(sky);
+      else dark.setHex(0x05060a);
+      // Covering the main sun it is a dark disc with a bright edge (an eclipse), the more so the more it covers.
+      const d = b.dir, near = d[0] * main[0] + d[1] * main[1] + d[2] * main[2] > Math.cos(b.body.radius + now.suns[0].star.radius);
+      const cover = near ? now.suns[0].covered : 0;
+      dark.multiplyScalar(1 - 0.8 * cover);
+      (u.uRim.value as THREE.Color).setHex(b.body.kind === 'moon' ? 0xfff4e0 : LOW_SUN).multiplyScalar(cover * cover);
     });
   }
 
@@ -176,6 +221,7 @@ export class SkyView {
 
   dispose(): void {
     this.quad.dispose();
+    this.belt?.geometry.dispose();
     this.dome?.geometry.dispose();
     for (const m of this.materials) m.dispose();
   }
