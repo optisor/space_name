@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import type { SkyNow } from '../sky/sky';
 import type { StarSystem } from '../sky/system';
 
+/** The sky group's render order; the stars (STARS_RENDER_ORDER in atmosphere.ts) draw below it. */
+export const SKY_GROUP_ORDER = -10;
+
 /** How far out the sky discs are drawn, metres: inside the camera's far plane (9000), beyond the stars' fog. */
 export const SKY_DISTANCE = 4500;
 
@@ -91,7 +94,7 @@ export class SkyView {
   private readonly inv = new THREE.Quaternion();
 
   constructor(private readonly sys: StarSystem, air: boolean) {
-    this.group.renderOrder = -10;
+    this.group.renderOrder = SKY_GROUP_ORDER;
     if (air) {
       const mat = shader(DOME_VS, DOME_FS, { uTop: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() } });
       mat.side = THREE.BackSide;
@@ -118,7 +121,7 @@ export class SkyView {
         uBands: { value: b.kind === 'banded' || b.kind === 'ringed' ? 14 : 0 }, uSeed: { value: i * 1.7 },
       });
       const mesh = new THREE.Mesh(this.quad, mat);
-      mesh.renderOrder = -10;
+      mesh.renderOrder = SKY_GROUP_ORDER;
       mesh.frustumCulled = false;
       this.materials.push(mat);
       this.bodies.push(mesh);

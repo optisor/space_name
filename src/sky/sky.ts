@@ -129,9 +129,14 @@ export function nextSunEvent(sys: StarSystem, clock: number): { kind: 'sunrise' 
   return null;
 }
 
+/** True while any sun is above the horizon (the HUD shows day, not night, even when only a second sun is up). */
+export function anySunUp(now: SkyNow): boolean {
+  return now.suns.some((s) => s.height > 0);
+}
+
 /** The HUD chip: "☀ 14:20 · sunset in 38 min". */
 export function skyChipText(sys: StarSystem, clock: number, now: SkyNow): string {
-  const icon = now.suns[0].height > 0 ? '☀' : '☾';
+  const icon = anySunUp(now) ? '☀' : '☾';
   const e = nextSunEvent(sys, clock);
   return `${icon} ${clockText(now.hour)}${e ? ` · ${e.kind} in ${Math.round(e.in / 60)} min` : ''}`;
 }

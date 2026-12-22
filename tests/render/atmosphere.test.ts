@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { AtmosphereRig } from '../../src/render/atmosphere';
+import { AtmosphereRig, STARS_RENDER_ORDER } from '../../src/render/atmosphere';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { QUALITY } from '../../src/render/quality';
 import { makeSystem } from '../../src/sky/system';
 import { skyAt, type SkyNow } from '../../src/sky/sky';
-import { SkyView } from '../../src/render/skyView';
+import { SkyView, SKY_GROUP_ORDER } from '../../src/render/skyView';
 
 describe('AtmosphereRig', () => {
   it('gives airless worlds stars, a black sky and no haze', () => {
@@ -124,6 +124,7 @@ describe('AtmosphereRig.apply', () => {
       while (g && !(g as THREE.Group).isGroup) g = g.parent;
       return (g?.renderOrder ?? 0) * 1000 + o.renderOrder;
     };
+    expect(STARS_RENDER_ORDER).toBeLessThan(SKY_GROUP_ORDER);
     for (const c of view.group.children) expect(order(rig.stars)).toBeLessThan(order(c));
   });
   it('lets a full parent planet light an airless night you can see by, and leaves a bare sky pitch black', () => {

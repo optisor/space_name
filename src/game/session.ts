@@ -21,7 +21,7 @@ import { material, seals } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import { makeSystem, type StarSystem } from '../sky/system';
-import { dayLengthText, newSkyNow, skyAt, skyChipText, type SkyNow } from '../sky/sky';
+import { dayLengthText, newSkyNow, skyAt, anySunUp, skyChipText, type SkyNow } from '../sky/sky';
 import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
@@ -4121,7 +4121,7 @@ export class GameSession {
     if (!sys || !now) return null;
     if (this.clock - this.lastSkyChipAt >= 0.5) {
       this.lastSkyChipAt = this.clock;
-      this.skyChip = { text: skyChipText(sys, this.skyClock, now), night: now.suns[0].height <= 0, title: dayLengthText(sys) };
+      this.skyChip = { text: skyChipText(sys, this.skyClock, now), night: !anySunUp(now), title: dayLengthText(sys) };
     }
     return this.skyChip;
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeSystem, type StarSystem } from '../../src/sky/system';
-import { clockText, dayLengthText, discCover, localHour, nextSunEvent, newSkyNow, skyAt, skyChipText, skyDir, type Vec3 } from '../../src/sky/sky';
+import { anySunUp, clockText, dayLengthText, discCover, localHour, nextSunEvent, newSkyNow, skyAt, skyChipText, skyDir, type Vec3 } from '../../src/sky/sky';
 
 /** A plain one-sun system on the equator with the sun on the equator: noon overhead. */
 function plain(extra: Partial<StarSystem> = {}): StarSystem {
@@ -93,6 +93,19 @@ describe('skyAt', () => {
     const afternoon = skyAt(sys, at(sys, 15));
     expect(afternoon.suns[1].height).toBeGreaterThan(0);
     expect(afternoon.solar).toBeGreaterThan(afternoon.suns[0].height);
+  });
+  it('keeps the chip on the sun while only a second sun is up', () => {
+    const sys = plain();
+    sys.suns.push({ cls: 'K', colour: 0xffd8a8, brightness: 0.5, radius: 0.003, offset: 0.7, dec: 0 });
+    let found = -1;
+    for (let h = 0; h < 24; h += 0.05) {
+      const n = skyAt(sys, at(sys, h));
+      if (n.suns[0].height <= 0 && n.suns[1].height > 0) { found = h; break; }
+    }
+    expect(found).toBeGreaterThan(0);
+    const t = at(sys, found), n = skyAt(sys, t);
+    expect(anySunUp(n)).toBe(true);
+    expect(skyChipText(sys, t, n)).toMatch(/^☀/);
   });
   it('reuses out without allocating new arrays', () => {
     const sys = makeSystem(42, 'storm');

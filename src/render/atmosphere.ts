@@ -3,10 +3,11 @@ import { mulberry32 } from '../core/random';
 import type { Atmosphere } from './presets';
 import type { QualitySettings } from './quality';
 import type { SkyNow } from '../sky/sky';
+import { TUNING } from '../data/tuning';
 
 const SUN_DISTANCE = 1500;
-/** The night light's colours (starlight, planetshine, moonlight): a cool grey from above, a dark one from below. */
-const NIGHT_SKY = 0x9aa4b8, NIGHT_GROUND = 0x30343c;
+/** The stars' group order. It must stay below SkyView's group order (SKY_GROUP_ORDER), so a planet's disc hides the stars behind it. */
+export const STARS_RENDER_ORDER = -13;
 const Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 
 /** Sky, stars, haze, the sun with a shadow box that follows the camera, and ambient light. */
@@ -23,8 +24,8 @@ export class AtmosphereRig {
   private readonly nightSky: THREE.Color;
   private readonly ambientSky: THREE.Color;
   private readonly ambientGround: THREE.Color;
-  private readonly nightLightSky = new THREE.Color(NIGHT_SKY);
-  private readonly nightLightGround = new THREE.Color(NIGHT_GROUND);
+  private readonly nightLightSky = new THREE.Color(TUNING.sky.nightSky);
+  private readonly nightLightGround = new THREE.Color(TUNING.sky.nightGround);
   private stars01 = 1;
   /** Each extra sun's direction toward it (the main sun's is `dir`). */
   private readonly dirs: THREE.Vector3[] = [];
@@ -83,7 +84,7 @@ export class AtmosphereRig {
     this.stars.frustumCulled = false;
     // Three sorts transparent things by their group's renderOrder first: the stars' group draws before the sky's
     // (SkyView, -10), so a planet's disc hides the stars behind it.
-    this.starLayer.renderOrder = -13;
+    this.starLayer.renderOrder = STARS_RENDER_ORDER;
     this.starLayer.add(this.stars);
     for (const l of this.suns) scene.add(l, l.target);
     scene.add(this.hemi, this.starLayer);
@@ -155,14 +156,14 @@ export class AtmosphereRig {
     if (air) {
       if (h > 0) this.sky.copy(this.duskSky).lerp(this.daySky, Math.min(1, h * 3));
       else this.sky.copy(this.duskSky).lerp(this.nightSky, Math.min(1, -h * 4));
-      if (ecl > 0) this.sky.lerp(this.nightSky, ecl * 0.9);
+      if (ecl > 0) this.sky.lerp(this.nightSky, ecl * TUNING.sky.eclipseDark);
       this.horizon.copy(this.sky).lerp(this.duskSky, Math.max(0, 1 - Math.abs(h) * 4) * 0.7 * (1 - ecl));
     } else {
       this.sky.setHex(0x000000);
       this.horizon.setHex(0x000000);
     }
     // The day's sky light; on air worlds a twilight share lingers after sunset until the sky is night-dark.
-    const lit = air ? (h > 0 ? Math.min(1, h * 4 + 0.15) : 0.15 * Math.max(0, 1 + h * 4)) : Math.max(0, Math.min(1, h * 10));
+    const lit = air ? (h > 0 ? Math.min(1, h * 4 + TUNING.sky.twilight) : TUNING.sky.twilight * Math.max(0, 1 + h * 4)) : Math.max(0, Math.min(1, h * 10));
     const day = lit * (1 - ecl);
     // Night light (starlight, planetshine, moonlight) is a share of full sunlight: what lets a full parent planet
     // light a night you can work in, where the airless worlds' day sky light is far too faint to scale.

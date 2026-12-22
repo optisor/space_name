@@ -580,6 +580,10 @@ export const TUNING = {
     nightMax: 0.25,            // night light at most, share of full sunlight
     starlight: 0.012,          // night light from the stars alone, share of full sunlight
     horizonFade: 0.08,         // sine of elevation over which a sun's light fades in at the horizon
+    nightSky: 0x9aa4b8,        // night light's colour from above (starlight, planetshine, moonlight): a cool grey
+    nightGround: 0x30343c,     // night light's colour from below: a dark grey
+    eclipseDark: 0.9,          // share of the sky's night darkening a fully covered main sun brings on air worlds
+    twilight: 0.15,            // share of the day's sky light left at sunset on air worlds, fading out as the sun sinks
   },
   // Surface decor (surface decor design). Densities are per hectare, sizes in m.
   decor: {
