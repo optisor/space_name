@@ -40,15 +40,15 @@ function drive(px: number, pz: number, o: { heading?: number; load?: number; sec
 }
 
 describe('mule tracks', () => {
-  it('turns, speeds up and looks ahead by its load: 45°/s and 1 s to 2 m/s empty, 25°/s and 2 s to 1 m/s at the limit', () => {
+  it('turns, speeds up and looks ahead by its load: 45°/s and 1 s to 4.5 m/s empty, 25°/s and 2 s to 2.25 m/s at the limit', () => {
     expect(turnRate(0)).toBeCloseTo(45 * RAD, 12);
     expect(turnRate(1)).toBeCloseTo(25 * RAD, 12);
-    expect(topSpeed(0)).toBe(2);
-    expect(topSpeed(1)).toBe(1);
-    expect(accel(0)).toBeCloseTo(2, 12);
-    expect(accel(1)).toBeCloseTo(0.5, 12);
-    expect(stopReach(0, DT)).toBeCloseTo(1 + 2 * DT, 12);
-    expect(stopReach(1, DT)).toBeCloseTo(1 + DT, 12);
+    expect(topSpeed(0)).toBe(4.5);
+    expect(topSpeed(1)).toBe(2.25);
+    expect(accel(0)).toBeCloseTo(4.5, 12);
+    expect(accel(1)).toBeCloseTo(1.125, 12);
+    expect(stopReach(0, DT)).toBeCloseTo(2.25 + 4.5 * DT, 12);
+    expect(stopReach(1, DT)).toBeCloseTo(2.25 + 2.25 * DT, 12);
     expect(PIVOT).toBeCloseTo(45 * RAD, 12);
   });
 

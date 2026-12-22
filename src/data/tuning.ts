@@ -207,7 +207,7 @@ export const TUNING = {
     muleReach: 8,            // m, the mule takes a pickup or gives a block to place within this
     muleKg: 10000,           // mule cargo limit
     muleFollow: 4,           // m it keeps behind you
-    muleSpeed: 2, muleSpeedLoaded: 1, // m/s empty and at the limit
+    muleSpeed: 4.5, muleSpeedLoaded: 2.25, // m/s empty and at the limit: empty, a little faster than you walk
     muleStep: 0.5,           // m it climbs
     muleSlope: 45,           // degrees it climbs and comes down: the plane through its footprint's ground samples, so small bumps do not count
     muleStuck: 10,           // s without closing on you before "Mule stuck"
@@ -232,11 +232,11 @@ export const TUNING = {
     muleEscapeRing: 0.5,     // m between the rings of spots it tries, nearest first
     muleEscapeArc: 1,        // m between the spots round a ring
     muleEscapeRingMin: 8,    // spots a ring at least
-    muleEscapeTime: 5,       // s it may take to get there, holding its height (muleEscape / muleSpeed + 2 s)
+    muleEscapeTime: 5,       // s it may take to get there, holding its height (at least muleEscape / muleSpeedLoaded + 2 s)
     muleEscapeSamples: 300,  // spots tried at most for one change of the ground
     muleEscapeBudget: 25,    // spots tried a frame, so the search spreads over frames (it holds its height meanwhile)
     muleCallBudget: 1500,    // solidity calls a step at most; work left over carries to the next frame, holding still
-    muleMsBudget: 1.2,       // ms a step at most, checked with the call budget; work left over carries to the next frame
+    muleMsBudget: 2.5,       // ms a step at most (at 4.5 m/s it reads about twice the ground a step it did at 2), checked with the call budget; work left over carries to the next frame
     muleCatchUp: 0.25,       // s of steps cut short by the budgets made up at most on the next whole step
     muleUnload: 10,          // m from the lander for boarding to unload it
     muleStart: 3,            // m along x from the lander's spawn point where a new mule starts
