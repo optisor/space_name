@@ -451,6 +451,23 @@ export const TUNING = {
       spotMargin: 0.5,    // m a hand-off spot keeps from every machine, hatch, post, the builder and the lander's footprint, and inside both reaches
     },
   },
+  // Storage yards (storage yard design).
+  yard: {
+    tray: 9,            // blocks and lumps the tray and the claw take: one layer of a tower
+    waitLayer: 5,       // s with nothing new on the tray before the arm takes a layer that is not full
+    rise: 4,            // m/s the claw goes up and down, and in and out
+    slew: 1.1,          // rad/s the arm turns
+    grip: 0.4,          // s the claw takes to grip or let go
+    clear: 2.2,         // m the claw's load passes over the tallest tower: over your head if you stand on it
+    rest: 2.6,          // m over the pad the claw waits at, over the tray
+    shoulder: 3,        // m the arm's shoulder rides over the claw, up and down the mast
+    link: 4.2,          // m, each of the arm's two beams
+    mastLeast: 6.5,     // m, the mast's height with no towers
+    mastGrows: 1,       // m/s the mast grows and shrinks
+    binKg: 100000,      // most ore a yard's steel bin holds
+    scanEvery: 0.25,    // s between looks at a tower's blocks, one tower at a time
+    foldWind: 0.7,      // share of the world's strongest wind at which it starts nothing new
+  },
   // Conveyor belts (logistics design, 4).
   belts: {
     speed: 1,        // m/s things ride: one per metre, so 1 m apart
