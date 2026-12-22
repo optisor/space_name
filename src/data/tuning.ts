@@ -618,6 +618,15 @@ export const TUNING = {
     // Procedural shapes (procedural decor design, 2 and 4): m across a theme's area, m its borders wander, and the sizes
     // (m) from which a body is split once and twice.
     look: { area: 60, wobble: 8, detail: [1, 3] },
+    // Mountain decor (mountain decor design, 2 and 3): degrees from which ground is steep and at which scree is
+    // thickest; scree's multiplier at steep and its rise to steepest; m the slope is probed round a cell's middle, m a
+    // crest stands over the probes' mean, m uphill a steep or talus cell looks for the mountain it belongs to; crags
+    // per hectare on steep mountain ground (times craggy on ridges, blades and spires), fallen blocks per hectare on a
+    // layered mountain's talus; the smallest perched boulder, m; the buried share of perched boulders and talus blocks.
+    mountain: {
+      steep: 25, steepest: 50, thick: [0.75, 0.5], probe: 6, crest: 0.8, foot: 15, crag: 10, craggy: 1.5, fallen: 6,
+      perch: 1.5, perchBury: [0, 0.05], talusBury: [0.05, 0.15],
+    },
   },
   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
   laserBeam: {
