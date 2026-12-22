@@ -561,6 +561,26 @@ export const TUNING = {
       housing: 0x4a5058, battery: 0x3b4654, batteryLight: 0x5dff8f, copper: 0xb87333,
     },
   },
+  // The sky (day and night design, 1-5): star systems, the clock, night light.
+  sky: {
+    suns: [0.6, 0.9],          // draw below 0.6: one sun; below 0.9: two; else three (about the real share)
+    day: [7200, 18000],        // s, real length of a day: 2 to 5 hours
+    landHour: [7.5, 9.5],      // local hour at landing
+    latitude: 0.7,             // rad, the landing latitude is within ± this
+    sunRadius: [0.0035, 0.0065], // rad, a main sun's angular radius
+    sunDec: 0.25,              // rad, the main sun's declination is within ± this
+    sunDrift: [0.08, 12],      // rad and days: the sun's declination wanders by ± this over this many days
+    companion: [0.15, 0.7],    // rad, a companion sun's hour-angle offset from the main sun
+    parentRadius: [0.09, 0.26], // rad, a parent planet's angular radius (18 to 30 degrees across)
+    moonRadius: [0.004, 0.035], // rad, a moon's angular radius
+    moonPeriod: [0.5, 6],      // days between a moon's new phases
+    moonTilt: 0.12,            // rad, a moon's path is tilted by up to this
+    nodeDays: [10, 40],        // days for a moon's tilt to come round (eclipses only some days)
+    nightK: 10,                // night light per (lit share × albedo × angular radius²)
+    nightMax: 0.25,            // night light at most, share of day ambient
+    starlight: 0.012,          // night light from the stars alone, share of day ambient
+    horizonFade: 0.08,         // sine of elevation over which a sun's light fades in at the horizon
+  },
   // Surface decor (surface decor design). Densities are per hectare, sizes in m.
   decor: {
     gen: 4,                  // scatter version, saved with the changes: raise it with any change here that moves pieces (4: mountain decor)
