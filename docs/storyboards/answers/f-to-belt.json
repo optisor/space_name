@@ -1,0 +1,37 @@
+{
+  "board": "f-to-belt",
+  "answers": [
+    {
+      "question": "When does F use the belt?",
+      "pick": "A",
+      "choice": "Belt first",
+      "note": "remove the backpack from this , only artifacts that we will introduce later on will go into the backpack\n"
+    },
+    {
+      "question": "How near must the belt be?",
+      "pick": "A",
+      "choice": "Within 4 m",
+      "note": ""
+    },
+    {
+      "question": "Which belt, and where on it?",
+      "pick": "A",
+      "choice": "Nearest point of the nearest belt",
+      "note": ""
+    },
+    {
+      "question": "How does the block get there?",
+      "pick": "A",
+      "choice": "It hops over in an arc",
+      "note": ""
+    },
+    {
+      "question": "The belt spot is taken (another block is there)",
+      "pick": "A",
+      "choice": "Next free spot on that belt",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-22T17:11:15.823Z"
+}

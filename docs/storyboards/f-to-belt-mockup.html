@@ -1,0 +1,174 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>F near a conveyor belt: the block goes onto the belt</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:340px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:200px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}.bar button{font-size:13px;padding:6px 12px;background:#243246}.bar button.on{background:var(--cy);color:#0d1117}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+</style></head><body>
+<header><h1>F near a conveyor belt: the block goes onto the belt</h1>
+<p>Today F puts a picked-up block into your backpack, or into the mule when the backpack is full and the mule is within 8 m. The new idea: when you stand near a belt, F puts the block onto the belt instead, so it rides to wherever the belt goes (a storage unit, the builder, the lander's hold). Seen from above. Step 3 is a <b>try it</b>. Five questions below.</p></header>
+<main></main>
+<script>
+const BOARD = 'f-to-belt';
+const TAU = Math.PI * 2;
+function fit(cv) { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = r.width * d; cv.height = r.height * d; const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); return [x, r.width, r.height]; }
+// Top-down kit. Units: 1 m = s px.
+function ground(x, w, h) { x.fillStyle = '#4a443e'; x.fillRect(0, 0, w, h); x.fillStyle = '#ffffff08'; for (let i = 0; i < 60; i++) x.fillRect((i * 97) % w, (i * 53) % h, 3, 3); }
+function belt(x, x0, y0, x1, y1, s, rid = []) {
+  const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, wd = 0.8 * s;
+  x.save(); x.translate(x0, y0); x.rotate(Math.atan2(uy, ux)); x.fillStyle = '#2c3138'; x.fillRect(0, -wd / 2, L, wd); x.strokeStyle = '#5a6470'; x.lineWidth = 2; x.strokeRect(0, -wd / 2, L, wd);
+  x.fillStyle = '#7ff3ff55'; for (let k = s * 0.5; k < L; k += s) { x.beginPath(); x.moveTo(k, -wd * 0.25); x.lineTo(k + s * 0.25, 0); x.lineTo(k, wd * 0.25); x.fill(); }
+  for (const r of rid) { x.fillStyle = r.c ?? '#b89a6a'; x.fillRect(r.at * L - s * 0.3, -s * 0.3, s * 0.6, s * 0.6); }
+  x.restore();
+}
+function man(x, cx, cy, s) { x.fillStyle = '#d8dde4'; x.beginPath(); x.arc(cx, cy, 0.35 * s, 0, TAU); x.fill(); x.fillStyle = '#9fd3ff'; x.beginPath(); x.arc(cx, cy - 0.1 * s, 0.18 * s, 0, TAU); x.fill(); }
+function mule(x, cx, cy, s) { x.fillStyle = '#c9a24a'; x.fillRect(cx - s, cy - 0.7 * s, 2 * s, 1.4 * s); x.fillStyle = '#8a6e30'; x.fillRect(cx - 0.6 * s, cy - 0.5 * s, 1.2 * s, s); }
+function block(x, cx, cy, s, c = '#b89a6a') { x.fillStyle = c; x.fillRect(cx - 0.3 * s, cy - 0.3 * s, 0.6 * s, 0.6 * s); x.strokeStyle = '#0006'; x.strokeRect(cx - 0.3 * s, cy - 0.3 * s, 0.6 * s, 0.6 * s); }
+function store(x, cx, cy, s, label = 'store') { x.fillStyle = '#6a7686'; x.fillRect(cx - 1.2 * s, cy - 1.2 * s, 2.4 * s, 2.4 * s); x.fillStyle = '#e6edf3'; x.font = '600 11px system-ui'; x.textAlign = 'center'; x.fillText(label, cx, cy + 4); }
+function ring(x, cx, cy, r, c = '#7ff3ff88') { x.strokeStyle = c; x.setLineDash([5, 5]); x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.stroke(); x.setLineDash([]); }
+function arrow(x, a, b, c, d, col = '#7ff3ff') { x.strokeStyle = col; x.lineWidth = 2; x.setLineDash([4, 4]); x.beginPath(); x.moveTo(a, b); x.quadraticCurveTo((a + c) / 2, Math.min(b, d) - 30, c, d); x.stroke(); x.setLineDash([]); x.lineWidth = 1; }
+function txt(x, s, cx, cy, c = '#e6edf3') { x.font = '600 12px system-ui'; x.textAlign = 'center'; const m = x.measureText(s).width; x.fillStyle = '#000a'; x.fillRect(cx - m / 2 - 6, cy - 13, m + 12, 18); x.fillStyle = c; x.fillText(s, cx, cy); }
+
+const STEPS = [
+  { t: 'Today: F fills the backpack, then the mule', p: 'Even standing right beside a belt, a full backpack sends the block to the mule.', draw(x, w, h) { const s = 22; ground(x, w, h); belt(x, w * 0.15, h * 0.3, w * 0.8, h * 0.3, s); store(x, w * 0.88, h * 0.3, s); man(x, w * 0.4, h * 0.45, s); block(x, w * 0.46, h * 0.58, s); mule(x, w * 0.7, h * 0.72, s); arrow(x, w * 0.46, h * 0.58, w * 0.7, h * 0.7, '#ffd27a'); txt(x, 'F → mule', w * 0.6, h * 0.92, '#ffd27a'); } },
+  { t: 'New: near a belt, F puts it on the belt', p: 'The block jumps onto the belt and rides to where the belt goes, so you can feed a store or the builder while you dig.', draw(x, w, h) { const s = 22; ground(x, w, h); belt(x, w * 0.15, h * 0.3, w * 0.8, h * 0.3, s, [{ at: 0.42 }]); store(x, w * 0.88, h * 0.3, s); man(x, w * 0.4, h * 0.45, s); block(x, w * 0.46, h * 0.58, s, '#b89a6a55'); mule(x, w * 0.7, h * 0.72, s); arrow(x, w * 0.46, h * 0.58, w * 0.42, h * 0.3); txt(x, 'F → belt', w * 0.44, h * 0.14, '#7ff3ff'); } },
+  { t: 'Try it: walk round, dig, press F', p: 'Arrow keys or WASD move you; F takes the nearest block (they appear as you dig: click the ground). Change the rules with the buttons and watch where each block goes.', live: true },
+];
+
+function LIVE(stage) {
+  stage.parentElement.classList.add('wide');
+  const bar = document.createElement('div'); bar.className = 'bar'; stage.before(bar);
+  let range = 8, order = 'belt', full = false, ctx, w, h; const s = 18;
+  const mk = (label, fn, g, on) => { const b = document.createElement('button'); b.textContent = label; b.dataset.g = g; if (on) b.classList.add('on'); b.onclick = () => { fn(); bar.querySelectorAll(`[data-g="${g}"]`).forEach((o) => o.classList.toggle('on', o === b)); }; bar.appendChild(b); };
+  mk('Belt within 4 m', () => (range = 4), 'r'); mk('8 m', () => (range = 8), 'r', true); mk('15 m', () => (range = 15), 'r');
+  const sp = document.createElement('span'); sp.style.width = '14px'; bar.appendChild(sp);
+  mk('Belt first', () => (order = 'belt'), 'o', true); mk('Backpack first, then belt', () => (order = 'pack'), 'o');
+  const sp2 = document.createElement('span'); sp2.style.width = '14px'; bar.appendChild(sp2);
+  mk('Backpack has room', () => (full = false), 'f', true); mk('Backpack full', () => (full = true), 'f');
+  const cv = document.createElement('canvas'); cv.tabIndex = 0; stage.appendChild(cv);
+  const re = () => ([ctx, w, h] = fit(cv)); new ResizeObserver(re).observe(cv); re();
+  const P = { x: 0.45, y: 0.6 }, keys = {}, blocks = [{ x: 0.5, y: 0.7 }, { x: 0.3, y: 0.75 }], riders = [], flying = [];
+  let msg = '', msgT = 0, pack = 0, muleKg = 0;
+  const B0 = { x: 0.12, y: 0.28 }, B1 = { x: 0.82, y: 0.28 }, M = { x: 0.78, y: 0.78 };
+  addEventListener('keydown', (e) => { if (document.activeElement !== cv) return; keys[e.key.toLowerCase()] = true; if (e.key.toLowerCase() === 'f') press(); e.preventDefault(); });
+  addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+  cv.onclick = (e) => { cv.focus(); const b = cv.getBoundingClientRect(); blocks.push({ x: (e.clientX - b.left) / w, y: (e.clientY - b.top) / h }); };
+  const mpx = () => s; // metres to px
+  const distBelt = () => { const px = P.x * w, py = P.y * h, ax = B0.x * w, ay = B0.y * h, bx = B1.x * w, by = B1.y * h; const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2))); return { d: Math.hypot(px - (ax + t * (bx - ax)), py - (ay + t * (by - ay))) / mpx(), t }; };
+  function press() {
+    let bi = -1, bd = 1e9; blocks.forEach((b, i) => { const d = Math.hypot((b.x - P.x) * w, (b.y - P.y) * h) / mpx(); if (d < bd) { bd = d; bi = i; } });
+    if (bi < 0 || bd > 6) { msg = 'No block in reach'; msgT = 90; return; }
+    const b = blocks.splice(bi, 1)[0], nb = distBelt(), beltNear = nb.d <= range, packRoom = !full;
+    let to;
+    if (order === 'belt') to = beltNear ? 'belt' : packRoom ? 'pack' : 'mule'; else to = packRoom ? 'pack' : beltNear ? 'belt' : 'mule';
+    if (to === 'belt') { flying.push({ x: b.x, y: b.y, tx: B0.x + nb.t * (B1.x - B0.x), ty: B0.y + nb.t * (B1.y - B0.y), k: 0, t: nb.t }); msg = 'Onto the belt'; }
+    else if (to === 'pack') { pack++; msg = 'Into the backpack'; } else { muleKg++; flying.push({ x: b.x, y: b.y, tx: M.x, ty: M.y, k: 0, mule: true }); msg = 'Into the mule'; }
+    msgT = 90;
+  }
+  (function frame() {
+    const sp = 0.004; if (keys.w || keys.arrowup) P.y -= sp; if (keys.s || keys.arrowdown) P.y += sp; if (keys.a || keys.arrowleft) P.x -= sp; if (keys.d || keys.arrowright) P.x += sp;
+    ground(ctx, w, h);
+    belt(ctx, B0.x * w, B0.y * h, B1.x * w, B1.y * h, s, riders.map((r) => ({ at: r })));
+    store(ctx, (B1.x + 0.06) * w, B1.y * h, s);
+    mule(ctx, M.x * w, M.y * h, s);
+    for (let i = 0; i < riders.length; i++) { riders[i] += 0.002; if (riders[i] > 1) { riders.splice(i, 1); i--; } }
+    for (const b of blocks) block(ctx, b.x * w, b.y * h, s);
+    for (let i = 0; i < flying.length; i++) { const f = flying[i]; f.k += 0.04; const k = Math.min(1, f.k); const x = f.x + (f.tx - f.x) * k, y = f.y + (f.ty - f.y) * k - Math.sin(k * Math.PI) * 0.06; block(ctx, x * w, y * h, s); if (k >= 1) { if (!f.mule) riders.push(f.t); flying.splice(i, 1); i--; } }
+    ring(ctx, P.x * w, P.y * h, range * s);
+    man(ctx, P.x * w, P.y * h, s);
+    const nb = distBelt();
+    txt(ctx, `belt ${nb.d.toFixed(1)} m away ${nb.d <= range ? '(near)' : ''} · backpack ${full ? 'full' : 'has room'} · mule ${muleKg} blocks`, w / 2, 20, '#7ff3ff');
+    if (msgT-- > 0) txt(ctx, msg, P.x * w, P.y * h - 28, '#b8ff9a');
+    txt(ctx, 'click to focus · WASD/arrows move · click ground to dig a block · F takes the nearest', w / 2, h - 10);
+    requestAnimationFrame(frame);
+  })();
+}
+function still(cv, fn) { const re = () => { const [ctx, w, h] = fit(cv); fn(ctx, w, h); }; new ResizeObserver(re).observe(cv); re(); }
+const S = 20;
+const QUESTIONS = [
+  { q: 'When does F use the belt?', opts: [
+    { t: 'Belt first', d: 'Near a belt, every block you pick up goes on the belt, even if your backpack has room.', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.3, w * 0.9, h * 0.3, S, [{ at: 0.45 }]); man(x, w * 0.45, h * 0.6, S); txt(x, 'belt → backpack → mule', w / 2, h * 0.9, '#7ff3ff'); } },
+    { t: 'Backpack first, then belt', d: 'Blocks fill your backpack as today; once it is full they go on the belt instead of the mule.', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.3, w * 0.9, h * 0.3, S, [{ at: 0.45 }]); man(x, w * 0.45, h * 0.6, S); txt(x, 'backpack → belt → mule', w / 2, h * 0.9, '#7ff3ff'); } },
+    { t: 'Blocks to the belt, ore and gear as today', d: 'Plain blocks go on the belt; ore lumps and gear still go to the backpack and mule.', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.3, w * 0.9, h * 0.3, S, [{ at: 0.45 }]); man(x, w * 0.45, h * 0.6, S); block(x, w * 0.7, h * 0.65, S, '#c26a3a'); txt(x, 'ore → backpack', w * 0.7, h * 0.9); } },
+  ] },
+  { q: 'How near must the belt be?', opts: [
+    { t: 'Within 4 m', d: 'You stand right by it.', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.3, w * 0.9, h * 0.3, S); man(x, w * 0.5, h * 0.6, S); ring(x, w * 0.5, h * 0.6, 4 * S); } },
+    { t: 'Within 8 m', d: 'Like the mule: the same reach for both.', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.3, w * 0.9, h * 0.3, S); man(x, w * 0.5, h * 0.6, S); ring(x, w * 0.5, h * 0.6, 8 * S); } },
+    { t: 'Within 15 m', d: 'Anywhere round a dig site next to a belt.', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.2, w * 0.9, h * 0.2, S); man(x, w * 0.5, h * 0.75, S); ring(x, w * 0.5, h * 0.75, 15 * S * 0.6); } },
+  ] },
+  { q: 'Which belt, and where on it?', opts: [
+    { t: 'Nearest point of the nearest belt', d: 'The block lands on the belt metre closest to you and rides on from there.', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.3, w * 0.9, h * 0.3, S, [{ at: 0.5 }]); man(x, w * 0.5, h * 0.62, S); arrow(x, w * 0.5, h * 0.55, w * 0.5, h * 0.32); } },
+    { t: 'The start of the nearest run', d: 'The block always goes to where a run begins, so it travels the whole way (an arm or chute start).', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.15, h * 0.3, w * 0.9, h * 0.3, S, [{ at: 0.02 }]); man(x, w * 0.6, h * 0.62, S); arrow(x, w * 0.6, h * 0.55, w * 0.17, h * 0.32); } },
+    { t: 'The belt you look at', d: 'Aim at a belt while you press F with a block in reach; with no belt aimed, it goes to the backpack/mule.', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.25, w * 0.9, h * 0.25, S); belt(x, w * 0.1, h * 0.75, w * 0.9, h * 0.75, S, [{ at: 0.55 }]); man(x, w * 0.4, h * 0.5, S); x.strokeStyle = '#7ff3ff'; x.beginPath(); x.moveTo(w * 0.4, h * 0.5); x.lineTo(w * 0.55, h * 0.75); x.stroke(); } },
+  ] },
+  { q: 'How does the block get there?', opts: [
+    { t: 'It hops over in an arc', d: 'You see it fly from the ground onto the belt (about half a second).', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.3, w * 0.9, h * 0.3, S); block(x, w * 0.5, h * 0.32, S); arrow(x, w * 0.6, h * 0.75, w * 0.5, h * 0.33); man(x, w * 0.65, h * 0.85, S); } },
+    { t: 'It appears on the belt at once', d: 'Gone from the ground, there on the belt. Quickest.', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.3, w * 0.9, h * 0.3, S, [{ at: 0.5 }]); man(x, w * 0.65, h * 0.85, S); txt(x, 'instant', w / 2, h * 0.6); } },
+  ] },
+  { q: 'The belt spot is taken (another block is there)', opts: [
+    { t: 'Next free spot on that belt', d: 'It goes to the nearest free metre further back along the belt; only a completely full belt sends it to the backpack/mule.', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.3, w * 0.9, h * 0.3, S, [{ at: 0.5 }, { at: 0.42, c: '#7fd0ff' }]); man(x, w * 0.5, h * 0.62, S); } },
+    { t: 'Backpack or mule instead', d: 'If the spot near you is taken it goes where it would today.', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.3, w * 0.9, h * 0.3, S, [{ at: 0.5 }]); man(x, w * 0.5, h * 0.62, S); mule(x, w * 0.8, h * 0.75, S); arrow(x, w * 0.5, h * 0.62, w * 0.78, h * 0.72, '#ffd27a'); } },
+    { t: 'It waits and goes on when free', d: 'The block hovers by the belt and boards the moment the spot frees.', draw(x, w, h) { ground(x, w, h); belt(x, w * 0.1, h * 0.3, w * 0.9, h * 0.3, S, [{ at: 0.5 }]); block(x, w * 0.5, h * 0.45, S, '#b89a6aaa'); man(x, w * 0.5, h * 0.7, S); txt(x, 'waiting', w * 0.5, h * 0.55); } },
+  ] },
+];
+
+const main = document.querySelector('main');
+STEPS.forEach((s, i) => {
+  const el = document.createElement('section'); el.className = 'step' + (s.live ? ' wide' : '');
+  el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.live ? '' : '<canvas></canvas>'}</div>`;
+  main.appendChild(el);
+  if (s.live) LIVE(el.querySelector('.stage')); else still(el.querySelector('canvas'), s.draw);
+});
+const picks = {}, notes = {};
+QUESTIONS.forEach((q, qi) => {
+  const el = document.createElement('section'); el.className = 'step wide q';
+  el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini"><canvas></canvas></div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note (optional)"></textarea>`;
+  main.appendChild(el);
+  el.querySelectorAll('.opt').forEach((o, k) => {
+    still(o.querySelector('canvas'), q.opts[k].draw);
+    o.onclick = () => { picks[qi] = [k]; el.querySelectorAll('.opt').forEach((x2, j) => x2.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+  });
+  el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+});
+const send = document.createElement('section'); send.className = 'step wide sendbox'; send.id = 'send';
+send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+main.appendChild(send);
+const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+const letters = (a) => a.map((k) => String.fromCharCode(65 + k)).join('');
+function bar() {
+  const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+  const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] ? letters(picks[i]) : '?'}`).join(', ');
+  send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+  send.querySelector('button').disabled = !all;
+  sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+}
+bar();
+send.querySelector('button').onclick = async () => {
+  const st = send.querySelector('.st');
+  const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letters(picks[i]), choice: picks[i].map((k) => q.opts[k].t).join(' + '), note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+  const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+  try {
+    const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+  } catch {
+    try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+    catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+    st.className = 'st warn';
+  }
+};
+</script></body></html>
