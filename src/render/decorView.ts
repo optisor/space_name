@@ -275,10 +275,26 @@ export function disposeRolling(g: THREE.Group): void {
   });
 }
 
-/** Puffs over the nearest vents (and vent taps): a few sprites rising and fading, at most puffMax vents. */
+/** A soft round puff: white, opaque in the middle and fading smoothly to clear at its edge, n × n texels. */
+function puffTexture(n = 32): THREE.DataTexture {
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const d = Math.min(1, Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) / (n / 2)), i = (y * n + x) * 4;
+    data[i] = data[i + 1] = data[i + 2] = 255;
+    data[i + 3] = Math.round(255 * (1 - d * d * (3 - 2 * d)));
+  }
+  const t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Puffs over the nearest vents (and vent taps): a few soft sprites rising and fading, at most puffMax vents. */
 export class VentPuffs {
   private readonly sprites: THREE.Sprite[] = [];
-  private readonly material = new THREE.SpriteMaterial({ color: 0xe6ecdc, transparent: true, depthWrite: false, opacity: 0.4 });
+  /** One texture for every puff (each sprite's material is its own, for its opacity). */
+  private readonly map = puffTexture();
+  private readonly material = new THREE.SpriteMaterial({ color: 0xe6ecdc, map: this.map, transparent: true, depthWrite: false, opacity: 0.4 });
   private clock = 0;
 
   constructor(private readonly scene: THREE.Scene) {
@@ -329,5 +345,6 @@ export class VentPuffs {
       (s.material as THREE.Material).dispose();
     }
     this.material.dispose();
+    this.map.dispose();
   }
 }

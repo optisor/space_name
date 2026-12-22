@@ -9,7 +9,7 @@ import { shapeCode } from '../../src/decor/themes';
 import { REGOLITH } from '../../src/geology/materials';
 import {
   buildDecorMeshes, buildLooseMeshes, buildUniqueMeshes, createDecorKit, disposeDecorMesh, geometryKey, hideInstance, InstanceBatch, pieceMatrix,
-  rollingMesh, type DecorMesh,
+  rollingMesh, VentPuffs, type DecorMesh,
 } from '../../src/render/decorView';
 import { WORLD_LOOKS } from '../../src/render/presets';
 import { createWorldUniforms } from '../../src/render/terrainMaterial';
@@ -152,5 +152,30 @@ describe('wrecks and moved pieces (surface decor design, 12)', () => {
     f.breakGroup(f.wreckIds()[0]);
     expect(count(buildLooseMeshes(f, kit))).toBe(n - 1);
     expect(count(buildLooseMeshes(f, kit, 0, 0, Infinity, (id) => id === f.wreckIds()[1]))).toBe(n - 2);
+  });
+});
+
+describe('vent puffs', () => {
+  it('draws each puff with one shared soft round texture, freed with them', () => {
+    const scene = new THREE.Scene(), puffs = new VentPuffs(scene);
+    const sprites = scene.children.filter((c): c is THREE.Sprite => c instanceof THREE.Sprite);
+    expect(sprites.length).toBeGreaterThan(0);
+    const map = sprites[0].material.map;
+    expect(map).toBeTruthy();
+    for (const s of sprites) {
+      expect(s.material.map).toBe(map);
+      expect(s.material.transparent).toBe(true);
+      expect(s.material.depthWrite).toBe(false);
+    }
+    // Opaque-ish in the middle, clear at the edge.
+    const img = map!.image as { data: Uint8Array; width: number; height: number }, w = img.width, h = img.height;
+    const alpha = (x: number, y: number) => img.data[(y * w + x) * 4 + 3];
+    expect(alpha(w / 2, h / 2)).toBeGreaterThan(200);
+    expect(alpha(0, 0)).toBe(0);
+    expect(alpha(0, h / 2)).toBeLessThan(10);
+    let freed = 0;
+    map!.addEventListener('dispose', () => freed++);
+    puffs.dispose();
+    expect(freed).toBe(1);
   });
 });
