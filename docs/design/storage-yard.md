@@ -74,7 +74,8 @@ Stage 1 keeps every size in data, so stage 3 adds buying and checks, not a new m
 
 ## What comes in
 
-- **Belts in.** Any belt whose end points into the tray feeds it. Blocks gather there as a layer of nine.
+- **Belts in.** Any belt whose last metre touches the tray feeds it, pointing into it or running along its side. With
+  none, the screen says "No belt ends at the tray". Blocks gather there as a layer of nine.
 - **When it lifts.** It takes the layer when it has nine blocks, or when nothing has come for 5 s. A layer may mix
   materials: the claw sets each kind on its own tower in the same trip.
 - **Sorting.** One material to a tower. A new material takes the nearest empty place; a full tower's material starts

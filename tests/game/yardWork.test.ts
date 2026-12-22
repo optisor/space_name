@@ -12,7 +12,7 @@ import { FakeVolume, SEED, groundHeight, makeHeights } from '../voxel/fixtures';
 
 const DT = 0.05;
 /** A yard over flat ground at y 0 with a grid of blocks, a belt of `n` metres into its tray from the front and one out to the right. */
-function rig(yaw = 0, out = true) {
+function rig(yaw = 0, out = true, [inX, from, to] = [0, 12, 6]) {
   const base = new Base(), drops = new Drops((_x, y) => -y, 1.6), arms = new BaseArms([]), work = new YardWork(), grid = new Map<string, number>();
   const key = (p: { x: number; y: number; z: number }) => `${p.x},${p.y},${p.z}`;
   const p = planYard(base, { x: 0.5, y: 0, z: 0.5 }, yaw, { world: (_x, y) => -y, lander: { x: -40, y: 0, z: 0 }, bodies: [], short: () => null, cell: (_x, y) => (y < 0 ? 'full' : 'open') });
@@ -20,7 +20,7 @@ function rig(yaw = 0, out = true) {
   base.build(p, true);
   const m = base.modules[0], turns = Math.round(yaw / (Math.PI / 2));
   const lay = (x: number, z: number, dir: number) => { const c = toWorld(m, x, 0, z); base.addBelt({ x: c.x, y: 0, z: c.z, dir: ((dir + turns) % 4) as 0, fromKit: true }); };
-  for (let z = 12; z >= 6; z--) lay(0, z, 2);
+  for (let z = from; z >= to; z--) lay(inX, z, 2);
   if (out) for (let x = 2; x <= 8; x++) lay(x, 4, 1);
   const bat = base.add({ kind: 'battery', x: 30, y: 0.2, z: 30, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2] });
   base.charge.set(bat.id, 20);
@@ -89,6 +89,35 @@ describe('a storage yard on its belts', () => {
     r.base.add({ kind: 'storage', x: 3, y: 0.2, z: 7.5, yaw: 0, legs: [0.2, 0.2, 0.2, 0.2] });
     r.run(1);
     expect(r.arms.endOwner(6)).toBe(-1);
+  });
+
+  for (const q of [0, 1, 2, 3]) for (const last of [3, 4]) it(`takes from a belt that ends alongside the tray, not turned into it (${q} quarters, at ${last})`, () => {
+    // As a player laid it: down the lane beside the tray, its last metre touching the tray's side.
+    const r = rig((q * Math.PI) / 2, false, [-2, 12, last]);
+    expect(yardFedBy(r.base, r.base.belts.length - 1)).toBe(true);
+    r.run(60, 18);
+    expect(r.grid.size).toBe(18);
+  });
+
+  it('does not take back what it sends out by a belt of one metre', () => {
+    const r = rig(0, false);
+    r.base.addBelt({ x: 1, y: 0, z: 6, dir: 0, fromKit: true });
+    expect(yardFedBy(r.base, r.base.belts.length - 1)).toBe(false);
+    expect(r.work.hasOut(r.base, r.m.id)).toBe(true);
+  });
+
+  it('says when no belt ends at the tray', () => {
+    const none = { text: 'No belt ends at the tray', warn: true }, name = () => 'Basalt';
+    const short = rig(0, false, [0, 12, 7]);
+    short.run(2);
+    expect(yardLine(short.base, short.m.id, name)).toEqual(none);
+    // Past the tray's side: only the end counts.
+    const past = rig(0, false, [-2, 12, 2]);
+    past.run(2);
+    expect(yardLine(past.base, past.m.id, name)).toEqual(none);
+    const r = rig(0, false);
+    r.run(2);
+    expect(yardLine(r.base, r.m.id, name)).toEqual({ text: 'Waiting for blocks', warn: false });
   });
 
   it('keeps hold of its load with no power, and goes on when it is back', () => {

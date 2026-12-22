@@ -2,7 +2,7 @@ import { TUNING as T } from '../data/tuning';
 import { PLACED, placedMaterial, type BlockLookup, type BlockPos } from '../voxel/blocks';
 import type { Drop, Drops, Pickup } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import { DIRS, NO_POWER, type Base, type Belt, type Module } from './base';
+import { DIRS, NO_POWER, linkBelts, type Base, type Belt, type Module } from './base';
 import type { BeltNet } from './belts';
 import { SMALL_YARD, type Cell, type Yard, type YardItem, type YardWorld } from './yard';
 import { padPart, toWorld, toYard, trayAt } from './yardPlace';
@@ -22,10 +22,30 @@ function trayOf(base: Base, x: number, y: number, z: number): number {
   return -1;
 }
 
-/** The yard a belt metre points into the tray of, if it is a run's end; −1 for none. */
-const feeds = (base: Base, b: Belt): number => (b.up ? -1 : trayOf(base, b.x + DIRS[b.dir][0], b.y, b.z + DIRS[b.dir][1]));
 /** The yard a belt metre starts beside the tray of and leads away from; −1 for none. */
 const leaves = (base: Base, b: Belt): number => trayOf(base, b.x - DIRS[b.dir][0], b.y, b.z - DIRS[b.dir][1]);
+/**
+ * The yard a belt metre feeds, if it is a run's end: the one whose tray it points into, else one whose tray it touches
+ * with a side, unless it is a belt out itself; −1 for none.
+ */
+function feeds(base: Base, b: Belt): number {
+  if (b.up) return -1;
+  const into = trayOf(base, b.x + DIRS[b.dir][0], b.y, b.z + DIRS[b.dir][1]);
+  if (into >= 0 || leaves(base, b) >= 0) return into;
+  const side = trayOf(base, b.x + DIRS[b.dir][1], b.y, b.z + DIRS[b.dir][0]);
+  return side >= 0 ? side : trayOf(base, b.x - DIRS[b.dir][1], b.y, b.z - DIRS[b.dir][0]);
+}
+const fedYards = new WeakMap<Base, { rev: number; ids: Set<number> }>();
+/** Whether any belt ends at a yard's tray. Worked out again only when the base changes. */
+function isFed(base: Base, id: number): boolean {
+  let f = fedYards.get(base);
+  if (!f || f.rev !== base.revision) {
+    const { next } = linkBelts(base.belts);
+    f = { rev: base.revision, ids: new Set(base.belts.filter((_, i) => next[i] < 0).map((b) => feeds(base, b))) };
+    fedYards.set(base, f);
+  }
+  return f.ids.has(id);
+}
 /** Whether the end at index i of the base's belts feeds a yard. */
 export const yardFedBy = (base: Base, i: number): boolean => base.yards.size > 0 && feeds(base, base.belts[i]) >= 0;
 
@@ -210,6 +230,9 @@ export class YardWork {
   }
 }
 
+/** No belt brings anything: the usual slip is one that stops short of the tray, or runs on past it. */
+export const NO_IN = 'No belt ends at the tray';
+
 /** What a yard is doing, for its screen; `warn` lights its lamp amber. `name` names an item. */
 export function yardLine(base: Base, id: number, name: (i: { kind: 'block'; material: number } | { kind: 'ore'; slot: number }) => string): { text: string; warn: boolean } {
   const y = base.yards.get(id)!;
@@ -222,5 +245,6 @@ export function yardLine(base: Base, id: number, name: (i: { kind: 'block'; mate
   if (o) return { text: `Sending ${name(o.item)}: ${o.left} left`, warn: false };
   if (y.refused) return { text: `Full: no room for ${name(y.refused)}`, warn: true };
   if (!base.yardPowered(id)) return { text: base.yardNoPower(id) ?? NO_POWER, warn: true };
-  return y.doing === 'stacking' ? { text: 'Stacking', warn: false } : { text: 'Waiting for blocks', warn: false };
+  if (y.doing === 'stacking') return { text: 'Stacking', warn: false };
+  return !isFed(base, id) ? { text: NO_IN, warn: true } : { text: 'Waiting for blocks', warn: false };
 }
