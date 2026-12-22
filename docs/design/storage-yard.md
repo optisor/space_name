@@ -34,7 +34,7 @@ Stage 1 keeps every size in data, so stage 3 adds buying and checks, not a new m
 | Medium tower arm | 19 × 19 m | 19 | 45 m | 7,695 | 10 kW |
 | Large tower arm | 27 × 27 m | 43 | 60 m | 23,220 | 20 kW |
 | Rail crane, as it comes | 11 × 16 m | 6 | 12 m | 648 | 5 kW |
-| Each rail section more | + 4 m long | + 2 | 12 m | + 108 | the same |
+| Each rail section more | + 4 m long | + 2 | 12 m | + 216 | the same |
 
 - **Kit.** For now the lander's kit has one small tower arm, one rail crane and 6 spare rail sections. The medium and
   large arms show in the build menu with their pictures, locked.
