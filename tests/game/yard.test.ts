@@ -72,6 +72,20 @@ describe('the small yard', () => {
     expect(200 - feed.length).toBeGreaterThanOrEqual(90);
   });
 
+  it('waits for its mast to grow before the claw climbs past it, as over old tall towers', () => {
+    const w = new Pad(), y = new Yard(), feed = Array.from({ length: 9 }, () => block(3));
+    w.fill(0, 4, 30);
+    run(y, w, 90, feed, () => expect(y.h + T.yard.shoulder).toBeLessThanOrEqual(y.mast + 1e-9));
+    expect(w.blocks.size).toBe(279);
+    // The towers dug away while the claw is up: it still finishes.
+    y.give(block(3));
+    run(y, w, 8, []);
+    w.blocks.clear();
+    run(y, w, 90, []);
+    expect(w.blocks.size).toBe(1);
+    expect(y.mast).toBeLessThan(9);
+  });
+
   it('gives each material its own tower in one trip, and the last place takes the rest mixed', () => {
     const w = new Pad(), y = new Yard();
     run(y, w, 400, Array.from({ length: 27 }, (_, i) => block(1 + (i % 9))));

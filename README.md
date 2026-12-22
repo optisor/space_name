@@ -145,12 +145,12 @@ planets, which saves and goes straight to the planet list. Nothing moves while p
 | B | Build mode (on foot): B or Esc closes it |
 | Build mode: wheel, click | Choose on the build bar: the wheel slides the selector along the groups, a click opens one; the wheel slides along its pieces, a click chooses one |
 | Build mode: right mouse | Back: from placing to the pieces, from the pieces to the groups; from the groups it closes build mode |
-| Placing: wheel or R | Turn the ghost (machines 15°, a hatch or a belt a quarter turn) |
+| Placing: wheel or R | Turn the ghost (machines 15°, a hatch, a belt or a storage yard a quarter turn) |
 | Placing: left mouse | Place the ghost (green) from the kit; red shows why not |
 | X | In build mode, take the piece you point at (it glows, with its name) back into the kit |
 | M | In build mode, move the piece you point at: click sets it down, right-click or Esc puts it back |
 | E at the builder unit | Open its screen (E or Esc closes it) |
-| E at a machine, battery, solar array or lift's screen | Open its full screen with its controls (E or Esc closes it) |
+| E at a machine, battery, solar array, storage yard or lift's screen | Open its full screen with its controls (E or Esc closes it) |
 | E at a hatch | Cycle it (2 s) and step through |
 | ` | Debug panel: tool tier override, charge size and free building |
 
@@ -287,6 +287,14 @@ You build dwellings block by block from the planet's own ground. The design is i
   doesn't feed it. Its light is green while it has room and amber when full. Look at it and press E to open its screen; its Contents button opens its column
   on the equipment screen and move stacks between it, your backpack and the mule. Its contents are saved with the
   base. The design is in [docs/design/logistics.md](docs/design/logistics.md), section 3.
+- **Storage yard.** A huge tower arm that stacks what a belt brings into towers of real blocks, 3 × 3 m across and up to
+  30 m high: seven places, 1,890 blocks. The kit carries one (build mode, Moving things). It needs a flat 11 × 11 m pad:
+  the ghost colours each cell green, red (dig) or yellow (fill). Wire its control post to a network (5 kW while it
+  moves), and lay a belt that ends at its tray. It gives each material its own tower, the last free place takes the rest
+  mixed, and ore goes into a steel bin (100 t). At the post, E opens its computer: the pad from above, what it holds, and
+  Send, which brings blocks back to the tray and out on a belt laid from the tray's front. It waits for you and the
+  mule, and folds in a storm. X takes the machine back and leaves the towers. The design is in
+  [docs/design/storage-yard.md](docs/design/storage-yard.md).
 - **Equipment screens.** Each battery, water extractor, oxygen generator, storage unit, solar array and lift shows its
   status on a green screen: on its body, on a stand under a solar array's panel, and on a lift's tower at the highest
   floor you can stand on beside it (up at the ground when the lift's top stop is down a pit), else at eye height

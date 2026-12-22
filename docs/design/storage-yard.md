@@ -36,8 +36,8 @@ Stage 1 keeps every size in data, so stage 3 adds buying and checks, not a new m
 | Rail crane, as it comes | 11 × 16 m | 6 | 12 m | 648 | 5 kW |
 | Each rail section more | + 4 m long | + 2 | 12 m | + 216 | the same |
 
-- **Kit.** For now the lander's kit has one small tower arm, one rail crane and 6 spare rail sections. The medium and
-  large arms show in the build menu with their pictures, locked.
+- **Kit.** For now the lander's kit has one small tower arm; stage 2 adds one rail crane and 6 spare rail sections. The
+  medium and large arms join the build menu in stage 3.
 - **Menu.** They are in "Moving things".
 
 ## The pad
@@ -45,7 +45,8 @@ Stage 1 keeps every size in data, so stage 3 adds buying and checks, not a new m
 - **Flat.** Every cell of the pad must be full, solid ground with its top at one height: dug level, or filled with
   placed blocks. Natural ground that fills a cell only partly is not flat enough.
 - **Shown while placing.** The ghost colours each cell: green is right, red is too high (dig), yellow is too low (fill).
-  The hint counts them: "Not level: dig 14, fill 6". The level is that of the cell you aim at.
+  The hint counts them: "Not level: dig 14, fill 6". The level is that of the cell you aim at, and
+  the pad lies ahead of you from that cell, so you see all of it.
 - **Clear.** The machine's foot, tray, computer and lanes must have nothing over them. A tower's place may already hold
   placed blocks, so a new machine set where an old one stood takes over its towers. All sizes use the same 4 m spacing,
   so a bigger arm does too.
@@ -61,7 +62,7 @@ Stage 1 keeps every size in data, so stage 3 adds buying and checks, not a new m
   through a tower.
 - **Nine at a time.** The claw carries up to nine blocks, a full layer.
 - **Speed.** Near the ground a round trip takes about 9 s, so it keeps up with a belt's one block a second. At 30 m it
-  takes about 22 s, and a full belt has to wait for it.
+  takes about 22 s, and a full belt has to wait for it. A load of several materials takes longer too, one stop for each.
 
 ## The rail crane
 
@@ -89,7 +90,7 @@ Stage 1 keeps every size in data, so stage 3 adds buying and checks, not a new m
 
 - The towers are ordinary placed blocks. You can climb them, dig them, build on them and shelter behind them.
 - Nothing is counted apart from the world: what a tower holds is what stands in its place. A block you dig out is gone
-  from the count, and the arm fills the hole with the next one. A block you put in a tower's place counts too.
+  from the count, and the arm fills the hole with the next one if it is open from above. A block you put in a tower's place counts too.
 - Nothing falls when a lower block is dug, as everywhere in the game.
 
 ## The computer and the power
@@ -103,11 +104,12 @@ Stage 1 keeps every size in data, so stage 3 adds buying and checks, not a new m
   down from the top of the tower to the tray, and they leave on the belt out. The screen counts them down; Cancel stops
   after the layer in the claw.
 - **From the mixed tower**, only the blocks in its top layer can be asked for.
-- **Belt out.** A belt that starts beside the tray and leads away from it. Without one, Send is greyed: "Lay a belt from
-  the tray". While it sends, what comes in waits.
+- **Belt out.** A belt that starts beside the tray, on its front side, and leads away from it. Without one, Send is
+  greyed: "Lay a belt from the tray". While it sends, what comes in waits. When that belt has nowhere to unload, the
+  screen says "The belt out is full", and Cancel puts what is left on the tray away again.
 - **Nothing takes from it by itself.** The builder unit, the storage units' arms and orders from the capsule leave the
   yard alone.
-- **Switches.** Power on or off, and priority, as on other machines.
+- **Switches.** Power on or off. It has no priority: like a lift, it takes its power only through a wire to its post.
 - **No power.** It stops where it is and keeps hold of its load.
 
 ## Safety and weather

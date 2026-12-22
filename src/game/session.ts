@@ -35,6 +35,7 @@ import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
 import { replacesGround } from '../voxel/tools';
+import { PLACED } from '../voxel/blocks';
 import { NO_OWNER, type Drop, type Drops, type Pickup } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import { poseArm } from './armModel';
@@ -930,6 +931,7 @@ export class GameSession {
     this.arms = new BaseArms(p.meta.geology.commodities);
     this.yardWork.reset();
     this.yardGround = null;
+    this.padSeen.clear();
     this.groundItems = new GroundItems(this.dropSolid, typeOf(p).gravity);
     if (r && r.pad === this.pad && r.groundItems) this.groundItems.restore(r.groundItems);
     this.setChest();
@@ -2563,13 +2565,27 @@ export class GameSession {
     }), true);
   }
 
-  /** How a storage yard's pad reads a cell (storage yard design, "The pad"). */
+  /**
+   * How a storage yard's pad reads a cell (storage yard design, "The pad"). What the undug ground is there never
+   * changes, so it is sampled once: a ghost on the move asks for hundreds of cells.
+   */
   private readonly padCell = (x: number, y: number, z: number): PadCell => {
+    const dig = this.scene.dig;
+    if (!dig) return 'unknown';
+    const st = dig.blocks.state(x, y, z);
+    if (st !== 0) return st >= PLACED ? 'block' : 'open';
+    const key = ((x + 32768) * 65536 + z + 32768) * 2048 + y + 1024, seen = this.padSeen.get(key);
+    if (seen) return seen;
     const c = this.yardCell;
     c.x = x; c.y = y; c.z = z;
-    const b = this.scene.dig?.info(c) ?? null;
-    return !b ? 'unknown' : !b.exists ? 'open' : b.placed ? 'block' : b.surface ? 'part' : 'full';
+    const b = dig.info(c);
+    if (!b) return 'unknown';
+    if (this.padSeen.size > 50000) this.padSeen.clear();
+    const cell = !b.exists ? 'open' : b.surface ? 'part' : 'full';
+    this.padSeen.set(key, cell);
+    return cell;
   };
+  private readonly padSeen = new Map<number, PadCell>();
 
   private readonly yardColour = (i: YardItem): number => itemColour(i, this.planet?.meta.geology.commodities ?? []);
 

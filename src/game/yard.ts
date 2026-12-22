@@ -188,6 +188,8 @@ export class Yard {
   grip = 0;
   private readonly path: Leg[] = [];
   private since = 0;
+  /** S since the last item left, while one waits to. */
+  private held = 0;
   private scanAt = 0;
   private sinceScan = 0;
   private scanned = false;
@@ -275,7 +277,20 @@ export class Yard {
   sent(): void {
     const i = this.tray.findIndex((t) => t.out);
     if (i >= 0) this.tray.splice(i, 1);
+    this.held = 0;
     this.dirty = true;
+  }
+
+  /** What is on its way out and how many are still to go onto the belt; null for nothing. */
+  outgoing(): YardRequest | null {
+    const item = this.request?.item ?? (this.bringing && this.claw.length ? orderOf(this.claw[0]) : null) ?? (this.sending ? orderOf(this.leaving()!) : null);
+    if (!item) return null;
+    return { item, left: (this.request?.left ?? 0) + (this.bringing ? this.claw.length : 0) + this.tray.filter((t) => t.out).length };
+  }
+
+  /** Whether what waits to leave has waited so long that the belt out must be full. */
+  get jammed(): boolean {
+    return this.sending && this.held > Y.jam;
   }
 
   /** All it holds, blocks by number first, then ore. */
@@ -314,9 +329,11 @@ export class Yard {
     for (const t of this.tray) t.out = false;
   }
 
-  /** Stops the request: what the claw already has still comes. */
+  /** Stops the request: what the claw already has still comes. With nothing more asked for, what waits on the tray is put away again. */
   cancel(): void {
+    if (!this.request) this.keep();
     this.request = null;
+    this.held = 0;
     this.dirty = true;
   }
 
@@ -503,7 +520,10 @@ export class Yard {
 
   /** Moves on by dt seconds. `on`: switched on; `powered`: its network gives it what it draws. */
   step(dt: number, w: YardWorld, on: boolean, powered: boolean): void {
-    const goal = Math.max(Y.mastLeast, this.safe() + Y.shoulder + 0.5);
+    // Over every tower, and over wherever the claw is and is going.
+    let need = Math.max(this.safe(), this.h);
+    for (const l of this.path) need = Math.max(need, l.h);
+    const goal = Math.max(Y.mastLeast, need + Y.shoulder + 0.5);
     this.mast += Math.max(-Y.mastGrows * dt, Math.min(Y.mastGrows * dt, goal - this.mast));
     if (!w.ready()) {
       this.doing = 'far';
@@ -517,6 +537,7 @@ export class Yard {
       this.scanned = true;
     }
     this.since += dt;
+    this.held = this.sending ? this.held + dt : 0;
     this.sinceScan += dt;
     if (this.sinceScan >= Y.scanEvery) {
       this.sinceScan = 0;
@@ -549,7 +570,11 @@ export class Yard {
         return;
       }
       const l = this.path[0];
-      // The mast is grown to before the claw goes higher than it reaches.
+      // The claw climbs no faster than its mast is tall: the shoulder rides on it.
+      if (l.h > this.h + 1e-9 && l.h + Y.shoulder > this.mast) {
+        this.doing = this.request || this.bringing ? 'fetching' : 'stacking';
+        return;
+      }
       if (this.under(l, w)) {
         this.doing = 'body';
         return;

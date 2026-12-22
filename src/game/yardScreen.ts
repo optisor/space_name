@@ -19,7 +19,7 @@ export interface YardView {
   /** Whether a belt leaves the tray. */
   out: boolean;
   /** What is being sent and how many are still to come; null for nothing asked. */
-  sending: { name: string; left: number } | null;
+  sending: { name: string; left: number; jammed: boolean } | null;
 }
 
 const keyOf = (i: OrderItem): string => (i.kind === 'block' ? `b${i.material}` : `o${i.slot}`);
@@ -32,10 +32,11 @@ export function yardView(y: Yard, out: boolean, name: (i: OrderItem) => string, 
     const mixed = i === y.mixed, item: OrderItem = { kind: 'block', material: l.own };
     return { ...b, colour: mixed ? 0x6d6a78 : colour(item), name: mixed ? 'Mixed' : name(item), text: `${l.top} m` };
   });
+  const o = y.outgoing();
   return {
     places, out,
     things: y.holds().map((h) => ({ key: keyOf(h.item), item: h.item, name: name(h.item), count: h.count, ready: h.ready })),
-    sending: y.request ? { name: name(y.request.item), left: y.request.left } : null,
+    sending: o ? { name: name(o.item), left: o.left, jammed: y.jammed } : null,
   };
 }
 
@@ -44,7 +45,7 @@ export function askYard(base: Base, id: number, out: boolean, item: OrderItem, n
   const y = base.yards.get(id);
   if (!y) return 'No storage yard here';
   if (!out) return NO_OUT;
-  if (y.request) return 'Still sending the last request';
+  if (y.outgoing()) return 'Still sending the last request';
   return y.ask(item, n) > 0 ? null : 'None can be reached: only the top of a mixed tower can';
 }
 
@@ -193,6 +194,6 @@ export class YardPanel {
     this.cancel.disabled = !s;
     const n = t ? Math.min(t.ready, this.amount === 'all' ? t.ready : this.amount) : 0;
     setText(this.send, t && n > 0 && !s ? `Send ${n}` : 'Send');
-    setText(this.note, s ? `Sending ${s.name}: ${s.left} left` : !v.out ? NO_OUT : t && t.ready < 1 ? 'None on top to take' : '');
+    setText(this.note, s ? `Sending ${s.name}: ${s.left} left${s.jammed ? '. The belt out is full' : ''}` : !v.out ? NO_OUT : t && t.ready < 1 ? 'None on top to take' : '');
   }
 }

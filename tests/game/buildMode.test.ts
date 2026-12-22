@@ -52,6 +52,24 @@ const colourOf = (o: THREE.Object3D): number => {
 };
 
 describe('build mode', () => {
+  it('lays a storage yard ahead of the aimed cell, in quarter turns, each pad cell in its own colour', () => {
+    const { b, added } = mode(), e = env();
+    e.padCell = (x, y) => (y < 0 ? (x === 21 ? 'part' : 'full') : 'open');
+    b.start(0.3);
+    b.choose(BUILD_KINDS.indexOf('yardarm'));
+    const p = b.update(0.016, new Base(), EYE, AT_GROUND, FLAT, e)!;
+    // Aimed at (20, 0, 0) looking along −z: its near edge's middle there, its mast 5 m on.
+    expect(p).toMatchObject({ kind: 'yardarm', x: 20.5, y: 0, z: -4.5, yaw: 0, why: 'Not level: fill 11' });
+    const pad: number[] = [];
+    added[0].traverse((c) => {
+      if (c instanceof THREE.Mesh && !(c.material as THREE.MeshBasicMaterial).depthTest) pad.push((c.material as THREE.MeshBasicMaterial).color.getHex());
+    });
+    expect(pad).toHaveLength(121);
+    expect(pad.filter((c) => c === 0xffd23a)).toHaveLength(11);
+    b.turn(1);
+    expect(b.yaw).toBeCloseTo(Math.PI / 2, 9);
+  });
+
   it('refuses a vent tap away from a vent, and snaps it onto one (surface decor design, 8)', () => {
     const { b } = mode();
     b.start(0);

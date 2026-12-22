@@ -5,7 +5,7 @@ import { ModelMaterials } from '../../src/game/itemModels';
 import { buildModule } from '../../src/game/moduleModels';
 import { machineMount } from '../../src/game/screenMounts';
 import { SMALL_YARD, Yard } from '../../src/game/yard';
-import { BIN_HEIGHT, poseYard } from '../../src/game/yardModel';
+import { BIN_HEIGHT, poseSample, poseYard } from '../../src/game/yardModel';
 
 const colour = () => 0x808080;
 const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
@@ -60,5 +60,13 @@ describe("the storage yard's model", () => {
     expect(v.bin.position.x).toBe(SMALL_YARD.bays[2].x);
     expect(v.ore.position.y).toBeLessThan(BIN_HEIGHT);
     expect(v.grip).toBe(1);
+  });
+
+  it('is pictured whole on its card: nothing of its mast under the floor widens the frame', () => {
+    const mats = new ModelMaterials(), m = buildModule('yardarm', mats);
+    poseSample(m.yard!, mats, 0x9a9186);
+    const box = new THREE.Box3().setFromObject(m.body);
+    expect(box.min.y).toBeGreaterThan(-0.1);
+    expect(box.max.y).toBeLessThan(10);
   });
 });

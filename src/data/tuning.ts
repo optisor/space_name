@@ -465,6 +465,7 @@ export const TUNING = {
     mastLeast: 6.5,     // m, the mast's height with no towers
     mastGrows: 1,       // m/s the mast grows and shrinks
     binKg: 100000,      // most ore a yard's steel bin holds
+    jam: 4,             // s a block waits to leave before the screen says the belt out is full
     scanEvery: 0.25,    // s between looks at a tower's blocks, one tower at a time
     foldWind: 0.7,      // share of the world's strongest wind at which it starts nothing new
   },

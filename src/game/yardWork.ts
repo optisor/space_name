@@ -217,8 +217,9 @@ export function yardLine(base: Base, id: number, name: (i: { kind: 'block'; mate
   if (y.wants && !base.yardPowered(id)) return { text: base.yardNoPower(id) ?? NO_POWER, warn: true };
   if (y.doing === 'body') return { text: 'Waiting: someone is under the arm', warn: true };
   if (y.doing === 'storm') return { text: 'Folded: too windy', warn: true };
-  if (y.request) return { text: `Sending ${name(y.request.item)}: ${y.request.left} left`, warn: false };
-  if (y.sending) return { text: 'Sending the last of it', warn: false };
+  if (y.jammed) return { text: 'The belt out is full', warn: true };
+  const o = y.outgoing();
+  if (o) return { text: `Sending ${name(o.item)}: ${o.left} left`, warn: false };
   if (y.refused) return { text: `Full: no room for ${name(y.refused)}`, warn: true };
   if (!base.yardPowered(id)) return { text: base.yardNoPower(id) ?? NO_POWER, warn: true };
   return y.doing === 'stacking' ? { text: 'Stacking', warn: false } : { text: 'Waiting for blocks', warn: false };

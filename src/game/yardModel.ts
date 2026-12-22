@@ -57,9 +57,9 @@ export interface YardModel {
 
 /** One metre of lattice: its four posts, a ring and a brace on each side; `PER` boxes, bottom metre first. */
 const PER = 12;
-function lattice(): THREE.BufferGeometry {
+function lattice(high: number): THREE.BufferGeometry {
   const list: Bar[] = [], o = MAST_HALF - 0.08, w = 2 * o, tilt = Math.atan2(1, w), long = Math.hypot(1, w);
-  for (let i = 0; i <= Math.ceil(MAST_MOST); i++) {
+  for (let i = 0; i <= high; i++) {
     const s = i % 2 ? 1 : -1;
     for (const x of [-o, o]) for (const z of [-o, o]) list.push([0.14, 1, 0.14, x, i + 0.5, z]);
     for (const k of [-o, o]) {
@@ -93,7 +93,7 @@ export function buildYard(g: THREE.Group, m: ModelMaterials): YardModel {
   part(bars(slats), dark, g);
   part(bars([[w - 0.1, 0.22, 0.03, 0, 1.75, w / 2 - 0.07], [w - 0.1, 0.22, 0.03, 0, 1.75, -w / 2 + 0.07]]), arm, g);
   part(marks(), yellow, g);
-  const mast = part(lattice(), steel, g), cap = part(bars([[1.1, 0.16, 1.1, 0, 0.08, 0], [0.5, 0.3, 0.5, 0, 0.3, 0]]), trim, g);
+  const mast = part(lattice(Math.ceil(MAST_MOST)), steel, g), cap = part(bars([[1.1, 0.16, 1.1, 0, 0.08, 0], [0.5, 0.3, 0.5, 0, 0.3, 0]]), trim, g);
   // The collar and the arm.
   const collar = new THREE.Group(), upper = new THREE.Group(), fore = new THREE.Group(), wrist = new THREE.Group(), claw = new THREE.Group();
   g.add(collar);
@@ -216,5 +216,10 @@ export function poseSample(m: YardModel, mats: ModelMaterials, colour: number): 
   }
   setJaws(m, 1);
   setYardLight(m, 'ok');
-  poseArm(m, 0.5, 5, 3.4, 7.4);
+  poseArm(m, 0.5, 5, 3.4, 8);
+  // Only the mast that shows, so the picture is framed round the machine and not the length under its foot.
+  m.mast.geometry.dispose();
+  m.mast.geometry = lattice(7);
+  m.mast.position.y = 0;
+  for (const o of [...m.tray, m.bin]) o.removeFromParent();
 }

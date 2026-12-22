@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BaseArms } from '../../src/game/arms';
 import { Base } from '../../src/game/base';
-import { YardWork, yardFedBy, type YardGround } from '../../src/game/yardWork';
+import { YardWork, yardFedBy, yardLine, type YardGround } from '../../src/game/yardWork';
 import { planYard } from '../../src/game/yardPlan';
 import { toWorld } from '../../src/game/yardPlace';
 import { DigSession } from '../../src/scene/digSession';
@@ -31,7 +31,7 @@ function rig(yaw = 0, out = true) {
     takeLayer: (at) => (at.every((c) => grid.has(key(c))) ? (at.forEach((c) => grid.delete(key(c))), true) : false),
   };
   const y = base.yards.get(m.id)!;
-  let fed = 0, off = 0;
+  let fed = 0, off = 0, taking = true;
   const run = (s: number, feed = 0) => {
     for (let t = 0; t < s; t += DT) {
       base.step(DT, 0, () => 0);
@@ -45,11 +45,11 @@ function rig(yaw = 0, out = true) {
       }
       work.step(DT, base, net, drops, g);
       // Whatever reaches the belt out's end is taken off it.
-      if (out) { const d = net.endRider(base.belts.length - 1); if (d && net.release(d, 78)) (drops.take(d.id), off++); }
+      if (out && taking) { const d = net.endRider(base.belts.length - 1); if (d && net.release(d, 78)) (drops.take(d.id), off++); }
       expect(grid.size + y.inHand().length + drops.items.length + off).toBe(fed);
     }
   };
-  return { base, m, y, grid, run, work, bat, arms, count: () => ({ fed, off }) };
+  return { stopTaking: () => (taking = false), base, m, y, grid, run, work, bat, arms, count: () => ({ fed, off }) };
 }
 
 describe('a storage yard on its belts', () => {
@@ -62,6 +62,24 @@ describe('a storage yard on its belts', () => {
     r.run(40);
     expect(r.count().off).toBe(9);
     expect(r.grid.size).toBe(18);
+  });
+
+  it('says when the belt out is full, and puts what waits away again on Cancel', () => {
+    const r = rig();
+    r.run(60, 27);
+    expect(r.y.ask({ kind: 'block', material: 3 }, 9)).toBe(9);
+    // Nothing takes from the belt out's end now: it fills.
+    r.stopTaking();
+    r.run(40);
+    expect(r.y.jammed).toBe(true);
+    expect(yardLine(r.base, r.m.id, () => 'Basalt')).toEqual({ text: 'The belt out is full', warn: true });
+    const left = r.y.outgoing()!.left;
+    expect(left).toBeGreaterThan(0);
+    r.y.cancel();
+    expect(r.y.outgoing()).toBeNull();
+    r.run(40);
+    expect(r.y.inHand()).toHaveLength(0);
+    expect(r.grid.size).toBe(18 + left);
   });
 
   it("is fed by its belt's end alone, which no storage arm takes from", () => {

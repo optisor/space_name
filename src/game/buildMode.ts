@@ -17,7 +17,8 @@ import {
 } from './moduleModels';
 import type { Solidity } from './player';
 import type { Cell } from './rooms';
-import { planYard, type YardEnv, type YardPlacement } from './yardPlan';
+import { SMALL_YARD } from './yard';
+import { planYard, snapYard, type YardEnv, type YardPlacement } from './yardPlan';
 
 const B = T.base;
 const STEP = (B.turnStep * Math.PI) / 180;
@@ -92,6 +93,15 @@ export function aimUpBeltCell(base: Base, eye: Vec3, dir: Vec3, reach: number, g
   if (!hit || hit.piece.kind !== 'belt' || !hit.piece.belt.up || !inSight(hit.t, groundDist)) return ground;
   const b = hit.piece.belt;
   return { x: b.x, y: b.y, z: b.z };
+}
+
+/**
+ * The middle of a storage yard's pad for an aimed point: the pad lies away from you from the aimed cell, the middle of
+ * its near edge, at that cell's level, so you see all of it and don't stand on it.
+ */
+export function padAhead(aim: Vec3, dir: Vec3): Vec3 {
+  const h = SMALL_YARD.half, x = Math.abs(dir.x) > Math.abs(dir.z);
+  return { x: aim.x + (x ? Math.sign(dir.x) * h : 0), y: aim.y, z: aim.z + (x ? 0 : Math.sign(dir.z) * h) };
 }
 
 /** A belt metre's direction from the build yaw: the way you face (the view's yaw turns −z, its heading being yaw + π). */
@@ -224,6 +234,8 @@ export class BuildMode {
       this.last.rev = -1;
       return null;
     }
+    // A yard is planned again only when the aim reaches another cell: it reads the ground under its whole pad.
+    if (kind === 'yardarm') hit = snapYard(padAhead(hit, dir), this.yaw);
     const l = this.last;
     const moved = Math.hypot(hit.x - l.x, hit.y - l.y, hit.z - l.z) > 0.05;
     if (moved || this.yaw !== l.yaw || kind !== l.kind || base.revision !== l.rev || this.since >= B.recheck) {
