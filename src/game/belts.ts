@@ -124,6 +124,11 @@ export class BeltNet {
   private prog = new Float64Array(0);
   /** Each metre's rider's order tag (capsule ordering, 7): the order line it is sent for, NO_ORDER for none. */
   private tag = new Int32Array(0);
+  /** Seconds a metre's rider has been hopping onto it (F to belt), −1 once it rides; and where it hopped from. */
+  private hopT = new Float64Array(0);
+  private hfx = new Float64Array(0);
+  private hfy = new Float64Array(0);
+  private hfz = new Float64Array(0);
   private drops: BeltDrops | null = null;
   /** Told of tagged riders put on, taken off and lost; null tells nobody. */
   tags: BeltTags | null = null;
@@ -162,6 +167,11 @@ export class BeltNet {
     this.rider = new Array<Drop | null>(n).fill(null);
     this.prog = new Float64Array(n);
     this.tag = new Int32Array(n).fill(NO_ORDER);
+    // A hop under way lands at once: the rider is placed on its metre below.
+    this.hopT = new Float64Array(n).fill(-1);
+    this.hfx = new Float64Array(n);
+    this.hfy = new Float64Array(n);
+    this.hfz = new Float64Array(n);
     belts.forEach((b, i) => {
       this.ax[i] = b.x + 0.5;
       this.az[i] = b.z + 0.5;
@@ -406,7 +416,63 @@ export class BeltNet {
 
   /** The rider waiting on an end, or null. */
   endRider(i: number): Drop | null {
-    return this.nxt[i] < 0 ? this.rider[i] ?? null : null;
+    return this.nxt[i] < 0 && this.hopT[i] < 0 ? this.rider[i] ?? null : null;
+  }
+
+  /** Whether metre i's rider is still hopping onto it (F to belt). */
+  hopping(i: number): boolean {
+    return i >= 0 && i < this.hopT.length && this.hopT[i] >= 0;
+  }
+
+  /**
+   * Where F puts a drop (F to belt): the flat or ramp metre whose top middle is nearest (x, y, z), within `reach`; when
+   * a rider is on it, the next free metre back up its run (at a join, the feeder carrying straight on, else the first),
+   * never an upright one. −1 when no flat or ramp metre is within reach, or that run is full back to its start.
+   * Allocates nothing.
+   */
+  freeNear(x: number, y: number, z: number, reach: number): number {
+    let best = -1, bd = reach * reach;
+    for (let i = 0; i < this.ids.length; i++) {
+      if (this.upm[i]) continue;
+      const dx = this.ax[i] - x, dy = this.ay[i] - y, dz = this.az[i] - z, d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 <= bd) (best = i, bd = d2);
+    }
+    for (let i = best, k = 0; i >= 0 && k < this.ids.length; k++) {
+      if (!this.rider[i]) return i;
+      i = this.upstream(i);
+    }
+    return -1;
+  }
+
+  /** The flat or ramp metre feeding metre i: one carrying straight on into it first, else its first feeder; −1 for none. */
+  private upstream(i: number): number {
+    const at = this.feedAt[i], c = this.feeds[i];
+    let out = -1;
+    for (let k = 0; k < c; k++) {
+      const f = this.feed[at + k];
+      if (this.upm[f]) continue;
+      if (this.along[f]) return f;
+      if (out < 0) out = f;
+    }
+    return out;
+  }
+
+  /**
+   * F puts a lying drop onto free flat or ramp metre i (F to belt): it is claimed and held by the belt at once, as the
+   * metre's rider at its start, and hops there over T.belts.hopTime in an arc before it rides on. A save while it hops
+   * keeps it as that rider. False when the metre is taken or upright, or the drop is held or another's.
+   */
+  hop(d: Drop, i: number, drops: Pick<Drops, 'claim' | 'hold' | 'owner'>): boolean {
+    if (i < 0 || i >= this.ids.length || this.upm[i] || this.rider[i] || d.held || d.flight >= 0) return false;
+    if (drops.owner(d.id) !== NO_OWNER || !drops.claim(d, BELT_OWNER) || !drops.hold(d, BELT_OWNER)) return false;
+    this.rider[i] = d;
+    this.prog[i] = 0;
+    this.tag[i] = NO_ORDER;
+    this.hopT[i] = 0;
+    this.hfx[i] = d.x;
+    this.hfy[i] = d.y;
+    this.hfz[i] = d.z;
+    return true;
   }
 
   /** Hands an end's waiting rider to an arm: its claim and hold move to `toKey` and it leaves the belt (a tagged one told `off`). */
@@ -426,6 +492,7 @@ export class BeltNet {
     if (!d) return;
     drops.letGo(d, BELT_OWNER);
     this.rider[i] = null;
+    this.hopT[i] = -1;
     const tag = this.tag[i];
     this.tag[i] = NO_ORDER;
     if (tag !== NO_ORDER) this.tags?.lost(tag);
@@ -444,6 +511,10 @@ export class BeltNet {
       let i = this.order[k];
       const d = this.rider[i];
       if (!d) continue;
+      if (this.hopT[i] >= 0) {
+        this.stepHop(d, i, dt);
+        continue;
+      }
       const j = this.nxt[i];
       if (j < 0) this.prog[i] = 0;
       else {
@@ -470,6 +541,24 @@ export class BeltNet {
       }
       this.place(i);
     }
+  }
+
+  /**
+   * Moves a hopping rider dt seconds on its arc (F to belt): straight from where it lay to its metre's start, lifted by
+   * T.belts.hopArc at the middle; at the end it rides.
+   */
+  private stepHop(d: Drop, i: number, dt: number): void {
+    // Frames summed to the hop's time land it, whatever their rounding.
+    const t = Math.min(1, (this.hopT[i] += dt) / T.belts.hopTime);
+    if (t >= 1 - 1e-9) {
+      this.hopT[i] = -1;
+      this.place(i);
+      return;
+    }
+    const tx = this.ax[i], ty = this.surface(i, 0.5) + T.blockDig.dropSize / 2, tz = this.az[i];
+    d.x = this.hfx[i] + (tx - this.hfx[i]) * t;
+    d.y = this.hfy[i] + (ty - this.hfy[i]) * t + 4 * T.belts.hopArc * t * (1 - t);
+    d.z = this.hfz[i] + (tz - this.hfz[i]) * t;
   }
 
   /** The feeder of join j whose rider has the turn: kept until it is in, else the next in the round with a rider; −1 for none. */

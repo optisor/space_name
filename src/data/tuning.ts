@@ -461,6 +461,9 @@ export const TUNING = {
     maxStep: 1.2,    // m, the most a link between two metres may rise or fall, floors counted
     upKit: 30,       // upright belt metres in the starter kit (mines stage 3)
     upRise: 0.6,     // share of a column's top metre spent rising to its lip before tipping forward onto the belt in front
+    fReach: 4,       // m from you to a belt metre within which F puts an aimed block or lump onto the belt, not the mule
+    hopTime: 0.5,    // s a block F puts on a belt takes to hop over to it
+    hopArc: 0.8,     // m the hop rises over the straight line between where it lay and the belt's top, at its middle
   },
   // The lift (mines design, 4): a 1 m cage up a shaft, laid with one click from its floor to one above the surface.
   lift: {

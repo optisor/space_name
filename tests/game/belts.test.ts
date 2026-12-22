@@ -596,3 +596,131 @@ describe('dropped on a belt (solid things)', () => {
     expect(net.riderAt(0)).toBe(null);
   });
 });
+
+describe('F puts a drop onto a nearby belt (F to belt)', () => {
+  const ground = () => {
+    const drops = new Drops((_x, y) => (y < 0 ? 1 : -1), 1.6), net = new BeltNet();
+    drops.setLife(Infinity);
+    return { drops, net };
+  };
+  const lying = (drops: Drops, x: number, z: number) => {
+    drops.put([{ kind: 'block', material: GRANITE, slot: 0, tonnes: 0 }], [{ x, y: 0.6, z }]);
+    for (let k = 0; k < 120; k++) drops.step(FRAME, { x: 500, y: 500, z: 500 });
+    return drops.items[drops.items.length - 1];
+  };
+  const R = T.belts.fReach;
+
+  it('finds the flat metre nearest a point within reach, and none past it', () => {
+    const { drops, net } = ground();
+    net.load(row(6), drops);
+    expect(net.freeNear(3.4, 0, 2, R)).toBe(3);
+    expect(net.freeNear(0.2, 0, 1, R)).toBe(0);
+    expect(net.freeNear(3.5, 0, 0.5 + R + 0.5, R)).toBe(-1);
+  });
+
+  it('takes the next free metre upstream when the nearest is taken, and none when the run is full', () => {
+    const { drops, net } = ground();
+    net.load(row(3), drops);
+    net.accept(put(drops), 0, 7);
+    frames(net, drops, 150);
+    // The first rider waits on the end: the nearest metre (2) is taken, so 1.
+    expect(net.taken(2)).toBe(true);
+    expect(net.freeNear(2.5, 0, 1.5, R)).toBe(1);
+    net.accept(put(drops), 0, 7);
+    frames(net, drops, 60);
+    expect(net.freeNear(2.5, 0, 1.5, R)).toBe(0);
+    net.accept(put(drops), 0, 7);
+    expect(net.freeNear(2.5, 0, 1.5, R)).toBe(-1);
+  });
+
+  it('never picks an upright metre: the nearest flat one within reach instead', () => {
+    const { drops, net } = ground();
+    net.load([{ ...belt(0, 0, 0, 1), up: true }, belt(2, 0, 0, 1), belt(3, 0, 0, 1)], drops);
+    expect(net.freeNear(0.5, 0, 1, R)).toBe(1);
+    expect(net.freeNear(0.5, 0, 1, 1.5)).toBe(-1);
+  });
+
+  it('hops a lying drop over in an arc in hopTime, then it rides on from that metre', () => {
+    const { drops, net } = ground();
+    net.load(row(4), drops);
+    const d = lying(drops, 1.5, 2.5);
+    const i = net.freeNear(1.5, 0, 2.5, R);
+    expect(i).toBe(1);
+    const y0 = d.y;
+    expect(net.hop(d, i, drops)).toBe(true);
+    expect(d.held).toBe(true);
+    expect(drops.owner(d.id)).toBe(BELT_OWNER);
+    expect(net.taken(1)).toBe(true);
+    expect(net.hopping(1)).toBe(true);
+    // Half way, it is over the straight line between where it lay and the belt's top.
+    const n = Math.round(T.belts.hopTime / FRAME);
+    frames(net, drops, Math.round(n / 2));
+    const top = net.surface(1, 0.5) + T.blockDig.dropSize / 2;
+    expect(d.z).toBeGreaterThan(0.5);
+    expect(d.z).toBeLessThan(2.5);
+    expect(d.y).toBeGreaterThan((y0 + top) / 2 + 0.2);
+    // An end's arm is not offered it while it hops.
+    frames(net, drops, n - Math.round(n / 2));
+    expect(net.hopping(1)).toBe(false);
+    expect(d.x).toBeCloseTo(1.5, 6);
+    expect(d.z).toBeCloseTo(0.5, 6);
+    expect(d.y).toBeCloseTo(top, 6);
+    frames(net, drops, 60 * 3);
+    expect(net.endRider(3)).toBe(d);
+  });
+
+  it('does not move on, nor hand to an end, while it hops', () => {
+    const { drops, net } = ground();
+    net.load(row(1), drops);
+    const d = lying(drops, 0.5, 2);
+    expect(net.hop(d, 0, drops)).toBe(true);
+    net.step(FRAME, drops);
+    expect(net.endRider(0)).toBe(null);
+    frames(net, drops, Math.ceil(T.belts.hopTime / FRAME) + 1);
+    expect(net.endRider(0)).toBe(d);
+  });
+
+  it('refuses a taken metre, a claimed drop and an upright metre', () => {
+    const { drops, net } = ground();
+    net.load([...row(2), { ...belt(5, 0, 0, 1), up: true }], drops);
+    net.accept(put(drops), 0, 7);
+    const d = lying(drops, 0.5, 2);
+    expect(net.hop(d, 0, drops)).toBe(false);
+    expect(net.hop(d, 2, drops)).toBe(false);
+    drops.claim(d, 9);
+    expect(net.hop(d, 1, drops)).toBe(false);
+    expect(d.held).toBeFalsy();
+  });
+
+  it('a save mid-hop keeps it once, as a rider at its metre', () => {
+    const { drops, net } = ground();
+    const belts = row(3);
+    net.load(belts, drops);
+    const d = lying(drops, 1.5, 2.5);
+    net.hop(d, 1, drops);
+    frames(net, drops, 10);
+    // Not among the lying drops a save keeps; among the riders, at the start of its metre.
+    expect(drops.saved()).toHaveLength(0);
+    const saved = JSON.parse(JSON.stringify(net.riders()));
+    expect(saved).toEqual([{ id: belts[1].id, item: { kind: 'block', material: GRANITE }, progress: 0 }]);
+    for (const r of saved) belts.find((t) => t.id === r.id)!.rider = { item: r.item, progress: r.progress };
+    const again = ground();
+    again.net.load(belts, again.drops);
+    expect(again.drops.items).toHaveLength(1);
+    expect(again.net.riderAt(1)).toBe(again.drops.items[0]);
+    expect(again.net.hopping(1)).toBe(false);
+  });
+
+  it('the belts laid again mid-hop: it lands at once as a rider of its metre', () => {
+    const { drops, net } = ground();
+    const belts = row(3);
+    net.load(belts, drops);
+    const d = lying(drops, 1.5, 2.5);
+    net.hop(d, 1, drops);
+    frames(net, drops, 5);
+    net.rebuild(belts);
+    expect(net.hopping(1)).toBe(false);
+    expect(net.riderAt(1)).toBe(d);
+    expect(d.z).toBeCloseTo(0.5, 6);
+  });
+});
