@@ -27,7 +27,8 @@ export function rolls(field: DecorField, id: number): boolean {
 
 /**
  * Whether a piece fits with its middle at (x, z), coming from ground height fromY: the ground there rises no more than
- * rise × its radius, has ground under it, and nothing solid, no other decor and not the walker touch its footprint.
+ * rise × its radius, has ground under it, and nothing solid, no decor as tall as it or taller (lower decor it rolls
+ * over: mountain decor design, 1) and not the walker touch its footprint.
  */
 export function rollRoom(field: DecorField, w: RollWorld, id: number, x: number, z: number, fromY: number, x0 = NaN, z0 = NaN): boolean {
   if (!field.locate(id)) return false;
@@ -40,7 +41,7 @@ export function rollRoom(field: DecorField, w: RollWorld, id: number, x: number,
     if (!(w.solid(px, gy + 0.1, pz) <= 0) || !(w.solid(px, gy + h * 0.6, pz) <= 0)) return false;
   }
   // Coming from (x0, z0): a neighbour it already touches only blocks a step towards it.
-  if (field.overlapsCloser(x0, z0, x, z, r, id)) return false;
+  if (field.overlapsCloser(x0, z0, x, z, r, id, Math.max(D.step, h))) return false;
   const b = w.body;
   return !(b && b.y < y + h && b.y + O.height > y && Math.hypot(b.x - x, b.z - z) < r + O.radius);
 }
@@ -85,7 +86,12 @@ export class Roller {
     }
   }
 
-  /** Rolls each rolling piece on by dt; those that stop settle (one change each), are listed in `stopped` and leave. */
+  /**
+   * Rolls each rolling piece on by dt (mountain decor design, 1): down the fall line it gains downhill × g sin θ,
+   * against its way it loses resist × g cos θ, and it goes no faster than top. It stops slower than stop on ground that
+   * holds it (downhill × tan θ no more than resist), with no room for its next step, or past far or time; those that
+   * stop settle (one change each), are listed in `stopped` and leave.
+   */
   step(field: DecorField, w: RollWorld, dt: number, stopped: number[]): void {
     stopped.length = 0;
     for (let i = this.list.length - 1; i >= 0; i--) {
@@ -95,11 +101,14 @@ export class Roller {
         this.list.splice(i, 1);
         continue;
       }
-      const x = field.arr[field.off + X], z = field.arr[field.off + Z], hw = field.world;
-      // Downhill pull along the ground's gradient, then rolling resistance against its way.
-      l.vx -= w.gravity * RL.downhill * (hw.height(x + 0.5, z) - hw.height(x - 0.5, z)) * dt;
-      l.vz -= w.gravity * RL.downhill * (hw.height(x, z + 0.5) - hw.height(x, z - 0.5)) * dt;
-      const v = Math.hypot(l.vx, l.vz), slowed = Math.max(0, v - RL.slow * dt);
+      const x = field.arr[field.off + X], z = field.arr[field.off + Z], hw = field.world, g = w.gravity;
+      // The ground's rise over a metre each way (tan θ along x and z), and the cosine of its slope.
+      const gx = hw.height(x + 0.5, z) - hw.height(x - 0.5, z), gz = hw.height(x, z + 0.5) - hw.height(x, z - 0.5);
+      const tan = Math.hypot(gx, gz), cos = 1 / Math.sqrt(1 + tan * tan);
+      // Down the fall line: (gx, gz) / tan θ × sin θ is (gx, gz) × cos θ.
+      l.vx -= g * RL.downhill * gx * cos * dt;
+      l.vz -= g * RL.downhill * gz * cos * dt;
+      const v = Math.hypot(l.vx, l.vz), slowed = Math.min(RL.top, Math.max(0, v - g * RL.resist * cos * dt));
       if (v > 0) {
         l.vx *= slowed / v;
         l.vz *= slowed / v;
@@ -108,7 +117,8 @@ export class Roller {
       const want = slowed * dt;
       const got = want > 0 ? this.slide(field, w, l.id, l.vx * dt, l.vz * dt, l.q) : 0;
       l.dist += got;
-      if (slowed < RL.stop || got < want * 0.999 || l.dist >= RL.far || l.time >= RL.time) {
+      const holds = RL.downhill * tan <= RL.resist;
+      if ((slowed < RL.stop && holds) || got < want * 0.999 || l.dist >= RL.far || l.time >= RL.time) {
         stopped.push(l.id);
         this.list.splice(i, 1);
         field.settle(l.id);

@@ -599,9 +599,11 @@ export const TUNING = {
     game: { player: 48, mule: 44, ms: 3, keep: 400, index: 4 },
     // Drawing rings by a chunk's nearest edge, m, and the smallest piece drawn in the middle and far rings, m.
     rings: { near: 48, mid: 150, midMin: 0.6, farMin: 1.5 },
-    // Rolling (design, 4): m clear of the walker, m/s² slowing, share of the slope's pull, m/s it stops under, m and s
-    // it rolls at most, pieces rolling at once, m per step, ground rise refused per step as a share of its radius.
-    roll: { skin: 0.05, slow: 1.2, downhill: 0.6, stop: 0.05, far: 4, time: 3, max: 8, step: 0.05, rise: 0.3 },
+    // Rolling (design, 4; mountain decor design, 1): m clear of the walker; a rolling ball's share of g sin θ down the
+    // fall line (5/7); rolling resistance as a share of g cos θ (it holds on ground under about 23°); m/s it stops under
+    // where the ground holds it, and m/s at most; m and s a roll lasts at most (a safety net); pieces rolling at once; m
+    // per step; ground rise refused per step as a share of its radius.
+    roll: { skin: 0.05, downhill: 0.714, resist: 0.3, stop: 0.05, top: 8, far: 1500, time: 240, max: 8, step: 0.05, rise: 0.3 },
     reach: 7,                // m, the laser and the visor read decor this far
     search: 2.5,             // m beyond a wreck's half length (1.2 m) within which E searches it, so 3.7 m from its middle
     metalNear: 400,          // m from a metal deposit meteorites are 4 times as common

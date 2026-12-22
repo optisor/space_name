@@ -63,7 +63,7 @@ describe('rolling (surface decor design, 4)', () => {
     for (let t = 0; t < RL.time + 1 && roll.list.length; t += 1 / 60) roll.step(f, w, 1 / 60, stopped);
     f.locate(id);
     const moved = f.arr[f.off + X] - x;
-    // Pushed 6 cm clear, then from 1.2 m/s slowing at 1.2 m/s²: about 0.66 m on the flat.
+    // Pushed 6 cm clear, then from 1.2 m/s slowing at 0.3 × 3.8 = 1.14 m/s²: about 0.69 m on the flat.
     expect(moved).toBeGreaterThan(0.45);
     expect(moved).toBeLessThan(0.85);
     expect(f.state.moved.has(id)).toBe(true);
@@ -93,15 +93,31 @@ describe('rolling (surface decor design, 4)', () => {
     expect(f.state.revision).toBe(rev + 1);
   });
 
-  it('runs on down a steep slope of a heavy world', () => {
-    // Falling 0.6 m a metre along +x: 3.8 × 0.6 × 0.6 = 1.37 m/s² downhill, more than its slowing.
+  it('gathers speed down ground steeper than it holds on', () => {
+    // Falling 0.6 m a metre along +x (31°): 3.8 × (0.714 sin θ − 0.3 cos θ) = 0.42 m/s² on the storm world.
     const slope = (x: number) => -0.6 * (x - 1000);
     const a = rollingRock(world(slope)), w = open(slope), roll = new Roller(), stopped: number[] = [];
     const px = a.x - a.r - T.onFoot.radius - 0.01;
     roll.nudge(a.f, w, px, slope(px), a.z, 1, 0, 1.2, 1 / 60);
-    for (let t = 0; t < RL.time + 1 && roll.list.length; t += 1 / 60) roll.step(a.f, w, 1 / 60, stopped);
+    for (let i = 0; i < 60; i++) roll.step(a.f, w, 1 / 60, stopped);
+    expect(roll.list.length).toBe(1);
+    expect(Math.hypot(roll.list[0].vx, roll.list[0].vz)).toBeGreaterThan(1.5);
     a.f.locate(a.id);
-    expect(a.f.arr[a.f.off + X] - a.x).toBeGreaterThan(1);
+    expect(a.f.arr[a.f.off + X] - a.x).toBeGreaterThan(1.2);
+  });
+
+  it('slows to a stop on gentle ground it holds on', () => {
+    // 15°: 3.8 × (0.714 sin θ − 0.3 cos θ) = −0.40 m/s², so from 1.2 m/s about 1.8 m.
+    const t = Math.tan((15 * Math.PI) / 180), slope = (x: number) => -t * (x - 1000);
+    const a = rollingRock(world(slope)), w = open(slope), roll = new Roller(), stopped: number[] = [];
+    const px = a.x - a.r - T.onFoot.radius - 0.01;
+    roll.nudge(a.f, w, px, slope(px), a.z, 1, 0, 1.2, 1 / 60);
+    for (let i = 0; i < 600 && roll.list.length; i++) roll.step(a.f, w, 1 / 60, stopped);
+    expect(roll.list.length).toBe(0);
+    a.f.locate(a.id);
+    const moved = a.f.arr[a.f.off + X] - a.x;
+    expect(moved).toBeGreaterThan(1.2);
+    expect(moved).toBeLessThan(2.6);
   });
 
   it('pushes a rock from the ground uphill of it even when the feet are above its top', () => {
@@ -123,10 +139,12 @@ describe('rolling (surface decor design, 4)', () => {
 
   it('lets a rock that touches a neighbour be pushed away from it, never into one', () => {
     const { f, id, x, z, r } = rollingRock(), w = open();
+    f.locate(id);
+    const own = f.arr[f.off + H];
     let knee = -1;
     for (let si = 46; si <= 54 && knee < 0; si++) for (let sk = 46; sk <= 54 && knee < 0; sk++) {
       const { data, ids } = f.liveSquare(si, sk, BIG);
-      for (let i = 0; i < ids.length; i++) if (ids[i] !== id && data[i * STRIDE + H] >= T.decor.step) { knee = ids[i]; break; }
+      for (let i = 0; i < ids.length; i++) if (ids[i] !== id && data[i * STRIDE + H] >= Math.max(T.decor.step, own)) { knee = ids[i]; break; }
     }
     expect(knee).toBeGreaterThanOrEqual(0);
     f.locate(knee);
@@ -142,30 +160,32 @@ describe('rolling (surface decor design, 4)', () => {
     expect(rollRoom(f, w, id, x + 0.3, z, 0, x, z)).toBe(false);
   });
 
-  it('rolls over a pebble but not a knee-high neighbour', () => {
+  it('rolls over a piece lower than itself but not one as tall or taller (mountain decor design, 1)', () => {
     const { f, id, x, z, r } = rollingRock(), w = open();
-    let pebble = -1, knee = -1;
+    f.locate(id);
+    const own = f.arr[f.off + H];
+    let lower = -1, taller = -1;
     for (let si = 46; si <= 54; si++) for (let sk = 46; sk <= 54; sk++) for (const pass of [BIG, SMALL] as const) {
       const { data, ids } = f.liveSquare(si, sk, pass);
       for (let i = 0; i < ids.length; i++) {
         const h = data[i * STRIDE + H];
         if (ids[i] === id) continue;
-        if (pebble < 0 && h < T.decor.step) pebble = ids[i];
-        else if (knee < 0 && h >= T.decor.step) knee = ids[i];
+        if (lower < 0 && h < own) lower = ids[i];
+        else if (taller < 0 && h >= Math.max(T.decor.step, own)) taller = ids[i];
       }
     }
-    expect(pebble).toBeGreaterThanOrEqual(0);
-    expect(knee).toBeGreaterThanOrEqual(0);
+    expect(lower).toBeGreaterThanOrEqual(0);
+    expect(taller).toBeGreaterThanOrEqual(0);
     const put = (n: number, ax: number) => {
       f.locate(n);
       const q = f.turnOf(n), reach = reachOf(f.arr, f.off);
       f.move(n, ax + r + reach + 0.1, z, q);
     };
     // The neighbour stands 10 cm clear of the rock's side; a 30 cm step towards it meets it.
-    put(pebble, x);
+    put(lower, x);
     expect(rollRoom(f, w, id, x + 0.3, z, 0, x, z)).toBe(true);
-    f.move(pebble, x + 100, z + 100, f.turnOf(pebble));
-    put(knee, x);
+    f.move(lower, x + 100, z + 100, f.turnOf(lower));
+    put(taller, x);
     expect(rollRoom(f, w, id, x + 0.3, z, 0, x, z)).toBe(false);
   });
 

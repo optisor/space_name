@@ -210,13 +210,13 @@ export class DecorField {
 
   /**
    * Whether a piece of radius r moved from (x0, z0) to (x, z) runs into a live piece other than `skip`: one whose
-   * footprint is within r of (x, z), at least a step tall, and nearer to it than it was at (x0, z0). Moving away from or along a piece it
-   * already touches is free; moving into one is not.
+   * footprint is within r of (x, z), at least `over` tall, and nearer to it than it was at (x0, z0). Moving away from
+   * or along a piece it already touches is free; moving into one is not.
    */
-  overlapsCloser(x0: number, z0: number, x: number, z: number, r: number, skip: number): boolean {
+  overlapsCloser(x0: number, z0: number, x: number, z: number, r: number, skip: number, over: number = D.step): boolean {
     for (const id of this.near(x, z, r, this.ids)) {
-      // Pieces under the walker's step-over height are rolled over.
-      if (id === skip || !this.locate(id) || this.arr[this.off + H] < D.step) continue;
+      // Pieces lower than `over` are rolled over (the walker's step, or a rolling piece's own height).
+      if (id === skip || !this.locate(id) || this.arr[this.off + H] < over) continue;
       const ox = this.arr[this.off + X], oz = this.arr[this.off + Z];
       // With no start (NaN) any piece within reach blocks.
       if (x0 !== x0 || Math.hypot(ox - x, oz - z) < Math.hypot(ox - x0, oz - z0) - 1e-6) return true;
