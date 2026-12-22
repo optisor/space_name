@@ -67,7 +67,8 @@ Brick, glass and cut stone seal. A floor on regolith ground leaks: lay a brick o
   - Each card has "Make 1", "Make 10" and "Make all".
   - It shows a queue, the tray and a "Take all" button.
   - It has the base network status: power, water, oxygen and each machine.
-- **Inputs** are taken, in order, from the backpack, then from the near mule, then from the lander hold if the lander
+- **Inputs** are taken, in order, from the backpack, then from the near mule (both only while you stand beside the
+  builder, so a waiting job never empties the mule while you work elsewhere), then from the lander hold if the lander
   is within 30 m.
 
 | Recipe | Takes | Gives | Time (real seconds) |
