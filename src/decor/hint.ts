@@ -59,6 +59,8 @@ export function decorHint(kind: number, h: number, x: number, z: number, c: Hint
     case KIND.glass: return `Impact glass: melt thrown out by a fresh crater${c.palette.includes('moonglass') ? '. Moon glass inside' : ''}`;
     case KIND.concretion: return `Iron concretion: it grew in groundwater in the sandstone. ${c.palette.includes('stormpearl') ? 'Storm pearl' : 'Iron'} inside`;
     case KIND.sulfur: return "Sulfur crust: the vent's gas left it";
+    case KIND.crag: return `Crag: ${lower(MATERIALS[WORLD_ROCK[c.typeId]].name)} harder than the slope round it, left standing as the slope wore back`;
+    case KIND.bomb: return 'Lava bomb: a blob of lava the volcano threw, cooled in the air. Basalt';
     default: return 'Salt-stained ice: brine welled up through the chaos here and froze';
   }
 }

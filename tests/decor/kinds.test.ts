@@ -3,13 +3,14 @@ import { DENSITY } from '../../src/data/densities';
 import { TUNING as T } from '../../src/data/tuning';
 import { lightStone } from '../../src/data/recipes';
 import { BOX, COLUMN, CONE, DOME, KIND, KINDS, NONE, WORLD_ROCK, materialOf, oreOf } from '../../src/decor/kinds';
+import { groupYield } from '../../src/decor/yield';
 import {
   BASALT, BRECCIA, CARBONACEOUS, ICE, ICY_ROCK, IRON_NICKEL, MATERIALS, PROBE_ALLOY, SANDSTONE, seals,
 } from '../../src/geology/materials';
 import { MATERIAL_LOOKS } from '../../src/render/presets';
 
 describe('decor kinds (surface decor design, 2)', () => {
-  it('lists the thirteen kinds in KIND order with their solid shapes', () => {
+  it('lists the sixteen kinds in KIND order with their solid shapes', () => {
     expect(KINDS.map((k) => k.id)).toEqual(Object.values(KIND));
     expect(KINDS[KIND.iceSpike].prim).toBe(CONE);
     expect([KINDS[KIND.pillar].prim, KINDS[KIND.basalt].prim]).toEqual([COLUMN, COLUMN]);
@@ -17,9 +18,21 @@ describe('decor kinds (surface decor design, 2)', () => {
     expect(KINDS[KIND.meteorite].prim).toBe(DOME);
   });
 
-  it('rolls only rocks, ice boulders, impact glass, concretions and salt-stained ice', () => {
+  it('rolls only rocks, ice boulders, impact glass, concretions, salt-stained ice and lava bombs', () => {
     expect(KINDS.filter((k) => k.rolls).map((k) => k.id).sort((a, b) => a - b))
-      .toEqual([KIND.rock, KIND.iceBoulder, KIND.glass, KIND.concretion, KIND.stainedIce]);
+      .toEqual([KIND.rock, KIND.iceBoulder, KIND.glass, KIND.concretion, KIND.stainedIce, KIND.bomb]);
+  });
+
+  it('adds crags and lava bombs for the mountains (mountain decor design, 4)', () => {
+    expect(KINDS[KIND.crag]).toMatchObject({ name: 'Crag', big: 'A crag', prim: BOX, rockLook: false, rolls: false, colour: 0 });
+    expect(KINDS[KIND.bomb]).toMatchObject({ name: 'Lava bomb', big: 'A lava bomb', prim: DOME, rockLook: true, rolls: true });
+    expect(materialOf(KIND.crag, 'moon')).toBe(BRECCIA);
+    expect(materialOf(KIND.bomb, 'moon')).toBe(BASALT);
+    // x, y, z, r, h, lift, yaw, tilt, shade, kind, shape, group, size, cy.
+    const crag = Float32Array.from([0, 0, 0, 2, 3, 0, 0, 0.5, 1, KIND.crag, 0, 0, 4, 0]);
+    expect(groupYield(crag, 'moon', []).blocks).toEqual([{ material: BRECCIA, n: T.decor.maxBlocks }]);
+    const bomb = Float32Array.from([0, 0, 0, 0.4, 0.35, 0, 0, 0.5, 1, KIND.bomb, 0, 0, 0.9, 0.1]);
+    expect(groupYield(bomb, 'giant', []).blocks).toEqual([{ material: BASALT, n: 1 }]);
   });
 
   it('breaks every kind, with no laser gate: a vent gives the world\'s rock and sulfur (procedural decor design, 5 and 6)', () => {

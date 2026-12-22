@@ -20,6 +20,7 @@ export const LOOK_OF: readonly number[] = KINDS.map((k) =>
  */
 export const ACCENT: readonly number[] = [
   0x2e2b28, 0x7a4326, 0xffffff, 0xffffff, 0x8f8a84, 0xd8b896, 0xe8e2d6, 0x5c6168, 0xf2e7a0, 0x3d434a, 0x55606e, 0x8a4b2a, 0xfff6c8, 0x7a4a2a,
+  0x2e2b28, 0x8a3b22,
 ];
 
 /**
@@ -238,7 +239,7 @@ function rockLook(r: () => number, nz: number, th: Theme, detail: number, ax: { 
     const a = r() * TAU, e = r() * 1.2 - 0.2, ce = Math.cos(e);
     pits.push(Math.cos(a) * ce, Math.sin(e), Math.sin(a) * ce, 0.2 + 0.15 * r(), 0.05 + 0.06 * r());
   }
-  const spots = kind === KIND.meteorite || kind === KIND.sulfur ? 0.5 : 0;
+  const spots = kind === KIND.meteorite || kind === KIND.sulfur ? 0.5 : kind === KIND.bomb ? 0.35 : 0;
   for (let i = 0; i < s.v.length; i += 3) {
     let x = s.v[i], y = s.v[i + 1], z = s.v[i + 2], tone = 0.9 + 0.2 * valueNoise3(x * 4, y * 4, z * 4, nz + 7), acc = 0;
     for (let c = 0; c < pits.length; c += 5) {
@@ -378,6 +379,29 @@ function vent(r: () => number, nz: number, th: Theme, out: GeoOut): void {
   out.normals(v0, i0);
 }
 
+/**
+ * A crag (mountain decor design, 4): the theme's bands, or one more, layers of rock stacked as boxes from y -0.3 (its
+ * foot, sunk into the slope) to 1, each narrower than the one under it by the theme's cuts and shifted within it, each
+ * its own tone (strata); a cracked theme darkens every other layer. Inside its unit box: x +-1, z +-BOX_W. 8 vertices a layer.
+ */
+function crag(r: () => number, th: Theme, out: GeoOut): void {
+  const v0 = out.nv, i0 = out.ni, n = th.bands + (r() < 0.5 ? 0 : 1), step = 1.3 / n;
+  let y = -0.3, hx = 0.97 + 0.03 * r(), hz = BOX_W * (0.85 + 0.15 * r()), cx = 0, cz = 0;
+  for (let k = 0; k < n; k++) {
+    const top = k === n - 1 ? 1 : -0.3 + step * (k + 1) + step * 0.5 * (r() - 0.5);
+    const tone = 0.8 + 0.3 * r() - (th.cracks > 0 && k % 2 === 1 ? 0.15 : 0);
+    box(out, cx - hx, y, cz - hz, cx + hx, top, cz + hz, tone);
+    y = top;
+    // The next layer narrower, shifted but inside this one.
+    const nx = hx * (1 - 0.04 * th.cuts - 0.06 * r()), nz = hz * (1 - 0.02 * th.cuts - 0.04 * r());
+    cx += (hx - nx) * (2 * r() - 1);
+    cz += (hz - nz) * (2 * r() - 1);
+    hx = nx;
+    hz = nz;
+  }
+  out.normals(v0, i0);
+}
+
 /** An iron concretion: 1 to 4 fused balls inside its dome, the first the largest, with rust spots. */
 function concretion(r: () => number, nz: number, th: Theme, out: GeoOut): void {
   const s = SPHERES[0], v0 = out.nv, i0 = out.ni;
@@ -448,6 +472,7 @@ export function genPiece(seed: number, kind: number, theme: number, side: number
     case KIND.basalt: return basalt(r, th, out);
     case KIND.vent: return vent(r, nz, th, out);
     case KIND.concretion: return concretion(r, nz, th, out);
+    case KIND.crag: return crag(r, th, out);
     default: return wreck(r, theme, out, outs[GLASSY]);
   }
 }

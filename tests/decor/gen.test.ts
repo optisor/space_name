@@ -25,6 +25,32 @@ const PLAIN = KINDS.filter((k) => !k.rockLook).map((k) => k.id);
 const ROCKS = KINDS.filter((k) => k.rockLook).map((k) => k.id);
 
 describe('the shape generator (procedural decor design, 1 to 4)', () => {
+  it('draws a crag as stacked layers of rock, each no wider than the one under it, its foot under the ground (mountain decor design, 4)', () => {
+    for (let t = 0; t < 4; t++) for (let seed = 1; seed <= 6; seed++) {
+      const g = draw(seed, KIND.crag, t, 4)[LOOK_OF[KIND.crag]], n = g.nv / 8, bands = THEMES[KIND.crag][t].bands;
+      expect(n === bands || n === bands + 1, `theme ${t} seed ${seed}: ${n} layers`).toBe(true);
+      let wx = Infinity, wz = Infinity, top = -Infinity;
+      for (let k = 0; k < n; k++) {
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+        for (let v = k * 8; v < k * 8 + 8; v++) {
+          x0 = Math.min(x0, g.pos[v * 3]);
+          x1 = Math.max(x1, g.pos[v * 3]);
+          y0 = Math.min(y0, g.pos[v * 3 + 1]);
+          y1 = Math.max(y1, g.pos[v * 3 + 1]);
+          z0 = Math.min(z0, g.pos[v * 3 + 2]);
+          z1 = Math.max(z1, g.pos[v * 3 + 2]);
+        }
+        expect(x1 - x0).toBeLessThanOrEqual(wx + 1e-6);
+        expect(z1 - z0).toBeLessThanOrEqual(wz + 1e-6);
+        expect(y0).toBeCloseTo(k === 0 ? -0.3 : top, 5);
+        wx = x1 - x0;
+        wz = z1 - z0;
+        top = y1;
+      }
+      expect(top).toBeCloseTo(1, 5);
+    }
+  });
+
   it('splits its unit spheres into 12, 42 and 162 vertices, every face outward', () => {
     expect(SPHERES.map((s) => [s.v.length / 3, s.t.length / 3])).toEqual([[12, 20], [42, 80], [162, 320]]);
     for (const s of SPHERES) for (let i = 0; i < s.t.length; i += 3) {

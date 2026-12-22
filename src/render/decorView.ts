@@ -66,9 +66,9 @@ const poolKey = (kind: number, theme: number, side: number, detail: number): str
 
 export function createDecorKit(seed: number, typeId: PlanetTypeId, world: WorldUniforms): DecorKit {
   const style = WORLD_LOOKS[typeId].rocks, round = style.round, rock = srgbToLinear(style.colour);
-  const bases = KINDS.map((k) => (k.id === KIND.rock ? rock : srgbToLinear(k.colour))), accents = ACCENT.map(srgbToLinear);
+  const bases = KINDS.map((k) => (k.colour === 0 ? rock : srgbToLinear(k.colour))), accents = ACCENT.map(srgbToLinear);
   const paint: Painter = { base: (k) => bases[k], accent: (k) => accents[k] };
-  // The pool: per kind, one shape per theme (and per side for geodes), detail 0 and 1 for rock looks (88 in all).
+  // The pool: per kind, one shape per theme (and per side for geodes), detail 0 and 1 for rock looks (100 in all).
   const pool = new Map<string, THREE.BufferGeometry>(), outs = Array.from({ length: LOOKS }, () => new GeoOut());
   for (const k of KINDS) for (let t = 0; t < 4; t++) for (let side = 0; side < (k.id === KIND.geode ? 2 : 1); side++) {
     for (const d of k.rockLook ? [0, 1] : [1]) {

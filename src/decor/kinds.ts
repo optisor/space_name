@@ -8,7 +8,7 @@ import {
 /** Decor kind numbers, as a piece stores them (surface decor design, 2). A wind pillar is a stem and a cap. */
 export const KIND = {
   rock: 0, meteorite: 1, iceBoulder: 2, iceSpike: 3, geode: 4, pillar: 5, pillarCap: 6, basalt: 7, vent: 8, wreck: 9,
-  glass: 10, concretion: 11, sulfur: 12, stainedIce: 13,
+  glass: 10, concretion: 11, sulfur: 12, stainedIce: 13, crag: 14, bomb: 15,
 } as const;
 export type KindId = (typeof KIND)[keyof typeof KIND];
 
@@ -31,7 +31,7 @@ export interface DecorKind {
   /** Its ores with tonnes per m³: the first the planet's palette holds is used. */
   ores: readonly (readonly [CommodityId, number])[];
   rolls: boolean;
-  /** Display colour; rocks take their world's. */
+  /** Display colour; 0 for its world's rock colour (rocks, crags). */
   colour: number;
 }
 
@@ -57,6 +57,10 @@ export const KINDS: readonly DecorKind[] = [
   k(KIND.concretion, 'Iron concretion', 'A concretion', DOME, false, NONE, [['stormpearl', 1.5], ['iron', 2]], true, 0x5a3a2c),
   k(KIND.sulfur, 'Sulfur crust', 'A sulfur mound', DOME, true, NONE, [['sulfur', 1.2]], false, 0xd8c24a),
   k(KIND.stainedIce, 'Salt-stained ice', 'An ice block', DOME, true, STAINED_ICE, [['salts', 0.2]], true, 0xb08a6a),
+  // Mountain decor (mountain decor design, 4): a crag is a layered box of the world's rock standing out of a slope; a
+  // lava bomb a blob of basalt the volcano threw.
+  k(KIND.crag, 'Crag', 'A crag', BOX, false, WORLD, [], false, 0),
+  k(KIND.bomb, 'Lava bomb', 'A lava bomb', DOME, true, BASALT, [], true, 0x3a2f2a),
 ];
 
 /** The rock each world's rocks are made of (design, 2). */

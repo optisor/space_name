@@ -57,9 +57,26 @@ const BASALT: Four = [th({ slender: 0.6, cuts: 1 }), th({ cuts: 2, cracks: 1 }),
 const VENT: Four = [th({ lump: 0.06 }), th({ lump: 0.1 }), th({ lump: 0.04 }), th({ lump: 0.12 })];
 const CONCRETION: Four = [th({ parts: [1, 2] }), th({ parts: [2, 3] }), th({ parts: [3, 4] }), th({ parts: [2, 2], lump: 0.06 })];
 const WRECK: Four = [th({}), th({}), th({}), th({})];
+// Fins (tall, few layers narrowing fast), ribs (long and low), ledges (many flat layers), blocks (squat, cracked).
+const CRAG: Four = [
+  th({ bands: 3, cuts: 3, slender: 0.6 }), th({ bands: 3, cuts: 1, slender: 1.3 }),
+  th({ bands: 5, slender: 1.6, cracks: 1 }), th({ bands: 2, slender: 1.1, cracks: 2 }),
+];
+// Bread-crust (cracked), spindle (drawn out), cow-pat (flattened), cinder (lumpy and pitted).
+const BOMB: Four = [
+  th({ lump: 0.06, cracks: 3, ay: [0.7, 0.85], az: [0.75, 0.9] }), th({ lump: 0.05, ay: [0.45, 0.6], az: [0.45, 0.6] }),
+  th({ lump: 0.08, cracks: 1, ay: [0.3, 0.42], az: [0.8, 0.95] }), th({ lump: 0.16, freq: 3, pits: 8, ay: [0.6, 0.8] }),
+];
+
+/** Rock themes by name (mountain decor design, 3): scree and talus are angular, perched boulders rounded, layers slabs. */
+export const ANGULAR = 0, ROUNDED = 1, SLABS = 2, KNOBBLY = 3;
+/** Crag themes by name. */
+export const FIN = 0, RIB = 1, LEDGE = 2, BLOCK = 3;
+/** The lava bomb theme the small pass takes on volcanoes. */
+export const CINDER = 3;
 
 /** Each kind's four themes, in KIND order. */
-export const THEMES: readonly Four[] = [ROCK, METEORITE, ICE, SPIKE, GEODE, PILLAR, ROCK, BASALT, VENT, WRECK, ROCK, CONCRETION, ROCK, ICE];
+export const THEMES: readonly Four[] = [ROCK, METEORITE, ICE, SPIKE, GEODE, PILLAR, ROCK, BASALT, VENT, WRECK, ROCK, CONCRETION, ROCK, ICE, CRAG, BOMB];
 
 /** The theme (0 to 3) of the area holding (x, z): areas of look.area metres whose borders wander by look.wobble. */
 export function themeAt(seed: number, x: number, z: number): number {

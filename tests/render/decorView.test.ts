@@ -27,8 +27,12 @@ const merged = (a: Float32Array, ids: number[], kit: ReturnType<typeof createDec
 describe('decor drawing (procedural decor design, 4)', () => {
   const kit = createDecorKit(1, 'giant', createWorldUniforms(WORLD_LOOKS.giant));
 
-  it('makes a pool of 88 shapes: per kind and theme, per side for geodes, two details for rock looks', () => {
-    expect(kit.pool.size).toBe(88);
+  it('makes a pool of 100 shapes: per kind and theme, per side for geodes, two details for rock looks', () => {
+    expect(kit.pool.size).toBe(100);
+  });
+
+  it('paints crags in the world\'s rock colour, as rocks', () => {
+    expect(kit.paint.base(KIND.crag)).toEqual(kit.paint.base(KIND.rock));
     const a = rows(rock(0, 2, 1), rock(1, 0.5, 3));
     expect(geometryKey(a, 0)).toBe(`${KIND.rock}:1:0:1`);
     expect(geometryKey(a, STRIDE)).toBe(`${KIND.rock}:3:0:0`);

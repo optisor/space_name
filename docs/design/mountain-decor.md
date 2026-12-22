@@ -194,8 +194,9 @@ Each ruling says what it costs if it is wrong.
   red; a kind of its own is a row.
 - **A crag is `BOX_W` (0.58) as wide as it is long, the probe's ratio.** *(added: keeps the box solid unchanged)*
   *If wrong:* fins look thick; a per-kind width touches `inPiece`, `reachOf` and `volumeOf`.
-- **A crag stands until the ground is dug from under its lowest corner.** *(added: its foot is there)* *If wrong:* a
-  crag hangs over a hole dug at its middle.
+- **A crag stands until the ground under its middle is dug below its lowest corner.** *(added: its foot is the lowest
+  ground under it, so a dig that leaves the middle above that leaves it standing)* *If wrong:* a crag hangs over a
+  hole dug under its middle.
 - **Steep and talus cells take the mountain 15 m uphill of them.** *(added: fault cliffs' `inside` is a thin band)*
   *If wrong:* one number (`mountain.foot`).
 - **Layered mountains' talus gets fallen blocks; their crests cap blocks.** *(added: the answer named fault cliffs
