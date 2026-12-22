@@ -31,6 +31,17 @@ describe('drops', () => {
     expect(d.items.some((i) => i.id === first)).toBe(false);
   });
 
+  it('takes nothing on while muted, so a meteor never pushes out what lies already (day and night design, 9)', () => {
+    const { solidity } = world(), d = new Drops(solidity, 1.6), lump = { kind: 'block' as const, material: GRANITE, slot: 0, tonnes: 0 };
+    d.burst(Array.from({ length: T.blockDig.maxDrops }, () => lump), [{ x: 20.5, y: 12, z: 5.5 }]);
+    const ids = d.items.map((i) => i.id);
+    d.muted = true;
+    d.spawn(block());
+    d.burst([lump], [{ x: 20.5, y: 12, z: 5.5 }]);
+    d.muted = false;
+    expect(d.items.map((i) => i.id)).toEqual(ids);
+  });
+
   it('drops one block item, and an ore lump for an ore block', () => {
     const { solidity } = world(), d = new Drops(solidity, 1.6);
     d.spawn(block());

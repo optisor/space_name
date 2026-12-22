@@ -3,7 +3,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { Dose } from '../../src/game/dose';
 import { makeSystem } from '../../src/sky/system';
 import { forecastChip, forecastLines } from '../../src/weather/forecast';
-import { eruptionOf, geyserAt, spaceAt, spaceCall, spaceSpell, type SpaceKind } from '../../src/weather/space';
+import { eruptionOf, frostOf, geyserAt, spaceAt, spaceCall, spaceSpell, type SpaceKind } from '../../src/weather/space';
 
 const S = T.space, KINDS: SpaceKind[] = ['solar', 'meteors'];
 
@@ -82,24 +82,28 @@ describe('the radiation dose (day and night design, 9)', () => {
   it('builds in the open with warnings on the way, then the slow death', () => {
     const d = new Dose();
     expect(run(d, S.dose.full + 2, 1)).toEqual(['half', 'high', 'limit']);
-    expect(run(d, S.dose.sicken + 5, 1)).toEqual(['dead']);
+    expect(run(d, S.dose.sicken + 5, 1)).toEqual(['sick', 'dying', 'dead']);
     expect(d.share).toBe(S.dose.most);
   });
   it('fades under cover, and falling back under the limit ends the sickness', () => {
     const d = new Dose();
     run(d, S.dose.full * 1.1, 1);
     expect(d.sick).toBeGreaterThan(0);
-    expect(run(d, S.dose.fade * 0.2, 0)).toEqual([]);
+    expect(run(d, S.dose.fade * 0.2, 0)).toEqual(['safe']);
     expect(d.share).toBeLessThan(1);
     expect(d.sick).toBe(0);
   });
-  it('can be brought back under the limit by getting under cover at once, however high it is', () => {
-    expect((S.dose.most - 1) * S.dose.fade).toBeLessThan(S.dose.sicken - (S.dose.most - 1) * S.dose.full);
+  it('never kills anyone who gets under cover, however late', () => {
+    const d = new Dose();
+    run(d, S.dose.full + S.dose.sicken - 5, 1);
+    expect(d.sick).toBeGreaterThan(S.dose.sicken * 0.9);
+    expect(run(d, S.dose.fade, 0)).toEqual(['safe']);
   });
   it('is saved, and a bad record is no dose', () => {
     const d = new Dose();
     run(d, 100, 1);
     expect(Dose.fromJSON(JSON.parse(JSON.stringify(d.toJSON())))).toEqual(d);
+    expect(run(Dose.fromJSON({ share: 1.1, sick: 9999 }), 3, 1)).toEqual(['dead']);
     for (const bad of [undefined, null, 3, {}, { share: -1, sick: 0 }, { share: NaN, sick: 0 }]) expect(Dose.fromJSON(bad).share).toBe(0);
   });
 });
@@ -117,5 +121,18 @@ describe('the forecast of space weather', () => {
       expect(forecastChip(null, sys, s.start - 300, { seed })!.text).toMatch(/^Solar storm in [3-7] min$/);
     }
     expect(found).toBeGreaterThan(5);
+  });
+});
+
+describe('frost round a geyser', () => {
+  it('settles while it blows, never jumps, fades, and is worked out from the clock alone', () => {
+    let last = frostOf(3, 40, 90, 0), most = 0;
+    for (let t = 0.5; t < 1500; t += 0.5) {
+      const w = frostOf(3, 40, 90, t);
+      expect(Math.abs(w - last)).toBeLessThan(0.02);
+      last = w;
+      most = Math.max(most, w);
+    }
+    expect(most).toBeGreaterThan(0.95);
   });
 });

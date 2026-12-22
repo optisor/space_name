@@ -23,7 +23,7 @@ import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import { makeSystem, type StarSystem } from '../sky/system';
 import { forecastChip, forecastLines, spaceNow, type Space } from '../weather/forecast';
 import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
-import { eruptionOf, geyserAt, type SpaceKind } from '../weather/space';
+import { eruptionOf, frostOf, geyserAt, type SpaceKind } from '../weather/space';
 import type { Frost, Plume } from '../render/spaceView';
 import { hash3 } from '../core/random';
 import type { DoseEvent } from './dose';
@@ -449,8 +449,8 @@ export class GameSession {
   private lastStrike = -1;
   private lastStreak = -1;
   private falling: { at: Vec3; size: number; left: number } | null = null;
-  /** The ice moon's vents near you, looked up now and then, each with the last eruption seen; their plumes and frost now. */
-  private readonly geysers: { x: number; y: number; z: number; last: number; frostAt: number; dist: number }[] = [];
+  /** The ice moon's vents near you, looked up now and then, each with the last eruption seen and its frost; their plumes and frost now. */
+  private readonly geysers: (Frost & { last: number; erupts: number; dist: number })[] = [];
   private readonly ventIds: number[] = [];
   private sinceGeysers = Infinity;
   private readonly plumes: Plume[] = [];
@@ -853,7 +853,7 @@ export class GameSession {
     this.space = { seed: p.meta.seed, force: null };
     this.lastStrike = this.lastStreak = -1;
     this.falling = null;
-    this.geysers.length = this.frost.length = 0;
+    this.geysers.length = this.frost.length = this.plumeCount = 0;
     this.sinceGeysers = Infinity;
     this.sinceBury = 0;
     this.lastForecastAt = -Infinity;
@@ -3454,7 +3454,10 @@ export class GameSession {
   private doseEvent(e: DoseEvent): void {
     if (e === 'half') this.onMessage('Radiation 50%: get under rock or into the lander', true);
     else if (e === 'high') this.onMessage('Radiation 75%: get under cover now', true);
-    else if (e === 'limit') this.onMessage('Radiation past the limit: it will kill you unless you stay under cover', true);
+    else if (e === 'limit') this.onMessage('Radiation past the limit: it will kill you unless you get under cover', true);
+    else if (e === 'sick') this.onMessage('Radiation sickness: get under cover', true);
+    else if (e === 'dying') this.onMessage('Radiation sickness: you will die within minutes out here', true);
+    else if (e === 'safe') this.onMessage('Radiation back under the limit');
     else this.die();
   }
 
@@ -3489,7 +3492,7 @@ export class GameSession {
       const y = groundBelow(this.worldSolid, x, z, p.heights.height(x, z) + 30, 60);
       if (!Number.isFinite(y)) continue;
       this.falling = { at: { x, y, z }, size: Math.round(M.size[0] + (M.size[1] - M.size[0]) * hash3(seed, strike, 3533)), left: M.falls };
-      v?.fall(this.falling.at, M.falls);
+      this.scene.meteor(this.falling.at, M.falls);
       return;
     }
   }
@@ -3498,7 +3501,9 @@ export class GameSession {
   private strikeClear(x: number, z: number): boolean {
     // Pieces are measured from their middles, so a big one's half and the crater's go on top.
     const M = T.space.meteors, far = (o: { x: number; z: number }) => Math.hypot(o.x - x, o.z - z) >= M.clear + M.size[1] + 10;
-    const b = this.base;
+    const b = this.base, f = this.scene.decor;
+    // Nor near a wreck not searched yet: its loot would go with its ground.
+    if (f) for (const id of f.wreckIds()) if (!f.state.searched.has(id) && f.live(id) && f.locate(id) && !far({ x: f.arr[f.off + X], z: f.arr[f.off + Z] })) return false;
     return far(this.player) && far(this.lander.at) && far(this.mule) && this.crew.bodies.every(far) && b.modules.every(far) && b.hatches.every(far)
       && b.belts.every(far) && b.poles.every(far) && b.lamps.every(far) && b.lifts.every(far) && (!b.builder || far(b.builder)) && this.groundItems.items.every(far);
   }
@@ -3518,7 +3523,7 @@ export class GameSession {
         if (this.base.modules.some((m) => m.kind === 'venttap' && Math.hypot(m.x - x, m.z - z) < T.decor.vent.snap)) continue;
         const was = old.find((g) => g.x === x && g.z === z);
         // One seen first in mid-eruption has left its ice already.
-        this.geysers.push(was ?? { x, y, z, last: eruptionOf(seed, x, z, clock), frostAt: -Infinity, dist: 0 });
+        this.geysers.push(was ?? { x, y, z, last: eruptionOf(seed, x, z, clock), id: '', erupts: NaN, white: 0, dist: 0 });
       }
       for (const g of this.geysers) g.dist = Math.hypot(g.x - pl.x, g.z - pl.z);
       this.geysers.sort((a, b) => a.dist - b.dist);
@@ -3534,14 +3539,17 @@ export class GameSession {
         o.z = g.z;
         o.strength = k;
         n++;
-        if (k >= 1) g.frostAt = clock;
         if (e !== g.last && k >= 1) {
           g.last = e;
           if (g.dist <= G.dropRange) this.dropIce(g, e, p);
         }
       }
-      const white = 1 - (clock - g.frostAt) / G.melt;
-      if (white > 0 && this.frost.length < 4) this.frost.push({ id: `${g.x},${g.z},${g.last}`, x: g.x, y: g.y, z: g.z, white });
+      if (e !== g.erupts) {
+        g.erupts = e;
+        g.id = `${g.x},${g.z},${e}`;
+      }
+      g.white = frostOf(seed, g.x, g.z, clock);
+      if (g.white > 0 && this.frost.length < 4) this.frost.push(g);
     }
     this.plumeCount = n;
   }

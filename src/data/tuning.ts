@@ -666,8 +666,8 @@ export const TUNING = {
     dose: {
       full: 240,               // s in the open at a storm's height that reach the limit
       fade: 7200,              // s out of it that clear a full dose
-      most: 1.15,              // the dose stops here; fading back under the limit from it takes less than `sicken`
-      sicken: 1500,            // s past the limit before death
+      most: 1.15,              // the dose stops here
+      sicken: 420,             // s in the open past the limit before death
     },
     geyser: {
       every: [240, 600],       // s between one vent's eruptions

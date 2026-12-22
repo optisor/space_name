@@ -56,6 +56,15 @@ export function geyserAt(seed: number, x: number, z: number, clock: number): num
   return t >= G.blow ? 0 : Math.min(1, t / G.ramp, (G.blow - t) / G.ramp);
 }
 
+/** How white the frost round the geyser at (x, z) is at `clock`, 0 to 1: it settles while the geyser blows, then fades over `melt` s. */
+export function frostOf(seed: number, x: number, z: number, clock: number): number {
+  const G = S.geyser, i = Math.round(x), j = Math.round(z);
+  const every = G.every[0] + (G.every[1] - G.every[0]) * hash3(i, j, seed + 41);
+  const t = ((clock / every + hash3(i, j, seed + 43)) % 1) * every;
+  // What is left of the last eruption's lies there until the new frost is thicker.
+  return Math.max(0, t < G.blow ? Math.max(t / G.blow, 1 - (t + every - G.blow) / G.melt) : 1 - (t - G.blow) / G.melt);
+}
+
 /** Which eruption of the geyser at (x, z) this is, counted from the clock's start: what it drops is worked out from it. */
 export function eruptionOf(seed: number, x: number, z: number, clock: number): number {
   const G = S.geyser, i = Math.round(x), j = Math.round(z);

@@ -90,6 +90,8 @@ export class GroundItems {
   slide(dt: number, carryAt: (x: number, y: number, z: number, out: { x: number; y: number; z: number }) => boolean): void {
     for (const g of this.items) {
       if (!g.resting || g.unsettled || !carryAt(g.x, g.y, g.z, this.v)) continue;
+      // The belt shakes the dust off.
+      g.buried = 0;
       g.x += this.v.x * dt;
       g.z += this.v.z * dt;
       // Past the belt's end it looks at its ground again: it falls, or rests on the ground there.
@@ -113,6 +115,8 @@ export class GroundItems {
         if (look && isGround(this.solidity, g.x, g.y, g.z)) g.y = climbOut(this.solidity, g.x, g.y, g.z, Math.ceil(1 / CLIMB) + 1, 0);
         else if (look && !isGround(this.solidity, g.x, g.y - REST_PROBE, g.z)) g.resting = false;
         if (g.resting) continue;
+        // It falls out of its dust.
+        g.buried = 0;
       }
       const n = fallSteps(g.vy, this.gravity, dt), h = dt / n;
       for (let k = 0; k < n && !g.resting; k++) {

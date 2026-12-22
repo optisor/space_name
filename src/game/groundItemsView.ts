@@ -12,7 +12,7 @@ type Detach = (o: THREE.Object3D) => void;
 /** What can lie on the ground as an item drop (hold design, 2): the hand items. */
 export const GROUND_ITEM_IDS: readonly ItemId[] = ['laser1', 'laser2', 'laser3', 'pack', 'charge', 'fuel'];
 
-interface Shown { obj: THREE.Group; lift: number; high: number; mark: number; dust: THREE.Mesh | null }
+interface Shown { obj: THREE.Group; lift: number; high: number; mark: number; dust: THREE.Mesh }
 
 /**
  * Tools, packs and charges lying on the ground (hold design, 2), each drawn with its own item model on the shared
@@ -29,9 +29,15 @@ export class GroundItemsView {
   constructor(private readonly add: Add, private readonly detach: Detach, private readonly mats: ModelMaterials) {
     for (const id of GROUND_ITEM_IDS) {
       const g = buildItem(id, mats)!;
+      g.add(this.mound());
       this.standIns.push(g);
       add(g, MODULE_KEY);
     }
+  }
+
+  /** The dust over a buried item: half a ball, flattened as it is drawn. */
+  private mound(): THREE.Mesh {
+    return new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), this.mats.get(T.space.bury.colour, { rough: 1 }));
   }
 
   /** The shaders are warm: the stand-ins hide. */
@@ -47,19 +53,19 @@ export class GroundItemsView {
       if (!s) {
         const obj = buildItem(it.item.id, this.mats)!;
         this.box.setFromObject(obj, true);
-        s = { obj, lift: -this.box.min.y, high: this.box.max.y - this.box.min.y, mark: m, dust: null };
+        s = { obj, lift: -this.box.min.y, high: this.box.max.y - this.box.min.y, mark: m, dust: this.mound() };
+        // With the item from the start, hidden: the scene patches and warms what an object holds as it is added.
+        s.dust.visible = false;
+        obj.add(s.dust);
         this.shown.set(it.id, s);
         this.add(obj, MODULE_KEY);
       }
       s.mark = m;
       const sunk = it.buried * T.space.bury.sink * s.high;
       s.obj.position.set(it.x, it.y + s.lift - sunk, it.z);
-      if (it.buried > 0.02) {
+      s.dust.visible = it.buried > 0.02;
+      if (s.dust.visible) {
         // The dust drifted over it: a low mound at ground level, the model sunk into it.
-        if (!s.dust) {
-          s.dust = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), this.mats.get(T.space.bury.colour, { rough: 1 }));
-          s.obj.add(s.dust);
-        }
         s.dust.position.y = sunk - s.lift - 0.02;
         s.dust.scale.set(0.4 + it.buried * 0.35, it.buried * s.high * 0.9, 0.4 + it.buried * 0.25);
       }

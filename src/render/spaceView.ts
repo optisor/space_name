@@ -127,19 +127,25 @@ export class SpaceView {
       if (!at || !o.visible) continue;
       const u = o.material.uniforms;
       (u.uAt.value as THREE.Vector3).set(at.x, at.y, at.z);
-      u.uTime.value = this.time + i * 3;
+      // Its phase is its own, so it does not jump when a nearer one starts.
+      u.uTime.value = this.time + (Math.abs(at.x + at.z) % 60);
       u.uStrength.value = at.strength;
       u.uHeight.value = px;
       (u.uColour.value as THREE.Color).setRGB(0.85, 0.94, 1).multiplyScalar(0.08 + 0.92 * light);
     }
+    // Each patch keeps its vent whatever the order of the list; a new one takes a free patch, one laid a frame.
+    for (const at of frost) {
+      if (this.frosts.some((f) => f.id === at.id)) continue;
+      const f = this.frosts.find((o) => !frostWith(frost, o.id));
+      if (!f) break;
+      f.id = at.id;
+      drape(f.mesh, at, ground);
+      break;
+    }
     for (let i = 0; i < this.frosts.length; i++) {
-      const f = this.frosts[i], at = frost[i];
+      const f = this.frosts[i], at = frostWith(frost, f.id);
       f.mesh.visible = !!at && at.white > 0.01;
       if (!at || !f.mesh.visible) continue;
-      if (f.id !== at.id) {
-        f.id = at.id;
-        drape(f.mesh, at, ground);
-      }
       f.mesh.material.opacity = at.white * 0.9;
       f.mesh.material.emissiveIntensity = light;
     }
@@ -151,6 +157,12 @@ export class SpaceView {
       o.material.dispose();
     }
   }
+}
+
+/** The frost of an id in the list, or null. */
+function frostWith(list: readonly Frost[], id: string): Frost | null {
+  for (const f of list) if (f.id === id) return f;
+  return null;
 }
 
 /** A flat round patch, white in the middle and clear at its edge. */

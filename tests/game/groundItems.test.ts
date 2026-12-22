@@ -56,6 +56,18 @@ describe('item drops', () => {
     expect(g.take(a.id)).toEqual(laser);
   });
 
+  it('come out of the dust when their ground goes or a belt carries them', () => {
+    const { w, solidity } = world(), g = new GroundItems(solidity, 1.6);
+    const a = g.put(laser, { x: 20.5, y: 10.1, z: 0 }), b = g.put(laser, { x: 5, y: 10.1, z: 0 });
+    run(g, 1);
+    g.bury(1, () => true);
+    w.open = true;
+    g.groundChanged();
+    g.step(1 / 60);
+    g.slide(1 / 60, (x, y, _z, out) => { out.x = 1; out.y = y; out.z = 0; return x < 10; });
+    expect([a.buried, b.buried]).toEqual([0, 0]);
+  });
+
   it('are aimed at in front within reach, not through the ground, and taken once', () => {
     const { w, solidity } = world(), g = new GroundItems(solidity, 1.6);
     const it = g.put({ id: 'charge', count: 30 }, { x: 20.5, y: 10, z: 5 });

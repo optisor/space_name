@@ -163,12 +163,16 @@ export class Drops {
     this.revision++;
   }
 
+  /** While set, what breaks leaves nothing: a meteor's rubble must not push out drops that lie already, nor fill their room. */
+  muted = false;
+
   /**
    * Lays pickups down as drops, one at each point of `at` (the hold design's set-down, 2): they fall from there and
    * rest like any drop. Refused, adding none, when the drops would pass maxDrops, so nothing set down pushes one out;
    * with `evict` (lumps of broken decor, as digging) they are laid and the oldest drops go instead.
    */
   put(list: readonly Pickup[], at: readonly Vec3[], evict = false): boolean {
+    if (this.muted) return false;
     if (!evict && this.items.length + list.length > T.blockDig.maxDrops) return false;
     list.forEach((p, i) => {
       const a = at[i] ?? at[at.length - 1];
@@ -187,6 +191,7 @@ export class Drops {
    * dropPop and falls; past maxDrops the oldest go, as when digging.
    */
   burst(list: readonly Pickup[], at: readonly Vec3[]): void {
+    if (this.muted) return;
     list.forEach((p, i) => {
       const a = at[i] ?? at[at.length - 1];
       this.items.push({
@@ -200,7 +205,7 @@ export class Drops {
 
   /** A block item for every broken block that keeps its drops, and an ore lump for one that held ore. */
   spawn(b: BrokenBlock): void {
-    if (!b.drops) return;
+    if (!b.drops || this.muted) return;
     const make = (kind: Drop['kind'], dx: number, slot: number, tonnes: number) => {
       const x = b.x + 0.5 + dx, y = b.y + 0.5, z = b.z + 0.5;
       this.items.push({

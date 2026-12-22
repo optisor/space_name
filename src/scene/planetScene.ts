@@ -1483,15 +1483,27 @@ export class PlanetScene {
     this.dropOutlineOn = on;
   }
 
-  /** A meteor strikes the ground at a point (day and night design, 9): a crater `size` m across, as a strong charge's. */
+  /** A meteor strikes the ground at a point (day and night design, 9): a crater `size` m across, as a strong charge's, its rock blown to dust (no drops). */
   impact(at: Vec3, size: number): void {
     const cell = { x: Math.floor(at.x), y: Math.floor(at.y - 0.5), z: Math.floor(at.z) };
-    this.hit('charge', chargeBlocks(cell, size), chargeDamage(T.tools.tiers), true, T.tools.tiers);
-    this.decorBlast(at.x, at.y, at.z, size / 2 + 0.5);
+    const drops = this.dig?.drops;
+    if (drops) drops.muted = true;
+    try {
+      this.hit('charge', chargeBlocks(cell, size), chargeDamage(T.tools.tiers), true, T.tools.tiers);
+      this.decorBlast(at.x, at.y, at.z, size / 2 + 0.5);
+    } finally {
+      if (drops) drops.muted = false;
+    }
     this.startBlast(this.impactAt.set(at.x, at.y, at.z), { x: 0, y: 1, z: 0 }, size);
     this.onBlast(at, size);
   }
   private readonly impactAt = new THREE.Vector3();
+
+  /** Shows a meteor coming down on a point, there in `seconds`; on a curved world, where the ground there is drawn. */
+  meteor(at: Vec3, seconds: number): void {
+    const R = this.world.uCurve.value, c = this.camera.position, d2 = (at.x - c.x) ** 2 + (at.z - c.z) ** 2;
+    this.spaceView?.fall({ x: at.x, y: at.y - (R > 0 ? d2 / (2 * R) : 0), z: at.z }, seconds);
+  }
 
   /** How plainly the stars show now, 0 to 1. */
   starsSeen(): number {
