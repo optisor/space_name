@@ -31,10 +31,14 @@ A walked-into rock (a rolling kind, step to knee height, as today) rolls like a 
   (tan θ = 0.3 / 0.714), and slows on gentler ground. Kicked on the flat it rolls as today (about 0.7 m from a
   walker's 1.2 m/s on the storm world).
 - **Stopping.** It stops when it is slower than 5 cm/s on ground that holds it (under about 23°), when the next step
-  has no room (something as tall as it or taller, the ground rising, anything solid), or at the planet's edge. Its speed is held to 8 m/s, so a step never jumps a wall. A roll of 1,500 m or 240 s ends anyway: a safety net,
+  has no room (a piece it cannot glance off, the ground rising, anything solid), or at the planet's edge. Its speed is held to 8 m/s, so a step never jumps a wall. A roll of 1,500 m or 240 s ends anyway: a safety net,
   not a rule anyone meets.
-- **What it meets.** It rolls over (through) decor lower than itself and stops against decor as tall as itself or
-  taller. Nothing else is knocked loose, and it hurts no one. It stops against the walker, the mule, the arms, placed
+- **What it meets.** It rolls over (through) decor lower than itself and glances off decor as tall or taller: it
+  takes the least turn (15° steps, the downhill side first) that has room, keeping the share of its speed that way.
+  Round a piece under 1.5 times its height it turns up to 90° and keeps at least half its speed (it never sits
+  balanced on one's uphill side); a taller piece it glances off only turning up to 60°, so one met nearly head-on
+  stops it. Walls are looked for 0.3 m (or 0.6 of its height) over the planet's height round its rim: the loaded
+  ground stands up to about 0.25 m over that height where a steep slope bends, and is not a wall. Nothing else is knocked loose, and it hurts no one. It stops against the walker, the mule, the arms, placed
   blocks and base pieces as today (they are in its world's solidity). Where the ground is not loaded (the solidity is
   NaN, about 100 m from the camera) it rolls on the planet's own height: ground that far off was never dug.
 - **Drawn where it stops.** A rock that stops past the moved layer's reach (150 m) keeps its rolling mesh until the
@@ -179,7 +183,7 @@ Each ruling says what it costs if it is wrong.
   levels out")* *If wrong:* one number (`roll.resist`); lower makes longer run-outs on the flat (already 178 m on the
   asteroid).
 - **Top speed 8 m/s.** *(added)* *If wrong:* rocks look slow on long slopes; raising it costs more steps a frame.
-- **It rolls over decor lower than itself, through it, and stops against decor as tall or taller.** *(added: "stops
+- **It rolls over decor lower than itself, through it, and glances off decor as tall or taller (stopping only nearly head-on against one 1.5 times its height).** *(added: "stops
   against something big"; with "kicked the rocks, they stopped after a few meters" the old rule, every piece a step
   tall, would stop it in the scree)* *If wrong:* a rolling rock is seen passing through smaller ones; it may come to
   rest overlapping a smaller one.

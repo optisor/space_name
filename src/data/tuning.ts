@@ -602,8 +602,12 @@ export const TUNING = {
     // Rolling (design, 4; mountain decor design, 1): m clear of the walker; a rolling ball's share of g sin θ down the
     // fall line (5/7); rolling resistance as a share of g cos θ (it holds on ground under about 23°); m/s it stops under
     // where the ground holds it, and m/s at most; m and s a roll lasts at most (a safety net); pieces rolling at once; m
-    // per step; ground rise refused per step as a share of its radius; s ahead it asks for the square it will be in.
-    roll: { skin: 0.05, downhill: 0.714, resist: 0.3, stop: 0.05, top: 8, far: 1500, time: 240, max: 24, mesh: 8, step: 0.05, rise: 0.3, ahead: 1 },
+    // per step; ground rise refused per step as a share of its radius; s ahead it asks for the square it will be in;
+    // glance: a piece it meets under this many times its height it rolls round (turning up to 90°), a taller one only
+    // when it turns no more than this many degrees (else it stops against it); the share of its speed it keeps at least
+    // glancing off the lower kind (so it never sits balanced on one's uphill side); m over the planet's height its rim
+    // looks for walls at least (the loaded ground stands up to about 0.25 m over it where a steep slope bends: not a wall).
+    roll: { skin: 0.05, downhill: 0.714, resist: 0.3, stop: 0.05, top: 8, far: 1500, time: 240, max: 24, mesh: 8, step: 0.05, rise: 0.3, ahead: 1, glance: [1.5, 60, 0.5], lip: 0.3 },
     reach: 7,                // m, the laser and the visor read decor this far
     search: 2.5,             // m beyond a wreck's half length (1.2 m) within which E searches it, so 3.7 m from its middle
     metalNear: 400,          // m from a metal deposit meteorites are 4 times as common

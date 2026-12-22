@@ -41,19 +41,33 @@ function meets(field: DecorField, w: RollWorld, x: number, y: number, z: number)
  * over: mountain decor design, 1) and not the walker touch its footprint.
  */
 export function rollRoom(field: DecorField, w: RollWorld, id: number, x: number, z: number, fromY: number, x0 = NaN, z0 = NaN): boolean {
-  if (!field.locate(id)) return false;
+  return roomAt(field, w, id, x, z, fromY, x0, z0) === FREE;
+}
+
+const FREE = 0, WALL = 1, PIECE = 2;
+/** The height of the piece the last roomAt that answered PIECE met. */
+let metH = 0;
+
+/** rollRoom's answer: FREE, WALL (the ground, anything solid, the walker) or PIECE (a decor piece, its height in metH). */
+function roomAt(field: DecorField, w: RollWorld, id: number, x: number, z: number, fromY: number, x0: number, z0: number): number {
+  if (!field.locate(id)) return WALL;
   const r = field.arr[field.off + R], h = field.arr[field.off + H], y = field.world.height(x, z);
-  if (y - fromY > RL.rise * r) return false;
-  if (meets(field, w, x, y - 0.3, z) <= 0) return false;
+  if (y - fromY > RL.rise * r) return WALL;
+  if (meets(field, w, x, y - 0.3, z) <= 0) return WALL;
   for (let j = 0; j < 16; j += 2) {
-    // Over the ground at each point of its rim, so a slope it lies on is not a wall.
+    // Over the ground at each point of its rim, so a slope it lies on is not a wall; at least lip over it, as the
+    // loaded ground stands a little over the planet's height where a slope bends (mountain decor design, 1).
     const px = x + RIM[j] * r * 0.95, pz = z + RIM[j + 1] * r * 0.95, gy = field.world.height(px, pz);
-    if (meets(field, w, px, gy + 0.1, pz) > 0 || meets(field, w, px, gy + h * 0.6, pz) > 0) return false;
+    if (meets(field, w, px, gy + Math.max(RL.lip, h * 0.6), pz) > 0) return WALL;
   }
-  // Coming from (x0, z0): a neighbour it already touches only blocks a step towards it.
-  if (field.overlapsCloser(x0, z0, x, z, r, id, Math.max(D.step, h))) return false;
   const b = w.body;
-  return !(b && b.y < y + h && b.y + O.height > y && Math.hypot(b.x - x, b.z - z) < r + O.radius);
+  if (b && b.y < y + h && b.y + O.height > y && Math.hypot(b.x - x, b.z - z) < r + O.radius) return WALL;
+  // Coming from (x0, z0): a neighbour it already touches only blocks a step towards it.
+  const n = field.closer(x0, z0, x, z, r, id, Math.max(D.step, h));
+  if (n < 0) return FREE;
+  field.locate(n);
+  metH = field.arr[field.off + H];
+  return PIECE;
 }
 
 /** q turned about the unit axis (ax, 0, az) by `angle`, in the world's frame, kept a unit quaternion. */
@@ -74,6 +88,11 @@ export class Roller {
   private readonly noBody: RollWorld = { solid: () => -1, gravity: 0, body: null };
   /** The last slide stopped at a square not yet indexed (it waits for it), not at a wall. */
   private waited = false;
+  /** The way the last slide ended going (a unit vector): it turns when it glances off a piece. */
+  private dirX = 0;
+  private dirZ = 0;
+  /** The last slide turned round a piece under glance[0] × its height. */
+  private small = false;
 
   /**
    * A walker with feet at (px, py, pz) going along the unit (dx, dz) at `speed` pushes each rolling piece ahead of it
@@ -143,8 +162,15 @@ export class Roller {
       l.time += dt;
       const want = slowed * dt;
       this.waited = false;
-      const got = want > 0 ? this.slide(field, w, l.id, l.vx * dt, l.vz * dt, l.q) : 0;
+      const got = want > 0 ? this.slide(field, w, l.id, l.vx * dt, l.vz * dt, l.q, true) : 0;
       l.dist += got;
+      if (got > 0) {
+        // Glanced off a piece: on along its new way with the share of its speed that way (cos of the turn); round a
+        // lower piece at least glance[2] of it, so it is never left balanced on its uphill side.
+        const keep = Math.max(this.small ? RL.glance[2] : 0, (l.vx * this.dirX + l.vz * this.dirZ) / slowed);
+        l.vx = this.dirX * slowed * keep;
+        l.vz = this.dirZ * slowed * keep;
+      }
       // The square it will be in, asked for ahead so work() builds it before it gets there.
       if (field.locate(l.id)) field.request(field.arr[field.off + X] + l.vx * RL.ahead, field.arr[field.off + Z] + l.vz * RL.ahead);
       const holds = RL.downhill * tan <= RL.resist, blocked = got < want * 0.999 && !this.waited;
@@ -156,25 +182,55 @@ export class Roller {
     }
   }
 
-  /** Moves a piece by (mx, mz) in RL.step steps while each has room, tumbling it; returns the distance moved. */
-  private slide(field: DecorField, w: RollWorld, id: number, mx: number, mz: number, q: [number, number, number, number]): number {
+  /**
+   * Moves a piece by (mx, mz) in RL.step steps while each has room, tumbling it; returns the distance moved and leaves
+   * the way it ended going in dirX, dirZ. With glance, a step into a decor piece turns instead (mountain decor design,
+   * 1): the least turn, in steps of 15°, that has room, to the downhill side first; up to 90° round a piece under
+   * glance[0] × its height, up to glance[1]° round a taller one. Nothing it meets moves.
+   */
+  private slide(field: DecorField, w: RollWorld, id: number, mx: number, mz: number, q: [number, number, number, number], glance = false): number {
     if (!field.locate(id)) return 0;
-    const len = Math.hypot(mx, mz), n = Math.max(1, Math.ceil(len / RL.step)), r = field.arr[field.off + R];
-    let x = field.arr[field.off + X], z = field.arr[field.off + Z], moved = 0;
+    const len = Math.hypot(mx, mz), n = Math.max(1, Math.ceil(len / RL.step)), r = field.arr[field.off + R], h = field.arr[field.off + H];
+    let x = field.arr[field.off + X], z = field.arr[field.off + Z], moved = 0, ux = mx / len, uz = mz / len;
+    const hw = field.world, sub = len / n;
+    this.small = false;
     for (let k = 0; k < n; k++) {
-      const nx = x + mx / n, nz = z + mz / n, fromY = field.world.height(x, z);
+      let nx = x + ux * sub, nz = z + uz * sub;
+      const fromY = hw.height(x, z);
       // Into a square not yet indexed its pieces are not solid: ask for it and wait; off the planet it is a wall.
       if (!field.indexedAt(nx, nz)) {
         this.waited = field.request(nx, nz);
         break;
       }
-      if (!rollRoom(field, w, id, nx, nz, fromY, x, z)) break;
+      const room = roomAt(field, w, id, nx, nz, fromY, x, z);
+      if (room === WALL || (room === PIECE && !glance)) break;
+      if (room === PIECE) {
+        const small = metH < RL.glance[0] * h, most = small ? 90 : RL.glance[1];
+        // Downhill here: the side whose turn goes more down the fall line is tried first.
+        const gx = hw.height(x + 0.5, z) - hw.height(x - 0.5, z), gz = hw.height(x, z + 0.5) - hw.height(x, z - 0.5);
+        const side = uz * gx - ux * gz >= 0 ? 1 : -1;
+        let found = false;
+        for (let deg = 15; deg <= most && !found; deg += 15) for (let t = 0; t < 2 && !found; t++) {
+          const a = ((t ? -side : side) * deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+          const tx = ux * c - uz * s, tz = ux * s + uz * c, ax = x + tx * sub, az = z + tz * sub;
+          if (!field.indexedAt(ax, az) || roomAt(field, w, id, ax, az, fromY, x, z) !== FREE) continue;
+          ux = tx;
+          uz = tz;
+          nx = ax;
+          nz = az;
+          found = true;
+        }
+        if (!found) break;
+        this.small ||= small;
+      }
       x = nx;
       z = nz;
-      moved += len / n;
+      moved += sub;
     }
+    this.dirX = ux;
+    this.dirZ = uz;
     if (moved <= 0) return 0;
-    turn(q, mz / len, -mx / len, moved / r);
+    turn(q, uz, -ux, moved / r);
     // Quiet: the renderer follows it each step, the rest hear of it once, when it settles.
     field.move(id, x, z, q, true);
     return moved;

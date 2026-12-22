@@ -218,14 +218,19 @@ export class DecorField {
    * or along a piece it already touches is free; moving into one is not.
    */
   overlapsCloser(x0: number, z0: number, x: number, z: number, r: number, skip: number, over: number = D.step): boolean {
+    return this.closer(x0, z0, x, z, r, skip, over) >= 0;
+  }
+
+  /** The piece overlapsCloser runs into, or -1 for none. */
+  closer(x0: number, z0: number, x: number, z: number, r: number, skip: number, over: number = D.step): number {
     for (const id of this.near(x, z, r, this.ids)) {
       // Pieces lower than `over` are rolled over (the walker's step, or a rolling piece's own height).
       if (id === skip || !this.locate(id) || this.arr[this.off + H] < over) continue;
       const ox = this.arr[this.off + X], oz = this.arr[this.off + Z];
       // With no start (NaN) any piece within reach blocks.
-      if (x0 !== x0 || Math.hypot(ox - x, oz - z) < Math.hypot(ox - x0, oz - z0) - 1e-6) return true;
+      if (x0 !== x0 || Math.hypot(ox - x, oz - z) < Math.hypot(ox - x0, oz - z0) - 1e-6) return id;
     }
-    return false;
+    return -1;
   }
 
   /**

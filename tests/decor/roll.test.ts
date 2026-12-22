@@ -362,6 +362,17 @@ describe('a long roll (mountain decor design, 1)', () => {
     expect(c.f.solidAt(x, y + 0.05, z)).toBe(true);
   });
 
+  it('rolls on over loaded ground standing up to 25 cm above the planet\'s height, as the loaded terrain does where a steep slope bends', () => {
+    const c = downhillRock();
+    // The loaded ground's surface wanders round the planet's height: here bumps 25 cm over it every few metres.
+    const bump = (x: number, z: number) => 0.25 * Math.max(0, Math.sin(x * 2.1) * Math.sin(z * 1.7));
+    const w: RollWorld = { solid: (x, y, z) => (y - fall(x) - bump(x, z) < 0 ? 1 : -1), gravity: 3.8, body: null };
+    const roll = kickDown(c, w);
+    expect(roll.list.length).toBe(0);
+    c.f.locate(c.id);
+    expect(c.f.arr[c.f.off + X]).toBeGreaterThan(1150);
+  });
+
   it('stops against a placed block on unloaded ground', () => {
     const c = downhillRock();
     // A block (solid 1) standing on the unloaded ground at x 1130.
@@ -375,7 +386,7 @@ describe('a long roll (mountain decor design, 1)', () => {
     expect(x + c.r * 0.95).toBeGreaterThan(1129.9);
   });
 
-  it('stops against a piece as tall as itself, and rolls over a lower one without moving it', () => {
+  it('rolls round a piece as tall as itself and over a lower one, moving neither', () => {
     const c = downhillRock();
     let low = -1, tall = -1;
     for (let si = 49; si <= 51; si++) for (let sk = 49; sk <= 51; sk++) for (const pass of [BIG, SMALL] as const) {
@@ -384,21 +395,18 @@ describe('a long roll (mountain decor design, 1)', () => {
         const h = data[i * STRIDE + H];
         if (ids[i] === c.id) continue;
         if (low < 0 && h < c.h) low = ids[i];
-        else if (tall < 0 && h >= Math.max(T.decor.step, c.h)) tall = ids[i];
+        else if (tall < 0 && h >= Math.max(T.decor.step, c.h) && h < 1.4 * c.h) tall = ids[i];
       }
     }
     expect(low).toBeGreaterThanOrEqual(0);
     expect(tall).toBeGreaterThanOrEqual(0);
     c.f.move(low, 1060, c.z, c.f.turnOf(low));
     c.f.move(tall, 1100, c.z, c.f.turnOf(tall));
-    c.f.locate(tall);
-    const reach = reachOf(c.f.arr, c.f.off);
     kickDown(c, open(fall));
     c.f.locate(c.id);
-    const gap = 1100 - c.f.arr[c.f.off + X];
-    expect(gap).toBeGreaterThan(reach + c.r - 1e-3);
-    expect(gap).toBeLessThan(reach + c.r + 0.06);
+    expect(c.f.arr[c.f.off + X]).toBeGreaterThan(1150);
     expect(c.f.state.moved.get(low)).toMatchObject({ x: 1060, z: c.z });
+    expect(c.f.state.moved.get(tall)).toMatchObject({ x: 1100, z: c.z });
   });
 });
 
@@ -444,5 +452,97 @@ describe('a long roll across squares (mountain decor design, 1)', () => {
     } finally {
       G.keep = keep;
     }
+  });
+});
+
+/** A 37° slope falling along +x from x 1000 to 1150, then flat. */
+const steep = (x: number) => -0.754 * (Math.min(1150, x) - 1000);
+
+/** A rolling rock on the bare 37° slope, and pieces from the squares round it whose height is within [lo, hi) × its own. */
+function steepRock(lo: number, hi: number): { c: ReturnType<typeof downhillRock>; others: number[] } {
+  const f = new DecorField({ ...world(steep), pads: [{ x: 1222, z: 1010, radius: 200 }] });
+  f.want(1010, 1010, 0);
+  let c: ReturnType<typeof downhillRock> | null = null;
+  const all: { id: number; h: number }[] = [];
+  for (let si = 46; si <= 54; si++) for (let sk = 46; sk <= 54; sk++) for (const pass of [BIG, SMALL] as const) {
+    const { data, ids } = f.liveSquare(si, sk, pass);
+    for (let i = 0; i < ids.length; i++) {
+      const o = i * STRIDE;
+      all.push({ id: ids[i], h: data[o + H] });
+      if (!c && rolls(f, ids[i]) && data[o + H] < T.decor.knee * 0.6 && Math.abs(data[o + Z] - 1010) < 20 && data[o + X] > 1005 && data[o + X] < 1018) {
+        c = { f, id: ids[i], x: data[o + X], z: data[o + Z], r: data[o + R], h: data[o + H] };
+      }
+    }
+  }
+  if (!c) throw new Error('no rolling rock near the top of the slope');
+  const own = c;
+  // Every other piece near its way down is moved far off, so only the pieces a test puts there are in its way.
+  for (const p of all) {
+    if (p.id === own.id || !f.locate(p.id)) continue;
+    const px = f.arr[f.off + X], pz = f.arr[f.off + Z];
+    if (Math.abs(pz - own.z) < 6 && px > own.x - 2) f.move(p.id, px, pz + 40, f.turnOf(p.id));
+  }
+  const others = all.filter((p) => p.id !== own.id && p.h >= Math.max(T.decor.step, lo * own.h) && p.h < hi * own.h).map((p) => p.id);
+  return { c: own, others };
+}
+
+/** Kicks it down the 37° slope and runs the roll until it stops; calls each(x, z) after every step. */
+function kickSteep(c: ReturnType<typeof downhillRock>, each: (x: number, z: number) => void = () => {}): Roller {
+  const roll = new Roller(), stopped: number[] = [], px = c.x - c.r - T.onFoot.radius - 0.01, w = open(steep);
+  roll.nudge(c.f, w, px, steep(px), c.z, 1, 0, 1.2, 1 / 60);
+  expect(roll.list.length).toBe(1);
+  for (let i = 0; i < 60 * 120 && roll.list.length; i++) {
+    roll.step(c.f, w, 1 / 60, stopped);
+    c.f.work(50);
+    c.f.locate(c.id);
+    each(c.f.arr[c.f.off + X], c.f.arr[c.f.off + Z]);
+  }
+  return roll;
+}
+
+describe('a roll through scree (mountain decor design, 1)', () => {
+  it('glances off neighbours as tall as itself on a 37° slope and rolls on to the foot, never ending inside one', () => {
+    const { c, others } = steepRock(1, 1.4);
+    expect(others.length).toBeGreaterThanOrEqual(12);
+    const put: { id: number; x: number; z: number; reach: number }[] = [];
+    // Twelve of them on and beside the fall line every 8 m, some dead ahead.
+    for (let k = 0; k < 12; k++) {
+      const id = others[k], x = c.x + 6 + k * 8, z = c.z + [0, 0.3, -0.25, 0, 0.15, -0.4][k % 6];
+      c.f.move(id, x, z, c.f.turnOf(id));
+      c.f.locate(id);
+      put.push({ id, x, z, reach: reachOf(c.f.arr, c.f.off) });
+    }
+    let inside = 0;
+    const roll = kickSteep(c, (x, z) => {
+      for (const p of put) if (Math.hypot(x - p.x, z - p.z) < p.reach + c.r - 0.06) inside++;
+    });
+    expect(roll.list.length).toBe(0);
+    c.f.locate(c.id);
+    const x = c.f.arr[c.f.off + X];
+    expect(x - c.x).toBeGreaterThan(30);
+    expect(x).toBeGreaterThan(1150);
+    expect(inside).toBe(0);
+    // Nothing else is knocked loose.
+    for (const p of put) {
+      c.f.locate(p.id);
+      expect(c.f.arr[c.f.off + X]).toBeCloseTo(p.x, 3);
+      expect(c.f.arr[c.f.off + Z]).toBeCloseTo(p.z, 3);
+    }
+  });
+
+  it('stops against a boulder twice its height dead ahead on the fall line', () => {
+    const { c, others } = steepRock(2, 100);
+    expect(others.length).toBeGreaterThan(0);
+    const id = others[0];
+    c.f.move(id, 1080, c.z, c.f.turnOf(id));
+    c.f.locate(id);
+    const reach = reachOf(c.f.arr, c.f.off);
+    const roll = kickSteep(c);
+    expect(roll.list.length).toBe(0);
+    c.f.locate(c.id);
+    const gap = Math.hypot(1080 - c.f.arr[c.f.off + X], c.z - c.f.arr[c.f.off + Z]);
+    expect(1080 - c.f.arr[c.f.off + X]).toBeGreaterThan(0);
+    expect(gap).toBeGreaterThan(reach + c.r - 1e-3);
+    expect(gap).toBeLessThan(reach + c.r + 0.1);
   });
 });
