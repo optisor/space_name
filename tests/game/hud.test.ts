@@ -73,6 +73,10 @@ describe('the prompt', () => {
     expect(promptText({ ...S, nearBody: true })).toBe("E: the body's kit");
     expect(promptText({ ...S, wreck: true })).toBe('E: search the probe');
     expect(promptText({ ...S, bodyAimed: true })).toBe('F: load the body onto the mule');
+    // What F would do with an aimed block or lump, when nothing E does is here.
+    expect(promptText({ ...S, dropF: 'F: onto the belt' })).toBe('F: onto the belt');
+    expect(promptText({ ...S, dropF: 'F: into the mule' })).toBe('F: into the mule');
+    expect(promptText({ ...S, dropF: 'F: onto the belt', hatch: true })).toBe('E: cycle the hatch');
   });
 
   it('shows the prompt for the build bar phase', () => {

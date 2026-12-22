@@ -3,30 +3,27 @@ import { resource } from '../data/resources';
 import { material } from '../geology/materials';
 import type { PlaceSource } from '../voxel/inventory';
 import type { Cargo } from './cargo';
-import { backpackFullText } from './equipment';
 import { formatMass, tonnes, type ItemKind } from './mass';
 
 export { formatMass };
 
-/** Where an aimed drop goes when F is pressed (gear design, 3). */
-export type PickupRoute = 'pack' | 'mule' | 'too-heavy' | 'mule-too-heavy' | 'mule-full' | 'suit-full' | 'backpack-full' | 'no-backpack';
+/**
+ * Where an aimed block or ore lump goes when F is pressed (F to belt): onto a belt within T.belts.fReach with a free
+ * metre on that run, else into the mule within muleReach with room, else it stays where it lies. Never the backpack:
+ * that is for gear, and later for artifacts.
+ */
+export type DropRoute = 'belt' | 'mule' | 'mule-full' | 'mule-too-heavy' | 'stays';
 
-export interface PickupCheck {
+export interface DropCheck {
   /** The drop's mass. */
   kg: number;
-  /** What the suit can still bear: its limit less everything on you (may be negative after changing planets). */
-  suitFreeKg: number;
-  /** The suit's whole limit on this planet. */
-  suitLimitKg: number;
+  /** A belt is within reach and its run has a free metre for it. */
+  beltFree: boolean;
   /** The mule is within reach of the player. */
   muleNear: boolean;
   muleFreeKg: number;
   /** The mule's whole limit. */
   muleLimitKg: number;
-  /** A backpack is worn; with none nothing goes into it. */
-  hasPack: boolean;
-  /** Room left in the backpack under its own limit (equipment design, 3). */
-  packFreeKg: number;
 }
 
 /**
@@ -40,17 +37,19 @@ export function fTarget(aim: { item: unknown; drop: { held?: boolean } | null } 
 }
 
 /**
- * The backpack when the suit bears it within its limit; else the mule when it is near and has room; else why not: the
- * drop outweighs even the empty mule, the mule is near but full, the drop is heavier than the suit could ever bear, or
- * the suit is too full for it.
+ * The belt first, then the mule; with the mule near but unable to take it, why not (full, or the lump outweighs even
+ * its whole limit); with neither near, it stays.
  */
-export function routePickup(c: PickupCheck): PickupRoute {
-  if (c.hasPack && c.kg <= c.suitFreeKg && c.kg <= c.packFreeKg) return 'pack';
+export function routeDrop(c: DropCheck): DropRoute {
+  if (c.beltFree) return 'belt';
+  if (!c.muleNear) return 'stays';
   if (c.kg > c.muleLimitKg) return 'mule-too-heavy';
-  if (c.muleNear) return c.kg <= c.muleFreeKg ? 'mule' : 'mule-full';
-  if (c.kg > c.suitLimitKg) return 'too-heavy';
-  if (c.kg > c.suitFreeKg) return 'suit-full';
-  return c.hasPack ? 'backpack-full' : 'no-backpack';
+  return c.kg <= c.muleFreeKg ? 'mule' : 'mule-full';
+}
+
+/** The prompt for what F would do with the aimed block or lump: onto the belt, into the mule, or nothing to say. */
+export function dropPrompt(route: DropRoute): string {
+  return route === 'belt' ? 'F: onto the belt' : route === 'mule' ? 'F: into the mule' : '';
 }
 
 /** "Granite block", "Copper ore" (the planet's commodity of an ore slot), "Laser", "Battery pack", "Charge". */
@@ -70,18 +69,14 @@ export function itemColour(item: ItemKind, commodities: readonly string[]): numb
   return id ? resource(id).color : 0x888888;
 }
 
-/** The message for a pickup that did not go into the backpack; null when there is nothing to say. */
-export function pickupMessage(route: PickupRoute, name: string, muleKg: number, muleLimitKg: number, kg = 0,
-  pack?: { kg: number; limitKg: number }): { text: string; warn: boolean } | null {
+/** The message for F on an aimed block or lump: where it went, or why it stays. */
+export function dropMessage(route: DropRoute, name: string, muleKg: number, muleLimitKg: number, kg = 0): { text: string; warn: boolean } {
   switch (route) {
-    case 'pack': return null;
+    case 'belt': return { text: `${name} onto the belt`, warn: false };
     case 'mule': return { text: `${name} into the mule`, warn: false };
     case 'mule-full': return { text: `Mule full (${tonnes(muleKg)} of ${tonnes(muleLimitKg)} t)`, warn: true };
     case 'mule-too-heavy': return { text: `Too heavy even for the mule (${tonnes(kg)} t)`, warn: true };
-    case 'too-heavy': return { text: 'Too heavy to carry: bring the mule closer', warn: true };
-    case 'suit-full': return { text: 'Suit at its limit', warn: true };
-    case 'backpack-full': return { text: backpackFullText(pack?.kg ?? 0, pack?.limitKg ?? 0), warn: true };
-    case 'no-backpack': return { text: 'No backpack: nothing can be picked up into it', warn: true };
+    case 'stays': return { text: `No belt or mule near: the ${name.toLowerCase()} stays`, warn: true };
   }
 }
 

@@ -88,7 +88,7 @@ export function buildPrompt(phase: MenuPhase, moving = false): string {
  * The prompt line: aboard, what E and a click do; on foot, what E or F would do here, in whatE's order (a piece's screen
  * looked at first, then in a room the hatch).
  */
-export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty'> & { build?: BuildHud | null }): string {
+export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { build?: BuildHud | null }): string {
   if (s.build) return buildPrompt(s.build.phase, !!s.build.moving);
   if (s.aboard) return 'E: step out · click a screen';
   if (s.screen && !s.port) return `E: ${s.screen}`;
@@ -102,7 +102,7 @@ export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' 
   if (s.nearBody) return "E: the body's kit";
   if (s.wreck) return 'E: search the probe';
   if (s.bodyAimed) return 'F: load the body onto the mule';
-  return '';
+  return s.dropF ?? '';
 }
 
 /** The room line (base part 1b, 4): the nearest hatch's room, sealed, filling, leaking or out of oxygen. */

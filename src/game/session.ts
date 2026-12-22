@@ -35,7 +35,7 @@ import { PlanetScene } from '../scene/planetScene';
 import { commoditiesOf, typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
 import { replacesGround } from '../voxel/tools';
-import type { Drop, Pickup } from '../voxel/drops';
+import { NO_OWNER, type Drop, type Pickup } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import { poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms, type ArmGuard } from './arms';
@@ -93,7 +93,7 @@ import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
 import { lineWait, orderItemOf, type OrderLine } from './orders';
 import { Oxygen } from './oxygen';
-import { fTarget, formatMass, itemColour, itemName, pickupMessage, placeFrom, placeMaterials, routePickup } from './pickup';
+import { dropMessage, dropPrompt, fTarget, formatMass, itemColour, itemName, placeFrom, placeMaterials, routeDrop, type DropRoute } from './pickup';
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import type { GameSaves } from './saving';
@@ -147,6 +147,8 @@ export interface HudState {
   wreck: boolean;
   /** A body in the line of sight with the mule near: F loads it. */
   bodyAimed: boolean;
+  /** What F would do with the aimed block or lump (F to belt): 'F: onto the belt', 'F: into the mule'; left out or '': nothing. */
+  dropF?: string;
   lander: { dist: number; bearing: number };   // bearing: radians relative to the view, 0 = ahead
   bodies: { dist: number; bearing: number }[];
   /** Beside the mule lying on its side (day and night design, 7); left out: no. */
@@ -1973,7 +1975,11 @@ export class GameSession {
     this.saveNow();
   }
 
-  /** F: takes the aimed drop into the backpack or the mule, or says why not (gear design, 3). */
+  /**
+   * F: an aimed item drop to the hands, the belt or the backpack (hold design, 1); a body onto the mule; an aimed block
+   * or ore lump onto a belt within T.belts.fReach, else into the mule within muleReach, else it stays (F to belt). Blocks
+   * and lumps never go into the backpack.
+   */
   private pickup(): void {
     const p = this.planet;
     if (!p || !this.outside()) return;
@@ -1989,23 +1995,31 @@ export class GameSession {
     const d = aim?.drop ?? null;
     if (what === 'none' || !d) return;
     const item: ItemKind = d.kind === 'block' ? { kind: 'block', material: d.material } : { kind: 'ore', slot: d.slot };
-    const kg = itemKg(item, d.tonnes);
-    const cargo = this.mule.cargo, kit = this.kit, bag = kit.backpack(), limit = this.suitLimit();
-    const route = routePickup({
-      kg, suitFreeKg: limit - kit.carriedKg(), suitLimitKg: limit, muleNear: this.muleNear(), muleFreeKg: cargo.free(),
-      muleLimitKg: cargo.limitKg, hasPack: !!bag, packFreeKg: kit.backpackFree(),
-    });
-    if (route === 'pack' || route === 'mule') {
-      // The container is checked before the drop leaves the world, so a refusal never loses it.
-      const into = route === 'pack' ? bag! : cargo;
-      if (!into.canAdd(item, kg) || !this.scene.takeDrop(d.id)) return;
-      into.add(item, kg);
+    const kg = itemKg(item, d.tonnes), cargo = this.mule.cargo, f = this.dropRoute(d, kg);
+    if (f.route === 'belt') {
+      const drops = this.scene.dig?.drops;
+      if (!drops || !this.arms?.net.hop(d, f.metre, drops)) return;
+      this.dirty = true;
+    } else if (f.route === 'mule') {
+      // The mule is checked before the drop leaves the world, so a refusal never loses it.
+      if (!cargo.canAdd(item, kg) || !this.scene.takeDrop(d.id)) return;
+      cargo.add(item, kg);
       if (!this.selected && item.kind === 'block') this.selected = item.material;
       this.dirty = true;
     }
-    const m = pickupMessage(route, itemName(item, p.meta.geology.commodities), cargo.kg(), cargo.limitKg, kg,
-      bag ? { kg: bag.kg(), limitKg: kit.stats().backpackKg } : undefined);
-    if (m) this.onMessage(m.text, m.warn);
+    const m = dropMessage(f.route, itemName(item, p.meta.geology.commodities), cargo.kg(), cargo.limitKg, kg);
+    this.onMessage(m.text, m.warn);
+  }
+
+  /**
+   * Where F sends the lying drop `d` of `kg` (F to belt), with the belt metre it would hop to (−1 when not the belt): the
+   * free metre nearest you within T.belts.fReach, or the next free one back up its run, for a drop no arm has claimed.
+   */
+  private dropRoute(d: Drop, kg: number): { route: DropRoute; metre: number } {
+    const net = this.arms?.net, drops = this.scene.dig?.drops, pl = this.player, cargo = this.mule.cargo;
+    const metre = net && drops && drops.owner(d.id) === NO_OWNER ? net.freeNear(pl.x, pl.y, pl.z, T.belts.fReach) : -1;
+    const route = routeDrop({ kg, beltFree: metre >= 0, muleNear: this.muleNear(), muleFreeKg: cargo.free(), muleLimitKg: cargo.limitKg });
+    return { route, metre };
   }
 
   /**
@@ -4439,6 +4453,7 @@ export class GameSession {
       canBoard: !this.aboard && this.boardsLander(),
       nearBody: !this.aboard && this.crew.nearBody(this.chest, O.bodyReach, this.mule) >= 0,
       wreck: !this.aboard && this.wreckNear() >= 0,
+      dropF: d && dropItem && !d.held ? dropPrompt(this.dropRoute(d, itemKg(dropItem, d.tonnes)).route) : '',
       bodyAimed: !this.aboard && this.muleNear() && aimedBody(this.crew.bodies, this.eye, this.scene.camera.getWorldDirection(this.ray), G.reach, T.equip.bodyAim) >= 0,
       lander: this.bearingTo(l.x, l.z, l.y),
       bodies: this.bodyBearings(),
