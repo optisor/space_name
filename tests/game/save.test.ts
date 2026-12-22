@@ -331,6 +331,17 @@ describe('the sky in the record', () => {
     expect(decodePlayer(encodePlayer(r)).sky).toEqual({ clock: 1234.5 });
     const { sky: _, ...old } = r;
     expect(decodePlayer(encodePlayer(old)).sky).toBeUndefined();
-    expect(() => decodePlayer(encodePlayer({ ...r, sky: { clock: -1 } }))).toThrow(BAD);
+  });
+
+  it('loads with the sky dropped when the clock is bad, with a warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = record();
+    for (const sky of [{ clock: -1 }, 'noon', 5, null, { clock: 'x' }, { clock: Number.NaN }, { clock: Infinity }]) {
+      const got = decodePlayer(encodePlayer({ ...r, sky } as unknown as typeof r));
+      expect(got.sky).toBeUndefined();
+      expect(got.x).toBe(r.x);
+    }
+    expect(warn).toHaveBeenCalledTimes(7);
+    warn.mockRestore();
   });
 });

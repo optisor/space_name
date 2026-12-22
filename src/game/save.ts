@@ -246,11 +246,14 @@ function decorOf(j: unknown): { decor?: DecorState } {
   }
 }
 
-/** A record's sky clock: a finite number of seconds, 0 or more. */
-function skyOf(j: unknown): { clock: number } {
+/** A record's sky clock: a finite number of seconds, 0 or more. A bad one is dropped with a warning, and the visit starts at the landing hour. */
+function skyOf(j: unknown): { sky?: { clock: number } } {
   const c = (j as { clock?: unknown } | null)?.clock;
-  if (typeof c !== 'number' || !Number.isFinite(c) || c < 0) return fail();
-  return { clock: c };
+  if (typeof c !== 'number' || !Number.isFinite(c) || c < 0) {
+    console.warn('Saved sky clock dropped: not a finite number of seconds');
+    return {};
+  }
+  return { sky: { clock: c } };
 }
 
 /**
@@ -285,7 +288,7 @@ export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): Play
       ...(o.v !== 1 && o.drops !== undefined ? { drops: savedDrops(o.drops) } : {}),
       ...(o.base !== undefined ? { base: Base.fromJSON(o.base) } : {}),
       ...(o.decor !== undefined ? decorOf(o.decor) : {}),
-      ...(o.sky !== undefined ? { sky: skyOf(o.sky) } : {}),
+      ...(o.sky !== undefined ? skyOf(o.sky) : {}),
       ...(ground ? { groundItems: ground } : {}),
     };
   } catch {

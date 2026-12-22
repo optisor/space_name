@@ -909,6 +909,11 @@ export class GameSession {
     if (this.landerModel) this.landerModel.visible = true;
     this.cockpit.show(true);
     s.warmShaders();
+    // Paint the saved hour now, not at the first unpaused frame: a night save opened in an unfocused window shows night.
+    if (this.skyNow) {
+      this.sun = this.sunOverride ?? this.skyNow.solar;
+      s.setSky(this.skyNow);
+    }
     this.baseView.warmed();
     this.beltView.warmed();
     this.builderView.warmed();
