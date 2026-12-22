@@ -1,0 +1,37 @@
+{
+  "board": "mountain-decor",
+  "answers": [
+    {
+      "question": "How should a kicked rock roll on a slope?",
+      "pick": "A",
+      "choice": "All the way down",
+      "note": ""
+    },
+    {
+      "question": "What should mountains have on them?",
+      "pick": "ABCD",
+      "choice": "Scree on steep slopes + Talus piles at the foot + Crags and rock ribs + Perched boulders on ridges",
+      "note": ""
+    },
+    {
+      "question": "Should each kind of mountain look different?",
+      "pick": "B",
+      "choice": "Its own look per kind",
+      "note": ""
+    },
+    {
+      "question": "How much decor on mountains?",
+      "pick": "C",
+      "choice": "About as much as now",
+      "note": ""
+    },
+    {
+      "question": "Which places count as mountains?",
+      "pick": "ABCD",
+      "choice": "Ridges, blades, spires + Volcanoes and calderas + Mesas, plateaus, fault cliffs + Any ground steeper than 25°",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-22T06:28:20.407Z"
+}

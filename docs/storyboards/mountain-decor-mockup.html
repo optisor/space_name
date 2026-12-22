@@ -1,0 +1,186 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Mountains: rocks that roll all the way down, and decor that looks like mountains</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:340px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:200px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}.bar button{font-size:13px;padding:6px 12px;background:#243246}.bar button.on{background:var(--cy);color:#0d1117}
+.multi{font:600 12px system-ui;color:var(--cy);margin-left:8px}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+</style></head><body>
+<header><h1>Mountains: rocks that roll all the way down, and decor that looks like mountains</h1>
+<p>Today a kicked rock rolls at most 3 s and 8 m, then stops — even halfway down a steep mountainside. And mountains get the same decor as the plains: scattered round rocks, a few more on steep ground. Step 3 is a <b>try it</b>. Five questions below (two let you pick several).</p></header>
+<main></main>
+<script>
+const BOARD = 'mountain-decor';
+const TAU = Math.PI * 2;
+function fit(cv) { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = r.width * d; cv.height = r.height * d; const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); return [x, r.width, r.height]; }
+function rnd(s) { s = (s * 2654435761) >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+const ROCK = '#8a7f74', DARK = '#3d3833';
+function sky(x, w, h) { const q = x.createLinearGradient(0, 0, 0, h); q.addColorStop(0, '#120e14'); q.addColorStop(1, '#4a3a34'); x.fillStyle = q; x.fillRect(0, 0, w, h); }
+// A mountain profile: y (0..1, down) at u (0..1).
+const PROFILES = {
+  slope: (u) => 0.18 + 0.7 * u,
+  ridge: (u) => 0.85 - 0.62 * Math.exp(-((u - 0.5) ** 2) / 0.035),
+  volcano: (u) => { const d = Math.abs(u - 0.5); return d < 0.07 ? 0.3 + (0.07 - d) * 1.2 : 0.22 + Math.min(0.66, (d - 0.07) * 1.7); },
+  mesa: (u) => (u > 0.3 && u < 0.7 ? 0.3 : u < 0.22 || u > 0.78 ? 0.86 : 0.3 + (Math.abs(u - 0.5) - 0.2) / 0.08 * 0.56),
+  cliff: (u) => (u < 0.45 ? 0.28 : u < 0.5 ? 0.28 + (u - 0.45) / 0.05 * 0.5 : 0.78 + (u - 0.5) * 0.15),
+  spires: (u) => { let y = 0.86; for (const c of [0.25, 0.45, 0.62, 0.8]) y = Math.min(y, 0.86 - 0.62 * Math.max(0, 1 - Math.abs(u - c) / 0.045)); return y; },
+};
+function ground(x, w, h, f, col = '#6d6258') {
+  x.beginPath(); x.moveTo(0, h); for (let i = 0; i <= 160; i++) { const u = i / 160; x.lineTo(u * w, f(u) * h); } x.lineTo(w, h); x.closePath();
+  const q = x.createLinearGradient(0, h * 0.2, 0, h); q.addColorStop(0, col); q.addColorStop(1, '#2f2a26'); x.fillStyle = q; x.fill();
+  x.strokeStyle = '#ffffff22'; x.lineWidth = 1.5; x.beginPath(); for (let i = 0; i <= 160; i++) { const u = i / 160; i ? x.lineTo(u * w, f(u) * h) : x.moveTo(u * w, f(u) * h); } x.stroke();
+}
+function rock(x, cx, cy, r, seed, col = ROCK, ang = false) {
+  const g = rnd(seed), n = ang ? 5 + Math.floor(g() * 2) : 8; x.beginPath();
+  for (let i = 0; i < n; i++) { const a = (i / n) * TAU + g() * 0.5, k = ang ? 0.6 + 0.6 * g() : 0.85 + 0.25 * g(); x.lineTo(cx + Math.cos(a) * r * k, cy + Math.sin(a) * r * k * 0.8); }
+  x.closePath(); x.fillStyle = col; x.fill(); x.fillStyle = '#ffffff22'; x.beginPath(); x.arc(cx - r * 0.3, cy - r * 0.35, r * 0.3, 0, TAU); x.fill();
+}
+const slopeAt = (f, u) => (f(u + 0.003) - f(u - 0.003)) / 0.006;
+// Decor painters along a profile.
+const PAINT = {
+  plain(x, w, h, f, seed) { const r = rnd(seed); for (let i = 0; i < 26; i++) { const u = r(); rock(x, u * w, f(u) * h - 3, 3 + r() * 7, seed + i); } },
+  scree(x, w, h, f, seed) { const r = rnd(seed); for (let i = 0; i < 160; i++) { const u = r(), s = Math.abs(slopeAt(f, u)); if (s < 0.35 && r() < 0.8) continue; rock(x, u * w, f(u) * h - 1.5, 1.5 + r() * 3.5, seed + i, r() < 0.5 ? ROCK : '#7a7068', true); } },
+  talus(x, w, h, f, seed) { const r = rnd(seed); for (let i = 0; i < 900; i++) { const u = r(); const s = slopeAt(f, u), s2 = slopeAt(f, u + 0.04); if (!(Math.abs(s) < 0.6 && Math.abs(s2) > 0.9) && !(Math.abs(s) < 0.6 && Math.abs(slopeAt(f, u - 0.04)) > 0.9)) continue; rock(x, u * w, f(u) * h - 4, 4 + r() * 9, seed + i, ROCK, true); } },
+  crags(x, w, h, f, seed) { const r = rnd(seed); for (let i = 0; i < 14; i++) { const u = 0.1 + 0.8 * r(), s = slopeAt(f, u); if (Math.abs(s) < 0.5) continue; const bx = u * w, by = f(u) * h, ht = 14 + r() * 26, lean = -Math.sign(s) * (4 + r() * 6); x.fillStyle = r() < 0.5 ? '#5a5048' : '#4c443e'; x.beginPath(); x.moveTo(bx - 7, by + 2); x.lineTo(bx + lean - 3, by - ht); x.lineTo(bx + lean + 5, by - ht * 0.8); x.lineTo(bx + 8, by + 2); x.fill(); x.strokeStyle = '#00000044'; for (let k = 1; k < 4; k++) { x.beginPath(); x.moveTo(bx - 6 + lean * k / 4, by - ht * k / 4); x.lineTo(bx + 6 + lean * k / 4, by - ht * k / 4); x.stroke(); } } },
+  perched(x, w, h, f, seed) { const r = rnd(seed); let best = 0, bu = 0.5; for (let i = 0; i <= 100; i++) { const u = i / 100; if (h - f(u) * h > best) { best = h - f(u) * h; bu = u; } } for (let k = 0; k < 3; k++) { const u = bu + (k - 1) * 0.07; rock(x, u * w, f(u) * h - 13, 14 + r() * 6, seed + k, '#7e746a'); } for (let i = 0; i < 6; i++) { const u = r() < 0.5 ? 0.05 + r() * 0.12 : 0.83 + r() * 0.12; rock(x, u * w, f(u) * h - 10, 10 + r() * 8, seed + 20 + i, '#766c62'); } },
+  bombs(x, w, h, f, seed) { const r = rnd(seed); for (let i = 0; i < 30; i++) { const u = r(), cx = u * w, cy = f(u) * h - 4; x.fillStyle = '#2a2422'; x.beginPath(); x.ellipse(cx, cy, 4 + r() * 6, 3 + r() * 4, r(), 0, TAU); x.fill(); x.strokeStyle = '#8a3a1a88'; x.beginPath(); x.arc(cx, cy, 3, 0, 3); x.stroke(); } for (let i = 0; i < 60; i++) { const u = r(); x.fillStyle = '#3a2a24'; x.fillRect(u * w, f(u) * h - 2, 2.5, 2.5); } },
+  slabs(x, w, h, f, seed) { const r = rnd(seed); for (let i = 0; i < 20; i++) { const u = r(), s = slopeAt(f, u); const cx = u * w, cy = f(u) * h; const L = 10 + r() * 18; x.save(); x.translate(cx, cy - 3); x.rotate(Math.atan(s * h / w) + (r() - 0.5) * 0.3); x.fillStyle = r() < 0.5 ? '#9a7c62' : '#7e6450'; x.fillRect(-L / 2, -5, L, 6); x.fillStyle = '#00000033'; x.fillRect(-L / 2, -1, L, 2); x.restore(); } },
+};
+function scene(x, w, h, prof, painters, seed = 3, col) { sky(x, w, h); ground(x, w, h, PROFILES[prof], col); for (const p of painters) PAINT[p](x, w, h, PROFILES[prof], seed); }
+function txt(x, s, cx, cy, c = '#e6edf3') { x.font = '600 12px system-ui'; x.textAlign = 'center'; const m = x.measureText(s).width; x.fillStyle = '#000a'; x.fillRect(cx - m / 2 - 6, cy - 13, m + 12, 18); x.fillStyle = c; x.fillText(s, cx, cy); }
+
+const STEPS = [
+  { t: 'Today: a kicked rock stops halfway down', p: 'A roll lasts at most 3 s and 8 m, so on a steep mountainside the rock just stops on the slope.', draw(x, w, h) { sky(x, w, h); ground(x, w, h, PROFILES.slope); const f = PROFILES.slope; for (let k = 0; k < 6; k++) { const u = 0.15 + k * 0.035; x.globalAlpha = 0.25 + k * 0.12; rock(x, u * w, f(u) * h - 8, 9, 4); } x.globalAlpha = 1; txt(x, 'stops after 8 m', 0.38 * w, f(0.36) * h - 30, '#ffd27a'); } },
+  { t: 'Today: mountains wear plains decor', p: 'The same round rocks scattered everywhere, whether you stand on a ridge, a volcano or a mesa.', draw(x, w, h) { scene(x, w, h, 'ridge', ['plain']); txt(x, 'same as the plains', w / 2, 24, '#ffd27a'); } },
+  { t: 'Try it: kick a rock down the mountain', p: 'Pick a mountain and a way of rolling, then click a spot on the slope to kick a rock there. Watch where it ends up.', live: true },
+];
+
+function LIVE(stage) {
+  stage.parentElement.classList.add('wide');
+  const bar = document.createElement('div'); bar.className = 'bar'; stage.before(bar);
+  let prof = 'slope', mode = 'all', rocks = [], ctx, w, h;
+  const cv = document.createElement('canvas'); stage.appendChild(cv);
+  const mk = (label, fn, g, on) => { const b = document.createElement('button'); b.textContent = label; b.dataset.g = g; if (on) b.classList.add('on'); b.onclick = () => { fn(); bar.querySelectorAll(`[data-g="${g}"]`).forEach((o) => o.classList.toggle('on', o === b)); rocks = []; }; bar.appendChild(b); };
+  mk('Long slope', () => (prof = 'slope'), 'p', true); mk('Ridge', () => (prof = 'ridge'), 'p'); mk('Volcano', () => (prof = 'volcano'), 'p'); mk('Mesa', () => (prof = 'mesa'), 'p');
+  const sp = document.createElement('span'); sp.style.width = '18px'; bar.appendChild(sp);
+  mk('Today (8 m)', () => (mode = 'today'), 'm'); mk('Rolls to the bottom', () => (mode = 'all'), 'm', true); mk('…and knocks others loose', () => (mode = 'chain'), 'm');
+  const re = () => ([ctx, w, h] = fit(cv)); new ResizeObserver(re).observe(cv); re();
+  const still = [];
+  cv.onclick = (e) => { const b = cv.getBoundingClientRect(); const u = (e.clientX - b.left) / w; rocks.push({ u, v: 0, r: 7 + Math.random() * 4, d: 0, t: 0, spin: 0, seed: Math.floor(Math.random() * 1e6) }); };
+  (function frame() {
+    const f = PROFILES[prof]; sky(ctx, w, h); ground(ctx, w, h, f);
+    if (!still.length || still.prof !== prof) { still.length = 0; still.prof = prof; const r = rnd(9); for (let i = 0; i < 24; i++) { const u = r(); still.push({ u, r: 5 + r() * 4, seed: 100 + i, v: 0, sleeping: true }); } }
+    for (const s of still) if (s.sleeping) rock(ctx, s.u * w, f(s.u) * h - s.r, s.r, s.seed);
+    for (const k of rocks.concat(still.filter((s) => !s.sleeping))) {
+      if (!k.done) {
+        const g = slopeAt(f, k.u) * h / w; // dy/dx in screen
+        k.v += g * 0.0009 - Math.sign(k.v) * 0.00025; // gravity along the slope, rolling friction
+        if (Math.abs(g) < 0.35 && Math.abs(k.v) < 0.0012) k.v *= 0.85;
+        k.u += k.v; k.d += Math.abs(k.v) * w; k.t++; k.spin += k.v * 40;
+        if (mode === 'today' && (k.d > 70 || k.t > 180)) k.done = true;
+        if (Math.abs(k.v) < 0.0002 && Math.abs(g) < 0.35) k.done = true;
+        if (k.u < 0.01 || k.u > 0.99) k.done = true;
+        if (mode === 'chain') for (const s of still) if (s.sleeping && Math.abs(s.u - k.u) * w < k.r + s.r && Math.abs(k.v) > 0.002) { s.sleeping = false; s.v = k.v * 0.7; s.d = 0; s.t = 0; s.spin = 0; }
+      }
+      ctx.save(); ctx.translate(k.u * w, f(k.u) * h - k.r); ctx.rotate(k.spin); rock(ctx, 0, 0, k.r, k.seed); ctx.restore();
+    }
+    txt(ctx, mode === 'today' ? 'stops after 3 s or 8 m' : mode === 'all' ? 'rolls until the ground levels out' : 'rolls down and sets others rolling', w / 2, 24, '#7ff3ff');
+    txt(ctx, 'click the slope to kick a rock', w / 2, h - 12);
+    requestAnimationFrame(frame);
+  })();
+}
+function still(cv, fn) { const re = () => { const [ctx, w, h] = fit(cv); fn(ctx, w, h); }; new ResizeObserver(re).observe(cv); re(); }
+
+const QUESTIONS = [
+  { q: 'How should a kicked rock roll on a slope?', opts: [
+    { t: 'All the way down', d: 'It speeds up downhill, slows on gentle ground and stops where the ground levels out (or against something big). Nothing else moves.', draw(x, w, h) { sky(x, w, h); ground(x, w, h, PROFILES.slope); const f = PROFILES.slope; for (let k = 0; k < 9; k++) { const u = 0.15 + k * 0.095; x.globalAlpha = 0.2 + k * 0.09; rock(x, u * w, f(u) * h - 8, 8, 4); } x.globalAlpha = 1; } },
+    { t: 'Down, and it knocks others loose', d: 'As above, and a fast rock that hits another rolling-size rock sets it rolling too: small slides down a scree slope.', draw(x, w, h) { sky(x, w, h); ground(x, w, h, PROFILES.slope); const f = PROFILES.slope; [0.2, 0.45, 0.62, 0.8].forEach((u, i) => rock(x, u * w, f(u) * h - 8, 8, 5 + i)); x.strokeStyle = '#7ff3ff'; x.setLineDash([4, 4]); for (const [a, b] of [[0.2, 0.45], [0.45, 0.62], [0.62, 0.8]]) { x.beginPath(); x.moveTo(a * w, f(a) * h - 22); x.quadraticCurveTo((a + b) / 2 * w, f((a + b) / 2) * h - 45, b * w, f(b) * h - 22); x.stroke(); } x.setLineDash([]); } },
+    { t: 'Down, knocks others, and can hurt', d: 'As above, and a fast rock hitting you knocks oxygen/health off, or dents a machine it hits. Mountains become a bit dangerous.', draw(x, w, h) { sky(x, w, h); ground(x, w, h, PROFILES.slope); const f = PROFILES.slope; rock(x, 0.5 * w, f(0.5) * h - 10, 10, 7); x.fillStyle = '#d8dde4'; const px = 0.66 * w, py = f(0.66) * h; x.fillRect(px - 5, py - 34, 10, 22); x.beginPath(); x.arc(px, py - 40, 6, 0, TAU); x.fill(); txt(x, '−10% O₂', px, py - 56, '#ff8a7a'); } },
+  ] },
+  { q: 'What should mountains have on them?', multi: true, opts: [
+    { t: 'Scree on steep slopes', d: 'Fields of small, sharp broken stones covering the steep faces, thicker the steeper it gets.', draw(x, w, h) { scene(x, w, h, 'ridge', ['scree']); } },
+    { t: 'Talus piles at the foot', d: 'Big angular blocks heaped where a steep face meets flatter ground — rock that fell and stopped there.', draw(x, w, h) { scene(x, w, h, 'cliff', ['talus']); } },
+    { t: 'Crags and rock ribs', d: 'Outcrops, fins and ledges of bare rock sticking out of the slopes, layered like the rock they are part of.', draw(x, w, h) { scene(x, w, h, 'ridge', ['crags']); } },
+    { t: 'Perched boulders on ridges', d: 'Lone big boulders sitting on ridge tops and summits, and a few fallen ones at the bottom.', draw(x, w, h) { scene(x, w, h, 'ridge', ['perched']); } },
+  ] },
+  { q: 'Should each kind of mountain look different?', opts: [
+    { t: 'One mountain look', d: 'Every steep landform gets the same mountain decor from question 2.', draw(x, w, h) { sky(x, w, h); ground(x, w, h, PROFILES.volcano); PAINT.scree(x, w, h, PROFILES.volcano, 4); txt(x, 'volcano = ridge = mesa', w / 2, 24); } },
+    { t: 'Its own look per kind', d: 'Volcanoes: lava bombs and cinder. Ridges, blades and spires: crags and scree. Mesas and plateaus: layered slabs and cap blocks. Fault cliffs: fallen blocks at the foot.', draw(x, w, h) { sky(x, w, h); const half = w / 2; x.save(); x.beginPath(); x.rect(0, 0, half - 2, h); x.clip(); ground(x, w, h, PROFILES.volcano); PAINT.bombs(x, w, h, PROFILES.volcano, 3); x.restore(); x.save(); x.beginPath(); x.rect(half + 2, 0, half, h); x.clip(); ground(x, w, h, PROFILES.mesa, '#8a6a52'); PAINT.slabs(x, w, h, PROFILES.mesa, 5); x.restore(); txt(x, 'volcano', w * 0.25, 24); txt(x, 'mesa', w * 0.75, 24); } },
+  ] },
+  { q: 'How much decor on mountains?', opts: [
+    { t: 'Bare faces, busy feet', d: 'Very steep faces stay mostly bare rock (stones would not stay there); the decor gathers on ledges and piles up at the foot.', draw(x, w, h) { scene(x, w, h, 'cliff', ['talus']); txt(x, 'bare cliff, piled foot', w / 2, 24); } },
+    { t: 'Covered everywhere', d: 'Slopes thick with stones from top to bottom — rough, rocky going all over.', draw(x, w, h) { sky(x, w, h); ground(x, w, h, PROFILES.ridge); const r = rnd(5); for (let i = 0; i < 140; i++) { const u = r(); rock(x, u * w, PROFILES.ridge(u) * h - 2, 2 + r() * 4, i, ROCK, true); } } },
+    { t: 'About as much as now', d: 'Keep today\'s amount; only the look changes to fit mountains.', draw(x, w, h) { scene(x, w, h, 'ridge', ['crags']); PAINT.plain(x, w, h, PROFILES.ridge, 6); } },
+  ] },
+  { q: 'Which places count as mountains?', multi: true, opts: [
+    { t: 'Ridges, blades, spires', d: 'The long crests and needles.', draw(x, w, h) { scene(x, w, h, 'spires', ['scree']); } },
+    { t: 'Volcanoes and calderas', d: 'Cones and their rims.', draw(x, w, h) { scene(x, w, h, 'volcano', ['bombs'], 3, '#4a3a34'); } },
+    { t: 'Mesas, plateaus, fault cliffs', d: 'Flat tops with steep edges, and long cliff walls.', draw(x, w, h) { scene(x, w, h, 'mesa', ['slabs'], 5, '#8a6a52'); } },
+    { t: 'Any ground steeper than 25°', d: 'Wherever it is steep, whatever landform made it (crater walls, canyon sides too).', draw(x, w, h) { scene(x, w, h, 'slope', ['scree']); txt(x, '> 25°', w / 2, 24); } },
+  ] },
+];
+
+const main = document.querySelector('main');
+STEPS.forEach((s, i) => {
+  const el = document.createElement('section'); el.className = 'step' + (s.live ? ' wide' : '');
+  el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.live ? '' : '<canvas></canvas>'}</div>`;
+  main.appendChild(el);
+  if (s.live) LIVE(el.querySelector('.stage')); else still(el.querySelector('canvas'), s.draw);
+});
+const picks = {}, notes = {};
+QUESTIONS.forEach((q, qi) => {
+  const el = document.createElement('section'); el.className = 'step wide q';
+  el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}${q.multi ? '<span class="multi">pick as many as you like</span>' : ''}</h2><p>${q.multi ? 'Click each one you want.' : 'Click the one you want.'} Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini"><canvas></canvas></div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note (optional)"></textarea>`;
+  main.appendChild(el);
+  el.querySelectorAll('.opt').forEach((o, k) => {
+    still(o.querySelector('canvas'), q.opts[k].draw);
+    o.onclick = () => {
+      if (q.multi) { const s = new Set(picks[qi] ?? []); s.has(k) ? s.delete(k) : s.add(k); picks[qi] = [...s].sort(); if (!picks[qi].length) delete picks[qi]; }
+      else picks[qi] = [k];
+      el.querySelectorAll('.opt').forEach((x2, j) => x2.classList.toggle('on', (picks[qi] ?? []).includes(j))); el.classList.toggle('done', !!picks[qi]); bar();
+    };
+  });
+  el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+});
+const send = document.createElement('section'); send.className = 'step wide sendbox'; send.id = 'send';
+send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+main.appendChild(send);
+const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+const letters = (a) => a.map((k) => String.fromCharCode(65 + k)).join('');
+function bar() {
+  const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+  const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] ? letters(picks[i]) : '?'}`).join(', ');
+  send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+  send.querySelector('button').disabled = !all;
+  sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+}
+bar();
+send.querySelector('button').onclick = async () => {
+  const st = send.querySelector('.st');
+  const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letters(picks[i]), choice: picks[i].map((k) => q.opts[k].t).join(' + '), note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+  const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+  try {
+    const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+  } catch {
+    try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+    catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+    st.className = 'st warn';
+  }
+};
+</script></body></html>
