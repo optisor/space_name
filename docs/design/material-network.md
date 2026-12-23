@@ -42,9 +42,12 @@ Everything below that the answers don't settle is a ruling, open to change. This
 
 ## Finished blocks
 
-- **By themselves.** When a belt leads from the builder's arm to a store, a new job's block goes to the belt. With no such
-  belt, it goes to the tray, as now.
-- **Your choice stays.** The Tray / Belt switch on each recipe card still sets it, for a job you want to carry off.
+- **By themselves.** When a belt leads from the builder's arm to a store as a job finishes, its block goes to the belt,
+  and so does what lies in the tray, also from before the belt was there. With no such belt, it goes to the tray.
+- **Your choice stays.** The Tray / Belt switch on each recipe card still sets it, for a job you want to carry off: a
+  block you chose the tray for stays in it.
+- **Taking turns.** The builder's arm puts a made block on the belt between two it fetches, so a long queue doesn't pile
+  them up.
 - **All full.** Finished blocks wait in the builder. It goes on working, and Take all hands them over.
 
 ## The fork

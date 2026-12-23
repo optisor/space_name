@@ -16,7 +16,7 @@ import { lootText, wreckLoot } from '../decor/wrecks';
 import { DecorState } from '../decor/state';
 import type { DecorField } from '../decor/field';
 import { CRUMBLED, VENT_BROKEN } from '../decor/yield';
-import { RECIPE_IDS, type RecipeId } from '../data/recipes';
+import { type RecipeId } from '../data/recipes';
 import { material, seals } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
@@ -2639,14 +2639,8 @@ export class GameSession {
     this.builderOpen = false;
   }
 
-  /** Where a card's block goes: as you set it, else onto the belt when one leads from the builder to a store (material network). */
-  private outOf(r: RecipeId): JobOut {
-    return this.builderOuts[r] ?? (this.arms?.returns ? 'belt' : 'tray');
-  }
-
   private builderState(u: BuilderUnit, fetching: boolean): BuilderScreenState {
-    const outs = Object.fromEntries(RECIPE_IDS.map((r) => [r, this.outOf(r)])) as Record<RecipeId, JobOut>;
-    return builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun)), fetching, outs, this.arms?.missing() ?? null);
+    return builderScreenState(u, this.builderSources(u), baseScreen(this.base.screenState(this.sun)), fetching, this.builderOuts, this.arms?.missing() ?? null);
   }
 
   /** What the builder screen works on. */
@@ -2680,7 +2674,7 @@ export class GameSession {
     const u = this.base.builder;
     if (!u || !this.builderOpen) return;
     const want = n === 'all' ? canMake(r, this.builderSources(u)) : n;
-    if (u.enqueue(r, want, this.outOf(r)) < want) this.onMessage('The builder queue is full', true);
+    if (u.enqueue(r, want, this.builderOuts[r]) < want) this.onMessage('The builder queue is full', true);
     this.dirty = true;
   }
 

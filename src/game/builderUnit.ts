@@ -8,13 +8,20 @@ import { itemKg, type ItemKind } from './mass';
 const BU = T.base.builder;
 const EPS = 1e-9;
 
-/** Where a job's block goes (conveyor belts, 10): the tray, or the outbox its arm puts onto a belt. */
-export type JobOut = 'tray' | 'belt';
-/** The job the builder is working on: its recipe, the real seconds left, and `out` 'belt' for a Belt job. */
-export interface Job { recipe: RecipeId; left: number; out?: 'belt' }
+/**
+ * Where a job's block goes (conveyor belts, 10): the outbox its arm puts onto a belt, or the tray. 'tray' is what nobody
+ * chose: such a block goes back to a store by itself once a belt leads from the builder to one (material network), and
+ * 'keep' is the tray as you chose it, where the block stays.
+ */
+export type JobOut = 'tray' | 'belt' | 'keep';
+const isOut = (v: unknown): v is JobOut => v === 'tray' || v === 'belt' || v === 'keep';
+/** The job the builder is working on: its recipe, the real seconds left, and `out` unless it is 'tray'. */
+export interface Job { recipe: RecipeId; left: number; out?: 'belt' | 'keep' }
 export interface BuilderJSON {
   v: 1; x: number; y: number; z: number; yaw: number; queue: RecipeId[]; job: Job | null; tray: Record<RecipeId, number>;
   input?: ReturnType<Cargo['toJSON']>; out?: JobOut[]; outbox?: ReturnType<Cargo['toJSON']>;
+  /** How many of the tray's blocks stay there; left out when none. */
+  kept?: Record<RecipeId, number>;
 }
 
 /** Blocks of one material held across the sources. */
@@ -52,7 +59,7 @@ const emptyTray = (): Record<RecipeId, number> => ({ brick: 0, glass: 0, cutSton
 /**
  * The builder unit (base part 1b, 3): an outside machine with its own panel and battery. Jobs wait in a queue; the
  * first whose inputs are at hand starts and takes them; finished blocks go to the tray, with no limit, or for a Belt job
- * to the outbox, which its arm puts onto belts (conveyor belts, 10).
+ * (or by themselves, when a belt leads back to a store) to the outbox, which its arm puts onto belts (conveyor belts, 10).
  */
 export class BuilderUnit {
   queue: RecipeId[] = [];
@@ -60,6 +67,10 @@ export class BuilderUnit {
   out: JobOut[] = [];
   job: Job | null = null;
   readonly tray: Record<RecipeId, number> = emptyTray();
+  /** How many of the tray's blocks you chose the tray for: these stay. */
+  readonly kept: Record<RecipeId, number> = emptyTray();
+  /** Whether a belt leads from its arm to a store (material network), as its arm last found; not saved. */
+  returns = false;
   /** What its arm brought (machine arms design, 2): the first of its sources. */
   input = new ArmInput();
   /** Belt jobs' finished blocks, waiting for its arm to put them onto a belt: no limit. */
@@ -82,9 +93,20 @@ export class BuilderUnit {
     return k;
   }
 
+  /** Whether a job with this `out` sends its block onto a belt, as things stand. */
+  goesOut(out: JobOut | undefined): boolean {
+    return out === 'belt' || (this.returns && out !== 'keep');
+  }
+
   /** Switches queued job i between the tray and the belt; nothing for no such job. */
   flip(i: number): void {
-    if (i >= 0 && i < this.out.length) this.out[i] = this.out[i] === 'belt' ? 'tray' : 'belt';
+    if (i >= 0 && i < this.out.length) this.out[i] = !this.goesOut(this.out[i]) ? 'belt' : this.returns ? 'keep' : 'tray';
+  }
+
+  /** Puts a made block in the outbox, for its arm to put onto a belt. */
+  private toBelt(r: RecipeId): void {
+    const item: ItemKind = { kind: 'block', material: RECIPES[r].output };
+    this.outbox.put.add(item, itemKg(item));
   }
 
   /** Drops the waiting jobs (the running one finishes); returns how many. */
@@ -141,6 +163,10 @@ export class BuilderUnit {
   step(dt: number, sources: readonly Cargo[]): RecipeId[] {
     const done: RecipeId[] = [];
     let t = Math.max(0, dt);
+    // What was made before there was a belt back to a store goes back too.
+    if (this.returns) {
+      for (const r of RECIPE_IDS) for (; this.tray[r] > this.kept[r]; this.tray[r]--) this.toBelt(r);
+    }
     for (;;) {
       if (!this.job) {
         const i = this.queue.findIndex((r) => takeInputs(r, sources));
@@ -148,17 +174,18 @@ export class BuilderUnit {
         const r = this.queue[i], out = this.out[i];
         this.queue.splice(i, 1);
         this.out.splice(i, 1);
-        this.job = out === 'belt' ? { recipe: r, left: RECIPES[r].seconds, out } : { recipe: r, left: RECIPES[r].seconds };
+        this.job = out !== 'tray' ? { recipe: r, left: RECIPES[r].seconds, out } : { recipe: r, left: RECIPES[r].seconds };
       }
       if (t <= 0) break;
       const use = Math.min(t, this.job.left);
       this.job.left -= use;
       t -= use;
       if (this.job.left > EPS) break;
-      if (this.job.out === 'belt') {
-        const item: ItemKind = { kind: 'block', material: RECIPES[this.job.recipe].output };
-        this.outbox.put.add(item, itemKg(item));
-      } else this.tray[this.job.recipe]++;
+      if (this.goesOut(this.job.out)) this.toBelt(this.job.recipe);
+      else {
+        this.tray[this.job.recipe]++;
+        if (this.job.out === 'keep') this.kept[this.job.recipe]++;
+      }
       done.push(this.job.recipe);
       this.job = null;
     }
@@ -176,6 +203,7 @@ export class BuilderUnit {
       const kg = itemKg(item);
       while (this.tray[r] > 0 && into(item, kg)) {
         this.tray[r]--;
+        this.kept[r] = Math.min(this.kept[r], this.tray[r]);
         n++;
       }
     }
@@ -201,7 +229,7 @@ export class BuilderUnit {
     return {
       v: 1, x: this.x + 0, y: this.y + 0, z: this.z + 0, yaw: this.yaw + 0, queue: [...this.queue],
       job: this.job ? { ...this.job } : null, tray: { ...this.tray }, input: this.input.toJSON(), out: [...this.out],
-      outbox: this.outbox.toJSON(),
+      outbox: this.outbox.toJSON(), ...(RECIPE_IDS.some((r) => this.kept[r] > 0) ? { kept: { ...this.kept } } : {}),
     };
   }
 
@@ -216,13 +244,13 @@ export class BuilderUnit {
     u.queue = [...o.queue];
     // Older records have no outs: every job is for the tray.
     if (o.out === undefined) u.out = o.queue.map((): JobOut => 'tray');
-    else if (!Array.isArray(o.out) || o.out.length !== o.queue.length || !o.out.every((v) => v === 'tray' || v === 'belt')) throw bad();
+    else if (!Array.isArray(o.out) || o.out.length !== o.queue.length || !o.out.every(isOut)) throw bad();
     else u.out = [...o.out];
     if (o.job !== null) {
       const jb = o.job as Partial<Job> | undefined;
-      if (!jb || !isRecipeId(jb.recipe) || !fin(jb.left) || jb.left < 0 || (jb.out !== undefined && jb.out !== 'belt')) throw bad();
+      if (!jb || !isRecipeId(jb.recipe) || !fin(jb.left) || jb.left < 0 || (jb.out !== undefined && jb.out !== 'belt' && jb.out !== 'keep')) throw bad();
       u.job = { recipe: jb.recipe, left: Math.min(jb.left, RECIPES[jb.recipe].seconds) };
-      if (jb.out === 'belt') u.job.out = 'belt';
+      if (jb.out) u.job.out = jb.out;
     }
     const tray = o.tray as Partial<Record<RecipeId, unknown>> | undefined;
     if (!tray || typeof tray !== 'object') throw bad();
@@ -230,6 +258,9 @@ export class BuilderUnit {
       const n = tray[r];
       if (!Number.isInteger(n) || (n as number) < 0) throw bad();
       u.tray[r] = n as number;
+      const k = o.kept === undefined ? 0 : (o.kept as Partial<Record<RecipeId, unknown>> | null)?.[r];
+      if (!Number.isInteger(k) || (k as number) < 0 || (k as number) > (n as number)) throw bad();
+      u.kept[r] = k as number;
     }
     // Older records have no input or outbox: they start empty. They hold blocks only.
     const blocks = (j: unknown): ArmInput => {

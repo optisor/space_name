@@ -44,11 +44,12 @@ export interface BuilderScreenState {
 
 /**
  * What the builder screen shows now (base part 1b, 3), whether its arm is fetching a block, and each card's Tray / Belt
- * switch (`outs`, the session's; Tray where unset).
+ * switch (`outs`, the session's; where unset, Belt when a belt leads from the builder to a store, else Tray).
  */
 export function builderScreenState(
   u: BuilderUnit, sources: readonly Cargo[], network: ScreenLine[], fetching = false, outs: Readonly<Partial<Record<RecipeId, JobOut>>> = {}, missing: readonly number[] | null = null,
 ): BuilderScreenState {
+  const way = (out: JobOut | undefined): JobOut => (u.goesOut(out) ? 'belt' : 'tray');
   let toBelt = 0;
   for (const st of u.outbox.put.stacks) toBelt += st.count;
   return {
@@ -56,13 +57,13 @@ export function builderScreenState(
       const rc = RECIPES[r];
       return {
         recipe: r, output: rc.output, count: rc.count, seconds: rc.seconds,
-        inputs: rc.takes.map((m) => ({ material: m, have: held(m, sources) })), canMake: canMake(r, sources), out: outs[r] ?? 'tray',
+        inputs: rc.takes.map((m) => ({ material: m, have: held(m, sources) })), canMake: canMake(r, sources), out: way(outs[r]),
       };
     }),
     job: u.job ? { recipe: u.job.recipe, share: 1 - u.job.left / RECIPES[u.job.recipe].seconds } : null,
     queue: [...u.queue],
-    outs: [...u.out],
-    jobToBelt: u.job?.out === 'belt',
+    outs: u.out.map(way),
+    jobToBelt: !!u.job && u.goesOut(u.job.out),
     tray: { ...u.tray },
     toBelt,
     takeable: u.takeable(),
@@ -235,7 +236,7 @@ export class BuilderScreen {
         const b = el('button', c.out === out ? 'bs-btn on' : 'bs-btn', tog, text);
         b.type = 'button';
         setTitle(b, out === 'tray' ? 'Jobs queued from here go to the tray' : 'Jobs queued from here go out by belt');
-        b.onclick = () => this.source.setOut(c.recipe, out);
+        b.onclick = () => this.source.setOut(c.recipe, out === 'tray' ? 'keep' : 'belt');
       }
       const row = el('div', 'bs-row', card);
       this.button(row, 'Make 1', () => this.source.make(c.recipe, 1));

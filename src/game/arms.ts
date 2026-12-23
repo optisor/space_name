@@ -211,6 +211,8 @@ export class BaseArms {
   private readonly sendable = new Set<number>();
   /** The store an arm sending an order looks in, for `inStore`. */
   private sendFrom: ArmInput | null = null;
+  /** The builder's arm last took something off a belt: putting a made block on one comes first now. */
+  private tookOff = false;
   /** Whether that store still holds a line's item. */
   private readonly inStore = (l: OrderLine): boolean => !!this.sendFrom && heldIn(this.sendFrom.put, l.item) > 0;
 
@@ -244,6 +246,7 @@ export class BaseArms {
       this.rev = -1;
     }
     this.sync(base, drops);
+    if (this.unit) this.unit.returns = this.home;
     this.net.step(dt, drops);
     this.net.boardResting(drops);
     let n = 0;
@@ -302,7 +305,16 @@ export class BaseArms {
    * move at a time.
    */
   private look(a: MachineArm, input: ArmInput, drops: ArmDrops, groundAt: (x: number, z: number) => number): void {
-    if (this.takeOff(a, input, drops)) return;
+    // The builder's arm takes turns, so what it makes doesn't pile up while a long queue is fetched for.
+    const mine = a.kind === 'builder';
+    if (mine && this.tookOff && this.unit && this.putOn(a, this.unit.outbox, drops)) {
+      this.tookOff = false;
+      return;
+    }
+    if (this.takeOff(a, input, drops)) {
+      if (mine) this.tookOff = true;
+      return;
+    }
     if (a.kind === 'storage') {
       // A unit that gives nothing by itself (Off, Only take) still sends what was ordered to the port.
       if (!this.gives(a.key)) this.send(a, input, drops);
@@ -544,7 +556,7 @@ export class BaseArms {
     return first;
   }
 
-  /** Whether a belt leads from the builder's arm to a store: a new job's block then goes to the belt. */
+  /** Whether a belt leads from the builder's arm to a store: what it makes then goes back by itself. */
   get returns(): boolean {
     return this.home;
   }

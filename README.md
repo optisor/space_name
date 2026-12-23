@@ -302,8 +302,8 @@ You build dwellings block by block from the planet's own ground. The design is i
   - **Feeding the builder:** a belt from a store to the builder (from a yard: off the front of its tray, or alongside it
     down the lane) brings just the blocks the queue lacks, and stops when it has them. What you ask for at a yard's
     computer goes first.
-  - **Finished blocks** go back to a store by themselves when a belt leads from the builder to one; with none, to the
-    tray.
+  - **Finished blocks** go back to a store by themselves when a belt leads from the builder to one, those already
+    waiting in its tray too; with none, to the tray. The arm takes turns between fetching and sending back.
   - **Belt fork** (Moving things, 10 in the kit): belts lead into it from any side and away on up to three. A block for
     the builder turns that way. Any other goes to the nearest store by belt that has room, then the next, then the
     ship's hold. With everything full it waits, and the belt behind it stops.
@@ -358,8 +358,9 @@ You build dwellings block by block from the planet's own ground. The design is i
   an aimed block or ore lump within 4 m of a belt puts it on the nearest metre of the nearest belt (or the next free one
   back up that run): it hops over in an arc and rides. The arm that reaches a run's end takes things off it: the builder's first, then the loading port's own arm (into the hold,
   while there is room), then the nearest storage unit. A storage unit by a run's start puts on the blocks the
-  builder's queue needs; the builder puts finished bricks on a run when their job is set to Belt, as a new job is when a
-  belt leads from it to a store (the Tray / Belt switch on each recipe card on its screen; click a queued picture to flip it). Machines, hatches and blocks keep off
+  builder's queue needs; the builder puts finished bricks on a run when their job is set to Belt, or by itself when a
+  belt leads from it to a store, unless you chose Tray (the Tray / Belt switch on each recipe card on its screen; click a
+  queued picture to flip it). Machines, hatches and blocks keep off
   belts, and the block under a belt can't be dug. Belts and their riders are saved with the base. The design is in
   [docs/design/logistics.md](docs/design/logistics.md), section 4.
 - **Solid things.** The lander (body, legs and pads), the mule (tracks and bed), every arm (post, beams and claw) and

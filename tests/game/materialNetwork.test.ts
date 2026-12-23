@@ -296,6 +296,40 @@ describe('stores feed the builder (material network)', () => {
     expect(y).toBeDefined();
   });
 
+  const stacked = (w: World): number => [...w.grid.values()].filter((s) => s === BRICK + PLACED).length;
+
+  it('stacks back what was queued, and made, before there was a belt back', () => {
+    const w = new World(), { id } = w.yard(REGOLITH);
+    w.belt(-18, 0, 1, 15);
+    const u = w.builder('brick', 'brick');
+    w.run(60);
+    expect([u.tray.brick, stacked(w)]).toEqual([2, 0]);
+    u.enqueue('brick', 2);
+    w.belt(-3, 2, 3, 18);
+    w.run(90);
+    expect([u.tray.brick, stacked(w), w.base.yards.get(id)!.inHand().length]).toEqual([0, 4, 0]);
+  });
+
+  it('keeps in the tray what you chose the tray for, through a save', () => {
+    const { w } = joined(REGOLITH);
+    w.builder().enqueue('brick', 1, 'keep');
+    w.base.builder!.enqueue('brick', 1);
+    w.run(60);
+    w.reload();
+    w.run(30);
+    expect([w.base.builder!.tray.brick, stacked(w)]).toEqual([1, 1]);
+    expect(w.base.builder!.takeAll(() => true)).toBe(1);
+    expect([w.base.builder!.tray.brick, w.base.builder!.kept.brick]).toEqual([0, 0]);
+  });
+
+  it('sends blocks back while it still fetches, so a long queue does not pile them up', () => {
+    const { w } = joined(REGOLITH), u = w.builder();
+    u.enqueue('brick', 9);
+    let most = 0;
+    w.run(120, () => (most = Math.max(most, u.outbox.put.count(BRICK))));
+    expect(most).toBeLessThanOrEqual(2);
+  });
+
   it('sends the material it has most of among those the job takes', () => {
     const { w } = joined(SAND, REGOLITH), u = w.builder('brick');
     w.grid.forEach((v, k) => { if (v === SAND + PLACED && w.grid.size > 30 && k.includes(',1,')) (w.grid.delete(k), w.put--); });
