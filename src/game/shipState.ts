@@ -16,11 +16,14 @@ const num = (v: unknown): number => {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw bad();
   return v;
 };
-const markOf = (j: unknown): Mark => {
+export const markOf = (j: unknown): Mark => {
   const o = j as Partial<Mark> | null;
   if (!o || typeof o !== 'object') throw bad();
   return { x: num(o.x), y: num(o.y), z: num(o.z), yaw: num(o.yaw) };
 };
+
+export const wreckJSON = (w: Wreck): unknown => ({ x: w.x, y: w.y, z: w.z, yaw: w.yaw, cargo: w.cargo.toJSON() });
+export const wreckOf = (w: unknown): Wreck => ({ ...markOf(w), cargo: Cargo.fromJSON((w as { cargo?: unknown }).cargo) });
 
 /**
  * The ship as the record keeps it (flight design, part 1). It is not touched in flight: it says where the flight began
@@ -63,7 +66,7 @@ export class ShipState {
 
   toJSON(): unknown {
     const { id, fuel, bent, mended, kits, relief, next, yaw, tiltF, tiltR, leg, marks, at } = this;
-    return { id, fuel, bent, mended, kits, relief, next, yaw, tiltF, tiltR, leg, marks, at: { x: at.x, y: at.y, z: at.z }, wrecks: this.wrecks.map((w) => ({ ...w, cargo: w.cargo.toJSON() })) };
+    return { id, fuel, bent, mended, kits, relief, next, yaw, tiltF, tiltR, leg, marks, at: { x: at.x, y: at.y, z: at.z }, wrecks: this.wrecks.map(wreckJSON) };
   }
 
   static fromJSON(j: unknown): ShipState {
@@ -92,7 +95,7 @@ export class ShipState {
     else if (g?.kind === 'ground' || g?.kind === 'away') s.leg = { kind: g.kind };
     else throw bad();
     s.marks = o.marks.map(markOf);
-    s.wrecks = o.wrecks.map((w) => ({ ...markOf(w), cargo: Cargo.fromJSON((w as { cargo?: unknown }).cargo) }));
+    s.wrecks = o.wrecks.map(wreckOf);
     return s;
   }
 }

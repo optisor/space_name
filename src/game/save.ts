@@ -214,7 +214,7 @@ function checkPacks(r: Pick<PlayerRecord, 'gear' | 'hold' | 'locker' | 'mule' | 
 }
 
 /** Saved drops, checked, the newest maxDrops kept. */
-function savedDrops(j: unknown): SavedDrop[] {
+export function savedDrops(j: unknown): SavedDrop[] {
   if (!Array.isArray(j)) return fail();
   const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
   const nat = (v: unknown) => Number.isInteger(v) && (v as number) >= 0;
@@ -226,7 +226,7 @@ function savedDrops(j: unknown): SavedDrop[] {
 }
 
 /** Saved item drops, checked: tools, packs and charges only, at finite places. */
-function savedGroundItems(j: unknown): SavedGroundItem[] {
+export function savedGroundItems(j: unknown): SavedGroundItem[] {
   if (!Array.isArray(j)) return fail();
   const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
   return (j as { item?: unknown; x?: unknown; y?: unknown; z?: unknown; buried?: unknown }[]).map((g) => {
@@ -243,7 +243,7 @@ function savedGroundItems(j: unknown): SavedGroundItem[] {
  * A record's decor changes; a corrupt list loses only the decor (every piece is as the scatter made it), with a warning,
  * not the base and the gear with it.
  */
-function decorOf(j: unknown): { decor?: DecorState } {
+export function decorOf(j: unknown): { decor?: DecorState } {
   try {
     return { decor: DecorState.fromJSON(j) };
   } catch (e) {
@@ -254,7 +254,7 @@ function decorOf(j: unknown): { decor?: DecorState } {
 
 /** A record's sky clock: a finite number of seconds, 0 or more. A bad one is dropped with a warning, and the visit starts at the landing hour. */
 /** s, more than three years on one planet: a clock past it is a broken one (the weather is worked out from 0 up to it). */
-const MAX_CLOCK = 1e8;
+export const MAX_CLOCK = 1e8;
 function skyOf(j: unknown): { sky?: { clock: number } } {
   const c = (j as { clock?: unknown } | null)?.clock;
   if (typeof c !== 'number' || !(c >= 0 && c <= MAX_CLOCK)) {

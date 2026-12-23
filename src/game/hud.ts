@@ -39,6 +39,7 @@ export function batteryText(charge: number, swapping: number): string {
 
 /** "Mule following · 2.7 t · 6 m", "Mule stuck · 23 m", "Can't reach you: waiting · 9 m" (mule path design, 4). */
 export function muleText(m: HudState['mule']): string {
+  if (m.state === 'Aboard') return 'Mule in the ship';
   if (m.state === 'Tipped') return `Mule tipped over · ${formatDistance(m.dist)}`;
   if (m.state === 'Gust') return `Mule waiting out the gust · ${formatDistance(m.dist)}`;
   if (m.state === 'Stuck') return `Mule stuck · ${formatDistance(m.dist)}`;
@@ -332,7 +333,7 @@ export class Hud {
     this.setVignette(s);
 
     // Arrows: the lander, the mule, then one per body.
-    const targets = [{ ...s.lander, colour: LANDER_COLOUR }, { dist: s.mule.dist, bearing: s.mule.bearing, colour: MULE_COLOUR },
+    const targets = [{ ...s.lander, colour: LANDER_COLOUR }, ...(s.mule.state === 'Aboard' ? [] : [{ dist: s.mule.dist, bearing: s.mule.bearing, colour: MULE_COLOUR }]),
       ...s.bodies.map((t) => ({ ...t, colour: BODY_COLOUR }))];
     while (this.arrowEls.length < targets.length) {
       const root = el('div', 'arrow', this.arrows);

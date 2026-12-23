@@ -65,6 +65,15 @@ export const TUNING = {
     chase: { back: 15, up: 5, look: 2.2, min: 1.2 }, // m behind and over the ship the outside view stands, m over its feet it looks at, m it keeps over the ground
     wreckReach: 4,           // m from a wreck's middle within which E searches it
   },
+  // A base while nobody is at it (flight design, part 3).
+  away: {
+    most: 8 * 3600,          // s of its time alone that are run through at most
+    step: 0.05,              // s, a step of its belts and arms
+    window: 60,              // s after which it is asked whether anything of it still moves
+    quiet: 600,              // s only its power, water and air run on when nothing did, before its arms look again
+    msAir: 5,                // ms of a picture it may take while you fly
+    msGround: 9,             // and while you stand
+  },
   // The lander's loading port (logistics design, 1): a chute on a short post beside the lander, part of it.
   loadingPort: {
     offset: 2.8,            // m from the lander's middle along +x to the port's middle: clear of the door and ladder (+z), the feet (2 m out on the diagonals) and the builder unit (6 m out on +z)

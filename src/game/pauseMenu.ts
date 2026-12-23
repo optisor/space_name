@@ -15,7 +15,7 @@ export function wantsPauseMenu(menuShown: boolean, panels: readonly OpenCheck[])
 }
 
 /**
- * The pause menu (back and landing design, 1): Resume, or Back to the planets. It draws into the page's menu layer
+ * The pause menu (back and landing design, 1): Resume, or Save and leave. It draws into the page's menu layer
  * (`#menu`, which dims the view). Resume, Esc after ESC_GRACE_MS, or a click on the dimmed view round it resume.
  */
 export class PauseMenu {
@@ -48,7 +48,7 @@ export class PauseMenu {
 
   open(): void {
     this.root.innerHTML = `<div class="panel pause"><h2>Paused</h2>
-      <div class="list"><button type="button" data-resume><b>Resume</b></button><button type="button" data-leave><b>Back to the planets</b></button></div></div>`;
+      <div class="list"><button type="button" data-resume><b>Resume</b></button><button type="button" data-leave><b>Save and leave</b></button></div></div>`;
     this.root.hidden = false;
     this.shown = true;
     this.openedAt = this.now();

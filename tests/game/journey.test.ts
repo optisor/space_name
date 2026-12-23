@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import { groundOf, ice, journeyOf, moon, oldRecord, siteAt } from './journeyWorld';
+import { Base } from '../../src/game/base';
+import { BuilderUnit } from '../../src/game/builderUnit';
+import type { Cargo } from '../../src/game/cargo';
+import { packIdsIn } from '../../src/game/equipment';
+import { joinGames, oldGames } from '../../src/game/joinGames';
+import { decodeGround, decodeJourney, encodeGround, encodeJourney, siteDistance, siteEmpty, type GroundRecord } from '../../src/game/journey';
+import { loadLander, unloadLander, type Aboard } from '../../src/game/mothership';
+import { allOres, renumber, STORE_ORES } from '../../src/game/oreNames';
+import { itemName } from '../../src/game/pickup';
+import { BROKEN, BlockGrids } from '../../src/voxel/blocks';
+import { DigStore, MemoryKv } from '../../src/voxel/store';
+
+const metaOf = (id: string) => Promise.resolve(id === moon.meta.id ? moon.meta : id === ice.meta.id ? ice.meta : null);
+const kgOf = (c: Cargo, name: string, ores: readonly string[] = STORE_ORES) => c.stacks.filter((s) => itemName(s.item, ores) === name).reduce((n, s) => n + s.kg, 0);
+
+describe('the journey and a ground as saved', () => {
+  it('come back the same, and the journey keeps no planet\'s things', () => {
+    const j = journeyOf();
+    j.stores.add({ kind: 'ore', slot: 3 }, 500);
+    j.ship.marks = [{ x: 1, y: 2, z: 3, yaw: 0 }];
+    const b = decodeJourney(encodeJourney(j));
+    expect(b.stores.kg()).toBe(500);
+    expect(b.crew.left).toBe(j.crew.left);
+    expect(b.ship.marks).toEqual([]);
+    expect(b.ship.leg).toEqual({ kind: 'away' });
+    const g = decodeGround(encodeGround(groundOf([siteAt(100, 100), siteAt(900, 100)])));
+    expect(g.sites.map((s) => s.base.builder?.x)).toEqual([100, 900]);
+    expect(encodeGround(g)).toEqual(encodeGround(groundOf([siteAt(100, 100), siteAt(900, 100)])));
+  });
+  it('are refused when they make no sense: a pack in two places, a base that is not there', () => {
+    const j = journeyOf(), pack = j.locker.stacks.find((s) => s.item.kind === 'item' && s.item.id === 'pack')!;
+    j.stores.stacks.push(structuredClone(pack));
+    expect(() => decodeJourney(encodeJourney(j))).toThrow('Journey is corrupt');
+    expect(() => decodeGround(encodeGround({ ...groundOf([siteAt(0, 0)]), active: 3 }))).toThrow('Ground is corrupt');
+  });
+  it('tell how far a base is, and whether a place is one', () => {
+    expect(siteDistance(siteAt(100, 100), 130, 140)).toBeCloseTo(50, 6);
+    expect(siteEmpty(siteAt(0, 0))).toBe(false);
+    expect(siteEmpty(siteAt(0, 0, false))).toBe(true);
+    const s = siteAt(0, 0, false);
+    s.mule.cargo.add({ kind: 'block', material: 1 }, 100);
+    expect(siteEmpty(s)).toBe(false);
+  });
+});
+
+describe('ore between planets', () => {
+  it('keeps its name when it goes up from one planet and down to another', () => {
+    const c = journeyOf().stores, m = allOres(moon.meta.geology.commodities), i = allOres(ice.meta.geology.commodities);
+    c.add({ kind: 'ore', slot: 2 }, 70);
+    c.add({ kind: 'ore', slot: 1 }, 30);
+    expect(kgOf(c, 'Copper ore', m)).toBe(70);
+    renumber(c, m, STORE_ORES);
+    renumber(c, STORE_ORES, i);
+    expect(kgOf(c, 'Copper ore', i)).toBe(70);
+    expect(kgOf(c, 'Iron ore', i)).toBe(30);
+  });
+});
+
+describe('loading the lander', () => {
+  const aboard = (): Aboard => {
+    const j = journeyOf();
+    j.stores.add({ kind: 'block', material: 1 }, 15000);
+    j.stores.add({ kind: 'block', material: 1 }, 15000);
+    j.stores.add({ kind: 'block', material: 1 }, 15000);
+    return { stores: j.stores, hold: j.hold, locker: j.locker };
+  };
+  it('takes as much as the hold carries, tools go to the locker, and nothing is lost on the way back', () => {
+    const a = aboard(), tools = a.locker.stacks.reduce((n, s) => n + s.count, 0);
+    expect(loadLander(a, 0, Infinity)).toEqual({ moved: 2, full: true });
+    expect(a.stores.kg()).toBe(15000);
+    expect(unloadLander(a, 'locker', 0, 1)).toBe(1);
+    expect(loadLander(a, a.stores.stacks.findIndex((s) => s.item.kind === 'item'), 1)).toEqual({ moved: 1, full: false });
+    expect(a.locker.stacks.reduce((n, s) => n + s.count, 0)).toBe(tools);
+    unloadLander(a, 'hold', 0, Infinity);
+    expect([a.hold.kg(), a.stores.kg()]).toEqual([0, 45000]);
+  });
+});
+
+describe('the games from before as one journey', () => {
+  async function world() {
+    const ds = new DigStore(new MemoryKv()), save = async (planet: typeof moon, pad: number, ore: number, x: number) => {
+      const r = oldRecord(pad), id = DigStore.runId(planet.meta.id, pad), dug = new BlockGrids();
+      r.hold.add({ kind: 'ore', slot: ore }, 100);
+      r.base = new Base();
+      r.base.builder = new BuilderUnit(r.x, 20, r.z + 10, 0);
+      dug.set(x, 4, 5, BROKEN);
+      await ds.savePlayer(id, r);
+      await ds.save(id, 1, dug, dug.keys());
+      return r;
+    };
+    return { ds, records: [await save(moon, 0, 1, 3), await save(moon, 1, 2, 9), await save(ice, 0, 1, 3)] };
+  }
+  it('keeps every base, hole, thing and crew member, and goes on where you say', async () => {
+    const { ds, records } = await world(), crew = records.reduce((n, r) => n + r.crew.left, 0), tools = records.reduce((n, r) => n + r.locker.stacks.reduce((m, s) => m + s.count, 0), 0);
+    const old = await oldGames(ds, metaOf);
+    expect([old.games.length, old.skipped]).toEqual([3, 0]);
+    const at = old.games.findIndex((g) => g.planetId === moon.meta.id && g.pad === 1);
+    await joinGames(ds, old.games, at, metaOf);
+    const j = decodeJourney((await ds.loadRecord(DigStore.JOURNEY))!);
+    expect([j.planet, j.x, j.crew.left, j.ship.leg.kind]).toEqual([moon.meta.id, records[1].x, crew, 'ground']);
+    // The other two landers' iron (moon) and copper (ice) are in the stores by name; yours is still in your hold.
+    expect([kgOf(j.stores, 'Iron ore'), kgOf(j.stores, 'Copper ore')]).toEqual([100, 100]);
+    expect(kgOf(j.hold, 'Copper ore', allOres(moon.meta.geology.commodities))).toBe(100);
+    expect([j.stores, j.locker].reduce((n, c) => n + c.stacks.filter((s) => s.item.kind === 'item').reduce((m, s) => m + s.count, 0), 0)).toBe(tools);
+    const packs = [...j.crew.kits.flatMap((k) => k.packIds()), ...packIdsIn(j.stores), ...packIdsIn(j.locker)];
+    expect(new Set(packs).size).toBe(packs.length);
+    const g = decodeGround((await ds.loadRecord(DigStore.groundKey(moon.meta.id)))!) as GroundRecord;
+    expect(g.sites.map((s) => s.base.builder!.x).sort((a, b) => a - b)).toEqual([500, 1400]);
+    expect(g.sites[g.active].base.builder!.x).toBe(1400);
+    const dug = (await ds.load(DigStore.groundId(moon.meta.id), 1)).grids;
+    expect([dug.state(3, 4, 5), dug.state(9, 4, 5)]).toEqual([BROKEN, BROKEN]);
+    expect(decodeGround((await ds.loadRecord(DigStore.groundKey(ice.meta.id)))!).sites.length).toBe(1);
+  });
+  it('leaves the old games as they were, and doing it again gives the same', async () => {
+    const { ds } = await world(), id = DigStore.playerKey(DigStore.runId(moon.meta.id, 0)), before = await ds.loadRecord(id);
+    const one = await joinGames(ds, (await oldGames(ds, metaOf)).games, 0, metaOf), a = await ds.loadRecord(DigStore.JOURNEY);
+    expect(await ds.loadRecord(id)).toEqual(before);
+    await joinGames(ds, (await oldGames(ds, metaOf)).games, 0, metaOf);
+    expect(await ds.loadRecord(DigStore.JOURNEY)).toEqual(a);
+    expect(one.stores.kg()).toBeGreaterThan(0);
+  });
+  it('sends a new crew when nobody is left', async () => {
+    const ds = new DigStore(new MemoryKv()), r = oldRecord(0);
+    while (r.crew.left > 0) r.crew.die({ x: 1, y: 2, z: 3 });
+    await ds.savePlayer(DigStore.runId(moon.meta.id, 0), r);
+    const j = await joinGames(ds, (await oldGames(ds, metaOf)).games, 0, metaOf);
+    expect(j.crew.left).toBeGreaterThan(0);
+    expect(j.ship.leg.kind).toBe('away');
+    expect(decodeGround((await ds.loadRecord(DigStore.groundKey(moon.meta.id)))!).sites[0].bodies.length).toBeGreaterThan(0);
+  });
+});

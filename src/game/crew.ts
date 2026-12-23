@@ -14,6 +14,15 @@ export interface Body {
   onMule: boolean;
 }
 
+export interface BodyJSON { x: number; y: number; z: number; kit: unknown; onMule: boolean }
+export const bodyJSON = (b: Body): BodyJSON => ({ x: b.x, y: b.y, z: b.z, kit: b.kit.toJSON(), onMule: b.onMule });
+/** A saved body, checked; throws on anything wrong. */
+export function bodyFrom(j: unknown): Body {
+  const b = j as Partial<BodyJSON> | null;
+  if (![b?.x, b?.y, b?.z].every((v) => typeof v === 'number' && Number.isFinite(v)) || typeof b!.onMule !== 'boolean') throw new Error('Body is corrupt');
+  return { x: b!.x!, y: b!.y!, z: b!.z!, kit: Equipment.fromJSON(b!.kit), onMule: b!.onMule };
+}
+
 /**
  * The body nearest along a line of sight (equipment design, 7: F aimed at the body): its chest within `radius` of the
  * ray, ahead and within `reach`; −1 for none. Bodies already on the mule are not aimed at.
@@ -62,7 +71,8 @@ function stow(kit: Equipment, locker: Cargo, hold: Cargo): number {
 
 /** The crew: a kit for each one still alive (the first is the one on foot), and the bodies of the lost. */
 export class Crew {
-  readonly bodies: Body[] = [];
+  /** The lost, lying round the base you are at (flight design, part 2): each base keeps its own. */
+  bodies: Body[] = [];
   /** Each living crew member's radiation dose (day and night design, 9), as `kits`. */
   readonly doses: Dose[];
   constructor(readonly kits: Equipment[]) {
@@ -145,11 +155,11 @@ export class Crew {
     return { brought, toLocker };
   }
 
-  toJSON(): { kits: unknown[]; bodies: { x: number; y: number; z: number; kit: unknown; onMule: boolean }[]; doses?: unknown[] } {
+  toJSON(): { kits: unknown[]; bodies: BodyJSON[]; doses?: unknown[] } {
     return {
       ...(this.doses.some((d) => d.share > 0) ? { doses: this.doses.map((d) => d.toJSON()) } : {}),
       kits: this.kits.map((k) => k.toJSON()),
-      bodies: this.bodies.map((b) => ({ x: b.x, y: b.y, z: b.z, kit: b.kit.toJSON(), onMule: b.onMule })),
+      bodies: this.bodies.map(bodyJSON),
     };
   }
 
@@ -164,10 +174,7 @@ export class Crew {
       // Older records have none.
       const doses = (o as { doses?: unknown }).doses;
       if (Array.isArray(doses)) for (let i = 0; i < c.doses.length; i++) c.doses[i] = Dose.fromJSON(doses[i]);
-      for (const b of o.bodies as { x?: unknown; y?: unknown; z?: unknown; kit?: unknown; onMule?: unknown }[]) {
-        if (![b?.x, b?.y, b?.z].every((v) => typeof v === 'number' && Number.isFinite(v)) || typeof b.onMule !== 'boolean') bad();
-        c.bodies.push({ x: b.x as number, y: b.y as number, z: b.z as number, kit: Equipment.fromJSON(b.kit), onMule: b.onMule as boolean });
-      }
+      for (const b of o.bodies as unknown[]) c.bodies.push(bodyFrom(b));
       return c;
     } catch {
       return bad();

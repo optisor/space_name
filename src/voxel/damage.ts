@@ -60,6 +60,12 @@ export class BlockDamage {
     return true;
   }
 
+  /** Takes over another's damage; a block both have keeps the greater. */
+  join(from: BlockDamage): void {
+    for (const [k, d] of from.m) this.m.set(k, Math.max(d, this.m.get(k) ?? 0));
+    this.revision++;
+  }
+
   /** JSON in UTF-8: the generator version the damage belongs to, and [x, y, z, damage] per block. */
   encode(version: number): Uint8Array {
     // Hundredths of a point are plenty, and keep float noise out of the saved record.

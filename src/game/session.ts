@@ -32,7 +32,8 @@ import type { WeatherLook } from '../render/weatherView';
 import { dustyLooked, screenOverDust } from './panelDust';
 import { dayLengthText, newSkyNow, skyAt, anySunUp, skyChipText, type SkyNow } from '../sky/sky';
 import { PlanetScene } from '../scene/planetScene';
-import { commoditiesOf, typeOf } from '../viewer/model';
+import { resource } from '../data/resources';
+import { typeOf } from '../viewer/model';
 import { crackStage, health } from '../voxel/damage';
 import { replacesGround } from '../voxel/tools';
 import { PLACED } from '../voxel/blocks';
@@ -102,7 +103,10 @@ import { setYardLight } from './yardModel';
 import type { YardItem } from './yard';
 import { dropMessage, dropPrompt, fTarget, formatMass, itemColour, itemName, placeFrom, placeMaterials, routeDrop, type DropCheck, type DropRoute } from './pickup';
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
-import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
+import { decodeJourney, decodeSite, encodeGround, encodeJourney, encodeSite, siteDistance, siteEmpty, siteInfo, type GroundRecord, type JourneyRecord, type SiteInfo, type SiteRecord } from './journey';
+import { newJourney } from './joinGames';
+import { AwayRun, workSign } from './awayRun';
+import { allOres, renumber, renumberKit, STORE_ORES } from './oreNames';
 import type { GameSaves } from './saving';
 import { MAX_SCREEN_LINES, baseScreen, equipScreen, forecastScreen, holdScreen, lifeScreen, planetScreen, powerScreen, storesScreen, type ScreenLine, type ScreenState } from './screens';
 import { UNKNOWN, worldCells, type Cell, type RoomWorld } from './rooms';
@@ -112,7 +116,6 @@ import { ShipState, type Mark } from './shipState';
 import { Flying, type FlightView, type FlyingHost } from './flying';
 import { FlightView as FlightScene } from './flightView';
 import type { FlightInput, Touch } from './flight';
-import type { DescentPlaces } from './descentMap';
 import { stillSolidOf } from './stillSolid';
 import { storesSource, type StoresPanelState, type StoresSource, type StoresUnit } from './storesPanel';
 import { surveyColumn, surveyText } from './survey';
@@ -172,7 +175,7 @@ export interface HudState {
   dose?: number;
   /** The forecast chip (day and night design, 8); left out or null: nothing to say. */
   forecast?: { text: string; warn: boolean } | null;
-  mule: { state: 'Following' | 'Staying' | 'Stuck' | 'Waiting' | 'Jumping' | 'Tipped' | 'Gust'; kg: number; dist: number; bearing: number; near: boolean; load: CargoLine[] };
+  mule: { state: 'Following' | 'Staying' | 'Stuck' | 'Waiting' | 'Jumping' | 'Tipped' | 'Gust' | 'Aboard'; kg: number; dist: number; bearing: number; near: boolean; load: CargoLine[] };
   aimed: { name: string; crack: number } | null;
   /** The aimed drop: "Granite block · 2.7 t". */
   drop: string | null;
@@ -289,6 +292,8 @@ export class GameSession {
   base = new Base();
   /** The debug panel's free building: modules cost nothing (on until there is an economy, as the full locker is). Not saved. */
   freeBuild = true;
+  /** The mothership's stores (flight design, part 2): blocks, ore (numbered by STORE_ORES) and equipment. */
+  stores = new Cargo(Infinity);
   /** Shoulder camera (V) rather than first person. */
   shoulder = false;
   yaw = 0;
@@ -303,8 +308,8 @@ export class GameSession {
   /** When onMessageOnce last showed each text, ms. */
   private readonly messagedAt = new Map<string, number>();
   onHud: (state: HudState) => void = () => {};
-  /** A place to come down is to be chosen (flight design): the map opens; null closes it. */
-  onChoosePlace: (places: DescentPlaces | null) => void = () => {};
+  /** The ship is at the mothership (flight design, part 2): `docked` when it flew up to her, not when the next of the crew takes a new lander. */
+  onMothership: (note: string, docked: boolean) => void = () => {};
   /** The flight instruments, every picture; null while the ship stands. `look` is how far the view is turned from ahead; `seat`: seen from the seat. */
   onFlight: (v: FlightView | null, look: number, seat: boolean) => void = () => {};
   /** The last crew member died. */
@@ -332,6 +337,14 @@ export class GameSession {
   onScreen: (open: boolean) => void = () => {};
 
   private planet: PlanetData | null = null;
+  private planetId: string | null = null;
+  /** The ores by their numbers here: this planet's own first, then every other. */
+  private ores: readonly string[] = STORE_ORES;
+  /** Every base on this planet and the one you are at (flight design, part 2), whose parts are the fields here. */
+  private sites: Site[] = [];
+  private site: Site | null = null;
+  /** The mule of a place with nothing on it yet rides in the ship. */
+  private muleAboard = false;
   /** Laboured breathing while the tank is empty. */
   private readonly breathing = new Breathing();
   /** A start is loading saves and opening the scene; another start is refused until it is done. */
@@ -346,6 +359,9 @@ export class GameSession {
   /** Something saved in the player record changed since it was last written. */
   private dirty = false;
   private sinceSave = 0;
+  private sinceSite = 0;
+  /** The base you are at has run through the time it was alone. */
+  private caughtUp = true;
   private sinceHud = 0;
   private sinceRoof = Infinity;
   private roofed = false;
@@ -411,9 +427,9 @@ export class GameSession {
   /** The modules' collision shapes, added to the world's blocks in `solid`. */
   private shape: BaseShape = NO_SHAPE;
   /** Each lift's cage (mines stage 4), by lift id: its height and the stop it is going to. Made as lifts are met. */
-  private readonly cages = new Map<number, LiftCage>();
+  private cages = new Map<number, LiftCage>();
   /** Lifts whose cage was snapped to its nearest stop this visit, once the ground round it loaded. */
-  private readonly snapped = new Set<number>();
+  private snapped = new Set<number>();
   /** The lift whose panel is open, or null. */
   private liftOpen: number | null = null;
   /** The base revision the call buttons were last placed for, and the seconds since. */
@@ -458,6 +474,8 @@ export class GameSession {
   /** The star system over this planet, and seconds of play on it (saved), and the sky now. */
   private skySys: StarSystem | null = null;
   private skyClock = 0;
+  /** The journey's clock: seconds of play, on every planet. */
+  private time = 0;
   private skyNow: SkyNow | null = null;
   /** Browser checks: a fixed sun share from debugSun, until the next visit. */
   private sunOverride: number | null = null;
@@ -509,7 +527,7 @@ export class GameSession {
   private readonly statusWorld: StatusWorld = {
     sun: 0,
     holdIce: 0,
-    nameOf: (item) => itemName(item, this.planet?.meta.geology.commodities ?? []),
+    nameOf: (item) => itemName(item, this.ores),
     armDoing: (unit) => this.arms?.storageDoing(unit) ?? 'idle',
     lift: (l) => {
       const c = this.cageOf(l);
@@ -542,14 +560,14 @@ export class GameSession {
   private sinceScreens = Infinity;
   private readonly screenCache = new ScreenCache<ScreenId>();
   /** Ordering to the hold from the capsule (capsule ordering, 10): the panel's actions, and the debug helpers'. */
-  private readonly stores: StoresSource = storesSource({
+  private readonly storesSrc: StoresSource = storesSource({
     orders: () => (this.planet ? this.base.orders : null),
     units: () => this.storageUnits(),
     holdFreeKg: () => this.lander.hold.free(),
     sendRoom: (kg) => this.arms?.sendRoom(kg) ?? false,
     inClaw: (unit, line) => this.arms?.inClaw(unit, line) ?? 0,
-    nameOf: (item) => itemName(item, this.planet?.meta.geology.commodities ?? []),
-    commodities: () => this.planet?.meta.geology.commodities ?? [],
+    nameOf: (item) => itemName(item, this.ores),
+    commodities: () => this.ores,
     changed: () => {
       this.dirty = true;
     },
@@ -670,7 +688,7 @@ export class GameSession {
   private readonly cabin = { f: 0, r: 0 };
   /** The hold the base's machines draw on: none while the ship is away from them. */
   private baseHold(): Cargo {
-    return this.atBase() ? this.lander.hold : NO_BAG;
+    return !this.alone && this.atBase() ? this.lander.hold : NO_BAG;
   }
   /** The ship stands within the base's range of a machine, or there is no machine yet. */
   private atBase(): boolean {
@@ -678,9 +696,9 @@ export class GameSession {
     return this.lander.here && (!m.length || m.some((k) => Math.hypot(k.x - l.x, k.z - l.z) <= T.base.range));
   }
   /** The extractor's feed: the ice its arms brought first, then the water in the hold's next ice-bearing item. */
-  private readonly feed = (): number => feedIce(this.base.iceIn.put, this.baseHold(), this.planet?.meta.geology.commodities ?? []);
+  private readonly feed = (): number => feedIce(this.base.iceIn.put, this.baseHold(), this.ores);
   /** The enrichers' feed (reactors design): their arms' uranium first, then the hold's. */
-  private readonly feedU = (): number => feedUranium(this.base.uraniumIn.put, this.baseHold(), this.planet?.meta.geology.commodities ?? []);
+  private readonly feedU = (): number => feedUranium(this.base.uraniumIn.put, this.baseHold(), this.ores);
   /** Shows a base news line (a SCRAM, the big reactor's arrival) on the HUD, made once. */
   private readonly sayNews = (text: string): void => this.onMessage(text, true);
   /** The machines' arms on this visit (machine arms design, 2). */
@@ -788,32 +806,100 @@ export class GameSession {
     this.onMessage(text, warn);
   }
 
+  /** Takes over a journey, before any planet is opened: the crew, the stores and the lander (flight design, part 2). */
+  takeJourney(j: JourneyRecord): void {
+    this.gear = j.gear;
+    this.crew = j.crew;
+    this.stores = j.stores;
+    this.lander = new Lander(j.ship.at);
+    this.lander.hold = j.hold;
+    this.lander.locker = j.locker;
+    this.lander.yaw = j.ship.yaw;
+    this.ship = j.ship;
+    this.oxygen = j.oxygen;
+    this.shipAir = j.shipAir;
+    this.chargeSize = j.chargeSize;
+    this.player = new Player(j.x, j.y, j.z);
+    this.player.jet = Math.max(0, Math.min(MAX_JET, j.jet));
+    this.yaw = j.yaw;
+    this.pitch = Math.max(-O.pitchMax, Math.min(O.pitchMax, j.pitch));
+    this.shoulder = j.shoulder;
+    this.aboard = j.aboard;
+    this.time = j.clock;
+    this.planetId = j.planet;
+    this.over = this.crew.left <= 0;
+    this.kitChanged();
+  }
+
+  /** The planet the lander is at or was last. */
+  get where(): string | null {
+    return this.planetId;
+  }
+  /** Aboard the mothership: a place to come down is to be chosen. */
+  get aloft(): boolean {
+    return this.ship.leg.kind === 'away';
+  }
+  /** The mothership's stores, and what is on the lander, while aloft. */
+  get loads(): { stores: Cargo; hold: Cargo; locker: Cargo } {
+    return { stores: this.stores, hold: this.lander.hold, locker: this.lander.locker };
+  }
+  get crewLeft(): number {
+    return this.crew.left;
+  }
+  get isOver(): boolean {
+    return this.over;
+  }
+  /** The planet open now. */
+  get openPlanet(): string | null {
+    return this.planet?.meta.id ?? null;
+  }
+
   /**
-   * Opens the run at landing zone `pad` on foot: continues its saved record, or starts beside the lander there. Each
-   * zone is its own run (back and landing design, 3). A call made while an earlier start is still loading is refused
-   * (it resolves at once and changes nothing).
+   * Opens a planet where the journey stands: on the ground the lander is on, at the start of the way down it was on, or
+   * (`to`) on a new way down from the mothership. A call made while an earlier start is still loading is refused (it
+   * resolves at once and changes nothing).
    */
-  async start(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void> {
+  async start(p: PlanetData, bytes: Uint8Array, to: { x: number; z: number; stand?: boolean } | null = null): Promise<void> {
     if (this.starting) return;
     this.starting = true;
     try {
-      await this.begin(p, bytes, pad);
+      await this.begin(p, bytes, to);
     } finally {
       this.starting = false;
     }
   }
 
-  private async begin(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void> {
+  private async begin(p: PlanetData, bytes: Uint8Array, to: { x: number; z: number; stand?: boolean } | null): Promise<void> {
     await this.stop();
-    // Each landing zone is its own run (back and landing design, 3): the saves are opened on this one.
-    const zone = Math.max(0, Math.min(p.meta.landingAreas.length - 1, Math.round(pad) || 0));
-    const saved = await this.saves.load(p, zone);
-    const r = saved.record;
+    const saved = await this.saves.load(p), first = p.meta.landingAreas[0];
+    const near = to ?? (this.ship.leg.kind === 'descent' ? this.ship.leg : this.ship.at);
+    const g: GroundRecord = saved.ground ?? {
+      v: 1, sites: [], active: 0, drops: [], groundItems: [], wrecks: [],
+      // A planet nobody has been to: its day begins at the landing hour, and its sky is the nearest zone's.
+      sky: { offset: -this.time, pad: p.meta.landingAreas.reduce((b, a, i, all) => (Math.hypot(a.x - near.x, a.z - near.z) < Math.hypot(all[b].x - near.x, all[b].z - near.z) ? i : b), 0) },
+    };
+    if (saved.corrupt) this.onMessage('What you left on this planet could not be read. Your digging is kept, and the saved file is set aside.', true);
+    this.ores = allOres(p.meta.geology.commodities);
+    if (to) {
+      this.numberOres(STORE_ORES, this.ores);
+      this.ship.leg = to.stand ? { kind: 'ground' } : { kind: 'descent', x: to.x, z: to.z };
+      if (to.stand) {
+        this.ship.at.x = to.x;
+        this.ship.at.z = to.z;
+        this.ship.at.y = p.heights.height(to.x, to.z);
+      }
+    }
+    this.planetId = p.meta.id;
+    this.ship.wrecks = g.wrecks;
+    this.sites = g.sites.map((s) => ({ ...s, json: encodeSite(s), view: null }));
+    this.site = this.sites[g.active] ?? null;
+    const placed = this.ship.leg.kind === 'ground';
+    if (!this.site) this.sites.push((this.site = this.blankSite()));
+    this.muleAboard = !placed && siteEmpty(this.site);
+    this.useSite(this.site);
     this.planet = p;
-    this.over = false;
+    this.over = this.crew.left <= 0;
     this.waiting = true;
-    this.cages.clear();
-    this.snapped.clear();
     // A roll left from the last visit would move a piece of this planet with the same id.
     this.roller.list.length = 0;
     this.liftButtonsRev = -1;
@@ -840,54 +926,28 @@ export class GameSession {
     this.muleWasStuck = false;
     this.muleWasTipped = null;
     this.muleWasParked = false;
-    this.pad = zone;
-    const area = p.meta.landingAreas[this.pad];
-    this.lander = new Lander({ x: area.x, y: area.y, z: area.z });
-    // An older record's ship stands on its pad, as it always did.
-    this.ship = (r && r.pad === this.pad ? r.ship : undefined) ?? new ShipState({ x: area.x, y: area.y, z: area.z });
+    this.pad = Math.min(p.meta.landingAreas.length - 1, g.sky.pad);
     this.lander.moveTo(this.ship.at.x, this.ship.at.y, this.ship.at.z, this.ship.yaw);
     this.choosing = this.peek = false;
     this.chase.yaw = 0;
     this.chase.pitch = -0.25;
-    if (r && r.pad === this.pad) {
-      this.player = new Player(r.x, r.y, r.z);
-      this.player.jet = Math.max(0, Math.min(MAX_JET, r.jet));
-      this.yaw = r.yaw;
-      this.pitch = Math.max(-O.pitchMax, Math.min(O.pitchMax, r.pitch));
-      this.shoulder = r.shoulder;
-      this.aboard = r.aboard;
-      this.gear = r.gear;
-      this.mule = r.mule;
-      this.lander.hold = r.hold;
-      this.lander.locker = r.locker;
-      this.oxygen = r.oxygen;
-      this.shipAir = r.shipAir ?? ShipAir.full();
-      this.base = r.base ?? new Base();
-      this.crew = r.crew;
-      this.chargeSize = r.chargeSize;
-    } else {
+    if (to?.stand) {
       const s = this.groundAt(this.lander.spawnPoint());
       this.player = new Player(s.x, s.y, s.z);
       this.faceAway();
       this.pitch = 0;
-      this.shoulder = false;
       this.aboard = false;
-      this.gear = new Gear();
-      this.crew = Crew.start(() => this.gear.newPack());
-      this.lander.locker = startLocker(() => this.gear.newPack());
-      this.mule = Mule.fitted(s.x + G.muleStart, this.groundAt({ x: s.x + G.muleStart, y: s.y, z: s.z }).y, s.z);
-      this.oxygen = new Oxygen();
-      this.shipAir = ShipAir.full();
-      this.base = new Base();
-      this.chargeSize = Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2);
-      if (saved.corrupt) this.onMessage('Your saved progress at this landing zone could not be read; starting fresh at the pad. Your digging is kept.', true);
-      if (saved.unread) this.onMessage("Your saved progress at this landing zone could not be read, so this visit won't be saved over it.", true);
     }
-    // The lander stands on this pad: a storage arm's hand-off spot keeps off its footprint.
-    this.base.marks = this.ship.marks;
+    // Back on the ground it rose from, with the mule that was put aboard beside it again.
+    if (placed && siteEmpty(this.site)) {
+      this.muleAboard = true;
+      this.unloadMule();
+    }
+    this.caughtUp = this.time - this.site.at < 1;
+    this.syncMarks();
     this.base.setWrecks(this.ship.wrecks);
     this.lander.here = this.ship.leg.kind === 'ground' && this.ship.next === null;
-    this.base.setLander(this.lander.here ? { ...this.lander.at } : null, this.lander.yaw);
+    this.base.setLander(this.lander.here && this.baseReaches(this.lander.at) ? { ...this.lander.at } : null, this.lander.yaw);
     // Loaded or new, the mule settles onto the ground once it is loaded under it (it moves up out of rock or falls).
     this.mule.cargo.extraKg = this.crew.muleKg();
     this.mule.lookAgain();
@@ -916,7 +976,7 @@ export class GameSession {
     this.screensRev = this.screensBaseRev = -1;
     this.screenAimed = null;
     this.skySys = makeSystem(p.meta.seed, typeOf(p).id, this.pad);
-    this.skyClock = r?.sky?.clock ?? 0;
+    this.skyClock = Math.max(0, this.time + g.sky.offset);
     this.skyNow = skyAt(this.skySys, this.skyClock, newSkyNow(this.skySys));
     this.sunOverride = null;
     this.weather = Weather.of(p.meta.seed, typeOf(p).id);
@@ -936,12 +996,12 @@ export class GameSession {
     const e = this.player.eye();
     s.camera.position.set(e.x, e.y, e.z);
     s.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-    s.open(p, { palette: commoditiesOf(p), sky: this.skySys, pads: false, warmLater: true, voxel: { bytes, blocks: saved.blocks, damage: saved.damage, log: (m) => console.warn(m) } });
+    s.open(p, { palette: this.ores.map((id) => resource(id)), sky: this.skySys, pads: false, warmLater: true, voxel: { bytes, blocks: saved.blocks, damage: saved.damage, log: (m) => console.warn(m) } });
     // The mule's route planner reads the height field, the dug and placed blocks and the base's shapes (mule path design, 2).
     this.muleGround = new MuleGround(p.heights, s.dig?.blocks ?? null, this.muleCovers);
     // Decor under the base is hidden (surface decor design, 9); a change of decor tells the mule and whatever rests
     // there, and is saved. Restored whatever the pad: the decor belongs to the planet.
-    s.setDecorCovers((x, z) => this.shape.covers(x, z, 0.1));
+    s.setDecorCovers((x, z) => this.sites.some((k) => k.base.shape().covers(x, z, 0.1)));
     // Plumes rise from the live vents near the camera and from the stack top of every running vent tap (design, 8).
     // The vents are looked up again only when the decor changes or the camera has gone `recheck` metres, from the
     // squares' own vent lists; the points are pooled, so a frame allocates nothing.
@@ -969,7 +1029,7 @@ export class GameSession {
       for (const m of this.base.modules) if (m.kind === 'venttap' && this.base.machineState(m.id) === 'running') put(m.x, m.y + 3.2, m.z);
       return plumes;
     });
-    s.setDecorState(r?.decor ?? new DecorState());
+    s.setDecorState(g.decor ?? new DecorState());
     // A vent tap has no gas while the vent under it is broken (procedural decor design, 6).
     this.base.ventGas = (x, z) => !s.decor?.state.ventStopped(x, z, T.decor.vent.snap);
     this.watchDecor();
@@ -980,14 +1040,11 @@ export class GameSession {
     s.setPickup(null);
     s.setDropAim(G.reach);
     s.setDropLife(Infinity);
-    if (r && r.pad === this.pad && r.drops) s.restoreDrops(r.drops);
-    // A visit's own arms: none carries a claim over from another visit's drops.
-    this.arms = new BaseArms(p.meta.geology.commodities);
-    this.yardWork.reset();
+    s.restoreDrops(g.drops);
     this.yardGround = null;
     this.padSeen.clear();
     this.groundItems = new GroundItems(this.dropSolid, typeOf(p).gravity);
-    if (r && r.pad === this.pad && r.groundItems) this.groundItems.restore(r.groundItems);
+    this.groundItems.restore(g.groundItems);
     this.setChest();
 
     this.flying = new Flying(this.ship, this.flyHost, p.meta.landingAreas);
@@ -998,6 +1055,8 @@ export class GameSession {
     setLegs(lander, this.ship.bent);
     s.addObject(lander, 'lander');
     this.landerModel = lander;
+    // It folds out once the ship stands (placePort).
+    lander.getObjectByName('loadingPortRig')!.visible = false;
     // Aboard the lander the light stays as it is (mines design, 1): the cabin does not read the light grid.
     this.cockpit = new Cockpit((o, key) => s.addObject(o, key, { light: false }), (o) => s.removeObject(o));
     this.cockpit.setIcons(this.icons);
@@ -1007,8 +1066,6 @@ export class GameSession {
     this.fade.cancel();
     this.seatLook = { yaw: 0, pitch: 0 };
     this.showAboard(this.aboard);
-    this.muleModel = buildMule();
-    s.addObject(this.muleModel.root, 'mule');
     const mats = (this.mats = new ModelMaterials());
     this.astronaut = new Astronaut((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.astronaut.setLook(this.kit.look());
@@ -1023,19 +1080,14 @@ export class GameSession {
     s.patchObject(this.fpArms.root, 'figure');
     this.lamp.setRange(this.kit.stats().lampRange);
     // A hatch-screen stand-in and the leak marker go in now, like the helmet lamp, so warmShaders compiles for them.
-    this.baseView = new BaseView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
-    this.baseView.sync(this.base, false);
+    // Every base on the planet stands in the scene, the belts' and the builder's models with it, used or not.
+    for (const k of this.sites) k.view = this.siteView(k);
+    this.useSite(this.site!);
     // This visit's light grid has no lamps yet: the first base step pushes the lit ones.
     this.lampLight.reset();
-    // The belts' instanced meshes are in the scene while the shaders warm, belts or none (conveyor belts, 4).
-    this.beltView = new BeltView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
-    this.beltView.sync(this.base);
-    // The builder's model is in the scene (shown) while the shaders warm, whether or not it has been unloaded yet.
-    this.builderView = new BuilderView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
-    this.builderView.sync(this.base.builder);
     // One of each tool, pack and charge stands in the scene while the shaders warm (hold design, 2).
     this.groundView = new GroundItemsView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
-    s.setProtected((b) => this.base.protects(b));
+    s.setProtected((b) => this.sites.some((k) => k.base.protects(b)));
     // The ghost is in the scene (shown) while the shaders warm, so its see-through material compiles now.
     this.build = new BuildMode((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.menu = new BuildMenu();
@@ -1054,9 +1106,7 @@ export class GameSession {
       this.sun = this.sunNow();
       s.setSky(this.skyNow, this.weatherNow, this.skyClock);
     }
-    this.baseView.warmed();
-    this.beltView.warmed();
-    this.builderView.warmed();
+    for (const k of this.sites) this.siteWarmed(k.view!);
     this.groundView.warmed();
     this.groundView.sync(this.groundItems.items);
     this.build.hide();
@@ -1072,12 +1122,13 @@ export class GameSession {
       this.over = true;
       this.endInput();
       this.onRunOver();
-    } else if (this.ship.leg.kind === 'away') this.openMap('Your ship waits above the planet.');
-    else if (this.ship.leg.kind === 'descent') {
+    } else if (this.ship.leg.kind === 'descent') {
+      this.aboard = true;
       this.flying.descend(this.ship.leg.x, this.ship.leg.z);
       this.followShip();
       this.showAboard(true);
     }
+    if (to) this.saveNow();
   }
 
   /** Closes the visit; resolves once every save has landed. */
@@ -1100,7 +1151,6 @@ export class GameSession {
     this.flightScene?.dispose();
     this.flightScene = null;
     this.engineSound.set(0, true);
-    if (this.choosing) this.onChoosePlace(null);
     this.choosing = false;
     this.onFlight(null, 0, false);
     this.astronaut?.dispose();
@@ -1110,11 +1160,11 @@ export class GameSession {
     this.aimGlow?.dispose();
     this.aimGlow = null;
     this.aimed = null;
-    this.baseView?.dispose();
+    for (const k of this.sites) this.dropView(k);
+    this.sites = [];
+    this.site = null;
     this.baseView = null;
-    this.beltView?.dispose();
     this.beltView = null;
-    this.builderView?.dispose();
     this.builderView = null;
     this.arms = null;
     this.moving.setArms([]);
@@ -1238,7 +1288,7 @@ export class GameSession {
         storage: this.storageOpen === null ? null : this.base.stores.get(this.storageOpen)?.put ?? null,
       }),
       charge: this.chargeOf,
-      commodities: p?.meta.geology.commodities ?? [],
+      commodities: this.ores,
       suitLimitKg: this.suitLimit(),
       muleJets: this.muleOpen()
         ? { tier: this.mule.jets.tier, wait: this.mule.jets.wait, busy: this.mule.jets.looking || this.mule.jets.flight !== null }
@@ -1428,12 +1478,12 @@ export class GameSession {
    */
   debugOrder(unit: number, item: unknown, d: number): string | null {
     const it = orderItemOf(item);
-    return it ? this.stores.add(unit, it, d).note : 'bad item';
+    return it ? this.storesSrc.add(unit, it, d).note : 'bad item';
   }
 
   /** Browser checks: the Base stores panel's state as it would show now (null with no visit). */
   debugStores(): StoresPanelState | null {
-    return this.stores.view(null, null);
+    return this.storesSrc.view(null, null);
   }
 
   /** Browser checks: every cockpit screen's lines, as drawn now. */
@@ -2117,7 +2167,7 @@ export class GameSession {
       if (!this.selected && item.kind === 'block') this.selected = item.material;
       this.dirty = true;
     }
-    const m = dropMessage(f.route, itemName(item, p.meta.geology.commodities), cargo.kg(), cargo.limitKg, kg);
+    const m = dropMessage(f.route, itemName(item, this.ores), cargo.kg(), cargo.limitKg, kg);
     this.onMessage(m.text, m.warn);
   }
 
@@ -2227,7 +2277,7 @@ export class GameSession {
   }
 
   private muleNear(): boolean {
-    return this.mule.near(this.player, G.muleReach);
+    return !this.muleAboard && this.mule.near(this.player, G.muleReach);
   }
 
   /** The suit's load: the hands, the belt and the backpack's contents (equipment design, 3). */
@@ -2399,7 +2449,7 @@ export class GameSession {
       const st = pieceStatus(b, id, this.statusNow()), set = b.settingsOf(id);
       if (!st || !set) return null;
       const l = b.getLift(id);
-      const y = b.yards.get(id), ids = this.planet?.meta.geology.commodities ?? [];
+      const y = b.yards.get(id), ids = this.ores;
       return pieceScreenState(id, st, set, l ? { stops: this.stopsOf(l), cage: this.cageOf(l) } : null,
         y ? yardView(y, this.yardWork.hasOut(b, id), (i) => itemName(i, ids), (i) => itemColour(i, ids)) : null);
     },
@@ -2414,7 +2464,7 @@ export class GameSession {
       if (this.pieceOpen !== null) this.base.yards.get(this.pieceOpen)?.cancel();
       this.dirty = true;
     },
-    commodity: (slot) => this.planet?.meta.geology.commodities[slot - 1],
+    commodity: (slot) => this.ores[slot - 1],
     set: (key, value) => {
       const id = this.pieceOpen;
       if (id === null) return;
@@ -2598,6 +2648,7 @@ export class GameSession {
    */
   private builderSources(u: BuilderUnit): Cargo[] {
     const out: Cargo[] = [u.input.put], bag = this.kit.backpack(), m = this.mule, l = this.lander.at;
+    if (this.alone) return Math.hypot(m.x - u.x, m.z - u.z) <= G.muleReach ? [u.input.put, m.cargo] : out;
     if (bag && !this.aboard && this.nearBuilder(u)) out.push(bag);
     if (Math.hypot(m.x - u.x, m.z - u.z) <= G.muleReach) out.push(m.cargo);
     if (Math.hypot(l.x - u.x, l.z - u.z) <= T.base.builder.landerReach && this.lander.here) out.push(this.lander.hold);
@@ -2613,8 +2664,55 @@ export class GameSession {
     if (drops && this.arms) this.stepYards(dt, this.arms.net, drops);
   }
 
+  /** The base is running through time nobody was at it. */
+  private alone = false;
+  private readonly aloneSky = { sky: null as SkyNow | null, weather: newWeatherNow() };
+
+  /** The sun's share the panels got at an hour of this planet's clock. */
+  private sunAt(clock: number): number {
+    if (!this.skySys) return 0;
+    const a = this.aloneSky, sky = (a.sky = skyAt(this.skySys, clock, a.sky ?? newSkyNow(this.skySys)));
+    const loss = this.weather ? this.weather.at(clock, a.weather).loss : 0;
+    return sky.solar * (1 - loss) * (1 + T.space.solar.power * spaceNow(this.space, 'solar', clock));
+  }
+
+  /**
+   * Runs the base through the time it was alone (flight design, part 3), as much as fits into this picture, with the
+   * same steps as when you stand there. Falling rocks and storms leave it alone.
+   */
+  private catchUp(): void {
+    const k = this.site!, arms = this.arms, drops = this.scene.dig?.drops, A = T.away;
+    if (this.roomsDirty || !arms || !drops) return;
+    k.at = Math.max(k.at, this.time - A.most);
+    const run = (this.awayRun ??= new AwayRun());
+    if (run.site !== k) run.begin(k, k.at);
+    const until = performance.now() + (this.flying.up ? A.msAir : A.msGround), offset = this.skyClock - this.time;
+    this.alone = true;
+    run.go(this.time, until, {
+      sun: (t) => this.sunAt(t + offset),
+      power: (dt, sun) => this.base.step(dt, sun, this.feed, this.feedU),
+      work: (dt) => {
+        const u = this.base.builder;
+        if (u && (u.job || u.queue.length)) u.step(dt, this.builderSources(u));
+        arms.step(dt, this.base, drops, null, this.armGround, this.lander.hold, this.armGuard);
+        this.stepYards(dt, arms.net, drops);
+        drops.step(dt, OUT_OF_REACH);
+      },
+      sign: () => workSign(this.base, arms, drops.revision),
+    });
+    this.alone = false;
+    if (k.at < this.time) return;
+    this.caughtUp = true;
+    const s = run.ran;
+    this.awayRun = null;
+    this.moving.setArms(arms.list);
+    if (s >= 120 && this.base.modules.length) this.onMessage(`Your base ran on for ${s >= 5400 ? `${(s / 3600).toFixed(1)} hours` : `${Math.round(s / 60)} minutes`} while you were away`);
+    this.dirty = true;
+  }
+  private awayRun: AwayRun | null = null;
+
   /** The storage yards at work (storage yard design), after the belts have moved. */
-  private readonly yardWork = new YardWork();
+  private yardWork = new YardWork();
   private readonly yardBodies: Vec3[] = [];
   private readonly yardCell = { x: 0, y: 0, z: 0 };
   private yardGround: YardGround | null = null;
@@ -2679,7 +2777,7 @@ export class GameSession {
   };
   private readonly padSeen = new Map<number, PadCell>();
 
-  private readonly yardColour = (i: YardItem): number => itemColour(i, this.planet?.meta.geology.commodities ?? []);
+  private readonly yardColour = (i: YardItem): number => itemColour(i, this.ores);
 
   /**
    * The ground under a point near the base, for a storage arm's hand-off spot (logistics design, 3): NaN while it is not
@@ -2693,7 +2791,8 @@ export class GameSession {
 
   /** The builder (base part 1b, 3): unloaded the first time you are outside, then it works; its screen closes when you walk off. */
   private stepBuilder(dt: number): void {
-    if (!this.aboard && !this.base.builder && this.lander.here) this.unloadBuilder();
+    // At a planet's first place at once; elsewhere when something is built, so a mere stop is not made a base.
+    if (!this.aboard && !this.base.builder && this.lander.here && (this.sites.length === 1 || this.base.modules.length)) this.unloadBuilder();
     const u = this.base.builder;
     if (!u) return;
     // Idle (no job, nothing queued), a step does nothing: the sources are listed only while it has work.
@@ -3513,7 +3612,7 @@ export class GameSession {
 
   /** What the Base stores panel works on: only while aboard (it closes otherwise). */
   storesPanelSource(): StoresSource {
-    const s = this.stores;
+    const s = this.storesSrc;
     return { ...s, view: (hot, refusal) => (this.aboard ? s.view(hot, refusal) : null) };
   }
 
@@ -3665,7 +3764,7 @@ export class GameSession {
     if (dt <= 0) return;
     this.base.settleDust((dt * w.settle) / T.weather.dustFull);
     // Those round the base, wherever you are.
-    const l = this.ship.marks[0] ?? this.lander.at, n = devilsNear(p.meta.seed, type.id, this.skyClock, w.devils, l.x, l.z, T.base.range + D.radius, this.baseDevils);
+    const l = this.site?.marks[0] ?? this.lander.at, n = devilsNear(p.meta.seed, type.id, this.skyClock, w.devils, l.x, l.z, T.base.range + D.radius, this.baseDevils);
     for (let i = 0; i < n; i++) {
       const d = this.baseDevils[i];
       this.base.blowDust(d.x, d.z, D.radius, dt * D.clean * d.strength);
@@ -3919,7 +4018,7 @@ export class GameSession {
       tookOff: () => this.tookOff(),
       landed: (t, onMark) => this.landed(t, onMark),
       wrecked: (t) => this.crash(t.deadly, t),
-      away: () => this.openMap('The tank is full again.'),
+      away: () => this.leavePlanet(),
       arrived: () => {
         this.standShip();
         this.onMessage('The lander is down');
@@ -3968,16 +4067,18 @@ export class GameSession {
     this.lander.moveTo(s.at.x, s.at.y, s.at.z, s.yaw);
     this.lander.here = true;
     if (this.landerModel) setLegs(this.landerModel, s.bent);
+    this.arriveAt(s.at.x, s.at.z);
     this.base.setPort(null);
     this.base.setLander({ ...s.at }, s.yaw);
     this.followShape();
   }
 
   private tookOff(): void {
-    const at = this.ship.at, R = T.base.range, b = this.base, marks = this.ship.marks;
+    const at = this.ship.at, R = T.base.range, b = this.base, marks = this.site!.marks;
     // The place a base's first lander stood is marked: something is built within reach of here and of no other mark.
     const mine = (o: { x: number; z: number }) => Math.hypot(o.x - at.x, o.z - at.z) <= R && !marks.some((m) => Math.hypot(o.x - m.x, o.z - m.z) <= R);
     if ((b.builder && mine(b.builder)) || b.modules.some(mine) || b.hatches.some(mine) || b.belts.some(mine) || b.lifts.some(mine)) marks.push({ ...at, yaw: this.ship.yaw });
+    this.syncMarks();
     this.closePort();
     this.lander.here = false;
     b.setPort(null);
@@ -3985,7 +4086,9 @@ export class GameSession {
     this.followShape();
     const rig = this.landerModel?.getObjectByName('loadingPortRig');
     if (rig) rig.visible = false;
-    if (this.mule.mode === 'follow') {
+    // Nothing is left here: the mule comes along. Else it stays with the base.
+    if (siteEmpty(this.site!)) this.loadMule();
+    else if (this.mule.mode === 'follow') {
       this.mule.toggle();
       this.onMessage('The mule waits here');
     }
@@ -4120,8 +4223,16 @@ export class GameSession {
     return `Hold E: mend the leg · ${Math.ceil(f.mendSeconds() - this.ship.mended)} s${this.ship.kits ? '' : ' (no repair kit left: slower)'}`;
   }
 
-  /** The ship is away: the map to choose where to come down, with the world held still. */
-  private openMap(note: string): void {
+  /** Renumbers the ore that goes where the ship goes, from one list of ores to another. */
+  private numberOres(from: readonly string[], to: readonly string[]): void {
+    renumber(this.lander.hold, from, to);
+    renumber(this.lander.locker, from, to);
+    for (const k of this.crew.kits) renumberKit(k, from, to);
+  }
+
+  /** The ship is away: it docks, and what it carried goes into the stores. The planet stays open below, held still. */
+  private leavePlanet(): void {
+    const docked = !this.deadNote;
     this.choosing = true;
     this.aboard = true;
     this.lander.here = false;
@@ -4129,28 +4240,215 @@ export class GameSession {
     this.breathing.stop();
     this.engineSound.set(0, true);
     this.onFlight(null, 0, false);
-    // New from the mothership: its air with its fuel.
+    this.numberOres(this.ores, STORE_ORES);
+    const kg = this.lander.hold.kg();
+    this.lander.hold.moveInto(this.stores, true);
+    // Her air, her power and her fuel.
     this.shipAir = ShipAir.full();
+    this.oxygen.refill();
+    this.gear.reserveKWh = G.reserveKWh;
     if (this.landerModel) setLegs(this.landerModel, -1);
     if (typeof document !== 'undefined' && document.pointerLockElement) document.exitPointerLock();
     this.saveNow();
-    this.onChoosePlace({ marks: this.ship.marks, wrecks: this.ship.wrecks, note: this.deadNote ?? note });
+    this.onMothership(this.deadNote ?? (kg > 0 ? `${formatMass(kg)} came aboard from the hold. The tank and the air are full` : 'The tank and the air are full'), docked);
     this.deadNote = null;
   }
 
-  /** The place was chosen on the map: down you go. */
+  /** The place was chosen, on the planet still open below: down you go. */
   comeDown(x: number, z: number): void {
-    if (!this.choosing) return;
+    if (!this.choosing || !this.planet) return;
     this.choosing = false;
+    this.numberOres(STORE_ORES, this.ores);
     this.scene.setHeld(false);
     this.chase.yaw = 0;
     this.chase.pitch = -0.25;
     this.seatLook = { yaw: 0, pitch: 0 };
+    this.kitChanged();
     this.flying.descend(x, z);
+    this.nearestSite(x, z);
     this.followShip();
     this.showAboard(true);
     this.saveNow();
     this.input?.lock();
+  }
+
+  /** What the map shows of this planet. */
+  placesHere(): { sites: SiteInfo[]; wrecks: readonly { x: number; z: number }[] } {
+    return { sites: this.sites.filter((s) => !siteEmpty(s)).map(siteInfo), wrecks: this.ship.wrecks };
+  }
+
+  // ---------- the bases of a planet (flight design, part 2) ----------
+
+  /** A place with nothing on it, its mule still in the ship. */
+  private blankSite(): Site {
+    return { base: new Base(), mule: Mule.fitted(0, -1e5, 0), bodies: [], marks: [], at: this.time, json: null, view: null };
+  }
+
+  /** A site's models and its machines' working. All are in the scene from the start: going from one base to another makes nothing. */
+  private siteView(k: Site): SiteView {
+    const s = this.scene, mats = this.mats!, add = (o: THREE.Object3D, key: string) => s.addObject(o, key), detach = (o: THREE.Object3D) => s.detachObject(o);
+    const v: SiteView = {
+      baseView: new BaseView(add, detach, mats), beltView: new BeltView(add, detach, mats), builderView: new BuilderView(add, detach, mats),
+      muleModel: buildMule(), arms: new BaseArms(this.ores), yardWork: new YardWork(), cages: new Map(), snapped: new Set(), shape: k.base.shape(),
+    };
+    s.addObject(v.muleModel.root, 'mule');
+    v.baseView.sync(k.base, false);
+    v.beltView.sync(k.base);
+    v.builderView.sync(k.base.builder);
+    k.base.setWrecks(this.ship.wrecks);
+    k.base.ventGas = (x, z) => !s.decor?.state.ventStopped(x, z, T.decor.vent.snap);
+    return v;
+  }
+
+  private siteWarmed(v: SiteView): void {
+    v.baseView.warmed();
+    v.beltView.warmed();
+    v.builderView.warmed();
+  }
+
+  private dropView(k: Site): void {
+    const v = k.view;
+    if (!v) return;
+    v.baseView.dispose();
+    v.beltView.dispose();
+    v.builderView.dispose();
+    this.scene.removeObject(v.muleModel.root);
+    k.view = null;
+  }
+
+  /** Puts a site's parts into the fields the game works on. */
+  private useSite(k: Site): void {
+    this.site = k;
+    this.base = k.base;
+    this.mule = k.mule;
+    this.crew.bodies = k.bodies;
+    k.base.marks = k.marks;
+    const v = k.view;
+    if (v) {
+      this.baseView = v.baseView;
+      this.beltView = v.beltView;
+      this.builderView = v.builderView;
+      this.muleModel = v.muleModel;
+      this.arms = v.arms;
+      this.yardWork = v.yardWork;
+      this.cages = v.cages;
+      this.snapped = v.snapped;
+      this.shape = v.shape;
+    }
+    this.muleDrawn.x = NaN;
+    this.muleDrawn.kg = -1;
+    this.mule.cargo.extraKg = this.crew.muleKg();
+  }
+
+  /** Goes over to another base of this planet: the one left stops where it is, and catches up when you are back (flight design, part 3). */
+  private enterSite(k: Site): void {
+    const old = this.site;
+    if (k === old) return;
+    this.closeBuild();
+    this.closePiece();
+    this.closePort();
+    if (this.liftOpen !== null) this.closeLift();
+    this.crossing = null;
+    if (old) {
+      this.arms?.keepRiders(this.base);
+      // On foot the mule at your side stays yours, and the one here goes with the base you left.
+      if (!this.aboard && !this.muleAboard && Math.hypot(this.mule.x - this.player.x, this.mule.z - this.player.z) < 60) {
+        [old.mule, k.mule] = [k.mule, old.mule];
+        if (old.view && k.view) [old.view.muleModel, k.view.muleModel] = [k.view.muleModel, old.view.muleModel];
+        // Bodies ride on the mule they were loaded on.
+        const mine = old.bodies.filter((b) => b.onMule), theirs = k.bodies.filter((b) => b.onMule);
+        old.bodies = [...old.bodies.filter((b) => !b.onMule), ...theirs];
+        k.bodies = [...k.bodies.filter((b) => !b.onMule), ...mine];
+      }
+      old.at = this.caughtUp ? this.time : old.at;
+      old.json = encodeSite(old);
+      if (siteEmpty(old)) {
+        this.dropView(old);
+        this.sites.splice(this.sites.indexOf(old), 1);
+      }
+    }
+    if (!k.view) {
+      k.view = this.siteView(k);
+      this.siteWarmed(k.view);
+    }
+    if (!siteEmpty(k)) this.muleAboard = false;
+    k.base.setWrecks(this.ship.wrecks);
+    this.useSite(k);
+    this.caughtUp = this.time - k.at < 1;
+    this.syncMarks();
+    this.muleReady = this.muleWasStuck = this.muleWasParked = false;
+    this.muleWasTipped = null;
+    this.mule.lookAgain();
+    this.muleGround?.setShape(this.muleCovers);
+    this.roomsDirty = true;
+    this.roomsBaseRev = -1;
+    this.cells = null;
+    this.liftButtonsRev = this.screensRev = this.screensBaseRev = -1;
+    this.sinceLiftButtons = this.sinceBaseScreens = Infinity;
+    this.screenAimed = null;
+    this.hideAim();
+    this.aimLast.rev = -1;
+    this.lampLight.reset();
+    this.groundItems.groundChanged();
+    this.moving.setArms([]);
+    this.drawMule();
+    this.drawArms();
+    this.drawBodies();
+  }
+
+  /** The bases' marks, all together, for the ship. */
+  private syncMarks(): void {
+    this.ship.marks = this.sites.flatMap((s) => s.marks);
+  }
+
+  private baseReaches(at: { x: number; z: number }): boolean {
+    return !!this.site && (siteEmpty(this.site) || siteDistance(this.site, at.x, at.z) <= T.base.range + 20);
+  }
+
+  /** The nearest base to a place becomes the one you are at, once it is clearly nearer. */
+  private nearestSite(x: number, z: number): void {
+    if (this.sites.length < 2 && !(this.site && siteEmpty(this.site))) return;
+    let best: Site | null = null, bestD = this.site && !siteEmpty(this.site) ? siteDistance(this.site, x, z) - 30 : Infinity;
+    for (const k of this.sites) {
+      if (k === this.site || siteEmpty(k)) continue;
+      const d = siteDistance(k, x, z);
+      if (d < bestD) {
+        best = k;
+        bestD = d;
+      }
+    }
+    if (best) this.enterSite(best);
+  }
+
+  /** The ship stands at a place: at the base there, or at the start of a new one with the mule it brought. */
+  private arriveAt(x: number, z: number): void {
+    this.nearestSite(x, z);
+    if (!siteEmpty(this.site!) && siteDistance(this.site!, x, z) > T.base.range) {
+      const k = this.blankSite();
+      this.sites.push(k);
+      this.muleAboard = true;
+      this.enterSite(k);
+    }
+    this.unloadMule();
+  }
+
+  private loadMule(): void {
+    this.muleAboard = true;
+    this.muleReady = false;
+    this.mule.y = -1e5;
+  }
+
+  /** The mule the ship brought stands beside it. */
+  private unloadMule(): void {
+    if (!this.muleAboard && this.mule.y > -1e4) return;
+    this.muleAboard = false;
+    const s = this.lander.spawnPoint(), c = Math.cos(this.lander.yaw), n = Math.sin(this.lander.yaw);
+    const at = this.groundAt({ x: s.x + c * G.muleStart, y: s.y, z: s.z - n * G.muleStart });
+    this.mule.x = at.x;
+    this.mule.y = at.y;
+    this.mule.z = at.z;
+    this.mule.lookAgain();
+    this.muleDrawn.x = NaN;
   }
 
   /** Puts the ship's model and the cabin where it is. */
@@ -4209,6 +4507,7 @@ export class GameSession {
       this.clock += dt;
       if (this.skySys && this.skyNow) {
         this.skyClock += dt;
+        this.time += dt;
         skyAt(this.skySys, this.skyClock, this.skyNow);
         this.stepWeather(dt, p);
         this.sun = this.sunNow();
@@ -4270,10 +4569,13 @@ export class GameSession {
           this.groundItems.groundChanged();
         }
         if (this.roomsDirty) this.recheckRooms();
-        this.stepBase(dt);
+        // A base that was alone first runs through the time it missed; its belts and arms go on from there.
+        const live = this.caughtUp ? dt : 0;
+        this.stepBase(live);
         this.stepBuild(dt);
-        this.stepBuilder(dt);
-        this.stepArms(dt);
+        this.stepBuilder(live);
+        if (this.caughtUp) this.stepArms(dt);
+        else this.catchUp();
         this.stepPort();
         this.stepCrossing(dt);
         // Aboard, the crew breathes the ship's oxygen; in a full room, the room's (the store pays while it has any, and
@@ -4334,6 +4636,11 @@ export class GameSession {
     }
     this.sinceSave += dt;
     if (this.dirty && this.sinceSave >= O.saveEvery && !this.over) this.saveNow();
+    this.sinceSite += paused ? 0 : dt;
+    if (this.sinceSite >= 0.5 && !this.over && !this.waiting) {
+      this.sinceSite = 0;
+      if (this.flying.mode === 'up' || !this.aboard) this.nearestSite(this.player.x, this.player.z);
+    }
   }
 
   /**
@@ -4392,6 +4699,10 @@ export class GameSession {
   /** The mule follows the player once the ground under it is loaded; it waits (and is not stepped) while it is not. */
   private stepMule(dt: number, gravity: number): void {
     const m = this.mule;
+    if (this.muleAboard) {
+      this.muleReady = false;
+      return;
+    }
     const ready = this.scene.ready(m.x, m.z);
     if (!ready) {
       this.muleReady = false;
@@ -4503,6 +4814,7 @@ export class GameSession {
     const shape = this.base.shape();
     if (shape === this.shape) return;
     this.shape = shape;
+    if (this.site?.view) this.site.view.shape = shape;
     if (!this.aboard) {
       const r = this.player.unstick(this.stillSolid);
       if (r === 'stuck') this.placeAt(this.lander.spawnPoint());
@@ -4535,7 +4847,7 @@ export class GameSession {
   private statusNow(): StatusWorld {
     const w = this.statusWorld;
     w.sun = this.sun;
-    const commodities = this.planet?.meta.geology.commodities ?? [];
+    const commodities = this.ores;
     w.holdIce = this.base.iceIn.count() + iceCount(this.baseHold(), commodities);
     w.holdUranium = this.base.uraniumIn.count() + uraniumCount(this.baseHold(), commodities);
     return w;
@@ -4643,6 +4955,8 @@ export class GameSession {
   private drawMule(): void {
     const md = this.muleModel, m = this.mule, d = this.muleDrawn;
     if (!md) return;
+    md.root.visible = !this.muleAboard;
+    if (this.muleAboard) return;
     md.setJets(m.jets.flame);
     if (m.jets.flight) {
       // In the air (mule jets design, 3): level, facing the way it flies; tilted to the ground again once down.
@@ -4681,7 +4995,7 @@ export class GameSession {
     if (kg !== d.kg || c.stacks.length !== d.stacks) {
       d.kg = kg;
       d.stacks = c.stacks.length;
-      const ids = this.planet?.meta.geology.commodities ?? [];
+      const ids = this.ores;
       md.setLoad(c.stacks.map((s) => itemColour(s.item, ids)), c.stacks.map((s) => s.kg), c.limitKg);
     }
   }
@@ -4944,7 +5258,7 @@ export class GameSession {
   private screenState(): ScreenState {
     const p = this.planet, g = this.gear, l = this.lander.at, m = this.mule;
     const type = p ? typeOf(p) : null;
-    const ids = p?.meta.geology.commodities ?? [];
+    const ids = this.ores;
     const area = p?.meta.landingAreas[this.pad];
     const mb = this.bearingTo(m.x, m.z, m.y);
     const where = { laser: 'in the laser', spare: 'carried', lander: this.aboard ? 'charging' : 'in the lander' } as const;
@@ -5000,7 +5314,7 @@ export class GameSession {
     const panel = this.panelOpen();
     const aim = this.aboard || panel ? null : this.aimedThing(), d = aim?.drop ?? null, lying = aim?.item?.item ?? null;
     const pl = this.player, l = this.lander.at, m = this.mule;
-    const ids = this.planet?.meta.geology.commodities ?? [];
+    const ids = this.ores;
     const limit = this.suitLimit(), bag = this.bag();
     this.eyeAt(this.eye);
     this.stepScreenAim();
@@ -5039,7 +5353,7 @@ export class GameSession {
       lander: this.bearingTo(l.x, l.z, l.y),
       bodies: this.bodyBearings(),
       mule: {
-        state: m.jets.flight ? 'Jumping' : m.tipped !== 0 ? 'Tipped' : m.gusted && m.mode === 'follow' ? 'Gust' : m.stuck ? 'Stuck' : m.waiting ? 'Waiting' : m.mode === 'follow' ? 'Following' : 'Staying',
+        state: this.muleAboard ? 'Aboard' : m.jets.flight ? 'Jumping' : m.tipped !== 0 ? 'Tipped' : m.gusted && m.mode === 'follow' ? 'Gust' : m.stuck ? 'Stuck' : m.waiting ? 'Waiting' : m.mode === 'follow' ? 'Following' : 'Staying',
         kg: m.cargo.kg(), dist: mb.dist, bearing: mb.bearing, near: !!near, load: this.lines(m.cargo, ids),
       },
       aimed: !panel && a && info?.exists && damage
@@ -5082,36 +5396,63 @@ export class GameSession {
   }
 
   /**
-   * The player record now, as a copy, so a write landing later saves this moment. Every save comes through here: the
-   * belts' riders are written into the base first (each is a held drop, not among the saved drops, so it is saved once),
-   * and the hold is saved with what the port's arm carries to it.
+   * The journey now, as bytes, so a write landing later saves this moment. Every save comes through here and `ground`:
+   * the belts' riders are written into the base first (each is a held drop, not among the saved drops, so it is saved
+   * once), and the hold is saved with what the port's arm carries to it.
    */
-  private record(): PlayerRecord {
-    const pl = this.player, arms = this.arms, up = this.flying.up, at = up ? this.ship.at : pl;
-    arms?.keepRiders(this.base);
-    const held = arms?.holdJSON();
-    const hold = held ? Cargo.fromJSON(held) : this.lander.hold;
-    return decodePlayer(encodePlayer({
-      v: 4, pad: this.pad, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
-      jet: pl.jet, gear: this.gear, hold, locker: this.lander.locker, mule: this.mule, oxygen: this.oxygen,
-      crew: this.crew, chargeSize: this.chargeSize, drops: this.scene.savedDrops(), groundItems: this.groundItems.saved(), shipAir: this.shipAir,
-      base: this.base, ship: this.ship, decor: this.scene.decor?.state, sky: { clock: this.skyClock },
-    }));
+  private journey(): Uint8Array {
+    const pl = this.player, at = this.flying.up ? this.ship.at : pl, held = this.planet ? this.arms?.holdJSON() : null;
+    return encodeJourney({
+      v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
+      jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize,
+    });
   }
 
-  /** Queues the player record for writing now. */
-  private saveNow(): void {
-    const p = this.planet;
-    if (!p) return;
+  /** This planet's ground now, as bytes. */
+  private ground(): Uint8Array {
+    const k = this.site!;
+    this.arms?.keepRiders(this.base);
+    k.bodies = this.crew.bodies;
+    if (this.caughtUp) k.at = this.time;
+    // One with nothing on it and its mule in the ship is no place yet.
+    const list = this.sites.filter((s) => s !== k || !this.muleAboard || !siteEmpty(s));
+    k.json = encodeSite(k);
+    // A record that would not read again is never written.
+    decodeSite(JSON.parse(k.json));
+    return encodeGround({
+      v: 1, sites: [], active: Math.max(0, list.indexOf(k)), drops: this.scene.savedDrops(), groundItems: this.groundItems.saved(), wrecks: this.ship.wrecks,
+      sky: { offset: this.skyClock - this.time, pad: this.pad }, decor: this.scene.decor?.state,
+    }, list.map((s) => (s.json ??= encodeSite(s))));
+  }
+
+  /** Queues the journey for writing now, and the ground it is on. */
+  saveNow(): void {
     try {
-      this.saves.savePlayer(p, this.record());
+      const ground = this.planet ? this.ground() : null, journey = this.journey();
+      decodeJourney(journey);
+      this.saves.save(journey, this.planet?.meta.id ?? null, ground);
     } catch (err) {
-      console.warn(`The player record could not be built: ${err instanceof Error ? err.message : String(err)}`);
+      console.warn(`The journey could not be saved: ${err instanceof Error ? err.message : String(err)}`);
       // Said once per visit, so saving can never stop without a word.
-      if (!this.recordFailed) this.onMessage('Your progress could not be saved: the player record could not be built.', true);
+      if (!this.recordFailed) this.onMessage('Your progress could not be saved: the record could not be built.', true);
       this.recordFailed = true;
     }
     this.dirty = false;
     this.sinceSave = 0;
   }
+}
+
+/** A base with its models and its machines' working while its planet is open. */
+interface Site extends SiteRecord { json: string | null; view: SiteView | null }
+interface SiteView {
+  baseView: BaseView;
+  beltView: BeltView;
+  builderView: BuilderView;
+  muleModel: MuleModel;
+  arms: BaseArms;
+  yardWork: YardWork;
+  cages: Map<number, LiftCage>;
+  snapped: Set<number>;
+  shape: BaseShape;
 }

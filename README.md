@@ -117,13 +117,19 @@ with keys 1 to 9 or the Place menu. The map's Player edits layer shows where the
 
 ## Playing on foot
 
-Run `npm run dev` and open http://localhost:5173/. Pick a planet, then where to land on its map: the planet seen from
-above, with its landing zones as dots coloured by difficulty (hover for the name; a ring marks a zone with a saved run,
-which says how many crew are left). Choose one and press Land here or Continue here: you stand beside the landed
-lander, which you can fly (see Flying below). Each landing zone is its own run, with its own crew, base, gear and digging, so you can
-keep several runs going on one planet. Press Esc while playing to free the mouse and pause: Resume, or Back to the
-planets, which saves and goes straight to the planet list. Nothing moves while paused. The designs are in
-[docs/design/on-foot.md](docs/design/on-foot.md) and [docs/design/back-and-landing.md](docs/design/back-and-landing.md).
+Run `npm run dev` and open http://localhost:5173/. There is one journey: one crew, one mothership and every base you have
+built. A new one begins aboard the mothership. Her screen shows the planets, the chosen one from above with its landing
+zones (dots coloured by difficulty), your bases (houses) and lost ships (crosses), what is in the stores and what goes down
+with the lander: click a tile to move one, Shift-click ten, right-click all. Click any place on the map and press Go down
+here; you fly the lander down yourself (see Flying below). Climb 600 m at 20 m/s and the ship docks by itself: any key
+skips it, the hold goes into the stores, and the tank and the air are filled. Press Esc while playing to free the mouse and
+pause: Resume, or Save and leave. Nothing moves while paused. The designs are in
+[docs/design/flight.md](docs/design/flight.md), [docs/design/on-foot.md](docs/design/on-foot.md) and
+[docs/design/back-and-landing.md](docs/design/back-and-landing.md).
+
+Games saved before there was one journey are brought together at the first start: every base, hole, mule and dropped thing
+stays where it is, everyone alive joins the crew, and what the other landers carried goes to the mothership. You say from
+which of them you go on. The old saves are kept beside the new one.
 
 | Key | Action |
 |---|---|
@@ -245,12 +251,14 @@ planets, which saves and goes straight to the planet list. Nothing moves while p
 - **Oxygen and crew.** The breathing pack lasts 10 to 40 minutes outside. At 0% you suffocate over 30 s; reach the lander in time or
   that crew member is dead for good. The body stays where it fell with its kit; take what is in its hands, belt and
   backpack on the spot, or load the body onto the mule (F) and bring it aboard, which returns its whole kit to the
-  locker. The next crew member steps out of the lander in their own kit. The run starts with 2 crew; when the last one dies, that zone's run is over: start a new run there (which
-  clears only that zone's saves), choose another zone, or go back to the planets.
-- **Saving.** Everything is saved per run, a run being a planet's landing zone (`<planet>@<zone>`): position, view,
-  each crew member's kit, the locker, hold, oxygen, crew and bodies as `<planet>@<zone>#player`, and the blocks, stock,
-  damage and base under the same run, so a reload continues where you were and one zone's run never sees another's.
-  A save from before zones had their own runs moves into the zone it was played at the first time the planet opens.
+  locker. The next crew member steps out of the lander in their own kit. A journey starts with 2 crew; when the last one dies, it is
+  over and a new one starts from nothing.
+- **Bases work while you are away.** A base you are not at stands still, and runs through the time it missed when you come
+  back (at most 8 hours of play), with the same machines and rules: about a second of work for an hour. Rocks and storms
+  don't harm it meanwhile.
+- **Saving.** The journey (crew, kits, stores, ship, clock) is saved as `journey#record`, and each planet's ground (its
+  bases with their mules, the lost, wrecks, drops and decor) as `<planet>@j#ground`, with its digs under `<planet>@j`. The
+  two are always written together, as things move between them. One that does not read is set aside, never written over.
 
 The code: `src/scene/` holds the planet scene shared with the viewer (terrain, blocks, tools, drops) and its
 renderer-free digging logic; `src/game/` holds the player, items and equipment, the astronaut figure and item pictures, the equipment screen, mass and suit load, cargo, gear, the mule, the cockpit, oxygen, crew, lander, saving, input, camera, HUD and the
