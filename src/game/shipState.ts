@@ -37,8 +37,10 @@ export class ShipState {
   bent = -1;
   mended = 0;
   kits: number = T.flight.kits;
-  /** s until a stranded ship's fuel comes, or null. */
+  /** s until the fuel that was called for is down, or null; then where it lies, until it is taken; and whether you have it. */
   relief: number | null = null;
+  pod: { x: number; z: number } | null = null;
+  carried = false;
   /** s until the next lander is down, or null: until then there is none. */
   next: number | null = null;
   yaw = 0;
@@ -61,12 +63,19 @@ export class ShipState {
     this.bent = -1;
     this.mended = 0;
     this.kits = T.flight.kits;
-    this.relief = this.next = null;
+    this.noFuelComes();
+    this.next = null;
+  }
+
+  /** Nothing is on its way, or lies about any more. */
+  noFuelComes(): void {
+    this.relief = this.pod = null;
+    this.carried = false;
   }
 
   toJSON(): unknown {
-    const { id, fuel, bent, mended, kits, relief, next, yaw, tiltF, tiltR, leg, marks, at } = this;
-    return { id, fuel, bent, mended, kits, relief, next, yaw, tiltF, tiltR, leg, marks, at: { x: at.x, y: at.y, z: at.z }, wrecks: this.wrecks.map(wreckJSON) };
+    const { id, fuel, bent, mended, kits, relief, pod, carried, next, yaw, tiltF, tiltR, leg, marks, at } = this;
+    return { id, fuel, bent, mended, kits, relief, pod, carried, next, yaw, tiltF, tiltR, leg, marks, at: { x: at.x, y: at.y, z: at.z }, wrecks: this.wrecks.map(wreckJSON) };
   }
 
   static fromJSON(j: unknown): ShipState {
@@ -87,6 +96,10 @@ export class ShipState {
     s.mended = within(o.mended, 0, T.flight.mend[1]);
     s.relief = left(o.relief, T.flight.relief);
     s.next = left(o.next, T.flight.next);
+    // Older ones have neither.
+    const pod = (o.pod ?? null) as { x?: unknown; z?: unknown } | null;
+    s.pod = pod && { x: num(pod.x), z: num(pod.z) };
+    s.carried = o.carried === true;
     s.yaw = num(o.yaw);
     s.tiltF = within(o.tiltF, -1, 1);
     s.tiltR = within(o.tiltR, -1, 1);

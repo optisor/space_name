@@ -254,8 +254,9 @@ async function goOn(): Promise<void> {
 /** Every planet there is, with how many of your bases are on it. */
 async function planetRows(): Promise<PlanetRow[]> {
   const list = (await store.list()).sort((a, b) => a.id.localeCompare(b.id)), ds = await digStore, own = new Set(ds ? await ds.grounds().catch(() => []) : []);
-  return Promise.all(list.map(async (b) => ({ id: b.id, bases: b.id === session.openPlanet ? session.placesHere().sites.length : own.has(b.id) ? (await groundPlaces(b.id)).sites.length : 0 })));
+  return Promise.all(list.map(async (b) => ({ id: b.id, bases: b.id === session.openPlanet ? builtOn(session.placesHere()) : own.has(b.id) ? builtOn(await groundPlaces(b.id)) : 0 })));
 }
+const builtOn = (p: DescentPlaces) => p.sites.filter((s) => s.pieces > 0).length;
 async function groundPlaces(id: string): Promise<DescentPlaces> {
   const g = await saves.ground(id);
   return { sites: g ? g.sites.filter((s) => !siteEmpty(s)).map(siteInfo) : [], wrecks: g?.wrecks ?? [] };

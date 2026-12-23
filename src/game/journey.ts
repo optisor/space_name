@@ -141,8 +141,11 @@ export function decodeGround(bytes: Uint8Array): GroundRecord {
   }
 }
 
-/** m from a site to a place: to the nearest thing of its own, or its mule when it has nothing else. */
-export function siteDistance(s: Pick<SiteRecord, 'base' | 'marks' | 'mule'>, x: number, z: number): number {
+/** A site's mule is in the ship, or none has come there yet. */
+export const muleShipped = (s: Pick<SiteRecord, 'mule'>): boolean => s.mule.y < -1e4;
+
+/** m from a site to a place: to the nearest thing of its own, or the lost or its mule when it has nothing else. */
+export function siteDistance(s: Pick<SiteRecord, 'base' | 'bodies' | 'marks' | 'mule'>, x: number, z: number): number {
   let d = Infinity;
   const near = (o: { x: number; z: number }) => {
     d = Math.min(d, Math.hypot(o.x - x, o.z - z));
@@ -151,7 +154,8 @@ export function siteDistance(s: Pick<SiteRecord, 'base' | 'marks' | 'mule'>, x: 
   s.marks.forEach(near);
   for (const l of [b.modules, b.hatches, b.belts, b.lifts, b.poles, b.lamps]) (l as readonly { x: number; z: number }[]).forEach(near);
   if (b.builder) near(b.builder);
-  if (d === Infinity) near(s.mule);
+  if (d === Infinity) s.bodies.forEach(near);
+  if (d === Infinity && !muleShipped(s)) near(s.mule);
   return d;
 }
 
@@ -165,6 +169,6 @@ export function siteEmpty(s: Pick<SiteRecord, 'base' | 'bodies' | 'marks' | 'mul
 /** What the map shows of a site you own. */
 export interface SiteInfo extends Vec3 { pieces: number; mule: boolean }
 export function siteInfo(s: SiteRecord): SiteInfo {
-  const b = s.base, at = s.marks[0] ?? b.modules[0] ?? b.builder ?? s.mule;
+  const b = s.base, at = s.marks[0] ?? b.modules[0] ?? b.builder ?? s.bodies[0] ?? s.mule;
   return { x: at.x, y: at.y, z: at.z, pieces: b.modules.length + b.hatches.length + b.lifts.length + (b.builder ? 1 : 0), mule: !s.mule.cargo.empty() };
 }

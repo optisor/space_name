@@ -125,7 +125,7 @@ export class Flying {
     const s = this.state, f = this.flight, D = F.start, mid = this.host.size / 2;
     const d = Math.hypot(mid - x, mid - z), kx = d > 1 ? (mid - x) / d : 0, kz = d > 1 ? (mid - z) / d : 1;
     s.leg = { kind: 'descent', x, z };
-    s.relief = null;
+    s.noFuelComes();
     const sx = x + kx * D.aside, sz = z + kz * D.aside;
     this.spot.x = sx;
     this.spot.z = sz;
@@ -165,7 +165,8 @@ export class Flying {
   private away(): void {
     const s = this.state;
     s.leg = { kind: 'away' };
-    s.next = s.relief = null;
+    s.next = null;
+    s.noFuelComes();
     this.mode = 'away';
     this.leaving = false;
     this.black = 1;
@@ -276,23 +277,57 @@ export class Flying {
     this.host.tookOff();
   }
 
-  /** Until fuel can be made, a ship without enough to leave is sent some (flight design, part 4 replaces it). */
+  /** The ship stands with too little fuel to get away. */
+  get short(): boolean {
+    return this.mode === 'ground' && this.flight.fuel < this.view.leave;
+  }
+
+  /** Calls the mothership for fuel (flight design, part 4): enough to get away, a while later, near by. */
+  callFuel(): void {
+    const s = this.state;
+    if (s.relief !== null || s.pod || s.carried || !this.short) return;
+    s.relief = F.relief;
+    this.host.say(`The mothership sends fuel, enough to get away. It is down in ${Math.round(F.relief / 60)} minutes`);
+  }
+
+  /** More fuel in the tank, as a share of a full one. */
+  refuel(share: number): void {
+    this.state.fuel = this.flight.fuel = Math.max(0, Math.min(1, this.flight.fuel + share));
+    if (!this.short) this.warnedFuel = false;
+  }
+
+  /** The fuel you brought goes into the tank: enough to get away with what is in the hold now. */
+  pour(): void {
+    if (!this.state.carried || this.mode !== 'ground') return;
+    this.state.carried = false;
+    this.refuel(Math.max(0, this.view.leave * 1.2 - this.flight.fuel));
+    this.host.say(`The fuel is in the tank: ${Math.round(this.flight.fuel * 100)}%`);
+  }
+
   private stepRelief(dt: number): void {
-    const s = this.state, need = this.view.leave;
-    if (this.flight.fuel >= need) {
-      s.relief = null;
-      return;
-    }
-    if (s.relief === null) {
-      s.relief = F.relief;
-      this.host.say(`Too little fuel to get away. The mothership is sending some: ${Math.round(F.relief / 60)} minutes`, true);
-    }
+    const s = this.state;
+    if (s.relief === null) return;
     s.relief = Math.max(0, s.relief - dt);
     if (s.relief > 0) return;
     s.relief = null;
-    s.fuel = this.flight.fuel = Math.min(1, need * 1.2);
-    this.warnedFuel = false;
-    this.host.say('Fuel has come: enough to get away');
+    s.pod = this.podSpot();
+    this.host.say(`The fuel is down, ${Math.round(Math.hypot(s.pod.x - s.at.x, s.pod.z - s.at.z))} m from the ship. Fetch it: follow the green arrow`);
+  }
+
+  /** The flattest of some places round the ship, clear of everything. */
+  private podSpot(): { x: number; z: number } {
+    const at = this.state.at, h = this.host, [near, far] = F.podOut;
+    let best = { x: at.x + near, z: at.z }, least = Infinity;
+    for (let i = 0; i < 24; i++) {
+      const a = i * 2.399 + at.x, r = near + ((far - near) * i) / 23, x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r;
+      if (x < 20 || z < 20 || x > h.size - 20 || z > h.size - 20 || !h.clear(x, z)) continue;
+      const y = h.ground(x, z, 1e4), rough = Math.max(...[[2, 0], [-2, 0], [0, 2], [0, -2]].map(([i2, k]) => Math.abs(h.ground(x + i2, z + k, 1e4) - y))) + Math.abs(y - at.y) * 0.02;
+      if (rough < least) {
+        least = rough;
+        best = { x, z };
+      }
+    }
+    return best;
   }
 
   private stepUp(dt: number, input: Readonly<FlightInput>): void {

@@ -35,6 +35,8 @@ const MOUNTS: { readonly [K in ModuleKind]: ScreenMount } = {
   // The vent tap's −x side, as the extractor's: just outside its hood's fin ring (tips at 1.02 m), the two fins either
   // side of −x behind it.
   venttap: { x: -1.03, y: 1.0, z: 0, yaw: -Math.PI / 2 },
+  // The fuel maker's −z face, under its tanks.
+  fuelmaker: { x: 0, y: 0.75, z: -MODULES.fuelmaker.half.z - 0.01, yaw: Math.PI },
   // The storage yard's, on its control post's +z face, at the pad's edge.
   yardarm: { x: SMALL_YARD.post.x, y: 1.36, z: SMALL_YARD.post.z + POST.half + 0.01, yaw: 0 },
 };

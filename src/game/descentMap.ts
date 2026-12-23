@@ -33,8 +33,8 @@ export function placeWords(p: Pick<PlanetData, 'heights' | 'meta'>, own: Descent
   const zone = p.meta.landingAreas.find(same), base = own.sites.find(same), slope = steepest(p, at.x, at.z);
   const [ground, colour] = slope <= T.landing.maxSlope * 0.6 ? ['Flat ground', GREEN] : slope <= T.landing.maxSlope ? ['Sloping ground: look for a flat spot', AMBER] : ['Steep ground: find a flat spot near by', RED];
   return {
-    name: base ? 'Your base' : zone ? zone.name : 'Open ground',
-    line: base ? (base.pieces ? `${base.pieces} thing${base.pieces === 1 ? '' : 's'} built` : 'Your mule and what you left') : zone ? `Landing zone · ${DIFFICULTY_LABELS[zone.difficulty]}` : '',
+    name: base ? (base.pieces ? 'Your base' : 'You were here') : zone ? zone.name : 'Open ground',
+    line: base ? (base.pieces ? `${base.pieces} thing${base.pieces === 1 ? '' : 's'} built` : 'What you left is still there') : zone ? `Landing zone · ${DIFFICULTY_LABELS[zone.difficulty]}` : '',
     ground, colour,
   };
 }

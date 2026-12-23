@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import type { Action } from '../data/keys';
-import { BUILD_KINDS, BUILD_NAMES, type BuildKind, type ModuleKind } from '../data/modules';
+import { MODULES, BUILD_KINDS, BUILD_NAMES, type BuildKind, type ModuleKind } from '../data/modules';
 import { AimGlow } from './aimGlow';
 import { aimTag } from './hud';
 import { BuildMenu, backAction, clickAction, turnKeyTurns, wheelAction, type MenuPhase } from './buildMenu';
@@ -103,7 +103,7 @@ import { setYardLight } from './yardModel';
 import type { YardItem } from './yard';
 import { dropMessage, dropPrompt, fTarget, formatMass, itemColour, itemName, placeFrom, placeMaterials, routeDrop, type DropCheck, type DropRoute } from './pickup';
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
-import { decodeJourney, decodeSite, encodeGround, encodeJourney, encodeSite, siteDistance, siteEmpty, siteInfo, type GroundRecord, type JourneyRecord, type SiteInfo, type SiteRecord } from './journey';
+import { decodeJourney, decodeSite, encodeGround, encodeJourney, encodeSite, siteDistance, muleShipped, siteEmpty, siteInfo, type GroundRecord, type JourneyRecord, type SiteInfo, type SiteRecord } from './journey';
 import { newJourney } from './joinGames';
 import { AwayRun, workSign } from './awayRun';
 import { allOres, renumber, renumberKit, STORE_ORES } from './oreNames';
@@ -167,6 +167,9 @@ export interface HudState {
   dropF?: string;
   lander: { dist: number; bearing: number };   // bearing: radians relative to the view, 0 = ahead
   bodies: { dist: number; bearing: number }[];
+  /** The fuel the mothership sent, until it is taken; and what is said aboard about too little of it. */
+  pod?: { dist: number; bearing: number } | null;
+  call?: string | null;
   /** Beside the mule lying on its side (day and night design, 7); left out: no. */
   muleTipped?: boolean;
   /** Looking at a dusty solar row to wipe (day and night design, 7); left out: no. */
@@ -895,7 +898,8 @@ export class GameSession {
     this.site = this.sites[g.active] ?? null;
     const placed = this.ship.leg.kind === 'ground';
     if (!this.site) this.sites.push((this.site = this.blankSite()));
-    this.muleAboard = !placed && siteEmpty(this.site);
+    this.muleAboard = !placed && (siteEmpty(this.site) || muleShipped(this.site));
+    this.shipSite = placed ? this.sites.find((k) => siteEmpty(k)) ?? this.sites.reduce((b, k) => (siteDistance(k, this.ship.at.x, this.ship.at.z) < siteDistance(b, this.ship.at.x, this.ship.at.z) ? k : b)) : null;
     this.useSite(this.site);
     this.planet = p;
     this.over = this.crew.left <= 0;
@@ -939,7 +943,7 @@ export class GameSession {
       this.aboard = false;
     }
     // Back on the ground it rose from, with the mule that was put aboard beside it again.
-    if (placed && siteEmpty(this.site)) {
+    if (placed && muleShipped(this.site)) {
       this.muleAboard = true;
       this.unloadMule();
     }
@@ -1998,7 +2002,8 @@ export class GameSession {
         this.focusOn = false;
         break;
       case 'pickup':
-        this.pickup();
+        if (this.aboard) this.flying.callFuel();
+        else this.pickup();
         break;
       case 'muleJump':
         this.muleJump();
@@ -2315,6 +2320,13 @@ export class GameSession {
    * open screen too) and a nearby body's tab of the equipment screen.
    */
   private board(): void {
+    if (this.podNear()) {
+      this.ship.pod = null;
+      this.ship.carried = true;
+      this.onMessage('You have the fuel: board the ship and it goes into the tank');
+      this.saveNow();
+      return;
+    }
     // Beside a bent leg E is held to mend it (stepFlight).
     if (this.waiting || this.fade.busy() || this.flying.up || (!this.aboard && this.flying.atLeg(this.player))) return;
     if (this.aboard) {
@@ -4079,6 +4091,7 @@ export class GameSession {
     const mine = (o: { x: number; z: number }) => Math.hypot(o.x - at.x, o.z - at.z) <= R && !marks.some((m) => Math.hypot(o.x - m.x, o.z - m.z) <= R);
     if ((b.builder && mine(b.builder)) || b.modules.some(mine) || b.hatches.some(mine) || b.belts.some(mine) || b.lifts.some(mine)) marks.push({ ...at, yaw: this.ship.yaw });
     this.syncMarks();
+    this.shipSite = null;
     this.closePort();
     this.lander.here = false;
     b.setPort(null);
@@ -4219,9 +4232,78 @@ export class GameSession {
   /** The prompt beside a bent leg. */
   private mendLine(): string | null {
     const f = this.flying;
+    if (this.podNear()) return 'E: take the fuel';
     if (this.aboard || !f.atLeg(this.player)) return null;
     return `Hold E: mend the leg · ${Math.ceil(f.mendSeconds() - this.ship.mended)} s${this.ship.kits ? '' : ' (no repair kit left: slower)'}`;
   }
+
+  private podNear(): boolean {
+    const p = this.ship.pod, pl = this.player;
+    return !this.aboard && !!p && Math.hypot(p.x - pl.x, p.z - pl.z) <= T.flight.podReach && Math.abs(this.heightNow(p.x, p.z) - pl.y) < 6;
+  }
+
+  /** What is said in the seat while the ship can't get away. */
+  private callLine(): string | null {
+    const s = this.ship;
+    if (!this.aboard || !this.flying.short) return null;
+    if (s.relief !== null) return `Fuel comes in ${s.relief > 60 ? `${Math.ceil(s.relief / 60)} min` : `${Math.ceil(s.relief)} s`}`;
+    return s.pod ? 'The fuel is down: fetch it' : 'Too little fuel to get away · F: call the mothership for some';
+  }
+
+  private readonly hosed = (id: number): number | null => (this.hoseFrom()?.id === id ? this.flying.flight.fuel : null);
+
+  /** The fuel maker whose hose reaches the standing ship: the nearest, or null. */
+  private hoseFrom(): Base['modules'][number] | null {
+    const at = this.lander.at, R = T.fuelMaker.reach;
+    let best: Base['modules'][number] | null = null, d: number = R;
+    if (this.flying.mode === 'ground' && this.lander.here) {
+      for (const m of this.base.modules) {
+        if (m.kind !== 'fuelmaker') continue;
+        const k = Math.hypot(m.x - at.x, m.z - at.z);
+        if (k <= d) {
+          d = k;
+          best = m;
+        }
+      }
+    }
+    return best;
+  }
+
+  /** A fuel maker in reach fills the ship (flight design, part 4), and the hose is drawn; the fuel sent lies where it came down. */
+  private stepFuel(dt: number): void {
+    const F = T.fuelMaker, b = this.base, m = this.hoseFrom(), f = this.flying, l = this.lander.at, tank = F.tankKg * this.ship.spec.tank, p = this.ship.pod;
+    if (m && f.flight.fuel < 1 && b.shipFuel > 0) {
+      const kg = Math.min(F.kgPerS * dt, b.shipFuel, (1 - f.flight.fuel) * tank);
+      b.shipFuel -= kg;
+      f.refuel(kg / tank);
+      if (f.flight.fuel >= 1) this.onMessage("The ship's tank is full");
+    }
+    if (this.aboard && this.ship.carried) {
+      f.pour();
+      this.saveNow();
+    }
+    if (m) {
+      const c = Math.cos(m.yaw), s = Math.sin(m.yaw), out = MODULES.fuelmaker.half.x, a = this.hoseA, e = this.hoseB;
+      a.x = m.x + c * out;
+      a.y = m.y + 0.7;
+      a.z = m.z - s * out;
+      const d = Math.max(0.1, Math.hypot(a.x - l.x, a.z - l.z));
+      e.x = l.x + ((a.x - l.x) / d) * 1.6;
+      e.y = l.y + 1.6;
+      e.z = l.z + ((a.z - l.z) / d) * 1.6;
+      this.flightScene?.setHose(a, e);
+    } else this.flightScene?.setHose(null, null);
+    const q = this.podAt;
+    if (p) {
+      q.x = p.x;
+      q.z = p.z;
+      q.y = this.flyGround(p.x, p.z, 1e4);
+    }
+    this.flightScene?.setPod(p ? q : null);
+  }
+  private readonly hoseA = { x: 0, y: 0, z: 0 };
+  private readonly hoseB = { x: 0, y: 0, z: 0 };
+  private readonly podAt = { x: 0, y: 0, z: 0 };
 
   /** Renumbers the ore that goes where the ship goes, from one list of ores to another. */
   private numberOres(from: readonly string[], to: readonly string[]): void {
@@ -4362,7 +4444,7 @@ export class GameSession {
       }
       old.at = this.caughtUp ? this.time : old.at;
       old.json = encodeSite(old);
-      if (siteEmpty(old)) {
+      if (siteEmpty(old) && old !== this.shipSite) {
         this.dropView(old);
         this.sites.splice(this.sites.indexOf(old), 1);
       }
@@ -4371,7 +4453,7 @@ export class GameSession {
       k.view = this.siteView(k);
       this.siteWarmed(k.view);
     }
-    if (!siteEmpty(k)) this.muleAboard = false;
+    if (!siteEmpty(k)) this.muleAboard = muleShipped(k);
     k.base.setWrecks(this.ship.wrecks);
     this.useSite(k);
     this.caughtUp = this.time - k.at < 1;
@@ -4405,13 +4487,20 @@ export class GameSession {
     return !!this.site && (siteEmpty(this.site) || siteDistance(this.site, at.x, at.z) <= T.base.range + 20);
   }
 
+  /** The place the ship stands at: it stays one while the ship is there, with nothing built too. */
+  private shipSite: Site | null = null;
+  private farFrom(k: Site, x: number, z: number): number {
+    const l = this.lander, ship = k === this.shipSite && l.here ? Math.hypot(l.at.x - x, l.at.z - z) : Infinity;
+    return siteEmpty(k) ? ship : Math.min(ship, siteDistance(k, x, z));
+  }
+
   /** The nearest base to a place becomes the one you are at, once it is clearly nearer. */
   private nearestSite(x: number, z: number): void {
-    if (this.sites.length < 2 && !(this.site && siteEmpty(this.site))) return;
-    let best: Site | null = null, bestD = this.site && !siteEmpty(this.site) ? siteDistance(this.site, x, z) - 30 : Infinity;
+    if (this.sites.length < 2) return;
+    let best: Site | null = null, bestD = this.site ? this.farFrom(this.site, x, z) - 30 : Infinity;
     for (const k of this.sites) {
-      if (k === this.site || siteEmpty(k)) continue;
-      const d = siteDistance(k, x, z);
+      if (k === this.site) continue;
+      const d = this.farFrom(k, x, z);
       if (d < bestD) {
         best = k;
         bestD = d;
@@ -4422,6 +4511,7 @@ export class GameSession {
 
   /** The ship stands at a place: at the base there, or at the start of a new one with the mule it brought. */
   private arriveAt(x: number, z: number): void {
+    this.shipSite = null;
     this.nearestSite(x, z);
     if (!siteEmpty(this.site!) && siteDistance(this.site!, x, z) > T.base.range) {
       const k = this.blankSite();
@@ -4429,6 +4519,7 @@ export class GameSession {
       this.muleAboard = true;
       this.enterSite(k);
     }
+    this.shipSite = this.site;
     this.unloadMule();
   }
 
@@ -4577,6 +4668,7 @@ export class GameSession {
         if (this.caughtUp) this.stepArms(dt);
         else this.catchUp();
         this.stepPort();
+        this.stepFuel(dt);
         this.stepCrossing(dt);
         // Aboard, the crew breathes the ship's oxygen; in a full room, the room's (the store pays while it has any, and
         // the suit tank never drains there: base part 1b, 4).
@@ -4849,6 +4941,7 @@ export class GameSession {
     w.sun = this.sun;
     const commodities = this.ores;
     w.holdIce = this.base.iceIn.count() + iceCount(this.baseHold(), commodities);
+    w.hosed = this.hosed;
     w.holdUranium = this.base.uraniumIn.count() + uraniumCount(this.baseHold(), commodities);
     return w;
   }
@@ -5344,6 +5437,8 @@ export class GameSession {
       aboard: this.aboard,
       flying: this.flying.up,
       shipWreck: !this.aboard && this.shipWreckNear() >= 0,
+      pod: this.ship.pod && this.bearingTo(this.ship.pod.x, this.ship.pod.z, this.player.y),
+      call: this.callLine(),
       mend: this.mendLine(),
       canBoard: !this.aboard && this.boardsLander(),
       nearBody: !this.aboard && this.crew.nearBody(this.chest, O.bodyReach, this.mule) >= 0,

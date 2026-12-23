@@ -60,10 +60,19 @@ export const TUNING = {
     kits: 2,                 // repair kits in a new lander
     mend: [20, 60],          // s of holding E that mend a bent leg, with a repair kit and without
     mendReach: 1.7,          // m from a bent leg's foot, along the ground
-    relief: 300,             // s after which a stranded ship is sent enough fuel to leave (until fuel can be made)
+    relief: 1200,            // s after a call the mothership's fuel is down, enough to leave
+    podOut: [35, 95],        // m from the ship it comes down
+    podReach: 3,             // m within which E takes it
     next: 30,                // s the next lander takes to come down by itself
     chase: { back: 15, up: 5, look: 2.2, min: 1.2 }, // m behind and over the ship the outside view stands, m over its feet it looks at, m it keeps over the ground
     wreckReach: 4,           // m from a wreck's middle within which E searches it
+  },
+  // The fuel maker (flight design, part 4): splits water into fuel, keeps some, and fills a ship its hose reaches.
+  fuelMaker: {
+    tankKg: 400,             // kg of fuel in a basic lander's full tank, and in the base's own
+    kWhPerKg: 0.25,          // kWh to make 1 kg from 1 kg of water: at 5 kW a full tank takes 25 minutes of play
+    reach: 15,               // m from the maker to the ship's middle
+    kgPerS: 4,               // it pumps
   },
   // A base while nobody is at it (flight design, part 3).
   away: {

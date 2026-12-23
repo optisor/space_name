@@ -243,11 +243,14 @@ which of them you go on. The old saves are kept beside the new one.
 - **Flying.** The lander is yours to fly, with no steering help. Its feet must touch down at 3.5 m/s or slower, drifting
   under 2.5 m/s and tilted under 14°; up to 6.5 m/s, 4.5 m/s and 25° bends a leg, and more than that, or ground steeper
   than 22°, breaks the ship. The dials are green where it is safe. Real mass counts: a full hold climbs and stops slowly.
-  600 m up and climbing at 20 m/s you are away: the tank is filled, and a map lets you choose anywhere to come down.
+  600 m up and climbing at 20 m/s you are away, and the ship docks with the mothership.
   The place where a base's first lander stood is marked with a ring; set down within 3 m of its middle and the loading
   port meets your belts again. After a wreck you walk out, unless it hit at over 10 m/s, and another lander comes down;
-  the cargo lies round the wreck. The design is in [docs/design/flight.md](docs/design/flight.md); docking with the
-  mothership comes next.
+  the cargo lies round the wreck. The design is in [docs/design/flight.md](docs/design/flight.md).
+- **Fuel.** Docking fills the tank. On the ground a **fuel maker** (one in the kit, Machines) makes it from water and power
+  into its own 400 kg tank, and its hose fills a ship standing within 15 m. Without enough fuel to get up, press F in the
+  cockpit to call the mothership: 20 minutes later a canister lands within 100 m, marked by a green arrow. Fetch it with E
+  and board; it holds enough for the way up.
 - **Oxygen and crew.** The breathing pack lasts 10 to 40 minutes outside. At 0% you suffocate over 30 s; reach the lander in time or
   that crew member is dead for good. The body stays where it fell with its kit; take what is in its hands, belt and
   backpack on the spot, or load the body onto the mule (F) and bring it aboard, which returns its whole kit to the
