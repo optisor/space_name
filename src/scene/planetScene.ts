@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildFarLand } from '../render/farLand';
 import { TUNING as T } from '../data/tuning';
 import { DecorField, type DecorHit } from '../decor/field';
 import { KIND, KINDS, WORLD_ROCK } from '../decor/kinds';
@@ -321,6 +322,8 @@ export class PlanetScene {
   private orePalette: OrePalette = [];
   private lamp = new THREE.PointLight(0xfff2dd, 0, 60, 1.2);
   private plain: THREE.Mesh | null = null;
+  /** The land past the survey's edge, out to the horizon of a ship in the air. */
+  private farLand: THREE.Mesh | null = null;
   private ghost = false;
   private underground = false;
   private running = false;
@@ -567,6 +570,7 @@ export class PlanetScene {
     // A flat quad cannot follow the curved horizon, so curved worlds go without it.
     plain.visible = this.world.uCurve.value <= 0;
     this.scene.add(plain);
+    this.addFarLand(p);
 
     const per = f.size / f.spacing / CHUNK;
     for (let ck = 0; ck < per; ck++) for (let ci = 0; ci < per; ci++) this.chunks.push({ ci, ck, step: 0, mesh: null, decor: [], ring: -1, pending: null, vents: [], material: null });
@@ -758,6 +762,8 @@ export class PlanetScene {
     this.holeDepth = null;
     this.seamMat?.dispose();
     this.seamMat = null;
+    (this.farLand?.material as THREE.Material | undefined)?.dispose();
+    this.farLand = null;
     this.dig = null;
     this.dropMesh = null;
     this.dropRevision = -1;
@@ -2107,14 +2113,34 @@ export class PlanetScene {
     return [...out];
   }
 
+  private addFarLand(p: PlanetData): void {
+    const d = buildFarLand(p.heights, this.sampler!, p.meta.typeId), g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(d.positions, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(d.normals, 3));
+    g.setAttribute('aW0', new THREE.BufferAttribute(d.weights0, 4));
+    g.setAttribute('aW1', new THREE.BufferAttribute(d.weights1, 4));
+    g.setAttribute('aUnder', new THREE.BufferAttribute(d.under, 4));
+    g.setAttribute('aCut', new THREE.BufferAttribute(d.zero, 4));
+    g.setAttribute('aGlint', new THREE.BufferAttribute(d.zero, 4));
+    g.setIndex(new THREE.BufferAttribute(d.index, 1));
+    const m = (this.farLand = new THREE.Mesh(g, createTerrainMaterial(this.world, d.slots, p.meta.typeId)));
+    m.name = 'farLand';
+    m.receiveShadow = true;
+    // It lies all round the camera.
+    m.frustumCulled = false;
+    this.scene.add(m);
+  }
+
   private updateLod(budget: number): void {
     const f = this.planet!.heights;
     const cam = this.camera.position;
+    // From high above, the land below is as far off as it is seen.
+    const up = Math.max(0, cam.y - f.height(cam.x, cam.z) - 20);
     const span = CHUNK * f.spacing;
     const wanted = this.chunks.map((c) => {
       const dx = Math.max(0, Math.abs(cam.x - (c.ci + 0.5) * span) - span / 2);
       const dz = Math.max(0, Math.abs(cam.z - (c.ck + 0.5) * span) - span / 2);
-      const d = Math.hypot(dx, dz);
+      const d = Math.hypot(dx, dz, up);
       return { c, d, step: LODS.find(([lim]) => d < lim)![1] };
     });
     wanted.sort((a, b) => a.d - b.d);
@@ -2257,6 +2283,7 @@ export class PlanetScene {
     if (this.ore) this.ore.visible = see;
     // The plain sits at the lowest ground height, above the deepest ore, so it would hide that ore.
     if (this.plain) this.plain.visible = !see && this.world.uCurve.value <= 0;
+    if (this.farLand) this.farLand.visible = !see;
     this.paintSky();
   }
 

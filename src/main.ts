@@ -6,6 +6,8 @@ import { TUNING as T } from './data/tuning';
 import { MAX_MULE_JETS } from './game/muleJets';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
+import { DescentMap } from './game/descentMap';
+import { FlightHud } from './game/flightHud';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
 import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
@@ -69,6 +71,7 @@ if (stage) {
   }
 }
 const hud = new Hud(hudRoot, icons, buildIcons, blockIcons);
+const flightHud = new FlightHud(hudRoot);
 hudRoot.insertAdjacentHTML('beforeend', `
   <div id="debug" hidden>
     <b>Debug</b>
@@ -280,6 +283,21 @@ async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void
     closePanels();
     showOver(p, bytes, pad);
   };
+  // The ship is away (flight design, part 1): the map to choose where to come down lies over the still world.
+  session.onChoosePlace = (places) => {
+    if (!places) {
+      menu.hidden = true;
+      return;
+    }
+    pauseMenu.close();
+    closePanels();
+    const map = new DescentMap(menu, p, places);
+    map.onLeave = () => void leave();
+    map.onChoose = (x, z) => {
+      menu.hidden = true;
+      session.comeDown(x, z);
+    };
+  };
   try {
     await session.start(p, bytes, pad);
   } catch (err) {
@@ -323,6 +341,7 @@ session.onPanel = (tab) => (tab && screen.isOpen() ? screen.open(tab) : screen.t
 session.onPanelClose = () => screen.close();
 screen.onClose = () => session.equipClosed();
 session.onFade = (v) => hud.fade(v);
+session.onFlight = (v, look, seat) => flightHud.update(v, look, seat);
 hud.onChoosePiece = (i) => session.choosePiece(i);
 hud.onChooseGroup = (g) => session.chooseGroup(g);
 
@@ -365,6 +384,7 @@ if (import.meta.env.DEV) {
     game: {
       session, scene: session.scene,
       debugMule: () => session.debugMule(),
+      debugFlight: () => session.debugFlight(),
       debugMuleJump: () => session.debugMuleJump(),
       debugGive: (material: number, n: number) => session.debugGive(material, n),
       debugBattery: (charge: number) => session.debugBattery(charge),

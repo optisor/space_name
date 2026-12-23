@@ -291,3 +291,40 @@
 .ys-send:not(:disabled) { color: #e9fff0; background: #1f7a4a; border-color: #2f9a5e; }
 .ys-list .ys-note { grid-column: 1 / -1; }
 .ys-note { min-height: 16px; font-size: 12px; color: #ffe38a; }
+
+/* The flight instruments (flight design, part 1): green is safe to land, amber bends a leg, red breaks the ship. */
+.flight { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.flight [hidden], .flight[hidden] { display: none; }
+.flight-places { display: flex; gap: 10px; }
+.flight-place { display: flex; align-items: center; gap: 7px; padding: 3px 10px; font-size: 15px; background: rgba(8, 10, 18, 0.6); border-radius: 4px; }
+.flight-place .glyph { display: inline-block; font-size: 17px; line-height: 17px; }
+.flight-place[data-kind='target'] { color: #ffe27a; }
+.flight-place[data-kind='base'] { color: #7ff3ff; }
+.flight-row { display: flex; align-items: stretch; gap: 12px; padding: 10px 14px; background: rgba(8, 10, 18, 0.62); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 6px; }
+.flight-box { display: flex; flex-direction: column; justify-content: center; gap: 8px; width: 184px; }
+.flight-name { font-size: 13px; line-height: 14px; opacity: 0.75; }
+.flight-big { font-size: 34px; line-height: 34px; }
+.flight-bar { box-sizing: border-box; width: 184px; height: 22px; }
+.flight-bar .bar-text { left: auto; right: 6px; font-size: 15px; line-height: 21px; }
+.flight-leave { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #ffffff; }
+.flight.seat .flight-places { position: absolute; bottom: 236px; }
+.flight.seat .flight-row { align-self: flex-start; margin-left: 16px; }
+.flight.seat .flight-box { display: none; }
+.flight-dial { display: flex; flex-direction: column; align-items: center; width: 108px; }
+.flight-value { font-size: 17px; line-height: 19px; }
+.d-out { fill: rgba(160, 40, 36, 0.55); stroke: rgba(255, 255, 255, 0.35); }
+.d-hard { fill: #7a5a1c; }
+.d-safe { fill: #1f6b3d; }
+.d-tick { stroke: rgba(255, 255, 255, 0.5); fill: none; }
+.d-line { stroke: #ffffff; stroke-width: 2; fill: none; }
+.d-dot { fill: #ffffff; stroke: #10131d; }
+.flight-slope { display: flex; align-items: center; gap: 10px; font-size: 20px; }
+.flight-ship { fill: #cfd6e4; stroke: #cfd6e4; stroke-width: 2; }
+.flight-ground { stroke: currentColor; stroke-width: 3; fill: none; }
+.flight [data-grade='safe'] .fill { background: #2f9a58; }
+.flight [data-grade='hard'] .fill { background: #b57a1e; }
+.flight [data-grade='wreck'] .fill { background: #cf3f36; }
+.flight [data-grade='fuel'] .fill { background: #2f7fc4; }
+.flight-slope[data-grade='safe'], .flight-dial[data-grade='safe'] .flight-value { color: #7fe6a0; }
+.flight-dial[data-grade='hard'] .flight-value { color: #ffc46b; }
+.flight-slope[data-grade='wreck'], .flight-dial[data-grade='wreck'] .flight-value { color: #ff8a80; }

@@ -141,7 +141,7 @@ export class Cockpit {
   private readonly lamp = new THREE.PointLight(LAMP.color, 0, LAMP.range, 2);
   private readonly screens = new Map<ScreenId, Screen>();
   private readonly rects = screenRects();
-  private at: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly at: Vec3 = { x: 0, y: 0, z: 0 };
   private yaw = 0;
   private shown = false;
   private icons: Readonly<Partial<Record<ItemId, CanvasImageSource>>> | null = null;
@@ -158,11 +158,15 @@ export class Cockpit {
   }
 
   /** Sets the seated eye's world position and the cabin's facing (the lander's yaw; straight ahead is that yaw's forward). */
-  place(at: Vec3, yaw: number): void {
-    this.at = { x: at.x, y: at.y, z: at.z };
+  place(at: Vec3, yaw: number, turn?: THREE.Quaternion): void {
+    this.at.x = at.x;
+    this.at.y = at.y;
+    this.at.z = at.z;
     this.yaw = yaw;
     this.root.position.set(at.x, at.y, at.z);
-    this.root.rotation.y = yaw;
+    // Flying, the cabin leans with the ship (`turn`, its yaw included); standing, its floor is level.
+    if (turn) this.root.quaternion.copy(turn);
+    else this.root.rotation.set(0, yaw, 0);
     this.root.updateMatrixWorld();
     this.lamp.position.copy(LAMP.at).applyMatrix4(this.root.matrixWorld);
   }

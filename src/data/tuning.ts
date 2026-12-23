@@ -37,10 +37,33 @@ export const TUNING = {
     reliefAllowance: 16, // m, the relief fit aims this far above a type's lowest relief, as talus can fill low ground
     slipFace: 32,        // degrees, dune lee faces (dry sand avalanches at 30 to 34)
   },
-  landing: { maxDown: 3.5, maxSide: 2.5, maxTilt: 14, maxSlope: 22 },
-  lander: {
-    minThrust: 5, thrustPerG: 2.4, fuelBurn: 5, fuelRefillLanded: 5,
-    tiltRate: 1.3, maxTilt: 0.75, levelRate: 1.8, turnRate: 1.4, legHeight: 1.64,
+  // Touching down (flight design): up to max* it lands, up to hard* a leg bends, past that or on ground over maxSlope it
+  // is a wreck; at over `deadly` m/s the pilot dies too. m/s, m/s, degrees, degrees.
+  landing: { maxDown: 3.5, maxSide: 2.5, maxTilt: 14, maxSlope: 22, hardDown: 6.5, hardSide: 4.5, hardTilt: 25, deadly: 10 },
+  // Flying the lander (flight design, part 1); the ships themselves are in ships.ts.
+  flight: {
+    step: 1 / 60,            // s, longest step of the flight sums
+    reach: 0.3,              // m, farthest it moves between looks for something hit
+    wall: 0.9,               // m of solid over a foot that make it a wall, not ground
+    spool: 0.3,              // s the engine takes to come up, so a touch of the key does not lift it
+    maxTilt: 1.05,           // rad, as far as it leans
+    wind: 0.22,              // share of the wind's push on a person that an empty ship feels
+    drag: 0.02,              // 1/s the air of a world with air slows it by
+    descentSeconds: 80,      // s a careful way down takes, for the size of the tank
+    upCare: 1.25,            // engine a person uses going up, over the least it takes
+    tripShare: 0.6,          // share of the tank a careful trip down and up takes with a half-full hold
+    leaveSpare: 1.3,         // engine kept for getting away, over the least it takes
+    start: { up: 600, aside: 500, down: 6, side: 8 }, // m over the place chosen and m from it, m/s down and towards it, where a way down starts
+    edge: 150,               // m from the edge of the surveyed land where the ship warns
+    mark: 3,                 // m from a base's mark within which a ship set down is drawn onto it
+    settle: 0.7,             // s it takes to settle onto its feet or onto the mark
+    kits: 2,                 // repair kits in a new lander
+    mend: [20, 60],          // s of holding E that mend a bent leg, with a repair kit and without
+    mendReach: 1.7,          // m from a bent leg's foot, along the ground
+    relief: 300,             // s after which a stranded ship is sent enough fuel to leave (until fuel can be made)
+    next: 30,                // s the next lander takes to come down by itself
+    chase: { back: 15, up: 5, look: 2.2, min: 1.2 }, // m behind and over the ship the outside view stands, m over its feet it looks at, m it keeps over the ground
+    wreckReach: 4,           // m from a wreck's middle within which E searches it
   },
   // The lander's loading port (logistics design, 1): a chute on a short post beside the lander, part of it.
   loadingPort: {
@@ -49,9 +72,7 @@ export const TUNING = {
     reach: 2.5,             // m along the ground from where you stand to the port, within which looking at it and E opens the Hold
     close: 4,               // m along the ground from the port's middle beyond which its screen closes
   },
-  arrival: { height: 46, distance: 60, speed: 4, sink: 1.5 },
-  escape: { altitude: 150, minClimb: 3 },
-  crashHoldLoss: 0.25,
+  escape: { altitude: 600, minClimb: 20 }, // m over the ground and m/s climbing at which the ship is away (flight design)
   // On foot (on-foot design, section 4).
   onFoot: {
     height: 1.8,            // m, the capsule

@@ -53,7 +53,10 @@ describe('the prompt', () => {
 
   it('says what E does here, the hatch first inside a room', () => {
     expect(promptText(S)).toBe('');
-    expect(promptText({ ...S, aboard: true })).toBe('E: step out · click a screen');
+    expect(promptText({ ...S, aboard: true })).toBe('E: step out · click a screen · hold Space: take off · V: look from outside');
+    expect(promptText({ ...S, aboard: true, flying: true })).not.toContain('step out');
+    expect(promptText({ ...S, shipWreck: true })).toBe('E: take what is in the wreck');
+    expect(promptText({ ...S, mend: 'Hold E: mend the leg' })).toBe('Hold E: mend the leg');
     expect(promptText({ ...S, canBoard: true })).toBe('E: board');
     expect(promptText({ ...S, hatch: true })).toBe('E: cycle the hatch');
     expect(promptText({ ...S, canBoard: true, hatch: true })).toBe('E: board');

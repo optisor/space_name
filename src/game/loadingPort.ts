@@ -9,12 +9,12 @@ import type { EquipContext } from './equipView';
  * point is not loaded (NaN); points with nothing under them (−∞) are left out, and with nothing under any it stands at
  * the lander's pad height.
  */
-export function portGround(ground: (x: number, z: number) => number, lander: Vec3): { top: number; low: number } | null {
-  const [w, , d] = T.loadingPort.size, cx = lander.x + T.loadingPort.offset, cz = lander.z;
+export function portGround(ground: (x: number, z: number) => number, lander: Vec3, yaw = 0): { top: number; low: number } | null {
+  const [w, , d] = T.loadingPort.size, c = Math.cos(yaw), s = Math.sin(yaw);
   let top = -Infinity, low = Infinity;
   for (let i = 0; i < 5; i++) {
     const sx = i === 0 ? 0 : i <= 2 ? -1 : 1, sz = i === 0 ? 0 : i % 2 ? -1 : 1;
-    const g = ground(cx + (sx * w) / 2, cz + (sz * d) / 2);
+    const lx = T.loadingPort.offset + (sx * w) / 2, lz = (sz * d) / 2, g = ground(lander.x + lx * c + lz * s, lander.z - lx * s + lz * c);
     if (Number.isNaN(g)) return null;
     if (!Number.isFinite(g)) continue;
     top = Math.max(top, g);

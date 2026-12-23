@@ -1,0 +1,239 @@
+import { TUNING as T } from '../data/tuning';
+import type { ShipSpec } from '../data/ships';
+import type { Vec3 } from '../voxel/solidity';
+
+const F = T.flight, L = T.landing;
+const DEG = Math.PI / 180;
+
+/** The keys held: the engine, and -1, 0 or 1 of tilting forward and right and of turning left. */
+export interface FlightInput { engine: boolean; forward: number; right: number; left: number }
+export const NO_FLIGHT_INPUT: Readonly<FlightInput> = { engine: false, forward: 0, right: 0, left: 0 };
+
+/**
+ * The world as a flying ship meets it. `solid` is over 0 in ground, buildings and rocks (NaN where not loaded);
+ * `ground` is the height of what stands under a point; `wind` is m/s² on a person, as on foot.
+ */
+export interface FlightWorld {
+  gravity: number;
+  /** Whether the air slows a ship. */
+  air: boolean;
+  wind: { x: number; z: number };
+  solid(x: number, y: number, z: number): number;
+  ground(x: number, z: number, y: number): number;
+}
+
+export type Verdict = 'safe' | 'hard' | 'wreck';
+/** A touchdown: m/s down and sideways, degrees of tilt and of ground slope, and what came of it. */
+export interface Touch { down: number; side: number; tilt: number; slope: number; verdict: Verdict; /** Hit hard enough to kill the pilot. */ deadly: boolean }
+
+/** What a touchdown does (flight design, "Touching down"). */
+export function judge(down: number, side: number, tilt: number, slope: number): Verdict {
+  if (slope > L.maxSlope || down > L.hardDown || side > L.hardSide || tilt > L.hardTilt) return 'wreck';
+  return down > L.maxDown || side > L.maxSide || tilt > L.maxTilt ? 'hard' : 'safe';
+}
+
+/** m/s² the engine gives with `cargoKg` in the hold. */
+export const enginePush = (s: ShipSpec, gravity: number, cargoKg: number): number =>
+  (Math.max(s.engine.min, s.engine.perG * gravity) * s.mass) / (s.mass + Math.max(0, cargoKg));
+
+/** Seconds of engine a trip up takes: burn, then coast to the escape height still climbing fast enough. */
+function upSeconds(s: ShipSpec, g: number, cargoKg: number): number {
+  const net = enginePush(s, g, cargoKg) - g;
+  const v = Math.sqrt((T.escape.minClimb ** 2 + 2 * g * T.escape.altitude) / (1 + g / net));
+  return v / net;
+}
+/** Seconds of engine a careful way down takes: carrying the ship's weight for most of it. */
+const downSeconds = (s: ShipSpec, g: number, cargoKg: number): number => (F.descentSeconds * g) / enginePush(s, g, cargoKg);
+
+/** Seconds of engine in a full tank: a careful trip down and up with a half-full hold takes `tripShare` of it. */
+export function tankSeconds(s: ShipSpec, gravity: number): number {
+  const half = s.holdKg / 2;
+  return (s.tank * (upSeconds(s, gravity, half) * F.upCare + downSeconds(s, gravity, half))) / F.tripShare;
+}
+
+/** Share of the tank it takes to get away, with some to spare. */
+export const fuelToLeave = (s: ShipSpec, gravity: number, cargoKg: number): number =>
+  Math.min(1, (upSeconds(s, gravity, cargoKg) * F.leaveSpare) / tankSeconds(s, gravity));
+
+/** The feet, then points round the hull that hit things: x, height and z in the ship's frame. */
+function probesOf(s: ShipSpec): Float64Array {
+  const out: number[] = [], d = s.footOut * Math.SQRT1_2;
+  for (const [x, z] of [[d, d], [-d, d], [-d, -d], [d, -d]]) out.push(x, 0, z);
+  out.push(0, 0.7, 0, 0, s.height, 0);
+  for (const h of [1.7, 2.9]) for (let i = 0; i < 4; i++) out.push(Math.cos((i * Math.PI) / 2) * 1.45, h, Math.sin((i * Math.PI) / 2) * 1.45);
+  return new Float64Array(out);
+}
+const FEET = 4;
+
+/**
+ * A ship in the air (flight design, "Flying"). Its point is on the ground between its feet; straight ahead is
+ * (−sin yaw, −cos yaw), as for the player. `tiltF` and `tiltR` are how far it leans forward and right, rad. Nothing
+ * steadies it: a key turns it only while held, and it stays as it was left.
+ */
+export class Flight {
+  x = 0; y = 0; z = 0;
+  vx = 0; vy = 0; vz = 0;
+  yaw = 0; tiltF = 0; tiltR = 0;
+  private spinF = 0; private spinR = 0; private spinY = 0;
+  /** The engine, 0 to 1: it takes a moment to come up. */
+  throttle = 0;
+  /** Share of the tank left. */
+  fuel = 1;
+  /** On its feet: it rests until the engine lifts it. */
+  landed = true;
+  /** The last touchdown. */
+  readonly touch: Touch = { down: 0, side: 0, tilt: 0, slope: 0, verdict: 'safe', deadly: false };
+  private readonly probes: Float64Array;
+  private readonly p = { x: 0, y: 0, z: 0 };
+
+  constructor(readonly spec: ShipSpec) {
+    this.probes = probesOf(spec);
+  }
+
+  /** Puts it down at rest. */
+  rest(at: Vec3, yaw: number): void {
+    this.x = at.x; this.y = at.y; this.z = at.z;
+    this.yaw = yaw;
+    this.stop();
+    this.tiltF = this.tiltR = 0;
+    this.landed = true;
+  }
+
+  private stop(): void {
+    this.vx = this.vy = this.vz = this.spinF = this.spinR = this.spinY = this.throttle = 0;
+  }
+
+  /** Radians off upright. */
+  tilt(): number {
+    return Math.hypot(this.tiltF, this.tiltR);
+  }
+  /** m/s along the ground. */
+  side(): number {
+    return Math.hypot(this.vx, this.vz);
+  }
+
+  /** A point of the ship's frame (x right, z back at yaw 0) in the world. */
+  toWorld(lx: number, ly: number, lz: number, out: Vec3): Vec3 {
+    const a = this.tilt();
+    let x = lx, y = ly, z = lz;
+    if (a > 1e-9) {
+      // Turned by `a` about the level axis square to the lean (its direction: right by tiltR, ahead by tiltF).
+      const dx = this.tiltR / a, dz = -this.tiltF / a, c = Math.cos(a), s = Math.sin(a), along = lx * dx + lz * dz;
+      const to = along * c + ly * s;
+      y = ly * c - along * s;
+      x = lx + (to - along) * dx;
+      z = lz + (to - along) * dz;
+    }
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    out.x = this.x + x * c + z * s;
+    out.y = this.y + y;
+    out.z = this.z - x * s + z * c;
+    return out;
+  }
+
+  /** Slope of the ground under its feet, degrees; its middle's height goes into `out.y` and the lean to lie on it into x (right) and z (ahead), rad. */
+  slope(w: FlightWorld, out: Vec3): number {
+    const d = this.spec.footOut * Math.SQRT1_2, c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    let a = 0, b = 0, sum = 0;
+    for (const sx of SIGNS) for (const sz of SIGNS) {
+      const lx = sx * d, lz = sz * d, h = w.ground(this.x + lx * c + lz * s, this.z - lx * s + lz * c, this.y);
+      sum += h;
+      a += sx * h;
+      b += sz * h;
+    }
+    a /= 4 * d;
+    b /= 4 * d;
+    out.x = -Math.atan(a);
+    out.y = sum / 4;
+    out.z = Math.atan(b);
+    return Math.atan(Math.hypot(a, b)) / DEG;
+  }
+
+  /**
+   * Flies on by dt. Returns the touchdown when it came down (it then rests, wrecked or not), else null. On its feet it
+   * stays until the engine carries its weight.
+   */
+  step(dt: number, input: Readonly<FlightInput>, w: FlightWorld, cargoKg: number): Touch | null {
+    const steps = Math.max(1, Math.ceil(Math.max(dt / F.step, (Math.hypot(this.vx, this.vy, this.vz) * dt) / F.reach)));
+    for (let i = 0; i < steps; i++) {
+      const t = this.sub(dt / steps, input, w, cargoKg);
+      if (t) return t;
+    }
+    return null;
+  }
+
+  private sub(dt: number, input: Readonly<FlightInput>, w: FlightWorld, cargoKg: number): Touch | null {
+    const S = this.spec, want = input.engine && this.fuel > 0 ? 1 : 0;
+    this.throttle += Math.max(-dt / F.spool, Math.min(dt / F.spool, want - this.throttle));
+    if (this.fuel <= 0) this.throttle = 0;
+    this.fuel = Math.max(0, this.fuel - (this.throttle * dt) / tankSeconds(S, w.gravity));
+    const push = enginePush(S, w.gravity, cargoKg) * this.throttle;
+    if (this.landed) {
+      if (push <= w.gravity) return null;
+      this.landed = false;
+    }
+    const ease = Math.min(1, dt / S.turnEase);
+    this.spinF += (input.forward * S.tiltRate - this.spinF) * ease;
+    this.spinR += (input.right * S.tiltRate - this.spinR) * ease;
+    this.spinY += (input.left * S.turnRate - this.spinY) * ease;
+    this.tiltF += this.spinF * dt;
+    this.tiltR += this.spinR * dt;
+    this.yaw += this.spinY * dt;
+    let a = this.tilt();
+    if (a > F.maxTilt) {
+      this.tiltF *= F.maxTilt / a;
+      this.tiltR *= F.maxTilt / a;
+      a = F.maxTilt;
+    }
+    const s = a > 1e-9 ? Math.sin(a) / a : 1, f = this.tiltF * s, r = this.tiltR * s;
+    const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), drag = w.air ? F.drag : 0;
+    // A loaded ship is pushed about less.
+    const k = (F.wind * S.mass) / (S.mass + cargoKg);
+    this.vx += (push * (-sy * f + cy * r) + w.wind.x * k - this.vx * drag) * dt;
+    this.vy += (push * Math.cos(a) - w.gravity - this.vy * drag) * dt;
+    this.vz += (push * (-cy * f - sy * r) + w.wind.z * k - this.vz * drag) * dt;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.z += this.vz * dt;
+    return this.meet(w);
+  }
+
+  /** What it runs into: its feet come down on the ground, its hull breaks on anything. */
+  private meet(w: FlightWorld): Touch | null {
+    const P = this.probes;
+    let feet = false, hull = false;
+    for (let i = 0; i < P.length && !hull; i += 3) {
+      const p = this.toWorld(P[i], P[i + 1], P[i + 2], this.p);
+      if (!(w.solid(p.x, p.y, p.z) > 0)) continue;
+      // A foot against something well over it has run into a wall.
+      if (i < FEET * 3 && !(w.solid(p.x, p.y + F.wall, p.z) > 0)) feet = true;
+      else hull = true;
+    }
+    // Rising clear of what it stood on is no touchdown.
+    if (!hull && (!feet || this.vy > 0)) return null;
+    const t = this.touch, speed = Math.hypot(this.vx, this.vy, this.vz);
+    t.down = Math.max(0, -this.vy);
+    t.side = this.side();
+    t.tilt = this.tilt() / DEG;
+    t.slope = this.slope(w, this.p);
+    t.verdict = hull && !feet ? (speed > L.maxDown ? 'wreck' : 'hard') : judge(t.down, t.side, t.tilt, t.slope);
+    // The hull against a wall in the air: a slow bump throws it back, anything more breaks it.
+    if (hull && !feet && t.verdict === 'hard') {
+      this.x -= this.vx * F.step * 2;
+      this.y -= this.vy * F.step * 2;
+      this.z -= this.vz * F.step * 2;
+      this.vx *= -0.3;
+      this.vy *= -0.3;
+      this.vz *= -0.3;
+      return null;
+    }
+    t.deadly = t.verdict === 'wreck' && speed > L.deadly;
+    this.stop();
+    this.landed = true;
+    return t;
+  }
+}
+const SIGNS = [-1, 1] as const;
+
+/** Away: high enough over the ground, and climbing fast enough (flight design, "Up"). */
+export const escaped = (height: number, climb: number): boolean => height >= T.escape.altitude && climb >= T.escape.minClimb;

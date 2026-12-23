@@ -77,7 +77,7 @@ export function zoneView(a: LandingArea, run: RunSummary | undefined): ZoneView 
 let terrain: { id: string; canvas: HTMLCanvasElement } | null = null;
 
 /** The planet from above, hill-shaded in its surface colours, about two picture pixels a map pixel. */
-function terrainOf(p: PlanetData): HTMLCanvasElement | null {
+export function terrainOf(p: PlanetData): HTMLCanvasElement | null {
   if (terrain?.id === p.meta.id) return terrain.canvas;
   const step = Math.max(1, Math.ceil((p.heights.n - 1) / (MAP_PX * 2)));
   const r = shadeHeights(p.heights, PLANET_TYPES[p.meta.typeId].surface, step);

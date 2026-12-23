@@ -276,7 +276,7 @@ export function disposeRolling(g: THREE.Group): void {
 }
 
 /** A soft round puff: white, opaque in the middle and fading smoothly to clear at its edge, n × n texels. */
-function puffTexture(n = 32): THREE.DataTexture {
+export function puffTexture(n = 32): THREE.DataTexture {
   const data = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const d = Math.min(1, Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) / (n / 2)), i = (y * n + x) * 4;

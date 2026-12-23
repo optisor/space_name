@@ -63,8 +63,8 @@ export function planYard(base: Base, aim: Vec3, yaw: number, env: YardEnv): Yard
     return out;
   };
   const rect = padRect(at);
-  if (Math.hypot(at.x - env.lander.x, at.z - env.lander.z) > T.base.range) return fail('Too far from the lander');
-  if (distToRect(rect, env.lander) < T.base.landerClear) return fail('Blocked');
+  if (!base.inRange(at.x, at.z, env.lander)) return fail('Too far from the lander');
+  if (base.byLander(rect, env.lander)) return fail('Blocked');
   const cells = new Set([...base.belts.map((b) => `${b.x + 0.5},${b.z + 0.5}`)]);
   // Every other footprint; belts were looked at cell by cell above.
   if (pieceRects(base).some((r) => !(r.yaw === 0 && r.hx === 0.5 && r.hz === 0.5 && cells.has(`${r.x},${r.z}`)) && overlap(rect, r))) return fail('Blocked');

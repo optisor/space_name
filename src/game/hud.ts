@@ -88,9 +88,11 @@ export function buildPrompt(phase: MenuPhase, moving = false): string {
  * The prompt line: aboard, what E and a click do; on foot, what E or F would do here, in whatE's order (a piece's screen
  * looked at first, then in a room the hatch).
  */
-export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { build?: BuildHud | null }): string {
+export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { shipWreck?: boolean; build?: BuildHud | null; flying?: boolean; mend?: string | null }): string {
   if (s.build) return buildPrompt(s.build.phase, !!s.build.moving);
-  if (s.aboard) return 'E: step out · click a screen';
+  if (s.flying) return 'Space: engine · W S A D: tilt · Q E: turn · V: view';
+  if (s.aboard) return 'E: step out · click a screen · hold Space: take off · V: look from outside';
+  if (s.mend) return s.mend;
   if (s.screen && !s.port) return `E: ${s.screen}`;
   if (s.hatch && s.inRoom) return 'E: cycle the hatch';
   if (s.port) return 'E: the hold';
@@ -100,6 +102,7 @@ export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' 
   if (s.hatch) return 'E: cycle the hatch';
   if (s.builder) return 'E: the builder unit';
   if (s.nearBody) return "E: the body's kit";
+  if (s.shipWreck) return 'E: take what is in the wreck';
   if (s.wreck) return 'E: search the probe';
   if (s.bodyAimed) return 'F: load the body onto the mule';
   return s.dropF ?? '';

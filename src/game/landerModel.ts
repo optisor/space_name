@@ -51,11 +51,17 @@ export function buildLander(): THREE.Group {
     const a = Math.PI / 4 + (i * Math.PI) / 2, c = Math.cos(a), s = Math.sin(a);
     const top = new THREE.Vector3(c * 1.3, 1.9, s * 1.3);
     const foot = new THREE.Vector3(c * 2.0, 0.12, s * 2.0);
-    g.add(strut(top, foot, 0.08, hull));
-    g.add(strut(new THREE.Vector3(c * 1.45, 1.25, s * 1.45), foot.clone().lerp(top, 0.35), 0.05, dark));
+    // Each leg hangs from its top, so a bent one can splay out (flight design).
+    const leg = new THREE.Group();
+    leg.name = `leg${i}`;
+    leg.position.copy(top);
+    g.add(leg);
+    foot.sub(top);
+    leg.add(strut(new THREE.Vector3(), foot, 0.08, hull));
+    leg.add(strut(new THREE.Vector3(c * 1.45, 1.25, s * 1.45).sub(top), foot.clone().multiplyScalar(0.65), 0.05, dark));
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.1, 8), dark);
-    pad.position.copy(foot).setY(0.05);
-    g.add(pad);
+    pad.position.copy(foot).setY(0.05 - top.y);
+    leg.add(pad);
   }
   for (let k = 0; k < 4; k++) {
     const rung = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.05), dark);
@@ -90,7 +96,11 @@ function buildPort(g: THREE.Group, hull: THREE.Material, dark: THREE.Material): 
   port.add(post, box, door);
   const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1, 6), dark);
   pipe.name = 'loadingPortPipe';
-  g.add(port, pipe);
+  // Together under one rig: it stands upright on its own ground when the ship leans, and is put away in flight.
+  const rig = new THREE.Group();
+  rig.name = 'loadingPortRig';
+  rig.add(port, pipe);
+  g.add(rig);
   fitPort(g, 0, -PORT_SINK);
 }
 
@@ -116,4 +126,46 @@ export function fitPort(lander: THREE.Object3D, foot: number, low: number): void
   pipe.position.copy(a).addScaledVector(dir, 0.5);
   pipe.scale.y = dir.length();
   pipe.quaternion.setFromUnitVectors(UP, dir.normalize());
+}
+
+/** Bends leg `bent` out (−1: all straight). */
+export function setLegs(lander: THREE.Object3D, bent: number): void {
+  for (let i = 0; i < 4; i++) {
+    const leg = lander.getObjectByName(`leg${i}`);
+    if (!leg) continue;
+    const a = Math.PI / 4 + (i * Math.PI) / 2;
+    // About the level line square to the leg, so its foot swings outward and up.
+    leg.quaternion.setFromAxisAngle(SPLAY.set(-Math.sin(a), 0, Math.cos(a)), i === bent ? 0.55 : 0);
+  }
+}
+const SPLAY = new THREE.Vector3();
+
+/** How a ship leaning `tiltF` ahead and `tiltR` to its right, facing `yaw`, is turned. */
+export function shipTurn(yaw: number, tiltF: number, tiltR: number, out: THREE.Quaternion): THREE.Quaternion {
+  const a = Math.hypot(tiltF, tiltR);
+  if (a > 1e-9) LEAN.setFromAxisAngle(SPLAY.set(-tiltF / a, 0, -tiltR / a), a);
+  else LEAN.identity();
+  return out.setFromAxisAngle(UP, yaw).multiply(LEAN);
+}
+const LEAN = new THREE.Quaternion();
+
+/** A lander that broke up (flight design): on its side in its own dirt, its legs splayed and its cabin split off. */
+export function buildWreck(): THREE.Group {
+  const g = new THREE.Group(), ship = buildLander();
+  ship.getObjectByName('loadingPortRig')!.removeFromParent();
+  const seen = new Set<THREE.Material>();
+  ship.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || seen.has(o.material)) return;
+    seen.add(o.material);
+    // Scorched; its lights are out.
+    o.material.color.multiplyScalar(o.material instanceof THREE.MeshBasicMaterial ? 0.08 : 0.45);
+  });
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + (i * Math.PI) / 2;
+    ship.getObjectByName(`leg${i}`)!.quaternion.setFromAxisAngle(SPLAY.set(-Math.sin(a), 0, Math.cos(a)), [0.9, -0.5, 1.4, 0.3][i]);
+  }
+  ship.rotation.set(0.35, 0, 0.75);
+  ship.position.set(0.6, -0.35, 0);
+  g.add(ship);
+  return g;
 }

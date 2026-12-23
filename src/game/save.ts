@@ -15,6 +15,7 @@ import { itemKg, type ItemKind } from './mass';
 import { Mule } from './mule';
 import { Oxygen } from './oxygen';
 import { ShipAir } from './shipAir';
+import { ShipState } from './shipState';
 
 /** Everything saved about the on-foot player of one planet. */
 export interface PlayerRecord {
@@ -51,6 +52,8 @@ export interface PlayerRecord {
   sky?: { clock: number };
   /** Tools, packs and charges lying on the planet (hold design, 2); missing in records written before version 4. */
   groundItems?: SavedGroundItem[];
+  /** Where the ship is and how it is (flight design); missing in older records, whose ship stands on its pad. */
+  ship?: ShipState;
 }
 
 const CORRUPT = 'Player record is corrupt';
@@ -65,6 +68,7 @@ export function encodePlayer(r: PlayerRecord): Uint8Array {
     oxygen: r.oxygen.toJSON(), crew: r.crew.toJSON(), ...(r.shipAir ? { shipAir: r.shipAir.toJSON() } : {}),
     ...(r.base ? { base: r.base.toJSON() } : {}),
     ...(r.decor ? { decor: r.decor.toJSON() } : {}),
+    ...(r.ship ? { ship: r.ship.toJSON() } : {}),
     ...(r.groundItems ? { groundItems: r.groundItems.map((g) => ({ item: itemToJSON(g.item), x: g.x, y: g.y, z: g.z, ...(g.buried ? { buried: g.buried } : {}) })) } : {}),
   };
   return new TextEncoder().encode(JSON.stringify(j));
@@ -198,14 +202,14 @@ function fromV2(o: Record<string, unknown>): Pick<PlayerRecord, 'gear' | 'hold' 
 }
 
 /** Every pack an item refers to is owned, and is referred to once (one lying on the ground counts). */
-function checkPacks(r: Pick<PlayerRecord, 'gear' | 'hold' | 'locker' | 'mule' | 'crew'>, ground: readonly SavedGroundItem[] = []): void {
+function checkPacks(r: Pick<PlayerRecord, 'gear' | 'hold' | 'locker' | 'mule' | 'crew'>, ground: readonly SavedGroundItem[] = [], wrecks: readonly { cargo: Cargo }[] = []): void {
   const owned = new Set(r.gear.packs.map((p) => p.id)), seen = new Set<number>();
   const see = (id: number) => {
     if (seen.has(id) || !owned.has(id)) fail();
     seen.add(id);
   };
   for (const k of [...r.crew.kits, ...r.crew.bodies.map((b) => b.kit)]) k.packIds().forEach(see);
-  for (const c of [r.hold, r.locker, r.mule.cargo]) packIdsIn(c).forEach(see);
+  for (const c of [r.hold, r.locker, r.mule.cargo, ...wrecks.map((w) => w.cargo)]) packIdsIn(c).forEach(see);
   for (const g of ground) if (g.item.pack != null) see(g.item.pack);
 }
 
@@ -283,7 +287,8 @@ export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): Play
       ? { gear: Gear.fromJSON(o.gear), hold: Cargo.fromJSON(o.hold), locker: Cargo.fromJSON(o.locker), mule: Mule.fromJSON(o.mule), crew: Crew.fromJSON(o.crew) }
       : fromV2(o.v === 1 ? v1ToV2(o, landers, { x, y, z }) : o);
     const ground = o.v === 4 && o.groundItems !== undefined ? savedGroundItems(o.groundItems) : undefined;
-    checkPacks(own, ground);
+    const ship = o.ship === undefined ? undefined : ShipState.fromJSON(o.ship);
+    checkPacks(own, ground, ship?.wrecks);
     return {
       v: 4, pad: o.pad as number, x, y, z, yaw: num(o.yaw), pitch: num(o.pitch),
       shoulder: bool(o.shoulder), aboard: bool(o.aboard), jet: num(o.jet), ...own,
@@ -294,6 +299,7 @@ export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): Play
       ...(o.decor !== undefined ? decorOf(o.decor) : {}),
       ...(o.sky !== undefined ? skyOf(o.sky) : {}),
       ...(ground ? { groundItems: ground } : {}),
+      ...(ship ? { ship } : {}),
     };
   } catch {
     throw new Error(CORRUPT);

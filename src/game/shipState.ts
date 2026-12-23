@@ -1,0 +1,98 @@
+import { TUNING as T } from '../data/tuning';
+import { isShipId, SHIPS, type ShipId } from '../data/ships';
+import type { Vec3 } from '../voxel/solidity';
+import { Cargo } from './cargo';
+
+/** Where a base's first lander stood, and the way it faced: a ship set down there meets the base's belts (flight design). */
+export interface Mark extends Vec3 { yaw: number }
+/** A ship lost, and what is still in it. */
+export interface Wreck extends Mark { cargo: Cargo }
+
+/** Where the ship is, as a save keeps it: on the ground, on its way down to a place, or away with nowhere chosen yet. */
+export type Leg = { kind: 'ground' } | { kind: 'descent'; x: number; z: number } | { kind: 'away' };
+
+const bad = () => new Error('Ship is corrupt');
+const num = (v: unknown): number => {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw bad();
+  return v;
+};
+const markOf = (j: unknown): Mark => {
+  const o = j as Partial<Mark> | null;
+  if (!o || typeof o !== 'object') throw bad();
+  return { x: num(o.x), y: num(o.y), z: num(o.z), yaw: num(o.yaw) };
+};
+
+/**
+ * The ship as the record keeps it (flight design, part 1). It is not touched in flight: it says where the flight began
+ * and with what fuel, so a game left in the air comes back at the start of the descent, or on the ground it rose from.
+ */
+export class ShipState {
+  id: ShipId = 'basic';
+  /** Share of the tank. */
+  fuel = 1;
+  /** The bent leg, 0 to 3, or −1; and how much of its mending is done, s. */
+  bent = -1;
+  mended = 0;
+  kits: number = T.flight.kits;
+  /** s until a stranded ship's fuel comes, or null. */
+  relief: number | null = null;
+  /** s until the next lander is down, or null: until then there is none. */
+  next: number | null = null;
+  yaw = 0;
+  tiltF = 0;
+  tiltR = 0;
+  leg: Leg = { kind: 'ground' };
+  marks: Mark[] = [];
+  wrecks: Wreck[] = [];
+
+  constructor(readonly at: Vec3) {}
+
+  get spec() {
+    return SHIPS[this.id];
+  }
+
+  /** Another ship of the basic kind, new and full. */
+  renew(): void {
+    this.id = 'basic';
+    this.fuel = 1;
+    this.bent = -1;
+    this.mended = 0;
+    this.kits = T.flight.kits;
+    this.relief = this.next = null;
+  }
+
+  toJSON(): unknown {
+    const { id, fuel, bent, mended, kits, relief, next, yaw, tiltF, tiltR, leg, marks, at } = this;
+    return { id, fuel, bent, mended, kits, relief, next, yaw, tiltF, tiltR, leg, marks, at: { x: at.x, y: at.y, z: at.z }, wrecks: this.wrecks.map((w) => ({ ...w, cargo: w.cargo.toJSON() })) };
+  }
+
+  static fromJSON(j: unknown): ShipState {
+    const o = j as Record<string, unknown> | null;
+    if (!o || typeof o !== 'object' || !isShipId(o.id) || !Array.isArray(o.marks) || !Array.isArray(o.wrecks)) throw bad();
+    const at = markOf({ ...(o.at as object), yaw: 0 }), s = new ShipState({ x: at.x, y: at.y, z: at.z });
+    const within = (v: unknown, lo: number, hi: number): number => {
+      const n = num(v);
+      if (n < lo || n > hi) throw bad();
+      return n;
+    };
+    const left = (v: unknown, most: number): number | null => (v === null ? null : within(v, 0, most));
+    s.id = o.id;
+    s.fuel = within(o.fuel, 0, 1);
+    s.bent = within(o.bent, -1, 3);
+    s.kits = within(o.kits, 0, 1e6);
+    if (!Number.isInteger(s.bent) || !Number.isInteger(s.kits)) throw bad();
+    s.mended = within(o.mended, 0, T.flight.mend[1]);
+    s.relief = left(o.relief, T.flight.relief);
+    s.next = left(o.next, T.flight.next);
+    s.yaw = num(o.yaw);
+    s.tiltF = within(o.tiltF, -1, 1);
+    s.tiltR = within(o.tiltR, -1, 1);
+    const g = o.leg as { kind?: unknown; x?: unknown; z?: unknown } | null;
+    if (g?.kind === 'descent') s.leg = { kind: 'descent', x: num(g.x), z: num(g.z) };
+    else if (g?.kind === 'ground' || g?.kind === 'away') s.leg = { kind: g.kind };
+    else throw bad();
+    s.marks = o.marks.map(markOf);
+    s.wrecks = o.wrecks.map((w) => ({ ...markOf(w), cargo: Cargo.fromJSON((w as { cargo?: unknown }).cargo) }));
+    return s;
+  }
+}

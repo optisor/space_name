@@ -47,6 +47,18 @@ Each part is played and shown before the next starts.
   bases. Green is safe to land. Behind the ship they are on the screen; in the seat, on the middle cockpit screens too.
 - **Near the ground.** The ship's shadow, a ring where it will touch down, and dust blown away by the engine.
 
+### Settled while building part 1
+
+- The ship leans 60° at most. It feels about a fifth of the wind, less when loaded, and a little drag on worlds with air.
+- Until docking exists (part 2), getting away fills the tank and mends the legs, and the map opens. Flying past the edge of
+  the surveyed land also counts as away, with a warning 150 m before it.
+- Until fuel can be made (part 4), a ship without enough fuel to get away is sent some after 5 minutes.
+- The mule stays where it is when you take off.
+- A game left in the air comes back on the ground it rose from, or at the start of the way down.
+- A bent leg is mended on foot: hold E at it, 20 s with one of the lander's two repair kits, 60 s without.
+- A wreck you have emptied is cleared away, so it cannot block a base's mark for good.
+- After a wreck the next lander takes 30 s. It comes to a free mark within 400 m, else to the flattest clear ground near by.
+
 ## Touching down
 
 | | Down | Sideways | Tilt | What happens |

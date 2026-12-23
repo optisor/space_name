@@ -1172,10 +1172,31 @@ export class Base {
     return this.landerAt;
   }
   private landerAt: Vec3 | null = null;
+  private landerYaw = 0;
 
-  setLander(at: Vec3 | null): void {
+  /** Null while it is away (flight design). */
+  setLander(at: Vec3 | null, yaw = 0): void {
     this.landerAt = at;
+    this.landerYaw = yaw;
     this.revision++;
+  }
+
+  /** The marks where a base's first lander stood, and the wrecks lying about (flight design): set by the session, saved with the ship. */
+  marks: readonly { x: number; z: number }[] = [];
+  private wreckShapes: readonly ShapeModule[] = [];
+  setWrecks(list: readonly { x: number; y: number; z: number; yaw: number }[]): void {
+    this.wreckShapes = list.map((w) => ({ kind: 'wreck', x: w.x, y: w.y - 0.5, z: w.z, yaw: w.yaw }));
+    this.revision++;
+  }
+
+  /** Whether building is allowed at (x, z): within base.range of the lander or of a mark. */
+  inRange(x: number, z: number, lander: { x: number; z: number }): boolean {
+    return Math.hypot(x - lander.x, z - lander.z) <= B.range || this.marks.some((m) => Math.hypot(x - m.x, z - m.z) <= B.range);
+  }
+
+  /** Whether a footprint is too close to the lander, or to a mark, which is kept free to come down on. */
+  byLander(rect: Rect, lander: { x: number; z: number }): boolean {
+    return distToRect(rect, lander) < B.landerClear || this.marks.some((m) => distToRect(rect, m) < B.landerClear);
   }
 
   setBuilder(b: BuilderUnit | null): void {
@@ -2090,7 +2111,8 @@ export class Base {
     if (this.portShape) shapes.push(this.portShape, { kind: 'post', ...portPost(this.portShape), yaw: this.portShape.yaw });
     // The lander (solid things): its body, legs and pads, once its pad point is known.
     const ld = this.landerAt;
-    if (ld) shapes.push({ kind: 'lander', x: ld.x, y: ld.y, z: ld.z, yaw: 0 });
+    if (ld) shapes.push({ kind: 'lander', x: ld.x, y: ld.y, z: ld.z, yaw: this.landerYaw });
+    shapes.push(...this.wreckShapes);
     // Each lift's power tower over its top stop.
     for (const l of this.lifts) shapes.push({ kind: l.size === 2 ? 'bigtower' : 'tower', x: l.x + l.size / 2, y: l.y1, z: l.z + l.size / 2, yaw: 0 });
     // Each lift's cage at its floor's height now; the session moves it with setCage between rebuilds.
@@ -2241,14 +2263,14 @@ export function planHatch(base: Base, cell: Cell, dir: Dir, env: HatchEnv): Hatc
     out.why = why;
     return out;
   };
-  if (Math.hypot(cell.x + 0.5 - env.lander.x, cell.z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
+  if (!base.inRange(cell.x + 0.5, cell.z + 0.5, env.lander)) return fail('Too far from the lander');
   if (base.liftAt(cell.x, cell.y, cell.z) || base.liftAt(cell.x, cell.y + 1, cell.z)) return fail(LIFT_HERE);
   for (const k of [0, 1]) if (env.world(cell.x, cell.y + k, cell.z) !== EMPTY) return fail('Blocked');
   const below = env.world(cell.x, cell.y - 1, cell.z);
   if (below === UNKNOWN) return fail('Blocked');
   if (below === EMPTY) return fail('Needs ground under it');
   const rect = hatchRect(cell), H = T.base.hatch.size[1];
-  if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
+  if (base.byLander(rect, env.lander)) return fail('Blocked');
   if ([...base.modules.map(rectOf), ...padRects(base)].some((r) => overlap(rect, r))) return fail('Blocked');
   if (base.builder && overlap(rect, builderRect(base.builder))) return fail('Blocked');
   if (fixtures(base).some((f) => overlap(rect, f))) return fail('Blocked');
@@ -2434,7 +2456,7 @@ export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv, fork = 
     out.why = why;
     return out;
   };
-  if (Math.hypot(cell.x + 0.5 - env.lander.x, cell.z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
+  if (!base.inRange(cell.x + 0.5, cell.z + 0.5, env.lander)) return fail('Too far from the lander');
   if (base.liftAt(cell.x, cell.y, cell.z)) return fail(LIFT_HERE);
   const yard = base.yardRefusal(cell.x, cell.y, cell.z, true);
   if (yard) return fail(yard);
@@ -2447,7 +2469,7 @@ export function planBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv, fork = 
   const under = env.floorAt?.({ x: cell.x, y: cell.y - 1, z: cell.z }) ?? null;
   if (under !== null ? under <= T.belts.maxFloor + EPS : below === EMPTY) return fail('Needs ground under it');
   const rect = hatchRect(cell), H = T.belts.height;
-  if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
+  if (base.byLander(rect, env.lander)) return fail('Blocked');
   if (base.beltAt(cell.x, cell.y, cell.z) || base.beltAt(cell.x, cell.y + 1, cell.z) || base.beltAt(cell.x, cell.y - 1, cell.z)) return fail('Blocked');
   if (base.modules.some((m) => overlap(rect, rectOf(m)))) return fail('Blocked');
   if (base.builder && overlap(rect, builderRect(base.builder))) return fail('Blocked');
@@ -2479,7 +2501,7 @@ export function planUpBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): Belt
     return out;
   };
   const { x, y, z } = cell;
-  if (Math.hypot(x + 0.5 - env.lander.x, z + 0.5 - env.lander.z) > B.range) return fail('Too far from the lander');
+  if (!base.inRange(x + 0.5, z + 0.5, env.lander)) return fail('Too far from the lander');
   // Its own cell, and the cell over it that what it carries tips out into.
   if (base.liftAt(x, y, z) || base.liftAt(x, y + 1, z)) return fail(LIFT_HERE);
   const yard = base.yardRefusal(x, y, z, true);
@@ -2491,7 +2513,7 @@ export function planUpBelt(base: Base, cell: Cell, dir: Dir, env: BeltEnv): Belt
   const partial = env.floorAt?.({ x, y: y - 1, z }) ?? null;
   if (!under && (partial !== null ? partial <= T.belts.maxFloor + EPS : below === EMPTY)) return fail('Needs ground under it');
   const rect = hatchRect(cell);
-  if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
+  if (base.byLander(rect, env.lander)) return fail('Blocked');
   if (base.modules.some((m) => overlap(rect, rectOf(m)))) return fail('Blocked');
   if (base.builder && overlap(rect, builderRect(base.builder))) return fail('Blocked');
   if (base.hatches.some((h) => overlap(rect, hatchRect(h)) && h.y <= y + 1 && h.y + 2 > y)) return fail('Blocked');
@@ -2563,7 +2585,7 @@ export function planLift(base: Base, cell: Cell, env: LiftEnv, size: LiftSize = 
   const cols: [number, number][] = [];
   for (let i = 0; i < size; i++) for (let k = 0; k < size; k++) cols.push([x + i, z + k]);
   const half = size / 2;
-  if (Math.hypot(x + half - env.lander.x, z + half - env.lander.z) > B.range) return fail('Too far from the lander');
+  if (!base.inRange(x + half, z + half, env.lander)) return fail('Too far from the lander');
   // Each floor cell's partial ground: all must start the run at the same height.
   let up: boolean | null = null;
   for (const [cx, cz] of cols) {
@@ -3221,13 +3243,13 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
     out.why = why;
     return out;
   };
-  if (Math.hypot(out.x - env.lander.x, out.z - env.lander.z) > B.range) return fail('Too far from the lander');
+  if (!base.inRange(out.x, out.z, env.lander)) return fail('Too far from the lander');
   // Its footprint and, for a machine with an arm, its post's (machine arms design, 2).
   const rect = rectOf(out), post = armPost(out), own = post ? [rect, postRect(post, out.yaw)] : [rect];
   const others = [...base.modules.map(rectOf), ...base.hatches.map(hatchRect), ...base.belts.map(hatchRect), ...fixtures(base), ...padRects(base)];
   if (base.builder) others.push(builderRect(base.builder));
   if (own.some((r) => others.some((o) => overlap(r, o)))) return fail('Blocked');
-  if (distToRect(rect, env.lander) < B.landerClear) return fail('Blocked');
+  if (base.byLander(rect, env.lander)) return fail('Blocked');
   if (env.bodies.some((b) => own.some((r) => distToRect(r, b) < T.onFoot.radius))) return fail('Blocked');
   const top = out.y + B.legMax + 1;
   const points: [number, number][] = [...legPoints(kind, out.x, out.z, out.yaw), [out.x, out.z]];

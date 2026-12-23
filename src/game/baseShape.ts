@@ -11,7 +11,7 @@ const B = T.base, SO = B.solar, LP = T.loadingPort, AR = B.arm, TW = T.lift.towe
  * Everything with a collision shape: the machines, a hatch, the builder unit, the lander's loading port and a machine
  * arm's post, a belt metre's slab, a floor power pole's post (brackets and lamps have none).
  */
-export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post' | 'belt' | 'pole' | 'lander' | 'tower' | 'bigtower' | 'yardmast' | 'yardtray' | 'yardpost';
+export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'wreck' | 'post' | 'belt' | 'pole' | 'lander' | 'tower' | 'bigtower' | 'yardmast' | 'yardtray' | 'yardpost';
 
 /** A shape's footprint half extents and height. */
 interface Extent { readonly hx: number; readonly hz: number; readonly height: number }
@@ -37,6 +37,8 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   belt: { hx: 0.5, hz: 0.5, height: T.belts.height },
   pole: { hx: T.power.poleWidth / 2, hz: T.power.poleWidth / 2, height: T.power.poleHeight },
   lander: { hx: 2.4, hz: 2.4, height: 4.2 },
+  // One that broke up (flight design), sunk a little.
+  wreck: { hx: 2.4, hz: 2.4, height: 4.2 },
   tower: { hx: 0.5 + TW.legOut, hz: 0.5 + TW.legOut, height: TW.height + TW.head },
   bigtower: { hx: 1 + TW.legOut, hz: 1 + TW.legOut, height: TW.height + TW.head },
 });
@@ -140,7 +142,7 @@ function smrSolid(lx: number, h: number): boolean {
 export function solidIn(kind: ShapeKind, lx: number, h: number, lz: number): boolean {
   const e = extent(kind);
   if (h < 0 || h > e.height || Math.abs(lx) > e.hx || Math.abs(lz) > e.hz) return false;
-  if (kind === 'lander') return landerSolid(lx, h, lz);
+  if (kind === 'lander' || kind === 'wreck') return landerSolid(lx, h, lz);
   if (kind === 'tower' || kind === 'bigtower') return towerSolid(kind === 'tower' ? 1 : 2, lx, h, lz);
   if (kind === 'bigreactor') return bigReactorSolid(lx, h, lz);
   if (kind === 'smr') return smrSolid(lx, h);
