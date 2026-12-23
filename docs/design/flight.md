@@ -123,6 +123,8 @@ Each part is played and shown before the next starts.
 
 ## Ships (part 5)
 
+Storyboard: [docs/storyboards/ships-mockup.html](../storyboards/ships-mockup.html).
+
 - From part 1 on, a ship is a row in a table: engine, tank, hold, legs, weight, look. So more ships need no new flying.
 - Ideas for its storyboard: a heavy hauler, a small fast scout, a ship with four seats. Upgrades to engine, tank, legs and
   hold. The steering help you turned down could be an upgrade to buy.
