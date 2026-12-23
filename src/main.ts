@@ -6,7 +6,7 @@ import { TUNING as T } from './data/tuning';
 import { MAX_MULE_JETS } from './game/muleJets';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
-import { DescentMap } from './game/descentMap';
+import type { DescentPlaces } from './game/descentMap';
 import { FlightHud } from './game/flightHud';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
@@ -17,9 +17,12 @@ import { PieceScreen } from './game/pieceScreen';
 import { StoresPanel } from './game/storesPanel';
 import type { PlanetData } from './planetgen/generate';
 import { HttpBlobStore } from './store/httpBlobStore';
-import { DigStore, openIdbKv, type RunSummary } from './voxel/store';
+import { DigStore, openIdbKv } from './voxel/store';
 import { PauseMenu, wantsPauseMenu } from './game/pauseMenu';
-import { ZoneMap, clampPad, runOver } from './game/zoneMap';
+import { joinGames, newJourney, oldGames, type OldGame } from './game/joinGames';
+import { siteEmpty, siteInfo } from './game/journey';
+import { Mothership, type PlanetRow } from './game/mothership';
+import { OrbitView } from './game/orbitView';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -85,6 +88,14 @@ const menu = document.createElement('div');
 menu.id = 'menu';
 app.appendChild(menu);
 
+/** The mothership above the planet; without a second picture the game goes straight to her screen. */
+let orbit: OrbitView | null = null;
+try {
+  orbit = new OrbitView(app);
+} catch (err) {
+  console.warn(`The mothership could not be drawn: ${errText(err)}`);
+}
+
 const store = new HttpBlobStore('/api/blobs');
 const digStore: Promise<DigStore | null> = openIdbKv(undefined, T.voxel.idbOpenTimeoutMs).then((kv) => (kv ? new DigStore(kv) : null));
 const saves = new GameSaves(digStore);
@@ -127,202 +138,231 @@ void digStore.then((ds) => {
 });
 
 function panel(html: string): void {
+  menu.classList.remove('clear');
   menu.innerHTML = `<div class="panel">${html}</div>`;
   menu.hidden = false;
 }
 
 // ---------- planets ----------
 
-async function showPlanets(error?: string): Promise<void> {
+const typeIdOf = (id: string) => id.split('-')[0] as PlanetTypeId;
+const nameOf = (id: string | null) => (id ? PLANET_TYPES[typeIdOf(id)]?.name ?? id : 'space');
+
+/** The planets read last, the newest at the end: going back to one is quick. */
+const read = new Map<string, Promise<{ p: PlanetData; bytes: Uint8Array }>>();
+function readPlanet(id: string): Promise<{ p: PlanetData; bytes: Uint8Array }> {
+  const had = read.get(id);
+  read.delete(id);
+  const r = had ?? (async () => {
+    const bytes = await store.get(id);
+    if (!bytes) throw new Error('it is not among the planets any more');
+    return { p: await blobToPlanet(bytes), bytes };
+  })();
+  read.set(id, r);
+  r.catch(() => read.delete(id));
+  for (const k of read.keys()) if (read.size > 2 && k !== session.openPlanet) read.delete(k);
+  return r;
+}
+const metaOf = (id: string): Promise<PlanetData['meta'] | null> => readPlanet(id).then((r) => r.p.meta, () => null);
+
+// ---------- the journey (flight design, part 2) ----------
+
+/** Shows a panel whose buttons run what is given; the first is the usual one. */
+function ask(title: string, text: string, choices: [label: string, sub: string, go: () => void][], error = ''): void {
   hudRoot.hidden = true;
-  panel(`<h1>Deepcore</h1>${error ? `<p class="err">${esc(error)}</p>` : ''}<p class="muted">Loading the planets…</p>`);
-  try {
-    const list = await store.list();
-    const rows = list
-      .map((b) => {
-        const t = PLANET_TYPES[b.id.split('-')[0] as PlanetTypeId];
-        return `<button type="button" data-id="${esc(b.id)}"><b>${esc(t?.name ?? b.id)}</b><span>${esc(b.id)}</span></button>`;
-      })
-      .join('');
-    panel(`<h1>Deepcore</h1>${error ? `<p class="err">${esc(error)}</p>` : ''}<h2>Choose a planet</h2>
-      <div class="list">${rows || '<p class="muted">No planets yet. Generate one in the viewer, or run "npm run gen".</p>'}</div>`);
-    menu.querySelectorAll<HTMLButtonElement>('button[data-id]').forEach((b) => (b.onclick = () => void openPlanet(b.dataset.id!)));
-  } catch (err) {
-    panel(`<h1>Deepcore</h1><p class="err">Couldn't list the planets: ${esc(errText(err))}</p>`);
-  }
+  panel(`<h1>Deepcore</h1>${error ? `<p class="err">${esc(error)}</p>` : ''}<h2>${esc(title)}</h2><p class="muted">${esc(text)}</p>
+    <div class="list">${choices.map(([l, s], i) => `<button type="button" data-i="${i}"><b>${esc(l)}</b>${s ? `<span>${esc(s)}</span>` : ''}</button>`).join('')}</div>`);
+  menu.querySelectorAll<HTMLButtonElement>('button[data-i]').forEach((b) => (b.onclick = () => {
+    menu.querySelectorAll('button').forEach((o) => (o.disabled = true));
+    choices[Number(b.dataset.i)][2]();
+  }));
 }
 
-/** Loads a planet and unpacks its underground; then its map, or straight into zone `pad`'s run. */
-async function openPlanet(id: string, pad?: number): Promise<void> {
-  const token = ++loadToken;
-  panel(`<h2>${esc(id)}</h2><p id="progress" class="muted">Loading…</p>`);
+/** The first screen: reads the journey, and offers to go on with it, to join the games from before, or to begin. */
+async function title(error?: string): Promise<void> {
+  orbit?.hide();
+  hudRoot.hidden = true;
+  panel(`<h1>Deepcore</h1><p class="muted">Loading your journey…</p>`);
+  const { journey, corrupt, unread } = await saves.loadJourney();
+  if (unread) {
+    ask('Your journey could not be read', 'This browser did not answer. Nothing was changed: try again, or reload the page.', [['Try again', '', () => void title()]], error);
+    return;
+  }
+  if (corrupt) error = 'Your saved journey is damaged and was set aside. Bases on the planets are kept.';
+  if (!journey) {
+    const ds = await digStore;
+    const old = ds && !corrupt ? await oldGames(ds, metaOf).catch((err) => {
+      console.warn(`Could not read the games from before: ${errText(err)}`);
+      return null;
+    }) : null;
+    if (old?.games.length) return joinOld(ds!, old.games, old.skipped);
+    ask('A new journey', 'A mothership, a small crew and a lander. Choose a planet and fly down.', [['Begin', '', () => void begin()]], error);
+    return;
+  }
+  session.takeJourney(journey);
+  if (session.isOver) return over();
+  const n = session.crewLeft, place = session.aloft ? 'aboard the mothership' : session.ship.leg.kind === 'descent' ? `on the way down to ${nameOf(session.where)}` : `on ${nameOf(session.where)}`;
+  ask('Your journey', `${n} of your crew ${n === 1 ? 'is' : 'are'} left, ${place}.`, [['Go on', '', () => void goOn()], ['New journey', 'Start again from nothing', askNew]], error);
+}
+
+function askNew(): void {
+  ask('Start again from nothing?', 'Your crew, the stores and every base on every planet are deleted.', [['Keep my journey', '', () => void title()], ['Delete it and begin a new one', '', () => void begin(true)]]);
+}
+
+/** A new journey, aboard the mothership; `clear` deletes the old one first. */
+async function begin(clear = false): Promise<void> {
   try {
-    const bytes = await store.get(id);
-    if (token !== loadToken) return;
-    if (!bytes) throw new Error('not found');
-    const p = await blobToPlanet(bytes);
+    await session.stop();
+    if (clear) await saves.clear();
+  } catch (err) {
+    return title(`The old journey could not be deleted: ${errText(err)}`);
+  }
+  session.takeJourney(newJourney());
+  session.saveNow();
+  await mothership('Your crew is ready. Choose where to go down');
+}
+
+/** The games from before journeys become one (flight design, "One journey"): you say from which of them you go on. */
+function joinOld(ds: DigStore, games: OldGame[], skipped: number, error = ''): void {
+  const live = games.map((g, i) => ({ g, i })).filter(({ g }) => g.record.crew.left > 0);
+  const go = async (i: number) => {
+    panel('<h1>Deepcore</h1><h2>Bringing your games together…</h2><p class="muted">The old saves are kept as they are.</p>');
+    try {
+      await joinGames(ds, games, i, metaOf);
+      await title();
+      if (!live.length) hud.message('Nobody was left in your games: a new crew takes over your bases');
+    } catch (err) {
+      console.warn(err);
+      joinOld(ds, games, skipped, `Your games could not be brought together: ${errText(err)}. Nothing was changed.`);
+    }
+  };
+  if (live.length < 2 && !error) return void go(live[0]?.i ?? 0);
+  const left = skipped ? ` ${skipped} saved game${skipped === 1 ? '' : 's'} could not be read and ${skipped === 1 ? 'is' : 'are'} left out.` : '';
+  ask('Your games become one journey', `One crew and one mothership for everything you have built. Every base stays where it is; what the other landers carry goes to the mothership.${left} Where do you want to go on?`,
+    (live.length ? live : [{ g: games[0], i: 0 }]).map(({ g, i }) => {
+      const r = g.record, built = r.base ? r.base.modules.length + r.base.hatches.length + r.base.lifts.length : 0;
+      return [`${nameOf(g.planetId)} ${g.planetId.split('-')[1]} · zone ${g.pad + 1}`, `${r.crew.left} of the crew · ${built} thing${built === 1 ? '' : 's'} built`, () => void go(i)];
+    }), error);
+}
+
+/** Goes on where the journey stands. */
+async function goOn(): Promise<void> {
+  if (session.aloft || !session.where) return mothership('The tank and the air are full');
+  await openPlanet(session.where, null);
+}
+
+/** Every planet there is, with how many of your bases are on it. */
+async function planetRows(): Promise<PlanetRow[]> {
+  const list = (await store.list()).sort((a, b) => a.id.localeCompare(b.id)), ds = await digStore, own = new Set(ds ? await ds.grounds().catch(() => []) : []);
+  return Promise.all(list.map(async (b) => ({ id: b.id, bases: b.id === session.openPlanet ? builtOn(session.placesHere()) : own.has(b.id) ? builtOn(await groundPlaces(b.id)) : 0 })));
+}
+const builtOn = (p: DescentPlaces) => p.sites.filter((s) => s.pieces > 0).length;
+async function groundPlaces(id: string): Promise<DescentPlaces> {
+  const g = await saves.ground(id);
+  return { sites: g ? g.sites.filter((s) => !siteEmpty(s)).map(siteInfo) : [], wrecks: g?.wrecks ?? [] };
+}
+
+/** The mothership's screen (flight design, part 2). */
+async function mothership(note: string): Promise<void> {
+  const token = ++loadToken;
+  pauseMenu.close();
+  closePanels();
+  $('debug').hidden = true;
+  hudRoot.hidden = true;
+  orbit?.show();
+  session.scene.covered = !!orbit;
+  panel('<p class="muted">The mothership…</p>');
+  let planets: PlanetRow[];
+  try {
+    planets = await planetRows();
+  } catch (err) {
+    if (token === loadToken) ask('The planets could not be listed', errText(err), [['Try again', '', () => void mothership(note)]]);
+    return;
+  }
+  if (token !== loadToken) return;
+  const screen = new Mothership(menu, {
+    planets, aboard: session.loads, crew: session.crewLeft, onPlanet: (t) => orbit?.setPlanet(t), pictures: { blocks: blockIcons, ores: oreIcons, items: icons },
+    open: async (id) => ({ p: (await readPlanet(id)).p, own: id === session.openPlanet ? session.placesHere() : await groundPlaces(id) }),
+  }, session.where, note);
+  screen.onLeave = () => void leave();
+  screen.onGo = (id, at) => {
+    if (id !== session.openPlanet) return void openPlanet(id, at);
+    menu.hidden = true;
+    menu.classList.remove('clear');
+    orbit?.hide();
+    session.scene.covered = false;
+    hudRoot.hidden = false;
+    session.comeDown(at.x, at.z);
+  };
+}
+
+/** The lander is away: it docks, or (its pilot dead) the next of the crew is already aboard. */
+session.onMothership = (note, docked) => {
+  pauseMenu.close();
+  closePanels();
+  hudRoot.hidden = true;
+  if (!orbit || !docked) return void mothership(note);
+  if (session.where) orbit.setPlanet(typeIdOf(session.where));
+  session.scene.covered = true;
+  void orbit.dock().then(() => mothership(note));
+};
+
+/** Opens a planet: where the journey stands on it, or (`to`) on the way down to a place. */
+async function openPlanet(id: string, to: { x: number; z: number; stand?: boolean } | null): Promise<void> {
+  const token = ++loadToken;
+  menu.classList.remove('clear');
+  panel(`<h2>${esc(nameOf(id))}</h2><p id="progress" class="muted">Loading…</p>`);
+  try {
+    const { p, bytes } = await readPlanet(id);
     if (token !== loadToken) return;
     await p.volume.loadAll((done, total) => {
       if (token === loadToken) $('progress').textContent = `Unpacking the underground… ${Math.round((done / total) * 100)}%`;
     });
     if (token !== loadToken) return;
-    const ds = await digStore;
-    // A run saved before each zone had its own moves into the zone it was played at (back and landing design, 3).
-    if (ds) await ds.migratePlanet(p.meta.id, p.meta.landingAreas.length).catch((err) => console.warn(`Could not move this planet's old run into its zone: ${errText(err)}`));
-    if (token !== loadToken) return;
-    if (pad === undefined) await showZones(p, bytes);
-    else {
-      const zone = clampPad(p.meta.landingAreas.length, pad);
-      const saved = ds ? await ds.loadPlayer(DigStore.runId(p.meta.id, zone)).catch(() => ({ record: null, corrupt: false })) : null;
-      if (saved?.record && saved.record.crew.left <= 0) return showOver(p, bytes, zone);
-      await play(p, bytes, zone);
-    }
-  } catch (err) {
-    if (token === loadToken) void showPlanets(`Couldn't open ${id}: ${errText(err)}`);
-  }
-}
-
-// ---------- zones ----------
-
-/** The planet's map with its landing zones and their runs (back and landing design, 4); `chosen` is picked first. */
-async function showZones(p: PlanetData, bytes: Uint8Array, chosen?: number): Promise<void> {
-  hudRoot.hidden = true;
-  const ds = await digStore;
-  let runs: RunSummary[] = [];
-  if (ds) {
-    try {
-      runs = await ds.runs(p.meta.id, p.meta.landingAreas.length);
-    } catch (err) {
-      console.warn(`Could not read this planet's runs: ${errText(err)}`);
-    }
-  }
-  const map = new ZoneMap(menu, p, runs, PLANET_TYPES[p.meta.typeId].name, chosen);
-  map.onBack = () => void showPlanets();
-  map.onChoose = (pad) => void land(p, bytes, pad, runs.find((r) => r.pad === pad));
-}
-
-/** Lands at a zone; a run there that is over is cleared first, so "Start again here" begins a new one. */
-async function land(p: PlanetData, bytes: Uint8Array, pad: number, run: RunSummary | undefined): Promise<void> {
-  if (landing) return;
-  landing = true;
-  try {
-    if (runOver(run)) await clearRun(p, pad);
-    await play(p, bytes, pad);
-  } finally {
-    landing = false;
-  }
-}
-let landing = false;
-
-/** The address loses ?planet=&pad= so a reload shows the planet list. */
-function clearAddress(): void {
-  if (location.search) history.replaceState(null, '', location.pathname);
-}
-
-/** Deletes one zone's run; the planet's other runs stay. */
-async function clearRun(p: PlanetData, pad: number): Promise<void> {
-  try {
-    const ds = await digStore;
-    await ds?.clearPlanet(DigStore.runId(p.meta.id, pad));
-  } catch (err) {
-    console.warn(`Could not clear the zone's run: ${errText(err)}`);
-  }
-}
-
-/** A zone's run is over (back and landing design, 5): start again there, choose another zone, or leave. */
-function showOver(p: PlanetData, bytes: Uint8Array, pad: number): void {
-  const area = p.meta.landingAreas[pad];
-  panel(`<h2>Your last crew member at ${esc(area?.name ?? 'this zone')} is gone. This run is over.</h2>
-    <div class="list"><button type="button" data-new><b>New run here</b></button><button type="button" data-zones><b>Choose another zone</b></button></div>
-    <button type="button" class="link" data-back>Back to the planets</button>`);
-  const busy = () => menu.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.disabled = true));
-  const closeVisit = async () => {
-    busy();
-    await session.stop();
-    hudRoot.hidden = true;
-  };
-  const idle = () => menu.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.disabled = false));
-  /** Runs a choice; when it throws, the buttons come back and the message says why. */
-  const attempt = async (go: () => Promise<void>) => {
-    try {
-      await go();
-    } catch (err) {
-      console.warn(`Could not leave the finished run: ${errText(err)}`);
-      idle();
-    }
-  };
-  menu.querySelector<HTMLButtonElement>('[data-new]')!.onclick = () =>
-    attempt(async () => {
-      await closeVisit();
-      await clearRun(p, pad);
-      await play(p, bytes, pad);
-    });
-  menu.querySelector<HTMLButtonElement>('[data-zones]')!.onclick = () =>
-    attempt(async () => {
-      await closeVisit();
-      clearAddress();
-      await showZones(p, bytes, pad);
-    });
-  menu.querySelector<HTMLButtonElement>('[data-back]')!.onclick = () => {
-    busy();
-    void leave();
-  };
-}
-
-// ---------- play ----------
-
-async function play(p: PlanetData, bytes: Uint8Array, pad: number): Promise<void> {
-  pauseMenu.close();
-  menu.hidden = true;
-  hud.reset();
-  closePanels();
-  $('debug').hidden = true;
-  hudRoot.hidden = false;
-  session.onRunOver = () => {
-    pauseMenu.close();
+    hud.reset();
     closePanels();
-    showOver(p, bytes, pad);
-  };
-  // The ship is away (flight design, part 1): the map to choose where to come down lies over the still world.
-  session.onChoosePlace = (places) => {
-    if (!places) {
-      menu.hidden = true;
-      return;
-    }
-    pauseMenu.close();
-    closePanels();
-    const map = new DescentMap(menu, p, places);
-    map.onLeave = () => void leave();
-    map.onChoose = (x, z) => {
-      menu.hidden = true;
-      session.comeDown(x, z);
-    };
-  };
-  try {
-    await session.start(p, bytes, pad);
+    await session.start(p, bytes, to);
+    if (session.isOver) return;
+    session.scene.covered = false;
+    orbit?.hide();
+    menu.hidden = true;
+    hudRoot.hidden = false;
+    hud.message('Click the view to look around; Esc frees the mouse and pauses.');
   } catch (err) {
+    console.warn(err);
     await session.stop().catch(() => undefined);
-    void showPlanets(`Couldn't open ${p.meta.id}: ${errText(err)}`);
-    return;
+    session.scene.covered = false;
+    if (token === loadToken) void title(`Couldn't open ${nameOf(id)}: ${errText(err)}`);
   }
-  hud.message('Click the view to look around; Esc frees the mouse and pauses.');
 }
 
-/**
- * Back to the planets from play (back and landing design, 2): no question; the visit saves once more, closes and
- * waits for its writes, then the planet list shows. The address loses ?planet=&pad= so a reload shows the list.
- */
+/** The last of the crew is gone (flight design, "The end"). */
+function over(): void {
+  pauseMenu.close();
+  closePanels();
+  ask('The last of your crew is gone', 'This journey is over.', [['Begin a new journey', 'From nothing: the old bases are cleared away', () => void begin(true)]]);
+}
+session.onRunOver = over;
+
+/** Leaves play for the first screen (back and landing design, 2): no question; the journey is saved once more. */
 async function leave(): Promise<void> {
   pauseMenu.close();
   closePanels();
+  menu.classList.remove('clear');
   $('debug').hidden = true;
+  loadToken++;
   try {
-    await session.stop();
+    if (session.openPlanet) await session.stop();
+    else {
+      session.saveNow();
+      await saves.flush();
+    }
   } catch (err) {
     console.warn(`The visit did not close cleanly: ${errText(err)}`);
   }
-  clearAddress();
-  void showPlanets();
+  session.scene.covered = false;
+  if (location.search) history.replaceState(null, '', location.pathname);
+  void title();
 }
 
 session.onMessage = (text, warn) => hud.message(text, warn);
@@ -373,16 +413,32 @@ hud.onChooseGroup = (g) => session.chooseGroup(g);
 
 // ---------- start ----------
 
-const params = new URLSearchParams(location.search);
-const wantPlanet = params.get('planet');
-if (wantPlanet) void openPlanet(wantPlanet, Number(params.get('pad') ?? 0) || 0);
-else void showPlanets();
+/**
+ * `?planet=…&pad=…` (the viewer's link) goes down to that landing zone when the crew is aboard the mothership or there is
+ * no journey yet; a dev build's `&stand=1` puts the lander there at once.
+ */
+async function start(): Promise<void> {
+  const q = new URLSearchParams(location.search), id = q.get('planet');
+  if (!id) return title();
+  const { journey, unread, corrupt } = await saves.loadJourney(), ds = await digStore;
+  if (unread || corrupt || (!journey && ds && (await ds.oldRuns()).length)) return title();
+  session.takeJourney(journey ?? newJourney());
+  if (session.isOver) return over();
+  if (!session.aloft) return session.where === id ? goOn() : title(`Your crew is on ${nameOf(session.where)}: fly up first`);
+  try {
+    const zones = (await readPlanet(id)).p.meta.landingAreas, a = zones[Math.max(0, Math.min(zones.length - 1, Math.round(Number(q.get('pad'))) || 0))];
+    await openPlanet(id, { x: a.x, z: a.z, stand: import.meta.env.DEV && q.get('stand') === '1' });
+  } catch (err) {
+    void title(`Couldn't open ${id}: ${errText(err)}`);
+  }
+}
+void start();
 
 // Dev builds only: lets browser checks reach the session and the scene.
 if (import.meta.env.DEV) {
   Object.assign(window, {
     game: {
-      session, scene: session.scene,
+      session, scene: session.scene, orbit, saves,
       debugMule: () => session.debugMule(),
       debugFlight: () => session.debugFlight(),
       debugMuleJump: () => session.debugMuleJump(),

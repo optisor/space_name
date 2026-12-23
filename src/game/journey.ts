@@ -1,0 +1,174 @@
+import { TUNING as T } from '../data/tuning';
+import type { DecorState } from '../decor/state';
+import type { SavedDrop } from '../voxel/drops';
+import type { Vec3 } from '../voxel/solidity';
+import { Base } from './base';
+import { Cargo } from './cargo';
+import { bodyFrom, bodyJSON, Crew, type Body } from './crew';
+import { itemToJSON, packIdsIn } from './equipment';
+import { Gear } from './gear';
+import type { SavedGroundItem } from './groundItems';
+import { Mule } from './mule';
+import { Oxygen } from './oxygen';
+import { decorOf, MAX_CLOCK, savedDrops, savedGroundItems } from './save';
+import { ShipAir } from './shipAir';
+import { markOf, ShipState, wreckJSON, wreckOf, type Mark, type Wreck } from './shipState';
+
+/**
+ * One journey (flight design, part 2): the crew, what they wear, the mothership's stores, the lander and one clock.
+ * What stands on a planet is in that planet's ground.
+ */
+export interface JourneyRecord {
+  v: 1;
+  /** Seconds of play. */
+  clock: number;
+  /** The planet the lander is at, or was last; null before the first way down. */
+  planet: string | null;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  shoulder: boolean;
+  aboard: boolean;
+  jet: number;
+  gear: Gear;
+  /** The living; the lost lie on the planets' grounds. */
+  crew: Crew;
+  /** The mothership's stores: blocks, ore and equipment together. */
+  stores: Cargo;
+  hold: Cargo;
+  locker: Cargo;
+  oxygen: Oxygen;
+  shipAir: ShipAir;
+  /** The lander. Its marks and wrecks are the ground's. */
+  ship: ShipState;
+  chargeSize: number;
+}
+
+/** A base and what belongs to it: its mule, the lost round it, the marks of its landers, and the journey's clock when its machines last ran. */
+export interface SiteRecord { base: Base; mule: Mule; bodies: Body[]; marks: Mark[]; at: number }
+
+/** Everything on one planet. */
+export interface GroundRecord {
+  v: 1;
+  sites: SiteRecord[];
+  /** The one you are at. */
+  active: number;
+  drops: SavedDrop[];
+  groundItems: SavedGroundItem[];
+  decor?: DecorState;
+  wrecks: Wreck[];
+  /** This planet's sky clock is the journey's plus `offset`; `pad` is the landing zone its sky is drawn for. */
+  sky: { offset: number; pad: number };
+}
+
+const text = (j: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(j));
+const read = (b: Uint8Array): Record<string, unknown> => {
+  const o = JSON.parse(new TextDecoder().decode(b)) as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object' || o.v !== 1) throw new Error('unknown version');
+  return o;
+};
+const num = (v: unknown): number => {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('not a number');
+  return v;
+};
+const bool = (v: unknown): boolean => {
+  if (typeof v !== 'boolean') throw new Error('not a yes or no');
+  return v;
+};
+
+export function encodeJourney(r: JourneyRecord): Uint8Array {
+  return text({
+    ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: r.stores.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
+    oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
+  });
+}
+
+/** Rebuilds a journey, checking every field; throws 'Journey is corrupt' on anything wrong. */
+export function decodeJourney(bytes: Uint8Array): JourneyRecord {
+  try {
+    const o = read(bytes);
+    const clock = num(o.clock), chargeSize = num(o.chargeSize);
+    if (clock < 0 || clock > MAX_CLOCK * 10 || (o.planet !== null && typeof o.planet !== 'string')) throw new Error('clock or planet');
+    if (chargeSize < T.blockDig.chargeMin || chargeSize > T.blockDig.chargeMax) throw new Error('charge size');
+    const r: JourneyRecord = {
+      v: 1, clock, planet: o.planet as string | null, x: num(o.x), y: num(o.y), z: num(o.z), yaw: num(o.yaw), pitch: num(o.pitch),
+      shoulder: bool(o.shoulder), aboard: bool(o.aboard), jet: num(o.jet), gear: Gear.fromJSON(o.gear), crew: Crew.fromJSON(o.crew),
+      stores: Cargo.fromJSON(o.stores), hold: Cargo.fromJSON(o.hold), locker: Cargo.fromJSON(o.locker), oxygen: Oxygen.fromJSON(o.oxygen),
+      shipAir: ShipAir.fromJSON(o.shipAir), ship: ShipState.fromJSON(o.ship), chargeSize,
+    };
+    // Every pack an item refers to is owned, and is in one place.
+    const owned = new Set(r.gear.packs.map((p) => p.id));
+    for (const id of [...r.crew.kits.flatMap((k) => k.packIds()), ...[r.stores, r.hold, r.locker].flatMap(packIdsIn)]) if (!owned.delete(id)) throw new Error('packs');
+    return r;
+  } catch (e) {
+    throw new Error(`Journey is corrupt: ${(e as Error).message}`);
+  }
+}
+
+/** A site as JSON text: one you are not at does not change, so its text is kept rather than made at every save. */
+export const encodeSite = (s: SiteRecord): string =>
+  JSON.stringify({ base: s.base.toJSON(), mule: s.mule.toJSON(), bodies: s.bodies.map(bodyJSON), marks: s.marks, at: s.at });
+
+export function decodeSite(j: unknown): SiteRecord {
+  const o = j as { base?: unknown; mule?: unknown; bodies?: unknown; marks?: unknown; at?: unknown } | null;
+  if (!o || typeof o !== 'object' || !Array.isArray(o.bodies) || !Array.isArray(o.marks)) throw new Error('site');
+  return { base: Base.fromJSON(o.base), mule: Mule.fromJSON(o.mule), bodies: o.bodies.map(bodyFrom), marks: o.marks.map(markOf), at: Math.max(0, num(o.at)) };
+}
+
+export function encodeGround(r: GroundRecord, sites: readonly string[] = r.sites.map(encodeSite)): Uint8Array {
+  const rest = JSON.stringify({
+    v: 1, active: r.active, drops: r.drops, wrecks: r.wrecks.map(wreckJSON), sky: r.sky, ...(r.decor ? { decor: r.decor.toJSON() } : {}),
+    groundItems: r.groundItems.map((g) => ({ item: itemToJSON(g.item), x: g.x, y: g.y, z: g.z, ...(g.buried ? { buried: g.buried } : {}) })),
+  });
+  return new TextEncoder().encode(`${rest.slice(0, -1)},"sites":[${sites.join(',')}]}`);
+}
+
+/** Rebuilds a ground, checking every field; throws 'Ground is corrupt' on anything wrong. */
+export function decodeGround(bytes: Uint8Array): GroundRecord {
+  try {
+    const o = read(bytes), sky = o.sky as { offset?: unknown; pad?: unknown } | null;
+    if (!Array.isArray(o.sites) || !Array.isArray(o.wrecks)) throw new Error('lists');
+    const sites = o.sites.map(decodeSite), active = num(o.active);
+    if (!Number.isInteger(active) || active < 0 || (active > 0 && active >= sites.length)) throw new Error('active');
+    return {
+      v: 1, sites, active, drops: savedDrops(o.drops), groundItems: savedGroundItems(o.groundItems), wrecks: o.wrecks.map(wreckOf),
+      sky: { offset: num(sky?.offset), pad: Math.max(0, Math.round(num(sky?.pad))) }, ...(o.decor === undefined ? {} : decorOf(o.decor)),
+    };
+  } catch (e) {
+    throw new Error(`Ground is corrupt: ${(e as Error).message}`);
+  }
+}
+
+/** A site's mule is in the ship, or none has come there yet. */
+export const muleShipped = (s: Pick<SiteRecord, 'mule'>): boolean => s.mule.y < -1e4;
+
+/** m from a site to a place: to the nearest thing of its own, or the lost or its mule when it has nothing else. */
+export function siteDistance(s: Pick<SiteRecord, 'base' | 'bodies' | 'marks' | 'mule'>, x: number, z: number): number {
+  let d = Infinity;
+  const near = (o: { x: number; z: number }) => {
+    d = Math.min(d, Math.hypot(o.x - x, o.z - z));
+  };
+  const b = s.base;
+  s.marks.forEach(near);
+  for (const l of [b.modules, b.hatches, b.belts, b.lifts, b.poles, b.lamps]) (l as readonly { x: number; z: number }[]).forEach(near);
+  if (b.builder) near(b.builder);
+  if (d === Infinity) s.bodies.forEach(near);
+  if (d === Infinity && !muleShipped(s)) near(s.mule);
+  return d;
+}
+
+/** Whether nothing at a site is worth keeping: nothing built, nothing on its mule, nobody lost there. */
+export function siteEmpty(s: Pick<SiteRecord, 'base' | 'bodies' | 'marks' | 'mule'>): boolean {
+  const b = s.base;
+  return !b.modules.length && !b.hatches.length && !b.belts.length && !b.lifts.length && !b.poles.length && !b.lamps.length && !b.builder && !b.moving
+    && !s.bodies.length && !s.marks.length && s.mule.cargo.empty();
+}
+
+/** What the map shows of a site you own. */
+export interface SiteInfo extends Vec3 { pieces: number; mule: boolean }
+export function siteInfo(s: SiteRecord): SiteInfo {
+  const b = s.base, at = s.marks[0] ?? b.modules[0] ?? b.builder ?? s.bodies[0] ?? s.mule;
+  return { x: at.x, y: at.y, z: at.z, pieces: b.modules.length + b.hatches.length + b.lifts.length + (b.builder ? 1 : 0), mule: !s.mule.cargo.empty() };
+}

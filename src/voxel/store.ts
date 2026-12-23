@@ -117,14 +117,6 @@ export interface LoadedDigs {
   corrupt: string[];
 }
 
-/** A planet's saved run at one landing zone (back and landing design, 3). */
-export interface RunSummary {
-  /** The zone: its index in the planet's landingAreas. */
-  pad: number;
-  /** Crew members left; null when the run is saved but its record does not read. */
-  crewLeft: number | null;
-}
-
 /** The key's format marker: block-state grids. Keys without it hold smooth-carving digs. */
 const FORMAT = 'blocks';
 
@@ -256,52 +248,62 @@ export class DigStore {
     await this.kv.put(DigStore.playerKey(planetId), encodePlayer(r));
   }
 
-  /** Deletes everything saved under an id (a planet or a run): block grids of every version, stock, damage, player record. */
-  async clearPlanet(planetId: string): Promise<void> {
-    const keys = [...(await this.kv.keys(`${planetId}/`)), DigStore.stockKey(planetId), DigStore.damageKey(planetId), DigStore.playerKey(planetId)];
+  /** The journey's record (flight design, part 2), and what is kept under it: a planet's ground, and its digs under `groundId`. */
+  static readonly JOURNEY = 'journey#record';
+  static groundId(planetId: string): string {
+    return `${planetId}@j`;
+  }
+  static groundKey(planetId: string): string {
+    return `${planetId}@j#ground`;
+  }
+
+  /** The journey's bytes, or a planet's ground's; undefined when none are saved. */
+  loadRecord(key: string): Promise<Uint8Array | undefined> {
+    return this.kv.get(key);
+  }
+
+  /** Writes the journey and the ground of the planet it is on in one go: things move between the two. */
+  async saveJourney(journey: Uint8Array, planetId: string | null, ground: Uint8Array | null): Promise<void> {
+    await this.kv.write([[DigStore.JOURNEY, journey], ...(planetId && ground ? [[DigStore.groundKey(planetId), ground] as [string, Uint8Array]] : [])]);
+  }
+
+  async saveGround(planetId: string, ground: Uint8Array): Promise<void> {
+    await this.kv.put(DigStore.groundKey(planetId), ground);
+  }
+
+  /** Keeps a record that could not be read beside the new one, so nothing is written over it. */
+  async setAside(key: string): Promise<void> {
+    const bytes = await this.kv.get(key);
+    if (!bytes) return;
+    let n = 1;
+    while (await this.kv.get(`${key}-bad${n}`)) n++;
+    await this.kv.write([[`${key}-bad${n}`, bytes], [key, null]]);
+  }
+
+  /** The planets this journey has a ground on. */
+  async grounds(): Promise<string[]> {
+    return (await this.kv.keys('')).filter((k) => k.endsWith('@j#ground')).map((k) => k.slice(0, -'@j#ground'.length));
+  }
+
+  /** Forgets the journey, with every ground and dig of it. The games from before journeys stay. */
+  async clearJourney(): Promise<void> {
+    const keys = (await this.kv.keys('')).filter((k) => k === DigStore.JOURNEY || /@j[/#]/.test(k));
     await this.kv.write(keys.map((k): [string, null] => [k, null]));
   }
 
-  /** Each landing zone's saved run on a planet with `pads` zones, in zone order; zones with nothing saved are left out. */
-  async runs(planetId: string, pads: number): Promise<RunSummary[]> {
-    const out: RunSummary[] = [];
-    for (let pad = 0; pad < pads; pad++) {
-      const { record, corrupt } = await this.loadPlayer(DigStore.runId(planetId, pad));
-      if (record) out.push({ pad, crewLeft: record.crew.left });
-      else if (corrupt) out.push({ pad, crewLeft: null });
+  /** Every game saved before there were journeys: a planet's landing zone each, or (older still) a planet with none. */
+  async oldRuns(): Promise<{ planetId: string; pad: number | null }[]> {
+    const out: { planetId: string; pad: number | null }[] = [];
+    for (const k of await this.kv.keys('')) {
+      const m = /^([^@/#]+)(?:@(\d+))?#player$/.exec(k);
+      if (m) out.push({ planetId: m[1], pad: m[2] === undefined ? null : Number(m[2]) });
     }
     return out;
   }
 
-  /**
-   * Moves a planet's run saved before each zone had its own (under the planet id) into the run of the zone it was
-   * played at, in one write: the player record, the block grids of every version and the block damage. The stock
-   * stays (only the viewer uses it). A record that does not read, or names a zone past `pads`, goes to zone 0.
-   * Nothing moves when the planet has no record of its own, or that zone already has a run. Returns the zone moved
-   * to, or null.
-   */
-  async migratePlanet(planetId: string, pads: number): Promise<number | null> {
-    const old = await this.kv.get(DigStore.playerKey(planetId));
-    if (!old) return null;
-    let pad = 0;
-    try {
-      pad = decodePlayer(old).pad;
-    } catch {
-      // Unreadable: zone 0 keeps the bytes, and the game says it could not be read, as before.
-    }
-    if (pad >= pads) pad = 0;
-    const run = DigStore.runId(planetId, pad);
-    if (await this.kv.get(DigStore.playerKey(run))) return null;
-    const entries: [string, Uint8Array | null][] = [];
-    for (const key of await this.kv.keys(`${planetId}/`)) {
-      const bytes = await this.kv.get(key);
-      entries.push([key, null]);
-      if (bytes) entries.push([`${run}${key.slice(planetId.length)}`, bytes]);
-    }
-    const damage = await this.kv.get(DigStore.damageKey(planetId));
-    if (damage) entries.push([DigStore.damageKey(run), damage], [DigStore.damageKey(planetId), null]);
-    entries.push([DigStore.playerKey(run), old], [DigStore.playerKey(planetId), null]);
-    await this.kv.write(entries);
-    return pad;
+  /** Deletes everything saved under an id (a planet or a run): block grids of every version, stock, damage, player record. */
+  async clearPlanet(planetId: string): Promise<void> {
+    const keys = [...(await this.kv.keys(`${planetId}/`)), DigStore.stockKey(planetId), DigStore.damageKey(planetId), DigStore.playerKey(planetId)];
+    await this.kv.write(keys.map((k): [string, null] => [k, null]));
   }
 }

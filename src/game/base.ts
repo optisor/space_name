@@ -31,7 +31,7 @@ const EPS = 1e-9;
 /** No uranium to feed: the enricher's feed when the caller gives none. */
 const NO_FEED = (): number => 0;
 /** Kit kinds an older record may leave out. */
-const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm', 'fork'];
+const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm', 'fork', 'fuelmaker'];
 /** Game seconds of breath in 1 kg of oxygen: a real day's 0.84 kg at the suit's time rate (about 2,143). */
 export const BREATH_SECONDS_PER_KG = 86400 / B.breathKgPerDay / B.timeScale;
 /** The lander's oxygen reserve when full, breathing-seconds (cockpit design, 4). */
@@ -57,11 +57,11 @@ export interface PowerReport {
   granted: ReadonlyMap<number, number>; battery: ReadonlyMap<number, number>; solar: ReadonlyMap<number, number>; netOf: ReadonlyMap<number, number>;
 }
 /** What a machine did in the last power step (equipment screens). */
-export type MachineState = 'running' | 'off' | 'noPower' | 'noIce' | 'noWater' | 'waterFull' | 'oxygenFull' | 'noOre' | 'trayFull' | 'noGas';
+export type MachineState = 'running' | 'off' | 'noPower' | 'noIce' | 'noWater' | 'waterFull' | 'oxygenFull' | 'noOre' | 'trayFull' | 'noGas' | 'fuelFull';
 /** A vent tap's line while the vent under it is broken (procedural decor design, 6). */
 export const NO_GAS = 'No gas: the vent is broken';
-const MACHINE_KINDS = ['generator', 'extractor', 'enricher', 'venttap'] as const;
-const E = T.enricher;
+const MACHINE_KINDS = ['generator', 'extractor', 'enricher', 'venttap', 'fuelmaker'] as const;
+const E = T.enricher, FM = T.fuelMaker;
 
 /** A module in a base part 1 save (version 1). */
 interface ModuleJSONv1 { id: number; kind: string; x: number; y: number; z: number; yaw: number; legs: number[]; paid: unknown; lock?: 'in' | 'out' }
@@ -98,6 +98,8 @@ export interface BaseJSON {
   iceIn?: ReturnType<Cargo['toJSON']>;
   /** The fuel tray, the hopper's fuel to make and the fuel made in all (reactors design); older records have none. */
   fuel?: { ready: number; hopper: number; made: number };
+  /** kg of ship's fuel ready (flight design, part 4); older records have none. */
+  shipFuel?: number;
   /** Uranium lumps in the enrichers' arm hopper; older records have none. */
   uraniumIn?: ReturnType<Cargo['toJSON']>;
   stores?: { id: number; cargo: ReturnType<Cargo['toJSON']> }[];
@@ -468,6 +470,8 @@ export class Base {
   fuelHopper = 0;
   fuelReady = 0;
   fuelMade = 0;
+  /** kg of ship's fuel its makers have ready (flight design, part 4). */
+  shipFuel = 0;
   /** Each storage unit's store, by module id (storage units design): blocks and ore, up to the unit's limit. */
   readonly stores = new Map<number, ArmInput>();
   /** The order to the hold (logistics design, 5): blocks and ore the storage units send by belt to the loading port. */
@@ -1499,7 +1503,7 @@ export class Base {
       rooms,
       owed: this.owed.toJSON(),
       iceIn: this.iceIn.toJSON(),
-      fuel: { ready: this.fuelReady, hopper: this.fuelHopper, made: this.fuelMade },
+      fuel: { ready: this.fuelReady, hopper: this.fuelHopper, made: this.fuelMade }, shipFuel: this.shipFuel,
       uraniumIn: this.uraniumIn.toJSON(),
       stores,
       orders: this.orders.toJSON(),
@@ -1750,6 +1754,10 @@ export class Base {
           // Ore lumps only (which slot is uranium is the planet's, unknown here; the feed passes over any other).
           if (!b.uraniumIn.put.stacks.every((s) => s.item.kind === 'ore')) throw bad();
         }
+        if (o.shipFuel !== undefined) {
+          if (!fin(o.shipFuel) || o.shipFuel < 0) throw bad();
+          b.shipFuel = Math.min(FM.tankKg, o.shipFuel);
+        }
         if (o.fuel !== undefined) {
           const f = o.fuel as { ready?: unknown; hopper?: unknown; made?: unknown } | null;
           // A tray a float hair under 0 (taking canisters rounds) loads as empty; a really negative one is corrupt.
@@ -1839,18 +1847,20 @@ export class Base {
       } else if (m.kind === 'generator') {
         const s = this.setting(m.id, 'generator');
         if (s.on && this.oxygen < s.keepAt * B.oxygenMaxKg - EPS) active.add(m.id);
+      } else if (m.kind === 'fuelmaker') {
+        if (this.setting(m.id, 'fuelmaker').on && this.shipFuel < FM.tankKg - EPS) active.add(m.id);
       }
     }
     // The active machines that can get power: joined to a network with a source giving power now, a switched-on solar
     // array in sun or a running reactor (machines never draw on batteries).
-    const fed = { generator: 0, extractor: 0, enricher: 0, venttap: 0 };
+    const fed = { generator: 0, extractor: 0, enricher: 0, venttap: 0, fuelmaker: 0 };
     if (panelKW > 0 || reactorOn) {
       const net = networkOf(this), lit = new Set<number>();
       for (const m of this.modules) {
         if (m.kind === 'solar' ? panelKW > 0 && this.setting(m.id, 'solar').on : (offer.get(m.id) ?? 0) > 0) lit.add(net.get(m.id)!);
       }
       for (const m of this.modules) {
-        if ((m.kind !== 'generator' && m.kind !== 'extractor' && m.kind !== 'enricher' && m.kind !== 'venttap') || !active.has(m.id)) continue;
+        if ((m.kind !== 'generator' && m.kind !== 'extractor' && m.kind !== 'enricher' && m.kind !== 'venttap' && m.kind !== 'fuelmaker') || !active.has(m.id)) continue;
         const p = machineAt(m);
         if (!p) continue;
         if (legacy) {
@@ -1887,6 +1897,8 @@ export class Base {
           } else if (kind === 'enricher') {
             const room = E.trayKg - this.fuelReady;
             kw = Math.min(MODULES.enricher.kw, (Math.min(room, this.fuelHopper) * E.kWhPerKg) / hours / Math.max(1, fed.enricher));
+          } else if (kind === 'fuelmaker') {
+            kw = Math.min(MODULES.fuelmaker.kw, (Math.min(FM.tankKg - this.shipFuel, this.water) * FM.kWhPerKg) / hours / Math.max(1, fed.fuelmaker));
           } else if (kind === 'venttap') {
             const room = this.setting(m.id, 'extractor').stopAt * B.waterMaxKg - this.water;
             kw = Math.min(MODULES.venttap.kw, (MODULES.venttap.kw * room) / (T.decor.vent.kgPerH * hours) / Math.max(1, fed.venttap));
@@ -1942,6 +1954,11 @@ export class Base {
     for (const m of this.modules) if (m.kind === 'venttap') tapKW += r.granted.get(m.id) ?? 0;
     this.water = Math.min(B.waterMaxKg, this.water + (tapKW / MODULES.venttap.kw) * T.decor.vent.kgPerH * hours);
     this.hopper = Math.max(0, this.hopper - melt);
+    let fuelKW = 0;
+    for (const m of this.modules) if (m.kind === 'fuelmaker') fuelKW += r.granted.get(m.id) ?? 0;
+    const burnt = Math.min(this.water, FM.tankKg - this.shipFuel, (fuelKW * hours) / FM.kWhPerKg);
+    this.water = Math.max(0, this.water - burnt);
+    this.shipFuel += burnt;
     // The enrichers (reactors design): fuel made from what they were given, into the shared tray. At arrivesAt kg made
     // in all, the big reactor arrives in the kit (once per base).
     let enrKW = 0;
@@ -1966,7 +1983,7 @@ export class Base {
     const machines: Machine[] = [];
     const count: Partial<Record<ModuleKind, number>> = {};
     for (const m of this.modules) {
-      if (m.kind !== 'solar' && m.kind !== 'generator' && m.kind !== 'extractor' && m.kind !== 'enricher' && m.kind !== 'venttap' && !isReactor(m.kind)) continue;
+      if (m.kind !== 'solar' && m.kind !== 'generator' && m.kind !== 'extractor' && m.kind !== 'enricher' && m.kind !== 'venttap' && m.kind !== 'fuelmaker' && !isReactor(m.kind)) continue;
       const g = r.granted.get(m.id) ?? 0;
       let text: string;
       if (m.kind === 'solar') text = !this.setting(m.id, 'solar').on ? 'Switched off' : panelKW > EPS ? kw(dusty(m.id)) : 'No sun';
@@ -1985,6 +2002,10 @@ export class Base {
         states.set(m.id, st);
         text = st === 'off' ? 'Switched off' : st === 'oxygenFull' ? (s.keepAt === 1 ? 'Oxygen store full' : `Oxygen store at ${share(s.keepAt)}`)
           : st === 'running' ? `Splitting water · ${kw(g)}` : st === 'noWater' ? 'No water' : 'No power';
+      } else if (m.kind === 'fuelmaker') {
+        const st: MachineState = !this.setting(m.id, 'fuelmaker').on ? 'off' : !active.has(m.id) ? 'fuelFull' : g > EPS ? 'running' : this.water <= EPS ? 'noWater' : 'noPower';
+        states.set(m.id, st);
+        text = st === 'off' ? 'Switched off' : st === 'fuelFull' ? 'Fuel ready' : st === 'running' ? `Making fuel · ${kw(g)}` : st === 'noWater' ? 'No water' : 'No power';
       } else if (m.kind === 'venttap') {
         const s = this.setting(m.id, 'extractor');
         const st: MachineState = !s.on ? 'off' : !this.ventGas(m.x, m.z) ? 'noGas' : !active.has(m.id) ? 'waterFull' : g > EPS ? 'running' : 'noPower';
@@ -2724,7 +2745,7 @@ export function userPoint(base: Base, id: number): Vec3 | null {
   if (lift) return liftSocket(lift);
   const m = base.get(id);
   if (m?.kind === 'yardarm') return accessPoint(m);
-  return m && (m.kind === 'generator' || m.kind === 'extractor' || m.kind === 'enricher' || m.kind === 'venttap') ? { x: m.x, y: m.y + 1, z: m.z } : null;
+  return m && (m.kind === 'generator' || m.kind === 'extractor' || m.kind === 'enricher' || m.kind === 'venttap' || m.kind === 'fuelmaker') ? { x: m.x, y: m.y + 1, z: m.z } : null;
 }
 
 /**

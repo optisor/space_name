@@ -86,7 +86,7 @@ export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, nu
   // Upright belt and lift (mines stages 3 and 4): from the side, a little above.
   upbelt: [1, 0.5, 1.2], lift: [1, 0.5, 1.2], biglift: [1, 0.5, 1.2],
   // Reactors (reactors design): the two reactors from −z, where both screens are; the enricher from the front.
-  smr: [1.1, 0.8, -1.2], bigreactor: [0.9, 0.6, -1.2], enricher: [1, 0.8, 1.2], venttap: [1, 0.8, 1.2],
+  smr: [1.1, 0.8, -1.2], bigreactor: [0.9, 0.6, -1.2], enricher: [1, 0.8, 1.2], venttap: [1, 0.8, 1.2], fuelmaker: [-0.9, 0.7, -1.3],
   // The storage yard's arm from its tray's side, where its control post is.
   yardarm: [1.1, 0.5, 1.2],
 };
@@ -259,6 +259,20 @@ function enricher(g: THREE.Group, m: ModelMaterials): void {
   part(new THREE.BoxGeometry(0.25, 0.1, 0.04), m.get(C.glow, { glow: true }), g, 0, 0.9, d.half.z + 0.02);
 }
 
+/** The fuel maker: a box with its screen, two round tanks on top, and a reel of hose at its +x end. */
+function fuelMaker(g: THREE.Group, m: ModelMaterials): void {
+  const d = MODULES.fuelmaker, tank = m.get(C.tank, { metal: 0.5, rough: 0.35 }), dark = m.get(C.dark, { metal: 0.4, rough: 0.5 });
+  part(new THREE.BoxGeometry(2 * d.half.x - 0.3, 1.15, 2 * d.half.z), m.get(C.hull, { rough: 0.6 }), g, -0.15, 0.6, 0);
+  for (const x of [-0.7, 0.35]) {
+    part(new THREE.SphereGeometry(0.52, 20, 14), tank, g, x, 1.72, 0);
+    part(new THREE.CylinderGeometry(0.54, 0.54, 0.1, 20), dark, g, x, 1.72, 0);
+  }
+  part(new THREE.CylinderGeometry(0.06, 0.06, 1.05, 8), dark, g, -0.17, 1.72, 0).rotation.z = Math.PI / 2;
+  const reel = part(new THREE.TorusGeometry(0.36, 0.11, 8, 20), m.get(PC.copper, { metal: 0.3, rough: 0.6 }), g, d.half.x - 0.16, 0.7, 0);
+  reel.rotation.y = Math.PI / 2;
+  part(new THREE.BoxGeometry(0.25, 0.1, 0.04), m.get(C.glow, { glow: true }), g, 0.6, 1.0, d.half.z + 0.02);
+}
+
 /** The vent tap: a squat domed hood, a ring of condenser fins round its upper half and a stack rising from the top. */
 function ventTap(g: THREE.Group, m: ModelMaterials): void {
   const hull = m.get(C.hull, { rough: 0.6 }), fin = m.get(C.dark, { metal: 0.4, rough: 0.5 });
@@ -318,6 +332,7 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   else if (kind === 'bigreactor') bigReactor(body, mats);
   else if (kind === 'enricher') enricher(body, mats);
   else if (kind === 'venttap') ventTap(body, mats);
+  else if (kind === 'fuelmaker') fuelMaker(body, mats);
   else if (kind === 'yardarm') yard = buildYard(body, mats);
   else generator(body, mats);
   let plane: THREE.Mesh | undefined;

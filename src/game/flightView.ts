@@ -25,6 +25,10 @@ export class FlightView {
   private readonly puffs: { s: THREE.Sprite; x: number; y: number; z: number; vx: number; vz: number; age: number; life: number }[] = [];
   private readonly map = puffTexture();
   private wrecks: THREE.Group[] = [];
+  /** The fuel the mothership sent: a pod with a light over it; and a fuel maker's hose to the ship. */
+  private readonly pod = new THREE.Group();
+  private readonly hose: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  private hoseKey = '';
   private next = 0;
   private sinceDust = 0;
   private clock = 0;
@@ -67,6 +71,44 @@ export class FlightView {
       this.marks.push(g);
       add(g, 'flight-mark');
     }
+    const solid = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.3 }), white = solid(0xe6e9ef), green = solid(0x3fae6a);
+    const at = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+      const o = new THREE.Mesh(g, m);
+      o.position.set(x, y, z);
+      o.castShadow = o.receiveShadow = true;
+      this.pod.add(o);
+    };
+    at(new THREE.CylinderGeometry(0.55, 0.7, 1.1, 14), white, 0, 0.95, 0);
+    at(new THREE.SphereGeometry(0.55, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), green, 0, 1.5, 0);
+    at(new THREE.CylinderGeometry(0.72, 0.72, 0.16, 14), green, 0, 0.6, 0);
+    for (let i = 0; i < 3; i++) at(new THREE.BoxGeometry(0.12, 0.6, 0.12), white, Math.cos(i * 2.094) * 0.7, 0.28, Math.sin(i * 2.094) * 0.7);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 60, 8, 1, true), basic(PLACE.base, 0.28));
+    beam.position.y = 32;
+    this.pod.add(beam);
+    add(this.pod, 'flight-pod');
+    this.hose = new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(), new THREE.Vector3(1, 0, 0)), 32, 0.07, 6), solid(0xc9853c));
+    this.hose.castShadow = true;
+    this.hose.frustumCulled = false;
+    add(this.hose, 'flight-hose');
+  }
+
+  /** Puts the fuel pod at a place, or away. */
+  setPod(at: { x: number; y: number; z: number } | null): void {
+    this.pod.visible = !!at;
+    if (at) this.pod.position.set(at.x, at.y, at.z);
+  }
+
+  /** Lays the hose from a maker's reel to the ship, or takes it in; it is made again only when either moved. */
+  setHose(a: { x: number; y: number; z: number } | null, b: { x: number; y: number; z: number } | null): void {
+    this.hose.visible = !!a && !!b;
+    if (!a || !b) return;
+    const key = `${a.x} ${a.y} ${a.z} ${b.x} ${b.y} ${b.z}`;
+    if (key === this.hoseKey) return;
+    this.hoseKey = key;
+    const p = (t: number, y: number) => new THREE.Vector3(a.x + (b.x - a.x) * t, y, a.z + (b.z - a.z) * t), low = Math.min(a.y, b.y) - 0.4;
+    const curve = new THREE.CatmullRomCurve3([p(0, a.y), p(0.12, low), p(0.5, low - 0.1), p(0.85, low), p(1, b.y)]);
+    this.hose.geometry.dispose();
+    this.hose.geometry = new THREE.TubeGeometry(curve, 32, 0.07, 6);
   }
 
   /** The shaders are compiled: everything not in use goes out of sight. */
@@ -75,6 +117,7 @@ export class FlightView {
     for (const p of this.pillars) p.visible = false;
     for (const p of this.puffs) p.s.visible = false;
     for (const m of this.marks) m.visible = false;
+    this.pod.visible = this.hose.visible = false;
   }
 
   setWrecks(list: readonly Wreck[]): void {
@@ -158,7 +201,7 @@ export class FlightView {
   }
 
   dispose(): void {
-    for (const o of [this.under, ...this.pillars, ...this.marks, ...this.wrecks, ...this.puffs.map((p) => p.s)]) {
+    for (const o of [this.under, ...this.pillars, ...this.marks, ...this.wrecks, this.pod, this.hose, ...this.puffs.map((p) => p.s)]) {
       this.remove(o);
       o.traverse((c) => {
         if (!(c instanceof THREE.Mesh || c instanceof THREE.Sprite)) return;

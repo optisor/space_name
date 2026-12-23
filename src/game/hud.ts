@@ -39,6 +39,7 @@ export function batteryText(charge: number, swapping: number): string {
 
 /** "Mule following · 2.7 t · 6 m", "Mule stuck · 23 m", "Can't reach you: waiting · 9 m" (mule path design, 4). */
 export function muleText(m: HudState['mule']): string {
+  if (m.state === 'Aboard') return 'Mule in the ship';
   if (m.state === 'Tipped') return `Mule tipped over · ${formatDistance(m.dist)}`;
   if (m.state === 'Gust') return `Mule waiting out the gust · ${formatDistance(m.dist)}`;
   if (m.state === 'Stuck') return `Mule stuck · ${formatDistance(m.dist)}`;
@@ -88,9 +89,10 @@ export function buildPrompt(phase: MenuPhase, moving = false): string {
  * The prompt line: aboard, what E and a click do; on foot, what E or F would do here, in whatE's order (a piece's screen
  * looked at first, then in a room the hatch).
  */
-export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { shipWreck?: boolean; build?: BuildHud | null; flying?: boolean; mend?: string | null }): string {
+export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { shipWreck?: boolean; build?: BuildHud | null; flying?: boolean; mend?: string | null; call?: string | null }): string {
   if (s.build) return buildPrompt(s.build.phase, !!s.build.moving);
   if (s.flying) return 'Space: engine · W S A D: tilt · Q E: turn · V: view';
+  if (s.aboard && s.call) return `${s.call} · E: step out`;
   if (s.aboard) return 'E: step out · click a screen · hold Space: take off · V: look from outside';
   if (s.mend) return s.mend;
   if (s.screen && !s.port) return `E: ${s.screen}`;
@@ -332,8 +334,8 @@ export class Hud {
     this.setVignette(s);
 
     // Arrows: the lander, the mule, then one per body.
-    const targets = [{ ...s.lander, colour: LANDER_COLOUR }, { dist: s.mule.dist, bearing: s.mule.bearing, colour: MULE_COLOUR },
-      ...s.bodies.map((t) => ({ ...t, colour: BODY_COLOUR }))];
+    const targets = [{ ...s.lander, colour: LANDER_COLOUR }, ...(s.mule.state === 'Aboard' ? [] : [{ dist: s.mule.dist, bearing: s.mule.bearing, colour: MULE_COLOUR }]),
+      ...s.bodies.map((t) => ({ ...t, colour: BODY_COLOUR })), ...(s.pod ? [{ ...s.pod, colour: '#4fd27a' }] : [])];
     while (this.arrowEls.length < targets.length) {
       const root = el('div', 'arrow', this.arrows);
       this.arrowEls.push({ root, glyph: el('span', 'glyph', root, '▲'), text: el('span', 'dist', root) });

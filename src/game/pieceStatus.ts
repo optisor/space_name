@@ -19,6 +19,8 @@ export interface StatusWorld {
   holdIce: number;
   /** Uranium lumps waiting for the enrichers: base.uraniumIn plus the hold's (uraniumCount) (reactors design). */
   holdUranium?: number;
+  /** The ship a fuel maker's hose is on: its tank's share, or null with none in reach. */
+  hosed?(id: number): number | null;
   nameOf(item: ItemKind): string;
   armDoing(unit: number): ArmDoing;
   /** A lift's cage and stops as the session has them. */
@@ -228,6 +230,18 @@ function enricher(base: Base, id: number, w: StatusWorld, title: ScreenLine): Pi
   return { kind: 'enricher', name: '', world: [title, state, tray, ore], full };
 }
 
+/** A fuel maker (flight design, part 4): what it does, the fuel ready, and the ship on its hose. */
+function fuelMaker(base: Base, id: number, w: StatusWorld, title: ScreenLine): PieceStatus {
+  const F = T.fuelMaker, kw = base.power.granted.get(id) ?? 0, st = base.setting(id, 'fuelmaker').on ? base.machineState(id) : 'off';
+  const state: ScreenLine = st === 'running' ? { text: `Making fuel · ${kw1(kw)}` } : st === 'off' ? { text: 'Switched off' }
+    : st === 'fuelFull' ? { text: 'Its tank is full' } : st === 'noWater' ? { text: 'No water', warn: true } : { text: 'No power', warn: true };
+  const fuel: ScreenLine = { text: `Fuel ${ofText(base.shipFuel, F.tankKg, ' / ')}`, bar: base.shipFuel / F.tankKg };
+  const share = w.hosed?.(id) ?? null;
+  const ship: ScreenLine = share === null ? { text: `No ship within ${F.reach} m` } : { text: `Ship's tank ${Math.round(share * 100)}%`, bar: share };
+  const water: ScreenLine = { text: `Water ${ofText(base.water, B.waterMaxKg, ' / ')}`, bar: base.water / B.waterMaxKg };
+  return { kind: 'fuelmaker', name: '', world: [title, state, fuel, ship], full: [state, fuel, ship, water] };
+}
+
 /** A vent tap: the extractor's screen with no ice, its running line the water it makes. */
 function ventTap(base: Base, id: number, title: ScreenLine): PieceStatus {
   // Switched off shows as off, whatever the last power step found.
@@ -266,6 +280,7 @@ export function pieceStatus(base: Base, id: number, w: StatusWorld): PieceStatus
     case 'storage': s = storage(base, id, w, title); break;
     case 'reactor': s = reactor(base, id, title); break;
     case 'enricher': s = enricher(base, id, w, title); break;
+    case 'fuelmaker': s = fuelMaker(base, id, w, title); break;
     case 'yard': s = yard(base, id, w, title); break;
     default: s = lift(base, base.getLift(id)!, w, title);
   }

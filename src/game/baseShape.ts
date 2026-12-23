@@ -25,6 +25,7 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   bigreactor: { hx: MODULES.bigreactor.half.x, hz: MODULES.bigreactor.half.z, height: MODULES.bigreactor.height },
   enricher: { hx: MODULES.enricher.half.x, hz: MODULES.enricher.half.z, height: MODULES.enricher.height },
   venttap: { hx: MODULES.venttap.half.x, hz: MODULES.venttap.half.z, height: MODULES.venttap.height },
+  fuelmaker: { hx: MODULES.fuelmaker.half.x, hz: MODULES.fuelmaker.half.z, height: MODULES.fuelmaker.height },
   yardarm: { hx: MODULES.yardarm.half.x, hz: MODULES.yardarm.half.z, height: MODULES.yardarm.height },
   // A storage yard's mast, up to its `top` now, its tray's low slab and its control post.
   yardmast: { hx: MAST_HALF, hz: MAST_HALF, height: 80 },

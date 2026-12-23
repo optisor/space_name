@@ -133,13 +133,40 @@ describe('the ship at work', () => {
     expect(host.log.at(-1)).toBe('away');
   });
 
-  it('is sent fuel when it has too little to leave, after a while', () => {
+  it('calls for fuel only when it has too little to leave; it comes down near by, and is enough once it is poured in', () => {
     const { fly, host, state, run } = make();
-    state.fuel = fly.flight.fuel = 0.01;
     run(1);
-    expect(host.said.at(-1)).toContain('sending some');
-    for (let i = 0; i < T.flight.relief; i++) fly.step(1, { engine: false, forward: 0, right: 0, left: 0 }, false);
-    expect(state.fuel).toBeGreaterThan(fly.view.leave);
+    fly.callFuel();
+    expect(state.relief).toBeNull();
+    state.fuel = fly.flight.fuel = 0.01;
+    host.kg = 40000;
+    run(1);
+    expect(fly.short).toBe(true);
+    fly.callFuel();
+    expect(host.said.at(-1)).toContain('20 minutes');
+    for (let i = 0; i < T.flight.relief - 1; i++) fly.step(1, { engine: false, forward: 0, right: 0, left: 0 }, false);
+    expect(state.pod).toBeNull();
+    run(3);
+    const d = Math.hypot(state.pod!.x - 2000, state.pod!.z - 2000);
+    expect(d).toBeGreaterThan(20);
+    expect(d).toBeLessThanOrEqual(100);
+    expect(ShipState.fromJSON(JSON.parse(JSON.stringify(state))).pod).toEqual(state.pod);
+    state.pod = null;
+    state.carried = true;
+    fly.pour();
+    expect([state.carried, fly.short]).toEqual([false, false]);
+    expect(state.fuel).toBeCloseTo(fly.view.leave * 1.2, 6);
+  });
+  it('gets away on the fuel that was sent, with a full hold', () => {
+    const { fly, host, state, run, pilot } = make({ g: 7 });
+    host.kg = 40000;
+    state.fuel = fly.flight.fuel = 0;
+    run(0.5);
+    state.carried = true;
+    fly.pour();
+    run(1, { engine: true });
+    pilot('up', 0, 0);
+    expect(host.log.at(-1)).toBe('away');
   });
 
   it('left in the air, comes back on the ground it rose from or at the start of its way down', () => {

@@ -27,3 +27,38 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .zone-tip[hidden] { display: none; }
 #menu .zone-card { flex: 1; min-width: 200px; }
 #menu .zone-card [data-name] { display: block; margin-bottom: 4px; font-size: 17px; }
+
+/* The mothership's screen, over the picture of her (flight design, part 2). */
+#app canvas.orbit { z-index: 2; }
+#menu.clear { background: none; }
+#menu .panel.ship { width: min(1200px, 97vw); max-height: 95vh; box-sizing: border-box; padding: 16px 20px; background: rgba(13, 16, 26, 0.88); }
+#menu .ship-top { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+#menu .ship-top h1, #menu .ship-top p { margin: 0; }
+#menu .ship-top p { flex: 1; }
+#menu .ship-top .crew { display: flex; gap: 4px; }
+#menu .ship-cols { display: grid; grid-template-columns: 200px 420px minmax(260px, 1fr); gap: 16px; align-items: start; }
+#menu .ship-planets { display: flex; flex-direction: column; gap: 6px; max-height: 480px; overflow: auto; }
+#menu .ship-planets button { display: flex; align-items: center; gap: 10px; padding: 7px 10px; color: inherit; font: inherit; text-align: left; background: #171b28; border: 1px solid #262c3d; border-radius: 8px; cursor: pointer; }
+#menu .ship-planets button:hover, #menu .ship-planets button.on { background: #22304a; border-color: #7ff3ff; }
+#menu .ship-planets i { flex: none; width: 38px; height: 38px; border-radius: 50%; }
+#menu .ship-planets b { display: block; font-size: 14px; }
+#menu .ship-planets small { color: #8f98ac; }
+#menu .ship-planets em { color: #7ff3ff; font-style: normal; }
+#menu .map-wait { position: absolute; left: 0; right: 0; top: 46%; margin: 0; text-align: center; color: #8f98ac; }
+#menu .map-wait[hidden] { display: none; }
+#menu .ship-side > b { display: block; font-size: 18px; }
+#menu .ship-side p { margin: 2px 0 6px; }
+#menu .ship-side h3 { margin: 12px 0 6px; }
+#menu .ship-side h3 .muted { font-size: 12px; }
+#menu .go { width: 100%; padding: 11px; color: #06131a; font: 700 16px 'Work Sans', system-ui, sans-serif; background: #7ff3ff; border: 0; border-radius: 8px; cursor: pointer; }
+#menu .go:disabled { opacity: 0.4; cursor: default; }
+#menu .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 6px; max-height: 132px; overflow: auto; }
+#menu .tiles p { grid-column: 1 / -1; margin: 0; }
+#menu .tiles button { position: relative; padding: 4px 2px 3px; color: inherit; font: inherit; background: #171b28; border: 1px solid #262c3d; border-radius: 6px; cursor: pointer; }
+#menu .tiles button:hover { border-color: #7ff3ff; }
+#menu .tiles img, #menu .tiles i { display: block; width: 36px; height: 36px; margin: 0 auto; object-fit: contain; }
+#menu .tiles b { position: absolute; right: 4px; top: 2px; font-size: 12px; text-shadow: 0 1px 2px #000; }
+#menu .tiles small { display: block; overflow: hidden; font-size: 10px; color: #a9b0c2; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+#menu .hold-bar { height: 5px; margin-bottom: 6px; background: #1c2131; border-radius: 3px; }
+#menu .hold-bar i { display: block; height: 100%; background: #7ff3ff; border-radius: 3px; }
+@media (max-width: 960px) { #menu .ship-cols { grid-template-columns: 1fr; } #menu .ship-planets { flex-flow: row wrap; } }

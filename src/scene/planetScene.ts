@@ -360,6 +360,8 @@ export class PlanetScene {
   /** While true no game time passes here: fuses, the blast effect and drops stand still (the pause menu). Drawing goes on. */
   private held = false;
 
+  /** Another picture lies over the whole view: nothing is drawn behind it. */
+  covered = false;
   /** Holds or releases the scene's own game time (set by the session while its pause menu is up). */
   setHeld(on: boolean): void {
     this.held = on;
@@ -601,7 +603,7 @@ export class PlanetScene {
       if (token !== this.loopToken || !this.running || !this.renderer) return;
       this.step(dt);
       this.afterFrame(dt);
-      this.renderer.render(this.scene, this.camera);
+      if (!this.covered) this.renderer.render(this.scene, this.camera);
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);

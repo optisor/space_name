@@ -5,36 +5,37 @@ import { BlockDamage } from '../voxel/damage';
 import { laterSave, type LaterSave, type SaveTarget } from '../voxel/laterSave';
 import { SaveQueue } from '../voxel/saveQueue';
 import { DigStore } from '../voxel/store';
-import type { PlayerRecord } from './save';
+import { decodeGround, decodeJourney, type GroundRecord, type JourneyRecord } from './journey';
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-/** What a planet has saved for the game page. */
-export interface LoadedGame {
+/** What the journey has on a planet. */
+export interface LoadedGround {
   blocks: BlockGrids;
   damage: BlockDamage;
-  record: PlayerRecord | null;
-  /** A player record was saved but could not be read. */
+  ground: GroundRecord | null;
+  /** A ground was saved but could not be read; its bytes are set aside, never written over. */
   corrupt: boolean;
-  /** The store failed reading the player record (not a decode error): it may hold progress, so it is not saved over. */
-  unread: boolean;
 }
 
+/** The journey as saved: `corrupt` when its bytes made no sense (they are set aside), `unread` when the store failed. */
+export interface LoadedJourney { journey: JourneyRecord | null; corrupt: boolean; unread: boolean }
+
 /**
- * The game page's saves (on-foot design, 4.8): block grids through a SaveQueue, block damage and the player record
- * through laterSave, as the viewer saves its grids and damage. Everything is kept per run, a planet's landing zone
- * (back and landing design, 3). `onNoSave` hears of a missing or failing store.
+ * The game page's saves (flight design, part 2): one journey, and each planet's ground with every base on it. Block
+ * grids go through a SaveQueue, block damage and the records through laterSave; the journey and the ground it is on are
+ * always written together, as things move between them. `onNoSave` hears of a missing or failing store.
  */
 export class GameSaves {
   onNoSave: () => void = () => {};
   private readonly grids: SaveQueue;
   private readonly damage: LaterSave<BlockDamage>;
-  private readonly player: LaterSave<PlayerRecord>;
+  private readonly records: LaterSave<{ planetId: string | null; journey: Uint8Array; ground: Uint8Array | null }>;
   /** The open planet's saved damage could not be read: it is not saved, so an empty one never overwrites it. */
   private damageUnread = false;
-  /** The same for the open planet's player record. */
-  private playerUnread = false;
-  /** The open run's id (the planet and a landing zone); empty until a run is loaded, and nothing is written then. */
+  /** The store failed reading the journey or a ground: nothing is written over what it may hold. */
+  private unread = false;
+  /** The id the open planet's digs are kept under; empty until one is loaded, and nothing is written then. */
   private run = '';
 
   constructor(readonly store: Promise<DigStore | null>) {
@@ -48,21 +49,52 @@ export class GameSaves {
       },
     });
     this.damage = laterSave<BlockDamage>(store, 'block damage', (ds, id, version, d) => ds.saveDamage(id, version, d), noSave);
-    this.player = laterSave<PlayerRecord>(store, 'the player', (ds, id, _version, r) => ds.savePlayer(id, r), noSave);
+    this.records = laterSave(store, 'the journey', (ds, _id, _version, r) => ds.saveJourney(r.journey, r.planetId, r.ground), noSave);
   }
 
-  /**
-   * Reads the run of planet `p` at landing zone `pad`: its grids, damage and player record, after any write still
-   * landing. Every later write goes to this run.
-   */
-  async load(p: PlanetData, pad: number): Promise<LoadedGame> {
-    const out: LoadedGame = { blocks: new BlockGrids(), damage: new BlockDamage(), record: null, corrupt: false, unread: false };
+  async loadJourney(): Promise<LoadedJourney> {
+    const ds = await this.store;
+    this.unread = false;
+    if (!ds) return { journey: null, corrupt: false, unread: false };
+    try {
+      await this.records.flush();
+      const bytes = await ds.loadRecord(DigStore.JOURNEY);
+      if (!bytes) return { journey: null, corrupt: false, unread: false };
+      try {
+        return { journey: decodeJourney(bytes), corrupt: false, unread: false };
+      } catch (err) {
+        console.warn(errText(err));
+        await ds.setAside(DigStore.JOURNEY);
+        return { journey: null, corrupt: true, unread: false };
+      }
+    } catch (err) {
+      console.warn(`Could not load the journey: ${errText(err)}`);
+      this.unread = true;
+      return { journey: null, corrupt: false, unread: true };
+    }
+  }
+
+  /** A planet's ground, for the map; null for one with none, or that does not read. */
+  async ground(planetId: string): Promise<GroundRecord | null> {
+    const ds = await this.store;
+    if (!ds) return null;
+    try {
+      await this.records.flush();
+      const bytes = await ds.loadRecord(DigStore.groundKey(planetId));
+      return bytes ? decodeGround(bytes) : null;
+    } catch (err) {
+      console.warn(`Could not read the ground of ${planetId}: ${errText(err)}`);
+      return null;
+    }
+  }
+
+  /** Reads planet `p`'s digs, damage and ground, after any write still landing. Every later dig goes there. */
+  async load(p: PlanetData): Promise<LoadedGround> {
+    const out: LoadedGround = { blocks: new BlockGrids(), damage: new BlockDamage(), ground: null, corrupt: false };
     this.damageUnread = false;
-    this.playerUnread = false;
-    this.run = DigStore.runId(p.meta.id, pad);
+    const id = (this.run = DigStore.groundId(p.meta.id)), version = p.meta.generatorVersion;
     const ds = await this.store;
     if (!ds) return out;
-    const id = this.run, version = p.meta.generatorVersion;
     try {
       await this.grids.drain();
       const r = await ds.load(id, version);
@@ -79,19 +111,27 @@ export class GameSaves {
       console.warn(`Could not load block damage: ${errText(err)}`);
       this.damageUnread = true;
     }
+    const key = DigStore.groundKey(p.meta.id);
+    let bytes: Uint8Array | undefined;
     try {
-      await this.player.flush();
-      const r = await ds.loadPlayer(id, p.meta.landingAreas);
-      out.record = r.record;
-      out.corrupt = r.corrupt;
+      await this.records.flush();
+      bytes = await ds.loadRecord(key);
     } catch (err) {
-      console.warn(`Could not load the player: ${errText(err)}`);
-      out.unread = this.playerUnread = true;
+      console.warn(`Could not load the ground: ${errText(err)}`);
+      this.unread = true;
+      throw new Error('its saved ground could not be read from this browser');
+    }
+    if (!bytes) return out;
+    try {
+      out.ground = decodeGround(bytes);
+    } catch (err) {
+      console.warn(errText(err));
+      await ds.setAside(key);
+      out.corrupt = true;
     }
     return out;
   }
 
-  /** The open run as laterSave's target: its id with the planet's generator version. */
   private target(p: PlanetData): SaveTarget {
     return { meta: { id: this.run, generatorVersion: p.meta.generatorVersion } };
   }
@@ -104,15 +144,22 @@ export class GameSaves {
     if (this.run && !this.damageUnread) this.damage.queue(this.target(p), damage);
   }
 
-  /** Writes the player record now (after earlier writes); never over a record that could not be read this visit. */
-  savePlayer(p: PlanetData, r: PlayerRecord): void {
-    if (!this.run || this.playerUnread) return;
-    this.player.queue(this.target(p), r);
-    void this.player.flush();
+  /** Writes the journey, and the ground of the planet it is on, now (after earlier writes); never over what could not be read. */
+  save(journey: Uint8Array, planetId: string | null, ground: Uint8Array | null): void {
+    if (this.unread) return;
+    this.records.queue({ meta: { id: 'journey', generatorVersion: 0 } }, { journey, planetId, ground });
+    void this.records.flush();
+  }
+
+  /** Forgets the journey, once every write has landed. */
+  async clear(): Promise<void> {
+    await this.flush();
+    this.run = '';
+    await (await this.store)?.clearJourney();
   }
 
   /** Writes everything waiting; resolves when every write has landed. */
   async flush(): Promise<void> {
-    await Promise.all([this.grids.flush(), this.damage.flush(), this.player.flush()]);
+    await Promise.all([this.grids.flush(), this.damage.flush(), this.records.flush()]);
   }
 }

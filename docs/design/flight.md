@@ -52,12 +52,35 @@ Each part is played and shown before the next starts.
 - The ship leans 60° at most. It feels about a fifth of the wind, less when loaded, and a little drag on worlds with air.
 - Until docking exists (part 2), getting away fills the tank and mends the legs, and the map opens. Flying past the edge of
   the surveyed land also counts as away, with a warning 150 m before it.
-- Until fuel can be made (part 4), a ship without enough fuel to get away is sent some after 5 minutes.
 - The mule stays where it is when you take off.
 - A game left in the air comes back on the ground it rose from, or at the start of the way down.
 - A bent leg is mended on foot: hold E at it, 20 s with one of the lander's two repair kits, 60 s without.
 - A wreck you have emptied is cleared away, so it cannot block a base's mark for good.
 - After a wreck the next lander takes 30 s. It comes to a free mark within 400 m, else to the flattest clear ground near by.
+
+### Settled while building part 2
+
+- The player picks which old game to go on from: the one played last was never stored. That game's lander keeps its hold
+  and locker; the others' go to the stores. The dead stay where they lie. If nobody is alive anywhere, a new crew of two
+  takes over and every base is kept.
+- Past 1,024 loose things on one planet, the oldest go to the mothership's stores. Nothing is lost.
+- A new journey starts aboard the mothership with a crew of two.
+- Each base keeps its own mule. At a place with nothing built, the mule goes back into the ship when you leave.
+- The builder is unloaded at once only at a planet's first place, elsewhere once something is built there.
+- Docking also fills the power reserve and the suit.
+- The place the ship stands at stays the place you are at, with nothing built there too.
+
+### Settled while building part 3
+
+- A base is run through its time away in small pieces between pictures, so nothing stutters. A minute in which nothing
+  changes lets it skip ten.
+
+### Settled while building part 4
+
+- The fuel maker has a tank of its own: 400 kg, about 25 minutes of play at 5 kW. It fills it with no ship there, and its
+  hose fills a ship within 15 m.
+- Called fuel lands 35 to 95 m away and is fetched on foot: E at the canister, then it pours in once you are back aboard.
+- The call works whenever the tank is too low to get up, with a fuel maker near by too.
 
 ## Touching down
 

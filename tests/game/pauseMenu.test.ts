@@ -18,13 +18,13 @@ describe('the pause menu (back and landing design, 1)', () => {
   const esc = () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' }));
   const buttons = () => [...root.querySelectorAll('button')].map((b) => b.textContent);
 
-  it('shows Resume and Back to the planets, and nothing while closed', () => {
+  it('shows Resume and Save and leave, and nothing while closed', () => {
     expect(root.hidden).toBe(true);
     expect(menu.isOpen()).toBe(false);
     menu.open();
     expect(root.hidden).toBe(false);
     expect(menu.isOpen()).toBe(true);
-    expect(buttons()).toEqual(['Resume', 'Back to the planets']);
+    expect(buttons()).toEqual(['Resume', 'Save and leave']);
   });
 
   it('resumes on Resume and leaves on Back, closing either way', () => {

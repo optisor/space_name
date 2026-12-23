@@ -581,6 +581,26 @@ describe('the base runs its power through networks', () => {
     expect(base.network.machines[1]).toEqual({ name: 'Vent tap 1', text: 'Tapping · 1.0 kW' });
   });
 
+  it('makes ship\'s fuel from water, kilo for kilo, until its tank is full; it is saved (flight design, part 4)', () => {
+    const base = new Base(), F = T.fuelMaker;
+    const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    const id = base.add({ kind: 'fuelmaker', x: 10.5, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
+    base.addWire(solar, base.addPole({ x: 7, y: 0, z: -2, bracket: false, fromKit: true }).id);
+    base.step(1, 1, () => 0);
+    expect([base.shipFuel, base.machineState(id)]).toEqual([0, 'noWater']);
+    base.water = 1000;
+    base.step(1, 1, () => 0);
+    expect(base.shipFuel).toBeCloseTo((2 * H) / F.kWhPerKg, 9);
+    expect(base.water + base.shipFuel).toBeCloseTo(1000, 9);
+    expect(base.network.machines[1]).toEqual({ name: 'Fuel maker 1', text: 'Making fuel · 2.0 kW' });
+    expect(Base.fromJSON(JSON.parse(JSON.stringify(base.toJSON()))).shipFuel).toBe(base.shipFuel);
+    base.step(1, 0, () => 0);
+    expect(base.machineState(id)).toBe('noPower');
+    base.shipFuel = F.tankKg;
+    base.step(1, 1, () => 0);
+    expect([base.shipFuel, base.machineState(id)]).toEqual([F.tankKg, 'fuelFull']);
+  });
+
   it('stops a vent tap at its Stop at share of the water store', () => {
     const base = new Base();
     const solar = base.add({ kind: 'solar', x: 0, y: 0.2, z: 0, yaw: 0, legs: [...LEGS] }).id;
