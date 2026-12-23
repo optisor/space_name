@@ -1,0 +1,49 @@
+{
+  "board": "flight",
+  "answers": [
+    {
+      "question": "From where do you fly?",
+      "pick": "A",
+      "choice": "A. Both, V switches (recommended)",
+      "note": ""
+    },
+    {
+      "question": "How much does the ship help you steer?",
+      "pick": "C",
+      "choice": "C. No help",
+      "note": ""
+    },
+    {
+      "question": "Where may you set down?",
+      "pick": "A",
+      "choice": "A. Anywhere flat enough (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Today every landing zone is a separate game. What should flying join together?",
+      "pick": "A",
+      "choice": "A. One journey through everything (recommended)",
+      "note": ""
+    },
+    {
+      "question": "What does a base do while you are away?",
+      "pick": "C",
+      "choice": "C. Everything keeps working",
+      "note": ""
+    },
+    {
+      "question": "What about fuel?",
+      "pick": "A",
+      "choice": "A. One tank, down and up (recommended)",
+      "note": "A and B. "
+    },
+    {
+      "question": "What happens when you hit the ground too hard?",
+      "pick": "A",
+      "choice": "A. It depends how hard (recommended)",
+      "note": ""
+    }
+  ],
+  "note": "I also want multiple types of ships, we start with a basic one and work our way up (buy and upgrade)\n",
+  "sent": "2026-12-23T16:56:12.992Z"
+}
