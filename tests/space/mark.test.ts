@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { herFrame, NO_STEPS } from '../../src/data/prices';
 import { Cockpit } from '../../src/space/cockpit';
-import { cruiseOf, need } from '../../src/space/guide';
+import { cruiseOf, need, ON_COURSE } from '../../src/space/guide';
 import { crossArm, Given, markArm, turnArrow } from '../../src/space/mark';
 import type { Seen, SpaceView } from '../../src/space/spaceView';
 import { bodyOf } from '../../src/space/system';
@@ -89,7 +89,8 @@ describe('the mark in the window', () => {
         // As a real camera does, what is behind her comes out mirrored through the middle.
         const k = (v.z > 0 ? -500 : 500) / Math.max(0.05, Math.abs(v.z));
         out.x = 400 + v.x * k;
-        out.y = 300 - v.y * k;
+        // Ahead is over the screens: the camera's view is offset, as in the game.
+        out.y = 300 - 600 * 0.13 - v.y * k;
         out.back = v.z > 0;
         return out;
       },
@@ -97,10 +98,10 @@ describe('the mark in the window', () => {
     const q = (sel: string) => host.querySelector<SVGElement>(sel)!;
     const shown = (sel: string) => q(sel).style.display !== 'none';
     const want = () => need(y, cruiseOf(y, 'fast'));
-    /** Her nose `deg` off the push, turned about her up. */
-    const point = (deg: number) => {
+    /** Her nose `deg` off the push, turned about her up, or about her side. */
+    const point = (deg: number, about: [number, number, number] = [0, 1, 0]) => {
       y.q.setFromUnitVectors(new THREE.Vector3(0, 0, -1), want().dir);
-      y.q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(deg)));
+      y.q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...about), THREE.MathUtils.degToRad(deg)));
     };
     const update = (dt = 0.05) => c.update(dt, y, view, 0, false);
     const path = (sel: string) => q(`${sel} path`).getAttribute('d')!;
@@ -131,13 +132,62 @@ describe('the mark in the window', () => {
     }
   });
 
+  it('points the arrow up or down, in front of her and behind, however little', () => {
+    const { q, point, update } = setup();
+    const turn = () => Number(/rotate\((-?[\d.]+)\)/.exec(q('.sp-turn').getAttribute('transform')!)![1]);
+    // Nose under the push: up. And over it: down. At 175 it is behind, all but straight.
+    for (const deg of [40, 140, 175]) {
+      point(-deg, [1, 0, 0]);
+      update();
+      expect(turn()).toBeCloseTo(-90, 0);
+      point(deg, [1, 0, 0]);
+      update();
+      expect(turn()).toBeCloseTo(90, 0);
+    }
+  });
+
+  it('brings the crosshair to the mark just as the mark goes', () => {
+    const { y, c, q, shown, point, update, path, want } = setup();
+    point(0);
+    const n = want();
+    // All but on course, with a push given.
+    y.v.addScaledVector(n.dir, n.size - ON_COURSE - 1e-6);
+    (c as unknown as { given: Given }).given.value = 0.4;
+    y.burning = true;
+    update(0);
+    expect(shown('.sp-push')).toBe(true);
+    const arm = (sel: string) => Number(/H([\d.]+)M0/.exec(path(sel))![1]);
+    expect(arm('.sp-nose')).toBeCloseTo(arm('.sp-push'), 1);
+    expect(arm('.sp-nose')).toBeCloseTo(markArm(0.4), 0);
+    expect(q('.sp-nose path').getAttribute('d')).toContain(`V${arm('.sp-push')}`);
+  });
+
+  it.each(['the tank is empty', 'the tug is coming'])('shows the plain crosshair alone when %s', (why) => {
+    const { y, c, shown, point, update, path } = setup();
+    if (why === 'the tank is empty') y.fuel = 0;
+    else y.tug = 600;
+    const drawn: string[] = [];
+    const ctx: Record<string, unknown> = new Proxy({}, {
+      get: (t: Record<string, unknown>, k: string) => (k in t ? t[k] : () => k === 'stroke' && drawn.push(ctx.strokeStyle as string)),
+    });
+    (c as unknown as { map: unknown }).map = ctx;
+    for (const deg of [0, 120]) {
+      point(deg);
+      update();
+      expect(shown('.sp-turn')).toBe(false);
+      expect(shown('.sp-push')).toBe(false);
+      expect(path('.sp-nose')).toBe(PLAIN);
+    }
+    expect(drawn).not.toContain('#7ff3ff');
+  });
+
   it('shows the mark and no arrow within 10 degrees, and the crosshair grows while she burns', () => {
     const { y, shown, point, update, path, want } = setup();
     point(5);
     update();
     expect(shown('.sp-turn')).toBe(false);
     expect(shown('.sp-push')).toBe(true);
-    expect(path('.sp-push')).toContain(`M8 0H${markArm(want().size).toFixed(1)}`);
+    expect(path('.sp-push')).toContain(`M8 0H${markArm(want().size - ON_COURSE).toFixed(1)}`);
     expect(path('.sp-nose')).toBe(PLAIN);
     y.burning = true;
     update(1);

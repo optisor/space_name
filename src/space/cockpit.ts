@@ -232,11 +232,16 @@ export class Cockpit {
 
   /** The turn arrow, or the mark on the crosshair once her nose is near the push she needs. */
   private guide(dt: number, y: Voyage, view: SpaceView, nx: number, ny: number, nz: number): void {
-    const n = need(y, cruiseOf(y, this.auto ?? 'fast'), this.lack), on = n.size < ON_COURSE;
+    const n = need(y, cruiseOf(y, this.auto ?? 'fast'), this.lack);
+    // With no push to be had there is none to show.
+    if (y.fuel <= 0 || y.tug !== null) n.size = 0;
+    const on = n.size < ON_COURSE, still = Math.max(0, n.size - ON_COURSE);
     this.given.step(dt, y.burning, y.push, on);
     const d = n.dir, angle = Math.acos(Math.max(-1, Math.min(1, d.x * nx + d.y * ny + d.z * nz)));
     const share = on ? 0 : turnArrow(angle), marked = !on && share === 0, given = marked ? this.given.value : 0;
-    this.nose.firstElementChild!.setAttribute('d', given ? cross(+crossArm(given, n.size, ARM_X).toFixed(1), +crossArm(given, n.size, ARM_Y).toFixed(1)) : PLAIN);
+    // Still to give is what is left until she is on course: the arms meet as the mark goes.
+    const own = given ? cross(+crossArm(given, still, ARM_X).toFixed(1), +crossArm(given, still, ARM_Y).toFixed(1)) : PLAIN, path = this.nose.firstElementChild!;
+    if (path.getAttribute('d') !== own) path.setAttribute('d', own);
     // Both sit at the crosshair, and go where it does.
     const at = view.see(nx, ny, nz, this.seen), x = at.x, v = at.y, gone = at.back;
     this.push.style.display = marked && !gone ? '' : 'none';
@@ -244,15 +249,15 @@ export class Cockpit {
     if (gone) return;
     const place = `translate(${x.toFixed(1)} ${v.toFixed(1)})`;
     if (marked) {
-      const arm = markArm(given + n.size).toFixed(1);
+      const arm = markArm(given + still).toFixed(1);
       this.push.setAttribute('transform', place);
       this.push.firstElementChild!.setAttribute('d', cross(+arm, +arm));
     } else if (share > 0) {
       const s = view.see(d.x, d.y, d.z, this.seen);
       let ux = s.x - x, uy = s.y - v;
       if (s.back) {
-        // Behind: its picture is mirrored through the middle. Point at the nearest edge on its side.
-        const bx = view.width / 2 - s.x, by = view.height / 2 - s.y;
+        // Behind: its picture is mirrored through the nose's point. Point at the nearest edge on its side.
+        const bx = x - s.x, by = v - s.y;
         const sideways = Math.abs(bx) * view.height >= Math.abs(by) * view.width;
         ux = sideways ? (bx < 0 ? -1 : 1) : 0;
         uy = sideways ? 0 : Math.sign(by);
@@ -402,7 +407,8 @@ export class Cockpit {
     // The push she needs, from her.
     const { dir, size } = this.lack;
     if (size < ON_COURSE || !(dir.x || dir.z)) return;
-    const long = 14 + (26 * (markArm(size) - 16)) / 44;
+    // Shorter the more the push goes up or down, out of the map.
+    const long = (14 + (26 * (markArm(size) - 16)) / 44) * Math.hypot(dir.x, dir.z);
     x.save();
     x.translate(X(y.p.x), Y(y.p.z));
     x.rotate(Math.atan2(dir.z, dir.x));
