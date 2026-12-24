@@ -10,7 +10,7 @@ it.each(['storm-1002', 'giant-7', 'storm-8'])('%s is flown to with the keys, emp
   for (const to of [id, 'station']) {
     y.setTarget(bodyOf(y.bodies, to)!);
     y.leave();
-    const k = new KeyPilot(to === 'giant-1004' ? 0.7 : 1.6), t0 = y.time, tank = y.fuel;
+    const k = new KeyPilot(T.voyage.cruise[to === 'giant-1004' ? 1 : 0]), t0 = y.time, tank = y.fuel;
     let hit = '';
     while (y.mode !== 'dock' && y.mode !== 'orbit' && !hit && y.time - t0 < 1500) {
       const e = y.step(0.05, k.look(y));
