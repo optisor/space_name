@@ -1,0 +1,55 @@
+{
+  "board": "ships",
+  "answers": [
+    {
+      "question": "Where do you sell and buy?",
+      "pick": "A",
+      "choice": "A. At a trade post in space (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Do prices change?",
+      "pick": "A",
+      "choice": "A. They fall as you sell, then recover (recommended)",
+      "note": "Prices can be taken from real commodity trading, day by day from a db or from some free api"
+    },
+    {
+      "question": "Which ships can you buy?",
+      "pick": "A",
+      "choice": "A. Each has its own job (recommended)",
+      "note": "Also , motherships can be upgraded"
+    },
+    {
+      "question": "How many ships can you own?",
+      "pick": "A",
+      "choice": "A. Several, one flies at a time (recommended)",
+      "note": "As many as the mother ship allows to store"
+    },
+    {
+      "question": "How do upgrades work?",
+      "pick": "A",
+      "choice": "A. Better parts, in steps (recommended)",
+      "note": ""
+    },
+    {
+      "question": "What happens when you wreck a ship you bought?",
+      "pick": "A",
+      "choice": "A. You pay part of it to get it back (recommended)",
+      "note": "If you cant operate you lost the game (mother ship lost, all lenders lost and you have no more money, all craw dead) , you buy new things full price"
+    },
+    {
+      "question": "How should the shop look?",
+      "pick": "C",
+      "choice": "C. You walk around the ship",
+      "note": ""
+    },
+    {
+      "question": "What else begins to cost money?",
+      "pick": "C",
+      "choice": "C. A fresh start, everything has a price",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-24T14:12:37.494Z"
+}
