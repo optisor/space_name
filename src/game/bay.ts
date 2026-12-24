@@ -7,7 +7,7 @@ import { RESOURCES } from '../data/resources';
 import { RING, ROOMS, SHUT } from '../data/station';
 import { TUNING as T } from '../data/tuning';
 import { buildMothership } from '../space/models';
-import { BOARD, cardSpot, CARDS, CRATES_AT, DESK_AT, DOOR, HALL, HER_AT, HER_Z, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Target, type Thing } from './bayPlan';
+import { BOARD, cardSpot, CARDS, CRATES_AT, DESK_AT, DOOR, HALL, HER_AT, HER_Z, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
 import { buildFigure } from './figure';
 import { Input, moveInput } from './input';
 import { buildMachine } from './itemIcons';
@@ -18,6 +18,8 @@ import { herOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, 
 import { credits } from './trade';
 import { STORE_ORES } from './oreNames';
 import { herPartModel, shipPartModel } from './partModels';
+import { Crowd, type Person } from './crowd';
+import { CrowdModel } from './crowdModel';
 import { StationModel } from './stationModel';
 import { frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, walkIn, zoneAt, type Frame, type StationPlan, type Zone } from './stationPlan';
 import { thingName, timeText, workAbout, workName, type WorkDesk } from './contracts';
@@ -81,6 +83,11 @@ export class Bay {
   private readonly model = new StationModel();
   private readonly hemi = new THREE.HemisphereLight(0xdfe8f5, 0x8a8278, 1.7);
   private zone: Zone;
+  readonly crowd: Crowd;
+  readonly crowdModel: CrowdModel;
+  /** Those in your way now, as round things. */
+  private readonly inWay: Post[] = [];
+  private time = 0;
   private readonly here: Frame = { a: 0, x: 0, y: 0 };
   private readonly turn = new THREE.Quaternion();
   private shadows = true;
@@ -113,6 +120,8 @@ export class Bay {
     this.plan = planBay(host.buyer().fleet.list, host.buyer().fleet.active);
     this.station = planStation(this.plan);
     this.zone = this.station.zones.bay;
+    this.crowd = new Crowd(this.station, 11);
+    this.crowdModel = new CrowdModel(this.model.soft);
     this.work = host.work();
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true }));
     r.shadowMap.enabled = true;
@@ -131,7 +140,7 @@ export class Bay {
     this.hud.querySelector<HTMLButtonElement>('.bay-back')!.onclick = () => this.list('all');
     const s = this.scene;
     s.background = new THREE.Color(0x02030a);
-    s.add(this.hemi, this.model.root);
+    s.add(this.hemi, this.model.root, this.crowdModel.root);
     this.sun = new THREE.DirectionalLight(0xfff2dd, 1.7);
     this.sun.position.set(12, 30, 18);
     this.sun.castShadow = true;
@@ -328,6 +337,7 @@ export class Bay {
     this.dots.length = 0;
     this.plan = planBay(b.fleet.list, b.fleet.active);
     this.station = planStation(this.plan);
+    this.crowd.setPlan(this.station);
     this.zone = zoneAt(this.station, this.at);
     if (this.plan.out) this.steps(this.plan.out, g);
     for (const p of this.plan.ships) {
@@ -577,6 +587,7 @@ export class Bay {
       }
       this.v.x = this.v.z = 0;
       this.refresh();
+      this.crowd.settle(stationHour(this.host.clock()));
       this.canvas.style.display = 'block';
       this.shownNow = true;
       this.last = performance.now();
@@ -657,12 +668,15 @@ export class Bay {
       cam.updateProjectionMatrix();
     }
     this.host.pass(dt);
+    this.time += dt;
+    const hour = stationHour(this.host.clock());
+    this.crowd.step(dt, hour, this.at);
     if (input) {
       const m = moveInput(input.frameHeld(), this.yaw), l = Math.hypot(m.forward, m.strafe) || 1, speed = m.run ? O.run : O.walk, c = Math.cos(this.yaw), s = Math.sin(this.yaw), k = 1 - Math.exp(-O.accel * dt);
       this.v.x += (((m.strafe * c - m.forward * s) / l) * speed - this.v.x) * k;
       this.v.z += (((-m.strafe * s - m.forward * c) / l) * speed - this.v.z) * k;
       const x0 = this.at.x, z0 = this.at.z;
-      walkIn(this.station, this.at, this.v.x * dt, this.v.z * dt, O.radius);
+      walkIn(this.station, this.at, this.v.x * dt, this.v.z * dt, O.radius, true, this.crowd.inWay(this.at, dt, this.inWay));
       input.endFrame();
       this.stepped += Math.min(1, Math.hypot(this.at.x - x0, this.at.z - z0));
     }
@@ -680,11 +694,20 @@ export class Bay {
     cam.updateMatrixWorld();
     // What is looked at is found on the flat plan.
     const cp = Math.cos(this.pitch), flat = [this.at.x, eye, this.at.z] as const;
-    this.target = lookedAt(zone.targets, flat, [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]);
+    const near = this.crowd.near(this.at, 3.2).map((p): Target => {
+      const up = -0.42 * p.sat;
+      return { thing: { kind: 'person', id: p.n }, lo: [p.x - 0.27, 0.1, p.z - 0.27], hi: [p.x + 0.27, 1.82 * p.looks.tall + up, p.z + 0.27], reach: 3 };
+    });
+    this.target = lookedAt(near.length ? [...near, ...zone.targets] : zone.targets, flat, [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]);
+    this.crowdModel.update(this.crowd.people, this.station, this.at, { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) }, this.time);
+    // The lamps are turned down for the station's night.
+    const light = lampsAt(hour);
+    this.hemi.intensity = 1.7 * light;
+    this.sun.intensity = 1.7 * light;
     this.model.sky.rotation.z += dt * 0.012;
     this.model.holo.children[0]?.rotateY(dt * 0.5);
     this.model.sight(zone.id, zone.s ?? this.at.x);
-    const place = this.hud.querySelector('.bay-place')!, text = `${zone.name} · ${hourText(stationHour(this.host.clock()))}`;
+    const place = this.hud.querySelector('.bay-place')!, text = `${zone.name} · ${hourText(hour)}`;
     if (place.textContent !== text) place.textContent = text;
     for (const { o, t } of this.dots) {
       if (!(o.visible = zone.id === 'bay')) continue;
@@ -729,7 +752,8 @@ export class Bay {
         return this.onAway();
       case 'smith': return this.nextBench();
       case 'bed': return this.sleep();
-      case 'shut': case 'map': case 'gate': case 'person': return;
+      case 'person': return this.greet(this.crowd.people[t.id]);
+      case 'shut': case 'map': case 'gate': return;
     }
     if (t.kind === 'card' || t.kind === 'job') {
       const f = this.faceOf(t);
@@ -748,6 +772,11 @@ export class Bay {
     this.host.bought();
     this.say(`${o.name} bought for ${credits(o.cost!)}`, false);
     this.refresh();
+  }
+
+  /** A word with somebody. Conversations will begin here (station design, "Talking"). */
+  private greet(p: Person): void {
+    this.say(`“${this.crowd.greet(p)}”`, false);
   }
 
   /** The mechanic lays out the parts of the next of your shuttles. */
@@ -773,6 +802,7 @@ export class Bay {
     const dark = this.hud.querySelector<HTMLElement>('.bay-dark')!;
     dark.classList.add('on');
     setTimeout(() => dark.classList.remove('on'), 700);
+    this.crowd.settle(stationHour(this.host.clock()));
     this.refresh();
     this.say(`You slept eight hours. It is ${hourText(stationHour(this.host.clock()))}`, false);
   }
@@ -788,7 +818,7 @@ export class Bay {
       m.position.set(f.x - Math.sin(f.a) * y, f.y + Math.cos(f.a) * y, (t.lo[2] + t.hi[2]) / 2);
       m.rotation.z = f.a;
     }
-    const key = t ? `${JSON.stringify(t.thing)}${b.market.money}${this.benchOf}` : `none${b.market.money}`;
+    const key = t ? `${JSON.stringify(t.thing)}${b.market.money}${this.benchOf}${t.thing.kind === 'counter' || t.thing.kind === 'smith' ? this.crowd.isAt('mara', 'trade-counter') || this.crowd.isAt('tomas', 'shop-counter') : ''}` : `none${b.market.money}`;
     if (key === this.plate) return;
     this.plate = key;
     this.hud.querySelector('.bay-money')!.textContent = credits(b.market.money);
@@ -801,8 +831,13 @@ export class Bay {
     switch (t.kind) {
       case 'desk': return '<b>The desk</b><p>Sell what is in her hold, and undock</p><u>E: open</u>';
       case 'aboard': return '<b>Your ship</b><p>It takes you over to her, and she undocks</p><u>E: go aboard and fly</u>';
-      case 'counter': return '<b>The trader</b><p>Buys ore and goods at the day\'s prices</p><u>E: sell</u>';
-      case 'smith': return `<b>The mechanic</b><p>The benches hold the parts of the ${esc(SHIPS[this.bench().id].name)}</p><u>E: ${b.fleet.list.filter((s) => !s.wrecked).length > 1 ? 'another of your shuttles' : 'ask'}</u>`;
+      // The scales and the benches do without those who mind them, or a night would shut the shop.
+      case 'counter': return `<b>${this.crowd.isAt('mara', 'trade-counter') ? 'Mara Voss, trader' : 'The scales'}</b><p>${this.crowd.isAt('mara', 'trade-counter') ? 'Buys ore and goods at the day\'s prices' : 'Nobody is behind the counter; the scales pay the same'}</p><u>E: sell</u>`;
+      case 'person': {
+        const p = this.crowd.people[t.id];
+        return p.who ? `<b>${esc(p.who.name)}</b><p>${esc(p.who.role)}</p><u>E: greet</u>` : '<b>Somebody of the station</b><u>E: greet</u>';
+      }
+      case 'smith': return `<b>${this.crowd.isAt('tomas', 'shop-counter') ? 'Tomas Okoro, mechanic' : 'The workshop\'s counter'}</b><p>The benches hold the parts of the ${esc(SHIPS[this.bench().id].name)}</p><u>E: ${b.fleet.list.filter((s) => !s.wrecked).length > 1 ? 'another of your shuttles' : 'ask'}</u>`;
       case 'bed': return `<b>Your bed</b><p>It is ${hourText(stationHour(this.host.clock()))}. Bases work on while you sleep, and work you took on does not wait</p><u>E: sleep eight hours</u>`;
       case 'map': return '<b>The station</b><p>One street, all the way round: 290 m</p>';
       case 'shut': return `<b>${esc(t.name)}</b><p>${esc(SHUT.find((d) => d.name === t.name)?.says ?? 'Shut')}</p>`;
@@ -827,6 +862,11 @@ export class Bay {
   }
 }
 
+/** How bright the lamps are: full by day, lower between ten in the evening and six. */
+export function lampsAt(hour: number): number {
+  const night = hour >= 22 || hour < 5 ? 1 : hour >= 21 ? hour - 21 : hour < 6 ? 6 - hour : 0;
+  return 1 - 0.38 * night;
+}
 const AXIS = new THREE.Vector3(0, 0, 1), EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 /** What is looked at without a frame round it. */
 const PLAIN = new Set<Thing['kind']>(['desk', 'counter', 'smith', 'aboard', 'shut', 'map', 'gate', 'person']);

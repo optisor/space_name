@@ -1,7 +1,7 @@
 # The station on foot, and its people
 
 Date: 2026-12-24
-Status: designed; built after contracts
+Status: parts 1 and 2 built on branch `station`; parts 3 to 5 designed
 Storyboard: [station-mockup.html](../storyboards/station-mockup.html), answers in
 [station.json](../storyboards/answers/station.json). Builds on [ships-and-money.md](ships-and-money.md) (the bay) and
 [contracts.md](contracts.md) (the work, whose cards people can hand out too).
@@ -74,6 +74,29 @@ Everything the answers don't settle is a ruling, open to change.
 - After the docking film you stand in the bay beside your ship. No screen comes first.
 - **Tab** opens the quick list: the docked screen of today, with selling, loading, the tank and "Undock and fly".
 - On foot you leave by your ship's door in the bay.
+
+## Settled while building
+
+Parts 1 and 2. Rulings, open to change:
+
+- **One flat plan:** all logic is on a flat map in the bay's own frame (`stationPlan.ts`): x along the ring, z across.
+  Only the picture is bent. A room is flat and level with its door; the street follows the ring. The rooms, what
+  stands in them, doors, signs and stalls are data (`data/station.ts`).
+- **Your ship's door** is the lit ladder at the shuttle that flies next: E there undocks. Esc, once the mouse is free,
+  opens the quick list as Tab does; Tab or Esc closes it again.
+- **The trader's counter** opens only what can be sold. **The workshop** has no list: a shuttle's five parts lie on
+  benches on the left, the mothership's four on the right, with prices. E at the mechanic lays out the parts of
+  another of your shuttles; the one they are for hangs in light over the middle.
+- **Counters never shut:** the trader and the mechanic keep hours, the scales and the benches do not.
+- **The station's clock** is the journey's; a journey begins at 09:00. Time goes by while you walk there, second by
+  second, as on the ground (before, it stood still in the bay). Lamps are lower from ten in the evening to six.
+- **The bed** lets eight hours pass, which is safe: bases run through them when you next come by (eight hours at most,
+  as after a flight), prices and the board go by the clock. Work that would run out is asked about first.
+- **Homes** are two passages people come out of and go into; you stop at the gate. Six more doors are shut and say why.
+- **Signs** are boards that stay as they hang; none turns to you. Names are shown on the plate below, not in the air.
+- **The crowd** (`crowd.ts`, `data/people.ts`): 15 named and 65 others, 26 out at night. Who comes no nearer to where
+  they go for 3 s walks through what holds them; who has nowhere to step lets you through after a moment.
+- Until part 3, E at somebody gets one line. The wall in your room has empty frames, the clinic treats nobody.
 
 ## Parts of the work
 

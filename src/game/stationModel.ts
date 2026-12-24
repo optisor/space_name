@@ -402,10 +402,12 @@ export class StationModel {
   readonly holo = new THREE.Group();
   /** On the trader's wall: today's prices. */
   readonly prices: { canvas: HTMLCanvasElement; map: THREE.CanvasTexture };
+  /** A soft round dark, for what stands on a floor. */
+  readonly soft: THREE.Texture;
   private readonly mats: Record<Kind, THREE.Material>;
 
   constructor() {
-    const soft = board(64, 64, (g) => {
+    const soft = this.soft = board(64, 64, (g) => {
       const r = g.createRadialGradient(32, 32, 4, 32, 32, 32);
       r.addColorStop(0, 'rgba(0,0,0,.62)');
       r.addColorStop(0.55, 'rgba(0,0,0,.4)');
@@ -543,9 +545,9 @@ export class StationModel {
       b.box(W + 0.6, 0.03, 0.06, x, 3.57, face + out * 0.8, 0xfff1d8, { kind: 'glow' });
     } else {
       for (const q of [-1, 1]) {
-        b.box(W / 2 - 0.02, H, 0.1, x + (q * W) / 4, H / 2, face - out * 0.06, 0x7a8390);
-        b.box(W / 2 - 0.4, 0.8, 0.12, x + (q * W) / 4, 1.9, face - out * 0.06, 0x59616d);
-        for (let i = 0; i < 4; i++) b.box(W / 2 - 0.4, 0.05, 0.13, x + (q * W) / 4, 0.4 + i * 0.22, face - out * 0.06, 0x59616d);
+        b.box(W / 2 - 0.02, H, 0.1, x + (q * W) / 4, H / 2, face - out * 0.02, 0x7a8390);
+        b.box(W / 2 - 0.4, 0.8, 0.12, x + (q * W) / 4, 1.9, face - out * 0.01, 0x59616d);
+        for (let i = 0; i < 4; i++) b.box(W / 2 - 0.4, 0.05, 0.13, x + (q * W) / 4, 0.4 + i * 0.22, face - out * 0.01, 0x59616d);
       }
       b.box(0.16, 0.16, 0.05, x + W / 2 + 0.42, 1.35, face + out * 0.03, 0xff6a5a, { kind: 'glow' });
     }
