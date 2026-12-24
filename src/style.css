@@ -49,6 +49,20 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .panel.station { width: min(980px, 97vw); margin: auto 0 26px; }
 #menu .dock-cols { display: grid; grid-template-columns: 1fr 1fr 210px; gap: 20px; align-items: start; }
 #menu .dock-cols .go { margin-top: 14px; }
+#menu .ship-top .money { color: #ffd27a; font-size: 18px; white-space: nowrap; }
+#menu .wares-head { margin: 14px 0 6px; }
+#menu .wares { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; max-height: 210px; overflow: auto; }
+#menu .wares p { grid-column: 1 / -1; margin: 0; }
+#menu .wares button { padding: 8px; color: inherit; font: inherit; text-align: center; background: #171b28; border: 1px solid #262c3d; border-radius: 8px; cursor: pointer; }
+#menu .wares button:hover { border-color: #ffd27a; }
+#menu .wares img, #menu .wares button > i { display: block; width: 54px; height: 54px; margin: 0 auto 2px; object-fit: contain; }
+#menu .wares b, #menu .wares span, #menu .wares small { display: block; }
+#menu .wares span, #menu .wares small { font-size: 12px; color: #a9b0c2; }
+#menu .wares u { display: block; height: 4px; margin: 5px 0 2px; background: #262c3d; border-radius: 2px; overflow: hidden; }
+#menu .wares u i { display: block; height: 100%; background: #4fd27a; }
+#menu .wares u.low i { background: #ff9a5a; }
+#menu .wares em { display: block; margin-top: 5px; color: #ffd27a; font-style: normal; font-weight: 600; }
+#menu .source { margin: 8px 0 0; font-size: 11px; }
 #menu .map-wait { position: absolute; left: 0; right: 0; top: 46%; margin: 0; text-align: center; color: #8f98ac; }
 #menu .map-wait[hidden] { display: none; }
 #menu .ship-side > b { display: block; font-size: 18px; }

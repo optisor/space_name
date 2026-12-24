@@ -83,6 +83,7 @@ import { HelmetLamp } from './helmetLamp';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
 import { boards, equipStores, portGround, portHint, screenHint, whatE } from './loadingPort';
+import { Market } from './market';
 import { buildLander, fitPort, setLegs, shipTurn } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
 import type { ArmInput, ArmPoint, ArmPose } from './machineArm';
@@ -822,6 +823,7 @@ export class GameSession {
     this.stores = new Cargo(T.voyage.hold);
     this.stores.stacks.push(...j.stores.stacks);
     this.station = j.station;
+    this.market = j.market;
     this.lander = new Lander(j.ship.at);
     this.lander.hold = j.hold;
     this.lander.locker = j.locker;
@@ -868,6 +870,8 @@ export class GameSession {
   }
   /** What lies at the station. */
   station = new Cargo(Infinity);
+  /** Money, and what the station pays. */
+  market = new Market(0);
   private voyage = new Voyage([], () => 0);
   /** The mothership's stores, and what is on the lander, while aloft. */
   get loads(): { stores: Cargo; hold: Cargo; locker: Cargo } {
@@ -5535,7 +5539,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market,
     });
   }
 

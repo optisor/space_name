@@ -8,6 +8,7 @@ import { bodyFrom, bodyJSON, Crew, type Body } from './crew';
 import { itemToJSON, packIdsIn } from './equipment';
 import { Gear } from './gear';
 import type { SavedGroundItem } from './groundItems';
+import { Market } from './market';
 import { Mule } from './mule';
 import { Oxygen } from './oxygen';
 import { decorOf, MAX_CLOCK, savedDrops, savedGroundItems } from './save';
@@ -49,6 +50,8 @@ export interface JourneyRecord {
   voyage: VoyageRecord | null;
   /** What lies at the station. */
   station: Cargo;
+  /** Money, and what the station pays. */
+  market: Market;
 }
 
 /** A base and what belongs to it: its mule, the lost round it, the marks of its landers, and the journey's clock when its machines last ran. */
@@ -88,7 +91,7 @@ const bool = (v: unknown): boolean => {
 
 export function encodeJourney(r: JourneyRecord): Uint8Array {
   return text({
-    ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
+    ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), market: r.market.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
     oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
   });
 }
@@ -106,6 +109,7 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
       stores: Cargo.fromJSON(o.stores), hold: Cargo.fromJSON(o.hold), locker: Cargo.fromJSON(o.locker), oxygen: Oxygen.fromJSON(o.oxygen),
       shipAir: ShipAir.fromJSON(o.shipAir), ship: ShipState.fromJSON(o.ship), chargeSize,
       voyage: o.voyage == null ? null : voyageRecord(o.voyage), station: o.station === undefined ? new Cargo(Infinity) : Cargo.fromJSON(o.station),
+      market: o.market === undefined ? Market.begin(0.5) : Market.fromJSON(o.market),
     };
     // Every pack an item refers to is owned, and is in one place.
     const owned = new Set(r.gear.packs.map((p) => p.id));

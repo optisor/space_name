@@ -225,7 +225,7 @@ async function begin(clear = false): Promise<void> {
   } catch (err) {
     return title(`The old journey could not be deleted: ${errText(err)}`);
   }
-  take(newJourney());
+  take(newJourney(Math.random()));
   session.saveNow();
   aboardHer('Your crew is ready, and the tank is full');
 }
@@ -308,7 +308,7 @@ function behind(): void {
 /** Docked: her hold, the station's store, and the way out (space flight design, part 3). */
 function station(note: string): void {
   behind();
-  const s = new StationScreen(menu, { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), pictures }, note);
+  const s = new StationScreen(menu, { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), pictures }, note);
   s.onLeave = () => void leave();
   s.onAway = () => void fly();
 }

@@ -1,9 +1,10 @@
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import type { PlanetData } from '../planetgen/generate';
 import { waterOf } from './baseCost';
-import type { Cargo } from './cargo';
+import { sameItem, type Cargo } from './cargo';
 import { DescentMap, placeWords, type DescentPlaces } from './descentMap';
 import type { BlockIcons, Icons, OreIcons } from './itemIcons';
+import { monthOf, type Market } from './market';
 import { formatMass, type ItemKind } from './mass';
 import { STORE_ORES } from './oreNames';
 import { itemColour, itemName } from './pickup';
@@ -49,6 +50,35 @@ export const moveGoods = (from: Cargo, to: Cargo): number => {
   return kg - from.kg();
 };
 
+/** One thing the station buys: how much of it there is in all the stores, and what it brings. */
+export interface Ware { item: ItemKind; count: number; kg: number; /** cr for the next tonne, and for all of it. */ price: number; all: number; /** The price against one nobody has sold into, 0 to 1. */ standing: number }
+/** What there is to sell in some stores, the dearest load first. */
+export function waresIn(stores: readonly Cargo[], market: Market, clock: number): Ware[] {
+  const out: Ware[] = [];
+  for (const s of stores.flatMap((c) => c.stacks)) {
+    const price = market.price(s.item, clock, STORE_ORES), had = out.find((w) => sameItem(w.item, s.item));
+    if (had) {
+      had.count += s.count;
+      had.kg += s.kg;
+    } else if (price > 0) out.push({ item: s.item, count: s.count, kg: s.kg, price, all: 0, standing: market.standing(s.item, clock, STORE_ORES) });
+  }
+  for (const w of out) w.all = market.quote(w.item, w.kg, clock, STORE_ORES);
+  return out.sort((a, b) => b.all - a.all);
+}
+/** Sells up to `n` of an item out of the stores, the first ones first; returns the cr it brought. */
+export function sellWare(stores: readonly Cargo[], item: ItemKind, n: number, market: Market, clock: number): number {
+  let cr = 0;
+  for (const c of stores) {
+    const i = c.stacks.findIndex((s) => sameItem(s.item, item));
+    if (i < 0 || n <= 0) continue;
+    const k = Math.min(n, c.stacks[i].count);
+    cr += market.sell(c, i, k, clock, STORE_ORES);
+    n -= k;
+  }
+  return cr;
+}
+export const credits = (cr: number): string => `${Math.floor(cr + 1e-6).toLocaleString('en-US')} cr`;
+
 export interface Pictures { blocks: BlockIcons; ores: OreIcons; items: Icons }
 /** What her screen shows of herself, and may do with her. */
 export interface HerSelf { fuel: number; tank: number; reach: number; addFuel(t: number): void }
@@ -74,14 +104,15 @@ const MAN = '<svg viewBox="0 0 20 24" width="17" height="20" aria-hidden="true">
 const men = (n: number) => `<span class="crew" title="${n} of the crew alive">${MAN.repeat(n)}</span>`;
 const bar = (key: string) => `<div class="hold-bar" data-bar="${key}"><i></i></div>`;
 
+const pictureOf = (pictures: Pictures, it: ItemKind): string =>
+  it.kind === 'block' ? pictures.blocks[it.material] ?? '' : it.kind === 'item' ? pictures.items[it.id] : pictures.ores[STORE_ORES[it.slot - 1]] ?? '';
+
 /** Fills a box with a picture for each stack; a click moves one, with Shift ten, a right click all of it. */
 function fillTiles<K extends string>(el: HTMLElement, pictures: Pictures, from: { cargo: Cargo; key: K }[], none: string, move: (key: K, i: number, n: number) => void): void {
-  const picture = (it: ItemKind): string =>
-    it.kind === 'block' ? pictures.blocks[it.material] ?? '' : it.kind === 'item' ? pictures.items[it.id] : pictures.ores[STORE_ORES[it.slot - 1]] ?? '';
   const list = from.flatMap(({ cargo, key }) => cargo.stacks.map((s, i) => ({ s, i, key })));
   list.sort((x, y) => RANK[x.s.item.kind] - RANK[y.s.item.kind] || itemName(x.s.item, STORE_ORES).localeCompare(itemName(y.s.item, STORE_ORES)));
   el.innerHTML = list.map(({ s }) => {
-    const src = picture(s.item), name = itemName(s.item, STORE_ORES);
+    const src = pictureOf(pictures, s.item), name = itemName(s.item, STORE_ORES);
     return `<button type="button" title="${esc(name)} · ${s.count} · ${formatMass(s.kg)}">${src ? `<img src="${src}" alt="">` : `<i style="background:${css(itemColour(s.item, STORE_ORES))}"></i>`}<b>${s.count}</b><small>${esc(name.replace(/ (block|ore)$/, ''))}</small></button>`;
   }).join('') || `<p class="muted">${none}</p>`;
   el.querySelectorAll<HTMLButtonElement>('button').forEach((b, n) => {
@@ -222,7 +253,7 @@ export class Mothership {
   }
 }
 
-export interface StationHost { stores: Cargo; station: Cargo; crew: number; her: HerSelf; changed(): void; pictures: Pictures }
+export interface StationHost { stores: Cargo; station: Cargo; crew: number; her: HerSelf; market: Market; clock(): number; changed(): void; pictures: Pictures }
 
 /** Docked at the station (space flight design, part 3): what is in her hold, what lies here, and the way out. */
 export class StationScreen {
@@ -231,7 +262,7 @@ export class StationScreen {
 
   constructor(private readonly root: HTMLElement, private readonly host: StationHost, note: string) {
     root.innerHTML = `<div class="panel ship station">
-      <div class="ship-top"><h1>Docked at the station</h1>${men(host.crew)}
+      <div class="ship-top"><h1>Docked at the station</h1>${men(host.crew)}<b class="money" data-is="money"></b>
         <p class="muted" data-note></p><button type="button" class="link" data-leave>Save and leave</button></div>
       <div class="dock-cols">
         <div><h3>In her hold <span class="muted" data-is="hold"></span></h3>${bar('hold')}<div class="tiles" data-stores></div>
@@ -240,7 +271,10 @@ export class StationScreen {
           <p class="muted">Click to move one · Shift 10 · right-click all</p></div>
         <div><h3>Her tank <span class="muted" data-is="tank"></span></h3>${bar('tank')}
           <button type="button" class="go" data-away>Undock and fly</button></div>
-      </div></div>`;
+      </div>
+      <h3 class="wares-head">The station buys <span class="muted">click to sell all of it · Shift 10 · real prices of <span data-is="month"></span></span></h3>
+      <div class="wares" data-wares></div>
+      <p class="muted source">Prices: World Bank Commodity Price Data (The Pink Sheet), CC BY 4.0, changed for the game</p></div>`;
     root.hidden = false;
     root.classList.add('clear');
     this.q('[data-note]').textContent = note;
@@ -271,6 +305,26 @@ export class StationScreen {
     fillTiles(this.q('[data-station]'), pictures, [{ cargo: station, key: 'station' }], 'Nothing yet', move(station, stores));
     drawHer(this.root, stores, her);
     this.q('[data-is="station"]').textContent = formatMass(station.kg());
+    this.wares();
     this.q<HTMLButtonElement>('[data-all]').disabled = stores.stacks.every((s) => s.item.kind === 'item');
+  }
+
+  /** What the station buys of all there is here, each with its picture and price. */
+  private wares(): void {
+    const { stores, station, market, pictures } = this.host, clock = this.host.clock(), from = [station, stores], list = waresIn(from, market, clock), box = this.q('[data-wares]');
+    this.q('[data-is="money"]').textContent = credits(market.money);
+    this.q('[data-is="month"]').textContent = monthOf(market.day(clock));
+    box.innerHTML = list.map((w) => {
+      const src = pictureOf(pictures, w.item), low = Math.round((1 - w.standing) * 100), name = itemName(w.item, STORE_ORES);
+      return `<button type="button">${src ? `<img src="${src}" alt="">` : `<i style="background:${css(itemColour(w.item, STORE_ORES))}"></i>`}
+        <b>${esc(name.replace(/ (block|ore)$/, ''))}</b><span>${formatMass(w.kg)} · ${w.price.toFixed(1)} cr a tonne</span>
+        <u class="${low >= 10 ? 'low' : ''}"><i style="width:${Math.round(w.standing * 100)}%"></i></u><small>${low >= 1 ? `${low}% down from your sales` : 'Full price'}</small><em>Sell for ${credits(w.all)}</em></button>`;
+    }).join('') || '<p class="muted">Nothing aboard that it buys. Bring ore, bricks, glass or cut stone.</p>';
+    box.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => (b.onclick = (e) => {
+      const w = list[i], cr = sellWare(from, w.item, e.shiftKey ? 10 : Infinity, market, this.host.clock());
+      this.q('[data-note]').textContent = `${itemName(w.item, STORE_ORES)} sold for ${credits(cr)}.`;
+      this.host.changed();
+      this.tiles();
+    }));
   }
 }

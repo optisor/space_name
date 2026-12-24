@@ -191,3 +191,19 @@ describe('the games from before as one journey', () => {
     expect(decodeGround((await ds.loadRecord(DigStore.groundKey(moon.meta.id)))!).sites[0].bodies.length).toBeGreaterThan(0);
   });
 });
+
+describe('money in the journey', () => {
+  it('is saved, and an older journey begins with none, at the same prices every time', async () => {
+    const { newJourney } = await import('../../src/game/joinGames');
+    const j = newJourney(0.3);
+    j.market.money = 1234.5;
+    const back = decodeJourney(encodeJourney(j));
+    expect(back.market.money).toBe(1234.5);
+    expect(back.market.start).toBe(j.market.start);
+    const old = JSON.parse(new TextDecoder().decode(encodeJourney(j))) as Record<string, unknown>;
+    delete old.market;
+    const bytes = new TextEncoder().encode(JSON.stringify(old)), a = decodeJourney(bytes), b = decodeJourney(bytes);
+    expect(a.market.money).toBe(0);
+    expect(a.market.toJSON()).toEqual(b.market.toJSON());
+  });
+});
