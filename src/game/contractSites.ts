@@ -42,7 +42,7 @@ export function markPlaces(c: Contracts, p: Land, near: (x: number, z: number) =
   let any = false;
   for (const j of c.on(p.meta.id)) {
     if (j.at || j.work.kind === 'goods') continue;
-    j.at = placeFor(p, j, near, c.jobs.flatMap((o) => (o.at ? [o.at] : [])));
+    j.at = placeFor(p, j, near, [...c.jobs, ...c.tales].flatMap((o) => (o.at ? [o.at] : [])));
     any = true;
   }
   return any;

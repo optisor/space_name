@@ -3,7 +3,7 @@ import type { PlanetData } from '../planetgen/generate';
 import type { Solidity } from './player';
 import type { Base } from './base';
 import type { Cargo } from './cargo';
-import { amount, Contracts, haveKg, timeText, workName, type Job } from './contracts';
+import { amount, Contracts, haveKg, jobName, timeText, workName, type Job } from './contracts';
 import { builtAt, markPlaces, wreckFor, type Built } from './contractSites';
 import { Follower } from './follower';
 import type { Mule } from './mule';
@@ -68,7 +68,7 @@ export class GroundWork {
     this.miners.clear();
     this.built.clear();
     this.since = Infinity;
-    const out = wrecks.filter((w) => !w.job || jobs.some((j) => j.id === w.job));
+    const out = wrecks.filter((w) => !w.job || this.h.contracts.keeps(w.job));
     for (const j of jobs) {
       if (!j.at) continue;
       const y = p.heights.height(j.at.x, j.at.z);
@@ -120,7 +120,7 @@ export class GroundWork {
       if (!b.done) continue;
       j.done = true;
       for (const i of b.ids) h.base.theirs.add(i);
-      h.say(`${workName(j.work)}: done. It is the client's now. The station pays for it`);
+      h.say(j.story ? `${jobName(j)}: done. Go and tell ${j.who}` : `${workName(j.work)}: done. It is the client's now. The station pays for it`);
       h.save();
     }
   }
@@ -213,10 +213,10 @@ export class GroundWork {
   lines(): WorkLine[] {
     const now = this.h.time(), p = this.h.planet;
     return this.jobs().map((j) => {
-      const left = j.due - now, name = workName(j.work), f = this.miners.get(j.id);
+      const left = j.due - now, f = this.miners.get(j.id);
       const seek = !!j.at && (j.work.kind === 'miner' ? j.miner !== 'shuttle' && j.miner !== 'aboard' : !j.done);
       return {
-        text: `${name.charAt(0).toUpperCase()}${name.slice(1)} · ${this.progress(j)} · ${left < 0 ? 'late' : timeText(left)}`, late: left < 0,
+        text: `${jobName(j)} · ${this.progress(j)}${j.story ? '' : ` · ${left < 0 ? 'late' : timeText(left)}`}`, late: left < 0,
         at: seek ? { x: j.at!.x, y: f?.y ?? p!.heights.height(j.at!.x, j.at!.z), z: j.at!.z } : null,
       };
     });
@@ -230,9 +230,9 @@ export class GroundWork {
       // falls through
       case 'goods': {
         const kg = haveKg(w.good, h.aboard(), STORE_ORES) + haveKg(w.good, h.here(), h.ores);
-        return kg >= w.kg ? 'enough: bring it to the station' : `${amount(kg)} of ${amount(w.kg)}`;
+        return kg >= w.kg ? (j.story ? `enough: take it to ${j.who}` : 'enough: bring it to the station') : `${amount(kg)} of ${amount(w.kg)}`;
       }
-      case 'field': case 'pad': return j.done ? 'done: the station pays' : this.built.get(j.id)?.text ?? 'go to the mark';
+      case 'field': case 'pad': return j.done ? (j.story ? `done: tell ${j.who}` : 'done: the station pays') : this.built.get(j.id)?.text ?? 'go to the mark';
       case 'miner': return { waits: 'find them', walks: this.miners.get(j.id)?.lost ? 'cannot get to you' : 'lead them to the shuttle', rides: 'on the mule: to the shuttle', shuttle: 'in the shuttle', aboard: 'aboard: to the station' }[j.miner];
     }
   }

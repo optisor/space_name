@@ -63,7 +63,7 @@ export const HIRES: readonly Hand[] = [
   { id: 'sol', name: 'Dr Sol Pereira', trade: 'medic', level: 2, price: 1200, seeks: { spot: 'seek-3', if: 'now.stars>=2 hired.wren' }, looks: { cloth: 0xe9eef2, trim: 0x2d333c, skin: S.brown, hair: H.grey, style: 'curly', coat: true, tall: 1.01, age: 0.65, glasses: true } },
   // Those two come by their stories.
   { id: 'pip', name: known('pip').name, looks: known('pip').looks, trade: 'pilot', level: 1 },
-  { id: 'sami', name: 'Sami Rask', trade: 'digger', level: 1, looks: { cloth: 0xc9ccd0, trim: 0xc8a040, skin: S.olive, hair: H.brown, style: 'curly', suit: 1, tall: 0.97, age: 0.15 } },
+  { id: 'sami', name: 'Sami Rask', trade: 'digger', level: 1, seeks: { spot: 'seek-5', if: 'viktor.v2' }, looks: { cloth: 0xc9ccd0, trim: 0xc8a040, skin: S.olive, hair: H.brown, style: 'curly', suit: 1, tall: 0.97, age: 0.15 } },
 ];
 const BY_ID = new Map([...OWN_CREW, ...HIRES].map((h) => [h.id, h]));
 export const handOf = (id: string): Hand | undefined => BY_ID.get(id);

@@ -34,7 +34,8 @@ describe('those one can hire', () => {
     for (const h of HIRES) {
       expect(h.trade, h.id).toBeTruthy();
       if (h.seeks) {
-        expect(h.price).toBeGreaterThan(100);
+        // Whoever you brought home yourself asks for nothing.
+        if (h.id !== 'sami') expect(h.price).toBeGreaterThan(100);
         expect(SPOTS.find((s) => s.id === h.seeks!.spot)?.zone).toBe('bar');
         expect(TALKS[h.id], h.id).toBeTruthy();
         readNeed(h.seeks.if ?? '');

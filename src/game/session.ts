@@ -65,7 +65,7 @@ import { builderScreenState, takeAllText, type BuilderScreenState, type BuilderS
 import { BuilderView } from './builderView';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
-import { Contracts, openDesk, workName, type WorkDesk } from './contracts';
+import { Contracts, jobName, openDesk, type WorkDesk } from './contracts';
 import { landingBy, markPlaces } from './contractSites';
 import type { DescentPlaces, WorkPlace } from './descentMap';
 import { GroundWork, type GroundHost } from './groundWork';
@@ -4729,7 +4729,7 @@ export class GameSession {
   /** The marked places of the work on a world, and where to come down by each; `ground`: what is there, for one not open. */
   workPlaces(p: PlanetData, ground?: GroundRecord | null): WorkPlace[] {
     if (ground !== undefined && markPlaces(this.contracts, p, awayFrom(ground))) this.saveNow();
-    return this.contracts.on(p.meta.id).filter((j) => j.at && (j.work.kind === 'miner' ? j.miner === 'waits' : !j.done)).map((j) => ({ ...j.at!, name: workName(j.work), land: landingBy(p, j.at!) }));
+    return this.contracts.on(p.meta.id).filter((j) => j.at && (j.work.kind === 'miner' ? j.miner === 'waits' : !j.done)).map((j) => ({ ...j.at!, name: jobName(j), land: landingBy(p, j.at!) }));
   }
 
   // ---------- the bases of a planet (flight design, part 2) ----------

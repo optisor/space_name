@@ -8,9 +8,7 @@ import { DEED_NAMES } from '../../src/game/talkHost';
 import { allNeeds, allSets, allTexts, gameOf, hostOf, partsOf } from './talkWorld';
 
 const people = Object.entries(TALKS), setSomewhere = new Set(people.flatMap(([, p]) => allSets(p).flatMap((s) => readSet(s).map((k) => k.name))));
-/** Set by the six stories, which are the next part of the work. */
-const LATER = /^((oskar|pip|noor|rui|edda|viktor)\.end|edda\.hal|nia\.trust|oskar\.o\d|pip\.p\d)$/;
-const known = (name: string) => LATER.test(name) || name in DID || name in NOW || setSomewhere.has(name) || [LOST, 'hired.', 'left.', ...PREFIXES].some((p) => name.startsWith(p));
+const known = (name: string) => name in DID || name in NOW || setSomewhere.has(name) || [LOST, 'hired.', 'left.', ...PREFIXES].some((p) => name.startsWith(p));
 
 describe('what people say, as it is written', () => {
   it('is there for each of the named', () => {
@@ -27,7 +25,7 @@ describe('what people say, as it is written', () => {
         reached.add(name);
         expect(n.replies?.length ?? 1, `${k.id}/${name}`).toBeLessThanOrEqual(5);
         // Something can always be said that costs and needs nothing.
-        if (n.replies) expect(n.replies.some((r) => !r.if && !deedsOf(r).some((d) => !/^(sell|bench|get:)/.test(d))) || n.replies.length > 1, `${k.id}/${name}`).toBe(true);
+        if (n.replies) expect(n.replies.some((r) => !r.if && !deedsOf(r).some((d) => !/^(sell|bench|get:|hand:)/.test(d))) || n.replies.length > 1, `${k.id}/${name}`).toBe(true);
         for (const r of n.replies ?? []) {
           expect(r.to, `${k.id}/${name}: ${r.say}`).toBeTruthy();
           go(r.to!);
@@ -54,8 +52,8 @@ describe('what people say, as it is written', () => {
 
   it('says nothing twice', () => {
     const seen = new Map<string, string>();
-    // Those you began with share two voices.
-    for (const [id, p] of people.filter(([k]) => !k.startsWith('own-') || k === 'own-1' || k === 'own-2')) for (const t of partsOf(p).flatMap((k) => Object.values(k.nodes).map((n) => n.says)).filter((s): s is string => typeof s === 'string' && s.length > 24)) {
+    // Those you began with share two voices; two ways into the same meeting share its nodes.
+    for (const [id, p] of people.filter(([k]) => !k.startsWith('own-') || k === 'own-1' || k === 'own-2')) for (const t of [...new Set(partsOf(p).flatMap((k) => Object.values(k.nodes)))].map((n) => n.says).filter((s): s is string => typeof s === 'string' && s.length > 24)) {
       expect(seen.get(t), t).toBeUndefined();
       seen.set(t, id);
     }
@@ -161,6 +159,11 @@ describe('a conversation', () => {
     // Once for each time.
     say('bea', 'Thank you', 'I have to go');
     expect(say('bea').text).not.toMatch(/for Ada/);
+  });
+
+  it('gives a capital only to what it fills in at the start of a sentence', () => {
+    const g = gameOf(), say = (says: string) => new Talk('x', { scenes: [], hellos: [says], again: [says], topics: [], bye: ['.'] }, { ...hostOf(g), word: () => 'the ice moon' }).text;
+    expect(say('{world}. Good ... day. See {world}! {world}? You ... {world}.')).toBe('The ice moon. Good ... day. See the ice moon! The ice moon? You ... the ice moon.');
   });
 
   it('takes money only when there is enough, and says so', () => {

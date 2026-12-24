@@ -122,7 +122,7 @@ export const tomas: PersonTalk = {
     } },
   ],
   hellos: [
-    ['pip.end=1', 'Pip wrote to me from your ship. Four pages, and three of them were about the engine. I am so proud I read it to the pump.'],
+    ['pip.end=1 !lost.pip', 'Pip wrote to me from your ship. Four pages, and three of them were about the engine. I am so proud I read it to the pump.'],
     ['tomas.ship=1', 'How is Second Chance? Tell her I asked.'], ['tomas.ship=2', 'How is the Turnip? I still laugh, but only when I am alone.'],
     ['did.wreck^1', 'You came on your own feet. That is the first thing I look at now.'],
     'I found a screw this morning. Nobody knows where it is from. Nothing has fallen off yet. I am worried.',

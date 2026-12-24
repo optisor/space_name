@@ -137,6 +137,28 @@ const sol: PersonTalk = {
   bye: ['Goodbye, goodbye! Tongue!', 'See you at the appointment!', 'Mind the crate. Give it my regards.'],
 };
 
+/** Sami was alone in a box, and cannot stop being glad that it is over. */
+const sami: PersonTalk = {
+  scenes: [
+    { id: 'first', if: '!crew.sami', nodes: {
+      start: n('It is you! From the asteroid! I would know that helmet anywhere. I looked at it the whole way back. I am Sami. I can talk again now. Out there I had stopped. It felt silly, with only one of me.', r('How was it in the box?', 'box'), r('How are you now?', 'fine')),
+      box: n('Small. I counted the bolts. A hundred and twelve. I gave them names. After a week I was sure that number forty was not a good person.', r('What will you do now?', 'what')), fine: n('Hungry! All the time! Bea says that I am an investment.', r('What will you do now?', 'what')),
+      what: n('Dig. I know, I know! But I am good at it. I only want to do it for somebody who goes back for people. I know one. It is a short list.'),
+    } },
+    { id: 'crew', if: 'crew.sami', nodes: { start: n('My bed has a door, and the door opens from the inside. I tried it nine times. Then somebody knocked and asked if I was all right.', r('Are you all right?', 'right'), r('Leave it open at night.', 'open')), right: n('Yes. You know what? Yes. It is the first time that I said it and did not have to think.'), open: n('Can I? ... Thank you. I had not dared to ask.') } },
+    { id: 'death', on: 'did.death', if: 'crew.sami', nodes: { start: n('I keep thinking that somebody will knock on the hatch, and it will be {lost}. I know that it does not work like that. It worked like that for me.', r('I know, Sami.', 'know')), know: n('I will leave a lamp on in the airlock. Only for tonight.') } },
+  ],
+  hellos: [['hurt.sami', 'I have been worse. I was in a box. This is a box with friends in it.'], ['crew.sami', 'I looked out of the window for an hour. Nothing happened! It was great!'], ['crew.sami', 'Do you want to know the names of the bolts in this ship? I am only at sixty.'], 'I had two breakfasts. Then I met Bea.', 'People here say "sorry" when they stand close to me. Stand closer! I like it!', 'I dreamed about bolt number forty. He has changed. He has a job now.'],
+  again: ['You came back! ... You do that, don\'t you?', 'Hello! Hello again! I can\'t get enough of hellos.', 'Sit! There is room. There is so much room!'],
+  topics: [
+    { id: 'hire', ask: 'Do you want to dig for us?', if: '!crew.sami', again: 'always', nodes: { start: n('Yes. I had the answer ready before you had the question. I am a quarter faster than most, and I cost nothing. You have paid already.', r('Then come aboard, Sami.', 'yes', { do: 'hire:sami' }), r('Rest a little longer first.', 'no')), yes: n('I don\'t have a bag! I don\'t have anything! It is wonderful, I can come right now!'), no: n('I have rested. I rested in a box. But all right. I will rest with people now. It is different.') } },
+    { id: 'card', ask: 'Do you know why nobody came for you?', nodes: { start: n([['viktor.v2=1', 'You told me. Nobody read the back of the card. I was angry for one evening. Then I saw Viktor sitting on that bench, putting his shoes straight. I had half a sandwich left.'], 'The card got lost, you said. ... Viktor can\'t look at me. So I think that I know how it got lost. I don\'t need to hear it. But he does, I think. He needs to say it.']) } },
+    { id: 'tip', ask: 'What did you learn in there?', nodes: { start: n('Write on the front. Always write on the front!') } },
+    part('sami', 'Oh. Is it the bolts? I can count them quietly.', 'All right. You came for me once. That is enough for one life. I will wave!', 'Good. Good! Because I had just met number sixty-one.'),
+  ],
+  bye: ['Come back! I know, I know. You do.', 'Knock before you open anything!', 'Bye! Say it again! Bye!'],
+};
+
 /** What two kinds of people among those you began with would say: one dry, one never at rest. */
 const calm = (id: string): PersonTalk => ({
   scenes: [
@@ -172,7 +194,7 @@ const quick = (id: string): PersonTalk => ({
 });
 
 export const CREW_TALKS: Readonly<Record<string, PersonTalk>> = {
-  dov, suri, wren, kit, gus, imke, sol,
+  dov, suri, wren, kit, gus, imke, sol, sami,
   // Two of them who begin together are, as a rule, of two kinds.
   ...Object.fromEntries(OWN_CREW.map((h, i) => [h.id, i % 2 ? quick(h.id) : calm(h.id)])),
 };

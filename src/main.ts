@@ -5,7 +5,7 @@ import { handOf, TRADES } from './data/hands';
 import { TALKS } from './data/talk';
 import { facePictures, type FacePictures } from './game/faces';
 import { Talk } from './game/talk';
-import { TALES } from './game/roomWall';
+import { STORY_IDS } from './data/stories';
 import { guestsNow, talkHost } from './game/talkHost';
 import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
@@ -380,7 +380,7 @@ function station(note: string): void {
       buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
       clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
       talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => guestsNow(session.talking(planetIds)), said: () => session.saveNow(),
-      wall: () => ({ stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(TALES.map((t) => [t, session.memory.get(`${t}.end`)])) }),
+      wall: () => ({ stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
     });
     bay.onList = quickList;
     bay.onAway = () => void fly();

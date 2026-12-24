@@ -81,8 +81,8 @@ const all: Spot[] = [
   ...[-6.6, -5.2, -3.8, -2.4, -1].map((u, i): Spot => ({ id: `bar-stool-${i + 1}`, zone: 'bar', u, v: 7.05, to: [u, 9], doing: 'sit', seat: 0.79, talk: i < 4 ? `stools${i >> 1}` : undefined })),
   ...([[4.2, 2.9, 1], [6.6, 2.9, -1], [4.2, 6.3, 1], [6.6, 6.3, -1], [-6.8, 2.9, 1], [-4.4, 2.9, -1]] as const).map(([u, v, d], i): Spot => ({ id: `bar-chair-${i + 1}`, zone: 'bar', u, v, to: [u + d, v], doing: 'sit', seat: 0.47, talk: `table${i >> 1}` })),
   ...[4.1, 5.4, 6.7].map((u, i): Spot => ({ id: `bar-sofa-${i + 1}`, zone: 'bar', u, v: 11.05, to: [u, 0], doing: 'sit', seat: 0.44, talk: 'sofa' })),
-  // Those who look for work sit here.
-  ...([[-6.6, 7.05, -6.6, 9, 0.79], [6.6, 2.9, 5.6, 2.9, 0.47], [6.6, 6.3, 5.6, 6.3, 0.47], [-4.4, 2.9, -5.4, 2.9, 0.47]] as const).map(([u, v, tu, tv, seat], i): Spot => ({ id: `seek-${i + 1}`, zone: 'bar', u, v, to: [tu, tv], doing: 'sit', seat, own: 'seek' })),
+  // Those who look for work sit here; the last one is for whoever came home with you.
+  ...([[-6.6, 7.05, -6.6, 9, 0.79], [6.6, 2.9, 5.6, 2.9, 0.47], [6.6, 6.3, 5.6, 6.3, 0.47], [-4.4, 2.9, -5.4, 2.9, 0.47], [6.7, 11.05, 6.7, 0, 0.44]] as const).map(([u, v, tu, tv, seat], i): Spot => ({ id: `seek-${i + 1}`, zone: 'bar', u, v, to: [tu, tv], doing: 'sit', seat, own: 'seek' })),
   // Clinic.
   { id: 'clinic-desk', zone: 'clinic', u: -2.5, v: 6.05, to: [-2.6, 0], doing: 'work' }, { id: 'clinic-beds', zone: 'clinic', u: 4.3, v: 4.2, to: [4.3, 7], doing: 'work' }, { id: 'clinic-1', zone: 'clinic', u: -5.85, v: 1.7, to: [0, 1.7], doing: 'sit', seat: 0.47 }, { id: 'clinic-2', zone: 'clinic', u: -5.85, v: 2.7, to: [0, 2.7], doing: 'sit', seat: 0.47 },
   // The stalls: behind them by way of their ends.

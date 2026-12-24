@@ -57,7 +57,12 @@ export class Talk {
     m.hear(this.key('.'), this.h.clock());
     if (left) {
       const [id, node] = left.split('/'), at = [...this.data.scenes, ...this.data.topics].find((s) => s.id === id);
-      if (at?.nodes[node]) return this.go(id, at.nodes, node, false);
+      if (at?.nodes[node]) {
+        this.go(id, at.nodes, node, false);
+        if (this.replies.some((r) => !r.why)) return;
+        // What it waited for is gone, as ore that was sold: it is said again when there is some.
+        m.forget(this.key(id));
+      }
       m.left.delete(this.id);
     }
     const s = this.data.scenes.find((k) => (k.on ? m.newer(k.on, this.key(k.id)) : !m.heard(this.key(k.id))) && this.holds(k.if));
@@ -84,7 +89,11 @@ export class Talk {
     return typeof one === 'string' ? one : one?.[1] ?? '';
   }
   private fill(text: string, words?: Readonly<Record<string, string>>): string {
-    return text.replace(/\{([\w.]+)\}/g, (_, n: string) => words?.[n] ?? this.h.word(n)).replace(/(^|[.!?]\s+|“)([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
+    // Only what is filled in may need a capital; the rest is written as it should be.
+    return text.replace(/\{([\w.]+)\}/g, (_, n: string, at: number) => {
+      const w = words?.[n] ?? this.h.word(n);
+      return /(^|[^.][.!?]\s+|["“])$/.test(text.slice(0, at)) ? w.charAt(0).toUpperCase() + w.slice(1) : w;
+    });
   }
 
   /** `fresh`: it is said for the first time, and sets what it sets. */

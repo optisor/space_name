@@ -98,6 +98,10 @@ export class Memory {
   hear(id: string, clock: number): void {
     this.had.set(id, { at: clock, visit: this.visit });
   }
+  /** As if it was never had. */
+  forget(id: string): void {
+    this.had.delete(id);
+  }
   /** Whether a fact was set since a conversation was last had, and not longer ago than your last visit. */
   newer(fact: string, id: string): boolean {
     const f = this.facts.get(fact), h = this.had.get(id);

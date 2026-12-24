@@ -1,9 +1,10 @@
 import { HIRES, HURT, handOf, tradeOf, TRADES } from '../data/hands';
 import { NAMED, type Named } from '../data/people';
 import { SHIPS } from '../data/ships';
+import type { StoryId } from '../data/stories';
 import type { WorldFacts } from '../data/worlds';
 import type { Cargo } from './cargo';
-import type { Contracts } from './contracts';
+import { Contracts } from './contracts';
 import type { Crew } from './crew';
 import { Equipment } from './equipment';
 import type { Fleet } from './fleet';
@@ -80,6 +81,15 @@ const DEEDS: Readonly<Record<string, Deed>> = {
       g.crewChanged();
     },
   },
+  job: { refuse: () => null, act: (g, of) => void g.contracts.takeTale(of as StoryId) },
+  hand: {
+    refuse: (g, of) => {
+      const j = g.contracts.tale(of);
+      return j ? Contracts.missing(j, [g.stores, g.station]) : 'It is not your work now';
+    },
+    act: (g, of) => void g.contracts.handTale(of, [g.stores, g.station]),
+  },
+  drop: { refuse: () => null, act: (g, of) => g.contracts.dropTale(of) },
   sell: none,
   bench: none,
 };
@@ -93,6 +103,10 @@ const LIVE: Readonly<Record<string, (g: TalkGame) => number>> = {
 export function liveFact(g: TalkGame, name: string): number | null {
   const f = LIVE[name];
   if (f) return f(g);
+  if (name.startsWith('job.')) {
+    const j = g.contracts.tale(name.slice(4));
+    return !j ? 0 : Contracts.missing(j, [g.stores, g.station]) ? 1 : 2;
+  }
   if (name.startsWith('crew.')) return g.crew.has(name.slice(5)) ? 1 : 0;
   if (name.startsWith('hurt.')) return g.crew.hurt().some((p) => p.id === name.slice(5)) ? 1 : 0;
   if (name.startsWith('me.')) return g.crew.you?.id === name.slice(3) ? 1 : 0;
@@ -154,6 +168,8 @@ export function guestsNow(g: TalkGame): { list: { who: Named; day: Named['day'] 
     // The one who goes down next is you.
     list: [
       ...g.crew.people.slice(1).map((p, i) => ({ who: as(p.id, handOf(p.id)!.trade ? `${role(p.id)}, of your crew` : 'One of your crew'), day: [[0, `crew-${i + 1}`]] as Named['day'] })),
+      // Not in the bar any more: Ilse knows, and it is too soon.
+      ...(g.memory.get('oskar.end') === 2 ? [{ who: NAMED.find((n) => n.id === 'oskar')!, day: [[0, 'home'], [9, 'bench-70']] as Named['day'] }] : []),
       ...seekersNow(g).map(({ id, spot }) => ({ who: as(id, `${role(id)}, looks for work`), day: [[2, 'home'], [10, spot]] as Named['day'] })),
     ],
     away: NAMED.filter((n) => g.crew.you?.id === n.id || g.memory.get(`lost.${n.id}`) > 0).map((n) => n.id),

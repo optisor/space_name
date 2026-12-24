@@ -3,6 +3,7 @@ import { ITEMS, isItemId, type ItemId } from '../data/items';
 import { BUILD_KINDS, BUILD_NAMES, type BuildKind } from '../data/modules';
 import { ITEM_PRICES, MACHINE_PRICES } from '../data/prices';
 import { RESOURCES } from '../data/resources';
+import { STORY_IDS, STORY_WORK, type StoryId } from '../data/stories';
 import { PART_IDS, partCost, PARTS, type PartId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { FIRST_LOADS, WORLDS, type Good, type WorldFacts } from '../data/worlds';
@@ -40,6 +41,10 @@ export interface Job extends Offer {
   /** The building stands, or the wreck was reached. */
   done: boolean;
   miner: MinerIs;
+  /** Asked for by a person whose story it belongs to: no time, no star, no pay (station design). */
+  story?: StoryId;
+  /** Given back to them: it stays as it is until you take it up again. */
+  off?: boolean;
 }
 
 /** What a good is in the stores aboard and at the station. */
@@ -61,6 +66,11 @@ export function workName(w: Work): string {
     case 'miner': return 'A stranded miner';
   }
 }
+/** What a job is called on your lists. */
+export const jobName = (j: Pick<Job, 'work' | 'story'>): string => {
+  const n = j.story ? STORY_WORK[j.story].name : workName(j.work);
+  return n.charAt(0).toUpperCase() + n.slice(1);
+};
 /** What is to be done, in a line. */
 export function workAbout(w: Work): string {
   switch (w.kind) {
@@ -150,6 +160,9 @@ const turnOf = (slot: number, clock: number): number => Math.floor(Math.max(0, c
 
 // ---------- what was taken on ----------
 
+/** s of a journey nobody will reach: work without a time. */
+const NO_HURRY = 1e12;
+
 /** Everything handing work over may touch; all of it is the journey's. */
 export interface Client { buyer: Buyer; stores: readonly Cargo[] }
 export interface Paid { cr: number; thing: Thing | null; star: boolean }
@@ -168,6 +181,8 @@ const whole = (v: unknown, lo = 0, hi = Infinity): number => {
 export class Contracts {
   stars = 0;
   jobs: Job[] = [];
+  /** The work of people's stories: apart from the board's, so neither its three places nor its one world count for it. */
+  tales: Job[] = [];
   /** Cards taken off the board whose turn is not over. */
   private gone: string[] = [];
 
@@ -231,22 +246,62 @@ export class Contracts {
     return { cr, thing: given ? thing : null, star: !late };
   }
 
+  /** A story's work, while it is yours. */
+  tale(story: string): Job | null {
+    return this.tales.find((j) => j.story === story && !j.off) ?? null;
+  }
+  /** Takes up a story's work, as it was left if you had it before. */
+  takeTale(story: StoryId): Job {
+    let j = this.tales.find((k) => k.story === story);
+    if (!j) {
+      const w = STORY_WORK[story];
+      j = { id: `s-${story}`, who: w.who, world: w.world, work: structuredClone(w.work), stars: 0, cr: 0, thing: null, time: NO_HURRY, seed: w.seed, due: NO_HURRY, at: null, put: false, done: false, miner: 'waits', story };
+      this.tales.push(j);
+    }
+    delete j.off;
+    return j;
+  }
+  /** Gives it back, at no price. */
+  dropTale(story: string): void {
+    const j = this.tale(story);
+    if (j) j.off = true;
+  }
+  /** Hands it over: the goods go, and that is all. False, changing nothing, when it is not done. */
+  handTale(story: string, stores: readonly Cargo[]): boolean {
+    const j = this.tale(story);
+    if (!j || Contracts.missing(j, stores)) return false;
+    if (j.work.kind === 'goods' || j.work.kind === 'load') takeKg(j.work.good, j.work.kg, stores);
+    this.tales.splice(this.tales.indexOf(j), 1);
+    return true;
+  }
+  /** Whether what waits for some work on a world is still to be kept there. */
+  keeps(id: string): boolean {
+    return this.jobs.some((j) => j.id === id) || this.tales.some((j) => j.id === id);
+  }
+
+  /** All that is yours to do on a world, the board's first. */
   on(world: string | null): Job[] {
-    return this.jobs.filter((j) => j.world === world);
+    return [...this.jobs, ...this.tales.filter((j) => !j.off)].filter((j) => j.world === world);
   }
 
   toJSON(): unknown {
-    return { stars: this.stars, jobs: this.jobs, gone: this.gone };
+    return { stars: this.stars, jobs: this.jobs, gone: this.gone, tales: this.tales };
   }
 
   /** Rebuilds it, checking every field; a save from before there was any work has none. */
   static fromJSON(v: unknown): Contracts {
     const c = new Contracts();
     if (v === undefined) return c;
-    const o = v as { stars?: unknown; jobs?: unknown; gone?: unknown } | null;
+    const o = v as { stars?: unknown; jobs?: unknown; gone?: unknown; tales?: unknown } | null;
     if (!o || typeof o !== 'object' || !Array.isArray(o.jobs) || !Array.isArray(o.gone) || o.jobs.length > C.most) throw bad();
     c.stars = whole(o.stars, 0, MOST_STARS);
     c.jobs = o.jobs.map(jobOf);
+    // A journey from before the stories has none.
+    if (o.tales !== undefined) {
+      if (!Array.isArray(o.tales)) throw bad();
+      c.tales = o.tales.map(taleOf);
+      if (new Set(c.tales.map((j) => j.id)).size !== c.tales.length) throw bad();
+    }
     if (new Set(c.jobs.map((j) => j.id)).size !== c.jobs.length || new Set(c.jobs.map((j) => j.world)).size > 1) throw bad();
     c.gone = o.gone.map(cardId);
     return c;
@@ -318,12 +373,18 @@ function thingOf(v: unknown): Thing | null {
   throw bad();
 }
 const MINER: readonly unknown[] = ['waits', 'walks', 'rides', 'shuttle', 'aboard'] satisfies MinerIs[];
-function jobOf(v: unknown): Job {
+function taleOf(v: unknown): Job {
+  const o = v as { story?: unknown; off?: unknown } | null, story = STORY_IDS.find((s) => s === o?.story);
+  if (!story) throw bad();
+  return { ...jobOf(v, `s-${story}`), story, ...(o!.off === true ? { off: true } : {}) };
+}
+/** `id`: the one it must have, or none for a card's. */
+function jobOf(v: unknown, id?: unknown): Job {
   const o = v as Record<string, unknown> | null;
   if (!o || typeof o !== 'object' || typeof o.who !== 'string' || typeof o.world !== 'string' || typeof o.put !== 'boolean' || typeof o.done !== 'boolean' || !MINER.includes(o.miner)) throw bad();
   const at = o.at as { x?: unknown; z?: unknown } | null;
   return {
-    id: cardId(o.id), who: o.who, world: o.world, work: workOf(o.work), stars: whole(o.stars, 0, MOST_STARS), cr: num(o.cr), thing: thingOf(o.thing), time: num(o.time, 1), seed: num(o.seed),
+    id: typeof id === 'string' && o.id === id ? id : cardId(o.id), who: o.who, world: o.world, work: workOf(o.work), stars: whole(o.stars, 0, MOST_STARS), cr: num(o.cr), thing: thingOf(o.thing), time: num(o.time, 1), seed: num(o.seed),
     due: num(o.due), at: at === null ? null : { x: num(at.x, -Infinity), z: num(at.z, -Infinity) }, put: o.put, done: o.done, miner: o.miner as MinerIs,
   };
 }
@@ -337,6 +398,8 @@ export interface WorkDesk {
   cards: ({ offer: Offer; why: string | null } | null)[];
   /** What was taken on, its pay as it stands, the seconds left (less than 0: late), and what is missing, or null. */
   jobs: { job: Job; missing: string | null; left: number; cr: number }[];
+  /** The work of people's stories, and what is missing. */
+  tales: { job: Job; missing: string | null }[];
   take(id: string): Job | null;
   handOver(id: string): Paid | null;
   drop(id: string): boolean;
@@ -346,6 +409,7 @@ export function openDesk(c: Contracts, clock: number, to: Client, worlds?: reado
   return {
     stars: c.stars, cards: offers.map((offer) => offer && { offer, why: c.refusal(offer) }),
     jobs: c.jobs.map((job) => ({ job, missing: Contracts.missing(job, to.stores), left: job.due - clock, cr: Math.round(job.cr * payShare(job, clock)) })),
+    tales: c.tales.filter((job) => !job.off).map((job) => ({ job, missing: Contracts.missing(job, to.stores) })),
     take: (id) => {
       const o = offers.find((k) => k?.id === id);
       return o ? c.take(o, clock) : null;

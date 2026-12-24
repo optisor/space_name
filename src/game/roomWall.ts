@@ -1,12 +1,11 @@
+import { STORY_IDS, type StoryId } from '../data/stories';
 import { WORLDS } from '../data/worlds';
 import { css, worldColours, worldName } from './workCards';
 
 /** What hangs on your wall (station design, "Your room"): stars, the worlds you landed on, whom you lost, and a keepsake of every story. */
-export interface WallOf { stars: number; worlds: readonly string[]; lost: readonly string[]; /** How each story ended, by its id: 1 to 3, or 0. */ ends: Readonly<Partial<Record<Tale, number>>> }
-export const TALES = ['oskar', 'pip', 'noor', 'rui', 'edda', 'viktor'] as const;
-export type Tale = (typeof TALES)[number];
+export interface WallOf { stars: number; worlds: readonly string[]; lost: readonly string[]; /** How each story ended, by its id: 1 to 3, or 0. */ ends: Readonly<Partial<Record<StoryId, number>>> }
 /** What is written under each keepsake, by how the story ended. */
-export const KEEPSAKES: Readonly<Record<Tale, readonly [string, string, string]>> = {
+export const KEEPSAKES: Readonly<Record<StoryId, readonly [string, string, string]>> = {
   oskar: ['Ilse and Oskar', 'The tin box', 'What Oskar told'], pip: ['Pilot of ours', 'Station tug', 'Next year'], noor: ['Free for all', 'Half and half', 'The shelter'],
   rui: ['Four wrong notes', 'Six strings', 'Six strings'], edda: ['One apple', 'A cutting', 'Mister Leaf'], viktor: ['Read aloud', 'The last card', 'Card 1184'],
 };
@@ -35,7 +34,7 @@ const box = (g: G, colour: string, x: number, y: number, w: number, h: number, r
   g.fill();
 };
 /** Each drawn about the middle, some 130 across; `end`: how it came out. */
-const DRAW: Readonly<Record<Tale, (g: G, end: number) => void>> = {
+const DRAW: Readonly<Record<StoryId, (g: G, end: number) => void>> = {
   oskar: (g, end) => {
     box(g, '#7c8794', -52, -8, 104, 46, 6);
     box(g, '#96a2b0', -56, end === 2 ? -44 : -22, 112, 18, 6);
@@ -152,7 +151,7 @@ export function drawWall(c: HTMLCanvasElement, w: WallOf): void {
     last.forEach((n, i) => text(n, 551, 446 + (i - (last.length - 1) / 2) * 36, 27, '#3a3f4a', 316));
   }
   // A keepsake for each story, once it is over.
-  TALES.forEach((id, i) => {
+  STORY_IDS.forEach((id, i) => {
     const end = w.ends[id] ?? 0, x = 770 + (i % 3) * 242, y = 14 + Math.floor(i / 3) * 262;
     if (!end) return;
     frame(g, x, y, 224, 246, '#e4dcc8');
