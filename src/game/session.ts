@@ -65,7 +65,11 @@ import { builderScreenState, takeAllText, type BuilderScreenState, type BuilderS
 import { BuilderView } from './builderView';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
-import { Contracts, openDesk, type WorkDesk } from './contracts';
+import { Contracts, openDesk, workName, type WorkDesk } from './contracts';
+import { landingBy, markPlaces } from './contractSites';
+import type { DescentPlaces, WorkPlace } from './descentMap';
+import { GroundWork, type GroundHost } from './groundWork';
+import { WorkMarks } from './workMarks';
 import { WORLDS } from '../data/worlds';
 import { Cargo } from './cargo';
 import { Cockpit, clampLook, type ScreenId } from './cockpit';
@@ -214,6 +218,9 @@ export interface HudState {
   flying?: boolean;
   /** At the wreck of a ship, which E empties and then clears away. */
   shipWreck?: boolean;
+  /** Beside a miner to bring home: what E does; and the work for others here, each with the way to its place. */
+  miner?: string | null;
+  work?: { text: string; late: boolean; to: { dist: number; bearing: number } | null }[];
   /** Beside a bent leg: what holding E does; left out or null: not there. */
   mend?: string | null;
 }
@@ -695,6 +702,9 @@ export class GameSession {
   flying = new Flying(this.ship, this.flyHost, []);
   private readonly flyKeys: FlightInput = { engine: false, forward: 0, right: 0, left: 0 };
   private flightScene: FlightScene | null = null;
+  private workMarks: WorkMarks | null = null;
+  /** The work for others on this world (contracts design). */
+  private readonly groundWork: GroundWork = new GroundWork(this.makeWorkHost());
   private readonly engineSound = new EngineSound();
   /** The map for coming down is up: the world stands still. */
   private choosing = false;
@@ -1059,8 +1069,9 @@ export class GameSession {
       }
     }
     this.planetId = p.meta.id;
-    this.ship.wrecks = g.wrecks;
     this.sites = g.sites.map((s) => ({ ...s, json: encodeSite(s), view: null }));
+    this.planet = p;
+    this.ship.wrecks = this.groundWork.arrive(awayFrom(g), g.wrecks);
     this.site = this.sites[g.active] ?? null;
     const placed = this.ship.leg.kind === 'ground';
     if (!this.site) this.sites.push((this.site = this.blankSite()));
@@ -1258,6 +1269,9 @@ export class GameSession {
     this.lampLight.reset();
     // One of each tool, pack and charge stands in the scene while the shaders warm (hold design, 2).
     this.groundView = new GroundItemsView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
+    // The marks of the work here, and the miners to be found, are in the scene from the start.
+    this.workMarks = new WorkMarks((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
+    this.workMarks.make(this.groundWork.jobs(), this.heightNow);
     s.setProtected((b) => this.sites.some((k) => k.base.protects(b)));
     // The ghost is in the scene (shown) while the shaders warm, so its see-through material compiles now.
     this.build = new BuildMode((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
@@ -1326,6 +1340,8 @@ export class GameSession {
     this.onFlight(null, 0, false);
     this.astronaut?.dispose();
     this.bodies?.dispose();
+    this.workMarks?.dispose();
+    this.workMarks = null;
     this.build?.dispose();
     this.build = null;
     this.aimGlow?.dispose();
@@ -2516,6 +2532,7 @@ export class GameSession {
     const hs = this.base.hatchNear(this.chest), u = this.base.builder, dir = this.scene.camera.getWorldDirection(this.ray);
     const i = this.crew.nearBody(this.chest, O.bodyReach, this.mule);
     const screen = this.screenLookedNow(dir), dusty = this.dustyNow(dir);
+    if (this.minerPrompt(screen, hs !== null) && this.groundWork.use()) return;
     // A lift (mines stage 4), unless a screen is open to close first: standing in its cage, its panel; looking at it
     // from a stop, a call (looking at its tower's screen opens that instead).
     if (!this.builderOpen && !this.portOpen && this.storageOpen === null && this.pieceOpen === null && this.liftE(dir, screen)) return;
@@ -2580,6 +2597,12 @@ export class GameSession {
       default:
         break;
     }
+  }
+
+  /** What E does at a miner here, or null: nothing nearer to hand, and no screen open. */
+  private minerPrompt(screen: number | null, hatch: boolean): string | null {
+    if (this.aboard || screen !== null || hatch || this.builderOpen || this.portOpen || this.storageOpen !== null || this.pieceOpen !== null || this.lander.canBoard(this.eye)) return null;
+    return this.groundWork.prompt();
   }
 
   /**
@@ -3846,6 +3869,7 @@ export class GameSession {
       this.aboard = false;
       this.showAboard(false);
     }
+    this.groundWork.leave();
     this.setChest();
     const outcome = this.crew.die({ x: this.chest.x, y: this.chest.y, z: this.chest.z });
     this.selected = 0;
@@ -4215,6 +4239,21 @@ export class GameSession {
     };
   }
 
+  private makeWorkHost(): GroundHost {
+    const self = this;
+    return {
+      get contracts() { return self.contracts; }, get planet() { return self.planet; }, get ores() { return self.ores; }, get base() { return self.base; }, get mule() { return self.mule; }, get player() { return self.player; },
+      muleOut: () => !this.muleAboard && this.muleReady && this.mule.tipped === 0,
+      walking: () => !this.aboard && !this.over,
+      shuttle: () => (this.lander.here && this.flying.mode === 'ground' ? this.lander.at : null),
+      solid: (x, y, z) => this.stillSolid(x, y, z), ground: (x, z, y) => this.flyGround(x, z, y),
+      level: (x, z) => groundBelow(this.worldSolid, x, z, this.heightNow(x, z) + 6, 14),
+      ready: (x, z) => this.scene.ready(x, z), gravity: () => (this.planet ? typeOf(this.planet).gravity : 1),
+      aboard: () => [this.stores, this.station], here: () => [this.lander.hold, this.mule.cargo, this.bag()],
+      time: () => this.time, say: (text, warn) => this.onMessage(text, warn), save: () => this.saveNow(),
+    };
+  }
+
   /** The view is from outside the ship while you sit in it. */
   private outsideView(): boolean {
     return this.aboard && (this.flying.up ? this.flying.outside : this.peek);
@@ -4269,6 +4308,7 @@ export class GameSession {
     this.syncMarks();
     this.shipSite = null;
     this.closePort();
+    this.groundWork.leave();
     this.lander.here = false;
     b.setPort(null);
     b.setLander(null);
@@ -4307,6 +4347,7 @@ export class GameSession {
     this.lander.locker.moveInto(cargo, true);
     this.spill(cargo, x, z);
     this.ship.wrecks.push({ x, y, z, yaw: f.yaw, cargo, ship: this.ship.id });
+    this.groundWork.thrownOut(x, z);
     // With more seats than the pilot's, somebody lives through it.
     const lives = deadly && this.ship.spec.seats > 1 && this.crew.left > 1;
     this.base.setWrecks(this.ship.wrecks);
@@ -4400,6 +4441,7 @@ export class GameSession {
 
   /** What a wreck holds goes into your backpack and a mule near by, as it fits; one with nothing left is cleared away, and its place is free. */
   private searchShipWreck(i: number): void {
+    this.groundWork.found(this.ship.wrecks[i].job);
     const from = this.ship.wrecks[i].cargo;
     let moved = from.moveInto(this.bag(), true).moved;
     const mule = this.muleIfNear();
@@ -4505,6 +4547,7 @@ export class GameSession {
   /** The ship is away: it docks, and what it carried goes into the stores. The planet stays open below, held still. */
   private leavePlanet(): void {
     const docked = !this.deadNote;
+    this.groundWork.docked();
     this.choosing = true;
     this.aboard = true;
     this.lander.here = false;
@@ -4544,8 +4587,13 @@ export class GameSession {
   }
 
   /** What the map shows of this planet. */
-  placesHere(): { sites: SiteInfo[]; wrecks: readonly { x: number; z: number }[] } {
-    return { sites: this.sites.filter((s) => !siteEmpty(s)).map(siteInfo), wrecks: this.ship.wrecks };
+  placesHere(): DescentPlaces {
+    return { sites: this.sites.filter((s) => !siteEmpty(s)).map(siteInfo), wrecks: this.ship.wrecks.filter((w) => !w.job), work: this.workPlaces(this.planet!) };
+  }
+  /** The marked places of the work on a world, and where to come down by each; `ground`: what is there, for one not open. */
+  workPlaces(p: PlanetData, ground?: GroundRecord | null): WorkPlace[] {
+    if (ground !== undefined && markPlaces(this.contracts, p, awayFrom(ground))) this.saveNow();
+    return this.contracts.on(p.meta.id).filter((j) => j.at && (j.work.kind === 'miner' ? j.miner === 'waits' : !j.done)).map((j) => ({ ...j.at!, name: workName(j.work), land: landingBy(p, j.at!) }));
   }
 
   // ---------- the bases of a planet (flight design, part 2) ----------
@@ -4869,6 +4917,7 @@ export class GameSession {
         else this.catchUp();
         this.stepPort();
         this.stepFuel(dt);
+        this.groundWork.step(dt);
         this.stepCrossing(dt);
         // Aboard, the crew breathes the ship's oxygen; in a full room, the room's (the store pays while it has any, and
         // the suit tank never drains there: base part 1b, 4).
@@ -4887,6 +4936,7 @@ export class GameSession {
     this.setChest();
     this.placeCamera(dt);
     this.drawFlight(paused ? 0 : dt);
+    this.workMarks?.update(paused ? 0 : dt, this.clock, this.groundWork.jobs(), this.groundWork.miners);
     // After the camera, which the dust and rain are drawn round.
     if (!paused && !this.over) {
       this.scene.setWeather(dt, this.lookNow);
@@ -5637,6 +5687,8 @@ export class GameSession {
       aboard: this.aboard,
       flying: this.flying.up,
       shipWreck: !this.aboard && this.shipWreckNear() >= 0,
+      miner: this.minerPrompt(this.screenAimed, !!this.base.hatchNear(this.chest)),
+      work: this.groundWork.lines().map((l) => ({ text: l.text, late: l.late, to: l.at && this.bearingTo(l.at.x, l.at.z, l.at.y) })),
       pod: this.ship.pod && this.bearingTo(this.ship.pod.x, this.ship.pod.z, this.player.y),
       call: this.callLine(),
       mend: this.mendLine(),
@@ -5738,6 +5790,10 @@ export class GameSession {
     this.sinceSave = 0;
   }
 }
+
+/** m from a point to the nearest thing of yours on a world. */
+const awayFrom = (g: GroundRecord | null) => (x: number, z: number): number =>
+  Math.min(Infinity, ...(g?.sites ?? []).map((s) => siteDistance(s, x, z)), ...(g?.wrecks ?? []).map((w) => Math.hypot(w.x - x, w.z - z)));
 
 /** A base with its models and its machines' working while its planet is open. */
 interface Site extends SiteRecord { json: string | null; view: SiteView | null }

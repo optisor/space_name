@@ -89,7 +89,7 @@ export function buildPrompt(phase: MenuPhase, moving = false): string {
  * The prompt line: aboard, what E and a click do; on foot, what E or F would do here, in whatE's order (a piece's screen
  * looked at first, then in a room the hatch).
  */
-export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { shipWreck?: boolean; build?: BuildHud | null; flying?: boolean; mend?: string | null; call?: string | null }): string {
+export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { shipWreck?: boolean; build?: BuildHud | null; flying?: boolean; mend?: string | null; call?: string | null; miner?: string | null }): string {
   if (s.build) return buildPrompt(s.build.phase, !!s.build.moving);
   if (s.flying) return 'Space: engine · W S A D: tilt · Q E: turn · V: view';
   if (s.aboard && s.call) return `${s.call} · E: step out`;
@@ -101,6 +101,7 @@ export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' 
   if (s.muleTipped) return 'E: right the mule';
   if (s.dusty) return 'E: wipe the dust off the panels';
   if (s.canBoard) return 'E: board';
+  if (s.miner) return s.miner;
   if (s.hatch) return 'E: cycle the hatch';
   if (s.builder) return 'E: the builder unit';
   if (s.nearBody) return "E: the body's kit";
@@ -154,6 +155,9 @@ export class Hud {
   private readonly arrowEls: { root: HTMLElement; glyph: HTMLElement; text: HTMLElement }[] = [];
   private readonly crew: HTMLElement;
   private readonly muleEl: HTMLElement;
+  /** The work for others on this world, a line each (contracts design). */
+  private readonly workBox: HTMLElement;
+  private readonly workEls: HTMLElement[] = [];
   private readonly packShort: HTMLElement;
   private readonly aimName: HTMLElement;
   /** The survey helmet's reading above the crosshair. */
@@ -235,6 +239,7 @@ export class Hud {
     this.forecastEl.hidden = true;
     this.crew = el('div', 'crew', side);
     this.muleEl = el('div', 'mule-state', side);
+    this.workBox = el('div', 'work-lines', side);
     this.packShort = el('div', 'pack-short', side);
     el('div', 'crosshair', b);
     this.visor = el('div', 'visor', b);
@@ -335,7 +340,7 @@ export class Hud {
 
     // Arrows: the lander, the mule, then one per body.
     const targets = [{ ...s.lander, colour: LANDER_COLOUR }, ...(s.mule.state === 'Aboard' ? [] : [{ dist: s.mule.dist, bearing: s.mule.bearing, colour: MULE_COLOUR }]),
-      ...s.bodies.map((t) => ({ ...t, colour: BODY_COLOUR })), ...(s.pod ? [{ ...s.pod, colour: '#4fd27a' }] : [])];
+      ...s.bodies.map((t) => ({ ...t, colour: BODY_COLOUR })), ...(s.pod ? [{ ...s.pod, colour: '#4fd27a' }] : []), ...(s.work ?? []).flatMap((w) => (w.to ? [{ ...w.to, colour: '#d79bff' }] : []))];
     while (this.arrowEls.length < targets.length) {
       const root = el('div', 'arrow', this.arrows);
       this.arrowEls.push({ root, glyph: el('span', 'glyph', root, '▲'), text: el('span', 'dist', root) });
@@ -347,6 +352,16 @@ export class Hud {
       a.root.style.color = t.colour;
       a.glyph.style.transform = `rotate(${t.bearing}rad)`;
       setText(a.text, formatDistance(t.dist));
+    });
+
+    const work = s.work ?? [];
+    while (this.workEls.length < work.length) this.workEls.push(el('div', '', this.workBox));
+    this.workBox.hidden = !work.length;
+    this.workEls.forEach((e, i) => {
+      e.hidden = !work[i];
+      if (!work[i]) return;
+      setText(e, work[i].text);
+      e.classList.toggle('late', work[i].late);
     });
 
     setText(this.crew, `Crew ${s.crewLeft}`);

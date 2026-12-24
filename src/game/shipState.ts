@@ -6,7 +6,7 @@ import { Cargo } from './cargo';
 /** Where a base's first lander stood, and the way it faced: a ship set down there meets the base's belts (flight design). */
 export interface Mark extends Vec3 { yaw: number }
 /** A ship lost, and what is still in it. */
-export interface Wreck extends Mark { cargo: Cargo; ship: ShipId }
+export interface Wreck extends Mark { cargo: Cargo; ship: ShipId; /** The work it was put there for (contracts design). */ job?: string }
 
 /** Where the ship is, as a save keeps it: on the ground, on its way down to a place, or away with nowhere chosen yet. */
 export type Leg = { kind: 'ground' } | { kind: 'descent'; x: number; z: number } | { kind: 'away' };
@@ -22,12 +22,12 @@ export const markOf = (j: unknown): Mark => {
   return { x: num(o.x), y: num(o.y), z: num(o.z), yaw: num(o.yaw) };
 };
 
-export const wreckJSON = (w: Wreck): unknown => ({ x: w.x, y: w.y, z: w.z, yaw: w.yaw, ship: w.ship, cargo: w.cargo.toJSON() });
+export const wreckJSON = (w: Wreck): unknown => ({ x: w.x, y: w.y, z: w.z, yaw: w.yaw, ship: w.ship, cargo: w.cargo.toJSON(), ...(w.job ? { job: w.job } : {}) });
 /** One from before there were other ships is the basic lander's. */
 export const wreckOf = (w: unknown): Wreck => {
-  const o = w as { cargo?: unknown; ship?: unknown };
+  const o = w as { cargo?: unknown; ship?: unknown; job?: unknown };
   if (o?.ship !== undefined && !isShipId(o.ship)) throw bad();
-  return { ...markOf(w), cargo: Cargo.fromJSON(o.cargo), ship: (o.ship as ShipId | undefined) ?? 'basic' };
+  return { ...markOf(w), cargo: Cargo.fromJSON(o.cargo), ship: (o.ship as ShipId | undefined) ?? 'basic', ...(typeof o.job === 'string' ? { job: o.job } : {}) };
 };
 
 /**

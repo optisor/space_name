@@ -96,6 +96,8 @@ const liftJSON = (l: Lift): Lift => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, y1: l
  */
 export interface BeltJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; floor?: number; up?: boolean; fork?: boolean; rider?: RiderJSON }
 export interface BaseJSON {
+  /** Pieces built for others (contracts design); older records have none. */
+  theirs?: number[];
   v: 2; nextId: number; water: number; oxygen: number; hopper: number; modules: MachineJSON[]; hatches: HatchJSON[]; belts?: BeltJSON[];
   kit: Kit; gifts?: boolean; builder: BuilderJSON | null; rooms: { key: string; fill: number }[]; owed: ReturnType<Cargo['toJSON']>;
   iceIn?: ReturnType<Cargo['toJSON']>;
@@ -501,6 +503,8 @@ export class Base {
   powerRevision = 0;
   /** The lamps lit in the last power step. */
   private lit = new Set<number>();
+  /** Pieces built for others, which stay (contracts design), by id. */
+  readonly theirs = new Set<number>();
   readonly hatches: Hatch[] = [];
   /** The belt metres, in the order they were laid. */
   readonly belts: Belt[] = [];
@@ -1565,6 +1569,7 @@ export class Base {
       ...(reactors.length ? { reactors } : {}),
       ...(yards.length ? { yards } : {}),
       ...(this.dustMap.size ? { dust: [...this.dustMap].map(([id, share]) => ({ id, share })) } : {}),
+      ...(this.theirs.size ? { theirs: [...this.theirs] } : {}),
       legacyPower: this.legacyPower,
       lifts,
       // Lifts are wired at their towers; false while an old record's lifts still wait for their wires.
@@ -1750,6 +1755,10 @@ export class Base {
             seen.add(id);
             b.yards.set(id, Yard.fromJSON(e, specOf(b.get(id)!)));
           }
+        }
+        if (o.theirs !== undefined) {
+          if (!Array.isArray(o.theirs) || !o.theirs.every((id) => ids.has(id as number))) throw bad();
+          for (const id of o.theirs) b.theirs.add(id as number);
         }
         if (o.settings !== undefined) {
           if (!Array.isArray(o.settings)) throw bad();
@@ -3517,6 +3526,7 @@ export function pickPieceT(base: Base, eye: Vec3, dir: Vec3, reach: number): { p
  * upright metre has another standing on it.
  */
 export function takeBackRefusal(base: Base, p: Piece, chest: Vec3): string | null {
+  if (base.theirs.has(pieceId(p))) return THEIRS;
   if (p.kind === 'module') return p.section === undefined ? removeRefusal(base, p.module.id, chest) : railRefusal(base, p.module, p.section);
   if (p.kind === 'belt' && p.belt.up && base.beltAt(p.belt.x, p.belt.y + 1, p.belt.z)?.up) return 'Take the metres above it back first';
   if (p.kind === 'lift') return insideLift(p.lift, chest) ? 'You are in the lift' : null;
@@ -3551,6 +3561,9 @@ export function removeRefusal(base: Base, id: number, chest: Vec3): string | nul
   return insideRefusal(m, chest);
 }
 
+/** A refusal: it was built for somebody else, who keeps it. */
+export const THEIRS = 'You built it for a client: it stays';
+
 /** A refusal: a storage yard with ore in its bin stays where it is. */
 export const EMPTY_BIN = 'Empty the ore bin first';
 
@@ -3565,6 +3578,7 @@ function insideRefusal(m: Module, chest: Vec3): string | null {
  * in the hatch's room), but a storage unit's contents go with it; an upright metre with metres above it is refused.
  */
 export function moveRefusal(base: Base, p: Piece, chest: Vec3): string | null {
+  if (base.theirs.has(pieceId(p))) return THEIRS;
   if (p.kind === 'module' && p.section !== undefined) return RAIL_MOVE;
   if (p.kind === 'module' && base.yards.get(p.module.id)?.bin.empty() === false) return EMPTY_BIN;
   if (p.kind === 'module') return base.get(p.module.id) ? insideRefusal(p.module, chest) : 'Nothing to move';

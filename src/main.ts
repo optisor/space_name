@@ -264,9 +264,9 @@ async function goOn(): Promise<void> {
   await openPlanet(session.where, null);
 }
 
-async function groundPlaces(id: string): Promise<DescentPlaces> {
+async function groundPlaces(id: string, p: PlanetData): Promise<DescentPlaces> {
   const g = await saves.ground(id);
-  return { sites: g ? g.sites.filter((s) => !siteEmpty(s)).map(siteInfo) : [], wrecks: g?.wrecks ?? [] };
+  return { work: session.workPlaces(p, g), sites: g ? g.sites.filter((s) => !siteEmpty(s)).map(siteInfo) : [], wrecks: (g?.wrecks ?? []).filter((w) => !w.job) };
 }
 
 // ---------- the mothership (space flight design) ----------
@@ -397,7 +397,10 @@ async function mothership(note: string): Promise<void> {
   behind();
   const at = session.mothership.at, screen = new Mothership(menu, {
     planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), pictures, shuttles: shuttleCards, use: (n) => session.useShuttle(n),
-    open: async (id) => ({ p: (await readPlanet(id)).p, own: id === session.openPlanet ? session.placesHere() : await groundPlaces(id) }),
+    open: async (id) => {
+      const { p } = await readPlanet(id);
+      return { p, own: id === session.openPlanet ? session.placesHere() : await groundPlaces(id, p) };
+    },
   }, note);
   screen.onLeave = () => void leave();
   screen.onAway = () => void fly();

@@ -11,7 +11,10 @@ const ROUND = 6;
 const GREEN = '#4fd27a', AMBER = '#ffc24f', RED = '#ff8a8a';
 
 /** What the map shows of your own on a planet: the bases, and lost ships. */
-export interface DescentPlaces { sites: readonly SiteInfo[]; wrecks: readonly { x: number; z: number }[] }
+export interface DescentPlaces { sites: readonly SiteInfo[]; wrecks: readonly { x: number; z: number }[]; work?: readonly WorkPlace[] }
+/** A marked place of work for others (contracts design), and a flat spot beside it to come down on. */
+export interface WorkPlace { x: number; z: number; name: string; land: { x: number; z: number } }
+const WORK = '#d79bff';
 
 /** A place on the map, m, from a point on it in pixels, kept a little inside the surveyed land. */
 export function placeAt(px: number, py: number, size: number): { x: number; z: number } {
@@ -30,17 +33,18 @@ export function steepest(p: Pick<PlanetData, 'heights'>, x: number, z: number): 
 export interface PlaceWords { name: string; line: string; ground: string; colour: string }
 export function placeWords(p: Pick<PlanetData, 'heights' | 'meta'>, own: DescentPlaces, at: { x: number; z: number }): PlaceWords {
   const same = (a: { x: number; z: number }) => a.x === at.x && a.z === at.z;
-  const zone = p.meta.landingAreas.find(same), base = own.sites.find(same), slope = steepest(p, at.x, at.z);
+  const zone = p.meta.landingAreas.find(same), base = own.sites.find(same), work = own.work?.find((w) => same(w.land)), slope = steepest(p, at.x, at.z);
   const [ground, colour] = slope <= T.landing.maxSlope * 0.6 ? ['Flat ground', GREEN] : slope <= T.landing.maxSlope ? ['Sloping ground: look for a flat spot', AMBER] : ['Steep ground: find a flat spot near by', RED];
   return {
-    name: base ? (base.pieces ? 'Your base' : 'You were here') : zone ? zone.name : 'Open ground',
-    line: base ? (base.pieces ? `${base.pieces} thing${base.pieces === 1 ? '' : 's'} built` : 'What you left is still there') : zone ? `Landing zone · ${DIFFICULTY_LABELS[zone.difficulty]}` : '',
+    name: work ? work.name : base ? (base.pieces ? 'Your base' : 'You were here') : zone ? zone.name : 'Open ground',
+    line: work ? `Work for others · ${Math.round(Math.hypot(work.x - at.x, work.z - at.z))} m from the mark` : base ? (base.pieces ? `${base.pieces} thing${base.pieces === 1 ? '' : 's'} built` : 'What you left is still there') : zone ? `Landing zone · ${DIFFICULTY_LABELS[zone.difficulty]}` : '',
     ground, colour,
   };
 }
 
 /** Where the map starts: at your first base there, else the easiest landing zone nearest the middle. */
 export function firstPlace(p: Pick<PlanetData, 'meta'>, own: DescentPlaces): { x: number; z: number } {
+  if (own.work?.length) return { ...own.work[0].land };
   const c = p.meta.size / 2, far = (a: { x: number; z: number }) => Math.hypot(a.x - c, a.z - c);
   const s = own.sites.length ? own.sites.reduce((b, a) => (a.pieces > b.pieces ? a : b)) : [...p.meta.landingAreas].sort((a, b) => a.difficulty - b.difficulty || far(a) - far(b))[0];
   return { x: s.x, z: s.z };
@@ -78,7 +82,8 @@ export class DescentMap {
   choose(px: number, py: number): void {
     if (!this.p) return;
     const { size, landingAreas: zones } = this.p.meta, m = zoneAt(this.own.sites, size, MAP_PX, px, py), z = zoneAt(zones, size, MAP_PX, px, py);
-    const on = m >= 0 ? this.own.sites[m] : z >= 0 ? zones[z] : placeAt(px, py, size);
+    const work = this.own.work ?? [], k = zoneAt(work, size, MAP_PX, px, py);
+    const on = k >= 0 ? work[k].land : m >= 0 ? this.own.sites[m] : z >= 0 ? zones[z] : placeAt(px, py, size);
     this.at = { x: on.x, z: on.z };
     this.draw();
     this.onPick(this.at);
@@ -127,6 +132,19 @@ export class DescentMap {
       c.lineTo(d.x - 7, d.y + 8);
       c.lineTo(d.x - 7, d.y - 1);
       c.lineTo(d.x - 10, d.y - 1);
+      c.closePath();
+      c.fill();
+      c.stroke();
+    }
+    for (const w of this.own.work ?? []) {
+      const d = dotAt(w, size, MAP_PX);
+      c.fillStyle = WORK;
+      c.strokeStyle = '#10131d';
+      c.beginPath();
+      c.moveTo(d.x, d.y - 9);
+      c.lineTo(d.x + 8, d.y);
+      c.lineTo(d.x, d.y + 9);
+      c.lineTo(d.x - 8, d.y);
       c.closePath();
       c.fill();
       c.stroke();
