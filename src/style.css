@@ -175,4 +175,27 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .bay-plate .strong label { display: grid; grid-template-columns: 48px 1fr 44px; gap: 8px; align-items: center; margin: 3px 0; font-size: 13px; text-align: left; }
 .bay-plate .strong label > i { height: 8px; background: #2b3442; border-radius: 4px; overflow: hidden; }
 .bay-plate .strong label > i > i { display: block; height: 100%; background: #7ff3ff; }
+
+/* Talking with somebody at the station: their face, their words, your answers. */
+.talk { position: absolute; left: 50%; bottom: 22px; z-index: 6; display: grid; grid-template-columns: 276px 1fr; align-content: start; gap: 0 20px; width: min(940px, calc(100vw - 32px)); max-height: calc(100vh - 44px); padding: 16px 24px 14px 0; box-sizing: border-box; transform: translateX(-50%); color: #e6edf3; font: 500 17px/1.45 'Work Sans', system-ui, sans-serif; background: rgba(13, 16, 26, 0.93); border: 1px solid #3a4360; border-radius: 14px; }
+.talk-face { position: relative; grid-row: 1 / 5; align-self: end; height: 312px; margin: -110px 0 -14px 0; overflow: hidden; border-radius: 0 0 0 13px; }
+.talk-face.none { display: none; }
+.talk-face img { position: absolute; left: 50%; bottom: 0; height: 100%; transform: translateX(-50%); visibility: hidden; }
+.talk-face img.on { visibility: visible; }
+.talk-words b { font-size: 21px; }
+.talk-words small { margin-left: 10px; color: #a9b0c2; font-size: 14px; }
+.talk-words em { float: right; color: #ffd27a; font: 600 15px 'Work Sans', system-ui, sans-serif; }
+.talk-words p { min-height: 3.2em; margin: 6px 0 12px; font-size: 18px; }
+.talk-replies { display: grid; gap: 6px; }
+.talk-replies button { display: flex; gap: 10px; align-items: baseline; padding: 7px 12px; color: #dff9ff; font: 600 16px/1.35 'Work Sans', system-ui, sans-serif; text-align: left; background: #1d2536; border: 1px solid #34405c; border-radius: 8px; cursor: pointer; }
+.talk-replies button.on, .talk-replies button:hover { background: #24405a; border-color: #7ff3ff; }
+.talk-replies button.no { color: #7f8aa0; background: #171c28; cursor: default; }
+.talk-replies kbd { flex: none; min-width: 1.3em; color: #7ff3ff; font: 700 14px 'Work Sans', system-ui, sans-serif; text-align: center; }
+.talk-replies small { margin-left: auto; color: #ffb06a; font-weight: 500; }
+.talk-help { grid-column: 2; margin-top: 8px; color: #7f8aa0; font: 500 13px 'Work Sans', system-ui, sans-serif; }
+@media (max-width: 720px) {
+  .talk { grid-template-columns: 1fr; padding: 12px 14px; }
+  .talk-face { grid-row: auto; height: 130px; margin: -70px 0 0; }
+  .talk-help { grid-column: 1; }
+}
 #menu .go small { display: block; font-weight: 500; font-size: 12px; }

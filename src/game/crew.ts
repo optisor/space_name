@@ -1,4 +1,6 @@
 import { Dose } from './dose';
+import { mulberry32 } from '../core/random';
+import { handOf, MOST_CREW, OWN_CREW } from '../data/hands';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { Cargo } from './cargo';
@@ -69,19 +71,66 @@ function stow(kit: Equipment, locker: Cargo, hold: Cargo): number {
   return toLocker;
 }
 
+/** One of the crew: who they are (`data/hands.ts`), and how much there is to mend, 0 to 1. */
+export interface Member { id: string; hurt: number }
+/** People for a crew that has none named: some of those one begins with, `seed` says which; never one of `not`. */
+function names(n: number, seed: number, not: readonly string[] = []): string[] {
+  const r = mulberry32(seed), left = OWN_CREW.map((h) => h.id).filter((id) => !not.includes(id));
+  // A crew joined from many old games may be larger than the list: the rest share its names.
+  return Array.from({ length: n }, (_, i) => (left.length ? left.splice(Math.floor(r() * left.length), 1)[0] : OWN_CREW[i % OWN_CREW.length].id));
+}
+
 /** The crew: a kit for each one still alive (the first is the one on foot), and the bodies of the lost. */
 export class Crew {
   /** The lost, lying round the base you are at (flight design, part 2): each base keeps its own. */
   bodies: Body[] = [];
   /** Each living crew member's radiation dose (day and night design, 9), as `kits`. */
   readonly doses: Dose[];
-  constructor(readonly kits: Equipment[]) {
+  /** Who they are, as `kits`. */
+  readonly people: Member[];
+  constructor(readonly kits: Equipment[], who?: readonly string[]) {
     this.doses = kits.map(() => new Dose());
+    this.people = (who ?? names(kits.length, 1)).map((id) => ({ id, hurt: 0 }));
   }
 
-  /** A new run: every crew member with the starting kit. */
-  static start(newPack: () => number): Crew {
-    return new Crew(Array.from({ length: T.onFoot.crew }, () => Equipment.start(newPack)));
+  /** A new run: every crew member with the starting kit; `seed` picks who they are. */
+  static start(newPack: () => number, seed = 1): Crew {
+    return new Crew(Array.from({ length: T.onFoot.crew }, () => Equipment.start(newPack)), names(T.onFoot.crew, seed));
+  }
+
+  /** Who is on foot, or goes down next. */
+  get you(): Member | null {
+    return this.people[0] ?? null;
+  }
+  get room(): number {
+    return Math.max(0, MOST_CREW - this.left);
+  }
+  has(id: string): boolean {
+    return this.people.some((p) => p.id === id);
+  }
+  /** Another goes down from now on, in what they wear. */
+  lead(i: number): void {
+    if (!(i > 0 && i < this.left)) return;
+    for (const list of [this.kits, this.doses, this.people] as unknown[][]) list.unshift(...list.splice(i, 1));
+  }
+  /** Somebody joins; false when there is no room, or nobody of that name. */
+  join(id: string, kit: Equipment): boolean {
+    if (!this.room || this.has(id) || !handOf(id)) return false;
+    this.kits.push(kit);
+    this.doses.push(new Dose());
+    this.people.push({ id, hurt: 0 });
+    return true;
+  }
+  /** Somebody goes, never the last one. Returns their kit, or null. */
+  leave(id: string): Equipment | null {
+    const i = this.people.findIndex((p) => p.id === id);
+    if (i < 0 || this.left < 2) return null;
+    this.doses.splice(i, 1);
+    this.people.splice(i, 1);
+    return this.kits.splice(i, 1)[0];
+  }
+  hurt(): Member[] {
+    return this.people.filter((p) => p.hurt > 0);
   }
 
   get left(): number {
@@ -97,6 +146,7 @@ export class Crew {
   die(at: Vec3): 'next' | 'over' {
     const kit = this.kits.shift() ?? Equipment.dressed();
     this.doses.shift();
+    this.people.shift();
     this.bodies.push({ x: at.x, y: at.y, z: at.z, kit, onMule: false });
     return this.kits.length > 0 ? 'next' : 'over';
   }
@@ -155,8 +205,9 @@ export class Crew {
     return { brought, toLocker };
   }
 
-  toJSON(): { kits: unknown[]; bodies: BodyJSON[]; doses?: unknown[] } {
+  toJSON(): { kits: unknown[]; bodies: BodyJSON[]; doses?: unknown[]; people: Member[] } {
     return {
+      people: this.people,
       ...(this.doses.some((d) => d.share > 0) ? { doses: this.doses.map((d) => d.toJSON()) } : {}),
       kits: this.kits.map((k) => k.toJSON()),
       bodies: this.bodies.map(bodyJSON),
@@ -171,6 +222,15 @@ export class Crew {
     if (!o || typeof o !== 'object' || !Array.isArray(o.kits) || !Array.isArray(o.bodies)) return bad();
     try {
       const c = new Crew((o.kits as unknown[]).map((k) => Equipment.fromJSON(k)));
+      // Older records have no names: they get theirs now.
+      const people = (o as { people?: unknown }).people;
+      if (people !== undefined) {
+        if (!Array.isArray(people) || people.length !== c.left) return bad();
+        c.people.splice(0, c.left, ...(people as Partial<Member>[]).map((p): Member => {
+          if (typeof p?.id !== 'string' || !handOf(p.id) || typeof p.hurt !== 'number' || !(p.hurt >= 0 && p.hurt <= 1)) throw new Error('member');
+          return { id: p.id, hurt: p.hurt };
+        }));
+      }
       // Older records have none.
       const doses = (o as { doses?: unknown }).doses;
       if (Array.isArray(doses)) for (let i = 0; i < c.doses.length; i++) c.doses[i] = Dose.fromJSON(doses[i]);

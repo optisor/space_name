@@ -1,19 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { NAMED, OTHERS, peopleOut, SPOTS } from '../../src/data/people';
-import { SHIP_IDS } from '../../src/data/ships';
-import { planBay } from '../../src/game/bayPlan';
 import { Crowd, spotAt } from '../../src/game/crowd';
-import { Fleet } from '../../src/game/fleet';
-import { Market } from '../../src/game/market';
-import { FAR, NEAR, planStation, pushOut, walkIn, wrap, zoneAt, type Flat } from '../../src/game/stationPlan';
-
-const fleet = Fleet.start(), plan = planStation(planBay(fleet.list, 1));
-function full() {
-  const f = Fleet.start(), m = new Market(0);
-  m.money = 1e6;
-  for (const id of SHIP_IDS) f.buy(id, 9, m);
-  return planStation(planBay(f.list, 1));
-}
+import { FAR, NEAR, pushOut, walkIn, wrap, zoneAt, type Flat } from '../../src/game/stationPlan';
+import { full, plan } from './crowdWorld';
 
 describe('the crowd', () => {
   it('is about eighty people, fifteen of them named, fewer at night', () => {
@@ -52,46 +41,6 @@ describe('the crowd', () => {
     expect(c.people.filter((p) => p.out).length).toBeLessThan(35);
   });
 
-  it('leaves nobody stuck, in a wall or lost, over an hour, with any fleet', () => {
-    for (const [seed, p] of [[1, plan], [2, full()]] as const) {
-      const c = new Crowd(p, seed), dt = 0.1, was = new Map<number, { x: number; z: number; t: number }>();
-      let longest = 0, arrived = 0, sum = 0, n = 0;
-      c.settle(12);
-      for (let t = 0; t < 3600; t += dt) {
-        c.step(dt, 12 + t / 3600, null);
-        if (Math.round(t / dt) % 20) continue;
-        for (const q of c.people) {
-          if (!q.out) continue;
-          const z = zoneAt(p, q);
-          expect(Number.isFinite(q.x + q.z)).toBe(true);
-          expect(q.x > z.floor.x0 - 1 && q.x < z.floor.x1 + 1 && q.z > z.floor.z0 - 0.5 && q.z < z.floor.z1 + 0.5, `${q.n} ${q.x} ${q.z} ${z.id}`).toBe(true);
-          if (q.there) {
-            if (was.delete(q.n)) arrived++;
-            continue;
-          }
-          const w = was.get(q.n);
-          if (!w || Math.hypot(wrap(q.x - w.x), q.z - w.z) > 0.5) was.set(q.n, { x: q.x, z: q.z, t });
-          else longest = Math.max(longest, t - w.t);
-        }
-        sum += c.people.filter((q) => q.out && !q.there).length;
-        n++;
-      }
-      expect(longest, 's in one place on the way').toBeLessThan(12);
-      expect(arrived).toBeGreaterThan(200);
-      expect(sum / n).toBeGreaterThan(15);
-    }
-  }, 60000);
-
-  it('goes home for the night and comes out in the morning', () => {
-    const c = new Crowd(plan, 4);
-    c.settle(20.5);
-    for (let t = 0; t < 3.6 * 3600; t += 0.4) c.step(0.4, (20.5 + t / 3600) % 24, null);
-    expect(c.people.filter((p) => p.out).length).toBeLessThan(45);
-    for (let t = 0; t < 9 * 3600; t += 0.4) c.step(0.4, (0.1 + t / 3600) % 24, null);
-    expect(c.people.filter((p) => p.out).length).toBeGreaterThan(70);
-    expect(c.isAt('mara', 'trade-counter')).toBe(true);
-  }, 60000);
-
   it('steps out of your way, and never shuts you in', () => {
     const c = new Crowd(plan, 5), dt = 1 / 30;
     c.settle(13);
@@ -115,4 +64,17 @@ describe('the crowd', () => {
     for (let i = 0; i < 240; i++) c.step(dt, 13, null);
     expect(Math.hypot(wrap(p.x - spot.x), p.z - spot.z)).toBeLessThan(0.1);
   }, 30000);
+
+  it('whoever you talk with stays and turns to you, on the way or at their place', () => {
+    const c = new Crowd(plan, 6);
+    c.settle(13);
+    for (const p of [c.people.find((q) => q.out && !q.there)!, c.people.find((q) => q.who?.id === 'mara')!]) {
+      const you: Flat = { x: p.x + 1.2, z: p.z - 0.9 }, at = { x: p.x, z: p.z };
+      c.with = p;
+      for (let i = 0; i < 300; i++) c.step(0.1, 13, you);
+      expect(Math.hypot(wrap(p.x - at.x), p.z - at.z)).toBeLessThan(0.6);
+      const to = Math.atan2(-wrap(you.x - p.x), -(you.z - p.z));
+      expect(Math.cos(p.yaw + p.head - to)).toBeGreaterThan(0.95);
+    }
+  });
 });

@@ -237,3 +237,7 @@ export function signAt(s: number, dir: 1 | -1): { name: string; m: number }[] {
   return PLACES.map((p) => ({ name: p.name, m: Math.round((((p.s - s) * dir) % ROUND + ROUND) % ROUND) })).filter((p) => p.m <= ROUND / 2 + 10).sort((a, b) => a.m - b.m).slice(0, 3);
 }
 export { HANGING };
+
+/** The hour a journey begins at, on the station; a day there has 24. */
+const FIRST_HOUR = 9;
+export const stationHour = (clock: number): number => (((FIRST_HOUR + clock / 3600) % 24) + 24) % 24;

@@ -1,5 +1,10 @@
 import './style.css';
 import './game/game.css';
+import type { Looks } from './data/people';
+import { TALKS } from './data/talk';
+import { facePictures, type FacePictures } from './game/faces';
+import { Talk } from './game/talk';
+import { talkHost } from './game/talkHost';
 import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
@@ -309,6 +314,21 @@ const drawn = (what: string, make: (s: Stage) => string): string => {
     return '';
   }
 };
+/** Faces for talking, each drawn the first time it is seen. */
+const faces = new Map<string, FacePictures | null>();
+function faceOf(id: string, looks: Looks): FacePictures | null {
+  let f = faces.get(id);
+  if (f === undefined) {
+    f = null;
+    try {
+      if (stage) f = facePictures(stage, id, looks, 360);
+    } catch (err) {
+      console.warn(`A face could not be drawn: ${errText(err)}`);
+    }
+    faces.set(id, f);
+  }
+  return f;
+}
 /** What the cards of work show (contracts design). */
 const workPictures: WorkPictures = {
   blocks: blockIcons, ores: oreIcons, items: icons, builds: buildIcons,
@@ -348,10 +368,12 @@ function behind(): void {
 /** Docked: you stand in the bay beside your ship (station design); without a picture of it the list is all there is. */
 function station(note: string): void {
   behind();
+  session.atStation();
   try {
     bay ??= new Bay(app, {
       buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
       clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
+      talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, said: () => session.saveNow(),
     });
     bay.onList = quickList;
     bay.onAway = () => void fly();
@@ -374,7 +396,7 @@ let bay: Bay | null = null;
 let walkOn: ((board?: boolean) => void) | null = null;
 /** Over the station as you stand in it: all there is to do while docked, or what the trader buys. */
 function quickList(what: 'all' | 'trade', note = ''): void {
-  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), work: myWork, pictures };
+  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures };
   walkOn = bay && ((board = false) => {
     walkOn = null;
     menu.hidden = true;

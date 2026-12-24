@@ -254,10 +254,10 @@ export class Mothership {
   }
 }
 
-export interface StationHost { stores: Cargo; station: Cargo; crew: number; her: HerSelf; market: Market; clock(): number; changed(): void; work(): JobCard[]; pictures: Pictures }
+export interface StationHost { stores: Cargo; station: Cargo; crew: number; her: HerSelf; market: Market; clock(): number; changed(): void; /** A sale brought so much. */ sold(cr: number): void; work(): JobCard[]; pictures: Pictures }
 
 /** What the station buys of all there is here, each with its picture and price; `sold`: something was. */
-function drawWares(box: HTMLElement, host: Pick<StationHost, 'stores' | 'station' | 'market' | 'clock' | 'pictures'>, sold: (text: string) => void): void {
+function drawWares(box: HTMLElement, host: Pick<StationHost, 'stores' | 'station' | 'market' | 'clock' | 'pictures' | 'sold'>, sold: (text: string) => void): void {
   const { stores, station, market, pictures } = host, clock = host.clock(), from = [station, stores], list = waresIn(from, market, clock);
   box.innerHTML = list.map((w) => {
     const src = pictureOf(pictures, w.item), low = Math.round((1 - w.standing) * 100), name = itemName(w.item, STORE_ORES);
@@ -267,6 +267,7 @@ function drawWares(box: HTMLElement, host: Pick<StationHost, 'stores' | 'station
   }).join('') || '<p class="muted">Nothing aboard that it buys. Bring ore, bricks, glass or cut stone.</p>';
   box.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => (b.onclick = (e) => {
     const w = list[i], cr = sellWare(from, w.item, e.shiftKey ? 10 : Infinity, market, host.clock());
+    host.sold(cr);
     sold(`${itemName(w.item, STORE_ORES)} sold for ${credits(cr)}.`);
   }));
 }

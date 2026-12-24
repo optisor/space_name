@@ -24,6 +24,11 @@ export const thingPicture = (t: Thing, p: WorkPictures): string => (t.kind === '
 
 const bodies = makeBodies();
 export const worldName = (id: string): string => bodyOf(bodies, id === STATION_ID ? null : id)?.name ?? id;
+/** As one says it: "the calm moon", but "Storm world 8". */
+export const theWorld = (id: string): string => {
+  const n = worldName(id);
+  return /\d$/.test(n) ? n : `the ${n.toLowerCase()}`;
+};
 export const css = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
 export const worldColours = (id: string): readonly number[] => PLANET_TYPES[id.split('-')[0] as PlanetTypeId]?.surface ?? [0x888888, 0x888888, 0x888888, 0x888888];
 

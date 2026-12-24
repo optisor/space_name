@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ITEMS } from '../data/items';
+import type { Looks } from '../data/people';
 import { BUILD_KINDS } from '../data/modules';
 import { HER_PARTS, herFrame } from '../data/prices';
 import { PARTS, SHIPS, shipSpec, type PartId, type ShipSpec } from '../data/ships';
@@ -21,8 +22,11 @@ import { herPartModel, shipPartModel } from './partModels';
 import { Crowd, type Person } from './crowd';
 import { CrowdModel } from './crowdModel';
 import { StationModel } from './stationModel';
-import { frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, walkIn, zoneAt, type Frame, type StationPlan, type Zone } from './stationPlan';
+import { frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone } from './stationPlan';
 import { thingName, timeText, workAbout, workName, type WorkDesk } from './contracts';
+import type { FacePictures } from './faces';
+import type { Talk } from './talk';
+import { TalkPanel } from './talkPanel';
 import { CARD_PX, drawCard, payText, worldName, type CardFace, type WorkPictures } from './workCards';
 
 export interface BayHost {
@@ -41,12 +45,14 @@ export interface BayHost {
   pass(seconds: number): void;
   /** Sleeps in your bed until `seconds` later; why not, or null. */
   rest(seconds: number): string | null;
+  /** A conversation with somebody by their id, or null when they have none; and their face. */
+  talk(id: string): Talk | null;
+  face(id: string, looks: Looks): FacePictures | null;
+  /** Something was said that is to be remembered. */
+  said(): void;
 }
 /** Where you come in: beside your shuttle, before the board of work, or where you were. */
 export type Arrival = 'ship' | 'board' | 'back';
-/** The hour a journey begins at, on the station; a day there has 24. */
-const FIRST_HOUR = 9;
-export const stationHour = (clock: number): number => (((FIRST_HOUR + clock / 3600) % 24) + 24) % 24;
 export const hourText = (h: number): string => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 const SLEEP = 8 * 3600;
 
@@ -609,11 +615,11 @@ export class Bay {
     this.resume(note);
   }
 
-  /** You walk again, after the list. */
-  resume(note = ''): void {
+  /** You walk again, after the list; `same`: nothing here changed. */
+  resume(note = '', same = false): void {
     if (this.input) return;
     this.v.x = this.v.z = 0;
-    this.refresh();
+    if (!same) this.refresh();
     this.hud.hidden = false;
     this.say(note, false);
     const input = (this.input = new Input(this.canvas));
@@ -644,6 +650,9 @@ export class Bay {
 
   close(): void {
     this.token++;
+    this.panel?.close();
+    this.panel = null;
+    this.crowd.with = null;
     this.hold();
     this.shownNow = false;
     this.canvas.style.display = 'none';
@@ -652,7 +661,8 @@ export class Bay {
   private say(text: string, bad: boolean): void {
     this.note = text;
     this.bad = bad;
-    this.noteFor = 4;
+    // Longer to read, longer there.
+    this.noteFor = Math.max(4, text.length * 0.07);
     const n = this.hud.querySelector<HTMLElement>('.bay-note')!;
     n.hidden = !text;
     n.textContent = text;
@@ -680,6 +690,7 @@ export class Bay {
       input.endFrame();
       this.stepped += Math.min(1, Math.hypot(this.at.x - x0, this.at.z - z0));
     }
+    if (this.panel && this.crowd.with) this.face(this.crowd.with, dt);
     const zone = (this.zone = zoneAt(this.station, this.at)), f = frameAt(this.station, this.at, this.here), eye = O.eye + Math.sin(this.stepped * 3.4) * 0.025, up = this.dir;
     // Up is towards the ring's middle; the light comes with you round it, as every floor has its own above.
     up.set(-Math.sin(f.a), Math.cos(f.a), 0);
@@ -746,11 +757,11 @@ export class Bay {
     if (!t) return;
     switch (t.kind) {
       case 'desk': return this.list('all');
-      case 'counter': return this.list('trade');
+      case 'counter': return void (this.minded('mara', 'trade-counter') || this.list('trade'));
       case 'aboard':
         this.close();
         return this.onAway();
-      case 'smith': return this.nextBench();
+      case 'smith': return void (this.minded('tomas', 'shop-counter') || this.nextBench());
       case 'bed': return this.sleep();
       case 'person': return this.greet(this.crowd.people[t.id]);
       case 'shut': case 'map': case 'gate': return;
@@ -774,9 +785,44 @@ export class Bay {
     this.refresh();
   }
 
-  /** A word with somebody. Conversations will begin here (station design, "Talking"). */
+  /** Whoever minds a counter is spoken to there; false when nobody does. */
+  private minded(who: string, spot: string): boolean {
+    if (!this.crowd.isAt(who, spot)) return false;
+    this.greet(this.crowd.people.find((p) => p.who?.id === who)!);
+    return true;
+  }
+
+  private panel: TalkPanel | null = null;
+  /** Somebody is spoken to: a conversation, or a word from those who have no more. */
   private greet(p: Person): void {
-    this.say(`“${this.crowd.greet(p)}”`, false);
+    const hello = this.crowd.greet(p), w = p.who, talk = w && this.host.talk(w.id);
+    if (!w || !talk) return this.say(`“${hello}”`, false);
+    let did = false;
+    this.hold();
+    this.crowd.with = p;
+    this.panel = new TalkPanel(this.hud.parentElement!, { name: w.name, role: w.role, faces: this.host.face(w.id, w.looks) }, talk, {
+      money: () => credits(this.host.buyer().market.money),
+      picked: () => {
+        did ||= talk.deeds > 0;
+        if (did) this.host.bought();
+        else this.host.said();
+      },
+      end: () => {
+        this.panel = null;
+        this.crowd.with = null;
+        this.host.said();
+        if (talk.opens === 'sell') return this.onList('trade');
+        this.resume(talk.over && talk.text ? `“${talk.text}”` : '', !did);
+        if (talk.opens === 'bench') this.nextBench();
+      },
+    });
+  }
+  /** You look at whom you talk with, over the words. */
+  private face(p: Person, dt: number): void {
+    const dx = wrap(p.x - this.at.x), dz = p.z - this.at.z, d = Math.hypot(dx, dz), k = 1 - Math.exp(-dt * 6), t = Math.atan2(-dx, -dz) - this.yaw;
+    this.yaw += (t - Math.PI * 2 * Math.round(t / (Math.PI * 2))) * k;
+    // Their head stands above the panel.
+    this.pitch += (Math.atan2(1.6 * p.looks.tall - 0.42 * p.sat - O.eye, d) - 0.17 - this.pitch) * k;
   }
 
   /** The mechanic lays out the parts of the next of your shuttles. */
@@ -832,12 +878,12 @@ export class Bay {
       case 'desk': return '<b>The desk</b><p>Sell what is in her hold, and undock</p><u>E: open</u>';
       case 'aboard': return '<b>Your ship</b><p>It takes you over to her, and she undocks</p><u>E: go aboard and fly</u>';
       // The scales and the benches do without those who mind them, or a night would shut the shop.
-      case 'counter': return `<b>${this.crowd.isAt('mara', 'trade-counter') ? 'Mara Voss, trader' : 'The scales'}</b><p>${this.crowd.isAt('mara', 'trade-counter') ? 'Buys ore and goods at the day\'s prices' : 'Nobody is behind the counter; the scales pay the same'}</p><u>E: sell</u>`;
+      case 'counter': return `<b>${this.crowd.isAt('mara', 'trade-counter') ? 'Mara Voss, trader' : 'The scales'}</b><p>${this.crowd.isAt('mara', 'trade-counter') ? 'Buys ore and goods at the day\'s prices' : 'Nobody is behind the counter; the scales pay the same'}</p><u>E: ${this.crowd.isAt('mara', 'trade-counter') ? 'talk and sell' : 'sell'}</u>`;
       case 'person': {
         const p = this.crowd.people[t.id];
-        return p.who ? `<b>${esc(p.who.name)}</b><p>${esc(p.who.role)}</p><u>E: greet</u>` : '<b>Somebody of the station</b><u>E: greet</u>';
+        return p.who ? `<b>${esc(p.who.name)}</b><p>${esc(p.who.role)}</p><u>E: talk</u>` : '<b>Somebody of the station</b><u>E: greet</u>';
       }
-      case 'smith': return `<b>${this.crowd.isAt('tomas', 'shop-counter') ? 'Tomas Okoro, mechanic' : 'The workshop\'s counter'}</b><p>The benches hold the parts of the ${esc(SHIPS[this.bench().id].name)}</p><u>E: ${b.fleet.list.filter((s) => !s.wrecked).length > 1 ? 'another of your shuttles' : 'ask'}</u>`;
+      case 'smith': return `<b>${this.crowd.isAt('tomas', 'shop-counter') ? 'Tomas Okoro, mechanic' : 'The workshop\'s counter'}</b><p>The benches hold the parts of the ${esc(SHIPS[this.bench().id].name)}</p><u>E: ${this.crowd.isAt('tomas', 'shop-counter') ? 'talk' : b.fleet.list.filter((s) => !s.wrecked).length > 1 ? 'another of your shuttles' : 'look'}</u>`;
       case 'bed': return `<b>Your bed</b><p>It is ${hourText(stationHour(this.host.clock()))}. Bases work on while you sleep, and work you took on does not wait</p><u>E: sleep eight hours</u>`;
       case 'map': return '<b>The station</b><p>One street, all the way round: 290 m</p>';
       case 'shut': return `<b>${esc(t.name)}</b><p>${esc(SHUT.find((d) => d.name === t.name)?.says ?? 'Shut')}</p>`;

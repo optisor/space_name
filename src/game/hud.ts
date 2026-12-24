@@ -364,7 +364,7 @@ export class Hud {
       e.classList.toggle('late', work[i].late);
     });
 
-    setText(this.crew, `Crew ${s.crewLeft}`);
+    setText(this.crew, `Crew ${s.crewLeft}${s.hurt ? ' · you are hurt' : ''}`);
     setText(this.muleEl, muleText(s.mule));
     this.muleEl.classList.toggle('warn', s.mule.state === 'Stuck');
     this.muleEl.classList.toggle('wait', s.mule.state === 'Waiting');

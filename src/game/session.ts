@@ -76,6 +76,10 @@ import { Cockpit, clampLook, type ScreenId } from './cockpit';
 import { SCREEN_IDS } from './cockpitLayout';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
 import { Crew, aimedBody, type Body } from './crew';
+import { HURT, tradeOf } from '../data/hands';
+import { Memory } from './memory';
+import { stationHour } from './stationPlan';
+import { mend, nameOf, type TalkGame } from './talkHost';
 import { Equipment, HAND_SLOTS, SLOT_IDS, itemMass, move as moveItem, packIdsIn, startLocker, type Item, type MoveResult } from './equipment';
 import { loadAt, loadEnd, loadsOnly, moveLoadAt, resolveSpot, storeCargo, type EquipContext, type SpotRef, type StoreId } from './equipView';
 import { isReactor, loadFuel, takeFuel, tankKg, trayLeft } from './reactor';
@@ -170,6 +174,8 @@ export interface HudState {
   tier: number;
   chargeSize: number;
   crewLeft: number;
+  /** Whoever is on foot is hurt. */
+  hurt?: boolean;
   aboard: boolean;
   canBoard: boolean;
   nearBody: boolean;
@@ -861,6 +867,12 @@ export class GameSession {
     this.fleet = j.fleet;
     this.ended = j.ended;
     this.contracts = j.contracts;
+    this.memory = j.memory;
+    this.ships = j.fleet.list.length;
+    this.mended = j.clock;
+    this.choked = 0;
+    // Nobody wrote down where you had been before they remembered; where you are now is known.
+    if (j.planet && !this.memory.worlds.length) this.sawWorld(j.planet);
     this.refit(false);
     this.oxygen = j.oxygen;
     this.shipAir = j.shipAir;
@@ -900,6 +912,8 @@ export class GameSession {
     if (y.mode === 'fly' || y.mode === 'arrive') this.time = y.time;
     else if (y.time < this.time) y.wait(this.time);
     else this.time = y.time;
+    if (y.mode !== 'dock') this.memory.leave();
+    this.tend();
   }
   /** Seconds go by at the station, as they do on the ground (station design). */
   passAtStation(s: number): void {
@@ -912,12 +926,93 @@ export class GameSession {
   rest(s: number): string | null {
     if (this.mothership.mode !== 'dock' || !this.aloft || this.planet) return 'Only while she is docked';
     this.passAtStation(s);
-    this.syncClock();
+    this.atStation(true);
+    this.memory.add('did.slept', 1, this.time);
     this.saveNow();
     return null;
   }
   /** What lies at the station. */
   station = new Cargo(Infinity);
+  /** What the station's people remember of you (station design, "Talking"). */
+  memory = new Memory();
+  /** How many shuttles there were when last looked, the journey's clock when a medic last mended, and how far the one on foot suffocated. */
+  private ships = 1;
+  private mended = 0;
+  private choked = 0;
+  /** You came down on a world. */
+  private sawWorld(id: string): void {
+    const m = this.memory;
+    if (!m.worlds.includes(id)) m.worlds.push(id);
+    else m.worlds.push(m.worlds.splice(m.worlds.indexOf(id), 1)[0]);
+    m.set('did.worlds', m.worlds.length, this.time);
+    m.add(`on.${id.split('-')[0]}`, 1, this.time);
+  }
+  /** The one on foot dies at a place; the station hears of it. */
+  private lose(at: Vec3): 'next' | 'over' {
+    const id = this.crew.you?.id, m = this.memory;
+    if (id) {
+      m.lost.push({ name: nameOf(id), world: this.planetId });
+      m.set(`lost.${id}`, 1, this.time);
+    }
+    m.add('did.death', 1, this.time);
+    this.choked = 0;
+    return this.crew.die(at);
+  }
+  /** The one on foot came through something, but not whole. */
+  private hurtYou(why: string): void {
+    const you = this.crew.you;
+    if (!you || you.hurt >= 1) return;
+    you.hurt = 1;
+    this.memory.add('did.hurt', 1, this.time);
+    this.loadKg = -1;
+    this.onMessage(`${nameOf(you.id)} is hurt ${why}: carries less, and the air lasts less long, until the clinic or a medic has mended it`, true);
+  }
+  /** Time went by for the hurt: a medic of yours mends them. */
+  private tend(): void {
+    const s = this.time - this.mended;
+    if (s < 1) return;
+    this.mended = this.time;
+    for (const id of mend(this.crew, s)) {
+      this.loadKg = -1;
+      if (this.planet) this.onMessage(`${nameOf(id)} is mended`);
+    }
+  }
+  /** What the one on foot bears, N: their suit, their trade, and whether they are hurt. */
+  private bearN(): number {
+    const you = this.crew.you;
+    return this.kit.stats().loadN * tradeOf(you?.id, 'miner', 1) * (you?.hurt ? HURT.load : 1);
+  }
+  /** Another of the crew goes down from now on; only aboard her. */
+  choose(i: number): string | null {
+    if (!this.aloft) return 'They are not aboard';
+    this.crew.lead(i);
+    this.crewChanged();
+    return null;
+  }
+  private crewChanged(): void {
+    this.choked = 0;
+    this.kitChanged();
+    this.saveNow();
+  }
+  /** You stand at the station: another visit, if you had left; `slept`: a night went by there. */
+  atStation(slept = false): void {
+    this.syncClock();
+    this.memory.arrive(slept);
+  }
+  /** A sale at the station brought so much. */
+  sold(cr: number): void {
+    if (cr <= 0) return;
+    this.memory.add('did.sold', cr, this.time);
+    this.memory.most('did.sale', cr, this.time);
+  }
+  /** What those who talk with you see of all this. */
+  talking(worlds: readonly string[]): TalkGame {
+    const self = this;
+    return {
+      memory: this.memory, crew: this.crew, market: this.market, contracts: this.contracts, fleet: this.fleet, stores: this.stores, station: this.station, worlds: WORLDS.filter((w) => worlds.includes(w.id)),
+      clock: () => self.mothership.time, hour: () => stationHour(self.mothership.time), newPack: () => self.gear.newPack(), crewChanged: () => self.crewChanged(),
+    };
+  }
   /** The work for others (contracts design). */
   contracts = new Contracts();
   /** Money, and what the station pays. */
@@ -1000,7 +1095,23 @@ export class GameSession {
 
   /** The work the station has, and yours (contracts design). `worlds`: the ids of those there are. */
   work(worlds: readonly string[]): WorkDesk {
-    return openDesk(this.contracts, this.mothership.time, { buyer: this.buyer(), stores: [this.stores, this.station] }, WORLDS.filter((w) => worlds.includes(w.id)));
+    const desk = openDesk(this.contracts, this.mothership.time, { buyer: this.buyer(), stores: [this.stores, this.station] }, WORLDS.filter((w) => worlds.includes(w.id))), m = this.memory;
+    return {
+      ...desk,
+      handOver: (id) => {
+        const kind = this.contracts.jobs.find((j) => j.id === id)?.work.kind, paid = desk.handOver(id);
+        if (!paid) return null;
+        m.add('did.done', 1, this.time);
+        if (!paid.star) m.add('did.late', 1, this.time);
+        if (kind === 'miner') m.add('did.rescue', 1, this.time);
+        return paid;
+      },
+      drop: (id) => {
+        const gone = desk.drop(id);
+        if (gone) m.add('did.dropped', 1, this.time);
+        return gone;
+      },
+    };
   }
 
   /** Something was bought at the station: the ship that flies may be better now, or the mothership. */
@@ -1009,6 +1120,9 @@ export class GameSession {
     this.stores.limitKg = Math.max(f.hold, this.stores.kg());
     this.voyage.fit(f);
     this.packsStale = true;
+    const n = this.fleet.list.length;
+    if (n > this.ships) this.memory.add('did.ship', n - this.ships, this.time);
+    this.ships = n;
     const s = this.fleet.flying;
     if (!s.wrecked) this.refit(this.aloft);
     this.saveNow();
@@ -1039,6 +1153,7 @@ export class GameSession {
     f.wreck();
     const cost = f.cheapest(), sold = raise(cost, [this.station, this.stores], m, this.mothership.time), got = sold === null ? null : f.replace(1, m);
     if (!got) return null;
+    this.ships = f.list.length;
     this.refit(true);
     const name = SHIPS[got.ship.id].name;
     return got.cost ? `${name} for ${credits(got.cost)}${sold ? `, ${credits(sold)} of it from ore sold` : ''}` : `Your ${name}`;
@@ -1180,6 +1295,7 @@ export class GameSession {
       if (by) this.skySys = sky(g.sky.offset + by);
       g.sky = { ...g.sky, offset: g.sky.offset + by, real: true };
     }
+    this.memory.skies.set(p.meta.id, { seed: p.meta.seed, offset: g.sky.offset });
     this.skyClock = Math.max(0, this.time + g.sky.offset);
     this.skyNow = skyAt(this.skySys, this.skyClock, newSkyNow(this.skySys));
     this.sunOverride = null;
@@ -2257,6 +2373,7 @@ export class GameSession {
     this.oxygen.setCapacity(this.kit.stats().airSeconds);
     this.loadKg = -1;
     this.packsStale = true;
+    this.scene.handSpeed = tradeOf(this.crew.you?.id, 'digger', 1);
     this.tierNow = toolTier(this.kit, this.tierOverride);
     this.applyHand();
     this.astronaut?.setLook(this.kit.look());
@@ -2496,7 +2613,7 @@ export class GameSession {
 
   /** What the worn suit bears on this planet. */
   private suitLimit(): number {
-    return this.planet ? suitLimitKg(typeOf(this.planet).gravity, this.kit.stats().loadN) : Infinity;
+    return this.planet ? suitLimitKg(typeOf(this.planet).gravity, this.bearN()) : Infinity;
   }
 
   /** "Laser battery empty: press R", at most every fullNoteEvery seconds unless `now`. */
@@ -3886,7 +4003,7 @@ export class GameSession {
     }
     this.groundWork.leave();
     this.setChest();
-    const outcome = this.crew.die({ x: this.chest.x, y: this.chest.y, z: this.chest.z });
+    const outcome = this.lose({ x: this.chest.x, y: this.chest.y, z: this.chest.z });
     this.selected = 0;
     this.firing = false;
     this.swapLeft = 0;
@@ -4239,7 +4356,7 @@ export class GameSession {
       },
       solid: (x, y, z) => this.flySolid(x, y, z),
       ground: (x, z, y) => this.flyGround(x, z, y),
-      cargoKg: () => this.lander.hold.kg(),
+      cargoKg: () => this.lander.hold.kg(), help: () => tradeOf(this.crew.you?.id, 'pilot', 0),
       clear: (x, z) => !this.shape.covers(x, z, this.ship.spec.footOut + 2) && Math.hypot(this.player.x - x, this.player.z - z) > 9 && Math.hypot(this.mule.x - x, this.mule.z - z) > 6,
       say: (text, warn) => this.onMessage(text, warn),
       tookOff: () => this.tookOff(),
@@ -4347,6 +4464,8 @@ export class GameSession {
     this.peek = this.flying.outside;
     this.standShip();
     this.showAboard(true);
+    this.memory.add('did.land', 1, this.time);
+    if (this.planetId) this.sawWorld(this.planetId);
     if (t.verdict === 'hard') this.onMessage('Hard landing: a leg is bent. Step out and hold E at it to mend it', true);
     else this.onMessage(onMark ? 'Landed on the mark: the loading port meets your belts' : 'Landed');
     this.saveNow();
@@ -4365,6 +4484,7 @@ export class GameSession {
     this.groundWork.thrownOut(x, z);
     // With more seats than the pilot's, somebody lives through it.
     const lives = deadly && this.ship.spec.seats > 1 && this.crew.left > 1;
+    this.memory.add('did.wreck', 1, this.time);
     this.base.setWrecks(this.ship.wrecks);
     this.base.setLander(null);
     this.base.setPort(null);
@@ -4379,7 +4499,7 @@ export class GameSession {
     out.y = this.flyGround(out.x, out.z, 1e4);
     const how = t ? `${t.down.toFixed(1)} m/s down, ${t.side.toFixed(1)} sideways, tilted ${Math.round(t.tilt)}°, on ground sloping ${Math.round(t.slope)}°` : '';
     if (lives) {
-      this.crew.die({ x: out.x, y: out.y + CHEST, z: out.z });
+      this.lose({ x: out.x, y: out.y + CHEST, z: out.z });
       this.selected = 0;
       this.drawBodies();
       this.oxygen = new Oxygen();
@@ -4401,11 +4521,12 @@ export class GameSession {
       this.lander.moveTo(at.x, at.y, at.z, this.ship.yaw);
       this.onMessage(`The ship is lost: ${how}`, true);
       this.onMessage(`${lives ? 'The pilot is dead. Another of the crew walks' : 'You walk'} away from the wreck. On its way down: ${next}`, true);
+      this.hurtYou('from the crash');
       this.dirty = true;
       this.saveNow();
       return;
     }
-    const outcome = this.crew.die({ x: out.x, y: out.y + CHEST, z: out.z });
+    const outcome = this.lose({ x: out.x, y: out.y + CHEST, z: out.z });
     this.selected = 0;
     this.drawBodies();
     if (outcome === 'over') {
@@ -4939,7 +5060,13 @@ export class GameSession {
         // the suit tank never drains there: base part 1b, 4).
         const cabinAir = this.aboard ? this.shipAir.breathe(dt) : this.air.breathable && this.base.breathe(dt, true);
         if (this.shipAir.warned()) this.onMessage(`Ship's oxygen ${Math.round(C.o2Warn * 100)}%`, true);
-        for (const e of this.oxygen.step(dt, cabinAir)) this.oxygenEvent(e);
+        this.choked = Math.max(this.choked, this.oxygen.suffocating / O.suffocateSeconds);
+        // The hurt use more air; how long one lives without it is the same.
+        for (const e of this.oxygen.step(dt * (this.crew.you?.hurt && this.oxygen.left > 0 ? HURT.air : 1), cabinAir)) this.oxygenEvent(e);
+        if (this.choked && !this.oxygen.suffocating) {
+          if (this.choked >= HURT.air0 && !this.over) this.hurtYou('by the want of air');
+          this.choked = 0;
+        }
         if (!this.over && !this.waiting) this.stepSpace(dt, p);
         this.dirty = true;
       }
@@ -4990,6 +5117,7 @@ export class GameSession {
     this.sinceHud += dt;
     if (this.sinceHud >= O.hudEvery) {
       this.sinceHud = 0;
+      this.tend();
       this.onHud(this.hud());
     }
     this.sinceSave += dt;
@@ -5389,7 +5517,7 @@ export class GameSession {
     if (kg !== this.loadKg || type.gravity !== this.loadG) {
       this.loadKg = kg;
       this.loadG = type.gravity;
-      this.load = loadEffect(kg, type.gravity, this.kit.stats().loadN);
+      this.load = loadEffect(kg, type.gravity, this.bearN());
     }
     const wasGround = pl.onGround, y0 = pl.y;
     // In a full room the jetpack gives no lift (its fuel is kept).
@@ -5699,7 +5827,7 @@ export class GameSession {
         : null,
       tier: this.tier,
       chargeSize: this.chargeSize,
-      crewLeft: this.crew.left,
+      crewLeft: this.crew.left, hurt: (this.crew.you?.hurt ?? 0) > 0,
       aboard: this.aboard,
       flying: this.flying.up,
       shipWreck: !this.aboard && this.shipWreckNear() >= 0,
@@ -5769,7 +5897,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, contracts: this.contracts, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, contracts: this.contracts, memory: this.memory, ended: this.ended,
     });
   }
 

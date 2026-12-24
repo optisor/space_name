@@ -94,6 +94,9 @@ export class Flight {
   private readonly probes: Float64Array;
   private readonly p = { x: 0, y: 0, z: 0 };
 
+  /** 1/s it rights itself at by the pilot's hand. */
+  help = 0;
+
   constructor(readonly spec: ShipSpec) {
     this.probes = probesOf(spec);
   }
@@ -182,7 +185,9 @@ export class Flight {
       this.landed = false;
     }
     const ease = Math.min(1, dt / S.turnEase);
-    const right = (key: number, lean: number) => (key || !S.steady ? key * S.tiltRate : Math.max(-S.tiltRate, Math.min(S.tiltRate, -lean * F.steady)));
+    // Bought steering help, or a pilot's hand, which is lighter.
+    const steady = Math.max(S.steady ? F.steady : 0, this.help);
+    const right = (key: number, lean: number) => (key || !steady ? key * S.tiltRate : Math.max(-S.tiltRate, Math.min(S.tiltRate, -lean * steady)));
     const toF = right(input.forward, this.tiltF), toR = right(input.right, this.tiltR), toY = input.left * S.turnRate;
     this.spinF += (toF - this.spinF) * ease;
     this.spinR += (toR - this.spinR) * ease;

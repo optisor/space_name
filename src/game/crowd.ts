@@ -151,6 +151,8 @@ export class Crowd {
   private readonly taken = new Map<string, Person>();
   private floors = new Map<ZoneId, Floor>();
   private hour = 12;
+  /** Whom you talk with: they stay, and turn to you. */
+  with: Person | null = null;
 
   constructor(private plan: StationPlan, seed = 1) {
     const rnd = (this.rnd = mulberry32(seed)), pick = <A>(of: readonly A[]): A => of[Math.floor(rnd() * of.length)], styles: Hair[] = ['short', 'short', 'long', 'bun', 'curly', 'cap', 'bald'];
@@ -321,6 +323,7 @@ export class Crowd {
     for (const p of this.people) if (p.out) out++;
     for (const p of this.people) {
       p.seen = you ? Math.hypot(wrap(p.x - you.x), p.z - you.z) : Infinity;
+      if (p === this.with) p.wait = Math.max(p.wait, 3);
       if ((p.wait -= dt) <= 0 && (!p.out || p.there)) {
         if (p.out) this.next(p);
         else if (p.who ? Crowd.placeOf(p.who, hour) : out < peopleOut(hour)) {
@@ -366,10 +369,10 @@ export class Crowd {
       p.walked += p.speed * dt;
     } else p.speed = 0;
     p.sat += ((sits ? 1 : 0) - p.sat) * Math.min(1, dt * 5);
-    const want = yawTo(wrap(to.x - at.x), to.z - at.z);
+    const want = p === this.with && you && !sits ? yawTo(wrap(you.x - p.x), you.z - p.z) : yawTo(wrap(to.x - at.x), to.z - at.z);
     p.yaw = turned(p.yaw + turned(want - p.yaw) * Math.min(1, dt * 5));
     p.talks = !!s.talk && this.others(s).length > 0;
-    const look = you && p.seen < 2.8 ? turned(yawTo(wrap(you.x - p.x), you.z - p.z) - p.yaw) : 0;
+    const look = you && (p.seen < 2.8 || p === this.with) ? turned(yawTo(wrap(you.x - p.x), you.z - p.z) - p.yaw) : 0;
     this.turnHead(p, Math.abs(look) < 1.9 ? look : 0, dt);
   }
   /** Who is there to talk to at a spot. */
@@ -386,6 +389,12 @@ export class Crowd {
   }
 
   private walk(p: Person, dt: number, you: Flat | null): void {
+    if (p === this.with && you) {
+      // Spoken to on the way: they stand still for it.
+      p.speed = 0;
+      p.yaw = turned(p.yaw + turned(yawTo(wrap(you.x - p.x), you.z - p.z) - p.yaw) * Math.min(1, dt * 6));
+      return this.turnHead(p, 0, dt);
+    }
     // Up from the seat first.
     if (p.sat > 0.08) {
       p.sat -= p.sat * Math.min(1, dt * 6);
