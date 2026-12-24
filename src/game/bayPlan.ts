@@ -2,12 +2,15 @@ import type { ItemId } from '../data/items';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import type { HerPart } from '../data/prices';
 import { SHIP_IDS, SHIPS, type PartId, type ShipId } from '../data/ships';
+import { TUNING as T } from '../data/tuning';
 import type { Shuttle } from './fleet';
 
 /** Something in the bay to walk up to and look at; a part of a shuttle of yours, or (`part` null) all of it. */
 export type Thing =
   | { kind: 'sale'; id: ShipId } | { kind: 'mine'; n: number; part: PartId | null } | { kind: 'item'; id: ItemId } | { kind: 'machine'; id: BuildKind }
-  | { kind: 'jets' } | { kind: 'her'; part: HerPart } | { kind: 'desk' };
+  | { kind: 'jets' } | { kind: 'her'; part: HerPart } | { kind: 'desk' }
+  /** A place of the board of work, or one for work you have taken on (contracts design). */
+  | { kind: 'card'; slot: number } | { kind: 'job'; n: number };
 type P = readonly [number, number, number];
 /** What looking at a box from no further than `reach` m finds. */
 export interface Target { thing: Thing; lo: P; hi: P; reach: number }
@@ -31,6 +34,14 @@ export const HER_AT: Readonly<Record<HerPart, number>> = { hold: -9, tank: -3, e
 export const HER_Z = -18.2;
 export const MULE_AT = { x: -25, z: -13.5 } as const;
 export const DESK_AT = { x: 7, z: 14.8 } as const;
+/** The board of work on the wall beside the door: from x to the right of who reads it (−x), four cards in a row and two rows; then your own. */
+export const BOARD = { x: -4.4, z: HALL.z1 - 0.08, w: 1.36, h: 1.68, gap: 0.12, y: [3.05, 1.25], jobs: -10.9 } as const;
+/** Where the middle of a card is: one to take, or one of yours. */
+export const cardSpot = (kind: 'card' | 'job', n: number): { x: number; y: number } => {
+  const B = BOARD, row = kind === 'card' ? 4 : 2, step = B.w + B.gap;
+  return { x: (kind === 'card' ? B.x : B.jobs) - B.w / 2 - (n % row) * step, y: B.y[Math.floor(n / row)] };
+};
+export const CARDS = { card: T.contracts.needs.length, job: T.contracts.most } as const;
 const SALE_Z = -9.5, MINE_Z = 5, STEP = 9.5;
 
 const box = (x: number, y: number, z: number, hx: number, hy: number, hz: number): { lo: P; hi: P } => ({ lo: [x - hx, y - hy, z - hz], hi: [x + hx, y + hy, z + hz] });
@@ -90,6 +101,10 @@ export function planBay(mine: readonly Shuttle[]): BayPlan {
     posts.push({ x: HER_AT[part], z: HER_Z, r: 1 });
   }
   targets.push({ thing: { kind: 'jets' }, ...box(MULE_AT.x, 0.8, MULE_AT.z, 1, 0.9, 1.6), reach: 6 }, { thing: { kind: 'desk' }, ...box(DESK_AT.x, 1.1, DESK_AT.z, 1.6, 1.1, 0.6), reach: 4 });
+  for (const kind of ['card', 'job'] as const) for (let n = 0; n < CARDS[kind]; n++) {
+    const c = cardSpot(kind, n);
+    targets.push({ thing: kind === 'card' ? { kind, slot: n } : { kind, n }, ...box(c.x, c.y, BOARD.z, BOARD.w / 2, BOARD.h / 2, 0.06), reach: 7 });
+  }
   return { ships, targets, rects, posts };
 }
 

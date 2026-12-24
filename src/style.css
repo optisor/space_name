@@ -137,6 +137,7 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 /* The station's bay, on foot (ships and money design). */
 .bay { position: absolute; inset: 0; z-index: 2; pointer-events: none; color: #e6edf3; font: 600 14px 'Work Sans', system-ui, sans-serif; user-select: none; }
 .bay[hidden], .bay [hidden] { display: none; }
+.bay-plate p + p { margin-top: -4px; color: #ffd27a; }
 .bay-cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; background: #fff; border-radius: 50%; box-shadow: 0 0 3px #000; }
 .bay-money { position: absolute; right: 18px; top: 14px; padding: 6px 12px; font-size: 20px; color: #ffd27a; background: rgba(13, 16, 26, 0.75); border-radius: 8px; }
 .bay-back { position: absolute; left: 18px; top: 14px; padding: 7px 16px; color: inherit; font: inherit; background: rgba(13, 16, 26, 0.75); border: 1px solid #3a4360; border-radius: 8px; cursor: pointer; pointer-events: auto; }

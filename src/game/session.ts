@@ -65,7 +65,8 @@ import { builderScreenState, takeAllText, type BuilderScreenState, type BuilderS
 import { BuilderView } from './builderView';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
-import { Contracts } from './contracts';
+import { Contracts, openDesk, type WorkDesk } from './contracts';
+import { WORLDS } from '../data/worlds';
 import { Cargo } from './cargo';
 import { Cockpit, clampLook, type ScreenId } from './cockpit';
 import { SCREEN_IDS } from './cockpitLayout';
@@ -970,6 +971,11 @@ export class GameSession {
         self.jets = n;
       },
     };
+  }
+
+  /** The work the station has, and yours (contracts design). `worlds`: the ids of those there are. */
+  work(worlds: readonly string[]): WorkDesk {
+    return openDesk(this.contracts, this.mothership.time, { buyer: this.buyer(), stores: [this.stores, this.station] }, WORLDS.filter((w) => worlds.includes(w.id)));
   }
 
   /** Something was bought at the station: the ship that flies may be better now, or the mothership. */

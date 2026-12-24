@@ -327,3 +327,29 @@ function jobOf(v: unknown): Job {
     due: num(o.due), at: at === null ? null : { x: num(at.x, -Infinity), z: num(at.z, -Infinity) }, put: o.put, done: o.done, miner: o.miner as MinerIs,
   };
 }
+
+// ---------- the desk ----------
+
+/** Where work is given out: the board now, a person later. */
+export interface WorkDesk {
+  stars: number;
+  /** What each place of the board shows, and why it cannot be taken now, or null. */
+  cards: ({ offer: Offer; why: string | null } | null)[];
+  /** What was taken on, its pay as it stands, the seconds left (less than 0: late), and what is missing, or null. */
+  jobs: { job: Job; missing: string | null; left: number; cr: number }[];
+  take(id: string): Job | null;
+  handOver(id: string): Paid | null;
+  drop(id: string): boolean;
+}
+export function openDesk(c: Contracts, clock: number, to: Client, worlds?: readonly WorldFacts[]): WorkDesk {
+  const offers = c.board(to.buyer.market.start, clock, worlds);
+  return {
+    stars: c.stars, cards: offers.map((offer) => offer && { offer, why: c.refusal(offer) }),
+    jobs: c.jobs.map((job) => ({ job, missing: Contracts.missing(job, to.stores), left: job.due - clock, cr: Math.round(job.cr * payShare(job, clock)) })),
+    take: (id) => {
+      const o = offers.find((k) => k?.id === id);
+      return o ? c.take(o, clock) : null;
+    },
+    handOver: (id) => c.handOver(id, clock, to), drop: (id) => c.drop(id),
+  };
+}

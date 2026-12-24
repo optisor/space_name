@@ -11,7 +11,7 @@ import type { DescentPlaces } from './game/descentMap';
 import { FlightHud } from './game/flightHud';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, shipPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
+import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, shipPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import { LiftPanel } from './game/liftPanel';
 import { PieceScreen } from './game/pieceScreen';
@@ -24,7 +24,8 @@ import { joinGames, newJourney, oldGames, type OldGame } from './game/joinGames'
 import { siteEmpty, siteInfo } from './game/journey';
 import { Mothership, StationScreen, type HerSelf, type ShuttleCard } from './game/mothership';
 import type { Shuttle } from './game/fleet';
-import { shipSpec } from './data/ships';
+import { NO_PARTS, shipSpec } from './data/ships';
+import type { WorkPictures } from './game/workCards';
 import { SpaceGame } from './space/spaceGame';
 import { bodyOf } from './space/system';
 
@@ -300,6 +301,19 @@ function pictureOfShip(s: Shuttle): string {
   }
   return src;
 }
+const drawn = (what: string, make: (s: Stage) => string): string => {
+  try {
+    return stage ? make(stage) : '';
+  } catch (err) {
+    console.warn(`${what} could not be drawn: ${errText(err)}`);
+    return '';
+  }
+};
+/** What the cards of work show (contracts design). */
+const workPictures: WorkPictures = {
+  blocks: blockIcons, ores: oreIcons, items: icons, builds: buildIcons,
+  wreck: drawn('A wreck', (s) => shipPicture(s, 'scout', NO_PARTS(), true, 256)), miner: drawn('A miner', (s) => minerPicture(s, 256)), pad: drawn('A pad', (s) => padPicture(s, 256)),
+};
 const shuttleCards = (): ShuttleCard[] => session.fleet.list.map((s) => {
   const spec = shipSpec(s.id, s.parts);
   return { n: s.n, name: spec.name, picture: pictureOfShip(s), holdKg: spec.holdKg, seats: spec.seats, wrecked: s.wrecked, flies: s === session.fleet.flying };
@@ -335,14 +349,14 @@ function station(note: string): void {
   const s = new StationScreen(menu, { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), pictures }, note);
   s.onLeave = () => void leave();
   s.onAway = () => void fly();
-  s.onBay = () => walkIn();
+  s.onBay = (board) => walkIn(board);
 }
 
 let bay: Bay | null = null;
 /** The station's bay, on foot (ships and money design). */
-function walkIn(): void {
+function walkIn(board = false): void {
   try {
-    bay ??= new Bay(app, { buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg() });
+    bay ??= new Bay(app, { buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures });
   } catch (err) {
     console.warn(`The bay could not be drawn: ${errText(err)}`);
     return station('The bay could not be drawn in this browser');
@@ -350,7 +364,7 @@ function walkIn(): void {
   menu.hidden = true;
   space?.hide();
   bay.onLeave = () => station('');
-  bay.enter();
+  bay.enter(board);
 }
 
 /** The keys fly her, from the dock, out of orbit, or on from where she was. */

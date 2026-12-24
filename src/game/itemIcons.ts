@@ -243,6 +243,31 @@ export function shipPicture(stage: Stage, id: ShipId, parts: Readonly<Parts>, wr
   return src;
 }
 
+/** A level square with a lamp at each corner, for the cards of work. */
+export function padPicture(stage: Stage, px: number): string {
+  const root = new THREE.Group(), slab = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.3, 4.4), stage.mats.get(0xb8b2a2, { rough: 0.95 }));
+  slab.position.y = -0.15;
+  root.add(slab);
+  for (const [x, z] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+    const l = buildMachine('polelamp', stage.mats);
+    l.position.set(x * 1.8, 0, z * 1.8);
+    root.add(l);
+  }
+  stage.shoot(root, [0.6, 0.55, 1], px, px, 28, 1.05);
+  const src = stage.canvas().toDataURL();
+  disposeGeometry(root);
+  return src;
+}
+
+/** Somebody in a suit, whole, for the cards of work (contracts design). */
+export function minerPicture(stage: Stage, px: number): string {
+  const root = buildFigure({ suit: 'suit2', helmet: 'helmet2', boots: 'boots1', breath: 'breath1' }, stage.mats).root;
+  stage.shoot(root, [0.5, 0.15, -1], px, px, 28, 1.05);
+  const src = stage.canvas().toDataURL();
+  disposeGeometry(root);
+  return src;
+}
+
 /** Every commodity's ore lump picture (hold design, 1), by commodity id; none without WebGL. */
 export type OreIcons = Readonly<Record<string, string>>;
 export const NO_ORE_ICONS: OreIcons = {};

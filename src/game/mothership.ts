@@ -249,7 +249,7 @@ export interface StationHost { stores: Cargo; station: Cargo; crew: number; her:
 /** Docked at the station (space flight design, part 3): what is in her hold, what lies here, and the way out. */
 export class StationScreen {
   /** Into the bay, on foot. */
-  onBay: () => void = () => {};
+  onBay: (board: boolean) => void = () => {};
   onAway: () => void = () => {};
   onLeave: () => void = () => {};
 
@@ -264,6 +264,7 @@ export class StationScreen {
           <p class="muted">Click to move one · Shift 10 · right-click all</p></div>
         <div><h3>Her tank <span class="muted" data-is="tank"></span></h3>${bar('tank')}
           <button type="button" class="go" data-bay>Walk into the bay<small>Ships, parts, gear and machines</small></button>
+          <button type="button" class="her-does" data-board>See the board of work<small>What others at the station will pay for</small></button>
           <button type="button" class="her-does away" data-away>Undock and fly</button></div>
       </div>
       <h3 class="wares-head">The station buys <span class="muted">click to sell all of it · Shift 10 · real prices of <span data-is="month"></span></span></h3>
@@ -274,7 +275,8 @@ export class StationScreen {
     this.q('[data-note]').textContent = note;
     this.q<HTMLButtonElement>('[data-leave]').onclick = () => this.onLeave();
     this.q<HTMLButtonElement>('[data-away]').onclick = () => this.onAway();
-    this.q<HTMLButtonElement>('[data-bay]').onclick = () => this.onBay();
+    this.q<HTMLButtonElement>('[data-bay]').onclick = () => this.onBay(false);
+    this.q<HTMLButtonElement>('[data-board]').onclick = () => this.onBay(true);
     this.q<HTMLButtonElement>('[data-all]').onclick = () => {
       const kg = moveGoods(host.stores, host.station);
       this.q('[data-note]').textContent = `${formatMass(kg)} unloaded.`;
