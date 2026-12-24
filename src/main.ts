@@ -4,6 +4,7 @@ import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
 import { MAX_MULE_JETS } from './game/muleJets';
+import { Bay } from './game/bay';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
 import type { DescentPlaces } from './game/descentMap';
@@ -334,6 +335,22 @@ function station(note: string): void {
   const s = new StationScreen(menu, { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), pictures }, note);
   s.onLeave = () => void leave();
   s.onAway = () => void fly();
+  s.onBay = () => walkIn();
+}
+
+let bay: Bay | null = null;
+/** The station's bay, on foot (ships and money design). */
+function walkIn(): void {
+  try {
+    bay ??= new Bay(app, { buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg() });
+  } catch (err) {
+    console.warn(`The bay could not be drawn: ${errText(err)}`);
+    return station('The bay could not be drawn in this browser');
+  }
+  menu.hidden = true;
+  space?.hide();
+  bay.onLeave = () => station('');
+  bay.enter();
 }
 
 /** The keys fly her, from the dock, out of orbit, or on from where she was. */
@@ -530,6 +547,7 @@ if (import.meta.env.DEV) {
   Object.assign(window, {
     game: {
       session, scene: session.scene, space, saves,
+      get bay() { return bay; },
       debugMule: () => session.debugMule(),
       debugFlight: () => session.debugFlight(),
       debugMuleJump: () => session.debugMuleJump(),

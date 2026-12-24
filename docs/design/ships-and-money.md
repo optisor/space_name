@@ -1,7 +1,7 @@
 # Ships and money
 
 Date: 2026-12-24
-Status: being built (flight part 5)
+Status: all five parts built 2026-12-24 (flight part 5)
 Storyboard: [ships-mockup.html](../storyboards/ships-mockup.html), answers in
 [ships.json](../storyboards/answers/ships.json). Builds on [flight.md](flight.md) and [space-flight.md](space-flight.md).
 
@@ -69,6 +69,19 @@ Steps bought at the station: hold (400 t and up), tank, engine, and bay places f
 3. Prices for gear and machines, the fresh start, losing.
 4. The mothership's steps.
 5. The bay on foot.
+
+## Settled while building
+
+- **The losing rule** was approved by the user on 2026-12-24, as written above.
+- **A crash with no other whole shuttle** is paid for at once: the cheapest way back (500 cr for a wrecked basic lander,
+  1,500 for a new one), from the money, then by selling goods. A first crash before 500 cr are earned ends the journey.
+- **Crew ship:** in a deadly crash one of the crew dies and the next walks out. New crew cannot be hired.
+- **The present journey:** its bases use their own kits first, then what is bought. It is given the small kit too.
+- **A bigger hold alone** may leave too little fuel for the farthest world when full. The tank step answers that, and the
+  tug is still there.
+- **Her bay** begins with two places; each step adds one. Wrecks take no place.
+- **The bay** has rings on the parts of your ships that can be bettered, on the side turned to you. Gear bought goes into
+  the shuttle's locker. The desk opens the station's screen, where ore is sold.
 
 ## Tests
 

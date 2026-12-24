@@ -187,35 +187,41 @@ export function makeBlockIcons(stage: Stage): BlockIcons {
 export type BuildIcons = Readonly<Record<BuildKind, string>>;
 export const NO_BUILD_ICONS: BuildIcons = Object.fromEntries(BUILD_KINDS.map((k) => [k, ''])) as Record<BuildKind, string>;
 
+/** A piece as its picture shows it: a hatch, a metre of belt, a machine on short legs. */
+export function buildMachine(k: BuildKind, mats: ModelMaterials): THREE.Object3D {
+  let root: THREE.Object3D;
+  if (k === 'hatch') root = buildHatch(mats).root;
+  else if (k === 'belt') root = buildBeltMetre(mats);
+  else if (k === 'fork') root = buildFork(mats);
+  else if (k === 'upbelt') root = buildUpBeltMetre(mats);
+  // The lift (mines stage 4): its cage at the top stop, a metre of rails below it and its power tower over it (lift
+  // power tower); the big lift (edit and big lift, 4) its 2 × 2 one.
+  else if (k === 'lift' || k === 'biglift') {
+    const n = k === 'biglift' ? 2 : 1, run = buildLiftRun(mats, 1 + Math.ceil(T.lift.cageHeight), n);
+    run.position.y = -1;
+    root = new THREE.Group();
+    root.add(run, buildLiftCage(mats, n), buildLiftTower(mats, n));
+  }
+  else if (k === 'pole') root = buildPole(mats, false).root;
+  else if (k === 'lamp' || k === 'polelamp') {
+    // Pictured lit; a wall lamp fixed to a wall behind it (−z), its glass facing the view.
+    const m = k === 'lamp' ? buildWallLamp(mats) : buildPoleLamp(mats);
+    if (k === 'lamp') mountOn(m.root, 4);
+    if (m.glass) m.glass.material = lampGlass(mats).lit;
+    root = m.root;
+  } else {
+    const m = buildModule(k, mats);
+    setLegs(m, [0.4, 0.4, 0.4, 0.4]);
+    if (m.yard) poseSample(m.yard, mats, 0x9a9186);
+    root = m.root;
+  }
+  return root;
+}
+
 export function makeBuildIcons(stage: Stage): BuildIcons {
   const px = T.equip.iconPx, out = {} as Record<BuildKind, string>;
   for (const k of BUILD_KINDS) {
-    let root: THREE.Object3D;
-    if (k === 'hatch') root = buildHatch(stage.mats).root;
-    else if (k === 'belt') root = buildBeltMetre(stage.mats);
-    else if (k === 'fork') root = buildFork(stage.mats);
-    else if (k === 'upbelt') root = buildUpBeltMetre(stage.mats);
-    // The lift (mines stage 4): its cage at the top stop, a metre of rails below it and its power tower over it (lift
-    // power tower); the big lift (edit and big lift, 4) its 2 × 2 one.
-    else if (k === 'lift' || k === 'biglift') {
-      const n = k === 'biglift' ? 2 : 1, run = buildLiftRun(stage.mats, 1 + Math.ceil(T.lift.cageHeight), n);
-      run.position.y = -1;
-      root = new THREE.Group();
-      root.add(run, buildLiftCage(stage.mats, n), buildLiftTower(stage.mats, n));
-    }
-    else if (k === 'pole') root = buildPole(stage.mats, false).root;
-    else if (k === 'lamp' || k === 'polelamp') {
-      // Pictured lit; a wall lamp fixed to a wall behind it (−z), its glass facing the view.
-      const m = k === 'lamp' ? buildWallLamp(stage.mats) : buildPoleLamp(stage.mats);
-      if (k === 'lamp') mountOn(m.root, 4);
-      if (m.glass) m.glass.material = lampGlass(stage.mats).lit;
-      root = m.root;
-    } else {
-      const m = buildModule(k, stage.mats);
-      setLegs(m, [0.4, 0.4, 0.4, 0.4]);
-      if (m.yard) poseSample(m.yard, stage.mats, 0x9a9186);
-      root = m.root;
-    }
+    const root = buildMachine(k, stage.mats);
     stage.shoot(root, BUILD_VIEW[k], px, px, 28, 1.15);
     out[k] = stage.canvas().toDataURL();
     disposeGeometry(root);
