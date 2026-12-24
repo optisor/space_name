@@ -1,0 +1,55 @@
+{
+  "board": "space-flight",
+  "answers": [
+    {
+      "question": "What is around the first star?",
+      "pick": "A",
+      "choice": "A. All the worlds you have now (recommended)",
+      "note": ""
+    },
+    {
+      "question": "How long does a trip take?",
+      "pick": "B",
+      "choice": "B. Five to ten minutes",
+      "note": ""
+    },
+    {
+      "question": "How does the mothership fly? (try all three in step 3)",
+      "pick": "B",
+      "choice": "B. It drifts, with no help",
+      "note": "This part we will need to make realistic with orbital dynamics , working from the cocpit , HUDs ETC"
+    },
+    {
+      "question": "How do you choose where the shuttle lands?",
+      "pick": "A",
+      "choice": "A. From orbit, on her map (recommended)",
+      "note": ""
+    },
+    {
+      "question": "How much can the mothership carry?",
+      "pick": "A",
+      "choice": "A. 400 t: ten full shuttles (recommended)",
+      "note": "The mathershup cannot look like thatm the waight destribution should be realistic"
+    },
+    {
+      "question": "What is in the asteroid field?",
+      "pick": "C",
+      "choice": "C. No loose rocks",
+      "note": "there will be loose rocks , but once we are close to the field (like planet fold) there will be animation of the craft comming to station, once it is done we can release the shattel, choose a landing site and play the landing sequince (minigame)"
+    },
+    {
+      "question": "What does flying the mothership cost?",
+      "pick": "B",
+      "choice": "B. She has a tank of her own",
+      "note": ""
+    },
+    {
+      "question": "How do you dock at the station?",
+      "pick": "C",
+      "choice": "C. She docks from far away",
+      "note": "once you are close enough to the station , there is a docking animation and you are docked"
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-24T07:24:01.472Z"
+}
