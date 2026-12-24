@@ -28,7 +28,7 @@ describe('her small jets', () => {
     for (const n of NOZZLES) {
       // The wing tips blow up and down from her wings.
       if (Math.abs(n.at[0]) > 10) continue;
-      expect(n.at[0] * n.dir[0] + n.at[1] * n.dir[1]).toBeGreaterThanOrEqual(0);
+      expect(n.at[0] * n.dir[0] + n.at[1] * n.dir[1]).toBeGreaterThan(0);
       if (n.at[2] < -58) expect(n.dir[2]).toBeLessThan(0);
     }
   });
