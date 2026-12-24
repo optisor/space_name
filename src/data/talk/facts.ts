@@ -16,8 +16,8 @@ export const NOW = {
   'now.money': 'cr you have', 'now.stars': 'your stars', 'now.hour': 'the hour of the station\'s day, 0 to 23', 'now.visit': 'which visit to the station this is',
   'now.crew': 'how many of you live', 'now.room': 'places left in the crew', 'now.hurt': 'how many of you are hurt', 'now.bad': 'you yourself are hurt', 'now.jobs': 'work from the board taken on', 'now.shuttles': 'shuttles that fly',
 } as const;
-/** `job.` and a story's work: 1 taken on, 2 ready to hand over. `crew.` and an id: they are of your crew. `me.` and an id: they are you. */
-export const PREFIXES = ['job.', 'crew.', 'me.'] as const;
+/** `job.` and a story's work: 1 taken on, 2 ready to hand over. `crew.` and an id: they are of your crew. `me.` and an id: they are you. `hurt.` and an id: they are of your crew and hurt. */
+export const PREFIXES = ['job.', 'crew.', 'me.', 'hurt.'] as const;
 export const WORDS = {
   you: 'your name: the one of the crew who goes down next', mate: 'the name of another of your crew', ship: 'the shuttle that flies next', lost: 'the one of yours who died last', lostworld: 'and the world it was on',
   world: 'the world you landed on last', money: 'what you have, with cr', heal: 'what the clinic asks for all who are hurt', hurt: 'the names of the hurt', crew: 'how many of you there are',

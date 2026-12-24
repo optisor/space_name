@@ -57,6 +57,8 @@ export interface Pictures { blocks: BlockIcons; ores: OreIcons; items: Icons }
 export interface HerSelf { fuel: number; tank: number; reach: number; addFuel(t: number): void }
 /** One of your shuttles as her screen shows it. */
 export interface ShuttleCard { n: number; name: string; picture: string; holdKg: number; seats: number; wrecked: boolean; flies: boolean }
+/** One of the crew as her screen shows them; `does`: what their trade gives, or ''. */
+export interface CrewCard { name: string; picture: string; trade: string; does: string; hurt: number; next: boolean }
 export interface MothershipHost {
   /** The world she circles. */
   planet: string;
@@ -69,6 +71,9 @@ export interface MothershipHost {
   /** Your shuttles, for picking which one goes down; `use` says why not, or null. */
   shuttles(): ShuttleCard[];
   use(n: number): string | null;
+  /** Your crew, for picking who goes down with it; the same. */
+  team(): CrewCard[];
+  lead(i: number): string | null;
   /** Something moved between the stores. */
   changed(): void;
   /** The work for others you have taken on (contracts design). */
@@ -154,6 +159,7 @@ export class Mothership {
         <div class="ship-side">
           <b data-name></b><p class="muted" data-line></p><p data-ground></p>
           <button type="button" class="go" data-go disabled>Go down here</button>
+          <h3>Who goes down</h3><div class="crew-cards" data-team></div>
           <h3>Your shuttles</h3><div class="shuttles" data-shuttles></div>
           <h3>In the stores <span class="muted">click to load · Shift 10 · right-click all</span></h3><div class="tiles" data-stores></div>
           <h3>On the shuttle <span class="muted" data-is="lander"></span></h3>${bar('lander')}<div class="tiles" data-lander></div>
@@ -221,6 +227,7 @@ export class Mothership {
     fillTiles(this.q('[data-lander]'), pictures, [{ cargo: a.hold, key: 'hold' }, { cargo: a.locker, key: 'locker' }], 'Empty', move);
     drawJobs(this.root, this.host.work());
     this.shuttles();
+    this.team();
     drawHer(this.root, a.stores, her);
     this.q('[data-is="lander"]').textContent = `hold ${formatMass(a.hold.kg())} of ${formatMass(a.hold.limitKg)}`;
     this.q('[data-bar="lander"] i').style.width = `${Math.min(100, (100 * a.hold.kg()) / a.hold.limitKg)}%`;
@@ -237,6 +244,18 @@ export class Mothership {
     box.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => (b.onclick = () => {
       if (list[i].flies) return;
       this.q('[data-note]').textContent = this.host.use(list[i].n) ?? `The ${list[i].name} goes down next. Its tank is full.`;
+      this.tiles();
+    }));
+  }
+
+  /** A face for each of the crew; a click picks who goes down. */
+  private team(): void {
+    const list = this.host.team(), box = this.q('[data-team]');
+    box.innerHTML = list.map((c) => `<button type="button" class="${c.next ? 'on' : ''}" title="${esc(c.name)}${c.does ? ` · ${esc(c.does)}` : ''}${c.hurt ? ' · hurt: carries less, and the air lasts less long' : ''}">
+      ${c.picture ? `<img src="${c.picture}" alt="">` : ''}<b>${esc(c.name)}</b><small class="${c.hurt ? 'hurt' : ''}">${c.hurt ? 'Hurt' : esc(c.trade)}</small></button>`).join('');
+    box.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => (b.onclick = () => {
+      if (list[i].next) return;
+      this.q('[data-note]').textContent = this.host.lead(i) ?? `${list[i].name} goes down next.${list[i].hurt ? ' They are hurt.' : list[i].does ? ` ${list[i].does}.` : ''}`;
       this.tiles();
     }));
   }

@@ -1,4 +1,5 @@
 import type { PersonTalk } from './types';
+import { hire, part } from './crew';
 import { n, r } from './write';
 
 /** The young, the old and those between: the dock hand, the pilot, the old miner, the teacher, the gardener. */
@@ -47,6 +48,7 @@ export const juno: PersonTalk = {
       who: n('Juno Reyes. Eleven years, six ships, all of them still in one piece. I am between ships. That is what you say when a captain is an idiot, and you told him so.', r('What did he do?', 'did'), r('Are you looking for work?', 'work')),
       did: n('Fuel for a landing, and none for the way up. "We will find some there." I left at the last station. He is probably still looking.', r('Are you looking for work?', 'work')), work: n('I am looking at who asks. Come to the bar in the afternoon. And bring your numbers: fuel, crew, how many came home.'),
     } },
+    { id: 'crew', if: 'crew.juno', nodes: { start: n('Checked your ship. Seat was too low. Somebody short, or somebody careful?', r('Me.', 'me'), r('What do you think of her?', 'her')), me: n('Careful, then. I will put it back when you fly.'), her: n('She pulls left when she is tired. So do I. We will get along.') } },
     { id: 'wreck', on: 'did.wreck', nodes: { start: n('Heard about it. Tell me your speed, one second before.', r('Seven, eight metres a second.', 'seven'), r('I was not looking.', 'look')), seven: n('Legs fold at six. You knew it. So you lost those two higher up. Next time, brake where it feels silly to brake.'), look: n('That is the honest answer, and it is the worst one. Three numbers. Height, speed, fuel. Nothing else exists. Sing them if you must.') } },
     { id: 'death', on: 'did.death', nodes: { start: n('{lost}. I drank one. Did not finish it. You don\'t finish that one.', r('How do you get back into the seat?', 'seat')), seat: n('You sit down. Your hands remember. The head comes later. Sometimes a long time later.') } },
   ],
@@ -56,9 +58,11 @@ export const juno: PersonTalk = {
   ],
   again: ['Still here.', 'Say it.', 'You again. Good.'],
   topics: [
+    hire('juno', '1,200. For that, she stands up straight again when you let go. Properly, not just a bit. And I say no when you are about to do something stupid.', 'Good. One rule. Nobody touches my seat.', 'Sure. Others are thinking, too. They think slower.'),
     { id: 'land', ask: 'How do you land well?', nodes: { start: n('Engine toward where you are going, not where you are. Kill the sideways first. Then the down. Then wait. Most people can\'t wait.', r('And with wind?', 'wind')), wind: n('Lean into it. A little. If you can see that you lean, it is too much. And a giant is not a place. Bring fuel for two.') } },
     { id: 'fear', ask: 'Were you ever afraid up there?', nodes: { start: n('Once. Everything worked. For nine hours, everything worked. I could not sleep for a week.', r('That makes no sense.', 'sense')), sense: n('Fly for eleven years. Then say that again.') } },
     { id: 'best', ask: 'What is the best thing you have seen?', if: 'now.visit>=2', nodes: { start: n('Ring shadow on a gas giant. Sun behind it. The whole crew stopped talking. Even the captain. That is how I know that it was beautiful.') } },
+    part('juno', 'Did I say no once too often?', 'Fine. No hard feelings. You brake better than you did.', 'Then why are we standing here?'),
   ],
   news: { ask: 'How is it out there?', none: 'Quiet. Go and enjoy it.', says: { storm: '{weather}, {world}, {when}. You can land in it. You just can\'t choose where.', solar: 'Sun is going to spit at {world}, {when}. Stay in the hull.', fair: '{world}. Clear. If you want to practise, that is the place.' } },
   bye: ['Height, speed, fuel.', 'Fly it like you own it. Even if you don\'t.', 'Later.'],

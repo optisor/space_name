@@ -1,4 +1,5 @@
-import { HIRES, HURT, handOf, OWN_CREW, tradeOf } from '../data/hands';
+import { HIRES, HURT, handOf, tradeOf, TRADES } from '../data/hands';
+import { NAMED, type Named } from '../data/people';
 import { SHIPS } from '../data/ships';
 import type { WorldFacts } from '../data/worlds';
 import type { Cargo } from './cargo';
@@ -93,6 +94,7 @@ export function liveFact(g: TalkGame, name: string): number | null {
   const f = LIVE[name];
   if (f) return f(g);
   if (name.startsWith('crew.')) return g.crew.has(name.slice(5)) ? 1 : 0;
+  if (name.startsWith('hurt.')) return g.crew.hurt().some((p) => p.id === name.slice(5)) ? 1 : 0;
   if (name.startsWith('me.')) return g.crew.you?.id === name.slice(3) ? 1 : 0;
   return null;
 }
@@ -138,6 +140,26 @@ export function seekersNow(g: TalkGame): { id: string; spot: string }[] {
   return [...out].map(([spot, id]) => ({ id, spot }));
 }
 
+/** Who stands or sits at the station for you: your crew by the bay's window, those for hire in the bar; `away`: named ones who are not there. */
+export function guestsNow(g: TalkGame): { list: { who: Named; day: Named['day'] }[]; away: string[] } {
+  const as = (id: string, role: string): Named => {
+    const h = handOf(id)!;
+    return { ...(NAMED.find((n) => n.id === id) ?? { id, name: h.name, hello: 'Hm?', home: 'homes2', day: [], looks: h.looks }), role };
+  };
+  const role = (id: string): string => {
+    const h = handOf(id)!;
+    return h.trade ? `${TRADES[h.trade].name}${h.level === 2 ? ', one of the best' : ''}` : 'Crew';
+  };
+  return {
+    // The one who goes down next is you.
+    list: [
+      ...g.crew.people.slice(1).map((p, i) => ({ who: as(p.id, handOf(p.id)!.trade ? `${role(p.id)}, of your crew` : 'One of your crew'), day: [[0, `crew-${i + 1}`]] as Named['day'] })),
+      ...seekersNow(g).map(({ id, spot }) => ({ who: as(id, `${role(id)}, looks for work`), day: [[2, 'home'], [10, spot]] as Named['day'] })),
+    ],
+    away: NAMED.filter((n) => g.crew.you?.id === n.id || g.memory.get(`lost.${n.id}`) > 0).map((n) => n.id),
+  };
+}
+
 /** A medic aboard mends the hurt as the journey's time goes by, everybody in turn, themselves too. */
 export function mend(crew: Crew, seconds: number): string[] {
   const each = Math.min(...crew.people.map((p) => tradeOf(p.id, 'medic', Infinity))), out: string[] = [];
@@ -152,4 +174,3 @@ export function mend(crew: Crew, seconds: number): string[] {
   }
   return out;
 }
-export const isOwn = (id: string): boolean => OWN_CREW.some((h) => h.id === id);

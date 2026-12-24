@@ -151,19 +151,25 @@ export class Crowd {
   private readonly taken = new Map<string, Person>();
   private floors = new Map<ZoneId, Floor>();
   private hour = 12;
+  /** Days of some people that are not as written in `people.ts`: those who come and go, by id; null: they are not here. */
+  private readonly days = new Map<string, Named['day'] | null>();
   /** Whom you talk with: they stay, and turn to you. */
   with: Person | null = null;
 
   constructor(private plan: StationPlan, seed = 1) {
     const rnd = (this.rnd = mulberry32(seed)), pick = <A>(of: readonly A[]): A => of[Math.floor(rnd() * of.length)], styles: Hair[] = ['short', 'short', 'long', 'bun', 'curly', 'cap', 'bald'];
-    const add = (who: Named | null, looks: Looks, home: RoomId) => this.people.push({
-      n: this.people.length, who, looks, home, out: false, x: 0, z: 0, yaw: 0, speed: 0, walked: rnd(), pace: 1.05 + rnd() * 0.5, there: false, spot: null, sat: 0, head: 0, talks: false, wait: 0, leant: 0, way: [], k: 0, free: 0, lane: 0.45 + rnd() * 1.2, slow: 0, best: Infinity, seen: Infinity,
-    });
-    for (const w of NAMED) add(w, w.looks, w.home);
+    for (const w of NAMED) this.add(w, w.looks, w.home);
     for (let i = 0; i < OTHERS; i++) {
       const suit = rnd() < 0.12 ? 1 : rnd() < 0.12 ? 2 : undefined;
-      add(null, { cloth: suit === 1 ? 0xc9ccd0 : suit === 2 ? 0xc98a32 : pick(CLOTHES), trim: suit === 1 ? 0xe0702a : pick(TRIMS), skin: pick(SKINS), hair: pick(HAIRS), style: pick(styles), coat: !suit && rnd() < 0.25, suit, tall: 0.92 + rnd() * 0.14 }, i % 2 ? 'homes1' : 'homes2');
+      this.add(null, { cloth: suit === 1 ? 0xc9ccd0 : suit === 2 ? 0xc98a32 : pick(CLOTHES), trim: suit === 1 ? 0xe0702a : pick(TRIMS), skin: pick(SKINS), hair: pick(HAIRS), style: pick(styles), coat: !suit && rnd() < 0.25, suit, tall: 0.92 + rnd() * 0.14 }, i % 2 ? 'homes1' : 'homes2');
     }
+  }
+
+  private add(who: Named | null, looks: Looks, home: RoomId): void {
+    const rnd = this.rnd;
+    this.people.push({
+      n: this.people.length, who, looks, home, out: false, x: 0, z: 0, yaw: 0, speed: 0, walked: rnd(), pace: 1.05 + rnd() * 0.5, there: false, spot: null, sat: 0, head: 0, talks: false, wait: 0, leant: 0, way: [], k: 0, free: 0, lane: 0.45 + rnd() * 1.2, slow: 0, best: Infinity, seen: Infinity,
+    });
   }
 
   /** The bay stands otherwise now: the ways through it are found anew. */
@@ -182,10 +188,34 @@ export class Crowd {
   // ---------- where they go ----------
 
   /** Where a named one belongs at an hour: a spot, or null for home. */
-  static placeOf(w: Named, hour: number): Spot | null {
-    let at = w.day[w.day.length - 1][1];
-    for (const [from, id] of w.day) if (hour >= from) at = id;
+  static placeOf(w: Named, hour: number, day = w.day): Spot | null {
+    let at = day[day.length - 1][1];
+    for (const [from, id] of day) if (hour >= from) at = id;
     return SPOTS.find((s) => s.id === at) ?? null;
+  }
+  private place(w: Named, hour: number): Spot | null {
+    const d = this.days.get(w.id);
+    return d === null ? null : Crowd.placeOf(w, hour, d ?? w.day);
+  }
+  /**
+   * Those who are here for a while: your crew, and who looks for work, each with the spots of their day. A named one
+   * among them has this day instead of their own; `away`: named ones who are not on the station at all.
+   */
+  guests(list: readonly { who: Named; day: Named['day'] }[], away: readonly string[] = []): void {
+    for (const p of this.people.slice(NAMED.length + OTHERS)) this.days.set(p.who!.id, null);
+    for (const p of this.people.slice(0, NAMED.length)) {
+      p.who = NAMED[p.n];
+      this.days.delete(p.who.id);
+    }
+    for (const { who, day } of list) {
+      const p = this.people.find((q) => q.who?.id === who.id);
+      if (p) p.who = who;
+      else this.add(who, who.looks, who.home);
+      this.days.set(who.id, day);
+    }
+    for (const id of away) this.days.set(id, null);
+    // They set out at once.
+    for (const p of this.people) if (p.who && p.out && p !== this.with && this.place(p.who, this.hour) !== p.spot) p.wait = Math.min(p.wait, 0.5);
   }
   /** Whether a named one stands at a spot of theirs now. */
   isAt(who: string, spot: string): boolean {
@@ -254,7 +284,7 @@ export class Crowd {
 
   private next(p: Person): void {
     if (p.who) {
-      const s = Crowd.placeOf(p.who, this.hour);
+      const s = this.place(p.who, this.hour);
       if (s !== p.spot || !s) this.go(p, s);
       p.wait = 5;
       return;
@@ -286,7 +316,7 @@ export class Crowd {
       p.out = p.there = false;
       p.speed = p.sat = p.head = p.leant = 0;
       p.wait = 5 + this.rnd() * 40;
-      const s = p.who ? Crowd.placeOf(p.who, hour) : out < many ? this.anySpot(p) : null;
+      const s = p.who ? this.place(p.who, hour) : out < many ? this.anySpot(p) : null;
       if (!s) continue;
       out++;
       this.put(p, s);
@@ -326,7 +356,7 @@ export class Crowd {
       if (p === this.with) p.wait = Math.max(p.wait, 3);
       if ((p.wait -= dt) <= 0 && (!p.out || p.there)) {
         if (p.out) this.next(p);
-        else if (p.who ? Crowd.placeOf(p.who, hour) : out < peopleOut(hour)) {
+        else if (p.who ? this.place(p.who, hour) : out < peopleOut(hour)) {
           // Out of their door, from round its corner.
           const at = inRoom(roomOf(p.home), 0, 8.2);
           p.x = at.x;

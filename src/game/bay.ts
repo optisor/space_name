@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ITEMS } from '../data/items';
-import type { Looks } from '../data/people';
+import type { Looks, Named } from '../data/people';
 import { BUILD_KINDS } from '../data/modules';
 import { HER_PARTS, herFrame } from '../data/prices';
 import { PARTS, SHIPS, shipSpec, type PartId, type ShipSpec } from '../data/ships';
@@ -25,6 +25,7 @@ import { StationModel } from './stationModel';
 import { frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone } from './stationPlan';
 import { thingName, timeText, workAbout, workName, type WorkDesk } from './contracts';
 import type { FacePictures } from './faces';
+import { drawWall, type WallOf } from './roomWall';
 import type { Talk } from './talk';
 import { TalkPanel } from './talkPanel';
 import { CARD_PX, drawCard, payText, worldName, type CardFace, type WorkPictures } from './workCards';
@@ -48,6 +49,10 @@ export interface BayHost {
   /** A conversation with somebody by their id, or null when they have none; and their face. */
   talk(id: string): Talk | null;
   face(id: string, looks: Looks): FacePictures | null;
+  /** Who is here for a while: your crew, and who looks for work. */
+  guests(): { list: { who: Named; day: Named['day'] }[]; away: string[] };
+  /** What hangs on the wall of your room. */
+  wall(): WallOf;
   /** Something was said that is to be remembered. */
   said(): void;
 }
@@ -344,6 +349,7 @@ export class Bay {
     this.plan = planBay(b.fleet.list, b.fleet.active);
     this.station = planStation(this.plan);
     this.crowd.setPlan(this.station);
+    this.newcomers();
     this.zone = zoneAt(this.station, this.at);
     if (this.plan.out) this.steps(this.plan.out, g);
     for (const p of this.plan.ships) {
@@ -383,9 +389,16 @@ export class Bay {
     this.herModel.boxes.forEach((o, i) => (o.visible = i < full));
     this.shopSigns(g);
     this.priceBoard();
+    drawWall(this.model.wall, this.host.wall());
+    this.model.wallMap.needsUpdate = true;
     this.shadows = true;
     this.plate = '';
     this.showWork();
+  }
+
+  private newcomers(): void {
+    const g = this.host.guests();
+    this.crowd.guests(g.list, g.away);
   }
 
   /** The steps up to the door of the shuttle that flies, lit, for that is the way out. */

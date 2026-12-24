@@ -17,7 +17,7 @@ export interface Spot {
   doing: Doing;
   /** How high the seat is, m. */
   seat?: number;
-  /** Kept for one of the named. */
+  /** Kept for one of the named, for your crew, or for those who look for work. */
   own?: string;
   /** Those with the same word here talk to each other. */
   talk?: string;
@@ -70,6 +70,8 @@ const all: Spot[] = [
   { id: 'bay-hand', zone: 'bay', u: -13.5, v: 24.5, to: [-14.2, 26], doing: 'work' }, { id: 'bay-board', zone: 'bay', u: -3.3, v: 1.3, to: [-6, 0], doing: 'stand' }, { id: 'bay-window', zone: 'bay', u: 13, v: 35.2, to: [13, 40], doing: 'look' },
   { id: 'bay-read', zone: 'bay', u: -14.9, v: 1.5, to: [-12, 0], doing: 'look' }, { id: 'bay-rack', zone: 'bay', u: -28.6, v: 9, to: [-32, 9], doing: 'look' }, { id: 'bay-crates', zone: 'bay', u: 28.2, v: 22, to: [32, 22], doing: 'work' },
   { id: 'bay-glass', zone: 'bay', u: -13.4, v: 35.2, to: [-12, 40], doing: 'look' }, { id: 'bay-talk-a', zone: 'bay', u: 14.5, v: 2.4, to: [15.4, 2.6], doing: 'stand', talk: 'bay' }, { id: 'bay-talk-b', zone: 'bay', u: 15.5, v: 2.6, to: [14.5, 2.4], doing: 'stand', talk: 'bay' },
+  // Your crew while you are docked, along the window.
+  ...[16.5, 18.6, 20.7, -16.2, -18.3].map((u, i): Spot => ({ id: `crew-${i + 1}`, zone: 'bay', u, v: 35.2, to: [u, 40], doing: 'look', own: 'crew' })),
   // Trade.
   { id: 'trade-counter', zone: 'trade', u: -0.4, v: 5.45, to: [-0.4, 0], doing: 'lean' }, { id: 'trade-1', zone: 'trade', u: -2.3, v: 3.5, to: [-2.3, 6], doing: 'stand' }, { id: 'trade-2', zone: 'trade', u: 2.4, v: 3.55, to: [2, 6], doing: 'look' }, { id: 'trade-3', zone: 'trade', u: -4.7, v: 2, to: [-6, 1.8], doing: 'look' },
   // Workshop.
@@ -79,6 +81,8 @@ const all: Spot[] = [
   ...[-6.6, -5.2, -3.8, -2.4, -1].map((u, i): Spot => ({ id: `bar-stool-${i + 1}`, zone: 'bar', u, v: 7.05, to: [u, 9], doing: 'sit', seat: 0.79, talk: i < 4 ? `stools${i >> 1}` : undefined })),
   ...([[4.2, 2.9, 1], [6.6, 2.9, -1], [4.2, 6.3, 1], [6.6, 6.3, -1], [-6.8, 2.9, 1], [-4.4, 2.9, -1]] as const).map(([u, v, d], i): Spot => ({ id: `bar-chair-${i + 1}`, zone: 'bar', u, v, to: [u + d, v], doing: 'sit', seat: 0.47, talk: `table${i >> 1}` })),
   ...[4.1, 5.4, 6.7].map((u, i): Spot => ({ id: `bar-sofa-${i + 1}`, zone: 'bar', u, v: 11.05, to: [u, 0], doing: 'sit', seat: 0.44, talk: 'sofa' })),
+  // Those who look for work sit here.
+  ...([[-6.6, 7.05, -6.6, 9, 0.79], [6.6, 2.9, 5.6, 2.9, 0.47], [6.6, 6.3, 5.6, 6.3, 0.47], [-4.4, 2.9, -5.4, 2.9, 0.47]] as const).map(([u, v, tu, tv, seat], i): Spot => ({ id: `seek-${i + 1}`, zone: 'bar', u, v, to: [tu, tv], doing: 'sit', seat, own: 'seek' })),
   // Clinic.
   { id: 'clinic-desk', zone: 'clinic', u: -2.5, v: 6.05, to: [-2.6, 0], doing: 'work' }, { id: 'clinic-beds', zone: 'clinic', u: 4.3, v: 4.2, to: [4.3, 7], doing: 'work' }, { id: 'clinic-1', zone: 'clinic', u: -5.85, v: 1.7, to: [0, 1.7], doing: 'sit', seat: 0.47 }, { id: 'clinic-2', zone: 'clinic', u: -5.85, v: 2.7, to: [0, 2.7], doing: 'sit', seat: 0.47 },
   // The stalls: behind them by way of their ends.
@@ -92,7 +96,7 @@ const all: Spot[] = [
   // A seat at each end of every bench.
   ...STREET.flatMap((t): Spot[] => (t.kind !== 'bench' ? [] : [-0.55, 0.55].map((d, i) => ({ id: i ? `bench-${Math.trunc(t.u)}` : `bench-${Math.trunc(t.u)}-b`, zone: 'street' as const, side: t.side, u: t.u + d, v: 0.5, to: [t.u + d, 4] as const, doing: 'sit' as const, seat: 0.48, talk: `bench${t.u}` })))),
 ];
-export const SPOTS: readonly Spot[] = all.map((s) => ({ ...s, own: owner(s.id) }));
+export const SPOTS: readonly Spot[] = all.map((s) => ({ ...s, own: s.own ?? owner(s.id) })).filter((s, _, all) => s.own === 'seek' || !all.some((o) => o.own === 'seek' && o.zone === s.zone && o.u === s.u && o.v === s.v));
 
 /** Those with no name to you: how many there are, and how many people in all are about at an hour, the named ones too. */
 export const OTHERS = 65;

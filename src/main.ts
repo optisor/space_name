@@ -1,10 +1,12 @@
 import './style.css';
 import './game/game.css';
 import type { Looks } from './data/people';
+import { handOf, TRADES } from './data/hands';
 import { TALKS } from './data/talk';
 import { facePictures, type FacePictures } from './game/faces';
 import { Talk } from './game/talk';
-import { talkHost } from './game/talkHost';
+import { TALES } from './game/roomWall';
+import { guestsNow, talkHost } from './game/talkHost';
 import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
@@ -27,7 +29,7 @@ import { DigStore, openIdbKv } from './voxel/store';
 import { PauseMenu, wantsPauseMenu } from './game/pauseMenu';
 import { joinGames, newJourney, oldGames, type OldGame } from './game/joinGames';
 import { siteEmpty, siteInfo } from './game/journey';
-import { Mothership, StationScreen, TradeScreen, type HerSelf, type ShuttleCard } from './game/mothership';
+import { Mothership, StationScreen, TradeScreen, type HerSelf, type CrewCard, type ShuttleCard } from './game/mothership';
 import type { Shuttle } from './game/fleet';
 import { NO_PARTS, shipSpec } from './data/ships';
 import { jobCards, type WorkPictures } from './game/workCards';
@@ -329,6 +331,10 @@ function faceOf(id: string, looks: Looks): FacePictures | null {
   }
   return f;
 }
+const crewCards = (): CrewCard[] => session.crew.people.map((p, i) => {
+  const h = handOf(p.id)!, t = h.trade && TRADES[h.trade];
+  return { name: h.name, picture: faceOf(p.id, h.looks)?.rest ?? '', trade: t ? `${t.name}${h.level === 2 ? ' ★' : ''}` : 'Crew', does: t?.does ?? '', hurt: p.hurt, next: i === 0 };
+});
 /** What the cards of work show (contracts design). */
 const workPictures: WorkPictures = {
   blocks: blockIcons, ores: oreIcons, items: icons, builds: buildIcons,
@@ -373,7 +379,8 @@ function station(note: string): void {
     bay ??= new Bay(app, {
       buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
       clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
-      talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, said: () => session.saveNow(),
+      talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => guestsNow(session.talking(planetIds)), said: () => session.saveNow(),
+      wall: () => ({ stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(TALES.map((t) => [t, session.memory.get(`${t}.end`)])) }),
     });
     bay.onList = quickList;
     bay.onAway = () => void fly();
@@ -452,7 +459,7 @@ function lost(at: { name: string }): void {
 async function mothership(note: string): Promise<void> {
   behind();
   const at = session.mothership.at, screen = new Mothership(menu, {
-    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), work: myWork, pictures, shuttles: shuttleCards, use: (n) => session.useShuttle(n),
+    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), work: myWork, pictures, shuttles: shuttleCards, use: (n) => session.useShuttle(n), team: crewCards, lead: (i) => session.choose(i),
     open: async (id) => {
       const { p } = await readPlanet(id);
       return { p, own: id === session.openPlanet ? session.placesHere() : await groundPlaces(id, p) };

@@ -77,7 +77,16 @@ export interface Member { id: string; hurt: number }
 function names(n: number, seed: number, not: readonly string[] = []): string[] {
   const r = mulberry32(seed), left = OWN_CREW.map((h) => h.id).filter((id) => !not.includes(id));
   // A crew joined from many old games may be larger than the list: the rest share its names.
-  return Array.from({ length: n }, (_, i) => (left.length ? left.splice(Math.floor(r() * left.length), 1)[0] : OWN_CREW[i % OWN_CREW.length].id));
+  const kind = (id: string) => OWN_CREW.findIndex((h) => h.id === id) % 2;
+  let last = -1;
+  return Array.from({ length: n }, (_, i) => {
+    if (!left.length) return OWN_CREW[i % OWN_CREW.length].id;
+    // Each talks otherwise than the one before (talk/crew.ts).
+    const other = left.filter((id) => kind(id) !== last), from = other.length ? other : left, id = from[Math.floor(r() * from.length)];
+    left.splice(left.indexOf(id), 1);
+    last = kind(id);
+    return id;
+  });
 }
 
 /** The crew: a kit for each one still alive (the first is the one on foot), and the bodies of the lost. */

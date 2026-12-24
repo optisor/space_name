@@ -25,7 +25,11 @@ export function halfHour(p: StationPlan, seed: number, from: number, more: (c: C
     c.step(dt, from + t / 3600, null);
     if (Math.round(t / dt) % 20) continue;
     for (const q of c.people) {
-      if (!q.out) continue;
+      if (!q.out) {
+        // At home, out of sight: they come out of the same door again.
+        was.delete(q.n);
+        continue;
+      }
       const z = zoneAt(p, q), f = z.floor;
       if (!(q.x > f.x0 - 1 && q.x < f.x1 + 1 && q.z > f.z0 - 0.5 && q.z < f.z1 + 0.5)) expect.fail(`${q.n} at ${q.x}, ${q.z} in ${z.id}`);
       if (q.there) {

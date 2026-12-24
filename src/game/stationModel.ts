@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WALL_M } from './roomWall';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/random';
 import { HANGING, MAPS, RING, ROOMS, SHUT, STREET, type Face, type RoomData, type Side, type Stand } from '../data/station';
@@ -402,6 +403,9 @@ export class StationModel {
   readonly holo = new THREE.Group();
   /** On the trader's wall: today's prices. */
   readonly prices: { canvas: HTMLCanvasElement; map: THREE.CanvasTexture };
+  /** On the wall of your room: what you have done (`roomWall.ts`). */
+  readonly wall = document.createElement('canvas');
+  readonly wallMap = new THREE.CanvasTexture(this.wall);
   /** A soft round dark, for what stands on a floor. */
   readonly soft: THREE.Texture;
   private readonly mats: Record<Kind, THREE.Material>;
@@ -433,14 +437,18 @@ export class StationModel {
     this.plane(this.rooms.get('trade')!.g, this.prices.map, 7.6, 1.41, p.x, 3.05, p.z, Math.PI, trade.s);
     const shop = ROOMS.find((r) => r.id === 'workshop')!, h = inRoom(shop, HOLO.u, HOLO.v), f = ringFrame(shop.s, h.x - shop.s, 0);
     this.holo.position.set(f.x - Math.sin(f.a) * 0.62, f.y + Math.cos(f.a) * 0.62, h.z);
+    this.wallMap.colorSpace = THREE.SRGBColorSpace;
+    this.wallMap.anisotropy = 8;
+    const own = ROOMS.find((r) => r.id === 'room')!, w = inRoom(own, own.w / 2 - 0.04, 3.3);
+    this.plane(this.rooms.get('room')!.g, this.wallMap, WALL_M.w, WALL_M.h, w.x, 1.95, w.z, w.x > own.s ? -Math.PI / 2 : Math.PI / 2, own.s, true);
     this.holo.rotation.z = f.a;
     this.rooms.get('workshop')!.g.add(this.holo);
     this.stars();
   }
 
   /** A flat picture on a wall, facing `ry`; `level`: the place it is level with, or null on the street. */
-  private plane(to: THREE.Object3D, map: THREE.Texture, w: number, h: number, x: number, y: number, z: number, ry: number, level: number | null): void {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map })), f = level === null ? ringFrame(x, 0, 1) : ringFrame(level, x - level, 0);
+  private plane(to: THREE.Object3D, map: THREE.Texture, w: number, h: number, x: number, y: number, z: number, ry: number, level: number | null, clear = false): void {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: clear })), f = level === null ? ringFrame(x, 0, 1) : ringFrame(level, x - level, 0);
     m.position.set(f.x - Math.sin(f.a) * y, f.y + Math.cos(f.a) * y, z);
     m.quaternion.setFromAxisAngle(V.set(0, 0, 1), f.a).multiply(new THREE.Quaternion().setFromAxisAngle(V.set(0, 1, 0), ry));
     to.add(m);
@@ -634,12 +642,6 @@ export class StationModel {
       b.box(0.03, 0.03, 0.03, x, 0.1, at(0, 1).z, DARK);
     }
     if (r.id === 'room') {
-      // Empty frames: they fill with what you have done (station design, part 4).
-      for (let i = 0; i < 3; i++) {
-        const x = at(r.w / 2 - 0.03, 0).x, z = at(0, 1.2 + i * 1.15).z;
-        b.box(0.05, 0.75, 0.95, x, 1.85, z, BRASS);
-        b.box(0.06, 0.63, 0.83, x - 0.005, 1.85, z, 0x232b38);
-      }
       b.box(0.5, 0.34, 0.05, at(1.9, 0).x, 0.98, at(0, 6.15).z, 0x1f6f86, { kind: 'glow' });
     }
     if (r.id === 'bar') {
