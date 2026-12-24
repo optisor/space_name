@@ -1,7 +1,7 @@
 # Space flight: the station, the mothership and the shuttle
 
 Date: 2026-12-24
-Status: draft, waiting for approval
+Status: approved 2026-12-24, being built
 Storyboards: [space-flight-mockup.html](../storyboards/space-flight-mockup.html) (answered),
 [mothership-flight-mockup.html](../storyboards/mothership-flight-mockup.html) (answered).
 Builds on [flight.md](flight.md).
