@@ -1,0 +1,25 @@
+{
+  "board": "flight-mark",
+  "answers": [
+    {
+      "question": "When the target is off to the side or behind you, what points to it?",
+      "pick": "A",
+      "choice": "An arrow at my crosshair",
+      "note": ""
+    },
+    {
+      "question": "While you push, what do the target's arms do?",
+      "pick": "A",
+      "choice": "Stay; mine grow to them",
+      "note": ""
+    },
+    {
+      "question": "When they match, what happens?",
+      "pick": "B",
+      "choice": "It turns green, then goes",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-24T22:54:51.044Z"
+}
