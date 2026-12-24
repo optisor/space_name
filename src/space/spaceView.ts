@@ -15,6 +15,8 @@ const K = 10, M = 0.01, BIG = 3.5;
 export const DOCK_S = 8;
 /** Where the pilot sits: in the bridge, before everything of her. */
 const SEAT = -58 * M;
+/** m along her: from the seat her nose jets are drawn out here, ahead of the windows, the brake's furthest. */
+const SEAT_RING = -72, SEAT_RETRO = -75;
 const BALL_W = 1024, BALL_H = 512;
 const ease = (t: number) => t * t * (3 - 2 * t);
 /** The shuttle's feet when its top is at her nose: as far out as it is tall (`setShuttle`). */
@@ -292,8 +294,10 @@ export class SpaceView {
     ship.jetRoot.quaternion.copy(ship.root.quaternion);
     ship.jets.forEach((m, i) => {
       const n = NOZZLES[i], power = jetPower(n, y.jets);
-      // From the seat only those at her nose.
-      m.visible = y.mode === 'fly' && power > 0.05 && (!from || n.at[2] < -50);
+      // From the seat only those at her nose, moved to where they can be seen.
+      const nose = n.at[2] < -50;
+      m.position.z = from && nose ? (n.at[2] < -58 ? SEAT_RETRO : SEAT_RING) : n.at[2];
+      m.visible = y.mode === 'fly' && power > 0.05 && (!from || nose);
       m.scale.y = (0.35 + 0.65 * power) * (1 + 0.08 * Math.sin(this.time * 53 + i));
     });
     if (this.docking !== null) this.shuttle(dt);

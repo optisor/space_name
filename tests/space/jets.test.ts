@@ -24,6 +24,15 @@ describe('her small jets', () => {
     for (const n of NOZZLES) expect(v(n.dir).length()).toBeCloseTo(1, 6);
   });
 
+  it('blow away from her, so that no flame is drawn into the hull', () => {
+    for (const n of NOZZLES) {
+      // The wing tips blow up and down from her wings.
+      if (Math.abs(n.at[0]) > 10) continue;
+      expect(n.at[0] * n.dir[0] + n.at[1] * n.dir[1]).toBeGreaterThanOrEqual(0);
+      if (n.at[2] < -58) expect(n.dir[2]).toBeLessThan(0);
+    }
+  });
+
   it('are all out when nothing is asked of her', () => {
     for (const n of NOZZLES) expect(jetPower(n, NONE)).toBe(0);
   });
