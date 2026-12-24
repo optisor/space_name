@@ -1,0 +1,43 @@
+{
+  "board": "contracts",
+  "answers": [
+    {
+      "question": "Where do you take work?",
+      "pick": "A",
+      "choice": "A. A board in the bay (recommended)",
+      "note": "I want to expend the station to the point were i can walk around it and interact with npcs"
+    },
+    {
+      "question": "What kinds of work?",
+      "pick": "B",
+      "choice": "B. Goods, building and rescue (recommended)",
+      "note": ""
+    },
+    {
+      "question": "What about time?",
+      "pick": "A",
+      "choice": "A. Late pays less (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Do they remember you?",
+      "pick": "A",
+      "choice": "A. Stars that open bigger work (recommended)",
+      "note": ""
+    },
+    {
+      "question": "How much can you take on at once?",
+      "pick": "A",
+      "choice": "A. Up to three (recommended)",
+      "note": "as long as they are all on the same planet "
+    },
+    {
+      "question": "What do you get besides money?",
+      "pick": "A",
+      "choice": "A. Sometimes a thing (recommended)",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-24T16:00:51.242Z"
+}
