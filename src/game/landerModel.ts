@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NO_PARTS, SHIPS, type Parts, type ShipId } from '../data/ships';
+import { hullRadiusAt, NO_PARTS, SHIPS, type Parts, type ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -76,10 +76,7 @@ function ladder(g: THREE.Group, rungs: number, z: number, dark: THREE.Material):
 }
 
 /** m from the axis to a ship's side at a height, along x or z. */
-function sideAt(id: ShipId, y: number): number {
-  for (const [y0, y1, r0, r1] of SHIPS[id].shape.body) if (y >= y0 && y <= y1) return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
-  return 1;
-}
+const sideAt = (id: ShipId, y: number): number => hullRadiusAt(SHIPS[id].shape, y) ?? 1;
 /** What the bought steps look like: over the head of whoever walks round it, but for the bells under the engine. */
 function dressParts(g: THREE.Group, id: ShipId, parts: Readonly<Parts>, p: Paint): void {
   const S = SHIPS[id].shape, H = SHIPS[id].height;

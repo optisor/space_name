@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLANET_TYPE_IDS, PLANET_TYPES, type PlanetTypeId } from '../../src/data/planetTypes';
-import { NO_PARTS, SHIPS, shipSpec } from '../../src/data/ships';
+import { hullRadiusAt, NO_PARTS, SHIPS, shipSpec } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
 import { enginePush, escaped, Flight, fuelToLeave, judge, NO_FLIGHT_INPUT, tankSeconds, type FlightInput, type FlightWorld, type Touch } from '../../src/game/flight';
 import { TestPilot } from './testPilot';
@@ -29,6 +29,15 @@ const drop = (o: { down?: number; side?: number; tilt?: number; slope?: number }
   }
   throw new Error('never came down');
 };
+
+describe('the hull', () => {
+  it('has a radius at each height, between the ends of its section', () => {
+    // Where two sections meet at one width, and halfway up one that narrows.
+    expect(hullRadiusAt(SHIPS.basic.shape, 3.6)).toBeCloseTo(1.15, 9);
+    expect(hullRadiusAt(SHIPS.basic.shape, 2.95)).toBeCloseTo(1.275, 9);
+    expect(hullRadiusAt(SHIPS.hauler.shape, SHIPS.hauler.height * 0.8)).toBeCloseTo(1.232, 3);
+  });
+});
 
 describe('touching down', () => {
   const L = T.landing;

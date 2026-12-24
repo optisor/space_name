@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { puffTexture } from '../render/decorView';
 import type { Verdict } from './flight';
 import type { Flying } from './flying';
-import { SHIPS, type ShipId } from '../data/ships';
+import { hullRadiusAt, SHIPS, type ShipId } from '../data/ships';
 import { buildWreck } from './landerModel';
 import type { Mark, Wreck } from './shipState';
 
@@ -22,7 +22,8 @@ export class FlightView {
   private readonly flameParts: THREE.Mesh[] = [];
   /** The small jets near the top of the hull: front, back, left, right. Hung on the lander with the flame. */
   readonly jets = new THREE.Group();
-  private up = false;
+  /** The ship is off the ground under the pilot: the small jets may fire. */
+  private aloft = false;
   private readonly ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly shade: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly under = new THREE.Group();
@@ -111,8 +112,9 @@ export class FlightView {
     const s = SHIPS[id], [y, k] = s.shape.flame;
     this.flame.position.y = y + 0.05;
     this.flame.scale.setScalar(k);
-    const out = Math.max(...s.shape.body.map(([, , r0, r1]) => Math.max(r0, r1)));
-    this.jets.children.forEach((o, i) => o.position.set(JET_OUT[i][0] * out, s.height * 0.8, JET_OUT[i][1] * out));
+    // Just off the skin, where the steering help's thrusters are.
+    const high = s.height * 0.8, out = (hullRadiusAt(s.shape, high) ?? 1) + 0.05;
+    this.jets.children.forEach((o, i) => o.position.set(JET_OUT[i][0] * out, high, JET_OUT[i][1] * out));
     this.under.children.forEach((o) => o.scale.setScalar(s.footOut / 2));
     this.wide = s.footOut / 2;
   }
@@ -120,7 +122,7 @@ export class FlightView {
 
   /** Fires the small jets for what the ship's spins are doing (Flight.steer); after update, which sets the flame. */
   showJets(steer: Readonly<{ f: number; r: number; y: number }>, t: number): void {
-    this.jets.visible = this.flame.visible && this.up;
+    this.jets.visible = this.aloft;
     if (!this.jets.visible) return;
     const turn = Math.abs(steer.y) / 2;
     const power = [steer.f, -steer.f, Math.max(-steer.r, turn), Math.max(steer.r, turn)];
@@ -176,7 +178,7 @@ export class FlightView {
     this.clock += dt;
     const v = f.view, up = f.mode === 'up', on = up || f.mode === 'next' || f.flight.throttle > 0.01;
     const k = f.mode === 'away' ? 0 : f.flight.throttle;
-    this.up = up;
+    this.aloft = f.mode === 'up' && !f.flight.landed;
     this.flame.visible = k > 0.02;
     if (this.flame.visible) {
       // A quick flicker, the same for every run.

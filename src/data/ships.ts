@@ -16,6 +16,12 @@ export interface ShipShape {
   flame: readonly [number, number];
 }
 
+/** m from the axis to the hull's side at a height, along x or z; undefined above and below it. */
+export function hullRadiusAt(shape: ShipShape, y: number): number | undefined {
+  for (const [y0, y1, r0, r1] of shape.body) if (y >= y0 && y <= y1) return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
+  return undefined;
+}
+
 /** What a ship is (flight design, "Ships"): a new one is a row in SHIPS, flown by the same code. */
 export interface ShipSpec {
   name: string;
