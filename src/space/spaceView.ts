@@ -15,8 +15,11 @@ const K = 10, M = 0.01, BIG = 3.5;
 export const DOCK_S = 8;
 /** Where the pilot sits: in the bridge, before everything of her. */
 const SEAT = -58 * M;
-/** m along her: from the seat her nose jets are drawn out here, ahead of the windows, the brake's furthest. */
-const SEAT_RING = -72, SEAT_RETRO = -75;
+/**
+ * m along her: from the seat her nose jets are drawn out here, ahead of the windows, the brake's furthest; this far out
+ * they clear the deck below. They are drawn this much smaller there, or they would fill the window.
+ */
+const SEAT_RING = -100, SEAT_RETRO = -104, SEAT_JET = 1 / 3;
 const BALL_W = 1024, BALL_H = 512;
 const ease = (t: number) => t * t * (3 - 2 * t);
 /** The shuttle's feet when its top is at her nose: as far out as it is tall (`setShuttle`). */
@@ -298,7 +301,8 @@ export class SpaceView {
       const nose = n.at[2] < -50;
       m.position.z = from && nose ? (n.at[2] < -58 ? SEAT_RETRO : SEAT_RING) : n.at[2];
       m.visible = y.mode === 'fly' && power > 0.05 && (!from || nose);
-      m.scale.y = (0.35 + 0.65 * power) * (1 + 0.08 * Math.sin(this.time * 53 + i));
+      const size = from ? SEAT_JET : 1;
+      m.scale.set(size, size * (0.35 + 0.65 * power) * (1 + 0.08 * Math.sin(this.time * 53 + i)), size);
     });
     if (this.docking !== null) this.shuttle(dt);
     else if (from) {

@@ -266,6 +266,8 @@ export class Voyage {
       say ??= { kind: 'slow' };
     }
     if (this.fuel > 0) this.fire(k);
+    // Braked to a stop under the turn: there is nothing left to point at.
+    if (this.flipping && velAt(this.target, this.time, B).distanceTo(this.v) < 0.002) this.flipping = false;
     // Told when nothing else is to be told.
     if (say === null && this.flipping && this.flipIsDone()) {
       this.flipping = false;

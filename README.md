@@ -147,7 +147,7 @@ which of them you go on. The old saves are kept beside the new one.
 | E | Board the lander or step out; beside a body, open its kit on the equipment screen |
 | V | First person or over the shoulder; aboard, from the seat or from outside the ship |
 | Aboard: hold Space | The engine: take off, and stay up |
-| Flying: W S A D, Q E | Tilt forward, back, left and right; turn left and right. The ship stays tilted until you tilt it back |
+| Flying: W S A D, Q E | Tilt forward, back, left and right; turn left and right. The ship stays tilted until you tilt it back. Small blue jets near the top of the hull fire while it tilts and turns |
 | Hold E at a bent leg | Mend it (20 s with a repair kit, 60 s without) |
 | E at a ship's wreck | Take what is in it; an empty wreck is cleared away |
 | Tab | The equipment screen (Tab or Esc closes it) |
@@ -163,6 +163,21 @@ which of them you go on. The old saves are kept beside the new one.
 | E at a machine, battery, solar array, storage yard or lift's screen | Open its full screen with its controls (E or Esc closes it) |
 | E at a hatch | Cycle it (2 s) and step through |
 | ` | Debug panel: tool tier override, charge size and free building |
+
+**Flying the mothership** (undock from the station, or leave orbit). H shows every key on a card over the window; the
+design is in [docs/design/ship-jets.md](docs/design/ship-jets.md).
+
+| Key | What it does |
+|---|---|
+| W | Main engine |
+| S | Brake: jets in her nose push her back at 2.5 m/s², a quarter of the engine |
+| A D, ↑ ↓ | Turn the nose left and right, up and down |
+| ← →, Space C | Slide left and right, up and down |
+| Q E | Roll |
+| F | She turns herself tail-first, nose on the orange brake cross; then hold W to brake hard. A turn key takes over |
+| Tab, V, T, G | Next target, outside view, faster time, call the station's tug |
+
+Small blue jets fire on her hull for each of these, and hiss softly; from the seat you see the ones at her nose.
 
 - **Gravity is the planet's own.** The same push off the ground jumps about 7.5 m on the asteroid and 0.65 m on the
   heavy giant, where a 1 m block needs the jetpack or a placed step.

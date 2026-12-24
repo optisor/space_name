@@ -239,6 +239,15 @@ describe('the mothership under way', () => {
     expect(y.flip()).toBe(true);
     expect(y.flipping).toBe(false);
   });
+  it('gives up the flip, untold, when she is braked to a stop during it', () => {
+    const y = free();
+    going(y, new THREE.Vector3(0, 0, -1), 0.004);
+    expect(y.flip()).toBe(true);
+    const said = run(y, 1.2, 0.05, { ...NO_HANDS, back: true });
+    expect(velAt(y.target, y.time, v3()).distanceTo(y.v)).toBeLessThan(0.002);
+    expect(y.flipping).toBe(false);
+    expect(said).toEqual([]);
+  });
   it('does not flip when she hardly moves against the target, or is not flying', () => {
     const y = free();
     velAt(y.target, y.time, y.v);

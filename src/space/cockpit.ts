@@ -157,7 +157,8 @@ export class Cockpit {
     this.root.classList.toggle('out', out);
     this.root.classList.toggle('film', film);
     this.advice(y);
-    if (film) return;
+    // No key card over the film.
+    if (film) return this.closeKeys();
     const to = y.target, a = posAt(to, y.time, this.a), v = velAt(to, y.time, this.b), dx = a.x - y.p.x, dy = a.y - y.p.y, dz = a.z - y.p.z, d = Math.hypot(dx, dy, dz);
     // On the glass. The nose is far ahead of her, so it stands still in the window.
     const e = y.q, nx = -2 * (e.x * e.z + e.w * e.y), ny = -2 * (e.y * e.z - e.w * e.x), nz = -(1 - 2 * (e.x * e.x + e.y * e.y));
