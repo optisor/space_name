@@ -25,7 +25,7 @@ import { siteEmpty, siteInfo } from './game/journey';
 import { Mothership, StationScreen, type HerSelf, type ShuttleCard } from './game/mothership';
 import type { Shuttle } from './game/fleet';
 import { NO_PARTS, shipSpec } from './data/ships';
-import type { WorkPictures } from './game/workCards';
+import { jobCards, type WorkPictures } from './game/workCards';
 import { SpaceGame } from './space/spaceGame';
 import { bodyOf } from './space/system';
 
@@ -314,6 +314,7 @@ const workPictures: WorkPictures = {
   blocks: blockIcons, ores: oreIcons, items: icons, builds: buildIcons,
   wreck: drawn('A wreck', (s) => shipPicture(s, 'scout', NO_PARTS(), true, 256)), miner: drawn('A miner', (s) => minerPicture(s, 256)), pad: drawn('A pad', (s) => padPicture(s, 256)),
 };
+const myWork = () => jobCards(session.work(planetIds), workPictures);
 const shuttleCards = (): ShuttleCard[] => session.fleet.list.map((s) => {
   const spec = shipSpec(s.id, s.parts);
   return { n: s.n, name: spec.name, picture: pictureOfShip(s), holdKg: spec.holdKg, seats: spec.seats, wrecked: s.wrecked, flies: s === session.fleet.flying };
@@ -346,7 +347,7 @@ function behind(): void {
 /** Docked: her hold, the station's store, and the way out (space flight design, part 3). */
 function station(note: string): void {
   behind();
-  const s = new StationScreen(menu, { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), pictures }, note);
+  const s = new StationScreen(menu, { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), work: myWork, pictures }, note);
   s.onLeave = () => void leave();
   s.onAway = () => void fly();
   s.onBay = (board) => walkIn(board);
@@ -396,7 +397,7 @@ function lost(at: { name: string }): void {
 async function mothership(note: string): Promise<void> {
   behind();
   const at = session.mothership.at, screen = new Mothership(menu, {
-    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), pictures, shuttles: shuttleCards, use: (n) => session.useShuttle(n),
+    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), work: myWork, pictures, shuttles: shuttleCards, use: (n) => session.useShuttle(n),
     open: async (id) => {
       const { p } = await readPlanet(id);
       return { p, own: id === session.openPlanet ? session.placesHere() : await groundPlaces(id, p) };

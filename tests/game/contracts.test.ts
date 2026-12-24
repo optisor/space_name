@@ -4,7 +4,8 @@ import { TUNING as T } from '../../src/data/tuning';
 import { WORLDS } from '../../src/data/worlds';
 import { bodyOf, makeBodies } from '../../src/space/system';
 import { Cargo } from '../../src/game/cargo';
-import { Contracts, haveKg, itemOf, payShare, workAbout, workName, type Offer, type Work } from '../../src/game/contracts';
+import { Contracts, haveKg, itemOf, openDesk, payShare, workAbout, workName, type Client, type Offer, type Work } from '../../src/game/contracts';
+import { jobCards, jobsHtml, type WorkPictures } from '../../src/game/workCards';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
 import { newJourney } from '../../src/game/joinGames';
 import type { Buyer } from '../../src/game/shop';
@@ -223,5 +224,18 @@ describe('the save', () => {
     expect(old.contracts.jobs).toEqual([]);
     expect(old.contracts.stars).toBe(0);
     for (const bad of [null, { stars: 9, jobs: [], gone: [] }, { stars: 1, jobs: [{}], gone: [] }, { stars: 1, jobs: [], gone: ['x'] }]) expect(() => Contracts.fromJSON(bad)).toThrow('Contracts are corrupt');
+  });
+});
+
+describe('your work on the screens', () => {
+  it('shows a picture, the world, what is missing and the time left', () => {
+    const c = new Contracts(), pics = { blocks: {}, ores: { iron: 'iron.png' }, items: {}, builds: { solar: 'solar.png' }, wreck: 'wreck.png', miner: 'miner.png', pad: 'pad.png' } as unknown as WorkPictures;
+    c.take(card({ time: 3600 }), 0);
+    c.take(card({ id: '1-1-0', work: { kind: 'miner' }, time: 60 }), 0);
+    const hold = new Cargo(1e6), at = (clock: number) => jobCards(openDesk(c, clock, { buyer: buyerOf(), stores: [hold] } as unknown as Client), pics);
+    expect(at(0)).toMatchObject([{ picture: 'iron.png', world: 'Calm moon', time: '1 h 00 min left', state: 'open' }, { picture: 'miner.png', name: 'A stranded miner', state: 'open' }]);
+    lumps(hold, 'iron', 10, 500);
+    expect(at(120)).toMatchObject([{ line: 'Ready to hand over', state: 'ready' }, { time: 'Late', state: 'late' }]);
+    expect(jobsHtml(at(120))).toContain('iron.png');
   });
 });

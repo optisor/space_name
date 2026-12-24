@@ -1,7 +1,7 @@
 import type { ItemId } from '../data/items';
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import { STATION_ID, bodyOf, makeBodies } from '../space/system';
-import { itemOf, thingName, timeText, workName, type Job, type Offer, type Thing, type Work } from './contracts';
+import { itemOf, thingName, timeText, workName, type Job, type Offer, type Thing, type Work, type WorkDesk } from './contracts';
 import type { BlockIcons, BuildIcons, Icons, OreIcons } from './itemIcons';
 import { credits } from './trade';
 
@@ -113,6 +113,17 @@ export async function drawCard(c: HTMLCanvasElement, f: CardFace, pics: WorkPict
     text(late ? 'Late: the pay falls' : `${timeText(f.left)} left`, w / 2, 448, 26, late ? '#ffb06a' : '#a9b0c2', 'center', 600);
   }
 }
+
+/** Work of yours as the screens aboard her and at the station show it. */
+export interface JobCard { picture: string; name: string; world: string; line: string; time: string; state: 'open' | 'ready' | 'late' }
+export const jobCards = (d: WorkDesk, p: WorkPictures): JobCard[] => d.jobs.map(({ job, missing, left }) => {
+  const name = workName(job.work);
+  return {
+    picture: workPicture(job.work, p), name: name.charAt(0).toUpperCase() + name.slice(1), world: worldName(job.world), line: missing ?? 'Ready to hand over',
+    time: left < 0 ? 'Late' : `${timeText(left)} left`, state: missing ? (left < 0 ? 'late' : 'open') : 'ready',
+  };
+});
+export const jobsHtml = (list: readonly JobCard[]): string => list.map((c) => `<div class="job-card ${c.state}">${c.picture ? `<img src="${c.picture}" alt="">` : ''}<b>${c.name}</b><small>${c.world} · ${c.time}</small><small>${c.line}</small></div>`).join('');
 
 /** A line for the plate under the cross-hair. */
 export const payText = (o: Offer): string => (o.thing ? thingName(o.thing) : credits(o.cr));

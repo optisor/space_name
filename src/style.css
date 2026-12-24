@@ -134,6 +134,15 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .space.out .sp-deck .sp-map { visibility: hidden; }
 .space.out .sp-screen { background: rgba(4, 16, 12, 0.62); box-shadow: none; }
 
+/* Work for others (contracts design). */
+#menu .job-card { display: grid; grid-template-columns: 46px 1fr; column-gap: 9px; align-items: center; margin: 6px 0; padding: 5px 8px; text-align: left; background: rgba(215, 155, 255, 0.09); border: 1px solid #5b4a75; border-radius: 8px; }
+#menu .job-card img { grid-row: 1 / 4; width: 46px; height: 46px; object-fit: contain; }
+#menu .job-card b, #menu .job-card small { grid-column: 2; }
+#menu .job-card small { color: #a9b0c2; }
+#menu .job-card.ready { border-color: #4fd27a; }
+#menu .job-card.ready small:last-child { color: #8df0ae; }
+#menu .job-card.late { border-color: #ffb06a; }
+
 /* The station's bay, on foot (ships and money design). */
 .bay { position: absolute; inset: 0; z-index: 2; pointer-events: none; color: #e6edf3; font: 600 14px 'Work Sans', system-ui, sans-serif; user-select: none; }
 .bay[hidden], .bay [hidden] { display: none; }

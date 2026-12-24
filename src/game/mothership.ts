@@ -8,6 +8,7 @@ import { monthOf, type Market } from './market';
 import { formatMass, type ItemKind } from './mass';
 import { STORE_ORES } from './oreNames';
 import { itemColour, itemName } from './pickup';
+import { jobsHtml, type JobCard } from './workCards';
 import { credits, sellWare, waresIn } from './trade';
 
 /** The three cargoes aboard: the mothership's stores, and the lander's hold and locker. */
@@ -70,6 +71,8 @@ export interface MothershipHost {
   use(n: number): string | null;
   /** Something moved between the stores. */
   changed(): void;
+  /** The work for others you have taken on (contracts design). */
+  work(): JobCard[];
   pictures: Pictures;
 }
 
@@ -100,6 +103,11 @@ function fillTiles<K extends string>(el: HTMLElement, pictures: Pictures, from: 
       move(key, i, Infinity);
     };
   });
+}
+
+/** What you have taken on, as pictures; nothing when there is none. */
+function drawJobs(root: HTMLElement, list: JobCard[]): void {
+  root.querySelector('[data-jobs]')!.innerHTML = list.length ? `<h3>Your work</h3>${jobsHtml(list)}` : '';
 }
 
 /** Her hold and her tank as two bars. */
@@ -139,6 +147,7 @@ export class Mothership {
           <h3>Her hold <span class="muted" data-is="hold"></span></h3>${bar('hold')}
           <h3>Her tank <span class="muted" data-is="tank"></span></h3>${bar('tank')}
           <button type="button" class="her-does" data-water></button>
+          <div data-jobs></div>
           <button type="button" class="her-does away" data-away>Leave orbit<small>Fly her to the station or another world</small></button>
         </div>
         <div class="zone-map"><canvas></canvas><p class="map-wait" data-wait>Reading the map…</p></div>
@@ -210,6 +219,7 @@ export class Mothership {
     const { aboard: a, her, pictures } = this.host, move = (from: 'stores' | 'hold' | 'locker', i: number, n: number) => this.move(from, i, n);
     fillTiles(this.q('[data-stores]'), pictures, [{ cargo: a.stores, key: 'stores' }], 'Nothing yet. What you bring up in the hold comes here.', move);
     fillTiles(this.q('[data-lander]'), pictures, [{ cargo: a.hold, key: 'hold' }, { cargo: a.locker, key: 'locker' }], 'Empty', move);
+    drawJobs(this.root, this.host.work());
     this.shuttles();
     drawHer(this.root, a.stores, her);
     this.q('[data-is="lander"]').textContent = `hold ${formatMass(a.hold.kg())} of ${formatMass(a.hold.limitKg)}`;
@@ -244,7 +254,7 @@ export class Mothership {
   }
 }
 
-export interface StationHost { stores: Cargo; station: Cargo; crew: number; her: HerSelf; market: Market; clock(): number; changed(): void; pictures: Pictures }
+export interface StationHost { stores: Cargo; station: Cargo; crew: number; her: HerSelf; market: Market; clock(): number; changed(): void; work(): JobCard[]; pictures: Pictures }
 
 /** Docked at the station (space flight design, part 3): what is in her hold, what lies here, and the way out. */
 export class StationScreen {
@@ -265,6 +275,7 @@ export class StationScreen {
         <div><h3>Her tank <span class="muted" data-is="tank"></span></h3>${bar('tank')}
           <button type="button" class="go" data-bay>Walk into the bay<small>Ships, parts, gear and machines</small></button>
           <button type="button" class="her-does" data-board>See the board of work<small>What others at the station will pay for</small></button>
+          <div data-jobs></div>
           <button type="button" class="her-does away" data-away>Undock and fly</button></div>
       </div>
       <h3 class="wares-head">The station buys <span class="muted">click to sell all of it · Shift 10 · real prices of <span data-is="month"></span></span></h3>
@@ -301,6 +312,7 @@ export class StationScreen {
     fillTiles(this.q('[data-stores]'), pictures, [{ cargo: stores, key: 'hold' }], 'Empty', move(stores, station));
     fillTiles(this.q('[data-station]'), pictures, [{ cargo: station, key: 'station' }], 'Nothing yet', move(station, stores));
     drawHer(this.root, stores, her);
+    drawJobs(this.root, this.host.work());
     this.q('[data-is="station"]').textContent = formatMass(station.kg());
     this.wares();
     this.q<HTMLButtonElement>('[data-all]').disabled = stores.stacks.every((s) => s.item.kind === 'item');
