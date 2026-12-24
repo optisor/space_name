@@ -47,6 +47,7 @@ Builds on [flight.md](flight.md).
   The big giant is under the station and is the shortest trip; the second giant and its moon are the longest.
 - Turning stops by itself when you let go (she has wheels for that). Moving never does.
 - Her keys, the brake on S, the tail-first turn on F and the small jets you see: [ship-jets.md](ship-jets.md).
+- The mark that shows the push she needs, and the autopilot sold at the station: [flight-guide.md](flight-guide.md).
 - **Too fast?** You fly past. **Into a world?** She is lost; a warning shows the way ends there. You go back to where
   she last was safe, with the fuel she had then, or begin a new journey.
 
