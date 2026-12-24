@@ -1,0 +1,56 @@
+import type { ItemId } from './items';
+import { BUILD_KINDS, type BuildKind } from './modules';
+import { TUNING as T } from './tuning';
+
+/** How many of each piece there are to build. */
+export type Kit = Record<BuildKind, number>;
+export const NO_KIT = (): Kit => Object.fromEntries(BUILD_KINDS.map((k) => [k, 0])) as Kit;
+/** What a new journey has to build with (ships and money design): some power, some light, a store and a belt to it. */
+export const SMALL_KIT = (): Kit => ({ ...NO_KIT(), solar: 1, battery: 1, storage: 1, belt: 30, pole: 4, lamp: 4 });
+
+/** cr for a machine at the station, or for `n` pieces of what comes in metres and dozens. */
+export const MACHINE_PRICES: Readonly<Record<BuildKind, { cr: number; n: number }>> = {
+  solar: { cr: 150, n: 1 }, battery: { cr: 100, n: 1 }, pole: { cr: 25, n: 5 }, lamp: { cr: 25, n: 5 }, polelamp: { cr: 40, n: 5 },
+  storage: { cr: 200, n: 1 }, hatch: { cr: 150, n: 1 }, extractor: { cr: 400, n: 1 }, generator: { cr: 400, n: 1 },
+  belt: { cr: 30, n: 10 }, upbelt: { cr: 50, n: 10 }, fork: { cr: 40, n: 1 }, lift: { cr: 500, n: 1 }, biglift: { cr: 1200, n: 1 },
+  venttap: { cr: 500, n: 1 }, fuelmaker: { cr: 800, n: 1 }, enricher: { cr: 1200, n: 1 }, yardarm: { cr: 2500, n: 1 },
+  smr: { cr: 2500, n: 1 }, bigreactor: { cr: 12_000, n: 1 },
+};
+
+/** cr for one of each item. */
+export const ITEM_PRICES: Readonly<Record<ItemId, number>> = {
+  suit1: 80, suit2: 600, suit3: 2000, helmet1: 40, helmet2: 300, helmet3: 1500, breath1: 80, breath2: 500, breath3: 1800,
+  jet1: 100, jet2: 600, jet3: 2000, backpack1: 30, backpack2: 250, backpack3: 900, boots1: 30, boots2: 250, boots3: 900,
+  laser1: 120, laser2: 900, laser3: 3000, pack: 40, charge: 8, fuel: 300,
+};
+/** cr of each better set of mule jets, for all your mules. */
+export const JET_PRICES: readonly number[] = [300, 900, 2500];
+
+/** What can be bettered on the mothership, in steps (ships and money design, "The mothership"). */
+export type HerPart = 'hold' | 'tank' | 'engine' | 'bay';
+export const HER_PARTS: Readonly<Record<HerPart, { name: string; about: string; cost: readonly number[] }>> = {
+  hold: { name: 'Her hold', about: '200 t more', cost: [2500, 6000, 12_000] },
+  tank: { name: 'Her tank', about: '25% more fuel', cost: [2000, 5000, 10_000] },
+  engine: { name: 'Her engine', about: '20% more push', cost: [2000, 5000, 10_000] },
+  bay: { name: 'Her bay', about: 'Room for one more shuttle', cost: [1000, 2500, 5000] },
+};
+export const HER_PART_IDS = Object.keys(HER_PARTS) as HerPart[];
+export type HerSteps = Record<HerPart, number>;
+export const NO_STEPS = (): HerSteps => ({ hold: 0, tank: 0, engine: 0, bay: 0 });
+
+/** What the mothership is, with what was bought for her. */
+export interface HerFrame {
+  /** kg her hold takes. */
+  hold: number;
+  /** t in her full tank. */
+  tank: number;
+  /** t·km/s² of her engine. */
+  push: number;
+  /** Shuttles she has room for. */
+  places: number;
+}
+export const herFrame = (s: Readonly<HerSteps>): HerFrame => {
+  const V = T.voyage;
+  return { hold: V.hold + 200_000 * s.hold, tank: V.fuel * (1 + 0.25 * s.tank), push: V.push * (1 + 0.2 * s.engine), places: 2 + s.bay };
+};
+export const HER_MOST = herFrame({ hold: 3, tank: 3, engine: 3, bay: 3 });

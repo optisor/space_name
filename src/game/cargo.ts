@@ -34,7 +34,7 @@ export function fitCount(perKg: number, freeKg: number, count: number): number {
 export class Cargo implements PlaceSource {
   readonly stacks: Stack[] = [];
 
-  constructor(readonly limitKg: number) {}
+  constructor(public limitKg: number) {}
 
   /** Mass held that is not a stack: bodies lying in the mule's bed. Counted in kg(); never saved (the crew saves them). */
   extraKg = 0;

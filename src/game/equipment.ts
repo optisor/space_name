@@ -166,6 +166,14 @@ export function everyTier(c: Cargo): Cargo {
   return c;
 }
 
+/** The locker of a new journey (ships and money design): a spare pack and some charges; all else is bought. */
+export function smallLocker(newPack: () => number): Cargo {
+  const c = new Cargo(Infinity);
+  put(c, { id: 'pack', pack: newPack() });
+  put(c, { id: 'charge', count: T.equip.start.lockerCharges });
+  return c;
+}
+
 /** The lander locker at the start of a run: every tier of everything, spare packs and charges. */
 export function startLocker(newPack: () => number): Cargo {
   const c = everyTier(new Cargo(Infinity)), S = T.equip.start;

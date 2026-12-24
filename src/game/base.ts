@@ -2,6 +2,7 @@ import { BUILD_KINDS, LEGACY_KINDS, MODULES, STARTER_KIT, isMachineKind, waterSh
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { refund } from './baseCost';
+import type { Kit } from '../data/prices';
 import type { ShipId } from '../data/ships';
 import { BaseShape, extent, hullIn, landerKind, wreckKind, type LanderKind, type ShapeModule } from './baseShape';
 import { BuilderUnit, type BuilderJSON } from './builderUnit';
@@ -95,7 +96,7 @@ const liftJSON = (l: Lift): Lift => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, y1: l
 export interface BeltJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; floor?: number; up?: boolean; fork?: boolean; rider?: RiderJSON }
 export interface BaseJSON {
   v: 2; nextId: number; water: number; oxygen: number; hopper: number; modules: MachineJSON[]; hatches: HatchJSON[]; belts?: BeltJSON[];
-  kit: Kit; builder: BuilderJSON | null; rooms: { key: string; fill: number }[]; owed: ReturnType<Cargo['toJSON']>;
+  kit: Kit; gifts?: boolean; builder: BuilderJSON | null; rooms: { key: string; fill: number }[]; owed: ReturnType<Cargo['toJSON']>;
   iceIn?: ReturnType<Cargo['toJSON']>;
   /** The fuel tray, the hopper's fuel to make and the fuel made in all (reactors design); older records have none. */
   fuel?: { ready: number; hopper: number; made: number };
@@ -228,7 +229,7 @@ export interface HatchSide { id: number; side: Side }
 export interface Room { key: string; sides: HatchSide[]; cells: ReadonlySet<number>; volume: number; fill: number }
 /** Where a hatch with no closed side leaks. */
 export interface Leak { hatch: number; cell: Cell }
-export type Kit = Record<BuildKind, number>;
+export type { Kit };
 /** A leaking hatch's leak: the cell, known at once, or the start of each side whose fill escaped, searched on demand. */
 type Pending = { cell: Cell } | { start: Cell } | { starts: [Cell, Cell] };
 /** The room air at the chest (base part 1b, 4). */
@@ -546,6 +547,10 @@ export class Base {
   legacyPower = false;
   /** Machines and hatches not yet placed (base part 1b, 1). */
   kit: Kit = { ...STARTER_KIT };
+  /** What the journey has to build with at any of its bases (ships and money design), set by the game; not saved here. */
+  stock: Kit | null = null;
+  /** A base from before machines had a price: its big reactor still comes for nothing. */
+  gifts = true;
   builder: BuilderUnit | null = null;
   rooms: Room[] = [];
   /** The hatches whose leak the cheap check located; `leakOf` finds the rest on demand. */
@@ -1046,8 +1051,9 @@ export class Base {
    * A pole's, source's or lift's planned wires are made, to their nodes still standing.
    */
   build(p: AnyPlacement, fromKit: boolean): void {
-    const id = this.place(p, fromKit);
-    if (fromKit) this.kit[placementKind(p)]--;
+    const id = this.place(p, fromKit), kind = placementKind(p);
+    // Its own first, then the journey's.
+    if (fromKit) (this.kit[kind] > 0 || !this.stock ? this.kit : this.stock)[kind]--;
     if (p.kind === 'solar') this.matchRow(id);
   }
 
@@ -1157,8 +1163,13 @@ export class Base {
     else if (p.kind === 'pole') this.removePole(p.pole.id);
     else if (p.kind === 'lamp') this.removeLamp(p.lamp.id);
     else this.remove(p.module.id);
-    if (fromKit) this.kit[kind]++;
+    if (fromKit) (this.stock ?? this.kit)[kind]++;
     return { kind, fromKit };
+  }
+
+  /** How many of a kind there are to build here. */
+  left(kind: BuildKind): number {
+    return this.kit[kind] + (this.stock?.[kind] ?? 0);
   }
 
   /** The lander's loading port as a collision piece, once it stands on its ground (logistics design, 1); not saved. */
@@ -1501,7 +1512,7 @@ export class Base {
     return {
       v: 2, nextId: this.nextId, water: this.water, oxygen: this.oxygen, hopper: this.hopper,
       modules, hatches, belts,
-      kit: { ...this.kit },
+      kit: { ...this.kit }, ...(this.gifts ? {} : { gifts: false }),
       builder: this.builder?.toJSON() ?? null,
       rooms,
       owed: this.owed.toJSON(),
@@ -1715,6 +1726,7 @@ export class Base {
           }
         }
         const kit = o.kit as Partial<Record<BuildKind, unknown>> | null;
+        b.gifts = o.gifts !== false;
         if (!kit || typeof kit !== 'object') throw bad();
         // How many of a kind stand in the base.
         const placed = (k: BuildKind): number => k === 'belt' ? b.belts.filter((t) => !t.up && !t.fork).length
@@ -1972,7 +1984,7 @@ export class Base {
       this.fuelReady = Math.min(E.trayKg, this.fuelReady + made);
       const before = this.fuelMade;
       this.fuelMade += made;
-      if (before < E.arrivesAt && this.fuelMade >= E.arrivesAt) {
+      if (this.gifts && before < E.arrivesAt && this.fuelMade >= E.arrivesAt) {
         this.kit.bigreactor++;
         this.news.push('A 1000 kW reactor has arrived: it is on the build bar.');
       }

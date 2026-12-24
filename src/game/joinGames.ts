@@ -1,3 +1,4 @@
+import { NO_STEPS, SMALL_KIT } from '../data/prices';
 import { TUNING as T } from '../data/tuning';
 import { DecorState } from '../decor/state';
 import type { PlanetData } from '../planetgen/generate';
@@ -8,12 +9,13 @@ import { DigStore } from '../voxel/store';
 import { Base } from './base';
 import { Cargo } from './cargo';
 import { Crew } from './crew';
-import { Equipment, startLocker } from './equipment';
+import { Equipment, smallLocker, startLocker } from './equipment';
 import { Fleet } from './fleet';
 import { Gear } from './gear';
 import { encodeGround, encodeJourney, type GroundRecord, type JourneyRecord, type SiteRecord } from './journey';
 import { Market } from './market';
 import { itemKg, type ItemKind } from './mass';
+import { MULE_JETS_FITTED } from './muleJets';
 import { allOres, renumber, renumberKit, slotIn, STORE_ORES } from './oreNames';
 import { Oxygen } from './oxygen';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
@@ -38,9 +40,9 @@ export function newJourney(month = 0.5): JourneyRecord {
   ship.leg = { kind: 'away' };
   return {
     v: 1, clock: 0, planet: null, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, shoulder: false, aboard: true, jet: 0, gear, crew,
-    stores: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), locker: startLocker(() => gear.newPack()),
+    stores: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), locker: smallLocker(() => gear.newPack()),
     oxygen: new Oxygen(), shipAir: ShipAir.full(), ship, chargeSize: Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2),
-    voyage: null, station: new Cargo(Infinity), market: Market.begin(month), fleet: Fleet.start(), ended: null,
+    voyage: null, station: new Cargo(Infinity), market: Market.begin(month), fleet: Fleet.start(), stock: SMALL_KIT(), her: NO_STEPS(), jets: 0, ended: null,
   };
 }
 
@@ -132,6 +134,7 @@ export async function joinGames(ds: DigStore, games: readonly OldGame[], at: num
   j.crew = new Crew(anyone ? kits : Crew.start(() => j.gear.newPack()).kits);
   doses.forEach((d, i) => (j.crew.doses[i] = d));
   j.clock = 0;
+  j.jets = MULE_JETS_FITTED;
   j.locker = new Cargo(Infinity);
   if (alive) {
     Object.assign(j, { planet: first.planetId, x: f.x, y: f.y, z: f.z, yaw: f.yaw, pitch: f.pitch, shoulder: f.shoulder, aboard: f.aboard, jet: f.jet });

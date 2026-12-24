@@ -1,4 +1,6 @@
 import { TUNING as T } from '../data/tuning';
+import { BUILD_KINDS } from '../data/modules';
+import { HER_PART_IDS, HER_PARTS, NO_KIT, NO_STEPS, SMALL_KIT, type HerSteps, type Kit } from '../data/prices';
 import type { DecorState } from '../decor/state';
 import type { SavedDrop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
@@ -11,6 +13,7 @@ import { Gear } from './gear';
 import type { SavedGroundItem } from './groundItems';
 import { Market } from './market';
 import { Mule } from './mule';
+import { MAX_MULE_JETS, MULE_JETS_FITTED } from './muleJets';
 import { Oxygen } from './oxygen';
 import { decorOf, MAX_CLOCK, savedDrops, savedGroundItems } from './save';
 import { voyageRecord, type VoyageRecord } from '../space/voyage';
@@ -55,6 +58,10 @@ export interface JourneyRecord {
   market: Market;
   /** Your shuttles; one basic lander in a journey from before there were more. */
   fleet: Fleet;
+  /** Machines to build with, anywhere; the steps bought for the mothership; and the jets of your mules. */
+  stock: Kit;
+  her: HerSteps;
+  jets: number;
   /** Why the journey is over, or null; when the last of the crew died it is over too. */
   ended: string | null;
 }
@@ -94,6 +101,18 @@ const bool = (v: unknown): boolean => {
   return v;
 };
 
+/** A whole number for each key, none over what `most` says; one that is missing is `out`'s. */
+function counts<K extends string>(j: unknown, keys: readonly K[], out: Record<K, number>, most: (k: K) => number): Record<K, number> {
+  const o = j as Partial<Record<K, unknown>> | null;
+  if (!o || typeof o !== 'object') throw new Error('counts');
+  for (const k of keys) {
+    const n = o[k] === undefined ? out[k] : num(o[k]);
+    if (!Number.isInteger(n) || n < 0 || n > most(k)) throw new Error('counts');
+    out[k] = n;
+  }
+  return out;
+}
+
 export function encodeJourney(r: JourneyRecord): Uint8Array {
   return text({
     ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), market: r.market.toJSON(), fleet: r.fleet.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
@@ -118,7 +137,10 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
       shipAir: ShipAir.fromJSON(o.shipAir), ship: ShipState.fromJSON(o.ship), chargeSize,
       voyage: o.voyage == null ? null : voyageRecord(o.voyage), station: o.station === undefined ? new Cargo(Infinity) : Cargo.fromJSON(o.station),
       market: o.market === undefined ? Market.begin(0.5) : Market.fromJSON(o.market),
-      fleet: o.fleet === undefined ? Fleet.start() : Fleet.fromJSON(o.fleet), ended: typeof o.ended === 'string' ? o.ended : null,
+      fleet: o.fleet === undefined ? Fleet.start() : Fleet.fromJSON(o.fleet), 
+      stock: o.stock === undefined ? SMALL_KIT() : counts(o.stock, BUILD_KINDS, NO_KIT(), () => 1e6),
+      her: o.her === undefined ? NO_STEPS() : counts(o.her, HER_PART_IDS, NO_STEPS(), (k) => HER_PARTS[k].cost.length),
+      jets: o.jets === undefined ? MULE_JETS_FITTED : Math.min(MAX_MULE_JETS, Math.max(0, Math.round(num(o.jets)))), ended: typeof o.ended === 'string' ? o.ended : null,
     };
     // Every pack an item refers to is owned, and is in one place.
     const owned = new Set(r.gear.packs.map((p) => p.id));

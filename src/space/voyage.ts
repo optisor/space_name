@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { HER_MOST, herFrame, NO_STEPS, type HerFrame } from '../data/prices';
 import { TUNING as T } from '../data/tuning';
-import { accel, ahead, BURN, coast, newAhead, reach, type Ahead } from './orbit';
+import { accel, ahead, burnOf, coast, newAhead, reach, type Ahead } from './orbit';
 import { bodyOf, makeBodies, orbitR, posAt, STATION_ID, velAt, type Body } from './system';
 
 const V = T.voyage;
@@ -66,12 +67,19 @@ export class Voyage {
   private round = 0;
 
   /** `cargo`: t in her hold now. */
-  constructor(extra: readonly string[], private readonly cargo: () => number, public time = 0) {
+  constructor(extra: readonly string[], private readonly cargo: () => number, public time = 0, public frame: HerFrame = herFrame(NO_STEPS())) {
     this.bodies = makeBodies(extra);
     this.at = this.station;
     this.target = bodyOf(this.bodies, 'moon-1001')!;
-    this.safe = { at: STATION_ID, fuel: V.fuel };
+    this.fuel = frame.tank;
+    this.safe = { at: STATION_ID, fuel: this.fuel };
     this.rest();
+  }
+
+  /** She was made better at the station: a bigger tank is full. */
+  fit(frame: HerFrame): void {
+    this.frame = frame;
+    if (this.mode === 'dock') this.fuel = this.safe.fuel = frame.tank;
   }
 
   get station(): Body {
@@ -82,7 +90,7 @@ export class Voyage {
   }
   /** km/s² the engine gives now, and km/s the tank is still good for. */
   get push(): number {
-    return accel(this.weight);
+    return accel(this.weight, this.frame.push);
   }
   get reach(): number {
     return reach(this.cargo(), this.fuel);
@@ -93,7 +101,7 @@ export class Voyage {
     this.at = bodyOf(this.bodies, id) ?? this.station;
     this.mode = this.at.R ? 'orbit' : 'dock';
     this.target = this.at.R ? this.station : this.target === this.at ? bodyOf(this.bodies, 'moon-1001')! : this.target;
-    if (!this.at.R) this.fuel = V.fuel;
+    if (!this.at.R) this.fuel = this.frame.tank;
     this.tug = null;
     this.safe = { at: this.at.id, fuel: this.fuel };
     this.rest();
@@ -205,8 +213,8 @@ export class Voyage {
     if ((this.burning || k.side || k.up || k.back) && this.warp > 1) this.warp = 1;
     const push = D.set(0, 0, 0), m = this.weight;
     if (this.fuel > 0) {
-      push.set(k.side * V.side, k.up * V.side, (k.back ? V.side : 0) - (this.burning ? accel(m) : 0));
-      this.fuel = Math.max(0, this.fuel - (push.length() / accel(m)) * BURN * dt);
+      push.set(k.side * V.side, k.up * V.side, (k.back ? V.side : 0) - (this.burning ? accel(m, this.frame.push) : 0));
+      this.fuel = Math.max(0, this.fuel - (push.length() / accel(m, this.frame.push)) * burnOf(this.frame.push) * dt);
       push.applyQuaternion(this.q);
     }
     for (let left = dt * this.warp; left > 1e-6 && this.mode === 'fly';) {
@@ -338,7 +346,7 @@ export class Voyage {
   load(r: VoyageRecord | null, time: number, planet: string | null): void {
     this.time = time;
     if (!r) return this.place(planet ?? STATION_ID);
-    this.fuel = r.fuel;
+    this.fuel = Math.min(this.frame.tank, r.fuel);
     this.target = bodyOf(this.bodies, r.target) ?? this.target;
     if (r.mode !== 'fly') {
       const to = this.target;
@@ -376,8 +384,8 @@ export function voyageRecord(j: unknown): VoyageRecord {
   if (!o || typeof o !== 'object' || !['dock', 'fly', 'orbit'].includes(o.mode as string) || typeof o.at !== 'string' || typeof o.target !== 'string') throw bad();
   if (!o.safe || typeof o.safe.at !== 'string') throw bad();
   return {
-    mode: o.mode!, at: o.at, target: o.target, fuel: num(o.fuel, 0, V.fuel), tug: o.tug === null ? null : num(o.tug, 0, V.tug),
+    mode: o.mode!, at: o.at, target: o.target, fuel: num(o.fuel, 0, HER_MOST.tank), tug: o.tug === null ? null : num(o.tug, 0, V.tug),
     p: list(o.p, 3, 1e7) as [number, number, number], v: list(o.v, 3, 1e4) as [number, number, number], q: list(o.q, 4, 2) as [number, number, number, number],
-    safe: { at: o.safe.at, fuel: num(o.safe.fuel, 0, V.fuel) },
+    safe: { at: o.safe.at, fuel: num(o.safe.fuel, 0, HER_MOST.tank) },
   };
 }

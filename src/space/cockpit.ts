@@ -128,13 +128,13 @@ export class Cockpit {
     this.places(y, view);
     // The screens.
     const s = this.shipLines, l = this.toLines, c = y.closing(), w = y.way, near = Math.max(0, w.near - to.R);
-    setText(s.cargo.value, `${Math.round(cargoT)} / ${V.hold / 1000} t`);
+    setText(s.cargo.value, `${Math.round(cargoT)} / ${y.frame.hold / 1000} t`);
     setText(s.weight.value, `${Math.round(y.weight)} t`);
     setText(s.push.value, `${(y.push * 1000).toFixed(1)} m/s²`);
     setText(s.reach.value, `${y.reach.toFixed(1)} km/s`);
     setText(s.time.value, `×${y.warp}`);
-    this.fuelBar.style.width = `${((y.fuel / V.fuel) * 100).toFixed(1)}%`;
-    this.fuelBar.classList.toggle('low', y.fuel < V.fuel * 0.15);
+    this.fuelBar.style.width = `${((y.fuel / y.frame.tank) * 100).toFixed(1)}%`;
+    this.fuelBar.classList.toggle('low', y.fuel < y.frame.tank * 0.15);
     setText(this.to, `To ${called(to)}`);
     setText(l.far.value, far(Math.max(0, d - to.R)));
     setText(l.closing.value, speed(c.speed));

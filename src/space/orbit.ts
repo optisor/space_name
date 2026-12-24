@@ -38,11 +38,12 @@ export function coast(bodies: readonly Body[], p: P3, v: P3, t: number, dt: numb
 }
 
 /** km/s² the engine gives at a weight of `m` t. */
-export const accel = (m: number): number => V.push / m;
+export const accel = (m: number, push: number = V.push): number => push / m;
 /** km/s the fuel is still good for. */
 export const reach = (cargo: number, fuel: number): number => V.exhaust * Math.log((V.dry + cargo + fuel) / (V.dry + cargo));
 /** t of fuel a second of the engine burns. */
-export const BURN = V.push / V.exhaust;
+export const burnOf = (push: number): number => push / V.exhaust;
+export const BURN = burnOf(V.push);
 
 /** The way ahead with the engine off: its points, the nearest it comes to the target, and what it ends on. */
 export interface Ahead {

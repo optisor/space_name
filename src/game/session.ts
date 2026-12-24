@@ -116,8 +116,10 @@ import { UNKNOWN, worldCells, type Cell, type RoomWorld } from './rooms';
 import { ShipAir } from './shipAir';
 import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
+import { herFrame, NO_KIT as noMachines, NO_STEPS } from '../data/prices';
 import { SHIPS, shipSpec } from '../data/ships';
 import { Fleet } from './fleet';
+import type { Buyer } from './shop';
 import { credits, raise } from './trade';
 import { Flying, type FlightView, type FlyingHost } from './flying';
 import { FlightView as FlightScene } from './flightView';
@@ -300,12 +302,16 @@ export class GameSession {
   ship = new ShipState({ x: 0, y: 0, z: 0 });
   /** Your shuttles (ships and money design): `ship` is the one of them that flies. */
   fleet = Fleet.start();
+  /** Machines to build with at any base, what was bought for the mothership, and your mules' jets. */
+  stock = noMachines();
+  her = NO_STEPS();
+  jets = 0;
   /** Why the journey is over, when it is not that nobody is alive. */
   private ended: string | null = null;
   /** The base on this planet (base design); `begin` sets the saved one or a new one. */
   base = new Base();
-  /** The debug panel's free building: modules cost nothing (on until there is an economy, as the full locker is). Not saved. */
-  freeBuild = true;
+  /** The debug panel's free building: modules cost nothing. Not saved. */
+  freeBuild = false;
   /** The mothership's stores (flight design, part 2): blocks, ore (numbered by STORE_ORES) and equipment. */
   stores = new Cargo(Infinity);
   /** Shoulder camera (V) rather than first person. */
@@ -733,7 +739,7 @@ export class GameSession {
   private readonly lampLight = new LampLight();
   private readonly pushLamps = (cells: Cell[]): void => this.scene.setLamps(cells);
   private readonly shortFor = (kind: BuildKind): string | null =>
-    (this.freeBuild || this.base.kit[kind] > 0 ? null : 'None left in the kit');
+    (this.freeBuild || this.base.left(kind) > 0 ? null : 'None left: the station sells them');
   /** The mule's cargo while it is within reach (it gives blocks to place), else null. */
   private readonly muleIfNear = (): Cargo | null => (this.muleNear() ? this.mule.cargo : null);
   /** The walker's boots and jetpack, refreshed when the kit changes. */
@@ -828,7 +834,10 @@ export class GameSession {
     this.gear = j.gear;
     this.crew = j.crew;
     // Her hold takes no more than its limit; an older journey may have more in it, and keeps it.
-    this.stores = new Cargo(T.voyage.hold);
+    this.her = j.her;
+    this.stock = j.stock;
+    this.jets = j.jets;
+    this.stores = new Cargo(herFrame(this.her).hold);
     this.stores.stacks.push(...j.stores.stacks);
     this.station = j.station;
     this.market = j.market;
@@ -851,7 +860,7 @@ export class GameSession {
     this.aboard = j.aboard;
     this.time = j.clock;
     this.planetId = j.planet;
-    this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock);
+    this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her));
     this.voyage.load(j.voyage, j.clock, j.planet);
     // The lander is down there: so she is above.
     if (!this.aloft && j.planet && this.voyage.at.id !== j.planet) this.voyage.place(j.planet);
@@ -919,11 +928,8 @@ export class GameSession {
       this.ship.parts = { ...s.parts };
     }
     const kg = this.ship.spec.holdKg, was = this.lander.hold;
-    if (was.limitKg !== kg) {
-      // What is in it stays, though it may be over the new limit.
-      this.lander.hold = new Cargo(Math.max(kg, was.kg()));
-      this.lander.hold.stacks.push(...was.stacks);
-    }
+    // What is in it stays, though it may be over the new limit.
+    was.limitKg = Math.max(kg, was.kg());
     if (!this.planet) return;
     this.flying.refit();
     if (this.ship.key !== key) this.buildShip();
@@ -948,8 +954,26 @@ export class GameSession {
     return null;
   }
 
-  /** The fleet changed at the station: the one that flies may be better now. */
-  fleetChanged(): void {
+  /** What the station's shop sells into. */
+  buyer(): Buyer {
+    const self = this;
+    return {
+      market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, locker: this.lander.locker, newPack: () => this.gear.newPack(),
+      get jets() {
+        return self.jets;
+      },
+      set jets(n) {
+        self.jets = n;
+      },
+    };
+  }
+
+  /** Something was bought at the station: the ship that flies may be better now, or the mothership. */
+  bought(): void {
+    const f = herFrame(this.her);
+    this.stores.limitKg = Math.max(f.hold, this.stores.kg());
+    this.voyage.fit(f);
+    this.packsStale = true;
     const s = this.fleet.flying;
     if (!s.wrecked) this.refit(this.aloft);
     this.saveNow();
@@ -1030,6 +1054,7 @@ export class GameSession {
     this.site = this.sites[g.active] ?? null;
     const placed = this.ship.leg.kind === 'ground';
     if (!this.site) this.sites.push((this.site = this.blankSite()));
+    for (const k of this.sites) this.fitSite(k);
     this.muleAboard = !placed && (siteEmpty(this.site) || muleShipped(this.site));
     this.shipSite = placed ? this.sites.find((k) => siteEmpty(k)) ?? this.sites.reduce((b, k) => (siteDistance(k, this.ship.at.x, this.ship.at.z) < siteDistance(b, this.ship.at.x, this.ship.at.z) ? k : b)) : null;
     this.useSite(this.site);
@@ -3645,7 +3670,7 @@ export class GameSession {
       piece: m.piece,
       chosen: kind ? BUILD_KINDS.indexOf(kind) : -1,
       free: this.freeBuild,
-      counts: BUILD_KINDS.map((k) => (this.freeBuild ? null : this.base.kit[k])),
+      counts: BUILD_KINDS.map((k) => (this.freeBuild ? null : this.base.left(k))),
       why: !kind ? null : p ? p.why : `Aim within ${T.base.reach} m`,
       moving: !!moving,
       tag: !moving && this.aimed ? aimTag(pieceKind(this.aimed)) : null,
@@ -4509,7 +4534,18 @@ export class GameSession {
 
   /** A place with nothing on it, its mule still in the ship. */
   private blankSite(): Site {
-    return { base: new Base(), mule: Mule.fitted(0, -1e5, 0), bodies: [], marks: [], at: this.time, json: null, view: null };
+    const base = new Base();
+    // It builds with what the journey has.
+    base.kit = noMachines();
+    base.gifts = false;
+    const s: Site = { base, mule: new Mule(0, -1e5, 0), bodies: [], marks: [], at: this.time, json: null, view: null };
+    this.fitSite(s);
+    return s;
+  }
+  /** The journey's machines, and its jets, are there at every base. */
+  private fitSite(k: Site): void {
+    k.base.stock = this.stock;
+    k.mule.jets.tier = Math.max(k.mule.jets.tier, this.jets);
   }
 
   /** A site's models and its machines' working. All are in the scene from the start: going from one base to another makes nothing. */
@@ -5647,7 +5683,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, ended: this.ended,
     });
   }
 

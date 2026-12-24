@@ -282,7 +282,7 @@ export class SpaceView {
     ship.spin.rotation.z = this.time * 0.22;
     ship.flame.visible = y.burning;
     ship.flame.scale.setScalar(0.94 + 0.08 * Math.sin(this.time * 47));
-    const boxes = Math.ceil(Math.min(1, cargoT / (T.voyage.hold / 1000)) * ship.boxes.length - 1e-6);
+    const boxes = Math.ceil(Math.min(1, cargoT / (y.frame.hold / 1000)) * ship.boxes.length - 1e-6);
     ship.boxes.forEach((b, i) => (b.visible = i < boxes));
     const from = seat && y.mode === 'fly' && this.docking === null;
     ship.root.visible = !from;

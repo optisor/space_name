@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import { ITEM_IDS } from '../../src/data/items';
+import { BUILD_KINDS } from '../../src/data/modules';
+import { HER_MOST, HER_PART_IDS, HER_PARTS, herFrame, ITEM_PRICES, MACHINE_PRICES, NO_KIT, NO_STEPS, SMALL_KIT } from '../../src/data/prices';
+import { SHIP_IDS, SHIPS } from '../../src/data/ships';
+import { TUNING as T } from '../../src/data/tuning';
+import { Base, type Placement } from '../../src/game/base';
+import { Cargo } from '../../src/game/cargo';
+import { packIdsIn } from '../../src/game/equipment';
+import { Fleet } from '../../src/game/fleet';
+import { Gear } from '../../src/game/gear';
+import { newJourney } from '../../src/game/joinGames';
+import { decodeJourney, encodeJourney } from '../../src/game/journey';
+import { Market } from '../../src/game/market';
+import { STORE_ORES } from '../../src/game/oreNames';
+import { herOffer, itemOffer, jetsOffer, machineOffer, partOffer, places, rebuildOffer, shipOffer, type Buyer } from '../../src/game/shop';
+import { waresIn } from '../../src/game/trade';
+import { Voyage } from '../../src/space/voyage';
+
+const buyer = (cr: number): Buyer & { gear: Gear } => {
+  const gear = new Gear(), market = new Market(0);
+  market.money = cr;
+  return { gear, market, fleet: Fleet.start(), stock: NO_KIT(), her: NO_STEPS(), jets: 0, locker: new Cargo(Infinity), newPack: () => gear.newPack() };
+};
+
+describe('the shop', () => {
+  it('has a price for everything', () => {
+    for (const k of BUILD_KINDS) expect(MACHINE_PRICES[k].cr, k).toBeGreaterThan(0);
+    for (const k of ITEM_IDS) expect(ITEM_PRICES[k], k).toBeGreaterThan(0);
+  });
+  it('takes the money and gives the thing, every time, and never one without the other', () => {
+    const b = buyer(1e6), offers = () => [
+      ...SHIP_IDS.map((id) => shipOffer(b, id)), ...HER_PART_IDS.map((p) => herOffer(b, p)), ...BUILD_KINDS.map((k) => machineOffer(b, k)),
+      ...ITEM_IDS.map((id) => itemOffer(b, id)), jetsOffer(b), partOffer(b, 1, 'engine'), partOffer(b, 1, 'steering'),
+    ];
+    const state = () => JSON.stringify([b.fleet, b.stock, b.her, b.jets, b.locker]);
+    for (let round = 0; round < 5; round++) for (let i = 0; i < offers().length; i++) {
+      const o = offers()[i], had = b.market.money, was = state(), ok = o.buy();
+      expect(ok).toBe(o.why === null);
+      expect(had - b.market.money).toBeCloseTo(ok ? o.cost! : 0, 6);
+      expect(state() !== was).toBe(ok);
+    }
+    // All the steps there are, and no more.
+    expect(b.her).toEqual({ hold: 3, tank: 3, engine: 3, bay: 3 });
+    expect(b.jets).toBe(3);
+    expect(b.fleet.whole).toHaveLength(HER_MOST.places);
+    expect(b.fleet.get(1)!.parts).toMatchObject({ engine: 3, steering: 1, legs: 0 });
+    expect(b.stock.belt).toBe(50);
+    // Every pack bought is a real one.
+    expect(new Set(packIdsIn(b.locker)).size).toBe(5);
+    expect(b.gear.packs).toHaveLength(5);
+    // With nothing left there is nothing to have.
+    b.market.money = 0;
+    for (const o of offers()) expect([o.why !== null, o.buy()]).toEqual([true, false]);
+  });
+  it('brings a wrecked shuttle back, if there is a place for it', () => {
+    const b = buyer(10_000);
+    expect(rebuildOffer(b, 1).why).toBe('It is whole');
+    b.fleet.wreck();
+    expect(partOffer(b, 1, 'legs').why).toBe('It lies wrecked');
+    expect(rebuildOffer(b, 1).cost).toBe(500);
+    shipOffer(b, 'scout').buy();
+    shipOffer(b, 'scout').buy();
+    expect(rebuildOffer(b, 1).why).toMatch(/place/);
+    expect(herOffer(b, 'bay').buy()).toBe(true);
+    expect(places(b)).toBe(3);
+    expect(rebuildOffer(b, 1).buy()).toBe(true);
+    expect(b.fleet.whole).toHaveLength(3);
+  });
+});
+
+const at = (kind: Placement['kind'], x: number): Placement => ({ kind, x, y: 0, z: 0, yaw: 0, legs: [1, 1, 1, 1], why: null });
+describe('machines of the journey', () => {
+  it('leave its stock at one base and can be built at another', () => {
+    const stock = SMALL_KIT(), a = new Base(), b = new Base();
+    for (const s of [a, b]) {
+      s.kit = NO_KIT();
+      s.stock = stock;
+    }
+    a.build(at('storage', 0), true);
+    expect([a.left('storage'), b.left('storage')]).toEqual([0, 0]);
+    a.takeBack({ kind: 'module', module: a.modules[0] });
+    b.build(at('storage', 0), true);
+    expect([b.modules.length, stock.storage]).toEqual([1, 0]);
+  });
+  it('a base from before keeps its own and uses them first', () => {
+    const stock = SMALL_KIT(), a = Base.fromJSON(JSON.parse(JSON.stringify(new Base().toJSON())));
+    a.stock = stock;
+    const own = a.kit.storage;
+    expect(a.gifts).toBe(true);
+    a.build(at('storage', 0), true);
+    expect([a.kit.storage, stock.storage]).toEqual([own - 1, 1]);
+  });
+});
+
+describe('a new journey', () => {
+  it('begins with next to nothing, and one from before keeps what it had', () => {
+    const j = newJourney(), old = JSON.parse(new TextDecoder().decode(encodeJourney(j))) as Record<string, unknown>;
+    expect([j.market.money, j.jets, j.fleet.list.length]).toEqual([0, 0, 1]);
+    expect(j.locker.stacks.every((s) => s.item.kind === 'item' && ['pack', 'charge'].includes(s.item.id))).toBe(true);
+    for (const k of ['fleet', 'stock', 'her', 'jets', 'ended']) delete old[k];
+    const b = decodeJourney(new TextEncoder().encode(JSON.stringify(old)));
+    expect([b.jets, b.fleet.flying.id, b.ended]).toEqual([3, 'basic', null]);
+    expect(b.stock).toEqual(SMALL_KIT());
+  });
+  it('is saved with its machines, steps and end', () => {
+    const j = newJourney();
+    j.stock.lift = 2;
+    j.her.hold = 2;
+    j.jets = 1;
+    j.ended = 'why';
+    const b = decodeJourney(encodeJourney(j));
+    expect([b.stock, b.her, b.jets, b.ended]).toEqual([j.stock, j.her, 1, 'why']);
+    const o = JSON.parse(new TextDecoder().decode(encodeJourney(j)));
+    for (const bad of [{ her: { hold: 4 } }, { stock: { lift: -1 } }, { stock: 7 }]) expect(() => decodeJourney(new TextEncoder().encode(JSON.stringify({ ...o, ...bad })))).toThrow('corrupt');
+  });
+  it('can always earn its first purchase: one hold of the cheapest ore pays for a machine, on any day', () => {
+    const least = Math.min(...Object.values(MACHINE_PRICES).map((m) => m.cr));
+    let worst = Infinity;
+    for (let month = 0; month < 1; month += 0.02) for (let slot = 1; slot <= STORE_ORES.length; slot++) {
+      const c = new Cargo(SHIPS.basic.holdKg);
+      while (c.add({ kind: 'ore', slot }, 2000));
+      worst = Math.min(worst, waresIn([c], Market.begin(month), 0)[0].all);
+    }
+    expect(worst).toBeGreaterThan(least * 2);
+  });
+});
+
+describe('the mothership made better', () => {
+  it('each step does what it says', () => {
+    const V = T.voyage, f = herFrame({ hold: 1, tank: 2, engine: 1, bay: 3 });
+    expect(f).toEqual({ hold: V.hold + 200_000, tank: V.fuel * 1.5, push: V.push * 1.2, places: 5 });
+    for (const p of HER_PART_IDS) expect(HER_PARTS[p].cost).toHaveLength(3);
+  });
+  it('flies as it was made: more push, burning more for it, and a full bigger tank at the dock', () => {
+    const y = new Voyage([], () => 100), z = new Voyage([], () => 100, 0, HER_MOST), go = { engine: true, pitch: 0, yaw: 0, roll: 0, side: 0, up: 0, back: false };
+    expect(z.fuel).toBe(HER_MOST.tank);
+    expect(z.reach).toBeGreaterThan(y.reach);
+    z.fuel = y.fuel;
+    expect(z.push / y.push).toBeCloseTo(1.6, 6);
+    y.leave();
+    z.leave();
+    const [a, b] = [y.fuel, z.fuel];
+    for (let i = 0; i < 60; i++) {
+      y.step(1 / 60, go);
+      z.step(1 / 60, go);
+    }
+    expect((b - z.fuel) / (a - y.fuel)).toBeCloseTo(1.6, 2);
+    const back = new Voyage([], () => 0, 0, HER_MOST);
+    back.fit(herFrame(NO_STEPS()));
+    expect(back.fuel).toBe(T.voyage.fuel);
+  });
+});

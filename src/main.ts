@@ -84,7 +84,7 @@ hudRoot.insertAdjacentHTML('beforeend', `
     <label>Tier <select id="debug-tier"></select></label>
     <label>Charge size <select id="debug-charge"></select></label>
     <label>Mule jets <select id="debug-jets"></select></label>
-    <label><input type="checkbox" id="debug-free" checked> Free building</label>
+    <label><input type="checkbox" id="debug-free"> Free building</label>
   </div>`);
 hudRoot.hidden = true;
 const menu = document.createElement('div');
@@ -305,7 +305,7 @@ const shuttleCards = (): ShuttleCard[] => session.fleet.list.map((s) => {
 });
 const her = (): HerSelf => {
   const y = session.mothership;
-  return { get fuel() { return y.fuel; }, tank: T.voyage.fuel, get reach() { return y.reach; }, addFuel: (t) => (y.fuel = Math.min(T.voyage.fuel, y.fuel + t)) };
+  return { get fuel() { return y.fuel; }, get tank() { return y.frame.tank; }, get reach() { return y.reach; }, addFuel: (t) => (y.fuel = Math.min(y.frame.tank, y.fuel + t)) };
 };
 
 /** Aboard her, wherever she is: under way, docked, or round a world. */
