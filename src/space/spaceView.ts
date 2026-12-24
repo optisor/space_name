@@ -5,6 +5,7 @@ import { NO_PARTS, SHIPS, type Parts, type ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { buildLander, setLegs } from '../game/landerModel';
 import { BERTH, ballRows, buildMothership, buildStation, NOSE, rock, rockField } from './models';
+import { jetPower, NOZZLES } from './jets';
 import { posAt, SUN, type Body } from './system';
 import type { Voyage } from './voyage';
 
@@ -14,6 +15,8 @@ const K = 10, M = 0.01, BIG = 3.5;
 export const DOCK_S = 8;
 /** Where the pilot sits: in the bridge, before everything of her. */
 const SEAT = -58 * M;
+/** m along her: from the seat her nose jets are drawn out here, ahead of the windows, the brake's furthest. */
+const SEAT_RING = -72, SEAT_RETRO = -75;
 const BALL_W = 1024, BALL_H = 512;
 const ease = (t: number) => t * t * (3 - 2 * t);
 /** The shuttle's feet when its top is at her nose: as far out as it is tall (`setShuttle`). */
@@ -90,7 +93,8 @@ export class SpaceView {
     this.sunDisc();
     this.ship.root.scale.setScalar(M);
     this.station.root.scale.setScalar(BIG * M);
-    s.add(this.ship.root);
+    this.ship.jetRoot.scale.setScalar(M);
+    s.add(this.ship.root, this.ship.jetRoot);
     this.flame = new THREE.Mesh(new THREE.ConeGeometry(0.7, 5, 12), new THREE.MeshBasicMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.75, depthWrite: false }));
     this.flame.rotation.x = Math.PI;
     this.setShuttle('basic', NO_PARTS());
@@ -286,6 +290,16 @@ export class SpaceView {
     ship.boxes.forEach((b, i) => (b.visible = i < boxes));
     const from = seat && y.mode === 'fly' && this.docking === null;
     ship.root.visible = !from;
+    ship.jetRoot.position.copy(ship.root.position);
+    ship.jetRoot.quaternion.copy(ship.root.quaternion);
+    ship.jets.forEach((m, i) => {
+      const n = NOZZLES[i], power = jetPower(n, y.jets);
+      // From the seat only those at her nose, moved to where they can be seen.
+      const nose = n.at[2] < -50;
+      m.position.z = from && nose ? (n.at[2] < -58 ? SEAT_RETRO : SEAT_RING) : n.at[2];
+      m.visible = y.mode === 'fly' && power > 0.05 && (!from || nose);
+      m.scale.y = (0.35 + 0.65 * power) * (1 + 0.08 * Math.sin(this.time * 53 + i));
+    });
     if (this.docking !== null) this.shuttle(dt);
     else if (from) {
       cam.position.set(0, 0, SEAT).applyQuaternion(y.q);

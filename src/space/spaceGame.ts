@@ -109,6 +109,7 @@ export class SpaceGame {
     this.flying = false;
     this.held.clear();
     this.sound.set(0, true);
+    this.cockpit.closeKeys();
     this.cockpit.root.hidden = true;
   }
 
@@ -154,6 +155,9 @@ export class SpaceGame {
     if (!this.flying || this.paused || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'Escape') {
       e.stopPropagation();
+      // A held Esc that closed the card does not go on to pause.
+      if (e.repeat) return;
+      if (this.cockpit.keysShown) return this.cockpit.closeKeys();
       return this.game.pause();
     }
     const a = spaceAction(e.code), y = this.game.voyage();
@@ -165,6 +169,12 @@ export class SpaceGame {
     this.held.add(a);
     if (a === 'target') y.next(e.shiftKey ? -1 : 1);
     else if (a === 'outside') this.outside = !this.outside;
+    else if (a === 'help') this.cockpit.toggleKeys();
+    else if (a === 'flip') {
+      if (!y.flip()) this.cockpit.tell('She hardly moves against the target: nothing to brake', 2.5);
+      else if (y.flipping) this.cockpit.tell('Turning her tail-first. A turn key takes over', 2.5);
+      else this.cockpit.tell('Tail-first turn stopped');
+    }
     else if (a === 'time') {
       y.faster();
       if (y.warp > 1) this.cockpit.tell(`Time runs ${y.warp} times as fast. The engine needs normal time`, 2.5);
@@ -193,13 +203,16 @@ export class SpaceGame {
     k.up = on('up') - on('down');
     k.back = !!on('back');
     const e = y.step(dt, k);
-    this.sound.set(y.burning ? 0.8 : 0, !this.outside && y.mode === 'fly');
+    // A small jet hisses, quieter than the engine. Her jets keep their last values while she is not stepped.
+    const jetsOn = !this.paused && y.mode === 'fly' && Object.values(y.jets).some((v) => Math.abs(v) > 0.05);
+    this.sound.set(y.burning ? 0.8 : jetsOn ? 0.18 : 0, !this.outside && y.mode === 'fly');
     this.sinceSave += dt;
     if (this.sinceSave >= T.voyage.saveEvery) {
       this.sinceSave = 0;
       this.game.save();
     }
     if (!e) return;
+    if (e.kind === 'flipped') return this.cockpit.tell('Tail-first: hold W to brake', 4);
     if (e.kind === 'fast') this.cockpit.tell(`Too fast for ${e.at.R ? 'orbit' : 'the dock'}: get under ${Math.round(e.at.capV * 1000)} m/s`, 2.5);
     else if (e.kind === 'slow') this.cockpit.tell('Back to normal time', 2.5);
     else {

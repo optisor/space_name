@@ -81,6 +81,8 @@ export class Flight {
   vx = 0; vy = 0; vz = 0;
   yaw = 0; tiltF = 0; tiltR = 0;
   private spinF = 0; private spinR = 0; private spinY = 0;
+  /** How much each spin is still changing, -1 to 1 of its rate: what the small jets show. */
+  readonly steer = { f: 0, r: 0, y: 0 };
   /** The engine, 0 to 1: it takes a moment to come up. */
   throttle = 0;
   /** Share of the tank left. */
@@ -107,6 +109,7 @@ export class Flight {
 
   private stop(): void {
     this.vx = this.vy = this.vz = this.spinF = this.spinR = this.spinY = this.throttle = 0;
+    this.steer.f = this.steer.r = this.steer.y = 0;
   }
 
   /** Radians off upright. */
@@ -180,9 +183,14 @@ export class Flight {
     }
     const ease = Math.min(1, dt / S.turnEase);
     const right = (key: number, lean: number) => (key || !S.steady ? key * S.tiltRate : Math.max(-S.tiltRate, Math.min(S.tiltRate, -lean * F.steady)));
-    this.spinF += (right(input.forward, this.tiltF) - this.spinF) * ease;
-    this.spinR += (right(input.right, this.tiltR) - this.spinR) * ease;
-    this.spinY += (input.left * S.turnRate - this.spinY) * ease;
+    const toF = right(input.forward, this.tiltF), toR = right(input.right, this.tiltR), toY = input.left * S.turnRate;
+    this.spinF += (toF - this.spinF) * ease;
+    this.spinR += (toR - this.spinR) * ease;
+    this.spinY += (toY - this.spinY) * ease;
+    const share = (d: number, rate: number) => (this.fuel > 0 ? Math.max(-1, Math.min(1, d / rate)) : 0);
+    this.steer.f = share(toF - this.spinF, S.tiltRate);
+    this.steer.r = share(toR - this.spinR, S.tiltRate);
+    this.steer.y = share(toY - this.spinY, S.turnRate);
     this.tiltF += this.spinF * dt;
     this.tiltR += this.spinR * dt;
     this.yaw += this.spinY * dt;

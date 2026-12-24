@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { puffTexture } from '../render/decorView';
 import type { Verdict } from './flight';
 import type { Flying } from './flying';
-import { SHIPS, type ShipId } from '../data/ships';
+import { hullRadiusAt, SHIPS, type ShipId } from '../data/ships';
 import { buildWreck } from './landerModel';
 import type { Mark, Wreck } from './shipState';
 
 export const GRADE: Record<Verdict, number> = { safe: 0x4fd27a, hard: 0xffc24f, wreck: 0xff5a4f };
+/** Where the small jets point, level: front, back, left, right. */
+const JET_OUT = [[0, -1], [0, 1], [-1, 0], [1, 0]] as const;
 const PUFFS = 36, PILLARS = 6, PLACE = { target: 0x7ff3ff, base: 0x4fd27a, zone: 0xffd27a } as const;
 
 /**
@@ -18,6 +20,10 @@ export class FlightView {
   /** Hung under the lander's nozzle by its owner, before the lander goes into the scene. */
   readonly flame = new THREE.Group();
   private readonly flameParts: THREE.Mesh[] = [];
+  /** The small jets near the top of the hull: front, back, left, right. Hung on the lander with the flame. */
+  readonly jets = new THREE.Group();
+  /** The ship is off the ground under the pilot: the small jets may fire. */
+  private aloft = false;
   private readonly ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly shade: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly under = new THREE.Group();
@@ -47,6 +53,14 @@ export class FlightView {
       this.flame.add(m);
     }
     this.flame.position.y = 0.75;
+    // The outer flame's look, small. Its base is at the hull and it points out: ahead is -z.
+    for (const [x, z] of JET_OUT) {
+      const g = new THREE.ConeGeometry(0.125, 1, 8, 1, true);
+      g.translate(0, 0.5, 0);
+      const m = new THREE.Mesh(g, basic(0x8fc8ff, 0.45, { blending: THREE.AdditiveBlending, toneMapped: false }));
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(x, 0, z));
+      this.jets.add(m);
+    }
     const flat = (g: THREE.BufferGeometry) => g.rotateX(-Math.PI / 2);
     this.ring = new THREE.Mesh(flat(new THREE.RingGeometry(2.5, 3, 48)), basic(GRADE.safe, 0.85));
     this.shade = new THREE.Mesh(flat(new THREE.CircleGeometry(2.4, 32)), basic(0x000000, 0.45));
@@ -93,15 +107,30 @@ export class FlightView {
     add(this.hose, 'flight-hose');
   }
 
-  /** The flame and the ring for the ship that flies. */
+  /** The flame, the small jets and the ring for the ship that flies. */
   setShip(id: ShipId): void {
     const s = SHIPS[id], [y, k] = s.shape.flame;
     this.flame.position.y = y + 0.05;
     this.flame.scale.setScalar(k);
+    // Just off the skin, where the steering help's thrusters are.
+    const high = s.height * 0.8, out = (hullRadiusAt(s.shape, high) ?? 1) + 0.05;
+    this.jets.children.forEach((o, i) => o.position.set(JET_OUT[i][0] * out, high, JET_OUT[i][1] * out));
     this.under.children.forEach((o) => o.scale.setScalar(s.footOut / 2));
     this.wide = s.footOut / 2;
   }
   private wide = 1;
+
+  /** Fires the small jets for what the ship's spins are doing (Flight.steer); after update, which sets the flame. */
+  showJets(steer: Readonly<{ f: number; r: number; y: number }>, t: number): void {
+    this.jets.visible = this.aloft;
+    if (!this.jets.visible) return;
+    const turn = Math.abs(steer.y) / 2;
+    const power = [steer.f, -steer.f, Math.max(-steer.r, turn), Math.max(steer.r, turn)];
+    this.jets.children.forEach((o, i) => {
+      o.visible = power[i] > 0.05;
+      o.scale.setScalar((0.35 + 0.65 * power[i]) * (0.9 + 0.1 * Math.sin(t * 67 + i * 2) * Math.sin(t * 41)));
+    });
+  }
 
   /** Puts the fuel pod at a place, or away. */
   setPod(at: { x: number; y: number; z: number } | null): void {
@@ -124,7 +153,7 @@ export class FlightView {
 
   /** The shaders are compiled: everything not in use goes out of sight. */
   warmed(): void {
-    this.under.visible = this.flame.visible = false;
+    this.under.visible = this.flame.visible = this.jets.visible = false;
     for (const p of this.pillars) p.visible = false;
     for (const p of this.puffs) p.s.visible = false;
     for (const m of this.marks) m.visible = false;
@@ -149,6 +178,7 @@ export class FlightView {
     this.clock += dt;
     const v = f.view, up = f.mode === 'up', on = up || f.mode === 'next' || f.flight.throttle > 0.01;
     const k = f.mode === 'away' ? 0 : f.flight.throttle;
+    this.aloft = f.mode === 'up' && !f.flight.landed;
     this.flame.visible = k > 0.02;
     if (this.flame.visible) {
       // A quick flicker, the same for every run.

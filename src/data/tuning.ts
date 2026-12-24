@@ -91,6 +91,8 @@ export const TUNING = {
     push: 14,                // t·km/s² her engine gives: 10 m/s² with a full tank and no cargo
     exhaust: 22,             // km/s: a full tank is good for 15 km/s empty, 11 with a full hold
     side: 0.0006,            // km/s² of the small pushes (they burn too)
+    retro: 0.0025,           // km/s² the nose jets brake her with (S): a quarter of a full engine
+    flipDone: 0.035,         // rad from the orange cross at which F's turn is done
     turn: [0.36, 0.5],       // rad/s she turns and rolls at while a key is held
     turnEase: 2.2,           // 1/s she comes to that, and stops again
     orbit: 1.55,             // world radii from its middle she circles at

@@ -1,0 +1,37 @@
+{
+  "board": "ship-jets",
+  "answers": [
+    {
+      "question": "How should the mothership's small jets look?",
+      "pick": "B",
+      "choice": "Small blue flames",
+      "note": ""
+    },
+    {
+      "question": "How should you slow her down?",
+      "pick": "C",
+      "choice": "Both",
+      "note": ""
+    },
+    {
+      "question": "By \"roll her ass forward\" did you mean…",
+      "pick": "C",
+      "choice": "Both",
+      "note": ""
+    },
+    {
+      "question": "How do you want to see all the controls?",
+      "pick": "B",
+      "choice": "A full card on H",
+      "note": "this but switch side to side with turn"
+    },
+    {
+      "question": "What should the shuttle get?",
+      "pick": "A",
+      "choice": "Jets you can see, flying stays the same",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-24T16:21:23.609Z"
+}

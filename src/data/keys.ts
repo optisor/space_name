@@ -34,20 +34,22 @@ export function keyAction(code: string): Action | null {
 export const SPACE_KEYS = {
   engine: ['KeyW'],
   back: ['KeyS'],
-  left: ['KeyA'],
-  right: ['KeyD'],
+  left: ['ArrowLeft'],
+  right: ['ArrowRight'],
   up: ['Space'],
   down: ['KeyC'],
   noseUp: ['ArrowUp'],
   noseDown: ['ArrowDown'],
-  noseLeft: ['ArrowLeft'],
-  noseRight: ['ArrowRight'],
+  noseLeft: ['KeyA'],
+  noseRight: ['KeyD'],
   rollLeft: ['KeyQ'],
   rollRight: ['KeyE'],
+  flip: ['KeyF'],
   target: ['Tab'],
   outside: ['KeyV'],
   time: ['KeyT'],
   tug: ['KeyG'],
+  help: ['KeyH'],
 } as const;
 
 export type SpaceAction = keyof typeof SPACE_KEYS;

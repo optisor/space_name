@@ -10,6 +10,24 @@ const far = (d: number) => `${d < 10 ? d.toFixed(1) : Math.round(d)} km`;
 export const clock = (s: number): string => (Number.isFinite(s) ? `${s < 0 ? '-' : ''}${Math.floor(Math.abs(s) / 60)}:${String(Math.floor(Math.abs(s) % 60)).padStart(2, '0')}` : '–');
 export const called = (b: Body): string => (b.R ? b.name : 'the station');
 
+/** Every key of hers and what it does, as the card shows them. */
+export const KEY_CARD: readonly { keys: string[]; what: string }[] = [
+  { keys: ['W'], what: 'Main engine' },
+  { keys: ['S'], what: 'Brake: nose jets' },
+  { keys: ['A', 'D'], what: 'Turn the nose left / right' },
+  { keys: ['↑', '↓'], what: 'Turn the nose up / down' },
+  { keys: ['←', '→'], what: 'Slide left / right' },
+  { keys: ['Space', 'C'], what: 'Slide up / down' },
+  { keys: ['Q', 'E'], what: 'Roll' },
+  { keys: ['F'], what: 'Turn tail-first, for braking with the engine' },
+  { keys: ['Tab'], what: 'Next target (Shift Tab: the one before)' },
+  { keys: ['V'], what: 'Outside view' },
+  { keys: ['T'], what: 'Faster time' },
+  { keys: ['G'], what: "Call the station's tug" },
+  { keys: ['H'], what: 'Show or hide this card' },
+  { keys: ['Esc'], what: 'Pause' },
+];
+
 interface Line { row: HTMLElement; value: HTMLElement }
 interface Mark { button: HTMLButtonElement; far: HTMLElement; shown: string }
 
@@ -32,7 +50,7 @@ export class Cockpit {
   private readonly to: HTMLElement;
   private readonly toLines: Record<'far' | 'closing' | 'pass' | 'in' | 'brake' | 'under', Line>;
   private readonly say: HTMLElement;
-  private readonly keys: HTMLElement;
+  private readonly card: HTMLElement;
   private readonly seen: Seen = { x: 0, y: 0, back: false };
   private readonly a: P3 = { x: 0, y: 0, z: 0 };
   private readonly b: P3 = { x: 0, y: 0, z: 0 };
@@ -69,7 +87,7 @@ export class Cockpit {
     this.brake = mark('sp-brake', `${ring}M-7 -7l14 14M7 -7l-14 14`, 'brake');
     this.markBox = el('div', 'sp-marks', r);
     this.say = el('div', 'sp-say', r);
-    this.keys = el('div', 'sp-keys', r, 'Arrows turn · Q E roll · W engine · A D Space C S small pushes · Tab target · V outside · T faster time · G tug · Esc pause');
+    el('div', 'sp-keys', r, 'H: all keys · Esc pause');
     const deck = el('div', 'sp-deck', r), c = el('canvas', 'sp-map', deck);
     c.width = MAP_W;
     c.height = MAP_H;
@@ -88,6 +106,28 @@ export class Cockpit {
     const to = el('div', 'sp-screen', deck);
     this.to = el('h4', '', to);
     this.toLines = { far: line(to, 'Distance'), closing: line(to, 'Coming closer'), pass: line(to, 'Passes at'), in: line(to, 'In'), brake: line(to, 'Brake in'), under: line(to, 'Orbit under') };
+    // Last, so it lies over the instruments.
+    const card = (this.card = el('div', 'sp-card', r));
+    card.hidden = true;
+    el('h3', '', card, 'Her keys');
+    for (const k of KEY_CARD) {
+      const row = el('div', 'sp-key', card), caps = el('span', '', row);
+      for (const cap of k.keys) el('kbd', '', caps, cap);
+      el('span', '', row, k.what);
+    }
+    el('p', '', card, 'H or Esc closes this');
+  }
+
+  get keysShown(): boolean {
+    return !this.card.hidden;
+  }
+
+  toggleKeys(): void {
+    this.card.hidden = !this.card.hidden;
+  }
+
+  closeKeys(): void {
+    this.card.hidden = true;
   }
 
   setBodies(bodies: readonly Body[]): void {
