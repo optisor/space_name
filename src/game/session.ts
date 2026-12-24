@@ -901,6 +901,21 @@ export class GameSession {
     else if (y.time < this.time) y.wait(this.time);
     else this.time = y.time;
   }
+  /** Seconds go by at the station, as they do on the ground (station design). */
+  passAtStation(s: number): void {
+    if (this.voyage.mode === 'dock' && !this.planet && !this.over) this.time += Math.max(0, s);
+  }
+  /**
+   * Hours go by in your bed at the station; why not, or null. As safe as a flight: bases run through the time when you
+   * next see them, prices and the board of work go by the clock.
+   */
+  rest(s: number): string | null {
+    if (this.mothership.mode !== 'dock' || !this.aloft || this.planet) return 'Only while she is docked';
+    this.passAtStation(s);
+    this.syncClock();
+    this.saveNow();
+    return null;
+  }
   /** What lies at the station. */
   station = new Cargo(Infinity);
   /** The work for others (contracts design). */

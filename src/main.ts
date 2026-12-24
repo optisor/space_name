@@ -22,7 +22,7 @@ import { DigStore, openIdbKv } from './voxel/store';
 import { PauseMenu, wantsPauseMenu } from './game/pauseMenu';
 import { joinGames, newJourney, oldGames, type OldGame } from './game/joinGames';
 import { siteEmpty, siteInfo } from './game/journey';
-import { Mothership, StationScreen, type HerSelf, type ShuttleCard } from './game/mothership';
+import { Mothership, StationScreen, TradeScreen, type HerSelf, type ShuttleCard } from './game/mothership';
 import type { Shuttle } from './game/fleet';
 import { NO_PARTS, shipSpec } from './data/ships';
 import { jobCards, type WorkPictures } from './game/workCards';
@@ -334,6 +334,7 @@ function aboardHer(note: string): void {
 
 /** Her picture behind a screen. */
 function behind(): void {
+  walkOn = null;
   loadToken++;
   pauseMenu.close();
   closePanels();
@@ -344,29 +345,61 @@ function behind(): void {
   session.scene.covered = !!space;
 }
 
-/** Docked: her hold, the station's store, and the way out (space flight design, part 3). */
+/** Docked: you stand in the bay beside your ship (station design); without a picture of it the list is all there is. */
 function station(note: string): void {
   behind();
-  const s = new StationScreen(menu, { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), work: myWork, pictures }, note);
-  s.onLeave = () => void leave();
-  s.onAway = () => void fly();
-  s.onBay = (board) => walkIn(board);
+  try {
+    bay ??= new Bay(app, {
+      buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
+      clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
+    });
+    bay.onList = quickList;
+    bay.onAway = () => void fly();
+    menu.hidden = true;
+    space?.hide();
+    session.scene.covered = true;
+    bay.enter('ship', note);
+  } catch (err) {
+    console.warn(`The bay could not be drawn: ${errText(err)}`);
+    bay?.close();
+    bay = null;
+    space?.show();
+    session.scene.covered = !!space;
+    quickList('all', 'The bay could not be drawn in this browser');
+  }
 }
 
 let bay: Bay | null = null;
-/** The station's bay, on foot (ships and money design). */
-function walkIn(board = false): void {
-  try {
-    bay ??= new Bay(app, { buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures });
-  } catch (err) {
-    console.warn(`The bay could not be drawn: ${errText(err)}`);
-    return station('The bay could not be drawn in this browser');
+/** Closes the list that is open over the station, and you walk on. */
+let walkOn: ((board?: boolean) => void) | null = null;
+/** Over the station as you stand in it: all there is to do while docked, or what the trader buys. */
+function quickList(what: 'all' | 'trade', note = ''): void {
+  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), work: myWork, pictures };
+  walkOn = bay && ((board = false) => {
+    walkOn = null;
+    menu.hidden = true;
+    menu.classList.remove('clear');
+    if (board) bay?.enter('board');
+    else bay?.resume();
+  });
+  if (what === 'trade') {
+    new TradeScreen(menu, host).onBack = () => walkOn?.();
+    return;
   }
-  menu.hidden = true;
-  space?.hide();
-  bay.onLeave = () => station('');
-  bay.enter(board);
+  const s = new StationScreen(menu, host, note, !!bay), out = (then: () => void) => () => {
+    walkOn = null;
+    bay?.close();
+    then();
+  };
+  s.onLeave = out(() => void leave());
+  s.onAway = out(() => void fly());
+  s.onBay = (board) => walkOn?.(board);
 }
+window.addEventListener('keydown', (e) => {
+  if (!walkOn || e.repeat || !['Tab', 'Escape'].includes(e.code)) return;
+  e.preventDefault();
+  walkOn();
+});
 
 /** The keys fly her, from the dock, out of orbit, or on from where she was. */
 async function fly(): Promise<void> {

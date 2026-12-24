@@ -157,6 +157,10 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .bay-money { position: absolute; right: 18px; top: 14px; padding: 6px 12px; font-size: 20px; color: #ffd27a; background: rgba(13, 16, 26, 0.75); border-radius: 8px; }
 .bay-back { position: absolute; left: 18px; top: 14px; padding: 7px 16px; color: inherit; font: inherit; background: rgba(13, 16, 26, 0.75); border: 1px solid #3a4360; border-radius: 8px; cursor: pointer; pointer-events: auto; }
 .bay-help { position: absolute; left: 0; right: 0; top: 16px; margin: 0; text-align: center; color: #c4cbd8; font-weight: 500; text-shadow: 0 1px 3px #000; }
+.bay-back small { color: #7ff3ff; font-weight: 600; }
+.bay-place { position: absolute; right: 18px; top: 56px; padding: 4px 10px; color: #c4cbd8; background: rgba(13, 16, 26, 0.6); border-radius: 8px; }
+.bay-dark { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.9s; }
+.bay-dark.on { opacity: 1; transition: none; }
 .bay-note { position: absolute; left: 50%; top: 58px; margin: 0; padding: 7px 14px; transform: translateX(-50%); color: #06131a; background: #4fd27a; border-radius: 8px; }
 .bay-note.bad { background: #ffb06a; }
 .bay-plate { position: absolute; left: 50%; bottom: 34px; min-width: 260px; padding: 12px 18px; transform: translateX(-50%); text-align: center; background: rgba(13, 16, 26, 0.88); border: 1px solid #3a4360; border-radius: 10px; }

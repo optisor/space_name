@@ -256,14 +256,56 @@ export class Mothership {
 
 export interface StationHost { stores: Cargo; station: Cargo; crew: number; her: HerSelf; market: Market; clock(): number; changed(): void; work(): JobCard[]; pictures: Pictures }
 
-/** Docked at the station (space flight design, part 3): what is in her hold, what lies here, and the way out. */
+/** What the station buys of all there is here, each with its picture and price; `sold`: something was. */
+function drawWares(box: HTMLElement, host: Pick<StationHost, 'stores' | 'station' | 'market' | 'clock' | 'pictures'>, sold: (text: string) => void): void {
+  const { stores, station, market, pictures } = host, clock = host.clock(), from = [station, stores], list = waresIn(from, market, clock);
+  box.innerHTML = list.map((w) => {
+    const src = pictureOf(pictures, w.item), low = Math.round((1 - w.standing) * 100), name = itemName(w.item, STORE_ORES);
+    return `<button type="button">${src ? `<img src="${src}" alt="">` : `<i style="background:${css(itemColour(w.item, STORE_ORES))}"></i>`}
+      <b>${esc(name.replace(/ (block|ore)$/, ''))}</b><span>${formatMass(w.kg)} · ${w.price.toFixed(1)} cr a tonne</span>
+      <u class="${low >= 10 ? 'low' : ''}"><i style="width:${Math.round(w.standing * 100)}%"></i></u><small>${low >= 1 ? `${low}% down from your sales` : 'Full price'}</small><em>Sell for ${credits(w.all)}</em></button>`;
+  }).join('') || '<p class="muted">Nothing aboard that it buys. Bring ore, bricks, glass or cut stone.</p>';
+  box.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => (b.onclick = (e) => {
+    const w = list[i], cr = sellWare(from, w.item, e.shiftKey ? 10 : Infinity, market, host.clock());
+    sold(`${itemName(w.item, STORE_ORES)} sold for ${credits(cr)}.`);
+  }));
+}
+
+/** At the trader's counter (station design): what they buy, and nothing else. */
+export class TradeScreen {
+  onBack: () => void = () => {};
+
+  constructor(private readonly root: HTMLElement, private readonly host: StationHost) {
+    root.innerHTML = `<div class="panel ship station trade">
+      <div class="ship-top"><h1>Trade</h1><b class="money" data-is="money"></b><p class="muted" data-note>From her hold and your store here</p><button type="button" class="link" data-back>Back (Esc)</button></div>
+      <h3 class="wares-head">Click to sell all of it · Shift 10 <span class="muted">· real prices of <span data-is="month"></span></span></h3>
+      <div class="wares" data-wares></div></div>`;
+    root.hidden = false;
+    root.classList.add('clear');
+    root.querySelector<HTMLButtonElement>('[data-back]')!.onclick = () => this.onBack();
+    this.draw();
+  }
+
+  private draw(): void {
+    const q = (s: string) => this.root.querySelector<HTMLElement>(s)!, { market } = this.host;
+    q('[data-is="money"]').textContent = credits(market.money);
+    q('[data-is="month"]').textContent = monthOf(market.day(this.host.clock()));
+    drawWares(q('[data-wares]'), this.host, (text) => {
+      this.host.changed();
+      this.draw();
+      q('[data-note]').textContent = text;
+    });
+  }
+}
+
+/** Docked at the station (space flight design, part 3): what is in her hold, what lies here, and the way out. On foot it is the quick list (station design). */
 export class StationScreen {
-  /** Into the bay, on foot. */
+  /** On foot again: where you were, or (`board`) before the board of work. */
   onBay: (board: boolean) => void = () => {};
   onAway: () => void = () => {};
   onLeave: () => void = () => {};
 
-  constructor(private readonly root: HTMLElement, private readonly host: StationHost, note: string) {
+  constructor(private readonly root: HTMLElement, private readonly host: StationHost, note: string, onFoot = true) {
     root.innerHTML = `<div class="panel ship station">
       <div class="ship-top"><h1>Docked at the station</h1>${men(host.crew)}<b class="money" data-is="money"></b>
         <p class="muted" data-note></p><button type="button" class="link" data-leave>Save and leave</button></div>
@@ -273,8 +315,8 @@ export class StationScreen {
         <div><h3>At the station <span class="muted" data-is="station"></span></h3><div class="tiles" data-station></div>
           <p class="muted">Click to move one · Shift 10 · right-click all</p></div>
         <div><h3>Her tank <span class="muted" data-is="tank"></span></h3>${bar('tank')}
-          <button type="button" class="go" data-bay>Walk into the bay<small>Ships, parts, gear and machines</small></button>
-          <button type="button" class="her-does" data-board>See the board of work<small>What others at the station will pay for</small></button>
+          <button type="button" class="go" data-bay${onFoot ? '' : ' hidden'}>Walk on<small>Tab or Esc does the same</small></button>
+          <button type="button" class="her-does" data-board${onFoot ? '' : ' hidden'}>See the board of work<small>What others at the station will pay for</small></button>
           <div data-jobs></div>
           <button type="button" class="her-does away" data-away>Undock and fly</button></div>
       </div>
@@ -318,22 +360,14 @@ export class StationScreen {
     this.q<HTMLButtonElement>('[data-all]').disabled = stores.stacks.every((s) => s.item.kind === 'item');
   }
 
-  /** What the station buys of all there is here, each with its picture and price. */
   private wares(): void {
-    const { stores, station, market, pictures } = this.host, clock = this.host.clock(), from = [station, stores], list = waresIn(from, market, clock), box = this.q('[data-wares]');
+    const { market } = this.host;
     this.q('[data-is="money"]').textContent = credits(market.money);
-    this.q('[data-is="month"]').textContent = monthOf(market.day(clock));
-    box.innerHTML = list.map((w) => {
-      const src = pictureOf(pictures, w.item), low = Math.round((1 - w.standing) * 100), name = itemName(w.item, STORE_ORES);
-      return `<button type="button">${src ? `<img src="${src}" alt="">` : `<i style="background:${css(itemColour(w.item, STORE_ORES))}"></i>`}
-        <b>${esc(name.replace(/ (block|ore)$/, ''))}</b><span>${formatMass(w.kg)} · ${w.price.toFixed(1)} cr a tonne</span>
-        <u class="${low >= 10 ? 'low' : ''}"><i style="width:${Math.round(w.standing * 100)}%"></i></u><small>${low >= 1 ? `${low}% down from your sales` : 'Full price'}</small><em>Sell for ${credits(w.all)}</em></button>`;
-    }).join('') || '<p class="muted">Nothing aboard that it buys. Bring ore, bricks, glass or cut stone.</p>';
-    box.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => (b.onclick = (e) => {
-      const w = list[i], cr = sellWare(from, w.item, e.shiftKey ? 10 : Infinity, market, this.host.clock());
-      this.q('[data-note]').textContent = `${itemName(w.item, STORE_ORES)} sold for ${credits(cr)}.`;
+    this.q('[data-is="month"]').textContent = monthOf(market.day(this.host.clock()));
+    drawWares(this.q('[data-wares]'), this.host, (text) => {
+      this.q('[data-note]').textContent = text;
       this.host.changed();
       this.tiles();
-    }));
+    });
   }
 }
