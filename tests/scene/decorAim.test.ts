@@ -30,7 +30,7 @@ function setup(tool: string, kind: number = KIND.rock) {
   const s = Object.create(PlanetScene.prototype) as Record<string, unknown>;
   const block = { block: { x: Math.floor(x + r + 1), y: Math.floor(y), z: Math.floor(z) }, normal: { x: -1, y: 0, z: 0 }, dist: 3 + r + 1 };
   Object.assign(s, {
-    tool, activeOn: true, firing: true, powered: true, tier: 1, reachBonus: 0, chargeReach: 6,
+    tool, activeOn: true, firing: true, powered: true, tier: 1, handSpeed: 1, reachBonus: 0, chargeReach: 6,
     dig: { info: () => ({ exists: true, material: 1 }) }, aimNow: () => block,
     camera: { position: new THREE.Vector3(x - r - 3, y, z) }, aim: new THREE.Vector3(1, 0, 0),
     decor, decorOut: { id: -1, dist: 0, x: 0, y: 0, z: 0 }, outline: null, faceMark: null,
