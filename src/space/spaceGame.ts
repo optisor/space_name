@@ -5,7 +5,7 @@ import { TUNING as T } from '../data/tuning';
 import { EngineSound } from '../game/engineSound';
 import { credits } from '../game/trade';
 import { AUTO_NAME, called, Cockpit } from './cockpit';
-import { Autopilot, OUT_OF_FUEL } from './guide';
+import { Autopilot, OUT_OF_FUEL, OUT_OF_FUEL_TUG_COMING } from './guide';
 import { SpaceView } from './spaceView';
 import type { Body } from './system';
 import type { Hands, Voyage } from './voyage';
@@ -242,7 +242,10 @@ export class SpaceGame {
     if (y.mode !== 'fly') this.fliesItself(null);
     else if (this.auto && y.fuel <= 0) {
       this.fliesItself(null);
-      this.cockpit.tell(OUT_OF_FUEL, 6);
+      const coming = y.tug !== null;
+      y.callTug();
+      this.cockpit.tell(coming ? OUT_OF_FUEL_TUG_COMING : OUT_OF_FUEL, 6);
+      this.game.save();
     }
     // A small jet hisses, quieter than the engine. Her jets keep their last values while she is not stepped.
     const jetsOn = !this.paused && y.mode === 'fly' && Object.values(y.jets).some((v) => Math.abs(v) > 0.05);

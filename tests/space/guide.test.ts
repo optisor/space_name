@@ -145,6 +145,22 @@ describe('the push she needs when her way ends on a world', () => {
     need(y, cruiseOf(y, 'fast'), held);
     expect(held.off).toBeNull();
   });
+  it('turns from the world it is pushing her off to another her way now ends on', () => {
+    const y = under('ice-1005'), m = bodyOf(y.bodies, 'moon-1001')!, held: Need = { dir: new THREE.Vector3(), size: 0, off: bodyOf(y.bodies, 'storm-1002') };
+    const out = new THREE.Vector3(1, 0, 0);
+    posAt(m, y.time, y.p).addScaledVector(out, m.R * 3);
+    // Still falling towards the first fast enough to keep it held.
+    const first = posAt(held.off!, y.time, new THREE.Vector3()).sub(y.p).normalize();
+    // Across the way to the moon, so that the fall on the moon stays as it is made.
+    velAt(m, y.time, y.v).addScaledVector(out, -1).addScaledVector(first.addScaledVector(out, -first.dot(out)).normalize(), 30);
+    // Held, while nothing else is in her way.
+    need(y, cruiseOf(y, 'fast'), held);
+    expect(held.off!.id).toBe('storm-1002');
+    y.way.hit = m;
+    y.way.hitIn = T.voyage.danger - 1;
+    need(y, cruiseOf(y, 'fast'), held);
+    expect(held.off).toBe(m);
+  });
   it('does not go by the way ahead of an earlier flight', () => {
     const y = under();
     y.way.hit = bodyOf(y.bodies, 'moon-1001');
@@ -205,5 +221,23 @@ describe('the autopilot where there is nothing to fly, or nothing to fly it with
     expect(Number.isFinite(n.size)).toBe(true);
     // No braking curve without an engine, so no speed she could not lose.
     expect(n.size).toBeLessThan(full / 2);
+  });
+});
+
+describe('the fuel the autopilot asks for on the long way from a world made since', () => {
+  // With 335 t, which it once took for enough, she ran dry here and fell onto another world with nobody flying.
+  it('is enough to fly home on, from just over the least it starts with', () => {
+    const y = new Voyage(['ice-2003', 'storm-2010', 'giant-2005', 'asteroid-2011'], () => T.voyage.hold / 1000, 9000), a = new Autopilot('fast');
+    y.place('storm-2010');
+    y.fuel = 335;
+    expect(a.refuse(y)).toBe(NO_FUEL);
+    while (a.refuse(y) && y.fuel < y.frame.tank) y.fuel += 1;
+    expect(a.refuse(y)).toBeNull();
+    y.fuel *= 1.01;
+    y.leave();
+    const t0 = y.time;
+    let hit = '';
+    while (y.mode === 'fly' && !hit && y.fuel > 0 && y.time - t0 < 5400) if (y.step(0.1, a.look(y))?.kind === 'hit') hit = 'hit';
+    expect([hit, y.mode, y.at.id, y.fuel > 0]).toEqual(['', 'arrive', 'station', true]);
   });
 });

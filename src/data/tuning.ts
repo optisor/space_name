@@ -110,7 +110,10 @@ export const TUNING = {
     onCourse: 0.05,          // km/s of push still needed, under which she is on course
     guard: { floor: 1.25, turning: 10 },  // the guide keeps her able to stop this many world radii from its middle, and allows s to turn round
     danger: 120,             // s: a way that ends on a world sooner than this has the guide push her off it
-    reserve: [3.5, 5] as number[],  // times its cruise, besides her speed against the target, the autopilot wants in the tank: fast, saving
+    // What the autopilot wants in the tank besides her speed against the target, fitted to flights to every kind of world:
+    reserve: [3.1, 3.9] as number[],   // times its cruise: fast, saving
+    reservePerKm: 0.0035,              // km/s for each km there is to the target: the giant's pull and the long way round
+    reserveMost: [10, 7] as number[],  // km/s in all, never more than this: fast, saving
     stepSeen: 0.1,           // s of a picture at most
   },
   // The lander's loading port (logistics design, 1): a chute on a short post beside the lander, part of it.

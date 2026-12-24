@@ -5,7 +5,7 @@ import { Cockpit, KEY_CARD } from '../../src/space/cockpit';
 import { SpaceGame, type SpaceHost } from '../../src/space/spaceGame';
 import { Voyage, type Hands } from '../../src/space/voyage';
 import { herFrame, NO_STEPS } from '../../src/data/prices';
-import { Autopilot, NO_FUEL, OUT_OF_FUEL } from '../../src/space/guide';
+import { Autopilot, NO_FUEL, OUT_OF_FUEL, OUT_OF_FUEL_TUG_COMING } from '../../src/space/guide';
 import { bodyOf } from '../../src/space/system';
 
 const sound = vi.hoisted(() => vi.fn());
@@ -278,13 +278,22 @@ describe('the autopilot', () => {
     expect(g.cockpit.auto).toBe(null);
   });
 
-  it('gives her back when the tank runs dry, and says to call the tug', () => {
+  it('gives her back when the tank runs dry, and calls the tug', () => {
     press('KeyP');
     y.fuel = 0;
     frame();
     expect(told).toHaveBeenLastCalledWith(OUT_OF_FUEL, 6);
+    expect(y.tug).toBeGreaterThan(0);
     expect(g.cockpit.auto).toBe(null);
     expect(flownByIt()).toBe(false);
+  });
+
+  it('does not say it called a tug that was already on its way', () => {
+    press('KeyP');
+    press('KeyG');
+    y.fuel = 0;
+    frame();
+    expect(told).toHaveBeenLastCalledWith(OUT_OF_FUEL_TUG_COMING, 6);
   });
 
   it('is named on the line unless something more important is said', () => {

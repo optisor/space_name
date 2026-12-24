@@ -12,8 +12,9 @@ const V = T.voyage;
 export interface Need { dir: THREE.Vector3; size: number; off?: Body | null }
 
 export const NO_FUEL = 'Not enough fuel for the autopilot to get there: fly her yourself, or call the tug (G)';
-/** When the tank runs dry under it. */
-export const OUT_OF_FUEL = 'Out of fuel, and the autopilot is off: call the tug (G)';
+/** When the tank runs dry under it: it calls the tug, unless one is coming. */
+export const OUT_OF_FUEL = 'The tank is empty. The autopilot called the station’s tug: 20 minutes';
+export const OUT_OF_FUEL_TUG_COMING = 'The tank is empty, and the autopilot is off. The tug is on its way';
 
 /** km/s: with less than this to push she is on course. */
 export const ON_COURSE: number = V.onCourse;
@@ -49,7 +50,8 @@ export function need(y: Voyage, cruise: number, out: Need = { dir: new THREE.Vec
   out.dir.normalize();
   if (out.off && !keepOff(y, out.off, out, false)) out.off = null;
   const hit = y.way.hit;
-  if (!out.off && hit && y.way.hitIn < V.danger && keepOff(y, hit, out, true)) out.off = hit;
+  // Another world's danger takes the place of the one held.
+  if (hit && hit !== out.off && y.way.hitIn < V.danger && keepOff(y, hit, out, true)) out.off = hit;
   return out;
 }
 
@@ -111,8 +113,10 @@ export class Autopilot {
   /** Why it will not take her to the target, or null: she is there, or the tank is not good for the way. */
   refuse(y: Voyage): string | null {
     if (y.isAt(y.target)) return 'She is already there';
-    // What it takes: to stop going the way she goes, and a few times its cruise to get going, round and stopped again.
-    const takes = velAt(y.target, y.time, B).distanceTo(y.v) + V.reserve[this.mode === 'fast' ? 0 : 1] * this.cruise(y);
+    // What it takes: to stop going the way she goes, a few times its cruise to get going, round and stopped again, and more
+    // the further it is.
+    const m = this.mode === 'fast' ? 0 : 1, km = posAt(y.target, y.time, A).distanceTo(y.p);
+    const takes = Math.min(V.reserveMost[m], velAt(y.target, y.time, B).distanceTo(y.v) + V.reserve[m] * this.cruise(y) + V.reservePerKm * km);
     return y.reach < takes ? NO_FUEL : null;
   }
 
