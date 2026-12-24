@@ -27,6 +27,7 @@ export const KEY_CARD: readonly { keys: string[]; what: string }[] = [
   { keys: ['V'], what: 'Outside view' },
   { keys: ['T'], what: 'Faster time' },
   { keys: ['G'], what: "Call the station's tug" },
+  { keys: ['R'], what: 'Just after leaving: dock again, or back into orbit' },
   { keys: ['P'], what: 'Autopilot: fast (once bought)' },
   { keys: ['O'], what: 'Autopilot: saving fuel (once bought)' },
   { keys: ['H'], what: 'Show or hide this card' },
@@ -56,6 +57,9 @@ export class Cockpit {
   readonly root: HTMLElement;
   /** A world was clicked in the window. */
   onTarget: (b: Body) => void = () => {};
+  /** The button that takes her back was clicked. */
+  onBack: () => void = () => {};
+  private readonly backButton: HTMLButtonElement;
   private readonly nose: SVGElement;
   private readonly going: SVGElement;
   private readonly brake: SVGElement;
@@ -124,6 +128,13 @@ export class Cockpit {
     this.markBox = el('div', 'sp-marks', r);
     this.say = el('div', 'sp-say', r);
     el('div', 'sp-keys', r, 'H: all keys · Esc pause');
+    const back = (this.backButton = el('button', 'sp-back', r));
+    back.type = 'button';
+    // No focus, so that Space does not press it.
+    back.tabIndex = -1;
+    back.hidden = true;
+    back.onmousedown = (e) => e.preventDefault();
+    back.onclick = () => this.onBack();
     const deck = el('div', 'sp-deck', r), c = el('canvas', 'sp-map', deck);
     c.width = MAP_W;
     c.height = MAP_H;
@@ -201,6 +212,8 @@ export class Cockpit {
     this.root.classList.toggle('out', out);
     this.root.classList.toggle('film', film);
     this.advice(y);
+    this.backButton.hidden = !y.canGoBack;
+    if (!this.backButton.hidden) setText(this.backButton, y.at.R ? 'Back into orbit' : 'Dock again');
     // No key card over the film.
     if (film) {
       this.forget();
@@ -372,6 +385,11 @@ export class Cockpit {
         warn = false;
       } else if (y.fuel <= 0) text = 'The tank is empty. Press G: the station sends a tug, 20 minutes';
       else if (hit) text = `This way ends on ${hit.name} in ${clock(y.way.hitIn)}`;
+      else if (y.home === y.target) {
+        // No mark leads back to where she just was.
+        warn = false;
+        text = y.canGoBack ? `R: ${y.at.R ? 'back into orbit' : 'dock again'}` : `To go back, brake under ${Math.round(y.at.capV * 1000)} m/s`;
+      }
       else if (this.auto) {
         text = AUTO_NAME[this.auto];
         warn = false;

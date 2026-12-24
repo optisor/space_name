@@ -196,6 +196,24 @@ export class Voyage {
     return this.mode === 'fly' ? this.left.has(b) : b === this.at;
   }
 
+  /** The world she just left and is not yet away from: she may go back to it. */
+  get home(): Body | null {
+    return this.mode === 'fly' && this.left.has(this.at) ? this.at : null;
+  }
+
+  /** Whether she is slow enough against it to go back now. */
+  get canGoBack(): boolean {
+    const b = this.home;
+    return !!b && velAt(b, this.time, B).distanceTo(this.v) < b.capV;
+  }
+
+  /** Back to the dock or into orbit, as at the end of a trip. False if she cannot. */
+  goBack(): boolean {
+    if (!this.canGoBack) return false;
+    this.arrive(this.at);
+    return true;
+  }
+
   setTarget(b: Body): void {
     this.target = b;
     this.sinceLook = Infinity;

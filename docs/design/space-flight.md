@@ -15,7 +15,8 @@ Builds on [flight.md](flight.md).
 
 ## The round
 
-1. The mothership is docked at the station. "Undock and fly" lets her go.
+1. The mothership is docked at the station. "Undock and fly" lets her go. While she is still near what she just left
+   (the station, or a world after leaving orbit) and slow against it, R or a button takes her back.
 2. Fly her to a world, from the cockpit, under real gravity.
 3. Close enough and slow enough, going into orbit plays by itself.
 4. In orbit her screen opens, as today: the map, the stores, what the shuttle takes. Release the shuttle and land it.

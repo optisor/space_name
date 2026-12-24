@@ -6,7 +6,7 @@ import { SpaceGame, type SpaceHost } from '../../src/space/spaceGame';
 import { Voyage, type Hands } from '../../src/space/voyage';
 import { herFrame, NO_STEPS } from '../../src/data/prices';
 import { Autopilot, NO_FUEL, OUT_OF_FUEL, OUT_OF_FUEL_TUG_COMING } from '../../src/space/guide';
-import { bodyOf } from '../../src/space/system';
+import { bodyOf, velAt } from '../../src/space/system';
 
 const sound = vi.hoisted(() => vi.fn());
 vi.mock('../../src/game/engineSound', () => ({ EngineSound: class { set = sound; } }));
@@ -30,7 +30,7 @@ vi.mock('../../src/space/spaceView', () => ({
 const CAP: Record<SpaceAction, string> = {
   engine: 'W', back: 'S', noseLeft: 'A', noseRight: 'D', noseUp: '↑', noseDown: '↓', left: '←', right: '→', up: 'Space', down: 'C',
   rollLeft: 'Q', rollRight: 'E', flip: 'F', target: 'Tab', outside: 'V', time: 'T', tug: 'G', help: 'H',
-  autoFast: 'P', autoSave: 'O',
+  autoFast: 'P', autoSave: 'O', goBack: 'R',
 };
 
 describe('her keys', () => {
@@ -359,6 +359,16 @@ describe('the autopilot', () => {
     expect(flownByIt()).toBe(false);
   });
 
+  it('gives her back at R, and leaves her flying where there is nothing to go back to', () => {
+    y.p.y += 1e5;
+    frame();
+    press('KeyP');
+    press('KeyR');
+    expect(told).toHaveBeenLastCalledWith('Autopilot off: you fly', 2.5);
+    expect(g.cockpit.auto).toBe(null);
+    expect(y.mode).toBe('fly');
+  });
+
   it('is named on the line unless something more important is said', () => {
     const host = document.createElement('div'), c = new Cockpit(host);
     const line = () => {
@@ -370,5 +380,80 @@ describe('the autopilot', () => {
     y.fuel = 0;
     expect(line()).toContain('The tank is empty');
     expect(line()).not.toContain('Autopilot: saving fuel');
+  });
+});
+
+describe('going back', () => {
+  const press = (code: string) => window.dispatchEvent(new KeyboardEvent('keydown', { code, cancelable: true }));
+  let g: SpaceGame, y: Voyage, told: MockInstance<Cockpit['tell']>;
+  const save = vi.fn();
+  const button = () => g.cockpit.root.querySelector<HTMLButtonElement>('button.sp-back')!;
+  const frame = () => (g as unknown as { frame(dt: number): void }).frame(0.05);
+
+  const begin = (id: string) => {
+    y = new Voyage(['moon-1001'], () => 0, 3000);
+    y.place(id);
+    g = new SpaceGame(document.createElement('div'), {
+      voyage: () => y, cargo: () => 0, shuttle: () => ({ id: 'a', parts: {} }) as never,
+      save, arrived: () => {}, lost: () => {}, pause: () => {},
+    } as SpaceHost);
+    g.fly();
+    told = vi.spyOn(g.cockpit, 'tell');
+    frame();
+    save.mockClear();
+  };
+  const fast = () => {
+    velAt(y.at, y.time, y.v).x += y.at.capV + 0.05;
+  };
+
+  beforeEach(() => vi.restoreAllMocks());
+  afterEach(() => g.hide());
+
+  it.each([['station', 'Dock again'], ['moon-1001', 'Back into orbit']])('has a button by the %s she left, and R does the same', (id, text) => {
+    begin(id);
+    expect(button().hidden).toBe(false);
+    expect(button().textContent).toBe(text);
+    button().click();
+    expect(y.mode).toBe('arrive');
+    expect(save).toHaveBeenCalled();
+    frame();
+    expect(button().hidden).toBe(true);
+    g.hide();
+    begin(id);
+    press('KeyR');
+    expect(y.mode).toBe('arrive');
+  });
+
+  it('hides the button while she is too fast, and R says how slow to be', () => {
+    begin('station');
+    fast();
+    frame();
+    expect(button().hidden).toBe(true);
+    press('KeyR');
+    expect(told).toHaveBeenLastCalledWith('Too fast to go back: brake under 100 m/s', 2.5);
+    expect(y.mode).toBe('fly');
+  });
+
+  it('says nothing and shows no button once she is away', () => {
+    begin('station');
+    y.p.y += 1e5;
+    frame();
+    told.mockClear();
+    press('KeyR');
+    expect(button().hidden).toBe(true);
+    expect(told).not.toHaveBeenCalled();
+    expect(y.mode).toBe('fly');
+  });
+
+  it('says on the line how, when the target is the world she left', () => {
+    begin('station');
+    g.cockpit.tell('', 0);
+    y.setTarget(y.station);
+    frame();
+    const say = () => g.cockpit.root.querySelector('.sp-say')!.textContent;
+    expect(say()).toBe('R: dock again');
+    fast();
+    frame();
+    expect(say()).toBe('To go back, brake under 100 m/s');
   });
 });

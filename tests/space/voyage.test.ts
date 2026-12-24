@@ -257,3 +257,57 @@ describe('the mothership under way', () => {
     expect(z.flip()).toBe(false);
   });
 });
+
+describe('going back to where she just left', () => {
+  const off = (id = 'station') => {
+    const y = new Voyage(['moon-1001'], () => 0, 100);
+    y.place(id);
+    y.leave();
+    return y;
+  };
+  const arrive = (y: Voyage) => run(y, 30).find((e) => e.kind === 'arrived');
+
+  it('docks at the station right after undocking', () => {
+    const y = off();
+    run(y, 20);
+    expect(y.home).toBe(y.station);
+    expect(y.goBack()).toBe(true);
+    expect(y.mode).toBe('arrive');
+    expect(arrive(y)).toEqual({ kind: 'arrived', at: y.station });
+    expect(y.mode).toBe('dock');
+    expect(y.home).toBeNull();
+  });
+
+  it('takes her back into orbit of the world she left', () => {
+    const y = off('moon-1001'), b = y.at;
+    run(y, 5);
+    expect(y.goBack()).toBe(true);
+    expect(arrive(y)).toEqual({ kind: 'arrived', at: b });
+    expect(y.mode).toBe('orbit');
+  });
+
+  it('is refused while she is too fast against it', () => {
+    const y = off();
+    velAt(y.station, y.time, y.v).x += y.station.capV + 0.01;
+    expect(y.home).toBe(y.station);
+    expect(y.goBack()).toBe(false);
+    expect(y.mode).toBe('fly');
+  });
+
+  it('is gone once she has been beyond the edge of it', () => {
+    const y = off();
+    posAt(y.station, y.time, y.p).y += y.station.cap * 1.3;
+    velAt(y.station, y.time, y.v);
+    run(y, 1);
+    expect(y.home).toBeNull();
+    expect(y.goBack()).toBe(false);
+    expect(y.mode).toBe('fly');
+  });
+
+  it('is nothing while she is docked or in orbit', () => {
+    const y = new Voyage([], () => 0);
+    expect(y.home).toBeNull();
+    expect(y.goBack()).toBe(false);
+    expect(y.mode).toBe('dock');
+  });
+});

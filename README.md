@@ -177,6 +177,7 @@ design is in [docs/design/ship-jets.md](docs/design/ship-jets.md).
 | F | She turns herself tail-first, nose on the orange brake cross; then hold W to brake hard. A turn key takes over |
 | P, O | The autopilot flies her to the target: P fast, O saving fuel (half the speed). Any flying key, G, or the same key again takes her back. Bought at the station for 12,000 cr |
 | Tab, V, T, G | Next target, outside view, faster time, call the station's tug |
+| R | Just after undocking or leaving orbit: dock again, or go back into orbit (also a button in the window). She must be slower than the dock or that orbit allows (the station: 100 m/s) and not yet far off |
 
 Small blue jets fire on her hull for each of these, and hiss softly; from the seat you see the ones at her nose.
 

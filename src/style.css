@@ -118,6 +118,8 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .sp-say { position: absolute; left: 50%; top: 44px; width: max-content; max-width: 86%; box-sizing: border-box; padding: 6px 16px; font-size: 17px; text-align: center; background: rgba(0, 0, 0, 0.66); border-radius: 8px; transform: translateX(-50%); }
 .sp-say:empty { display: none; }
 .sp-say.warn { color: #ffb36a; }
+.sp-back { position: absolute; left: 50%; top: 88px; padding: 6px 18px; color: #04100c; font: inherit; font-size: 15px; background: #7ff3ff; border: 0; border-radius: 8px; transform: translateX(-50%); cursor: pointer; pointer-events: auto; }
+.sp-back[hidden], .space.film .sp-back { display: none; }
 .sp-keys { position: absolute; left: 0; right: 0; top: 18px; color: #9fb0c4; font-size: 12px; font-weight: 500; text-align: center; text-shadow: 0 1px 2px #000; }
 .sp-card { position: absolute; left: 50%; top: 50%; z-index: 1; width: max-content; max-width: 94%; max-height: 94%; overflow: auto; box-sizing: border-box; padding: 14px 22px; color: #bfe8cf; font-size: clamp(11px, 1.9vh, 15px); background: #04100c; border: 2px solid #0a0d12; border-radius: 8px; box-shadow: 0 0 0 2px #39424f, 0 10px 40px rgba(0, 0, 0, 0.6); transform: translate(-50%, -50%); pointer-events: auto; }
 .sp-card[hidden] { display: none; }

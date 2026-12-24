@@ -57,6 +57,9 @@ export class SpaceGame {
       this.game.voyage().setTarget(b);
       this.newTarget();
     };
+    this.cockpit.onBack = () => {
+      if (this.flying && !this.paused) this.goBack();
+    };
     window.addEventListener('keydown', this.down, true);
     window.addEventListener('keyup', (e) => {
       const a = spaceAction(e.code);
@@ -178,6 +181,17 @@ export class SpaceGame {
     if (no) this.letGo(no);
   }
 
+  /** R or its button: back to the world she just left. */
+  private goBack(): void {
+    if (this.auto) this.takeBack();
+    const y = this.game.voyage(), b = y.home;
+    if (!b) return;
+    if (!y.goBack()) return this.cockpit.tell(`Too fast to go back: brake under ${Math.round(b.capV * 1000)} m/s`, 2.5);
+    // The line says she is docking.
+    this.cockpit.tell('', 0);
+    this.game.save();
+  }
+
   /** P or O: the autopilot takes her, changes its way, or at the same key again lets her go. */
   private askAuto(mode: Autopilot['mode']): void {
     const y = this.game.voyage();
@@ -219,6 +233,7 @@ export class SpaceGame {
       y.next(e.shiftKey ? -1 : 1);
       this.newTarget();
     }
+    else if (a === 'goBack') this.goBack();
     else if (a === 'outside') this.outside = !this.outside;
     else if (a === 'help') this.cockpit.toggleKeys();
     else if (a === 'autoFast') this.askAuto('fast');
