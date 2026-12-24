@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import { mulberry32 } from '../core/random';
+import { NOZZLES } from './jets';
 
 const hash = (x: number, y: number, z: number): number => {
   let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 2147483647)) | 0;
@@ -89,6 +90,9 @@ export interface MothershipModel {
   /** The ten cargo boxes, in the order they are filled so that she stays in balance. */
   boxes: THREE.Object3D[];
   flame: THREE.Mesh;
+  /** Her small jets, a flame for each of `NOZZLES` in that order; apart from `root`, to show when she is hidden. */
+  jetRoot: THREE.Group;
+  jets: THREE.Mesh[];
 }
 /** m from her middle to the ring on her nose where the shuttle docks. */
 export const NOSE = -63.4;
@@ -157,7 +161,17 @@ export function buildMothership(): MothershipModel {
   flame.rotation.x = Math.PI / 2;
   flame.position.z = 62 + 27;
   root.add(flame);
-  return { root, spin, boxes, flame };
+  // The small jets: narrow at the nozzle, 6 m long at full.
+  const jetRoot = new THREE.Group(), cone = new THREE.ConeGeometry(0.6, 6, 10, 1, true).rotateX(Math.PI).translate(0, 3, 0), up = new THREE.Vector3(0, 1, 0);
+  const jets = NOZZLES.map((n) => {
+    const m = new THREE.Mesh(cone, flame.material);
+    m.position.set(...n.at);
+    m.quaternion.setFromUnitVectors(up, new THREE.Vector3(...n.dir));
+    m.visible = false;
+    jetRoot.add(m);
+    return m;
+  });
+  return { root, spin, boxes, flame, jetRoot, jets };
 }
 
 /** Where her middle lies against the station's when she is docked, m: her side on the arm's port. */

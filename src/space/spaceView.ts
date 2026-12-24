@@ -5,6 +5,7 @@ import { NO_PARTS, SHIPS, type Parts, type ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { buildLander, setLegs } from '../game/landerModel';
 import { BERTH, ballRows, buildMothership, buildStation, NOSE, rock, rockField } from './models';
+import { jetPower, NOZZLES } from './jets';
 import { posAt, SUN, type Body } from './system';
 import type { Voyage } from './voyage';
 
@@ -90,7 +91,8 @@ export class SpaceView {
     this.sunDisc();
     this.ship.root.scale.setScalar(M);
     this.station.root.scale.setScalar(BIG * M);
-    s.add(this.ship.root);
+    this.ship.jetRoot.scale.setScalar(M);
+    s.add(this.ship.root, this.ship.jetRoot);
     this.flame = new THREE.Mesh(new THREE.ConeGeometry(0.7, 5, 12), new THREE.MeshBasicMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.75, depthWrite: false }));
     this.flame.rotation.x = Math.PI;
     this.setShuttle('basic', NO_PARTS());
@@ -286,6 +288,14 @@ export class SpaceView {
     ship.boxes.forEach((b, i) => (b.visible = i < boxes));
     const from = seat && y.mode === 'fly' && this.docking === null;
     ship.root.visible = !from;
+    ship.jetRoot.position.copy(ship.root.position);
+    ship.jetRoot.quaternion.copy(ship.root.quaternion);
+    ship.jets.forEach((m, i) => {
+      const n = NOZZLES[i], power = jetPower(n, y.jets);
+      // From the seat only those at her nose.
+      m.visible = y.mode === 'fly' && power > 0.05 && (!from || n.at[2] < -50);
+      m.scale.y = (0.35 + 0.65 * power) * (1 + 0.08 * Math.sin(this.time * 53 + i));
+    });
     if (this.docking !== null) this.shuttle(dt);
     else if (from) {
       cam.position.set(0, 0, SEAT).applyQuaternion(y.q);
