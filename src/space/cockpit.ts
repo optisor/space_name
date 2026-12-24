@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import { el, setText } from '../game/dom';
 import { cruiseOf, need, ON_COURSE, type Need } from './guide';
-import { crossArm, Given, markArm, turnArrow } from './mark';
+import { crossArm, Given, markArm, MATCHED_S, turnArrow } from './mark';
 import { posAt, velAt, type Body, type P3 } from './system';
 import type { Seen, SpaceView } from './spaceView';
 import type { Voyage } from './voyage';
@@ -37,6 +37,8 @@ export const KEY_CARD: readonly { keys: string[]; what: string }[] = [
 const cross = (x: number, y: number) => `M-${x} 0H-8M8 0H${x}M0 -${y}V-7M0 7V${y}`;
 /** The crosshair's own arms, and the same shape as it is drawn at rest. */
 const ARM_X = 22, ARM_Y = 16, PLAIN = 'M-22 0h14M8 0h14M0 -16v9M0 7v9';
+/** The mark in space: a circle with small crosshair arms outside it, reaching `a` px. */
+const aim = (a: number) => `M9 0A9 9 0 1 1 -9 0A9 9 0 1 1 9 0M-${a} 0H-11M11 0H${a}M0 -${a}V-11M0 11V${a}`;
 /** px from the crosshair to where the turn arrow starts, and its length at a quarter turn. */
 const TURN_FROM = 30, TURN_LONG = 44;
 
@@ -62,6 +64,14 @@ export class Cockpit {
   /** The push she needs, kept from one look to the next, and the push given towards it. */
   private readonly lack: Need = { dir: new THREE.Vector3(), size: 0 };
   private readonly given = new Given();
+  /** The world the mark is for, and whether she was off course for it at the last look. */
+  private chased: Body | null = null;
+  private off = false;
+  /** s the mark stays green, where it was last drawn, how far its arms reached and whether the crosshair grew. */
+  private matched = 0;
+  private readonly aimed = new THREE.Vector3();
+  private arm = '';
+  private grown = false;
   private readonly marks = new Map<Body, Mark>();
   private readonly markBox: HTMLElement;
   private readonly map: CanvasRenderingContext2D | null;
@@ -173,6 +183,7 @@ export class Cockpit {
   private forget(): void {
     this.given.value = 0;
     this.lack.off = null;
+    this.chased = null;
   }
 
   /** A line over the window for a while. */
@@ -230,42 +241,61 @@ export class Cockpit {
     if (show) g.setAttribute('transform', `translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`);
   }
 
-  /** The turn arrow, or the mark on the crosshair once her nose is near the push she needs. */
+  /** The mark where the push she needs points, the turn arrow to it, and the crosshair grown by the push given. */
   private guide(dt: number, y: Voyage, view: SpaceView, nx: number, ny: number, nz: number): void {
     const n = need(y, cruiseOf(y, this.auto ?? 'fast'), this.lack);
     // With no push to be had there is none to show.
-    if (y.fuel <= 0 || y.tug !== null) n.size = 0;
+    const none = y.fuel <= 0 || y.tug !== null;
+    if (none) n.size = 0;
     const on = n.size < ON_COURSE, still = Math.max(0, n.size - ON_COURSE);
     this.given.step(dt, y.burning, y.push, on);
     const d = n.dir, angle = Math.acos(Math.max(-1, Math.min(1, d.x * nx + d.y * ny + d.z * nz)));
     const share = on ? 0 : turnArrow(angle), marked = !on && share === 0, given = marked ? this.given.value : 0;
-    // Still to give is what is left until she is on course: the arms meet as the mark goes.
-    const own = given ? cross(+crossArm(given, still, ARM_X).toFixed(1), +crossArm(given, still, ARM_Y).toFixed(1)) : PLAIN, path = this.nose.firstElementChild!;
-    if (path.getAttribute('d') !== own) path.setAttribute('d', own);
-    // Both sit at the crosshair, and go where it does.
-    const at = view.see(nx, ny, nz, this.seen), x = at.x, v = at.y, gone = at.back;
-    this.push.style.display = marked && !gone ? '' : 'none';
-    this.turn.style.display = share > 0 && !gone ? '' : 'none';
-    if (gone) return;
-    const place = `translate(${x.toFixed(1)} ${v.toFixed(1)})`;
-    if (marked) {
-      const arm = markArm(given + still).toFixed(1);
-      this.push.setAttribute('transform', place);
-      this.push.firstElementChild!.setAttribute('d', cross(+arm, +arm));
-    } else if (share > 0) {
-      const s = view.see(d.x, d.y, d.z, this.seen);
-      let ux = s.x - x, uy = s.y - v;
-      if (s.back) {
-        // Behind: its picture is mirrored through the nose's point. Point at the nearest edge on its side.
-        const bx = x - s.x, by = v - s.y;
-        const sideways = Math.abs(bx) * view.height >= Math.abs(by) * view.width;
-        ux = sideways ? (bx < 0 ? -1 : 1) : 0;
-        uy = sideways ? 0 : Math.sign(by);
-      }
-      const end = (TURN_FROM + TURN_LONG * share).toFixed(1);
-      this.turn.setAttribute('transform', `${place} rotate(${((Math.atan2(uy, ux) * 180) / Math.PI).toFixed(1)})`);
-      this.turn.firstElementChild!.setAttribute('d', `M${TURN_FROM} 0H${end}M${end} 0l-8 -6M${end} 0l-8 6`);
+    // Green is for the world whose mark she matched, not for a new one.
+    if (none || y.target !== this.chased) {
+      this.off = false;
+      this.matched = 0;
     }
+    this.chased = y.target;
+    if (!on) {
+      this.matched = 0;
+      this.aimed.copy(d);
+      this.arm = markArm(given + still).toFixed(1);
+      this.grown = given > 0;
+    } else this.matched = this.off ? MATCHED_S : Math.max(0, this.matched - dt);
+    this.off = !on;
+    const green = this.matched > 0, shown = !on || green, to = this.aimed;
+    // The mark floats in space; once matched it stays where and as it was.
+    this.put(this.push, view, to.x, to.y, to.z, shown);
+    if (shown) this.draw(this.push, aim(+this.arm));
+    this.push.classList.toggle('matched', green);
+    this.nose.classList.toggle('matched', green);
+    // Still to give is what is left until she is on course: the arms meet as she gets there.
+    let own = PLAIN;
+    if (green && this.grown) own = cross(+this.arm, +this.arm);
+    else if (given) own = cross(+crossArm(given, still, ARM_X).toFixed(1), +crossArm(given, still, ARM_Y).toFixed(1));
+    this.draw(this.nose, own);
+    // The arrow sits at the crosshair, and goes where it does.
+    const at = view.see(nx, ny, nz, this.seen), x = at.x, v = at.y, gone = at.back;
+    this.turn.style.display = share > 0 && !gone ? '' : 'none';
+    if (gone || share <= 0) return;
+    const s = view.see(d.x, d.y, d.z, this.seen);
+    let ux = s.x - x, uy = s.y - v;
+    if (s.back) {
+      // Behind: its picture is mirrored through the nose's point. Point at the nearest edge on its side.
+      const bx = x - s.x, by = v - s.y;
+      const sideways = Math.abs(bx) * view.height >= Math.abs(by) * view.width;
+      ux = sideways ? (bx < 0 ? -1 : 1) : 0;
+      uy = sideways ? 0 : Math.sign(by);
+    }
+    const end = (TURN_FROM + TURN_LONG * share).toFixed(1);
+    this.turn.setAttribute('transform', `translate(${x.toFixed(1)} ${v.toFixed(1)}) rotate(${((Math.atan2(uy, ux) * 180) / Math.PI).toFixed(1)})`);
+    this.draw(this.turn, `M${TURN_FROM} 0H${end}M${end} 0l-8 -6M${end} 0l-8 6`);
+  }
+
+  private draw(g: SVGElement, d: string): void {
+    const path = g.firstElementChild!;
+    if (path.getAttribute('d') !== d) path.setAttribute('d', d);
   }
 
   private places(y: Voyage, view: SpaceView): void {

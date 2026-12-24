@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { herFrame, NO_STEPS } from '../../src/data/prices';
 import { Cockpit } from '../../src/space/cockpit';
 import { cruiseOf, need, ON_COURSE } from '../../src/space/guide';
-import { crossArm, Given, markArm, turnArrow } from '../../src/space/mark';
+import { crossArm, Given, markArm, MATCHED_S, turnArrow } from '../../src/space/mark';
 import type { Seen, SpaceView } from '../../src/space/spaceView';
 import { bodyOf } from '../../src/space/system';
 import { Voyage } from '../../src/space/voyage';
@@ -105,7 +105,7 @@ describe('the mark in the window', () => {
     };
     const update = (dt = 0.05) => c.update(dt, y, view, 0, false);
     const path = (sel: string) => q(`${sel} path`).getAttribute('d')!;
-    return { y, c, q, shown, want, point, update, path };
+    return { y, c, view, q, shown, want, point, update, path };
   };
   const PLAIN = 'M-22 0h14M8 0h14M0 -16v9M0 7v9';
 
@@ -181,17 +181,89 @@ describe('the mark in the window', () => {
     expect(drawn).not.toContain('#7ff3ff');
   });
 
-  it('shows the mark and no arrow within 10 degrees, and the crosshair grows while she burns', () => {
+  it('shows no arrow within 10 degrees, and the crosshair grows while she burns', () => {
     const { y, shown, point, update, path, want } = setup();
     point(5);
     update();
     expect(shown('.sp-turn')).toBe(false);
     expect(shown('.sp-push')).toBe(true);
-    expect(path('.sp-push')).toContain(`M8 0H${markArm(want().size - ON_COURSE).toFixed(1)}`);
+    expect(path('.sp-push')).toContain(`M11 0H${markArm(want().size - ON_COURSE).toFixed(1)}`);
     expect(path('.sp-nose')).toBe(PLAIN);
     y.burning = true;
     update(1);
     expect(path('.sp-nose')).not.toBe(PLAIN);
+  });
+
+  const spot = (el: Element) => /translate\((-?[\d.]+) (-?[\d.]+)\)/.exec(el.getAttribute('transform')!)!.slice(1).map(Number);
+
+  it('floats the mark where the push points, not on the crosshair, also while the arrow shows', () => {
+    const { q, shown, point, update, path, want, view } = setup();
+    for (const deg of [5, 40]) {
+      point(deg);
+      update();
+      const d = want().dir, s = view.see(d.x, d.y, d.z, { x: 0, y: 0, back: false });
+      expect(shown('.sp-push')).toBe(true);
+      expect(shown('.sp-turn')).toBe(deg > 10);
+      expect(spot(q('.sp-push'))[0]).toBeCloseTo(s.x, 0);
+      expect(spot(q('.sp-push'))[1]).toBeCloseTo(s.y, 0);
+      // The crosshair stands in the middle; she is off to one side of the push.
+      expect(Math.abs(spot(q('.sp-push'))[0] - spot(q('.sp-nose'))[0])).toBeGreaterThan(20);
+      // A circle with arms outside it.
+      expect(path('.sp-push')).toContain('A9 9');
+    }
+  });
+
+  it('grows the crosshair only within 10 degrees', () => {
+    const { y, point, update, path } = setup();
+    y.burning = true;
+    point(15);
+    update(1);
+    expect(path('.sp-nose')).toBe(PLAIN);
+    point(5);
+    update(1);
+    expect(path('.sp-nose')).not.toBe(PLAIN);
+  });
+
+  it('turns the mark and the crosshair green on course for 2 s, then takes the mark away', () => {
+    const { y, q, shown, want, point, update, path } = setup();
+    const green = (sel: string) => q(sel).classList.contains('matched');
+    point(5);
+    y.burning = true;
+    update(1);
+    const at = spot(q('.sp-push')), arms = path('.sp-push');
+    expect(green('.sp-push') || green('.sp-nose')).toBe(false);
+    const n = want();
+    y.v.addScaledVector(n.dir, n.size);
+    update();
+    y.burning = false;
+    for (let t = 0; t < MATCHED_S - 0.2; t += 0.1) {
+      update(0.1);
+      expect(shown('.sp-push') && green('.sp-push') && green('.sp-nose')).toBe(true);
+      expect(shown('.sp-turn')).toBe(false);
+    }
+    // Where and as it was, and the crosshair grown to it.
+    expect(spot(q('.sp-push'))).toEqual(at);
+    expect(path('.sp-push')).toBe(arms);
+    expect(/H([\d.]+)M0/.exec(path('.sp-nose'))![1]).toBe(/H([\d.]+)M0/.exec(arms)![1]);
+    update(0.3);
+    expect(shown('.sp-push')).toBe(false);
+    expect(green('.sp-nose')).toBe(false);
+    expect(path('.sp-nose')).toBe(PLAIN);
+  });
+
+  it.each(['another target', 'an empty tank'])('turns nothing green for %s', (why) => {
+    const { y, q, shown, point, update } = setup();
+    point(5);
+    update();
+    if (why === 'an empty tank') y.fuel = 0;
+    else {
+      y.setTarget(bodyOf(y.bodies, 'moon-1002') ?? y.bodies.find((b) => b !== y.target && b.R)!);
+      const n = need(y, cruiseOf(y, 'fast'));
+      y.v.addScaledVector(n.dir, n.size);
+    }
+    update();
+    expect(shown('.sp-push')).toBe(false);
+    expect(q('.sp-nose').classList.contains('matched')).toBe(false);
   });
 
   it('draws the push from her on the map, and nothing there on course', () => {

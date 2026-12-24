@@ -180,10 +180,10 @@ design is in [docs/design/ship-jets.md](docs/design/ship-jets.md).
 
 Small blue jets fire on her hull for each of these, and hiss softly; from the seat you see the ones at her nose.
 
-**The mark** comes with every ship, so the sums are never yours to do. Turn until the cyan cross sits on your
-crosshair (an arrow round the crosshair shows which way while you are more than 10° off; another on the map). Its
-arms show how hard to push: hold W and your crosshair's arms grow out to meet them; when they meet, the mark goes and
-you are on course. The autopilot refuses a trip the tank cannot do and calls the tug if it ever runs dry. The design
+**The mark** comes with every ship, so the sums are never yours to do. A cyan circle with small crosshair arms floats
+in space where the push points (an arrow beside your crosshair points to it while you are more than 10° off; another on
+the map). Turn your crosshair onto it; its arms show how hard to push: hold W and your crosshair's arms grow out to
+cover them. When you are on course both turn green, then the target goes. The autopilot refuses a trip the tank cannot do and calls the tug if it ever runs dry. The design
 is in [docs/design/flight-guide.md](docs/design/flight-guide.md).
 
 - **Gravity is the planet's own.** The same push off the ground jumps about 7.5 m on the asteroid and 0.65 m on the

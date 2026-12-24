@@ -101,7 +101,7 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .sp-nose { stroke: #e6edf3; }
 .sp-turn { stroke: #7ff3ff; }
 .sp-push { stroke: #7ff3ff; }
-.sp-glass .sp-push path { stroke-width: 6; stroke-opacity: 0.75; }
+.sp-glass .matched { stroke: #4fd27a; }
 .sp-going { stroke: #4fd27a; }
 .sp-brake { stroke: #ff9f7a; }
 .sp-glass text { stroke: none; font: 600 13px 'Work Sans', system-ui, sans-serif; }

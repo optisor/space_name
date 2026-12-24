@@ -1,4 +1,4 @@
-/** The sizes of the mark on the crosshair and of the turn arrow (flight guide design). */
+/** The sizes of the mark in space, of the crosshair under it and of the turn arrow (flight guide design). */
 
 /** px: the arm of the mark for a push of `sizeKmS`, on a log scale from 16 for nothing to 60 for 2 km/s or more. */
 export const markArm = (sizeKmS: number): number => 16 + 44 * Math.min(1, Math.log1p(sizeKmS / 0.02) / Math.log1p(2 / 0.02));
@@ -6,6 +6,9 @@ export const markArm = (sizeKmS: number): number => 16 + 44 * Math.min(1, Math.l
 /** px: the crosshair's arm, from its own `base` to the mark's arm by the share given of all the push. */
 export const crossArm = (given: number, still: number, base: number): number =>
   given > 0 ? base + (markArm(given + still) - base) * (given / (given + still)) : base;
+
+/** s the mark and the crosshair stay green once she is on course. */
+export const MATCHED_S = 2;
 
 /** s the engine may rest before the push given is forgotten. */
 const REST = 1.5;
