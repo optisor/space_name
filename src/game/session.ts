@@ -22,6 +22,7 @@ import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import { realSky, shiftForParent } from '../sky/realSky';
 import type { StarSystem } from '../sky/system';
+import { Voyage } from '../space/voyage';
 import { forecastChip, forecastLines, spaceNow, type Space } from '../weather/forecast';
 import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
 import { eruptionOf, frostOf, geyserAt, type SpaceKind } from '../weather/space';
@@ -810,11 +811,17 @@ export class GameSession {
     this.onMessage(text, warn);
   }
 
-  /** Takes over a journey, before any planet is opened: the crew, the stores and the lander (flight design, part 2). */
-  takeJourney(j: JourneyRecord): void {
+  /**
+   * Takes over a journey, before any planet is opened: the crew, the stores and the lander (flight design, part 2), and
+   * the mothership among the worlds there are (`planets`: their ids).
+   */
+  takeJourney(j: JourneyRecord, planets: readonly string[] = []): void {
     this.gear = j.gear;
     this.crew = j.crew;
-    this.stores = j.stores;
+    // Her hold takes no more than its limit; an older journey may have more in it, and keeps it.
+    this.stores = new Cargo(T.voyage.hold);
+    this.stores.stacks.push(...j.stores.stacks);
+    this.station = j.station;
     this.lander = new Lander(j.ship.at);
     this.lander.hold = j.hold;
     this.lander.locker = j.locker;
@@ -831,6 +838,10 @@ export class GameSession {
     this.aboard = j.aboard;
     this.time = j.clock;
     this.planetId = j.planet;
+    this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock);
+    this.voyage.load(j.voyage, j.clock, j.planet);
+    // The lander is down there: so she is above.
+    if (!this.aloft && j.planet && this.voyage.at.id !== j.planet) this.voyage.place(j.planet);
     this.over = this.crew.left <= 0;
     this.kitChanged();
   }
@@ -843,6 +854,21 @@ export class GameSession {
   get aloft(): boolean {
     return this.ship.leg.kind === 'away';
   }
+  /** The mothership, on the journey's clock. */
+  get mothership(): Voyage {
+    this.syncClock();
+    return this.voyage;
+  }
+  /** Under way her clock leads; while she stands or circles, the journey's does. */
+  private syncClock(): void {
+    const y = this.voyage;
+    if (y.mode === 'fly' || y.mode === 'arrive') this.time = y.time;
+    else if (y.time < this.time) y.wait(this.time);
+    else this.time = y.time;
+  }
+  /** What lies at the station. */
+  station = new Cargo(Infinity);
+  private voyage = new Voyage([], () => 0);
   /** The mothership's stores, and what is on the lander, while aloft. */
   get loads(): { stores: Cargo; hold: Cargo; locker: Cargo } {
     return { stores: this.stores, hold: this.lander.hold, locker: this.lander.locker };
@@ -4332,8 +4358,7 @@ export class GameSession {
     this.engineSound.set(0, true);
     this.onFlight(null, 0, false);
     this.numberOres(this.ores, STORE_ORES);
-    const kg = this.lander.hold.kg();
-    this.lander.hold.moveInto(this.stores, true);
+    const kg = this.lander.hold.kg(), { left } = this.lander.hold.moveInto(this.stores, true), kept = this.lander.hold.kg();
     // Her air, her power and her fuel.
     this.shipAir = ShipAir.full();
     this.oxygen.refill();
@@ -4341,7 +4366,7 @@ export class GameSession {
     if (this.landerModel) setLegs(this.landerModel, -1);
     if (typeof document !== 'undefined' && document.pointerLockElement) document.exitPointerLock();
     this.saveNow();
-    this.onMothership(this.deadNote ?? (kg > 0 ? `${formatMass(kg)} came aboard from the hold. The tank and the air are full` : 'The tank and the air are full'), docked);
+    this.onMothership(this.deadNote ?? (left ? `${formatMass(kg - kept)} came aboard. Her hold is full: ${formatMass(kept)} stay in the shuttle` : kg > 0 ? `${formatMass(kg)} came aboard from the hold. The tank and the air are full` : 'The tank and the air are full'), docked);
     this.deadNote = null;
   }
 
@@ -5505,11 +5530,12 @@ export class GameSession {
    * once), and the hold is saved with what the port's arm carries to it.
    */
   private journey(): Uint8Array {
+    this.syncClock();
     const pl = this.player, at = this.flying.up ? this.ship.at : pl, held = this.planet ? this.arms?.holdJSON() : null;
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station,
     });
   }
 

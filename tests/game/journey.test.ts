@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { groundOf, ice, journeyOf, moon, oldRecord, siteAt } from './journeyWorld';
 import { Base } from '../../src/game/base';
 import { BuilderUnit } from '../../src/game/builderUnit';
-import type { Cargo } from '../../src/game/cargo';
+import { Cargo } from '../../src/game/cargo';
+import { TUNING as T } from '../../src/data/tuning';
+import { Voyage } from '../../src/space/voyage';
 import { packIdsIn } from '../../src/game/equipment';
 import { joinGames, oldGames } from '../../src/game/joinGames';
 import { decodeGround, decodeJourney, encodeGround, encodeJourney, siteDistance, siteEmpty, type GroundRecord } from '../../src/game/journey';
-import { loadLander, unloadLander, type Aboard } from '../../src/game/mothership';
+import { fuelFromWater, loadLander, moveGoods, unloadLander, waterIn, type Aboard } from '../../src/game/mothership';
 import { allOres, renumber, STORE_ORES } from '../../src/game/oreNames';
 import { itemName } from '../../src/game/pickup';
 import { BROKEN, BlockGrids } from '../../src/voxel/blocks';
@@ -42,6 +44,64 @@ describe('the journey and a ground as saved', () => {
     const s = siteAt(0, 0, false);
     s.mule.cargo.add({ kind: 'block', material: 1 }, 100);
     expect(siteEmpty(s)).toBe(false);
+  });
+});
+
+describe('the mothership and the station as saved', () => {
+  it('comes back where she was, with what lies at the station', () => {
+    const j = journeyOf(), y = new Voyage([moon.meta.id], () => 0, 500);
+    y.leave();
+    for (let i = 0; i < 100; i++) y.step(0.05, { engine: true, pitch: 0, yaw: 0, roll: 0, side: 0, up: 0, back: false });
+    j.clock = y.time;
+    j.voyage = y.toRecord();
+    j.station.add({ kind: 'ore', slot: 2 }, 900);
+    const b = decodeJourney(encodeJourney(j)), z = new Voyage([moon.meta.id], () => 0, b.clock);
+    z.load(b.voyage, b.clock, b.planet);
+    expect([z.mode, z.fuel]).toEqual(['fly', y.fuel]);
+    expect(z.p.distanceTo(y.p)).toBeLessThan(1e-6);
+    expect(b.station.kg()).toBe(900);
+  });
+  it('a journey from before she flew starts at the station, or above the world it is on, and keeps stores over the limit', () => {
+    const j = journeyOf();
+    j.stores.add({ kind: 'ore', slot: 1 }, 700_000);
+    const o = JSON.parse(new TextDecoder().decode(encodeJourney(j))) as Record<string, unknown>;
+    delete o.voyage;
+    delete o.station;
+    const b = decodeJourney(new TextEncoder().encode(JSON.stringify(o)));
+    expect([b.voyage, b.station.kg(), b.stores.kg()]).toEqual([null, 0, 700_000]);
+    const y = new Voyage([moon.meta.id], () => 0, 0);
+    y.load(null, 0, null);
+    expect([y.mode, y.at.id]).toEqual(['dock', 'station']);
+    y.load(null, 0, moon.meta.id);
+    expect([y.mode, y.at.id]).toEqual(['orbit', moon.meta.id]);
+  });
+});
+
+describe('her hold and her tank', () => {
+  it('goods over the limit can go to the station, and no more comes in than fits', () => {
+    const hold = new Cargo(T.voyage.hold), dock = new Cargo(Infinity), shuttle = new Cargo(40_000);
+    for (let i = 0; i < 27; i++) hold.add({ kind: 'block', material: 1 }, 15_000);
+    shuttle.add({ kind: 'block', material: 1 }, 15_000);
+    const before = hold.kg() + shuttle.kg();
+    shuttle.moveInto(hold, true);
+    expect(hold.kg()).toBeLessThanOrEqual(T.voyage.hold);
+    expect(hold.kg() + shuttle.kg()).toBe(before);
+    const kg = hold.kg();
+    expect(moveGoods(hold, dock)).toBe(kg);
+    expect([hold.kg(), dock.kg()]).toEqual([0, kg]);
+  });
+  it('makes fuel of water, no more than the tank takes, and leaves what is not water', () => {
+    const c = new Cargo(Infinity), slot = STORE_ORES.findIndex((o) => /water|ice/.test(o)) + 1;
+    expect(slot).toBeGreaterThan(0);
+    c.add({ kind: 'ore', slot }, 10_000);
+    c.add({ kind: 'block', material: 1 }, 15_000);
+    const w = waterIn(c);
+    expect(w).toBeGreaterThan(0);
+    const made = fuelFromWater(c, w / 2);
+    expect(made).toBeLessThanOrEqual(w / 2 + 1e-9);
+    expect(made + waterIn(c)).toBeCloseTo(w, 6);
+    fuelFromWater(c, 1000);
+    expect([waterIn(c), c.kg()]).toEqual([0, 15_000]);
   });
 });
 

@@ -70,17 +70,15 @@ function make(rows: readonly Row[]): Body[] {
 }
 
 const SIZE: Record<PlanetTypeId, number> = { moon: 16, ice: 14, asteroid: 5, storm: 26, giant: 40 };
-/** The seven worlds the game comes with and the station, and any world made since, each further out than the last. */
+/** The seven worlds the game comes with and the station, and any world made since, further out: its number says where. */
 export function makeBodies(extra: readonly string[] = []): Body[] {
   const rows = [...ROWS], known = new Set(rows.map((r) => r.id));
-  let r = 860, a = 0.8;
   for (const id of [...extra].sort()) {
-    const type = id.split('-')[0] as PlanetTypeId;
+    const type = id.split('-')[0] as PlanetTypeId, n = Number(id.split('-')[1]) || 0;
     if (known.has(id) || !(type in SIZE)) continue;
-    const R = SIZE[type];
-    rows.push({ id, round: MAIN_ID, R, r, a0: a, cap: R * 1.4 + 28, capV: 0.15 + R * 0.008 });
-    r += 90;
-    a += 2.4;
+    const R = SIZE[type], slot = (n * 7 + Object.keys(SIZE).indexOf(type)) % 12;
+    known.add(id);
+    rows.push({ id, round: MAIN_ID, R, r: 900 + slot * 60, a0: (n * 2.4) % (Math.PI * 2), cap: R * 1.4 + 28, capV: 0.15 + R * 0.008 });
   }
   return make(rows);
 }

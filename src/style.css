@@ -37,13 +37,18 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .ship-top p { flex: 1; }
 #menu .ship-top .crew { display: flex; gap: 4px; }
 #menu .ship-cols { display: grid; grid-template-columns: 200px 420px minmax(260px, 1fr); gap: 16px; align-items: start; }
-#menu .ship-planets { display: flex; flex-direction: column; gap: 6px; max-height: 480px; overflow: auto; }
-#menu .ship-planets button { display: flex; align-items: center; gap: 10px; padding: 7px 10px; color: inherit; font: inherit; text-align: left; background: #171b28; border: 1px solid #262c3d; border-radius: 8px; cursor: pointer; }
-#menu .ship-planets button:hover, #menu .ship-planets button.on { background: #22304a; border-color: #7ff3ff; }
-#menu .ship-planets i { flex: none; width: 38px; height: 38px; border-radius: 50%; }
-#menu .ship-planets b { display: block; font-size: 14px; }
-#menu .ship-planets small { color: #8f98ac; }
-#menu .ship-planets em { color: #7ff3ff; font-style: normal; }
+#menu .ship-her .ball { display: block; width: 92px; height: 92px; margin: 0 auto 8px; border-radius: 50%; }
+#menu .ship-her > b { display: block; font-size: 15px; text-align: center; }
+#menu .ship-her h3, #menu .dock-cols h3 { margin: 12px 0 6px; }
+#menu .her-does { width: 100%; margin-top: 10px; padding: 9px 10px; color: inherit; font: 600 14px 'Work Sans', system-ui, sans-serif; background: #171b28; border: 1px solid #3a4360; border-radius: 8px; cursor: pointer; }
+#menu .her-does:hover:enabled { border-color: #7ff3ff; }
+#menu .her-does:disabled { opacity: 0.5; cursor: default; }
+#menu .her-does small { display: block; margin-top: 2px; color: #8f98ac; font-size: 12px; font-weight: 400; }
+#menu .her-does.away { margin-top: 18px; }
+#menu .hold-bar.full i { background: #ffb36a; }
+#menu .panel.station { width: min(980px, 97vw); margin: auto 0 26px; }
+#menu .dock-cols { display: grid; grid-template-columns: 1fr 1fr 210px; gap: 20px; align-items: start; }
+#menu .dock-cols .go { margin-top: 14px; }
 #menu .map-wait { position: absolute; left: 0; right: 0; top: 46%; margin: 0; text-align: center; color: #8f98ac; }
 #menu .map-wait[hidden] { display: none; }
 #menu .ship-side > b { display: block; font-size: 18px; }
@@ -61,4 +66,49 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .tiles small { display: block; overflow: hidden; font-size: 10px; color: #a9b0c2; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 #menu .hold-bar { height: 5px; margin-bottom: 6px; background: #1c2131; border-radius: 3px; }
 #menu .hold-bar i { display: block; height: 100%; background: #7ff3ff; border-radius: 3px; }
-@media (max-width: 960px) { #menu .ship-cols { grid-template-columns: 1fr; } #menu .ship-planets { flex-flow: row wrap; } }
+@media (max-width: 960px) { #menu .ship-cols { grid-template-columns: 1fr; } #menu .dock-cols { grid-template-columns: 1fr; } }
+
+/* The mothership's cockpit (space flight design, part 2). */
+.space { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; color: #e6edf3; font: 600 13px 'Work Sans', system-ui, sans-serif; user-select: none; }
+.space[hidden] { display: none; }
+.sp-frame { position: absolute; inset: 0; box-shadow: inset 0 0 0 14px #1a1f28, inset 0 0 60px 20px rgba(0, 0, 0, 0.65); }
+.sp-post { position: absolute; top: 0; bottom: 0; width: 16px; background: linear-gradient(90deg, #11151c, #2a313d 45%, #11151c); }
+.sp-post.left { left: 22%; transform: skewX(9deg); }
+.sp-post.right { right: 22%; transform: skewX(-9deg); }
+.sp-glass { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
+.sp-glass path { fill: none; stroke-width: 2.5; }
+.sp-nose { stroke: #e6edf3; }
+.sp-going { stroke: #4fd27a; }
+.sp-brake { stroke: #ff9f7a; }
+.sp-glass text { stroke: none; font: 600 13px 'Work Sans', system-ui, sans-serif; }
+.sp-going text { fill: #4fd27a; }
+.sp-brake text { fill: #ff9f7a; }
+.sp-mark { position: absolute; left: 0; top: 0; height: 0; padding: 0; margin: 0 0 0 14px; color: #a9c4d6; font: inherit; line-height: 0; text-align: left; white-space: nowrap; background: none; border: 0; text-shadow: 0 1px 3px #000, 0 0 2px #000; cursor: pointer; pointer-events: auto; }
+.sp-mark::after { content: ''; position: absolute; inset: -14px -6px -14px -26px; }
+.sp-mark u { position: absolute; left: -19px; top: -5px; width: 8px; height: 8px; border: 2px solid currentColor; transform: rotate(45deg); }
+.sp-mark small { margin-left: 7px; font-size: 12px; font-weight: 500; opacity: 0.85; }
+.sp-mark.close { width: 0; overflow: visible; }
+.sp-mark.close span, .sp-mark.close small { display: none; }
+.sp-mark.on { color: #7ff3ff; font-size: 15px; }
+.sp-mark.on u { left: -23px; top: -7px; width: 12px; height: 12px; }
+.sp-say { position: absolute; left: 50%; top: 44px; width: max-content; max-width: 86%; box-sizing: border-box; padding: 6px 16px; font-size: 17px; text-align: center; background: rgba(0, 0, 0, 0.66); border-radius: 8px; transform: translateX(-50%); }
+.sp-say:empty { display: none; }
+.sp-say.warn { color: #ffb36a; }
+.sp-keys { position: absolute; left: 0; right: 0; top: 18px; color: #9fb0c4; font-size: 12px; font-weight: 500; text-align: center; text-shadow: 0 1px 2px #000; }
+.sp-deck { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 14px; height: 34%; box-sizing: border-box; padding: 16px 28px 18px; background: linear-gradient(#262d38, #12161d); border-top: 3px solid #39424f; }
+#app .sp-deck .sp-map, .sp-screen { position: static; width: 100%; height: 100%; min-height: 0; box-sizing: border-box; background: #04100c; border: 2px solid #0a0d12; border-radius: 8px; box-shadow: 0 0 0 2px #39424f; }
+#app .sp-deck .sp-map { object-fit: contain; }
+.sp-screen { padding: 8px 14px; overflow: hidden; color: #bfe8cf; font-size: clamp(11px, 1.9vh, 16px); }
+.sp-screen h4 { margin: 0 0 3px; color: #7ff3ff; font-size: 1.05em; }
+.sp-line { display: flex; justify-content: space-between; line-height: 1.55; }
+.sp-line span { color: #6f9c86; }
+.sp-line .good { color: #4fd27a; }
+.sp-line .off { color: #ffb36a; }
+.sp-line.hot b { color: #ff8a6a; }
+.sp-bar { height: 7px; margin: 3px 0; overflow: hidden; background: #12382a; border-radius: 4px; }
+.sp-bar i { display: block; height: 100%; background: #4fd27a; }
+.sp-bar i.low { background: #ff8a6a; }
+.space.out .sp-frame, .space.film .sp-frame, .space.film .sp-glass, .space.film .sp-marks, .space.film .sp-deck, .space.film .sp-keys { display: none; }
+.space.out .sp-deck { background: none; border: 0; }
+.space.out .sp-deck .sp-map { visibility: hidden; }
+.space.out .sp-screen { background: rgba(4, 16, 12, 0.62); box-shadow: none; }

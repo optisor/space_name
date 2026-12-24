@@ -11,6 +11,7 @@ import type { SavedGroundItem } from './groundItems';
 import { Mule } from './mule';
 import { Oxygen } from './oxygen';
 import { decorOf, MAX_CLOCK, savedDrops, savedGroundItems } from './save';
+import { voyageRecord, type VoyageRecord } from '../space/voyage';
 import { ShipAir } from './shipAir';
 import { markOf, ShipState, wreckJSON, wreckOf, type Mark, type Wreck } from './shipState';
 
@@ -44,6 +45,10 @@ export interface JourneyRecord {
   /** The lander. Its marks and wrecks are the ground's. */
   ship: ShipState;
   chargeSize: number;
+  /** Where the mothership is; null in a journey from before she flew. */
+  voyage: VoyageRecord | null;
+  /** What lies at the station. */
+  station: Cargo;
 }
 
 /** A base and what belongs to it: its mule, the lost round it, the marks of its landers, and the journey's clock when its machines last ran. */
@@ -83,7 +88,7 @@ const bool = (v: unknown): boolean => {
 
 export function encodeJourney(r: JourneyRecord): Uint8Array {
   return text({
-    ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: r.stores.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
+    ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
     oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
   });
 }
@@ -100,10 +105,11 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
       shoulder: bool(o.shoulder), aboard: bool(o.aboard), jet: num(o.jet), gear: Gear.fromJSON(o.gear), crew: Crew.fromJSON(o.crew),
       stores: Cargo.fromJSON(o.stores), hold: Cargo.fromJSON(o.hold), locker: Cargo.fromJSON(o.locker), oxygen: Oxygen.fromJSON(o.oxygen),
       shipAir: ShipAir.fromJSON(o.shipAir), ship: ShipState.fromJSON(o.ship), chargeSize,
+      voyage: o.voyage == null ? null : voyageRecord(o.voyage), station: o.station === undefined ? new Cargo(Infinity) : Cargo.fromJSON(o.station),
     };
     // Every pack an item refers to is owned, and is in one place.
     const owned = new Set(r.gear.packs.map((p) => p.id));
-    for (const id of [...r.crew.kits.flatMap((k) => k.packIds()), ...[r.stores, r.hold, r.locker].flatMap(packIdsIn)]) if (!owned.delete(id)) throw new Error('packs');
+    for (const id of [...r.crew.kits.flatMap((k) => k.packIds()), ...[r.stores, r.station, r.hold, r.locker].flatMap(packIdsIn)]) if (!owned.delete(id)) throw new Error('packs');
     return r;
   } catch (e) {
     throw new Error(`Journey is corrupt: ${(e as Error).message}`);

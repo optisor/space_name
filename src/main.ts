@@ -21,8 +21,9 @@ import { DigStore, openIdbKv } from './voxel/store';
 import { PauseMenu, wantsPauseMenu } from './game/pauseMenu';
 import { joinGames, newJourney, oldGames, type OldGame } from './game/joinGames';
 import { siteEmpty, siteInfo } from './game/journey';
-import { Mothership, type PlanetRow } from './game/mothership';
-import { OrbitView } from './game/orbitView';
+import { Mothership, StationScreen, type HerSelf } from './game/mothership';
+import { SpaceGame } from './space/spaceGame';
+import { bodyOf } from './space/system';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -88,18 +89,24 @@ const menu = document.createElement('div');
 menu.id = 'menu';
 app.appendChild(menu);
 
-/** The mothership above the planet; without a second picture the game goes straight to her screen. */
-let orbit: OrbitView | null = null;
-try {
-  orbit = new OrbitView(app);
-} catch (err) {
-  console.warn(`The mothership could not be drawn: ${errText(err)}`);
-}
-
 const store = new HttpBlobStore('/api/blobs');
 const digStore: Promise<DigStore | null> = openIdbKv(undefined, T.voxel.idbOpenTimeoutMs).then((kv) => (kv ? new DigStore(kv) : null));
 const saves = new GameSaves(digStore);
 const session = new GameSession(app, saves);
+/** Space, and the mothership in it; without a second picture her screens still open, but she cannot be flown. */
+let space: SpaceGame | null = null;
+try {
+  space = new SpaceGame(app, {
+    voyage: () => session.mothership, cargo: () => session.loads.stores.kg() / 1000, save: () => session.saveNow(),
+    arrived: (at, how) => (at.R ? void mothership(at.type === 'asteroid' ? 'She lies still beside the asteroid' : `She circles ${at.name}`) : station(how === 'tug' ? 'The tug brought her home. The tank is full' : 'The tank is full again')),
+    lost, pause: () => {
+      space?.hold(true);
+      pauseMenu.open();
+    },
+  });
+} catch (err) {
+  console.warn(`Space could not be drawn: ${errText(err)}`);
+}
 void iconImages(icons).then((images) => session.setIcons(images));
 const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource(), { blocks: blockIcons, ores: oreIcons, storage: buildIcons.storage });
 const builderScreen = new BuilderScreen(hudRoot, blockIcons, session.builderSource());
@@ -126,7 +133,7 @@ session.onMouseFreed = () => {
   session.hold(true);
   pauseMenu.open();
 };
-pauseMenu.onResume = () => session.hold(false);
+pauseMenu.onResume = () => (space?.isFlying ? space.hold(false) : session.hold(false));
 pauseMenu.onLeave = () => void leave();
 /** Bumped by every planet open, so a slow load that was overtaken drops its result. */
 let loadToken = 0;
@@ -146,7 +153,7 @@ function panel(html: string): void {
 // ---------- planets ----------
 
 const typeIdOf = (id: string) => id.split('-')[0] as PlanetTypeId;
-const nameOf = (id: string | null) => (id ? PLANET_TYPES[typeIdOf(id)]?.name ?? id : 'space');
+const nameOf = (id: string | null) => (id ? bodyOf(session.mothership.bodies, id)?.name ?? PLANET_TYPES[typeIdOf(id)]?.name ?? id : 'space');
 
 /** The planets read last, the newest at the end: going back to one is quick. */
 const read = new Map<string, Promise<{ p: PlanetData; bytes: Uint8Array }>>();
@@ -180,9 +187,10 @@ function ask(title: string, text: string, choices: [label: string, sub: string, 
 
 /** The first screen: reads the journey, and offers to go on with it, to join the games from before, or to begin. */
 async function title(error?: string): Promise<void> {
-  orbit?.hide();
+  space?.hide();
   hudRoot.hidden = true;
   panel(`<h1>Deepcore</h1><p class="muted">Loading your journey…</p>`);
+  await listPlanets();
   const { journey, corrupt, unread } = await saves.loadJourney();
   if (unread) {
     ask('Your journey could not be read', 'This browser did not answer. Nothing was changed: try again, or reload the page.', [['Try again', '', () => void title()]], error);
@@ -196,12 +204,12 @@ async function title(error?: string): Promise<void> {
       return null;
     }) : null;
     if (old?.games.length) return joinOld(ds!, old.games, old.skipped);
-    ask('A new journey', 'A mothership, a small crew and a lander. Choose a planet and fly down.', [['Begin', '', () => void begin()]], error);
+    ask('A new journey', 'A mothership docked at a station, a small crew and a shuttle. Fly to a world, land and mine.', [['Begin', '', () => void begin()]], error);
     return;
   }
-  session.takeJourney(journey);
+  take(journey);
   if (session.isOver) return over();
-  const n = session.crewLeft, place = session.aloft ? 'aboard the mothership' : session.ship.leg.kind === 'descent' ? `on the way down to ${nameOf(session.where)}` : `on ${nameOf(session.where)}`;
+  const n = session.crewLeft, at = session.mothership.at, place = session.aloft ? `aboard the mothership ${session.mothership.mode === 'fly' ? 'under way' : at.R ? `at ${at.name}` : 'at the station'}` : session.ship.leg.kind === 'descent' ? `on the way down to ${nameOf(session.where)}` : `on ${nameOf(session.where)}`;
   ask('Your journey', `${n} of your crew ${n === 1 ? 'is' : 'are'} left, ${place}.`, [['Go on', '', () => void goOn()], ['New journey', 'Start again from nothing', askNew]], error);
 }
 
@@ -217,9 +225,9 @@ async function begin(clear = false): Promise<void> {
   } catch (err) {
     return title(`The old journey could not be deleted: ${errText(err)}`);
   }
-  session.takeJourney(newJourney());
+  take(newJourney());
   session.saveNow();
-  await mothership('Your crew is ready. Choose where to go down');
+  aboardHer('Your crew is ready, and the tank is full');
 }
 
 /** The games from before journeys become one (flight design, "One journey"): you say from which of them you go on. */
@@ -247,52 +255,114 @@ function joinOld(ds: DigStore, games: OldGame[], skipped: number, error = ''): v
 
 /** Goes on where the journey stands. */
 async function goOn(): Promise<void> {
-  if (session.aloft || !session.where) return mothership('The tank and the air are full');
+  if (session.aloft || !session.where) return aboardHer('');
   await openPlanet(session.where, null);
 }
 
-/** Every planet there is, with how many of your bases are on it. */
-async function planetRows(): Promise<PlanetRow[]> {
-  const list = (await store.list()).sort((a, b) => a.id.localeCompare(b.id)), ds = await digStore, own = new Set(ds ? await ds.grounds().catch(() => []) : []);
-  return Promise.all(list.map(async (b) => ({ id: b.id, bases: b.id === session.openPlanet ? builtOn(session.placesHere()) : own.has(b.id) ? builtOn(await groundPlaces(b.id)) : 0 })));
-}
-const builtOn = (p: DescentPlaces) => p.sites.filter((s) => s.pieces > 0).length;
 async function groundPlaces(id: string): Promise<DescentPlaces> {
   const g = await saves.ground(id);
   return { sites: g ? g.sites.filter((s) => !siteEmpty(s)).map(siteInfo) : [], wrecks: g?.wrecks ?? [] };
 }
 
-/** The mothership's screen (flight design, part 2). */
-async function mothership(note: string): Promise<void> {
+// ---------- the mothership (space flight design) ----------
+
+/** The ids of every planet there is: each has its place round the star. */
+let planetIds: string[] = [];
+async function listPlanets(): Promise<void> {
+  planetIds = await store.list().then((l) => l.map((b) => b.id), (err) => {
+    console.warn(`The planets could not be listed: ${errText(err)}`);
+    return planetIds;
+  });
+}
+function take(j: Parameters<GameSession['takeJourney']>[0]): void {
+  session.takeJourney(j, planetIds);
+  space?.prepare();
+}
+
+const pictures = { blocks: blockIcons, ores: oreIcons, items: icons };
+const her = (): HerSelf => {
+  const y = session.mothership;
+  return { get fuel() { return y.fuel; }, tank: T.voyage.fuel, get reach() { return y.reach; }, addFuel: (t) => (y.fuel = Math.min(T.voyage.fuel, y.fuel + t)) };
+};
+
+/** Aboard her, wherever she is: under way, docked, or round a world. */
+function aboardHer(note: string): void {
+  const y = session.mothership;
+  if (y.mode === 'fly') void fly();
+  else if (y.at.R) void mothership(note || 'The shuttle is on her nose, its tank and its air full');
+  else station(note);
+}
+
+/** Her picture behind a screen. */
+function behind(): void {
+  loadToken++;
+  pauseMenu.close();
+  closePanels();
+  $('debug').hidden = true;
+  hudRoot.hidden = true;
+  space?.stop();
+  space?.show();
+  session.scene.covered = !!space;
+}
+
+/** Docked: her hold, the station's store, and the way out (space flight design, part 3). */
+function station(note: string): void {
+  behind();
+  const s = new StationScreen(menu, { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), pictures }, note);
+  s.onLeave = () => void leave();
+  s.onAway = () => void fly();
+}
+
+/** The keys fly her, from the dock, out of orbit, or on from where she was. */
+async function fly(): Promise<void> {
+  if (!space) return ask('Space could not be drawn', 'This browser gave the game no second picture, and the mothership cannot be flown without it. Reload the page to try again.', [['Back', '', () => void title()]]);
   const token = ++loadToken;
   pauseMenu.close();
   closePanels();
   $('debug').hidden = true;
   hudRoot.hidden = true;
-  orbit?.show();
-  session.scene.covered = !!orbit;
-  panel('<p class="muted">The mothership…</p>');
-  let planets: PlanetRow[];
-  try {
-    planets = await planetRows();
-  } catch (err) {
-    if (token === loadToken) ask('The planets could not be listed', errText(err), [['Try again', '', () => void mothership(note)]]);
-    return;
+  if (session.openPlanet) {
+    panel('<p class="muted">Leaving orbit…</p>');
+    menu.classList.add('clear');
+    await session.stop().catch((err) => console.warn(`The visit did not close cleanly: ${errText(err)}`));
+    if (token !== loadToken) return;
   }
-  if (token !== loadToken) return;
-  const screen = new Mothership(menu, {
-    planets, aboard: session.loads, crew: session.crewLeft, onPlanet: (t) => orbit?.setPlanet(t), pictures: { blocks: blockIcons, ores: oreIcons, items: icons },
+  menu.hidden = true;
+  menu.classList.remove('clear');
+  session.scene.covered = true;
+  space.fly();
+}
+
+/** She fell onto a world. */
+function lost(at: { name: string }): void {
+  const y = session.mothership, from = bodyOf(y.bodies, y.safe.at);
+  ask('The mothership is lost', `She fell onto ${at.name}, with everyone aboard.`, [
+    [`Go back to ${from?.R ? from.name : 'the station'}`, 'To before she left there, with the fuel she had', () => {
+      session.mothership.back();
+      session.saveNow();
+      aboardHer('');
+    }],
+    ['New journey', 'Start again from nothing', askNew],
+  ]);
+}
+
+/** The mothership's screen, over the world she circles (flight design, part 2). */
+async function mothership(note: string): Promise<void> {
+  behind();
+  const at = session.mothership.at, screen = new Mothership(menu, {
+    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), pictures,
     open: async (id) => ({ p: (await readPlanet(id)).p, own: id === session.openPlanet ? session.placesHere() : await groundPlaces(id) }),
-  }, session.where, note);
+  }, note);
   screen.onLeave = () => void leave();
-  screen.onGo = (id, at) => {
-    if (id !== session.openPlanet) return void openPlanet(id, at);
+  screen.onAway = () => void fly();
+  screen.onGo = (id, to) => {
+    if (id !== session.openPlanet) return void openPlanet(id, to);
     menu.hidden = true;
     menu.classList.remove('clear');
-    orbit?.hide();
+    space?.hide();
     session.scene.covered = false;
     hudRoot.hidden = false;
-    session.comeDown(at.x, at.z);
+    session.comeDown(to.x, to.z);
   };
 }
 
@@ -301,10 +371,9 @@ session.onMothership = (note, docked) => {
   pauseMenu.close();
   closePanels();
   hudRoot.hidden = true;
-  if (!orbit || !docked) return void mothership(note);
-  if (session.where) orbit.setPlanet(typeIdOf(session.where));
+  if (!space || !docked) return void mothership(note);
   session.scene.covered = true;
-  void orbit.dock().then(() => mothership(note));
+  void space.dock().then(() => mothership(note));
 };
 
 /** Opens a planet: where the journey stands on it, or (`to`) on the way down to a place. */
@@ -324,7 +393,7 @@ async function openPlanet(id: string, to: { x: number; z: number; stand?: boolea
     await session.start(p, bytes, to);
     if (session.isOver) return;
     session.scene.covered = false;
-    orbit?.hide();
+    space?.hide();
     menu.hidden = true;
     hudRoot.hidden = false;
     hud.message('Click the view to look around; Esc frees the mouse and pauses.');
@@ -351,6 +420,7 @@ async function leave(): Promise<void> {
   menu.classList.remove('clear');
   $('debug').hidden = true;
   loadToken++;
+  space?.stop();
   try {
     if (session.openPlanet) await session.stop();
     else {
@@ -422,10 +492,12 @@ async function start(): Promise<void> {
   if (!id) return title();
   const { journey, unread, corrupt } = await saves.loadJourney(), ds = await digStore;
   if (unread || corrupt || (!journey && ds && (await ds.oldRuns()).length)) return title();
-  session.takeJourney(journey ?? newJourney());
+  await listPlanets();
+  take(journey ?? newJourney());
   if (session.isOver) return over();
   if (!session.aloft) return session.where === id ? goOn() : title(`Your crew is on ${nameOf(session.where)}: fly up first`);
   try {
+    session.mothership.place(id);
     const zones = (await readPlanet(id)).p.meta.landingAreas, a = zones[Math.max(0, Math.min(zones.length - 1, Math.round(Number(q.get('pad'))) || 0))];
     await openPlanet(id, { x: a.x, z: a.z, stand: import.meta.env.DEV && q.get('stand') === '1' });
   } catch (err) {
@@ -438,7 +510,7 @@ void start();
 if (import.meta.env.DEV) {
   Object.assign(window, {
     game: {
-      session, scene: session.scene, orbit, saves,
+      session, scene: session.scene, space, saves,
       debugMule: () => session.debugMule(),
       debugFlight: () => session.debugFlight(),
       debugMuleJump: () => session.debugMuleJump(),

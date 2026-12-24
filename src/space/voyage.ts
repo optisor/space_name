@@ -132,6 +132,12 @@ export class Voyage {
     out.setFromRotationMatrix(M.lookAt(ZERO, way, UP));
   }
 
+  /** The clock went on while she stood at the dock or circled. */
+  wait(time: number): void {
+    this.time = time;
+    if (this.mode !== 'fly' && this.mode !== 'arrive') this.hold();
+  }
+
   /** Off the dock, or out of orbit: from now on she flies free. */
   leave(): void {
     if (this.mode !== 'dock' && this.mode !== 'orbit') return;

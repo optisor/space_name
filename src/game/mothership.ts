@@ -1,5 +1,6 @@
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import type { PlanetData } from '../planetgen/generate';
+import { waterOf } from './baseCost';
 import type { Cargo } from './cargo';
 import { DescentMap, placeWords, type DescentPlaces } from './descentMap';
 import type { BlockIcons, Icons, OreIcons } from './itemIcons';
@@ -23,16 +24,46 @@ export function unloadLander(a: Aboard, from: 'hold' | 'locker', i: number, n: n
   return a[from].moveSome(i, n, a.stores);
 }
 
-export interface PlanetRow { id: string; bases: number }
+/** Turns water in the stores, ice and ore alike, into fuel until `room` t are made or none is left; returns t made. */
+export function fuelFromWater(stores: Cargo, room: number): number {
+  let made = 0;
+  for (let i = 0; i < stores.stacks.length;) {
+    const s = stores.stacks[i], share = waterOf(s.item, STORE_ORES), each = ((s.kg / s.count) * share) / 1000;
+    if (share <= 0 || room - made < each) {
+      i++;
+      continue;
+    }
+    const n = Math.min(s.count, Math.floor((room - made) / each + 1e-9)), all = n === s.count;
+    made += (stores.takeAt(i, n) * share) / 1000;
+    if (!all) i++;
+  }
+  return made;
+}
+/** t of water in the stores. */
+export const waterIn = (stores: Cargo): number => stores.stacks.reduce((n, s) => n + (s.kg * waterOf(s.item, STORE_ORES)) / 1000, 0);
+
+/** Moves every block and all ore (no equipment) from one store to the other. */
+export const moveGoods = (from: Cargo, to: Cargo): number => {
+  const kg = from.kg();
+  from.moveInto(to, true, (it) => it.kind !== 'item');
+  return kg - from.kg();
+};
+
+export interface Pictures { blocks: BlockIcons; ores: OreIcons; items: Icons }
+/** What her screen shows of herself, and may do with her. */
+export interface HerSelf { fuel: number; tank: number; reach: number; addFuel(t: number): void }
 export interface MothershipHost {
-  planets: PlanetRow[];
-  /** The planet's surface and what is yours there. */
+  /** The world she circles. */
+  planet: string;
+  name: string;
+  /** Its surface and what is yours there. */
   open(id: string): Promise<{ p: PlanetData; own: DescentPlaces }>;
   aboard: Aboard;
   crew: number;
-  /** Another planet is chosen: the picture behind shows it. */
-  onPlanet(type: PlanetTypeId): void;
-  pictures: { blocks: BlockIcons; ores: OreIcons; items: Icons };
+  her: HerSelf;
+  /** Something moved between the stores. */
+  changed(): void;
+  pictures: Pictures;
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -40,35 +71,74 @@ const typeOfId = (id: string) => PLANET_TYPES[id.split('-')[0] as PlanetTypeId];
 const css = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 const RANK = { block: 0, ore: 1, item: 2 } as const;
 const MAN = '<svg viewBox="0 0 20 24" width="17" height="20" aria-hidden="true"><path fill="#dfe6f2" d="M3 24v-6a7 5 0 0 1 14 0v6z"/><circle cx="10" cy="8" r="7" fill="#dfe6f2"/><rect x="5" y="5" width="10" height="6" rx="3" fill="#2d6f9c"/></svg>';
+const men = (n: number) => `<span class="crew" title="${n} of the crew alive">${MAN.repeat(n)}</span>`;
+const bar = (key: string) => `<div class="hold-bar" data-bar="${key}"><i></i></div>`;
+
+/** Fills a box with a picture for each stack; a click moves one, with Shift ten, a right click all of it. */
+function fillTiles<K extends string>(el: HTMLElement, pictures: Pictures, from: { cargo: Cargo; key: K }[], none: string, move: (key: K, i: number, n: number) => void): void {
+  const picture = (it: ItemKind): string =>
+    it.kind === 'block' ? pictures.blocks[it.material] ?? '' : it.kind === 'item' ? pictures.items[it.id] : pictures.ores[STORE_ORES[it.slot - 1]] ?? '';
+  const list = from.flatMap(({ cargo, key }) => cargo.stacks.map((s, i) => ({ s, i, key })));
+  list.sort((x, y) => RANK[x.s.item.kind] - RANK[y.s.item.kind] || itemName(x.s.item, STORE_ORES).localeCompare(itemName(y.s.item, STORE_ORES)));
+  el.innerHTML = list.map(({ s }) => {
+    const src = picture(s.item), name = itemName(s.item, STORE_ORES);
+    return `<button type="button" title="${esc(name)} · ${s.count} · ${formatMass(s.kg)}">${src ? `<img src="${src}" alt="">` : `<i style="background:${css(itemColour(s.item, STORE_ORES))}"></i>`}<b>${s.count}</b><small>${esc(name.replace(/ (block|ore)$/, ''))}</small></button>`;
+  }).join('') || `<p class="muted">${none}</p>`;
+  el.querySelectorAll<HTMLButtonElement>('button').forEach((b, n) => {
+    const { key, i } = list[n];
+    b.onclick = (e) => move(key, i, e.shiftKey ? 10 : 1);
+    b.oncontextmenu = (e) => {
+      e.preventDefault();
+      move(key, i, Infinity);
+    };
+  });
+}
+
+/** Her hold and her tank as two bars. */
+function drawHer(root: HTMLElement, stores: Cargo, her: HerSelf): void {
+  const set = (key: string, text: string, share: number) => {
+    root.querySelector(`[data-is="${key}"]`)!.textContent = text;
+    const b = root.querySelector<HTMLElement>(`[data-bar="${key}"]`)!;
+    b.classList.toggle('full', share > 1);
+    (b.firstElementChild as HTMLElement).style.width = `${Math.min(100, share * 100)}%`;
+  };
+  set('hold', `${formatMass(stores.kg())} of ${formatMass(stores.limitKg)}`, stores.kg() / stores.limitKg);
+  set('tank', `${Math.round(her.fuel)} of ${her.tank} t`, her.fuel / her.tank);
+}
 
 /**
- * The mothership's one screen (flight design, part 2): the planets, the chosen one from above with your bases, what is
- * in the stores, and what goes down with the lander. It fills the page's menu layer.
+ * The mothership's screen in orbit (flight design, part 2; space flight design): the world below from above with your
+ * bases, her hold and tank, what is in the stores, and what goes down with the shuttle. It fills the page's menu layer.
  */
 export class Mothership {
-  /** Down to a place on a planet. */
+  /** Down to a place on the world below. */
   onGo: (planetId: string, at: { x: number; z: number }) => void = () => {};
+  /** Out of orbit. */
+  onAway: () => void = () => {};
   onLeave: () => void = () => {};
   private readonly map: DescentMap;
-  private planet: string | null = null;
   private data: { p: PlanetData; own: DescentPlaces } | null = null;
-  private token = 0;
 
-  constructor(private readonly root: HTMLElement, private readonly host: MothershipHost, first: string | null, note: string) {
+  constructor(private readonly root: HTMLElement, private readonly host: MothershipHost, note: string) {
+    const s = typeOfId(host.planet)?.surface ?? [0x888888, 0x888888, 0x888888, 0x888888];
     root.innerHTML = `<div class="panel ship">
-      <div class="ship-top"><h1>The mothership</h1><span class="crew" title="${host.crew} of the crew alive">${MAN.repeat(host.crew)}</span>
+      <div class="ship-top"><h1>The mothership</h1>${men(host.crew)}
         <p class="muted" data-note></p><button type="button" class="link" data-leave>Save and leave</button></div>
       <div class="ship-cols">
-        <div class="ship-planets">${host.planets.map((r) => {
-          const t = typeOfId(r.id), s = t?.surface ?? [0x888888, 0x888888, 0x888888, 0x888888];
-          return `<button type="button" data-planet="${esc(r.id)}"><i style="background:radial-gradient(circle at 32% 30%, ${css(s[3])}, ${css(s[2])} 35%, ${css(s[1])} 62%, #05060c 98%)"></i><span><b>${esc(t?.name ?? r.id)}</b><small>${esc(r.id.split('-')[1] ?? '')}${r.bases ? ` · <em>${r.bases === 1 ? 'your base' : `${r.bases} bases`}</em>` : ''}</small></span></button>`;
-        }).join('') || '<p class="muted">No planets yet. Generate one in the viewer, or run "npm run gen".</p>'}</div>
+        <div class="ship-her">
+          <i class="ball" style="background:radial-gradient(circle at 32% 30%, ${css(s[3])}, ${css(s[2])} 35%, ${css(s[1])} 62%, #05060c 98%)"></i>
+          <b>${host.planet.startsWith('asteroid') ? 'Beside the asteroid' : `In orbit of ${esc(host.name)}`}</b>
+          <h3>Her hold <span class="muted" data-is="hold"></span></h3>${bar('hold')}
+          <h3>Her tank <span class="muted" data-is="tank"></span></h3>${bar('tank')}
+          <button type="button" class="her-does" data-water></button>
+          <button type="button" class="her-does away" data-away>Leave orbit<small>Fly her to the station or another world</small></button>
+        </div>
         <div class="zone-map"><canvas></canvas><p class="map-wait" data-wait>Reading the map…</p></div>
         <div class="ship-side">
           <b data-name></b><p class="muted" data-line></p><p data-ground></p>
           <button type="button" class="go" data-go disabled>Go down here</button>
           <h3>In the stores <span class="muted">click to load · Shift 10 · right-click all</span></h3><div class="tiles" data-stores></div>
-          <h3>On the lander <span class="muted" data-hold></span></h3><div class="hold-bar"><i data-bar></i></div><div class="tiles" data-lander></div>
+          <h3>On the shuttle <span class="muted" data-is="lander"></span></h3>${bar('lander')}<div class="tiles" data-lander></div>
         </div>
       </div></div>`;
     root.hidden = false;
@@ -77,13 +147,19 @@ export class Mothership {
     this.map = new DescentMap(this.q<HTMLCanvasElement>('canvas'));
     this.map.onPick = () => this.words();
     this.q<HTMLButtonElement>('[data-leave]').onclick = () => this.onLeave();
-    this.q<HTMLButtonElement>('[data-go]').onclick = () => {
-      if (this.planet && this.data) this.onGo(this.planet, this.map.at);
+    this.q<HTMLButtonElement>('[data-away]').onclick = () => this.onAway();
+    this.q<HTMLButtonElement>('[data-water]').onclick = () => {
+      const t = fuelFromWater(host.aboard.stores, host.her.tank - host.her.fuel);
+      host.her.addFuel(t);
+      this.q('[data-note]').textContent = `${Math.round(t)} t of water became fuel.`;
+      this.host.changed();
+      this.tiles();
     };
-    root.querySelectorAll<HTMLButtonElement>('[data-planet]').forEach((b) => (b.onclick = () => void this.choose(b.dataset.planet!)));
+    this.q<HTMLButtonElement>('[data-go]').onclick = () => {
+      if (this.data) this.onGo(host.planet, this.map.at);
+    };
     this.tiles();
-    const start = host.planets.find((r) => r.id === first) ?? host.planets.find((r) => r.bases) ?? host.planets[0];
-    if (start) void this.choose(start.id);
+    void this.read();
   }
 
   private q<E extends HTMLElement = HTMLElement>(s: string): E {
@@ -95,27 +171,20 @@ export class Mothership {
     this.map.choose(px, py);
   }
 
-  async choose(id: string): Promise<void> {
-    const token = ++this.token;
-    this.planet = id;
-    this.data = null;
-    this.root.querySelectorAll<HTMLElement>('[data-planet]').forEach((b) => b.classList.toggle('on', b.dataset.planet === id));
-    this.q<HTMLButtonElement>('[data-go]').disabled = true;
-    this.q('[data-wait]').hidden = false;
-    this.q('[data-wait]').textContent = 'Reading the map…';
+  private async read(): Promise<void> {
+    const here = this.q('.ship');
     this.map.set(null, { sites: [], wrecks: [] });
-    this.host.onPlanet(id.split('-')[0] as PlanetTypeId);
     try {
-      const d = await this.host.open(id);
-      // Another planet was chosen meanwhile, or the screen is gone.
-      if (token !== this.token || !this.root.querySelector('.ship')) return;
+      const d = await this.host.open(this.host.planet);
+      // The screen is gone, or is another one by now.
+      if (!this.root.contains(here)) return;
       this.data = d;
       this.map.set(d.p, d.own);
       this.q('[data-wait]').hidden = true;
       this.q<HTMLButtonElement>('[data-go]').disabled = false;
       this.words();
     } catch (err) {
-      if (token === this.token && this.root.querySelector('.ship')) this.q('[data-wait]').textContent = `This planet could not be read: ${err instanceof Error ? err.message : String(err)}`;
+      if (this.root.contains(here)) this.q('[data-wait]').textContent = `This world could not be read: ${err instanceof Error ? err.message : String(err)}`;
     }
   }
 
@@ -123,45 +192,85 @@ export class Mothership {
     if (!this.data) return;
     const w = placeWords(this.data.p, this.data.own, this.map.at), g = this.q('[data-ground]');
     this.q('[data-name]').textContent = w.name;
-    this.q('[data-line]').textContent = w.line || `${typeOfId(this.data.p.meta.id)?.name ?? ''} · gravity ${typeOfId(this.data.p.meta.id)?.gravity ?? '?'} m/s²`;
+    this.q('[data-line]').textContent = w.line || `${this.host.name} · gravity ${typeOfId(this.data.p.meta.id)?.gravity ?? '?'} m/s²`;
     g.textContent = w.ground;
     g.style.color = w.colour;
   }
 
-  private picture(it: ItemKind): string {
-    const k = this.host.pictures;
-    return it.kind === 'block' ? k.blocks[it.material] ?? '' : it.kind === 'item' ? k.items[it.id] : k.ores[STORE_ORES[it.slot - 1]] ?? '';
-  }
-
   private tiles(): void {
-    const a = this.host.aboard;
-    const fill = (el: HTMLElement, from: { cargo: Cargo; key: 'stores' | 'hold' | 'locker' }[], none: string) => {
-      const list = from.flatMap(({ cargo, key }) => cargo.stacks.map((s, i) => ({ s, i, key })));
-      list.sort((x, y) => RANK[x.s.item.kind] - RANK[y.s.item.kind] || itemName(x.s.item, STORE_ORES).localeCompare(itemName(y.s.item, STORE_ORES)));
-      el.innerHTML = list.map(({ s, i, key }) => {
-        const src = this.picture(s.item), name = itemName(s.item, STORE_ORES);
-        return `<button type="button" data-from="${key}" data-i="${i}" title="${esc(name)} · ${s.count} · ${formatMass(s.kg)}">${src ? `<img src="${src}" alt="">` : `<i style="background:${css(itemColour(s.item, STORE_ORES))}"></i>`}<b>${s.count}</b><small>${esc(name.replace(/ (block|ore)$/, ''))}</small></button>`;
-      }).join('') || `<p class="muted">${none}</p>`;
-      el.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
-        const go = (n: number) => this.move(b.dataset.from as 'stores' | 'hold' | 'locker', Number(b.dataset.i), n);
-        b.onclick = (e) => go(e.shiftKey ? 10 : 1);
-        b.oncontextmenu = (e) => {
-          e.preventDefault();
-          go(Infinity);
-        };
-      });
-    };
-    fill(this.q('[data-stores]'), [{ cargo: a.stores, key: 'stores' }], 'Nothing yet. What you bring up in the hold comes here.');
-    fill(this.q('[data-lander]'), [{ cargo: a.hold, key: 'hold' }, { cargo: a.locker, key: 'locker' }], 'Empty');
-    this.q('[data-hold]').textContent = `hold ${formatMass(a.hold.kg())} of ${formatMass(a.hold.limitKg)}`;
-    this.q('[data-bar]').style.width = `${Math.min(100, (100 * a.hold.kg()) / a.hold.limitKg)}%`;
+    const { aboard: a, her, pictures } = this.host, move = (from: 'stores' | 'hold' | 'locker', i: number, n: number) => this.move(from, i, n);
+    fillTiles(this.q('[data-stores]'), pictures, [{ cargo: a.stores, key: 'stores' }], 'Nothing yet. What you bring up in the hold comes here.', move);
+    fillTiles(this.q('[data-lander]'), pictures, [{ cargo: a.hold, key: 'hold' }, { cargo: a.locker, key: 'locker' }], 'Empty', move);
+    drawHer(this.root, a.stores, her);
+    this.q('[data-is="lander"]').textContent = `hold ${formatMass(a.hold.kg())} of ${formatMass(a.hold.limitKg)}`;
+    this.q('[data-bar="lander"] i').style.width = `${Math.min(100, (100 * a.hold.kg()) / a.hold.limitKg)}%`;
+    const w = waterIn(a.stores), b = this.q<HTMLButtonElement>('[data-water]'), room = her.tank - her.fuel;
+    b.innerHTML = `Make fuel from water<small>${w < 0.05 ? 'Bring up ice or water ore' : room < 1 ? 'The tank is full' : `${formatMass(w * 1000)} of it aboard`}</small>`;
+    b.disabled = w < 0.05 || room < 1;
   }
 
   private move(from: 'stores' | 'hold' | 'locker', i: number, n: number): void {
-    const a = this.host.aboard;
+    const a = this.host.aboard, note = this.q('[data-note]');
     if (from === 'stores') {
-      if (loadLander(a, i, n).full) this.q('[data-note]').textContent = 'The hold is full.';
-    } else unloadLander(a, from, i, n);
+      if (loadLander(a, i, n).full) note.textContent = "The shuttle's hold is full.";
+    } else {
+      const want = Math.min(n, a[from].stacks[i]?.count ?? 0);
+      if (unloadLander(a, from, i, n) < want) note.textContent = 'Her hold is full.';
+    }
+    this.host.changed();
     this.tiles();
+  }
+}
+
+export interface StationHost { stores: Cargo; station: Cargo; crew: number; her: HerSelf; changed(): void; pictures: Pictures }
+
+/** Docked at the station (space flight design, part 3): what is in her hold, what lies here, and the way out. */
+export class StationScreen {
+  onAway: () => void = () => {};
+  onLeave: () => void = () => {};
+
+  constructor(private readonly root: HTMLElement, private readonly host: StationHost, note: string) {
+    root.innerHTML = `<div class="panel ship station">
+      <div class="ship-top"><h1>Docked at the station</h1>${men(host.crew)}
+        <p class="muted" data-note></p><button type="button" class="link" data-leave>Save and leave</button></div>
+      <div class="dock-cols">
+        <div><h3>In her hold <span class="muted" data-is="hold"></span></h3>${bar('hold')}<div class="tiles" data-stores></div>
+          <button type="button" class="her-does" data-all>Unload everything<small>Blocks and ore; equipment stays aboard</small></button></div>
+        <div><h3>At the station <span class="muted" data-is="station"></span></h3><div class="tiles" data-station></div>
+          <p class="muted">Click to move one · Shift 10 · right-click all</p></div>
+        <div><h3>Her tank <span class="muted" data-is="tank"></span></h3>${bar('tank')}
+          <button type="button" class="go" data-away>Undock and fly</button></div>
+      </div></div>`;
+    root.hidden = false;
+    root.classList.add('clear');
+    this.q('[data-note]').textContent = note;
+    this.q<HTMLButtonElement>('[data-leave]').onclick = () => this.onLeave();
+    this.q<HTMLButtonElement>('[data-away]').onclick = () => this.onAway();
+    this.q<HTMLButtonElement>('[data-all]').onclick = () => {
+      const kg = moveGoods(host.stores, host.station);
+      this.q('[data-note]').textContent = `${formatMass(kg)} unloaded.`;
+      host.changed();
+      this.tiles();
+    };
+    this.tiles();
+  }
+
+  private q<E extends HTMLElement = HTMLElement>(s: string): E {
+    return this.root.querySelector<E>(s)!;
+  }
+
+  private tiles(): void {
+    const { stores, station, her, pictures } = this.host;
+    const move = (from: Cargo, to: Cargo) => (_: string, i: number, n: number) => {
+      const want = Math.min(n, from.stacks[i]?.count ?? 0);
+      if (from.moveSome(i, n, to) < want) this.q('[data-note]').textContent = 'Her hold is full.';
+      this.host.changed();
+      this.tiles();
+    };
+    fillTiles(this.q('[data-stores]'), pictures, [{ cargo: stores, key: 'hold' }], 'Empty', move(stores, station));
+    fillTiles(this.q('[data-station]'), pictures, [{ cargo: station, key: 'station' }], 'Nothing yet', move(station, stores));
+    drawHer(this.root, stores, her);
+    this.q('[data-is="station"]').textContent = formatMass(station.kg());
+    this.q<HTMLButtonElement>('[data-all]').disabled = stores.stacks.every((s) => s.item.kind === 'item');
   }
 }

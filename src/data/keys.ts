@@ -29,3 +29,30 @@ export function keyAction(code: string): Action | null {
   for (const [a, codes] of Object.entries(KEYS)) if ((codes as readonly string[]).includes(code)) return a as Action;
   return null;
 }
+
+/** The mothership's own keys, while she is flown (space flight design). */
+export const SPACE_KEYS = {
+  engine: ['KeyW'],
+  back: ['KeyS'],
+  left: ['KeyA'],
+  right: ['KeyD'],
+  up: ['Space'],
+  down: ['KeyC'],
+  noseUp: ['ArrowUp'],
+  noseDown: ['ArrowDown'],
+  noseLeft: ['ArrowLeft'],
+  noseRight: ['ArrowRight'],
+  rollLeft: ['KeyQ'],
+  rollRight: ['KeyE'],
+  target: ['Tab'],
+  outside: ['KeyV'],
+  time: ['KeyT'],
+  tug: ['KeyG'],
+} as const;
+
+export type SpaceAction = keyof typeof SPACE_KEYS;
+
+export function spaceAction(code: string): SpaceAction | null {
+  for (const [a, codes] of Object.entries(SPACE_KEYS)) if ((codes as readonly string[]).includes(code)) return a as SpaceAction;
+  return null;
+}
