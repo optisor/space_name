@@ -982,7 +982,7 @@ export class GameSession {
   /** The model of the ship that flies, in place of the one before; the flame hangs from it. */
   private buildShip(): void {
     const old: THREE.Object3D | null = this.landerModel, lander = buildLander(this.ship.id, this.ship.parts), F = this.flightScene!;
-    lander.add(F.flame);
+    lander.add(F.flame, F.jets);
     F.setShip(this.ship.id);
     setLegs(lander, this.ship.bent);
     if (old) {
@@ -4760,6 +4760,7 @@ export class GameSession {
     if (!h) return;
     const inside = this.aboard && !this.outsideView();
     this.flightScene?.update(dt, f, this.ship.marks, this.heightNow);
+    this.flightScene?.showJets(f.flight.steer, this.clock);
     this.engineSound.set(dt > 0 ? f.flight.throttle : 0, inside);
     this.onFlight(f.mode === 'up' ? f.view : null, inside ? this.seatLook.yaw : this.chase.yaw, inside);
   }

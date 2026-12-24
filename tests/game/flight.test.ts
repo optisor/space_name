@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLANET_TYPE_IDS, PLANET_TYPES, type PlanetTypeId } from '../../src/data/planetTypes';
-import { SHIPS } from '../../src/data/ships';
+import { NO_PARTS, SHIPS, shipSpec } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
 import { enginePush, escaped, Flight, fuelToLeave, judge, NO_FLIGHT_INPUT, tankSeconds, type FlightInput, type FlightWorld, type Touch } from '../../src/game/flight';
 import { TestPilot } from './testPilot';
@@ -123,6 +123,40 @@ describe('flying', () => {
     f.fuel = 0;
     hold(f, world('moon'), { engine: true }, 2);
     expect(f.landed).toBe(true);
+  });
+  it('tells how much each spin is still changing, for the small jets', () => {
+    const f = new Flight(shipSpec('basic', { ...NO_PARTS(), steering: 1 })), w = world('moon');
+    f.landed = false;
+    f.y = 500;
+    hold(f, w, { engine: true }, 1);
+    hold(f, w, { engine: true, forward: 1, left: 1 }, DT);
+    expect(f.steer.f).toBeGreaterThan(0.5);
+    expect(f.steer.y).toBeGreaterThan(0.5);
+    expect(f.steer.r).toBeCloseTo(0, 6);
+    hold(f, w, { engine: true, forward: 1, left: 1 }, 3);
+    expect(f.steer.f).toBeCloseTo(0, 3);
+    expect(f.steer.y).toBeCloseTo(0, 3);
+    // Let go: the steering help brings the spin back.
+    hold(f, w, { engine: true }, DT);
+    expect(f.steer.f).toBeLessThan(-0.5);
+    expect(f.steer.y).toBeLessThan(-0.5);
+    for (const k of [f.steer.f, f.steer.r, f.steer.y]) expect(Math.abs(k)).toBeLessThanOrEqual(1);
+  });
+  it('steers nothing with no fuel, or on the ground', () => {
+    const f = new Flight(S), w = world('moon'), none = { f: 0, r: 0, y: 0 };
+    hold(f, w, { forward: 1, right: 1, left: 1 }, 0.5);
+    expect(f.steer).toEqual(none);
+    f.landed = false;
+    f.y = 500;
+    hold(f, w, { engine: true, forward: 1 }, DT);
+    expect(f.steer.f).toBeGreaterThan(0);
+    f.fuel = 0;
+    hold(f, w, { engine: true, forward: 1, right: 1, left: 1 }, 0.5);
+    expect(f.steer).toEqual(none);
+    f.fuel = 1;
+    hold(f, w, { engine: true, forward: 1 }, DT);
+    f.rest({ x: 0, y: 0, z: 0 }, 0);
+    expect(f.steer).toEqual(none);
   });
   it('steps the same at 60 and 20 pictures a second', () => {
     const go = (dt: number) => {
