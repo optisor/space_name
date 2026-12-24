@@ -1,6 +1,7 @@
 import { hash3, mulberry32 } from '../core/random';
 import type { PlanetTypeId } from '../data/planetTypes';
 import { TUNING as T } from '../data/tuning';
+import type { Place } from './realSky';
 
 const S = T.sky;
 
@@ -37,6 +38,8 @@ export interface SkyBody {
   nodeDays: number;
 }
 export interface StarSystem {
+  /** Set for a world of the real system: its bodies are its neighbours, and stand where those are. */
+  place?: Place;
   suns: Star[];
   bodies: SkyBody[];
   /** Whether this world is a moon (it has a fixed parent planet in its sky). */

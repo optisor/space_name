@@ -83,6 +83,27 @@ export const TUNING = {
     msAir: 5,                // ms of a picture it may take while you fly
     msGround: 9,             // and while you stand
   },
+  // Flying the mothership (space flight design): km, km/s, s and t.
+  voyage: {
+    dry: 700, fuel: 700,     // t, empty, and in her full tank
+    hold: 400_000,           // kg her hold takes
+    push: 14,                // t·km/s² her engine gives: 10 m/s² with a full tank and no cargo
+    exhaust: 22,             // km/s: a full tank is good for 15 km/s empty, 11 with a full hold
+    side: 0.0006,            // km/s² of the small pushes (they burn too)
+    turn: [0.36, 0.5],       // rad/s she turns and rolls at while a key is held
+    turnEase: 2.2,           // 1/s she comes to that, and stops again
+    orbit: 1.55,             // world radii from its middle she circles at
+    warps: [1, 4, 16] as number[],      // times as fast the clock may run while she drifts
+    warpOut: 12,             // s before braking, times the speed of time, from which it is normal again
+    step: 0.25,              // s, longest step of the sums
+    ahead: 1500,             // s of the way ahead drawn on the map
+    lookEvery: 0.15,         // s between looks ahead
+    arrive: [9, 7],          // s that going into orbit and docking take
+    tug: 1200,               // s the station's tug takes to bring her home
+    saveEvery: 5,            // s between saves on the way
+    sunLift: 0.21,           // rad the sun stands over the plane of the orbits
+    stepSeen: 0.1,           // s of a picture at most
+  },
   // The lander's loading port (logistics design, 1): a chute on a short post beside the lander, part of it.
   loadingPort: {
     offset: 2.8,            // m from the lander's middle along +x to the port's middle: clear of the door and ladder (+z), the feet (2 m out on the diagonals) and the builder unit (6 m out on +z)

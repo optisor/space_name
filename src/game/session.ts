@@ -20,7 +20,8 @@ import { type RecipeId } from '../data/recipes';
 import { material, seals } from '../geology/materials';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
-import { makeSystem, type StarSystem } from '../sky/system';
+import { realSky, shiftForParent } from '../sky/realSky';
+import type { StarSystem } from '../sky/system';
 import { forecastChip, forecastLines, spaceNow, type Space } from '../weather/forecast';
 import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
 import { eruptionOf, frostOf, geyserAt, type SpaceKind } from '../weather/space';
@@ -979,7 +980,14 @@ export class GameSession {
     this.sinceBaseScreens = Infinity;
     this.screensRev = this.screensBaseRev = -1;
     this.screenAimed = null;
-    this.skySys = makeSystem(p.meta.seed, typeOf(p).id, this.pad);
+    const sky = (offset: number) => realSky(p.meta.id, p.meta.seed, typeOf(p).id, this.pad, offset);
+    this.skySys = sky(g.sky.offset);
+    if (!g.sky.real) {
+      // Its parent hangs in the sky for ever: over the base, not under it. A first landing stays by day.
+      const by = shiftForParent(this.skySys, !saved.ground);
+      if (by) this.skySys = sky(g.sky.offset + by);
+      g.sky = { ...g.sky, offset: g.sky.offset + by, real: true };
+    }
     this.skyClock = Math.max(0, this.time + g.sky.offset);
     this.skyNow = skyAt(this.skySys, this.skyClock, newSkyNow(this.skySys));
     this.sunOverride = null;
@@ -1835,6 +1843,7 @@ export class GameSession {
     if (!sys || !Number.isFinite(hour)) return this.skyClock;
     const day = Math.floor(this.skyClock / sys.dayLength) * sys.dayLength;
     this.skyClock = day + ((((hour - sys.landHour) % 24) + 24) % 24) / 24 * sys.dayLength;
+    if (sys.place) sys.place.offset = this.skyClock - this.time;
     if (this.skyNow) this.scene.setSky(skyAt(sys, this.skyClock, this.skyNow), this.weatherNow, this.skyClock);
     this.lastSkyChipAt = -Infinity;
     return this.skyClock;
@@ -5517,7 +5526,7 @@ export class GameSession {
     decodeSite(JSON.parse(k.json));
     return encodeGround({
       v: 1, sites: [], active: Math.max(0, list.indexOf(k)), drops: this.scene.savedDrops(), groundItems: this.groundItems.saved(), wrecks: this.ship.wrecks,
-      sky: { offset: this.skyClock - this.time, pad: this.pad }, decor: this.scene.decor?.state,
+      sky: { offset: this.skyClock - this.time, pad: this.pad, real: true }, decor: this.scene.decor?.state,
     }, list.map((s) => (s.json ??= encodeSite(s))));
   }
 

@@ -1,4 +1,5 @@
 import { TUNING as T } from '../data/tuning';
+import { seeBodies } from './realSky';
 import type { SkyBody, Star, StarSystem } from './system';
 
 const S = T.sky;
@@ -22,6 +23,9 @@ export interface BodyNow {
   height: number;
   /** Share of its disc lit by the main sun, 0 (new) to 1 (full). */
   lit: number;
+  /** Its angular radius now, rad, and how far it is, km (0 for a made up one). */
+  radius: number;
+  far: number;
 }
 export interface SkyNow {
   hour: number;
@@ -65,7 +69,7 @@ export function newSkyNow(sys: StarSystem): SkyNow {
   return {
     hour: 0, night: 0, solar: 0,
     suns: sys.suns.map((star) => ({ star, dir: [0, 1, 0] as Vec3, height: 0, covered: 0, light: 0 })),
-    bodies: sys.bodies.map((body) => ({ body, dir: [0, 1, 0] as Vec3, height: 0, lit: 0 })),
+    bodies: sys.bodies.map((body) => ({ body, dir: [0, 1, 0] as Vec3, height: 0, lit: 0, radius: body.radius, far: 0 })),
   };
 }
 
@@ -85,9 +89,11 @@ export function skyAt(sys: StarSystem, clock: number, out: SkyNow = newSkyNow(sy
   }
   const main = out.suns[0].dir;
   let night = S.starlight;
+  if (sys.place) seeBodies(sys, clock, out.bodies, (b, behind, dec) => skyDir(sunHa + behind, dec, sys.latitude, b.dir));
   for (let i = 0; i < out.bodies.length; i++) {
     const b = out.bodies[i], B = b.body;
-    if (B.fixed) skyDir(B.fixed.ha, B.fixed.dec, sys.latitude, b.dir);
+    if (sys.place) b.height = b.dir[1];
+    else if (B.fixed) skyDir(B.fixed.ha, B.fixed.dec, sys.latitude, b.dir);
     else {
       const ph = B.phase0 + (days / B.period) * TAU;
       const node = B.node0 + (days / B.nodeDays) * TAU;
@@ -95,14 +101,14 @@ export function skyAt(sys: StarSystem, clock: number, out: SkyNow = newSkyNow(sy
     }
     b.height = b.dir[1];
     b.lit = (1 - (main[0] * b.dir[0] + main[1] * b.dir[1] + main[2] * b.dir[2])) / 2;
-    if (b.height > 0) night += b.lit * B.albedo * B.radius * B.radius * S.nightK * Math.min(1, b.height / 0.1);
+    if (b.height > 0) night += b.lit * B.albedo * b.radius * b.radius * S.nightK * Math.min(1, b.height / 0.1);
   }
   out.night = Math.min(S.nightMax, night);
   let solar = 0;
   for (let i = 0; i < out.suns.length; i++) {
     const s = out.suns[i];
     let covered = 0;
-    for (let j = 0; j < out.bodies.length; j++) covered += discCover(s.star.radius, out.bodies[j].body.radius, angle(s.dir, out.bodies[j].dir));
+    for (let j = 0; j < out.bodies.length; j++) covered += discCover(s.star.radius, out.bodies[j].radius, angle(s.dir, out.bodies[j].dir));
     s.covered = Math.min(1, covered);
     const fade = Math.max(0, Math.min(1, s.height / S.horizonFade));
     s.light = s.height > 0 ? s.star.brightness * fade * (1 - s.covered) : 0;

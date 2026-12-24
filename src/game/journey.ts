@@ -59,8 +59,11 @@ export interface GroundRecord {
   groundItems: SavedGroundItem[];
   decor?: DecorState;
   wrecks: Wreck[];
-  /** This planet's sky clock is the journey's plus `offset`; `pad` is the landing zone its sky is drawn for. */
-  sky: { offset: number; pad: number };
+  /**
+   * This planet's sky clock is the journey's plus `offset`; `pad` is the landing zone its sky is drawn for. `real`: its
+   * clock has been set for the sky with the worlds one can fly to; older grounds have not.
+   */
+  sky: { offset: number; pad: number; real?: true };
 }
 
 const text = (j: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(j));
@@ -128,13 +131,13 @@ export function encodeGround(r: GroundRecord, sites: readonly string[] = r.sites
 /** Rebuilds a ground, checking every field; throws 'Ground is corrupt' on anything wrong. */
 export function decodeGround(bytes: Uint8Array): GroundRecord {
   try {
-    const o = read(bytes), sky = o.sky as { offset?: unknown; pad?: unknown } | null;
+    const o = read(bytes), sky = o.sky as { offset?: unknown; pad?: unknown; real?: unknown } | null;
     if (!Array.isArray(o.sites) || !Array.isArray(o.wrecks)) throw new Error('lists');
     const sites = o.sites.map(decodeSite), active = num(o.active);
     if (!Number.isInteger(active) || active < 0 || (active > 0 && active >= sites.length)) throw new Error('active');
     return {
       v: 1, sites, active, drops: savedDrops(o.drops), groundItems: savedGroundItems(o.groundItems), wrecks: o.wrecks.map(wreckOf),
-      sky: { offset: num(sky?.offset), pad: Math.max(0, Math.round(num(sky?.pad))) }, ...(o.decor === undefined ? {} : decorOf(o.decor)),
+      sky: { offset: num(sky?.offset), pad: Math.max(0, Math.round(num(sky?.pad))), ...(sky?.real === true ? { real: true as const } : {}) }, ...(o.decor === undefined ? {} : decorOf(o.decor)),
     };
   } catch (e) {
     throw new Error(`Ground is corrupt: ${(e as Error).message}`);

@@ -187,7 +187,9 @@ export class SkyView {
       const mesh = this.bodies[i];
       mesh.visible = b.height > -0.3 && seen > 0.01;
       if (!mesh.visible) return;
-      this.place(mesh, cam, b.dir, b.body.radius, b.body.rings ? 2.4 : 1);
+      // The nearer of two is drawn over the other.
+      mesh.renderOrder = SKY_GROUP_ORDER - b.far * 1e-5;
+      this.place(mesh, cam, b.dir, b.radius, b.body.rings ? 2.4 : 1);
       const u = (mesh.material as THREE.ShaderMaterial).uniforms;
       // The main sun's direction in the disc's own frame: x right, y up, z toward the camera.
       this.inv.copy(mesh.quaternion).invert();
@@ -197,7 +199,7 @@ export class SkyView {
       if (this.dome) dark.copy(sky);
       else dark.setHex(0x05060a);
       // Covering the main sun it is a dark disc with a bright edge (an eclipse), the more so the more it covers.
-      const d = b.dir, near = d[0] * main[0] + d[1] * main[1] + d[2] * main[2] > Math.cos(b.body.radius + now.suns[0].star.radius);
+      const d = b.dir, near = d[0] * main[0] + d[1] * main[1] + d[2] * main[2] > Math.cos(b.radius + now.suns[0].star.radius);
       const cover = near ? now.suns[0].covered : 0;
       dark.multiplyScalar(1 - 0.8 * cover);
       (u.uRim.value as THREE.Color).setHex(b.body.kind === 'moon' ? 0xfff4e0 : LOW_SUN).multiplyScalar(cover * cover);
