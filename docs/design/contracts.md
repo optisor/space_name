@@ -1,0 +1,91 @@
+# Contracts
+
+Date: 2026-12-24
+Status: designed
+Storyboard: [contracts-mockup.html](../storyboards/contracts-mockup.html), answers in
+[contracts.json](../storyboards/answers/contracts.json). Builds on [ships-and-money.md](ships-and-money.md) and
+[space-flight.md](space-flight.md).
+
+Others at the station have work for you: bring goods, build something, fetch what they lost. They pay better than the
+market.
+
+## Answers this follows
+
+| Question | Answer |
+|---|---|
+| Where | A board in the station's bay. The user: "I want to expend the station to the point were i can walk around it and interact with npcs" |
+| Kinds | Goods, building, and rescue |
+| Time | Plenty of it; late work pays less, never nothing |
+| Stars | On time earns one, dropping loses one; more stars open bigger, better paid work |
+| At once | Up to three, "as long as they are all on the same planet" |
+| Pay | Mostly money, now and then a thing |
+
+People and more rooms are a later feature. Everything the answers don't settle is a ruling, open to change.
+
+## The board
+
+- It hangs on the wall beside the door: eight cards, and three places for what you have taken on.
+- A card is a picture: the thing, how much, the world, the pay, the time and the stars it needs.
+- E takes a card. E at one you have hands it over when it is done. X gives it up, and asks for a second press.
+- Each place gets a new card every hour of play, not all at the same moment. The cards follow from the journey and its
+  clock alone, so they are the same after a reload.
+- The first place always has a small load of common ore that lies on the surface of a near world. When it is taken, a
+  new one hangs there at once. So there is always work for someone with nothing.
+- Half of the cards name the same world for some hours, or three at once on one world would hardly ever come together.
+
+## Goods
+
+- Ore, bricks, glass or cut stone. Hand them over from her hold or the station's store; what you had before counts.
+- Only what the world really has. Every world was measured: ore within 12 m of the surface may be on any card, ore
+  deeper down or rarely found only on those from four stars.
+- The two gas giants have next to no ore near the surface, so their goods are bricks and glass.
+
+## Building
+
+- **A solar field:** panels and batteries within 20 m of a marked place, joined by wires.
+- **A lit pad:** a square of level ground with pole lamps that burn. Level is within 25 cm over the whole square.
+- It is made of your own machines. When it is done, what stands within the mark is the client's: it stays, and cannot be
+  taken back or moved.
+
+## Rescue
+
+- **A wreck's load:** ore from a wreck at a marked place, brought to the station. You must have been at the wreck. The
+  load is ordinary ore: should you lose it, as much of the same will do.
+- **A stranded miner:** E and they walk after you; E again beside the mule and they ride on it. Near the shuttle they
+  climb in. They need no seat, or the first shuttle could not fetch them.
+- A crash never kills the miner: they wait at the wreck. When the pilot who led them dies, they wait where they are.
+
+## Time, pay and stars
+
+- Time runs on the journey's clock: two hours, more for a far world and for much work. A trip there and back takes 10 to
+  20 minutes.
+- Late, the pay falls evenly to half over as long again, and stays there.
+- **Goods** pay a third over the day's price before your own sales, plus a fee for the trip. **Building** pays a third
+  over the machines' price, plus a fee. **Rescue** pays a fee.
+- **Why a fee:** a third over alone makes a first load of iron worth 40 cr and 300 t of bricks 800, less than the trip
+  is worth to anyone. The fee grows with the stars: 60, 120, 250, 500, 1,000, 2,000 cr.
+- **A thing instead of money** on about one card in six: gear, machines, or a part for the shuttle that flies. Late, or
+  when that shuttle cannot take the part, its worth is paid in money by the same rule.
+- Stars go from 0 to 5. On time gives one, late none, giving up takes one.
+
+## Seeing it
+
+- In the bay on the board; at the station and in orbit as pictures with progress and time left; on the map of the world
+  as a mark; on the ground as an arrow, a marker, and a line with progress and time.
+
+## Parts of the work
+
+1. The work itself, apart from any picture: cards, taking, time, pay, stars, the save.
+2. The board in the bay; goods.
+3. Building.
+4. Rescue.
+5. Seeing it in orbit and on the ground.
+
+## Tests
+
+- Every card ever shown can be done; a new journey always has one it can do.
+- Three at most, all on one world; pay over time; stars.
+- Goods are never lost or counted twice.
+- A building is seen when it stands, and stays.
+- Both rescues, with a crash and a death on the way.
+- Save and reload in every state; a save from before has an empty record.
