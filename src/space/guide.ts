@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
-import { MAIN_ID, posAt, velAt } from './system';
+import { MAIN_ID, posAt, velAt, type Body } from './system';
 import type { Hands, Voyage } from './voyage';
 
 const V = T.voyage;
@@ -11,7 +11,7 @@ export interface Need { dir: THREE.Vector3; size: number }
 /** km/s: with less than this to push she is on course. */
 export const ON_COURSE: number = V.onCourse;
 
-const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), G = new THREE.Vector3(), U = new THREE.Vector3(), Q = new THREE.Quaternion();
+const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), G = new THREE.Vector3(), H = new THREE.Vector3(), U = new THREE.Vector3(), Q = new THREE.Quaternion();
 
 /** What she lacks of the way she should be going, closing on the target at `cruise` km/s at most and round any world in the way. */
 export function need(y: Voyage, cruise: number, out: Need = { dir: new THREE.Vector3(), size: 0 }): Need {
@@ -31,10 +31,48 @@ export function need(y: Voyage, cruise: number, out: Need = { dir: new THREE.Vec
   }
   // Fast while far away, slower near it, so that she can be caught there.
   const room = Math.max(0, d - to.cap * 0.75), want = Math.min(cruise, Math.sqrt(2 * y.push * 0.62 * room) + to.capV * 0.5);
-  out.dir.copy(U).setLength(want).sub(C.subVectors(y.v, B));
+  // The way she should be going, less what of it would take her into a world.
+  out.dir.copy(U).setLength(want).add(B);
+  for (const b of y.bodies) if (b.R) spare(y, b, out.dir);
+  out.dir.sub(y.v);
   out.size = out.dir.length();
   out.dir.normalize();
+  const hit = y.way.hit;
+  if (hit && y.way.hitIn < V.danger) keepOff(y, hit, out);
   return out;
+}
+
+/**
+ * Her way with the engine off ends on `b`, and soon. When she could hardly still stop: out from it, and on round it the way
+ * she goes. While she easily can, the push worked out above stands, as taking it over only holds her back over the world
+ * (to fly into it, or be caught by it); but for a world she is not bound for, it is never left too small to be seen.
+ */
+function keepOff(y: Voyage, b: Body, out: Need): void {
+  posAt(b, y.time, G).sub(y.p).negate();
+  const r = G.length();
+  G.divideScalar(r);
+  C.subVectors(y.v, velAt(b, y.time, H));
+  const down = -C.dot(G), full = Math.max(0.2 * y.push, y.push - b.mu / (r * r));
+  const fall = Math.max(0, down), hardly = fall * V.guard.turning + (fall * fall) / (2 * full) >= r - b.R;
+  if (!hardly && (b === y.target || out.size > ON_COURSE)) return;
+  C.normalize();
+  out.dir.copy(G).add(C.addScaledVector(G, -C.dot(G))).normalize();
+  out.size = Math.max(out.size, 2 * ON_COURSE);
+}
+
+/**
+ * Takes out of the velocity `go` what would bring her down on `b` faster than she can still stop above it. The target and the
+ * world she just left count too: the aim alone does not keep her off them, as they move and pull while she turns round.
+ */
+function spare(y: Voyage, b: Body, go: THREE.Vector3): void {
+  posAt(b, y.time, G).sub(y.p).negate();
+  const r = G.length();
+  G.divideScalar(r);
+  const down = -C.subVectors(go, velAt(b, y.time, H)).dot(G);
+  // What her engine has over its pull, the lag of turning round, and the room left.
+  const brake = Math.max(0.2 * y.push, 0.6 * y.push - b.mu / (r * r)), lag = brake * V.guard.turning;
+  const room = r - b.R * V.guard.floor, most = Math.sign(room) * (Math.sqrt(lag * lag + 2 * brake * Math.abs(room)) - lag);
+  if (down > most) go.addScaledVector(G, down - most);
 }
 
 /** km/s she should be closing on the target at, at most: fast, or saving fuel. */

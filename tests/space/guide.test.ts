@@ -60,3 +60,79 @@ describe('the autopilot', () => {
     expect(save.min).toBeGreaterThan(fast.min);
   });
 });
+
+describe('the autopilot keeps her off the worlds', () => {
+  // Trips on which the guide once flew her into one.
+  it.each([['fast', 'station', 'giant-7', 0, 0], ['fast', 'station', 'storm-8', 0, 9000], ['save', 'storm-8', 'station', T.voyage.hold / 1000, 0]] as const)('%s, %s to %s with %i t at %i s', (mode, from, id, cargo, t) => {
+    let load = 0;
+    const y = new Voyage([], () => load, t), a = new Autopilot(mode);
+    // The way home starts where the way out ended.
+    for (const to of from === 'station' ? [id] : [from, id]) {
+      load = to === id ? cargo : 0;
+      y.setTarget(bodyOf(y.bodies, to)!);
+      y.leave();
+      const t0 = y.time;
+      let hit = '';
+      while (y.mode === 'fly' && !hit && y.time - t0 < 2400) {
+        const e = y.step(0.05, a.look(y));
+        if (e?.kind === 'hit') hit = e.at.id;
+      }
+      expect([hit, y.mode, y.at.id]).toEqual(['', 'arrive', to]);
+      while ((y.mode as string) === 'arrive') y.step(0.5, a.look(y));
+    }
+  });
+});
+
+describe('the push she needs when her way ends on a world', () => {
+  it('points out from it and along her way when she can hardly still stop, until the end is far off', () => {
+    const y = under('ice-1005'), m = bodyOf(y.bodies, 'moon-1001')!, out = new THREE.Vector3(1, 0, 0), along = new THREE.Vector3(0, 0, 1);
+    posAt(m, y.time, y.p).addScaledVector(out, m.R * 3);
+    velAt(m, y.time, y.v).addScaledVector(out, -1).addScaledVector(along, 0.3);
+    const usual = need(y, cruiseOf(y, 'fast'));
+    y.way.hit = m;
+    y.way.hitIn = T.voyage.danger - 1;
+    const n = need(y, cruiseOf(y, 'fast'));
+    expect(n.dir.dot(out)).toBeGreaterThan(0.8);
+    expect(n.dir.dot(along)).toBeGreaterThan(0.2);
+    expect(n.size).toBeGreaterThan(ON_COURSE);
+    expect(n.dir.length()).toBeCloseTo(1, 9);
+    y.way.hitIn = T.voyage.danger + 1;
+    expect(need(y, cruiseOf(y, 'fast')).dir.distanceTo(usual.dir)).toBeLessThan(1e-9);
+  });
+  it('leaves a push that is big enough to show while she can easily stop, and shows one when there is none', () => {
+    const y = under('ice-1005'), m = bodyOf(y.bodies, 'moon-1001')!, out = new THREE.Vector3(1, 0, 0);
+    posAt(m, y.time, y.p).addScaledVector(out, m.R * 3);
+    velAt(m, y.time, y.v).addScaledVector(out, -0.1);
+    const usual = need(y, cruiseOf(y, 'fast'));
+    expect(usual.size).toBeGreaterThan(ON_COURSE);
+    y.way.hit = m;
+    y.way.hitIn = T.voyage.danger - 1;
+    expect(need(y, cruiseOf(y, 'fast')).dir.distanceTo(usual.dir)).toBeLessThan(1e-9);
+    // With nothing else to push, the way's end is still shown.
+    y.way.hit = null;
+    y.v.addScaledVector(usual.dir, usual.size);
+    expect(need(y, cruiseOf(y, 'fast')).size).toBeLessThan(ON_COURSE);
+    y.way.hit = m;
+    const n = need(y, cruiseOf(y, 'fast'));
+    expect(n.size).toBeGreaterThan(ON_COURSE);
+    expect(n.dir.dot(out)).toBeGreaterThan(0);
+  });
+  it('leaves alone an approach to the target that she can still stop from, and not one she cannot', () => {
+    const y = under(), m = y.target, out = new THREE.Vector3(1, 0, 0);
+    posAt(m, y.time, y.p).addScaledVector(out, m.R * 4);
+    y.way.hit = m;
+    y.way.hitIn = T.voyage.danger - 1;
+    velAt(m, y.time, y.v).addScaledVector(out, -0.5);
+    expect(need(y, cruiseOf(y, 'fast')).dir.dot(out)).toBeLessThan(-0.99);
+    velAt(m, y.time, y.v).addScaledVector(out, -1.5);
+    expect(need(y, cruiseOf(y, 'fast')).dir.dot(out)).toBeGreaterThan(0.99);
+  });
+  it('does not go by the way ahead of an earlier flight', () => {
+    const y = under();
+    y.way.hit = bodyOf(y.bodies, 'moon-1001');
+    y.way.hitIn = 1;
+    y.place('station');
+    y.leave();
+    expect(y.way.hit).toBeNull();
+  });
+});

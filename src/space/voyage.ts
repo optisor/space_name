@@ -174,6 +174,13 @@ export class Voyage {
     this.mode = 'fly';
     this.left.clear();
     this.left.add(this.at);
+    this.unlook();
+  }
+
+  /** What was seen ahead is of another flight: look again at once. */
+  private unlook(): void {
+    this.way.hit = null;
+    this.way.hitIn = this.way.near = Infinity;
     this.sinceLook = Infinity;
   }
 
