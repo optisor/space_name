@@ -530,6 +530,16 @@ export const TUNING = {
     defer: 15,          // s a store leaves the builder's blocks to one that comes before it, before it sends them itself (material network)
     scanEvery: 0.25,    // s between looks at a tower's blocks, one tower at a time
     foldWind: 0.7,      // share of the world's strongest wind at which it starts nothing new
+    crane: {            // the rail crane
+      high: 12,         // m its towers may rise to
+      top: 19,          // m over the pad kept clear for its bridge and trolley
+      sections: 12,     // most rail sections laid to it: 64 m in all
+      bridge: 6,        // m/s the bridge rolls
+      trolley: 4,       // m/s the trolley runs along the bridge
+      hoist: 4,         // m/s the claw goes up and down
+      look: 3,          // m ahead of its legs the bridge waits for someone
+      snap: 4,          // m from its far end within which an aimed rail section snaps to it
+    },
   },
   // Conveyor belts (logistics design, 4).
   belts: {

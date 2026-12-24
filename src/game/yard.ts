@@ -5,23 +5,35 @@ import type { OrderItem } from './orders';
 
 /**
  * A storage yard's working (storage yard design): what stands in its towers, where the next block goes, and the arm's
- * moves. Pure. Everything is in the yard's own frame: cells from the mast's (0, 0), the pad's first open cells at y 0,
- * the tray on +z. The towers are not kept here: they are the world's blocks, read through `YardWorld`.
+ * moves. Pure. Everything is in the yard's own frame: cells from the mast's (0, 0), or the middle of a rail crane's tray,
+ * the pad's first open cells at y 0, the arm's tray on +z, the crane's towers on −z. The towers are not kept here: they are the world's blocks, read through `YardWorld`.
  */
 const Y = T.yard;
 
 /** What a yard's belts bring and take. */
 export type YardItem = { kind: 'block'; material: number } | { kind: 'ore'; slot: number; material: number; tonnes: number };
 
-/** A yard's measures: the pad is cells −half..half each way; a bay's middle cell; the control post's cell. */
+/** A yard's measures: the pad is cells −half..half across and z0..z1 along; a bay's middle cell; the control post's cell. */
 export interface YardSpec {
+  /** A rail crane: its claw's place is the trolley's x and the bridge's z, not a turn and a reach. */
+  readonly crane: boolean;
   readonly half: number;
+  readonly z0: number;
+  readonly z1: number;
+  /** M that must be open over what the machine works above; m kept free over the pad once it stands; m no wire passes under. */
+  readonly over: number;
+  readonly guard: number;
+  readonly wall: number;
+  /** From this z out, only the lane its post stands in is free for wires. */
+  readonly wireLine: number;
   /** M the towers may rise to. */
   readonly high: number;
-  /** The towers' places, nearest the mast first, then nearest the tray: the shortest trips. */
+  /** The towers' places, nearest the mast first, then nearest the tray: the shortest trips. A crane's, nearest its tray first. */
   readonly bays: readonly { readonly x: number; readonly z: number }[];
   readonly tray: { readonly x: number; readonly z: number };
   readonly post: { readonly x: number; readonly z: number };
+  /** Where the claw waits, over the tray. */
+  readonly home: { readonly a: number; readonly r: number };
 }
 const PITCH = 4;
 function spec(rings: number, reach: number, high: number): YardSpec {
@@ -32,9 +44,35 @@ function spec(rings: number, reach: number, high: number): YardSpec {
   }
   bays.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z) || b.z - a.z || a.x - b.x);
   const half = Math.max(...bays.map((b) => b.x)) + 1;
-  return { half, high, bays, tray: { x: 0, z: PITCH }, post: { x: 2, z: half } };
+  return {
+    crane: false, half, z0: -half, z1: half, high, over: high + 4, guard: high + 10, wall: high, wireLine: PITCH - 1.5,
+    bays, tray: { x: 0, z: PITCH }, post: { x: 2, z: half }, home: { a: 0, r: PITCH },
+  };
 }
 export const SMALL_YARD: YardSpec = spec(1, 8, 30);
+
+/** M a rail section is long, and the rows of towers a crane comes with. */
+export const SECTION = PITCH;
+const ROWS = 3;
+/**
+ * A rail crane with n more rail sections: 11 m wide and 16 m long at first, its rails on the outer cells, two rows of
+ * towers with a lane down the middle, the tray at the front (+z) end. A section adds its two towers last, so the numbers
+ * of the others stay.
+ */
+function craneSpec(n: number): YardSpec {
+  const bays: { x: number; z: number }[] = [], C = Y.crane;
+  for (let k = 1; k <= ROWS + n; k++) for (const x of [-2, 2]) bays.push({ x, z: -PITCH * k });
+  return {
+    crane: true, half: 5, z0: -PITCH * (ROWS + n) - 1, z1: 2, high: C.high, over: C.top, guard: C.top, wall: C.top, wireLine: 1.5,
+    bays, tray: { x: 0, z: 0 }, post: { x: 4, z: 2 }, home: { a: 0, r: 0 },
+  };
+}
+const CRANES: readonly YardSpec[] = Array.from({ length: Y.crane.sections + 1 }, (_, n) => craneSpec(n));
+/** A yard machine's kind, and what a rail crane was made longer with. */
+export interface YardMachine { readonly kind?: string; readonly rails?: readonly boolean[] }
+export const isYard = (kind: string): kind is 'yardarm' | 'railcrane' => kind === 'yardarm' || kind === 'railcrane';
+/** A yard machine's measures as it stands now. */
+export const specOf = (m: YardMachine): YardSpec => (m.kind === 'railcrane' ? CRANES[Math.min(m.rails?.length ?? 0, Y.crane.sections)] : SMALL_YARD);
 /** Blocks a yard's towers hold when full. */
 export const yardRoom = (s: YardSpec): number => s.bays.length * 9 * s.high;
 
@@ -61,6 +99,8 @@ export interface YardWorld {
 
 /** Where the claw folds to in a storm: in over the mast's foot. */
 const FOLD = { r: 2, h: 3 } as const;
+/** Half the room a crane's leg takes across its rail, and along it. */
+export const LEG = { x: 0.3, z: 1.4 } as const;
 
 /** What stands in a bay: each column's height and how high it may go, its blocks by material, and its lowest block's. */
 export interface BayLook {
@@ -182,9 +222,9 @@ export class Yard {
   refused: OrderItem | null = null;
   doing: YardDoing = 'idle';
   readonly looks: BayLook[];
-  /** The claw's plate: turn (0 over the tray), reach and height over the pad, m. */
+  /** The claw's plate: turn (0 over the tray), reach and height over the pad, m. A crane's: x, z and height. */
   a = 0;
-  r = PITCH;
+  r: number;
   h: number = Y.rest;
   mast: number = Y.mastLeast;
   /** The claw's grip, 0 open to 1 closed, for its model. */
@@ -202,8 +242,45 @@ export class Yard {
   /** Whether anything a save keeps changed; the session clears it. */
   dirty = false;
 
-  constructor(readonly spec: YardSpec = SMALL_YARD) {
-    this.looks = spec.bays.map(newLook);
+  constructor(private specNow: YardSpec = SMALL_YARD) {
+    this.r = specNow.home.r;
+    this.looks = specNow.bays.map(newLook);
+  }
+
+  get spec(): YardSpec {
+    return this.specNow;
+  }
+
+  /**
+   * A rail crane made longer or shorter. New places are read before it goes on. Of what a place now gone had to do with,
+   * nothing is lost: a load on its way there is on the tray again, as in a save, and the bridge is no farther than its rails.
+   */
+  resize(s: YardSpec): void {
+    const had = this.looks.length, n = s.bays.length, end = s.bays[n - 1].z;
+    this.specNow = s;
+    this.looks.length = Math.min(had, n);
+    while (this.looks.length < n) this.looks.push(newLook());
+    this.scanAt = 0;
+    if (n > had) {
+      this.scanned = false;
+      this.read = Math.min(this.read, had);
+    }
+    if (this.mixed >= n) this.mixed = -1;
+    if (this.r >= end && this.path.every((l) => l.r >= end)) return;
+    // Over the towers there: the claw may have been low between those that went.
+    if (this.r < end) this.h = Math.max(this.h, this.safe());
+    this.r = Math.max(this.r, end);
+    this.path.length = 0;
+    for (const item of this.claw.splice(0)) this.tray.push({ item, out: this.bringing, ...(this.bringing && this.forBuilder ? { builder: true } : {}) });
+    this.bringing = false;
+    this.dirty = true;
+  }
+
+  /** Whether the places from bay i on hold nothing now; null before they have been read. */
+  emptyFrom(i: number, w: YardWorld | null): boolean | null {
+    if (!this.scanned) return null;
+    for (let k = i; k < this.looks.length; k++) if (k === this.binBay || !isEmpty(w ? this.look(k, w) : this.looks[k])) return false;
+    return true;
   }
 
   /** Whether it has a move to make, so it wants power. */
@@ -389,6 +466,7 @@ export class Yard {
 
   private center(i: number): { a: number; r: number } {
     const b = this.spec.bays[i];
+    if (this.spec.crane) return { a: b.x, r: b.z };
     return { a: Math.atan2(b.x, b.z), r: Math.hypot(b.x, b.z) };
   }
 
@@ -409,8 +487,12 @@ export class Yard {
     this.path.push({ a, r, h, act, t: 0 });
   }
 
+  private toTray(h: number, act: Leg['act']): void {
+    this.go(this.spec.home.a, this.spec.home.r, h, act);
+  }
+
   private home(): void {
-    this.go(0, PITCH, Y.rest, null);
+    this.toTray(Y.rest, null);
   }
 
   /** Looks at bay i again. */
@@ -430,7 +512,7 @@ export class Yard {
     if (waiting.length && (waiting.length >= Y.tray || this.request || this.since >= Y.waitLayer)) {
       this.lookAll(w);
       if (waiting.some((t) => this.dest(t.item) >= 0)) {
-        this.go(0, PITCH, 1.15, (now) => this.lift(now));
+        this.toTray(1.15, (now) => this.lift(now));
         return;
       }
       // No room any more (someone built there): it goes out with what was asked for, or waits.
@@ -474,7 +556,7 @@ export class Yard {
     const at = this.dest(this.claw[0]);
     // Nowhere left to set it: back on the tray.
     if (at < 0) {
-      this.go(0, PITCH, 1.15 + Math.ceil(this.tray.length / 9), () => {
+      this.toTray(1.15 + Math.ceil(this.tray.length / 9), () => {
         for (const item of this.claw.splice(0)) this.tray.push({ item, out: false });
         this.since = 0;
         this.home();
@@ -555,7 +637,7 @@ export class Yard {
     this.dirty = true;
     if (!this.claw.length) return this.home();
     this.bringing = true;
-    this.go(0, PITCH, 1.15, () => {
+    this.toTray(1.15, () => {
       if (this.tray.length) return false;
       for (const item of this.claw.splice(0)) this.tray.push({ item, out: true, ...(this.forBuilder ? { builder: true } : {}) });
       this.bringing = false;
@@ -568,17 +650,35 @@ export class Yard {
   /** Whether the load, lowered to a leg's height, would come down on someone. */
   private under(l: Leg, w: YardWorld): boolean {
     if (l.h >= this.h - 1e-9) return false;
-    const x = Math.sin(l.a) * l.r + 0.5, z = Math.cos(l.a) * l.r + 0.5;
+    const crane = this.spec.crane, x = (crane ? l.a : Math.sin(l.a) * l.r) + 0.5, z = (crane ? l.r : Math.cos(l.a) * l.r) + 0.5;
     return w.body(x - 1.5, l.h - 1, z - 1.5, x + 1.5, this.h, z + 1.5);
+  }
+
+  /** Whether someone stands on the rails where the bridge's legs are, or just ahead of them as they roll. */
+  private onRails(l: Leg, w: YardWorld): boolean {
+    const d = l.r - this.r, go = Math.sign(d) * Math.min(Math.abs(d), Y.crane.look);
+    if (!this.spec.crane || Math.abs(d) < 1e-6) return false;
+    const z0 = this.r + Math.min(0, go) - LEG.z + 0.5, z1 = this.r + Math.max(0, go) + LEG.z + 0.5, h = this.spec.half;
+    return [-h, h].some((x) => w.body(x + 0.5 - LEG.x, 0, z0, x + 0.5 + LEG.x, this.spec.guard, z1));
+  }
+
+  /** S the claw takes over a leg's moves, all three at once. */
+  private timeFor(da: number, dr: number, dh: number): number {
+    const C = Y.crane;
+    return this.spec.crane ? Math.max(Math.abs(da) / C.trolley, Math.abs(dr) / C.bridge, Math.abs(dh) / C.hoist)
+      : Math.max(Math.abs(da) / Y.slew, Math.abs(dr) / Y.rise, Math.abs(dh) / Y.rise);
   }
 
   /** Moves on by dt seconds. `on`: switched on; `powered`: its network gives it what it draws. */
   step(dt: number, w: YardWorld, on: boolean, powered: boolean): void {
-    // Over every tower, and over wherever the claw is and is going.
-    let need = Math.max(this.safe(), this.h);
-    for (const l of this.path) need = Math.max(need, l.h);
-    const goal = Math.max(Y.mastLeast, need + Y.shoulder + 0.5);
-    this.mast += Math.max(-Y.mastGrows * dt, Math.min(Y.mastGrows * dt, goal - this.mast));
+    const crane = this.spec.crane, home = this.spec.home;
+    if (!crane) {
+      // Over every tower, and over wherever the claw is and is going.
+      let need = Math.max(this.safe(), this.h);
+      for (const l of this.path) need = Math.max(need, l.h);
+      const goal = Math.max(Y.mastLeast, need + Y.shoulder + 0.5);
+      this.mast += Math.max(-Y.mastGrows * dt, Math.min(Y.mastGrows * dt, goal - this.mast));
+    }
     if (!w.ready()) {
       this.doing = 'far';
       return;
@@ -587,7 +687,8 @@ export class Yard {
       this.look(this.read++, w);
       this.doing = 'far';
       if (this.read < this.looks.length) return;
-      this.rim = Math.min(this.spec.high, w.rim());
+      // A crane never leaves its pad.
+      this.rim = crane ? 0 : Math.min(this.spec.high, w.rim());
       this.scanned = true;
     }
     this.since += dt;
@@ -606,14 +707,22 @@ export class Yard {
         return;
       }
       if (!this.path.length) {
-        if (w.windy()) {
+        const away = Math.abs(this.r - home.r) > 1e-6 || (crane && Math.abs(this.a - home.a) > 1e-6);
+        // In a storm a crane waits over its tray, an arm folded.
+        if (w.windy() && crane) {
+          if (!away) {
+            this.doing = 'storm';
+            return;
+          }
+          this.home();
+        } else if (w.windy()) {
           if (Math.abs(this.r - FOLD.r) < 1e-6) {
             this.doing = 'storm';
             return;
           }
           this.path.push({ a: this.a, r: FOLD.r, h: Math.max(FOLD.h, this.h), act: null, t: 0 });
         } else this.plan(w);
-        if (!this.path.length && Math.abs(this.r - PITCH) > 1e-6 && !w.windy()) this.home();
+        if (!this.path.length && away && !w.windy()) this.home();
         if (!this.path.length) {
           this.doing = 'idle';
           return;
@@ -625,19 +734,19 @@ export class Yard {
       }
       const l = this.path[0];
       // The claw climbs no faster than its mast is tall: the shoulder rides on it.
-      if (l.h > this.h + 1e-9 && l.h + Y.shoulder > this.mast) {
+      if (!crane && l.h > this.h + 1e-9 && l.h + Y.shoulder > this.mast) {
         this.doing = this.request || this.bringing ? 'fetching' : 'stacking';
         return;
       }
-      if (this.under(l, w)) {
+      if (this.under(l, w) || this.onRails(l, w)) {
         this.doing = 'body';
         return;
       }
       this.doing = this.request || this.bringing ? 'fetching' : 'stacking';
       let da = l.a - this.a;
-      if (da > Math.PI) da -= 2 * Math.PI;
-      else if (da < -Math.PI) da += 2 * Math.PI;
-      const need = Math.max(Math.abs(da) / Y.slew, Math.abs(l.r - this.r) / Y.rise, Math.abs(l.h - this.h) / Y.rise);
+      // The short way round; a crane's is metres along its bridge.
+      if (!crane && Math.abs(da) > Math.PI) da -= Math.sign(da) * 2 * Math.PI;
+      const need = this.timeFor(da, l.r - this.r, l.h - this.h);
       if (need > left) {
         const s = left / need;
         this.a += da * s;
@@ -675,8 +784,8 @@ export class Yard {
     this.tray.length = this.claw.length = this.path.length = 0;
     this.request = null;
     this.bringing = false;
-    this.a = 0;
-    this.r = PITCH;
+    this.a = this.spec.home.a;
+    this.r = this.spec.home.r;
     this.h = Y.rest;
     return out;
   }

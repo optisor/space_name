@@ -10,7 +10,7 @@ import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './item
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
 import { buildBeltMetre, buildFork, buildUpBeltMetre } from './beltView';
-import { poseSample } from './yardModel';
+import { buildRailBundle, poseSample } from './yardModel';
 import { BUILD_VIEW, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs } from './moduleModels';
 
 /**
@@ -209,7 +209,8 @@ export function buildMachine(k: BuildKind, mats: ModelMaterials): THREE.Object3D
     if (k === 'lamp') mountOn(m.root, 4);
     if (m.glass) m.glass.material = lampGlass(mats).lit;
     root = m.root;
-  } else {
+  } else if (k === 'rail') root = buildRailBundle(mats);
+  else {
     const m = buildModule(k, mats);
     setLegs(m, [0.4, 0.4, 0.4, 0.4]);
     if (m.yard) poseSample(m.yard, mats, 0x9a9186);

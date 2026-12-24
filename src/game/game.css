@@ -276,7 +276,10 @@
 .ys-side { display: flex; flex-direction: column; gap: 6px; }
 .ys-map { display: grid; grid-template: repeat(3, 74px) / repeat(3, 74px); gap: 8px; }
 .ys-place { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 2px; text-align: center; text-shadow: none; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 4px; overflow: hidden; }
+.ys-map.crane { gap: 6px 14px; }
+.ys-map.low .ys-place { flex-direction: row; gap: 6px; }
 .ys-place b { font-size: 16px; }
+.ys-map.low .ys-place b { font-size: 12px; }
 .ys-place span { font-size: 11px; line-height: 1.1; }
 .ys-place.arm { color: #10131a; background: #d9a441; border-radius: 50%; }
 .ys-place.tray { border: 2px dashed #e2c230; }

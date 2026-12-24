@@ -7,13 +7,14 @@ import { RADIATORS } from '../../src/game/reactor';
 import { isSource } from '../../src/game/base';
 import { machineMount } from '../../src/game/screenMounts';
 import { setReactorLight, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, ghostMaterial, paintGhost, setLegs, placeTowerScreen, setScreenShown, setUnfold, towerScreen } from '../../src/game/moduleModels';
+import { isYard } from '../../src/game/yard';
 import { screenMount } from '../../src/game/screenMounts';
 
 describe('machine models', () => {
   it("builds every machine within its size (a source's mast aside), on four legs, in the shared materials", () => {
     const mats = new ModelMaterials();
     // A storage yard reaches over its whole pad: yardModel.test.ts.
-    for (const k of MODULE_KINDS.filter((k) => k !== 'yardarm')) {
+    for (const k of MODULE_KINDS.filter((k) => !isYard(k))) {
       const m = buildModule(k, mats), d = MODULES[k];
       expect(m.legs).toHaveLength(4);
       const box = new THREE.Box3();

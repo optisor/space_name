@@ -3,7 +3,8 @@ import type { BuildPlacement } from '../game/buildMode';
 import type { DecorField } from './field';
 import { KIND, KINDS } from './kinds';
 import { KIND_AT } from './shape';
-import { SMALL_YARD } from '../game/yard';
+import { SECTION, specOf } from '../game/yard';
+import { padBounds } from '../game/yardPlace';
 
 /** A piece's footprint box and height range. */
 export interface FootBox { x0: number; z0: number; x1: number; z1: number; y0: number; y1: number }
@@ -23,9 +24,14 @@ export function placementBox(p: BuildPlacement, out: FootBox = { x0: 0, z0: 0, x
     case 'belt': case 'pole': case 'lamp': case 'polelamp': return set(out, p.x, p.z, p.x + 1, p.z + 1, p.y, p.y + 1);
     case 'lift': return set(out, p.x, p.z, p.x + p.size, p.z + p.size, p.y0, p.y1 + 1);
     // A storage yard's whole pad, to its towers' height.
-    case 'yardarm': {
-      const h = SMALL_YARD.half + 0.5;
-      return set(out, p.x - h, p.z - h, p.x + h, p.z + h, p.y, p.y + SMALL_YARD.high);
+    case 'yardarm': case 'railcrane': {
+      const s = specOf(p), b = padBounds(p, s);
+      return set(out, b.x0, b.z0, b.x1, b.z1, p.y, p.y + s.wall);
+    }
+    // A rail section, its frame's cell in its row nearest the crane.
+    case 'rail': {
+      const s = specOf({ kind: 'railcrane' }), b = padBounds(p, s, 1 - SECTION, 0);
+      return set(out, b.x0, b.z0, b.x1, b.z1, p.y, p.y + s.wall);
     }
     default: {
       const d = MODULES[p.kind], c = Math.abs(Math.cos(p.yaw)), s = Math.abs(Math.sin(p.yaw));

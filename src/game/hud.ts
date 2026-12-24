@@ -68,7 +68,7 @@ const aimTags = new Map<BuildKind, string>();
 /** The tag under the crosshair naming the built piece aimed at in build mode (edit and big lift, 1): made once a kind. */
 export function aimTag(kind: BuildKind): string {
   let t = aimTags.get(kind);
-  if (t === undefined) aimTags.set(kind, (t = `${BUILD_NAMES[kind]} · X: take back · M: move`));
+  if (t === undefined) aimTags.set(kind, (t = `${BUILD_NAMES[kind]} · X: take back${kind === 'rail' ? '' : ' · M: move'}`));
   return t;
 }
 

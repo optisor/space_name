@@ -2,10 +2,10 @@ import { TUNING as T } from '../data/tuning';
 import { PLACED, placedMaterial, type BlockLookup, type BlockPos } from '../voxel/blocks';
 import type { Drop, Drops, Pickup } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import { DIRS, NO_POWER, linkBelts, type Base, type Belt, type Module } from './base';
+import { DIRS, NO_POWER, linkBelts, turn, type Base, type Belt, type Module } from './base';
 import { BUILDER_KEY, NO_ORDER, NO_TO, OPEN_END, type BeltNet } from './belts';
 import { takesIn } from './pieceSettings';
-import { SMALL_YARD, type Cell, type Yard, type YardItem, type YardWorld } from './yard';
+import { isYard, specOf, type YardSpec, type Cell, type Yard, type YardItem, type YardWorld } from './yard';
 import { padPart, toWorld, toYard, trayAt } from './yardPlace';
 
 /** The storage yards at work in the world (storage yard design): their belts, their blocks and their power. No Three.js. */
@@ -16,9 +16,9 @@ const yardKey = (id: number): number => -1000 - id;
 /** The yard whose tray the cell (x, y, z) is, a metre up or down allowed as a belt's step is; −1 for none. */
 function trayOf(base: Base, x: number, y: number, z: number): number {
   for (const m of base.modules) {
-    if (m.kind !== 'yardarm') continue;
+    if (!isYard(m.kind)) continue;
     const c = toYard(m, x, y, z);
-    if (Math.abs(c.y) <= 1 && padPart(c.x, c.z) === 'tray') return m.id;
+    if (Math.abs(c.y) <= 1 && padPart(c.x, c.z, specOf(m)) === 'tray') return m.id;
   }
   return -1;
 }
@@ -95,24 +95,30 @@ export interface YardGround {
 
 /** M round a body's middle that a load keeps off: the mule's, and anyone's. */
 const CLEAR = { mule: 1.4, body: 0.5 } as const;
-const HIGH = SMALL_YARD.high, SIDE = 2 * SMALL_YARD.half + 1;
 
 /** One yard's cells as the arm sees them. Ground never grows, so what each cell holds of it is looked up once. */
 export class YardSite implements YardWorld {
   /** By cell: 0 not looked up, 1 ground, 2 none. */
-  private readonly ground = new Uint8Array(SIDE * SIDE * HIGH);
+  private readonly ground: Uint8Array;
+  private readonly side: number;
   private readonly c = { x: 0, y: 0, z: 0 };
   world: YardGround | null = null;
 
-  constructor(readonly m: Module) {}
+  constructor(readonly m: Module, readonly spec: YardSpec = specOf(m)) {
+    this.side = 2 * spec.half + 1;
+    this.ground = new Uint8Array(this.side * (spec.z1 - spec.z0 + 1) * spec.high);
+  }
 
   private get g(): YardGround {
     return this.world!;
   }
 
   ready(): boolean {
-    const r = SMALL_YARD.half + 1, m = this.m;
-    for (let x = -r; x <= r; x += r) for (let z = -r; z <= r; z += r) if (!this.g.ready(m.x + x, m.z + z)) return false;
+    const s = this.spec, r = s.half + 1, m = this.m, n = Math.ceil((s.z1 - s.z0 + 2) / r);
+    for (let x = -r; x <= r; x += r) for (let i = 0; i <= n; i++) {
+      const [ox, oz] = turn(x, s.z0 - 1 + ((s.z1 - s.z0 + 2) * i) / n, m.yaw);
+      if (!this.g.ready(m.x + ox, m.z + oz)) return false;
+    }
     return true;
   }
 
@@ -122,10 +128,11 @@ export class YardSite implements YardWorld {
   }
 
   open(x: number, y: number, z: number): boolean {
-    if (y < 0 || y >= HIGH) return y >= HIGH;
+    const s = this.spec;
+    if (y < 0 || y >= s.high) return y >= s.high;
     const c = toWorld(this.m, x, y, z, this.c), st = this.g.blocks.state(c.x, c.y, c.z);
     if (st !== 0) return st < PLACED;
-    const i = (y * SIDE + z + SMALL_YARD.half) * SIDE + x + SMALL_YARD.half;
+    const i = (y * (s.z1 - s.z0 + 1) + z - s.z0) * this.side + x + s.half;
     if (this.ground[i] === 0) {
       const n = this.g.natural(c.x, c.y, c.z);
       if (n === null) return false;
@@ -162,9 +169,9 @@ export class YardSite implements YardWorld {
   }
 
   rim(): number {
-    const m = this.m, r = SMALL_YARD.half + 3;
+    const m = this.m, half = this.spec.half, r = half + 3;
     let top = 0;
-    for (let x = -r; x <= r; x++) for (let z = -r; z <= r; z++) if (Math.max(Math.abs(x), Math.abs(z)) > SMALL_YARD.half) top = Math.max(top, this.g.surface(m.x + x, m.z + z) - m.y);
+    for (let x = -r; x <= r; x++) for (let z = -r; z <= r; z++) if (Math.max(Math.abs(x), Math.abs(z)) > half) top = Math.max(top, this.g.surface(m.x + x, m.z + z) - m.y);
     return top;
   }
 }
@@ -183,6 +190,12 @@ export class YardWork {
   /** Whether a yard has a belt to send by. */
   hasOut(base: Base, id: number): boolean {
     return yardBelts(base).outs.some((o) => o.id === id);
+  }
+
+  /** Reads a crane's last n places again, so that what stands there now is known. */
+  lookAtEnd(m: Module, y: Yard, n: number): void {
+    const s = this.sites.get(m.id);
+    if (s?.world && s.spec === y.spec) for (let i = y.spec.bays.length - n; i < y.spec.bays.length; i++) y.emptyFrom(i, s);
   }
 
   /** Forgets what it looked up: another visit's world. */
@@ -206,7 +219,7 @@ export class YardWork {
       const y = base.yards.get(m.id);
       if (!y) continue;
       let site = this.sites.get(m.id);
-      if (!site) this.sites.set(m.id, (site = new YardSite(m)));
+      if (site?.spec !== y.spec) this.sites.set(m.id, (site = new YardSite(m, y.spec)));
       site.world = g;
       const mode = base.setting(m.id, 'yard').mode, on = mode !== 'off', belts = yardBelts(base);
       y.step(dt, site, on, base.yardPowered(m.id));
@@ -259,8 +272,8 @@ export function yardLine(base: Base, id: number, name: (i: { kind: 'block'; mate
   const y = base.yards.get(id)!;
   if (base.setting(id, 'yard').mode === 'off') return { text: 'Switched off', warn: false };
   if (y.wants && !base.yardPowered(id)) return { text: base.yardNoPower(id) ?? NO_POWER, warn: true };
-  if (y.doing === 'body') return { text: 'Waiting: someone is under the arm', warn: true };
-  if (y.doing === 'storm') return { text: 'Folded: too windy', warn: true };
+  if (y.doing === 'body') return { text: y.spec.crane ? 'Waiting: someone is in its way' : 'Waiting: someone is under the arm', warn: true };
+  if (y.doing === 'storm') return { text: y.spec.crane ? 'Parked: too windy' : 'Folded: too windy', warn: true };
   if (y.jammed) return { text: 'The belt out is full', warn: true };
   const o = y.outgoing();
   if (o) return { text: `${y.feeding ? 'For the builder' : 'Sending'}: ${name(o.item)}, ${o.left} left`, warn: false };

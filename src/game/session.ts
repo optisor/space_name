@@ -46,7 +46,7 @@ import { BUILDER_ARM, BaseArms, type ArmGuard } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
   Base, type BeltPlacement, LampLight, NO_ROOM_AIR, beyond, planLift, placementKind, rayBox, type Lift, type LiftEnv, type LiftPlacement, blockRefusal, builderFits, builderLooked, cellFloor, digRefusal, distToRect, groundBelow, pickPiece, pickPieceInSight, plan, planBelt, planLamp, planPole, planSolar, planUpBelt, powerOpenFor, rectOf,
-  storeFull, takeBackRefusal, moveRefusal, pieceBox, pieceId, pieceKind, type Box, type Piece, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type Pole,
+  storeFull, takeBackRefusal, moveRefusal, pieceBox, pieceId, pieceKind, type Box, type Piece, type BeltEnv, type Dir, type Hatch, type HatchSide, type LampKind, type LampPlacement, type Network, type Placement, type RailPlacement, type Pole,
   type PolePlacement, type PowerEnv, type RoomAir, type RoomStatus, type Side, type Wire,
 } from './base';
 import type { PowerNet } from './power';
@@ -98,7 +98,7 @@ import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
 import { lineWait, orderItemOf, type OrderLine } from './orders';
 import { Oxygen } from './oxygen';
-import { planYard, type PadCell } from './yardPlan';
+import { planRail, planYard, type PadCell } from './yardPlan';
 import { toWorld } from './yardPlace';
 import { askYard, yardView } from './yardScreen';
 import { YardWork, pickupOf, yardLine, type YardGround } from './yardWork';
@@ -1930,12 +1930,17 @@ export class GameSession {
     }));
   }
 
-  /** Browser checks (storage yards): stands a yard with its mast on the column at (x, z), the pad's level y; why not, or null. */
-  debugBuildYard(x: number, y: number, z: number, yaw = 0): string | null {
+  /** Browser checks (storage yards): stands a yard with its mast (a crane, its tray) on the column at (x, z), the pad's level y; why not, or null. */
+  debugBuildYard(x: number, y: number, z: number, yaw = 0, kind: 'yardarm' | 'railcrane' = 'yardarm'): string | null {
     if (![x, y, z, yaw].every(Number.isFinite)) return 'Not a spot';
     return this.debugFinish(planYard(this.base, { x, y, z }, yaw, {
       world: this.worldSolid, lander: this.lander.at, bodies: this.standing(), short: this.shortFor, open: this.powerOpen, cell: this.padCell,
-    }));
+    }, kind));
+  }
+
+  /** Browser checks: lays a rail section to the crane whose far end is near (x, y, z). */
+  debugBuildRail(x: number, y: number, z: number): string | null {
+    return this.debugFinish(planRail(this.base, { x, y, z }, 0, { world: this.worldSolid, lander: this.lander.at, bodies: this.standing(), short: this.shortFor, cell: this.padCell }));
   }
 
   /** Browser checks (solar rows): each row's head and its panels along +x. */
@@ -1999,7 +2004,7 @@ export class GameSession {
   }
 
   /** Builds a debug helper's placement unless refused, as a click in build mode would. */
-  private debugFinish(p: Placement | PolePlacement | LampPlacement | BeltPlacement | LiftPlacement): string | null {
+  private debugFinish(p: Placement | RailPlacement | PolePlacement | LampPlacement | BeltPlacement | LiftPlacement): string | null {
     if (p.why) return p.why;
     if (this.base.moving) return MOVING_NOW;
     this.base.build(p, !this.freeBuild);
@@ -2909,7 +2914,7 @@ export class GameSession {
     for (const b of this.crew.bodies) if (!b.onMule) who.push(b);
     g.wind = this.weather ? this.weatherNow.wind : 0;
     if (this.yardWork.step(dt, this.base, net, drops, g)) this.dirty = true;
-    for (const [id, y] of this.base.yards) this.shape.setMast(id, y.mast);
+    for (const [id, y] of this.base.yards) y.spec.crane ? this.shape.setBridge(id, y.r) : this.shape.setMast(id, y.mast);
   }
 
   /** What a storage yard holds in its claw and on its tray is let go over the tray, as ordinary drops. */
@@ -3527,13 +3532,16 @@ export class GameSession {
       return;
     }
     this.setChest();
+    // What stands in an end section's places is read again now, not when the crane next looks.
+    const end = hit.kind === 'module' && hit.section !== undefined ? this.base.yards.get(hit.module.id) : undefined;
+    if (hit.kind === 'module' && end) this.yardWork.lookAtEnd(hit.module, end, 2);
     const why = takeBackRefusal(this.base, hit, this.chest) ?? muleRefusal(hit, this.mule);
     if (why) {
       this.onMessage(why, true);
       return;
     }
     this.dropRider(hit);
-    this.spillYard(hit);
+    if (!end) this.spillYard(hit);
     const { kind, fromKit } = this.base.takeBack(hit);
     this.baseView?.sync(this.base, false);
     this.recheckRooms();

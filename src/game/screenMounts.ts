@@ -4,7 +4,7 @@ import { liftSides, towerTop, type StopOpening } from './lift';
 import { inSight, pickPieceT, rayBox, turn, type Base, type Box } from './base';
 import type { ScreenKind } from './pieceSettings';
 import type { Vec3 } from '../voxel/solidity';
-import { SMALL_YARD } from './yard';
+import { SMALL_YARD, specOf } from './yard';
 import { POST } from './yardPlace';
 
 /**
@@ -17,6 +17,7 @@ export interface ScreenMount { x: number; y: number; z: number; yaw: number }
 
 const [SW, SH] = T.base.hatch.screenSize, THICK = 0.02;
 
+const CRANE = specOf({ kind: 'railcrane' });
 const MOUNTS: { readonly [K in ModuleKind]: ScreenMount } = {
   // The −x face, away from the mast on +x.
   battery: { x: -T.power.model.batteryBox / 2 - 0.01, y: 0.5, z: 0, yaw: -Math.PI / 2 },
@@ -39,6 +40,7 @@ const MOUNTS: { readonly [K in ModuleKind]: ScreenMount } = {
   fuelmaker: { x: 0, y: 0.75, z: -MODULES.fuelmaker.half.z - 0.01, yaw: Math.PI },
   // The storage yard's, on its control post's +z face, at the pad's edge.
   yardarm: { x: SMALL_YARD.post.x, y: 1.36, z: SMALL_YARD.post.z + POST.half + 0.01, yaw: 0 },
+  railcrane: { x: CRANE.post.x, y: 1.36, z: CRANE.post.z + POST.half + 0.01, yaw: 0 },
 };
 
 /** A machine's screen mount, by its kind (the two reactors share a screen kind but not a mount). */
@@ -162,7 +164,7 @@ export function screenLooked(base: Base, eye: Vec3, dir: Vec3, reach: number, gr
       liftT = t;
     }
   }
-  if (hit && hit.piece.kind === 'module' && hit.t < liftT && inSight(hit.t, ground)) {
+  if (hit && hit.piece.kind === 'module' && hit.piece.section === undefined && hit.t < liftT && inSight(hit.t, ground)) {
     const id = hit.piece.module.id, kind = base.screenKindOf(id);
     if (kind && kind !== 'lift' && base.screenShown(id)) return id;
   }

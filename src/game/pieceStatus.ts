@@ -262,7 +262,7 @@ function yard(base: Base, id: number, w: StatusWorld, title: ScreenLine): PieceS
     world.push(ore);
     full.push(ore);
   }
-  full.push({ text: `${netLine(base, id)} · ${kw1(MODULES.yardarm.kw)} while moving` });
+  full.push({ text: `${netLine(base, id)} · ${kw1(MODULES[base.get(id)!.kind].kw)} while moving` });
   return { kind: 'yard', name: '', world, full };
 }
 

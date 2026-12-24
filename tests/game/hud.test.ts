@@ -102,6 +102,7 @@ describe('the prompt', () => {
     expect(aimTag('storage')).toBe('Storage unit · X: take back · M: move');
     expect(aimTag('upbelt')).toBe('Upright belt · X: take back · M: move');
     expect(aimTag('lift')).toBe('Lift · X: take back · M: move');
+    expect(aimTag('rail')).toBe('Crane rail · X: take back');
   });
 });
 

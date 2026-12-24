@@ -5,8 +5,8 @@ import { CORNERS, MOUNT_SIDES, isSource } from './base';
 import { part, type ModelMaterials } from './itemModels';
 import { RADIATORS, isReactor } from './reactor';
 import { machineMount, screenMount, type ScreenMount } from './screenMounts';
-import { SMALL_YARD } from './yard';
-import { buildYard, type YardModel } from './yardModel';
+import { SMALL_YARD, specOf, type YardSpec } from './yard';
+import { buildCrane, buildYard, type YardModel } from './yardModel';
 
 const B = T.base, PM = T.power.model, PC = T.power.colours;
 /** Colours: hull panels, trim, dark parts, solar cells, tanks, the lit marks, the hatch's door and the storage unit's body. */
@@ -89,6 +89,8 @@ export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, nu
   smr: [1.1, 0.8, -1.2], bigreactor: [0.9, 0.6, -1.2], enricher: [1, 0.8, 1.2], venttap: [1, 0.8, 1.2], fuelmaker: [-0.9, 0.7, -1.3],
   // The storage yard's arm from its tray's side, where its control post is.
   yardarm: [1.1, 0.5, 1.2],
+  // The rail crane from its tray's end; a section of rail from above.
+  railcrane: [1, 0.55, 0.9], rail: [0.9, 1, 1.1],
 };
 
 /** An airlock hatch's model: the frame, the door and a status screen on each face (front first). */
@@ -317,8 +319,8 @@ function screenAt(g: THREE.Object3D, m: ModelMaterials, at: ScreenMount, screen?
   return plane;
 }
 
-/** Builds a machine's model from the shared materials; a screen kind's status screen drawn with `screen` when given. */
-export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THREE.Material): ModuleModel {
+/** Builds a machine's model from the shared materials; a screen kind's status screen drawn with `screen` when given; a rail crane with `rails` more sections. */
+export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THREE.Material, rails = 0): ModuleModel {
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   let lights: StoreLights | undefined, socket: THREE.Mesh | undefined;
@@ -334,6 +336,7 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   else if (kind === 'venttap') ventTap(body, mats);
   else if (kind === 'fuelmaker') fuelMaker(body, mats);
   else if (kind === 'yardarm') yard = buildYard(body, mats);
+  else if (kind === 'railcrane') yard = buildCrane(body, mats, specOf({ kind, rails: new Array<boolean>(rails).fill(true) }));
   else generator(body, mats);
   let plane: THREE.Mesh | undefined;
   const parts: THREE.Mesh[] = [];
@@ -562,11 +565,11 @@ export function ghostMaterial(): THREE.MeshBasicMaterial {
  * A storage yard's pad in its ghost (storage yard design): a flat square for each cell, row by row as the plan's `pad`,
  * seen through the ground so a cell to dig shows too. Each is painted green, red (dig) or yellow (fill).
  */
-export function buildPadGhost(): { root: THREE.Group; cells: THREE.Mesh[]; looks: readonly THREE.MeshBasicMaterial[] } {
-  const root = new THREE.Group(), geo = new THREE.PlaneGeometry(0.92, 0.92).rotateX(-Math.PI / 2), h = SMALL_YARD.half;
+export function buildPadGhost(s: Pick<YardSpec, 'half' | 'z0' | 'z1'> = SMALL_YARD): { root: THREE.Group; cells: THREE.Mesh[]; looks: readonly THREE.MeshBasicMaterial[] } {
+  const root = new THREE.Group(), geo = new THREE.PlaneGeometry(0.92, 0.92).rotateX(-Math.PI / 2), h = s.half;
   const looks = [B.ghostOk, B.ghostBad, 0xffd23a].map((color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: B.ghostOpacity, depthWrite: false, depthTest: false }));
   const cells: THREE.Mesh[] = [];
-  for (let z = -h; z <= h; z++) for (let x = -h; x <= h; x++) cells.push(part(geo, looks[0], root, x, 0.03, z));
+  for (let z = s.z0; z <= s.z1; z++) for (let x = -h; x <= h; x++) cells.push(part(geo, looks[0], root, x, 0.03, z));
   return { root, cells, looks };
 }
 
