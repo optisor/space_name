@@ -96,20 +96,21 @@ export class FlightHud {
     if (this.root.hidden !== !v) this.root.hidden = !v;
     this.root.classList.toggle('seat', seat);
     if (!v) return;
-    const down = Math.max(0, -v.climb);
+    // Against the table's limits, which stronger legs stretch.
+    const down = Math.max(0, -v.climb), k = 1 / v.legs;
     setText(this.height, `${v.height < 20 ? v.height.toFixed(1) : Math.round(v.height)} m`);
     setText(this.down.text, v.climb > 0.05 ? `Up ${v.climb.toFixed(1)} m/s` : `Down ${down.toFixed(1)} m/s`);
-    this.down.fill.style.width = `${Math.min(100, (down / (L.hardDown * 1.6)) * 100).toFixed(0)}%`;
-    this.grade(this.down.root, gradeOf(down, L.maxDown, L.hardDown));
-    this.setDial(this.drift, v.right, v.ahead, L.hardSide * 1.6, gradeOf(v.side, L.maxSide, L.hardSide), `${v.side.toFixed(1)} m/s`);
-    this.setDial(this.tilt, v.tiltR, v.tiltF, L.hardTilt * 1.6, gradeOf(v.tilt, L.maxTilt, L.hardTilt), `${v.tilt.toFixed(0)}°`);
+    this.down.fill.style.width = `${Math.min(100, ((down * k) / (L.hardDown * 1.6)) * 100).toFixed(0)}%`;
+    this.grade(this.down.root, gradeOf(down * k, L.maxDown, L.hardDown));
+    this.setDial(this.drift, v.right * k, v.ahead * k, L.hardSide * 1.6, gradeOf(v.side * k, L.maxSide, L.hardSide), `${v.side.toFixed(1)} m/s`);
+    this.setDial(this.tilt, v.tiltR * k, v.tiltF * k, L.hardTilt * 1.6, gradeOf(v.tilt * k, L.maxTilt, L.hardTilt), `${v.tilt.toFixed(0)}°`);
     setText(this.fuel.text, `Fuel ${Math.round(v.fuel * 100)}%`);
     this.fuel.fill.style.width = `${(v.fuel * 100).toFixed(1)}%`;
     this.fuel.mark.style.left = `${(v.leave * 100).toFixed(0)}%`;
     this.grade(this.fuel.root, v.fuel < v.leave * 0.5 ? 'wreck' : v.fuel < v.leave ? 'hard' : 'fuel');
     setText(this.slope.text, `${v.slope.toFixed(0)}°`);
     this.slope.line.setAttribute('transform', `rotate(${Math.min(45, v.slope).toFixed(0)})`);
-    this.grade(this.slope.root, v.slope <= L.maxSlope ? 'safe' : 'wreck');
+    this.grade(this.slope.root, v.slope * k <= L.maxSlope ? 'safe' : 'wreck');
     for (let i = 0; i < Math.max(v.places.length, this.places.length); i++) {
       const p = v.places[i];
       let e = this.places[i];

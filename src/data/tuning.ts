@@ -47,6 +47,7 @@ export const TUNING = {
     wall: 0.9,               // m of solid over a foot that make it a wall, not ground
     spool: 0.3,              // s the engine takes to come up, so a touch of the key does not lift it
     maxTilt: 1.05,           // rad, as far as it leans
+    steady: 1.6,             // 1/s a ship with steering help rights itself at
     wind: 0.22,              // share of the wind's push on a person that an empty ship feels
     drag: 0.02,              // 1/s the air of a world with air slows it by
     descentSeconds: 80,      // s a careful way down takes, for the size of the tank

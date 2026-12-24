@@ -188,7 +188,7 @@ describe('the saved ship', () => {
     cargo.add(it0, itemKg(it0));
     Object.assign(s, { fuel: 0.4, bent: 2, mended: 3, kits: 1, yaw: 9, tiltF: 0.1, relief: 12, next: null });
     s.marks.push({ x: 5, y: 6, z: 7, yaw: 8 });
-    s.wrecks.push({ x: 1, y: 1, z: 1, yaw: 0, cargo });
+    s.wrecks.push({ x: 1, y: 1, z: 1, yaw: 0, ship: 'hauler', cargo });
     const j = JSON.parse(JSON.stringify(s)), b = ShipState.fromJSON(j);
     expect(JSON.parse(JSON.stringify(b))).toEqual(j);
     expect(b.wrecks[0].cargo.kg()).toBe(cargo.kg());

@@ -5,7 +5,7 @@ import { BlockDamage } from '../voxel/damage';
 import { laterSave, type LaterSave, type SaveTarget } from '../voxel/laterSave';
 import { SaveQueue } from '../voxel/saveQueue';
 import { DigStore } from '../voxel/store';
-import { decodeGround, decodeJourney, type GroundRecord, type JourneyRecord } from './journey';
+import { beforeShips, decodeGround, decodeJourney, type GroundRecord, type JourneyRecord } from './journey';
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -61,7 +61,9 @@ export class GameSaves {
       const bytes = await ds.loadRecord(DigStore.JOURNEY);
       if (!bytes) return { journey: null, corrupt: false, unread: false };
       try {
-        return { journey: decodeJourney(bytes), corrupt: false, unread: false };
+        const journey = decodeJourney(bytes);
+        if (beforeShips(bytes)) await ds.keepCopy('before-ships');
+        return { journey, corrupt: false, unread: false };
       } catch (err) {
         console.warn(errText(err));
         await ds.setAside(DigStore.JOURNEY);

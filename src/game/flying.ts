@@ -51,6 +51,8 @@ export interface FlightView {
   /** Share of the tank it takes to get away. */
   leave: number;
   throttle: number;
+  /** How much harder a landing its legs take than the table says. */
+  legs: number;
   /** What touching down right now would do. */
   verdict: Verdict;
   places: Place[];
@@ -65,7 +67,7 @@ export const gradeOf = (v: number, safe: number, hard: number): Verdict => (v <=
  * the cargo and the base.
  */
 export class Flying {
-  readonly flight: Flight;
+  flight: Flight;
   mode: FlyMode = 'ground';
   /** The view from behind the ship; else from the seat. */
   outside = true;
@@ -79,7 +81,7 @@ export class Flying {
   /** The ground under it: how it slopes and, near it, its height. */
   readonly plane: Vec3 = { x: 0, y: 0, z: 0 };
   readonly view: FlightView = {
-    height: 0, climb: 0, side: 0, ahead: 0, right: 0, tilt: 0, tiltF: 0, tiltR: 0, slope: 0, fuel: 1, leave: 0, throttle: 0, verdict: 'safe', places: [],
+    height: 0, climb: 0, side: 0, ahead: 0, right: 0, tilt: 0, tiltF: 0, tiltR: 0, slope: 0, fuel: 1, leave: 0, throttle: 0, legs: 1, verdict: 'safe', places: [],
   };
   private sinceSay = Infinity;
   private warnedFuel = false;
@@ -100,6 +102,12 @@ export class Flying {
   /** Standing here, to be boarded. */
   get here(): boolean {
     return this.mode === 'ground';
+  }
+
+  /** The ship is another one, or has better parts: it flies as that from now on. */
+  refit(): void {
+    this.flight = new Flight(this.state.spec);
+    this.rest();
   }
 
   /** On its feet where the state says. */
@@ -446,7 +454,8 @@ export class Flying {
     v.fuel = f.fuel;
     v.leave = fuelToLeave(this.state.spec, h.gravity, h.cargoKg());
     v.throttle = f.throttle;
-    v.verdict = judge(Math.max(0, -f.vy), v.side, v.tilt, v.slope);
+    v.legs = f.spec.legs;
+    v.verdict = judge(Math.max(0, -f.vy), v.side, v.tilt, v.slope, v.legs);
     this.lookPlaces();
   }
 
@@ -480,18 +489,18 @@ export class Flying {
 
   /** The instruments as the cockpit's two middle screens show them. */
   screens(): [{ text: string; bar?: number; warn?: boolean }[], { text: string; bar?: number; warn?: boolean }[]] {
-    const v = this.view, down = Math.max(0, -v.climb), p = v.places[0];
+    const v = this.view, down = Math.max(0, -v.climb), p = v.places[0], k = v.legs;
     return [[
       { text: 'FLIGHT' },
       { text: `Height ${v.height.toFixed(v.height < 100 ? 1 : 0)} m` },
-      { text: v.climb > 0.05 ? `Up ${v.climb.toFixed(1)} m/s` : `Down ${down.toFixed(1)} m/s`, bar: down / L.hardDown, warn: down > L.maxDown },
-      { text: `Sideways ${v.side.toFixed(1)} m/s`, bar: v.side / L.hardSide, warn: v.side > L.maxSide },
-      { text: `Tilt ${v.tilt.toFixed(0)}°`, bar: v.tilt / L.hardTilt, warn: v.tilt > L.maxTilt },
+      { text: v.climb > 0.05 ? `Up ${v.climb.toFixed(1)} m/s` : `Down ${down.toFixed(1)} m/s`, bar: down / (L.hardDown * k), warn: down > L.maxDown * k },
+      { text: `Sideways ${v.side.toFixed(1)} m/s`, bar: v.side / (L.hardSide * k), warn: v.side > L.maxSide * k },
+      { text: `Tilt ${v.tilt.toFixed(0)}°`, bar: v.tilt / (L.hardTilt * k), warn: v.tilt > L.maxTilt * k },
     ], [
       { text: 'FUEL AND GROUND' },
       { text: `Fuel ${Math.round(v.fuel * 100)}%`, bar: v.fuel, warn: v.fuel < v.leave },
       { text: `To get away ${Math.round(v.leave * 100)}%` },
-      { text: `Ground slopes ${v.slope.toFixed(0)}°`, bar: v.slope / 45, warn: v.slope > L.maxSlope },
+      { text: `Ground slopes ${v.slope.toFixed(0)}°`, bar: v.slope / 45, warn: v.slope > L.maxSlope * k },
       ...(p ? [{ text: `${p.name} ${Math.round(p.dist)} m` }] : []),
     ]];
   }

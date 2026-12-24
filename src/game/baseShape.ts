@@ -1,4 +1,5 @@
 import { MODULES, type ModuleKind } from '../data/modules';
+import { SHIPS, SHIP_IDS, type ShipId, type ShipSpec } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { CAP, inCapsule } from './capsule';
 import type { Solidity } from './player';
@@ -11,10 +12,14 @@ const B = T.base, SO = B.solar, LP = T.loadingPort, AR = B.arm, TW = T.lift.towe
  * Everything with a collision shape: the machines, a hatch, the builder unit, the lander's loading port and a machine
  * arm's post, a belt metre's slab, a floor power pole's post (brackets and lamps have none).
  */
-export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'wreck' | 'post' | 'belt' | 'pole' | 'lander' | 'tower' | 'bigtower' | 'yardmast' | 'yardtray' | 'yardpost';
+export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post' | 'belt' | 'pole' | LanderKind | WreckKind | 'tower' | 'bigtower' | 'yardmast' | 'yardtray' | 'yardpost';
 
 /** A shape's footprint half extents and height. */
 interface Extent { readonly hx: number; readonly hz: number; readonly height: number }
+function shipExtent(id: ShipId): Extent {
+  const s = SHIPS[id], h = s.footOut + 0.4;
+  return { hx: h, hz: h, height: s.height };
+}
 const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   solar: { hx: MODULES.solar.half.x, hz: MODULES.solar.half.z, height: MODULES.solar.height },
   extractor: { hx: MODULES.extractor.half.x, hz: MODULES.extractor.half.z, height: MODULES.extractor.height },
@@ -37,9 +42,9 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   post: { hx: AR.postWidth / 2, hz: AR.postWidth / 2, height: AR.shoulder },
   belt: { hx: 0.5, hz: 0.5, height: T.belts.height },
   pole: { hx: T.power.poleWidth / 2, hz: T.power.poleWidth / 2, height: T.power.poleHeight },
-  lander: { hx: 2.4, hz: 2.4, height: 4.2 },
-  // One that broke up (flight design), sunk a little.
-  wreck: { hx: 2.4, hz: 2.4, height: 4.2 },
+  // The ships, and ones that broke up (flight design), sunk a little.
+  lander: shipExtent('basic'), 'lander-scout': shipExtent('scout'), 'lander-crew': shipExtent('crew'), 'lander-hauler': shipExtent('hauler'),
+  wreck: shipExtent('basic'), 'wreck-scout': shipExtent('scout'), 'wreck-crew': shipExtent('crew'), 'wreck-hauler': shipExtent('hauler'),
   tower: { hx: 0.5 + TW.legOut, hz: 0.5 + TW.legOut, height: TW.height + TW.head },
   bigtower: { hx: 1 + TW.legOut, hz: 1 + TW.legOut, height: TW.height + TW.head },
 });
@@ -58,45 +63,49 @@ export interface ShapeModule {
 const THIN = 0.2;
 /** Octagons as circles through their flats. */
 const OCT = Math.cos(Math.PI / 8);
-/**
- * The lander's body (buildLander) as round sections, 4 floats each: bottom, top, radius at the bottom and at the top.
- * The nozzle, the descent stage, the cabin and the cone; the mast is not solid.
- */
-const LANDER_BODY = new Float64Array([
-  0.7, 1.2, 0.6 * OCT, 0.35 * OCT,
-  1.2, 2.3, 1.5 * OCT, 1.5 * OCT,
-  2.3, 3.6, 1.4 * OCT, 1.15 * OCT,
-  3.6, 4.2, 1.15 * OCT, 0,
-]);
-/** Its four legs and their braces as capsules (THIN thick), and its foot pads' middles (x, z); a pad is PAD_R round and PAD_H tall. */
-const LANDER_LEGS = new Float64Array(8 * CAP);
-const LANDER_PADS = new Float64Array(8);
+/** What is solid of a ship: its sections as circles through the flats, its pods, legs and braces (THIN thick) and foot pads. */
+interface ShipSolid { body: Float64Array; pods: Float64Array; legs: Float64Array; pads: Float64Array }
 const PAD_R = 0.38, PAD_H = 0.1;
-for (let i = 0; i < 4; i++) {
-  const a = Math.PI / 4 + (i * Math.PI) / 2, c = Math.cos(a), s = Math.sin(a);
-  const tx = c * 1.3, tz = s * 1.3, fx = c * 2, fz = s * 2, k = 0.35;
-  LANDER_LEGS.set([tx, 1.9, tz, fx, 0.12, fz, THIN / 2], 2 * i * CAP);
-  LANDER_LEGS.set([c * 1.45, 1.25, s * 1.45, fx + (tx - fx) * k, 0.12 + (1.9 - 0.12) * k, fz + (tz - fz) * k, THIN / 2], (2 * i + 1) * CAP);
-  LANDER_PADS[2 * i] = fx;
-  LANDER_PADS[2 * i + 1] = fz;
+function solidOf(s: ShipSpec): ShipSolid {
+  const S = s.shape, body = new Float64Array(S.body.flatMap(([y0, y1, r0, r1]) => [y0, y1, r0 * OCT, r1 * OCT])), legs = new Float64Array(8 * CAP), pads = new Float64Array(8);
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + (i * Math.PI) / 2, c = Math.cos(a), n = Math.sin(a), [out, up, w] = S.leg, [bo, bu] = S.brace;
+    const tx = c * out, tz = n * out, fx = c * s.footOut, fz = n * s.footOut, k = 0.35, r = Math.max(THIN / 2, w);
+    legs.set([tx, up, tz, fx, 0.12, fz, r], 2 * i * CAP);
+    legs.set([c * bo, bu, n * bo, fx + (tx - fx) * k, 0.12 + (up - 0.12) * k, fz + (tz - fz) * k, r], (2 * i + 1) * CAP);
+    pads[2 * i] = fx;
+    pads[2 * i + 1] = fz;
+  }
+  return { body, pods: new Float64Array(S.pods.flat()), legs, pads };
 }
+const SHIP_SOLIDS = Object.fromEntries(SHIP_IDS.map((id) => [id, solidOf(SHIPS[id])])) as Record<ShipId, ShipSolid>;
+/** The collision shape of a ship, standing or broken up. */
+export type LanderKind = 'lander' | `lander-${Exclude<ShipId, 'basic'>}`;
+export type WreckKind = 'wreck' | `wreck-${Exclude<ShipId, 'basic'>}`;
+export const landerKind = (id: ShipId): LanderKind => (id === 'basic' ? 'lander' : `lander-${id}`);
+export const wreckKind = (id: ShipId): WreckKind => (id === 'basic' ? 'wreck' : `wreck-${id}`);
+const SHIP_OF: Partial<Record<ShapeKind, ShipSolid>> = Object.fromEntries(SHIP_IDS.flatMap((id) => [[landerKind(id), SHIP_SOLIDS[id]], [wreckKind(id), SHIP_SOLIDS[id]]]));
 
-/** Whether a point in the lander's frame (h over its pad point) is solid. Allocates nothing. */
-function landerSolid(lx: number, h: number, lz: number): boolean {
-  const rr = lx * lx + lz * lz;
-  for (let i = 0; i < LANDER_BODY.length; i += 4) {
-    const y0 = LANDER_BODY[i], y1 = LANDER_BODY[i + 1];
+/** Whether a point in a ship's frame (h over its pad point) is solid. Allocates nothing. */
+function landerSolid(S: ShipSolid, lx: number, h: number, lz: number): boolean {
+  const rr = lx * lx + lz * lz, B = S.body;
+  for (let i = 0; i < B.length; i += 4) {
+    const y0 = B[i], y1 = B[i + 1];
     if (h < y0 || h > y1) continue;
-    const r = LANDER_BODY[i + 2] + ((LANDER_BODY[i + 3] - LANDER_BODY[i + 2]) * (h - y0)) / (y1 - y0);
+    const r = B[i + 2] + ((B[i + 3] - B[i + 2]) * (h - y0)) / (y1 - y0);
     if (rr <= r * r) return true;
+  }
+  for (let i = 0; i < S.pods.length; i += 5) {
+    const dx = lx - S.pods[i], dz = lz - S.pods[i + 1], r = S.pods[i + 4];
+    if (h >= S.pods[i + 2] && h <= S.pods[i + 3] && dx * dx + dz * dz <= r * r) return true;
   }
   if (h <= PAD_H) {
     for (let i = 0; i < 8; i += 2) {
-      const dx = lx - LANDER_PADS[i], dz = lz - LANDER_PADS[i + 1];
+      const dx = lx - S.pads[i], dz = lz - S.pads[i + 1];
       if (dx * dx + dz * dz <= PAD_R * PAD_R) return true;
     }
   }
-  for (let i = 0; i < LANDER_LEGS.length; i += CAP) if (inCapsule(LANDER_LEGS, i, lx, h, lz)) return true;
+  for (let i = 0; i < S.legs.length; i += CAP) if (inCapsule(S.legs, i, lx, h, lz)) return true;
   return false;
 }
 
@@ -143,7 +152,8 @@ function smrSolid(lx: number, h: number): boolean {
 export function solidIn(kind: ShapeKind, lx: number, h: number, lz: number): boolean {
   const e = extent(kind);
   if (h < 0 || h > e.height || Math.abs(lx) > e.hx || Math.abs(lz) > e.hz) return false;
-  if (kind === 'lander' || kind === 'wreck') return landerSolid(lx, h, lz);
+  const ship = SHIP_OF[kind];
+  if (ship) return landerSolid(ship, lx, h, lz);
   if (kind === 'tower' || kind === 'bigtower') return towerSolid(kind === 'tower' ? 1 : 2, lx, h, lz);
   if (kind === 'bigreactor') return bigReactorSolid(lx, h, lz);
   if (kind === 'smr') return smrSolid(lx, h);
@@ -235,10 +245,10 @@ export class BaseShape {
   }
 
   /** Whether any piece is solid at a world point; pieces of the `ignore` kind are not counted (drops pass belt slabs). */
-  solid(x: number, y: number, z: number, ignore?: ShapeKind): boolean {
+  solid(x: number, y: number, z: number, ignore?: ShapeKind | 'ship'): boolean {
     if (x < this.lo.x || x > this.hi.x || y < this.lo.y || y > this.hi.y || z < this.lo.z || z > this.hi.z) return false;
     for (const p of this.mods) {
-      if (p.m.kind === ignore) continue;
+      if (p.m.kind === ignore || (ignore === 'ship' && p.m.kind.startsWith('lander'))) continue;
       const dx = x - p.m.x, dz = z - p.m.z;
       if (dx * dx + dz * dz > p.r2 || (p.m.top !== undefined && y - p.m.y > p.m.top)) continue;
       if (solidIn(p.m.kind, dx * p.c - dz * p.s, y - p.m.y, dx * p.s + dz * p.c)) return true;

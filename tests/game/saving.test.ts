@@ -45,6 +45,25 @@ describe('GameSaves (flight design, part 2)', () => {
     expect(await kv.keys('')).toEqual([DigStore.playerKey(DigStore.runId(ID, 0))]);
     expect((await saves.load(moon)).blocks.keys()).toEqual([]);
   });
+  it('keeps one copy of a journey from before losing was final, which a new journey does not clear', async () => {
+    const kv = new MemoryKv(), ds = new DigStore(kv), saves = new GameSaves(Promise.resolve(ds)), ground = encodeGround(groundOf([siteAt(100, 100)]));
+    const o = JSON.parse(new TextDecoder().decode(encodeJourney(journeyOf()))) as Record<string, unknown>;
+    delete o.fleet;
+    const old = new TextEncoder().encode(JSON.stringify(o));
+    await ds.saveJourney(old, ID, ground);
+    expect((await saves.loadJourney()).journey?.fleet.flying.id).toBe('basic');
+    const copies = await kv.keys('before-ships:');
+    expect(copies).toHaveLength(2);
+    expect(await kv.get('before-ships:journey#record')).toEqual(old);
+    // One that has the new rules is not copied over it, and clearing leaves it.
+    saves.save(encodeJourney(journeyOf()), ID, ground);
+    await saves.flush();
+    await saves.loadJourney();
+    await saves.clear();
+    expect(await kv.get('before-ships:journey#record')).toEqual(old);
+    expect(await ds.grounds()).toEqual([]);
+    expect(await ds.oldRuns()).toEqual([]);
+  });
   it('writes nothing over a journey or a ground the store failed to read', async () => {
     const kv = new FailingKv(), ds = new DigStore(kv), j = journeyOf();
     j.clock = 42;

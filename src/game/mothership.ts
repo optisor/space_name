@@ -1,13 +1,14 @@
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import type { PlanetData } from '../planetgen/generate';
 import { waterOf } from './baseCost';
-import { sameItem, type Cargo } from './cargo';
+import type { Cargo } from './cargo';
 import { DescentMap, placeWords, type DescentPlaces } from './descentMap';
 import type { BlockIcons, Icons, OreIcons } from './itemIcons';
 import { monthOf, type Market } from './market';
 import { formatMass, type ItemKind } from './mass';
 import { STORE_ORES } from './oreNames';
 import { itemColour, itemName } from './pickup';
+import { credits, sellWare, waresIn } from './trade';
 
 /** The three cargoes aboard: the mothership's stores, and the lander's hold and locker. */
 export interface Aboard { stores: Cargo; hold: Cargo; locker: Cargo }
@@ -50,38 +51,11 @@ export const moveGoods = (from: Cargo, to: Cargo): number => {
   return kg - from.kg();
 };
 
-/** One thing the station buys: how much of it there is in all the stores, and what it brings. */
-export interface Ware { item: ItemKind; count: number; kg: number; /** cr for the next tonne, and for all of it. */ price: number; all: number; /** The price against one nobody has sold into, 0 to 1. */ standing: number }
-/** What there is to sell in some stores, the dearest load first. */
-export function waresIn(stores: readonly Cargo[], market: Market, clock: number): Ware[] {
-  const out: Ware[] = [];
-  for (const s of stores.flatMap((c) => c.stacks)) {
-    const price = market.price(s.item, clock, STORE_ORES), had = out.find((w) => sameItem(w.item, s.item));
-    if (had) {
-      had.count += s.count;
-      had.kg += s.kg;
-    } else if (price > 0) out.push({ item: s.item, count: s.count, kg: s.kg, price, all: 0, standing: market.standing(s.item, clock, STORE_ORES) });
-  }
-  for (const w of out) w.all = market.quote(w.item, w.kg, clock, STORE_ORES);
-  return out.sort((a, b) => b.all - a.all);
-}
-/** Sells up to `n` of an item out of the stores, the first ones first; returns the cr it brought. */
-export function sellWare(stores: readonly Cargo[], item: ItemKind, n: number, market: Market, clock: number): number {
-  let cr = 0;
-  for (const c of stores) {
-    const i = c.stacks.findIndex((s) => sameItem(s.item, item));
-    if (i < 0 || n <= 0) continue;
-    const k = Math.min(n, c.stacks[i].count);
-    cr += market.sell(c, i, k, clock, STORE_ORES);
-    n -= k;
-  }
-  return cr;
-}
-export const credits = (cr: number): string => `${Math.floor(cr + 1e-6).toLocaleString('en-US')} cr`;
-
 export interface Pictures { blocks: BlockIcons; ores: OreIcons; items: Icons }
 /** What her screen shows of herself, and may do with her. */
 export interface HerSelf { fuel: number; tank: number; reach: number; addFuel(t: number): void }
+/** One of your shuttles as her screen shows it. */
+export interface ShuttleCard { n: number; name: string; picture: string; holdKg: number; seats: number; wrecked: boolean; flies: boolean }
 export interface MothershipHost {
   /** The world she circles. */
   planet: string;
@@ -91,6 +65,9 @@ export interface MothershipHost {
   aboard: Aboard;
   crew: number;
   her: HerSelf;
+  /** Your shuttles, for picking which one goes down; `use` says why not, or null. */
+  shuttles(): ShuttleCard[];
+  use(n: number): string | null;
   /** Something moved between the stores. */
   changed(): void;
   pictures: Pictures;
@@ -168,6 +145,7 @@ export class Mothership {
         <div class="ship-side">
           <b data-name></b><p class="muted" data-line></p><p data-ground></p>
           <button type="button" class="go" data-go disabled>Go down here</button>
+          <h3>Your shuttles</h3><div class="shuttles" data-shuttles></div>
           <h3>In the stores <span class="muted">click to load · Shift 10 · right-click all</span></h3><div class="tiles" data-stores></div>
           <h3>On the shuttle <span class="muted" data-is="lander"></span></h3>${bar('lander')}<div class="tiles" data-lander></div>
         </div>
@@ -232,12 +210,25 @@ export class Mothership {
     const { aboard: a, her, pictures } = this.host, move = (from: 'stores' | 'hold' | 'locker', i: number, n: number) => this.move(from, i, n);
     fillTiles(this.q('[data-stores]'), pictures, [{ cargo: a.stores, key: 'stores' }], 'Nothing yet. What you bring up in the hold comes here.', move);
     fillTiles(this.q('[data-lander]'), pictures, [{ cargo: a.hold, key: 'hold' }, { cargo: a.locker, key: 'locker' }], 'Empty', move);
+    this.shuttles();
     drawHer(this.root, a.stores, her);
     this.q('[data-is="lander"]').textContent = `hold ${formatMass(a.hold.kg())} of ${formatMass(a.hold.limitKg)}`;
     this.q('[data-bar="lander"] i').style.width = `${Math.min(100, (100 * a.hold.kg()) / a.hold.limitKg)}%`;
     const w = waterIn(a.stores), b = this.q<HTMLButtonElement>('[data-water]'), room = her.tank - her.fuel;
     b.innerHTML = `Make fuel from water<small>${w < 0.05 ? 'Bring up ice or water ore' : room < 1 ? 'The tank is full' : `${formatMass(w * 1000)} of it aboard`}</small>`;
     b.disabled = w < 0.05 || room < 1;
+  }
+
+  /** A picture of each shuttle; a click picks the one that goes down. */
+  private shuttles(): void {
+    const list = this.host.shuttles(), box = this.q('[data-shuttles]');
+    box.innerHTML = list.map((s) => `<button type="button" class="${s.flies ? 'on' : ''}" ${s.wrecked ? 'disabled' : ''} title="${esc(s.name)} · hold ${formatMass(s.holdKg)}${s.seats > 1 ? ` · ${s.seats} seats` : ''}">
+      ${s.picture ? `<img src="${s.picture}" alt="">` : ''}<b>${esc(s.name)}</b><small>${s.wrecked ? 'Wrecked: the station mends it' : formatMass(s.holdKg)}</small></button>`).join('');
+    box.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => (b.onclick = () => {
+      if (list[i].flies) return;
+      this.q('[data-note]').textContent = this.host.use(list[i].n) ?? `The ${list[i].name} goes down next. Its tank is full.`;
+      this.tiles();
+    }));
   }
 
   private move(from: 'stores' | 'hold' | 'locker', i: number, n: number): void {

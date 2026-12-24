@@ -6,6 +6,7 @@ import { Base } from './base';
 import { Cargo } from './cargo';
 import { bodyFrom, bodyJSON, Crew, type Body } from './crew';
 import { itemToJSON, packIdsIn } from './equipment';
+import { Fleet } from './fleet';
 import { Gear } from './gear';
 import type { SavedGroundItem } from './groundItems';
 import { Market } from './market';
@@ -52,6 +53,10 @@ export interface JourneyRecord {
   station: Cargo;
   /** Money, and what the station pays. */
   market: Market;
+  /** Your shuttles; one basic lander in a journey from before there were more. */
+  fleet: Fleet;
+  /** Why the journey is over, or null; when the last of the crew died it is over too. */
+  ended: string | null;
 }
 
 /** A base and what belongs to it: its mule, the lost round it, the marks of its landers, and the journey's clock when its machines last ran. */
@@ -91,10 +96,13 @@ const bool = (v: unknown): boolean => {
 
 export function encodeJourney(r: JourneyRecord): Uint8Array {
   return text({
-    ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), market: r.market.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
+    ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), market: r.market.toJSON(), fleet: r.fleet.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
     oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
   });
 }
+
+/** Whether a journey was saved before losing was final (ships and money design): it is copied aside once. */
+export const beforeShips = (bytes: Uint8Array): boolean => read(bytes).fleet === undefined;
 
 /** Rebuilds a journey, checking every field; throws 'Journey is corrupt' on anything wrong. */
 export function decodeJourney(bytes: Uint8Array): JourneyRecord {
@@ -110,6 +118,7 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
       shipAir: ShipAir.fromJSON(o.shipAir), ship: ShipState.fromJSON(o.ship), chargeSize,
       voyage: o.voyage == null ? null : voyageRecord(o.voyage), station: o.station === undefined ? new Cargo(Infinity) : Cargo.fromJSON(o.station),
       market: o.market === undefined ? Market.begin(0.5) : Market.fromJSON(o.market),
+      fleet: o.fleet === undefined ? Fleet.start() : Fleet.fromJSON(o.fleet), ended: typeof o.ended === 'string' ? o.ended : null,
     };
     // Every pack an item refers to is owned, and is in one place.
     const owned = new Set(r.gear.packs.map((p) => p.id));

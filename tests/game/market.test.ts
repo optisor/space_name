@@ -5,7 +5,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { BRICK, SAND } from '../../src/geology/materials';
 import { Cargo } from '../../src/game/cargo';
 import { Market, MONTHS, monthOf, realFactor } from '../../src/game/market';
-import { sellWare, waresIn } from '../../src/game/mothership';
+import { sellWare, waresIn } from '../../src/game/trade';
 import type { ItemKind } from '../../src/game/mass';
 import { STORE_ORES } from '../../src/game/oreNames';
 

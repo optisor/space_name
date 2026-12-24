@@ -116,6 +116,9 @@ import { UNKNOWN, worldCells, type Cell, type RoomWorld } from './rooms';
 import { ShipAir } from './shipAir';
 import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
+import { SHIPS, shipSpec } from '../data/ships';
+import { Fleet } from './fleet';
+import { credits, raise } from './trade';
 import { Flying, type FlightView, type FlyingHost } from './flying';
 import { FlightView as FlightScene } from './flightView';
 import type { FlightInput, Touch } from './flight';
@@ -263,6 +266,7 @@ const NO_NAME = (): string => '';
 const NO_WEATHER = newWeatherNow();
 /** The most blocks and lumps a wreck throws about; the rest stay in it (flight design). */
 const SPILL = 90;
+const NO_SHUTTLE = 'No shuttle is left, and there is not the money for another.';
 /** Why a set-down found no ground clear of the base and the lander near the set-down point. */
 const NO_ROOM = 'No room here: step away from the machines and the lander';
 /** What each cockpit screen shows. */
@@ -294,6 +298,10 @@ export class GameSession {
   shipAir = ShipAir.full();
   /** The ship as a save keeps it (flight design). */
   ship = new ShipState({ x: 0, y: 0, z: 0 });
+  /** Your shuttles (ships and money design): `ship` is the one of them that flies. */
+  fleet = Fleet.start();
+  /** Why the journey is over, when it is not that nobody is alive. */
+  private ended: string | null = null;
   /** The base on this planet (base design); `begin` sets the saved one or a new one. */
   base = new Base();
   /** The debug panel's free building: modules cost nothing (on until there is an economy, as the full locker is). Not saved. */
@@ -318,7 +326,7 @@ export class GameSession {
   onMothership: (note: string, docked: boolean) => void = () => {};
   /** The flight instruments, every picture; null while the ship stands. `look` is how far the view is turned from ahead; `seat`: seen from the seat. */
   onFlight: (v: FlightView | null, look: number, seat: boolean) => void = () => {};
-  /** The last crew member died. */
+  /** The journey is over: nobody is alive, or there is no going on. */
   onRunOver: () => void = () => {};
   /**
    * The mouse was freed during play, not by stepping back from a focused screen (back and landing design, 1). Main
@@ -829,6 +837,9 @@ export class GameSession {
     this.lander.locker = j.locker;
     this.lander.yaw = j.ship.yaw;
     this.ship = j.ship;
+    this.fleet = j.fleet;
+    this.ended = j.ended;
+    this.refit(false);
     this.oxygen = j.oxygen;
     this.shipAir = j.shipAir;
     this.chargeSize = j.chargeSize;
@@ -844,7 +855,7 @@ export class GameSession {
     this.voyage.load(j.voyage, j.clock, j.planet);
     // The lander is down there: so she is above.
     if (!this.aloft && j.planet && this.voyage.at.id !== j.planet) this.voyage.place(j.planet);
-    this.over = this.crew.left <= 0;
+    this.over = this.crew.left <= 0 || this.ended !== null;
     this.kitChanged();
   }
 
@@ -882,6 +893,96 @@ export class GameSession {
   }
   get isOver(): boolean {
     return this.over;
+  }
+  /** What ended it, for the last screen; null when nobody is alive. */
+  get whyOver(): string | null {
+    return this.ended;
+  }
+
+  /** There is no going on (ships and money design, "Losing"). */
+  end(why: string): void {
+    this.ended = why;
+    this.over = true;
+    this.endInput();
+    this.saveNow();
+    this.onRunOver();
+  }
+
+  // ---------- your shuttles (ships and money design) ----------
+
+  /** The ship is the one of the fleet that flies, as it is now; `fresh`: it comes full and mended. */
+  private refit(fresh: boolean): void {
+    const s = this.fleet.flying, key = this.ship.key;
+    if (fresh) this.ship.become(s.id, s.parts);
+    else {
+      this.ship.id = s.id;
+      this.ship.parts = { ...s.parts };
+    }
+    const kg = this.ship.spec.holdKg, was = this.lander.hold;
+    if (was.limitKg !== kg) {
+      // What is in it stays, though it may be over the new limit.
+      this.lander.hold = new Cargo(Math.max(kg, was.kg()));
+      this.lander.hold.stacks.push(...was.stacks);
+    }
+    if (!this.planet) return;
+    this.flying.refit();
+    if (this.ship.key !== key) this.buildShip();
+  }
+
+  /** Another of your shuttles flies from now on; why not, or null. Only aboard her. */
+  useShuttle(n: number): string | null {
+    const s = this.fleet.get(n);
+    if (!s || s.wrecked) return 'That one lies broken';
+    if (!this.aloft) return 'The shuttle is not aboard';
+    if (n === this.fleet.active) return null;
+    const most = shipSpec(s.id, s.parts).holdKg, h = this.lander.hold;
+    // What it has no room for goes to the stores.
+    for (let i = h.stacks.length - 1; i >= 0 && h.kg() > most + 1e-6; i--) {
+      const k = h.stacks[i];
+      h.moveSome(i, Math.ceil((h.kg() - most) / (k.kg / k.count) - 1e-9), this.stores);
+    }
+    if (h.kg() > most + 1e-6) return 'Its hold is too small for what is loaded, and her hold is full';
+    this.fleet.active = n;
+    this.refit(true);
+    this.saveNow();
+    return null;
+  }
+
+  /** The fleet changed at the station: the one that flies may be better now. */
+  fleetChanged(): void {
+    const s = this.fleet.flying;
+    if (!s.wrecked) this.refit(this.aloft);
+    this.saveNow();
+  }
+
+  /** The model of the ship that flies, in place of the one before; the flame hangs from it. */
+  private buildShip(): void {
+    const old: THREE.Object3D | null = this.landerModel, lander = buildLander(this.ship.id, this.ship.parts), F = this.flightScene!;
+    lander.add(F.flame);
+    F.setShip(this.ship.id);
+    setLegs(lander, this.ship.bent);
+    if (old) {
+      lander.visible = old.visible;
+      this.scene.removeObject(old);
+    }
+    this.scene.addObject(lander, 'lander');
+    this.landerModel = lander;
+    // It folds out once the ship stands (placePort).
+    lander.getObjectByName('loadingPortRig')!.visible = false;
+  }
+
+  /**
+   * The ship is lost: the next one is another of yours, or the cheapest to be had is paid for, with what there is to
+   * sell if the money is short. Returns what to say, or null when there is no other and no paying for one.
+   */
+  private nextShuttle(): string | null {
+    const f = this.fleet, m = this.market;
+    f.wreck();
+    const cost = f.cheapest(), sold = raise(cost, [this.station, this.stores], m, this.mothership.time), got = sold === null ? null : f.replace(1, m);
+    if (!got) return null;
+    this.refit(true);
+    const name = SHIPS[got.ship.id].name;
+    return got.cost ? `${name} for ${credits(got.cost)}${sold ? `, ${credits(sold)} of it from ore sold` : ''}` : `Your ${name}`;
   }
   /** The planet open now. */
   get openPlanet(): string | null {
@@ -933,7 +1034,7 @@ export class GameSession {
     this.shipSite = placed ? this.sites.find((k) => siteEmpty(k)) ?? this.sites.reduce((b, k) => (siteDistance(k, this.ship.at.x, this.ship.at.z) < siteDistance(b, this.ship.at.x, this.ship.at.z) ? k : b)) : null;
     this.useSite(this.site);
     this.planet = p;
-    this.over = this.crew.left <= 0;
+    this.over = this.crew.left <= 0 || this.ended !== null;
     this.waiting = true;
     // A roll left from the last visit would move a piece of this planet with the same id.
     this.roller.list.length = 0;
@@ -982,7 +1083,7 @@ export class GameSession {
     this.syncMarks();
     this.base.setWrecks(this.ship.wrecks);
     this.lander.here = this.ship.leg.kind === 'ground' && this.ship.next === null;
-    this.base.setLander(this.lander.here && this.baseReaches(this.lander.at) ? { ...this.lander.at } : null, this.lander.yaw);
+    this.base.setLander(this.lander.here && this.baseReaches(this.lander.at) ? { ...this.lander.at } : null, this.lander.yaw, this.ship.id);
     // Loaded or new, the mule settles onto the ground once it is loaded under it (it moves up out of rock or falls).
     this.mule.cargo.extraKg = this.crew.muleKg();
     this.mule.lookAgain();
@@ -1090,15 +1191,8 @@ export class GameSession {
     this.setChest();
 
     this.flying = new Flying(this.ship, this.flyHost, p.meta.landingAreas);
-    const lander = buildLander();
-    // The flame hangs from it, so it is there before the materials are patched.
     this.flightScene = new FlightScene((o, k) => s.addObject(o, k), (o) => s.detachObject(o), typeOf(p).surface[2]);
-    lander.add(this.flightScene.flame);
-    setLegs(lander, this.ship.bent);
-    s.addObject(lander, 'lander');
-    this.landerModel = lander;
-    // It folds out once the ship stands (placePort).
-    lander.getObjectByName('loadingPortRig')!.visible = false;
+    this.buildShip();
     // Aboard the lander the light stays as it is (mines design, 1): the cabin does not read the light grid.
     this.cockpit = new Cockpit((o, key) => s.addObject(o, key, { light: false }), (o) => s.removeObject(o));
     this.cockpit.setIcons(this.icons);
@@ -4035,7 +4129,7 @@ export class GameSession {
 
   /** The ship's solid world: all that stands still but the ship itself. */
   private readonly flySolid: Solidity = (x, y, z) =>
-    (this.shape.solid(x, y, z, 'lander') || this.scene.decor?.solidAt(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
+    (this.shape.solid(x, y, z, 'ship') || this.scene.decor?.solidAt(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
 
   /** What stands under a point at height y, looked for 45 m down and past that the land as it was made; from very high, all there is. */
   private flyGround(x: number, z: number, y: number): number {
@@ -4064,7 +4158,7 @@ export class GameSession {
       solid: (x, y, z) => this.flySolid(x, y, z),
       ground: (x, z, y) => this.flyGround(x, z, y),
       cargoKg: () => this.lander.hold.kg(),
-      clear: (x, z) => !this.shape.covers(x, z, 4) && Math.hypot(this.player.x - x, this.player.z - z) > 9 && Math.hypot(this.mule.x - x, this.mule.z - z) > 6,
+      clear: (x, z) => !this.shape.covers(x, z, this.ship.spec.footOut + 2) && Math.hypot(this.player.x - x, this.player.z - z) > 9 && Math.hypot(this.mule.x - x, this.mule.z - z) > 6,
       say: (text, warn) => this.onMessage(text, warn),
       tookOff: () => this.tookOff(),
       landed: (t, onMark) => this.landed(t, onMark),
@@ -4072,7 +4166,7 @@ export class GameSession {
       away: () => this.leavePlanet(),
       arrived: () => {
         this.standShip();
-        this.onMessage('The lander is down');
+        this.onMessage(`${this.ship.spec.name}: down`);
         this.saveNow();
       },
     };
@@ -4120,7 +4214,7 @@ export class GameSession {
     if (this.landerModel) setLegs(this.landerModel, s.bent);
     this.arriveAt(s.at.x, s.at.z);
     this.base.setPort(null);
-    this.base.setLander({ ...s.at }, s.yaw);
+    this.base.setLander({ ...s.at }, s.yaw, s.id);
     this.followShape();
   }
 
@@ -4169,7 +4263,9 @@ export class GameSession {
     this.lander.hold.moveInto(cargo, true);
     this.lander.locker.moveInto(cargo, true);
     this.spill(cargo, x, z);
-    this.ship.wrecks.push({ x, y, z, yaw: f.yaw, cargo });
+    this.ship.wrecks.push({ x, y, z, yaw: f.yaw, cargo, ship: this.ship.id });
+    // With more seats than the pilot's, somebody lives through it.
+    const lives = deadly && this.ship.spec.seats > 1 && this.crew.left > 1;
     this.base.setWrecks(this.ship.wrecks);
     this.base.setLander(null);
     this.base.setPort(null);
@@ -4183,7 +4279,16 @@ export class GameSession {
     const out = { x: x + Math.sin(f.yaw) * 5, y, z: z + Math.cos(f.yaw) * 5 };
     out.y = this.flyGround(out.x, out.z, 1e4);
     const how = t ? `${t.down.toFixed(1)} m/s down, ${t.side.toFixed(1)} sideways, tilted ${Math.round(t.tilt)}°, on ground sloping ${Math.round(t.slope)}°` : '';
-    if (!deadly) {
+    if (lives) {
+      this.crew.die({ x: out.x, y: out.y + CHEST, z: out.z });
+      this.selected = 0;
+      this.drawBodies();
+      this.oxygen = new Oxygen();
+      this.refreshKit();
+      this.oxygen.refill();
+    }
+    const next = this.nextShuttle();
+    if (!deadly || lives) {
       this.aboard = false;
       this.showAboard(false);
       this.player = new Player(out.x, out.y, out.z);
@@ -4191,11 +4296,12 @@ export class GameSession {
       this.yaw = f.yaw;
       this.pitch = 0;
       this.followShape();
+      if (!next) return this.end(NO_SHUTTLE);
       this.flying.callNext(x, z);
       const at = this.ship.at;
       this.lander.moveTo(at.x, at.y, at.z, this.ship.yaw);
       this.onMessage(`The ship is lost: ${how}`, true);
-      this.onMessage('You walk away from the wreck. Another lander is on its way down', true);
+      this.onMessage(`${lives ? 'The pilot is dead. Another of the crew walks' : 'You walk'} away from the wreck. On its way down: ${next}`, true);
       this.dirty = true;
       this.saveNow();
       return;
@@ -4217,7 +4323,8 @@ export class GameSession {
     this.refreshKit();
     this.oxygen.refill();
     this.followShape();
-    this.deadNote = 'The pilot is dead. The next of the crew takes another lander down.';
+    if (!next) return this.end(NO_SHUTTLE);
+    this.deadNote = `The pilot is dead. The next of the crew flies on. ${next}.`;
     this.flying.awayAgain();
   }
   private deadNote: string | null = null;
@@ -4310,7 +4417,7 @@ export class GameSession {
 
   /** A fuel maker in reach fills the ship (flight design, part 4), and the hose is drawn; the fuel sent lies where it came down. */
   private stepFuel(dt: number): void {
-    const F = T.fuelMaker, b = this.base, m = this.hoseFrom(), f = this.flying, l = this.lander.at, tank = F.tankKg * this.ship.spec.tank, p = this.ship.pod;
+    const F = T.fuelMaker, b = this.base, m = this.hoseFrom(), f = this.flying, l = this.lander.at, tank = (F.tankKg * this.ship.spec.tank * this.ship.spec.mass) / SHIPS.basic.mass, p = this.ship.pod;
     if (m && f.flight.fuel < 1 && b.shipFuel > 0) {
       const kg = Math.min(F.kgPerS * dt, b.shipFuel, (1 - f.flight.fuel) * tank);
       b.shipFuel -= kg;
@@ -4327,9 +4434,10 @@ export class GameSession {
       a.y = m.y + 0.7;
       a.z = m.z - s * out;
       const d = Math.max(0.1, Math.hypot(a.x - l.x, a.z - l.z));
-      e.x = l.x + ((a.x - l.x) / d) * 1.6;
-      e.y = l.y + 1.6;
-      e.z = l.z + ((a.z - l.z) / d) * 1.6;
+      const r = this.ship.spec.shape.pipe[0] + 0.15;
+      e.x = l.x + ((a.x - l.x) / d) * r;
+      e.y = l.y + this.ship.spec.shape.pipe[1];
+      e.z = l.z + ((a.z - l.z) / d) * r;
       this.flightScene?.setHose(a, e);
     } else this.flightScene?.setHose(null, null);
     const q = this.podAt;
@@ -5539,7 +5647,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, ended: this.ended,
     });
   }
 

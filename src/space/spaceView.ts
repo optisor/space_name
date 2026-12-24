@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/random';
 import { PLANET_TYPES } from '../data/planetTypes';
+import { NO_PARTS, SHIPS, type Parts, type ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { buildLander, setLegs } from '../game/landerModel';
 import { BERTH, ballRows, buildMothership, buildStation, NOSE, rock, rockField } from './models';
@@ -15,6 +16,7 @@ export const DOCK_S = 8;
 const SEAT = -58 * M;
 const BALL_W = 1024, BALL_H = 512;
 const ease = (t: number) => t * t * (3 - 2 * t);
+/** The shuttle's feet when its top is at her nose: as far out as it is tall (`setShuttle`). */
 const HOME = new THREE.Vector3(0, 0, NOSE - 4.3), WAIT = new THREE.Vector3(0, 0, NOSE - 44), FROM = new THREE.Vector3(-46, -120, NOSE - 150);
 const sun = new THREE.Vector3(SUN.x, SUN.y, SUN.z);
 
@@ -55,7 +57,8 @@ export class SpaceView {
   private readonly scene = new THREE.Scene();
   private readonly ship = buildMothership();
   private readonly station = buildStation();
-  private readonly lander = buildLander();
+  private lander = buildLander();
+  private shuttleKey = '';
   private readonly flame: THREE.Mesh;
   private bodies: readonly Body[] = [];
   private readonly shown: { body: Body; root: THREE.Group; ball: THREE.Object3D | null }[] = [];
@@ -88,15 +91,34 @@ export class SpaceView {
     this.ship.root.scale.setScalar(M);
     this.station.root.scale.setScalar(BIG * M);
     s.add(this.ship.root);
-    this.lander.getObjectByName('loadingPortRig')?.removeFromParent();
-    setLegs(this.lander, -1);
     this.flame = new THREE.Mesh(new THREE.ConeGeometry(0.7, 5, 12), new THREE.MeshBasicMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.75, depthWrite: false }));
     this.flame.rotation.x = Math.PI;
-    this.flame.position.y = -1.3;
-    this.lander.add(this.flame);
-    this.ship.root.add(this.lander);
+    this.setShuttle('basic', NO_PARTS());
+  }
+
+  /** The shuttle on her nose is this one; the same one again does nothing. */
+  setShuttle(id: ShipId, parts: Readonly<Parts>): void {
+    const key = id + JSON.stringify(parts);
+    if (key === this.shuttleKey) return;
+    this.shuttleKey = key;
+    this.lander.removeFromParent();
+    this.lander.remove(this.flame);
+    this.lander.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      (o.material as THREE.Material).dispose();
+    });
+    const l = (this.lander = buildLander(id, parts)), k = SHIPS[id].shape.flame[1];
+    l.getObjectByName('loadingPortRig')?.removeFromParent();
+    setLegs(l, -1);
+    this.flame.position.y = SHIPS[id].shape.flame[0] - 2 * k;
+    this.flameK = k;
+    l.add(this.flame);
+    this.ship.root.add(l);
+    HOME.z = NOSE - SHIPS[id].height - 0.1;
     this.berthed();
   }
+  private flameK = 1;
 
   private stars(): void {
     const rnd = mulberry32(7);
@@ -315,7 +337,7 @@ export class SpaceView {
     l.position.z += b * (HOME.z - WAIT.z);
     l.rotation.set(Math.PI / 2 - (1 - a) * 0.8, (1 - a) * 0.6, (1 - a) * 0.4);
     this.flame.visible = t < 0.97;
-    this.flame.scale.setScalar(0.35 + 0.65 * (1 - a) + 0.12 * Math.sin(this.time * 47));
+    this.flame.scale.setScalar(this.flameK * (0.35 + 0.65 * (1 - a) + 0.12 * Math.sin(this.time * 47)));
     // Behind the shuttle, swinging out to its side as it nears.
     const near = 34 + 52 * ease(t), turn = 2.7 - 1.15 * ease(t), k = this.a;
     k.set(l.position.x + Math.sin(turn) * near, l.position.y - 5 + 16 * ease(t), l.position.z + Math.cos(turn) * near);

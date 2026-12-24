@@ -1,12 +1,12 @@
 import { TUNING as T } from '../data/tuning';
-import { isShipId, SHIPS, type ShipId } from '../data/ships';
+import { isShipId, NO_PARTS, shipSpec, type Parts, type ShipId, type ShipSpec } from '../data/ships';
 import type { Vec3 } from '../voxel/solidity';
 import { Cargo } from './cargo';
 
 /** Where a base's first lander stood, and the way it faced: a ship set down there meets the base's belts (flight design). */
 export interface Mark extends Vec3 { yaw: number }
 /** A ship lost, and what is still in it. */
-export interface Wreck extends Mark { cargo: Cargo }
+export interface Wreck extends Mark { cargo: Cargo; ship: ShipId }
 
 /** Where the ship is, as a save keeps it: on the ground, on its way down to a place, or away with nowhere chosen yet. */
 export type Leg = { kind: 'ground' } | { kind: 'descent'; x: number; z: number } | { kind: 'away' };
@@ -22,8 +22,13 @@ export const markOf = (j: unknown): Mark => {
   return { x: num(o.x), y: num(o.y), z: num(o.z), yaw: num(o.yaw) };
 };
 
-export const wreckJSON = (w: Wreck): unknown => ({ x: w.x, y: w.y, z: w.z, yaw: w.yaw, cargo: w.cargo.toJSON() });
-export const wreckOf = (w: unknown): Wreck => ({ ...markOf(w), cargo: Cargo.fromJSON((w as { cargo?: unknown }).cargo) });
+export const wreckJSON = (w: Wreck): unknown => ({ x: w.x, y: w.y, z: w.z, yaw: w.yaw, ship: w.ship, cargo: w.cargo.toJSON() });
+/** One from before there were other ships is the basic lander's. */
+export const wreckOf = (w: unknown): Wreck => {
+  const o = w as { cargo?: unknown; ship?: unknown };
+  if (o?.ship !== undefined && !isShipId(o.ship)) throw bad();
+  return { ...markOf(w), cargo: Cargo.fromJSON(o.cargo), ship: (o.ship as ShipId | undefined) ?? 'basic' };
+};
 
 /**
  * The ship as the record keeps it (flight design, part 1). It is not touched in flight: it says where the flight began
@@ -31,6 +36,8 @@ export const wreckOf = (w: unknown): Wreck => ({ ...markOf(w), cargo: Cargo.from
  */
 export class ShipState {
   id: ShipId = 'basic';
+  /** What it is made of now; the fleet keeps them, so they are not saved here. */
+  parts: Parts = NO_PARTS();
   /** Share of the tank. */
   fuel = 1;
   /** The bent leg, 0 to 3, or −1; and how much of its mending is done, s. */
@@ -52,13 +59,26 @@ export class ShipState {
 
   constructor(readonly at: Vec3) {}
 
-  get spec() {
-    return SHIPS[this.id];
+  get spec(): ShipSpec {
+    if (this.made?.key !== this.key) this.made = { key: this.key, spec: shipSpec(this.id, this.parts) };
+    return this.made!.spec;
+  }
+  private made: { key: string; spec: ShipSpec } | null = null;
+  /** The same for the same ship with the same parts. */
+  get key(): string {
+    const p = this.parts;
+    return `${this.id} ${p.engine}${p.tank}${p.legs}${p.hold}${p.steering}`;
   }
 
-  /** Another ship of the basic kind, new and full. */
+  /** The ship is another one, or the same one better; full and mended. */
+  become(id: ShipId, parts: Readonly<Parts>): void {
+    this.id = id;
+    this.parts = { ...parts };
+    this.renew();
+  }
+
+  /** Full and mended. */
   renew(): void {
-    this.id = 'basic';
     this.fuel = 1;
     this.bent = -1;
     this.mended = 0;

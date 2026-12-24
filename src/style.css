@@ -50,6 +50,13 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .dock-cols { display: grid; grid-template-columns: 1fr 1fr 210px; gap: 20px; align-items: start; }
 #menu .dock-cols .go { margin-top: 14px; }
 #menu .ship-top .money { color: #ffd27a; font-size: 18px; white-space: nowrap; }
+#menu .shuttles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+#menu .shuttles button { padding: 4px; color: inherit; font: inherit; text-align: center; background: #171b28; border: 1px solid #262c3d; border-radius: 8px; cursor: pointer; }
+#menu .shuttles button.on { border-color: #4fd27a; box-shadow: 0 0 0 1px #4fd27a; }
+#menu .shuttles button:disabled { opacity: 0.55; cursor: default; }
+#menu .shuttles img { display: block; width: 72px; height: 72px; margin: 0 auto; object-fit: contain; }
+#menu .shuttles b, #menu .shuttles small { display: block; font-size: 12px; }
+#menu .shuttles small { color: #a9b0c2; }
 #menu .wares-head { margin: 14px 0 6px; }
 #menu .wares { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; max-height: 210px; overflow: auto; }
 #menu .wares p { grid-column: 1 / -1; margin: 0; }

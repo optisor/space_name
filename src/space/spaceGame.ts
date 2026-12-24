@@ -1,4 +1,5 @@
 import { spaceAction, type SpaceAction } from '../data/keys';
+import type { Parts, ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { EngineSound } from '../game/engineSound';
 import { called, Cockpit } from './cockpit';
@@ -12,6 +13,8 @@ export interface SpaceHost {
   voyage(): Voyage;
   /** t in her hold. */
   cargo(): number;
+  /** The shuttle on her nose. */
+  shuttle(): { id: ShipId; parts: Readonly<Parts> };
   /** Something changed worth keeping, or it is time to: the journey's clock follows the voyage's. */
   save(): void;
   /** She came into orbit of a world, or docked; `how`: 'tug' when she was brought. */
@@ -173,7 +176,8 @@ export class SpaceGame {
   };
 
   private frame(dt: number): void {
-    const y = this.game.voyage(), cargo = this.game.cargo();
+    const y = this.game.voyage(), cargo = this.game.cargo(), s = this.game.shuttle();
+    this.view.setShuttle(s.id, s.parts);
     if (this.flying && !this.paused) this.step(dt, y);
     this.view.draw(dt, y, cargo, !this.outside);
     if (this.flying) this.cockpit.update(this.paused ? 0 : dt, y, this.view, cargo, this.outside);

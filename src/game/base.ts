@@ -2,7 +2,8 @@ import { BUILD_KINDS, LEGACY_KINDS, MODULES, STARTER_KIT, isMachineKind, waterSh
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { refund } from './baseCost';
-import { BaseShape, extent, hullIn, type ShapeModule } from './baseShape';
+import type { ShipId } from '../data/ships';
+import { BaseShape, extent, hullIn, landerKind, wreckKind, type LanderKind, type ShapeModule } from './baseShape';
 import { BuilderUnit, type BuilderJSON } from './builderUnit';
 import { BlockCargo, Cargo } from './cargo';
 import { ArmInput } from './machineArm';
@@ -1177,9 +1178,11 @@ export class Base {
   }
   private landerAt: Vec3 | null = null;
   private landerYaw = 0;
+  private landerShape: LanderKind = 'lander';
 
   /** Null while it is away (flight design). */
-  setLander(at: Vec3 | null, yaw = 0): void {
+  setLander(at: Vec3 | null, yaw = 0, ship: ShipId = 'basic'): void {
+    this.landerShape = landerKind(ship);
     this.landerAt = at;
     this.landerYaw = yaw;
     this.revision++;
@@ -1188,8 +1191,8 @@ export class Base {
   /** The marks where a base's first lander stood, and the wrecks lying about (flight design): set by the session, saved with the ship. */
   marks: readonly { x: number; z: number }[] = [];
   private wreckShapes: readonly ShapeModule[] = [];
-  setWrecks(list: readonly { x: number; y: number; z: number; yaw: number }[]): void {
-    this.wreckShapes = list.map((w) => ({ kind: 'wreck', x: w.x, y: w.y - 0.5, z: w.z, yaw: w.yaw }));
+  setWrecks(list: readonly { x: number; y: number; z: number; yaw: number; ship?: ShipId }[]): void {
+    this.wreckShapes = list.map((w) => ({ kind: wreckKind(w.ship ?? 'basic'), x: w.x, y: w.y - 0.5, z: w.z, yaw: w.yaw }));
     this.revision++;
   }
 
@@ -2132,7 +2135,7 @@ export class Base {
     if (this.portShape) shapes.push(this.portShape, { kind: 'post', ...portPost(this.portShape), yaw: this.portShape.yaw });
     // The lander (solid things): its body, legs and pads, once its pad point is known.
     const ld = this.landerAt;
-    if (ld) shapes.push({ kind: 'lander', x: ld.x, y: ld.y, z: ld.z, yaw: this.landerYaw });
+    if (ld) shapes.push({ kind: this.landerShape, x: ld.x, y: ld.y, z: ld.z, yaw: this.landerYaw });
     shapes.push(...this.wreckShapes);
     // Each lift's power tower over its top stop.
     for (const l of this.lifts) shapes.push({ kind: l.size === 2 ? 'bigtower' : 'tower', x: l.x + l.size / 2, y: l.y1, z: l.z + l.size / 2, yaw: 0 });

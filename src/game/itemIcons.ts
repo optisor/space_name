@@ -3,7 +3,9 @@ import { COMMODITY_LIST } from '../data/resources';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import { TUNING as T } from '../data/tuning';
 import { SLOT_IDS, type Look, type SlotId } from './equipment';
+import type { Parts, ShipId } from '../data/ships';
 import { buildFigure, type Figure } from './figure';
+import { buildLander, buildWreck } from './landerModel';
 import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './itemModels';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
@@ -219,6 +221,19 @@ export function makeBuildIcons(stage: Stage): BuildIcons {
     disposeGeometry(root);
   }
   return out;
+}
+
+/** A shuttle as it is now, or broken. */
+export function shipPicture(stage: Stage, id: ShipId, parts: Readonly<Parts>, wrecked: boolean, px: number): string {
+  const root = wrecked ? buildWreck(id, parts) : buildLander(id, parts);
+  root.getObjectByName('loadingPortRig')?.removeFromParent();
+  stage.shoot(root, [0.55, 0.28, 1], px, px, 28, 1.1);
+  const src = stage.canvas().toDataURL();
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh) (o.material as THREE.Material).dispose();
+  });
+  disposeGeometry(root);
+  return src;
 }
 
 /** Every commodity's ore lump picture (hold design, 1), by commodity id; none without WebGL. */

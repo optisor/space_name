@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { SHIPS } from '../../src/data/ships';
+import { IRON_ORE_SLOT, oreCargo } from './fleetGoods';
+import { Fleet } from '../../src/game/fleet';
+import { Market } from '../../src/game/market';
+import { raise } from '../../src/game/trade';
+
+const rich = (cr: number) => {
+  const m = new Market(0);
+  m.money = cr;
+  return m;
+};
+
+describe('your shuttles', () => {
+  it('begin as one basic lander, and more are bought while her bay has places and there is the money', () => {
+    const f = Fleet.start(), m = rich(9000);
+    expect(f.flying.id).toBe('basic');
+    expect(f.buy('hauler', 1, m)).toBeNull();
+    expect(m.money).toBe(9000);
+    const h = f.buy('hauler', 2, m)!;
+    expect(m.money).toBe(3000);
+    // Buying one does not change who flies.
+    expect(f.flying.id).toBe('basic');
+    expect(f.buyRefusal('crew', 3, m)).toMatch(/money/);
+    expect(f.buyRefusal('scout', 2, m)).toMatch(/place/);
+    expect(f.improve(h.n, 'hold', m)).toBe(true);
+    expect(m.money).toBe(3000 - 800);
+    f.active = h.n;
+    expect(f.spec.holdKg).toBe(144_000);
+  });
+  it('a lost one is followed by another of yours for nothing', () => {
+    const f = Fleet.start(), m = rich(2500), s = f.buy('scout', 2, m)!;
+    f.wreck();
+    expect(f.replace(2, m)).toEqual({ ship: s, cost: 0 });
+    expect(f.flying.id).toBe('scout');
+    expect(f.whole).toHaveLength(1);
+    // The wrecked one takes no place, and comes back for a third.
+    m.money = 500;
+    expect(f.rebuild(1, 2, m)).toBe(true);
+    expect([m.money, f.whole.length]).toEqual([0, 2]);
+  });
+  it('with none whole the cheapest way back is paid for, and with too little there is none', () => {
+    const f = Fleet.start(), m = rich(499);
+    f.wreck();
+    expect(f.cheapest()).toBe(500);
+    expect(f.replace(1, m)).toBeNull();
+    m.money = 700;
+    expect(f.replace(1, m)).toMatchObject({ cost: 500, ship: { id: 'basic', wrecked: false } });
+    expect(m.money).toBe(200);
+  });
+  it('a new basic one when that is cheaper than bringing a dear one back', () => {
+    const f = Fleet.start(), m = rich(20_000), h = f.buy('hauler', 2, m)!;
+    f.active = h.n;
+    f.flying.parts.engine = 3;
+    f.wreck();
+    f.active = 1;
+    f.list.splice(0, 1);
+    f.active = h.n;
+    expect(f.cheapest()).toBe(SHIPS.basic.price);
+    expect(f.replace(2, m)!.ship.id).toBe('basic');
+  });
+  it('are saved with their parts, and nonsense is refused', () => {
+    const f = Fleet.start(), m = rich(9000);
+    f.buy('crew', 2, m);
+    f.improve(2, 'legs', m);
+    f.wreck();
+    const j = JSON.parse(JSON.stringify(f)), b = Fleet.fromJSON(j);
+    expect(JSON.parse(JSON.stringify(b))).toEqual(j);
+    for (const bad of [null, {}, { ...j, list: [] }, { ...j, active: 77 }, { ...j, list: [{ ...j.list[0], id: 'ufo' }] }, { ...j, list: [{ ...j.list[0], parts: { engine: 9 } }] }]) expect(() => Fleet.fromJSON(bad)).toThrow('corrupt');
+  });
+});
+
+describe('selling to pay for the next one', () => {
+  it('sells no more than it takes, and nothing when all would not do', () => {
+    const m = rich(100), c = oreCargo(IRON_ORE_SLOT, 200), had = c.kg();
+    expect(raise(1e9, [c], m, 0)).toBeNull();
+    expect([c.kg(), m.money]).toEqual([had, 100]);
+    const got = raise(500, [c], m, 0)!;
+    expect(m.money).toBeGreaterThanOrEqual(500 - 1e-6);
+    expect(m.money).toBeLessThan(530);
+    expect(got).toBeCloseTo(m.money - 100, 6);
+    expect(c.kg()).toBeGreaterThan(0);
+    expect(raise(500, [c], m, 0)).toBe(0);
+  });
+});

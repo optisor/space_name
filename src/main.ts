@@ -10,7 +10,7 @@ import type { DescentPlaces } from './game/descentMap';
 import { FlightHud } from './game/flightHud';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
+import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, shipPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import { LiftPanel } from './game/liftPanel';
 import { PieceScreen } from './game/pieceScreen';
@@ -21,7 +21,9 @@ import { DigStore, openIdbKv } from './voxel/store';
 import { PauseMenu, wantsPauseMenu } from './game/pauseMenu';
 import { joinGames, newJourney, oldGames, type OldGame } from './game/joinGames';
 import { siteEmpty, siteInfo } from './game/journey';
-import { Mothership, StationScreen, type HerSelf } from './game/mothership';
+import { Mothership, StationScreen, type HerSelf, type ShuttleCard } from './game/mothership';
+import type { Shuttle } from './game/fleet';
+import { shipSpec } from './data/ships';
 import { SpaceGame } from './space/spaceGame';
 import { bodyOf } from './space/system';
 
@@ -98,6 +100,7 @@ let space: SpaceGame | null = null;
 try {
   space = new SpaceGame(app, {
     voyage: () => session.mothership, cargo: () => session.loads.stores.kg() / 1000, save: () => session.saveNow(),
+    shuttle: () => session.fleet.flying,
     arrived: (at, how) => (at.R ? void mothership(at.type === 'asteroid' ? 'She lies still beside the asteroid' : `She circles ${at.name}`) : station(how === 'tug' ? 'The tug brought her home. The tank is full' : 'The tank is full again')),
     lost, pause: () => {
       space?.hold(true);
@@ -280,6 +283,26 @@ function take(j: Parameters<GameSession['takeJourney']>[0]): void {
 }
 
 const pictures = { blocks: blockIcons, ores: oreIcons, items: icons };
+const shipPictures = new Map<string, string>();
+/** A shuttle's picture, drawn once for each way it looks. */
+function pictureOfShip(s: Shuttle): string {
+  const key = `${s.id}${JSON.stringify(s.parts)}${s.wrecked}`;
+  let src = shipPictures.get(key);
+  if (src === undefined) {
+    try {
+      src = stage ? shipPicture(stage, s.id, s.parts, s.wrecked, 200) : '';
+    } catch (err) {
+      console.warn(`A shuttle could not be drawn: ${errText(err)}`);
+      src = '';
+    }
+    shipPictures.set(key, src);
+  }
+  return src;
+}
+const shuttleCards = (): ShuttleCard[] => session.fleet.list.map((s) => {
+  const spec = shipSpec(s.id, s.parts);
+  return { n: s.n, name: spec.name, picture: pictureOfShip(s), holdKg: spec.holdKg, seats: spec.seats, wrecked: s.wrecked, flies: s === session.fleet.flying };
+});
 const her = (): HerSelf => {
   const y = session.mothership;
   return { get fuel() { return y.fuel; }, tank: T.voyage.fuel, get reach() { return y.reach; }, addFuel: (t) => (y.fuel = Math.min(T.voyage.fuel, y.fuel + t)) };
@@ -333,24 +356,16 @@ async function fly(): Promise<void> {
   space.fly();
 }
 
-/** She fell onto a world. */
+/** She fell onto a world: the journey is over (ships and money design, "Losing"). */
 function lost(at: { name: string }): void {
-  const y = session.mothership, from = bodyOf(y.bodies, y.safe.at);
-  ask('The mothership is lost', `She fell onto ${at.name}, with everyone aboard.`, [
-    [`Go back to ${from?.R ? from.name : 'the station'}`, 'To before she left there, with the fuel she had', () => {
-      session.mothership.back();
-      session.saveNow();
-      aboardHer('');
-    }],
-    ['New journey', 'Start again from nothing', askNew],
-  ]);
+  session.end(`The mothership fell onto ${at.name}, with everyone aboard.`);
 }
 
 /** The mothership's screen, over the world she circles (flight design, part 2). */
 async function mothership(note: string): Promise<void> {
   behind();
   const at = session.mothership.at, screen = new Mothership(menu, {
-    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), pictures,
+    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), pictures, shuttles: shuttleCards, use: (n) => session.useShuttle(n),
     open: async (id) => ({ p: (await readPlanet(id)).p, own: id === session.openPlanet ? session.placesHere() : await groundPlaces(id) }),
   }, note);
   screen.onLeave = () => void leave();
@@ -405,11 +420,15 @@ async function openPlanet(id: string, to: { x: number; z: number; stand?: boolea
   }
 }
 
-/** The last of the crew is gone (flight design, "The end"). */
+/** There is no going on (flight design, "The end"; ships and money design, "Losing"). */
 function over(): void {
   pauseMenu.close();
   closePanels();
-  ask('The last of your crew is gone', 'This journey is over.', [['Begin a new journey', 'From nothing: the old bases are cleared away', () => void begin(true)]]);
+  $('debug').hidden = true;
+  session.scene.covered = false;
+  space?.hide();
+  const why = session.whyOver;
+  ask(why ? 'This journey is over' : 'The last of your crew is gone', why ?? 'This journey is over.', [['Begin a new journey', 'From nothing: the old bases are cleared away', () => void begin(true)]]);
 }
 session.onRunOver = over;
 

@@ -280,6 +280,21 @@ export class DigStore {
     await this.kv.write([[`${key}-bad${n}`, bytes], [key, null]]);
   }
 
+  /**
+   * Keeps the journey and what is on its planets as they are now under a name of their own, once: a copy already there
+   * stays. Clearing the journey leaves it.
+   */
+  async keepCopy(name: string): Promise<void> {
+    const at = (k: string) => `${name}:${k.replace('@j', '')}`;
+    if (await this.kv.get(at(DigStore.JOURNEY))) return;
+    const keys = [DigStore.JOURNEY, ...(await this.grounds()).map((id) => DigStore.groundKey(id))], out: [string, Uint8Array][] = [];
+    for (const k of keys) {
+      const b = await this.kv.get(k);
+      if (b) out.push([at(k), b]);
+    }
+    if (out.length) await this.kv.write(out);
+  }
+
   /** The planets this journey has a ground on. */
   async grounds(): Promise<string[]> {
     return (await this.kv.keys('')).filter((k) => k.endsWith('@j#ground')).map((k) => k.slice(0, -'@j#ground'.length));

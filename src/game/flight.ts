@@ -26,10 +26,10 @@ export type Verdict = 'safe' | 'hard' | 'wreck';
 /** A touchdown: m/s down and sideways, degrees of tilt and of ground slope, and what came of it. */
 export interface Touch { down: number; side: number; tilt: number; slope: number; verdict: Verdict; /** Hit hard enough to kill the pilot. */ deadly: boolean }
 
-/** What a touchdown does (flight design, "Touching down"). */
-export function judge(down: number, side: number, tilt: number, slope: number): Verdict {
-  if (slope > L.maxSlope || down > L.hardDown || side > L.hardSide || tilt > L.hardTilt) return 'wreck';
-  return down > L.maxDown || side > L.maxSide || tilt > L.maxTilt ? 'hard' : 'safe';
+/** What a touchdown does (flight design, "Touching down"); `legs`: how much harder a one its legs take. */
+export function judge(down: number, side: number, tilt: number, slope: number, legs = 1): Verdict {
+  if (slope > L.maxSlope * legs || down > L.hardDown * legs || side > L.hardSide * legs || tilt > L.hardTilt * legs) return 'wreck';
+  return down > L.maxDown * legs || side > L.maxSide * legs || tilt > L.maxTilt * legs ? 'hard' : 'safe';
 }
 
 /** m/s² the engine gives with `cargoKg` in the hold. */
@@ -59,8 +59,14 @@ export const fuelToLeave = (s: ShipSpec, gravity: number, cargoKg: number): numb
 function probesOf(s: ShipSpec): Float64Array {
   const out: number[] = [], d = s.footOut * Math.SQRT1_2;
   for (const [x, z] of [[d, d], [-d, d], [-d, -d], [d, -d]]) out.push(x, 0, z);
-  out.push(0, 0.7, 0, 0, s.height, 0);
-  for (const h of [1.7, 2.9]) for (let i = 0; i < 4; i++) out.push(Math.cos((i * Math.PI) / 2) * 1.45, h, Math.sin((i * Math.PI) / 2) * 1.45);
+  const S = s.shape;
+  out.push(0, S.flame[0], 0, 0, s.height, 0);
+  // Round the widest of each section but the engine's bell and the tip.
+  for (const [y0, y1, r0, r1] of S.body.slice(1, -1)) for (let i = 0; i < 4; i++) out.push(Math.cos((i * Math.PI) / 2) * Math.max(r0, r1) * 0.97, (y0 + y1) / 2, Math.sin((i * Math.PI) / 2) * Math.max(r0, r1) * 0.97);
+  for (const [x, z, y0, y1, r] of S.pods) {
+    const k = 1 + r / Math.hypot(x, z);
+    out.push(x * k, y0, z * k, x * k, y1, z * k);
+  }
   return new Float64Array(out);
 }
 const FEET = 4;
@@ -173,8 +179,9 @@ export class Flight {
       this.landed = false;
     }
     const ease = Math.min(1, dt / S.turnEase);
-    this.spinF += (input.forward * S.tiltRate - this.spinF) * ease;
-    this.spinR += (input.right * S.tiltRate - this.spinR) * ease;
+    const right = (key: number, lean: number) => (key || !S.steady ? key * S.tiltRate : Math.max(-S.tiltRate, Math.min(S.tiltRate, -lean * F.steady)));
+    this.spinF += (right(input.forward, this.tiltF) - this.spinF) * ease;
+    this.spinR += (right(input.right, this.tiltR) - this.spinR) * ease;
     this.spinY += (input.left * S.turnRate - this.spinY) * ease;
     this.tiltF += this.spinF * dt;
     this.tiltR += this.spinR * dt;
@@ -216,7 +223,7 @@ export class Flight {
     t.side = this.side();
     t.tilt = this.tilt() / DEG;
     t.slope = this.slope(w, this.p);
-    t.verdict = hull && !feet ? (speed > L.maxDown ? 'wreck' : 'hard') : judge(t.down, t.side, t.tilt, t.slope);
+    t.verdict = hull && !feet ? (speed > L.maxDown ? 'wreck' : 'hard') : judge(t.down, t.side, t.tilt, t.slope, this.spec.legs);
     // The hull against a wall in the air: a slow bump throws it back, anything more breaks it.
     if (hull && !feet && t.verdict === 'hard') {
       this.x -= this.vx * F.step * 2;

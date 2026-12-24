@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { puffTexture } from '../render/decorView';
 import type { Verdict } from './flight';
 import type { Flying } from './flying';
+import { SHIPS, type ShipId } from '../data/ships';
 import { buildWreck } from './landerModel';
 import type { Mark, Wreck } from './shipState';
 
@@ -92,6 +93,16 @@ export class FlightView {
     add(this.hose, 'flight-hose');
   }
 
+  /** The flame and the ring for the ship that flies. */
+  setShip(id: ShipId): void {
+    const s = SHIPS[id], [y, k] = s.shape.flame;
+    this.flame.position.y = y + 0.05;
+    this.flame.scale.setScalar(k);
+    this.under.children.forEach((o) => o.scale.setScalar(s.footOut / 2));
+    this.wide = s.footOut / 2;
+  }
+  private wide = 1;
+
   /** Puts the fuel pod at a place, or away. */
   setPod(at: { x: number; y: number; z: number } | null): void {
     this.pod.visible = !!at;
@@ -123,7 +134,10 @@ export class FlightView {
   setWrecks(list: readonly Wreck[]): void {
     while (this.wrecks.length > list.length) this.remove(this.wrecks.pop()!);
     list.forEach((w, i) => {
-      const g = this.wrecks[i] ?? (this.wrecks[i] = buildWreck());
+      const had = this.wrecks[i];
+      if (had && had.userData.ship !== w.ship) this.remove(had);
+      const g = had && had.userData.ship === w.ship ? had : (this.wrecks[i] = buildWreck(w.ship));
+      g.userData.ship = w.ship;
       if (!g.parent) this.add(g, 'lander');
       g.position.set(w.x, w.y, w.z);
       g.rotation.y = w.yaw;
@@ -150,7 +164,7 @@ export class FlightView {
       this.ring.material.color.setHex(GRADE[v.verdict]);
       this.ring.material.opacity = 0.35 + 0.5 * near;
       this.shade.material.opacity = 0.5 * near * near;
-      this.ring.scale.setScalar(1 + v.height * 0.03);
+      this.ring.scale.setScalar(this.wide * (1 + v.height * 0.03));
     }
     for (let i = 0; i < this.pillars.length; i++) {
       const p = this.pillars[i], at = up ? v.places[i] : undefined;
