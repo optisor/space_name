@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { puffTexture } from '../render/decorView';
+import { jetFade } from '../render/jetFade';
 import type { Verdict } from './flight';
 import type { Flying } from './flying';
 import { hullRadiusAt, SHIPS, type ShipId } from '../data/ships';
@@ -9,6 +10,16 @@ import type { Mark, Wreck } from './shipState';
 export const GRADE: Record<Verdict, number> = { safe: 0x4fd27a, hard: 0xffc24f, wreck: 0xff5a4f };
 /** Where the small jets point, level: front, back, left, right. */
 const JET_OUT = [[0, -1], [0, 1], [-1, 0], [1, 0]] as const;
+
+/**
+ * How hard each small jet fires, in that order, for what the ship's spins are doing (Flight.steer). The jets sit near the
+ * top, so a lean is started by the one on the far side: the back one tips it ahead, the left one to the right. A turn
+ * fires both sides.
+ */
+export function steerJets(s: Readonly<{ f: number; r: number; y: number }>): [number, number, number, number] {
+  const turn = Math.abs(s.y) / 2;
+  return [Math.max(0, -s.f), Math.max(0, s.f), Math.max(s.r, turn), Math.max(-s.r, turn)];
+}
 const PUFFS = 36, PILLARS = 6, PLACE = { target: 0x7ff3ff, base: 0x4fd27a, zone: 0xffd27a } as const;
 
 /**
@@ -31,6 +42,7 @@ export class FlightView {
   private readonly marks: THREE.Group[] = [];
   private readonly puffs: { s: THREE.Sprite; x: number; y: number; z: number; vx: number; vz: number; age: number; life: number }[] = [];
   private readonly map = puffTexture();
+  private readonly fade = jetFade();
   private wrecks: THREE.Group[] = [];
   /** The fuel the mothership sent: a pod with a light over it; and a fuel maker's hose to the ship. */
   private readonly pod = new THREE.Group();
@@ -57,7 +69,10 @@ export class FlightView {
     for (const [x, z] of JET_OUT) {
       const g = new THREE.ConeGeometry(0.125, 1, 8, 1, true);
       g.translate(0, 0.5, 0);
-      const m = new THREE.Mesh(g, basic(0x8fc8ff, 0.45, { blending: THREE.AdditiveBlending, toneMapped: false }));
+      // Here the wide end is at the hull: the fade is turned over to be bright there.
+      const uv = g.getAttribute('uv');
+      for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
+      const m = new THREE.Mesh(g, basic(0x8fc8ff, 0.9, { map: this.fade, blending: THREE.AdditiveBlending, toneMapped: false }));
       m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(x, 0, z));
       this.jets.add(m);
     }
@@ -124,8 +139,7 @@ export class FlightView {
   showJets(steer: Readonly<{ f: number; r: number; y: number }>, t: number): void {
     this.jets.visible = this.aloft;
     if (!this.jets.visible) return;
-    const turn = Math.abs(steer.y) / 2;
-    const power = [steer.f, -steer.f, Math.max(-steer.r, turn), Math.max(steer.r, turn)];
+    const power = steerJets(steer);
     this.jets.children.forEach((o, i) => {
       o.visible = power[i] > 0.05;
       o.scale.setScalar((0.35 + 0.65 * power[i]) * (0.9 + 0.1 * Math.sin(t * 67 + i * 2) * Math.sin(t * 41)));
@@ -255,5 +269,6 @@ export class FlightView {
     }
     this.wrecks = [];
     this.map.dispose();
+    this.fade.dispose();
   }
 }

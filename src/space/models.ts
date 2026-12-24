@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import { mulberry32 } from '../core/random';
+import { jetFade } from '../render/jetFade';
 import { NOZZLES } from './jets';
 
 const hash = (x: number, y: number, z: number): number => {
@@ -161,10 +162,11 @@ export function buildMothership(): MothershipModel {
   flame.rotation.x = Math.PI / 2;
   flame.position.z = 62 + 27;
   root.add(flame);
-  // The small jets: narrow at the nozzle, 6 m long at full.
-  const jetRoot = new THREE.Group(), cone = new THREE.ConeGeometry(0.6, 6, 10, 1, true).rotateX(Math.PI).translate(0, 3, 0), up = new THREE.Vector3(0, 1, 0);
+  // The small jets: narrow and bright at the nozzle, spreading and fading out, 18 m long at full.
+  const jetRoot = new THREE.Group(), cone = new THREE.ConeGeometry(1.5, 18, 12, 1, true).rotateX(Math.PI).translate(0, 9, 0), up = new THREE.Vector3(0, 1, 0);
+  const blue = new THREE.MeshBasicMaterial({ color: 0x8fdcff, map: jetFade(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
   const jets = NOZZLES.map((n) => {
-    const m = new THREE.Mesh(cone, flame.material);
+    const m = new THREE.Mesh(cone, blue);
     m.position.set(...n.at);
     m.quaternion.setFromUnitVectors(up, new THREE.Vector3(...n.dir));
     m.visible = false;
