@@ -289,11 +289,45 @@ describe('the autopilot', () => {
   });
 
   it('does not say it called a tug that was already on its way', () => {
-    press('KeyP');
     press('KeyG');
+    press('KeyP');
     y.fuel = 0;
     frame();
     expect(told).toHaveBeenLastCalledWith(OUT_OF_FUEL_TUG_COMING, 6);
+  });
+
+  it('lets go at Tab to a target the tank is not good for', () => {
+    press('KeyP');
+    y.fuel = 20;
+    press('Tab');
+    expect(told).toHaveBeenLastCalledWith(NO_FUEL, 4);
+    expect(g.cockpit.auto).toBe(null);
+    expect(flownByIt()).toBe(false);
+  });
+
+  it.each([['KeyP', 'KeyO'], ['KeyO', 'KeyP']])('lets go of %s when %s is refused', (first, second) => {
+    press(first);
+    y.fuel = 20;
+    press(second);
+    expect(told).toHaveBeenLastCalledWith(NO_FUEL, 4);
+    expect(g.cockpit.auto).toBe(null);
+    expect(flownByIt()).toBe(false);
+  });
+
+  it('gives her back at G, when it calls the tug', () => {
+    press('KeyP');
+    press('KeyG');
+    expect(y.tug).toBeGreaterThan(0);
+    expect(g.cockpit.auto).toBe(null);
+    expect(flownByIt()).toBe(false);
+  });
+
+  it('gives her back at G when the tug is already coming', () => {
+    press('KeyG');
+    press('KeyP');
+    press('KeyG');
+    expect(g.cockpit.auto).toBe(null);
+    expect(flownByIt()).toBe(false);
   });
 
   it('is named on the line unless something more important is said', () => {

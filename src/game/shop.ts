@@ -63,5 +63,5 @@ export const jetsOffer = (b: Buyer): Offer =>
   offer(b, b.jets < JET_PRICES.length ? `Mule jets ${b.jets + 1}` : 'Mule jets', 'For all your mules', JET_PRICES[b.jets] ?? null, () => b.jets++);
 export function herOffer(b: Buyer, part: HerPart): Offer {
   const p = HER_PARTS[part], l = b.her[part];
-  return offer(b, p.cost[l] === undefined ? p.name : `${p.name} ${l + 1}`, p.about, p.cost[l] ?? null, () => b.her[part]++);
+  return offer(b, p.cost.length === 1 || p.cost[l] === undefined ? p.name : `${p.name} ${l + 1}`, p.about, p.cost[l] ?? null, () => b.her[part]++);
 }

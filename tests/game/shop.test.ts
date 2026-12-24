@@ -24,6 +24,11 @@ const buyer = (cr: number): Buyer & { gear: Gear } => {
 };
 
 describe('the shop', () => {
+  it('numbers the steps of a part, but not a part with only one', () => {
+    const b = buyer(1e6);
+    expect(herOffer(b, 'autopilot').name).toBe('Her autopilot');
+    expect(herOffer(b, 'hold').name).toBe('Her hold 1');
+  });
   it('has a price for everything', () => {
     for (const k of BUILD_KINDS) expect(MACHINE_PRICES[k].cr, k).toBeGreaterThan(0);
     for (const k of ITEM_IDS) expect(ITEM_PRICES[k], k).toBeGreaterThan(0);

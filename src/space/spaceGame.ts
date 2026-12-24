@@ -163,13 +163,19 @@ export class SpaceGame {
     this.cockpit.tell('Autopilot off: you fly', 2.5);
   }
 
+  /** It will not take her there: if it was flying, her keys do. */
+  private letGo(why: string): void {
+    this.fliesItself(null);
+    this.cockpit.tell(why, 4);
+  }
+
   /** P or O: the autopilot takes her, changes its way, or at the same key again lets her go. */
   private askAuto(mode: Autopilot['mode']): void {
     const y = this.game.voyage();
     if (!y.frame.autopilot) return this.cockpit.tell(`The autopilot is sold at the station: ${credits(HER_PARTS.autopilot.cost[0])}`, 3);
     if (this.auto?.mode === mode) return this.takeBack();
     const no = new Autopilot(mode).refuse(y);
-    if (no) return this.cockpit.tell(no, 4);
+    if (no) return this.letGo(no);
     // A tail-first turn under way would go on over its hands.
     y.flipping = false;
     this.fliesItself(mode);
@@ -200,7 +206,11 @@ export class SpaceGame {
     if (y.mode === 'arrive') return void (a !== 'engine' && this.skip());
     this.held.add(a);
     if (this.auto && FLYING.has(a)) this.takeBack();
-    if (a === 'target') y.next(e.shiftKey ? -1 : 1);
+    if (a === 'target') {
+      y.next(e.shiftKey ? -1 : 1);
+      const no = this.auto?.refuse(y);
+      if (no) this.letGo(no);
+    }
     else if (a === 'outside') this.outside = !this.outside;
     else if (a === 'help') this.cockpit.toggleKeys();
     else if (a === 'autoFast') this.askAuto('fast');
@@ -213,10 +223,14 @@ export class SpaceGame {
     else if (a === 'time') {
       y.faster();
       if (y.warp > 1) this.cockpit.tell(`Time runs ${y.warp} times as fast. The engine needs normal time`, 2.5);
-    } else if (a === 'tug' && y.tug === null) {
-      y.callTug();
-      this.cockpit.tell('The station sends a tug. It is here in 20 minutes', 4);
-      this.game.save();
+    } else if (a === 'tug') {
+      if (y.tug === null) {
+        y.callTug();
+        this.cockpit.tell('The station sends a tug. It is here in 20 minutes', 4);
+        this.game.save();
+      }
+      // A tug that comes for her finds her in your hands.
+      if (y.tug !== null) this.fliesItself(null);
     }
   };
 
