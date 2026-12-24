@@ -20,6 +20,7 @@ export function steerJets(s: Readonly<{ f: number; r: number; y: number }>): [nu
   const turn = Math.abs(s.y) / 2;
   return [Math.max(0, -s.f), Math.max(0, s.f), Math.max(s.r, turn), Math.max(-s.r, turn)];
 }
+const JET_FADE = 0.4; // s a shuttle jet takes to die away
 const PUFFS = 36, PILLARS = 6, PLACE = { target: 0x7ff3ff, base: 0x4fd27a, zone: 0xffd27a } as const;
 
 /**
@@ -138,13 +139,18 @@ export class FlightView {
   /** Fires the small jets for what the ship's spins are doing (Flight.steer); after update, which sets the flame. */
   showJets(steer: Readonly<{ f: number; r: number; y: number }>, t: number): void {
     this.jets.visible = this.aloft;
-    if (!this.jets.visible) return;
-    const power = steerJets(steer);
+    if (!this.jets.visible) return void this.jetShown.fill(0);
+    // The spins come up to speed in a tenth of a second, so each jet dies away over JET_FADE: a tap shows as a puff.
+    const power = steerJets(steer), dt = Math.max(0, Math.min(0.1, t - this.jetT)), shown = this.jetShown;
+    this.jetT = t;
     this.jets.children.forEach((o, i) => {
-      o.visible = power[i] > 0.05;
-      o.scale.setScalar((0.35 + 0.65 * power[i]) * (0.9 + 0.1 * Math.sin(t * 67 + i * 2) * Math.sin(t * 41)));
+      shown[i] = Math.max(power[i], shown[i] - dt / JET_FADE);
+      o.visible = shown[i] > 0.05;
+      o.scale.setScalar((0.35 + 0.65 * shown[i]) * (0.9 + 0.1 * Math.sin(t * 67 + i * 2) * Math.sin(t * 41)));
     });
   }
+  private jetT = 0;
+  private readonly jetShown = [0, 0, 0, 0];
 
   /** Puts the fuel pod at a place, or away. */
   setPod(at: { x: number; y: number; z: number } | null): void {
