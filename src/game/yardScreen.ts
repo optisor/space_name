@@ -15,6 +15,8 @@ export interface YardPlace { x: number; z: number; colour: number | null; name: 
 export interface YardThing { key: string; item: OrderItem; name: string; count: number; ready: number }
 export interface YardView {
   places: YardPlace[];
+  /** A rail crane's: two rows of places with the tray at the end. */
+  crane: boolean;
   things: YardThing[];
   /** Whether a belt leaves the tray. */
   out: boolean;
@@ -34,7 +36,7 @@ export function yardView(y: Yard, out: boolean, name: (i: OrderItem) => string, 
   });
   const o = y.outgoing();
   return {
-    places, out,
+    places, crane: y.spec.crane, out,
     things: y.holds().map((h) => ({ key: keyOf(h.item), item: h.item, name: name(h.item), count: h.count, ready: h.ready })),
     sending: o ? { name: name(o.item), left: o.left, jammed: y.jammed, feeding: y.feeding } : null,
   };
@@ -80,19 +82,26 @@ export class YardPanel {
   constructor(parent: HTMLElement, view: YardView, private readonly icons: YardIcons, private readonly act: YardActions) {
     const root = el('div', 'ys', parent), left = el('div', 'ys-side', root), right = el('div', 'ys-side', root);
     el('div', 'bs-label', left, 'From above');
-    const map = el('div', 'ys-map', left), step = (v: number) => String(v / 4 + 2);
+    const map = el('div', 'ys-map', left), rows = view.places.length / 2, step = (v: number) => String(v / 4 + 2);
     const tile = (x: number, z: number, cls: string): HTMLElement => {
       const t = el('div', `ys-place ${cls}`, map);
-      t.style.gridColumn = step(x);
-      t.style.gridRow = step(z);
+      t.style.gridColumn = view.crane ? (x < 0 ? '1' : x > 0 ? '2' : '1 / 3') : step(x);
+      // A crane's far end is at the top, its tray at the bottom.
+      t.style.gridRow = view.crane ? String(rows + 1 + z / 4) : step(z);
       return t;
     };
+    if (view.crane) {
+      const h = Math.max(20, Math.min(56, Math.floor(330 / (rows + 1)) - 6));
+      map.classList.add('crane');
+      map.classList.toggle('low', h < 40);
+      map.style.gridTemplate = `repeat(${rows + 1}, ${h}px) / repeat(2, 118px)`;
+    }
     for (const p of view.places) {
       const box = tile(p.x, p.z, '');
       this.places.push({ box, text: el('b', '', box), name: el('span', '', box) });
     }
-    el('span', '', tile(0, 0, 'arm'), 'Arm');
-    el('span', '', tile(0, 4, 'tray'), 'Tray');
+    if (!view.crane) el('span', '', tile(0, 0, 'arm'), 'Arm');
+    el('span', '', tile(0, view.crane ? 0 : 4, 'tray'), 'Tray');
     el('div', 'bs-label', right, 'What it holds');
     this.list = el('div', 'ys-list', right);
     el('div', 'bs-label', right, 'Send out');

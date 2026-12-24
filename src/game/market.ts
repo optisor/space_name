@@ -112,6 +112,11 @@ export class Market {
     return k.worth * k.depth * (Math.exp(-g / k.depth) - Math.exp(-(g + kg / 1000) / k.depth));
   }
 
+  /** cr for `kg` of it at the day's price, however much it is: what others reckon it is worth (contracts design). */
+  quoteFlat(it: ItemKind, kg: number, clock: number, ores: readonly string[]): number {
+    return ((this.kind(it, clock, ores)?.worth ?? 0) * kg) / 1000;
+  }
+
   /** Sells up to `n` of stack `i`; returns the cr it brought, 0 moving nothing for what nobody buys. */
   sell(from: Cargo, i: number, n: number, clock: number, ores: readonly string[]): number {
     const s = from.stacks[i], k = s && this.kind(s.item, clock, ores);

@@ -10,7 +10,7 @@ import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './item
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
 import { buildBeltMetre, buildFork, buildUpBeltMetre } from './beltView';
-import { poseSample } from './yardModel';
+import { buildRailBundle, poseSample } from './yardModel';
 import { BUILD_VIEW, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs } from './moduleModels';
 
 /**
@@ -209,7 +209,8 @@ export function buildMachine(k: BuildKind, mats: ModelMaterials): THREE.Object3D
     if (k === 'lamp') mountOn(m.root, 4);
     if (m.glass) m.glass.material = lampGlass(mats).lit;
     root = m.root;
-  } else {
+  } else if (k === 'rail') root = buildRailBundle(mats);
+  else {
     const m = buildModule(k, mats);
     setLegs(m, [0.4, 0.4, 0.4, 0.4]);
     if (m.yard) poseSample(m.yard, mats, 0x9a9186);
@@ -238,6 +239,31 @@ export function shipPicture(stage: Stage, id: ShipId, parts: Readonly<Parts>, wr
   root.traverse((o) => {
     if (o instanceof THREE.Mesh) (o.material as THREE.Material).dispose();
   });
+  disposeGeometry(root);
+  return src;
+}
+
+/** A level square with a lamp at each corner, for the cards of work. */
+export function padPicture(stage: Stage, px: number): string {
+  const root = new THREE.Group(), slab = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.3, 4.4), stage.mats.get(0xb8b2a2, { rough: 0.95 }));
+  slab.position.y = -0.15;
+  root.add(slab);
+  for (const [x, z] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+    const l = buildMachine('polelamp', stage.mats);
+    l.position.set(x * 1.8, 0, z * 1.8);
+    root.add(l);
+  }
+  stage.shoot(root, [0.6, 0.55, 1], px, px, 28, 1.05);
+  const src = stage.canvas().toDataURL();
+  disposeGeometry(root);
+  return src;
+}
+
+/** Somebody in a suit, whole, for the cards of work (contracts design). */
+export function minerPicture(stage: Stage, px: number): string {
+  const root = buildFigure({ suit: 'suit2', helmet: 'helmet2', boots: 'boots1', breath: 'breath1' }, stage.mats).root;
+  stage.shoot(root, [0.5, 0.15, -1], px, px, 28, 1.05);
+  const src = stage.canvas().toDataURL();
   disposeGeometry(root);
   return src;
 }

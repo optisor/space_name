@@ -29,7 +29,7 @@ type Detach = (o: THREE.Object3D) => void;
 export const MODULE_KEY = 'figure';
 
 interface Screen { canvas: HTMLCanvasElement | null; texture: THREE.CanvasTexture | null; material: THREE.MeshBasicMaterial }
-interface Shown { id: number; model: ModuleModel; age: number; look?: ReactorLook }
+interface Shown { rails: number; id: number; model: ModuleModel; age: number; look?: ReactorLook }
 /**
  * A call button's place: its stop's floor height, and the cell beside the lift's footprint it faces out into with the
  * side of the shaft that cell lies off (a LiftSide: x, z the cell, dx, dz outward).
@@ -279,12 +279,16 @@ export class BaseView {
   /** Models for machines new since the last call (unfolding from flat when `unfold`); those taken down are freed. */
   sync(base: Base, unfold: boolean): void {
     const ids = new Set(base.modules.map((m) => m.id));
+    // A crane made longer or shorter is drawn anew, standing.
+    const grown = new Set(base.modules.filter((m) => (this.shown.get(m.id)?.rails ?? 0) !== (m.rails?.length ?? 0) && this.shown.has(m.id)).map((m) => m.id));
+    for (const id of grown) ids.delete(id);
     for (const [id, s] of this.shown) {
       if (ids.has(id)) continue;
       this.drop(s);
       this.shown.delete(id);
       this.freePieceScreen(id);
     }
+    for (const id of grown) ids.add(id);
     for (const [id, a] of this.arms) {
       if (ids.has(id)) continue;
       this.freeArm(a);
@@ -292,17 +296,18 @@ export class BaseView {
     }
     for (const m of base.modules) {
       if (this.shown.has(m.id)) continue;
-      const model = buildModule(m.kind, this.mats, screenKind(m.kind) ? this.newPieceScreen(m.id) : undefined);
+      const model = buildModule(m.kind, this.mats, screenKind(m.kind) ? this.newPieceScreen(m.id) : undefined, m.rails?.length);
       model.root.position.set(m.x, m.y, m.z);
       model.root.rotation.y = m.yaw;
       setLegs(model, m.legs);
-      setUnfold(model, unfold ? 0 : 1);
+      const age = unfold && !grown.has(m.id) ? 0 : B.unfold;
+      setUnfold(model, age ? 1 : 0);
       model.root.traverse((c) => {
         if (c instanceof THREE.Mesh) c.castShadow = c.receiveShadow = true;
       });
       if (m.kind === 'solar') setScreenShown(model, base.screenShown(m.id));
       this.add(model.root, MODULE_KEY);
-      this.shown.set(m.id, { id: m.id, model, age: unfold ? 0 : B.unfold });
+      this.shown.set(m.id, { id: m.id, model, age, rails: m.rails?.length ?? 0 });
       // A water extractor's or a storage unit's arm (machine arms design, 2; logistics design, 3), from the shared
       // materials the builder's arm compiled.
       if (m.kind === 'extractor' || m.kind === 'storage' || m.kind === 'enricher') {

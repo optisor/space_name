@@ -2,12 +2,19 @@ import type { ItemId } from '../data/items';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import type { HerPart } from '../data/prices';
 import { SHIP_IDS, SHIPS, type PartId, type ShipId } from '../data/ships';
+import { TUNING as T } from '../data/tuning';
 import type { Shuttle } from './fleet';
 
 /** Something in the bay to walk up to and look at; a part of a shuttle of yours, or (`part` null) all of it. */
 export type Thing =
   | { kind: 'sale'; id: ShipId } | { kind: 'mine'; n: number; part: PartId | null } | { kind: 'item'; id: ItemId } | { kind: 'machine'; id: BuildKind }
-  | { kind: 'jets' } | { kind: 'her'; part: HerPart } | { kind: 'desk' };
+  | { kind: 'jets' } | { kind: 'her'; part: HerPart } | { kind: 'desk' }
+  /** A place of the board of work, or one for work you have taken on (contracts design). */
+  | { kind: 'card'; slot: number } | { kind: 'job'; n: number }
+  /** The door of the shuttle that flies, the way out on foot (station design). */
+  | { kind: 'aboard' }
+  /** In the other places: the trader's counter, the mechanic's, a part of a shuttle on its bench, your bed, a map, a door that is shut, the gate to the homes, someone. */
+  | { kind: 'counter' } | { kind: 'smith' } | { kind: 'part'; part: PartId } | { kind: 'bed' } | { kind: 'map' } | { kind: 'shut'; name: string } | { kind: 'gate' } | { kind: 'person'; id: number };
 type P = readonly [number, number, number];
 /** What looking at a box from no further than `reach` m finds. */
 export interface Target { thing: Thing; lo: P; hi: P; reach: number }
@@ -15,7 +22,7 @@ export interface Target { thing: Thing; lo: P; hi: P; reach: number }
 export interface Stood { id: ShipId; n: number | null; x: number; z: number }
 export interface Rect { x0: number; x1: number; z0: number; z1: number }
 export interface Post { x: number; z: number; r: number }
-export interface BayPlan { ships: Stood[]; targets: Target[]; rects: Rect[]; posts: Post[] }
+export interface BayPlan { ships: Stood[]; targets: Target[]; rects: Rect[]; posts: Post[]; /** The steps to the door of the shuttle that flies. */ out: { x: number; z: number; back: number } | null }
 
 /** The hall, m: you come in on the side of +z, and her nose and space are behind the window at −z. */
 export const HALL = { x: 32, z0: -20, z1: 17, height: 11 } as const;
@@ -31,6 +38,14 @@ export const HER_AT: Readonly<Record<HerPart, number>> = { hold: -9, tank: -3, e
 export const HER_Z = -18.2;
 export const MULE_AT = { x: -25, z: -13.5 } as const;
 export const DESK_AT = { x: 7, z: 14.8 } as const;
+/** The board of work on the wall beside the door: from x to the right of who reads it (−x), four cards in a row and two rows; then your own. */
+export const BOARD = { x: -4.4, z: HALL.z1 - 0.08, w: 1.36, h: 1.68, gap: 0.12, y: [3.05, 1.25], jobs: -10.9 } as const;
+/** Where the middle of a card is: one to take, or one of yours. */
+export const cardSpot = (kind: 'card' | 'job', n: number): { x: number; y: number } => {
+  const B = BOARD, row = kind === 'card' ? 4 : 2, step = B.w + B.gap;
+  return { x: (kind === 'card' ? B.x : B.jobs) - B.w / 2 - (n % row) * step, y: B.y[Math.floor(n / row)] };
+};
+export const CARDS = { card: T.contracts.needs.length, job: T.contracts.most } as const;
 const SALE_Z = -9.5, MINE_Z = 5, STEP = 9.5;
 
 const box = (x: number, y: number, z: number, hx: number, hy: number, hz: number): { lo: P; hi: P } => ({ lo: [x - hx, y - hy, z - hz], hi: [x + hx, y + hy, z + hz] });
@@ -54,7 +69,7 @@ export function partBoxes(id: ShipId): { part: PartId; lo: P; hi: P }[] {
 }
 
 /** The hall as it is with these shuttles of yours, those that fly first. */
-export function planBay(mine: readonly Shuttle[]): BayPlan {
+export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
   const ships: Stood[] = [], targets: Target[] = [], posts: Post[] = [];
   const rects: Rect[] = [
     { x0: -HALL.x, x1: RACK_AT.x + 0.45, z0: RACK_AT.z - 1, z1: RACK_AT.z + 7 * RACK_AT.step + 1 },
@@ -66,6 +81,11 @@ export function planBay(mine: readonly Shuttle[]): BayPlan {
   SHIP_IDS.forEach((id, i) => ships.push({ id, n: null, x: row(SHIP_IDS.length, i), z: SALE_Z }));
   const shown = [...mine].sort((a, b) => Number(a.wrecked) - Number(b.wrecked)).slice(0, 8);
   shown.forEach((s, i) => ships.push({ id: s.id, n: s.n, x: row(shown.length, i), z: MINE_Z }));
+  const mineAt = ships.filter((p) => p.n !== null), way = mineAt.find((p) => p.n === flies) ?? mineAt[0], out = way && ladderOf(way);
+  if (out) {
+    targets.push({ thing: { kind: 'aboard' }, ...box(out.x, 1.7, out.z, 0.75, 1.7, 0.6), reach: 6 });
+    rects.push({ x0: out.x - 0.45, x1: out.x + 0.45, z0: out.z - 0.5, z1: out.z + 0.5 });
+  }
   for (const p of ships) {
     const S = SHIPS[p.id], d = S.footOut * Math.SQRT1_2, low = Math.max(...S.shape.body.filter((b) => b[0] < 1.6).map((b) => Math.max(b[2], b[3])));
     posts.push({ x: p.x, z: p.z, r: low });
@@ -90,7 +110,17 @@ export function planBay(mine: readonly Shuttle[]): BayPlan {
     posts.push({ x: HER_AT[part], z: HER_Z, r: 1 });
   }
   targets.push({ thing: { kind: 'jets' }, ...box(MULE_AT.x, 0.8, MULE_AT.z, 1, 0.9, 1.6), reach: 6 }, { thing: { kind: 'desk' }, ...box(DESK_AT.x, 1.1, DESK_AT.z, 1.6, 1.1, 0.6), reach: 4 });
-  return { ships, targets, rects, posts };
+  for (const kind of ['card', 'job'] as const) for (let n = 0; n < CARDS[kind]; n++) {
+    const c = cardSpot(kind, n);
+    targets.push({ thing: kind === 'card' ? { kind, slot: n } : { kind, n }, ...box(c.x, c.y, BOARD.z, BOARD.w / 2, BOARD.h / 2, 0.06), reach: 7 });
+  }
+  return { ships, targets, rects, posts, out: out ?? null };
+}
+
+/** The steps up to a shuttle's door, on the side of the hall's door: their middle on the floor, and how far the hull's middle is behind. */
+export function ladderOf(p: Pick<Stood, 'id' | 'x' | 'z'>): { x: number; z: number; back: number } {
+  const side = Math.max(...SHIPS[p.id].shape.body.filter((b) => b[0] <= 3.4 && b[1] >= 1.6).map((b) => Math.max(b[2], b[3]))), back = side + 0.75;
+  return { x: p.x, z: p.z + back, back };
 }
 
 /** Where on a thing its mark sits for someone at x, z: on the side turned to them, so that looking at the mark finds the thing. */

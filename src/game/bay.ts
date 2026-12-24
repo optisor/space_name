@@ -1,12 +1,14 @@
 import * as THREE from 'three';
-import { mulberry32 } from '../core/random';
 import { ITEMS } from '../data/items';
+import type { Looks, Named } from '../data/people';
 import { BUILD_KINDS } from '../data/modules';
 import { HER_PARTS, herFrame } from '../data/prices';
 import { PARTS, SHIPS, shipSpec, type PartId, type ShipSpec } from '../data/ships';
+import { RESOURCES } from '../data/resources';
+import { RING, ROOMS, SHUT } from '../data/station';
 import { TUNING as T } from '../data/tuning';
 import { buildMothership } from '../space/models';
-import { CRATES_AT, DESK_AT, DOOR, HALL, HER_AT, HER_Z, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, stepIn, type BayPlan, type Target, type Thing } from './bayPlan';
+import { BOARD, cardSpot, CARDS, CRATES_AT, DESK_AT, DOOR, HALL, HER_AT, HER_Z, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
 import { buildFigure } from './figure';
 import { Input, moveInput } from './input';
 import { buildMachine } from './itemIcons';
@@ -15,6 +17,18 @@ import { buildLander, buildWreck, setLegs } from './landerModel';
 import { buildMule } from './muleModel';
 import { herOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, shipOffer, type Buyer, type Offer } from './shop';
 import { credits } from './trade';
+import { STORE_ORES } from './oreNames';
+import { herPartModel, shipPartModel } from './partModels';
+import { Crowd, type Person } from './crowd';
+import { CrowdModel } from './crowdModel';
+import { StationModel } from './stationModel';
+import { frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone } from './stationPlan';
+import { thingName, timeText, workAbout, workName, type WorkDesk } from './contracts';
+import type { FacePictures } from './faces';
+import { drawWall, type WallOf } from './roomWall';
+import type { Talk } from './talk';
+import { TalkPanel } from './talkPanel';
+import { CARD_PX, drawCard, payText, worldName, type CardFace, type WorkPictures } from './workCards';
 
 export interface BayHost {
   buyer(): Buyer;
@@ -24,19 +38,43 @@ export interface BayHost {
   bought(): void;
   /** kg in her hold: her boxes, seen through the window. */
   cargoKg(): number;
+  /** The work there is for you, now. */
+  work(): WorkDesk;
+  pictures: WorkPictures;
+  /** The journey's clock, s; and that so many seconds go by while you are here. */
+  clock(): number;
+  pass(seconds: number): void;
+  /** Sleeps in your bed until `seconds` later; why not, or null. */
+  rest(seconds: number): string | null;
+  /** A conversation with somebody by their id, or null when they have none; and their face. */
+  talk(id: string): Talk | null;
+  face(id: string, looks: Looks): FacePictures | null;
+  /** Who is here for a while: your crew, and who looks for work. */
+  guests(): { list: { who: Named; day: Named['day'] }[]; away: string[] };
+  /** What hangs on the wall of your room. */
+  wall(): WallOf;
+  /** Something was said that is to be remembered. */
+  said(): void;
 }
+/** Where you come in: beside your shuttle, before the board of work, or where you were. */
+export type Arrival = 'ship' | 'board' | 'back';
+export const hourText = (h: number): string => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+const SLEEP = 8 * 3600;
 
 const O = T.onFoot;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /**
- * The station's bay (ships and money design, "The bay, on foot"): your shuttles stand there and the ones for sale, gear
- * on a rack, machines on shelves, what makes the mothership better before the window she is seen through. You walk among
- * them; E buys what you look at. It has its own picture, made the first time you go in.
+ * The station on foot (station design; ships and money design, "The bay, on foot"). In the bay your shuttles stand and
+ * the ones for sale, gear on a rack, machines on shelves, what makes the mothership better before the window she is seen
+ * through; its door opens on the round street and the rooms along it. You walk among them; E does what the thing you look
+ * at is for. It has its own picture, made the first time you go in.
  */
 export class Bay {
-  /** Back to the station's screen, or (`sell`) to it from the desk. */
-  onLeave: () => void = () => {};
+  /** The quick list is asked for, or (`trade`) what the trader buys: you stay where you are, held until `resume`. */
+  onList: (what: 'all' | 'trade') => void = () => {};
+  /** Out by your ship's door. */
+  onAway: () => void = () => {};
   readonly canvas: HTMLCanvasElement;
   readonly hud: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -52,6 +90,21 @@ export class Bay {
   private readonly mark: THREE.LineSegments;
   private readonly dotMat: THREE.SpriteMaterial;
   private plan: BayPlan;
+  private station: StationPlan;
+  private readonly model = new StationModel();
+  private readonly hemi = new THREE.HemisphereLight(0xdfe8f5, 0x8a8278, 1.7);
+  private zone: Zone;
+  readonly crowd: Crowd;
+  readonly crowdModel: CrowdModel;
+  /** Those in your way now, as round things. */
+  private readonly inWay: Post[] = [];
+  private time = 0;
+  private readonly here: Frame = { a: 0, x: 0, y: 0 };
+  private readonly turn = new THREE.Quaternion();
+  private shadows = true;
+  /** The shuttle whose parts lie on the workshop's benches; null: the one that flies. */
+  private benchOf: number | null = null;
+  private sure = false;
   private input: Input | null = null;
   readonly at = { x: DOOR.x as number, z: DOOR.z as number };
   private readonly v = { x: 0, z: 0 };
@@ -60,15 +113,27 @@ export class Bay {
   private stepped = 0;
   private last = 0;
   private token = 0;
+  private shownNow = false;
   private target: Target | null = null;
   private plate = '';
   private note = '';
   private noteFor = 0;
+  /** The cards on the board, each on a picture of its own; the work they show; and the one that a second X gives up. */
+  private readonly cards = new Map<string, { mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; canvas: HTMLCanvasElement; map: THREE.CanvasTexture }>();
+  private work: WorkDesk;
+  private giving: string | null = null;
+  private readonly starsAt = document.createElement('canvas');
+  private readonly starsMap = new THREE.CanvasTexture(this.starsAt);
   private bad = false;
   private readonly dir = new THREE.Vector3();
 
   constructor(parent: HTMLElement, private readonly host: BayHost) {
-    this.plan = planBay(host.buyer().fleet.list);
+    this.plan = planBay(host.buyer().fleet.list, host.buyer().fleet.active);
+    this.station = planStation(this.plan);
+    this.zone = this.station.zones.bay;
+    this.crowd = new Crowd(this.station, 11);
+    this.crowdModel = new CrowdModel(this.model.soft);
+    this.work = host.work();
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true }));
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -81,12 +146,12 @@ export class Bay {
     this.hud = document.createElement('div');
     this.hud.className = 'bay';
     this.hud.hidden = true;
-    this.hud.innerHTML = '<i class="bay-cross"></i><b class="bay-money"></b><button type="button" class="bay-back">Back</button><p class="bay-help">W S A D: walk · mouse: look · E: buy · Esc twice: back</p><p class="bay-note" hidden></p><div class="bay-plate" hidden></div>';
+    this.hud.innerHTML = '<i class="bay-cross"></i><b class="bay-money"></b><button type="button" class="bay-back">Quick list <small>Tab</small></button><p class="bay-help">W S A D: walk · Shift: run · mouse: look · E: use · Tab: quick list</p><b class="bay-place"></b><p class="bay-note" hidden></p><div class="bay-plate" hidden></div><div class="bay-dark"></div>';
     parent.append(this.canvas, this.hud);
-    this.hud.querySelector<HTMLButtonElement>('.bay-back')!.onclick = () => this.leave();
+    this.hud.querySelector<HTMLButtonElement>('.bay-back')!.onclick = () => this.list('all');
     const s = this.scene;
     s.background = new THREE.Color(0x02030a);
-    s.add(new THREE.HemisphereLight(0xdfe8f5, 0x8a8278, 1.7));
+    s.add(this.hemi, this.model.root, this.crowdModel.root);
     this.sun = new THREE.DirectionalLight(0xfff2dd, 1.7);
     this.sun.position.set(12, 30, 18);
     this.sun.castShadow = true;
@@ -97,6 +162,8 @@ export class Bay {
     s.add(this.sun);
     this.hall();
     this.wares();
+    this.benches();
+    this.hangBoard();
     s.add(this.shown);
     this.mark = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0x7ff3ff }));
     this.mark.visible = false;
@@ -122,7 +189,11 @@ export class Bay {
     for (let x = -X + 4; x < X; x += 8) this.box(0.08, 0.02, D, x, 0.005, zm, 0x50555d);
     this.box(X * 2, 0.4, D, 0, H + 0.2, zm, 0x7d8694);
     for (const s of [-1, 1]) this.box(0.4, H, D, s * (X + 0.2), H / 2, zm, wall);
-    this.box(X * 2, H, 0.4, 0, H / 2, z1 + 0.2, wall);
+    // The wall to the street, with the door in it.
+    const W = RING.door / 2, top = RING.doorHigh;
+    for (const s of [-1, 1]) this.box(X - W, H, 0.2, s * (W + (X - W) / 2), H / 2, z1 + 0.1, wall);
+    this.box(W * 2, H - top, 0.2, 0, top + (H - top) / 2, z1 + 0.1, wall);
+    this.sign('The street', '', 0, top + 0.62, z1 - 0.06, 2, this.scene, { yaw: Math.PI });
     // The window, with her outside: a sill, a head and the ends.
     this.box(X * 2, 1.1, 0.5, 0, 0.55, z0, wall);
     this.box(X * 2, 2.2, 0.5, 0, H - 1.1, z0, wall);
@@ -133,18 +204,10 @@ export class Bay {
       this.box(X * 2, 0.5, 0.5, 0, H - 0.2, z, rib);
       for (const x of [-16, 0, 16]) this.box(7, 0.1, 0.5, x, H - 0.5, z, glow, { glow: true });
     }
-    // The door you came by.
-    this.box(3.2, 3.2, 0.2, DOOR.x, 1.6, z1 - 0.05, 0xc8a040);
-    this.box(2.4, 2.8, 0.24, DOOR.x, 1.4, z1 - 0.07, 0x2b313b);
-    this.box(1.6, 0.18, 0.1, DOOR.x, 2.95, z1 - 0.2, 0x7ff3ff, { glow: true });
-    // Pads under the ships, yellow for yours.
     this.herModel.root.position.set(-6, 14, -125);
     this.herModel.root.rotation.set(0.12, Math.PI / 2 + 0.25, 0);
     this.herModel.flame.visible = false;
     this.scene.add(this.herModel.root);
-    const rnd = mulberry32(11), p = new Float32Array(900 * 3);
-    for (let i = 0; i < 900; i++) p.set([(rnd() - 0.5) * 1100, (rnd() - 0.4) * 500, -600 - rnd() * 100], i * 3);
-    this.scene.add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(p, 3)), new THREE.PointsMaterial({ color: 0xdfe6ff, size: 1.6, sizeAttenuation: false })));
   }
 
   /** Puts a model where it fills a box of `size` m, its underside at y. */
@@ -183,77 +246,92 @@ export class Bay {
     this.box(2.8, 1, 0.8, DESK_AT.x, 0.5, DESK_AT.z, 0x3a414c, { cast: true });
     const scr = this.box(1.5, 0.85, 0.08, DESK_AT.x, 1.65, DESK_AT.z + 0.1, 0x1f6f86, { glow: true });
     scr.rotation.x = -0.12;
-    this.label('Sell ore', '', DESK_AT.x, 2.6, DESK_AT.z, 1.6, this.scene);
+    this.sign('Sell ore', '', DESK_AT.x, 2.23, DESK_AT.z + 0.1, 1.5, this.scene, { yaw: Math.PI });
     // The mule, whose jets are sold.
     this.mule.root.position.set(MULE_AT.x, 0, MULE_AT.z);
     this.mule.root.rotation.y = 0.5;
     this.scene.add(this.mule.root);
     // What makes her better, each as the thing it is.
-    const stand = (x: number, make: (g: THREE.Group) => void) => {
-      this.box(1.9, 0.5, 1.9, x, 0.25, HER_Z, 0x3a414c, { cast: true });
-      const g = new THREE.Group();
-      make(g);
-      this.fit(g, 1.6, x, 0.55, HER_Z);
-    };
-    const mesh = (g: THREE.Group, geo: THREE.BufferGeometry, color: number, y = 0, rx = 0) => {
-      const m = new THREE.Mesh(geo, this.mats.get(color));
-      m.position.y = y;
-      m.rotation.x = rx;
-      g.add(m);
-    };
-    stand(HER_AT.hold, (g) => {
-      mesh(g, new THREE.BoxGeometry(1.7, 1.2, 1.2), 0xb8642c);
-      for (const x of [-0.75, 0.75]) this.box(0.14, 1.28, 1.28, x, 0, 0, 0x474e5a, {}, g);
-    });
-    stand(HER_AT.tank, (g) => {
-      mesh(g, new THREE.SphereGeometry(0.8, 24, 16), 0xdfe3e8);
-      mesh(g, new THREE.TorusGeometry(0.81, 0.05, 6, 32), 0xc8a040, 0, Math.PI / 2);
-    });
-    stand(HER_AT.engine, (g) => {
-      mesh(g, new THREE.CylinderGeometry(0.3, 0.85, 1.1, 20, 1), 0x474e5a);
-      mesh(g, new THREE.CylinderGeometry(0.42, 0.42, 0.5, 16), 0xc8a040, 0.75);
-    });
-    stand(HER_AT.bay, (g) => {
-      mesh(g, new THREE.TorusGeometry(0.7, 0.14, 10, 28), 0xc8a040, 0.8);
-      mesh(g, new THREE.TorusGeometry(0.5, 0.05, 8, 28), 0x7ff3ff, 0.8);
-      this.box(0.2, 0.2, 0.2, 0, 0, 0, 0x474e5a, {}, g);
-    });
-    stand(HER_AT.autopilot, (g) => {
-      mesh(g, new THREE.BoxGeometry(1.2, 0.9, 0.8), 0x474e5a);
-      mesh(g, new THREE.TorusGeometry(0.3, 0.05, 8, 28), 0x7ff3ff, 0.8);
-      this.box(0.08, 0.4, 0.08, 0, 0.6, 0, 0xc8a040, {}, g);
-    });
+    for (const part of Object.keys(HER_AT) as (keyof typeof HER_AT)[]) {
+      this.box(1.9, 0.5, 1.9, HER_AT[part], 0.25, HER_Z, 0x3a414c, { cast: true });
+      this.fit(herPartModel(part, this.mats), 1.6, HER_AT[part], 0.55, HER_Z);
+    }
+    const street = new Set<THREE.Object3D>();
+    this.model.root.traverse((o) => street.add(o));
     this.scene.traverse((o) => {
-      if (o instanceof THREE.Mesh && o.parent !== this.scene && !(o.material as THREE.Material).transparent) o.castShadow = o.receiveShadow = true;
+      if (o instanceof THREE.Mesh && !street.has(o) && o.parent !== this.scene && !(o.material as THREE.Material).transparent) o.castShadow = o.receiveShadow = true;
     });
     this.herModel.root.traverse((o) => (o.castShadow = false));
   }
 
-  /** A sign that always faces you. */
-  private label(text: string, under: string, x: number, y: number, z: number, w: number, to: THREE.Object3D, colour = '#e6edf3'): void {
+  /** Something whose children are placed flat, as the plan has them, but stand level with the ring's place `s`. */
+  private levelWith(s: number, to: THREE.Object3D): THREE.Group {
+    const g = new THREE.Group(), f = ringFrame(s, -s, 0);
+    g.position.set(f.x, f.y, 0);
+    g.rotation.z = f.a;
+    to.add(g);
+    return g;
+  }
+
+  /** The workshop's benches: the parts of a shuttle on the left, the mothership's on the right. */
+  private benches(): void {
+    const shop = ROOMS.find((r) => r.id === 'workshop')!, g = (this.workshop = this.levelWith(shop.s, this.scene));
+    for (const k of PART_SPOTS) {
+      const p = inRoom(shop, k.u, k.v), m = shipPartModel(k.part, this.mats);
+      m.rotation.y = Math.PI / 2 - 0.35;
+      this.fit(m, 1.15, p.x, 0.82, p.z, g);
+    }
+    for (const k of HER_SPOTS) {
+      const p = inRoom(shop, k.u, k.v), m = herPartModel(k.part, this.mats);
+      m.rotation.y = -Math.PI / 2 + 0.35;
+      this.fit(m, 1.5, p.x, 0.46, p.z, g);
+    }
+  }
+  private workshop!: THREE.Group;
+
+  /**
+   * A sign, a thin board that stays as it hangs: its middle at (x, y, z), turned by `yaw` (0 faces +z) and leant back by
+   * `lean`. `hung`: from the ceiling on two rods, and written on both sides.
+   */
+  private sign(text: string, under: string, x: number, y: number, z: number, w: number, to: THREE.Object3D, o: { yaw?: number; lean?: number; hung?: boolean; colour?: string } = {}): void {
     const c = document.createElement('canvas'), g = c.getContext('2d');
     c.width = 512;
     c.height = under ? 176 : 100;
     if (g) {
-      g.fillStyle = 'rgba(13,16,26,.82)';
-      g.beginPath();
-      g.roundRect(0, 0, c.width, c.height, 24);
-      g.fill();
+      g.fillStyle = '#141a26';
+      g.fillRect(0, 0, c.width, c.height);
+      g.strokeStyle = '#3a4360';
+      g.lineWidth = 6;
+      g.strokeRect(3, 3, c.width - 6, c.height - 6);
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillStyle = colour;
+      g.fillStyle = o.colour ?? '#e6edf3';
       g.font = "700 58px 'Work Sans', system-ui, sans-serif";
-      g.fillText(text, 256, 52, 490);
+      g.fillText(text, 256, 52, 480);
       g.fillStyle = '#ffd27a';
       g.font = "600 54px 'Work Sans', system-ui, sans-serif";
-      if (under) g.fillText(under, 256, 124, 490);
+      if (under) g.fillText(under, 256, 124, 480);
     }
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true }));
-    o.scale.set(w, (w * c.height) / c.width, 1);
-    o.position.set(x, y, z);
-    to.add(o);
+    const map = new THREE.CanvasTexture(c), h = (w * c.height) / c.width, thick = Math.min(0.06, w * 0.03), s = new THREE.Group();
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3a414c, roughness: 0.7 }), face = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+    s.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, thick), steel));
+    for (const turn of o.hung ? [0, Math.PI] : [0]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), face);
+      m.rotation.y = turn;
+      m.position.z = (thick / 2 + 0.004) * (turn ? -1 : 1);
+      s.add(m);
+    }
+    const up = HALL.height - y - h / 2;
+    if (o.hung) for (const k of [-0.4, 0.4]) {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, up, 6), steel);
+      rod.position.set(k * w, h / 2 + up / 2, 0);
+      s.add(rod);
+    }
+    s.rotation.set(-(o.lean ?? 0), o.yaw ?? 0, 0, 'YXZ');
+    s.position.set(x, y, z);
+    to.add(s);
   }
 
   /** The ships, the mule's jets and the signs as they are now. */
@@ -262,15 +340,18 @@ export class Bay {
     g.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
+        if (o.material instanceof THREE.MeshBasicMaterial) o.material.map?.dispose();
         (o.material as THREE.Material).dispose();
-      } else if (o instanceof THREE.Sprite && o.material !== this.dotMat) {
-        o.material.map?.dispose();
-        o.material.dispose();
       }
     });
     g.clear();
     this.dots.length = 0;
-    this.plan = planBay(b.fleet.list);
+    this.plan = planBay(b.fleet.list, b.fleet.active);
+    this.station = planStation(this.plan);
+    this.crowd.setPlan(this.station);
+    this.newcomers();
+    this.zone = zoneAt(this.station, this.at);
+    if (this.plan.out) this.steps(this.plan.out, g);
     for (const p of this.plan.ships) {
       const s = p.n === null ? null : b.fleet.get(p.n)!, S = SHIPS[p.id];
       const pad = new THREE.Mesh(new THREE.CylinderGeometry(S.footOut + 0.7, S.footOut + 0.7, 0.05, 40), new THREE.MeshStandardMaterial({ color: s ? 0x8a7a3c : 0x4a515c, roughness: 0.9 }));
@@ -282,8 +363,8 @@ export class Bay {
       m.position.set(p.x, 0.05, p.z);
       g.add(pad, m);
       const top = (s?.wrecked ? S.height * 0.8 : S.height) + 0.9;
-      if (!s) this.label(S.name, credits(S.price), p.x, top, p.z, 2.6, g);
-      else this.label(S.name, s.wrecked ? 'Wrecked' : s === b.fleet.flying ? 'Flies next' : 'Yours', p.x, top, p.z, 2.6, g, s === b.fleet.flying ? '#4fd27a' : '#e6edf3');
+      if (!s) this.sign(S.name, credits(S.price), p.x, top, p.z, 2.6, g, { hung: true });
+      else this.sign(S.name, s.wrecked ? 'Wrecked' : s === b.fleet.flying ? 'Flies next' : 'Yours', p.x, top, p.z, 2.6, g, { hung: true, colour: s === b.fleet.flying ? '#4fd27a' : '#e6edf3' });
     }
     // A ring on every part there is to better, seen from near.
     for (const t of this.plan.targets) {
@@ -295,37 +376,265 @@ export class Bay {
     }
     this.mule.setJets(b.jets);
     const R = RACK_AT;
-    RACK.forEach((col, i) => col.forEach((id, j) => this.label(credits(itemOffer(b, id).cost!), '', R.x + 0.5, R.y[j] + 0.09, R.z + i * R.step, 0.62, g, '#ffd27a')));
+    RACK.forEach((col, i) => col.forEach((id, j) => this.sign(credits(itemOffer(b, id).cost!), '', R.x + 0.465, R.y[j] - 0.03, R.z + i * R.step, 0.6, g, { yaw: Math.PI / 2, colour: '#ffd27a' })));
     const C = CRATES_AT;
-    BUILD_KINDS.forEach((k, i) => this.label(credits(machineOffer(b, k).cost!), '', C.x - 1.1, C.y[i % 2] + 0.02, C.z + Math.floor(i / 2) * C.step, 0.95, g, '#ffd27a'));
+    BUILD_KINDS.forEach((k, i) => this.sign(credits(machineOffer(b, k).cost!), '', C.x - 1.02, C.y[i % 2] - 0.07, C.z + Math.floor(i / 2) * C.step, 0.9, g, { yaw: -Math.PI / 2, colour: '#ffd27a' }));
     for (const part of Object.keys(HER_AT) as (keyof typeof HER_AT)[]) {
       const o = herOffer(b, part);
-      this.label(HER_PARTS[part].name, o.cost === null ? 'The best' : credits(o.cost), HER_AT[part], 2.75, HER_Z, 1.7, g);
+      this.sign(HER_PARTS[part].name, o.cost === null ? 'The best' : credits(o.cost), HER_AT[part], 0.42, HER_Z + 1.12, 1.5, g, { lean: 0.6 });
     }
     const j = jetsOffer(b);
-    this.label('Mule jets', j.cost === null ? 'The best' : credits(j.cost), MULE_AT.x, 2.5, MULE_AT.z, 1.7, g);
+    this.sign('Mule jets', j.cost === null ? 'The best' : credits(j.cost), MULE_AT.x, 2.6, MULE_AT.z, 1.7, g, { yaw: 0.7, hung: true });
     const full = Math.ceil(Math.min(1, this.host.cargoKg() / herFrame(b.her).hold) * this.herModel.boxes.length - 1e-6);
     this.herModel.boxes.forEach((o, i) => (o.visible = i < full));
-    this.renderer.shadowMap.needsUpdate = true;
+    this.shopSigns(g);
+    this.priceBoard();
+    drawWall(this.model.wall, this.host.wall());
+    this.model.wallMap.needsUpdate = true;
+    this.shadows = true;
     this.plate = '';
+    this.showWork();
+  }
+
+  private newcomers(): void {
+    const g = this.host.guests();
+    this.crowd.guests(g.list, g.away);
+  }
+
+  /** The steps up to the door of the shuttle that flies, lit, for that is the way out. */
+  private steps(at: { x: number; z: number; back: number }, to: THREE.Object3D): void {
+    const g = new THREE.Group(), steel = new THREE.MeshStandardMaterial({ color: 0x8a929e, roughness: 0.6 }), lit = new THREE.MeshBasicMaterial({ color: 0x4fd27a });
+    const put = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material, rx = 0) => {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      o.position.set(x, y, z);
+      o.rotation.x = rx;
+      o.castShadow = o.receiveShadow = m === steel;
+      g.add(o);
+    };
+    const lean = -0.24;
+    for (const s of [-1, 1]) put(0.07, 2.9, 0.09, s * 0.36, 1.42, 0, steel, lean);
+    for (let i = 0; i < 8; i++) put(0.68, 0.05, 0.16, 0, 0.3 + i * 0.34, (1.42 - 0.3 - i * 0.34) * Math.tan(-lean), steel);
+    // The door in the hull, its frame lit.
+    const z = -0.62;
+    put(0.86, 1.15, 0.1, 0, 3.1, z, steel);
+    for (const s of [-1, 1]) put(0.06, 1.25, 0.14, s * 0.46, 3.1, z, lit);
+    for (const s of [-1, 1]) put(0.98, 0.06, 0.14, 0, 3.1 + s * 0.62, z, lit);
+    this.sign('Go aboard', '', 0, 2.1, 0.42, 0.95, g, { lean: 0.24, colour: '#4fd27a' });
+    g.position.set(at.x, 0, at.z);
+    to.add(g);
+  }
+
+  /** What the workshop's benches cost now, and the shuttle they are for in light over the middle. */
+  private shopSigns(to: THREE.Object3D): void {
+    const b = this.host.buyer(), shop = ROOMS.find((r) => r.id === 'workshop')!, g = this.levelWith(shop.s, to), s = this.bench();
+    for (const k of PART_SPOTS) {
+      const p = inRoom(shop, k.u, k.v), o = partOffer(b, s.n, k.part);
+      this.sign(PARTS[k.part].name, o.cost === null ? 'The best' : credits(o.cost), p.x + 0.71, 0.36, p.z, 1.15, g, { yaw: Math.PI / 2 });
+    }
+    for (const k of HER_SPOTS) {
+      const p = inRoom(shop, k.u, k.v), o = herOffer(b, k.part);
+      this.sign(HER_PARTS[k.part].name, o.cost === null ? 'The best' : credits(o.cost), p.x - 1.0, 0.36, p.z, 1.3, g, { yaw: -Math.PI / 2, lean: 0.35 });
+    }
+    const wall = inRoom(shop, 0, shop.d - 0.05);
+    this.sign('For your mothership', '', inRoom(shop, 7.2, 0).x + 1.24, 3.25, inRoom(shop, 0, 5.6).z, 3.6, g, { yaw: -Math.PI / 2 });
+    this.sign(`For the ${SHIPS[s.id].name}`, s === b.fleet.flying ? 'Flies next' : `Shuttle ${s.n}`, inRoom(shop, -7.35, 0).x - 1.08, 3.1, inRoom(shop, 0, 5.6).z, 3.6, g, { yaw: Math.PI / 2 });
+    this.sign('Workshop', '', wall.x, 3.2, wall.z, 3, g, { yaw: Math.PI });
+    const h = this.model.holo;
+    h.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+    h.clear();
+    const ship = buildLander(s.id, s.parts);
+    ship.getObjectByName('loadingPortRig')?.removeFromParent();
+    setLegs(ship, -1);
+    ship.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.material = this.light;
+      o.castShadow = o.receiveShadow = false;
+    });
+    ship.scale.setScalar(2.1 / SHIPS[s.id].height);
+    h.add(ship);
+  }
+  private readonly light = new THREE.MeshBasicMaterial({ color: 0x3fb8d0, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false });
+  /** The shuttle whose parts the workshop is about. */
+  private bench(): Buyer['fleet']['flying'] {
+    const f = this.host.buyer().fleet, s = this.benchOf === null ? undefined : f.get(this.benchOf);
+    return s && !s.wrecked ? s : f.flying;
+  }
+
+  /** The trader's wall: what a tonne of some ores brings today, each with its picture. */
+  private priceBoard(): void {
+    const { canvas, map } = this.model.prices, g = canvas.getContext('2d'), market = this.host.buyer().market, clock = this.host.clock();
+    if (!g) return;
+    const ores = STORE_ORES.map((id, i) => ({ id, price: market.price({ kind: 'ore', slot: i + 1 }, clock, STORE_ORES) })).filter((o) => o.price > 0).sort((a, b) => a.price - b.price);
+    // From the common ones to the dear: eight of them, evenly.
+    const shown = Array.from({ length: Math.min(8, ores.length) }, (_, i) => ores[Math.round((i * (ores.length - 1)) / 7)]);
+    g.fillStyle = '#10151f';
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.textAlign = 'center';
+    shown.forEach((o, i) => {
+      const x = 64 + i * 128;
+      g.fillStyle = '#e6edf3';
+      g.font = "600 22px 'Work Sans', system-ui, sans-serif";
+      g.fillText(RESOURCES[o.id].name.replace(/ ore$/, ''), x, 122, 122);
+      g.fillStyle = '#ffd27a';
+      g.font = "700 28px 'Work Sans', system-ui, sans-serif";
+      g.fillText(`${o.price < 100 ? o.price.toFixed(1) : Math.round(o.price).toLocaleString('en-US')} cr/t`, x, 160, 124);
+      const src = this.host.pictures.ores[o.id];
+      if (!src) return;
+      const img = new Image();
+      img.onload = () => {
+        g.drawImage(img, x - 44, 8, 88, 88);
+        map.needsUpdate = true;
+      };
+      img.src = src;
+    });
+    map.needsUpdate = true;
+  }
+
+  // ---------- the board of work (contracts design) ----------
+
+  private hangBoard(): void {
+    const B = BOARD, wide = B.w * 4 + B.gap * 5, own = B.w * 2 + B.gap * 3, y = (B.y[0] + B.y[1]) / 2, tall = B.h * 2 + B.gap * 3, z = B.z + 0.05;
+    this.box(wide, tall, 0.06, B.x + B.gap - wide / 2, y, z, 0x2b313b);
+    this.box(own, tall, 0.06, B.jobs + B.gap - own / 2, y, z, 0x23423f);
+    this.box(wide, 0.08, 0.3, B.x + B.gap - wide / 2, y + tall / 2 + 0.55, z - 0.2, 0xffd9a0, { glow: true });
+    this.sign('Work', '', B.x + B.gap - wide / 2, y + tall / 2 + 0.22, z, 1.5, this.scene, { yaw: Math.PI });
+    this.sign('Your work', '', B.jobs + B.gap - own / 2, y + tall / 2 + 0.22, z, 1.5, this.scene, { yaw: Math.PI });
+    for (const kind of ['card', 'job'] as const) for (let n = 0; n < CARDS[kind]; n++) {
+      const canvas = document.createElement('canvas'), at = cardSpot(kind, n);
+      canvas.width = CARD_PX.w;
+      canvas.height = CARD_PX.h;
+      const map = new THREE.CanvasTexture(canvas);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 8;
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(B.w, B.h), new THREE.MeshBasicMaterial({ map, transparent: true, toneMapped: false }));
+      mesh.position.set(at.x, at.y, B.z);
+      mesh.rotation.y = Math.PI;
+      this.scene.add(mesh);
+      this.cards.set(`${kind}${n}`, { mesh, canvas, map });
+    }
+    // Your stars, in the place beside your third card.
+    this.starsAt.width = CARD_PX.w;
+    this.starsAt.height = CARD_PX.h;
+    this.starsMap.colorSpace = THREE.SRGBColorSpace;
+    const at = cardSpot('job', 3), m = new THREE.Mesh(new THREE.PlaneGeometry(B.w, B.h), new THREE.MeshBasicMaterial({ map: this.starsMap, transparent: true, toneMapped: false }));
+    m.position.set(at.x, at.y, B.z);
+    m.rotation.y = Math.PI;
+    this.scene.add(m);
+  }
+
+  /** What a place of the board shows, or null. */
+  private faceOf(t: Thing): CardFace | null {
+    if (t.kind === 'card') {
+      const c = this.work.cards[t.slot];
+      return c && { kind: 'offer', ...c };
+    }
+    const j = t.kind === 'job' ? this.work.jobs[t.n] : undefined;
+    return j ? { kind: 'job', ...j } : null;
+  }
+
+  private showWork(): void {
+    this.work = this.host.work();
+    this.giving = null;
+    for (const kind of ['card', 'job'] as const) for (let n = 0; n < CARDS[kind]; n++) {
+      const c = this.cards.get(`${kind}${n}`)!, f = this.faceOf(kind === 'card' ? { kind, slot: n } : { kind, n });
+      c.mesh.visible = !!f;
+      if (f) void drawCard(c.canvas, f, this.host.pictures).then(() => (c.map.needsUpdate = true));
+    }
+    const g = this.starsAt.getContext('2d');
+    if (g) {
+      const { w, h } = CARD_PX;
+      g.clearRect(0, 0, w, h);
+      g.textAlign = 'center';
+      g.fillStyle = '#cdd5e4';
+      g.font = "600 34px 'Work Sans', system-ui, sans-serif";
+      g.fillText('Your stars', w / 2, h / 2 - 60);
+      g.font = '700 62px system-ui, sans-serif';
+      for (let i = 0; i < 5; i++) {
+        g.fillStyle = i < this.work.stars ? '#ffd24f' : '#3a5450';
+        g.fillText('★', w / 2 + (i - 2) * 66, h / 2 + 20);
+      }
+      this.starsMap.needsUpdate = true;
+    }
+  }
+
+  /** E at a card: take it, or hand over what is done. */
+  private useCard(f: CardFace): void {
+    if (f.kind === 'offer') {
+      if (!this.work.take(f.offer.id)) return this.say(f.why ?? 'That one is gone', true);
+      this.host.bought();
+      this.refresh();
+      return this.say(`Taken: ${workName(f.offer.work)}, ${worldName(f.offer.world)}`, false);
+    }
+    const p = this.work.handOver(f.job.id);
+    if (!p) return this.say(f.missing ?? 'Not yet', true);
+    this.host.bought();
+    this.refresh();
+    this.say(`Paid: ${p.thing ? thingName(p.thing) : credits(p.cr)}${p.star ? ' and a star' : '. Late: no star'}`, false);
+  }
+
+  /** X at work of yours: a second press gives it up. */
+  private giveUp(): void {
+    const t = this.target?.thing, f = t && this.faceOf(t);
+    if (f?.kind !== 'job') return;
+    if (this.giving !== f.job.id) {
+      this.say(f.missing ? 'Give it up? You lose a star. X again: yes' : 'It is done: E hands it over', true);
+      this.giving = f.missing ? f.job.id : null;
+      return;
+    }
+    this.work.drop(f.job.id);
+    this.host.bought();
+    this.refresh();
+    this.say(`Given up: ${workName(f.job.work)}`, true);
   }
 
   // ---------- being there ----------
 
   get open(): boolean {
-    return this.input !== null;
+    return this.shownNow;
   }
 
-  enter(): void {
+  /** Puts you there; `back`: where you were. */
+  enter(how: Arrival = 'ship', note = ''): void {
+    if (!this.shownNow) {
+      if (how === 'ship') {
+        // Just off the steps, your ship behind you and the way to the street ahead.
+        const o = this.plan.out ?? { x: DOOR.x, z: DOOR.z - 4 };
+        this.at.x = o.x + 0.9;
+        this.at.z = o.z + 1.5;
+        this.yaw = Math.atan2(this.at.x - DOOR.x, this.at.z - HALL.z1);
+        this.pitch = 0;
+      }
+      this.v.x = this.v.z = 0;
+      this.refresh();
+      this.crowd.settle(stationHour(this.host.clock()));
+      this.canvas.style.display = 'block';
+      this.shownNow = true;
+      this.last = performance.now();
+      const token = ++this.token, loop = (now: number) => {
+        if (token !== this.token) return;
+        requestAnimationFrame(loop);
+        const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
+        this.last = now;
+        this.frame(dt);
+      };
+      requestAnimationFrame(loop);
+    }
+    if (how === 'board') {
+      this.at.x = (BOARD.x + BOARD.jobs) / 2 - 1.4;
+      this.at.z = HALL.z1 - 5.8;
+      this.yaw = Math.PI;
+      this.pitch = 0.06;
+    }
+    this.resume(note);
+  }
+
+  /** You walk again, after the list; `same`: nothing here changed. */
+  resume(note = '', same = false): void {
     if (this.input) return;
-    this.at.x = DOOR.x;
-    this.at.z = DOOR.z;
-    this.yaw = this.pitch = 0;
     this.v.x = this.v.z = 0;
-    this.refresh();
-    this.canvas.style.display = 'block';
+    if (!same) this.refresh();
     this.hud.hidden = false;
-    this.say('', false);
+    this.say(note, false);
     const input = (this.input = new Input(this.canvas));
     input.onLook = (dx, dy) => {
       this.yaw -= dx * O.look;
@@ -333,37 +642,40 @@ export class Bay {
     };
     input.onPress = (a) => {
       if (a === 'board') this.use();
+      else if (a === 'remove') this.giveUp();
+      else if (a === 'equipment') this.list('all');
       // The first Esc frees the mouse and is the browser's own; the next one comes here.
-      else if (a === 'unfocus' && document.pointerLockElement !== this.canvas) this.leave();
+      else if (a === 'unfocus' && document.pointerLockElement !== this.canvas) this.list('all');
     };
     input.lock();
-    this.last = performance.now();
-    const token = ++this.token, loop = (now: number) => {
-      if (token !== this.token) return;
-      requestAnimationFrame(loop);
-      const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
-      this.last = now;
-      this.frame(dt);
-    };
-    requestAnimationFrame(loop);
+  }
+
+  /** You stand still: a list is open over the picture, which goes on. */
+  private hold(): void {
+    this.input?.dispose();
+    this.input = null;
+    this.hud.hidden = true;
+  }
+  private list(what: 'all' | 'trade'): void {
+    this.hold();
+    this.onList(what);
   }
 
   close(): void {
     this.token++;
-    this.input?.dispose();
-    this.input = null;
+    this.panel?.close();
+    this.panel = null;
+    this.crowd.with = null;
+    this.hold();
+    this.shownNow = false;
     this.canvas.style.display = 'none';
-    this.hud.hidden = true;
-  }
-  private leave(): void {
-    this.close();
-    this.onLeave();
   }
 
   private say(text: string, bad: boolean): void {
     this.note = text;
     this.bad = bad;
-    this.noteFor = 4;
+    // Longer to read, longer there.
+    this.noteFor = Math.max(4, text.length * 0.07);
     const n = this.hud.querySelector<HTMLElement>('.bay-note')!;
     n.hidden = !text;
     n.textContent = text;
@@ -371,32 +683,68 @@ export class Bay {
   }
 
   private frame(dt: number): void {
-    const input = this.input!, cam = this.camera, el = this.canvas, w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const input = this.input, cam = this.camera, el = this.canvas, w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight), dpr = Math.min(2, window.devicePixelRatio || 1);
     if (el.width !== Math.floor(w * dpr) || el.height !== Math.floor(h * dpr)) {
       this.renderer.setPixelRatio(dpr);
       this.renderer.setSize(w, h, false);
       cam.aspect = w / h;
       cam.updateProjectionMatrix();
     }
-    const m = moveInput(input.frameHeld(), this.yaw), l = Math.hypot(m.forward, m.strafe) || 1, speed = m.run ? O.run : O.walk, c = Math.cos(this.yaw), s = Math.sin(this.yaw), k = 1 - Math.exp(-O.accel * dt);
-    this.v.x += (((m.strafe * c - m.forward * s) / l) * speed - this.v.x) * k;
-    this.v.z += (((-m.strafe * s - m.forward * c) / l) * speed - this.v.z) * k;
-    const x0 = this.at.x, z0 = this.at.z;
-    stepIn(this.plan, this.at, this.v.x * dt, this.v.z * dt, O.radius);
-    input.endFrame();
-    this.stepped += Math.hypot(this.at.x - x0, this.at.z - z0);
-    cam.position.set(this.at.x, O.eye + Math.sin(this.stepped * 3.4) * 0.025, this.at.z);
-    cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    this.host.pass(dt);
+    this.time += dt;
+    const hour = stationHour(this.host.clock());
+    this.crowd.step(dt, hour, this.at);
+    if (input) {
+      const m = moveInput(input.frameHeld(), this.yaw), l = Math.hypot(m.forward, m.strafe) || 1, speed = m.run ? O.run : O.walk, c = Math.cos(this.yaw), s = Math.sin(this.yaw), k = 1 - Math.exp(-O.accel * dt);
+      this.v.x += (((m.strafe * c - m.forward * s) / l) * speed - this.v.x) * k;
+      this.v.z += (((-m.strafe * s - m.forward * c) / l) * speed - this.v.z) * k;
+      const x0 = this.at.x, z0 = this.at.z;
+      walkIn(this.station, this.at, this.v.x * dt, this.v.z * dt, O.radius, true, this.crowd.inWay(this.at, dt, this.inWay));
+      input.endFrame();
+      this.stepped += Math.min(1, Math.hypot(this.at.x - x0, this.at.z - z0));
+    }
+    if (this.panel && this.crowd.with) this.face(this.crowd.with, dt);
+    const zone = (this.zone = zoneAt(this.station, this.at)), f = frameAt(this.station, this.at, this.here), eye = O.eye + Math.sin(this.stepped * 3.4) * 0.025, up = this.dir;
+    // Up is towards the ring's middle; the light comes with you round it, as every floor has its own above.
+    up.set(-Math.sin(f.a), Math.cos(f.a), 0);
+    cam.position.set(f.x + up.x * eye, f.y + up.y * eye, this.at.z);
+    this.hemi.position.copy(up);
+    // Shadows are the bay's, and drawn with the light as it falls there.
+    const a = this.shadows ? 0 : f.a;
+    this.sun.position.set(12 * Math.cos(a) - 30 * Math.sin(a), 12 * Math.sin(a) + 30 * Math.cos(a), 18);
+    if (this.shadows) this.renderer.shadowMap.needsUpdate = true;
+    this.shadows = false;
+    cam.quaternion.setFromAxisAngle(AXIS, f.a).multiply(this.turn.setFromEuler(EULER.set(this.pitch, this.yaw, 0)));
     cam.updateMatrixWorld();
-    cam.getWorldDirection(this.dir);
-    this.target = lookedAt(this.plan.targets, [cam.position.x, cam.position.y, cam.position.z], [this.dir.x, this.dir.y, this.dir.z]);
+    // What is looked at is found on the flat plan.
+    const cp = Math.cos(this.pitch), flat = [this.at.x, eye, this.at.z] as const;
+    const near = this.crowd.near(this.at, 3.2).map((p): Target => {
+      const up = -0.42 * p.sat;
+      return { thing: { kind: 'person', id: p.n }, lo: [p.x - 0.27, 0.1, p.z - 0.27], hi: [p.x + 0.27, 1.82 * p.looks.tall + up, p.z + 0.27], reach: 3 };
+    });
+    this.target = lookedAt(near.length ? [...near, ...zone.targets] : zone.targets, flat, [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]);
+    this.crowdModel.update(this.crowd.people, this.station, this.at, { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) }, this.time);
+    // The lamps are turned down for the station's night.
+    const light = lampsAt(hour);
+    this.hemi.intensity = 1.7 * light;
+    this.sun.intensity = 1.7 * light;
+    this.model.sky.rotation.z += dt * 0.012;
+    this.model.holo.children[0]?.rotateY(dt * 0.5);
+    this.model.sight(zone.id, zone.s ?? this.at.x);
+    const place = this.hud.querySelector('.bay-place')!, text = `${zone.name} · ${hourText(hour)}`;
+    if (place.textContent !== text) place.textContent = text;
     for (const { o, t } of this.dots) {
-      const p = markOn(t, this.at.x, this.at.z), e = cam.position, x = p[0] - e.x, y = p[1] - e.y, z = p[2] - e.z, l = Math.hypot(x, y, z);
+      if (!(o.visible = zone.id === 'bay')) continue;
+      const p = markOn(t, this.at.x, this.at.z), e = { x: flat[0], y: flat[1], z: flat[2] }, x = p[0] - e.x, y = p[1] - e.y, z = p[2] - e.z, l = Math.hypot(x, y, z);
       // Only on what a look at it would find: none shows through the ship.
       o.visible = l < t.reach && lookedAt(this.plan.targets, [e.x, e.y, e.z], [x / l, y / l, z / l]) === t;
       o.position.set(...p);
     }
-    if (this.noteFor > 0 && (this.noteFor -= dt) <= 0) this.say('', false);
+    if (this.noteFor > 0 && (this.noteFor -= dt) <= 0) {
+      this.say('', false);
+      this.giving = null;
+      this.sure = false;
+    }
     this.drawPlate();
     this.renderer.render(this.scene, cam);
   }
@@ -411,7 +759,8 @@ export class Bay {
       case 'machine': return machineOffer(b, t.id);
       case 'jets': return jetsOffer(b);
       case 'her': return herOffer(b, t.part);
-      case 'desk': return null;
+      case 'part': return partOffer(b, this.bench().n, t.part);
+      default: return null;
     }
   }
 
@@ -419,7 +768,22 @@ export class Bay {
   use(): void {
     const t = this.target?.thing, b = this.host.buyer();
     if (!t) return;
-    if (t.kind === 'desk') return this.leave();
+    switch (t.kind) {
+      case 'desk': return this.list('all');
+      case 'counter': return void (this.minded('mara', 'trade-counter') || this.list('trade'));
+      case 'aboard':
+        this.close();
+        return this.onAway();
+      case 'smith': return void (this.minded('tomas', 'shop-counter') || this.nextBench());
+      case 'bed': return this.sleep();
+      case 'person': return this.greet(this.crowd.people[t.id]);
+      case 'shut': case 'map': case 'gate': return;
+    }
+    if (t.kind === 'card' || t.kind === 'job') {
+      const f = this.faceOf(t);
+      if (f) this.useCard(f);
+      return;
+    }
     const o = this.offerAt(t);
     if (!o) {
       if (t.kind !== 'mine' || b.fleet.flying.n === t.n) return;
@@ -434,14 +798,86 @@ export class Bay {
     this.refresh();
   }
 
+  /** Whoever minds a counter is spoken to there; false when nobody does. */
+  private minded(who: string, spot: string): boolean {
+    if (!this.crowd.isAt(who, spot)) return false;
+    this.greet(this.crowd.people.find((p) => p.who?.id === who)!);
+    return true;
+  }
+
+  private panel: TalkPanel | null = null;
+  /** Somebody is spoken to: a conversation, or a word from those who have no more. */
+  private greet(p: Person): void {
+    const hello = this.crowd.greet(p), w = p.who, talk = w && this.host.talk(w.id);
+    if (!w || !talk) return this.say(`“${hello}”`, false);
+    let did = false;
+    this.hold();
+    this.crowd.with = p;
+    this.panel = new TalkPanel(this.hud.parentElement!, { name: w.name, role: w.role, faces: this.host.face(w.id, w.looks) }, talk, {
+      money: () => credits(this.host.buyer().market.money),
+      picked: () => {
+        did ||= talk.deeds > 0;
+        if (did) this.host.bought();
+        else this.host.said();
+      },
+      end: () => {
+        this.panel = null;
+        this.crowd.with = null;
+        this.host.said();
+        if (talk.opens === 'sell') return this.onList('trade');
+        this.resume(talk.over && talk.text ? `“${talk.text}”` : '', !did);
+        if (talk.opens === 'bench') this.nextBench();
+      },
+    });
+  }
+  /** You look at whom you talk with, over the words. */
+  private face(p: Person, dt: number): void {
+    const dx = wrap(p.x - this.at.x), dz = p.z - this.at.z, d = Math.hypot(dx, dz), k = 1 - Math.exp(-dt * 6), t = Math.atan2(-dx, -dz) - this.yaw;
+    this.yaw += (t - Math.PI * 2 * Math.round(t / (Math.PI * 2))) * k;
+    // Their head stands above the panel.
+    this.pitch += (Math.atan2(1.6 * p.looks.tall - 0.42 * p.sat - O.eye, d) - 0.17 - this.pitch) * k;
+  }
+
+  /** The mechanic lays out the parts of the next of your shuttles. */
+  private nextBench(): void {
+    const all = this.host.buyer().fleet.list.filter((s) => !s.wrecked), now = this.bench(), next = all[(all.findIndex((s) => s.n === now.n) + 1) % Math.max(1, all.length)];
+    if (!next || next.n === now.n) return this.say(`“It is all on the benches: the ${SHIPS[now.id].name}'s on the left, your mothership's on the right.”`, false);
+    this.benchOf = next.n;
+    this.refresh();
+    this.say(`“The ${SHIPS[next.id].name}, then. Its parts are on the left.”`, false);
+  }
+
+  /** Eight hours go by in your bed; work that would run out in them is asked about first. */
+  private sleep(): void {
+    const late = this.work.jobs.filter((j) => j.left >= 0 && j.left < SLEEP);
+    if (late.length && !this.sure) {
+      this.say(`Your work “${workName(late[0].job.work)}” ends in ${timeText(late[0].left)}. E again: sleep anyway`, true);
+      this.sure = true;
+      return;
+    }
+    this.sure = false;
+    const why = this.host.rest(SLEEP);
+    if (why) return this.say(why, true);
+    const dark = this.hud.querySelector<HTMLElement>('.bay-dark')!;
+    dark.classList.add('on');
+    setTimeout(() => dark.classList.remove('on'), 700);
+    this.crowd.settle(stationHour(this.host.clock()));
+    this.refresh();
+    this.say(`You slept eight hours. It is ${hourText(stationHour(this.host.clock()))}`, false);
+  }
+
   private drawPlate(): void {
-    const t = this.target, b = this.host.buyer(), m = this.mark;
-    m.visible = !!t && t.thing.kind !== 'desk' && !(t.thing.kind === 'mine' && !t.thing.part) && t.thing.kind !== 'sale';
+    const seen = this.target, b = this.host.buyer(), m = this.mark;
+    // An empty place of the board is nothing to look at.
+    const t = seen && (seen.thing.kind === 'card' || seen.thing.kind === 'job') && !this.faceOf(seen.thing) ? null : seen;
+    m.visible = !!t && !PLAIN.has(t.thing.kind) && !(t.thing.kind === 'mine' && !t.thing.part) && t.thing.kind !== 'sale';
     if (t && m.visible) {
       m.scale.set(t.hi[0] - t.lo[0], t.hi[1] - t.lo[1], t.hi[2] - t.lo[2]);
-      m.position.set((t.lo[0] + t.hi[0]) / 2, (t.lo[1] + t.hi[1]) / 2, (t.lo[2] + t.hi[2]) / 2);
+      const y = (t.lo[1] + t.hi[1]) / 2, x = (t.lo[0] + t.hi[0]) / 2, s = this.zone.s, f = ringFrame(s ?? x, s === null ? 0 : x - s, 0);
+      m.position.set(f.x - Math.sin(f.a) * y, f.y + Math.cos(f.a) * y, (t.lo[2] + t.hi[2]) / 2);
+      m.rotation.z = f.a;
     }
-    const key = t ? `${JSON.stringify(t.thing)}${b.market.money}` : 'none';
+    const key = t ? `${JSON.stringify(t.thing)}${b.market.money}${this.benchOf}${t.thing.kind === 'counter' || t.thing.kind === 'smith' ? this.crowd.isAt('mara', 'trade-counter') || this.crowd.isAt('tomas', 'shop-counter') : ''}` : `none${b.market.money}`;
     if (key === this.plate) return;
     this.plate = key;
     this.hud.querySelector('.bay-money')!.textContent = credits(b.market.money);
@@ -451,7 +887,27 @@ export class Bay {
   }
 
   private plateOf(t: Thing, b: Buyer): string {
-    if (t.kind === 'desk') return '<b>The desk</b><p>Sell what is in her hold, and undock</p><u>E: open</u>';
+    switch (t.kind) {
+      case 'desk': return '<b>The desk</b><p>Sell what is in her hold, and undock</p><u>E: open</u>';
+      case 'aboard': return '<b>Your ship</b><p>It takes you over to her, and she undocks</p><u>E: go aboard and fly</u>';
+      // The scales and the benches do without those who mind them, or a night would shut the shop.
+      case 'counter': return `<b>${this.crowd.isAt('mara', 'trade-counter') ? 'Mara Voss, trader' : 'The scales'}</b><p>${this.crowd.isAt('mara', 'trade-counter') ? 'Buys ore and goods at the day\'s prices' : 'Nobody is behind the counter; the scales pay the same'}</p><u>E: ${this.crowd.isAt('mara', 'trade-counter') ? 'talk and sell' : 'sell'}</u>`;
+      case 'person': {
+        const p = this.crowd.people[t.id];
+        return p.who ? `<b>${esc(p.who.name)}</b><p>${esc(p.who.role)}</p><u>E: talk</u>` : '<b>Somebody of the station</b><u>E: greet</u>';
+      }
+      case 'smith': return `<b>${this.crowd.isAt('tomas', 'shop-counter') ? 'Tomas Okoro, mechanic' : 'The workshop\'s counter'}</b><p>The benches hold the parts of the ${esc(SHIPS[this.bench().id].name)}</p><u>E: ${this.crowd.isAt('tomas', 'shop-counter') ? 'talk' : b.fleet.list.filter((s) => !s.wrecked).length > 1 ? 'another of your shuttles' : 'look'}</u>`;
+      case 'bed': return `<b>Your bed</b><p>It is ${hourText(stationHour(this.host.clock()))}. Bases work on while you sleep, and work you took on does not wait</p><u>E: sleep eight hours</u>`;
+      case 'map': return '<b>The station</b><p>One street, all the way round: 290 m</p>';
+      case 'shut': return `<b>${esc(t.name)}</b><p>${esc(SHUT.find((d) => d.name === t.name)?.says ?? 'Shut')}</p>`;
+      case 'gate': return '<b>Homes</b><p>For those who live here</p>';
+    }
+    const f = this.faceOf(t);
+    if (f) {
+      const o = f.kind === 'offer' ? f.offer : f.job, name = workName(o.work), head = `<b>${esc(name.charAt(0).toUpperCase() + name.slice(1))} · ${esc(worldName(o.world))}</b><p>${esc(workAbout(o.work))}</p>`;
+      if (f.kind === 'offer') return `${head}<p>${esc(payText(o))} · ${timeText(o.time)}</p><u class="${f.why ? 'no' : ''}">${f.why ? esc(f.why) : 'E: take it on'}</u>`;
+      return `${head}<p>${f.left < 0 ? 'Late' : `${timeText(f.left)} left`} · ${o.thing && f.left >= 0 ? esc(thingName(o.thing)) : credits(f.cr)}</p><u class="${f.missing ? 'no' : ''}">${f.missing ? `${esc(f.missing)} · X: give it up` : 'E: hand it over'}</u>`;
+    }
     const o = this.offerAt(t), s = t.kind === 'mine' ? b.fleet.get(t.n)! : null;
     const does = o ? (o.cost === null ? `<u>${esc(o.why!)}</u>` : `<u class="${o.why ? 'no' : ''}">${o.why ? `${credits(o.cost)} · ${esc(o.why)}` : `E: buy for ${credits(o.cost)}`}</u>`)
       : `<u>${s && b.fleet.flying === s ? 'It flies next' : 'E: fly this one next'}</u>`;
@@ -460,11 +916,19 @@ export class Bay {
       if (!t.part) return `<b>${esc(o?.name ?? SHIPS[s.id].name)}</b>${o ? `<p>${esc(o.about)}</p>` : bars(shipSpec(s.id, s.parts))}${does}`;
       return `<b>${esc(PARTS[t.part].name)}</b>${pips(s.parts[t.part as PartId], PARTS[t.part].cost.length)}<p>${esc(o!.about)}</p>${does}`;
     }
-    const p = t.kind === 'her' ? pips(b.her[t.part], HER_PARTS[t.part].cost.length) : t.kind === 'jets' ? pips(b.jets, 3) : '';
+    const p = t.kind === 'part' ? pips(this.bench().parts[t.part], PARTS[t.part].cost.length) : t.kind === 'her' ? pips(b.her[t.part], HER_PARTS[t.part].cost.length) : t.kind === 'jets' ? pips(b.jets, 3) : '';
     return `<b>${esc(o!.name)}</b>${p}<p>${esc(o!.about)}</p>${does}`;
   }
 }
 
+/** How bright the lamps are: full by day, lower between ten in the evening and six. */
+export function lampsAt(hour: number): number {
+  const night = hour >= 22 || hour < 5 ? 1 : hour >= 21 ? hour - 21 : hour < 6 ? 6 - hour : 0;
+  return 1 - 0.38 * night;
+}
+const AXIS = new THREE.Vector3(0, 0, 1), EULER = new THREE.Euler(0, 0, 0, 'YXZ');
+/** What is looked at without a frame round it. */
+const PLAIN = new Set<Thing['kind']>(['desk', 'counter', 'smith', 'aboard', 'shut', 'map', 'gate', 'person']);
 const pips = (have: number, of: number): string => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('')}</span>`;
 /** A ship's four strengths as bars, against the most any has as bought. */
 function bars(s: ShipSpec): string {

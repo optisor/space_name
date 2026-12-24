@@ -164,6 +164,10 @@ which of them you go on. The old saves are kept beside the new one.
 | E at a hatch | Cycle it (2 s) and step through |
 | ` | Debug panel: tool tier override, charge size and free building |
 
+**On the station** you walk: E talks to people, and 1 to 4 answer. They remember what you said and did, and six of them have
+a story that goes on from visit to visit. In the bar you can hire a crew, each good at something; who goes down is chosen on
+the mothership's screen. The clinic mends whoever came back hurt.
+
 **Flying the mothership** (undock from the station, or leave orbit). H shows every key on a card over the window; the
 design is in [docs/design/ship-jets.md](docs/design/ship-jets.md).
 

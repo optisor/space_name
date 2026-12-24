@@ -5,20 +5,22 @@ import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import {
   NEW_NODE, TOO_FULL, accessPoint, aimGround, liftSocket, polePoint, wirePoint, dirFacing, hatchYaw, pieceKind, plan, planBelt, planHatch, pickPieceT, inSight, planLamp, planLift, planPole, planSolar, planUpBelt, type Base, type BeltEnv, type BeltPlacement, type Dir, type HatchEnv,
-  type HatchPlacement, type LampPlacement, type LiftEnv, type LiftPlacement, type Piece, type PlaceEnv, type Placement, type PolePlacement, type PowerEnv,
+  type HatchPlacement, type LampPlacement, type LiftEnv, type LiftPlacement, type Piece, type PlaceEnv, type Placement, type PolePlacement, type RailPlacement, type PowerEnv,
 } from './base';
 import { MODULE_KEY, wireLines, writeWire } from './baseView';
 import { buildBeltMetre, buildFork, buildUpBeltMetre } from './beltView';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
 import { writeCable } from './solarRows';
 import { liftTop } from './lift';
+import { buildRailSection } from './yardModel';
 import {
   buildHatch, buildLiftGhost, buildModule, buildPadGhost, buildPole, buildPoleLamp, buildWallLamp, ghostMaterial, ghostWireMaterial, mountOn, paintGhost, setLegs, setScreenShown, type ModuleModel,
 } from './moduleModels';
 import type { Solidity } from './player';
 import type { Cell } from './rooms';
-import { SMALL_YARD } from './yard';
-import { planYard, snapYard, type YardEnv, type YardPlacement } from './yardPlan';
+import { SECTION, SMALL_YARD, isYard, specOf, type YardSpec } from './yard';
+import { toWorld } from './yardPlace';
+import { planRail, planYard, snapYard, type YardEnv, type YardPlacement } from './yardPlan';
 
 const B = T.base;
 const STEP = (B.turnStep * Math.PI) / 180;
@@ -29,7 +31,7 @@ type Detach = (o: THREE.Object3D) => void;
 /** A yaw held to the wheel's steps. */
 export const snapYaw = (yaw: number): number => Math.round(yaw / STEP) * STEP;
 
-export type BuildPlacement = Placement | HatchPlacement | BeltPlacement | PolePlacement | LampPlacement | LiftPlacement;
+export type BuildPlacement = Placement | RailPlacement | HatchPlacement | BeltPlacement | PolePlacement | LampPlacement | LiftPlacement;
 /** Which ghost model a placement needs: a bracket's differs from a floor pole's. */
 type GhostKind = BuildKind | 'bracket';
 /** A ghost: its model, a machine's legs and body, and a lift's run (scaled up its shaft) and tower (lifted to its top). */
@@ -97,11 +99,16 @@ export function aimUpBeltCell(base: Base, eye: Vec3, dir: Vec3, reach: number, g
 
 /**
  * The middle of a storage yard's pad for an aimed point: the pad lies away from you from the aimed cell, the middle of
- * its near edge, at that cell's level, so you see all of it and don't stand on it.
+ * its near edge, at that cell's level, so you see all of it and don't stand on it. Where the middle of its frame goes.
  */
-export function padAhead(aim: Vec3, dir: Vec3): Vec3 {
-  const h = SMALL_YARD.half, x = Math.abs(dir.x) > Math.abs(dir.z);
-  return { x: aim.x + (x ? Math.sign(dir.x) * h : 0), y: aim.y, z: aim.z + (x ? 0 : Math.sign(dir.z) * h) };
+export function padAhead(aim: Vec3, dir: Vec3, s: YardSpec = SMALL_YARD, yaw = 0): Vec3 {
+  const at = { x: 0, y: 0, z: 0, yaw }, a = toWorld(at, -s.half, 0, s.z0), b = toWorld(at, s.half, 0, s.z1);
+  /** Along the way you look, its near edge on the aim; across it, its middle. */
+  const put = (lo: number, hi: number, d: number, along: boolean): number => (!along ? -Math.round((lo + hi) / 2) : d > 0 ? -lo : -hi);
+  const x = Math.abs(dir.x) > Math.abs(dir.z);
+  return {
+    x: aim.x + put(Math.min(a.x, b.x), Math.max(a.x, b.x), dir.x, x), y: aim.y, z: aim.z + put(Math.min(a.z, b.z), Math.max(a.z, b.z), dir.z, !x),
+  };
 }
 
 /** A belt metre's direction from the build yaw: the way you face (the view's yaw turns −z, its heading being yaw + π). */
@@ -137,6 +144,8 @@ export class BuildMode {
   /** The wires the placement would make (lift power tower), in the ghost's colours, drawn as the base's wires hang. */
   readonly wires = wireLines(GHOST_WIRES + 1, ghostWireMaterial());
   private ghostKind: GhostKind = 'solar';
+  /** How many rail sections a crane's ghost has. */
+  private ghostRails = 0;
   private ghost: Ghost;
   private since = Infinity;
   private readonly last = { x: NaN, y: NaN, z: NaN, yaw: NaN, kind: '', rev: -1 };
@@ -208,7 +217,7 @@ export class BuildMode {
   turn(step: number): void {
     if (!step) return;
     const s = Math.sign(step);
-    this.yaw = this.kind === 'hatch' || this.kind === 'belt' || this.kind === 'fork' || this.kind === 'upbelt' || this.kind === 'yardarm' ? Math.round(this.yaw / QUARTER) * QUARTER + s * QUARTER : snapYaw(this.yaw + s * STEP);
+    this.yaw = this.kind === 'hatch' || this.kind === 'belt' || this.kind === 'fork' || this.kind === 'upbelt' || isYard(this.kind) || this.kind === 'rail' ? Math.round(this.yaw / QUARTER) * QUARTER + s * QUARTER : snapYaw(this.yaw + s * STEP);
   }
 
   /**
@@ -235,7 +244,8 @@ export class BuildMode {
       return null;
     }
     // A yard is planned again only when the aim reaches another cell: it reads the ground under its whole pad.
-    if (kind === 'yardarm') hit = snapYard(padAhead(hit, dir), this.yaw);
+    const moves = base.moving?.piece, rails = moves?.kind === 'module' ? moves.module.rails : undefined;
+    if (isYard(kind)) hit = snapYard(padAhead(hit, dir, specOf({ kind, rails }), this.yaw), this.yaw);
     const l = this.last;
     const moved = Math.hypot(hit.x - l.x, hit.y - l.y, hit.z - l.z) > 0.05;
     if (moved || this.yaw !== l.yaw || kind !== l.kind || base.revision !== l.rev || this.since >= B.recheck) {
@@ -266,7 +276,9 @@ export class BuildMode {
         // A solar array near a row's end snaps into line (solar rows), built or moved.
         : kind === 'solar' ? planSolar(base, hit, this.yaw, env.place)
         // A storage yard on its pad, in quarter turns (storage yard design).
-        : kind === 'yardarm' ? planYard(base, hit, this.yaw, this.yardOf(env))
+        : isYard(kind) ? planYard(base, hit, this.yaw, this.yardOf(env), kind, rails)
+        // A rail section against a crane's far end.
+        : kind === 'rail' ? planRail(base, hit, this.yaw, this.yardOf(env))
         : plan(base, kind, hit, this.yaw, env.place);
       if (this.placement && !this.placement.why && env.decor) {
         const why = env.decor(this.placement);
@@ -292,10 +304,12 @@ export class BuildMode {
   private show(p: BuildPlacement, base: Base): void {
     const kind: GhostKind = p.kind === 'pole' && p.bracket ? 'bracket' : p.kind === 'belt' && p.up ? 'upbelt' : p.kind === 'belt' && p.fork ? 'fork'
       : p.kind === 'lift' && p.size === 2 ? 'biglift' : p.kind;
-    if (this.ghostKind !== kind) {
+    const rails = 'legs' in p ? p.rails?.length ?? 0 : 0;
+    if (this.ghostKind !== kind || this.ghostRails !== rails) {
       this.freeGhost();
       this.ghostKind = kind;
-      this.ghost = this.makeGhost(kind);
+      this.ghostRails = rails;
+      this.ghost = this.makeGhost(kind, rails);
     }
     const g = this.ghost;
     g.root.scale.set(1, 1, 1);
@@ -322,12 +336,12 @@ export class BuildMode {
       g.root.position.set(p.x, p.y, p.z);
       g.root.rotation.y = p.yaw;
       if (g.model) {
-        setLegs(g.model, p.legs);
+        if ('legs' in p) setLegs(g.model, p.legs);
         // A panel joining a row is never its first.
-        setScreenShown(g.model, p.kind !== 'solar' || p.next === undefined);
+        setScreenShown(g.model, p.kind !== 'solar' || !('next' in p) || p.next === undefined);
       }
     }
-    if (g.pad && 'pad' in p) (p as YardPlacement).pad.forEach((look, i) => (g.pad!.cells[i].material = g.pad!.looks[look]));
+    if (g.pad && 'pad' in p) (p as YardPlacement | RailPlacement).pad.forEach((look, i) => (g.pad!.cells[i].material = g.pad!.looks[look]));
     g.root.visible = true;
     this.material.color.setHex(p.why ? B.ghostBad : B.ghostOk);
     this.showWires(p, base);
@@ -366,7 +380,7 @@ export class BuildMode {
     for (const m of this.ghost.pad?.looks ?? []) m.dispose();
   }
 
-  private makeGhost(kind: GhostKind): Ghost {
+  private makeGhost(kind: GhostKind, rails = 0): Ghost {
     const g: Ghost = kind === 'hatch' ? { root: buildHatch(this.mats).root, model: null } : kind === 'belt' ? { root: buildBeltMetre(this.mats), model: null }
       : kind === 'fork' ? { root: buildFork(this.mats), model: null }
       : kind === 'upbelt' ? { root: buildUpBeltMetre(this.mats), model: null }
@@ -374,11 +388,13 @@ export class BuildMode {
       : kind === 'lamp' ? { root: buildWallLamp(this.mats).root, model: null }
       : kind === 'polelamp' ? { root: buildPoleLamp(this.mats).root, model: null }
       : kind === 'lift' || kind === 'biglift' ? { ...buildLiftGhost(this.mats, kind === 'biglift' ? 2 : 1), model: null } : (() => {
-      const m = buildModule(kind, this.mats);
+      if (kind === 'rail') return { root: buildRailSection(this.mats), model: null };
+      const m = buildModule(kind, this.mats, undefined, rails);
       return { root: m.root, model: m };
     })();
     paintGhost(g, this.material);
-    if (kind === 'yardarm') g.root.add((g.pad = buildPadGhost()).root);
+    const s = isYard(kind) ? specOf({ kind, rails: new Array<boolean>(rails).fill(true) }) : null;
+    if (s || kind === 'rail') g.root.add((g.pad = buildPadGhost(s ?? { half: specOf({ kind: 'railcrane' }).half, z0: 1 - SECTION, z1: 0 })).root);
     this.add(g.root, MODULE_KEY);
     return g;
   }

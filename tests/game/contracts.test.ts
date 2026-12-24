@@ -1,0 +1,241 @@
+import { describe, expect, it } from 'vitest';
+import { ITEM_PRICES } from '../../src/data/prices';
+import { TUNING as T } from '../../src/data/tuning';
+import { WORLDS } from '../../src/data/worlds';
+import { bodyOf, makeBodies } from '../../src/space/system';
+import { Cargo } from '../../src/game/cargo';
+import { Contracts, haveKg, itemOf, openDesk, payShare, workAbout, workName, type Client, type Offer, type Work } from '../../src/game/contracts';
+import { jobCards, jobsHtml, type WorkPictures } from '../../src/game/workCards';
+import { decodeJourney, encodeJourney } from '../../src/game/journey';
+import { newJourney } from '../../src/game/joinGames';
+import type { Buyer } from '../../src/game/shop';
+
+const C = T.contracts, HOUR = 3600;
+const card = (over: Partial<Offer> = {}): Offer => ({ id: '1-0-0', who: 'x', world: 'moon-1001', work: { kind: 'goods', good: 'iron', kg: 5000 }, stars: 0, cr: 300, thing: null, time: 1000, seed: 1, ...over });
+function buyerOf(): Buyer {
+  const j = newJourney(0.3);
+  return { market: j.market, fleet: j.fleet, stock: j.stock, her: j.her, jets: 0, locker: j.locker, newPack: () => 99 };
+}
+const lumps = (c: Cargo, good: Parameters<typeof itemOf>[0], n: number, kg: number) => {
+  for (let i = 0; i < n; i++) c.add(itemOf(good), kg);
+};
+/** Every card of many journeys, over many hours. */
+function* cards(): Generator<{ o: Offer; slot: number }> {
+  for (let start = 0; start < 6000; start += 211) for (let t = 0; t < 40 * HOUR; t += HOUR) for (const [slot, o] of new Contracts().board(start, t).entries()) if (o) yield { o, slot };
+}
+
+describe('the board', () => {
+  it('only shows work that can be done', () => {
+    const kinds = new Set<string>(), things = new Set<string>();
+    let paid = 0, all = 0;
+    for (const { o, slot } of cards()) {
+      const w = WORLDS.find((k) => k.id === o.world)!, x = o.work;
+      expect(bodyOf(makeBodies(), o.world)).not.toBeNull();
+      expect(o.stars).toBe(C.needs[slot]);
+      expect(w.stars).toBeLessThanOrEqual(o.stars);
+      kinds.add(x.kind);
+      all++;
+      if (o.thing) {
+        paid++;
+        things.add(o.thing.kind);
+      }
+      expect(o.cr).toBeGreaterThan(50);
+      expect(o.time).toBeGreaterThanOrEqual(7200);
+      if (x.kind !== 'goods') continue;
+      const has: readonly string[] = [...w.near, ...w.made, ...(o.stars >= 4 ? w.far : [])];
+      expect(has).toContain(x.good);
+      expect(x.kg).toBeGreaterThan(0);
+    }
+    expect([...kinds].sort()).toEqual(['field', 'goods', 'load', 'miner', 'pad']);
+    expect([...things].sort()).toEqual(['item', 'machine', 'part']);
+    expect(paid / all).toBeGreaterThan(0.03);
+    expect(paid / all).toBeLessThan(0.25);
+  });
+
+  it('always has a small load of common ore for someone with nothing', () => {
+    for (let start = 0; start < 6000; start += 97) for (let t = 0; t < 10 * HOUR; t += 900) {
+      const c = new Contracts(), o = c.board(start, t)[0]!;
+      expect(c.refusal(o)).toBeNull();
+      expect(o.thing).toBeNull();
+      expect(o.work.kind === 'goods' && ['iron', 'water'].includes(o.work.good) && o.work.kg <= 10_000).toBe(true);
+      // Another hangs there when it is taken, and when it is given up.
+      c.take(o, t);
+      expect(c.board(start, t)[0]!.id).not.toBe(o.id);
+      c.drop(o.id);
+      expect(c.refusal(c.board(start, t)[0]!)).toBeNull();
+    }
+  });
+
+  it('pays more for more stars, and over the market', () => {
+    const sum = C.fee.map(() => [0, 0]);
+    for (const { o } of cards()) {
+      sum[o.stars][0] += o.cr;
+      sum[o.stars][1]++;
+    }
+    const mean = sum.map(([a, n]) => a / n);
+    for (let i = 1; i < mean.length; i++) expect(mean[i]).toBeGreaterThan(mean[i - 1] * 1.3);
+  });
+
+  it('is the same after a reload, and changes with time a few cards at a time', () => {
+    const c = new Contracts(), t = 5 * HOUR + 10;
+    c.take(c.board(42, t)[1]!, t);
+    const again = Contracts.fromJSON(JSON.parse(JSON.stringify(c)));
+    expect(again.board(42, t)).toEqual(c.board(42, t));
+    expect(c.board(42, t)[1]).toBeNull();
+    const ids = (at: number) => new Contracts().board(42, at).map((o) => o!.id);
+    const changed = ids(t).filter((id, i) => id !== ids(t + 500)[i]).length;
+    expect(changed).toBeGreaterThan(0);
+    expect(changed).toBeLessThan(3);
+    expect(ids(t).some((id) => ids(t + HOUR).includes(id))).toBe(false);
+  });
+
+  it('often has more than one card on a world a beginner can take', () => {
+    let pairs = 0, all = 0;
+    for (let start = 0; start < 6000; start += 53) for (let t = 0; t < 20 * HOUR; t += 2 * HOUR) {
+      const w = new Contracts().board(start, t).slice(0, 3).map((o) => o!.world);
+      all++;
+      if (new Set(w).size < 3) pairs++;
+    }
+    expect(pairs / all).toBeGreaterThan(0.6);
+  });
+
+  it('says what each asks for', () => {
+    for (const { o } of cards()) {
+      expect(workName(o.work).length).toBeGreaterThan(3);
+      expect(workAbout(o.work)).not.toMatch(/undefined|NaN/);
+    }
+  });
+});
+
+describe('taking work on', () => {
+  it('takes three, all on one world, with the stars for it', () => {
+    const c = new Contracts();
+    expect(c.refusal(card({ stars: 1 }))).toBe('Needs 1 star');
+    expect(c.take(card({ stars: 1 }), 0)).toBeNull();
+    expect(c.take(card(), 0)).not.toBeNull();
+    expect(c.take(card(), 0)).toBeNull();
+    expect(c.refusal(card({ id: '2-0-0', world: 'ice-1005' }))).toBe('Your work is on another world');
+    c.take(card({ id: '2-0-0' }), 0);
+    c.take(card({ id: '3-0-0' }), 0);
+    expect(c.jobs).toHaveLength(3);
+    expect(c.take(card({ id: '4-0-0' }), 0)).toBeNull();
+  });
+
+  it('pays all of it on time, then evenly down to a half', () => {
+    const j = { due: 1000, time: 1000 };
+    expect([0, 1000, 1500, 2000, 99_999].map((t) => payShare(j, t))).toEqual([1, 1, 0.75, 0.5, 0.5]);
+  });
+
+  it('gives a star on time, none late, and takes one for giving up, from 0 to 5', () => {
+    const c = new Contracts(), buyer = buyerOf(), s = new Cargo(Infinity), to = { buyer, stores: [s] };
+    lumps(s, 'iron', 100, 1000);
+    c.take(card(), 0);
+    expect(c.handOver('1-0-0', 999, to)).toEqual({ cr: 300, thing: null, star: true });
+    c.take(card({ id: '1-1-0' }), 0);
+    expect(c.handOver('1-1-0', 1500, to)).toEqual({ cr: 225, thing: null, star: false });
+    expect(buyer.market.money).toBe(525);
+    expect(c.stars).toBe(1);
+    c.stars = 5;
+    c.take(card({ id: '1-2-0' }), 0);
+    c.handOver('1-2-0', 0, to);
+    expect(c.stars).toBe(5);
+    for (let i = 0; i < 7; i++) {
+      c.take(card({ id: `1-${i + 3}-0` }), 0);
+      expect(c.drop(`1-${i + 3}-0`)).toBe(true);
+    }
+    expect(c.stars).toBe(0);
+    expect(c.drop('nothing')).toBe(false);
+  });
+});
+
+describe('handing over', () => {
+  it('takes goods once, from her hold and the station, and no more than a lump over', () => {
+    const c = new Contracts(), buyer = buyerOf(), hold = new Cargo(Infinity), station = new Cargo(Infinity), to = { buyer, stores: [hold, station] };
+    lumps(hold, 'iron', 5, 700);
+    lumps(station, 'copper', 5, 700);
+    c.take(card(), 0);
+    c.take(card({ id: '2-0-0' }), 0);
+    expect(c.handOver('1-0-0', 0, to)).toBeNull();
+    expect(Contracts.missing(c.jobs[0], to.stores)).toBe('1.5 t more to bring');
+    expect(hold.kg()).toBeCloseTo(3500);
+    lumps(station, 'iron', 10, 900);
+    const before = haveKg('iron', to.stores);
+    expect(c.handOver('1-0-0', 0, to)).not.toBeNull();
+    const took = before - haveKg('iron', to.stores);
+    expect(took).toBeGreaterThanOrEqual(5000 - 1e-6);
+    expect(took).toBeLessThan(5900);
+    expect(haveKg('copper', to.stores)).toBeCloseTo(3500);
+    // The same goods do not count for the second.
+    expect(haveKg('iron', to.stores)).toBeCloseTo(12_500 - took);
+    expect(c.handOver('2-0-0', 0, to)).not.toBeNull();
+    expect(c.handOver('2-0-0', 0, to)).toBeNull();
+    expect(haveKg('iron', to.stores)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('takes a wreck’s load only from someone who was at the wreck', () => {
+    const c = new Contracts(), s = new Cargo(Infinity), to = { buyer: buyerOf(), stores: [s] };
+    lumps(s, 'silver', 10, 100);
+    const j = c.take(card({ work: { kind: 'load', good: 'silver', kg: 600 } }), 0)!;
+    expect(c.handOver(j.id, 0, to)).toBeNull();
+    j.done = true;
+    expect(c.handOver(j.id, 0, to)).not.toBeNull();
+    expect(s.kg()).toBeCloseTo(400);
+  });
+
+  it('gives a thing on time, and its worth in money late or when it does not fit', () => {
+    const work: Work = { kind: 'miner' }, to = { buyer: buyerOf(), stores: [] }, c = new Contracts(), b = to.buyer;
+    const run = (thing: Offer['thing'], t: number, cr = 400) => {
+      const j = c.take(card({ id: `1-${c.stars}-${Math.floor(Math.random() * 1e6)}`, work, thing, cr }), 0)!;
+      j.miner = 'aboard';
+      return c.handOver(j.id, t, to)!;
+    };
+    const solar = b.stock.solar;
+    expect(run({ kind: 'machine', id: 'solar', n: 1 }, 0).cr).toBe(0);
+    expect(b.stock.solar).toBe(solar + 1);
+    run({ kind: 'item', id: 'suit2', n: 1 }, 0);
+    expect(b.locker.stacks.some((s) => s.item.kind === 'item' && s.item.id === 'suit2')).toBe(true);
+    expect(run({ kind: 'part', id: 'legs' }, 0).thing).not.toBeNull();
+    expect(b.fleet.flying.parts.legs).toBe(1);
+    expect(b.market.money).toBe(0);
+    b.fleet.flying.parts.legs = 3;
+    expect(run({ kind: 'part', id: 'legs' }, 0)).toMatchObject({ cr: 400, thing: null, star: true });
+    expect(run({ kind: 'machine', id: 'solar', n: 1 }, 2000)).toMatchObject({ cr: 200, thing: null, star: false });
+    expect(b.stock.solar).toBe(solar + 1);
+    expect(Object.keys(ITEM_PRICES)).toContain('suit2');
+  });
+});
+
+describe('the save', () => {
+  it('keeps work in every state, and reads the same again', () => {
+    const j = newJourney(0.3), c = j.contracts, states: Work[] = [{ kind: 'miner' }, { kind: 'pad', size: 6, lamps: 4 }, { kind: 'load', good: 'gold', kg: 600 }];
+    c.stars = 3;
+    states.forEach((work, i) => c.take(card({ id: `${i}-4-0`, work, thing: i ? null : { kind: 'part', id: 'hold' } }), 500));
+    for (const miner of ['waits', 'walks', 'rides', 'shuttle', 'aboard'] as const) for (const done of [false, true]) {
+      Object.assign(c.jobs[0], { miner, at: { x: 100, z: 200.5 }, put: true });
+      c.jobs[1].done = done;
+      expect(JSON.stringify(decodeJourney(encodeJourney(j)).contracts)).toBe(JSON.stringify(c));
+    }
+  });
+
+  it('gives an older journey an empty record, and refuses a broken one', () => {
+    const j = newJourney(0.3), o = JSON.parse(new TextDecoder().decode(encodeJourney(j)));
+    delete o.contracts;
+    const old = decodeJourney(new TextEncoder().encode(JSON.stringify(o)));
+    expect(old.contracts.jobs).toEqual([]);
+    expect(old.contracts.stars).toBe(0);
+    for (const bad of [null, { stars: 9, jobs: [], gone: [] }, { stars: 1, jobs: [{}], gone: [] }, { stars: 1, jobs: [], gone: ['x'] }]) expect(() => Contracts.fromJSON(bad)).toThrow('Contracts are corrupt');
+  });
+});
+
+describe('your work on the screens', () => {
+  it('shows a picture, the world, what is missing and the time left', () => {
+    const c = new Contracts(), pics = { blocks: {}, ores: { iron: 'iron.png' }, items: {}, builds: { solar: 'solar.png' }, wreck: 'wreck.png', miner: 'miner.png', pad: 'pad.png' } as unknown as WorkPictures;
+    c.take(card({ time: 3600 }), 0);
+    c.take(card({ id: '1-1-0', work: { kind: 'miner' }, time: 60 }), 0);
+    const hold = new Cargo(1e6), at = (clock: number) => jobCards(openDesk(c, clock, { buyer: buyerOf(), stores: [hold] } as unknown as Client), pics);
+    expect(at(0)).toMatchObject([{ picture: 'iron.png', world: 'Calm moon', time: '1 h 00 min left', state: 'open' }, { picture: 'miner.png', name: 'A stranded miner', state: 'open' }]);
+    lumps(hold, 'iron', 10, 500);
+    expect(at(120)).toMatchObject([{ line: 'Ready to hand over', state: 'ready' }, { time: 'Late', state: 'late' }]);
+    expect(jobsHtml(at(120))).toContain('iron.png');
+  });
+});

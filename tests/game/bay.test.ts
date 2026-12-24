@@ -81,3 +81,17 @@ describe('the bay', () => {
     expect(lookedAt([t], [0, 1, -2], [0, 0, 1])).toBeNull();
   });
 });
+
+describe('the board of work', () => {
+  it('has a place for every card, all on the wall, none over another or the door', () => {
+    const t = planBay(fleetOfAll().list).targets.filter((k) => k.thing.kind === 'card' || k.thing.kind === 'job');
+    expect(t).toHaveLength(11);
+    for (const a of t) {
+      expect(a.hi[2]).toBeLessThanOrEqual(HALL.z1);
+      expect(a.lo[1]).toBeGreaterThan(0.3);
+      expect(a.hi[0]).toBeLessThan(DOOR.x - 1.7);
+      expect(a.lo[0]).toBeGreaterThan(-HALL.x);
+      for (const b of t) if (a !== b) expect(a.lo[0] < b.hi[0] && b.lo[0] < a.hi[0] && a.lo[1] < b.hi[1] && b.lo[1] < a.hi[1]).toBe(false);
+    }
+  });
+});

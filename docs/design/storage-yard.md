@@ -24,6 +24,8 @@ Everything below that the answers don't settle is a ruling, open to change.
 | 2 | The rail crane, made longer with more rail |
 | 3 | The medium and large tower arms, once there is money to buy them with |
 
+Stages 1 and 2 are built.
+
 Stage 1 keeps every size in data, so stage 3 adds buying and checks, not a new machine.
 
 ## The machines
@@ -36,8 +38,10 @@ Stage 1 keeps every size in data, so stage 3 adds buying and checks, not a new m
 | Rail crane, as it comes | 11 × 16 m | 6 | 12 m | 648 | 5 kW |
 | Each rail section more | + 4 m long | + 2 | 12 m | + 216 | the same |
 
-- **Kit.** For now the lander's kit has one small tower arm; stage 2 adds one rail crane and 6 spare rail sections. The
-  medium and large arms join the build menu in stage 3.
+- **Where they come from.** The station sells them: the small tower arm for 2,500 cr, the rail crane for 1,500 cr and a
+  rail section for 400 cr. A new journey starts with none. A base from before there was money, whose record doesn't know
+  the crane, finds one crane and 6 sections in its kit, as it did the tower arm. The medium and large arms join the build
+  menu in stage 3.
 - **Menu.** They are in "Moving things".
 
 ## The pad
@@ -68,9 +72,24 @@ Stage 1 keeps every size in data, so stage 3 adds buying and checks, not a new m
 
 - **Layout.** A bridge on two rails, with a trolley and a claw on a cable. Two rows of towers stand between the rails
   with a 1 m lane down the middle. The loading tray is at one end.
-- **Longer.** A rail section laid against the far end, on level pad, makes it 4 m longer, up to 64 m in all. An end
-  section comes off again once its two places are empty.
-- **Everything else** (pad, sorting, computer, belts, ore) works as for the tower arm.
+- **Its pad, cell by cell.** 11 m across: a rail, a lane, a tower (3), the middle lane, a tower (3), a lane, a rail. 16 m
+  along from the front: a lane (1), the tray (3), then a lane and a tower three times over (12). The control post stands
+  on the front edge at the end of the right-hand lane, just inside the rail.
+- **Longer.** A rail section laid against the far end, on level pad, makes it 4 m longer, up to 64 m in all: 12 sections,
+  30 towers, 3,240 blocks. Aimed within 4 m of the far end, a section snaps to it. Its 4 × 11 m are held to the same rules
+  as the pad.
+- **Shorter.** X on the end section's rails takes it off once its two places are empty; it goes back into the kit. A
+  section further in is refused: "Take the end section off first". A load on its way to a place that goes is put back on the
+  tray. X on the tray or the post takes the whole crane with its sections, and M moves it at the length it has.
+- **Its moves.** The claw lifts straight up over the tray, passes over the tallest tower, and lowers. The bridge rolls at
+  6 m/s, the trolley and the claw move at 4 m/s. Near the tray it keeps up with a full belt; at the far end of 64 m it
+  doesn't, and the belt waits.
+- **Kept open.** The bridge's beams pass 17 m up, over a full claw above a 12 m tower. So over all the pad nothing may
+  stand from 12 to 19 m, and nothing at all on the rails and the tray.
+- **Safety.** The bridge waits while someone stands on the rails by its legs or just ahead of them, and its legs are
+  solid. In a storm it stands still over the tray.
+- **Everything else** (pad, sorting, computer, belts, ore) works as for the tower arm. Its last empty place turns mixed too,
+  so a crane as it comes sorts five materials.
 
 ## What comes in
 

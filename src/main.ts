@@ -1,5 +1,12 @@
 import './style.css';
 import './game/game.css';
+import type { Looks } from './data/people';
+import { handOf, TRADES } from './data/hands';
+import { TALKS } from './data/talk';
+import { facePictures, type FacePictures } from './game/faces';
+import { Talk } from './game/talk';
+import { STORY_IDS } from './data/stories';
+import { guestsNow, talkHost } from './game/talkHost';
 import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
@@ -11,7 +18,7 @@ import type { DescentPlaces } from './game/descentMap';
 import { FlightHud } from './game/flightHud';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, shipPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
+import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, shipPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import { LiftPanel } from './game/liftPanel';
 import { PieceScreen } from './game/pieceScreen';
@@ -22,9 +29,10 @@ import { DigStore, openIdbKv } from './voxel/store';
 import { PauseMenu, wantsPauseMenu } from './game/pauseMenu';
 import { joinGames, newJourney, oldGames, type OldGame } from './game/joinGames';
 import { siteEmpty, siteInfo } from './game/journey';
-import { Mothership, StationScreen, type HerSelf, type ShuttleCard } from './game/mothership';
+import { Mothership, StationScreen, TradeScreen, type HerSelf, type CrewCard, type ShuttleCard } from './game/mothership';
 import type { Shuttle } from './game/fleet';
-import { shipSpec } from './data/ships';
+import { NO_PARTS, shipSpec } from './data/ships';
+import { jobCards, type WorkPictures } from './game/workCards';
 import { SpaceGame } from './space/spaceGame';
 import { bodyOf } from './space/system';
 
@@ -263,9 +271,9 @@ async function goOn(): Promise<void> {
   await openPlanet(session.where, null);
 }
 
-async function groundPlaces(id: string): Promise<DescentPlaces> {
+async function groundPlaces(id: string, p: PlanetData): Promise<DescentPlaces> {
   const g = await saves.ground(id);
-  return { sites: g ? g.sites.filter((s) => !siteEmpty(s)).map(siteInfo) : [], wrecks: g?.wrecks ?? [] };
+  return { work: session.workPlaces(p, g), sites: g ? g.sites.filter((s) => !siteEmpty(s)).map(siteInfo) : [], wrecks: (g?.wrecks ?? []).filter((w) => !w.job) };
 }
 
 // ---------- the mothership (space flight design) ----------
@@ -300,6 +308,39 @@ function pictureOfShip(s: Shuttle): string {
   }
   return src;
 }
+const drawn = (what: string, make: (s: Stage) => string): string => {
+  try {
+    return stage ? make(stage) : '';
+  } catch (err) {
+    console.warn(`${what} could not be drawn: ${errText(err)}`);
+    return '';
+  }
+};
+/** Faces for talking, each drawn the first time it is seen. */
+const faces = new Map<string, FacePictures | null>();
+function faceOf(id: string, looks: Looks): FacePictures | null {
+  let f = faces.get(id);
+  if (f === undefined) {
+    f = null;
+    try {
+      if (stage) f = facePictures(stage, id, looks, 360);
+    } catch (err) {
+      console.warn(`A face could not be drawn: ${errText(err)}`);
+    }
+    faces.set(id, f);
+  }
+  return f;
+}
+const crewCards = (): CrewCard[] => session.crew.people.map((p, i) => {
+  const h = handOf(p.id)!, t = h.trade && TRADES[h.trade];
+  return { name: h.name, picture: faceOf(p.id, h.looks)?.rest ?? '', trade: t ? `${t.name}${h.level === 2 ? ' ★' : ''}` : 'Crew', does: t?.does ?? '', hurt: p.hurt, next: i === 0 };
+});
+/** What the cards of work show (contracts design). */
+const workPictures: WorkPictures = {
+  blocks: blockIcons, ores: oreIcons, items: icons, builds: buildIcons,
+  wreck: drawn('A wreck', (s) => shipPicture(s, 'scout', NO_PARTS(), true, 256)), miner: drawn('A miner', (s) => minerPicture(s, 256)), pad: drawn('A pad', (s) => padPicture(s, 256)),
+};
+const myWork = () => jobCards(session.work(planetIds), workPictures);
 const shuttleCards = (): ShuttleCard[] => session.fleet.list.map((s) => {
   const spec = shipSpec(s.id, s.parts);
   return { n: s.n, name: spec.name, picture: pictureOfShip(s), holdKg: spec.holdKg, seats: spec.seats, wrecked: s.wrecked, flies: s === session.fleet.flying };
@@ -319,6 +360,7 @@ function aboardHer(note: string): void {
 
 /** Her picture behind a screen. */
 function behind(): void {
+  walkOn = null;
   loadToken++;
   pauseMenu.close();
   closePanels();
@@ -329,29 +371,64 @@ function behind(): void {
   session.scene.covered = !!space;
 }
 
-/** Docked: her hold, the station's store, and the way out (space flight design, part 3). */
+/** Docked: you stand in the bay beside your ship (station design); without a picture of it the list is all there is. */
 function station(note: string): void {
   behind();
-  const s = new StationScreen(menu, { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), pictures }, note);
-  s.onLeave = () => void leave();
-  s.onAway = () => void fly();
-  s.onBay = () => walkIn();
+  session.atStation();
+  try {
+    bay ??= new Bay(app, {
+      buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
+      clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
+      talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => guestsNow(session.talking(planetIds)), said: () => session.saveNow(),
+      wall: () => ({ stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
+    });
+    bay.onList = quickList;
+    bay.onAway = () => void fly();
+    menu.hidden = true;
+    space?.hide();
+    session.scene.covered = true;
+    bay.enter('ship', note);
+  } catch (err) {
+    console.warn(`The bay could not be drawn: ${errText(err)}`);
+    bay?.close();
+    bay = null;
+    space?.show();
+    session.scene.covered = !!space;
+    quickList('all', 'The bay could not be drawn in this browser');
+  }
 }
 
 let bay: Bay | null = null;
-/** The station's bay, on foot (ships and money design). */
-function walkIn(): void {
-  try {
-    bay ??= new Bay(app, { buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg() });
-  } catch (err) {
-    console.warn(`The bay could not be drawn: ${errText(err)}`);
-    return station('The bay could not be drawn in this browser');
+/** Closes the list that is open over the station, and you walk on. */
+let walkOn: ((board?: boolean) => void) | null = null;
+/** Over the station as you stand in it: all there is to do while docked, or what the trader buys. */
+function quickList(what: 'all' | 'trade', note = ''): void {
+  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures };
+  walkOn = bay && ((board = false) => {
+    walkOn = null;
+    menu.hidden = true;
+    menu.classList.remove('clear');
+    if (board) bay?.enter('board');
+    else bay?.resume();
+  });
+  if (what === 'trade') {
+    new TradeScreen(menu, host).onBack = () => walkOn?.();
+    return;
   }
-  menu.hidden = true;
-  space?.hide();
-  bay.onLeave = () => station('');
-  bay.enter();
+  const s = new StationScreen(menu, host, note, !!bay), out = (then: () => void) => () => {
+    walkOn = null;
+    bay?.close();
+    then();
+  };
+  s.onLeave = out(() => void leave());
+  s.onAway = out(() => void fly());
+  s.onBay = (board) => walkOn?.(board);
 }
+window.addEventListener('keydown', (e) => {
+  if (!walkOn || e.repeat || !['Tab', 'Escape'].includes(e.code)) return;
+  e.preventDefault();
+  walkOn();
+});
 
 /** The keys fly her, from the dock, out of orbit, or on from where she was. */
 async function fly(): Promise<void> {
@@ -382,8 +459,11 @@ function lost(at: { name: string }): void {
 async function mothership(note: string): Promise<void> {
   behind();
   const at = session.mothership.at, screen = new Mothership(menu, {
-    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), pictures, shuttles: shuttleCards, use: (n) => session.useShuttle(n),
-    open: async (id) => ({ p: (await readPlanet(id)).p, own: id === session.openPlanet ? session.placesHere() : await groundPlaces(id) }),
+    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), work: myWork, pictures, shuttles: shuttleCards, use: (n) => session.useShuttle(n), team: crewCards, lead: (i) => session.choose(i),
+    open: async (id) => {
+      const { p } = await readPlanet(id);
+      return { p, own: id === session.openPlanet ? session.placesHere() : await groundPlaces(id, p) };
+    },
   }, note);
   screen.onLeave = () => void leave();
   screen.onAway = () => void fly();

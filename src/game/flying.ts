@@ -12,6 +12,8 @@ export interface FlyingHost extends FlightWorld {
   size: number;
   /** kg in the hold. */
   cargoKg(): number;
+  /** 1/s the ship rights itself at by its pilot's hand; 0 for one who is no pilot. */
+  help?(): number;
   /** Whether a ship could stand here: nothing of yours, nobody and no wreck in the way. */
   clear(x: number, z: number): boolean;
   say(text: string, warn?: boolean): void;

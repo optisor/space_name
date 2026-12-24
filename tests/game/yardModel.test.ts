@@ -5,7 +5,7 @@ import { ModelMaterials } from '../../src/game/itemModels';
 import { buildModule } from '../../src/game/moduleModels';
 import { machineMount } from '../../src/game/screenMounts';
 import { SMALL_YARD, Yard } from '../../src/game/yard';
-import { BIN_HEIGHT, poseSample, poseYard } from '../../src/game/yardModel';
+import { BIN_HEIGHT, poseSample, poseYard, type ArmModel } from '../../src/game/yardModel';
 
 const colour = () => 0x808080;
 const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
@@ -23,7 +23,7 @@ describe("the storage yard's model", () => {
   });
 
   it('holds the claw where the yard has it, level and square, at every place and height, its shoulder on the mast', () => {
-    const mats = new ModelMaterials(), m = buildModule('yardarm', mats), y = new Yard(), v = m.yard!;
+    const mats = new ModelMaterials(), m = buildModule('yardarm', mats), y = new Yard(), v = m.yard as ArmModel;
     const spots = [...SMALL_YARD.bays, SMALL_YARD.tray, { x: 0, z: 2 }];
     for (const s of spots) for (const h of [1.15, 5, 18, 33.2]) {
       y.a = Math.atan2(s.x, s.z);

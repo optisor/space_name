@@ -3,9 +3,9 @@ import type { CommodityId } from './resources';
 import { TUNING as T } from './tuning';
 
 /** The machines (base part 1b, 1): bought items, standing on legs, placed and taken back in build mode. */
-export type MachineKind = 'solar' | 'extractor' | 'generator' | 'storage' | 'battery' | 'smr' | 'bigreactor' | 'enricher' | 'venttap' | 'yardarm' | 'fuelmaker';
+export type MachineKind = 'solar' | 'extractor' | 'generator' | 'storage' | 'battery' | 'smr' | 'bigreactor' | 'enricher' | 'venttap' | 'yardarm' | 'fuelmaker' | 'railcrane';
 export type ModuleKind = MachineKind;
-export const MODULE_KINDS: readonly ModuleKind[] = ['solar', 'extractor', 'generator', 'storage', 'battery', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm', 'fuelmaker'];
+export const MODULE_KINDS: readonly ModuleKind[] = ['solar', 'extractor', 'generator', 'storage', 'battery', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm', 'fuelmaker', 'railcrane'];
 export const isMachineKind = (v: unknown): v is MachineKind => typeof v === 'string' && (MODULE_KINDS as readonly string[]).includes(v);
 
 export interface ModuleDef {
@@ -40,6 +40,8 @@ export const MODULES: Readonly<Record<ModuleKind, ModuleDef>> = {
   yardarm: { kind: 'yardarm', name: 'Storage yard', half: { x: 1.5, z: 1.5 }, height: 2.4, kw: 5, legs: 0 },
   /** Makes ship's fuel from water (flight design, part 4), drawing at most `kw`. */
   fuelmaker: { kind: 'fuelmaker', name: 'Fuel maker', half: { x: 1.2, z: 0.9 }, height: 2.3, kw: 5, legs: 0.85 },
+  /** A storage yard's rail crane (storage yard design): this is its tray; its rails and pad are in yardPlace. */
+  railcrane: { kind: 'railcrane', name: 'Rail crane', half: { x: 1.5, z: 1.5 }, height: 0.2, kw: 5, legs: 0 },
 };
 
 /** Water ore is all water. */
@@ -57,27 +59,27 @@ export const WATER_SHARE: Readonly<Record<number, number>> = {
 export const waterShare = (material: number): number => WATER_SHARE[material] ?? 0;
 
 /** What build mode places, in the bar's order. */
-export type BuildKind = MachineKind | 'hatch' | 'belt' | 'pole' | 'lamp' | 'polelamp' | 'upbelt' | 'fork' | 'lift' | 'biglift';
-export const BUILD_KINDS: readonly BuildKind[] = ['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm', 'fork', 'fuelmaker'];
+export type BuildKind = MachineKind | 'hatch' | 'belt' | 'pole' | 'lamp' | 'polelamp' | 'upbelt' | 'fork' | 'lift' | 'biglift' | 'rail';
+export const BUILD_KINDS: readonly BuildKind[] = ['solar', 'extractor', 'generator', 'hatch', 'storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm', 'fork', 'fuelmaker', 'railcrane', 'rail'];
 /** The build bar's groups, in order; every build kind is in exactly one. */
 export interface BuildGroup { readonly name: string; readonly kinds: readonly BuildKind[] }
 export const BUILD_GROUPS: readonly BuildGroup[] = [
   { name: 'Power & light', kinds: ['solar', 'battery', 'pole', 'lamp', 'polelamp', 'smr', 'bigreactor'] },
   { name: 'Machines', kinds: ['extractor', 'generator', 'storage', 'enricher', 'venttap', 'fuelmaker'] },
-  { name: 'Moving things', kinds: ['belt', 'upbelt', 'fork', 'lift', 'biglift', 'yardarm'] },
+  { name: 'Moving things', kinds: ['belt', 'upbelt', 'fork', 'lift', 'biglift', 'yardarm', 'railcrane', 'rail'] },
   { name: 'Rooms', kinds: ['hatch'] },
 ];
 export const isBuildKind = (v: unknown): v is BuildKind => typeof v === 'string' && (BUILD_KINDS as readonly string[]).includes(v);
 export const BUILD_NAMES: Readonly<Record<BuildKind, string>> = {
   solar: 'Solar array', extractor: 'Water extractor', generator: 'Oxygen generator', hatch: 'Airlock hatch', storage: 'Storage unit', belt: 'Belt',
   pole: 'Power pole', battery: 'Battery', lamp: 'Wall lamp', polelamp: 'Pole lamp', upbelt: 'Upright belt', fork: 'Belt fork', lift: 'Lift', biglift: 'Big lift',
-  smr: 'Small reactor', bigreactor: 'Reactor', enricher: 'Enricher', venttap: 'Vent tap', yardarm: 'Storage yard', fuelmaker: 'Fuel maker',
+  smr: 'Small reactor', bigreactor: 'Reactor', enricher: 'Enricher', venttap: 'Vent tap', yardarm: 'Storage yard', fuelmaker: 'Fuel maker', railcrane: 'Rail crane', rail: 'Crane rail',
 };
 /** The lander's starter kit on each planet (base part 1b, 1); belts and upright belts count metres. */
 export const STARTER_KIT: Readonly<Record<BuildKind, number>> = {
   solar: 1, extractor: 1, generator: 1, hatch: 2, storage: 2, belt: 100, pole: 20, battery: 2, lamp: 20, polelamp: 10, upbelt: T.belts.upKit, fork: T.belts.forkKit, lift: 1, biglift: 1,
   // The big reactor starts at 0 and arrives later (reactors design).
-  smr: 1, bigreactor: 0, enricher: 1, venttap: 1, yardarm: 1, fuelmaker: 1,
+  smr: 1, bigreactor: 0, enricher: 1, venttap: 1, yardarm: 1, fuelmaker: 1, railcrane: 1, rail: 6,
 };
 /** Base part 1's modules, removed from old saves with their cost given back (base part 1b, 6). */
 export const LEGACY_KINDS: readonly string[] = ['habitat', 'corridor', 'airlock'];

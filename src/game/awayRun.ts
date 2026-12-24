@@ -87,6 +87,6 @@ export function workSign(base: Base, arms: { list: readonly { claw: { x: number;
   for (const k of arms.net.riders()) r += k.id * 13.7 + k.progress;
   const u = base.builder;
   let y = 0;
-  for (const k of base.yards.values()) y += k.mast;
+  for (const k of base.yards.values()) y += k.mast + (k.spec.crane ? 3.1 * k.a + 5.3 * k.r + 7.7 * k.h : 0);
   return `${drops} ${a.toFixed(3)} ${r.toFixed(3)} ${u ? `${u.queue.length} ${u.job ? u.job.left ?? 1 : 0}` : ''} ${y.toFixed(3)}`;
 }

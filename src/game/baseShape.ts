@@ -4,7 +4,8 @@ import { TUNING as T } from '../data/tuning';
 import { CAP, inCapsule } from './capsule';
 import type { Solidity } from './player';
 import { RADIATORS } from './reactor';
-import { MAST_HALF, POST, TRAY_HEIGHT } from './yardPlace';
+import { LEG, SECTION } from './yard';
+import { MAST_HALF, POST, RAIL, TRAY_HEIGHT } from './yardPlace';
 
 const B = T.base, SO = B.solar, LP = T.loadingPort, AR = B.arm, TW = T.lift.tower;
 
@@ -12,7 +13,7 @@ const B = T.base, SO = B.solar, LP = T.loadingPort, AR = B.arm, TW = T.lift.towe
  * Everything with a collision shape: the machines, a hatch, the builder unit, the lander's loading port and a machine
  * arm's post, a belt metre's slab, a floor power pole's post (brackets and lamps have none).
  */
-export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post' | 'belt' | 'pole' | LanderKind | WreckKind | 'tower' | 'bigtower' | 'yardmast' | 'yardtray' | 'yardpost';
+export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post' | 'belt' | 'pole' | LanderKind | WreckKind | 'tower' | 'bigtower' | 'yardmast' | 'yardtray' | 'yardpost' | 'cranerail' | 'craneleg';
 
 /** A shape's footprint half extents and height. */
 interface Extent { readonly hx: number; readonly hz: number; readonly height: number }
@@ -32,6 +33,10 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   venttap: { hx: MODULES.venttap.half.x, hz: MODULES.venttap.half.z, height: MODULES.venttap.height },
   fuelmaker: { hx: MODULES.fuelmaker.half.x, hz: MODULES.fuelmaker.half.z, height: MODULES.fuelmaker.height },
   yardarm: { hx: MODULES.yardarm.half.x, hz: MODULES.yardarm.half.z, height: MODULES.yardarm.height },
+  railcrane: { hx: MODULES.railcrane.half.x, hz: MODULES.railcrane.half.z, height: MODULES.railcrane.height },
+  // 4 m of a rail crane's rail, and a leg of its bridge.
+  cranerail: { hx: RAIL.half, hz: SECTION / 2, height: RAIL.height },
+  craneleg: { hx: LEG.x, hz: LEG.z, height: T.yard.crane.top - 2 },
   // A storage yard's mast, up to its `top` now, its tray's low slab and its control post.
   yardmast: { hx: MAST_HALF, hz: MAST_HALF, height: 80 },
   yardtray: { hx: 1.5, hz: 1.5, height: TRAY_HEIGHT },
@@ -57,6 +62,8 @@ export interface ShapeModule {
   kind: ShapeKind; x: number; y: number; z: number; yaw: number;
   /** A yard's mast: its yard's id, and how tall it stands now (`setMast`). */
   id?: number; top?: number;
+  /** A crane's leg: how far across its rail lies, and its crane's middle. */
+  side?: number; from?: { x: number; z: number };
 }
 
 /** A part thinner than this is solid this thick, so the body's ring of samples can't slip past it (solid things). */
@@ -233,6 +240,16 @@ export class BaseShape {
   /** Sets how tall a yard's mast stands, in place (no rebuild, no allocation). */
   setMast(id: number, top: number): void {
     for (const p of this.mods) if (p.m.kind === 'yardmast' && p.m.id === id) p.m.top = top;
+  }
+
+  /** Moves a crane's legs to where its bridge is, in place: they stay between its rails' ends, so in the bounds. */
+  setBridge(id: number, r: number): void {
+    for (const p of this.mods) {
+      const m = p.m;
+      if (m.kind !== 'craneleg' || m.id !== id) continue;
+      m.x = m.from!.x + m.side! * p.c + r * p.s;
+      m.z = m.from!.z - m.side! * p.s + r * p.c;
+    }
   }
 
   get count(): number {

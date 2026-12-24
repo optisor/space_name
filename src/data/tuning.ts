@@ -541,6 +541,16 @@ export const TUNING = {
     defer: 15,          // s a store leaves the builder's blocks to one that comes before it, before it sends them itself (material network)
     scanEvery: 0.25,    // s between looks at a tower's blocks, one tower at a time
     foldWind: 0.7,      // share of the world's strongest wind at which it starts nothing new
+    crane: {            // the rail crane
+      high: 12,         // m its towers may rise to
+      top: 19,          // m over the pad kept clear for its bridge and trolley
+      sections: 12,     // most rail sections laid to it: 64 m in all
+      bridge: 6,        // m/s the bridge rolls
+      trolley: 4,       // m/s the trolley runs along the bridge
+      hoist: 4,         // m/s the claw goes up and down
+      look: 3,          // m ahead of its legs the bridge waits for someone
+      snap: 4,          // m from its far end within which an aimed rail section snaps to it
+    },
   },
   // Conveyor belts (logistics design, 4).
   belts: {
@@ -891,5 +901,28 @@ export const TUNING = {
     dayWobble: 0.02,          // most the days between two months stray from the line between them, as a share
     depth: [900, 400, 100],   // t of a common, uncommon and rare ore that take its price down to 1/e
     recover: 7200,            // s of play in which a price wins back all but 1/e of what selling took
+  },
+  // Work for others (contracts design).
+  contracts: {
+    needs: [0, 0, 0, 1, 2, 3, 4, 5], // stars the card in each place of the board asks for
+    turn: 3600,               // s of the journey's clock a card hangs
+    busy: 3,                  // turns the same world has most of the work
+    most: 3,                  // taken on at once
+    time: 7200,               // s any work may take, and s more for each km of the way and each star
+    perKm: 6, perStar: 1800,
+    over: 4 / 3,              // the pay against the market's worth
+    fee: [60, 120, 250, 500, 1000, 2000],         // cr for the trip, by stars
+    rescue: [250, 400, 700, 1300, 2300, 4000],
+    loads: [[8, 20, 50, 100, 180, 300], [4, 12, 30, 60, 90, 150], [1, 3, 8, 16, 30, 50]], // t of a common, uncommon and rare ore, by stars
+    made: [4, 20, 50, 100, 200, 300],             // t of bricks, glass or cut stone
+    wreck: [300, 600, 1200, 2500, 5000, 9000],    // kg in a wreck
+    solar: [1, 3, 5, 8, 12, 16], battery: [1, 1, 2, 3, 4, 6],
+    pad: [6, 8, 10, 12, 14, 16], lamps: [4, 4, 6, 8, 8, 12],
+    thing: 0.17,              // share of cards that pay in a thing
+    from: [90, 220],          // m from a landing zone a marked place lies
+    field: 20, padRound: 25,  // m round the mark a solar field stands in; what powers a pad's lamps
+    level: 0.25,              // m from its height a pad's ground may be
+    minerNear: 3, minerAboard: 7, // m to speak to the miner; m from the shuttle at which they climb in
+    minerGap: 2.5, minerRun: 7,   // m they keep behind you; m from you beyond which they run
   },
 } as const;

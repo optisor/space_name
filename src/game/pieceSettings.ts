@@ -125,7 +125,7 @@ export function screenKind(kind: BuildKind): ScreenKind | null {
     case 'battery': case 'solar': case 'extractor': case 'generator': case 'storage': case 'lift': case 'enricher': case 'fuelmaker': return kind;
     case 'venttap': return 'extractor';
     case 'biglift': return 'lift';
-    case 'yardarm': return 'yard';
+    case 'yardarm': case 'railcrane': return 'yard';
     case 'smr': case 'bigreactor': return 'reactor';
     default: return null;
   }

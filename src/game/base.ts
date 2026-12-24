@@ -18,8 +18,8 @@ import { stepPower, type PowerNet, type PowerNode, type PowerUser } from './powe
 import { isReactor, newReactor, offerKW, openShare, startRefusal, stepReactor, tankKg, type ReactorKind, type ReactorState } from './reactor';
 import { DEFAULTS, RANK, screenKind, settingsFromJSON, settingsJSON, validSetting, withSetting, type PieceSettings, type ScreenKind, type SettingValue, type SettingsOf } from './pieceSettings';
 import { liftRoomTop, liftSides, liftTop, type StopOpening } from './lift';
-import { SMALL_YARD, Yard } from './yard';
-import { padPart, postAt, toYard, trayAt, wireRooms, yardSocket, type YardAt } from './yardPlace';
+import { SECTION, Yard, isYard, specOf, type YardMachine } from './yard';
+import { RAIL, padPart, postAt, sectionCells, toYard, trayAt, wireRooms, yardSocket, type YardAt } from './yardPlace';
 import { besideOf, groundUnder, snapSlot, solarRows, type RowPanel, type SolarRows } from './solarRows';
 
 const B = T.base;
@@ -33,7 +33,7 @@ const EPS = 1e-9;
 /** No uranium to feed: the enricher's feed when the caller gives none. */
 const NO_FEED = (): number => 0;
 /** Kit kinds an older record may leave out. */
-const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm', 'fork', 'fuelmaker'];
+const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm', 'fork', 'fuelmaker', 'railcrane', 'rail'];
 /** Game seconds of breath in 1 kg of oxygen: a real day's 0.84 kg at the suit's time rate (about 2,143). */
 export const BREATH_SECONDS_PER_KG = 86400 / B.breathKgPerDay / B.timeScale;
 /** The lander's oxygen reserve when full, breathing-seconds (cockpit design, 4). */
@@ -67,7 +67,7 @@ const E = T.enricher, FM = T.fuelMaker;
 
 /** A module in a base part 1 save (version 1). */
 interface ModuleJSONv1 { id: number; kind: string; x: number; y: number; z: number; yaw: number; legs: number[]; paid: unknown; lock?: 'in' | 'out' }
-export interface MachineJSON { id: number; kind: MachineKind; x: number; y: number; z: number; yaw: number; legs: number[]; fromKit: boolean }
+export interface MachineJSON { id: number; kind: MachineKind; x: number; y: number; z: number; yaw: number; legs: number[]; fromKit: boolean; rails?: boolean[] }
 export interface HatchJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean }
 /**
  * What rides a belt metre: its item as the belt's net saves it (passed through verbatim here), how far along, 0..1, and
@@ -80,6 +80,7 @@ const riderJSON = (r: RiderJSON): RiderJSON => ({ item: r.item, progress: r.prog
 // Each piece as saved; + 0 turns -0 into 0, as JSON does.
 const moduleJSON = (m: Module): MachineJSON => ({
   id: m.id, kind: m.kind, x: m.x + 0, y: m.y + 0, z: m.z + 0, yaw: m.yaw + 0, legs: [...m.legs], fromKit: !!m.fromKit,
+  ...(m.rails?.length ? { rails: [...m.rails] } : {}),
 });
 const hatchJSON = (h: Hatch): HatchJSON => ({ id: h.id, x: h.x, y: h.y, z: h.z, dir: h.dir, fromKit: h.fromKit });
 const beltJSON = (b: Belt): BeltJSON => ({
@@ -95,6 +96,8 @@ const liftJSON = (l: Lift): Lift => ({ id: l.id, x: l.x, z: l.z, y0: l.y0, y1: l
  */
 export interface BeltJSON { id: number; x: number; y: number; z: number; dir: Dir; fromKit: boolean; floor?: number; up?: boolean; fork?: boolean; rider?: RiderJSON }
 export interface BaseJSON {
+  /** Pieces built for others (contracts design); older records have none. */
+  theirs?: number[];
   v: 2; nextId: number; water: number; oxygen: number; hopper: number; modules: MachineJSON[]; hatches: HatchJSON[]; belts?: BeltJSON[];
   kit: Kit; gifts?: boolean; builder: BuilderJSON | null; rooms: { key: string; fill: number }[]; owed: ReturnType<Cargo['toJSON']>;
   iceIn?: ReturnType<Cargo['toJSON']>;
@@ -271,6 +274,8 @@ export interface Module {
   legs: number[];
   /** Placed from the kit (taking it back returns it there); false when placed with free building. */
   fromKit?: boolean;
+  /** A rail crane's sections beyond what it comes with, nearest first: whether each was placed from the kit. */
+  rails?: boolean[];
 }
 export type NewModule = Omit<Module, 'id'>;
 
@@ -335,7 +340,7 @@ export const NEW_NODE = 0;
 /** Whether a machine is a power source, wired at its access point: a solar array, a battery, a reactor. */
 export const isSource = (kind: ModuleKind): boolean => kind === 'solar' || kind === 'battery' || isReactor(kind);
 /** Whether a machine takes wires itself, as a node: a power source, or a storage yard at its control post. */
-export const isWired = (kind: ModuleKind): boolean => isSource(kind) || kind === 'yardarm';
+export const isWired = (kind: ModuleKind): boolean => isSource(kind) || isYard(kind);
 /** How many cells up from its own a pole or lamp takes: a floor pole and a pole lamp take the cell above too. */
 const cellsTall = (p: Pole | Lamp): number => (('bracket' in p ? !p.bracket : p.kind === 'polelamp') ? 2 : 1);
 /** Whether a pole or lamp would take a cell some pole or lamp of the base already takes. */
@@ -349,7 +354,7 @@ function sharesCell(base: Base, p: Pole | Lamp): boolean {
  * shapes of the pieces. The shape is worked out again only when `revision` changes.
  */
 /** A placement of any kind of piece. */
-type AnyPlacement = Placement | HatchPlacement | BeltPlacement | PolePlacement | LampPlacement | LiftPlacement;
+type AnyPlacement = Placement | RailPlacement | HatchPlacement | BeltPlacement | PolePlacement | LampPlacement | LiftPlacement;
 
 /** A map entry taken out, with its place in the map's order. */
 export interface Entry<V> { index: number; value: V }
@@ -379,7 +384,7 @@ export const pieceId = (p: Piece): number => pieceRecord(p).id;
 
 /** A piece's build kind: a machine's own, an upright metre's 'upbelt', a lamp's own, a bracket's 'pole', a big lift's 'biglift'. */
 export function pieceKind(p: Piece): BuildKind {
-  return p.kind === 'module' ? p.module.kind : p.kind === 'belt' ? (p.belt.up ? 'upbelt' : p.belt.fork ? 'fork' : 'belt') : p.kind === 'lamp' ? p.lamp.kind
+  return p.kind === 'module' ? (p.section === undefined ? p.module.kind : 'rail') : p.kind === 'belt' ? (p.belt.up ? 'upbelt' : p.belt.fork ? 'fork' : 'belt') : p.kind === 'lamp' ? p.lamp.kind
     : p.kind === 'lift' ? liftKind(p.lift) : p.kind;
 }
 
@@ -406,6 +411,12 @@ export function pieceBox(_base: Base, p: Piece, out: Box = { min: { x: 0, y: 0, 
   };
   switch (p.kind) {
     case 'module': {
+      if (p.section !== undefined) {
+        const r = sectionRect(p.module, p.section), c = Math.abs(Math.cos(r.yaw)), s = Math.abs(Math.sin(r.yaw)), hx = c * r.hx + s * r.hz, hz = s * r.hx + c * r.hz;
+        min.x = r.x - hx; min.y = p.module.y; min.z = r.z - hz;
+        max.x = r.x + hx; max.y = p.module.y + 2 * RAIL.height; max.z = r.z + hz;
+        return out;
+      }
       const m = p.module, d = MODULES[m.kind], c = Math.abs(Math.cos(m.yaw)), s = Math.abs(Math.sin(m.yaw));
       const hx = c * d.half.x + s * d.half.z, hz = s * d.half.x + c * d.half.z;
       min.x = m.x - hx; min.y = m.y - Math.max(0, ...m.legs); min.z = m.z - hz;
@@ -492,6 +503,8 @@ export class Base {
   powerRevision = 0;
   /** The lamps lit in the last power step. */
   private lit = new Set<number>();
+  /** Pieces built for others, which stay (contracts design), by id. */
+  readonly theirs = new Set<number>();
   readonly hatches: Hatch[] = [];
   /** The belt metres, in the order they were laid. */
   readonly belts: Belt[] = [];
@@ -689,7 +702,7 @@ export class Base {
 
   /** Adds a machine with a new id. */
   add(m: NewModule): Module {
-    const mod: Module = { id: this.nextId++, kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw, legs: [...m.legs], fromKit: m.fromKit ?? false };
+    const mod: Module = { id: this.nextId++, kind: m.kind, x: m.x, y: m.y, z: m.z, yaw: m.yaw, legs: [...m.legs], fromKit: m.fromKit ?? false, ...(m.rails?.length ? { rails: [...m.rails] } : {}) };
     this.modules.push(mod);
     if (mod.kind === 'storage') this.stores.set(mod.id, new ArmInput(new BlockCargo(B.storage.kg)));
     // A battery starts empty.
@@ -699,9 +712,28 @@ export class Base {
       this.reactors.set(mod.id, newReactor());
       this.radiatorsDue = true;
     }
-    if (mod.kind === 'yardarm') this.yards.set(mod.id, new Yard());
+    if (isYard(mod.kind)) this.yards.set(mod.id, new Yard(specOf(mod)));
     this.revision++;
     return mod;
+  }
+
+  /** Lays a rail section to a crane's far end: two more towers. */
+  addRail(id: number, fromKit: boolean): void {
+    const m = this.get(id);
+    if (m?.kind !== 'railcrane' || (m.rails?.length ?? 0) >= T.yard.crane.sections) throw new Error('No crane to lay it to');
+    (m.rails ??= []).push(fromKit);
+    this.yards.get(id)!.resize(specOf(m));
+    this.revision++;
+  }
+
+  /** Takes a crane's end section off; whether it had come from the kit. */
+  removeRail(id: number): boolean {
+    const m = this.get(id), was = m?.rails?.pop();
+    if (was === undefined) throw new Error('No section to take off');
+    if (!m!.rails!.length) delete m!.rails;
+    this.yards.get(id)!.resize(specOf(m!));
+    this.revision++;
+    return was;
   }
 
   remove(id: number): Module | null {
@@ -1060,11 +1092,15 @@ export class Base {
   /** Adds a placement's piece with a new id, and a pole's, source's or lift's planned wires; the kit is left alone. Its id. */
   private place(p: AnyPlacement, fromKit: boolean): number {
     let id: number, wires: Wire[] | undefined;
+    if (p.kind === 'rail') {
+      this.addRail(p.crane, fromKit);
+      return p.crane;
+    }
     if (p.kind === 'lift') [id, wires] = [this.addLift({ x: p.x, z: p.z, y0: p.y0, y1: p.y1, fromKit, size: p.size }).id, p.wires];
     else if (p.kind === 'hatch') id = this.addHatch({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit }).id;
     else if (p.kind === 'belt') id = this.addBelt({ x: p.x, y: p.y, z: p.z, dir: p.dir, fromKit, floor: p.floor, ...(p.up ? { up: true } : {}), ...(p.fork ? { fork: true } : {}) }).id;
     else if (p.kind === 'pole') [id, wires] = [this.addPole({ x: p.x, y: p.y, z: p.z, bracket: p.bracket, fromKit, face: p.face }).id, p.wires];
-    else if ('legs' in p) [id, wires] = [this.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, fromKit }).id, p.wires];
+    else if ('legs' in p) [id, wires] = [this.add({ kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw, legs: p.legs, fromKit, rails: p.rails }).id, p.wires];
     else id = this.addLamp({ kind: p.kind, x: p.x, y: p.y, z: p.z, fromKit, face: p.face }).id;
     if (wires) for (const w of wires) this.addWire(id, w.a === NEW_NODE ? w.b : w.a);
     return id;
@@ -1156,6 +1192,13 @@ export class Base {
 
   /** Takes a piece back (base part 1b, 5): one placed from the kit goes back into it. Returns its kind and whether it did. */
   takeBack(p: Piece): { kind: BuildKind; fromKit: boolean } {
+    if (p.kind === 'module' && p.section !== undefined) {
+      const from = this.removeRail(p.module.id);
+      if (from) (this.stock ?? this.kit).rail++;
+      return { kind: 'rail', fromKit: from };
+    }
+    // A crane's sections come with it.
+    if (p.kind === 'module') for (const from of p.module.rails ?? []) if (from) (this.stock ?? this.kit).rail++;
     const kind = pieceKind(p), fromKit = !!pieceRecord(p).fromKit;
     if (p.kind === 'hatch') this.removeHatch(p.hatch.id);
     else if (p.kind === 'lift') this.removeLift(p.lift.id);
@@ -1526,6 +1569,7 @@ export class Base {
       ...(reactors.length ? { reactors } : {}),
       ...(yards.length ? { yards } : {}),
       ...(this.dustMap.size ? { dust: [...this.dustMap].map(([id, share]) => ({ id, share })) } : {}),
+      ...(this.theirs.size ? { theirs: [...this.theirs] } : {}),
       legacyPower: this.legacyPower,
       lifts,
       // Lifts are wired at their towers; false while an old record's lifts still wait for their wires.
@@ -1559,10 +1603,14 @@ export class Base {
         if (![m.x, m.y, m.z, m.yaw].every(fin)) throw bad();
         if (!Array.isArray(m.legs) || m.legs.length !== 4 || !m.legs.every((l) => fin(l) && l >= 0 && l <= LEG_SANE)) throw bad();
         b.modules.push({ id, kind: m.kind, x: m.x as number, y: m.y as number, z: m.z as number, yaw: m.yaw as number, legs: [...m.legs], fromKit });
+        if (m.rails !== undefined) {
+          if (m.kind !== 'railcrane' || !Array.isArray(m.rails) || !m.rails.length || m.rails.length > T.yard.crane.sections || !m.rails.every((r) => typeof r === 'boolean')) throw bad();
+          b.modules[b.modules.length - 1].rails = [...m.rails];
+        }
         if (m.kind === 'storage') b.stores.set(id, new ArmInput(new BlockCargo(B.storage.kg)));
         if (m.kind === 'battery') b.charge.set(id, 0);
         if (isReactor(m.kind)) b.reactors.set(id, newReactor());
-        if (m.kind === 'yardarm') b.yards.set(id, new Yard());
+        if (isYard(m.kind)) b.yards.set(id, new Yard(specOf(b.modules[b.modules.length - 1])));
       };
       if (o.v === 1) {
         for (const m of o.modules as Partial<ModuleJSONv1>[]) {
@@ -1705,8 +1753,12 @@ export class Base {
             const id = e && typeof e === 'object' ? (e.id as number) : NaN;
             if (!b.yards.has(id) || seen.has(id)) throw bad();
             seen.add(id);
-            b.yards.set(id, Yard.fromJSON(e));
+            b.yards.set(id, Yard.fromJSON(e, specOf(b.get(id)!)));
           }
+        }
+        if (o.theirs !== undefined) {
+          if (!Array.isArray(o.theirs) || !o.theirs.every((id) => ids.has(id as number))) throw bad();
+          for (const id of o.theirs) b.theirs.add(id as number);
         }
         if (o.settings !== undefined) {
           if (!Array.isArray(o.settings)) throw bad();
@@ -1733,12 +1785,13 @@ export class Base {
           : k === 'fork' ? b.belts.filter((t) => t.fork).length
           : k === 'upbelt' ? b.belts.filter((t) => t.up).length : k === 'lift' || k === 'biglift' ? b.lifts.filter((l) => liftKind(l) === k).length
           : k === 'pole' ? b.poles.length
-          : k === 'lamp' || k === 'polelamp' ? b.lamps.filter((l) => l.kind === k).length : b.modules.filter((m) => m.kind === k).length;
+          : k === 'lamp' || k === 'polelamp' ? b.lamps.filter((l) => l.kind === k).length
+          : k === 'rail' ? b.modules.reduce((n, m) => n + (m.rails?.length ?? 0), 0) : b.modules.filter((m) => m.kind === k).length;
         for (const k of BUILD_KINDS) {
           // An older record has no storage units, belt metres, poles, batteries, lamps, upright belts, lifts or big lifts in its kit:
-          // the starter kit less those placed.
+          // the starter kit less those placed. A base that builds with what the journey bought gets none.
           if (OLD_KIT.includes(k) && kit[k] === undefined) {
-            b.kit[k] = Math.max(0, STARTER_KIT[k] - placed(k));
+            b.kit[k] = b.gifts ? Math.max(0, STARTER_KIT[k] - placed(k)) : 0;
             continue;
           }
           if (!Number.isInteger(kit[k]) || (kit[k] as number) < 0) throw bad();
@@ -1831,7 +1884,7 @@ export class Base {
         offer.set(m.id, kw);
         if (kw > 0) reactorOn = true;
         nodes.push({ id: m.id, ...accessPoint(m), kw });
-      } else if (m.kind === 'yardarm') nodes.push({ id: m.id, ...accessPoint(m) });
+      } else if (isYard(m.kind)) nodes.push({ id: m.id, ...accessPoint(m) });
     }
     // An old save's base (no poles yet): its machines run on all the solar arrays together, wherever they stand, as
     // before power lines. The arrays are joined by wires made for this step only, and each machine is put at the first
@@ -1931,7 +1984,7 @@ export class Base {
     for (const l of this.lifts) users.push({ id: l.id, ...liftSocket(l), kw: liftKW(l), probe: !this.liftWants.get(l.id), node: l.id });
     // A storage yard's arm the same, at its control post: a battery can run it.
     for (const m of this.modules) {
-      if (m.kind === 'yardarm') users.push({ id: m.id, ...accessPoint(m), kw: MODULES.yardarm.kw, probe: !this.yardWants.get(m.id), node: m.id });
+      if (isYard(m.kind)) users.push({ id: m.id, ...accessPoint(m), kw: MODULES[m.kind].kw, probe: !this.yardWants.get(m.id), node: m.id });
     }
     const r = stepPower({ nodes, wires, users, charge: this.charge }, hours);
     // Which lifts have power: a wanting one when it got it, a standing one when it could get it. One without is short
@@ -1941,7 +1994,7 @@ export class Base {
     this.liftReady = ready;
     this.liftShort = this.yardShort = r.short;
     const yardReady = new Set<number>();
-    for (const m of this.modules) if (m.kind === 'yardarm' && (this.yardWants.get(m.id) ? r.on.has(m.id) : r.ready.has(m.id))) yardReady.add(m.id);
+    for (const m of this.modules) if (isYard(m.kind) && (this.yardWants.get(m.id) ? r.on.has(m.id) : r.ready.has(m.id))) yardReady.add(m.id);
     this.yardReady = yardReady;
     // Reactors (reactors design): each burns fuel for its share of what was used and its core heads for its heat. A
     // running one (offering power: so never one already SCRAMmed) at scramC shuts down, its Run turned to Shut down,
@@ -2099,22 +2152,25 @@ export class Base {
   /** Whether a block is the top layer of a storage yard's pad: it is kept whole. */
   padUnder(b: Vec3): boolean {
     for (const m of this.modules) {
-      if (m.kind !== 'yardarm') continue;
+      if (!isYard(m.kind)) continue;
       const c = toYard(m, b.x, b.y, b.z, this.padCell);
-      if (c.y === -1 && padPart(c.x, c.z)) return true;
+      if (c.y === -1 && padPart(c.x, c.z, specOf(m))) return true;
     }
     return false;
   }
 
   /**
    * Why nothing may be put in a cell for a storage yard's sake, or null: over its tray, its mast or its post, and for a
-   * piece (`tower` true) in a tower's place too. Its lanes are free.
+   * piece (`tower` true) in a tower's place too. Its lanes are free. A rail crane's rails, and all its pad from the
+   * height its towers end at up to its bridge's top, are kept open.
    */
   yardRefusal(x: number, y: number, z: number, tower: boolean): string | null {
     for (const m of this.modules) {
-      if (m.kind !== 'yardarm') continue;
-      const c = toYard(m, x, y, z, this.padCell), part = c.y >= 0 && c.y < SMALL_YARD.high + 10 ? padPart(c.x, c.z) : null;
-      if (part === null || part === 'lane' || (part === 'post' && c.y > 2)) continue;
+      if (!isYard(m.kind)) continue;
+      const s = specOf(m), c = toYard(m, x, y, z, this.padCell), part = c.y >= 0 && c.y < s.guard ? padPart(c.x, c.z, s) : null;
+      if (part === null) continue;
+      if (s.crane && (part === 'rail' || part === 'tray' || c.y >= s.high)) return YARD_CRANE;
+      if ( part === 'lane' || (part === 'post' && c.y > 2)) continue;
       if (part !== 'bay') return YARD_ARM;
       if (tower) return YARD_TOWER;
     }
@@ -2139,9 +2195,23 @@ export class Base {
     }
     // A storage yard's mast, tray and control post, with its foot.
     for (const m of this.modules) {
-      if (m.kind !== 'yardarm') continue;
-      shapes.push({ kind: 'yardmast', x: m.x, y: m.y, z: m.z, yaw: m.yaw, id: m.id, top: this.yards.get(m.id)?.mast ?? 0 });
-      shapes.push({ kind: 'yardtray', ...trayAt(m), yaw: m.yaw }, { kind: 'yardpost', ...postAt(m), yaw: m.yaw });
+      if (!isYard(m.kind)) continue;
+      shapes.push({ kind: 'yardpost', ...postAt(m), yaw: m.yaw });
+      if (m.kind === 'yardarm') {
+        shapes.push({ kind: 'yardmast', x: m.x, y: m.y, z: m.z, yaw: m.yaw, id: m.id, top: this.yards.get(m.id)?.mast ?? 0 });
+        shapes.push({ kind: 'yardtray', ...trayAt(m), yaw: m.yaw });
+        continue;
+      }
+      // A rail crane's rails, a shape for each 4 m, and its bridge's legs where they stand now (`setBridge`).
+      const s = specOf(m), r = this.yards.get(m.id)?.r ?? 0;
+      for (const side of [-1, 1]) {
+        const at = (z: number): { x: number; y: number; z: number; yaw: number } => {
+          const [ox, oz] = turn(side * s.half, z, m.yaw);
+          return { x: m.x + ox, y: m.y, z: m.z + oz, yaw: m.yaw };
+        };
+        for (let z = s.z1 + 0.5 - SECTION / 2; z > s.z0; z -= SECTION) shapes.push({ kind: 'cranerail', ...at(z) });
+        shapes.push({ kind: 'craneleg', ...at(r), id: m.id, side: side * s.half, from: { x: m.x, z: m.z } });
+      }
     }
     // The port's arm's post with the port (conveyor belts, 9).
     if (this.portShape) shapes.push(this.portShape, { kind: 'post', ...portPost(this.portShape), yaw: this.portShape.yaw });
@@ -2163,11 +2233,27 @@ export const rectOf = (m: { kind: ModuleKind; x: number; z: number; yaw: number 
   ({ x: m.x, z: m.z, yaw: m.yaw, hx: MODULES[m.kind].half.x, hz: MODULES[m.kind].half.z });
 
 /** A storage yard's whole pad on the ground. */
-export const padRect = (m: { x: number; z: number; yaw: number }): Rect => ({ x: m.x, z: m.z, yaw: m.yaw, hx: SMALL_YARD.half + 0.5, hz: SMALL_YARD.half + 0.5 });
+export function padRect(m: { x: number; z: number; yaw: number } & YardMachine): Rect {
+  const s = specOf(m);
+  return stripRect(m, s.half, s.z0, s.z1);
+}
+/** The cells z0 to z1 along a yard's frame, across all its width. */
+function stripRect(m: { x: number; z: number; yaw: number }, half: number, z0: number, z1: number): Rect {
+  const [ox, oz] = turn(0, (z0 + z1) / 2, m.yaw);
+  return { x: m.x + ox, z: m.z + oz, yaw: m.yaw, hx: half + 0.5, hz: (z1 - z0 + 1) / 2 };
+}
+/** A crane's k-th rail section on the ground, laid or not. */
+export function sectionRect(m: { x: number; z: number; yaw: number }, k: number): Rect {
+  const { z0, z1 } = sectionCells(k);
+  return stripRect(m, specOf({ kind: 'railcrane' }).half, z0, z1);
+}
+/** A rail section to lay to a crane (`crane` its id, −1 for none near): the world cell its frame turns about, `pad` its cells coloured. */
+export interface RailPlacement { kind: 'rail'; crane: number; x: number; y: number; z: number; yaw: number; why: string | null; pad: Uint8Array }
 /** The storage yards' pads: no machine, hatch, lift or builder stands on one. */
-const padRects = (base: Base): Rect[] => base.modules.filter((m) => m.kind === 'yardarm').map(padRect);
+const padRects = (base: Base): Rect[] => base.modules.filter((m) => isYard(m.kind)).map(padRect);
 /** Refusals: the cell is the yard's arm's, or a tower's. */
 export const YARD_ARM = "The storage yard's arm needs that open";
+export const YARD_CRANE = 'The rail crane needs that open';
 export const YARD_TOWER = 'A storage yard tower stands there';
 
 function project(r: Rect, ax: number, az: number): [number, number] {
@@ -2706,7 +2792,7 @@ export const polePoint = (p: { x: number; y: number; z: number; bracket: boolean
  * yard's: the top of its control post.
  */
 export function accessPoint(m: { kind: ModuleKind; x: number; y: number; z: number; yaw: number }): Vec3 {
-  if (m.kind === 'yardarm') return yardSocket(m);
+  if (isYard(m.kind)) return yardSocket(m);
   const [ox, oz] = turn(MODULES[m.kind].half.x + T.power.mastOut, 0, m.yaw);
   return { x: m.x + ox, y: m.y + T.power.mastHeight, z: m.z + oz };
 }
@@ -2759,7 +2845,7 @@ export function userPoint(base: Base, id: number): Vec3 | null {
   const lift = base.getLift(id);
   if (lift) return liftSocket(lift);
   const m = base.get(id);
-  if (m?.kind === 'yardarm') return accessPoint(m);
+  if (m && isYard(m.kind)) return accessPoint(m);
   return m && (m.kind === 'generator' || m.kind === 'extractor' || m.kind === 'enricher' || m.kind === 'venttap' || m.kind === 'fuelmaker') ? { x: m.x, y: m.y + 1, z: m.z } : null;
 }
 
@@ -2869,7 +2955,7 @@ const postBox = (foot: Vec3, yaw: number): WireBox => boxOf(postRect(foot, yaw),
  * too), and its arm's post, if it has one.
  */
 export function moduleBoxes(m: { kind: ModuleKind; x: number; y: number; z: number; yaw: number; legs: readonly number[] }): WireBox[] {
-  if (m.kind === 'yardarm') return yardBoxes(m);
+  if (isYard(m.kind)) return yardBoxes(m);
   const out = [boxOf(rectOf(m), m.y - Math.max(0, ...m.legs), m.y + MODULES[m.kind].height)];
   const post = armPost(m);
   if (post) out.push(postBox(post, m.yaw));
@@ -2878,9 +2964,9 @@ export function moduleBoxes(m: { kind: ModuleKind; x: number; y: number; z: numb
 
 /** A storage yard's boxes: its towers' room, but the lane its control post stands in, and the post. */
 function yardBoxes(m: YardAt): WireBox[] {
-  const out = wireRooms().map(([x0, x1, z0, z1]): WireBox => {
+  const s = specOf(m), out = wireRooms(s).map(([x0, x1, z0, z1]): WireBox => {
     const [ox, oz] = turn((x0 + x1) / 2, (z0 + z1) / 2, m.yaw);
-    return { x: m.x + ox, z: m.z + oz, yaw: m.yaw, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, y0: m.y, y1: m.y + SMALL_YARD.high };
+    return { x: m.x + ox, z: m.z + oz, yaw: m.yaw, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, y0: m.y, y1: m.y + s.wall };
   });
   const e = extent('yardpost');
   out.push({ ...postAt(m), yaw: m.yaw, hx: e.hx, hz: e.hz, y0: m.y, y1: m.y + e.height });
@@ -3242,6 +3328,8 @@ export interface Placement {
   wires?: Wire[];
   /** A solar array snapped into a row (solar rows): the panel it touches; left out for one placed where aimed. */
   next?: number;
+  /** The rail sections of a crane on the move (storage yard design). */
+  rails?: boolean[];
 }
 
 /** What a snapped solar array joins (solar rows): wires ending at `skip` don't refuse it; `joined` nodes' networks get no wire. */
@@ -3366,8 +3454,8 @@ function moduleT(m: Module, eye: Vec3, dir: Vec3, maxT: number): number {
     [-d.half.x, -Math.max(0, ...m.legs), -d.half.z], [d.half.x, d.height, d.half.z], maxT);
 }
 
-/** A machine, a hatch, a belt metre, a pole or a lamp: what X takes back. */
-export type Piece = { kind: 'module'; module: Module } | { kind: 'hatch'; hatch: Hatch } | { kind: 'belt'; belt: Belt }
+/** A machine, a hatch, a belt metre, a pole or a lamp: what X takes back. `section`: only that rail section of a crane, 0 the nearest. */
+export type Piece = { kind: 'module'; module: Module; section?: number } | { kind: 'hatch'; hatch: Hatch } | { kind: 'belt'; belt: Belt }
   | { kind: 'pole'; pole: Pole } | { kind: 'lamp'; lamp: Lamp } | { kind: 'lift'; lift: Lift };
 
 /** The machine, hatch, belt metre, pole or lamp a view ray meets first within reach, or null. */
@@ -3393,7 +3481,15 @@ export function pickPieceT(base: Base, eye: Vec3, dir: Vec3, reach: number): { p
   for (const m of base.modules) {
     const t = moduleT(m, eye, dir, bestT);
     if (t < bestT) [best, bestT] = [{ kind: 'module', module: m }, t];
-    if (m.kind !== 'yardarm') continue;
+    if (!isYard(m.kind)) continue;
+    // Each rail section a crane was made longer with, by its rails.
+    for (let k = 0; k < (m.rails?.length ?? 0); k++) {
+      const r = sectionRect(m, k), [ex, ez] = toLocal(r, eye.x, eye.z), [tx, tz] = toLocal(r, eye.x + dir.x, eye.z + dir.z);
+      for (const side of [-1, 1]) {
+        const x = side * (r.hx - 0.5), ts = rayBox([ex, eye.y - m.y, ez], [tx - ex, dir.y, tz - ez], [x - 0.5, 0, -r.hz], [x + 0.5, 2 * RAIL.height, r.hz], bestT);
+        if (ts < bestT) [best, bestT] = [{ kind: 'module', module: m, section: k }, ts];
+      }
+    }
     // A storage yard by its control post too.
     const p = postAt(m), e = extent('yardpost');
     const tp = rayBox([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], [p.x - e.hx, p.y, p.z - e.hz], [p.x + e.hx, p.y + e.height, p.z + e.hz], bestT);
@@ -3430,7 +3526,8 @@ export function pickPieceT(base: Base, eye: Vec3, dir: Vec3, reach: number): { p
  * upright metre has another standing on it.
  */
 export function takeBackRefusal(base: Base, p: Piece, chest: Vec3): string | null {
-  if (p.kind === 'module') return removeRefusal(base, p.module.id, chest);
+  if (base.theirs.has(pieceId(p))) return THEIRS;
+  if (p.kind === 'module') return p.section === undefined ? removeRefusal(base, p.module.id, chest) : railRefusal(base, p.module, p.section);
   if (p.kind === 'belt' && p.belt.up && base.beltAt(p.belt.x, p.belt.y + 1, p.belt.z)?.up) return 'Take the metres above it back first';
   if (p.kind === 'lift') return insideLift(p.lift, chest) ? 'You are in the lift' : null;
   if (p.kind === 'belt' || p.kind === 'pole' || p.kind === 'lamp') return null;
@@ -3446,6 +3543,14 @@ const reactorJSON = (id: number, s: ReactorState): { id: number; fuel: number; h
 export const insideLift = (l: Lift, p: Vec3): boolean =>
   p.x >= l.x && p.x <= l.x + l.size && p.z >= l.z && p.z <= l.z + l.size && p.y >= l.y0 && p.y <= liftTop(l) + 1;
 
+/** Why a crane's rail section may not come off, or null: it is not the end one, or its two places hold something. */
+function railRefusal(base: Base, m: Module, k: number): string | null {
+  if (k !== (m.rails?.length ?? 0) - 1) return END_FIRST;
+  const y = base.yards.get(m.id), empty = y ? y.emptyFrom(specOf(m).bays.length - 2, null) : null;
+  return empty ? null : empty === null ? 'The crane is still looking at its towers' : TOWERS_THERE;
+}
+export const END_FIRST = 'Take the end section off first', TOWERS_THERE = 'Clear its two towers first', RAIL_MOVE = 'Take it off with X and lay it again';
+
 /** Why X may not take a machine back (base design, 5), or null: it holds something, or you are inside it. */
 export function removeRefusal(base: Base, id: number, chest: Vec3): string | null {
   const m = base.get(id);
@@ -3455,6 +3560,9 @@ export function removeRefusal(base: Base, id: number, chest: Vec3): string | nul
   if (base.yards.get(id)?.bin.empty() === false) return EMPTY_BIN;
   return insideRefusal(m, chest);
 }
+
+/** A refusal: it was built for somebody else, who keeps it. */
+export const THEIRS = 'You built it for a client: it stays';
 
 /** A refusal: a storage yard with ore in its bin stays where it is. */
 export const EMPTY_BIN = 'Empty the ore bin first';
@@ -3470,6 +3578,8 @@ function insideRefusal(m: Module, chest: Vec3): string | null {
  * in the hatch's room), but a storage unit's contents go with it; an upright metre with metres above it is refused.
  */
 export function moveRefusal(base: Base, p: Piece, chest: Vec3): string | null {
+  if (base.theirs.has(pieceId(p))) return THEIRS;
+  if (p.kind === 'module' && p.section !== undefined) return RAIL_MOVE;
   if (p.kind === 'module' && base.yards.get(p.module.id)?.bin.empty() === false) return EMPTY_BIN;
   if (p.kind === 'module') return base.get(p.module.id) ? insideRefusal(p.module, chest) : 'Nothing to move';
   if (p.kind === 'belt' && p.belt.up && base.beltAt(p.belt.x, p.belt.y + 1, p.belt.z)?.up) return MOVE_ABOVE_FIRST;

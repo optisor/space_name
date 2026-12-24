@@ -8,6 +8,7 @@ import type { SavedDrop } from '../voxel/drops';
 import { DigStore } from '../voxel/store';
 import { Base } from './base';
 import { Cargo } from './cargo';
+import { Contracts } from './contracts';
 import { Crew } from './crew';
 import { Equipment, smallLocker, startLocker } from './equipment';
 import { Fleet } from './fleet';
@@ -15,6 +16,7 @@ import { Gear } from './gear';
 import { encodeGround, encodeJourney, type GroundRecord, type JourneyRecord, type SiteRecord } from './journey';
 import { Market } from './market';
 import { itemKg, type ItemKind } from './mass';
+import { Memory } from './memory';
 import { MULE_JETS_FITTED } from './muleJets';
 import { allOres, renumber, renumberKit, slotIn, STORE_ORES } from './oreNames';
 import { Oxygen } from './oxygen';
@@ -36,13 +38,13 @@ const oresOf = (m: Meta): string[] => allOres(m.geology.commodities);
 
 /** A new journey's crew and lander, aboard the mothership with nowhere chosen yet; `month`: 0 to 1, where in the real prices it begins. */
 export function newJourney(month = 0.5): JourneyRecord {
-  const gear = new Gear(), crew = Crew.start(() => gear.newPack()), ship = new ShipState({ x: 0, y: 0, z: 0 });
+  const gear = new Gear(), crew = Crew.start(() => gear.newPack(), Math.floor(month * 1e6) + 1), ship = new ShipState({ x: 0, y: 0, z: 0 });
   ship.leg = { kind: 'away' };
   return {
     v: 1, clock: 0, planet: null, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, shoulder: false, aboard: true, jet: 0, gear, crew,
     stores: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), locker: smallLocker(() => gear.newPack()),
     oxygen: new Oxygen(), shipAir: ShipAir.full(), ship, chargeSize: Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2),
-    voyage: null, station: new Cargo(Infinity), market: Market.begin(month), fleet: Fleet.start(), stock: SMALL_KIT(), her: NO_STEPS(), jets: 0, ended: null,
+    voyage: null, station: new Cargo(Infinity), market: Market.begin(month), fleet: Fleet.start(), stock: SMALL_KIT(), her: NO_STEPS(), jets: 0, contracts: new Contracts(), memory: new Memory(), ended: null,
   };
 }
 

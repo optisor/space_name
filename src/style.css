@@ -57,6 +57,13 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .shuttles img { display: block; width: 72px; height: 72px; margin: 0 auto; object-fit: contain; }
 #menu .shuttles b, #menu .shuttles small { display: block; font-size: 12px; }
 #menu .shuttles small { color: #a9b0c2; }
+#menu .crew-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
+#menu .crew-cards button { padding: 0 3px 4px; overflow: hidden; color: inherit; font: inherit; text-align: center; background: #171b28; border: 1px solid #262c3d; border-radius: 8px; cursor: pointer; }
+#menu .crew-cards button.on { border-color: #4fd27a; box-shadow: 0 0 0 1px #4fd27a; }
+#menu .crew-cards img { display: block; width: 72px; height: 72px; margin: 0 auto; object-fit: contain; }
+#menu .crew-cards b, #menu .crew-cards small { display: block; font-size: 12px; line-height: 1.25; }
+#menu .crew-cards small { color: #a9b0c2; }
+#menu .crew-cards small.hurt { color: #ff9a6a; }
 #menu .wares-head { margin: 14px 0 6px; }
 #menu .wares { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; max-height: 210px; overflow: auto; }
 #menu .wares p { grid-column: 1 / -1; margin: 0; }
@@ -145,13 +152,27 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .space.out .sp-deck .sp-map { visibility: hidden; }
 .space.out .sp-screen { background: rgba(4, 16, 12, 0.62); box-shadow: none; }
 
+/* Work for others (contracts design). */
+#menu .job-card { display: grid; grid-template-columns: 46px 1fr; column-gap: 9px; align-items: center; margin: 6px 0; padding: 5px 8px; text-align: left; background: rgba(215, 155, 255, 0.09); border: 1px solid #5b4a75; border-radius: 8px; }
+#menu .job-card img { grid-row: 1 / 4; width: 46px; height: 46px; object-fit: contain; }
+#menu .job-card b, #menu .job-card small { grid-column: 2; }
+#menu .job-card small { color: #a9b0c2; }
+#menu .job-card.ready { border-color: #4fd27a; }
+#menu .job-card.ready small:last-child { color: #8df0ae; }
+#menu .job-card.late { border-color: #ffb06a; }
+
 /* The station's bay, on foot (ships and money design). */
 .bay { position: absolute; inset: 0; z-index: 2; pointer-events: none; color: #e6edf3; font: 600 14px 'Work Sans', system-ui, sans-serif; user-select: none; }
 .bay[hidden], .bay [hidden] { display: none; }
+.bay-plate p + p { margin-top: -4px; color: #ffd27a; }
 .bay-cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; background: #fff; border-radius: 50%; box-shadow: 0 0 3px #000; }
 .bay-money { position: absolute; right: 18px; top: 14px; padding: 6px 12px; font-size: 20px; color: #ffd27a; background: rgba(13, 16, 26, 0.75); border-radius: 8px; }
 .bay-back { position: absolute; left: 18px; top: 14px; padding: 7px 16px; color: inherit; font: inherit; background: rgba(13, 16, 26, 0.75); border: 1px solid #3a4360; border-radius: 8px; cursor: pointer; pointer-events: auto; }
 .bay-help { position: absolute; left: 0; right: 0; top: 16px; margin: 0; text-align: center; color: #c4cbd8; font-weight: 500; text-shadow: 0 1px 3px #000; }
+.bay-back small { color: #7ff3ff; font-weight: 600; }
+.bay-place { position: absolute; right: 18px; top: 56px; padding: 4px 10px; color: #c4cbd8; background: rgba(13, 16, 26, 0.6); border-radius: 8px; }
+.bay-dark { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.9s; }
+.bay-dark.on { opacity: 1; transition: none; }
 .bay-note { position: absolute; left: 50%; top: 58px; margin: 0; padding: 7px 14px; transform: translateX(-50%); color: #06131a; background: #4fd27a; border-radius: 8px; }
 .bay-note.bad { background: #ffb06a; }
 .bay-plate { position: absolute; left: 50%; bottom: 34px; min-width: 260px; padding: 12px 18px; transform: translateX(-50%); text-align: center; background: rgba(13, 16, 26, 0.88); border: 1px solid #3a4360; border-radius: 10px; }
@@ -166,4 +187,27 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .bay-plate .strong label { display: grid; grid-template-columns: 48px 1fr 44px; gap: 8px; align-items: center; margin: 3px 0; font-size: 13px; text-align: left; }
 .bay-plate .strong label > i { height: 8px; background: #2b3442; border-radius: 4px; overflow: hidden; }
 .bay-plate .strong label > i > i { display: block; height: 100%; background: #7ff3ff; }
+
+/* Talking with somebody at the station: their face, their words, your answers. */
+.talk { position: absolute; left: 50%; bottom: 22px; z-index: 6; display: grid; grid-template-columns: 276px 1fr; align-content: start; gap: 0 20px; width: min(940px, calc(100vw - 32px)); max-height: calc(100vh - 44px); padding: 16px 24px 14px 0; box-sizing: border-box; transform: translateX(-50%); color: #e6edf3; font: 500 17px/1.45 'Work Sans', system-ui, sans-serif; background: rgba(13, 16, 26, 0.93); border: 1px solid #3a4360; border-radius: 14px; }
+.talk-face { position: relative; grid-row: 1 / 5; align-self: end; height: 312px; margin: -110px 0 -14px 0; overflow: hidden; border-radius: 0 0 0 13px; }
+.talk-face.none { display: none; }
+.talk-face img { position: absolute; left: 50%; bottom: 0; height: 100%; transform: translateX(-50%); visibility: hidden; }
+.talk-face img.on { visibility: visible; }
+.talk-words b { font-size: 21px; }
+.talk-words small { margin-left: 10px; color: #a9b0c2; font-size: 14px; }
+.talk-words em { float: right; color: #ffd27a; font: 600 15px 'Work Sans', system-ui, sans-serif; }
+.talk-words p { min-height: 3.2em; margin: 6px 0 12px; font-size: 18px; }
+.talk-replies { display: grid; gap: 6px; }
+.talk-replies button { display: flex; gap: 10px; align-items: baseline; padding: 7px 12px; color: #dff9ff; font: 600 16px/1.35 'Work Sans', system-ui, sans-serif; text-align: left; background: #1d2536; border: 1px solid #34405c; border-radius: 8px; cursor: pointer; }
+.talk-replies button.on, .talk-replies button:hover { background: #24405a; border-color: #7ff3ff; }
+.talk-replies button.no { color: #7f8aa0; background: #171c28; cursor: default; }
+.talk-replies kbd { flex: none; min-width: 1.3em; color: #7ff3ff; font: 700 14px 'Work Sans', system-ui, sans-serif; text-align: center; }
+.talk-replies small { margin-left: auto; color: #ffb06a; font-weight: 500; }
+.talk-help { grid-column: 2; margin-top: 8px; color: #7f8aa0; font: 500 13px 'Work Sans', system-ui, sans-serif; }
+@media (max-width: 720px) {
+  .talk { grid-template-columns: 1fr; padding: 12px 14px; }
+  .talk-face { grid-row: auto; height: 130px; margin: -70px 0 0; }
+  .talk-help { grid-column: 1; }
+}
 #menu .go small { display: block; font-weight: 500; font-size: 12px; }

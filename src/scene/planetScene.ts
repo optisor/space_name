@@ -1741,6 +1741,8 @@ export class PlanetScene {
     o.scale.set(s, s, s);
   }
 
+  /** Times its tier's rate the hand laser works at: a digger's is over 1. */
+  handSpeed = 1;
   /** The hand laser damages the aimed block at its tier's rate while held; a block worn through breaks and reports. */
   private stepHand(dt: number): void {
     // A decor piece aimed takes the damage as one group (surface decor design, 5), at any tier.
@@ -1751,7 +1753,7 @@ export class PlanetScene {
         this.decorHit = null;
         return;
       }
-      if (f.wear(d.id, tierDamage(this.tier) * dt)) {
+      if (f.wear(d.id, tierDamage(this.tier) * this.handSpeed * dt)) {
         this.breakDecor('laser', d.id);
         this.decorHit = null;
       }
@@ -1759,7 +1761,7 @@ export class PlanetScene {
     }
     const a = this.tool === 'laser' ? this.aimedHit : null;
     if (!a || !this.aimedInfo?.exists || !this.firing || !this.activeOn || !this.powered) return;
-    const r = this.hit('laser', [a.block], tierDamage(this.tier) * dt, false);
+    const r = this.hit('laser', [a.block], tierDamage(this.tier) * this.handSpeed * dt, false);
     if (r && Object.keys(r.removed).length) this.onDug(r);
   }
 
