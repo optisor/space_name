@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { herFrame, NO_STEPS } from '../../src/data/prices';
 import { Cockpit } from '../../src/space/cockpit';
 import { cruiseOf, need, ON_COURSE } from '../../src/space/guide';
-import { crossArm, Given, markArm, MATCHED_S, turnArrow } from '../../src/space/mark';
+import { crossArm, Given, markArm, markReach, MATCHED_S, turnArrow } from '../../src/space/mark';
 import type { Seen, SpaceView } from '../../src/space/spaceView';
 import { bodyOf } from '../../src/space/system';
 import { Voyage } from '../../src/space/voyage';
@@ -34,7 +34,26 @@ describe('the crosshair', () => {
   });
 });
 
+describe('the arms as they are drawn', () => {
+  it('reach 22 px at least, so those outside the circle are seen, and are the mark\'s own above that', () => {
+    expect(markReach(0)).toBe(22);
+    expect(markReach(1)).toBe(markArm(1));
+    for (const base of [16, 22]) expect(crossArm(0.001, 0, base)).toBeCloseTo(markReach(0.001));
+  });
+});
+
 describe('the push given', () => {
+  it('does not add up with her nose away from the mark', () => {
+    const g = new Given();
+    g.step(1, true, 0.01, false, false);
+    expect(g.value).toBe(0);
+    g.step(1, true, 0.01, false, true);
+    expect(g.value).toBeCloseTo(0.01);
+    // W still held: kept, however long she looks away.
+    g.step(2, true, 0.01, false, false);
+    expect(g.value).toBeCloseTo(0.01);
+  });
+
   it('adds up while the engine burns, and is kept for a moment after', () => {
     const g = new Given();
     g.step(0.5, true, 0.01, false);
@@ -187,7 +206,7 @@ describe('the mark in the window', () => {
     update();
     expect(shown('.sp-turn')).toBe(false);
     expect(shown('.sp-push')).toBe(true);
-    expect(path('.sp-push')).toContain(`M11 0H${markArm(want().size - ON_COURSE).toFixed(1)}`);
+    expect(path('.sp-push')).toContain(`M12 0H${markReach(want().size - ON_COURSE).toFixed(1)}`);
     expect(path('.sp-nose')).toBe(PLAIN);
     y.burning = true;
     update(1);
@@ -249,6 +268,46 @@ describe('the mark in the window', () => {
     expect(shown('.sp-push')).toBe(false);
     expect(green('.sp-nose')).toBe(false);
     expect(path('.sp-nose')).toBe(PLAIN);
+  });
+
+  it('starts from a plain crosshair when she turns onto the mark with W held', () => {
+    const { y, point, update, path } = setup();
+    y.burning = true;
+    point(40);
+    update(1);
+    point(5);
+    update(0);
+    expect(path('.sp-nose')).toBe(PLAIN);
+    update(1);
+    expect(path('.sp-nose')).not.toBe(PLAIN);
+  });
+
+  it('does not flash again until the push has been back over twice the on-course size', () => {
+    const { y, q, shown, want, point, update } = setup();
+    const green = () => q('.sp-push').classList.contains('matched');
+    point(5);
+    const { dir, size } = want(), v = y.v.clone();
+    /** Leaves her needing `left` km/s. */
+    const need_ = (left: number) => {
+      y.v.copy(v).addScaledVector(dir, size - left);
+      update(0.1);
+    };
+    need_(size);
+    need_(0);
+    expect(green()).toBe(true);
+    // Wavering over the edge: the one green runs out, and no other follows.
+    need_(1.5 * ON_COURSE);
+    expect(green()).toBe(true);
+    for (let i = 0; i < MATCHED_S * 10; i++) need_(0);
+    expect(shown('.sp-push')).toBe(false);
+    need_(1.5 * ON_COURSE);
+    expect(shown('.sp-push')).toBe(true);
+    need_(0);
+    expect(shown('.sp-push')).toBe(false);
+    // Well off course again: armed.
+    need_(3 * ON_COURSE);
+    need_(0);
+    expect(green()).toBe(true);
   });
 
   it.each(['another target', 'an empty tank'])('turns nothing green for %s', (why) => {

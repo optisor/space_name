@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import { el, setText } from '../game/dom';
 import { cruiseOf, need, ON_COURSE, type Need } from './guide';
-import { crossArm, Given, markArm, MATCHED_S, turnArrow } from './mark';
+import { crossArm, Given, markArm, markReach, MATCHED_S, turnArrow } from './mark';
 import { posAt, velAt, type Body, type P3 } from './system';
 import type { Seen, SpaceView } from './spaceView';
 import type { Voyage } from './voyage';
@@ -38,7 +38,7 @@ const cross = (x: number, y: number) => `M-${x} 0H-8M8 0H${x}M0 -${y}V-7M0 7V${y
 /** The crosshair's own arms, and the same shape as it is drawn at rest. */
 const ARM_X = 22, ARM_Y = 16, PLAIN = 'M-22 0h14M8 0h14M0 -16v9M0 7v9';
 /** The mark in space: a circle with small crosshair arms outside it, reaching `a` px. */
-const aim = (a: number) => `M9 0A9 9 0 1 1 -9 0A9 9 0 1 1 9 0M-${a} 0H-11M11 0H${a}M0 -${a}V-11M0 11V${a}`;
+const aim = (a: number) => `M9 0A9 9 0 1 1 -9 0A9 9 0 1 1 9 0M-${a} 0H-12M12 0H${a}M0 -${a}V-12M0 12V${a}`;
 /** px from the crosshair to where the turn arrow starts, and its length at a quarter turn. */
 const TURN_FROM = 30, TURN_LONG = 44;
 
@@ -64,9 +64,11 @@ export class Cockpit {
   /** The push she needs, kept from one look to the next, and the push given towards it. */
   private readonly lack: Need = { dir: new THREE.Vector3(), size: 0 };
   private readonly given = new Given();
-  /** The world the mark is for, and whether she was off course for it at the last look. */
+  /** The world the mark is for, and whether getting on course for it turns it green. */
   private chased: Body | null = null;
-  private off = false;
+  private armed = false;
+  /** Set by a green, until she is well off course again: no flashing at the edge. */
+  private spent = false;
   /** s the mark stays green, where it was last drawn, how far its arms reached and whether the crosshair grew. */
   private matched = 0;
   private readonly aimed = new THREE.Vector3();
@@ -248,23 +250,31 @@ export class Cockpit {
     const none = y.fuel <= 0 || y.tug !== null;
     if (none) n.size = 0;
     const on = n.size < ON_COURSE, still = Math.max(0, n.size - ON_COURSE);
-    this.given.step(dt, y.burning, y.push, on);
     const d = n.dir, angle = Math.acos(Math.max(-1, Math.min(1, d.x * nx + d.y * ny + d.z * nz)));
-    const share = on ? 0 : turnArrow(angle), marked = !on && share === 0, given = marked ? this.given.value : 0;
+    const turning = turnArrow(angle);
+    this.given.step(dt, y.burning, y.push, on, turning === 0);
     // Green is for the world whose mark she matched, not for a new one.
     if (none || y.target !== this.chased) {
-      this.off = false;
+      this.armed = this.spent = false;
       this.matched = 0;
     }
     this.chased = y.target;
-    if (!on) {
-      this.matched = 0;
+    const far = n.size >= 2 * ON_COURSE;
+    if (far) this.spent = false;
+    if (on && this.armed) {
+      this.matched = MATCHED_S;
+      this.armed = false;
+      this.spent = true;
+    } else this.matched = far ? 0 : Math.max(0, this.matched - dt);
+    if (!on && !this.spent) this.armed = true;
+    // While green, a waver back over the edge changes nothing.
+    const green = this.matched > 0, off = !on && !green, shown = !on || green, to = this.aimed;
+    const share = off ? turning : 0, given = off && turning === 0 ? this.given.value : 0;
+    if (off) {
       this.aimed.copy(d);
-      this.arm = markArm(given + still).toFixed(1);
+      this.arm = markReach(given + still).toFixed(1);
       this.grown = given > 0;
-    } else this.matched = this.off ? MATCHED_S : Math.max(0, this.matched - dt);
-    this.off = !on;
-    const green = this.matched > 0, shown = !on || green, to = this.aimed;
+    }
     // The mark floats in space; once matched it stays where and as it was.
     this.put(this.push, view, to.x, to.y, to.z, shown);
     if (shown) this.draw(this.push, aim(+this.arm));

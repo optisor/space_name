@@ -16,12 +16,12 @@ The orbits stay real. The game works out the push and shows it; nobody calculate
 
 - **The turn arrow.** While her nose is more than 10° from the push's direction, a cyan arrow beside the crosshair points the way to turn. The direction comes from the push's direction seen through the window. It shrinks as she comes round, and goes away within 10°.
 - **The target in space** (the user's design, redrawn in `docs/storyboards/flight-mark-mockup.html`, answers 1A, 2A, 3B). The mark is not on the crosshair: it floats in space where the push points, seen through the window like the green "going" circle. It is a cyan circle with small crosshair arms.
-  - Its arms reach out as far as the push she needs: a big push, long arms; a small one, short arms. On a log scale, from 16 px for almost nothing to 60 px for 2 km/s or more. While you push they stay the size of the whole push (given + still needed) (2A).
+  - Its arms reach out as far as the push she needs: a big push, long arms; a small one, short arms. On a log scale, up to 60 px for 2 km/s or more, and never under 22 px, so they show outside the circle. While you push they stay the size of the whole push (given + still needed) (2A).
   - It shows whenever it is in the window and she is not on course; the turn arrow at the crosshair points to it while it is more than 10° off (1A).
 - **Turn your crosshair onto it, then push: your crosshair grows.** Once her nose is within 10° of it, while W is held the crosshair's own white arms grow from the centre with the push given so far, a share `given / (given + still needed)` of the target's arms. When they are as long as the target's you have pushed enough: let go.
   - "Given" counts from the moment W is pressed with her nose within 10° of the target.
   - It goes back to 0 when W has been let go for 1.5 s, or when she is on course.
-- **On course** (3B), the target and your crosshair turn green for 2 s, then the target goes and the crosshair is a plain small white cross again.
+- **On course** (3B), the target and your crosshair turn green for 2 s, then the target goes and the crosshair is a plain small white cross again. It turns green again only after the push has been back above 0.1 km/s.
 - **No new words** (answer 2A). The lines the cockpit already says, such as "Brake: nose on the orange cross", stay as they are.
 - **On the map,** a cyan arrow from her shows the push's direction (answer 3A). Its length grows with the push she needs. It is hidden when she is on course.
 

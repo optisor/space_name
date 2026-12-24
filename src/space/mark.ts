@@ -3,9 +3,12 @@
 /** px: the arm of the mark for a push of `sizeKmS`, on a log scale from 16 for nothing to 60 for 2 km/s or more. */
 export const markArm = (sizeKmS: number): number => 16 + 44 * Math.min(1, Math.log1p(sizeKmS / 0.02) / Math.log1p(2 / 0.02));
 
+/** px: how far the mark's arms reach as drawn: never so little that they are lost in its circle. */
+export const markReach = (sizeKmS: number): number => Math.max(22, markArm(sizeKmS));
+
 /** px: the crosshair's arm, from its own `base` to the mark's arm by the share given of all the push. */
 export const crossArm = (given: number, still: number, base: number): number =>
-  given > 0 ? base + (markArm(given + still) - base) * (given / (given + still)) : base;
+  given > 0 ? base + (markReach(given + still) - base) * (given / (given + still)) : base;
 
 /** s the mark and the crosshair stay green once she is on course. */
 export const MATCHED_S = 2;
@@ -18,10 +21,11 @@ export class Given {
   value = 0;
   private rest = 0;
 
-  step(dt: number, burning: boolean, pushKmS2: number, onCourse: boolean): void {
+  /** `near`: her nose is on the mark, so what the engine gives counts. */
+  step(dt: number, burning: boolean, pushKmS2: number, onCourse: boolean, near = true): void {
     this.rest = burning ? 0 : this.rest + dt;
     if (onCourse || this.rest >= REST) this.value = 0;
-    else if (burning) this.value += pushKmS2 * dt;
+    else if (burning && near) this.value += pushKmS2 * dt;
   }
 }
 
