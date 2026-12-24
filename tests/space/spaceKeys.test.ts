@@ -305,6 +305,33 @@ describe('the autopilot', () => {
     expect(flownByIt()).toBe(false);
   });
 
+  /** Clicks a world's mark in the window. */
+  const pick = (name: string) => {
+    g.prepare();
+    const marks = [...g.cockpit.root.querySelectorAll<HTMLButtonElement>('button.sp-mark')];
+    marks.find((b) => b.querySelector('span')!.textContent === name)!.click();
+  };
+  const other = () => y.bodies.find((b) => b !== y.target && !y.isAt(b))!;
+
+  it('lets go at a clicked target the tank is not good for', () => {
+    press('KeyP');
+    y.fuel = 20;
+    const to = other();
+    pick(to.name);
+    expect(y.target).toBe(to);
+    expect(told).toHaveBeenLastCalledWith(NO_FUEL, 4);
+    expect(g.cockpit.auto).toBe(null);
+    expect(flownByIt()).toBe(false);
+  });
+
+  it('keeps flying to a clicked target the tank is good for', () => {
+    press('KeyP');
+    const to = other();
+    pick(to.name);
+    expect(y.target).toBe(to);
+    expect(flownByIt()).toBe(true);
+  });
+
   it.each([['KeyP', 'KeyO'], ['KeyO', 'KeyP']])('lets go of %s when %s is refused', (first, second) => {
     press(first);
     y.fuel = 20;
@@ -317,6 +344,7 @@ describe('the autopilot', () => {
   it('gives her back at G, when it calls the tug', () => {
     press('KeyP');
     press('KeyG');
+    expect(told).toHaveBeenLastCalledWith('The station sends a tug. It is here in 20 minutes', 4);
     expect(y.tug).toBeGreaterThan(0);
     expect(g.cockpit.auto).toBe(null);
     expect(flownByIt()).toBe(false);
@@ -326,6 +354,7 @@ describe('the autopilot', () => {
     press('KeyG');
     press('KeyP');
     press('KeyG');
+    expect(told).toHaveBeenLastCalledWith('Autopilot off: you fly', 2.5);
     expect(g.cockpit.auto).toBe(null);
     expect(flownByIt()).toBe(false);
   });

@@ -53,7 +53,10 @@ export class SpaceGame {
   constructor(host: HTMLElement, private readonly game: SpaceHost) {
     this.view = new SpaceView(host);
     this.cockpit = new Cockpit(host);
-    this.cockpit.onTarget = (b) => this.game.voyage().setTarget(b);
+    this.cockpit.onTarget = (b) => {
+      this.game.voyage().setTarget(b);
+      this.newTarget();
+    };
     window.addEventListener('keydown', this.down, true);
     window.addEventListener('keyup', (e) => {
       const a = spaceAction(e.code);
@@ -169,6 +172,12 @@ export class SpaceGame {
     this.cockpit.tell(why, 4);
   }
 
+  /** A target was picked: an autopilot the tank will not take there lets go. */
+  private newTarget(): void {
+    const no = this.auto?.refuse(this.game.voyage());
+    if (no) this.letGo(no);
+  }
+
   /** P or O: the autopilot takes her, changes its way, or at the same key again lets her go. */
   private askAuto(mode: Autopilot['mode']): void {
     const y = this.game.voyage();
@@ -208,8 +217,7 @@ export class SpaceGame {
     if (this.auto && FLYING.has(a)) this.takeBack();
     if (a === 'target') {
       y.next(e.shiftKey ? -1 : 1);
-      const no = this.auto?.refuse(y);
-      if (no) this.letGo(no);
+      this.newTarget();
     }
     else if (a === 'outside') this.outside = !this.outside;
     else if (a === 'help') this.cockpit.toggleKeys();
@@ -228,9 +236,9 @@ export class SpaceGame {
         y.callTug();
         this.cockpit.tell('The station sends a tug. It is here in 20 minutes', 4);
         this.game.save();
-      }
-      // A tug that comes for her finds her in your hands.
-      if (y.tug !== null) this.fliesItself(null);
+        // A tug that comes for her finds her in your hands.
+        if (y.tug !== null) this.fliesItself(null);
+      } else if (this.auto) this.takeBack();
     }
   };
 
