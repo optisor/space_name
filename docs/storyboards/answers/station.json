@@ -1,0 +1,43 @@
+{
+  "board": "station",
+  "answers": [
+    {
+      "question": "What is the station like inside?",
+      "pick": "A",
+      "choice": "A. One round street (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Which places come first?",
+      "pick": "B",
+      "choice": "B. Those, and a clinic and your own room",
+      "note": ""
+    },
+    {
+      "question": "How do you talk?",
+      "pick": "C",
+      "choice": "C. Real conversations",
+      "note": ""
+    },
+    {
+      "question": "Can you hire crew there?",
+      "pick": "A",
+      "choice": "A. Yes, and each is good at something (recommended)",
+      "note": ""
+    },
+    {
+      "question": "How full is it?",
+      "pick": "C",
+      "choice": "C. A crowd",
+      "note": ""
+    },
+    {
+      "question": "What happens when you dock?",
+      "pick": "A",
+      "choice": "A. You step out into the bay (recommended)",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-24T16:23:51.484Z"
+}
