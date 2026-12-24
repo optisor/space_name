@@ -5,7 +5,7 @@ import { TUNING as T } from '../data/tuning';
 import { EngineSound } from '../game/engineSound';
 import { credits } from '../game/trade';
 import { AUTO_NAME, called, Cockpit } from './cockpit';
-import { Autopilot } from './guide';
+import { Autopilot, OUT_OF_FUEL } from './guide';
 import { SpaceView } from './spaceView';
 import type { Body } from './system';
 import type { Hands, Voyage } from './voyage';
@@ -168,6 +168,8 @@ export class SpaceGame {
     const y = this.game.voyage();
     if (!y.frame.autopilot) return this.cockpit.tell(`The autopilot is sold at the station: ${credits(HER_PARTS.autopilot.cost[0])}`, 3);
     if (this.auto?.mode === mode) return this.takeBack();
+    const no = new Autopilot(mode).refuse(y);
+    if (no) return this.cockpit.tell(no, 4);
     // A tail-first turn under way would go on over its hands.
     y.flipping = false;
     this.fliesItself(mode);
@@ -238,6 +240,10 @@ export class SpaceGame {
     const e = y.step(dt, this.auto ? this.auto.look(y) : k);
     // There: going into orbit or docking plays by itself.
     if (y.mode !== 'fly') this.fliesItself(null);
+    else if (this.auto && y.fuel <= 0) {
+      this.fliesItself(null);
+      this.cockpit.tell(OUT_OF_FUEL, 6);
+    }
     // A small jet hisses, quieter than the engine. Her jets keep their last values while she is not stepped.
     const jetsOn = !this.paused && y.mode === 'fly' && Object.values(y.jets).some((v) => Math.abs(v) > 0.05);
     this.sound.set(y.burning ? 0.8 : jetsOn ? 0.18 : 0, !this.outside && y.mode === 'fly');

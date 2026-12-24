@@ -5,7 +5,7 @@ import { Cockpit, KEY_CARD } from '../../src/space/cockpit';
 import { SpaceGame, type SpaceHost } from '../../src/space/spaceGame';
 import { Voyage, type Hands } from '../../src/space/voyage';
 import { herFrame, NO_STEPS } from '../../src/data/prices';
-import { Autopilot } from '../../src/space/guide';
+import { Autopilot, NO_FUEL, OUT_OF_FUEL } from '../../src/space/guide';
 import { bodyOf } from '../../src/space/system';
 
 const sound = vi.hoisted(() => vi.fn());
@@ -262,6 +262,28 @@ describe('the autopilot', () => {
     frame();
     expect(g.cockpit.auto).toBe(null);
     g.fly();
+    expect(flownByIt()).toBe(false);
+  });
+
+  it('does not start where she already is, or without the fuel for the way', () => {
+    y.setTarget(y.station);
+    press('KeyP');
+    expect(told).toHaveBeenLastCalledWith('She is already there', 4);
+    expect(flownByIt()).toBe(false);
+    y.setTarget(bodyOf(y.bodies, 'moon-1001')!);
+    y.fuel = 20;
+    press('KeyO');
+    expect(told).toHaveBeenLastCalledWith(NO_FUEL, 4);
+    expect(flownByIt()).toBe(false);
+    expect(g.cockpit.auto).toBe(null);
+  });
+
+  it('gives her back when the tank runs dry, and says to call the tug', () => {
+    press('KeyP');
+    y.fuel = 0;
+    frame();
+    expect(told).toHaveBeenLastCalledWith(OUT_OF_FUEL, 6);
+    expect(g.cockpit.auto).toBe(null);
     expect(flownByIt()).toBe(false);
   });
 

@@ -191,6 +191,11 @@ export class Voyage {
     if (this.at.R) this.fuel = this.safe.fuel = fuel;
   }
 
+  /** Whether she is at `b` already: at its dock or round it, or just off it and not yet away. */
+  isAt(b: Body): boolean {
+    return this.mode === 'fly' ? this.left.has(b) : b === this.at;
+  }
+
   setTarget(b: Body): void {
     this.target = b;
     this.sinceLook = Infinity;

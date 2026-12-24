@@ -108,8 +108,9 @@ export const TUNING = {
     cruise: [1.6, 0.7] as number[],     // km/s the guide closes on the target at, at most: any world, and the giant
     saveShare: 0.5,          // share of that the autopilot keeps to when saving fuel
     onCourse: 0.05,          // km/s of push still needed, under which she is on course
-    guard: { floor: 1.25, turning: 8 },  // the guide keeps her able to stop this many world radii from its middle, and allows s to turn round
+    guard: { floor: 1.25, turning: 10 },  // the guide keeps her able to stop this many world radii from its middle, and allows s to turn round
     danger: 120,             // s: a way that ends on a world sooner than this has the guide push her off it
+    reserve: [3.5, 5] as number[],  // times its cruise, besides her speed against the target, the autopilot wants in the tank: fast, saving
     stepSeen: 0.1,           // s of a picture at most
   },
   // The lander's loading port (logistics design, 1): a chute on a short post beside the lander, part of it.

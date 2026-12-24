@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { Autopilot, cruiseOf, need, ON_COURSE } from '../../src/space/guide';
+import { Autopilot, cruiseOf, need, NO_FUEL, ON_COURSE, type Need } from '../../src/space/guide';
 import { bodyOf, posAt, velAt } from '../../src/space/system';
 import { Voyage } from '../../src/space/voyage';
 
@@ -127,6 +127,24 @@ describe('the push she needs when her way ends on a world', () => {
     velAt(m, y.time, y.v).addScaledVector(out, -1.5);
     expect(need(y, cruiseOf(y, 'fast')).dir.dot(out)).toBeGreaterThan(0.99);
   });
+  it('keeps pushing her off until she falls at half the speed it began at, though her way no longer ends there', () => {
+    const y = under('ice-1005'), m = bodyOf(y.bodies, 'moon-1001')!, out = new THREE.Vector3(1, 0, 0), held: Need = { dir: new THREE.Vector3(), size: 0 };
+    posAt(m, y.time, y.p).addScaledVector(out, m.R * 3);
+    const falling = (speed: number) => velAt(m, y.time, y.v).addScaledVector(out, -speed);
+    y.way.hit = m;
+    y.way.hitIn = T.voyage.danger - 1;
+    falling(1);
+    need(y, cruiseOf(y, 'fast'), held);
+    expect(held.off).toBe(m);
+    y.way.hit = null;
+    // A speed it would not have begun at.
+    falling(0.5);
+    expect(need(y, cruiseOf(y, 'fast'), held).dir.dot(out)).toBeGreaterThan(0.99);
+    expect(need(y, cruiseOf(y, 'fast')).dir.dot(out)).toBeLessThan(0.99);
+    falling(0.2);
+    need(y, cruiseOf(y, 'fast'), held);
+    expect(held.off).toBeNull();
+  });
   it('does not go by the way ahead of an earlier flight', () => {
     const y = under();
     y.way.hit = bodyOf(y.bodies, 'moon-1001');
@@ -134,5 +152,58 @@ describe('the push she needs when her way ends on a world', () => {
     y.place('station');
     y.leave();
     expect(y.way.hit).toBeNull();
+  });
+});
+
+describe('the autopilot where there is nothing to fly, or nothing to fly it with', () => {
+  const orbiting = (world: string, cargo: number, fuel?: number): Voyage => {
+    const y = new Voyage([], () => cargo, 3000);
+    y.place(world);
+    if (fuel !== undefined) y.fuel = fuel;
+    return y;
+  };
+
+  it('keeps her whole off the dock with the station as the target', () => {
+    const y = under('station'), a = new Autopilot('fast');
+    const n = need(y, cruiseOf(y, 'fast'));
+    expect([n.size, ...n.dir.toArray()]).toEqual([0, 0, 0, 0]);
+    for (let i = 0; i < 200; i++) y.step(0.05, a.look(y));
+    expect([...y.p.toArray(), ...y.q.toArray()].every(Number.isFinite)).toBe(true);
+  });
+
+  it.each([undefined, 60])('stays round the world that is the target for an hour, not burning the tank away (tank %s)', (fuel) => {
+    const y = orbiting('moon-1001', 0, fuel), a = new Autopilot('save');
+    y.setTarget(bodyOf(y.bodies, 'moon-1001')!);
+    expect(a.refuse(y)).toBe('She is already there');
+    y.leave();
+    expect(a.refuse(y)).toBe('She is already there');
+    const tank = y.fuel;
+    let hit = '';
+    for (let t = 0; t < 3600 && !hit; t += 0.1) {
+      // Just off it, she is there: nothing to push.
+      if (t < 500) expect(a.look(y)).toMatchObject({ engine: false, pitch: 0, yaw: 0 });
+      if (y.step(0.1, a.look(y))?.kind === 'hit') hit = 'hit';
+    }
+    // The giant draws her off in time, and it brings her back into orbit.
+    expect([hit, y.at.id]).toEqual(['', 'moon-1001']);
+    expect(tank - y.fuel).toBeLessThan(100);
+  });
+
+  it.each([['moon-1001', 60, 'save'], ['storm-1002', 60, 'save'], ['moon-1001', 30, 'fast']] as const)('will not leave %s for home with 400 t and %i t of fuel (%s)', (world, fuel, mode) => {
+    const y = orbiting(world, 400, fuel);
+    expect(new Autopilot(mode).refuse(y)).toBe(NO_FUEL);
+    y.leave();
+    expect(new Autopilot(mode).refuse(y)).toBe(NO_FUEL);
+  });
+
+  it('asks nothing of an engine with an empty tank', () => {
+    const y = under();
+    velAt(y.target, y.time, y.v);
+    const full = need(y, cruiseOf(y, 'fast')).size;
+    y.fuel = 0;
+    const n = need(y, cruiseOf(y, 'fast'));
+    expect(Number.isFinite(n.size)).toBe(true);
+    // No braking curve without an engine, so no speed she could not lose.
+    expect(n.size).toBeLessThan(full / 2);
   });
 });
