@@ -1,0 +1,209 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Flying without the maths</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.step.wide .stage{height:430px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px;align-items:center}.bar button{font-size:13px;padding:6px 12px;background:#243246}.bar button.on{background:#2f6f8f}.bar label{color:var(--dim);font-size:13px;display:flex;gap:8px;align-items:center}
+.bar input[type=range]{width:260px}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+
+.stage img,.mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.mini svg{position:absolute;inset:0;width:100%;height:100%}.mini{overflow:hidden}
+.two{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;gap:3px}.two img{position:static;min-width:0;height:190px}
+.step.live{overflow:visible}.stage.simhost{height:auto}.step.wide .stage.simhost{height:auto}.step.wide .stage.simst{height:460px}.simst canvas{outline:none;cursor:pointer}.simst canvas:focus{box-shadow:0 0 0 2px var(--cy) inset}
+.stage.simst{height:520px}.stage.simst canvas{outline:none}.inst div{min-width:150px}
+.two3{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:0 12px 12px}.two3 svg{width:100%;height:100%}
+.stage:has(.two3){height:200px!important}
+</style></head><body><header><h1>Flying without the maths: the mark, and the autopilot</h1><p>Storyboard: sketches and one small demo, not the working game. You start with the mark (step 1) and can buy the autopilot later (step 3). Try step 2, then answer five questions.</p></header><main></main><script>const BOARD = 'flight-guide';
+const W = 300, H = 190;
+function stars() { let s = '', r = 11; for (let i = 0; i < 40; i++) { r = (r * 9301 + 49297) % 233280; const x = (r / 233280) * W; r = (r * 9301 + 49297) % 233280; const y = (r / 233280) * H; s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i % 5 ? 0.6 : 1}" fill="#fff" opacity="${i % 3 ? 0.35 : 0.7}"/>`; } return s; }
+const svg = (inner) => `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg"><rect width="${W}" height="${H}" fill="#05070c"/>${stars()}${inner}</svg>`;
+const T = (x, y, t, c = '#e6edf3', s = 12, a = 'middle') => `<text x="${x}" y="${y}" fill="${c}" font-size="${s}" font-family="system-ui" font-weight="700" text-anchor="${a}">${t}</text>`;
+const cross = (x, y) => `<path d="M${x - 14} ${y}h8M${x + 6} ${y}h8M${x} ${y - 14}v8M${x} ${y + 6}v8" stroke="#fff" stroke-width="2"/>`;
+const ring = (x, y) => `<circle cx="${x}" cy="${y}" r="13" fill="none" stroke="#7ff3ff" stroke-width="3"/><path d="M${x} ${y - 19}v-6M${x} ${y + 19}v6M${x - 19} ${y}h-6M${x + 19} ${y}h6" stroke="#7ff3ff" stroke-width="3"/>`;
+const bar = (x, y, f, lab = 'push') => `<rect x="${x}" y="${y}" width="90" height="9" rx="4" fill="#ffffff22"/><rect x="${x}" y="${y}" width="${90 * f}" height="9" rx="4" fill="#7ff3ff"/>${T(x + 45, y - 5, lab, '#8b97a6', 10)}`;
+const arrowTo = (x1, y1, x2, y2, c = '#7ff3ff') => { const a = Math.atan2(y2 - y1, x2 - x1), h = 9; return `<path d="M${x1} ${y1} L${x2} ${y2}" stroke="${c}" stroke-width="3"/><path d="M${x2} ${y2} L${x2 - h * Math.cos(a - 0.5)} ${y2 - h * Math.sin(a - 0.5)} L${x2 - h * Math.cos(a + 0.5)} ${y2 - h * Math.sin(a + 0.5)}Z" fill="${c}"/>`; };
+const say = (t, c = '#e6edf3') => `<rect x="40" y="8" width="220" height="22" rx="6" fill="#000a"/>${T(150, 23, t, c, 12)}`;
+const window_ = (inner) => svg(`<rect x="0" y="150" width="300" height="40" fill="#151b24"/><path d="M60 0 L75 150 M240 0 L225 150" stroke="#2b3442" stroke-width="6"/>` + inner);
+const SHIP = (x, y, a = 0, s = 1) => `<g transform="translate(${x} ${y}) rotate(${a}) scale(${s})"><path d="M0 -9 L6 7 L-6 7Z" fill="#fff"/></g>`;
+
+const STEPS = [
+  { t: 'From the start: the game shows you where to push', p: 'Every ship has the mark. You never work out speeds or paths: turn until the cross sits in the cyan mark, hold W until the bar is empty, let go. The map keeps showing the real orbits underneath.', html: `<div class="two3">${window_(ring(205, 70) + cross(150, 80) + say('Turn to the mark') + bar(105, 165, 0.8))}${window_(ring(150, 80) + cross(150, 80) + say('Hold W', '#7ff3ff') + bar(105, 165, 0.45) + '<path d="M150 150 L150 110" stroke="#9fdcff" stroke-width="0"/>')}${window_(cross(150, 80) + say('On course: wait, T for faster time', '#4fd27a') + bar(105, 165, 0, 'push'))}</div>` },
+  { t: 'Try it: fly to the moon', p: 'Seen from above. Click the picture, then: A D turn her, W pushes, T faster time. The cyan arrow at her nose is the mark: point her along it and push. The green line is where she goes if you let go, the yellow dashed line how far she misses the moon. Or press "Autopilot" and watch her do it.', live: 'orbit', html: '' },
+  { t: 'Later: buy the autopilot at the station', p: 'It stands in the bay with what betters the mothership: a flight computer you walk up to and buy. Once she has it, one key flies the whole trip: turn, push, coast, brake, orbit. Any key takes over.', html: svg(`<rect x="0" y="140" width="300" height="50" fill="#20262f"/><rect x="110" y="70" width="80" height="72" rx="6" fill="#3a4452"/><rect x="120" y="80" width="60" height="34" rx="3" fill="#06202a"/><path d="M128 104 Q150 84 172 98" stroke="#4fd27a" stroke-width="2" fill="none"/><circle cx="172" cy="98" r="3" fill="#7ff3ff"/><rect x="126" y="122" width="48" height="10" rx="3" fill="#1f7a4a"/>${T(150, 60, 'Autopilot', '#7ff3ff', 14)}${T(150, 165, 'E: buy', '#e6edf3', 12)}`) },
+];
+
+const QUESTIONS = [
+  { q: 'How should the mark look on the window?', opts: [
+    { t: 'A ring to put the cross in', d: 'A cyan ring sits where her nose should point. Turn until the cross is inside it.', html: window_(ring(200, 65) + cross(150, 80) + bar(105, 165, 0.7)) },
+    { t: 'An arrow round the cross', d: 'An arrow next to the cross points which way to turn. It shrinks as you get there.', html: window_(cross(150, 80) + arrowTo(166, 74, 196, 62) + bar(105, 165, 0.7)) },
+    { t: 'Both', d: 'The ring when it is in view, and an arrow at the edge pointing to it when it is behind you.', html: window_(cross(150, 80) + ring(200, 65) + arrowTo(32, 80, 12, 80) + T(40, 100, 'behind?', '#8b97a6', 10, 'start') + bar(105, 165, 0.7)) },
+  ] },
+  { q: 'How much should it tell you?', opts: [
+    { t: 'The mark and the bar only', d: 'Quiet: you read the mark and the bar.', html: window_(ring(170, 75) + cross(150, 80) + bar(105, 165, 0.6)) },
+    { t: 'Plus a line of words', d: '"Turn to the mark", "Hold W", "Let go: on course", "Brake soon: press F".', html: window_(ring(170, 75) + cross(150, 80) + say('Hold W') + bar(105, 165, 0.6)) },
+    { t: 'Plus how long', d: 'The words, and how long: "Hold W, 12 s", "Brake in 2:40".', html: window_(ring(170, 75) + cross(150, 80) + say('Hold W · 12 s', '#7ff3ff') + bar(105, 165, 0.6, '12 s')) },
+  ] },
+  { q: 'Should the mark show on the map too?', opts: [
+    { t: 'Yes, an arrow at her', d: 'On the map a cyan arrow from her shows the way to push.', html: svg(`<circle cx="150" cy="95" r="22" fill="#d2783c"/><circle cx="150" cy="95" r="60" fill="none" stroke="#17382f"/><circle cx="150" cy="95" r="85" fill="none" stroke="#2f7f86"/>${SHIP(210, 95, 0)}${arrowTo(210, 95, 235, 70)}<circle cx="85" cy="40" r="6" fill="#7ff3ff"/>`) },
+    { t: 'No, the window is enough', d: 'The map stays as it is.', html: svg(`<circle cx="150" cy="95" r="22" fill="#d2783c"/><circle cx="150" cy="95" r="60" fill="none" stroke="#17382f"/><circle cx="150" cy="95" r="85" fill="none" stroke="#2f7f86"/>${SHIP(210, 95, 0)}<circle cx="85" cy="40" r="6" fill="#7ff3ff"/>`) },
+  ] },
+  { q: 'What should the autopilot cost?', opts: [
+    { t: '3,000 cr', d: 'About one good haul. Early in a journey.', html: svg(T(150, 100, '3,000 cr', '#ffd27a', 30) + T(150, 130, 'like her first engine step', '#8b97a6', 12)) },
+    { t: '6,000 cr', d: 'A few hauls in: the mark carries you until then.', html: svg(T(150, 100, '6,000 cr', '#ffd27a', 30) + T(150, 130, 'like her second engine step', '#8b97a6', 12)) },
+    { t: '12,000 cr', d: 'A late luxury: most of the game you fly with the mark.', html: svg(T(150, 100, '12,000 cr', '#ffd27a', 30) + T(150, 130, 'like her best engine', '#8b97a6', 12)) },
+  ] },
+  { q: 'How should the autopilot fly?', opts: [
+    { t: 'Fast', d: 'Pushes hard: quick trips, more fuel.', html: svg(T(150, 80, 'Fast', '#e6edf3', 22) + T(150, 112, 'trip 4 min · fuel 40%', '#8b97a6', 13)) },
+    { t: 'Saving fuel', d: 'Pushes gently and coasts longer: slower, less fuel.', html: svg(T(150, 80, 'Saving fuel', '#e6edf3', 22) + T(150, 112, 'trip 8 min · fuel 20%', '#8b97a6', 13)) },
+    { t: 'You choose each trip', d: 'Two keys or buttons: fast, or saving fuel.', html: svg(`<rect x="50" y="70" width="90" height="34" rx="6" fill="#2f6f8f"/><rect x="160" y="70" width="90" height="34" rx="6" fill="#243246"/>` + T(95, 92, 'Fast') + T(205, 92, 'Save fuel')) },
+  ] },
+];
+
+const LIVE = {
+  orbit(stage) {
+    stage.classList.add('simst');
+    stage.innerHTML = `<canvas tabindex="0"></canvas><div class="inst"><div><span>Miss by</span><b class="m">–</b></div><div><span>Push still</span><b class="l">–</b></div><div><span>Fuel</span><b class="f">100%</b></div></div><div class="tip">Click here, then fly</div><div class="bar sbar"><button data-a="1">Autopilot</button><button data-t="1">Time ×1</button><button data-r="1">Start again</button><span class="say"></span></div>`;
+    const bar = stage.querySelector('.sbar'); stage.parentNode.appendChild(bar);
+    const cv = stage.querySelector('canvas'), g = cv.getContext('2d'), keys = new Set(), tip = stage.querySelector('.tip'), sayEl = bar.querySelector('.say');
+    const GM = 192000, RM = 230, PUSH = 30, CAP = 16, CAPV = 10, CRUISE = 55;
+    let s, auto = false, warp = 1, moonA, t, done;
+    const reset = () => { s = { x: 120, y: 0, vx: 0, vy: -Math.sqrt(GM / 120), a: Math.PI, w: 0, fuel: 1 }; moonA = 2.2; t = 0; done = false; auto = false; bar.querySelector('[data-a]').classList.remove('on'); sayEl.textContent = ''; };
+    reset();
+    const moonAt = (tt) => { const w = Math.sqrt(GM / RM ** 3), a = moonA + w * tt; return { x: Math.cos(a) * RM, y: -Math.sin(a) * RM, vx: -Math.sin(a) * RM * w, vy: -Math.cos(a) * RM * w }; };
+    bar.querySelector('[data-a]').onclick = (e) => { auto = !auto; e.target.classList.toggle('on', auto); cv.focus(); };
+    bar.querySelector('[data-t]').onclick = (e) => { warp = warp === 1 ? 4 : 1; e.target.textContent = `Time ×${warp}`; cv.focus(); };
+    bar.querySelector('[data-r]').onclick = () => { reset(); cv.focus(); };
+    cv.addEventListener('keydown', (e) => { if (['Space'].includes(e.code)) e.preventDefault(); keys.add(e.code); tip.style.display = 'none'; if (e.code === 'KeyT' && !e.repeat) bar.querySelector('[data-t]').click(); if (['KeyA', 'KeyD', 'KeyW'].includes(e.code) && auto) { auto = false; bar.querySelector('[data-a]').classList.remove('on'); } });
+    cv.addEventListener('keyup', (e) => keys.delete(e.code)); cv.addEventListener('blur', () => keys.clear()); cv.addEventListener('click', () => cv.focus());
+    // The mark: what she lacks of the way she should be going (the game's test pilot, in two dimensions).
+    const lack = () => { const m = moonAt(t), ax = m.x - s.x, ay = m.y - s.y, d = Math.hypot(ax, ay), want = Math.min(CRUISE, Math.sqrt(2 * PUSH * 0.62 * Math.max(0, d - CAP * 0.75)) + CAPV * 0.5); return { x: (ax / d) * want + m.vx - s.vx, y: (ay / d) * want + m.vy - s.vy }; };
+    const ahead = () => { let x = s.x, y = s.y, vx = s.vx, vy = s.vy, best = 1e9, bx = 0, by = 0, mx = 0, my = 0; const pts = []; for (let i = 0; i < 400; i++) { const h = 0.1, r = Math.hypot(x, y), k = -GM / r ** 3; vx += k * x * h; vy += k * y * h; x += vx * h; y += vy * h; if (r < 30) break; if (i % 3 === 0) pts.push(x, y); const m = moonAt(t + i * h), dd = Math.hypot(m.x - x, m.y - y); if (dd < best) { best = dd; bx = x; by = y; mx = m.x; my = m.y; } } return { pts, best, bx, by, mx, my }; };
+    let last = performance.now();
+    function frame(now) {
+      const real = Math.min(0.05, (now - last) / 1000); last = now;
+      const on = (k) => keys.has(k) ? 1 : 0, L = lack(), ll = Math.hypot(L.x, L.y);
+      let turn = on('KeyD') - on('KeyA'), burn = !!on('KeyW');
+      if (auto && !done) { const want = Math.atan2(L.x, -L.y); let e = want - s.a; e = Math.atan2(Math.sin(e), Math.cos(e)); turn = Math.max(-1, Math.min(1, e * 3)); burn = ll > 2.5 && Math.abs(e) < 0.15; }
+      if (!auto && (burn || turn)) warp = Math.min(warp, 1), bar.querySelector('[data-t]').textContent = `Time ×${warp}`;
+      for (let n = 0; n < warp; n++) {
+        const dt = real; s.w += (turn * 1.8 - s.w) * Math.min(1, dt * 6); s.a += s.w * dt;
+        const r = Math.hypot(s.x, s.y), k = -GM / r ** 3; let ax = k * s.x, ay = k * s.y;
+        if (burn && s.fuel > 0 && !done) { ax += Math.sin(s.a) * PUSH; ay -= Math.cos(s.a) * PUSH; s.fuel = Math.max(0, s.fuel - dt * 0.012); }
+        s.vx += ax * dt; s.vy += ay * dt; s.x += s.vx * dt; s.y += s.vy * dt; t += dt;
+        const m = moonAt(t);
+        if (!done && Math.hypot(m.x - s.x, m.y - s.y) < CAP && Math.hypot(m.vx - s.vx, m.vy - s.vy) < CAPV) { done = true; auto = false; sayEl.textContent = `In orbit round the moon after ${Math.round(t)} s, with ${Math.round(s.fuel * 100)}% fuel left. Start again to try once more.`; }
+        if (r < 30) { done = true; sayEl.textContent = 'She fell onto the giant. Start again.'; }
+      }
+      if (done) { const m = moonAt(t); s.x = m.x + 12; s.y = m.y; s.vx = m.vx; s.vy = m.vy; }
+      const Wc = cv.clientWidth, Hc = cv.clientHeight; if (cv.width !== Wc) { cv.width = Wc; cv.height = Hc; }
+      const sc = Math.min(Wc, Hc) / 2 / 270, X = (v) => Wc / 2 + v * sc, Y = (v) => Hc / 2 + v * sc;
+      g.fillStyle = '#04100c'; g.fillRect(0, 0, Wc, Hc);
+      g.strokeStyle = '#17382f'; g.lineWidth = 1; g.beginPath(); g.arc(X(0), Y(0), 120 * sc, 0, 7); g.stroke();
+      g.strokeStyle = '#2f7f86'; g.beginPath(); g.arc(X(0), Y(0), RM * sc, 0, 7); g.stroke();
+      g.fillStyle = '#d2783c'; g.beginPath(); g.arc(X(0), Y(0), 30 * sc, 0, 7); g.fill();
+      const m = moonAt(t); g.fillStyle = '#7ff3ff'; g.beginPath(); g.arc(X(m.x), Y(m.y), 7, 0, 7); g.fill(); g.font = '600 13px system-ui'; g.fillText('Moon', X(m.x) + 10, Y(m.y) - 8);
+      const A = ahead();
+      if (!done) {
+        g.strokeStyle = '#4fd27a'; g.lineWidth = 2; g.beginPath(); for (let i = 0; i < A.pts.length; i += 2) g.lineTo(X(A.pts[i]), Y(A.pts[i + 1])); g.stroke();
+        g.strokeStyle = '#ffd27a'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(A.bx), Y(A.by)); g.lineTo(X(A.mx), Y(A.my)); g.stroke(); g.setLineDash([]); g.beginPath(); g.arc(X(A.mx), Y(A.my), 5, 0, 7); g.stroke();
+      }
+      // her, and the mark
+      g.save(); g.translate(X(s.x), Y(s.y)); g.rotate(s.a);
+      if (burn && s.fuel > 0 && !done) { g.fillStyle = '#9fdcff'; g.beginPath(); g.moveTo(-4, 8); g.lineTo(4, 8); g.lineTo(0, 22 + Math.random() * 5); g.fill(); }
+      g.fillStyle = '#fff'; g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 8); g.lineTo(-7, 8); g.fill(); g.restore();
+      if (!done && ll > 2.5) { const L2 = Math.min(70, 18 + ll * 1.2), ux = L.x / ll, uy = L.y / ll; g.strokeStyle = '#7ff3ff'; g.fillStyle = '#7ff3ff'; g.lineWidth = 3; const x0 = X(s.x) + ux * 14, y0 = Y(s.y) + uy * 14, x1 = X(s.x) + ux * L2, y1 = Y(s.y) + uy * L2; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); const a = Math.atan2(uy, ux); g.beginPath(); g.moveTo(x1 + Math.cos(a) * 8, y1 + Math.sin(a) * 8); g.lineTo(x1 + Math.cos(a + 2.4) * 8, y1 + Math.sin(a + 2.4) * 8); g.lineTo(x1 + Math.cos(a - 2.4) * 8, y1 + Math.sin(a - 2.4) * 8); g.fill(); }
+      // the line of words
+      let line = '';
+      if (!done) { const fx = Math.sin(s.a), fy = -Math.cos(s.a), al = (fx * L.x + fy * L.y) / (ll || 1); line = ll <= 2.5 ? 'On course: wait (T for faster time)' : al > 0.97 ? 'Hold W' : 'Turn to the mark (A D)'; if (auto) line = 'Autopilot: ' + line.replace(' (A D)', '').replace('Hold W', 'pushing'); }
+      g.fillStyle = '#000a'; g.fillRect(Wc / 2 - 190, 10, 380, 30); g.fillStyle = ll <= 2.5 ? '#4fd27a' : '#7ff3ff'; g.font = '700 15px system-ui'; g.textAlign = 'center'; g.fillText(done ? 'In orbit' : line, Wc / 2, 31); g.textAlign = 'start';
+      stage.querySelector('.m').textContent = done ? '0' : `${Math.round(A.best)} km`;
+      stage.querySelector('.l').textContent = done ? '0' : `${Math.round(ll)} m/s`;
+      stage.querySelector('.f').textContent = `${Math.round(s.fuel * 100)}%`;
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  },
+};
+// Shared storyboard page code, inlined into each docs/storyboards/*.html by its build script.
+// Shared storyboard page: steps (with optional live screens), clickable questions, and a Send my answers bar.
+// Needs: STEPS, QUESTIONS, BOARD (the name answers are saved under), and optionally LIVE { key(stage) }.
+function buildBoard() {
+  const main = document.querySelector('main');
+  const draw = (el, fn, pad) => { const sc = new Scene(), ex = []; fn(sc, ex); sc.extras.push(...ex); requestAnimationFrame(() => drawScene(el, sc, pad)); };
+  STEPS.forEach((s, i) => {
+    const el = document.createElement('section'); el.className = 'step' + (s.live ? ' live' : '');
+    el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.html ?? '<canvas></canvas>'}</div>`;
+    main.appendChild(el);
+    if (s.scene) draw(el.querySelector('canvas'), s.scene, { padTop: 50, padBottom: 30 });
+    if (s.live && typeof LIVE !== 'undefined') LIVE[s.live](el.querySelector('.stage'));
+  });
+  const picks = {}, notes = {};
+  QUESTIONS.forEach((q, qi) => {
+    const el = document.createElement('section'); el.className = 'step wide q';
+    el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini">${o.html ?? '<canvas></canvas>'}</div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note for this question (optional)"></textarea>`;
+    main.appendChild(el);
+    el.querySelectorAll('.opt').forEach((o, k) => {
+      if (q.opts[k].scene) draw(o.querySelector('canvas'), q.opts[k].scene, { padTop: 20, padBottom: 14 });
+      o.onclick = () => { picks[qi] = k; el.querySelectorAll('.opt').forEach((x, j) => x.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+    });
+    el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+  });
+  const send = document.createElement('section'); send.className = 'step wide sendbox';
+  send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+  main.appendChild(send);
+  const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+  const letter = (k) => String.fromCharCode(65 + k);
+  function bar() {
+    const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+    const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] != null ? letter(picks[i]) : '?'}`).join(', ');
+    send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+    send.querySelector('button').disabled = !all;
+    sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+    sticky.querySelector('a')?.addEventListener('click', (e) => { e.preventDefault(); send.scrollIntoView({ behavior: 'smooth' }); });
+  }
+  bar();
+  send.querySelector('button').onclick = async () => {
+    const st = send.querySelector('.st');
+    const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letter(picks[i]), choice: q.opts[picks[i]].t, note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+    const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+    try {
+      const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+    } catch {
+      try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+      catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+      st.className = 'st warn';
+    }
+  };
+  document.querySelectorAll('canvas[data-cube]').forEach((c) => cubeIcon(c, c.dataset.cube, 34));
+}
+const BOARD_CSS = `
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+`;
+
+buildBoard();</script></body></html>
