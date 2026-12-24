@@ -1,0 +1,37 @@
+{
+  "board": "flight-guide",
+  "answers": [
+    {
+      "question": "How should the mark look on the window?",
+      "pick": "B",
+      "choice": "An arrow round the cross",
+      "note": ""
+    },
+    {
+      "question": "How much should it tell you?",
+      "pick": "A",
+      "choice": "The mark and the bar only",
+      "note": "actually i have an idea on the push... i dont want the bar at the bottom , I have the crosshair it will be a cross in the begning, to set everything up correctly the corss needs to point in the direction of the mark and the cros arms need to be extended to the arms of the mark. the arms will indicate how much push should i apply. when I apply push the crosshair will extend from the center the more v i apply "
+    },
+    {
+      "question": "Should the mark show on the map too?",
+      "pick": "A",
+      "choice": "Yes, an arrow at her",
+      "note": ""
+    },
+    {
+      "question": "What should the autopilot cost?",
+      "pick": "C",
+      "choice": "12,000 cr",
+      "note": ""
+    },
+    {
+      "question": "How should the autopilot fly?",
+      "pick": "C",
+      "choice": "You choose each trip",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-24T17:31:48.637Z"
+}

@@ -77,6 +77,18 @@ describe('the mothership and the station as saved', () => {
   });
 });
 
+describe('her parts as saved', () => {
+  it('a journey from before there was an autopilot has none', () => {
+    const j = journeyOf();
+    j.her.hold = 2;
+    const o = JSON.parse(new TextDecoder().decode(encodeJourney(j))) as { her: Record<string, number> };
+    delete o.her.autopilot;
+    expect(decodeJourney(new TextEncoder().encode(JSON.stringify(o))).her).toMatchObject({ hold: 2, autopilot: 0 });
+    j.her.autopilot = 1;
+    expect(decodeJourney(encodeJourney(j)).her.autopilot).toBe(1);
+  });
+});
+
 describe('her hold and her tank', () => {
   it('goods over the limit can go to the station, and no more comes in than fits', () => {
     const hold = new Cargo(T.voyage.hold), dock = new Cargo(Infinity), shuttle = new Cargo(40_000);

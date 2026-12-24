@@ -59,7 +59,7 @@ export const ROOMS: readonly RoomData[] = [
       { kind: 'counter', u: 0, v: 9.2, w: 5.4, d: 1, h: 0.95, c: STEEL, top: BRASS },
       { kind: 'box', u: -1.6, v: 9.2, y: 0.95, w: 0.5, d: 0.4, h: 0.35, c: 0xb8642c, soft: true }, { kind: 'box', u: 1.4, v: 9.2, y: 0.95, w: 0.9, d: 0.3, h: 0.1, c: 0x8a929e, soft: true },
       { kind: 'shelf', u: 0, v: 11.6, w: 7, face: 'out', goods: 'tools' },
-      { kind: 'crate', u: -7.7, v: 10.8, c: 0x5f7d95 }, { kind: 'crate', u: -6.7, v: 11.1, c: 0xb8642c }, { kind: 'crate', u: 7.6, v: 11, c: 0x8a7a3c },
+      { kind: 'crate', u: -7.7, v: 10.8, c: 0x5f7d95 }, { kind: 'crate', u: -6.7, v: 11.1, c: 0xb8642c }, { kind: 'crate', u: 7.6, v: 11.4, c: 0x8a7a3c },
     ],
   },
   {

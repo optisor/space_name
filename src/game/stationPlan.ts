@@ -64,7 +64,7 @@ export function footOf(t: Stand): { hx: number; hz: number } | { r: number } | n
 /** What there is to work with in the rooms: where it is looked at. */
 export const HOLO = { u: 0, v: 5.4, r: 1.15 } as const;
 export const PART_SPOTS = PART_IDS.map((part, i) => ({ part, u: -7.35, v: 1.9 + i * 1.95 }));
-export const HER_SPOTS = (Object.keys(HER_PARTS) as HerPart[]).map((part, i) => ({ part, u: 7.2, v: 2.2 + i * 2.35 }));
+export const HER_SPOTS = (Object.keys(HER_PARTS) as HerPart[]).map((part, i) => ({ part, u: 7.2, v: 1.5 + i * 2.1 }));
 
 function solidsOf(things: readonly Stand[], at: (t: Stand) => Flat): { rects: Rect[]; posts: Post[] } {
   const rects: Rect[] = [], posts: Post[] = [];

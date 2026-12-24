@@ -85,7 +85,7 @@ Parts 1 and 2. Rulings, open to change:
 - **Your ship's door** is the lit ladder at the shuttle that flies next: E there undocks. Esc, once the mouse is free,
   opens the quick list as Tab does; Tab or Esc closes it again.
 - **The trader's counter** opens only what can be sold. **The workshop** has no list: a shuttle's five parts lie on
-  benches on the left, the mothership's four on the right, with prices. E at the mechanic lays out the parts of
+  benches on the left, the mothership's five on the right, with prices. E at the mechanic lays out the parts of
   another of your shuttles; the one they are for hangs in light over the middle.
 - **Counters never shut:** the trader and the mechanic keep hours, the scales and the benches do not.
 - **The station's clock** is the journey's; a journey begins at 09:00. Time goes by while you walk there, second by

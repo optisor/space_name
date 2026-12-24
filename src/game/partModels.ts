@@ -29,6 +29,12 @@ export function herPartModel(part: HerPart, m: ModelMaterials): THREE.Group {
     } else if (part === 'engine') {
       put(new THREE.CylinderGeometry(0.3, 0.85, 1.1, 20, 1), DARK);
       put(new THREE.CylinderGeometry(0.42, 0.42, 0.5, 16), GOLD, 0, 0.75);
+    } else if (part === 'autopilot') {
+      // A box that thinks, with the ring it steers by standing on it.
+      put(new THREE.BoxGeometry(1.2, 0.9, 0.8), DARK);
+      put(new THREE.BoxGeometry(0.9, 0.5, 0.05), 0x5f7d95, 0, 0.05, 0.4);
+      put(new THREE.BoxGeometry(0.08, 0.4, 0.08), GOLD, 0, 0.6);
+      put(new THREE.TorusGeometry(0.3, 0.05, 8, 28), CYAN, 0, 1.05);
     } else {
       put(new THREE.TorusGeometry(0.7, 0.14, 10, 28), GOLD, 0, 0.8);
       put(new THREE.TorusGeometry(0.5, 0.05, 8, 28), CYAN, 0, 0.8);

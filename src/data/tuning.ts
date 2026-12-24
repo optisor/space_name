@@ -105,6 +105,9 @@ export const TUNING = {
     tug: 1200,               // s the station's tug takes to bring her home
     saveEvery: 5,            // s between saves on the way
     sunLift: 0.21,           // rad the sun stands over the plane of the orbits
+    cruise: [1.6, 0.7] as number[],     // km/s the guide closes on the target at, at most: any world, and the giant
+    saveShare: 0.5,          // share of that the autopilot keeps to when saving fuel
+    onCourse: 0.05,          // km/s of push still needed, under which she is on course
     stepSeen: 0.1,           // s of a picture at most
   },
   // The lander's loading port (logistics design, 1): a chute on a short post beside the lander, part of it.
