@@ -196,7 +196,7 @@ export class Bay {
     this.box(2.8, 1, 0.8, DESK_AT.x, 0.5, DESK_AT.z, 0x3a414c, { cast: true });
     const scr = this.box(1.5, 0.85, 0.08, DESK_AT.x, 1.65, DESK_AT.z + 0.1, 0x1f6f86, { glow: true });
     scr.rotation.x = -0.12;
-    this.label('Sell ore', '', DESK_AT.x, 2.6, DESK_AT.z, 1.6, this.scene);
+    this.sign('Sell ore', '', DESK_AT.x, 2.23, DESK_AT.z + 0.1, 1.5, this.scene, { yaw: Math.PI });
     // The mule, whose jets are sold.
     this.mule.root.position.set(MULE_AT.x, 0, MULE_AT.z);
     this.mule.root.rotation.y = 0.5;
@@ -237,31 +237,49 @@ export class Bay {
     this.herModel.root.traverse((o) => (o.castShadow = false));
   }
 
-  /** A sign that always faces you. */
-  private label(text: string, under: string, x: number, y: number, z: number, w: number, to: THREE.Object3D, colour = '#e6edf3'): void {
+  /**
+   * A sign, a thin board that stays as it hangs: its middle at (x, y, z), turned by `yaw` (0 faces +z) and leant back by
+   * `lean`. `hung`: from the ceiling on two rods, and written on both sides.
+   */
+  private sign(text: string, under: string, x: number, y: number, z: number, w: number, to: THREE.Object3D, o: { yaw?: number; lean?: number; hung?: boolean; colour?: string } = {}): void {
     const c = document.createElement('canvas'), g = c.getContext('2d');
     c.width = 512;
     c.height = under ? 176 : 100;
     if (g) {
-      g.fillStyle = 'rgba(13,16,26,.82)';
-      g.beginPath();
-      g.roundRect(0, 0, c.width, c.height, 24);
-      g.fill();
+      g.fillStyle = '#141a26';
+      g.fillRect(0, 0, c.width, c.height);
+      g.strokeStyle = '#3a4360';
+      g.lineWidth = 6;
+      g.strokeRect(3, 3, c.width - 6, c.height - 6);
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillStyle = colour;
+      g.fillStyle = o.colour ?? '#e6edf3';
       g.font = "700 58px 'Work Sans', system-ui, sans-serif";
-      g.fillText(text, 256, 52, 490);
+      g.fillText(text, 256, 52, 480);
       g.fillStyle = '#ffd27a';
       g.font = "600 54px 'Work Sans', system-ui, sans-serif";
-      if (under) g.fillText(under, 256, 124, 490);
+      if (under) g.fillText(under, 256, 124, 480);
     }
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true }));
-    o.scale.set(w, (w * c.height) / c.width, 1);
-    o.position.set(x, y, z);
-    to.add(o);
+    const map = new THREE.CanvasTexture(c), h = (w * c.height) / c.width, thick = Math.min(0.06, w * 0.03), s = new THREE.Group();
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3a414c, roughness: 0.7 }), face = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+    s.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, thick), steel));
+    for (const turn of o.hung ? [0, Math.PI] : [0]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), face);
+      m.rotation.y = turn;
+      m.position.z = (thick / 2 + 0.004) * (turn ? -1 : 1);
+      s.add(m);
+    }
+    const up = HALL.height - y - h / 2;
+    if (o.hung) for (const k of [-0.4, 0.4]) {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, up, 6), steel);
+      rod.position.set(k * w, h / 2 + up / 2, 0);
+      s.add(rod);
+    }
+    s.rotation.set(-(o.lean ?? 0), o.yaw ?? 0, 0, 'YXZ');
+    s.position.set(x, y, z);
+    to.add(s);
   }
 
   /** The ships, the mule's jets and the signs as they are now. */
@@ -270,10 +288,8 @@ export class Bay {
     g.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
+        if (o.material instanceof THREE.MeshBasicMaterial) o.material.map?.dispose();
         (o.material as THREE.Material).dispose();
-      } else if (o instanceof THREE.Sprite && o.material !== this.dotMat) {
-        o.material.map?.dispose();
-        o.material.dispose();
       }
     });
     g.clear();
@@ -290,8 +306,8 @@ export class Bay {
       m.position.set(p.x, 0.05, p.z);
       g.add(pad, m);
       const top = (s?.wrecked ? S.height * 0.8 : S.height) + 0.9;
-      if (!s) this.label(S.name, credits(S.price), p.x, top, p.z, 2.6, g);
-      else this.label(S.name, s.wrecked ? 'Wrecked' : s === b.fleet.flying ? 'Flies next' : 'Yours', p.x, top, p.z, 2.6, g, s === b.fleet.flying ? '#4fd27a' : '#e6edf3');
+      if (!s) this.sign(S.name, credits(S.price), p.x, top, p.z, 2.6, g, { hung: true });
+      else this.sign(S.name, s.wrecked ? 'Wrecked' : s === b.fleet.flying ? 'Flies next' : 'Yours', p.x, top, p.z, 2.6, g, { hung: true, colour: s === b.fleet.flying ? '#4fd27a' : '#e6edf3' });
     }
     // A ring on every part there is to better, seen from near.
     for (const t of this.plan.targets) {
@@ -303,15 +319,15 @@ export class Bay {
     }
     this.mule.setJets(b.jets);
     const R = RACK_AT;
-    RACK.forEach((col, i) => col.forEach((id, j) => this.label(credits(itemOffer(b, id).cost!), '', R.x + 0.5, R.y[j] + 0.09, R.z + i * R.step, 0.62, g, '#ffd27a')));
+    RACK.forEach((col, i) => col.forEach((id, j) => this.sign(credits(itemOffer(b, id).cost!), '', R.x + 0.465, R.y[j] - 0.03, R.z + i * R.step, 0.6, g, { yaw: Math.PI / 2, colour: '#ffd27a' })));
     const C = CRATES_AT;
-    BUILD_KINDS.forEach((k, i) => this.label(credits(machineOffer(b, k).cost!), '', C.x - 1.1, C.y[i % 2] + 0.02, C.z + Math.floor(i / 2) * C.step, 0.95, g, '#ffd27a'));
+    BUILD_KINDS.forEach((k, i) => this.sign(credits(machineOffer(b, k).cost!), '', C.x - 1.02, C.y[i % 2] - 0.07, C.z + Math.floor(i / 2) * C.step, 0.9, g, { yaw: -Math.PI / 2, colour: '#ffd27a' }));
     for (const part of Object.keys(HER_AT) as (keyof typeof HER_AT)[]) {
       const o = herOffer(b, part);
-      this.label(HER_PARTS[part].name, o.cost === null ? 'The best' : credits(o.cost), HER_AT[part], 2.75, HER_Z, 1.7, g);
+      this.sign(HER_PARTS[part].name, o.cost === null ? 'The best' : credits(o.cost), HER_AT[part], 0.42, HER_Z + 1.12, 1.5, g, { lean: 0.6 });
     }
     const j = jetsOffer(b);
-    this.label('Mule jets', j.cost === null ? 'The best' : credits(j.cost), MULE_AT.x, 2.5, MULE_AT.z, 1.7, g);
+    this.sign('Mule jets', j.cost === null ? 'The best' : credits(j.cost), MULE_AT.x, 2.6, MULE_AT.z, 1.7, g, { yaw: 0.7, hung: true });
     const full = Math.ceil(Math.min(1, this.host.cargoKg() / herFrame(b.her).hold) * this.herModel.boxes.length - 1e-6);
     this.herModel.boxes.forEach((o, i) => (o.visible = i < full));
     this.renderer.shadowMap.needsUpdate = true;
@@ -326,8 +342,8 @@ export class Bay {
     this.box(wide, tall, 0.06, B.x + B.gap - wide / 2, y, z, 0x2b313b);
     this.box(own, tall, 0.06, B.jobs + B.gap - own / 2, y, z, 0x23423f);
     this.box(wide, 0.08, 0.3, B.x + B.gap - wide / 2, y + tall / 2 + 0.55, z - 0.2, 0xffd9a0, { glow: true });
-    this.label('Work', '', B.x + B.gap - wide / 2, y + tall / 2 + 0.24, z - 0.1, 1.5, this.scene);
-    this.label('Your work', '', B.jobs + B.gap - own / 2, y + tall / 2 + 0.24, z - 0.1, 1.5, this.scene);
+    this.sign('Work', '', B.x + B.gap - wide / 2, y + tall / 2 + 0.22, z, 1.5, this.scene, { yaw: Math.PI });
+    this.sign('Your work', '', B.jobs + B.gap - own / 2, y + tall / 2 + 0.22, z, 1.5, this.scene, { yaw: Math.PI });
     for (const kind of ['card', 'job'] as const) for (let n = 0; n < CARDS[kind]; n++) {
       const canvas = document.createElement('canvas'), at = cardSpot(kind, n);
       canvas.width = CARD_PX.w;
