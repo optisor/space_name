@@ -16,7 +16,7 @@ The mothership had roll (Q E), a push back (S) and small pushes to the sides, bu
 - **From the seat** you see the nose jets in front of the windows. From outside (V) you see them all.
 - **A soft hiss** while any small jet fires. It is quieter than the engine.
 - **S is a real brake.** Nose jets push her back at 2.5 m/s², a quarter of a full engine. It burns fuel at the engine's rate for the push it gives, as the small pushes already do.
-- **F turns her tail-first.** She turns herself until her nose points at the orange cross (the brake mark: opposite to how she moves against the target). Then the line says "Tail-first: hold W to brake". Any turn key takes the turn back to you. Press F again to stop it.
+- **F turns her tail-first.** She turns herself until her nose points at the orange cross (the brake mark: opposite to how she moves against the target). Then the line says "Tail-first: hold W to brake". A turn key (A D, ↑ ↓) takes the turn back to you; rolling does not. Press F again to stop it.
 - **Roll** stays on Q E, now with jets you can see.
 
 ## Her keys
