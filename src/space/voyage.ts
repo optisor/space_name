@@ -11,6 +11,9 @@ export type Mode = 'dock' | 'fly' | 'arrive' | 'orbit';
 export interface Hands { engine: boolean; pitch: number; yaw: number; roll: number; side: number; up: number; back: boolean }
 export const NO_HANDS: Readonly<Hands> = { engine: false, pitch: 0, yaw: 0, roll: 0, side: 0, up: 0, back: false };
 
+/** Which small jets fire now, and how hard: each −1 to 1, the sign the way she is pushed or turned (0 when none). */
+export interface Jets { retro: number; side: number; up: number; pitch: number; yaw: number; roll: number }
+
 /** As it is saved. `at`: the world she circles, or the station; `safe`: where she was last, for a ship that was lost. */
 export interface VoyageRecord {
   mode: 'dock' | 'fly' | 'orbit';
@@ -24,12 +27,13 @@ export interface VoyageRecord {
   safe: { at: string; fuel: number };
 }
 
-/** Something to be told: she arrived, she hit a world, the tug brought her home, the clock is normal again. */
-export type VoyageEvent = { kind: 'arrived'; at: Body } | { kind: 'hit'; at: Body } | { kind: 'tug' } | { kind: 'fast'; at: Body } | { kind: 'slow' };
+/** Something to be told: she arrived, she hit a world, the tug brought her home, the clock is normal again, F's turn is done. */
+export type VoyageEvent = { kind: 'arrived'; at: Body } | { kind: 'hit'; at: Body } | { kind: 'tug' } | { kind: 'fast'; at: Body } | { kind: 'slow' } | { kind: 'flipped' };
 
 const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), D = new THREE.Vector3(), M = new THREE.Matrix4(), Q = new THREE.Quaternion();
 const ZERO = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const ease = (k: number) => k * k * (3 - 2 * k);
+const clamp1 = (x: number) => Math.max(-1, Math.min(1, x));
 
 /**
  * The mothership under way (space flight design, part 2): docked at the station, flying free under every pull there is,
@@ -52,6 +56,12 @@ export class Voyage {
   tug: number | null = null;
   safe: { at: string; fuel: number };
   burning = false;
+  /** Set by every step(); all 0 unless she flies and there is fuel. */
+  readonly jets: Jets = { retro: 0, side: 0, up: 0, pitch: 0, yaw: 0, roll: 0 };
+  /** F's turn is under way. */
+  flipping = false;
+  /** How much her turn rate is still changing about each axis, −1 to 1. */
+  private readonly turning = new THREE.Vector3();
   /** 0 to 1 of the way into orbit or to the dock. */
   played = 0;
   /** The way ahead with the engine off. */
@@ -111,8 +121,16 @@ export class Voyage {
     this.warp = 1;
     this.burning = false;
     this.rate.set(0, 0, 0);
+    this.flipping = false;
+    this.quiet();
     this.left.clear();
     this.hold();
+  }
+
+  /** No small jet fires. */
+  private quiet(): void {
+    const j = this.jets;
+    j.retro = j.side = j.up = j.pitch = j.yaw = j.roll = 0;
   }
 
   /** Where she is on her circle or at the dock, at this moment. */
@@ -181,6 +199,17 @@ export class Voyage {
     if (this.mode === 'fly') this.warp = V.warps[(V.warps.indexOf(this.warp) + 1) % V.warps.length];
   }
 
+  /** Starts F's turn tail-first, or stops it if under way. False, and nothing starts, if she hardly moves against the target. */
+  flip(): boolean {
+    if (this.flipping) {
+      this.flipping = false;
+      return true;
+    }
+    if (this.mode !== 'fly' || velAt(this.target, this.time, B).distanceTo(this.v) < 0.002) return false;
+    this.flipping = true;
+    return true;
+  }
+
   callTug(): void {
     if (this.mode === 'fly' && this.tug === null) this.tug = V.tug;
   }
@@ -205,6 +234,7 @@ export class Voyage {
 
   /** `dt` s of the player's time. Moves the journey's clock on; what happened, or null. */
   step(dt: number, k: Readonly<Hands>): VoyageEvent | null {
+    this.quiet();
     if (this.mode === 'arrive') return this.arriving(dt);
     if (this.mode !== 'fly') return null;
     this.turn(dt, k);
@@ -213,7 +243,7 @@ export class Voyage {
     if ((this.burning || k.side || k.up || k.back) && this.warp > 1) this.warp = 1;
     const push = D.set(0, 0, 0), m = this.weight;
     if (this.fuel > 0) {
-      push.set(k.side * V.side, k.up * V.side, (k.back ? V.side : 0) - (this.burning ? accel(m, this.frame.push) : 0));
+      push.set(k.side * V.side, k.up * V.side, (k.back ? V.retro : 0) - (this.burning ? accel(m, this.frame.push) : 0));
       this.fuel = Math.max(0, this.fuel - (push.length() / accel(m, this.frame.push)) * burnOf(this.frame.push) * dt);
       push.applyQuaternion(this.q);
     }
@@ -235,7 +265,33 @@ export class Voyage {
       this.warp = 1;
       say ??= { kind: 'slow' };
     }
+    if (this.fuel > 0) this.fire(k);
+    // Told when nothing else is to be told.
+    if (say === null && this.flipping && this.flipIsDone()) {
+      this.flipping = false;
+      say = { kind: 'flipped' };
+    }
     return say;
+  }
+
+  private fire(k: Readonly<Hands>): void {
+    const j = this.jets, t = this.turning;
+    j.retro = k.back ? 1 : 0;
+    j.side = k.side;
+    j.up = k.up;
+    j.pitch = t.x;
+    j.yaw = t.y;
+    j.roll = t.z;
+  }
+
+  /** The way of the orange cross, in her frame: against how she moves next to the target. */
+  private brakeWay(out: THREE.Vector3): THREE.Vector3 {
+    return velAt(this.target, this.time, out).sub(this.v).applyQuaternion(Q.copy(this.q).invert());
+  }
+
+  private flipIsDone(): boolean {
+    const l = this.brakeWay(A);
+    return Math.atan2(Math.hypot(l.x, l.y), -l.z) < V.flipDone && Math.abs(this.rate.x) < 0.02 && Math.abs(this.rate.y) < 0.02;
   }
 
   private mustSlow(): boolean {
@@ -248,9 +304,23 @@ export class Voyage {
 
   private turn(dt: number, k: Readonly<Hands>): void {
     const e = 1 - Math.exp(-dt * V.turnEase), r = this.rate;
-    r.x += (k.pitch * V.turn[0] - r.x) * e;
-    r.y += (k.yaw * V.turn[0] - r.y) * e;
-    r.z += (k.roll * V.turn[1] - r.z) * e;
+    let pitch = k.pitch, yaw = k.yaw;
+    // A pitch or yaw key takes the turn back.
+    if (pitch || yaw) this.flipping = false;
+    else if (this.flipping) {
+      const l = this.brakeWay(A);
+      yaw = clamp1(Math.atan2(-l.x, -l.z) * 2);
+      pitch = clamp1(Math.atan2(l.y, Math.hypot(l.x, l.z)) * 2);
+    }
+    const x = pitch * V.turn[0], y = yaw * V.turn[0], z = k.roll * V.turn[1];
+    r.x += (x - r.x) * e;
+    r.y += (y - r.y) * e;
+    r.z += (z - r.z) * e;
+    const still = (wanted: number, now: number, most: number) => {
+      const c = clamp1((wanted - now) / (most * 0.25));
+      return Math.abs(c) < 0.05 ? 0 : c;
+    };
+    this.turning.set(still(x, r.x, V.turn[0]), still(y, r.y, V.turn[0]), still(z, r.z, V.turn[1]));
     this.q.multiply(Q.set((r.x * dt) / 2, (r.y * dt) / 2, (r.z * dt) / 2, 1).normalize()).normalize();
   }
 
@@ -301,6 +371,7 @@ export class Voyage {
     this.warp = 1;
     this.tug = null;
     this.burning = false;
+    this.flipping = false;
     this.rate.set(0, 0, 0);
     posAt(b, this.time, A);
     this.p0.subVectors(this.p, A);
@@ -361,6 +432,8 @@ export class Voyage {
     this.v.fromArray(r.v);
     this.q.fromArray(r.q).normalize();
     this.rate.set(0, 0, 0);
+    this.flipping = false;
+    this.quiet();
     this.tug = r.tug;
     this.safe = { ...r.safe };
     this.sinceLook = Infinity;

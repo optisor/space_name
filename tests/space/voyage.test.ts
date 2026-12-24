@@ -23,6 +23,19 @@ const near = (y: Voyage, id: string, far: number, speed: number) => {
   return b;
 };
 
+/** Flying far from everything, with the moon as her target. */
+const free = (): Voyage => {
+  const y = new Voyage([], () => 0);
+  y.leave();
+  y.p.y += 1e5;
+  return y;
+};
+const nose = (y: Voyage) => new THREE.Vector3(0, 0, -1).applyQuaternion(y.q);
+/** Gives her `speed` km/s against the target, the way `way` points in her frame. */
+const going = (y: Voyage, way: THREE.Vector3, speed = 0.1) => velAt(y.target, y.time, y.v).addScaledVector(way.clone().normalize().applyQuaternion(y.q), speed);
+/** rad from her nose to the orange cross: against how she moves next to the target. */
+const offCross = (y: Voyage) => nose(y).angleTo(velAt(y.target, y.time, v3()).sub(y.v));
+
 describe('the mothership under way', () => {
   it('begins at the station with a full tank, and drifts off when she leaves, without being caught again', () => {
     const y = new Voyage([], () => 0, 100);
@@ -164,5 +177,74 @@ describe('the mothership under way', () => {
     expect(z.mode).toBe('dock');
     expect(() => voyageRecord({ ...r, fuel: 1e9 })).toThrow();
     expect(() => voyageRecord({ ...r, p: [1, 2, null] })).toThrow();
+  });
+  it('brakes with the nose jets on S', () => {
+    const y = free(), z = free(), back = new THREE.Vector3(0, 0, 1).applyQuaternion(y.q);
+    run(y, 1, 0.05, { ...NO_HANDS, back: true });
+    run(z, 1);
+    const more = y.v.clone().sub(z.v).dot(back);
+    expect(more).toBeGreaterThan(V.retro * 0.9);
+    expect(more).toBeLessThan(V.retro * 1.1);
+    expect([y.jets.retro, z.jets.retro]).toEqual([1, 0]);
+    expect(y.fuel).toBeLessThan(z.fuel);
+  });
+  it('says which small jets fire: a turning one only while her turn speeds up or slows', () => {
+    const y = free();
+    y.step(0.05, { ...NO_HANDS, side: -1, up: 1, yaw: 1 });
+    expect([y.jets.side, y.jets.up, y.jets.pitch, y.jets.roll]).toEqual([-1, 1, 0, 0]);
+    expect(y.jets.yaw).toBeGreaterThan(0);
+    run(y, 5, 0.05, { ...NO_HANDS, yaw: 1 });
+    expect(y.jets.yaw).toBe(0);
+    y.step(0.05, NO_HANDS);
+    expect(y.jets.yaw).toBeLessThan(0);
+    y.step(0.05, { ...NO_HANDS, pitch: -1, roll: 1 });
+    expect(y.jets.pitch).toBeLessThan(0);
+    expect(y.jets.roll).toBeGreaterThan(0);
+  });
+  it('fires no jet with an empty tank, or at the dock', () => {
+    const k = { ...NO_HANDS, pitch: 1, yaw: 1, roll: 1, side: 1, up: 1, back: true }, none = { retro: 0, side: 0, up: 0, pitch: 0, yaw: 0, roll: 0 };
+    const y = free();
+    y.fuel = 0;
+    y.step(0.05, k);
+    expect(y.jets).toEqual(none);
+    y.fuel = 100;
+    y.step(0.05, k);
+    y.place('station');
+    expect(y.jets).toEqual(none);
+    y.step(0.05, k);
+    expect(y.jets).toEqual(none);
+  });
+  it('turns herself tail-first on F, onto the orange cross, and says when it is done', () => {
+    for (const way of [new THREE.Vector3(0, 0, -1), new THREE.Vector3(0.3, 0.6, 0.7), new THREE.Vector3(-1, -0.2, -0.4), new THREE.Vector3(0, 1, 0)]) {
+      const y = free();
+      going(y, way);
+      expect(y.flip()).toBe(true);
+      expect(y.flipping).toBe(true);
+      let done = false;
+      for (let t = 0; t < 20 && !done; t += 0.05) done = y.step(0.05, NO_HANDS)?.kind === 'flipped';
+      expect(done).toBe(true);
+      expect(y.flipping).toBe(false);
+      expect(offCross(y)).toBeLessThan(0.05);
+    }
+  });
+  it('gives the turn back on a pitch or yaw key, not on roll, and F again stops it', () => {
+    const y = free();
+    going(y, new THREE.Vector3(0, 0, -1));
+    y.flip();
+    y.step(0.05, { ...NO_HANDS, roll: 1 });
+    expect(y.flipping).toBe(true);
+    y.step(0.05, { ...NO_HANDS, yaw: 1 });
+    expect(y.flipping).toBe(false);
+    y.flip();
+    expect(y.flip()).toBe(true);
+    expect(y.flipping).toBe(false);
+  });
+  it('does not flip when she hardly moves against the target, or is not flying', () => {
+    const y = free();
+    velAt(y.target, y.time, y.v);
+    expect(y.flip()).toBe(false);
+    expect(y.flipping).toBe(false);
+    const z = new Voyage([], () => 0);
+    expect(z.flip()).toBe(false);
   });
 });

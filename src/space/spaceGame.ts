@@ -200,6 +200,7 @@ export class SpaceGame {
       this.game.save();
     }
     if (!e) return;
+    if (e.kind === 'flipped') return;
     if (e.kind === 'fast') this.cockpit.tell(`Too fast for ${e.at.R ? 'orbit' : 'the dock'}: get under ${Math.round(e.at.capV * 1000)} m/s`, 2.5);
     else if (e.kind === 'slow') this.cockpit.tell('Back to normal time', 2.5);
     else {
