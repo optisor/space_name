@@ -1,7 +1,7 @@
 # Contracts
 
 Date: 2026-12-24
-Status: designed
+Status: built (2026-12-24)
 Storyboard: [contracts-mockup.html](../storyboards/contracts-mockup.html), answers in
 [contracts.json](../storyboards/answers/contracts.json). Builds on [ships-and-money.md](ships-and-money.md) and
 [space-flight.md](space-flight.md).
@@ -89,3 +89,19 @@ People and more rooms are a later feature. Everything the answers don't settle i
 - A building is seen when it stands, and stays.
 - Both rescues, with a crash and a death on the way.
 - Save and reload in every state; a save from before has an empty record.
+
+## Settled while building
+
+- What becomes the client's: the panels, batteries, poles and lamps inside the mark (20 m round a solar field, 25 m round
+  a pad). Other machines there stay yours. The client's cannot be taken back or moved.
+- A panel between two masts lets no wire through. When everything stands but is not joined, the work's line says that a
+  power pole joins them.
+- A machine may stand up to 150 m from the shuttle, as before. The map lands you 34 to 60 m from a mark, so land at the
+  one you want to build at; two marks may be too far apart for one landing.
+- A new journey has one panel and one battery, enough for the first solar field, and no lamps. A first pad needs lamps
+  bought at the station.
+- The miner has no weight on the mule. If you board first, they walk on to the shuttle. Taking off without them leaves
+  them waiting where they stand.
+- A miner who was in a cave when the game was left stands on the ground above it afterwards.
+- The wreck of work that is handed over or given up is gone the next time that world is opened.
+- A world missing from the table in `src/data/worlds.ts` gets no cards.

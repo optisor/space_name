@@ -97,7 +97,10 @@ export class GroundWork {
         // In the bed, behind the middle.
         f.put(m.x + Math.sin(m.heading) * 0.35, m.y + T.gear.muleShape.body, m.z + Math.cos(m.heading) * 0.35);
         f.yaw = m.heading;
-      } else if (h.ready(f.x, f.z)) f.step(dt, j.miner === 'walks' && h.walking() ? pl : null, this.env, h.solid);
+      } else if (h.ready(f.x, f.z)) {
+        // With you in the shuttle already, they come on to it.
+        f.step(dt, j.miner !== 'walks' ? null : h.walking() ? pl : ship, this.env, h.solid);
+      }
       j.at = { x: f.x, z: f.z };
       if (j.miner !== 'waits' && ship && Math.hypot(ship.x - f.x, ship.z - f.z) <= C.minerAboard) {
         j.miner = 'shuttle';

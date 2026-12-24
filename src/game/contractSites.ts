@@ -75,8 +75,10 @@ export function builtAt(base: Base, w: Work, at: XZ, ground: (x: number, z: numb
       const of = (kind: string, most: number) => Math.min(most, near.filter((m) => m.kind === kind && net.get(m.id) === n).length), s = of('solar', w.solar), b = of('battery', w.battery);
       if (s + b > solar + battery) [solar, battery] = [s, b];
     }
-    const done = solar >= w.solar && battery >= w.battery;
-    return { done, text: done ? 'It stands' : `${solar} of ${w.solar} panels, ${battery} of ${w.battery} batteries wired together`, ids: done ? all(C.field) : [] };
+    const done = solar >= w.solar && battery >= w.battery, stand = (kind: string, most: number) => Math.min(most, near.filter((m) => m.kind === kind).length), s = stand('solar', w.solar), b = stand('battery', w.battery);
+    // A panel between two masts lets no wire through: said, or it looks as if nothing was built.
+    const text = done ? 'It stands' : s >= w.solar && b >= w.battery ? 'not all wired together: a power pole joins them' : `${s} of ${w.solar} panels, ${b} of ${w.battery} batteries`;
+    return { done, text, ids: done ? all(C.field) : [] };
   }
   if (w.kind !== 'pad') return { done: false, text: '', ids: [] };
   const n = w.size, x0 = Math.round(at.x) - n / 2, z0 = Math.round(at.z) - n / 2, h: number[] = [];

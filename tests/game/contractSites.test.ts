@@ -62,7 +62,7 @@ describe('building for others', () => {
     const s1 = add(b, 'solar', 100, 100), s2 = add(b, 'solar', 100, 112), t = add(b, 'battery', 108, 100);
     expect(see().done).toBe(false);
     expect(b.addWire(s1, t)).toBe(true);
-    expect(see()).toMatchObject({ done: false, text: '1 of 2 panels, 1 of 1 batteries wired together' });
+    expect(see()).toMatchObject({ done: false, text: 'not all wired together: a power pole joins them' });
     b.addWire(s2, t);
     expect(see().done).toBe(true);
     expect(see().ids.sort()).toEqual([s1, s2, t]);
@@ -140,6 +140,14 @@ describe('the rescue of a miner', () => {
     w.g.docked();
     expect(w.j.miner).toBe('aboard');
     expect(Contracts.missing(w.j, [])).toBeNull();
+  });
+  it('comes on to the shuttle when you are aboard already', () => {
+    const w = found();
+    w.g.use();
+    w.setWalking(false);
+    w.setShip({ x: w.f.x + 25, y: 0, z: w.f.z });
+    w.run(12);
+    expect(w.j.miner).toBe('shuttle');
   });
   it('rides on the mule', () => {
     const w = found();
