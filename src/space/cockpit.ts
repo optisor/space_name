@@ -1,5 +1,8 @@
+import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import { el, setText } from '../game/dom';
+import { cruiseOf, need, ON_COURSE, type Need } from './guide';
+import { crossArm, Given, markArm, turnArrow } from './mark';
 import { posAt, velAt, type Body, type P3 } from './system';
 import type { Seen, SpaceView } from './spaceView';
 import type { Voyage } from './voyage';
@@ -30,6 +33,13 @@ export const KEY_CARD: readonly { keys: string[]; what: string }[] = [
   { keys: ['Esc'], what: 'Pause' },
 ];
 
+/** The crosshair with arms reaching `x` px sideways and `y` px up and down. */
+const cross = (x: number, y: number) => `M-${x} 0H-8M8 0H${x}M0 -${y}V-7M0 7V${y}`;
+/** The crosshair's own arms, and the same shape as it is drawn at rest. */
+const ARM_X = 22, ARM_Y = 16, PLAIN = 'M-22 0h14M8 0h14M0 -16v9M0 7v9';
+/** px from the crosshair to where the turn arrow starts, and its length at a quarter turn. */
+const TURN_FROM = 30, TURN_LONG = 44;
+
 /** What the autopilot is called in each way of flying. */
 export const AUTO_NAME = { fast: 'Autopilot: fast', save: 'Autopilot: saving fuel' } as const;
 
@@ -47,6 +57,11 @@ export class Cockpit {
   private readonly nose: SVGElement;
   private readonly going: SVGElement;
   private readonly brake: SVGElement;
+  private readonly push: SVGElement;
+  private readonly turn: SVGElement;
+  /** The push she needs, kept from one look to the next, and the push given towards it. */
+  private readonly lack: Need = { dir: new THREE.Vector3(), size: 0 };
+  private readonly given = new Given();
   private readonly marks = new Map<Body, Mark>();
   private readonly markBox: HTMLElement;
   private readonly map: CanvasRenderingContext2D | null;
@@ -87,7 +102,11 @@ export class Cockpit {
       return g;
     };
     const ring = 'M10 0A10 10 0 1 1 -10 0A10 10 0 1 1 10 0';
-    this.nose = mark('sp-nose', 'M-22 0h14M8 0h14M0 -16v9M0 7v9');
+    // Before the crosshair, so that its white arms grow over them.
+    this.push = mark('sp-push', '');
+    this.turn = mark('sp-turn', '');
+    this.push.style.display = this.turn.style.display = 'none';
+    this.nose = mark('sp-nose', PLAIN);
     this.going = mark('sp-going', `${ring}M0 -10v-8M-10 0h-8M10 0h8`, 'going');
     this.brake = mark('sp-brake', `${ring}M-7 -7l14 14M7 -7l-14 14`, 'brake');
     this.markBox = el('div', 'sp-marks', r);
@@ -136,6 +155,7 @@ export class Cockpit {
   }
 
   setBodies(bodies: readonly Body[]): void {
+    this.forget();
     this.markBox.replaceChildren();
     this.marks.clear();
     for (const b of bodies) {
@@ -147,6 +167,12 @@ export class Cockpit {
       button.onclick = () => this.onTarget(b);
       this.marks.set(b, { button, far: el('small', '', button), shown: '' });
     }
+  }
+
+  /** The push given and the world she was being pushed off belong to the flying that is over. */
+  private forget(): void {
+    this.given.value = 0;
+    this.lack.off = null;
   }
 
   /** A line over the window for a while. */
@@ -163,7 +189,10 @@ export class Cockpit {
     this.root.classList.toggle('film', film);
     this.advice(y);
     // No key card over the film.
-    if (film) return this.closeKeys();
+    if (film) {
+      this.forget();
+      return this.closeKeys();
+    }
     const to = y.target, a = posAt(to, y.time, this.a), v = velAt(to, y.time, this.b), dx = a.x - y.p.x, dy = a.y - y.p.y, dz = a.z - y.p.z, d = Math.hypot(dx, dy, dz);
     // On the glass. The nose is far ahead of her, so it stands still in the window.
     const e = y.q, nx = -2 * (e.x * e.z + e.w * e.y), ny = -2 * (e.y * e.z - e.w * e.x), nz = -(1 - 2 * (e.x * e.x + e.y * e.y));
@@ -171,6 +200,7 @@ export class Cockpit {
     const rx = y.v.x - v.x, ry = y.v.y - v.y, rz = y.v.z - v.z, moving = Math.hypot(rx, ry, rz) > 0.002;
     this.put(this.going, view, rx, ry, rz, moving);
     this.put(this.brake, view, -rx, -ry, -rz, moving);
+    this.guide(dt, y, view, nx, ny, nz);
     this.places(y, view);
     // The screens.
     const s = this.shipLines, l = this.toLines, c = y.closing(), w = y.way, near = Math.max(0, w.near - to.R);
@@ -198,6 +228,39 @@ export class Cockpit {
     const s = view.see(x, y, z, this.seen), show = on && !s.back;
     g.style.display = show ? '' : 'none';
     if (show) g.setAttribute('transform', `translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`);
+  }
+
+  /** The turn arrow, or the mark on the crosshair once her nose is near the push she needs. */
+  private guide(dt: number, y: Voyage, view: SpaceView, nx: number, ny: number, nz: number): void {
+    const n = need(y, cruiseOf(y, this.auto ?? 'fast'), this.lack), on = n.size < ON_COURSE;
+    this.given.step(dt, y.burning, y.push, on);
+    const d = n.dir, angle = Math.acos(Math.max(-1, Math.min(1, d.x * nx + d.y * ny + d.z * nz)));
+    const share = on ? 0 : turnArrow(angle), marked = !on && share === 0, given = marked ? this.given.value : 0;
+    this.nose.firstElementChild!.setAttribute('d', given ? cross(+crossArm(given, n.size, ARM_X).toFixed(1), +crossArm(given, n.size, ARM_Y).toFixed(1)) : PLAIN);
+    // Both sit at the crosshair, and go where it does.
+    const at = view.see(nx, ny, nz, this.seen), x = at.x, v = at.y, gone = at.back;
+    this.push.style.display = marked && !gone ? '' : 'none';
+    this.turn.style.display = share > 0 && !gone ? '' : 'none';
+    if (gone) return;
+    const place = `translate(${x.toFixed(1)} ${v.toFixed(1)})`;
+    if (marked) {
+      const arm = markArm(given + n.size).toFixed(1);
+      this.push.setAttribute('transform', place);
+      this.push.firstElementChild!.setAttribute('d', cross(+arm, +arm));
+    } else if (share > 0) {
+      const s = view.see(d.x, d.y, d.z, this.seen);
+      let ux = s.x - x, uy = s.y - v;
+      if (s.back) {
+        // Behind: its picture is mirrored through the middle. Point at the nearest edge on its side.
+        const bx = view.width / 2 - s.x, by = view.height / 2 - s.y;
+        const sideways = Math.abs(bx) * view.height >= Math.abs(by) * view.width;
+        ux = sideways ? (bx < 0 ? -1 : 1) : 0;
+        uy = sideways ? 0 : Math.sign(by);
+      }
+      const end = (TURN_FROM + TURN_LONG * share).toFixed(1);
+      this.turn.setAttribute('transform', `${place} rotate(${((Math.atan2(uy, ux) * 180) / Math.PI).toFixed(1)})`);
+      this.turn.firstElementChild!.setAttribute('d', `M${TURN_FROM} 0H${end}M${end} 0l-8 -6M${end} 0l-8 6`);
+    }
   }
 
   private places(y: Voyage, view: SpaceView): void {
@@ -335,6 +398,23 @@ export class Cockpit {
     x.lineTo(-6, 5);
     x.lineTo(-6, -5);
     x.fill();
+    x.restore();
+    // The push she needs, from her.
+    const { dir, size } = this.lack;
+    if (size < ON_COURSE || !(dir.x || dir.z)) return;
+    const long = 14 + (26 * (markArm(size) - 16)) / 44;
+    x.save();
+    x.translate(X(y.p.x), Y(y.p.z));
+    x.rotate(Math.atan2(dir.z, dir.x));
+    x.strokeStyle = '#7ff3ff';
+    x.lineWidth = 2;
+    x.beginPath();
+    x.moveTo(0, 0);
+    x.lineTo(long, 0);
+    x.moveTo(long - 6, -4);
+    x.lineTo(long, 0);
+    x.lineTo(long - 6, 4);
+    x.stroke();
     x.restore();
   }
 }
