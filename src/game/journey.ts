@@ -6,6 +6,7 @@ import type { SavedDrop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
 import { Base } from './base';
 import { Cargo } from './cargo';
+import { Contracts } from './contracts';
 import { bodyFrom, bodyJSON, Crew, type Body } from './crew';
 import { itemToJSON, packIdsIn } from './equipment';
 import { Fleet } from './fleet';
@@ -62,6 +63,8 @@ export interface JourneyRecord {
   stock: Kit;
   her: HerSteps;
   jets: number;
+  /** The work for others: stars, and what was taken on. */
+  contracts: Contracts;
   /** Why the journey is over, or null; when the last of the crew died it is over too. */
   ended: string | null;
 }
@@ -116,7 +119,7 @@ function counts<K extends string>(j: unknown, keys: readonly K[], out: Record<K,
 export function encodeJourney(r: JourneyRecord): Uint8Array {
   return text({
     ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), market: r.market.toJSON(), fleet: r.fleet.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
-    oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
+    contracts: r.contracts.toJSON(), oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
   });
 }
 
@@ -140,7 +143,7 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
       fleet: o.fleet === undefined ? Fleet.start() : Fleet.fromJSON(o.fleet), 
       stock: o.stock === undefined ? SMALL_KIT() : counts(o.stock, BUILD_KINDS, NO_KIT(), () => 1e6),
       her: o.her === undefined ? NO_STEPS() : counts(o.her, HER_PART_IDS, NO_STEPS(), (k) => HER_PARTS[k].cost.length),
-      jets: o.jets === undefined ? MULE_JETS_FITTED : Math.min(MAX_MULE_JETS, Math.max(0, Math.round(num(o.jets)))), ended: typeof o.ended === 'string' ? o.ended : null,
+      jets: o.jets === undefined ? MULE_JETS_FITTED : Math.min(MAX_MULE_JETS, Math.max(0, Math.round(num(o.jets)))), ended: typeof o.ended === 'string' ? o.ended : null, contracts: Contracts.fromJSON(o.contracts),
     };
     // Every pack an item refers to is owned, and is in one place.
     const owned = new Set(r.gear.packs.map((p) => p.id));

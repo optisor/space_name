@@ -65,6 +65,7 @@ import { builderScreenState, takeAllText, type BuilderScreenState, type BuilderS
 import { BuilderView } from './builderView';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
+import { Contracts } from './contracts';
 import { Cargo } from './cargo';
 import { Cockpit, clampLook, type ScreenId } from './cockpit';
 import { SCREEN_IDS } from './cockpitLayout';
@@ -848,6 +849,7 @@ export class GameSession {
     this.ship = j.ship;
     this.fleet = j.fleet;
     this.ended = j.ended;
+    this.contracts = j.contracts;
     this.refit(false);
     this.oxygen = j.oxygen;
     this.shipAir = j.shipAir;
@@ -890,6 +892,8 @@ export class GameSession {
   }
   /** What lies at the station. */
   station = new Cargo(Infinity);
+  /** The work for others (contracts design). */
+  contracts = new Contracts();
   /** Money, and what the station pays. */
   market = new Market(0);
   private voyage = new Voyage([], () => 0);
@@ -5691,7 +5695,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, contracts: this.contracts, ended: this.ended,
     });
   }
 
