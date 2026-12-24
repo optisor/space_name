@@ -1,0 +1,25 @@
+{
+  "board": "mothership-flight",
+  "answers": [
+    {
+      "question": "Which mothership?",
+      "pick": "A",
+      "choice": "A. Long spine (recommended)",
+      "note": ""
+    },
+    {
+      "question": "What do you see from your seat? (the buttons in step 2 switch it)",
+      "pick": "A",
+      "choice": "A. Window and three screens (recommended)",
+      "note": ""
+    },
+    {
+      "question": "What about the waiting, on a trip of five to ten minutes?",
+      "pick": "A",
+      "choice": "A. You may let time run faster while you drift (recommended)",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-24T09:52:48.083Z"
+}

@@ -3,7 +3,7 @@
 Date: 2026-12-24
 Status: draft, waiting for approval
 Storyboards: [space-flight-mockup.html](../storyboards/space-flight-mockup.html) (answered),
-[mothership-flight-mockup.html](../storyboards/mothership-flight-mockup.html) (three questions open).
+[mothership-flight-mockup.html](../storyboards/mothership-flight-mockup.html) (answered).
 Builds on [flight.md](flight.md).
 
 ## Who does what
@@ -31,7 +31,9 @@ Builds on [flight.md](flight.md).
 | Flying | It drifts, no help. Real orbital dynamics, from the cockpit, with instruments |
 | Where the shuttle lands | On the mothership's map, from orbit |
 | Her hold | 400 t, ten full shuttles |
-| Her look | Weight spread so that it makes sense |
+| Her look | The long spine, about 135 m: engine, tanks, cargo and crew in one line, weight spread evenly round it |
+| The cockpit | A window and three screens |
+| The waiting | Time may run faster while she drifts |
 | Asteroid field | Loose rocks to see. Close to the field, going on station plays by itself; then the shuttle and the landing, as at a world |
 | Cost | She has a tank of her own |
 | The station | Close enough, docking plays by itself |
@@ -52,6 +54,8 @@ Builds on [flight.md](flight.md).
 - **On the screens:** the way ahead drawn on a map of the orbits, how near you will pass and when, how long until you
   must brake; cargo, weight, push and what the fuel is still good for.
 - V shows her from outside.
+- T runs time 4 or 16 times faster while she drifts. The engine only works at normal time, and time goes back to normal
+  by itself before you have to brake.
 
 ## Weight
 
