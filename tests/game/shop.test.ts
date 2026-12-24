@@ -41,7 +41,7 @@ describe('the shop', () => {
       expect(state() !== was).toBe(ok);
     }
     // All the steps there are, and no more.
-    expect(b.her).toEqual({ hold: 3, tank: 3, engine: 3, bay: 3 });
+    expect(b.her).toEqual({ hold: 3, tank: 3, engine: 3, bay: 3, autopilot: 1 });
     expect(b.jets).toBe(3);
     expect(b.fleet.whole).toHaveLength(HER_MOST.places);
     expect(b.fleet.get(1)!.parts).toMatchObject({ engine: 3, steering: 1, legs: 0 });
@@ -128,9 +128,11 @@ describe('a new journey', () => {
 
 describe('the mothership made better', () => {
   it('each step does what it says', () => {
-    const V = T.voyage, f = herFrame({ hold: 1, tank: 2, engine: 1, bay: 3 });
-    expect(f).toEqual({ hold: V.hold + 200_000, tank: V.fuel * 1.5, push: V.push * 1.2, places: 5 });
-    for (const p of HER_PART_IDS) expect(HER_PARTS[p].cost).toHaveLength(3);
+    const V = T.voyage, f = herFrame({ ...NO_STEPS(), hold: 1, tank: 2, engine: 1, bay: 3 });
+    expect(f).toEqual({ hold: V.hold + 200_000, tank: V.fuel * 1.5, push: V.push * 1.2, places: 5, autopilot: false });
+    for (const p of HER_PART_IDS) expect(HER_PARTS[p].cost).toHaveLength(p === 'autopilot' ? 1 : 3);
+    expect(HER_PARTS.autopilot.cost).toEqual([12_000]);
+    expect(herFrame({ ...NO_STEPS(), autopilot: 1 }).autopilot).toBe(true);
   });
   it('flies as it was made: more push, burning more for it, and a full bigger tank at the dock', () => {
     const y = new Voyage([], () => 100), z = new Voyage([], () => 100, 0, HER_MOST), go = { engine: true, pitch: 0, yaw: 0, roll: 0, side: 0, up: 0, back: false };

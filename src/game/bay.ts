@@ -218,6 +218,11 @@ export class Bay {
       mesh(g, new THREE.TorusGeometry(0.5, 0.05, 8, 28), 0x7ff3ff, 0.8);
       this.box(0.2, 0.2, 0.2, 0, 0, 0, 0x474e5a, {}, g);
     });
+    stand(HER_AT.autopilot, (g) => {
+      mesh(g, new THREE.BoxGeometry(1.2, 0.9, 0.8), 0x474e5a);
+      mesh(g, new THREE.TorusGeometry(0.3, 0.05, 8, 28), 0x7ff3ff, 0.8);
+      this.box(0.08, 0.4, 0.08, 0, 0.6, 0, 0xc8a040, {}, g);
+    });
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh && o.parent !== this.scene && !(o.material as THREE.Material).transparent) o.castShadow = o.receiveShadow = true;
     });

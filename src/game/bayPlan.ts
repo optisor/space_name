@@ -27,7 +27,7 @@ export const RACK: readonly (readonly ItemId[])[] = [
 ];
 export const RACK_AT = { x: -HALL.x + 0.6, z: 1.5, step: 1.5, y: [0.35, 1.15, 1.95], size: 0.62 } as const;
 export const CRATES_AT = { x: HALL.x - 1.1, z: -12, step: 2.5, y: [0.3, 2.35], size: 1.7 } as const;
-export const HER_AT: Readonly<Record<HerPart, number>> = { hold: -9, tank: -3, engine: 3, bay: 9 };
+export const HER_AT: Readonly<Record<HerPart, number>> = { hold: -9, tank: -3, engine: 3, bay: 9, autopilot: 15 };
 export const HER_Z = -18.2;
 export const MULE_AT = { x: -25, z: -13.5 } as const;
 export const DESK_AT = { x: 7, z: 14.8 } as const;

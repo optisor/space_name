@@ -27,16 +27,17 @@ export const ITEM_PRICES: Readonly<Record<ItemId, number>> = {
 export const JET_PRICES: readonly number[] = [300, 900, 2500];
 
 /** What can be bettered on the mothership, in steps (ships and money design, "The mothership"). */
-export type HerPart = 'hold' | 'tank' | 'engine' | 'bay';
+export type HerPart = 'hold' | 'tank' | 'engine' | 'bay' | 'autopilot';
 export const HER_PARTS: Readonly<Record<HerPart, { name: string; about: string; cost: readonly number[] }>> = {
   hold: { name: 'Her hold', about: '200 t more', cost: [2500, 6000, 12_000] },
   tank: { name: 'Her tank', about: '25% more fuel', cost: [2000, 5000, 10_000] },
   engine: { name: 'Her engine', about: '20% more push', cost: [2000, 5000, 10_000] },
   bay: { name: 'Her bay', about: 'Room for one more shuttle', cost: [1000, 2500, 5000] },
+  autopilot: { name: 'Her autopilot', about: 'Flies her trips by herself', cost: [12_000] },
 };
 export const HER_PART_IDS = Object.keys(HER_PARTS) as HerPart[];
 export type HerSteps = Record<HerPart, number>;
-export const NO_STEPS = (): HerSteps => ({ hold: 0, tank: 0, engine: 0, bay: 0 });
+export const NO_STEPS = (): HerSteps => ({ hold: 0, tank: 0, engine: 0, bay: 0, autopilot: 0 });
 
 /** What the mothership is, with what was bought for her. */
 export interface HerFrame {
@@ -48,9 +49,11 @@ export interface HerFrame {
   push: number;
   /** Shuttles she has room for. */
   places: number;
+  /** She can fly her trips by herself. */
+  autopilot: boolean;
 }
 export const herFrame = (s: Readonly<HerSteps>): HerFrame => {
   const V = T.voyage;
-  return { hold: V.hold + 200_000 * s.hold, tank: V.fuel * (1 + 0.25 * s.tank), push: V.push * (1 + 0.2 * s.engine), places: 2 + s.bay };
+  return { hold: V.hold + 200_000 * s.hold, tank: V.fuel * (1 + 0.25 * s.tank), push: V.push * (1 + 0.2 * s.engine), places: 2 + s.bay, autopilot: s.autopilot >= 1 };
 };
-export const HER_MOST = herFrame({ hold: 3, tank: 3, engine: 3, bay: 3 });
+export const HER_MOST = herFrame({ hold: 3, tank: 3, engine: 3, bay: 3, autopilot: 1 });
