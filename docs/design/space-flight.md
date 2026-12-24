@@ -1,0 +1,88 @@
+# Space flight: the station, the mothership and the shuttle
+
+Date: 2026-12-24
+Status: draft, waiting for approval
+Storyboards: [space-flight-mockup.html](../storyboards/space-flight-mockup.html) (answered),
+[mothership-flight-mockup.html](../storyboards/mothership-flight-mockup.html) (three questions open).
+Builds on [flight.md](flight.md).
+
+## Who does what
+
+- **Station:** where a journey begins and cargo goes home to. Trade, upgrades and contracts come there later.
+- **Mothership:** your moving home. You fly her between the station and the worlds. The crew you don't use stays aboard,
+  and everything you mine goes to her.
+- **Shuttle:** the lander the game has now. Down, and back up to her, as often as you like.
+
+## The round
+
+1. The mothership is docked at the station. Press W to leave.
+2. Fly her to a world, from the cockpit, under real gravity.
+3. Close enough and slow enough, going into orbit plays by itself.
+4. In orbit her screen opens, as today: the map, the stores, what the shuttle takes. Release the shuttle and land it.
+5. Climb away: she picks the shuttle up, as today. The load goes to her hold. Go down again, or leave orbit.
+6. Fly back. Close enough to the station, docking plays by itself. Unload and fill the tank.
+
+## Answers this follows
+
+| Question | Answer |
+|---|---|
+| Around the first star | All seven worlds the game has now |
+| A trip | 5 to 10 minutes |
+| Flying | It drifts, no help. Real orbital dynamics, from the cockpit, with instruments |
+| Where the shuttle lands | On the mothership's map, from orbit |
+| Her hold | 400 t, ten full shuttles |
+| Her look | Weight spread so that it makes sense |
+| Asteroid field | Loose rocks to see. Close to the field, going on station plays by itself; then the shuttle and the landing, as at a world |
+| Cost | She has a tank of her own |
+| The station | Close enough, docking plays by itself |
+
+## Orbits
+
+- Every world pulls on her all the time. Worlds, moons and the station run on circles. Nothing is on rails but them.
+- **The system is small, the forces are real.** With real distances a trip takes days. So worlds are 10 to 120 km
+  across and hundreds of km apart, with the gravity on the ground the game has now.
+- Tried in the sketch with a simple pilot, one giant and its neighbours: station to the calm moon 5 to 6 minutes, back
+  with 120 t in 7.5 minutes. The other worlds and all seven together still have to be tuned to 5 to 10 minutes.
+- Turning stops by itself when you let go (she has wheels for that). Moving never does.
+- **Too fast?** You fly past. **Into a world?** That ends the journey for the ship; a warning shows the way ends there.
+
+## The instruments
+
+- **In the window:** where the nose points, where you are going, where to point to brake, the target.
+- **On the screens:** the way ahead drawn on a map of the orbits, how near you will pass and when, how long until you
+  must brake; cargo, weight, push and what the fuel is still good for.
+- V shows her from outside.
+
+## Weight
+
+- Empty 700 t, fuel 700 t, hold 400 t. Heavier means less push and less reach.
+- The push goes through the middle of the weight. Cargo is loaded evenly round the axis; the shuttle docks on the nose.
+- The tank is filled at the station, or with fuel from a fuel maker brought up by the shuttle.
+- **Empty tank:** call a tug from the station. It takes 20 minutes and brings you home.
+
+## What changes for a saved journey
+
+- Bases, holes, crew, stores and the shuttle stay as they are. The mothership begins at the station, or in orbit of the
+  world you are on.
+- More than 400 t in the stores already: all of it is kept, and unloaded at the station the first time you dock.
+- **The sky on each world changes:** its sun, planets and moons become the ones you can fly to. Day length, weather and
+  where the bases stand stay.
+- Bases keep working while you fly.
+
+## Parts
+
+1. **The system and the sky:** seven worlds, one star, one station, their orbits; the skies on the ground match.
+2. **Flying her:** the cockpit, the instruments, gravity, leaving, going into orbit, docking.
+3. **The round:** the new mothership, 400 t, her tank, the station's store, the tug, old journeys joined.
+4. **The asteroid field**, and all seven worlds flown there and back.
+
+Later, each with its own storyboard: trade, upgrades and contracts at the station; ships to buy; other stars; walking
+about inside.
+
+## Tests
+
+- A test pilot flies from the station to every world and back, empty and full, in 5 to 10 minutes on one tank.
+- The map's way ahead and the way she really flies agree.
+- Cargo adds up through ground, shuttle, mothership and station, and through every save.
+- An old journey opens with everything in it.
+- In the running game on a real graphics card: the whole round, with no stutter when a world comes near.
