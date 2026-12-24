@@ -1,11 +1,17 @@
 import { spaceAction, type SpaceAction } from '../data/keys';
+import { HER_PARTS } from '../data/prices';
 import type { Parts, ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { EngineSound } from '../game/engineSound';
-import { called, Cockpit } from './cockpit';
+import { credits } from '../game/trade';
+import { AUTO_NAME, called, Cockpit } from './cockpit';
+import { Autopilot } from './guide';
 import { SpaceView } from './spaceView';
 import type { Body } from './system';
 import type { Hands, Voyage } from './voyage';
+
+/** The keys that fly her: any of them takes her back from the autopilot. */
+const FLYING: ReadonlySet<SpaceAction> = new Set(['engine', 'back', 'left', 'right', 'up', 'down', 'noseUp', 'noseDown', 'noseLeft', 'noseRight', 'rollLeft', 'rollRight', 'flip']);
 
 /** What the ship under way needs of the game. */
 export interface SpaceHost {
@@ -35,6 +41,7 @@ export class SpaceGame {
   private readonly sound = new EngineSound();
   private readonly held = new Set<SpaceAction>();
   private readonly hands: Hands = { engine: false, pitch: 0, yaw: 0, roll: 0, side: 0, up: 0, back: false };
+  private auto: Autopilot | null = null;
   private shown = false;
   private flying = false;
   private paused = false;
@@ -107,6 +114,7 @@ export class SpaceGame {
   /** The keys let go of her; the picture stays. */
   stop(): void {
     this.flying = false;
+    this.fliesItself(null);
     this.held.clear();
     this.sound.set(0, true);
     this.cockpit.closeKeys();
@@ -144,6 +152,28 @@ export class SpaceGame {
     return false;
   }
 
+  /** The autopilot flies her in this way, or with null her keys do. */
+  private fliesItself(mode: Autopilot['mode'] | null): void {
+    this.auto = mode && new Autopilot(mode);
+    this.cockpit.auto = mode;
+  }
+
+  private takeBack(): void {
+    this.fliesItself(null);
+    this.cockpit.tell('Autopilot off: you fly', 2.5);
+  }
+
+  /** P or O: the autopilot takes her, changes its way, or at the same key again lets her go. */
+  private askAuto(mode: Autopilot['mode']): void {
+    const y = this.game.voyage();
+    if (!y.frame.autopilot) return this.cockpit.tell(`The autopilot is sold at the station: ${credits(HER_PARTS.autopilot.cost[0])}`, 3);
+    if (this.auto?.mode === mode) return this.takeBack();
+    // A tail-first turn under way would go on over its hands.
+    y.flipping = false;
+    this.fliesItself(mode);
+    this.cockpit.tell(AUTO_NAME[mode], 2.5);
+  }
+
   private readonly down = (e: KeyboardEvent): void => {
     if (!this.shown) return;
     if (this.view.docks) {
@@ -167,9 +197,12 @@ export class SpaceGame {
     // The keys still held from braking do not end it: a new press does.
     if (y.mode === 'arrive') return void (a !== 'engine' && this.skip());
     this.held.add(a);
+    if (this.auto && FLYING.has(a)) this.takeBack();
     if (a === 'target') y.next(e.shiftKey ? -1 : 1);
     else if (a === 'outside') this.outside = !this.outside;
     else if (a === 'help') this.cockpit.toggleKeys();
+    else if (a === 'autoFast') this.askAuto('fast');
+    else if (a === 'autoSave') this.askAuto('save');
     else if (a === 'flip') {
       if (!y.flip()) this.cockpit.tell('She hardly moves against the target: nothing to brake', 2.5);
       else if (y.flipping) this.cockpit.tell('Turning her tail-first. A turn key takes over', 2.5);
@@ -202,7 +235,9 @@ export class SpaceGame {
     k.side = on('right') - on('left');
     k.up = on('up') - on('down');
     k.back = !!on('back');
-    const e = y.step(dt, k);
+    const e = y.step(dt, this.auto ? this.auto.look(y) : k);
+    // There: going into orbit or docking plays by itself.
+    if (y.mode !== 'fly') this.fliesItself(null);
     // A small jet hisses, quieter than the engine. Her jets keep their last values while she is not stepped.
     const jetsOn = !this.paused && y.mode === 'fly' && Object.values(y.jets).some((v) => Math.abs(v) > 0.05);
     this.sound.set(y.burning ? 0.8 : jetsOn ? 0.18 : 0, !this.outside && y.mode === 'fly');

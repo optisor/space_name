@@ -24,9 +24,14 @@ export const KEY_CARD: readonly { keys: string[]; what: string }[] = [
   { keys: ['V'], what: 'Outside view' },
   { keys: ['T'], what: 'Faster time' },
   { keys: ['G'], what: "Call the station's tug" },
+  { keys: ['P'], what: 'Autopilot: fast (once bought)' },
+  { keys: ['O'], what: 'Autopilot: saving fuel (once bought)' },
   { keys: ['H'], what: 'Show or hide this card' },
   { keys: ['Esc'], what: 'Pause' },
 ];
+
+/** What the autopilot is called in each way of flying. */
+export const AUTO_NAME = { fast: 'Autopilot: fast', save: 'Autopilot: saving fuel' } as const;
 
 interface Line { row: HTMLElement; value: HTMLElement }
 interface Mark { button: HTMLButtonElement; far: HTMLElement; shown: string }
@@ -244,6 +249,9 @@ export class Cockpit {
     }
   }
 
+  /** The way the autopilot flies her, or null: the line says so in place of what to do. */
+  auto: keyof typeof AUTO_NAME | null = null;
+
   /** What to do now, in a line. */
   private advice(y: Voyage): void {
     let text = this.toldFor > 0 ? this.told : '', warn = false;
@@ -256,6 +264,10 @@ export class Cockpit {
         warn = false;
       } else if (y.fuel <= 0) text = 'The tank is empty. Press G: the station sends a tug, 20 minutes';
       else if (hit) text = `This way ends on ${hit.name} in ${clock(y.way.hitIn)}`;
+      else if (this.auto) {
+        text = AUTO_NAME[this.auto];
+        warn = false;
+      }
       else if (c.brake < 0 && c.speed > y.target.capV * 0.7) text = 'Brake: nose on the orange cross, hold W';
       else if (y.onCourse && c.brake < 25) text = 'Turn round now: nose on the orange cross';
       else {

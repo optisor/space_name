@@ -49,6 +49,8 @@ export const SPACE_KEYS = {
   outside: ['KeyV'],
   time: ['KeyT'],
   tug: ['KeyG'],
+  autoFast: ['KeyP'],
+  autoSave: ['KeyO'],
   help: ['KeyH'],
 } as const;
 

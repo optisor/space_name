@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { SPACE_KEYS, spaceAction, type SpaceAction } from '../../src/data/keys';
 import { Cockpit, KEY_CARD } from '../../src/space/cockpit';
 import { SpaceGame, type SpaceHost } from '../../src/space/spaceGame';
-import type { Voyage } from '../../src/space/voyage';
+import { Voyage, type Hands } from '../../src/space/voyage';
+import { herFrame, NO_STEPS } from '../../src/data/prices';
+import { Autopilot } from '../../src/space/guide';
+import { bodyOf } from '../../src/space/system';
 
 const sound = vi.hoisted(() => vi.fn());
 vi.mock('../../src/game/engineSound', () => ({ EngineSound: class { set = sound; } }));
@@ -27,6 +30,7 @@ vi.mock('../../src/space/spaceView', () => ({
 const CAP: Record<SpaceAction, string> = {
   engine: 'W', back: 'S', noseLeft: 'A', noseRight: 'D', noseUp: '↑', noseDown: '↓', left: '←', right: '→', up: 'Space', down: 'C',
   rollLeft: 'Q', rollRight: 'E', flip: 'F', target: 'Tab', outside: 'V', time: 'T', tug: 'G', help: 'H',
+  autoFast: 'P', autoSave: 'O',
 };
 
 describe('her keys', () => {
@@ -48,6 +52,13 @@ describe('her keys', () => {
     const caps = KEY_CARD.flatMap((r) => r.keys);
     for (const a of Object.keys(SPACE_KEYS) as SpaceAction[]) expect(caps, a).toContain(CAP[a]);
     expect(caps).toContain('Esc');
+  });
+
+  it('P flies fast and O saves fuel, and the card says so before H', () => {
+    expect(spaceAction('KeyP')).toBe('autoFast');
+    expect(spaceAction('KeyO')).toBe('autoSave');
+    const rows = KEY_CARD.map((r) => `${r.keys.join(' ')}: ${r.what}`);
+    expect(rows.slice(rows.findIndex((r) => r.startsWith('H:')) - 2).slice(0, 2)).toEqual(['P: Autopilot: fast (once bought)', 'O: Autopilot: saving fuel (once bought)']);
   });
 });
 
@@ -102,6 +113,9 @@ describe('her keys under way', () => {
     sound.mockClear();
   });
 
+  // Its frame loop must not go on into the next tests.
+  afterEach(() => g.hide());
+
   it('F starts and stops the tail-first turn, and says when there is nothing to brake', () => {
     press('KeyF');
     expect(told).toHaveBeenLastCalledWith('Turning her tail-first. A turn key takes over', 2.5);
@@ -140,5 +154,127 @@ describe('her keys under way', () => {
     g.hold(true);
     frame();
     expect(sound).toHaveBeenLastCalledWith(0, true);
+  });
+});
+
+describe('the autopilot', () => {
+  const press = (code: string, repeat = false) => window.dispatchEvent(new KeyboardEvent('keydown', { code, repeat, cancelable: true }));
+  let g: SpaceGame, y: Voyage, told: MockInstance<Cockpit['tell']>, step: MockInstance<Voyage['step']>, look: MockInstance<Autopilot['look']>;
+  const frame = () => (g as unknown as { frame(dt: number): void }).frame(0.05);
+  /** Whether the last frame flew her with the autopilot's hands. */
+  const flownByIt = () => {
+    look.mockClear();
+    frame();
+    return look.mock.calls.length > 0 && step.mock.lastCall![1] === look.mock.results.at(-1)!.value;
+  };
+
+  afterEach(() => g.hide());
+
+  const begin = (bought: boolean) => {
+    y = new Voyage([], () => 0, 3000, herFrame({ ...NO_STEPS(), autopilot: bought ? 1 : 0 }));
+    y.setTarget(bodyOf(y.bodies, 'moon-1001')!);
+    g = new SpaceGame(document.createElement('div'), {
+      voyage: () => y, cargo: () => 0, shuttle: () => ({ id: 'a', parts: {} }) as never,
+      save: () => {}, arrived: () => {}, lost: () => {}, pause: () => {},
+    } as SpaceHost);
+    g.fly();
+    told = vi.spyOn(g.cockpit, 'tell');
+    vi.spyOn(g.cockpit, 'update').mockImplementation(() => {});
+    step = vi.spyOn(y, 'step');
+  };
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    look = vi.spyOn(Autopilot.prototype, 'look');
+    begin(true);
+  });
+
+  it('is sold at the station: without it P and O only say so', () => {
+    g.hide();
+    begin(false);
+    for (const code of ['KeyP', 'KeyO']) {
+      press(code);
+      expect(told).toHaveBeenLastCalledWith('The autopilot is sold at the station: 12,000 cr', 3);
+      expect(flownByIt()).toBe(false);
+    }
+  });
+
+  it('flies her on P or O, changes over on the other, and stops at a second press', () => {
+    press('KeyP');
+    expect(told).toHaveBeenLastCalledWith('Autopilot: fast', 2.5);
+    expect(flownByIt()).toBe(true);
+    expect(g.cockpit.auto).toBe('fast');
+    press('KeyO');
+    expect(told).toHaveBeenLastCalledWith('Autopilot: saving fuel', 2.5);
+    expect(flownByIt()).toBe(true);
+    expect(g.cockpit.auto).toBe('save');
+    press('KeyO');
+    expect(told).toHaveBeenLastCalledWith('Autopilot off: you fly', 2.5);
+    expect(flownByIt()).toBe(false);
+    expect(g.cockpit.auto).toBe(null);
+  });
+
+  it.each(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyC', 'KeyQ', 'KeyE'])('gives her back at %s, which flies her at once', (code) => {
+    press('KeyP');
+    press(code);
+    expect(told).toHaveBeenLastCalledWith('Autopilot off: you fly', 2.5);
+    expect(flownByIt()).toBe(false);
+    const k = step.mock.lastCall![1] as Hands;
+    expect([k.engine, k.back, k.pitch, k.yaw, k.roll, k.side, k.up].filter(Boolean)).toHaveLength(1);
+  });
+
+  it('gives her back at F, which then turns her tail-first', () => {
+    press('KeyP');
+    y.v.x += 1;
+    press('KeyF');
+    expect(told.mock.calls.map((c) => c[0])).toContain('Autopilot off: you fly');
+    expect(y.flipping).toBe(true);
+    expect(flownByIt()).toBe(false);
+  });
+
+  it('ends a tail-first turn under way', () => {
+    y.v.x += 1;
+    press('KeyF');
+    press('KeyP');
+    expect(y.flipping).toBe(false);
+  });
+
+  it('keeps flying through T, Tab, V, H and a held key, towards the new target', () => {
+    press('KeyP');
+    press('KeyW', true);
+    for (const code of ['KeyT', 'Tab', 'KeyV', 'KeyH', 'Escape']) press(code);
+    expect(y.target.id).not.toBe('moon-1001');
+    expect(flownByIt()).toBe(true);
+  });
+
+  it('lets go when she arrives', () => {
+    press('KeyP');
+    y.mode = 'arrive';
+    frame();
+    expect(g.cockpit.auto).toBe(null);
+    y.mode = 'fly';
+    expect(flownByIt()).toBe(false);
+  });
+
+  it('lets go when the flying stops, as when she is lost', () => {
+    press('KeyP');
+    step.mockReturnValueOnce({ kind: 'hit', at: y.target });
+    frame();
+    expect(g.cockpit.auto).toBe(null);
+    g.fly();
+    expect(flownByIt()).toBe(false);
+  });
+
+  it('is named on the line unless something more important is said', () => {
+    const host = document.createElement('div'), c = new Cockpit(host);
+    const line = () => {
+      (c as unknown as { advice(v: Voyage): void }).advice(y);
+      return (c as unknown as { say: HTMLElement }).say.textContent;
+    };
+    c.auto = 'save';
+    expect(line()).toContain('Autopilot: saving fuel');
+    y.fuel = 0;
+    expect(line()).toContain('The tank is empty');
+    expect(line()).not.toContain('Autopilot: saving fuel');
   });
 });
