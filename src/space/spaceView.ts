@@ -79,7 +79,7 @@ export class SpaceView {
     this.canvas.style.display = 'none';
     host.appendChild(this.canvas);
     s.background = new THREE.Color(0x02030a);
-    s.add(new THREE.AmbientLight(0x4a5674, 0.75));
+    s.add(new THREE.AmbientLight(0x4a5674, 1.3));
     const light = new THREE.DirectionalLight(0xfff0d8, 3.1);
     light.position.copy(sun);
     s.add(light);
@@ -294,7 +294,17 @@ export class SpaceView {
       return;
     }
     cam.position.set(-2.3 + sway, 1, 2.6).applyQuaternion(y.q);
-    cam.lookAt(this.c.set(0.7, 0.35, 0).applyQuaternion(y.q));
+    this.c.set(0.7, 0.35, 0).applyQuaternion(y.q);
+    if (y.mode === 'arrive') {
+      // While the station is far, from behind her towards it.
+      const d = posAt(y.at, y.time, this.a).sub(y.p).multiplyScalar(K).length(), far = ease(Math.min(1, Math.max(0, d - 3) / 22));
+      this.a.divideScalar(d || 1);
+      this.b.copy(this.a).multiplyScalar(-3.4);
+      this.b.y += 0.9;
+      cam.position.lerp(this.b, far);
+      this.c.lerp(this.a.multiplyScalar(4), far);
+    }
+    cam.lookAt(this.c);
   }
 
   private shuttle(dt: number): void {

@@ -125,7 +125,7 @@ export class Cockpit {
     const rx = y.v.x - v.x, ry = y.v.y - v.y, rz = y.v.z - v.z, moving = Math.hypot(rx, ry, rz) > 0.002;
     this.put(this.going, view, rx, ry, rz, moving);
     this.put(this.brake, view, -rx, -ry, -rz, moving);
-    this.places(y, view, out);
+    this.places(y, view);
     // The screens.
     const s = this.shipLines, l = this.toLines, c = y.closing(), w = y.way, near = Math.max(0, w.near - to.R);
     setText(s.cargo.value, `${Math.round(cargoT)} / ${V.hold / 1000} t`);
@@ -154,8 +154,8 @@ export class Cockpit {
     if (show) g.setAttribute('transform', `translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`);
   }
 
-  private places(y: Voyage, view: SpaceView, out: boolean): void {
-    const w = view.width, h = view.height, low = h * (out ? 0.9 : 0.62);
+  private places(y: Voyage, view: SpaceView): void {
+    const w = view.width, h = view.height, low = h * 0.62;
     this.spots.length = 0;
     // The target first: the others make room for it.
     this.place(y.target, this.marks.get(y.target), y, view, w, low);
@@ -181,14 +181,14 @@ export class Cockpit {
   private place(b: Body, m: Mark | undefined, y: Voyage, view: SpaceView, w: number, low: number): void {
     if (m) {
       const p = posAt(b, y.time, this.a), x = p.x - y.p.x, v = p.y - y.p.y, z = p.z - y.p.z, d = Math.hypot(x, v, z), on = b === y.target, s = view.see(x, v, z, this.seen);
-      const off = s.back || s.x < 20 || s.x > w - 110 || s.y < 20 || s.y > low, hide = d < 0.3 || (!on && (off || this.behind(b, y, x, v, z, d)));
+      const off = s.back || s.x < 20 || s.x > w - 110 || s.y < 88 || s.y > low, hide = d < 0.3 || (!on && (off || this.behind(b, y, x, v, z, d)));
       m.button.style.display = hide ? 'none' : '';
       if (hide) return;
       if (off) {
         // The target out of sight: at the edge, on the side to turn to.
-        const k = s.back ? -1 : 1, ux = (s.x - w / 2) * k, uy = (s.y - low / 2) * k, f = Math.max(Math.abs(ux) / (w / 2 - 120), Math.abs(uy) / (low / 2 - 34), 1e-3);
+        const k = s.back ? -1 : 1, mid = (low + 90) / 2, ux = (s.x - w / 2) * k, uy = (s.y - mid) * k, f = Math.max(Math.abs(ux) / (w / 2 - 230), Math.abs(uy) / (mid - 100), 1e-3);
         s.x = w / 2 + ux / f;
-        s.y = low / 2 + uy / f;
+        s.y = mid + uy / f;
       }
       // A name that would lie over another is left out; the target's never is.
       const close = !on && this.taken(s.x, s.y);
@@ -251,8 +251,8 @@ export class Cockpit {
       x.beginPath();
       x.arc(X(g.x), Y(g.z), Math.max(3, b.R * s), 0, 7);
       x.fill();
-      if (!b.parent) x.fillText(b.name, X(g.x) - 50, Y(g.z) + b.R * s + 16);
-      else if (b === to || b.r * s > 18) x.fillText(b.name, Math.min(X(g.x) + 7, w - 112), Math.max(14, Y(g.z) - 6));
+      if (!b.parent && b === to) x.fillText(b.name, X(g.x) - 50, Y(g.z) + b.R * s + 16);
+      else if (b.parent && (b === to || b.r * s > 18)) x.fillText(b.name, Math.min(X(g.x) + 7, w - 112), Math.max(14, Y(g.z) - 6));
     }
     if (way.n) {
       x.strokeStyle = way.hit && way.hit !== to ? '#ff7a6a' : '#4fd27a';

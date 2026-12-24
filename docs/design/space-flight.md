@@ -1,7 +1,7 @@
 # Space flight: the station, the mothership and the shuttle
 
 Date: 2026-12-24
-Status: approved 2026-12-24, being built
+Status: approved and built 2026-12-24 (all four parts)
 Storyboards: [space-flight-mockup.html](../storyboards/space-flight-mockup.html) (answered),
 [mothership-flight-mockup.html](../storyboards/mothership-flight-mockup.html) (answered).
 Builds on [flight.md](flight.md).
@@ -15,7 +15,7 @@ Builds on [flight.md](flight.md).
 
 ## The round
 
-1. The mothership is docked at the station. Press W to leave.
+1. The mothership is docked at the station. "Undock and fly" lets her go.
 2. Fly her to a world, from the cockpit, under real gravity.
 3. Close enough and slow enough, going into orbit plays by itself.
 4. In orbit her screen opens, as today: the map, the stores, what the shuttle takes. Release the shuttle and land it.
@@ -43,10 +43,11 @@ Builds on [flight.md](flight.md).
 - Every world pulls on her all the time. Worlds, moons and the station run on circles. Nothing is on rails but them.
 - **The system is small, the forces are real.** With real distances a trip takes days. So worlds are 10 to 120 km
   across and hundreds of km apart, with the gravity on the ground the game has now.
-- Tried in the sketch with a simple pilot, one giant and its neighbours: station to the calm moon 5 to 6 minutes, back
-  with 120 t in 7.5 minutes. The other worlds and all seven together still have to be tuned to 5 to 10 minutes.
+- Measured with a test pilot that uses only her keys, out empty and home with 400 t: 3 to 10 minutes out, 6 to 10.5 home.
+  The big giant is under the station and is the shortest trip; the second giant and its moon are the longest.
 - Turning stops by itself when you let go (she has wheels for that). Moving never does.
-- **Too fast?** You fly past. **Into a world?** That ends the journey for the ship; a warning shows the way ends there.
+- **Too fast?** You fly past. **Into a world?** She is lost; a warning shows the way ends there. You go back to where
+  she last was safe, with the fuel she had then, or begin a new journey.
 
 ## The instruments
 
@@ -61,16 +62,17 @@ Builds on [flight.md](flight.md).
 
 - Empty 700 t, fuel 700 t, hold 400 t. Heavier means less push and less reach.
 - The push goes through the middle of the weight. Cargo is loaded evenly round the axis; the shuttle docks on the nose.
-- The tank is filled at the station, or with fuel from a fuel maker brought up by the shuttle.
+- The tank is filled at the station, or in orbit by turning water into fuel: ice and water ore in her hold, a tonne
+  for a tonne. (Changed while building: fuel cans from a base's fuel maker are far too small for her tank.)
 - **Empty tank:** call a tug from the station. It takes 20 minutes and brings you home.
 
 ## What changes for a saved journey
 
 - Bases, holes, crew, stores and the shuttle stay as they are. The mothership begins at the station, or in orbit of the
   world you are on.
-- More than 400 t in the stores already: all of it is kept, and unloaded at the station the first time you dock.
+- More than 400 t in the stores already: all of it is kept. Nothing more fits until you unload at the station.
 - **The sky on each world changes:** its sun, planets and moons become the ones you can fly to. Day length, weather and
-  where the bases stand stay.
+  where the bases stand stay. On the calm moon the clock is set on once, so the giant hangs over your base.
 - Bases keep working while you fly.
 
 ## Parts
