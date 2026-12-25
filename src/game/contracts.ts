@@ -1,13 +1,13 @@
 import { mulberry32 } from '../core/random';
 import { ITEMS, isItemId, type ItemId } from '../data/items';
-import { BUILD_KINDS, BUILD_NAMES, WATER_ORE, waterShare, type BuildKind } from '../data/modules';
+import { BUILD_KINDS, BUILD_NAMES, WATER_ORE, type BuildKind } from '../data/modules';
 import { ITEM_PRICES, MACHINE_PRICES } from '../data/prices';
 import { RESOURCES } from '../data/resources';
 import { STORY_IDS, STORY_WORK, type StoryId } from '../data/stories';
 import { PART_IDS, partCost, PARTS, type PartId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { FIRST_LOADS, WORLDS, type Good, type WorldFacts } from '../data/worlds';
-import { BRICK, CUT_STONE, GLASS } from '../geology/materials';
+import { BRICK, CUT_STONE, GLASS, ICE, ICE_CRUST } from '../geology/materials';
 import type { Cargo } from './cargo';
 import { isLaser, put } from './equipment';
 import { Market } from './market';
@@ -312,8 +312,10 @@ export class Contracts {
 /** 1 while there is time, then evenly down to a half over as long again. */
 export const payShare = (j: Pick<Job, 'due' | 'time'>, clock: number): number => 1 - 0.5 * Math.min(1, Math.max(0, clock - j.due) / j.time);
 
-/** Whether an item counts as a good: for water also every block that is nearly all ice, at its full weight. */
-const counts = (item: ItemKind, good: Good, it: ItemKind): boolean => same(item, it) || (good === WATER_ORE && item.kind === 'block' && waterShare(item.material) >= C.ice);
+/** Blocks that are water to whoever asks for it. Salt-stained and ammonia ice are not (the user, 2026-12-25). */
+const WATER_BLOCKS: ReadonlySet<number> = new Set([ICE, ICE_CRUST]);
+/** Whether an item counts as a good: for water also clean ice, at its full weight. */
+const counts = (item: ItemKind, good: Good, it: ItemKind): boolean => same(item, it) || (good === WATER_ORE && item.kind === 'block' && WATER_BLOCKS.has(item.material));
 /** kg of a good in some stores; `ores`: how they number ore. */
 export function haveKg(good: Good, stores: readonly Cargo[], ores: readonly string[] = STORE_ORES): number {
   const it = itemOf(good, ores);

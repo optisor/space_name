@@ -9,7 +9,7 @@ import { needsOf } from '../../src/game/contractScreen';
 import { jobCards, jobsHtml, type WorkPictures } from '../../src/game/workCards';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
 import { newJourney } from '../../src/game/joinGames';
-import { ICE, ICE_CRUST, ICY_ROCK, METHANE_ICE } from '../../src/geology/materials';
+import { CRYO_ICE, ICE, ICE_CRUST, ICY_ROCK, METHANE_ICE, STAINED_ICE } from '../../src/geology/materials';
 import type { Buyer } from '../../src/game/shop';
 
 const C = T.contracts, HOUR = 3600;
@@ -192,10 +192,10 @@ describe('handing over', () => {
     expect(haveKg('iron', to.stores)).toBeGreaterThanOrEqual(0);
   });
 
-  it('counts any ice as water, at its full weight, and takes it before the ore', () => {
+  it('counts clean ice as water, not salt-stained or ammonia ice, at its full weight, and takes it before the ore', () => {
     const c = new Contracts(), hold = new Cargo(Infinity), station = new Cargo(Infinity), to = { buyer: buyerOf(), stores: [hold, station] };
     c.take(card({ work: { kind: 'goods', good: 'water', kg: LOAD_KG } }), 0);
-    for (const [m, n] of [[ICE, 200], [ICE_CRUST, 100], [METHANE_ICE, 50], [ICY_ROCK, 50]]) for (let i = 0; i < n; i++) hold.add({ kind: 'block', material: m }, 1000);
+    for (const [m, n] of [[ICE, 200], [ICE_CRUST, 100], [METHANE_ICE, 25], [ICY_ROCK, 25], [STAINED_ICE, 25], [CRYO_ICE, 25]]) for (let i = 0; i < n; i++) hold.add({ kind: 'block', material: m }, 1000);
     lumps(hold, 'water', 60, 1000);
     expect(haveKg('water', to.stores)).toBeCloseTo(360_000);
     expect(haveKg('iron', to.stores)).toBe(0);
