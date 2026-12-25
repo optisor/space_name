@@ -35,16 +35,16 @@ describe('a person and their motions', () => {
   it('crossfades into the walk in 0.3 s', () => {
     const p = kit.person(LOOKS, 3);
     p.pose(choice(IDLE), 0, 0.016);
-    const walk = () => act(p, 'Walk')?.getEffectiveWeight() ?? 0;
-    for (let t = 0; t < 0.15 - 1e-9; t += 0.05) p.pose({ ...choice('Walk'), rate: 0.8 }, 0, 0.05);
+    const walk = () => act(p, 'Walk_Loop')?.getEffectiveWeight() ?? 0;
+    for (let t = 0; t < 0.15 - 1e-9; t += 0.05) p.pose({ ...choice('Walk_Loop'), rate: 0.8 }, 0, 0.05);
     expect(walk()).toBeCloseTo(0.5, 5);
-    for (let t = 0; t < 0.15 - 1e-9; t += 0.05) p.pose({ ...choice('Walk'), rate: 0.8 }, 0, 0.05);
+    for (let t = 0; t < 0.15 - 1e-9; t += 0.05) p.pose({ ...choice('Walk_Loop'), rate: 0.8 }, 0, 0.05);
     expect(walk()).toBeCloseTo(1, 5);
     expect(act(p, IDLE)!.getEffectiveWeight()).toBeCloseTo(0, 5);
-    expect(act(p, 'Walk')!.timeScale).toBeCloseTo(0.8);
+    expect(act(p, 'Walk_Loop')!.timeScale).toBeCloseTo(0.8);
     // Fading out, the walk keeps its last rate.
     p.pose(choice(IDLE), 0, 0.05);
-    expect(act(p, 'Walk')!.timeScale).toBeCloseTo(0.8);
+    expect(act(p, 'Walk_Loop')!.timeScale).toBeCloseTo(0.8);
   });
 
   it('faces −z, as the game\'s figures do', () => {

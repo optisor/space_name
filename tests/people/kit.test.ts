@@ -87,7 +87,7 @@ describe('the low-poly people kit', () => {
     expect(at(w, 'Body').y - at(m, 'Body').y).toBeCloseTo(0.08, 5);
     const names = (p: Person3D) => (p.mixer.getRoot() as THREE.Object3D).animations.map((c) => c.name).sort();
     expect(names(w)).toEqual(names(m));
-    expect(names(w)).toContain('Walk');
+    expect(names(w)).toContain('Walk_Loop');
     expect(names(w).some((n) => n.startsWith('w:'))).toBe(false);
     // Her walk is her own: the synthetic women's feet slide at 0.5 m/s, the men's at 0.6.
     expect(KIT.walkSpeeds.man).toBeCloseTo(0.6, 2);

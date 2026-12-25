@@ -7,8 +7,8 @@ The people in this folder are built by scripts/people.mjs from packs by Quaterni
   glTF bundles (poly.pizza, "Public Domain (CC0)"):
               https://poly.pizza/bundle/Ultimate-Modular-Men-Pack-ZiH8muWqwQ
               https://poly.pizza/bundle/Ultimate-Modular-Women-Pack-aCBDXDdTNN
-- people.glb, the sit and talk motions (Sitting_Idle_Loop, Sitting_Talking_Loop, Idle_Talking_Loop,
-  PickUp_Table), retargeted onto the packs' skeleton: Universal Animation Library[Standard],
+- people.glb, the sit, talk and walk motions (Sitting_Idle_Loop, Sitting_Talking_Loop, Idle_Talking_Loop,
+  PickUp_Table, Walk_Loop), retargeted onto the packs' skeleton: Universal Animation Library[Standard],
   Unreal-Godot/UAL1_Standard.glb.
 
 License:

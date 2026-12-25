@@ -14,7 +14,7 @@ const only = (m: Move): Map<Move, number> => new Map([[m, 1]]);
 
 describe('which motion', () => {
   it('has each of the eleven clips once', () => {
-    expect([...MOVES].sort()).toEqual(['Death', 'Idle', 'Idle_Neutral', 'Idle_Talking_Loop', 'Interact', 'PickUp_Table', 'Run', 'Sitting_Idle_Loop', 'Sitting_Talking_Loop', 'Walk', 'Wave']);
+    expect([...MOVES].sort()).toEqual(['Death', 'Idle', 'Idle_Neutral', 'Idle_Talking_Loop', 'Interact', 'PickUp_Table', 'Run', 'Sitting_Idle_Loop', 'Sitting_Talking_Loop', 'Walk_Loop', 'Wave']);
   });
 
   it('idles in the pack\'s Idle or Idle_Neutral by seed, the same for the same seed', () => {
@@ -28,10 +28,10 @@ describe('which motion', () => {
 
   it('walks when moving, played at their speed over the clip\'s own', () => {
     const c = choose(at('stand', { there: false, speed: 0.65 }));
-    expect(c.stand).toBe('Walk');
+    expect(c.stand).toBe('Walk_Loop');
     expect(c.rate).toBeCloseTo(0.5);
     expect(c.lean).toBe(0);
-    expect(choose(at('work', { speed: 1.3, talks: true })).stand).toBe('Walk');
+    expect(choose(at('work', { speed: 1.3, talks: true })).stand).toBe('Walk_Loop');
   });
 
   it('does not walk at 0.15 m/s or less', () => {
@@ -83,18 +83,18 @@ describe('fades', () => {
     const f = new Fades();
     f.step(0.05, only(IDLE));
     for (let k = 1; k <= 6; k++) {
-      f.step(0.05, only('Walk'));
+      f.step(0.05, only('Walk_Loop'));
       expect(sum(f)).toBeCloseTo(1, 10);
-      expect(f.weights.get('Walk')).toBeCloseTo(k / 6, 10);
+      expect(f.weights.get('Walk_Loop')).toBeCloseTo(k / 6, 10);
     }
-    expect(f.weights.get('Walk')).toBe(1);
+    expect(f.weights.get('Walk_Loop')).toBe(1);
     expect(f.weights.get(IDLE)).toBe(0);
   });
 
   it('keeps summing to 1 when the choice changes mid-fade', () => {
     const f = new Fades();
     f.step(0.05, only(IDLE));
-    for (let k = 0; k < 3; k++) f.step(0.05, only('Walk'));
+    for (let k = 0; k < 3; k++) f.step(0.05, only('Walk_Loop'));
     for (let k = 0; k < 6; k++) {
       f.step(0.05, only('Interact'));
       expect(sum(f)).toBeCloseTo(1, 10);
@@ -105,8 +105,8 @@ describe('fades', () => {
   it('takes a long step no further than the target', () => {
     const f = new Fades();
     f.step(0.05, only(IDLE));
-    f.step(2, only('Walk'));
-    expect(f.weights.get('Walk')).toBe(1);
+    f.step(2, only('Walk_Loop'));
+    expect(f.weights.get('Walk_Loop')).toBe(1);
     expect(f.weights.get(IDLE)).toBe(0);
   });
 });

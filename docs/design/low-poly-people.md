@@ -23,8 +23,8 @@ The prototype that proved every step is `docs/design/low-poly-people/prototype.h
   - Crowd, women: Worker, Animated Woman (both files), Suit, Punk, Sci Fi Character (without its pistol), Soldier, Adventurer.
   - Your astronaut: the men's Astronaut (`SpaceSuit_*`).
   - Not used: King, Witch, Medieval, Swat.
-- **The pack's own motions:** about 24 per character, including `Idle`, `Idle_Neutral`, `Walk`, `Run`, `Interact`, `Death`, `Wave` and `HitRecieve`. Each character carries the same set.
-- **The game's recorded motions from the Quaternius UAL** (already in `public/people/moves.glb`, on Unreal names) supply what the pack lacks: `Sitting_Idle_Loop`, `Sitting_Talking_Loop`, `Idle_Talking_Loop` and `PickUp_Table`. A build script retargets them onto the pack's skeleton once. Each bone gets the rest-relative turn, limbs lined up by their direction to the child bone. The hips' movement is scaled by leg length. The pack's feet hang from the root, not the shins, so in every frame each foot is placed at its shin's end. Fingers go one bone down, because the pack's first finger bone is the palm. The finished clips are stored on the pack's own bone names, so the game only plays them.
+- **The pack's own motions:** about 24 per character, including `Idle`, `Idle_Neutral`, `Walk` (not used), `Run`, `Interact`, `Death`, `Wave` and `HitRecieve`. Each character carries the same set.
+- **The game's recorded motions from the Quaternius UAL** (already in `public/people/moves.glb`, on Unreal names) supply what the pack lacks: `Sitting_Idle_Loop`, `Sitting_Talking_Loop`, `Idle_Talking_Loop`, `PickUp_Table`, and the walk, `Walk_Loop`. A build script retargets them onto the pack's skeleton once. Each bone gets the rest-relative turn, limbs lined up by their direction to the child bone. The hips' movement is scaled by leg length. The pack's feet hang from the root, not the shins, so in every frame each foot is placed at its shin's end. Fingers go one bone down, because the pack's first finger bone is the palm. The finished clips are stored on the pack's own bone names, so the game only plays them.
 
 ## A person
 
@@ -56,11 +56,13 @@ The motion table from `real-people.md` stays, with new sources for the clips:
 
 | Person | Motion |
 |---|---|
-| walking | the pack's `Walk`, played at their speed over the clip's own speed |
+| walking | UAL's `Walk_Loop` (retargeted), men and women, played at their speed over the clip's own speed. The clip's own speed is how fast each planted foot goes back under the body, both feet's mean, so the feet do not slide. Not the pack's `Walk`: its knees stay bent and its ankles kink |
 | standing, `stand` / `look` | the pack's `Idle` or `Idle_Neutral` (by seed); talking, `Idle_Talking_Loop` (retargeted) |
 | `lean` | the idle with the chest bent 0.25 forward |
 | `work` | the pack's `Interact`, looped |
 | sitting | `Sitting_Idle_Loop` / `Sitting_Talking_Loop` (retargeted), blended in by `sat` |
+
+The pack's `Idle`, `Interact` and `Wave` leave the feet, the Body's turn, the torso and the shoulders out, and rely on the file's own pose for them (its standing stance). The build holds each such bone at the file's pose with a constant track, so the feet stand at the shins' ends and the body keeps the idle's turn, in the clip and in every fade. The build thins the keys to 0.1 mm, not resample's own 1 cm (the armature is scaled 100), which had pulled a walk's feet up to 10 cm off their shins. The pack's feet hang from the root, not the shins, so in a fade a foot's place mixes in a straight line while the shin's end swings round the knee; after the mixer each foot is put at its shin's end. The astronaut's arms rest as in `Idle`, measured from the chest.
 
 The crossfades, seeded start times, head turn, sitting lift and far people moved every third frame all stay as built.
 

@@ -11,7 +11,7 @@ import { NAMED } from '../../src/data/people';
 
 const DIR = fileURLToPath(new URL('../../public/people/', import.meta.url));
 const CLIPS = [
-  'Idle', 'Idle_Neutral', 'Walk', 'Run', 'Interact', 'Death', 'Wave',
+  'Idle', 'Idle_Neutral', 'Run', 'Interact', 'Death', 'Wave', 'Walk_Loop',
   'Sitting_Idle_Loop', 'Sitting_Talking_Loop', 'Idle_Talking_Loop', 'PickUp_Table',
 ];
 const name = THREE.PropertyBinding.sanitizeNodeName;

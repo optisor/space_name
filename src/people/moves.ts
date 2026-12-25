@@ -2,8 +2,10 @@
 import { doingOf, type Person } from '../game/crowd';
 
 /** The clips in people.glb (each body's: the women's are stored as `w:<name>`). */
-export const MOVES = ['Idle', 'Idle_Neutral', 'Idle_Talking_Loop', 'Walk', 'Run', 'Sitting_Idle_Loop', 'Sitting_Talking_Loop', 'Interact', 'PickUp_Table', 'Death', 'Wave'] as const;
+export const MOVES = ['Idle', 'Idle_Neutral', 'Idle_Talking_Loop', 'Walk_Loop', 'Run', 'Sitting_Idle_Loop', 'Sitting_Talking_Loop', 'Interact', 'PickUp_Table', 'Death', 'Wave'] as const;
 export type Move = (typeof MOVES)[number];
+/** The walk: UAL's `Walk_Loop` (straight legs, a heel strike), for men and women; the pack's own walk keeps its knees bent. */
+export const WALK: Move = 'Walk_Loop';
 
 /** m/s above which they are walking. */
 const WALKING = 0.15;
@@ -25,7 +27,7 @@ export function idleOf(seed: number): Move {
 /** `walkSpeed` is the walk clip's own speed, m/s; `seed` picks the idle. */
 export function chooseMove(p: Pick<Person, 'speed' | 'sat' | 'talks' | 'there' | 'spot'>, walkSpeed: number, seed = 0): MoveChoice {
   const walking = p.speed > WALKING, doing = walking ? 'walk' : doingOf(p);
-  const stand: Move = walking ? 'Walk' : doing === 'work' ? 'Interact' : doing !== 'lean' && p.talks ? 'Idle_Talking_Loop' : idleOf(seed);
+  const stand: Move = walking ? WALK : doing === 'work' ? 'Interact' : doing !== 'lean' && p.talks ? 'Idle_Talking_Loop' : idleOf(seed);
   return {
     stand,
     sit: p.talks ? 'Sitting_Talking_Loop' : 'Sitting_Idle_Loop',

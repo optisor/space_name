@@ -1,7 +1,7 @@
 /** One person: their own skinned mesh on their own copy of the skeleton, and a mixer that plays their motions. */
 import * as THREE from 'three';
-import { BONES } from './bones';
-import { Fades, MOVES, type Move, type MoveChoice } from './moves';
+import { BONES, SHIN_END } from './bones';
+import { Fades, MOVES, type Move, type MoveChoice, WALK } from './moves';
 
 /** Something worn that comes off while sitting deeper than `hideSat` (an apron's skirt). */
 export interface Worn { mesh: THREE.Object3D; hideSat: number }
@@ -26,7 +26,7 @@ export interface PersonParts {
 }
 
 const UP = new THREE.Vector3(0, 1, 0), SIDE = new THREE.Vector3(1, 0, 0);
-const q = new THREE.Quaternion(), r = new THREE.Quaternion(), qi = new THREE.Quaternion();
+const q = new THREE.Quaternion(), r = new THREE.Quaternion(), qi = new THREE.Quaternion(), v = new THREE.Vector3();
 
 /** 0..1 from a seed and a key. */
 const hash = (seed: number, k: number): number => {
@@ -61,6 +61,8 @@ export class Person3D {
   private readonly chest?: THREE.Object3D;
   /** The turn last added to each of them after the mixer (head, neck, lean), taken off again before it runs. */
   private readonly turned = new Map<THREE.Object3D, THREE.Quaternion>();
+  /** The pack's feet hang from the root, not the shins: each foot and its shin's end, where it is put after the mixer. */
+  private readonly feet: { foot: THREE.Object3D; end: THREE.Object3D }[] = [];
 
   constructor(p: PersonParts) {
     this.body = p.scene;
@@ -82,6 +84,10 @@ export class Person3D {
     this.neck = this.body.getObjectByName(BONES.neck);
     this.chest = this.body.getObjectByName(BONES.spine2);
     for (const o of [this.head, this.neck, this.chest]) if (o) this.turned.set(o, new THREE.Quaternion());
+    for (const [foot, end] of Object.entries(SHIN_END)) {
+      const f = this.body.getObjectByName(foot), e = this.body.getObjectByName(end);
+      if (f?.parent && e) this.feet.push({ foot: f, end: e });
+    }
     this.cullWhole();
   }
 
@@ -133,11 +139,12 @@ export class Person3D {
     this.untwist();
     this.standing.step(dt, new Map([[c.stand, 1]]));
     this.sitting.step(dt, new Map([[c.sit, 1]]));
-    if (c.stand === 'Walk') this.walkRate = c.rate;
+    if (c.stand === WALK) this.walkRate = c.rate;
     for (const [m, w] of this.standing.weights) this.weigh(m, w * (1 - c.sat));
     for (const [m, w] of this.sitting.weights) this.weigh(m, w * c.sat);
     for (const w of this.worn) w.mesh.visible = c.sat <= w.hideSat;
     this.mixer.update(dt);
+    this.footOnShin();
     if (this.chest && c.lean) this.turn(this.chest, SIDE, c.lean);
     if (this.neck && head) this.turn(this.neck, UP, head * 0.25);
     if (this.head && head) this.turn(this.head, UP, head * 0.75);
@@ -156,8 +163,21 @@ export class Person3D {
     a.reset().setEffectiveWeight(1).play();
     a.time = t % clip.duration;
     this.mixer.update(0);
+    this.footOnShin();
     this.root.updateMatrixWorld(true);
     return true;
+  }
+
+  /**
+   * Puts each foot at its shin's end. Every clip keeps them there, but in a fade the foot's place is mixed in a
+   * straight line while the shin's end swings round the knee: from the idle into the walk they came 8 cm apart.
+   */
+  private footOnShin(): void {
+    for (const { foot, end } of this.feet) {
+      end.updateWorldMatrix(true, false);
+      foot.parent!.updateWorldMatrix(true, false);
+      foot.position.copy(foot.parent!.worldToLocal(v.setFromMatrixPosition(end.matrixWorld)));
+    }
   }
 
   /** Lifts the face by `angle` (radians; less than 0 bows it), the neck a third of it and the head the rest. Taken off by the next `pose` or `hold`. */
@@ -180,7 +200,7 @@ export class Person3D {
     const a = this.action(m);
     if (!a) return;
     a.setEffectiveWeight(w);
-    a.timeScale = m === 'Walk' ? this.walkRate : 1;
+    a.timeScale = m === WALK ? this.walkRate : 1;
   }
 
   /** Turns a bone by `angle` about an axis of the body (its own frame: up, or the side), and keeps the turn to take off. */

@@ -83,7 +83,7 @@ const q = (x: number, y: number, z: number, a: number) => new THREE.Quaternion()
 /** The 11 clips of one body: standing still, a walk whose planted feet slide back at `stride` m/s, and a seat. */
 function clips(prefix: string, hips: number, stride: number): THREE.AnimationClip[] {
   const still = (name: string) => new THREE.AnimationClip(prefix + name, 1, [new THREE.QuaternionKeyframeTrack('Abdomen.quaternion', [0, 1], [...q(0, 1, 0, 0), ...q(0, 1, 0, 0)]), new THREE.VectorKeyframeTrack('Body.position', [0, 1], [0, hips, 0, 0, hips, 0])]);
-  const walk = new THREE.AnimationClip(prefix + 'Walk', 1, [
+  const walk = new THREE.AnimationClip(prefix + 'Walk_Loop', 1, [
     new THREE.QuaternionKeyframeTrack('Abdomen.quaternion', [0, 0.5, 1], [...q(0, 1, 0, 0), ...q(0, 1, 0, 0.3), ...q(0, 1, 0, 0)]),
     ...['L', 'R'].map((s) => new THREE.VectorKeyframeTrack(`Foot${s}.position`, [0, 1], [s === 'L' ? 0.081 : -0.081, 0.09, stride / 2, s === 'L' ? 0.081 : -0.081, 0.09, -stride / 2])),
   ]);

@@ -92,6 +92,73 @@ describe('the kit on people.glb', () => {
     }
   });
 
+  it("stands the feet where the pack's own file stands them in Idle, Interact and Wave, each at its shin's end, within 3 cm", () => {
+    // The pack's Worker files, at t = 0 of these clips (all three the same): each foot in the armature's frame (z up), m.
+    // These clips leave the feet out and rely on the file's own pose; at the bind pose they were 18 cm off.
+    const PACK = { man: { FootL: [0.121, 0.115, 0.023], FootR: [-0.069, -0.246, 0.023] }, woman: { FootL: [0.097, 0.115, 0.023], FootR: [-0.045, -0.246, 0.023] } };
+    for (const body of ['man', 'woman'] as const) for (const move of ['Idle', 'Interact', 'Wave'] as const) {
+      const p = kit.person({ ...LOOKS, body }, 1);
+      p.hold(move, 0);
+      const arm = p.root.getObjectByName('CharacterArmature')!, inv = arm.matrixWorld.clone().invert(), k = new THREE.Vector3().setFromMatrixScale(arm.matrixWorld).x;
+      const at = (n: string) => p.root.getObjectByName(n)!.getWorldPosition(new THREE.Vector3());
+      for (const [foot, end] of [['FootL', 'LowerLegL_end'], ['FootR', 'LowerLegR_end']] as const) {
+        const there = at(foot).applyMatrix4(inv).multiplyScalar(k);
+        expect({ body, move, foot, off: there.distanceTo(new THREE.Vector3(...PACK[body][foot])) < 0.03 }).toEqual({ body, move, foot, off: true });
+        expect({ body, move, foot, fromShin: at(foot).distanceTo(at(end)) < 0.03 }).toEqual({ body, move, foot, fromShin: true });
+      }
+      p.dispose();
+    }
+  });
+
+  it('keeps each foot at its shin\'s end all through the fade from Idle into the walk and back', () => {
+    // Without the feet put back on the shins the fade parted them by 8 cm: a foot's place mixes in a straight line.
+    const still = { stand: 'Idle', sit: 'Sitting_Idle_Loop', sat: 0, rate: 1, lean: 0 } as const, walk = { ...still, stand: 'Walk_Loop' } as const;
+    for (const body of ['man', 'woman'] as const) {
+      const p = kit.person({ ...LOOKS, body }, 1), at = (n: string) => p.root.getObjectByName(n)!.getWorldPosition(new THREE.Vector3());
+      let worst = 0;
+      const check = () => {
+        p.root.updateMatrixWorld(true);
+        for (const [foot, end] of [['FootL', 'LowerLegL_end'], ['FootR', 'LowerLegR_end']]) worst = Math.max(worst, at(foot).distanceTo(at(end)));
+      };
+      p.pose(still, 0, 0.016);
+      for (let i = 0; i < 8; i++) (p.pose(walk, 0, 0.05), check());
+      for (let i = 0; i < 8; i++) (p.pose(still, 0, 0.05), check());
+      expect({ body, apart: worst < 0.03 }).toEqual({ body, apart: true });
+      p.dispose();
+    }
+  });
+
+  it('walks in the UAL Walk_Loop at the measured speed, the planted foot sliding less than 4 cm a step', () => {
+    for (const body of ['man', 'woman'] as const) {
+      const p = kit.person({ ...LOOKS, body }, 1), clip = p.root.children[0].animations.find((c) => c.name === 'Walk_Loop')!;
+      expect(clip).toBeTruthy();
+      const speed = kit.walkSpeeds[body], N = 120, dt = clip.duration / N;
+      const feet = ['FootL', 'FootR'].map((n) => p.root.getObjectByName(n)!);
+      // Each foot in the body's frame (facing −z) over one loop.
+      const s = Array.from({ length: N + 1 }, (_, i) => {
+        p.hold('Walk_Loop', Math.min(i * dt, clip.duration - 1e-4));
+        return feet.map((f) => f.getWorldPosition(new THREE.Vector3()));
+      });
+      for (let f = 0; f < 2; f++) {
+        // Planted: the lower foot, going back under the body. The body goes ahead (−z) at the speed, so in the world
+        // the planted foot moves by its own step back less the body's step ahead. The clip's hips speed up and slow
+        // down within a step (0.9 to 1.2 m/s), which a steady crowd speed cannot follow: about 3 cm.
+        let drift = 0, worst = 0, steps = 0, on = false;
+        for (let i = 0; i < N; i++) {
+          const a = s[i][f], b = s[i + 1][f], planted = a.y <= s[i][1 - f].y && b.y <= s[i + 1][1 - f].y && b.z > a.z;
+          if (planted) drift += b.z - a.z - speed * dt;
+          if (planted && !on) steps++;
+          if (!planted) drift = 0;
+          on = planted;
+          worst = Math.max(worst, Math.abs(drift));
+        }
+        expect(steps).toBeGreaterThan(0);
+        expect(worst, `${body} foot ${f} slides`).toBeLessThan(0.04);
+      }
+      p.dispose();
+    }
+  });
+
   it("keeps every top's gloves in their own colours: only the cloth takes the person's colour, a cuff at most on the fingers", () => {
     const tops = {
       man: ['Adventurer', 'Beach Character', 'Business Man', 'Casual Character', 'Farmer', 'Hoodie Character', 'Punk', 'Worker'],
@@ -154,7 +221,7 @@ describe('the kit on people.glb', () => {
       const ray = new THREE.Raycaster(), back = new THREE.Vector3(0, 0, -1), ahead = new THREE.Vector3(0, 0, 1), inv = new THREE.Matrix4();
       let poking = 0, covered = 0;
       for (let t = 0; t < 1; t += 1 / 12) {
-        p.hold('Walk', t * body.animations.find((c) => c.name === 'Walk')!.duration);
+        p.hold('Walk_Loop', t * body.animations.find((c) => c.name === 'Walk_Loop')!.duration);
         inv.copy(body.matrixWorld).invert();
         // The skirt as it hangs now, in the body's own frame (facing +z), as triangles to cast at.
         const G = skirt.geometry, n = G.attributes.position.count, at = new Float32Array(n * 3);

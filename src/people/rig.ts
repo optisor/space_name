@@ -59,11 +59,13 @@ export class Rig {
     parent.add(person.root);
     person.root.traverse((o) => (o instanceof THREE.Bone ? this.bones.set(o.name, o) : o instanceof THREE.Mesh && this.own.add(o)));
     const bind = new Map([...this.bones.values()].map((b) => [b, [b.position.clone(), b.quaternion.clone()] as const]));
-    if (person.hold('Idle', 0)) {
-      const arms = [...this.bones.values()].filter((b) => b.name === BONES.upperArmL || b.name === BONES.upperArmR).map((b) => [b, turnIn(b, person.root, new THREE.Quaternion())] as const);
+    const chest = this.bones.get(BONES.spine3);
+    if (chest && person.hold('Idle', 0)) {
+      // Measured from the chest: below it the idle turns the body 27° (and the hips back), which the rest leaves out.
+      const arms = [...this.bones.values()].filter((b) => b.name === BONES.upperArmL || b.name === BONES.upperArmR).map((b) => [b, turnIn(b, chest, new THREE.Quaternion())] as const);
       for (const [b, [p, q]] of bind) if (!ARMS.test(b.name)) b.position.copy(p), b.quaternion.copy(q);
       // Each arm hangs as in the idle, from the standing body's shoulder.
-      for (const [b, turn] of arms) b.quaternion.copy(turnIn(b.parent!, person.root, qa).invert().multiply(turn));
+      for (const [b, turn] of arms) b.quaternion.copy(turnIn(b.parent!, chest, qa).invert().multiply(turn));
     }
     top.updateMatrixWorld(true);
     const pelvis = this.bones.get(BONES.pelvis);

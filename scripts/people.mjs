@@ -1,7 +1,7 @@
 /**
  * Makes the game's people file, public/people/people.glb, from Quaternius' public domain packs unpacked in
  * Downloads: Ultimate Modular Men and Women (the parts and their own motions) and the Universal Animation
- * Library (the sit and talk motions, retargeted onto the packs' skeleton here, once). Run with `npm run people`;
+ * Library (the sit, talk and walk motions, retargeted onto the packs' skeleton here, once). Run with `npm run people`;
  * the built files are committed.
  *
  * The file holds one skeleton (the men's Worker `CharacterArmature`, 62 joints) and two skins on those same
@@ -40,10 +40,13 @@ const CHARACTERS = [
 const DROP = /^(Backpack|Pistol|Sword)$/;
 /** A part's node name: `<Name>_Head`, `_Body`, `_Legs` (or `_Pants`) and `_Feet`. */
 const PART = /_(Head|Body|Legs|Pants|Feet)$/;
-/** The pack's own motions the game plays, named without their `CharacterArmature|` prefix. */
-const PACK_CLIPS = ['Idle', 'Idle_Neutral', 'Walk', 'Run', 'Interact', 'Death', 'Wave'];
-/** The game's recorded motions (UAL, Unreal bone names) the pack lacks. */
-const UAL_CLIPS = ['Sitting_Idle_Loop', 'Sitting_Talking_Loop', 'Idle_Talking_Loop', 'PickUp_Table'];
+/**
+ * The pack's own motions the game plays, named without their `CharacterArmature|` prefix. Not the pack's `Walk`:
+ * its knees stay bent and its ankles kink; the game walks in UAL's `Walk_Loop`.
+ */
+const PACK_CLIPS = ['Idle', 'Idle_Neutral', 'Run', 'Interact', 'Death', 'Wave'];
+/** The game's recorded motions (UAL, Unreal bone names) the pack lacks, and its walk. */
+const UAL_CLIPS = ['Sitting_Idle_Loop', 'Sitting_Talking_Loop', 'Idle_Talking_Loop', 'PickUp_Table', 'Walk_Loop'];
 const FPS = 30;
 /**
  * The vertex data kept. The pack is flat-shaded (a normal per face), so the game draws it with `flatShading` and
@@ -178,7 +181,7 @@ function poser(clip, bones) {
   return { duration, at(t) { for (const k of tracks) if (k.bone) k.bone[k.prop].fromArray(k.interp.evaluate(t)); } };
 }
 
-/** The four UAL clips retargeted onto `target` (a three tree at its rest): per clip, keyframe arrays by bone. */
+/** The UAL clips retargeted onto `target` (a three tree at its rest): per clip, keyframe arrays by bone. */
 function retargetClips(ual, target) {
   const out = [];
   for (const clipName of UAL_CLIPS) {
@@ -338,6 +341,35 @@ function writeClip(clipName, times, tracks) {
   }
 }
 
+/**
+ * Some of the pack's clips (Idle, Interact, Wave) leave bones out (the feet, the Body's turn, the torso, the
+ * shoulders) and rely on the file's own node pose for them, its standing stance. Our nodes stand at the bind pose
+ * (`rest`), which drops the feet under the hips; so each bone a clip leaves out whose file pose is not the rest is
+ * held at the file's pose by a constant track.
+ */
+function holdFilePose(anim, clip, source, rest) {
+  const keyed = new Set(clip.listChannels().map((c) => `${c.getTargetNode().getName()}|${c.getTargetPath()}`));
+  const duration = Math.max(...clip.listSamplers().map((s) => s.getInput().getMax([])[0]));
+  const visit = (n) => {
+    const r = rest[n.getName()], to = nodes.get(n.getName());
+    if (r && to) {
+      for (const [path, value, want] of [['translation', n.getTranslation(), r.t], ['rotation', n.getRotation(), r.r], ['scale', n.getScale(), r.s]]) {
+        if (keyed.has(`${n.getName()}|${path}`)) continue;
+        const same = path === 'rotation'
+          ? 1 - Math.abs(value.reduce((a, v, i) => a + v * want[i], 0)) <= 1e-6
+          : value.every((v, i) => Math.abs(v - want[i]) <= 1e-6);
+        if (same) continue;
+        const sampler = doc.createAnimationSampler().setInterpolation('LINEAR').setInput(accessor(new Float32Array([0, duration]), 'SCALAR'))
+          .setOutput(accessor(new Float32Array([...value, ...value]), path === 'rotation' ? 'VEC4' : 'VEC3'));
+        anim.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(to).setTargetPath(path).setSampler(sampler));
+      }
+    }
+    for (const c of n.listChildren()) if (!c.getMesh()) visit(c);
+  };
+  const armature = source.getRoot().listScenes()[0].listChildren()[0].listChildren().find((n) => !n.getMesh());
+  for (const c of armature.listChildren()) visit(c);
+}
+
 // The clips: men's on the plain names, women's with `w:` before them.
 const raw = new Map([...nodes.keys()].map((n) => [name(n), n]));
 for (const [prefix, source, body] of [['', manDoc, 'm'], ['w:', womanDoc, 'w']]) {
@@ -352,6 +384,7 @@ for (const [prefix, source, body] of [['', manDoc, 'm'], ['w:', womanDoc, 'w']])
       anim.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(nodes.get(c.getTargetNode().getName()))
         .setTargetPath(c.getTargetPath()).setSampler(sampler));
     }
+    holdFilePose(anim, clip, source, REST[body]);
   }
   const rest = tree(source, REST[body]);
   for (const clip of retargetClips(ual, rest)) {
@@ -360,9 +393,11 @@ for (const [prefix, source, body] of [['', manDoc, 'm'], ['w:', womanDoc, 'w']])
 }
 
 // Small: weights in bytes, then meshopt's packing (three's GLTFLoader reads it with MeshoptDecoder). Positions stay
-// floats, since quantizing them would fold a scale into the bind poses that a woman's rest comes from.
+// floats, since quantizing them would fold a scale into the bind poses that a woman's rest comes from. The keys are
+// thinned to 1e-6 of the armature's units (0.1 mm; it is scaled 100 to metres): resample's own 1e-4 is a centimetre
+// there, and a walk's feet, thinned to it, came off their shins by up to 10 cm.
 await doc.transform(
-  resample(),
+  resample({ tolerance: 1e-6 }),
   weld(),
   reorder({ encoder: MeshoptEncoder, target: 'size' }),
   quantize({ pattern: /^(JOINTS_0|WEIGHTS_0)$/ }),
@@ -382,8 +417,8 @@ const LICENSE = `The people in this folder are built by scripts/people.mjs from 
   glTF bundles (poly.pizza, "Public Domain (CC0)"):
               https://poly.pizza/bundle/Ultimate-Modular-Men-Pack-ZiH8muWqwQ
               https://poly.pizza/bundle/Ultimate-Modular-Women-Pack-aCBDXDdTNN
-- people.glb, the sit and talk motions (Sitting_Idle_Loop, Sitting_Talking_Loop, Idle_Talking_Loop,
-  PickUp_Table), retargeted onto the packs' skeleton: Universal Animation Library[Standard],
+- people.glb, the sit, talk and walk motions (Sitting_Idle_Loop, Sitting_Talking_Loop, Idle_Talking_Loop,
+  PickUp_Table, Walk_Loop), retargeted onto the packs' skeleton: Universal Animation Library[Standard],
   Unreal-Godot/UAL1_Standard.glb.
 
 License:

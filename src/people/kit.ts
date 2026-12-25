@@ -11,6 +11,7 @@ import { SUIT_LOOKS } from '../game/itemModels';
 import { BONES, boneShare } from './bones';
 import { baldHeads, choose, colours, gloves, merge, partFrom, partSet, type Body, type Part, type PartKind, type PartPrim, type PartSet } from './parts';
 import { Person3D, type Worn } from './person3d';
+import { WALK } from './moves';
 
 export interface KitParts {
   /** The file's scene: the `CharacterArmature` (with the women's rest in its `userData.rest.woman`) and a group per part. */
@@ -270,7 +271,7 @@ class BodyKit {
 
   /** The walk's speed over the ground: how far the hips go in a loop, or else how fast the planted foot slides back. */
   private measureWalk(): number {
-    const clip = this.clips.find((c) => c.name === 'Walk');
+    const clip = this.clips.find((c) => c.name === WALK);
     if (!clip) return 1.3;
     const { scene } = this.rig(), mixer = new THREE.AnimationMixer(scene), action = mixer.clipAction(clip).play();
     const N = 64, dt = clip.duration / N, hips = scene.getObjectByName(BONES.pelvis);
@@ -286,17 +287,19 @@ class BodyKit {
     const travel = Math.hypot(last.hips.x - first.hips.x, last.hips.z - first.hips.z);
     if (travel > 0.05) return travel / clip.duration;
     if (feet.length < 2) return 1.3;
-    const s = Array.from({ length: N + 1 }, (_, i) => sample(i * dt)), low = Math.min(...s.flatMap((x) => x.feet.map((f) => f.y))), speeds: number[] = [];
-    for (let i = 0; i < N; i++) {
-      for (let f = 0; f < feet.length; f++) {
+    // Each foot's own speed while it is the planted one (the lower of the two at both times), then both feet's mean:
+    // a walk's two steps are seldom quite the same length.
+    const s = Array.from({ length: N + 1 }, (_, i) => sample(i * dt)), perFoot: number[] = [];
+    for (let f = 0; f < feet.length; f++) {
+      const speeds: number[] = [];
+      for (let i = 0; i < N; i++) {
         const a = s[i].feet[f], b = s[i + 1].feet[f];
-        // Planted: near the ground at both times.
-        if (a.y < low + 0.02 && b.y < low + 0.02) speeds.push(Math.hypot(b.x - a.x, b.z - a.z) / dt);
+        if (s[i].feet.every((o) => a.y <= o.y) && s[i + 1].feet.every((o) => b.y <= o.y)) speeds.push(Math.hypot(b.x - a.x, b.z - a.z) / dt);
       }
+      speeds.sort((x, y) => x - y);
+      if (speeds.length) perFoot.push(speeds[speeds.length >> 1]);
     }
-    if (!speeds.length) return 1.3;
-    speeds.sort((x, y) => x - y);
-    return speeds[speeds.length >> 1];
+    return perFoot.length ? perFoot.reduce((a, b) => a + b, 0) / perFoot.length : 1.3;
   }
 }
 
