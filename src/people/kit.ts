@@ -9,7 +9,7 @@ import type { Looks } from '../data/people';
 import { glassesPieces } from '../game/faces';
 import { SUIT_LOOKS } from '../game/itemModels';
 import { BONES, boneShare } from './bones';
-import { choose, colours, merge, partFrom, partSet, type Body, type Part, type PartKind, type PartPrim, type PartSet } from './parts';
+import { choose, colours, gloves, merge, partFrom, partSet, type Body, type Part, type PartKind, type PartPrim, type PartSet } from './parts';
 import { Person3D, type Worn } from './person3d';
 
 export interface KitParts {
@@ -302,7 +302,9 @@ export class Kit {
     scene.traverse((o) => {
       const name = o.userData.name as string | undefined;
       if (typeof name !== 'string') return;
-      const part = partFrom(name, primsOf(o));
+      let skin: THREE.SkinnedMesh | undefined;
+      o.traverse((m) => !skin && m instanceof THREE.SkinnedMesh && (skin = m));
+      const found = partFrom(name, primsOf(o)), part = found && skin ? gloves(found, skin.skeleton.bones.map((b) => b.name)) : found;
       if (!part || !part.prims.length) return;
       all.push(part);
       this.byName.set(name, part);

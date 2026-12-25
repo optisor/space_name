@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { type Looks } from '../data/people';
 import { hash3 } from '../core/random';
+import { boneShare } from './bones';
 
 export type Body = Looks['body'];
 export type PartKind = 'head' | 'top' | 'legs' | 'feet';
@@ -56,15 +57,53 @@ export function choose(set: PartSet, looks: Looks, seed: number): Record<PartKin
 }
 
 const SKIN = /^Skin(_Darker)?$/;
+/** The hands' bones: the wrists and the fingers; and the fingers alone. */
+const HANDS = /^(Wrist|Thumb|Index|Middle|Ring|Pinky)/;
+const FINGERS = /^(Thumb|Index|Middle|Ring|Pinky)/;
+/** A material is gloves on that many triangles of fingers: the Farmer's 1826, the Sci Fi woman's 840; a hoodie's cuff over the knuckles 16. */
+const GLOVED = 100;
+/** How a material's triangles on the hands are named once split off: the gloves. */
+export const GLOVES = ':Gloves';
+
+/**
+ * A top with its gloves apart: of each material but skin that covers the fingers, the triangles that lie on the hands (by
+ * their joints' weights, `bones` the skin's joint names) become a primitive of their own, `<material>:Gloves`, which
+ * keeps the pack's colour. The Farmer's brown is his shirt and his gloves, the Sci Fi woman's black her suit and hers:
+ * only the cloth is dyed. A sleeve's cuff over the wrist or the knuckles stays with its sleeve. The astronaut's suit is
+ * coloured by its own materials, its gloves too.
+ */
+export function gloves(part: Part, bones: readonly string[]): Part {
+  if (part.kind !== 'top' || part.name.startsWith('a:')) return part;
+  const prims = part.prims.flatMap((q): PartPrim[] => {
+    if (SKIN.test(q.material)) return [q];
+    const g = q.geometry, share = boneShare(g, bones, HANDS), finger = boneShare(g, bones, FINGERS), I = g.getIndex(), n = I ? I.count : g.attributes.position.count;
+    const on: number[] = [], off: number[] = [];
+    let fingers = 0;
+    for (let t = 0; t < n; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => (I ? I.getX(t + k) : t + k));
+      (share[a] + share[b] + share[c] >= 1.5 ? on : off).push(a, b, c);
+      if (finger[a] + finger[b] + finger[c] >= 1.5) fingers++;
+    }
+    if (fingers < GLOVED) return [q];
+    const piece = (index: number[]): THREE.BufferGeometry => {
+      const out = new THREE.BufferGeometry();
+      for (const [name, a] of Object.entries(g.attributes)) out.setAttribute(name, a);
+      return out.setIndex(index);
+    };
+    const hands: PartPrim = { material: q.material + GLOVES, colour: q.colour, triangles: on.length / 3, geometry: piece(on) };
+    return off.length ? [{ ...q, triangles: off.length / 3, geometry: piece(off) }, hands] : [hands];
+  });
+  return { ...part, prims };
+}
 const dim = (hex: number, k: number): number => new THREE.Color(hex).multiplyScalar(k).getHex();
 
 /**
  * The colour of each material of a part of this kind. The women's heads name some hair `DarkBrown` or `Red`; dyed
- * punks and all else keep the pack's colour.
+ * punks and all else keep the pack's colour, gloves too (they are not counted for the top's cloth).
  */
 export function colours(looks: Looks, kind: PartKind, materials: readonly MaterialStat[]): Map<string, number> {
   const area = new Map<string, number>(), out = new Map<string, number>();
-  for (const m of materials) if (!SKIN.test(m.material)) area.set(m.material, (area.get(m.material) ?? 0) + m.triangles);
+  for (const m of materials) if (!SKIN.test(m.material) && !m.material.endsWith(GLOVES)) area.set(m.material, (area.get(m.material) ?? 0) + m.triangles);
   const main = [...area].sort((a, b) => b[1] - a[1])[0]?.[0];
   const hair = looks.body === 'woman' ? /^(Hair(_.*)?|Moustache|DarkBrown|Red)$/ : /^(Hair(_.*)?|Moustache)$/;
   for (const { material: m, colour } of materials) {

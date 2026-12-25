@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { type Looks } from '../../src/data/people';
-import { choose, colours, merge, partFrom, partSet, type Part, type PartPrim } from '../../src/people/parts';
+import { choose, colours, gloves, GLOVES, merge, partFrom, partSet, type Part, type PartPrim } from '../../src/people/parts';
 
 /** A primitive of `triangles` triangles in the pack's colour, with its own vertices, bound to one joint. */
 function prim(material: string, colour: number, triangles = 2, joint = 1): PartPrim {
@@ -168,5 +168,36 @@ describe('merge', () => {
     expect(out.getAttribute('position').count).toBe(3);
     expect(out.getAttribute('position').getX(0)).toBe(10);
     expect([...out.getIndex()!.array]).toEqual([0, 1, 2]);
+  });
+});
+
+describe('gloves', () => {
+  /** One primitive of a material: `on[j]` triangles on joint j, in that order. */
+  const spread = (material: string, on: number[]): PartPrim => {
+    const joints = on.flatMap((n, j) => Array(n * 3).fill(j)), g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from({ length: joints.length * 3 }, (_, i) => i), 3));
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(Uint8Array.from(joints.flatMap((j) => [j, 0, 0, 0])), 4));
+    g.setAttribute('skinWeight', new THREE.BufferAttribute(Float32Array.from(joints.flatMap(() => [1, 0, 0, 0])), 4));
+    g.setIndex([...joints.keys()]);
+    return { material, colour: 0x6a5a39, triangles: joints.length / 3, geometry: g };
+  };
+  const BONES = ['Chest', 'WristL', 'Index1L', 'Pinky2R'];
+
+  it("splits a top's material that covers the fingers into the cloth and the gloves, the gloves in the pack's colour", () => {
+    const top = gloves(part('m:Farmer:Body', spread('Brown', [40, 10, 60, 60]), spread('LightBlue', [30, 0, 0, 0]), prim('Skin', 0, 30, 1)), BONES);
+    expect(top.prims.map((q) => [q.material, q.triangles])).toEqual([['Brown', 40], ['Brown' + GLOVES, 130], ['LightBlue', 30], ['Skin', 30]]);
+    const map = colours(L, 'top', top.prims);
+    expect(map.get('Brown')).toBe(L.cloth);
+    expect(map.get('Brown' + GLOVES)).toBe(0x6a5a39);
+    expect(map.get('LightBlue')).toBe(0x6a5a39);
+  });
+
+  it('leaves a cuff over the wrist and knuckles with its sleeve, and every part but a top as it is', () => {
+    const top = part('m:Hoodie:Body', spread('Purple', [200, 40, 16, 0]));
+    expect(gloves(top, BONES)).toEqual(top);
+    const legs = part('m:Farmer:Legs', spread('Brown', [10, 0, 200, 0]));
+    expect(gloves(legs, BONES)).toBe(legs);
+    const suit = part('a:Astronaut:Body', spread('SciFi_Main', [40, 10, 200, 0]));
+    expect(gloves(suit, BONES)).toBe(suit);
   });
 });

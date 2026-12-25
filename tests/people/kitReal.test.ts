@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { NAMED } from '../../src/data/people';
 import { boneShare } from '../../src/people/bones';
 import { Kit } from '../../src/people/kit';
+import { colours } from '../../src/people/parts';
 import type { Person3D } from '../../src/people/person3d';
 import { LOOKS } from './kitParts';
 
@@ -93,5 +94,32 @@ describe('the kit on people.glb', () => {
       expect(kit.walkSpeeds[body]).toBeGreaterThan(0.6);
       expect(kit.walkSpeeds[body]).toBeLessThan(2);
     }
+  });
+
+  it("keeps every top's gloves in their own colours: only the cloth takes the person's colour, a cuff at most on the fingers", () => {
+    const tops = {
+      man: ['Adventurer', 'Beach Character', 'Business Man', 'Casual Character', 'Farmer', 'Hoodie Character', 'Punk', 'Worker'],
+      woman: ['Adventurer', 'Animated Woman', 'Animated Woman 2', 'Punk', 'Sci Fi Character', 'Soldier', 'Suit', 'Worker'],
+    } as const;
+    const cloth = 0xff00ff, c = new THREE.Color(cloth), col = new THREE.Color();
+    for (const body of ['man', 'woman'] as const) for (const name of tops[body]) {
+      const top = `${body[0]}:${name}:Body`, p = kit.person({ ...LOOKS, body, cloth, parts: { top } }, 1), m = mesh(p), C = m.geometry.attributes.color;
+      const hands = boneShare(m.geometry, m.skeleton.bones.map((b) => b.name), /^(Thumb|Index|Middle|Ring|Pinky)/);
+      let onHands = 0, all = 0;
+      for (let i = 0; i < C.count; i++) if (col.fromBufferAttribute(C, i).equals(c)) (all++, hands[i] >= 0.5 && onHands++);
+      // The Hoodie's sleeve reaches over the knuckles (18); the Farmer's gloves were 924.
+      expect({ top, gloved: onHands >= 30 }).toEqual({ top, gloved: false });
+      expect(all, top).toBeGreaterThan(50);
+      p.dispose();
+    }
+  });
+
+  it("colours the Farmer's shirt and keeps his gloves' brown and his straps' blue", () => {
+    const looks = { ...LOOKS, cloth: 0xff00ff, parts: { top: 'm:Farmer:Body' } }, prims = kit.partsOf(looks, 1).top.prims, map = colours(looks, 'top', prims);
+    const of = (material: string) => prims.filter((q) => q.material === material).map((q) => map.get(q.material));
+    expect(of('Brown')).toEqual([0xff00ff]);
+    expect(of('LightBlue')).toEqual([0x2d383f]);
+    const gloves = prims.filter((q) => q.material !== 'Brown' && q.material.startsWith('Brown'));
+    expect(gloves.map((q) => map.get(q.material))).toEqual([0x6a5a39]);
   });
 });
