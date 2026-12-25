@@ -13,6 +13,8 @@ export interface PersonParts {
   /** Made for this person (the body's, and the hair's and beard's): disposed with them. */
   skeletons: THREE.Skeleton[];
   seat: number;
+  /** m the sitting motion puts the hips behind where the feet stand (times `tall`). */
+  back: number;
   /** m the body is raised (before `tall`) so its soles stand on y 0. */
   lift: number;
   tall: number;
@@ -36,6 +38,8 @@ export class Person3D {
   readonly mixer: THREE.AnimationMixer;
   /** Height of the sitting motion's seat above the feet, m (measured once per body and build, times `tall`). */
   readonly seat: number;
+  /** How far the sitting motion puts the hips behind the root, m (times `tall`): whoever places them on a seat moves them forward by it. */
+  readonly back: number;
   private readonly body: THREE.Group;
   private readonly actions = new Map<Move, THREE.AnimationAction>();
   private readonly clips: Map<string, THREE.AnimationClip>;
@@ -50,8 +54,8 @@ export class Person3D {
   private readonly head?: THREE.Object3D;
   private readonly neck?: THREE.Object3D;
   private readonly chest?: THREE.Object3D;
-  /** Their rest turn, put back before the mixer (in case no motion moves them). */
-  private readonly rest: [THREE.Object3D, THREE.Quaternion][] = [];
+  /** The turn last added to each of them after the mixer (head, neck, lean), taken off again before it runs. */
+  private readonly turned = new Map<THREE.Object3D, THREE.Quaternion>();
 
   constructor(p: PersonParts) {
     this.body = p.scene;
@@ -63,6 +67,7 @@ export class Person3D {
     this.mixer = new THREE.AnimationMixer(this.body);
     this.clips = new Map(p.clips.map((c) => [c.name, c]));
     this.seat = p.seat;
+    this.back = p.back;
     this.materials = p.materials;
     this.skeletons = p.skeletons;
     this.worn = p.worn;
@@ -70,7 +75,31 @@ export class Person3D {
     this.head = this.body.getObjectByName('Head');
     this.neck = this.body.getObjectByName('neck_01');
     this.chest = this.body.getObjectByName('spine_02');
-    for (const o of [this.head, this.neck, this.chest]) if (o) this.rest.push([o, o.quaternion.clone()]);
+    for (const o of [this.head, this.neck, this.chest]) if (o) this.turned.set(o, new THREE.Quaternion());
+    this.cullWhole();
+  }
+
+  /**
+   * Every part is culled by one fixed sphere round the whole person, sitting or standing. Without it three skins each
+   * part's every vertex on the CPU to find its sphere the first time it is drawn: a long stall when many come into view.
+   */
+  private cullWhole(): void {
+    const parts: THREE.SkinnedMesh[] = [];
+    this.root.traverse((o) => o instanceof THREE.SkinnedMesh && parts.push(o));
+    this.root.updateMatrixWorld(true);
+    let big: THREE.SkinnedMesh | undefined, r = 0;
+    for (const m of parts) {
+      const s = m.geometry.boundingSphere ?? (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere!);
+      const w = s.radius * m.matrixWorld.getMaxScaleOnAxis();
+      if (w > r) [big, r] = [m, w];
+    }
+    if (!big) return;
+    // The body's sphere in its T-pose, a little larger, about its middle.
+    const middle = big.geometry.boundingSphere!.center.clone().applyMatrix4(big.matrixWorld), inv = new THREE.Matrix4();
+    for (const m of parts) {
+      inv.copy(m.matrixWorld).invert();
+      m.boundingSphere = new THREE.Sphere(middle.clone().applyMatrix4(inv), (r * 1.15) / m.matrixWorld.getMaxScaleOnAxis());
+    }
   }
 
   /** The action for a move, started at this person's own time in it; undefined if there is no such clip. */
@@ -89,8 +118,12 @@ export class Person3D {
 
   /** Plays the choice (fades inside), turns head/neck by `head`, bends the chest by `lean`. */
   pose(c: MoveChoice, head: number, dt: number): void {
-    // Back to rest first, so a new action never takes a turned bone for its starting state.
-    for (const [o, rest] of this.rest) o.quaternion.copy(rest);
+    // Last frame's turns come off first. The mixer writes a bone only when its value has changed, so the bone must be
+    // left as the mixer left it (not put back to rest); and a new action never takes a turned bone for its start.
+    for (const [o, d] of this.turned) {
+      o.quaternion.premultiply(qi.copy(d).invert());
+      d.identity();
+    }
     this.standing.step(dt, new Map([[c.stand, 1]]));
     this.sitting.step(dt, new Map([[c.sit, 1]]));
     if (c.stand === 'Walk_Loop') this.walkRate = c.rate;
@@ -110,13 +143,14 @@ export class Person3D {
     a.timeScale = m === 'Walk_Loop' ? this.walkRate : 1;
   }
 
-  /** Turns a bone by `angle` about an axis of the body (its own frame: up, or the side). */
+  /** Turns a bone by `angle` about an axis of the body (its own frame: up, or the side), and keeps the turn to take off. */
   private turn(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
     q.identity();
     for (let o = bone.parent; o && o !== this.body; o = o.parent) q.premultiply(o.quaternion);
     r.setFromAxisAngle(axis, angle);
-    qi.copy(q).invert();
-    bone.quaternion.premultiply(qi.multiply(r).multiply(q));
+    const d = this.turned.get(bone)!;
+    d.copy(q).invert().multiply(r).multiply(q);
+    bone.quaternion.premultiply(d);
   }
 
   /** Materials and skeletons only: geometry is shared. */

@@ -101,6 +101,8 @@ export interface Variant {
   coatSkirt: THREE.BufferGeometry;
   /** Height of the sitting motion's seat above the feet, m, before `tall`. */
   seat: number;
+  /** How far the sitting motion puts the hips behind the feet's place, m, before `tall`. */
+  back: number;
   /** How far the body is lifted so the boots' soles stand on y 0 (standing still), m, before `tall`. */
   lift: number;
 }
@@ -193,7 +195,7 @@ class BodyKit {
     underClothes(body, this.names, this.metres);
     const worn = new Fitted(this, cover), lift = this.soleOf(cover);
     const [coat, coatSkirt] = worn.coat();
-    return { body, cover, apron: worn.apron(), coat, coatSkirt, seat: this.seatOf(cover) + lift, lift };
+    return { body, cover, apron: worn.apron(), coat, coatSkirt, seat: this.seatOf(cover) + lift, back: this.backOf(), lift };
   }
 
   /** How far below y 0 the boots' soles go, standing still. */
@@ -204,6 +206,12 @@ class BodyKit {
     let low = Infinity;
     for (let i = 0; i < cover.attributes.position.count; i++) if (feet[i] >= 0.5) low = Math.min(low, skinnedAt(mesh, cover, i, v).y);
     return isFinite(low) ? Math.max(0, -low) : 0;
+  }
+
+  /** How far behind the feet's place the sitting motion puts the pelvis (the body faces +z here). */
+  private backOf(): number {
+    const clip = this.clips.find((c) => c.name === 'Sitting_Idle_Loop'), P = clip && posed(this.scene, clip, 0), pelvis = P?.getObjectByName('pelvis');
+    return pelvis ? -P!.worldToLocal(pelvis.getWorldPosition(new THREE.Vector3())).z : 0;
   }
 
   /** Where the sitting motion's seat is, on this shell: its lowest hip or thigh point. */
@@ -384,6 +392,8 @@ class Fitted {
 export class Kit {
   /** The clip's own walking speed, m/s (root or pelvis travel over the Walk_Loop, or the foot's ground speed if it walks in place). */
   readonly walkSpeed: number;
+  /** The same for each body (the woman's stride is a little shorter), at `tall` 1. */
+  readonly walkSpeeds: Record<Body, number>;
   private readonly bodies: Record<Body, BodyKit>;
   private readonly hairs = new Map<string, THREE.SkinnedMesh>();
   private readonly hairAverage = new Map<THREE.Texture | null, THREE.Color>();
@@ -400,12 +410,27 @@ export class Kit {
       const m = g.getObjectByName(name);
       if (m instanceof THREE.SkinnedMesh) this.hairs.set(name, m);
     }
-    this.walkSpeed = walkSpeedOf(this.bodies.man);
+    this.walkSpeeds = { man: walkSpeedOf(this.bodies.man), woman: walkSpeedOf(this.bodies.woman) };
+    this.walkSpeed = this.walkSpeeds.man;
   }
 
   /** The body variant for a body and build (made on first use). */
   variant(body: Body, build: 0 | 1 | 2): Variant {
     return this.bodies[body].variant(build);
+  }
+
+  /** Whether a body's variant for a build has been made yet. */
+  ready(body: Body, build: 0 | 1 | 2): boolean {
+    return !!this.bodies[body].variants[build];
+  }
+
+  /** Makes the next variant not made yet, one a call (each takes a tenth of a second or so); false when all were made. */
+  warm(): boolean {
+    for (const body of ['man', 'woman'] as const) for (const b of [0, 1, 2] as const) if (!this.ready(body, b)) {
+      this.variant(body, b);
+      return true;
+    }
+    return false;
   }
 
   /** A person dressed and coloured for these looks, built from the shared shaped variant for their body and build. */
@@ -483,7 +508,7 @@ export class Kit {
         worn.push({ mesh: add(v.coatSkirt, mat), hideSat: 0.3 });
       }
     }
-    return new Person3D({ scene, clips: B.clips, materials: own, skeletons: [...skeletons], seat: v.seat * looks.tall, lift: v.lift, tall: looks.tall, seed, worn });
+    return new Person3D({ scene, clips: B.clips, materials: own, skeletons: [...skeletons], seat: v.seat * looks.tall, back: v.back * looks.tall, lift: v.lift, tall: looks.tall, seed, worn });
   }
 
   private hairAverageOf(map: THREE.Texture | null, geo: THREE.BufferGeometry): THREE.Color {

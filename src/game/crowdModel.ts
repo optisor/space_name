@@ -12,7 +12,16 @@ import { frameAt, wrap, type Flat, type Frame, type StationPlan } from './statio
  * The crowd, drawn: every limb of everyone is one instanced mesh, from the astronaut's own figure with faces, hair and
  * clothes, near or far (never plain blocks: people must look like people wherever you see them). Colours are per person.
  */
-const FAR_SEEN = 40, MOST = 96;
+const FAR_SEEN = 40;
+/** The most people drawn at once. */
+export const MOST = 96;
+
+/** How far someone is if they are to be drawn, or null: behind you, or past where the ceiling hides them (`all`: everyone). */
+export function seenFrom(p: Flat, you: Flat, look: { x: number; z: number }, all: boolean): number | null {
+  const dx = wrap(p.x - you.x), dz = p.z - you.z, away = Math.hypot(dx, dz);
+  if (!all && (away > FAR_SEEN && Math.abs(dx) > 34 || away > 70 || (away > 3 && (dx * look.x + dz * look.z) / away < 0.35))) return null;
+  return away;
+}
 /** What colours a face of a limb: itself, or the person's (the `slot` attribute of the pieces below). */
 export const OWN = 0, CLOTH = 1, TRIM = 2, SKIN = 3, HAIR = 4, APRON = 5;
 type Joint = 'hips' | 'torso' | 'head' | 'armR' | 'foreR' | 'armL' | 'foreL' | 'legR' | 'shinR' | 'legL' | 'shinL';
@@ -272,9 +281,7 @@ export class CrowdModel {
     let n = 0;
     for (const p of people) {
       if (!p.out) continue;
-      const dx = wrap(p.x - you.x), dz = p.z - you.z, away = Math.hypot(dx, dz);
-      // Behind you, or past where the ceiling hides them: not at all.
-      if (!this.all && (away > FAR_SEEN && Math.abs(dx) > 34 || away > 70 || (away > 3 && (dx * look.x + dz * look.z) / away < 0.35))) continue;
+      if (seenFrom(p, you, look, this.all) === null) continue;
       const f = frameAt(plan, p, this.frame), root = this.puppet.root, s = p.looks.tall, seat = p.spot?.seat ?? 0.47;
       poseOf(p, time, this.joints, this.input);
       applyPose(this.puppet, this.joints);
@@ -302,5 +309,16 @@ export class CrowdModel {
     for (const l of [...this.plain.flat(), this.heads, ...Object.values(this.hairs), this.apron, this.coat]) l.done();
     this.shade.count = n;
     this.shade.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Its meshes and materials (not the shade's picture, which is the station's). */
+  dispose(): void {
+    this.root.traverse((o) => {
+      if (!(o instanceof THREE.InstancedMesh)) return;
+      o.geometry.dispose();
+      o.dispose();
+    });
+    this.mat.dispose();
+    (this.shade.material as THREE.Material).dispose();
   }
 }

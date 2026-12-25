@@ -21,6 +21,9 @@ import { STORE_ORES } from './oreNames';
 import { herPartModel, shipPartModel } from './partModels';
 import { Crowd, type Person } from './crowd';
 import { CrowdModel } from './crowdModel';
+import { CrowdPeople } from '../people/crowdPeople';
+import type { Kit } from '../people/kit';
+import { onKit } from '../people/kitNow';
 import { StationModel } from './stationModel';
 import { frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone } from './stationPlan';
 import { thingName, timeText, workAbout, workName, type WorkDesk } from './contracts';
@@ -62,6 +65,7 @@ export const hourText = (h: number): string => `${String(Math.floor(h)).padStart
 const SLEEP = 8 * 3600;
 
 const O = T.onFoot;
+const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /**
@@ -95,7 +99,10 @@ export class Bay {
   private readonly hemi = new THREE.HemisphereLight(0xdfe8f5, 0x8a8278, 1.7);
   private zone: Zone;
   readonly crowd: Crowd;
-  readonly crowdModel: CrowdModel;
+  /** The crowd as figures, until the real people have loaded; then null. */
+  crowdModel: CrowdModel | null;
+  /** The crowd as real people, once they have loaded. */
+  crowdPeople: CrowdPeople | null = null;
   /** Those in your way now, as round things. */
   private readonly inWay: Post[] = [];
   private time = 0;
@@ -152,6 +159,10 @@ export class Bay {
     const s = this.scene;
     s.background = new THREE.Color(0x02030a);
     s.add(this.hemi, this.model.root, this.crowdModel.root);
+    // Here already: they are drawn from the first frame. Come later: their shaders are made ready first, the figures drawn meanwhile.
+    let now = true;
+    onKit((k) => this.realPeople(k, now));
+    now = false;
     this.sun = new THREE.DirectionalLight(0xfff2dd, 1.7);
     this.sun.position.set(12, 30, 18);
     this.sun.castShadow = true;
@@ -661,6 +672,28 @@ export class Bay {
     this.onList(what);
   }
 
+  /** The real people take the figures' place: at once, or once their shaders are ready. */
+  private realPeople(kit: Kit, now: boolean): void {
+    let people: CrowdPeople;
+    try {
+      people = new CrowdPeople(kit, this.model.soft);
+    } catch (err) {
+      console.warn(`The real people could not be drawn: ${errText(err)}`);
+      return;
+    }
+    const swap = () => {
+      this.crowdPeople = people;
+      this.scene.add(people.root);
+      if (this.crowdModel) {
+        this.crowdModel.root.removeFromParent();
+        this.crowdModel.dispose();
+        this.crowdModel = null;
+      }
+    };
+    if (now) swap();
+    else people.compile(this.renderer, this.camera, this.scene).catch((err) => console.warn(`The people's shaders were not made ready: ${errText(err)}`)).then(swap);
+  }
+
   close(): void {
     this.token++;
     this.panel?.close();
@@ -723,7 +756,9 @@ export class Bay {
       return { thing: { kind: 'person', id: p.n }, lo: [p.x - 0.27, 0.1, p.z - 0.27], hi: [p.x + 0.27, 1.82 * p.looks.tall + up, p.z + 0.27], reach: 3 };
     });
     this.target = lookedAt(near.length ? [...near, ...zone.targets] : zone.targets, flat, [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]);
-    this.crowdModel.update(this.crowd.people, this.station, this.at, { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) }, this.time);
+    const look = { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
+    if (this.crowdPeople) this.crowdPeople.update(this.crowd.people, this.station, this.at, look, this.time, dt);
+    else this.crowdModel?.update(this.crowd.people, this.station, this.at, look, this.time);
     // The lamps are turned down for the station's night.
     const light = lampsAt(hour);
     this.hemi.intensity = 1.7 * light;

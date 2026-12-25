@@ -35,6 +35,8 @@ import { NO_PARTS, shipSpec } from './data/ships';
 import { jobCards, type WorkPictures } from './game/workCards';
 import { SpaceGame } from './space/spaceGame';
 import { bodyOf } from './space/system';
+import { loadKit, type Kit } from './people/kit';
+import { setKit } from './people/kitNow';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -621,6 +623,25 @@ async function start(): Promise<void> {
   }
 }
 void start();
+
+/**
+ * The real people: loaded once the first picture is up, without holding up the start. Their six body variants are made
+ * one an idle moment (each takes a tenth of a second or so); then whatever draws people is given the kit. Until then,
+ * and if they cannot be loaded, the crowd is drawn as figures.
+ */
+function warmPeople(kit: Kit): void {
+  const later = (fn: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 400 }) : setTimeout(fn, 30));
+  const next = () => {
+    try {
+      if (kit.warm()) later(next);
+      else setKit(kit);
+    } catch (err) {
+      console.warn(`The people could not be made: ${errText(err)}`);
+    }
+  };
+  later(next);
+}
+requestAnimationFrame(() => void loadKit(`${import.meta.env.BASE_URL}people/`).then(warmPeople, (err) => console.warn(`The people files could not be loaded: ${errText(err)}`)));
 
 // Dev builds only: lets browser checks reach the session and the scene.
 if (import.meta.env.DEV) {
