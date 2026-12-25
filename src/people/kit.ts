@@ -10,7 +10,7 @@ import type { Looks } from '../data/people';
 import { apronPieces, coatPieces, OWN, TRIM } from '../game/crowdModel';
 import { glassesPieces } from '../game/faces';
 import { SUIT_LOOKS } from '../game/itemModels';
-import { boneShare, coverall, reshape, SKIN_BONES, underClothes, type Build } from './shape';
+import { boneShare, coverall, gloves, reshape, SKIN_BONES, underClothes, type Build } from './shape';
 import { Person3D, type Worn } from './person3d';
 
 export interface KitParts {
@@ -119,6 +119,7 @@ class BodyKit {
   readonly pelvis: number;
   readonly skin: THREE.Color;
   readonly variants: (Variant | undefined)[] = [];
+  private readonly gloves: (THREE.BufferGeometry | undefined)[] = [];
   /** Cap and glasses, skinned to the head. */
   readonly cap: THREE.BufferGeometry;
   readonly glasses: THREE.BufferGeometry;
@@ -186,6 +187,11 @@ class BodyKit {
 
   variant(b: 0 | 1 | 2): Variant {
     return (this.variants[b] ??= this.make(BUILDS[this.name][b]));
+  }
+
+  /** A suit's gloves for a build's hands (made on first use). */
+  glovesOf(b: 0 | 1 | 2): THREE.BufferGeometry {
+    return (this.gloves[b] ??= gloves(this.variant(b).body, this.names, this.metres));
   }
 
   private make(build: Build): Variant {
@@ -442,6 +448,11 @@ export class Kit {
     return this.bodies[body].variant(build);
   }
 
+  /** A suit's gloves for a body and build (made on first use, shared). */
+  gloves(body: Body, build: 0 | 1 | 2): THREE.BufferGeometry {
+    return this.bodies[body].glovesOf(build);
+  }
+
   /** Whether a body's variant for a build has been made yet. */
   ready(body: Body, build: 0 | 1 | 2): boolean {
     return !!this.bodies[body].variants[build];
@@ -458,10 +469,11 @@ export class Kit {
 
   /**
    * A person dressed and coloured for these looks, built from the shared shaped variant for their body and build.
-   * `o.build` picks the build instead of the seed; `o.boot` colours the coverall's boots instead of the looks.
+   * `opts.build` picks the build instead of the seed; `opts.boot` colours the coverall's boots instead of the looks;
+   * `opts.gloves` covers the hands in gloves of the boots' colour (a suit's).
    */
-  person(looks: Looks, seed: number, o: { build?: 0 | 1 | 2; boot?: number } = {}): Person3D {
-    const B = this.bodies[looks.body], v = B.variant(o.build ?? buildOf(seed)), own: THREE.Material[] = [];
+  person(looks: Looks, seed: number, opts: { build?: 0 | 1 | 2; boot?: number; gloves?: boolean } = {}): Person3D {
+    const build = opts.build ?? buildOf(seed), B = this.bodies[looks.body], v = B.variant(build), own: THREE.Material[] = [];
     const scene = cloneSkinned(B.scene) as THREE.Group, bones = new Map<string, THREE.Bone>();
     scene.traverse((o) => o instanceof THREE.Bone && bones.set(o.name, o));
     const body = bodyMesh(scene), skeleton = body.skeleton, skeletons = new Set<THREE.Skeleton>([skeleton]);
@@ -497,9 +509,10 @@ export class Kit {
       return m;
     };
     const S = looks.suit ? SUIT_LOOKS[looks.suit] : undefined;
-    const cloth = clothMaterial(S ? S.suit : looks.cloth, o.boot ?? (S ? S.joint : new THREE.Color(looks.trim).multiplyScalar(0.6).getHex()));
+    const cloth = clothMaterial(S ? S.suit : looks.cloth, opts.boot ?? (S ? S.joint : new THREE.Color(looks.trim).multiplyScalar(0.6).getHex()));
     own.push(cloth);
     add(v.cover, cloth);
+    if (opts.gloves) add(B.glovesOf(build), cloth);
 
     // Hair and beard, bound to this body's bones by name with the hair's own inverse binds.
     const style = looks.style, woman = looks.body === 'woman';

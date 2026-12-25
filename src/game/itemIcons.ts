@@ -4,7 +4,7 @@ import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import { TUNING as T } from '../data/tuning';
 import { SLOT_IDS, type Look, type SlotId } from './equipment';
 import type { Parts, ShipId } from '../data/ships';
-import { buildFigure, type Figure } from './figure';
+import { buildFigure, disposeFigure, type Figure } from './figure';
 import { buildLander, buildWreck } from './landerModel';
 import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './itemModels';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
@@ -95,7 +95,7 @@ export class Stage {
   figure(look: Look, yaw: number, back: boolean, w: number, h: number): Record<SlotId, [number, number]> {
     const key = JSON.stringify(look);
     if (this.fig?.key !== key) {
-      if (this.fig) disposeGeometry(this.fig.f.root);
+      if (this.fig) disposeFigure(this.fig.f);
       this.fig = { key, f: buildFigure(look, this.mats) };
     }
     const f = this.fig.f, cam = this.camera;
@@ -123,7 +123,7 @@ export class Stage {
   }
 
   dispose(): void {
-    if (this.fig) disposeGeometry(this.fig.f.root);
+    if (this.fig) disposeFigure(this.fig.f);
     this.fig = null;
     this.mats.dispose();
     this.renderer.dispose();
@@ -152,10 +152,11 @@ export function makeIcons(stage: Stage): Icons {
   const px = T.equip.iconPx, out = {} as Record<ItemId, string>;
   for (const id of ITEM_IDS) {
     const suit = ITEMS[id].slot === 'suit';
-    const obj = suit ? buildFigure({ suit: id }, stage.mats).root : buildItem(id, stage.mats)!;
+    const fig = suit ? buildFigure({ suit: id }, stage.mats) : null, obj = fig ? fig.root : buildItem(id, stage.mats)!;
     stage.shoot(obj, ICON_VIEW[iconView(id)], px, px, 28, suit ? 1.05 : 1.3);
     out[id] = stage.canvas().toDataURL();
-    disposeGeometry(obj);
+    if (fig) disposeFigure(fig);
+    else disposeGeometry(obj);
   }
   return out;
 }
@@ -261,10 +262,10 @@ export function padPicture(stage: Stage, px: number): string {
 
 /** Somebody in a suit, whole, for the cards of work (contracts design). */
 export function minerPicture(stage: Stage, px: number): string {
-  const root = buildFigure({ suit: 'suit2', helmet: 'helmet2', boots: 'boots1', breath: 'breath1' }, stage.mats).root;
-  stage.shoot(root, [0.5, 0.15, -1], px, px, 28, 1.05);
+  const fig = buildFigure({ suit: 'suit2', helmet: 'helmet2', boots: 'boots1', breath: 'breath1' }, stage.mats);
+  stage.shoot(fig.root, [0.5, 0.15, -1], px, px, 28, 1.05);
   const src = stage.canvas().toDataURL();
-  disposeGeometry(root);
+  disposeFigure(fig);
   return src;
 }
 

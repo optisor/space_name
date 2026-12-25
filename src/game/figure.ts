@@ -3,7 +3,7 @@ import { ITEMS, type ItemId } from '../data/items';
 import { TUNING as T } from '../data/tuning';
 import { BELT, type Look, type SlotId } from './equipment';
 import type { ArmJoints, Joints, LegJoints } from './figurePose';
-import { COLOURS, ModelMaterials, SUIT_LOOKS, buildBoot, buildItem, buildJet, part, type SuitLook } from './itemModels';
+import { COLOURS, ModelMaterials, SUIT_LOOKS, buildBoot, buildItem, buildJet, disposeGeometry, part, type SuitLook } from './itemModels';
 import type { Kit } from '../people/kit';
 import { kitNow } from '../people/kitNow';
 import { Rig, follow } from '../people/rig';
@@ -36,6 +36,11 @@ export interface Figure {
 }
 
 const tierOf = (id: ItemId | undefined): 0 | 1 | 2 | 3 => (id ? ITEMS[id].tier : 0);
+/** A worn or held item's model, named `worn:<slot>` (so its slot can be found on the figure). */
+const named = <O extends THREE.Object3D>(o: O, slot: SlotId): O => {
+  o.name = `worn:${slot}`;
+  return o;
+};
 
 function limb(parent: THREE.Object3D, len: number, r0: number, r1: number, mat: THREE.Material, x: number, y: number, z: number,
   joint: THREE.Material, jr: number): Limb {
@@ -57,8 +62,9 @@ function limb(parent: THREE.Object3D, len: number, r0: number, r1: number, mat: 
  * a dark undersuit); every worn and held item is drawn from its own model.
  *
  * With the people kit (real people, part 2) the body is the real man's inside a coverall in the suit's colours, its
- * bones following these groups (see `rig`); the suit's plates and bands, the helmet and what the hands hold hang on its
- * bones. Without the kit (`kit` null, or not loaded yet) it is drawn as above.
+ * bones following these groups (see `rig`) and its hands gloved in the suit's trim; the suit's plates and bands, the
+ * helmet, the boots and what the hands hold hang on its bones, and the slots of the helmet, hands and boots point at
+ * them there. Without the kit (`kit` null, or not loaded yet) it is drawn as above. Free it with `disposeFigure`.
  */
 export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kitNow()): Figure {
   const plates: Plate[] = [];
@@ -84,7 +90,7 @@ export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kit
   torso.add(head);
   part(new THREE.SphereGeometry(0.1, 10, 8), m.get(COLOURS.skin), head);
   part(new THREE.SphereGeometry(0.104, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2.4), m.get(COLOURS.hair), head, 0, 0.01, 0.01);
-  const helmet = look.helmet ? buildItem(look.helmet, m)! : null;
+  const helmet = look.helmet ? named(buildItem(look.helmet, m)!, 'helmet') : null;
   if (helmet) head.add(helmet);
   /** Hard suit: rings either side of a joint. */
   const segment = (pivot: THREE.Object3D, r: number, bone: string) => {
@@ -116,7 +122,7 @@ export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kit
     if (s.armour) plates.push({ o: part(new THREE.SphereGeometry(0.085 * k, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), trim, up.pivot, 0, 0.02, 0), bone: `upperarm_${r}`, from: up.pivot });
     const held = look[slot];
     if (held) {
-      const item = buildItem(held, m)!;
+      const item = named(buildItem(held, m)!, slot);
       item.rotation.x = -(T.figure.holdUpper + T.figure.holdFore); // level when the arm holds it forward
       item.position.y = -0.07;
       low.end.add(item);
@@ -136,7 +142,7 @@ export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kit
     segment(low.pivot, 0.075 * k, `calf_${r}`);
     if (s.armour) plates.push({ o: part(new THREE.BoxGeometry(0.1 * k, 0.24, 0.04), trim, low.pivot, 0, -0.2, -0.065 * k), bone: `calf_${r}`, from: low.pivot });
     if (look.boots) {
-      const boot = buildBoot(ITEMS[look.boots].tier, m);
+      const boot = named(buildBoot(ITEMS[look.boots].tier, m), 'boots');
       low.end.add(boot);
       items.push({ o: boot, from: low.end, bone: `foot_${r}` });
     } else part(new THREE.BoxGeometry(0.09 * k, 0.06, 0.2), suit, low.end, 0, -0.03, -0.04);
@@ -162,14 +168,14 @@ export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kit
   /** The packs stay on the torso and hips (drawn as they are with the real body too). */
   const packs: THREE.Object3D[] = [];
   if (look.breath) {
-    const b = buildItem(look.breath, m)!;
+    const b = named(buildItem(look.breath, m)!, 'breath');
     b.position.set(0, 0.32, backZ);
     torso.add(b);
     packs.push(b);
   }
   at('breath', torso, 0, 0.36, backZ + 0.15);
   if (look.jet) {
-    const j = buildJet(ITEMS[look.jet].tier, m, k);
+    const j = named(buildJet(ITEMS[look.jet].tier, m, k), 'jet');
     j.position.set(0, 0.28, backZ + 0.02);
     torso.add(j);
     packs.push(j);
@@ -177,7 +183,7 @@ export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kit
   }
   at('jet', torso, 0.25 * k + 0.05, 0.28, backZ + 0.05);
   if (look.backpack) {
-    const p = buildItem(look.backpack, m)!;
+    const p = named(buildItem(look.backpack, m)!, 'backpack');
     p.position.set(0, -0.08, 0.15 * k);
     hips.add(p);
     packs.push(p);
@@ -222,7 +228,7 @@ const LINKS: [driver: (f: Figure) => THREE.Object3D, bone: string, share?: numbe
  */
 function realBody(f: Figure, kit: Kit, s: SuitLook, plates: Plate[],
   items: { o: THREE.Object3D; from: THREE.Object3D; bone: string }[], helmet: THREE.Object3D | null, kept: THREE.Object3D[]): Rig {
-  const person = kit.person({ body: 'man', cloth: s.suit, trim: s.trim, skin: COLOURS.skin, hair: COLOURS.hair, style: helmet ? 'bald' : 'short', tall: 1 }, 0, { build: 1, boot: s.trim });
+  const person = kit.person({ body: 'man', cloth: s.suit, trim: s.trim, skin: COLOURS.skin, hair: COLOURS.hair, style: helmet ? 'bald' : 'short', tall: 1 }, 0, { build: 1, boot: s.trim, gloves: true });
   const shown = new Set<THREE.Object3D>([...kept, ...items.map((i) => i.o), ...plates.map((p) => p.o), ...(helmet ? [helmet] : [])]);
   f.root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
@@ -254,8 +260,36 @@ function realBody(f: Figure, kit: Kit, s: SuitLook, plates: Plate[],
     onto(p.o, p.bone, p.from);
   }
   for (const i of items) onto(i.o, i.bone, i.from);
-  if (helmet && rig.headCentre(at)) rig.hang(helmet, 'Head', f.head, at);
+  const head = rig.headCentre(new THREE.Vector3());
+  if (helmet && head) rig.hang(helmet, 'Head', f.head, head);
+  // The slots of what moved onto the bones move with it: a mark where each pointed, carried as its item was.
+  const mark = (slot: SlotId, from: THREE.Object3D, x: number, y: number, z: number, bone: string, to: THREE.Vector3 | null) => {
+    const b = rig.bone(bone);
+    if (!b || !to) return;
+    const o = new THREE.Object3D();
+    o.name = `slot:${slot}`;
+    o.position.set(x, y, z);
+    from.add(o);
+    rig.hang(o, bone, from, to);
+    f.anchors[slot] = { obj: o, at: new THREE.Vector3() };
+  };
+  const joint = (bone: string) => {
+    const b = rig.bone(bone);
+    return b ? rig.at(b, new THREE.Vector3()) : null;
+  };
+  const A = f.anchors;
+  mark('right', f.arms.right.low.end, A.right.at.x, A.right.at.y, A.right.at.z, 'hand_r', joint('hand_r'));
+  mark('left', f.arms.left.low.end, A.left.at.x, A.left.at.y, A.left.at.z, 'hand_l', joint('hand_l'));
+  mark('helmet', f.head, A.helmet.at.x, A.helmet.at.y, A.helmet.at.z, 'Head', head);
+  // The boots' slot points at the right boot, its middle a little above the sole.
+  mark('boots', f.legs.right.low.end, 0, -0.03, -0.05, 'foot_r', joint('foot_r'));
   return rig;
+}
+
+/** Frees a figure: its geometry (materials are shared) and its real body's own materials and skeletons. */
+export function disposeFigure(f: Figure): void {
+  disposeGeometry(f.root);
+  f.rig?.dispose();
 }
 
 /** Sets the joints for a pose (no allocation). */

@@ -131,6 +131,33 @@ export function coverall(geo: THREE.BufferGeometry, boneNames: readonly string[]
   return out;
 }
 
+/** The hands' bones, down to the fingers. */
+const HAND_BONES = /hand|index|middle|pinky|ring|thumb/i;
+/** How far gloves stand off the skin, m. */
+const GLOVE_GAP = 0.004;
+
+/**
+ * Gloves (a suit's): the body's hand triangles, a little out from the skin, every vertex `boot` 1 so they take the boots'
+ * colour in the coverall's material. A triangle with any corner mostly on a hand is in, so the cuff meets the sleeve.
+ */
+export function gloves(geo: THREE.BufferGeometry, boneNames: readonly string[], metres: number): THREE.BufferGeometry {
+  const hand = boneShare(geo, boneNames, HAND_BONES), idx = corners(geo), out = new THREE.BufferGeometry();
+  out.setAttribute('position', geo.attributes.position.clone());
+  out.setAttribute('skinIndex', geo.attributes.skinIndex);
+  out.setAttribute('skinWeight', geo.attributes.skinWeight);
+  out.setAttribute('boot', new THREE.BufferAttribute(new Float32Array(hand.length).fill(1), 1));
+  out.setIndex(Array.from(idx));
+  weldNormals(out);
+  push(out, out.attributes.normal, () => GLOVE_GAP * metres);
+  const tris: number[] = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const tri = [idx[t], idx[t + 1], idx[t + 2]];
+    if (tri.some((i) => hand[i] >= 0.5)) tris.push(...tri);
+  }
+  out.setIndex(tris);
+  return out;
+}
+
 /**
  * The open edges (neck, wrists) drawn smooth: cut along whole triangles they go in steps, so each edge vertex is moved
  * towards its two neighbours along the edge, a few times over. Averaging alone pulls a ring in (a wrist lost a third of

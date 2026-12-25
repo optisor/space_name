@@ -12,8 +12,11 @@ import { boneShare } from './shape';
 interface Link {
   driver: THREE.Object3D;
   bone: THREE.Object3D;
-  /** How much of the driver's turn the bone takes (the spine shares the torso's). */
+  /** How much of the driver's own turn (from its parent) the bone takes: the spine shares the torso's, not the hips'. */
   share: number;
+  /** The driver's own turn at rest, and its parent's in the figure's space, both inverted (for a share). */
+  ownRestInv: THREE.Quaternion;
+  parentRestInv: THREE.Quaternion;
   driverRestInv: THREE.Quaternion;
   boneRest: THREE.Quaternion;
 }
@@ -74,7 +77,10 @@ export class Rig {
   link(driver: THREE.Object3D, name: string, share = 1): void {
     const bone = this.bones.get(name);
     if (!bone) return;
-    this.links.push({ driver, bone, share, driverRestInv: turnIn(driver, this.top, new THREE.Quaternion()).invert(), boneRest: turnIn(bone, this.top, new THREE.Quaternion()) });
+    this.links.push({
+      driver, bone, share, driverRestInv: turnIn(driver, this.top, new THREE.Quaternion()).invert(), boneRest: turnIn(bone, this.top, new THREE.Quaternion()),
+      ownRestInv: driver.quaternion.clone().invert(), parentRestInv: turnIn(driver.parent!, this.top, new THREE.Quaternion()).invert(),
+    });
   }
 
   /**
@@ -146,8 +152,13 @@ export class Rig {
   /** Turns each linked bone as its driver turned from rest: bone = driver · driverRest⁻¹ · boneRest, then into the bone's parent. */
   follow(): void {
     for (const l of this.links) {
-      const turn = turnIn(l.driver, this.top, qa).multiply(l.driverRestInv);
-      if (l.share !== 1) turn.copy(qc.identity().slerp(turn, l.share));
+      const turn = qa;
+      if (l.share === 1) turnIn(l.driver, this.top, turn).multiply(l.driverRestInv);
+      else {
+        // A share of the driver's own turn, in its parent's frame, then all of its parent's (the hips', lying down too).
+        qc.identity().slerp(qb.copy(l.driver.quaternion).multiply(l.ownRestInv), l.share);
+        turnIn(l.driver.parent!, this.top, turn).multiply(qc).multiply(l.parentRestInv);
+      }
       turn.multiply(l.boneRest);
       l.bone.quaternion.copy(turnIn(l.bone.parent!, this.top, qb).invert().multiply(turn));
     }

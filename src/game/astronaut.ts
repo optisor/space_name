@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import type { Look } from './equipment';
-import { applyPose, buildFigure, type Figure } from './figure';
+import { applyPose, buildFigure, disposeFigure, type Figure } from './figure';
 import { DEAD, Gait, newJoints, poseJoints, type PoseInput } from './figurePose';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
 
@@ -84,7 +84,7 @@ export class Astronaut {
   private drop(): void {
     if (!this.figure) return;
     this.detach(this.figure.root);
-    disposeGeometry(this.figure.root);
+    disposeFigure(this.figure);
     this.figure = null;
   }
 }
@@ -95,6 +95,8 @@ const BEACON_KEY = 'body-beacon';
 /** Fallen crew (equipment design, 6 and 7): each lying in its kit where it fell, under a glowing column. */
 export class BodyMarks {
   private marks: THREE.Object3D[] = [];
+  /** The figures among the marks, by their root (freed with their real bodies). */
+  private readonly figures = new Map<THREE.Object3D, Figure>();
   private readonly column = new THREE.MeshBasicMaterial({ color: 0xff6a3d, transparent: true, opacity: 0.45, depthWrite: false });
   private readonly lamp = new THREE.MeshBasicMaterial({ color: 0xff8a5c });
 
@@ -107,6 +109,7 @@ export class BodyMarks {
     for (const b of bodies) {
       if (b.onMule && !bed) continue;
       const f = buildFigure(b.look, this.mats);
+      this.figures.set(f.root, f);
       applyPose(f, DEAD);
       if (b.onMule) {
         // The lying figure spans the bed, head toward the back; no column or lamp.
@@ -139,8 +142,11 @@ export class BodyMarks {
   private clear(): void {
     for (const g of this.marks) {
       this.detach(g);
-      disposeGeometry(g);
+      const f = this.figures.get(g);
+      if (f) disposeFigure(f);
+      else disposeGeometry(g);
     }
     this.marks = [];
+    this.figures.clear();
   }
 }

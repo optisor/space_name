@@ -7,14 +7,16 @@ import type { KitParts } from '../../src/people/kit';
 /** A chain of bones named as the real ones, feet at 0, the body facing +z, and a "nose" in front of the head. */
 const CHAIN: [name: string, y: number, z?: number][] = [['root', 0], ['pelvis', 0.95], ['spine_01', 0.1], ['spine_02', 0.15], ['spine_03', 0.15], ['neck_01', 0.15], ['Head', 0.1], ['nose', 0.05, 0.1]];
 
+/** The forearm, m: 6 cm shorter than the figure's, so the hands are off the drivers' as the real body's are. */
+const FOREARM = 0.22;
 /**
- * Arms and legs, hanging straight down where the astronaut figure's are (in the slim suit), after the chain: each is
- * [name, parent, x, y, z]. The body faces +z, so its right (`_r`) is −x.
+ * Arms and legs, hanging straight down where the astronaut figure's are (in the slim suit) but for the forearm, after
+ * the chain: each is [name, parent, x, y, z]. The body faces +z, so its right (`_r`) is −x.
  */
 const LIMBS: [name: string, parent: string, x: number, y: number, z: number][] = [-1, 1].flatMap((x) => {
   const s = x < 0 ? 'r' : 'l';
   return [
-    [`clavicle_${s}`, 'spine_03', x * 0.05, 0.18, 0], [`upperarm_${s}`, `clavicle_${s}`, x * 0.148, 0, 0], [`lowerarm_${s}`, `upperarm_${s}`, 0, -0.3, 0], [`hand_${s}`, `lowerarm_${s}`, 0, -0.28, 0],
+    [`clavicle_${s}`, 'spine_03', x * 0.05, 0.18, 0], [`upperarm_${s}`, `clavicle_${s}`, x * 0.148, 0, 0], [`lowerarm_${s}`, `upperarm_${s}`, 0, -0.3, 0], [`hand_${s}`, `lowerarm_${s}`, 0, -FOREARM, 0],
     [`thigh_${s}`, 'pelvis', x * 0.081, -0.02, 0], [`calf_${s}`, `thigh_${s}`, 0, -0.42, 0], [`foot_${s}`, `calf_${s}`, 0, -0.42, 0], [`ball_${s}`, `foot_${s}`, 0, -0.07, 0.1],
   ] as [string, string, number, number, number][];
 });
@@ -38,21 +40,26 @@ function bones(): THREE.Bone[] {
   return out;
 }
 
-/** A box on each bone from the pelvis to the head, skinned wholly to it. */
+/** A box skinned wholly to bone `bone`. */
+function onBone(g: THREE.BufferGeometry, bone: number): THREE.BufferGeometry {
+  const n = g.attributes.position.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+  for (let k = 0; k < n; k++) {
+    si[k * 4] = bone;
+    sw[k * 4] = 1;
+  }
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  return g;
+}
+
+/** A box on each bone from the pelvis to the head, and a small one on each hand (the wrists at y 1.53 less the arm). */
 function bodyGeometry(): THREE.BufferGeometry {
   let y = 0;
   const parts = CHAIN.slice(1, 7).map(([, dy], i) => {
     y += dy;
-    const g = new THREE.BoxGeometry(0.3, 0.12, 0.2, 2, 2, 2).translate(0, y + 0.05, 0);
-    const n = g.attributes.position.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
-    for (let k = 0; k < n; k++) {
-      si[k * 4] = i + 1;
-      sw[k * 4] = 1;
-    }
-    g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
-    g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
-    return g;
+    return onBone(new THREE.BoxGeometry(0.3, 0.12, 0.2, 2, 2, 2).translate(0, y + 0.05, 0), i + 1);
   });
+  for (const x of [-1, 1]) parts.push(onBone(new THREE.BoxGeometry(0.06, 0.14, 0.04).translate(x * 0.198, 1.53 - 0.3 - FOREARM - 0.08, 0), CHAIN.length + LIMBS.findIndex(([n]) => n === `hand_${x < 0 ? 'r' : 'l'}`)));
   return mergeGeometries(parts)!;
 }
 
