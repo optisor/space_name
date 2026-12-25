@@ -381,6 +381,17 @@ describe('the mule on mined ground', () => {
     expect(Array.from(u.kind.subarray(0, u.length)).filter((k) => k === DOWN)).toEqual([]);
   });
 
+  it('on a smooth hillside, square along an axis at rest, still has room to turn: no narrow place', () => {
+    // Rising 0.4 m a metre along x: half a metre within the 1.5 m its turn sweeps, but no step or wall.
+    const hill: PathGround = { height: (x) => 0.4 * x };
+    const p = new PathPlanner();
+    p.start(0.25, 0.25, 0.5, 0, -10, 0);
+    while (!p.work(hill, 1e5, () => true));
+    const r = p.swap(new Route());
+    expect(r.locked).toBe(false);
+    expect(r.reached).toBe(true);
+  });
+
   // You walking on past a 1-wide trench, bare and with a cover past its end (the browser's trench1, 16.9 s, has a
   // boulder there): before (9fd62b5), cells on the far side of the trench from you within muleFollow were goals, so it
   // drove to the trench's near rim, then backed from waypoint to waypoint round the trench end, its spin blocked by the

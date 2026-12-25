@@ -344,14 +344,20 @@ export class PathPlanner {
 
   /**
    * Whether the footprint may turn on the spot at cell (i, k): nothing in the disc it sweeps (SWEPT) higher than a step
-   * over the cell (the tracks' footprint check would refuse the turn: mule path design, 3). Found once a plan.
+   * over the cell at a step or wall (a cell not level: the tracks' footprint check would refuse the turn, mule path
+   * design, 3). A hillside rising as much is driven on, turning: on natural ground rising half a metre within 1.5 m
+   * the start was taken for a narrow place and it could not turn there (seen in the browser, 2026-12-25). Found once a
+   * plan.
    */
   private turnRoom(i: number, k: number): boolean {
     const c = this.local(i, k);
     if (c >= 0 && this.tseen[c] === this.stamp) return this.troom[c] === 1;
     const a = this.height(i, k);
     let ok = Number.isFinite(a);
-    for (let j = 0; j < SWEPT.length && ok; j++) ok = this.height(i + SWEPT[j][0], k + SWEPT[j][1]) <= a + G.muleStep + EPS;
+    for (let j = 0; j < SWEPT.length && ok; j++) {
+      const p = i + SWEPT[j][0], q = k + SWEPT[j][1];
+      ok = this.height(p, q) <= a + G.muleStep + EPS || this.level(p, q);
+    }
     if (c >= 0) {
       this.tseen[c] = this.stamp;
       this.troom[c] = ok ? 1 : 2;
