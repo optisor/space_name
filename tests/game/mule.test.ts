@@ -767,6 +767,32 @@ describe('mule', () => {
     expect(m.stuck).toBe(false);
   });
 
+  it('blocked far off on a route that reaches you, with a step on the straight way to you, it goes stuck, not waiting', () => {
+    // As above, but the ground off the planner's cell centres has a 3 m step at x = 10 on its straight way to you: it is
+    // blocked 17 m from you, not resting at its follow distance on a rim, so it is stuck (atRim never calls it waiting).
+    const pit: Solid = (x, y, z) => (y < 0 || (y < 2 && (Math.abs(x) >= 3 || Math.abs(z) >= 3)) ? 1 : -1);
+    const centre = (v: number) => Math.abs(v / G.mulePathCell - Math.floor(v / G.mulePathCell) - 0.5) < 1e-9;
+    const stepped: PathGround = { height: (x, z) => (centre(x) && centre(z) ? 0 : x >= 10 ? 3 : 0) };
+    const m = new Mule(0, 0, 0);
+    let waited = false;
+    run(m, pit, 15.5, far, (n) => (waited ||= n.waiting), stepped);
+    expect(waited).toBe(false);
+    expect(m.stuck).toBe(true);
+  });
+
+  it('with you up a ledge 3 m over it, it rests below and says it is waiting, not following', () => {
+    // A 3 m wall face at x = 0, you on top 1 m back from its edge: it rests the follow distance across, below you.
+    const wall: Solid = (x, y) => (y < (x < 0 ? 3 : 0) ? 1 : -1);
+    for (const sx of [6.25, 9.25, 7.1]) {
+      const m = new Mule(sx, 0, 0.25);
+      const you = { x: -0.5, y: 3, z: 0.5 };
+      run(m, wall, 20, you);
+      expect(Math.hypot(m.x - you.x, m.z - you.z)).toBeLessThanOrEqual(G.muleFollow + 0.25);
+      expect(m.waiting).toBe(true);
+      expect(m.stuck).toBe(false);
+    }
+  });
+
   it('never moves into unknown ground', () => {
     // Unknown beyond x = 2 at every height.
     const wall: Solid = (x, y) => (x >= 2 ? NaN : y < 0 ? 1 : -1);

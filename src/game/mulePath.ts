@@ -85,6 +85,11 @@ const PULL_W = 0.49;
 const LEAVE = 2;
 // Numeric method, not behaviour: points looked at per cell's length along a string-pulled line.
 const PULL_SAMPLES = 4;
+/**
+ * Numeric method, not behaviour: the most cells a plan's string-pull looks at, so its cost in the step a plan finishes
+ * is bounded (about 0.1 ms on a 40 m route); past it the bends left are kept as the cells' route has them.
+ */
+export const PULL_LOOKS = 6000;
 /** Numeric method, not behaviour: height reads between looks at the clock while a cell's heights are read ahead. */
 const READS = 8;
 /**
@@ -139,6 +144,8 @@ export class PathPlanner {
   busy = false;
   /** Cells looked at by the plan under way (or the last one). */
   expanded = 0;
+  /** Cells the last plan's string-pull looked at (at most PULL_LOOKS). */
+  pulled = 0;
   private out = new Route();
   private ground: PathGround | null = null;
   // Remembered heights by cell, valid while their generation is the current one.
@@ -620,6 +627,8 @@ export class PathPlanner {
         else if (o > 0) l2 = c;
         else l1 = c;
         if (c === start) continue;
+        if (this.pulled >= PULL_LOOKS) return false;
+        this.pulled++;
         if (this.dseen[c] !== this.stamp || this.drive[c] !== 1 || (o === 0 && !edge && this.beside(c))) return false;
       }
     }
@@ -653,6 +662,7 @@ export class PathPlanner {
     let n = 0;
     for (let c = end; c >= 0; c = this.parent[c]) this.trail[n++] = c;
     this.trailN = n;
+    this.pulled = 0;
     const r = this.out;
     r.length = 0;
     // trail[n − 1] is the start; the last waypoint kept is trail[a].

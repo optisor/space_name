@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { DOWN, PathPlanner, Route, UP, WALK, touchesClimb, type PathGround } from '../../src/game/mulePath';
+import { DOWN, PULL_LOOKS, PathPlanner, Route, UP, WALK, touchesClimb, type PathGround } from '../../src/game/mulePath';
 
 const G = T.gear;
 const C = G.mulePathCell;
@@ -200,6 +200,20 @@ describe('mule route planner', () => {
     expect(p.reached).toBe(true);
     expect(p.length).toBeLessThanOrEqual(3);
     for (const q of along(p)) expect(pit(q.x, q.z) || pit(q.x - 0.5, q.z) || pit(q.x + 0.5, q.z) || pit(q.x, q.z - 0.5) || pit(q.x, q.z + 0.5)).toBe(false);
+  });
+
+  it('bounds the string-pull: at most PULL_LOOKS cells a plan, and a 40 m route over a field of holes still pulled', () => {
+    // Holes 1 m across scattered over 40 m (a fixed pattern): the costliest pull, many bends and long lines.
+    const hole = (x: number, z: number) => x >= 2 && (Math.floor(x) * 7 + Math.floor(z) * 13) % 5 === 0;
+    const { r, p } = plan(ground((x, z) => (hole(x, z) ? -1 : 0)), O, O, { x: 36 + O, y: 0, z: 11 + O });
+    expect(r.reached).toBe(true);
+    expect(p.pulled).toBeGreaterThan(0);
+    expect(p.pulled).toBeLessThanOrEqual(PULL_LOOKS);
+    for (const q of along(r)) expect(hole(q.x, q.z)).toBe(false);
+    // On flat ground, the most bends there are, it is one leg well within the bound.
+    const f = plan(ground(() => 0), O, O, { x: 30 + O, y: 0, z: 13 + O });
+    expect(f.r.length).toBe(1);
+    expect(f.p.pulled).toBeLessThanOrEqual(PULL_LOOKS);
   });
 
   it('never string-pulls across a climb: its start, its edge and its end stay waypoints, the climb square to the edge', () => {

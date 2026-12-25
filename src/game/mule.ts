@@ -63,6 +63,8 @@ const MOVED = 1;
 const EDGE = 2;
 /** At the end of a route that cannot reach the target: waiting there (mule path design, 2). */
 const WAIT = 3;
+// Numeric method, not behaviour: how far past muleFollow across it may come to rest and still be resting there (m).
+const RIM_ACROSS = 0.25;
 /** The route of a mule with no planner yet: empty, with no buffers (shared, never written). */
 const NO_ROUTE = new Route(0);
 /** A climb's stages: turning square to the edge, looking at the ground past it, on its way. */
@@ -1671,7 +1673,8 @@ export class Mule {
     const near = Math.hypot(target.x - this.x, target.z - this.z) <= G.muleFollow;
     if (near) {
       this.climbStage = 0;
-      if (!edge) return this.drive(s, t, target.x, target.z, G.muleFollow, false);
+      // With you up on a ledge over it: resting below the rim is waiting too (atRim).
+      if (!edge) return this.atRim(this.drive(s, t, target.x, target.z, G.muleFollow, false), target, ground);
     }
     const p = this.planner ?? this.makePlanner(), old = this.route;
     if (!p.busy && this.climbStage === 0 && (!this.planned || this.sincePlan >= G.mulePathEvery
@@ -1711,13 +1714,16 @@ export class Mule {
    * What driving at the target came to (`res`), as the HUD is told it (mule path design, 4): resting the follow distance
    * across from you (muleFollow counts across) yet more than muleRimWait farther in 3D, with a step it cannot drive (a
    * rise or drop of more than muleStep between ground mulePathCell apart) on the straight way to you, it is high on a
-   * rim over you down in a pit, or under a ledge you stand on: waiting (WAIT), never "following". Its route may still
+   * rim over you down in a pit, or under a ledge you stand on: waiting (WAIT), never "following" (and, as anywhere it
+   * waits, with jets it jumps to you after waitAuto). Farther across than RIM_ACROSS past muleFollow it is not resting
+   * there but blocked (drive gives IDLE then too), which counts toward stuck: res is kept. Its route may still
    * say it reaches you (the planner's goal counts in 3D). Ground on a hillside it could drive is no rim: following.
    */
   private atRim(res: number, target: Vec3, ground: PathGround): number {
     if (res !== IDLE || this.out) return res;
     const dx = target.x - this.x, dz = target.z - this.z, across = Math.hypot(dx, dz);
-    if (Math.hypot(across, target.y - this.y) <= G.muleFollow + G.muleRimWait) return res;
+    // Only resting at its follow distance: IDLE farther off is every way blocked (drive), which is stuck, not waiting.
+    if (across > G.muleFollow + RIM_ACROSS || Math.hypot(across, target.y - this.y) <= G.muleFollow + G.muleRimWait) return res;
     const n = Math.max(1, Math.ceil(across / G.mulePathCell));
     let was = ground.height(this.x, this.z);
     for (let j = 1; j <= n; j++) {
