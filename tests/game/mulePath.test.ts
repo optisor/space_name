@@ -202,6 +202,27 @@ describe('mule route planner', () => {
     for (const q of along(p)) expect(pit(q.x, q.z) || pit(q.x - 0.5, q.z) || pit(q.x + 0.5, q.z) || pit(q.x, q.z - 0.5) || pit(q.x, q.z + 0.5)).toBe(false);
   });
 
+  it('keeps the whole body, not only its middle, off a wall beside a straight leg', () => {
+    // Round the end of a 2 m deep trench (a rim the route hugs) past a 1.5 m cover just beyond it, as in the game. A guard:
+    // it held before the stair runs too (the middle strip keeps off cells beside an edge, so a wall stays 1 m off).
+    const trench = (x: number, z: number) => x >= -5 && x < -4 && z >= -7 && z < 7;
+    const cover = (x: number, z: number) => x >= -9 && x < -8 && z >= 5 && z < 7;
+    const { r } = plan(ground((x, z) => (cover(x, z) ? 1.5 : trench(x, z) ? -2 : 0)), 6.25, 0.25, { x: -14, y: 0, z: 0.5 });
+    expect(r.reached).toBe(true);
+    let px = r.sx, pz = r.sz;
+    for (let i = 0; i < r.length; i++) {
+      const dx = r.x[i] - px, dz = r.z[i] - pz, len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
+      for (let q = 0; q <= Math.ceil(len / 0.1); q++) {
+        const x = px + (dx * q * 0.1) / len, z = pz + (dz * q * 0.1) / len;
+        if (q * 0.1 > len) break;
+        for (const [a, b] of [[1, 0.7], [1, -0.7], [0, 0.7], [0, -0.7], [-1, 0.7], [-1, -0.7]])
+          expect(cover(x + ux * a - uz * b, z + uz * a + ux * b), `leg ${i} at ${x.toFixed(2)}, ${z.toFixed(2)}`).toBe(false);
+      }
+      px = r.x[i];
+      pz = r.z[i];
+    }
+  });
+
   it('bounds the string-pull: at most PULL_LOOKS cells a plan, and a 40 m route over a field of holes still pulled', () => {
     // Holes 1 m across scattered over 40 m (a fixed pattern): the costliest pull, many bends and long lines.
     const hole = (x: number, z: number) => x >= 2 && (Math.floor(x) * 7 + Math.floor(z) * 13) % 5 === 0;

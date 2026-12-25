@@ -37,6 +37,13 @@ const CENTRE = (ROWS - 1) / 2 * 3 + 1;
 const DIST = PTS.map(([a, b]) => Math.hypot(a, b));
 const REACH = Math.max(...DIST);
 const BACK = (ROWS - 1) * 3;
+/** The front and back rows' samples. */
+const EDGE_ROWS = [0, 1, 2, BACK, BACK + 1, BACK + 2];
+/** Headings along the planner's axes +x, −x, +z, −z (forward is (−sin h, −cos h)). */
+const AXES = [-Math.PI / 2, Math.PI / 2, Math.PI, 0];
+// Numeric method, not behaviour: how near its cell's middle (m) and an axis (rad) it counts as standing square there.
+const ON_CELL = 0.02;
+const ON_AXIS = 1e-3;
 const RAD = Math.PI / 180;
 /** Steering offsets either side of the direct heading, then the back-off ones tried last. */
 const TURNS = [...G.muleTurns, ...G.muleBackOff].map((d) => d * RAD);
@@ -1682,7 +1689,7 @@ export class Mule {
       || (this.wp >= old.length && !old.reached && !old.whole))) this.replan = true;
     if (this.replan && !p.busy && this.climbStage === 0) {
       this.planStart(ground);
-      p.start(this.startX, this.startZ, target.x, target.y, target.z);
+      p.start(this.startX, this.startZ, target.x, target.y, target.z, this.square());
       this.replan = false;
       this.plans++;
     }
@@ -1845,13 +1852,33 @@ export class Mule {
     this.climbTime = 0;
     this.climbStage = CLIMB;
     this.easeLeft = 0;
+    // Lined up: no turn on the spot is under way while it climbs.
+    this.tracks.stopSpin();
     return MOVED;
   }
 
-  /** Every sample of the footprint just rested found ground in the scan. */
+  /**
+   * The footprint just rested stands on what it found in the scan: every sample but the front and back rows found
+   * ground, and those found ground or none (they hang over a lower step: mule path design, 3, stair runs). A column too
+   * high (+∞) has already refused it.
+   */
   private footed(): boolean {
-    for (let i = 0; i < PTS.length; i++) if (!Number.isFinite(this.h[i])) return false;
+    for (let i = 3; i < BACK; i++) if (!Number.isFinite(this.h[i])) return false;
+    for (const i of EDGE_ROWS) if (Number.isNaN(this.h[i])) return false;
     return true;
+  }
+
+  /**
+   * The axis (0..3: +x, −x, +z, −z, the planner's order) it faces along and stands square on, at rest in the middle of
+   * its planner cell where a climb ends, so a plan from here may chain a climb straight on (mule path design, 3); −1
+   * when not.
+   */
+  private square(): number {
+    const c = G.mulePathCell;
+    if (this.tracks.speed !== 0 || this.startX !== this.x || this.startZ !== this.z) return -1;
+    if (Math.abs(this.x - (Math.floor(this.x / c) + 0.5) * c) > ON_CELL || Math.abs(this.z - (Math.floor(this.z / c) + 0.5) * c) > ON_CELL) return -1;
+    for (let d = 0; d < 4; d++) if (Math.abs(turn(this.heading - AXES[d])) <= ON_AXIS) return d;
+    return -1;
   }
 
   /**

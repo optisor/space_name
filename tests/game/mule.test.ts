@@ -1611,7 +1611,7 @@ describe('mule', () => {
     }
   });
 
-  it("backs up to the climb's start after a stopped climb, never turning round, and climbs again", () => {
+  it("after a stopped climb climbs again, never turning round: from where it stands, square to the edge (stair runs)", () => {
     const g = G as { mulePathExpand: number };
     const was = g.mulePathExpand;
     // Plans finish in a step, so the same route is back at once.
@@ -1635,7 +1635,8 @@ describe('mule', () => {
         if (n.climbing && !wasClimbing) climbs++;
         wasClimbing = n.climbing;
       });
-      expect(backed).toBeLessThan(0);
+      // Square to the edge where it stopped, it climbs on from there (mule path design, 3, stair runs): no backing up.
+      expect(backed).toBe(0);
       expect(climbs).toBe(1);
       expect(m.y).toBeCloseTo(1, 3);
     } finally {
