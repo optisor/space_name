@@ -89,6 +89,8 @@ describe('people.glb', () => {
     const json: { nodes: { name: string; mesh?: number }[] } = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)));
     const names = new Set(json.nodes.filter((n) => n.mesh !== undefined).map((n) => n.name));
     const kinds = { head: 'Head', top: 'Body', legs: 'Legs', feet: 'Feet' } as const;
+    // The bald heads are made of two of the file's (src/people/parts.ts, baldHeads).
+    for (const made of ['m:Bald:Head', 'm:Bald Beard:Head']) if (names.has('m:Business Man:Head') && names.has('m:Worker:Head')) names.add(made);
     for (const { id, looks } of NAMED) {
       for (const [kind, part] of Object.entries(kinds) as [keyof typeof kinds, string][]) {
         const want = looks.parts![kind]!;
