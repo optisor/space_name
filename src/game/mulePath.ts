@@ -77,6 +77,12 @@ const CHAIN_FROM = 2;
  * at the end of a narrow way, a 3-wide stair).
  */
 const APPROACH = 3;
+/**
+ * How much more a route to a cell in sight of you (inSight) may cost than one to a cell within muleFollow of you across
+ * a drop of more than a block from you, m: a way round a trench's end to your side; farther, it comes to the near side
+ * (you down a pit: it comes to its rim, as near you as it can).
+ */
+const ALT_MORE = 20;
 /** The cells (offsets) whose middles lie within TURN_REACH of a cell's middle: what turning on the spot there sweeps. */
 const SWEPT: readonly (readonly [number, number])[] = (() => {
   const out: [number, number][] = [], n = Math.ceil(TURN_REACH / CELL);
@@ -201,6 +207,8 @@ export class PathPlanner {
   private best = -1;
   private bestD = Infinity;
   private goal = -1;
+  /** The cheapest cell within muleFollow of you found with a step of more than a block between (inSight): −1 none. */
+  private alt = -1;
   /**
    * Climb legs refused on the spot (start and end cells, four numbers each, oldest first), left out until the ground
    * changes near them.
@@ -245,6 +253,7 @@ export class PathPlanner {
     this.best = -1;
     this.bestD = Infinity;
     this.goal = -1;
+    this.alt = -1;
     this.expanded = 0;
     this.busy = true;
     const s = this.local(this.si, this.sk);
@@ -273,6 +282,11 @@ export class PathPlanner {
       // long past the plan's time; then its expansion reads none.
       const top = this.heap[0];
       if (!this.ready(this.wi(top), this.wk(top), more)) return false;
+      // A goal in sight of you costing up to ALT_MORE more is taken over one across a drop from you; none: that one.
+      if (this.alt >= 0 && this.f[this.heap[0]] > this.g[this.alt] + ALT_MORE) {
+        this.goal = this.alt;
+        break;
+      }
       let c = this.pop();
       this.state[c] = CLOSED;
       this.expanded++;
@@ -282,9 +296,12 @@ export class PathPlanner {
       const ok = this.drivable(i, k);
       if (ok) {
         const d = Math.hypot(centre(i) - this.tx, this.height(i, k) - this.ty, centre(k) - this.tz);
-        if (d <= G.muleFollow && this.inSight(i, k)) {
-          this.goal = c;
-          break;
+        if (d <= G.muleFollow) {
+          if (this.inSight(i, k)) {
+            this.goal = c;
+            break;
+          }
+          if (this.alt < 0) this.alt = c;
         }
         if (d < this.bestD - 1e-9) {
           this.bestD = d;
@@ -294,6 +311,7 @@ export class PathPlanner {
       this.expand(c, i, k, ok);
     }
     if (this.goal < 0 && this.size > 0) return false;
+    if (this.goal < 0) this.goal = this.alt;
     this.finish();
     return true;
   }
@@ -302,8 +320,8 @@ export class PathPlanner {
    * Whether the ground runs on from cell (i, k) to the target with no step of more than a block (muleClimbMax) between
    * points half a cell apart: a cell within muleFollow of you but across a deep trench or down a pit from you is no
    * goal, so with you walking on past a trench the plan goes round it to your side at once rather than to its near rim,
-   * where it would have to back off and go round later (mule path design, 2). With none such it can reach, the route
-   * goes to the nearest cell it can reach as before, and it waits there.
+   * where it would have to back off and go round later (mule path design, 2). With none such within ALT_MORE more, the
+   * cheapest within muleFollow is the goal as before (you down a pit: its rim).
    */
   private inSight(i: number, k: number): boolean {
     const x = centre(i), z = centre(k), dx = this.tx - x, dz = this.tz - z;
