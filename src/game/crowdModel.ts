@@ -107,7 +107,7 @@ export function hair(style: Hair): THREE.BufferGeometry[] {
 
 /** The limbs of the astronaut's figure in a suit, or in plain clothes (0), each merged in its joint's frame. */
 function limbsOf(suit: 0 | 1 | 2): Map<Joint, THREE.BufferGeometry> {
-  const m = new ModelMaterials(), L = SUIT_LOOKS[suit], f = buildFigure(suit ? { suit: suit === 1 ? 'suit1' : 'suit2' } : {}, m), joints = nodes(f), byNode = new Map<THREE.Object3D, Joint>(Object.entries(joints).map(([k, o]) => [o, k as Joint]));
+  const m = new ModelMaterials(), L = SUIT_LOOKS[suit], f = buildFigure(suit ? { suit: suit === 1 ? 'suit1' : 'suit2' } : {}, m, null), joints = nodes(f), byNode = new Map<THREE.Object3D, Joint>(Object.entries(joints).map(([k, o]) => [o, k as Joint]));
   const slots = new Map<number, number>([[L.suit, CLOTH], [L.trim, TRIM], [L.joint, suit ? TRIM : CLOTH]]), lists = new Map<Joint, THREE.BufferGeometry[]>(), inv = new THREE.Matrix4();
   f.root.updateMatrixWorld(true);
   f.root.traverse((o) => {
@@ -258,7 +258,7 @@ export class CrowdModel {
     this.hairs = Object.fromEntries((['short', 'long', 'bun', 'bald', 'cap', 'curly'] as const).map((s) => [s, limbs(mergeGeometries(hair(s))!, 'head')])) as Record<Hair, Limbs>;
     this.apron = limbs(mergeGeometries(apronPieces())!, 'torso');
     this.coat = limbs(mergeGeometries(coatPieces())!, 'hips');
-    this.puppet = buildFigure({}, new ModelMaterials());
+    this.puppet = buildFigure({}, new ModelMaterials(), null);
     this.bones = nodes(this.puppet);
     const meshes: THREE.Object3D[] = [];
     this.puppet.root.traverse((o) => o instanceof THREE.Mesh && meshes.push(o));

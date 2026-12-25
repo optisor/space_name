@@ -456,9 +456,12 @@ export class Kit {
     return false;
   }
 
-  /** A person dressed and coloured for these looks, built from the shared shaped variant for their body and build. */
-  person(looks: Looks, seed: number): Person3D {
-    const B = this.bodies[looks.body], v = B.variant(buildOf(seed)), own: THREE.Material[] = [];
+  /**
+   * A person dressed and coloured for these looks, built from the shared shaped variant for their body and build.
+   * `o.build` picks the build instead of the seed; `o.boot` colours the coverall's boots instead of the looks.
+   */
+  person(looks: Looks, seed: number, o: { build?: 0 | 1 | 2; boot?: number } = {}): Person3D {
+    const B = this.bodies[looks.body], v = B.variant(o.build ?? buildOf(seed)), own: THREE.Material[] = [];
     const scene = cloneSkinned(B.scene) as THREE.Group, bones = new Map<string, THREE.Bone>();
     scene.traverse((o) => o instanceof THREE.Bone && bones.set(o.name, o));
     const body = bodyMesh(scene), skeleton = body.skeleton, skeletons = new Set<THREE.Skeleton>([skeleton]);
@@ -494,7 +497,7 @@ export class Kit {
       return m;
     };
     const S = looks.suit ? SUIT_LOOKS[looks.suit] : undefined;
-    const cloth = clothMaterial(S ? S.suit : looks.cloth, S ? S.joint : new THREE.Color(looks.trim).multiplyScalar(0.6).getHex());
+    const cloth = clothMaterial(S ? S.suit : looks.cloth, o.boot ?? (S ? S.joint : new THREE.Color(looks.trim).multiplyScalar(0.6).getHex()));
     own.push(cloth);
     add(v.cover, cloth);
 

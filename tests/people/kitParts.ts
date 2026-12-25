@@ -1,4 +1,4 @@
-/** A small synthetic kit for tests: the real bones' names on a chain of boxes, two clips and one hair. */
+/** A small synthetic kit for tests: the real bones' names on a chain of boxes with bare arms and legs, two clips and one hair. */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Looks } from '../../src/data/people';
@@ -7,6 +7,18 @@ import type { KitParts } from '../../src/people/kit';
 /** A chain of bones named as the real ones, feet at 0, the body facing +z, and a "nose" in front of the head. */
 const CHAIN: [name: string, y: number, z?: number][] = [['root', 0], ['pelvis', 0.95], ['spine_01', 0.1], ['spine_02', 0.15], ['spine_03', 0.15], ['neck_01', 0.15], ['Head', 0.1], ['nose', 0.05, 0.1]];
 
+/**
+ * Arms and legs, hanging straight down where the astronaut figure's are (in the slim suit), after the chain: each is
+ * [name, parent, x, y, z]. The body faces +z, so its right (`_r`) is −x.
+ */
+const LIMBS: [name: string, parent: string, x: number, y: number, z: number][] = [-1, 1].flatMap((x) => {
+  const s = x < 0 ? 'r' : 'l';
+  return [
+    [`clavicle_${s}`, 'spine_03', x * 0.05, 0.18, 0], [`upperarm_${s}`, `clavicle_${s}`, x * 0.148, 0, 0], [`lowerarm_${s}`, `upperarm_${s}`, 0, -0.3, 0], [`hand_${s}`, `lowerarm_${s}`, 0, -0.28, 0],
+    [`thigh_${s}`, 'pelvis', x * 0.081, -0.02, 0], [`calf_${s}`, `thigh_${s}`, 0, -0.42, 0], [`foot_${s}`, `calf_${s}`, 0, -0.42, 0], [`ball_${s}`, `foot_${s}`, 0, -0.07, 0.1],
+  ] as [string, string, number, number, number][];
+});
+
 function bones(): THREE.Bone[] {
   const out: THREE.Bone[] = [];
   for (const [name, y, z = 0] of CHAIN) {
@@ -14,6 +26,13 @@ function bones(): THREE.Bone[] {
     b.name = name;
     b.position.set(0, y, z);
     out.at(-1)?.add(b);
+    out.push(b);
+  }
+  for (const [name, parent, x, y, z] of LIMBS) {
+    const b = new THREE.Bone();
+    b.name = name;
+    b.position.set(x, y, z);
+    out.find((o) => o.name === parent)!.add(b);
     out.push(b);
   }
   return out;
