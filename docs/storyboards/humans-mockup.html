@@ -1,0 +1,262 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Realistic people</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.step.wide .stage{height:430px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px;align-items:center}.bar button{font-size:13px;padding:6px 12px;background:#243246}.bar button.on{background:#2f6f8f}.bar label{color:var(--dim);font-size:13px;display:flex;gap:8px;align-items:center}
+.bar input[type=range]{width:260px}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+
+.stage img,.mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.mini svg{position:absolute;inset:0;width:100%;height:100%}.mini{overflow:hidden}
+.two{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;gap:3px}.two img{position:static;min-width:0;height:190px}
+.step.live{overflow:visible}.stage.simhost{height:auto}.step.wide .stage.simhost{height:auto}.step.wide .stage.simst{height:460px}.simst canvas{outline:none;cursor:pointer}.simst canvas:focus{box-shadow:0 0 0 2px var(--cy) inset}
+.stage.simst{height:520px}.stage.simst canvas{outline:none}.inst div{min-width:150px}
+.two3{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:0 12px 12px}.two3 svg{width:100%;height:100%}
+.step:not(.live) .stage:has(.two3){height:240px}
+</style><script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.171.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.171.0/examples/jsm/" } }</script></head><body><header><h1>Making the people look real</h1><p>Storyboard: pictures and one small 3D demo, not the working game. Look at the three, try step 4, then answer two questions.</p></header><main></main><script>const BOARD = 'humans';
+const img = (src) => `<img src="humans/${src}.png" alt="">`;
+const STEPS = [
+  { t: 'Today', p: 'The station\'s people are built in the game from blocks and tubes: square hands, a box for a body, flat colour. Since this morning everyone is drawn this way at any distance (no more blocks far off).', html: img('today') },
+  { t: 'A: shaped from smooth parts', p: 'Still built in the game from parts, but smooth and shaped: chest, waist, hips, neck, nose, ears, brows, real proportions, a walk with weight in it. Cheap to draw, every look still made up by the game. It is tidier, but it is still a mannequin, not a person.', html: img('shaped') },
+  { t: 'B: real modelled people', p: 'Real 3D people as artists make them for games: skinned bodies with skin, cloth and hair, moved by recorded human motion (walk, stand, sit, talk, wave). This is what makes people look real. These three are stand-ins for the picture only; for the game I would use free (public domain) people of the station\'s kinds: traders, crew, medics, workers, in many bodies and faces.', html: img('models') },
+  { t: 'Try it: A and B walking', p: 'Drag to turn around them, scroll to come closer. Left: A, shaped parts with the game\'s own walk. Right: B, modelled people with recorded walks. (The B models load from the web, give them a second.)', live: 'walk', html: '' },
+];
+const QUESTIONS = [
+  { q: 'How should the station\'s people look?', opts: [
+    { t: 'A: shaped from smooth parts', d: 'Tidier, same way of building them. About a day. Still not real people.', html: img('shaped') },
+    { t: 'B: real modelled people', d: 'Real people with recorded motion: the way to realistic. A few days (finding the people, their motions, sitting and talking, drawing up to 75 at once).', html: img('models') },
+    { t: 'Keep today\'s', d: 'Leave them as they are now.', html: img('today') },
+  ] },
+  { q: 'Who gets the new look?', opts: [
+    { t: 'The station\'s people', d: 'Everyone you meet at the station, and their faces when you talk to them.', html: img('today-far') },
+    { t: 'Them and my astronaut', d: 'Also your own astronaut on the planets and in the equipment screen, inside the suits you wear.', html: img('models') },
+  ] },
+];
+
+const SHAPED = function (THREE, o = {}) {
+  const skin = new THREE.MeshStandardMaterial({ color: o.skin ?? 0xc99a7a, roughness: 0.62 });
+  const cloth = new THREE.MeshStandardMaterial({ color: o.cloth ?? 0x3d566e, roughness: 0.85 });
+  const trim = new THREE.MeshStandardMaterial({ color: o.trim ?? 0x22262c, roughness: 0.7 });
+  const hairM = new THREE.MeshStandardMaterial({ color: o.hair ?? 0x3a2618, roughness: 0.9 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.5 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2efe8, roughness: 0.3 });
+  const lip = new THREE.MeshStandardMaterial({ color: new THREE.Color(o.skin ?? 0xc99a7a).multiplyScalar(0.78), roughness: 0.5 });
+  const w = o.woman ? 1 : 0;
+  const add = (parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; parent.add(m); return m; };
+  const g = () => new THREE.Group();
+  const lathe = (pts, seg = 24) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+  const root = g(), hips = g(); hips.position.y = 0.96; root.add(hips);
+  // pelvis
+  const pel = add(hips, lathe([[0.001, -0.1], [0.13 + 0.02 * w, -0.08], [0.165 + 0.025 * w, 0.0], [0.15 + 0.01 * w, 0.1], [0.135, 0.14]]), cloth); pel.scale.z = 0.72;
+  // torso: waist to chest to shoulders, a little flattened front to back
+  const torso = g(); torso.position.y = 0.12; hips.add(torso);
+  const chest = add(torso, lathe([[0.135, 0.0], [0.13 - 0.015 * w, 0.1], [0.155 + 0.01 * w, 0.26], [0.172 - 0.004 * w, 0.36], [0.16, 0.44], [0.07, 0.5], [0.05, 0.52]]), cloth); chest.scale.z = 0.66;
+  add(torso, new THREE.TorusGeometry(0.06, 0.012, 8, 20), trim, 0, 0.5, 0, Math.PI / 2); // collar
+  // neck and head
+  const neck = add(torso, new THREE.CylinderGeometry(0.046, 0.054, 0.1, 14), skin, 0, 0.53, 0);
+  const head = g(); head.position.y = 0.56; torso.add(head);
+  const skull = add(head, new THREE.SphereGeometry(0.106, 32, 24), skin, 0, 0.1, 0.005); skull.scale.set(0.88, 1.12, 1.0);
+  const jaw = add(head, new THREE.SphereGeometry(0.07, 24, 16), skin, 0, 0.05, -0.012); jaw.scale.set(0.98 - 0.08 * w, 0.82, 0.98);
+  add(head, new THREE.ConeGeometry(0.017, 0.05, 10), skin, 0, 0.085, -0.103, -Math.PI / 2 + 0.25).scale.set(1, 1, 0.8); // nose
+  add(head, new THREE.SphereGeometry(0.017, 12, 8), skin, 0, 0.068, -0.1).scale.set(1.25, 0.7, 0.8); // nose tip
+  add(head, new THREE.CapsuleGeometry(0.006, 0.03, 4, 8), lip, 0, 0.04, -0.086, 0, 0, Math.PI / 2); // mouth
+  for (const s of [-1, 1]) {
+    add(head, new THREE.SphereGeometry(0.014, 14, 10), white, s * 0.034, 0.105, -0.082).scale.set(1, 0.7, 0.6);
+    add(head, new THREE.SphereGeometry(0.0075, 10, 8), dark, s * 0.034, 0.105, -0.0905);
+    add(head, new THREE.CapsuleGeometry(0.004, 0.028, 4, 6), hairM, s * 0.035, 0.127, -0.088, 0, 0, Math.PI / 2 - s * 0.12); // brow
+    add(head, new THREE.SphereGeometry(0.02, 12, 8), skin, s * 0.088, 0.09, 0.005).scale.set(0.45, 1, 0.75); // ear
+  }
+  // hair
+  const style = o.style ?? 'short';
+  if (style !== 'bald') {
+    const cap = add(head, new THREE.SphereGeometry(0.106, 32, 16, 0, Math.PI * 2, 0, Math.PI * (style === 'short' ? 0.52 : 0.6)), hairM, 0, 0.115, 0.012, -0.25);
+    cap.scale.set(0.92, 1.1, 1.03);
+    if (style === 'long') add(head, lathe([[0.09, -0.14], [0.1, 0.0], [0.09, 0.1]]), hairM, 0, 0.08, 0.02).scale.set(0.95, 1, 0.85);
+    if (style === 'bun') add(head, new THREE.SphereGeometry(0.045, 16, 12), hairM, 0, 0.17, 0.09);
+  }
+  // arms: shoulder ball, upper arm, forearm, hand with thumb
+  const arms = {};
+  for (const s of [-1, 1]) {
+    const sh = g(); sh.position.set(s * (0.165 - 0.012 * w), 0.42, 0); torso.add(sh);
+    add(sh, new THREE.SphereGeometry(0.05, 16, 12), cloth).scale.set(1.0, 0.85, 0.9);
+    add(sh, new THREE.CapsuleGeometry(0.046 - 0.006 * w, 0.2, 6, 14), cloth, 0, -0.14, 0);
+    const el = g(); el.position.y = -0.29; sh.add(el);
+    add(el, new THREE.CapsuleGeometry(0.039 - 0.005 * w, 0.2, 6, 14), cloth, 0, -0.12, 0);
+    add(el, new THREE.CylinderGeometry(0.037, 0.037, 0.03, 14), trim, 0, -0.235, 0); // cuff
+    const hand = g(); hand.position.y = -0.26; el.add(hand);
+    add(hand, new THREE.BoxGeometry(0.07, 0.085, 0.03, 2, 2, 2), skin, 0, -0.04, 0).geometry.computeVertexNormals();
+    add(hand, new THREE.CapsuleGeometry(0.014, 0.05, 4, 8), skin, 0, -0.1, 0).scale.set(2.2, 1, 0.9); // fingers together
+    add(hand, new THREE.CapsuleGeometry(0.011, 0.035, 4, 8), skin, -s * 0.038, -0.045, -0.012, 0, 0, s * 0.5);
+    arms[s] = { sh, el };
+  }
+  // legs: thigh, knee, shin, shoe
+  const legs = {};
+  for (const s of [-1, 1]) {
+    const hp = g(); hp.position.set(s * 0.082, -0.03, 0); hips.add(hp);
+    add(hp, new THREE.CapsuleGeometry(0.082 - 0.004 * w, 0.3, 6, 16), trim, 0, -0.2, 0).scale.z = 0.95;
+    const kn = g(); kn.position.y = -0.42; hp.add(kn);
+    add(kn, new THREE.CapsuleGeometry(0.06, 0.32, 6, 14), trim, 0, -0.2, 0);
+    const ft = g(); ft.position.y = -0.44; kn.add(ft);
+    const shoe = add(ft, new THREE.CapsuleGeometry(0.045, 0.13, 6, 12), dark, 0, -0.035, -0.05, Math.PI / 2); shoe.scale.set(1.05, 1, 0.75);
+    legs[s] = { hp, kn };
+  }
+  root.scale.setScalar(o.tall ?? 1);
+  // A walk with weight: hips sway and dip, arms swing opposite, knees bend on the swing, a little turn of the chest.
+  function pose(t, walk = 0) {
+    const ph = t * 6.2;
+    for (const s of [-1, 1]) {
+      const a = Math.sin(ph + (s > 0 ? 0 : Math.PI));
+      legs[s].hp.rotation.x = -a * 0.45 * walk;
+      legs[s].kn.rotation.x = Math.max(0, Math.cos(ph + (s > 0 ? 0 : Math.PI))) * 0.75 * walk;
+      arms[s].sh.rotation.x = a * -0.38 * walk + 0.02;
+      arms[s].sh.rotation.z = s * (0.04 + 0.02 * Math.sin(t * 1.3));
+      arms[s].el.rotation.x = -0.25 - 0.25 * walk * Math.max(0, -a);
+    }
+    hips.position.y = 0.96 - Math.abs(Math.sin(ph)) * 0.025 * walk + Math.sin(t * 1.7) * 0.003;
+    hips.rotation.y = Math.sin(ph) * 0.12 * walk;
+    hips.rotation.z = Math.sin(ph) * 0.04 * walk + (1 - walk) * 0.02 * Math.sin(t * 0.6);
+    torso.rotation.y = -Math.sin(ph) * 0.18 * walk;
+    torso.rotation.x = 0.04 * walk + Math.sin(t * 1.7) * 0.01;
+    head.rotation.y = (1 - walk) * Math.sin(t * 0.5) * 0.25;
+  }
+  pose(0, 0);
+  return { root, pose };
+};
+const LIVE = {
+  async walk(stage) {
+    stage.classList.add('simst');
+    stage.innerHTML = '<canvas></canvas><div class="tip">Loading…</div>';
+    const THREE = await import('three');
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+    const cv = stage.querySelector('canvas'), tip = stage.querySelector('.tip');
+    const r = new THREE.WebGLRenderer({ canvas: cv, antialias: true }); r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping;
+    const s = new THREE.Scene(); s.background = new THREE.Color(0x3a3f47);
+    s.add(new THREE.HemisphereLight(0xdfe8f5, 0x4a4540, 1.6));
+    const d = new THREE.DirectionalLight(0xfff2df, 2.2); d.position.set(-3, 6, -4); d.castShadow = true; d.shadow.mapSize.set(2048, 2048); d.shadow.camera.left = d.shadow.camera.bottom = -8; d.shadow.camera.right = d.shadow.camera.top = 8; s.add(d);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: 0x8a8d92, roughness: 0.9 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
+    const cam = new THREE.PerspectiveCamera(45, 1, 0.05, 100); cam.position.set(0, 2.2, -7.5);
+    const ctl = new OrbitControls(cam, cv); ctl.target.set(0, 1, 0); ctl.update();
+    const label = (t, x) => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#e6edf3'; g.font = '700 40px system-ui'; g.textAlign = 'center'; g.fillText(t, 128, 46); const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.4), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true })); m.position.set(x, 2.5, 2.5); m.rotation.y = Math.PI; s.add(m); };
+    label('A', 2.6); label('B', -2.6);
+    const looks = [
+      { cloth: 0x3d566e, trim: 0x2a2d33, skin: 0xd2a07e, hair: 0x2b1a10, style: 'short', tall: 1.0 },
+      { cloth: 0x8a3b2a, trim: 0x2f3138, skin: 0x8d5a3b, hair: 0x14100c, style: 'bun', tall: 0.95, woman: true },
+      { cloth: 0xc9c4b8, trim: 0x2a2d33, skin: 0xb07a55, hair: 0x5a3018, style: 'long', tall: 0.97, woman: true },
+    ];
+    const walkers = [];
+    looks.forEach((l, i) => { const f = SHAPED(THREE, l); s.add(f.root); walkers.push({ o: f.root, f, cx: 2.6, r: 0.8 + i * 0.6, a: i * 2.1, v: 1.25 }); });
+    const L = new GLTFLoader(), base = 'https://raw.githubusercontent.com/mrdoob/three.js/r171/examples/models/gltf/';
+    const mixers = [];
+    try {
+      for (const [n, k, i] of [['Soldier', 'Walk', 0], ['Xbot', 'walk', 1]]) {
+        const g = await L.loadAsync(base + n + '.glb'), o = g.scene;
+        o.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+        const box = new THREE.Box3().setFromObject(o); o.scale.multiplyScalar(1.75 / (box.max.y - box.min.y));
+        const p = new THREE.Group(); p.add(o); if (n !== 'Soldier') o.rotation.y = Math.PI; s.add(p);
+        const mx = new THREE.AnimationMixer(o); mx.clipAction(g.animations.find((a) => a.name === k)).play(); mixers.push(mx);
+        walkers.push({ o: p, cx: -2.6, r: 1.0 + i * 0.9, a: i * 2.5, v: 1.25 });
+      }
+      tip.style.display = 'none';
+    } catch (e) { tip.textContent = 'B could not load from the web: ' + e.message; }
+    let last = performance.now(), t = 0;
+    const frame = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+      const W = cv.clientWidth, H = cv.clientHeight; if (cv.width !== W) { r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); }
+      for (const w of walkers) {
+        w.a += (w.v / w.r) * dt;
+        w.o.position.set(w.cx + Math.cos(w.a) * w.r, 0, Math.sin(w.a) * w.r);
+        w.o.rotation.y = -w.a + Math.PI;
+        if (w.f) w.f.pose(t + w.a, 1);
+      }
+      mixers.forEach((m) => m.update(dt));
+      r.render(s, cam);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  },
+};
+
+// Shared storyboard page code, inlined into each docs/storyboards/*.html by its build script.
+// Shared storyboard page: steps (with optional live screens), clickable questions, and a Send my answers bar.
+// Needs: STEPS, QUESTIONS, BOARD (the name answers are saved under), and optionally LIVE { key(stage) }.
+function buildBoard() {
+  const main = document.querySelector('main');
+  const draw = (el, fn, pad) => { const sc = new Scene(), ex = []; fn(sc, ex); sc.extras.push(...ex); requestAnimationFrame(() => drawScene(el, sc, pad)); };
+  STEPS.forEach((s, i) => {
+    const el = document.createElement('section'); el.className = 'step' + (s.live ? ' live' : '');
+    el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.html ?? '<canvas></canvas>'}</div>`;
+    main.appendChild(el);
+    if (s.scene) draw(el.querySelector('canvas'), s.scene, { padTop: 50, padBottom: 30 });
+    if (s.live && typeof LIVE !== 'undefined') LIVE[s.live](el.querySelector('.stage'));
+  });
+  const picks = {}, notes = {};
+  QUESTIONS.forEach((q, qi) => {
+    const el = document.createElement('section'); el.className = 'step wide q';
+    el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini">${o.html ?? '<canvas></canvas>'}</div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note for this question (optional)"></textarea>`;
+    main.appendChild(el);
+    el.querySelectorAll('.opt').forEach((o, k) => {
+      if (q.opts[k].scene) draw(o.querySelector('canvas'), q.opts[k].scene, { padTop: 20, padBottom: 14 });
+      o.onclick = () => { picks[qi] = k; el.querySelectorAll('.opt').forEach((x, j) => x.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+    });
+    el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+  });
+  const send = document.createElement('section'); send.className = 'step wide sendbox';
+  send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+  main.appendChild(send);
+  const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+  const letter = (k) => String.fromCharCode(65 + k);
+  function bar() {
+    const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+    const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] != null ? letter(picks[i]) : '?'}`).join(', ');
+    send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+    send.querySelector('button').disabled = !all;
+    sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+    sticky.querySelector('a')?.addEventListener('click', (e) => { e.preventDefault(); send.scrollIntoView({ behavior: 'smooth' }); });
+  }
+  bar();
+  send.querySelector('button').onclick = async () => {
+    const st = send.querySelector('.st');
+    const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letter(picks[i]), choice: q.opts[picks[i]].t, note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+    const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+    try {
+      const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+    } catch {
+      try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+      catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+      st.className = 'st warn';
+    }
+  };
+  document.querySelectorAll('canvas[data-cube]').forEach((c) => cubeIcon(c, c.dataset.cube, 34));
+}
+const BOARD_CSS = `
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+`;
+
+buildBoard();</script></body></html>
