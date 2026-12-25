@@ -168,13 +168,13 @@ which of them you go on. The old saves are kept beside the new one.
 a story that goes on from visit to visit. In the bar you can hire a crew, each good at something; who goes down is chosen on
 the mothership's screen. The clinic mends whoever came back hurt.
 
-The station's people are real modelled bodies: two free CC0 bodies, hairs and moves by Quaternius
-(`public/people/`, made by `npm run people`), reshaped at load into lean, average and heavy builds and dressed in a
-coverall cut from the body itself. They walk, stand, talk, sit at the bar and turn their heads to you; the talk panel's
-faces are drawn from the same people. Your astronaut is the same real man inside the suit, wearing gloves in the suit's
-trim colour, on the planets, on the equipment screen, as the fallen crew and on the bay's rack; the game's own poses
-(walking, running, jetting, aiming, lying) are put onto his bones. The design is in
-[docs/design/real-people.md](docs/design/real-people.md).
+The station's people are low-poly people from Quaternius's free (CC0) Ultimate Modular Men and Women
+(`public/people/people.glb`, made by `npm run people`). Each is a head, a top, trousers and shoes mixed from the pack
+and coloured for that person, with the pack's own walk and idle and the game's sitting and talking motions moved onto
+their bones. They walk, stand, talk, sit at the bar and turn their heads to you; the talk panel's faces, which blink,
+are drawn from the same people. Your astronaut is the pack's astronaut in your suit's colours, on the planets, on the
+equipment screen, as the fallen crew and on the bay's rack; the game's own poses (walking, running, jetting, aiming,
+lying) are put onto its bones. The design is in [docs/design/low-poly-people.md](docs/design/low-poly-people.md).
 
 **Flying the mothership** (undock from the station, or leave orbit). H shows every key on a card over the window; the
 design is in [docs/design/ship-jets.md](docs/design/ship-jets.md).
