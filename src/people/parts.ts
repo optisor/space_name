@@ -80,8 +80,40 @@ export function colours(looks: Looks, kind: PartKind, materials: readonly Materi
   return out;
 }
 
-/** The men's eyes are `Eye`; the women's are the `Brown` of their heads. */
-const isEye = (p: Part, material: string): boolean => material === 'Eye' || (p.body === 'woman' && p.kind === 'head' && material === 'Brown');
+/**
+ * The vertices of a geometry's two smallest pieces (a piece: triangles that touch, by place): of Animated Woman 2's
+ * one `Brown`, her eyes and not her brows, which are longer. Every vertex when there are no more than two pieces.
+ */
+function twoSmallest(g: THREE.BufferGeometry): (v: number) => boolean {
+  const P = g.getAttribute('position'), I = g.getIndex(), n = I ? I.count : P.count, at = new Map<string, number>(), of: number[] = [], up: number[] = [];
+  const root = (a: number): number => (up[a] === a ? a : (up[a] = root(up[a])));
+  for (let v = 0; v < P.count; v++) {
+    const k = `${P.getX(v).toFixed(5)},${P.getY(v).toFixed(5)},${P.getZ(v).toFixed(5)}`;
+    let i = at.get(k);
+    if (i === undefined) at.set(k, (i = up.push(up.length) - 1));
+    of.push(i);
+  }
+  for (let t = 0; t < n; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => of[I ? I.getX(t + k) : t + k]);
+    up[root(a)] = root(b);
+    up[root(b)] = root(c);
+  }
+  const boxes = new Map<number, THREE.Box3>(), p = new THREE.Vector3();
+  for (let v = 0; v < P.count; v++) {
+    const r = root(of[v]);
+    if (!boxes.has(r)) boxes.set(r, new THREE.Box3());
+    boxes.get(r)!.expandByPoint(p.fromBufferAttribute(P, v));
+  }
+  const size = (b: THREE.Box3): number => b.max.distanceTo(b.min);
+  const small = new Set([...boxes].sort((a, b) => size(a[1]) - size(b[1])).slice(0, 2).map(([r]) => r));
+  return (v) => small.has(root(of[v]));
+}
+
+/** Which vertices of a primitive are eyes: the men's `Eye`; of the women's heads, the eyes among their `Brown`. */
+function eyesOf(p: Part, q: PartPrim): (v: number) => boolean {
+  if (q.material === 'Eye') return () => true;
+  return p.body === 'woman' && p.kind === 'head' && q.material === 'Brown' ? twoSmallest(q.geometry) : () => false;
+}
 
 /**
  * The parts, of one body, as one geometry for one draw: joints and weights as they were, a colour per vertex from
@@ -92,10 +124,11 @@ export function merge(parts: readonly Part[], maps: readonly ReadonlyMap<string,
   const position: number[] = [], skinIndex: number[] = [], skinWeight: number[] = [], color: number[] = [], eye: number[] = [], index: number[] = [];
   const ranges: Record<string, Range[]> = {}, c = new THREE.Color();
   parts.forEach((p, i) => {
-    for (const { material, colour, geometry } of p.prims) {
+    for (const prim of p.prims) {
+      const { material, colour, geometry } = prim, isEye = eyesOf(p, prim);
       const P = geometry.getAttribute('position'), J = geometry.getAttribute('skinIndex'), W = geometry.getAttribute('skinWeight'), I = geometry.getIndex();
       c.setHex(maps[i].get(material) ?? colour);
-      const start = eye.length, mark = isEye(p, material) ? 1 : 0;
+      const start = eye.length;
       // Primitives may share one vertex buffer: only what this one's triangles use is taken.
       const moved = new Map<number, number>();
       for (let k = 0, n = I ? I.count : P.count; k < n; k++) {
@@ -107,7 +140,7 @@ export function merge(parts: readonly Part[], maps: readonly ReadonlyMap<string,
           skinIndex.push(J.getX(v), J.getY(v), J.getZ(v), J.getW(v));
           skinWeight.push(W.getX(v), W.getY(v), W.getZ(v), W.getW(v));
           color.push(c.r, c.g, c.b);
-          eye.push(mark);
+          eye.push(isEye(v) ? 1 : 0);
         }
         index.push(to);
       }

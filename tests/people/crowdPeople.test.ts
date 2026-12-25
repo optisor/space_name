@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { SPOTS } from '../../src/data/people';
 import { Crowd, type Person } from '../../src/game/crowd';
-import { frameAt } from '../../src/game/stationPlan';
+import { frameAt, type Frame } from '../../src/game/stationPlan';
+import { boneShare } from '../../src/people/bones';
+import type { Person3D } from '../../src/people/person3d';
 import { CrowdPeople } from '../../src/people/crowdPeople';
 import { Kit } from '../../src/people/kit';
 import { plan } from '../game/crowdWorld';
@@ -20,6 +22,20 @@ function crowd(): Person[] {
   const c = new Crowd(plan, 11);
   c.settle(12);
   return c.people.filter((p) => p.out);
+}
+/** The lowest point of somebody's hips and thighs as drawn, above the floor at their place. */
+function seatOf(who: Person3D, f: Frame): number {
+  who.root.updateMatrixWorld(true);
+  const m = who.root.getObjectByName('person') as THREE.SkinnedMesh, v = new THREE.Vector3();
+  m.skeleton.update();
+  const share = boneShare(m.geometry, m.skeleton.bones.map((b) => b.name), /^(Body|Hips|UpperLeg[LR])$/);
+  let low = Infinity;
+  for (let i = 0; i < m.geometry.attributes.position.count; i++) {
+    if (share[i] < 0.5) continue;
+    m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld);
+    low = Math.min(low, (v.x - f.x) * -Math.sin(f.a) + (v.y - f.y) * Math.cos(f.a));
+  }
+  return low;
 }
 const drawnIn = (c: CrowdPeople) => c.root.children.filter((o) => o !== c.root.children[0] && o.visible);
 const ahead = (p: Person, by = 30) => ({ x: p.x, z: p.z - by });
@@ -90,6 +106,19 @@ describe('the crowd, real', () => {
     // Along the floor's up (the station is a ring).
     const lifted = (r.x - f.x) * -Math.sin(f.a) + (r.y - f.y) * Math.cos(f.a);
     expect(lifted + who.seat).toBeCloseTo(0.79, 6);
+  });
+
+  it('lands a sitting person\'s hips and thighs on the spot\'s seat, within 2 cm', () => {
+    const c = new CrowdPeople(KIT, new THREE.Texture()), people = crowd();
+    for (const body of ['man', 'woman'] as const) for (const seat of [0.47, 0.79]) {
+      const p = people.find((x) => x.looks.body === body)!;
+      p.spot = SPOTS.find((s) => s.seat === seat)!;
+      p.sat = 1;
+      p.speed = 0;
+      c.update([p], plan, ahead(p), LOOK, 0, 0.016);
+      expect(seatOf(c.personOf(p.n)!, frameAt(plan, p))).toBeGreaterThan(seat - 0.02);
+      expect(seatOf(c.personOf(p.n)!, frameAt(plan, p))).toBeLessThan(seat + 0.02);
+    }
   });
 
   it('puts a sitting person\'s hips where the spot is, not their feet', () => {

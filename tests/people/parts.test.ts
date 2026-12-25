@@ -151,6 +151,16 @@ describe('merge', () => {
     expect([...g.getAttribute('part').array]).toEqual(Array.from({ length: 33 }, (_, i) => ((i >= 12 && i < 15) || i >= 30 ? 1 : 0)));
   });
 
+  it("does not mark a woman's brows of the same brown as her eyes", () => {
+    // As Animated Woman 2: two small eyes and two longer brows, all `Brown`, every triangle with its own vertices.
+    const quad = (x: number, y: number, w: number, h: number): number[] => [x, y, 0, x + w, y, 0, x, y + h, 0, x + w, y, 0, x + w, y + h, 0, x, y + h, 0];
+    const at = [...quad(-0.06, 0, 0.02, 0.02), ...quad(-0.07, 0.03, 0.05, 0.01), ...quad(0.04, 0, 0.02, 0.02), ...quad(0.02, 0.03, 0.05, 0.01)];
+    const brown = prim('Brown', 0x020202, 8);
+    brown.geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    const g = merge([part('w:B:Head', brown)], [new Map()]).geometry;
+    expect([...g.getAttribute('part').array]).toEqual(Array.from({ length: 24 }, (_, i) => (Math.floor(i / 6) % 2 ? 0 : 1)));
+  });
+
   it('takes only the vertices a primitive uses of a buffer it shares', () => {
     const shared = prim('Skin', 0, 2);
     shared.geometry.setIndex([3, 4, 5]);

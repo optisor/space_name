@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { NAMED } from '../../src/data/people';
-import { faceSeed, personBust } from '../../src/people/bust';
+import { NAMED, SKINS } from '../../src/data/people';
+import { stageLights } from '../../src/game/itemIcons';
+import { faceSeed, personBust, type Bust } from '../../src/people/bust';
 import { Kit } from '../../src/people/kit';
 import { LOOKS, parts } from './kitParts';
 
 /**
  * The synthetic kit, its standing motion bowing the head by `bow` at the neck (about +x: the face, to +z, goes down).
- * Its people have no "Eyes" mesh: their eyes are vertices of their one mesh, which Task 4 teaches the bust to use.
  */
 function withEyes(bow = 0): Kit {
   const P = parts();
@@ -18,12 +18,45 @@ function withEyes(bow = 0): Kit {
   }
   return new Kit(P);
 }
-const height = (g: THREE.BufferGeometry, left: boolean): number => {
-  const p = g.attributes.position;
-  let lo = Infinity, hi = -Infinity;
-  for (let i = 0; i < p.count; i++) if (p.getX(i) < 0 === left) [lo, hi] = [Math.min(lo, p.getY(i)), Math.max(hi, p.getY(i))];
-  return hi - lo;
-};
+const meshOf = (o: THREE.Object3D) => o.getObjectByName('person') as THREE.SkinnedMesh;
+const luminance = (c: THREE.Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+
+/**
+ * The mean brightness (0..1, as on screen) of the skin of the head the camera sees: each triangle lit by the stage's
+ * lamps and the bust's, as three lights a Lambert surface (flat shaded, no shadows, no tone mapping).
+ */
+function faceBrightness(b: Bust, skin: number): number {
+  const m = meshOf(b.group), g = m.geometry, index = g.index!, colour = g.attributes.color, eye = g.attributes.part;
+  b.group.updateMatrixWorld(true);
+  m.skeleton.update();
+  const lamps = [...stageLights(), ...b.group.children.filter((o): o is THREE.Light => o instanceof THREE.Light)];
+  const want = new THREE.Color(skin), head = b.group.getObjectByName('Head')!.getWorldPosition(new THREE.Vector3());
+  const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], n = new THREE.Vector3(), to = new THREE.Vector3();
+  let sum = 0, area = 0;
+  for (let t = 0; t < index.count; t += 3) {
+    const v = [0, 1, 2].map((k) => index.getX(t + k));
+    if (eye.getX(v[0]) || Math.abs(colour.getX(v[0]) - want.r) > 1e-4) continue;
+    v.forEach((i, k) => m.getVertexPosition(i, p[k]).applyMatrix4(m.matrixWorld));
+    if (p[0].y < head.y) continue;
+    n.subVectors(p[1], p[0]).cross(to.subVectors(p[2], p[0]));
+    const size = n.length() / 2;
+    n.normalize();
+    const seen = size * n.dot(to.subVectors(b.camera.position, p[0]).normalize());
+    if (seen <= 0) continue;
+    const light = new THREE.Color(0, 0, 0);
+    for (const l of lamps) {
+      const c = l.color.clone().multiplyScalar(l.intensity);
+      if (l instanceof THREE.HemisphereLight) c.lerpColors(l.groundColor.clone().multiplyScalar(l.intensity), c, 0.5 * n.y + 0.5);
+      else if (l instanceof THREE.DirectionalLight) c.multiplyScalar(Math.max(0, n.dot(l.position.clone().normalize())));
+      light.add(c);
+    }
+    const out = light.multiply(want).multiplyScalar(1 / Math.PI).convertLinearToSRGB();
+    sum += luminance(out) * seen;
+    area += seen;
+  }
+  expect(area).toBeGreaterThan(0);
+  return sum / area;
+}
 
 describe('a real face for talking', () => {
   it('holds the person\'s skinned body and a camera with their head in the middle third', () => {
@@ -45,24 +78,57 @@ describe('a real face for talking', () => {
     }
   });
 
-  // Task 4: the blink from the eye vertices of the one mesh (the people have no eye mesh now).
-  it.skip('shuts the eyes to a tenth of their height under lids of skin for the blink, and opens them again', () => {
-    const b = personBust(withEyes(), LOOKS, 5), eyes = b.group.getObjectByName('Eyes') as THREE.SkinnedMesh, open = eyes.geometry;
-    const lids: THREE.Mesh[] = [];
-    b.group.traverse((o) => o.name === 'lid' && lids.push(o as THREE.Mesh));
-    expect(lids).toHaveLength(2);
-    for (const l of lids) expect(l.parent!.name).toBe('Head');
-    expect((lids[0].material as THREE.MeshStandardMaterial).color.getHex()).toBe(new THREE.Color(LOOKS.skin).multiplyScalar(0.8).getHex());
-    b.show('blink');
-    expect(lids.every((l) => l.visible)).toBe(true);
-    for (const left of [true, false]) expect(height(eyes.geometry, left)).toBeCloseTo(height(open, left) * 0.1, 6);
-    b.show('rest');
-    expect(lids.some((l) => l.visible)).toBe(false);
-    expect(eyes.geometry).toBe(open);
-    b.show('blink');
+  it('blinks by giving the eyes, and only them, the skin\'s colour, and opens them again', () => {
+    for (const body of ['man', 'woman'] as const) {
+      const b = personBust(withEyes(), { ...LOOKS, body }, 5), g = meshOf(b.group).geometry;
+      const eye = g.attributes.part, colour = g.attributes.color, open = Array.from(colour.array);
+      const skin = new THREE.Color(LOOKS.skin).toArray().map((v) => Math.fround(v));
+      const eyes = Array.from({ length: eye.count }, (_, i) => i).filter((i) => eye.getX(i));
+      expect(eyes.length).toBeGreaterThan(0);
+      const at = (i: number) => [colour.getX(i), colour.getY(i), colour.getZ(i)];
+      for (const i of eyes) expect(at(i)).not.toEqual(skin);
+      const version = (colour as THREE.BufferAttribute).version;
+      b.show('blink');
+      for (const i of eyes) expect(at(i)).toEqual(skin);
+      for (let i = 0; i < eye.count; i++) if (!eye.getX(i)) expect(at(i)).toEqual(open.slice(i * 3, i * 3 + 3));
+      expect((colour as THREE.BufferAttribute).version).toBeGreaterThan(version);
+      b.show('rest');
+      expect(Array.from(colour.array)).toEqual(open);
+      b.show('blink');
+      b.show('say');
+      expect(Array.from(colour.array)).toEqual(open);
+      b.dispose();
+    }
+  });
+
+  it('looks at the eyes', () => {
+    const b = personBust(withEyes(), LOOKS, 5), m = meshOf(b.group), eye = m.geometry.attributes.part;
+    b.group.updateMatrixWorld(true);
+    m.skeleton.update();
+    const box = new THREE.Box3(), v = new THREE.Vector3();
+    for (let i = 0; i < eye.count; i++) if (eye.getX(i)) box.expandByPoint(m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld));
+    const at = box.getCenter(v).project(b.camera);
+    expect(Math.abs(at.x)).toBeLessThan(0.05);
+    // The camera looks a little below them.
+    expect(at.y).toBeGreaterThan(0);
+    expect(at.y).toBeLessThan(0.25);
     b.dispose();
-    expect(eyes.geometry).toBe(open);
-    expect(lids.every((l) => !l.parent)).toBe(true);
+  });
+
+  it('lights the darkest skin so that its face still reads', () => {
+    const darkest = [...SKINS].sort((a, b) => luminance(new THREE.Color(a)) - luminance(new THREE.Color(b)))[0];
+    for (const side of [1, -1] as const) for (const body of ['man', 'woman'] as const) {
+      const b = personBust(withEyes(), { ...LOOKS, body, skin: darkest }, 5, side);
+      expect(faceBrightness(b, darkest)).toBeGreaterThanOrEqual(0.25);
+      b.dispose();
+    }
+    // The second light: 0.6, from the front (−z) and their left (−x).
+    const b = personBust(withEyes(), LOOKS, 5), lamps = b.group.children.filter((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight);
+    expect(lamps).toHaveLength(1);
+    expect(lamps[0].intensity).toBe(0.6);
+    expect(lamps[0].position.x).toBeLessThan(0);
+    expect(lamps[0].position.z).toBeLessThan(0);
+    b.dispose();
   });
 
   it('lifts a bowed face to look a little down, and every mood by as much', () => {

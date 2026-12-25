@@ -43,6 +43,15 @@ export type Icons = Readonly<Record<ItemId, string>>;
 /** With no WebGL the slots show blank pictures; the tooltips still name every item. */
 export const NO_ICONS: Icons = Object.fromEntries(ITEM_IDS.map((id) => [id, ''])) as Record<ItemId, string>;
 
+/** The lamps every picture is taken under: sky and ground, a key from in front and a rim from behind. */
+export function stageLights(): THREE.Light[] {
+  const key = new THREE.DirectionalLight(0xffffff, 2.0);
+  key.position.set(2, 4, -4);
+  const rim = new THREE.DirectionalLight(0xbfd0ff, 1.2);
+  rim.position.set(-2, 3, 4);
+  return [new THREE.HemisphereLight(0xdfe6f0, 0x2a2622, 1.0), key, rim];
+}
+
 export class Stage {
   readonly mats = new ModelMaterials();
   readonly camera = new THREE.PerspectiveCamera(28, 1, 0.01, 50);
@@ -58,12 +67,7 @@ export class Stage {
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }));
     r.setClearColor(0x000000, 0);
     r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    this.scene.add(new THREE.HemisphereLight(0xdfe6f0, 0x2a2622, 1.0));
-    const key = new THREE.DirectionalLight(0xffffff, 2.0);
-    key.position.set(2, 4, -4);
-    const rim = new THREE.DirectionalLight(0xbfd0ff, 1.2);
-    rim.position.set(-2, 3, 4);
-    this.scene.add(key, rim);
+    this.scene.add(...stageLights());
   }
 
   /** Renders an object w x h CSS pixels from a direction, framed to fit with `pad` to spare. */

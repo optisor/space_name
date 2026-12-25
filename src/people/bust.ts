@@ -13,10 +13,8 @@ import type { Person3D } from './person3d';
 const AT: Record<Mood, ['Idle' | 'Idle_Talking_Loop', number]> = { rest: ['Idle', 0.6], say: ['Idle_Talking_Loop', 1.1], blink: ['Idle', 0.6] };
 /** The bust's own lamps on top of the stage's: on the side the stage's lamp leaves dark, and all round. */
 const FILL = 0.6, SOFT = 0.2;
-/** How much of their height the eyes keep when shut. */
-const SHUT = 0.1;
-/** The lids' colour, of the skin's: a little in shadow under the brow. */
-const LID = 0.8;
+/** More light all round for dark skin, so its face still reads: all of it for black, none from this lightness up. */
+const DARK_LIFT = 1.5, LIGHT = 0.3;
 /** The camera: its angle, and where it stands from the point it looks at (m, before `tall`; the face looks to −z). */
 const FOV = 22.6;
 const BACK = new THREE.Vector3(0.32, 0.08, -0.94);
@@ -42,100 +40,74 @@ export function faceSeed(id: string): number {
 }
 
 export interface Bust {
-  /** The person, their lids and the lamps of the bust. */
+  /** The person and the lamps of the bust. */
   readonly group: THREE.Group;
   /** Square, on the face, a little from one side. */
   readonly camera: THREE.PerspectiveCamera;
   readonly person: Person3D;
   /** Poses them for a mood. */
   show(mood: Mood): void;
-  /** The person and what was made for the bust (the eyes' shut copy, the lids). */
+  /** Frees the person. */
   dispose(): void;
 }
 
-/** The eye mesh, if the body has one. */
-function eyesOf(o: THREE.Object3D): THREE.SkinnedMesh | undefined {
-  const e = o.getObjectByName('Eyes');
-  if (e instanceof THREE.SkinnedMesh) return e;
-  let found: THREE.SkinnedMesh | undefined;
-  e?.traverse((m) => !found && m instanceof THREE.SkinnedMesh && (found = m));
-  return found;
+/** The eyes' vertices of a person's mesh (`merge` marks them). */
+function eyeVertices(mesh: THREE.SkinnedMesh): number[] {
+  const eye = mesh.geometry.getAttribute('part');
+  return Array.from({ length: eye.count }, (_, i) => i).filter((i) => eye.getX(i));
 }
 
-/** Each eye (left of the middle, right of it) of a geometry: its box. */
-function eyeBoxes(geo: THREE.BufferGeometry): THREE.Box3[] {
-  const p = geo.attributes.position, boxes = [new THREE.Box3(), new THREE.Box3()], v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) boxes[p.getX(i) < 0 ? 0 : 1].expandByPoint(v.fromBufferAttribute(p, i));
-  return boxes.filter((b) => !b.isEmpty());
+/** The middle of some vertices of a skinned mesh, as it stands now (world). */
+function middle(mesh: THREE.SkinnedMesh, vertices: readonly number[]): THREE.Vector3 {
+  const box = new THREE.Box3(), v = new THREE.Vector3();
+  mesh.skeleton.update();
+  for (const i of vertices) box.expandByPoint(mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld));
+  return box.getCenter(new THREE.Vector3());
+}
+
+/** How light a colour is, 0..1 (linear). */
+function lightness(hex: number): number {
+  const c = new THREE.Color(hex);
+  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 }
 
 /** Somebody's head and shoulders, ready to be pictured; `side` which side the camera stands a little to. */
 export function personBust(kit: Kit, L: Looks, seed: number, side: 1 | -1 = 1): Bust {
-  const person = kit.person(L, seed), group = new THREE.Group(), made: { dispose(): void }[] = [];
+  const person = kit.person(L, seed), group = new THREE.Group();
   group.add(person.root);
-  // The body's front (+z of its own scene) in the Head bone's frame at rest, where there is no eye mesh to measure.
-  const head0 = person.root.getObjectByName('Head'), body0 = person.root.children[0];
   person.root.updateMatrixWorld(true);
-  const restFront = head0 && body0 ? new THREE.Vector3(0, 0, 1).transformDirection(body0.matrixWorld).transformDirection(head0.matrixWorld.clone().invert()) : null;
+  const head = person.root.getObjectByName('Head'), mesh = person.root.getObjectByName('person') as THREE.SkinnedMesh;
+  // At rest, in the Head bone's frame: the body's front (+z in the mesh's frame, which is its own) and the eyes.
+  const front = new THREE.Vector3(), eyesAt = new THREE.Vector3(), eyes = eyeVertices(mesh);
+  if (head) {
+    front.set(0, 0, 1).transformDirection(mesh.matrixWorld).transformDirection(head.matrixWorld.clone().invert());
+    if (eyes.length) head.worldToLocal(eyesAt.copy(middle(mesh, eyes)));
+  }
   // The side the lamp leaves dark, as the drawn faces have it, but softer: the skin's own picture is lit already.
-  const fill = new THREE.DirectionalLight(0xffe6cc, FILL), soft = new THREE.AmbientLight(0xffffff, SOFT);
+  const fill = new THREE.DirectionalLight(0xffe6cc, FILL), soft = new THREE.AmbientLight(0xffffff, SOFT + DARK_LIFT * Math.max(0, 1 - lightness(L.skin) / LIGHT));
   fill.position.set(-1.6, 0.6, -2);
   group.add(fill, fill.target, soft);
   person.hold(AT.rest[0], AT.rest[1]);
-
-  const head = person.root.getObjectByName('Head'), eyes = eyesOf(person.root), lids: THREE.Mesh[] = [];
-  let open: THREE.BufferGeometry | undefined, shut: THREE.BufferGeometry | undefined;
-  const eyesAt = new THREE.Vector3(), front = new THREE.Vector3();
-  if (head && eyes) {
-    const k = eyes.skeleton.bones.findIndex((b) => b.name === 'Head'), boxes = eyeBoxes(eyes.geometry);
-    // Geometry space to the Head bone's own (the eyes hang wholly on it).
-    const toHead = k >= 0 ? eyes.skeleton.boneInverses[k].clone().multiply(eyes.bindMatrix) : null;
-    if (toHead && boxes.length) {
-      open = eyes.geometry;
-      shut = open.clone();
-      made.push(shut);
-      const p = shut.attributes.position, c = new THREE.Vector3(), s = new THREE.Vector3();
-      for (let i = 0; i < p.count; i++) {
-        const b = boxes.length > 1 ? boxes[p.getX(i) < 0 ? 0 : 1] : boxes[0];
-        b.getCenter(c);
-        p.setY(i, c.y + (p.getY(i) - c.y) * SHUT);
-      }
-      p.needsUpdate = true;
-      const skin = new THREE.MeshStandardMaterial({ color: new THREE.Color(L.skin).multiplyScalar(LID), roughness: 0.75 });
-      made.push(skin);
-      for (const b of boxes) {
-        b.getCenter(c);
-        b.getSize(s);
-        const r = Math.max(s.x, s.y) / 2;
-        // The front of a ball a little bigger than the eye, a little flattened from above.
-        const geo = new THREE.SphereGeometry(r * 1.12, 24, 12, 0, Math.PI * 2, 0, 1.35).rotateX(Math.PI / 2).scale(1.04, 0.92, 1).translate(c.x, c.y, c.z).applyMatrix4(toHead);
-        made.push(geo);
-        const lid = new THREE.Mesh(geo, skin);
-        lid.name = 'lid';
-        lid.visible = false;
-        head.add(lid);
-        lids.push(lid);
-        eyesAt.add(c.clone().applyMatrix4(toHead));
-      }
-      eyesAt.divideScalar(boxes.length);
-      // The body's front (+z in its geometry) in the Head bone's frame.
-      front.set(0, 0, 1).transformDirection(toHead);
-    }
-  }
-  if (!front.lengthSq() && restFront) front.copy(restFront);
   // The face is lifted to look ahead, by as much at every mood: saying something, the head still moves.
   let lift = 0;
-  if (head && front.lengthSq()) {
+  if (head) {
     const f = front.clone().transformDirection(head.matrixWorld);
     lift = THREE.MathUtils.clamp(LOOK - Math.atan2(f.y, Math.hypot(f.x, f.z)), 0, MOST_LIFT);
     person.nod(lift);
   }
+  // To blink, the eyes take the skin's colour (flat colours: no lids to draw).
+  const colour = mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+  const open = eyes.map((i) => [colour.getX(i), colour.getY(i), colour.getZ(i)] as const), skin = new THREE.Color(L.skin);
+  const shut = (blink: boolean) => {
+    eyes.forEach((i, k) => (blink ? colour.setXYZ(i, skin.r, skin.g, skin.b) : colour.setXYZ(i, ...open[k])));
+    colour.needsUpdate = true;
+  };
 
   // The camera is set once, on the face at rest: saying something, they move in the picture.
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 50), tall = L.tall, at = new THREE.Vector3();
   if (head) {
     head.localToWorld(at.copy(eyesAt));
-    if (!lids.length) at.y += HEAD_TO_EYES * tall;
+    if (!eyes.length) at.y += HEAD_TO_EYES * tall;
   } else at.set(0, 1.6 * tall, 0);
   at.y -= BELOW_EYES * tall;
   camera.position.copy(BACK).setX(BACK.x * side).multiplyScalar(tall).add(at);
@@ -150,14 +122,9 @@ export function personBust(kit: Kit, L: Looks, seed: number, side: 1 | -1 = 1): 
       // Without the talking motion, as at rest.
       if (!person.hold(AT[mood][0], AT[mood][1])) person.hold(AT.rest[0], AT.rest[1]);
       if (lift) person.nod(lift);
-      const blink = mood === 'blink';
-      for (const l of lids) l.visible = blink;
-      if (eyes && open && shut) eyes.geometry = blink ? shut : open;
+      shut(mood === 'blink');
     },
     dispose() {
-      if (eyes && open) eyes.geometry = open;
-      for (const l of lids) l.removeFromParent();
-      for (const m of made) m.dispose();
       person.dispose();
     },
   };

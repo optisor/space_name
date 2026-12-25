@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { NAMED } from '../../src/data/people';
+import { boneShare } from '../../src/people/bones';
 import { Kit } from '../../src/people/kit';
 import type { Person3D } from '../../src/people/person3d';
 import { LOOKS } from './kitParts';
@@ -67,6 +68,20 @@ describe('the kit on people.glb', () => {
     const m = kit.person(LOOKS, 1), w = kit.person({ ...LOOKS, body: 'woman' }, 1);
     const y = (p: Person3D) => (p.root.updateMatrixWorld(true), p.root.getObjectByName('Body')!.getWorldPosition(new THREE.Vector3()).y);
     expect(y(w) - y(m)).toBeGreaterThan(0.08);
+  });
+
+  it('keeps the measured seat under the hips and thighs through the sitting motion, within 2 cm', () => {
+    for (const body of ['man', 'woman'] as const) {
+      const p = kit.person({ ...LOOKS, body }, 2), m = mesh(p), v = new THREE.Vector3();
+      const share = boneShare(m.geometry, m.skeleton.bones.map((b) => b.name), /^(Body|Hips|UpperLeg[LR])$/);
+      for (const t of [0, 0.7, 1.6]) {
+        p.hold('Sitting_Idle_Loop', t);
+        m.skeleton.update();
+        let low = Infinity;
+        for (let i = 0; i < m.geometry.attributes.position.count; i++) if (share[i] >= 0.5) low = Math.min(low, m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld).y);
+        expect(Math.abs(low - p.seat)).toBeLessThan(0.02);
+      }
+    }
   });
 
   it('measures a seat at chair height, behind the feet, and the walks\' own speeds', () => {

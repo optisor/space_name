@@ -87,6 +87,8 @@ class BodyKit {
     readonly bindMatrix: THREE.Matrix4,
     private readonly rest: Map<string, Rest> | null,
     readonly clips: THREE.AnimationClip[],
+    /** Its trousers and shoes: how high each goes is measured with the body. */
+    private readonly lower: readonly Part[],
   ) {
     this.walkSpeed = this.measureWalk();
   }
@@ -134,15 +136,16 @@ class BodyKit {
     return this.posed.has('rest') && this.posed.has('Idle@0') && this.posed.has('Sitting_Idle_Loop@0');
   }
 
-  /** Measures what every person of this body needs (a few ms). */
+  /** Measures what every person of this body needs, so that nobody is measured in a crowd's frame. */
   warm(): void {
     this.pose();
     this.pose('Idle');
     this.pose('Sitting_Idle_Loop');
+    for (const p of this.lower) this.span(p);
   }
 
   /** Each vertex of a part's primitives as skinned by `m`, in body space, with its share on the bones matching `re`. */
-  private each(part: Part, m: THREE.Matrix4[], re: RegExp | null, fn: (v: THREE.Vector3, share: number) => void): void {
+  private each(part: Part, m: THREE.Matrix4[], re: RegExp | null, fn: (v: THREE.Vector3, share: number, i: number) => void): void {
     const v = new THREE.Vector3(), s = new THREE.Vector3(), out = new THREE.Vector3();
     for (const { geometry: g } of part.prims) {
       const P = g.attributes.position, J = g.attributes.skinIndex, W = g.attributes.skinWeight, share = re ? boneShare(g, this.bones, re) : null;
@@ -153,7 +156,7 @@ class BodyKit {
           const w = W.getComponent(i, k);
           if (w) out.addScaledVector(s.copy(v).applyMatrix4(m[J.getComponent(i, k)]), w);
         }
-        fn(out, share ? share[i] : 1);
+        fn(out, share ? share[i] : 1, i);
       }
     }
   }
@@ -181,7 +184,7 @@ class BodyKit {
   }
 
   private readonly spans = new Map<Part, [number, number]>();
-  /** How low and how high a part goes at rest, m. */
+  /** How low and how high a part goes at rest, m (the trousers and shoes are measured by `warm`). */
   span(part: Part): [number, number] {
     let s = this.spans.get(part);
     if (!s) {
@@ -219,8 +222,9 @@ class BodyKit {
     let g = this.glasses.get(head);
     if (!g) {
       const eyes = new THREE.Box3(), right = new THREE.Box3(), pos: THREE.Vector3[] = [];
-      const one = { ...head, prims: head.prims.filter((p) => p.material === 'Eye' || (this.name === 'woman' && p.material === 'Brown')) };
-      this.each(one, this.pose(), null, (v) => pos.push(v.clone()));
+      const { geometry } = merge([head], [new Map()]), eye = geometry.getAttribute('part');
+      this.each({ ...head, prims: [{ ...head.prims[0], geometry }] }, this.pose(), null, (v, _share, i) => eye.getX(i) && pos.push(v.clone()));
+      geometry.dispose();
       for (const v of pos) {
         eyes.expandByPoint(v);
         if (v.x > 0) right.expandByPoint(v);
@@ -317,7 +321,7 @@ export class Kit {
     const make = (body: Body): BodyKit => {
       const skin = skins[body] ?? skins.man;
       if (!skin) throw new Error('people: no skinned parts');
-      return new BodyKit(body, armature, armatureAt, skin.skeleton.bones.map((b) => b.name), skin.skeleton.boneInverses, skin.bindMatrix.clone(), body === 'woman' ? restOf(body) : null, clipsOf(body));
+      return new BodyKit(body, armature, armatureAt, skin.skeleton.bones.map((b) => b.name), skin.skeleton.boneInverses, skin.bindMatrix.clone(), body === 'woman' ? restOf(body) : null, clipsOf(body), [...this.set[body].legs, ...this.set[body].feet]);
     };
     this.bodies = { man: make('man'), woman: make('woman') };
     this.walkSpeeds = { man: this.bodies.man.walkSpeed, woman: this.bodies.woman.walkSpeed };

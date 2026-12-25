@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SUIT_LOOKS } from '../../src/game/itemModels';
 import { Kit } from '../../src/people/kit';
 import type { Person3D } from '../../src/people/person3d';
@@ -162,6 +162,16 @@ describe('the low-poly people kit', () => {
     expect(gone.has(bones)).toBe(true);
     expect(gone.has(glasses.geometry)).toBe(false);
     expect(gone.has(KIT.material)).toBe(false);
+  });
+
+  it('measures every pair of trousers and shoes in the idle moment, none while a person is made', () => {
+    const k = new Kit(parts());
+    while (k.warm());
+    for (const body of ['man', 'woman'] as const) {
+      const each = vi.spyOn((k as unknown as { bodies: Record<string, { each(): void }> }).bodies[body], 'each');
+      for (let seed = 0; seed < 50; seed++) k.partsOf({ ...LOOKS, body }, seed);
+      expect(each).not.toHaveBeenCalled();
+    }
   });
 
   it('measures a body once, an idle moment at a time', () => {
