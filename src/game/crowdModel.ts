@@ -9,10 +9,10 @@ import { ModelMaterials, SUIT_LOOKS } from './itemModels';
 import { frameAt, wrap, type Flat, type Frame, type StationPlan } from './stationPlan';
 
 /**
- * The crowd, drawn: every limb of everyone is one instanced mesh, near ones from the astronaut's own figure with faces,
- * hair and clothes, far ones from a few plain blocks. Colours are per person.
+ * The crowd, drawn: every limb of everyone is one instanced mesh, from the astronaut's own figure with faces, hair and
+ * clothes, near or far (never plain blocks: people must look like people wherever you see them). Colours are per person.
  */
-const NEAR = 9.5, FAR_SEEN = 40, MOST = 96;
+const FAR_SEEN = 40, MOST = 96;
 /** What colours a face of a limb: itself, or the person's. */
 const OWN = 0, CLOTH = 1, TRIM = 2, SKIN = 3, HAIR = 4, APRON = 5;
 type Joint = 'hips' | 'torso' | 'head' | 'armR' | 'foreR' | 'armL' | 'foreL' | 'legR' | 'shinR' | 'legL' | 'shinL';
@@ -120,17 +120,6 @@ function limbsOf(suit: 0 | 1 | 2): Map<Joint, THREE.BufferGeometry> {
   return new Map([...lists].map(([k, g]) => [k, mergeGeometries(g)!]));
 }
 
-/** Somebody far off: eleven joints are six blocks. */
-function blocks(): [Joint, THREE.BufferGeometry][] {
-  const one = (...g: THREE.BufferGeometry[]) => mergeGeometries(g)!;
-  return [
-    ['torso', one(box(0.36, 0.56, 0.24, 0, 0.27, 0, CLOTH), box(0.29, 0.16, 0.22, 0, -0.08, 0, TRIM), box(0.2, 0.25, 0.2, 0, 0.71, 0, SKIN), box(0.22, 0.13, 0.23, 0, 0.82, 0.02, HAIR))],
-    ['armR', one(box(0.11, 0.55, 0.11, 0, -0.26, 0, CLOTH), box(0.09, 0.1, 0.09, 0, -0.58, 0, SKIN))], ['armL', one(box(0.11, 0.55, 0.11, 0, -0.26, 0, CLOTH), box(0.09, 0.1, 0.09, 0, -0.58, 0, SKIN))],
-    ['legR', one(box(0.14, 0.44, 0.15, 0, -0.21, 0, CLOTH, 0xd0d0d0))], ['legL', one(box(0.14, 0.44, 0.15, 0, -0.21, 0, CLOTH, 0xd0d0d0))],
-    ['shinR', one(box(0.12, 0.46, 0.13, 0, -0.2, 0, CLOTH, 0xd0d0d0), box(0.11, 0.09, 0.24, 0, -0.43, -0.04, OWN, 0x2a2622))], ['shinL', one(box(0.12, 0.46, 0.13, 0, -0.2, 0, CLOTH, 0xd0d0d0), box(0.11, 0.09, 0.24, 0, -0.43, -0.04, OWN, 0x2a2622))],
-  ];
-}
-
 function clothes(): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   m.onBeforeCompile = (s) => {
@@ -229,7 +218,6 @@ export class CrowdModel {
   private readonly hairs: Record<Hair, Limbs>;
   private readonly apron: Limbs;
   private readonly coat: Limbs;
-  private readonly far: Limbs[];
   private readonly puppet: Figure;
   private readonly bones: Record<Joint, THREE.Object3D>;
   private readonly shade: THREE.InstancedMesh;
@@ -239,8 +227,8 @@ export class CrowdModel {
   private readonly q = new THREE.Quaternion();
   private readonly m = new THREE.Matrix4();
   private readonly tint = new Float32Array(15);
-  /** How many were drawn last, near and far. */
-  readonly drawn = { near: 0, far: 0 };
+  /** How many were drawn last. */
+  readonly drawn = { people: 0 };
   /** Draws everyone there is, wherever (for checks). */
   all = false;
 
@@ -255,7 +243,6 @@ export class CrowdModel {
     this.hairs = Object.fromEntries((['short', 'long', 'bun', 'bald', 'cap', 'curly'] as const).map((s) => [s, limbs(mergeGeometries(hair(s))!, 'head')])) as Record<Hair, Limbs>;
     this.apron = limbs(mergeGeometries([box(0.27, 0.36, 0.02, 0, 0.24, -0.166, APRON), box(0.3, 0.42, 0.02, 0, -0.16, -0.15, APRON, 0xf0f0f0), box(0.32, 0.035, 0.31, 0, 0.05, 0, APRON, 0xb0b0b0)])!, 'torso');
     this.coat = limbs(mergeGeometries([piece(new THREE.CylinderGeometry(0.165, 0.235, 0.52, 10, 1, true, Math.PI + 0.22, Math.PI * 2 - 0.44), CLOTH, 0xf0f0f0, at(0, -0.18, 0)), piece(new THREE.CylinderGeometry(0.185, 0.165, 0.5, 10, 1, true), CLOTH, 0xf0f0f0, at(0, 0.32, 0))])!, 'hips');
-    this.far = blocks().map(([j, g]) => limbs(g, j));
     this.puppet = buildFigure({}, new ModelMaterials());
     this.bones = nodes(this.puppet);
     const meshes: THREE.Object3D[] = [];
@@ -275,14 +262,14 @@ export class CrowdModel {
 
   update(people: readonly Person[], plan: StationPlan, you: Flat, look: { x: number; z: number }, time: number): void {
     const d = this.drawn;
-    d.near = d.far = 0;
+    d.people = 0;
     let n = 0;
     for (const p of people) {
       if (!p.out) continue;
       const dx = wrap(p.x - you.x), dz = p.z - you.z, away = Math.hypot(dx, dz);
       // Behind you, or past where the ceiling hides them: not at all.
       if (!this.all && (away > FAR_SEEN && Math.abs(dx) > 34 || away > 70 || (away > 3 && (dx * look.x + dz * look.z) / away < 0.35))) continue;
-      const near = away < NEAR, f = frameAt(plan, p, this.frame), root = this.puppet.root, s = p.looks.tall, seat = p.spot?.seat ?? 0.47;
+      const f = frameAt(plan, p, this.frame), root = this.puppet.root, s = p.looks.tall, seat = p.spot?.seat ?? 0.47;
       poseOf(p, time, this.joints, this.input);
       applyPose(this.puppet, this.joints);
       this.puppet.head.rotation.y = p.head * 0.75;
@@ -295,23 +282,18 @@ export class CrowdModel {
       const L = p.looks;
       [L.cloth, L.trim, L.skin, L.hair, L.apron ?? 0].forEach((hex, i) => C.setHex(hex).toArray(this.tint, i * 3));
       const put = (l: Limbs) => l.put(this.bones[l.joint].matrixWorld, this.tint);
-      if (near) {
-        d.near++;
-        for (const l of this.plain[L.suit ?? 0]) put(l);
-        put(this.heads);
-        put(this.hairs[L.style]);
-        if (L.apron !== undefined) put(this.apron);
-        if (L.coat && p.sat < 0.3) put(this.coat);
-      } else {
-        d.far++;
-        for (const l of this.far) put(l);
-      }
+      d.people++;
+      for (const l of this.plain[L.suit ?? 0]) put(l);
+      put(this.heads);
+      put(this.hairs[L.style]);
+      if (L.apron !== undefined) put(this.apron);
+      if (L.coat && p.sat < 0.3) put(this.coat);
       if (n < MOST && p.sat < 0.5) {
         this.m.compose(root.position, root.quaternion, root.scale);
         this.shade.setMatrixAt(n++, this.m);
       }
     }
-    for (const l of [...this.plain.flat(), this.heads, ...Object.values(this.hairs), this.apron, this.coat, ...this.far]) l.done();
+    for (const l of [...this.plain.flat(), this.heads, ...Object.values(this.hairs), this.apron, this.coat]) l.done();
     this.shade.count = n;
     this.shade.instanceMatrix.needsUpdate = true;
   }
