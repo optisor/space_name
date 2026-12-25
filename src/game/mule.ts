@@ -1072,7 +1072,7 @@ export class Mule {
    * (EDGE). Every way blocked: it waits muleRetry before trying again. Meanwhile, and once there, it slows to a stop
    * (coast). A sweep cut short by the budget goes on next step from the heading it stopped at.
    */
-  private drive(s: Solidity, dt: number, tx: number, tz: number, keep: number, edge: boolean, exit = 0): number {
+  private drive(s: Solidity, dt: number, tx: number, tz: number, keep: number, edge: boolean, exit = 0, wp = false): number {
     this.drove = true;
     const room = Math.hypot(tx - this.x, tz - this.z) - keep;
     if (room <= 0 || (room <= ARRIVE && this.tracks.speed === 0)) {
@@ -1088,9 +1088,18 @@ export class Mule {
       return this.waiting && edge ? EDGE : IDLE;
     }
     const direct = Math.atan2(-(tx - this.x), -(tz - this.z)), x0 = this.x, z0 = this.z;
-    // A point it must stop on exactly (keep 0: a climb's start, an escape spot) a short way behind it is reversed to
-    // (mule tracks design, 2): the ways it tries then face back. One it follows (you, a waypoint) it turns to face.
-    const back = this.tracks.reverse(this.heading, direct, room, keep === 0);
+    // A point it must stop on exactly (keep 0: a climb's start, an escape spot) or a waypoint of its route (`wp`: a
+    // hole dug ahead, mule path design, 3) a short way behind it is reversed to (mule tracks design, 2): the ways it
+    // tries then face back. You it turns to face.
+    const back = this.tracks.reverse(this.heading, direct, room, keep === 0 || wp, wp);
+    // A waypoint sharply off its way while it still drives on (a plan made as a hole was dug ahead): it brakes
+    // straight to a stop first, so a waypoint behind it is then backed to rather than turned to twice (mule path
+    // design, 3).
+    if (wp && !back && this.tracks.speed > 0 && Math.abs(turn(direct - this.heading)) > PIVOT) {
+      this.sweep = 0;
+      this.coast(s, dt);
+      return this.tracks.speed > 0 ? MOVED : IDLE;
+    }
     // The direct heading, the kept steering heading, then the nearest turns either side: kept while it stays passable
     // (choosing afresh each step dithers between the two sides along a wall). A side way picked at a refusal is tried
     // before the direct one for muleSteerHold of travel, so it cannot dither between the two either.
@@ -1714,7 +1723,7 @@ export class Mule {
     // from mulePathReach short (where it counts as there), so at a sharp turn it stops there and turns on the spot. A
     // climb's start it drives right to and stops on, the brake going on unbroken into the climb's leg.
     const climb = this.wp + 1 < r.length && r.kind[this.wp + 1] !== WALK;
-    return this.drive(s, t, r.x[this.wp], r.z[this.wp], climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r));
+    return this.drive(s, t, r.x[this.wp], r.z[this.wp], climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r), true);
   }
 
   /**

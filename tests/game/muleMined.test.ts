@@ -14,16 +14,33 @@ type P = { x: number; y: number; z: number };
 /** A flat world of 1 m blocks with some dug out, seen as the game's MuleGround sees it: each column's top block. */
 class Mined {
   private readonly dug = new Set<string>();
+  /** Columns built up above the surface (a machine, a cover, a wall): their top. */
+  private readonly up = new Map<string, number>();
   /** Digs columns x0..x1 × z0..z1 from the surface block down `d` blocks. */
   box(x0: number, x1: number, z0: number, z1: number, d: number): this {
     for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (let j = 0; j < d; j++) this.dug.add(`${x},${-j},${z}`);
     return this;
   }
-  readonly solid = (x: number, y: number, z: number): number =>
-    y < SURF && !this.dug.has(`${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`) ? 1 : -1;
+  /** Builds columns x0..x1 × z0..z1 up to `top`. */
+  raise(x0: number, x1: number, z0: number, z1: number, top: number): this {
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) this.up.set(`${x},${z}`, top);
+    return this;
+  }
+  /** Digs a staircase down along −x from x = x0: n steps `tread` m long, `w` blocks either side of z = 0. */
+  stairs(x0: number, tread: number, n: number, w = 1): this {
+    for (let j = 1; j <= n; j++) this.box(x0 - j * tread, x0 - (j - 1) * tread - 1, -w, w, j);
+    return this;
+  }
+  readonly solid = (x: number, y: number, z: number): number => {
+    const top = this.up.get(`${Math.floor(x)},${Math.floor(z)}`);
+    if (top !== undefined && y >= SURF) return y < top ? 1 : -1;
+    return y < SURF && !this.dug.has(`${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`) ? 1 : -1;
+  };
   readonly ground: PathGround = {
     height: (x, z) => {
       const ix = Math.floor(x), iz = Math.floor(z);
+      const top = this.up.get(`${ix},${iz}`);
+      if (top !== undefined) return top;
       for (let iy = 0; iy >= -12; iy--) if (!this.dug.has(`${ix},${iy},${iz}`)) return iy === 0 ? SURF : iy + 1;
       return -Infinity;
     },
@@ -133,5 +150,132 @@ describe('the mule on mined ground', () => {
     expect(m.waiting).toBe(false);
     expect(m.y).toBeGreaterThan(SURF - 0.1);
     expect(Math.hypot(m.x - you.x, m.z - you.z)).toBeLessThanOrEqual(G.muleFollow + 0.3);
+  });
+
+  /**
+   * A mule at `from` facing `heading` follows you at `you` (moved by `walk`, called every step with the time): when it is
+   * first within `near` of you and still there 2 s on, the time it spent turning on the spot and reversing, and whether
+   * it was ever stuck or waiting.
+   */
+  const chase = (w: Mined, from: P, heading: number, you: P, secs: number, opt: { near?: number; jets?: number; at?: (t: number, m: Mule) => void } = {}) => {
+    const m = new Mule(from.x, from.y, from.z);
+    m.heading = heading;
+    if (opt.jets) m.jets.tier = opt.jets;
+    let at = NaN, spin = 0, back = 0, stuck = false, waited = 0;
+    const near = opt.near ?? G.muleFollow + 0.3;
+    for (let t = 0; t < secs; t += DT) {
+      opt.at?.(t, m);
+      m.step(DT, you, w.solid, w.ground);
+      if (m.tracks.spinning) spin += DT;
+      if (m.tracks.speed < -1e-6) back += DT;
+      stuck ||= m.stuck;
+      if (m.waiting) waited += DT;
+      const d = Math.hypot(m.x - you.x, m.y - you.y, m.z - you.z);
+      if (Number.isNaN(at) && d <= near) at = t;
+    }
+    return { at, spin, back, stuck, waited, end: Math.hypot(m.x - you.x, m.y - you.y, m.z - you.z), waiting: m.waiting, m };
+  };
+  const floor = (d: number): number => (d === 0 ? SURF : 1 - d);
+  const WEST = Math.PI / 2, EAST = -Math.PI / 2;
+
+  // A stair run (mule path design, 3): four steps down along −x from x = −2, 3 wide, the last running on as a pit 6 m
+  // long and 5 wide; from the top 8 m off, to you down in the pit, and back up.
+  const run = (tread: number) => {
+    const n = 4, bottom = -2 - n * tread;
+    return { w: new Mined().stairs(-2, tread, n).box(bottom - 6, bottom - 1, -2, 2, n), bottom, n };
+  };
+  // Before stair runs (c8750f4) 2 m steps were not climbed at all (it waited at the top, or at the foot) and 3 m steps
+  // took 13.7 s down and 16.3 s up. After: 2 m 13.3 s and 16.1 s, 3 m 13.7 s and 16.4 s.
+  it('climbs a staircase of 2 m and 3 m steps one step after the next, down and up', () => {
+    for (const [tread, down, up] of [[2, 16, 19], [3, 16.5, 19.5]] as const) {
+      const { w, bottom, n } = run(tread);
+      const d = chase(w, { x: 6.25, y: SURF, z: 0.25 }, WEST, { x: bottom - 4.5, y: floor(n), z: 0.5 }, 30);
+      const u = chase(w, { x: bottom - 4.75, y: floor(n), z: 0.25 }, EAST, { x: 8.5, y: SURF, z: 0.5 }, 30);
+      for (const [name, r, most] of [[`${tread} m down`, d, down], [`${tread} m up`, u, up]] as const) {
+        expect(r.at, name).toBeLessThanOrEqual(most);
+        expect(r.spin, name).toBeLessThanOrEqual(0.5);
+        expect(r.stuck, name).toBe(false);
+        expect(r.end, name).toBeLessThanOrEqual(G.muleFollow + 0.3);
+      }
+    }
+  });
+
+  it('waits, never stuck, at a staircase of 1 m steps: shorter than it is, no step to stand on', () => {
+    const { w, bottom, n } = run(1);
+    for (const r of [
+      chase(w, { x: 6.25, y: SURF, z: 0.25 }, WEST, { x: bottom - 4.5, y: floor(n), z: 0.5 }, 30),
+      chase(w, { x: bottom - 4.75, y: floor(n), z: 0.25 }, EAST, { x: 8.5, y: SURF, z: 0.5 }, 30),
+    ]) {
+      expect(r.stuck).toBe(false);
+      expect(r.waiting).toBe(true);
+      expect(r.spin).toBeLessThanOrEqual(2);
+    }
+  });
+
+  // Not climbed before. After: 20 s down, 28.4 s up.
+  it('climbs a staircase that turns a corner on a 4 × 4 landing, turning on the spot there', () => {
+    // two 2 m steps down along −x, the landing, two 2 m steps down along −z, a pit
+    const w = new Mined().box(-4, -3, -1, 1, 1).box(-6, -5, -1, 1, 2).box(-10, -7, -2, 1, 3)
+      .box(-9, -7, -4, -3, 4).box(-9, -7, -6, -5, 5).box(-11, -5, -12, -7, 6);
+    for (const [name, r, most, spin] of [
+      ['down', chase(w, { x: 6.25, y: SURF, z: 0.25 }, WEST, { x: -8, y: floor(6), z: -11 }, 40), 24, 2.5],
+      ['up', chase(w, { x: -7.75, y: floor(6), z: -9.75 }, 0, { x: 8.5, y: SURF, z: 0.5 }, 40), 33, 0.5],
+    ] as const) {
+      expect(r.at, name).toBeLessThanOrEqual(most);
+      expect(r.spin, name).toBeLessThanOrEqual(spin);
+      expect(r.stuck, name).toBe(false);
+      expect(r.end, name).toBeLessThanOrEqual(G.muleFollow + 0.3);
+    }
+  });
+
+  // Before: 15.7 s, 4.1 s turning on the spot, never reversing. After: 10.9 s, 1.8 s turning, 2.7 s backing up.
+  it('backs up from a hole dug just ahead of it as it drives, then goes round', () => {
+    const w = new Mined();
+    let dug = false;
+    const r = chase(w, { x: 6.25, y: SURF, z: 0.25 }, WEST, { x: -20, y: SURF, z: 0.5 }, 20, {
+      at: (t, m) => {
+        if (dug || t < 2) return;
+        dug = true;
+        // 3 × 3, 2 deep, its middle 3.5 m ahead, as the session tells it
+        const cx = Math.floor(m.x - Math.sin(m.heading) * 3.5), cz = Math.floor(m.z - Math.cos(m.heading) * 3.5);
+        w.box(cx - 1, cx + 1, cz - 1, cz + 1, 2);
+        const at = [];
+        for (let x = cx - 1; x <= cx + 1; x++) for (let z = cz - 1; z <= cz + 1; z++) at.push({ x, z });
+        m.groundChanged(at);
+      },
+    });
+    expect(r.at).toBeLessThanOrEqual(13);
+    expect(r.spin).toBeLessThanOrEqual(2.5);
+    expect(r.back).toBeGreaterThan(0.5);
+    expect(r.stuck).toBe(false);
+  });
+
+  // trench 1 wide with a 1.5 m cover past its end: 7.9 s before, 8.0 s after. Across a 2-wide 1-deep trench: 10.4 s
+  // both. Along a 2-wide trench to you: 12.4 s (5.5 s turning) before, 9.3 s (3.2 s) after.
+  it('goes round a trench past a cover, across a 2-wide trench, and along one to you', () => {
+    for (const [name, w, you, most, spin] of [
+      ['trench and cover', new Mined().box(-5, -5, -7, 6, 2).raise(-9, -9, 5, 6, SURF + 1.5), { x: -14, y: SURF, z: 0.5 }, 9.5, 0.5],
+      ['2-wide across', new Mined().box(-6, -5, -7, 6, 1), { x: -14, y: SURF, z: 0.5 }, 12.5, 2.5],
+      ['2-wide along', new Mined().box(-24, -3, -1, 0, 1), { x: -18, y: floor(1), z: 0 }, 11, 3.5],
+    ] as const) {
+      const r = chase(w, { x: 6.25, y: SURF, z: 0.25 }, WEST, you, 20);
+      expect(r.at, name).toBeLessThanOrEqual(most);
+      expect(r.spin, name).toBeLessThanOrEqual(spin);
+      expect(r.stuck, name).toBe(false);
+    }
+  });
+
+  // A rough mined floor (one block dug, a third of its blocks a second): no landing among its holes, so it waits on the
+  // rim near you. Within 4.6 m of you after 6.7 s, 1.1 s of it turning on the spot, before and after.
+  it('comes to the rim of a rough mined floor near you, and waits there, never stuck', () => {
+    const w = new Mined().box(-12, -3, -4, 3, 1);
+    let s = 777;
+    const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    for (let x = -12; x <= -3; x++) for (let z = -4; z <= 3; z++) if (rnd() < 0.33) w.box(x, x, z, z, 2);
+    const r = chase(w, { x: 6.25, y: SURF, z: 0.25 }, WEST, { x: -8.5, y: w.ground.height(-8.5, 0.5), z: 0.5 }, 30, { near: 4.6 });
+    expect(r.at).toBeLessThanOrEqual(8.5);
+    expect(r.spin).toBeLessThanOrEqual(1.5);
+    expect(r.stuck).toBe(false);
+    expect(r.waiting).toBe(true);
   });
 });
