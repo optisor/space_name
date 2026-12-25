@@ -516,4 +516,4 @@ export class Crowd {
     return p.who ? p.who.hello : NODS[p.n % NODS.length];
   }
 }
-export const doingOf = (p: Person): Doing | 'walk' => (p.there && p.spot ? p.spot.doing : 'walk');
+export const doingOf = (p: Pick<Person, 'there' | 'spot'>): Doing | 'walk' => (p.there && p.spot ? p.spot.doing : 'walk');
