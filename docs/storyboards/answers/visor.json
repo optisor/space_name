@@ -1,0 +1,43 @@
+{
+  "board": "visor",
+  "answers": [
+    {
+      "question": "How much of the helmet do you see?",
+      "pick": "B",
+      "choice": "B. Only the corners",
+      "note": ""
+    },
+    {
+      "question": "Where are your readings?",
+      "pick": "A",
+      "choice": "A. Light on the curved glass (recommended)",
+      "note": ""
+    },
+    {
+      "question": "How does your breath fog the glass?",
+      "pick": "A",
+      "choice": "A. More when you work and when it is cold (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Do you hear yourself breathe?",
+      "pick": "A",
+      "choice": "A. Softly all the time, louder when you work (recommended)",
+      "note": ""
+    },
+    {
+      "question": "What else gets on the glass?",
+      "pick": "A",
+      "choice": "A. Dust, frost and sun glare (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Do better helmets look different from inside?",
+      "pick": "A",
+      "choice": "A. Yes, each has its own window (recommended)",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-25T15:00:34.102Z"
+}
