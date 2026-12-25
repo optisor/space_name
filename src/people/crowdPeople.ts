@@ -7,6 +7,7 @@ import type { Hair } from '../data/people';
 import type { Person } from '../game/crowd';
 import { MOST, seenFrom } from '../game/crowdModel';
 import { frameAt, type Flat, type Frame, type StationPlan } from '../game/stationPlan';
+import { faceSeed } from './bust';
 import { buildOf, type Kit } from './kit';
 import { chooseMove } from './moves';
 import type { Person3D } from './person3d';
@@ -102,9 +103,11 @@ export class CrowdPeople {
       let k = this.made.get(p.n);
       if (!k) {
         // Not until their body's variant has been made (the kit makes them one an idle moment), and a few a frame.
-        if (fresh >= NEW_AT_ONCE || !this.kit.ready(p.looks.body, buildOf(p.n))) continue;
+        // Built from the seed their face is built from: the same build in both.
+        const seed = p.who ? faceSeed(p.who.id) : p.n;
+        if (fresh >= NEW_AT_ONCE || !this.kit.ready(p.looks.body, buildOf(seed))) continue;
         fresh++;
-        k = { person: this.kit.person(p.looks, p.n), body: p.looks.body, owed: 0, unseen: 0, fresh: true };
+        k = { person: this.kit.person(p.looks, seed), body: p.looks.body, owed: 0, unseen: 0, fresh: true };
         this.made.set(p.n, k);
         this.root.add(k.person.root);
       }

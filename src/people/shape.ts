@@ -127,8 +127,47 @@ export function coverall(geo: THREE.BufferGeometry, boneNames: readonly string[]
     if (tri.every((i) => skin[i] < 0.5)) cloth.push(...tri);
   }
   out.setIndex(cloth);
+  hem(out);
   return out;
 }
+
+/**
+ * The open edges (neck, wrists) drawn smooth: cut along whole triangles they go in steps, so each edge vertex is moved
+ * towards its two neighbours along the edge, a few times over.
+ */
+export function hem(geo: THREE.BufferGeometry, passes = HEM_PASSES): void {
+  const P = geo.attributes.position, idx = corners(geo), { of, count } = places(geo), edges = new Map<string, number>();
+  const key = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+  for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) {
+    const k = key(of[idx[t + e]], of[idx[t + ((e + 1) % 3)]]);
+    edges.set(k, (edges.get(k) ?? 0) + 1);
+  }
+  const along = new Map<number, number[]>();
+  for (const [k, n] of edges) {
+    if (n !== 1) continue;
+    const [a, b] = k.split(',').map(Number);
+    if (!along.has(a)) along.set(a, []);
+    if (!along.has(b)) along.set(b, []);
+    along.get(a)!.push(b);
+    along.get(b)!.push(a);
+  }
+  let pos = new Float32Array(count * 3);
+  for (let i = 0; i < P.count; i++) pos.set([P.getX(i), P.getY(i), P.getZ(i)], of[i] * 3);
+  let next = pos.slice();
+  for (let pass = 0; pass < passes; pass++) {
+    next.set(pos);
+    for (const [w, two] of along) {
+      if (two.length !== 2) continue;
+      for (let a = 0; a < 3; a++) next[w * 3 + a] = pos[w * 3 + a] * 0.5 + (pos[two[0] * 3 + a] + pos[two[1] * 3 + a]) * 0.25;
+    }
+    [pos, next] = [next, pos];
+  }
+  for (let i = 0; i < P.count; i++) if (along.has(of[i])) P.setXYZ(i, pos[of[i] * 3], pos[of[i] * 3 + 1], pos[of[i] * 3 + 2]);
+  P.needsUpdate = true;
+  geo.boundingBox = geo.boundingSphere = null;
+}
+/** How many times the open edges are smoothed. */
+const HEM_PASSES = 12;
 
 /** Moves the body's cloth part inside along its normals by 0.012 m, so it never shows through; the normals are kept. */
 export function underClothes(geo: THREE.BufferGeometry, boneNames: readonly string[], metres: number): void {

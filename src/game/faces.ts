@@ -259,9 +259,11 @@ function clothesOn(g: THREE.Object3D, L: Looks, mat: Mat, shade: (hex: number, k
 }
 
 const BACK = { x: 0.32, y: 0.06, z: -1 };
-/** Somebody's face in each mood, `px` CSS pixels square. */
+/** Which side somebody's face is seen a little from: −1 or 1, from their id. */
+export const faceSide = (id: string): 1 | -1 => (hash(id, 31) < 0.5 ? -1 : 1);
+/** Somebody's face in each mood, `px` CSS pixels square: the drawn bust, for before the real people have loaded. */
 export function facePictures(stage: Stage, id: string, L: Looks, px: number): FacePictures {
-  const out = { rest: '', say: '', blink: '' }, cam = stage.camera, side = hash(id, 31) < 0.5 ? -1 : 1;
+  const out = { rest: '', say: '', blink: '' }, cam = stage.camera, side = faceSide(id);
   for (const mood of MOODS) {
     const bust = buildBust(id, L, mood);
     cam.fov = 22.6;

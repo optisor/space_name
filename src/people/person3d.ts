@@ -136,6 +136,31 @@ export class Person3D {
     if (this.head && head) this.turn(this.head, UP, head * 0.75);
   }
 
+  /** Stands still in one move at `t` s into it, nothing else playing and no turns (for a picture). False without that clip. */
+  hold(m: Move, t: number): boolean {
+    const clip = this.clips.get(m);
+    if (!clip) return false;
+    this.mixer.stopAllAction();
+    this.actions.clear();
+    for (const [o, d] of this.turned) {
+      o.quaternion.premultiply(qi.copy(d).invert());
+      d.identity();
+    }
+    const a = this.mixer.clipAction(clip);
+    a.reset().setEffectiveWeight(1).play();
+    a.time = t % clip.duration;
+    this.mixer.update(0);
+    this.root.updateMatrixWorld(true);
+    return true;
+  }
+
+  /** Lifts the face by `angle` (radians; less than 0 bows it), the neck a third of it and the head the rest. Taken off by the next `pose` or `hold`. */
+  nod(angle: number): void {
+    if (this.neck) this.turn(this.neck, SIDE, -angle / 3);
+    if (this.head) this.turn(this.head, SIDE, (-angle * 2) / 3);
+    this.root.updateMatrixWorld(true);
+  }
+
   private weigh(m: Move, w: number): void {
     const a = this.action(m);
     if (!a) return;

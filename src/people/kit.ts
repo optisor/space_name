@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Looks } from '../data/people';
-import { apronPieces, coatPieces, hair as crowdHair, OWN } from '../game/crowdModel';
+import { apronPieces, coatPieces, OWN, TRIM } from '../game/crowdModel';
 import { glassesPieces } from '../game/faces';
 import { SUIT_LOOKS } from '../game/itemModels';
 import { boneShare, coverall, reshape, SKIN_BONES, underClothes, type Build } from './shape';
@@ -167,7 +167,7 @@ class BodyKit {
     const g = apart / 0.036;
     const glassesAt = toHead(g, 0, eyeY - 0.012 * g, eyes.max.z - 0.112 * g + 0.012);
     const headBone = this.names.indexOf('Head');
-    this.cap = this.onBone(crowdHair('cap').slice(0, 2).map((p) => p.applyMatrix4(headAt)), headBone);
+    this.cap = this.onBone(capPieces().map((p) => p.applyMatrix4(headAt)), headBone);
     this.glasses = this.onBone(glassesPieces().map((p) => tinted(p, 0x2a2c30).applyMatrix4(glassesAt)), headBone);
   }
 
@@ -250,13 +250,36 @@ function skinnedAt(mesh: THREE.SkinnedMesh, geo: THREE.BufferGeometry, i: number
 }
 
 /** A geometry given the crowd pieces' colour and `slot` (its own colour). */
-function tinted(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+/**
+ * A cap for the real head, near enough to be looked at, in the crowd's head frame (eyes at y 0.0138, the face to −z):
+ * a smooth crown down to the brow at the front and the neck behind, and a curved peak; the person's trim colour.
+ */
+function capPieces(): THREE.BufferGeometry[] {
+  const R = { x: CAP.wide, y: CAP.high, z: CAP.deep }, crown = new THREE.SphereGeometry(1, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2).scale(R.x, R.y, R.z);
+  // The peak: from the crown's front edge out, widest in the middle, bent down a little at its sides.
+  const n = 24, pos: number[] = [], ring = (a: number, out: number): [number, number, number] => {
+    const w = out * CAP.peak * Math.cos(a * 1.05) ** 0.7, sx = Math.sin(a), cz = -Math.cos(a);
+    return [sx * (R.x + w * 0.6), -CAP.droop * sx * sx * out - w * CAP.slope, cz * (R.z + w)];
+  };
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n - 0.5) * 2 * CAP.round, a1 = ((i + 1) / n - 0.5) * 2 * CAP.round, p = [ring(a0, 0), ring(a1, 0), ring(a0, 1), ring(a1, 1)];
+    pos.push(...p[0], ...p[2], ...p[1], ...p[1], ...p[2], ...p[3]);
+  }
+  const peak = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  peak.computeVertexNormals();
+  const at = new THREE.Matrix4().makeRotationX(CAP.tilt).setPosition(0, CAP.y, CAP.z);
+  return [tinted(crown, 0xffffff, TRIM).applyMatrix4(at), tinted(peak, 0xd0d0d0, TRIM).applyMatrix4(at)];
+}
+/** The cap's crown (half-axes, m), its peak's reach, fall and bend, how far round the front it goes, and how it sits. */
+const CAP = { wide: 0.104, high: 0.11, deep: 0.135, peak: 0.08, slope: 0.3, droop: 0.012, round: 1.1, tilt: 0.15, y: 0.034, z: -0.004 };
+
+function tinted(g: THREE.BufferGeometry, hex: number, slot = OWN): THREE.BufferGeometry {
   const out = g.index ? g.toNonIndexed() : g;
   out.deleteAttribute('uv');
   const n = out.attributes.position.count, c = new THREE.Color(hex), col = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) c.toArray(col, i * 3);
   out.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  out.setAttribute('slot', new THREE.BufferAttribute(new Float32Array(n).fill(OWN), 1));
+  out.setAttribute('slot', new THREE.BufferAttribute(new Float32Array(n).fill(slot), 1));
   return out;
 }
 

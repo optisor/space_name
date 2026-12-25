@@ -36,7 +36,8 @@ import { jobCards, type WorkPictures } from './game/workCards';
 import { SpaceGame } from './space/spaceGame';
 import { bodyOf } from './space/system';
 import { loadKit, type Kit } from './people/kit';
-import { setKit } from './people/kitNow';
+import { kitNow, onKit, setKit } from './people/kitNow';
+import { bustPictures } from './people/bust';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -318,14 +319,24 @@ const drawn = (what: string, make: (s: Stage) => string): string => {
     return '';
   }
 };
-/** Faces for talking, each drawn the first time it is seen. */
+/** Faces for talking, each drawn the first time it is seen: the real person once the kit is here, the drawn bust till then. */
 const faces = new Map<string, FacePictures | null>();
+// Those drawn before the real people came are drawn again.
+onKit(() => faces.clear());
 function faceOf(id: string, looks: Looks): FacePictures | null {
   let f = faces.get(id);
   if (f === undefined) {
     f = null;
+    const kit = kitNow();
+    if (stage && kit) {
+      try {
+        f = bustPictures(stage, kit, id, looks, 360);
+      } catch (err) {
+        console.warn(`A real face could not be drawn: ${errText(err)}`);
+      }
+    }
     try {
-      if (stage) f = facePictures(stage, id, looks, 360);
+      if (stage && !f) f = facePictures(stage, id, looks, 360);
     } catch (err) {
       console.warn(`A face could not be drawn: ${errText(err)}`);
     }
