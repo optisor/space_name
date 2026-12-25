@@ -121,14 +121,37 @@ export function coverall(geo: THREE.BufferGeometry, boneNames: readonly string[]
   // Normals while the skin's triangles are still there, so the edge at neck and wrists is shaded as the body is.
   weldNormals(out);
   push(out, out.attributes.normal, (i) => (0.016 + 0.014 * Math.min(1, foot[i] * 2)) * metres);
-  const cloth: number[] = [];
+  const cloth: number[] = [], neck = boneShare(geo, boneNames, NECK_BONES), byNeck = new Set<number>();
   for (let t = 0; t < idx.length; t += 3) {
     const tri = [idx[t], idx[t + 1], idx[t + 2]];
     if (tri.every((i) => skin[i] < 0.5)) cloth.push(...tri);
+    // A cloth corner of a triangle cut away for the neck's skin is on the neckline.
+    else if (tri.some((i) => neck[i] >= 0.5)) for (const i of tri) if (skin[i] < 0.5) byNeck.add(i);
   }
   out.setIndex(cloth);
   hem(out);
+  collar(out, byNeck, metres);
   return out;
+}
+
+/** The neck's bones (its skin is cut away for the collar's opening). */
+const NECK_BONES = /neck|Head/i;
+/** How far down from the neckline the collar band goes, m. */
+export const COLLAR = 0.025;
+
+/**
+ * A narrow collar band at the neckline in the boots' colour (the trim, as the spec has it): `boot` 1 on the cloth within
+ * `COLLAR` of a neckline vertex.
+ */
+function collar(geo: THREE.BufferGeometry, neckline: Set<number>, metres: number): void {
+  if (!neckline.size) return;
+  const P = geo.attributes.position, boot = geo.attributes.boot, ring = [...neckline].map((i) => new THREE.Vector3().fromBufferAttribute(P, i));
+  const r2 = (COLLAR * metres) ** 2, v = new THREE.Vector3();
+  for (const i of new Set(Array.from(corners(geo)))) {
+    v.fromBufferAttribute(P, i);
+    if (ring.some((p) => p.distanceToSquared(v) <= r2)) boot.setX(i, 1);
+  }
+  boot.needsUpdate = true;
 }
 
 /** The hands' bones, down to the fingers. */

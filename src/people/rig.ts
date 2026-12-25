@@ -36,8 +36,10 @@ const ARMS = /^(upperarm|lowerarm|hand|index|middle|pinky|ring|thumb)_/;
 
 /** The centre of a skinned head, in the Head bone's space, per body geometry (measured once). */
 const heads = new WeakMap<THREE.BufferGeometry, THREE.Vector3>();
-/** The torso's box at a height, per geometry (measured once). */
-const torsos = new WeakMap<THREE.BufferGeometry, Map<number, THREE.Box3 | null>>();
+/** The torso's box at a height and for some bones, per geometry (measured once). */
+const torsos = new WeakMap<THREE.BufferGeometry, Map<string, THREE.Box3 | null>>();
+/** The torso's bones: the pelvis and the spine. */
+const TORSO = /^(pelvis|spine_0\d)$/;
 
 export class Rig {
   private readonly links: Link[] = [];
@@ -127,16 +129,17 @@ export class Rig {
   }
 
   /**
-   * The box round a skinned mesh's torso (its skin on the pelvis and spine) 2 cm either side of height `y`, in the
-   * figure's space, as it stands now (measured once per geometry and height: call it at rest).
+   * The box round a skinned mesh's torso (its skin on the pelvis and spine, or on `bones`) 2 cm either side of height
+   * `y`, in the figure's space, as it stands now (measured once per geometry, height and bones: call it at rest).
    */
-  torsoAt(mesh: THREE.SkinnedMesh, y: number): THREE.Box3 | null {
+  torsoAt(mesh: THREE.SkinnedMesh, y: number, bones = TORSO): THREE.Box3 | null {
     let byY = torsos.get(mesh.geometry);
     if (!byY) torsos.set(mesh.geometry, (byY = new Map()));
-    let box = byY.get(y);
+    const key = `${y}|${bones.source}`;
+    let box = byY.get(key);
     if (box === undefined) {
       this.top.updateMatrixWorld(true);
-      const share = boneShare(mesh.geometry, mesh.skeleton.bones.map((b) => b.name), /^(pelvis|spine_0\d)$/), toTop = mb.copy(this.top.matrixWorld).invert().multiply(mesh.matrixWorld);
+      const share = boneShare(mesh.geometry, mesh.skeleton.bones.map((b) => b.name), bones), toTop = mb.copy(this.top.matrixWorld).invert().multiply(mesh.matrixWorld);
       box = new THREE.Box3();
       for (let i = 0; i < share.length; i++) {
         if (share[i] <= 0.5) continue;
@@ -144,7 +147,7 @@ export class Rig {
         if (Math.abs(va.y - y) <= 0.02) box.expandByPoint(va);
       }
       if (box.isEmpty()) box = null;
-      byY.set(y, box);
+      byY.set(key, box);
     }
     return box;
   }

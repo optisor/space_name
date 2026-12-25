@@ -179,3 +179,34 @@ describe('underClothes', () => {
     expect(at(g, 100).distanceTo(at(before, 100))).toBeCloseTo(0.006 * M, 6);
   });
 });
+
+describe('the coverall\'s collar', () => {
+  /** A torso ball whose top cap is the neck's skin (on the head bone), and an arm ball whose end is a hand. */
+  function necked(): THREE.BufferGeometry {
+    const torso = ball(PELVIS, 0.4, 0, 2), arm = ball(ARM, 0.2, 1, 2);
+    for (let i = 0; i < torso.attributes.position.count; i++) if (torso.attributes.position.getY(i) > 2.3) torso.attributes.skinIndex.setX(i, HEAD);
+    for (let i = 0; i < arm.attributes.position.count; i++) if (arm.attributes.position.getX(i) > 1.1) arm.attributes.skinIndex.setX(i, 4);
+    return mergeGeometries([torso, arm]);
+  }
+
+  it('is a narrow band in the boots\' colour round the neck opening, and not at the wrist', () => {
+    const g = necked(), c = coverall(g, BONES, M), boot = c.attributes.boot, used = new Set(Array.from(c.index!.array));
+    // The neckline: the highest cloth on the torso.
+    let top = -Infinity;
+    for (const i of used) if (boneOf(g, i) === PELVIS) top = Math.max(top, at(c, i).y);
+    let band = 0;
+    for (const i of used) {
+      const p = at(c, i);
+      if (boneOf(g, i) === PELVIS && p.y > top - 0.005) expect(boot.getX(i), 'neckline').toBe(1);
+      if (boot.getX(i) === 1) {
+        band++;
+        expect(boneOf(g, i), 'only on the torso').toBe(PELVIS);
+        expect(top - p.y, 'narrow').toBeLessThan(0.05 * M);
+      }
+      if (boneOf(g, i) === PELVIS && p.y < top - 0.06 * M) expect(boot.getX(i)).toBe(0);
+    }
+    expect(band).toBeGreaterThan(10);
+    // The arm's open end (at the hand) stays the cloth's colour.
+    for (const i of used) if (boneOf(g, i) === ARM) expect(boot.getX(i)).toBe(0);
+  });
+});

@@ -5,6 +5,7 @@ import { BELT, type Look, type SlotId } from './equipment';
 import type { ArmJoints, Joints, LegJoints } from './figurePose';
 import { COLOURS, ModelMaterials, SUIT_LOOKS, buildBoot, buildItem, buildJet, disposeGeometry, part, type SuitLook } from './itemModels';
 import type { Kit } from '../people/kit';
+import type { Person3D } from '../people/person3d';
 import { kitNow } from '../people/kitNow';
 import { Rig, follow } from '../people/rig';
 
@@ -155,30 +156,34 @@ export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kit
   const belt = new THREE.Group();
   belt.position.y = 0.06;
   hips.add(belt);
-  part(new THREE.TorusGeometry(0.155 * k, 0.018, 6, 16), dark, belt).rotation.x = Math.PI / 2;
+  const ring = part(new THREE.TorusGeometry(BELT_R * k, BELT_TUBE, 6, 16), dark, belt);
+  ring.rotation.x = Math.PI / 2;
+  const pouches: Belt['pouches'] = [];
   BELT.forEach((slot, i) => {
-    const a = [-1.25, -0.45, 0.45, 1.25][i], x = Math.sin(a) * 0.16 * k, z = -Math.cos(a) * 0.16 * k;
-    part(new THREE.BoxGeometry(0.06, 0.07, 0.045), m.get(look[slot] ? 0x6a7058 : 0x2f3430), belt, x, -0.03, z).rotation.y = -a;
+    const a = [-1.25, -0.45, 0.45, 1.25][i], x = Math.sin(a) * (BELT_R + POUCH_OUT) * k, z = -Math.cos(a) * (BELT_R + POUCH_OUT) * k;
+    const o = part(new THREE.BoxGeometry(0.06, 0.07, 0.045), m.get(look[slot] ? 0x6a7058 : 0x2f3430), belt, x, -0.03, z);
+    o.rotation.y = -a;
+    pouches.push({ o, slot, a });
     at(slot, belt, x, -0.03, z);
   });
 
   // The back: breathing pack high, jetpack across it, backpack low on the hips.
   const backZ = 0.19 * k;
   const flames: THREE.Object3D[] = [];
-  /** The packs stay on the torso and hips (drawn as they are with the real body too). */
-  const packs: THREE.Object3D[] = [];
+  /** The packs, and the bones they move to with the real body (keeping their place). */
+  const packs: { o: THREE.Object3D; bone: string }[] = [];
   if (look.breath) {
     const b = named(buildItem(look.breath, m)!, 'breath');
     b.position.set(0, 0.32, backZ);
     torso.add(b);
-    packs.push(b);
+    packs.push({ o: b, bone: 'spine_03' });
   }
   at('breath', torso, 0, 0.36, backZ + 0.15);
   if (look.jet) {
     const j = named(buildJet(ITEMS[look.jet].tier, m, k), 'jet');
     j.position.set(0, 0.28, backZ + 0.02);
     torso.add(j);
-    packs.push(j);
+    packs.push({ o: j, bone: 'spine_03' });
     j.traverse((c) => c.name === 'flame' && flames.push(c));
   }
   at('jet', torso, 0.25 * k + 0.05, 0.28, backZ + 0.05);
@@ -186,14 +191,34 @@ export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kit
     const p = named(buildItem(look.backpack, m)!, 'backpack');
     p.position.set(0, -0.08, 0.15 * k);
     hips.add(p);
-    packs.push(p);
+    packs.push({ o: p, bone: 'pelvis' });
   }
   at('backpack', hips, 0, -0.08, 0.15 * k + 0.12);
 
   const f: Figure = { root, body, hips, torso, head, arms, legs, anchors, muzzle, flames, look };
-  if (kit) f.rig = realBody(f, kit, s, plates, items, helmet, [belt, ...packs]);
+  if (!kit) return f;
+  try {
+    f.rig = realBody(f, kit, s, plates, items, helmet, { group: belt, ring, pouches }, packs);
+  } catch (err) {
+    // Drawn as before the people came, rather than half drawn or not at all.
+    if (!warned) console.warn('The astronaut is drawn without the real body:', err);
+    warned = true;
+    disposeGeometry(f.root);
+    return buildFigure(look, m, null);
+  }
   return f;
 }
+/** Whether a failed real body has been told of (once is enough). */
+let warned = false;
+
+/** The belt's ring (radius before the suit's size, and its tube), and how far out from it its pouches sit, m. */
+const BELT_R = 0.155, BELT_TUBE = 0.018, POUCH_OUT = 0.005;
+/** The belt: its group (on the hips), its ring, and its pouches with their slot and their angle round it. */
+interface Belt { group: THREE.Object3D; ring: THREE.Object3D; pouches: { o: THREE.Object3D; slot: SlotId; a: number }[] }
+/** How far above the pelvis bone's joint the belt goes round the real body, and how far its ring's middle stands off the coverall, m. */
+const BELT_ABOVE = 0.01, BELT_OFF = 0.012;
+/** The bones whose skin the belt goes round: the pelvis and the tops of the thighs. */
+const HIPS = /^(pelvis|spine_0\d|thigh_[lr])$/;
 
 const setArm = (a: Pair, side: 1 | -1, j: ArmJoints) => {
   a.up.pivot.rotation.set(j.up, 0, side * j.out);
@@ -223,13 +248,25 @@ const LINKS: [driver: (f: Figure) => THREE.Object3D, bone: string, share?: numbe
 
 /**
  * Dresses a new figure in the real man's body (average build) in a coverall of the suit's colours, its bones linked to
- * the figure's groups. The figure's own meshes are hidden, but for the packs and belt, which stay where they are, and
- * the plates, items and helmet, which move onto the bones.
+ * the figure's groups. The figure's own meshes are hidden, but for the plates, items, helmet, packs and belt, which
+ * move onto the bones (the packs where they are, the belt fitted round the hips). Throws if the body cannot be made
+ * (the person it made is freed first).
  */
 function realBody(f: Figure, kit: Kit, s: SuitLook, plates: Plate[],
-  items: { o: THREE.Object3D; from: THREE.Object3D; bone: string }[], helmet: THREE.Object3D | null, kept: THREE.Object3D[]): Rig {
+  items: { o: THREE.Object3D; from: THREE.Object3D; bone: string }[], helmet: THREE.Object3D | null, belt: Belt, packs: { o: THREE.Object3D; bone: string }[]): Rig {
   const person = kit.person({ body: 'man', cloth: s.suit, trim: s.trim, skin: COLOURS.skin, hair: COLOURS.hair, style: helmet ? 'bald' : 'short', tall: 1 }, 0, { build: 1, boot: s.trim, gloves: true });
-  const shown = new Set<THREE.Object3D>([...kept, ...items.map((i) => i.o), ...plates.map((p) => p.o), ...(helmet ? [helmet] : [])]);
+  try {
+    return dress(f, kit, person, plates, items, helmet, belt, packs);
+  } catch (err) {
+    person.root.removeFromParent();
+    person.dispose();
+    throw err;
+  }
+}
+
+function dress(f: Figure, kit: Kit, person: Person3D, plates: Plate[],
+  items: { o: THREE.Object3D; from: THREE.Object3D; bone: string }[], helmet: THREE.Object3D | null, belt: Belt, packs: { o: THREE.Object3D; bone: string }[]): Rig {
+  const shown = new Set<THREE.Object3D>([belt.group, ...packs.map((p) => p.o), ...items.map((i) => i.o), ...plates.map((p) => p.o), ...(helmet ? [helmet] : [])]);
   f.root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     for (let x: THREE.Object3D | null = o; x; x = x.parent) if (shown.has(x)) return;
@@ -262,10 +299,12 @@ function realBody(f: Figure, kit: Kit, s: SuitLook, plates: Plate[],
   for (const i of items) onto(i.o, i.bone, i.from);
   const head = rig.headCentre(new THREE.Vector3());
   if (helmet && head) rig.hang(helmet, 'Head', f.head, head);
-  // The slots of what moved onto the bones move with it: a mark where each pointed, carried as its item was.
-  const mark = (slot: SlotId, from: THREE.Object3D, x: number, y: number, z: number, bone: string, to: THREE.Vector3 | null) => {
+  for (const p of packs) rig.hang(p.o, p.bone);
+  // The slots of what moved onto the bones move with it: a mark where each pointed, carried as its item was (without
+  // `to`, kept where it is).
+  const mark = (slot: SlotId, from: THREE.Object3D, x: number, y: number, z: number, bone: string, to?: THREE.Vector3 | null) => {
     const b = rig.bone(bone);
-    if (!b || !to) return;
+    if (!b || to === null) return;
     const o = new THREE.Object3D();
     o.name = `slot:${slot}`;
     o.position.set(x, y, z);
@@ -283,7 +322,36 @@ function realBody(f: Figure, kit: Kit, s: SuitLook, plates: Plate[],
   mark('helmet', f.head, A.helmet.at.x, A.helmet.at.y, A.helmet.at.z, 'Head', head);
   // The boots' slot points at the right boot, its middle a little above the sole.
   mark('boots', f.legs.right.low.end, 0, -0.03, -0.05, 'foot_r', joint('foot_r'));
+  mark('breath', f.torso, A.breath.at.x, A.breath.at.y, A.breath.at.z, 'spine_03');
+  mark('jet', f.torso, A.jet.at.x, A.jet.at.y, A.jet.at.z, 'spine_03');
+  mark('backpack', f.hips, A.backpack.at.x, A.backpack.at.y, A.backpack.at.z, 'pelvis');
+  fitBelt(rig, belt, cover, f.anchors);
   return rig;
+}
+
+/**
+ * Puts the belt round the real body's hips, a little above the pelvis bone's joint and just off the coverall, its
+ * pouches (and their slots) round it; then onto the pelvis bone, so it walks with the hips. At rest.
+ */
+function fitBelt(rig: Rig, belt: Belt, cover: THREE.SkinnedMesh | undefined, anchors: Figure['anchors']): void {
+  const pelvis = rig.bone('pelvis');
+  if (!pelvis) return;
+  const to = rig.at(pelvis, new THREE.Vector3());
+  to.y += BELT_ABOVE;
+  const hips = cover && rig.torsoAt(cover, to.y, HIPS);
+  if (hips) {
+    to.z = (hips.min.z + hips.max.z) / 2;
+    // Each half-width from the middle, as the ring's radii; the ring lies flat, so its own y is the figure's z.
+    const rx = Math.max(hips.max.x, -hips.min.x) + BELT_OFF, rz = (hips.max.z - hips.min.z) / 2 + BELT_OFF;
+    const r = (belt.ring as THREE.Mesh<THREE.TorusGeometry>).geometry.parameters.radius;
+    belt.ring.scale.set(rx / r, rz / r, 1);
+    for (const p of belt.pouches) {
+      p.o.position.x = Math.sin(p.a) * (rx + POUCH_OUT);
+      p.o.position.z = -Math.cos(p.a) * (rz + POUCH_OUT);
+      anchors[p.slot].at.copy(p.o.position);
+    }
+  }
+  rig.hang(belt.group, 'pelvis', belt.group, to);
 }
 
 /** Frees a figure: its geometry (materials are shared) and its real body's own materials and skeletons. */

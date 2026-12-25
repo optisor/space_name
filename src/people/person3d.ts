@@ -80,7 +80,7 @@ export class Person3D {
   }
 
   /**
-   * Every part is culled by one fixed sphere round the whole person, sitting or standing. Without it three skins each
+   * Every part is culled by one fixed sphere round the whole person, sitting, standing or lying. Without it three skins each
    * part's every vertex on the CPU to find its sphere the first time it is drawn: a long stall when many come into view.
    */
   private cullWhole(): void {
@@ -94,11 +94,13 @@ export class Person3D {
       if (w > r) [big, r] = [m, w];
     }
     if (!big) return;
-    // The body's sphere in its T-pose, a little larger, about its middle.
-    const middle = big.geometry.boundingSphere!.center.clone().applyMatrix4(big.matrixWorld), inv = new THREE.Matrix4();
+    // Round the body's sphere in its bind pose and every bone (the hands and feet, wherever the skin reaches), a little
+    // larger, about their middle.
+    const whole = new THREE.Sphere(big.geometry.boundingSphere!.center.clone().applyMatrix4(big.matrixWorld), r), inv = new THREE.Matrix4();
+    this.root.traverse((o) => o instanceof THREE.Bone && whole.expandByPoint(o.getWorldPosition(new THREE.Vector3())));
     for (const m of parts) {
       inv.copy(m.matrixWorld).invert();
-      m.boundingSphere = new THREE.Sphere(middle.clone().applyMatrix4(inv), (r * 1.15) / m.matrixWorld.getMaxScaleOnAxis());
+      m.boundingSphere = new THREE.Sphere(whole.center.clone().applyMatrix4(inv), (whole.radius * 1.15) / m.matrixWorld.getMaxScaleOnAxis());
     }
   }
 

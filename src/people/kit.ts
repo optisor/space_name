@@ -60,7 +60,16 @@ function bodyMesh(o: THREE.Object3D): THREE.SkinnedMesh {
   return best;
 }
 
-/** The average colour of a texture where the geometry's chosen vertices take it from, linear; null if its picture cannot be read. */
+/** An sRGB byte as linear light, 0..1 (the averages are taken in light, not in the picture's numbers). */
+const LINEAR = Array.from({ length: 256 }, (_, i) => {
+  const c = i / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+});
+
+/**
+ * The average colour of a texture where the geometry's chosen vertices take it from, averaged in linear light and
+ * given as linear; null if its picture cannot be read.
+ */
 export function textureAverage(tex: THREE.Texture | null | undefined, geo: THREE.BufferGeometry, pick: (i: number) => boolean): THREE.Color | null {
   const img = tex?.image as CanvasImageSource & { width?: number; height?: number } | undefined, uv = geo.attributes.uv;
   if (!img || !uv || !(img.width! > 0)) return null;
@@ -82,10 +91,10 @@ export function textureAverage(tex: THREE.Texture | null | undefined, geo: THREE
       const u = uv.getX(i) - Math.floor(uv.getX(i)), v = uv.getY(i) - Math.floor(uv.getY(i));
       // glTF textures are not flipped: v 0 is the picture's top row.
       const at = (Math.min(S - 1, Math.floor(v * S)) * S + Math.min(S - 1, Math.floor(u * S))) * 4;
-      for (let k = 0; k < 3; k++) sum[k] += px[at + k] / 255;
+      for (let k = 0; k < 3; k++) sum[k] += LINEAR[px[at + k]];
       n++;
     }
-    return n ? new THREE.Color().setRGB(sum[0] / n, sum[1] / n, sum[2] / n, THREE.SRGBColorSpace) : null;
+    return n ? new THREE.Color().setRGB(sum[0] / n, sum[1] / n, sum[2] / n, THREE.LinearSRGBColorSpace) : null;
   } catch {
     return null;
   }
@@ -192,6 +201,11 @@ class BodyKit {
   /** A suit's gloves for a build's hands (made on first use). */
   glovesOf(b: 0 | 1 | 2): THREE.BufferGeometry {
     return (this.gloves[b] ??= gloves(this.variant(b).body, this.names, this.metres));
+  }
+
+  /** Whether the gloves for a build have been made yet. */
+  hasGloves(b: 0 | 1 | 2): boolean {
+    return !!this.gloves[b];
   }
 
   private make(build: Build): Variant {
@@ -458,10 +472,17 @@ export class Kit {
     return !!this.bodies[body].variants[build];
   }
 
-  /** Makes the next variant not made yet, one a call (each takes a tenth of a second or so); false when all were made. */
+  /**
+   * Makes the next variant not made yet, one a call (each takes a tenth of a second or so), then the astronaut's gloves
+   * (the man's, average build); false when all were made.
+   */
   warm(): boolean {
     for (const body of ['man', 'woman'] as const) for (const b of [0, 1, 2] as const) if (!this.ready(body, b)) {
       this.variant(body, b);
+      return true;
+    }
+    if (!this.bodies.man.hasGloves(1)) {
+      this.bodies.man.glovesOf(1);
       return true;
     }
     return false;
@@ -485,7 +506,6 @@ export class Kit {
     const hairHex = looks.hair;
     scene.traverse((o) => {
       if (!(o instanceof THREE.SkinnedMesh) || o === body) return;
-      o.frustumCulled = false;
       // One skeleton for the whole body: the eyes and the brows share the body's skin.
       const same = o.skeleton.bones.length === skeleton.bones.length && o.skeleton.bones.every((b, i) => b.name === skeleton.bones[i].name);
       if (same) o.bind(skeleton, o.bindMatrix);
@@ -497,14 +517,12 @@ export class Kit {
         own.push(m);
       }
     });
-    body.frustumCulled = false;
     const add = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
       const m = new THREE.SkinnedMesh(geo, mat);
       m.position.copy(body.position);
       m.quaternion.copy(body.quaternion);
       m.scale.copy(body.scale);
       m.bind(skeleton, body.bindMatrix);
-      m.frustumCulled = false;
       body.parent!.add(m);
       return m;
     };
@@ -531,7 +549,6 @@ export class Kit {
       const hairBones = new THREE.Skeleton(h.skeleton.bones.map((b) => bones.get(b.name) ?? skeleton.bones[0]), h.skeleton.boneInverses);
       skeletons.add(hairBones);
       m.bind(hairBones, h.bindMatrix);
-      m.frustumCulled = false;
       body.parent!.add(m);
     }
 
@@ -557,7 +574,10 @@ export class Kit {
   }
 }
 
-/** The colour that turns a texture of average `avg` (linear) into one of average `hex`. */
+/**
+ * The colour that turns a texture of average `avg` (linear) into one of average `hex`: both linear (a hex is sRGB,
+ * made linear by Color), as the material multiplies its colour with the texture's in linear light.
+ */
 function ratio(hex: number, avg: THREE.Color): THREE.Color {
   const c = new THREE.Color(hex);
   return c.setRGB(c.r / Math.max(avg.r, 1e-3), c.g / Math.max(avg.g, 1e-3), c.b / Math.max(avg.b, 1e-3));

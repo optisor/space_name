@@ -143,6 +143,7 @@ describe('the kit and a person', () => {
     p.root.updateMatrixWorld(true);
     const head = p.root.getObjectByName('Head')!.getWorldPosition(new THREE.Vector3()), hips = p.root.getObjectByName('pelvis')!.getWorldPosition(new THREE.Vector3());
     for (const m of meshes(p)) {
+      expect(m.frustumCulled).toBe(true);
       expect(m.boundingSphere).not.toBeNull();
       const s = m.boundingSphere!.clone().applyMatrix4(m.matrixWorld);
       for (const at of [head, hips]) expect(s.containsPoint(at)).toBe(true);

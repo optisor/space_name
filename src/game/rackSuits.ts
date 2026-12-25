@@ -17,13 +17,14 @@ export class RackSuits {
     this.hung.push({ id, place, figure, at: place(figure.root) });
   }
 
-  /** Every suit built and placed again (the real people have come), the old ones freed. */
+  /** Every suit built and placed again (the real people have come), the old ones freed: each new one is built before its old one goes, so a failure keeps the old. */
   redraw(): void {
     for (const h of this.hung) {
+      const figure = buildFigure({ suit: h.id }, this.mats);
       h.at.removeFromParent();
       disposeFigure(h.figure);
-      h.figure = buildFigure({ suit: h.id }, this.mats);
-      h.at = h.place(h.figure.root);
+      h.figure = figure;
+      h.at = h.place(figure.root);
     }
   }
 }

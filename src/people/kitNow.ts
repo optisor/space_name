@@ -11,10 +11,14 @@ export function kitNow(): Kit | null {
 
 export function setKit(k: Kit): void {
   kit = k;
-  // One taken back while the others are called is skipped.
+  // One taken back while the others are called is skipped; one that throws does not stop the rest.
   for (const fn of waiting) {
     waiting.delete(fn);
-    fn(k);
+    try {
+      fn(k);
+    } catch (err) {
+      console.warn('Something could not change to the real people:', err);
+    }
   }
 }
 

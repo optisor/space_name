@@ -44,27 +44,34 @@ export class Astronaut {
     const key = JSON.stringify(look);
     if (key === this.key && this.figure) return;
     this.key = key;
-    this.drop();
-    this.build(look);
+    this.show(this.build(look));
     this.off ??= onKit(() => this.realBody());
   }
 
+  /** A new figure, not shown yet (the old one stays until it is). */
   private build(look: Look): Figure {
-    const f = (this.figure = buildFigure(look, this.mats));
+    const f = buildFigure(look, this.mats);
     f.root.traverse((c) => {
       if (c instanceof THREE.Mesh) c.castShadow = true;
     });
     f.root.visible = this.shown;
-    this.add(f.root, KEY);
     return f;
+  }
+
+  /** Shows a figure built in place of the old one, which is freed. */
+  private show(f: Figure): void {
+    this.drop();
+    this.figure = f;
+    this.add(f.root, KEY);
   }
 
   /** The real people have come: the same figure again with the real body, where and as it stood. */
   private realBody(): void {
     const old = this.figure;
     if (!old || old.rig) return;
-    this.drop();
+    // Built before the old one goes: if it cannot be, the old one stays.
     const f = this.build(old.look);
+    this.show(f);
     f.root.position.copy(old.root.position);
     f.root.rotation.copy(old.root.rotation);
     applyPose(f, this.joints);

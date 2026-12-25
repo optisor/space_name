@@ -358,7 +358,7 @@ onKit(() => {
   if (!stage) return;
   try {
     redrawSuitIcons(stage, icons);
-    void iconImages(icons).then((images) => session.setIcons(images));
+    iconImages(icons).then((images) => session.setIcons(images)).catch((err) => console.warn(`The suits' pictures could not be drawn again: ${errText(err)}`));
   } catch (err) {
     console.warn(`The suits' pictures could not be drawn again: ${errText(err)}`);
   }
