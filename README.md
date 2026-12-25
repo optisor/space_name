@@ -171,7 +171,10 @@ the mothership's screen. The clinic mends whoever came back hurt.
 The station's people are real modelled bodies: two free CC0 bodies, hairs and moves by Quaternius
 (`public/people/`, made by `npm run people`), reshaped at load into lean, average and heavy builds and dressed in a
 coverall cut from the body itself. They walk, stand, talk, sit at the bar and turn their heads to you; the talk panel's
-faces are drawn from the same people. The design is in [docs/design/real-people.md](docs/design/real-people.md).
+faces are drawn from the same people. Your astronaut is the same real man inside the suit, wearing gloves in the suit's
+trim colour, on the planets, on the equipment screen, as the fallen crew and on the bay's rack; the game's own poses
+(walking, running, jetting, aiming, lying) are put onto his bones. The design is in
+[docs/design/real-people.md](docs/design/real-people.md).
 
 **Flying the mothership** (undock from the station, or leave orbit). H shows every key on a card over the window; the
 design is in [docs/design/ship-jets.md](docs/design/ship-jets.md).
