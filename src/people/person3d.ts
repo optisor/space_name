@@ -1,0 +1,123 @@
+/** One real person: a skinned copy of a body with its own colours and clothes, and a mixer that plays its motions. */
+import * as THREE from 'three';
+import { Fades, type Move, type MoveChoice } from './moves';
+
+/** Something worn that comes off while sitting deeper than `hideSat` (a long coat). */
+export interface Worn { mesh: THREE.Object3D; hideSat: number }
+export interface PersonParts {
+  /** The body's copy, feet at y 0, facing +z. */
+  scene: THREE.Group;
+  clips: readonly THREE.AnimationClip[];
+  /** Made for this person: disposed with them. */
+  materials: THREE.Material[];
+  seat: number;
+  /** m the body is raised (before `tall`) so its soles stand on y 0. */
+  lift: number;
+  tall: number;
+  seed: number;
+  worn: Worn[];
+}
+
+const UP = new THREE.Vector3(0, 1, 0), SIDE = new THREE.Vector3(1, 0, 0);
+const q = new THREE.Quaternion(), r = new THREE.Quaternion(), qi = new THREE.Quaternion();
+
+/** 0..1 from a seed and a key. */
+const hash = (seed: number, k: number): number => {
+  let h = Math.imul((seed | 0) ^ 0x3c6ef372, 0x9e3779b1) ^ Math.imul(k + 7, 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+};
+
+export class Person3D {
+  /** Feet at y 0, facing −z (as the game's figures do). */
+  readonly root = new THREE.Group();
+  readonly mixer: THREE.AnimationMixer;
+  /** Height of the sitting motion's seat above the feet, m (measured once per body and build, times `tall`). */
+  readonly seat: number;
+  private readonly body: THREE.Group;
+  private readonly actions = new Map<Move, THREE.AnimationAction>();
+  private readonly clips: Map<string, THREE.AnimationClip>;
+  private readonly standing = new Fades();
+  private readonly sitting = new Fades();
+  /** The walk's last rate, kept while it fades out. */
+  private walkRate = 1;
+  private readonly materials: THREE.Material[];
+  private readonly worn: Worn[];
+  private readonly seed: number;
+  private readonly head?: THREE.Object3D;
+  private readonly neck?: THREE.Object3D;
+  private readonly chest?: THREE.Object3D;
+  /** Their rest turn, put back before the mixer (in case no motion moves them). */
+  private readonly rest: [THREE.Object3D, THREE.Quaternion][] = [];
+
+  constructor(p: PersonParts) {
+    this.body = p.scene;
+    this.body.rotation.y = Math.PI;
+    this.body.scale.setScalar(p.tall);
+    this.body.position.y = p.lift * p.tall;
+    this.body.animations = [...p.clips];
+    this.root.add(this.body);
+    this.mixer = new THREE.AnimationMixer(this.body);
+    this.clips = new Map(p.clips.map((c) => [c.name, c]));
+    this.seat = p.seat;
+    this.materials = p.materials;
+    this.worn = p.worn;
+    this.seed = p.seed;
+    this.head = this.body.getObjectByName('Head');
+    this.neck = this.body.getObjectByName('neck_01');
+    this.chest = this.body.getObjectByName('spine_02');
+    for (const o of [this.head, this.neck, this.chest]) if (o) this.rest.push([o, o.quaternion.clone()]);
+  }
+
+  /** The action for a move, started at this person's own time in it; undefined if there is no such clip. */
+  private action(m: Move): THREE.AnimationAction | undefined {
+    let a = this.actions.get(m);
+    if (!a) {
+      const clip = this.clips.get(m);
+      if (!clip) return undefined;
+      a = this.mixer.clipAction(clip);
+      a.play();
+      a.time = hash(this.seed, this.actions.size) * clip.duration;
+      this.actions.set(m, a);
+    }
+    return a;
+  }
+
+  /** Plays the choice (fades inside), turns head/neck by `head`, bends the chest by `lean`. */
+  pose(c: MoveChoice, head: number, dt: number): void {
+    this.standing.step(dt, new Map([[c.stand, 1]]));
+    this.sitting.step(dt, new Map([[c.sit, 1]]));
+    if (c.stand === 'Walk_Loop') this.walkRate = c.rate;
+    for (const [m, w] of this.standing.weights) this.weigh(m, w * (1 - c.sat));
+    for (const [m, w] of this.sitting.weights) this.weigh(m, w * c.sat);
+    for (const w of this.worn) w.mesh.visible = c.sat <= w.hideSat;
+    for (const [o, rest] of this.rest) o.quaternion.copy(rest);
+    this.mixer.update(dt);
+    if (this.chest && c.lean) this.turn(this.chest, SIDE, c.lean);
+    if (this.neck && head) this.turn(this.neck, UP, head * 0.25);
+    if (this.head && head) this.turn(this.head, UP, head * 0.75);
+  }
+
+  private weigh(m: Move, w: number): void {
+    const a = this.action(m);
+    if (!a) return;
+    a.setEffectiveWeight(w);
+    a.timeScale = m === 'Walk_Loop' ? this.walkRate : 1;
+  }
+
+  /** Turns a bone by `angle` about an axis of the body (its own frame: up, or the side). */
+  private turn(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
+    q.identity();
+    for (let o = bone.parent; o && o !== this.body; o = o.parent) q.premultiply(o.quaternion);
+    r.setFromAxisAngle(axis, angle);
+    qi.copy(q).invert();
+    bone.quaternion.premultiply(qi.multiply(r).multiply(q));
+  }
+
+  /** Materials only: geometry is shared. */
+  dispose(): void {
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.body);
+    for (const m of this.materials) m.dispose();
+  }
+}

@@ -13,8 +13,8 @@ import { frameAt, wrap, type Flat, type Frame, type StationPlan } from './statio
  * clothes, near or far (never plain blocks: people must look like people wherever you see them). Colours are per person.
  */
 const FAR_SEEN = 40, MOST = 96;
-/** What colours a face of a limb: itself, or the person's. */
-const OWN = 0, CLOTH = 1, TRIM = 2, SKIN = 3, HAIR = 4, APRON = 5;
+/** What colours a face of a limb: itself, or the person's (the `slot` attribute of the pieces below). */
+export const OWN = 0, CLOTH = 1, TRIM = 2, SKIN = 3, HAIR = 4, APRON = 5;
 type Joint = 'hips' | 'torso' | 'head' | 'armR' | 'foreR' | 'armL' | 'foreL' | 'legR' | 'shinR' | 'legL' | 'shinL';
 const nodes = (f: Figure): Record<Joint, THREE.Object3D> => ({
   hips: f.hips, torso: f.torso, head: f.head, armR: f.arms.right.up.pivot, foreR: f.arms.right.low.pivot, armL: f.arms.left.up.pivot, foreL: f.arms.left.low.pivot,
@@ -68,7 +68,7 @@ function piece(geo: THREE.BufferGeometry, slot: number, color = 0xffffff, m?: TH
   return g;
 }
 const at = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z);
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, slot: number, color?: number, rx = 0) => piece(new THREE.BoxGeometry(w, h, d), slot, color, at(x, y, z, rx));
+const box = (w: number, h: number, d: number, x: number, y: number, z: number, slot: number, color?: number, rx = 0, rows = 1) => piece(new THREE.BoxGeometry(w, h, d, rows, rows), slot, color, at(x, y, z, rx));
 const ball = (r: number, x: number, y: number, z: number, slot: number, color?: number, sx = 1, sy = 1, sz = 1) => piece(new THREE.SphereGeometry(r, 8, 6).scale(sx, sy, sz), slot, color, at(x, y, z));
 
 /** The head's own scale: a little bigger than life, or a face cannot be read. */
@@ -82,7 +82,8 @@ function face(): THREE.BufferGeometry[] {
   out.push(box(0.018, 0.034, 0.024, 0, -0.008, -0.101, SKIN, 0xe6e0dc), box(0.04, 0.007, 0.01, 0, -0.045, -0.0925, SKIN, 0xa06a62));
   return out.map((g) => g.scale(HEAD, HEAD, HEAD));
 }
-function hair(style: Hair): THREE.BufferGeometry[] {
+/** Hair in the head's frame (the head's middle at 0, the face to −z); `cap` is the cap, its brim, and the hair under it. */
+export function hair(style: Hair): THREE.BufferGeometry[] {
   const cap = (r: number, down: number, slot = HAIR, color?: number) => piece(new THREE.SphereGeometry(r, 12, 7, 0, Math.PI * 2, 0, Math.PI / down).scale(0.95, 1.12, 1), slot, color, at(0, 0.008, 0.012, 0.28));
   const all: Record<Hair, () => THREE.BufferGeometry[]> = {
     short: () => [cap(0.109, 2.1)],
@@ -119,6 +120,11 @@ function limbsOf(suit: 0 | 1 | 2): Map<Joint, THREE.BufferGeometry> {
   }
   return new Map([...lists].map(([k, g]) => [k, mergeGeometries(g)!]));
 }
+
+/** An apron in the torso's frame (0.08 above the hips, the front −z): the bib, the skirt and the band round the waist; bib and skirt cut `rows` across and down. */
+export const apronPieces = (rows = 1): THREE.BufferGeometry[] => [box(0.27, 0.36, 0.02, 0, 0.24, -0.166, APRON, undefined, 0, rows), box(0.3, 0.42, 0.02, 0, -0.16, -0.15, APRON, 0xf0f0f0, 0, rows), box(0.32, 0.035, 0.31, 0, 0.05, 0, APRON, 0xb0b0b0)];
+/** A long coat in the hips' frame: below the waist open at the front, and above it; `sides` round and `rows` high. */
+export const coatPieces = (sides = 10, rows = 1): THREE.BufferGeometry[] => [piece(new THREE.CylinderGeometry(0.165, 0.235, 0.52, sides, rows, true, Math.PI + 0.22, Math.PI * 2 - 0.44), CLOTH, 0xf0f0f0, at(0, -0.18, 0)), piece(new THREE.CylinderGeometry(0.185, 0.165, 0.5, sides, rows, true), CLOTH, 0xf0f0f0, at(0, 0.32, 0))];
 
 function clothes(): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
@@ -241,8 +247,8 @@ export class CrowdModel {
     this.plain = ([0, 1, 2] as const).map((s) => [...limbsOf(s)].map(([j, g]) => limbs(g, j)));
     this.heads = limbs(mergeGeometries(face())!, 'head');
     this.hairs = Object.fromEntries((['short', 'long', 'bun', 'bald', 'cap', 'curly'] as const).map((s) => [s, limbs(mergeGeometries(hair(s))!, 'head')])) as Record<Hair, Limbs>;
-    this.apron = limbs(mergeGeometries([box(0.27, 0.36, 0.02, 0, 0.24, -0.166, APRON), box(0.3, 0.42, 0.02, 0, -0.16, -0.15, APRON, 0xf0f0f0), box(0.32, 0.035, 0.31, 0, 0.05, 0, APRON, 0xb0b0b0)])!, 'torso');
-    this.coat = limbs(mergeGeometries([piece(new THREE.CylinderGeometry(0.165, 0.235, 0.52, 10, 1, true, Math.PI + 0.22, Math.PI * 2 - 0.44), CLOTH, 0xf0f0f0, at(0, -0.18, 0)), piece(new THREE.CylinderGeometry(0.185, 0.165, 0.5, 10, 1, true), CLOTH, 0xf0f0f0, at(0, 0.32, 0))])!, 'hips');
+    this.apron = limbs(mergeGeometries(apronPieces())!, 'torso');
+    this.coat = limbs(mergeGeometries(coatPieces())!, 'hips');
     this.puppet = buildFigure({}, new ModelMaterials());
     this.bones = nodes(this.puppet);
     const meshes: THREE.Object3D[] = [];

@@ -142,12 +142,7 @@ export function buildBust(id: string, L: Looks, mood: Mood = 'rest'): THREE.Grou
   }
   if (L.glasses) {
     const wire = mat(0x2a2c30, 0.35);
-    for (const e of [-1, 1]) {
-      add(new THREE.TorusGeometry(0.0235, 0.0016, 8, 32), wire, e * 0.036 * s.wide, 0.012, -0.112).scale.y = 0.88;
-      const from = new THREE.Vector3(e * 0.0585 * s.wide, 0.018, -0.106), to = new THREE.Vector3(e * 0.099 * s.wide, 0.014, 0.004);
-      add(new THREE.TubeGeometry(new THREE.LineCurve3(from, to), 1, 0.0014, 6), wire);
-    }
-    add(new THREE.CylinderGeometry(0.0014, 0.0014, 0.028, 6).rotateZ(Math.PI / 2), wire, 0, 0.018, -0.114);
+    for (const g of glassesPieces(s.wide)) add(g, wire);
   }
   hairOn(head, id, L, s, hair, add, mat);
   clothesOn(g, L, mat, shade);
@@ -156,6 +151,18 @@ export function buildBust(id: string, L: Looks, mood: Mood = 'rest'): THREE.Grou
   fill.position.set(-1.6, 0.6, -2);
   g.add(fill, fill.target, soft);
   return g;
+}
+
+/** Wire glasses in the head's frame (eyes at y 0.012, the face to −z), for a head `wide` times the usual width. Their colour is 0x2a2c30. */
+export function glassesPieces(wide = 1): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  for (const e of [-1, 1]) {
+    out.push(new THREE.TorusGeometry(0.0235, 0.0016, 8, 32).scale(1, 0.88, 1).translate(e * 0.036 * wide, 0.012, -0.112));
+    const from = new THREE.Vector3(e * 0.0585 * wide, 0.018, -0.106), to = new THREE.Vector3(e * 0.099 * wide, 0.014, 0.004);
+    out.push(new THREE.TubeGeometry(new THREE.LineCurve3(from, to), 1, 0.0014, 6));
+  }
+  out.push(new THREE.CylinderGeometry(0.0014, 0.0014, 0.028, 6).rotateZ(Math.PI / 2).translate(0, 0.018, -0.114));
+  return out;
 }
 
 type Add = (geo: THREE.BufferGeometry, m: THREE.Material, x?: number, y?: number, z?: number, to?: THREE.Object3D) => THREE.Mesh;
