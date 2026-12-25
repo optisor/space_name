@@ -297,6 +297,7 @@ export const TUNING = {
     muleReach: 8,            // m, the mule takes a pickup or gives a block to place within this
     muleKg: 10000,           // mule cargo limit
     muleFollow: 4,           // m it keeps behind you
+    muleRimWait: 0.5,        // m farther than muleFollow, in 3D, it may rest from you and still say "following": past it, with a step it cannot drive on the way to you (on a rim over you in a pit), it says it is waiting (mule path design, 4)
     muleSpeed: 4.5, muleSpeedLoaded: 2.25, // m/s empty and at the limit: empty, a little faster than you walk
     muleStep: 0.5,           // m it climbs
     muleSlope: 45,           // degrees it climbs and comes down: the plane through its footprint's ground samples, so small bumps do not count

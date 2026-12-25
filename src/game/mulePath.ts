@@ -76,6 +76,20 @@ const CLOSED = 2;
 const EPS = 0.01;
 const SIDE = 1 << Math.ceil(Math.log2(N + 2 * (FOOT_TO + 1)));
 const slot = (i: number, k: number): number => (i & (SIDE - 1)) + (k & (SIDE - 1)) * SIDE;
+/**
+ * How far either side of a string-pulled line its cells must be drivable, in cells: half a cell less a hair, so a line
+ * along a row of cell centres looks at that row alone, as the cells' straight legs do (mule path design, 2).
+ */
+const PULL_W = 0.49;
+/** How far off a start it cannot stand on a plan may go straight to a drivable cell, in cells along each axis (leave). */
+const LEAVE = 2;
+// Numeric method, not behaviour: points looked at per cell's length along a string-pulled line.
+const PULL_SAMPLES = 4;
+/**
+ * Numeric method, not behaviour: the most cells a plan's string-pull looks at, so its cost in the step a plan finishes
+ * is bounded (about 0.1 ms on a 40 m route); past it the bends left are kept as the cells' route has them.
+ */
+export const PULL_LOOKS = 6000;
 /** Numeric method, not behaviour: height reads between looks at the clock while a cell's heights are read ahead. */
 const READS = 8;
 /**
@@ -130,6 +144,8 @@ export class PathPlanner {
   busy = false;
   /** Cells looked at by the plan under way (or the last one). */
   expanded = 0;
+  /** Cells the last plan's string-pull looked at (at most PULL_LOOKS). */
+  pulled = 0;
   private out = new Route();
   private ground: PathGround | null = null;
   // Remembered heights by cell, valid while their generation is the current one.
@@ -161,6 +177,7 @@ export class PathPlanner {
   private readonly dseen = new Uint32Array(CELLS);
   private readonly drive = new Uint8Array(CELLS);
   private readonly trail = new Int32Array(CELLS);
+  private trailN = 0;
   private best = -1;
   private bestD = Infinity;
   private goal = -1;
@@ -413,7 +430,10 @@ export class PathPlanner {
       const edge = this.besideEdge(ni, nk) ? G.mulePathEdge : 0;
       this.relax(c, ni, nk, gc + len + G.mulePathUphill * Math.max(0, this.height(ni, nk) - h) + edge, WALK);
     }
-    if (!ok) return;
+    if (!ok) {
+      this.leave(c, i, k, h);
+      return;
+    }
     for (let d = 0; d < 4; d++) {
       const kind = this.climb(i, k, DI[d], DK[d]);
       if (kind === WALK) continue; // no climb this way
@@ -421,6 +441,28 @@ export class PathPlanner {
       if (!this.inDisc(ni, nk) || this.isRefused(i, k, ni, nk)) continue;
       this.relax(c, ni, nk, gc + G.mulePathClimbCost, kind);
     }
+  }
+
+  /**
+   * Moves off the start c at (i, k), height h, where the footprint cannot stand by the cells' rule (it drove up to a rim,
+   * its centre in the band beside it that the rule leaves out, and maybe every neighbour too): straight to any drivable
+   * cell up to LEAVE cells off along each axis, over ground level with it all the way (no hole crossed), as the steering
+   * drives it off. Else a mule parked at a rim had no route at all, and waited there for good.
+   */
+  private leave(c: number, i: number, k: number, h: number): void {
+    if (!Number.isFinite(h)) return;
+    for (let a = -LEAVE; a <= LEAVE; a++)
+      for (let b = -LEAVE; b <= LEAVE; b++) {
+        const ni = i + a, nk = k + b;
+        if (Math.max(Math.abs(a), Math.abs(b)) < 2 || !this.inDisc(ni, nk) || !this.drivable(ni, nk)) continue;
+        let flat = true;
+        const n = Math.ceil(Math.hypot(a, b) * PULL_SAMPLES);
+        for (let j = 1; j <= n && flat; j++)
+          flat = Math.abs(this.height(i + Math.round((a * j) / n), k + Math.round((b * j) / n)) - h) <= G.muleStep + EPS;
+        if (!flat) continue;
+        const edge = this.besideEdge(ni, nk) ? G.mulePathEdge : 0;
+        this.relax(c, ni, nk, this.g[c] + CELL * Math.hypot(a, b) + G.mulePathUphill * Math.max(0, this.height(ni, nk) - h) + edge, WALK);
+      }
   }
 
   /**
@@ -557,25 +599,90 @@ export class PathPlanner {
   }
 
   /**
-   * Writes the route to the goal, else to the reachable cell nearest the target, else none, into `out`: a waypoint
-   * between two straight legs running the same way is left out.
+   * Whether the straight line from trail cell a to trail cell b (b nearer the end, a walk with no climb between) may
+   * stand for the cells' route between them: every cell the strip PULL_W either side of it touches is one this plan
+   * judged drivable (the start cell excepted: it stands where it stands), so its centre keeps as far off a rim or wall
+   * as the cells' own straight legs, and the tracks' footprint has the room the cells' route gave it; where that route
+   * kept off cells beside an edge from a to b (mulePathEdge), so does the line's middle. A drivable cell lies within a
+   * step, or the slope limit, of each neighbour and its slope is within muleSlope (level), so the line rises and falls
+   * only as the cells' route may. It reads no heights: a cell the plan never judged is not clear.
+   */
+  private pullable(a: number, b: number): boolean {
+    const t = this.trail, start = t[this.trailN - 1];
+    let edge = false;
+    for (let j = b; j < a && !edge; j++) edge = this.beside(t[j]);
+    const ax = (t[a] % N) + 0.5, az = ((t[a] / N) | 0) + 0.5, bx = (t[b] % N) + 0.5, bz = ((t[b] / N) | 0) + 0.5;
+    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz), steps = Math.ceil(len * PULL_SAMPLES);
+    const ox = (-dz / len) * PULL_W, oz = (dx / len) * PULL_W;
+    // The last cell looked at along each of the three lines (either side and the middle), so each is looked at once.
+    let l0 = -1, l1 = -1, l2 = -1;
+    for (let s = 0; s <= steps; s++) {
+      const x = ax + (dx * s) / steps, z = az + (dz * s) / steps;
+      for (let o = -1; o <= 1; o++) {
+        const ci = Math.floor(x + o * ox), ck = Math.floor(z + o * oz);
+        if (ci < 0 || ck < 0 || ci >= N || ck >= N) return false;
+        const c = ci + ck * N;
+        if (c === (o < 0 ? l0 : o > 0 ? l2 : l1)) continue;
+        if (o < 0) l0 = c;
+        else if (o > 0) l2 = c;
+        else l1 = c;
+        if (c === start) continue;
+        if (this.pulled >= PULL_LOOKS) return false;
+        this.pulled++;
+        if (this.dseen[c] !== this.stamp || this.drive[c] !== 1 || (o === 0 && !edge && this.beside(c))) return false;
+      }
+    }
+    return true;
+  }
+
+  /** Whether window cell c lies beside a cell this plan judged undrivable, or did not judge (besideEdge, reading nothing). */
+  private beside(c: number): boolean {
+    const ci = c % N, ck = (c / N) | 0;
+    for (let d = 0; d < 8; d++) {
+      const ni = ci + DI[d], nk = ck + DK[d];
+      if (ni < 0 || nk < 0 || ni >= N || nk >= N) return true;
+      const n = ni + nk * N;
+      if (this.dseen[n] !== this.stamp || this.drive[n] !== 1) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Writes the route to the goal, else to the reachable cell nearest the target, else none, into `out`. Its walking
+   * legs are string-pulled (mule path design, 2): of the cells where the cells' route changes direction, one is left
+   * out while the straight line from the last waypoint kept to the next stays on ground the plan already judged
+   * drivable (pullable). A climb's start and end are always kept, and a line never runs past either, so a climb is
+   * driven to and left as planned. The cells' route on 0.5 m cells with 8 neighbours bends between 0° and 45° every
+   * cell or two off the axes and diagonals; the tracks stop and turn on the spot at a bend of 45° or more, so a route
+   * left like that is driven a metre at a time.
    */
   private finish(): void {
     const start = this.local(this.si, this.sk);
     const end = this.goal >= 0 ? this.goal : this.best >= 0 ? this.best : start;
     let n = 0;
     for (let c = end; c >= 0; c = this.parent[c]) this.trail[n++] = c;
+    this.trailN = n;
+    this.pulled = 0;
     const r = this.out;
     r.length = 0;
-    // trail[n − 1] is the start.
+    // trail[n − 1] is the start; the last waypoint kept is trail[a].
+    let a = n - 1;
     for (let j = n - 2; j >= 0; j--) {
       const c = this.trail[j], prev = this.trail[j + 1], next = j > 0 ? this.trail[j - 1] : -1;
-      if (this.via[c] === WALK && next >= 0 && this.via[next] === WALK && c - prev === next - c) continue;
+      if (this.via[c] === WALK && next >= 0 && this.via[next] === WALK) {
+        // Straight on through c: nothing to pull. A bend: pulled past while the line from the last kept waypoint to the
+        // next bend (or the cell before a climb, or the end) is clear.
+        if (c - prev === next - c) continue;
+        let b = j - 1;
+        while (b > 0 && this.via[this.trail[b - 1]] === WALK && this.trail[b] - this.trail[b + 1] === this.trail[b - 1] - this.trail[b]) b--;
+        if (this.pullable(a, b)) continue;
+      }
       const i = this.i0 + (c % N), k = this.k0 + ((c / N) | 0);
       r.x[r.length] = centre(i);
       r.y[r.length] = this.height(i, k);
       r.z[r.length] = centre(k);
       r.kind[r.length++] = this.via[c];
+      a = j;
     }
     r.sx = centre(this.si);
     r.sz = centre(this.sk);

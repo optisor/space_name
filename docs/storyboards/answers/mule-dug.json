@@ -1,0 +1,19 @@
+{
+  "board": "mule-dug",
+  "answers": [
+    {
+      "question": "Your steps: how does it follow you down (and back up)?",
+      "pick": "A",
+      "choice": "A: It climbs step by step",
+      "note": ""
+    },
+    {
+      "question": "A hole dug in front of it while it drives:",
+      "pick": "A",
+      "choice": "A: It backs up a little, then goes round",
+      "note": ""
+    }
+  ],
+  "note": "The mule needs to be way more maneuverable, it needs to be able to follow the player almost anywhere ",
+  "sent": "2026-12-25T15:21:00.982Z"
+}

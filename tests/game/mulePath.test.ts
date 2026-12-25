@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { DOWN, PathPlanner, Route, UP, WALK, touchesClimb, type PathGround } from '../../src/game/mulePath';
+import { DOWN, PULL_LOOKS, PathPlanner, Route, UP, WALK, touchesClimb, type PathGround } from '../../src/game/mulePath';
 
 const G = T.gear;
 const C = G.mulePathCell;
@@ -186,6 +186,52 @@ describe('mule route planner', () => {
       expect(ps[i].x).toBeCloseTo(7.25, 9);
       expect(ps[i].z).toBeCloseTo(a.z, 9);
       expect(ps[i].y).toBeCloseTo(up ? 1 : 0, 9);
+    }
+  });
+
+  it('string-pulls its walking legs: a way off the axes and diagonals is one straight leg, not a 0° / 45° staircase', () => {
+    // 20 m east and 7 m north on flat ground: the cells' route bends at every change of grid direction.
+    const { r } = plan(ground(() => 0), O, O, { x: 20 + O, y: 0, z: 7 + O });
+    expect(r.reached).toBe(true);
+    expect(r.length).toBe(1);
+    // Round a 4 × 4 m pit to a target past it and off to one side: a few long legs, each kept half a metre off the rim.
+    const pit = (x: number, z: number) => x >= 4 && x < 8 && z >= -2 && z < 2;
+    const p = plan(ground((x, z) => (pit(x, z) ? -2 : 0)), O, O, { x: 16 + O, y: 0, z: 3 + O }).r;
+    expect(p.reached).toBe(true);
+    expect(p.length).toBeLessThanOrEqual(3);
+    for (const q of along(p)) expect(pit(q.x, q.z) || pit(q.x - 0.5, q.z) || pit(q.x + 0.5, q.z) || pit(q.x, q.z - 0.5) || pit(q.x, q.z + 0.5)).toBe(false);
+  });
+
+  it('bounds the string-pull: at most PULL_LOOKS cells a plan, and a 40 m route over a field of holes still pulled', () => {
+    // Holes 1 m across scattered over 40 m (a fixed pattern): the costliest pull, many bends and long lines.
+    const hole = (x: number, z: number) => x >= 2 && (Math.floor(x) * 7 + Math.floor(z) * 13) % 5 === 0;
+    const { r, p } = plan(ground((x, z) => (hole(x, z) ? -1 : 0)), O, O, { x: 36 + O, y: 0, z: 11 + O });
+    expect(r.reached).toBe(true);
+    expect(p.pulled).toBeGreaterThan(0);
+    expect(p.pulled).toBeLessThanOrEqual(PULL_LOOKS);
+    for (const q of along(r)) expect(hole(q.x, q.z)).toBe(false);
+    // On flat ground, the most bends there are, it is one leg well within the bound.
+    const f = plan(ground(() => 0), O, O, { x: 30 + O, y: 0, z: 13 + O });
+    expect(f.r.length).toBe(1);
+    expect(f.p.pulled).toBeLessThanOrEqual(PULL_LOOKS);
+  });
+
+  it('never string-pulls across a climb: its start, its edge and its end stay waypoints, the climb square to the edge', () => {
+    // A one-block step up at x = 6, the target up there and well off to the side: the walk to the climb's start and on
+    // from its end are pulled straight, the climb itself is not.
+    for (const up of [true, false]) {
+      const h: H = (x) => ((x >= 6) === up ? 1 : 0);
+      const { r } = plan(ground(h), O, -6 + O, { x: 16 + O, y: up ? 1 : 0, z: 6 + O });
+      expect(r.reached).toBe(true);
+      const ps = legs(r), i = ps.findIndex((q) => q.kind !== WALK);
+      expect(i).toBeGreaterThanOrEqual(1);
+      expect(ps.filter((q) => q.kind !== WALK)).toHaveLength(1);
+      expect(ps[i - 1].x).toBeCloseTo(4.25, 9);
+      expect(ps[i].x).toBeCloseTo(7.25, 9);
+      expect(ps[i].z).toBeCloseTo(ps[i - 1].z, 9);
+      // No more than a leg to the start and one on from the end, each on its own side of the step.
+      expect(ps.length).toBeLessThanOrEqual(i + 2);
+      for (const q of along(r)) if (q.x > 4.25 + 1e-6 && q.x < 7.25 - 1e-6) expect(Math.abs(q.z - ps[i].z)).toBeLessThan(1e-9);
     }
   });
 

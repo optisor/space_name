@@ -699,6 +699,16 @@ describe('mule', () => {
     expect(stuck).toBe(false);
   });
 
+  it('with you down a hillside it can drive, it rests the follow distance across and says it is following, not waiting', () => {
+    // You 6 m along a 40° fall from the top, 3.4 m below where it rests: over 4.5 m off in 3D, but no rim between.
+    const s = fall(40);
+    const m = new Mule(-4, 8, 0);
+    const you = { x: 6, y: 8 - 4 * Math.tan((40 * Math.PI) / 180), z: 0 };
+    run(m, s, 10, you);
+    expect(Math.hypot(m.x - you.x, m.y - you.y, m.z - you.z)).toBeGreaterThan(G.muleFollow + G.muleRimWait);
+    expect(m.waiting).toBe(false);
+  });
+
   it('drives down a 40° slope, bumps and all, but not down a 50° one', () => {
     for (const s of [fall(40), fall(40, 0.1)]) {
       const a = new Mule(0, 8, 0);
@@ -755,6 +765,32 @@ describe('mule', () => {
     expect(m.plans).toBeGreaterThan(1);
     m.step(DT, { x: m.x + 2, y: 0, z: m.z }, pit, flatGround);
     expect(m.stuck).toBe(false);
+  });
+
+  it('blocked far off on a route that reaches you, with a step on the straight way to you, it goes stuck, not waiting', () => {
+    // As above, but the ground off the planner's cell centres has a 3 m step at x = 10 on its straight way to you: it is
+    // blocked 17 m from you, not resting at its follow distance on a rim, so it is stuck (atRim never calls it waiting).
+    const pit: Solid = (x, y, z) => (y < 0 || (y < 2 && (Math.abs(x) >= 3 || Math.abs(z) >= 3)) ? 1 : -1);
+    const centre = (v: number) => Math.abs(v / G.mulePathCell - Math.floor(v / G.mulePathCell) - 0.5) < 1e-9;
+    const stepped: PathGround = { height: (x, z) => (centre(x) && centre(z) ? 0 : x >= 10 ? 3 : 0) };
+    const m = new Mule(0, 0, 0);
+    let waited = false;
+    run(m, pit, 15.5, far, (n) => (waited ||= n.waiting), stepped);
+    expect(waited).toBe(false);
+    expect(m.stuck).toBe(true);
+  });
+
+  it('with you up a ledge 3 m over it, it rests below and says it is waiting, not following', () => {
+    // A 3 m wall face at x = 0, you on top 1 m back from its edge: it rests the follow distance across, below you.
+    const wall: Solid = (x, y) => (y < (x < 0 ? 3 : 0) ? 1 : -1);
+    for (const sx of [6.25, 9.25, 7.1]) {
+      const m = new Mule(sx, 0, 0.25);
+      const you = { x: -0.5, y: 3, z: 0.5 };
+      run(m, wall, 20, you);
+      expect(Math.hypot(m.x - you.x, m.z - you.z)).toBeLessThanOrEqual(G.muleFollow + 0.25);
+      expect(m.waiting).toBe(true);
+      expect(m.stuck).toBe(false);
+    }
   });
 
   it('never moves into unknown ground', () => {
