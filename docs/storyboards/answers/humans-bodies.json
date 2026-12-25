@@ -1,0 +1,13 @@
+{
+  "board": "humans-bodies",
+  "answers": [
+    {
+      "question": "Which bodies?",
+      "pick": "A",
+      "choice": "The free ones",
+      "note": "get me more options of free bodies"
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-25T07:34:11.474Z"
+}
