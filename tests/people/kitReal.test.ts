@@ -21,11 +21,7 @@ beforeAll(async () => {
   kit = new Kit({ scene: g.scene, clips: g.animations });
 }, 30_000);
 
-const mesh = (p: Person3D): THREE.SkinnedMesh => {
-  let m: THREE.SkinnedMesh | undefined;
-  p.root.traverse((o) => o instanceof THREE.SkinnedMesh && (m = o));
-  return m!;
-};
+const mesh = (p: Person3D): THREE.SkinnedMesh => p.root.getObjectByName('person') as THREE.SkinnedMesh;
 /** The lowest and highest skinned vertex, and the eyes' middle, as the person stands now (world). */
 function extent(p: Person3D): { low: number; high: number; eyes: THREE.Vector3 } {
   p.root.updateMatrixWorld(true);
@@ -139,5 +135,46 @@ describe('the kit on people.glb', () => {
     const p = kit.person(named('oskar'), 1);
     expect(mesh(p).geometry.attributes.position.count).toBeGreaterThan(1000);
     p.dispose();
+  });
+
+  it('keeps the legs of everybody in an apron behind its skirt all through the walk', () => {
+    const aproned = NAMED.filter((n) => n.looks.apron !== undefined).map((n) => ({ id: n.id, looks: n.looks, seed: 1 }));
+    expect(aproned.map((n) => n.id)).toContain('bea');
+    // And anybody's trousers, by seed.
+    for (let seed = 0; seed < 8; seed++) for (const body of ['man', 'woman'] as const) aproned.push({ id: `${body} ${seed}`, looks: { ...LOOKS, body, apron: 0xf0ead8 }, seed });
+    for (const w of aproned) {
+      const p = kit.person(w.looks, w.seed), m = mesh(p), body = p.root.children[0], v = new THREE.Vector3();
+      const skirt = (() => {
+        const list: THREE.Mesh[] = [];
+        p.root.traverse((o) => o instanceof THREE.Mesh && o.name === 'apron' && list.push(o));
+        p.root.updateMatrixWorld(true);
+        return list.sort((a, b) => new THREE.Box3().setFromObject(a).min.y - new THREE.Box3().setFromObject(b).min.y)[0];
+      })();
+      const legs = boneShare(m.geometry, m.skeleton.bones.map((b) => b.name), /^(UpperLeg|LowerLeg)[LR]$/);
+      const ray = new THREE.Raycaster(), back = new THREE.Vector3(0, 0, -1), ahead = new THREE.Vector3(0, 0, 1), inv = new THREE.Matrix4();
+      let poking = 0, covered = 0;
+      for (let t = 0; t < 1; t += 1 / 12) {
+        p.hold('Walk', t * body.animations.find((c) => c.name === 'Walk')!.duration);
+        inv.copy(body.matrixWorld).invert();
+        // The skirt as it hangs now, in the body's own frame (facing +z), as triangles to cast at.
+        const G = skirt.geometry, n = G.attributes.position.count, at = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) skirt.getVertexPosition(i, v).applyMatrix4(skirt.matrixWorld).applyMatrix4(inv).toArray(at, i * 3);
+        const shape = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(at, 3));
+        if (G.index) shape.setIndex(G.index);
+        const target = new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+        // A leg's vertex with the whole skirt behind it (towards −z: its front face and its back) is through its front.
+        for (let i = 0; i < m.geometry.attributes.position.count; i++) {
+          if (legs[i] < 0.5) continue;
+          ray.set(m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld).applyMatrix4(inv).clone(), back);
+          if (ray.intersectObject(target).length >= 2) poking++;
+          // And the skirt is there: in front of the thighs.
+          ray.set(ray.ray.origin, ahead);
+          if (ray.intersectObject(target).length) covered++;
+        }
+      }
+      expect({ id: w.id, poking }).toEqual({ id: w.id, poking: 0 });
+      expect(covered / 12).toBeGreaterThan(100);
+      p.dispose();
+    }
   });
 });

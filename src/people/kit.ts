@@ -28,7 +28,11 @@ const COAT: Record<Body, string> = { man: 'm:Business Man:Body', woman: 'w:Suit:
 /** The astronaut's parts. */
 const ASTRONAUT = ['Head', 'Body', 'Legs', 'Feet'].map((k) => `a:Astronaut:${k}`);
 /** The apron (m): the bib's width and height and how far below the chest bone its middle is; the skirt's width and length. */
-const APRON = { bibWide: 0.3, bibHigh: 0.32, bibBelow: 0.155, skirtWide: 0.36, skirtLong: 0.55, thick: 0.015, off: 0.01 };
+const APRON = { bibWide: 0.3, bibHigh: 0.32, bibBelow: 0.155, skirtWide: 0.36, skirtLong: 0.55, skirtCols: 6, skirtRows: 8, skirtOff: 0.02, thick: 0.015, off: 0.01 };
+/** Down the skirt (0 its top, 1 its hem): where it starts to follow the thighs, and where it follows them wholly. */
+const SKIRT_FOLLOWS = [0, 0.35] as const;
+/** Across the skirt, m either side of its middle over which the two thighs' shares cross. */
+const SKIRT_SPLIT = 0.06;
 const GLASSES = 0x2a2c30;
 /** How far below the trousers' lowest point the shoes' top may stop, m. */
 const GAP = 0.01;
@@ -62,6 +66,23 @@ function plain(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   for (let i = 0; i < n; i++) c.toArray(col, i * 3);
   out.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return out;
+}
+
+/**
+ * The apron's skirt's joints and weights (it hangs in body space, the body facing +z, its left to +x): its top on the
+ * hips; lower, a growing share on the thighs, the left one's on its left and the right one's on its right, both in its middle.
+ */
+function skirtWeights(g: THREE.BufferGeometry, top: number, long: number, bones: readonly string[]): void {
+  const P = g.attributes.position, n = P.count, J = new Uint16Array(n * 4), W = new Float32Array(n * 4);
+  const [hips, left, right] = [BONES.pelvis, BONES.upperLegL, BONES.upperLegR].map((b) => Math.max(0, bones.indexOf(b)));
+  for (let i = 0; i < n; i++) {
+    const down = THREE.MathUtils.clamp((top - P.getY(i)) / long, 0, 1), legs = THREE.MathUtils.smoothstep(down, SKIRT_FOLLOWS[0], SKIRT_FOLLOWS[1]);
+    const l = THREE.MathUtils.clamp(0.5 + P.getX(i) / (2 * SKIRT_SPLIT), 0, 1);
+    J.set([hips, left, right, 0], i * 4);
+    W.set([1 - legs, legs * l, legs * (1 - l), 0], i * 4);
+  }
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(J, 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(W, 4));
 }
 
 /** One of the two bodies: its skin (the bones' order, their inverses), its rest, its motions and what was measured on it. */
@@ -205,6 +226,15 @@ class BodyKit {
       this.fronts.set(key, (z = isFinite(most) ? most : 0.12));
     }
     return z;
+  }
+
+  private bind?: THREE.Matrix4;
+  /**
+   * From body space at rest into the skins' bind space, where the parts' vertices are (the pack's units): a vertex put
+   * there sits at its place at rest whichever bones it is on, as every bone's skin matrix at rest is the same.
+   */
+  toBind(): THREE.Matrix4 {
+    return (this.bind ??= this.pose()[Math.max(0, this.bones.indexOf(BONES.pelvis))].clone().invert());
   }
 
   private restBones?: THREE.Object3D;
@@ -397,16 +427,23 @@ export class Kit {
       // Two flat panels laid on at rest: a bib on the chest and a skirt on the hips, each just clear of the clothes.
       const A = APRON, chest = new THREE.Vector3().setFromMatrixPosition(B.boneAt(BONES.spine3)), mid = chest.y - A.bibBelow;
       const bibZ = B.front(top, mid - A.bibHigh / 2, mid + A.bibHigh / 2, A.bibWide / 2) + A.off;
-      const top0 = mid - A.bibHigh / 2 + 0.005, skirtZ = Math.max(B.front(top, top0 - A.skirtLong, top0, A.skirtWide / 2), B.front(legs, top0 - A.skirtLong, top0, A.skirtWide / 2)) + A.off;
+      const top0 = mid - A.bibHigh / 2 + 0.005, skirtZ = Math.max(B.front(top, top0 - A.skirtLong, top0, A.skirtWide / 2), B.front(legs, top0 - A.skirtLong, top0, A.skirtWide / 2)) + A.skirtOff;
       const panel = (w: number, h: number, y: number, z: number, bone: string) => {
         const g = plain(new THREE.BoxGeometry(w, h, A.thick).translate(0, y, z + A.thick / 2), looks.apron!).applyMatrix4(B.boneAt(bone).invert());
         geometries.push(g);
         return on(bone, g);
       };
       panel(A.bibWide, A.bibHigh, mid, bibZ, BONES.spine3).name = 'apron';
-      // Sitting, the skirt would stand through the lap: it comes off.
-      const skirt = panel(A.skirtWide, A.skirtLong, top0 - A.skirtLong / 2, skirtZ, BONES.pelvis);
+      // The skirt is skinned: its top to the hips, further down more and more to the thigh on its side, so a stride
+      // carries the cloth before the leg instead of the leg through it. Sitting, it would stand through the lap: it comes off.
+      const g = plain(new THREE.BoxGeometry(A.skirtWide, A.skirtLong, A.thick, A.skirtCols, A.skirtRows, 1).translate(0, top0 - A.skirtLong / 2, skirtZ + A.thick / 2), looks.apron);
+      skirtWeights(g, top0, A.skirtLong, B.bones);
+      g.applyMatrix4(B.toBind());
+      geometries.push(g);
+      const skirt = new THREE.SkinnedMesh(g, this.material);
       skirt.name = 'apron';
+      scene.add(skirt);
+      skirt.bind(skeleton, B.bindMatrix);
       worn.push({ mesh: skirt, hideSat: 0.5 });
     }
     const lift = B.sole(feet);

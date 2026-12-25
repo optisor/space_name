@@ -107,22 +107,52 @@ describe('the low-poly people kit', () => {
     expect(KIT.person({ ...LOOKS, body: 'woman' }, 1).root.children[0].position.y).toBeCloseTo(0.005, 5);
   });
 
-  it('hangs an apron\'s bib on the chest and its skirt on the hips, just in front of the clothes, in its colour', () => {
-    const p = KIT.person({ ...LOOKS, apron: 0x474e5a, parts: { top: 'm:Worker:Body' } }, 1), aprons = plainMeshes(p).filter((m) => m.name === 'apron');
-    expect(aprons.map((m) => m.parent!.name).sort()).toEqual(['Body', 'Chest']);
-    for (const m of aprons) {
+  it('hangs an apron\'s bib on the chest and skins its skirt to the hips, just in front of the clothes, in its colour', () => {
+    const p = KIT.person({ ...LOOKS, apron: 0x474e5a, parts: { top: 'm:Worker:Body' } }, 1), bib = plainMeshes(p).filter((m) => m.name === 'apron');
+    const skirt = skinned(p).filter((m) => m.name === 'apron');
+    expect(bib.map((m) => m.parent!.name)).toEqual(['Chest']);
+    expect(skirt).toHaveLength(1);
+    // On the person's own skeleton.
+    expect(skirt[0].skeleton).toBe(skinned(p)[0].skeleton);
+    for (const m of [...bib, ...skirt]) {
       expect(m.material).toBe(KIT.material);
       expect([...coloursOf(m.geometry)]).toEqual([0x474e5a]);
     }
     // In front of the body (which faces −z in the game): its back face 1 cm off the shirt's front at 0.11 (the vest's
-    // corners, wider than the bib, do not count).
+    // corners, wider than the bib, do not count); the skirt 2 cm off the clothes at rest, from the waist down 0.55.
     p.root.updateMatrixWorld(true);
-    const bib = new THREE.Box3().setFromObject(aprons.find((m) => m.parent!.name === 'Chest')!);
-    expect(bib.max.z).toBeCloseTo(-0.11 - 0.01, 3);
+    expect(new THREE.Box3().setFromObject(bib[0]).max.z).toBeCloseTo(-0.11 - 0.01, 3);
+    const hang = new THREE.Box3(), v = new THREE.Vector3();
+    for (let i = 0; i < skirt[0].geometry.attributes.position.count; i++) hang.expandByPoint(skirt[0].getVertexPosition(i, v).applyMatrix4(skirt[0].matrixWorld));
+    expect(hang.max.z).toBeLessThan(-0.11 - 0.019);
+    expect(hang.max.y - hang.min.y).toBeCloseTo(0.55, 3);
+    expect(hang.max.x - hang.min.x).toBeCloseTo(0.36, 3);
     // Sitting, the skirt comes off; the bib stays.
     p.pose({ stand: 'Idle', sit: 'Sitting_Idle_Loop', sat: 1, rate: 1, lean: 0 }, 0, 0);
-    expect(aprons.find((m) => m.parent!.name === 'Body')!.visible).toBe(false);
-    expect(aprons.find((m) => m.parent!.name === 'Chest')!.visible).toBe(true);
+    expect(skirt[0].visible).toBe(false);
+    expect(bib[0].visible).toBe(true);
+    p.pose({ stand: 'Idle', sit: 'Sitting_Idle_Loop', sat: 0, rate: 1, lean: 0 }, 0, 0);
+    expect(skirt[0].visible).toBe(true);
+  });
+
+  it("follows the thighs with the skirt's lower part, each side its own thigh, its top on the hips", () => {
+    const p = KIT.person({ ...LOOKS, apron: 0x474e5a }, 1), skirt = skinned(p).find((m) => m.name === 'apron')!, g = skirt.geometry;
+    const bones = skirt.skeleton.bones.map((b) => b.name), J = g.attributes.skinIndex, W = g.attributes.skinWeight, P = g.attributes.position;
+    const share = (i: number, re: RegExp) => [0, 1, 2, 3].reduce((s, k) => s + (re.test(bones[J.getComponent(i, k)]) ? W.getComponent(i, k) : 0), 0);
+    p.root.updateMatrixWorld(true);
+    const at = Array.from({ length: P.count }, (_, i) => skirt.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(skirt.matrixWorld));
+    const ys = at.map((v) => v.y), top = Math.max(...ys), low = Math.min(...ys);
+    for (let i = 0; i < P.count; i++) {
+      const total = [0, 1, 2, 3].reduce((s, k) => s + W.getComponent(i, k), 0);
+      expect(total).toBeCloseTo(1, 5);
+      if (at[i].y > top - 0.001) expect(share(i, /^Body$/)).toBeCloseTo(1, 5);
+      if (at[i].y < low + 0.001) {
+        expect(share(i, /^UpperLeg[LR]$/)).toBeCloseTo(1, 5);
+        // The person's left (+x of the body, −x in the game, as it faces −z) on the left thigh, unless in the middle.
+        if (at[i].x < -0.07) expect(share(i, /^UpperLegL$/)).toBeCloseTo(1, 5);
+        if (at[i].x > 0.07) expect(share(i, /^UpperLegR$/)).toBeCloseTo(1, 5);
+      }
+    }
   });
 
   it('hangs glasses on the head, in front of the eyes, the same for everybody with that head', () => {
@@ -149,7 +179,7 @@ describe('the low-poly people kit', () => {
 
   it('frees a person\'s own geometry (their colours, their apron) and skeleton, not the shared material or glasses', () => {
     const p = KIT.person({ ...LOOKS, apron: 0x474e5a, glasses: true }, 1), gone = new Set<unknown>();
-    const mesh = skinned(p)[0], aprons = plainMeshes(p).filter((m) => m.name === 'apron'), glasses = plainMeshes(p).find((m) => m.name === 'glasses')!;
+    const mesh = skinned(p)[0], aprons = [...plainMeshes(p), ...skinned(p)].filter((m) => m.name === 'apron'), glasses = plainMeshes(p).find((m) => m.name === 'glasses')!;
     for (const g of [mesh.geometry, ...aprons.map((m) => m.geometry), glasses.geometry]) g.addEventListener('dispose', () => gone.add(g));
     KIT.material.addEventListener('dispose', () => gone.add(KIT.material));
     // A skeleton that has been drawn holds a bone texture, freed only by its dispose.
