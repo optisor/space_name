@@ -31,7 +31,7 @@ People and more rooms are a later feature. Everything the answers don't settle i
 - E opens a card, as below.
 - Each place gets a new card every hour of play, not all at the same moment. The cards follow from the journey and its
   clock alone, so they are the same after a reload.
-- The first place always has a small load of common ore that lies on the surface of a near world. When it is taken, a
+- The first place always has one load of common ore that lies on the surface of a near world. When it is taken, a
   new one hangs there at once. So there is always work for someone with nothing.
 - Half of the cards name the same world for some hours, or three at once on one world would hardly ever come together.
 
@@ -47,6 +47,17 @@ The user, 2026-12-25: "when I select a contract it needs to open to show me more
 
 ## Goods
 
+The user, 2026-12-25: "a contract cannot be less then one full cargo haule of the mothership... we will call it a "load" ...
+as in one load of water is the full cargo hold of the mathership (in its basic configuration)".
+
+- **Goods are asked for by the load, in whole loads.** One load is the mothership's hold as she was built, 400 t. A
+  bigger hold does not change what a load is; it carries more of them at once.
+- Cards say "1 load of water". Opened, they give the tonnes too. It need not come in one trip.
+- A full hold is a load, though the last lump did not fit: up to 1% may be missing.
+- Common ore and made blocks: one load, two from three stars, three at five. Uncommon ore from two stars, two loads from
+  four. Rare ore, one load, from four stars: a load of it is worth 30,000 cr and more.
+- Building and rescue are not cargo, so they are not in loads. Nor are favours to people, which are their own stories, nor
+  what the machine deck asks for. Work taken before this rule stays as it was.
 - Ore, bricks, glass or cut stone. Hand them over from her hold or the station's store; what you had before counts.
 - Only what the world really has. Every world was measured: ore within 12 m of the surface may be on any card, ore
   deeper down or rarely found only on those from four stars.
@@ -61,21 +72,20 @@ The user, 2026-12-25: "when I select a contract it needs to open to show me more
 
 ## Rescue
 
-- **A wreck's load:** ore from a wreck at a marked place, brought to the station. You must have been at the wreck. The
-  load is ordinary ore: should you lose it, as much of the same will do.
+- **A wreck's cargo:** ore from a wreck at a marked place, brought to the station. You must have been at the wreck. The
+  cargo is ordinary ore: should you lose it, as much of the same will do.
 - **A stranded miner:** E and they walk after you; E again beside the mule and they ride on it. Near the shuttle they
   climb in. They need no seat, or the first shuttle could not fetch them.
 - A crash never kills the miner: they wait at the wreck. When the pilot who led them dies, they wait where they are.
 
 ## Time, pay and stars
 
-- Time runs on the journey's clock: two hours, more for a far world and for much work. A trip there and back takes 10 to
+- Time runs on the journey's clock: two hours, more for a far world and for much work, and four more for each load. A trip there and back takes 10 to
   20 minutes.
 - Late, the pay falls evenly to half over as long again, and stays there.
 - **Goods** pay a third over the day's price before your own sales, plus a fee for the trip. **Building** pays a third
   over the machines' price, plus a fee. **Rescue** pays a fee.
-- **Why a fee:** a third over alone makes a first load of iron worth 40 cr and 300 t of bricks 800, less than the trip
-  is worth to anyone. The fee grows with the stars: 60, 120, 250, 500, 1,000, 2,000 cr.
+- **Why a fee:** from when goods were a few tonnes and a third over alone was less than the trip is worth. The fee grows with the stars: 60, 120, 250, 500, 1,000, 2,000 cr.
 - **A thing instead of money** on about one card in six: gear, machines, or a part for the shuttle that flies. Late, or
   when that shuttle cannot take the part, its worth is paid in money by the same rule.
 - Stars go from 0 to 5. On time gives one, late none, giving up takes one.

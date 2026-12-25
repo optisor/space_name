@@ -932,8 +932,11 @@ export const TUNING = {
     over: 4 / 3,              // the pay against the market's worth
     fee: [60, 120, 250, 500, 1000, 2000],         // cr for the trip, by stars
     rescue: [250, 400, 700, 1300, 2300, 4000],
-    loads: [[8, 20, 50, 100, 180, 300], [4, 12, 30, 60, 90, 150], [1, 3, 8, 16, 30, 50]], // t of a common, uncommon and rare ore, by stars
-    made: [4, 20, 50, 100, 200, 300],             // t of bricks, glass or cut stone
+    // Goods are asked for by the load: the mothership's whole hold as she was built (voyage.hold). How many of a common,
+    // uncommon and rare ore and of made blocks, by stars; 0: not asked for.
+    loads: [[1, 1, 1, 2, 2, 3], [0, 0, 1, 1, 2, 2], [0, 0, 0, 0, 1, 1]], made: [1, 1, 1, 2, 2, 3],
+    perLoad: 14_400,          // s more for each load
+    short: 0.01,              // share of a load that may be missing: the last lump does not always fit in a full hold
     wreck: [300, 600, 1200, 2500, 5000, 9000],    // kg in a wreck
     solar: [1, 3, 5, 8, 12, 16], battery: [1, 1, 2, 3, 4, 6],
     pad: [6, 8, 10, 12, 14, 16], lamps: [4, 4, 6, 8, 8, 12],

@@ -3,7 +3,7 @@ import type { PlanetData } from '../planetgen/generate';
 import type { Solidity } from './player';
 import type { Base } from './base';
 import type { Cargo } from './cargo';
-import { amount, Contracts, haveKg, jobName, timeText, workName, type Job } from './contracts';
+import { amount, Contracts, haveKg, jobName, leastKg, timeText, workName, type Job } from './contracts';
 import { builtAt, markPlaces, wreckFor, type Built } from './contractSites';
 import { Follower } from './follower';
 import type { Mule } from './mule';
@@ -230,7 +230,7 @@ export class GroundWork {
       // falls through
       case 'goods': {
         const kg = haveKg(w.good, h.aboard(), STORE_ORES) + haveKg(w.good, h.here(), h.ores);
-        return kg >= w.kg ? (j.story ? `enough: take it to ${j.who}` : 'enough: bring it to the station') : `${amount(kg)} of ${amount(w.kg)}`;
+        return kg + 1e-6 >= leastKg(w) ? (j.story ? `enough: take it to ${j.who}` : 'enough: bring it to the station') : `${amount(kg)} of ${amount(w.kg)}`;
       }
       case 'field': case 'pad': return j.done ? (j.story ? `done: tell ${j.who}` : 'done: the station pays') : this.built.get(j.id)?.text ?? 'go to the mark';
       case 'miner': return { waits: 'find them', walks: this.miners.get(j.id)?.lost ? 'cannot get to you' : 'lead them to the shuttle', rides: 'on the mule: to the shuttle', shuttle: 'in the shuttle', aboard: 'aboard: to the station' }[j.miner];

@@ -17,6 +17,17 @@ import type { Buyer } from './shop';
 
 const C = T.contracts;
 export const MOST_STARS = 5;
+/** kg of one load: the mothership's whole hold as she was built, whatever was bought for her since. No goods contract asks for less. */
+export const LOAD_KG = T.voyage.hold;
+/** How many whole loads that is, or 0 when it is not in loads: a favour, or work taken before there were any. */
+export const loadsIn = (kg: number): number => (kg >= LOAD_KG && kg % LOAD_KG === 0 ? kg / LOAD_KG : 0);
+/** "1 load", "3 loads", or "500 kg" for what is not in loads. */
+export const loadText = (kg: number): string => {
+  const n = loadsIn(kg);
+  return n ? `${n} load${n > 1 ? 's' : ''}` : amount(kg);
+};
+/** kg that must be there before goods can be handed over. */
+export const leastKg = (w: { kind: string; kg: number }): number => (w.kind === 'goods' && loadsIn(w.kg) ? w.kg * (1 - C.short) : w.kg);
 
 /** What is asked for (contracts design). */
 export type Work =
@@ -61,10 +72,10 @@ const isGood = (v: unknown): v is Good => typeof v === 'string' && (Object.hasOw
 /** What is asked, in a few words: "20 t iron". */
 export function workName(w: Work): string {
   switch (w.kind) {
-    case 'goods': return `${amount(w.kg)} ${goodName(w.good).toLowerCase()}`;
+    case 'goods': return `${loadText(w.kg)} of ${goodName(w.good).toLowerCase()}`;
     case 'field': return 'Solar field';
     case 'pad': return 'Lit pad';
-    case 'load': return "A wreck's load";
+    case 'load': return "A wreck's cargo";
     case 'miner': return 'A stranded miner';
   }
 }
@@ -113,10 +124,8 @@ export function cardAt(start: number, slot: number, turn: number, n: number, wor
   const era = mulberry32((Math.imul(start + 7, 0x9e3779b1) ^ Math.imul(Math.floor(turn / C.busy) + 1, 0x2c1b3c6d)) >>> 0), pickEra = <V>(l: readonly V[]) => l[Math.min(l.length - 1, Math.floor(era() * l.length))];
   const starters = worlds.filter((w) => w.stars === 0), hub = pickEra(starters.length ? starters : open);
   let world = r() < 0.5 && open.includes(hub) ? hub : pick(open), work: Work;
-  const load = (good: Good): Work => {
-    const t = (MADE[good] ? C.made : C.loads[RESOURCES[good].tier])[stars], kg = Math.max(500, Math.round(t * (0.8 + r() * 0.4) * (t < 10 ? 2 : 1)) * (t < 10 ? 500 : 1000));
-    return { kind: 'goods', good, kg };
-  };
+  const loadsOf = (good: Good): number => (MADE[good] ? C.made : C.loads[RESOURCES[good].tier])[stars];
+  const load = (good: Good): Work => ({ kind: 'goods', good, kg: loadsOf(good) * LOAD_KG });
   const loads = FIRST_LOADS.filter(([id]) => worlds.some((w) => w.id === id));
   if (first && loads.length) {
     const [id, good] = pick(loads.filter(([k]) => k === hub.id).length && r() < 0.7 ? loads.filter(([k]) => k === hub.id) : loads);
@@ -125,7 +134,7 @@ export function cardAt(start: number, slot: number, turn: number, n: number, wor
   } else {
     // The three places for beginners have one of each kind; the others whatever comes.
     const k = slot === 1 ? 0.9 : slot === 2 ? 0.5 : r();
-    if (k < 0.45) work = load(pick<Good>([...world.near, ...(stars >= 4 ? world.far : []), ...world.made]));
+    if (k < 0.45) work = load(pick<Good>([...world.near, ...(stars >= 4 ? world.far : []), ...world.made].filter((g) => loadsOf(g) > 0)));
     else if (k < 0.72) work = r() < 0.55 ? { kind: 'field', solar: C.solar[stars], battery: C.battery[stars] } : { kind: 'pad', size: C.pad[stars], lamps: C.lamps[stars] };
     else if (r() < 0.5) work = { kind: 'miner' };
     else work = { kind: 'load', good: pick<Good>(['copper', 'silver', 'titanium', 'gold', 'pgm', 'tin']), kg: Math.round((C.wreck[stars] * (0.8 + r() * 0.4)) / 50) * 50 };
@@ -144,7 +153,7 @@ export function cardAt(start: number, slot: number, turn: number, n: number, wor
     if (fit.length) ({ thing, cr } = pick(fit));
   }
   const who = work.kind === 'goods' ? WHO[work.good] ?? 'Collectors' : work.kind === 'miner' ? 'Doctors' : work.kind === 'load' ? 'Haulers' : 'Builders';
-  return { id: `${slot}-${turn}-${n}`, who, world: world.id, work, stars, cr, thing, time: C.time + C.perKm * world.way + C.perStar * stars, seed };
+  return { id: `${slot}-${turn}-${n}`, who, world: world.id, work, stars, cr, thing, time: C.time + C.perKm * world.way + C.perStar * stars + (work.kind === 'goods' ? C.perLoad * loadsIn(work.kg) : 0), seed };
 }
 
 /** Each place of the board changes at a moment of its own. */
@@ -219,7 +228,7 @@ export class Contracts {
     if (w.kind === 'goods' || w.kind === 'load') {
       if (w.kind === 'load' && !j.done) return 'The wreck was not found yet';
       const kg = haveKg(w.good, stores);
-      return kg + 1e-6 >= w.kg ? null : `${amount(Math.max(1, w.kg - kg))} more to bring`;
+      return kg + 1e-6 >= leastKg(w) ? null : `${amount(Math.max(1, w.kg - kg))} more to bring`;
     }
     if (w.kind === 'miner') return j.miner === 'aboard' ? null : 'The miner is not aboard';
     return j.done ? null : 'It is not built yet';

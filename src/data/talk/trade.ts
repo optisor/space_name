@@ -162,8 +162,8 @@ export const viktor: PersonTalk = {
     { id: 'first', nodes: {
       start: n('Good day. Hale, freight. The board behind me is not decoration. Each card is a contract. I say this because on Monday somebody took one home as a picture.',
         r('How does the board work?', 'board'), r('Was it a nice picture?', 'picture')),
-      picture: n('It was forty tonnes of iron. They hung it over their bed. We had to send a letter.', r('And how does it work?', 'board')),
-      board: n('You take a card. You do what it says. You hand it over here before the time is up. You are paid, and you get a star. With stars you may take better cards. Strictly speaking, it is very simple.',
+      picture: n('It was one load of iron. They hung it over their bed. We had to send a letter.', r('And how does it work?', 'board')),
+      board: n('You take a card. You do what it says. Goods go by the load: one load is a mothership\'s hold, full. Nobody here opens the book for less. You hand it over here before the time is up. You are paid, and you get a star. With stars you may take better cards. Strictly speaking, it is very simple.',
         r('And if I am late?', 'late'), r('And if I give up?', 'giveup')),
       late: n('Then you are paid less, down to one half. And there is no star. I don\'t enjoy it. I also don\'t change it.', r('Do you read everything you sign?', 'read')),
       giveup: n('Then you lose a star. The people on the other end lose more than that. They were waiting for you. I ask you to think of them as people. It is not on the card, so I say it.', r('Do you read everything you sign?', 'read')),

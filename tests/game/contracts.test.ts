@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ITEM_PRICES } from '../../src/data/prices';
+import { herFrame, ITEM_PRICES, NO_STEPS } from '../../src/data/prices';
 import { TUNING as T } from '../../src/data/tuning';
 import { WORLDS } from '../../src/data/worlds';
 import { bodyOf, makeBodies } from '../../src/space/system';
 import { Cargo } from '../../src/game/cargo';
-import { Contracts, haveKg, itemOf, openDesk, payShare, workName, type Client, type Offer, type Work } from '../../src/game/contracts';
+import { Contracts, haveKg, itemOf, leastKg, loadsIn, LOAD_KG, openDesk, payShare, workName, type Client, type Offer, type Work } from '../../src/game/contracts';
 import { needsOf } from '../../src/game/contractScreen';
 import { jobCards, jobsHtml, type WorkPictures } from '../../src/game/workCards';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
@@ -46,7 +46,10 @@ describe('the board', () => {
       if (x.kind !== 'goods') continue;
       const has: readonly string[] = [...w.near, ...w.made, ...(o.stars >= 4 ? w.far : [])];
       expect(has).toContain(x.good);
-      expect(x.kg).toBeGreaterThan(0);
+      // Never less than one whole hold of the mothership as she was built, and only whole ones (the user, 2026-12-25).
+      expect(LOAD_KG).toBe(herFrame(NO_STEPS()).hold);
+      expect(loadsIn(x.kg)).toBeGreaterThanOrEqual(1);
+      expect(o.time).toBeGreaterThanOrEqual(4 * HOUR * loadsIn(x.kg));
     }
     expect([...kinds].sort()).toEqual(['field', 'goods', 'load', 'miner', 'pad']);
     expect([...things].sort()).toEqual(['item', 'machine', 'part']);
@@ -54,12 +57,12 @@ describe('the board', () => {
     expect(paid / all).toBeLessThan(0.25);
   });
 
-  it('always has a small load of common ore for someone with nothing', () => {
+  it('always has one load of common ore for someone with nothing', () => {
     for (let start = 0; start < 6000; start += 97) for (let t = 0; t < 10 * HOUR; t += 900) {
       const c = new Contracts(), o = c.board(start, t)[0]!;
       expect(c.refusal(o)).toBeNull();
       expect(o.thing).toBeNull();
-      expect(o.work.kind === 'goods' && ['iron', 'water'].includes(o.work.good) && o.work.kg <= 10_000).toBe(true);
+      expect(o.work.kind === 'goods' && ['iron', 'water'].includes(o.work.good) && o.work.kg === LOAD_KG).toBe(true);
       // Another hangs there when it is taken, and when it is given up.
       c.take(o, t);
       expect(c.board(start, t)[0]!.id).not.toBe(o.id);
@@ -75,7 +78,7 @@ describe('the board', () => {
       sum[o.stars][1]++;
     }
     const mean = sum.map(([a, n]) => a / n);
-    for (let i = 1; i < mean.length; i++) expect(mean[i]).toBeGreaterThan(mean[i - 1] * 1.3);
+    for (let i = 1; i < mean.length; i++) expect(mean[i]).toBeGreaterThan(mean[i - 1] * 1.1);
   });
 
   it('is the same after a reload, and changes with time a few cards at a time', () => {
@@ -188,6 +191,26 @@ describe('handing over', () => {
     expect(haveKg('iron', to.stores)).toBeGreaterThanOrEqual(0);
   });
 
+  it('takes a full hold for a load, though the last lump did not fit, and less for nothing', () => {
+    const c = new Contracts(), hold = new Cargo(LOAD_KG), to = { buyer: buyerOf(), stores: [hold] }, work: Work = { kind: 'goods', good: 'cutStone', kg: LOAD_KG };
+    c.take(card({ work }), 0);
+    while (hold.add(itemOf('cutStone'), 2700));
+    expect(hold.kg()).toBeLessThan(LOAD_KG);
+    const one = hold.takeAt(0, 5);
+    expect(Contracts.missing(c.jobs[0], to.stores)).toMatch(/more to bring$/);
+    for (let k = 0; k < one; k += 2700) hold.add(itemOf('cutStone'), 2700);
+    expect(c.handOver('1-0-0', 0, to)).not.toBeNull();
+    expect(hold.kg()).toBe(0);
+    // Two loads, brought in two trips, are not more than was asked.
+    expect(leastKg({ kind: 'goods', kg: 2 * LOAD_KG })).toBe(792_000);
+    expect(leastKg({ kind: 'goods', kg: 5000 })).toBe(5000);
+  });
+
+  it('names whole loads as loads, and a favour or older work by its weight', () => {
+    const name = (kg: number) => workName({ kind: 'goods', good: 'water', kg });
+    expect([LOAD_KG, 3 * LOAD_KG, 500, 8000].map(name)).toEqual(['1 load of water', '3 loads of water', '500 kg of water', '8 t of water']);
+  });
+
   it('takes a wreck’s load only from someone who was at the wreck', () => {
     const c = new Contracts(), s = new Cargo(Infinity), to = { buyer: buyerOf(), stores: [s] };
     lumps(s, 'silver', 10, 100);
@@ -248,6 +271,7 @@ describe('a card, opened', () => {
   it('says for every kind what is needed, with a picture, and how much of it you have', () => {
     const h = { pictures: pics, have: () => 2500, machines: () => 1 };
     expect(needsOf({ kind: 'goods', good: 'iron', kg: 5000 }, h)).toEqual([{ picture: 'iron.png', text: '5 t of iron', have: 'You have 2.5 t', share: 0.5 }]);
+    expect(needsOf({ kind: 'goods', good: 'iron', kg: LOAD_KG }, h)[0].text).toBe('1 load of iron, 400 t');
     expect(needsOf({ kind: 'field', solar: 4, battery: 1 }, h).map((n) => [n.picture, n.share])).toEqual([['solar.png', 0.25], ['battery.png', 1]]);
     for (const { o } of cards()) for (const n of needsOf(o.work, h)) expect(`${n.text}${n.have}`).not.toMatch(/undefined|NaN/);
   });

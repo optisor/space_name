@@ -1,5 +1,5 @@
 import { BUILD_NAMES, WATER_ORE, type BuildKind } from '../data/modules';
-import { amount, goodName, hasPlace, thingName, timeText, workName, type Work } from './contracts';
+import { amount, goodName, hasPlace, leastKg, loadsIn, LOAD_KG, loadText, thingName, timeText, workName, type Work } from './contracts';
 import { credits } from './trade';
 import { css, thingPicture, workPicture, worldColours, worldName, type CardFace, type WorkPictures } from './workCards';
 
@@ -11,7 +11,7 @@ const SAYS: Readonly<Record<string, string>> = {
   'Iron works': 'Our furnaces run day and night, and they are nearly empty.', 'Hull makers': 'A hull is half finished, and there it stops.', 'Wire makers': 'Every ship that docks wants wire. We have none left to draw.',
   'Water sellers': 'The station drinks more than it did last year.', Farmers: 'The beds need it before the next sowing.', 'Fuel makers': 'The tanks are low, and the next ships are on their way.',
   Builders: 'The plans are drawn and the people are waiting.', 'Glass house': 'We have more orders than sand.', 'Lamp makers': 'It takes very little of it, and without it no lamp burns.',
-  Collectors: 'It is for a glass case. Please do not ask what we pay for the case.', Doctors: 'They are alive. They called us an hour ago. Please go.', Haulers: 'We lost a shuttle. The crew is home, the load is not.',
+  Collectors: 'It is for a glass case. Please do not ask what we pay for the case.', Doctors: 'They are alive. They called us an hour ago. Please go.', Haulers: 'We lost a shuttle. The crew is home, the cargo is not.',
 };
 
 export interface ContractHost {
@@ -29,7 +29,7 @@ export function needsOf(w: Work, h: Pick<ContractHost, 'pictures' | 'have' | 'ma
   switch (w.kind) {
     case 'goods': {
       const kg = h.have(w);
-      return [{ picture: workPicture(w, h.pictures), text: `${amount(w.kg)} of ${goodName(w.good).toLowerCase()}`, have: `You have ${amount(Math.floor(kg / 100) * 100)}`, share: Math.min(1, kg / w.kg) }];
+      return [{ picture: workPicture(w, h.pictures), text: `${loadText(w.kg)} of ${goodName(w.good).toLowerCase()}${loadsIn(w.kg) ? `, ${amount(w.kg)}` : ''}`, have: `You have ${amount(Math.floor(kg / 100) * 100)}`, share: Math.min(1, kg / leastKg(w)) }];
     }
     case 'field': return [machine('solar', w.solar), machine('battery', w.battery)];
     case 'pad': return [{ picture: h.pictures.pad, text: `Level ground, ${w.size} by ${w.size} m`, have: '', share: 0 }, machine('polelamp', w.lamps)];
@@ -39,7 +39,7 @@ export function needsOf(w: Work, h: Pick<ContractHost, 'pictures' | 'have' | 'ma
 }
 const HOW: Readonly<Record<Work['kind'], string>> = {
   goods: 'Hand it over at this board. What you have already counts.', field: 'Build it at the mark, wired together. It is theirs when it stands.', pad: 'Build it at the mark, with every lamp burning. It is theirs when it stands.',
-  load: 'Find the wreck at the mark, bring its load to the station and hand it over at this board.', miner: 'Find them at the mark, lead them to the shuttle and bring them to the station.',
+  load: 'Find the wreck at the mark, bring what it carried to the station and hand it over at this board.', miner: 'Find them at the mark, lead them to the shuttle and bring them to the station.',
 };
 
 /** One contract, opened (contracts design, "Opening a card"): all there is to know, and whether you want it. */
@@ -59,7 +59,7 @@ export class ContractScreen {
     const why = f.kind === 'offer' ? f.why : f.missing;
     root.innerHTML = `<div class="panel ship contract"><div class="ship-top"><h1>${esc(o.who)}</h1><b class="money">${credits(h.money)}</b><p class="muted">${mine ? 'Your contract' : 'A contract on the board'}</p><button type="button" class="link" data-back>Back (Esc)</button></div>
       <div class="deal"><div class="what">${pic ? `<img src="${pic}" alt="">` : ''}</div>
-        <div><h2>${esc(big(workName(w)))}</h2><p class="says">“${esc(SAYS[o.who] ?? 'We need it, and we pay for it.')}”</p><h3>What they need</h3><ul>${needs}</ul><p>${HOW[w.kind]}${'good' in w && w.good === WATER_ORE ? ' It is the ore called Water, in ice just as you dig it: nothing to melt.' : ''}</p></div>
+        <div><h2>${esc(big(workName(w)))}</h2><p class="says">“${esc(SAYS[o.who] ?? 'We need it, and we pay for it.')}”</p><h3>What they need</h3><ul>${needs}</ul><p>${HOW[w.kind]}${w.kind === 'goods' && loadsIn(w.kg) ? ` One load is your mothership's hold, full, as she was built: ${amount(LOAD_KG)}. It need not come in one trip.` : ''}${'good' in w && w.good === WATER_ORE ? ' It is the ore called Water, in ice just as you dig it: nothing to melt.' : ''}</p></div>
         <div class="facts">${time}${pay}${where}${fact('Stars', '+1 on time', `Giving up costs one. You have ${h.stars}`)}</div></div>
       <div class="ask">${mine
         ? `<p>${why ? esc(why) : 'All of it is here.'}</p><button type="button" class="go" data-hand${why ? ' disabled' : ''}>Hand it over</button><button type="button" data-drop>Give it up</button>`
