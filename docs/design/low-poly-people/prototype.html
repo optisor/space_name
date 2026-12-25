@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html><head><style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}
+.lab{position:absolute;top:14px;font:600 22px system-ui;color:#fff;background:rgba(0,0,0,.45);padding:4px 10px;border-radius:6px;transform:translateX(-50%)}</style>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+const q = new URLSearchParams(location.search);
+const MODE = q.get('mode');
+const SIZES = { bust: [1024, 256], crowd: [1800, 800] };
+const [W, H] = SIZES[MODE] || [1600, 800];
+const M = '/dl/Quaternius Ultimate Modular Men/extracted/', F = '/dl/Quaternius Ultimate Modular Women/extracted/';
+
+// ---------- scene, lit like the station ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x8f8a82);
+scene.add(new THREE.HemisphereLight(0xdfe8f5, 0x8a8278, 1.7));
+const key = new THREE.DirectionalLight(0xfff1e0, 2.2); key.position.set(3, 6, 5); key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -9, right: 9, top: 6, bottom: -2 }); key.shadow.bias = -0.0005;
+scene.add(key);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: 0x6e6e6c, roughness: 0.9 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const wall = new THREE.Mesh(new THREE.BoxGeometry(40, 6, 0.2), new THREE.MeshStandardMaterial({ color: 0xa39a8c, roughness: 0.85 }));
+wall.position.set(0, 3, -2.4); wall.receiveShadow = true; scene.add(wall);
+for (let i = -12; i <= 12; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.002, 40), new THREE.MeshStandardMaterial({ color: 0x5a5a58 })); s.position.set(i, 0.001, 0); scene.add(s); }
+
+const loader = new GLTFLoader(); const cache = new Map();
+const load = (u) => { if (!cache.has(u)) cache.set(u, new Promise((res, rej) => loader.load(u, res, undefined, rej))); return cache.get(u); };
+
+// ---------- people from parts ----------
+const PART = /_(Head|Body|Legs|Feet)(_\d+)?$/;
+const partOf = (o) => (o.name.match(PART) || [])[1];
+/** spec: { base, head, body, legs, feet, colors: {matName: hex}, perPart: {Head: {mat: hex}} } (files without .glb) */
+async function person(spec) {
+  const g = await load(spec.base + '.glb');
+  const root = SkeletonUtils.clone(g.scene);
+  const bones = {}; root.traverse(o => { if (o.isBone || /_end$/.test(o.name)) bones[o.name] = o; });
+  const old = []; root.traverse(o => { if (o.isMesh) old.push(o); });
+  const holder = old.find(o => o.isSkinnedMesh).parent;
+  old.forEach(o => o.parent.remove(o));
+  for (const kind of ['Head', 'Body', 'Legs', 'Feet']) {
+    const src = await load((spec[kind.toLowerCase()] || spec.base) + '.glb');
+    src.scene.updateMatrixWorld(true);
+    src.scene.traverse(o => {
+      if (!o.isSkinnedMesh || partOf(o) !== kind) return;
+      const m = o.clone();
+      m.material = o.material.clone();
+      const c = (spec.perPart?.[kind] || {})[m.material.name] ?? spec.colors?.[m.material.name];
+      if (c !== undefined) m.material.color.set(c);
+      m.bind(new THREE.Skeleton(o.skeleton.bones.map(b => bones[b.name]), o.skeleton.boneInverses), o.bindMatrix);
+      m.castShadow = true; m.frustumCulled = false;
+      holder.add(m);
+    });
+  }
+  root.traverse(o => { if (o.isSkinnedMesh) o.skeleton.pose(); });
+  return { root, bones, clips: g.animations, spec };
+}
+const stats = (p) => { let tris = 0, calls = 0; p.root.traverse(o => { if (o.isMesh && o.visible) { calls++; tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } }); return { tris, calls }; };
+
+// ---------- retarget the game's Unreal-named motions ----------
+const MAP = { pelvis: 'Body', spine_01: 'Abdomen', spine_02: 'Torso', spine_03: 'Chest', neck_01: 'Neck', Head: 'Head' };
+const DIR = {}; // source child, target child: limbs only, to line the rest poses up
+for (const [s, t] of [['l', 'L'], ['r', 'R']]) {
+  Object.assign(MAP, { ['clavicle_' + s]: 'Shoulder' + t, ['upperarm_' + s]: 'UpperArm' + t, ['lowerarm_' + s]: 'LowerArm' + t, ['hand_' + s]: 'Wrist' + t,
+    ['thigh_' + s]: 'UpperLeg' + t, ['calf_' + s]: 'LowerLeg' + t, ['foot_' + s]: 'Foot' + t });
+  Object.assign(DIR, { ['clavicle_' + s]: ['upperarm_' + s, 'UpperArm' + t], ['upperarm_' + s]: ['lowerarm_' + s, 'LowerArm' + t], ['lowerarm_' + s]: ['hand_' + s, 'Wrist' + t],
+    ['hand_' + s]: ['middle_01_' + s, 'Middle1' + t], ['thigh_' + s]: ['calf_' + s, 'LowerLeg' + t], ['calf_' + s]: ['foot_' + s, 'LowerLeg' + t + '_end'] });
+  for (const [fs, ft] of [['index', 'Index'], ['middle', 'Middle'], ['ring', 'Ring'], ['pinky', 'Pinky'], ['thumb', 'Thumb']]) for (let i = 1; i <= 3; i++) {
+    // The pack's fingers start at the wrist (Index1 is the palm bone), so the game's knuckle bones go one down.
+    const o = ft === 'Thumb' ? 0 : 1;
+    MAP[`${fs}_0${i}_${s}`] = `${ft}${i + o}${t}`;
+    if (i + o < (ft === 'Thumb' ? 3 : 4)) DIR[`${fs}_0${i}_${s}`] = [i < 3 ? `${fs}_0${i + 1}_${s}` : `${fs}_04_leaf_${s}`, `${ft}${i + o + 1}${t}`];
+  }
+}
+const moves = await load('/game/people/moves.glb');
+const wp = (o) => o.getWorldPosition(new THREE.Vector3()), wq = (o) => o.getWorldQuaternion(new THREE.Quaternion());
+class Retarget {
+  constructor(p) {
+    this.p = p; this.src = moves.scene.clone(true); scene.add(this.src);
+    this.src.visible = false; this.mixer = new THREE.AnimationMixer(this.src);
+    const sn = {}; this.src.traverse(o => { sn[o.name] = o; }); this.sn = sn;
+  }
+  /** Call with the person at rest and placed where they will stand. */
+  setup() {
+    const { p, src, sn } = this;
+    src.position.copy(p.root.position); src.quaternion.copy(p.root.quaternion);
+    scene.updateMatrixWorld(true);
+    const depth = (o) => { let d = 0; while (o.parent) { d++; o = o.parent; } return d; };
+    this.pairs = Object.entries(MAP).filter(([s, t]) => sn[s] && p.bones[t]).map(([s, t]) => {
+      const S = sn[s], T = p.bones[t]; const R = new THREE.Quaternion();
+      const d = DIR[s];
+      if (d && sn[d[0]] && p.bones[d[1]]) {
+        const a = wp(p.bones[d[1]]).sub(wp(T)), b = wp(sn[d[0]]).sub(wp(S));
+        if (a.length() > 1e-4 && b.length() > 1e-4) R.setFromUnitVectors(a.normalize(), b.normalize());
+      }
+      return { S, T, Sw0inv: wq(S).invert(), RTw0: R.multiply(wq(T)), depth: depth(T) };
+    }).sort((a, b) => (/^Foot/.test(a.T.name) - /^Foot/.test(b.T.name)) || a.depth - b.depth);
+    this.pelvis0 = this.src.worldToLocal(wp(sn.pelvis)); this.body0 = p.root.worldToLocal(wp(p.bones.Body));
+    this.k = wp(p.bones.UpperLegL).y / wp(sn.thigh_l).y;
+  }
+  play(name, t) { const c = moves.animations.find(a => a.name === name); this.mixer.stopAllAction(); this.mixer.clipAction(c).play(); this.mixer.setTime(t); this.apply(); }
+  apply() {
+    const { p, sn } = this; this.src.updateMatrixWorld(true);
+    const pq = new THREE.Quaternion();
+    for (const { S, T, Sw0inv, RTw0 } of this.pairs) {
+      const target = wq(S).multiply(Sw0inv).multiply(RTw0);
+      T.parent.getWorldQuaternion(pq);
+      T.quaternion.copy(pq.invert().multiply(target));
+      if (T.name === 'Body') {
+        const d = this.src.worldToLocal(wp(sn.pelvis)).sub(this.pelvis0).multiplyScalar(this.k);
+        T.position.copy(T.parent.worldToLocal(p.root.localToWorld(this.body0.clone().add(d))));
+      }
+      if (/^Foot[LR]$/.test(T.name)) { T.updateMatrixWorld(true); const end = wp(p.bones['LowerLeg' + T.name[4] + '_end']); T.position.copy(T.parent.worldToLocal(end)); }
+      T.updateMatrixWorld(true);
+    }
+  }
+}
+const own = (p, name, t) => { const mx = new THREE.AnimationMixer(p.root); mx.clipAction(p.clips.find(c => c.name === 'CharacterArmature|' + name)).play(); mx.setTime(t); p.root.updateMatrixWorld(true); };
+const feetY = (p) => Math.min(wp(p.bones.FootL).y, wp(p.bones.FootR).y, wp(p.bones.LowerLegL_end).y, wp(p.bones.LowerLegR_end).y);
+const label = (txt, x) => { const d = document.createElement('div'); d.className = 'lab'; d.textContent = txt; d.style.left = x + 'px'; document.body.appendChild(d); };
+
+// ---------- the crowd's makes ----------
+const SKIN = { pale: 0xe2bf9a, light: 0xcda27c, tan: 0xa87a52, brown: 0x80563a, dark: 0x5e3e2a };
+const HAIR = { black: 0x1c1a19, brown: 0x4a2f1a, blond: 0xb59255, red: 0x8a3a1c, grey: 0x8c8a86 };
+const man = (o) => ({ base: M + 'Casual Character', ...o }), woman = (o) => ({ base: F + 'Animated Woman', ...o });
+const looks = (skin, hair, extra = {}) => ({ Skin: skin, Skin_Darker: new THREE.Color(skin).multiplyScalar(0.88).getHex(), Hair: hair, Hair_Black: hair, Hair_Brown: hair, Hair_Blond: hair, Moustache: hair, Eyebrows: new THREE.Color(hair).multiplyScalar(0.8).getHex(), ...extra });
+const CROWD = [
+  { n: 'coverall man', s: man({ head: M + 'Worker', body: M + 'Casual Character', legs: M + 'Worker', feet: M + 'Worker', colors: looks(SKIN.tan, HAIR.black, { LightBrown: 0xc8641e, Brown: 0xc8641e, Brown2: 0xa0501a, Worker_Yellow: 0xe8e4da }) }) },
+  { n: 'coverall woman', s: woman({ body: F + 'Animated Woman', legs: F + 'Worker', feet: F + 'Worker', colors: looks(SKIN.light, HAIR.red, { White: 0x3f6f9a, Brown_02: 0x3f6f9a, Brown2: 0x335c80 }) }) },
+  { n: 'vest man', s: man({ base: M + 'Worker', head: M + 'Casual Character', colors: looks(SKIN.dark, HAIR.black) }) },
+  { n: 'vest woman', s: woman({ base: F + 'Worker', colors: looks(SKIN.brown, HAIR.black, { Worker_Yellow: 0xd5e03a, Worker_Vest: 0x6f7a3a }) }) },
+  { n: 'shirt man', s: man({ head: M + 'Business Man', legs: M + 'Business Man', colors: looks(SKIN.pale, HAIR.blond, { LightBrown: 0x8fb0c8, Suit: 0x4a4f58 }) }) },
+  { n: 'shirt woman', s: woman({ legs: F + 'Suit', feet: F + 'Suit', colors: looks(SKIN.tan, HAIR.brown, { White: 0xe7dcc4, Black: 0x3d4148 }) }) },
+  { n: 'apron man', apron: 0x7a2a2a, s: man({ head: M + 'Farmer', legs: M + 'Business Man', colors: looks(SKIN.light, HAIR.grey, { LightBrown: 0xeeede8, Suit: 0x24262a }) }) },
+  { n: 'trader man', s: man({ base: M + 'Business Man', colors: looks(SKIN.brown, HAIR.black, { Suit: 0x2f3e5c, Tie: 0xc9a23a, White: 0xd8d4c8 }) }) },
+  { n: 'trader woman', s: woman({ base: F + 'Suit', head: F + 'Punk', colors: looks(SKIN.pale, HAIR.black, { Black: 0x24585a, White: 0xe6e2d8 }) }) },
+  { n: 'hoodie tech', s: man({ head: M + 'Punk', body: M + 'Hoodie Character', legs: M + 'Worker', colors: looks(SKIN.tan, HAIR.red) }) },
+  { n: 'crew woman', s: woman({ base: F + 'Sci Fi Character', head: F + 'Adventurer', colors: looks(SKIN.dark, HAIR.black, { LightBlue: 0x8a8f96, Blue: 0x3b4250 }) }) },
+  { n: 'old worker', s: man({ base: M + 'Worker', head: M + 'Adventurer', body: M + 'Farmer', colors: looks(SKIN.pale, HAIR.grey) }) },
+];
+function addApron(p, color) {
+  // A flat apron, laid on at rest: a bib on the chest and a skirt on the hips.
+  p.root.updateMatrixWorld(true);
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
+  const front = Math.max(wp(p.bones.Chest).z, wp(p.bones.Hips).z) + 0.08;
+  const bib = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.32, 0.015), mat); bib.position.set(0, 1.22, front + 0.0); bib.castShadow = true;
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.55, 0.015), mat); skirt.position.set(0, 0.78, front - 0.01); skirt.castShadow = true;
+  scene.add(bib, skirt); p.bones.Torso.attach(bib); p.bones.Hips.attach(skirt);
+}
+async function crowdPerson(i) { const c = CROWD[i]; const p = await person(c.s); scene.add(p.root); if (c.apron) addApron(p, c.apron); return p; }
+
+const cam = new THREE.PerspectiveCamera(30, W / H, 0.05, 100);
+const out = { mode: MODE };
+
+if (MODE === 'moves') {
+  const ps = [];
+  for (let i = 0; i < 4; i++) { const p = await person({ base: M + 'Worker' }); p.root.position.x = (i - 1.5) * 1.5; p.root.rotation.y = i >= 2 ? 0.9 : 0.25; scene.add(p.root); ps.push(p); }
+  own(ps[0], 'Idle', 0.8);
+  const r1 = new Retarget(ps[1]); r1.setup(); r1.play('Idle_Loop', 0.8);
+  own(ps[2], 'Walk', 0.25);
+  const r3 = new Retarget(ps[3]); r3.setup(); r3.play('Walk_Loop', 0.25);
+  cam.position.set(0, 1.25, 6.4); cam.lookAt(0, 0.95, 0);
+  [['pack: Idle', 0], ['game: Idle_Loop', 1], ['pack: Walk', 2], ['game: Walk_Loop', 3]].forEach(([t, i]) => { const v = new THREE.Vector3((i - 1.5) * 1.5, 2.0, 0).project(cam); label(t, (v.x + 1) / 2 * W); });
+  out.walkDrift = r3.src.worldToLocal(wp(r3.sn.pelvis)).sub(r3.pelvis0).toArray();
+  renderer.render(scene, cam);
+} else if (MODE === 'sit' || MODE === 'talk') {
+  const a = await crowdPerson(MODE === 'sit' ? 0 : 7), b = await crowdPerson(MODE === 'sit' ? 5 : 3);
+  const ra = new Retarget(a), rb = new Retarget(b);
+  a.root.position.set(-0.55, 0, 0); a.root.rotation.y = 0.55; b.root.position.set(0.55, 0, 0); b.root.rotation.y = -0.55;
+  ra.setup(); rb.setup();
+  if (MODE === 'sit') {
+    ra.play('Sitting_Talking_Loop', 0.6); rb.play('Sitting_Idle_Loop', 0.3);
+    out.seat = [];
+    for (const [p, r] of [[a, ra], [b, rb]]) {
+      scene.updateMatrixWorld(true);
+      const dbg = () => ['FootL','FootR','LowerLegL_end','LowerLegR_end','Body','UpperLegL'].map(n => n + ':' + wp(p.bones[n]).y.toFixed(3)).join(' '); out.dbg = out.dbg || []; out.dbg.push(dbg()); const fy = feetY(p); p.root.position.y -= fy; p.root.updateMatrixWorld(true); r.apply(); scene.updateMatrixWorld(true); out.dbg.push(dbg());
+      const thigh = (wp(p.bones.UpperLegL).y + wp(p.bones.UpperLegR).y) / 2; const hip = wp(p.bones.Body);
+      const top = thigh - 0.11;
+      const stool = new THREE.Group();
+      const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.05, 20), new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.6, metalness: 0.3 }));
+      seat.position.y = top - 0.025; const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, top - 0.05, 10), new THREE.MeshStandardMaterial({ color: 0x8a8f96, metalness: 0.6, roughness: 0.4 }));
+      leg.position.y = (top - 0.05) / 2; const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 20), leg.material); foot.position.y = 0.015;
+      stool.add(seat, leg, foot); stool.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+      const back = new THREE.Vector3(0, 0, -0.07).applyQuaternion(p.root.quaternion);
+      stool.position.set(hip.x + back.x, 0, hip.z + back.z); scene.add(stool);
+      out.seat.push({ seatTop: +top.toFixed(3), feetY: +feetY(p).toFixed(3), lift: +(-fy).toFixed(3), hipY: +hip.y.toFixed(3) });
+    }
+    cam.position.set(0.2, 1.1, 3.9); cam.lookAt(0, 0.7, 0);
+  } else {
+    ra.play('Idle_Talking_Loop', 1.1); rb.play('Idle_Loop', 0.5);
+    cam.position.set(0.3, 1.35, 4.9); cam.lookAt(0, 0.92, 0);
+  }
+  renderer.render(scene, cam);
+} else if (MODE === 'crowd') {
+  out.people = [];
+  for (let i = 0; i < 12; i++) {
+    const p = await crowdPerson(i);
+    const row = i < 6 ? 0 : 1, col = i % 6;
+    p.root.position.set((i - 5.5) * 0.84, 0, i % 2 ? -0.45 : 0.35); p.root.rotation.y = (i - 5.5) * -0.03;
+    const r = new Retarget(p); r.setup(); r.play(i % 3 === 1 ? 'Idle_Talking_Loop' : 'Idle_Loop', 0.3 + i * 0.37);
+    out.people.push({ n: CROWD[i].n, ...stats(p) });
+  }
+  cam.fov = 26; cam.updateProjectionMatrix(); cam.position.set(0, 1.6, 11.5); cam.lookAt(0, 0.88, 0);
+  renderer.render(scene, cam);
+} else if (MODE === 'astro' || MODE === 'astroworker') {
+  const TIERS = [['slim', 0xd8dde2, 0xe0812a], ['miner', 0xc98a2b, 0x2d333c], ['hard', 0xe6e6e6, 0x3a4250]];
+  const dark = (c, f) => new THREE.Color(c).multiplyScalar(f).getHex();
+  for (const [i, [name, suit, trim]] of TIERS.entries()) {
+    let p;
+    if (MODE === 'astro') {
+      p = await person({ base: M + 'Astronaut', colors: { SciFi_Light: suit, SciFi_Main: dark(suit, 0.55), SciFi_MainDark: 0x2a2e34, SciFi_Light_Accent: trim } });
+    } else {
+      p = await person({ base: M + 'Worker', head: M + 'Casual Character', colors: { Worker_Yellow: suit, LightBrown: suit, Worker_Vest: trim, Brown: suit, Brown2: dark(suit, 0.8), Black: trim, Grey: dark(trim, 1.4), Skin: SKIN.light, Hair: HAIR.brown } });
+      // gloves: the bare forearm skin of the body in the suit's trim
+      p.root.traverse(o => { if (o.isMesh && /_Body/.test(o.name) && o.material.name === 'Skin') o.material.color.set(trim); });
+    }
+    scene.add(p.root); p.root.updateMatrixWorld(true);
+    if (MODE === 'astroworker') {
+      const hp = wp(p.bones.Head);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.2, 24, 16), new THREE.MeshPhysicalMaterial({ color: 0xbfd8e8, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0 }));
+      dome.position.set(hp.x, hp.y + 0.12, hp.z + 0.01);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.035, 10, 24), new THREE.MeshStandardMaterial({ color: trim, roughness: 0.6 }));
+      ring.rotation.x = Math.PI / 2; ring.position.set(hp.x, hp.y - 0.04, hp.z);
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.42, 0.16), new THREE.MeshStandardMaterial({ color: suit, roughness: 0.7 }));
+      pack.position.set(hp.x, hp.y - 0.3, wp(p.bones.Chest).z - 0.2); pack.castShadow = ring.castShadow = true;
+      scene.add(dome, ring, pack); p.bones.Head.attach(dome); p.bones.Chest.attach(ring); p.bones.Chest.attach(pack);
+    }
+    p.root.position.x = (i - 1) * 1.5; p.root.rotation.y = 0.3; p.root.updateMatrixWorld(true);
+    const r = new Retarget(p); r.setup(); r.play('Idle_Loop', 0.4 + i * 0.6);
+    out[name] = stats(p);
+  }
+  cam.position.set(0, 1.3, 5.6); cam.lookAt(0, 0.95, 0);
+  [['slim', 0], ['miner', 1], ['hard', 2]].forEach(([t, i]) => { const v = new THREE.Vector3((i - 1) * 1.5, 2.05, 0).project(cam); label(t, (v.x + 1) / 2 * W); });
+  renderer.render(scene, cam);
+} else if (MODE === 'bust') {
+  const pick = [1, 4, 7, 10], ps = [];
+  for (const [j, i] of pick.entries()) { const p = await crowdPerson(i); p.root.position.x = j * 3; p.root.rotation.y = 0.3; const r = new Retarget(p); r.setup(); r.play('Idle_Talking_Loop', 0.5 + j * 0.4); ps.push(p); }
+  renderer.setScissorTest(true);
+  const fc = new THREE.PerspectiveCamera(26, 1, 0.05, 50);
+  ps.forEach((p, j) => {
+    const hp = wp(p.bones.Head);
+    fc.position.set(hp.x + 0.25, hp.y + 0.1, hp.z + 1.35); fc.lookAt(hp.x, hp.y + 0.04, hp.z);
+    renderer.setViewport(j * 256, 0, 256, 256); renderer.setScissor(j * 256, 0, 256, 256); renderer.render(scene, fc);
+  });
+}
+window.__done = out;
+</script></body></html>
