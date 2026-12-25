@@ -527,6 +527,8 @@ export const TUNING = {
       gripSeconds: 0.3,      // s to grip it
       swingSeconds: 1.2,     // s to lift it, swing round and lower it into the hopper: 2.5 s a drop in all
       foldSeconds: 1,        // s to fold back over its post with nothing to take, or going back empty
+      linger: 1.5,           // s an arm that goes straight to the next thing waits where it let go before it folds (arm upgrades)
+      nearReach: 0.5,        // least share of reachSeconds such an arm's reach takes, for a thing close by; the full time from `reach` m away
       scanEvery: 0.25,       // s between looks for a drop while it waits
       link: 2.8,             // m, the upper arm and the forearm each: 5.6 m from the shoulder at full stretch
       shoulder: 1.2,         // m from the post's foot up to the shoulder joint

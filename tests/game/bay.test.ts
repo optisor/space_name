@@ -37,6 +37,7 @@ describe('the bay', () => {
     expect([...RACK.flat()].sort()).toEqual(Object.keys(ITEM_PRICES).sort());
     expect(kinds('machine')).toHaveLength(BUILD_KINDS.length);
     expect(kinds('her')).toHaveLength(5);
+    expect(kinds('arm')).toHaveLength(14);
   });
 
   it('lets each thing be looked at from somewhere you can stand', () => {

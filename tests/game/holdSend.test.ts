@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { itemKg } from '../../src/game/mass';
+import { NO_ARMS } from '../../src/data/prices';
 import { BaseArms, PORT_ARM } from '../../src/game/arms';
 import { Base, type Dir } from '../../src/game/base';
 import { OPEN_END } from '../../src/game/belts';
@@ -83,6 +84,24 @@ describe("the port's arm sending out", () => {
     expect(claw).toBe(true);
     go(30);
     expect(store!.stacks).toMatchObject([{ item: ore, count: 1, kg: 300 }]);
+  });
+
+  it('sends more in the same time with its arm upgraded, and loses nothing', () => {
+    const sent = (next: number, speed: number) => {
+      const { base, hold, go, store, arms } = world(), had = NO_ARMS();
+      arms.bought = { ...had, port: { next, speed }, storage: { next, speed } };
+      for (let i = 0; i < 60; i++) hold.add(ore, 50);
+      base.sending.add(ore, 60, 60);
+      go(30);
+      const n = store!.stacks.reduce((k, s) => k + s.count, 0);
+      base.sending.clear();
+      go(20);
+      expect(store!.stacks.reduce((k, s) => k + s.count, 0) + hold.stacks.filter((s) => s.item.kind === 'ore').reduce((k, s) => k + s.count, 0)).toBe(60);
+      return n;
+    };
+    const plain = sent(0, 0), next = sent(1, 0), best = sent(1, 3);
+    expect(next).toBeGreaterThan(plain);
+    expect(best).toBeGreaterThan(plain * 2);
   });
 
   it('waits while the unit takes nothing, without holding up what can go', () => {

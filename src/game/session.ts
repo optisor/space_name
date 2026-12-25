@@ -42,7 +42,7 @@ import { replacesGround } from '../voxel/tools';
 import { PLACED } from '../voxel/blocks';
 import { NO_OWNER, type Drop, type Drops, type Pickup } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import { poseArm } from './armModel';
+import { coatArm, poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms, type ArmGuard } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
@@ -139,7 +139,7 @@ import { UNKNOWN, worldCells, type Cell, type RoomWorld } from './rooms';
 import { ShipAir } from './shipAir';
 import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
-import { herFrame, NO_KIT as noMachines, NO_STEPS } from '../data/prices';
+import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId } from '../data/prices';
 import { SHIPS, shipSpec } from '../data/ships';
 import { Fleet } from './fleet';
 import type { Buyer } from './shop';
@@ -338,6 +338,7 @@ export class GameSession {
   stock = noMachines();
   her = NO_STEPS();
   jets = 0;
+  armSteps = NO_ARMS();
   /** Why the journey is over, when it is not that nobody is alive. */
   private ended: string | null = null;
   /** The base on this planet (base design); `begin` sets the saved one or a new one. */
@@ -901,6 +902,7 @@ export class GameSession {
     this.her = j.her;
     this.stock = j.stock;
     this.jets = j.jets;
+    this.armSteps = j.arms;
     this.stores = new Cargo(herFrame(this.her).hold);
     this.stores.stacks.push(...j.stores.stacks);
     this.station = j.station;
@@ -1157,7 +1159,7 @@ export class GameSession {
   buyer(): Buyer {
     const self = this;
     return {
-      market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, locker: this.lander.locker, newPack: () => this.gear.newPack(),
+      market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(),
       get jets() {
         return self.jets;
       },
@@ -3206,6 +3208,7 @@ export class GameSession {
   private stepArms(dt: number): void {
     const drops = this.scene.dig?.drops;
     // The belts move their riders inside this step; the port's arm puts into the hold.
+    if (this.arms) this.arms.bought = this.armSteps;
     if (drops && this.arms) this.arms.step(dt, this.base, drops, this.armWaits, this.armGround, this.lander.hold, this.armGuard);
     if (this.arms) this.moving.setArms(this.arms.list);
     if (drops && this.arms) this.stepYards(dt, this.arms.net, drops);
@@ -3235,6 +3238,7 @@ export class GameSession {
     if (run.site !== k) run.begin(k, k.at);
     const until = performance.now() + (this.flying.up ? A.msAir : A.msGround), offset = this.skyClock - this.time;
     this.alone = true;
+    arms.bought = this.armSteps;
     run.go(this.time, until, {
       sun: (t) => this.sunAt(t + offset),
       power: (dt, sun) => this.base.step(dt, sun, this.feed, this.feedU),
@@ -3285,7 +3289,7 @@ export class GameSession {
     who.push(this.aboard ? OUT_OF_REACH : this.player, this.mule);
     for (const b of this.crew.bodies) if (!b.onMule) who.push(b);
     g.wind = this.weather ? this.weatherNow.wind : 0;
-    if (this.yardWork.step(dt, this.base, net, drops, g)) this.dirty = true;
+    if (this.yardWork.step(dt, this.base, net, drops, g, this.armSteps)) this.dirty = true;
     for (const [id, y] of this.base.yards) y.spec.crane ? this.shape.setBridge(id, y.r) : this.shape.setMast(id, y.mast);
   }
 
@@ -5628,25 +5632,39 @@ export class GameSession {
   private drawArms(dt = 0): void {
     this.base.stores.forEach(this.drawStore);
     const a = this.arms, v = this.baseView;
-    if (v) for (const [id, y] of this.base.yards) v.poseYard(id, y, dt, this.yardColour);
+    if (v) for (const [id, y] of this.base.yards) {
+      v.poseYard(id, y, dt, this.yardColour);
+      const root = v.rootOf(id);
+      if (root) this.coat(root, y.spec.crane ? 'railcrane' : 'yardarm');
+    }
     if (!a) return;
     for (let i = 0; i < a.list.length; i++) {
       const arm = a.list[i];
       if (arm.key === BUILDER_ARM) {
-        if (this.builderView) poseArm(this.builderView.arm, arm, this.armPose);
+        if (this.builderView) {
+          poseArm(this.builderView.arm, arm, this.armPose);
+          this.coat(this.builderView.arm.root, arm.kind);
+        }
         continue;
       }
       if (arm.kind === 'port') {
         if (!v) continue;
         poseArm(v.portArm, arm, this.armPose);
+        this.coat(v.portArm.root, arm.kind);
         v.portArm.root.visible = true;
         continue;
       }
       const m = v?.armOf(arm.key);
       if (!m || !v) continue;
       poseArm(m, arm, this.armPose);
+      this.coat(m.root, arm.kind);
       m.root.visible = !v.unfolding(arm.key);
     }
+  }
+
+  /** An arm with both its upgrades is the new white one. */
+  private coat(root: THREE.Object3D, id: ArmId): void {
+    if (this.mats) coatArm(root, this.mats, whiteArm(this.armSteps[id]));
   }
 
   /**
@@ -6191,7 +6209,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
     });
   }
 

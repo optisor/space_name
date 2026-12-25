@@ -251,6 +251,11 @@ export class BaseView {
     if (m) poseYard(m, y, dt, colour, this.mats);
   }
 
+  /** A machine's whole model, by its id. */
+  rootOf(id: number): THREE.Object3D | undefined {
+    return this.shown.get(id)?.model.root;
+  }
+
   /** A storage yard's moving parts, by its id. */
   yardOf(id: number): YardModel | undefined {
     return this.shown.get(id)?.model.yard;

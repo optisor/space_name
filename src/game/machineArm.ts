@@ -206,6 +206,11 @@ export class MachineArm {
   beltIndex = -1;
   /** Things its hand-outs have put on belts. */
   putOut = 0;
+  /** How many times as fast it works, and whether it goes straight to the next thing (arm upgrades design); set by `BaseArms`. */
+  speed = 1;
+  next = false;
+  /** Resting open where it last let go, before it folds. */
+  private lingers = false;
   /** The belts `beltIndex` is in, while it is set. */
   private net: BeltNet | null = null;
   // The hand-out's store, its material (a block's) or slot (an ore lump's, from 1; 0 for a block), its kg, the order
@@ -255,6 +260,7 @@ export class MachineArm {
    */
   step(dt: number, drops: ArmDrops, want: Want, input: ArmInput): boolean {
     let landed = false;
+    dt *= this.speed;
     this.t += dt;
     const d = this.target, net = this.net;
     if (this.handing !== null) this.stepHandOut(dt, drops, want);
@@ -295,10 +301,11 @@ export class MachineArm {
         this.sinceScan = 0;
         // The next drop straight from the hopper, else fold, either with the time left over from this frame.
         const left = this.t - this.dur;
-        if (!this.choose(drops, want, left)) this.fold(left);
+        if (!this.choose(drops, want, left)) this.done(left);
       }
     } else {
       if (this.phase === 'fold' && this.t >= this.dur) this.phase = 'rest';
+      if (this.lingers && this.t >= A.linger * this.speed) this.fold(null);
       this.sinceScan += dt;
       if (this.sinceScan >= A.scanEvery) {
         this.sinceScan = 0;
@@ -345,7 +352,7 @@ export class MachineArm {
     this.phase = 'reach';
     this.t = 0;
     const i = this.site.into;
-    this.moveTo(i.x, i.y, i.z, A.reachSeconds, A.lift);
+    this.moveTo(i.x, i.y, i.z, this.reachTime(i.x, i.z), A.lift);
     return true;
   }
 
@@ -384,7 +391,7 @@ export class MachineArm {
     this.target = d;
     this.phase = 'reach';
     this.t = 0;
-    this.moveTo(d.x, d.y + A.over, d.z, A.reachSeconds, A.lift);
+    this.moveTo(d.x, d.y + A.over, d.z, this.reachTime(d.x, d.z), A.lift);
     return true;
   }
 
@@ -443,7 +450,7 @@ export class MachineArm {
         store.unlend(key);
         this.putOut++;
       }
-      else if (this.t - this.dur < T.belts.putWait) return;
+      else if (this.t - this.dur < T.belts.putWait * this.speed) return;
       else {
         // Given up: the block goes back in its store, and the claw folds from where it is.
         drops.take(d.id);
@@ -458,7 +465,7 @@ export class MachineArm {
       this.sinceScan = 0;
       // Time carried on is at most this frame's: a wait over the start is not.
       const left = Math.min(this.t - this.dur, dt);
-      if (!this.choose(drops, want, left)) this.fold(left);
+      if (!this.choose(drops, want, left)) this.done(left);
       return;
     }
     this.t -= this.dur;
@@ -499,7 +506,7 @@ export class MachineArm {
       this.phase = 'rest';
       this.sinceScan = 0;
       const left = this.t;
-      if (!this.choose(drops, want, left)) this.fold(left);
+      if (!this.choose(drops, want, left)) this.done(left);
     }
   }
 
@@ -574,7 +581,7 @@ export class MachineArm {
     this.target = best;
     this.phase = 'reach';
     this.t = carry ?? 0;
-    this.moveTo(best.x, best.y + A.over, best.z, A.reachSeconds, A.lift, carry !== null);
+    this.moveTo(best.x, best.y + A.over, best.z, this.reachTime(best.x, best.z), A.lift, carry !== null);
     return true;
   }
 
@@ -617,6 +624,21 @@ export class MachineArm {
       || drops.groundBetween(d.x, top, d.z, d.x, gy, d.z);
   }
 
+  /** S a reach to over (x, z) takes: always the same, but by how far it is for an arm that goes straight to the next thing. */
+  private reachTime(x: number, z: number): number {
+    if (!this.next) return A.reachSeconds;
+    return A.reachSeconds * Math.max(A.nearReach, Math.min(1, Math.hypot(x - this.claw.x, z - this.claw.z) / A.reach));
+  }
+
+  /** It let go and found nothing lying to take: it folds, or waits there a little, open, for `BaseArms` to look on. */
+  private done(carry: number): void {
+    if (!this.next) return this.fold(carry);
+    this.moveRound(this.a1, this.r1, this.h1, A.gripSeconds, 0, true);
+    this.top = this.h1;
+    this.t = carry;
+    this.lingers = true;
+  }
+
   /**
    * Back over its post, empty: straight on from the move just ended with `carry` seconds of it gone, or (null) from
    * where the claw is now, cut short.
@@ -651,6 +673,7 @@ export class MachineArm {
       this.g0 = this.grip;
     }
     this.g1 = this.phase === 'grip' || this.phase === 'swing' ? 1 : 0;
+    this.lingers = false;
     this.a1 = a;
     this.r1 = r;
     this.h1 = h;
@@ -705,7 +728,7 @@ export class MachineArm {
    * inside dt: the next move starts from where this one ends, eased, so its first frame barely moves.
    */
   ahead(dt: number, out: ArmPoint): ArmPoint {
-    return this.clawAt(this.t + dt, out);
+    return this.clawAt(this.t + dt * this.speed, out);
   }
 
   /** The claw where the move has it now. */

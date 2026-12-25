@@ -1,4 +1,5 @@
 import { density } from '../data/densities';
+import { ARM_SPEEDS, NO_ARMS, type ArmSteps } from '../data/prices';
 import { MODULES, URANIUM_ORE, WATER_ORE, waterShare } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Drop } from '../voxel/drops';
@@ -132,6 +133,8 @@ const dropKg = (d: Drop): number => (d.kind === 'block' ? density(d.material) * 
  */
 export class BaseArms {
   readonly list: MachineArm[] = [];
+  /** What was bought for each type's arms (arm upgrades design): the journey's. */
+  bought: Readonly<ArmSteps> = NO_ARMS();
   /** The belts and what rides them: rebuilt as the base changes, loaded afresh with another visit's drops. */
   readonly net = new BeltNet();
   private base: Base | null = null;
@@ -262,12 +265,16 @@ export class BaseArms {
       if (waits && a.kind !== 'builder' && a.kind !== 'port' && waits(a.key)) continue;
       const input = this.inputOf(a, base);
       if (!input) continue;
+      const had = this.bought[a.kind];
+      a.speed = ARM_SPEEDS[had.speed];
+      a.next = had.next > 0;
       if (guard?.(a, dt)) continue;
       if (a.step(dt, drops, this.wantOf(a), input)) n++;
       if (a.kind === 'port') this.countOut(a);
       if (a.kind === 'extractor' || a.kind === 'enricher') continue;
-      if (a.phase !== 'rest' || a.handing !== null) this.sinceLook[i] = 0;
-      else if ((this.sinceLook[i] += dt) >= A.scanEvery) {
+      // One that goes straight to the next thing looks the moment it is free, and as it folds.
+      if (a.handing !== null || (a.phase !== 'rest' && !(a.next && a.phase === 'fold'))) this.sinceLook[i] = a.next ? Infinity : 0;
+      else if ((this.sinceLook[i] += dt * a.speed) >= A.scanEvery) {
         this.sinceLook[i] = 0;
         this.look(a, input, drops, groundAt);
       }
@@ -362,7 +369,7 @@ export class BaseArms {
     if (!u || !store.put.stacks.length) return false;
     let material = -1;
     for (let i = 0; i < net.length; i++) {
-      if (!net.isStart(i) || net.taken(i) || this.putting(i)) continue;
+      if (!net.isStart(i) || this.full(a, i) || this.putting(i)) continue;
       if (a.kind === 'storage' ? net.far(i, BUILDER_ARM) < 0 : !this.leadsAway(i)) continue;
       const p = net.top(i, this.at);
       if (!a.reachesClaw(p.x, p.y + half + A.over, p.z)) continue;
@@ -389,7 +396,7 @@ export class BaseArms {
     this.sendFrom = null;
     if (!line || !this.sendRoom(kgIn(store.put, line.item))) return false;
     for (let i = 0; i < net.length; i++) {
-      if (!net.isStart(i) || net.taken(i) || this.putting(i) || net.far(i, PORT_ARM) < 0) continue;
+      if (!net.isStart(i) || this.full(a, i) || this.putting(i) || net.far(i, PORT_ARM) < 0) continue;
       const p = net.top(i, this.at);
       if (!a.reachesClaw(p.x, p.y + half + A.over, p.z)) continue;
       return a.handOutToBelt(drops, store, line.item, i, net, line.id, this.via(i, PORT_ARM));
@@ -415,7 +422,7 @@ export class BaseArms {
     for (const l of s.lines) {
       const d = this.probeOf(store.put, l.item);
       for (let i = 0; i < net.length; i++) {
-        if (net.taken(i) || this.putting(i) || !this.outStart(a, i)) continue;
+        if (this.full(a, i) || this.putting(i) || !this.outStart(a, i)) continue;
         const to = this.outTo(i, d);
         if (to === NO_TO || !a.handOutToBelt(drops, store, l.item, i, net, NO_ORDER, this.via(i, to))) continue;
         this.outItem = l.item;
@@ -525,6 +532,11 @@ export class BaseArms {
       if (a.kind === 'storage' && a.key === unit && a.sendingOrder === line) n++;
     }
     return n;
+  }
+
+  /** Whether start i is taken, for arm `a`: one that goes straight to the next thing sets out while what lies there rolls away. */
+  private full(a: MachineArm, i: number): boolean {
+    return this.net.taken(i) && !(a.next && this.net.next(i) >= 0 && this.net.stillAt(i) === 0);
   }
 
   /** Whether an arm is putting a block on metre i. */

@@ -2,20 +2,22 @@ import * as THREE from 'three';
 import { ITEMS } from '../data/items';
 import { NAMED, type Looks, type Named } from '../data/people';
 import { BUILD_KINDS } from '../data/modules';
-import { HER_PARTS, herFrame } from '../data/prices';
+import { ARM_IDS, ARM_NAMES, ARM_PRICES, ARM_SPEEDS, HER_PARTS, herFrame, whiteArm } from '../data/prices';
 import { PARTS, SHIPS, shipSpec, type PartId, type ShipSpec } from '../data/ships';
 import { RESOURCES } from '../data/resources';
 import { RING, ROOMS } from '../data/station';
 import { TUNING as T } from '../data/tuning';
 import { buildMothership } from '../space/models';
-import { CRATES_AT, DOOR, HALL, HER_AT, HER_Z, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
+import { coatArm } from './armModel';
+import { armSample } from './armSamples';
+import { ARMS_AT, CRATES_AT, DOOR, HALL, HER_AT, HER_Z, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
 import { Input, moveInput } from './input';
 import { buildMachine } from './itemIcons';
 import { RackSuits } from './rackSuits';
 import { buildItem, disposeGeometry, ModelMaterials } from './itemModels';
 import { buildLander, buildWreck, setLegs } from './landerModel';
 import { buildMule } from './muleModel';
-import { herOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, shipOffer, type Buyer, type Offer } from './shop';
+import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, shipOffer, type Buyer, type Offer } from './shop';
 import { credits } from './trade';
 import { STORE_ORES } from './oreNames';
 import { herPartModel, shipPartModel } from './partModels';
@@ -283,6 +285,17 @@ export class Bay {
       if (i % 2 === 0) this.box(0.1, 4.4, 0.1, C.x - 0.95, 2.2, z - C.step / 2, 0x464d58);
       this.fit(g, C.size, C.x, y, z);
     });
+    // The arms there are to better, each on its machine: a shelf over a board.
+    const L = ARMS_AT, long = ARM_IDS.length * L.step + 0.1, middle = L.z + ((ARM_IDS.length - 1) * L.step) / 2;
+    this.box(0.95, 0.08, long, L.x, L.shelf - 0.04, middle, 0x8a929e, { cast: true });
+    this.box(0.7, L.shelf - 0.08, long, L.x, (L.shelf - 0.08) / 2, middle, 0x3a414c);
+    ARM_IDS.forEach((id, i) => {
+      const g = new THREE.Group(), o = armSample(id, this.mats);
+      o.rotation.y = Math.PI / 2 + 0.35;
+      g.add(o);
+      this.fit(g, 1.15, L.x, L.shelf, L.z + i * L.step);
+      this.armModels.push(o);
+    });
     // The mule, whose jets are sold.
     this.mule.root.position.set(MULE_AT.x, 0, MULE_AT.z);
     this.mule.root.rotation.y = 0.5;
@@ -299,6 +312,9 @@ export class Bay {
     });
     this.herModel.root.traverse((o) => (o.castShadow = false));
   }
+
+  /** The arms on their shelf, as `ARM_IDS`. */
+  private readonly armModels: THREE.Group[] = [];
 
   /** The counter of ground surveys: a world cut open on its screen, cores of rock beside it. */
   private surveyDesk(): void {
@@ -471,6 +487,15 @@ export class Bay {
       const o = herOffer(b, part);
       this.sign(HER_PARTS[part].name, o.cost === null ? 'The best' : credits(o.cost), HER_AT[part], 0.42, HER_Z + 1.12, 1.5, g, { lean: 0.6 });
     }
+    this.sign('Better arms for your machines', '', -HALL.x + 0.4, 3.75, ARMS_AT.z + 3 * ARMS_AT.step, 3.6, g, { yaw: Math.PI / 2 });
+    ARM_IDS.forEach((id, i) => {
+      const L = ARMS_AT, z = L.z + i * L.step, x = L.x + 0.39;
+      coatArm(this.armModels[i], this.mats, whiteArm(b.arms[id]));
+      this.sign(ARM_NAMES[id], '', x - 0.7, L.shelf + 1.35, z, 1.35, g, { yaw: Math.PI / 2 });
+      const next = armOffer(b, id, 'next'), speed = armOffer(b, id, 'speed');
+      this.sign('Straight to the next', next.cost === null ? 'Yours' : credits(next.cost), x, L.y.next, z, 1.3, g, { yaw: Math.PI / 2 });
+      this.sign(speed.cost === null ? `${ARM_SPEEDS[b.arms[id].speed]} times as fast` : `Faster: ${ARM_SPEEDS[b.arms[id].speed + 1]} times`, speed.cost === null ? 'The best' : credits(speed.cost), x, L.y.speed, z, 1.3, g, { yaw: Math.PI / 2 });
+    });
     const j = jetsOffer(b);
     this.sign('Mule jets', j.cost === null ? 'The best' : credits(j.cost), MULE_AT.x, 2.6, MULE_AT.z, 1.7, g, { yaw: 0.7, hung: true });
     const full = Math.ceil(Math.min(1, this.host.cargoKg() / herFrame(b.her).hold) * this.herModel.boxes.length - 1e-6);
@@ -880,6 +905,7 @@ export class Bay {
       case 'item': return itemOffer(b, t.id);
       case 'machine': return machineOffer(b, t.id);
       case 'jets': return jetsOffer(b);
+      case 'arm': return armOffer(b, t.id, t.what);
       case 'her': return herOffer(b, t.part);
       case 'part': return partOffer(b, this.bench().n, t.part);
       default: return null;
@@ -1095,7 +1121,7 @@ export class Bay {
       if (!t.part) return `<b>${esc(o?.name ?? SHIPS[s.id].name)}</b>${o ? `<p>${esc(o.about)}</p>` : bars(shipSpec(s.id, s.parts))}${does}`;
       return `<b>${esc(PARTS[t.part].name)}</b>${pips(s.parts[t.part as PartId], PARTS[t.part].cost.length)}<p>${esc(o!.about)}</p>${does}`;
     }
-    const p = t.kind === 'part' ? pips(this.bench().parts[t.part], PARTS[t.part].cost.length) : t.kind === 'her' ? pips(b.her[t.part], HER_PARTS[t.part].cost.length) : t.kind === 'jets' ? pips(b.jets, 3) : '';
+    const p = t.kind === 'part' ? pips(this.bench().parts[t.part], PARTS[t.part].cost.length) : t.kind === 'her' ? pips(b.her[t.part], HER_PARTS[t.part].cost.length) : t.kind === 'jets' ? pips(b.jets, 3) : t.kind === 'arm' ? pips(b.arms[t.id][t.what], ARM_PRICES[t.id][t.what].length) : '';
     return `<b>${esc(o!.name)}</b>${p}<p>${esc(o!.about)}</p>${does}`;
   }
 }

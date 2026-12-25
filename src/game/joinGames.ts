@@ -1,4 +1,4 @@
-import { NO_STEPS, SMALL_KIT } from '../data/prices';
+import { NO_ARMS, NO_STEPS, SMALL_KIT } from '../data/prices';
 import { TUNING as T } from '../data/tuning';
 import { DecorState } from '../decor/state';
 import type { PlanetData } from '../planetgen/generate';
@@ -47,7 +47,7 @@ export function newJourney(month = 0.5): JourneyRecord {
     v: 1, clock: 0, planet: null, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, shoulder: false, aboard: true, jet: 0, gear, crew,
     stores: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), locker: smallLocker(() => gear.newPack()),
     oxygen: new Oxygen(), shipAir: ShipAir.full(), ship, chargeSize: Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2),
-    voyage: null, station: new Cargo(Infinity), market, fleet: Fleet.start(), stock: SMALL_KIT(), her: NO_STEPS(), jets: 0, contracts: new Contracts(), memory: new Memory(), surveys: new Surveys(Math.floor(month * 1e9)), ended: null,
+    voyage: null, station: new Cargo(Infinity), market, fleet: Fleet.start(), stock: SMALL_KIT(), her: NO_STEPS(), jets: 0, arms: NO_ARMS(), contracts: new Contracts(), memory: new Memory(), surveys: new Surveys(Math.floor(month * 1e9)), ended: null,
   };
 }
 

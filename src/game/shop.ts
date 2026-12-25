@@ -1,6 +1,6 @@
 import { ITEMS, type ItemId } from '../data/items';
 import { BUILD_NAMES, type BuildKind } from '../data/modules';
-import { HER_PARTS, herFrame, ITEM_PRICES, JET_PRICES, MACHINE_PRICES, type HerPart, type HerSteps, type Kit } from '../data/prices';
+import { ARM_NAMES, ARM_PRICES, ARM_SPEEDS, HER_PARTS, herFrame, ITEM_PRICES, JET_PRICES, MACHINE_PRICES, type ArmId, type ArmStep, type ArmSteps, type HerPart, type HerSteps, type Kit } from '../data/prices';
 import { partCost, PARTS, rebuildCost, SHIPS, type PartId, type ShipId } from '../data/ships';
 import type { Cargo } from './cargo';
 import { isLaser, put } from './equipment';
@@ -15,6 +15,8 @@ export interface Buyer {
   stock: Kit;
   her: HerSteps;
   jets: number;
+  /** What was bought for each type of machine's arms. */
+  arms: ArmSteps;
   /** Where gear goes, and a number for a new battery pack. */
   locker: Cargo;
   newPack(): number;
@@ -61,6 +63,12 @@ export function itemOffer(b: Buyer, id: ItemId): Offer {
 }
 export const jetsOffer = (b: Buyer): Offer =>
   offer(b, b.jets < JET_PRICES.length ? `Mule jets ${b.jets + 1}` : 'Mule jets', 'For all your mules', JET_PRICES[b.jets] ?? null, () => b.jets++);
+/** The next step for all the arms of one type of machine (arm upgrades design). */
+export function armOffer(b: Buyer, id: ArmId, what: keyof ArmStep): Offer {
+  const had = b.arms[id][what], cost = ARM_PRICES[id][what][had] ?? null, speed = ARM_SPEEDS[had + (cost === null ? 0 : 1)];
+  const o = offer(b, `${ARM_NAMES[id]}: ${what === 'next' ? 'straight to the next' : `${speed} times as fast`}`, what === 'speed' ? 'Its arm works faster. For all you have' : id === 'extractor' || id === 'enricher' ? 'A quicker way to what lies close by. For all you have' : 'It no longer goes back first. For all you have', cost, () => b.arms[id][what]++);
+  return cost === null && what === 'next' ? { ...o, why: 'You have it' } : o;
+}
 export function herOffer(b: Buyer, part: HerPart): Offer {
   const p = HER_PARTS[part], l = b.her[part];
   return offer(b, p.cost.length === 1 || p.cost[l] === undefined ? p.name : `${p.name} ${l + 1}`, p.about, p.cost[l] ?? null, () => b.her[part]++);

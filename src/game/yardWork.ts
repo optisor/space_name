@@ -1,3 +1,4 @@
+import { ARM_SPEEDS, NO_ARMS, type ArmSteps } from '../data/prices';
 import { TUNING as T } from '../data/tuning';
 import { PLACED, placedMaterial, type BlockLookup, type BlockPos } from '../voxel/blocks';
 import type { Drop, Drops, Pickup } from '../voxel/drops';
@@ -10,6 +11,7 @@ import { padPart, toWorld, toYard, trayAt } from './yardPlace';
 
 /** The storage yards at work in the world (storage yard design): their belts, their blocks and their power. No Three.js. */
 
+const PLAIN = NO_ARMS();
 /** The claim a yard has on a drop in its hands for a moment: clear of the arms' keys. */
 const yardKey = (id: number): number => -1000 - id;
 
@@ -211,7 +213,7 @@ export class YardWork {
   }
 
   /** Moves every yard on by dt seconds, after the belts have moved. Whether anything a save keeps changed. */
-  step(dt: number, base: Base, net: BeltNet, drops: Pick<Drops, 'putHeld' | 'take'>, g: YardGround): boolean {
+  step(dt: number, base: Base, net: BeltNet, drops: Pick<Drops, 'putHeld' | 'take'>, g: YardGround, bought: Readonly<ArmSteps> = PLAIN): boolean {
     this.sync(base);
     if (!base.yards.size) return false;
     let dirty = false;
@@ -222,6 +224,9 @@ export class YardWork {
       if (site?.spec !== y.spec) this.sites.set(m.id, (site = new YardSite(m, y.spec)));
       site.world = g;
       const mode = base.setting(m.id, 'yard').mode, on = mode !== 'off', belts = yardBelts(base);
+      const had = bought[y.spec.crane ? 'railcrane' : 'yardarm'];
+      y.speed = ARM_SPEEDS[had.speed];
+      y.next = had.next > 0;
       y.step(dt, site, on, base.yardPowered(m.id));
       base.yardWants.set(m.id, on && y.wants && y.doing !== 'far');
       if (takesIn(mode)) this.takeIn(m.id, y, belts.ins, net, drops);

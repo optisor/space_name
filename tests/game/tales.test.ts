@@ -196,7 +196,7 @@ describe('the work of a story', () => {
     for (let i = 0; i < 3; i++) expect(c.take(offer(i), 0)).not.toBeNull();
     expect(c.on('moon-1001')).toHaveLength(5);
     expect(c.on('ice-1005').map((k) => k.story)).toEqual(['noor']);
-    const desk = openDesk(c, 1e8, { buyer: { market: j.market, fleet: j.fleet, stock: j.stock, her: j.her, jets: 0, locker: j.locker, newPack: () => 9 }, stores: [j.stores, j.station] });
+    const desk = openDesk(c, 1e8, { buyer: { market: j.market, fleet: j.fleet, stock: j.stock, her: j.her, jets: 0, arms: j.arms, locker: j.locker, newPack: () => 9 }, stores: [j.stores, j.station] });
     expect(desk.jobs).toHaveLength(3);
     const cards = jobCards(desk, pics).slice(3);
     expect(cards).toHaveLength(6);
