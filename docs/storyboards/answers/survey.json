@@ -1,0 +1,49 @@
+{
+  "board": "survey",
+  "answers": [
+    {
+      "question": "What should the report look like?",
+      "pick": "A",
+      "choice": "A. The ground cut open (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Does it say where on the world to look?",
+      "pick": "A",
+      "choice": "A. Only the deep and full one (recommended)",
+      "note": ""
+    },
+    {
+      "question": "How far can you trust it?",
+      "pick": "A",
+      "choice": "A. Honest chances, and it can miss things (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Where do you buy it?",
+      "pick": "C",
+      "choice": "C. At a screen in the bay",
+      "note": ""
+    },
+    {
+      "question": "When do you get the report?",
+      "pick": "B",
+      "choice": "B. All at once",
+      "note": ""
+    },
+    {
+      "question": "What should it cost?",
+      "pick": "A",
+      "choice": "A. Fair (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Does it change with what you find yourself?",
+      "pick": "A",
+      "choice": "A. Yes, your finds sharpen it (recommended)",
+      "note": ""
+    }
+  ],
+  "note": "Also the game should start with me having a 1k credits",
+  "sent": "2026-12-24T23:57:48.615Z"
+}

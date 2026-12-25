@@ -1,0 +1,43 @@
+{
+  "board": "geology",
+  "answers": [
+    {
+      "question": "What should the books teach?",
+      "pick": "C",
+      "choice": "C. Both",
+      "note": ""
+    },
+    {
+      "question": "How deep should a chapter go?",
+      "pick": "A",
+      "choice": "A. Short first, more if you want it (recommended)",
+      "note": ""
+    },
+    {
+      "question": "How do Earth and the game stand next to each other?",
+      "pick": "A",
+      "choice": "A. Two marked boxes on every page (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Do you get to practise?",
+      "pick": "A",
+      "choice": "A. Yes: exercises like the two above (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Where can you read?",
+      "pick": "C",
+      "choice": "C. Only in the library",
+      "note": ""
+    },
+    {
+      "question": "What about the rock in front of you?",
+      "pick": "B",
+      "choice": "B. You look it up yourself",
+      "note": "the books do not come with you, ether you know what to search for or you dont"
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-25T08:03:53.131Z"
+}
