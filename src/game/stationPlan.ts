@@ -2,6 +2,7 @@ import { HANGING, MAPS, CASES, RING, ROOMS, STREET, type Face, type RoomData, ty
 import { HALLWAY, homeAt, HOMES } from '../data/homes';
 import { HER_PARTS, type HerPart } from '../data/prices';
 import { PART_IDS } from '../data/ships';
+import { TUNING } from '../data/tuning';
 import { HALL, type BayPlan, type Post, type Rect, type Target, type Thing } from './bayPlan';
 
 /**
@@ -69,6 +70,21 @@ export const HOLO = { u: 0, v: 5.4, r: 1.15 } as const;
 export const PART_SPOTS = PART_IDS.map((part, i) => ({ part, u: -7.35, v: 1.9 + i * 1.95 }));
 export const HER_SPOTS = (Object.keys(HER_PARTS) as HerPart[]).map((part, i) => ({ part, u: 7.2, v: 1.5 + i * 2.1 }));
 
+/** Where ore is sold: the scales on the trader's counter. And where ground surveys are, at the back of the library. */
+export const DESK_AT = { u: -2.4, v: 7.4 } as const;
+export const SURVEY_AT = { u: 0, v: 10.1 } as const;
+/**
+ * The board of work on the trading post's wall to the right of who comes in, four cards in a row and two rows; and your
+ * own on the wall across from it. `v`: where the first card of a row begins, for one who reads it.
+ */
+export const BOARD = { w: 1.36, h: 1.68, gap: 0.12, y: [3.05, 1.25], card: { u: -6.42, v: 6.8, dir: -1, row: 4 }, job: { u: 6.42, v: 2.1, dir: 1, row: 2 } } as const;
+/** Where the middle of a card is: one to take, or one of yours. */
+export const cardSpot = (kind: 'card' | 'job', n: number): { u: number; v: number; y: number } => {
+  const B = BOARD, k = B[kind];
+  return { u: k.u, v: k.v + k.dir * (B.w / 2 + (n % k.row) * (B.w + B.gap)), y: B.y[Math.floor(n / k.row)] };
+};
+export const CARDS = { card: TUNING.contracts.needs.length, job: TUNING.contracts.most } as const;
+
 function solidsOf(things: readonly Stand[], at: (t: Stand) => Flat): { rects: Rect[]; posts: Post[] } {
   const rects: Rect[] = [], posts: Post[] = [];
   for (const t of things) {
@@ -127,12 +143,22 @@ function roomZone(r: RoomData, open: ReadonlySet<string>): Zone {
   if (r.id === 'council') seen({ kind: 'laws' }, 4.6, 10.8, 2.3, 0.2, 0.9, 3.3, 5);
   if (r.id === 'library') for (const v of CASES) seen({ kind: 'cases' }, 6.3, v, 0.5, 0.65, 0.6, 1.7, 4);
   if (r.id === 'library') {
-    for (const u of [-4.6, 0, 4.6]) seen({ kind: 'books' }, u, 10.6, 2.1, 0.35, 0.3, 2.4, 4);
+    for (const u of [-4.6, 4.6]) seen({ kind: 'books' }, u, 10.6, 2.1, 0.35, 0.3, 2.4, 4);
+    seen({ kind: 'survey' }, SURVEY_AT.u, SURVEY_AT.v, 1.6, 0.6, 0, 2.4, 4);
+    const p = inRoom(r, SURVEY_AT.u, SURVEY_AT.v);
+    rects.push(rectOf(p.x, p.z, 1.6, 0.6));
     seen({ kind: 'books' }, -6.6, 5.4, 0.35, 4.3, 0.3, 2.4, 3);
   }
   if (r.id === 'theatre') seen({ kind: 'stage' }, 0, 12.1, 5.6, 1.7, 0, 4.5, 14);
   if (r.id === 'baths') seen({ kind: 'pool' }, 0, 7.6, 4.2, 3.7, 0, 0.6, 9);
-  if (r.id === 'trade') seen({ kind: 'counter' }, 0, 4.9, 3.5, 1, 0.6, 2, 4.5);
+  if (r.id === 'trade') {
+    seen({ kind: 'desk' }, DESK_AT.u, DESK_AT.v, 1.1, 0.5, 0.3, 2.3, 4.5);
+    seen({ kind: 'counter' }, 1.15, 7.9, 2.35, 1, 0.6, 2, 4.5);
+    for (const kind of ['card', 'job'] as const) for (let n = 0; n < CARDS[kind]; n++) {
+      const c = cardSpot(kind, n);
+      seen(kind === 'card' ? { kind, slot: n } : { kind, n }, c.u, c.v, 0.06, BOARD.w / 2, c.y - BOARD.h / 2, c.y + BOARD.h / 2, 7);
+    }
+  }
   if (r.id === 'workshop') {
     seen({ kind: 'smith' }, 0, 9.7, 2.7, 1, 0.5, 2, 4.5);
     posts.push({ ...inRoom(r, HOLO.u, HOLO.v), r: HOLO.r });

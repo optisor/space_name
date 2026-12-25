@@ -17,21 +17,33 @@ market.
 | Kinds | Goods, building, and rescue |
 | Time | Plenty of it; late work pays less, never nothing |
 | Stars | On time earns one, dropping loses one; more stars open bigger, better paid work |
-| At once | Up to three, "as long as they are all on the same planet" |
+| At once | Up to three, "as long as they are all on the same planet" (building and rescue; goods since come from anywhere) |
 | Pay | Mostly money, now and then a thing |
 
 People and more rooms are a later feature. Everything the answers don't settle is a ruling, open to change.
 
 ## The board
 
-- It hangs on the wall beside the door: eight cards, and three places for what you have taken on.
-- A card is a picture: the thing, how much, the world, the pay, the time and the stars it needs.
-- E takes a card. E at one you have hands it over when it is done. X gives it up, and asks for a second press.
+- It hangs in the trading post, on the right as you come in: eight cards. What you have taken on hangs across from it,
+  three places and your stars. (Until 2026-12-25 it was in the bay.)
+- A card is a picture: the thing, how much, the pay, the time and the stars it needs. It never says where: "a customer
+  does not care where it comes from".
+- E opens a card, as below.
 - Each place gets a new card every hour of play, not all at the same moment. The cards follow from the journey and its
   clock alone, so they are the same after a reload.
 - The first place always has a small load of common ore that lies on the surface of a near world. When it is taken, a
   new one hangs there at once. So there is always work for someone with nothing.
 - Half of the cards name the same world for some hours, or three at once on one world would hardly ever come together.
+
+## Opening a card
+
+The user, 2026-12-25: "when I select a contract it needs to open to show me more details and as me if i want to take it".
+
+- It shows who asks and why, all they need with pictures and how much of it you have, the time, the pay and the stars.
+  Then it asks: yes, or not now.
+- Goods name no world, here or anywhere else. Building and rescue say where, for they cannot be done without it.
+- One of yours opens too: hand it over, or give it up, which asks once more.
+- Goods come from any world, so they do not count for "all on one world". They are on your list wherever you are.
 
 ## Goods
 

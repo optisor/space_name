@@ -60,6 +60,6 @@ export function newsNow(f: NewsFrom): News[] {
   const bill = f.laws?.bill(f.clock), turn = f.laws?.turn(f.clock) ?? 0;
   if (bill && f.laws) add('bill', `${turn}`, { law: lawName(bill.law), when: near(f.laws.left(f.clock)) }, 1.15);
   for (const l of f.laws?.inForce(f.clock) ?? []) if (turn - l.from < 3) add('law', `${l.kind}.${l.ore}.${l.from}`, { law: lawName(l) }, 0.8);
-  for (const c of f.cards) if (c && c.stars <= f.stars) add('card', c.id, { work: workName(c.work).replace(/^A /, 'a ').replace(/^(Solar|Lit)/, (s) => `a ${s.toLowerCase()}`), world: theWorld(c.world), pay: c.thing ? thingName(c.thing).toLowerCase() : credits(c.cr) }, 0.5 + c.stars * 0.1);
+  for (const c of f.cards) if (c && c.stars <= f.stars) add('card', c.id, { work: workName(c.work).replace(/^A /, 'a ').replace(/^(Solar|Lit)/, (s) => `a ${s.toLowerCase()}`), pay: c.thing ? thingName(c.thing).toLowerCase() : credits(c.cr) }, 0.5 + c.stars * 0.1);
   return out.sort((a, b) => b.weight - a.weight).map(({ kind, key, words }) => ({ kind, key, words }));
 }

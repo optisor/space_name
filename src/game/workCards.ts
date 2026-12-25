@@ -1,7 +1,7 @@
 import type { ItemId } from '../data/items';
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import { STATION_ID, bodyOf, makeBodies } from '../space/system';
-import { itemOf, jobName, thingName, timeText, workName, type Job, type Offer, type Thing, type Work, type WorkDesk } from './contracts';
+import { hasPlace, itemOf, jobName, thingName, timeText, workName, type Job, type Offer, type Thing, type Work, type WorkDesk } from './contracts';
 import type { BlockIcons, BuildIcons, Icons, OreIcons } from './itemIcons';
 import { credits } from './trade';
 
@@ -56,7 +56,7 @@ function image(src: string): Promise<HTMLImageElement | null> {
 /** The last drawing asked of each canvas: one whose pictures load late never covers a newer one. */
 const latest = new WeakMap<HTMLCanvasElement, CardFace>();
 
-/** Draws a card: the thing large, then how much, where, the pay, the time and the stars. */
+/** Draws a card: the thing large, then how much, the pay, the time and the stars. Not where: that is no matter of who asks. */
 export async function drawCard(c: HTMLCanvasElement, f: CardFace, pics: WorkPictures): Promise<void> {
   latest.set(c, f);
   const o = f.kind === 'offer' ? f.offer : f.job, [pic, prize] = await Promise.all([image(workPicture(o.work, pics)), image(o.thing ? thingPicture(o.thing, pics) : '')]);
@@ -86,23 +86,11 @@ export async function drawCard(c: HTMLCanvasElement, f: CardFace, pics: WorkPict
     g.drawImage(pic, w / 2 - (pic.width * s) / 2, 148 - (pic.height * s) / 2, pic.width * s, pic.height * s);
   }
   const label = workName(o.work);
-  text(label.charAt(0).toUpperCase() + label.slice(1), w / 2, 268, 38, '#ffffff');
-  // The world as a small ball beside its name.
-  const [c0, c1, c2] = worldColours(o.world), name = worldName(o.world);
-  g.font = "600 27px 'Work Sans', system-ui, sans-serif";
-  const nameW = Math.min(280, g.measureText(name).width), bx = w / 2 - nameW / 2 - 14, ball = g.createRadialGradient(bx - 6, 306, 2, bx, 312, 17);
-  ball.addColorStop(0, css(c2 ?? 0x999999));
-  ball.addColorStop(0.6, css(c1 ?? 0x777777));
-  ball.addColorStop(1, css(c0 ?? 0x333333));
-  g.fillStyle = ball;
-  g.beginPath();
-  g.arc(bx, 312, 16, 0, Math.PI * 2);
-  g.fill();
-  text(name, w / 2 + 12, 313, 27, '#cdd5e4', 'center', 600, 280);
+  text(label.charAt(0).toUpperCase() + label.slice(1), w / 2, 278, 40, '#ffffff');
   if (o.thing && !late) {
-    if (prize) g.drawImage(prize, 40, 336, 60, 60);
-    text(thingName(o.thing), prize ? w / 2 + 36 : w / 2, 366, 30, '#ffd27a', 'center', 700, prize ? 240 : w - 40);
-  } else text(credits(f.kind === 'job' ? f.cr : o.cr), w / 2, 366, 44, late ? '#ffb06a' : '#ffd27a');
+    if (prize) g.drawImage(prize, 40, 316, 60, 60);
+    text(thingName(o.thing), prize ? w / 2 + 36 : w / 2, 346, 30, '#ffd27a', 'center', 700, prize ? 240 : w - 40);
+  } else text(credits(f.kind === 'job' ? f.cr : o.cr), w / 2, 346, 44, late ? '#ffb06a' : '#ffd27a');
   if (f.kind === 'offer') {
     text(timeText(o.time), 26, 432, 27, '#cdd5e4', 'left', 600, 180);
     if (o.stars) text('★'.repeat(o.stars), w - 26, 432, 30, shut ? '#ff8a8a' : '#ffd24f', 'right', 700, 180);
@@ -120,15 +108,15 @@ export async function drawCard(c: HTMLCanvasElement, f: CardFace, pics: WorkPict
 }
 
 /** Work of yours as the screens aboard her and at the station show it. */
-export interface JobCard { picture: string; name: string; world: string; line: string; time: string; state: 'open' | 'ready' | 'late' }
+export interface JobCard { picture: string; name: string; /** Where it is; '' for goods. */ world: string; line: string; time: string; state: 'open' | 'ready' | 'late' }
 export const jobCards = (d: WorkDesk, p: WorkPictures): JobCard[] => [
   ...d.jobs.map(({ job, missing, left }): JobCard => ({
-    picture: workPicture(job.work, p), name: jobName(job), world: worldName(job.world), line: missing ?? 'Ready to hand over',
+    picture: workPicture(job.work, p), name: jobName(job), world: hasPlace(job.work) ? worldName(job.world) : '', line: missing ?? 'Ready to hand over',
     time: left < 0 ? 'Late' : `${timeText(left)} left`, state: missing ? (left < 0 ? 'late' : 'open') : 'ready',
   })),
   ...d.tales.map(({ job, missing }): JobCard => ({ picture: workPicture(job.work, p), name: jobName(job), world: worldName(job.world), line: missing ?? `Go and tell ${job.who}`, time: 'No hurry', state: missing ? 'open' : 'ready' })),
 ];
-export const jobsHtml = (list: readonly JobCard[]): string => list.map((c) => `<div class="job-card ${c.state}">${c.picture ? `<img src="${c.picture}" alt="">` : ''}<b>${c.name}</b><small>${c.world} · ${c.time}</small><small>${c.line}</small></div>`).join('');
+export const jobsHtml = (list: readonly JobCard[]): string => list.map((c) => `<div class="job-card ${c.state}">${c.picture ? `<img src="${c.picture}" alt="">` : ''}<b>${c.name}</b><small>${c.world ? `${c.world} · ` : ''}${c.time}</small><small>${c.line}</small></div>`).join('');
 
 /** A line for the plate under the cross-hair. */
 export const payText = (o: Offer): string => (o.thing ? thingName(o.thing) : credits(o.cr));

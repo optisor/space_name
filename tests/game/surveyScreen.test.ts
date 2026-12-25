@@ -4,7 +4,6 @@ import { GROUND } from '../../src/data/ground';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
 import { newJourney } from '../../src/game/joinGames';
 import { surveyed, Surveys } from '../../src/game/groundSurvey';
-import { DESK_AT, HALL, lookedAt, planBay, stepIn, SURVEY_AT } from '../../src/game/bayPlan';
 import { cutPicture, placeSpots, SurveyScreen, type SurveyHost } from '../../src/game/surveyScreen';
 
 const pictures = { blocks: {}, ores: {}, items: {} } as unknown as SurveyHost['pictures'];
@@ -74,20 +73,6 @@ describe('the survey screen', () => {
       // No two names on top of each other.
       for (let i = 0; i < at.length; i++) for (let k = 0; k < i; k++) expect(Math.abs(at[i].x - at[k].x) > 85 || Math.abs(at[i].name - at[k].name) > 40, `${g.id} ${d} ${seed}`).toBe(true);
     }
-  });
-});
-
-describe('the survey desk', () => {
-  it('stands apart from the other desk, is walked up to and found by looking at it', () => {
-    const plan = planBay([]);
-    expect(SURVEY_AT.x - DESK_AT.x).toBeGreaterThan(4.5);
-    const at = { x: SURVEY_AT.x, z: 8 };
-    stepIn(plan, at, 0, 10);
-    expect(at.x).toBeCloseTo(SURVEY_AT.x, 1);
-    expect(at.z).toBeLessThan(SURVEY_AT.z - 0.6);
-    expect(at.z).toBeGreaterThan(SURVEY_AT.z - 2.5);
-    expect(lookedAt(plan.targets, [at.x, 1.65, at.z], [0, 0, 1])?.thing.kind).toBe('survey');
-    expect(SURVEY_AT.z + 0.6).toBeLessThan(HALL.z1);
   });
 });
 

@@ -11,7 +11,7 @@ a geologist thinks so. It is never a list of what is there. Storyboard: `docs/st
 | The report | The ground cut open, with a list beside it: chance, depth, clues |
 | Where to look | Only the deep and full one marks wide areas on the map: a place to start, not a point to dig |
 | Trust | Honest chances (65% is there about 65 times in 100), and it can miss things; the deeper one misses less |
-| Where | At a screen in the bay |
+| Where | At a screen in the bay; since 2026-12-25 at the back of the library, at the user's word |
 | When | At once: pay and read |
 | Price | 250, 1,200 and 5,000 cr |
 | Your own finds | They sharpen it: the right rock raises a chance, the ore itself makes it "found", long digging without it lowers it |

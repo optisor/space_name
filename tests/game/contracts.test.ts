@@ -5,6 +5,7 @@ import { WORLDS } from '../../src/data/worlds';
 import { bodyOf, makeBodies } from '../../src/space/system';
 import { Cargo } from '../../src/game/cargo';
 import { Contracts, haveKg, itemOf, openDesk, payShare, workAbout, workName, type Client, type Offer, type Work } from '../../src/game/contracts';
+import { needsOf } from '../../src/game/contractScreen';
 import { jobCards, jobsHtml, type WorkPictures } from '../../src/game/workCards';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
 import { newJourney } from '../../src/game/joinGames';
@@ -109,17 +110,32 @@ describe('the board', () => {
 });
 
 describe('taking work on', () => {
-  it('takes three, all on one world, with the stars for it', () => {
+  it('takes three, with the stars for it', () => {
     const c = new Contracts();
     expect(c.refusal(card({ stars: 1 }))).toBe('Needs 1 star');
     expect(c.take(card({ stars: 1 }), 0)).toBeNull();
     expect(c.take(card(), 0)).not.toBeNull();
     expect(c.take(card(), 0)).toBeNull();
-    expect(c.refusal(card({ id: '2-0-0', world: 'ice-1005' }))).toBe('Your work is on another world');
-    c.take(card({ id: '2-0-0' }), 0);
+    // Goods may come from anywhere, so where they lie is no matter.
+    c.take(card({ id: '2-0-0', world: 'ice-1005' }), 0);
     c.take(card({ id: '3-0-0' }), 0);
     expect(c.jobs).toHaveLength(3);
     expect(c.take(card({ id: '4-0-0' }), 0)).toBeNull();
+  });
+
+  it('keeps building and rescue on one world, and goods apart from them', () => {
+    const c = new Contracts(), field: Work = { kind: 'field', solar: 1, battery: 1 };
+    c.take(card(), 0);
+    expect(c.take(card({ id: '2-0-0', world: 'ice-1005', work: field }), 0)).not.toBeNull();
+    expect(c.refusal(card({ id: '3-0-0', work: { kind: 'miner' } }))).toBe('Your building and rescue work is on another world');
+    expect(c.refusal(card({ id: '3-0-0', world: 'ice-1005', work: { kind: 'miner' } }))).toBeNull();
+    // Goods are on your list on every world, the field only on its own.
+    expect(c.on('ice-1005').map((j) => j.id)).toEqual(['1-0-0', '2-0-0']);
+    expect(c.on('storm-8').map((j) => j.id)).toEqual(['1-0-0']);
+    expect(c.on(null)).toEqual([]);
+    expect(Contracts.fromJSON(JSON.parse(JSON.stringify(c))).jobs).toEqual(c.jobs);
+    c.jobs[0].work = { kind: 'miner' };
+    expect(() => Contracts.fromJSON(JSON.parse(JSON.stringify(c)))).toThrow('Contracts are corrupt');
   });
 
   it('pays all of it on time, then evenly down to a half', () => {
@@ -228,13 +244,23 @@ describe('the save', () => {
   });
 });
 
+describe('a card, opened', () => {
+  const pics = { blocks: {}, ores: { iron: 'iron.png' }, items: {}, builds: { solar: 'solar.png', battery: 'battery.png', polelamp: 'lamp.png' }, wreck: 'wreck.png', miner: 'miner.png', pad: 'pad.png' } as unknown as WorkPictures;
+  it('says for every kind what is needed, with a picture, and how much of it you have', () => {
+    const h = { pictures: pics, have: () => 2500, machines: () => 1 };
+    expect(needsOf({ kind: 'goods', good: 'iron', kg: 5000 }, h)).toEqual([{ picture: 'iron.png', text: '5 t of iron', have: 'You have 2.5 t', share: 0.5 }]);
+    expect(needsOf({ kind: 'field', solar: 4, battery: 1 }, h).map((n) => [n.picture, n.share])).toEqual([['solar.png', 0.25], ['battery.png', 1]]);
+    for (const { o } of cards()) for (const n of needsOf(o.work, h)) expect(`${n.text}${n.have}`).not.toMatch(/undefined|NaN/);
+  });
+});
+
 describe('your work on the screens', () => {
-  it('shows a picture, the world, what is missing and the time left', () => {
+  it('shows a picture, what is missing and the time left, and the world only where it matters', () => {
     const c = new Contracts(), pics = { blocks: {}, ores: { iron: 'iron.png' }, items: {}, builds: { solar: 'solar.png' }, wreck: 'wreck.png', miner: 'miner.png', pad: 'pad.png' } as unknown as WorkPictures;
     c.take(card({ time: 3600 }), 0);
     c.take(card({ id: '1-1-0', work: { kind: 'miner' }, time: 60 }), 0);
     const hold = new Cargo(1e6), at = (clock: number) => jobCards(openDesk(c, clock, { buyer: buyerOf(), stores: [hold] } as unknown as Client), pics);
-    expect(at(0)).toMatchObject([{ picture: 'iron.png', world: 'Calm moon', time: '1 h 00 min left', state: 'open' }, { picture: 'miner.png', name: 'A stranded miner', state: 'open' }]);
+    expect(at(0)).toMatchObject([{ picture: 'iron.png', world: '', time: '1 h 00 min left', state: 'open' }, { picture: 'miner.png', world: 'Calm moon', name: 'A stranded miner', state: 'open' }]);
     lumps(hold, 'iron', 10, 500);
     expect(at(120)).toMatchObject([{ line: 'Ready to hand over', state: 'ready' }, { time: 'Late', state: 'late' }]);
     expect(jobsHtml(at(120))).toContain('iron.png');

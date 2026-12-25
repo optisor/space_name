@@ -31,8 +31,8 @@ Everything the answers don't settle is a ruling, open to change.
 
 ## The places
 
-- **Bay:** as now: ships, gear, machines, the board of work.
-- **Trade:** the trader buys ore and goods at the day's prices. The bay's desk stays.
+- **Bay:** ships, gear, machines.
+- **Trade:** the trader and the scales buy ore and goods at the day's prices. The board of work hangs here.
 - **Workshop:** the mechanic's shop for ship parts and the mothership's steps, the same offers as in the bay.
 - **Bar:** people with time to talk, crew for hire, work that is not on the board.
 - **Clinic:** treats hurt crew for money.

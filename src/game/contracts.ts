@@ -48,6 +48,8 @@ export interface Job extends Offer {
 }
 
 /** What a good is in the stores aboard and at the station. */
+/** Whether it is tied to a place on its world. Goods are not: whoever asks for them does not care where they come from. */
+export const hasPlace = (w: Work): boolean => w.kind !== 'goods';
 const MADE: Partial<Record<Good, number>> = { brick: BRICK, glass: GLASS, cutStone: CUT_STONE };
 export function itemOf(good: Good, ores: readonly string[] = STORE_ORES): ItemKind {
   const m = MADE[good];
@@ -199,7 +201,7 @@ export class Contracts {
   refusal(o: Offer): string | null {
     if (this.stars < o.stars) return `Needs ${o.stars} star${o.stars > 1 ? 's' : ''}`;
     if (this.jobs.length >= C.most) return `You have ${C.most} already`;
-    if (this.jobs.some((j) => j.world !== o.world)) return 'Your work is on another world';
+    if (hasPlace(o.work) && this.jobs.some((j) => hasPlace(j.work) && j.world !== o.world)) return 'Your building and rescue work is on another world';
     return null;
   }
 
@@ -279,9 +281,9 @@ export class Contracts {
     return this.jobs.some((j) => j.id === id) || this.tales.some((j) => j.id === id);
   }
 
-  /** All that is yours to do on a world, the board's first. */
+  /** All that is yours to do on a world, the board's first; goods may come from any. */
   on(world: string | null): Job[] {
-    return [...this.jobs, ...this.tales.filter((j) => !j.off)].filter((j) => j.world === world);
+    return [...this.jobs, ...this.tales.filter((j) => !j.off)].filter((j) => j.world === world || (world !== null && !j.story && !hasPlace(j.work)));
   }
 
   toJSON(): unknown {
@@ -302,7 +304,7 @@ export class Contracts {
       c.tales = o.tales.map(taleOf);
       if (new Set(c.tales.map((j) => j.id)).size !== c.tales.length) throw bad();
     }
-    if (new Set(c.jobs.map((j) => j.id)).size !== c.jobs.length || new Set(c.jobs.map((j) => j.world)).size > 1) throw bad();
+    if (new Set(c.jobs.map((j) => j.id)).size !== c.jobs.length || new Set(c.jobs.filter((j) => hasPlace(j.work)).map((j) => j.world)).size > 1) throw bad();
     c.gone = o.gone.map(cardId);
     return c;
   }

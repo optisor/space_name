@@ -52,7 +52,7 @@ export const NAMED: readonly Named[] = [
   { id: 'noor', name: 'Dr Noor Aziz', role: 'Doctor', hello: 'You are walking, so it can wait. Mind your air down there.', home: 'homes2', day: [[7.5, 'clinic-desk'], [18, 'noodles-2'], [19, 'bench--49'], [21, 'home']], looks: { cloth: 0xe9eef2, trim: 0x7fc8c0, skin: S.olive, hair: H.black, style: 'bun', coat: true, tall: 0.97, age: 0.5, glasses: true } },
   { id: 'lena', name: 'Lena Fuchs', role: 'Nurse', hello: 'The beds are empty tonight. I like it that way.', home: 'homes2', day: [[5, 'home'], [13, 'clinic-beds']], looks: { cloth: 0x7fc8c0, trim: 0xe6edf3, skin: S.light, hair: H.brown, style: 'long', tall: 0.95, age: 0.2 } },
   { id: 'pip', name: 'Pip Larsen', role: 'Dock hand', hello: 'Yours is the one on the yellow pad. I kept the feet clean.', home: 'homes1', day: [[6, 'bay-hand'], [12, 'noodles-1'], [13, 'bay-hand'], [17, 'bar-chair-1'], [22, 'home']], looks: { cloth: 0xc98a32, trim: 0x474e5a, skin: S.tan, hair: H.fair, style: 'cap', suit: 2, tall: 0.96, age: 0 } },
-  { id: 'viktor', name: 'Viktor Hale', role: 'Freight clerk', hello: 'Everything on the board is paid on delivery. Everything.', home: 'homes2', day: [[8, 'bay-board'], [18, 'bench-49'], [20, 'home']], looks: { cloth: 0x4a5a72, trim: 0x26343a, skin: S.light, hair: H.grey, style: 'short', coat: true, tall: 1.02, age: 0.75, glasses: true } },
+  { id: 'viktor', name: 'Viktor Hale', role: 'Freight clerk', hello: 'Everything on the board is paid on delivery. Everything.', home: 'homes2', day: [[8, 'work-board'], [18, 'bench-49'], [20, 'home']], looks: { cloth: 0x4a5a72, trim: 0x26343a, skin: S.light, hair: H.grey, style: 'short', coat: true, tall: 1.02, age: 0.75, glasses: true } },
   { id: 'juno', name: 'Juno Reyes', role: 'Pilot, between ships', hello: 'I have flown worse than what you came in on. Not much worse.', home: 'homes1', day: [[2, 'home'], [11, 'bay-window'], [15, 'bar-stool-5']], looks: { cloth: 0x35597a, trim: 0xe0702a, skin: S.brown, hair: H.black, style: 'curly', suit: 1, tall: 1, age: 0.3 } },
   { id: 'oskar', name: 'Oskar Lindqvist', role: 'Miner, retired', hello: 'Forty years of digging, and the best thing I found was this chair.', home: 'homes1', day: [[0, 'home'], [9, 'bench-70'], [12, 'bar-chair-5']], looks: { cloth: 0x7a6a58, trim: 0x3a2f28, skin: S.light, hair: H.white, style: 'bald', tall: 0.98, age: 1, beard: 2 } },
   { id: 'bea', name: 'Bea Tanaka', role: 'Noodles', hello: 'Hot, and with real onions. The gardens owe me.', home: 'homes2', day: [[8, 'noodle-cook'], [21.5, 'home']], looks: { cloth: 0x94464a, trim: 0x2d333c, skin: S.light, hair: H.black, style: 'bun', apron: 0xf0ead8, tall: 0.93, age: 0.65 } },
@@ -68,14 +68,15 @@ const pair = (name: string, side: Side, u: number, v = 1.25): Spot[] => [
   { id: `${name}-a`, zone: 'street', side, u: u - 0.45, v, to: [u + 0.45, v], doing: 'stand', talk: name }, { id: `${name}-b`, zone: 'street', side, u: u + 0.45, v, to: [u - 0.45, v], doing: 'stand', talk: name },
 ];
 const all: Spot[] = [
-  // The bay: u is its x, v from its street wall. Nobody stands before the board of work: you must see it.
-  { id: 'bay-hand', zone: 'bay', u: -13.5, v: 24.5, to: [-14.2, 26], doing: 'work' }, { id: 'bay-board', zone: 'bay', u: -3.3, v: 1.3, to: [-6, 0], doing: 'stand' }, { id: 'bay-window', zone: 'bay', u: 13, v: 35.2, to: [13, 40], doing: 'look' },
-  { id: 'bay-read', zone: 'bay', u: -14.9, v: 1.5, to: [-12, 0], doing: 'look' }, { id: 'bay-rack', zone: 'bay', u: -28.6, v: 9, to: [-32, 9], doing: 'look' }, { id: 'bay-crates', zone: 'bay', u: 28.2, v: 22, to: [32, 22], doing: 'work' },
+  // The bay: u is its x, v from its street wall.
+  { id: 'bay-hand', zone: 'bay', u: -13.5, v: 24.5, to: [-14.2, 26], doing: 'work' }, { id: 'bay-window', zone: 'bay', u: 13, v: 35.2, to: [13, 40], doing: 'look' },
+  { id: 'bay-rack', zone: 'bay', u: -28.6, v: 9, to: [-32, 9], doing: 'look' }, { id: 'bay-crates', zone: 'bay', u: 28.2, v: 22, to: [32, 22], doing: 'work' },
   { id: 'bay-glass', zone: 'bay', u: -13.4, v: 35.2, to: [-12, 40], doing: 'look' }, { id: 'bay-talk-a', zone: 'bay', u: 18.5, v: 2.4, to: [19.4, 2.6], doing: 'stand', talk: 'bay' }, { id: 'bay-talk-b', zone: 'bay', u: 19.5, v: 2.6, to: [18.5, 2.4], doing: 'stand', talk: 'bay' },
   // Your crew while you are docked, along the window.
   ...[16.5, 18.6, 20.7, -16.2, -18.3].map((u, i): Spot => ({ id: `crew-${i + 1}`, zone: 'bay', u, v: 35.2, to: [u, 40], doing: 'look', own: 'crew' })),
-  // Trade.
-  { id: 'trade-counter', zone: 'trade', u: -0.4, v: 5.45, to: [-0.4, 0], doing: 'lean' }, { id: 'trade-1', zone: 'trade', u: -2.3, v: 3.5, to: [-2.3, 6], doing: 'stand' }, { id: 'trade-2', zone: 'trade', u: 2.4, v: 3.55, to: [2, 6], doing: 'look' }, { id: 'trade-3', zone: 'trade', u: -4.7, v: 2, to: [-6, 1.8], doing: 'look' },
+  // Trade. Nobody stands before the board of work: you must see it.
+  { id: 'work-board', zone: 'trade', u: -5.5, v: 7.7, to: [0, 3], doing: 'stand' },
+  { id: 'trade-counter', zone: 'trade', u: -0.4, v: 8.45, to: [-0.4, 0], doing: 'lean' }, { id: 'trade-1', zone: 'trade', u: 1.1, v: 6.5, to: [1.1, 9], doing: 'stand' }, { id: 'trade-2', zone: 'trade', u: 2.8, v: 6.55, to: [2.4, 9], doing: 'look' }, { id: 'trade-3', zone: 'trade', u: 3.4, v: 1.5, to: [0, 11], doing: 'look' },
   // Workshop.
   { id: 'shop-counter', zone: 'workshop', u: 0.2, v: 10.3, to: [0.2, 0], doing: 'work' }, { id: 'shop-1', zone: 'workshop', u: -1.3, v: 3.9, to: [0, 5.4], doing: 'look', talk: 'shop' }, { id: 'shop-2', zone: 'workshop', u: 1.4, v: 6.8, to: [0, 5.4], doing: 'look', talk: 'shop' }, { id: 'shop-3', zone: 'workshop', u: 5.2, v: 4.6, to: [7.2, 4.6], doing: 'look' },
   // Bar.

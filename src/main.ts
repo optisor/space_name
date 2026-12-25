@@ -11,7 +11,7 @@ import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
 import { MAX_MULE_JETS } from './game/muleJets';
-import { Bay, type ListKind } from './game/bay';
+import { Bay, type CardDeeds, type ListKind } from './game/bay';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
 import type { DescentPlaces } from './game/descentMap';
@@ -37,7 +37,9 @@ import type { Shuttle } from './game/fleet';
 import { groundOf } from './data/ground';
 import { SurveyScreen, type SurveyHost } from './game/surveyScreen';
 import { NO_PARTS, shipSpec } from './data/ships';
-import { jobCards, type WorkPictures } from './game/workCards';
+import { haveKg } from './game/contracts';
+import { ContractScreen } from './game/contractScreen';
+import { jobCards, type CardFace, type WorkPictures } from './game/workCards';
 import { SpaceGame } from './space/spaceGame';
 import { bodyOf } from './space/system';
 
@@ -390,6 +392,7 @@ function station(note: string): void {
       wall: () => ({ stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
     });
     bay.onList = quickList;
+    bay.onWork = openContract;
     bay.onAway = () => void fly();
     menu.hidden = true;
     space?.hide();
@@ -454,6 +457,23 @@ function quickList(what: ListKind, note = ''): void {
   s.onBay = (board) => walkOn?.(board);
   s.onSurvey = () => quickList('survey');
   s.onLaws = () => quickList('laws');
+}
+/** A card of the board, opened in the trading post: what it asks, and whether you want it. */
+function openContract(f: CardFace, does: CardDeeds): void {
+  const s = new ContractScreen(menu, f, {
+    pictures: workPictures, money: session.market.money, stars: session.contracts.stars, machines: (k) => session.buyer().stock[k],
+    have: (w) => (w.kind === 'goods' ? haveKg(w.good, [session.loads.stores, session.station]) : 0),
+  });
+  const back = (note = '') => {
+    walkOn = null;
+    menu.hidden = true;
+    menu.classList.remove('clear');
+    bay?.resume(note);
+  };
+  walkOn = s.onBack = () => back();
+  s.onTake = () => back(does.take());
+  s.onHand = () => back(does.hand());
+  s.onDrop = () => back(does.drop());
 }
 const surveyHost = (worlds: string[]): SurveyHost => ({ surveys: session.surveys, worlds, money: () => session.market.money, open: async (id) => (await readPlanet(id)).p, pictures });
 /** The survey of the world you are at, to read; Esc or Tab goes back too. */

@@ -281,6 +281,34 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .library-page .clue { margin-top: 10px; }
 #menu .library-page .clue img, #menu .library-page .clue i { width: 40px; height: 40px; margin: 0; }
 #menu .library-page .clue.new img, #menu .library-page .clue.new i { opacity: 0.45; }
+/* One contract, opened (contracts design). */
+#menu .panel.contract { width: min(1080px, 97vw); background: rgba(13, 16, 26, 0.97); }
+#menu .contract .deal { display: grid; grid-template-columns: 240px 1fr 250px; gap: 26px; align-items: start; text-align: left; }
+#menu .contract .what { display: grid; place-items: center; height: 240px; background: #171b28; border: 1px solid #262c3d; border-radius: 14px; }
+#menu .contract .what img { width: 200px; height: 200px; object-fit: contain; }
+#menu .contract h2 { margin: 0 0 6px; font-size: 30px; }
+#menu .contract h3 { margin: 14px 0 6px; }
+#menu .contract .says { margin: 0; font-style: italic; color: #cdd5e4; }
+#menu .contract ul { margin: 0; padding: 0; list-style: none; }
+#menu .contract li { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+#menu .contract li img { width: 52px; height: 52px; object-fit: contain; }
+#menu .contract li > div { flex: 1; }
+#menu .contract li b, #menu .contract li small { display: block; }
+#menu .contract li small { color: #a9b0c2; }
+#menu .contract .have { display: block; height: 6px; margin-top: 5px; background: #262c3d; border-radius: 3px; }
+#menu .contract .have i { display: block; height: 100%; background: #4fd27a; border-radius: 3px; }
+#menu .contract .facts { display: grid; gap: 8px; }
+#menu .contract .facts > div { padding: 9px 12px; background: #12151f; border: 1px solid #262c3d; border-radius: 9px; }
+#menu .contract .facts small, #menu .contract .facts span { display: block; color: #a9b0c2; font-size: 12.5px; }
+#menu .contract .facts b { display: flex; gap: 8px; align-items: center; font-size: 18px; color: #ffd27a; }
+#menu .contract .facts img { width: 34px; height: 34px; object-fit: contain; }
+#menu .contract .ball { width: 20px; height: 20px; border-radius: 50%; }
+#menu .contract .ask { display: flex; gap: 12px; align-items: center; margin-top: 18px; padding-top: 14px; border-top: 1px solid #262c3d; }
+#menu .contract .ask p { flex: 1; margin: 0; font-size: 18px; font-weight: 600; text-align: left; }
+#menu .contract .ask button { width: auto; margin: 0; padding: 11px 22px; color: inherit; font: 600 15px 'Work Sans', system-ui, sans-serif; background: #22314a; border: 1px solid #3a4f74; border-radius: 9px; cursor: pointer; }
+#menu .contract .ask button.go { background: #1f7a4a; border-color: #4fd27a; }
+#menu .contract .ask button:disabled { opacity: 0.4; cursor: default; }
+
 /* The council's laws (council design). */
 #menu .panel.council { width: min(1240px, 98vw); }
 #menu .law-cols { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 22px; align-items: start; }

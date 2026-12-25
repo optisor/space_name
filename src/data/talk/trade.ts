@@ -219,7 +219,7 @@ export const viktor: PersonTalk = {
     } },
   ],
   news: { ask: 'Is anything good on the board?', none: 'Nothing for you today, to be honest. The board turns every hour. So look again.', says: { bill: 'The council votes {when}. The paper says: {law}. I have read all nine pages. You are welcome.', law: 'There is a new law: {law}. Everybody has complained to me already, so please don\'t.',
-    card: 'There is a card for {work}, on {world}. It pays {pay}. I read it. All of it.', near: 'The surveys are public, but nobody reads them. {ore} lies close under the ground on {world}. Page two.', far: 'For those who can dig deep: {ore}, on {world}. It is in the survey, page nine, small print.',
+    card: 'There is a card for {work}. It pays {pay}. I read it. All of it.', near: 'The surveys are public, but nobody reads them. {ore} lies close under the ground on {world}. Page two.', far: 'For those who can dig deep: {ore}, on {world}. It is in the survey, page nine, small print.',
   } },
   bye: ['Good day.', 'Until next time. I will make a note of it.', 'Safe flight. Strictly speaking, all flights should be.'],
 };

@@ -97,14 +97,13 @@ function hall(id: 'homes1' | 'homes2'): Stand[] {
 
 export const ROOMS: readonly RoomData[] = [
   {
-    id: 'trade', name: 'Trade', s: 16, side: 'far', w: 13, d: 8.5, h: 4, colour: 0xb8642c, light: 0xffd9a0,
+    id: 'trade', name: 'Trade', s: 16, side: 'far', w: 13, d: 11.5, h: 4.7, colour: 0xb8642c, light: 0xffd9a0,
     things: [
-      { kind: 'counter', u: 0, v: 4.4, w: 7, d: 0.9, c: 0xb8642c, top: 0x3a414c },
-      { kind: 'ores', u: 1.9, v: 4.4, w: 2.4 },
-      { kind: 'box', u: -2.4, v: 4.4, y: 1.08, w: 0.6, d: 0.5, h: 0.12, c: BRASS, soft: true }, { kind: 'box', u: -2.4, v: 4.4, y: 1.2, w: 0.08, d: 0.08, h: 0.5, c: STEEL, soft: true },
-      { kind: 'shelf', u: -3.4, v: 8, w: 4.6, face: 'out', goods: 'crates' }, { kind: 'shelf', u: 3.4, v: 8, w: 4.6, face: 'out', goods: 'crates' },
-      { kind: 'crate', u: -5.7, v: 1.2, c: 0x5f7d95 }, { kind: 'crate', u: -5.7, v: 2.3, c: 0xb8642c }, { kind: 'crate', u: -5.7, v: 1.7, y: 0.92, c: 0x8a7a3c },
-      { kind: 'crate', u: 5.8, v: 1.1, c: 0x8a7a3c }, { kind: 'crate', u: 5.8, v: 2.2, c: 0x5f7d95 }, { kind: 'plant', u: 5.9, v: 3.4 },
+      { kind: 'counter', u: 0, v: 7.4, w: 7, d: 0.9, c: 0xb8642c, top: 0x3a414c },
+      { kind: 'ores', u: 1.9, v: 7.4, w: 2.4 },
+      { kind: 'box', u: -2.4, v: 7.4, y: 1.08, w: 0.6, d: 0.5, h: 0.12, c: BRASS, soft: true }, { kind: 'box', u: -2.4, v: 7.4, y: 1.2, w: 0.08, d: 0.08, h: 0.5, c: STEEL, soft: true },
+      { kind: 'shelf', u: -3.4, v: 11, w: 4.6, face: 'out', goods: 'crates' }, { kind: 'shelf', u: 3.4, v: 11, w: 4.6, face: 'out', goods: 'crates' },
+      { kind: 'crate', u: -5.8, v: 9.6, c: 0x5f7d95 }, { kind: 'crate', u: -5.8, v: 9.6, y: 0.92, c: 0x8a7a3c }, { kind: 'crate', u: 5.8, v: 9.6, c: 0xb8642c }, { kind: 'plant', u: 5.9, v: 0.7 }, { kind: 'plant', u: 5.9, v: 6.6 },
     ],
   },
   {
@@ -203,7 +202,7 @@ export const ROOMS: readonly RoomData[] = [
   {
     id: 'library', name: 'Library', s: -128, side: 'near', w: 14, d: 11, h: 4.4, colour: BLUE, light: 0xffdca8,
     things: [
-      { kind: 'rug', u: 0, v: 5.4, w: 6, d: 4.6, c: 0x7a4a3a }, ...[-4.6, 0, 4.6].map((u): Stand => ({ kind: 'shelf', u, v: 10.7, w: 4.3, face: 'out', goods: 'books' })), ...[2.4, 5.4, 8.4].map((v): Stand => ({ kind: 'shelf', u: -6.7, v, w: 2.6, face: 'right', goods: 'books' })),
+      { kind: 'rug', u: 0, v: 5.4, w: 6, d: 4.6, c: 0x7a4a3a }, ...[-4.6, 4.6].map((u): Stand => ({ kind: 'shelf', u, v: 10.7, w: 4.3, face: 'out', goods: 'books' })), ...[2.4, 5.4, 8.4].map((v): Stand => ({ kind: 'shelf', u: -6.7, v, w: 2.6, face: 'right', goods: 'books' })),
       ...[-1.6, 1.9].flatMap((u): Stand[] => [{ kind: 'table', u, v: 5.4, r: 0.8, c: WOOD }, { kind: 'chair', u: u - 1.2, v: 5.4, face: 'right', c: 0x5d6b45 }, { kind: 'chair', u: u + 1.2, v: 5.4, face: 'left', c: 0x5d6b45 }]),
       { kind: 'lamp', u: -3.8, v: 9 }, { kind: 'lamp', u: 3.4, v: 9 },
       ...CASES.flatMap((v) => [box(6.3, v, 1, 1.3, 0.95, WOOD), box(6.3, v, 0.8, 1.1, 0.03, 0xfff1d8, 0.95, true), box(6.3, v, 0.9, 1.2, 0.03, 0xa9dcd6, 1.6), ...[-1, 1].flatMap((a) => [-1, 1].map((b) => box(6.3 + a * 0.43, v + b * 0.58, 0.03, 0.03, 0.62, BRASS, 0.98)))]),

@@ -87,7 +87,7 @@ describe('news', () => {
           const p = f.market.price({ kind: 'ore', slot: STORE_ORES.indexOf(idOf(w.ore)) + 1 }, f.clock, STORE_ORES);
           expect(Math.abs(Number(w.price.replace(/[^\d.]/g, '')) - p)).toBeLessThan(0.6);
         } else if (n.kind === 'near' || n.kind === 'far') expect(worldOf(w.world)[n.kind]).toContain(idOf(w.ore));
-        else if (n.kind === 'card') expect(f.cards.some((c) => c && theWorld(c.world) === w.world && w.work.toLowerCase().includes(workName(c.work).replace(/^A /, '').toLowerCase()))).toBe(true);
+        else if (n.kind === 'card') expect(f.cards.some((c) => c && w.work.toLowerCase().includes(workName(c.work).replace(/^A /, '').toLowerCase()))).toBe(true);
         else if (n.kind === 'storm' || n.kind === 'solar' || n.kind === 'fair') {
           const id = worldOf(w.world).id, sky = f.skies.get(id)!, at = f.clock + sky.offset, call = callsAhead(Weather.of(sky.seed, id.split('-')[0] as PlanetTypeId), at, 5400)[0], sun = spaceCall(sky.seed, 'solar', at, 5400);
           if (n.kind === 'storm') expect(WEATHER_NAMES[call.id].toLowerCase()).toBe(w.weather);
