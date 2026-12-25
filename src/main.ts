@@ -18,7 +18,7 @@ import type { DescentPlaces } from './game/descentMap';
 import { FlightHud } from './game/flightHud';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, shipPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
+import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, redrawSuitIcons, shipPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import { LiftPanel } from './game/liftPanel';
 import { PieceScreen } from './game/pieceScreen';
@@ -353,6 +353,17 @@ const workPictures: WorkPictures = {
   blocks: blockIcons, ores: oreIcons, items: icons, builds: buildIcons,
   wreck: drawn('A wreck', (s) => shipPicture(s, 'scout', NO_PARTS(), true, 256)), miner: drawn('A miner', (s) => minerPicture(s, 256)), pad: drawn('A pad', (s) => padPicture(s, 256)),
 };
+// The pictures with somebody in a suit, drawn before the real people came, are drawn again.
+onKit(() => {
+  if (!stage) return;
+  try {
+    redrawSuitIcons(stage, icons);
+    void iconImages(icons).then((images) => session.setIcons(images));
+  } catch (err) {
+    console.warn(`The suits' pictures could not be drawn again: ${errText(err)}`);
+  }
+  workPictures.miner = drawn('A miner', (s) => minerPicture(s, 256)) || workPictures.miner;
+});
 const myWork = () => jobCards(session.work(planetIds), workPictures);
 const shuttleCards = (): ShuttleCard[] => session.fleet.list.map((s) => {
   const spec = shipSpec(s.id, s.parts);

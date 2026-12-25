@@ -9,9 +9,9 @@ import { RING, ROOMS, SHUT } from '../data/station';
 import { TUNING as T } from '../data/tuning';
 import { buildMothership } from '../space/models';
 import { BOARD, cardSpot, CARDS, CRATES_AT, DESK_AT, DOOR, HALL, HER_AT, HER_Z, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
-import { buildFigure } from './figure';
 import { Input, moveInput } from './input';
 import { buildMachine } from './itemIcons';
+import { RackSuits } from './rackSuits';
 import { buildItem, disposeGeometry, ModelMaterials } from './itemModels';
 import { buildLander, buildWreck, setLegs } from './landerModel';
 import { buildMule } from './muleModel';
@@ -85,6 +85,7 @@ export class Bay {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(66, 1, 0.05, 900);
   private readonly mats = new ModelMaterials();
+  private readonly rack = new RackSuits(this.mats);
   private readonly sun: THREE.DirectionalLight;
   private readonly mule = buildMule();
   private readonly herModel = buildMothership();
@@ -161,7 +162,11 @@ export class Bay {
     s.add(this.hemi, this.model.root, this.crowdModel.root);
     // Here already: they are drawn from the first frame. Come later: their shaders are made ready first, the figures drawn meanwhile.
     let now = true;
-    onKit((k) => this.realPeople(k, now));
+    onKit((k) => {
+      this.realPeople(k, now);
+      // Come later, the rack and the cards were drawn without them.
+      if (!now) this.realSuits();
+    });
     now = false;
     this.sun = new THREE.DirectionalLight(0xfff2dd, 1.7);
     this.sun.position.set(12, 30, 18);
@@ -222,7 +227,9 @@ export class Bay {
   }
 
   /** Puts a model where it fills a box of `size` m, its underside at y. */
-  private fit(o: THREE.Object3D, size: number, x: number, y: number, z: number, to: THREE.Object3D = this.scene): void {
+  private fit(o: THREE.Object3D, size: number, x: number, y: number, z: number, to: THREE.Object3D = this.scene): THREE.Group {
+    // A skinned body's box is measured from its bones as they stand.
+    o.updateMatrixWorld(true);
     const b = new THREE.Box3().setFromObject(o), s = b.getSize(new THREE.Vector3()), k = Math.min(1.4, size / Math.max(s.x, s.y, s.z)), g = new THREE.Group();
     const c = b.getCenter(new THREE.Vector3());
     o.position.sub(new THREE.Vector3(c.x, b.min.y, c.z));
@@ -230,6 +237,7 @@ export class Bay {
     g.scale.setScalar(k);
     g.position.set(x, y, z);
     to.add(g);
+    return g;
   }
 
   private wares(): void {
@@ -237,11 +245,18 @@ export class Bay {
     for (const y of [...R.y, 2.8]) this.box(0.9, 0.06, len, R.x, y - 0.03, mid, 0x8a929e, { cast: true });
     for (let i = 0; i <= RACK.length; i++) this.box(0.9, 2.8, 0.05, R.x, 1.4, R.z + (i - 0.5) * R.step, 0x464d58);
     RACK.forEach((col, i) => col.forEach((id, j) => {
-      const suit = ITEMS[id].slot === 'suit', o = suit ? buildFigure({ suit: id }, this.mats).root : buildItem(id, this.mats)!, g = new THREE.Group();
-      g.add(o);
-      // Turned to the hall: models face −z.
-      o.rotation.y = suit ? -Math.PI / 2 : -Math.PI / 2 + 0.5;
-      this.fit(g, R.size, R.x + 0.05, R.y[j], R.z + i * R.step);
+      const suit = ITEMS[id].slot === 'suit';
+      const put = (o: THREE.Object3D) => {
+        const g = new THREE.Group();
+        g.add(o);
+        // Turned to the hall: models face −z.
+        o.rotation.y = suit ? -Math.PI / 2 : -Math.PI / 2 + 0.5;
+        const at = this.fit(g, R.size, R.x + 0.05, R.y[j], R.z + i * R.step);
+        at.traverse((c) => c instanceof THREE.Mesh && (c.castShadow = c.receiveShadow = true));
+        return at;
+      };
+      if (suit) this.rack.hang(id, put);
+      else put(buildItem(id, this.mats)!);
     }));
     const C = CRATES_AT;
     BUILD_KINDS.forEach((k, i) => {
@@ -670,6 +685,13 @@ export class Bay {
   private list(what: 'all' | 'trade'): void {
     this.hold();
     this.onList(what);
+  }
+
+  /** The suits on the rack in the real body, and the cards with their new pictures. */
+  private realSuits(): void {
+    this.rack.redraw();
+    this.showWork();
+    this.shadows = true;
   }
 
   /** The real people take the figures' place: at once, or once their shaders are ready. */

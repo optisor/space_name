@@ -11,6 +11,7 @@ import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
 import { buildBeltMetre, buildFork, buildUpBeltMetre } from './beltView';
 import { buildRailBundle, poseSample } from './yardModel';
+import { kitNow } from '../people/kitNow';
 import { BUILD_VIEW, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs } from './moduleModels';
 
 /**
@@ -94,7 +95,8 @@ export class Stage {
    */
   figure(look: Look, yaw: number, back: boolean, w: number, h: number): Record<SlotId, [number, number]> {
     const key = JSON.stringify(look);
-    if (this.fig?.key !== key) {
+    // Drawn before the real people came, it is built again.
+    if (this.fig?.key !== key || (!this.fig.f.rig && kitNow())) {
       if (this.fig) disposeFigure(this.fig.f);
       this.fig = { key, f: buildFigure(look, this.mats) };
     }
@@ -147,18 +149,27 @@ export async function iconImages(icons: Icons): Promise<Partial<Record<ItemId, H
   return out;
 }
 
-/** Every item's picture (a suit as a figure wearing only it), as data URLs. */
+/** An item's picture (a suit as a figure wearing only it), as a data URL. */
+function itemPicture(stage: Stage, id: ItemId): string {
+  const px = T.equip.iconPx, suit = ITEMS[id].slot === 'suit';
+  const fig = suit ? buildFigure({ suit: id }, stage.mats) : null, obj = fig ? fig.root : buildItem(id, stage.mats)!;
+  stage.shoot(obj, ICON_VIEW[iconView(id)], px, px, 28, suit ? 1.05 : 1.3);
+  const src = stage.canvas().toDataURL();
+  if (fig) disposeFigure(fig);
+  else disposeGeometry(obj);
+  return src;
+}
+
+/** Every item's picture. */
 export function makeIcons(stage: Stage): Icons {
-  const px = T.equip.iconPx, out = {} as Record<ItemId, string>;
-  for (const id of ITEM_IDS) {
-    const suit = ITEMS[id].slot === 'suit';
-    const fig = suit ? buildFigure({ suit: id }, stage.mats) : null, obj = fig ? fig.root : buildItem(id, stage.mats)!;
-    stage.shoot(obj, ICON_VIEW[iconView(id)], px, px, 28, suit ? 1.05 : 1.3);
-    out[id] = stage.canvas().toDataURL();
-    if (fig) disposeFigure(fig);
-    else disposeGeometry(obj);
-  }
+  const out = {} as Record<ItemId, string>;
+  for (const id of ITEM_IDS) out[id] = itemPicture(stage, id);
   return out;
+}
+
+/** The suits' pictures drawn again (the real people have come), into the same object, which the screens hold. */
+export function redrawSuitIcons(stage: Stage, icons: Icons): void {
+  for (const id of ITEM_IDS) if (ITEMS[id].slot === 'suit') (icons as Record<ItemId, string>)[id] = itemPicture(stage, id);
 }
 
 /** Every block's picture (base part 1b: the builder's cards, the HUD's chosen block), by material; none without WebGL. */

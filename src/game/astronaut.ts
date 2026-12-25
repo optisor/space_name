@@ -4,6 +4,7 @@ import type { Look } from './equipment';
 import { applyPose, buildFigure, disposeFigure, type Figure } from './figure';
 import { DEAD, Gait, newJoints, poseJoints, type PoseInput } from './figurePose';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
+import { onKit } from '../people/kitNow';
 
 type Add = (o: THREE.Object3D, key: string) => void;
 type Detach = (o: THREE.Object3D) => void;
@@ -20,6 +21,8 @@ export class Astronaut {
   figure: Figure | null = null;
   private key = '';
   private shown = true;
+  /** Takes back the wait for the real people. */
+  private off: (() => void) | null = null;
   private readonly gait = new Gait();
   private readonly joints = newJoints();
   private readonly pose: PoseInput = {
@@ -42,12 +45,29 @@ export class Astronaut {
     if (key === this.key && this.figure) return;
     this.key = key;
     this.drop();
+    this.build(look);
+    this.off ??= onKit(() => this.realBody());
+  }
+
+  private build(look: Look): Figure {
     const f = (this.figure = buildFigure(look, this.mats));
     f.root.traverse((c) => {
       if (c instanceof THREE.Mesh) c.castShadow = true;
     });
     f.root.visible = this.shown;
     this.add(f.root, KEY);
+    return f;
+  }
+
+  /** The real people have come: the same figure again with the real body, where and as it stood. */
+  private realBody(): void {
+    const old = this.figure;
+    if (!old || old.rig) return;
+    this.drop();
+    const f = this.build(old.look);
+    f.root.position.copy(old.root.position);
+    f.root.rotation.copy(old.root.rotation);
+    applyPose(f, this.joints);
   }
 
   update(dt: number, s: Readonly<FigureState>): void {
@@ -77,6 +97,8 @@ export class Astronaut {
   }
 
   dispose(): void {
+    this.off?.();
+    this.off = null;
     this.drop();
     this.key = '';
   }
@@ -97,6 +119,9 @@ export class BodyMarks {
   private marks: THREE.Object3D[] = [];
   /** The figures among the marks, by their root (freed with their real bodies). */
   private readonly figures = new Map<THREE.Object3D, Figure>();
+  /** What is drawn, to draw it again when the real people come; and what takes back that wait. */
+  private last: Parameters<BodyMarks['set']> = [[], null];
+  private off: (() => void) | null = null;
   private readonly column = new THREE.MeshBasicMaterial({ color: 0xff6a3d, transparent: true, opacity: 0.45, depthWrite: false });
   private readonly lamp = new THREE.MeshBasicMaterial({ color: 0xff8a5c });
 
@@ -105,6 +130,7 @@ export class BodyMarks {
   /** Redraws every body; x, y, z are the ground under it. */
   set(bodies: readonly { x: number; y: number; z: number; look: Look; onMule: boolean }[], bed: THREE.Object3D | null): void {
     this.clear();
+    this.last = [bodies, bed];
     const H = T.onFoot.bodyBeacon;
     for (const b of bodies) {
       if (b.onMule && !bed) continue;
@@ -131,9 +157,14 @@ export class BodyMarks {
       this.add(beacon, BEACON_KEY);
       this.marks.push(f.root, beacon);
     }
+    this.off ??= onKit(() => {
+      if ([...this.figures.values()].some((f) => !f.rig)) this.set(...this.last);
+    });
   }
 
   dispose(): void {
+    this.off?.();
+    this.off = null;
     this.clear();
     this.column.dispose();
     this.lamp.dispose();
