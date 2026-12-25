@@ -64,9 +64,10 @@ function limb(parent: THREE.Object3D, len: number, r0: number, r1: number, mat: 
  * a dark undersuit); every worn and held item is drawn from its own model.
  *
  * With the people kit the body is the pack's Astronaut in the suit's colours (low-poly people design), its bones
- * following these groups (see `rig`); the suit's plates and bands, the
- * helmet, the boots and what the hands hold hang on its bones, and the slots of the helmet, hands and boots point at
- * them there. Without the kit (`kit` null, or not loaded yet) it is drawn as above. Free it with `disposeFigure`.
+ * following these groups (see `rig`); the suit's plates and bands, the packs, the belt and what the hands hold hang on
+ * its bones, and their slots point at them there. Its helmet and boots are the suit's own, so the game's helmet and
+ * boots are not drawn on it: their slots point at its head and its right foot. Without the kit (`kit` null, or not
+ * loaded yet) it is drawn as above, helmet and boots too. Free it with `disposeFigure`.
  */
 export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kitNow()): Figure {
   const plates: Plate[] = [];
@@ -103,7 +104,7 @@ export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kit
       plates.push({ o: ring, bone, from: pivot });
     }
   };
-  /** Worn and held items, each with the group it hangs from and the bone it moves to (carried from the group's joint to the bone's). */
+  /** Held items, each with the group it hangs from and the bone it moves to (carried from the group's joint to the bone's). */
   const items: { o: THREE.Object3D; from: THREE.Object3D; bone: string }[] = [];
 
   const anchors = {} as Figure['anchors'];
@@ -146,7 +147,6 @@ export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kit
     if (look.boots) {
       const boot = named(buildBoot(ITEMS[look.boots].tier, m), 'boots');
       low.end.add(boot);
-      items.push({ o: boot, from: low.end, bone: `Foot${r}` });
     } else part(new THREE.BoxGeometry(0.09 * k, 0.06, 0.2), suit, low.end, 0, -0.03, -0.04);
     return { up, low };
   };
@@ -199,7 +199,7 @@ export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kit
   const f: Figure = { root, body, hips, torso, head, arms, legs, anchors, muzzle, flames, look };
   if (!kit) return f;
   try {
-    f.rig = realBody(f, kit, tierOf(look.suit), plates, items, helmet, { group: belt, ring, pouches }, packs);
+    f.rig = realBody(f, kit, tierOf(look.suit), plates, items, { group: belt, ring, pouches }, packs);
   } catch (err) {
     // Drawn as before the people came, rather than half drawn or not at all.
     if (!warned) console.warn('The astronaut is drawn without the real body:', err);
@@ -249,15 +249,16 @@ const LINKS: [driver: (f: Figure) => THREE.Object3D, bone: string, share?: numbe
 
 /**
  * Dresses a new figure in the pack's Astronaut in the suit tier's colours, its bones linked to
- * the figure's groups. The figure's own meshes are hidden, but for the plates, items, helmet, packs and belt, which
- * move onto the bones (the packs where they are, the belt fitted round the hips). Throws if the body cannot be made
- * (the person it made is freed first).
+ * the figure's groups. The figure's own meshes are hidden, but for the plates, held items, packs and belt, which
+ * move onto the bones (the packs where they are, the belt fitted round the hips); the game's helmet and boots stay
+ * hidden with the drivers, the Astronaut wearing its own. Throws if the body cannot be made (the person it made is
+ * freed first).
  */
 function realBody(f: Figure, kit: Kit, tier: 0 | 1 | 2 | 3, plates: Plate[],
-  items: { o: THREE.Object3D; from: THREE.Object3D; bone: string }[], helmet: THREE.Object3D | null, belt: Belt, packs: { o: THREE.Object3D; bone: string }[]): Rig {
+  items: { o: THREE.Object3D; from: THREE.Object3D; bone: string }[], belt: Belt, packs: { o: THREE.Object3D; bone: string }[]): Rig {
   const person = kit.astronaut(tier);
   try {
-    return dress(f, person, plates, items, helmet, belt, packs);
+    return dress(f, person, plates, items, belt, packs);
   } catch (err) {
     person.root.removeFromParent();
     person.dispose();
@@ -266,8 +267,8 @@ function realBody(f: Figure, kit: Kit, tier: 0 | 1 | 2 | 3, plates: Plate[],
 }
 
 function dress(f: Figure, person: Person3D, plates: Plate[],
-  items: { o: THREE.Object3D; from: THREE.Object3D; bone: string }[], helmet: THREE.Object3D | null, belt: Belt, packs: { o: THREE.Object3D; bone: string }[]): Rig {
-  const shown = new Set<THREE.Object3D>([belt.group, ...packs.map((p) => p.o), ...items.map((i) => i.o), ...plates.map((p) => p.o), ...(helmet ? [helmet] : [])]);
+  items: { o: THREE.Object3D; from: THREE.Object3D; bone: string }[], belt: Belt, packs: { o: THREE.Object3D; bone: string }[]): Rig {
+  const shown = new Set<THREE.Object3D>([belt.group, ...packs.map((p) => p.o), ...items.map((i) => i.o), ...plates.map((p) => p.o)]);
   f.root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     for (let x: THREE.Object3D | null = o; x; x = x.parent) if (shown.has(x)) return;
@@ -298,8 +299,6 @@ function dress(f: Figure, person: Person3D, plates: Plate[],
     onto(p.o, p.bone, p.from);
   }
   for (const i of items) onto(i.o, i.bone, i.from);
-  const head = rig.headCentre(new THREE.Vector3());
-  if (helmet && head) rig.hang(helmet, BONES.head, f.head, head);
   for (const p of packs) rig.hang(p.o, p.bone);
   // The slots of what moved onto the bones move with it: a mark where each pointed, carried as its item was (without
   // `to`, kept where it is).
@@ -320,9 +319,9 @@ function dress(f: Figure, person: Person3D, plates: Plate[],
   const A = f.anchors;
   mark('right', f.arms.right.low.end, A.right.at.x, A.right.at.y, A.right.at.z, BONES.wristR, joint(BONES.wristR));
   mark('left', f.arms.left.low.end, A.left.at.x, A.left.at.y, A.left.at.z, BONES.wristL, joint(BONES.wristL));
-  mark('helmet', f.head, A.helmet.at.x, A.helmet.at.y, A.helmet.at.z, BONES.head, head);
-  // The boots' slot points at the right boot, its middle a little above the sole.
-  mark('boots', f.legs.right.low.end, 0, -0.03, -0.05, BONES.footR, joint(BONES.footR));
+  // The helmet's and boots' slots point at the Astronaut's own: the middle of its head, and of its right boot.
+  mark('helmet', f.head, 0, 0, 0, BONES.head, rig.skinCentre(BONES.head, new THREE.Vector3()));
+  mark('boots', f.legs.right.low.end, 0, 0, 0, BONES.footR, rig.skinCentre(BONES.footR, new THREE.Vector3()));
   mark('breath', f.torso, A.breath.at.x, A.breath.at.y, A.breath.at.z, BONES.spine3);
   mark('jet', f.torso, A.jet.at.x, A.jet.at.y, A.jet.at.z, BONES.spine3);
   mark('backpack', f.hips, A.backpack.at.x, A.backpack.at.y, A.backpack.at.z, BONES.pelvis);
@@ -355,10 +354,16 @@ function fitBelt(rig: Rig, belt: Belt, cover: THREE.SkinnedMesh | undefined, anc
   rig.hang(belt.group, BONES.pelvis, belt.group, to);
 }
 
-/** Frees a figure: its geometry (materials are shared) and its real body's own materials and skeletons. */
+/**
+ * Frees a figure: its own geometry (materials are shared) and its real body's own geometry and skeleton. The real
+ * body's meshes are left to it: some of their geometry (glasses) is the kit's, shared by everyone.
+ */
 export function disposeFigure(f: Figure): void {
-  disposeGeometry(f.root);
-  f.rig?.dispose();
+  const rig = f.rig;
+  f.root.traverse((c) => {
+    if (c instanceof THREE.Mesh && !(c instanceof THREE.SkinnedMesh) && !rig?.owns(c)) c.geometry.dispose();
+  });
+  rig?.dispose();
 }
 
 /** Sets the joints for a pose (no allocation). */

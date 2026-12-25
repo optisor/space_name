@@ -34,8 +34,8 @@ function turnIn(o: THREE.Object3D, top: THREE.Object3D, out: THREE.Quaternion): 
 /** The arms' bones from the upper arm down to the fingers: they rest as in the idle (the shoulders as the body stands). */
 const ARMS = /^(UpperArm|LowerArm|Wrist|Index|Middle|Ring|Pinky|Thumb)\d?[LR]$/;
 
-/** The centre of a skinned head, in the Head bone's space, per body geometry (measured once). */
-const heads = new WeakMap<THREE.BufferGeometry, THREE.Vector3>();
+/** The centre of a body's skin on a bone, in that bone's space, per body geometry and bone (measured once). */
+const centres = new WeakMap<THREE.BufferGeometry, Map<string, THREE.Vector3 | null>>();
 /** The torso's box at a height and for some bones, per geometry (measured once). */
 const torsos = new WeakMap<THREE.BufferGeometry, Map<string, THREE.Box3 | null>>();
 /** The torso's bones: the pelvis and the spine. */
@@ -46,6 +46,8 @@ export class Rig {
   private readonly bones = new Map<string, THREE.Object3D>();
   /** The pack's feet hang from the root: each foot, its shin, the shin's end, and its turn from the shin's at rest. */
   private readonly feet: { foot: THREE.Object3D; shin: THREE.Object3D; end: THREE.Object3D; rel: THREE.Quaternion }[] = [];
+  /** The person's own meshes as the kit made them (some of their geometry is shared by the kit: not the figure's to free). */
+  private readonly own = new Set<THREE.Object3D>();
 
   /**
    * Puts the person inside `top` (under `parent`) at rest, with its pelvis under the figure's hips, and records that rest.
@@ -55,7 +57,7 @@ export class Rig {
    */
   constructor(private readonly top: THREE.Object3D, parent: THREE.Object3D, readonly person: Person3D, hips: THREE.Object3D) {
     parent.add(person.root);
-    person.root.traverse((o) => o instanceof THREE.Bone && this.bones.set(o.name, o));
+    person.root.traverse((o) => (o instanceof THREE.Bone ? this.bones.set(o.name, o) : o instanceof THREE.Mesh && this.own.add(o)));
     const bind = new Map([...this.bones.values()].map((b) => [b, [b.position.clone(), b.quaternion.clone()] as const]));
     if (person.hold('Idle', 0)) {
       const arms = [...this.bones.values()].filter((b) => b.name === BONES.upperArmL || b.name === BONES.upperArmR).map((b) => [b, turnIn(b, person.root, new THREE.Quaternion())] as const);
@@ -79,6 +81,11 @@ export class Rig {
 
   bone(name: string): THREE.Object3D | undefined {
     return this.bones.get(name);
+  }
+
+  /** Whether a mesh is one of the person's own, made by the kit (freed by `dispose`, or shared and never freed). */
+  owns(o: THREE.Object3D): boolean {
+    return this.own.has(o);
   }
 
   /** Has the named bone follow the driver from now on (taking `share` of its turn). Links are followed in the order made: parents first. */
@@ -114,24 +121,28 @@ export class Rig {
     return out.setFromMatrixPosition(ma.copy(this.top.matrixWorld).invert().multiply(o.matrixWorld));
   }
 
-  /** The middle of the body's head (the box round its skin on the Head bone) in the figure's space, as it stands now. */
-  headCentre(out: THREE.Vector3): THREE.Vector3 | null {
-    const head = this.bones.get(BONES.head);
+  /**
+   * The middle of the body's skin on a bone (the box round the vertices with more than half their weight on it, measured
+   * once at rest and carried with the bone) in the figure's space, as it stands now; null without that bone or skin.
+   */
+  skinCentre(name: string, out: THREE.Vector3): THREE.Vector3 | null {
+    const bone = this.bones.get(name);
     let body: THREE.SkinnedMesh | undefined;
     this.person.root.traverse((o) => {
-      if (o instanceof THREE.SkinnedMesh && o.skeleton.bones.includes(head as THREE.Bone) && (!body || o.geometry.attributes.position.count > body.geometry.attributes.position.count)) body = o;
+      if (o instanceof THREE.SkinnedMesh && o.skeleton.bones.includes(bone as THREE.Bone) && (!body || o.geometry.attributes.position.count > body.geometry.attributes.position.count)) body = o;
     });
-    if (!head || !body) return null;
-    let local = heads.get(body.geometry);
-    if (!local) {
-      const names = body.skeleton.bones.map((b) => b.name), share = boneShare(body.geometry, names, /^Head$/), box = new THREE.Box3();
+    if (!bone || !body) return null;
+    let byBone = centres.get(body.geometry);
+    if (!byBone) centres.set(body.geometry, (byBone = new Map()));
+    let local = byBone.get(name);
+    if (local === undefined) {
+      const names = body.skeleton.bones.map((b) => b.name), share = boneShare(body.geometry, names, new RegExp(`^${name}$`)), box = new THREE.Box3();
       this.top.updateMatrixWorld(true);
       for (let i = 0; i < share.length; i++) if (share[i] > 0.5) box.expandByPoint(body.getVertexPosition(i, va).applyMatrix4(body.matrixWorld));
-      if (box.isEmpty()) return null;
-      local = head.worldToLocal(box.getCenter(vb));
-      heads.set(body.geometry, local.clone());
+      local = box.isEmpty() ? null : bone.worldToLocal(box.getCenter(vb)).clone();
+      byBone.set(name, local);
     }
-    return out.copy(local).applyMatrix4(head.matrixWorld).applyMatrix4(ma.copy(this.top.matrixWorld).invert());
+    return local && out.copy(local).applyMatrix4(bone.matrixWorld).applyMatrix4(ma.copy(this.top.matrixWorld).invert());
   }
 
   /**

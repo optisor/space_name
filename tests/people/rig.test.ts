@@ -4,6 +4,7 @@ import type { Look } from '../../src/game/equipment';
 import { applyPose, buildFigure, disposeFigure, type Figure } from '../../src/game/figure';
 import { DEAD, newJoints, poseJoints, type PoseInput } from '../../src/game/figurePose';
 import { ModelMaterials } from '../../src/game/itemModels';
+import { boneShare } from '../../src/people/bones';
 import { Kit } from '../../src/people/kit';
 import { setKit } from '../../src/people/kitNow';
 import { parts } from './kitParts';
@@ -20,6 +21,28 @@ const posed = (f: Figure, j = newJoints()) => {
   return f;
 };
 const deg = (a: THREE.Vector3, b: THREE.Vector3) => THREE.MathUtils.radToDeg(a.angleTo(b));
+/** The box round the astronaut's skin on a bone (more than half its weight there), as it stands now, in the world. */
+const skinOn = (f: Figure, name: string) => {
+  let cover: THREE.SkinnedMesh | undefined;
+  f.root.traverse((o) => o instanceof THREE.SkinnedMesh && (cover = o));
+  const share = boneShare(cover!.geometry, cover!.skeleton.bones.map((b) => b.name), new RegExp(`^${name}$`)), box = new THREE.Box3(), v = new THREE.Vector3();
+  for (let i = 0; i < share.length; i++) if (share[i] > 0.5) box.expandByPoint(cover!.getVertexPosition(i, v).applyMatrix4(cover!.matrixWorld));
+  return box;
+};
+/** The meshes under the figure's piece worn in a slot that are drawn (they and all above them visible). */
+const drawnOf = (f: Figure, slot: string) => {
+  const out: THREE.Mesh[] = [];
+  f.root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    let worn = false, seen = true;
+    for (let x: THREE.Object3D | null = o; x; x = x.parent) {
+      seen &&= x.visible;
+      worn ||= x.name === `worn:${slot}`;
+    }
+    if (worn && seen) out.push(o);
+  });
+  return out;
+};
 
 describe('the astronaut\'s real body', () => {
   it('stays drawn by its own meshes without the kit', () => {
@@ -112,12 +135,26 @@ describe('the astronaut\'s real body', () => {
           f.root.traverse((o) => o.name === `worn:${slot}` && items.push(o) && box.expandByObject(o));
           expect(items.length, slot).toBeGreaterThan(0);
           const a = f.anchors[slot], point = a.obj.localToWorld(a.at.clone()), name = `${slot}${f.rig ? ' (kit)' : ''}`;
+          // With the kit the helmet and boots drawn are the Astronaut's own: its head, and its right foot.
+          if (f.rig && slot === 'helmet') expect(skinOn(f, 'Head').getCenter(new THREE.Vector3()).distanceTo(point), name).toBeLessThan(0.03);
+          else if (f.rig && slot === 'boots') expect(skinOn(f, 'FootR').distanceToPoint(point), name).toBeLessThan(0.03);
+          else
           // The helmet and what the hands hold, at the item's own place; the boots and packs, at what is drawn.
           if (slot === 'helmet' || slot === 'right' || slot === 'left') expect(world(items[0]).distanceTo(point), name).toBeLessThan(0.03);
           else expect(box.distanceToPoint(point), name).toBeLessThan(0.03);
         }
       }
     }
+  });
+
+  it('draws the game\'s helmet and boots only without the kit: the Astronaut wears its own', () => {
+    const m = new ModelMaterials();
+    for (const slot of ['helmet', 'boots']) {
+      expect(drawnOf(buildFigure(WORN, m, KIT), slot), `${slot} (kit)`).toHaveLength(0);
+      expect(drawnOf(buildFigure(WORN, m, null), slot).length, slot).toBeGreaterThan(0);
+    }
+    // The other pieces stay drawn on the real body.
+    for (const slot of ['right', 'breath', 'jet', 'backpack']) expect(drawnOf(buildFigure(WORN, m, KIT), slot).length, slot).toBeGreaterThan(0);
   });
 
   it('keeps the spine on the pelvis lying dead (the lie is not shared out along it)', () => {
@@ -152,7 +189,21 @@ describe('the astronaut\'s real body', () => {
     expect(left).toBe(0);
   });
 
-  it('hangs held items on the hands and the helmet on the head, keeping the muzzle and the packs', () => {
+  it('leaves geometry shared by the kit (a person\'s glasses) when the figure is freed', () => {
+    const glassy = Object.create(KIT) as Kit;
+    glassy.astronaut = () => KIT.person({ body: 'man', cloth: 0x335577, trim: 0x223344, skin: 0xd9a27e, hair: 0x2b1d14, style: 'bald', tall: 1, glasses: true }, 1);
+    const f = buildFigure(WORN, new ModelMaterials(), glassy), glasses = f.root.getObjectByName('glasses') as THREE.Mesh;
+    expect(glasses).toBeDefined();
+    const helmet: THREE.Mesh[] = [];
+    f.root.getObjectByName('worn:helmet')!.traverse((o) => o instanceof THREE.Mesh && helmet.push(o));
+    const gone = new Set<THREE.BufferGeometry>();
+    for (const g of [glasses.geometry, ...helmet.map((h) => h.geometry)]) g.addEventListener('dispose', () => gone.add(g));
+    disposeFigure(f);
+    expect(gone.has(glasses.geometry)).toBe(false); // the next person with that head wears them too
+    for (const h of helmet) expect(gone.has(h.geometry)).toBe(true); // the figure's own pieces are freed
+  });
+
+  it('hangs held items on the hands and the helmet\'s slot on the head, keeping the muzzle and the packs', () => {
     const f = posed(buildFigure(WORN, new ModelMaterials(), KIT), poseJoints({ ...STAND, right: true, left: true }));
     const parentBone = (o: THREE.Object3D) => {
       let x: THREE.Object3D | null = o;
@@ -161,8 +212,8 @@ describe('the astronaut\'s real body', () => {
     };
     expect(f.muzzle).not.toBeNull();
     expect(parentBone(f.muzzle!)).toBe('WristR');
-    const helmet = bone(f, 'Head').children.find((c) => !(c instanceof THREE.Bone));
-    expect(helmet).toBeDefined();
+    expect(f.anchors.helmet.obj.parent).toBe(bone(f, 'Head'));
+    expect(f.anchors.boots.obj.parent).toBe(bone(f, 'FootR'));
     // At the hand, not at the driver's.
     const hand = world(bone(f, 'WristR')), laser = f.muzzle!.parent!;
     let item: THREE.Object3D = laser;
