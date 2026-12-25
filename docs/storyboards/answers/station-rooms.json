@@ -1,0 +1,55 @@
+{
+  "board": "station-rooms",
+  "answers": [
+    {
+      "question": "How much of the street gets filled?",
+      "pick": "A",
+      "choice": "A. Every door, and new places too (recommended)",
+      "note": ""
+    },
+    {
+      "question": "What are the new rooms for?",
+      "pick": "A",
+      "choice": "A. Each has something to do (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Can you keep ore in the storehouse?",
+      "pick": "B",
+      "choice": "B. Rent by the day",
+      "note": ""
+    },
+    {
+      "question": "What happens at the council?",
+      "pick": "A",
+      "choice": "A. You help the station grow (recommended)",
+      "note": "none of it, it needs something to do with rights,prices etc... like regulation in real contries "
+    },
+    {
+      "question": "What do the gardens give you?",
+      "pick": "A",
+      "choice": "A. Fresh food for the crew (recommended)",
+      "note": ""
+    },
+    {
+      "question": "Can your crew learn at the school?",
+      "pick": "B",
+      "choice": "B. No, it is for the children",
+      "note": ""
+    },
+    {
+      "question": "Can you go into people's homes?",
+      "pick": "A",
+      "choice": "A. Those of people who know you (recommended)",
+      "note": ""
+    },
+    {
+      "question": "When do the rooms open?",
+      "pick": "A",
+      "choice": "A. All at once (recommended)",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-25T07:35:11.106Z"
+}
