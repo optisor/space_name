@@ -79,7 +79,7 @@ const all: Spot[] = [
   // Workshop.
   { id: 'shop-counter', zone: 'workshop', u: 0.2, v: 10.3, to: [0.2, 0], doing: 'work' }, { id: 'shop-1', zone: 'workshop', u: -1.3, v: 3.9, to: [0, 5.4], doing: 'look', talk: 'shop' }, { id: 'shop-2', zone: 'workshop', u: 1.4, v: 6.8, to: [0, 5.4], doing: 'look', talk: 'shop' }, { id: 'shop-3', zone: 'workshop', u: 5.2, v: 4.6, to: [7.2, 4.6], doing: 'look' },
   // Bar.
-  { id: 'bar-keep', zone: 'bar', u: -3, v: 9.05, to: [-3, 0], doing: 'work' },
+  { id: 'bar-corner', zone: 'bar', u: -8.3, v: 5.2, to: [0, 5.2], doing: 'stand', own: 'dealer' }, { id: 'bar-keep', zone: 'bar', u: -3, v: 9.05, to: [-3, 0], doing: 'work' },
   ...[-6.6, -5.2, -3.8, -2.4, -1].map((u, i): Spot => ({ id: `bar-stool-${i + 1}`, zone: 'bar', u, v: 7.05, to: [u, 9], doing: 'sit', seat: 0.79, talk: i < 4 ? `stools${i >> 1}` : undefined })),
   ...([[4.2, 2.9, 1], [6.6, 2.9, -1], [4.2, 6.3, 1], [6.6, 6.3, -1], [-6.8, 2.9, 1], [-4.4, 2.9, -1]] as const).map(([u, v, d], i): Spot => ({ id: `bar-chair-${i + 1}`, zone: 'bar', u, v, to: [u + d, v], doing: 'sit', seat: 0.47, talk: `table${i >> 1}` })),
   ...[4.1, 5.4, 6.7].map((u, i): Spot => ({ id: `bar-sofa-${i + 1}`, zone: 'bar', u, v: 11.05, to: [u, 0], doing: 'sit', seat: 0.44, talk: 'sofa' })),
@@ -116,6 +116,9 @@ export const PUPILS: readonly Named[] = [
   pupil(4, 'Kofi', 'Is it true that you can jump over a house down there?', 0x5d6b45, S.dark, H.black, 'curly'), pupil(5, 'Anya', 'I am going to be a pilot. Or a tomato.', 0x6d5a80, S.light, H.brown, 'long'), pupil(6, 'Ravi', 'I know eleven planets. Two of them are mine.', 0x3f6f68, S.olive, H.black, 'short'),
   pupil(7, 'Lin', 'Can you bring a stone? A small one. For science.', 0xc79a4a, S.light, H.black, 'bun'), pupil(8, 'Jonas', 'Is it lunch yet?', 0x4a6a94, S.tan, H.fair, 'cap'), pupil(9, 'Zara', 'I asked first. Whatever it is, I asked first.', 0x7a6a58, S.brown, H.brown, 'curly'),
 ];
+
+/** Buys in the bar what the law keeps from the trader. */
+export const DEALER: Named = { id: 'dealer', name: 'Somebody in grey', role: 'Drinks tea', hello: 'I am not here.', home: 'homes2', day: [[0, 'bar-corner']], looks: { cloth: 0x6b7078, trim: 0x2d333c, skin: S.tan, hair: H.grey, style: 'cap', coat: true, tall: 1, age: 0.6 } };
 
 /** Those with no name to you: how many there are, and how many people in all are about at an hour, the named ones too. */
 export const OTHERS = 65;

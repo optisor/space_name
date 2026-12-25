@@ -36,7 +36,7 @@ All are data in `data/station.ts` and `data/homes.ts`; what they do is `game/sta
 - **Baths.** 15 cr, an hour, a quarter of a hurt mended for everybody.
 - **Homes.** Eight doors in each hall. A home is open once you have talked about five things with who lives there, or when
   their story has ended. In it lies one thing they keep.
-- **Council.** The room, its table and its board are there. The board says that the laws are still being written.
+- **Council.** The room, its table and its board are there. The board is where [the council's laws](council.md) are read and voted on.
 
 ## Rulings made while building
 

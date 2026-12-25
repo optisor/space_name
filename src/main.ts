@@ -30,6 +30,7 @@ import { PauseMenu, wantsPauseMenu } from './game/pauseMenu';
 import { joinGames, newJourney, oldGames, type OldGame } from './game/joinGames';
 import { siteEmpty, siteInfo } from './game/journey';
 import { Mothership, StationScreen, StoreScreen, TradeScreen, type HerSelf, type CrewCard, type ShuttleCard } from './game/mothership';
+import { DealerScreen, LawScreen } from './game/lawScreen';
 import { LibraryScreen } from './game/libraryScreen';
 import type { Shuttle } from './game/fleet';
 import { groundOf } from './data/ground';
@@ -379,10 +380,10 @@ function station(note: string): void {
   behind();
   session.atStation();
   const rent = session.life(planetIds).rentNews();
-  note = [note, rent].filter(Boolean).join(' · ');
+  note = [note, session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
   try {
     bay ??= new Bay(app, {
-      life: () => session.life(planetIds), buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
+      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
       clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
       talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => guestsNow(session.talking(planetIds)), said: () => session.saveNow(),
       wall: () => ({ stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
@@ -408,7 +409,7 @@ let bay: Bay | null = null;
 let walkOn: ((board?: boolean) => void) | null = null;
 /** Over the station as you stand in it: all there is to do while docked, or what the trader buys. */
 function quickList(what: ListKind, note = ''): void {
-  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, rent: () => session.life(planetIds).rentADay };
+  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, laws: session.laws, rent: () => session.life(planetIds).rentADay };
   walkOn = bay && ((board = false) => {
     walkOn = null;
     menu.hidden = true;
@@ -419,6 +420,11 @@ function quickList(what: ListKind, note = ''): void {
   if (what === 'survey') {
     const s = new SurveyScreen(menu, { ...surveyHost(planetIds.filter((id) => groundOf(id))), buy: (w, d) => session.buySurvey(w, d) });
     s.onBack = () => (walkOn ? walkOn() : quickList('all'));
+    return;
+  }
+  if (what === 'laws' || what === 'dealer') {
+    const h = { laws: session.laws, market: session.market, stars: session.contracts.stars, clock: () => session.mothership.time, ores: pictures.ores, found: session.surveys.known().ores, stores: [session.station, session.loads.stores], changed: () => session.saveNow() };
+    (what === 'laws' ? new LawScreen(menu, h) : new DealerScreen(menu, h)).onBack = () => (walkOn ? walkOn() : quickList('all'));
     return;
   }
   if (what === 'shelves') {
@@ -442,6 +448,7 @@ function quickList(what: ListKind, note = ''): void {
   s.onAway = out(() => void fly());
   s.onBay = (board) => walkOn?.(board);
   s.onSurvey = () => quickList('survey');
+  s.onLaws = () => quickList('laws');
 }
 const surveyHost = (worlds: string[]): SurveyHost => ({ surveys: session.surveys, worlds, money: () => session.market.money, open: async (id) => (await readPlanet(id)).p, pictures });
 /** The survey of the world you are at, to read; Esc or Tab goes back too. */
@@ -497,7 +504,7 @@ async function mothership(note: string): Promise<void> {
       const { p } = await readPlanet(id);
       return { p, own: id === session.openPlanet ? session.placesHere() : await groundPlaces(id, p) };
     },
-  }, note);
+  }, [note, session.laws.duties(session.mothership.time)].filter(Boolean).join(' · '));
   screen.onLeave = () => void leave();
   screen.onAway = () => void fly();
   screen.onSurvey = () => readSurvey(at.id, () => void mothership(''));

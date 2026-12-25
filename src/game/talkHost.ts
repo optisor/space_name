@@ -1,5 +1,5 @@
 import { HIRES, HURT, handOf, tradeOf, TRADES } from '../data/hands';
-import { NAMED, PUPILS, type Named } from '../data/people';
+import { DEALER, NAMED, PUPILS, type Named } from '../data/people';
 import { SHIPS } from '../data/ships';
 import type { StoryId } from '../data/stories';
 import type { WorldFacts } from '../data/worlds';
@@ -8,6 +8,7 @@ import { Contracts } from './contracts';
 import type { Crew } from './crew';
 import { Equipment } from './equipment';
 import type { Fleet } from './fleet';
+import type { Laws } from './laws';
 import type { Market } from './market';
 import type { Memory } from './memory';
 import { newsNow } from './news';
@@ -26,6 +27,8 @@ export interface TalkGame {
   readonly stores: Cargo;
   readonly station: Cargo;
   readonly worlds: readonly WorldFacts[];
+  /** The council's, if it sits. */
+  readonly laws?: Laws;
   clock(): number;
   hour(): number;
   newPack(): number;
@@ -132,7 +135,7 @@ export function talkHost(g: TalkGame): TalkHost {
   };
   return {
     memory: g.memory, clock: () => g.clock(), live: (n) => liveFact(g, n), word: (n) => WORD[n]?.(g) ?? `{${n}}`,
-    news: () => newsNow({ market: g.market, clock: g.clock(), worlds: g.worlds, skies: g.memory.skies, cards: g.contracts.board(g.market.start, g.clock(), g.worlds), stars: g.contracts.stars }),
+    news: () => newsNow({ market: g.market, clock: g.clock(), worlds: g.worlds, skies: g.memory.skies, cards: g.contracts.board(g.market.start, g.clock(), g.worlds), stars: g.contracts.stars, laws: g.laws }),
     refuse: (d) => {
       const [k, of] = deed(d);
       return k.refuse(g, of);
@@ -171,6 +174,7 @@ export function guestsNow(g: TalkGame): { list: { who: Named; day: Named['day'] 
       // Not in the bar any more: Ilse knows, and it is too soon.
       ...(g.memory.get('oskar.end') === 2 ? [{ who: NAMED.find((n) => n.id === 'oskar')!, day: [[0, 'home'], [9, 'bench-70']] as Named['day'] }] : []),
       ...seekersNow(g).map(({ id, spot }) => ({ who: as(id, `${role(id)}, looks for work`), day: [[2, 'home'], [10, spot]] as Named['day'] })),
+      ...(g.laws?.dealer(g.clock()) ? [{ who: DEALER, day: DEALER.day }] : []),
       ...PUPILS.map((who) => ({ who, day: who.day })),
     ],
     away: NAMED.filter((n) => g.crew.you?.id === n.id || g.memory.get(`lost.${n.id}`) > 0).map((n) => n.id),

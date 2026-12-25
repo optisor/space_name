@@ -48,7 +48,7 @@ export interface Topic {
 }
 
 /** True news of the journey as it is; each kind has its own words to fill in (NEWS in facts.ts). */
-export type NewsKind = 'high' | 'low' | 'rise' | 'fall' | 'glut' | 'near' | 'far' | 'storm' | 'solar' | 'fair' | 'card';
+export type NewsKind = 'high' | 'low' | 'rise' | 'fall' | 'glut' | 'near' | 'far' | 'storm' | 'solar' | 'fair' | 'card' | 'bill' | 'law';
 export interface PersonTalk {
   /** In order: what matters most first. */
   scenes: readonly Scene[];

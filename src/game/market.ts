@@ -51,6 +51,19 @@ export function monthOf(day: number): string {
   return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`;
 }
 
+/** What the law makes of selling an ore (council design). */
+export interface Rule {
+  /** What its price is multiplied by, cr a tonne it may cost at most, and the share of a sale that is yours. */
+  times: number;
+  most: number;
+  keep: number;
+  /** t the trader may still take, and which law it is that stops it there. */
+  left: number;
+  bar: 'licence' | 'limit' | null;
+}
+export interface Rules { of(key: string, clock: number): Rule; sold(key: string, t: number, clock: number, tax: number): void }
+const FREE: Rule = { times: 1, most: Infinity, keep: 1, left: Infinity, bar: null };
+
 const bad = () => new Error('Market is corrupt');
 const amount = (v: unknown): number => {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw bad();
@@ -64,6 +77,8 @@ const amount = (v: unknown): number => {
 export class Market {
   /** cr. */
   money = 0;
+  /** The laws a sale goes by, if there are any. */
+  rules: Rules | null = null;
   /** t of each still weighing on its price, by ore or MADE_KEY. */
   private readonly glut = new Map<string, number>();
   /** The journey's clock when `glut` was last right. */
@@ -95,7 +110,12 @@ export class Market {
   /** cr for the next tonne of it now, 0 for what nobody buys. */
   price(it: ItemKind, clock: number, ores: readonly string[]): number {
     const k = this.kind(it, clock, ores);
-    return k ? k.worth * Math.exp(-this.weighing(k.key, clock) / k.depth) : 0;
+    if (!k) return 0;
+    const r = this.rule(k.key, clock);
+    return r.left > 1e-6 ? Math.min(r.most, k.worth * r.times * Math.exp(-this.weighing(k.key, clock) / k.depth)) * r.keep : 0;
+  }
+  private rule(key: string, clock: number): Rule {
+    return this.rules?.of(key, clock) ?? FREE;
   }
 
   /** The price against what it would be had you sold none, 0 to 1. */
@@ -108,8 +128,18 @@ export class Market {
   quote(it: ItemKind, kg: number, clock: number, ores: readonly string[]): number {
     const k = this.kind(it, clock, ores);
     if (!k || kg <= 0) return 0;
-    const g = this.weighing(k.key, clock);
-    return k.worth * k.depth * (Math.exp(-g / k.depth) - Math.exp(-(g + kg / 1000) / k.depth));
+    const r = this.rule(k.key, clock);
+    return this.brings(k, Math.min(kg / 1000, r.left), clock, r) * r.keep;
+  }
+  /** The same with no law in the way. */
+  free(it: ItemKind, kg: number, clock: number, ores: readonly string[]): number {
+    const k = this.kind(it, clock, ores);
+    return k ? this.brings(k, kg / 1000, clock, FREE) : 0;
+  }
+  /** cr for `t` at a price that falls with each: flat as long as a cap holds it down. */
+  private brings(k: { key: string; worth: number; depth: number }, t: number, clock: number, r: Rule): number {
+    const g = this.weighing(k.key, clock), worth = k.worth * r.times, flat = r.most < worth ? Math.min(t, Math.max(0, k.depth * Math.log(worth / r.most) - g)) : 0;
+    return (flat ? flat * r.most : 0) + worth * k.depth * (Math.exp(-(g + flat) / k.depth) - Math.exp(-(g + t) / k.depth));
   }
 
   /** cr for `kg` of it at the day's price, however much it is: what others reckon it is worth (contracts design). */
@@ -121,16 +151,33 @@ export class Market {
   sell(from: Cargo, i: number, n: number, clock: number, ores: readonly string[]): number {
     const s = from.stacks[i], k = s && this.kind(s.item, clock, ores);
     if (!s || !k || n <= 0) return 0;
-    const item = s.item, kg = from.takeAt(i, n), cr = this.quote(item, kg, clock, ores);
-    this.settle(clock);
-    this.glut.set(k.key, (this.glut.get(k.key) ?? 0) + kg / 1000);
-    this.money += cr;
+    const r = this.rule(k.key, clock);
+    if (r.left <= 1e-6) return 0;
+    // In whole lumps: the last one may go over what the law allows.
+    const kg = from.takeAt(i, Math.min(n, Math.ceil((r.left * 1000) / (s.kg / s.count) - 1e-6))), all = this.brings(k, kg / 1000, clock, r);
+    this.weigh(k.key, kg, clock);
+    this.rules?.sold(k.key, kg / 1000, clock, all * (1 - r.keep));
+    this.money += all * r.keep;
+    return all * r.keep;
+  }
+  /** Takes up to `n` of stack `i` past the law, for a share of its worth; what that is, not yet paid. */
+  sellAway(from: Cargo, i: number, n: number, clock: number, ores: readonly string[], share: number): number {
+    const s = from.stacks[i], k = s && this.kind(s.item, clock, ores);
+    if (!s || !k || n <= 0) return 0;
+    const kg = from.takeAt(i, n), cr = this.brings(k, kg / 1000, clock, FREE) * share;
+    this.weigh(k.key, kg, clock);
     return cr;
+  }
+  private weigh(key: string, kg: number, clock: number): void {
+    this.settle(clock);
+    this.glut.set(key, (this.glut.get(key) ?? 0) + kg / 1000);
   }
 
   /** cr for all of these stores together, sold now: how much you could raise. */
   worthOf(stores: readonly Cargo[], clock: number, ores: readonly string[]): number {
-    const t = new Market(this.start);
+    const t = new Market(this.start), gone = new Map<string, number>();
+    // The same laws, and what this very sale would use up of a limit.
+    t.rules = this.rules && { of: (key, at) => ({ ...this.rules!.of(key, at), left: Math.max(0, this.rules!.of(key, at).left - (gone.get(key) ?? 0)) }), sold: () => {} };
     t.at = clock;
     for (const [key] of this.glut) t.glut.set(key, this.weighing(key, clock));
     let cr = 0;
@@ -139,6 +186,7 @@ export class Market {
       if (!k) continue;
       cr += t.quote(item, kg, clock, ores);
       t.glut.set(k.key, (t.glut.get(k.key) ?? 0) + kg / 1000);
+      gone.set(k.key, (gone.get(k.key) ?? 0) + kg / 1000);
     }
     return cr;
   }

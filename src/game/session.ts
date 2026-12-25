@@ -119,6 +119,7 @@ import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type
 import { decodeJourney, decodeSite, encodeGround, encodeJourney, encodeSite, siteDistance, muleShipped, siteEmpty, siteInfo, type GroundRecord, type JourneyRecord, type SiteInfo, type SiteRecord } from './journey';
 import { newJourney } from './joinGames';
 import { Surveys } from './groundSurvey';
+import { Laws } from './laws';
 import { eat, isFed, StationLife } from './stationLife';
 import type { Grade } from '../data/surveyKinds';
 import type { CommodityId } from '../data/resources';
@@ -883,6 +884,7 @@ export class GameSession {
     this.contracts = j.contracts;
     this.memory = j.memory;
     this.surveys = j.surveys;
+    this.laws = this.market.rules = new Laws(this.memory, this.market);
     this.ships = j.fleet.list.length;
     this.mended = j.clock;
     this.choked = 0;
@@ -1015,7 +1017,12 @@ export class GameSession {
     this.syncClock();
     this.memory.arrive(slept);
     eat(this.memory, 'station', this.time);
+    this.laws.begin(this.time);
+    if (!slept) this.lawNote = this.laws.check(this.time);
   }
+  /** The council's laws (council design), and what the watch had to say when you came in. */
+  laws = new Laws(new Memory(), new Market(0));
+  lawNote = '';
   /** What there is to do in its rooms (station rooms design). `worlds`: the ids of those there are. */
   life(worlds: readonly string[]): StationLife {
     const self = this, g = this.talking(worlds);
@@ -1033,7 +1040,7 @@ export class GameSession {
   talking(worlds: readonly string[]): TalkGame {
     const self = this;
     return {
-      memory: this.memory, crew: this.crew, market: this.market, contracts: this.contracts, fleet: this.fleet, stores: this.stores, station: this.station, worlds: WORLDS.filter((w) => worlds.includes(w.id)),
+      memory: this.memory, crew: this.crew, market: this.market, contracts: this.contracts, fleet: this.fleet, stores: this.stores, station: this.station, laws: this.laws, worlds: WORLDS.filter((w) => worlds.includes(w.id)),
       clock: () => self.mothership.time, hour: () => stationHour(self.mothership.time), newPack: () => self.gear.newPack(), crewChanged: () => self.crewChanged(),
     };
   }
@@ -4502,6 +4509,8 @@ export class GameSession {
     this.showAboard(true);
     this.memory.add('did.land', 1, this.time);
     eat(this.memory, 'world', this.time);
+    const spare = [this.lander.hold, this.lander.locker].some((c) => c.stacks.some((s) => s.item.kind === 'item' && s.item.id.startsWith('breath')));
+    this.laws.landed({ hurt: !!this.crew.you?.hurt, spare }, this.time);
     if (this.planetId) this.sawWorld(this.planetId);
     if (t.verdict === 'hard') this.onMessage('Hard landing: a leg is bent. Step out and hold E at it to mend it', true);
     else this.onMessage(onMark ? 'Landed on the mark: the loading port meets your belts' : 'Landed');

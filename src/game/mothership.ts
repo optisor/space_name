@@ -11,6 +11,7 @@ import { formatMass, type ItemKind } from './mass';
 import { STORE_ORES } from './oreNames';
 import { itemColour, itemName } from './pickup';
 import { jobsHtml, type JobCard } from './workCards';
+import { licenceCost, limitOf, type Laws } from './laws';
 import { credits, sellWare, waresIn } from './trade';
 
 /** The three cargoes aboard: the mothership's stores, and the lander's hold and locker. */
@@ -295,23 +296,30 @@ export class Mothership {
   }
 }
 
-export interface StationHost { stores: Cargo; station: Cargo; crew: number; her: HerSelf; market: Market; clock(): number; changed(): void; /** A sale brought so much. */ sold(cr: number): void; work(): JobCard[]; pictures: Pictures; /** cr a day for what lies at the station. */ rent(): number }
+export interface StationHost { stores: Cargo; station: Cargo; crew: number; her: HerSelf; market: Market; clock(): number; changed(): void; /** A sale brought so much. */ sold(cr: number): void; work(): JobCard[]; pictures: Pictures; /** cr a day for what lies at the station. */ rent(): number; laws: Laws }
 
 /** What the station buys of all there is here, each with its picture and price; `sold`: something was. */
-function drawWares(box: HTMLElement, host: Pick<StationHost, 'stores' | 'station' | 'market' | 'clock' | 'pictures' | 'sold'>, sold: (text: string) => void): void {
-  const { stores, station, market, pictures } = host, clock = host.clock(), from = [station, stores], list = waresIn(from, market, clock);
+function drawWares(box: HTMLElement, host: Pick<StationHost, 'stores' | 'station' | 'market' | 'clock' | 'pictures' | 'sold' | 'laws'>, sold: (text: string) => void): void {
+  const { stores, station, market, pictures } = host, clock = host.clock(), from = [station, stores], list = waresIn(from, market, clock), barred = host.laws.barred(from, clock);
   box.innerHTML = list.map((w) => {
     const src = pictureOf(pictures, w.item), low = Math.round((1 - w.standing) * 100), name = itemName(w.item, STORE_ORES);
     return `<button type="button">${src ? `<img src="${src}" alt="">` : `<i style="background:${css(itemColour(w.item, STORE_ORES))}"></i>`}
       <b>${esc(name.replace(/ (block|ore)$/, ''))}</b><span>${formatMass(w.kg)} · ${w.price.toFixed(1)} cr a tonne</span>
       <u class="${low >= 10 ? 'low' : ''}"><i style="width:${Math.round(w.standing * 100)}%"></i></u><small>${low >= 1 ? `${low}% down from your sales` : 'Full price'}</small><em>Sell for ${credits(w.all)}</em></button>`;
-  }).join('') || '<p class="muted">Nothing aboard that it buys. Bring ore, bricks, glass or cut stone.</p>';
+  }).join('') + barred.map((b) => `<button type="button" class="barred">${pictures.ores[b.ore] ? `<img src="${pictures.ores[b.ore]}" alt="">` : ''}<b>${esc(resource(b.ore).name)}</b><span>${formatMass(b.kg)}</span><small>${b.why === 'licence' ? 'By law only with a licence' : `By law no more than ${limitOf(b.ore)} t`}</small><em>${b.why === 'licence' ? `Buy the licence: ${credits(licenceCost(b.ore))}` : 'The limit is reached'}</em></button>`).join('') || '<p class="muted">Nothing aboard that it buys. Bring ore, bricks, glass or cut stone.</p>';
   box.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => (b.onclick = (e) => {
+    const no = barred[i - list.length];
+    if (no) return sold(no.why === 'licence' ? host.laws.buyLicence(no.ore, host.clock()) ?? 'The licence is yours for good.' : 'The trader may not take more of it while the law lasts.');
     const w = list[i], cr = sellWare(from, w.item, e.shiftKey ? 10 : Infinity, market, host.clock());
     host.sold(cr);
     sold(`${itemName(w.item, STORE_ORES)} sold for ${credits(cr)}.`);
   }));
 }
+
+const taxText = (h: StationHost): string => {
+  const n = h.laws.inForce(h.clock()).find((l) => l.kind === 'tax')?.n;
+  return n ? `· ${n}% sales tax is off already ` : '';
+};
 
 /** At the trader's counter (station design): what they buy, and nothing else. */
 export class TradeScreen {
@@ -320,7 +328,7 @@ export class TradeScreen {
   constructor(private readonly root: HTMLElement, private readonly host: StationHost) {
     root.innerHTML = `<div class="panel ship station trade">
       <div class="ship-top"><h1>Trade</h1><b class="money" data-is="money"></b><p class="muted" data-note>From her hold and your store here</p><button type="button" class="link" data-back>Back (Esc)</button></div>
-      <h3 class="wares-head">Click to sell all of it · Shift 10 <span class="muted">· real prices of <span data-is="month"></span></span></h3>
+      <h3 class="wares-head">Click to sell all of it · Shift 10 <span class="muted"><span data-is="tax"></span>· real prices of <span data-is="month"></span></span></h3>
       <div class="wares" data-wares></div></div>`;
     root.hidden = false;
     root.classList.add('clear');
@@ -332,6 +340,7 @@ export class TradeScreen {
     const q = (s: string) => this.root.querySelector<HTMLElement>(s)!, { market } = this.host;
     q('[data-is="money"]').textContent = credits(market.money);
     q('[data-is="month"]').textContent = monthOf(market.day(this.host.clock()));
+    q('[data-is="tax"]').textContent = taxText(this.host);
     drawWares(q('[data-wares]'), this.host, (text) => {
       this.host.changed();
       this.draw();
@@ -387,6 +396,7 @@ export class StationScreen {
   /** On foot again: where you were, or (`board`) before the board of work. */
   onBay: (board: boolean) => void = () => {};
   onSurvey: () => void = () => {};
+  onLaws: () => void = () => {};
   onAway: () => void = () => {};
   onLeave: () => void = () => {};
 
@@ -403,10 +413,11 @@ export class StationScreen {
           <button type="button" class="go" data-bay${onFoot ? '' : ' hidden'}>Walk on<small>Tab or Esc does the same</small></button>
           <button type="button" class="her-does" data-board${onFoot ? '' : ' hidden'}>See the board of work<small>What others at the station will pay for</small></button>
           <button type="button" class="her-does" data-survey>Ground surveys<small>What may lie in a world, and how deep</small></button>
+          <button type="button" class="her-does" data-laws>The council's laws<small>What is in force, and what they vote on</small></button>
           <div data-jobs></div>
           <button type="button" class="her-does away" data-away>Undock and fly</button></div>
       </div>
-      <h3 class="wares-head">The station buys <span class="muted">click to sell all of it · Shift 10 · real prices of <span data-is="month"></span></span></h3>
+      <h3 class="wares-head">The station buys <span class="muted">click to sell all of it · Shift 10 <span data-is="tax"></span>· real prices of <span data-is="month"></span></span></h3>
       <div class="wares" data-wares></div>
       <p class="muted source">Prices: World Bank Commodity Price Data (The Pink Sheet), CC BY 4.0, changed for the game</p></div>`;
     root.hidden = false;
@@ -415,6 +426,7 @@ export class StationScreen {
     this.q<HTMLButtonElement>('[data-leave]').onclick = () => this.onLeave();
     this.q<HTMLButtonElement>('[data-away]').onclick = () => this.onAway();
     this.q<HTMLButtonElement>('[data-survey]').onclick = () => this.onSurvey();
+    this.q<HTMLButtonElement>('[data-laws]').onclick = () => this.onLaws();
     this.q<HTMLButtonElement>('[data-bay]').onclick = () => this.onBay(false);
     this.q<HTMLButtonElement>('[data-board]').onclick = () => this.onBay(true);
     this.q<HTMLButtonElement>('[data-all]').onclick = () => {
@@ -451,6 +463,7 @@ export class StationScreen {
     const { market } = this.host;
     this.q('[data-is="money"]').textContent = credits(market.money);
     this.q('[data-is="month"]').textContent = monthOf(market.day(this.host.clock()));
+    this.q('[data-is="tax"]').textContent = taxText(this.host);
     drawWares(this.q('[data-wares]'), this.host, (text) => {
       this.q('[data-note]').textContent = text;
       this.host.changed();

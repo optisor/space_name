@@ -80,7 +80,7 @@ export const mara: PersonTalk = {
       ilse: n('Ilse knows everything about everybody and has never sold a word of it. It is a terrible waste of a business. I like her very much.'),
     } },
   ],
-  news: { ask: 'What are prices doing?', none: 'Nothing worth your time. When it moves, I will know it before the market does.', says: {
+  news: { ask: 'What are prices doing?', none: 'Nothing worth your time. When it moves, I will know it before the market does.', says: { bill: 'They vote {when}. On this: {law}. If it touches what you carry, sell before. I would.', law: 'New law: {law}. I do not make them. I only have to explain them, forty times a day.',
     high: '{ore} stands at {price} a tonne. That is {pct} per cent more than usual. I would not sleep on that.', low: '{ore} is weak. {price} a tonne, {pct} per cent under its normal price. If you can keep it, keep it.',
     rise: '{ore}, {price} today. The people who buy it are getting nervous. I think it goes up.', fall: 'Sell {ore} soon if you have it. {price} now. I don\'t think that lasts.', glut: 'You have sold me so much {ore} that it is {pct} per cent cheaper. Give it a few hours to rest. Dig something else.',
   } },
@@ -218,7 +218,7 @@ export const viktor: PersonTalk = {
       start2: n('Yes. A long start.'),
     } },
   ],
-  news: { ask: 'Is anything good on the board?', none: 'Nothing for you today, to be honest. The board turns every hour. So look again.', says: {
+  news: { ask: 'Is anything good on the board?', none: 'Nothing for you today, to be honest. The board turns every hour. So look again.', says: { bill: 'The council votes {when}. The paper says: {law}. I have read all nine pages. You are welcome.', law: 'There is a new law: {law}. Everybody has complained to me already, so please don\'t.',
     card: 'There is a card for {work}, on {world}. It pays {pay}. I read it. All of it.', near: 'The surveys are public, but nobody reads them. {ore} lies close under the ground on {world}. Page two.', far: 'For those who can dig deep: {ore}, on {world}. It is in the survey, page nine, small print.',
   } },
   bye: ['Good day.', 'Until next time. I will make a note of it.', 'Safe flight. Strictly speaking, all flights should be.'],

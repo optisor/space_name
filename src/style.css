@@ -281,3 +281,33 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .library-page .clue { margin-top: 10px; }
 #menu .library-page .clue img, #menu .library-page .clue i { width: 40px; height: 40px; margin: 0; }
 #menu .library-page .clue.new img, #menu .library-page .clue.new i { opacity: 0.45; }
+/* The council's laws (council design). */
+#menu .panel.council { width: min(1240px, 98vw); }
+#menu .law-cols { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 22px; align-items: start; }
+#menu .law-cols > div { max-height: 78vh; overflow: auto; }
+#menu .council h3 { margin: 0 0 8px; }
+#menu .council .law { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; padding: 10px; background: #171b28; border: 1px solid #262c3d; border-radius: 10px; }
+#menu .council .law.big { border-color: #ffd27a; }
+#menu .council .law > div { min-width: 0; flex: 1; }
+#menu .law-pic { flex: none; width: 50px; height: 50px; }
+#menu .council .law b, #menu .council .law span, #menu .council .law small, #menu .council .law em { display: block; }
+#menu .council .law span { font-size: 13.5px; color: #d2d7e2; }
+#menu .council .law small { margin-top: 3px; color: #8f98ac; font-size: 12px; }
+#menu .council .law em.yes { color: #4fd27a; font-size: 13px; font-style: normal; font-weight: 600; }
+#menu .council .law button, #menu .council .votes button, #menu .council .props button { margin-top: 6px; padding: 7px 12px; color: inherit; font: 600 13px 'Work Sans', system-ui, sans-serif; background: #22314a; border: 1px solid #3a4f74; border-radius: 7px; cursor: pointer; }
+#menu .council .law button:hover, #menu .council .votes button:hover, #menu .council .props button:hover { border-color: #7ff3ff; }
+#menu .council .votes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#menu .council .votes button.on { background: #1f7a4a; border-color: #4fd27a; }
+#menu .council .seats { display: flex; gap: 8px; justify-content: center; margin: 14px 0 6px; }
+#menu .council .seat { width: 34px; height: 48px; fill: #56637c; }
+#menu .council .seat.yes { fill: #4fd27a; }
+#menu .council .seat.no { fill: #ff9a8a; }
+#menu .council .rank { display: grid; grid-template-columns: 90px 1fr auto; gap: 8px; align-items: center; margin-bottom: 6px; padding: 8px 10px; font-size: 13.5px; background: #12151f; border: 1px solid #262c3d; border-radius: 8px; opacity: 0.65; }
+#menu .council .rank.on { border-color: #7ff3ff; opacity: 1; }
+#menu .council .rank + h3 { margin-top: 16px; }
+#menu .council .props { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+#menu .council .props button { display: flex; gap: 8px; align-items: center; text-align: left; }
+#menu .council .props .law-pic { width: 34px; height: 34px; }
+#menu .wares button.barred { border-color: #7a3a40; }
+#menu .wares button.barred em { color: #ff9a8a; }
+@media (max-height: 720px) { #menu .her-does small { display: none; } }

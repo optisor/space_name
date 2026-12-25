@@ -27,6 +27,7 @@ import { goodName, thingName, timeText, workAbout, workName, type WorkDesk } fro
 import type { FacePictures } from './faces';
 import { HOMES } from '../data/homes';
 import type { Did, StationLife } from './stationLife';
+import { lawName, type Laws } from './laws';
 import { rentText } from './mothership';
 import { drawWall, type WallOf } from './roomWall';
 import type { Talk } from './talk';
@@ -34,11 +35,12 @@ import { TalkPanel } from './talkPanel';
 import { CARD_PX, drawCard, payText, worldName, type CardFace, type WorkPictures } from './workCards';
 
 /** The lists one can open while standing in the station. */
-export type ListKind = 'all' | 'trade' | 'survey' | 'shelves' | 'stones';
+export type ListKind = 'all' | 'trade' | 'survey' | 'shelves' | 'stones' | 'laws' | 'dealer';
 
 export interface BayHost {
   /** What there is to do in the rooms. */
   life(): StationLife;
+  laws(): { laws: Laws; clock: number };
   buyer(): Buyer;
   /** Another shuttle flies from now on; why not, or null. */
   use(n: number): string | null;
@@ -833,7 +835,8 @@ export class Bay {
       case 'smith': return void (this.minded('tomas', 'shop-counter') || this.nextBench());
       case 'bed': return this.sleep();
       case 'person': return this.greet(this.crowd.people[t.id]);
-      case 'map': case 'laws': case 'keep': return;
+      case 'map': case 'keep': return;
+      case 'laws': return this.list('laws');
       case 'door': return this.say(HOMES[t.n].who ? 'Nobody opens. You do not know each other well enough yet' : 'Nobody opens', true);
       case 'shelves': return this.list('shelves');
       case 'cases': return this.list('stones');
@@ -890,6 +893,7 @@ export class Bay {
   private panel: TalkPanel | null = null;
   /** Somebody is spoken to: a conversation, or a word from those who have no more. */
   private greet(p: Person): void {
+    if (p.who?.id === 'dealer') return this.list('dealer');
     const hello = this.crowd.greet(p), w = p.who, talk = w && this.host.talk(w.id);
     if (!w || !talk) return this.say(`“${hello}”`, false);
     let did = false;
@@ -957,7 +961,7 @@ export class Bay {
       m.position.set(f.x - Math.sin(f.a) * y, f.y + Math.cos(f.a) * y, (t.lo[2] + t.hi[2]) / 2);
       m.rotation.z = f.a;
     }
-    const key = t ? `${JSON.stringify(t.thing)}${Math.floor(b.market.money)}${t.thing.kind === 'wants' ? Math.floor(this.time / 10) : ''}${this.benchOf}${t.thing.kind === 'counter' || t.thing.kind === 'smith' ? this.crowd.isAt('mara', 'trade-counter') || this.crowd.isAt('tomas', 'shop-counter') : ''}` : `none${b.market.money}`;
+    const key = t ? `${JSON.stringify(t.thing)}${Math.floor(b.market.money)}${t.thing.kind === 'wants' || t.thing.kind === 'laws' ? Math.floor(this.time / 10) : ''}${this.benchOf}${t.thing.kind === 'counter' || t.thing.kind === 'smith' ? this.crowd.isAt('mara', 'trade-counter') || this.crowd.isAt('tomas', 'shop-counter') : ''}` : `none${b.market.money}`;
     if (key === this.plate) return;
     this.plate = key;
     this.hud.querySelector('.bay-money')!.textContent = credits(b.market.money);
@@ -1001,7 +1005,10 @@ export class Bay {
         return `<b>Wanted: ${t0}</b><p>They pay ${credits(w.cr)} for it, for another ${timeText(w.left)}</p><u class="${all ? '' : 'no'}">${all ? 'E: hand it over' : `You have ${(Math.floor(w.have / 100) / 10).toLocaleString('en-US')} t`}</u>`;
       }
       case 'class': return `<b>The class</b><p>They know ${this.host.life().told} world${this.host.life().told === 1 ? '' : 's'} from you</p><u>E: tell them about a world</u>`;
-      case 'laws': return '<b>The council’s board</b><p>The first laws are still being written</p>';
+      case 'laws': {
+        const { laws, clock } = this.host.laws(), b = laws.bill(clock);
+        return `<b>The council’s board</b><p>${laws.inForce(clock).length} in force${b ? `. Voted on in ${timeText(laws.left(clock))}: ${esc(lawName(b.law))}` : ''}</p><u>E: read</u>`;
+      }
       case 'stage': return `<b>The theatre</b><p>Every evening from ${LIFE.shows[0]}. It takes two hours, and people talk</p><u>E: a seat for ${credits(LIFE.ticket)}</u>`;
       case 'pool': return `<b>The warm pool</b><p>An hour. It does the hurt good</p><u>E: go in for ${credits(LIFE.bath)}</u>`;
     }

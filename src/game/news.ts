@@ -7,6 +7,7 @@ import { callsAhead } from '../weather/forecast';
 import { spaceCall } from '../weather/space';
 import { Weather, WEATHER_NAMES } from '../weather/weather';
 import { goodName, thingName, workName, type Offer } from './contracts';
+import { lawName, type Laws } from './laws';
 import { realFactor, type Market } from './market';
 import type { KnownSky } from './memory';
 import { STORE_ORES } from './oreNames';
@@ -15,7 +16,7 @@ import { theWorld } from './workCards';
 
 /** Something true to tell; `key` is the same for the same news. */
 export interface News { kind: NewsKind; key: string; words: Readonly<Record<string, string>> }
-export interface NewsFrom { market: Market; clock: number; worlds: readonly WorldFacts[]; skies: ReadonlyMap<string, KnownSky>; cards: readonly (Offer | null)[]; stars: number }
+export interface NewsFrom { market: Market; clock: number; worlds: readonly WorldFacts[]; skies: ReadonlyMap<string, KnownSky>; cards: readonly (Offer | null)[]; stars: number; laws?: Laws }
 
 /** Trading days a trader looks ahead, and how often, as a share, that goes wrong. */
 export const LOOKS_AHEAD = 12;
@@ -56,6 +57,9 @@ export function newsNow(f: NewsFrom): News[] {
     if (sun !== null) add('solar', w.id, { world, when: near(sun) }, 1.2);
     if (!bad && sun === null) add('fair', w.id, { world }, 0.6);
   }
+  const bill = f.laws?.bill(f.clock), turn = f.laws?.turn(f.clock) ?? 0;
+  if (bill && f.laws) add('bill', `${turn}`, { law: lawName(bill.law), when: near(f.laws.left(f.clock)) }, 1.15);
+  for (const l of f.laws?.inForce(f.clock) ?? []) if (turn - l.from < 3) add('law', `${l.kind}.${l.ore}.${l.from}`, { law: lawName(l) }, 0.8);
   for (const c of f.cards) if (c && c.stars <= f.stars) add('card', c.id, { work: workName(c.work).replace(/^A /, 'a ').replace(/^(Solar|Lit)/, (s) => `a ${s.toLowerCase()}`), world: theWorld(c.world), pay: c.thing ? thingName(c.thing).toLowerCase() : credits(c.cr) }, 0.5 + c.stars * 0.1);
   return out.sort((a, b) => b.weight - a.weight).map(({ kind, key, words }) => ({ kind, key, words }));
 }

@@ -903,6 +903,14 @@ export const TUNING = {
     depth: [900, 400, 100],   // t of a common, uncommon and rare ore that take its price down to 1/e
     recover: 7200,            // s of play in which a price wins back all but 1/e of what selling took
   },
+  // The council's laws (council design): s a proposal hangs, turns a law lasts, laws beside the tax at most, stars for a vote and for proposals.
+  laws: {
+    turn: 3600, lasts: [4, 9], most: 4, resident: 2, citizen: 4,
+    taxes: [10, 15, 20, 25, 30], cap: 0.7, support: 1.3, // %; shares of the day's price
+    limit: [60, 20, 4], licence: [2000, 2000, 6000],     // t and cr by tier
+    away: 0.6, watch: 0.25, fine: 0.5, leastFine: 200,   // what the bar pays, how often the watch sees it, and the fine, as shares of the worth
+    dutyFine: 1500, logRead: 0.5,
+  },
   // What there is to do in the station's rooms (station rooms design). cr and s of play; a day is a trading day.
   stationLife: {
     rent: 0.02,               // cr a day for each t in the storehouse: a night in bed is 96 days, and a common ore is worth 4 to 5 cr/t

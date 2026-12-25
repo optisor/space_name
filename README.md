@@ -177,7 +177,9 @@ world run `npm run ground`, or no survey of it is sold.
 sold). Gardens: a basket of food (40 cr) lets whoever goes down next carry a tenth more and use less air. Machine deck: wants
 an ore, another every hour and a half, and pays more than the trader. School: tell the class about the worlds you know.
 Library: every rock and ore you dug, each with a page. Theatre (18:00 to 23:00, 10 cr): two hours, and a rumour. Baths (15 cr):
-an hour that mends a quarter of a hurt. Homes: the doors of people you know well are open. Council: its laws are not written yet.
+an hour that mends a quarter of a hurt. Homes: the doors of people you know well are open. Council: laws on
+tax, prices, limits, licences and safety, voted on every hour; a vote at 2 stars, a proposal at 4. What the law keeps from
+the trader, somebody in the corner of the bar buys, and the watch may see it ([docs/design/council.md](docs/design/council.md)).
 
 **Flying the mothership** (undock from the station, or leave orbit). H shows every key on a card over the window; the
 design is in [docs/design/ship-jets.md](docs/design/ship-jets.md).
