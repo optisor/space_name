@@ -73,16 +73,6 @@ export const jobName = (j: Pick<Job, 'work' | 'story'>): string => {
   const n = j.story ? STORY_WORK[j.story].name : workName(j.work);
   return n.charAt(0).toUpperCase() + n.slice(1);
 };
-/** What is to be done, in a line. */
-export function workAbout(w: Work): string {
-  switch (w.kind) {
-    case 'goods': return 'Bring it to the station. What you have already counts';
-    case 'field': return `Build ${w.solar} solar panel${w.solar > 1 ? 's' : ''} and ${w.battery} batter${w.battery > 1 ? 'ies' : 'y'} at the mark, wired together`;
-    case 'pad': return `Level ${w.size} by ${w.size} m at the mark, with ${w.lamps} pole lamps that burn`;
-    case 'load': return `Find the wreck and bring its ${amount(w.kg)} of ${goodName(w.good).toLowerCase()} here`;
-    case 'miner': return 'Find them, lead them to the shuttle and bring them here';
-  }
-}
 export const amount = (kg: number): string => (kg < 1000 ? `${Math.round(kg)} kg` : `${Number((kg / 1000).toFixed(1))} t`);
 export function thingName(t: Thing): string {
   if (t.kind === 'part') return `${PARTS[t.id].name}, one step`;

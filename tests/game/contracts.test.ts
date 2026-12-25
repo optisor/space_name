@@ -4,7 +4,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { WORLDS } from '../../src/data/worlds';
 import { bodyOf, makeBodies } from '../../src/space/system';
 import { Cargo } from '../../src/game/cargo';
-import { Contracts, haveKg, itemOf, openDesk, payShare, workAbout, workName, type Client, type Offer, type Work } from '../../src/game/contracts';
+import { Contracts, haveKg, itemOf, openDesk, payShare, workName, type Client, type Offer, type Work } from '../../src/game/contracts';
 import { needsOf } from '../../src/game/contractScreen';
 import { jobCards, jobsHtml, type WorkPictures } from '../../src/game/workCards';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
@@ -104,7 +104,6 @@ describe('the board', () => {
   it('says what each asks for', () => {
     for (const { o } of cards()) {
       expect(workName(o.work).length).toBeGreaterThan(3);
-      expect(workAbout(o.work)).not.toMatch(/undefined|NaN/);
     }
   });
 });
