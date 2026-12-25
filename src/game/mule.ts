@@ -1659,7 +1659,7 @@ export class Mule {
 
   /**
    * Following (mule path design, 2): within muleFollow of the target it waits as before (with the target below, it
-   * plans on, and waits as unable to reach it when its route says there is no way). Else it plans when a plan is
+   * plans on, and waits as unable to reach it when its route says there is no way, or at a rim: atRim). Else it plans when a plan is
    * wanted and none is under way, goes on with the plan within its share of the step, and drives the route it has
    * meanwhile: waypoint by waypoint with the steering; a reaching route's last leg straight at the target, stopping
    * muleFollow short (and at the rim of a drop with the target below), as before; at the end of a route that cannot
@@ -1691,20 +1691,41 @@ export class Mule {
     if (near) {
       // Over you with you below it: there as before, but where its route says there is no way down to you, waiting.
       const res = this.drive(s, t, target.x, target.z, G.muleFollow, edge), r = this.route;
-      return res === IDLE && !this.out && this.planned && r.whole && !r.reached ? WAIT : res;
+      return res === IDLE && !this.out && this.planned && r.whole && !r.reached ? WAIT : this.atRim(res, target, ground);
     }
     if (!this.planned) return IDLE;
     const r = this.route;
     while (this.wp < r.length && r.kind[this.wp] === WALK && Math.hypot(r.x[this.wp] - this.x, r.z[this.wp] - this.z) <= G.mulePathReach + ARRIVE) this.wp++;
-    if (this.wp >= r.length) return r.reached ? this.drive(s, t, target.x, target.z, G.muleFollow, edge) : r.whole ? WAIT : IDLE;
+    if (this.wp >= r.length) return r.reached ? this.atRim(this.drive(s, t, target.x, target.z, G.muleFollow, edge), target, ground) : r.whole ? WAIT : IDLE;
     if (r.kind[this.wp] !== WALK) return this.climbLeg(s, t, r);
-    if (r.reached && this.wp === r.length - 1) return this.drive(s, t, target.x, target.z, G.muleFollow, edge);
+    if (r.reached && this.wp === r.length - 1) return this.atRim(this.drive(s, t, target.x, target.z, G.muleFollow, edge), target, ground);
     if (r.whole && this.wp === r.length - 1) return this.lastLeg(s, t, r);
     // A waypoint on its way (mule tracks design, 2): passed at the speed the route's turn there allows, slowing for it
     // from mulePathReach short (where it counts as there), so at a sharp turn it stops there and turns on the spot. A
     // climb's start it drives right to and stops on, the brake going on unbroken into the climb's leg.
     const climb = this.wp + 1 < r.length && r.kind[this.wp + 1] !== WALK;
     return this.drive(s, t, r.x[this.wp], r.z[this.wp], climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r));
+  }
+
+  /**
+   * What driving at the target came to (`res`), as the HUD is told it (mule path design, 4): resting the follow distance
+   * across from you (muleFollow counts across) yet more than muleRimWait farther in 3D, with a step it cannot drive (a
+   * rise or drop of more than muleStep between ground mulePathCell apart) on the straight way to you, it is high on a
+   * rim over you down in a pit, or under a ledge you stand on: waiting (WAIT), never "following". Its route may still
+   * say it reaches you (the planner's goal counts in 3D). Ground on a hillside it could drive is no rim: following.
+   */
+  private atRim(res: number, target: Vec3, ground: PathGround): number {
+    if (res !== IDLE || this.out) return res;
+    const dx = target.x - this.x, dz = target.z - this.z, across = Math.hypot(dx, dz);
+    if (Math.hypot(across, target.y - this.y) <= G.muleFollow + G.muleRimWait) return res;
+    const n = Math.max(1, Math.ceil(across / G.mulePathCell));
+    let was = ground.height(this.x, this.z);
+    for (let j = 1; j <= n; j++) {
+      const h = ground.height(this.x + (dx * j) / n, this.z + (dz * j) / n);
+      if (!(Math.abs(h - was) <= G.muleStep + EPS)) return WAIT;
+      was = h;
+    }
+    return res;
   }
 
   /**

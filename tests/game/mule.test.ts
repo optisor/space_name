@@ -699,6 +699,16 @@ describe('mule', () => {
     expect(stuck).toBe(false);
   });
 
+  it('with you down a hillside it can drive, it rests the follow distance across and says it is following, not waiting', () => {
+    // You 6 m along a 40° fall from the top, 3.4 m below where it rests: over 4.5 m off in 3D, but no rim between.
+    const s = fall(40);
+    const m = new Mule(-4, 8, 0);
+    const you = { x: 6, y: 8 - 4 * Math.tan((40 * Math.PI) / 180), z: 0 };
+    run(m, s, 10, you);
+    expect(Math.hypot(m.x - you.x, m.y - you.y, m.z - you.z)).toBeGreaterThan(G.muleFollow + G.muleRimWait);
+    expect(m.waiting).toBe(false);
+  });
+
   it('drives down a 40° slope, bumps and all, but not down a 50° one', () => {
     for (const s of [fall(40), fall(40, 0.1)]) {
       const a = new Mule(0, 8, 0);
