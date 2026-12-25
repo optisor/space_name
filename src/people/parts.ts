@@ -1,0 +1,127 @@
+/**
+ * A low-poly person's parts and colours (low-poly people design, "A person"): which head, top, trousers and shoes they
+ * are, what colour each material takes, and the four merged into one skinned geometry. No loading and no WebGL.
+ */
+import * as THREE from 'three';
+import { type Looks } from '../data/people';
+import { hash3 } from '../core/random';
+
+export type Body = Looks['body'];
+export type PartKind = 'head' | 'top' | 'legs' | 'feet';
+/** One material of a part: its name, the pack's colour of it, and its triangles. */
+export interface MaterialStat { material: string; colour: number; triangles: number }
+export interface PartPrim extends MaterialStat { geometry: THREE.BufferGeometry }
+export interface Part { /** The mesh's name in the file, `m:Business Man:Body`. */ name: string; body: Body; kind: PartKind; prims: readonly PartPrim[] }
+export type PartSet = Record<Body, Record<PartKind, Part[]>>;
+export interface Range { start: number; count: number }
+
+const KINDS: Record<string, PartKind> = { Head: 'head', Body: 'top', Legs: 'legs', Feet: 'feet' };
+
+/** A part from its mesh's raw name (`userData.name`; `a:` is the astronaut, on the man's skin); null for other names. */
+export function partFrom(name: string, prims: readonly PartPrim[]): Part | null {
+  const m = /^([mwa]):[^:]+:(Head|Body|Legs|Feet)$/.exec(name);
+  return m ? { name, body: m[1] === 'w' ? 'woman' : 'man', kind: KINDS[m[2]], prims } : null;
+}
+
+/** The people's parts by body and kind, in the names' order; the astronaut's are nobody's to choose. */
+export function partSet(parts: readonly Part[]): PartSet {
+  const empty = (): Record<PartKind, Part[]> => ({ head: [], top: [], legs: [], feet: [] });
+  const set: PartSet = { man: empty(), woman: empty() };
+  for (const p of [...parts].sort((a, b) => (a.name < b.name ? -1 : 1))) if (!p.name.startsWith('a:')) set[p.body][p.kind].push(p);
+  return set;
+}
+
+const has = (p: Part, material: RegExp): boolean => p.prims.some((q) => material.test(q.material));
+const hat = (p: Part): boolean => has(p, /^(Worker_Yellow|Beige)$/);
+/** The straw hat's band is red, so under it those other names are not hair. */
+const hairy = (p: Part): boolean => has(p, /^Hair(_|$)/) || (!has(p, /^Beige$/) && has(p, /^(DarkBrown|Red|Red_Dark|Pink)$/));
+
+/** The heads that suit these looks: a beard before the style, and every head when none fits. */
+function headsFor(heads: Part[], looks: Looks): Part[] {
+  const bearded = looks.beard ? heads.filter((p) => has(p, /^Moustache$/)) : [];
+  if (bearded.length) return bearded;
+  const fit = heads.filter(looks.style === 'bald' ? (p) => !hairy(p) : looks.style === 'cap' ? hat : (p) => hairy(p) && !hat(p));
+  return fit.length ? fit : heads;
+}
+
+/** What sets the parts' draws apart from each other and from other hashes of the same seed. */
+const SALT = 0x9a27;
+
+/** The four parts of a person: those named in `looks.parts`, the rest by the seed, each kind by itself. */
+export function choose(set: PartSet, looks: Looks, seed: number): Record<PartKind, Part> {
+  const of = set[looks.body];
+  const pick = (kind: PartKind, i: number, pool: Part[]): Part =>
+    of[kind].find((p) => p.name === looks.parts?.[kind]) ?? pool[Math.floor(hash3(seed, i, SALT) * pool.length)];
+  return { head: pick('head', 0, headsFor(of.head, looks)), top: pick('top', 1, of.top), legs: pick('legs', 2, of.legs), feet: pick('feet', 3, of.feet) };
+}
+
+const SKIN = /^Skin(_Darker)?$/;
+const dim = (hex: number, k: number): number => new THREE.Color(hex).multiplyScalar(k).getHex();
+
+/**
+ * The colour of each material of a part of this kind. The women's heads name some hair `DarkBrown` or `Red`; dyed
+ * punks and all else keep the pack's colour.
+ */
+export function colours(looks: Looks, kind: PartKind, materials: readonly MaterialStat[]): Map<string, number> {
+  const area = new Map<string, number>(), out = new Map<string, number>();
+  for (const m of materials) if (!SKIN.test(m.material)) area.set(m.material, (area.get(m.material) ?? 0) + m.triangles);
+  const main = [...area].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const hair = looks.body === 'woman' ? /^(Hair(_.*)?|Moustache|DarkBrown|Red)$/ : /^(Hair(_.*)?|Moustache)$/;
+  for (const { material: m, colour } of materials) {
+    let c = colour;
+    if (m === 'Skin') c = looks.skin;
+    else if (m === 'Skin_Darker') c = dim(looks.skin, 0.88);
+    else if (m === 'Eyebrows') c = dim(looks.hair, 0.8);
+    else if (kind === 'head' && hair.test(m)) c = looks.hair;
+    else if (m === main && kind === 'top') c = looks.cloth;
+    else if (m === main && kind === 'legs') c = looks.trim;
+    out.set(m, c);
+  }
+  return out;
+}
+
+/** The men's eyes are `Eye`; the women's are the `Brown` of their heads. */
+const isEye = (p: Part, material: string): boolean => material === 'Eye' || (p.body === 'woman' && p.kind === 'head' && material === 'Brown');
+
+/**
+ * The parts, of one body, as one geometry for one draw: joints and weights as they were, a colour per vertex from
+ * `maps[i]` for `parts[i]`, `part` 1 on the eyes (for the blink), and where each material's vertices are.
+ * No normals: people are drawn flat shaded.
+ */
+export function merge(parts: readonly Part[], maps: readonly ReadonlyMap<string, number>[]): { geometry: THREE.BufferGeometry; ranges: Record<string, Range[]> } {
+  const position: number[] = [], skinIndex: number[] = [], skinWeight: number[] = [], color: number[] = [], eye: number[] = [], index: number[] = [];
+  const ranges: Record<string, Range[]> = {}, c = new THREE.Color();
+  parts.forEach((p, i) => {
+    for (const { material, colour, geometry } of p.prims) {
+      const P = geometry.getAttribute('position'), J = geometry.getAttribute('skinIndex'), W = geometry.getAttribute('skinWeight'), I = geometry.getIndex();
+      c.setHex(maps[i].get(material) ?? colour);
+      const start = eye.length, mark = isEye(p, material) ? 1 : 0;
+      // Primitives may share one vertex buffer: only what this one's triangles use is taken.
+      const moved = new Map<number, number>();
+      for (let k = 0, n = I ? I.count : P.count; k < n; k++) {
+        const v = I ? I.getX(k) : k;
+        let to = moved.get(v);
+        if (to === undefined) {
+          moved.set(v, (to = eye.length));
+          position.push(P.getX(v), P.getY(v), P.getZ(v));
+          skinIndex.push(J.getX(v), J.getY(v), J.getZ(v), J.getW(v));
+          skinWeight.push(W.getX(v), W.getY(v), W.getZ(v), W.getW(v));
+          color.push(c.r, c.g, c.b);
+          eye.push(mark);
+        }
+        index.push(to);
+      }
+      (ranges[material] ??= []).push({ start, count: eye.length - start });
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
+  g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  g.setAttribute('part', new THREE.Float32BufferAttribute(eye, 1));
+  g.setIndex(index);
+  g.addGroup(0, index.length, 0);
+  g.computeBoundingSphere();
+  return { geometry: g, ranges };
+}
