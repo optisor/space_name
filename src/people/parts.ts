@@ -36,12 +36,12 @@ const hat = (p: Part): boolean => has(p, /^(Worker_Yellow|Beige)$/);
 /** The straw hat's band is red, so under it those other names are not hair. */
 const hairy = (p: Part): boolean => has(p, /^Hair(_|$)/) || (!has(p, /^Beige$/) && has(p, /^(DarkBrown|Red|Red_Dark|Pink)$/));
 
-/** The heads that suit these looks: a beard before the style, and every head when none fits. */
+/** The heads that suit these looks: the style's, or every head when none fits; of those, the moustached for a beard. */
 function headsFor(heads: Part[], looks: Looks): Part[] {
-  const bearded = looks.beard ? heads.filter((p) => has(p, /^Moustache$/)) : [];
-  if (bearded.length) return bearded;
-  const fit = heads.filter(looks.style === 'bald' ? (p) => !hairy(p) : looks.style === 'cap' ? hat : (p) => hairy(p) && !hat(p));
-  return fit.length ? fit : heads;
+  const styled = heads.filter(looks.style === 'bald' ? (p) => !hairy(p) : looks.style === 'cap' ? hat : (p) => hairy(p) && !hat(p));
+  const fit = styled.length ? styled : heads;
+  const bearded = looks.beard ? fit.filter((p) => has(p, /^Moustache$/)) : [];
+  return bearded.length ? bearded : fit;
 }
 
 /** What sets the parts' draws apart from each other and from other hashes of the same seed. */

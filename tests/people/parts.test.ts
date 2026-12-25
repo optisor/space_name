@@ -55,8 +55,9 @@ describe('choose', () => {
     expect(headsFor({ body: 'woman', style: 'cap' })).toEqual(['w:Worker:Head']);
   });
 
-  it('gives a beard the moustache, whatever the style', () => {
-    expect(headsFor({ style: 'long', beard: 1 })).toEqual(['m:Worker:Head']);
+  it('counts a beard only among the heads of the style', () => {
+    expect(headsFor({ style: 'long', beard: 1 })).toEqual(['m:Casual:Head', 'm:Punk:Head']);
+    expect(headsFor({ style: 'cap', beard: 1 })).toEqual(['m:Worker:Head']);
   });
 
   it('takes any head of the body when none fits', () => {

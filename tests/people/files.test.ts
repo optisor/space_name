@@ -7,6 +7,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { NAMED } from '../../src/data/people';
 
 const DIR = fileURLToPath(new URL('../../public/people/', import.meta.url));
 const CLIPS = [
@@ -80,6 +81,21 @@ describe('people.glb', () => {
       ['a:Astronaut:Body', 'a:Astronaut:Feet', 'a:Astronaut:Head', 'a:Astronaut:Legs'],
     );
     expect(names.join()).not.toMatch(/Backpack|Pistol|Sword/);
+  });
+
+  it('holds every part the named people are given, of their body and kind', () => {
+    // The file's JSON chunk: its length at byte 12, its text from byte 20.
+    const glb = readFileSync(join(DIR, 'people.glb'));
+    const json: { nodes: { name: string; mesh?: number }[] } = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)));
+    const names = new Set(json.nodes.filter((n) => n.mesh !== undefined).map((n) => n.name));
+    const kinds = { head: 'Head', top: 'Body', legs: 'Legs', feet: 'Feet' } as const;
+    for (const { id, looks } of NAMED) {
+      for (const [kind, part] of Object.entries(kinds) as [keyof typeof kinds, string][]) {
+        const want = looks.parts![kind]!;
+        expect(names.has(want), `${id}: ${want}`).toBe(true);
+        expect(want.startsWith(looks.body === 'woman' ? 'w:' : 'm:') && want.endsWith(`:${part}`), `${id}: ${want}`).toBe(true);
+      }
+    }
   });
 
   it('keeps the pack materials by name and colour, with no textures', () => {
