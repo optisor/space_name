@@ -173,6 +173,12 @@ the mothership's screen. The clinic mends whoever came back hurt.
 wrong and can miss things. What you dig sharpens them. Read them again in orbit or from the pause menu. After making a new
 world run `npm run ground`, or no survey of it is sold.
 
+**The station's rooms.** Storehouse: keep ore there for rent (0.02 cr a tonne every 5 minutes; short of money, some of it is
+sold). Gardens: a basket of food (40 cr) lets whoever goes down next carry a tenth more and use less air. Machine deck: wants
+an ore, another every hour and a half, and pays more than the trader. School: tell the class about the worlds you know.
+Library: every rock and ore you dug, each with a page. Theatre (18:00 to 23:00, 10 cr): two hours, and a rumour. Baths (15 cr):
+an hour that mends a quarter of a hurt. Homes: the doors of people you know well are open. Council: its laws are not written yet.
+
 **Flying the mothership** (undock from the station, or leave orbit). H shows every key on a card over the window; the
 design is in [docs/design/ship-jets.md](docs/design/ship-jets.md).
 

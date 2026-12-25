@@ -1,4 +1,4 @@
-import { STREET, type RoomId, type Side } from './station';
+import { DESKS, SEATS, STREET, type RoomId, type Side } from './station';
 
 /**
  * Who is on the station, and the places they keep (station design, "The crowd"). Talking, news and stories hang on a
@@ -21,6 +21,8 @@ export interface Spot {
   own?: string;
   /** Those with the same word here talk to each other. */
   talk?: string;
+  /** Only from one hour to another. */
+  hours?: readonly [number, number];
   /** Points to go by on the way in, from the open floor, where a straight way would lead through something. */
   via?: readonly (readonly [number, number])[];
 }
@@ -55,10 +57,10 @@ export const NAMED: readonly Named[] = [
   { id: 'oskar', name: 'Oskar Lindqvist', role: 'Miner, retired', hello: 'Forty years of digging, and the best thing I found was this chair.', home: 'homes1', day: [[0, 'home'], [9, 'bench-70'], [12, 'bar-chair-5']], looks: { cloth: 0x7a6a58, trim: 0x3a2f28, skin: S.light, hair: H.white, style: 'bald', tall: 0.98, age: 1, beard: 2 } },
   { id: 'bea', name: 'Bea Tanaka', role: 'Noodles', hello: 'Hot, and with real onions. The gardens owe me.', home: 'homes2', day: [[8, 'noodle-cook'], [21.5, 'home']], looks: { cloth: 0x94464a, trim: 0x2d333c, skin: S.light, hair: H.black, style: 'bun', apron: 0xf0ead8, tall: 0.93, age: 0.65 } },
   { id: 'hal', name: 'Hal Moreau', role: 'Fruit', hello: 'Grown a hundred metres from here. Try finding that on a moon.', home: 'homes1', day: [[7, 'fruit-seller'], [18, 'bar-chair-3'], [21, 'home']], looks: { cloth: 0x5d6b45, trim: 0x474e5a, skin: S.brown, hair: H.grey, style: 'cap', apron: 0x8a5a3a, tall: 1.03, age: 0.7, beard: 1 } },
-  { id: 'amina', name: 'Amina Diallo', role: 'Teacher', hello: 'They ask me what it is like down there. What should I tell them?', home: 'homes1', day: [[7, 'school-door'], [8.5, 'bench-90'], [16, 'school-door'], [17, 'fruit-1'], [18, 'home']], looks: { cloth: 0x6d5a80, trim: 0xb0803a, skin: S.dark, hair: H.black, style: 'curly', coat: true, tall: 1, age: 0.35, glasses: true } },
+  { id: 'amina', name: 'Amina Diallo', role: 'Teacher', hello: 'They ask me what it is like down there. What should I tell them?', home: 'homes1', day: [[7, 'school-front'], [15.5, 'bench-90'], [17, 'fruit-1'], [18, 'home']], looks: { cloth: 0x6d5a80, trim: 0xb0803a, skin: S.dark, hair: H.black, style: 'curly', coat: true, tall: 1, age: 0.35, glasses: true } },
   { id: 'rui', name: 'Rui Castro', role: 'Plays for his supper', hello: 'I had a guitar. Now I have a rhythm and a hat.', home: 'homes2', day: [[1, 'home'], [11, 'bench--33'], [20, 'bar-sofa-2']], looks: { cloth: 0x3f6f68, trim: 0x8a4b32, skin: S.olive, hair: H.brown, style: 'long', tall: 1.01, age: 0.35, beard: 1 } },
   { id: 'nia', name: 'Nia Grant', role: 'Station watch', hello: 'Quiet round so far. Keep it like that.', home: 'homes2', day: [[4, 'home'], [8, 'watch-bay'], [12, 'watch-council'], [16, 'watch-bay'], [20, 'watch-bar']], looks: { cloth: 0x2f3f5c, trim: 0xc8a040, skin: S.brown, hair: H.black, style: 'cap', suit: 1, tall: 1.04, age: 0.35 } },
-  { id: 'edda', name: 'Edda Moss', role: 'Gardener', hello: 'You may look through the glass. No further, not until they are taller.', home: 'homes1', day: [[8, 'garden-door'], [17, 'bench-27'], [19, 'home']], looks: { cloth: 0x4c7a4a, trim: 0x3a2f28, skin: S.tan, hair: H.white, style: 'bun', apron: 0x8a5a3a, tall: 0.92, age: 0.95 } },
+  { id: 'edda', name: 'Edda Moss', role: 'Gardener', hello: 'You may look. You may not touch, not until they are taller.', home: 'homes1', day: [[8, 'garden-beds'], [17, 'bench-27'], [19, 'home']], looks: { cloth: 0x4c7a4a, trim: 0x3a2f28, skin: S.tan, hair: H.white, style: 'bun', apron: 0x8a5a3a, tall: 0.92, age: 0.95 } },
 ];
 
 const owner = (id: string): string | undefined => NAMED.find((n) => n.day.some((d) => d[1] === id))?.id;
@@ -85,18 +87,35 @@ const all: Spot[] = [
   ...([[-6.6, 7.05, -6.6, 9, 0.79], [6.6, 2.9, 5.6, 2.9, 0.47], [6.6, 6.3, 5.6, 6.3, 0.47], [-4.4, 2.9, -5.4, 2.9, 0.47], [6.7, 11.05, 6.7, 0, 0.44]] as const).map(([u, v, tu, tv, seat], i): Spot => ({ id: `seek-${i + 1}`, zone: 'bar', u, v, to: [tu, tv], doing: 'sit', seat, own: 'seek' })),
   // Clinic.
   { id: 'clinic-desk', zone: 'clinic', u: -2.5, v: 6.05, to: [-2.6, 0], doing: 'work' }, { id: 'clinic-beds', zone: 'clinic', u: 4.3, v: 4.2, to: [4.3, 7], doing: 'work' }, { id: 'clinic-1', zone: 'clinic', u: -5.85, v: 1.7, to: [0, 1.7], doing: 'sit', seat: 0.47 }, { id: 'clinic-2', zone: 'clinic', u: -5.85, v: 2.7, to: [0, 2.7], doing: 'sit', seat: 0.47 },
+  // Gardens, storehouse, school, machine deck, council, library, theatre, baths.
+  { id: 'garden-beds', zone: 'gardens', u: -4.3, v: 6.6, to: [-7, 6.6], doing: 'work' }, { id: 'garden-1', zone: 'gardens', u: 4.3, v: 6.8, to: [8, 6.6], doing: 'work' }, { id: 'garden-2', zone: 'gardens', u: 3.6, v: 14.1, to: [8, 14.1], doing: 'sit', seat: 0.48, talk: 'garden' }, { id: 'garden-3', zone: 'gardens', u: 3.6, v: 15.1, to: [8, 15.1], doing: 'sit', seat: 0.48, talk: 'garden' },
+  { id: 'store-desk', zone: 'store', u: -4.6, v: 5, to: [-4.6, 0], doing: 'work' }, { id: 'store-1', zone: 'store', u: 3.4, v: 8.6, to: [1.6, 8.6], doing: 'look' },
+  { id: 'school-front', zone: 'school', u: 3.4, v: 9.9, to: [0, 4], doing: 'stand' }, ...DESKS.map(([u, v], i): Spot => ({ id: `desk-${i + 1}`, zone: 'school', u, v, to: [u, 11], doing: 'sit', seat: 0.47, own: 'class' })),
+  { id: 'machine-1', zone: 'machine', u: -1.6, v: 5.6, to: [-1.6, 0], doing: 'work' }, { id: 'machine-2', zone: 'machine', u: 4.6, v: 6.2, to: [6.6, 5.4], doing: 'work' }, { id: 'machine-3', zone: 'machine', u: -5.6, v: 7.2, to: [-8, 7.2], doing: 'work' },
+  { id: 'watch-council', zone: 'council', u: 5.8, v: 2.4, to: [0, 2], doing: 'stand' }, ...([[-3, 4.2], [-0.4, 7], [1, 4.2]] as const).map(([u, v], i): Spot => ({ id: `council-${i + 1}`, zone: 'council', u, v, to: [u, 5.6], doing: 'sit', seat: 0.47, talk: 'council' })),
+  { id: 'library-1', zone: 'library', u: -2.8, v: 5.4, to: [-1, 5.4], doing: 'sit', seat: 0.47 }, { id: 'library-2', zone: 'library', u: 3.1, v: 5.4, to: [1, 5.4], doing: 'sit', seat: 0.47 }, { id: 'library-3', zone: 'library', u: -5.1, v: 5.4, to: [-7, 5.4], doing: 'look' },
+  // The house is half full every evening.
+  ...SEATS.flatMap(([u, v], i): Spot[] => ((i * 5) % 9 < 5 ? [{ id: `seat-${i + 1}`, zone: 'theatre', u, v, to: [0, 12], doing: 'sit', seat: 0.47, hours: [18, 23] }] : [])),
+  ...[4.4, 8.4].map((v, i): Spot => ({ id: `baths-${i + 1}`, zone: 'baths', u: -6.1, v, to: [0, v], doing: 'sit', seat: 0.48 })),
   // The stalls: behind them by way of their ends.
   { id: 'fruit-seller', zone: 'street', side: 'near', u: 41, v: 0.55, to: [41, 4], doing: 'work', via: [[39, 1.9], [39, 0.55]] }, { id: 'fruit-1', zone: 'street', side: 'near', u: 40.3, v: 2.25, to: [40.3, 0], doing: 'look' }, { id: 'fruit-2', zone: 'street', side: 'near', u: 41.7, v: 2.25, to: [41.7, 0], doing: 'stand' },
   { id: 'noodle-cook', zone: 'street', side: 'far', u: -57, v: 0.55, to: [-57, 4], doing: 'work', via: [[-54.8, 1.9], [-54.8, 0.55]] }, { id: 'noodles-1', zone: 'street', side: 'far', u: -57.8, v: 2.2, to: [-57.6, 0], doing: 'lean' }, { id: 'noodles-2', zone: 'street', side: 'far', u: -56.4, v: 2.2, to: [-56.6, 0], doing: 'lean' },
   // Doors and corners.
-  { id: 'school-door', zone: 'street', side: 'far', u: 82.2, v: 0.8, to: [81, 4], doing: 'stand' }, { id: 'garden-door', zone: 'street', side: 'far', u: 36.1, v: 0.7, to: [38, 3], doing: 'stand' },
-  { id: 'watch-bay', zone: 'street', side: 'near', u: 2.6, v: 0.7, to: [1, 4], doing: 'stand' }, { id: 'watch-council', zone: 'street', side: 'near', u: 120.2, v: 0.7, to: [119, 4], doing: 'stand' }, { id: 'watch-bar', zone: 'street', side: 'near', u: 59.4, v: 0.7, to: [61, 4], doing: 'stand' },
+  { id: 'watch-bay', zone: 'street', side: 'near', u: 2.6, v: 0.7, to: [1, 4], doing: 'stand' }, { id: 'watch-bar', zone: 'street', side: 'near', u: 59.4, v: 0.7, to: [61, 4], doing: 'stand' },
   { id: 'map-1', zone: 'street', side: 'far', u: -0.7, v: 1.5, to: [-0.5, 0], doing: 'look' }, { id: 'map-2', zone: 'street', side: 'far', u: 143, v: 1.5, to: [142, 0], doing: 'look' },
-  ...([[18, 'near'], [-15, 'near'], [11, 'far'], [-30, 'far'], [-68, 'far'], [76, 'near'], [55.5, 'far'], [112, 'far'], [-106, 'near'], [133, 'near']] as const).flatMap(([u, side]) => pair(`talk${u}`, side, u)),
+  ...([[18, 'near'], [-15, 'near'], [11, 'far'], [-30, 'far'], [-68, 'far'], [76, 'near'], [55.5, 'far'], [112, 'far'], [-98, 'near'], [133, 'near']] as const).flatMap(([u, side]) => pair(`talk${u}`, side, u)),
   // A seat at each end of every bench.
   ...STREET.flatMap((t): Spot[] => (t.kind !== 'bench' ? [] : [-0.55, 0.55].map((d, i) => ({ id: i ? `bench-${Math.trunc(t.u)}` : `bench-${Math.trunc(t.u)}-b`, zone: 'street' as const, side: t.side, u: t.u + d, v: 0.5, to: [t.u + d, 4] as const, doing: 'sit' as const, seat: 0.48, talk: `bench${t.u}` })))),
 ];
 export const SPOTS: readonly Spot[] = all.map((s) => ({ ...s, own: s.own ?? owner(s.id) })).filter((s, _, all) => s.own === 'seek' || !all.some((o) => o.own === 'seek' && o.zone === s.zone && o.u === s.u && o.v === s.v));
+
+const pupil = (i: number, name: string, hello: string, cloth: number, skin: number, hair: number, style: Hair): Named => ({ id: `pupil-${i}`, name, role: 'In the class', hello, home: i % 2 ? 'homes1' : 'homes2', day: [[8, `desk-${i}`], [15, 'home']], looks: { cloth, trim: TRIMS[i % 4], skin, hair, style, tall: 0.68, age: 0 } });
+/** The class: at their desks while there is school, at home after. */
+export const PUPILS: readonly Named[] = [
+  pupil(1, 'Sofie', 'I colour the maps. Yellow is gold and grey is everything else.', 0x94464a, S.light, H.fair, 'long'), pupil(2, 'Teo', 'The frog is not lost. We just do not know where it is.', 0x35597a, S.brown, H.black, 'short'), pupil(3, 'Mila', 'Shh. We are being quiet. It is a competition.', 0xb0803a, S.tan, H.red, 'bun'),
+  pupil(4, 'Kofi', 'Is it true that you can jump over a house down there?', 0x5d6b45, S.dark, H.black, 'curly'), pupil(5, 'Anya', 'I am going to be a pilot. Or a tomato.', 0x6d5a80, S.light, H.brown, 'long'), pupil(6, 'Ravi', 'I know eleven planets. Two of them are mine.', 0x3f6f68, S.olive, H.black, 'short'),
+  pupil(7, 'Lin', 'Can you bring a stone? A small one. For science.', 0xc79a4a, S.light, H.black, 'bun'), pupil(8, 'Jonas', 'Is it lunch yet?', 0x4a6a94, S.tan, H.fair, 'cap'), pupil(9, 'Zara', 'I asked first. Whatever it is, I asked first.', 0x7a6a58, S.brown, H.brown, 'curly'),
+];
 
 /** Those with no name to you: how many there are, and how many people in all are about at an hour, the named ones too. */
 export const OTHERS = 65;

@@ -903,6 +903,16 @@ export const TUNING = {
     depth: [900, 400, 100],   // t of a common, uncommon and rare ore that take its price down to 1/e
     recover: 7200,            // s of play in which a price wins back all but 1/e of what selling took
   },
+  // What there is to do in the station's rooms (station rooms design). cr and s of play; a day is a trading day.
+  stationLife: {
+    rent: 0.02,               // cr a day for each t in the storehouse: a night in bed is 96 days, and a common ore is worth 4 to 5 cr/t
+    basket: 40, foodLoad: 1.1, foodAir: 0.85, // cr; times what one carries, and the air they use, on the trip after
+    turn: 5400, wants: [8, 4, 1], pays: 1.35, trip: 60, // how long the machine deck wants one thing; t by tier; its price against the market's, and cr on top
+    school: [8, 15], shows: [18, 23], // hours
+    ticket: 10, showFor: 7200,
+    bath: 15, bathFor: 3600, bathMends: 0.25, // share of a hurt that an hour mends
+    friend: 5,                // things talked about until somebody's home is open
+  },
   // Work for others (contracts design).
   contracts: {
     needs: [0, 0, 0, 1, 2, 3, 4, 5], // stars the card in each place of the board asks for

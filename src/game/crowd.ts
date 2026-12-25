@@ -1,3 +1,4 @@
+import { HALLWAY } from '../data/homes';
 import { mulberry32 } from '../core/random';
 import { CLOTHES, HAIRS, NAMED, NODS, OTHERS, peopleOut, SKINS, SPOTS, TRIMS, type Doing, type Hair, type Looks, type Named, type Spot } from '../data/people';
 import { ROOMS, type RoomId } from '../data/station';
@@ -44,6 +45,8 @@ export interface Person {
 }
 
 const R = 0.26, CELL = 0.4, STEP_ASIDE = 1.05;
+/** m along a hall of homes to the lift at its end, by which people come and go. */
+const HOME_V = HALLWAY.d - 0.75;
 const roomOf = (id: ZoneId) => (id === 'bay' ? { s: 0, side: 'near' as const } : ROOMS.find((r) => r.id === id)!);
 export function spotAt(s: Spot, u = s.u, v = s.v): Flat {
   return s.zone === 'street' ? byWall(s.side!, u, v) : inRoom(roomOf(s.zone), u, v);
@@ -231,7 +234,7 @@ export class Crowd {
   private anySpot(p: Person): Spot | null {
     let best: Spot | null = null, most = -1;
     for (const s of SPOTS) {
-      if (s.own || this.taken.has(s.id)) continue;
+      if (s.own || this.taken.has(s.id) || s.hours && (this.hour < s.hours[0] || this.hour >= s.hours[1])) continue;
       const d = Math.abs(wrap(spotAt(s).x - p.x)), other = s.talk && SPOTS.some((q) => q !== s && q.talk === s.talk && this.taken.has(q.id));
       const k = this.rnd() * (1 + (other ? 0.5 : 0)) * (d > 90 ? 0.75 : 1);
       if (k > most) {
@@ -248,7 +251,7 @@ export class Crowd {
     p.there = false;
     p.spot = spot;
     if (spot) this.taken.set(spot.id, p);
-    const way: Flat[] = [], from = zoneAt(this.plan, p).id, home = roomOf(p.home), to: ZoneId = spot ? spot.zone : p.home, end = spot ? spotAt(spot) : inRoom(home, 0, 8.2);
+    const way: Flat[] = [], from = zoneAt(this.plan, p).id, home = roomOf(p.home), to: ZoneId = spot ? spot.zone : p.home, end = spot ? spotAt(spot) : inRoom(home, 0, HOME_V);
     const through = (id: ZoneId, a: Flat, b: Flat) => way.push(...(this.floor(id).way(a, b) ?? [b]));
     // On the right through every doorway: `k` 1 on the way in.
     const door = (id: ZoneId, v: number, k: 1 | -1): Flat => {
@@ -358,7 +361,7 @@ export class Crowd {
         if (p.out) this.next(p);
         else if (p.who ? this.place(p.who, hour) : out < peopleOut(hour)) {
           // Out of their door, from round its corner.
-          const at = inRoom(roomOf(p.home), 0, 8.2);
+          const at = inRoom(roomOf(p.home), 0, HOME_V);
           p.x = at.x;
           p.z = at.z;
           p.out = true;

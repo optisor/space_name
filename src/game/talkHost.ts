@@ -1,5 +1,5 @@
 import { HIRES, HURT, handOf, tradeOf, TRADES } from '../data/hands';
-import { NAMED, type Named } from '../data/people';
+import { NAMED, PUPILS, type Named } from '../data/people';
 import { SHIPS } from '../data/ships';
 import type { StoryId } from '../data/stories';
 import type { WorldFacts } from '../data/worlds';
@@ -171,6 +171,7 @@ export function guestsNow(g: TalkGame): { list: { who: Named; day: Named['day'] 
       // Not in the bar any more: Ilse knows, and it is too soon.
       ...(g.memory.get('oskar.end') === 2 ? [{ who: NAMED.find((n) => n.id === 'oskar')!, day: [[0, 'home'], [9, 'bench-70']] as Named['day'] }] : []),
       ...seekersNow(g).map(({ id, spot }) => ({ who: as(id, `${role(id)}, looks for work`), day: [[2, 'home'], [10, spot]] as Named['day'] })),
+      ...PUPILS.map((who) => ({ who, day: who.day })),
     ],
     away: NAMED.filter((n) => g.crew.you?.id === n.id || g.memory.get(`lost.${n.id}`) > 0).map((n) => n.id),
   };

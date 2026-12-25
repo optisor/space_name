@@ -7,6 +7,7 @@ export const DID = {
   'did.sold': 'cr all sales brought', 'did.sale': 'cr the best single sale brought',
   'did.done': 'work from the board handed over', 'did.late': 'of that, too late', 'did.dropped': 'work given up', 'did.rescue': 'stranded miners brought home by work from the board',
   'did.ship': 'shuttles bought', 'did.slept': 'nights slept in your room', 'did.hired': 'people hired', 'did.healed': 'people mended at the clinic',
+  'did.food': 'baskets from the gardens', 'did.fixed': 'things brought to the machine deck', 'did.class': 'worlds the class heard about', 'did.show': 'evenings at the theatre', 'did.bath': 'hours at the baths',
   'on.moon': 'you landed on a calm moon', 'on.ice': 'on an ice moon', 'on.asteroid': 'on an asteroid', 'on.storm': 'on a storm world', 'on.giant': 'on a giant',
 } as const;
 /** Set when somebody you hired died: `lost.` and their id. */

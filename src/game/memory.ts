@@ -92,6 +92,12 @@ export class Memory {
   heard(id: string): boolean {
     return this.had.has(id);
   }
+  /** How many different things you have talked about with somebody, their news not counted. */
+  talked(who: string): number {
+    let n = 0;
+    for (const id of this.had.keys()) if (id.startsWith(`${who}.`) && id !== `${who}..` && !id.startsWith(`${who}.news`)) n++;
+    return n;
+  }
   heardAt(id: string): { at: number; visit: number } | undefined {
     return this.had.get(id);
   }

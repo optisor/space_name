@@ -27,7 +27,7 @@ Everything the answers don't settle is a ruling, open to change.
   a little over a minute, a run 40 s.
 - Rooms open left and right through real doorways, with a sign over each. The bay is one of them. Windows look out at
   the stars, which turn slowly, for the ring turns.
-- Signs and a map by the bay's door say what is where. Doors that lead nowhere yet are shut and say so.
+- Signs and a map by the bay's door say what is where. Every door leads somewhere ([station rooms](station-rooms.md)).
 
 ## The places
 
@@ -92,7 +92,7 @@ Parts 1 and 2. Rulings, open to change:
   second, as on the ground (before, it stood still in the bay). Lamps are lower from ten in the evening to six.
 - **The bed** lets eight hours pass, which is safe: bases run through them when you next come by (eight hours at most,
   as after a flight), prices and the board go by the clock. Work that would run out is asked about first.
-- **Homes** are two passages people come out of and go into; you stop at the gate. Six more doors are shut and say why.
+- **Homes** are two halls with a lift at the end, by which people come and go; eight doors in each ([station rooms](station-rooms.md)).
 - **Signs** are boards that stay as they hang; none turns to you. Names are shown on the plate below, not in the air.
 - **The crowd** (`crowd.ts`, `data/people.ts`): 15 named and 65 others, 26 out at night. Who comes no nearer to where
   they go for 3 s walks through what holds them; who has nowhere to step lets you through after a moment.

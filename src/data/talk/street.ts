@@ -70,7 +70,7 @@ export const bea: PersonTalk = {
       hot: n('A careful person. You will live long and never cry in public. Good. Remember my name: Bea. The onions are real.', r('Real onions? Here?', 'onions')),
       very: n('Ha! You want people to see it. I like that. I am Bea. The onions are real, by the way.', r('Real onions? Here?', 'onions')),
       mistake: n('One moment. I need the other gloves. ... I am Bea. If you can\'t feel your ears, that is normal. The onions are real.', r('Real onions? Here?', 'onions')),
-      onions: n('From behind the glass over there. Edda counts them. I also count them. We never get the same number, and we never speak about it.'),
+      onions: n('From the gardens, down the street. Edda counts them. I also count them. We never get the same number, and we never speak about it.'),
     } },
     { id: 'death', on: 'did.death', nodes: { start: n('No talking. Sit. Eat. This one is for {lost}, and it costs nothing. When you are sad, you forget to eat, and then you are sad and stupid.', r('Thank you, Bea.', 'eat'), r('I am not hungry.', 'not')), eat: n('Slowly. Good. More people should cry into soup. It needs the salt.'), not: n('Nobody asked you. Sit.') } },
     { id: 'hurt', on: 'did.hurt', nodes: { start: n('Look at you. You walk like a chair. Go to Noor first, then come here. Soup after medicine. Never the other way round.', r('Why never?', 'why'), r('Yes, Bea.', 'yes')), why: n('My brother did it the other way round. He is fine. But the clinic had to buy a new carpet.'), yes: n('Look, it can learn!') } },

@@ -273,8 +273,8 @@ const corner: readonly Reply[] = [r('The tree stays. We will fight for her.', 'f
 const edda: Part = {
   scenes: [
     { id: 'e1', if: 'did.land now.visit>=3', nodes: {
-      start: n('You. Come in. Yes, IN. Wipe your boots. Slower. ... I want you to meet somebody.', r('Somebody?', 'who')),
-      who: n('Behind the beans. Nobody knows about her. An apple tree. I put the seed in when my hair was brown. She is nineteen now, and she has never had one apple.', r('She is beautiful.', 'ill'), r('Her leaves are yellow.', 'ill')),
+      start: n('You. Come closer. Yes, closer. Wipe your boots. Slower. ... I want you to meet somebody.', r('Somebody?', 'who')),
+      who: n('Behind the beans. They all walk past, and nobody asks what she is. An apple tree. I put the seed in when my hair was brown. She is nineteen now, and she has never had one apple.', r('She is beautiful.', 'ill'), r('Her leaves are yellow.', 'ill')),
       ill: n('Yellow at the edges. She is hungry. She needs potash. I get a spoonful a month, for the whole garden, and Hal cries when his melons go without. She needs a tonne. It lies about on the storm world. Somebody only has to go there.', r('I will bring it.', 'yes', { do: 'job:edda', set: 'edda.e1=1' }), r('A storm world, for one tree?', 'one')),
       one: n('It sounds silly when you say it like that. Say it again. But look at her while you say it.', r('... I will bring it.', 'yes', { do: 'job:edda', set: 'edda.e1=1' }), r('I can\'t promise that.', 'no', { set: 'edda.e1=2' })),
       yes: n('Hm. Good. She heard you, so now you can\'t change your mind.'), no: n('No. One doesn\'t promise a thing in front of children if one doesn\'t mean it. That was right.'),
@@ -315,7 +315,7 @@ const edda: Part = {
   ],
 };
 const amina: Part = { scenes: [{ id: 'tree', if: 'edda.e3=1|edda.e3=3 !edda.end', nodes: {
-  start: n([['edda.e3=3', 'Edda was at the school today. With a measuring tape! First the ceiling, and then the children. Did you have something to do with that?'], 'Is it true? There is an apple tree behind the beans? For nineteen years, and nobody told us? And now they want to cut her down?'],
+  start: n([['edda.e3=3', 'Edda was at the school today. With a measuring tape! First the ceiling, and then the children. Did you have something to do with that?'], 'Is it true? The big one behind the beans is an apple tree? For nineteen years, and nobody told us? And now they want to cut her down?'],
     r('Could the children write to the council?', 'write', { if: 'edda.e3=1', set: 'edda.kids=1' }), r('It is true. But keep the children out of it.', 'out', { if: 'edda.e3=1', set: 'edda.kids=2' }), r('Would you take in a tree?', 'take', { if: 'edda.e3=3', set: 'edda.kids=1' }), r('No. She measures everybody.', 'no', { if: 'edda.e3=3' })),
   write: n('Twenty-two letters. By tomorrow. And I will not correct the spelling. It is hard to say no to "Deer Counsil".'), out: n('Perhaps you are right. ... They will hear about it anyway. They hear everything. It is the frog, I think. The frog tells them.'),
   take: n('Somebody quiet, who stands by the window and drops things? She will fit in very well.'), no: n('She wrote "too loud" in her notebook. And then she wrote "but good light". I am hopeful.'),

@@ -1,4 +1,5 @@
-import { HANGING, MAPS, RING, ROOMS, SHUT, STREET, type Face, type RoomData, type RoomId, type Side, type Stand } from '../data/station';
+import { HANGING, MAPS, CASES, RING, ROOMS, STREET, type Face, type RoomData, type RoomId, type Side, type Stand } from '../data/station';
+import { HALLWAY, homeAt, HOMES } from '../data/homes';
 import { HER_PARTS, type HerPart } from '../data/prices';
 import { PART_IDS } from '../data/ships';
 import { HALL, type BayPlan, type Post, type Rect, type Target, type Thing } from './bayPlan';
@@ -57,7 +58,9 @@ export function footOf(t: Stand): { hx: number; hz: number } | { r: number } | n
     case 'crate': return { hx: 0.47, hz: 0.47 };
     case 'shelf': return turned(t.face, t.w, 0.5);
     case 'stall': return { hx: t.w / 2, hz: 0.75 };
-    case 'rug': case 'ores': return null;
+    case 'cyl': return { r: t.r };
+    case 'tree': return { r: 1 };
+    case 'rug': case 'ores': case 'ball': case 'crop': case 'ring': return null;
   }
 }
 
@@ -96,12 +99,11 @@ function streetZone(): Zone {
     const p = byWall(side, x, 0);
     targets.push({ thing, lo: [x - w / 2, y0, p.z - 0.12], hi: [x + w / 2, y1, p.z + 0.12], reach });
   };
-  for (const d of SHUT) onWall({ kind: 'shut', name: d.name }, d.side, d.s, RING.door, 0, RING.doorHigh, 4);
   for (const m of MAPS) onWall({ kind: 'map' }, m.side, m.s, 3.2, 0.7, 2.7, 5);
   return { id: 'street', name: 'The street', s: null, floor: { x0: -half, x1: half, z0: NEAR, z1: FAR }, rects: [...rects, ...s.rects], posts: s.posts, gates: [], targets };
 }
 
-function roomZone(r: RoomData): Zone {
+function roomZone(r: RoomData, open: ReadonlySet<string>): Zone {
   const T = 2, a = inRoom(r, -r.w / 2, 0), b = inRoom(r, r.w / 2, r.d), floor = { x0: a.x, x1: b.x, z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z) }, s = solidsOf(r.things, (t) => inRoom(r, t.u, t.v)), targets: Target[] = [];
   const back = r.side === 'near' ? { x0: a.x - T, x1: b.x + T, z0: floor.z0 - T, z1: floor.z0 } : { x0: a.x - T, x1: b.x + T, z0: floor.z1, z1: floor.z1 + T };
   // The side walls end at the street's own wall.
@@ -110,11 +112,22 @@ function roomZone(r: RoomData): Zone {
     const p = inRoom(r, u, v);
     targets.push({ thing, lo: [p.x - hu, y0, p.z - hv], hi: [p.x + hu, y1, p.z + hv], reach });
   };
-  if (r.gate) {
-    const p = inRoom(r, 0, r.gate);
-    gates.push(rectOf(p.x, p.z, r.w / 2, 0.1));
-    seen({ kind: 'gate' }, 0, r.gate, r.w / 2, 0.1, 0, 1.8, 4);
+  if (r.homes) for (const home of HOMES.filter((k) => k.hall === r.id)) {
+    const { q, v } = homeAt(home), u = q * HALLWAY.half, p = inRoom(r, u, v);
+    if (home.who && open.has(home.who)) seen({ kind: 'keep', who: home.who }, q * (HALLWAY.half + 4.2), v + 1.5, 0.3, 0.3, 0.75, 1.3, 4);
+    else {
+      gates.push(rectOf(p.x, p.z, 0.1, HALLWAY.door / 2));
+      seen({ kind: 'door', n: HOMES.indexOf(home) }, u, v, 0.12, HALLWAY.door / 2, 0, 2.3, 3);
+    }
   }
+  if (r.id === 'gardens') seen({ kind: 'basket' }, 0, 9.3, 1.1, 0.45, 0.6, 1.3, 4);
+  if (r.id === 'store') seen({ kind: 'shelves' }, -4.6, 4, 1.8, 0.5, 0.6, 1.7, 4.5);
+  if (r.id === 'school') seen({ kind: 'class' }, 1.8, 10.8, 3.8, 0.2, 1, 2.9, 5);
+  if (r.id === 'machine') seen({ kind: 'wants' }, 0, 4.6, 2.3, 0.5, 0.6, 1.7, 4.5);
+  if (r.id === 'council') seen({ kind: 'laws' }, 4.6, 10.8, 2.3, 0.2, 0.9, 3.3, 5);
+  if (r.id === 'library') for (const v of CASES) seen({ kind: 'cases' }, 6.3, v, 0.5, 0.65, 0.6, 1.7, 4);
+  if (r.id === 'theatre') seen({ kind: 'stage' }, 0, 12.1, 5.6, 1.7, 0, 4.5, 14);
+  if (r.id === 'baths') seen({ kind: 'pool' }, 0, 7.6, 4.2, 3.7, 0, 0.6, 9);
   if (r.id === 'trade') seen({ kind: 'counter' }, 0, 4.9, 3.5, 1, 0.6, 2, 4.5);
   if (r.id === 'workshop') {
     seen({ kind: 'smith' }, 0, 9.7, 2.7, 1, 0.5, 2, 4.5);
@@ -135,14 +148,14 @@ function roomZone(r: RoomData): Zone {
   return { id: r.id, name: r.name, s: r.s, floor, rects, posts, gates, targets };
 }
 
-/** The whole station with the bay as it is now. */
-export function planStation(bay: BayPlan): StationPlan {
+/** The whole station with the bay as it is now; `open`: whose homes are open to you. */
+export function planStation(bay: BayPlan, open: ReadonlySet<string> = new Set()): StationPlan {
   const T = 3, X = HALL.x, zones = { street: streetZone(), bay: bayZone(bay) } as Record<ZoneId, Zone>;
   function bayZone(p: BayPlan): Zone {
     const walls: Rect[] = [{ x0: -X - T, x1: -X, z0: HALL.z0 - T, z1: HALL.z1 }, { x0: X, x1: X + T, z0: HALL.z0 - T, z1: HALL.z1 }, { x0: -X - T, x1: X + T, z0: HALL.z0 - T, z1: HALL.z0 }];
     return { id: 'bay', name: 'The bay', s: 0, floor: { x0: -X, x1: X, z0: HALL.z0, z1: HALL.z1 }, rects: [...walls, ...p.rects], posts: p.posts, gates: [], targets: p.targets };
   }
-  for (const r of ROOMS) zones[r.id] = roomZone(r);
+  for (const r of ROOMS) zones[r.id] = roomZone(r, open);
   return { zones };
 }
 
@@ -231,7 +244,7 @@ export function ringFrame(s: number, off: number, curve: number, out: Frame = { 
 // ---------- signs ----------
 
 /** The places a sign or the map tells of. */
-export const PLACES: readonly { name: string; s: number; side: Side; colour: number }[] = [{ name: 'Bay', s: 0, side: 'near', colour: 0xc8a040 }, ...ROOMS.filter((r) => !r.gate).map((r) => ({ name: r.name, s: r.s, side: r.side, colour: r.colour }))];
+export const PLACES: readonly { name: string; s: number; side: Side; colour: number }[] = [{ name: 'Bay', s: 0, side: 'near', colour: 0xc8a040 }, ...ROOMS.filter((r) => !r.homes).map((r) => ({ name: r.name, s: r.s, side: r.side, colour: r.colour }))];
 /** What a hanging sign at `s` says to those who walk towards more x (`dir` 1) or less: the next places that way and how far. */
 export function signAt(s: number, dir: 1 | -1): { name: string; m: number }[] {
   return PLACES.map((p) => ({ name: p.name, m: Math.round((((p.s - s) * dir) % ROUND + ROUND) % ROUND) })).filter((p) => p.m <= ROUND / 2 + 10).sort((a, b) => a.m - b.m).slice(0, 3);

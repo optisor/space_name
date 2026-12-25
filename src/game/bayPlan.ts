@@ -15,8 +15,10 @@ export type Thing =
   | { kind: 'card'; slot: number } | { kind: 'job'; n: number }
   /** The door of the shuttle that flies, the way out on foot (station design). */
   | { kind: 'aboard' }
-  /** In the other places: the trader's counter, the mechanic's, a part of a shuttle on its bench, your bed, a map, a door that is shut, the gate to the homes, someone. */
-  | { kind: 'counter' } | { kind: 'smith' } | { kind: 'part'; part: PartId } | { kind: 'bed' } | { kind: 'map' } | { kind: 'shut'; name: string } | { kind: 'gate' } | { kind: 'person'; id: number };
+  /** In the other places: the trader's counter, the mechanic's, a part of a shuttle on its bench, your bed, a map, someone. */
+  | { kind: 'counter' } | { kind: 'smith' } | { kind: 'part'; part: PartId } | { kind: 'bed' } | { kind: 'map' } | { kind: 'person'; id: number }
+  /** What there is to do in the rooms (station rooms design): the storehouse, a basket of food, the class, what the machine deck wants, the laws, the stones, the stage, the pool; a home that is shut, and what stands in one that is open. */
+  | { kind: 'shelves' } | { kind: 'basket' } | { kind: 'class' } | { kind: 'wants' } | { kind: 'laws' } | { kind: 'cases' } | { kind: 'stage' } | { kind: 'pool' } | { kind: 'door'; n: number } | { kind: 'keep'; who: string };
 type P = readonly [number, number, number];
 /** What looking at a box from no further than `reach` m finds. */
 export interface Target { thing: Thing; lo: P; hi: P; reach: number }

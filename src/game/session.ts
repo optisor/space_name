@@ -119,6 +119,7 @@ import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type
 import { decodeJourney, decodeSite, encodeGround, encodeJourney, encodeSite, siteDistance, muleShipped, siteEmpty, siteInfo, type GroundRecord, type JourneyRecord, type SiteInfo, type SiteRecord } from './journey';
 import { newJourney } from './joinGames';
 import { Surveys } from './groundSurvey';
+import { eat, isFed, StationLife } from './stationLife';
 import type { Grade } from '../data/surveyKinds';
 import type { CommodityId } from '../data/resources';
 import { oreSlot } from '../geology/materials';
@@ -927,6 +928,7 @@ export class GameSession {
     else if (y.time < this.time) y.wait(this.time);
     else this.time = y.time;
     if (y.mode !== 'dock') this.memory.leave();
+    else if (this.aloft && !this.over) this.life([]).rent();
     this.tend();
   }
   /** Seconds go by at the station, as they do on the ground (station design). */
@@ -994,7 +996,7 @@ export class GameSession {
   /** What the one on foot bears, N: their suit, their trade, and whether they are hurt. */
   private bearN(): number {
     const you = this.crew.you;
-    return this.kit.stats().loadN * tradeOf(you?.id, 'miner', 1) * (you?.hurt ? HURT.load : 1);
+    return this.kit.stats().loadN * tradeOf(you?.id, 'miner', 1) * (you?.hurt ? HURT.load : 1) * (isFed(this.memory) ? T.stationLife.foodLoad : 1);
   }
   /** Another of the crew goes down from now on; only aboard her. */
   choose(i: number): string | null {
@@ -1012,7 +1014,15 @@ export class GameSession {
   atStation(slept = false): void {
     this.syncClock();
     this.memory.arrive(slept);
+    eat(this.memory, 'station', this.time);
   }
+  /** What there is to do in its rooms (station rooms design). `worlds`: the ids of those there are. */
+  life(worlds: readonly string[]): StationLife {
+    const self = this, g = this.talking(worlds);
+    // The clock as it stands: asking her for it would ask for the rent again.
+    return new StationLife({ ...g, clock: () => self.time, hour: () => stationHour(self.time) }, this.surveys, (s) => this.passAtStation(s), this.rentBook);
+  }
+  private readonly rentBook = { paid: 0, sold: 0 };
   /** A sale at the station brought so much. */
   sold(cr: number): void {
     if (cr <= 0) return;
@@ -4491,6 +4501,7 @@ export class GameSession {
     this.standShip();
     this.showAboard(true);
     this.memory.add('did.land', 1, this.time);
+    eat(this.memory, 'world', this.time);
     if (this.planetId) this.sawWorld(this.planetId);
     if (t.verdict === 'hard') this.onMessage('Hard landing: a leg is bent. Step out and hold E at it to mend it', true);
     else this.onMessage(onMark ? 'Landed on the mark: the loading port meets your belts' : 'Landed');
@@ -5088,7 +5099,7 @@ export class GameSession {
         if (this.shipAir.warned()) this.onMessage(`Ship's oxygen ${Math.round(C.o2Warn * 100)}%`, true);
         this.choked = Math.max(this.choked, this.oxygen.suffocating / O.suffocateSeconds);
         // The hurt use more air; how long one lives without it is the same.
-        for (const e of this.oxygen.step(dt * (this.crew.you?.hurt && this.oxygen.left > 0 ? HURT.air : 1), cabinAir)) this.oxygenEvent(e);
+        for (const e of this.oxygen.step(dt * (this.crew.you?.hurt && this.oxygen.left > 0 ? HURT.air : 1) * (this.oxygen.left > 0 && isFed(this.memory) ? T.stationLife.foodAir : 1), cabinAir)) this.oxygenEvent(e);
         if (this.choked && !this.oxygen.suffocating) {
           if (this.choked >= HURT.air0 && !this.over) this.hurtYou('by the want of air');
           this.choked = 0;

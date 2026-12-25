@@ -11,7 +11,7 @@ import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
 import { MAX_MULE_JETS } from './game/muleJets';
-import { Bay } from './game/bay';
+import { Bay, type ListKind } from './game/bay';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
 import type { DescentPlaces } from './game/descentMap';
@@ -29,7 +29,8 @@ import { DigStore, openIdbKv } from './voxel/store';
 import { PauseMenu, wantsPauseMenu } from './game/pauseMenu';
 import { joinGames, newJourney, oldGames, type OldGame } from './game/joinGames';
 import { siteEmpty, siteInfo } from './game/journey';
-import { Mothership, StationScreen, TradeScreen, type HerSelf, type CrewCard, type ShuttleCard } from './game/mothership';
+import { Mothership, StationScreen, StoreScreen, TradeScreen, type HerSelf, type CrewCard, type ShuttleCard } from './game/mothership';
+import { LibraryScreen } from './game/libraryScreen';
 import type { Shuttle } from './game/fleet';
 import { groundOf } from './data/ground';
 import { SurveyScreen, type SurveyHost } from './game/surveyScreen';
@@ -377,9 +378,11 @@ function behind(): void {
 function station(note: string): void {
   behind();
   session.atStation();
+  const rent = session.life(planetIds).rentNews();
+  note = [note, rent].filter(Boolean).join(' · ');
   try {
     bay ??= new Bay(app, {
-      buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
+      life: () => session.life(planetIds), buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
       clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
       talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => guestsNow(session.talking(planetIds)), said: () => session.saveNow(),
       wall: () => ({ stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
@@ -404,8 +407,8 @@ let bay: Bay | null = null;
 /** Closes the list that is open over the station, and you walk on. */
 let walkOn: ((board?: boolean) => void) | null = null;
 /** Over the station as you stand in it: all there is to do while docked, or what the trader buys. */
-function quickList(what: 'all' | 'trade' | 'survey', note = ''): void {
-  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures };
+function quickList(what: ListKind, note = ''): void {
+  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, rent: () => session.life(planetIds).rentADay };
   walkOn = bay && ((board = false) => {
     walkOn = null;
     menu.hidden = true;
@@ -416,6 +419,14 @@ function quickList(what: 'all' | 'trade' | 'survey', note = ''): void {
   if (what === 'survey') {
     const s = new SurveyScreen(menu, { ...surveyHost(planetIds.filter((id) => groundOf(id))), buy: (w, d) => session.buySurvey(w, d) });
     s.onBack = () => (walkOn ? walkOn() : quickList('all'));
+    return;
+  }
+  if (what === 'shelves') {
+    new StoreScreen(menu, host).onBack = () => walkOn?.();
+    return;
+  }
+  if (what === 'stones') {
+    new LibraryScreen(menu, { found: session.surveys.known(), oreIcon: (o) => pictures.ores[o], blockIcon: (m) => pictures.blocks[m] }).onBack = () => walkOn?.();
     return;
   }
   if (what === 'trade') {

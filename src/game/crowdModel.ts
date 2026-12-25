@@ -12,7 +12,7 @@ import { frameAt, wrap, type Flat, type Frame, type StationPlan } from './statio
  * The crowd, drawn: every limb of everyone is one instanced mesh, from the astronaut's own figure with faces, hair and
  * clothes, near or far (never plain blocks: people must look like people wherever you see them). Colours are per person.
  */
-const FAR_SEEN = 40, MOST = 96;
+const FAR_SEEN = 40, MOST = 128;
 /** What colours a face of a limb: itself, or the person's. */
 const OWN = 0, CLOTH = 1, TRIM = 2, SKIN = 3, HAIR = 4, APRON = 5;
 type Joint = 'hips' | 'torso' | 'head' | 'armR' | 'foreR' | 'armL' | 'foreL' | 'legR' | 'shinR' | 'legL' | 'shinL';

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { ITEMS } from '../data/items';
-import type { Looks, Named } from '../data/people';
+import { NAMED, type Looks, type Named } from '../data/people';
 import { BUILD_KINDS } from '../data/modules';
 import { HER_PARTS, herFrame } from '../data/prices';
 import { PARTS, SHIPS, shipSpec, type PartId, type ShipSpec } from '../data/ships';
 import { RESOURCES } from '../data/resources';
-import { RING, ROOMS, SHUT } from '../data/station';
+import { RING, ROOMS } from '../data/station';
 import { TUNING as T } from '../data/tuning';
 import { buildMothership } from '../space/models';
 import { BOARD, cardSpot, CARDS, CRATES_AT, DESK_AT, DOOR, HALL, HER_AT, HER_Z, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, SURVEY_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
@@ -23,14 +23,22 @@ import { Crowd, type Person } from './crowd';
 import { CrowdModel } from './crowdModel';
 import { StationModel } from './stationModel';
 import { frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone } from './stationPlan';
-import { thingName, timeText, workAbout, workName, type WorkDesk } from './contracts';
+import { goodName, thingName, timeText, workAbout, workName, type WorkDesk } from './contracts';
 import type { FacePictures } from './faces';
+import { HOMES } from '../data/homes';
+import type { Did, StationLife } from './stationLife';
+import { rentText } from './mothership';
 import { drawWall, type WallOf } from './roomWall';
 import type { Talk } from './talk';
 import { TalkPanel } from './talkPanel';
 import { CARD_PX, drawCard, payText, worldName, type CardFace, type WorkPictures } from './workCards';
 
+/** The lists one can open while standing in the station. */
+export type ListKind = 'all' | 'trade' | 'survey' | 'shelves' | 'stones';
+
 export interface BayHost {
+  /** What there is to do in the rooms. */
+  life(): StationLife;
   buyer(): Buyer;
   /** Another shuttle flies from now on; why not, or null. */
   use(n: number): string | null;
@@ -72,7 +80,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
  */
 export class Bay {
   /** The quick list is asked for, or (`trade`) what the trader buys: you stay where you are, held until `resume`. */
-  onList: (what: 'all' | 'trade' | 'survey') => void = () => {};
+  onList: (what: ListKind) => void = () => {};
   /** Out by your ship's door. */
   onAway: () => void = () => {};
   readonly canvas: HTMLCanvasElement;
@@ -392,7 +400,9 @@ export class Bay {
     g.clear();
     this.dots.length = 0;
     this.plan = planBay(b.fleet.list, b.fleet.active);
-    this.station = planStation(this.plan);
+    const life = this.host.life(), open = life.friends();
+    this.station = planStation(this.plan, open);
+    this.model.dress(open, life.tree(), life.found().ores.map((o) => RESOURCES[o].color));
     this.crowd.setPlan(this.station);
     this.newcomers();
     this.zone = zoneAt(this.station, this.at);
@@ -701,7 +711,7 @@ export class Bay {
     this.input = null;
     this.hud.hidden = true;
   }
-  private list(what: 'all' | 'trade' | 'survey'): void {
+  private list(what: ListKind): void {
     this.hold();
     this.onList(what);
   }
@@ -823,7 +833,15 @@ export class Bay {
       case 'smith': return void (this.minded('tomas', 'shop-counter') || this.nextBench());
       case 'bed': return this.sleep();
       case 'person': return this.greet(this.crowd.people[t.id]);
-      case 'shut': case 'map': case 'gate': return;
+      case 'map': case 'laws': case 'keep': return;
+      case 'door': return this.say(HOMES[t.n].who ? 'Nobody opens. You do not know each other well enough yet' : 'Nobody opens', true);
+      case 'shelves': return this.list('shelves');
+      case 'cases': return this.list('stones');
+      case 'basket': return this.did(this.host.life().basket());
+      case 'wants': return this.did(this.host.life().bring());
+      case 'class': return this.did(this.host.life().tell(stationHour(this.host.clock())));
+      case 'stage': return this.did(this.host.life().show(stationHour(this.host.clock())), true);
+      case 'pool': return this.did(this.host.life().bathe(), true);
     }
     if (t.kind === 'card' || t.kind === 'job') {
       const f = this.faceOf(t);
@@ -842,6 +860,24 @@ export class Bay {
     this.host.bought();
     this.say(`${o.name} bought for ${credits(o.cost!)}`, false);
     this.refresh();
+  }
+
+  /** Something was done in a room; `long`: hours went by, and people are elsewhere now. */
+  private did(d: Did, long = false): void {
+    if (d.no) return this.say(d.text, true);
+    if (long) {
+      this.dark();
+      this.crowd.settle(stationHour(this.host.clock()));
+    }
+    this.host.bought();
+    this.refresh();
+    this.say(d.text, false);
+  }
+  /** It goes dark for a moment. */
+  private dark(): void {
+    const dark = this.hud.querySelector<HTMLElement>('.bay-dark')!;
+    dark.classList.add('on');
+    setTimeout(() => dark.classList.remove('on'), 700);
   }
 
   /** Whoever minds a counter is spoken to there; false when nobody does. */
@@ -904,9 +940,7 @@ export class Bay {
     this.sure = false;
     const why = this.host.rest(SLEEP);
     if (why) return this.say(why, true);
-    const dark = this.hud.querySelector<HTMLElement>('.bay-dark')!;
-    dark.classList.add('on');
-    setTimeout(() => dark.classList.remove('on'), 700);
+    this.dark();
     this.crowd.settle(stationHour(this.host.clock()));
     this.refresh();
     this.say(`You slept eight hours. It is ${hourText(stationHour(this.host.clock()))}`, false);
@@ -923,7 +957,7 @@ export class Bay {
       m.position.set(f.x - Math.sin(f.a) * y, f.y + Math.cos(f.a) * y, (t.lo[2] + t.hi[2]) / 2);
       m.rotation.z = f.a;
     }
-    const key = t ? `${JSON.stringify(t.thing)}${b.market.money}${this.benchOf}${t.thing.kind === 'counter' || t.thing.kind === 'smith' ? this.crowd.isAt('mara', 'trade-counter') || this.crowd.isAt('tomas', 'shop-counter') : ''}` : `none${b.market.money}`;
+    const key = t ? `${JSON.stringify(t.thing)}${Math.floor(b.market.money)}${t.thing.kind === 'wants' ? Math.floor(this.time / 10) : ''}${this.benchOf}${t.thing.kind === 'counter' || t.thing.kind === 'smith' ? this.crowd.isAt('mara', 'trade-counter') || this.crowd.isAt('tomas', 'shop-counter') : ''}` : `none${b.market.money}`;
     if (key === this.plate) return;
     this.plate = key;
     this.hud.querySelector('.bay-money')!.textContent = credits(b.market.money);
@@ -946,8 +980,30 @@ export class Bay {
       case 'smith': return `<b>${this.crowd.isAt('tomas', 'shop-counter') ? 'Tomas Okoro, mechanic' : 'The workshop\'s counter'}</b><p>The benches hold the parts of the ${esc(SHIPS[this.bench().id].name)}</p><u>E: ${this.crowd.isAt('tomas', 'shop-counter') ? 'talk' : b.fleet.list.filter((s) => !s.wrecked).length > 1 ? 'another of your shuttles' : 'look'}</u>`;
       case 'bed': return `<b>Your bed</b><p>It is ${hourText(stationHour(this.host.clock()))}. Bases work on while you sleep, and work you took on does not wait</p><u>E: sleep eight hours</u>`;
       case 'map': return '<b>The station</b><p>One street, all the way round: 290 m</p>';
-      case 'shut': return `<b>${esc(t.name)}</b><p>${esc(SHUT.find((d) => d.name === t.name)?.says ?? 'Shut')}</p>`;
-      case 'gate': return '<b>Homes</b><p>For those who live here</p>';
+      case 'door': {
+        const h = HOMES[t.n], n = h.who && NAMED.find((k) => k.id === h.who);
+        return n ? `<b>${esc(n.name)}</b><p>The door is shut. Talk with them more, and it will be open</p>` : '<b>A home</b><p>There is no name on the door</p>';
+      }
+      case 'keep': {
+        const k = HOMES.find((h) => h.who === t.who)!.keep;
+        return `<b>${esc(k.name)}</b><p>${esc(k.says)}</p>`;
+      }
+      case 'shelves': return `<b>Storehouse</b><p>Keep ore here until its price is good. ${rentText(this.host.life().rentADay)}</p><u>E: open</u>`;
+      case 'cases': {
+        const f = this.host.life().found();
+        return `<b>Stones you have dug</b><p>${f.ores.length} ores and ${f.rocks.length} rocks, each with a page</p><u>E: read</u>`;
+      }
+      case 'basket': return `<b>A basket of fresh food</b><p>On the next trip, whoever goes down carries a tenth more and uses less air</p><u class="${this.host.life().fed ? 'no' : ''}">${this.host.life().fed ? 'You have one aboard' : `E: buy for ${credits(LIFE.basket)}`}</u>`;
+      case 'wants': {
+        const w = this.host.life().wanted();
+        if (!w || w.done) return `<b>The machine deck</b><p>Everything runs${w ? `. They will need something else in ${timeText(w.left)}` : ''}</p>`;
+        const t0 = `${w.kg / 1000} t of ${esc(goodName(w.ore).toLowerCase())}`, all = w.have + 1e-6 >= w.kg;
+        return `<b>Wanted: ${t0}</b><p>They pay ${credits(w.cr)} for it, for another ${timeText(w.left)}</p><u class="${all ? '' : 'no'}">${all ? 'E: hand it over' : `You have ${(Math.floor(w.have / 100) / 10).toLocaleString('en-US')} t`}</u>`;
+      }
+      case 'class': return `<b>The class</b><p>They know ${this.host.life().told} world${this.host.life().told === 1 ? '' : 's'} from you</p><u>E: tell them about a world</u>`;
+      case 'laws': return '<b>The council’s board</b><p>The first laws are still being written</p>';
+      case 'stage': return `<b>The theatre</b><p>Every evening from ${LIFE.shows[0]}. It takes two hours, and people talk</p><u>E: a seat for ${credits(LIFE.ticket)}</u>`;
+      case 'pool': return `<b>The warm pool</b><p>An hour. It does the hurt good</p><u>E: go in for ${credits(LIFE.bath)}</u>`;
     }
     const f = this.faceOf(t);
     if (f) {
@@ -973,9 +1029,10 @@ export function lampsAt(hour: number): number {
   const night = hour >= 22 || hour < 5 ? 1 : hour >= 21 ? hour - 21 : hour < 6 ? 6 - hour : 0;
   return 1 - 0.38 * night;
 }
+const LIFE = T.stationLife;
 const AXIS = new THREE.Vector3(0, 0, 1), EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 /** What is looked at without a frame round it. */
-const PLAIN = new Set<Thing['kind']>(['desk', 'survey', 'counter', 'smith', 'aboard', 'shut', 'map', 'gate', 'person']);
+const PLAIN = new Set<Thing['kind']>(['desk', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'stage', 'pool', 'door', 'keep']);
 const pips = (have: number, of: number): string => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('')}</span>`;
 /** A ship's four strengths as bars, against the most any has as bought. */
 function bars(s: ShipSpec): string {

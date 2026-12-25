@@ -260,3 +260,24 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
   .talk-help { grid-column: 1; }
 }
 #menu .go small { display: block; font-weight: 500; font-size: 12px; }
+/* The storehouse and the library's stones (station rooms design). */
+#menu .panel.storehouse { width: min(980px, 97vw); }
+#menu .store-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+#menu .storehouse .tiles { min-height: 132px; max-height: 46vh; align-content: start; }
+#menu .storehouse .rent { margin: 14px 0 0; color: #ffd27a; }
+#menu .library-cols { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+#menu .library-cols > div { max-height: 76vh; overflow: auto; }
+#menu .library .stones { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+#menu .library .stones p { grid-column: 1 / -1; margin: 0; }
+#menu .library .stones button { padding: 8px 4px; text-align: center; }
+#menu .library img, #menu .library i { display: block; flex: none; width: 52px; height: 52px; margin: 0 auto 4px; object-fit: contain; border-radius: 8px; }
+#menu .library h3 { margin: 14px 0 8px; }
+#menu .library h3:first-child { margin-top: 0; }
+#menu .library-page p { margin: 12px 0 0; }
+#menu .library-page { padding: 14px; background: #171b28; border-radius: 10px; }
+#menu .library-page .top, #menu .library-page .clue { display: flex; gap: 12px; align-items: center; }
+#menu .library-page .top h2 { margin: 0; }
+#menu .library-page .top img, #menu .library-page .top i { width: 72px; height: 72px; margin: 0; }
+#menu .library-page .clue { margin-top: 10px; }
+#menu .library-page .clue img, #menu .library-page .clue i { width: 40px; height: 40px; margin: 0; }
+#menu .library-page .clue.new img, #menu .library-page .clue.new i { opacity: 0.45; }

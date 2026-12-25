@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HER_PARTS } from '../../src/data/prices';
 import { PART_IDS } from '../../src/data/ships';
-import { RING, ROOMS, SHUT, STREET } from '../../src/data/station';
+import { RING, ROOMS, STREET } from '../../src/data/station';
+import { HALLWAY, homeAt, HOMES } from '../../src/data/homes';
 import { HALL, lookedAt, markOn, planBay, type Target } from '../../src/game/bayPlan';
 import { Fleet } from '../../src/game/fleet';
 import { Market } from '../../src/game/market';
@@ -46,7 +47,12 @@ describe('the station on foot', () => {
   });
 
   it('keeps you out of the homes and out of what is behind the walls', () => {
-    for (const r of ROOMS.filter((k) => k.gate)) for (let v = r.gate! + 1; v < r.d; v += 0.5) expect(been(inRoom(r, 0, v)), r.id).toBe(false);
+    const friend = planStation(planBay(Fleet.start().list, 1), new Set(['mara'])), in2 = reach(friend, { x: 100, z: MID });
+    for (const h of HOMES) {
+      const { q, v } = homeAt(h), at = inRoom(ROOMS.find((r) => r.id === h.hall)!, q * (HALLWAY.half + 1.6), v), near = (s: Set<string>) => [-0.5, 0, 0.5].some((a) => s.has(`${Math.round(at.x / 0.5)},${Math.round((at.z + a) / 0.5)}`));
+      expect(near(walked), `${h.who}`).toBe(false);
+      if (h.hall === 'homes1') expect(near(in2), `${h.who} open`).toBe(h.who === 'mara');
+    }
     for (const k of walked) {
       const [x, z] = k.split(',').map((n) => Number(n) / 2), q = zoneAt(plan, { x, z }), door = DOORWAYS.some((d) => Math.abs(x - d.s) < RING.door / 2 && (d.side === 'near' ? z > HALL.z1 - 1 && z < NEAR + 1 : z > FAR - 1 && z < FAR + RING.wall + 1));
       expect(door || (x >= q.floor.x0 && x <= q.floor.x1 && z >= q.floor.z0 && z <= q.floor.z1), k).toBe(true);
@@ -114,7 +120,7 @@ describe('the station on foot', () => {
       for (const q of ROOMS) if (q !== r && q.side === r.side) expect(Math.abs(wrap(q.s - r.s))).toBeGreaterThan((q.w + r.w) / 2 + 0.4);
       if (r.side === 'near') expect(Math.abs(r.s) - r.w / 2).toBeGreaterThan(HALL.x + 0.4);
     }
-    for (const t of STREET) for (const d of [...DOORWAYS, ...SHUT]) if (d.side === t.side) expect(Math.abs(wrap(d.s - t.u)), `${t.kind} ${t.u}`).toBeGreaterThan(RING.door / 2 + ('w' in t && t.w ? t.w / 2 : 0.3) + 0.3);
+    for (const t of STREET) for (const d of DOORWAYS) if (d.side === t.side) expect(Math.abs(wrap(d.s - t.u)), `${t.kind} ${t.u}`).toBeGreaterThan(RING.door / 2 + ('w' in t && t.w ? t.w / 2 : 0.3) + 0.3);
   });
 
   it('never leaves you inside something, whichever way you push', () => {
@@ -153,6 +159,6 @@ describe('the station on foot', () => {
 
   it('tells the way on its signs', () => {
     expect(signAt(9, 1)[0]).toEqual({ name: 'Trade', m: 7 });
-    expect(signAt(9, -1).map((p) => p.name)).toEqual(['Bay', 'Workshop', 'Clinic']);
+    expect(signAt(9, -1).map((p) => p.name)).toEqual(['Bay', 'Workshop', 'Storehouse']);
   });
 });

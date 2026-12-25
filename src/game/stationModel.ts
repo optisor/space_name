@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { WALL_M } from './roomWall';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/random';
-import { HANGING, MAPS, RING, ROOMS, SHUT, STREET, type Face, type RoomData, type Side, type Stand } from '../data/station';
+import { HANGING, CASES, MAPS, RING, ROOMS, STREET, type Face, type RoomData, type Side, type Stand } from '../data/station';
+import { HALLWAY, homeAt, HOMES } from '../data/homes';
 import { HALL } from './bayPlan';
 import { byWall, FAR, footOf, HER_SPOTS, HOLO, inRoom, inward, MID, NEAR, PART_SPOTS, PLACES, ringFrame, ROUND, signAt, wrap, type Flat, type ZoneId } from './stationPlan';
 
@@ -206,6 +207,21 @@ function furnish(b: Baker, t: Stand, at: Flat, dir: 1 | -1, rnd: () => number): 
       }
       break;
     }
+    case 'ball': {
+      const g = new THREE.IcosahedronGeometry(t.r, t.look === 'rough' ? 0 : 2);
+      if (t.look === 'flat') g.scale(1, 1, 0.08);
+      b.add(g, c, { m: new THREE.Matrix4().makeTranslation(x, y, z), kind: t.look === 'flat' ? 'glow' : 'matte' });
+      break;
+    }
+    case 'cyl': b.cyl(t.r, t.r, t.h, x, y + t.h / 2, z, c, { kind: t.glow ? 'glow' : 'metal' }); break;
+    case 'crop': growCrop(b, t, x, y, z, rnd); break;
+    case 'tree': b.cyl(0.9, 1, 0.6, x, 0.3, z, 0x8a5a3a); b.cyl(0.85, 0.85, 0.02, x, 0.61, z, 0x3a2a20); break;
+    case 'ring': {
+      const m = new THREE.Matrix4().makeTranslation(x, y, z);
+      b.add(new THREE.TorusGeometry(t.r, 0.13, 8, 40).rotateX(1.25), c, { m, kind: 'glow' });
+      for (let i = 0; i < 3; i++) b.add(new THREE.BoxGeometry(t.r * 2, 0.04, 0.04).rotateY(i * 1.05).rotateX(-0.32), c, { m, kind: 'glow' });
+      break;
+    }
     case 'rug':
       b.box(t.w, 0.02, t.d, x, 0.012, z, c);
       b.box(t.w - 0.4, 0.024, t.d - 0.4, x, 0.013, z, new THREE.Color(c).lerp(new THREE.Color(0xffffff), 0.18).getHex());
@@ -247,6 +263,32 @@ function furnish(b: Baker, t: Stand, at: Flat, dir: 1 | -1, rnd: () => number): 
   }
 }
 const WOOD_LIGHT = 0xa87848;
+
+/** Edda's tree, without its pot. */
+function growTree(b: Baker, x: number, z: number): void {
+  const rnd = mulberry32(19), to = (dx: number, y: number, dz: number) => new THREE.Matrix4().makeTranslation(x + dx, y, z + dz);
+  b.cyl(0.1, 0.19, 2.1, x, 1.6, z, 0x5a4030);
+  for (const [a, l] of [[0.4, 1], [2.4, 1.1], [4.4, 0.9]]) b.add(new THREE.CylinderGeometry(0.05, 0.09, l, 6).translate(0, l / 2, 0).rotateZ(0.8).rotateY(a), 0x5a4030, { m: to(0, 2.3, 0) });
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.4, q = Math.sqrt(i / 26) * 1.35;
+    b.add(new THREE.IcosahedronGeometry(0.4 + rnd() * 0.2, 1).scale(1, 0.8, 1), [0x4c8a4a, 0x67a552, 0x3c7550][i % 3], { m: to(Math.cos(a) * q, 3.4 - q * 0.35 + (i % 4) * 0.22, Math.sin(a) * q) });
+  }
+}
+function growCrop(b: Baker, t: Extract<Stand, { kind: 'crop' }>, x: number, y: number, z: number, rnd: () => number): void {
+  const S = { cabbage: [0.5, 0x7ab85a, 0], tomato: [0.42, 0x3c7550, 1], beans: [0.4, 0x67a552, 1.7], corn: [0.4, 0x7a9a3a, 1.6], melon: [0.6, 0x4c8a4a, 0] }[t.sort], nu = Math.floor(t.w / S[0]), nv = Math.max(1, Math.floor(t.d / 0.45));
+  for (let i = 0; i < nu; i++) for (let k = 0; k < nv; k++) {
+    const px = x - t.w / 2 + ((i + 0.5) * t.w) / nu, pz = z - t.d / 2 + ((k + 0.5) * t.d) / nv, put = (g: THREE.BufferGeometry, c: number, dy: number) => b.add(g, c, { m: new THREE.Matrix4().makeRotationY(rnd() * 6).setPosition(px, y + dy, pz) });
+    if (t.sort === 'cabbage') put(new THREE.IcosahedronGeometry(0.2, 1).scale(1, 0.75, 1), S[1], 0.12);
+    else if (t.sort === 'melon') {
+      put(new THREE.IcosahedronGeometry(0.17, 1).scale(1.3, 1, 1), 0xe0b050, 0.15);
+      put(new THREE.ConeGeometry(0.24, 0.16, 5), S[1], 0.06);
+    } else {
+      const h = S[2] * (0.85 + rnd() * 0.3);
+      put(new THREE.ConeGeometry(0.2, h, 5), S[1], h / 2);
+      if (t.sort !== 'beans') for (let j = 0; j < 3; j++) b.add(new THREE.IcosahedronGeometry(0.06, 0), t.sort === 'corn' ? 0xe8d040 : 0xd94a3a, { m: new THREE.Matrix4().makeTranslation(px + Math.cos(j * 2.1 + i) * 0.15, y + 0.3 + j * h * 0.2, pz + Math.sin(j * 2.1 + i) * 0.15) });
+    }
+  }
+}
 
 // ---------- signs ----------
 
@@ -306,7 +348,7 @@ function mapPicture(s: number): THREE.CanvasTexture {
       g.arc(x, y, 17, 0, 7);
       g.fill();
       g.fillStyle = '#e6edf3';
-      g.font = `700 34px ${FONT}`;
+      g.font = `700 27px ${FONT}`;
       g.textAlign = near ? 'center' : tx < cx - 20 ? 'right' : tx > cx + 20 ? 'left' : 'center';
       g.fillText(p.name, tx, near ? ty - (ty > cy ? 8 : -8) : ty);
     }
@@ -383,7 +425,7 @@ export function streetWindows(): { s: number; side: Side }[] {
   for (const side of ['near', 'far'] as const) for (let i = 0; i < n; i++) {
     const s = wrap(((i + 0.5) * ROUND) / n), clear = (x: number, half: number) => Math.abs(wrap(s - x)) > half + WINDOW.w / 2 + 0.3;
     if (side === 'near' && !clear(0, HALL.x + 0.8)) continue;
-    if (!ROOMS.every((r) => r.side !== side || clear(r.s, r.w / 2 + 0.3)) || !SHUT.every((d) => d.side !== side || clear(d.s, RING.door / 2 + 0.3))) continue;
+    if (!ROOMS.every((r) => r.side !== side || clear(r.s, r.w / 2 + 0.3))) continue;
     if (!MAPS.every((m) => m.side !== side || clear(m.s, 1.8)) || !STREET.every((t) => t.kind !== 'stall' || t.side !== side || clear(t.u, t.w / 2))) continue;
     out.push({ s, side });
   }
@@ -409,6 +451,10 @@ export class StationModel {
   /** A soft round dark, for what stands on a floor. */
   readonly soft: THREE.Texture;
   private readonly mats: Record<Kind, THREE.Material>;
+  /** The doors of the homes; Edda's tree, where it stands or may come to stand; and the stones in the library's cases. */
+  private readonly leaves: { who: string | null; leaf: THREE.Group }[] = [];
+  private readonly trees: Partial<Record<'gardens' | 'school', THREE.Group>> = {};
+  private readonly stones = new THREE.Group();
 
   constructor() {
     const soft = this.soft = board(64, 64, (g) => {
@@ -490,7 +536,7 @@ export class StationModel {
         const gaps: Gap[] = [...openings.filter((o) => o.side === side).map((o) => ({ ...o.g, x0: local((o.g.x0 + o.g.x1) / 2) - RING.door / 2, x1: local((o.g.x0 + o.g.x1) / 2) + RING.door / 2 })), ...windows.filter((w) => w.side === side).map((w) => ({ x0: local(w.s) - WINDOW.w / 2, x1: local(w.s) + WINDOW.w / 2, y0: WINDOW.y0, y1: WINDOW.y1 }))];
         wall(b, x0, x1, RING.high, z, RING.wall / 2, gaps, WALL, LOW);
         // The rail and the skirting stop at the doors.
-        const doors = [...gaps.filter((q) => q.y0 === 0), ...SHUT.filter((d) => d.side === side).map((d) => ({ x0: local(d.s) - RING.door / 2, x1: local(d.s) + RING.door / 2 }))].sort((p, q) => p.x0 - q.x0);
+        const doors = gaps.filter((q) => q.y0 === 0).sort((p, q) => p.x0 - q.x0);
         let from = x0;
         for (const d of [...doors, { x0: x1, x1 }]) {
           const to = Math.min(x1, d.x0 - (d.x0 === x1 ? 0 : 0.18));
@@ -500,7 +546,7 @@ export class StationModel {
           }
           from = Math.max(from, d.x1 + 0.18);
         }
-        for (let x = Math.ceil(x0 / 6) * 6; x < x1; x += 6) if (!gaps.some((q) => x > q.x0 - 0.25 && x < q.x1 + 0.25) && !SHUT.some((d) => d.side === side && Math.abs(wrap(x - d.s)) < RING.door / 2 + 0.3) && !MAPS.some((m) => m.side === side && Math.abs(wrap(x - m.s)) < 2)) b.box(0.26, RING.high, 0.12, x, RING.high / 2, face + out * 0.05, 0x6b7480);
+        for (let x = Math.ceil(x0 / 6) * 6; x < x1; x += 6) if (!gaps.some((q) => x > q.x0 - 0.25 && x < q.x1 + 0.25) && !MAPS.some((m) => m.side === side && Math.abs(wrap(x - m.s)) < 2)) b.box(0.26, RING.high, 0.12, x, RING.high / 2, face + out * 0.05, 0x6b7480);
         for (const w of windows) if (w.side === side && here(w.s)) this.windowFrame(b, local(w.s), face, out);
       }
       for (let k = 0; k < 40; k++) {
@@ -510,8 +556,7 @@ export class StationModel {
         b.box(0.5, 0.05, 3.2, x, RING.high - 0.03, MID, DARK);
         b.box(0.22, 0.24, RING.wide, x + lampStep / 2, RING.high - 0.12, MID, 0x6b7480);
       }
-      for (const o of openings) if (here((o.g.x0 + o.g.x1) / 2)) this.doorway(b, g, local((o.g.x0 + o.g.x1) / 2), o.side, o.colour, o.name, true);
-      for (const d of SHUT) if (here(d.s)) this.doorway(b, g, local(d.s), d.side, 0x6b7480, d.name, false);
+      for (const o of openings) if (here((o.g.x0 + o.g.x1) / 2)) this.doorway(b, g, local((o.g.x0 + o.g.x1) / 2), o.side, o.colour, o.name);
       for (const t of STREET) if (here(t.u)) {
         const at = byWall(t.side, local(t.u), t.v), out = -inward(t.side) as 1 | -1;
         furnish(b, t, at, out, rnd);
@@ -541,26 +586,16 @@ export class StationModel {
     b.box(w, 0.03, 0.03, x, y1 - 0.07, face + out * 0.02, 0x9fd4ff, { kind: 'glow' });
   }
 
-  private doorway(b: Baker, g: THREE.Group, x: number, side: Side, colour: number, name: string, open: boolean): void {
+  private doorway(b: Baker, g: THREE.Group, x: number, side: Side, colour: number, name: string): void {
     const out = -inward(side) as 1 | -1, face = side === 'near' ? NEAR : FAR, W = RING.door, H = RING.doorHigh, deep = RING.wall + 0.24, z = face - out * (RING.wall / 2);
     for (const q of [-1, 1]) b.box(0.2, H + 0.1, deep, x + q * (W / 2 + 0.08), (H + 0.1) / 2, z, colour);
     b.box(W + 0.36, 0.2, deep, x, H + 0.1, z, colour);
-    if (open) {
-      b.box(W, 0.02, deep, x, 0.012, z, DARK);
-      for (const q of [-1, 1]) b.box(0.04, H - 0.1, 0.04, x + q * (W / 2 - 0.03), H / 2, face + out * 0.1, 0xffe6bf, { kind: 'glow' });
-      // A canopy, so that a door is seen from afar.
-      b.box(W + 1, 0.07, 0.9, x, 3.62, face + out * 0.48, colour);
-      b.box(W + 0.6, 0.03, 0.06, x, 3.57, face + out * 0.8, 0xfff1d8, { kind: 'glow' });
-    } else {
-      for (const q of [-1, 1]) {
-        b.box(W / 2 - 0.02, H, 0.1, x + (q * W) / 4, H / 2, face - out * 0.02, 0x7a8390);
-        b.box(W / 2 - 0.4, 0.8, 0.12, x + (q * W) / 4, 1.9, face - out * 0.01, 0x59616d);
-        for (let i = 0; i < 4; i++) b.box(W / 2 - 0.4, 0.05, 0.13, x + (q * W) / 4, 0.4 + i * 0.22, face - out * 0.01, 0x59616d);
-      }
-      b.box(0.16, 0.16, 0.05, x + W / 2 + 0.42, 1.35, face + out * 0.03, 0xff6a5a, { kind: 'glow' });
-    }
+    b.box(W, 0.02, deep, x, 0.012, z, DARK);
+    for (const q of [-1, 1]) b.box(0.04, H - 0.1, 0.04, x + q * (W / 2 - 0.03), H / 2, face + out * 0.1, 0xffe6bf, { kind: 'glow' });
+    // A canopy, so that a door is seen from afar.
+    b.box(W + 1, 0.07, 0.9, x, 3.62, face + out * 0.48, colour);
+    b.box(W + 0.6, 0.03, 0.06, x, 3.57, face + out * 0.8, 0xfff1d8, { kind: 'glow' });
     this.plane(g, nameBoard(name, colour), 2.3, 0.5, x, 3.3, face + out * 0.09, out > 0 ? 0 : Math.PI, null);
-    if (!open) return;
     // The same across the street's length, for those who walk along it.
     const bx = x + W / 2 + 0.5;
     b.box(0.07, 0.46, 1.5, bx, 2.95, face + out * 0.85, DARK);
@@ -577,7 +612,7 @@ export class StationModel {
       b.box(wide * 0.5 + 0.12, 0.05, 0.38, p.x, r.h - 0.02, p.z, DARK);
     }
     for (const t of r.things) if (t.kind === 'lamp') b.lamp(at(t.u, 0).x, 1.6, at(0, t.v).z, WARM, 1.6);
-    const wood = r.id === 'bar' || r.id === 'room';
+    const wood = r.id === 'bar' || r.id === 'room' || r.id === 'library' || r.id === 'theatre' || !!r.homes;
     b.box(r.w, 0.2, r.d + 0.02, c.x, -0.1, c.z, wood ? 0x7a5a42 : r.id === 'clinic' ? 0xb4bdc6 : FLOOR);
     for (let u = -r.w / 2 + (wood ? 0.5 : 2); u < r.w / 2; u += wood ? 0.5 : 2) b.box(0.025, 0.008, r.d, c.x + u, 0.003, c.z, wood ? 0x5a4030 : 0x5b626e, { cell: 2 });
     b.box(r.w, 0.2, r.d, c.x, r.h + 0.1, c.z, CEIL, { cell: 1.2 });
@@ -603,12 +638,32 @@ export class StationModel {
   /** What only one of the rooms has. */
   private extras(b: Baker, r: RoomData, g: THREE.Group): void {
     const at = (u: number, v: number) => inRoom(r, u, v), ryOut = r.side === 'near' ? 0 : Math.PI;
-    if (r.gate) {
-      const p = at(0, r.gate);
-      for (const u of [-r.w / 2 + 0.12, -0.85, 0.85, r.w / 2 - 0.12]) b.box(0.14, 1.1, 0.24, p.x + u, 0.55, p.z, DARK);
-      for (const u of [-1.62, 0, 1.62]) for (const y of [0.45, 0.75, 1]) b.box(1.5, 0.05, 0.05, p.x + u, y, p.z, u ? STEEL : 0xff9a5a, { kind: u ? 'metal' : 'glow' });
-      this.plane(g, nameBoard('Residents only', 0xff9a5a), 1.9, 0.42, p.x, 2.55, at(0, 6).z, ryOut, r.s);
+    if (r.homes) for (const home of HOMES.filter((k) => k.hall === r.id)) {
+      const { q, v } = homeAt(home), p = at(q * HALLWAY.half, v), leaf = new THREE.Group(), l = new Baker(r.s, 0.66);
+      l.lamps.push(...b.lamps);
+      l.box(0.1, 2.3, HALLWAY.door, p.x, 1.15, p.z, home.door);
+      l.box(0.13, 0.7, HALLWAY.door - 0.4, p.x, 1.6, p.z, new THREE.Color(home.door).multiplyScalar(0.8).getHex());
+      l.box(0.16, 0.05, 0.16, p.x, 1.05, p.z + 0.45, BRASS, { kind: 'metal' });
+      l.build(this.mats, leaf);
+      g.add(leaf);
+      this.leaves.push({ who: home.who, leaf });
+      // It has a lamp of its own, or the hall's would be all its light.
+      if (home.who) b.lamp(at(q * (HALLWAY.half + 2.6), v).x, 2.6, p.z, WARM, 2.2);
     }
+    for (const t of r.things) if (t.kind === 'tree') {
+      const tree = new THREE.Group(), l = new Baker(r.s, 0.66), p = at(t.u, t.v);
+      l.lamps.push(...b.lamps);
+      growTree(l, p.x, p.z);
+      l.build(this.mats, tree);
+      g.add(tree);
+      this.trees[t.at] = tree;
+    }
+    if (r.id === 'library') {
+      const f = ringFrame(r.s, 0, 0);
+      this.stones.position.set(f.x, f.y, 0);
+      this.stones.rotation.z = f.a;
+      g.add(this.stones);
+      }
     if (r.id === 'workshop') {
       const h = at(HOLO.u, HOLO.v);
       b.cyl(HOLO.r - 0.05, HOLO.r + 0.05, 0.5, h.x, 0.25, h.z, DARK);
@@ -668,6 +723,25 @@ export class StationModel {
     this.sky.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.9, sizeAttenuation: false, vertexColors: true })));
     this.sky.position.set(0, RING.r, 0);
     this.root.add(this.sky);
+  }
+
+  /** What changes in the rooms: whose homes are open, where the tree is, and the colours of the stones you found. */
+  dress(open: ReadonlySet<string>, tree: 'gardens' | 'school' | null, found: readonly number[]): void {
+    for (const k of this.leaves) k.leaf.visible = !(k.who && open.has(k.who));
+    for (const at of ['gardens', 'school'] as const) this.trees[at]!.visible = tree === at;
+    if (this.stones.children.length === Math.min(found.length, CASES.length * 6)) return;
+    for (const m of this.stones.children as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[]) {
+      m.geometry.dispose();
+      m.material.dispose();
+    }
+    this.stones.clear();
+    const room = ROOMS.find((r) => r.id === 'library')!;
+    found.slice(0, CASES.length * 6).forEach((c, i) => {
+      const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 0), new THREE.MeshLambertMaterial({ color: c, flatShading: true })), p = inRoom(room, 6.12 + (i % 2) * 0.36, CASES[Math.floor(i / 6)] - 0.36 + (Math.floor(i / 2) % 3) * 0.36);
+      m.position.set(p.x - room.s, 1.1, p.z);
+      m.rotation.set(i, i * 2.1, 0);
+      this.stones.add(m);
+    });
   }
 
   /** Draws only what can be seen from a place: the ceiling hides the street beyond about 34 m, walls hide the rooms. */

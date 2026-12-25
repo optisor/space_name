@@ -221,6 +221,12 @@ export class Surveys {
     return out.sort((a, b) => b.by - a.by).map((o) => o.text);
   }
 
+  /** Every ore and rock you dug, on all worlds together, in the order of their lists. */
+  known(): { ores: CommodityId[]; rocks: number[] } {
+    const all = [...this.worlds.values()], ores = new Set(all.flatMap((w) => [...w.found.keys()])), rocks = new Set(all.flatMap((w) => [...w.dug.keys()]));
+    return { ores: COMMODITY_IDS.filter((o) => ores.has(o)), rocks: [...rocks].sort((a, b) => a - b) };
+  }
+
   toJSON(): unknown {
     return { seed: this.seed, worlds: [...this.worlds].map(([id, w]) => ({ id, grade: w.grade, found: [...w.found], dug: [...w.dug] })) };
   }
