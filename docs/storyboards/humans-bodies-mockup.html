@@ -1,0 +1,113 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Real people: which bodies</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.step.wide .stage{height:430px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px;align-items:center}.bar button{font-size:13px;padding:6px 12px;background:#243246}.bar button.on{background:#2f6f8f}.bar label{color:var(--dim);font-size:13px;display:flex;gap:8px;align-items:center}
+.bar input[type=range]{width:260px}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+
+.stage img,.mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.mini svg{position:absolute;inset:0;width:100%;height:100%}.mini{overflow:hidden}
+.two{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;gap:3px}.two img{position:static;min-width:0;height:190px}
+.step.live{overflow:visible}.stage.simhost{height:auto}.step.wide .stage.simhost{height:auto}.step.wide .stage.simst{height:460px}.simst canvas{outline:none;cursor:pointer}.simst canvas:focus{box-shadow:0 0 0 2px var(--cy) inset}
+.stage.simst{height:520px}.stage.simst canvas{outline:none}.inst div{min-width:150px}
+.two3{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:0 12px 12px}.two3 svg{width:100%;height:100%}
+.step:not(.live) .stage:has(.two3){height:240px}
+</style></head><body><header><h1>Real people: which bodies</h1><p>Storyboard: renders of the people I found, not the working game yet. One question.</p></header><main></main><script>const BOARD = 'humans-bodies';
+const img = (src) => `<img src="humans/${src}" alt="">`;
+const STEPS = [
+  { t: 'Real people, from a free pack', p: 'Found free, public-domain people (Quaternius, CC0): real faces, eyes, brows, hair, hands with fingers, and 43 recorded motions (walk, stand, talk, sit, sit and talk, kneel and fix, pick up, push…). These four wear coveralls and shoes the game makes from their own bodies, in the station\'s colours.', html: img('free-stand.png') },
+  { t: 'Close up', p: 'What you see when you talk to someone.', html: img('free-face.png') },
+  { t: 'Walking', p: 'Their recorded walk.', html: img('free-walk.png') },
+  { t: 'The catch: the free pack has only bodybuilders', p: 'The free pack has one man and one woman, both in superhero shape: big shoulders and arms even under the coveralls. The full pack (same maker, also public domain, $19.99 on itch.io) has six: superhero, regular and teen, man and woman, and 20 hairstyles. Neither has station clothes: in both, the game makes the clothes (coveralls, aprons, coats).', html: img('ubc-source.jpg') },
+];
+const QUESTIONS = [
+  { q: 'Which bodies?', opts: [
+    { t: 'The free ones', d: 'Start now with the superhero man and woman: everyone at the station is broad and strong. Free.', html: img('free-stand.png') },
+    { t: 'Buy the full pack', d: 'You buy it ($19.99, itch.io, Quaternius) and put the zip in Downloads: regular bodies for most people, teens for the young, superhero for the few big ones, 20 hairstyles.', html: img('ubc-source.jpg') },
+  ] },
+];
+
+// Shared storyboard page code, inlined into each docs/storyboards/*.html by its build script.
+// Shared storyboard page: steps (with optional live screens), clickable questions, and a Send my answers bar.
+// Needs: STEPS, QUESTIONS, BOARD (the name answers are saved under), and optionally LIVE { key(stage) }.
+function buildBoard() {
+  const main = document.querySelector('main');
+  const draw = (el, fn, pad) => { const sc = new Scene(), ex = []; fn(sc, ex); sc.extras.push(...ex); requestAnimationFrame(() => drawScene(el, sc, pad)); };
+  STEPS.forEach((s, i) => {
+    const el = document.createElement('section'); el.className = 'step' + (s.live ? ' live' : '');
+    el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.html ?? '<canvas></canvas>'}</div>`;
+    main.appendChild(el);
+    if (s.scene) draw(el.querySelector('canvas'), s.scene, { padTop: 50, padBottom: 30 });
+    if (s.live && typeof LIVE !== 'undefined') LIVE[s.live](el.querySelector('.stage'));
+  });
+  const picks = {}, notes = {};
+  QUESTIONS.forEach((q, qi) => {
+    const el = document.createElement('section'); el.className = 'step wide q';
+    el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini">${o.html ?? '<canvas></canvas>'}</div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note for this question (optional)"></textarea>`;
+    main.appendChild(el);
+    el.querySelectorAll('.opt').forEach((o, k) => {
+      if (q.opts[k].scene) draw(o.querySelector('canvas'), q.opts[k].scene, { padTop: 20, padBottom: 14 });
+      o.onclick = () => { picks[qi] = k; el.querySelectorAll('.opt').forEach((x, j) => x.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+    });
+    el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+  });
+  const send = document.createElement('section'); send.className = 'step wide sendbox';
+  send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+  main.appendChild(send);
+  const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+  const letter = (k) => String.fromCharCode(65 + k);
+  function bar() {
+    const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+    const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] != null ? letter(picks[i]) : '?'}`).join(', ');
+    send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+    send.querySelector('button').disabled = !all;
+    sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+    sticky.querySelector('a')?.addEventListener('click', (e) => { e.preventDefault(); send.scrollIntoView({ behavior: 'smooth' }); });
+  }
+  bar();
+  send.querySelector('button').onclick = async () => {
+    const st = send.querySelector('.st');
+    const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letter(picks[i]), choice: q.opts[picks[i]].t, note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+    const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+    try {
+      const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+    } catch {
+      try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+      catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+      st.className = 'st warn';
+    }
+  };
+  document.querySelectorAll('canvas[data-cube]').forEach((c) => cubeIcon(c, c.dataset.cube, 34));
+}
+const BOARD_CSS = `
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+`;
+
+buildBoard();</script></body></html>

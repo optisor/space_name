@@ -1,0 +1,19 @@
+{
+  "board": "humans",
+  "answers": [
+    {
+      "question": "How should the station's people look?",
+      "pick": "B",
+      "choice": "B: real modelled people",
+      "note": ""
+    },
+    {
+      "question": "Who gets the new look?",
+      "pick": "B",
+      "choice": "Them and my astronaut",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-25T07:26:02.944Z"
+}
