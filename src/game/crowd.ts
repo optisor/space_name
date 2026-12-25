@@ -1,4 +1,4 @@
-import { mulberry32 } from '../core/random';
+import { hash3, mulberry32 } from '../core/random';
 import { CLOTHES, HAIRS, NAMED, NODS, OTHERS, peopleOut, SKINS, SPOTS, TRIMS, type Doing, type Hair, type Looks, type Named, type Spot } from '../data/people';
 import { ROOMS, type RoomId } from '../data/station';
 import type { Post } from './bayPlan';
@@ -44,6 +44,8 @@ export interface Person {
 }
 
 const R = 0.26, CELL = 0.4, STEP_ASIDE = 1.05;
+/** Sets the draw of a nameless one's body apart from other hashes of the same seed. */
+const BODY = 0xb0d7;
 const roomOf = (id: ZoneId) => (id === 'bay' ? { s: 0, side: 'near' as const } : ROOMS.find((r) => r.id === id)!);
 export function spotAt(s: Spot, u = s.u, v = s.v): Flat {
   return s.zone === 'street' ? byWall(s.side!, u, v) : inRoom(roomOf(s.zone), u, v);
@@ -161,7 +163,8 @@ export class Crowd {
     for (const w of NAMED) this.add(w, w.looks, w.home);
     for (let i = 0; i < OTHERS; i++) {
       const suit = rnd() < 0.12 ? 1 : rnd() < 0.12 ? 2 : undefined;
-      this.add(null, { cloth: suit === 1 ? 0xc9ccd0 : suit === 2 ? 0xc98a32 : pick(CLOTHES), trim: suit === 1 ? 0xe0702a : pick(TRIMS), skin: pick(SKINS), hair: pick(HAIRS), style: pick(styles), coat: !suit && rnd() < 0.25, suit, tall: 0.92 + rnd() * 0.14 }, i % 2 ? 'homes1' : 'homes2');
+      // A hash of its own, not `rnd`: one draw more from the shared stream would change everybody after.
+      this.add(null, { body: hash3(i, seed, BODY) < 0.5 ? 'man' : 'woman', cloth: suit === 1 ? 0xc9ccd0 : suit === 2 ? 0xc98a32 : pick(CLOTHES), trim: suit === 1 ? 0xe0702a : pick(TRIMS), skin: pick(SKINS), hair: pick(HAIRS), style: pick(styles), coat: !suit && rnd() < 0.25, suit, tall: 0.92 + rnd() * 0.14 }, i % 2 ? 'homes1' : 'homes2');
     }
   }
 
