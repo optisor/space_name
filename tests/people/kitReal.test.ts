@@ -110,6 +110,25 @@ describe('the kit on people.glb', () => {
     }
   });
 
+  it('keeps each foot at its shin\'s end in the file\'s own clips, played without the person\'s foot pin, within 3 cm', () => {
+    // A bare mixer on the person's skeleton, so only the file's keys place the feet: the hold tracks for the bones the
+    // pack's idle leaves out, and keys fine enough for a walk (thinned to 1 cm they came 10 cm off).
+    for (const body of ['man', 'woman'] as const) for (const move of ['Idle', 'Interact', 'Walk_Loop', 'Run'] as const) {
+      const p = kit.person({ ...LOOKS, body }, 1), skeleton = p.root.children[0], clip = skeleton.animations.find((c) => c.name === move)!;
+      const mixer = new THREE.AnimationMixer(skeleton), action = mixer.clipAction(clip).play(), at = (n: string) => p.root.getObjectByName(n)!.getWorldPosition(new THREE.Vector3());
+      let worst = 0;
+      for (let i = 0; i < 12; i++) {
+        action.time = (i / 12) * clip.duration;
+        mixer.update(0);
+        p.root.updateMatrixWorld(true);
+        for (const [foot, end] of [['FootL', 'LowerLegL_end'], ['FootR', 'LowerLegR_end']]) worst = Math.max(worst, at(foot).distanceTo(at(end)));
+      }
+      expect({ body, move, worst: +worst.toFixed(3), on: worst < 0.03 }).toMatchObject({ body, move, on: true });
+      mixer.stopAllAction();
+      p.dispose();
+    }
+  });
+
   it('keeps each foot at its shin\'s end all through the fade from Idle into the walk and back', () => {
     // Without the feet put back on the shins the fade parted them by 8 cm: a foot's place mixes in a straight line.
     const still = { stand: 'Idle', sit: 'Sitting_Idle_Loop', sat: 0, rate: 1, lean: 0 } as const, walk = { ...still, stand: 'Walk_Loop' } as const;
