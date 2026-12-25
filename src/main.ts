@@ -18,7 +18,7 @@ import type { DescentPlaces } from './game/descentMap';
 import { FlightHud } from './game/flightHud';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, shipPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
+import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, redrawSuitIcons, shipPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import { LiftPanel } from './game/liftPanel';
 import { PieceScreen } from './game/pieceScreen';
@@ -42,6 +42,9 @@ import { ContractScreen } from './game/contractScreen';
 import { jobCards, type CardFace, type WorkPictures } from './game/workCards';
 import { SpaceGame } from './space/spaceGame';
 import { bodyOf } from './space/system';
+import { loadKit, type Kit } from './people/kit';
+import { kitNow, onKit, setKit } from './people/kitNow';
+import { bustPictures } from './people/bust';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -323,14 +326,24 @@ const drawn = (what: string, make: (s: Stage) => string): string => {
     return '';
   }
 };
-/** Faces for talking, each drawn the first time it is seen. */
+/** Faces for talking, each drawn the first time it is seen: the real person once the kit is here, the drawn bust till then. */
 const faces = new Map<string, FacePictures | null>();
+// Those drawn before the real people came are drawn again.
+onKit(() => faces.clear());
 function faceOf(id: string, looks: Looks): FacePictures | null {
   let f = faces.get(id);
   if (f === undefined) {
     f = null;
+    const kit = kitNow();
+    if (stage && kit) {
+      try {
+        f = bustPictures(stage, kit, id, looks, 360);
+      } catch (err) {
+        console.warn(`A real face could not be drawn: ${errText(err)}`);
+      }
+    }
     try {
-      if (stage) f = facePictures(stage, id, looks, 360);
+      if (stage && !f) f = facePictures(stage, id, looks, 360);
     } catch (err) {
       console.warn(`A face could not be drawn: ${errText(err)}`);
     }
@@ -347,6 +360,17 @@ const workPictures: WorkPictures = {
   blocks: blockIcons, ores: oreIcons, items: icons, builds: buildIcons,
   wreck: drawn('A wreck', (s) => shipPicture(s, 'scout', NO_PARTS(), true, 256)), miner: drawn('A miner', (s) => minerPicture(s, 256)), pad: drawn('A pad', (s) => padPicture(s, 256)),
 };
+// The pictures with somebody in a suit, drawn before the real people came, are drawn again.
+onKit(() => {
+  if (!stage) return;
+  try {
+    redrawSuitIcons(stage, icons);
+    iconImages(icons).then((images) => session.setIcons(images)).catch((err) => console.warn(`The suits' pictures could not be drawn again: ${errText(err)}`));
+  } catch (err) {
+    console.warn(`The suits' pictures could not be drawn again: ${errText(err)}`);
+  }
+  workPictures.miner = drawn('A miner', (s) => minerPicture(s, 256)) || workPictures.miner;
+});
 const myWork = () => jobCards(session.work(planetIds), workPictures);
 const shuttleCards = (): ShuttleCard[] => session.fleet.list.map((s) => {
   const spec = shipSpec(s.id, s.parts);
@@ -687,6 +711,25 @@ async function start(): Promise<void> {
   }
 }
 void start();
+
+/**
+ * The real people: loaded once the first picture is up, without holding up the start. Their six body variants are made
+ * one an idle moment (each takes a tenth of a second or so); then whatever draws people is given the kit. Until then,
+ * and if they cannot be loaded, the crowd is drawn as figures.
+ */
+function warmPeople(kit: Kit): void {
+  const later = (fn: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 400 }) : setTimeout(fn, 30));
+  const next = () => {
+    try {
+      if (kit.warm()) later(next);
+      else setKit(kit);
+    } catch (err) {
+      console.warn(`The people could not be made: ${errText(err)}`);
+    }
+  };
+  later(next);
+}
+requestAnimationFrame(() => void loadKit(`${import.meta.env.BASE_URL}people/`).then(warmPeople, (err) => console.warn(`The people files could not be loaded: ${errText(err)}`)));
 
 // Dev builds only: lets browser checks reach the session and the scene.
 if (import.meta.env.DEV) {

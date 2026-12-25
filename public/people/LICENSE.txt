@@ -1,0 +1,17 @@
+The people in this folder are built by scripts/people.mjs from packs by Quaternius
+(https://quaternius.com), all released as CC0:
+
+- people.glb, the parts and the pack's own motions: Ultimate Modular Men and Ultimate Modular Women.
+  Pack pages: https://quaternius.com/packs/ultimatemodularcharacters.html
+              https://quaternius.com/packs/ultimatemodularwomen.html
+  glTF bundles (poly.pizza, "Public Domain (CC0)"):
+              https://poly.pizza/bundle/Ultimate-Modular-Men-Pack-ZiH8muWqwQ
+              https://poly.pizza/bundle/Ultimate-Modular-Women-Pack-aCBDXDdTNN
+- people.glb, the sit, talk and walk motions (Sitting_Idle_Loop, Sitting_Talking_Loop, Idle_Talking_Loop,
+  PickUp_Table, Walk_Loop), retargeted onto the packs' skeleton: Universal Animation Library[Standard],
+  Unreal-Godot/UAL1_Standard.glb.
+
+License:
+CC0 1.0 Universal (CC0 1.0)
+Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/

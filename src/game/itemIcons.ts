@@ -4,13 +4,14 @@ import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import { TUNING as T } from '../data/tuning';
 import { SLOT_IDS, type Look, type SlotId } from './equipment';
 import type { Parts, ShipId } from '../data/ships';
-import { buildFigure, type Figure } from './figure';
+import { buildFigure, disposeFigure, type Figure } from './figure';
 import { buildLander, buildWreck } from './landerModel';
 import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './itemModels';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { GLASS, MATERIALS } from '../geology/materials';
 import { buildBeltMetre, buildFork, buildUpBeltMetre } from './beltView';
 import { buildRailBundle, poseSample } from './yardModel';
+import { kitNow } from '../people/kitNow';
 import { BUILD_VIEW, buildHatch, buildLiftCage, buildLiftRun, buildLiftTower, buildModule, buildPole, buildPoleLamp, buildWallLamp, lampGlass, mountOn, setLegs } from './moduleModels';
 
 /**
@@ -42,6 +43,15 @@ export type Icons = Readonly<Record<ItemId, string>>;
 /** With no WebGL the slots show blank pictures; the tooltips still name every item. */
 export const NO_ICONS: Icons = Object.fromEntries(ITEM_IDS.map((id) => [id, ''])) as Record<ItemId, string>;
 
+/** The lamps every picture is taken under: sky and ground, a key from in front and a rim from behind. */
+export function stageLights(): THREE.Light[] {
+  const key = new THREE.DirectionalLight(0xffffff, 2.0);
+  key.position.set(2, 4, -4);
+  const rim = new THREE.DirectionalLight(0xbfd0ff, 1.2);
+  rim.position.set(-2, 3, 4);
+  return [new THREE.HemisphereLight(0xdfe6f0, 0x2a2622, 1.0), key, rim];
+}
+
 export class Stage {
   readonly mats = new ModelMaterials();
   readonly camera = new THREE.PerspectiveCamera(28, 1, 0.01, 50);
@@ -57,12 +67,7 @@ export class Stage {
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }));
     r.setClearColor(0x000000, 0);
     r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    this.scene.add(new THREE.HemisphereLight(0xdfe6f0, 0x2a2622, 1.0));
-    const key = new THREE.DirectionalLight(0xffffff, 2.0);
-    key.position.set(2, 4, -4);
-    const rim = new THREE.DirectionalLight(0xbfd0ff, 1.2);
-    rim.position.set(-2, 3, 4);
-    this.scene.add(key, rim);
+    this.scene.add(...stageLights());
   }
 
   /** Renders an object w x h CSS pixels from a direction, framed to fit with `pad` to spare. */
@@ -94,8 +99,9 @@ export class Stage {
    */
   figure(look: Look, yaw: number, back: boolean, w: number, h: number): Record<SlotId, [number, number]> {
     const key = JSON.stringify(look);
-    if (this.fig?.key !== key) {
-      if (this.fig) disposeGeometry(this.fig.f.root);
+    // Drawn before the real people came, it is built again.
+    if (this.fig?.key !== key || (!this.fig.f.rig && kitNow())) {
+      if (this.fig) disposeFigure(this.fig.f);
       this.fig = { key, f: buildFigure(look, this.mats) };
     }
     const f = this.fig.f, cam = this.camera;
@@ -123,7 +129,7 @@ export class Stage {
   }
 
   dispose(): void {
-    if (this.fig) disposeGeometry(this.fig.f.root);
+    if (this.fig) disposeFigure(this.fig.f);
     this.fig = null;
     this.mats.dispose();
     this.renderer.dispose();
@@ -147,17 +153,27 @@ export async function iconImages(icons: Icons): Promise<Partial<Record<ItemId, H
   return out;
 }
 
-/** Every item's picture (a suit as a figure wearing only it), as data URLs. */
+/** An item's picture (a suit as a figure wearing only it), as a data URL. */
+function itemPicture(stage: Stage, id: ItemId): string {
+  const px = T.equip.iconPx, suit = ITEMS[id].slot === 'suit';
+  const fig = suit ? buildFigure({ suit: id }, stage.mats) : null, obj = fig ? fig.root : buildItem(id, stage.mats)!;
+  stage.shoot(obj, ICON_VIEW[iconView(id)], px, px, 28, suit ? 1.05 : 1.3);
+  const src = stage.canvas().toDataURL();
+  if (fig) disposeFigure(fig);
+  else disposeGeometry(obj);
+  return src;
+}
+
+/** Every item's picture. */
 export function makeIcons(stage: Stage): Icons {
-  const px = T.equip.iconPx, out = {} as Record<ItemId, string>;
-  for (const id of ITEM_IDS) {
-    const suit = ITEMS[id].slot === 'suit';
-    const obj = suit ? buildFigure({ suit: id }, stage.mats).root : buildItem(id, stage.mats)!;
-    stage.shoot(obj, ICON_VIEW[iconView(id)], px, px, 28, suit ? 1.05 : 1.3);
-    out[id] = stage.canvas().toDataURL();
-    disposeGeometry(obj);
-  }
+  const out = {} as Record<ItemId, string>;
+  for (const id of ITEM_IDS) out[id] = itemPicture(stage, id);
   return out;
+}
+
+/** The suits' pictures drawn again (the real people have come), into the same object, which the screens hold. */
+export function redrawSuitIcons(stage: Stage, icons: Icons): void {
+  for (const id of ITEM_IDS) if (ITEMS[id].slot === 'suit') (icons as Record<ItemId, string>)[id] = itemPicture(stage, id);
 }
 
 /** Every block's picture (base part 1b: the builder's cards, the HUD's chosen block), by material; none without WebGL. */
@@ -261,10 +277,10 @@ export function padPicture(stage: Stage, px: number): string {
 
 /** Somebody in a suit, whole, for the cards of work (contracts design). */
 export function minerPicture(stage: Stage, px: number): string {
-  const root = buildFigure({ suit: 'suit2', helmet: 'helmet2', boots: 'boots1', breath: 'breath1' }, stage.mats).root;
-  stage.shoot(root, [0.5, 0.15, -1], px, px, 28, 1.05);
+  const fig = buildFigure({ suit: 'suit2', helmet: 'helmet2', boots: 'boots1', breath: 'breath1' }, stage.mats);
+  stage.shoot(fig.root, [0.5, 0.15, -1], px, px, 28, 1.05);
   const src = stage.canvas().toDataURL();
-  disposeGeometry(root);
+  disposeFigure(fig);
   return src;
 }
 

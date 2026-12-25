@@ -11,6 +11,7 @@ import type { BlockIcons, Icons, OreIcons, Stage } from './itemIcons';
 import { itemTitle, slotView } from './kitPlay';
 import { formatMass, type ItemKind } from './mass';
 import { itemName } from './pickup';
+import { kitNow } from '../people/kitNow';
 
 /** What the screen asks of the session. */
 export interface EquipSource {
@@ -432,7 +433,8 @@ export class EquipmentScreen {
 
   /** Slot places follow the figures' anchors, projected once per worn look with the figures unturned. */
   private layout(c: EquipContext): void {
-    const look = c.me.look(), k = JSON.stringify(look);
+    // The slots move onto the real body when it comes.
+    const look = c.me.look(), k = `${JSON.stringify(look)}${kitNow() ? ' real' : ''}`;
     if (k === this.layoutKey) return;
     this.layoutKey = k;
     const [W, H] = T.equip.figurePx;

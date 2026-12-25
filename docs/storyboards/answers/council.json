@@ -1,0 +1,37 @@
+{
+  "board": "council",
+  "answers": [
+    {
+      "question": "What may the council rule on?",
+      "pick": "A",
+      "choice": "A. Money, licences and safety (recommended)",
+      "note": ""
+    },
+    {
+      "question": "What say do you have in it?",
+      "pick": "A",
+      "choice": "A. You earn rights (recommended)",
+      "note": ""
+    },
+    {
+      "question": "How do laws change?",
+      "pick": "A",
+      "choice": "A. Announced first, then in force (recommended)",
+      "note": ""
+    },
+    {
+      "question": "What if you break a law?",
+      "pick": "A",
+      "choice": "A. You can try, and may be caught (recommended)",
+      "note": ""
+    },
+    {
+      "question": "How much should it bite?",
+      "pick": "B",
+      "choice": "B. It hurts",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-25T08:00:43.524Z"
+}

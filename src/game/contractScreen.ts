@@ -1,4 +1,4 @@
-import { BUILD_NAMES, type BuildKind } from '../data/modules';
+import { BUILD_NAMES, WATER_ORE, type BuildKind } from '../data/modules';
 import { amount, goodName, hasPlace, thingName, timeText, workName, type Work } from './contracts';
 import { credits } from './trade';
 import { css, thingPicture, workPicture, worldColours, worldName, type CardFace, type WorkPictures } from './workCards';
@@ -59,7 +59,7 @@ export class ContractScreen {
     const why = f.kind === 'offer' ? f.why : f.missing;
     root.innerHTML = `<div class="panel ship contract"><div class="ship-top"><h1>${esc(o.who)}</h1><b class="money">${credits(h.money)}</b><p class="muted">${mine ? 'Your contract' : 'A contract on the board'}</p><button type="button" class="link" data-back>Back (Esc)</button></div>
       <div class="deal"><div class="what">${pic ? `<img src="${pic}" alt="">` : ''}</div>
-        <div><h2>${esc(big(workName(w)))}</h2><p class="says">“${esc(SAYS[o.who] ?? 'We need it, and we pay for it.')}”</p><h3>What they need</h3><ul>${needs}</ul><p>${HOW[w.kind]}</p></div>
+        <div><h2>${esc(big(workName(w)))}</h2><p class="says">“${esc(SAYS[o.who] ?? 'We need it, and we pay for it.')}”</p><h3>What they need</h3><ul>${needs}</ul><p>${HOW[w.kind]}${'good' in w && w.good === WATER_ORE ? ' It is the ore called Water, in ice just as you dig it: nothing to melt.' : ''}</p></div>
         <div class="facts">${time}${pay}${where}${fact('Stars', '+1 on time', `Giving up costs one. You have ${h.stars}`)}</div></div>
       <div class="ask">${mine
         ? `<p>${why ? esc(why) : 'All of it is here.'}</p><button type="button" class="go" data-hand${why ? ' disabled' : ''}>Hand it over</button><button type="button" data-drop>Give it up</button>`

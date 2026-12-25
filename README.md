@@ -183,6 +183,14 @@ an hour that mends a quarter of a hurt. Homes: the doors of people you know well
 tax, prices, limits, licences and safety, voted on every hour; a vote at 2 stars, a proposal at 4. What the law keeps from
 the trader, somebody in the corner of the bar buys, and the watch may see it ([docs/design/council.md](docs/design/council.md)).
 
+The station's people are low-poly people from Quaternius's free (CC0) Ultimate Modular Men and Women
+(`public/people/people.glb`, made by `npm run people`). Each is a head, a top, trousers and shoes mixed from the pack
+and coloured for that person, with the pack's own walk and idle and the game's sitting and talking motions moved onto
+their bones. They walk, stand, talk, sit at the bar and turn their heads to you; the talk panel's faces, which blink,
+are drawn from the same people. Your astronaut is the pack's astronaut in your suit's colours, on the planets, on the
+equipment screen, as the fallen crew and on the bay's rack; the game's own poses (walking, running, jetting, aiming,
+lying) are put onto its bones. The design is in [docs/design/low-poly-people.md](docs/design/low-poly-people.md).
+
 **Flying the mothership** (undock from the station, or leave orbit). H shows every key on a card over the window; the
 design is in [docs/design/ship-jets.md](docs/design/ship-jets.md).
 

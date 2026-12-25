@@ -178,7 +178,7 @@ function buildBoard() {
     try {
       const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       if (!r.ok) throw new Error(String(r.status));
-      st.textContent = 'Sent. Claude picks it up from here; you can close this page.'; st.className = 'st ok';
+      st.textContent = 'Sent. You can close this page.'; st.className = 'st ok';
     } catch {
       try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
       catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }

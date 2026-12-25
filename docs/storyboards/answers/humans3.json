@@ -1,0 +1,19 @@
+{
+  "board": "humans3",
+  "answers": [
+    {
+      "question": "Your astronaut: which look?",
+      "pick": "A",
+      "choice": "A: The pack's astronaut",
+      "note": ""
+    },
+    {
+      "question": "The crowd: this kind of mix?",
+      "pick": "A",
+      "choice": "Yes, build this mix",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-25T10:32:10.761Z"
+}

@@ -1,0 +1,135 @@
+<!doctype html><html><body style="margin:0">
+<script type="importmap">{ "imports": { "three": "/node_modules/three/build/three.module.js", "three/addons/": "/node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search), clipName = q.get('a') ?? 'Idle_Loop', t0 = +(q.get('t') ?? 0.5), close = q.get('c') === '1';
+const W = 900, H = 700;
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(W, H); r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace; document.body.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color(0x3a3f47);
+s.add(new THREE.HemisphereLight(0xdfe8f5, 0x4a4540, 1.6));
+const d = new THREE.DirectionalLight(0xfff2df, 2.2); d.position.set(-2, 5, -3); d.castShadow = true; d.shadow.mapSize.set(2048, 2048); s.add(d);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshStandardMaterial({ color: 0x8a8d92, roughness: 0.9 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(30, 6), new THREE.MeshStandardMaterial({ color: 0x9a948a })); wall.position.set(0, 3, 4); wall.rotation.y = Math.PI; s.add(wall);
+const L = new GLTFLoader();
+const anim = await L.loadAsync('/hq/UAL1_Standard.glb');
+window.anims = anim.animations.map(a => a.name);
+const clip = anim.animations.find(a => a.name === clipName) ?? anim.animations[0];
+
+const SKIN = /hand|index|middle|pinky|ring|thumb|Head|neck/i, FOOT = /foot|ball|calf/i;
+function shrink(o) { // the body a little inside the clothes, all but head and hands
+  o.traverse(m => { if (!m.isSkinnedMesh || /Face|Eye/i.test(m.name)) return;
+    const bones = m.skeleton.bones.map(b => b.name), g = m.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = si.count, sk = new Float32Array(n);
+    for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) if (SKIN.test(bones[si.getComponent(i, k)])) sk[i] += sw.getComponent(i, k);
+    g.setAttribute('skinny', new THREE.BufferAttribute(sk, 1));
+    m.updateWorldMatrix(true, false); const sc = new THREE.Vector3().setFromMatrixScale(m.matrixWorld).x;
+    m.material = m.material.clone();
+    m.material.onBeforeCompile = (sh) => { sh.vertexShader = 'attribute float skinny;\n' + sh.vertexShader.replace('#include <skinning_vertex>', `transformed -= objectNormal * ${(0.012 / sc).toFixed(5)} * (1.0 - smoothstep(0.3, 0.7, skinny));\n#include <skinning_vertex>`); };
+  });
+}
+function suit(o, cloth, boot) { // coveralls painted on: everything but head and hands is cloth, feet and shins boots
+  o.traverse(m => { if (!m.isSkinnedMesh || /Face|Eye/i.test(m.name)) return;
+    const bones = m.skeleton.bones.map(b => b.name), g = m.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = si.count;
+    const sk = new Float32Array(n), ft = new Float32Array(n);
+    for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) { const nm = bones[si.getComponent(i, k)], w = sw.getComponent(i, k); if (SKIN.test(nm)) sk[i] += w; if (FOOT.test(nm)) ft[i] += w; }
+    g.setAttribute('skinny', new THREE.BufferAttribute(sk, 1)); g.setAttribute('booty', new THREE.BufferAttribute(ft, 1));
+    const mat = m.material = m.material.clone();
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.cloth = { value: new THREE.Color(cloth) }; sh.uniforms.boot = { value: new THREE.Color(boot) };
+      sh.vertexShader = 'attribute float skinny; attribute float booty; varying float vSk; varying float vFt;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSk = skinny; vFt = booty;');
+      sh.fragmentShader = 'uniform vec3 cloth; uniform vec3 boot; varying float vSk; varying float vFt;\n' + sh.fragmentShader
+        .replace('#include <map_fragment>', '#include <map_fragment>\nfloat cl = 1.0 - smoothstep(0.35, 0.65, vSk); vec3 c = mix(cloth, boot, smoothstep(0.55, 0.8, vFt)); diffuseColor.rgb = mix(diffuseColor.rgb, c * (0.85 + 0.3 * diffuseColor.r), cl);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, 0.65 * (1.0 - smoothstep(0.35, 0.65, vSk))));')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.9, 1.0 - smoothstep(0.35, 0.65, vSk));');
+    };
+  });
+}
+
+// A coverall made from the body: the cloth part of the body smoothed (no muscles), loosened along its normals, with boots.
+function shell(o, cloth, boot) {
+  const out = [];
+  o.traverse(m => { if (!m.isSkinnedMesh || /Face|Eye/i.test(m.name)) return;
+    const g0 = m.geometry, bones = m.skeleton.bones.map(b => b.name), si = g0.attributes.skinIndex, sw = g0.attributes.skinWeight, P = g0.attributes.position, n = P.count;
+    const sk = new Float32Array(n), ft = new Float32Array(n);
+    for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) { const nm = bones[si.getComponent(i, k)], w = sw.getComponent(i, k); if (SKIN.test(nm)) sk[i] += w; if (/foot|ball/i.test(nm)) ft[i] += w; }
+    // weld by position for neighbours
+    const key = (i) => `${P.getX(i).toFixed(4)},${P.getY(i).toFixed(4)},${P.getZ(i).toFixed(4)}`, id = new Map(), wid = new Int32Array(n);
+    for (let i = 0; i < n; i++) { const k = key(i); if (!id.has(k)) id.set(k, id.size); wid[i] = id.get(k); }
+    const W = id.size, nb = Array.from({ length: W }, () => new Set()), idx = g0.index.array;
+    for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) { const a = wid[idx[t + e]], b = wid[idx[t + (e + 1) % 3]]; nb[a].add(b); nb[b].add(a); }
+    const pos = new Float32Array(W * 3), wsk = new Float32Array(W), wft = new Float32Array(W);
+    for (let i = 0; i < n; i++) { const w = wid[i]; pos[w * 3] = P.getX(i); pos[w * 3 + 1] = P.getY(i); pos[w * 3 + 2] = P.getZ(i); wsk[w] = sk[i]; wft[w] = ft[i]; }
+    for (let it = 0; it < 24; it++) { const lam = it % 2 ? -0.63 : 0.6; const nx = pos.slice(); for (let w = 0; w < W; w++) { if (wsk[w] > 0.5) continue; let x = 0, y = 0, z = 0, c = 0; for (const q of nb[w]) { x += pos[q * 3]; y += pos[q * 3 + 1]; z += pos[q * 3 + 2]; c++; } if (c) { nx[w * 3] = pos[w * 3] + (x / c - pos[w * 3]) * lam; nx[w * 3 + 1] = pos[w * 3 + 1] + (y / c - pos[w * 3 + 1]) * lam; nx[w * 3 + 2] = pos[w * 3 + 2] + (z / c - pos[w * 3 + 2]) * lam; } } pos.set(nx); }
+    const g = g0.clone(); const Pn = g.attributes.position;
+    for (let i = 0; i < n; i++) { const w = wid[i]; Pn.setXYZ(i, pos[w * 3], pos[w * 3 + 1], pos[w * 3 + 2]); }
+    weldNormals(g);
+    const N = g.attributes.normal; m.updateWorldMatrix(true, false); const sc = new THREE.Vector3().setFromMatrixScale(m.matrixWorld).x; window.sc = sc;
+    // keep only cloth triangles, loosen them
+    const keep = []; for (let t = 0; t < idx.length; t += 3) { const a = idx[t], b = idx[t + 1], c = idx[t + 2]; if (sk[a] < 0.5 && sk[b] < 0.5 && sk[c] < 0.5) keep.push(a, b, c); }
+    for (let i = 0; i < n; i++) { const d = (0.016 + 0.014 * Math.min(1, ft[i] * 2)) / sc; Pn.setXYZ(i, Pn.getX(i) + N.getX(i) * d, Pn.getY(i) + N.getY(i) * d, Pn.getZ(i) + N.getZ(i) * d); }
+    g.setIndex(keep);
+    const col = new Float32Array(n * 3), c1 = new THREE.Color(cloth), c2 = new THREE.Color(boot);
+    for (let i = 0; i < n; i++) { const t = Math.min(1, Math.max(0, (ft[i] - 0.3) * 3)); col[i * 3] = c1.r + (c2.r - c1.r) * t; col[i * 3 + 1] = c1.g + (c2.g - c1.g) * t; col[i * 3 + 2] = c1.b + (c2.b - c1.b) * t; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const sm = new THREE.SkinnedMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }));
+    sm.bind(m.skeleton, m.bindMatrix); sm.castShadow = true; sm.frustumCulled = false;
+    out.push([m.parent, sm]);
+  });
+  for (const [p, sm] of out) p.add(sm);
+  shrink(o);
+}
+
+
+// Normals averaged over vertices at the same place, so seams do not split when pushed along them.
+function weldNormals(g) {
+  g.computeVertexNormals(); const P = g.attributes.position, N = g.attributes.normal, map = new Map();
+  for (let i = 0; i < P.count; i++) { const k = `${P.getX(i).toFixed(4)},${P.getY(i).toFixed(4)},${P.getZ(i).toFixed(4)}`; let e = map.get(k); if (!e) map.set(k, e = [0, 0, 0, []]); e[0] += N.getX(i); e[1] += N.getY(i); e[2] += N.getZ(i); e[3].push(i); }
+  for (const [x, y, z, ids] of map.values()) { const l = Math.hypot(x, y, z) || 1; for (const i of ids) N.setXYZ(i, x / l, y / l, z / l); }
+  N.needsUpdate = true;
+}
+// Reshape a body before its clothes are made: slim limbs and shoulders, or a belly and soft build (bind-pose geometry).
+function reshape(o, sh) {
+  if (!sh) return;
+  o.traverse(m => { if (!m.isSkinnedMesh || /Face|Eye/i.test(m.name)) return;
+    const g = m.geometry, bones = m.skeleton.bones.map(b => b.name), si = g.attributes.skinIndex, sw = g.attributes.skinWeight, P = g.attributes.position, n = P.count;
+    weldNormals(g); const N = g.attributes.normal;
+    m.updateWorldMatrix(true, false); const sc = new THREE.Vector3().setFromMatrixScale(m.matrixWorld).x;
+    // where is the front? the mesh's local axis that maps to world -z... use the bind pose: sample the nose later; assume local +y up after scale, check sign by world transform
+    const wN = new THREE.Vector3(), q = new THREE.Quaternion(); m.matrixWorld.decompose(new THREE.Vector3(), q, new THREE.Vector3());
+    for (let i = 0; i < n; i++) {
+      let limb = 0, chest = 0, belly = 0, thigh = 0;
+      for (let k = 0; k < 4; k++) { const nm = bones[si.getComponent(i, k)], w = sw.getComponent(i, k);
+        if (/upperarm|lowerarm|clavicle/.test(nm)) limb += w; if (/spine_03/.test(nm)) chest += w; if (/spine_01|spine_02|pelvis/.test(nm)) belly += w; if (/thigh|calf/.test(nm)) thigh += w; }
+      wN.set(N.getX(i), N.getY(i), N.getZ(i)).applyQuaternion(q);
+      const front = Math.max(0, wN.z) ; // world +z is the body's front (the models face +z)
+      let d = -(sh.slim ?? 0) * (0.016 * limb + 0.012 * chest + 0.008 * thigh) + (sh.belly ?? 0) * (0.11 * belly * front * front + 0.035 * belly + 0.025 * thigh + 0.012 * limb);
+      d /= sc;
+      P.setXYZ(i, P.getX(i) + N.getX(i) * d, P.getY(i) + N.getY(i) * d, P.getZ(i) + N.getZ(i) * d);
+    }
+    P.needsUpdate = true; weldNormals(g);
+  });
+}
+const people = [
+  { parts: ['Superhero_Male_FullBody', 'Hair_SimpleParted'], hair: 0x3a2618, suit: [0x3d566e, 0x1c1d20], shape: { slim: 1 }, tall: 0.97 },
+  { parts: ['Superhero_Male_FullBody', 'Hair_Buzzed', 'Hair_Beard'], hair: 0x9a9a9a, suit: [0x4b5a3a, 0x2a2622], shape: { belly: 1 }, tall: 0.95 },
+  { parts: ['Superhero_Male_FullBody', 'Hair_Buzzed'], hair: 0x16110d, suit: [0x6b6f75, 0x1c1d20], shape: { slim: 0.5 }, tall: 1.02 },
+  { parts: ['Superhero_Female_FullBody', 'Hair_Buns'], hair: 0x16110d, suit: [0x8a3b2a, 0x222326], shape: { slim: 1 }, tall: 0.93 },
+  { parts: ['Superhero_Female_FullBody', 'Hair_Long'], hair: 0x7a4a22, suit: [0xc9c4b8, 0x2a2d33], shape: { belly: 0.8 }, tall: 0.95 },
+  { parts: ['Superhero_Female_FullBody', 'Hair_BuzzedFemale'], hair: 0x2b1a10, suit: [0x2f5d62, 0x222326], shape: { slim: 0.6 }, tall: 0.97 },
+];
+for (const [i, P] of people.entries()) {
+  const x = (2.5 - i) * 0.82;
+  for (const n of P.parts) {
+    const g = await L.loadAsync('/hq/' + n + '.gltf'), o = g.scene;
+    o.traverse(m => { if (m.isMesh) { m.castShadow = true; m.frustumCulled = false; } });
+    if (/Hair/.test(n) && P.hair) o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.setHex(P.hair); } });
+    if (n.includes('FullBody')) { reshape(o, P.shape); if (P.suit) shell(o, ...P.suit); else shrink(o); }
+    if (P.tint && /Peasant/.test(n)) o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.setHex(P.tint); } });
+    o.position.set(x, 0, 0); o.rotation.y = Math.PI; o.scale.multiplyScalar(P.tall ?? 1); s.add(o);
+    const mx = new THREE.AnimationMixer(o); mx.clipAction(clip).play(); mx.update(t0 + i * 0.37);
+  }
+}
+const cam = new THREE.PerspectiveCamera(close ? 30 : 45, W / H, 0.05, 100);
+if (close) { cam.position.set(1.35, 1.62, -1.1); cam.lookAt(1.35, 1.58, 0); } else { cam.position.set(0, 1.5, -5.6); cam.lookAt(0, 0.95, 0); }
+r.render(s, cam); setTimeout(() => { r.render(s, cam); window.done = true; }, 400);
+</script></body></html>

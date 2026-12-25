@@ -9,9 +9,9 @@ import { RING, ROOMS } from '../data/station';
 import { TUNING as T } from '../data/tuning';
 import { buildMothership } from '../space/models';
 import { CRATES_AT, DOOR, HALL, HER_AT, HER_Z, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
-import { buildFigure } from './figure';
 import { Input, moveInput } from './input';
 import { buildMachine } from './itemIcons';
+import { RackSuits } from './rackSuits';
 import { buildItem, disposeGeometry, ModelMaterials } from './itemModels';
 import { buildLander, buildWreck, setLegs } from './landerModel';
 import { buildMule } from './muleModel';
@@ -21,6 +21,9 @@ import { STORE_ORES } from './oreNames';
 import { herPartModel, shipPartModel } from './partModels';
 import { Crowd, type Person } from './crowd';
 import { CrowdModel } from './crowdModel';
+import { CrowdPeople } from '../people/crowdPeople';
+import type { Kit } from '../people/kit';
+import { onKit } from '../people/kitNow';
 import { StationModel } from './stationModel';
 import { BOARD, CARDS, cardSpot, DESK_AT, frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, SURVEY_AT, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone } from './stationPlan';
 import { goodName, thingName, timeText, workName, type WorkDesk } from './contracts';
@@ -75,6 +78,7 @@ export const hourText = (h: number): string => `${String(Math.floor(h)).padStart
 const SLEEP = 8 * 3600;
 
 const O = T.onFoot;
+const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /**
@@ -96,6 +100,7 @@ export class Bay {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(66, 1, 0.05, 900);
   private readonly mats = new ModelMaterials();
+  private readonly rack = new RackSuits(this.mats);
   private readonly sun: THREE.DirectionalLight;
   private readonly mule = buildMule();
   private readonly herModel = buildMothership();
@@ -110,7 +115,10 @@ export class Bay {
   private readonly hemi = new THREE.HemisphereLight(0xdfe8f5, 0x8a8278, 1.7);
   private zone: Zone;
   readonly crowd: Crowd;
-  readonly crowdModel: CrowdModel;
+  /** The crowd as figures, until the real people have loaded; then null. */
+  crowdModel: CrowdModel | null;
+  /** The crowd as real people, once they have loaded. */
+  crowdPeople: CrowdPeople | null = null;
   /** Those in your way now, as round things. */
   private readonly inWay: Post[] = [];
   private time = 0;
@@ -166,6 +174,14 @@ export class Bay {
     const s = this.scene;
     s.background = new THREE.Color(0x02030a);
     s.add(this.hemi, this.model.root, this.crowdModel.root);
+    // Here already: they are drawn from the first frame. Come later: their shaders are made ready first, the figures drawn meanwhile.
+    let now = true;
+    onKit((k) => {
+      this.realPeople(k, now);
+      // Come later, the rack and the cards were drawn without them.
+      if (!now) this.realSuits();
+    });
+    now = false;
     this.sun = new THREE.DirectionalLight(0xfff2dd, 1.7);
     this.sun.position.set(12, 30, 18);
     this.sun.castShadow = true;
@@ -227,7 +243,9 @@ export class Bay {
   }
 
   /** Puts a model where it fills a box of `size` m, its underside at y. */
-  private fit(o: THREE.Object3D, size: number, x: number, y: number, z: number, to: THREE.Object3D = this.scene): void {
+  private fit(o: THREE.Object3D, size: number, x: number, y: number, z: number, to: THREE.Object3D = this.scene): THREE.Group {
+    // A skinned body's box is measured from its bones as they stand.
+    o.updateMatrixWorld(true);
     const b = new THREE.Box3().setFromObject(o), s = b.getSize(new THREE.Vector3()), k = Math.min(1.4, size / Math.max(s.x, s.y, s.z)), g = new THREE.Group();
     const c = b.getCenter(new THREE.Vector3());
     o.position.sub(new THREE.Vector3(c.x, b.min.y, c.z));
@@ -235,6 +253,7 @@ export class Bay {
     g.scale.setScalar(k);
     g.position.set(x, y, z);
     to.add(g);
+    return g;
   }
 
   private wares(): void {
@@ -242,11 +261,18 @@ export class Bay {
     for (const y of [...R.y, 2.8]) this.box(0.9, 0.06, len, R.x, y - 0.03, mid, 0x8a929e, { cast: true });
     for (let i = 0; i <= RACK.length; i++) this.box(0.9, 2.8, 0.05, R.x, 1.4, R.z + (i - 0.5) * R.step, 0x464d58);
     RACK.forEach((col, i) => col.forEach((id, j) => {
-      const suit = ITEMS[id].slot === 'suit', o = suit ? buildFigure({ suit: id }, this.mats).root : buildItem(id, this.mats)!, g = new THREE.Group();
-      g.add(o);
-      // Turned to the hall: models face −z.
-      o.rotation.y = suit ? -Math.PI / 2 : -Math.PI / 2 + 0.5;
-      this.fit(g, R.size, R.x + 0.05, R.y[j], R.z + i * R.step);
+      const suit = ITEMS[id].slot === 'suit';
+      const put = (o: THREE.Object3D) => {
+        const g = new THREE.Group();
+        g.add(o);
+        // Turned to the hall: models face −z.
+        o.rotation.y = suit ? -Math.PI / 2 : -Math.PI / 2 + 0.5;
+        const at = this.fit(g, R.size, R.x + 0.05, R.y[j], R.z + i * R.step);
+        at.traverse((c) => c instanceof THREE.Mesh && (c.castShadow = c.receiveShadow = true));
+        return at;
+      };
+      if (suit) this.rack.hang(id, put);
+      else put(buildItem(id, this.mats)!);
     }));
     const C = CRATES_AT;
     BUILD_KINDS.forEach((k, i) => {
@@ -727,6 +753,35 @@ export class Bay {
     this.onList(what);
   }
 
+  /** The suits on the rack in the real body, and the cards with their new pictures. */
+  private realSuits(): void {
+    this.rack.redraw();
+    this.showWork();
+    this.shadows = true;
+  }
+
+  /** The real people take the figures' place: at once, or once their shaders are ready. */
+  private realPeople(kit: Kit, now: boolean): void {
+    let people: CrowdPeople;
+    try {
+      people = new CrowdPeople(kit, this.model.soft);
+    } catch (err) {
+      console.warn(`The real people could not be drawn: ${errText(err)}`);
+      return;
+    }
+    const swap = () => {
+      this.crowdPeople = people;
+      this.scene.add(people.root);
+      if (this.crowdModel) {
+        this.crowdModel.root.removeFromParent();
+        this.crowdModel.dispose();
+        this.crowdModel = null;
+      }
+    };
+    if (now) swap();
+    else people.compile(this.renderer, this.camera, this.scene).catch((err) => console.warn(`The people's shaders were not made ready: ${errText(err)}`)).then(swap);
+  }
+
   close(): void {
     this.token++;
     this.panel?.close();
@@ -789,7 +844,9 @@ export class Bay {
       return { thing: { kind: 'person', id: p.n }, lo: [p.x - 0.27, 0.1, p.z - 0.27], hi: [p.x + 0.27, 1.82 * p.looks.tall + up, p.z + 0.27], reach: 3 };
     });
     this.target = lookedAt(near.length ? [...near, ...zone.targets] : zone.targets, flat, [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]);
-    this.crowdModel.update(this.crowd.people, this.station, this.at, { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) }, this.time);
+    const look = { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
+    if (this.crowdPeople) this.crowdPeople.update(this.crowd.people, this.station, this.at, look, this.time, dt);
+    else this.crowdModel?.update(this.crowd.people, this.station, this.at, look, this.time);
     // The lamps are turned down for the station's night.
     const light = lampsAt(hour);
     this.hemi.intensity = 1.7 * light;

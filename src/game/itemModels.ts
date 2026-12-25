@@ -56,10 +56,10 @@ export function part(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THR
   return mesh;
 }
 
-/** Frees the geometry under an object; its materials are shared and stay. */
+/** Frees the geometry under an object; its materials are shared and stay, and so does a real body's (the people kit's). */
 export function disposeGeometry(o: THREE.Object3D): void {
   o.traverse((c) => {
-    if (c instanceof THREE.Mesh) c.geometry.dispose();
+    if (c instanceof THREE.Mesh && !(c instanceof THREE.SkinnedMesh)) c.geometry.dispose();
   });
 }
 

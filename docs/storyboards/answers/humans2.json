@@ -1,0 +1,19 @@
+{
+  "board": "humans2",
+  "answers": [
+    {
+      "question": "Which people should the station have?",
+      "pick": "B",
+      "choice": "B: Low-poly people (Quaternius)",
+      "note": ""
+    },
+    {
+      "question": "If A: their faces up close?",
+      "pick": "B",
+      "choice": "As they come",
+      "note": "dont like any of them faces are very hard , lets do low poly"
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-25T10:20:37.935Z"
+}
