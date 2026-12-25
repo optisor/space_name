@@ -142,7 +142,8 @@ export function personBust(kit: Kit, L: Looks, seed: number, side: 1 | -1 = 1): 
     camera,
     person,
     show(mood) {
-      person.hold(AT[mood][0], AT[mood][1]);
+      // Without the talking motion, as at rest.
+      if (!person.hold(AT[mood][0], AT[mood][1])) person.hold(AT.rest[0], AT.rest[1]);
       if (lift) person.nod(lift);
       const blink = mood === 'blink';
       for (const l of lids) l.visible = blink;

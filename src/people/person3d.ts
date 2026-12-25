@@ -120,10 +120,7 @@ export class Person3D {
   pose(c: MoveChoice, head: number, dt: number): void {
     // Last frame's turns come off first. The mixer writes a bone only when its value has changed, so the bone must be
     // left as the mixer left it (not put back to rest); and a new action never takes a turned bone for its start.
-    for (const [o, d] of this.turned) {
-      o.quaternion.premultiply(qi.copy(d).invert());
-      d.identity();
-    }
+    this.untwist();
     this.standing.step(dt, new Map([[c.stand, 1]]));
     this.sitting.step(dt, new Map([[c.sit, 1]]));
     if (c.stand === 'Walk_Loop') this.walkRate = c.rate;
@@ -142,10 +139,7 @@ export class Person3D {
     if (!clip) return false;
     this.mixer.stopAllAction();
     this.actions.clear();
-    for (const [o, d] of this.turned) {
-      o.quaternion.premultiply(qi.copy(d).invert());
-      d.identity();
-    }
+    this.untwist();
     const a = this.mixer.clipAction(clip);
     a.reset().setEffectiveWeight(1).play();
     a.time = t % clip.duration;
@@ -156,9 +150,18 @@ export class Person3D {
 
   /** Lifts the face by `angle` (radians; less than 0 bows it), the neck a third of it and the head the rest. Taken off by the next `pose` or `hold`. */
   nod(angle: number): void {
+    this.untwist();
     if (this.neck) this.turn(this.neck, SIDE, -angle / 3);
     if (this.head) this.turn(this.head, SIDE, (-angle * 2) / 3);
     this.root.updateMatrixWorld(true);
+  }
+
+  /** Takes off the turns last added after the mixer. */
+  private untwist(): void {
+    for (const [o, d] of this.turned) {
+      o.quaternion.premultiply(qi.copy(d).invert());
+      d.identity();
+    }
   }
 
   private weigh(m: Move, w: number): void {

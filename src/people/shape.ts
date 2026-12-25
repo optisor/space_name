@@ -133,9 +133,12 @@ export function coverall(geo: THREE.BufferGeometry, boneNames: readonly string[]
 
 /**
  * The open edges (neck, wrists) drawn smooth: cut along whole triangles they go in steps, so each edge vertex is moved
- * towards its two neighbours along the edge, a few times over.
+ * towards its two neighbours along the edge, a few times over. Averaging alone pulls a ring in (a wrist lost a third of
+ * its width, into the skin), so each ring's vertices are then put back out from its middle: to their own distance or
+ * the ring's smoothed one, whichever is more; and none goes under the surface's plane where it was (by `normal`, if there is one).
  */
 export function hem(geo: THREE.BufferGeometry, passes = HEM_PASSES): void {
+  const N = geo.attributes.normal;
   const P = geo.attributes.position, idx = corners(geo), { of, count } = places(geo), edges = new Map<string, number>();
   const key = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
   for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) {
@@ -153,6 +156,7 @@ export function hem(geo: THREE.BufferGeometry, passes = HEM_PASSES): void {
   }
   let pos = new Float32Array(count * 3);
   for (let i = 0; i < P.count; i++) pos.set([P.getX(i), P.getY(i), P.getZ(i)], of[i] * 3);
+  const was = pos.slice();
   let next = pos.slice();
   for (let pass = 0; pass < passes; pass++) {
     next.set(pos);
@@ -162,9 +166,73 @@ export function hem(geo: THREE.BufferGeometry, passes = HEM_PASSES): void {
     }
     [pos, next] = [next, pos];
   }
+  for (const ring of rings(along)) widen(ring, was, pos, along, passes);
+  // Nor in under where it was: never below the surface's plane at its old place.
+  if (N) for (let i = 0; i < P.count; i++) {
+    const w = of[i];
+    if (!along.has(w)) continue;
+    let d = 0;
+    for (let a = 0; a < 3; a++) d += (pos[w * 3 + a] - was[w * 3 + a]) * N.getComponent(i, a);
+    if (d < 0) for (let a = 0; a < 3; a++) pos[w * 3 + a] -= d * N.getComponent(i, a);
+  }
   for (let i = 0; i < P.count; i++) if (along.has(of[i])) P.setXYZ(i, pos[of[i] * 3], pos[of[i] * 3 + 1], pos[of[i] * 3 + 2]);
   P.needsUpdate = true;
   geo.boundingBox = geo.boundingSphere = null;
+}
+
+/** The closed rings among the open edges, each in order round it (rings where an edge vertex has other than two neighbours are left out). */
+function rings(along: Map<number, number[]>): number[][] {
+  const out: number[][] = [], seen = new Set<number>();
+  for (const start of along.keys()) {
+    if (seen.has(start)) continue;
+    const ring = [start];
+    let ok = along.get(start)!.length === 2, prev = -1, at = start;
+    seen.add(start);
+    for (;;) {
+      const two = along.get(at)!;
+      if (two.length !== 2) ok = false;
+      const go = two.find((w) => w !== prev && !seen.has(w));
+      if (go === undefined) break;
+      seen.add(go);
+      ring.push(go);
+      [prev, at] = [at, go];
+    }
+    if (ok && ring.length >= 3 && along.get(at)!.includes(start)) out.push(ring);
+  }
+  return out;
+}
+
+/** A smoothed ring put back out from its middle (about its own axis) to each vertex's old distance or the smoothed old distances, whichever is more. */
+function widen(ring: number[], was: Float32Array, pos: Float32Array, along: Map<number, number[]>, passes: number): void {
+  const v = (a: Float32Array, i: number) => new THREE.Vector3(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]);
+  const mid = new THREE.Vector3(), axis = new THREE.Vector3();
+  for (const i of ring) mid.add(v(was, i));
+  mid.divideScalar(ring.length);
+  // Newell's normal of the old ring: its axis.
+  ring.forEach((i, k) => {
+    const a = v(was, i).sub(mid), b = v(was, ring[(k + 1) % ring.length]).sub(mid);
+    axis.add(a.cross(b));
+  });
+  if (axis.lengthSq() < 1e-20) return;
+  axis.normalize();
+  const flat = (p: THREE.Vector3) => p.sub(mid).addScaledVector(axis, -p.dot(axis));
+  const old = new Map(ring.map((i) => [i, flat(v(was, i)).length()]));
+  // The old distances smoothed along the ring as the places were.
+  let r = new Map(old);
+  for (let pass = 0; pass < passes; pass++) {
+    const n = new Map<number, number>();
+    for (const i of ring) {
+      const [a, b] = along.get(i)!;
+      n.set(i, r.get(i)! * 0.5 + (r.get(a)! + r.get(b)!) * 0.25);
+    }
+    r = n;
+  }
+  for (const i of ring) {
+    const p = v(pos, i), out = flat(p.clone()), d = out.length();
+    if (d < 1e-12) continue;
+    p.addScaledVector(out, Math.max(old.get(i)!, r.get(i)!) / d - 1);
+    pos.set([p.x, p.y, p.z], i * 3);
+  }
 }
 /** How many times the open edges are smoothed. */
 const HEM_PASSES = 12;

@@ -6,7 +6,7 @@ import { Kit } from '../../src/people/kit';
 import { LOOKS, parts } from './kitParts';
 
 /** The synthetic kit, its man with two eyes on the Head bone (in front of the head box, at 1.66 m). */
-function withEyes(): Kit {
+function withEyes(bow = 0): Kit {
   const P = parts(), body = P.man.getObjectByProperty('type', 'SkinnedMesh') as THREE.SkinnedMesh, bones = body.skeleton.bones;
   const head = bones.findIndex((b) => b.name === 'Head'), geo = new THREE.BufferGeometry();
   const one = (x: number) => new THREE.SphereGeometry(0.012, 8, 6).translate(x, 1.66, 0.105);
@@ -19,6 +19,11 @@ function withEyes(): Kit {
   body.parent!.add(eyes);
   P.man.updateMatrixWorld(true);
   eyes.bind(new THREE.Skeleton(bones));
+  if (bow) {
+    // The standing motion bows the head by `bow` at the neck (about +x: the face, to +z, goes down).
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), bow).toArray(), idle = P.clips.find((c) => c.name === 'Idle_Loop')!;
+    idle.tracks.push(new THREE.QuaternionKeyframeTrack('neck_01.quaternion', [0, 1], [...q, ...q]));
+  }
   return new Kit(P);
 }
 const height = (g: THREE.BufferGeometry, left: boolean): number => {
@@ -67,19 +72,30 @@ describe('a real face for talking', () => {
     expect(lids.every((l) => !l.parent)).toBe(true);
   });
 
-  it('lifts the face, not the body, and every mood by as much', () => {
-    const kit = withEyes(), plain = kit.person(LOOKS, 5);
+  it('lifts a bowed face to look a little down, and every mood by as much', () => {
+    const kit = withEyes(0.3), plain = kit.person(LOOKS, 5), b = personBust(kit, LOOKS, 5);
     plain.hold('Idle_Loop', 0.6);
-    const b = personBust(kit, LOOKS, 5), nose = (o: THREE.Object3D) => o.getObjectByName('nose')!.getWorldPosition(new THREE.Vector3());
-    const lifted = nose(b.group), still = nose(plain.root);
-    // The synthetic head looks straight ahead: lifted to look a little down, as the drawn faces do, at most.
-    expect(lifted.y).toBeLessThanOrEqual(still.y + 1e-9);
-    b.show('blink');
-    expect(nose(b.group).distanceTo(lifted)).toBeLessThan(1e-9);
-    // Bowed, it is lifted back.
-    plain.nod(-0.3);
-    expect(nose(plain.root).y).toBeLessThan(still.y - 0.01);
+    /** Where the face looks, up from level: the synthetic nose bone sits 0.1 ahead and 0.05 above the Head bone. */
+    const pitch = (o: THREE.Object3D) => {
+      const d = o.getObjectByName('nose')!.getWorldPosition(new THREE.Vector3()).sub(o.getObjectByName('Head')!.getWorldPosition(new THREE.Vector3()));
+      return Math.atan2(d.y, Math.hypot(d.x, d.z)) - Math.atan2(0.05, 0.1);
+    };
+    expect(pitch(plain.root)).toBeCloseTo(-0.3, 3);
+    expect(pitch(b.group)).toBeCloseTo(-0.04, 3);
+    // Not the body: the neck's parent stands as it did.
+    const chest = (o: THREE.Object3D) => o.getObjectByName('spine_03')!.getWorldQuaternion(new THREE.Quaternion());
+    expect(chest(b.group).angleTo(chest(plain.root))).toBeLessThan(1e-6);
+    for (const mood of ['say', 'blink', 'rest'] as const) {
+      b.show(mood);
+      expect(pitch(b.group)).toBeCloseTo(-0.04, 3);
+    }
     plain.dispose();
+    b.dispose();
+  });
+
+  it('lifts no more than 0.35', () => {
+    const b = personBust(withEyes(0.6), LOOKS, 5), d = b.group.getObjectByName('nose')!.getWorldPosition(new THREE.Vector3()).sub(b.group.getObjectByName('Head')!.getWorldPosition(new THREE.Vector3()));
+    expect(Math.atan2(d.y, Math.hypot(d.x, d.z)) - Math.atan2(0.05, 0.1)).toBeCloseTo(-0.6 + 0.35, 3);
     b.dispose();
   });
 

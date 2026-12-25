@@ -249,7 +249,6 @@ function skinnedAt(mesh: THREE.SkinnedMesh, geo: THREE.BufferGeometry, i: number
   return out.applyMatrix4(mesh.bindMatrixInverse).applyMatrix4(mesh.matrixWorld);
 }
 
-/** A geometry given the crowd pieces' colour and `slot` (its own colour). */
 /**
  * A cap for the real head, near enough to be looked at, in the crowd's head frame (eyes at y 0.0138, the face to −z):
  * a smooth crown down to the brow at the front and the neck behind, and a curved peak; the person's trim colour.
@@ -273,6 +272,7 @@ function capPieces(): THREE.BufferGeometry[] {
 /** The cap's crown (half-axes, m), its peak's reach, fall and bend, how far round the front it goes, and how it sits. */
 const CAP = { wide: 0.104, high: 0.11, deep: 0.135, peak: 0.08, slope: 0.3, droop: 0.012, round: 1.1, tilt: 0.15, y: 0.034, z: -0.004 };
 
+/** A geometry given the crowd pieces' colour and `slot` (its own colour). */
 function tinted(g: THREE.BufferGeometry, hex: number, slot = OWN): THREE.BufferGeometry {
   const out = g.index ? g.toNonIndexed() : g;
   out.deleteAttribute('uv');
