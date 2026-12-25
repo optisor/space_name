@@ -126,6 +126,10 @@ function roomZone(r: RoomData, open: ReadonlySet<string>): Zone {
   if (r.id === 'machine') seen({ kind: 'wants' }, 0, 4.6, 2.3, 0.5, 0.6, 1.7, 4.5);
   if (r.id === 'council') seen({ kind: 'laws' }, 4.6, 10.8, 2.3, 0.2, 0.9, 3.3, 5);
   if (r.id === 'library') for (const v of CASES) seen({ kind: 'cases' }, 6.3, v, 0.5, 0.65, 0.6, 1.7, 4);
+  if (r.id === 'library') {
+    for (const u of [-4.6, 0, 4.6]) seen({ kind: 'books' }, u, 10.6, 2.1, 0.35, 0.3, 2.4, 4);
+    seen({ kind: 'books' }, -6.6, 5.4, 0.35, 4.3, 0.3, 2.4, 3);
+  }
   if (r.id === 'theatre') seen({ kind: 'stage' }, 0, 12.1, 5.6, 1.7, 0, 4.5, 14);
   if (r.id === 'baths') seen({ kind: 'pool' }, 0, 7.6, 4.2, 3.7, 0, 0.6, 9);
   if (r.id === 'trade') seen({ kind: 'counter' }, 0, 4.9, 3.5, 1, 0.6, 2, 4.5);

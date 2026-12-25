@@ -31,6 +31,7 @@ import { joinGames, newJourney, oldGames, type OldGame } from './game/joinGames'
 import { siteEmpty, siteInfo } from './game/journey';
 import { Mothership, StationScreen, StoreScreen, TradeScreen, type HerSelf, type CrewCard, type ShuttleCard } from './game/mothership';
 import { DealerScreen, LawScreen } from './game/lawScreen';
+import { BookScreen } from './game/bookScreen';
 import { LibraryScreen } from './game/libraryScreen';
 import type { Shuttle } from './game/fleet';
 import { groundOf } from './data/ground';
@@ -433,6 +434,10 @@ function quickList(what: ListKind, note = ''): void {
   }
   if (what === 'stones') {
     new LibraryScreen(menu, { found: session.surveys.known(), oreIcon: (o) => pictures.ores[o], blockIcon: (m) => pictures.blocks[m] }).onBack = () => walkOn?.();
+    return;
+  }
+  if (what === 'books') {
+    new BookScreen(menu, { oreIcon: (o) => pictures.ores[o], blockIcon: (m) => pictures.blocks[m] }).onBack = () => walkOn?.();
     return;
   }
   if (what === 'trade') {

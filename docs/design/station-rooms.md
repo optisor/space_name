@@ -32,6 +32,7 @@ All are data in `data/station.ts` and `data/homes.ts`; what they do is `game/sta
 - **School.** Nine children from 8 to 15 o'clock, with Amina. At the blackboard you tell them about a world you landed on,
   each once.
 - **Library.** Every ore and rock you dug on any world lies in the cases, with a page on what goes with what.
+  On the shelves stand [the geology books](geology-books.md).
 - **Theatre.** 18 to 23 o'clock, 10 cr, two hours, and something true that somebody whispers.
 - **Baths.** 15 cr, an hour, a quarter of a hurt mended for everybody.
 - **Homes.** Eight doors in each hall. A home is open once you have talked about five things with who lives there, or when

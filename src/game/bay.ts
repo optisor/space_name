@@ -35,7 +35,7 @@ import { TalkPanel } from './talkPanel';
 import { CARD_PX, drawCard, payText, worldName, type CardFace, type WorkPictures } from './workCards';
 
 /** The lists one can open while standing in the station. */
-export type ListKind = 'all' | 'trade' | 'survey' | 'shelves' | 'stones' | 'laws' | 'dealer';
+export type ListKind = 'all' | 'trade' | 'survey' | 'shelves' | 'stones' | 'books' | 'laws' | 'dealer';
 
 export interface BayHost {
   /** What there is to do in the rooms. */
@@ -840,6 +840,7 @@ export class Bay {
       case 'door': return this.say(HOMES[t.n].who ? 'Nobody opens. You do not know each other well enough yet' : 'Nobody opens', true);
       case 'shelves': return this.list('shelves');
       case 'cases': return this.list('stones');
+      case 'books': return this.list('books');
       case 'basket': return this.did(this.host.life().basket());
       case 'wants': return this.did(this.host.life().bring());
       case 'class': return this.did(this.host.life().tell(stationHour(this.host.clock())));
@@ -993,6 +994,7 @@ export class Bay {
         return `<b>${esc(k.name)}</b><p>${esc(k.says)}</p>`;
       }
       case 'shelves': return `<b>Storehouse</b><p>Keep ore here until its price is good. ${rentText(this.host.life().rentADay)}</p><u>E: open</u>`;
+      case 'books': return `<b>Books on geology</b><p>Where to find what, and why it is there</p><u>E: read</u>`;
       case 'cases': {
         const f = this.host.life().found();
         return `<b>Stones you have dug</b><p>${f.ores.length} ores and ${f.rocks.length} rocks, each with a page</p><u>E: read</u>`;
@@ -1039,7 +1041,7 @@ export function lampsAt(hour: number): number {
 const LIFE = T.stationLife;
 const AXIS = new THREE.Vector3(0, 0, 1), EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 /** What is looked at without a frame round it. */
-const PLAIN = new Set<Thing['kind']>(['desk', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'stage', 'pool', 'door', 'keep']);
+const PLAIN = new Set<Thing['kind']>(['desk', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'books', 'stage', 'pool', 'door', 'keep']);
 const pips = (have: number, of: number): string => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('')}</span>`;
 /** A ship's four strengths as bars, against the most any has as bought. */
 function bars(s: ShipSpec): string {

@@ -311,3 +311,87 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .wares button.barred { border-color: #7a3a40; }
 #menu .wares button.barred em { color: #ff9a8a; }
 @media (max-height: 720px) { #menu .her-does small { display: none; } }
+/* The geology books (geology books design): a list of chapters, and a page of paper. */
+#menu .panel.books { width: min(1180px, 97vw); }
+#menu .book-tabs { display: flex; gap: 6px; }
+#menu .books button { color: inherit; font: inherit; cursor: pointer; }
+#menu .books button.link { color: #8fb0ff; font-size: 13px; background: none; border: 0; }
+#menu .book-tabs button { padding: 7px 14px; font-weight: 600; font-size: 14px; background: #171b28; border: 1px solid #3a4360; border-radius: 8px; }
+#menu .book-tabs button:hover, #menu .book-tabs button.on { border-color: #7ff3ff; }
+#menu .book-tabs button.on { background: #1f3040; }
+#menu .book-cols { display: grid; grid-template-columns: 268px minmax(0, 1fr); gap: 16px; }
+#menu .book-cols.wide { grid-template-columns: minmax(0, 1fr); }
+#menu .book-list, #menu .book-page { height: min(76vh, 820px); overflow: auto; }
+#menu .book-list[hidden] { display: none; }
+#menu .book-list h3 { margin: 14px 0 6px; color: #ffd27a; font-size: 13px; }
+#menu .book-list h3:first-child { margin-top: 0; }
+#menu .book-list button { display: flex; gap: 9px; width: 100%; padding: 6px 8px; font-size: 14px; line-height: 1.25; text-align: left; background: none; border: 1px solid transparent; border-radius: 6px; }
+#menu .book-list button b { min-width: 20px; color: #8f98ac; text-align: right; }
+#menu .book-list button:hover { border-color: #3a4360; }
+#menu .book-list button.on { background: #efe3c8; color: #2b241b; }
+#menu .book-page { box-sizing: border-box; padding: 26px clamp(18px, 4vw, 54px) 34px; color: #2b241b; font: 16px/1.55 'Work Sans', system-ui, sans-serif; background: #efe6d2; border-radius: 6px; box-shadow: inset 14px 0 22px -16px #0007; }
+#menu .book-page p { max-width: 74ch; margin: 10px 0; color: inherit; font-size: 16px; }
+#menu .book-page h2 { margin: 0 0 10px; color: inherit; font: 700 28px/1.15 'Work Sans', system-ui, sans-serif; }
+#menu .book-page h3 { margin: 0 0 4px; color: inherit; font: 700 20px/1.2 'Work Sans', system-ui, sans-serif; }
+#menu .book-page h4 { margin: 18px 0 2px; color: #7a3036; font: 700 16px/1.3 'Work Sans', system-ui, sans-serif; }
+#menu .book-page .no { margin: 0; color: #94464a; font-weight: 600; font-size: 14px; }
+#menu .book-page img, #menu .book-page i { display: block; flex: none; width: 30px; height: 30px; object-fit: contain; border-radius: 6px; }
+#menu .book-page .ores { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 12px; font-weight: 600; font-size: 14px; }
+#menu .book-page .ores span { display: flex; gap: 6px; align-items: center; }
+#menu .book-page .pic svg { position: static; display: block; width: 100%; height: auto; max-height: 52vh; border-radius: 6px; }
+#menu .book-page .lb { fill: #fff; stroke: #000b; stroke-width: 5px; paint-order: stroke; font: 700 22px 'Work Sans', system-ui, sans-serif; }
+#menu .book-page .sm { fill: #fff; font: 700 18px 'Work Sans', system-ui, sans-serif; }
+#menu .book-page .boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; margin: 18px 0; }
+#menu .book-page .box { padding: 12px 14px; font-size: 15px; line-height: 1.45; border-radius: 6px; }
+#menu .book-page .box b { display: block; margin-bottom: 3px; }
+#menu .book-page .box.e { background: #cfe0c6; }
+#menu .book-page .box.g { background: #c8dbe8; }
+#menu .book-page .box.m { background: #ecd0cc; }
+#menu .book-page button { color: #2b241b; background: #fffaf0; border: 1px solid #b7a888; border-radius: 6px; }
+#menu .book-page button:hover:enabled { border-color: #94464a; }
+#menu .book-page .more { padding: 9px 16px; color: #fff; font-weight: 600; background: #94464a; border-color: #94464a; }
+#menu .book-page .full { margin: 6px 0 10px; }
+#menu .book-page ul { margin: 4px 0; padding-left: 20px; font-size: 15px; }
+#menu .book-page .src { font-size: 13px; }
+#menu .book-page .src a { color: #345a86; }
+#menu .book-page .ask { margin-top: 26px; padding-top: 20px; border-top: 2px solid #c9b994; }
+#menu .book-page .answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; margin-top: 10px; }
+#menu .book-page .answers button { display: flex; gap: 10px; align-items: center; padding: 9px 12px; font-size: 15px; text-align: left; }
+#menu .book-page .answers.stones { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+#menu .book-page .answers.stones button { flex-direction: column; text-align: center; }
+#menu .book-page .answers .stone { position: static; width: 112px; height: 97px; }
+#menu .book-page .yes { border-color: #2f8a4a !important; box-shadow: 0 0 0 2px #2f8a4a; }
+#menu .book-page .no:not(p) { border-color: #b3403a; box-shadow: 0 0 0 2px #b3403a; }
+#menu .book-page .why { margin-top: 14px; padding: 10px 14px; border-radius: 6px; }
+#menu .book-page .why.yes { background: #cfe6cd; box-shadow: none; }
+#menu .book-page .why.no { background: #f0d3cc; color: inherit; font-weight: 400; font-size: 16px; }
+#menu .book-page .spot { cursor: pointer; }
+#menu .book-page .spot circle { fill: #0d1117; stroke: #fff; stroke-width: 3; }
+#menu .book-page .spot text { fill: #fff; font: 700 22px 'Work Sans', system-ui, sans-serif; }
+#menu .book-page .spot.yes, #menu .book-page .spot.no { box-shadow: none; }
+#menu .book-page .spot.yes circle { fill: #2f8a4a; }
+#menu .book-page .spot.no circle { fill: #b3403a; }
+#menu .book-page .walk { display: flex; gap: 14px; align-items: center; margin: 10px 0; }
+#menu .book-page .walk input { flex: 1; accent-color: #94464a; }
+#menu .book-page .walk button { padding: 9px 16px; color: #fff; font-weight: 600; background: #94464a; }
+#menu .book-page .dug { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; min-height: 170px; }
+#menu .book-page .dug .top, #menu .book-page .named { display: flex; gap: 12px; align-items: center; }
+#menu .book-page .dug .core { position: static; width: 100%; height: auto; }
+#menu .book-page .dug .core .lb { fill: #2b241b; stroke: none; font-size: 24px; }
+#menu .book-page .turns { display: flex; justify-content: space-between; gap: 12px; margin-top: 28px; }
+#menu .book-page .turn { padding: 8px 14px; font-weight: 600; text-align: left; }
+#menu .book-page .turn small { display: block; color: #7a6d55; font-weight: 400; }
+#menu .book-page .find { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px 22px; }
+#menu .book-page .find > div { display: flex; gap: 12px; align-items: flex-start; }
+#menu .book-page .find img, #menu .book-page .find i { width: 48px; height: 48px; }
+#menu .book-page .find b { display: block; }
+#menu .book-page .find button { display: block; padding: 1px 0; color: #345a86; font-size: 14px; text-align: left; background: none; border: 0; }
+#menu .book-page .find button:hover { text-decoration: underline; }
+#menu .book-page .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-top: 14px; }
+#menu .book-page .ways button { padding: 16px; font-weight: 600; font-size: 16px; text-align: left; }
+#menu .book-page .trail { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+#menu .book-page .trail button { padding: 5px 10px; font-size: 14px; }
+#menu .book-page .trail button:disabled { color: inherit; background: #dfd2b4; }
+#menu .book-page .named { margin: 14px 0; padding: 14px; background: #fffaf0; border-radius: 6px; }
+#menu .book-page .named img, #menu .book-page .named i { width: 96px; height: 96px; }
+#menu .book-page .named button { padding: 7px 12px; }

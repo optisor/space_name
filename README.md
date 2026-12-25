@@ -176,7 +176,9 @@ world run `npm run ground`, or no survey of it is sold.
 **The station's rooms.** Storehouse: keep ore there for rent (0.02 cr a tonne every 5 minutes; short of money, some of it is
 sold). Gardens: a basket of food (40 cr) lets whoever goes down next carry a tenth more and use less air. Machine deck: wants
 an ore, another every hour and a half, and pays more than the trader. School: tell the class about the worlds you know.
-Library: every rock and ore you dug, each with a page. Theatre (18:00 to 23:00, 10 cr): two hours, and a rumour. Baths (15 cr):
+Library: every rock and ore you dug, each with a page, and on the
+shelves a real geology course with exercises, an index by ore and a key to name a rock
+([docs/design/geology-books.md](docs/design/geology-books.md)). Theatre (18:00 to 23:00, 10 cr): two hours, and a rumour. Baths (15 cr):
 an hour that mends a quarter of a hurt. Homes: the doors of people you know well are open. Council: laws on
 tax, prices, limits, licences and safety, voted on every hour; a vote at 2 stars, a proposal at 4. What the law keeps from
 the trader, somebody in the corner of the bar buys, and the watch may see it ([docs/design/council.md](docs/design/council.md)).
