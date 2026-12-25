@@ -1196,7 +1196,9 @@ export class Mule {
       this.gen++;
     }
     spent = 0;
+    // No budget here, in calls or in time: the clock still runs from the mule's last step, which a slow frame leaves long ago.
     cap = Infinity;
+    this.msCap = Infinity;
     this.out = false;
     const x = this.x + dx, z = this.z + dz;
     if (this.blockers?.(x, this.y, z, this.heading)) return false;

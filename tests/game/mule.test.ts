@@ -1694,6 +1694,21 @@ it('is carried along by a belt, and stays where the way is blocked', () => {
   expect(m.x).toBeCloseTo(0.5, 6);
 });
 
+it('is carried by a belt however long ago its last step was: the time budget is the step\'s, not the belt\'s', () => {
+  const real = Mule.clock;
+  let now = 0;
+  Mule.clock = () => now;
+  try {
+    const m = new Mule(0, 0, 0);
+    run(m, floor, 0.5, { x: 0, y: 0, z: 0 });
+    now += 100; // a slow frame between the mule's step and the belt's carry
+    expect(m.carryAlong(floor, 0.5, 0)).toBe(true);
+    expect(m.x).toBeCloseTo(0.5, 6);
+  } finally {
+    Mule.clock = real;
+  }
+});
+
 it("waits on a belt short of a still arm's claw over its end, and is carried on once it is gone (final review)", () => {
   const m = new Mule(0, 0, 0), arms = new MovingShapes();
   run(m, floor, 0.5, { x: 0, y: 0, z: 0 });
