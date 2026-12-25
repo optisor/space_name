@@ -1644,6 +1644,38 @@ describe('mule', () => {
     }
   });
 
+  it("after a climb stopped with the edge too near ahead to climb from, backs straight to a climb's start, never turning, and climbs", () => {
+    const g = G as { mulePathExpand: number };
+    const was = g.mulePathExpand;
+    g.mulePathExpand = 1e6;
+    try {
+      const step = ledge(1);
+      const m = new Mule(0, 0, 0);
+      for (let t = 0; !m.climbing && t < 10; t += DT) m.step(DT, far, step, groundOf(step));
+      const h = m.heading, x0 = m.x;
+      // Three quarters of a metre past its start, its front over the edge: too near it to climb from where it stands.
+      run(m, step, 0.7, far);
+      expect(m.x - x0).toBeGreaterThan(0.6);
+      m.groundChanged([{ x: 1, z: 0 }]);
+      expect(m.climbing).toBe(false);
+      let backed = 0, climbs = 0, wasClimbing = false;
+      run(m, step, 10, far, (n) => {
+        if (climbs === 0) {
+          expect(Math.abs(turn(n.heading - h))).toBeLessThan(1e-9);
+          backed = Math.min(backed, n.tracks.speed);
+        }
+        if (n.climbing && !wasClimbing) climbs++;
+        wasClimbing = n.climbing;
+      });
+      // Backed straight, square to the edge all the way (mule path design, 3: a climb's start is reversed to).
+      expect(backed).toBeLessThan(0);
+      expect(climbs).toBe(1);
+      expect(m.y).toBeCloseTo(1, 3);
+    } finally {
+      g.mulePathExpand = was;
+    }
+  });
+
   it('turns round on the spot in 4 s empty and about 7 s at its limit, its tracks running opposite ways', () => {
     for (const [kg, secs] of [[0, 4], [G.muleKg, 7.2]] as const) {
       const m = new Mule(0, 0, 0);

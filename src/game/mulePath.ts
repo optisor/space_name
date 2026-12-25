@@ -139,6 +139,8 @@ export class Route {
   reached = false;
   /** The target's follow distance lay inside the window, so a route that does not reach it means there is no way. */
   whole = false;
+  /** Planned from a start with no room to turn (mule path design, 3, narrow places): its end is not turned at. */
+  locked = false;
 
   constructor(size: number = CELLS) {
     this.x = new Float64Array(size);
@@ -215,6 +217,15 @@ export class PathPlanner {
   private reads = 0;
   /** The axis (0..3, as DI/DK) the mule stands square along at the start, just off a climb; −1 when none. */
   private face = -1;
+  /**
+   * The window slot standing for the start when it stands square along `face` with no room to turn there (a narrow
+   * way, a 3-wide stair): −1 when none. The window's corner, outside the disc a plan looks at; the start cell itself is
+   * then left unseen, so a route may come back to it facing another way (down a stair to turn room and back up).
+   */
+  private vs = -1;
+  /** Whether a cell has room for the footprint to turn on the spot (turnRoom), found once a plan: 1 yes, 2 no. */
+  private readonly tseen = new Uint32Array(CELLS);
+  private readonly troom = new Uint8Array(CELLS);
   /** The cells along its axis from its start that the last climb() found ends at. */
   private climbEnd = END_AT;
 
@@ -222,6 +233,7 @@ export class PathPlanner {
   start(x: number, z: number, tx: number, ty: number, tz: number, face = -1): void {
     this.stamp++;
     this.face = face;
+    this.vs = -1;
     this.si = Math.floor(x / CELL);
     this.sk = Math.floor(z / CELL);
     this.i0 = this.si - R;
@@ -260,16 +272,17 @@ export class PathPlanner {
       // The next cell's heights are read first, a few at a time between looks at the clock, so one cell cannot run
       // long past the plan's time; then its expansion reads none.
       const top = this.heap[0];
-      if (!this.ready(this.i0 + (top % N), this.k0 + ((top / N) | 0), more)) return false;
-      const c = this.pop();
+      if (!this.ready(this.wi(top), this.wk(top), more)) return false;
+      let c = this.pop();
       this.state[c] = CLOSED;
       this.expanded++;
-      const i = this.i0 + (c % N), k = this.k0 + ((c / N) | 0);
+      const i = this.wi(c), k = this.wk(c);
+      if (this.parent[c] < 0 && c !== this.vs && this.face >= 0 && !this.turnRoom(i, k)) c = this.lock(c);
       // Only the start may be undrivable (it stands where it stands): it is left, never reached.
       const ok = this.drivable(i, k);
       if (ok) {
         const d = Math.hypot(centre(i) - this.tx, this.height(i, k) - this.ty, centre(k) - this.tz);
-        if (d <= G.muleFollow) {
+        if (d <= G.muleFollow && this.inSight(i, k)) {
           this.goal = c;
           break;
         }
@@ -283,6 +296,67 @@ export class PathPlanner {
     if (this.goal < 0 && this.size > 0) return false;
     this.finish();
     return true;
+  }
+
+  /**
+   * Whether the ground runs on from cell (i, k) to the target with no step of more than a block (muleClimbMax) between
+   * points half a cell apart: a cell within muleFollow of you but across a deep trench or down a pit from you is no
+   * goal, so with you walking on past a trench the plan goes round it to your side at once rather than to its near rim,
+   * where it would have to back off and go round later (mule path design, 2). With none such it can reach, the route
+   * goes to the nearest cell it can reach as before, and it waits there.
+   */
+  private inSight(i: number, k: number): boolean {
+    const x = centre(i), z = centre(k), dx = this.tx - x, dz = this.tz - z;
+    const n = Math.max(1, Math.ceil((2 * Math.hypot(dx, dz)) / CELL));
+    let was = this.height(i, k);
+    for (let j = 1; j <= n; j++) {
+      const h = this.height(Math.floor((x + (dx * j) / n) / CELL), Math.floor((z + (dz * j) / n) / CELL));
+      if (!(Math.abs(h - was) <= G.muleClimbMax + EPS)) return false;
+      was = h;
+    }
+    return true;
+  }
+
+  /** A window slot's cell along x (the start's for the slot standing for it), and along z. */
+  private wi(c: number): number {
+    return c === this.vs ? this.si : this.i0 + (c % N);
+  }
+
+  private wk(c: number): number {
+    return c === this.vs ? this.sk : this.k0 + ((c / N) | 0);
+  }
+
+  /**
+   * The start c, standing square with no room to turn, moves to the slot vs (mule path design, 3, narrow places): from
+   * there it goes on only along its axis, ahead or back, and the start cell is left to be reached again.
+   */
+  private lock(c: number): number {
+    const v = (this.vs = 0);
+    this.seen[v] = this.stamp;
+    this.g[v] = 0;
+    this.f[v] = this.f[c];
+    this.parent[v] = -1;
+    this.via[v] = WALK;
+    this.state[v] = CLOSED;
+    this.seen[c] = 0;
+    return v;
+  }
+
+  /**
+   * Whether the footprint may turn on the spot at cell (i, k): nothing in the disc it sweeps (SWEPT) higher than a step
+   * over the cell (the tracks' footprint check would refuse the turn: mule path design, 3). Found once a plan.
+   */
+  private turnRoom(i: number, k: number): boolean {
+    const c = this.local(i, k);
+    if (c >= 0 && this.tseen[c] === this.stamp) return this.troom[c] === 1;
+    const a = this.height(i, k);
+    let ok = Number.isFinite(a);
+    for (let j = 0; j < SWEPT.length && ok; j++) ok = this.height(i + SWEPT[j][0], k + SWEPT[j][1]) <= a + G.muleStep + EPS;
+    if (c >= 0) {
+      this.tseen[c] = this.stamp;
+      this.troom[c] = ok ? 1 : 2;
+    }
+    return ok;
   }
 
   /** Hands over the finished route and takes `old` as the buffer for the next. */
@@ -450,7 +524,10 @@ export class PathPlanner {
   /** Relaxes every move out of cell c at (i, k): walking, and (from a drivable cell) climbs along the axes. */
   private expand(c: number, i: number, k: number, ok: boolean): void {
     const h = this.height(i, k), gc = this.g[c];
+    const lock = c === this.vs ? this.face : -1;
     for (let d = 0; d < 8; d++) {
+      // With no room to turn at the start, only straight on along its axis, ahead or back.
+      if (lock >= 0 && (d >= 4 || (DI[d] !== 0) !== (DI[lock] !== 0))) continue;
       const ni = i + DI[d], nk = k + DK[d];
       if (!this.inDisc(ni, nk) || !this.drivable(ni, nk)) continue;
       // Diagonally only past two drivable sides, so no corner is cut.
@@ -459,7 +536,7 @@ export class PathPlanner {
       const edge = this.besideEdge(ni, nk) ? G.mulePathEdge : 0;
       this.relax(c, ni, nk, gc + len + G.mulePathUphill * Math.max(0, this.height(ni, nk) - h) + edge, WALK);
     }
-    if (!ok) this.leave(c, i, k, h);
+    if (!ok) this.leave(c, i, k, h, lock);
     const chain = this.chained(c);
     if (!ok && chain < 0) return;
     for (let d = 0; d < 4; d++) {
@@ -481,11 +558,18 @@ export class PathPlanner {
     if (c < 0 || this.seen[c] !== this.stamp) return -1;
     const p = this.parent[c];
     if (p < 0) return this.face;
-    const di = Math.sign((c % N) - (p % N)), dk = Math.sign(((c / N) | 0) - ((p / N) | 0)), step = di + dk * N;
+    const di = Math.sign(this.wi(c) - this.wi(p)), dk = Math.sign(this.wk(c) - this.wk(p)), step = di + dk * N;
     let d = 0;
     while (d < 4 && (DI[d] !== di || DK[d] !== dk)) d++;
     if (d === 4) return -1;
     if (this.via[c] !== WALK) return d;
+    // Backed or driven straight along its axis from a start with no room to turn (lock), it still faces that way.
+    if (this.vs >= 0) {
+      let q = c;
+      while (q !== this.vs && this.via[q] === WALK && this.parent[q] >= 0
+        && (DI[this.face] === 0 ? this.wi(q) === this.wi(this.parent[q]) : this.wk(q) === this.wk(this.parent[q]))) q = this.parent[q];
+      if (q === this.vs) return this.face;
+    }
     // Driven straight in along the axis for APPROACH cells (a narrow way, where the cells' route and its pulled legs
     // run along the axis), it comes to the climb square to it.
     let q = p;
@@ -502,10 +586,11 @@ export class PathPlanner {
    * cell up to LEAVE cells off along each axis, over ground level with it all the way (no hole crossed), as the steering
    * drives it off. Else a mule parked at a rim had no route at all, and waited there for good.
    */
-  private leave(c: number, i: number, k: number, h: number): void {
+  private leave(c: number, i: number, k: number, h: number, lock = -1): void {
     if (!Number.isFinite(h)) return;
     for (let a = -LEAVE; a <= LEAVE; a++)
       for (let b = -LEAVE; b <= LEAVE; b++) {
+        if (lock >= 0 && (DI[lock] === 0 ? a !== 0 : b !== 0)) continue;
         const ni = i + a, nk = k + b;
         if (Math.max(Math.abs(a), Math.abs(b)) < 2 || !this.inDisc(ni, nk) || !this.drivable(ni, nk)) continue;
         let flat = true;
@@ -537,14 +622,13 @@ export class PathPlanner {
     let j = EDGE_AT;
     if (chain) {
       for (j = CHAIN_FROM; j < EDGE_AT; j++) if (!(Math.abs(this.height(i + di * j, k + dk * j) - a) <= G.muleStep + EPS)) break;
-    } else {
-      // Turning on the spot to line up sweeps a disc: nothing in it higher than a step over the start (the tracks'
-      // footprint check would refuse the turn: mule path design, 3, stair runs).
-      for (const [p, q] of SWEPT) if (!(this.height(i + p, k + q) <= a + G.muleStep + EPS)) return WALK;
     }
     // A block face, not a smooth slope: the rise over muleStep lies between the two cells either side of the edge.
     const step = this.height(i + di * j, k + dk * j) - this.height(i + di * (j - 1), k + dk * (j - 1));
     if (!(Math.abs(step) > G.muleStep + EPS)) return WALK;
+    // Turning on the spot to line up sweeps a disc (turnRoom; mule path design, 3, stair runs): read after the rise,
+    // which most cells fail, and once a cell for its four ways.
+    if (!chain && !this.turnRoom(i, k)) return WALK;
     for (let m = 1; m < j; m++) if (!this.square(i + di * m, k + dk * m, di, dk, a)) return WALK;
     for (let e = j + FRONT; e >= j + FRONT - 1; e--) {
       const b = this.height(i + di * e, k + dk * e), rise = b - a;
@@ -555,9 +639,12 @@ export class PathPlanner {
       for (let m = e - 1; m <= e + 1 && fits; m++)
         fits = Math.abs(this.height(i + di * m + 2 * dk, k + dk * m + 2 * di) - b) <= G.muleStep + EPS
           && Math.abs(this.height(i + di * m - 2 * dk, k + dk * m - 2 * di) - b) <= G.muleStep + EPS;
-      // The rows two cells off the end may hang over lower ground, never stand on higher.
-      if (fits && e - 2 < j) fits = this.height(i + di * (e - 2), k + dk * (e - 2)) <= b + G.muleStep + EPS;
-      if (fits) fits = this.height(i + di * (e + 2), k + dk * (e + 2)) <= b + G.muleStep + EPS;
+      // The rows two cells off the end may hang over lower ground, never stand on higher: across their middle and
+      // the corners two across.
+      for (let side = -2; side <= 2 && fits; side += 2) {
+        if (e - 2 < j) fits = this.height(i + di * (e - 2) + dk * side, k + dk * (e - 2) + di * side) <= b + G.muleStep + EPS;
+        if (fits) fits = this.height(i + di * (e + 2) + dk * side, k + dk * (e + 2) + di * side) <= b + G.muleStep + EPS;
+      }
       // It lands where it can stand and turn as the cells' rule has it (on a 2 m step its middle cells are), so it is
       // never left where no climb or way leads on (a rough mined floor, its holes all round).
       if (!fits || !this.drivable(i + di * e, k + dk * e)) continue;
@@ -617,6 +704,8 @@ export class PathPlanner {
   /** A move from cell `from` to (i, k) at total cost g, reached by `kind`: kept when cheaper than what it had. */
   private relax(from: number, i: number, k: number, g: number, kind: number): void {
     const n = this.local(i, k);
+    // A start with no room to turn is come back to only by a climb, facing the way it climbs (lock).
+    if (this.vs >= 0 && kind === WALK && i === this.si && k === this.sk) return;
     if (this.seen[n] !== this.stamp) {
       this.seen[n] = this.stamp;
       this.state[n] = 0;
@@ -698,7 +787,7 @@ export class PathPlanner {
     const t = this.trail, start = t[this.trailN - 1];
     let edge = false;
     for (let j = b; j < a && !edge; j++) edge = this.beside(t[j]);
-    const ax = (t[a] % N) + 0.5, az = ((t[a] / N) | 0) + 0.5, bx = (t[b] % N) + 0.5, bz = ((t[b] / N) | 0) + 0.5;
+    const ax = this.wi(t[a]) - this.i0 + 0.5, az = this.wk(t[a]) - this.k0 + 0.5, bx = this.wi(t[b]) - this.i0 + 0.5, bz = this.wk(t[b]) - this.k0 + 0.5;
     const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz), steps = Math.ceil(len * PULL_SAMPLES);
     const ox = (-dz / len) * PULL_W, oz = (dx / len) * PULL_W;
     // The last cell looked at along each of the three lines (either side and the middle), so each is looked at once.
@@ -713,7 +802,7 @@ export class PathPlanner {
         if (o < 0) l0 = c;
         else if (o > 0) l2 = c;
         else l1 = c;
-        if (c === start) continue;
+        if (c === start || (this.vs >= 0 && c === this.local(this.si, this.sk))) continue;
         if (this.pulled >= PULL_LOOKS) return false;
         this.pulled++;
         if (this.dseen[c] !== this.stamp || this.drive[c] !== 1 || (o === 0 && !edge && this.beside(c))) return false;
@@ -744,7 +833,7 @@ export class PathPlanner {
    * left like that is driven a metre at a time.
    */
   private finish(): void {
-    const start = this.local(this.si, this.sk);
+    const start = this.vs >= 0 ? this.vs : this.local(this.si, this.sk);
     const end = this.goal >= 0 ? this.goal : this.best >= 0 ? this.best : start;
     let n = 0;
     for (let c = end; c >= 0; c = this.parent[c]) this.trail[n++] = c;
@@ -764,7 +853,7 @@ export class PathPlanner {
         while (b > 0 && this.via[this.trail[b - 1]] === WALK && this.trail[b] - this.trail[b + 1] === this.trail[b - 1] - this.trail[b]) b--;
         if (this.pullable(a, b)) continue;
       }
-      const i = this.i0 + (c % N), k = this.k0 + ((c / N) | 0);
+      const i = this.wi(c), k = this.wk(c);
       r.x[r.length] = centre(i);
       r.y[r.length] = this.height(i, k);
       r.z[r.length] = centre(k);
@@ -776,6 +865,7 @@ export class PathPlanner {
     r.tx = this.tx;
     r.tz = this.tz;
     r.reached = this.goal >= 0;
+    r.locked = this.vs >= 0;
     r.whole = Math.hypot(this.tx - r.sx, this.tz - r.sz) <= G.mulePathRange - G.muleFollow;
     this.busy = false;
   }

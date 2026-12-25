@@ -74,6 +74,10 @@ const EDGE = 2;
 const WAIT = 3;
 // Numeric method, not behaviour: how far past muleFollow across it may come to rest and still be resting there (m).
 const RIM_ACROSS = 0.25;
+/** The cosine of the least turn of the route at a waypoint behind it for it to back to that waypoint: 60°. */
+const BACK_TURN = 0.5;
+// Numeric method, not behaviour: a waypoint this near behind is backed to whatever the route does past it (m).
+const BACK_HOP = 1.5;
 /** The route of a mule with no planner yet: empty, with no buffers (shared, never written). */
 const NO_ROUTE = new Route(0);
 /** A climb's stages: turning square to the edge, looking at the ground past it, on its way. */
@@ -375,6 +379,8 @@ export class Mule {
   private backWay = NaN;
   /** Back-ups started since it last made progress (muleBackUps at most), and how far they took it back, m. */
   private backUps = 0;
+  /** The back-up under way pulls ahead instead (no room behind). */
+  private backFwd = false;
   private backed = 0;
   /** The sweep under way tries the kept side way before the direct one (muleSteerHold). */
   private hold = false;
@@ -1096,7 +1102,8 @@ export class Mule {
     const back = this.tracks.reverse(this.heading, direct, room, keep === 0 || wp, wp);
     // A waypoint sharply off its way while it still drives on (a plan made as a hole was dug ahead): it brakes
     // straight to a stop first, so a waypoint behind it is then backed to rather than turned to twice (mule path
-    // design, 3).
+    // design, 3). A sharp corner reached with speed left is braked for alike: kept to waypoints behind it only, it came
+    // along a 2-wide trench in 12.4 s, not 9.3 s, and round a trench past a cover 2 s later (measured 2026-12-25).
     if (wp && !back && this.tracks.speed > 0 && Math.abs(turn(direct - this.heading)) > PIVOT) {
       this.sweep = 0;
       this.coast(s, dt);
@@ -1146,7 +1153,13 @@ export class Mule {
     // At most muleBackUps back-ups between moments of progress: past that the spot is blocked, and waiting, planning
     // again and the side flip act. Reversing, backing up would carry it on toward its point: it waits instead.
     if (!Number.isNaN(this.turnBlocked) && !back && this.tracks.speed === 0 && this.backUps < G.muleBackUps) {
-      const behind = this.roomBehind(s);
+      // No room behind (a wall or a boulder there): it pulls straight ahead instead, then turns.
+      let behind = this.roomBehind(s, 1);
+      this.backFwd = false;
+      if (!this.out && behind === 0) {
+        behind = this.roomBehind(s, -1);
+        this.backFwd = behind > 0;
+      }
       if (this.out) return IDLE;
       if (behind > 0) {
         this.sweep = 0;
@@ -1169,11 +1182,14 @@ export class Mule {
     this.hold = false;
   }
 
-  /** How far straight back it may back up (muleBackUp, or a half or a quarter of it): the footprint there passable; else 0. */
-  private roomBehind(s: Solidity): number {
+  /**
+   * How far straight back (`way` 1; −1: straight ahead) it may move to make room (muleBackUp, or a half or a quarter of
+   * it): the footprint there passable; else 0.
+   */
+  private roomBehind(s: Solidity, way = 1): number {
     const h = this.heading;
     for (let d = G.muleBackUp; d >= G.muleBackUp / 4 - 1e-9; d /= 2) {
-      if (this.passable(s, this.x + Math.sin(h) * d, this.z + Math.cos(h) * d, h)) return d;
+      if (this.passable(s, this.x + Math.sin(h) * d * way, this.z + Math.cos(h) * d * way, h)) return d;
       if (this.out) return 0;
     }
     return 0;
@@ -1186,7 +1202,7 @@ export class Mule {
    */
   private backUp(s: Solidity, dt: number): number {
     const tr = this.tracks, load = this.load(), x0 = this.x, z0 = this.z;
-    tr.backStraight(this.heading, this.frame, this.top(true), accel(load), this.backLeft, dt);
+    tr.backStraight(this.heading, this.frame, this.top(true), accel(load), this.backLeft, dt, this.backFwd);
     const ok = this.place(s, dt, false, 0, 0);
     if (this.out) return IDLE;
     const went = Math.hypot(this.x - x0, this.z - z0);
@@ -1717,15 +1733,16 @@ export class Mule {
     if (!this.planned) return IDLE;
     const r = this.route;
     while (this.wp < r.length && r.kind[this.wp] === WALK && Math.hypot(r.x[this.wp] - this.x, r.z[this.wp] - this.z) <= G.mulePathReach + ARRIVE) this.wp++;
-    if (this.wp >= r.length) return r.reached ? this.atRim(this.drive(s, t, target.x, target.z, G.muleFollow, edge), target, ground) : r.whole ? WAIT : IDLE;
+    // From a start with no room to turn it never turns to face you at the end: it stops at the route's end.
+    if (this.wp >= r.length) return r.reached ? this.atRim(r.locked ? IDLE : this.drive(s, t, target.x, target.z, G.muleFollow, edge), target, ground) : r.whole ? WAIT : IDLE;
     if (r.kind[this.wp] !== WALK) return this.climbLeg(s, t, r);
-    if (r.reached && this.wp === r.length - 1) return this.atRim(this.drive(s, t, target.x, target.z, G.muleFollow, edge), target, ground);
+    if (r.reached && this.wp === r.length - 1 && !r.locked) return this.atRim(this.drive(s, t, target.x, target.z, G.muleFollow, edge), target, ground);
     if (r.whole && this.wp === r.length - 1) return this.lastLeg(s, t, r);
     // A waypoint on its way (mule tracks design, 2): passed at the speed the route's turn there allows, slowing for it
     // from mulePathReach short (where it counts as there), so at a sharp turn it stops there and turns on the spot. A
     // climb's start it drives right to and stops on, the brake going on unbroken into the climb's leg.
     const climb = this.wp + 1 < r.length && r.kind[this.wp + 1] !== WALK;
-    return this.drive(s, t, r.x[this.wp], r.z[this.wp], climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r), true);
+    return this.drive(s, t, r.x[this.wp], r.z[this.wp], climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r), this.backTo(r));
   }
 
   /**
@@ -1741,12 +1758,15 @@ export class Mule {
     if (res !== IDLE || this.out) return res;
     const dx = target.x - this.x, dz = target.z - this.z, across = Math.hypot(dx, dz);
     // Only resting at its follow distance: IDLE farther off is every way blocked (drive), which is stuck, not waiting.
-    if (across > G.muleFollow + RIM_ACROSS || Math.hypot(across, target.y - this.y) <= G.muleFollow + G.muleRimWait) return res;
+    if (across > G.muleFollow + RIM_ACROSS) return res;
+    // Within muleRimWait past the follow distance in 3D only a wall or drop of more than a block counts (a 1 m dip
+    // beside it is no rim: following); farther, any step it cannot drive.
+    const most = Math.hypot(across, target.y - this.y) <= G.muleFollow + G.muleRimWait ? G.muleClimbMax : G.muleStep;
     const n = Math.max(1, Math.ceil(across / G.mulePathCell));
     let was = ground.height(this.x, this.z);
     for (let j = 1; j <= n; j++) {
       const h = ground.height(this.x + (dx * j) / n, this.z + (dz * j) / n);
-      if (!(Math.abs(h - was) <= G.muleStep + EPS)) return WAIT;
+      if (!(Math.abs(h - was) <= most + EPS)) return WAIT;
       was = h;
     }
     return res;
@@ -1772,6 +1792,21 @@ export class Mule {
         this.startZ = z;
       }
     }
+  }
+
+  /**
+   * Whether waypoint wp may be backed to (mule path design, 3: a hole dug ahead): within BACK_HOP of it, or the route
+   * turns there by more than 60° from the way back to it (or a climb starts there), so it backs to the waypoint and
+   * drives on forward. One the route runs on past the same way is driven to forward, turning round once: else it backed
+   * from waypoint to waypoint round a trench's end and its turn at the last was blocked.
+   */
+  private backTo(r: Route): boolean {
+    const i = this.wp;
+    if (i + 1 >= r.length) return false;
+    if (r.kind[i + 1] !== WALK) return true;
+    const ax = r.x[i] - this.x, az = r.z[i] - this.z, bx = r.x[i + 1] - r.x[i], bz = r.z[i + 1] - r.z[i];
+    if (Math.hypot(ax, az) <= BACK_HOP) return true;
+    return ax * bx + az * bz < BACK_TURN * Math.hypot(ax, az) * Math.hypot(bx, bz);
   }
 
   /**
