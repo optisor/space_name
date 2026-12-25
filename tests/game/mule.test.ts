@@ -1599,6 +1599,17 @@ describe('mule', () => {
     }
   });
 
+  it('ends a turn on the spot it was making when you come within its follow distance: its tracks stop', () => {
+    const m = new Mule(0, 0, 0);
+    // Facing −z, you far behind it: it turns on the spot.
+    run(m, floor, 0.3, { x: 0, y: 0, z: 20 });
+    expect(m.tracks.spinning).toBe(true);
+    const h = m.heading;
+    run(m, floor, 0.5, { x: 1, y: 0, z: 1 });
+    expect(m.tracks.spinning).toBe(false);
+    expect(m.heading).toBe(h);
+  });
+
   it('stays put, not turning, while you stand within its follow distance behind or beside it', () => {
     for (const [x, z] of [[3.9, 0], [3, 2], [0, 3.9], [-2, 3]]) {
       const m = new Mule(0, 0, 0);

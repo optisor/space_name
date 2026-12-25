@@ -1086,6 +1086,9 @@ export class Mule {
     if (room <= 0 || (room <= ARRIVE && this.tracks.speed === 0)) {
       this.sweep = 0;
       this.backLeft = 0;
+      // There: a turn on the spot it was making toward the point ends (else, stopped beside you after a refused turn,
+      // its tracks went on running opposite ways for good: seen in the browser, 2026-12-25).
+      this.tracks.stopSpin();
       this.coast(s, dt);
       return IDLE;
     }
