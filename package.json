@@ -11,15 +11,20 @@
     "test:perf": "vitest run --config vitest.perf.config.ts",
     "test:watch": "vitest",
     "gen": "vite-node scripts/gen.ts --",
-    "storyboards": "node scripts/storyboards.mjs"
+    "storyboards": "node scripts/storyboards.mjs",
+    "people": "node scripts/people.mjs"
   },
   "dependencies": {
     "three": "^0.171.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@types/node": "^22.10.0",
     "@types/three": "^0.171.0",
     "jsdom": "^29.1.1",
+    "sharp": "^0.35.6",
     "tsx": "^4.23.15",
     "typescript": "^5.7.2",
     "vite": "^6.0.3",

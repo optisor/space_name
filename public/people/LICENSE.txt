@@ -1,0 +1,13 @@
+The people in this folder are built by scripts/people.mjs from two packs by Quaternius
+(https://quaternius.com), free versions, both released as CC0:
+
+- man.glb, woman.glb: Universal Base Characters[Standard], Base Characters/Godot - UE/
+  Superhero_Male_FullBody.gltf and Superhero_Female_FullBody.gltf, with their textures.
+- hair.glb: Universal Base Characters[Standard], Hairstyles/Rigged to Head Bone/
+  glTF (Godot -Unreal)/Hair_*.gltf, with their textures.
+- moves.glb: Universal Animation Library[Standard], Unreal-Godot/UAL1_Standard.glb.
+
+License:
+CC0 1.0 Universal (CC0 1.0)
+Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
