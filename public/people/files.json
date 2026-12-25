@@ -1,22 +1,10 @@
 [
   {
-    "file": "man.glb",
-    "bytes": 959040,
-    "maxImage": 1024
+    "file": "people.glb",
+    "bytes": 1586680
   },
   {
-    "file": "woman.glb",
-    "bytes": 1019236,
-    "maxImage": 1024
-  },
-  {
-    "file": "hair.glb",
-    "bytes": 927080,
-    "maxImage": 512
-  },
-  {
-    "file": "moves.glb",
-    "bytes": 445048,
-    "maxImage": 0
+    "file": "LICENSE.txt",
+    "bytes": 1116
   }
 ]

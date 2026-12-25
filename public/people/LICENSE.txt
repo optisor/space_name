@@ -1,11 +1,17 @@
-The people in this folder are built by scripts/people.mjs from two packs by Quaternius
-(https://quaternius.com), free versions, both released as CC0:
+The people in this folder are built by scripts/people.mjs from packs by Quaternius
+(https://quaternius.com), all released as CC0:
 
-- man.glb, woman.glb: Universal Base Characters[Standard], Base Characters/Godot - UE/
-  Superhero_Male_FullBody.gltf and Superhero_Female_FullBody.gltf, with their textures.
-- hair.glb: Universal Base Characters[Standard], Hairstyles/Rigged to Head Bone/
-  glTF (Godot -Unreal)/Hair_*.gltf, with their textures.
-- moves.glb: Universal Animation Library[Standard], Unreal-Godot/UAL1_Standard.glb.
+- people.glb, the parts and the pack's own motions: Ultimate Modular Men and Ultimate Modular Women.
+  Pack pages: https://quaternius.com/packs/ultimatemodularcharacters.html
+              https://quaternius.com/packs/ultimatemodularwomen.html
+  glTF bundles (poly.pizza, "Public Domain (CC0)"):
+              https://poly.pizza/bundle/Ultimate-Modular-Men-Pack-ZiH8muWqwQ
+              https://poly.pizza/bundle/Ultimate-Modular-Women-Pack-aCBDXDdTNN
+- people.glb, the sit and talk motions (Sitting_Idle_Loop, Sitting_Talking_Loop, Idle_Talking_Loop,
+  PickUp_Table), retargeted onto the packs' skeleton: Universal Animation Library[Standard],
+  Unreal-Godot/UAL1_Standard.glb.
+- man.glb, woman.glb, hair.glb and moves.glb (the people before these, kept until the game stops
+  loading them): Universal Base Characters[Standard] and the same Universal Animation Library.
 
 License:
 CC0 1.0 Universal (CC0 1.0)

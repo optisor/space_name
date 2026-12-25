@@ -1,95 +1,148 @@
-/** The built people files in public/people/ (made by `npm run people`), read from disk with no loader. */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+/** The built people file in public/people/ (made by `npm run people`), read from disk with gltf-transform, no loader. */
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { type Document, type Node, NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { MeshoptDecoder } from 'meshoptimizer';
+import * as THREE from 'three';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 const DIR = fileURLToPath(new URL('../../public/people/', import.meta.url));
+const CLIPS = [
+  'Idle', 'Idle_Neutral', 'Walk', 'Run', 'Interact', 'Death', 'Wave',
+  'Sitting_Idle_Loop', 'Sitting_Talking_Loop', 'Idle_Talking_Loop', 'PickUp_Table',
+];
+const name = THREE.PropertyBinding.sanitizeNodeName;
+const PROPERTY: Record<string, string> = { translation: 'position', rotation: 'quaternion', scale: 'scale' };
 
-interface Gltf {
-  nodes: { name?: string; mesh?: number; skin?: number }[];
-  meshes?: unknown[];
-  skins?: { joints: number[] }[];
-  animations?: { name: string }[];
-  images?: { bufferView: number; mimeType: string }[];
-  bufferViews?: { byteOffset?: number; byteLength: number }[];
+let doc: Document;
+beforeAll(async () => {
+  await MeshoptDecoder.ready;
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  doc = await io.read(join(DIR, 'people.glb'));
+});
+
+const meshNodes = (): Node[] => doc.getRoot().listNodes().filter((n) => n.getMesh());
+const armature = (): Node => doc.getRoot().listNodes().find((n) => n.getName() === 'CharacterArmature')!;
+type Rest = Record<string, { t: number[]; r: number[]; s: number[] }>;
+
+/** The armature as three bones (three's names: `Foot.L` is `FootL`), at the men's rest or the women's. */
+function skeleton(body: 'man' | 'woman'): { root: THREE.Object3D; bones: Record<string, THREE.Object3D> } {
+  const rest = body === 'woman' ? (armature().getExtras() as { rest: { woman: Rest } }).rest.woman : {};
+  const bones: Record<string, THREE.Object3D> = {};
+  const make = (node: Node): THREE.Object3D => {
+    const o = new THREE.Bone();
+    o.name = name(node.getName());
+    const r = rest[node.getName()];
+    o.position.fromArray(r?.t ?? node.getTranslation());
+    o.quaternion.fromArray(r?.r ?? node.getRotation());
+    o.scale.fromArray(r?.s ?? node.getScale());
+    bones[o.name] = o;
+    for (const child of node.listChildren()) o.add(make(child));
+    return o;
+  };
+  const root = new THREE.Object3D();
+  root.add(make(armature()));
+  root.updateMatrixWorld(true);
+  return { root, bones };
 }
 
-/** A glb's JSON chunk and binary chunk: a 12-byte header, then chunks of length, type, data. */
-function glb(file: string): { json: Gltf; bin: Buffer } {
-  const b = readFileSync(join(DIR, file));
-  expect(b.toString('ascii', 0, 4)).toBe('glTF');
-  const n = b.readUInt32LE(12);
-  return { json: JSON.parse(b.toString('utf8', 20, 20 + n)), bin: b.subarray(28 + n) };
+/** A clip of the file as three's, its tracks named as three's GLTFLoader names them. */
+function clip(clipName: string): THREE.AnimationClip {
+  const anim = doc.getRoot().listAnimations().find((a) => a.getName() === clipName)!;
+  const tracks = anim.listChannels().map((c) => {
+    const s = c.getSampler()!;
+    const target = `${name(c.getTargetNode()!.getName())}.${PROPERTY[c.getTargetPath()!]}`;
+    const Track = c.getTargetPath() === 'rotation' ? THREE.QuaternionKeyframeTrack : THREE.VectorKeyframeTrack;
+    return new Track(target, Array.from(s.getInput()!.getArray()!), Array.from(s.getOutput()!.getArray()!));
+  });
+  return new THREE.AnimationClip(clipName, -1, tracks);
 }
 
-/** Width of a PNG (in its IHDR) or a JPEG (in its start-of-frame marker). */
-function width(img: Buffer): number {
-  if (img.readUInt32BE(0) === 0x89504e47) return img.readUInt32BE(16);
-  expect(img.readUInt16BE(0)).toBe(0xffd8);
-  for (let at = 2; at < img.length; at += 2 + img.readUInt16BE(at + 2)) {
-    const marker = img[at + 1];
-    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return img.readUInt16BE(at + 7);
-  }
-  throw new Error('no frame in JPEG');
-}
+const wp = (o: THREE.Object3D): THREE.Vector3 => o.getWorldPosition(new THREE.Vector3());
 
-const widths = (file: string): number[] => {
-  const { json, bin } = glb(file);
-  return (json.images ?? []).map((i) => {
-    const v = json.bufferViews![i.bufferView];
-    return width(bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength));
-  });
-};
-
-const joints = (json: Gltf, skin: number): (string | undefined)[] => json.skins![skin].joints.map((j) => json.nodes[j].name);
-
-const HAIRS = ['SimpleParted', 'Long', 'Buns', 'Buzzed', 'BuzzedFemale', 'Beard'];
-
-describe('people files', () => {
-  it('moves.glb holds just the clips the game uses, and no meshes', () => {
-    const { json } = glb('moves.glb');
-    expect(json.animations!.map((a) => a.name).sort()).toEqual([
-      'Idle_Loop', 'Idle_Talking_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sitting_Idle_Loop',
-      'Sitting_Talking_Loop', 'Interact', 'PickUp_Table', 'Death01',
-    ].sort());
-    expect(json.meshes ?? []).toEqual([]);
-    expect(json.nodes.map((n) => n.name)).toEqual(expect.arrayContaining(['pelvis', 'Head', 'thigh_r']));
+describe('people.glb', () => {
+  it('has one skeleton of 62 joints, bound by a man skin and a woman skin', () => {
+    const skins = doc.getRoot().listSkins();
+    expect(skins.map((s) => s.getName()).sort()).toEqual(['man', 'woman']);
+    for (const s of skins) expect(s.listJoints()).toHaveLength(62);
+    expect(skins[1].listJoints()).toEqual(skins[0].listJoints());
+    for (const n of meshNodes()) expect(n.getSkin()!.getName()).toBe(n.getName().startsWith('w:') ? 'woman' : 'man');
   });
 
-  it.each(['man.glb', 'woman.glb'])('%s is a body on its skeleton', (file) => {
-    const { json } = glb(file);
-    for (let s = 0; s < json.skins!.length; s++) {
-      expect(joints(json, s)).toEqual(expect.arrayContaining(['pelvis', 'spine_03', 'Head', 'upperarm_l', 'thigh_r']));
-    }
-    expect(json.nodes.filter((n) => n.mesh !== undefined)).toHaveLength(3);
+  it('holds the parts of 8 men, 8 women and the astronaut, named body:character:part', () => {
+    const names = meshNodes().map((n) => n.getName());
+    for (const n of names) expect(n).toMatch(/^[mwa]:[^:]+:(Head|Body|Legs|Feet)$/);
+    expect(names.filter((n) => /^m:.*:Head$/.test(n)).length).toBeGreaterThanOrEqual(6);
+    expect(names.filter((n) => /^w:.*:Head$/.test(n)).length).toBeGreaterThanOrEqual(6);
+    expect(names.filter((n) => n.startsWith('a:Astronaut:')).sort()).toEqual(
+      ['a:Astronaut:Body', 'a:Astronaut:Feet', 'a:Astronaut:Head', 'a:Astronaut:Legs'],
+    );
+    expect(names.join()).not.toMatch(/Backpack|Pistol|Sword/);
   });
 
-  it('hair.glb has every style as its own skinned mesh on one Head bone', () => {
-    const { json } = glb('hair.glb');
-    const meshes = json.nodes.filter((n) => n.mesh !== undefined);
-    expect(meshes.map((n) => n.name)).toEqual(HAIRS);
-    for (const m of meshes) expect(joints(json, m.skin!)).toContain('Head');
-    expect(json.nodes.filter((n) => n.name === 'Head')).toHaveLength(1);
+  it('keeps the pack materials by name and colour, with no textures', () => {
+    const materials = doc.getRoot().listMaterials();
+    expect(materials.map((m) => m.getName())).toEqual(expect.arrayContaining(['Skin', 'Eye', 'Eyebrows', 'SciFi_Light', 'SciFi_Main']));
+    expect(doc.getRoot().listTextures()).toEqual([]);
+    expect(materials.find((m) => m.getName() === 'Skin')!.getBaseColorFactor()).not.toEqual([1, 1, 1, 1]);
   });
 
-  it('keeps textures small: 1024 px at most, hair 512', () => {
-    for (const [file, max] of [['man.glb', 1024], ['woman.glb', 1024], ['hair.glb', 512]] as const) {
-      const w = widths(file);
-      expect(w.length).toBeGreaterThan(0);
-      expect(Math.max(...w)).toBeLessThanOrEqual(max);
+  it('holds the 11 clips for men and again for women, each with tracks only on bones that exist', () => {
+    const joints = new Set(doc.getRoot().listSkins()[0].listJoints());
+    const anims = doc.getRoot().listAnimations();
+    expect(anims.map((a) => a.getName()).sort()).toEqual([...CLIPS, ...CLIPS.map((c) => `w:${c}`)].sort());
+    for (const a of anims) {
+      expect(a.listChannels().length).toBeGreaterThan(0);
+      for (const c of a.listChannels()) expect(joints.has(c.getTargetNode()!)).toBe(true);
     }
   });
 
-  it('is at most 6 MB in all, and the manifest tells the truth', () => {
-    const total = readdirSync(DIR).reduce((sum, f) => sum + statSync(join(DIR, f)).size, 0);
-    expect(total).toBeLessThanOrEqual(6 * 1024 * 1024);
-    const manifest: { file: string; bytes: number; maxImage: number }[] = JSON.parse(readFileSync(join(DIR, 'files.json'), 'utf8'));
-    expect(manifest.map((m) => m.file)).toEqual(['man.glb', 'woman.glb', 'hair.glb', 'moves.glb']);
-    for (const m of manifest) {
-      expect(m.bytes).toBe(statSync(join(DIR, m.file)).size);
-      expect(m.maxImage).toBe(Math.max(0, ...widths(m.file)));
+  it.each(['man', 'woman'] as const)("rests the %s at their skin's bind pose", (body) => {
+    const { bones } = skeleton(body);
+    const skin = doc.getRoot().listSkins().find((s) => s.getName() === body)!;
+    const ibm = skin.getInverseBindMatrices()!.getArray()!;
+    const frame = meshNodes()[0].getMatrix();
+    skin.listJoints().forEach((j, i) => {
+      // A joint's world at bind is the mesh's frame times its inverse bind matrix, inverted.
+      const bind = new THREE.Matrix4().fromArray(frame).multiply(new THREE.Matrix4().fromArray(ibm, i * 16).invert());
+      expect(wp(bones[name(j.getName())]).distanceTo(new THREE.Vector3().setFromMatrixPosition(bind))).toBeLessThan(1e-4);
+    });
+  });
+
+  it.each(['man', 'woman'] as const)('the retargeted sitting keeps the %s\'s feet on their shins', (body) => {
+    const { root, bones } = skeleton(body);
+    const c = clip(`${body === 'woman' ? 'w:' : ''}Sitting_Idle_Loop`);
+    const mixer = new THREE.AnimationMixer(root);
+    mixer.clipAction(c).play();
+    for (let i = 0; i < 5; i++) {
+      mixer.setTime((c.duration * (i + 0.37)) / 5);
+      root.updateMatrixWorld(true);
+      for (const side of ['L', 'R']) {
+        expect(wp(bones[`Foot${side}`]).distanceTo(wp(bones[`LowerLeg${side}_end`]))).toBeLessThan(0.01);
+      }
+      // Sitting: hips well below standing height, thighs level with the knees, feet down by the floor.
+      expect(wp(bones.Body).y).toBeLessThan(0.65);
+      expect(Math.abs(wp(bones.UpperLegL).y - wp(bones.LowerLegL).y)).toBeLessThan(0.08);
+      expect(wp(bones.FootL).y).toBeLessThan(0.08);
     }
-    expect(readFileSync(join(DIR, 'LICENSE.txt'), 'utf8')).toContain('CC0 1.0 Universal');
+  });
+
+  it('is at most 3 MB with its licence and manifest, and the manifest tells the truth', () => {
+    const files = ['people.glb', 'LICENSE.txt', 'files.json'];
+    const total = files.reduce((sum, f) => sum + statSync(join(DIR, f)).size, 0);
+    expect(total).toBeLessThanOrEqual(3 * 1024 * 1024);
+    const manifest: { file: string; bytes: number }[] = JSON.parse(readFileSync(join(DIR, 'files.json'), 'utf8'));
+    expect(manifest.map((m) => m.file)).toEqual(['people.glb', 'LICENSE.txt']);
+    for (const m of manifest) expect(m.bytes).toBe(statSync(join(DIR, m.file)).size);
+  });
+
+  it('carries the CC0 licence and both pack pages', () => {
+    const text = readFileSync(join(DIR, 'LICENSE.txt'), 'utf8');
+    for (const s of [
+      'CC0', 'https://quaternius.com/packs/ultimatemodularcharacters.html', 'https://quaternius.com/packs/ultimatemodularwomen.html',
+      'poly.pizza/bundle/Ultimate-Modular-Men-Pack', 'poly.pizza/bundle/Ultimate-Modular-Women-Pack', 'UAL1_Standard.glb',
+    ]) expect(text).toContain(s);
   });
 });
