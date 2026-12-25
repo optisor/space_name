@@ -33,18 +33,22 @@ The prototype that proved every step is `docs/design/low-poly-people/prototype.h
   - `Skin` takes `looks.skin`, and `Skin_Darker` takes 0.88 of it.
   - `Hair`, `Hair_*`, `Moustache` and `Eyebrows` (at 0.8) take `looks.hair`.
   - `Eye` stays as it is.
-  - On the top, the material covering the most triangles that is not skin takes `looks.cloth`.
+  - On the top, the material covering the most triangles that is not skin or gloves takes `looks.cloth`.
+  - Gloves keep the pack's colour. Where one material is both a top's cloth and its gloves (the Farmer's brown shirt and gloves, the Sci Fi woman's black suit and gloves), its triangles on the hands are split off as `<material>:Gloves`. A material counts as gloves when it covers at least 100 triangles of fingers, so a hoodie's cuff over the knuckles stays with its sleeve. The astronaut is coloured by its own materials and is not split.
   - On the trousers, the material covering the most triangles that is not skin takes `looks.trim`.
-  - Everything else keeps the pack's colour: shoes, belts, vests' stripes, hats.
+  - Everything else keeps the pack's colour: shoes, gloves, belts, straps, vests' stripes, hats.
 - **One draw call per person:** the four parts are merged into one skinned mesh with a colour per vertex.
 - **Height:** `looks.tall` scales the whole person, as today.
 - **Worn over the parts:**
-  - Aprons: a flat bib on the chest and a skirt on the hips, in `looks.apron`.
+  - Aprons, in `looks.apron`:
+    - A flat bib on the chest.
+    - A skirt from the waist, 2 cm off the clothes. It is skinned to the person's skeleton: its top on the hips, its lower part more and more on the thigh on its side, so a stride carries the cloth in front of the leg. Sitting deeper than 0.5, it comes off.
   - Coats: the women's Suit top in `looks.cloth`, or the men's Business top.
   - Glasses: today's glasses geometry.
 
   All of these hang on the pack's bones.
-- **Hair styles:** the game's `style` picks among the heads of that body. `bald` takes a head without hair, `cap` a head with a hat or a hard hat. `beard` takes the men's Worker head, which has a moustache. These are preferences: when no head fits, the seed decides.
+- **Hair styles:** the game's `style` picks among the heads of that body. `bald` takes a head with neither hair nor hat, `cap` a head with a hat or a hard hat. `beard` takes a head with a moustache; a bald man without a beard takes one without. These are preferences: when no head fits, the seed decides.
+- **Bald heads:** the pack has none (the Worker's and the Farmer's skulls are cut off under their hats, and the Worker's `Eyebrows` are his cropped hair too). The kit makes two men's heads from the file's: `m:Bald:Head`, the Business Man's whole skull, eyes and brows without his hair; and `m:Bald Beard:Head`, the same with the Worker's moustache. Oskar wears the bearded one. The women have no bald head.
 
 ## Moving
 
