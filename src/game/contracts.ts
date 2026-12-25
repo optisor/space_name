@@ -1,6 +1,6 @@
 import { mulberry32 } from '../core/random';
 import { ITEMS, isItemId, type ItemId } from '../data/items';
-import { BUILD_KINDS, BUILD_NAMES, type BuildKind } from '../data/modules';
+import { BUILD_KINDS, BUILD_NAMES, WATER_ORE, waterShare, type BuildKind } from '../data/modules';
 import { ITEM_PRICES, MACHINE_PRICES } from '../data/prices';
 import { RESOURCES } from '../data/resources';
 import { STORY_IDS, STORY_WORK, type StoryId } from '../data/stories';
@@ -312,22 +312,24 @@ export class Contracts {
 /** 1 while there is time, then evenly down to a half over as long again. */
 export const payShare = (j: Pick<Job, 'due' | 'time'>, clock: number): number => 1 - 0.5 * Math.min(1, Math.max(0, clock - j.due) / j.time);
 
+/** Whether an item counts as a good: for water also every block that is nearly all ice, at its full weight. */
+const counts = (item: ItemKind, good: Good, it: ItemKind): boolean => same(item, it) || (good === WATER_ORE && item.kind === 'block' && waterShare(item.material) >= C.ice);
 /** kg of a good in some stores; `ores`: how they number ore. */
 export function haveKg(good: Good, stores: readonly Cargo[], ores: readonly string[] = STORE_ORES): number {
   const it = itemOf(good, ores);
   let kg = 0;
-  for (const s of stores.flatMap((c) => c.stacks)) if (same(s.item, it)) kg += s.kg;
+  for (const s of stores.flatMap((c) => c.stacks)) if (counts(s.item, good, it)) kg += s.kg;
   return kg;
 }
 const same = (a: ItemKind, b: ItemKind) => (a.kind === 'ore' ? b.kind === 'ore' && a.slot === b.slot : a.kind === 'block' && b.kind === 'block' && a.material === b.material);
 
-/** Takes a good out of the stores, the first ones first, in whole lumps: less than one lump over what is asked. */
+/** Takes a good out of the stores, the first ones first, in whole lumps: less than one lump over what is asked. Ice goes before water ore, which sells for more. */
 export function takeKg(good: Good, kg: number, stores: readonly Cargo[]): void {
   const it = itemOf(good);
   let left = kg;
-  for (const c of stores) {
-    const i = c.stacks.findIndex((s) => same(s.item, it));
-    if (i < 0 || left <= 1e-6) continue;
+  for (const c of stores) while (left > 1e-6) {
+    const ice = c.stacks.findIndex((s) => counts(s.item, good, it) && !same(s.item, it)), i = ice >= 0 ? ice : c.stacks.findIndex((s) => same(s.item, it));
+    if (i < 0) break;
     const s = c.stacks[i];
     left -= c.takeAt(i, Math.min(s.count, Math.ceil(left / (s.kg / s.count) - 1e-6)));
   }

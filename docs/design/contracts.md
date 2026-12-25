@@ -58,6 +58,8 @@ as in one load of water is the full cargo hold of the mathership (in its basic c
   four. Rare ore, one load, from four stars: a load of it is worth 30,000 cr and more.
 - Building and rescue are not cargo, so they are not in loads. Nor are favours to people, which are their own stories, nor
   what the machine deck asks for. Work taken before this rule stays as it was.
+- **Any ice is water.** Ice, ice crust, salt-stained and ammonia ice blocks count at their full weight, as water ore does.
+  Ice goes first when it is handed over. Clathrate and icy rock do not count: too little of them is water.
 - Ore, bricks, glass or cut stone. Hand them over from her hold or the station's store; what you had before counts.
 - Only what the world really has. Every world was measured: ore within 12 m of the surface may be on any card, ore
   deeper down or rarely found only on those from four stars.

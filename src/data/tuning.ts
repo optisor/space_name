@@ -955,6 +955,7 @@ export const TUNING = {
     loads: [[1, 1, 1, 2, 2, 3], [0, 0, 1, 1, 2, 2], [0, 0, 0, 0, 1, 1]], made: [1, 1, 1, 2, 2, 3],
     perLoad: 14_400,          // s more for each load
     short: 0.01,              // share of a load that may be missing: the last lump does not always fit in a full hold
+    ice: 0.8,                 // share of a block that must be water for it to count as water
     wreck: [300, 600, 1200, 2500, 5000, 9000],    // kg in a wreck
     solar: [1, 3, 5, 8, 12, 16], battery: [1, 1, 2, 3, 4, 6],
     pad: [6, 8, 10, 12, 14, 16], lamps: [4, 4, 6, 8, 8, 12],
