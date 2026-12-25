@@ -71,6 +71,23 @@ down onto them and rolls down, the arms taking the nose.
   1.52 m of its start, where the footprint sweeps turning on the spot to line up (a blocked turn refuses it too).
 - It climbs only where a climb is in its route; it never climbs by accident while steering.
 
+### Stair runs (2026-12-25)
+
+The user answered the dug-ground storyboard (`docs/storyboards/mule-dug-mockup.html`): **it climbs step by step**
+(answer 1A), one block at a time, down and up, "as long as each step is about as long as the mule (2 m)", and wrote
+"The mule needs to be way more maneuverable, it needs to be able to follow the player almost anywhere". So:
+
+| Topic | Decision |
+|---|---|
+| Footing on a step | A climb's landing needs only room for the footprint on it: the ground under the mule's 2 m length where it stops level with the step, and no higher than its 0.5 m step for a block either side. It no longer needs 2.5 m of flat ground past the edge, nor that the end be drivable by the cells' rule (that rule keeps a cell's whole ring level, so a 2 m step was never a landing) |
+| Chained climbs | A climb straight on from the end of one along the same way (down after down, up after up) needs no room to turn before it: the mule is already square. So a staircase of 2 m or 3 m steps is climbed one step after the next, down or up, without stopping to line up between. While a climb runs, the next one's start is where the last one ends; the arms rest on each step in turn |
+| Fresh climbs | A climb from driving still needs the turn room before the edge (1.5 m level), as before, unless it starts from where the mule stands already square to the edge |
+| Mid-step footing | Resting on a step, the body may overhang a lower step front or back (the middle of the footprint must stand on ground). Walls above the body still refuse it |
+| Turning staircase | A staircase that turns a corner climbs to the corner landing, turns there on the spot, and climbs on. The landing must be big enough to turn on (about 3 × 3 m); a smaller corner it cannot pass (waits; jets after 10 s) |
+| 1 m steps | Steps shorter than the mule (1 m treads, a 45° staircase) are not climbed: the footprint has nowhere to stand between climbs. It waits with the HUD line, and with jets fitted jumps to you after 10 s. The jets stay the last resort everywhere |
+| A hole dug ahead | It backs up (answer 2A): a waypoint of its route up to 3 m behind it, within 45° of straight back, is reached in reverse instead of turning round twice. You are never reached in reverse ([mule-tracks.md](mule-tracks.md)) |
+| Planner and tracks agree | A straight leg keeps the footprint, turned along the leg, clear of anything the plan knows to stand higher than the mule's step: the body's corners, not only its centre strip, stay off walls, covers and machines. A leg the tracks could not drive is never planned |
+
 ## 4. What you see
 
 - The mule drives the route, turning at waypoints. No path is drawn on the ground.
@@ -88,7 +105,8 @@ down onto them and rolls down, the arms taking the nose.
   holes. Left out.
 - Drawing the route.
 - Commanding it to a point ("go there").
-- Climbing more than one block, ramps, legs.
+- Climbing a drop of more than one block in one go, ramps, legs. (Climbing more than one block in a row, a step at a
+  time, is in scope since 2026-12-25: section 3, stair runs.)
 - Pathing for anything but the mule.
 
 ## 6. Tests
@@ -103,6 +121,10 @@ down onto them and rolls down, the arms taking the nose.
 - You down a pit, it resting on the rim over 4.5 m off with a step between: waiting, with the HUD line; down a hillside
   it can drive: following. Left at a rim, it drives off it and follows when you come out.
 - Replanning: after you move 2 m; after the ground changes on the route.
+- Stair runs, driven: steps 2 m and 3 m long, four steps down and four up, and a staircase turning a corner on a 3 × 3
+  landing, it reaches you in time and turns on the spot under its limit; 1 m steps: it waits (HUD line), never stuck.
+  A hole dug ahead while it drives: it backs up rather than turning twice. A 2-wide trench, a rough mined floor and the
+  trench past a base cover: it reaches you without clipping.
 - Climb: up and down a 1 m step end on top / at the bottom, level, with the cargo kept; refused where there is no room
   above or no footing on top; stopped by a change of the ground mid-climb.
 - The real-GPU check: on every world, a mule follows across a dug hole, out of a pocket, up a step and down it, and
