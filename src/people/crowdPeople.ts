@@ -8,7 +8,7 @@ import type { Person } from '../game/crowd';
 import { MOST, seenFrom } from '../game/crowdModel';
 import { frameAt, type Flat, type Frame, type StationPlan } from '../game/stationPlan';
 import { faceSeed } from './bust';
-import { buildOf, type Kit } from './kit';
+import type { Kit } from './kit';
 import { chooseMove } from './moves';
 import type { Person3D } from './person3d';
 
@@ -58,13 +58,8 @@ export class CrowdPeople {
    * They are kept, unseen, until the crowd has been drawn a while: a shader goes when the last material using it does.
    */
   async compile(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene: THREE.Scene): Promise<void> {
-    // One of each body and build (seeds that give each build), each with another hair.
-    const seed = (build: number) => {
-      let s = 0;
-      while (buildOf(s) !== build) s++;
-      return s;
-    };
-    const g = new THREE.Group(), all = HAIRS.map((style, i) => this.kit.person({ body: i % 2 ? 'woman' : 'man', cloth: 0x35597a, trim: 0x2d333c, skin: 0xd9a27e, hair: 0x2b1d14, style, apron: 0x474e5a, coat: true, glasses: true, beard: 1, tall: 1 }, seed(i >> 1)));
+    // One of each body, each with another hair.
+    const g = new THREE.Group(), all = HAIRS.map((style, i) => this.kit.person({ body: i % 2 ? 'woman' : 'man', cloth: 0x35597a, trim: 0x2d333c, skin: 0xd9a27e, hair: 0x2b1d14, style, apron: 0x474e5a, coat: true, glasses: true, beard: 1, tall: 1 }, i));
     this.samples.push(...all);
     for (const p of all) {
       p.pose(chooseMove({ speed: 0, sat: 0, talks: false, there: false, spot: null }, this.kit.walkSpeed), 0, 0);
@@ -102,10 +97,10 @@ export class CrowdPeople {
       if (away === null || d.people >= MOST) continue;
       let k = this.made.get(p.n);
       if (!k) {
-        // Not until their body's variant has been made (the kit makes them one an idle moment), and a few a frame.
-        // Built from the seed their face is built from: the same build in both.
+        // Not until their body has been measured (the kit does it an idle moment), and a few a frame. Built from the
+        // seed their face is built from: the same parts in both.
         const seed = p.who ? faceSeed(p.who.id) : p.n;
-        if (fresh >= NEW_AT_ONCE || !this.kit.ready(p.looks.body, buildOf(seed))) continue;
+        if (fresh >= NEW_AT_ONCE || !this.kit.ready(p.looks.body)) continue;
         fresh++;
         k = { person: this.kit.person(p.looks, seed), body: p.looks.body, owed: 0, unseen: 0, fresh: true };
         this.made.set(p.n, k);
@@ -118,7 +113,7 @@ export class CrowdPeople {
       // Far off they are moved every third frame, each on a frame of their own, by the time since they last were.
       if (k.fresh || away <= FAR || (this.tick + p.n) % 3 === 0) {
         // The walk plays at their own speed over the clip's, for their body and size, so the feet do not slide.
-        k.person.pose(chooseMove(p, this.kit.walkSpeeds[p.looks.body] * p.looks.tall), p.head, k.fresh ? 0 : k.owed);
+        k.person.pose(chooseMove(p, this.kit.walkSpeeds[p.looks.body] * p.looks.tall, k.person.seed), p.head, k.fresh ? 0 : k.owed);
         k.owed = 0;
         k.fresh = false;
       }

@@ -99,7 +99,7 @@ describe('the real people coming after the astronaut is drawn', () => {
 
   it('moves the bones with the pose each update', () => {
     astronaut.update(1 / 60, { ...st, speed: 0 });
-    const thigh = astronaut.figure!.rig!.bone('thigh_r')!, still = thigh.quaternion.clone();
+    const thigh = astronaut.figure!.rig!.bone('UpperLegR')!, still = thigh.quaternion.clone();
     for (let i = 0; i < 12; i++) astronaut.update(1 / 60, st);
     expect(thigh.quaternion.angleTo(still)).toBeGreaterThan(0.2);
   });
@@ -108,7 +108,7 @@ describe('the real people coming after the astronaut is drawn', () => {
     const { s, add, detach } = scene(), b = new BodyMarks(add, detach, mats);
     b.set([{ x: 0, y: 0, z: 0, look: { suit: 'suit3' }, onMule: false }], null);
     s.updateMatrixWorld(true);
-    expect(s.getObjectByName('pelvis')!.getWorldPosition(new THREE.Vector3()).y).toBeLessThan(0.4);
+    expect(s.getObjectByName('Body')!.getWorldPosition(new THREE.Vector3()).y).toBeLessThan(0.4);
     b.dispose();
   });
 });

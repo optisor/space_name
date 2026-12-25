@@ -5,8 +5,8 @@
  */
 import * as THREE from 'three';
 import type { Figure } from '../game/figure';
+import { BONES, boneShare, SHIN_END } from './bones';
 import type { Person3D } from './person3d';
-import { boneShare } from './shape';
 
 /** A driver and the bone it turns, with both their turns at rest (in the figure's own space). */
 interface Link {
@@ -31,43 +31,49 @@ function turnIn(o: THREE.Object3D, top: THREE.Object3D, out: THREE.Quaternion): 
   return out;
 }
 
-/** The arms' bones from the shoulder down to the fingers: they rest as in the idle (the collarbones as the body stands). */
-const ARMS = /^(upperarm|lowerarm|hand|index|middle|pinky|ring|thumb)_/;
+/** The arms' bones from the upper arm down to the fingers: they rest as in the idle (the shoulders as the body stands). */
+const ARMS = /^(UpperArm|LowerArm|Wrist|Index|Middle|Ring|Pinky|Thumb)\d?[LR]$/;
 
 /** The centre of a skinned head, in the Head bone's space, per body geometry (measured once). */
 const heads = new WeakMap<THREE.BufferGeometry, THREE.Vector3>();
 /** The torso's box at a height and for some bones, per geometry (measured once). */
 const torsos = new WeakMap<THREE.BufferGeometry, Map<string, THREE.Box3 | null>>();
 /** The torso's bones: the pelvis and the spine. */
-const TORSO = /^(pelvis|spine_0\d)$/;
+const TORSO = /^(Body|Hips|Abdomen|Torso|Chest)$/;
 
 export class Rig {
   private readonly links: Link[] = [];
   private readonly bones = new Map<string, THREE.Object3D>();
+  /** The pack's feet hang from the root: each foot, its shin, the shin's end, and its turn from the shin's at rest. */
+  private readonly feet: { foot: THREE.Object3D; shin: THREE.Object3D; end: THREE.Object3D; rel: THREE.Quaternion }[] = [];
 
   /**
    * Puts the person inside `top` (under `parent`) at rest, with its pelvis under the figure's hips, and records that rest.
    * The rest is the body's own bind pose (standing straight, legs under the hips, as the figure stands) with the arms
-   * down as in the first frame of `Idle_Loop` (the idle's legs stand apart, one foot forward, and its back leans).
+   * down as in the first frame of `Idle` (the idle's legs stand apart, one foot forward, and its back leans).
    * The figure's drivers must be at rest (a new figure).
    */
   constructor(private readonly top: THREE.Object3D, parent: THREE.Object3D, readonly person: Person3D, hips: THREE.Object3D) {
     parent.add(person.root);
     person.root.traverse((o) => o instanceof THREE.Bone && this.bones.set(o.name, o));
     const bind = new Map([...this.bones.values()].map((b) => [b, [b.position.clone(), b.quaternion.clone()] as const]));
-    if (person.hold('Idle_Loop', 0)) {
-      const arms = [...this.bones.values()].filter((b) => /^upperarm_/.test(b.name)).map((b) => [b, turnIn(b, person.root, new THREE.Quaternion())] as const);
+    if (person.hold('Idle', 0)) {
+      const arms = [...this.bones.values()].filter((b) => b.name === BONES.upperArmL || b.name === BONES.upperArmR).map((b) => [b, turnIn(b, person.root, new THREE.Quaternion())] as const);
       for (const [b, [p, q]] of bind) if (!ARMS.test(b.name)) b.position.copy(p), b.quaternion.copy(q);
       // Each arm hangs as in the idle, from the standing body's shoulder.
       for (const [b, turn] of arms) b.quaternion.copy(turnIn(b.parent!, person.root, qa).invert().multiply(turn));
     }
     top.updateMatrixWorld(true);
-    const pelvis = this.bones.get('pelvis');
+    const pelvis = this.bones.get(BONES.pelvis);
     if (pelvis) {
       const p = this.at(pelvis, va), h = this.at(hips, vb);
       person.root.position.x += h.x - p.x;
       person.root.position.z += h.z - p.z;
       top.updateMatrixWorld(true);
+    }
+    for (const [name, endName] of Object.entries(SHIN_END)) {
+      const foot = this.bones.get(name), end = person.root.getObjectByName(endName), shin = end?.parent;
+      if (foot && end && shin) this.feet.push({ foot, shin, end, rel: turnIn(shin, top, new THREE.Quaternion()).invert().multiply(turnIn(foot, top, new THREE.Quaternion())) });
     }
   }
 
@@ -110,7 +116,7 @@ export class Rig {
 
   /** The middle of the body's head (the box round its skin on the Head bone) in the figure's space, as it stands now. */
   headCentre(out: THREE.Vector3): THREE.Vector3 | null {
-    const head = this.bones.get('Head');
+    const head = this.bones.get(BONES.head);
     let body: THREE.SkinnedMesh | undefined;
     this.person.root.traverse((o) => {
       if (o instanceof THREE.SkinnedMesh && o.skeleton.bones.includes(head as THREE.Bone) && (!body || o.geometry.attributes.position.count > body.geometry.attributes.position.count)) body = o;
@@ -165,9 +171,17 @@ export class Rig {
       turn.multiply(l.boneRest);
       l.bone.quaternion.copy(turnIn(l.bone.parent!, this.top, qb).invert().multiply(turn));
     }
+    // Each foot at its shin's end, turned with the shin.
+    for (const f of this.feet) {
+      turnIn(f.shin, this.top, qa).multiply(f.rel);
+      f.foot.quaternion.copy(turnIn(f.foot.parent!, this.top, qb).invert().multiply(qa));
+      f.end.updateWorldMatrix(true, false);
+      f.foot.parent!.updateWorldMatrix(true, false);
+      f.foot.position.copy(f.foot.parent!.worldToLocal(f.end.getWorldPosition(va)));
+    }
   }
 
-  /** The person's materials and skeletons (geometry is shared by the kit). */
+  /** The person's own geometry and skeleton (the material is shared by the kit). */
   dispose(): void {
     this.person.root.removeFromParent();
     this.person.dispose();

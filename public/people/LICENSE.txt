@@ -10,8 +10,6 @@ The people in this folder are built by scripts/people.mjs from packs by Quaterni
 - people.glb, the sit and talk motions (Sitting_Idle_Loop, Sitting_Talking_Loop, Idle_Talking_Loop,
   PickUp_Table), retargeted onto the packs' skeleton: Universal Animation Library[Standard],
   Unreal-Godot/UAL1_Standard.glb.
-- man.glb, woman.glb, hair.glb and moves.glb (the people before these, kept until the game stops
-  loading them): Universal Base Characters[Standard] and the same Universal Animation Library.
 
 License:
 CC0 1.0 Universal (CC0 1.0)

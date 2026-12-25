@@ -10,7 +10,7 @@ import type { Kit } from './kit';
 import type { Person3D } from './person3d';
 
 /** Which moment of which motion each picture is. */
-const AT: Record<Mood, ['Idle_Loop' | 'Idle_Talking_Loop', number]> = { rest: ['Idle_Loop', 0.6], say: ['Idle_Talking_Loop', 1.1], blink: ['Idle_Loop', 0.6] };
+const AT: Record<Mood, ['Idle' | 'Idle_Talking_Loop', number]> = { rest: ['Idle', 0.6], say: ['Idle_Talking_Loop', 1.1], blink: ['Idle', 0.6] };
 /** The bust's own lamps on top of the stage's: on the side the stage's lamp leaves dark, and all round. */
 const FILL = 0.6, SOFT = 0.2;
 /** How much of their height the eyes keep when shut. */
@@ -73,6 +73,10 @@ function eyeBoxes(geo: THREE.BufferGeometry): THREE.Box3[] {
 export function personBust(kit: Kit, L: Looks, seed: number, side: 1 | -1 = 1): Bust {
   const person = kit.person(L, seed), group = new THREE.Group(), made: { dispose(): void }[] = [];
   group.add(person.root);
+  // The body's front (+z of its own scene) in the Head bone's frame at rest, where there is no eye mesh to measure.
+  const head0 = person.root.getObjectByName('Head'), body0 = person.root.children[0];
+  person.root.updateMatrixWorld(true);
+  const restFront = head0 && body0 ? new THREE.Vector3(0, 0, 1).transformDirection(body0.matrixWorld).transformDirection(head0.matrixWorld.clone().invert()) : null;
   // The side the lamp leaves dark, as the drawn faces have it, but softer: the skin's own picture is lit already.
   const fill = new THREE.DirectionalLight(0xffe6cc, FILL), soft = new THREE.AmbientLight(0xffffff, SOFT);
   fill.position.set(-1.6, 0.6, -2);
@@ -118,6 +122,7 @@ export function personBust(kit: Kit, L: Looks, seed: number, side: 1 | -1 = 1): 
       front.set(0, 0, 1).transformDirection(toHead);
     }
   }
+  if (!front.lengthSq() && restFront) front.copy(restFront);
   // The face is lifted to look ahead, by as much at every mood: saying something, the head still moves.
   let lift = 0;
   if (head && front.lengthSq()) {

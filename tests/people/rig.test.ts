@@ -6,7 +6,7 @@ import { DEAD, newJoints, poseJoints, type PoseInput } from '../../src/game/figu
 import { ModelMaterials } from '../../src/game/itemModels';
 import { Kit } from '../../src/people/kit';
 import { setKit } from '../../src/people/kitNow';
-import { LOOKS, parts } from './kitParts';
+import { parts } from './kitParts';
 
 const KIT = new Kit(parts());
 const WORN: Look = { suit: 'suit1', helmet: 'helmet1', breath: 'breath1', jet: 'jet1', backpack: 'backpack1', boots: 'boots1', right: 'laser1', left: 'pack', belt1: 'charge' };
@@ -31,26 +31,26 @@ describe('the astronaut\'s real body', () => {
     expect(skinned).toBe(0);
   });
 
-  it('is the real man\'s body, average build, in a coverall, with the figure\'s own meshes hidden as drivers', () => {
+  it('is the pack\'s astronaut, one skinned mesh, with the figure\'s own meshes hidden as drivers', () => {
     const f = buildFigure({ suit: 'suit1' }, new ModelMaterials(), KIT), shown: THREE.Mesh[] = [];
     f.root.traverse((o) => o instanceof THREE.Mesh && o.visible && shown.push(o));
     const skinned = shown.filter((o) => o instanceof THREE.SkinnedMesh) as THREE.SkinnedMesh[];
-    expect(skinned.find((m) => m.name === 'SuperHero_Male')!.geometry).toBe(KIT.variant('man', 1).body);
-    expect(skinned.some((m) => m.geometry === KIT.variant('man', 1).cover)).toBe(true);
+    expect(skinned).toHaveLength(1);
+    expect(skinned[0].material).toBe(KIT.material);
     // The drivers' own limbs are hidden; what is left of the figure's meshes are the belt, moved onto the pelvis, and
     // the suit's bands and chest pieces, moved onto the spine.
     for (const o of [f.hips, f.torso, f.head, f.arms.right.up.pivot, f.legs.left.low.end]) for (const c of o.children) if (c instanceof THREE.Mesh) expect(c.visible).toBe(false);
-    const rest = shown.filter((o) => !(o instanceof THREE.SkinnedMesh)), onSpine = rest.filter((o) => /^spine_0[23]$/.test(o.parent!.name));
+    const rest = shown.filter((o) => !(o instanceof THREE.SkinnedMesh)), onSpine = rest.filter((o) => /^(Torso|Chest)$/.test(o.parent!.name));
     expect(onSpine.length).toBeGreaterThanOrEqual(4);
-    for (const o of rest) if (!onSpine.includes(o)) expect(o.parent!.parent).toBe(bone(f, 'pelvis'));
+    for (const o of rest) if (!onSpine.includes(o)) expect(o.parent!.parent).toBe(bone(f, 'Body'));
   });
 
-  it('puts the slim suit\'s bands round the coverall and its chest piece on the front, not inside it', () => {
+  it('puts the slim suit\'s bands round the suit and its chest piece on the front, not inside it', () => {
     const f = posed(buildFigure({ suit: 'suit1' }, new ModelMaterials(), KIT));
     let cover: THREE.SkinnedMesh | undefined;
-    f.root.traverse((o) => o instanceof THREE.SkinnedMesh && o.geometry === KIT.variant('man', 1).cover && (cover = o));
+    f.root.traverse((o) => o instanceof THREE.SkinnedMesh && (cover = o));
     const onSpine: THREE.Mesh[] = [];
-    f.root.traverse((o) => o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && /^spine_0[23]$/.test(o.parent!.name) && onSpine.push(o));
+    f.root.traverse((o) => o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && /^(Torso|Chest)$/.test(o.parent!.name) && onSpine.push(o));
     const bands = onSpine.filter((o) => o.geometry instanceof THREE.CylinderGeometry && (o.geometry as THREE.CylinderGeometry).parameters.height < 0.04);
     const chest = onSpine.find((o) => o.geometry instanceof THREE.BoxGeometry)!;
     expect(bands).toHaveLength(2);
@@ -66,7 +66,7 @@ describe('the astronaut\'s real body', () => {
 
   it('raises the arm\'s bone as far as the driver arm is raised', () => {
     const f = posed(buildFigure({ suit: 'suit1' }, new ModelMaterials(), KIT));
-    const tip = () => world(bone(f, 'lowerarm_r')).sub(world(bone(f, 'upperarm_r')));
+    const tip = () => world(bone(f, 'LowerArmR')).sub(world(bone(f, 'UpperArmR')));
     const down = tip(), j = newJoints();
     j.armR.up = Math.PI / 2;
     posed(f, j);
@@ -76,18 +76,18 @@ describe('the astronaut\'s real body', () => {
     // The forearm follows its own driver on top of the upper arm's turn.
     j.armR.fore = Math.PI / 2;
     posed(f, j);
-    const fore = world(bone(f, 'hand_r')).sub(world(bone(f, 'lowerarm_r')));
+    const fore = world(bone(f, 'WristR')).sub(world(bone(f, 'LowerArmR')));
     expect(Math.abs(deg(raised, fore) - 90)).toBeLessThan(2);
   });
 
   it('shares the torso\'s turn along the spine: half low, all of it high', () => {
     const f = posed(buildFigure({}, new ModelMaterials(), KIT)), j = newJoints();
     const turn = (name: string) => bone(f, name).getWorldQuaternion(new THREE.Quaternion());
-    const rest2 = turn('spine_02'), rest3 = turn('spine_03');
+    const rest2 = turn('Torso'), rest3 = turn('Chest');
     j.torso = 0.4;
     posed(f, j);
-    expect(turn('spine_02').angleTo(rest2)).toBeCloseTo(0.2, 3);
-    expect(turn('spine_03').angleTo(rest3)).toBeCloseTo(0.4, 3);
+    expect(turn('Torso').angleTo(rest2)).toBeCloseTo(0.2, 3);
+    expect(turn('Chest').angleTo(rest3)).toBeCloseTo(0.4, 3);
   });
 
   it('keeps the feet within 5 cm of the driver legs\' ends walking, running and jetting', () => {
@@ -96,7 +96,7 @@ describe('the astronaut\'s real body', () => {
     for (const p of [...poses, { ...STAND, onGround: false, jetting: true }, { ...STAND, onGround: false }]) {
       posed(f, poseJoints(p));
       for (const side of ['right', 'left'] as const) {
-        const end = world(f.legs[side].low.end), foot = world(bone(f, `foot_${side[0]}`));
+        const end = world(f.legs[side].low.end), foot = world(bone(f, `Foot${side === 'right' ? 'R' : 'L'}`));
         expect(foot.distanceTo(end)).toBeLessThan(0.05);
       }
     }
@@ -123,59 +123,33 @@ describe('the astronaut\'s real body', () => {
   it('keeps the spine on the pelvis lying dead (the lie is not shared out along it)', () => {
     const f = posed(buildFigure({}, new ModelMaterials(), KIT));
     const turn = (name: string) => bone(f, name).getWorldQuaternion(new THREE.Quaternion());
-    const toPelvis = (name: string) => turn('pelvis').invert().multiply(turn(name));
-    const rest2 = toPelvis('spine_02'), rest3 = toPelvis('spine_03'), pelvis = turn('pelvis');
+    const toPelvis = (name: string) => turn('Body').invert().multiply(turn(name));
+    const rest2 = toPelvis('Torso'), rest3 = toPelvis('Chest'), pelvis = turn('Body');
     posed(f, DEAD);
-    expect(turn('pelvis').angleTo(pelvis)).toBeCloseTo(Math.PI / 2, 2);
-    expect(THREE.MathUtils.radToDeg(toPelvis('spine_02').angleTo(rest2))).toBeLessThan(2);
-    expect(THREE.MathUtils.radToDeg(toPelvis('spine_03').angleTo(rest3))).toBeLessThan(2);
+    expect(turn('Body').angleTo(pelvis)).toBeCloseTo(Math.PI / 2, 2);
+    expect(THREE.MathUtils.radToDeg(toPelvis('Torso').angleTo(rest2))).toBeLessThan(2);
+    expect(THREE.MathUtils.radToDeg(toPelvis('Chest').angleTo(rest3))).toBeLessThan(2);
   });
 
-  it('frees the real body\'s skeleton and own materials with the figure', () => {
-    const f = buildFigure(WORN, new ModelMaterials(), KIT), mats = new Set<THREE.Material>(), skeletons = new Set<THREE.Skeleton>();
+  it('frees the real body\'s skeleton and own geometry with the figure, not the kit\'s shared material', () => {
+    const f = buildFigure(WORN, new ModelMaterials(), KIT), geos = new Set<THREE.BufferGeometry>(), skeletons = new Set<THREE.Skeleton>();
     f.root.traverse((o) => {
       if (!(o instanceof THREE.SkinnedMesh)) return;
-      mats.add(o.material as THREE.Material);
+      geos.add(o.geometry);
       skeletons.add(o.skeleton);
     });
     expect(skeletons.size).toBeGreaterThan(0);
     const freed = new Set<unknown>();
-    for (const mat of mats) mat.addEventListener('dispose', () => freed.add(mat));
+    for (const g of geos) g.addEventListener('dispose', () => freed.add(g));
     for (const sk of skeletons) vi.spyOn(sk, 'dispose').mockImplementation(() => void freed.add(sk));
-    const shared = KIT.variant('man', 1).body;
     let sharedFreed = false;
-    shared.addEventListener('dispose', () => (sharedFreed = true));
+    KIT.material.addEventListener('dispose', () => (sharedFreed = true));
     disposeFigure(f);
-    for (const x of [...mats, ...skeletons]) expect(freed.has(x)).toBe(true);
-    expect(sharedFreed).toBe(false); // the kit's geometry stays for the next figure
+    for (const x of [...geos, ...skeletons]) expect(freed.has(x)).toBe(true);
+    expect(sharedFreed).toBe(false); // the kit's material stays for the next figure
     let left = 0;
     f.root.traverse((o) => o instanceof THREE.SkinnedMesh && left++);
     expect(left).toBe(0);
-  });
-
-  it('gloves the astronaut\'s hands in the boots\' colour; the crowd\'s people keep bare hands', () => {
-    const f = buildFigure({ suit: 'suit1' }, new ModelMaterials(), KIT), gloves = KIT.gloves('man', 1);
-    let glove: THREE.SkinnedMesh | undefined, cover: THREE.SkinnedMesh | undefined;
-    f.root.traverse((o) => {
-      if (o instanceof THREE.SkinnedMesh && o.geometry === gloves) glove = o;
-      if (o instanceof THREE.SkinnedMesh && o.geometry === KIT.variant('man', 1).cover) cover = o;
-    });
-    expect(glove).toBeDefined();
-    expect(glove!.visible).toBe(true);
-    // The coverall's material, every glove vertex wholly in the boots' colour (the suit's trim).
-    expect(glove!.material).toBe(cover!.material);
-    const boot = gloves.attributes.boot, idx = gloves.index!;
-    expect(idx.count).toBeGreaterThan(0);
-    for (let i = 0; i < idx.count; i++) expect(boot.getX(idx.getX(i))).toBe(1);
-    // Over both hands, a little out from the skin.
-    posed(f);
-    const box = new THREE.Box3(), v = new THREE.Vector3();
-    for (let i = 0; i < idx.count; i++) box.expandByPoint(glove!.getVertexPosition(idx.getX(i), v).applyMatrix4(glove!.matrixWorld));
-    for (const side of ['r', 'l']) expect(box.containsPoint(world(bone(f, `hand_${side}`)).add(new THREE.Vector3(0, -0.08, 0)))).toBe(true);
-    const crowd = KIT.person({ ...LOOKS }, 1);
-    crowd.root.traverse((o) => o instanceof THREE.SkinnedMesh && expect(o.geometry).not.toBe(KIT.gloves(LOOKS.body, 0)));
-    crowd.root.traverse((o) => o instanceof THREE.SkinnedMesh && expect(o.geometry).not.toBe(KIT.gloves(LOOKS.body, 1)));
-    crowd.root.traverse((o) => o instanceof THREE.SkinnedMesh && expect(o.geometry).not.toBe(KIT.gloves(LOOKS.body, 2)));
   });
 
   it('hangs held items on the hands and the helmet on the head, keeping the muzzle and the packs', () => {
@@ -186,18 +160,18 @@ describe('the astronaut\'s real body', () => {
       return x?.name;
     };
     expect(f.muzzle).not.toBeNull();
-    expect(parentBone(f.muzzle!)).toBe('hand_r');
+    expect(parentBone(f.muzzle!)).toBe('WristR');
     const helmet = bone(f, 'Head').children.find((c) => !(c instanceof THREE.Bone));
     expect(helmet).toBeDefined();
     // At the hand, not at the driver's.
-    const hand = world(bone(f, 'hand_r')), laser = f.muzzle!.parent!;
+    const hand = world(bone(f, 'WristR')), laser = f.muzzle!.parent!;
     let item: THREE.Object3D = laser;
-    while (item.parent !== bone(f, 'hand_r')) item = item.parent!;
+    while (item.parent !== bone(f, 'WristR')) item = item.parent!;
     expect(world(item).distanceTo(hand)).toBeLessThan(0.1);
     // The breathing pack and the jetpack (with its flames) on the upper back, the backpack on the pelvis; all drawn.
     expect(f.flames).toHaveLength(2);
-    for (const fl of f.flames) expect(parentBone(fl)).toBe('spine_03');
-    for (const [slot, name] of [['breath', 'spine_03'], ['jet', 'spine_03'], ['backpack', 'pelvis']]) {
+    for (const fl of f.flames) expect(parentBone(fl)).toBe('Chest');
+    for (const [slot, name] of [['breath', 'Chest'], ['jet', 'Chest'], ['backpack', 'Body']]) {
       const o = f.root.getObjectByName(`worn:${slot}`)!;
       expect(parentBone(o), slot).toBe(name);
       const drawn: THREE.Mesh[] = [];
@@ -209,12 +183,12 @@ describe('the astronaut\'s real body', () => {
   it('fits the belt round the hips on the pelvis, so it walks with them', () => {
     const f = buildFigure(WORN, new ModelMaterials(), KIT), belt = f.anchors.belt1.obj;
     let cover: THREE.SkinnedMesh | undefined;
-    f.root.traverse((o) => o instanceof THREE.SkinnedMesh && o.geometry === KIT.variant('man', 1).cover && (cover = o));
-    expect(belt.parent).toBe(bone(f, 'pelvis'));
+    f.root.traverse((o) => o instanceof THREE.SkinnedMesh && (cover = o));
+    expect(belt.parent).toBe(bone(f, 'Body'));
     // Round the coverall: its ring clear of the cloth at its height, out to the sides and front and back.
     posed(f);
     const ring = belt.children.find((c) => c instanceof THREE.Mesh && c.geometry instanceof THREE.TorusGeometry)!;
-    const b = new THREE.Box3().setFromObject(ring), hips = f.rig!.torsoAt(cover!, world(belt).y, /^(pelvis|spine_0\d|thigh_[lr])$/)!;
+    const b = new THREE.Box3().setFromObject(ring), hips = f.rig!.torsoAt(cover!, world(belt).y, /^(Body|Hips|Abdomen|Torso|Chest|UpperLeg[LR])$/)!;
     expect(b.min.x).toBeLessThan(hips.min.x);
     expect(b.max.x).toBeGreaterThan(hips.max.x);
     expect(b.min.z).toBeLessThan(hips.min.z);
@@ -223,7 +197,7 @@ describe('the astronaut\'s real body', () => {
     // Walking and running, the belt's centre stays within 3 cm of the pelvis bone.
     for (const phase of [0, 0.2, 0.45, 0.7, 0.9]) for (const speed of [1.4, 4]) {
       posed(f, poseJoints({ ...STAND, phase, speed }));
-      expect(world(belt).distanceTo(world(bone(f, 'pelvis')))).toBeLessThan(0.03);
+      expect(world(belt).distanceTo(world(bone(f, 'Body')))).toBeLessThan(0.03);
     }
   });
 
@@ -251,20 +225,20 @@ describe('the astronaut\'s real body', () => {
   it('is culled by a sphere round the whole body, however it stands or lies', () => {
     const f = buildFigure(WORN, new ModelMaterials(), KIT), parts: THREE.SkinnedMesh[] = [];
     f.root.traverse((o) => o instanceof THREE.SkinnedMesh && parts.push(o));
-    expect(parts.length).toBeGreaterThanOrEqual(3); // body, coverall, gloves
+    expect(parts).toHaveLength(1); // the suit, one mesh
     for (const j of [newJoints(), poseJoints({ ...STAND, right: true, firing: true }), poseJoints({ ...STAND, onGround: false, jetting: true }), DEAD]) {
       posed(f, j);
       for (const m of parts) {
         expect(m.frustumCulled).toBe(true);
         const s = m.boundingSphere!.clone().applyMatrix4(m.matrixWorld);
-        for (const name of ['Head', 'hand_r', 'hand_l', 'foot_l', 'ball_r']) expect(s.containsPoint(world(bone(f, name))), name).toBe(true);
+        for (const name of ['Head', 'WristR', 'WristL', 'FootL', 'FootR']) expect(s.containsPoint(world(bone(f, name))), name).toBe(true);
       }
     }
   });
 
   it('lies the real body down with the figure', () => {
     const f = posed(buildFigure(WORN, new ModelMaterials(), KIT), DEAD);
-    for (const name of ['pelvis', 'Head', 'hand_r', 'foot_l']) expect(world(bone(f, name)).y, name).toBeLessThan(0.6);
+    for (const name of ['Body', 'Head', 'WristR', 'FootL']) expect(world(bone(f, name)).y, name).toBeLessThan(0.6);
   });
 
   it('reads the kit when built: none until it is set, the real body after', () => {

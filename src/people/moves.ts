@@ -1,8 +1,8 @@
 /** Which recorded motion a person shows, and the fading from one to the next. Logic only: no three objects. */
 import { doingOf, type Person } from '../game/crowd';
 
-/** The clips in moves.glb. */
-export const MOVES = ['Idle_Loop', 'Idle_Talking_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sitting_Idle_Loop', 'Sitting_Talking_Loop', 'Interact', 'PickUp_Table', 'Death01'] as const;
+/** The clips in people.glb (each body's: the women's are stored as `w:<name>`). */
+export const MOVES = ['Idle', 'Idle_Neutral', 'Idle_Talking_Loop', 'Walk', 'Run', 'Sitting_Idle_Loop', 'Sitting_Talking_Loop', 'Interact', 'PickUp_Table', 'Death', 'Wave'] as const;
 export type Move = (typeof MOVES)[number];
 
 /** m/s above which they are walking. */
@@ -15,10 +15,17 @@ const FADE = 0.3;
 /** The standing motion and the sitting one for a person now, how much they sit (0..1), how fast the walk plays, and how much the chest bends. */
 export interface MoveChoice { stand: Move; sit: Move; sat: number; rate: number; lean: number }
 
-/** `walkSpeed` is the walk clip's own speed, m/s. */
-export function chooseMove(p: Pick<Person, 'speed' | 'sat' | 'talks' | 'there' | 'spot'>, walkSpeed: number): MoveChoice {
+/** A person's idle by their seed: the pack's `Idle` for some, `Idle_Neutral` for the others. */
+export function idleOf(seed: number): Move {
+  let h = Math.imul((seed | 0) ^ 0x51ed27, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  return ((h ^ (h >>> 13)) >>> 0) % 2 ? 'Idle_Neutral' : 'Idle';
+}
+
+/** `walkSpeed` is the walk clip's own speed, m/s; `seed` picks the idle. */
+export function chooseMove(p: Pick<Person, 'speed' | 'sat' | 'talks' | 'there' | 'spot'>, walkSpeed: number, seed = 0): MoveChoice {
   const walking = p.speed > WALKING, doing = walking ? 'walk' : doingOf(p);
-  const stand: Move = walking ? 'Walk_Loop' : doing === 'work' ? 'Interact' : doing !== 'lean' && p.talks ? 'Idle_Talking_Loop' : 'Idle_Loop';
+  const stand: Move = walking ? 'Walk' : doing === 'work' ? 'Interact' : doing !== 'lean' && p.talks ? 'Idle_Talking_Loop' : idleOf(seed);
   return {
     stand,
     sit: p.talks ? 'Sitting_Talking_Loop' : 'Sitting_Idle_Loop',

@@ -1,5 +1,5 @@
 /** The built people file in public/people/ (made by `npm run people`), read from disk with gltf-transform, no loader. */
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Document, type Node, NodeIO } from '@gltf-transform/core';
@@ -145,9 +145,9 @@ describe('people.glb', () => {
     }
   });
 
-  it('is at most 3 MB with its licence and manifest, and the manifest tells the truth', () => {
-    const files = ['people.glb', 'LICENSE.txt', 'files.json'];
-    const total = files.reduce((sum, f) => sum + statSync(join(DIR, f)).size, 0);
+  it('is at most 3 MB, every file in the folder, and the manifest tells the truth', () => {
+    expect(readdirSync(DIR).sort()).toEqual(['LICENSE.txt', 'files.json', 'people.glb']);
+    const total = readdirSync(DIR).reduce((sum, f) => sum + statSync(join(DIR, f)).size, 0);
     expect(total).toBeLessThanOrEqual(3 * 1024 * 1024);
     const manifest: { file: string; bytes: number }[] = JSON.parse(readFileSync(join(DIR, 'files.json'), 'utf8'));
     expect(manifest.map((m) => m.file)).toEqual(['people.glb', 'LICENSE.txt']);
@@ -160,5 +160,7 @@ describe('people.glb', () => {
       'CC0', 'https://quaternius.com/packs/ultimatemodularcharacters.html', 'https://quaternius.com/packs/ultimatemodularwomen.html',
       'poly.pizza/bundle/Ultimate-Modular-Men-Pack', 'poly.pizza/bundle/Ultimate-Modular-Women-Pack', 'UAL1_Standard.glb',
     ]) expect(text).toContain(s);
+    // Nothing of the people before these is left to credit.
+    expect(text).not.toMatch(/man\.glb|moves\.glb/);
   });
 });

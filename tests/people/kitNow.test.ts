@@ -32,8 +32,10 @@ describe('a failure on the real people\'s arrival', () => {
     const real = new Kit(parts());
     const look: Look = { suit: 'suit1', helmet: 'helmet1', right: 'laser1', breath: 'breath1', backpack: 'backpack1', boots: 'boots1' };
     // A person made, then the kit failing: the person must not be left behind; and a kit failing at once.
-    const late = Object.assign(Object.create(Kit.prototype) as Kit, { person: real.person.bind(real), variant: () => { throw new Error('no variant'); } });
-    const early = Object.assign(Object.create(Kit.prototype) as Kit, { person: () => { throw new Error('no person'); } });
+    const late = Object.assign(Object.create(Kit.prototype) as Kit, {
+      astronaut: (tier: 0 | 1 | 2 | 3) => Object.assign(real.astronaut(tier), { hold: () => { throw new Error('no motion'); } }),
+    });
+    const early = Object.assign(Object.create(Kit.prototype) as Kit, { astronaut: () => { throw new Error('no astronaut'); } });
     for (const kit of [late, early]) {
       const f = buildFigure(look, new ModelMaterials(), kit);
       expect(f.rig).toBeUndefined();

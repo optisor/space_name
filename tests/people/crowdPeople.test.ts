@@ -8,7 +8,7 @@ import { Kit } from '../../src/people/kit';
 import { plan } from '../game/crowdWorld';
 import { parts } from './kitParts';
 
-/** A kit with all six variants made. */
+/** A kit with both bodies measured. */
 function warmKit(): Kit {
   const k = new Kit(parts());
   while (k.warm());
@@ -93,9 +93,9 @@ describe('the crowd, real', () => {
   });
 
   it('puts a sitting person\'s hips where the spot is, not their feet', () => {
-    // A sitting motion that puts the pelvis 0.3 m behind the feet (the body faces +z in its own scene).
-    const P = parts(), sit = new THREE.AnimationClip('Sitting_Idle_Loop', 1, [new THREE.VectorKeyframeTrack('pelvis.position', [0, 1], [0, 0.5, -0.3, 0, 0.5, -0.3])]);
-    const k = new Kit({ ...P, clips: [...P.clips, sit] });
+    // A sitting motion that puts the hips 0.3 m behind the feet (the body faces +z in its own scene).
+    const P = parts(), sit = new THREE.AnimationClip('Sitting_Idle_Loop', 1, [new THREE.VectorKeyframeTrack('Body.position', [0, 1], [0, 0.5, -0.3, 0, 0.5, -0.3])]);
+    const k = new Kit({ ...P, clips: [...P.clips.filter((c) => !c.name.endsWith('Sitting_Idle_Loop')), sit, new THREE.AnimationClip(`w:${sit.name}`, sit.duration, sit.tracks)] });
     while (k.warm());
     const [p] = crowd(), c = new CrowdPeople(k, new THREE.Texture());
     p.spot = SPOTS.find((s) => s.seat === 0.79)!;
@@ -105,7 +105,7 @@ describe('the crowd, real', () => {
     const who = c.personOf(p.n)!;
     expect(who.back).toBeGreaterThan(0.2);
     who.root.updateMatrixWorld(true);
-    const hips = who.root.getObjectByName('pelvis')!.getWorldPosition(new THREE.Vector3()), f = frameAt(plan, p);
+    const hips = who.root.getObjectByName('Body')!.getWorldPosition(new THREE.Vector3()), f = frameAt(plan, p);
     // Along the floor (its x, round the ring, and z, across it) at the spot's place; only lifted off it.
     expect((hips.x - f.x) * Math.cos(f.a) + (hips.y - f.y) * Math.sin(f.a)).toBeCloseTo(0, 2);
     expect(hips.z).toBeCloseTo(p.z, 2);

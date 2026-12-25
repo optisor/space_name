@@ -1,16 +1,19 @@
-/** One real person: a skinned copy of a body with its own colours and clothes, and a mixer that plays its motions. */
+/** One person: their own skinned mesh on their own copy of the skeleton, and a mixer that plays their motions. */
 import * as THREE from 'three';
+import { BONES } from './bones';
 import { Fades, MOVES, type Move, type MoveChoice } from './moves';
 
-/** Something worn that comes off while sitting deeper than `hideSat` (a long coat). */
+/** Something worn that comes off while sitting deeper than `hideSat` (an apron's skirt). */
 export interface Worn { mesh: THREE.Object3D; hideSat: number }
 export interface PersonParts {
   /** The body's copy, feet at y 0, facing +z. */
   scene: THREE.Group;
   clips: readonly THREE.AnimationClip[];
-  /** Made for this person: disposed with them. */
+  /** Made for this person: disposed with them (none when the material is shared). */
   materials: THREE.Material[];
-  /** Made for this person (the body's, and the hair's and beard's): disposed with them. */
+  /** Made for this person (their merged mesh, with its colours, and what they wear): disposed with them. */
+  geometries: THREE.BufferGeometry[];
+  /** Made for this person: disposed with them. */
   skeletons: THREE.Skeleton[];
   seat: number;
   /** m the sitting motion puts the hips behind where the feet stand (times `tall`). */
@@ -36,7 +39,7 @@ export class Person3D {
   /** Feet at y 0, facing −z (as the game's figures do). */
   readonly root = new THREE.Group();
   readonly mixer: THREE.AnimationMixer;
-  /** Height of the sitting motion's seat above the feet, m (measured once per body and build, times `tall`). */
+  /** Height of the sitting motion's seat above the feet, m (measured once per body, times `tall`). */
   readonly seat: number;
   /** How far the sitting motion puts the hips behind the root, m (times `tall`): whoever places them on a seat moves them forward by it. */
   readonly back: number;
@@ -48,9 +51,11 @@ export class Person3D {
   /** The walk's last rate, kept while it fades out. */
   private walkRate = 1;
   private readonly materials: THREE.Material[];
+  private readonly geometries: THREE.BufferGeometry[];
   private readonly skeletons: THREE.Skeleton[];
   private readonly worn: Worn[];
-  private readonly seed: number;
+  /** What their parts, colours and idle were chosen by. */
+  readonly seed: number;
   private readonly head?: THREE.Object3D;
   private readonly neck?: THREE.Object3D;
   private readonly chest?: THREE.Object3D;
@@ -69,12 +74,13 @@ export class Person3D {
     this.seat = p.seat;
     this.back = p.back;
     this.materials = p.materials;
+    this.geometries = p.geometries;
     this.skeletons = p.skeletons;
     this.worn = p.worn;
     this.seed = p.seed;
-    this.head = this.body.getObjectByName('Head');
-    this.neck = this.body.getObjectByName('neck_01');
-    this.chest = this.body.getObjectByName('spine_02');
+    this.head = this.body.getObjectByName(BONES.head);
+    this.neck = this.body.getObjectByName(BONES.neck);
+    this.chest = this.body.getObjectByName(BONES.spine2);
     for (const o of [this.head, this.neck, this.chest]) if (o) this.turned.set(o, new THREE.Quaternion());
     this.cullWhole();
   }
@@ -94,10 +100,12 @@ export class Person3D {
       if (w > r) [big, r] = [m, w];
     }
     if (!big) return;
-    // Round the body's sphere in its bind pose and every bone (the hands and feet, wherever the skin reaches), a little
-    // larger, about their middle.
-    const whole = new THREE.Sphere(big.geometry.boundingSphere!.center.clone().applyMatrix4(big.matrixWorld), r), inv = new THREE.Matrix4();
-    this.root.traverse((o) => o instanceof THREE.Bone && whole.expandByPoint(o.getWorldPosition(new THREE.Vector3())));
+    // Round every joint and the skeleton's leaf ends (the top of the head, the fingertips: wherever the skin reaches),
+    // a little larger, about their middle. The skin's own sphere is in its bind space, which need not be the mesh's.
+    const whole = new THREE.Sphere(), inv = new THREE.Matrix4();
+    whole.makeEmpty();
+    this.body.traverse((o) => !(o instanceof THREE.Mesh) && o !== this.body && whole.expandByPoint(o.getWorldPosition(new THREE.Vector3())));
+    if (whole.isEmpty()) whole.set(big.geometry.boundingSphere!.center.clone().applyMatrix4(big.matrixWorld), r);
     for (const m of parts) {
       inv.copy(m.matrixWorld).invert();
       m.boundingSphere = new THREE.Sphere(whole.center.clone().applyMatrix4(inv), (whole.radius * 1.15) / m.matrixWorld.getMaxScaleOnAxis());
@@ -125,7 +133,7 @@ export class Person3D {
     this.untwist();
     this.standing.step(dt, new Map([[c.stand, 1]]));
     this.sitting.step(dt, new Map([[c.sit, 1]]));
-    if (c.stand === 'Walk_Loop') this.walkRate = c.rate;
+    if (c.stand === 'Walk') this.walkRate = c.rate;
     for (const [m, w] of this.standing.weights) this.weigh(m, w * (1 - c.sat));
     for (const [m, w] of this.sitting.weights) this.weigh(m, w * c.sat);
     for (const w of this.worn) w.mesh.visible = c.sat <= w.hideSat;
@@ -139,9 +147,11 @@ export class Person3D {
   hold(m: Move, t: number): boolean {
     const clip = this.clips.get(m);
     if (!clip) return false;
+    // The turns come off first: stopping puts a bone no longer played back to its rest, and a turn taken off after
+    // that would be left on it the other way.
+    this.untwist();
     this.mixer.stopAllAction();
     this.actions.clear();
-    this.untwist();
     const a = this.mixer.clipAction(clip);
     a.reset().setEffectiveWeight(1).play();
     a.time = t % clip.duration;
@@ -170,7 +180,7 @@ export class Person3D {
     const a = this.action(m);
     if (!a) return;
     a.setEffectiveWeight(w);
-    a.timeScale = m === 'Walk_Loop' ? this.walkRate : 1;
+    a.timeScale = m === 'Walk' ? this.walkRate : 1;
   }
 
   /** Turns a bone by `angle` about an axis of the body (its own frame: up, or the side), and keeps the turn to take off. */
@@ -183,10 +193,11 @@ export class Person3D {
     bone.quaternion.premultiply(d);
   }
 
-  /** Materials and skeletons only: geometry is shared. */
+  /** Their own geometry, materials and skeleton (a shared material stays). */
   dispose(): void {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.body);
+    for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
     for (const s of this.skeletons) s.dispose();
   }
