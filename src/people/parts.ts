@@ -37,12 +37,29 @@ const hat = (p: Part): boolean => has(p, /^(Worker_Yellow|Beige)$/);
 /** The straw hat's band is red, so under it those other names are not hair. */
 const hairy = (p: Part): boolean => has(p, /^Hair(_|$)/) || (!has(p, /^Beige$/) && has(p, /^(DarkBrown|Red|Red_Dark|Pink)$/));
 
-/** The heads that suit these looks: the style's, or every head when none fits; of those, the moustached for a beard. */
+/**
+ * The heads that suit these looks: the style's (bald: neither hair nor hat), or every head when none fits; of those, the
+ * moustached for a beard, and for a bald man without one the clean-shaven.
+ */
 function headsFor(heads: Part[], looks: Looks): Part[] {
-  const styled = heads.filter(looks.style === 'bald' ? (p) => !hairy(p) : looks.style === 'cap' ? hat : (p) => hairy(p) && !hat(p));
-  const fit = styled.length ? styled : heads;
-  const bearded = looks.beard ? fit.filter((p) => has(p, /^Moustache$/)) : [];
+  const bald = looks.style === 'bald', styled = heads.filter(bald ? (p) => !hairy(p) && !hat(p) : looks.style === 'cap' ? hat : (p) => hairy(p) && !hat(p));
+  const fit = styled.length ? styled : heads, moustache = (p: Part) => has(p, /^Moustache$/);
+  const bearded = looks.beard ? fit.filter(moustache) : bald ? fit.filter((p) => !moustache(p)) : [];
   return bearded.length ? bearded : fit;
+}
+
+/**
+ * The men's bald heads, which the pack has none of (its Worker and Farmer are cut off under their hats, and the Worker's
+ * `Eyebrows` are his cropped hair too): the Business Man's whole skull, eyes and brows without his hair, `m:Bald:Head`;
+ * and for a beard `m:Bald Beard:Head`, the same with the Worker's moustache (made on the same face). Each only where
+ * its heads are.
+ */
+export function baldHeads(parts: readonly Part[]): Part[] {
+  const of = (name: string, re: RegExp) => parts.find((p) => p.name === name)?.prims.filter((q) => re.test(q.material)) ?? [];
+  const bald = of('m:Business Man:Head', /^(Skin|Eyebrows|Eye)$/), moustache = of('m:Worker:Head', /^Moustache$/);
+  if (!bald.some((q) => q.material === 'Skin')) return [];
+  const head = (name: string, prims: PartPrim[]): Part => ({ name, body: 'man', kind: 'head', prims });
+  return [head('m:Bald:Head', bald), ...(moustache.length ? [head('m:Bald Beard:Head', [...bald, ...moustache])] : [])];
 }
 
 /** What sets the parts' draws apart from each other and from other hashes of the same seed. */

@@ -9,7 +9,7 @@ import type { Looks } from '../data/people';
 import { glassesPieces } from '../game/faces';
 import { SUIT_LOOKS } from '../game/itemModels';
 import { BONES, boneShare } from './bones';
-import { choose, colours, gloves, merge, partFrom, partSet, type Body, type Part, type PartKind, type PartPrim, type PartSet } from './parts';
+import { baldHeads, choose, colours, gloves, merge, partFrom, partSet, type Body, type Part, type PartKind, type PartPrim, type PartSet } from './parts';
 import { Person3D, type Worn } from './person3d';
 
 export interface KitParts {
@@ -311,6 +311,10 @@ export class Kit {
       const body: Body = name.startsWith('w:') ? 'woman' : 'man';
       if (!skins[body]) o.traverse((m) => !skins[body] && m instanceof THREE.SkinnedMesh && (skins[body] = m));
     });
+    for (const head of baldHeads(all)) {
+      all.push(head);
+      this.byName.set(head.name, head);
+    }
     this.set = partSet(all);
     const restOf = (body: Body): Map<string, Rest> | null => {
       const r = (armature.userData.rest as Record<string, Record<string, Rest>> | undefined)?.[body];

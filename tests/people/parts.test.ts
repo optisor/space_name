@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { type Looks } from '../../src/data/people';
-import { choose, colours, gloves, GLOVES, merge, partFrom, partSet, type Part, type PartPrim } from '../../src/people/parts';
+import { baldHeads, choose, colours, gloves, GLOVES, merge, partFrom, partSet, type Part, type PartPrim } from '../../src/people/parts';
 
 /** A primitive of `triangles` triangles in the pack's colour, with its own vertices, bound to one joint. */
 function prim(material: string, colour: number, triangles = 2, joint = 1): PartPrim {
@@ -48,7 +48,7 @@ describe('partFrom and partSet', () => {
 
 describe('choose', () => {
   it('meets the hair style where a head fits', () => {
-    expect(headsFor({ style: 'bald' })).toEqual(['m:Farmer:Head', 'm:Smooth:Head', 'm:Worker:Head']);
+    expect(headsFor({ style: 'bald' })).toEqual(['m:Smooth:Head']);
     expect(headsFor({ style: 'cap' })).toEqual(['m:Farmer:Head', 'm:Worker:Head']);
     for (const style of ['short', 'long', 'bun', 'curly'] as const) expect(headsFor({ style })).toEqual(['m:Casual:Head', 'm:Punk:Head']);
     expect(headsFor({ body: 'woman', style: 'long' })).toEqual(['w:Red:Head', 'w:Suit:Head']);
@@ -58,6 +58,15 @@ describe('choose', () => {
   it('counts a beard only among the heads of the style', () => {
     expect(headsFor({ style: 'long', beard: 1 })).toEqual(['m:Casual:Head', 'm:Punk:Head']);
     expect(headsFor({ style: 'cap', beard: 1 })).toEqual(['m:Worker:Head']);
+  });
+
+  it('never takes a hat for bald, bearded or not: a bald head, with a moustache for a beard and without one for none', () => {
+    expect(headsFor({ style: 'bald', beard: 2 })).toEqual(['m:Smooth:Head']);
+    const heads = [...HEADS, head('m:Business Man', 'Hair', 'Eyebrows', 'Eye')], set = partSet([...heads, ...baldHeads(heads), ...rest]), of = (looks: Partial<Looks>) => [...new Set(SEEDS.map((s) => choose(set, { ...L, ...looks }, s).head.name))].sort();
+    expect(of({ style: 'bald', beard: 2 })).toEqual(['m:Bald Beard:Head']);
+    expect(of({ style: 'bald', beard: 1 })).toEqual(['m:Bald Beard:Head']);
+    expect(of({ style: 'bald' })).toEqual(['m:Bald:Head', 'm:Smooth:Head']);
+    expect(of({ style: 'cap', beard: 1 })).toEqual(['m:Worker:Head']);
   });
 
   it('takes any head of the body when none fits', () => {
@@ -199,5 +208,23 @@ describe('gloves', () => {
     expect(gloves(legs, BONES)).toBe(legs);
     const suit = part('a:Astronaut:Body', spread('SciFi_Main', [40, 10, 200, 0]));
     expect(gloves(suit, BONES)).toBe(suit);
+  });
+});
+
+describe('baldHeads', () => {
+  const business = part('m:Business Man:Head', prim('Skin', 1, 40), prim('Hair', 2, 90), prim('Eyebrows', 3, 2), prim('Eye', 4, 2));
+  const worker = part('m:Worker:Head', prim('Worker_Yellow', 5, 30), prim('Skin', 1, 30), prim('Eyebrows', 3, 16), prim('Eye', 4, 2), prim('Moustache', 6, 12));
+
+  it("makes a man's bald head of the Business Man's whole skull without his hair, and one with the Worker's moustache, not his cropped hair", () => {
+    const [bald, beard] = baldHeads([business, worker]);
+    expect(bald).toMatchObject({ name: 'm:Bald:Head', body: 'man', kind: 'head' });
+    expect(bald.prims).toEqual([business.prims[0], business.prims[2], business.prims[3]]);
+    expect(beard.name).toBe('m:Bald Beard:Head');
+    expect(beard.prims).toEqual([business.prims[0], business.prims[2], business.prims[3], worker.prims[4]]);
+  });
+
+  it('makes none without the heads it is made of', () => {
+    expect(baldHeads([worker])).toEqual([]);
+    expect(baldHeads([business]).map((p) => p.name)).toEqual(['m:Bald:Head']);
   });
 });

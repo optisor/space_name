@@ -122,4 +122,22 @@ describe('the kit on people.glb', () => {
     const gloves = prims.filter((q) => q.material !== 'Brown' && q.material.startsWith('Brown'));
     expect(gloves.map((q) => map.get(q.material))).toEqual([0x6a5a39]);
   });
+
+  it('gives Oskar and every bald man a bald head, no hat: with a moustache for a beard; Tomas keeps his hard hat', () => {
+    const named = (id: string) => NAMED.find((n) => n.id === id)!.looks, mats = (p: { prims: readonly { material: string }[] }) => p.prims.map((q) => q.material);
+    const oskar = kit.partsOf(named('oskar'), 1).head;
+    expect(oskar.name).not.toBe('m:Worker:Head');
+    expect(mats(oskar)).toContain('Moustache');
+    expect(mats(oskar)).not.toContain('Hair');
+    expect(kit.partsOf(named('tomas'), 1).head.name).toBe('m:Worker:Head');
+    for (let seed = 0; seed < 40; seed++) {
+      const bearded = mats(kit.partsOf({ ...LOOKS, style: 'bald', beard: 2 }, seed).head), plain = mats(kit.partsOf({ ...LOOKS, style: 'bald' }, seed).head);
+      for (const m of [bearded, plain]) for (const hat of ['Worker_Yellow', 'Beige', 'Hair']) expect(m).not.toContain(hat);
+      expect(bearded).toContain('Moustache');
+      expect(plain).not.toContain('Moustache');
+    }
+    const p = kit.person(named('oskar'), 1);
+    expect(mesh(p).geometry.attributes.position.count).toBeGreaterThan(1000);
+    p.dispose();
+  });
 });
