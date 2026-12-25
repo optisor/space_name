@@ -1,6 +1,6 @@
 /** One real person: a skinned copy of a body with its own colours and clothes, and a mixer that plays its motions. */
 import * as THREE from 'three';
-import { Fades, type Move, type MoveChoice } from './moves';
+import { Fades, MOVES, type Move, type MoveChoice } from './moves';
 
 /** Something worn that comes off while sitting deeper than `hideSat` (a long coat). */
 export interface Worn { mesh: THREE.Object3D; hideSat: number }
@@ -10,6 +10,8 @@ export interface PersonParts {
   clips: readonly THREE.AnimationClip[];
   /** Made for this person: disposed with them. */
   materials: THREE.Material[];
+  /** Made for this person (the body's, and the hair's and beard's): disposed with them. */
+  skeletons: THREE.Skeleton[];
   seat: number;
   /** m the body is raised (before `tall`) so its soles stand on y 0. */
   lift: number;
@@ -42,6 +44,7 @@ export class Person3D {
   /** The walk's last rate, kept while it fades out. */
   private walkRate = 1;
   private readonly materials: THREE.Material[];
+  private readonly skeletons: THREE.Skeleton[];
   private readonly worn: Worn[];
   private readonly seed: number;
   private readonly head?: THREE.Object3D;
@@ -61,6 +64,7 @@ export class Person3D {
     this.clips = new Map(p.clips.map((c) => [c.name, c]));
     this.seat = p.seat;
     this.materials = p.materials;
+    this.skeletons = p.skeletons;
     this.worn = p.worn;
     this.seed = p.seed;
     this.head = this.body.getObjectByName('Head');
@@ -77,7 +81,7 @@ export class Person3D {
       if (!clip) return undefined;
       a = this.mixer.clipAction(clip);
       a.play();
-      a.time = hash(this.seed, this.actions.size) * clip.duration;
+      a.time = hash(this.seed, MOVES.indexOf(m)) * clip.duration;
       this.actions.set(m, a);
     }
     return a;
@@ -85,13 +89,14 @@ export class Person3D {
 
   /** Plays the choice (fades inside), turns head/neck by `head`, bends the chest by `lean`. */
   pose(c: MoveChoice, head: number, dt: number): void {
+    // Back to rest first, so a new action never takes a turned bone for its starting state.
+    for (const [o, rest] of this.rest) o.quaternion.copy(rest);
     this.standing.step(dt, new Map([[c.stand, 1]]));
     this.sitting.step(dt, new Map([[c.sit, 1]]));
     if (c.stand === 'Walk_Loop') this.walkRate = c.rate;
     for (const [m, w] of this.standing.weights) this.weigh(m, w * (1 - c.sat));
     for (const [m, w] of this.sitting.weights) this.weigh(m, w * c.sat);
     for (const w of this.worn) w.mesh.visible = c.sat <= w.hideSat;
-    for (const [o, rest] of this.rest) o.quaternion.copy(rest);
     this.mixer.update(dt);
     if (this.chest && c.lean) this.turn(this.chest, SIDE, c.lean);
     if (this.neck && head) this.turn(this.neck, UP, head * 0.25);
@@ -114,10 +119,11 @@ export class Person3D {
     bone.quaternion.premultiply(qi.multiply(r).multiply(q));
   }
 
-  /** Materials only: geometry is shared. */
+  /** Materials and skeletons only: geometry is shared. */
   dispose(): void {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.body);
     for (const m of this.materials) m.dispose();
+    for (const s of this.skeletons) s.dispose();
   }
 }

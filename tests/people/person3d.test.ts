@@ -146,14 +146,20 @@ describe('the kit and a person', () => {
   });
 
   it('disposes its own materials but not the shared geometry', () => {
-    const p = kit.person({ ...LOOKS, apron: 0x474e5a, coat: true, glasses: true, style: 'cap' }, 1), gone = new Set<unknown>();
+    const p = kit.person({ ...LOOKS, apron: 0x474e5a, coat: true, glasses: true }, 1), gone = new Set<unknown>();
     const geos = new Set(meshes(p).map((m) => m.geometry));
     for (const g of geos) g.addEventListener('dispose', () => gone.add(g));
-    const mats = materials(p);
+    const mats = materials(p), skeletons = new Set(meshes(p).map((m) => m.skeleton));
     for (const m of mats) m.addEventListener('dispose', () => gone.add(m));
+    // A skeleton that has been drawn holds a bone texture, freed only by its dispose.
+    for (const k of skeletons) k.boneTexture = new THREE.DataTexture(new Float32Array(4), 1, 1);
+    const textures = [...skeletons].map((k) => k.boneTexture!);
+    for (const t of textures) t.addEventListener('dispose', () => gone.add(t));
     p.dispose();
     for (const m of mats) expect(gone.has(m)).toBe(true);
     for (const g of geos) expect(gone.has(g)).toBe(false);
+    expect(skeletons.size).toBeGreaterThanOrEqual(2);
+    for (const t of textures) expect(gone.has(t)).toBe(true);
   });
 
   it('faces −z, as the game\'s figures do', () => {
@@ -161,6 +167,20 @@ describe('the kit and a person', () => {
     p.root.updateMatrixWorld(true);
     const nose = p.root.getObjectByName('nose')!.getWorldPosition(new THREE.Vector3()), head = p.root.getObjectByName('Head')!.getWorldPosition(new THREE.Vector3());
     expect(nose.z).toBeLessThan(head.z - 0.05);
+  });
+
+  it('turns the head by the same angle frame after frame, not more and more', () => {
+    const p = kit.person(LOOKS, 1), angle = () => {
+      p.root.updateMatrixWorld(true);
+      const nose = p.root.getObjectByName('nose')!.getWorldPosition(new THREE.Vector3()), head = p.root.getObjectByName('Head')!.getWorldPosition(new THREE.Vector3());
+      return Math.atan2(-(nose.x - head.x), -(nose.z - head.z));
+    };
+    p.pose(choice('Idle_Loop'), 0.5, 0.016);
+    const first = angle();
+    p.pose(choice('Idle_Loop'), 0.5, 0.016);
+    p.pose(choice('Idle_Loop'), 0.5, 0.016);
+    expect(first).toBeCloseTo(0.5, 2);
+    expect(angle()).toBeCloseTo(first, 5);
   });
 
   it('turns the head toward who they talk to', () => {

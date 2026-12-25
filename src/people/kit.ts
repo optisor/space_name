@@ -413,7 +413,7 @@ export class Kit {
     const B = this.bodies[looks.body], v = B.variant(buildOf(seed)), own: THREE.Material[] = [];
     const scene = cloneSkinned(B.scene) as THREE.Group, bones = new Map<string, THREE.Bone>();
     scene.traverse((o) => o instanceof THREE.Bone && bones.set(o.name, o));
-    const body = bodyMesh(scene), skeleton = body.skeleton;
+    const body = bodyMesh(scene), skeleton = body.skeleton, skeletons = new Set<THREE.Skeleton>([skeleton]);
     body.geometry = v.body;
     const skinMat = (body.material as THREE.MeshStandardMaterial).clone();
     skinMat.color.copy(ratio(looks.skin, B.skin));
@@ -424,7 +424,9 @@ export class Kit {
       if (!(o instanceof THREE.SkinnedMesh) || o === body) return;
       o.frustumCulled = false;
       // One skeleton for the whole body: the eyes and the brows share the body's skin.
-      if (o.skeleton.bones.length === skeleton.bones.length) o.bind(skeleton, o.bindMatrix);
+      const same = o.skeleton.bones.length === skeleton.bones.length && o.skeleton.bones.every((b, i) => b.name === skeleton.bones[i].name);
+      if (same) o.bind(skeleton, o.bindMatrix);
+      else skeletons.add(o.skeleton);
       if (/brow/i.test(o.name)) {
         const m = (o.material as THREE.MeshStandardMaterial).clone();
         m.color.copy(ratio(hairHex, this.hairAverageOf(m.map, o.geometry)));
@@ -462,7 +464,9 @@ export class Kit {
       m.position.copy(h.position);
       m.quaternion.copy(h.quaternion);
       m.scale.copy(h.scale);
-      m.bind(new THREE.Skeleton(h.skeleton.bones.map((b) => bones.get(b.name) ?? skeleton.bones[0]), h.skeleton.boneInverses), h.bindMatrix);
+      const hairBones = new THREE.Skeleton(h.skeleton.bones.map((b) => bones.get(b.name) ?? skeleton.bones[0]), h.skeleton.boneInverses);
+      skeletons.add(hairBones);
+      m.bind(hairBones, h.bindMatrix);
       m.frustumCulled = false;
       body.parent!.add(m);
     }
@@ -479,7 +483,7 @@ export class Kit {
         worn.push({ mesh: add(v.coatSkirt, mat), hideSat: 0.3 });
       }
     }
-    return new Person3D({ scene, clips: B.clips, materials: own, seat: v.seat * looks.tall, lift: v.lift, tall: looks.tall, seed, worn });
+    return new Person3D({ scene, clips: B.clips, materials: own, skeletons: [...skeletons], seat: v.seat * looks.tall, lift: v.lift, tall: looks.tall, seed, worn });
   }
 
   private hairAverageOf(map: THREE.Texture | null, geo: THREE.BufferGeometry): THREE.Color {
