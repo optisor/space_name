@@ -2,6 +2,8 @@ import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import type { PlanetData } from '../planetgen/generate';
 import { waterOf } from './baseCost';
 import type { Cargo } from './cargo';
+import { resource } from '../data/resources';
+import type { Report } from './groundSurvey';
 import { DescentMap, placeWords, type DescentPlaces } from './descentMap';
 import type { BlockIcons, Icons, OreIcons } from './itemIcons';
 import { monthOf, type Market } from './market';
@@ -78,6 +80,8 @@ export interface MothershipHost {
   changed(): void;
   /** The work for others you have taken on (contracts design). */
   work(): JobCard[];
+  /** Your survey of this world's ground (survey design), or null. */
+  survey(): Report | null;
   pictures: Pictures;
 }
 
@@ -137,6 +141,8 @@ export class Mothership {
   /** Out of orbit. */
   onAway: () => void = () => {};
   onLeave: () => void = () => {};
+  /** To read the ground survey. */
+  onSurvey: () => void = () => {};
   private readonly map: DescentMap;
   private data: { p: PlanetData; own: DescentPlaces } | null = null;
 
@@ -153,9 +159,10 @@ export class Mothership {
           <h3>Her tank <span class="muted" data-is="tank"></span></h3>${bar('tank')}
           <button type="button" class="her-does" data-water></button>
           <div data-jobs></div>
+          <button type="button" class="her-does" data-survey hidden>Ground survey<small>What may lie below, and why</small></button>
           <button type="button" class="her-does away" data-away>Leave orbit<small>Fly her to the station or another world</small></button>
         </div>
-        <div class="zone-map"><canvas></canvas><p class="map-wait" data-wait>Reading the map…</p></div>
+        <div><div class="zone-map"><canvas></canvas><p class="map-wait" data-wait>Reading the map…</p></div><div class="map-ores" data-ores></div></div>
         <div class="ship-side">
           <b data-name></b><p class="muted" data-line></p><p data-ground></p>
           <button type="button" class="go" data-go disabled>Go down here</button>
@@ -172,6 +179,7 @@ export class Mothership {
     this.map.onPick = () => this.words();
     this.q<HTMLButtonElement>('[data-leave]').onclick = () => this.onLeave();
     this.q<HTMLButtonElement>('[data-away]').onclick = () => this.onAway();
+    this.oreAreas();
     this.q<HTMLButtonElement>('[data-water]').onclick = () => {
       const t = fuelFromWater(host.aboard.stores, host.her.tank - host.her.fuel);
       host.her.addFuel(t);
@@ -188,6 +196,20 @@ export class Mothership {
 
   private q<E extends HTMLElement = HTMLElement>(s: string): E {
     return this.root.querySelector<E>(s)!;
+  }
+
+  /** What the survey marks: a click on an ore shows where to begin looking for it. */
+  private oreAreas(): void {
+    const r = this.host.survey(), b = this.q<HTMLButtonElement>('[data-survey]'), list = r?.list.filter((s) => s.areas.length) ?? [], box = this.q('[data-ores]');
+    b.hidden = !r;
+    b.onclick = () => this.onSurvey();
+    let on = -1;
+    box.innerHTML = list.map((s) => `<button type="button" title="Where the survey would look for it">${this.host.pictures.ores[s.ore] ? `<img src="${this.host.pictures.ores[s.ore]}" alt="">` : ''}${esc(resource(s.ore).name)} ${s.found !== null ? '✓' : `${s.chance}%`}</button>`).join('');
+    box.querySelectorAll<HTMLButtonElement>('button').forEach((o, i, all) => (o.onclick = () => {
+      on = on === i ? -1 : i;
+      all.forEach((x, k) => x.classList.toggle('on', k === on));
+      this.map.mark(on < 0 ? [] : list[on].areas, on < 0 ? '' : css(resource(list[on].ore).color));
+    }));
   }
 
   /** Picks a point of the map, in its pixels. */
@@ -322,6 +344,7 @@ export class TradeScreen {
 export class StationScreen {
   /** On foot again: where you were, or (`board`) before the board of work. */
   onBay: (board: boolean) => void = () => {};
+  onSurvey: () => void = () => {};
   onAway: () => void = () => {};
   onLeave: () => void = () => {};
 
@@ -337,6 +360,7 @@ export class StationScreen {
         <div><h3>Her tank <span class="muted" data-is="tank"></span></h3>${bar('tank')}
           <button type="button" class="go" data-bay${onFoot ? '' : ' hidden'}>Walk on<small>Tab or Esc does the same</small></button>
           <button type="button" class="her-does" data-board${onFoot ? '' : ' hidden'}>See the board of work<small>What others at the station will pay for</small></button>
+          <button type="button" class="her-does" data-survey>Ground surveys<small>What may lie in a world, and how deep</small></button>
           <div data-jobs></div>
           <button type="button" class="her-does away" data-away>Undock and fly</button></div>
       </div>
@@ -348,6 +372,7 @@ export class StationScreen {
     this.q('[data-note]').textContent = note;
     this.q<HTMLButtonElement>('[data-leave]').onclick = () => this.onLeave();
     this.q<HTMLButtonElement>('[data-away]').onclick = () => this.onAway();
+    this.q<HTMLButtonElement>('[data-survey]').onclick = () => this.onSurvey();
     this.q<HTMLButtonElement>('[data-bay]').onclick = () => this.onBay(false);
     this.q<HTMLButtonElement>('[data-board]').onclick = () => this.onBay(true);
     this.q<HTMLButtonElement>('[data-all]').onclick = () => {

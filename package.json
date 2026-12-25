@@ -11,6 +11,7 @@
     "test:perf": "vitest run --config vitest.perf.config.ts",
     "test:watch": "vitest",
     "gen": "vite-node scripts/gen.ts --",
+    "ground": "vite-node scripts/ground.ts",
     "storyboards": "node scripts/storyboards.mjs"
   },
   "dependencies": {

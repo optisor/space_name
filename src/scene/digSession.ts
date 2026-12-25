@@ -7,7 +7,7 @@ import type { BlockDamage } from '../voxel/damage';
 import { Drops, type Drop, type Pickup } from '../voxel/drops';
 import type { PlaceSource } from '../voxel/inventory';
 import { SolidityField, type Vec3 } from '../voxel/solidity';
-import { clearOfCamera, damageBlocks, placeBlock, placeBlocks, replacesGround, takeBlocks, type BlockPos, type DigReport, type PlaceResult, type ToolId } from '../voxel/tools';
+import { clearOfCamera, damageBlocks, placeBlock, placeBlocks, replacesGround, takeBlocks, type BlockPos, type BrokenBlock, type DigReport, type PlaceResult, type ToolId } from '../voxel/tools';
 
 /** Where the ground comes from: what the solidity field reads cells through. */
 export type DigVolume = ConstructorParameters<typeof SolidityField>[1];
@@ -37,6 +37,8 @@ export class DigSession {
   readonly drops: Drops;
   /** Called with every block change (break or place), after the grids changed. */
   onChange: (c: DigChange) => void = () => {};
+  /** Called with the blocks a tool broke. */
+  onBroken: (blocks: readonly BrokenBlock[]) => void = () => {};
 
   constructor(private readonly world: DigWorld, readonly blocks: BlockGrids, readonly damage: BlockDamage) {
     const field = (this.field = new SolidityField(world.heights, world.volume, world.seed, blocks));
@@ -70,6 +72,7 @@ export class DigSession {
     const { report, broken } = damageBlocks(tool, tier, at, amount, this.field, this.blocks, this.damage, this.world.commodities);
     this.changed(report.changed, report.remesh, broken);
     for (const b of broken) this.drops.spawn(b);
+    if (broken.length) this.onBroken(broken);
     return report;
   }
 

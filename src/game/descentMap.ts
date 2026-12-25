@@ -2,6 +2,7 @@ import { TUNING as T } from '../data/tuning';
 import type { PlanetData } from '../planetgen/generate';
 import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import { DIFFICULTY_COLORS } from '../viewer/model';
+import type { Area } from './groundSurvey';
 import type { SiteInfo } from './journey';
 import { dotAt, MAP_PX, terrainOf, zoneAt } from './zoneMap';
 
@@ -15,6 +16,24 @@ export interface DescentPlaces { sites: readonly SiteInfo[]; wrecks: readonly { 
 /** A marked place of work for others (contracts design), and a flat spot beside it to come down on. */
 export interface WorkPlace { x: number; z: number; name: string; land: { x: number; z: number } }
 const WORK = '#d79bff';
+
+/** Wide areas on a map MAP_PX across, in an ore's colour. */
+export function drawAreas(c: CanvasRenderingContext2D, areas: readonly Area[], size: number, colour: string, faint = false): void {
+  c.save();
+  for (const a of areas) {
+    const d = dotAt(a, size, MAP_PX);
+    c.beginPath();
+    c.arc(d.x, d.y, (a.r * MAP_PX) / size, 0, TAU);
+    c.fillStyle = c.strokeStyle = colour;
+    c.globalAlpha = faint ? 0.12 : 0.3;
+    c.fill();
+    c.globalAlpha = faint ? 0.5 : 1;
+    c.lineWidth = 2;
+    c.setLineDash([7, 5]);
+    c.stroke();
+  }
+  c.restore();
+}
 
 /** A place on the map, m, from a point on it in pixels, kept a little inside the surveyed land. */
 export function placeAt(px: number, py: number, size: number): { x: number; z: number } {
@@ -70,6 +89,15 @@ export class DescentMap {
     });
   }
 
+  /** Where a survey says to begin looking (survey design), in the ore's colour; none clears them. */
+  mark(areas: readonly Area[], colour = ''): void {
+    this.areas = areas;
+    this.colour = colour;
+    this.draw();
+  }
+  private areas: readonly Area[] = [];
+  private colour = '';
+
   /** Another planet, or null while it is read. */
   set(p: PlanetData | null, own: DescentPlaces): void {
     this.p = p;
@@ -99,6 +127,7 @@ export class DescentMap {
     if (!this.p) return;
     const { size, landingAreas: zones } = this.p.meta, t = terrainOf(this.p);
     if (t) c.drawImage(t, 0, 0, MAP_PX, MAP_PX);
+    drawAreas(c, this.areas, size, this.colour);
     c.lineWidth = 2;
     for (const a of zones) {
       const d = dotAt(a, size, MAP_PX);

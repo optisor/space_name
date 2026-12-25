@@ -47,7 +47,7 @@ import type { PlaceSource } from '../voxel/inventory';
 import { CHUNK as VOXEL_CHUNK, raycastSolid, type Vec3 } from '../voxel/solidity';
 import {
   borerLayer, chargeBlocks, mergeReports, newReport, vehicleSlice,
-  type BlockPos, type DigReport, type PlaceResult, type ToolId,
+  type BlockPos, type BrokenBlock, type DigReport, type PlaceResult, type ToolId,
 } from '../voxel/tools';
 import { borerStep, type Borer } from '../viewer/borer';
 import { CarvableLayer, CarveBatch } from '../viewer/carvable';
@@ -229,6 +229,8 @@ export class PlanetScene {
   onDug: (r: DigReport, note?: ReportLine) => void = () => {};
   /** Chunks whose block grids changed (a break or a placement), for saving and the map, and the blocks changed. */
   onBlocks: (changed: string[], at: BlockPos[]) => void = () => {};
+  /** The blocks a tool broke, whoever held it. */
+  onBroken: (blocks: readonly BrokenBlock[]) => void = () => {};
   /** Block damage changed (a tool wore a block down, or a block broke or was placed), for saving. */
   onDamage: () => void = () => {};
   /** A charge went off: its centre and sphere diameter in blocks. */
@@ -535,6 +537,7 @@ export class PlanetScene {
         voxel.blocks, voxel.damage,
       ));
       dig.onChange = (c) => this.blocksChanged(c);
+      dig.onBroken = (b) => this.onBroken(b);
       const field = dig.field, decor = this.decor;
       decor.setGround({
         // The old keepRocks rule (design, 9): half a metre under a dug column's ground must still be solid (NaN keeps it).

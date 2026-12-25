@@ -101,7 +101,7 @@ describe('machines of the journey', () => {
 describe('a new journey', () => {
   it('begins with next to nothing, and one from before keeps what it had', () => {
     const j = newJourney(), old = JSON.parse(new TextDecoder().decode(encodeJourney(j))) as Record<string, unknown>;
-    expect([j.market.money, j.jets, j.fleet.list.length]).toEqual([0, 0, 1]);
+    expect([j.market.money, j.jets, j.fleet.list.length]).toEqual([1000, 0, 1]);
     expect(j.locker.stacks.every((s) => s.item.kind === 'item' && ['pack', 'charge'].includes(s.item.id))).toBe(true);
     for (const k of ['fleet', 'stock', 'her', 'jets', 'ended']) delete old[k];
     const b = decodeJourney(new TextEncoder().encode(JSON.stringify(old)));

@@ -8,7 +8,7 @@ import { RESOURCES } from '../data/resources';
 import { RING, ROOMS, SHUT } from '../data/station';
 import { TUNING as T } from '../data/tuning';
 import { buildMothership } from '../space/models';
-import { BOARD, cardSpot, CARDS, CRATES_AT, DESK_AT, DOOR, HALL, HER_AT, HER_Z, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
+import { BOARD, cardSpot, CARDS, CRATES_AT, DESK_AT, DOOR, HALL, HER_AT, HER_Z, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, SURVEY_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
 import { buildFigure } from './figure';
 import { Input, moveInput } from './input';
 import { buildMachine } from './itemIcons';
@@ -72,7 +72,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
  */
 export class Bay {
   /** The quick list is asked for, or (`trade`) what the trader buys: you stay where you are, held until `resume`. */
-  onList: (what: 'all' | 'trade') => void = () => {};
+  onList: (what: 'all' | 'trade' | 'survey') => void = () => {};
   /** Out by your ship's door. */
   onAway: () => void = () => {};
   readonly canvas: HTMLCanvasElement;
@@ -247,6 +247,7 @@ export class Bay {
     const scr = this.box(1.5, 0.85, 0.08, DESK_AT.x, 1.65, DESK_AT.z + 0.1, 0x1f6f86, { glow: true });
     scr.rotation.x = -0.12;
     this.sign('Sell ore', '', DESK_AT.x, 2.23, DESK_AT.z + 0.1, 1.5, this.scene, { yaw: Math.PI });
+    this.surveyDesk();
     // The mule, whose jets are sold.
     this.mule.root.position.set(MULE_AT.x, 0, MULE_AT.z);
     this.mule.root.rotation.y = 0.5;
@@ -262,6 +263,50 @@ export class Bay {
       if (o instanceof THREE.Mesh && !street.has(o) && o.parent !== this.scene && !(o.material as THREE.Material).transparent) o.castShadow = o.receiveShadow = true;
     });
     this.herModel.root.traverse((o) => (o.castShadow = false));
+  }
+
+  /** The counter of ground surveys: a world cut open on its screen, cores of rock beside it. */
+  private surveyDesk(): void {
+    const { x, z } = SURVEY_AT, layers = [0x9a948a, 0xc9c3ae, 0x5d6270, 0xd2a65e, 0x7d7468, 0x9c7b72];
+    this.box(3, 0.12, 1, x, 1, z, 0x6f8a5e, { cast: true });
+    this.box(2.8, 1, 0.8, x, 0.5, z, 0x3a414c, { cast: true });
+    this.box(1.6, 0.95, 0.06, x, 1.65, z + 0.14, 0x20262f, { cast: true });
+    // The screen's picture: layers, and soft spots of ore in them.
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = 384;
+    c.height = 216;
+    if (g) {
+      g.fillStyle = '#0b1420';
+      g.fillRect(0, 0, 384, 216);
+      layers.forEach((l, i) => {
+        g.fillStyle = `#${l.toString(16).padStart(6, '0')}`;
+        g.beginPath();
+        g.moveTo(0, 216);
+        for (let k = 0; k <= 384; k += 16) g.lineTo(k, 30 + i * 31 + Math.sin(k / 45 + i * 1.7) * 7);
+        g.lineTo(384, 216);
+        g.fill();
+      });
+      for (const [k, y, r, l] of [[80, 70, 34, '#c0704a'], [205, 130, 46, '#e08a4a'], [315, 95, 30, '#ffd24a']] as const) {
+        const f = g.createRadialGradient(k, y, 0, k, y, r);
+        f.addColorStop(0, l);
+        f.addColorStop(1, `${l}00`);
+        g.fillStyle = f;
+        g.fillRect(k - r, y - r, r * 2, r * 2);
+      }
+    }
+    const map = new THREE.CanvasTexture(c), scr = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.85), new THREE.MeshBasicMaterial({ map, toneMapped: false }));
+    map.colorSpace = THREE.SRGBColorSpace;
+    scr.position.set(x, 1.65, z + 0.105);
+    scr.rotation.y = Math.PI;
+    this.scene.add(scr);
+    // Cores of the ground, standing in a row at each end.
+    for (const [i, dx] of [-1.3, -1.05, 1.05, 1.3].entries()) for (let k = 0; k < 4; k++) {
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.13, 14), new THREE.MeshStandardMaterial({ color: layers[(i * 2 + k) % layers.length], roughness: 0.95 }));
+      core.position.set(x + dx, 1.125 + k * 0.13, z - 0.12);
+      core.castShadow = true;
+      this.scene.add(core);
+    }
+    this.sign('Ground surveys', '', x, 2.29, z + 0.1, 1.7, this.scene, { yaw: Math.PI });
   }
 
   /** Something whose children are placed flat, as the plan has them, but stand level with the ring's place `s`. */
@@ -656,7 +701,7 @@ export class Bay {
     this.input = null;
     this.hud.hidden = true;
   }
-  private list(what: 'all' | 'trade'): void {
+  private list(what: 'all' | 'trade' | 'survey'): void {
     this.hold();
     this.onList(what);
   }
@@ -770,6 +815,7 @@ export class Bay {
     if (!t) return;
     switch (t.kind) {
       case 'desk': return this.list('all');
+      case 'survey': return this.list('survey');
       case 'counter': return void (this.minded('mara', 'trade-counter') || this.list('trade'));
       case 'aboard':
         this.close();
@@ -889,6 +935,7 @@ export class Bay {
   private plateOf(t: Thing, b: Buyer): string {
     switch (t.kind) {
       case 'desk': return '<b>The desk</b><p>Sell what is in her hold, and undock</p><u>E: open</u>';
+      case 'survey': return '<b>Ground surveys</b><p>What may lie in a world\'s ground, how deep, and why</p><u>E: open</u>';
       case 'aboard': return '<b>Your ship</b><p>It takes you over to her, and she undocks</p><u>E: go aboard and fly</u>';
       // The scales and the benches do without those who mind them, or a night would shut the shop.
       case 'counter': return `<b>${this.crowd.isAt('mara', 'trade-counter') ? 'Mara Voss, trader' : 'The scales'}</b><p>${this.crowd.isAt('mara', 'trade-counter') ? 'Buys ore and goods at the day\'s prices' : 'Nobody is behind the counter; the scales pay the same'}</p><u>E: ${this.crowd.isAt('mara', 'trade-counter') ? 'talk and sell' : 'sell'}</u>`;
@@ -928,7 +975,7 @@ export function lampsAt(hour: number): number {
 }
 const AXIS = new THREE.Vector3(0, 0, 1), EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 /** What is looked at without a frame round it. */
-const PLAIN = new Set<Thing['kind']>(['desk', 'counter', 'smith', 'aboard', 'shut', 'map', 'gate', 'person']);
+const PLAIN = new Set<Thing['kind']>(['desk', 'survey', 'counter', 'smith', 'aboard', 'shut', 'map', 'gate', 'person']);
 const pips = (have: number, of: number): string => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('')}</span>`;
 /** A ship's four strengths as bars, against the most any has as bought. */
 function bars(s: ShipSpec): string {

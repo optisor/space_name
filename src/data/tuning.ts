@@ -895,6 +895,7 @@ export const TUNING = {
   },
   // Money (ships and money design): what the station pays, in cr a tonne of ore, and how selling moves it.
   market: {
+    begin: 1000,              // cr a new journey begins with (survey design)
     daySeconds: 300,          // s of play in a trading day
     monthDays: 21,            // trading days between two real monthly prices
     swing: [0.5, 2],          // least and most a real price moves an ore's worth

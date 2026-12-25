@@ -20,6 +20,7 @@ import { Memory } from './memory';
 import { MULE_JETS_FITTED } from './muleJets';
 import { allOres, renumber, renumberKit, slotIn, STORE_ORES } from './oreNames';
 import { Oxygen } from './oxygen';
+import { Surveys } from './groundSurvey';
 import { decodePlayer, encodePlayer, type PlayerRecord } from './save';
 import { ShipAir } from './shipAir';
 import { ShipState } from './shipState';
@@ -40,11 +41,13 @@ const oresOf = (m: Meta): string[] => allOres(m.geology.commodities);
 export function newJourney(month = 0.5): JourneyRecord {
   const gear = new Gear(), crew = Crew.start(() => gear.newPack(), Math.floor(month * 1e6) + 1), ship = new ShipState({ x: 0, y: 0, z: 0 });
   ship.leg = { kind: 'away' };
+  const market = Market.begin(month);
+  market.money = T.market.begin;
   return {
     v: 1, clock: 0, planet: null, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, shoulder: false, aboard: true, jet: 0, gear, crew,
     stores: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), locker: smallLocker(() => gear.newPack()),
     oxygen: new Oxygen(), shipAir: ShipAir.full(), ship, chargeSize: Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2),
-    voyage: null, station: new Cargo(Infinity), market: Market.begin(month), fleet: Fleet.start(), stock: SMALL_KIT(), her: NO_STEPS(), jets: 0, contracts: new Contracts(), memory: new Memory(), ended: null,
+    voyage: null, station: new Cargo(Infinity), market, fleet: Fleet.start(), stock: SMALL_KIT(), her: NO_STEPS(), jets: 0, contracts: new Contracts(), memory: new Memory(), surveys: new Surveys(Math.floor(month * 1e9)), ended: null,
   };
 }
 

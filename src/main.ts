@@ -31,6 +31,8 @@ import { joinGames, newJourney, oldGames, type OldGame } from './game/joinGames'
 import { siteEmpty, siteInfo } from './game/journey';
 import { Mothership, StationScreen, TradeScreen, type HerSelf, type CrewCard, type ShuttleCard } from './game/mothership';
 import type { Shuttle } from './game/fleet';
+import { groundOf } from './data/ground';
+import { SurveyScreen, type SurveyHost } from './game/surveyScreen';
 import { NO_PARTS, shipSpec } from './data/ships';
 import { jobCards, type WorkPictures } from './game/workCards';
 import { SpaceGame } from './space/spaceGame';
@@ -402,7 +404,7 @@ let bay: Bay | null = null;
 /** Closes the list that is open over the station, and you walk on. */
 let walkOn: ((board?: boolean) => void) | null = null;
 /** Over the station as you stand in it: all there is to do while docked, or what the trader buys. */
-function quickList(what: 'all' | 'trade', note = ''): void {
+function quickList(what: 'all' | 'trade' | 'survey', note = ''): void {
   const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures };
   walkOn = bay && ((board = false) => {
     walkOn = null;
@@ -411,6 +413,11 @@ function quickList(what: 'all' | 'trade', note = ''): void {
     if (board) bay?.enter('board');
     else bay?.resume();
   });
+  if (what === 'survey') {
+    const s = new SurveyScreen(menu, { ...surveyHost(planetIds.filter((id) => groundOf(id))), buy: (w, d) => session.buySurvey(w, d) });
+    s.onBack = () => (walkOn ? walkOn() : quickList('all'));
+    return;
+  }
   if (what === 'trade') {
     new TradeScreen(menu, host).onBack = () => walkOn?.();
     return;
@@ -423,7 +430,22 @@ function quickList(what: 'all' | 'trade', note = ''): void {
   s.onLeave = out(() => void leave());
   s.onAway = out(() => void fly());
   s.onBay = (board) => walkOn?.(board);
+  s.onSurvey = () => quickList('survey');
 }
+const surveyHost = (worlds: string[]): SurveyHost => ({ surveys: session.surveys, worlds, money: () => session.market.money, open: async (id) => (await readPlanet(id)).p, pictures });
+/** The survey of the world you are at, to read; Esc or Tab goes back too. */
+function readSurvey(id: string, back: () => void): void {
+  const s = new SurveyScreen(menu, surveyHost([id]), id);
+  walkOn = s.onBack = () => {
+    walkOn = null;
+    menu.classList.remove('clear');
+    back();
+  };
+}
+pauseMenu.survey = () => {
+  const id = session.openPlanet;
+  return !space?.isFlying && id && session.surveys.grade(id) !== null ? () => readSurvey(id, () => pauseMenu.open()) : null;
+};
 window.addEventListener('keydown', (e) => {
   if (!walkOn || e.repeat || !['Tab', 'Escape'].includes(e.code)) return;
   e.preventDefault();
@@ -459,7 +481,7 @@ function lost(at: { name: string }): void {
 async function mothership(note: string): Promise<void> {
   behind();
   const at = session.mothership.at, screen = new Mothership(menu, {
-    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), work: myWork, pictures, shuttles: shuttleCards, use: (n) => session.useShuttle(n), team: crewCards, lead: (i) => session.choose(i),
+    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), work: myWork, survey: () => session.surveys.report(at.id), pictures, shuttles: shuttleCards, use: (n) => session.useShuttle(n), team: crewCards, lead: (i) => session.choose(i),
     open: async (id) => {
       const { p } = await readPlanet(id);
       return { p, own: id === session.openPlanet ? session.placesHere() : await groundPlaces(id, p) };
@@ -467,6 +489,7 @@ async function mothership(note: string): Promise<void> {
   }, note);
   screen.onLeave = () => void leave();
   screen.onAway = () => void fly();
+  screen.onSurvey = () => readSurvey(at.id, () => void mothership(''));
   screen.onGo = (id, to) => {
     if (id !== session.openPlanet) return void openPlanet(id, to);
     menu.hidden = true;

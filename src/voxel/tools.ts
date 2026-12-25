@@ -84,6 +84,8 @@ export interface BrokenBlock extends BlockPos {
   tonnes: number;
   /** False when a charge blast lost its drops. */
   drops: boolean;
+  /** Somebody had put it there: it says nothing of the ground. */
+  placed?: true;
 }
 
 export interface BreakResult {
@@ -131,7 +133,7 @@ export function damageBlocks(
     else if (b.hazard === WATER) r.water = true;
     else if (b.hazard === BRINE) r.brine = true;
     if (b.fractured) r.fractured = true;
-    broken.push({ ...p, material: b.material, ore: b.placed ? 0 : b.ore, tonnes, drops: tool !== 'charge' || chargeKeeps(p.x, p.y, p.z) });
+    broken.push({ ...p, material: b.material, ore: b.placed ? 0 : b.ore, tonnes, drops: tool !== 'charge' || chargeKeeps(p.x, p.y, p.z), ...(b.placed ? { placed: true as const } : {}) });
   };
   /** The surface blocks resting on a block that just broke come down with it. */
   const collapse = (p: BlockPos) => {

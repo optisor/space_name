@@ -168,6 +168,11 @@ which of them you go on. The old saves are kept beside the new one.
 a story that goes on from visit to visit. In the bar you can hire a crew, each good at something; who goes down is chosen on
 the mothership's screen. The clinic mends whoever came back hurt.
 
+**Ground surveys** are sold at a screen in the bay, for each world: low (50 m, 250 cr), middle (150 m, 1,200 cr), and deep and full
+(500 m, 5,000 cr, with areas on the map to begin in). They say what is suspected, how deep, how likely and why; they can be
+wrong and can miss things. What you dig sharpens them. Read them again in orbit or from the pause menu. After making a new
+world run `npm run ground`, or no survey of it is sold.
+
 **Flying the mothership** (undock from the station, or leave orbit). H shows every key on a card over the window; the
 design is in [docs/design/ship-jets.md](docs/design/ship-jets.md).
 

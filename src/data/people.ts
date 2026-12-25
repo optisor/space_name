@@ -69,7 +69,7 @@ const all: Spot[] = [
   // The bay: u is its x, v from its street wall. Nobody stands before the board of work: you must see it.
   { id: 'bay-hand', zone: 'bay', u: -13.5, v: 24.5, to: [-14.2, 26], doing: 'work' }, { id: 'bay-board', zone: 'bay', u: -3.3, v: 1.3, to: [-6, 0], doing: 'stand' }, { id: 'bay-window', zone: 'bay', u: 13, v: 35.2, to: [13, 40], doing: 'look' },
   { id: 'bay-read', zone: 'bay', u: -14.9, v: 1.5, to: [-12, 0], doing: 'look' }, { id: 'bay-rack', zone: 'bay', u: -28.6, v: 9, to: [-32, 9], doing: 'look' }, { id: 'bay-crates', zone: 'bay', u: 28.2, v: 22, to: [32, 22], doing: 'work' },
-  { id: 'bay-glass', zone: 'bay', u: -13.4, v: 35.2, to: [-12, 40], doing: 'look' }, { id: 'bay-talk-a', zone: 'bay', u: 14.5, v: 2.4, to: [15.4, 2.6], doing: 'stand', talk: 'bay' }, { id: 'bay-talk-b', zone: 'bay', u: 15.5, v: 2.6, to: [14.5, 2.4], doing: 'stand', talk: 'bay' },
+  { id: 'bay-glass', zone: 'bay', u: -13.4, v: 35.2, to: [-12, 40], doing: 'look' }, { id: 'bay-talk-a', zone: 'bay', u: 18.5, v: 2.4, to: [19.4, 2.6], doing: 'stand', talk: 'bay' }, { id: 'bay-talk-b', zone: 'bay', u: 19.5, v: 2.6, to: [18.5, 2.4], doing: 'stand', talk: 'bay' },
   // Your crew while you are docked, along the window.
   ...[16.5, 18.6, 20.7, -16.2, -18.3].map((u, i): Spot => ({ id: `crew-${i + 1}`, zone: 'bay', u, v: 35.2, to: [u, 40], doing: 'look', own: 'crew' })),
   // Trade.

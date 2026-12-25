@@ -12,6 +12,7 @@ import { bodyFrom, bodyJSON, Crew, type Body } from './crew';
 import { itemToJSON, packIdsIn } from './equipment';
 import { Fleet } from './fleet';
 import { Gear } from './gear';
+import { Surveys } from './groundSurvey';
 import type { SavedGroundItem } from './groundItems';
 import { Market } from './market';
 import { Mule } from './mule';
@@ -68,6 +69,8 @@ export interface JourneyRecord {
   contracts: Contracts;
   /** What the station's people remember of you; empty in a journey from before they did. */
   memory: Memory;
+  /** The ground surveys you bought, and what your digging says of them. */
+  surveys: Surveys;
   /** Why the journey is over, or null; when the last of the crew died it is over too. */
   ended: string | null;
 }
@@ -122,7 +125,7 @@ function counts<K extends string>(j: unknown, keys: readonly K[], out: Record<K,
 export function encodeJourney(r: JourneyRecord): Uint8Array {
   return text({
     ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), market: r.market.toJSON(), fleet: r.fleet.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
-    contracts: r.contracts.toJSON(), memory: r.memory.toJSON(), oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
+    contracts: r.contracts.toJSON(), memory: r.memory.toJSON(), surveys: r.surveys.toJSON(), oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
   });
 }
 
@@ -136,13 +139,14 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
     const clock = num(o.clock), chargeSize = num(o.chargeSize);
     if (clock < 0 || clock > MAX_CLOCK * 10 || (o.planet !== null && typeof o.planet !== 'string')) throw new Error('clock or planet');
     if (chargeSize < T.blockDig.chargeMin || chargeSize > T.blockDig.chargeMax) throw new Error('charge size');
+    const market = o.market === undefined ? Market.begin(0.5) : Market.fromJSON(o.market);
     const r: JourneyRecord = {
       v: 1, clock, planet: o.planet as string | null, x: num(o.x), y: num(o.y), z: num(o.z), yaw: num(o.yaw), pitch: num(o.pitch),
       shoulder: bool(o.shoulder), aboard: bool(o.aboard), jet: num(o.jet), gear: Gear.fromJSON(o.gear), crew: Crew.fromJSON(o.crew),
       stores: Cargo.fromJSON(o.stores), hold: Cargo.fromJSON(o.hold), locker: Cargo.fromJSON(o.locker), oxygen: Oxygen.fromJSON(o.oxygen),
       shipAir: ShipAir.fromJSON(o.shipAir), ship: ShipState.fromJSON(o.ship), chargeSize,
       voyage: o.voyage == null ? null : voyageRecord(o.voyage), station: o.station === undefined ? new Cargo(Infinity) : Cargo.fromJSON(o.station),
-      market: o.market === undefined ? Market.begin(0.5) : Market.fromJSON(o.market),
+      market, surveys: Surveys.fromJSON(o.surveys, Math.floor(market.start * 1000 + clock)),
       fleet: o.fleet === undefined ? Fleet.start() : Fleet.fromJSON(o.fleet), 
       stock: o.stock === undefined ? SMALL_KIT() : counts(o.stock, BUILD_KINDS, NO_KIT(), () => 1e6),
       her: o.her === undefined ? NO_STEPS() : counts(o.her, HER_PART_IDS, NO_STEPS(), (k) => HER_PARTS[k].cost.length),

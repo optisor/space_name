@@ -118,6 +118,10 @@ import { dropMessage, dropPrompt, fTarget, formatMass, itemColour, itemName, pla
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodeJourney, decodeSite, encodeGround, encodeJourney, encodeSite, siteDistance, muleShipped, siteEmpty, siteInfo, type GroundRecord, type JourneyRecord, type SiteInfo, type SiteRecord } from './journey';
 import { newJourney } from './joinGames';
+import { Surveys } from './groundSurvey';
+import type { Grade } from '../data/surveyKinds';
+import type { CommodityId } from '../data/resources';
+import { oreSlot } from '../geology/materials';
 import { AwayRun, workSign } from './awayRun';
 import { allOres, renumber, renumberKit, STORE_ORES } from './oreNames';
 import type { GameSaves } from './saving';
@@ -785,6 +789,15 @@ export class GameSession {
       // Live airtightness (base part 1b, 4): a block placed or dug near a hatch has the rooms checked again next frame.
       if (!this.roomsDirty && at.some((b) => this.base.nearestHatch({ x: b.x + 0.5, y: b.y + 0.5, z: b.z + 0.5 }, T.base.room.near))) this.roomsDirty = true;
     };
+    s.onBroken = (blocks) => {
+      const p = this.planet;
+      if (!p) return;
+      const ores = p.meta.geology.commodities as CommodityId[];
+      const news = this.surveys.dig(p.meta.id, blocks.filter((b) => !b.placed).map((b) => ({ material: b.material, ore: b.ore ? ores[oreSlot(b.ore) - 1] ?? null : null, depth: p.heights.height(b.x + 0.5, b.z + 0.5) - b.y - 0.5 })));
+      if (!news.length) return;
+      this.onMessage(news.slice(0, 2).join(' · '));
+      this.saveNow();
+    };
     s.onDamage = () => {
       const p = this.planet, dig = s.dig;
       if (p && dig) this.saves.queueDamage(p, dig.damage);
@@ -868,6 +881,7 @@ export class GameSession {
     this.ended = j.ended;
     this.contracts = j.contracts;
     this.memory = j.memory;
+    this.surveys = j.surveys;
     this.ships = j.fleet.list.length;
     this.mended = j.clock;
     this.choked = 0;
@@ -1015,6 +1029,8 @@ export class GameSession {
   }
   /** The work for others (contracts design). */
   contracts = new Contracts();
+  /** The ground surveys you bought (survey design). */
+  surveys = new Surveys(1);
   /** Money, and what the station pays. */
   market = new Market(0);
   private voyage = new Voyage([], () => 0);
@@ -1075,6 +1091,16 @@ export class GameSession {
     if (h.kg() > most + 1e-6) return 'Its hold is too small for what is loaded, and her hold is full';
     this.fleet.active = n;
     this.refit(true);
+    this.saveNow();
+    return null;
+  }
+
+  /** Buys a ground survey (survey design): why not, or null when it is yours. */
+  buySurvey(world: string, grade: Grade): string | null {
+    const cr = this.surveys.price(world, grade);
+    if (cr === null) return 'You have that one';
+    if (!this.market.pay(cr)) return `It costs ${credits(cr)}, and you have ${credits(this.market.money)}`;
+    this.surveys.take(world, grade);
     this.saveNow();
     return null;
   }
@@ -5897,7 +5923,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, contracts: this.contracts, memory: this.memory, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
     });
   }
 

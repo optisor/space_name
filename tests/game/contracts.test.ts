@@ -14,6 +14,7 @@ const C = T.contracts, HOUR = 3600;
 const card = (over: Partial<Offer> = {}): Offer => ({ id: '1-0-0', who: 'x', world: 'moon-1001', work: { kind: 'goods', good: 'iron', kg: 5000 }, stars: 0, cr: 300, thing: null, time: 1000, seed: 1, ...over });
 function buyerOf(): Buyer {
   const j = newJourney(0.3);
+  j.market.money = 0;
   return { market: j.market, fleet: j.fleet, stock: j.stock, her: j.her, jets: 0, locker: j.locker, newPack: () => 99 };
 }
 const lumps = (c: Cargo, good: Parameters<typeof itemOf>[0], n: number, kg: number) => {

@@ -9,6 +9,8 @@ import type { Shuttle } from './fleet';
 export type Thing =
   | { kind: 'sale'; id: ShipId } | { kind: 'mine'; n: number; part: PartId | null } | { kind: 'item'; id: ItemId } | { kind: 'machine'; id: BuildKind }
   | { kind: 'jets' } | { kind: 'her'; part: HerPart } | { kind: 'desk' }
+  /** The screen that sells ground surveys (survey design). */
+  | { kind: 'survey' }
   /** A place of the board of work, or one for work you have taken on (contracts design). */
   | { kind: 'card'; slot: number } | { kind: 'job'; n: number }
   /** The door of the shuttle that flies, the way out on foot (station design). */
@@ -38,6 +40,7 @@ export const HER_AT: Readonly<Record<HerPart, number>> = { hold: -9, tank: -3, e
 export const HER_Z = -18.2;
 export const MULE_AT = { x: -25, z: -13.5 } as const;
 export const DESK_AT = { x: 7, z: 14.8 } as const;
+export const SURVEY_AT = { x: 13, z: 14.8 } as const;
 /** The board of work on the wall beside the door: from x to the right of who reads it (−x), four cards in a row and two rows; then your own. */
 export const BOARD = { x: -4.4, z: HALL.z1 - 0.08, w: 1.36, h: 1.68, gap: 0.12, y: [3.05, 1.25], jobs: -10.9 } as const;
 /** Where the middle of a card is: one to take, or one of yours. */
@@ -74,7 +77,7 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
   const rects: Rect[] = [
     { x0: -HALL.x, x1: RACK_AT.x + 0.45, z0: RACK_AT.z - 1, z1: RACK_AT.z + 7 * RACK_AT.step + 1 },
     { x0: CRATES_AT.x - 1.1, x1: HALL.x, z0: CRATES_AT.z - 1.4, z1: CRATES_AT.z + (BUILD_KINDS.length / 2 - 1) * CRATES_AT.step + 1.4 },
-    { x0: DESK_AT.x - 1.6, x1: DESK_AT.x + 1.6, z0: DESK_AT.z - 0.6, z1: DESK_AT.z + 0.6 },
+    ...[DESK_AT, SURVEY_AT].map((d) => ({ x0: d.x - 1.6, x1: d.x + 1.6, z0: d.z - 0.6, z1: d.z + 0.6 })),
     { x0: MULE_AT.x - 1.1, x1: MULE_AT.x + 1.1, z0: MULE_AT.z - 1.7, z1: MULE_AT.z + 1.7 },
   ];
   const row = (n: number, i: number) => (i - (n - 1) / 2) * Math.min(STEP, 50 / Math.max(1, n - 1));
@@ -109,7 +112,7 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
     targets.push({ thing: { kind: 'her', part }, ...box(HER_AT[part], 1.3, HER_Z, 1, 1.3, 1), reach: 6 });
     posts.push({ x: HER_AT[part], z: HER_Z, r: 1 });
   }
-  targets.push({ thing: { kind: 'jets' }, ...box(MULE_AT.x, 0.8, MULE_AT.z, 1, 0.9, 1.6), reach: 6 }, { thing: { kind: 'desk' }, ...box(DESK_AT.x, 1.1, DESK_AT.z, 1.6, 1.1, 0.6), reach: 4 });
+  targets.push({ thing: { kind: 'jets' }, ...box(MULE_AT.x, 0.8, MULE_AT.z, 1, 0.9, 1.6), reach: 6 }, { thing: { kind: 'desk' }, ...box(DESK_AT.x, 1.1, DESK_AT.z, 1.6, 1.1, 0.6), reach: 4 }, { thing: { kind: 'survey' }, ...box(SURVEY_AT.x, 1.1, SURVEY_AT.z, 1.6, 1.1, 0.6), reach: 4 });
   for (const kind of ['card', 'job'] as const) for (let n = 0; n < CARDS[kind]; n++) {
     const c = cardSpot(kind, n);
     targets.push({ thing: kind === 'card' ? { kind, slot: n } : { kind, n }, ...box(c.x, c.y, BOARD.z, BOARD.w / 2, BOARD.h / 2, 0.06), reach: 7 });

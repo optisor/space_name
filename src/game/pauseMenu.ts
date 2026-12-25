@@ -21,6 +21,8 @@ export function wantsPauseMenu(menuShown: boolean, panels: readonly OpenCheck[])
 export class PauseMenu {
   onResume: () => void = () => {};
   onLeave: () => void = () => {};
+  /** Opens the ground survey you have of this world (survey design); null without one. */
+  survey: () => (() => void) | null = () => null;
   private shown = false;
   private openedAt = -Infinity;
   private readonly unbind: () => void;
@@ -47,13 +49,18 @@ export class PauseMenu {
   }
 
   open(): void {
+    const survey = this.survey();
     this.root.innerHTML = `<div class="panel pause"><h2>Paused</h2>
-      <div class="list"><button type="button" data-resume><b>Resume</b></button><button type="button" data-leave><b>Save and leave</b></button></div></div>`;
+      <div class="list"><button type="button" data-resume><b>Resume</b></button>${survey ? '<button type="button" data-survey><b>Ground survey</b></button>' : ''}<button type="button" data-leave><b>Save and leave</b></button></div></div>`;
     this.root.hidden = false;
     this.shown = true;
     this.openedAt = this.now();
     this.root.querySelector<HTMLButtonElement>('[data-resume]')!.onclick = () => this.resume();
     this.root.querySelector<HTMLButtonElement>('[data-leave]')!.onclick = () => this.leave();
+    if (survey) this.root.querySelector<HTMLButtonElement>('[data-survey]')!.onclick = () => {
+      this.close();
+      survey();
+    };
   }
 
   /** Hides the menu without telling anyone (a start, a stop or a run over closes it). */
