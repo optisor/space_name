@@ -84,7 +84,8 @@ export class Tracks {
    * less than BACK_HOLD off straight back, so a point hovering about muleReverse does not swap it between the two each
    * step. A turn on the spot ends when it swaps. With `wide` (a waypoint of its route behind it: a hole dug ahead) it
    * reverses to a point anywhere in its back half, turning as it goes, rather than turn round for it and back again:
-   * also when it is still braking from driving on, or has begun to turn on the spot for it.
+   * also while it still brakes from driving on (a turn on the spot under way is finished first, so plans made one after
+   * another as you dig never swap it between the two).
    */
   reverse(heading: number, direct: number, room: number, hard: boolean, wide = false): boolean {
     const off = Math.abs(turn(direct - heading - Math.PI)), was = this.back;
@@ -93,7 +94,7 @@ export class Tracks {
       : was
       ? room <= G.muleReverse + G.muleReverseHold && off < BACK_HOLD
       : wide
-      ? room <= G.muleReverse && off < BACK_HOLD
+      ? room <= G.muleReverse && !this.spinning && off < BACK_HOLD
       : room <= G.muleReverse && this.speed <= 0 && !this.spinning && off < PIVOT;
     if (this.back !== was) this.stopSpin();
     return this.back;

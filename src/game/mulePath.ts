@@ -558,7 +558,9 @@ export class PathPlanner {
       // The rows two cells off the end may hang over lower ground, never stand on higher.
       if (fits && e - 2 < j) fits = this.height(i + di * (e - 2), k + dk * (e - 2)) <= b + G.muleStep + EPS;
       if (fits) fits = this.height(i + di * (e + 2), k + dk * (e + 2)) <= b + G.muleStep + EPS;
-      if (!fits) continue;
+      // It lands where it can stand and turn as the cells' rule has it (on a 2 m step its middle cells are), so it is
+      // never left where no climb or way leads on (a rough mined floor, its holes all round).
+      if (!fits || !this.drivable(i + di * e, k + dk * e)) continue;
       this.climbEnd = e;
       return rise > 0 ? UP : DOWN;
     }

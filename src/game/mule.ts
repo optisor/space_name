@@ -41,9 +41,11 @@ const BACK = (ROWS - 1) * 3;
 const EDGE_ROWS = [0, 1, 2, BACK, BACK + 1, BACK + 2];
 /** Headings along the planner's axes +x, −x, +z, −z (forward is (−sin h, −cos h)). */
 const AXES = [-Math.PI / 2, Math.PI / 2, Math.PI, 0];
-// Numeric method, not behaviour: how near its cell's middle (m) and an axis (rad) it counts as standing square there.
-const ON_CELL = 0.02;
-const ON_AXIS = 1e-3;
+/**
+ * How near an axis it faces, at rest, to count as square to a step along it (rad): lining up from there is a turn of at
+ * most this, which the tracks check as they make it (a refused turn refuses the climb).
+ */
+const ON_AXIS = PIVOT;
 const RAD = Math.PI / 180;
 /** Steering offsets either side of the direct heading, then the back-off ones tried last. */
 const TURNS = [...G.muleTurns, ...G.muleBackOff].map((d) => d * RAD);
@@ -1878,14 +1880,14 @@ export class Mule {
   }
 
   /**
-   * The axis (0..3: +x, −x, +z, −z, the planner's order) it faces along and stands square on, at rest in the middle of
-   * its planner cell where a climb ends, so a plan from here may chain a climb straight on (mule path design, 3); −1
-   * when not.
+   * The axis (0..3: +x, −x, +z, −z, the planner's order) it faces along, at rest (exactly where a climb ends; within
+   * ON_AXIS after it moved on a step), so a plan from here may climb straight on without turn room (mule path design,
+   * 3); −1 when not.
    */
   private square(): number {
     const c = G.mulePathCell;
-    if (this.tracks.speed !== 0 || this.startX !== this.x || this.startZ !== this.z) return -1;
-    if (Math.abs(this.x - (Math.floor(this.x / c) + 0.5) * c) > ON_CELL || Math.abs(this.z - (Math.floor(this.z / c) + 0.5) * c) > ON_CELL) return -1;
+    // At rest; the plan may start in the next cell when it stands on a rim (planStart).
+    if (this.tracks.speed !== 0 || Math.abs(this.startX - this.x) > c || Math.abs(this.startZ - this.z) > c) return -1;
     for (let d = 0; d < 4; d++) if (Math.abs(turn(this.heading - AXES[d])) <= ON_AXIS) return d;
     return -1;
   }
