@@ -170,6 +170,18 @@ function buildPort(g: THREE.Group, hull: THREE.Material, dark: THREE.Material): 
   const door = new THREE.Mesh(new THREE.BoxGeometry(0.05, boxH * 0.7, d * 0.7), dark);
   door.position.set(w / 2 + 0.02, box.position.y, 0);
   port.add(post, box, door);
+  // The cargo screen on its top, leaning back, facing out (outside cargo screen): the session draws on it.
+  const V = P.screen, [sw, sh] = V.size, desk = new THREE.Group();
+  desk.name = 'cargoDesk';
+  desk.position.set(V.at[0], V.at[1], 0);
+  desk.rotation.set(-V.tilt, Math.PI / 2, 0, 'YXZ');
+  const back = new THREE.Mesh(new THREE.BoxGeometry(sw + 0.08, sh + 0.08, 0.08), dark), screen = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), dark);
+  back.position.z = -0.045;
+  screen.name = 'cargoScreen';
+  const stand = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.24, 0.4), dark);
+  stand.position.set(V.at[0] - 0.09, h + 0.1, 0);
+  desk.add(back, screen);
+  port.add(desk, stand);
   const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1, 6), dark);
   pipe.name = 'loadingPortPipe';
   // Together under one rig: it stands upright on its own ground when the ship leans, and is put away in flight.

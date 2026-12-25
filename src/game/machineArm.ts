@@ -204,6 +204,8 @@ export class MachineArm {
    * (until the grip takes it off the belt); −1 otherwise.
    */
   beltIndex = -1;
+  /** Things its hand-outs have put on belts. */
+  putOut = 0;
   /** The belts `beltIndex` is in, while it is set. */
   private net: BeltNet | null = null;
   // The hand-out's store, its material (a block's) or slot (an ore lump's, from 1; 0 for a block), its kg, the order
@@ -437,7 +439,10 @@ export class MachineArm {
     if (this.t < this.dur) return;
     if (this.handing === 'belt' && this.phase === 'swing') {
       const d = this.target!;
-      if (this.net!.accept(d, this.beltIndex, key, this.order, this.to)) store.unlend(key);
+      if (this.net!.accept(d, this.beltIndex, key, this.order, this.to)) {
+        store.unlend(key);
+        this.putOut++;
+      }
       else if (this.t - this.dur < T.belts.putWait) return;
       else {
         // Given up: the block goes back in its store, and the claw folds from where it is.

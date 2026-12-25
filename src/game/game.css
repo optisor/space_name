@@ -3,6 +3,7 @@
 #hud[hidden] { display: none; }
 .hud-layer { position: absolute; inset: 0; }
 .hud-layer [hidden] { display: none; }
+.hud-layer.close-up > :not(.messages):not(.vignette):not(.fade) { visibility: hidden; }
 
 .vignette { position: absolute; inset: 0; opacity: 0; }
 .fade { position: absolute; inset: 0; background: #000; opacity: 0; }
