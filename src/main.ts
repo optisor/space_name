@@ -657,6 +657,7 @@ session.onPanel = (tab) => (tab && screen.isOpen() ? screen.open(tab) : screen.t
 session.onPanelClose = () => screen.close();
 screen.onClose = () => session.equipClosed();
 session.onFade = (v) => hud.fade(v);
+session.onSway = (x, y) => hud.sway(x, y);
 session.onFlight = (v, look, seat) => flightHud.update(v, look, seat);
 hud.onChoosePiece = (i) => session.choosePiece(i);
 hud.onChooseGroup = (g) => session.chooseGroup(g);

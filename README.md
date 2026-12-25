@@ -301,6 +301,9 @@ is in [docs/design/flight-guide.md](docs/design/flight-guide.md).
   into its own 400 kg tank, and its hose fills a ship standing within 15 m. Without enough fuel to get up, press F in the
   cockpit to call the mothership: 20 minutes later a canister lands within 100 m, marked by a green arrow. Fetch it with E
   and board; it holds enough for the way up.
+- **The helmet.** On foot you look out of your helmet: the readings glow on its curved glass, and your breath fogs it,
+  more when you work and in the cold. Dust, frost and the sun's glare settle on it too. A better helmet has a wider
+  window. The design is in [docs/design/helmet.md](docs/design/helmet.md).
 - **Oxygen and crew.** The breathing pack lasts 10 to 40 minutes outside. At 0% you suffocate over 30 s; reach the lander in time or
   that crew member is dead for good. The body stays where it fell with its kit; take what is in its hands, belt and
   backpack on the spot, or load the body onto the mule (F) and bring it aboard, which returns its whole kit to the

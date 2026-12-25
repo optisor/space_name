@@ -225,6 +225,8 @@ export class PlanetScene {
   onFrame: (dt: number) => void = () => {};
   /** Runs after the scene stepped each frame, before it draws. */
   afterFrame: (dt: number) => void = () => {};
+  /** Drawn over the finished picture (the helmet's glass), not while the scene is covered; `warm` compiles it ahead. */
+  overlay: { warm(r: THREE.WebGLRenderer): void; draw(r: THREE.WebGLRenderer): void } | null = null;
   /** A break's report, or the running total of a borer shaft or a vehicle drive; `note` says why the borer stopped. */
   onDug: (r: DigReport, note?: ReportLine) => void = () => {};
   /** Chunks whose block grids changed (a break or a placement), for saving and the map, and the blocks changed. */
@@ -606,7 +608,10 @@ export class PlanetScene {
       if (token !== this.loopToken || !this.running || !this.renderer) return;
       this.step(dt);
       this.afterFrame(dt);
-      if (!this.covered) this.renderer.render(this.scene, this.camera);
+      if (!this.covered) {
+        this.renderer.render(this.scene, this.camera);
+        this.overlay?.draw(this.renderer);
+      }
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
@@ -623,6 +628,7 @@ export class PlanetScene {
    */
   warmShaders(): void {
     this.prewarm();
+    if (this.renderer) this.overlay?.warm(this.renderer);
   }
 
   /**

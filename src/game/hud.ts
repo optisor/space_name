@@ -2,6 +2,7 @@ import { BUILD_GROUPS, BUILD_KINDS, BUILD_NAMES, type BuildKind } from '../data/
 import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
 import { el, hex, setText, setTitle } from './dom';
+import { GlassGauges } from './glassGauges';
 import type { BlockIcons, BuildIcons, Icons } from './itemIcons';
 import { itemTitle } from './kitPlay';
 import { formatMass } from './pickup';
@@ -141,6 +142,12 @@ const SLOT_LABELS = ['R', 'L', '1', '2', '3', '4'] as const;
 export class Hud {
   private readonly box: HTMLElement;
   private readonly vignette: HTMLElement;
+  /** The readings on the helmet's glass, in place of the bars while you look out of one (helmet design). */
+  private readonly gaugesLeft: GlassGauges;
+  private readonly gaugesRight: GlassGauges;
+  /** What rides on the glass and lags behind the head. */
+  private readonly onGlass: HTMLElement[] = [];
+  private swayShown = '0px 0px';
   private readonly fadeEl: HTMLElement;
   private fadeShown = '';
   private readonly o2: Bar;
@@ -217,6 +224,8 @@ export class Hud {
     this.battery = bar('battery');
     this.dose = bar('dose');
     this.dose.root.hidden = true;
+    this.gaugesLeft = new GlassGauges(b, 'left', ['air', 'jet', 'dose']);
+    this.gaugesRight = new GlassGauges(b, 'right', ['load', 'laser']);
 
     const slots = el('div', 'slots', b);
     for (const label of SLOT_LABELS) {
@@ -241,6 +250,7 @@ export class Hud {
     this.muleEl = el('div', 'mule-state', side);
     this.workBox = el('div', 'work-lines', side);
     this.packShort = el('div', 'pack-short', side);
+    this.onGlass.push(this.gaugesLeft.root, this.gaugesRight.root, slots, this.toolText, this.arrows, side);
     el('div', 'crosshair', b);
     this.visor = el('div', 'visor', b);
     this.visor.hidden = true;
@@ -313,6 +323,28 @@ export class Hud {
     nm.hidden = !src;
   }
 
+  /** The gauges on the glass, while there is a helmet before your eyes. */
+  private setGauges(s: HudState, load: number, dose: number): void {
+    const tier = s.helmet ?? 0;
+    this.box.classList.toggle('helmeted', tier > 0);
+    for (let i = 1; i <= T.helmet.glass.length; i++) this.box.classList.toggle(`helmet-${i}`, tier === i);
+    if (!tier) return this.sway(0, 0);
+    const swap = s.swapping > 0, L = this.gaugesLeft, R = this.gaugesRight;
+    L.set('air', { share: s.oxygen, text: `${pct(s.oxygen)}%`, state: s.oxygen < O.lowOxygen ? 'low' : '' });
+    L.set('jet', { share: s.jet, text: `${pct(s.jet)}%`, state: s.jetLocked ? 'locked' : '' });
+    L.set('dose', { share: dose, text: `${pct(dose)}%`, state: dose < 0.005 ? 'hidden' : dose >= 0.75 ? 'low' : '' });
+    R.set('load', { share: load, text: `${Math.round(s.suitKg)} kg`, state: load > 1 ? 'low' : load > G.loadFree ? 'heavy' : '' });
+    R.set('laser', { share: swap ? s.swapping : s.battery, text: swap ? 'Swap' : `${pct(s.battery)}%`, state: !swap && s.battery <= G.batteryWarn ? 'low' : '' });
+  }
+
+  /** The readings lag behind the turn of the head, px at 1080 lines. */
+  sway(x: number, y: number): void {
+    const k = (window.innerHeight || 1080) / 1080, t = `${(x * k).toFixed(1)}px ${(y * k).toFixed(1)}px`.replace(/-0\.0px/g, '0.0px');
+    if (t === this.swayShown) return;
+    this.swayShown = t;
+    for (const e of this.onGlass) e.style.translate = t;
+  }
+
   /** Shows the state; text and styles change in place, lists are rebuilt only when their contents change. */
   update(s: HudState): void {
     setText(this.o2.text, oxygenText(s.oxygen));
@@ -336,6 +368,7 @@ export class Hud {
     this.battery.fill.style.width = `${pct(s.swapping > 0 ? s.swapping : s.battery)}%`;
     this.battery.root.classList.toggle('low', s.swapping === 0 && s.battery <= G.batteryWarn);
 
+    this.setGauges(s, share, dose);
     this.setVignette(s);
 
     // Arrows: the lander, the mule, then one per body.

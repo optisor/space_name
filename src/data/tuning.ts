@@ -174,6 +174,24 @@ export const TUNING = {
     vignette: { clearFrom: 0.6, clearTo: 0.2, dimBelow: 0.1, dimMax: 0.3 }, // suffocation view: clear share of the radius at 0 and at full suffocation; oxygen share under which the view dims, and the dimming at an empty tank
     lowOxygen: 0.2,         // share of a tank under which the oxygen bar turns red
   },
+  // The helmet from inside (helmet design): its window, breath on the glass, dust, frost and the sun's glare.
+  helmet: {
+    // The glass by helmet tier: half its width and height as shares of the screen, how square it is, its middle from the top.
+    glass: [
+      { a: 0.487, b: 0.478, n: 5.2, y: 0.482 }, // basic: an edge all round
+      { a: 0.535, b: 0.54, n: 4.2, y: 0.49 },   // lamp: only the corners
+      { a: 0.565, b: 0.57, n: 4.6, y: 0.5 },    // survey: hardly anything
+    ],
+    breath: { calm: 4.2, work: 1.8, gain: [0.07, 0.24] as [number, number] }, // s a breath takes at rest and hard at work, and how loud it is
+    // How hard each thing is, 0 to 1; s to get out of breath, and to come back to rest.
+    effort: { walk: 0.12, run: 0.75, jet: 0.35, dig: 0.45, load: 0.2, hurt: 0.2, thin: 0.6, up: 6, down: 11 },
+    fog: { calm: 0.4, work: 0.5, cold: 0.12, feed: 1.9, dry: 1.1, dryCold: 1.8 }, // how much a breath leaves on the glass at rest and at work, more of it in the cold; s it takes to clear, warm and cold
+    cold: { from: -20, to: -120, sun: [70, 12] as [number, number] }, // °C at which the glass begins to freeze, and is as cold as counts; °C the sun warms by at noon and its want cools by at night, without air and with it
+    frost: { grow: 75, melt: 14 },   // s for the frost to creep in, and to go
+    dust: { block: 0.012, reach: 7, storm: 0.02, wash: 0.05, inside: 1.5 }, // for each block broken within reach m; a second in a full dust storm; a second of rain; s it takes to be gone once inside
+    glare: { ease: 0.25, reach: 160, every: 0.12 }, // s the glare takes to come and go; m along which the ground may hide the sun; s between looks
+    sway: { turn: 0.045, most: 14, back: 7 }, // px at 1080 lines the readings lag for each degree a second of turning, at most; 1/s they come back
+  },
   scan: { radius: 60, pulseSeconds: 1.3, revealSeconds: 15, cooldown: 3 },
   terrain: { loadRadius: 120, unloadRadius: 160, updateDistance: 6, horizonSize: 1200, horizonStep: 8, horizonSnap: 24, horizonHole: 72 },
   dock: { duration: 7.5 },

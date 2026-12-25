@@ -25,6 +25,49 @@
 .bar.battery.low .fill { background: #ff5a4f; }
 .bar-text { position: absolute; left: 6px; top: -1px; font-size: 13px; line-height: 16px; }
 
+/*
+ * The helmet from inside (helmet design): the readings are light on its glass, bent as it is, and stand clear of its edge.
+ * The bars give way to the gauges at the sides.
+ */
+.glass-gauges { display: none; position: absolute; top: 50%; height: 46vh; aspect-ratio: 230 / 400; margin-top: -21vh; color: #8fe9ff; filter: drop-shadow(0 0 5px rgba(80, 210, 255, 0.65)); }
+.glass-gauges.left { left: 4.2vw; }
+.glass-gauges.right { right: 4.2vw; }
+.glass-gauges svg { width: 100%; height: 100%; overflow: visible; }
+.glass-gauges path { fill: none; stroke: currentColor; stroke-linecap: butt; }
+.glass-gauges .track { stroke-width: 9; opacity: 0.2; }
+.glass-gauges .fill { stroke-width: 9; }
+.glass-gauges .tick { stroke-width: 2; opacity: 0.55; }
+.glass-gauges text { fill: currentColor; font-size: 21px; }
+.glass-gauges text.name { font-size: 18px; opacity: 0.85; }
+.gauge.jet { color: #ffe08a; }
+.gauge.load { color: #a9f0a2; }
+.gauge.dose { color: #dcf06a; }
+.gauge.heavy { color: #ffc07a; }
+.gauge.locked { color: #a4acba; }
+.gauge.low { color: #ff7a68; animation: gauge-low 1.1s ease-in-out infinite; }
+.gauge.hidden { display: none; }
+@keyframes gauge-low { 50% { opacity: 0.45; } }
+.hud-layer.helmeted .bars { display: none; }
+.hud-layer.helmeted .glass-gauges { display: block; }
+.hud-layer.helmeted .slots { bottom: 6.6vh; }
+.hud-layer.helmeted .slot { background: rgba(20, 60, 80, 0.32); border-color: rgba(143, 233, 255, 0.4); border-radius: 5px; box-shadow: 0 0 8px rgba(80, 210, 255, 0.22); }
+.hud-layer.helmeted .slot.chosen { border-color: #d8f8ff; box-shadow: 0 0 10px rgba(120, 225, 255, 0.6); }
+.hud-layer.helmeted .slot:nth-child(1) { transform: translateY(-13px) rotate(5deg); }
+.hud-layer.helmeted .slot:nth-child(2) { transform: translateY(-5px) rotate(3deg); }
+.hud-layer.helmeted .slot:nth-child(3) { transform: rotate(1deg); }
+.hud-layer.helmeted .slot:nth-child(4) { transform: rotate(-1deg); }
+.hud-layer.helmeted .slot:nth-child(5) { transform: translateY(-5px) rotate(-3deg); }
+.hud-layer.helmeted .slot:nth-child(6) { transform: translateY(-13px) rotate(-5deg); }
+.hud-layer.helmeted .tool { bottom: calc(6.6vh + 72px); }
+.hud-layer.helmeted .prompt { bottom: calc(6.6vh + 96px); }
+.hud-layer.helmeted .chosen-block { bottom: calc(6.6vh + 48px); }
+.hud-layer.helmeted .arrows { top: 3.6vh; }
+.hud-layer.helmeted .messages { top: calc(3.6vh + 46px); }
+.hud-layer.helmeted .base-air { top: calc(3.6vh + 52px); }
+.hud-layer.helmeted .room-line { top: calc(3.6vh + 80px); }
+.hud-layer.helmeted .side { right: 9.5vw; top: 6.5vh; color: #c4f3ff; text-shadow: 0 0 6px rgba(80, 210, 255, 0.6), 0 1px 2px #000; }
+.hud-layer.helmeted .sky-clock { background: rgba(20, 60, 80, 0.3); }
+
 .slots { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 6px; }
 .slot { position: relative; box-sizing: border-box; width: 52px; height: 52px; background: rgba(8, 10, 18, 0.6); border: 2px solid rgba(255, 255, 255, 0.2); }
 .slot.empty { opacity: 0.5; }

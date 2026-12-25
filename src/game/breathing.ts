@@ -12,18 +12,15 @@ export function breathCue(suffocating: number): { gain: number; period: number }
 }
 
 /**
- * Laboured breathing while suffocating (on-foot design, 4.6), made with Web Audio from filtered noise, no sound files.
- * The audio context is made on the first click or key press, as browsers allow sound only after a gesture.
- * Call `run` every frame with whether to breathe and how far suffocation has gone; `stop` silences it at once.
+ * The sound of breathing in the helmet (helmet design; on-foot design, 4.6), made with Web Audio from filtered noise, no
+ * sound files. The audio context is made on the first click or key press, as browsers allow sound only after a gesture.
+ * `breathe` sounds one breath; `stop` silences it at once.
  */
 export class Breathing {
   private ctx: AudioContext | null = null;
   private noise: AudioBuffer | null = null;
   private master: GainNode | null = null;
   private live: AudioScheduledSourceNode[] = [];
-  /** Seconds until the next breath starts; ≤ 0 starts one now. */
-  private wait = 0;
-  private on = false;
   private readonly unlock = () => this.makeContext();
 
   constructor() {
@@ -31,28 +28,13 @@ export class Breathing {
     window.addEventListener('keydown', this.unlock);
   }
 
-  /** Breathes (when `want`) at the cue for `suffocating`, 0 to 1; stops when not. */
-  run(want: boolean, suffocating: number, dt: number): void {
-    if (!want) {
-      if (this.on) this.stop();
-      return;
-    }
-    const ctx = this.ctx;
-    if (!this.on) {
-      this.on = true;
-      this.wait = 0;
-    }
-    if (!ctx || ctx.state !== 'running') return;
-    this.wait -= dt;
-    if (this.wait > 0) return;
-    const cue = breathCue(suffocating);
-    this.breath(ctx, cue.gain, cue.period);
-    this.wait = cue.period;
+  /** One breath in and out, `period` seconds long, from now. */
+  breathe(cue: { gain: number; period: number }): void {
+    if (this.ctx?.state === 'running') this.breath(this.ctx, cue.gain, cue.period);
   }
 
   /** Silences any breath playing now. */
   stop(): void {
-    this.on = false;
     for (const s of this.live) {
       try {
         s.stop();

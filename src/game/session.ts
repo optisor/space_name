@@ -32,7 +32,8 @@ import type { DoseEvent } from './dose';
 import { ICE } from '../geology/materials';
 import type { WeatherLook } from '../render/weatherView';
 import { dustyLooked, screenOverDust } from './panelDust';
-import { dayLengthText, newSkyNow, skyAt, anySunUp, skyChipText, type SkyNow } from '../sky/sky';
+import { dayLengthText, newSkyNow, skyAt, anySunUp, skyChipText, type SkyNow, type SunNow } from '../sky/sky';
+import { WORLD_LOOKS } from '../render/presets';
 import { PlanetScene } from '../scene/planetScene';
 import { resource } from '../data/resources';
 import { typeOf } from '../viewer/model';
@@ -89,7 +90,9 @@ import { FpArms } from './fpArms';
 import { Gear } from './gear';
 import { GroundItems, groundItemAt, itemSpot, loadPickups, pileSpots, stowItem, stowText, takeOff, type GroundItem } from './groundItems';
 import { GroundItemsView } from './groundItemsView';
+import { Helmet, Sway, airTemp, coldOf, sunSeen, type HelmetInput } from './helmet';
 import { HelmetLamp } from './helmetLamp';
+import { HelmetView, type GlassState } from './helmetView';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
 import { boards, equipStores, portGround, portHint, screenHint, whatE } from './loadingPort';
@@ -162,6 +165,8 @@ export interface CargoLine {
 export interface HudState {
   /** The sky chip (day and night design, 8): local time and the next sunrise or sunset; null before landing. */
   sky: { text: string; night: boolean; title: string } | null;
+  /** The helmet you look out of, 1 to 3 (helmet design); 0 or left out: none before your eyes. */
+  helmet?: number;
   oxygen: number;            // 0 to 1
   suffocating: number;       // 0 to 1 of suffocateSeconds
   jet: number;               // 0 to 1
@@ -366,6 +371,8 @@ export class GameSession {
   onPanel: (tab?: StoreId) => void = () => {};
   /** The black over the view when boarding or stepping out, 0 to 1. */
   onFade: (opacity: number) => void = () => {};
+  /** How far the helmet's readings lag behind the turn of the head, px at 1080 lines. */
+  onSway: (x: number, y: number) => void = () => {};
   /** The builder screen opens or closes (main.ts shows it). */
   onBuilder: (open: boolean) => void = () => {};
   /** The equipment screen closes: walking away from the loading port, or E there (main.ts closes it). */
@@ -386,8 +393,17 @@ export class GameSession {
   private site: Site | null = null;
   /** The mule of a place with nothing on it yet rides in the ship. */
   private muleAboard = false;
-  /** Laboured breathing while the tank is empty. */
+  /** Breathing, heard in the helmet all the time and louder at work or without air; in step with the breath on the glass. */
   private readonly breathing = new Breathing();
+  /** The helmet from inside (helmet design): what is on its glass, how it is drawn, and what goes into it each frame. */
+  private readonly helmet = new Helmet();
+  private readonly helmetView = new HelmetView();
+  private readonly helmetIn: HelmetInput = { speed: 0, jetting: false, digging: false, load: 0, hurt: false, oxygen: 1, suffocating: 0, cold: 0, dust: 0, rain: 0, inside: true };
+  private readonly glass: GlassState = { tier: 1, fog: 0, frost: 0, dust: 0, day: 1, sun: { x: 0.5, y: 0.5, on: 0 }, dustColour: 0x8f94a0 };
+  private readonly sway = new Sway();
+  private sinceGlare = Infinity;
+  private glareSeen = false;
+  private readonly sunVec = new THREE.Vector3();
   /** A start is loading saves and opening the scene; another start is refused until it is done. */
   private starting = false;
   private pad = 0;
@@ -794,6 +810,8 @@ export class GameSession {
     s.onBroken = (blocks) => {
       const p = this.planet;
       if (!p) return;
+      const pl = this.player;
+      if (!this.aboard) this.helmet.broke(blocks.reduce((n, b) => n + (Math.hypot(b.x + 0.5 - pl.x, b.y + 0.5 - pl.y - 1, b.z + 0.5 - pl.z) < T.helmet.dust.reach ? 1 : 0), 0));
       const ores = p.meta.geology.commodities as CommodityId[];
       const news = this.surveys.dig(p.meta.id, blocks.filter((b) => !b.placed).map((b) => ({ material: b.material, ore: b.ore ? ores[oreSlot(b.ore) - 1] ?? null : null, depth: p.heights.height(b.x + 0.5, b.z + 0.5) - b.y - 0.5 })));
       if (!news.length) return;
@@ -1459,6 +1477,9 @@ export class GameSession {
     // screens otherwise linked their program on first boarding, a 70 ms frame.
     if (this.landerModel) this.landerModel.visible = true;
     this.cockpit.show(true);
+    this.helmet.reset();
+    this.glass.dustColour = WORLD_LOOKS[typeOf(p).id].rocks.colour;
+    s.overlay = this.overlay;
     s.warmShaders();
     // Paint the saved hour now, not at the first unpaused frame: a night save opened in an unfocused window shows night.
     if (this.skyNow) {
@@ -5119,11 +5140,10 @@ export class GameSession {
     } else this.scene.setToolPowered(false);
     this.blocksChanged = false;
     this.input?.endFrame();
-    // Breathing grows loud and fast over the suffocation; it stops on refill, death, pause and the end of the run.
-    const breathe = !paused && !this.over && !this.waiting && this.oxygen.left <= 0;
-    this.breathing.run(breathe, this.oxygen.suffocating / O.suffocateSeconds, dt);
+    if (!paused && !this.over && !this.waiting) this.stepHelmet(dt, p);
     this.setChest();
     this.placeCamera(dt);
+    this.lookThroughGlass(paused ? 0 : dt);
     this.drawFlight(paused ? 0 : dt);
     this.workMarks?.update(paused ? 0 : dt, this.clock, this.groundWork.jobs(), this.groundWork.miners);
     // After the camera, which the dust and rain are drawn round.
@@ -5622,6 +5642,83 @@ export class GameSession {
     return out;
   }
 
+  /** The helmet you look out of, 1 to 3; 0 in the ship, over the shoulder and without one. */
+  private glassTier(): number {
+    const h = this.kit.slots.helmet;
+    return h && this.planet && !this.aboard && !this.shoulder && !this.over && !this.waiting ? ITEMS[h.id].tier : 0;
+  }
+
+  /** The breath, frost and dust in the helmet, and the sound of breathing (helmet design). */
+  private stepHelmet(dt: number, p: PlanetData): void {
+    const i = this.helmetIn, pl = this.player, w = this.weatherNow, limit = this.suitLimit();
+    const open = !this.aboard && !this.roofed && !this.air.room;
+    i.speed = !this.aboard && pl.onGround ? Math.hypot(pl.vx, pl.vz) : 0;
+    i.jetting = !this.aboard && pl.jetting;
+    i.digging = !this.aboard && this.firing && handTool(this.kit.slots.right) === 'laser';
+    i.load = Number.isFinite(limit) && limit > 0 ? this.suitKg() / limit : 0;
+    i.hurt = !!this.crew.you?.hurt;
+    i.oxygen = this.oxygen.share();
+    i.suffocating = this.oxygen.left <= 0 ? Math.max(1e-6, this.oxygen.suffocating / O.suffocateSeconds) : 0;
+    i.cold = coldOf(airTemp(p.meta.geology.params.surfaceTemp, open ? this.sun : 0.5, !WORLD_LOOKS[typeOf(p).id].atmosphere.stars));
+    i.dust = open ? w.dust : 0;
+    i.rain = open ? w.rain : 0;
+    i.inside = this.aboard || this.air.breathable;
+    const h = this.helmet;
+    h.step(dt, i);
+    // Aboard the helmet is off: only the want of air is heard there.
+    if (h.started && (!this.aboard || i.suffocating > 0)) this.breathing.breathe(h.started);
+  }
+
+  /** What the glass shows from here, after the camera: the sun on it, how light it is, and the lag of the readings. */
+  private lookThroughGlass(dt: number): void {
+    const g = this.glass, h = this.helmet, tier = this.glassTier();
+    g.tier = tier;
+    if (!tier) return;
+    g.fog = h.fog;
+    g.frost = h.frost;
+    g.dust = h.dust;
+    const k = 1 - Math.exp(-dt / T.helmet.glare.ease), day = this.roofed ? 0.25 : 0.1 + 0.9 * Math.sqrt(Math.min(1, Math.max(0, this.sun * 1.6)));
+    g.day += (day - g.day) * k;
+    let s: SunNow | null = null;
+    for (const v of this.skyNow?.suns ?? []) if (v.height > 0 && (!s || v.light > s.light)) s = v;
+    this.sinceGlare += dt;
+    if (this.sinceGlare >= T.helmet.glare.every) {
+      this.sinceGlare = 0;
+      this.glareSeen = !!s && sunSeen(this.eye, s.dir, this.solid, this.heightNow);
+    }
+    let on = 0;
+    if (s) {
+      const cam = this.scene.camera, v = this.sunVec.set(s.dir[0], s.dir[1], s.dir[2]), w = this.weatherNow;
+      cam.updateMatrixWorld();
+      const ahead = v.dot(cam.getWorldDirection(this.lookVec));
+      if (ahead > 0.05) {
+        v.multiplyScalar(cam.far * 0.5).add(cam.position).project(cam);
+        g.sun.x = v.x * 0.5 + 0.5;
+        g.sun.y = v.y * 0.5 + 0.5;
+        // Just out of view it still lights the edge of the glass.
+        const off = Math.max(Math.abs(v.x), Math.abs(v.y));
+        if (this.glareSeen) on = Math.min(1, s.light) * (1 - w.loss) * (1 - w.murk) * Math.min(1, Math.max(0, (1.45 - off) / 0.45));
+      }
+    }
+    g.sun.on += (on - g.sun.on) * k;
+    this.sway.step(dt, this.yaw, this.pitch);
+    this.onSway(this.sway.x, this.sway.y);
+  }
+
+  private readonly lookVec = new THREE.Vector3();
+  private readonly overlay = {
+    warm: (r: THREE.WebGLRenderer) => this.helmetView.warm(r),
+    draw: (r: THREE.WebGLRenderer) => {
+      if (this.planet && this.glass.tier) this.helmetView.draw(r, this.glass);
+    },
+  };
+
+  /** For browser checks: what the glass holds; what is given is set. */
+  debugHelmet(set: Partial<Pick<Helmet, 'fog' | 'frost' | 'dust' | 'effort'>> = {}): { fog: number; frost: number; dust: number; effort: number; tier: number; cold: number; glare: number } {
+    const h = Object.assign(this.helmet, set);
+    return { fog: h.fog, frost: h.frost, dust: h.dust, effort: h.effort, tier: this.glass.tier, cold: this.helmetIn.cold, glare: this.glass.sun.on };
+  }
+
   /** First person at the (eased) eye, or the shoulder camera behind and to the right, pulled in before rock. */
   private placeCamera(dt: number): void {
     const cam = this.scene.camera, pl = this.player;
@@ -5856,6 +5953,7 @@ export class GameSession {
     const dropItem: ItemKind | null = d ? (d.kind === 'block' ? { kind: 'block', material: d.material } : { kind: 'ore', slot: d.slot }) : null;
     const mb = this.bearingTo(m.x, m.z, m.y);
     return {
+      helmet: this.glassTier(),
       oxygen: this.oxygen.share(),
       // The view closes in for radiation sickness too, late on.
       suffocating: Math.min(1, Math.max(this.oxygen.suffocating / O.suffocateSeconds, ((this.crew.doses[0]?.sick ?? 0) / T.space.dose.sicken) ** 3)),

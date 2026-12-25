@@ -263,6 +263,23 @@ describe('the sky chip', () => {
     baseAir: false, inRoom: false, hatch: false, builder: false, port: false, screen: null, room: null, build: null, sky: null,
   } as unknown as HudState;
 
+  it('puts the readings on the glass while a helmet is before your eyes, and the bars back without one', () => {
+    const root = document.createElement('div');
+    const hud = new Hud(root, {} as never, {} as never, {}), box = root.querySelector('.hud-layer')!;
+    const gauge = (id: string) => root.querySelector(`.gauge.${id}`)!;
+    hud.update({ ...state, helmet: 2, oxygen: 0.63, suitKg: 700, suitLimitKg: 500, dose: 0 });
+    expect(box.classList.contains('helmeted') && box.classList.contains('helmet-2')).toBe(true);
+    expect(gauge('air').textContent).toBe('63%Air');
+    expect(gauge('air').querySelector('.fill')!.getAttribute('stroke-dasharray')).toBe('63 200');
+    expect(gauge('load').getAttribute('class')).toContain('low');
+    expect(gauge('load').textContent).toBe('700 kgLoad');
+    expect(gauge('dose').getAttribute('class')).toContain('hidden');
+    hud.sway(5, 0);
+    expect((root.querySelector('.slots') as HTMLElement).style.translate).not.toBe('');
+    hud.update({ ...state, helmet: 0 });
+    expect(box.classList.contains('helmeted') || box.classList.contains('helmet-2')).toBe(false);
+  });
+
   it('shows the sky chip and hides it with no sky', () => {
     const root = document.createElement('div');
     const hud = new Hud(root, {} as never, {} as never, {});
