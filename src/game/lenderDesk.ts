@@ -42,8 +42,8 @@ export function deskPicture(text: string, warn: boolean): HTMLCanvasElement | nu
 }
 
 /**
- * The lender's desk (leasing design): a desk with an upright screen on it, facing +z, where you come in. The screen stands
- * as it was built; only its words change.
+ * The lender's desk (leasing design): a desk with an upright screen on it, facing +z, where you come in, and the same
+ * words on the back of its board, facing the ships. The screens stand as they were built; only their words change.
  */
 export function lenderDesk(): { root: THREE.Group; show(text: string, warn: boolean): void; dispose(): void } {
   const root = new THREE.Group(), made: { dispose(): void }[] = [];
@@ -58,7 +58,7 @@ export function lenderDesk(): { root: THREE.Group; show(text: string, warn: bool
   put(new THREE.BoxGeometry(2.6, 0.9, 1.2), paint(0x8a929e), 0, 0.45, 0);
   // The screen's post and the board it is set in.
   put(new THREE.BoxGeometry(0.16, 0.3, 0.08), paint(0x3a414c), 0, 1.05, -0.05);
-  put(new THREE.BoxGeometry(1.5, 0.9, 0.08), paint(0x3a414c), 0, 1.6, -0.05);
+  put(new THREE.BoxGeometry(1.5, 0.9, 0.08), paint(0x3a414c), 0, 1.6, -0.05).name = 'board';
   const first = deskPicture('', false), map = first && new THREE.CanvasTexture(first);
   if (map) {
     map.colorSpace = THREE.SRGBColorSpace;
@@ -67,6 +67,10 @@ export function lenderDesk(): { root: THREE.Group; show(text: string, warn: bool
   }
   const face = new THREE.MeshBasicMaterial(map ? { map, toneMapped: false } : { color: 0x141a26 });
   put(new THREE.PlaneGeometry(1.4, 0.8), face, 0, 1.6, -0.006).name = 'screen';
+  // Its back, turned once as it is built: read from the ships' side of the hall.
+  const back = put(new THREE.PlaneGeometry(1.4, 0.8), face, 0, 1.6, -0.094);
+  back.name = 'screen-back';
+  back.rotation.y = Math.PI;
   let shown = '';
   return {
     root,
