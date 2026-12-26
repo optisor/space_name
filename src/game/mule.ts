@@ -400,6 +400,8 @@ export class Mule {
   /** Where it last looked whether it could turn round after all, reversing out (cramped). */
   private crampAtX = NaN;
   private crampAtZ = NaN;
+  /** turnClear's last answer: the world's gen, where it stood (x, z, heading), toward, and 1 clear or 0. */
+  private readonly clearMemo = new Float64Array([NaN, NaN, NaN, NaN, NaN, 0]);
   /**
    * A waypoint it was reversing to when every way back was blocked: turned to (or backed up from) as one ahead, never
    * reversed to again on this route. NaN when none.
@@ -1888,14 +1890,29 @@ export class Mule {
    * (a boulder on one side, on open ground), and it backs up and takes side ways as ever.
    */
   private turnClear(s: Solidity, to: number): boolean {
+    // Found once where it stands, facing as it does, toward about that way (up to 24 footprint checks): remembered.
+    const c = this.clearMemo;
+    if (c[0] === this.gen && Math.hypot(this.x - c[1], this.z - c[2]) < 1e-3 && Math.abs(turn(this.heading - c[3])) < 1e-3
+      && Math.abs(turn(to - c[4])) < 0.02) return c[5] === 1;
     const want = turn(to - this.heading), right = want >= 0 ? want : want + 2 * Math.PI;
+    let out = false;
     for (const [side, span] of [[1, right], [-1, 2 * Math.PI - right]] as const) {
       let clear = true;
       for (let a = TURN_STEP; a < span && clear; a += TURN_STEP) clear = this.passable(s, this.x, this.z, this.heading + side * a);
+      // The budget ran out: taken to be clear (as it was before, it turns), and not remembered.
       if (this.out) return true;
-      if (clear) return true;
+      if (clear) {
+        out = true;
+        break;
+      }
     }
-    return false;
+    c[0] = this.gen;
+    c[1] = this.x;
+    c[2] = this.z;
+    c[3] = this.heading;
+    c[4] = to;
+    c[5] = out ? 1 : 0;
+    return out;
   }
 
   /** Whether waypoint (x, z) is one it found every way back to blocked (backNoX): it is not reversed to. */
