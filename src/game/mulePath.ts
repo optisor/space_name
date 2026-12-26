@@ -56,15 +56,39 @@ const AVOID = G.mulePathAvoid / 2;
 const RISE = Math.max(G.muleStep, CELL * MAX_SLOPE);
 const RISE_DIAG = Math.max(G.muleStep, Math.SQRT2 * CELL * MAX_SLOPE);
 /**
- * A climb, in cells along its axis: from its start, TURN cells are level with it (the footprint turns on the spot
- * there), the edge is between TURN and EDGE_AT, the climb ends at END_AT (its rear just past the edge), and the
- * ground is level on through FOOT_TO (a footprint's length past the edge).
+ * A climb from driving, in cells along its axis: from its start, TURN cells are level with it (the footprint turns on
+ * the spot there), the edge is between TURN and EDGE_AT, the climb ends at END_AT (its rear just past the edge), and
+ * what the planner reads of its landing reaches FOOT_TO (the footprint's front row there).
  */
 const TURN = Math.ceil(Math.hypot(G.muleLength / 2, G.muleWidth / 2) / CELL);
 const FRONT = Math.ceil(G.muleLength / 2 / CELL);
 const EDGE_AT = TURN + 1;
 const END_AT = EDGE_AT + FRONT;
 const FOOT_TO = END_AT + FRONT;
+/**
+ * A climb chained on from the end of one along the same way (mule path design, 3, stair runs) starts square to the edge,
+ * so needs no turn room: its edge may be CHAIN_FROM cells ahead (the edge between that cell and the one before), up to
+ * EDGE_AT. Each climb lands FRONT cells past the edge cell, or one fewer when that puts the footprint's front against the
+ * next step up (a step about as long as the mule, climbed up).
+ */
+const CHAIN_FROM = 2;
+/**
+ * Driven in straight along an axis this many cells it stands square too, so needs no turn room before a climb (a step
+ * at the end of a narrow way, a 3-wide stair).
+ */
+const APPROACH = 3;
+/**
+ * How much more a route to a cell in sight of you (inSight) may cost than one to a cell within muleFollow of you across
+ * a drop of more than a block from you, m: a way round a trench's end to your side; farther, it comes to the near side
+ * (you down a pit: it comes to its rim, as near you as it can).
+ */
+const ALT_MORE = 20;
+/** The cells (offsets) whose middles lie within TURN_REACH of a cell's middle: what turning on the spot there sweeps. */
+const SWEPT: readonly (readonly [number, number])[] = (() => {
+  const out: [number, number][] = [], n = Math.ceil(TURN_REACH / CELL);
+  for (let p = -n; p <= n; p++) for (let q = -n; q <= n; q++) if (Math.hypot(p, q) * CELL <= TURN_REACH) out.push([p, q]);
+  return out;
+})();
 /** The eight neighbours, the four straight ones first. */
 const DI = [1, -1, 0, 0, 1, 1, -1, -1];
 const DK = [0, 0, 1, -1, 1, -1, 1, -1];
@@ -81,6 +105,13 @@ const slot = (i: number, k: number): number => (i & (SIDE - 1)) + (k & (SIDE - 1
  * along a row of cell centres looks at that row alone, as the cells' straight legs do (mule path design, 2).
  */
 const PULL_W = 0.49;
+/**
+ * The most cells a check that it could come back up from a climb down floods (escapes): ground with more drivable cells
+ * than this, level with the landing, is open ground (16 m²) where it can turn; and the most climbs down it follows on:
+ * a way on that goes deeper still is taken to lead out (unknown is yes), so a long stair you can leave is followed.
+ */
+const ESCAPE_CELLS = 64;
+const ESCAPE_DEPTH = 8;
 /** How far off a start it cannot stand on a plan may go straight to a drivable cell, in cells along each axis (leave). */
 const LEAVE = 2;
 // Numeric method, not behaviour: points looked at per cell's length along a string-pulled line.
@@ -121,6 +152,8 @@ export class Route {
   reached = false;
   /** The target's follow distance lay inside the window, so a route that does not reach it means there is no way. */
   whole = false;
+  /** Planned from a start with no room to turn (mule path design, 3, narrow places): its end is not turned at. */
+  locked = false;
 
   constructor(size: number = CELLS) {
     this.x = new Float64Array(size);
@@ -175,12 +208,23 @@ export class PathPlanner {
   private size = 0;
   /** Whether a cell is drivable (1 yes, 2 no), found once a plan. */
   private readonly dseen = new Uint32Array(CELLS);
+  /** escapes(): the cells it flooded (a stamp per call) and its queue. */
+  private readonly eseen = new Uint32Array(CELLS);
+  private estamp = 0;
+  private readonly equeue = new Int32Array(ESCAPE_CELLS * ESCAPE_DEPTH);
+  /** escapes() as found once a plan for a landing cell (the ground it is to come back up to with it): 1 yes, 2 no. */
+  private readonly xseen = new Uint32Array(CELLS);
+  private readonly xtop = new Float64Array(CELLS);
+  private readonly xd = new Int8Array(CELLS);
+  private readonly xres = new Uint8Array(CELLS);
   private readonly drive = new Uint8Array(CELLS);
   private readonly trail = new Int32Array(CELLS);
   private trailN = 0;
   private best = -1;
   private bestD = Infinity;
   private goal = -1;
+  /** The cheapest cell within muleFollow of you found with a step of more than a block between (inSight): −1 none. */
+  private alt = -1;
   /**
    * Climb legs refused on the spot (start and end cells, four numbers each, oldest first), left out until the ground
    * changes near them.
@@ -195,10 +239,25 @@ export class PathPlanner {
   private avoidedN = 0;
   /** Heights read ahead for the cell being readied. */
   private reads = 0;
+  /** The axis (0..3, as DI/DK) the mule stands square along at the start, just off a climb; −1 when none. */
+  private face = -1;
+  /**
+   * The window slot standing for the start when it stands square along `face` with no room to turn there (a narrow
+   * way, a 3-wide stair): −1 when none. The window's corner, outside the disc a plan looks at; the start cell itself is
+   * then left unseen, so a route may come back to it facing another way (down a stair to turn room and back up).
+   */
+  private vs = -1;
+  /** Whether a cell has room for the footprint to turn on the spot (turnRoom), found once a plan: 1 yes, 2 no. */
+  private readonly tseen = new Uint32Array(CELLS);
+  private readonly troom = new Uint8Array(CELLS);
+  /** The cells along its axis from its start that the last climb() found ends at. */
+  private climbEnd = END_AT;
 
   /** Begins a plan from (x, z) to the target (its feet), dropping any under way. The window is centred on the start. */
-  start(x: number, z: number, tx: number, ty: number, tz: number): void {
+  start(x: number, z: number, tx: number, ty: number, tz: number, face = -1): void {
     this.stamp++;
+    this.face = face;
+    this.vs = -1;
     this.si = Math.floor(x / CELL);
     this.sk = Math.floor(z / CELL);
     this.i0 = this.si - R;
@@ -210,6 +269,7 @@ export class PathPlanner {
     this.best = -1;
     this.bestD = Infinity;
     this.goal = -1;
+    this.alt = -1;
     this.expanded = 0;
     this.busy = true;
     const s = this.local(this.si, this.sk);
@@ -237,18 +297,27 @@ export class PathPlanner {
       // The next cell's heights are read first, a few at a time between looks at the clock, so one cell cannot run
       // long past the plan's time; then its expansion reads none.
       const top = this.heap[0];
-      if (!this.ready(this.i0 + (top % N), this.k0 + ((top / N) | 0), more)) return false;
-      const c = this.pop();
+      if (!this.ready(this.wi(top), this.wk(top), more)) return false;
+      // A goal in sight of you costing up to ALT_MORE more is taken over one across a drop from you; none: that one.
+      if (this.alt >= 0 && this.f[this.heap[0]] > this.g[this.alt] + ALT_MORE) {
+        this.goal = this.alt;
+        break;
+      }
+      let c = this.pop();
       this.state[c] = CLOSED;
       this.expanded++;
-      const i = this.i0 + (c % N), k = this.k0 + ((c / N) | 0);
+      const i = this.wi(c), k = this.wk(c);
+      if (this.parent[c] < 0 && c !== this.vs && this.face >= 0 && !this.turnRoom(i, k)) c = this.lock(c);
       // Only the start may be undrivable (it stands where it stands): it is left, never reached.
       const ok = this.drivable(i, k);
       if (ok) {
         const d = Math.hypot(centre(i) - this.tx, this.height(i, k) - this.ty, centre(k) - this.tz);
         if (d <= G.muleFollow) {
-          this.goal = c;
-          break;
+          if (this.inSight(i, k)) {
+            this.goal = c;
+            break;
+          }
+          if (this.alt < 0) this.alt = c;
         }
         if (d < this.bestD - 1e-9) {
           this.bestD = d;
@@ -258,8 +327,76 @@ export class PathPlanner {
       this.expand(c, i, k, ok);
     }
     if (this.goal < 0 && this.size > 0) return false;
+    if (this.goal < 0) this.goal = this.alt;
     this.finish();
     return true;
+  }
+
+  /**
+   * Whether the ground runs on from cell (i, k) to the target with no step of more than a block (muleClimbMax) between
+   * points half a cell apart: a cell within muleFollow of you but across a deep trench or down a pit from you is no
+   * goal, so with you walking on past a trench the plan goes round it to your side at once rather than to its near rim,
+   * where it would have to back off and go round later (mule path design, 2). With none such within ALT_MORE more, the
+   * cheapest within muleFollow is the goal as before (you down a pit: its rim).
+   */
+  private inSight(i: number, k: number): boolean {
+    const x = centre(i), z = centre(k), dx = this.tx - x, dz = this.tz - z;
+    const n = Math.max(1, Math.ceil((2 * Math.hypot(dx, dz)) / CELL));
+    let was = this.height(i, k);
+    for (let j = 1; j <= n; j++) {
+      const h = this.height(Math.floor((x + (dx * j) / n) / CELL), Math.floor((z + (dz * j) / n) / CELL));
+      if (!(Math.abs(h - was) <= G.muleClimbMax + EPS)) return false;
+      was = h;
+    }
+    return true;
+  }
+
+  /** A window slot's cell along x (the start's for the slot standing for it), and along z. */
+  private wi(c: number): number {
+    return c === this.vs ? this.si : this.i0 + (c % N);
+  }
+
+  private wk(c: number): number {
+    return c === this.vs ? this.sk : this.k0 + ((c / N) | 0);
+  }
+
+  /**
+   * The start c, standing square with no room to turn, moves to the slot vs (mule path design, 3, narrow places): from
+   * there it goes on only along its axis, ahead or back, and the start cell is left to be reached again.
+   */
+  private lock(c: number): number {
+    const v = (this.vs = 0);
+    this.seen[v] = this.stamp;
+    this.g[v] = 0;
+    this.f[v] = this.f[c];
+    this.parent[v] = -1;
+    this.via[v] = WALK;
+    this.state[v] = CLOSED;
+    this.seen[c] = 0;
+    return v;
+  }
+
+  /**
+   * Whether the footprint may turn on the spot at cell (i, k): nothing in the disc it sweeps (SWEPT) higher than a step
+   * over the cell at a step or wall (a cell not level: the tracks' footprint check would refuse the turn, mule path
+   * design, 3). A hillside rising as much is driven on, turning: on natural ground rising half a metre within 1.5 m
+   * the start was taken for a narrow place and it could not turn there (seen in the browser, 2026-12-25). Found once a
+   * plan.
+   */
+  private turnRoom(i: number, k: number): boolean {
+    const c = this.local(i, k);
+    if (c >= 0 && this.tseen[c] === this.stamp) return this.troom[c] === 1;
+    const a = this.height(i, k);
+    let ok = Number.isFinite(a);
+    for (let j = 0; j < SWEPT.length && ok; j++) {
+      const p = i + SWEPT[j][0], q = k + SWEPT[j][1];
+      ok = this.height(p, q) <= a + G.muleStep + EPS || this.level(p, q);
+    }
+    if (c >= 0) {
+      this.tseen[c] = this.stamp;
+      this.troom[c] = ok ? 1 : 2;
+    }
+    return ok;
   }
 
   /** Hands over the finished route and takes `old` as the buffer for the next. */
@@ -325,16 +462,22 @@ export class PathPlanner {
     this.reads = 0;
     for (let a = -AROUND; a <= AROUND; a++)
       for (let b = -AROUND; b <= AROUND; b++) if (!this.fetch(i + a, k + b, more)) return false;
-    if (!this.drivable(i, k)) return true;
+    const ok = this.drivable(i, k), chain = this.chained(this.local(i, k));
+    if (!ok && chain < 0) return true;
     const h = this.height(i, k);
     for (let d = 0; d < 4; d++) {
+      if (!ok && d !== chain) continue;
       const di = DI[d], dk = DK[d];
-      // The climb's end first: past the climb window, nothing more is read this way.
-      if (!this.fetch(i + di * END_AT, k + dk * END_AT, more)) return false;
-      const rise = Math.abs(this.height(i + di * END_AT, k + dk * END_AT) - h);
-      if (!(rise > G.muleStep + EPS && rise <= G.muleClimbMax + EPS)) continue;
+      // The climb's ends first: past the climb window, nothing more is read this way.
+      let any = false;
+      for (let e = CHAIN_FROM + FRONT - 1; e <= END_AT; e++) {
+        if (!this.fetch(i + di * e, k + dk * e, more)) return false;
+        const rise = Math.abs(this.height(i + di * e, k + dk * e) - h);
+        any ||= rise > G.muleStep + EPS && rise <= G.muleClimbMax + EPS;
+      }
+      if (!any) continue;
       for (let j = 1; j <= FOOT_TO; j++)
-        for (let side = -1; side <= 1; side++) if (!this.fetch(i + di * j + dk * side, k + dk * j + di * side, more)) return false;
+        for (let side = -2; side <= 2; side++) if (!this.fetch(i + di * j + dk * side, k + dk * j + di * side, more)) return false;
     }
     return true;
   }
@@ -421,7 +564,10 @@ export class PathPlanner {
   /** Relaxes every move out of cell c at (i, k): walking, and (from a drivable cell) climbs along the axes. */
   private expand(c: number, i: number, k: number, ok: boolean): void {
     const h = this.height(i, k), gc = this.g[c];
+    const lock = c === this.vs ? this.face : -1;
     for (let d = 0; d < 8; d++) {
+      // With no room to turn at the start, only straight on along its axis, ahead or back.
+      if (lock >= 0 && (d >= 4 || (DI[d] !== 0) !== (DI[lock] !== 0))) continue;
       const ni = i + DI[d], nk = k + DK[d];
       if (!this.inDisc(ni, nk) || !this.drivable(ni, nk)) continue;
       // Diagonally only past two drivable sides, so no corner is cut.
@@ -430,29 +576,67 @@ export class PathPlanner {
       const edge = this.besideEdge(ni, nk) ? G.mulePathEdge : 0;
       this.relax(c, ni, nk, gc + len + G.mulePathUphill * Math.max(0, this.height(ni, nk) - h) + edge, WALK);
     }
-    if (!ok) {
-      this.leave(c, i, k, h);
-      return;
-    }
+    if (!ok) this.leave(c, i, k, h, lock);
+    const chain = this.chained(c);
+    if (!ok && chain < 0) return;
     for (let d = 0; d < 4; d++) {
-      const kind = this.climb(i, k, DI[d], DK[d]);
+      // Off a climb (or square along an axis at the start) only straight on; from where it can turn, any way.
+      if (!ok && d !== chain) continue;
+      const kind = this.climb(i, k, DI[d], DK[d], d === chain);
       if (kind === WALK) continue; // no climb this way
-      const ni = i + DI[d] * END_AT, nk = k + DK[d] * END_AT;
+      const e = this.climbEnd, ni = i + DI[d] * e, nk = k + DK[d] * e;
       if (!this.inDisc(ni, nk) || this.isRefused(i, k, ni, nk)) continue;
+      // Never down where it could not come back up (mule path design, 3: never trapped).
+      if (kind === DOWN && !this.escapes(ni, nk, h, d, 0)) continue;
       this.relax(c, ni, nk, gc + G.mulePathClimbCost, kind);
     }
+  }
+
+  /**
+   * The axis (as DI/DK, 0..3) window cell c stands square along without turning: the way the climb that reached it went,
+   * or at the start the way the mule faces when that is along an axis; −1 when neither (mule path design, 3, stair runs).
+   */
+  private chained(c: number): number {
+    if (c < 0 || this.seen[c] !== this.stamp) return -1;
+    const p = this.parent[c];
+    if (p < 0) return this.face;
+    const di = Math.sign(this.wi(c) - this.wi(p)), dk = Math.sign(this.wk(c) - this.wk(p)), step = di + dk * N;
+    let d = 0;
+    while (d < 4 && (DI[d] !== di || DK[d] !== dk)) d++;
+    if (d === 4) return -1;
+    if (this.via[c] !== WALK) return d;
+    // Backed or driven straight along its axis from a start with no room to turn (lock), it still faces that way.
+    if (this.vs >= 0) {
+      let q = c;
+      while (q !== this.vs && this.via[q] === WALK && this.parent[q] >= 0
+        && (DI[this.face] === 0 ? this.wi(q) === this.wi(this.parent[q]) : this.wk(q) === this.wk(this.parent[q]))) q = this.parent[q];
+      if (q === this.vs) return this.face;
+    }
+    // Driven straight in along the axis for APPROACH cells (a narrow way, where the cells' route and its pulled legs
+    // run along the axis), it comes to the climb square to it.
+    let q = p;
+    for (let n = 1; n < APPROACH; n++) {
+      if (q < 0 || this.via[q] !== WALK || this.parent[q] < 0 || q - this.parent[q] !== step) return -1;
+      q = this.parent[q];
+    }
+    return d;
   }
 
   /**
    * Moves off the start c at (i, k), height h, where the footprint cannot stand by the cells' rule (it drove up to a rim,
    * its centre in the band beside it that the rule leaves out, and maybe every neighbour too): straight to any drivable
    * cell up to LEAVE cells off along each axis, over ground level with it all the way (no hole crossed), as the steering
-   * drives it off. Else a mule parked at a rim had no route at all, and waited there for good.
+   * drives it off. Else a mule parked at a rim had no route at all, and waited there for good. With no room to turn
+   * (`lock`) only along its axis; none that way, any way (it curves off as it drives, or the steering backs and turns):
+   * stopped beside the lander's legs, square along them, it found no way off along them and said "Can't reach you" for
+   * good, spinning (seen in the browser on a slow page, 2026-12-26). Gives how many cells it may leave to.
    */
-  private leave(c: number, i: number, k: number, h: number): void {
-    if (!Number.isFinite(h)) return;
+  private leave(c: number, i: number, k: number, h: number, lock = -1): number {
+    if (!Number.isFinite(h)) return 0;
+    let left = 0;
     for (let a = -LEAVE; a <= LEAVE; a++)
       for (let b = -LEAVE; b <= LEAVE; b++) {
+        if (lock >= 0 && (DI[lock] === 0 ? a !== 0 : b !== 0)) continue;
         const ni = i + a, nk = k + b;
         if (Math.max(Math.abs(a), Math.abs(b)) < 2 || !this.inDisc(ni, nk) || !this.drivable(ni, nk)) continue;
         let flat = true;
@@ -462,29 +646,122 @@ export class PathPlanner {
         if (!flat) continue;
         const edge = this.besideEdge(ni, nk) ? G.mulePathEdge : 0;
         this.relax(c, ni, nk, this.g[c] + CELL * Math.hypot(a, b) + G.mulePathUphill * Math.max(0, this.height(ni, nk) - h) + edge, WALK);
+        left++;
       }
+    return left > 0 || lock < 0 ? left : this.leave(c, i, k, h);
   }
 
   /**
-   * A climb from drivable cell (i, k) along axis (di, dk) (a block's faces lie along the axes): UP or DOWN when the
-   * ground rises (falls) by more than muleStep and at most muleClimbMax between TURN and EDGE_AT cells ahead (a face:
-   * a smooth slope rising as much over the climb's length is driven, never climbed), the cells
-   * before the edge are level with the start and those from it to FOOT_TO level with the end, each with its neighbours
-   * across the way level with it (the edge is square across the footprint), and the end is drivable; else WALK (none).
-   * The rise is read first, so flat ground costs two heights.
+   * A climb from cell (i, k) along axis (di, dk) (a block's faces lie along the axes): UP or DOWN when the ground rises
+   * (falls) by more than muleStep and at most muleClimbMax at a face (the rise over muleStep lies between two cells side
+   * by side: a smooth slope rising as much over the climb's length is driven, never climbed); else WALK (none). Where it
+   * ends is left in climbEnd. From driving (a drivable start) the edge is EDGE_AT cells ahead, the cells before it level
+   * with the start for the footprint to turn on the spot square to it. Chained on from a climb the same way (`chain`) it
+   * stands square already: the edge may be CHAIN_FROM cells ahead, the cells before it level with the start. The landing
+   * (mule path design, 3, stair runs) is room for the footprint only: the cells from the edge to one past the end level
+   * with the end, the footprint's front and back rows (two cells off the end) no higher than a step over it (they may hang
+   * over a lower step); each cell from the start to past the end has its neighbours across the way level with it (the
+   * edge is square across the footprint). It lands FRONT cells past the edge cell, else one fewer (a step about as
+   * long as the mule, climbed up: its front would meet the next step).
    */
-  private climb(i: number, k: number, di: number, dk: number): number {
-    const a = this.height(i, k), b = this.height(i + di * END_AT, k + dk * END_AT), rise = b - a;
-    if (!(Math.abs(rise) > G.muleStep + EPS && Math.abs(rise) <= G.muleClimbMax + EPS)) return WALK;
-    // A block face, not a smooth slope: the rise over muleStep lies between the two cells either side of the edge.
-    const step = this.height(i + di * EDGE_AT, k + dk * EDGE_AT) - this.height(i + di * TURN, k + dk * TURN);
-    if (!(Math.abs(step) > G.muleStep + EPS) || Math.sign(step) !== Math.sign(rise)) return WALK;
-    for (let j = 1; j <= FOOT_TO; j++) {
-      const ci = i + di * j, ck = k + dk * j, h = this.height(ci, ck);
-      if (!(Math.abs(h - (j < EDGE_AT ? a : b)) <= G.muleStep + EPS)) return WALK;
-      if (!(Math.abs(this.height(ci + dk, ck + di) - h) <= G.muleStep + EPS) || !(Math.abs(this.height(ci - dk, ck - di) - h) <= G.muleStep + EPS)) return WALK;
+  private climb(i: number, k: number, di: number, dk: number, chain: boolean): number {
+    const a = this.height(i, k);
+    if (!Number.isFinite(a)) return WALK;
+    let j = EDGE_AT;
+    if (chain) {
+      for (j = CHAIN_FROM; j < EDGE_AT; j++) if (!(Math.abs(this.height(i + di * j, k + dk * j) - a) <= G.muleStep + EPS)) break;
     }
-    return this.drivable(i + di * END_AT, k + dk * END_AT) ? (rise > 0 ? UP : DOWN) : WALK;
+    // A block face, not a smooth slope: the rise over muleStep lies between the two cells either side of the edge.
+    const step = this.height(i + di * j, k + dk * j) - this.height(i + di * (j - 1), k + dk * (j - 1));
+    if (!(Math.abs(step) > G.muleStep + EPS)) return WALK;
+    // Turning on the spot to line up sweeps a disc (turnRoom; mule path design, 3, stair runs): read after the rise,
+    // which most cells fail, and once a cell for its four ways.
+    if (!chain && !this.turnRoom(i, k)) return WALK;
+    for (let m = 1; m < j; m++) if (!this.square(i + di * m, k + dk * m, di, dk, a)) return WALK;
+    for (let e = j + FRONT; e >= j + FRONT - 1; e--) {
+      const b = this.height(i + di * e, k + dk * e), rise = b - a;
+      if (!(Math.abs(rise) > G.muleStep + EPS && Math.abs(rise) <= G.muleClimbMax + EPS) || Math.sign(step) !== Math.sign(rise)) continue;
+      let fits = true;
+      for (let m = j; m <= e + 1 && fits; m++) fits = this.square(i + di * m, k + dk * m, di, dk, b);
+      // The footprint's middle rows stand on ground across its whole width: its sides reach into the cells two across.
+      for (let m = e - 1; m <= e + 1 && fits; m++)
+        fits = Math.abs(this.height(i + di * m + 2 * dk, k + dk * m + 2 * di) - b) <= G.muleStep + EPS
+          && Math.abs(this.height(i + di * m - 2 * dk, k + dk * m - 2 * di) - b) <= G.muleStep + EPS;
+      // The rows two cells off the end may hang over lower ground, never stand on higher: across their middle and
+      // the corners two across.
+      for (let side = -2; side <= 2 && fits; side += 2) {
+        if (e - 2 < j) fits = this.height(i + di * (e - 2) + dk * side, k + dk * (e - 2) + di * side) <= b + G.muleStep + EPS;
+        if (fits) fits = this.height(i + di * (e + 2) + dk * side, k + dk * (e + 2) + di * side) <= b + G.muleStep + EPS;
+      }
+      // It lands where it can stand and turn as the cells' rule has it (on a 2 m step its middle cells are), so it is
+      // never left where no climb or way leads on (a rough mined floor, its holes all round).
+      if (!fits || !this.drivable(i + di * e, k + dk * e)) continue;
+      this.climbEnd = e;
+      return rise > 0 ? UP : DOWN;
+    }
+    return WALK;
+  }
+
+  /**
+   * Whether, landed by a climb down along axis `d` at cell (i, k), it could come back up to ground at `top` (mule path
+   * design, 3: never trapped). Driving from there over drivable cells it reaches ground within a step of `top`, or a cell
+   * with a climb up (a fresh one needs room to turn and a run-up; straight on along `d` from the landing, chained), or a
+   * climb down to ground that escapes so (past ESCAPE_DEPTH climbs down, taken to); or there is more drivable ground than ESCAPE_CELLS
+   * (open ground). A stair of 2 m steps with no room at its foot does not: down its first step it could neither turn nor
+   * climb back facing down, and waited there for good after you came back up (seen in the browser, 2026-12-26).
+   * Rare (a climb down), so it may read past what ready() read.
+   */
+  private escapes(i: number, k: number, top: number, d: number, depth: number): boolean {
+    const first = this.local(i, k);
+    if (first < 0 || !this.drivable(i, k)) return false;
+    if (this.xseen[first] === this.stamp && this.xtop[first] === top && this.xd[first] === d) return this.xres[first] === 1;
+    const out = this.flood(first, i, k, top, d, depth);
+    this.xseen[first] = this.stamp;
+    this.xtop[first] = top;
+    this.xd[first] = d;
+    this.xres[first] = out ? 1 : 2;
+    return out;
+  }
+
+  /** escapes()' flood from window cell `first` at (i, k). */
+  private flood(first: number, i: number, k: number, top: number, d: number, depth: number): boolean {
+    const stamp = ++this.estamp, q = this.equeue, base = depth * ESCAPE_CELLS, keep = this.climbEnd;
+    let n = 0, head = 0;
+    this.eseen[first] = stamp;
+    q[base + n++] = first;
+    let out = false;
+    while (head < n && !out) {
+      const c = q[base + head++], ci = this.i0 + (c % N), ck = this.k0 + ((c / N) | 0), h = this.height(ci, ck);
+      if (h >= top - G.muleStep - EPS) out = true;
+      for (let a = 0; a < 4 && !out; a++) {
+        // Straight on from the landing it stands square along d: a chained climb; anywhere else, a fresh one.
+        const kind = this.climb(ci, ck, DI[a], DK[a], a === d && (ci - i) * DK[d] === (ck - k) * DI[d]);
+        if (kind === UP) out = true;
+        else if (kind === DOWN) {
+          // Deeper than it looks: taken to lead out, never read as a trap.
+          const e = this.climbEnd;
+          out = depth + 1 >= ESCAPE_DEPTH || this.escapes(ci + DI[a] * e, ck + DK[a] * e, top, a, depth + 1);
+        }
+      }
+      for (let a = 0; a < 4 && !out; a++) {
+        const ni = ci + DI[a], nk = ck + DK[a], o = this.local(ni, nk);
+        if (o < 0 || this.eseen[o] === stamp || !this.drivable(ni, nk)) continue;
+        if (n === ESCAPE_CELLS) out = true;
+        else {
+          this.eseen[o] = stamp;
+          q[base + n++] = o;
+        }
+      }
+    }
+    this.climbEnd = keep;
+    return out;
+  }
+
+  /** Whether cell (i, k) is within muleStep of `h`, and its neighbours across axis (di, dk) within muleStep of it. */
+  private square(i: number, k: number, di: number, dk: number, h: number): boolean {
+    const c = this.height(i, k);
+    return Math.abs(c - h) <= G.muleStep + EPS
+      && Math.abs(this.height(i + dk, k + di) - c) <= G.muleStep + EPS && Math.abs(this.height(i - dk, k - di) - c) <= G.muleStep + EPS;
   }
 
   /** A climb from (ax, az) to (bx, bz) was refused on the spot: left out of plans until the ground changes near it. */
@@ -530,6 +807,8 @@ export class PathPlanner {
   /** A move from cell `from` to (i, k) at total cost g, reached by `kind`: kept when cheaper than what it had. */
   private relax(from: number, i: number, k: number, g: number, kind: number): void {
     const n = this.local(i, k);
+    // A start with no room to turn is come back to only by a climb, facing the way it climbs (lock).
+    if (this.vs >= 0 && kind === WALK && i === this.si && k === this.sk) return;
     if (this.seen[n] !== this.stamp) {
       this.seen[n] = this.stamp;
       this.state[n] = 0;
@@ -611,7 +890,7 @@ export class PathPlanner {
     const t = this.trail, start = t[this.trailN - 1];
     let edge = false;
     for (let j = b; j < a && !edge; j++) edge = this.beside(t[j]);
-    const ax = (t[a] % N) + 0.5, az = ((t[a] / N) | 0) + 0.5, bx = (t[b] % N) + 0.5, bz = ((t[b] / N) | 0) + 0.5;
+    const ax = this.wi(t[a]) - this.i0 + 0.5, az = this.wk(t[a]) - this.k0 + 0.5, bx = this.wi(t[b]) - this.i0 + 0.5, bz = this.wk(t[b]) - this.k0 + 0.5;
     const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz), steps = Math.ceil(len * PULL_SAMPLES);
     const ox = (-dz / len) * PULL_W, oz = (dx / len) * PULL_W;
     // The last cell looked at along each of the three lines (either side and the middle), so each is looked at once.
@@ -626,7 +905,7 @@ export class PathPlanner {
         if (o < 0) l0 = c;
         else if (o > 0) l2 = c;
         else l1 = c;
-        if (c === start) continue;
+        if (c === start || (this.vs >= 0 && c === this.local(this.si, this.sk))) continue;
         if (this.pulled >= PULL_LOOKS) return false;
         this.pulled++;
         if (this.dseen[c] !== this.stamp || this.drive[c] !== 1 || (o === 0 && !edge && this.beside(c))) return false;
@@ -657,7 +936,7 @@ export class PathPlanner {
    * left like that is driven a metre at a time.
    */
   private finish(): void {
-    const start = this.local(this.si, this.sk);
+    const start = this.vs >= 0 ? this.vs : this.local(this.si, this.sk);
     const end = this.goal >= 0 ? this.goal : this.best >= 0 ? this.best : start;
     let n = 0;
     for (let c = end; c >= 0; c = this.parent[c]) this.trail[n++] = c;
@@ -677,7 +956,7 @@ export class PathPlanner {
         while (b > 0 && this.via[this.trail[b - 1]] === WALK && this.trail[b] - this.trail[b + 1] === this.trail[b - 1] - this.trail[b]) b--;
         if (this.pullable(a, b)) continue;
       }
-      const i = this.i0 + (c % N), k = this.k0 + ((c / N) | 0);
+      const i = this.wi(c), k = this.wk(c);
       r.x[r.length] = centre(i);
       r.y[r.length] = this.height(i, k);
       r.z[r.length] = centre(k);
@@ -689,6 +968,7 @@ export class PathPlanner {
     r.tx = this.tx;
     r.tz = this.tz;
     r.reached = this.goal >= 0;
+    r.locked = this.vs >= 0;
     r.whole = Math.hypot(this.tx - r.sx, this.tz - r.sz) <= G.mulePathRange - G.muleFollow;
     this.busy = false;
   }

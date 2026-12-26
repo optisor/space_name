@@ -1599,6 +1599,17 @@ describe('mule', () => {
     }
   });
 
+  it('ends a turn on the spot it was making when you come within its follow distance: its tracks stop', () => {
+    const m = new Mule(0, 0, 0);
+    // Facing −z, you far behind it: it turns on the spot.
+    run(m, floor, 0.3, { x: 0, y: 0, z: 20 });
+    expect(m.tracks.spinning).toBe(true);
+    const h = m.heading;
+    run(m, floor, 0.5, { x: 1, y: 0, z: 1 });
+    expect(m.tracks.spinning).toBe(false);
+    expect(m.heading).toBe(h);
+  });
+
   it('stays put, not turning, while you stand within its follow distance behind or beside it', () => {
     for (const [x, z] of [[3.9, 0], [3, 2], [0, 3.9], [-2, 3]]) {
       const m = new Mule(0, 0, 0);
@@ -1611,7 +1622,7 @@ describe('mule', () => {
     }
   });
 
-  it("backs up to the climb's start after a stopped climb, never turning round, and climbs again", () => {
+  it("after a stopped climb climbs again, never turning round: from where it stands, square to the edge (stair runs)", () => {
     const g = G as { mulePathExpand: number };
     const was = g.mulePathExpand;
     // Plans finish in a step, so the same route is back at once.
@@ -1635,6 +1646,39 @@ describe('mule', () => {
         if (n.climbing && !wasClimbing) climbs++;
         wasClimbing = n.climbing;
       });
+      // Square to the edge where it stopped, it climbs on from there (mule path design, 3, stair runs): no backing up.
+      expect(backed).toBe(0);
+      expect(climbs).toBe(1);
+      expect(m.y).toBeCloseTo(1, 3);
+    } finally {
+      g.mulePathExpand = was;
+    }
+  });
+
+  it("after a climb stopped with the edge too near ahead to climb from, backs straight to a climb's start, never turning, and climbs", () => {
+    const g = G as { mulePathExpand: number };
+    const was = g.mulePathExpand;
+    g.mulePathExpand = 1e6;
+    try {
+      const step = ledge(1);
+      const m = new Mule(0, 0, 0);
+      for (let t = 0; !m.climbing && t < 10; t += DT) m.step(DT, far, step, groundOf(step));
+      const h = m.heading, x0 = m.x;
+      // Three quarters of a metre past its start, its front over the edge: too near it to climb from where it stands.
+      run(m, step, 0.7, far);
+      expect(m.x - x0).toBeGreaterThan(0.6);
+      m.groundChanged([{ x: 1, z: 0 }]);
+      expect(m.climbing).toBe(false);
+      let backed = 0, climbs = 0, wasClimbing = false;
+      run(m, step, 10, far, (n) => {
+        if (climbs === 0) {
+          expect(Math.abs(turn(n.heading - h))).toBeLessThan(1e-9);
+          backed = Math.min(backed, n.tracks.speed);
+        }
+        if (n.climbing && !wasClimbing) climbs++;
+        wasClimbing = n.climbing;
+      });
+      // Backed straight, square to the edge all the way (mule path design, 3: a climb's start is reversed to).
       expect(backed).toBeLessThan(0);
       expect(climbs).toBe(1);
       expect(m.y).toBeCloseTo(1, 3);

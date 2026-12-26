@@ -82,14 +82,21 @@ export class Tracks {
    * and it is neither driving forward nor turning on the spot (a turn round under way is finished, never swapped for a
    * reverse that would turn it back); once reversing, while the point stays within muleReverse and muleReverseHold and
    * less than BACK_HOLD off straight back, so a point hovering about muleReverse does not swap it between the two each
-   * step. A turn on the spot ends when it swaps.
+   * step. A turn on the spot ends when it swaps. With `wide` (a waypoint of its route behind it: a hole dug ahead) it
+   * reverses to a point anywhere in its back half (begun and kept within the same BACK_HOLD: begun only 5° inside it, a
+   * waypoint just behind its side after a hole was dug ahead became a 4.7 s turn on the spot, measured), turning as it
+   * goes, rather than turn round for it and back again:
+   * also while it still brakes from driving on (a turn on the spot under way is finished first, so plans made one after
+   * another as you dig never swap it between the two).
    */
-  reverse(heading: number, direct: number, room: number, hard: boolean): boolean {
+  reverse(heading: number, direct: number, room: number, hard: boolean, wide = false): boolean {
     const off = Math.abs(turn(direct - heading - Math.PI)), was = this.back;
     this.back = !hard
       ? false
       : was
       ? room <= G.muleReverse + G.muleReverseHold && off < BACK_HOLD
+      : wide
+      ? room <= G.muleReverse && !this.spinning && off < BACK_HOLD
       : room <= G.muleReverse && this.speed <= 0 && !this.spinning && off < PIVOT;
     if (this.back !== was) this.stopSpin();
     return this.back;
@@ -159,14 +166,14 @@ export class Tracks {
 
   /**
    * Backs straight up along `heading`, not turning (a three-point turn making room), at muleReverseSpeed of `top`,
-   * easing in at `a` and coming to rest `room` m back, its move covering `run` s (see plan). A turn on the spot under way
-   * ends.
+   * easing in at `a` and coming to rest `room` m back, its move covering `run` s (see plan); with `forward`, pulls
+   * straight ahead instead (no room behind). A turn on the spot under way ends.
    */
-  backStraight(heading: number, dt: number, top: number, a: number, room: number, run = dt): void {
+  backStraight(heading: number, dt: number, top: number, a: number, room: number, run = dt, forward = false): void {
     const was = this.back;
-    this.back = true;
+    this.back = !forward;
     this.stopSpin();
-    this.plan(heading, heading + Math.PI, dt, top, a, 0, room, 0, run);
+    this.plan(heading, forward ? heading : heading + Math.PI, dt, top, a, 0, room, 0, run);
     this.back = was;
     this.turnTo = heading;
   }
