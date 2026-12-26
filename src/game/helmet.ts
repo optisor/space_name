@@ -100,10 +100,10 @@ export class Helmet {
   }
 }
 
-/** Whether nothing of the ground stands between the eye and the sun: looked at near by in full, farther by its height. */
+/** Whether nothing of the ground stands between the eye and the sun: looked at near by in full, farther by its height, out to the hills on the horizon. */
 export function sunSeen(eye: { x: number; y: number; z: number }, dir: readonly [number, number, number], solid: (x: number, y: number, z: number) => number, height: (x: number, z: number) => number): boolean {
   if (dir[1] <= 0) return false;
-  for (let d = 1; d <= H.glare.reach; d = d < 12 ? d + 1 : d * 1.25) {
+  for (let d = 1; d <= H.glare.reach; d += Math.max(1, Math.min(H.glare.step, d * 0.06))) {
     const x = eye.x + dir[0] * d, y = eye.y + dir[1] * d, z = eye.z + dir[2] * d;
     if (d < 12 ? solid(x, y, z) > 0 : y < height(x, z)) return false;
   }

@@ -1527,6 +1527,10 @@ export class PlanetScene {
     return this.rig?.starOpacity() ?? 0;
   }
 
+  /** m, the radius the ground is drawn dropping away by; 0 on a flat world. */
+  get curveRadius(): number {
+    return this.world.uCurve.value;
+  }
   /** The height of the picture, pixels. */
   get pictureHeight(): number {
     return this.renderer?.domElement.height ?? 720;

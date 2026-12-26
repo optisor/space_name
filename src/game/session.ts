@@ -31,6 +31,7 @@ import { hash3 } from '../core/random';
 import type { DoseEvent } from './dose';
 import { ICE } from '../geology/materials';
 import type { WeatherLook } from '../render/weatherView';
+import { farHeight } from '../render/farLand';
 import { dustyLooked, screenOverDust } from './panelDust';
 import { dayLengthText, newSkyNow, skyAt, anySunUp, skyChipText, type SkyNow, type SunNow } from '../sky/sky';
 import { WORLD_LOOKS } from '../render/presets';
@@ -5287,6 +5288,11 @@ export class GameSession {
     this.onFlight(f.mode === 'up' ? f.view : null, inside ? this.seatLook.yaw : this.chase.yaw, inside);
   }
   private readonly heightNow = (x: number, z: number): number => this.planet?.heights.height(x, z) ?? 0;
+  /** The land's height as it looks from the eye: on past the surveyed land, and dropping away on a small round world. */
+  private readonly heightSeen = (x: number, z: number): number => {
+    const h = this.planet?.heights, R = this.scene.curveRadius;
+    return h ? farHeight(h, x, z) - (R > 0 ? ((x - this.eye.x) ** 2 + (z - this.eye.z) ** 2) / (2 * R) : 0) : 0;
+  };
 
   /** For browser checks: the ship, its state and the ground it knows. */
   debugFlight(): { flying: Flying; ship: ShipState; host: FlyingHost; choosing: boolean; aboard: boolean; lander: Lander } {
@@ -5966,7 +5972,7 @@ export class GameSession {
     this.sinceGlare += dt;
     if (this.sinceGlare >= T.helmet.glare.every) {
       this.sinceGlare = 0;
-      this.glareSeen = !!s && sunSeen(this.eye, s.dir, this.solid, this.heightNow);
+      this.glareSeen = !!s && sunSeen(this.eye, s.dir, this.solid, this.heightSeen);
     }
     let on = 0;
     if (s) {

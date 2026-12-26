@@ -213,7 +213,7 @@ export const TUNING = {
     dust: { block: 0.012, reach: 7, storm: 0.02, wash: 0.05, inside: 1.5 }, // for each block broken within reach m; a second in a full dust storm; a second of rain; s it takes to be gone once inside
     // The glove on the glass: how much dust brings it by itself, and s before it may again; m before the eye the palm is, s to bring the hand there or back, and for a stroke; the most dust a lane leaves, and how strong its smear is.
     wipe: { at: 0.4, gap: 60, glass: 0.33, raise: 0.55, stroke: 0.8, leaves: 0.45, smudge: 0.5 },
-    glare: { ease: 0.25, reach: 160, every: 0.12 }, // s the glare takes to come and go; m along which the ground may hide the sun; s between looks
+    glare: { ease: 0.25, reach: 4500, step: 20, every: 0.12 }, // s the glare takes to come and go; m along which the ground may hide the sun (as far as it is drawn) and the longest step along it; s between looks
     sway: { turn: 0.045, most: 14, back: 7 }, // px at 1080 lines the readings lag for each degree a second of turning, at most; 1/s they come back
   },
   scan: { radius: 60, pulseSeconds: 1.3, revealSeconds: 15, cooldown: 3 },

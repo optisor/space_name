@@ -104,6 +104,10 @@ describe('the sun on the glass', () => {
     expect(sunSeen(eye, low, () => 0, () => 0)).toBe(true);
     expect(sunSeen(eye, low, (x) => (x > 4 && x < 6 ? 1 : 0), () => 0)).toBe(false);
     expect(sunSeen(eye, low, () => 0, (x) => (x > 40 ? 60 : 0))).toBe(false);
+    // A mountain far off, and a ridge no wider than a house at that distance.
+    expect(sunSeen(eye, low, () => 0, (x) => (x > 600 && x < 900 ? 220 : 0))).toBe(false);
+    expect(sunSeen(eye, low, () => 0, (x) => (x > 1500 && x < 1525 ? 400 : 0))).toBe(false);
+    expect(sunSeen(eye, low, () => 0, (x) => (x > 600 && x < 900 ? 100 : 0))).toBe(true);
     expect(sunSeen(eye, [1, -0.1, 0], () => 0, () => 0)).toBe(false);
   });
 });
