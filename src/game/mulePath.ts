@@ -626,10 +626,14 @@ export class PathPlanner {
    * Moves off the start c at (i, k), height h, where the footprint cannot stand by the cells' rule (it drove up to a rim,
    * its centre in the band beside it that the rule leaves out, and maybe every neighbour too): straight to any drivable
    * cell up to LEAVE cells off along each axis, over ground level with it all the way (no hole crossed), as the steering
-   * drives it off. Else a mule parked at a rim had no route at all, and waited there for good.
+   * drives it off. Else a mule parked at a rim had no route at all, and waited there for good. With no room to turn
+   * (`lock`) only along its axis; none that way, any way (it curves off as it drives, or the steering backs and turns):
+   * stopped beside the lander's legs, square along them, it found no way off along them and said "Can't reach you" for
+   * good, spinning (seen in the browser on a slow page, 2026-12-26). Gives how many cells it may leave to.
    */
-  private leave(c: number, i: number, k: number, h: number, lock = -1): void {
-    if (!Number.isFinite(h)) return;
+  private leave(c: number, i: number, k: number, h: number, lock = -1): number {
+    if (!Number.isFinite(h)) return 0;
+    let left = 0;
     for (let a = -LEAVE; a <= LEAVE; a++)
       for (let b = -LEAVE; b <= LEAVE; b++) {
         if (lock >= 0 && (DI[lock] === 0 ? a !== 0 : b !== 0)) continue;
@@ -642,7 +646,9 @@ export class PathPlanner {
         if (!flat) continue;
         const edge = this.besideEdge(ni, nk) ? G.mulePathEdge : 0;
         this.relax(c, ni, nk, this.g[c] + CELL * Math.hypot(a, b) + G.mulePathUphill * Math.max(0, this.height(ni, nk) - h) + edge, WALK);
+        left++;
       }
+    return left > 0 || lock < 0 ? left : this.leave(c, i, k, h);
   }
 
   /**
