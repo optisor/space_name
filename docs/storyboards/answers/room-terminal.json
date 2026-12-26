@@ -1,0 +1,31 @@
+{
+  "board": "room-terminal",
+  "answers": [
+    {
+      "question": "What can the terminal in your room do?",
+      "pick": "A",
+      "choice": "A: Everything you do at the station",
+      "note": ""
+    },
+    {
+      "question": "From the terminal, the ship:",
+      "pick": "B",
+      "choice": "B: Walk to the hangar door",
+      "note": ""
+    },
+    {
+      "question": "How does the contract board change?",
+      "pick": "B",
+      "choice": "B: About every 3 minutes, sometimes none",
+      "note": ""
+    },
+    {
+      "question": "Contracts that are not worth it:",
+      "pick": "A",
+      "choice": "A: No warning",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-26T15:41:51.827Z"
+}
