@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PLANET_TYPE_IDS, PLANET_TYPES, type PlanetTypeId } from '../../src/data/planetTypes';
 import { isShipId, NO_PARTS, partCost, PARTS, rebuildCost, SHIP_IDS, SHIPS, shipSpec, shipWorth, type Parts, type ShipSpec } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
-import { escaped, Flight, fuelToLeave, judge, NO_FLIGHT_INPUT, type FlightWorld, type Touch } from '../../src/game/flight';
+import { escaped, Flight, fuelToLand, fuelToLeave, judge, NO_FLIGHT_INPUT, type FlightWorld, type Touch } from '../../src/game/flight';
 import { TestPilot } from './testPilot';
 
 const DT = 1 / 60, ALL: Parts = { engine: 3, tank: 3, legs: 3, hold: 3, steering: 1 };
@@ -36,6 +36,7 @@ describe('a careful pilot in every shuttle', () => {
         expect(r.verdict, at).toBe('safe');
         expect(r.off, at).toBeLessThan(9);
         expect(r.away, at).toBe(true);
+        expect(r.down, at).toBeLessThan(fuelToLand(S, PLANET_TYPES[id].gravity, kg));
         expect(r.up, at).toBeLessThan(fuelToLeave(S, PLANET_TYPES[id].gravity, kg));
       }
     });

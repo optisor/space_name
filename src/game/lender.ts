@@ -25,6 +25,8 @@ export interface Bill { lines: Line[]; paid: number; fuel: { had: number; room: 
 
 /** kg of fuel in a lander tank: a basic lander's full tank. */
 export const TANK_KG = T.fuelMaker.tankKg;
+/** Whole lander tanks in `kg`; one short only by rounding counts. */
+export const wholeTanks = (kg: number): number => Math.floor(kg / TANK_KG + 1e-6);
 const ORDER: readonly LineKind[] = ['fee', 'fuel', 'tanks', 'damage', 'interest', 'debt'];
 /** cr: money comes in fractions, and less than this left owing counts as paid and is written off. */
 const SPARE = 1;
@@ -168,7 +170,7 @@ export class Lender {
   setTanks(n: number): number {
     const b = this.bill;
     if (!b || b.paid > 0) return b?.tanks ?? 0;
-    n = Math.max(0, Math.round(n), b.tanks - Math.floor(this.landerKg / TANK_KG));
+    n = Math.max(0, Math.round(n), b.tanks - wholeTanks(this.landerKg));
     this.landerKg += (n - b.tanks) * TANK_KG;
     b.tanks = n;
     this.line('tanks', `${n} lander tank${n === 1 ? '' : 's'}`, n * L.tank);

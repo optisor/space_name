@@ -54,6 +54,7 @@ export const TUNING = {
     upCare: 1.25,            // engine a person uses going up, over the least it takes
     tripShare: 0.6,          // share of the tank a careful trip down and up takes with a half-full hold
     leaveSpare: 1.3,         // engine kept for getting away, over the least it takes
+    landSpare: 1.4,          // fuel a way down must start with, over a careful one's: on an asteroid it takes longest
     start: { up: 600, aside: 500, down: 6, side: 8 }, // m over the place chosen and m from it, m/s down and towards it, where a way down starts
     edge: 150,               // m from the edge of the surveyed land where the ship warns
     mark: 3,                 // m from a base's mark within which a ship set down is drawn onto it

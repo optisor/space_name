@@ -3,6 +3,7 @@ import './game/game.css';
 import type { Looks } from './data/people';
 import { handOf, TRADES } from './data/hands';
 import { TALKS } from './data/talk';
+import { typeOf } from './viewer/model';
 import { facePictures, type FacePictures } from './game/faces';
 import { Talk } from './game/talk';
 import { STORY_IDS } from './data/stories';
@@ -636,6 +637,9 @@ async function openPlanet(id: string, to: { x: number; z: number; stand?: boolea
   try {
     const { p, bytes } = await readPlanet(id);
     if (token !== loadToken) return;
+    // A way down to another world: not without the fuel to land.
+    const no = to && !to.stand ? session.descentRefusal(typeOf(p).gravity) : null;
+    if (no) return void mothership(no);
     await p.volume.loadAll((done, total) => {
       if (token === loadToken) $('progress').textContent = `Unpacking the underground… ${Math.round((done / total) * 100)}%`;
     });

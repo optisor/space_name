@@ -301,3 +301,12 @@ describe('lander fuel', () => {
     expect(l.landerKg).toBeCloseTo(0.25 * big, 9);
   });
 });
+
+describe('a tank that is a whole one but for rounding', () => {
+  it('can be taken off the bill, and counts as aboard', () => {
+    const l = new Lender();
+    l.drawUp({ had: 700, room: 0, t: 0 }, 2);
+    l.landerKg = 2 * TANK_KG - 1e-7;
+    expect(l.setTanks(0)).toBe(0);
+  });
+});

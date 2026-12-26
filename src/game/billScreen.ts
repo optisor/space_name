@@ -1,5 +1,5 @@
 import { TUNING as T } from '../data/tuning';
-import { TANK_KG, type Bill, type Lender, type LineKind } from './lender';
+import { TANK_KG, wholeTanks, type Bill, type Lender, type LineKind } from './lender';
 import type { Market } from './market';
 import { credits } from './trade';
 
@@ -102,7 +102,7 @@ export class BillScreen {
   /** The lander tanks row: it changes what the open bill asks, or sells one for cash. */
   private drawTanks(): void {
     const { lender: l, market } = this.host, b = this.asking, [less, more] = this.root.querySelectorAll<HTMLButtonElement>('[data-tanks]');
-    const tanks = l.landerKg / TANK_KG, whole = Math.floor(tanks + 1e-6), pays = market.money >= T.lease.tank;
+    const tanks = l.landerKg / TANK_KG, whole = wholeTanks(l.landerKg), pays = market.money >= T.lease.tank;
     this.q('[data-is="tank-how"]').textContent = b ? 'Lander tanks, on the bill' : 'Buy lander tanks, paid now';
     this.q('[data-is="tank-buys"]').textContent = !b && pays ? `+1 tank: ${credits(T.lease.tank)}` : '';
     this.q('[data-is="tanks"]').textContent = b ? `${b.tanks} bought · ${Math.max(0, whole - b.tanks)} aboard before` : `${Math.floor(tanks * 10 + 1e-6) / 10} aboard`;

@@ -148,6 +148,7 @@ import { Fleet } from './fleet';
 import type { Buyer } from './shop';
 import { credits, raise } from './trade';
 import { Flying, type FlightView, type FlyingHost } from './flying';
+import { fuelToLand } from './flight';
 import { FlightView as FlightScene } from './flightView';
 import type { FlightInput, Touch } from './flight';
 import { stillSolidOf } from './stillSolid';
@@ -1212,8 +1213,8 @@ export class GameSession {
   private refit(fresh: boolean): void {
     const s = this.fleet.flying, key = this.ship.key;
     if (fresh) {
-      // The fuel of the one put away stays aboard.
-      if (!s.wrecked && this.ship.fuel > 0) this.lender.drain(this.ship.fuel, shipTankKg(this.ship.spec));
+      // The fuel of the one put away stays aboard. A wrecked one has none: `crash()` emptied it.
+      if (this.ship.fuel > 0) this.lender.drain(this.ship.fuel, shipTankKg(this.ship.spec));
       this.ship.fuel = 0;
       this.ship.become(s.id, s.parts);
       this.topUp();
@@ -5045,6 +5046,9 @@ export class GameSession {
   /** The place was chosen, on the planet still open below: down you go. */
   comeDown(x: number, z: number): void {
     if (!this.choosing || !this.planet) return;
+    const no = this.descentRefusal(this.flyHost.gravity);
+    // Still aboard, the place still to be chosen.
+    if (no) return this.onMothership(no, false);
     this.choosing = false;
     this.numberOres(STORE_ORES, this.ores);
     this.scene.setHeld(false);
@@ -5058,6 +5062,19 @@ export class GameSession {
     this.showAboard(true);
     this.saveNow();
     this.input?.lock();
+  }
+
+  /**
+   * Why the shuttle can't go down on a world of `gravity`, or null (leasing design): it needs the fuel a careful way down
+   * takes, from the lander tanks when its own is short.
+   */
+  descentRefusal(gravity: number): string | null {
+    const need = (): number => fuelToLand(this.ship.spec, gravity, this.lander.hold.kg());
+    if (this.ship.fuel >= need()) return null;
+    this.topUp();
+    this.saveNow();
+    if (this.ship.fuel >= need()) return null;
+    return `The shuttle’s tank is ${this.ship.fuel < 0.005 ? 'empty' : 'too low to land'}: buy lander tanks at the station`;
   }
 
   /** What the map shows of this planet. */

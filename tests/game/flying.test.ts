@@ -5,7 +5,7 @@ import { itemKg } from '../../src/game/mass';
 import { Cargo } from '../../src/game/cargo';
 import { Flying, type FlyingHost } from '../../src/game/flying';
 import { ShipState } from '../../src/game/shipState';
-import type { Touch } from '../../src/game/flight';
+import { fuelToLand, type Touch } from '../../src/game/flight';
 import { TestPilot } from './testPilot';
 
 const DT = 1 / 60, SIZE = 4000;
@@ -49,6 +49,8 @@ describe('the ship at work', () => {
     pilot('up', 0, 0);
     expect(host.log).toEqual(['off', 'away']);
     expect(state.leg).toEqual({ kind: 'away' });
+    // What the flight left in the tank, not what it took off with.
+    expect(state.fuel).toBe(fly.flight.fuel);
     expect(state.fuel).toBeLessThan(1);
     fly.descend(1500, 2400);
     expect(fly.flight.y).toBeCloseTo(T.flight.start.up, 3);
@@ -58,6 +60,20 @@ describe('the ship at work', () => {
     expect(state.leg.kind).toBe('ground');
     expect(state.fuel).toBeLessThan(1);
     expect(fly.here).toBe(true);
+  });
+
+  it('lands a careful way down on no more than a landing needs', () => {
+    for (const g of [0.6, 1.2, 1.6, 3.8, 7]) {
+      const { fly, host, state, pilot } = make({ g });
+      const need = fuelToLand(state.spec, g, 0);
+      expect(need).toBeGreaterThan(0);
+      expect(need).toBeLessThan(1);
+      state.leg = { kind: 'away' };
+      state.fuel = need;
+      fly.descend(1500, 2400);
+      pilot('down', 1500, 2400);
+      expect([g, host.log.at(-1)]).toEqual([g, 'safe']);
+    }
   });
 
   it('renewing mends the ship but does not fill its tank: the lander tanks do that', () => {

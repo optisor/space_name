@@ -112,6 +112,16 @@ describe('lander tanks on the bill', () => {
   });
 });
 
+describe('rounding in the tanks aboard', () => {
+  it('buys none for a tank short only by rounding', () => {
+    const l = new Lender(), w = world(l);
+    l.landerKg = T.lease.keepTanks * TANK_KG - 1e-7;
+    l.away = true;
+    dockFromTrip(w);
+    expect(l.bill!.tanks).toBe(0);
+  });
+});
+
 describe('going straight back is no trip', () => {
   it('ends it with no bill, no signing and no seizure, and the next trip is billed as usual', () => {
     const l = Lender.present(false), w = world(l);
@@ -380,5 +390,71 @@ describe('the session’s lander tanks', () => {
     expect(s.useShuttle(fleet.list[0].n)).toBeNull();
     expect(s.ship.fuel).toBeCloseTo(kg / TANK_KG, 9);
     expect(s.lender.landerKg).toBe(0);
+  });
+});
+
+describe('the shuttle’s fuel on a planet', () => {
+  /** A session aloft with the place being chosen, and only what coming down touches. */
+  const above = (fuel: number, landerKg: number) => {
+    const t = session(), flying = { descend: vi.fn() };
+    Object.assign(t.s, {
+      choosing: true, planet: {}, flyHost: { gravity: 1.6 }, flying, lander: { hold: new Cargo(Infinity) }, scene: { setHeld: vi.fn() }, chase: {}, input: null,
+      numberOres: () => {}, kitChanged: () => {}, nearestSite: () => {}, followShip: () => {}, showAboard: () => {}, onMothership: vi.fn(),
+    });
+    t.s.ship.fuel = fuel;
+    t.s.lender.landerKg = landerKg;
+    return { ...t, flying, choosing: () => (t.s as unknown as { choosing: boolean }).choosing };
+  };
+
+  it('does not send an empty shuttle down with no tanks: it says why and you go on choosing', () => {
+    const { s, flying, choosing } = above(0, 0);
+    s.comeDown(100, 100);
+    expect(flying.descend).not.toHaveBeenCalled();
+    expect(choosing()).toBe(true);
+    expect(s.onMothership).toHaveBeenCalledWith('The shuttle’s tank is empty: buy lander tanks at the station', false);
+    expect([s.lender.bill, s.lender.away]).toEqual([null, false]);
+  });
+
+  it('refuses a tank too low to land on, and says that', () => {
+    const { s, flying } = above(0, 0.02 * TANK_KG);
+    s.comeDown(100, 100);
+    expect(flying.descend).not.toHaveBeenCalled();
+    expect(s.onMothership).toHaveBeenCalledWith('The shuttle’s tank is too low to land: buy lander tanks at the station', false);
+  });
+
+  it('fills an empty shuttle from the tanks aboard and lets it down', () => {
+    const { s, flying, choosing } = above(0, 2 * TANK_KG);
+    s.comeDown(100, 100);
+    expect(flying.descend).toHaveBeenCalledWith(100, 100);
+    expect(choosing()).toBe(false);
+    expect([s.ship.fuel, s.lender.landerKg]).toEqual([1, TANK_KG]);
+  });
+
+  it('tops the shuttle up from the tanks when it comes back aboard', () => {
+    const { s } = session();
+    Object.assign(s, {
+      groundWork: { docked: () => {} }, scene: { setHeld: () => {} }, breathing: { stop: () => {} }, engineSound: { set: () => {} }, onFlight: () => {}, numberOres: () => {},
+      oxygen: { refill: () => {} }, gear: {}, onMothership: vi.fn(),
+    });
+    s.ship.fuel = 0.25;
+    s.lender.landerKg = TANK_KG;
+    (s as unknown as { leavePlanet(): void }).leavePlanet();
+    expect([s.ship.fuel, s.lender.landerKg]).toEqual([1, 0.25 * TANK_KG]);
+    expect(s.onMothership).toHaveBeenCalledWith('The air is full; the tank is 100%', true);
+  });
+
+  it('loses the fuel of a wrecked shuttle: the next one is filled from the tanks, and none is drained back', () => {
+    const { s } = session();
+    Object.assign(s, {
+      flying: { flight: { x: 0, y: 0, z: 0, yaw: 0 }, callNext: () => {} }, flyGround: () => 0, lander: { hold: new Cargo(Infinity), locker: new Cargo(Infinity) },
+      groundWork: { thrownOut: () => {} }, base: { setWrecks: () => {}, setLander: () => {}, setPort: () => {} }, crew: { left: 2 },
+      showAboard: () => {}, followShape: () => {}, end: vi.fn(),
+    });
+    s.market.money = 1e6;
+    s.ship.fuel = 0.8;
+    s.lender.landerKg = 2 * TANK_KG;
+    (s as unknown as { crash(deadly: boolean): void }).crash(false);
+    expect(s.end).not.toHaveBeenCalled();
+    expect([s.ship.fuel, s.lender.landerKg]).toEqual([1, TANK_KG]);
   });
 });
