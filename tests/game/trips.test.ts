@@ -16,6 +16,7 @@ import { handBackOffer, hullOffer, leaseOffer, rentOffer, shipOffer } from '../.
 import { ShipState } from '../../src/game/shipState';
 import { dockFromTrip, firstLander, legCharge, LENDER_TOOK, wreckCharge, type TripWorld } from '../../src/game/trips';
 import { NO_HANDS, Voyage } from '../../src/space/voyage';
+import { credits } from '../../src/game/trade';
 
 /** A trip's end with her tank full and the usual lander tanks aboard, so that no fuel line is added unless a test asks for one. */
 const world = (lender: Lender, money = 0): TripWorld & { hold: Cargo } => {
@@ -413,6 +414,39 @@ describe('the session’s trips', () => {
   });
 });
 
+describe('paying the bill at the session', () => {
+  it('takes money first, then sells only what the rest needs, and never charges twice', () => {
+    const { s } = session(), l = s.lender, ore = { kind: 'ore' as const, slot: 1 };
+    l.away = true;
+    s.docked();
+    const total = l.total;
+    expect(total).toBeGreaterThan(300);
+    s.market.money = 300;
+    for (let i = 0; i < 200; i++) s.station.add(ore, 1000);
+    const worth = s.billWorth(), kg = s.station.kg();
+    expect(worth).toBeGreaterThan(total);
+    expect(s.payBill(false)).toBe(`${credits(total - 300)} still to pay`);
+    expect([s.market.money, l.bill!.paid]).toEqual([0, 300]);
+    // Again with no money: nothing more paid, nothing sold.
+    s.payBill(false);
+    expect([s.market.money, l.bill!.paid, s.station.kg()]).toEqual([0, 300, kg]);
+    expect(s.payBill(true)).toMatch(/^The bill is paid: cargo sold for /);
+    const sold = kg - s.station.kg();
+    expect(sold).toBeGreaterThan(0);
+    expect([l.due, l.bill!.paid]).toEqual([0, total]);
+    // What the sale brought over the rest is yours, and no more than one lump over.
+    const left = s.market.money;
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left).toBeLessThan(worth - (total - 300));
+    // Paying a paid bill takes nothing more.
+    s.payBill(true);
+    s.payBill(false);
+    expect([s.market.money, l.bill!.paid, kg - s.station.kg()]).toEqual([left, total, sold]);
+    expect(s.undock()).toBe(true);
+    expect([l.debt, l.misses]).toEqual([0, 0]);
+  });
+});
+
 describe('the session’s lander tanks', () => {
   it('asks the open bill for tanks, and sells none for cash while it can', () => {
     const { s } = session();
@@ -772,5 +806,37 @@ describe('another mothership', () => {
     Object.assign(s, { flying: { up: false }, planet: null });
     const bytes = (s as unknown as { journey(): Uint8Array }).journey(), back = load(decodeJourney(bytes));
     expect([back.hull, back.mothership.fuel]).toEqual(['freighter', 1000]);
+  });
+
+  it('is saved and read back with all the lender holds at once: a part-paid bill, a rental, a charge to come and what was paid on her', () => {
+    const j = journeyOf();
+    j.hull = 'carrier';
+    const load = (record: typeof j) => {
+      const { s } = session();
+      Object.assign(s, { kitChanged: () => {}, refit: () => {} });
+      s.takeJourney(record);
+      return s;
+    };
+    const s = load(j), l = s.lender, hauler = s.fleet.take('hauler', 9)!, craft = { kind: 'shuttle', n: hauler.n } as const;
+    l.take(craft, 'Hauler', 'rented', SHIPS.hauler.rent);
+    l.away = true;
+    s.mothership.fuel = 100;
+    s.docked();
+    s.market.money = 200;
+    l.pay(s.market);
+    expect(l.bill!.paid).toBe(200);
+    expect(l.due).toBeGreaterThan(0);
+    // A charge for the next bill, after this one was drawn up.
+    expect(l.damaged(craft, 'Hauler: a bent leg', legCharge('hauler'))).toBe(true);
+    Object.assign(l, { herPaid: 1234, herOwed: 567, near: true, landerKg: 123.25, debt: 89, misses: 1 });
+    Object.assign(s, { flying: { up: false }, planet: null });
+    const want = JSON.parse(JSON.stringify(l.toJSON())), fleet = JSON.stringify(s.fleet.toJSON()), fuel = s.mothership.fuel;
+    expect(want.bill.paid).toBe(200);
+    expect(want.charges).toHaveLength(1);
+    const back = load(decodeJourney((s as unknown as { journey(): Uint8Array }).journey()));
+    expect(JSON.parse(JSON.stringify(back.lender.toJSON()))).toEqual(want);
+    expect([back.hull, JSON.stringify(back.fleet.toJSON()), back.mothership.fuel, back.lender.due]).toEqual(['carrier', fleet, fuel, l.due]);
+    expect(back.lender.holding(craft)).toBe('rented');
+    expect([back.lender.near, back.lender.landerKg, back.lender.herPaid, back.lender.herOwed]).toEqual([true, 123.25, 1234, 567]);
   });
 });
