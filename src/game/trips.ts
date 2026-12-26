@@ -1,6 +1,7 @@
 import type { Cargo } from './cargo';
 import type { Fleet } from './fleet';
-import type { Lender } from './lender';
+import { TUNING as T } from '../data/tuning';
+import { TANK_KG, type Lender } from './lender';
 import type { Market } from './market';
 import { credits } from './trade';
 
@@ -44,8 +45,9 @@ export function dockFromTrip(w: TripWorld): Docked | null {
     l.away = false;
     return { notes, fuel: 0, lost: true };
   }
-  // The station fills her on docking and puts it on the bill.
-  const room = Math.max(0, w.her.tank - w.her.fuel), fresh = !l.signed, owned = l.drawUp({ had: w.her.fuel, room, t: room }, 0);
+  // The station fills her on docking and tops the lander tanks up, and puts both on the bill.
+  const tanks = Math.max(0, T.lease.keepTanks - Math.floor(l.landerKg / TANK_KG));
+  const room = Math.max(0, w.her.tank - w.her.fuel), fresh = !l.signed, owned = l.drawUp({ had: w.her.fuel, room, t: room }, tanks);
   if (fresh) {
     l.sign(firstLander(w.fleet));
     notes.push(SIGNED);

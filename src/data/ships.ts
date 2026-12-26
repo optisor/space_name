@@ -110,6 +110,8 @@ export function shipSpec(id: ShipId, parts: Readonly<Parts>): ShipSpec {
     tank: s.tank * (1 + 0.25 * parts.tank), legs: s.legs * (1 + 0.15 * parts.legs), steady: s.steady || parts.steering > 0,
   };
 }
+/** kg a ship's full tank takes: the basic lander's (T.fuelMaker.tankKg), as much more as its tank and its mass are. */
+export const tankKg = (spec: Pick<ShipSpec, 'tank' | 'mass'>): number => (T.fuelMaker.tankKg * spec.tank * spec.mass) / SHIPS.basic.mass;
 /** cr for the next step of a part, or null when there is none. */
 export function partCost(id: ShipId, part: PartId, level: number): number | null {
   const c = PARTS[part].cost[level];

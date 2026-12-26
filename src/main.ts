@@ -532,11 +532,11 @@ window.addEventListener('keydown', (e) => {
   walkOn();
 });
 
-/** The keys fly her. From the dock, the lender's bill comes first while it is due or her tank has room; you can always go (leasing design). */
+/** The keys fly her. From the dock, the lender's bill comes first while it is due, or her tank or the lander tanks have room; you can always go (leasing design). */
 async function fly(): Promise<void> {
   if (space && session.mothership.mode === 'dock') {
     const y = session.mothership;
-    if (billFirst(session.lender.due, { fuel: y.fuel, tank: y.frame.tank })) return openBill(() => (bay ? bay.enter('ship') : quickList('all')));
+    if (billFirst(session.lender.due, { fuel: y.fuel, tank: y.frame.tank }, session.lender.landerKg)) return openBill(() => (bay ? bay.enter('ship') : quickList('all')));
     session.undock();
   }
   await flyOff();
@@ -548,7 +548,7 @@ function openBill(back: () => void): void {
   menu.hidden = false;
   const s = new BillScreen(menu, {
     lender: session.lender, market: session.market, her: () => ({ fuel: session.mothership.fuel, tank: session.mothership.frame.tank }), worth: () => session.billWorth(),
-    pay: (sell) => session.payBill(sell), fuel: (t) => session.billFuel(t), buy: (t) => session.buyFuel(t), tanks: (n) => session.billTanks(n),
+    pay: (sell) => session.payBill(sell), fuel: (t) => session.billFuel(t), buy: (t) => session.buyFuel(t), tanks: (n) => session.billTanks(n), buyTanks: (n) => session.buyTanks(n),
   });
   walkOn = s.onBack = () => {
     walkOn = null;

@@ -266,7 +266,7 @@ export class Mothership {
       ${s.picture ? `<img src="${s.picture}" alt="">` : ''}<b>${esc(s.name)}</b><small>${s.wrecked ? 'Wrecked: the station mends it' : formatMass(s.holdKg)}</small></button>`).join('');
     box.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => (b.onclick = () => {
       if (list[i].flies) return;
-      this.q('[data-note]').textContent = this.host.use(list[i].n) ?? `The ${list[i].name} goes down next. Its tank is full.`;
+      this.q('[data-note]').textContent = this.host.use(list[i].n) ?? `The ${list[i].name} goes down next. The lander tanks filled it as far as they go.`;
       this.tiles();
     }));
   }

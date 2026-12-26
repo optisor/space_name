@@ -1,21 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 import { herFrame, NO_STEPS } from '../../src/data/prices';
+import { SHIPS, tankKg } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
 import { Cargo } from '../../src/game/cargo';
 import { Fleet } from '../../src/game/fleet';
-import { Lender } from '../../src/game/lender';
+import { Lender, TANK_KG } from '../../src/game/lender';
 import { Laws } from '../../src/game/laws';
 import { Market } from '../../src/game/market';
 import { Memory } from '../../src/game/memory';
 import { STORE_ORES } from '../../src/game/oreNames';
 import { GameSession } from '../../src/game/session';
+import { ShipState } from '../../src/game/shipState';
 import { dockFromTrip, firstLander, LENDER_TOOK, type TripWorld } from '../../src/game/trips';
 import { NO_HANDS, Voyage } from '../../src/space/voyage';
 
-/** A trip's end with her tank full, so that tasks 7 and 8 add no fuel line unless a test asks for one. */
+/** A trip's end with her tank full and the usual lander tanks aboard, so that no fuel line is added unless a test asks for one. */
 const world = (lender: Lender, money = 0): TripWorld & { hold: Cargo } => {
   const market = new Market(0), hold = new Cargo(Infinity);
   market.money = money;
+  lender.landerKg = T.lease.keepTanks * TANK_KG;
   return { lender, market, fleet: Fleet.start(), cargo: [hold], hold, clock: 0, her: { fuel: 700, tank: 700 } };
 };
 
@@ -96,6 +99,19 @@ describe('her tank on the bill', () => {
   });
 });
 
+describe('lander tanks on the bill', () => {
+  it('tops the lander tanks up to the usual number on the bill; you can ask for fewer', () => {
+    const l = new Lender(), w = world(l);
+    l.landerKg = TANK_KG;
+    l.away = true;
+    dockFromTrip(w);
+    expect(l.bill!.tanks).toBe(T.lease.keepTanks - 1);
+    expect(l.landerKg).toBe(T.lease.keepTanks * TANK_KG);
+    expect(l.setTanks(0)).toBe(0);
+    expect(l.landerKg).toBe(TANK_KG);
+  });
+});
+
 describe('going straight back is no trip', () => {
   it('ends it with no bill, no signing and no seizure, and the next trip is billed as usual', () => {
     const l = Lender.present(false), w = world(l);
@@ -126,7 +142,7 @@ function session() {
   const y = new Voyage([], () => 0, 0), memory = new Memory(), market = new Market(0);
   const s: GameSession = Object.create(GameSession.prototype);
   Object.assign(s, {
-    voyage: y, time: 0, over: false, memory, market, laws: new Laws(memory, market), ship: { leg: { kind: 'away' } }, lender: Lender.start(1), fleet: Fleet.start(),
+    voyage: y, time: 0, over: false, memory, market, laws: new Laws(memory, market), ship: Object.assign(new ShipState({ x: 0, y: 0, z: 0 }), { leg: { kind: 'away' } }), lender: Lender.start(1), fleet: Fleet.start(),
     stores: new Cargo(Infinity), lander: { hold: new Cargo(Infinity) }, station: new Cargo(Infinity), life: () => ({ rent: () => 0 }), tend: () => {}, saveNow: vi.fn(), onMessage: vi.fn(),
   });
   /** What the flying screen does each frame: it asks for her, then steps her. */
@@ -293,5 +309,76 @@ describe('the session’s trips', () => {
     s.atStation(true);
     s.atStation();
     expect([s.lender.away, s.lender.bill]).toEqual([true, null]);
+  });
+});
+
+describe('the session’s lander tanks', () => {
+  it('asks the open bill for tanks, and sells none for cash while it can', () => {
+    const { s } = session();
+    s.lender.landerKg = 0;
+    s.lender.away = true;
+    s.docked();
+    expect(s.lender.bill!.tanks).toBe(T.lease.keepTanks);
+    s.billTanks(1);
+    expect([s.lender.bill!.tanks, s.lender.landerKg]).toEqual([1, TANK_KG]);
+    expect(s.saveNow).toHaveBeenCalled();
+    s.market.money = 1000;
+    expect(s.buyTanks(1)).toBe('');
+    expect(s.market.money).toBe(1000);
+  });
+
+  it('sells tanks for cash with no bill or a paid one, as many as the money pays for, and counts no trip', () => {
+    const { s } = session();
+    s.lender.landerKg = 0;
+    s.market.money = 2.5 * T.lease.tank;
+    const left = s.lender.contracts[0].left;
+    expect(s.buyTanks(5)).toBe(`2 lander tanks bought for ${2 * T.lease.tank} cr`);
+    expect([s.lender.landerKg, s.market.money]).toEqual([2 * TANK_KG, 0.5 * T.lease.tank]);
+    expect([s.lender.bill, s.lender.away, s.lender.near, s.lender.contracts[0].left]).toEqual([null, false, false, left]);
+    expect(s.saveNow).toHaveBeenCalled();
+    expect(s.buyTanks(1)).toBe('');
+    s.lender.away = true;
+    s.docked();
+    s.market.money = 1000;
+    s.payBill(false);
+    s.market.money = 1000;
+    const bill = JSON.stringify(s.lender.bill), had = s.lender.landerKg;
+    expect(s.buyTanks(1)).toBe(`1 lander tank bought for ${T.lease.tank} cr`);
+    expect([s.lender.landerKg - had, JSON.stringify(s.lender.bill)]).toEqual([TANK_KG, bill]);
+  });
+
+  it('sells none away from the dock', () => {
+    const { s, y } = session();
+    s.market.money = 1000;
+    y.leave();
+    expect(s.buyTanks(1)).toBe('');
+    expect(s.market.money).toBe(1000);
+  });
+
+  it('fills the shuttle from the tanks on undocking, those bought on the bill too', () => {
+    const { s } = session();
+    s.lender.landerKg = 0;
+    s.ship.fuel = 0.25;
+    s.lender.away = true;
+    s.docked();
+    s.undock();
+    expect([s.ship.fuel, s.lender.landerKg]).toEqual([1, (T.lease.keepTanks - 0.75) * TANK_KG]);
+  });
+
+  it('keeps the fuel with the tanks when another shuttle flies, and fills that one', () => {
+    const { s } = session();
+    const fleet = s.fleet;
+    s.market.money = 1e6;
+    fleet.buy('hauler', 5, s.market);
+    Object.assign(s, { ship: Object.assign(new ShipState({ x: 0, y: 0, z: 0 }), { leg: { kind: 'away' } }), lander: { hold: new Cargo(Infinity) } });
+    s.lender.landerKg = 100;
+    s.ship.fuel = 0.5;
+    expect(s.useShuttle(fleet.list[1].n)).toBeNull();
+    const kg = 100 + 0.5 * TANK_KG;
+    expect([s.ship.id, s.lender.landerKg]).toEqual(['hauler', 0]);
+    expect(s.ship.fuel).toBeCloseTo(kg / tankKg(SHIPS.hauler), 9);
+    expect(s.useShuttle(fleet.list[0].n)).toBeNull();
+    expect(s.ship.fuel).toBeCloseTo(kg / TANK_KG, 9);
+    expect(s.lender.landerKg).toBe(0);
   });
 });

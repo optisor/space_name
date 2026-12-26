@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Cargo } from '../../src/game/cargo';
+import { SHIPS, tankKg } from '../../src/data/ships';
 import { billLine, cover, Lender, TANK_KG, type Craft } from '../../src/game/lender';
 import { Market } from '../../src/game/market';
 import { STORE_ORES } from '../../src/game/oreNames';
@@ -284,5 +285,19 @@ describe('the lender saved', () => {
     const j = Lender.start(1).toJSON() as Record<string, unknown>;
     for (const bad of [{ debt: -1 }, { misses: 1.5 }, { contracts: [{ id: 1, how: 'stolen', parts: [], left: 0, of: 0 }] }, { landerKg: 'lots' }, { bill: { lines: [{ kind: 'gift', text: '', cr: 1 }], paid: 0, fuel: { had: 0, room: 0, t: 0 }, tanks: 0 } }])
       expect(() => Lender.fromJSON({ ...j, ...bad })).toThrow('Lender is corrupt');
+  });
+});
+
+describe('lander fuel', () => {
+  it('fills a shuttle from the tanks aboard, as far as they go; with none it is not filled', () => {
+    const l = new Lender(), big = tankKg(SHIPS.hauler);
+    l.landerKg = TANK_KG;
+    expect(tankKg(SHIPS.basic)).toBe(TANK_KG);
+    expect(l.fill(0.5, TANK_KG)).toBe(1);
+    expect(l.landerKg).toBe(TANK_KG / 2);
+    expect(l.fill(0, big)).toBeCloseTo(TANK_KG / 2 / big, 9);
+    expect([l.landerKg, l.fill(0.2, TANK_KG)]).toEqual([0, 0.2]);
+    l.drain(0.25, big);
+    expect(l.landerKg).toBeCloseTo(0.25 * big, 9);
   });
 });

@@ -144,6 +144,17 @@ export class Lender {
     return owned;
   }
 
+  /** Fills a shuttle's tank, `share` full now, from the lander tanks aboard; `tankKg`: kg its full tank takes. Returns its share. */
+  fill(share: number, tankKg: number): number {
+    const kg = Math.min(this.landerKg, Math.max(0, (1 - share) * tankKg));
+    this.landerKg -= kg;
+    return Math.min(1, share + kg / tankKg);
+  }
+  /** What is in a shuttle's tank goes back into the tanks aboard: it is put away, or another flies. */
+  drain(share: number, tankKg: number): void {
+    this.landerKg += Math.max(0, share) * tankKg;
+  }
+
   /** Asks for `t` of fuel in her tank, no more than there was room for; only before paying. Returns t put in. */
   setFuel(t: number): number {
     const b = this.bill;

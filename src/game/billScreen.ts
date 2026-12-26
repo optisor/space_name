@@ -1,5 +1,5 @@
 import { TUNING as T } from '../data/tuning';
-import type { Bill, Lender, LineKind } from './lender';
+import { TANK_KG, type Bill, type Lender, type LineKind } from './lender';
 import type { Market } from './market';
 import { credits } from './trade';
 
@@ -30,13 +30,19 @@ export interface BillHost {
   /** Buys `t` of fuel for cash at once, when no bill can ask for it; says what came of it. */
   buy(t: number): string;
   tanks(n: number): void;
+  /** Buys `n` lander tanks for cash at once, when no bill can ask for them; says what came of it. */
+  buyTanks(n: number): string;
 }
 
 /** Less than this of room in her tank is a full tank: it would show as 0 t. */
 const LEAST_T = 0.5;
 
-/** Whether this screen comes before undocking: a bill is due, or there is fuel to be had. */
-export const billFirst = (due: number, her: { fuel: number; tank: number }): boolean => due > 0 || her.tank - her.fuel >= LEAST_T;
+/** kg short of the usual lander tanks that is only rounding. */
+const LEAST_KG = 0.5;
+
+/** Whether this screen comes before undocking: a bill is due, or there is fuel to be had for her or for the lander tanks. */
+export const billFirst = (due: number, her: { fuel: number; tank: number }, landerKg: number): boolean =>
+  due > 0 || her.tank - her.fuel >= LEAST_T || T.lease.keepTanks * TANK_KG - landerKg >= LEAST_KG;
 
 /** The lender's bill (leasing design, "The bill"): what it is for, paying it, and the way out, paid or not. */
 export class BillScreen {
@@ -56,7 +62,14 @@ export class BillScreen {
     root.hidden = false;
     root.classList.add('clear');
     // Not a label: a click beside the buttons would press the first of them.
-    this.q('[data-asks]').innerHTML = `<div class="bill-ask">${LINE_PICTURES.fuel}<span><em data-is="how"></em><small data-is="buys"></small></span><button type="button" data-fuel="-1">−</button><b data-is="fuel"></b><button type="button" data-fuel="1">+</button></div>`;
+    this.q('[data-asks]').innerHTML = `<div class="bill-ask">${LINE_PICTURES.fuel}<span><em data-is="how"></em><small data-is="buys"></small></span><button type="button" data-fuel="-1">−</button><b data-is="fuel"></b><button type="button" data-fuel="1">+</button></div>`
+      + `<div class="bill-ask">${LINE_PICTURES.tanks}<span><em data-is="tank-how"></em><small data-is="tank-buys"></small></span><button type="button" data-tanks="-1">−</button><b data-is="tanks"></b><button type="button" data-tanks="1">+</button></div>`;
+    for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-tanks]')) btn.onclick = () => {
+      const b = this.asking;
+      if (!b) return this.said(host.buyTanks(1));
+      host.tanks(b.tanks + Number(btn.dataset.tanks));
+      this.draw();
+    };
     for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-fuel]')) btn.onclick = () => {
       const b = this.asking;
       if (!b) return this.said(host.buy(this.buys()));
@@ -86,6 +99,19 @@ export class BillScreen {
     return b && b.paid === 0 ? b : null;
   }
 
+  /** The lander tanks row: it changes what the open bill asks, or sells one for cash. */
+  private drawTanks(): void {
+    const { lender: l, market } = this.host, b = this.asking, [less, more] = this.root.querySelectorAll<HTMLButtonElement>('[data-tanks]');
+    const tanks = l.landerKg / TANK_KG, whole = Math.floor(tanks + 1e-6), pays = market.money >= T.lease.tank;
+    this.q('[data-is="tank-how"]').textContent = b ? 'Lander tanks, on the bill' : 'Buy lander tanks, paid now';
+    this.q('[data-is="tank-buys"]').textContent = !b && pays ? `+1 tank: ${credits(T.lease.tank)}` : '';
+    this.q('[data-is="tanks"]').textContent = b ? `${b.tanks} bought · ${Math.max(0, whole - b.tanks)} aboard before` : `${Math.floor(tanks * 10 + 1e-6) / 10} aboard`;
+    // Bought tanks are not sold back, and one already used stays on the bill.
+    less.hidden = !b;
+    less.disabled = !b || b.tanks === 0 || whole < 1;
+    more.disabled = !b && !pays;
+  }
+
   /** t the next cash buy brings: a tenth of her tank, less for the room or the money there is. */
   private buys(): number {
     const { fuel, tank } = this.host.her(), t = Math.min(0.1 * tank, tank - fuel, this.host.market.money / T.lease.fuel);
@@ -108,6 +134,7 @@ export class BillScreen {
     less.hidden = !b;
     less.disabled = !b || b.fuel.room < LEAST_T;
     more.disabled = b ? b.fuel.room < LEAST_T : !(t > 0);
+    this.drawTanks();
     this.q<HTMLButtonElement>('[data-pay]').disabled = !(due > 0 && market.money > 0);
     this.q<HTMLButtonElement>('[data-sell]').disabled = !(due > 0 && worth > 0);
     const go = this.q<HTMLButtonElement>('[data-go]');

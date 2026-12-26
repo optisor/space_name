@@ -352,6 +352,8 @@ export class Flying {
     if (this.leaving) {
       if (this.black >= 1) {
         const s = this.state;
+        // What is left in the tank comes aboard with it.
+        s.fuel = f.fuel;
         s.renew();
         this.away();
       }

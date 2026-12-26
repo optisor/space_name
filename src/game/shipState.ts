@@ -70,16 +70,15 @@ export class ShipState {
     return `${this.id} ${p.engine}${p.tank}${p.legs}${p.hold}${p.steering}`;
   }
 
-  /** The ship is another one, or the same one better; full and mended. */
+  /** The ship is another one, or the same one better; mended. */
   become(id: ShipId, parts: Readonly<Parts>): void {
     this.id = id;
     this.parts = { ...parts };
     this.renew();
   }
 
-  /** Full and mended. */
+  /** Mended, with what it needs aboard; the tank is the lander tanks' to fill (leasing design). */
   renew(): void {
-    this.fuel = 1;
     this.bent = -1;
     this.mended = 0;
     this.kits = T.flight.kits;

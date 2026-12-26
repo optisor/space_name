@@ -128,7 +128,7 @@ import { decodeJourney, decodeSite, encodeGround, encodeJourney, encodeSite, sit
 import { newJourney } from './joinGames';
 import { Surveys } from './groundSurvey';
 import { Laws } from './laws';
-import { billLine, cover, Lender } from './lender';
+import { billLine, cover, Lender, TANK_KG } from './lender';
 import { eat, isFed, StationLife } from './stationLife';
 import { dockFromTrip, LENDER_TOOK } from './trips';
 import type { Grade } from '../data/surveyKinds';
@@ -143,7 +143,7 @@ import { ShipAir } from './shipAir';
 import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
 import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId } from '../data/prices';
-import { SHIPS, shipSpec } from '../data/ships';
+import { SHIPS, shipSpec, tankKg as shipTankKg } from '../data/ships';
 import { Fleet } from './fleet';
 import type { Buyer } from './shop';
 import { credits, raise } from './trade';
@@ -1000,6 +1000,8 @@ export class GameSession {
     if (this.mothership.mode !== 'dock') return;
     if (this.lender.undock()) this.onMessage(`The bill was not paid: it is debt now. ${billLine(this.lender, false)?.text ?? ''}`, true);
     this.lender.near = true;
+    // Tanks bought on the bill go into the shuttle before the trip.
+    this.topUp();
     this.saveNow();
   }
 
@@ -1056,8 +1058,28 @@ export class GameSession {
     this.saveNow();
     return `${Math.round(got)} t of fuel bought for ${credits(cr)}`;
   }
-  /** Task 8. */
-  billTanks(_n: number): void {}
+  /** Asks for `n` lander tanks on the open bill. */
+  billTanks(n: number): void {
+    this.lender.setTanks(n);
+    this.saveNow();
+  }
+  /**
+   * Buys `n` lander tanks for cash at the dock, as many as your money pays for; not while a bill with nothing paid on it
+   * can ask for them instead. No trip and no bill. Returns what to say.
+   */
+  buyTanks(n: number): string {
+    const y = this.mothership, m = this.market, b = this.lender.bill;
+    if (y.mode !== 'dock' || (b && b.paid === 0)) return '';
+    const got = Math.min(Math.floor(n), Math.floor(m.money / T.lease.tank));
+    if (!(got > 0) || !m.pay(got * T.lease.tank)) return '';
+    this.lender.landerKg += got * TANK_KG;
+    this.saveNow();
+    return `${got} lander tank${got === 1 ? '' : 's'} bought for ${credits(got * T.lease.tank)}`;
+  }
+  /** The shuttle aboard her is filled from the lander tanks (leasing design): on leaving a planet, on undocking, when another flies. */
+  private topUp(): void {
+    this.ship.fuel = this.lender.fill(this.ship.fuel, shipTankKg(this.ship.spec));
+  }
   /** What lies at the station. */
   station = new Cargo(Infinity);
   /** What the station's people remember of you (station design, "Talking"). */
@@ -1186,11 +1208,16 @@ export class GameSession {
 
   // ---------- your shuttles (ships and money design) ----------
 
-  /** The ship is the one of the fleet that flies, as it is now; `fresh`: it comes full and mended. */
+  /** The ship is the one of the fleet that flies, as it is now; `fresh`: it comes mended, and filled from the lander tanks. */
   private refit(fresh: boolean): void {
     const s = this.fleet.flying, key = this.ship.key;
-    if (fresh) this.ship.become(s.id, s.parts);
-    else {
+    if (fresh) {
+      // The fuel of the one put away stays aboard.
+      if (!s.wrecked && this.ship.fuel > 0) this.lender.drain(this.ship.fuel, shipTankKg(this.ship.spec));
+      this.ship.fuel = 0;
+      this.ship.become(s.id, s.parts);
+      this.topUp();
+    } else {
       this.ship.id = s.id;
       this.ship.parts = { ...s.parts };
     }
@@ -4782,6 +4809,8 @@ export class GameSession {
    * wreck. The pilot walks out and the next lander comes by itself, or dies and the next of the crew brings one down.
    */
   private crash(deadly: boolean, t?: Touch): void {
+    // The lost ship's fuel is lost with it.
+    this.ship.fuel = 0;
     const f = this.flying.flight, x = f.x, z = f.z, y = this.flyGround(x, z, f.y), cargo = new Cargo(Infinity);
     this.lander.hold.moveInto(cargo, true);
     this.lander.locker.moveInto(cargo, true);
@@ -4944,7 +4973,7 @@ export class GameSession {
 
   /** A fuel maker in reach fills the ship (flight design, part 4), and the hose is drawn; the fuel sent lies where it came down. */
   private stepFuel(dt: number): void {
-    const F = T.fuelMaker, b = this.base, m = this.hoseFrom(), f = this.flying, l = this.lander.at, tank = (F.tankKg * this.ship.spec.tank * this.ship.spec.mass) / SHIPS.basic.mass, p = this.ship.pod;
+    const F = T.fuelMaker, b = this.base, m = this.hoseFrom(), f = this.flying, l = this.lander.at, tank = shipTankKg(this.ship.spec), p = this.ship.pod;
     if (m && f.flight.fuel < 1 && b.shipFuel > 0) {
       const kg = Math.min(F.kgPerS * dt, b.shipFuel, (1 - f.flight.fuel) * tank);
       b.shipFuel -= kg;
@@ -5005,8 +5034,11 @@ export class GameSession {
     this.gear.reserveKWh = G.reserveKWh;
     if (this.landerModel) setLegs(this.landerModel, -1);
     if (typeof document !== 'undefined' && document.pointerLockElement) document.exitPointerLock();
+    // The shuttle is back aboard her.
+    this.topUp();
+    const full = `The air is full; the tank is ${Math.round(this.ship.fuel * 100)}%`;
     this.saveNow();
-    this.onMothership(this.deadNote ?? (left ? `${formatMass(kg - kept)} came aboard. Her hold is full: ${formatMass(kept)} stay in the shuttle` : kg > 0 ? `${formatMass(kg)} came aboard from the hold. The tank and the air are full` : 'The tank and the air are full'), docked);
+    this.onMothership(this.deadNote ?? (left ? `${formatMass(kg - kept)} came aboard. Her hold is full: ${formatMass(kept)} stay in the shuttle` : kg > 0 ? `${formatMass(kg)} came aboard from the hold. ${full}` : full), docked);
     this.deadNote = null;
   }
 
