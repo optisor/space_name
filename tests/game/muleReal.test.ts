@@ -108,6 +108,42 @@ function follow(w: Site, m: Mule, pts: readonly (readonly [number, number, numbe
   return { reach: Number.isNaN(last) ? 0 : Math.max(0, last - stopped), stuck, spin, at: [m.x, m.z] };
 }
 
+/**
+ * Whether the footprint at (x, z) facing `hd` overlaps a machine of landing() (the lander's legs, the builder): a place
+ * the mule cannot be (its footprint's samples may miss a corner poking in between them), left out of the sweep.
+ */
+function inMachine(x: number, z: number, hd: number): boolean {
+  const fx = -Math.sin(hd), fz = -Math.cos(hd), rx = Math.cos(hd), rz = -Math.sin(hd), L = G.muleLength / 2, W = G.muleWidth / 2;
+  const rect = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => [x + fx * a * L + rx * b * W, z + fz * a * L + rz * b * W]);
+  for (const [x0, x1, z0, z1] of [[-1.5, 3, -5, -1], [-0.25, 2.25, 2.3, 3.75]]) {
+    const box = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+    const apart = [[1, 0], [0, 1], [fx, fz], [rx, rz]].some(([ax, az]) => {
+      const a = rect.map(([px, pz]) => px * ax + pz * az), b = box.map(([px, pz]) => px * ax + pz * az);
+      return Math.max(...a) < Math.min(...b) || Math.max(...b) < Math.min(...a);
+    });
+    if (!apart) return true;
+  }
+  return false;
+}
+
+/** The channel sweep's result for the mule started at (mx, mz) facing hd, you standing at (px, pz): 40 s. */
+function channelRun(pit: boolean, mx: number, mz: number, hd: number, px: number, pz: number, jets = 0) {
+  const w = landing();
+  if (pit) w.box(-5, -3, -1, 1, 2).box(-2, -2, -1, 1, 1);
+  const m = new Mule(mx, SURF, mz);
+  m.heading = (hd * Math.PI) / 180;
+  m.jets.tier = jets;
+  const you = { x: px, y: w.ground.height(px, pz), z: pz };
+  let last = 0, stuck = false;
+  for (let t = 0; t < 40; t += DT) {
+    m.step(DT, you, w.solid, w.ground);
+    stuck ||= m.stuck;
+    if (Math.hypot(m.x - px, m.z - pz) > G.muleFollow + 1.5) last = t;
+  }
+  const far = Math.hypot(m.x - px, m.z - pz) > G.muleFollow + 1.5;
+  return { stuck, far, reach: far ? Infinity : last, said: m.stuck || m.waiting };
+}
+
 describe('the mule where you really dig', () => {
   // A clock that stands still, so the time budget never cuts a step short and runs are deterministic.
   const realClock = Mule.clock;
@@ -198,4 +234,82 @@ describe('the mule where you really dig', () => {
     expect(r.stuck).toBe(0);
     expect(r.reach).toBeLessThanOrEqual(20);
   });
+
+  // Found by the channel sweep (2026-12-26). Facing out of the channel east, you 11 m west: the way to you straight back
+  // 7 m, it could not turn round, and would not reverse more than muleReverse: stuck for good. It reverses out.
+  it('in the channel facing away from you, reverses the length of it rather than stay stuck', () => {
+    const r = channelRun(false, 1.5, 1.25, 270, -9.5, 0.5);
+    expect(r.stuck).toBe(false);
+    expect(r.reach).toBeLessThanOrEqual(12);
+  });
+
+  // Found by the channel sweep: you a few metres behind it (its route's last leg is you), it crept away along a
+  // back-off way at 0.15 m/s, "Mule stuck" for 25 s. It reverses toward you.
+  it('in the channel with you just behind it, reverses toward you rather than creep away', () => {
+    const r = channelRun(false, 2.5, 1.25, 90, 9.5, 0.5);
+    expect(r.stuck).toBe(false);
+    expect(r.reach).toBeLessThanOrEqual(10);
+  });
+
+  // Found by the channel sweep: planned from where it cannot turn (a locked start), its first waypoint behind it, it
+  // ground round a few degrees a second for 10 s before it could turn. It reverses from the start.
+  it('planned from where it cannot turn, reverses to a first waypoint behind it at once', () => {
+    const r = channelRun(true, 0.5, 1.25, 90, 7.5, -6.5);
+    expect(r.stuck).toBe(false);
+    expect(r.reach).toBeLessThanOrEqual(10);
+  });
+
+  // Seen in the browser on a slow page (2026-12-26): stopped beside the lander's legs square along them, where it cannot
+  // turn and the cells along them are too near the lander for the planner, it found no way off and said "Can't reach
+  // you" for good, spinning, an empty route. It leaves the start any way when none lies along its axis.
+  it('stopped square beside the lander\'s legs, finds a way off and follows you', () => {
+    const w = landing();
+    const m = new Mule(1.58, SURF, -0.06);
+    m.heading = (89 * Math.PI) / 180;
+    const r = follow(w, m, [[-0.5, 0.5, 0], [-10, 0.5, 0]], 20);
+    expect(m.waiting).toBe(false);
+    expect(r.stuck).toBe(0);
+    expect(r.reach).toBeLessThanOrEqual(6);
+  });
+
+  // The channel by the lander and the builder, where you dig near your landing (2026-12-26): the mule started anywhere
+  // in it (0.5 m apart, 8 headings), with and without your pit beside it, you standing at five places round the base.
+  // Before: 48 runs of 1470 showed "Mule stuck" (24 for good), 69 took over 15 s. Causes: a waypoint (or you) behind it
+  // where it could not turn round, more than muleReverse off, it never reversed to (crept away along a back-off way, or
+  // ground round a few degrees a second); planned from where it could not turn, its route straight back it would not
+  // take. One start nose in to the builder's corner, where its footprint's corners sweep the builder at every turn,
+  // still says it is stuck: with jets it jumps out.
+  it('started anywhere in the channel by the lander and the builder, comes to you', () => {
+    const spots = [[-9.5, 0.5], [1, 8.5], [9.5, 0.5], [7.5, -6.5], [-6.5, 6.5]] as const;
+    let n = 0, stuck = 0, far = 0, slow = 0, worst = 0;
+    const bad: string[] = [];
+    for (const pit of [false, true])
+      for (let mx = 0; mx <= 3.5; mx += 0.5) for (let mz = -0.25; mz <= 1.75; mz += 0.5) for (let hd = 0; hd < 360; hd += 45) {
+        // Only where it can stand: on drivable ground, its footprint clear (its own check, and no machine inside it).
+        const probe = new Mule(mx, SURF, mz), w = landing();
+        probe.heading = (hd * Math.PI) / 180;
+        if (pit) w.box(-5, -3, -1, 1, 2).box(-2, -2, -1, 1, 1);
+        if (!Number.isFinite(w.ground.height(mx, mz)) || !(probe as unknown as { passable(s: typeof w.solid, x: number, z: number, h: number): boolean }).passable(w.solid, mx, mz, probe.heading) || inMachine(mx, mz, probe.heading)) continue;
+        for (const [px, pz] of spots) {
+          const r = channelRun(pit, mx, mz, hd, px, pz);
+          n++;
+          if (r.stuck) stuck++;
+          if (r.reach > 15) slow++;
+          if (r.far) {
+            far++;
+            // Never reaching you, it says so; with jets it comes to you.
+            const jet = channelRun(pit, mx, mz, hd, px, pz, 1);
+            bad.push(`${pit} ${mx} ${mz} ${hd} → ${px} ${pz}: says ${r.said}, with jets far ${jet.far}`);
+          } else worst = Math.max(worst, r.reach);
+        }
+      }
+    // 2026-12-26: n 1470, stuck 2, far 1, slow 6, worst 26.9 s.
+    expect(n).toBeGreaterThan(1400);
+    expect(stuck).toBeLessThanOrEqual(2);
+    expect(far).toBeLessThanOrEqual(1);
+    expect(slow).toBeLessThanOrEqual(8);
+    expect(worst).toBeLessThanOrEqual(30);
+    if (bad.length) console.log('channel sweep: never came', bad);
+    for (const b of bad) expect(b).toMatch(/says true, with jets far false$/);
+  }, 120000);
 });
