@@ -130,7 +130,7 @@ import { Surveys } from './groundSurvey';
 import { Laws } from './laws';
 import { billLine, cover, Lender, TANK_KG } from './lender';
 import { eat, isFed, StationLife } from './stationLife';
-import { dockFromTrip, LENDER_TOOK } from './trips';
+import { dockFromTrip, legCharge, LENDER_TOOK, wreckCharge } from './trips';
 import type { Grade } from '../data/surveyKinds';
 import type { CommodityId } from '../data/resources';
 import { oreSlot } from '../geology/materials';
@@ -144,7 +144,7 @@ import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
 import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId } from '../data/prices';
 import { SHIPS, shipSpec, tankKg as shipTankKg } from '../data/ships';
-import { Fleet } from './fleet';
+import { Fleet, type Shuttle } from './fleet';
 import type { Buyer } from './shop';
 import { credits, raise } from './trade';
 import { Flying, type FlightView, type FlyingHost } from './flying';
@@ -1352,7 +1352,9 @@ export class GameSession {
   private nextShuttle(): string | null {
     const f = this.fleet, m = this.market;
     f.wreck();
-    const cost = f.cheapest(), sold = raise(cost, [this.station, this.stores], m, this.mothership.time), got = sold === null ? null : f.replace(1, m);
+    // A rented wreck is the lender's: it is not paid for and brought back.
+    const own = (s: Shuttle) => this.lender.holding({ kind: 'shuttle', n: s.n }) !== 'rented';
+    const cost = f.cheapest(own), sold = raise(cost, [this.station, this.stores], m, this.mothership.time), got = sold === null ? null : f.replace(1, m, own);
     if (!got) return null;
     // One paid for to go on with is not news.
     this.ships = f.list.filter((s) => this.lender.holding({ kind: 'shuttle', n: s.n }) === 'owned').length;
@@ -4812,6 +4814,9 @@ export class GameSession {
     const spare = [this.lander.hold, this.lander.locker].some((c) => c.stacks.some((s) => s.item.kind === 'item' && s.item.id.startsWith('breath')));
     this.laws.landed({ hurt: !!this.crew.you?.hurt, spare }, this.time);
     if (this.planetId) this.sawWorld(this.planetId);
+    // Billed as it happens: mending it, or a ship renewed, takes nothing back (leasing design).
+    const s = this.fleet.flying;
+    if (t.verdict === 'hard' && this.lender.damaged({ kind: 'shuttle', n: s.n }, `${SHIPS[s.id].name}: a bent leg`, legCharge(s.id))) this.onMessage(`The ${SHIPS[s.id].name} is rented: the mending of its leg is on the next bill`, true);
     if (t.verdict === 'hard') this.onMessage('Hard landing: a leg is bent. Step out and hold E at it to mend it', true);
     else this.onMessage(onMark ? 'Landed on the mark: the loading port meets your belts' : 'Landed');
     this.saveNow();
@@ -4822,6 +4827,9 @@ export class GameSession {
    * wreck. The pilot walks out and the next lander comes by itself, or dies and the next of the crew brings one down.
    */
   private crash(deadly: boolean, t?: Touch): void {
+    // A rented one's wreck is billed now, while it is still the one that flies (leasing design).
+    const lost = this.fleet.flying;
+    this.lender.damaged({ kind: 'shuttle', n: lost.n }, `${SHIPS[lost.id].name}: wrecked`, wreckCharge(lost.id, lost.parts));
     // The lost ship's fuel is lost with it.
     this.ship.fuel = 0;
     const f = this.flying.flight, x = f.x, z = f.z, y = this.flyGround(x, z, f.y), cargo = new Cargo(Infinity);

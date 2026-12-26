@@ -266,6 +266,14 @@ describe('rent, lease to own or buy (leasing design)', () => {
     for (const s of b.fleet.list) if (s.n !== n) s.wrecked = true;
     expect(handBackOffer(b, n).why).toBe('You need a shuttle that flies');
   });
+  it('neither brings back nor hands back a rented wreck: it goes back on the next bill, its fee and all', () => {
+    const b = buyerOf(1e6);
+    expect(rentOffer(b, 'hauler').buy()).toBe(true);
+    const n = b.fleet.list.at(-1)!.n;
+    b.fleet.get(n)!.wrecked = true;
+    for (const o of [rebuildOffer(b, n), handBackOffer(b, n)]) expect([o.why, o.buy()]).toEqual(['It goes back to the lender on the next bill', false]);
+    expect([b.market.money, b.fleet.get(n)?.wrecked, b.lender.holding({ kind: 'shuttle', n })]).toEqual([1e6, true, 'rented']);
+  });
   it('the bay shows three terms for a shuttle for sale, and for one of yours what its holding allows', () => {
     const b = buyerOf(1e6);
     expect(termsOf(b, { kind: 'sale', id: 'crew' }).map((o) => o?.name)).toEqual(['Crew ship, rented', 'Crew ship, leased to own', 'Crew ship']);

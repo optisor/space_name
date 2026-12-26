@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
 import { Cargo } from '../../src/game/cargo';
-import { SHIPS, tankKg } from '../../src/data/ships';
+import { NO_PARTS, SHIPS, tankKg } from '../../src/data/ships';
 import { billLine, cover, Lender, TANK_KG, type Craft } from '../../src/game/lender';
 import { Market } from '../../src/game/market';
+import { ShipState } from '../../src/game/shipState';
+import { legCharge } from '../../src/game/trips';
 import { STORE_ORES } from '../../src/game/oreNames';
 
 const L = T.lease, NONE = { had: 700, room: 0, t: 0 };
@@ -308,5 +310,21 @@ describe('a tank that is a whole one but for rounding', () => {
     l.drawUp({ had: 700, room: 0, t: 0 }, 2);
     l.landerKg = 2 * TANK_KG - 1e-7;
     expect(l.setTanks(0)).toBe(0);
+  });
+});
+
+describe('damage to a rented ship', () => {
+  it('a rented ship’s damage reaches the bill even after its state is renewed', () => {
+    const l = new Lender(), s = new ShipState({ x: 0, y: 0, z: 0 });
+    l.take(HAUL, 'Hauler', 'rented', 300);
+    s.become('hauler', NO_PARTS());
+    s.bent = 1;
+    l.damaged(HAUL, 'Hauler: a bent leg', legCharge('hauler'));
+    s.renew();
+    expect(s.bent).toBe(-1);
+    l.undock();
+    l.drawUp(NONE, 0);
+    expect(l.bill!.lines).toContainEqual({ kind: 'damage', text: 'Hauler: a bent leg', cr: legCharge('hauler') });
+    expect(legCharge('hauler')).toBe(Math.round(SHIPS.hauler.price * T.lease.legMend));
   });
 });

@@ -54,6 +54,8 @@ export function shipOffer(b: Buyer, id: ShipId): Offer {
   return { name: s.name, about: s.about, cost: s.price, why, buy: () => why === null && !!b.fleet.buy(id, places(b), b.market) };
 }
 const shuttle = (n: number): Craft => ({ kind: 'shuttle', n });
+/** Why a wrecked rented one is neither brought back nor handed back here: the dock does it, with its fee on the bill. */
+const GOES_BACK = 'It goes back to the lender on the next bill';
 const noPlace = (b: Buyer): string | null => (b.fleet.whole.length >= places(b) ? 'No place left in her bay' : null);
 
 export function rentOffer(b: Buyer, id: ShipId): Offer {
@@ -81,7 +83,7 @@ export function leaseOffer(b: Buyer, id: ShipId): Offer {
 /** A rented one goes back, or a lease to own stops. The bill already drawn up keeps its fee. */
 export function handBackOffer(b: Buyer, n: number): Offer {
   const s = b.fleet.get(n)!, name = SHIPS[s.id].name, how = b.lender.holding(shuttle(n));
-  const why = how === 'owned' ? 'It is yours: nothing to hand back' : b.fleet.whole.some((x) => x.n !== n) ? null : 'You need a shuttle that flies';
+  const why = how === 'owned' ? 'It is yours: nothing to hand back' : how === 'rented' && s.wrecked ? GOES_BACK : b.fleet.whole.some((x) => x.n !== n) ? null : 'You need a shuttle that flies';
   const o: Offer = {
     name: `${name}: ${how === 'rented' ? 'hand it back' : 'stop the lease'}`, about: how === 'rented' ? 'No more fees from the next trip' : 'It goes back; nothing paid on it counts', cost: 0, why,
     done: `${name} handed back to the lender`,
@@ -124,7 +126,7 @@ export function partOffer(b: Buyer, n: number, part: PartId): Offer {
   return offer(b, p.cost.length > 1 && cost !== null ? `${p.name} ${level + 1}` : p.name, p.about, cost, () => s.parts[part]++, s.wrecked ? 'It lies wrecked' : b.lender.holding(shuttle(n)) === 'rented' ? 'Not on a rented ship' : null);
 }
 export function rebuildOffer(b: Buyer, n: number): Offer {
-  const s = b.fleet.get(n)!, cost = rebuildCost(s.id, s.parts), why = !s.wrecked ? 'It is whole' : b.fleet.whole.length >= places(b) ? 'No place left in her bay' : b.market.money + 1e-6 < cost ? 'Not enough money' : null;
+  const s = b.fleet.get(n)!, cost = rebuildCost(s.id, s.parts), why = !s.wrecked ? 'It is whole' : b.lender.holding(shuttle(n)) === 'rented' ? GOES_BACK : b.fleet.whole.length >= places(b) ? 'No place left in her bay' : b.market.money + 1e-6 < cost ? 'Not enough money' : null;
   return { name: `${SHIPS[s.id].name}, wrecked`, about: 'A third of its price brings it back, parts and all', cost, why, buy: () => why === null && b.fleet.rebuild(n, places(b), b.market) };
 }
 export function machineOffer(b: Buyer, kind: BuildKind): Offer {

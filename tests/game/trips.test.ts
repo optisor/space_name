@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { herFrame, NO_ARMS, NO_KIT, NO_STEPS } from '../../src/data/prices';
-import { NO_PARTS, SHIPS, shipSpec, tankKg } from '../../src/data/ships';
+import { NO_PARTS, rebuildCost, SHIPS, shipSpec, tankKg } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
 import { Cargo } from '../../src/game/cargo';
 import { Fleet } from '../../src/game/fleet';
@@ -12,7 +12,7 @@ import { STORE_ORES } from '../../src/game/oreNames';
 import { GameSession } from '../../src/game/session';
 import { handBackOffer, leaseOffer, rentOffer, shipOffer } from '../../src/game/shop';
 import { ShipState } from '../../src/game/shipState';
-import { dockFromTrip, firstLander, LENDER_TOOK, type TripWorld } from '../../src/game/trips';
+import { dockFromTrip, firstLander, legCharge, LENDER_TOOK, wreckCharge, type TripWorld } from '../../src/game/trips';
 import { NO_HANDS, Voyage } from '../../src/space/voyage';
 
 /** A trip's end with her tank full and the usual lander tanks aboard, so that no fuel line is added unless a test asks for one. */
@@ -72,6 +72,21 @@ describe('a trip ends at the dock', () => {
     l.contracts[0].left = 1;
     l.undock();
     expect(dockFromTrip(w)!.notes).toContain('The mothership and Basic lander are yours now');
+  });
+});
+
+describe('wrecked rentals', () => {
+  it('a wrecked rental is billed at the rebuild price and handed back on the bill: you do not keep the wreck', () => {
+    const l = new Lender(), w = world(l, 1e6);
+    const s = w.fleet.take('hauler', 5)!;
+    l.take({ kind: 'shuttle', n: s.n }, 'Hauler', 'rented', 300);
+    w.fleet.active = s.n;
+    w.fleet.wreck();
+    l.damaged({ kind: 'shuttle', n: s.n }, 'Hauler: wrecked', wreckCharge('hauler', s.parts));
+    l.away = true;
+    dockFromTrip(w);
+    expect(l.bill!.lines.filter((x) => x.kind !== 'fuel' && x.kind !== 'tanks').map((x) => x.cr)).toEqual([300, rebuildCost('hauler', s.parts)]);
+    expect([w.fleet.get(s.n), l.contracts]).toEqual([undefined, []]);
   });
 });
 
@@ -534,5 +549,69 @@ describe('the shuttles you have bought', () => {
       s.docked();
     }
     expect(s.memory.get('did.ship')).toBe(1);
+  });
+});
+
+/** A rented hauler flying, as a crash or a hard landing finds the session. */
+function renting() {
+  const t = hauling(0);
+  Object.assign(t.s, {
+    flying: { flight: { x: 0, y: 0, z: 0, yaw: 0 }, outside: false, callNext: () => {} }, flyGround: () => 0, groundWork: { thrownOut: () => {} },
+    base: { setWrecks: () => {}, setLander: () => {}, setPort: () => {} }, crew: { left: 2 }, showAboard: () => {}, standShip: () => {}, followShape: () => {}, end: vi.fn(),
+  });
+  const x = t.s as unknown as { crash(deadly: boolean): void; landed(touch: { verdict: string }, onMark: boolean): void };
+  /** The lines of damage on the bill of the next dock. */
+  const dock = () => {
+    t.s.lender.away = true;
+    t.s.docked();
+    return t.s.lender.bill!.lines.filter((l) => l.kind === 'damage').map((l) => [l.text, l.cr]);
+  };
+  return { ...t, x, dock };
+}
+
+describe('the session’s damage to a rented ship', () => {
+  it('bills a bent leg at the landing, though it is mended or the ship renewed after', () => {
+    const { s, n, x, dock } = renting();
+    x.landed({ verdict: 'hard' }, false);
+    expect(s.onMessage).toHaveBeenCalledWith('The Hauler is rented: the mending of its leg is on the next bill', true);
+    s.ship.bent = -1;
+    s.ship.renew();
+    expect(handBackOffer(s.buyer(), n).buy()).toBe(true);
+    expect(dock()).toEqual([['Hauler: a bent leg', legCharge('hauler')]]);
+  });
+
+  it('charges nothing for the leg of your own, nor for a soft landing', () => {
+    const { s, x } = renting();
+    x.landed({ verdict: 'soft' }, false);
+    s.fleet.active = 1;
+    s.lender.release({ kind: 'shuttle', n: 1 });
+    x.landed({ verdict: 'hard' }, false);
+    expect(s.lender.charges).toEqual([]);
+  });
+
+  it('bills a wrecked rental with its fee and hands it back at the dock, with no fuel lost or made by that', () => {
+    const { s, n, x, dock } = renting();
+    s.market.money = 1e6;
+    const price = wreckCharge('hauler', s.fleet.get(n)!.parts);
+    x.crash(false);
+    expect(s.end).not.toHaveBeenCalled();
+    expect([s.fleet.flying.n, s.fleet.get(n)!.wrecked]).toEqual([1, true]);
+    s.lender.landerKg = T.lease.keepTanks * TANK_KG;
+    const tank = s.ship.fuel;
+    expect(dock()).toEqual([['Hauler: wrecked', price]]);
+    expect(s.lender.bill!.lines).toContainEqual({ kind: 'fee', text: 'Hauler, rented', cr: SHIPS.hauler.rent });
+    expect([s.fleet.get(n), s.lender.contractOf({ kind: 'shuttle', n }), s.ship.fuel, s.lender.landerKg]).toEqual([undefined, undefined, tank, T.lease.keepTanks * TANK_KG]);
+  });
+
+  it('ends the journey when only a rented wreck is left to bring back and there is no money for a new one', () => {
+    const { s, x } = renting();
+    s.market.money = SHIPS.basic.price - 1;
+    s.fleet.list.splice(0, 1);
+    s.lender.release({ kind: 'shuttle', n: 1 });
+    // A basic one, whose wreck would be the cheaper thing to bring back.
+    s.fleet.list[0].id = 'basic';
+    x.crash(false);
+    expect(s.end).toHaveBeenCalled();
+    expect(s.market.money).toBe(SHIPS.basic.price - 1);
   });
 });

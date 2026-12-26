@@ -1,3 +1,4 @@
+import { rebuildCost, SHIPS, type Parts, type ShipId } from '../data/ships';
 import type { Cargo } from './cargo';
 import type { Fleet } from './fleet';
 import { TUNING as T } from '../data/tuning';
@@ -21,6 +22,11 @@ export interface Docked { notes: string[]; fuel: number; lost: boolean }
 
 export const LENDER_TOOK = 'The lender took the mothership.';
 const SIGNED = 'You signed the lease to own for her and the basic lander';
+
+/** cr a bent leg of a rented ship costs to mend. */
+export const legCharge = (id: ShipId): number => Math.round(SHIPS[id].price * T.lease.legMend);
+/** cr a wrecked rented ship costs: what bringing it back would, a third of its price, parts and all. */
+export const wreckCharge = (id: ShipId, parts: Readonly<Parts>): number => rebuildCost(id, parts);
 
 /** The basic lander a journey began with: the first basic one, or the first of all. */
 export const firstLander = (f: Fleet): number => (f.list.filter((s) => s.id === 'basic').sort((a, b) => a.n - b.n)[0] ?? f.list[0]).n;
@@ -51,6 +57,10 @@ export function dockFromTrip(w: TripWorld): Docked | null {
   if (fresh) {
     l.sign(firstLander(w.fleet));
     notes.push(SIGNED);
+  }
+  // A wrecked rental goes back to the lender on this bill, which has its fee: released only now, so that it does.
+  for (const s of w.fleet.list.filter((x) => x.wrecked && l.holding({ kind: 'shuttle', n: x.n }) === 'rented')) {
+    if (w.fleet.remove(s.n)) l.release({ kind: 'shuttle', n: s.n });
   }
   if (owned.length) notes.push(`${owned.join(' and ')} ${owned.length > 1 ? 'are' : 'is'} yours now`);
   if (Math.round(l.bill!.fuel.t) > 0) notes.push(`${Math.round(l.bill!.fuel.t)} t of fuel put in`);

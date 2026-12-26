@@ -86,21 +86,21 @@ export class Fleet {
   wreck(): void {
     this.flying.wrecked = true;
   }
-  /** The least it takes to fly again when none is whole. */
-  cheapest(): number {
-    return this.whole.length ? 0 : Math.min(SHIPS.basic.price, ...this.list.map((s) => rebuildCost(s.id, s.parts)));
+  /** The least it takes to fly again when none is whole; `own`: whether a wreck may be brought back, not so for a rented one. */
+  cheapest(own: (s: Shuttle) => boolean = () => true): number {
+    return this.whole.length ? 0 : Math.min(SHIPS.basic.price, ...this.list.filter(own).map((s) => rebuildCost(s.id, s.parts)));
   }
   /**
    * A ship for the next way down: another whole one, else the cheapest to be had is paid for. Returns it and what it
    * cost, or null when there is not the money.
    */
-  replace(places: number, market: Market): { ship: Shuttle; cost: number } | null {
+  replace(places: number, market: Market, own: (s: Shuttle) => boolean = () => true): { ship: Shuttle; cost: number } | null {
     const whole = this.whole[0];
     if (whole) {
       this.active = whole.n;
       return { ship: whole, cost: 0 };
     }
-    const cost = this.cheapest(), back = this.list.find((s) => rebuildCost(s.id, s.parts) === cost);
+    const cost = this.cheapest(own), back = this.list.filter(own).find((s) => rebuildCost(s.id, s.parts) === cost);
     if (back ? !this.rebuild(back.n, Math.max(1, places), market) : !this.buy('basic', Math.max(1, places), market)) return null;
     this.active = back ? back.n : this.list[this.list.length - 1].n;
     return { ship: this.flying, cost };

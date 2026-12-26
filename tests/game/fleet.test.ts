@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SHIPS } from '../../src/data/ships';
+import { rebuildCost, SHIPS } from '../../src/data/ships';
 import { IRON_ORE_SLOT, oreCargo } from './fleetGoods';
 import { Fleet } from '../../src/game/fleet';
 import { Market } from '../../src/game/market';
@@ -67,6 +67,26 @@ describe('your shuttles', () => {
     f.active = h.n;
     expect(f.cheapest()).toBe(SHIPS.basic.price);
     expect(f.replace(2, m)!.ship.id).toBe('basic');
+  });
+  it('never brings a rented wreck back: the cheapest way is a new basic lander', () => {
+    const f = Fleet.start(), m = new Market(0), rented = new Set<number>();
+    m.money = 1e6;
+    const h = f.take('hauler', 5)!;
+    rented.add(h.n);
+    f.list[0].wrecked = true;
+    f.active = h.n;
+    f.wreck();
+    const own = (s: { n: number }) => !rented.has(s.n);
+    expect(f.cheapest(own)).toBe(Math.min(SHIPS.basic.price, rebuildCost('basic', f.list[0].parts)));
+    expect(f.replace(5, m, own)!.ship.n).not.toBe(h.n);
+  });
+  it('buys a new one rather than bring back a rented wreck that would be cheaper', () => {
+    const f = Fleet.start(), m = rich(1e6);
+    f.wreck();
+    const own = () => false;
+    expect(f.cheapest(own)).toBe(SHIPS.basic.price);
+    expect(f.replace(1, m, own)).toMatchObject({ cost: SHIPS.basic.price, ship: { n: 2, wrecked: false } });
+    expect(f.list[0].wrecked).toBe(true);
   });
   it('are saved with their parts, and nonsense is refused', () => {
     const f = Fleet.start(), m = rich(9000);
