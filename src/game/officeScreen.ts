@@ -99,6 +99,8 @@ export class OfficeScreen {
     const offer = (x: Offer) => {
       if (!x.buy()) return this.said(x.why ?? 'That could not be done');
       this.host.changed();
+      // A lander swapped out drains its fuel into the tanks aboard: the flight asks for no more than tops them up.
+      if (!o.paid) this.host.tanks(o.tanks);
       this.said(x.done ?? `${x.name} bought for ${credits(x.cost ?? 0)}`);
     };
     switch (what) {
@@ -189,7 +191,7 @@ export class OfficeScreen {
     const [tLess, tMore] = this.root.querySelectorAll<HTMLButtonElement>('[data-do^="tanks"]'), aboard = wholeTanks(o.landerKg), cashTank = o.paid || o.tanks >= o.mostTanks;
     this.q('[data-is="tank-how"]').textContent = o.paid ? 'Buy lander tanks, paid now' : 'Lander tanks, with the flight';
     this.q('[data-is="tank-buys"]').textContent = cashTank && m.money >= T.office.tank ? `+1 tank: ${credits(T.office.tank)}${o.paid ? '' : ', paid now'}` : '';
-    this.q('[data-is="tanks"]').textContent = o.paid ? `${Math.floor((o.landerKg / TANK_KG) * 10 + 1e-6) / 10} aboard` : `${o.tanks} bought · ${aboard} aboard`;
+    this.q('[data-is="tanks"]').textContent = o.paid ? `${Math.floor((o.landerKg / TANK_KG) * 10 + 1e-6) / 10} aboard` : `${o.tanks} with the flight · ${aboard} aboard`;
     tLess.hidden = o.paid;
     tLess.disabled = o.tanks === 0;
     tMore.disabled = cashTank && m.money < T.office.tank;

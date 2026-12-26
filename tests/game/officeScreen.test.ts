@@ -8,7 +8,7 @@ import type { Desk } from '../../src/game/counter';
 import { Fleet } from '../../src/game/fleet';
 import { herPicture, Stage } from '../../src/game/itemIcons';
 import { Market } from '../../src/game/market';
-import { Office, packRent } from '../../src/game/office';
+import { Office, packRent, TANK_KG } from '../../src/game/office';
 import { OfficeScreen, type OfficeHost } from '../../src/game/officeScreen';
 import { credits } from '../../src/game/trade';
 
@@ -19,7 +19,7 @@ const open = (cr = 0) => {
   const d: Desk = { market: m, fleet: Fleet.start(), office, her: NO_STEPS(), hull: 'standard' as HullId, shed: () => true };
   const her = { fuel: 700, tank: 700 };
   const host: OfficeHost = {
-    desk: () => d, her: () => her, worth: () => 0, fuel: vi.fn(), buyFuel: vi.fn(() => ''), tanks: vi.fn(), buyTanks: vi.fn(() => ''), changed: vi.fn(),
+    desk: () => d, her: () => her, worth: () => 0, fuel: vi.fn(), buyFuel: vi.fn(() => ''), tanks: vi.fn((n: number) => void office.setTanks(n)), buyTanks: vi.fn(() => ''), changed: vi.fn(),
     pay: vi.fn(() => {
       office.pay(m, { hull: d.hull, fleet: d.fleet, her });
       return 'Paid';
@@ -62,6 +62,35 @@ describe('the flight office’s screen (flight office design, "The office’s sc
     press(root, '[data-do="tanks:1"]');
     expect(host.buyTanks).toHaveBeenCalledWith(1);
     expect(host.tanks).not.toHaveBeenCalled();
+  });
+
+  it('asks for no more tanks than the top-up leaves room for, after a choice that drains fuel into them', () => {
+    const { root, host, d } = open();
+    d.office.landerKg = 0;
+    d.office.tanks = 3;
+    // The session's redraw after a lander swap: the one put away drains into the tanks aboard.
+    vi.mocked(host.changed).mockImplementation(() => void (d.office.landerKg += TANK_KG));
+    press(root, '[data-do="rent:scout"]');
+    expect(d.office.tanks).toBe(d.office.mostTanks);
+    expect(root.querySelector('.office-lines')!.textContent).toContain('2 lander tanks');
+    expect(root.querySelector('[data-is="tanks"]')!.textContent).toBe('2 with the flight · 1 aboard');
+  });
+
+  it('keeps the flight’s ask when a tank past the top-up is bought for cash', () => {
+    const { root, host, d } = open(T.office.tank);
+    d.office.landerKg = 0;
+    d.office.tanks = 3;
+    vi.mocked(host.buyTanks).mockImplementation((n) => {
+      d.office.landerKg += n * TANK_KG;
+      return 'Bought';
+    });
+    press(root, '[data-do="tanks:1"]');
+    expect(host.buyTanks).toHaveBeenCalledTimes(1);
+    expect(host.buyTanks).toHaveBeenCalledWith(1);
+    expect(d.office.landerKg).toBe(TANK_KG);
+    expect(d.office.tanks).toBe(3);
+    expect(root.querySelector('.office-lines')!.textContent).toContain('3 lander tanks');
+    expect(root.querySelector('[data-is="tanks"]')!.textContent).toBe('3 with the flight · 1 aboard');
   });
 
   it('lets you go only once the flight is paid', () => {
