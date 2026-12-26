@@ -1,0 +1,477 @@
+# Review package: 9e685fe..ef9f777
+
+## Commits
+ef9f777 feat(game): the ship's oxygen reserve
+
+## Files changed
+ src/data/tuning.ts         | 10 ++++++
+ src/game/oxygen.ts         | 11 +++++++
+ src/game/save.ts           |  6 +++-
+ src/game/shipAir.ts        | 58 +++++++++++++++++++++++++++++++++
+ tests/game/oxygen.test.ts  | 15 +++++++++
+ tests/game/save.test.ts    | 12 ++++++-
+ tests/game/shipAir.test.ts | 80 ++++++++++++++++++++++++++++++++++++++++++++++
+ tests/voxel/store.test.ts  |  3 +-
+ 8 files changed, 192 insertions(+), 3 deletions(-)
+
+## Diff
+diff --git a/src/data/tuning.ts b/src/data/tuning.ts
+index fa9097d..343fb7c 100644
+--- a/src/data/tuning.ts
++++ b/src/data/tuning.ts
+@@ -241,20 +241,30 @@ export const TUNING = {
+     toolSlots: 4,
+     start: { lasers: 1, packs: 3, charges: 10, carriedPacks: 1, carriedCharges: 5 },
+     packSeconds: 300,        // s of firing at tier 1 on a full pack
+     packKWh: 0.5,
+     swapSeconds: 2,
+     chargeSeconds: 60,       // s to charge one empty pack aboard
+     reserveKWh: 50,          // ship's power reserve when full
+     solarKW: 2,              // reserve refill while landed
+     batteryWarn: 0.2,
+   },
++  // The ship's cockpit: the view from the pilot's seat, its screens and the oxygen reserve.
++  cockpit: {
++    fade: 0.35,              // s of black when boarding or stepping out
++    yaw: 110, pitchDown: 60, pitchUp: 40, // degrees the head turns from straight ahead
++    focusEase: 0.25,         // s to ease toward a clicked screen
++    screenHz: 4,             // screen redraws per second at most
++    screenPx: [512, 320],    // canvas size of a screen
++    o2Refills: 20,           // ship's oxygen in suit-tank refills when full
++    o2Warn: 0.25,            // share of the reserve that warns
++  },
+   // The hand laser's beam while it fires at a block: a rippling tube pinned at the muzzle and at the hit point.
+   laserBeam: {
+     segments: 48,                // points along the beam, less one
+     sides: 6,                    // sides of the core and halo tubes
+     amplitude: 0.09,             // m, sideways ripple at the beam's middle
+     upShare: 0.6,                // the up ripple's share of that amplitude
+     sideWaves: 14,               // radians of the sideways wave along the whole beam
+     upWaves: 11,                 // radians of the up wave along the whole beam
+     sideSpeed: 9,                // rad/s the sideways wave travels at
+     upSpeed: 7,                  // rad/s the up wave travels at
+diff --git a/src/game/oxygen.ts b/src/game/oxygen.ts
+index 2c2cf80..8e5c7e2 100644
+--- a/src/game/oxygen.ts
++++ b/src/game/oxygen.ts
+@@ -31,20 +31,31 @@ export class Oxygen {
+     if (before < O.suffocateSeconds && this.suffocating >= O.suffocateSeconds) out.push('dead');
+     return out;
+   }
+ 
+   refill(): void {
+     this.left = O.o2Seconds;
+     this.suffocating = 0;
+     this.warned = 0;
+   }
+ 
++  /** Adds up to `seconds` of air (never past full); returns what was added. Any air ends suffocation. */
++  fill(seconds: number): number {
++    const moved = Math.min(Math.max(0, seconds), O.o2Seconds - this.left);
++    if (moved <= 0) return 0;
++    this.left += moved;
++    this.suffocating = 0;
++    const share = this.left / O.o2Seconds;
++    this.warned = O.o2Warn.filter((w) => share <= w).length;
++    return moved;
++  }
++
+   /** Share of a full tank, 0 to 1. */
+   share(): number {
+     return this.left / O.o2Seconds;
+   }
+ 
+   toJSON(): { left: number; suffocating: number; warned: number } {
+     return { left: this.left, suffocating: this.suffocating, warned: this.warned };
+   }
+ 
+   static fromJSON(j: unknown): Oxygen {
+diff --git a/src/game/save.ts b/src/game/save.ts
+index fffb6b5..eb702c8 100644
+--- a/src/game/save.ts
++++ b/src/game/save.ts
+@@ -2,20 +2,21 @@ import { TUNING as T } from '../data/tuning';
+ import type { SavedDrop } from '../voxel/drops';
+ import { Inventory } from '../voxel/inventory';
+ import type { Vec3 } from '../voxel/solidity';
+ import { Cargo, type Stack } from './cargo';
+ import { Crew } from './crew';
+ import { Gear } from './gear';
+ import { Lander } from './lander';
+ import { itemKg, type ItemKind } from './mass';
+ import { Mule } from './mule';
+ import { Oxygen } from './oxygen';
++import { ShipAir } from './shipAir';
+ 
+ /** Everything saved about the on-foot player of one planet. */
+ export interface PlayerRecord {
+   v: 2;
+   /** Index into the planet's landing areas. */
+   pad: number;
+   x: number;
+   y: number;
+   z: number;
+   yaw: number;
+@@ -28,29 +29,31 @@ export interface PlayerRecord {
+   pack: Cargo;
+   hold: Cargo;
+   mule: Mule;
+   oxygen: Oxygen;
+   crew: Crew;
+   tool: 'laser' | 'charge';
+   tier: number;
+   chargeSize: number;
+   /** The drops lying on the planet (they last until taken); missing in records written before drops were kept. */
+   drops?: SavedDrop[];
++  /** The ship's oxygen reserve; a record written without it decodes with a full one. */
++  shipAir?: ShipAir;
+ }
+ 
+ const CORRUPT = 'Player record is corrupt';
+ 
+ /** JSON in UTF-8. */
+ export function encodePlayer(r: PlayerRecord): Uint8Array {
+   const j = {
+     ...r, gear: r.gear.toJSON(), pack: r.pack.toJSON(), hold: r.hold.toJSON(), mule: r.mule.toJSON(), oxygen: r.oxygen.toJSON(),
+-    crew: r.crew.toJSON(),
++    crew: r.crew.toJSON(), ...(r.shipAir ? { shipAir: r.shipAir.toJSON() } : {}),
+   };
+   return new TextEncoder().encode(JSON.stringify(j));
+ }
+ 
+ const stackKey = (i: ItemKind): string => (i.kind === 'block' ? `b:${i.material}` : i.kind === 'ore' ? `o:${i.slot}` : `g:${i.gear}`);
+ 
+ /** Adds `count` items of total mass `kg` to a cargo's stacks, merging with a stack of the same item (no limit check). */
+ function put(c: Cargo, item: ItemKind, count: number, kg: number): void {
+   const s = c.stacks.find((t) => stackKey(t.item) === stackKey(item));
+   if (s) {
+@@ -132,16 +135,17 @@ export function decodePlayer(bytes: Uint8Array, landers?: readonly Vec3[]): Play
+     if (chargeSize < T.blockDig.chargeMin || chargeSize > T.blockDig.chargeMax) throw new Error(CORRUPT);
+     const x = num(o.x), y = num(o.y), z = num(o.z);
+     const own = o.v === 2
+       ? { gear: Gear.fromJSON(o.gear), pack: Cargo.fromJSON(o.pack), hold: Cargo.fromJSON(o.hold), mule: Mule.fromJSON(o.mule), crew: Crew.fromJSON(o.crew) }
+       : convert(o, landers, { x, y, z });
+     return {
+       v: 2, pad: o.pad as number, x, y, z, yaw: num(o.yaw), pitch: num(o.pitch),
+       shoulder: bool(o.shoulder), aboard: bool(o.aboard), jet: num(o.jet),
+       gear: own.gear, pack: own.pack, hold: own.hold, mule: own.mule, oxygen: Oxygen.fromJSON(o.oxygen), crew: own.crew,
+       tool: o.tool, tier: o.tier as number, chargeSize,
++      shipAir: o.shipAir === undefined ? ShipAir.full() : ShipAir.fromJSON(o.shipAir),
+       ...(o.v === 2 && o.drops !== undefined ? { drops: savedDrops(o.drops) } : {}),
+     };
+   } catch {
+     throw new Error(CORRUPT);
+   }
+ }
+diff --git a/src/game/shipAir.ts b/src/game/shipAir.ts
+new file mode 100644
+index 0000000..96802a6
+--- /dev/null
++++ b/src/game/shipAir.ts
+@@ -0,0 +1,58 @@
++import { TUNING as T } from '../data/tuning';
++import type { Oxygen } from './oxygen';
++
++const full = (): number => T.cockpit.o2Refills * T.onFoot.o2Seconds;
++
++/** The ship's oxygen reserve (cockpit design, 4): breathed aboard, and it refills the suit tank. */
++export class ShipAir {
++  /** Breathing-seconds left; full is o2Refills suit tanks. */
++  seconds: number = full();
++  private low = false;
++
++  static full(): ShipAir {
++    return new ShipAir();
++  }
++
++  /** Share of a full reserve, 0 to 1. */
++  share(): number {
++    return this.seconds / full();
++  }
++
++  /** Moves what the tank is missing, or what is left, into the tank; returns the seconds moved. */
++  refill(tank: Oxygen): number {
++    const moved = tank.fill(Math.min(this.seconds, T.onFoot.o2Seconds - tank.left));
++    this.seconds -= moved;
++    return moved;
++  }
++
++  /** Draws dt seconds of breath aboard; false when the reserve could not cover it (the suit drains instead). */
++  breathe(dt: number): boolean {
++    const covered = this.seconds >= dt && this.seconds > 0;
++    this.seconds = Math.max(0, this.seconds - dt);
++    return covered;
++  }
++
++  /** True once when the reserve falls to the warning share; re-arms when it is above again. */
++  warned(): boolean {
++    const low = this.share() <= T.cockpit.o2Warn;
++    const fire = low && !this.low;
++    this.low = low;
++    return fire;
++  }
++
++  toJSON(): { seconds: number; low: boolean } {
++    return { seconds: this.seconds, low: this.low };
++  }
++
++  static fromJSON(j: unknown): ShipAir {
++    const o = j as { seconds?: unknown; low?: unknown } | null;
++    if (!o || typeof o !== 'object' || typeof o.seconds !== 'number' || !Number.isFinite(o.seconds) || o.seconds < 0 || o.seconds > full()) {
++      throw new Error('Ship air is corrupt');
++    }
++    if (o.low !== undefined && typeof o.low !== 'boolean') throw new Error('Ship air is corrupt');
++    const a = new ShipAir();
++    a.seconds = o.seconds;
++    a.low = o.low ?? a.share() <= T.cockpit.o2Warn;
++    return a;
++  }
++}
+diff --git a/tests/game/oxygen.test.ts b/tests/game/oxygen.test.ts
+index 50da609..1e73b9b 100644
+--- a/tests/game/oxygen.test.ts
++++ b/tests/game/oxygen.test.ts
+@@ -22,20 +22,35 @@ describe('oxygen', () => {
+     drain(o, 100, true);
+     expect(o.left).toBe(O.o2Seconds);
+     drain(o, O.o2Seconds + 5);
+     expect(o.suffocating).toBeGreaterThan(0);
+     o.refill();
+     expect(o.left).toBe(O.o2Seconds);
+     expect(o.suffocating).toBe(0);
+     expect(drain(o, 10)).toEqual([]);
+   });
+ 
++  it('fills part of the tank, returns what it took, ends suffocation and re-arms the warnings', () => {
++    const o = new Oxygen();
++    drain(o, O.o2Seconds + 5);
++    expect(o.suffocating).toBeGreaterThan(0);
++    expect(o.fill(O.o2Seconds / 2)).toBe(O.o2Seconds / 2);
++    expect(o.left).toBe(O.o2Seconds / 2);
++    expect(o.suffocating).toBe(0);
++    expect(drain(o, O.o2Seconds * 0.45)).toEqual(['warn20', 'warn10']);
++    o.left = O.o2Seconds - 10;
++    expect(o.fill(50)).toBe(10);
++    expect(o.left).toBe(O.o2Seconds);
++    expect(o.fill(5)).toBe(0);
++    expect(drain(o, O.o2Seconds * 0.85)).toEqual(['warn20']);
++  });
++
+   it('warns again after a refill', () => {
+     const o = new Oxygen();
+     drain(o, O.o2Seconds * 0.85);
+     o.refill();
+     expect(drain(o, O.o2Seconds * 0.85)).toEqual(['warn20']);
+   });
+ 
+   it('round-trips through JSON', () => {
+     const o = new Oxygen();
+     drain(o, 123);
+diff --git a/tests/game/save.test.ts b/tests/game/save.test.ts
+index bebd810..310548b 100644
+--- a/tests/game/save.test.ts
++++ b/tests/game/save.test.ts
+@@ -1,40 +1,41 @@
+ import { describe, expect, it } from 'vitest';
+ import { TUNING as T } from '../../src/data/tuning';
+ import { density } from '../../src/data/densities';
+ import { Cargo } from '../../src/game/cargo';
+ import { BASALT, GRANITE, SAND } from '../../src/geology/materials';
+ import { Crew } from '../../src/game/crew';
+ import { Gear } from '../../src/game/gear';
+ import { Lander } from '../../src/game/lander';
+ import { Mule } from '../../src/game/mule';
+ import { Oxygen } from '../../src/game/oxygen';
++import { ShipAir } from '../../src/game/shipAir';
+ import { decodePlayer, encodePlayer, type PlayerRecord } from '../../src/game/save';
+ 
+ function record(): PlayerRecord {
+   const pack = new Cargo(Infinity);
+   pack.add({ kind: 'block', material: 3 }, 10);
+   pack.add({ kind: 'ore', slot: 2 }, 1500);
+   const hold = new Cargo(T.gear.holdKg);
+   hold.add({ kind: 'block', material: 5 }, 10);
+   const oxygen = new Oxygen();
+   oxygen.step(T.onFoot.o2Seconds * 0.85, false);
+   const crew = new Crew(1);
+   crew.die({ x: 1, y: 2, z: 3 }, pack);
+   const gear = Gear.start();
+   gear.packs[0].charge = 0.4;
+   const mule = new Mule(4, 5, 6);
+   mule.mode = 'stay';
+   mule.cargo.add({ kind: 'block', material: 4 }, 100);
+   return {
+     v: 2, pad: 1, x: 10.5, y: -20, z: 30, yaw: 1.2, pitch: -0.3, shoulder: true, aboard: false, jet: 0.4,
+-    gear, pack: new Cargo(Infinity), hold, mule, oxygen, crew, tool: 'charge', tier: 2, chargeSize: 3,
++    gear, pack: new Cargo(Infinity), hold, mule, oxygen, crew, tool: 'charge', tier: 2, chargeSize: 3, shipAir: ShipAir.full(),
+   };
+ }
+ 
+ const bytes = (o: unknown) => new TextEncoder().encode(JSON.stringify(o));
+ const json = (r: PlayerRecord) => JSON.parse(new TextDecoder().decode(encodePlayer(r))) as Record<string, unknown>;
+ 
+ /** A version 1 record as first released: slot inventories for the pack, the hold and each body's pack. */
+ function inventory(slots: ({ key: string; count: number; tonnes: number; keep: boolean } | null)[], size = slots.length) {
+   return { v: 1, size, stack: 100, slots: [...slots, ...Array.from({ length: size - slots.length }, () => null)] };
+ }
+@@ -79,20 +80,29 @@ describe('player record', () => {
+     expect(json(none).drops).toBeUndefined();
+     expect(decodePlayer(encodePlayer(none)).drops).toBeUndefined();
+     const bad = { ...json(r), drops: [{ kind: 'gem', material: 1, slot: 0, tonnes: 0, x: 0, y: 0, z: 0 }] };
+     expect(() => decodePlayer(bytes(bad))).toThrow('Player record is corrupt');
+     const many = { ...json(r), drops: Array.from({ length: T.blockDig.maxDrops + 5 }, (_, i) => ({ ...r.drops![0], x: i })) };
+     const kept = decodePlayer(bytes(many)).drops!;
+     expect(kept).toHaveLength(T.blockDig.maxDrops);
+     expect(kept[0].x).toBe(5);
+   });
+ 
++  it("round-trips the ship's air, and reads a version 2 record without it as full", () => {
++    const r = record();
++    r.shipAir!.breathe(5000);
++    expect(decodePlayer(encodePlayer(r)).shipAir!.seconds).toBe(r.shipAir!.seconds);
++    const { shipAir: _s, ...without } = json(r);
++    expect(decodePlayer(bytes(without)).shipAir!.seconds).toBe(ShipAir.full().seconds);
++    expect(() => decodePlayer(bytes({ ...json(r), shipAir: { seconds: -1 } }))).toThrow('Player record is corrupt');
++  });
++
+   it('throws on a wrong version, a NaN position, a bad tool, a bad tier and a bad charge size', () => {
+     const bad = 'Player record is corrupt';
+     expect(() => decodePlayer(bytes({ ...json(record()), v: 3 }))).toThrow(bad);
+     expect(() => decodePlayer(bytes({ ...json(record()), x: 'NaN' }))).toThrow(bad);
+     expect(() => decodePlayer(bytes({ ...json(record()), tool: 'borer' }))).toThrow(bad);
+     expect(() => decodePlayer(bytes({ ...json(record()), tier: 9 }))).toThrow(bad);
+     expect(() => decodePlayer(bytes({ ...json(record()), chargeSize: T.blockDig.chargeMax + 1 }))).toThrow(bad);
+     expect(() => decodePlayer(bytes({ ...json(record()), pad: -1 }))).toThrow(bad);
+     expect(() => decodePlayer(bytes({ ...json(record()), aboard: 1 }))).toThrow(bad);
+     expect(() => decodePlayer(bytes({ ...json(record()), oxygen: null }))).toThrow(bad);
+diff --git a/tests/game/shipAir.test.ts b/tests/game/shipAir.test.ts
+new file mode 100644
+index 0000000..0f1ebdb
+--- /dev/null
++++ b/tests/game/shipAir.test.ts
+@@ -0,0 +1,80 @@
++import { describe, expect, it } from 'vitest';
++import { TUNING as T } from '../../src/data/tuning';
++import { Oxygen } from '../../src/game/oxygen';
++import { ShipAir } from '../../src/game/shipAir';
++
++const C = T.cockpit;
++const FULL = C.o2Refills * T.onFoot.o2Seconds;
++
++describe('ship air', () => {
++  it('starts full: o2Refills suit tanks', () => {
++    const a = ShipAir.full();
++    expect(a.seconds).toBe(FULL);
++    expect(a.share()).toBe(1);
++  });
++
++  it('refills a tank with only what it is missing', () => {
++    const a = ShipAir.full();
++    const tank = new Oxygen();
++    tank.left = T.onFoot.o2Seconds - 100;
++    expect(a.refill(tank)).toBe(100);
++    expect(tank.left).toBe(T.onFoot.o2Seconds);
++    expect(a.seconds).toBe(FULL - 100);
++    expect(a.refill(tank)).toBe(0);
++    expect(a.seconds).toBe(FULL - 100);
++  });
++
++  it('gives what is left when nearly empty, and ends suffocation when it gives anything', () => {
++    const a = ShipAir.full();
++    a.seconds = 40;
++    const tank = new Oxygen();
++    tank.left = 0;
++    tank.suffocating = 12;
++    expect(a.refill(tank)).toBe(40);
++    expect(tank.left).toBe(40);
++    expect(tank.suffocating).toBe(0);
++    expect(a.seconds).toBe(0);
++    const stuck = new Oxygen();
++    stuck.left = 0;
++    stuck.suffocating = 12;
++    expect(a.refill(stuck)).toBe(0);
++    expect(stuck.suffocating).toBe(12);
++  });
++
++  it('draws breath aboard and reports when empty', () => {
++    const a = ShipAir.full();
++    expect(a.breathe(10)).toBe(true);
++    expect(a.seconds).toBe(FULL - 10);
++    a.seconds = 5;
++    expect(a.breathe(3)).toBe(true);
++    expect(a.breathe(3)).toBe(false);
++    expect(a.seconds).toBe(0);
++    expect(a.breathe(1)).toBe(false);
++  });
++
++  it('warns once when crossing the warning level, and again after it rises above', () => {
++    const a = ShipAir.full();
++    expect(a.warned()).toBe(false);
++    a.seconds = FULL * C.o2Warn + 1;
++    expect(a.warned()).toBe(false);
++    a.seconds = FULL * C.o2Warn - 1;
++    expect(a.warned()).toBe(true);
++    expect(a.warned()).toBe(false);
++    a.seconds = 0;
++    expect(a.warned()).toBe(false);
++    a.seconds = FULL;
++    expect(a.warned()).toBe(false);
++    a.seconds = 1;
++    expect(a.warned()).toBe(true);
++  });
++
++  it('round-trips through JSON and rejects corrupt input', () => {
++    const a = ShipAir.full();
++    a.breathe(1234);
++    const b = ShipAir.fromJSON(JSON.parse(JSON.stringify(a.toJSON())));
++    expect(b.seconds).toBe(a.seconds);
++    for (const bad of [null, 5, {}, { seconds: -1 }, { seconds: FULL + 1 }, { seconds: NaN }, { seconds: '3' }, { seconds: 3, low: 'x' }]) {
++      expect(() => ShipAir.fromJSON(bad)).toThrow();
++    }
++  });
++});
+diff --git a/tests/voxel/store.test.ts b/tests/voxel/store.test.ts
+index 0df922a..d802fce 100644
+--- a/tests/voxel/store.test.ts
++++ b/tests/voxel/store.test.ts
+@@ -1,16 +1,17 @@
+ import { describe, expect, it, vi } from 'vitest';
+ import { TUNING as T } from '../../src/data/tuning';
+ import { Crew } from '../../src/game/crew';
+ import { Gear } from '../../src/game/gear';
+ import { Mule } from '../../src/game/mule';
+ import { Oxygen } from '../../src/game/oxygen';
++import { ShipAir } from '../../src/game/shipAir';
+ import type { PlayerRecord } from '../../src/game/save';
+ import { Cargo } from '../../src/game/cargo';
+ import { GRANITE } from '../../src/geology/materials';
+ import { BROKEN, BlockGrids, placedState } from '../../src/voxel/blocks';
+ import { BlockDamage } from '../../src/voxel/damage';
+ import { Stock } from '../../src/voxel/stock';
+ import { DigStore, MemoryKv, openIdbKv } from '../../src/voxel/store';
+ import { firstDiff } from '../helpers';
+ 
+ function dug(): BlockGrids {
+@@ -113,21 +114,21 @@ describe('dig store', () => {
+     await store.saveDamage('rock-5', 7, d);
+     await kv.put('rock-5/6/blocks/0,1,1', new Uint8Array([2, 0, 0]));
+     expect(await store.clearStale('rock-5', 7)).toBe(1);
+     expect((await store.loadDamage('rock-5', 7)).get({ x: 1, y: 2, z: 3 })).toBe(9);
+   });
+ 
+   function player(): PlayerRecord {
+     return {
+       v: 2, pad: 0, x: 1, y: 2, z: 3, yaw: 0.5, pitch: 0, shoulder: false, aboard: true, jet: 0,
+       gear: Gear.start(), pack: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), mule: new Mule(0, 0, 0),
+-      oxygen: new Oxygen(), crew: new Crew(T.onFoot.crew), tool: 'laser', tier: 1, chargeSize: T.blockDig.chargeMin,
++      oxygen: new Oxygen(), crew: new Crew(T.onFoot.crew), tool: 'laser', tier: 1, chargeSize: T.blockDig.chargeMin, shipAir: ShipAir.full(),
+     };
+   }
+ 
+   it('keeps the player record under the planet id and reports a corrupt or missing one', async () => {
+     const kv = new MemoryKv(), store = new DigStore(kv);
+     expect(DigStore.playerKey('moon-1')).toBe('moon-1#player');
+     expect(await store.loadPlayer('moon-1')).toEqual({ record: null, corrupt: false });
+     const r = player();
+     await store.savePlayer('moon-1', r);
+     const back = await store.loadPlayer('moon-1');

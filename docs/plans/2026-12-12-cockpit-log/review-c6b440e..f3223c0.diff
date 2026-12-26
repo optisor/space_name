@@ -1,0 +1,256 @@
+# Review package: f3223c0~1..f3223c0
+
+## Commits
+f3223c0 feat(game): what the cockpit screens show
+
+## Files changed
+ src/game/screens.ts        | 118 +++++++++++++++++++++++++++++++++++++++++++++
+ tests/game/screens.test.ts | 115 +++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 233 insertions(+)
+
+## Diff
+diff --git a/src/game/screens.ts b/src/game/screens.ts
+new file mode 100644
+index 0000000..2b8f0ea
+--- /dev/null
++++ b/src/game/screens.ts
+@@ -0,0 +1,118 @@
++import { loadText, formatDistance } from './hud';
++import { formatMass } from './pickup';
++
++/** One line of a cockpit screen; `bar` (0 to 1) draws a bar under the text, `warn` shows it as a warning. */
++export interface ScreenLine { text: string; bar?: number; warn?: boolean }
++
++/** Lines a screen shows under its title. */
++export const MAX_SCREEN_LINES = 9;
++/** Battery packs listed on the power screen before "and N more". */
++export const MAX_PACK_LINES = 4;
++
++export interface ScreenState {
++  hold: { stacks: { name: string; count: number; kg: number }[]; limitKg: number };
++  mule: { near: boolean; kg: number; limitKg: number; dist: number; bearing: number };
++  shipAir: { share: number; refills: number };
++  suitTank: number;
++  crew: { aboard: number; left: number };
++  power: { reserveKWh: number; maxKWh: number; solarKW: number };
++  packs: { charge: number; where: string }[];
++  laserCharge: number;
++  /** Tool slot names, null for an empty slot. */
++  slots: (string | null)[];
++  spares: { packs: number; charges: number };
++  suit: { loadKg: number; limitKg: number };
++  planet: { name: string; type: string; gravity: number };
++  pad: { index: number; difficulty: string };
++  /** Bearings are radians relative to the view, 0 straight ahead, positive to the right. */
++  lander: { dist: number; bearing: number };
++  bodies: { dist: number; bearing: number }[];
++  surfaceSeconds: number;
++}
++
++const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
++const pct = (v: number) => `${Math.round(clamp01(v) * 100)}%`;
++const num = (v: number) => String(Number(v.toFixed(1)));
++
++const WAYS = ['ahead', 'ahead right', 'right', 'behind right', 'behind', 'behind left', 'left', 'ahead left'];
++/** "ahead", "right", "behind left"...: the eight-way direction of a bearing in radians. */
++function way(bearing: number): string {
++  const turn = ((bearing / (2 * Math.PI)) % 1 + 1) % 1;
++  return WAYS[Math.round(turn * 8) % 8];
++}
++
++const where = (t: { dist: number; bearing: number }) => `${formatDistance(t.dist)} ${way(t.bearing)}`;
++
++function clock(sec: number): string {
++  const s = Math.max(0, Math.floor(sec));
++  const ss = String(s % 60).padStart(2, '0');
++  const m = Math.floor(s / 60) % 60;
++  const h = Math.floor(s / 3600);
++  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${String(m).padStart(2, '0')}:${ss}`;
++}
++
++export function holdScreen(s: ScreenState): ScreenLine[] {
++  const total = s.hold.stacks.reduce((n, t) => n + t.kg, 0);
++  const share = s.hold.limitKg > 0 ? total / s.hold.limitKg : 0;
++  const out: ScreenLine[] = [{ text: 'HOLD' }, { text: `${formatMass(total)} / ${formatMass(s.hold.limitKg)} · ${pct(share)}`, bar: clamp01(share) }];
++  const mule: ScreenLine = s.mule.near
++    ? { text: `Mule ${formatMass(s.mule.kg)} / ${formatMass(s.mule.limitKg)} · ${formatDistance(s.mule.dist)}` }
++    : { text: `Mule far · ${formatDistance(s.mule.dist)}` };
++  const room = MAX_SCREEN_LINES - 2;
++  if (s.hold.stacks.length === 0) out.push({ text: 'Empty' });
++  else {
++    const sorted = [...s.hold.stacks].sort((a, b) => b.kg - a.kg);
++    const shown = sorted.length > room ? room - 1 : sorted.length;
++    for (const t of sorted.slice(0, shown)) out.push({ text: `${t.name}${t.count > 1 ? ` × ${t.count}` : ''} · ${formatMass(t.kg)}` });
++    if (sorted.length > shown) out.push({ text: `and ${sorted.length - shown} more` });
++  }
++  out.push(mule);
++  return out;
++}
++
++export function lifeScreen(s: ScreenState): ScreenLine[] {
++  const out: ScreenLine[] = [{ text: 'LIFE SUPPORT' }];
++  const empty = s.shipAir.share <= 0;
++  if (empty) out.push({ text: 'Ship oxygen exhausted', warn: true });
++  out.push({ text: `Ship O₂ ${pct(s.shipAir.share)} · ${s.shipAir.refills} refills`, bar: clamp01(s.shipAir.share), warn: empty });
++  out.push({ text: `Suit tank ${pct(s.suitTank)}`, bar: clamp01(s.suitTank) });
++  out.push({ text: `Crew aboard ${s.crew.aboard} · left ${s.crew.left}` });
++  out.push({ text: empty ? 'Cabin air thin' : 'Cabin air breathable' });
++  return out;
++}
++
++export function powerScreen(s: ScreenState): ScreenLine[] {
++  const p = s.power;
++  const share = p.maxKWh > 0 ? p.reserveKWh / p.maxKWh : 0;
++  const out: ScreenLine[] = [{ text: 'POWER' }];
++  if (p.reserveKWh <= 0) out.push({ text: 'Power reserve empty', warn: true });
++  out.push({ text: `Reserve ${num(p.reserveKWh)} / ${num(p.maxKWh)} kWh`, bar: clamp01(share), warn: p.reserveKWh <= 0 });
++  out.push({ text: `Solar ${num(p.solarKW)} kW` });
++  s.packs.slice(0, MAX_PACK_LINES).forEach((k, i) => out.push({ text: `Pack ${i + 1} · ${pct(k.charge)} · ${k.where}`, bar: clamp01(k.charge) }));
++  if (s.packs.length > MAX_PACK_LINES) out.push({ text: `and ${s.packs.length - MAX_PACK_LINES} more` });
++  out.push({ text: `Laser ${pct(s.laserCharge)}`, bar: clamp01(s.laserCharge) });
++  return out;
++}
++
++export function equipScreen(s: ScreenState): ScreenLine[] {
++  const out: ScreenLine[] = [{ text: 'EQUIPMENT' }];
++  s.slots.slice(0, MAX_SCREEN_LINES - 2).forEach((n, i) => out.push({ text: `${i + 1} ${n ?? 'empty'}` }));
++  out.push({ text: `Spares: ${s.spares.packs} packs, ${s.spares.charges} charges` });
++  out.push({ text: loadText(s.suit.loadKg, s.suit.limitKg) });
++  return out;
++}
++
++export function planetScreen(s: ScreenState): ScreenLine[] {
++  const out: ScreenLine[] = [
++    { text: 'PLANET' },
++    { text: `${s.planet.name} · ${s.planet.type}` },
++    { text: `Gravity ${num(s.planet.gravity)} m/s²` },
++    { text: `Pad ${s.pad.index} · ${s.pad.difficulty}` },
++    { text: `Lander ${where(s.lander)}` },
++    { text: `Mule ${where(s.mule)}` },
++  ];
++  const room = MAX_SCREEN_LINES - (out.length - 1) - 1;
++  s.bodies.slice(0, room).forEach((b, i) => out.push({ text: `Body ${i + 1} ${where(b)}` }));
++  out.push({ text: `On surface ${clock(s.surfaceSeconds)}` });
++  return out;
++}
+diff --git a/tests/game/screens.test.ts b/tests/game/screens.test.ts
+new file mode 100644
+index 0000000..c430547
+--- /dev/null
++++ b/tests/game/screens.test.ts
+@@ -0,0 +1,115 @@
++import { describe, expect, it } from 'vitest';
++import {
++  equipScreen, holdScreen, lifeScreen, MAX_SCREEN_LINES, planetScreen, powerScreen, type ScreenState,
++} from '../../src/game/screens';
++
++const sample = (): ScreenState => ({
++  hold: { stacks: [
++    { name: 'Granite block', count: 3, kg: 2700 },
++    { name: 'Copper ore', count: 5, kg: 400 },
++    { name: 'Iron ore', count: 2, kg: 9000 },
++  ], limitKg: 40000 },
++  mule: { near: true, kg: 2700, limitKg: 10000, dist: 6, bearing: 0 },
++  shipAir: { share: 0.5, refills: 10 },
++  suitTank: 0.63,
++  crew: { aboard: 1, left: 2 },
++  power: { reserveKWh: 30, maxKWh: 60, solarKW: 1.5 },
++  packs: [{ charge: 0.4, where: 'charging' }, { charge: 1, where: 'carried' }],
++  laserCharge: 0.8,
++  slots: ['Laser', 'Charge', null, null],
++  spares: { packs: 1, charges: 3 },
++  suit: { loadKg: 41, limitKg: 667 },
++  planet: { name: 'Kepler', type: 'Rocky', gravity: 9.8 },
++  pad: { index: 2, difficulty: 'Medium' },
++  lander: { dist: 15340, bearing: Math.PI },
++  bodies: [{ dist: 120, bearing: Math.PI / 2 }],
++  surfaceSeconds: 754,
++});
++
++const texts = (l: { text: string }[]) => l.map((x) => x.text);
++
++describe('screens', () => {
++  it('hold: title, total with bar, stacks largest first', () => {
++    const l = holdScreen(sample());
++    expect(l[0].text).toBe('HOLD');
++    expect(l[1].text).toBe('12.1 t / 40 t · 30%');
++    expect(l[1].bar).toBeCloseTo(12100 / 40000);
++    expect(texts(l).slice(2, 5)).toEqual(['Iron ore × 2 · 9 t', 'Granite block × 3 · 2.7 t', 'Copper ore × 5 · 400 kg']);
++    expect(l.length).toBeLessThanOrEqual(MAX_SCREEN_LINES + 1);
++  });
++
++  it('hold: mule near and far', () => {
++    expect(texts(holdScreen(sample()))).toContain('Mule 2.7 t / 10 t · 6 m');
++    const s = sample();
++    s.mule.near = false;
++    s.mule.dist = 1200;
++    expect(texts(holdScreen(s)).join('\n')).toContain('Mule far · 1.2 km');
++  });
++
++  it('hold: empty, and "and N more" past the limit', () => {
++    const s = sample();
++    s.hold.stacks = [];
++    expect(texts(holdScreen(s))).toContain('Empty');
++    s.hold.stacks = Array.from({ length: 14 }, (_, i) => ({ name: `Ore ${i}`, count: 1, kg: 100 + i }));
++    const l = holdScreen(s);
++    expect(l.length).toBeLessThanOrEqual(MAX_SCREEN_LINES + 1);
++    expect(l.some((x) => /^and \d+ more$/.test(x.text))).toBe(true);
++    expect(l.some((x) => x.text.startsWith('Ore 13'))).toBe(true);
++  });
++
++  it('life: oxygen, tank, crew', () => {
++    const l = lifeScreen(sample());
++    expect(l[0].text).toBe('LIFE SUPPORT');
++    expect(texts(l)).toContain('Ship O₂ 50% · 10 refills');
++    expect(l.find((x) => x.text.startsWith('Ship O₂'))?.bar).toBe(0.5);
++    expect(texts(l)).toContain('Suit tank 63%');
++    expect(texts(l)).toContain('Crew aboard 1 · left 2');
++  });
++
++  it('life: empty reserve warns', () => {
++    const s = sample();
++    s.shipAir = { share: 0, refills: 0 };
++    const w = lifeScreen(s).find((x) => x.warn);
++    expect(w?.text).toBe('Ship oxygen exhausted');
++  });
++
++  it('power: reserve, solar, packs, laser; empty warns', () => {
++    const l = powerScreen(sample());
++    expect(l[0].text).toBe('POWER');
++    expect(texts(l)).toContain('Reserve 30 / 60 kWh');
++    expect(texts(l)).toContain('Solar 1.5 kW');
++    expect(texts(l)).toContain('Pack 1 · 40% · charging');
++    expect(texts(l)).toContain('Laser 80%');
++    expect(l.some((x) => x.warn)).toBe(false);
++    const s = sample();
++    s.power.reserveKWh = 0;
++    expect(powerScreen(s).some((x) => x.warn && /empty/i.test(x.text))).toBe(true);
++  });
++
++  it('equip: slots, spares, suit load', () => {
++    const t = texts(equipScreen(sample()));
++    expect(t[0]).toBe('EQUIPMENT');
++    expect(t).toContain('1 Laser');
++    expect(t).toContain('3 empty');
++    expect(t).toContain('Spares: 1 packs, 3 charges');
++    expect(t).toContain('Load 41 / 667 kg');
++  });
++
++  it('planet: name, gravity, pad, bearings, time', () => {
++    const t = texts(planetScreen(sample()));
++    expect(t[0]).toBe('PLANET');
++    expect(t).toContain('Kepler · Rocky');
++    expect(t).toContain('Gravity 9.8 m/s²');
++    expect(t).toContain('Pad 2 · Medium');
++    expect(t).toContain('Lander 15.3 km behind');
++    expect(t).toContain('Mule 6 m ahead');
++    expect(t).toContain('Body 1 120 m right');
++    expect(t).toContain('On surface 12:34');
++  });
++
++  it('every screen fits', () => {
++    for (const f of [holdScreen, lifeScreen, powerScreen, equipScreen, planetScreen]) {
++      expect(f(sample()).length).toBeLessThanOrEqual(MAX_SCREEN_LINES + 1);
++    }
++  });
++});
