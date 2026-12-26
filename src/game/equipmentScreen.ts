@@ -22,6 +22,8 @@ export interface EquipSource {
   moveLoad(from: SpotRef, to: StoreId, n: number): MoveResult;
   /** Sets n of a block or ore stack, or a tool, pack or charge stack whole, down on the ground (hold design, 1 and 2). */
   setDown(from: SpotRef, n: number): MoveResult;
+  /** Throws a whole stack out: blocks and ore onto the heap, a tool, pack or charges onto the ground (throwing away design). */
+  throwOut(from: SpotRef): MoveResult;
   /** Jump on the mule's tab (mule jets design, 1): null when the mule starts looking for a place to land, else why not. */
   muleJump?(): string | null;
 }
@@ -67,10 +69,10 @@ const BLANK: Record<SlotId, ItemId> = {
   right: 'laser1', left: 'laser1', belt1: 'charge', belt2: 'charge', belt3: 'charge', belt4: 'charge',
 };
 export const TAB_NAME: Readonly<Record<StoreId, string>> = {
-  locker: 'Lander locker', hold: 'Lander hold', storage: 'Storage unit', backpack: 'Backpack', mule: 'Mule', body: 'Body',
+  locker: 'Lander locker', hold: 'Lander hold', storage: 'Storage unit', backpack: 'Backpack', mule: 'Mule', heap: 'The heap', body: 'Body',
 };
 /** A tab's mark when it has no item picture. */
-const TAB_MARK: Record<StoreId, string> = { locker: '🚀', hold: '📦', storage: '🗄', backpack: '🎒', mule: '🚜', body: '🧑‍🚀' };
+const TAB_MARK: Record<StoreId, string> = { locker: '🚀', hold: '📦', storage: '🗄', backpack: '🎒', mule: '🚜', heap: '🪨', body: '🧑‍🚀' };
 /** The Set down strip's picture: a patch of ground with a block, a tool and an arrow down (hold design, 1). */
 const GROUND_SVG = '<svg viewBox="0 0 64 40"><ellipse cx="32" cy="30" rx="30" ry="8" fill="#6b655e"/><rect x="14" y="14" width="12" height="12" fill="#a4553a" stroke="#4a2215"/><rect x="30" y="18" width="10" height="9" fill="#8d96a3" stroke="#333"/><path d="M48 10 v12 m-5 -5 l5 5 l5 -5" stroke="#ffe38a" stroke-width="2.5" fill="none"/></svg>';
 /** Anchor pixels for laying out the slots when there is no stage to project them (no WebGL). */
@@ -152,6 +154,9 @@ export class EquipmentScreen {
       el('span', 'eq-lab', root, LABEL[s]);
       this.slots.set(s, { root, img, alt, tier });
       const ref: SpotRef = { kind: 'slot', owner: 'me', slot: s };
+      root.oncontextmenu = () => {
+        if (this.ctx && itemAt(ref, this.ctx)) this.toss(ref);
+      };
       root.ondragstart = (e) => {
         this.drag = ref;
         e.dataTransfer?.setData('text/plain', s);
@@ -203,9 +208,11 @@ export class EquipmentScreen {
       if (this.drag) this.dropOnGround(this.drag);
     };
     this.status = el('div', 'eq-status', r);
-    el('p', 'eq-hint', r, 'Drag an item onto the body to wear it, onto a tab to move it there, onto Set down to leave it on the ground. Drag a figure to turn it. Tab or Esc closes.');
+    el('p', 'eq-hint', r, 'Drag an item onto the body to wear it, onto a tab to move it there, onto Set down to leave it on the ground. Right-click throws it out. Drag a figure to turn it. Tab or Esc closes.');
     this.picker = el('div', 'eq-picker', r);
     this.picker.hidden = true;
+    // The screen's own right-clicks never open the page's menu.
+    r.addEventListener('contextmenu', (e) => e.preventDefault());
     // A click anywhere but the picker cancels it.
     r.addEventListener('pointerdown', (e) => {
       if (!this.picker.hidden && !this.picker.contains(e.target as Node)) this.closePicker();
@@ -342,6 +349,13 @@ export class EquipmentScreen {
     this.preview = null;
     this.key = '';
     this.refresh();
+  }
+
+  /** A right click: all of it goes out of its store. */
+  private toss(from: SpotRef): void {
+    if (this.drag) return;
+    this.picker.hidden = true;
+    this.finish(this.source.throwOut(from));
   }
 
   private moveTo(from: SpotRef, to: SpotRef): void {
@@ -552,6 +566,7 @@ export class EquipmentScreen {
       if (tile.view.count !== undefined) el('span', 'eq-count', t, String(tile.view.count));
       t.title = itemTitle(tile.view);
       this.tiles.push(t);
+      t.oncontextmenu = () => this.toss(tile.ref);
       t.ondragstart = (e) => {
         this.drag = tile.ref;
         e.dataTransfer?.setData('text/plain', tile.view.id);
@@ -579,6 +594,7 @@ export class EquipmentScreen {
       el('span', 'eq-kg', t, formatMass(lt.kg));
       if (lt.count > 1) el('span', 'eq-count', t, String(lt.count));
       t.title = lt.title;
+      t.oncontextmenu = () => this.toss(lt.ref);
       if (tab === 'body') continue;
       t.draggable = true;
       t.ondragstart = (e) => {

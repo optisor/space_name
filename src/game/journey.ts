@@ -19,6 +19,7 @@ import { Market } from './market';
 import { Mule } from './mule';
 import { MAX_MULE_JETS, MULE_JETS_FITTED } from './muleJets';
 import { Oxygen } from './oxygen';
+import { heapJSON, heapsOf, type Heap } from './heap';
 import { decorOf, MAX_CLOCK, savedDrops, savedGroundItems } from './save';
 import { voyageRecord, type VoyageRecord } from '../space/voyage';
 import { ShipAir } from './shipAir';
@@ -93,6 +94,8 @@ export interface GroundRecord {
   groundItems: SavedGroundItem[];
   decor?: DecorState;
   wrecks: Wreck[];
+  /** What was thrown out here (throwing away design); absent for none. */
+  heaps?: Heap[];
   /**
    * This planet's sky clock is the journey's plus `offset`; `pad` is the landing zone its sky is drawn for. `real`: its
    * clock has been set for the sky with the worlds one can fly to; older grounds have not.
@@ -186,7 +189,7 @@ export function decodeSite(j: unknown): SiteRecord {
 
 export function encodeGround(r: GroundRecord, sites: readonly string[] = r.sites.map(encodeSite)): Uint8Array {
   const rest = JSON.stringify({
-    v: 1, active: r.active, drops: r.drops, wrecks: r.wrecks.map(wreckJSON), sky: r.sky, ...(r.decor ? { decor: r.decor.toJSON() } : {}),
+    v: 1, active: r.active, drops: r.drops, wrecks: r.wrecks.map(wreckJSON), ...(r.heaps?.length ? { heaps: r.heaps.map(heapJSON) } : {}), sky: r.sky, ...(r.decor ? { decor: r.decor.toJSON() } : {}),
     groundItems: r.groundItems.map((g) => ({ item: itemToJSON(g.item), x: g.x, y: g.y, z: g.z, ...(g.buried ? { buried: g.buried } : {}) })),
   });
   return new TextEncoder().encode(`${rest.slice(0, -1)},"sites":[${sites.join(',')}]}`);
@@ -200,7 +203,7 @@ export function decodeGround(bytes: Uint8Array): GroundRecord {
     const sites = o.sites.map(decodeSite), active = num(o.active);
     if (!Number.isInteger(active) || active < 0 || (active > 0 && active >= sites.length)) throw new Error('active');
     return {
-      v: 1, sites, active, drops: savedDrops(o.drops), groundItems: savedGroundItems(o.groundItems), wrecks: o.wrecks.map(wreckOf),
+      v: 1, sites, active, drops: savedDrops(o.drops), groundItems: savedGroundItems(o.groundItems), wrecks: o.wrecks.map(wreckOf), ...(o.heaps === undefined ? {} : { heaps: heapsOf(o.heaps) }),
       sky: { offset: num(sky?.offset), pad: Math.max(0, Math.round(num(sky?.pad))), ...(sky?.real === true ? { real: true as const } : {}) }, ...(o.decor === undefined ? {} : decorOf(o.decor)),
     };
   } catch (e) {

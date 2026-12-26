@@ -61,13 +61,15 @@ export interface EState {
   nearBody: boolean;
   /** An unsearched wreck within T.decor.search (surface decor design, 7). */
   wreck?: boolean;
+  /** Looking at a heap of thrown-out things within its reach (throwing away design). */
+  heap?: boolean;
   /** Beside the mule lying on its side (day and night design, 7). */
   muleTipped?: boolean;
   /** Looking at a dusty solar row (day and night design, 7). */
   dusty?: boolean;
 }
 
-export type EAction = 'closeScreen' | 'closeBuilder' | 'closePort' | 'hatch' | 'port' | 'screen' | 'board' | 'builder' | 'body' | 'wreck' | 'right' | 'wipe' | null;
+export type EAction = 'closeScreen' | 'closeBuilder' | 'closePort' | 'hatch' | 'port' | 'screen' | 'board' | 'builder' | 'body' | 'wreck' | 'heap' | 'right' | 'wipe' | null;
 
 /** Whether E boards here: within boarding distance, looking at neither the builder nor the loading port. */
 export const boards = (s: Pick<EState, 'canBoard' | 'portLooked' | 'builderLooked'>): boolean => s.canBoard && !s.portLooked && !s.builderLooked;
@@ -75,7 +77,7 @@ export const boards = (s: Pick<EState, 'canBoard' | 'portLooked' | 'builderLooke
 /**
  * What E does on foot: an open screen closes first (a piece's full screen before all); a piece's screen looked at
  * (and not the port) opens before a room's hatch, which is only near, not chosen; in a room the hatch comes next; then
- * the port or a piece's screen when looked at, righting a tipped mule and wiping a dusty row looked at (either may be
+ * the port or a piece's screen when looked at, righting a tipped mule and wiping a dusty row or a heap looked at (any may be
  * within boarding distance), boarding, a hatch, the builder and a body, in that order.
  */
 export function whatE(s: EState): EAction {
@@ -87,6 +89,7 @@ export function whatE(s: EState): EAction {
   if (s.portLooked) return 'port';
   if (s.muleTipped) return 'right';
   if (s.dusty) return 'wipe';
+  if (s.heap) return 'heap';
   if (boards(s)) return 'board';
   if (s.hatch) return 'hatch';
   if (s.nearBuilder) return 'builder';
@@ -107,6 +110,7 @@ export function equipStores(o: {
   bag: Cargo | null;
   mule: Cargo | null;
   storage: Cargo | null;
+  heap?: Cargo | null;
 }): EquipContext['stores'] {
   return {
     ...(o.aboard ? { locker: o.lander.locker } : {}),
@@ -114,5 +118,6 @@ export function equipStores(o: {
     ...(o.storage ? { storage: o.storage } : {}),
     ...(o.bag ? { backpack: o.bag } : {}),
     ...(o.mule ? { mule: o.mule } : {}),
+    ...(o.heap ? { heap: o.heap } : {}),
   };
 }

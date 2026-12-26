@@ -74,6 +74,7 @@ import { GroundWork, type GroundHost } from './groundWork';
 import { WorkMarks } from './workMarks';
 import { WORLDS } from '../data/worlds';
 import { Cargo } from './cargo';
+import { chuteSpots, heapAt, heapLooked, heapNear, heapRadius, HeapRocks, outOfHeap, type Heap } from './heap';
 import { Cockpit, clampLook, type ScreenId } from './cockpit';
 import { SCREEN_IDS } from './cockpitLayout';
 import { CargoDesk, type DeskStore } from './cargoDesk';
@@ -86,6 +87,7 @@ import { Memory } from './memory';
 import { stationHour } from './stationPlan';
 import { mend, nameOf, type TalkGame } from './talkHost';
 import { Equipment, HAND_SLOTS, SLOT_IDS, isLoad, itemMass, move as moveItem, packIdsIn, startLocker, type Item, type MoveResult } from './equipment';
+import { BODY_LOAD } from './equipView';
 import { fitLoad, loadAt, loadEnd, loadsOnly, moveLoadAt, resolveSpot, storeCargo, type EquipContext, type SpotRef, type StoreId } from './equipView';
 import { isReactor, loadFuel, takeFuel, tankKg, trayLeft } from './reactor';
 import type { EquipSource, LoadIcons } from './equipmentScreen';
@@ -171,6 +173,8 @@ export interface CargoLine {
 
 /** What the HUD shows (on-foot design, 4.7; gear design, 3 to 8; equipment design, 4). */
 export interface HudState {
+  /** A heap of thrown-out things is looked at, at hand. */
+  heap?: boolean;
   /** The view is close to a screen of the world: only messages show over it. */
   closeUp?: boolean;
   /** The sky chip (day and night design, 8): local time and the next sunrise or sunset; null before landing. */
@@ -535,6 +539,10 @@ export class GameSession {
   private pieceOpen: number | null = null;
   /** Tools, packs and charges lying on the ground (hold design, 2); `begin` makes them for the planet. */
   private groundItems = new GroundItems(() => NaN, 0);
+  /** What was thrown out on this planet (throwing away design). */
+  private heaps: Heap[] = [];
+  private heapRocks = new HeapRocks();
+  private sinceHeaps = 0;
   /** Their models in the scene. */
   private groundView: GroundItemsView | null = null;
   /** A hatch cycling: which, the side you go to, and the seconds left (base part 1b, 4). */
@@ -1455,6 +1463,8 @@ export class GameSession {
     this.padSeen.clear();
     this.groundItems = new GroundItems(this.dropSolid, typeOf(p).gravity);
     this.groundItems.restore(g.groundItems);
+    this.heaps = g.heaps ?? [];
+    this.heapRocks = new HeapRocks();
     this.setChest();
 
     this.auto = null;
@@ -1678,6 +1688,7 @@ export class GameSession {
       toggleKeep: (store, i) => this.toggleKeep(store, i),
       moveLoad: (from, to, n) => this.equipLoad(from, to, n),
       setDown: (from, n) => this.setDown(from, n),
+      throwOut: (from) => this.throwOut(from),
       muleJump: () => this.muleJump(),
     };
   }
@@ -1698,7 +1709,7 @@ export class GameSession {
       gravity: p ? typeOf(p).gravity : 0,
       stores: equipStores({
         aboard: this.aboard, atPort: this.portOpen, lander: this.lander, bag, mule: this.muleOpen() ? this.mule.cargo : null,
-        storage: this.storageOpen === null ? null : this.base.stores.get(this.storageOpen)?.put ?? null,
+        storage: this.storageOpen === null ? null : this.base.stores.get(this.storageOpen)?.put ?? null, heap: this.heapHere()?.cargo ?? null,
       }),
       charge: this.chargeOf,
       commodities: this.ores,
@@ -1762,6 +1773,8 @@ export class GameSession {
    */
   private storesChanged(kitItems: boolean): void {
     if (kitItems) this.swapLeft = 0;
+    // A heap with nothing left is gone.
+    this.heaps = this.heaps.filter((h) => !h.cargo.empty());
     this.refreshKit();
     this.muleDrawn.kg = -1;
     this.fixSelected();
@@ -1821,6 +1834,104 @@ export class GameSession {
    * Where set-down things start (hold design, 2), lift over the ground: aboard, over the lander's spawn point (the foot
    * of the door); outside, ahead of your feet along the view's heading, or at your feet when that spot is solid.
    */
+  /** The heap at hand: aboard, one by the ship; on foot, one whose foot is within reach. */
+  private heapHere(): Heap | null {
+    if (!this.aboard) return heapNear(this.heaps, this.player, G.heap.reach);
+    return this.lander.here && !this.flying.up ? heapAt(this.heaps, this.lander.at.x, this.lander.at.y, this.lander.at.z, this.ship.spec.footOut + G.heap.out + G.heap.ring + 1) : null;
+  }
+
+  /** The heap E opens: looked at, at hand. */
+  private heapAimed(dir: Vec3): Heap | null {
+    const h = heapNear(this.heaps, this.player, G.heap.reach);
+    return h && heapLooked(h, this.eye, dir) ? h : null;
+  }
+
+  /** The ground at (x, z) under `top`, or NaN while it is not loaded. */
+  private heapGround(x: number, z: number, top: number): number {
+    return this.scene.ready(x, z) ? groundBelow(this.worldSolid, x, z, top, 60) : NaN;
+  }
+
+  /**
+   * Where things thrown out land (throwing away design): from the ship's stores beside her, on the side away from the
+   * port; from any other ahead of your feet. On the heap already there, or where a new one has room; or why nowhere.
+   */
+  private throwSpot(fromShip: boolean): { heap: Heap } | { at: Vec3 } | string {
+    const L = this.lander.at, pl = this.player, new0 = heapRadius(0) + G.heap.ahead;
+    const spots = fromShip ? chuteSpots({ x: L.x, z: L.z, yaw: this.lander.yaw }, this.ship.spec.footOut)
+      : [0, 0.6, -0.6, 1.2, -1.2, 2, -2, Math.PI].map((a) => ({ x: pl.x - Math.sin(this.yaw + a) * new0, z: pl.z - Math.cos(this.yaw + a) * new0 }));
+    const y = fromShip ? L.y : pl.y;
+    for (const s of spots) {
+      const heap = heapAt(this.heaps, s.x, y, s.z);
+      if (heap) return { heap };
+    }
+    let loading = false;
+    for (const s of spots) {
+      const g = this.heapGround(s.x, s.z, y + (fromShip ? 6 : 1));
+      if (Number.isNaN(g)) loading = true;
+      else if (Math.abs(g - y) < (fromShip ? 5 : G.heap.level) && this.freeGround(s.x, s.z)) return { at: { x: s.x, y: g, z: s.z } };
+    }
+    return loading ? 'Not yet: the ground is loading' : 'No room for a heap here';
+  }
+
+  /**
+   * A right click on a thing in any inventory (throwing away design): all of it goes out. Blocks and ore go onto the heap;
+   * a tool, a pack or charges lie on the ground as when set down.
+   */
+  private throwOut(from: SpotRef): MoveResult {
+    if (this.over || this.waiting) return { ok: false, why: 'Not now' };
+    if (from.kind === 'store' && from.store === 'heap') return { ok: false, why: 'It is on the heap already' };
+    const fromShip = this.aboard || (from.kind === 'store' && (from.store === 'hold' || from.store === 'locker'));
+    if (this.flying.up || (fromShip && !this.lander.here)) return { ok: false, why: 'Not in flight: land first' };
+    const c = this.equipContext(), load = loadAt(from, c);
+    if (!load || from.kind !== 'store') {
+      // Every one of a pile of the same tool, as far as there is room; charges go whole.
+      const held = from.kind === 'store' ? storeCargo(from.store, c)?.stacks[from.stack] : null;
+      let n = held?.item.kind === 'item' && held.item.id !== 'charge' ? held.count : 1;
+      const r = this.setDown(from, 1);
+      while (r.ok && --n > 0 && this.setDown(from, 1).ok);
+      return r;
+    }
+    if (from.store === 'body') return { ok: false, why: BODY_LOAD };
+    const cargo = storeCargo(from.store, c)!, spot = this.throwSpot(fromShip);
+    if (typeof spot === 'string') return { ok: false, why: spot };
+    let heap: Heap;
+    if ('heap' in spot) heap = spot.heap;
+    else this.heaps.push((heap = { ...spot.at, cargo: new Cargo(Infinity) }));
+    const n = cargo.moveSome(from.stack, load.count, heap.cargo);
+    this.heapRocks.thrown(heap, fromShip ? this.chute() : { x: this.player.x, y: this.player.y + CHEST, z: this.player.z }, n);
+    this.storesChanged(false);
+    return { ok: true };
+  }
+
+  /** The mouth of the ship's chute. */
+  private chute(): Vec3 {
+    const L = this.lander.at, r = this.ship.spec.shape.pipe[0] + 0.6, c = Math.cos(this.lander.yaw), s = Math.sin(this.lander.yaw);
+    return { x: L.x - r * c, y: L.y + this.ship.spec.shape.pipe[1] - 0.3, z: L.z + r * s };
+  }
+
+  /** The heaps lie on the ground however it is dug, keep you out of them, and are drawn when they changed. */
+  private stepHeaps(dt: number): void {
+    if ((this.sinceHeaps += dt) > 0.5) {
+      this.sinceHeaps = 0;
+      for (const h of this.heaps) {
+        const g = this.heapGround(h.x, h.z, h.y + 1);
+        if (Number.isFinite(g)) h.y = g;
+      }
+    }
+    if (!this.aboard) {
+      const pl = this.player;
+      for (const h of this.heaps) {
+        const to = outOfHeap(h, pl.x, pl.y, pl.z);
+        // Out of it, unless something stands there.
+        if (!to || this.stillSolid(to.x, pl.y + 0.6, to.z) > 0 || this.stillSolid(to.x, pl.y + 1.5, to.z) > 0) continue;
+        const d = Math.hypot(to.x - pl.x, to.z - pl.z), k = Math.min(1, (6 * dt) / Math.max(1e-6, d));
+        pl.x += (to.x - pl.x) * k;
+        pl.z += (to.z - pl.z) * k;
+      }
+    }
+    if (this.heapRocks.step(dt, this.heaps)) this.scene.setHeapRocks(this.heapRocks.list);
+  }
+
   /** Ground a set-down thing may lie on: not under a machine, a hatch or the builder, nor by the lander's feet. */
   private readonly freeGround = (x: number, z: number): boolean => {
     const S = G.setDown, l = this.lander.at;
@@ -2778,8 +2889,11 @@ export class GameSession {
       canBoard: this.lander.canBoard(this.eye), portLooked: this.lander.portLooked(this.eye, dir),
       screenOpen: this.pieceOpen !== null, screenLooked: screen !== null,
       builderLooked: !!u && builderLooked(u, this.eye, dir), nearBuilder: !!u && this.nearBuilder(u), nearBody: i >= 0,
-      wreck: this.wreckNear() >= 0 || this.shipWreckNear() >= 0, muleTipped: this.byTippedMule(), dusty: dusty !== null,
+      wreck: this.wreckNear() >= 0 || this.shipWreckNear() >= 0, muleTipped: this.byTippedMule(), dusty: dusty !== null, heap: this.heapAimed(dir) !== null,
     })) {
+      case 'heap':
+        this.onPanel('heap');
+        break;
       case 'closeScreen':
         this.closePiece();
         break;
@@ -3010,6 +3124,7 @@ export class GameSession {
     nameOf: (i) => itemName(i, this.ores),
     fit: (from, stack, to) => fitLoad({ kind: 'store', store: from, stack }, to, this.equipContext()),
     move: (from: DeskStore, stack, to, n) => this.equipLoad({ kind: 'store', store: from, stack }, to, n).ok,
+    throwOut: (from, stack) => this.throwOut({ kind: 'store', store: from, stack }),
     unload: (from) => {
       const c = from === 'mule' ? this.mule.cargo : this.kit.backpack(), r = c ? c.moveInto(this.lander.hold, false, isLoad) : { moved: 0, left: 0 };
       if (r.moved) this.storesChanged(false);
@@ -3093,6 +3208,7 @@ export class GameSession {
     const p = e.target === el || kind !== 'move' ? this.cargoView.point(this.scene.camera, { x: e.clientX, y: e.clientY }, el.getBoundingClientRect()) : null, d = this.cargoDesk;
     if (kind === 'move') el.style.cursor = p && d.hover(p.x, p.y) ? 'pointer' : 'default';
     else if (p && kind === 'press' && e.button === 0) d.press(p.x, p.y, e.shiftKey);
+    else if (p && kind === 'press' && e.button === 2) d.toss(p.x, p.y);
     else if (p && kind === 'wheel' && (e as WheelEvent).deltaY) d.wheel(p.x, p.y, (e as WheelEvent).deltaY > 0 ? 1 : -1);
     this.sinceCargo = Infinity;
   }
@@ -5362,6 +5478,7 @@ export class GameSession {
         this.moving.syncMule(this.muleReady ? this.mule : null);
         this.groundItems.slide(dt, this.carryAt);
         this.groundItems.step(dt);
+        this.stepHeaps(dt);
         // A hatch placed or taken (the base changed) has the rooms checked again; at most one check a frame, before the
         // room air, the leak marker and the HUD read them.
         if (this.base.revision !== this.roomsBaseRev) {
@@ -6272,6 +6389,7 @@ export class GameSession {
       call: this.callLine(),
       mend: this.mendLine(),
       canBoard: !this.aboard && this.boardsLander(),
+      heap: !this.aboard && this.heaps.length > 0 && this.heapAimed(this.scene.camera.getWorldDirection(this.ray)) !== null,
       nearBody: !this.aboard && this.crew.nearBody(this.chest, O.bodyReach, this.mule) >= 0,
       wreck: !this.aboard && (this.wreckNear() >= 0 || this.shipWreckNear() >= 0),
       dropF: d && dropItem && !d.held ? dropPrompt(this.dropRoute(d, itemKg(dropItem, d.tonnes)).route) : '',
@@ -6348,7 +6466,7 @@ export class GameSession {
     // A record that would not read again is never written.
     decodeSite(JSON.parse(k.json));
     return encodeGround({
-      v: 1, sites: [], active: Math.max(0, list.indexOf(k)), drops: this.scene.savedDrops(), groundItems: this.groundItems.saved(), wrecks: this.ship.wrecks,
+      v: 1, sites: [], active: Math.max(0, list.indexOf(k)), drops: this.scene.savedDrops(), groundItems: this.groundItems.saved(), wrecks: this.ship.wrecks, heaps: this.heaps,
       sky: { offset: this.skyClock - this.time, pad: this.pad, real: true }, decor: this.scene.decor?.state,
     }, list.map((s) => (s.json ??= encodeSite(s))));
   }

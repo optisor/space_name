@@ -162,16 +162,16 @@ describe('the hold and loads on the equipment screen', () => {
   it('shows blocks and ore as tiles with their mass, and the backpack’s with what a click does', () => {
     const { c } = aboard();
     expect(loadTiles('hold', c)).toEqual([
-      { ref: fromHold(0), item: granite, count: 4, kg: 10800, keep: false, commodity: null, title: 'Granite block × 4 · 10.8 t' },
-      { ref: fromHold(1), item: { kind: 'ore', slot: 2 }, count: 2, kg: 24, keep: false, commodity: 'copper', title: 'Copper ore × 2 · 24 kg' },
+      { ref: fromHold(0), item: granite, count: 4, kg: 10800, keep: false, commodity: null, title: 'Granite block × 4 · 10.8 t · right-click: throw it out' },
+      { ref: fromHold(1), item: { kind: 'ore', slot: 2 }, count: 2, kg: 24, keep: false, commodity: 'copper', title: 'Copper ore × 2 · 24 kg · right-click: throw it out' },
     ]);
     const bag = new Cargo(Infinity);
     bag.add(granite, 2700);
     bag.add({ kind: 'item', id: 'pack', pack: 3 }, 4);
     expect(loadTiles('backpack', ctx({ stores: { backpack: bag } })).map((t) => t.title))
-      .toEqual(['Granite block · 2.7 t · click to keep it when the lander unloads']);
+      .toEqual(['Granite block · 2.7 t · click to keep it when the lander unloads · right-click: throw it out']);
     bag.setKeep(0, true);
-    expect(loadTiles('backpack', ctx({ stores: { backpack: bag } }))[0].title).toBe('Granite block · 2.7 t · kept when the lander unloads (click to unmark)');
+    expect(loadTiles('backpack', ctx({ stores: { backpack: bag } }))[0].title).toBe('Granite block · 2.7 t · kept when the lander unloads (click to unmark) · right-click: throw it out');
   });
 
   it('fills the hold’s bar, and the backpack’s turns red while the suit is over its limit', () => {
@@ -232,7 +232,7 @@ describe('a storage unit’s column on the equipment screen', () => {
     expect(mule.empty()).toBe(true);
     expect(moveLoadAt({ kind: 'store', store: 'storage', stack: 0 }, 'mule', 1, c)).toEqual({ ok: true });
     expect(store.stacks[0]).toMatchObject({ count: 1, kg: 2700 });
-    expect(loadTiles('storage', c).map((t) => t.title)).toEqual(['Granite block · 2.7 t']);
+    expect(loadTiles('storage', c).map((t) => t.title)).toEqual(['Granite block · 2.7 t · right-click: throw it out']);
   });
 
   it('refuses a block moved into a full column, changing nothing', () => {

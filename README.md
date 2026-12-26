@@ -117,10 +117,13 @@ with keys 1 to 9 or the Place menu. The map's Player edits layer shows where the
 
 ## Playing on foot
 
+A right click on a thing in any inventory throws all of it out: on the ground, blocks and ore go onto a heap (E at the heap
+takes things back). The design is in [docs/design/throw-away.md](docs/design/throw-away.md).
+
 Run `npm run dev` and open http://localhost:5173/. There is one journey: one crew, one mothership and every base you have
 built. A new one begins aboard the mothership. Her screen shows the planets, the chosen one from above with its landing
 zones (dots coloured by difficulty), your bases (houses) and lost ships (crosses), what is in the stores and what goes down
-with the lander: click a tile to move one, Shift-click ten, right-click all. Click any place on the map and press Go down
+with the lander: click a tile to move one, Shift-click all, right-click to throw it out into space. Click any place on the map and press Go down
 here; you fly the lander down yourself (see Flying below). Climb 600 m at 20 m/s and the ship docks by itself: any key
 skips it, the hold goes into the stores, and the tank and the air are filled. Press Esc while playing to free the mouse and
 pause: Resume, or Save and leave. Nothing moves while paused. The designs are in
