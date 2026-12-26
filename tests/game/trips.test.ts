@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { herFrame, NO_STEPS } from '../../src/data/prices';
-import { SHIPS, tankKg } from '../../src/data/ships';
+import { herFrame, NO_ARMS, NO_KIT, NO_STEPS } from '../../src/data/prices';
+import { NO_PARTS, SHIPS, shipSpec, tankKg } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
 import { Cargo } from '../../src/game/cargo';
 import { Fleet } from '../../src/game/fleet';
@@ -10,6 +10,7 @@ import { Market } from '../../src/game/market';
 import { Memory } from '../../src/game/memory';
 import { STORE_ORES } from '../../src/game/oreNames';
 import { GameSession } from '../../src/game/session';
+import { handBackOffer, leaseOffer, rentOffer, shipOffer } from '../../src/game/shop';
 import { ShipState } from '../../src/game/shipState';
 import { dockFromTrip, firstLander, LENDER_TOOK, type TripWorld } from '../../src/game/trips';
 import { NO_HANDS, Voyage } from '../../src/space/voyage';
@@ -456,5 +457,82 @@ describe('the shuttle’s fuel on a planet', () => {
     (s as unknown as { crash(deadly: boolean): void }).crash(false);
     expect(s.end).not.toHaveBeenCalled();
     expect([s.ship.fuel, s.lender.landerKg]).toEqual([1, TANK_KG]);
+  });
+});
+
+/** A session at the station with what buying and handing back shuttles touch. */
+function shopping() {
+  const t = session();
+  Object.assign(t.s, {
+    her: NO_STEPS(), stock: NO_KIT(), armSteps: NO_ARMS(), jets: 0, ships: 0, lander: { hold: new Cargo(Infinity), locker: new Cargo(Infinity) },
+  });
+  t.s.stores.limitKg = 1e6;
+  return t;
+}
+/** The session with a rented hauler flying, loaded with `lumps` t of ore. */
+function hauling(lumps: number) {
+  const t = shopping(), s = t.s;
+  expect(rentOffer(s.buyer(), 'hauler').buy()).toBe(true);
+  const n = s.fleet.list.at(-1)!.n;
+  s.bought();
+  expect(s.useShuttle(n)).toBeNull();
+  for (let i = 0; i < lumps; i++) s.lander.hold.add({ kind: 'ore', slot: 1 }, 1000);
+  return { ...t, n };
+}
+
+describe('handing back the shuttle that flies', () => {
+  const small = shipSpec('basic', NO_PARTS()).holdKg;
+  const over = Math.ceil(small / 1000) + 5;
+
+  it('keeps the fuel, flies another and puts what it cannot hold into the stores', () => {
+    const { s, n } = hauling(over);
+    s.lender.landerKg = 500;
+    s.ship.fuel = 0.5;
+    const fuel = () => s.lender.landerKg + s.ship.fuel * tankKg(s.ship.spec), was = fuel();
+    expect(handBackOffer(s.buyer(), n).buy()).toBe(true);
+    s.bought();
+    expect([s.fleet.get(n), s.fleet.flying.id, s.ship.id]).toEqual([undefined, 'basic', 'basic']);
+    expect(fuel()).toBeCloseTo(was, 6);
+    expect(s.lander.hold.kg()).toBeLessThanOrEqual(small);
+    expect(s.lander.hold.limitKg).toBe(small);
+    expect(s.lander.hold.kg() + s.stores.kg()).toBeCloseTo(over * 1000, 6);
+  });
+
+  it('is refused when her stores have no room for the rest', () => {
+    const { s, n } = hauling(over);
+    s.stores.limitKg = 0;
+    const o = handBackOffer(s.buyer(), n);
+    expect(o.buy()).toBe(false);
+    expect(o.why).toBe('The next shuttle’s hold is too small for what is loaded, and her hold is full');
+    expect([s.fleet.active, s.lender.holding({ kind: 'shuttle', n }), s.lander.hold.kg()]).toEqual([n, 'rented', over * 1000]);
+  });
+});
+
+describe('the shuttles you have bought', () => {
+  it('counts no rented or leased one, however often it is taken and handed back', () => {
+    const { s } = shopping();
+    for (let i = 0; i < 3; i++) {
+      rentOffer(s.buyer(), 'scout').buy();
+      s.bought();
+      handBackOffer(s.buyer(), s.fleet.list.at(-1)!.n).buy();
+      s.bought();
+    }
+    expect(s.memory.get('did.ship')).toBe(0);
+    s.market.money = SHIPS.scout.price;
+    shipOffer(s.buyer(), 'scout').buy();
+    s.bought();
+    expect(s.memory.get('did.ship')).toBe(1);
+  });
+
+  it('counts a leased one once its last trip is billed', () => {
+    const { s } = shopping();
+    leaseOffer(s.buyer(), 'scout').buy();
+    s.bought();
+    for (let i = 0; i < SHIPS.scout.lease[1]; i++) {
+      expect(s.memory.get('did.ship')).toBe(0);
+      s.lender.away = true;
+      s.docked();
+    }
+    expect(s.memory.get('did.ship')).toBe(1);
   });
 });

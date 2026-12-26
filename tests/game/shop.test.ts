@@ -22,7 +22,7 @@ import { Voyage } from '../../src/space/voyage';
 const buyer = (cr: number): Buyer & { gear: Gear } => {
   const gear = new Gear(), market = new Market(0);
   market.money = cr;
-  return { gear, market, fleet: Fleet.start(), lender: Lender.start(1), stock: NO_KIT(), her: NO_STEPS(), jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => gear.newPack() };
+  return { gear, market, fleet: Fleet.start(), lender: Lender.start(1), stock: NO_KIT(), her: NO_STEPS(), jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => gear.newPack(), shed: () => true };
 };
 
 describe('the shop', () => {
@@ -181,7 +181,7 @@ describe('rent, lease to own or buy (leasing design)', () => {
   const buyerOf = (money: number): Buyer => {
     const market = new Market(0), fleet = Fleet.start();
     market.money = money;
-    return { market, fleet, lender: Lender.start(1), stock: NO_KIT(), her: NO_STEPS(), jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => 1 };
+    return { market, fleet, lender: Lender.start(1), stock: NO_KIT(), her: NO_STEPS(), jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => 1, shed: () => true };
   };
   it('every shuttle has a rent and a lease to own a trip; the lease costs more than buying', () => {
     for (const id of SHIP_IDS) {
@@ -210,7 +210,7 @@ describe('rent, lease to own or buy (leasing design)', () => {
     expect(b.lender.due).toBe(due);
     expect(b.lender.bill!.lines.map((l) => l.text)).toContain('Hauler, rented');
   });
-  it('leases to own over its trips; stopping hands it back with nothing counted; buying out costs the full price', () => {
+  it('leases to own over its trips, and can be bought out at the full price', () => {
     const b = buyerOf(SHIPS.scout.price), o = leaseOffer(b, 'scout');
     o.buy();
     const n = b.fleet.list.at(-1)!.n;
@@ -219,6 +219,40 @@ describe('rent, lease to own or buy (leasing design)', () => {
     expect(out.cost).toBe(SHIPS.scout.price);
     expect(out.buy()).toBe(true);
     expect([b.market.money, b.lender.holding({ kind: 'shuttle', n })]).toEqual([0, 'owned']);
+  });
+  it('stops a lease: it goes back, nothing paid counts, and the start’s contract stays', () => {
+    const b = buyerOf(500);
+    leaseOffer(b, 'scout').buy();
+    const n = b.fleet.list.at(-1)!.n;
+    b.lender.drawUp({ had: 0, room: 0, t: 0 }, 0);
+    const o = handBackOffer(b, n);
+    expect([o.name, o.why]).toEqual(['Scout: stop the lease', null]);
+    expect(o.buy()).toBe(true);
+    expect([b.fleet.get(n), b.lender.contractOf({ kind: 'shuttle', n }), b.market.money]).toEqual([undefined, undefined, 500]);
+    expect(b.lender.contracts).toHaveLength(1);
+  });
+  it('makes a leased one yours after its trips', () => {
+    const b = buyerOf(0);
+    leaseOffer(b, 'scout').buy();
+    const n = b.fleet.list.at(-1)!.n, craft = { kind: 'shuttle', n } as const, owned: string[] = [];
+    for (let i = 0; i < SHIPS.scout.lease[1]; i++) {
+      expect(b.lender.holding(craft)).toBe('leaseToOwn');
+      owned.push(...b.lender.drawUp({ had: 0, room: 0, t: 0 }, 0));
+    }
+    expect([owned, b.lender.holding(craft), b.fleet.get(n)?.id]).toEqual([['Scout'], 'owned', 'scout']);
+  });
+  it('buys the start’s lander out and keeps her part of the contract', () => {
+    const b = buyerOf(SHIPS.basic.price);
+    expect(buyOutOffer(b, 1).buy()).toBe(true);
+    expect([b.market.money, b.lender.holding({ kind: 'shuttle', n: 1 }), b.lender.holding({ kind: 'her' })]).toEqual([0, 'owned', 'leaseToOwn']);
+    expect(b.lender.contracts.map((k) => k.parts.map((p) => p.craft.kind))).toEqual([['her']]);
+  });
+  it('will not buy one out without the money, nor rent or lease without a place in her bay', () => {
+    const b = buyerOf(SHIPS.basic.price - 1), out = buyOutOffer(b, 1);
+    expect([out.why, out.buy(), b.lender.holding({ kind: 'shuttle', n: 1 })]).toEqual(['Not enough money', false, 'leaseToOwn']);
+    expect(rentOffer(b, 'scout').buy()).toBe(true);
+    for (const o of [rentOffer(b, 'crew'), leaseOffer(b, 'crew')]) expect([o.why, o.buy()]).toEqual(['No place left in her bay', false]);
+    expect([b.fleet.list.length, b.lender.contracts.length]).toEqual([2, 2]);
   });
   it('will not hand back the only shuttle that flies, nor one that is yours, nor better a rented one', () => {
     const b = buyerOf(1e6);

@@ -17,7 +17,7 @@ const card = (over: Partial<Offer> = {}): Offer => ({ id: '1-0-0', who: 'x', wor
 function buyerOf(): Buyer {
   const j = newJourney(0.3);
   j.market.money = 0;
-  return { market: j.market, fleet: j.fleet, lender: j.lender, stock: j.stock, her: j.her, jets: 0, arms: j.arms, locker: j.locker, newPack: () => 99 };
+  return { market: j.market, fleet: j.fleet, lender: j.lender, stock: j.stock, her: j.her, jets: 0, arms: j.arms, locker: j.locker, newPack: () => 99, shed: () => true };
 }
 const lumps = (c: Cargo, good: Parameters<typeof itemOf>[0], n: number, kg: number) => {
   for (let i = 0; i < n; i++) c.add(itemOf(good), kg);
@@ -257,6 +257,16 @@ describe('handing over', () => {
     expect(run({ kind: 'machine', id: 'solar', n: 1 }, 2000)).toMatchObject({ cr: 200, thing: null, star: false });
     expect(b.stock.solar).toBe(solar + 1);
     expect(Object.keys(ITEM_PRICES)).toContain('suit2');
+  });
+
+  it('pays money for a part when the shuttle that flies is rented: it goes back with what is on it', () => {
+    const to = { buyer: buyerOf(), stores: [] }, c = new Contracts(), b = to.buyer;
+    b.lender.release({ kind: 'shuttle', n: b.fleet.flying.n });
+    b.lender.take({ kind: 'shuttle', n: b.fleet.flying.n }, 'Basic lander', 'rented', 120);
+    const j = c.take(card({ work: { kind: 'miner' }, thing: { kind: 'part', id: 'legs' }, cr: 400 }), 0)!;
+    j.miner = 'aboard';
+    expect(c.handOver(j.id, 0, to)).toEqual({ cr: 400, thing: null, star: true });
+    expect([b.fleet.flying.parts.legs, b.market.money]).toEqual([0, 400]);
   });
 });
 

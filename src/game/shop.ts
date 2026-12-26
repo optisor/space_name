@@ -1,7 +1,7 @@
 import { ITEMS, type ItemId } from '../data/items';
 import { BUILD_NAMES, type BuildKind } from '../data/modules';
 import { ARM_NAMES, ARM_PRICES, ARM_SPEEDS, HER_PARTS, herFrame, ITEM_PRICES, JET_PRICES, MACHINE_PRICES, type ArmId, type ArmStep, type ArmSteps, type HerPart, type HerSteps, type Kit } from '../data/prices';
-import { partCost, PARTS, rebuildCost, SHIPS, type PartId, type ShipId } from '../data/ships';
+import { partCost, PARTS, rebuildCost, SHIPS, shipSpec, type PartId, type ShipId } from '../data/ships';
 import type { Thing } from './bayPlan';
 import type { Cargo } from './cargo';
 import { isLaser, put } from './equipment';
@@ -25,6 +25,8 @@ export interface Buyer {
   /** Where gear goes, and a number for a new battery pack. */
   locker: Cargo;
   newPack(): number;
+  /** Puts what the lander holds over `holdKg` into her stores; false when they have no room for all of it. */
+  shed(holdKg: number): boolean;
 }
 
 /** Something there is to buy: `cost` null when there is no more of it to have, and why it cannot be bought now. */
@@ -80,15 +82,23 @@ export function leaseOffer(b: Buyer, id: ShipId): Offer {
 export function handBackOffer(b: Buyer, n: number): Offer {
   const s = b.fleet.get(n)!, name = SHIPS[s.id].name, how = b.lender.holding(shuttle(n));
   const why = how === 'owned' ? 'It is yours: nothing to hand back' : b.fleet.whole.some((x) => x.n !== n) ? null : 'You need a shuttle that flies';
-  return {
+  const o: Offer = {
     name: `${name}: ${how === 'rented' ? 'hand it back' : 'stop the lease'}`, about: how === 'rented' ? 'No more fees from the next trip' : 'It goes back; nothing paid on it counts', cost: 0, why,
     done: `${name} handed back to the lender`,
     buy() {
-      if (why !== null || !b.fleet.remove(n)) return false;
+      if (o.why !== null) return false;
+      // The one that flies goes: what is loaded must fit the one that flies next (`Fleet.remove` takes the first whole one).
+      const next = b.fleet.flying.n === n ? b.fleet.whole.find((x) => x.n !== n)! : null;
+      if (next && !b.shed(shipSpec(next.id, next.parts).holdKg)) {
+        o.why = 'The next shuttle’s hold is too small for what is loaded, and her hold is full';
+        return false;
+      }
+      if (!b.fleet.remove(n)) return false;
       b.lender.release(shuttle(n));
       return true;
     },
   };
+  return o;
 }
 export function buyOutOffer(b: Buyer, n: number): Offer {
   const s = b.fleet.get(n)!, price = SHIPS[s.id].price, how = b.lender.holding(shuttle(n));

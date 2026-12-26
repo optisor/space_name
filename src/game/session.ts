@@ -929,7 +929,7 @@ export class GameSession {
     this.memory = j.memory;
     this.surveys = j.surveys;
     this.laws = this.market.rules = new Laws(this.memory, this.market);
-    this.ships = j.fleet.list.length;
+    this.ships = j.fleet.list.filter((s) => j.lender.holding({ kind: 'shuttle', n: s.n }) === 'owned').length;
     this.mended = j.clock;
     this.choked = 0;
     // Nobody wrote down where you had been before they remembered; where you are now is known.
@@ -1017,6 +1017,8 @@ export class GameSession {
       return '';
     }
     y.fuel = Math.min(y.frame.tank, y.fuel + d.fuel);
+    // A lease to own may have run out: that one is yours now.
+    this.countShips();
     this.saveNow();
     return d.notes.join(' · ');
   }
@@ -1085,7 +1087,7 @@ export class GameSession {
   station = new Cargo(Infinity);
   /** What the station's people remember of you (station design, "Talking"). */
   memory = new Memory();
-  /** How many shuttles there were when last looked, the journey's clock when a medic last mended, and how far the one on foot suffocated. */
+  /** How many shuttles were yours when last looked, the journey's clock when a medic last mended, and how far the one on foot suffocated. */
   private ships = 1;
   private mended = 0;
   private choked = 0;
@@ -1236,17 +1238,28 @@ export class GameSession {
     if (!s || s.wrecked) return 'That one lies broken';
     if (!this.aloft) return 'The shuttle is not aboard';
     if (n === this.fleet.active) return null;
-    const most = shipSpec(s.id, s.parts).holdKg, h = this.lander.hold;
-    // What it has no room for goes to the stores.
-    for (let i = h.stacks.length - 1; i >= 0 && h.kg() > most + 1e-6; i--) {
-      const k = h.stacks[i];
-      h.moveSome(i, Math.ceil((h.kg() - most) / (k.kg / k.count) - 1e-9), this.stores);
-    }
-    if (h.kg() > most + 1e-6) return 'Its hold is too small for what is loaded, and her hold is full';
+    if (!this.shed(shipSpec(s.id, s.parts).holdKg)) return 'Its hold is too small for what is loaded, and her hold is full';
     this.fleet.active = n;
     this.refit(true);
     this.saveNow();
     return null;
+  }
+
+  /** What the lander holds over `most` kg goes to the stores; false when they have no room for all of it. */
+  private shed(most: number): boolean {
+    const h = this.lander.hold;
+    for (let i = h.stacks.length - 1; i >= 0 && h.kg() > most + 1e-6; i--) {
+      const k = h.stacks[i];
+      h.moveSome(i, Math.ceil((h.kg() - most) / (k.kg / k.count) - 1e-9), this.stores);
+    }
+    return h.kg() <= most + 1e-6;
+  }
+
+  /** Those that are yours, bought or leased to the end, are remembered as they come; a rented or leased one is not. */
+  private countShips(): void {
+    const n = this.fleet.list.filter((s) => this.lender.holding({ kind: 'shuttle', n: s.n }) === 'owned').length;
+    if (n > this.ships) this.memory.add('did.ship', n - this.ships, this.time);
+    this.ships = n;
   }
 
   /** Buys a ground survey (survey design): why not, or null when it is yours. */
@@ -1263,7 +1276,7 @@ export class GameSession {
   buyer(): Buyer {
     const self = this;
     return {
-      market: this.market, fleet: this.fleet, lender: this.lender, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(),
+      market: this.market, fleet: this.fleet, lender: this.lender, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(), shed: (kg) => this.shed(kg),
       get jets() {
         return self.jets;
       },
@@ -1309,9 +1322,7 @@ export class GameSession {
       }
     }
     this.packsStale = true;
-    const n = this.fleet.list.length;
-    if (n > this.ships) this.memory.add('did.ship', n - this.ships, this.time);
-    this.ships = n;
+    this.countShips();
     const s = this.fleet.flying;
     if (!s.wrecked) this.refit(this.aloft);
     this.saveNow();
@@ -1343,7 +1354,8 @@ export class GameSession {
     f.wreck();
     const cost = f.cheapest(), sold = raise(cost, [this.station, this.stores], m, this.mothership.time), got = sold === null ? null : f.replace(1, m);
     if (!got) return null;
-    this.ships = f.list.length;
+    // One paid for to go on with is not news.
+    this.ships = f.list.filter((s) => this.lender.holding({ kind: 'shuttle', n: s.n }) === 'owned').length;
     this.refit(true);
     const name = SHIPS[got.ship.id].name;
     return got.cost ? `${name} for ${credits(got.cost)}${sold ? `, ${credits(sold)} of it from ore sold` : ''}` : `Your ${name}`;

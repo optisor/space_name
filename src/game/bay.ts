@@ -475,7 +475,10 @@ export class Bay {
       g.add(pad, m);
       const top = (s?.wrecked ? S.height * 0.8 : S.height) + 0.9;
       if (!s) this.sign(S.name, credits(S.price), p.x, top, p.z, 2.6, g, { hung: true });
-      else this.sign(S.name, s.wrecked ? 'Wrecked' : s === b.fleet.flying ? 'Flies next' : 'Yours', p.x, top, p.z, 2.6, g, { hung: true, colour: s === b.fleet.flying ? '#4fd27a' : '#e6edf3' });
+      else {
+        const how = b.lender.holding({ kind: 'shuttle', n: s.n });
+        this.sign(S.name, s.wrecked ? 'Wrecked' : s === b.fleet.flying ? 'Flies next' : how === 'rented' ? 'Rented' : how === 'leaseToOwn' ? 'Leased' : 'Yours', p.x, top, p.z, 2.6, g, { hung: true, colour: s === b.fleet.flying ? '#4fd27a' : '#e6edf3' });
+      }
     }
     // A ring on every part there is to better, seen from near.
     for (const t of this.plan.targets) {
@@ -558,7 +561,7 @@ export class Bay {
     const b = this.host.buyer(), shop = ROOMS.find((r) => r.id === 'workshop')!, g = this.levelWith(shop.s, to), s = this.bench();
     for (const k of PART_SPOTS) {
       const p = inRoom(shop, k.u, k.v), o = partOffer(b, s.n, k.part);
-      this.sign(PARTS[k.part].name, o.cost === null ? 'The best' : credits(o.cost), p.x + 0.71, 0.36, p.z, 1.15, g, { yaw: Math.PI / 2 });
+      this.sign(PARTS[k.part].name, o.why === 'Not on a rented ship' ? 'Rented' : o.cost === null ? 'The best' : credits(o.cost), p.x + 0.71, 0.36, p.z, 1.15, g, { yaw: Math.PI / 2 });
     }
     for (const k of HER_SPOTS) {
       const p = inRoom(shop, k.u, k.v), o = herOffer(b, k.part);
