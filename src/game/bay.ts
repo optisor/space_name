@@ -7,7 +7,7 @@ import { HULL_IDS, HULLS, PARTS, SHIPS, shipSpec, type HullId, type PartId, type
 import { RESOURCES } from '../data/resources';
 import { RING, ROOMS } from '../data/station';
 import { TUNING as T } from '../data/tuning';
-import { buildMothership } from '../space/models';
+import { buildMothership, sizeHer } from '../space/models';
 import { coatArm } from './armModel';
 import { armSample } from './armSamples';
 import { ARMS_AT, CRATES_AT, DOOR, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, LENDER_AT, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
@@ -93,6 +93,9 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
  * through; its door opens on the round street and the rooms along it. You walk among them; E does what the thing you look
  * at is for. It has its own picture, made the first time you go in.
  */
+/** Where her middle is seen behind the window, at size 1. */
+const HER_OUT = new THREE.Vector3(-6, 14, -125);
+
 export class Bay {
   /** The quick list is asked for, or (`trade`) what the trader buys: you stay where you are, held until `resume`. */
   onList: (what: ListKind) => void = () => {};
@@ -198,6 +201,7 @@ export class Bay {
     this.sun.shadow.normalBias = 0.05;
     s.add(this.sun);
     this.hall();
+    this.setHull(HULLS[host.buyer().hull].size);
     this.wares();
     this.benches();
     this.surveyDesk();
@@ -243,10 +247,17 @@ export class Bay {
       this.box(X * 2, 0.5, 0.5, 0, H - 0.2, z, rib);
       for (const x of [-16, 0, 16]) this.box(7, 0.1, 0.5, x, H - 0.5, z, glow, { glow: true });
     }
-    this.herModel.root.position.set(-6, 14, -125);
+    this.herModel.root.position.copy(HER_OUT);
     this.herModel.root.rotation.set(0.12, Math.PI / 2 + 0.25, 0);
     this.herModel.flame.visible = false;
     this.scene.add(this.herModel.root);
+  }
+
+  /** Her behind the window at a hull's size (leasing design), back along her length so her nose stays in view. */
+  setHull(size: number): void {
+    const r = this.herModel.root;
+    sizeHer(this.herModel, size);
+    r.position.set(0, 0, (size - 1) * 40).applyQuaternion(r.quaternion).add(HER_OUT);
   }
 
   /** Puts a model where it fills a box of `size` m, its underside at y. */

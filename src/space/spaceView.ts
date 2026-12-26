@@ -4,7 +4,7 @@ import { PLANET_TYPES } from '../data/planetTypes';
 import { NO_PARTS, SHIPS, type Parts, type ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { buildLander, setLegs } from '../game/landerModel';
-import { BERTH, ballRows, buildMothership, buildStation, NOSE, rock, rockField } from './models';
+import { ballRows, berthOf, buildMothership, buildStation, NOSE, noseOf, rock, rockField, sizeHer } from './models';
 import { jetPower, NOZZLES } from './jets';
 import { posAt, SUN, type Body } from './system';
 import type { Voyage } from './voyage';
@@ -65,6 +65,9 @@ export class SpaceView {
   private readonly station = buildStation();
   private lander = buildLander();
   private shuttleKey = '';
+  private shuttleId: ShipId = 'basic';
+  /** Her hull's size (leasing design). */
+  private hullSize = 1;
   private readonly flame: THREE.Mesh;
   private bodies: readonly Body[] = [];
   private readonly shown: { body: Body; root: THREE.Group; ball: THREE.Object3D | null }[] = [];
@@ -108,6 +111,7 @@ export class SpaceView {
     const key = id + JSON.stringify(parts);
     if (key === this.shuttleKey) return;
     this.shuttleKey = key;
+    this.shuttleId = id;
     this.lander.removeFromParent();
     this.lander.remove(this.flame);
     this.lander.traverse((o) => {
@@ -122,10 +126,28 @@ export class SpaceView {
     this.flameK = k;
     l.add(this.flame);
     this.ship.root.add(l);
-    HOME.z = NOSE - SHIPS[id].height - 0.1;
-    this.berthed();
+    this.moor();
   }
   private flameK = 1;
+
+  /** She is drawn at a hull's size: her jets, the shuttle's place on her nose, the station's berth and the seat follow. */
+  setHull(size: number): void {
+    if (size === this.hullSize) return;
+    this.hullSize = size;
+    sizeHer(this.ship, size);
+    // The nozzles and where they are drawn from the seat are measured along her, so they grow with this.
+    this.ship.jetRoot.scale.setScalar(M * size);
+    this.moor();
+  }
+
+  /** The shuttle's places before her nose, and it in the one on her. */
+  private moor(): void {
+    const nose = noseOf(this.hullSize);
+    HOME.z = nose - SHIPS[this.shuttleId].height - 0.1;
+    WAIT.z = nose - 44;
+    FROM.z = nose - 150;
+    this.berthed();
+  }
 
   private stars(): void {
     const rnd = mulberry32(7);
@@ -281,7 +303,7 @@ export class SpaceView {
       if (!s.body.type) {
         // Its arm points outwards, and its port is where a docked ship is.
         s.root.rotation.y = Math.PI / 2 - (s.body.a0 + s.body.w * t);
-        s.root.position.sub(this.berth.copy(BERTH).multiplyScalar(M).applyQuaternion(s.root.quaternion));
+        s.root.position.sub(berthOf(this.hullSize, this.berth).multiplyScalar(M).applyQuaternion(s.root.quaternion));
         this.station.ring.rotation.y = this.time * 0.08;
       } else if (s.ball) s.ball.rotation.y = -t * 0.0012 * (1 + 8 / s.body.R);
     }
@@ -306,7 +328,7 @@ export class SpaceView {
     });
     if (this.docking !== null) this.shuttle(dt);
     else if (from) {
-      cam.position.set(0, 0, SEAT).applyQuaternion(y.q);
+      cam.position.set(0, 0, SEAT * this.hullSize).applyQuaternion(y.q);
       cam.quaternion.copy(y.q);
     } else if (y.mode === 'fly') {
       cam.position.set(0.3, 0.72, 3.6).applyQuaternion(y.q);
@@ -359,7 +381,7 @@ export class SpaceView {
     // Behind the shuttle, swinging out to its side as it nears.
     const near = 34 + 52 * ease(t), turn = 2.7 - 1.15 * ease(t), k = this.a;
     k.set(l.position.x + Math.sin(turn) * near, l.position.y - 5 + 16 * ease(t), l.position.z + Math.cos(turn) * near);
-    this.b.copy(l.position).lerp(this.c.set(0, 0, NOSE), 0.12 + 0.5 * ease(t));
+    this.b.copy(l.position).lerp(this.c.set(0, 0, noseOf(this.hullSize)), 0.12 + 0.5 * ease(t));
     this.ship.root.updateMatrixWorld();
     cam.position.copy(this.ship.root.localToWorld(k));
     cam.up.set(0, 1, 0).applyQuaternion(this.ship.root.quaternion);

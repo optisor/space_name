@@ -85,6 +85,8 @@ export const WEIGHTS: readonly { t: number; z: number; of?: 'cargo' | 'fuel' }[]
 ];
 
 export interface MothershipModel {
+  /** All of her in `root` but what is hung on it later: this is what her size scales. */
+  hull: THREE.Group;
   root: THREE.Group;
   /** The two cabins that turn round her for weight. */
   spin: THREE.Object3D;
@@ -97,13 +99,20 @@ export interface MothershipModel {
 }
 /** m from her middle to the ring on her nose where the shuttle docks. */
 export const NOSE = -63.4;
+/** m from her middle to the dock on her nose, at a size. */
+export const noseOf = (size: number): number => NOSE * size;
+/** Her model at a hull's size (leasing design): everything of her but the shuttle on her nose, which is added to `root`. */
+export function sizeHer(m: MothershipModel, size: number): void {
+  m.hull.scale.setScalar(size);
+}
 
 /**
  * The mothership (space flight design, "Weight"), in metres, her nose −z: crew in front, far from the reactor at the
  * back; everything heavy lies on the axis the engine pushes along, or in pairs across it.
  */
 export function buildMothership(): MothershipModel {
-  const root = new THREE.Group(), spin = new THREE.Group(), k = new Kit(), s = new Kit();
+  const root = new THREE.Group(), spin = new THREE.Group(), k = new Kit(), s = new Kit(), body = new THREE.Group();
+  root.add(body);
   const hull = lam(0xc3c8cf), white = lam(0xdfe3e8), dark = lam(0x474e5a), truss = lam(0x808894), foil = lam(0xc8a040), red = lam(0x8a3a2c, 0x2a0a04), glow = lit(0xffd58a);
   // The dock on the nose, the bridge with its windows, and the bearing the cabins turn on.
   k.bar(1.7, 1.7, 1.4, foil, -62.7);
@@ -136,7 +145,7 @@ export function buildMothership(): MothershipModel {
       b.into(g);
       g.position.set(Math.cos(a) * 6.4, Math.sin(a) * 6.4, z);
       g.rotation.z = a;
-      root.add(g);
+      body.add(g);
       boxes[i * 2 + j] = g;
     }
   });
@@ -155,13 +164,13 @@ export function buildMothership(): MothershipModel {
   k.bar(2.6, 2.6, 7, foil, 47);
   k.bar(1.5, 4.2, 9.2, dark, 57.6);
   k.bar(2.1, 2.1, 4.2, foil, 51.3);
-  k.into(root);
+  k.into(body);
   s.into(spin);
-  root.add(spin);
+  body.add(spin);
   const flame = new THREE.Mesh(new THREE.ConeGeometry(3.6, 55, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0x8fdcff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
   flame.rotation.x = Math.PI / 2;
   flame.position.z = 62 + 27;
-  root.add(flame);
+  body.add(flame);
   // The small jets: narrow and bright at the nozzle, spreading and fading out, 18 m long at full.
   const jetRoot = new THREE.Group(), cone = new THREE.ConeGeometry(1.5, 18, 12, 1, true).rotateX(Math.PI).translate(0, 9, 0), up = new THREE.Vector3(0, 1, 0);
   const blue = new THREE.MeshBasicMaterial({ color: 0x8fdcff, map: jetFade(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -173,11 +182,15 @@ export function buildMothership(): MothershipModel {
     jetRoot.add(m);
     return m;
   });
-  return { root, spin, boxes, flame, jetRoot, jets };
+  return { root, hull: body, spin, boxes, flame, jetRoot, jets };
 }
 
 /** Where her middle lies against the station's when she is docked, m: her side on the arm's port. */
 export const BERTH = new THREE.Vector3(0, -119, 239);
+/** m along the station to the port on its arm: `buildStation`'s ring there, drawn 3.5 times its measures. */
+const PORT_Z = 66.2 * 3.5;
+/** `BERTH` for her at a size: the port stays where it is, and her middle is as much further out as she is wider. */
+export const berthOf = (size: number, out: THREE.Vector3): THREE.Vector3 => out.set(BERTH.x, BERTH.y, PORT_Z + (BERTH.z - PORT_Z) * size);
 
 /** The station, in metres of a small one: a tower, a turning ring, wings, and the arm ships dock at. */
 export function buildStation(): { root: THREE.Group; ring: THREE.Group } {

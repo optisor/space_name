@@ -441,6 +441,11 @@ function station(note: string): void {
 }
 
 let bay: Bay | null = null;
+// Also told when a journey is taken up.
+session.onHull = (size) => {
+  space?.view.setHull(size);
+  bay?.setHull(size);
+};
 /** Closes the list that is open over the station, and you walk on. */
 let walkOn: ((board?: boolean) => void) | null = null;
 /** Over the station as you stand in it: all there is to do while docked, or what the trader buys. */
