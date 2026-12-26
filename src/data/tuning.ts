@@ -995,6 +995,18 @@ export const TUNING = {
       keep: 0.35,            // share of a trip's earnings the start's fee leaves you, at least
     },
   },
+  // The flight office (flight office design): cr, t and shares. Each craft's rent is in ships.ts, set from measured
+  // earnings per trip (tests/game/officeBalance.test.ts).
+  office: {
+    fuel: 0.45,              // cr a tonne of her fuel at the station: a trip's 369 t are 166 cr, about 15% of what it brings
+    tank: 19,                // cr a lander tank (T.fuelMaker.tankKg of fuel): a trip's 1.8 are 34 cr, about 3% of what it brings
+    keepTanks: 3,            // lander tanks a flight tops you up to, unless you ask for fewer
+    startTanks: 3,           // lander tanks aboard a new journey, and an older one when it first reads
+    legMend: 0.05,           // share of a rented craft's price a bent leg costs
+    tradeIn: 0.5,            // share of its price your mothership counts for when you buy another, never more than was paid into her
+    packOff: 0.1,            // a package rents for this share under its parts
+    leastFuel: 150,          // t of her fuel the cheapest flight is reckoned to need: no more than the shortest round trip (balance)
+  },
   // The council's laws (council design): s a proposal hangs, turns a law lasts, laws beside the tax at most, stars for a vote and for proposals.
   laws: {
     turn: 3600, lasts: [4, 9], most: 4, resident: 2, citizen: 4,
