@@ -141,7 +141,8 @@ export function hullOffer(b: Buyer, id: HullId, how: Holding): Offer {
       if (why !== null || (how === 'owned' && !b.market.pay(cost))) return false;
       b.lender.release({ kind: 'her' });
       if (how !== 'owned') b.lender.take({ kind: 'her' }, H.name, how, cost, how === 'leaseToOwn' ? H.lease[1] : 0);
-      b.lender.newHer(how === 'owned' ? cost : 0);
+      // The credit used counts as paid too: it was never more than was paid into the old one.
+      b.lender.newHer(how === 'owned' ? cost + Math.min(worth, H.price) : 0);
       b.market.money += back;
       b.hull = id;
       return true;

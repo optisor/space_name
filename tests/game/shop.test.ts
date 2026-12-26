@@ -428,12 +428,21 @@ describe('rent, lease to own or buy (leasing design)', () => {
       expect(hullOffer(b, 'freighter', 'owned').buy()).toBe(true);
       expect([b.lender.herPaid, traded(b)]).toEqual([HULLS.freighter.price, half('freighter')]);
     });
-    it('one bought with a trade-in counts no more than half its price, of what was paid after it', () => {
+    it('one bought with a trade-in counts the credit used as paid, and still no more than half its price', () => {
       const b = buyerOf(1e6);
       for (let i = 0; i < T.lease.start.trips; i++) trip(b);
       expect(hullOffer(b, 'freighter', 'owned').buy()).toBe(true);
-      expect(b.lender.herPaid).toBe(HULLS.freighter.price - herShare);
+      expect(b.lender.herPaid).toBe(HULLS.freighter.price);
       expect(traded(b)).toBe(half('freighter'));
+    });
+    it('one the trade-in covers whole counts its price as paid; the round trip still loses money', () => {
+      const money = 1e6, b = buyerOf(money);
+      b.lender.take({ kind: 'shuttle', n: 9 }, 'Scout', 'rented', 1);
+      expect(hullOffer(b, 'carrier', 'owned').buy()).toBe(true);
+      expect(hullOffer(b, 'standard', 'owned').buy()).toBe(true);
+      expect(b.lender.herPaid).toBe(HULLS.standard.price);
+      expect(traded(b)).toBe(Math.min(half('standard'), HULLS.standard.price));
+      expect(b.market.money).toBeLessThan(money);
     });
     it('a lease to own paid off counts the fees paid, up to half the price', () => {
       const b = buyerOf(0);
