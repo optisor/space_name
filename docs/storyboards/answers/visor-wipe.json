@@ -1,0 +1,25 @@
+{
+  "board": "visor-wipe",
+  "answers": [
+    {
+      "question": "How clean does it get?",
+      "pick": "B",
+      "choice": "B: There and back",
+      "note": ""
+    },
+    {
+      "question": "When does your character wipe?",
+      "pick": "B",
+      "choice": "B: As soon as it is dusty",
+      "note": ""
+    },
+    {
+      "question": "Can you also wipe it yourself?",
+      "pick": "B",
+      "choice": "B: Yes, with a key too",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-26T09:27:48.362Z"
+}
