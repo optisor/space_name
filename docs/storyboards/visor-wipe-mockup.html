@@ -28,25 +28,23 @@ button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-
 
 .big{padding:0 16px 16px}.big canvas{display:block;width:min(100%,1000px);margin:auto;border-radius:10px}.mini{height:auto}.mini canvas{position:static;display:block;height:auto}
 </style></head><body>
-<header><h1>Wiping the visor</h1><p>When dust has gathered on your helmet's glass, your left hand comes up by itself and wipes it. It takes some of the dust and leaves smudges. The dust gathers much faster here than in the game.</p></header>
+<header><h1>Wiping the visor</h1><p>These are pictures from the game itself. It is your character's own left arm, the one you always see at the bottom. When dust has gathered, it reaches up outside the helmet, wipes the glass with its glove, and goes back to where it was. The dust gathers much faster here than in the game.</p></header>
 <main></main>
 <script>
-const BOARD = 'visor-wipe', main = document.querySelector('main'), VIEW = new Image(); VIEW.src = 'visor-wipe/view.jpg';
+const BOARD = 'visor-wipe', main = document.querySelector('main'), AT = {"one":[[0.3074,0.7997,0],[0.3068,0.7836,0.0449],[0.3046,0.7424,0.1629],[0.2981,0.6883,0.3289],[0.2814,0.6304,0.5177],[0.249,0.5701,0.7041],[0.2016,0.5057,0.8632],[0.155,0.4483,0.9696],[0.1391,0.4285,1],[0.1524,0.4204,1],[0.1942,0.3928,1],[0.2725,0.3425,1],[0.3724,0.2921,1],[0.4681,0.2763,1],[0.5643,0.2867,1],[0.6518,0.3187,1],[0.7325,0.3793,1],[0.7922,0.4359,1],[0.8239,0.4668,1],[0.8342,0.476,1],[0.8014,0.4925,0.9696],[0.7053,0.5401,0.8632],[0.601,0.5942,0.7041],[0.5117,0.6462,0.5177],[0.4363,0.6977,0.3289],[0.3722,0.747,0.1629],[0.3255,0.7849,0.0449],[0.3074,0.7997,0]],"two":[[0.3074,0.7997,0],[0.3067,0.782,0.0458],[0.3046,0.7367,0.1658],[0.2978,0.677,0.3342],[0.2804,0.6121,0.5251],[0.2469,0.5425,0.7127],[0.1987,0.4669,0.871],[0.1526,0.4006,0.9743],[0.1394,0.3807,1],[0.1547,0.3714,1],[0.2003,0.3412,1],[0.2826,0.2888,1],[0.3837,0.2409,1],[0.4804,0.2316,1],[0.5769,0.2473,1],[0.664,0.272,1],[0.7435,0.3083,1],[0.7993,0.3385,1],[0.827,0.3536,1],[0.8345,0.3573,1],[0.8323,0.3667,1],[0.8271,0.4051,1],[0.8164,0.4822,1],[0.787,0.5724,1],[0.7171,0.6161,1],[0.6092,0.6191,1],[0.488,0.6198,1],[0.3486,0.6293,1],[0.2287,0.637,1],[0.1618,0.6412,1],[0.1397,0.6426,1],[0.1526,0.6465,0.9743],[0.1987,0.6597,0.871],[0.2469,0.6774,0.7127],[0.2804,0.7003,0.5251],[0.2978,0.7299,0.3342],[0.3046,0.7626,0.1658],[0.3067,0.7891,0.0458],[0.3074,0.7997,0]]}, SECS = { one: 1.9, two: 2.7 }, PIC = {};
+for (const k in AT) PIC[k] = AT[k].map((_, i) => { const m = new Image(); m.src = 'visor-wipe/' + k + i + '.jpg'; return m; });
+const VIEW = PIC.one[0];
 const mix = (a, b, k) => a + (b - a) * k, sm = (s) => { s = Math.max(0, Math.min(1, s)); return s * s * (3 - 2 * s); }, layer = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 const rng = (s) => () => ((s = (s * 16807) % 2147483647) / 2147483647), DUST = '226,204,172';
-// The way of the hand's middle, as shares of the picture: up from the lower left, over the glass, and away. Two strokes come back lower down.
-const PATHS = { one: [[0.12, 0.62], [0.32, 0.36], [0.58, 0.32], [0.86, 0.5]], two: [[0.12, 0.5], [0.4, 0.24], [0.84, 0.3], [0.88, 0.56], [0.5, 0.66], [0.14, 0.62]] };
-const along = (p, k) => { const f = Math.max(0, Math.min(0.9999, k)) * (p.length - 1), i = Math.floor(f), u = f - i, g = (j) => p[Math.max(0, Math.min(p.length - 1, j))], c = [0, 1].map((n) => { const [a, b, d, e] = [g(i - 1)[n], g(i)[n], g(i + 1)[n], g(i + 2)[n]]; return b + 0.5 * u * (d - a + u * (2 * a - 5 * b + 4 * d - e + u * (3 * (b - d) + e - a))); }); return c; };
-const DUSTY = 3, WIPE = { one: 1.3, two: 2.3 }, HOLD = 4;
+const DUSTY = 3, HOLD = 4;
 function scene(cv, o, t) {
-  const W = cv.width, H = cv.height, x = cv.getContext('2d'), kind = o.path ?? 'one', len = DUSTY + 0.45 + WIPE[kind] + 0.45 + HOLD, n = Math.floor(t / len), s = t % len, P = PATHS[kind];
+  const W = cv.width, H = cv.height, x = cv.getContext('2d'), kind = o.path ?? 'one', A = AT[kind], len = DUSTY + SECS[kind] + HOLD, n = Math.floor(t / len), s = t % len;
   if (cv.n !== n) { cv.n = n; cv.at = null; cv.dust = dusty(W, H); cv.smear = layer(W, H); const r = rng(41); cv.lanes = Array.from({ length: 34 }, () => r()); }
-  const k = (s - DUSTY - 0.45) / WIPE[kind];
-  if (k > 0 && k < 1.02) { const p = along(P, k), q = cv.at ?? p; rub(cv, [q[0] * W, q[1] * H], [p[0] * W, p[1] * H], o, H); cv.at = p; }
-  x.drawImage(VIEW, 0, 0, W, H);
+  const f = Math.max(0, Math.min(A.length - 1, (s - DUSTY) / SECS[kind] * (A.length - 1))), i = Math.floor(f), a = A[i], b = A[Math.min(A.length - 1, i + 1)], p = [mix(a[0], b[0], f - i), mix(a[1], b[1], f - i)];
+  if (a[2] > 0.97 && b[2] > 0.97) { const q = cv.at ?? p; rub(cv, [q[0] * W, q[1] * H], [p[0] * W, p[1] * H], o, H); cv.at = p; }
+  // The dust is on the outside of the glass, between you and the hand.
+  x.drawImage(PIC[kind][Math.round(f)], 0, 0, W, H);
   x.save(); x.beginPath(); x.roundRect(W * 0.018, H * 0.01, W * 0.964, H * 0.95, H * 0.3); x.clip(); x.globalAlpha = Math.min(1, 0.15 + s / DUSTY); x.drawImage(cv.dust, 0, 0); x.globalAlpha = 1; x.drawImage(cv.smear, 0, 0); x.restore();
-  const up = sm((s - DUSTY) / 0.45), off = sm((s - DUSTY - 0.45 - WIPE[kind]) / 0.45);
-  if (up > 0 && off < 1) { const p = along(P, k), a = [mix(-0.12, p[0], up), mix(1.25, p[1], up)], e = kind === 'two' ? [-0.15, 1.25] : [1.0, 1.4]; hand(x, mix(a[0], e[0], off) * W, mix(a[1], e[1], off) * H, H); }
 }
 function dusty(W, H) {
   const c = layer(W, H), x = c.getContext('2d'), r = rng(9), g = x.createRadialGradient(W / 2, H * 0.4, H * 0.1, W / 2, H * 0.45, W * 0.62);
@@ -57,20 +55,11 @@ function dusty(W, H) {
 // Fine lanes across the hand: most take the dust, some only thin it; what is pushed lies along the edges.
 function rub(cv, a, b, o, H) {
   const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d < 0.5) return; const nx = -(b[1] - a[1]) / d, ny = (b[0] - a[0]) / d, wide = H * 0.3, D = cv.dust.getContext('2d'), S = cv.smear.getContext('2d'), N = cv.lanes.length, clean = o.clean ?? 0.75;
-  const line = (c, off, w, st) => { c.lineCap = 'butt'; c.lineWidth = w; c.strokeStyle = st; c.beginPath(); c.moveTo(a[0] + nx * off, a[1] + ny * off); c.lineTo(b[0] + nx * off, b[1] + ny * off); c.stroke(); };
+  const line = (c, off, w, st) => { c.lineCap = 'butt'; c.lineWidth = w; c.strokeStyle = st; c.beginPath(); const e = c === D ? H * 0.02 : 0; c.moveTo(a[0] + nx * off - ny * e, a[1] + ny * off + nx * e); c.lineTo(b[0] + nx * off, b[1] + ny * off); c.stroke(); };
   D.globalCompositeOperation = 'destination-out'; S.globalCompositeOperation = 'destination-out';
   cv.lanes.forEach((v, i) => { const u = (i + 0.5) / N * 2 - 1, off = u * wide / 2, w = wide / N * 1.5, edge = 1 - Math.pow(Math.abs(u), 6); line(D, off, w, 'rgba(0,0,0,' + (clean + (1 - clean) * v) * edge * Math.min(1, d / 9) + ')'); if (o.path === 'two') line(S, off, w, 'rgba(0,0,0,' + 0.6 * edge * Math.min(1, d / 9) + ')'); });
   D.globalCompositeOperation = S.globalCompositeOperation = 'source-over';
   cv.lanes.forEach((v, i) => { const u = (i + 0.5) / N * 2 - 1, much = (o.smudge ?? 0.5) * (v > 0.55 ? (v - 0.55) * 1.5 : 0) + (Math.abs(u) > 0.9 ? 0.45 * (o.smudge ?? 0.5) : 0); if (much > 0.02) line(S, u * wide / 2, wide / N * (0.6 + v), 'rgba(' + DUST + ',' + much + ')'); });
-}
-// A gloved hand in front of the glass, its forearm coming from the lower left.
-function hand(x, X, Y, H) {
-  const u = H / 100; x.save(); x.translate(X, Y); x.rotate(0.62); x.scale(u, u); x.lineCap = 'round'; x.lineJoin = 'round';
-  const g = x.createLinearGradient(-14, 0, 16, 0); g.addColorStop(0, '#7f7565'); g.addColorStop(0.45, '#cfc5b3'); g.addColorStop(1, '#8d8271'); x.fillStyle = g; x.beginPath(); x.moveTo(-10, 16); x.lineTo(11, 16); x.lineTo(20, 170); x.lineTo(-19, 170); x.fill();
-  x.fillStyle = '#3a4048'; x.beginPath(); x.roundRect(-12, 13, 25, 7, 3); x.fill();
-  const o = x.createLinearGradient(-14, -10, 16, 14); o.addColorStop(0, '#f08a48'); o.addColorStop(1, '#a8481a'); x.strokeStyle = o; x.fillStyle = o;
-  x.lineWidth = 6.4; [[-9, -4, -11, -21], [-3, -6, -3.4, -26], [3.4, -6, 4, -25], [9.4, -4, 11, -19]].forEach(([a, b, c, d]) => { x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); }); x.lineWidth = 7; x.beginPath(); x.moveTo(10, 7); x.lineTo(20, -3); x.stroke();
-  x.beginPath(); x.roundRect(-13, -9, 26, 24, 7); x.fill(); x.strokeStyle = 'rgba(70,25,5,.45)'; x.lineWidth = 0.9; for (const a of [-6.2, 0.2, 6.6]) { x.beginPath(); x.moveTo(a, -20); x.lineTo(a, -5); x.stroke(); } x.fillStyle = 'rgba(60,30,12,.28)'; x.beginPath(); x.roundRect(-8, -3, 16, 12, 4); x.fill(); x.restore();
 }
 // How a few minutes go: the dust on the glass, what you do, and where the hand comes.
 function times(cv, o, t) {
@@ -79,30 +68,30 @@ function times(cv, o, t) {
   for (let a = 0; a <= T; a += 0.1) { d += (a > DIG[0] && a < DIG[1] ? 0.022 : 0.003); for (const w of wipes) if (a >= w && a < w + 0.1) d *= 0.4; pt.push([X(a), base - Math.min(1, d) * (H - 120)]); }
   x.fillStyle = '#e0702a33'; x.fillRect(X(DIG[0]), 20, X(DIG[1]) - X(DIG[0]), base - 20); x.fillStyle = '#ffb27a'; x.font = '600 18px system-ui'; x.fillText('You dig', X(DIG[0]) + 10, 44);
   x.beginPath(); x.moveTo(X(0), base); pt.forEach((p) => x.lineTo(...p)); x.lineTo(X(T), base); x.fillStyle = 'rgba(' + DUST + ',.75)'; x.fill(); x.fillStyle = '#c9d2dc'; x.fillText('Dust on the glass', 22, H - 10);
-  for (const w of wipes) { const near = Math.abs(s - w) < 0.7; x.globalAlpha = s > w - 0.7 ? 1 : 0.35; x.save(); x.translate(X(w), 92 + (near ? Math.sin(t * 9) * 5 : 0)); x.scale(near ? 1.2 : 1, near ? 1.2 : 1); x.beginPath(); x.rect(-40, -45, 80, 78); x.clip(); hand(x, 0, 0, 115); x.restore(); x.globalAlpha = 1; }
+  for (const w of wipes) { const near = Math.abs(s - w) < 0.7; x.globalAlpha = s > w - 0.7 ? 1 : 0.35; const z = near ? 150 : 124; x.drawImage(PIC.one[12], X(w) - z / 2, 62 + (near ? Math.sin(t * 9) * 3 : 0), z, z * 9 / 16); x.globalAlpha = 1; }
   x.strokeStyle = '#7ff3ff'; x.lineWidth = 2; x.beginPath(); x.moveTo(X(s), 14); x.lineTo(X(s), base); x.stroke();
 }
 function key(cv, o, t) {
-  const x = cv.getContext('2d'), W = cv.width, H = cv.height; x.drawImage(VIEW, 0, 0, W, H); x.fillStyle = '#0b1220aa'; x.fillRect(0, 0, W, H); const down = o.key && t % 2 > 1.5;
-  hand(x, W * (o.key ? 0.34 : 0.5) + Math.sin(t * 2.4) * 34, H * 0.42, H * 0.95); if (!o.key) return; x.fillStyle = '#1b2433'; x.strokeStyle = '#7ff3ff'; x.lineWidth = 4; x.beginPath(); x.roundRect(W * 0.66, H * 0.34 + (down ? 6 : 0), 84, 84, 12); x.fill(); x.stroke(); x.fillStyle = '#e6edf3'; x.font = '700 42px system-ui'; x.textAlign = 'center'; x.fillText('Z', W * 0.66 + 42, H * 0.34 + 57 + (down ? 6 : 0)); x.textAlign = 'left';
+  const x = cv.getContext('2d'), W = cv.width, H = cv.height, A = PIC.one, s = t % 3.5, down = o.key && s < 0.25; x.drawImage(A[Math.max(0, Math.min(A.length - 1, Math.round((s - 0.2) / 1.9 * (A.length - 1))))], 0, 0, W, H); if (!o.key) return;
+  x.fillStyle = down ? '#2f6f86' : '#1b2433'; x.strokeStyle = '#7ff3ff'; x.lineWidth = 4; x.beginPath(); x.roundRect(W * 0.8, H * 0.08 + (down ? 6 : 0), 76, 76, 12); x.fill(); x.stroke(); x.fillStyle = '#e6edf3'; x.font = '700 40px system-ui'; x.textAlign = 'center'; x.fillText('Z', W * 0.8 + 38, H * 0.08 + 52 + (down ? 6 : 0)); x.textAlign = 'left';
 }
-const big = document.createElement('section'); big.className = 'step wide'; big.innerHTML = '<h2><b>▶</b>What you see</h2><p>The dust gathers, the hand comes up from the lower left, wipes across and goes down again. What it missed and what it pushed aside stays until rain, the next wipe, or until you go inside.</p><div class="big"><canvas width="1000" height="562" data-o="{}"></canvas></div>'; main.appendChild(big);
+const big = document.createElement('section'); big.className = 'step wide'; big.innerHTML = '<h2><b>▶</b>What you see</h2><p>The dust gathers, your left arm lifts from where it hangs, the glove wipes across the glass, and the arm goes back. What it missed and what it pushed aside stays until rain, the next wipe, or until you go inside.</p><div class="big"><canvas width="1000" height="562" data-o="{}"></canvas></div>'; main.appendChild(big);
 const cvs = (o) => '<div class="mini"><canvas width="560" height="315" data-o=\'' + JSON.stringify(o) + '\'></canvas></div>';
 const QUESTIONS = [
   { q: 'How clean does it get?', opts: [
     { t: 'A: One wipe, with smudges', d: 'A clearer band across the middle, with streaks in it. The rest stays dusty. (My suggestion.)', m: cvs({}) },
-    { t: 'B: There and back', d: 'Two strokes. Most of the glass is clear, with thin streaks. The hand is in your view longer.', m: cvs({ path: 'two', clean: 0.82, smudge: 0.3 }) },
+    { t: 'B: There and back', d: 'Two strokes. Most of the glass is clear, with thin streaks. The arm is in your view longer.', m: cvs({ path: 'two', clean: 0.82, smudge: 0.3 }) },
     { t: 'C: Mostly smears it', d: 'One wipe that takes little and leaves thick smudges, like wet dust.', m: cvs({ clean: 0.4, smudge: 1.1 }) } ] },
-  { q: 'When does the hand come up?', opts: [
+  { q: 'When does your character wipe?', opts: [
     { t: 'A: When it is dusty and you are not busy', d: 'It waits until you stop digging, building or flying the jet, so it never gets in your way. (My suggestion.)', m: cvs({ when: 'free' }) },
-    { t: 'B: As soon as it is dusty', d: 'Even while you dig. The other hand keeps working.', m: cvs({ when: 'now' }) },
+    { t: 'B: As soon as it is dusty', d: 'Even while you dig. The right hand keeps working.', m: cvs({ when: 'now' }) },
     { t: 'C: Every few minutes', d: 'Dusty or not, like a habit.', m: cvs({ when: 'clock' }) } ] },
   { q: 'Can you also wipe it yourself?', opts: [
     { t: 'A: No, only by itself', d: 'Nothing to press. (My suggestion: it is what you asked for.)', m: cvs({ key: 0 }) },
     { t: 'B: Yes, with a key too', d: 'It still happens by itself, and a key (Z here) wipes whenever you want.', m: cvs({ key: 1 }) } ] },
 ];
 const t0 = performance.now();
-(function tick() { const t = (performance.now() - t0) / 1000; if (VIEW.complete && VIEW.naturalWidth) document.querySelectorAll('canvas[data-o]').forEach((c) => { const o = c.o ?? (c.o = JSON.parse(c.dataset.o)); (o.when ? times : 'key' in o ? key : scene)(c, o, t); }); requestAnimationFrame(tick); })();
+(function tick() { const t = (performance.now() - t0) / 1000; if (Object.values(PIC).flat().every((m) => m.complete && m.naturalWidth)) document.querySelectorAll('canvas[data-o]').forEach((c) => { const o = c.o ?? (c.o = JSON.parse(c.dataset.o)); (o.when ? times : 'key' in o ? key : scene)(c, o, t); }); requestAnimationFrame(tick); })();
 const picks = {}, notes = {};
 QUESTIONS.forEach((q, qi) => {
   const el = document.createElement('section'); el.className = 'step wide q';
