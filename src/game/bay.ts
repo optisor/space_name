@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ITEMS } from '../data/items';
-import { NAMED, type Looks, type Named } from '../data/people';
+import { CLERK, NAMED, type Looks, type Named } from '../data/people';
 import { BUILD_KINDS } from '../data/modules';
 import { ARM_IDS, ARM_NAMES, ARM_PRICES, ARM_SPEEDS, HER_PARTS, herFrame, whiteArm } from '../data/prices';
 import { HULL_IDS, HULLS, PARTS, SHIPS, shipSpec, type HullId, type PartId, type ShipSpec } from '../data/ships';
@@ -10,9 +10,9 @@ import { TUNING as T } from '../data/tuning';
 import { buildMothership, NOSE, sizeHer } from '../space/models';
 import { coatArm } from './armModel';
 import { armSample } from './armSamples';
-import { ARMS_AT, CRATES_AT, DOOR, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, LENDER_AT, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
+import { ARMS_AT, CRATES_AT, DOOR, GATE_AT, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, lookedAt, markOn, MULE_AT, OFFICE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
 import { Input, moveInput } from './input';
-import { lenderDesk } from './lenderDesk';
+import { officeCounter } from './officeCounter';
 import { buildMachine } from './itemIcons';
 import { RackSuits } from './rackSuits';
 import { buildItem, disposeGeometry, ModelMaterials } from './itemModels';
@@ -122,7 +122,8 @@ export class Bay {
   private readonly rack = new RackSuits(this.mats);
   private readonly sun: THREE.DirectionalLight;
   private readonly mule = buildMule();
-  private readonly lender = lenderDesk();
+  /** The flight office's counter and the door to the ship. */
+  private readonly counter = officeCounter();
   private readonly herModel = buildMothership();
   /** What changes when something is bought. */
   private readonly shown = new THREE.Group();
@@ -322,8 +323,8 @@ export class Bay {
       this.fit(g, 1.15, L.x, L.shelf, L.z + i * L.step);
       this.armModels.push(o);
     });
-    this.lender.root.position.set(LENDER_AT.x, 0, LENDER_AT.z);
-    this.scene.add(this.lender.root);
+    this.counter.root.position.set(OFFICE_AT.x, 0, OFFICE_AT.z);
+    this.scene.add(this.counter.root);
     // The mule, whose jets are sold.
     this.mule.root.position.set(MULE_AT.x, 0, MULE_AT.z);
     this.mule.root.rotation.y = 0.5;
@@ -573,7 +574,7 @@ export class Bay {
     const line = this.host.flight(), el = this.hud.querySelector<HTMLElement>('.bay-bill')!;
     el.textContent = line.text;
     el.classList.toggle('warn', !line.paid);
-    this.lender.show(line.text, !line.paid);
+    this.counter.show(line.text, line.paid);
   }
 
   private newcomers(): void {
@@ -1000,15 +1001,20 @@ export class Bay {
     if (!t) return;
     switch (t.kind) {
       case 'desk': return this.list('trade');
-      case 'lender': return this.list('office');
+      case 'office': return this.list('office');
       case 'survey': return this.list('survey');
       case 'counter': return void (this.minded('mara', 'trade-counter') || this.list('trade'));
       case 'aboard':
+      case 'gate':
         this.close();
         return this.onAway();
       case 'smith': return void (this.minded('tomas', 'shop-counter') || this.nextBench());
       case 'bed': return this.sleep();
-      case 'person': return this.greet(this.crowd.people[t.id]);
+      case 'person': {
+        const p = this.crowd.people[t.id];
+        // The clerk is the office: E at her opens its screen.
+        return p.who?.id === CLERK.id ? this.list('office') : this.greet(p);
+      }
       case 'map': case 'keep': return;
       case 'laws': return this.list('laws');
       case 'door': return this.say(HOMES[t.n].who ? 'Nobody opens. You do not know each other well enough yet' : 'Nobody opens', true);
@@ -1151,7 +1157,8 @@ export class Bay {
 
   private plateOf(t: Thing, b: Buyer): string {
     switch (t.kind) {
-      case 'lender': return `<b>The flight office</b><p>${esc(this.host.flight().text)}</p><u>E: choose and pay for the flight</u>`;
+      case 'office': return `<b>The flight office</b><p>${esc(this.host.flight().text)}</p><u>E: choose and pay for the flight</u>`;
+      case 'gate': return `<b>To your ship</b><p>${esc(this.host.flight().text)}</p><u>E: go aboard and undock</u>`;
       case 'hull': return hullPlate(b, t.id);
       case 'desk': return '<b>The scales</b><p>Sell what is in her hold and in your store</p><u>E: sell ore</u>';
       case 'survey': return '<b>Ground surveys</b><p>What may lie in a world\'s ground, how deep, and why</p><u>E: open</u>';
@@ -1160,7 +1167,7 @@ export class Bay {
       case 'counter': return `<b>${this.crowd.isAt('mara', 'trade-counter') ? 'Mara Voss, trader' : 'The scales'}</b><p>${this.crowd.isAt('mara', 'trade-counter') ? 'Buys ore and goods at the day\'s prices' : 'Nobody is behind the counter; the scales pay the same'}</p><u>E: ${this.crowd.isAt('mara', 'trade-counter') ? 'talk and sell' : 'sell'}</u>`;
       case 'person': {
         const p = this.crowd.people[t.id];
-        return p.who ? `<b>${esc(p.who.name)}</b><p>${esc(p.who.role)}</p><u>E: talk</u>` : '<b>Somebody of the station</b><u>E: greet</u>';
+        return p.who ? `<b>${esc(p.who.name)}</b><p>${esc(p.who.role)}</p><u>E: ${p.who.id === CLERK.id ? 'the flight office' : 'talk'}</u>` : '<b>Somebody of the station</b><u>E: greet</u>';
       }
       case 'smith': return `<b>${this.crowd.isAt('tomas', 'shop-counter') ? 'Tomas Okoro, mechanic' : 'The workshop\'s counter'}</b><p>The benches hold the parts of the ${esc(SHIPS[this.bench().id].name)}</p><u>E: ${this.crowd.isAt('tomas', 'shop-counter') ? 'talk' : b.fleet.list.filter((s) => !s.wrecked).length > 1 ? 'another of your shuttles' : 'look'}</u>`;
       case 'bed': return `<b>Your bed</b><p>It is ${hourText(stationHour(this.host.clock()))}. Bases work on while you sleep, and work you took on does not wait</p><u>E: sleep eight hours</u>`;
@@ -1224,7 +1231,7 @@ export function lampsAt(hour: number): number {
 const LIFE = T.stationLife;
 const AXIS = new THREE.Vector3(0, 0, 1), EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 /** What is looked at without a frame round it. */
-const PLAIN = new Set<Thing['kind']>(['desk', 'lender', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'books', 'stage', 'pool', 'door', 'keep']);
+const PLAIN = new Set<Thing['kind']>(['desk', 'office', 'gate', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'books', 'stage', 'pool', 'door', 'keep']);
 const pips = (have: number, of: number): string => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('')}</span>`;
 /** A ship's four strengths as bars, against the most any has as bought. */
 function bars(s: ShipSpec): string {

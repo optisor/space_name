@@ -72,6 +72,8 @@ const all: Spot[] = [
   { id: 'bay-hand', zone: 'bay', u: -13.5, v: 24.5, to: [-14.2, 26], doing: 'work' }, { id: 'bay-window', zone: 'bay', u: 13, v: 35.2, to: [13, 40], doing: 'look' },
   { id: 'bay-rack', zone: 'bay', u: -28.6, v: 9, to: [-32, 9], doing: 'look' }, { id: 'bay-crates', zone: 'bay', u: 28.2, v: 22, to: [32, 22], doing: 'work' },
   { id: 'bay-glass', zone: 'bay', u: -13.4, v: 35.2, to: [-12, 40], doing: 'look' }, { id: 'bay-talk-a', zone: 'bay', u: 18.5, v: 2.4, to: [19.4, 2.6], doing: 'stand', talk: 'bay' }, { id: 'bay-talk-b', zone: 'bay', u: 19.5, v: 2.6, to: [18.5, 2.4], doing: 'stand', talk: 'bay' },
+  // Behind the flight office's counter, facing the hall's door (flight office design).
+  { id: 'office-counter', zone: 'bay', u: 16, v: 5.8, to: [16, 0], doing: 'lean', own: 'clerk' },
   // Your crew while you are docked, along the window.
   ...[16.5, 18.6, 20.7, -16.2, -18.3].map((u, i): Spot => ({ id: `crew-${i + 1}`, zone: 'bay', u, v: 35.2, to: [u, 40], doing: 'look', own: 'crew' })),
   // Trade. Nobody stands before the board of work: you must see it.
@@ -125,6 +127,12 @@ export const PUPILS: readonly Named[] = [
 
 /** Buys in the bar what the law keeps from the trader. */
 export const DEALER: Named = { id: 'dealer', name: 'Somebody in grey', role: 'Drinks tea', hello: 'I am not here.', home: 'homes2', day: [[0, 'bar-corner']], looks: { body: 'man', cloth: 0x6b7078, trim: 0x2d333c, skin: S.tan, hair: H.grey, style: 'short', coat: true, tall: 1, age: 0.6, parts: { head: 'm:Business Man:Head', top: 'm:Business Man:Body', legs: 'm:Business Man:Legs', feet: 'm:Business Man:Feet' } } };
+
+/** Behind the flight office's counter, all day and all night: flights go at any hour. */
+export const CLERK: Named = {
+  id: 'clerk', name: 'Ada Kerr', role: 'Flight office', hello: 'Where to? Choose what flies, and we will have her ready.', home: 'homes1', day: [[0, 'office-counter']],
+  looks: { body: 'woman', cloth: 0x2a5a8a, trim: 0xd8d8d8, skin: S.brown, hair: H.black, style: 'bun', tall: 0.97, age: 0.35, parts: { head: 'w:Suit:Head', top: 'w:Suit:Body', legs: 'w:Suit:Legs', feet: 'w:Suit:Feet' } },
+};
 
 /** Those with no name to you: how many there are, and how many people in all are about at an hour, the named ones too. */
 export const OTHERS = 65;

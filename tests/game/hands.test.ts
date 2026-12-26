@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { handOf, HIRES, HURT, MOST_CREW, OWN_CREW, tradeOf } from '../../src/data/hands';
-import { NAMED, SPOTS } from '../../src/data/people';
+import { CLERK, NAMED, SPOTS } from '../../src/data/people';
 import { SHIPS } from '../../src/data/ships';
 import { TALKS } from '../../src/data/talk';
 import { TUNING as T } from '../../src/data/tuning';
@@ -193,6 +193,12 @@ describe('the crew', () => {
 });
 
 describe('at the station', () => {
+  it('the flight office’s clerk is always at the counter', () => {
+    const g = gameOf();
+    expect(guestsNow(g).list.find((x) => x.who.id === CLERK.id)?.day).toEqual([[0, 'office-counter']]);
+    expect(SPOTS.find((s) => s.id === 'office-counter')).toMatchObject({ zone: 'bay', u: 16, v: 5.8, own: 'clerk' });
+  });
+
   it('your crew stand by the window, those for hire sit in the bar, and Juno is in one place only', () => {
     const g = gameOf(), c = new Crowd(plan, 3), show = () => {
       const l = guestsNow(g);
