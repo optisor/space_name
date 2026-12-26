@@ -1,0 +1,88 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lights for the night</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}.bar button{font-size:13px;padding:6px 12px;background:#243246}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+
+.stage.pic{height:auto}.pic img,.mini.pic img{display:block;width:100%}.mini.pic{height:auto;aspect-ratio:1120/640;overflow:hidden}.mini.far img{transform:scale(2.7);transform-origin:47% 49%}
+.stage.live{height:auto;padding:26px;background:linear-gradient(#8a6410,#6a4c0c)}.stage.live canvas{position:static;display:block;width:min(100%,900px);height:auto;margin:auto;border:12px solid #2c2f36;border-radius:6px;cursor:pointer}
+.say{padding:0 16px 14px;color:#ffd27a;min-height:36px}.icons{display:flex;gap:6px;align-items:center;justify-content:center;height:100%;font:600 15px system-ui;color:#8fe9ff}.icons img{width:64px;height:64px}.icons b{font-size:30px}
+
+.types{display:flex;flex-wrap:wrap;gap:12px;padding:0 16px 18px}.types div{width:150px;background:#0f141c;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center;font-weight:600;font-size:13.5px}.types img{width:110px;height:110px;object-fit:contain}
+.lanes{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 16px}.lane{background:#0f141c;border:1px solid var(--line);border-radius:10px;overflow:hidden}.lane h3{margin:0;padding:10px 14px 0;font-size:15px}.lane canvas{display:block;width:100%}
+</style><style>.mini.film{height:auto;aspect-ratio:880/496;overflow:hidden}.film img,.film canvas{position:static;display:block;width:100%;height:auto}</style><style>.shot{position:relative;aspect-ratio:880/496;overflow:hidden;border-radius:6px;background:#000}.shot img{display:block;width:100%;height:100%;object-fit:cover}.shot span{position:absolute;left:10px;top:8px;background:#000b;border-radius:6px;padding:2px 9px;font:600 13px system-ui}
+.key{position:absolute;right:16px;bottom:14px;width:54px;height:54px;border-radius:10px;background:#e6edf3;color:#0d1117;display:grid;place-items:center;font:800 26px system-ui;box-shadow:0 6px 0 #8b97a6;transition:transform .08s,box-shadow .08s}.key.hit{transform:translateY(5px);box-shadow:0 1px 0 #8b97a6;background:#7ff3ff}
+.col{display:grid;gap:8px;padding:4px 12px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:4px 12px}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 16px}
+.icon{position:absolute;right:8px;bottom:6px;font:600 12px system-ui;background:#000b;border-radius:6px;padding:2px 8px}</style></head><body>
+<header><h1>Lights for the night</h1><p>Landing lights for the lander, and a lamp on every helmet. The pictures were taken in the game at night with trial lights. After landing the lander’s lights stay on in the dark, so you can find your way back to it.</p></header>
+<main><section class="step wide"><h2>Landing at night</h2><div class="two"><div class="shot"><img data-film="none0|0.8,none1|0.3,none2|0.3,none3|0.3,none4|0.3,none5|0.3,none6|0.3,none7|1.2" src="lights/none0.jpg"><span>Now</span></div><div class="shot"><img data-film="both0|0.8,both1|0.22,both2|0.22,both3|0.22,both4|0.22,both5|0.22,both6|0.22,both7|0.22,both8|0.22,both9|0.22,both10|0.22,both11|0.22,both12|0.22,both13|1.6" src="lights/both0.jpg"><span>With lights</span></div></div></section></main>
+<script>
+const BOARD = 'lights', main = document.querySelector('main'), PICS = {};
+const QUESTIONS = [{"q": "What should the lander’s lights light up?", "opts": [{"t": "A: The ground under it", "d": "Four lamps between the legs. You see where the feet will stand, but only from the outside view: from the pilot’s seat it stays dark.", "m": "<div class=\"col\"><div class=\"shot\"><img data-film=\"down0|0.8,down1|0.22,down2|0.22,down3|0.22,down4|0.22,down5|0.22,down6|0.22,down7|0.22,down8|0.22,down9|0.22,down10|0.22,down11|0.22,down12|0.22,down13|1.6\" src=\"lights/down0.jpg\"><span>Coming down</span></div><div class=\"shot\"><img src=\"lights/seat-down.jpg\"><span>From the pilot’s seat</span></div></div>"}, {"t": "B: Under it, and ahead", "d": "The same, and a beam forward and down, so you also see rocks and slopes from the pilot’s seat. (My suggestion.)", "m": "<div class=\"col\"><div class=\"shot\"><img data-film=\"both0|0.8,both1|0.22,both2|0.22,both3|0.22,both4|0.22,both5|0.22,both6|0.22,both7|0.22,both8|0.22,both9|0.22,both10|0.22,both11|0.22,both12|0.22,both13|1.6\" src=\"lights/both0.jpg\"><span>Coming down</span></div><div class=\"shot\"><img src=\"lights/seat-both.jpg\"><span>From the pilot’s seat</span></div></div>"}]}, {"q": "How far should the lamp on each helmet reach?", "opts": [{"t": "A: Every helmet has one, better helmets reach farther", "d": "The Basic helmet gets a short lamp; the other two stay as they are now. Paying for a better helmet still gives you something. (My suggestion.)", "m": "<div class=\"three\"><div class=\"shot\"><img src=\"lights/reach8.jpg\"><span>Basic · 8 m</span></div><div class=\"shot\"><img src=\"lights/reach15.jpg\"><span>Lamp · 15 m</span></div><div class=\"shot\"><img src=\"lights/reach30.jpg\"><span>Survey · 30 m</span></div></div>"}, {"t": "B: The same strong lamp on every helmet", "d": "All three reach 30 m. The Lamp helmet then has nothing the Basic one lacks.", "m": "<div class=\"three\"><div class=\"shot\"><img src=\"lights/reach30.jpg\"><span>Basic · 30 m</span></div><div class=\"shot\"><img src=\"lights/reach30.jpg\"><span>Lamp · 30 m</span></div><div class=\"shot\"><img src=\"lights/reach30.jpg\"><span>Survey · 30 m</span></div></div>"}]}, {"q": "How do the lights go on? (the helmet’s and the lander’s)", "opts": [{"t": "A: By themselves in the dark", "d": "On when it gets dark or you go underground, off in daylight. Nothing to press.", "m": "<div class=\"col\"><div class=\"shot\"><img data-film=\"dusk0|0.8,dusk1|0.35,dusk2|0.35,dusk3|0.35,dusk4|0.35,dusk5|0.35,dusk6|0.35,dusk7|0.35,dusk8|0.35,dusk9|0.35,dusk10|0.35,dusk11|1.6\" src=\"lights/dusk0.jpg\"><span>The sun goes down</span></div></div>"}, {"t": "B: With the L key", "d": "Only when you press it: the helmet’s on foot, the lander’s when you fly.", "m": "<div class=\"col\"><div class=\"shot\"><img data-film=\"reach0|1.4,reach15|1.8|k,reach0|1.2|k,reach15|1.8|k\" src=\"lights/reach0.jpg\"><div class=\"key\">L</div></div></div>"}, {"t": "C: By themselves, and L switches them", "d": "They go on in the dark, and L turns them off or on whenever you like. (My suggestion.)", "m": "<div class=\"col\"><div class=\"shot\"><img data-film=\"dusk0|0.8,dusk1|0.35,dusk2|0.35,dusk3|0.35,dusk4|0.35,dusk5|0.35,dusk6|0.35,dusk7|0.35,dusk8|0.35,dusk9|0.35,dusk10|0.35,dusk11|1.6,reach0|1.4|k,reach15|1.6|k\" src=\"lights/dusk0.jpg\"><div class=\"key\">L</div></div></div>"}]}];
+const pic = (n) => PICS[n] ?? (PICS[n] = Object.assign(new Image(), { src: 'lights/' + n + '.jpg' }));
+const FILMS = {}, reel = (k) => FILMS[k] ?? (FILMS[k] = k.split(',').map((f) => { const [n, s, key] = f.split('|'); pic(n); return { n, s: +s, key: !!key }; }));
+/** Frames one after another, each for its seconds; a frame with a key is where L is pressed. */
+function play(im, now) {
+  const r = reel(im.dataset.film); let t = now % r.reduce((a, f) => a + f.s, 0), i = 0;
+  while (i < r.length - 1 && t >= r[i].s) t -= r[i++].s;
+  const p = pic(r[i].n); if (p.complete && p.naturalWidth && im.src !== p.src) im.src = p.src;
+  im.parentElement.querySelector('.key')?.classList.toggle('hit', r[i].key && t < 0.25);
+}
+(function tick() { const t = performance.now() / 1000; document.querySelectorAll('img[data-film]').forEach((i) => play(i, t)); requestAnimationFrame(tick); })();
+const picks = {}, notes = {};
+QUESTIONS.forEach((q, qi) => {
+  const el = document.createElement('section'); el.className = 'step wide q';
+  el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>${q.many ? 'Pick as many as you like.' : 'Click the one you want.'} Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3>${o.m}<p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note (optional)"></textarea>`;
+  main.appendChild(el);
+  const all = [...el.querySelectorAll('.opt')];
+  all.forEach((o, k) => { o.onclick = () => {
+    const now = picks[qi] ?? [];
+    if (!q.many || q.opts[k].alone) picks[qi] = q.many && now.includes(k) ? [] : [k];
+    else picks[qi] = now.includes(k) ? now.filter((j) => j !== k) : [...now.filter((j) => !q.opts[j].alone), k];
+    all.forEach((x2, j) => x2.classList.toggle('on', picks[qi].includes(j))); el.classList.toggle('done', picks[qi].length > 0); bar();
+  }; });
+  el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+});
+const send = document.createElement('section'); send.className = 'step wide sendbox'; send.id = 'send';
+send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+main.appendChild(send);
+const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+const letters = (a) => [...a].sort().map((k) => String.fromCharCode(65 + k)).join('');
+function bar() {
+  const n = QUESTIONS.filter((q, i) => picks[i]?.length).length, all = n === QUESTIONS.length;
+  const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i]?.length ? letters(picks[i]) : '?'}`).join(', ');
+  send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+  send.querySelector('button').disabled = !all;
+  sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+}
+bar();
+send.querySelector('button').onclick = async () => {
+  const st = send.querySelector('.st');
+  const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letters(picks[i]), choice: picks[i].map((k) => q.opts[k].t).join(' + '), note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+  const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+  try {
+    const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    st.textContent = 'Sent. You can close this page.'; st.className = 'st ok';
+  } catch {
+    try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+    catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+    st.className = 'st warn';
+  }
+};
+</script></body></html>
