@@ -86,24 +86,25 @@ export class Voyage {
     this.rest();
   }
 
-  /** She was made better at the station: a bigger tank is full. */
+  /** She was made better at the station, or is another: her tank keeps what it has, no more than it takes. */
   fit(frame: HerFrame): void {
     this.frame = frame;
-    if (this.mode === 'dock') this.fuel = this.safe.fuel = frame.tank;
+    this.fuel = Math.min(this.fuel, frame.tank);
+    if (this.mode === 'dock') this.safe.fuel = this.fuel;
   }
 
   get station(): Body {
     return bodyOf(this.bodies, STATION_ID)!;
   }
   get weight(): number {
-    return V.dry + this.cargo() + this.fuel;
+    return this.frame.dry + this.cargo() + this.fuel;
   }
   /** km/s² the engine gives now, and km/s the tank is still good for. */
   get push(): number {
     return accel(this.weight, this.frame.push);
   }
   get reach(): number {
-    return reach(this.cargo(), this.fuel);
+    return reach(this.cargo(), this.fuel, this.frame.dry);
   }
 
   /** Puts her at the station or round a world, at rest there. */
@@ -111,7 +112,6 @@ export class Voyage {
     this.at = bodyOf(this.bodies, id) ?? this.station;
     this.mode = this.at.R ? 'orbit' : 'dock';
     this.target = this.at.R ? this.station : this.target === this.at ? bodyOf(this.bodies, 'moon-1001')! : this.target;
-    if (!this.at.R) this.fuel = this.frame.tank;
     this.tug = null;
     this.safe = { at: this.at.id, fuel: this.fuel };
     this.rest();
@@ -467,7 +467,7 @@ export class Voyage {
     this.flipping = false;
     this.quiet();
     this.tug = r.tug;
-    this.safe = { ...r.safe };
+    this.safe = { at: r.safe.at, fuel: Math.min(this.frame.tank, r.safe.fuel) };
     this.sinceLook = Infinity;
     // One left a moment ago still lets her go.
     this.left.clear();

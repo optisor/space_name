@@ -173,6 +173,35 @@ which of them you go on. The old saves are kept beside the new one.
 a story that goes on from visit to visit. In the bar you can hire a crew, each good at something; who goes down is chosen on
 the mothership's screen. The clinic mends whoever came back hurt.
 
+**The lender.** A journey starts with the mothership and the basic lander leased to own: 490 cr a trip (392 for her,
+98 for the lander) for 6 trips, about 5 hours of play. A trip runs from undocking to docking again; turning straight back
+is no trip. On each docking from a trip the lender draws up the bill: the fees, her fuel (the station fills her tank, at
+0.45 cr a tonne), lander fuel in tanks kept aboard her (19 cr a tank, topped up to 3), damage to a rented craft, 5%
+interest on any debt and a quarter of the debt back. The lender's desk stands by the bay door, the bill is also in the
+station list, and its next sum is in the corner on the planet and in the cockpit. Undocking opens the bill: pay with
+money, sell cargo at the day's price for the rest, ask for less fuel or fewer tanks, or go without paying. What is not
+paid becomes debt and a miss; after a miss the lender takes cargo at 60% of the price at the next dock, and three misses
+in a row lose her and end the journey. With no open bill, her fuel and lander tanks are bought there for cash.
+
+Every shuttle in the bay has three terms on its plate: rent (1) by the trip, lease to own (2) over 10 trips at 1.3 times
+the price, or buy (3); a leased one can be bought out at its price, a rented one handed back. Damage to a rented craft
+is billed when it happens (a bent leg 5% of its price, a wreck a third, and the wreck goes back); parts cannot be
+fitted to it.
+
+| Craft | Rent a trip | Lease to own | Price |
+|---|---|---|---|
+| Basic lander | 150 cr | 260 cr × 10 | 2,000 cr |
+| Scout | 250 cr | 429 cr × 10 | 3,300 cr |
+| Crew ship | 400 cr | 689 cr × 10 | 5,300 cr |
+| Hauler | 610 cr | 1,040 cr × 10 | 8,000 cr |
+| Mothership | 1,830 cr | 2,600 cr × 12 | 24,000 cr |
+| Freighter (twice the hold, a bigger tank, 3 places) | 4,120 cr | 4,680 cr × 15 | 54,000 cr |
+| Carrier (5 places) | 6,410 cr | 7,280 cr × 15 | 84,000 cr |
+
+The bigger motherships stand on three plinths by the window, drawn as the present one, larger; take one with keys 1 to 3
+and yours goes back. An owned one counts toward the new one for half its price, but never more than was paid into her;
+her steps stay yours on any hull. The design is in [docs/design/leasing.md](docs/design/leasing.md).
+
 **Ground surveys** are sold at a screen in the station's library, for each world: low (50 m, 250 cr), middle (150 m, 1,200 cr), and deep and full
 (500 m, 5,000 cr, with areas on the map to begin in). They say what is suspected, how deep, how likely and why; they can be
 wrong and can miss things. What you dig sharpens them. Read them again in orbit or from the pause menu. After making a new
@@ -207,7 +236,7 @@ design is in [docs/design/ship-jets.md](docs/design/ship-jets.md).
 | ← →, Space C | Slide left and right, up and down |
 | Q E | Roll |
 | F | She turns herself tail-first, nose on the orange brake cross; then hold W to brake hard. A turn key takes over |
-| P, O | The autopilot flies her to the target: P fast, O saving fuel (half the speed). Any flying key, G, or the same key again takes her back. Bought at the station for 12,000 cr |
+| P, O | The autopilot flies her to the target: P fast, O saving fuel (half the speed). Any flying key, G, or the same key again takes her back. Bought at the station for 7,200 cr |
 | Tab, V, T, G | Next target, outside view, faster time, call the station's tug |
 | R | Just after undocking or leaving orbit: dock again, or go back into orbit (also a button in the window). She must be slower than the dock or that orbit allows (the station: 100 m/s) and not yet far off |
 
@@ -305,7 +334,8 @@ is in [docs/design/flight-guide.md](docs/design/flight-guide.md).
   The place where a base's first lander stood is marked with a ring; set down within 3 m of its middle and the loading
   port meets your belts again. After a wreck you walk out, unless it hit at over 10 m/s, and another lander comes down;
   the cargo lies round the wreck. The design is in [docs/design/flight.md](docs/design/flight.md).
-- **Fuel.** Docking fills the tank. On the ground a **fuel maker** (one in the kit, Machines) makes it from water and power
+- **Fuel.** The lander fills from the tanks kept aboard the mothership when it leaves a planet and when she undocks;
+  without the fuel to land it will not go down. On the ground a **fuel maker** (one in the kit, Machines) makes it from water and power
   into its own 400 kg tank, and its hose fills a ship standing within 15 m. Without enough fuel to get up, press F in the
   cockpit to call the mothership: 20 minutes later a canister lands within 100 m, marked by a green arrow. Fetch it with E
   and board; it holds enough for the way up.

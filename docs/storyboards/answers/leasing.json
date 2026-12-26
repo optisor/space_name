@@ -1,0 +1,49 @@
+{
+  "board": "leasing",
+  "answers": [
+    {
+      "question": "How do you pay the lease?",
+      "pick": "C",
+      "choice": "C: A bill at the station",
+      "note": "every time you are back you pay the bill at the station before you can start the next trip, you also, need to buy fuel for the mothership and lander"
+    },
+    {
+      "question": "If you can't pay:",
+      "pick": "A",
+      "choice": "A: Debt grows, then they take the ship",
+      "note": "they reposes the cargo at below marker rates , if this keeps going you loose the game"
+    },
+    {
+      "question": "Leasing bigger shuttles:",
+      "pick": "A",
+      "choice": "A: Rent by the day",
+      "note": "Everything rent is per trip, there is a lease to own. but the prices need to be such that it takes a significant effort to buy the lander or the mothership + any damage you need to cover if it is rented. "
+    },
+    {
+      "question": "Buying out a leased ship:",
+      "pick": "B",
+      "choice": "B: Pay the full price",
+      "note": ""
+    },
+    {
+      "question": "Which crafts can be leased or bought?",
+      "pick": "B",
+      "choice": "B: Shuttles and bigger motherships",
+      "note": ""
+    },
+    {
+      "question": "How long to pay off the start?",
+      "pick": "B",
+      "choice": "B: Medium",
+      "note": "i dont know what that mean "
+    },
+    {
+      "question": "Your journey now:",
+      "pick": "A",
+      "choice": "A: Starts owing too",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-26T10:54:21.272Z"
+}

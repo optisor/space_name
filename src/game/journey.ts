@@ -1,5 +1,6 @@
 import { TUNING as T } from '../data/tuning';
 import { BUILD_KINDS } from '../data/modules';
+import { isHullId, type HullId } from '../data/ships';
 import { ARM_IDS, ARM_PRICES, HER_PART_IDS, HER_PARTS, NO_ARMS, NO_KIT, NO_STEPS, SMALL_KIT, type ArmSteps, type HerSteps, type Kit } from '../data/prices';
 import type { DecorState } from '../decor/state';
 import type { SavedDrop } from '../voxel/drops';
@@ -15,6 +16,7 @@ import { Gear } from './gear';
 import { Surveys } from './groundSurvey';
 import type { SavedGroundItem } from './groundItems';
 import { orbitsFrom, orbitsJSON, type Orbits } from './launcher';
+import { Lender } from './lender';
 import { Market } from './market';
 import { Mule } from './mule';
 import { MAX_MULE_JETS, MULE_JETS_FITTED } from './muleJets';
@@ -61,11 +63,15 @@ export interface JourneyRecord {
   station: Cargo;
   /** Money, and what the station pays. */
   market: Market;
+  /** The lender: contracts, the open bill, debt (leasing design); unsigned in a journey from before leasing. */
+  lender: Lender;
   /** Your shuttles; one basic lander in a journey from before there were more. */
   fleet: Fleet;
   /** Machines to build with, anywhere; the steps bought for the mothership; and the jets of your mules. */
   stock: Kit;
   her: HerSteps;
+  /** Which mothership she is (leasing design); the present one in a journey from before. */
+  hull: HullId;
   jets: number;
   /** What was bought for each type of machine's arms; nothing in a journey from before there was any. */
   arms: ArmSteps;
@@ -139,13 +145,16 @@ function armSteps(j: unknown): ArmSteps {
 
 export function encodeJourney(r: JourneyRecord): Uint8Array {
   return text({
-    ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), market: r.market.toJSON(), fleet: r.fleet.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
+    ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), market: r.market.toJSON(), lender: r.lender.toJSON(), fleet: r.fleet.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
     orbits: orbitsJSON(r.orbits), contracts: r.contracts.toJSON(), memory: r.memory.toJSON(), surveys: r.surveys.toJSON(), oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
   });
 }
 
 /** Whether a journey was saved before losing was final (ships and money design): it is copied aside once. */
 export const beforeShips = (bytes: Uint8Array): boolean => read(bytes).fleet === undefined;
+
+/** Whether a journey was saved before leasing (leasing design): it is copied aside once. */
+export const beforeLease = (bytes: Uint8Array): boolean => read(bytes).lender === undefined;
 
 /** Rebuilds a journey, checking every field; throws 'Journey is corrupt' on anything wrong. */
 export function decodeJourney(bytes: Uint8Array): JourneyRecord {
@@ -161,16 +170,20 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
       stores: Cargo.fromJSON(o.stores), hold: Cargo.fromJSON(o.hold), locker: Cargo.fromJSON(o.locker), oxygen: Oxygen.fromJSON(o.oxygen),
       shipAir: ShipAir.fromJSON(o.shipAir), ship: ShipState.fromJSON(o.ship), chargeSize,
       voyage: o.voyage == null ? null : voyageRecord(o.voyage), station: o.station === undefined ? new Cargo(Infinity) : Cargo.fromJSON(o.station),
-      market, surveys: Surveys.fromJSON(o.surveys, Math.floor(market.start * 1000 + clock)),
+      market, lender: o.lender === undefined ? Lender.present(o.voyage == null ? o.planet !== null : (o.voyage as { mode?: unknown }).mode !== 'dock') : Lender.fromJSON(o.lender),
+      surveys: Surveys.fromJSON(o.surveys, Math.floor(market.start * 1000 + clock)),
       fleet: o.fleet === undefined ? Fleet.start() : Fleet.fromJSON(o.fleet), 
       stock: o.stock === undefined ? SMALL_KIT() : counts(o.stock, BUILD_KINDS, NO_KIT(), () => 1e6),
       her: o.her === undefined ? NO_STEPS() : counts(o.her, HER_PART_IDS, NO_STEPS(), (k) => HER_PARTS[k].cost.length),
+      hull: o.hull === undefined ? 'standard' : isHullId(o.hull) ? o.hull : (() => { throw new Error('hull'); })(),
       arms: armSteps(o.arms), orbits: orbitsFrom(o.orbits),
       jets: o.jets === undefined ? MULE_JETS_FITTED : Math.min(MAX_MULE_JETS, Math.max(0, Math.round(num(o.jets)))), ended: typeof o.ended === 'string' ? o.ended : null, contracts: Contracts.fromJSON(o.contracts), memory: Memory.fromJSON(o.memory),
     };
     // Every pack an item refers to is owned, and is in one place.
     const owned = new Set(r.gear.packs.map((p) => p.id));
     for (const id of [...r.crew.kits.flatMap((k) => k.packIds()), ...[r.stores, r.station, r.hold, r.locker].flatMap(packIdsIn)]) if (!owned.delete(id)) throw new Error('packs');
+    // Every shuttle the lender holds is one of yours.
+    for (const k of r.lender.contracts) for (const p of k.parts) if (p.craft.kind === 'shuttle' && !r.fleet.get(p.craft.n)) throw new Error('lender');
     return r;
   } catch (e) {
     throw new Error(`Journey is corrupt: ${(e as Error).message}`);

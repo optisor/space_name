@@ -1,17 +1,21 @@
 import type { ItemId } from '../data/items';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { ARM_IDS, type ArmId, type ArmStep, type HerPart } from '../data/prices';
-import { AUTO_AT, hullRadiusAt, SHIP_IDS, SHIPS, type PartId, type ShipId } from '../data/ships';
+import { AUTO_AT, HULL_IDS, HULLS, hullRadiusAt, SHIP_IDS, SHIPS, type HullId, type PartId, type ShipId } from '../data/ships';
 import type { Shuttle } from './fleet';
 
 /** Something in the bay to walk up to and look at; a part of a shuttle of yours, or (`part` null) all of it. */
 export type Thing =
   | { kind: 'sale'; id: ShipId } | { kind: 'mine'; n: number; part: PartId | null } | { kind: 'item'; id: ItemId } | { kind: 'machine'; id: BuildKind }
   | { kind: 'jets' } | { kind: 'arm'; id: ArmId; what: keyof ArmStep } | { kind: 'her'; part: HerPart }
+  /** Another mothership, on its plinth at the window (leasing design). */
+  | { kind: 'hull'; id: HullId }
   /** The scales in the trading post, where ore is sold. */
   | { kind: 'desk' }
   /** The library's screen that sells ground surveys (survey design). */
   | { kind: 'survey' }
+  /** The lender's desk in the bay (leasing design). */
+  | { kind: 'lender' }
   /** In the trading post: a place of the board of work, or one for work you have taken on (contracts design). */
   | { kind: 'card'; slot: number } | { kind: 'job'; n: number }
   /** The door of the shuttle that flies, the way out on foot (station design). */
@@ -41,6 +45,9 @@ export const RACK_AT = { x: -HALL.x + 0.6, z: 1.5, step: 1.5, y: [0.35, 1.15, 1.
 export const CRATES_AT = { x: HALL.x - 1.1, z: -12, step: 2.5, y: [0.3, 2.35], size: 1.7 } as const;
 export const HER_AT: Readonly<Record<HerPart, number>> = { hold: -9, tank: -3, engine: 3, bay: 9, autopilot: 15 };
 export const HER_Z = -18.2;
+/** Her hulls on plinths at the window (leasing design), left of her parts and right of them. */
+export const HULLS_AT: Readonly<Record<HullId, number>> = { standard: -19, freighter: 21, carrier: 26.5 };
+export const HULL_Z = HER_Z + 1.6;
 export const MULE_AT = { x: -25, z: -13.5 } as const;
 /** The arms on their shelf along the left wall, behind the mule (arm upgrades design): a column for each type, its two upgrades under it. */
 export const ARMS_AT = { x: -HALL.x + 0.75, z: -9.9, step: 1.5, shelf: 1.55, y: { next: 1.27, speed: 0.8 } } as const;
@@ -67,6 +74,9 @@ export function partBoxes(id: ShipId): { part: PartId; lo: P; hi: P }[] {
   put('autopilot', Math.sin(AUTO_AT.round) * ar, ay, Math.cos(AUTO_AT.round) * ar, 0.3, S.height * 0.045);
   return out;
 }
+
+/** The lender's desk, by the hall's door: you pass it on the way to your ship (leasing design). */
+export const LENDER_AT = { x: 16, z: 12.5 } as const;
 
 /** The hall as it is with these shuttles of yours, those that fly first. */
 export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
@@ -109,6 +119,12 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
     targets.push({ thing: { kind: 'her', part }, ...box(HER_AT[part], 1.3, HER_Z, 1, 1.3, 1), reach: 6 });
     posts.push({ x: HER_AT[part], z: HER_Z, r: 1 });
   }
+  for (const id of HULL_IDS) {
+    // The model on the plinth is longer than it, at head height: both are as wide as the model.
+    const size = HULLS[id].size, half = size * 1.5 + 0.1, tall = 1.1 + size * 1.4, x = HULLS_AT[id];
+    targets.push({ thing: { kind: 'hull', id }, ...box(x, tall / 2, HULL_Z, half, tall / 2, 1), reach: 6 });
+    rects.push({ x0: x - half, x1: x + half, z0: HULL_Z - 0.8, z1: HULL_Z + 0.95 });
+  }
   ARM_IDS.forEach((id, i) => {
     // The model on the shelf counts as the first of the two.
     const z = ARMS_AT.z + i * ARMS_AT.step, half = ARMS_AT.step * 0.48;
@@ -116,6 +132,8 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
     targets.push({ thing: { kind: 'arm', id, what: 'speed' }, lo: [ARMS_AT.x - 0.45, 0.55, z - half], hi: [ARMS_AT.x + 0.47, 1.03, z + half], reach: 5 });
   });
   targets.push({ thing: { kind: 'jets' }, ...box(MULE_AT.x, 0.8, MULE_AT.z, 1, 0.9, 1.6), reach: 6 });
+  targets.push({ thing: { kind: 'lender' }, ...box(LENDER_AT.x, 1.1, LENDER_AT.z, 1.3, 1.1, 0.6), reach: 6 });
+  rects.push({ x0: LENDER_AT.x - 1.3, x1: LENDER_AT.x + 1.3, z0: LENDER_AT.z - 0.6, z1: LENDER_AT.z + 0.6 });
   return { ships, targets, rects, posts, out: out ?? null };
 }
 

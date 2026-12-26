@@ -3,6 +3,7 @@ import './game/game.css';
 import type { Looks } from './data/people';
 import { handOf, TRADES } from './data/hands';
 import { TALKS } from './data/talk';
+import { typeOf } from './viewer/model';
 import { facePictures, type FacePictures } from './game/faces';
 import { Talk } from './game/talk';
 import { STORY_IDS } from './data/stories';
@@ -11,6 +12,8 @@ import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
 import { MAX_MULE_JETS } from './game/muleJets';
+import { billFirst, BillScreen } from './game/billScreen';
+import { billLine } from './game/lender';
 import { Bay, type CardDeeds, type ListKind } from './game/bay';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
@@ -121,7 +124,8 @@ try {
   space = new SpaceGame(app, {
     voyage: () => session.mothership, cargo: () => session.loads.stores.kg() / 1000, save: () => session.saveNow(),
     shuttle: () => session.fleet.flying,
-    arrived: (at, how) => (at.R ? void mothership(at.type === 'asteroid' ? 'She lies still beside the asteroid' : `She circles ${at.name}`) : station(how === 'tug' ? 'The tug brought her home. The tank is full' : 'The tank is full again')),
+    bill: () => billLine(session.lender, false),
+    arrived: (at, how) => (at.R ? void mothership(at.type === 'asteroid' ? 'She lies still beside the asteroid' : `She circles ${at.name}`) : station(how === 'tug' ? 'The tug brought her home' : '')),
     lost, pause: () => {
       space?.hold(true);
       pauseMenu.open();
@@ -408,11 +412,14 @@ function behind(): void {
 function station(note: string): void {
   behind();
   session.atStation();
+  // The end of a trip, however she came: by herself, towed, or a reload that saved her coming in (leasing design).
+  const bill = session.docked();
+  if (session.isOver) return;
   const rent = session.life(planetIds).rentNews();
-  note = [note, session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
+  note = [bill.text, note, session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
   try {
     bay ??= new Bay(app, {
-      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
+      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), bill: () => billLine(session.lender, true), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
       clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
       talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => guestsNow(session.talking(planetIds)), said: () => session.saveNow(),
       wall: () => ({ stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
@@ -423,7 +430,7 @@ function station(note: string): void {
     menu.hidden = true;
     space?.hide();
     session.scene.covered = true;
-    bay.enter('ship', note);
+    bay.enter('ship', note, bill.warn);
   } catch (err) {
     console.warn(`The bay could not be drawn: ${errText(err)}`);
     bay?.close();
@@ -435,11 +442,16 @@ function station(note: string): void {
 }
 
 let bay: Bay | null = null;
+// Also told when a journey is taken up.
+session.onHull = (size) => {
+  space?.view.setHull(size);
+  bay?.setHull(size);
+};
 /** Closes the list that is open over the station, and you walk on. */
 let walkOn: ((board?: boolean) => void) | null = null;
 /** Over the station as you stand in it: all there is to do while docked, or what the trader buys. */
 function quickList(what: ListKind, note = ''): void {
-  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, laws: session.laws, rent: () => session.life(planetIds).rentADay };
+  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, laws: session.laws, rent: () => session.life(planetIds).rentADay, bill: () => billLine(session.lender, true) };
   walkOn = bay && ((board = false) => {
     walkOn = null;
     menu.hidden = true;
@@ -447,6 +459,11 @@ function quickList(what: ListKind, note = ''): void {
     if (board) bay?.enter('board');
     else bay?.resume();
   });
+  if (what === 'bill') {
+    // Taken now: the bill screen puts its own way back in `walkOn`.
+    const resume = walkOn;
+    return openBill(() => (resume ? resume() : quickList('all')));
+  }
   if (what === 'survey') {
     const s = new SurveyScreen(menu, { ...surveyHost(planetIds.filter((id) => groundOf(id))), buy: (w, d) => session.buySurvey(w, d) });
     s.onBack = () => (walkOn ? walkOn() : quickList('all'));
@@ -483,6 +500,7 @@ function quickList(what: ListKind, note = ''): void {
   s.onBay = (board) => walkOn?.(board);
   s.onSurvey = () => quickList('survey');
   s.onLaws = () => quickList('laws');
+  s.onBill = () => quickList('bill');
 }
 /** A card of the board, opened in the trading post: what it asks, and whether you want it. */
 function openContract(f: CardFace, does: CardDeeds): void {
@@ -521,8 +539,45 @@ window.addEventListener('keydown', (e) => {
   walkOn();
 });
 
-/** The keys fly her, from the dock, out of orbit, or on from where she was. */
+/** The keys fly her. From the dock, the lender's bill comes first while it is due, or her tank or the lander tanks have room; you can always go (leasing design). */
 async function fly(): Promise<void> {
+  if (space && session.mothership.mode === 'dock') {
+    const y = session.mothership;
+    if (billFirst(session.lender.due, { fuel: y.fuel, tank: y.frame.tank }, session.lender.landerKg)) return openBill(() => (bay ? bay.enter('ship') : quickList('all')));
+    session.undock();
+  }
+  await flyOff();
+}
+
+/** The lender's bill over the station; `back`: where Back goes. Going from it undocks, paid or not. */
+function openBill(back: () => void): void {
+  behind();
+  menu.hidden = false;
+  const s = new BillScreen(menu, {
+    lender: session.lender, market: session.market, her: () => ({ fuel: session.mothership.fuel, tank: session.mothership.frame.tank }), worth: () => session.billWorth(),
+    pay: (sell) => session.payBill(sell), fuel: (t) => session.billFuel(t), buy: (t) => session.buyFuel(t), tanks: (n) => session.billTanks(n), buyTanks: (n) => session.buyTanks(n),
+  });
+  walkOn = s.onBack = () => {
+    walkOn = null;
+    menu.hidden = true;
+    menu.classList.remove('clear');
+    // In the bay her picture goes again, as it does on docking: left up, it would cover the bay.
+    if (bay) {
+      space?.hide();
+      session.scene.covered = true;
+    }
+    back();
+  };
+  s.onGo = () => {
+    walkOn = null;
+    bay?.close();
+    session.undock();
+    void flyOff();
+  };
+}
+
+/** The keys fly her, from the dock, out of orbit, or on from where she was. */
+async function flyOff(): Promise<void> {
   if (!space) return ask('Space could not be drawn', 'This browser gave the game no second picture, and the mothership cannot be flown without it. Reload the page to try again.', [['Back', '', () => void title()]]);
   const token = ++loadToken;
   pauseMenu.close();
@@ -592,6 +647,9 @@ async function openPlanet(id: string, to: { x: number; z: number; stand?: boolea
   try {
     const { p, bytes } = await readPlanet(id);
     if (token !== loadToken) return;
+    // A way down to another world: not without the fuel to land.
+    const no = to && !to.stand ? session.descentRefusal(typeOf(p).gravity) : null;
+    if (no) return void mothership(no);
     await p.volume.loadAll((done, total) => {
       if (token === loadToken) $('progress').textContent = `Unpacking the underground… ${Math.round((done / total) * 100)}%`;
     });

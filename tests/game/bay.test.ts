@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ITEM_PRICES } from '../../src/data/prices';
 import { BUILD_KINDS } from '../../src/data/modules';
-import { PART_IDS, SHIP_IDS } from '../../src/data/ships';
-import { DOOR, HALL, lookedAt, markOn, planBay, RACK, stepIn, type Target } from '../../src/game/bayPlan';
+import { HULL_IDS, HULLS, PART_IDS, SHIP_IDS } from '../../src/data/ships';
+import { DOOR, HALL, LENDER_AT, lookedAt, markOn, planBay, RACK, stepIn, type Target } from '../../src/game/bayPlan';
+import { shuttleSign } from '../../src/game/bay';
 import { Fleet } from '../../src/game/fleet';
 import { Market } from '../../src/game/market';
 
@@ -30,6 +31,37 @@ function canSee(plan: ReturnType<typeof planBay>, t: Target): boolean {
 }
 
 describe('the bay', () => {
+  it('has the lender’s desk by the door, clear of the ships, which takes you to the bill', () => {
+    const plan = planBay(fleetOfAll().list), desk = plan.targets.filter((t) => t.thing.kind === 'lender');
+    expect(desk).toHaveLength(1);
+    const [t] = desk, mid = (i: number) => (t.lo[i] + t.hi[i]) / 2;
+    expect(Math.hypot(mid(0) - LENDER_AT.x, mid(2) - LENDER_AT.z)).toBeLessThan(0.5);
+    expect(Math.hypot(mid(0) - DOOR.x, mid(2) - DOOR.z)).toBeLessThan(20);
+    for (const p of plan.posts) expect(Math.hypot(p.x - LENDER_AT.x, p.z - LENDER_AT.z)).toBeGreaterThan(p.r + 1.2);
+  });
+
+  it('shows her three hulls on plinths at the window, apart from her parts, the desk and the door', () => {
+    const plan = planBay(fleetOfAll().list), hulls = plan.targets.filter((t) => t.thing.kind === 'hull');
+    expect(new Set(hulls.map((t) => (t.thing as { id: string }).id))).toEqual(new Set(HULL_IDS));
+    for (const t of hulls) for (const o of plan.targets) {
+      if (o === t || !['hull', 'her', 'lender', 'jets', 'machine', 'aboard', 'sale', 'mine'].includes(o.thing.kind)) continue;
+      expect([0, 1, 2].every((i) => t.lo[i] < o.hi[i] && o.lo[i] < t.hi[i]), `${JSON.stringify(t.thing)} into ${JSON.stringify(o.thing)}`).toBe(false);
+    }
+  });
+
+  it('boxes each plinth to its hull’s size, and stops you at the whole of it', () => {
+    const plan = planBay(fleetOfAll().list);
+    for (const t of plan.targets) {
+      if (t.thing.kind !== 'hull') continue;
+      const size = HULLS[t.thing.id].size, x = (t.lo[0] + t.hi[0]) / 2, z = (t.lo[2] + t.hi[2]) / 2;
+      expect((t.hi[0] - t.lo[0]) / 2).toBeCloseTo(size * 1.5 + 0.1, 6);
+      expect(t.hi[1]).toBeCloseTo(1.1 + size * 1.4, 6);
+      // A corner of it, which a round post would have let you into.
+      expect(plan.rects.some((r) => t.lo[0] + 0.05 > r.x0 && t.lo[0] + 0.05 < r.x1 && z + 0.75 > r.z0 && z + 0.75 < r.z1)).toBe(true);
+      expect(plan.posts.some((p) => Math.hypot(p.x - x, p.z - z) < 0.1)).toBe(false);
+    }
+  });
+
   it('shows every ship, item and machine there is a price for', () => {
     const plan = planBay(fleetOfAll().list), kinds = (k: string) => plan.targets.filter((t) => t.thing.kind === k);
     expect(new Set(plan.ships.filter((s) => s.n === null).map((s) => s.id))).toEqual(new Set(SHIP_IDS));
@@ -80,5 +112,16 @@ describe('the bay', () => {
     expect(lookedAt([t], [0, 1, 0], [0, 0, -1])).toBeNull();
     expect(lookedAt([t], [0, 1, -2], [0, 0, -1])).toBe(t);
     expect(lookedAt([t], [0, 1, -2], [0, 0, 1])).toBeNull();
+  });
+});
+
+describe('the sign over a shuttle', () => {
+  it('says that it flies next and how it is held, both', () => {
+    expect(shuttleSign(false, true, 'rented')).toBe('Flies next · Rented');
+    expect(shuttleSign(false, true, 'leaseToOwn')).toBe('Flies next · Leased');
+    expect(shuttleSign(false, true, 'owned')).toBe('Flies next');
+    expect(shuttleSign(false, false, 'rented')).toBe('Rented');
+    expect(shuttleSign(false, false, 'owned')).toBe('Yours');
+    expect(shuttleSign(true, true, 'rented')).toBe('Wrecked');
   });
 });

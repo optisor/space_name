@@ -85,6 +85,8 @@ export const WEIGHTS: readonly { t: number; z: number; of?: 'cargo' | 'fuel' }[]
 ];
 
 export interface MothershipModel {
+  /** All of her in `root` but what is hung on it later: this is what her size scales. */
+  hull: THREE.Group;
   root: THREE.Group;
   /** The two cabins that turn round her for weight. */
   spin: THREE.Object3D;
@@ -95,15 +97,29 @@ export interface MothershipModel {
   jetRoot: THREE.Group;
   jets: THREE.Mesh[];
 }
+/**
+ * Her eight round tanks, m: their radius, how far from her axis their middles are, and where along it, four at each; the
+ * gold band round each, its tube and how far it lies outside the tank.
+ */
+export const TANKS = { r: 5, out: 7.2, z: [7, 18], band: { tube: 0.18, off: 0.05 } } as const;
+/** m from her axis to the outside of a tank's band: as far as she reaches sideways by her middle. */
+export const TANK_REACH = TANKS.out + TANKS.r + TANKS.band.off + TANKS.band.tube;
 /** m from her middle to the ring on her nose where the shuttle docks. */
 export const NOSE = -63.4;
+/** m from her middle to the dock on her nose, at a size. */
+export const noseOf = (size: number): number => NOSE * size;
+/** Her model at a hull's size (leasing design): everything of her but the shuttle on her nose, which is added to `root`. */
+export function sizeHer(m: MothershipModel, size: number): void {
+  m.hull.scale.setScalar(size);
+}
 
 /**
  * The mothership (space flight design, "Weight"), in metres, her nose −z: crew in front, far from the reactor at the
  * back; everything heavy lies on the axis the engine pushes along, or in pairs across it.
  */
 export function buildMothership(): MothershipModel {
-  const root = new THREE.Group(), spin = new THREE.Group(), k = new Kit(), s = new Kit();
+  const root = new THREE.Group(), spin = new THREE.Group(), k = new Kit(), s = new Kit(), body = new THREE.Group();
+  root.add(body);
   const hull = lam(0xc3c8cf), white = lam(0xdfe3e8), dark = lam(0x474e5a), truss = lam(0x808894), foil = lam(0xc8a040), red = lam(0x8a3a2c, 0x2a0a04), glow = lit(0xffd58a);
   // The dock on the nose, the bridge with its windows, and the bearing the cabins turn on.
   k.bar(1.7, 1.7, 1.4, foil, -62.7);
@@ -136,15 +152,15 @@ export function buildMothership(): MothershipModel {
       b.into(g);
       g.position.set(Math.cos(a) * 6.4, Math.sin(a) * 6.4, z);
       g.rotation.z = a;
-      root.add(g);
+      body.add(g);
       boxes[i * 2 + j] = g;
     }
   });
   // Eight round tanks.
-  for (const z of [7, 18]) for (let i = 0; i < 4; i++) {
-    const x = Math.cos((i / 4) * TAU) * 7.2, y = Math.sin((i / 4) * TAU) * 7.2;
-    k.put(new THREE.SphereGeometry(5, 24, 16), white, x, y, z);
-    k.put(new THREE.TorusGeometry(5.05, 0.18, 6, 32), foil, x, y, z);
+  for (const z of TANKS.z) for (let i = 0; i < 4; i++) {
+    const x = Math.cos((i / 4) * TAU) * TANKS.out, y = Math.sin((i / 4) * TAU) * TANKS.out;
+    k.put(new THREE.SphereGeometry(TANKS.r, 24, 16), white, x, y, z);
+    k.put(new THREE.TorusGeometry(TANKS.r + TANKS.band.off, TANKS.band.tube, 6, 32), foil, x, y, z);
   }
   // The two wings that carry the reactor's heat off, the shield before it, the reactor and the engine.
   for (const x of [-1, 1]) {
@@ -155,13 +171,13 @@ export function buildMothership(): MothershipModel {
   k.bar(2.6, 2.6, 7, foil, 47);
   k.bar(1.5, 4.2, 9.2, dark, 57.6);
   k.bar(2.1, 2.1, 4.2, foil, 51.3);
-  k.into(root);
+  k.into(body);
   s.into(spin);
-  root.add(spin);
+  body.add(spin);
   const flame = new THREE.Mesh(new THREE.ConeGeometry(3.6, 55, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0x8fdcff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
   flame.rotation.x = Math.PI / 2;
   flame.position.z = 62 + 27;
-  root.add(flame);
+  body.add(flame);
   // The small jets: narrow and bright at the nozzle, spreading and fading out, 18 m long at full.
   const jetRoot = new THREE.Group(), cone = new THREE.ConeGeometry(1.5, 18, 12, 1, true).rotateX(Math.PI).translate(0, 9, 0), up = new THREE.Vector3(0, 1, 0);
   const blue = new THREE.MeshBasicMaterial({ color: 0x8fdcff, map: jetFade(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -173,11 +189,26 @@ export function buildMothership(): MothershipModel {
     jetRoot.add(m);
     return m;
   });
-  return { root, spin, boxes, flame, jetRoot, jets };
+  return { root, hull: body, spin, boxes, flame, jetRoot, jets };
 }
 
-/** Where her middle lies against the station's when she is docked, m: her side on the arm's port. */
-export const BERTH = new THREE.Vector3(0, -119, 239);
+/** The station's model is drawn this many times its measures. */
+export const STATION_SCALE = 3.5;
+/**
+ * The port at the end of the station's arm, in the station's own measures: the middle of its ring, the ring's radius and
+ * tube, and the gold collar behind it (its radius, middle and length along the arm).
+ */
+export const PORT = { x: 0, y: -34, z: 66.2, r: 3.4, tube: 0.4, collar: { r: 3.2, z: 64, l: 4 } } as const;
+/** m between the port's ring and her tank that faces it, when she is docked. */
+const BERTH_GAP = 0.5;
+/**
+ * Where her middle lies against the station's when she is docked, at a size, m: on the port's axis, her side towards it,
+ * so far out that the tank facing the station is just clear of the ring and its collar.
+ */
+export const berthOf = (size: number, out: THREE.Vector3): THREE.Vector3 =>
+  out.set(PORT.x, PORT.y, PORT.z + PORT.tube).multiplyScalar(STATION_SCALE).setZ(out.z + BERTH_GAP + TANK_REACH * size);
+/** `berthOf` her at size 1. */
+export const BERTH: Readonly<THREE.Vector3> = berthOf(1, new THREE.Vector3());
 
 /** The station, in metres of a small one: a tower, a turning ring, wings, and the arm ships dock at. */
 export function buildStation(): { root: THREE.Group; ring: THREE.Group } {
@@ -204,8 +235,8 @@ export function buildStation(): { root: THREE.Group; ring: THREE.Group } {
   }
   k.put(new THREE.BoxGeometry(5, 5, 58), dark, 0, -34, 34);
   for (let j = 0; j < 6; j++) k.put(new THREE.BoxGeometry(5.6, 0.7, 0.7), glow, 0, -31.4, 14 + j * 9);
-  k.bar(3.2, 3.2, 4, gold, 64, 0, -34, 18);
-  k.put(new THREE.TorusGeometry(3.4, 0.4, 8, 24), blue, 0, -34, 66.2);
+  k.bar(PORT.collar.r, PORT.collar.r, PORT.collar.l, gold, PORT.collar.z, PORT.x, PORT.y, 18);
+  k.put(new THREE.TorusGeometry(PORT.r, PORT.tube, 8, 24), blue, PORT.x, PORT.y, PORT.z);
   for (const x of [-1, 1]) {
     k.put(new THREE.BoxGeometry(24, 2, 2), dark, x * 18, -34, 30);
     k.put(new THREE.CylinderGeometry(3, 3, 9, 14), hull, x * 30, -34, 30);

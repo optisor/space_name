@@ -1,6 +1,6 @@
 import type { ItemId } from './items';
 import { BUILD_KINDS, type BuildKind } from './modules';
-import { TUNING as T } from './tuning';
+import { HULL_IDS, HULLS, type HullId } from './ships';
 
 /** How many of each piece there are to build. */
 export type Kit = Record<BuildKind, number>;
@@ -49,12 +49,13 @@ export const whiteArm = (s: Readonly<ArmStep>): boolean => s.next > 0 && s.speed
 
 /** What can be bettered on the mothership, in steps (ships and money design, "The mothership"). */
 export type HerPart = 'hold' | 'tank' | 'engine' | 'bay' | 'autopilot';
+// Scaled with her own price, 40,000 to 24,000 (balance, 2026-12-26).
 export const HER_PARTS: Readonly<Record<HerPart, { name: string; about: string; cost: readonly number[] }>> = {
-  hold: { name: 'Her hold', about: '200 t more', cost: [2500, 6000, 12_000] },
-  tank: { name: 'Her tank', about: '25% more fuel', cost: [2000, 5000, 10_000] },
-  engine: { name: 'Her engine', about: '20% more push', cost: [2000, 5000, 10_000] },
-  bay: { name: 'Her bay', about: 'Room for one more shuttle', cost: [1000, 2500, 5000] },
-  autopilot: { name: 'Her autopilot', about: 'Flies her trips by herself', cost: [12_000] },
+  hold: { name: 'Her hold', about: '200 t more', cost: [1500, 3600, 7200] },
+  tank: { name: 'Her tank', about: '25% more fuel', cost: [1200, 3000, 6000] },
+  engine: { name: 'Her engine', about: '20% more push', cost: [1200, 3000, 6000] },
+  bay: { name: 'Her bay', about: 'Room for one more shuttle', cost: [600, 1500, 3000] },
+  autopilot: { name: 'Her autopilot', about: 'Flies her trips by herself', cost: [7200] },
 };
 export const HER_PART_IDS = Object.keys(HER_PARTS) as HerPart[];
 export type HerSteps = Record<HerPart, number>;
@@ -72,9 +73,15 @@ export interface HerFrame {
   places: number;
   /** She can fly her trips by herself. */
   autopilot: boolean;
+  /** t empty. */
+  dry: number;
 }
-export const herFrame = (s: Readonly<HerSteps>): HerFrame => {
-  const V = T.voyage;
-  return { hold: V.hold + 200_000 * s.hold, tank: V.fuel * (1 + 0.25 * s.tank), push: V.push * (1 + 0.2 * s.engine), places: 2 + s.bay, autopilot: s.autopilot >= 1 };
+export const herFrame = (s: Readonly<HerSteps>, hull: HullId = 'standard'): HerFrame => {
+  const H = HULLS[hull];
+  return { hold: H.hold + 200_000 * s.hold, tank: H.tank * (1 + 0.25 * s.tank), push: H.push * (1 + 0.2 * s.engine), places: H.places + s.bay, autopilot: s.autopilot >= 1, dry: H.dry };
 };
-export const HER_MOST = herFrame({ hold: 3, tank: 3, engine: 3, bay: 3, autopilot: 1 });
+const ALL_STEPS: HerSteps = { hold: 3, tank: 3, engine: 3, bay: 3, autopilot: 1 };
+/** The most of each that any hull with every step has: what a saved value may be. */
+export const HER_MOST: HerFrame = HULL_IDS.map((id) => herFrame(ALL_STEPS, id)).reduce((a, b) => ({
+  hold: Math.max(a.hold, b.hold), tank: Math.max(a.tank, b.tank), push: Math.max(a.push, b.push), places: Math.max(a.places, b.places), autopilot: true, dry: Math.max(a.dry, b.dry),
+}));

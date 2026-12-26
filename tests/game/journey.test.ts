@@ -7,7 +7,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { Voyage } from '../../src/space/voyage';
 import { packIdsIn } from '../../src/game/equipment';
 import { joinGames, oldGames } from '../../src/game/joinGames';
-import { decodeGround, decodeJourney, encodeGround, encodeJourney, siteDistance, siteEmpty, type GroundRecord } from '../../src/game/journey';
+import { beforeLease, decodeGround, decodeJourney, encodeGround, encodeJourney, siteDistance, siteEmpty, type GroundRecord } from '../../src/game/journey';
 import { fuelFromWater, loadLander, moveGoods, unloadLander, waterIn, type Aboard } from '../../src/game/mothership';
 import { allOres, renumber, STORE_ORES } from '../../src/game/oreNames';
 import { itemName } from '../../src/game/pickup';
@@ -48,6 +48,16 @@ describe('the journey and a ground as saved', () => {
 });
 
 describe('the mothership and the station as saved', () => {
+  it('keeps which mothership she is; one from before has the present one', () => {
+    const j = journeyOf();
+    expect(j.hull).toBe('standard');
+    j.hull = 'freighter';
+    expect(decodeJourney(encodeJourney(j)).hull).toBe('freighter');
+    const o = JSON.parse(new TextDecoder().decode(encodeJourney(j))) as Record<string, unknown>;
+    delete o.hull;
+    expect(decodeJourney(new TextEncoder().encode(JSON.stringify(o))).hull).toBe('standard');
+    expect(() => decodeJourney(new TextEncoder().encode(JSON.stringify({ ...o, hull: 'yacht' })))).toThrow('corrupt');
+  });
   it('comes back where she was, with what lies at the station', () => {
     const j = journeyOf(), y = new Voyage([moon.meta.id], () => 0, 500);
     y.leave();
@@ -60,6 +70,15 @@ describe('the mothership and the station as saved', () => {
     expect([z.mode, z.fuel]).toEqual(['fly', y.fuel]);
     expect(z.p.distanceTo(y.p)).toBeLessThan(1e-6);
     expect(b.station.kg()).toBe(900);
+  });
+  it('keeps the fuel she had when saved at the dock', () => {
+    const j = journeyOf(), y = new Voyage([moon.meta.id], () => 0, 500);
+    y.fuel = 120;
+    j.clock = y.time;
+    j.voyage = y.toRecord();
+    const b = decodeJourney(encodeJourney(j)), z = new Voyage([moon.meta.id], () => 0, b.clock);
+    z.load(b.voyage, b.clock, b.planet);
+    expect([z.mode, z.at.id, z.fuel]).toEqual(['dock', 'station', 120]);
   });
   it('a journey from before she flew starts at the station, or above the world it is on, and keeps stores over the limit', () => {
     const j = journeyOf();
@@ -193,6 +212,11 @@ describe('the games from before as one journey', () => {
     expect(await ds.loadRecord(DigStore.JOURNEY)).toEqual(a);
     expect(one.stores.kg()).toBeGreaterThan(0);
   });
+  it('owes nothing signed yet: a joined game with a living crew signs at its next dock', async () => {
+    const { ds } = await world(), j = await joinGames(ds, (await oldGames(ds, metaOf)).games, 0, metaOf);
+    const back = decodeJourney((await ds.loadRecord(DigStore.JOURNEY))!);
+    for (const l of [j.lender, back.lender]) expect([l.signed, l.away, l.contracts.length]).toEqual([false, true, 0]);
+  });
   it('sends a new crew when nobody is left', async () => {
     const ds = new DigStore(new MemoryKv()), r = oldRecord(0);
     while (r.crew.left > 0) r.crew.die({ x: 1, y: 2, z: 3 });
@@ -217,5 +241,28 @@ describe('money in the journey', () => {
     const bytes = new TextEncoder().encode(JSON.stringify(old)), a = decodeJourney(bytes), b = decodeJourney(bytes);
     expect(a.market.money).toBe(0);
     expect(a.market.toJSON()).toEqual(b.market.toJSON());
+  });
+});
+
+describe('the lender in the journey (leasing design)', () => {
+  it('a new journey has signed the start for her and its basic lander', () => {
+    const j = journeyOf();
+    expect(j.lender.holding({ kind: 'her' })).toBe('leaseToOwn');
+    expect(j.lender.holding({ kind: 'shuttle', n: j.fleet.flying.n })).toBe('leaseToOwn');
+    expect(decodeJourney(encodeJourney(j)).lender).toEqual(j.lender);
+  });
+  it('a journey from before leasing reads with nothing signed, and is the one copied aside', () => {
+    const o = JSON.parse(new TextDecoder().decode(encodeJourney(journeyOf()))) as Record<string, unknown>;
+    delete o.lender;
+    const old = new TextEncoder().encode(JSON.stringify(o)), j = decodeJourney(old);
+    expect([j.lender.signed, j.lender.contracts.length, beforeLease(old), beforeLease(encodeJourney(journeyOf()))]).toEqual([false, 0, true, false]);
+    // Docked at the station (no voyage, no planet): it signs after its next trip; under way, at its next dock.
+    expect(j.lender.away).toBe(false);
+    expect(decodeJourney(new TextEncoder().encode(JSON.stringify({ ...o, planet: moon.meta.id }))).lender.away).toBe(true);
+  });
+  it('refuses a lender that leases a shuttle there is not', () => {
+    const j = journeyOf();
+    j.lender.take({ kind: 'shuttle', n: 99 }, 'Hauler', 'rented', 300);
+    expect(() => decodeJourney(encodeJourney(j))).toThrow('corrupt');
   });
 });

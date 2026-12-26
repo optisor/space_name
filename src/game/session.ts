@@ -132,7 +132,9 @@ import { newJourney } from './joinGames';
 import { gather, stepLaunchers, type Orbits } from './launcher';
 import { Surveys } from './groundSurvey';
 import { Laws } from './laws';
+import { billLine, cover, Lender, TANK_KG } from './lender';
 import { eat, isFed, StationLife } from './stationLife';
+import { dockFromTrip, legCharge, LENDER_TOOK, wreckCharge } from './trips';
 import type { Grade } from '../data/surveyKinds';
 import type { CommodityId } from '../data/resources';
 import { oreSlot } from '../geology/materials';
@@ -145,12 +147,13 @@ import { ShipAir } from './shipAir';
 import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
 import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId } from '../data/prices';
-import { partCost, SHIPS, shipSpec } from '../data/ships';
+import { HULLS, partCost, SHIPS, shipSpec, tankKg as shipTankKg, type HullId } from '../data/ships';
 import { ShuttlePilot, type PilotMode } from './shuttlePilot';
-import { Fleet } from './fleet';
+import { Fleet, type Shuttle } from './fleet';
 import type { Buyer } from './shop';
 import { credits, raise } from './trade';
 import { Flying, type FlightView, type FlyingHost } from './flying';
+import { fuelToLand } from './flight';
 import { FlightView as FlightScene } from './flightView';
 import type { FlightInput, Touch } from './flight';
 import { stillSolidOf } from './stillSolid';
@@ -175,6 +178,8 @@ export interface CargoLine {
 export interface HudState {
   /** A heap of thrown-out things is looked at, at hand. */
   heap?: boolean;
+  /** The lender's line in the corner (leasing design); left out or null: none. */
+  bill?: { text: string; warn: boolean } | null;
   /** The view is close to a screen of the world: only messages show over it. */
   closeUp?: boolean;
   /** The sky chip (day and night design, 8): local time and the next sunrise or sunset; null before landing. */
@@ -344,9 +349,12 @@ export class GameSession {
   ship = new ShipState({ x: 0, y: 0, z: 0 });
   /** Your shuttles (ships and money design): `ship` is the one of them that flies. */
   fleet = Fleet.start();
+  /** The lender (leasing design). */
+  lender = new Lender();
   /** Machines to build with at any base, what was bought for the mothership, and your mules' jets. */
   stock = noMachines();
   her = NO_STEPS();
+  hull: HullId = 'standard';
   jets = 0;
   armSteps = NO_ARMS();
   /** Why the journey is over, when it is not that nobody is alive. */
@@ -917,11 +925,12 @@ export class GameSession {
     this.crew = j.crew;
     // Her hold takes no more than its limit; an older journey may have more in it, and keeps it.
     this.her = j.her;
+    this.hull = j.hull;
     this.stock = j.stock;
     this.jets = j.jets;
     this.armSteps = j.arms;
     this.orbits = j.orbits;
-    this.stores = new Cargo(herFrame(this.her).hold);
+    this.stores = new Cargo(herFrame(this.her, this.hull).hold);
     this.stores.stacks.push(...j.stores.stacks);
     this.station = j.station;
     this.market = j.market;
@@ -936,7 +945,7 @@ export class GameSession {
     this.memory = j.memory;
     this.surveys = j.surveys;
     this.laws = this.market.rules = new Laws(this.memory, this.market);
-    this.ships = j.fleet.list.length;
+    this.ships = j.fleet.list.filter((s) => j.lender.holding({ kind: 'shuttle', n: s.n }) === 'owned').length;
     this.mended = j.clock;
     this.choked = 0;
     // Nobody wrote down where you had been before they remembered; where you are now is known.
@@ -953,8 +962,10 @@ export class GameSession {
     this.aboard = j.aboard;
     this.time = j.clock;
     this.planetId = j.planet;
-    this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her));
+    this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her, this.hull));
     this.voyage.load(j.voyage, j.clock, j.planet);
+    this.onHull(HULLS[this.hull].size);
+    this.lender = j.lender;
     // The lander is down there: so she is above.
     if (!this.aloft && j.planet && this.voyage.at.id !== j.planet) this.voyage.place(j.planet);
     this.over = this.crew.left <= 0 || this.ended !== null;
@@ -980,6 +991,8 @@ export class GameSession {
     if (y.mode === 'fly' || y.mode === 'arrive') this.time = y.time;
     else if (y.time < this.time) y.wait(this.time);
     else this.time = y.time;
+    // Out of the station's space: the trip counts from here (leasing design).
+    if (this.lender.near && !this.voyage.isAt(this.voyage.station)) this.lender.near = false;
     if (y.mode !== 'dock') this.memory.leave();
     else if (this.aloft && !this.over) this.life([]).rent();
     this.tend();
@@ -1000,11 +1013,98 @@ export class GameSession {
     this.saveNow();
     return null;
   }
+  /** She undocks: a trip begins, and what is unpaid of the bill becomes debt. Only from the dock. */
+  undock(): void {
+    if (this.mothership.mode !== 'dock') return;
+    if (this.lender.undock()) this.onMessage(`The bill was not paid: it is debt now. ${billLine(this.lender, false)?.text ?? ''}`, true);
+    this.lender.near = true;
+    // Tanks bought on the bill go into the shuttle before the trip.
+    this.topUp();
+    this.saveNow();
+  }
+
+  /** Docked from a trip: the lender's turn; what to say on arrival ('' when this was no trip's end), and whether it is bad news. */
+  docked(): { text: string; warn: boolean } {
+    const y = this.mothership, none = { text: '', warn: false };
+    if (y.mode !== 'dock') return none;
+    const d = dockFromTrip({ lender: this.lender, market: this.market, fleet: this.fleet, cargo: [this.stores, this.lander.hold, this.station], clock: y.time, her: { fuel: y.fuel, tank: y.frame.tank } });
+    if (!d) return none;
+    if (d.lost) {
+      this.end(LENDER_TOOK);
+      return none;
+    }
+    y.fuel = Math.min(y.frame.tank, y.fuel + d.fuel);
+    // A lease to own may have run out: that one is yours now.
+    this.countShips();
+    this.saveNow();
+    return { text: d.notes.join(' · '), warn: d.warn };
+  }
+  /** Pays the lender's bill from money, then (`sell`) from cargo at the day's price; says what came of it. */
+  payBill(sell: boolean): string {
+    const l = this.lender, m = this.market, clock = this.mothership.time;
+    let sold = 0;
+    l.pay(m);
+    if (sell && l.due > 0) {
+      sold = cover(l.due, [this.station, this.stores, this.lander.hold], m, clock);
+      this.sold(sold);
+      l.pay(m);
+    }
+    this.saveNow();
+    return l.due > 0 ? `${credits(l.due)} still to pay` : `The bill is paid${sold ? `: cargo sold for ${credits(sold)}` : ''}`;
+  }
+  /** cr all the cargo the bill may be paid with would bring now. */
+  billWorth(): number {
+    return this.market.worthOf([this.station, this.stores, this.lander.hold], this.mothership.time, STORE_ORES);
+  }
+  /** Asks the station for `t` of fuel, on top of what she had on docking; only while the bill is unpaid. */
+  billFuel(t: number): void {
+    const b = this.lender.bill;
+    if (!b || b.paid > 0) return;
+    this.voyage.fuel = Math.min(this.voyage.frame.tank, b.fuel.had + this.lender.setFuel(t));
+    this.saveNow();
+  }
+  /**
+   * Buys `t` of fuel for cash at the dock, no more than her tank takes and your money pays; not while a bill with nothing
+   * paid on it can ask for it instead. No trip and no bill. Returns what to say.
+   */
+  buyFuel(t: number): string {
+    const y = this.mothership, m = this.market, b = this.lender.bill;
+    if (y.mode !== 'dock' || (b && b.paid === 0)) return '';
+    const got = Math.min(t, y.frame.tank - y.fuel, m.money / T.lease.fuel);
+    if (!(got > 0)) return '';
+    const cr = Math.min(m.money, Math.round(got * T.lease.fuel));
+    if (!m.pay(cr)) return '';
+    y.fuel = Math.min(y.frame.tank, y.fuel + got);
+    this.saveNow();
+    return `${Math.round(got)} t of fuel bought for ${credits(cr)}`;
+  }
+  /** Asks for `n` lander tanks on the open bill. */
+  billTanks(n: number): void {
+    this.lender.setTanks(n);
+    this.saveNow();
+  }
+  /**
+   * Buys `n` lander tanks for cash at the dock, as many as your money pays for; not while a bill with nothing paid on it
+   * can ask for them instead. No trip and no bill. Returns what to say.
+   */
+  buyTanks(n: number): string {
+    const y = this.mothership, m = this.market, b = this.lender.bill;
+    if (y.mode !== 'dock' || (b && b.paid === 0)) return '';
+    const got = Math.min(Math.floor(n), Math.floor(m.money / T.lease.tank));
+    if (!(got > 0) || !m.pay(got * T.lease.tank)) return '';
+    this.lender.landerKg += got * TANK_KG;
+    this.saveNow();
+    return `${got} lander tank${got === 1 ? '' : 's'} bought for ${credits(got * T.lease.tank)}`;
+  }
+  /** The shuttle aboard her is filled from the lander tanks (leasing design): on leaving a planet, on undocking, when another flies. */
+  private topUp(): void {
+    this.ship.fuel = this.lender.fill(this.ship.fuel, shipTankKg(this.ship.spec));
+  }
   /** What lies at the station. */
   station = new Cargo(Infinity);
   /** What the station's people remember of you (station design, "Talking"). */
   memory = new Memory();
-  /** How many shuttles there were when last looked, the journey's clock when a medic last mended, and how far the one on foot suffocated. */
+  /** How many shuttles were yours when last looked, the journey's clock when a medic last mended, and how far the one on foot suffocated. */
   private ships = 1;
   private mended = 0;
   private choked = 0;
@@ -1128,11 +1228,16 @@ export class GameSession {
 
   // ---------- your shuttles (ships and money design) ----------
 
-  /** The ship is the one of the fleet that flies, as it is now; `fresh`: it comes full and mended. */
+  /** The ship is the one of the fleet that flies, as it is now; `fresh`: it comes mended, and filled from the lander tanks. */
   private refit(fresh: boolean): void {
     const s = this.fleet.flying, key = this.ship.key;
-    if (fresh) this.ship.become(s.id, s.parts);
-    else {
+    if (fresh) {
+      // The fuel of the one put away stays aboard. A wrecked one has none: `crash()` emptied it.
+      if (this.ship.fuel > 0) this.lender.drain(this.ship.fuel, shipTankKg(this.ship.spec));
+      this.ship.fuel = 0;
+      this.ship.become(s.id, s.parts);
+      this.topUp();
+    } else {
       this.ship.id = s.id;
       this.ship.parts = { ...s.parts };
     }
@@ -1150,17 +1255,28 @@ export class GameSession {
     if (!s || s.wrecked) return 'That one lies broken';
     if (!this.aloft) return 'The shuttle is not aboard';
     if (n === this.fleet.active) return null;
-    const most = shipSpec(s.id, s.parts).holdKg, h = this.lander.hold;
-    // What it has no room for goes to the stores.
-    for (let i = h.stacks.length - 1; i >= 0 && h.kg() > most + 1e-6; i--) {
-      const k = h.stacks[i];
-      h.moveSome(i, Math.ceil((h.kg() - most) / (k.kg / k.count) - 1e-9), this.stores);
-    }
-    if (h.kg() > most + 1e-6) return 'Its hold is too small for what is loaded, and her hold is full';
+    if (!this.shed(shipSpec(s.id, s.parts).holdKg)) return 'Its hold is too small for what is loaded, and her hold is full';
     this.fleet.active = n;
     this.refit(true);
     this.saveNow();
     return null;
+  }
+
+  /** What the lander holds over `most` kg goes to the stores; false when they have no room for all of it. */
+  private shed(most: number): boolean {
+    const h = this.lander.hold;
+    for (let i = h.stacks.length - 1; i >= 0 && h.kg() > most + 1e-6; i--) {
+      const k = h.stacks[i];
+      h.moveSome(i, Math.ceil((h.kg() - most) / (k.kg / k.count) - 1e-9), this.stores);
+    }
+    return h.kg() <= most + 1e-6;
+  }
+
+  /** Those that are yours, bought or leased to the end, are remembered as they come; a rented or leased one is not. */
+  private countShips(): void {
+    const n = this.fleet.list.filter((s) => this.lender.holding({ kind: 'shuttle', n: s.n }) === 'owned').length;
+    if (n > this.ships) this.memory.add('did.ship', n - this.ships, this.time);
+    this.ships = n;
   }
 
   /** Buys a ground survey (survey design): why not, or null when it is yours. */
@@ -1177,12 +1293,18 @@ export class GameSession {
   buyer(): Buyer {
     const self = this;
     return {
-      market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(),
+      market: this.market, fleet: this.fleet, lender: this.lender, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(), shed: (kg) => this.shed(kg),
       get jets() {
         return self.jets;
       },
       set jets(n) {
         self.jets = n;
+      },
+      get hull() {
+        return self.hull;
+      },
+      set hull(h) {
+        self.hull = h;
       },
     };
   }
@@ -1208,17 +1330,30 @@ export class GameSession {
     };
   }
 
-  /** Something was bought at the station: the ship that flies may be better now, or the mothership. */
+  /** Which mothership she is may have changed: whoever draws her is told how big she is. */
+  onHull: (size: number) => void = () => {};
+
+  /** Something was bought at the station: the ship that flies may be better now, or the mothership, or she is another. */
   bought(): void {
-    const f = herFrame(this.her);
-    this.stores.limitKg = Math.max(f.hold, this.stores.kg());
+    const f = herFrame(this.her, this.hull);
+    // What is over a smaller hull's limit stays; nothing more goes in.
+    this.stores.limitKg = f.hold;
     this.voyage.fit(f);
+    // A bigger tank taken while the bill is open is filled on it too; a smaller one is billed no more than you asked.
+    const b = this.lender.bill;
+    if (b && b.paid === 0) {
+      const room = Math.max(0, f.tank - b.fuel.had);
+      if (room !== b.fuel.room) {
+        const t = room > b.fuel.room ? room : b.fuel.t;
+        b.fuel.room = room;
+        this.billFuel(t);
+      }
+    }
     this.packsStale = true;
-    const n = this.fleet.list.length;
-    if (n > this.ships) this.memory.add('did.ship', n - this.ships, this.time);
-    this.ships = n;
+    this.countShips();
     const s = this.fleet.flying;
     if (!s.wrecked) this.refit(this.aloft);
+    this.onHull(HULLS[this.hull].size);
     this.saveNow();
   }
 
@@ -1246,9 +1381,12 @@ export class GameSession {
   private nextShuttle(): string | null {
     const f = this.fleet, m = this.market;
     f.wreck();
-    const cost = f.cheapest(), sold = raise(cost, [this.station, this.stores], m, this.mothership.time), got = sold === null ? null : f.replace(1, m);
+    // A rented wreck is the lender's: it is not paid for and brought back.
+    const own = (s: Shuttle) => this.lender.holding({ kind: 'shuttle', n: s.n }) !== 'rented';
+    const cost = f.cheapest(own), sold = raise(cost, [this.station, this.stores], m, this.mothership.time), got = sold === null ? null : f.replace(1, m, own);
     if (!got) return null;
-    this.ships = f.list.length;
+    // One paid for to go on with is not news.
+    this.ships = f.list.filter((s) => this.lender.holding({ kind: 'shuttle', n: s.n }) === 'owned').length;
     this.refit(true);
     const name = SHIPS[got.ship.id].name;
     return got.cost ? `${name} for ${credits(got.cost)}${sold ? `, ${credits(sold)} of it from ore sold` : ''}` : `Your ${name}`;
@@ -4902,6 +5040,9 @@ export class GameSession {
     const spare = [this.lander.hold, this.lander.locker].some((c) => c.stacks.some((s) => s.item.kind === 'item' && s.item.id.startsWith('breath')));
     this.laws.landed({ hurt: !!this.crew.you?.hurt, spare }, this.time);
     if (this.planetId) this.sawWorld(this.planetId);
+    // Billed as it happens: mending it, or a ship renewed, takes nothing back (leasing design).
+    const s = this.fleet.flying;
+    if (t.verdict === 'hard' && this.lender.damaged({ kind: 'shuttle', n: s.n }, `${SHIPS[s.id].name}: a bent leg`, legCharge(s.id))) this.onMessage(`The ${SHIPS[s.id].name} is rented: the mending of its leg is on the next bill`, true);
     if (t.verdict === 'hard') this.onMessage('Hard landing: a leg is bent. Step out and hold E at it to mend it', true);
     else this.onMessage(onMark ? 'Landed on the mark: the loading port meets your belts' : 'Landed');
     this.saveNow();
@@ -4912,6 +5053,11 @@ export class GameSession {
    * wreck. The pilot walks out and the next lander comes by itself, or dies and the next of the crew brings one down.
    */
   private crash(deadly: boolean, t?: Touch): void {
+    // A rented one's wreck is billed now, while it is still the one that flies (leasing design).
+    const lost = this.fleet.flying;
+    this.lender.damaged({ kind: 'shuttle', n: lost.n }, `${SHIPS[lost.id].name}: wrecked`, wreckCharge(lost.id, lost.parts));
+    // The lost ship's fuel is lost with it.
+    this.ship.fuel = 0;
     const f = this.flying.flight, x = f.x, z = f.z, y = this.flyGround(x, z, f.y), cargo = new Cargo(Infinity);
     this.lander.hold.moveInto(cargo, true);
     this.lander.locker.moveInto(cargo, true);
@@ -5074,7 +5220,7 @@ export class GameSession {
 
   /** A fuel maker in reach fills the ship (flight design, part 4), and the hose is drawn; the fuel sent lies where it came down. */
   private stepFuel(dt: number): void {
-    const F = T.fuelMaker, b = this.base, m = this.hoseFrom(), f = this.flying, l = this.lander.at, tank = (F.tankKg * this.ship.spec.tank * this.ship.spec.mass) / SHIPS.basic.mass, p = this.ship.pod;
+    const F = T.fuelMaker, b = this.base, m = this.hoseFrom(), f = this.flying, l = this.lander.at, tank = shipTankKg(this.ship.spec), p = this.ship.pod;
     if (m && f.flight.fuel < 1 && b.shipFuel > 0) {
       const kg = Math.min(F.kgPerS * dt, b.shipFuel, (1 - f.flight.fuel) * tank);
       b.shipFuel -= kg;
@@ -5135,14 +5281,20 @@ export class GameSession {
     this.gear.reserveKWh = G.reserveKWh;
     if (this.landerModel) setLegs(this.landerModel, -1);
     if (typeof document !== 'undefined' && document.pointerLockElement) document.exitPointerLock();
+    // The shuttle is back aboard her.
+    this.topUp();
+    const full = `The air is full; the tank is ${Math.round(this.ship.fuel * 100)}%`;
     this.saveNow();
-    this.onMothership(this.deadNote ?? (left ? `${formatMass(kg - kept)} came aboard. Her hold is full: ${formatMass(kept)} stay in the shuttle` : kg > 0 ? `${formatMass(kg)} came aboard from the hold. The tank and the air are full` : 'The tank and the air are full'), docked);
+    this.onMothership(this.deadNote ?? (left ? `${formatMass(kg - kept)} came aboard. Her hold is full: ${formatMass(kept)} stay in the shuttle` : kg > 0 ? `${formatMass(kg)} came aboard from the hold. ${full}` : full), docked);
     this.deadNote = null;
   }
 
   /** The place was chosen, on the planet still open below: down you go. */
   comeDown(x: number, z: number): void {
     if (!this.choosing || !this.planet) return;
+    const no = this.descentRefusal(this.flyHost.gravity);
+    // Still aboard, the place still to be chosen.
+    if (no) return this.onMothership(no, false);
     this.choosing = false;
     this.numberOres(STORE_ORES, this.ores);
     this.scene.setHeld(false);
@@ -5157,6 +5309,19 @@ export class GameSession {
     this.showAboard(true);
     this.saveNow();
     this.input?.lock();
+  }
+
+  /**
+   * Why the shuttle can't go down on a world of `gravity`, or null (leasing design): it needs the fuel a careful way down
+   * takes, from the lander tanks when its own is short.
+   */
+  descentRefusal(gravity: number): string | null {
+    const need = (): number => fuelToLand(this.ship.spec, gravity, this.lander.hold.kg());
+    if (this.ship.fuel >= need()) return null;
+    this.topUp();
+    this.saveNow();
+    if (this.ship.fuel >= need()) return null;
+    return `The shuttle’s tank is ${this.ship.fuel < 0.005 ? 'empty' : 'too low to land'}: buy lander tanks at the station`;
   }
 
   /** What the map shows of this planet. */
@@ -6384,6 +6549,7 @@ export class GameSession {
       flying: this.flying.up, auto: this.auto?.mode ?? (this.ship.parts.autopilot ? 'can' : null),
       shipWreck: !this.aboard && this.shipWreckNear() >= 0,
       miner: this.minerPrompt(this.screenAimed, !!this.base.hatchNear(this.chest)),
+      bill: billLine(this.lender, false),
       work: this.groundWork.lines().map((l) => ({ text: l.text, late: l.late, to: l.at && this.bearingTo(l.at.x, l.at.z, l.at.y) })),
       pod: this.ship.pod && this.bearingTo(this.ship.pod.x, this.ship.pod.z, this.player.y),
       call: this.callLine(),
@@ -6450,7 +6616,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, orbits: this.orbits, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, lender: this.lender, fleet: this.fleet, stock: this.stock, her: this.her, orbits: this.orbits, hull: this.hull, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
     });
   }
 

@@ -55,6 +55,10 @@ export function tankSeconds(s: ShipSpec, gravity: number): number {
 export const fuelToLeave = (s: ShipSpec, gravity: number, cargoKg: number): number =>
   Math.min(1, (upSeconds(s, gravity, cargoKg) * F.leaveSpare) / tankSeconds(s, gravity));
 
+/** Share of the tank a way down must start with: a careful one's, with some to spare. */
+export const fuelToLand = (s: ShipSpec, gravity: number, cargoKg: number): number =>
+  Math.min(1, (downSeconds(s, gravity, cargoKg) * F.landSpare) / tankSeconds(s, gravity));
+
 /** The feet, then points round the hull that hit things: x, height and z in the ship's frame. */
 function probesOf(s: ShipSpec): Float64Array {
   const out: number[] = [], d = s.footOut * Math.SQRT1_2;

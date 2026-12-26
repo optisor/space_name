@@ -5,7 +5,7 @@ import { itemKg } from '../../src/game/mass';
 import { Cargo } from '../../src/game/cargo';
 import { Flying, type FlyingHost } from '../../src/game/flying';
 import { ShipState } from '../../src/game/shipState';
-import type { Touch } from '../../src/game/flight';
+import { fuelToLand, type Touch } from '../../src/game/flight';
 import { TestPilot } from './testPilot';
 
 const DT = 1 / 60, SIZE = 4000;
@@ -43,12 +43,15 @@ describe('the ship at work', () => {
     expect(host.log).toEqual(['off']);
   });
 
-  it('gets away, comes back full where it was told to, and lands', () => {
+  it('gets away, comes back with the fuel it had, and lands', () => {
     const { fly, host, state, run, pilot } = make();
     run(2, { engine: true });
     pilot('up', 0, 0);
     expect(host.log).toEqual(['off', 'away']);
-    expect(state).toMatchObject({ leg: { kind: 'away' }, fuel: 1 });
+    expect(state.leg).toEqual({ kind: 'away' });
+    // What the flight left in the tank, not what it took off with.
+    expect(state.fuel).toBe(fly.flight.fuel);
+    expect(state.fuel).toBeLessThan(1);
     fly.descend(1500, 2400);
     expect(fly.flight.y).toBeCloseTo(T.flight.start.up, 3);
     pilot('down', 1500, 2400);
@@ -57,6 +60,28 @@ describe('the ship at work', () => {
     expect(state.leg.kind).toBe('ground');
     expect(state.fuel).toBeLessThan(1);
     expect(fly.here).toBe(true);
+  });
+
+  it('lands a careful way down on no more than a landing needs', () => {
+    for (const g of [0.6, 1.2, 1.6, 3.8, 7]) {
+      const { fly, host, state, pilot } = make({ g });
+      const need = fuelToLand(state.spec, g, 0);
+      expect(need).toBeGreaterThan(0);
+      expect(need).toBeLessThan(1);
+      state.leg = { kind: 'away' };
+      state.fuel = need;
+      fly.descend(1500, 2400);
+      pilot('down', 1500, 2400);
+      expect([g, host.log.at(-1)]).toEqual([g, 'safe']);
+    }
+  });
+
+  it('renewing mends the ship but does not fill its tank: the lander tanks do that', () => {
+    const s = new ShipState({ x: 0, y: 0, z: 0 });
+    s.fuel = 0.3;
+    s.bent = 2;
+    s.renew();
+    expect([s.fuel, s.bent]).toEqual([0.3, -1]);
   });
 
   it('stands exactly on a mark it came down near, the way the first one faced', () => {
