@@ -25,9 +25,22 @@ describe('the sky over a world one can fly from', () => {
         const p = posAt(bodyOf(B, o.id)!, t, { x: 0, y: 0, z: 0 }), x = p.x - me.x, y = p.y - me.y, z = p.z - me.z, d = Math.hypot(x, y, z);
         expect(now.bodies[i].radius).toBeCloseTo(Math.asin(o.R / d), 9);
         const real = Math.acos((x * SUN.x + y * SUN.y + z * SUN.z) / d), a = now.suns[0].dir, b = now.bodies[i].dir;
-        // Within the sun's own wandering up and down through the year.
-        expect(Math.abs(Math.acos(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) - real)).toBeLessThan(0.25);
+        // The calm moon does not lean, or the giant would swing over it: there the sun is a little off.
+        expect(Math.abs(Math.acos(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) - real)).toBeLessThan(id === 'moon-1001' ? 0.35 : 1e-6);
       });
+    }
+  });
+  it('is the sky of space turned as a whole: neighbours stand as they do there, not mirrored', () => {
+    const B = makeBodies(), t = 9000, dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    for (const id of ids) {
+      const s = sky(id), now = skyAt(s, t), me = posAt(bodyOf(B, id)!, t, { x: 0, y: 0, z: 0 });
+      const real = s.place!.others.map((o) => { const p = posAt(o, t, { x: 0, y: 0, z: 0 }), v = [p.x - me.x, p.y - me.y, p.z - me.z], d = Math.hypot(...v); return v.map((k) => k / d); });
+      const here = now.bodies.map((b) => b.dir);
+      for (let i = 2; i < here.length; i++) {
+        expect(dot(here[i], here[0])).toBeCloseTo(dot(real[i], real[0]), 6);
+        expect(dot(cross(here[0], here[1]), here[i])).toBeCloseTo(dot(cross(real[0], real[1]), real[i]), 6);
+      }
     }
   });
   it('keeps the giant still over the calm moon', () => {

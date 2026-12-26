@@ -731,10 +731,11 @@ export const TUNING = {
     moonPeriod: [0.5, 6],      // days between a moon's new phases
     moonTilt: 0.12,            // rad, a moon's path is tilted by up to this
     nodeDays: [10, 40],        // days for a moon's tilt to come round (eclipses only some days)
-    nightK: 24,                // night light per (lit share × albedo × angular radius²)
-    nightMax: 0.25,            // night light at most, share of full sunlight
-    starlight: 0.012,          // night light from the stars alone, share of full sunlight
+    nightK: 2,                 // night light per (lit share × albedo × angular radius²): 1 is what it is in truth, 2 for eyes used to the dark
+    nightMax: 0.03,            // night light at most, share of full sunlight
+    starlight: 0.0012,         // night light from the stars alone, share of full sunlight
     horizonFade: 0.08,         // sine of elevation over which a sun's light fades in at the horizon
+    nightAir: 0.012,           // share of its day colour the sky keeps at night where there is air
     nightSky: 0x9aa4b8,        // night light's colour from above (starlight, planetshine, moonlight): a cool grey
     nightGround: 0x30343c,     // night light's colour from below: a dark grey
     eclipseDark: 0.9,          // share of the sky's night darkening a fully covered main sun brings on air worlds

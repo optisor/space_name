@@ -74,7 +74,8 @@ Builds on [flight.md](flight.md).
 - Bases, holes, crew, stores and the shuttle stay as they are. The mothership begins at the station, or in orbit of the
   world you are on.
 - More than 400 t in the stores already: all of it is kept. Nothing more fits until you unload at the station.
-- **The sky on each world changes:** its sun, planets and moons become the ones you can fly to. Day length, weather and
+- **The sky on each world changes:** its sun, planets and moons become the ones you can fly to, as far off and as large
+  as they are from there, and the same painted globes as in her window. Day length, weather and
   where the bases stand stay. On the calm moon the clock is set on once, so the giant hangs over your base.
 - Bases keep working while you fly.
 

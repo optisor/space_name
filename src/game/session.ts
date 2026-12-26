@@ -5965,7 +5965,7 @@ export class GameSession {
     g.frost = h.frost;
     g.dust = h.dust;
     g.old = h.old;
-    const k = 1 - Math.exp(-dt / T.helmet.glare.ease), day = this.roofed ? 0.25 : 0.1 + 0.9 * Math.sqrt(Math.min(1, Math.max(0, this.sun * 1.6)));
+    const k = 1 - Math.exp(-dt / T.helmet.glare.ease), day = this.roofed ? 0.25 : 0.02 + 0.98 * Math.sqrt(Math.min(1, Math.max(0, this.sun * 1.6)));
     g.day += (day - g.day) * k;
     let s: SunNow | null = null;
     for (const v of this.skyNow?.suns ?? []) if (v.height > 0 && (!s || v.light > s.light)) s = v;

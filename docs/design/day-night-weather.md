@@ -93,7 +93,8 @@ typeId)` to a `StarSystem` record. It needs no scene and is tested on its own.
 - **Night is as dark as the sky makes it** (answer C):
   - Ambient light at night is starlight (very dim), plus planetshine and moonlight. Each is the body's lit fraction ×
     its angular area × its albedo, from the system.
-  - A full parent planet makes a night you can work in. A bare-sky night (asteroid, no moons) is pitch black.
+  - Changed 2026-12-26: nights are dark for real. Planetshine is twice the true amount, no more; under a full planet you
+    make out shapes, under a bare sky nothing. Work at night takes a lamp helmet or base lamps.
   - The helmet lamp and base lamps already exist and matter now.
   - On air worlds the sky keeps a little glow for a while after sunset (twilight).
 - **Eclipses happen when bodies line up**: when a sun's disc overlaps a moon's or the planet's.

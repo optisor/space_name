@@ -1,10 +1,12 @@
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import { TUNING as T } from '../data/tuning';
 import { bodyOf, makeBodies, posAt, SUN, type Body, type P3 } from '../space/system';
-import type { BodyNow } from './sky';
+import { skyDir, type BodyNow, type Vec3 } from './sky';
 import { makeSystem, type BodyKind, type SkyBody, type Star, type StarSystem } from './system';
 
-const TAU = Math.PI * 2, SUN_AT = Math.atan2(SUN.z, SUN.x);
+const TAU = Math.PI * 2;
+/** The way to the sun in the plane of the orbits, rad. */
+const SUN_AT = Math.atan2(SUN.z, SUN.x);
 
 /** The star the first system goes round: the same over every world. */
 export const FIRST_STAR: Star = { cls: 'G', colour: 0xfff4e0, brightness: 1, radius: 0.0055, offset: 0, dec: 0 };
@@ -35,8 +37,20 @@ export function realSky(id: string, seed: number, type: PlanetTypeId, pad: numbe
 }
 
 const me: P3 = { x: 0, y: 0, z: 0 }, it: P3 = { x: 0, y: 0, z: 0 };
-/** Where the neighbours stand at `clock` of this world: hour angle behind the sun's and declination go to `seen`. */
-export function seeBodies(sys: StarSystem, clock: number, bodies: BodyNow[], seen: (b: BodyNow, behindSun: number, dec: number) => void): void {
+/**
+ * Where a direction of space is seen from the ground: north there is down in space, its axis leans so that the sun
+ * stands as high as its days have it, and it turns with the sun's hour angle `sunHa`. One turn for everything, so the
+ * ground shows the sky of the mothership's window. A world that always turns the same side to its parent does not lean:
+ * its parent must hang still. Writes and returns `out`.
+ */
+export function fromSpace(sys: StarSystem, sunHa: number, sunDec: number, x: number, y: number, z: number, out: Vec3): Vec3 {
+  const cs = Math.cos(SUN_AT), sn = Math.sin(SUN_AT), lean = sys.place?.self.locked ? 0 : sunDec + T.voyage.sunLift, c = Math.cos(lean), s = Math.sin(lean);
+  const to = x * cs + z * sn, by = z * cs - x * sn, a = to * c + y * s, north = to * s - y * c, d = Math.hypot(a, by, north) || 1;
+  return skyDir(sunHa - Math.atan2(by, a), Math.asin(Math.max(-1, Math.min(1, north / d))), sys.latitude, out);
+}
+
+/** The neighbours at `clock` of this world: where they are seen, how far off and how large, as they are in space. */
+export function seeBodies(sys: StarSystem, clock: number, bodies: BodyNow[], sunHa: number, sunDec: number): void {
   const { self, others, offset } = sys.place!, t = clock - offset;
   posAt(self, t, me);
   for (let i = 0; i < others.length; i++) {
@@ -44,7 +58,7 @@ export function seeBodies(sys: StarSystem, clock: number, bodies: BodyNow[], see
     const x = it.x - me.x, y = it.y - me.y, z = it.z - me.z, d = Math.sqrt(x * x + y * y + z * z);
     bodies[i].far = d;
     bodies[i].radius = Math.asin(Math.min(1, others[i].R / d));
-    seen(bodies[i], SUN_AT - Math.atan2(z, x), sys.sunDec - T.voyage.sunLift + Math.asin(y / d));
+    fromSpace(sys, sunHa, sunDec, x, y, z, bodies[i].dir);
   }
 }
 

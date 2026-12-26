@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/random';
-import { PLANET_TYPES } from '../data/planetTypes';
 import { NO_PARTS, SHIPS, type Parts, type ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { buildLander, setLegs } from '../game/landerModel';
-import { BERTH, ballRows, buildMothership, buildStation, NOSE, rock, rockField } from './models';
+import { BERTH, buildMothership, buildStation, NOSE, rock, rockField } from './models';
+import { AIR_OUT, ballTexture, ballTurn, RING_LEAN, RINGS } from './ballPaint';
 import { jetPower, NOZZLES } from './jets';
 import { posAt, SUN, type Body } from './system';
 import type { Voyage } from './voyage';
@@ -20,7 +20,6 @@ const SEAT = -58 * M;
  * they clear the deck below. They are drawn this much smaller there, or they would fill the window.
  */
 const SEAT_RING = -100, SEAT_RETRO = -104, SEAT_JET = 1 / 3;
-const BALL_W = 1024, BALL_H = 512;
 const ease = (t: number) => t * t * (3 - 2 * t);
 /** The shuttle's feet when its top is at her nose: as far out as it is tall (`setShuttle`). */
 const HOME = new THREE.Vector3(0, 0, NOSE - 4.3), WAIT = new THREE.Vector3(0, 0, NOSE - 44), FROM = new THREE.Vector3(-46, -120, NOSE - 150);
@@ -68,7 +67,6 @@ export class SpaceView {
   private readonly flame: THREE.Mesh;
   private bodies: readonly Body[] = [];
   private readonly shown: { body: Body; root: THREE.Group; ball: THREE.Object3D | null }[] = [];
-  private token = 0;
   private time = 0;
   /** s into the shuttle's docking, or null when nothing docks. */
   private docking: number | null = null;
@@ -165,7 +163,7 @@ export class SpaceView {
   setBodies(bodies: readonly Body[]): void {
     if (this.bodies.length === bodies.length && bodies.every((b, i) => b.id === this.bodies[i].id)) return;
     this.bodies = bodies;
-    const token = ++this.token;
+    
     for (const s of this.shown.splice(0)) {
       s.root.removeFromParent();
       if (!s.body.R) continue;
@@ -176,13 +174,12 @@ export class SpaceView {
         m.material?.dispose();
       });
     }
-    const paint: (() => boolean)[] = [];
     for (const body of bodies) {
       const root = new THREE.Group();
       let ball: THREE.Object3D | null = null;
       if (!body.type) root.add(this.station.root);
       else {
-        const R = body.R * K, small = body.type === 'asteroid', mat = new THREE.MeshLambertMaterial({ map: this.canvasOf(body, paint) });
+        const R = body.R * K, small = body.type === 'asteroid', mat = new THREE.MeshLambertMaterial({ map: ballTexture(body) });
         ball = new THREE.Mesh(small ? rock(R, 3, 24) : new THREE.SphereGeometry(R, 96, 64), mat);
         root.add(ball);
         if (small) root.add(rockField(R));
@@ -191,12 +188,12 @@ export class SpaceView {
             transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, vertexShader: AIR_VS, fragmentShader: AIR_FS,
             uniforms: { uColour: { value: new THREE.Color(body.air) }, uSun: { value: sun } },
           });
-          root.add(new THREE.Mesh(new THREE.SphereGeometry(R * 1.045, 96, 64), air));
+          root.add(new THREE.Mesh(new THREE.SphereGeometry(R * AIR_OUT, 96, 64), air));
         }
         if (body.ring) {
-          for (const [i, o, colour, opacity] of [[1.35, 1.75, 0xe0b890, 0.5], [1.82, 2.1, 0xb88f70, 0.33]]) {
+          for (const [i, o, colour, opacity] of RINGS) {
             const ring = new THREE.Mesh(new THREE.RingGeometry(R * i, R * o, 160), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false }));
-            ring.rotation.x = Math.PI / 2 - 0.3;
+            ring.rotation.x = Math.PI / 2 - RING_LEAN;
             root.add(ring);
           }
         }
@@ -208,40 +205,6 @@ export class SpaceView {
     this.renderer.setSize(8, 8, false);
     this.renderer.compile(this.scene, this.camera);
     this.renderer.render(this.scene, this.camera);
-    const go = () => {
-      if (token !== this.token || !paint.length) return;
-      const until = performance.now() + 6;
-      while (paint.length && performance.now() < until) if (paint[0]()) paint.shift();
-      setTimeout(go, 4);
-    };
-    setTimeout(go, 50);
-  }
-
-  /** A world's picture: one colour until its rows are painted. */
-  private canvasOf(b: Body, paint: (() => boolean)[]): THREE.CanvasTexture {
-    const c = document.createElement('canvas'), x = c.getContext('2d');
-    c.width = BALL_W;
-    c.height = BALL_H;
-    if (x) {
-      x.fillStyle = `#${PLANET_TYPES[b.type!].surface[2].toString(16).padStart(6, '0')}`;
-      x.fillRect(0, 0, BALL_W, BALL_H);
-    }
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
-    if (x) {
-      const px = new Uint8ClampedArray(BALL_W * BALL_H * 4), seed = Number(b.id.split('-')[1]) || 0;
-      let j = 0;
-      paint.push(() => {
-        ballRows(b.type!, BALL_W, BALL_H, seed, px, j, j + 2);
-        j += 2;
-        if (j < BALL_H) return false;
-        x.putImageData(new ImageData(px as Uint8ClampedArray<ArrayBuffer>, BALL_W, BALL_H), 0, 0);
-        t.needsUpdate = true;
-        return true;
-      });
-    }
-    return t;
   }
 
   show(on: boolean): void {
@@ -283,7 +246,7 @@ export class SpaceView {
         s.root.rotation.y = Math.PI / 2 - (s.body.a0 + s.body.w * t);
         s.root.position.sub(this.berth.copy(BERTH).multiplyScalar(M).applyQuaternion(s.root.quaternion));
         this.station.ring.rotation.y = this.time * 0.08;
-      } else if (s.ball) s.ball.rotation.y = -t * 0.0012 * (1 + 8 / s.body.R);
+      } else if (s.ball) s.ball.rotation.y = ballTurn(s.body, t);
     }
     ship.root.quaternion.copy(y.q);
     ship.spin.rotation.z = this.time * 0.22;

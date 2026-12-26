@@ -75,13 +75,15 @@ export function newSkyNow(sys: StarSystem): SkyNow {
 
 const angle = (a: Vec3, b: Vec3) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
 
+/** The main sun's hour angle at a local hour, and its declination, which wanders. */
+export const sunHour = (hour: number): number => (hour / 24) * TAU - Math.PI;
+export const sunDecAt = (sys: StarSystem, clock: number): number => sys.sunDec + S.sunDrift[0] * Math.sin((clock / sys.dayLength / S.sunDrift[1]) * TAU);
+
 /** The sky at `clock` seconds after landing (day and night design, 3-5). Fills `out` when given. */
 export function skyAt(sys: StarSystem, clock: number, out: SkyNow = newSkyNow(sys)): SkyNow {
   const hour = localHour(sys, clock);
   out.hour = hour;
-  const days = clock / sys.dayLength;
-  const sunHa = (hour / 24) * TAU - Math.PI;
-  const sunDec = sys.sunDec + S.sunDrift[0] * Math.sin((days / S.sunDrift[1]) * TAU);
+  const days = clock / sys.dayLength, sunHa = sunHour(hour), sunDec = sunDecAt(sys, clock);
   for (let i = 0; i < out.suns.length; i++) {
     const s = out.suns[i];
     skyDir(sunHa + s.star.offset, sunDec + s.star.dec, sys.latitude, s.dir);
@@ -89,7 +91,7 @@ export function skyAt(sys: StarSystem, clock: number, out: SkyNow = newSkyNow(sy
   }
   const main = out.suns[0].dir;
   let night = S.starlight;
-  if (sys.place) seeBodies(sys, clock, out.bodies, (b, behind, dec) => skyDir(sunHa + behind, dec, sys.latitude, b.dir));
+  if (sys.place) seeBodies(sys, clock, out.bodies, sunHa, sunDec);
   for (let i = 0; i < out.bodies.length; i++) {
     const b = out.bodies[i], B = b.body;
     if (sys.place) b.height = b.dir[1];

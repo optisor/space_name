@@ -90,7 +90,7 @@ export class AtmosphereRig {
     this.tint = new THREE.Color(a.sun);
     this.daySky = new THREE.Color(a.sky);
     this.duskSky = new THREE.Color(a.sky).lerp(new THREE.Color(0xc8603a), 0.6);
-    this.nightSky = new THREE.Color(a.sky).multiplyScalar(0.06);
+    this.nightSky = new THREE.Color(a.sky).multiplyScalar(TUNING.sky.nightAir);
     this.ambientSky = new THREE.Color(a.ambientSky);
     this.ambientGround = new THREE.Color(a.ambientGround);
     this.sky.set(a.sky);
@@ -214,7 +214,7 @@ export class AtmosphereRig {
     if (air && (w.murk > 0 || w.fog > 0)) {
       // The weather's own colour, as bright as the day is.
       const thick = this.thick.copy(this.fogSky).lerp(this.rainSky, w.rain).lerp(this.dustSky, Math.min(1, w.dust * 4));
-      thick.multiplyScalar(0.05 + 0.95 * day);
+      thick.multiplyScalar(TUNING.sky.nightAir + (1 - TUNING.sky.nightAir) * day);
       this.sky.lerp(thick, w.murk);
       this.horizon.lerp(thick, w.murk);
     }
