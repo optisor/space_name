@@ -979,7 +979,7 @@ export const TUNING = {
     legMend: 0.05,           // share of a rented craft's price a bent leg costs
     tradeIn: 0.5,            // share of its price your mothership counts for when you buy another, never more than was paid into her
     packOff: 0.1,            // a package rents for this share under its parts
-    leastFuel: 150,          // t of her fuel the cheapest flight is reckoned to need: no more than the shortest round trip (balance)
+    leastFuel: 280,          // t of her fuel the cheapest flight is reckoned to need: a round trip to the nearest world (balance: shortest 282 t)
     // What a trip of play is, for the balance test: three loads of 12 min with 0.6 lander tanks each, the ore in this
     // mix of tiers, 4 min at the station; the start must leave this share of what a basic trip brings.
     play: { loads: 3, loadMinutes: 12, tanksPerLoad: 0.6, mix: [0.7, 0.25, 0.05], stationMinutes: 4, keep: 0.5 },

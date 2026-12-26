@@ -14,6 +14,7 @@ import { cheapestLander, Office, OUT_OF_MONEY, packRent, TANK_KG } from '../../s
 import { GameSession } from '../../src/game/session';
 import { shipOffer } from '../../src/game/shop';
 import { ShipState } from '../../src/game/shipState';
+import { formatMass } from '../../src/game/mass';
 import { credits } from '../../src/game/trade';
 import { dockFromTrip, legCharge, wreckCharge } from '../../src/game/trips';
 import { NO_HANDS, Voyage } from '../../src/space/voyage';
@@ -145,6 +146,18 @@ describe('the session at the dock', () => {
     s.office.near = false;
     expect(s.docked()).toBe('');
     expect(s.end).toHaveBeenCalledWith(OUT_OF_MONEY);
+  });
+
+  it('selling cargo that cannot cover even the cheapest flight ends the journey, and says so', () => {
+    const { s } = session();
+    s.end = vi.fn();
+    s.office.paid = false;
+    s.market.money = 0;
+    s.stores.add({ kind: 'ore', slot: 1 }, 10);
+    expect(s.flightWorth()).toBeGreaterThan(0);
+    expect(s.payFlight(true)).toBe(OUT_OF_MONEY);
+    expect(s.end).toHaveBeenCalledWith(OUT_OF_MONEY);
+    expect(s.office.paid).toBe(false);
   });
 
   it('does not end a paid flight however little money there is', () => {
@@ -303,6 +316,29 @@ describe('the session’s lander tanks', () => {
     expect(s.useShuttle(fleet.list[0].n)).toBeNull();
     expect(s.ship.fuel).toBeCloseTo(kg / TANK_KG, 9);
     expect(s.office.landerKg).toBe(0);
+  });
+});
+
+describe('the session’s lander tanks, unpaid', () => {
+  it('asks for no more tanks than tops them up when another shuttle flies and drains its fuel into them', () => {
+    const { s } = session();
+    const fleet = s.fleet;
+    s.market.money = 1e6;
+    fleet.buy('hauler', 5, s.market);
+    Object.assign(s, { ship: Object.assign(new ShipState({ x: 0, y: 0, z: 0 }), { leg: { kind: 'away' } }), lander: { hold: new Cargo(Infinity) } });
+    s.office.paid = false;
+    s.office.landerKg = 0;
+    s.ship.fuel = 0;
+    expect(s.useShuttle(fleet.list[1].n)).toBeNull();
+    s.ship.fuel = 1;
+    s.office.landerKg = 0.9 * TANK_KG;
+    s.office.setTanks(T.office.keepTanks);
+    expect(s.office.tanks).toBe(T.office.keepTanks);
+    // The full hauler's fuel goes into the tanks; the basic lander takes one tank's worth of it, and a whole tank is left.
+    expect(s.useShuttle(fleet.list[0].n)).toBeNull();
+    expect(s.office.landerKg).toBeCloseTo(0.9 * TANK_KG + tankKg(SHIPS.hauler) - TANK_KG, 6);
+    expect(s.office.mostTanks).toBeLessThan(T.office.keepTanks);
+    expect(s.office.tanks).toBe(s.office.mostTanks);
   });
 });
 
@@ -501,7 +537,7 @@ function renting() {
     flying: { flight: { x: 0, y: 0, z: 0, yaw: 0 }, outside: false, callNext: () => {} }, flyGround: () => 0, groundWork: { thrownOut: () => {} },
     base: { setWrecks: () => {}, setLander: () => {}, setPort: () => {} }, crew: { left: 2 }, showAboard: () => {}, standShip: () => {}, followShape: () => {}, end: vi.fn(),
   });
-  const x = t.s as unknown as { crash(deadly: boolean): void; landed(touch: { verdict: string }, onMark: boolean): void };
+  const x = t.s as unknown as { crash(deadly: boolean): void; landed(touch: { verdict: string }, onMark: boolean, bends: boolean): void };
   /** What is owed for damage, as lines. */
   const owed = () => t.s.office.owed.filter((l) => l.kind === 'damage').map((l) => [l.text, l.cr]);
   return { ...t, x, owed };
@@ -510,7 +546,7 @@ function renting() {
 describe('the session’s damage to a rented ship', () => {
   it('owes a bent leg at the landing, though it is mended or the ship given back after', () => {
     const { s, n, x, owed } = renting();
-    x.landed({ verdict: 'hard' }, false);
+    x.landed({ verdict: 'hard' }, false, true);
     expect(s.onMessage).toHaveBeenCalledWith('The Hauler is rented: mending its leg is paid with the next flight', true);
     s.ship.bent = -1;
     s.ship.renew();
@@ -520,11 +556,18 @@ describe('the session’s damage to a rented ship', () => {
 
   it('charges nothing for the leg of your own, nor for a soft landing', () => {
     const { s, x } = renting();
-    x.landed({ verdict: 'soft' }, false);
+    x.landed({ verdict: 'soft' }, false, false);
     s.fleet.active = 1;
     s.office.goBack(1);
-    x.landed({ verdict: 'hard' }, false);
+    x.landed({ verdict: 'hard' }, false, true);
     expect(s.office.owed).toEqual([]);
+  });
+
+  it('owes a leg once: a hard landing on the leg already bent bills nothing more', () => {
+    const { x, owed } = renting();
+    x.landed({ verdict: 'hard' }, false, true);
+    x.landed({ verdict: 'hard' }, false, false);
+    expect(owed()).toEqual([['Hauler: a bent leg', legCharge('hauler')]]);
   });
 
   it('owes a wrecked rental and gives it back at the dock, with no fuel lost or made by that', () => {
@@ -580,20 +623,22 @@ describe('another mothership', () => {
     expect(s.her).toEqual({ ...NO_STEPS(), tank: 1, hold: 1 });
   });
 
-  it('a smaller one keeps no more fuel than its tank takes, and all that is in her hold', () => {
+  it('a smaller one at the dock: her stores fill her hold and the rest goes to the storehouse; the fuel over her tank is bought back', () => {
     const { s, y } = docked(0);
     s.hull = 'freighter';
     s.bought();
     y.fuel = HULLS.freighter.tank;
-    s.stores.add({ kind: 'ore', slot: 1 }, HULLS.standard.hold + 1000);
+    for (let i = 0; i < 800; i++) s.stores.add({ kind: 'ore', slot: 1 }, 1000);
+    expect(s.stores.kg()).toBe(800_000);
     expect(buyHullOffer(s.buyer(), 'standard').buy()).toBe(true);
-    s.bought();
-    expect([y.fuel, y.safe.fuel, s.stores.kg(), s.stores.limitKg]).toEqual([HULLS.standard.tank, HULLS.standard.tank, HULLS.standard.hold + 1000, HULLS.standard.hold]);
-    // What is over stays, and nothing more goes in until it is under the new limit.
-    expect([s.stores.canAdd({ kind: 'ore', slot: 1 }, 1), s.stores.add({ kind: 'ore', slot: 1 }, 1)]).toEqual([false, false]);
-    s.stores.takeAt(0, 2);
-    s.bought();
-    expect(s.stores.limitKg).toBe(HULLS.standard.hold);
+    const money = s.market.money, small = herFrame(s.her, 'standard'), over = HULLS.freighter.tank - small.tank;
+    const said = s.bought();
+    expect([s.stores.kg(), s.station.kg(), s.stores.limitKg]).toEqual([small.hold, 800_000 - small.hold, small.hold]);
+    expect([y.fuel, y.safe.fuel]).toEqual([small.tank, small.tank]);
+    expect(s.market.money).toBe(money + Math.round(over * T.office.fuel));
+    expect(said).toBe(`${formatMass(800_000 - small.hold)} of her cargo went to the station’s storehouse: her hold takes ${formatMass(small.hold)} · The station bought back ${over} t of fuel her tank cannot take, for ${credits(Math.round(over * T.office.fuel))}`);
+    // Nothing more to move or sell the next time.
+    expect(s.bought()).toBe('');
   });
 
   it('is saved and read back: the hull, her tank and what she safely had', () => {

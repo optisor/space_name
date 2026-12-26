@@ -146,7 +146,7 @@ import { UNKNOWN, worldCells, type Cell, type RoomWorld } from './rooms';
 import { ShipAir } from './shipAir';
 import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
-import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId } from '../data/prices';
+import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId, type HerFrame } from '../data/prices';
 import { HULLS, partCost, SHIPS, shipSpec, tankKg as shipTankKg, type HullId } from '../data/ships';
 import { ShuttlePilot, type PilotMode } from './shuttlePilot';
 import { Fleet } from './fleet';
@@ -1250,6 +1250,8 @@ export class GameSession {
       this.ship.fuel = 0;
       this.ship.become(s.id, s.parts);
       this.topUp();
+      // The fuel drained may fill tanks: unpaid, the flight asks for no more than tops them up.
+      if (!this.office.paid) this.office.setTanks(this.office.tanks);
     } else {
       this.ship.id = s.id;
       this.ship.parts = { ...s.parts };
@@ -1346,10 +1348,13 @@ export class GameSession {
   /** Which mothership she is may have changed: whoever draws her is told how big she is. */
   onHull: (size: number) => void = () => {};
 
-  /** Something was bought at the station: the ship that flies may be better now, or the mothership, or she is another. */
-  bought(): void {
-    const f = herFrame(this.her, this.hull);
-    // What is over a smaller hull's limit stays; nothing more goes in.
+  /**
+   * Something was bought at the station: the ship that flies may be better now, or the mothership, or she is another.
+   * Says what was done with what a smaller one at the dock cannot take ('' when nothing).
+   */
+  bought(): string {
+    const f = herFrame(this.her, this.hull), notes = this.mothership.mode === 'dock' ? this.overSmaller(f) : [];
+    // Away from the dock, what is over a smaller hull's limit stays; nothing more goes in.
     this.stores.limitKg = f.hold;
     this.voyage.fit(f);
     this.packsStale = true;
@@ -1358,6 +1363,29 @@ export class GameSession {
     if (!s.wrecked) this.refit(this.aloft);
     this.onHull(HULLS[this.hull].size);
     this.saveNow();
+    return notes.join(' · ');
+  }
+
+  /**
+   * At the dock she becomes a smaller one (flight office design): what her stores hold over its hold goes to the
+   * station's storehouse, and the station buys back the fuel over its tank at its price. Never refused. Says what was done.
+   */
+  private overSmaller(f: HerFrame): string[] {
+    const notes: string[] = [], st = this.stores, was = st.kg();
+    for (let i = st.stacks.length - 1; i >= 0 && st.kg() > f.hold + 1e-6; i--) {
+      const k = st.stacks[i];
+      st.moveSome(i, Math.ceil((st.kg() - f.hold) / (k.kg / k.count) - 1e-9), this.station);
+    }
+    const went = was - st.kg();
+    if (went > 1e-6) notes.push(`${formatMass(went)} of her cargo went to the station’s storehouse: her hold takes ${formatMass(f.hold)}`);
+    const y = this.voyage, over = y.fuel - f.tank;
+    if (over > 1e-6) {
+      const cr = Math.round(over * T.office.fuel);
+      this.market.money += cr;
+      y.fuel = f.tank;
+      notes.push(`The station bought back ${Math.round(over)} t of fuel her tank cannot take, for ${credits(cr)}`);
+    }
+    return notes;
   }
 
   /** The model of the ship that flies, in place of the one before; the flame hangs from it. */
@@ -4891,7 +4919,7 @@ export class GameSession {
       clear: (x, z) => !this.shape.covers(x, z, this.ship.spec.footOut + 2) && (this.aboard || Math.hypot(this.player.x - x, this.player.z - z) > 9) && Math.hypot(this.mule.x - x, this.mule.z - z) > 6,
       say: (text, warn) => this.onMessage(text, warn),
       tookOff: () => this.tookOff(),
-      landed: (t, onMark) => this.landed(t, onMark),
+      landed: (t, onMark, bends) => this.landed(t, onMark, bends),
       // Away or lost, its autopilot's work is done: a new way down begins in your hands.
       wrecked: (t) => {
         this.autoOff();
@@ -5037,7 +5065,8 @@ export class GameSession {
     this.saveNow();
   }
 
-  private landed(t: Touch, onMark: boolean): void {
+  /** Down on its feet; `bends`: a leg that was whole is bent now. */
+  private landed(t: Touch, onMark: boolean, bends: boolean): void {
     // The view stays as it was in the air.
     this.peek = this.flying.outside;
     this.standShip();
@@ -5047,9 +5076,9 @@ export class GameSession {
     const spare = [this.lander.hold, this.lander.locker].some((c) => c.stacks.some((s) => s.item.kind === 'item' && s.item.id.startsWith('breath')));
     this.laws.landed({ hurt: !!this.crew.you?.hurt, spare }, this.time);
     if (this.planetId) this.sawWorld(this.planetId);
-    // Owed as it happens: mending it, or a ship renewed, takes nothing back (flight office design).
+    // Owed as it happens, once for each leg bent: mending it, or a ship renewed, takes nothing back (flight office design).
     const s = this.fleet.flying;
-    if (t.verdict === 'hard' && this.office.damaged(s.n, `${SHIPS[s.id].name}: a bent leg`, legCharge(s.id))) this.onMessage(`The ${SHIPS[s.id].name} is rented: mending its leg is paid with the next flight`, true);
+    if (bends && this.office.damaged(s.n, `${SHIPS[s.id].name}: a bent leg`, legCharge(s.id))) this.onMessage(`The ${SHIPS[s.id].name} is rented: mending its leg is paid with the next flight`, true);
     if (t.verdict === 'hard') this.onMessage('Hard landing: a leg is bent. Step out and hold E at it to mend it', true);
     else this.onMessage(onMark ? 'Landed on the mark: the loading port meets your belts' : 'Landed');
     this.saveNow();

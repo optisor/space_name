@@ -167,8 +167,10 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
     const fleet = o.fleet === undefined ? Fleet.start() : Fleet.fromJSON(o.fleet);
     const hull: HullId = o.hull === undefined ? 'standard' : isHullId(o.hull) ? o.hull : (() => { throw new Error('hull'); })();
     const away = o.voyage == null ? o.planet !== null : (o.voyage as { mode?: unknown }).mode !== 'dock';
-    // A journey of the leasing build converts; an older one owns its ships (flight office design, "Saves").
-    const office = o.office !== undefined ? Office.fromJSON(o.office) : o.lender !== undefined ? Office.fromLender(o.lender, hull, fleet.list.map((s) => s.n), away) : Office.owner(hull, away);
+    // A journey of the leasing build converts; an older one owns its ships (flight office design, "Saves"). One saved
+    // as she docked, her trip not yet ended, is still away: the trip ends on docking.
+    const leaseAway = away || (o.lender as { away?: unknown } | null)?.away === true;
+    const office = o.office !== undefined ? Office.fromJSON(o.office) : o.lender !== undefined ? Office.fromLender(o.lender, hull, fleet.list.map((s) => s.n), leaseAway) : Office.owner(hull, away);
     const r: JourneyRecord = {
       v: 1, clock, planet: o.planet as string | null, x: num(o.x), y: num(o.y), z: num(o.z), yaw: num(o.yaw), pitch: num(o.pitch),
       shoulder: bool(o.shoulder), aboard: bool(o.aboard), jet: num(o.jet), gear: Gear.fromJSON(o.gear), crew: Crew.fromJSON(o.crew),

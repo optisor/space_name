@@ -35,7 +35,7 @@ export const packsOffered = (d: Desk): PackId[] => {
 
 /**
  * Before landers go back: if the flying one is `going`, what it holds over `next`'s hold goes to her stores. `next` is
- * the lander that flies after it, with its parts. False (and nothing changed) when her stores have no room.
+ * the lander that flies after it, with its parts. False (and no lander or office change) when her stores have no room.
  */
 const makeRoom = (d: Desk, going: readonly number[], next: { id: ShipId; parts: Parts }): boolean =>
   !going.includes(d.fleet.flying.n) || d.shed(shipSpec(next.id, next.parts).holdKg);

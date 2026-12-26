@@ -68,6 +68,8 @@ Rulings made where the answers leave something open are marked **Ruling**.
   offered as a package.
 - Each craft can also be rented on its own.
 - A bigger mothership (freighter, carrier) can be rented for a trip while yours stays at the station.
+- **Ruling:** changing at the dock to a smaller mothership is never refused: what her stores hold over the new hold goes
+  to the station's storehouse, and the station buys back the fuel over the new tank at its fuel price. A note says both.
 
 ## Buying
 
@@ -79,6 +81,7 @@ Rulings made where the answers leave something open are marked **Ruling**.
 
 - A bent leg is billed at 5% of the craft's price; a wreck at a third of its price, and the wreck goes back. It is paid
   at the office before the next flight, with the rest.
+- **Ruling:** a leg is billed when it goes from whole to bent; a hard landing on a leg already bent bills nothing more.
 
 ## The start
 

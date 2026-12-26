@@ -37,8 +37,8 @@ export interface OfficeHost {
   tanks(n: number): void;
   /** Buys `n` lander tanks for cash; says what came of it. */
   buyTanks(n: number): string;
-  /** A choice was made or something bought: the session redraws and saves. */
-  changed(): void;
+  /** A choice was made or something bought: the session redraws and saves; says what it did besides, as with a smaller mothership's cargo. */
+  changed(): string | void;
   /** Pictures: a lander, whole or wrecked, and a mothership. */
   ship(id: ShipId, wrecked: boolean): string;
   hull(id: HullId): string;
@@ -79,8 +79,11 @@ export class OfficeScreen {
   private q<E extends HTMLElement = HTMLElement>(s: string): E {
     return this.root.querySelector<E>(s)!;
   }
+  /** Says what came of a choice and draws again; nothing once the screen is gone, as when paying ended the journey. */
   private said(text: string): void {
-    this.q('[data-note]').textContent = text;
+    const note = this.root.querySelector('.office [data-note]');
+    if (!note) return;
+    note.textContent = text;
     this.draw();
   }
   private now(): FlightNow {
@@ -98,10 +101,10 @@ export class OfficeScreen {
     const [what, arg] = key.split(':'), d = this.host.desk(), o = d.office, n = Number(arg);
     const offer = (x: Offer) => {
       if (!x.buy()) return this.said(x.why ?? 'That could not be done');
-      this.host.changed();
+      const more = this.host.changed();
       // A lander swapped out drains its fuel into the tanks aboard: the flight asks for no more than tops them up.
       if (!o.paid) this.host.tanks(o.tanks);
-      this.said(x.done ?? `${x.name} bought for ${credits(x.cost ?? 0)}`);
+      this.said([x.done ?? `${x.name} bought for ${credits(x.cost ?? 0)}`, more].filter(Boolean).join(' · '));
     };
     switch (what) {
       case 'pack': return offer(takePack(d, arg as PackId));
@@ -191,7 +194,7 @@ export class OfficeScreen {
     const [tLess, tMore] = this.root.querySelectorAll<HTMLButtonElement>('[data-do^="tanks"]'), aboard = wholeTanks(o.landerKg), cashTank = o.paid || o.tanks >= o.mostTanks;
     this.q('[data-is="tank-how"]').textContent = o.paid ? 'Buy lander tanks, paid now' : 'Lander tanks, with the flight';
     this.q('[data-is="tank-buys"]').textContent = cashTank && m.money >= T.office.tank ? `+1 tank: ${credits(T.office.tank)}${o.paid ? '' : ', paid now'}` : '';
-    this.q('[data-is="tanks"]').textContent = o.paid ? `${Math.floor((o.landerKg / TANK_KG) * 10 + 1e-6) / 10} aboard` : `${o.tanks} with the flight · ${aboard} aboard`;
+    this.q('[data-is="tanks"]').textContent = o.paid ? `${Math.floor((o.landerKg / TANK_KG) * 10 + 1e-6) / 10} aboard` : o.tanks ? `${aboard} aboard · ${o.tanks} more with the flight → ${aboard + o.tanks}` : `${aboard} aboard`;
     tLess.hidden = o.paid;
     tLess.disabled = o.tanks === 0;
     tMore.disabled = cashTank && m.money < T.office.tank;

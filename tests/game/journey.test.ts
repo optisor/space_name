@@ -265,6 +265,19 @@ describe('the flight office in the journey', () => {
     expect([old.office.own, old.office.rented]).toEqual(['standard', []]);
   });
 
+  it('a leasing-build journey saved as she docked, her trip not yet ended, is still away: the trip ends on docking', () => {
+    const j = journeyOf(), y = new Voyage([moon.meta.id], () => 0, 500);
+    j.clock = y.time;
+    j.voyage = y.toRecord();
+    const raw = JSON.parse(new TextDecoder().decode(encodeJourney(j)));
+    delete raw.office;
+    const lender = (away: boolean) => ({ contracts: [], debt: 0, misses: 0, bill: null, away, near: false, signed: false, seizeNext: false, charges: [], landerKg: 0, herPaid: 0, herOwed: 0, next: 1 });
+    const read = (away: boolean) => decodeJourney(new TextEncoder().encode(JSON.stringify({ ...raw, lender: lender(away) }))).office;
+    expect(raw.voyage.mode).toBe('dock');
+    expect([read(false).away, read(false).paid]).toEqual([false, false]);
+    expect([read(true).away, read(true).paid, read(true).tanks]).toEqual([true, true, 0]);
+  });
+
   it('refuses a rented shuttle that is not in the fleet', () => {
     const j = newJourney(0.3);
     j.office.rentIn(99);

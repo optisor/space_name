@@ -19,7 +19,7 @@ const open = (cr = 0) => {
   const d: Desk = { market: m, fleet: Fleet.start(), office, her: NO_STEPS(), hull: 'standard' as HullId, shed: () => true };
   const her = { fuel: 700, tank: 700 };
   const host: OfficeHost = {
-    desk: () => d, her: () => her, worth: () => 0, fuel: vi.fn(), buyFuel: vi.fn(() => ''), tanks: vi.fn((n: number) => void office.setTanks(n)), buyTanks: vi.fn(() => ''), changed: vi.fn(),
+    desk: () => d, her: () => her, worth: vi.fn(() => 0), fuel: vi.fn(), buyFuel: vi.fn(() => ''), tanks: vi.fn((n: number) => void office.setTanks(n)), buyTanks: vi.fn(() => ''), changed: vi.fn(),
     pay: vi.fn(() => {
       office.pay(m, { hull: d.hull, fleet: d.fleet, her });
       return 'Paid';
@@ -73,7 +73,7 @@ describe('the flight office’s screen (flight office design, "The office’s sc
     press(root, '[data-do="rent:scout"]');
     expect(d.office.tanks).toBe(d.office.mostTanks);
     expect(root.querySelector('.office-lines')!.textContent).toContain('2 lander tanks');
-    expect(root.querySelector('[data-is="tanks"]')!.textContent).toBe('2 with the flight · 1 aboard');
+    expect(root.querySelector('[data-is="tanks"]')!.textContent).toBe('1 aboard · 2 more with the flight → 3');
   });
 
   it('keeps the flight’s ask when a tank past the top-up is bought for cash', () => {
@@ -90,7 +90,7 @@ describe('the flight office’s screen (flight office design, "The office’s sc
     expect(d.office.landerKg).toBe(TANK_KG);
     expect(d.office.tanks).toBe(3);
     expect(root.querySelector('.office-lines')!.textContent).toContain('3 lander tanks');
-    expect(root.querySelector('[data-is="tanks"]')!.textContent).toBe('3 with the flight · 1 aboard');
+    expect(root.querySelector('[data-is="tanks"]')!.textContent).toBe('1 aboard · 3 more with the flight → 4');
   });
 
   it('lets you go only once the flight is paid', () => {
@@ -105,6 +105,38 @@ describe('the flight office’s screen (flight office design, "The office’s sc
     expect(btn.disabled).toBe(false);
     btn.click();
     expect(go).toHaveBeenCalled();
+  });
+
+  it('says only the tanks aboard when the flight asks for none', () => {
+    const { root, d, s } = open();
+    d.office.landerKg = 3 * TANK_KG;
+    d.office.setTanks(0);
+    s.draw();
+    expect(root.querySelector('[data-is="tanks"]')!.textContent).toBe('3 aboard');
+  });
+
+  it('says what the session did besides the choice, as with a smaller mothership’s cargo', () => {
+    const { root, host } = open(1e6);
+    vi.mocked(host.changed).mockImplementation(() => '200 t of her cargo went to the station’s storehouse');
+    press(root, '[data-do="rent:scout"]');
+    expect(root.querySelector('[data-note]')!.textContent).toMatch(/ · 200 t of her cargo went to the station’s storehouse$/);
+  });
+
+  it('selling cargo that ends the journey leaves the end screen as it is, and throws nothing', () => {
+    const { root, host, d, s } = open();
+    d.office.paid = false;
+    vi.mocked(host.worth).mockReturnValue(5);
+    vi.mocked(host.pay).mockImplementation(() => {
+      // The session's end screen takes the screen's place, as `over()` does.
+      root.innerHTML = '<div class="panel"><h1>This journey is over</h1><p>Out of money: no flight can be paid for.</p></div>';
+      return 'Out of money: no flight can be paid for.';
+    });
+    s.draw();
+    const sell = root.querySelector<HTMLButtonElement>('[data-sell]')!;
+    expect(sell.disabled).toBe(false);
+    expect(() => sell.onclick!(new MouseEvent('click') as PointerEvent)).not.toThrow();
+    expect(host.pay).toHaveBeenCalledWith(true);
+    expect(root.textContent).toBe('This journey is overOut of money: no flight can be paid for.');
   });
 
   it('has no way to go without paying', () => {

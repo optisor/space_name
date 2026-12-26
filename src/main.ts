@@ -555,9 +555,12 @@ window.addEventListener('keydown', (e) => {
   walkOn();
 });
 
-/** The keys fly her. From the dock only once the flight is paid: else the flight office's screen (flight office design). */
+/**
+ * The keys fly her. From the dock only once the flight is paid: else the flight office's screen (flight office design),
+ * whose Back puts you where you stood, by the door to the ship or at her steps.
+ */
 async function fly(): Promise<void> {
-  if (space && session.mothership.mode === 'dock' && !session.undock()) return openOffice(() => (bay ? bay.enter('ship') : quickList('all')));
+  if (space && session.mothership.mode === 'dock' && !session.undock()) return openOffice(() => (bay ? bay.enter('back') : quickList('all')));
   await flyOff();
 }
 
@@ -688,6 +691,9 @@ async function openPlanet(id: string, to: { x: number; z: number; stand?: boolea
 
 /** There is no going on (flight design, "The end"; ships and money design, "Losing"). */
 function over(): void {
+  // No way back from here: Tab or Esc would put you in the bay of an ended journey.
+  walkOn = null;
+  bay?.close();
   pauseMenu.close();
   closePanels();
   $('debug').hidden = true;
