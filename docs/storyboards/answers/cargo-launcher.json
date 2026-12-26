@@ -1,0 +1,43 @@
+{
+  "board": "cargo-launcher",
+  "answers": [
+    {
+      "question": "What does the launcher look like?",
+      "pick": "B",
+      "choice": "B: A tower",
+      "note": ""
+    },
+    {
+      "question": "What if the mothership is not above you?",
+      "pick": "B",
+      "choice": "B: The pods wait in orbit",
+      "note": ""
+    },
+    {
+      "question": "What does it send?",
+      "pick": "A",
+      "choice": "A: Whatever the belt brings",
+      "note": ""
+    },
+    {
+      "question": "How do you buy it?",
+      "pick": "A",
+      "choice": "A: One size",
+      "note": ""
+    },
+    {
+      "question": "What does the lander’s autopilot do?",
+      "pick": "A",
+      "choice": "A: Flies while you sit in it",
+      "note": ""
+    },
+    {
+      "question": "Which shuttles get the autopilot?",
+      "pick": "B",
+      "choice": "B: For each shuttle separately",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-26T10:30:05.747Z"
+}
