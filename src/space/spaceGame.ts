@@ -29,6 +29,8 @@ export interface SpaceHost {
   lost(at: Body): void;
   /** The lender's line: the next bill and where it is due. */
   bill(): { text: string; warn: boolean } | null;
+  /** Seconds go by while nobody flies her: she circles on. */
+  pass(seconds: number): void;
   /** Esc while flying. */
   pause(): void;
 }
@@ -266,6 +268,7 @@ export class SpaceGame {
     const y = this.game.voyage(), cargo = this.game.cargo(), s = this.game.shuttle();
     this.view.setShuttle(s.id, s.parts);
     if (this.flying && !this.paused) this.step(dt, y);
+    else if (!this.flying) this.wait(dt);
     this.view.draw(dt, y, cargo, !this.outside);
     if (!this.flying) return;
     this.cockpit.update(this.paused ? 0 : dt, y, this.view, cargo, this.outside);
@@ -273,6 +276,15 @@ export class SpaceGame {
       this.billIn = 0.5;
       this.cockpit.setBill(this.game.bill());
     }
+  }
+
+  /** She circles: time goes on, and is kept now and then. */
+  private wait(dt: number): void {
+    this.game.pass(dt);
+    this.sinceSave += dt;
+    if (this.sinceSave < T.voyage.saveOrbit) return;
+    this.sinceSave = 0;
+    this.game.save();
   }
 
   private step(dt: number, y: Voyage): void {

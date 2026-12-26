@@ -1002,6 +1002,22 @@ export class GameSession {
     if (this.voyage.mode === 'dock' && !this.planet && !this.over) this.time += Math.max(0, s);
   }
   /**
+   * Seconds go by while she circles a world or lies beside an asteroid (space flight design). The world below, still
+   * open or not, goes on with them: its sun moves, and its base is run through them on the way down.
+   */
+  passInOrbit(s: number): void {
+    if (!(s > 0) || this.voyage.mode !== 'orbit' || !this.aloft || this.over) return;
+    if (this.planet) {
+      // Not run while you are up here: from now on it is a base left alone.
+      if (this.site && this.caughtUp) {
+        this.site.at = this.time;
+        this.caughtUp = false;
+      }
+      this.skyClock += s;
+    }
+    this.time += s;
+  }
+  /**
    * Hours go by in your bed at the station; why not, or null. As safe as a flight: bases run through the time when you
    * next see them, prices and the board of work go by the clock.
    */

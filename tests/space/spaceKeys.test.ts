@@ -108,7 +108,7 @@ describe('her keys under way', () => {
     g?.hide();
     g = new SpaceGame(document.createElement('div'), {
       voyage: () => y as unknown as Voyage, cargo: () => 0, shuttle: () => ({ id: 'a', parts: {} }) as never,
-      save: () => {}, arrived: () => {}, lost: () => {}, bill: () => bill, pause,
+      save: () => {}, arrived: () => {}, lost: () => {}, bill: () => bill, pass: () => {}, pause,
     } as SpaceHost);
     g.fly();
     told = vi.spyOn(g.cockpit, 'tell');
@@ -188,7 +188,7 @@ describe('the autopilot', () => {
     y.setTarget(bodyOf(y.bodies, 'moon-1001')!);
     g = new SpaceGame(document.createElement('div'), {
       voyage: () => y, cargo: () => 0, shuttle: () => ({ id: 'a', parts: {} }) as never,
-      save: () => {}, arrived: () => {}, lost: () => {}, bill: () => null, pause: () => {},
+      save: () => {}, arrived: () => {}, lost: () => {}, bill: () => null, pass: () => {}, pause: () => {},
     } as SpaceHost);
     g.fly();
     told = vi.spyOn(g.cockpit, 'tell');
@@ -408,7 +408,7 @@ describe('going back', () => {
     y.place(id);
     g = new SpaceGame(document.createElement('div'), {
       voyage: () => y, cargo: () => 0, shuttle: () => ({ id: 'a', parts: {} }) as never,
-      save, arrived: () => {}, lost: () => {}, bill: () => null, pause: () => {},
+      save, arrived: () => {}, lost: () => {}, bill: () => null, pass: () => {}, pause: () => {},
     } as SpaceHost);
     g.fly();
     told = vi.spyOn(g.cockpit, 'tell');

@@ -347,6 +347,8 @@ is in [docs/design/flight-guide.md](docs/design/flight-guide.md).
   backpack on the spot, or load the body onto the mule (F) and bring it aboard, which returns its whole kit to the
   locker. The next crew member steps out of the lander in their own kit. A journey starts with 2 crew; when the last one dies, it is
   over and a new one starts from nothing.
+- **Time always goes on** while you play: on the ground, under way, at the station and in orbit. While the mothership circles,
+  the sun below moves on, so a night can be waited out up there. Only the pause menu stops it.
 - **Bases work while you are away.** A base you are not at stands still, and runs through the time it missed when you come
   back (at most 8 hours of play), with the same machines and rules: about a second of work for an hour. Rocks and storms
   don't harm it meanwhile.

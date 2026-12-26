@@ -117,6 +117,7 @@ export const TUNING = {
     arrive: [9, 7],          // s that going into orbit and docking take
     tug: 1200,               // s the station's tug takes to bring her home
     saveEvery: 5,            // s between saves on the way
+    saveOrbit: 30,           // s between saves while she circles and nobody flies her
     sunLift: 0.21,           // rad the sun stands over the plane of the orbits
     cruise: [1.6, 0.7] as number[],     // km/s the guide closes on the target at, at most: any world, and the giant
     saveShare: 0.5,          // share of that the autopilot keeps to when saving fuel
