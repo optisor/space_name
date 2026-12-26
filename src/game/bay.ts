@@ -770,7 +770,7 @@ export class Bay {
   }
 
   /** Puts you there; `back`: where you were. */
-  enter(how: Arrival = 'ship', note = ''): void {
+  enter(how: Arrival = 'ship', note = '', bad = false): void {
     if (!this.shownNow) {
       if (how === 'ship') {
         // Just off the steps, your ship behind you and the way to the street ahead.
@@ -802,16 +802,16 @@ export class Bay {
       this.yaw = Math.PI / 2;
       this.pitch = 0.06;
     }
-    this.resume(note);
+    this.resume(note, false, bad);
   }
 
-  /** You walk again, after the list; `same`: nothing here changed. */
-  resume(note = '', same = false): void {
+  /** You walk again, after the list; `same`: nothing here changed; `bad`: the note is a warning. */
+  resume(note = '', same = false, bad = false): void {
     if (this.input) return;
     this.v.x = this.v.z = 0;
     if (!same) this.refresh();
     this.hud.hidden = false;
-    this.say(note, false);
+    this.say(note, bad);
     const input = (this.input = new Input(this.canvas));
     input.onLook = (dx, dy) => {
       this.yaw -= dx * O.look;

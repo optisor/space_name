@@ -17,8 +17,8 @@ export interface TripWorld {
   /** t in her tank as she docks, and t it takes. */
   her: { fuel: number; tank: number };
 }
-/** What docking from a trip did: what to say, t of fuel the station put in her tank, and whether the lender took her. */
-export interface Docked { notes: string[]; fuel: number; lost: boolean }
+/** What docking from a trip did: what to say, t of fuel the station put in her tank, and whether the lender took her; `warn`: it took cargo. */
+export interface Docked { notes: string[]; fuel: number; lost: boolean; warn: boolean }
 
 export const LENDER_TOOK = 'The lender took the mothership.';
 const SIGNED = 'You signed the lease to own for her and the basic lander';
@@ -43,13 +43,15 @@ export function dockFromTrip(w: TripWorld): Docked | null {
     return null;
   }
   const notes: string[] = [];
+  let warn = false;
   if (l.seizeNext) {
     const cr = l.seize(w.cargo, w.market, w.clock);
     if (cr > 0) notes.push(`The lender took cargo worth ${credits(cr)} to them against the debt`);
+    warn = cr > 0;
   }
   if (l.lost) {
     l.away = false;
-    return { notes, fuel: 0, lost: true };
+    return { notes, fuel: 0, lost: true, warn: true };
   }
   // The station fills her on docking and tops the lander tanks up, and puts both on the bill.
   const tanks = Math.max(0, T.lease.keepTanks - wholeTanks(l.landerKg));
@@ -65,5 +67,5 @@ export function dockFromTrip(w: TripWorld): Docked | null {
   if (owned.length) notes.push(`${owned.join(' and ')} ${owned.length > 1 ? 'are' : 'is'} yours now`);
   if (Math.round(l.bill!.fuel.t) > 0) notes.push(`${Math.round(l.bill!.fuel.t)} t of fuel put in`);
   notes.push(l.due > 0 ? `The bill: ${credits(l.due)}, due before you undock` : 'Nothing to pay the lender');
-  return { notes, fuel: l.bill!.fuel.t, lost: false };
+  return { notes, fuel: l.bill!.fuel.t, lost: false, warn };
 }

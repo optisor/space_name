@@ -1009,21 +1009,21 @@ export class GameSession {
     this.saveNow();
   }
 
-  /** Docked from a trip: the lender's turn; what to say on arrival, '' when this was no trip's end. */
-  docked(): string {
-    const y = this.mothership;
-    if (y.mode !== 'dock') return '';
+  /** Docked from a trip: the lender's turn; what to say on arrival ('' when this was no trip's end), and whether it is bad news. */
+  docked(): { text: string; warn: boolean } {
+    const y = this.mothership, none = { text: '', warn: false };
+    if (y.mode !== 'dock') return none;
     const d = dockFromTrip({ lender: this.lender, market: this.market, fleet: this.fleet, cargo: [this.stores, this.lander.hold, this.station], clock: y.time, her: { fuel: y.fuel, tank: y.frame.tank } });
-    if (!d) return '';
+    if (!d) return none;
     if (d.lost) {
       this.end(LENDER_TOOK);
-      return '';
+      return none;
     }
     y.fuel = Math.min(y.frame.tank, y.fuel + d.fuel);
     // A lease to own may have run out: that one is yours now.
     this.countShips();
     this.saveNow();
-    return d.notes.join(' · ');
+    return { text: d.notes.join(' · '), warn: d.warn };
   }
   /** Pays the lender's bill from money, then (`sell`) from cargo at the day's price; says what came of it. */
   payBill(sell: boolean): string {

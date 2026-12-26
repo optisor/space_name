@@ -32,6 +32,7 @@ describe('a trip ends at the dock', () => {
     w.lender.undock();
     const d = dockFromTrip(w)!;
     expect(d.lost).toBe(false);
+    expect(d.warn).toBe(false);
     expect(d.notes.at(-1)).toBe(`The bill: ${(T.lease.start.her + T.lease.start.lander).toLocaleString('en-US')} cr, due before you undock`);
     expect(dockFromTrip(w)).toBeNull();
   });
@@ -61,6 +62,8 @@ describe('a trip ends at the dock', () => {
     const worth = w.market.quoteFlat({ kind: 'ore', slot: 1 }, 1000, 0, STORE_ORES) * 0.6;
     const d = dockFromTrip(w)!;
     expect(d.lost).toBe(false);
+    // Cargo taken is bad news, shown as a warning.
+    expect(d.warn).toBe(true);
     expect(l.debt).toBeCloseTo(Math.max(0, 50 - worth), 6);
     l.debt = 5000;
     l.misses = 3;
@@ -203,7 +206,7 @@ describe('the session’s trips', () => {
     y.skip();
     step();
     expect(y.mode).toBe('dock');
-    expect(s.docked()).toBe('');
+    expect(s.docked().text).toBe('');
     expect([s.lender.away, s.lender.near, s.lender.bill]).toEqual([false, false, null]);
     expect(s.lender.contracts[0].left).toBe(T.lease.start.trips);
   });
@@ -213,7 +216,7 @@ describe('the session’s trips', () => {
     off();
     s.lender = Lender.fromJSON(JSON.parse(JSON.stringify(s.lender.toJSON())));
     tugHome();
-    expect(s.docked()).toBe('');
+    expect(s.docked().text).toBe('');
     expect(s.lender.bill).toBeNull();
   });
 
@@ -222,8 +225,8 @@ describe('the session’s trips', () => {
     off();
     farOff();
     tugHome();
-    expect(s.docked()).toContain('The bill: ');
-    expect(s.docked()).toBe('');
+    expect(s.docked().text).toContain('The bill: ');
+    expect(s.docked().text).toBe('');
   });
 
   /** A trip home by the tug with `had` t left in her tank. */
@@ -286,7 +289,7 @@ describe('the session’s trips', () => {
     y.goBack();
     y.skip();
     step();
-    expect([y.mode, s.docked(), y.fuel, s.lender.bill]).toEqual(['dock', '', 40, null]);
+    expect([y.mode, s.docked().text, y.fuel, s.lender.bill]).toEqual(['dock', '', 40, null]);
   });
 
   it('sells fuel for cash with no bill, as much as the tank takes, and counts no trip', () => {

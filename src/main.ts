@@ -415,7 +415,7 @@ function station(note: string): void {
   const bill = session.docked();
   if (session.isOver) return;
   const rent = session.life(planetIds).rentNews();
-  note = [bill, note, session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
+  note = [bill.text, note, session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
   try {
     bay ??= new Bay(app, {
       life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), bill: () => billLine(session.lender, true), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
@@ -429,7 +429,7 @@ function station(note: string): void {
     menu.hidden = true;
     space?.hide();
     session.scene.covered = true;
-    bay.enter('ship', note);
+    bay.enter('ship', note, bill.warn);
   } catch (err) {
     console.warn(`The bay could not be drawn: ${errText(err)}`);
     bay?.close();
