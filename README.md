@@ -179,9 +179,10 @@ is no trip. On each docking from a trip the lender draws up the bill: the fees, 
 0.45 cr a tonne), lander fuel in tanks kept aboard her (19 cr a tank, topped up to 3), damage to a rented craft, 5%
 interest on any debt and a quarter of the debt back. The lender's desk stands by the bay door, the bill is also in the
 station list, and its next sum is in the corner on the planet and in the cockpit. Undocking opens the bill: pay with
-money, sell cargo at the day's price for the rest, ask for less fuel or fewer tanks, or go without paying. What is not
-paid becomes debt and a miss; after a miss the lender takes cargo at 60% of the price at the next dock, and three misses
-in a row lose her and end the journey. With no open bill, her fuel and lander tanks are bought there for cash.
+money, sell cargo at the day's price for the rest, or ask for less fuel or fewer tanks; only when money and cargo cannot
+cover it may you go without paying. What is not paid becomes debt and a miss; after a miss the lender takes cargo at 60%
+of the price at the next dock, and three misses in a row lose her and end the journey, unless your money clears the debt
+as she docks. With no open bill, her fuel and lander tanks are bought there for cash.
 
 Every shuttle in the bay has three terms on its plate: rent (1) by the trip, lease to own (2) over 10 trips at 1.3 times
 the price, or buy (3); a leased one can be bought out at its price, a rented one handed back. Damage to a rented craft

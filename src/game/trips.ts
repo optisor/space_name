@@ -49,6 +49,11 @@ export function dockFromTrip(w: TripWorld): Docked | null {
     if (cr > 0) notes.push(`The lender took cargo worth ${credits(cr)} to them against the debt`);
     warn = cr > 0;
   }
+  // The lender would take her: what money you have goes to the debt first, so it never takes her while you could pay.
+  if (l.lost) {
+    const cr = l.payDebt(w.market);
+    if (cr > 0) notes.push(`Your money paid ${credits(cr)} of the debt`);
+  }
   if (l.lost) {
     l.away = false;
     return { notes, fuel: 0, lost: true, warn: true };

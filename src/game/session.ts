@@ -1013,14 +1013,18 @@ export class GameSession {
     this.saveNow();
     return null;
   }
-  /** She undocks: a trip begins, and what is unpaid of the bill becomes debt. Only from the dock. */
-  undock(): void {
-    if (this.mothership.mode !== 'dock') return;
+  /**
+   * She undocks: a trip begins, and what is unpaid of the bill becomes debt. Only from the dock, and not while money and
+   * the cargo you may sell cover the bill: that is paid first (leasing design). Returns whether she went.
+   */
+  undock(): boolean {
+    if (this.mothership.mode !== 'dock' || this.lender.mustPay(this.market.money, this.billWorth())) return false;
     if (this.lender.undock()) this.onMessage(`The bill was not paid: it is debt now. ${billLine(this.lender, false)?.text ?? ''}`, true);
     this.lender.near = true;
     // Tanks bought on the bill go into the shuttle before the trip.
     this.topUp();
     this.saveNow();
+    return true;
   }
 
   /** Docked from a trip: the lender's turn; what to say on arrival ('' when this was no trip's end), and whether it is bad news. */

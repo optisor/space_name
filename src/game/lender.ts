@@ -216,6 +216,24 @@ export class Lender {
     return cr;
   }
 
+  /**
+   * Whether you must pay before you go: something is due and `money` with `worth`, cr the cargo you may sell would bring,
+   * covers it. Only when they cannot may you go without paying (leasing design, "The bill").
+   */
+  mustPay(money: number, worth: number): boolean {
+    const due = this.due;
+    return due > 0 && money + worth >= due;
+  }
+
+  /** Pays what money there is toward the debt, no more than it is; a cleared debt ends the misses. Returns cr paid. */
+  payDebt(market: Market): number {
+    const cr = Math.min(this.debt, market.money);
+    if (!(cr > 0) || !market.pay(cr)) return 0;
+    this.debt -= cr;
+    if (this.debt < SPARE) this.clear();
+    return cr;
+  }
+
   /** cr of the debt a bill asks back: a part, at least `debtLeast`, all of a small one. */
   private asked(): number {
     return Math.min(Math.ceil(this.debt), Math.max(L.debtLeast, Math.ceil(this.debt * L.debtPart)));
@@ -252,7 +270,10 @@ export class Lender {
     return cr;
   }
 
-  /** Undocks: a trip begins. What is unpaid of the bill becomes debt; returns whether that was a missed payment. You can always go. */
+  /**
+   * Undocks: a trip begins. What is unpaid of the bill becomes debt; returns whether that was a missed payment. It does
+   * not ask whether you may go: the session does, with `mustPay`.
+   */
   undock(): boolean {
     const b = this.bill;
     this.bill = null;

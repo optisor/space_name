@@ -44,7 +44,7 @@ const LEAST_KG = 0.5;
 export const billFirst = (due: number, her: { fuel: number; tank: number }, landerKg: number): boolean =>
   due > 0 || her.tank - her.fuel >= LEAST_T || T.lease.keepTanks * TANK_KG - landerKg >= LEAST_KG;
 
-/** The lender's bill (leasing design, "The bill"): what it is for, paying it, and the way out, paid or not. */
+/** The lender's bill (leasing design, "The bill"): what it is for, paying it, and the way out: paid, or unpaid only when money and cargo cannot cover it. */
 export class BillScreen {
   onGo: () => void = () => {};
   onBack: () => void = () => {};
@@ -79,7 +79,10 @@ export class BillScreen {
     };
     this.q('[data-pay]').onclick = () => this.said(host.pay(false));
     this.q('[data-sell]').onclick = () => this.said(host.pay(true));
-    this.q('[data-go]').onclick = () => this.onGo();
+    // Shut while money and cargo cover the bill: you pay first.
+    this.q('[data-go]').onclick = () => {
+      if (!this.mustPay) this.onGo();
+    };
     this.q('[data-back]').onclick = () => this.onBack();
     this.draw();
   }
@@ -91,6 +94,11 @@ export class BillScreen {
   private said(text: string): void {
     this.q('[data-note]').textContent = text;
     this.draw();
+  }
+
+  /** Money and cargo cover what is due: it is paid before you go. */
+  private get mustPay(): boolean {
+    return this.host.lender.mustPay(this.host.market.money, this.host.worth());
   }
 
   /** The open bill, while nothing is paid on it: the fuel row changes what it asks. Else the row sells for cash. */
@@ -124,7 +132,7 @@ export class BillScreen {
     this.q('[data-lines]').innerHTML = (l.bill?.lines ?? []).map((x) => `<li>${LINE_PICTURES[x.kind]}<span>${esc(x.text)}</span><b>${credits(x.cr)}</b></li>`).join('') || '<li class="muted">Nothing on it</li>';
     this.q('[data-is="money"]').textContent = credits(market.money);
     this.q('[data-is="due"]').textContent = due > 0 ? `Due: ${credits(due)}` : l.bill ? 'Paid' : 'Nothing due';
-    this.q('[data-is="debt"]').textContent = l.debt > 0 ? `Debt besides: ${credits(l.debt)}` : '';
+    this.q('[data-is="debt"]').textContent = l.debt > 0 ? `Debt in all: ${credits(l.debt)}` : '';
     this.q('[data-is="worth"]').textContent = worth > 0 ? `Your cargo would bring ${credits(worth)}` : 'No cargo the station buys';
     const b = this.asking, her = this.host.her(), t = b ? 0 : this.buys(), [less, more] = this.root.querySelectorAll<HTMLButtonElement>('[data-fuel]');
     this.q('[data-is="how"]').textContent = b ? 'Her fuel, on the bill' : 'Buy her fuel, paid now';
@@ -138,7 +146,9 @@ export class BillScreen {
     this.q<HTMLButtonElement>('[data-pay]').disabled = !(due > 0 && market.money > 0);
     this.q<HTMLButtonElement>('[data-sell]').disabled = !(due > 0 && worth > 0);
     const go = this.q<HTMLButtonElement>('[data-go]');
-    go.textContent = due > 0 ? `Go without paying: ${credits(due)} becomes debt, a missed payment (${left > 0 ? `${left} more and the lender takes her` : 'the lender takes her when you are back, unless the debt is cleared'})` : 'Undock and fly';
-    go.classList.toggle('warn', due > 0);
+    const must = l.mustPay(market.money, worth);
+    go.disabled = must;
+    go.textContent = must ? `Pay the bill first: ${market.money >= due ? 'you have the money' : 'your money and cargo cover it'}` : due > 0 ? `Go without paying: ${credits(due)} becomes debt, a missed payment (${left > 0 ? `${left} more and the lender takes her` : 'the lender takes her when you are back, unless the debt is cleared'})` : 'Undock and fly';
+    go.classList.toggle('warn', due > 0 && !must);
   }
 }

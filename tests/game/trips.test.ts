@@ -72,6 +72,33 @@ describe('a trip ends at the dock', () => {
     expect(LENDER_TOOK).toBe('The lender took the mothership.');
   });
 
+  it('at the third miss, money pays the debt before the lender looks: you keep her when your money clears it', () => {
+    const l = new Lender(), w = world(l, 6000);
+    l.debt = 5000;
+    l.misses = 3;
+    l.seizeNext = true;
+    l.away = true;
+    const d = dockFromTrip(w)!;
+    expect(d.lost).toBe(false);
+    expect([l.debt, l.misses, w.market.money]).toEqual([0, 0, 1000]);
+    expect(d.notes).toContain('Your money paid 5,000 cr of the debt');
+    // Not enough money: she is still lost.
+    const k = new Lender(), v = world(k, 100);
+    k.debt = 5000;
+    k.misses = 3;
+    k.away = true;
+    expect(dockFromTrip(v)).toMatchObject({ lost: true });
+  });
+
+  it('before the third miss, money stays yours at the dock: the bill asks its part of the debt', () => {
+    const l = new Lender(), w = world(l, 6000);
+    l.debt = 5000;
+    l.misses = 1;
+    l.away = true;
+    dockFromTrip(w);
+    expect([l.debt, w.market.money]).toEqual([5000, 6000]);
+  });
+
   it('says what a lease to own made yours', () => {
     const l = Lender.start(1), w = world(l, 1e9);
     l.contracts[0].left = 1;
@@ -199,6 +226,32 @@ function session() {
 }
 
 describe('the session’s trips', () => {
+  it('does not undock while money and cargo cover the bill; it does when they cannot, as a miss', () => {
+    const { s, y } = session();
+    s.lender.away = true;
+    s.docked();
+    const due = s.lender.due;
+    expect(due).toBeGreaterThan(0);
+    s.market.money = due;
+    expect(s.undock()).toBe(false);
+    expect([y.mode, s.lender.bill !== null, s.lender.misses]).toEqual(['dock', true, 0]);
+    s.market.money = 0;
+    s.station.add({ kind: 'ore', slot: 1 }, 1e6);
+    expect(s.billWorth()).toBeGreaterThan(due);
+    expect(s.undock()).toBe(false);
+    s.station.takeAt(0, s.station.stacks[0].count);
+    s.market.money = due - 10;
+    expect(s.undock()).toBe(true);
+    expect([s.lender.bill, s.lender.misses]).toEqual([null, 1]);
+  });
+
+  it('undocks with nothing due, whatever her tank or the lander tanks', () => {
+    const { s } = session();
+    s.lender.landerKg = 0;
+    expect(s.undock()).toBe(true);
+    expect(s.lender.away).toBe(true);
+  });
+
   it('bills nothing when she goes straight back to the dock', () => {
     const { s, y, step, off } = session();
     off();

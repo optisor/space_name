@@ -539,17 +539,20 @@ window.addEventListener('keydown', (e) => {
   walkOn();
 });
 
-/** The keys fly her. From the dock, the lender's bill comes first while it is due, or her tank or the lander tanks have room; you can always go (leasing design). */
+/**
+ * The keys fly her. From the dock, the lender's bill comes first while it is due, or her tank or the lander tanks have
+ * room; it is paid before you go, unless money and cargo cannot cover it (leasing design).
+ */
 async function fly(): Promise<void> {
   if (space && session.mothership.mode === 'dock') {
-    const y = session.mothership;
-    if (billFirst(session.lender.due, { fuel: y.fuel, tank: y.frame.tank }, session.lender.landerKg)) return openBill(() => (bay ? bay.enter('ship') : quickList('all')));
-    session.undock();
+    const y = session.mothership, bill = () => openBill(() => (bay ? bay.enter('ship') : quickList('all')));
+    if (billFirst(session.lender.due, { fuel: y.fuel, tank: y.frame.tank }, session.lender.landerKg)) return bill();
+    if (!session.undock()) return bill();
   }
   await flyOff();
 }
 
-/** The lender's bill over the station; `back`: where Back goes. Going from it undocks, paid or not. */
+/** The lender's bill over the station; `back`: where Back goes. Going from it undocks: paid, or when money and cargo cannot pay it. */
 function openBill(back: () => void): void {
   behind();
   menu.hidden = false;
@@ -569,9 +572,9 @@ function openBill(back: () => void): void {
     back();
   };
   s.onGo = () => {
+    if (!session.undock()) return s.draw();
     walkOn = null;
     bay?.close();
-    session.undock();
     void flyOff();
   };
 }

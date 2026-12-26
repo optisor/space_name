@@ -30,7 +30,7 @@ describe('the bill screen', () => {
     s.onGo = go;
     s.onBack = back;
     const q = (sel: string) => root.querySelector<HTMLButtonElement>(sel)!;
-    return { host, lender, go, back, q };
+    return { host, lender, go, back, q, s };
   };
 
   it('shows each line with its picture and the sum due', () => {
@@ -42,6 +42,7 @@ describe('the bill screen', () => {
 
   it('pays from money, then from cargo; once paid the way out is plain undocking', () => {
     const { q, go, host } = open(100, 1000);
+    expect(q('[data-go]').disabled).toBe(true);
     q('[data-pay]').click();
     expect(host.pay).toHaveBeenCalledWith(false);
     expect(q('[data-is="due"]').textContent).toBe('Due: 200 cr');
@@ -49,8 +50,35 @@ describe('the bill screen', () => {
     expect(host.pay).toHaveBeenCalledWith(true);
     expect(q('[data-is="due"]').textContent).toBe('Paid');
     expect(q('[data-go]').textContent).toBe('Undock and fly');
+    expect(q('[data-go]').disabled).toBe(false);
     q('[data-go]').click();
     expect(go).toHaveBeenCalled();
+  });
+
+  it('while money and cargo cover the bill, you pay before you go: Go is shut and says why', () => {
+    for (const [money, worth, why] of [[300, 0, 'Pay the bill first: you have the money'], [100, 200, 'Pay the bill first: your money and cargo cover it']] as const) {
+      const { q, go } = open(money, worth);
+      expect([q('[data-pay]').disabled, q('[data-go]').disabled]).toEqual([false, true]);
+      expect(q('[data-go]').textContent).toBe(why);
+      q('[data-go]').click();
+      q('[data-go]').dispatchEvent(new MouseEvent('click'));
+      expect(go).not.toHaveBeenCalled();
+    }
+  });
+
+  it('when money and cargo cannot cover the bill, you may still go without paying', () => {
+    const { q, go } = open(100, 199);
+    expect([q('[data-pay]').disabled, q('[data-sell]').disabled, q('[data-go]').disabled]).toEqual([false, false, false]);
+    expect(q('[data-go]').textContent).toContain('Go without paying: 300 cr becomes debt');
+    q('[data-go]').click();
+    expect(go).toHaveBeenCalled();
+  });
+
+  it('says the debt in all beside what is due', () => {
+    const { q, lender, s } = open(0, 0);
+    lender.debt = 1234;
+    s.draw();
+    expect(q('[data-is="debt"]').textContent).toBe('Debt in all: 1,234 cr');
   });
 
   it('with no money and no cargo you can still go: it says what becomes debt and how many misses are left', () => {
@@ -95,6 +123,8 @@ describe('the bill screen', () => {
     const { buy, q } = cash(100, 1000);
     expect(q('[data-is="due"]').textContent).toBe('Nothing due');
     expect(q('.bill-ask').textContent).toContain('Buy her fuel, paid now');
+    // Buying fuel for cash is no bill: it never stands in the way out.
+    expect([q('[data-go]').disabled, q('[data-go]').textContent]).toEqual([false, 'Undock and fly']);
     expect(q('.bill-ask svg')).not.toBeNull();
     expect(q('[data-fuel="-1"]').hidden).toBe(true);
     expect([q('[data-is="fuel"]').textContent, q('[data-is="buys"]').textContent]).toEqual(['600 t of 700', `+70 t: ${Math.round(70 * T.lease.fuel)} cr`]);

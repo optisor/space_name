@@ -173,6 +173,33 @@ describe('debt', () => {
     expect(l.lost).toBe(false);
   });
 
+  it('asks you to pay before you go only while money and the cargo you may sell cover what is due', () => {
+    const l = new Lender();
+    l.take(HAUL, 'Hauler', 'rented', 400);
+    l.undock();
+    l.drawUp(NONE, 0);
+    expect([l.mustPay(400, 0), l.mustPay(100, 300), l.mustPay(0, 400)]).toEqual([true, true, true]);
+    expect([l.mustPay(399, 0), l.mustPay(100, 299), l.mustPay(0, 0)]).toEqual([false, false, false]);
+    l.bill!.paid = 400;
+    expect(l.mustPay(1e9, 1e9)).toBe(false);
+    l.bill = null;
+    expect(l.mustPay(1e9, 1e9)).toBe(false);
+  });
+
+  it('pays money toward the debt, no more than it is or there is; a cleared debt ends the misses', () => {
+    const l = new Lender(), m = new Market(0);
+    l.debt = 500;
+    l.misses = 3;
+    l.herOwed = 100;
+    m.money = 200;
+    expect(l.payDebt(m)).toBe(200);
+    expect([l.debt, m.money, l.misses, l.lost]).toEqual([300, 0, 3, true]);
+    m.money = 1000;
+    expect(l.payDebt(m)).toBe(300);
+    expect([l.debt, m.money, l.misses, l.lost, l.herPaid, l.herOwed]).toEqual([0, 700, 0, false, 100, 0]);
+    expect(l.payDebt(m)).toBe(0);
+  });
+
   it('after a miss takes cargo at 60% of the day’s price, only as much as covers the debt, and gives back what is over', () => {
     const l = new Lender(), m = new Market(0), hold = new Cargo(Infinity), lander = new Cargo(Infinity), store = new Cargo(Infinity);
     const ore = { kind: 'ore' as const, slot: 1 }, tonne = m.quoteFlat(ore, 1000, 0, STORE_ORES);
