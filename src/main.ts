@@ -12,8 +12,8 @@ import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
 import { MAX_MULE_JETS } from './game/muleJets';
-import { billFirst, BillScreen } from './game/billScreen';
-import { billLine } from './game/lender';
+import { OfficeScreen } from './game/officeScreen';
+import { flightLine } from './game/office';
 import { Bay, type CardDeeds, type ListKind } from './game/bay';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
@@ -21,7 +21,7 @@ import type { DescentPlaces } from './game/descentMap';
 import { FlightHud } from './game/flightHud';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, redrawSuitIcons, shipPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
+import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, redrawSuitIcons, shipPicture, herPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import { LiftPanel } from './game/liftPanel';
 import { PieceScreen } from './game/pieceScreen';
@@ -40,7 +40,7 @@ import { LibraryScreen } from './game/libraryScreen';
 import type { Shuttle } from './game/fleet';
 import { groundOf } from './data/ground';
 import { SurveyScreen, type SurveyHost } from './game/surveyScreen';
-import { NO_PARTS, shipSpec } from './data/ships';
+import { HULLS, NO_PARTS, shipSpec, type HullId, type ShipId } from './data/ships';
 import { haveKg } from './game/contracts';
 import { ContractScreen } from './game/contractScreen';
 import { jobCards, type CardFace, type WorkPictures } from './game/workCards';
@@ -323,6 +323,23 @@ function pictureOfShip(s: Shuttle): string {
   }
   return src;
 }
+/** A lander as the office shows it: as bought, whole or wrecked. */
+const pictureOfKind = (id: ShipId, wrecked: boolean): string => pictureOfShip({ n: 0, id, parts: NO_PARTS(), wrecked });
+const hullPictures = new Map<HullId, string>();
+/** A mothership as the office shows it, bigger for a bigger hull; drawn once. */
+function pictureOfHull(id: HullId): string {
+  let src = hullPictures.get(id);
+  if (src === undefined) {
+    try {
+      src = stage ? herPicture(stage, HULLS[id].size, 120) : '';
+    } catch (err) {
+      console.warn(`A mothership could not be drawn: ${errText(err)}`);
+      src = '';
+    }
+    hullPictures.set(id, src);
+  }
+  return src;
+}
 const drawn = (what: string, make: (s: Stage) => string): string => {
   try {
     return stage ? make(stage) : '';
@@ -379,7 +396,7 @@ onKit(() => {
 const myWork = () => jobCards(session.work(planetIds), workPictures);
 const shuttleCards = (): ShuttleCard[] => session.fleet.list.map((s) => {
   const spec = shipSpec(s.id, s.parts);
-  return { n: s.n, name: spec.name, picture: pictureOfShip(s), holdKg: spec.holdKg, seats: spec.seats, wrecked: s.wrecked, flies: s === session.fleet.flying, rented: session.lender.holding({ kind: 'shuttle', n: s.n }) === 'rented' };
+  return { n: s.n, name: spec.name, picture: pictureOfShip(s), holdKg: spec.holdKg, seats: spec.seats, wrecked: s.wrecked, flies: s === session.fleet.flying, rented: session.office.isRented(s.n) };
 });
 const her = (): HerSelf => {
   const y = session.mothership;
@@ -411,14 +428,14 @@ function behind(): void {
 function station(note: string): void {
   behind();
   session.atStation();
-  // The end of a trip, however she came: by herself, towed, or a reload that saved her coming in (leasing design).
-  const bill = session.docked();
+  // The end of a trip, however she came: by herself, towed, or a reload that saved her coming in (flight office design).
+  const said = session.docked();
   if (session.isOver) return;
   const rent = session.life(planetIds).rentNews();
-  note = [bill.text, note, session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
+  note = [said, note, session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
   try {
     bay ??= new Bay(app, {
-      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), bill: () => billLine(session.lender, true), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
+      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), flight: () => flightLine(session.office, session.flightDue()), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
       clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
       talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => guestsNow(session.talking(planetIds)), said: () => session.saveNow(),
       wall: () => ({ stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
@@ -429,7 +446,7 @@ function station(note: string): void {
     menu.hidden = true;
     space?.hide();
     session.scene.covered = true;
-    bay.enter('ship', note, bill.warn);
+    bay.enter('ship', note, false);
   } catch (err) {
     console.warn(`The bay could not be drawn: ${errText(err)}`);
     bay?.close();
@@ -450,7 +467,7 @@ session.onHull = (size) => {
 let walkOn: ((board?: boolean) => void) | null = null;
 /** Over the station as you stand in it: all there is to do while docked, or what the trader buys. */
 function quickList(what: ListKind, note = ''): void {
-  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, laws: session.laws, rent: () => session.life(planetIds).rentADay, bill: () => billLine(session.lender, true) };
+  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, laws: session.laws, rent: () => session.life(planetIds).rentADay, flight: () => flightLine(session.office, session.flightDue()) };
   walkOn = bay && ((board = false) => {
     walkOn = null;
     menu.hidden = true;
@@ -458,10 +475,10 @@ function quickList(what: ListKind, note = ''): void {
     if (board) bay?.enter('board');
     else bay?.resume();
   });
-  if (what === 'bill') {
-    // Taken now: the bill screen puts its own way back in `walkOn`.
+  if (what === 'office') {
+    // Taken now: the office's screen puts its own way back in `walkOn`.
     const resume = walkOn;
-    return openBill(() => (resume ? resume() : quickList('all')));
+    return openOffice(() => (resume ? resume() : quickList('all')));
   }
   if (what === 'survey') {
     const s = new SurveyScreen(menu, { ...surveyHost(planetIds.filter((id) => groundOf(id))), buy: (w, d) => session.buySurvey(w, d) });
@@ -499,7 +516,7 @@ function quickList(what: ListKind, note = ''): void {
   s.onBay = (board) => walkOn?.(board);
   s.onSurvey = () => quickList('survey');
   s.onLaws = () => quickList('laws');
-  s.onBill = () => quickList('bill');
+  s.onOffice = () => quickList('office');
 }
 /** A card of the board, opened in the trading post: what it asks, and whether you want it. */
 function openContract(f: CardFace, does: CardDeeds): void {
@@ -538,26 +555,22 @@ window.addEventListener('keydown', (e) => {
   walkOn();
 });
 
-/**
- * The keys fly her. From the dock, the lender's bill comes first while it is due, or her tank or the lander tanks have
- * room; it is paid before you go, unless money and cargo cannot cover it (leasing design).
- */
+/** The keys fly her. From the dock only once the flight is paid: else the flight office's screen (flight office design). */
 async function fly(): Promise<void> {
-  if (space && session.mothership.mode === 'dock') {
-    const y = session.mothership, bill = () => openBill(() => (bay ? bay.enter('ship') : quickList('all')));
-    if (billFirst(session.lender.due, { fuel: y.fuel, tank: y.frame.tank }, session.lender.landerKg)) return bill();
-    if (!session.undock()) return bill();
-  }
+  if (space && session.mothership.mode === 'dock' && !session.undock()) return openOffice(() => (bay ? bay.enter('ship') : quickList('all')));
   await flyOff();
 }
 
-/** The lender's bill over the station; `back`: where Back goes. Going from it undocks: paid, or when money and cargo cannot pay it. */
-function openBill(back: () => void): void {
+/** The flight office over the station; `back`: where Back goes. Go undocks, once the flight is paid. */
+function openOffice(back: () => void): void {
+  // The end is checked at the office too: if no flight can be paid for, the session's own end screen shows.
+  if (session.stranded()) return;
   behind();
   menu.hidden = false;
-  const s = new BillScreen(menu, {
-    lender: session.lender, market: session.market, her: () => ({ fuel: session.mothership.fuel, tank: session.mothership.frame.tank }), worth: () => session.billWorth(),
-    pay: (sell) => session.payBill(sell), fuel: (t) => session.billFuel(t), buy: (t) => session.buyFuel(t), tanks: (n) => session.billTanks(n), buyTanks: (n) => session.buyTanks(n),
+  const s = new OfficeScreen(menu, {
+    desk: () => session.buyer(), her: () => ({ fuel: session.mothership.fuel, tank: session.mothership.frame.tank }), worth: () => session.flightWorth(),
+    pay: (sell) => session.payFlight(sell), fuel: (t) => session.officeFuel(t), buyFuel: (t) => session.buyFuel(t), tanks: (n) => session.officeTanks(n), buyTanks: (n) => session.buyTanks(n),
+    changed: () => session.bought(), ship: pictureOfKind, hull: pictureOfHull,
   });
   walkOn = s.onBack = () => {
     walkOn = null;

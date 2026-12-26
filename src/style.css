@@ -48,18 +48,12 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .station .bill-row { margin: 0; font-size: 14px; color: #ffd27a; }
 #menu .station .bill-row.warn { color: #ff8a7a; }
 #menu .station .bill-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
-#menu .station [data-bill-open] { flex: none; width: auto; margin: 0; }
+#menu .station [data-office-open] { flex: none; width: auto; margin: 0; }
 #menu .hold-bar.full i { background: #ffb36a; }
 #menu .panel.station { width: min(980px, 97vw); margin: auto 0 26px; }
 #menu .dock-cols { display: grid; grid-template-columns: 1fr 1fr 210px; gap: 20px; align-items: start; }
 #menu .dock-cols .go { margin-top: 14px; }
-/* The lender's bill (leasing design). */
-#menu .panel.bill { width: min(520px, 94vw); background: rgba(13, 16, 26, 0.92); }
-#menu .bill-lines { margin: 0 0 12px; padding: 0; list-style: none; }
-#menu .bill-lines li { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 14px; border-bottom: 1px solid #262c3d; }
-#menu .bill-lines svg { flex: none; width: 40px; height: 40px; }
-#menu .bill-lines span { flex: 1; }
-#menu .bill-lines b { white-space: nowrap; text-align: right; }
+/* The flight office (flight office design). */
 #menu .bill-ask { display: flex; align-items: center; gap: 12px; padding: 4px 0; font-size: 14px; }
 #menu .bill-ask svg { flex: none; width: 40px; height: 40px; }
 #menu .bill-ask span { flex: 1; }
@@ -67,10 +61,6 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .bill-ask small { display: block; color: #ffd27a; }
 #menu .bill-ask button { flex: none; width: 36px; margin: 0; }
 #menu .bill-ask b { min-width: 110px; text-align: center; }
-#menu .bill-sum { font-size: 18px; }
-#menu .bill-sum span { margin-left: 8px; font-size: 13px; }
-#menu .bill .her-does small { display: block; }
-#menu .bill .her-does.warn { color: #ffb36b; border-color: #7a5230; }
 #menu .panel.office { width: min(860px, 96vw); max-height: 92vh; overflow-y: auto; background: rgba(13, 16, 26, 0.94); }
 #menu .office h2 { margin: 14px 0 6px; font-size: 14px; color: #9aa3b5; font-weight: 600; }
 #menu .office-row { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -88,7 +78,6 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .office-lines b { white-space: nowrap; text-align: right; }
 #menu .office-sum { font-size: 18px; }
 #menu .office .her-does small { display: block; }
-#menu .bill .link { margin-top: 12px; }
 #menu .ship-top .money { color: #ffd27a; font-size: 18px; white-space: nowrap; }
 #menu .shuttles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
 #menu .shuttles button { padding: 4px; color: inherit; font: inherit; text-align: center; background: #171b28; border: 1px solid #262c3d; border-radius: 8px; cursor: pointer; }

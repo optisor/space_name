@@ -6,8 +6,8 @@ import { Cargo } from '../../src/game/cargo';
 import { TUNING as T } from '../../src/data/tuning';
 import { Voyage } from '../../src/space/voyage';
 import { packIdsIn } from '../../src/game/equipment';
-import { joinGames, oldGames } from '../../src/game/joinGames';
-import { beforeLease, decodeGround, decodeJourney, encodeGround, encodeJourney, siteDistance, siteEmpty, type GroundRecord } from '../../src/game/journey';
+import { joinGames, newJourney, oldGames } from '../../src/game/joinGames';
+import { beforeOffice, decodeGround, decodeJourney, encodeGround, encodeJourney, siteDistance, siteEmpty, type GroundRecord } from '../../src/game/journey';
 import { fuelFromWater, loadLander, moveGoods, unloadLander, waterIn, type Aboard } from '../../src/game/mothership';
 import { allOres, renumber, STORE_ORES } from '../../src/game/oreNames';
 import { itemName } from '../../src/game/pickup';
@@ -212,10 +212,10 @@ describe('the games from before as one journey', () => {
     expect(await ds.loadRecord(DigStore.JOURNEY)).toEqual(a);
     expect(one.stores.kg()).toBeGreaterThan(0);
   });
-  it('owes nothing signed yet: a joined game with a living crew signs at its next dock', async () => {
+  it('owns its ships: a joined game with a living crew is out on a world, its flight paid', async () => {
     const { ds } = await world(), j = await joinGames(ds, (await oldGames(ds, metaOf)).games, 0, metaOf);
     const back = decodeJourney((await ds.loadRecord(DigStore.JOURNEY))!);
-    for (const l of [j.lender, back.lender]) expect([l.signed, l.away, l.contracts.length]).toEqual([false, true, 0]);
+    for (const o of [j.office, back.office]) expect([o.own, o.paid, o.rented]).toEqual(['standard', true, []]);
   });
   it('sends a new crew when nobody is left', async () => {
     const ds = new DigStore(new MemoryKv()), r = oldRecord(0);
@@ -244,25 +244,30 @@ describe('money in the journey', () => {
   });
 });
 
-describe('the lender in the journey (leasing design)', () => {
-  it('a new journey has signed the start for her and its basic lander', () => {
-    const j = journeyOf();
-    expect(j.lender.holding({ kind: 'her' })).toBe('leaseToOwn');
-    expect(j.lender.holding({ kind: 'shuttle', n: j.fleet.flying.n })).toBe('leaseToOwn');
-    expect(decodeJourney(encodeJourney(j)).lender).toEqual(j.lender);
+describe('the flight office in the journey', () => {
+  it('a new journey rents the start, its first flight paid; the book comes back as saved', () => {
+    const j = newJourney(0.3);
+    expect([j.office.own, j.office.rented, j.office.pack, j.office.paid]).toEqual([null, [j.fleet.flying.n], 'start', true]);
+    j.office.owed.push({ kind: 'damage', text: 'Basic lander: a bent leg', cr: 100 });
+    const back = decodeJourney(encodeJourney(j));
+    expect(back.office).toEqual(j.office);
   });
-  it('a journey from before leasing reads with nothing signed, and is the one copied aside', () => {
-    const o = JSON.parse(new TextDecoder().decode(encodeJourney(journeyOf()))) as Record<string, unknown>;
-    delete o.lender;
-    const old = new TextEncoder().encode(JSON.stringify(o)), j = decodeJourney(old);
-    expect([j.lender.signed, j.lender.contracts.length, beforeLease(old), beforeLease(encodeJourney(journeyOf()))]).toEqual([false, 0, true, false]);
-    // Docked at the station (no voyage, no planet): it signs after its next trip; under way, at its next dock.
-    expect(j.lender.away).toBe(false);
-    expect(decodeJourney(new TextEncoder().encode(JSON.stringify({ ...o, planet: moon.meta.id }))).lender.away).toBe(true);
+
+  it('a journey of the leasing build converts, and one from before owns its ships', () => {
+    const j = newJourney(0.3), raw = JSON.parse(new TextDecoder().decode(encodeJourney(j)));
+    delete raw.office;
+    raw.lender = { contracts: [{ id: 1, how: 'leaseToOwn', left: 3, of: 6, parts: [{ craft: { kind: 'her' }, name: 'The mothership', fee: 392 }] }], debt: 500, misses: 1, bill: null, away: false, near: false, signed: true, seizeNext: false, charges: [], landerKg: 0, herPaid: 1176, herOwed: 0, next: 2 };
+    const bytes = new TextEncoder().encode(JSON.stringify(raw)), lease = decodeJourney(bytes);
+    expect([lease.office.own, lease.office.herPaid, lease.office.rented]).toEqual(['standard', 1176, []]);
+    expect([beforeOffice(bytes), beforeOffice(encodeJourney(j))]).toEqual([true, false]);
+    delete raw.lender;
+    const old = decodeJourney(new TextEncoder().encode(JSON.stringify(raw)));
+    expect([old.office.own, old.office.rented]).toEqual(['standard', []]);
   });
-  it('refuses a lender that leases a shuttle there is not', () => {
-    const j = journeyOf();
-    j.lender.take({ kind: 'shuttle', n: 99 }, 'Hauler', 'rented', 300);
-    expect(() => decodeJourney(encodeJourney(j))).toThrow('corrupt');
+
+  it('refuses a rented shuttle that is not in the fleet', () => {
+    const j = newJourney(0.3);
+    j.office.rentIn(99);
+    expect(() => decodeJourney(encodeJourney(j))).toThrow('Journey is corrupt: office');
   });
 });

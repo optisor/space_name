@@ -52,14 +52,14 @@ export class Fleet {
     if (this.flying.wrecked) this.active = s.n;
     return s;
   }
-  /** One more without paying, rented or leased (leasing design); null when her bay has no place. */
+  /** One more without paying, rented (flight office design); null when her bay has no place. */
   take(id: ShipId, places: number): Shuttle | null {
     if (this.whole.length >= places) return null;
     const s = this.add(id);
     if (this.flying.wrecked) this.active = s.n;
     return s;
   }
-  /** One goes back to the lender; never the last there is. */
+  /** One goes back to the flight office; never the last there is. */
   remove(n: number): boolean {
     const i = this.list.findIndex((s) => s.n === n);
     if (i < 0 || this.list.length <= 1) return false;

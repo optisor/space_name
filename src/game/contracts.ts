@@ -367,8 +367,8 @@ function give(t: Thing, worth: number, b: Buyer): boolean {
   } else {
     const s = b.fleet.flying, cost = partCost(s.id, t.id, s.parts[t.id]);
     // A dear later step is not given for the worth of a first one.
-    // Nor onto a rented one: it would go back to the lender with it.
-    if (s.wrecked || b.lender.holding({ kind: 'shuttle', n: s.n }) === 'rented' || cost === null || cost > worth * 1.5) return false;
+    // Nor onto a rented one: it would go back to the office with it.
+    if (s.wrecked || b.office.isRented(s.n) || cost === null || cost > worth * 1.5) return false;
     s.parts[t.id]++;
   }
   return true;

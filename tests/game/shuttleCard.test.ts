@@ -9,8 +9,8 @@ describe('a shuttle’s card aboard her', () => {
     expect(shuttleLine(card({ wrecked: true }))).toBe('Wrecked: the station mends it');
   });
 
-  it('says a rented wreck goes back to the lender at the dock', () => {
-    expect(shuttleLine(card({ wrecked: true, rented: true }))).toBe('Goes back to the lender at the dock');
+  it('says a rented wreck goes back to the flight office at the dock', () => {
+    expect(shuttleLine(card({ wrecked: true, rented: true }))).toBe('Goes back to the flight office at the dock');
     expect(shuttleLine(card({ rented: true }))).toBe('40 t');
   });
 });
