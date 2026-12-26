@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GATE_WALL } from './bayPlan';
 
 const W = 560, H = 320;
 
@@ -46,7 +47,8 @@ export const boardPicture = (text: string, paid: boolean): HTMLCanvasElement | n
 /**
  * The flight office (flight office design): a counter with a board on a post, facing +z where you come in, the same
  * words on the board's back towards the ships; and 2.8 m along +x the door to the ship, a lit frame with a closed door
- * and its sign. The clerk is one of the crowd, standing behind the counter. Signs stand as they were built.
+ * and its sign, a short wall either side and the dark doorway behind. The clerk is one of the crowd, standing behind the
+ * counter. Signs stand as they were built.
  */
 export function officeCounter(): { root: THREE.Group; show(text: string, paid: boolean): void; dispose(): void } {
   const root = new THREE.Group(), made: { dispose(): void }[] = [];
@@ -91,7 +93,10 @@ export function officeCounter(): { root: THREE.Group; show(text: string, paid: b
   }
   put(new THREE.BoxGeometry(1.64, 0.14, 0.3), frame, 0, 2.43, 0, gate);
   put(new THREE.BoxGeometry(1.55, 0.05, 0.02), lit, 0, 2.43, 0.16, gate);
-  put(new THREE.BoxGeometry(1.36, 2.36, 0.08), paint(0xa8b0ba), 0, 1.18, 0, gate);
+  put(new THREE.BoxGeometry(1.36, 2.36, 0.08), paint(0xa8b0ba), 0, 1.18, 0, gate).name = 'gate-door';
+  // A short piece of wall either side and a dark panel filling the doorway behind the door: a door in a wall.
+  for (const x of [-GATE_WALL.x, GATE_WALL.x]) put(new THREE.BoxGeometry(GATE_WALL.w, GATE_WALL.h, 0.2), paint(0x5a6470), x, GATE_WALL.h / 2, 0, gate).name = 'gate-wall';
+  put(new THREE.BoxGeometry(1.5, 2.43, 0.03), paint(0x1a1f27), 0, 1.215, -0.12, gate).name = 'gate-dark';
   put(new THREE.BoxGeometry(1.36, 0.04, 0.1), lit, 0, 0.02, 0.05, gate);
   const signMap = texture(signPicture('TO YOUR SHIP', '', true, 560, 140));
   const sign = put(new THREE.PlaneGeometry(1.5, 0.375), new THREE.MeshBasicMaterial(signMap ? { map: signMap, toneMapped: false } : { color: 0x141a26 }), 0, 2.75, 0.02, gate);

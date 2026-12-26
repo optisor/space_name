@@ -81,6 +81,8 @@ export function partBoxes(id: ShipId): { part: PartId; lo: P; hi: P }[] {
 export const OFFICE_AT = { x: 16, z: 12.5 } as const;
 /** The door to the ship, beside the counter. */
 export const GATE_AT = { x: OFFICE_AT.x + 2.8, z: OFFICE_AT.z } as const;
+/** The short walls either side of the door to the ship: their middles ±x from its middle, how wide and tall, m. */
+export const GATE_WALL = { x: 1.07, w: 0.5, h: 2.9 } as const;
 
 /** The hall as it is with these shuttles of yours, those that fly first. */
 export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
@@ -139,7 +141,9 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
   targets.push({ thing: { kind: 'office' }, ...box(OFFICE_AT.x, 1.1, OFFICE_AT.z, 1.3, 1.1, 0.5), reach: 6 });
   rects.push({ x0: OFFICE_AT.x - 1.35, x1: OFFICE_AT.x + 1.35, z0: OFFICE_AT.z - 0.5, z1: OFFICE_AT.z + 0.5 });
   targets.push({ thing: { kind: 'gate' }, ...box(GATE_AT.x, 1.25, GATE_AT.z, 0.8, 1.25, 0.2), reach: 6 });
-  rects.push({ x0: GATE_AT.x - 0.85, x1: GATE_AT.x + 0.85, z0: GATE_AT.z - 0.2, z1: GATE_AT.z + 0.2 });
+  // The door and the short walls either side of it.
+  const gateHalf = GATE_WALL.x + GATE_WALL.w / 2 + 0.03;
+  rects.push({ x0: GATE_AT.x - gateHalf, x1: GATE_AT.x + gateHalf, z0: GATE_AT.z - 0.2, z1: GATE_AT.z + 0.2 });
   return { ships, targets, rects, posts, out: out ?? null };
 }
 
