@@ -50,9 +50,9 @@ const offer = (b: Buyer, name: string, about: string, cost: number | null, get: 
   };
 };
 
-export const places = (b: Buyer): number => herFrame(b.her, b.hull).places;
+export const places = (b: Pick<Buyer, 'her' | 'hull'>): number => herFrame(b.her, b.hull).places;
 
-export function shipOffer(b: Buyer, id: ShipId): Offer {
+export function shipOffer(b: Pick<Buyer, 'fleet' | 'market' | 'her' | 'hull'>, id: ShipId): Offer {
   const s = SHIPS[id], why = b.fleet.buyRefusal(id, places(b), b.market);
   return { name: s.name, about: s.about, cost: s.price, why, buy: () => why === null && !!b.fleet.buy(id, places(b), b.market) };
 }
