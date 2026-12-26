@@ -11,6 +11,17 @@ const SUN_DISTANCE = 1500;
 export const STARS_RENDER_ORDER = -13;
 /** Calm, clear air: what a world without weather has. */
 const CALM: Readonly<WeatherNow> = newWeatherNow();
+/** Vertex shader line of what is in the sky: at the farthest depth there is, so that all land hides it, however far off. */
+export const BEHIND_ALL = 'gl_Position.z = gl_Position.w;';
+/** The same for one of Three's own materials. */
+export function behindAll<M extends THREE.Material>(mat: M): M {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n${BEHIND_ALL}`);
+  };
+  mat.customProgramCacheKey = () => 'behind-all';
+  return mat;
+}
+
 /** What a low sun turns to through air. */
 export const LOW_SUN = 0xff7a3c;
 /** How red a sun at this height (sine) is through air, 0 to 1. */
@@ -95,7 +106,7 @@ export class AtmosphereRig {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    this.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 1 }));
+    this.stars = new THREE.Points(g, behindAll(new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 1 })));
     this.stars.visible = a.stars;
     this.stars.frustumCulled = false;
     // Three sorts transparent things by their group's renderOrder first: the stars' group draws before the sky's

@@ -2,20 +2,20 @@ import * as THREE from 'three';
 import type { SkyNow } from '../sky/sky';
 import type { StarSystem } from '../sky/system';
 import { mulberry32 } from '../core/random';
-import { LOW_SUN, redness } from './atmosphere';
+import { BEHIND_ALL, behindAll, LOW_SUN, redness } from './atmosphere';
 
 /** The sky group's render order; the stars (STARS_RENDER_ORDER in atmosphere.ts) draw below it. */
 export const SKY_GROUP_ORDER = -10;
 
-/** How far out the sky discs are drawn, metres: inside the camera's far plane (9000), beyond the stars' fog. */
+/** How far out the sky discs are placed, metres. Land reaches farther: BEHIND_ALL puts them behind it all the same. */
 export const SKY_DISTANCE = 4500;
 
 /** Days the belt's rocks take to go once round the sky, and how many are drawn. */
 const BELT_DAYS = 14, BELT_ROCKS = 260;
 
 const QUAD_VS = /* glsl */ `
-varying vec2 vUv;
-void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+varying vec2 vUv; varying vec3 vFrom;
+void main() { vUv = uv * 2.0 - 1.0; vFrom = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); ${BEHIND_ALL} }`;
 
 // A sun: a bright core and a soft glow, added to the sky.
 const SUN_FS = /* glsl */ `
@@ -35,9 +35,11 @@ void main() {
 // worlds (it hides what is behind it, as the real one does).
 const BODY_FS = /* glsl */ `
 uniform vec3 uSun; uniform vec3 uA; uniform vec3 uB; uniform vec3 uC; uniform vec3 uDark;
-uniform float uRings; uniform float uBands; uniform float uSeed; uniform float uFade; uniform vec3 uRim;
-varying vec2 vUv;
+uniform float uRings; uniform float uBands; uniform float uSeed; uniform float uFade; uniform vec3 uRim; uniform float uHaze;
+varying vec2 vUv; varying vec3 vFrom;
 void main() {
+  // In air it sinks into the haze over the horizon, as the land there does.
+  float fade = uFade * mix(1.0, smoothstep(0.0, 0.09, normalize(vFrom).y), uHaze);
   vec2 p = vUv * (uRings > 0.5 ? 2.4 : 1.0);
   float r2 = dot(p, p);
   // The ring: a thin tilted ellipse round the disc. Its near half (ry < 0) is drawn over the disc, its far half
@@ -48,7 +50,7 @@ void main() {
   vec3 ringC = mix(uDark, uC, 0.8);
   if (r2 > 1.0) {
     if (ring < 0.01) discard;
-    gl_FragColor = vec4(ringC, ringA * uFade);
+    gl_FragColor = vec4(ringC, ringA * fade);
     #include <colorspace_fragment>
     return;
   }
@@ -63,13 +65,13 @@ void main() {
   col = mix(col, ringC, ringA * step(ry, 0.0));
   // While it covers the sun, light bends round its edge.
   col += uRim * smoothstep(0.86, 1.0, r2);
-  gl_FragColor = vec4(col, uFade);
+  gl_FragColor = vec4(col, fade);
   #include <colorspace_fragment>
 }`;
 
 const DOME_VS = /* glsl */ `
 varying vec3 vDir;
-void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); ${BEHIND_ALL} }`;
 const DOME_FS = /* glsl */ `
 uniform vec3 uTop; uniform vec3 uHorizon;
 varying vec3 vDir;
@@ -124,7 +126,7 @@ export class SkyView {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(p, 3));
       const mat = new THREE.PointsMaterial({ color: 0xb09a80, size: 2.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.75, depthWrite: false });
-      this.belt = new THREE.Points(g, mat);
+      this.belt = new THREE.Points(g, behindAll(mat));
       this.belt.renderOrder = -12;
       this.belt.frustumCulled = false;
       this.materials.push(mat);
@@ -144,7 +146,7 @@ export class SkyView {
         uSun: { value: new THREE.Vector3(0, 0, 1) }, uA: { value: new THREE.Color(b.colours[0]) }, uB: { value: new THREE.Color(b.colours[1]) },
         uC: { value: new THREE.Color(b.colours[2]) }, uDark: { value: new THREE.Color(0x05060a) }, uRings: { value: b.rings ? 1 : 0 },
         uBands: { value: b.kind === 'banded' || b.kind === 'ringed' ? 14 : 0 }, uSeed: { value: i * 1.7 },
-        uFade: { value: 1 }, uRim: { value: new THREE.Color(0) },
+        uFade: { value: 1 }, uHaze: { value: air ? 1 : 0 }, uRim: { value: new THREE.Color(0) },
       });
       const mesh = new THREE.Mesh(this.quad, mat);
       mesh.renderOrder = SKY_GROUP_ORDER;

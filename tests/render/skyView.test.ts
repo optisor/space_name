@@ -68,4 +68,12 @@ describe('SkyView', () => {
       expect(s.depthWrite).toBe(false);
     }
   });
+  it('is behind all land, which reaches farther than its discs are placed', () => {
+    for (const air of [true, false]) for (const m of new SkyView(findMoon(), air).materials) {
+      const src = { vertexShader: m instanceof THREE.ShaderMaterial ? m.vertexShader : THREE.ShaderLib.points.vertexShader, fragmentShader: '', uniforms: {} };
+      m.onBeforeCompile(src as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+      expect(src.vertexShader).toContain('gl_Position.z = gl_Position.w;');
+      expect(m.depthTest).toBe(true);
+    }
+  });
 });
