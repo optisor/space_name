@@ -14,6 +14,9 @@ describe('the flight office’s counter', () => {
     expect(facing(screen).z).toBeGreaterThan(0.9);
     expect(facing(back).z).toBeLessThan(-0.9);
     expect(back.material).toBe((screen as THREE.Mesh).material);
+    // Out of the board, not inside it.
+    const board = new THREE.Box3().setFromObject(c.root.getObjectByName('board')!);
+    expect(back.getWorldPosition(new THREE.Vector3()).z).toBeLessThan(board.min.z);
     const q = screen.quaternion.clone();
     c.show('Pay for the flight at the office', false);
     expect(screen.quaternion.equals(q)).toBe(true);

@@ -70,8 +70,8 @@ export function officeCounter(): { root: THREE.Group; show(text: string, paid: b
   // The counter: a top you lean on, and its front panel.
   put(new THREE.BoxGeometry(2.6, 1.05, 0.9), paint(0x5a6470), 0, 0.525, 0).name = 'counter';
   put(new THREE.BoxGeometry(2.7, 0.06, 1.0), paint(0xc3c8cf), 0, 1.08, 0);
-  // The board on its post, over the counter's back edge.
-  put(new THREE.BoxGeometry(0.12, 0.9, 0.08), paint(0x3a414c), 0, 1.5, -0.4);
+  // The board on two posts at its sides, over the counter's back edge: between them you see the clerk's face.
+  for (const x of [-0.65, 0.65]) put(new THREE.BoxGeometry(0.12, 0.9, 0.08), paint(0x3a414c), x, 1.5, -0.4);
   put(new THREE.BoxGeometry(1.5, 0.9, 0.08), paint(0x3a414c), 0, 2.3, -0.4).name = 'board';
   const map = texture(boardPicture('', false));
   const face = new THREE.MeshBasicMaterial(map ? { map, toneMapped: false } : { color: 0x141a26 });
@@ -85,9 +85,12 @@ export function officeCounter(): { root: THREE.Group; show(text: string, paid: b
   gate.position.set(2.8, 0, 0);
   root.add(gate);
   const frame = paint(0x474e5a), lit = new THREE.MeshBasicMaterial({ color: 0x4fd27a });
-  made.push(frame, lit);
-  for (const x of [-0.75, 0.75]) put(new THREE.BoxGeometry(0.14, 2.5, 0.3), frame, x, 1.25, 0, gate);
+  for (const x of [-0.75, 0.75]) {
+    put(new THREE.BoxGeometry(0.14, 2.5, 0.3), frame, x, 1.25, 0, gate);
+    put(new THREE.BoxGeometry(0.05, 2.43, 0.02), lit, x, 1.215, 0.16, gate);
+  }
   put(new THREE.BoxGeometry(1.64, 0.14, 0.3), frame, 0, 2.43, 0, gate);
+  put(new THREE.BoxGeometry(1.55, 0.05, 0.02), lit, 0, 2.43, 0.16, gate);
   put(new THREE.BoxGeometry(1.36, 2.36, 0.08), paint(0xa8b0ba), 0, 1.18, 0, gate);
   put(new THREE.BoxGeometry(1.36, 0.04, 0.1), lit, 0, 0.02, 0.05, gate);
   const signMap = texture(signPicture('TO YOUR SHIP', '', true, 560, 140));
