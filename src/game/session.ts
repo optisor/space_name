@@ -128,7 +128,7 @@ import { decodeJourney, decodeSite, encodeGround, encodeJourney, encodeSite, sit
 import { newJourney } from './joinGames';
 import { Surveys } from './groundSurvey';
 import { Laws } from './laws';
-import { billLine, Lender } from './lender';
+import { billLine, cover, Lender } from './lender';
 import { eat, isFed, StationLife } from './stationLife';
 import { dockFromTrip, LENDER_TOOK } from './trips';
 import type { Grade } from '../data/surveyKinds';
@@ -1015,6 +1015,27 @@ export class GameSession {
     this.saveNow();
     return d.notes.join(' · ');
   }
+  /** Pays the lender's bill from money, then (`sell`) from cargo at the day's price; says what came of it. */
+  payBill(sell: boolean): string {
+    const l = this.lender, m = this.market, clock = this.mothership.time;
+    let sold = 0;
+    l.pay(m);
+    if (sell && l.due > 0) {
+      sold = cover(l.due, [this.station, this.stores, this.lander.hold], m, clock);
+      this.sold(sold);
+      l.pay(m);
+    }
+    this.saveNow();
+    return l.due > 0 ? `${credits(l.due)} still to pay` : `The bill is paid${sold ? `: cargo sold for ${credits(sold)}` : ''}`;
+  }
+  /** cr all the cargo the bill may be paid with would bring now. */
+  billWorth(): number {
+    return this.market.worthOf([this.station, this.stores, this.lander.hold], this.mothership.time, STORE_ORES);
+  }
+  /** Task 7. */
+  billFuel(_t: number): void {}
+  /** Task 8. */
+  billTanks(_n: number): void {}
   /** What lies at the station. */
   station = new Cargo(Infinity);
   /** What the station's people remember of you (station design, "Talking"). */

@@ -11,6 +11,7 @@ import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
 import { MAX_MULE_JETS } from './game/muleJets';
+import { BillScreen } from './game/billScreen';
 import { Bay, type CardDeeds, type ListKind } from './game/bay';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
@@ -523,8 +524,44 @@ window.addEventListener('keydown', (e) => {
   walkOn();
 });
 
-/** The keys fly her, from the dock, out of orbit, or on from where she was. */
+/** The keys fly her. From the dock, only once the lender's bill is paid, or you choose to go without (leasing design). */
 async function fly(): Promise<void> {
+  if (space && session.mothership.mode === 'dock') {
+    if (session.lender.due > 0) return openBill(() => (bay ? bay.enter('ship') : quickList('all')));
+    session.undock();
+  }
+  await flyOff();
+}
+
+/** The lender's bill over the station; `back`: where Back goes. Going from it undocks, paid or not. */
+function openBill(back: () => void): void {
+  behind();
+  menu.hidden = false;
+  const s = new BillScreen(menu, {
+    lender: session.lender, market: session.market, her: () => ({ fuel: session.mothership.fuel, tank: session.mothership.frame.tank }), worth: () => session.billWorth(),
+    pay: (sell) => session.payBill(sell), fuel: (t) => session.billFuel(t), tanks: (n) => session.billTanks(n),
+  });
+  walkOn = s.onBack = () => {
+    walkOn = null;
+    menu.hidden = true;
+    menu.classList.remove('clear');
+    // In the bay her picture goes again, as it does on docking: left up, it would cover the bay.
+    if (bay) {
+      space?.hide();
+      session.scene.covered = true;
+    }
+    back();
+  };
+  s.onGo = () => {
+    walkOn = null;
+    bay?.close();
+    session.undock();
+    void flyOff();
+  };
+}
+
+/** The keys fly her, from the dock, out of orbit, or on from where she was. */
+async function flyOff(): Promise<void> {
   if (!space) return ask('Space could not be drawn', 'This browser gave the game no second picture, and the mothership cannot be flown without it. Reload the page to try again.', [['Back', '', () => void title()]]);
   const token = ++loadToken;
   pauseMenu.close();
@@ -540,8 +577,6 @@ async function fly(): Promise<void> {
   menu.hidden = true;
   menu.classList.remove('clear');
   session.scene.covered = true;
-  // Off the dock a trip begins (leasing design); out of orbit, or flying on, it is under way already.
-  if (session.mothership.mode === 'dock') session.undock();
   space.fly();
 }
 
