@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING as T } from '../../src/data/tuning';
-import { Lender, TANK_KG, type Craft } from '../../src/game/lender';
+import { Cargo } from '../../src/game/cargo';
+import { billLine, cover, Lender, TANK_KG, type Craft } from '../../src/game/lender';
 import { Market } from '../../src/game/market';
+import { STORE_ORES } from '../../src/game/oreNames';
 
 const L = T.lease, NONE = { had: 700, room: 0, t: 0 };
 const HER: Craft = { kind: 'her' }, ONE: Craft = { kind: 'shuttle', n: 1 }, HAUL: Craft = { kind: 'shuttle', n: 2 }, SCOUT: Craft = { kind: 'shuttle', n: 3 };
@@ -104,5 +106,107 @@ describe('the lender’s contracts', () => {
     paidTrip(l);
     expect(l.undock()).toBe(false);
     expect([l.bill, l.away, l.debt, l.misses]).toEqual([null, true, 0, 0]);
+  });
+});
+
+describe('debt', () => {
+  it('turns what is unpaid into debt when you go, and counts a miss: with no money and no cargo you can still go', () => {
+    const l = new Lender();
+    l.take(HAUL, 'Hauler', 'rented', 400);
+    l.undock();
+    l.drawUp(NONE, 0);
+    expect(l.undock()).toBe(true);
+    expect([l.away, l.debt, l.misses, l.seizeNext]).toEqual([true, 400, 1, true]);
+  });
+
+  it('adds 5% interest each trip and asks a part of the debt back; a part payment pays the new charges first', () => {
+    const l = new Lender();
+    l.debt = 1000;
+    l.undock();
+    l.drawUp(NONE, 0);
+    expect(L.interest).toBe(0.05);
+    const part = Math.max(L.debtLeast, Math.ceil(1000 * L.debtPart));
+    expect(l.bill!.lines).toEqual([
+      { kind: 'interest', text: 'Interest on 1,000 cr', cr: 50 },
+      { kind: 'debt', text: 'Toward the debt of 1,000 cr', cr: part },
+    ]);
+    const m = new Market(0);
+    m.money = 100;
+    l.pay(m);
+    expect(l.undock()).toBe(true);
+    expect(l.debt).toBe(950);
+  });
+
+  it('a paid bill takes its part off the debt; a small debt is asked back whole', () => {
+    const l = new Lender();
+    l.debt = 1000;
+    paidTrip(l);
+    expect(l.undock()).toBe(false);
+    expect(l.debt).toBe(1000 - Math.max(L.debtLeast, Math.ceil(1000 * L.debtPart)));
+    l.debt = 60;
+    paidTrip(l);
+    l.undock();
+    expect([l.debt, l.misses]).toEqual([0, 0]);
+  });
+
+  it('three misses in a row with the debt standing lose her; a payment that clears what is due ends the run', () => {
+    const l = new Lender(), broke = new Market(0);
+    l.take(HAUL, 'Hauler', 'rented', 400);
+    const trip = (m: Market) => {
+      l.drawUp(NONE, 0);
+      l.pay(m);
+      return l.undock();
+    };
+    l.undock();
+    expect([trip(broke), trip(broke), l.misses]).toEqual([true, true, 2]);
+    expect(trip(rich())).toBe(false);
+    expect([l.misses, l.debt > 0]).toEqual([0, true]);
+    trip(broke);
+    trip(broke);
+    expect(l.lost).toBe(false);
+    trip(broke);
+    expect([l.misses, l.lost]).toEqual([3, true]);
+    l.debt = 0;
+    expect(l.lost).toBe(false);
+  });
+
+  it('after a miss takes cargo at 60% of the day’s price, only as much as covers the debt, and gives back what is over', () => {
+    const l = new Lender(), m = new Market(0), hold = new Cargo(Infinity), lander = new Cargo(Infinity), store = new Cargo(Infinity);
+    const ore = { kind: 'ore' as const, slot: 1 }, tonne = m.quoteFlat(ore, 1000, 0, STORE_ORES);
+    for (let i = 0; i < 3; i++) hold.add(ore, 1000);
+    for (let i = 0; i < 3; i++) store.add(ore, 1000);
+    lander.add({ kind: 'item', id: 'charge' }, 10);
+    l.debt = tonne * L.seize * 4.5;
+    l.seizeNext = true;
+    const cr = l.seize([hold, lander, store], m, 0);
+    expect(L.seize).toBe(0.6);
+    expect([hold.kg(), store.kg(), lander.kg()]).toEqual([0, 1000, 10]);
+    expect(cr).toBeCloseTo(tonne * 0.6 * 5, 6);
+    expect(l.debt).toBe(0);
+    expect(m.money).toBeCloseTo(tonne * 0.6 * 0.5, 6);
+    expect([l.seizeNext, l.misses]).toEqual([false, 0]);
+  });
+
+  it('pays with money first, then sells cargo at the day’s price; all of it when that is not enough', () => {
+    const m = new Market(0), c = new Cargo(Infinity), ore = { kind: 'ore' as const, slot: 1 };
+    for (let i = 0; i < 10; i++) c.add(ore, 1000);
+    m.money = 10;
+    const some = cover(m.money + 5, [c], m, 0);
+    expect(some).toBeGreaterThan(0);
+    expect(c.kg()).toBeLessThan(10_000);
+    expect(c.kg()).toBeGreaterThan(0);
+    cover(1e9, [c], m, 0);
+    expect(c.kg()).toBe(0);
+  });
+
+  it('says in the corner what the next bill is and where it is due, and turns red after a miss', () => {
+    const l = Lender.start(1);
+    expect(billLine(l, false)).toEqual({ text: `Next bill ${(L.start.her + L.start.lander).toLocaleString('en-US')} cr and fuel, due at the station`, warn: false });
+    l.undock();
+    l.drawUp(NONE, 0);
+    expect(billLine(l, true)!.text).toBe(`Bill due now: ${(L.start.her + L.start.lander).toLocaleString('en-US')} cr`);
+    l.undock();
+    expect(billLine(l, false)).toMatchObject({ warn: true });
+    expect(billLine(l, false)!.text).toContain(`missed 1: ${L.misses - 1} more and the lender takes her`);
   });
 });

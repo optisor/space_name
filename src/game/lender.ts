@@ -1,5 +1,8 @@
 import { TUNING as T } from '../data/tuning';
+import type { Cargo } from './cargo';
 import type { Market } from './market';
+import { STORE_ORES } from './oreNames';
+import { credits, raise, sellWare, waresIn } from './trade';
 
 const L = T.lease;
 
@@ -119,7 +122,10 @@ export class Lender {
     this.contracts = this.contracts.filter((k) => k.how === 'rented' || k.left > 0);
     lines.push(...this.charges);
     this.charges = [];
-    // Task 2 adds the interest and the part of the debt here.
+    if (this.debt > 1e-6) {
+      lines.push({ kind: 'interest', text: `Interest on ${credits(this.debt)}`, cr: Math.round(this.debt * L.interest) });
+      lines.push({ kind: 'debt', text: `Toward the debt of ${credits(this.debt)}`, cr: this.asked() });
+    }
     this.bill = { lines, paid: 0, fuel: { ...fuel, t: 0 }, tanks: 0 };
     this.away = false;
     this.setFuel(fuel.t);
@@ -170,18 +176,86 @@ export class Lender {
     return cr;
   }
 
+  /** cr of the debt a bill asks back: a part, at least `debtLeast`, all of a small one. */
+  private asked(): number {
+    return Math.min(Math.ceil(this.debt), Math.max(L.debtLeast, Math.ceil(this.debt * L.debtPart)));
+  }
+
+  /** What the next bill comes to before her fuel, the lander tanks and damage. */
+  get coming(): number {
+    return this.fees + (this.debt > 1e-6 ? Math.round(this.debt * L.interest) + this.asked() : 0);
+  }
+
+  /** Three misses in a row and the debt still there: the lender takes her. */
+  get lost(): boolean {
+    return this.misses >= L.misses && this.debt > 1e-6;
+  }
+
   /**
-   * Undocks: a trip begins. What is unpaid of the bill becomes debt (task 2); returns whether that was a missed payment.
-   * You can always go.
+   * After a miss, at the dock: the lender takes cargo from these stores, in turn, and sells it at a share of the day's
+   * price against the debt, no more than covers it. What a last lump brings over the debt is yours. Returns cr it brought.
    */
+  seize(cargo: readonly Cargo[], market: Market, clock: number): number {
+    this.seizeNext = false;
+    let cr = 0;
+    for (const c of cargo) for (let i = c.stacks.length - 1; i >= 0 && cr + 1e-6 < this.debt; i--) {
+      // The stack may be gone once taken: its item is kept first.
+      const s = c.stacks[i], item = s.item, each = market.quoteFlat(item, s.kg / s.count, clock, STORE_ORES) * L.seize;
+      if (!(each > 0)) continue;
+      const kg = c.takeAt(i, Math.min(s.count, Math.ceil((this.debt - cr) / each - 1e-9)));
+      cr += market.quoteFlat(item, kg, clock, STORE_ORES) * L.seize;
+    }
+    market.money += Math.max(0, cr - this.debt);
+    this.debt = Math.max(0, this.debt - cr);
+    if (this.debt <= 1e-6) {
+      this.debt = 0;
+      this.misses = 0;
+    }
+    return cr;
+  }
+
+  /** Undocks: a trip begins. What is unpaid of the bill becomes debt; returns whether that was a missed payment. You can always go. */
   undock(): boolean {
     const b = this.bill;
     this.bill = null;
     this.away = true;
-    return !!b && b.paid + 1e-6 < this.sumOf(b);
+    if (!b) return false;
+    // Payments go to the trip's own charges first, then to the part of the debt.
+    const part = b.lines.find((l) => l.kind === 'debt')?.cr ?? 0, owed = this.sumOf(b) - part;
+    this.debt = Math.max(0, this.debt - Math.max(0, b.paid - owed) + Math.max(0, owed - b.paid));
+    const missed = b.paid + 1e-6 < owed + part;
+    if (missed) {
+      this.misses++;
+      this.seizeNext = true;
+    } else this.misses = 0;
+    if (this.debt <= 1e-6) {
+      this.debt = 0;
+      this.misses = 0;
+      this.seizeNext = false;
+    }
+    return missed;
   }
 
   private sumOf(b: Bill): number {
     return b.lines.reduce((s, l) => s + l.cr, 0);
   }
+}
+
+/** Sells cargo at the day's price to have `need` cr, the dearest loads first; all of it when that would not do. Returns cr. */
+export function cover(need: number, stores: readonly Cargo[], market: Market, clock: number): number {
+  const got = raise(need, stores, market, clock);
+  if (got !== null) return got;
+  let cr = 0;
+  for (const w of waresIn(stores, market, clock)) cr += sellWare(stores, w.item, w.count, market, clock);
+  return cr;
+}
+
+/** The corner line (leasing design): the next bill and where it is due, or the bill due now; red after a miss. */
+export function billLine(l: Lender, docked: boolean): { text: string; warn: boolean } | null {
+  const warn = l.misses > 0, left = L.misses - l.misses;
+  const miss = warn ? ` · missed ${l.misses}: ${left > 0 ? `${left} more and the lender takes her` : 'the lender takes her when you are back, unless the debt is cleared'}` : '';
+  const debt = l.debt > 0 ? ` · debt ${credits(l.debt)}` : '';
+  if (docked && l.bill) return { text: l.due > 0 ? `Bill due now: ${credits(l.due)}${debt}${miss}` : `Bill paid${debt}${miss}`, warn: warn || l.due > 0 };
+  if (!l.coming && !l.debt) return null;
+  return { text: `Next bill ${credits(l.coming)} and fuel, due at the station${debt}${miss}`, warn };
 }
