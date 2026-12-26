@@ -1,0 +1,25 @@
+{
+  "board": "lights",
+  "answers": [
+    {
+      "question": "What should the lander’s lights light up?",
+      "pick": "B",
+      "choice": "B: Under it, and ahead",
+      "note": ""
+    },
+    {
+      "question": "How far should the lamp on each helmet reach?",
+      "pick": "A",
+      "choice": "A: Every helmet has one, better helmets reach farther",
+      "note": ""
+    },
+    {
+      "question": "How do the lights go on? (the helmet’s and the lander’s)",
+      "pick": "C",
+      "choice": "C: By themselves, and L switches them",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-26T17:28:29.284Z"
+}
