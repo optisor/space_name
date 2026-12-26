@@ -71,6 +71,23 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .bill-sum span { margin-left: 8px; font-size: 13px; }
 #menu .bill .her-does small { display: block; }
 #menu .bill .her-does.warn { color: #ffb36b; border-color: #7a5230; }
+#menu .panel.office { width: min(860px, 96vw); max-height: 92vh; overflow-y: auto; background: rgba(13, 16, 26, 0.94); }
+#menu .office h2 { margin: 14px 0 6px; font-size: 14px; color: #9aa3b5; font-weight: 600; }
+#menu .office-row { display: flex; flex-wrap: wrap; gap: 10px; }
+#menu .office-card { display: flex; flex-direction: column; gap: 4px; width: 180px; padding: 8px; border: 1px solid #2b3244; border-radius: 6px; font-size: 13px; }
+#menu .office-card[data-pack] { width: 240px; }
+#menu .office-card.on { border-color: #4fd27a; }
+#menu .office-card small { color: #ffd27a; min-height: 2.4em; }
+#menu .office-card button { margin: 2px 0 0; padding: 4px 6px; font-size: 12px; }
+#menu .office-pics { display: flex; align-items: flex-end; justify-content: center; height: 84px; }
+#menu .office-pics img { max-height: 84px; max-width: 100%; min-width: 0; object-fit: contain; }
+#menu .office-lines { margin: 12px 0; padding: 0; list-style: none; }
+#menu .office-lines li { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 14px; border-bottom: 1px solid #262c3d; }
+#menu .office-lines svg { flex: none; width: 40px; height: 40px; }
+#menu .office-lines span { flex: 1; }
+#menu .office-lines b { white-space: nowrap; text-align: right; }
+#menu .office-sum { font-size: 18px; }
+#menu .office .her-does small { display: block; }
 #menu .bill .link { margin-top: 12px; }
 #menu .ship-top .money { color: #ffd27a; font-size: 18px; white-space: nowrap; }
 #menu .shuttles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
