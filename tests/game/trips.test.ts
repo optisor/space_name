@@ -43,13 +43,28 @@ describe('a trip ends at the dock', () => {
     w.fleet.buy('hauler', 5, w.market);
     const d = dockFromTrip(w)!;
     expect(d.notes).toContain('You signed the lease to own for her and the basic lander');
-    expect(w.lender.holding({ kind: 'shuttle', n: firstLander(w.fleet) })).toBe('leaseToOwn');
+    expect(w.lender.holding({ kind: 'shuttle', n: firstLander(w.fleet)! })).toBe('leaseToOwn');
     expect(firstLander(w.fleet)).toBe(1);
     expect(w.fleet.list.slice(1).map((s) => w.lender.holding({ kind: 'shuttle', n: s.n }))).toEqual(['owned', 'owned']);
     // Its first bill has no fees: the trip just made was its own.
     expect(w.lender.bill!.lines.some((l) => l.kind === 'fee')).toBe(false);
     w.lender.undock();
     expect(dockFromTrip(w)!.notes).not.toContain('You signed the lease to own for her and the basic lander');
+  });
+
+  it('the present journey signs for no shuttle it already rents: the first basic lander of its own, else the first of its own', () => {
+    const w = world(Lender.present(true), 1e6), l = w.lender;
+    const rented = w.fleet.take('basic', 5)!;
+    l.take({ kind: 'shuttle', n: rented.n }, 'Basic lander', 'rented', 150);
+    w.fleet.remove(1);
+    w.fleet.buy('hauler', 5, w.market);
+    const own = w.fleet.list.find((s) => s.id === 'hauler')!;
+    const free = (n: number) => l.holding({ kind: 'shuttle', n }) === 'owned';
+    expect(firstLander(w.fleet, free)).toBe(own.n);
+    dockFromTrip(w);
+    expect([l.holding({ kind: 'shuttle', n: rented.n }), l.holding({ kind: 'shuttle', n: own.n }), l.holding({ kind: 'her' })]).toEqual(['rented', 'leaseToOwn', 'leaseToOwn']);
+    // With every shuttle under contract there is none to sign for.
+    expect(firstLander(w.fleet, () => false)).toBeNull();
   });
 
   it('after a miss the lender takes cargo before the bill; three misses with the debt standing end the journey', () => {

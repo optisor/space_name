@@ -291,6 +291,24 @@ describe('the lender’s small change', () => {
     expect(l.bill!.lines.map((x) => [x.kind, x.cr])).toEqual([['debt', 6]]);
   });
 
+  it('signs the start for no craft already under contract: one rented stays rented, and with none left nothing is signed', () => {
+    const l = new Lender();
+    l.signed = false;
+    l.take(ONE, 'Basic lander', 'rented', 150);
+    l.sign(1);
+    expect(l.signed).toBe(true);
+    expect(l.contracts.map((k) => [k.how, k.parts.map((p) => p.craft.kind)])).toEqual([['rented', ['shuttle']], ['leaseToOwn', ['her']]]);
+    const m = new Lender();
+    m.take(HER, 'Freighter', 'rented', 4000);
+    m.take(ONE, 'Basic lander', 'rented', 150);
+    m.sign(1);
+    expect(m.contracts.map((k) => k.how)).toEqual(['rented', 'rented']);
+    // No lander to sign for at all.
+    const n = new Lender();
+    n.sign(null);
+    expect(n.contracts.map((k) => k.parts.map((p) => p.craft.kind))).toEqual([['her']]);
+  });
+
   it('refuses a second contract on a craft, and a lease to own without its trips', () => {
     const l = Lender.start(1);
     expect(() => l.take(HER, 'The mothership', 'rented', 300)).toThrow('already');

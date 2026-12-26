@@ -80,12 +80,15 @@ export class Lender {
     return l;
   }
 
-  /** The start's lease to own, for her and the basic lander `landerN`. */
-  sign(landerN: number): void {
-    this.contracts.push({
-      id: this.next++, how: 'leaseToOwn', left: L.start.trips, of: L.start.trips,
-      parts: [{ craft: { kind: 'her' }, name: 'The mothership', fee: L.start.her }, { craft: { kind: 'shuttle', n: landerN }, name: 'Basic lander', fee: L.start.lander }],
-    });
+  /**
+   * The start's lease to own, for her and the basic lander `landerN` (null: no lander to sign for). A craft already
+   * under contract stays in its own and is left out; with neither left, nothing new is signed.
+   */
+  sign(landerN: number | null): void {
+    const parts: Part[] = [{ craft: { kind: 'her' }, name: 'The mothership', fee: L.start.her }];
+    if (landerN !== null) parts.push({ craft: { kind: 'shuttle', n: landerN }, name: 'Basic lander', fee: L.start.lander });
+    const free = parts.filter((p) => !this.contractOf(p.craft));
+    if (free.length) this.contracts.push({ id: this.next++, how: 'leaseToOwn', left: L.start.trips, of: L.start.trips, parts: free });
     this.signed = true;
   }
 

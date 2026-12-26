@@ -28,8 +28,14 @@ export const legCharge = (id: ShipId): number => Math.round(SHIPS[id].price * T.
 /** cr a wrecked rented ship costs: what bringing it back would, a third of its price, parts and all. */
 export const wreckCharge = (id: ShipId, parts: Readonly<Parts>): number => rebuildCost(id, parts);
 
-/** The basic lander a journey began with: the first basic one, or the first of all. */
-export const firstLander = (f: Fleet): number => (f.list.filter((s) => s.id === 'basic').sort((a, b) => a.n - b.n)[0] ?? f.list[0]).n;
+/**
+ * The basic lander a journey began with: the first basic one, or the first of all, of those `free` (in no contract);
+ * null when none is.
+ */
+export const firstLander = (f: Fleet, free: (n: number) => boolean = () => true): number | null => {
+  const mine = f.list.filter((s) => free(s.n)).sort((a, b) => a.n - b.n);
+  return (mine.find((s) => s.id === 'basic') ?? mine[0])?.n ?? null;
+};
 
 /**
  * Docked from a trip, once per trip (null otherwise, and for going straight back without leaving the station's space): after a miss the lender takes cargo; three misses with the debt
@@ -62,7 +68,7 @@ export function dockFromTrip(w: TripWorld): Docked | null {
   const tanks = Math.max(0, T.lease.keepTanks - wholeTanks(l.landerKg));
   const room = Math.max(0, w.her.tank - w.her.fuel), fresh = !l.signed, owned = l.drawUp({ had: w.her.fuel, room, t: room }, tanks);
   if (fresh) {
-    l.sign(firstLander(w.fleet));
+    l.sign(firstLander(w.fleet, (n) => !l.contractOf({ kind: 'shuttle', n })));
     notes.push(SIGNED);
   }
   // A wrecked rental goes back to the lender on this bill, which has its fee: released only now, so that it does.
