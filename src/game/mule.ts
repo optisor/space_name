@@ -1766,10 +1766,15 @@ export class Mule {
     // from mulePathReach short (where it counts as there), so at a sharp turn it stops there and turns on the spot. A
     // climb's start it drives right to and stops on, the brake going on unbroken into the climb's leg.
     const climb = this.wp + 1 < r.length && r.kind[this.wp + 1] !== WALK;
-    // A waypoint it could not turn round to face where it stood it reverses to (crampX); another waypoint ends that.
-    const x = r.x[this.wp], z = r.z[this.wp], cramped = Math.hypot(x - this.crampX, z - this.crampZ) <= G.mulePathReach;
-    if (!cramped) this.crampX = this.crampZ = NaN;
-    return this.drive(s, t, x, z, climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r), cramped || this.backTo(r), true);
+    const x = r.x[this.wp], z = r.z[this.wp];
+    return this.drive(s, t, x, z, climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r), this.cramped(x, z) || this.backTo(r), true);
+  }
+
+  /** Whether waypoint (x, z) is one it could not turn round to face where it stood, so reverses to (crampX); another ends that. */
+  private cramped(x: number, z: number): boolean {
+    if (Math.hypot(x - this.crampX, z - this.crampZ) <= G.mulePathReach) return true;
+    this.crampX = this.crampZ = NaN;
+    return false;
   }
 
   /**
@@ -1868,7 +1873,7 @@ export class Mule {
   private lastLeg(s: Solidity, t: number, r: Route): number {
     const i = r.length - 1, close = Math.hypot(r.x[i] - this.x, r.z[i] - this.z) <= G.muleLength;
     // Its end, stopping where it counts as reached (mule tracks design, 2).
-    const res = this.drive(s, t, r.x[i], r.z[i], G.mulePathReach, close, 0, false, true);
+    const res = this.drive(s, t, r.x[i], r.z[i], G.mulePathReach, close, 0, this.cramped(r.x[i], r.z[i]), true);
     return close && !this.out && (res === EDGE || res === IDLE) ? WAIT : res;
   }
 
