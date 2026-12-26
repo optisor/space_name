@@ -936,6 +936,20 @@ export const TUNING = {
     depth: [900, 400, 100],   // t of a common, uncommon and rare ore that take its price down to 1/e
     recover: 7200,            // s of play in which a price wins back all but 1/e of what selling took
   },
+  // Leasing (leasing design): cr, t and trips. One lender for everything; set from measured earnings per trip (balance).
+  lease: {
+    start: { her: 240, lander: 60, trips: 15 }, // cr a trip for her and for the basic lander in the start's lease to own, and its trips
+    interest: 0.05,          // of the debt, each trip
+    debtPart: 0.25,          // share of the debt each bill asks back
+    debtLeast: 100,          // cr a bill asks back of a debt at least (all of a smaller one)
+    seize: 0.6,              // share of the day's price the lender sells taken cargo at
+    misses: 3,               // missed payments in a row that, the debt not cleared, end the journey
+    fuel: 1.5,               // cr a tonne of her fuel at the station
+    tank: 40,                // cr a lander tank: T.fuelMaker.tankKg of fuel
+    keepTanks: 3,            // lander tanks the lender tops you up to on docking, unless you ask for fewer
+    startTanks: 3,           // lander tanks aboard a new journey, and the present one when it first reads
+    legMend: 0.05,           // share of a rented craft's price a bent leg's mending costs
+  },
   // The council's laws (council design): s a proposal hangs, turns a law lasts, laws beside the tax at most, stars for a vote and for proposals.
   laws: {
     turn: 3600, lasts: [4, 9], most: 4, resident: 2, citizen: 4,
