@@ -108,3 +108,90 @@ describe('what a flight costs', () => {
     expect(m.money).toBe(5);
   });
 });
+
+describe('the office between trips', () => {
+  it('owes damage only for rented shuttles, paid with the next flight', () => {
+    const { o, f, fleet } = start();
+    const mine = fleet.buy('scout', 9, money(9000))!;
+    expect(o.damaged(mine.n, 'Scout: a bent leg', 165)).toBe(false);
+    expect(o.damaged(1, 'Basic lander: a bent leg', 100)).toBe(true);
+    expect(o.owed).toEqual([{ kind: 'damage', text: 'Basic lander: a bent leg', cr: 100 }]);
+    expect(o.total(f)).toBe(packRent('start') + 100);
+  });
+
+  it('fills a shuttle from the tanks aboard and takes back what is left in it', () => {
+    const o = new Office();
+    o.landerKg = 500;
+    expect(o.fill(0.5, 400)).toBe(1);
+    expect(o.landerKg).toBe(300);
+    expect(o.fill(0, 1000)).toBeCloseTo(0.3);
+    expect(o.landerKg).toBe(0);
+    o.drain(0.25, 400);
+    expect(o.landerKg).toBe(100);
+  });
+
+  it('a trip begins on undocking and, back, the flight is to be paid again with the same choice', () => {
+    const { o, f } = start();
+    o.paid = true;
+    o.setFuel(0, f);
+    o.undock();
+    expect([o.away, o.near]).toEqual([true, true]);
+    o.landerKg = 0.4 * TANK_KG;
+    o.backFromTrip();
+    expect([o.away, o.near, o.paid, o.full, o.tanks]).toEqual([false, false, false, true, T.office.keepTanks]);
+    expect([o.rented, o.pack]).toEqual([[1], 'start']);
+  });
+});
+
+describe('the office in a save', () => {
+  it('keeps all it holds', () => {
+    const o = Office.start(1);
+    o.own = 'freighter';
+    o.herPaid = 12_000;
+    o.rentIn(3);
+    o.owed.push({ kind: 'damage', text: 'Hauler: wrecked', cr: 2667 });
+    o.full = false;
+    o.fuel = 120;
+    o.tanks = 2;
+    o.undock();
+    const back = Office.fromJSON(JSON.parse(JSON.stringify(o.toJSON())));
+    expect(back).toEqual(o);
+  });
+
+  it('refuses what it cannot be', () => {
+    const good = Office.start(1).toJSON() as Record<string, unknown>;
+    for (const bad of [null, 3, { ...good, own: 'barge' }, { ...good, rented: [1.5] }, { ...good, pack: 'all' }, { ...good, landerKg: -1 }, { ...good, owed: [{ kind: 'fee', text: 'x', cr: 1 }] }, { ...good, paid: 'yes' }]) {
+      expect(() => Office.fromJSON(bad), JSON.stringify(bad)).toThrow('Office is corrupt');
+    }
+  });
+
+  it('a new journey: the start rented and its first flight paid, with tanks aboard', () => {
+    const o = Office.start(4);
+    expect([o.own, o.rented, o.pack, o.paid, o.landerKg]).toEqual([null, [4], 'start', true, T.office.startTanks * TANK_KG]);
+  });
+
+  it('a journey from before leasing: she is yours, so are its shuttles, and its flight is to be paid unless she is away', () => {
+    const o = Office.owner('standard', false);
+    expect([o.own, o.herPaid, o.rented, o.paid, o.away, o.landerKg]).toEqual(['standard', 0, [], false, false, T.office.startTanks * TANK_KG]);
+    expect([Office.owner('standard', true).paid, Office.owner('standard', true).away]).toEqual([true, true]);
+  });
+
+  it('a journey from the leasing build: leases to own become yours, rentals end as the next choice, debt and misses go', () => {
+    const lender = {
+      contracts: [
+        { id: 1, how: 'leaseToOwn', left: 4, of: 6, parts: [{ craft: { kind: 'her' }, name: 'The mothership', fee: 392 }, { craft: { kind: 'shuttle', n: 1 }, name: 'Basic lander', fee: 98 }] },
+        { id: 2, how: 'rented', left: 0, of: 0, parts: [{ craft: { kind: 'shuttle', n: 2 }, name: 'Hauler', fee: 610 }] },
+      ],
+      debt: 900, misses: 2, bill: null, away: false, near: false, signed: true, seizeNext: false, charges: [], landerKg: 650, herPaid: 784, herOwed: 0, next: 3,
+    };
+    const o = Office.fromLender(lender, 'standard', [1, 2], false);
+    expect([o.own, o.herPaid, o.rented, o.pack, o.landerKg, o.paid, o.owed]).toEqual(['standard', 784, [2], null, 650, false, []]);
+    const rentedHer = { ...lender, contracts: [{ id: 3, how: 'rented', left: 0, of: 0, parts: [{ craft: { kind: 'her' }, name: 'Freighter', fee: 4120 }] }], away: true };
+    const away = Office.fromLender(rentedHer, 'freighter', [1, 2], true);
+    expect([away.own, away.rented, away.paid, away.away, away.near]).toEqual([null, [], true, true, false]);
+    // Unsigned (a journey from before leasing that never docked in the leasing build): yours, as older ones are.
+    expect(Office.fromLender({ ...lender, contracts: [], signed: false }, 'standard', [1], false).own).toBe('standard');
+    // A shuttle no longer in the fleet is not rented.
+    expect(Office.fromLender(lender, 'standard', [1], false).rented).toEqual([]);
+  });
+});

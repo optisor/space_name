@@ -1,4 +1,4 @@
-import { HULLS, SHIPS, type HullId, type ShipId } from '../data/ships';
+import { HULLS, isHullId, SHIPS, type HullId, type ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import type { Fleet } from './fleet';
 import type { Market } from './market';
@@ -152,5 +152,122 @@ export class Office {
     this.owed = [];
     this.paid = true;
     return { cr, fuel };
+  }
+
+  /** Damage to shuttle `n` is owed if it is rented: true when it is. Yours is yours to mend. */
+  damaged(n: number, text: string, cr: number): boolean {
+    if (!this.isRented(n)) return false;
+    this.owed.push({ kind: 'damage', text, cr: Math.round(cr) });
+    return true;
+  }
+  /** Fills a shuttle's tank, `share` full now, from the lander tanks aboard; `tankKg`: kg its full tank takes. Returns its share. */
+  fill(share: number, tankKg: number): number {
+    const kg = Math.min(this.landerKg, Math.max(0, (1 - share) * tankKg));
+    this.landerKg -= kg;
+    return Math.min(1, share + kg / tankKg);
+  }
+  /** What is in a shuttle's tank goes back into the tanks aboard: it is put away, or another flies. */
+  drain(share: number, tankKg: number): void {
+    this.landerKg += Math.max(0, share) * tankKg;
+  }
+  /** She undocks: a trip begins, near the station until she leaves its space. */
+  undock(): void {
+    this.away = this.near = true;
+  }
+  /** Docked from a trip: the rentals went back and stand as the next flight's choice, to be paid for again. */
+  backFromTrip(): void {
+    this.away = this.near = false;
+    this.paid = false;
+    this.full = true;
+    this.fuel = 0;
+    this.tanks = this.mostTanks;
+  }
+
+  toJSON(): unknown {
+    const { own, herPaid, rented, pack, owed, landerKg, full, fuel, tanks, paid, away, near } = this;
+    return { own, herPaid, rented, pack, owed, landerKg, full, fuel, tanks, paid, away, near };
+  }
+
+  static fromJSON(j: unknown): Office {
+    const bad = () => new Error('Office is corrupt'), o = j as Record<string, unknown> | null;
+    const cr = (v: unknown): number => {
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw bad();
+      return v;
+    };
+    const whole = (v: unknown): number => {
+      const n = cr(v);
+      if (!Number.isInteger(n)) throw bad();
+      return n;
+    };
+    const yes = (v: unknown): boolean => {
+      if (typeof v !== 'boolean') throw bad();
+      return v;
+    };
+    const list = (v: unknown): unknown[] => {
+      if (!Array.isArray(v)) throw bad();
+      return v;
+    };
+    if (!o || typeof o !== 'object') throw bad();
+    const f = new Office();
+    if (o.own !== null && !isHullId(o.own)) throw bad();
+    f.own = o.own as HullId | null;
+    if (o.pack !== null && !PACK_IDS.includes(o.pack as PackId)) throw bad();
+    f.pack = o.pack as PackId | null;
+    f.herPaid = cr(o.herPaid);
+    f.rented = list(o.rented).map(whole);
+    f.owed = list(o.owed).map((v) => {
+      const x = v as { kind?: unknown; text?: unknown; cr?: unknown } | null;
+      if (x?.kind !== 'damage' || typeof x.text !== 'string') throw bad();
+      return { kind: 'damage' as const, text: x.text, cr: cr(x.cr) };
+    });
+    f.landerKg = cr(o.landerKg);
+    f.full = yes(o.full);
+    f.fuel = cr(o.fuel);
+    f.tanks = whole(o.tanks);
+    f.paid = yes(o.paid);
+    f.away = yes(o.away);
+    f.near = yes(o.near);
+    return f;
+  }
+
+  /** A new journey: the start package rented, `n` its basic lander, and its first flight paid for it (flight office design). */
+  static start(n: number): Office {
+    const o = new Office();
+    o.rentIn(n);
+    o.pack = 'start';
+    o.landerKg = O.startTanks * TANK_KG;
+    o.paid = true;
+    return o;
+  }
+  /** A journey from before leasing: she (`own`) and its shuttles are yours. `away`: it is on a trip, which went paid. */
+  static owner(own: HullId, away: boolean): Office {
+    const o = new Office();
+    o.own = own;
+    o.landerKg = O.startTanks * TANK_KG;
+    o.away = o.paid = away;
+    o.tanks = away ? 0 : o.mostTanks;
+    return o;
+  }
+  /**
+   * A journey from the leasing build, from its lender's JSON (flight office design, "Saves"): leases to own are yours,
+   * debt and misses go, the bill goes. Rented shuttles still in the fleet (`fleetNs`) stay rented as the next flight's
+   * choice; she is yours unless rented. `away`: on a trip, which went paid.
+   */
+  static fromLender(j: unknown, hull: HullId, fleetNs: readonly number[], away: boolean): Office {
+    const bad = () => new Error('Office is corrupt'), l = j as { contracts?: unknown; landerKg?: unknown; herPaid?: unknown } | null;
+    if (!l || !Array.isArray(l.contracts)) throw bad();
+    const o = Office.owner(hull, away);
+    o.landerKg = typeof l.landerKg === 'number' && l.landerKg >= 0 ? l.landerKg : o.landerKg;
+    o.herPaid = typeof l.herPaid === 'number' && l.herPaid >= 0 ? l.herPaid : 0;
+    for (const k of l.contracts as { how?: unknown; parts?: { craft?: { kind?: unknown; n?: unknown } }[] }[]) {
+      if (k?.how !== 'rented' || !Array.isArray(k.parts)) continue;
+      for (const p of k.parts) {
+        if (p.craft?.kind === 'her') o.own = null;
+        else if (p.craft?.kind === 'shuttle' && typeof p.craft.n === 'number' && fleetNs.includes(p.craft.n)) o.rentIn(p.craft.n);
+      }
+    }
+    if (o.own === null) o.herPaid = 0;
+    o.tanks = away ? 0 : o.mostTanks;
+    return o;
   }
 }
