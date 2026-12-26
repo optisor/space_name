@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ITEM_PRICES } from '../../src/data/prices';
 import { BUILD_KINDS } from '../../src/data/modules';
-import { PART_IDS, SHIP_IDS } from '../../src/data/ships';
+import { HULL_IDS, PART_IDS, SHIP_IDS } from '../../src/data/ships';
 import { DOOR, HALL, LENDER_AT, lookedAt, markOn, planBay, RACK, stepIn, type Target } from '../../src/game/bayPlan';
 import { Fleet } from '../../src/game/fleet';
 import { Market } from '../../src/game/market';
@@ -37,6 +37,15 @@ describe('the bay', () => {
     expect(Math.hypot(mid(0) - LENDER_AT.x, mid(2) - LENDER_AT.z)).toBeLessThan(0.5);
     expect(Math.hypot(mid(0) - DOOR.x, mid(2) - DOOR.z)).toBeLessThan(20);
     for (const p of plan.posts) expect(Math.hypot(p.x - LENDER_AT.x, p.z - LENDER_AT.z)).toBeGreaterThan(p.r + 1.2);
+  });
+
+  it('shows her three hulls on plinths at the window, apart from her parts, the desk and the door', () => {
+    const plan = planBay(fleetOfAll().list), hulls = plan.targets.filter((t) => t.thing.kind === 'hull');
+    expect(new Set(hulls.map((t) => (t.thing as { id: string }).id))).toEqual(new Set(HULL_IDS));
+    for (const t of hulls) for (const o of plan.targets) {
+      if (o === t || !['hull', 'her', 'lender', 'jets', 'machine', 'aboard', 'sale', 'mine'].includes(o.thing.kind)) continue;
+      expect([0, 1, 2].every((i) => t.lo[i] < o.hi[i] && o.lo[i] < t.hi[i]), `${JSON.stringify(t.thing)} into ${JSON.stringify(o.thing)}`).toBe(false);
+    }
   });
 
   it('shows every ship, item and machine there is a price for', () => {

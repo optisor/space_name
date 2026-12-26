@@ -1,12 +1,12 @@
 import { ITEMS, type ItemId } from '../data/items';
 import { BUILD_NAMES, type BuildKind } from '../data/modules';
 import { ARM_NAMES, ARM_PRICES, ARM_SPEEDS, HER_PARTS, herFrame, ITEM_PRICES, JET_PRICES, MACHINE_PRICES, type ArmId, type ArmStep, type ArmSteps, type HerPart, type HerSteps, type Kit } from '../data/prices';
-import { partCost, PARTS, rebuildCost, SHIPS, shipSpec, type HullId, type PartId, type ShipId } from '../data/ships';
+import { HULLS, partCost, PARTS, rebuildCost, SHIPS, shipSpec, type HullId, type PartId, type ShipId } from '../data/ships';
 import type { Thing } from './bayPlan';
 import type { Cargo } from './cargo';
 import { isLaser, put } from './equipment';
 import type { Fleet } from './fleet';
-import type { Craft, Lender } from './lender';
+import type { Craft, Holding, Lender } from './lender';
 import type { Market } from './market';
 import { credits } from './trade';
 
@@ -116,8 +116,36 @@ export function buyOutOffer(b: Buyer, n: number): Offer {
     },
   };
 }
-/** What keys 1, 2 and 3 do at a thing: rent, lease to own, buy; for one of yours, hand back or stop the lease, and buy outright. */
+/**
+ * Her as another mothership (leasing design): rented, leased to own, or bought. Yours goes back: nothing paid on a
+ * contract counts, and an owned one's value does, off the price when buying, else paid to you. A bill already drawn up
+ * keeps her old fee; the new one is on the next.
+ */
+export function hullOffer(b: Buyer, id: HullId, how: Holding): Offer {
+  const H = HULLS[id], cur = b.hull, mine = b.lender.holding({ kind: 'her' }) === 'owned', worth = mine ? HULLS[cur].price : 0;
+  const cost = how === 'owned' ? Math.max(0, H.price - worth) : how === 'rented' ? H.rent : H.lease[0];
+  // Before the start is signed she is in no contract, but not yours to trade; signing would then lease her a second time.
+  const why = id === cur ? 'She is this one' : !b.lender.signed ? 'Sign for her first: at your next docking'
+    : b.fleet.whole.length > herFrame(b.her, id).places ? 'Her bay would be too small for your shuttles' : how === 'owned' && b.market.money + 1e-6 < cost ? 'Not enough money' : null;
+  const name = how === 'owned' ? H.name : `${H.name}, ${how === 'rented' ? 'rented' : 'leased to own'}`;
+  return {
+    name, about: H.about, cost, why,
+    done: how === 'owned' ? `${H.name} bought${worth ? `, yours counted for ${credits(worth)}` : ''}` : `${name}: ${credits(cost)} a trip${mine ? `; the lender paid ${credits(worth)} for yours` : ''}`,
+    buy() {
+      if (why !== null || (how === 'owned' && !b.market.pay(cost))) return false;
+      b.lender.release({ kind: 'her' });
+      if (how !== 'owned') {
+        b.market.money += worth;
+        b.lender.take({ kind: 'her' }, H.name, how, cost, how === 'leaseToOwn' ? H.lease[1] : 0);
+      }
+      b.hull = id;
+      return true;
+    },
+  };
+}
+/** What keys 1, 2 and 3 do at a thing: rent, lease to own, buy (a shuttle for sale, or a mothership); for one of yours, hand back or stop the lease, and buy outright. */
 export function termsOf(b: Buyer, t: Thing): (Offer | null)[] {
+  if (t.kind === 'hull') return [hullOffer(b, t.id, 'rented'), hullOffer(b, t.id, 'leaseToOwn'), hullOffer(b, t.id, 'owned')];
   if (t.kind === 'sale') return [rentOffer(b, t.id), leaseOffer(b, t.id), shipOffer(b, t.id)];
   if (t.kind === 'mine' && !t.part && b.fleet.get(t.n) && b.lender.holding(shuttle(t.n)) !== 'owned') return [handBackOffer(b, t.n), null, buyOutOffer(b, t.n)];
   return [null, null, null];

@@ -1,13 +1,15 @@
 import type { ItemId } from '../data/items';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { ARM_IDS, type ArmId, type ArmStep, type HerPart } from '../data/prices';
-import { SHIP_IDS, SHIPS, type PartId, type ShipId } from '../data/ships';
+import { HULL_IDS, SHIP_IDS, SHIPS, type HullId, type PartId, type ShipId } from '../data/ships';
 import type { Shuttle } from './fleet';
 
 /** Something in the bay to walk up to and look at; a part of a shuttle of yours, or (`part` null) all of it. */
 export type Thing =
   | { kind: 'sale'; id: ShipId } | { kind: 'mine'; n: number; part: PartId | null } | { kind: 'item'; id: ItemId } | { kind: 'machine'; id: BuildKind }
   | { kind: 'jets' } | { kind: 'arm'; id: ArmId; what: keyof ArmStep } | { kind: 'her'; part: HerPart }
+  /** Another mothership, on its plinth at the window (leasing design). */
+  | { kind: 'hull'; id: HullId }
   /** The scales in the trading post, where ore is sold. */
   | { kind: 'desk' }
   /** The library's screen that sells ground surveys (survey design). */
@@ -43,6 +45,9 @@ export const RACK_AT = { x: -HALL.x + 0.6, z: 1.5, step: 1.5, y: [0.35, 1.15, 1.
 export const CRATES_AT = { x: HALL.x - 1.1, z: -12, step: 2.5, y: [0.3, 2.35], size: 1.7 } as const;
 export const HER_AT: Readonly<Record<HerPart, number>> = { hold: -9, tank: -3, engine: 3, bay: 9, autopilot: 15 };
 export const HER_Z = -18.2;
+/** Her hulls on plinths at the window (leasing design), left of her parts and right of them. */
+export const HULLS_AT: Readonly<Record<HullId, number>> = { standard: -19, freighter: 21, carrier: 25.5 };
+export const HULL_Z = HER_Z + 1.6;
 export const MULE_AT = { x: -25, z: -13.5 } as const;
 /** The arms on their shelf along the left wall, behind the mule (arm upgrades design): a column for each type, its two upgrades under it. */
 export const ARMS_AT = { x: -HALL.x + 0.75, z: -9.9, step: 1.5, shelf: 1.55, y: { next: 1.27, speed: 0.8 } } as const;
@@ -111,6 +116,10 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
   for (const part of Object.keys(HER_AT) as HerPart[]) {
     targets.push({ thing: { kind: 'her', part }, ...box(HER_AT[part], 1.3, HER_Z, 1, 1.3, 1), reach: 6 });
     posts.push({ x: HER_AT[part], z: HER_Z, r: 1 });
+  }
+  for (const id of HULL_IDS) {
+    targets.push({ thing: { kind: 'hull', id }, ...box(HULLS_AT[id], 1.2, HULL_Z, 1.6, 1.2, 1), reach: 6 });
+    posts.push({ x: HULLS_AT[id], z: HULL_Z, r: 1.2 });
   }
   ARM_IDS.forEach((id, i) => {
     // The model on the shelf counts as the first of the two.

@@ -467,7 +467,7 @@ export class Voyage {
     this.flipping = false;
     this.quiet();
     this.tug = r.tug;
-    this.safe = { ...r.safe };
+    this.safe = { at: r.safe.at, fuel: Math.min(this.frame.tank, r.safe.fuel) };
     this.sinceLook = Infinity;
     // One left a moment ago still lets her go.
     this.left.clear();

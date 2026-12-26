@@ -13,7 +13,7 @@ import { newJourney } from '../../src/game/joinGames';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
 import { Market } from '../../src/game/market';
 import { STORE_ORES } from '../../src/game/oreNames';
-import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, buyOutOffer, handBackOffer, leaseOffer, partOffer, places, rebuildOffer, rentOffer, shipOffer, termsOf, type Buyer } from '../../src/game/shop';
+import { armOffer, herOffer, hullOffer, itemOffer, jetsOffer, machineOffer, buyOutOffer, handBackOffer, leaseOffer, partOffer, places, rebuildOffer, rentOffer, shipOffer, termsOf, type Buyer } from '../../src/game/shop';
 import { Lender } from '../../src/game/lender';
 import { credits } from '../../src/game/trade';
 import { waresIn } from '../../src/game/trade';
@@ -302,5 +302,58 @@ describe('rent, lease to own or buy (leasing design)', () => {
     expect(termsOf(b, { kind: 'mine', n: 1, part: null }).map((o) => o?.name ?? null)).toEqual(['Basic lander: stop the lease', null, 'Basic lander: buy it outright']);
     // One just handed back may still be looked at for a moment.
     expect(termsOf(b, { kind: 'mine', n: 99, part: null })).toEqual([null, null, null]);
+  });
+  it('a bigger mothership: rented or leased, yours goes back; bought, an owned one counts toward it', () => {
+    const b = buyerOf(1e8);
+    expect(hullOffer(b, 'standard', 'rented').why).toBe('She is this one');
+    expect(hullOffer(b, 'freighter', 'rented').buy()).toBe(true);
+    expect([b.hull, b.lender.holding({ kind: 'her' }), b.lender.contractOf({ kind: 'her' })!.parts[0].fee]).toEqual(['freighter', 'rented', HULLS.freighter.rent]);
+    // The start's lease on the present one ended with nothing counted; the lander's part goes on.
+    expect(b.lender.holding({ kind: 'shuttle', n: 1 })).toBe('leaseToOwn');
+    const o = hullOffer(b, 'carrier', 'owned');
+    expect(o.cost).toBe(HULLS.carrier.price);
+    o.buy();
+    expect([b.hull, b.lender.holding({ kind: 'her' }), b.market.money]).toEqual(['carrier', 'owned', 1e8 - HULLS.carrier.price]);
+    const back = hullOffer(b, 'freighter', 'owned');
+    expect(back.cost).toBe(Math.max(0, HULLS.freighter.price - HULLS.carrier.price));
+    const lease = hullOffer(b, 'freighter', 'leaseToOwn'), before = b.market.money;
+    lease.buy();
+    expect(b.market.money).toBe(before + HULLS.carrier.price);
+    expect(b.lender.contractOf({ kind: 'her' })).toMatchObject({ how: 'leaseToOwn', left: HULLS.freighter.lease[1] });
+  });
+  it('will not take one too small for your shuttles', () => {
+    const b = buyerOf(1e6);
+    b.hull = 'carrier';
+    for (let i = 0; i < 3; i++) b.fleet.buy('scout', 9, b.market);
+    const o = hullOffer(b, 'standard', 'owned');
+    expect([o.why, o.buy(), b.hull]).toEqual(['Her bay would be too small for your shuttles', false, 'carrier']);
+  });
+  it('buys one with the money, or not at all; an owned one buys a cheaper one for nothing', () => {
+    const b = buyerOf(HULLS.freighter.price - 1), o = hullOffer(b, 'freighter', 'owned');
+    expect([o.why, o.buy(), b.hull, b.lender.holding({ kind: 'her' })]).toEqual(['Not enough money', false, 'standard', 'leaseToOwn']);
+    b.lender.release({ kind: 'her' });
+    b.hull = 'carrier';
+    b.market.money = 0;
+    expect([hullOffer(b, 'freighter', 'owned').buy(), b.hull, b.market.money]).toEqual([true, 'freighter', 0]);
+  });
+  it('swaps none before you have signed for her: she is not yours to trade', () => {
+    const b = buyerOf(1e8);
+    b.lender = Lender.present(false);
+    for (const how of ['rented', 'leaseToOwn', 'owned'] as const) {
+      const o = hullOffer(b, 'freighter', how);
+      expect([o.why, o.buy()]).toEqual(['Sign for her first: at your next docking', false]);
+    }
+    expect([b.hull, b.market.money, b.lender.contracts.length]).toEqual(['standard', 1e8, 0]);
+  });
+  it('leaves the bill already drawn up as it is: her old fee once, the new one from the next', () => {
+    const b = buyerOf(1e8);
+    b.lender.drawUp({ had: 0, room: 0, t: 0 }, 0);
+    const due = b.lender.due;
+    hullOffer(b, 'freighter', 'rented').buy();
+    expect(b.lender.due).toBe(due);
+    expect(b.lender.fees).toBe(HULLS.freighter.rent + T.lease.start.lander);
+  });
+  it('the bay shows three terms for a hull', () => {
+    expect(termsOf(buyerOf(1e6), { kind: 'hull', id: 'carrier' }).map((o) => o?.name)).toEqual(['Carrier, rented', 'Carrier, leased to own', 'Carrier']);
   });
 });

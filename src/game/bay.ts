@@ -3,14 +3,14 @@ import { ITEMS } from '../data/items';
 import { NAMED, type Looks, type Named } from '../data/people';
 import { BUILD_KINDS } from '../data/modules';
 import { ARM_IDS, ARM_NAMES, ARM_PRICES, ARM_SPEEDS, HER_PARTS, herFrame, whiteArm } from '../data/prices';
-import { PARTS, SHIPS, shipSpec, type PartId, type ShipSpec } from '../data/ships';
+import { HULL_IDS, HULLS, PARTS, SHIPS, shipSpec, type HullId, type PartId, type ShipSpec } from '../data/ships';
 import { RESOURCES } from '../data/resources';
 import { RING, ROOMS } from '../data/station';
 import { TUNING as T } from '../data/tuning';
 import { buildMothership } from '../space/models';
 import { coatArm } from './armModel';
 import { armSample } from './armSamples';
-import { ARMS_AT, CRATES_AT, DOOR, HALL, HER_AT, HER_Z, LENDER_AT, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
+import { ARMS_AT, CRATES_AT, DOOR, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, LENDER_AT, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
 import { Input, moveInput } from './input';
 import { lenderDesk } from './lenderDesk';
 import { buildMachine } from './itemIcons';
@@ -18,7 +18,7 @@ import { RackSuits } from './rackSuits';
 import { buildItem, disposeGeometry, ModelMaterials } from './itemModels';
 import { buildLander, buildWreck, setLegs } from './landerModel';
 import { buildMule } from './muleModel';
-import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, shipOffer, termsOf, type Buyer, type Offer } from './shop';
+import { armOffer, herOffer, hullOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, shipOffer, termsOf, type Buyer, type Offer } from './shop';
 import { sameCraft } from './lender';
 import { credits } from './trade';
 import { STORE_ORES } from './oreNames';
@@ -318,6 +318,23 @@ export class Bay {
       if (o instanceof THREE.Mesh && !street.has(o) && o.parent !== this.scene && !(o.material as THREE.Material).transparent) o.castShadow = o.receiveShadow = true;
     });
     this.herModel.root.traverse((o) => (o.castShadow = false));
+    this.plinths();
+  }
+
+  /** Her hulls, each a small model of her at its size, lying along its plinth. */
+  private plinths(): void {
+    for (const id of HULL_IDS) {
+      const x = HULLS_AT[id], m = buildMothership();
+      this.box(2.4, 1, 1.6, x, 0.5, HULL_Z, 0x3a414c);
+      m.flame.removeFromParent();
+      m.root.scale.setScalar(HULLS[id].size * 0.024);
+      m.root.rotation.y = Math.PI / 2;
+      m.root.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(m.root), c = b.getCenter(new THREE.Vector3());
+      m.root.position.set(x - c.x, 1.08 - b.min.y, HULL_Z - c.z);
+      m.root.traverse((o) => (o.castShadow = false));
+      this.scene.add(m.root);
+    }
   }
 
   /** The arms on their shelf, as `ARM_IDS`. */
@@ -496,6 +513,17 @@ export class Bay {
     for (const part of Object.keys(HER_AT) as (keyof typeof HER_AT)[]) {
       const o = herOffer(b, part);
       this.sign(HER_PARTS[part].name, o.cost === null ? 'The best' : credits(o.cost), HER_AT[part], 0.42, HER_Z + 1.12, 1.5, g, { lean: 0.6 });
+    }
+    for (const id of HULL_IDS) {
+      const H = HULLS[id], x = HULLS_AT[id], here = id === b.hull, how = b.lender.holding({ kind: 'her' });
+      this.sign(H.name, !here ? credits(H.price) : how === 'rented' ? 'Rented' : how === 'leaseToOwn' ? 'Leased' : 'Yours', x, 0.55, HULL_Z + 0.93, 1.9, g, { lean: 0.35, colour: here ? '#4fd27a' : '#e6edf3' });
+      if (!here) continue;
+      // The one she is: a ring of light round her on its plinth.
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.035, 8, 48), new THREE.MeshBasicMaterial({ color: 0x4fd27a }));
+      ring.rotation.x = Math.PI / 2;
+      ring.scale.set(1.55, 1, 1);
+      ring.position.set(x, 1.03, HULL_Z);
+      g.add(ring);
     }
     this.sign('Better arms for your machines', '', -HALL.x + 0.4, 3.75, ARMS_AT.z + 3 * ARMS_AT.step, 3.6, g, { yaw: Math.PI / 2 });
     ARM_IDS.forEach((id, i) => {
@@ -927,6 +955,7 @@ export class Bay {
       case 'jets': return jetsOffer(b);
       case 'arm': return armOffer(b, t.id, t.what);
       case 'her': return herOffer(b, t.part);
+      case 'hull': return hullOffer(b, t.id, 'owned');
       case 'part': return partOffer(b, this.bench().n, t.part);
       default: return null;
     }
@@ -1104,6 +1133,7 @@ export class Bay {
         const bill = this.host.bill();
         return `<b>The lender</b><p>${esc(bill?.text ?? 'Nothing owed')}</p><u>E: the bill and her fuel</u>`;
       }
+      case 'hull': return hullPlate(b, t.id);
       case 'desk': return '<b>The scales</b><p>Sell what is in her hold and in your store</p><u>E: sell ore</u>';
       case 'survey': return '<b>Ground surveys</b><p>What may lie in a world\'s ground, how deep, and why</p><u>E: open</u>';
       case 'aboard': return '<b>Your ship</b><p>It takes you over to her, and she undocks</p><u>E: go aboard and fly</u>';
@@ -1190,6 +1220,16 @@ function keyRows(os: (Offer | null)[], verbs: string[], after: string[]): string
 function bars(s: ShipSpec): string {
   const all = Object.values(SHIPS) as ShipSpec[], row = (name: string, of: (x: ShipSpec) => number, text: string) => `<label>${name}<i><i style="width:${Math.min(100, (100 * of(s)) / Math.max(...all.map(of)))}%"></i></i><small>${text}</small></label>`;
   return `<div class="strong">${row('Hold', (x) => x.holdKg, `${Math.round(s.holdKg / 1000)} t`)}${row('Quick', (x) => x.tiltRate, '')}${row('Range', (x) => x.tank, '')}${row('Seats', (x) => x.seats, String(s.seats))}</div>`;
+}
+
+/** A mothership on its plinth: what she carries with your steps, against the most any of the three would, and her terms. */
+function hullPlate(b: Buyer, id: HullId): string {
+  const H = HULLS[id], all = HULL_IDS.map((k) => herFrame(b.her, k)), f = herFrame(b.her, id), here = id === b.hull;
+  const row = (name: string, of: 'hold' | 'tank' | 'places', text: string) => `<label>${name}<i><i style="width:${(100 * f[of]) / Math.max(...all.map((x) => x[of]))}%"></i></i><small>${text}</small></label>`;
+  const worth = !here && b.lender.holding({ kind: 'her' }) === 'owned' ? `<p>Yours counts ${credits(HULLS[b.hull].price)}</p>` : '';
+  const strong = `<div class="strong">${row('Hold', 'hold', `${Math.round(f.hold / 1000)} t`)}${row('Tank', 'tank', `${Math.round(f.tank)} t`)}${row('Places', 'places', String(f.places))}</div>`;
+  const rows = here ? '<u class="no">She is this one</u>' : keyRows(termsOf(b, { kind: 'hull', id }), ['rent', 'lease to own', 'buy'], [' a trip', ` a trip × ${H.lease[1]}`, '']);
+  return `<b>${esc(H.name)}</b><p>${esc(H.about)}</p>${strong}${worth}${rows}`;
 }
 
 function dotPicture(): THREE.CanvasTexture {

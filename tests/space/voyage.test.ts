@@ -178,6 +178,14 @@ describe('the mothership under way', () => {
     expect(() => voyageRecord({ ...r, fuel: 1e9 })).toThrow();
     expect(() => voyageRecord({ ...r, p: [1, 2, null] })).toThrow();
   });
+  it('reads no more into her tank than it takes, now or where she was last', () => {
+    const y = new Voyage([], () => 10, 50);
+    y.leave();
+    run(y, 1, 0.05, engine);
+    const r = y.toRecord(), z = new Voyage([], () => 10);
+    z.load({ ...r, fuel: 1200, safe: { at: r.safe.at, fuel: 1200 } }, y.time, null);
+    expect([z.mode, z.fuel, z.safe.fuel]).toEqual(['fly', z.frame.tank, z.frame.tank]);
+  });
   it('brakes with the nose jets on S', () => {
     const y = free(), z = free(), back = new THREE.Vector3(0, 0, 1).applyQuaternion(y.q);
     run(y, 1, 0.05, { ...NO_HANDS, back: true });

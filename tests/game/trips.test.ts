@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { herFrame, NO_ARMS, NO_KIT, NO_STEPS } from '../../src/data/prices';
-import { NO_PARTS, rebuildCost, SHIPS, shipSpec, tankKg } from '../../src/data/ships';
+import { HULLS, NO_PARTS, rebuildCost, SHIPS, shipSpec, tankKg } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
 import { Cargo } from '../../src/game/cargo';
+import { decodeJourney } from '../../src/game/journey';
+import { journeyOf } from './journeyWorld';
 import { Fleet } from '../../src/game/fleet';
 import { Lender, TANK_KG } from '../../src/game/lender';
 import { Laws } from '../../src/game/laws';
@@ -10,7 +12,7 @@ import { Market } from '../../src/game/market';
 import { Memory } from '../../src/game/memory';
 import { STORE_ORES } from '../../src/game/oreNames';
 import { GameSession } from '../../src/game/session';
-import { handBackOffer, leaseOffer, rentOffer, shipOffer } from '../../src/game/shop';
+import { handBackOffer, hullOffer, leaseOffer, rentOffer, shipOffer } from '../../src/game/shop';
 import { ShipState } from '../../src/game/shipState';
 import { dockFromTrip, firstLander, legCharge, LENDER_TOOK, wreckCharge, type TripWorld } from '../../src/game/trips';
 import { NO_HANDS, Voyage } from '../../src/space/voyage';
@@ -169,7 +171,7 @@ function session() {
   const s: GameSession = Object.create(GameSession.prototype);
   Object.assign(s, {
     voyage: y, time: 0, over: false, memory, market, laws: new Laws(memory, market), ship: Object.assign(new ShipState({ x: 0, y: 0, z: 0 }), { leg: { kind: 'away' } }), lender: Lender.start(1), fleet: Fleet.start(),
-    stores: new Cargo(Infinity), lander: { hold: new Cargo(Infinity) }, station: new Cargo(Infinity), life: () => ({ rent: () => 0 }), tend: () => {}, saveNow: vi.fn(), onMessage: vi.fn(),
+    stores: new Cargo(Infinity), lander: { hold: new Cargo(Infinity) }, station: new Cargo(Infinity), life: () => ({ rent: () => 0 }), tend: () => {}, saveNow: vi.fn(), onMessage: vi.fn(), onHull: () => {},
   });
   /** What the flying screen does each frame: it asks for her, then steps her. */
   const step = (dt = 0.1) => s.mothership.step(dt, NO_HANDS);
@@ -261,7 +263,7 @@ describe('the session’s trips', () => {
   it('fills a bigger tank bought while the bill is open; another purchase leaves what you asked for', () => {
     const { s, y } = home(100);
     s.docked();
-    Object.assign(s, { her: NO_STEPS(), ships: 1, refit: () => {} });
+    Object.assign(s, { her: NO_STEPS(), hull: 'standard', ships: 1, refit: () => {} });
     s.billFuel(50);
     s.bought();
     expect([y.fuel, s.lender.bill!.fuel.t]).toEqual([150, 50]);
@@ -479,7 +481,7 @@ describe('the shuttle’s fuel on a planet', () => {
 function shopping() {
   const t = session();
   Object.assign(t.s, {
-    her: NO_STEPS(), stock: NO_KIT(), armSteps: NO_ARMS(), jets: 0, ships: 0, lander: { hold: new Cargo(Infinity), locker: new Cargo(Infinity) },
+    her: NO_STEPS(), hull: 'standard', stock: NO_KIT(), armSteps: NO_ARMS(), jets: 0, ships: 0, lander: { hold: new Cargo(Infinity), locker: new Cargo(Infinity) },
   });
   t.s.stores.limitKg = 1e6;
   return t;
@@ -613,5 +615,82 @@ describe('the session’s damage to a rented ship', () => {
     x.crash(false);
     expect(s.end).toHaveBeenCalled();
     expect(s.market.money).toBe(SHIPS.basic.price - 1);
+  });
+});
+
+describe('another mothership', () => {
+  /** At the station, rich, with her own tank `had` t full. */
+  const docked = (had: number) => {
+    const t = shopping();
+    t.s.market.money = 1e8;
+    t.s.mothership.fuel = had;
+    t.s.stores.limitKg = herFrame(NO_STEPS()).hold;
+    t.s.onHull = vi.fn();
+    return t;
+  };
+
+  it('is taken up: her frame with your steps, the hold’s limit, the fuel kept, and the models drawn at her size', () => {
+    const { s, y } = docked(300);
+    s.her.tank = s.her.hold = 1;
+    expect(hullOffer(s.buyer(), 'freighter', 'owned').buy()).toBe(true);
+    s.bought();
+    expect(y.frame).toEqual(herFrame(s.her, 'freighter'));
+    expect([s.stores.limitKg, y.fuel, y.safe.fuel]).toEqual([herFrame(s.her, 'freighter').hold, 300, 300]);
+    expect(s.onHull).toHaveBeenLastCalledWith(HULLS.freighter.size);
+    expect(s.her).toEqual({ ...NO_STEPS(), tank: 1, hold: 1 });
+  });
+
+  it('a smaller one keeps no more fuel than its tank takes, and all that is in her hold', () => {
+    const { s, y } = docked(0);
+    s.hull = 'freighter';
+    s.bought();
+    y.fuel = HULLS.freighter.tank;
+    s.stores.add({ kind: 'ore', slot: 1 }, HULLS.standard.hold + 1000);
+    expect(hullOffer(s.buyer(), 'standard', 'owned').buy()).toBe(true);
+    s.bought();
+    expect([y.fuel, y.safe.fuel, s.stores.kg(), s.stores.limitKg]).toEqual([HULLS.standard.tank, HULLS.standard.tank, HULLS.standard.hold + 1000, HULLS.standard.hold + 1000]);
+  });
+
+  it('with the bill open: a bigger tank is filled on it, and a smaller one bills no more than you asked nor than it takes', () => {
+    const { s, y } = docked(100);
+    s.lender.away = true;
+    s.docked();
+    const fees = () => s.lender.bill!.lines.filter((l) => l.kind === 'fee');
+    const was = fees();
+    hullOffer(s.buyer(), 'freighter', 'rented').buy();
+    s.bought();
+    expect([y.fuel, s.lender.bill!.fuel]).toEqual([1100, { had: 100, room: 1000, t: 1000 }]);
+    s.billFuel(50);
+    hullOffer(s.buyer(), 'standard', 'rented').buy();
+    s.bought();
+    expect([y.fuel, s.lender.bill!.fuel]).toEqual([150, { had: 100, room: 600, t: 50 }]);
+    expect(fees()).toEqual(was);
+    s.billFuel(600);
+    hullOffer(s.buyer(), 'freighter', 'rented').buy();
+    s.bought();
+    s.billFuel(900);
+    hullOffer(s.buyer(), 'standard', 'rented').buy();
+    s.bought();
+    expect([y.fuel, s.lender.bill!.fuel.t]).toEqual([700, 600]);
+    expect(s.lender.bill!.lines.find((l) => l.kind === 'fuel')!.cr).toBe(Math.round(600 * T.lease.fuel));
+  });
+
+  it('is saved and read back: the hull, her tank and what she safely had', () => {
+    const j = journeyOf();
+    j.hull = 'freighter';
+    const load = (record: typeof j) => {
+      const { s } = session();
+      Object.assign(s, { kitChanged: () => {}, refit: () => {} });
+      s.takeJourney(record);
+      return s;
+    };
+    const s = load(j);
+    expect(s.hull).toBe('freighter');
+    expect(s.mothership.frame).toEqual(herFrame(j.her, 'freighter'));
+    s.mothership.fuel = 1000;
+    s.mothership.safe.fuel = 1000;
+    Object.assign(s, { flying: { up: false }, planet: null });
+    const bytes = (s as unknown as { journey(): Uint8Array }).journey(), back = load(decodeJourney(bytes));
+    expect([back.hull, back.mothership.fuel]).toEqual(['freighter', 1000]);
   });
 });

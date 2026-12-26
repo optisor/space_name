@@ -143,7 +143,7 @@ import { ShipAir } from './shipAir';
 import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
 import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId } from '../data/prices';
-import { SHIPS, shipSpec, tankKg as shipTankKg, type HullId } from '../data/ships';
+import { HULLS, SHIPS, shipSpec, tankKg as shipTankKg, type HullId } from '../data/ships';
 import { Fleet, type Shuttle } from './fleet';
 import type { Buyer } from './shop';
 import { credits, raise } from './trade';
@@ -950,6 +950,7 @@ export class GameSession {
     this.planetId = j.planet;
     this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her, this.hull));
     this.voyage.load(j.voyage, j.clock, j.planet);
+    this.onHull(HULLS[this.hull].size);
     this.lender = j.lender;
     // The lander is down there: so she is above.
     if (!this.aloft && j.planet && this.voyage.at.id !== j.planet) this.voyage.place(j.planet);
@@ -1315,24 +1316,29 @@ export class GameSession {
     };
   }
 
-  /** Something was bought at the station: the ship that flies may be better now, or the mothership. */
+  /** Which mothership she is may have changed: whoever draws her is told how big she is. */
+  onHull: (size: number) => void = () => {};
+
+  /** Something was bought at the station: the ship that flies may be better now, or the mothership, or she is another. */
   bought(): void {
     const f = herFrame(this.her, this.hull);
     this.stores.limitKg = Math.max(f.hold, this.stores.kg());
     this.voyage.fit(f);
-    // A bigger tank bought while the bill is open is filled on it too.
+    // A bigger tank taken while the bill is open is filled on it too; a smaller one is billed no more than you asked.
     const b = this.lender.bill;
     if (b && b.paid === 0) {
       const room = Math.max(0, f.tank - b.fuel.had);
       if (room !== b.fuel.room) {
+        const t = room > b.fuel.room ? room : b.fuel.t;
         b.fuel.room = room;
-        this.billFuel(room);
+        this.billFuel(t);
       }
     }
     this.packsStale = true;
     this.countShips();
     const s = this.fleet.flying;
     if (!s.wrecked) this.refit(this.aloft);
+    this.onHull(HULLS[this.hull].size);
     this.saveNow();
   }
 
