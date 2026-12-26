@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
+import { MAP, type WipeMap } from './visorWipe';
 
 const NOISE = 256;
 /** Cloudy noise that repeats: r coarse, g fine. */
@@ -30,10 +31,10 @@ function noiseTexture(): THREE.DataTexture {
 }
 
 const FRAG = `
-uniform sampler2D tScreen, tNoise;
+uniform sampler2D tScreen, tNoise, tWipe;
 uniform vec2 uRes;
 uniform vec4 uGlass;      // half width, half height, squareness, middle from the top
-uniform float uFog, uFrost, uDust, uDay, uSunOn, uLod;
+uniform float uFog, uFrost, uDust, uOld, uDay, uSunOn, uLod;
 uniform vec2 uSun;
 uniform vec3 uSunCol, uDustCol;
 varying vec2 vUv;
@@ -42,6 +43,12 @@ vec4 noiseAt(vec2 p) { return texture2D(tNoise, p); }
 float edge(vec2 p, vec2 half_, float n) { vec2 q = abs(p) / half_; return pow(pow(q.x, n) + pow(q.y, n), 1.0 / n); }
 // Lays a colour over what is there: premultiplied.
 void over(inout vec4 acc, vec3 c, float a) { acc = vec4(c * a, a) + acc * (1.0 - a); }
+
+// At a place in screen heights from the middle of the bottom: how much dust lies there, and how much of it is smeared.
+vec2 dustAt(vec2 q) {
+  vec2 m = textureLod(tWipe, vec2(q.x / WIDE + 0.5, q.y), 0.0).rg;
+  return vec2(min(1.0, uDust + uOld * m.r), uOld * m.g);
+}
 
 void main() {
   vec2 uv = vUv;                                  // from the bottom left
@@ -62,19 +69,25 @@ void main() {
   }
 
   // Dust: grains, more of them low down and at the sides.
-  if (uDust > 0.003) {
+  if (uDust + uOld > 0.003) {
+    vec2 lies = dustAt(q);
     float side = abs(uv.x - 0.5) * 2.0, low = pow(1.0 - uv.y, 1.7);
     for (int i = 0; i < 2; i++) {
       float cells = i == 0 ? 46.0 : 100.0;
       vec2 g = q * cells + float(i) * 31.0, id = floor(g);
       vec4 r = noiseAt((id + 0.5) / 256.0), r2 = noiseAt((id.yx + 87.5) / 256.0);
-      float here = step(1.0 - uDust * (0.12 + 0.6 * low + 0.35 * side * side), r.b);
       vec2 at = 0.3 + 0.4 * vec2(r.a, r2.b);
+      // A grain lies there whole or not at all.
+      float here = step(1.0 - dustAt((id + at - float(i) * 31.0) / cells).r * (0.12 + 0.6 * low + 0.35 * side * side), r.b);
       float size = mix(0.07, 0.24, r2.a * r2.a);
       over(acc, uDustCol * mix(0.25, 1.0, uDay), here * smoothstep(size, size * 0.35, length(fract(g) - at)) * (0.25 + 0.45 * r2.b));
     }
     // And a film of it, seen against the light.
-    over(acc, uDustCol * mix(0.2, 1.0, uDay), uDust * 0.1 * (low + side * side * 0.5) * (0.6 + n * 0.8));
+    // Fine dust against the light is far paler than the rock it came from.
+    vec3 film = mix(uDustCol, vec3(1.0, 0.95, 0.87), 0.55) * mix(0.16, 1.0, uDay);
+    over(acc, film, min(0.62, lies.r * (0.5 + 0.2 * (low + side * side * 0.5)) * (0.65 + n * 0.7)));
+    // Smears from the glove, thicker and thinner along their way.
+    over(acc, film, lies.g * (0.45 + 0.7 * noiseAt(q * 1.3).g));
   }
 
   // Frost: from the edge inwards, in clouds and needles.
@@ -97,7 +110,7 @@ void main() {
     g += vec3(0.47, 0.78, 1.0) * 0.16 * smoothstep(0.055, 0.0, distance(q, c + (s - c) * 0.5));
     g += vec3(1.0, 0.75, 0.47) * 0.13 * smoothstep(0.09, 0.0, distance(q, c - (s - c) * 0.35));
     g += vec3(0.55, 1.0, 0.78) * 0.1 * smoothstep(0.16, 0.0, distance(q, c - (s - c) * 0.8));
-    acc.rgb += g * uSunOn * (1.0 + uDust * 0.8);
+    acc.rgb += g * uSunOn * (1.0 + min(1.0, uDust + uOld * 0.5) * 0.8);
   }
   // A cold gleam at the top left, as on any glass.
   acc.rgb += vec3(0.7, 0.85, 1.0) * 0.05 * uDay * smoothstep(0.75, 0.0, uv.x * 0.8 + (1.0 - uv.y));
@@ -117,7 +130,7 @@ void main() {
 }`;
 
 /** What the glass shows now; `sun` is where it stands on the screen, 0 to 1 from the bottom left. */
-export interface GlassState { tier: number; fog: number; frost: number; dust: number; day: number; sun: { x: number; y: number; on: number }; dustColour: number }
+export interface GlassState { tier: number; fog: number; frost: number; dust: number; /** Dust from before the last wipe, lying as its map tells. */ old: number; day: number; sun: { x: number; y: number; on: number }; dustColour: number }
 
 /**
  * Draws the inside of the helmet over the finished picture (helmet design): one pass over the screen, and a copy of the
@@ -127,20 +140,26 @@ export class HelmetView {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly noise = noiseTexture();
+  /** What the glove left (see WipeMap), and which of its changes is on the card. */
+  private readonly wiped = new THREE.DataTexture(null, MAP.w, MAP.h, THREE.RGFormat);
+  private wipedRev = -1;
   private copy: THREE.FramebufferTexture | null = null;
   private readonly size = new THREE.Vector2();
   private readonly u = {
-    tScreen: { value: null as THREE.Texture | null }, tNoise: { value: this.noise as THREE.Texture }, uRes: { value: new THREE.Vector2(1, 1) }, uGlass: { value: new THREE.Vector4() },
-    uFog: { value: 0 }, uFrost: { value: 0 }, uDust: { value: 0 }, uDay: { value: 1 }, uSunOn: { value: 0 }, uLod: { value: 3 },
+    tScreen: { value: null as THREE.Texture | null }, tNoise: { value: this.noise as THREE.Texture }, tWipe: { value: this.wiped as THREE.Texture }, uRes: { value: new THREE.Vector2(1, 1) }, uGlass: { value: new THREE.Vector4() },
+    uFog: { value: 0 }, uFrost: { value: 0 }, uDust: { value: 0 }, uOld: { value: 0 }, uDay: { value: 1 }, uSunOn: { value: 0 }, uLod: { value: 3 },
     uSun: { value: new THREE.Vector2() }, uSunCol: { value: new THREE.Color(1, 0.93, 0.8) }, uDustCol: { value: new THREE.Color() },
   };
   private readonly mat = new THREE.ShaderMaterial({
-    uniforms: this.u, fragmentShader: FRAG, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    uniforms: this.u, defines: { WIDE: MAP.wide.toFixed(4) }, fragmentShader: FRAG, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     depthTest: false, depthWrite: false, transparent: true, toneMapped: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation,
   });
 
-  constructor() {
+  constructor(private readonly map: WipeMap) {
+    this.wiped.image.data = map.data as unknown as Uint8ClampedArray<ArrayBuffer>;
+    this.wiped.minFilter = this.wiped.magFilter = THREE.LinearFilter;
+    this.wiped.needsUpdate = true;
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
     quad.frustumCulled = false;
     this.scene.add(quad);
@@ -162,6 +181,11 @@ export class HelmetView {
     u.uFog.value = s.fog > 0.02 ? s.fog : 0;
     u.uFrost.value = s.frost;
     u.uDust.value = s.dust;
+    u.uOld.value = s.old;
+    if (this.wipedRev !== this.map.rev) {
+      this.wipedRev = this.map.rev;
+      this.wiped.needsUpdate = true;
+    }
     u.uDay.value = s.day;
     u.uSunOn.value = s.sun.on;
     u.uSun.value.set(s.sun.x, s.sun.y);

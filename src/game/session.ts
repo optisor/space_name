@@ -97,6 +97,7 @@ import { GroundItemsView } from './groundItemsView';
 import { Helmet, Sway, airTemp, coldOf, sunSeen, type HelmetInput } from './helmet';
 import { HelmetLamp } from './helmetLamp';
 import { HelmetView, type GlassState } from './helmetView';
+import { Wiper, glassHalf } from './visorWipe';
 import { Input, moveInput } from './input';
 import { Lander } from './lander';
 import { boards, equipStores, portGround, portHint, screenHint, whatE } from './loadingPort';
@@ -404,9 +405,12 @@ export class GameSession {
   private readonly breathing = new Breathing();
   /** The helmet from inside (helmet design): what is on its glass, how it is drawn, and what goes into it each frame. */
   private readonly helmet = new Helmet();
-  private readonly helmetView = new HelmetView();
+  /** Your left hand wiping the dust off it (visor wipe design), and whether the key for it was told. */
+  private readonly wiper = new Wiper();
+  private wipeTold = false;
+  private readonly helmetView = new HelmetView(this.wiper.map);
   private readonly helmetIn: HelmetInput = { speed: 0, jetting: false, digging: false, load: 0, hurt: false, oxygen: 1, suffocating: 0, cold: 0, dust: 0, rain: 0, inside: true };
-  private readonly glass: GlassState = { tier: 1, fog: 0, frost: 0, dust: 0, day: 1, sun: { x: 0.5, y: 0.5, on: 0 }, dustColour: 0x8f94a0 };
+  private readonly glass: GlassState = { tier: 1, fog: 0, frost: 0, dust: 0, old: 0, day: 1, sun: { x: 0.5, y: 0.5, on: 0 }, dustColour: 0x8f94a0 };
   private readonly sway = new Sway();
   private sinceGlare = Infinity;
   private glareSeen = false;
@@ -1496,6 +1500,7 @@ export class GameSession {
     if (this.landerModel) this.landerModel.visible = true;
     this.cockpit.show(true);
     this.helmet.reset();
+    this.wiper.reset(true);
     this.glass.dustColour = WORLD_LOOKS[typeOf(p).id].rocks.colour;
     s.overlay = this.overlay;
     s.warmShaders();
@@ -2418,6 +2423,9 @@ export class GameSession {
         this.dirty = true;
         break;
       }
+      case 'wipe':
+        if (this.canWipe()) this.wiper.start(this.helmet);
+        break;
       case 'swap':
         this.startSwap();
         break;
@@ -5814,6 +5822,11 @@ export class GameSession {
     return h && this.planet && !this.aboard && !this.shoulder && !this.cargoOpen && !this.over && !this.waiting ? ITEMS[h.id].tier : 0;
   }
 
+  /** The glass is before your eyes and your arms in view. */
+  private canWipe(): boolean {
+    return this.glassTier() > 0 && !this.build?.open && this.cargoK <= 0;
+  }
+
   /** The breath, frost and dust in the helmet, and the sound of breathing (helmet design). */
   private stepHelmet(dt: number, p: PlanetData): void {
     const i = this.helmetIn, pl = this.player, w = this.weatherNow, limit = this.suitLimit();
@@ -5831,6 +5844,11 @@ export class GameSession {
     i.inside = this.aboard || this.air.breathable;
     const h = this.helmet;
     h.step(dt, i);
+    if (this.aboard) this.wiper.reset(false);
+    else if (this.wiper.step(dt, h, this.canWipe(), glassHalf(this.scene.camera.fov)) && !this.wipeTold) {
+      this.wipeTold = true;
+      this.onMessage('Z: wipe the glass yourself');
+    }
     // Aboard the helmet is off: only the want of air is heard there.
     if (h.started && (!this.aboard || i.suffocating > 0)) this.breathing.breathe(h.started);
   }
@@ -5843,6 +5861,7 @@ export class GameSession {
     g.fog = h.fog;
     g.frost = h.frost;
     g.dust = h.dust;
+    g.old = h.old;
     const k = 1 - Math.exp(-dt / T.helmet.glare.ease), day = this.roofed ? 0.25 : 0.1 + 0.9 * Math.sqrt(Math.min(1, Math.max(0, this.sun * 1.6)));
     g.day += (day - g.day) * k;
     let s: SunNow | null = null;
@@ -5880,9 +5899,9 @@ export class GameSession {
   };
 
   /** For browser checks: what the glass holds; what is given is set. */
-  debugHelmet(set: Partial<Pick<Helmet, 'fog' | 'frost' | 'dust' | 'effort'>> = {}): { fog: number; frost: number; dust: number; effort: number; tier: number; cold: number; glare: number } {
+  debugHelmet(set: Partial<Pick<Helmet, 'fog' | 'frost' | 'dust' | 'old' | 'effort'>> = {}): { wipe: number | null; fog: number; frost: number; dust: number; old: number; effort: number; tier: number; cold: number; glare: number } {
     const h = Object.assign(this.helmet, set);
-    return { fog: h.fog, frost: h.frost, dust: h.dust, effort: h.effort, tier: this.glass.tier, cold: this.helmetIn.cold, glare: this.glass.sun.on };
+    return { wipe: this.wiper.t, fog: h.fog, frost: h.frost, dust: h.dust, old: h.old, effort: h.effort, tier: this.glass.tier, cold: this.helmetIn.cold, glare: this.glass.sun.on };
   }
 
   /** First person at the (eased) eye, or the shoulder camera behind and to the right, pulled in before rock. */
@@ -5942,6 +5961,7 @@ export class GameSession {
       fp.root.visible = !shoulder && !this.aboard && !this.over && !this.build?.open && this.cargoK <= 0;
       const speed = pl.onGround ? Math.hypot(pl.vx, pl.vz) : 0;
       fp.update(this.fpGait.step(dt, speed), speed / O.walk);
+      fp.wipe(this.wiper.t);
     }
     this.lamp?.place(eye, this.dir, !this.aboard && !this.over);
     this.placeMuzzle(shoulder);

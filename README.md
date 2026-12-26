@@ -142,6 +142,7 @@ which of them you go on. The old saves are kept beside the new one.
 | Right mouse | Place a block from the backpack, or from the mule within 8 m; the wheel chooses which. Aimed at partly filled ground, the block takes that cube and its ground is gone |
 | F | The block or ore lump you aim at (its name and mass show under the crosshair) hops onto a belt within 4 m of you, else goes into the mule within 8 m, else stays where it lies; the prompt says which ("F: onto the belt", "F: into the mule"). A tool, pack or charge you aim at goes to a free hand, the belt or the backpack. Aimed at a body with the mule within 8 m, load the body onto the mule |
 | R | Swap the laser's battery pack (2 s) for the fullest one in your hands, belt or backpack |
+| Z | Wipe the dust off your helmet's glass (your left hand also does it by itself once it is dusty) |
 | G | Mule: stay or follow |
 | J | Mule jumps (with jets), to the shortest spot it can't drive to |
 | E | Board the lander or step out; beside a body, open its kit on the equipment screen |
@@ -305,7 +306,7 @@ is in [docs/design/flight-guide.md](docs/design/flight-guide.md).
   cockpit to call the mothership: 20 minutes later a canister lands within 100 m, marked by a green arrow. Fetch it with E
   and board; it holds enough for the way up.
 - **The helmet.** On foot you look out of your helmet: the readings glow on its curved glass, and your breath fogs it,
-  more when you work and in the cold. Dust, frost and the sun's glare settle on it too. A better helmet has a wider
+  more when you work and in the cold. Dust, frost and the sun's glare settle on it too, and your left hand wipes the dust off, leaving smudges. A better helmet has a wider
   window. The design is in [docs/design/helmet.md](docs/design/helmet.md).
 - **Oxygen and crew.** The breathing pack lasts 10 to 40 minutes outside. At 0% you suffocate over 30 s; reach the lander in time or
   that crew member is dead for good. The body stays where it fell with its kit; take what is in its hands, belt and

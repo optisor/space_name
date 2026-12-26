@@ -53,7 +53,9 @@ export class Helmet {
   phase = 0;
   fog = 0;
   frost = 0;
+  /** Dust that settled evenly since the glass was last wiped, and what lay on it then: the wipe's map tells where of that. */
   dust = 0;
+  old = 0;
   /** A breath that began in the last step: how loud and how long; null when none did. */
   started: { gain: number; period: number } | null = null;
   private period: number = H.breath.calm;
@@ -74,8 +76,9 @@ export class Helmet {
     this.fog = clamp(this.fog * Math.exp(-dt / mix(F.dry, F.dryCold, i.cold)));
     const ice = i.inside ? 0 : i.cold;
     this.frost += Math.sign(ice - this.frost) * Math.min(Math.abs(ice - this.frost), dt / (ice > this.frost ? H.frost.grow : H.frost.melt));
-    if (i.inside) this.dust = Math.max(0, this.dust - dt / H.dust.inside);
-    else this.dust = clamp(this.dust + (H.dust.storm * i.dust - H.dust.wash * i.rain) * dt);
+    const off = i.inside ? dt / H.dust.inside : H.dust.wash * i.rain * dt;
+    this.dust = clamp(this.dust + (i.inside ? 0 : H.dust.storm * i.dust * dt) - off);
+    this.old = clamp(this.old - off);
   }
 
   /** Blocks broke near by. */
@@ -85,7 +88,7 @@ export class Helmet {
 
   /** Clean and dry, at rest: a new wearer, or a new visit. */
   reset(): void {
-    this.effort = this.phase = this.fog = this.frost = this.dust = 0;
+    this.effort = this.phase = this.fog = this.frost = this.dust = this.old = 0;
     this.period = H.breath.calm;
     this.started = null;
   }
