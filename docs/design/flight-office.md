@@ -101,12 +101,12 @@ Rulings made where the answers leave something open are marked **Ruling**.
 - Landers keep their prices: basic 2,000, scout 3,300, crew ship 5,300, hauler 8,000.
 - **Ruling:** rents are set from measured earnings per trip (the balance test stays). The start package's rent plus a
   trip's fuel and tanks leaves at least half of what a basic trip brings, so buying the basic lander takes a handful of
-  trips and the mothership a long effort. The other rents scale with each craft's price.
+  trips and the mothership a long effort. The other rents scale with each craft's price. **Ruling (plan):** landers rent at 3.5% of their price and motherships at 0.725% of theirs, so a mothership rents for about 4 basic landers though she costs 20; at 3.5% her rent alone would eat a basic trip's earnings.
 
 ## Saves
 
 - **Ruling:** journeys saved with the lender (the leasing build): leases to own become owned, debt and misses are
-  cleared, rentals end. Older journeys own their ships as before.
+  cleared, rentals end and stand as the next flight's unpaid choice. Older journeys own their ships as before.
 - What a save keeps: rented craft and their package for the next flight's choice, damage owed, her fuel and the lander
   tanks.
 
