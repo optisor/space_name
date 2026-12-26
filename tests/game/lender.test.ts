@@ -210,3 +210,56 @@ describe('debt', () => {
     expect(billLine(l, false)!.text).toContain(`missed 1: ${L.misses - 1} more and the lender takes her`);
   });
 });
+
+describe('the lender’s small change', () => {
+  const owing = () => {
+    const l = new Lender();
+    l.take(HAUL, 'Hauler', 'rented', 300);
+    l.undock();
+    l.drawUp(NONE, 0);
+    return l;
+  };
+
+  it('writes off a shortfall under 1 cr: nothing due, no miss, no debt', () => {
+    const l = owing(), m = new Market(0);
+    m.money = 299.5;
+    l.pay(m);
+    expect(l.due).toBe(0);
+    expect(billLine(l, true)).toEqual({ text: 'Bill paid', warn: false });
+    expect(l.undock()).toBe(false);
+    expect([l.debt, l.misses, l.seizeNext]).toEqual([0, 0, false]);
+  });
+
+  it('counts a shortfall of 1 cr as a miss', () => {
+    const l = owing(), m = new Market(0);
+    m.money = 299;
+    l.pay(m);
+    expect([l.due, l.undock(), l.debt]).toEqual([1, true, 1]);
+  });
+
+  it('writes off a debt under 1 cr left after taking cargo, and takes no lump for it', () => {
+    const l = new Lender(), m = new Market(0), hold = new Cargo(Infinity), ore = { kind: 'ore' as const, slot: 1 };
+    hold.add(ore, 1000);
+    hold.add(ore, 1000);
+    l.debt = m.quoteFlat(ore, 1000, 0, STORE_ORES) * L.seize + 0.5;
+    l.misses = 1;
+    l.seize([hold], m, 0);
+    expect([hold.kg(), l.debt, l.misses]).toEqual([1000, 0, 0]);
+  });
+
+  it('leaves out an interest line that rounds to nothing', () => {
+    const l = new Lender();
+    l.debt = 6;
+    l.undock();
+    l.drawUp(NONE, 0);
+    expect(l.bill!.lines.map((x) => [x.kind, x.cr])).toEqual([['debt', 6]]);
+  });
+
+  it('refuses a second contract on a craft, and a lease to own without its trips', () => {
+    const l = Lender.start(1);
+    expect(() => l.take(HER, 'The mothership', 'rented', 300)).toThrow('already');
+    expect(() => l.take(ONE, 'Basic lander', 'leaseToOwn', 60, 10)).toThrow('already');
+    for (const trips of [undefined, 0, -1, 2.5]) expect(() => l.take(SCOUT, 'Scout', 'leaseToOwn', 200, trips)).toThrow('trips');
+    expect(l.contracts).toHaveLength(1);
+  });
+});

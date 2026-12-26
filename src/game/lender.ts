@@ -26,6 +26,8 @@ export interface Bill { lines: Line[]; paid: number; fuel: { had: number; room: 
 /** kg of fuel in a lander tank: a basic lander's full tank. */
 export const TANK_KG = T.fuelMaker.tankKg;
 const ORDER: readonly LineKind[] = ['fee', 'fuel', 'tanks', 'damage', 'interest', 'debt'];
+/** cr: money comes in fractions, and less than this left owing counts as paid and is written off. */
+const SPARE = 1;
 
 export const sameCraft = (a: Craft, b: Craft): boolean => a.kind === b.kind && (a.kind === 'her' || a.n === (b as { n: number }).n);
 
@@ -86,8 +88,13 @@ export class Lender {
     return this.contracts.find((k) => k.parts.some((p) => sameCraft(p.craft, c)));
   }
 
-  /** A new contract for one craft: rented, or leased to own over `trips`. */
+  /**
+   * A new contract for one craft: rented, or leased to own over `trips`. Throws for a craft still under contract
+   * (`release` it first), and for a lease to own without its trips.
+   */
   take(c: Craft, name: string, how: How, fee: number, trips = 0): Contract {
+    if (this.contractOf(c)) throw new Error(`${name} is already under contract`);
+    if (how === 'leaseToOwn' && !(Number.isInteger(trips) && trips > 0)) throw new Error(`A lease to own for ${name} needs its trips`);
     const n = how === 'rented' ? 0 : trips, k: Contract = { id: this.next++, how, parts: [{ craft: c, name, fee }], left: n, of: n };
     this.contracts.push(k);
     return k;
@@ -113,7 +120,8 @@ export class Lender {
 
   /**
    * Back at the station from a trip: the bill for it, with `fuel.t` of fuel and `tanks` lander tanks put on it. Returns
-   * the names of what a lease to own made yours.
+   * the names of what a lease to own made yours. At the dock `seize` must run before this: run after it, the bill would
+   * still ask interest and a part of a debt the cargo has already paid.
    */
   drawUp(fuel: { had: number; room: number; t: number }, tanks: number): string[] {
     const lines: Line[] = [], owned: string[] = [];
@@ -123,7 +131,8 @@ export class Lender {
     lines.push(...this.charges);
     this.charges = [];
     if (this.debt > 1e-6) {
-      lines.push({ kind: 'interest', text: `Interest on ${credits(this.debt)}`, cr: Math.round(this.debt * L.interest) });
+      const interest = Math.round(this.debt * L.interest);
+      if (interest > 0) lines.push({ kind: 'interest', text: `Interest on ${credits(this.debt)}`, cr: interest });
       lines.push({ kind: 'debt', text: `Toward the debt of ${credits(this.debt)}`, cr: this.asked() });
     }
     this.bill = { lines, paid: 0, fuel: { ...fuel, t: 0 }, tanks: 0 };
@@ -165,7 +174,8 @@ export class Lender {
   }
   /** cr still to pay before undocking. */
   get due(): number {
-    return this.bill ? Math.max(0, this.total - this.bill.paid) : 0;
+    const left = this.bill ? this.total - this.bill.paid : 0;
+    return left < SPARE ? 0 : left;
   }
 
   /** Pays what money there is toward the bill; returns cr paid. */
@@ -194,20 +204,21 @@ export class Lender {
   /**
    * After a miss, at the dock: the lender takes cargo from these stores, in turn, and sells it at a share of the day's
    * price against the debt, no more than covers it. What a last lump brings over the debt is yours. Returns cr it brought.
+   * Run it before `drawUp`.
    */
   seize(cargo: readonly Cargo[], market: Market, clock: number): number {
     this.seizeNext = false;
     let cr = 0;
-    for (const c of cargo) for (let i = c.stacks.length - 1; i >= 0 && cr + 1e-6 < this.debt; i--) {
+    for (const c of cargo) for (let i = c.stacks.length - 1; i >= 0 && this.debt - cr >= SPARE; i--) {
       // The stack may be gone once taken: its item is kept first.
       const s = c.stacks[i], item = s.item, each = market.quoteFlat(item, s.kg / s.count, clock, STORE_ORES) * L.seize;
       if (!(each > 0)) continue;
-      const kg = c.takeAt(i, Math.min(s.count, Math.ceil((this.debt - cr) / each - 1e-9)));
+      const kg = c.takeAt(i, Math.min(s.count, Math.floor((this.debt - cr - SPARE) / each) + 1));
       cr += market.quoteFlat(item, kg, clock, STORE_ORES) * L.seize;
     }
     market.money += Math.max(0, cr - this.debt);
     this.debt = Math.max(0, this.debt - cr);
-    if (this.debt <= 1e-6) {
+    if (this.debt < SPARE) {
       this.debt = 0;
       this.misses = 0;
     }
@@ -221,14 +232,14 @@ export class Lender {
     this.away = true;
     if (!b) return false;
     // Payments go to the trip's own charges first, then to the part of the debt.
-    const part = b.lines.find((l) => l.kind === 'debt')?.cr ?? 0, owed = this.sumOf(b) - part;
-    this.debt = Math.max(0, this.debt - Math.max(0, b.paid - owed) + Math.max(0, owed - b.paid));
-    const missed = b.paid + 1e-6 < owed + part;
+    const sum = this.sumOf(b), part = b.lines.find((l) => l.kind === 'debt')?.cr ?? 0, owed = sum - part;
+    const missed = sum - b.paid >= SPARE, paid = missed ? b.paid : sum;
+    this.debt = Math.max(0, this.debt - Math.max(0, paid - owed) + Math.max(0, owed - paid));
     if (missed) {
       this.misses++;
       this.seizeNext = true;
     } else this.misses = 0;
-    if (this.debt <= 1e-6) {
+    if (this.debt < SPARE) {
       this.debt = 0;
       this.misses = 0;
       this.seizeNext = false;
