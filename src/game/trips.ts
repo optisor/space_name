@@ -1,0 +1,55 @@
+import type { Cargo } from './cargo';
+import type { Fleet } from './fleet';
+import type { Lender } from './lender';
+import type { Market } from './market';
+import { credits } from './trade';
+
+/** What the end of a trip touches (leasing design, "The bill"). */
+export interface TripWorld {
+  lender: Lender;
+  market: Market;
+  fleet: Fleet;
+  /** Her hold, the lander's hold and the storehouse, in that order: what the lender may take. */
+  cargo: readonly Cargo[];
+  clock: number;
+  /** t in her tank as she docks, and t it takes. */
+  her: { fuel: number; tank: number };
+}
+/** What docking from a trip did: what to say, t of fuel the station put in her tank, and whether the lender took her. */
+export interface Docked { notes: string[]; fuel: number; lost: boolean }
+
+export const LENDER_TOOK = 'The lender took the mothership.';
+const SIGNED = 'You signed the lease to own for her and the basic lander';
+
+/** The basic lander a journey began with: the first basic one, or the first of all. */
+export const firstLander = (f: Fleet): number => (f.list.filter((s) => s.id === 'basic').sort((a, b) => a.n - b.n)[0] ?? f.list[0]).n;
+
+/**
+ * Docked from a trip, once per trip (null otherwise, and for going straight back without leaving the station's space): after a miss the lender takes cargo; three misses with the debt
+ * standing and it takes her; else the bill is drawn up, and a journey from before leasing signs.
+ */
+export function dockFromTrip(w: TripWorld): Docked | null {
+  const l = w.lender;
+  if (!l.away) return null;
+  if (l.near) {
+    l.away = l.near = false;
+    return null;
+  }
+  const notes: string[] = [];
+  if (l.seizeNext) {
+    const cr = l.seize(w.cargo, w.market, w.clock);
+    if (cr > 0) notes.push(`The lender took cargo worth ${credits(cr)} to them against the debt`);
+  }
+  if (l.lost) {
+    l.away = false;
+    return { notes, fuel: 0, lost: true };
+  }
+  const fresh = !l.signed, owned = l.drawUp({ had: w.her.fuel, room: 0, t: 0 }, 0);
+  if (fresh) {
+    l.sign(firstLander(w.fleet));
+    notes.push(SIGNED);
+  }
+  if (owned.length) notes.push(`${owned.join(' and ')} ${owned.length > 1 ? 'are' : 'is'} yours now`);
+  notes.push(l.due > 0 ? `The bill: ${credits(l.due)}, due before you undock` : 'Nothing to pay the lender');
+  return { notes, fuel: l.bill!.fuel.t, lost: false };
+}

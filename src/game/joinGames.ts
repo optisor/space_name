@@ -150,6 +150,8 @@ export async function joinGames(ds: DigStore, games: readonly OldGame[], at: num
     j.oxygen = f.oxygen;
     j.shipAir = f.shipAir ?? ShipAir.full();
     j.chargeSize = f.chargeSize;
+    // A game from before leasing owes from its next dock, and it is out on a world now.
+    j.lender = Lender.present(true);
   }
   const store = (c: Cargo, ores: readonly string[]) => {
     renumber(c, ores, STORE_ORES);

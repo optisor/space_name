@@ -1,0 +1,168 @@
+import { describe, expect, it, vi } from 'vitest';
+import { TUNING as T } from '../../src/data/tuning';
+import { Cargo } from '../../src/game/cargo';
+import { Fleet } from '../../src/game/fleet';
+import { Lender } from '../../src/game/lender';
+import { Laws } from '../../src/game/laws';
+import { Market } from '../../src/game/market';
+import { Memory } from '../../src/game/memory';
+import { STORE_ORES } from '../../src/game/oreNames';
+import { GameSession } from '../../src/game/session';
+import { dockFromTrip, firstLander, LENDER_TOOK, type TripWorld } from '../../src/game/trips';
+import { NO_HANDS, Voyage } from '../../src/space/voyage';
+
+/** A trip's end with her tank full, so that tasks 7 and 8 add no fuel line unless a test asks for one. */
+const world = (lender: Lender, money = 0): TripWorld & { hold: Cargo } => {
+  const market = new Market(0), hold = new Cargo(Infinity);
+  market.money = money;
+  return { lender, market, fleet: Fleet.start(), cargo: [hold], hold, clock: 0, her: { fuel: 700, tank: 700 } };
+};
+
+describe('a trip ends at the dock', () => {
+  it('draws the bill up once per trip, however often the station is shown', () => {
+    const w = world(Lender.start(1));
+    expect(dockFromTrip(w)).toBeNull();
+    w.lender.undock();
+    const d = dockFromTrip(w)!;
+    expect(d.lost).toBe(false);
+    expect(d.notes.at(-1)).toBe(`The bill: ${(T.lease.start.her + T.lease.start.lander).toLocaleString('en-US')} cr, due before you undock`);
+    expect(dockFromTrip(w)).toBeNull();
+  });
+
+  it('the present journey signs at its next dock for her and its first basic lander; bought shuttles stay its own', () => {
+    const w = world(Lender.present(true), 1e6);
+    w.fleet.buy('basic', 5, w.market);
+    w.fleet.buy('hauler', 5, w.market);
+    const d = dockFromTrip(w)!;
+    expect(d.notes).toContain('You signed the lease to own for her and the basic lander');
+    expect(w.lender.holding({ kind: 'shuttle', n: firstLander(w.fleet) })).toBe('leaseToOwn');
+    expect(firstLander(w.fleet)).toBe(1);
+    expect(w.fleet.list.slice(1).map((s) => w.lender.holding({ kind: 'shuttle', n: s.n }))).toEqual(['owned', 'owned']);
+    // Its first bill has no fees: the trip just made was its own.
+    expect(w.lender.bill!.lines.some((l) => l.kind === 'fee')).toBe(false);
+    w.lender.undock();
+    expect(dockFromTrip(w)!.notes).not.toContain('You signed the lease to own for her and the basic lander');
+  });
+
+  it('after a miss the lender takes cargo before the bill; three misses with the debt standing end the journey', () => {
+    const l = new Lender(), w = world(l);
+    l.debt = 50;
+    l.misses = 2;
+    l.seizeNext = true;
+    l.away = true;
+    w.hold.add({ kind: 'ore', slot: 1 }, 1000);
+    const worth = w.market.quoteFlat({ kind: 'ore', slot: 1 }, 1000, 0, STORE_ORES) * 0.6;
+    const d = dockFromTrip(w)!;
+    expect(d.lost).toBe(false);
+    expect(l.debt).toBeCloseTo(Math.max(0, 50 - worth), 6);
+    l.debt = 5000;
+    l.misses = 3;
+    l.away = true;
+    expect(dockFromTrip(w)).toMatchObject({ lost: true });
+    expect(LENDER_TOOK).toBe('The lender took the mothership.');
+  });
+
+  it('says what a lease to own made yours', () => {
+    const l = Lender.start(1), w = world(l, 1e9);
+    l.contracts[0].left = 1;
+    l.undock();
+    expect(dockFromTrip(w)!.notes).toContain('The mothership and Basic lander are yours now');
+  });
+});
+
+describe('going straight back is no trip', () => {
+  it('ends it with no bill, no signing and no seizure, and the next trip is billed as usual', () => {
+    const l = Lender.present(false), w = world(l);
+    l.undock();
+    l.near = true;
+    l.seizeNext = true;
+    l.debt = 50;
+    w.hold.add({ kind: 'ore', slot: 1 }, 1000);
+    expect(dockFromTrip(w)).toBeNull();
+    expect([l.away, l.near, l.bill, l.signed, l.seizeNext, l.debt, w.hold.kg()]).toEqual([false, false, null, false, true, 50, 1000]);
+    l.undock();
+    expect(dockFromTrip(w)).not.toBeNull();
+  });
+
+  it('takes cargo before the bill, so the bill asks nothing of a debt the cargo paid', () => {
+    const l = new Lender(), w = world(l);
+    l.debt = 2;
+    l.seizeNext = true;
+    l.away = true;
+    w.hold.add({ kind: 'ore', slot: 1 }, 1000);
+    dockFromTrip(w);
+    expect([l.debt, l.bill!.lines]).toEqual([0, []]);
+  });
+});
+
+/** A session with only what undocking and docking touch, its mothership at the dock. */
+function session() {
+  const y = new Voyage([], () => 0, 0), memory = new Memory(), market = new Market(0);
+  const s: GameSession = Object.create(GameSession.prototype);
+  Object.assign(s, {
+    voyage: y, time: 0, over: false, memory, market, laws: new Laws(memory, market), ship: { leg: { kind: 'away' } }, lender: Lender.start(1), fleet: Fleet.start(),
+    stores: new Cargo(Infinity), lander: { hold: new Cargo(Infinity) }, station: new Cargo(Infinity), life: () => ({ rent: () => 0 }), tend: () => {}, saveNow: vi.fn(), onMessage: vi.fn(),
+  });
+  /** What the flying screen does each frame: it asks for her, then steps her. */
+  const step = (dt = 0.1) => s.mothership.step(dt, NO_HANDS);
+  const off = () => {
+    s.undock();
+    s.mothership.leave();
+    step();
+  };
+  const farOff = () => {
+    y.p.x += y.station.cap * 3;
+    step();
+    step();
+  };
+  /** `wait`: s until the tug has her; the real wait is long enough to drift out of the station's space. */
+  const tugHome = (wait = 5) => {
+    y.callTug();
+    y.tug = wait;
+    for (let i = 0; i < 10_000 && y.mode === 'fly'; i++) step(1);
+    expect(y.mode).toBe('dock');
+  };
+  return { s, y, step, off, farOff, tugHome };
+}
+
+describe('the session’s trips', () => {
+  it('bills nothing when she goes straight back to the dock', () => {
+    const { s, y, step, off } = session();
+    off();
+    expect(y.goBack()).toBe(true);
+    y.skip();
+    step();
+    expect(y.mode).toBe('dock');
+    expect(s.docked()).toBe('');
+    expect([s.lender.away, s.lender.near, s.lender.bill]).toEqual([false, false, null]);
+    expect(s.lender.contracts[0].left).toBe(T.lease.start.trips);
+  });
+
+  it('bills nothing when the tug has her before she left the station’s space, saved and read back or not', () => {
+    const { s, off, tugHome } = session();
+    off();
+    s.lender = Lender.fromJSON(JSON.parse(JSON.stringify(s.lender.toJSON())));
+    tugHome();
+    expect(s.docked()).toBe('');
+    expect(s.lender.bill).toBeNull();
+  });
+
+  it('bills the trip once she was out of the station’s space, however she comes back', () => {
+    const { s, off, farOff, tugHome } = session();
+    off();
+    farOff();
+    tugHome();
+    expect(s.docked()).toContain('The bill: ');
+    expect(s.docked()).toBe('');
+  });
+
+  it('draws no bill on a visit to the station that is no docking, as after a night’s sleep', () => {
+    const { s, off, farOff, tugHome } = session();
+    off();
+    farOff();
+    tugHome();
+    s.atStation(true);
+    s.atStation();
+    expect([s.lender.away, s.lender.bill]).toEqual([true, null]);
+  });
+});

@@ -45,6 +45,8 @@ export class Lender {
   bill: Bill | null = null;
   /** Undocked and not back yet: a trip is under way. */
   away = false;
+  /** Undocked and not yet out of the station's space: docking again from there is no trip. */
+  near = false;
   /** The start's contract is signed; a journey from before leasing signs at its next dock. */
   signed = true;
   /** A payment was missed: at the next dock the lender takes cargo. */
@@ -248,8 +250,8 @@ export class Lender {
   }
 
   toJSON(): unknown {
-    const { contracts, debt, misses, bill, away, signed, seizeNext, charges, landerKg, next } = this;
-    return { contracts, debt, misses, bill, away, signed, seizeNext, charges, landerKg, next };
+    const { contracts, debt, misses, bill, away, near, signed, seizeNext, charges, landerKg, next } = this;
+    return { contracts, debt, misses, bill, away, near, signed, seizeNext, charges, landerKg, next };
   }
 
   static fromJSON(j: unknown): Lender {
@@ -301,6 +303,7 @@ export class Lender {
     l.debt = cr(o.debt);
     l.misses = whole(o.misses);
     l.away = yes(o.away);
+    l.near = yes(o.near ?? false);
     l.signed = yes(o.signed);
     l.seizeNext = yes(o.seizeNext);
     l.charges = list(o.charges).map(line);

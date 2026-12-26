@@ -128,8 +128,9 @@ import { decodeJourney, decodeSite, encodeGround, encodeJourney, encodeSite, sit
 import { newJourney } from './joinGames';
 import { Surveys } from './groundSurvey';
 import { Laws } from './laws';
-import { Lender } from './lender';
+import { billLine, Lender } from './lender';
 import { eat, isFed, StationLife } from './stationLife';
+import { dockFromTrip, LENDER_TOOK } from './trips';
 import type { Grade } from '../data/surveyKinds';
 import type { CommodityId } from '../data/resources';
 import { oreSlot } from '../geology/materials';
@@ -920,7 +921,6 @@ export class GameSession {
     this.lander.yaw = j.ship.yaw;
     this.ship = j.ship;
     this.fleet = j.fleet;
-    this.lender = j.lender;
     this.ended = j.ended;
     this.contracts = j.contracts;
     this.memory = j.memory;
@@ -945,6 +945,7 @@ export class GameSession {
     this.planetId = j.planet;
     this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her));
     this.voyage.load(j.voyage, j.clock, j.planet);
+    this.lender = j.lender;
     // The lander is down there: so she is above.
     if (!this.aloft && j.planet && this.voyage.at.id !== j.planet) this.voyage.place(j.planet);
     this.over = this.crew.left <= 0 || this.ended !== null;
@@ -970,6 +971,8 @@ export class GameSession {
     if (y.mode === 'fly' || y.mode === 'arrive') this.time = y.time;
     else if (y.time < this.time) y.wait(this.time);
     else this.time = y.time;
+    // Out of the station's space: the trip counts from here (leasing design).
+    if (this.lender.near && !this.voyage.isAt(this.voyage.station)) this.lender.near = false;
     if (y.mode !== 'dock') this.memory.leave();
     else if (this.aloft && !this.over) this.life([]).rent();
     this.tend();
@@ -989,6 +992,28 @@ export class GameSession {
     this.memory.add('did.slept', 1, this.time);
     this.saveNow();
     return null;
+  }
+  /** She undocks: a trip begins, and what is unpaid of the bill becomes debt. Only from the dock. */
+  undock(): void {
+    if (this.mothership.mode !== 'dock') return;
+    if (this.lender.undock()) this.onMessage(`The bill was not paid: it is debt now. ${billLine(this.lender, false)?.text ?? ''}`, true);
+    this.lender.near = true;
+    this.saveNow();
+  }
+
+  /** Docked from a trip: the lender's turn; what to say on arrival, '' when this was no trip's end. */
+  docked(): string {
+    const y = this.mothership;
+    if (y.mode !== 'dock') return '';
+    const d = dockFromTrip({ lender: this.lender, market: this.market, fleet: this.fleet, cargo: [this.stores, this.lander.hold, this.station], clock: y.time, her: { fuel: y.fuel, tank: y.frame.tank } });
+    if (!d) return '';
+    if (d.lost) {
+      this.end(LENDER_TOOK);
+      return '';
+    }
+    y.fuel += d.fuel;
+    this.saveNow();
+    return d.notes.join(' · ');
   }
   /** What lies at the station. */
   station = new Cargo(Infinity);

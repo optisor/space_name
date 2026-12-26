@@ -193,6 +193,11 @@ describe('the games from before as one journey', () => {
     expect(await ds.loadRecord(DigStore.JOURNEY)).toEqual(a);
     expect(one.stores.kg()).toBeGreaterThan(0);
   });
+  it('owes nothing signed yet: a joined game with a living crew signs at its next dock', async () => {
+    const { ds } = await world(), j = await joinGames(ds, (await oldGames(ds, metaOf)).games, 0, metaOf);
+    const back = decodeJourney((await ds.loadRecord(DigStore.JOURNEY))!);
+    for (const l of [j.lender, back.lender]) expect([l.signed, l.away, l.contracts.length]).toEqual([false, true, 0]);
+  });
   it('sends a new crew when nobody is left', async () => {
     const ds = new DigStore(new MemoryKv()), r = oldRecord(0);
     while (r.crew.left > 0) r.crew.die({ x: 1, y: 2, z: 3 });

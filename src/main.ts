@@ -407,8 +407,11 @@ function behind(): void {
 function station(note: string): void {
   behind();
   session.atStation();
+  // The end of a trip, however she came: by herself, towed, or a reload that saved her coming in (leasing design).
+  const bill = session.docked();
+  if (session.isOver) return;
   const rent = session.life(planetIds).rentNews();
-  note = [note, session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
+  note = [bill, note, session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
   try {
     bay ??= new Bay(app, {
       life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
@@ -537,6 +540,8 @@ async function fly(): Promise<void> {
   menu.hidden = true;
   menu.classList.remove('clear');
   session.scene.covered = true;
+  // Off the dock a trip begins (leasing design); out of orbit, or flying on, it is under way already.
+  if (session.mothership.mode === 'dock') session.undock();
   space.fly();
 }
 
