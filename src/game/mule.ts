@@ -380,6 +380,12 @@ export class Mule {
    */
   private crampX = NaN;
   private crampZ = NaN;
+  /**
+   * A waypoint it was reversing to when every way back was blocked: turned to (or backed up from) as one ahead, never
+   * reversed to again on this route. NaN when none.
+   */
+  private backNoX = NaN;
+  private backNoZ = NaN;
   /** m left to back straight up to make room for the turn toward backWay (a three-point turn), 0 when not backing. */
   private backLeft = 0;
   private backWay = NaN;
@@ -1156,8 +1162,10 @@ export class Mule {
       // a pit, seen in the browser 2026-12-26) is reversed to from the next step, turning as it goes. The side ways would
       // carry it forward, away from it, into the corner it is wedged in (the back-off ways, 135° and 180° off the
       // waypoint, run along its heading): it crept there at 0.1 m/s and stayed stuck.
+      // Only with room behind it to reverse into; else the side ways and a back-up (or pulling ahead) act as before.
       if (i === 0 && way && !back && !Number.isNaN(this.turnBlocked) && room <= G.muleReverse
-        && Math.abs(turn(direct - this.heading - Math.PI)) < BACK_HOLD) {
+        && Math.abs(turn(direct - this.heading - Math.PI)) < BACK_HOLD
+        && !this.backNo(tx, tz) && this.roomBehind(s, 1) > 0) {
         this.crampX = tx;
         this.crampZ = tz;
         // The refused turn on the spot is dropped, so the reverse may begin (Tracks.reverse never swaps one under way).
@@ -1166,11 +1174,23 @@ export class Mule {
         this.coast(s, dt);
         return IDLE;
       }
+      if (this.out) return IDLE;
       if (i === 0 && edge && this.dropSeen) {
         this.retry = G.muleRetry;
         this.coast(s, dt);
         return EDGE;
       }
+    }
+    // Reversing to a waypoint (cramped, or a short hop back) and every way back blocked: it gives the reverse up for that
+    // waypoint and turns to it as to one ahead from the next step (a turn, a back-up, or a new plan), rather than wait on
+    // ways that stay shut (wedged by the lander's legs and the builder, it waited there for good).
+    if (back && wp && keep > 0) {
+      this.backNoX = tx;
+      this.backNoZ = tz;
+      this.crampX = this.crampZ = NaN;
+      this.sweep = 0;
+      this.coast(s, dt);
+      return IDLE;
     }
     // Every way blocked. Stopped, with a way it could not turn toward where it stands, it backs straight up to make room
     // (a three-point turn) when the way back is passable; else it waits before sweeping again, slowing meanwhile.
@@ -1204,6 +1224,7 @@ export class Mule {
     this.backLeft = 0;
     this.steerHold = 0;
     this.hold = false;
+    this.crampX = this.crampZ = this.backNoX = this.backNoZ = NaN;
   }
 
   /**
@@ -1767,7 +1788,12 @@ export class Mule {
     // climb's start it drives right to and stops on, the brake going on unbroken into the climb's leg.
     const climb = this.wp + 1 < r.length && r.kind[this.wp + 1] !== WALK;
     const x = r.x[this.wp], z = r.z[this.wp];
-    return this.drive(s, t, x, z, climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r), this.cramped(x, z) || this.backTo(r), true);
+    return this.drive(s, t, x, z, climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r), !this.backNo(x, z) && (this.cramped(x, z) || this.backTo(r)), true);
+  }
+
+  /** Whether waypoint (x, z) is one it found every way back to blocked (backNoX): it is not reversed to. */
+  private backNo(x: number, z: number): boolean {
+    return Math.hypot(x - this.backNoX, z - this.backNoZ) <= G.mulePathReach;
   }
 
   /** Whether waypoint (x, z) is one it could not turn round to face where it stood, so reverses to (crampX); another ends that. */
@@ -1873,7 +1899,7 @@ export class Mule {
   private lastLeg(s: Solidity, t: number, r: Route): number {
     const i = r.length - 1, close = Math.hypot(r.x[i] - this.x, r.z[i] - this.z) <= G.muleLength;
     // Its end, stopping where it counts as reached (mule tracks design, 2).
-    const res = this.drive(s, t, r.x[i], r.z[i], G.mulePathReach, close, 0, this.cramped(r.x[i], r.z[i]), true);
+    const res = this.drive(s, t, r.x[i], r.z[i], G.mulePathReach, close, 0, !this.backNo(r.x[i], r.z[i]) && this.cramped(r.x[i], r.z[i]), true);
     return close && !this.out && (res === EDGE || res === IDLE) ? WAIT : res;
   }
 

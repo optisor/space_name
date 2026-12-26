@@ -156,4 +156,46 @@ describe('the mule where you really dig', () => {
     expect(m.stuck).toBe(false);
     expect(Math.max(0, last - stopped)).toBeLessThanOrEqual(3);
   });
+
+  // Review (2026-12-26): a deep stair you can leave must still be followed. Ten 2 m steps 3 wide, down into a room: the
+  // way out is ten climbs back up, deeper than the trap check looked, and a check cut short there must not read "no".
+  it('follows down a leavable 2 m stair of 10 steps', () => {
+    const w = new Site();
+    for (let s = 1; s <= 10; s++) w.box(-2 * s, -2 * s + 1, 0, 2, s);
+    w.box(-28, -21, -3, 5, 10);
+    const m = new Mule(1.5, SURF, 1.5);
+    m.heading = Math.PI / 2;
+    const walk = walker(w, [[0.5, 1.5, 0], [-24.5, 1.5, 0]]);
+    let low = Infinity;
+    for (let t = 0; t < 60; t += DT) {
+      walk.step(DT);
+      m.step(DT, walk.you, w.solid, w.ground);
+      low = Math.min(low, m.y);
+    }
+    expect(low).toBeLessThan(-8);
+    expect(m.stuck).toBe(false);
+    expect(Math.hypot(m.x - walk.you.x, m.z - walk.you.z)).toBeLessThanOrEqual(G.muleFollow + 1.5);
+  });
+
+  // Review (2026-12-26), the last leg (3dd20a1): in the channel by the builder, facing along it, you go off round the
+  // builder's far side. The route's last waypoint ends behind it where it cannot turn round: it reverses to it.
+  it('reverses to a last waypoint behind it it cannot turn round to face, and comes to you', () => {
+    const w = landing().box(-5, -3, -1, 1, 2).box(-2, -2, -1, 1, 1);
+    const m = new Mule(1, SURF, 1.3);
+    m.heading = Math.PI / 2;
+    const r = follow(w, m, [[8.5, 5.5, 0]], 20);
+    expect(r.stuck).toBe(0);
+    expect(Math.hypot(r.at[0] - 8.5, r.at[1] - 5.5)).toBeLessThanOrEqual(G.muleFollow + 1.5);
+  });
+
+  // Review (2026-12-26): backed in between the lander's legs and the builder, reversing to a waypoint a short hop behind
+  // it, every way back is blocked. It waited there for good; it now gives the reverse up and turns to the waypoint.
+  it('with every way back to its waypoint blocked, turns to it instead of waiting', () => {
+    const w = landing().box(-5, -3, -1, 1, 2).box(-2, -2, -1, 1, 1);
+    const m = new Mule(1.5, SURF, 1.2);
+    m.heading = Math.PI;
+    const r = follow(w, m, [[-4.5, 0.5, 0]], 30);
+    expect(r.stuck).toBe(0);
+    expect(r.reach).toBeLessThanOrEqual(20);
+  });
 });
