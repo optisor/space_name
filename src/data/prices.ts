@@ -27,6 +27,25 @@ export const ITEM_PRICES: Readonly<Record<ItemId, number>> = {
 /** cr of each better set of mule jets, for all your mules. */
 export const JET_PRICES: readonly number[] = [300, 900, 2500];
 
+/** The machines whose arms can be bettered, a type at a time (arm upgrades design). */
+export const ARM_NAMES = { builder: 'Builder', storage: 'Storage unit', extractor: 'Water extractor', enricher: 'Enricher', port: 'Cargo box', yardarm: 'Yard tower arm', railcrane: 'Yard rail crane' } as const;
+export type ArmId = keyof typeof ARM_NAMES;
+export const ARM_IDS = Object.keys(ARM_NAMES) as ArmId[];
+/** What was bought for a type's arms: whether they go straight to the next thing, and steps of speed. */
+export interface ArmStep { next: number; speed: number }
+export type ArmSteps = Record<ArmId, ArmStep>;
+export const NO_ARMS = (): ArmSteps => Object.fromEntries(ARM_IDS.map((k) => [k, { next: 0, speed: 0 }])) as ArmSteps;
+/** How many times as fast an arm is after each step. */
+export const ARM_SPEEDS: readonly number[] = [1, 1.5, 2, 3];
+/** cr, for all of a type's arms. */
+export const ARM_PRICES: Readonly<Record<ArmId, Readonly<Record<keyof ArmStep, readonly number[]>>>> = {
+  builder: { next: [400], speed: [600, 1200, 2400] }, storage: { next: [400], speed: [600, 1200, 2400] }, extractor: { next: [400], speed: [600, 1200, 2400] },
+  enricher: { next: [600], speed: [900, 1800, 3600] }, port: { next: [400], speed: [600, 1200, 2400] },
+  yardarm: { next: [800], speed: [1200, 2500, 5000] }, railcrane: { next: [800], speed: [1200, 2500, 5000] },
+};
+/** Whether a type's arms are the new white ones: they have both. */
+export const whiteArm = (s: Readonly<ArmStep>): boolean => s.next > 0 && s.speed > 0;
+
 /** What can be bettered on the mothership, in steps (ships and money design, "The mothership"). */
 export type HerPart = 'hold' | 'tank' | 'engine' | 'bay' | 'autopilot';
 export const HER_PARTS: Readonly<Record<HerPart, { name: string; about: string; cost: readonly number[] }>> = {

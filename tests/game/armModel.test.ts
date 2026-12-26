@@ -11,11 +11,11 @@ const DT = 1 / 60;
 const far = { x: 500, y: 500, z: 500 };
 
 describe('the arm model', () => {
-  it("is boxes and cylinders in the builder unit's materials, adding none, casting shadows", () => {
+  it("is boxes and cylinders in the builder unit's materials, adding only its light's, casting shadows", () => {
     const mats = new ModelMaterials();
     buildBuilder(mats);
     const n = mats.size(), m = buildArm(mats);
-    expect(mats.size()).toBe(n);
+    expect(mats.size()).toBe(n + 1);
     let meshes = 0;
     m.root.traverse((c) => {
       if (!(c instanceof THREE.Mesh)) return;

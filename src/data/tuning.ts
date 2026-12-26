@@ -122,6 +122,16 @@ export const TUNING = {
     size: [0.8, 1.2, 0.8],  // m (along x, up, along z): the post and chute box, standing on the lander's ground; what E aims at
     reach: 2.5,             // m along the ground from where you stand to the port, within which looking at it and E opens the Hold
     close: 4,               // m along the ground from the port's middle beyond which its screen closes
+    // The cargo screen on top of the box (outside cargo screen).
+    screen: {
+      size: [0.86, 0.573],  // m, 3 by 2
+      at: [0.33, 1.5],      // m from the port's middle outward, and over its foot: the front edge, clear of where the arm lets go
+      tilt: 0.45,           // rad it leans back
+      near: 6,              // m from the port within which it shows the pictures; farther off, one big number
+      far: 120,             // m past which it is not drawn again
+      sharp: 1.6,           // canvas pixels to one of the screen's own units
+      margin: 1.1,          // the height or width of the view, over the screen's, when it is brought close
+    },
   },
   escape: { altitude: 600, minClimb: 20 }, // m over the ground and m/s climbing at which the ship is away (flight design)
   // On foot (on-foot design, section 4).
@@ -517,6 +527,8 @@ export const TUNING = {
       gripSeconds: 0.3,      // s to grip it
       swingSeconds: 1.2,     // s to lift it, swing round and lower it into the hopper: 2.5 s a drop in all
       foldSeconds: 1,        // s to fold back over its post with nothing to take, or going back empty
+      linger: 1.5,           // s an arm that goes straight to the next thing waits where it let go before it folds (arm upgrades)
+      nearReach: 0.5,        // least share of reachSeconds such an arm's reach takes, for a thing close by; the full time from `reach` m away
       scanEvery: 0.25,       // s between looks for a drop while it waits
       link: 2.8,             // m, the upper arm and the forearm each: 5.6 m from the shoulder at full stretch
       shoulder: 1.2,         // m from the post's foot up to the shoulder joint

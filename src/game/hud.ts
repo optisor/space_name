@@ -327,6 +327,7 @@ export class Hud {
   private setGauges(s: HudState, load: number, dose: number): void {
     const tier = s.helmet ?? 0;
     this.box.classList.toggle('helmeted', tier > 0);
+    this.box.classList.toggle('close-up', !!s.closeUp);
     for (let i = 1; i <= T.helmet.glass.length; i++) this.box.classList.toggle(`helmet-${i}`, tier === i);
     if (!tier) return this.sway(0, 0);
     const swap = s.swapping > 0, L = this.gaugesLeft, R = this.gaugesRight;

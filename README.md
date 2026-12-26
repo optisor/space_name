@@ -230,6 +230,8 @@ is in [docs/design/flight-guide.md](docs/design/flight-guide.md).
   tipping up to 30° with its load strapped in. Where there is no way to you at all, it waits at the nearest spot it
   can reach and the HUD reads "Can't reach you: waiting"; it comes on as soon as you open a way. "Mule stuck" now
   means it cannot follow its own route. The design is in [docs/design/mule-path.md](docs/design/mule-path.md).
+- **Arm upgrades.** The station sells two for each type of machine with an arm: straight to the next thing without going
+  back first, and up to three times as fast. See [arm-upgrades.md](docs/design/arm-upgrades.md).
 - **Mule jets.** A mule with jets jumps itself free. When it is stuck, or has waited 10 s with no way to you, it looks
   for the shortest jump to a flat spot it cannot drive to, in any direction (the nearer you on a tie), checks the
   path clears the ground and anything built, and jumps there on two flames: straight up, across, and down. J makes it
@@ -280,10 +282,11 @@ is in [docs/design/flight-guide.md](docs/design/flight-guide.md).
   machines, hatches and the builder and keeps off the lander's feet, never under them. Blocks and ore lie as drops,
   tools, packs and charges as items on the ground; nothing is destroyed, everything stays and is saved, and F picks it
   up again. The design is in [docs/design/hold.md](docs/design/hold.md).
-- **The loading port.** A port stands beside the lander, on its right. Look at it and press E to open the Hold tab
-  outside, without boarding: move blocks and ore between the hold, your backpack and the mule (when it is near) as you
-  would aboard. It is the first stage of the base logistics in [docs/design/logistics.md](docs/design/logistics.md):
-  machine arms and storage units are in; conveyor belts and ordering from the capsule come next.
+- **The loading port and its cargo screen.** A box stands beside the lander, on its right, with a screen on top: from
+  afar it shows the tonnes in the hold, from near by what is in it. Look at it and press E to bring it close with the
+  mouse free: click blocks and ore between the hold, your backpack and the mule (Shift-click for all), send things out
+  by a belt that leads away from the box, or order from the base's stores. E or Esc steps back. The design is in
+  [docs/design/cargo-screen.md](docs/design/cargo-screen.md).
 - **Gear and batteries.** The laser runs on battery packs: 5 minutes of firing at tier 1, less at higher tiers. R
   swaps in a spare; packs recharge aboard from the ship's power reserve, which its solar panels refill. Boarding puts
   tools and packs from your backpack and the mule into the locker, and blocks and ore into the hold.

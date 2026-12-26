@@ -1,4 +1,5 @@
 import { density } from '../data/densities';
+import { ARM_SPEEDS, NO_ARMS, type ArmSteps } from '../data/prices';
 import { MODULES, URANIUM_ORE, WATER_ORE, waterShare } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import type { Drop } from '../voxel/drops';
@@ -9,7 +10,8 @@ import { BUILDER_KEY, BeltNet, NO_ORDER, NO_TO, OPEN_END, type Router } from './
 import type { BuilderUnit } from './builderUnit';
 import type { Cargo } from './cargo';
 import { ArmInput, MachineArm, type ArmDrops, type ArmSite, type Want } from './machineArm';
-import { heldIn, kgIn, type OrderLine, type Orders } from './orders';
+import type { HoldSend } from './holdSend';
+import { heldIn, kgIn, type OrderItem, type OrderLine, type Orders } from './orders';
 import { RECIPES } from '../data/recipes';
 import { RANK, givesOut, takesIn, takesItem } from './pieceSettings';
 import type { Yard } from './yard';
@@ -131,6 +133,8 @@ const dropKg = (d: Drop): number => (d.kind === 'block' ? density(d.material) * 
  */
 export class BaseArms {
   readonly list: MachineArm[] = [];
+  /** What was bought for each type's arms (arm upgrades design): the journey's. */
+  bought: Readonly<ArmSteps> = NO_ARMS();
   /** The belts and what rides them: rebuilt as the base changes, loaded afresh with another visit's drops. */
   readonly net = new BeltNet();
   private base: Base | null = null;
@@ -207,10 +211,16 @@ export class BaseArms {
   private readonly at = { x: 0, y: 0, z: 0 };
   /** The base's order to the hold, as at the last `sync`. */
   private orders: Orders | null = null;
+  /** What the hold sends out, as at the last `sync`; the one the port's arm is putting on a belt, and its count before it. */
+  private sending: HoldSend | null = null;
+  private outItem: OrderItem | null = null;
+  private outBefore = 0;
   /** The storage units (by module id) whose arm reaches a start whose run ends at the port's arm, as at `rev`. */
   private readonly sendable = new Set<number>();
   /** The store an arm sending an order looks in, for `inStore`. */
   private sendFrom: ArmInput | null = null;
+  /** The port's arm last took something off a belt: sending something out comes first now. */
+  private portTook = false;
   /** The builder's arm last took something off a belt: putting a made block on one comes first now. */
   private tookOff = false;
   /** Whether that store still holds a line's item. */
@@ -255,11 +265,16 @@ export class BaseArms {
       if (waits && a.kind !== 'builder' && a.kind !== 'port' && waits(a.key)) continue;
       const input = this.inputOf(a, base);
       if (!input) continue;
+      const had = this.bought[a.kind];
+      a.speed = ARM_SPEEDS[had.speed];
+      a.next = had.next > 0;
       if (guard?.(a, dt)) continue;
       if (a.step(dt, drops, this.wantOf(a), input)) n++;
+      if (a.kind === 'port') this.countOut(a);
       if (a.kind === 'extractor' || a.kind === 'enricher') continue;
-      if (a.phase !== 'rest' || a.handing !== null) this.sinceLook[i] = 0;
-      else if ((this.sinceLook[i] += dt) >= A.scanEvery) {
+      // One that goes straight to the next thing looks the moment it is free, and as it folds.
+      if (a.handing !== null || (a.phase !== 'rest' && !(a.next && a.phase === 'fold'))) this.sinceLook[i] = a.next ? Infinity : 0;
+      else if ((this.sinceLook[i] += dt * a.speed) >= A.scanEvery) {
         this.sinceLook[i] = 0;
         this.look(a, input, drops, groundAt);
       }
@@ -311,10 +326,16 @@ export class BaseArms {
       this.tookOff = false;
       return;
     }
-    if (this.takeOff(a, input, drops)) {
-      if (mine) this.tookOff = true;
+    if (a.kind === 'port' && this.portTook && this.sendOut(a, input, drops)) {
+      this.portTook = false;
       return;
     }
+    if (this.takeOff(a, input, drops)) {
+      if (mine) this.tookOff = true;
+      if (a.kind === 'port') this.portTook = true;
+      return;
+    }
+    if (a.kind === 'port') this.sendOut(a, input, drops);
     if (a.kind === 'storage') {
       // A unit that gives nothing by itself (Off, Only take) still sends what was ordered to the port.
       if (!this.gives(a.key)) this.send(a, input, drops);
@@ -348,7 +369,7 @@ export class BaseArms {
     if (!u || !store.put.stacks.length) return false;
     let material = -1;
     for (let i = 0; i < net.length; i++) {
-      if (!net.isStart(i) || net.taken(i) || this.putting(i)) continue;
+      if (!net.isStart(i) || this.full(a, i) || this.putting(i)) continue;
       if (a.kind === 'storage' ? net.far(i, BUILDER_ARM) < 0 : !this.leadsAway(i)) continue;
       const p = net.top(i, this.at);
       if (!a.reachesClaw(p.x, p.y + half + A.over, p.z)) continue;
@@ -375,11 +396,100 @@ export class BaseArms {
     this.sendFrom = null;
     if (!line || !this.sendRoom(kgIn(store.put, line.item))) return false;
     for (let i = 0; i < net.length; i++) {
-      if (!net.isStart(i) || net.taken(i) || this.putting(i) || net.far(i, PORT_ARM) < 0) continue;
+      if (!net.isStart(i) || this.full(a, i) || this.putting(i) || net.far(i, PORT_ARM) < 0) continue;
       const p = net.top(i, this.at);
       if (!a.reachesClaw(p.x, p.y + half + A.over, p.z)) continue;
       return a.handOutToBelt(drops, store, line.item, i, net, line.id, this.via(i, PORT_ARM));
     }
+    return false;
+  }
+
+  /** The belt took what the port's arm was sending out, or it went back into the hold: a line counts only the first. */
+  private countOut(a: MachineArm): void {
+    if (!this.outItem || a.handing !== null) return;
+    if (a.putOut !== this.outBefore) this.sending?.less(this.outItem);
+    this.outItem = null;
+  }
+
+  /**
+   * The port's arm puts the next thing the hold is to send (outside cargo screen) on a free start within its reach
+   * whose belt leads somewhere else that takes it. A thing with nowhere to go now leaves the others their turn.
+   */
+  private sendOut(a: MachineArm, store: ArmInput, drops: ArmDrops): boolean {
+    const s = this.sending, net = this.net;
+    if (!s || !s.lines.length) return false;
+    s.trim(store.put);
+    for (const l of s.lines) {
+      const d = this.probeOf(store.put, l.item);
+      for (let i = 0; i < net.length; i++) {
+        if (this.full(a, i) || this.putting(i) || !this.outStart(a, i)) continue;
+        const to = this.outTo(i, d);
+        if (to === NO_TO || !a.handOutToBelt(drops, store, l.item, i, net, NO_ORDER, this.via(i, to))) continue;
+        this.outItem = l.item;
+        this.outBefore = a.putOut;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** The thing in the port's claw on its way out, already out of the hold's stacks; null with none. */
+  outClaw(): OrderItem | null {
+    const a = this.outItem && this.list.find((o) => o.kind === 'port');
+    return a && a.handing !== null && a.phase !== 'reach' ? this.outItem : null;
+  }
+
+  /** What an item of the hold would be as a drop, for asking where it can go. */
+  private probeOf(hold: Cargo, item: OrderItem): Drop {
+    const p = this.probe;
+    p.kind = item.kind;
+    p.material = item.kind === 'block' ? item.material : 0;
+    p.slot = item.kind === 'ore' ? item.slot : 0;
+    p.tonnes = item.kind === 'ore' ? kgIn(hold, item) / 1000 : 0;
+    return p;
+  }
+
+  /** Whether metre i is a start the port's arm reaches whose belt does not just bring things back to the hold. */
+  private outStart(a: MachineArm, i: number): boolean {
+    const net = this.net;
+    if (!net.isStart(i)) return false;
+    const e = this.endOf[i];
+    if (e >= 0 ? this.sinks[e] === PORT_ARM : !this.takers.some((k) => net.far(i, k) >= 0) && net.far(i, BUILDER_ARM) < 0 && net.far(i, OPEN_END) < 0) return false;
+    const p = net.top(i, this.at);
+    return a.reachesClaw(p.x, p.y + T.blockDig.dropSize / 2 + A.over, p.z);
+  }
+
+  /** Who takes `d` put on metre i, other than the hold: a store with room, the builder a block, or an open end; NO_TO for no one now. */
+  private outTo(i: number, d: Drop): number {
+    const e = this.endOf[i], key = e >= 0 ? this.sinks[e] : NO_TO;
+    if (key === OPEN_END) return key;
+    if (key === BUILDER_ARM) return d.kind === 'block' ? key : NO_TO;
+    const store = this.storeFrom(i, d);
+    if (store >= 0 || e >= 0) return store;
+    if (d.kind === 'block' && this.unit && this.net.far(i, BUILDER_ARM) >= 0) {
+      this.onTheWay();
+      if (this.unit.wanted(d.material, this.extra, this.extraN) >= 0) return BUILDER_ARM;
+    }
+    return !this.leadsAway(i) && this.net.far(i, OPEN_END) >= 0 ? OPEN_END : NO_TO;
+  }
+
+  /** Where belts lead that the port's arm can put things on: stores and yards by id, BUILDER_ARM, OPEN_END. Empty with no such belt. */
+  outWays(): number[] {
+    const a = this.list.find((o) => o.kind === 'port'), out = new Set<number>(), net = this.net;
+    if (!a) return [];
+    for (let i = 0; i < net.length; i++) {
+      if (!this.outStart(a, i)) continue;
+      for (const k of [...this.takers, BUILDER_ARM, OPEN_END]) if (net.far(i, k) >= 0) out.add(k);
+    }
+    return [...out];
+  }
+
+  /** Whether an item of the hold has somewhere to go by belt now. */
+  canGoOut(item: OrderItem): boolean {
+    const a = this.list.find((o) => o.kind === 'port');
+    if (!a || !this.hold) return false;
+    const d = this.probeOf(this.hold, item);
+    for (let i = 0; i < this.net.length; i++) if (this.outStart(a, i) && this.outTo(i, d) !== NO_TO) return true;
     return false;
   }
 
@@ -422,6 +532,11 @@ export class BaseArms {
       if (a.kind === 'storage' && a.key === unit && a.sendingOrder === line) n++;
     }
     return n;
+  }
+
+  /** Whether start i is taken, for arm `a`: one that goes straight to the next thing sets out while what lies there rolls away. */
+  private full(a: MachineArm, i: number): boolean {
+    return this.net.taken(i) && !(a.next && this.net.next(i) >= 0 && this.net.stillAt(i) === 0);
   }
 
   /** Whether an arm is putting a block on metre i. */
@@ -643,6 +758,7 @@ export class BaseArms {
 
   /** Whether a finished block of `material` put on metre i would have somewhere to go: a store with room, the hold, or the builder's own queue. */
   private placeFor(i: number, material: number): boolean {
+    this.probe.kind = 'block';
     this.probe.material = material;
     if (this.storeFrom(i, this.probe) >= 0) return true;
     if (this.net.far(i, PORT_ARM) >= 0 && this.sendRoom(dropKg(this.probe))) return true;
@@ -831,6 +947,7 @@ export class BaseArms {
   sync(base: Base, drops: ArmDrops): void {
     // Riders spilled as the belts are laid again are this base's orders' to count.
     this.orders = base.orders;
+    this.sending = base.sending;
     if (drops !== this.drops) {
       for (let i = 0; i < this.list.length; i++) {
         const a = this.list[i];

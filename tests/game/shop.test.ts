@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ITEM_IDS } from '../../src/data/items';
 import { BUILD_KINDS } from '../../src/data/modules';
-import { HER_MOST, HER_PART_IDS, HER_PARTS, herFrame, ITEM_PRICES, MACHINE_PRICES, NO_KIT, NO_STEPS, SMALL_KIT } from '../../src/data/prices';
+import { ARM_IDS, HER_MOST, HER_PART_IDS, HER_PARTS, herFrame, ITEM_PRICES, MACHINE_PRICES, NO_ARMS, NO_KIT, NO_STEPS, SMALL_KIT } from '../../src/data/prices';
 import { SHIP_IDS, SHIPS } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base, type Placement } from '../../src/game/base';
@@ -13,14 +13,14 @@ import { newJourney } from '../../src/game/joinGames';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
 import { Market } from '../../src/game/market';
 import { STORE_ORES } from '../../src/game/oreNames';
-import { herOffer, itemOffer, jetsOffer, machineOffer, partOffer, places, rebuildOffer, shipOffer, type Buyer } from '../../src/game/shop';
+import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, partOffer, places, rebuildOffer, shipOffer, type Buyer } from '../../src/game/shop';
 import { waresIn } from '../../src/game/trade';
 import { Voyage } from '../../src/space/voyage';
 
 const buyer = (cr: number): Buyer & { gear: Gear } => {
   const gear = new Gear(), market = new Market(0);
   market.money = cr;
-  return { gear, market, fleet: Fleet.start(), stock: NO_KIT(), her: NO_STEPS(), jets: 0, locker: new Cargo(Infinity), newPack: () => gear.newPack() };
+  return { gear, market, fleet: Fleet.start(), stock: NO_KIT(), her: NO_STEPS(), jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => gear.newPack() };
 };
 
 describe('the shop', () => {
@@ -36,9 +36,9 @@ describe('the shop', () => {
   it('takes the money and gives the thing, every time, and never one without the other', () => {
     const b = buyer(1e6), offers = () => [
       ...SHIP_IDS.map((id) => shipOffer(b, id)), ...HER_PART_IDS.map((p) => herOffer(b, p)), ...BUILD_KINDS.map((k) => machineOffer(b, k)),
-      ...ITEM_IDS.map((id) => itemOffer(b, id)), jetsOffer(b), partOffer(b, 1, 'engine'), partOffer(b, 1, 'steering'),
+      ...ITEM_IDS.map((id) => itemOffer(b, id)), jetsOffer(b), ...ARM_IDS.flatMap((k) => [armOffer(b, k, 'next'), armOffer(b, k, 'speed')]), partOffer(b, 1, 'engine'), partOffer(b, 1, 'steering'),
     ];
-    const state = () => JSON.stringify([b.fleet, b.stock, b.her, b.jets, b.locker]);
+    const state = () => JSON.stringify([b.fleet, b.stock, b.her, b.jets, b.arms, b.locker]);
     for (let round = 0; round < 5; round++) for (let i = 0; i < offers().length; i++) {
       const o = offers()[i], had = b.market.money, was = state(), ok = o.buy();
       expect(ok).toBe(o.why === null);
@@ -48,6 +48,7 @@ describe('the shop', () => {
     // All the steps there are, and no more.
     expect(b.her).toEqual({ hold: 3, tank: 3, engine: 3, bay: 3, autopilot: 1 });
     expect(b.jets).toBe(3);
+    for (const k of ARM_IDS) expect(b.arms[k]).toEqual({ next: 1, speed: 3 });
     expect(b.fleet.whole).toHaveLength(HER_MOST.places);
     expect(b.fleet.get(1)!.parts).toMatchObject({ engine: 3, steering: 1, legs: 0 });
     expect(b.stock.belt).toBe(50);
@@ -107,6 +108,18 @@ describe('a new journey', () => {
     const b = decodeJourney(new TextEncoder().encode(JSON.stringify(old)));
     expect([b.jets, b.fleet.flying.id, b.ended]).toEqual([3, 'basic', null]);
     expect(b.stock).toEqual(SMALL_KIT());
+  });
+  it('sells the arms of one type at a time, each step of speed dearer, and saves them', () => {
+    const j = newJourney(), b = { ...buyer(1e5), arms: j.arms };
+    expect(armOffer(b, 'storage', 'next').buy()).toBe(true);
+    const a = armOffer(b, 'storage', 'speed'), had = a.cost!;
+    expect([a.name, a.buy()]).toEqual(['Storage unit: 1.5 times as fast', true]);
+    expect(armOffer(b, 'storage', 'speed').cost).toBeGreaterThan(had);
+    expect(j.arms).toEqual({ ...NO_ARMS(), storage: { next: 1, speed: 1 } });
+    expect(decodeJourney(encodeJourney(j)).arms).toEqual(j.arms);
+    const o = JSON.parse(new TextDecoder().decode(encodeJourney(j))), read = (arms: unknown) => decodeJourney(new TextEncoder().encode(JSON.stringify({ ...o, arms }))).arms;
+    expect(read(undefined)).toEqual(NO_ARMS());
+    for (const bad of [7, null, { storage: { next: 2 } }, { port: { speed: 4 } }, { port: 1 }]) expect(() => read(bad)).toThrow('corrupt');
   });
   it('is saved with its machines, steps and end', () => {
     const j = newJourney();

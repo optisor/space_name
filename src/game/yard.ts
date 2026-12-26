@@ -229,10 +229,15 @@ export class Yard {
   mast: number = Y.mastLeast;
   /** The claw's grip, 0 open to 1 closed, for its model. */
   grip = 0;
+  /** How many times as fast it works, and whether it goes straight to its next job (arm upgrades design); set by `YardWork`. */
+  speed = 1;
+  next = false;
   private readonly path: Leg[] = [];
   private since = 0;
   /** S since the last item left, while one waits to. */
   private held = 0;
+  /** What waits on the tray had nowhere to go when last looked at. */
+  private noRoom = false;
   private scanAt = 0;
   private sinceScan = 0;
   private scanned = false;
@@ -349,6 +354,7 @@ export class Yard {
   give(item: YardItem): void {
     this.tray.push({ item, out: false });
     this.since = 0;
+    this.noRoom = false;
     this.dirty = true;
   }
 
@@ -495,6 +501,11 @@ export class Yard {
     this.toTray(Y.rest, null);
   }
 
+  /** A job is done, the claw empty: back over the tray, or (`next`) on from here with whatever is next (`step` plans it). */
+  private done(): void {
+    if (!this.next) this.home();
+  }
+
   /** Looks at bay i again. */
   private look(i: number, w: YardWorld): BayLook {
     const l = lookAt(this.spec.bays[i], this.spec.high, w, this.looks[i]);
@@ -509,7 +520,7 @@ export class Yard {
   /** Plans the next job, if there is one. */
   private plan(w: YardWorld): void {
     const waiting = this.tray.filter((t) => !t.out);
-    if (waiting.length && (waiting.length >= Y.tray || this.request || this.since >= Y.waitLayer)) {
+    if (waiting.length && ((this.next && !this.noRoom) || waiting.length >= Y.tray || this.request || this.since >= Y.waitLayer)) {
       this.lookAll(w);
       if (waiting.some((t) => this.dest(t.item) >= 0)) {
         this.toTray(1.15, (now) => this.lift(now));
@@ -518,9 +529,11 @@ export class Yard {
       // No room any more (someone built there): it goes out with what was asked for, or waits.
       if (this.request) for (const t of waiting) t.out = true;
       this.since = 0;
+      this.noRoom = true;
     }
     const q = this.request;
-    if (!q || this.tray.length) return;
+    // Straight to the next: a load is fetched while the last one still leaves, and waits over it.
+    if (!q || (this.next ? this.tray.some((t) => !t.out) : this.tray.length)) return;
     this.lookAll(w);
     if (q.item.kind === 'ore') {
       if (this.binBay < 0 || !this.bin.stacks.some((s) => same(s.item as OrderItem, q.item))) return this.cancel();
@@ -552,7 +565,7 @@ export class Yard {
   }
 
   private nextDrop(w: YardWorld): void {
-    if (!this.claw.length) return this.home();
+    if (!this.claw.length) return this.done();
     const at = this.dest(this.claw[0]);
     // Nowhere left to set it: back on the tray.
     if (at < 0) {
@@ -598,7 +611,7 @@ export class Yard {
   /** On a tower's top layer: takes up to a claw's load of the material. */
   private fetch(at: number, m: number, w: YardWorld): boolean {
     // Asked for something else since it set out.
-    if (this.request && !same(this.request.item, { kind: 'block', material: m })) return this.home(), true;
+    if (this.request && !same(this.request.item, { kind: 'block', material: m })) return this.done(), true;
     const l = this.look(at, w), b = this.spec.bays[at], y = l.top - 1, cells: Cell[] = [];
     const n = Math.min(Y.tray, this.request?.left ?? 0);
     for (let i = 0; i < 9 && cells.length < n; i++) {
@@ -614,7 +627,7 @@ export class Yard {
 
   private fetchOre(): boolean {
     const q = this.request;
-    if (q && q.item.kind !== 'ore') return this.home(), true;
+    if (q && q.item.kind !== 'ore') return this.done(), true;
     let n = 0;
     if (q) for (; n < Math.min(Y.tray, q.left); n++) {
       const i = this.bin.stacks.findIndex((s) => same(s.item as OrderItem, q.item));
@@ -635,14 +648,14 @@ export class Yard {
       if (q.left <= 0 || n === 0) this.request = null;
     }
     this.dirty = true;
-    if (!this.claw.length) return this.home();
+    if (!this.claw.length) return this.done();
     this.bringing = true;
     this.toTray(1.15, () => {
-      if (this.tray.length) return false;
+      if (this.tray.some((t) => t.out)) return false;
       for (const item of this.claw.splice(0)) this.tray.push({ item, out: true, ...(this.forBuilder ? { builder: true } : {}) });
       this.bringing = false;
       this.dirty = true;
-      this.home();
+      this.done();
       return true;
     });
   }
@@ -656,7 +669,7 @@ export class Yard {
 
   /** Whether someone stands on the rails where the bridge's legs are, or just ahead of them as they roll. */
   private onRails(l: Leg, w: YardWorld): boolean {
-    const d = l.r - this.r, go = Math.sign(d) * Math.min(Math.abs(d), Y.crane.look);
+    const d = l.r - this.r, go = Math.sign(d) * Math.min(Math.abs(d), Y.crane.look * this.speed);
     if (!this.spec.crane || Math.abs(d) < 1e-6) return false;
     const z0 = this.r + Math.min(0, go) - LEG.z + 0.5, z1 = this.r + Math.max(0, go) + LEG.z + 0.5, h = this.spec.half;
     return [-h, h].some((x) => w.body(x + 0.5 - LEG.x, 0, z0, x + 0.5 + LEG.x, this.spec.guard, z1));
@@ -677,7 +690,8 @@ export class Yard {
       let need = Math.max(this.safe(), this.h);
       for (const l of this.path) need = Math.max(need, l.h);
       const goal = Math.max(Y.mastLeast, need + Y.shoulder + 0.5);
-      this.mast += Math.max(-Y.mastGrows * dt, Math.min(Y.mastGrows * dt, goal - this.mast));
+      const grows = Y.mastGrows * this.speed * dt;
+      this.mast += Math.max(-grows, Math.min(grows, goal - this.mast));
     }
     if (!w.ready()) {
       this.doing = 'far';
@@ -699,7 +713,8 @@ export class Yard {
       this.scanAt = (this.scanAt + 1) % this.looks.length;
       this.look(this.scanAt, w);
     }
-    let left = dt;
+    // Its moves run faster, not its waits.
+    let left = dt * this.speed;
     // A bound on the moves in one step, not behaviour.
     for (let k = 0; k < 16; k++) {
       if (!on) {
@@ -707,7 +722,7 @@ export class Yard {
         return;
       }
       if (!this.path.length) {
-        const away = Math.abs(this.r - home.r) > 1e-6 || (crane && Math.abs(this.a - home.a) > 1e-6);
+        const away = Math.abs(this.r - home.r) > 1e-6 || ((crane || this.next) && Math.abs(this.a - home.a) > 1e-6) || (this.next && Math.abs(this.h - Y.rest) > 1e-6);
         // In a storm a crane waits over its tray, an arm folded.
         if (w.windy() && crane) {
           if (!away) {
@@ -720,7 +735,9 @@ export class Yard {
             this.doing = 'storm';
             return;
           }
-          this.path.push({ a: this.a, r: FOLD.r, h: Math.max(FOLD.h, this.h), act: null, t: 0 });
+          // Not from over a tower it just worked on.
+          if (this.next && away) this.home();
+          else this.path.push({ a: this.a, r: FOLD.r, h: Math.max(FOLD.h, this.h), act: null, t: 0 });
         } else this.plan(w);
         if (!this.path.length && away && !w.windy()) this.home();
         if (!this.path.length) {
@@ -733,6 +750,11 @@ export class Yard {
         return;
       }
       const l = this.path[0];
+      // The next load waits high over the tray while the last one leaves it.
+      if (this.bringing && l.act && this.sending) {
+        this.doing = 'fetching';
+        return;
+      }
       // The claw climbs no faster than its mast is tall: the shoulder rides on it.
       if (!crane && l.h > this.h + 1e-9 && l.h + Y.shoulder > this.mast) {
         this.doing = this.request || this.bringing ? 'fetching' : 'stacking';

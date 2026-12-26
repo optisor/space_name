@@ -42,7 +42,7 @@ import { replacesGround } from '../voxel/tools';
 import { PLACED } from '../voxel/blocks';
 import { NO_OWNER, type Drop, type Drops, type Pickup } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
-import { poseArm } from './armModel';
+import { coatArm, poseArm } from './armModel';
 import { BUILDER_ARM, BaseArms, type ArmGuard } from './arms';
 import { Astronaut, BodyMarks, type FigureState } from './astronaut';
 import {
@@ -75,16 +75,20 @@ import { WORLDS } from '../data/worlds';
 import { Cargo } from './cargo';
 import { Cockpit, clampLook, type ScreenId } from './cockpit';
 import { SCREEN_IDS } from './cockpitLayout';
+import { CargoDesk, type DeskStore } from './cargoDesk';
+import { CargoScreenView } from './cargoScreenView';
+import { cargoHits, type CargoHit, type CargoState, type CargoUi } from './cargoScreen';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
 import { Crew, aimedBody, type Body } from './crew';
 import { HURT, tradeOf } from '../data/hands';
 import { Memory } from './memory';
 import { stationHour } from './stationPlan';
 import { mend, nameOf, type TalkGame } from './talkHost';
-import { Equipment, HAND_SLOTS, SLOT_IDS, itemMass, move as moveItem, packIdsIn, startLocker, type Item, type MoveResult } from './equipment';
-import { loadAt, loadEnd, loadsOnly, moveLoadAt, resolveSpot, storeCargo, type EquipContext, type SpotRef, type StoreId } from './equipView';
+import { Equipment, HAND_SLOTS, SLOT_IDS, isLoad, itemMass, move as moveItem, packIdsIn, startLocker, type Item, type MoveResult } from './equipment';
+import { fitLoad, loadAt, loadEnd, loadsOnly, moveLoadAt, resolveSpot, storeCargo, type EquipContext, type SpotRef, type StoreId } from './equipView';
 import { isReactor, loadFuel, takeFuel, tankKg, trayLeft } from './reactor';
-import type { EquipSource } from './equipmentScreen';
+import type { EquipSource, LoadIcons } from './equipmentScreen';
+import { hex } from './dom';
 import { Gait } from './figurePose';
 import { FpArms } from './fpArms';
 import { Gear } from './gear';
@@ -135,7 +139,7 @@ import { UNKNOWN, worldCells, type Cell, type RoomWorld } from './rooms';
 import { ShipAir } from './shipAir';
 import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
-import { herFrame, NO_KIT as noMachines, NO_STEPS } from '../data/prices';
+import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId } from '../data/prices';
 import { SHIPS, shipSpec } from '../data/ships';
 import { Fleet } from './fleet';
 import type { Buyer } from './shop';
@@ -163,6 +167,8 @@ export interface CargoLine {
 
 /** What the HUD shows (on-foot design, 4.7; gear design, 3 to 8; equipment design, 4). */
 export interface HudState {
+  /** The view is close to a screen of the world: only messages show over it. */
+  closeUp?: boolean;
   /** The sky chip (day and night design, 8): local time and the next sunrise or sunset; null before landing. */
   sky: { text: string; night: boolean; title: string } | null;
   /** The helmet you look out of, 1 to 3 (helmet design); 0 or left out: none before your eyes. */
@@ -332,6 +338,7 @@ export class GameSession {
   stock = noMachines();
   her = NO_STEPS();
   jets = 0;
+  armSteps = NO_ARMS();
   /** Why the journey is over, when it is not that nobody is alive. */
   private ended: string | null = null;
   /** The base on this planet (base design); `begin` sets the saved one or a new one. */
@@ -503,6 +510,13 @@ export class GameSession {
   private builderOpen = false;
   /** The equipment screen was opened at the loading port and is still open: the hold is offered outside (logistics design, 1). */
   private portOpen = false;
+  /** The port's cargo screen is brought close, how far the view has gone to it, and the Base stores list open over it. */
+  private cargoOpen = false;
+  private cargoK = 0;
+  private cargoStores = false;
+  /** The list closed this frame: the Esc that closed it does not also step back from the screen. */
+  private storesShut = false;
+  private sinceCargo = 0;
   /**
    * The storage unit (its module id) whose column the equipment screen was opened on with E and still shows, or null
    * (logistics design, 3).
@@ -888,6 +902,7 @@ export class GameSession {
     this.her = j.her;
     this.stock = j.stock;
     this.jets = j.jets;
+    this.armSteps = j.arms;
     this.stores = new Cargo(herFrame(this.her).hold);
     this.stores.stacks.push(...j.stores.stacks);
     this.station = j.station;
@@ -1144,7 +1159,7 @@ export class GameSession {
   buyer(): Buyer {
     const self = this;
     return {
-      market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, locker: this.lander.locker, newPack: () => this.gear.newPack(),
+      market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(),
       get jets() {
         return self.jets;
       },
@@ -1201,6 +1216,7 @@ export class GameSession {
     }
     this.scene.addObject(lander, 'lander');
     this.landerModel = lander;
+    this.cargoView.attach(lander);
     // It folds out once the ship stands (placePort).
     lander.getObjectByName('loadingPortRig')!.visible = false;
   }
@@ -1333,6 +1349,8 @@ export class GameSession {
     this.air = NO_ROOM_AIR;
     this.crossing = null;
     this.builderOpen = false;
+    this.closeCargo();
+    this.cargoK = 0;
     this.portOpen = false;
     this.storageOpen = null;
     this.closePiece();
@@ -2316,6 +2334,7 @@ export class GameSession {
     const lock = () => {
       if (document.pointerLockElement) return;
       const wasFocused = this.focusOn;
+      if (this.cargoOpen) return;
       if (this.focusOn && this.focus !== 'equip' && this.focus !== 'stores') this.focusOn = false;
       if (!wasFocused && !this.over && !this.waiting && !this.choosing && !this.fade.busy() && this.planet) this.onMouseFreed();
     };
@@ -2331,7 +2350,7 @@ export class GameSession {
 
   /** Tools may act: the mouse is captured (or a check holds the tool), the crew member is alive and outside. */
   private active(): boolean {
-    return (this.debugHeld || !!this.input?.looking()) && !this.over && !this.aboard && !this.waiting && !this.input?.paused && !this.menuHeld && !this.fade.busy();
+    return (this.debugHeld || !!this.input?.looking()) && !this.over && !this.aboard && !this.cargoOpen && !this.waiting && !this.input?.paused && !this.menuHeld && !this.fade.busy();
   }
 
   /** Out on foot and able to act (keys work without the mouse captured). */
@@ -2342,6 +2361,7 @@ export class GameSession {
   private press(a: Action): void {
     // A hatch crossing holds you still: no key acts until it is done.
     if (this.over || this.crossing || this.menuHeld || this.choosing) return;
+    if (this.cargoOpen && !this.cargoKey(a)) return;
     if (this.aboard && a === 'camera') {
       if (this.flying.up) this.flying.outside = !this.flying.outside;
       else this.peek = !this.peek;
@@ -2756,8 +2776,7 @@ export class GameSession {
         this.cycleHatch(hs!);
         break;
       case 'port':
-        this.portOpen = true;
-        this.onPanel('hold');
+        this.openCargo();
         break;
       case 'screen':
         this.pieceOpen = screen;
@@ -2807,6 +2826,7 @@ export class GameSession {
    */
   private closePort(): void {
     if (!this.portOpen && this.storageOpen === null) return;
+    this.closeCargo();
     this.portOpen = false;
     this.storageOpen = null;
     this.onPanelClose();
@@ -2964,6 +2984,131 @@ export class GameSession {
   private readonly portProbe = (x: number, z: number): number =>
     this.scene.ready(x, z) ? groundBelow(this.worldSolid, x, z, this.lander.at.y + 20, 60) : NaN;
 
+  /** What the cargo screen works on. */
+  private readonly cargoDesk = new CargoDesk({
+    hold: () => this.lander.hold,
+    bag: () => this.kit.backpack() ?? null,
+    mule: () => (this.muleOpen() ? this.mule.cargo : null),
+    nameOf: (i) => itemName(i, this.ores),
+    fit: (from, stack, to) => fitLoad({ kind: 'store', store: from, stack }, to, this.equipContext()),
+    move: (from: DeskStore, stack, to, n) => this.equipLoad({ kind: 'store', store: from, stack }, to, n).ok,
+    unload: (from) => {
+      const c = from === 'mule' ? this.mule.cargo : this.kit.backpack(), r = c ? c.moveInto(this.lander.hold, false, isLoad) : { moved: 0, left: 0 };
+      if (r.moved) this.storesChanged(false);
+      return r;
+    },
+    sending: () => this.base.sending,
+    outClaw: () => this.arms?.outClaw() ?? null,
+    ways: () => (this.arms?.outWays() ?? []).map((k) => this.wayName(k)),
+    canGoOut: (i) => this.arms?.canGoOut(i) ?? false,
+    stores: () => {
+      this.cargoStores = true;
+      this.onStores(true);
+    },
+    changed: () => {
+      this.dirty = true;
+    },
+  });
+  private readonly cargoView = new CargoScreenView((i) => ({
+    src: i.kind === 'block' ? this.loadPics.blocks[i.material] : this.loadPics.ores[this.ores[i.slot - 1] ?? ''],
+    colour: hex(itemColour(i, this.ores)),
+  }));
+  /** The pictures of blocks and ore (main.ts makes them). */
+  loadPics: LoadIcons = { blocks: {}, ores: {} };
+
+  /** What a belt out of the port leads to, as the cargo screen names it. */
+  private wayName(key: number): string {
+    if (key === BUILDER_ARM) return 'the builder';
+    const m = this.base.get(key);
+    if (!m) return 'an open end';
+    return m.kind === 'storage' ? this.storageUnits().find((u) => u.id === key)?.name ?? 'a storage unit' : 'the yard';
+  }
+
+  /** E at the port: its screen comes close and the mouse is free over it. */
+  private openCargo(): void {
+    this.portOpen = this.cargoOpen = true;
+    this.cargoDesk.opened();
+    this.fire(false);
+    if (this.input) this.input.free = (kind, e) => this.cargoMouse(kind, e);
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  /** Steps back from the screen; `play` takes the mouse again. */
+  private closeCargo(play = false): void {
+    if (!this.cargoOpen) return;
+    this.cargoOpen = this.portOpen = false;
+    if (this.cargoStores) this.onStores(false);
+    this.cargoStores = false;
+    if (this.input) this.input.free = null;
+    const el = this.scene.canvas();
+    if (el) el.style.cursor = '';
+    if (play) this.input?.lock();
+  }
+
+  /** A key at the cargo screen: whether it goes on to do what it does elsewhere. */
+  private cargoKey(a: Action): boolean {
+    switch (a) {
+      case 'debug': return true;
+      case 'unfocus':
+        // Esc closes the Base stores list first.
+        if (this.cargoStores) this.onStores(false);
+        else if (!this.storesShut) this.closeCargo();
+        return false;
+      case 'equipment':
+        this.closeCargo();
+        return true;
+      case 'board': case 'forward': case 'back': case 'left': case 'right': case 'jump':
+        this.closeCargo(true);
+        return false;
+      default: return false;
+    }
+  }
+
+  private cargoMouse(kind: 'move' | 'press' | 'wheel', e: MouseEvent): void {
+    const el = this.scene.canvas();
+    if (!el || this.menuHeld) return;
+    if (this.cargoStores) {
+      // A click on the view beside the list closes it.
+      if (kind === 'press') this.onStores(false);
+      return;
+    }
+    const p = e.target === el || kind !== 'move' ? this.cargoView.point(this.scene.camera, { x: e.clientX, y: e.clientY }, el.getBoundingClientRect()) : null, d = this.cargoDesk;
+    if (kind === 'move') el.style.cursor = p && d.hover(p.x, p.y) ? 'pointer' : 'default';
+    else if (p && kind === 'press' && e.button === 0) d.press(p.x, p.y, e.shiftKey);
+    else if (p && kind === 'wheel' && (e as WheelEvent).deltaY) d.wheel(p.x, p.y, (e as WheelEvent).deltaY > 0 ? 1 : -1);
+    this.sinceCargo = Infinity;
+  }
+
+  /** The port's screen, drawn again when what it shows changed: pictures from near by, one big number from afar. */
+  private drawCargo(dt: number): void {
+    const S = T.loadingPort.screen, port = this.base.port, pl = this.player;
+    this.sinceCargo += dt;
+    if (this.aboard || !port || this.sinceCargo < 1 / C.screenHz) return;
+    const off = Math.hypot(pl.x - port.x, pl.y - port.y, pl.z - port.z);
+    if (off > S.far) return;
+    const s = this.cargoDesk.state();
+    this.cargoDesk.step(this.sinceCargo === Infinity ? 0 : this.sinceCargo, s);
+    this.sinceCargo = 0;
+    this.cargoView.draw(s, off <= S.near ? this.cargoDesk.ui : null);
+  }
+
+  /** The view's way to the port's screen and back. */
+  private leanIn(dt: number, cam: THREE.PerspectiveCamera): void {
+    const step = C.focusEase > 0 ? dt / C.focusEase : 1;
+    this.cargoK = Math.max(0, Math.min(1, this.cargoK + (this.cargoOpen ? step : -step)));
+    const to = this.cargoK > 0 ? this.cargoView.pose(cam) : null;
+    if (!to) return;
+    const p = blendPose({ eye: { x: cam.position.x, y: cam.position.y, z: cam.position.z }, yaw: this.yaw, pitch: this.pitch }, to, ease(this.cargoK));
+    cam.position.set(p.eye.x, p.eye.y, p.eye.z);
+    cam.rotation.set(p.pitch, p.yaw, 0, 'YXZ');
+  }
+
+  /** Browser checks: what the port's cargo screen shows and where its things are. */
+  debugCargo(): { open: boolean; k: number; state: CargoState; ui: CargoUi; hits: CargoHit[]; stores: boolean } {
+    const state = this.cargoDesk.state();
+    return { open: this.cargoOpen, k: this.cargoK, state, ui: this.cargoDesk.ui, hits: cargoHits(state, this.cargoDesk.ui), stores: this.cargoStores };
+  }
+
   /**
    * The equipment screen closed itself (Tab, Esc, or a click on the view): if it was open at the port or a storage unit,
    * it is no longer.
@@ -3063,6 +3208,7 @@ export class GameSession {
   private stepArms(dt: number): void {
     const drops = this.scene.dig?.drops;
     // The belts move their riders inside this step; the port's arm puts into the hold.
+    if (this.arms) this.arms.bought = this.armSteps;
     if (drops && this.arms) this.arms.step(dt, this.base, drops, this.armWaits, this.armGround, this.lander.hold, this.armGuard);
     if (this.arms) this.moving.setArms(this.arms.list);
     if (drops && this.arms) this.stepYards(dt, this.arms.net, drops);
@@ -3092,6 +3238,7 @@ export class GameSession {
     if (run.site !== k) run.begin(k, k.at);
     const until = performance.now() + (this.flying.up ? A.msAir : A.msGround), offset = this.skyClock - this.time;
     this.alone = true;
+    arms.bought = this.armSteps;
     run.go(this.time, until, {
       sun: (t) => this.sunAt(t + offset),
       power: (dt, sun) => this.base.step(dt, sun, this.feed, this.feedU),
@@ -3142,7 +3289,7 @@ export class GameSession {
     who.push(this.aboard ? OUT_OF_REACH : this.player, this.mule);
     for (const b of this.crew.bodies) if (!b.onMule) who.push(b);
     g.wind = this.weather ? this.weatherNow.wind : 0;
-    if (this.yardWork.step(dt, this.base, net, drops, g)) this.dirty = true;
+    if (this.yardWork.step(dt, this.base, net, drops, g, this.armSteps)) this.dirty = true;
     for (const [id, y] of this.base.yards) y.spec.crane ? this.shape.setBridge(id, y.r) : this.shape.setMast(id, y.mast);
   }
 
@@ -4014,13 +4161,15 @@ export class GameSession {
 
   /** The Base stores panel closed itself (Esc, or a click on the view): the stores screen's focus ends. */
   storesClosed(): void {
+    if (this.cargoStores) this.storesShut = true;
+    this.cargoStores = false;
     if (this.focus === 'stores') this.focusOn = false;
   }
 
-  /** What the Base stores panel works on: only while aboard (it closes otherwise). */
+  /** What the Base stores panel works on: only while aboard or at the port's cargo screen (it closes otherwise). */
   storesPanelSource(): StoresSource {
     const s = this.storesSrc;
-    return { ...s, view: (hot, refusal) => (this.aboard ? s.view(hot, refusal) : null) };
+    return { ...s, view: (hot, refusal) => (this.aboard || this.cargoStores ? s.view(hot, refusal) : null) };
   }
 
   /** The base's storage units in the order they were built, named "Unit 1", "Unit 2"..., with whether each can send. */
@@ -4507,6 +4656,7 @@ export class GameSession {
     this.groundWork.leave();
     this.lander.here = false;
     b.setPort(null);
+    b.sending.clear();
     b.setLander(null);
     this.followShape();
     const rig = this.landerModel?.getObjectByName('loadingPortRig');
@@ -5140,6 +5290,7 @@ export class GameSession {
     } else this.scene.setToolPowered(false);
     this.blocksChanged = false;
     this.input?.endFrame();
+    this.storesShut = false;
     if (!paused && !this.over && !this.waiting) this.stepHelmet(dt, p);
     this.setChest();
     this.placeCamera(dt);
@@ -5177,6 +5328,7 @@ export class GameSession {
     // One cue for F: while an item drop wins it, the block drop's outline is not drawn.
     this.scene.setDropOutline(!this.itemWinsF());
     this.drawScreens(dt);
+    this.drawCargo(dt);
     this.drawBaseScreens(dt);
     this.drawPieceScreens(dt);
     this.scene.setActive(this.active());
@@ -5480,25 +5632,39 @@ export class GameSession {
   private drawArms(dt = 0): void {
     this.base.stores.forEach(this.drawStore);
     const a = this.arms, v = this.baseView;
-    if (v) for (const [id, y] of this.base.yards) v.poseYard(id, y, dt, this.yardColour);
+    if (v) for (const [id, y] of this.base.yards) {
+      v.poseYard(id, y, dt, this.yardColour);
+      const root = v.rootOf(id);
+      if (root) this.coat(root, y.spec.crane ? 'railcrane' : 'yardarm');
+    }
     if (!a) return;
     for (let i = 0; i < a.list.length; i++) {
       const arm = a.list[i];
       if (arm.key === BUILDER_ARM) {
-        if (this.builderView) poseArm(this.builderView.arm, arm, this.armPose);
+        if (this.builderView) {
+          poseArm(this.builderView.arm, arm, this.armPose);
+          this.coat(this.builderView.arm.root, arm.kind);
+        }
         continue;
       }
       if (arm.kind === 'port') {
         if (!v) continue;
         poseArm(v.portArm, arm, this.armPose);
+        this.coat(v.portArm.root, arm.kind);
         v.portArm.root.visible = true;
         continue;
       }
       const m = v?.armOf(arm.key);
       if (!m || !v) continue;
       poseArm(m, arm, this.armPose);
+      this.coat(m.root, arm.kind);
       m.root.visible = !v.unfolding(arm.key);
     }
+  }
+
+  /** An arm with both its upgrades is the new white one. */
+  private coat(root: THREE.Object3D, id: ArmId): void {
+    if (this.mats) coatArm(root, this.mats, whiteArm(this.armSteps[id]));
   }
 
   /**
@@ -5593,7 +5759,7 @@ export class GameSession {
       this.noJet.canJet = false;
       load = this.noJet;
     }
-    const held = this.input?.frameHeld() ?? NO_KEYS, jump = held.has('jump');
+    const held = this.cargoOpen ? NO_KEYS : this.input?.frameHeld() ?? NO_KEYS, jump = held.has('jump');
     if (jump && !this.jumpWas && pl.onGround && load.over) {
       this.onMessage(`Too heavy to jump: ${Math.round(kg)} of ${Math.round(this.suitLimit())} kg. Put something down (Tab)`, true);
     }
@@ -5645,7 +5811,7 @@ export class GameSession {
   /** The helmet you look out of, 1 to 3; 0 in the ship, over the shoulder and without one. */
   private glassTier(): number {
     const h = this.kit.slots.helmet;
-    return h && this.planet && !this.aboard && !this.shoulder && !this.over && !this.waiting ? ITEMS[h.id].tier : 0;
+    return h && this.planet && !this.aboard && !this.shoulder && !this.cargoOpen && !this.over && !this.waiting ? ITEMS[h.id].tier : 0;
   }
 
   /** The breath, frost and dust in the helmet, and the sound of breathing (helmet design). */
@@ -5751,6 +5917,7 @@ export class GameSession {
       cam.position.set(c.x, c.y, c.z);
       this.reachBonus = Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z);
     }
+    if (!this.aboard) this.leanIn(dt, cam);
     this.scene.setReachBonus(this.reachBonus);
     const a = this.astronaut;
     if (a) {
@@ -5772,7 +5939,7 @@ export class GameSession {
     }
     const fp = this.fpArms;
     if (fp) {
-      fp.root.visible = !shoulder && !this.aboard && !this.over && !this.build?.open;
+      fp.root.visible = !shoulder && !this.aboard && !this.over && !this.build?.open && this.cargoK <= 0;
       const speed = pl.onGround ? Math.hypot(pl.vx, pl.vz) : 0;
       fp.update(this.fpGait.step(dt, speed), speed / O.walk);
     }
@@ -5954,6 +6121,7 @@ export class GameSession {
     const mb = this.bearingTo(m.x, m.z, m.y);
     return {
       helmet: this.glassTier(),
+      closeUp: this.cargoOpen,
       oxygen: this.oxygen.share(),
       // The view closes in for radiation sickness too, late on.
       suffocating: Math.min(1, Math.max(this.oxygen.suffocating / O.suffocateSeconds, ((this.crew.doses[0]?.sick ?? 0) / T.space.dose.sicken) ** 3)),
@@ -6041,7 +6209,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
     });
   }
 

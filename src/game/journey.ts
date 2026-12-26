@@ -1,6 +1,6 @@
 import { TUNING as T } from '../data/tuning';
 import { BUILD_KINDS } from '../data/modules';
-import { HER_PART_IDS, HER_PARTS, NO_KIT, NO_STEPS, SMALL_KIT, type HerSteps, type Kit } from '../data/prices';
+import { ARM_IDS, ARM_PRICES, HER_PART_IDS, HER_PARTS, NO_ARMS, NO_KIT, NO_STEPS, SMALL_KIT, type ArmSteps, type HerSteps, type Kit } from '../data/prices';
 import type { DecorState } from '../decor/state';
 import type { SavedDrop } from '../voxel/drops';
 import type { Vec3 } from '../voxel/solidity';
@@ -65,6 +65,8 @@ export interface JourneyRecord {
   stock: Kit;
   her: HerSteps;
   jets: number;
+  /** What was bought for each type of machine's arms; nothing in a journey from before there was any. */
+  arms: ArmSteps;
   /** The work for others: stars, and what was taken on. */
   contracts: Contracts;
   /** What the station's people remember of you; empty in a journey from before they did. */
@@ -122,6 +124,13 @@ function counts<K extends string>(j: unknown, keys: readonly K[], out: Record<K,
   return out;
 }
 
+function armSteps(j: unknown): ArmSteps {
+  const out = NO_ARMS(), o = (j === undefined ? {} : j) as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object') throw new Error('arms');
+  for (const k of ARM_IDS) if (o[k] !== undefined) counts(o[k], ['next', 'speed'], out[k], (w) => ARM_PRICES[k][w].length);
+  return out;
+}
+
 export function encodeJourney(r: JourneyRecord): Uint8Array {
   return text({
     ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), market: r.market.toJSON(), fleet: r.fleet.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
@@ -150,6 +159,7 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
       fleet: o.fleet === undefined ? Fleet.start() : Fleet.fromJSON(o.fleet), 
       stock: o.stock === undefined ? SMALL_KIT() : counts(o.stock, BUILD_KINDS, NO_KIT(), () => 1e6),
       her: o.her === undefined ? NO_STEPS() : counts(o.her, HER_PART_IDS, NO_STEPS(), (k) => HER_PARTS[k].cost.length),
+      arms: armSteps(o.arms),
       jets: o.jets === undefined ? MULE_JETS_FITTED : Math.min(MAX_MULE_JETS, Math.max(0, Math.round(num(o.jets)))), ended: typeof o.ended === 'string' ? o.ended : null, contracts: Contracts.fromJSON(o.contracts), memory: Memory.fromJSON(o.memory),
     };
     // Every pack an item refers to is owned, and is in one place.

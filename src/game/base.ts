@@ -8,6 +8,7 @@ import { BaseShape, extent, hullIn, landerKind, wreckKind, type LanderKind, type
 import { BuilderUnit, type BuilderJSON } from './builderUnit';
 import { BlockCargo, Cargo } from './cargo';
 import { ArmInput } from './machineArm';
+import { HoldSend, type SendLine } from './holdSend';
 import { Orders, type OrdersJSON } from './orders';
 import type { Oxygen } from './oxygen';
 import type { Solidity } from './player';
@@ -109,6 +110,8 @@ export interface BaseJSON {
   uraniumIn?: ReturnType<Cargo['toJSON']>;
   stores?: { id: number; cargo: ReturnType<Cargo['toJSON']> }[];
   orders?: OrdersJSON;
+  /** What the port's arm is still to send out of the hold (outside cargo screen); left out when nothing. */
+  sending?: SendLine[];
   /** Older records have none of these four (mines stage 2). */
   poles?: Pole[];
   lamps?: Lamp[];
@@ -489,6 +492,8 @@ export class Base {
   readonly stores = new Map<number, ArmInput>();
   /** The order to the hold (logistics design, 5): blocks and ore the storage units send by belt to the loading port. */
   orders = new Orders();
+  /** What the port's arm is to put out of the hold onto a belt (outside cargo screen). */
+  sending = new HoldSend();
   /** What the last network step made and used, and each machine's state. */
   network: Network = { solarKW: 0, usedKW: 0, machines: [] };
   /** The last power step's networks and who got power (mines stage 2). */
@@ -1564,6 +1569,7 @@ export class Base {
       uraniumIn: this.uraniumIn.toJSON(),
       stores,
       orders: this.orders.toJSON(),
+      ...(this.sending.lines.length ? { sending: this.sending.toJSON() } : {}),
       poles, lamps, wires, charge,
       ...(settings.length ? { settings } : {}),
       ...(reactors.length ? { reactors } : {}),
@@ -1840,6 +1846,7 @@ export class Base {
           b.orders = Orders.fromJSON(o.orders);
           for (const l of [...b.orders.lines]) if (!l.gone && b.get(l.unit)?.kind !== 'storage') b.orders.dropUnit(l.unit);
         }
+        if (o.sending !== undefined) b.sending = HoldSend.fromJSON(o.sending);
       }
       b.nextId = nextId;
       b.water = Math.min(o.water, B.waterMaxKg);

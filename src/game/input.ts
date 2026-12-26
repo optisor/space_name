@@ -38,6 +38,8 @@ export class Input {
   /** The wheel: +1 or −1 through the materials to place. */
   onWheel: (step: number) => void = () => {};
   onPause: (paused: boolean) => void = () => {};
+  /** While set, the mouse is free over the view and goes only here: moves, presses and the wheel's steps. */
+  free: ((kind: 'move' | 'press' | 'wheel', e: MouseEvent) => void) | null = null;
   private dragging = false;
   /** The last lock request was refused and the mouse is not captured: the buttons work without the lock until it is. */
   private lockRefused = false;
@@ -103,10 +105,12 @@ export class Input {
       if (a) this.held.delete(a);
     };
     const move = (e: MouseEvent) => {
+      if (this.free) return this.free('move', e);
       if (locked() || this.dragging) this.onLook(e.movementX, e.movementY);
     };
     const press = (e: MouseEvent) => {
       el.focus();
+      if (this.free) return this.free('press', e);
       if (!locked()) {
         // Every click while unlocked asks for the lock; until it comes, dragging looks around. After a refusal the
         // buttons act too, so play goes on without the lock.
@@ -125,6 +129,7 @@ export class Input {
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (this.free) return this.free('wheel', e);
       if (e.deltaY) this.onWheel(e.deltaY > 0 ? 1 : -1);
     };
     const menu = (e: MouseEvent) => e.preventDefault();

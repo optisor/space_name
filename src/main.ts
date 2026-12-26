@@ -136,6 +136,7 @@ builderScreen.onClose = () => session.builderClosed();
 session.onBuilder = (open) => (open ? builderScreen.open() : builderScreen.close());
 const storesPanel = new StoresPanel(hudRoot, { blocks: blockIcons, ores: oreIcons }, session.storesPanelSource());
 storesPanel.onClose = () => session.storesClosed();
+session.loadPics = { blocks: blockIcons, ores: oreIcons };
 session.onStores = (open) => (open ? storesPanel.open() : storesPanel.close());
 const liftPanel = new LiftPanel(hudRoot, session.liftPanelSource());
 liftPanel.onClose = () => session.liftClosed();

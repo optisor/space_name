@@ -9,6 +9,7 @@ import { needsOf } from '../../src/game/contractScreen';
 import { jobCards, jobsHtml, type WorkPictures } from '../../src/game/workCards';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
 import { newJourney } from '../../src/game/joinGames';
+import { CRYO_ICE, ICE, ICE_CRUST, ICY_ROCK, METHANE_ICE, STAINED_ICE } from '../../src/geology/materials';
 import type { Buyer } from '../../src/game/shop';
 
 const C = T.contracts, HOUR = 3600;
@@ -16,7 +17,7 @@ const card = (over: Partial<Offer> = {}): Offer => ({ id: '1-0-0', who: 'x', wor
 function buyerOf(): Buyer {
   const j = newJourney(0.3);
   j.market.money = 0;
-  return { market: j.market, fleet: j.fleet, stock: j.stock, her: j.her, jets: 0, locker: j.locker, newPack: () => 99 };
+  return { market: j.market, fleet: j.fleet, stock: j.stock, her: j.her, jets: 0, arms: j.arms, locker: j.locker, newPack: () => 99 };
 }
 const lumps = (c: Cargo, good: Parameters<typeof itemOf>[0], n: number, kg: number) => {
   for (let i = 0; i < n; i++) c.add(itemOf(good), kg);
@@ -189,6 +190,21 @@ describe('handing over', () => {
     expect(c.handOver('2-0-0', 0, to)).not.toBeNull();
     expect(c.handOver('2-0-0', 0, to)).toBeNull();
     expect(haveKg('iron', to.stores)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('counts clean ice as water, not salt-stained or ammonia ice, at its full weight, and takes it before the ore', () => {
+    const c = new Contracts(), hold = new Cargo(Infinity), station = new Cargo(Infinity), to = { buyer: buyerOf(), stores: [hold, station] };
+    c.take(card({ work: { kind: 'goods', good: 'water', kg: LOAD_KG } }), 0);
+    for (const [m, n] of [[ICE, 200], [ICE_CRUST, 100], [METHANE_ICE, 25], [ICY_ROCK, 25], [STAINED_ICE, 25], [CRYO_ICE, 25]]) for (let i = 0; i < n; i++) hold.add({ kind: 'block', material: m }, 1000);
+    lumps(hold, 'water', 60, 1000);
+    expect(haveKg('water', to.stores)).toBeCloseTo(360_000);
+    expect(haveKg('iron', to.stores)).toBe(0);
+    expect(c.handOver('1-0-0', 0, to)).toBeNull();
+    for (let i = 0; i < 80; i++) station.add({ kind: 'block', material: ICE }, 1000);
+    expect(c.handOver('1-0-0', 0, to)).not.toBeNull();
+    // 300 t of ice and 60 t of ore from her hold, the rest from the station; what is not water stays.
+    expect(hold.kg()).toBeCloseTo(100_000);
+    expect(haveKg('water', to.stores)).toBeCloseTo(40_000);
   });
 
   it('takes a full hold for a load, though the last lump did not fit, and less for nothing', () => {

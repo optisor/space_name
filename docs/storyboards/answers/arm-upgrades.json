@@ -1,0 +1,25 @@
+{
+  "board": "arm-upgrades",
+  "answers": [
+    {
+      "question": "Where do you buy them?",
+      "pick": "A",
+      "choice": "A: At the station",
+      "note": ""
+    },
+    {
+      "question": "How does \"faster\" work?",
+      "pick": "B",
+      "choice": "B: Three steps",
+      "note": ""
+    },
+    {
+      "question": "How can you tell an upgraded arm?",
+      "pick": "B",
+      "choice": "B: A new arm",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-25T17:19:45.299Z"
+}

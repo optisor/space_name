@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MODULES } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
+import { armLight, armSteel } from './armModel';
 import { part, type ModelMaterials } from './itemModels';
 import { LEG, SECTION, SMALL_YARD, specOf, type Yard, type YardItem, type YardSpec } from './yard';
 import { MAST_HALF, POST, RAIL, TRAY_HEIGHT } from './yardPlace';
@@ -119,11 +120,13 @@ export function buildYard(g: THREE.Group, m: ModelMaterials): ArmModel {
   upper.position.z = SHOULDER_OUT;
   collar.add(upper);
   const L = Y.link;
-  part(bars([[0.14, 0.5, L, -0.24, 0, L / 2], [0.14, 0.5, L, 0.24, 0, L / 2], [0.4, 0.12, 0.3, 0, 0.1, L * 0.3], [0.4, 0.12, 0.3, 0, 0.1, L * 0.7]]), arm, upper);
+  armSteel(part(bars([[0.14, 0.5, L, -0.24, 0, L / 2], [0.14, 0.5, L, 0.24, 0, L / 2], [0.4, 0.12, 0.3, 0, 0.1, L * 0.3], [0.4, 0.12, 0.3, 0, 0.1, L * 0.7]]), arm, upper));
+  armLight(new THREE.BoxGeometry(0.66, 0.1, L * 0.8), m, upper, 0, 0, L / 2);
   fore.position.z = L;
   upper.add(fore);
   part(new THREE.CylinderGeometry(0.28, 0.28, 0.72, 12).rotateZ(Math.PI / 2), trim, fore);
-  part(bars([[0.3, 0.36, L, 0, 0, L / 2]]), arm, fore);
+  armSteel(part(bars([[0.3, 0.36, L, 0, 0, L / 2]]), arm, fore));
+  armLight(new THREE.BoxGeometry(0.34, 0.08, L * 0.8), m, fore, 0, 0, L / 2);
   wrist.position.z = L;
   fore.add(wrist);
   part(new THREE.CylinderGeometry(0.22, 0.22, 0.5, 12).rotateZ(Math.PI / 2), trim, wrist);
@@ -211,7 +214,7 @@ export function buildCrane(g: THREE.Group, m: ModelMaterials, S: YardSpec): Cran
   part(bars(bogies), trim, bridge);
   part(mergeGeometries(wheels), dark, bridge);
   for (const w of wheels) w.dispose();
-  part(bars(legs), arm, bridge);
+  armSteel(part(bars(legs), arm, bridge));
   // The bridge: two beams with the cables between them, their rails on top, tied at the ends; its name plate's stripe.
   const span = 2 * x + 1, beams: Bar[] = [[0.5, 0.5, 2 * BEAM.z, -x, BEAM.y, 0], [0.5, 0.5, 2 * BEAM.z, x, BEAM.y, 0]], tops: Bar[] = [], stripe: Bar[] = [];
   for (const z of [-BEAM.z, BEAM.z]) {
@@ -219,7 +222,8 @@ export function buildCrane(g: THREE.Group, m: ModelMaterials, S: YardSpec): Cran
     tops.push([span, 0.08, 0.12, 0, DECK + 0.04, z]);
     for (let i = -4; i <= 4; i++) stripe.push([0.35, BEAM.h - 0.3, 0.03, i, BEAM.y, z + Math.sign(z) * 0.16]);
   }
-  part(bars(beams), arm, bridge);
+  armSteel(part(bars(beams), arm, bridge));
+  armLight(bars([-1, 1].map((s): Bar => [span - 0.6, 0.1, 0.05, 0, BEAM.y - BEAM.h / 2 + 0.08, s * (BEAM.z + 0.16)])), m, bridge);
   part(bars(tops), steel, bridge);
   part(bars(stripe), dark, bridge);
   bridge.add(trolley);
@@ -229,7 +233,7 @@ export function buildCrane(g: THREE.Group, m: ModelMaterials, S: YardSpec): Cran
   const cables = part(bars([-0.2, 0.2].flatMap((cx) => [-0.3, 0.3].map((cz): Bar => [0.05, 1, 0.05, cx, -0.5, cz]))), dark, trolley, 0, DECK + 0.3, 0);
   trolley.add(claw);
   // The block the cables end at.
-  part(bars([[0.7, 0.3, 0.9, 0, WRIST_UP - 0.1, 0]]), arm, claw);
+  armSteel(part(bars([[0.7, 0.3, 0.9, 0, WRIST_UP - 0.1, 0]]), arm, claw));
   const parts = buildParts(g, m, S, claw, [[0.12, 0.08, S.post.z - 1, S.post.x, 0.03, S.post.z / 2 + 0.5], [S.post.x - 1.5, 0.08, 0.12, S.post.x / 2 + 0.75, 0.03, 1]]);
   const model: CraneModel = { ...parts, bridge, trolley, cables };
   poseCrane(model, 0, 0, Y.rest);

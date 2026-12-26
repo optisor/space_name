@@ -1,0 +1,143 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Cargo screen outside the capsule</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}.bar button{font-size:13px;padding:6px 12px;background:#243246}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+
+.stage.pic{height:auto}.pic img,.mini.pic img{display:block;width:100%}.mini.pic{height:auto;aspect-ratio:1120/640;overflow:hidden}.mini.far img{transform:scale(2.7);transform-origin:47% 49%}
+.stage.live{height:auto;padding:26px;background:linear-gradient(#8a6410,#6a4c0c)}.stage.live canvas{position:static;display:block;width:min(100%,900px);height:auto;margin:auto;border:12px solid #2c2f36;border-radius:6px;cursor:pointer}
+.say{padding:0 16px 14px;color:#ffd27a;min-height:36px}.icons{display:flex;gap:6px;align-items:center;justify-content:center;height:100%;font:600 15px system-ui;color:#8fe9ff}.icons img{width:64px;height:64px}.icons b{font-size:30px}
+</style></head><body>
+<header><h1>Cargo screen outside the capsule</h1><p>A screen on the outside, so you can see and move what is in the hold without climbing in. The pictures are your real capsule with a mock screen put on it. Try it in step 2, then answer the four questions.</p></header>
+<main></main>
+<script>
+const BOARD = 'capsule-cargo', DIR = 'capsule-cargo/';
+// The outside cargo screen, drawn as it would look: 960 x 600. Returns what can be pressed.
+function cargoScreen(x, s, img, o = {}) {
+  const W = 960, H = 600, hits = [], CY = '#8fe9ff';
+  const T = (t, a, b, f, c = '#e8f6fa', al = 'left') => { x.font = f; x.fillStyle = c; x.textAlign = al; x.textBaseline = 'middle'; x.fillText(t, a, b); };
+  x.fillStyle = '#071218'; x.fillRect(0, 0, W, H);
+  const kg = (l) => l.reduce((n, i) => n + i.n * i.t, 0), F = (n, w = 600) => `${w} ${n}px system-ui, "Segoe UI", sans-serif`, hold = kg(s.hold), cap = 40;
+  if (o.sleep) { T(`${hold.toFixed(1)} t`, W / 2, 210, F(190, 700), CY, 'center'); T('of 40 t in the hold', W / 2, 360, F(54), '#9bb7c0', 'center'); x.fillStyle = '#12303a'; x.fillRect(80, 440, 800, 70); x.fillStyle = hold > 36 ? '#ffb36b' : CY; x.fillRect(80, 440, 800 * Math.min(1, hold / cap), 70); return hits; }
+  const box = (key, name, l, a, b, w, cols, rows, sub) => {
+    const t = 92, h = rows * (t + 8) + 62; x.fillStyle = '#0d2029'; x.fillRect(a, b, w, h); x.strokeStyle = o.over === key ? '#fff' : '#23505f'; x.lineWidth = 2; x.strokeRect(a, b, w, h);
+    T(name, a + 14, b + 26, F(26, 700)); T(sub, a + w - 14, b + 26, F(22), '#9bb7c0', 'right');
+    for (let k = 0; k < cols * rows; k++) { const u = a + 14 + (k % cols) * (t + 8), v = b + 50 + Math.floor(k / cols) * (t + 8), i = l[k]; x.fillStyle = '#132c37'; x.fillRect(u, v, t, t);
+      if (!i) continue; if (img[i.p]) x.drawImage(img[i.p], u + 8, v + 4, t - 16, t - 16); x.fillStyle = '#000b'; x.fillRect(u, v + t - 26, t, 26); T('× ' + i.n, u + t - 8, v + t - 12, F(20, 700), '#fff', 'right');
+      const hot = o.hot && o.hot[0] === key && o.hot[1] === k; if (hot) { x.strokeStyle = '#fff'; x.lineWidth = 4; x.strokeRect(u - 1, v - 1, t + 2, t + 2); } hits.push({ key, k, r: [u, v, t, t] }); }
+  };
+  x.fillStyle = '#12303a'; x.fillRect(20, 20, 920, 46); x.fillStyle = hold > 36 ? '#c98544' : '#2f8fa8'; x.fillRect(20, 20, 920 * Math.min(1, hold / cap), 46); T('CAPSULE HOLD', 36, 44, F(26, 700)); T(`${hold.toFixed(1)} of 40 t`, 924, 44, F(26, 700), '#fff', 'right');
+  box('hold', 'Hold', s.hold, 20, 84, 524, 5, 4, 'click: take out');
+  box('you', 'You', s.you, 562, 84, 378, 3, 1, `${Math.round(kg(s.you) * 1000)} kg`); box('mule', 'Mule', s.mule, 562, 264, 378, 3, 2, `${kg(s.mule).toFixed(1)} t`);
+  const btn = (key, t, a, w) => { x.fillStyle = o.hot && o.hot[0] === key ? '#2a9a5e' : '#1f7a4a'; x.fillRect(a, 566 - 12, w, 40); T(t, a + w / 2, 575, F(22, 700), '#eafff2', 'center'); hits.push({ key, k: 0, r: [a, 554, w, 40] }); };
+  btn('allmule', 'Mule → hold', 562, 183); btn('allyou', 'You → hold', 757, 183);
+  return hits;
+}
+const START = () => ({ hold: [{ p: 'iron', n: 9, t: 0.7 }, { p: 'water', n: 14, t: 0.5 }, { p: 'gold', n: 1, t: 0.6 }, { p: 'icecrust', n: 6, t: 0.9 }, { p: 'basalt', n: 3, t: 2.9 }], you: [{ p: 'copper', n: 1, t: 0.03 }], mule: [{ p: 'iron', n: 3, t: 0.7 }, { p: 'granite', n: 1, t: 2.7 }] });
+
+const IMG = {}; let redraw = () => {};
+for (const k of ['iron', 'water', 'gold', 'copper', 'icecrust', 'basalt', 'granite']) { const i = new Image(); i.onload = () => redraw(); i.src = `${DIR}i-${k}.png`; IMG[k] = i; }
+const pic = (n, cls = '') => `<div class="mini pic ${cls}"><img src="${DIR}${n}.jpg" alt=""></div>`;
+const row = (...l) => `<div class="mini"><div class="icons">${l.map((k) => (k.length > 2 ? `<img src="${DIR}i-${k}.png" alt="">` : `<b>${k}</b>`)).join('')}</div></div>`;
+const main = document.querySelector('main');
+const today = document.createElement('section'); today.className = 'step wide';
+today.innerHTML = `<h2><b>1</b>Today</h2><p>The box beside the capsule already opens the hold: look at it and press E. But nothing on it says so, and it opens your whole equipment window with the hold small in a corner.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 16px">${pic('today')}${pic('use-window')}</div>`;
+main.appendChild(today);
+const live = document.createElement('section'); live.className = 'step wide';
+live.innerHTML = `<h2><b>2</b>The new screen<span class="try">try it</span></h2><p>Click a thing in the hold to take one out, or Shift-click for all of it. It goes to you if you can carry it, otherwise to the mule. Click a thing on you or on the mule to put it in. The green buttons empty the mule or your backpack into the hold.</p><div class="stage live"><canvas width="960" height="600"></canvas></div><p class="say"></p>`;
+main.appendChild(live);
+(() => {
+  const cv = live.querySelector('canvas'), x = cv.getContext('2d'), say = (t) => { live.querySelector('.say').textContent = t; }, s = START(); let hits = [], hot = null;
+  const LIM = { hold: 40, you: 0.079, mule: 10.0 }, SLOTS = { hold: 20, you: 3, mule: 6 }, NAME = { hold: 'the hold', you: 'your backpack', mule: 'the mule' }, kg = (l) => l.reduce((n, i) => n + i.n * i.t, 0);
+  redraw = () => { hits = cargoScreen(x, s, IMG, { hot }); };
+  const one = (from, k, to) => { const i = s[from][k]; if (!i || kg(s[to]) + i.t > LIM[to] + 1e-9) return false; const t = s[to].find((j) => j.p === i.p); if (!t && s[to].length >= SLOTS[to]) return false; if (t) t.n++; else s[to].push({ ...i, n: 1 }); if (!--i.n) s[from].splice(k, 1); return true; };
+  const all = (from, to) => { let n = 0; for (let k = 0; k < s[from].length;) { const l = s[from].length; if (one(from, k, to)) n++; else k++; if (s[from].length < l) continue; } return n; };
+  const at = (e) => { const r = cv.getBoundingClientRect(), b = 12, u = (e.clientX - r.left - b) / (r.width - 2 * b) * 960, v = (e.clientY - r.top - b) / (r.height - 2 * b) * 600; return hits.find((h) => u >= h.r[0] && u <= h.r[0] + h.r[2] && v >= h.r[1] && v <= h.r[1] + h.r[3]); };
+  cv.onmousemove = (e) => { const h = at(e); hot = h ? [h.key, h.k] : null; redraw(); };
+  cv.onclick = (e) => { const h = at(e); if (!h) return;
+    if (h.key.startsWith('all')) { const f = h.key.slice(3), n = all(f, 'hold'); say(n ? `${n} moved into the hold.` : `Nothing in ${NAME[f]} to move.`); }
+    else { const i = s[h.key][h.k], to = h.key !== 'hold' ? 'hold' : i.t <= LIM.you ? 'you' : 'mule', p = i.p; let n = 0; if (e.shiftKey) { let k; while ((k = s[h.key].findIndex((j) => j.p === p)) >= 0 && one(h.key, k, to)) n++; } else n = one(h.key, h.k, to) ? 1 : 0; say(n ? `${n} moved to ${NAME[to]}.` : `No more room in ${NAME[to]}.`); }
+    redraw(); };
+  redraw(); say(' ');
+})();
+
+const QUESTIONS = [
+  { q: 'Where is the screen?', opts: [
+    { t: 'A: On the hull, by the ladder', d: 'At eye height where you climb in and out. Big and easy to find.', m: pic('where-hull') },
+    { t: 'B: On the cargo box', d: 'On top of the box where the belts bring things in, a few steps from the ladder.', m: pic('where-port') },
+    { t: 'C: Both', d: 'The full screen on the hull. The box gets a small one that shows how full the hold is, and works too when you press E.', m: pic('where-both') },
+  ] },
+  { q: 'How do you use it?', opts: [
+    { t: 'A: Look at it and click', d: 'Walk up, point at a thing on the screen and click. No window opens and you can walk off at any time.', m: pic('use-look') },
+    { t: 'B: Press E and it comes close', d: 'E brings the screen up to your face and frees the mouse, like the screens in the cockpit. E or Esc steps back. (My suggestion: easiest to hit small pictures.)', m: pic('use-close') },
+    { t: 'C: Press E for the window you know', d: 'The screen shows what is inside, and E opens today\'s equipment window.', m: pic('use-window') },
+  ] },
+  { q: 'What else should it do, besides moving cargo between the hold, you and the mule?', many: true, opts: [
+    { t: 'A: Your gear too', d: 'Take tools, laser packs and charges out of the capsule\'s locker, and put them back.', m: row('laser2', 'pack', 'charge', 'helmet2') },
+    { t: 'B: Send things out', d: 'Pick something and the cargo box\'s arm puts it on a belt leading away, to your storage or machines.', m: row('basalt', '→', 'iron', '→', 'granite') },
+    { t: 'C: Order from the base', d: 'The "Base stores" list from the cockpit, outside: pick what the belts should bring to the capsule.', m: row('icecrust', 'water', '→', '🚀') },
+    { t: 'D: Nothing else', d: 'Only the hold, you and the mule.', m: row('iron', '⇄', 'granite'), alone: true },
+  ] },
+  { q: 'What do you see from far away?', opts: [
+    { t: 'A: The full screen, always on', d: 'It always shows the pictures of what is inside. Too small to read from far off, but it glows.', m: pic('far-full', 'far') },
+    { t: 'B: Also a light strip', d: 'A strip beside the screen lights up as the hold fills, so you see from the mine when it is time to fly.', m: pic('far-light', 'far') },
+    { t: 'C: One big number', d: 'From afar it shows only the tonnes. When you come near it changes to the pictures.', m: pic('far-sleep', 'far') },
+  ] },
+];
+const picks = {}, notes = {};
+QUESTIONS.forEach((q, qi) => {
+  const el = document.createElement('section'); el.className = 'step wide q';
+  el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>${q.many ? 'Pick as many as you like.' : 'Click the one you want.'} Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3>${o.m}<p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note (optional)"></textarea>`;
+  main.appendChild(el);
+  const all = [...el.querySelectorAll('.opt')];
+  all.forEach((o, k) => { o.onclick = () => {
+    const now = picks[qi] ?? [];
+    if (!q.many || q.opts[k].alone) picks[qi] = q.many && now.includes(k) ? [] : [k];
+    else picks[qi] = now.includes(k) ? now.filter((j) => j !== k) : [...now.filter((j) => !q.opts[j].alone), k];
+    all.forEach((x2, j) => x2.classList.toggle('on', picks[qi].includes(j))); el.classList.toggle('done', picks[qi].length > 0); bar();
+  }; });
+  el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+});
+const send = document.createElement('section'); send.className = 'step wide sendbox'; send.id = 'send';
+send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+main.appendChild(send);
+const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+const letters = (a) => [...a].sort().map((k) => String.fromCharCode(65 + k)).join('');
+function bar() {
+  const n = QUESTIONS.filter((q, i) => picks[i]?.length).length, all = n === QUESTIONS.length;
+  const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i]?.length ? letters(picks[i]) : '?'}`).join(', ');
+  send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+  send.querySelector('button').disabled = !all;
+  sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+}
+bar();
+send.querySelector('button').onclick = async () => {
+  const st = send.querySelector('.st');
+  const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letters(picks[i]), choice: picks[i].map((k) => q.opts[k].t).join(' + '), note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+  const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+  try {
+    const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    st.textContent = 'Sent. You can close this page.'; st.className = 'st ok';
+  } catch {
+    try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+    catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+    st.className = 'st warn';
+  }
+};
+</script></body></html>

@@ -1,0 +1,31 @@
+{
+  "board": "capsule-cargo",
+  "answers": [
+    {
+      "question": "Where is the screen?",
+      "pick": "B",
+      "choice": "B: On the cargo box",
+      "note": ""
+    },
+    {
+      "question": "How do you use it?",
+      "pick": "B",
+      "choice": "B: Press E and it comes close",
+      "note": ""
+    },
+    {
+      "question": "What else should it do, besides moving cargo between the hold, you and the mule?",
+      "pick": "BC",
+      "choice": "B: Send things out + C: Order from the base",
+      "note": ""
+    },
+    {
+      "question": "What do you see from far away?",
+      "pick": "C",
+      "choice": "C: One big number",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-25T17:13:04.747Z"
+}
