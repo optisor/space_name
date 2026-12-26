@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLANET_TYPE_IDS, PLANET_TYPES, type PlanetTypeId } from '../../src/data/planetTypes';
 import { NO_PARTS, SHIP_IDS, SHIPS } from '../../src/data/ships';
+import { fuelToLand } from '../../src/game/flight';
 import { Flying, type FlyingHost } from '../../src/game/flying';
 import { ShipState } from '../../src/game/shipState';
 import { ShuttlePilot, type PilotMode } from '../../src/game/shuttlePilot';
@@ -51,6 +52,19 @@ describe('the lander\'s autopilot', () => {
       expect(down.off, at).toBeLessThan(2.5);
       const up = r.go(mode);
       expect(up.news, `${at} down ${down.used.toFixed(2)} in ${down.s.toFixed(0)} s, up ${JSON.stringify(up)}`).toBe('away');
+    }
+  });
+
+  it('lands from no more fuel than a way down must start with, either way, every ship on every world, empty and full', () => {
+    // A hard landing will do; a wreck, or a tank run dry before it is down, will not.
+    for (const ship of SHIP_IDS) for (const world of PLANET_TYPE_IDS) for (const full of [false, true]) for (const mode of ['fast', 'save'] as const) for (const ground of [flat, hills]) for (const gust of [0, 1]) {
+      const at = `${ship} ${world} ${full ? 'full' : 'empty'} ${mode} ${ground === flat ? 'flat' : 'hills'} gust ${gust}`;
+      const r = rig({ ship, world, full, ground, gust });
+      r.state.fuel = fuelToLand(r.state.spec, PLANET_TYPES[world].gravity, full ? r.state.spec.holdKg : 0);
+      r.fly.descend(X, Z);
+      const down = r.go(mode);
+      expect(['safe', 'hard'], `${at} ${JSON.stringify(down)}`).toContain(down.news);
+      expect(r.fly.flight.fuel, `${at}: ran dry`).toBeGreaterThan(0);
     }
   });
 
