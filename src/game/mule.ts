@@ -81,6 +81,15 @@ const BACK_HOP = 1.5;
 /** lineWay: how far off its leg it counts as off it, and how far along the leg past its nearest point it aims, m. */
 const LINE_OFF = 0.1;
 const LINE_AHEAD = 1.5;
+/** m of travel the way back onto its leg is kept for once taken (lineWay). */
+const LINE_HOLD = 1;
+/** The widest side way (muleTurns); past it the back-off ways (muleBackOff), the first of them at sweep candidate BACK_OFF_I. */
+const BACK_OFF = Math.max(...G.muleTurns) * (Math.PI / 180) + 1e-6;
+const BACK_OFF_I = 2 + 2 * G.muleTurns.length;
+/** The step its footprint is checked at round a turn on the spot (turnClear). */
+const TURN_STEP = (15 * Math.PI) / 180;
+/** m reversed out of a narrow place between looks whether it could turn round after all (cramped). */
+const CRAMP_CHECK = 0.5;
 /** The route of a mule with no planner yet: empty, with no buffers (shared, never written). */
 const NO_ROUTE = new Route(0);
 /** A climb's stages: turning square to the edge, looking at the ground past it, on its way. */
@@ -383,6 +392,14 @@ export class Mule {
    */
   private crampX = NaN;
   private crampZ = NaN;
+  /**
+   * Reversing out of a place it cannot turn round in (crampX): kept over new routes and as you move, while what it
+   * heads for stays behind it, so the reverse never stops and starts again with each plan or each step you take.
+   */
+  private crampOn = false;
+  /** Where it last looked whether it could turn round after all, reversing out (cramped). */
+  private crampAtX = NaN;
+  private crampAtZ = NaN;
   /**
    * A waypoint it was reversing to when every way back was blocked: turned to (or backed up from) as one ahead, never
    * reversed to again on this route. NaN when none.
@@ -1140,16 +1157,39 @@ export class Mule {
     // before the direct one for muleSteerHold of travel, so it cannot dither between the two either.
     // Decided as a sweep starts, and kept through a sweep the budget cut short.
     if (this.sweep === 0) {
+      const refused = !Number.isNaN(this.turnBlocked);
       this.turnBlocked = NaN;
-      // Never past a waypoint of its route behind it it has not given up reversing to: that one is tried first, so where
-      // it cannot turn round it reverses (crampX) rather than creep on along a back-off way away from it (at 0.15 m/s
-      // for 25 s along the channel by the builder; found by the channel sweep, 2026-12-26).
+      // A back-off way (more than a right angle off), or any side way just after a turn was refused, is not tried before
+      // a waypoint of its route behind it it has not given up reversing to: where it cannot turn round it reverses
+      // (crampX) rather than creep on along it away from the waypoint (at 0.15 m/s for 25 s along the channel by the
+      // builder; found by the channel sweep, 2026-12-26). Otherwise side ways are kept as ever.
       this.hold = this.steerHold > 0 && Math.abs(turn(this.steer - direct)) <= KEEP
-        && !(way && !this.backNo(tx, tz) && Math.abs(turn(direct - this.heading - Math.PI)) < BACK_HOLD);
+        && !(way && (refused || Math.abs(turn(this.steer - direct)) > BACK_OFF) && !this.backNo(tx, tz)
+          && Math.abs(turn(direct - this.heading - Math.PI)) < BACK_HOLD);
     }
     for (; this.sweep < CANDIDATES; this.sweep++) {
       const i = this.hold && this.sweep < 2 ? 1 - this.sweep : this.sweep;
-      let h: number;
+      // A waypoint behind it it could not turn round to face where it stands, nor take a side way toward (no room:
+      // between the lander, the builder and a pit, seen in the browser 2026-12-26), is reversed to from the next step,
+      // turning as it goes, however far (Tracks.reverse is asked with the room capped at muleReverse). The back-off ways
+      // left would carry it forward, away from it, into the corner it is wedged in: it crept there at 0.1 m/s and stayed
+      // stuck. Only with room behind it to reverse into; on open ground a side way takes it as before.
+      if (i === BACK_OFF_I && way && !back && !Number.isNaN(this.turnBlocked)
+        && Math.abs(turn(direct - this.heading - Math.PI)) < BACK_HOLD
+        && !this.backNo(tx, tz) && this.roomBehind(s, 1) > 0 && !this.turnClear(s, direct)) {
+        this.crampX = tx;
+        this.crampZ = tz;
+        this.crampOn = true;
+        this.crampAtX = this.x;
+        this.crampAtZ = this.z;
+        // The refused turn on the spot is dropped, so the reverse may begin (Tracks.reverse never swaps one under way).
+        this.tracks.stopSpin();
+        this.sweep = 0;
+        this.coast(s, dt);
+        return IDLE;
+      }
+      if (this.out) return IDLE;
+      let h: number, line = false;
       if (i === 0) {
         // Within ARRIVE of its stop point the way to it is noise: it holds its heading for the last millimetre (reversing,
         // the way straight back).
@@ -1161,6 +1201,7 @@ export class Mule {
           // No side way kept: the way back onto its route's leg (lineWay), before the side ways.
           h = this.lineWay(tx, tz);
           if (Number.isNaN(h)) continue;
+          line = true;
         }
       } else h = direct + ((i - 2) % 2 === 0 ? this.side : -this.side) * TURNS[(i - 2) >> 1];
       const ok = this.tryWay(s, h, dt, room, exit, tx, tz, keep);
@@ -1169,28 +1210,14 @@ export class Mule {
         if (i === 0) {
           this.steer = NaN;
           this.steerHold = 0;
-        } else if (i >= 2) {
+        } else if (i >= 2 || line) {
+          // Kept for muleSteerHold (the way back onto its leg for LINE_HOLD), so it does not dither between it and the
+          // direct way round something on open ground.
           this.steer = h;
-          this.steerHold = G.muleSteerHold;
+          this.steerHold = line ? LINE_HOLD : G.muleSteerHold;
         } else this.steerHold -= Math.hypot(this.x - x0, this.z - z0);
         this.sweep = 0;
         return MOVED;
-      }
-      // A waypoint behind it it could not turn round to face where it stands (no room: between the lander, the builder and
-      // a pit, seen in the browser 2026-12-26) is reversed to from the next step, turning as it goes. The side ways would
-      // carry it forward, away from it, into the corner it is wedged in (the back-off ways, 135° and 180° off the
-      // waypoint, run along its heading): it crept there at 0.1 m/s and stayed stuck.
-      // Only with room behind it to reverse into; else the side ways and a back-up (or pulling ahead) act as before.
-      if (i === 0 && way && !back && !Number.isNaN(this.turnBlocked)
-        && Math.abs(turn(direct - this.heading - Math.PI)) < BACK_HOLD
-        && !this.backNo(tx, tz) && this.roomBehind(s, 1) > 0) {
-        this.crampX = tx;
-        this.crampZ = tz;
-        // The refused turn on the spot is dropped, so the reverse may begin (Tracks.reverse never swaps one under way).
-        this.tracks.stopSpin();
-        this.sweep = 0;
-        this.coast(s, dt);
-        return IDLE;
       }
       if (this.out) return IDLE;
       if (i === 0 && edge && this.dropSeen) {
@@ -1206,6 +1233,7 @@ export class Mule {
       this.backNoX = tx;
       this.backNoZ = tz;
       this.crampX = this.crampZ = NaN;
+      this.crampOn = false;
       this.sweep = 0;
       this.coast(s, dt);
       return IDLE;
@@ -1243,6 +1271,7 @@ export class Mule {
     this.steerHold = 0;
     this.hold = false;
     this.crampX = this.crampZ = this.backNoX = this.backNoZ = NaN;
+    this.crampOn = false;
   }
 
   /**
@@ -1799,13 +1828,18 @@ export class Mule {
     // From a start with no room to turn it never turns to face you at the end: it stops at the route's end.
     if (this.wp >= r.length) return r.reached ? this.atRim(r.locked ? IDLE : this.toYou(s, t, target, edge), target, ground) : r.whole ? WAIT : IDLE;
     if (r.kind[this.wp] !== WALK) return this.climbLeg(s, t, r);
-    // Planned from where it has no room to turn (locked), toward a first waypoint behind it: it reverses to it from the
-    // start, not grinds round a few degrees a second against what hems it in (facing out of the channel by the builder,
-    // 10 s; found by the channel sweep, 2026-12-26).
+    // Planned from where it has no room to turn (locked, and its footprint truly cannot turn round there either way:
+    // the planner's room to turn is wider), toward a first waypoint behind it: it reverses to it from the start, not
+    // grinds round a few degrees a second against what hems it in (facing out of the channel by the builder, 10 s;
+    // found by the channel sweep, 2026-12-26).
     if (r.locked && this.wp === 0 && Number.isNaN(this.crampX) && !this.backNo(r.x[0], r.z[0])
-      && Math.abs(turn(Math.atan2(-(r.x[0] - this.x), -(r.z[0] - this.z)) - this.heading - Math.PI)) < BACK_HOLD) {
+      && Math.abs(turn(Math.atan2(-(r.x[0] - this.x), -(r.z[0] - this.z)) - this.heading - Math.PI)) < BACK_HOLD
+      && !this.turnClear(s, Math.atan2(-(r.x[0] - this.x), -(r.z[0] - this.z)))) {
       this.crampX = r.x[0];
       this.crampZ = r.z[0];
+      this.crampOn = true;
+      this.crampAtX = this.x;
+      this.crampAtZ = this.z;
       this.tracks.stopSpin();
     }
     if (r.reached && this.wp === r.length - 1 && !r.locked) return this.atRim(this.toYou(s, t, target, edge), target, ground);
@@ -1817,7 +1851,7 @@ export class Mule {
     const x = r.x[this.wp], z = r.z[this.wp];
     this.legX = this.wp > 0 ? r.x[this.wp - 1] : r.sx;
     this.legZ = this.wp > 0 ? r.z[this.wp - 1] : r.sz;
-    const res = this.drive(s, t, x, z, climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r), !this.backNo(x, z) && (this.cramped(x, z) || this.backTo(r)), true);
+    const res = this.drive(s, t, x, z, climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r), !this.backNo(x, z) && (this.cramped(s, x, z) || this.backTo(r)), true);
     this.legX = this.legZ = NaN;
     return res;
   }
@@ -1828,7 +1862,7 @@ export class Mule {
    * from you along a back-off way for 25 s; found by the channel sweep, 2026-12-26).
    */
   private toYou(s: Solidity, t: number, target: Vec3, edge: boolean): number {
-    return this.drive(s, t, target.x, target.z, G.muleFollow, edge, 0, !this.backNo(target.x, target.z) && this.cramped(target.x, target.z), true);
+    return this.drive(s, t, target.x, target.z, G.muleFollow, edge, 0, !this.backNo(target.x, target.z) && this.cramped(s, target.x, target.z), true);
   }
 
   /**
@@ -1848,15 +1882,49 @@ export class Mule {
     return Math.atan2(-(cx - this.x), -(cz - this.z));
   }
 
+  /**
+   * Whether it could turn on the spot from its heading to `to` one way or the other, its footprint clear at every
+   * TURN_STEP between: no, and it is truly hemmed in (a narrow place), where it reverses to a waypoint behind it; yes
+   * (a boulder on one side, on open ground), and it backs up and takes side ways as ever.
+   */
+  private turnClear(s: Solidity, to: number): boolean {
+    const want = turn(to - this.heading), right = want >= 0 ? want : want + 2 * Math.PI;
+    for (const [side, span] of [[1, right], [-1, 2 * Math.PI - right]] as const) {
+      let clear = true;
+      for (let a = TURN_STEP; a < span && clear; a += TURN_STEP) clear = this.passable(s, this.x, this.z, this.heading + side * a);
+      if (this.out) return true;
+      if (clear) return true;
+    }
+    return false;
+  }
+
   /** Whether waypoint (x, z) is one it found every way back to blocked (backNoX): it is not reversed to. */
   private backNo(x: number, z: number): boolean {
     return Math.hypot(x - this.backNoX, z - this.backNoZ) <= G.mulePathReach;
   }
 
   /** Whether waypoint (x, z) is one it could not turn round to face where it stood, so reverses to (crampX); another ends that. */
-  private cramped(x: number, z: number): boolean {
+  private cramped(s: Solidity, x: number, z: number): boolean {
+    // Every CRAMP_CHECK m reversed it looks again: once it could turn round to face it, it turns (on open ground a
+    // boulder by it is backed off a metre, as a three-point turn did; out of a narrow way only at its end).
+    if (this.crampOn && Math.hypot(this.x - this.crampAtX, this.z - this.crampAtZ) >= CRAMP_CHECK) {
+      this.crampAtX = this.x;
+      this.crampAtZ = this.z;
+      if (this.turnClear(s, Math.atan2(-(x - this.x), -(z - this.z)))) {
+        this.crampX = this.crampZ = NaN;
+        this.crampOn = false;
+        return false;
+      }
+    }
     if (Math.hypot(x - this.crampX, z - this.crampZ) <= G.mulePathReach) return true;
+    // Reversing out (crampOn) toward what is still behind it: kept, re-keyed to (x, z) (a new waypoint, or you moved).
+    if (this.crampOn && Math.abs(turn(Math.atan2(-(x - this.x), -(z - this.z)) - this.heading - Math.PI)) < BACK_HOLD) {
+      this.crampX = x;
+      this.crampZ = z;
+      return true;
+    }
     this.crampX = this.crampZ = NaN;
+    this.crampOn = false;
     return false;
   }
 
@@ -1956,7 +2024,7 @@ export class Mule {
   private lastLeg(s: Solidity, t: number, r: Route): number {
     const i = r.length - 1, close = Math.hypot(r.x[i] - this.x, r.z[i] - this.z) <= G.muleLength;
     // Its end, stopping where it counts as reached (mule tracks design, 2).
-    const res = this.drive(s, t, r.x[i], r.z[i], G.mulePathReach, close, 0, !this.backNo(r.x[i], r.z[i]) && this.cramped(r.x[i], r.z[i]), true);
+    const res = this.drive(s, t, r.x[i], r.z[i], G.mulePathReach, close, 0, !this.backNo(r.x[i], r.z[i]) && this.cramped(s, r.x[i], r.z[i]), true);
     return close && !this.out && (res === EDGE || res === IDLE) ? WAIT : res;
   }
 
@@ -2148,7 +2216,10 @@ export class Mule {
    */
   private take(p: PathPlanner): void {
     this.route = p.swap(this.route);
+    // Reversing out of a narrow place goes on along the new route (cramped re-keys it to the new waypoint).
+    const cramp = this.crampOn;
     this.endManoeuvre();
+    this.crampOn = cramp;
     this.planned = true;
     this.sincePlan = 0;
     this.blocked = 0;

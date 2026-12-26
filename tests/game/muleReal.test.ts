@@ -272,6 +272,61 @@ describe('the mule where you really dig', () => {
     expect(r.reach).toBeLessThanOrEqual(6);
   });
 
+  // Review (2026-12-26): reversing the length of the channel toward you while you walk on. The reverse is kept as you
+  // move (it was keyed to where you stood: it dropped, braked and began again every 0.5 m you walked).
+  it('reversing out of the channel toward you as you walk on, keeps reversing without stopping', () => {
+    const w = landing();
+    const m = new Mule(1.5, SURF, 1.25);
+    m.heading = (270 * Math.PI) / 180;
+    const walk = walker(w, [[-4, 0.5, 0], [-16, 0.5, 0]]);
+    let starts = 0, was = 0, backed = 0;
+    for (let t = 0; t < 16; t += DT) {
+      walk.step(DT);
+      const x = m.x, z = m.z;
+      m.step(DT, walk.you, w.solid, w.ground);
+      const v = m.tracks.speed;
+      if (v < 0 && was >= 0) starts++;
+      if (v < 0) backed += Math.hypot(m.x - x, m.z - z);
+      was = v;
+    }
+    // Out past the lander's legs (2.5 m and more) in one reverse, then round after you.
+    expect(backed).toBeGreaterThan(2.5);
+    expect(starts).toBeLessThanOrEqual(1);
+    expect(m.stuck).toBe(false);
+    expect(Math.hypot(m.x - walk.you.x, m.z - walk.you.z)).toBeLessThanOrEqual(G.muleFollow + 1.5);
+  });
+
+  // Review: a long reverse never takes it over a drop behind it. Your pit across the channel's west end, you beyond
+  // it: it backs toward the pit and stops at its rim (or goes round), never down into it.
+  it('reversing out of the channel toward a pit behind it, stops at the rim', () => {
+    const w = landing().box(-3, -2, -1, 2, 2);
+    const m = new Mule(1.5, SURF, 1.25);
+    m.heading = (270 * Math.PI) / 180;
+    let low = Infinity;
+    for (let t = 0; t < 30; t += DT) {
+      m.step(DT, { x: -9.5, y: SURF, z: 0.5 }, w.solid, w.ground);
+      low = Math.min(low, m.y);
+    }
+    expect(low).toBeGreaterThan(SURF - 0.1);
+  });
+
+  // Review: on open ground a turn refused by a boulder beside it is no narrow place. It backs up or takes a side way as
+  // before (df12678), and never reverses all the way to a waypoint behind it.
+  it('on open ground, a boulder blocking its turn round, does not reverse the long way to you', () => {
+    const w = new Site().machine(-1.7, -1.2, -1.3, -0.4, 1);
+    const m = new Mule(0, SURF, 0);
+    m.heading = Math.PI / 2;
+    let run = 0, most = 0;
+    for (let t = 0; t < 20; t += DT) {
+      const x = m.x, z = m.z;
+      m.step(DT, { x: 10, y: SURF, z: 0 }, w.solid, w.ground);
+      run = m.tracks.speed < 0 ? run + Math.hypot(m.x - x, m.z - z) : 0;
+      most = Math.max(most, run);
+    }
+    expect(most).toBeLessThanOrEqual(G.muleReverse);
+    expect(Math.hypot(m.x - 10, m.z)).toBeLessThanOrEqual(G.muleFollow + 1.5);
+  });
+
   // The channel by the lander and the builder, where you dig near your landing (2026-12-26): the mule started anywhere
   // in it (0.5 m apart, 8 headings), with and without your pit beside it, you standing at five places round the base.
   // Before: 48 runs of 1470 showed "Mule stuck" (24 for good), 69 took over 15 s. Causes: a waypoint (or you) behind it
@@ -303,11 +358,12 @@ describe('the mule where you really dig', () => {
           } else worst = Math.max(worst, r.reach);
         }
       }
-    // 2026-12-26: n 1470, stuck 2, far 1, slow 6, worst 26.9 s.
+    // 2026-12-26: n 1470, stuck 1, far 1, slow 9 (reversing out only where it truly cannot turn: 6 when it reversed
+    // after any refused turn, which changed following on open ground).
     expect(n).toBeGreaterThan(1400);
-    expect(stuck).toBeLessThanOrEqual(2);
+    expect(stuck).toBeLessThanOrEqual(1);
     expect(far).toBeLessThanOrEqual(1);
-    expect(slow).toBeLessThanOrEqual(8);
+    expect(slow).toBeLessThanOrEqual(10);
     expect(worst).toBeLessThanOrEqual(30);
     if (bad.length) console.log('channel sweep: never came', bad);
     for (const b of bad) expect(b).toMatch(/says true, with jets far false$/);
