@@ -1238,7 +1238,7 @@ function bars(s: ShipSpec): string {
 function hullPlate(b: Buyer, id: HullId): string {
   const H = HULLS[id], all = HULL_IDS.map((k) => herFrame(b.her, k)), f = herFrame(b.her, id), here = id === b.hull;
   const row = (name: string, of: 'hold' | 'tank' | 'places', text: string) => `<label>${name}<i><i style="width:${(100 * f[of]) / Math.max(...all.map((x) => x[of]))}%"></i></i><small>${text}</small></label>`;
-  const trade = !here && b.lender.signed && b.lender.holding({ kind: 'her' }) === 'owned' ? tradeIn(b.hull) : 0;
+  const trade = !here && b.lender.signed && b.lender.holding({ kind: 'her' }) === 'owned' ? tradeIn(b.hull, b.lender.herPaid) : 0;
   const worth = trade ? `<p>Yours counts ${credits(trade)}${trade > H.price ? `; buying, ${credits(trade - H.price)} back` : ''}</p>` : '';
   const strong = `<div class="strong">${row('Hold', 'hold', `${Math.round(f.hold / 1000)} t`)}${row('Tank', 'tank', `${Math.round(f.tank)} t`)}${row('Places', 'places', String(f.places))}</div>`;
   const terms = keyRows(termsOf(b, { kind: 'hull', id }), ['rent', 'lease to own', here ? 'buy her outright' : 'buy'], [' a trip', ` a trip × ${H.lease[1]}`, '']);

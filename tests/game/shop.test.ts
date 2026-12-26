@@ -323,11 +323,13 @@ describe('rent, lease to own or buy (leasing design)', () => {
   it('buying, takes half an owned one off the price, and pays back what is over it', () => {
     const b = buyerOf(1e6);
     b.lender.release({ kind: 'her' });
+    b.lender.herPaid = HULLS.standard.price;
     const up = hullOffer(b, 'freighter', 'owned');
     expect(up.cost).toBe(HULLS.freighter.price - HULLS.standard.price / 2);
     expect(up.buy()).toBe(true);
     expect([b.market.money, up.done]).toEqual([1e6 - up.cost!, `Freighter bought, yours counted for ${credits(HULLS.standard.price / 2)}`]);
     b.hull = 'carrier';
+    b.lender.herPaid = HULLS.carrier.price;
     b.market.money = 0;
     const down = hullOffer(b, 'standard', 'owned'), back = HULLS.carrier.price / 2 - HULLS.standard.price;
     expect([down.cost, down.why, down.buy(), b.hull, b.market.money]).toEqual([0, null, true, 'standard', back]);
@@ -382,6 +384,112 @@ describe('rent, lease to own or buy (leasing design)', () => {
     hullOffer(b, 'freighter', 'rented').buy();
     expect(b.lender.due).toBe(due);
     expect(b.lender.fees).toBe(HULLS.freighter.rent + T.lease.start.lander);
+  });
+  describe('a hull trades in for no more than was paid into it', () => {
+    /** One trip: billed, `money` to pay it with, and off again. */
+    const trip = (b: Buyer, money = 1e6) => {
+      b.lender.drawUp({ had: 0, room: 0, t: 0 }, 0);
+      const had = b.market.money;
+      b.market.money = money;
+      b.lender.pay(b.market);
+      b.market.money = had;
+      b.lender.undock();
+    };
+    /** cr paid to you on giving her up for a rented hull. */
+    const traded = (b: Buyer) => {
+      const had = b.market.money;
+      expect(hullOffer(b, b.hull === 'freighter' ? 'standard' : 'freighter', 'rented').buy()).toBe(true);
+      return b.market.money - had;
+    };
+    const half = (id: 'standard' | 'freighter' | 'carrier') => HULLS[id].price * T.lease.tradeIn;
+    const herShare = T.lease.start.her * T.lease.start.trips;
+
+    it('after the start’s lease, the mothership counts for what was paid on her, not for half her price', () => {
+      const b = buyerOf(0);
+      for (let i = 0; i < T.lease.start.trips; i++) trip(b);
+      expect([b.lender.holding({ kind: 'her' }), b.lender.herPaid]).toEqual(['owned', herShare]);
+      expect(herShare).toBeLessThan(half('standard'));
+      const o = hullOffer(b, 'freighter', 'owned');
+      expect(o.cost).toBe(HULLS.freighter.price - herShare);
+      const lease = hullOffer(b, 'freighter', 'leaseToOwn');
+      expect(lease.buy()).toBe(true);
+      expect([b.market.money, lease.done!.includes(`yours counted for ${credits(herShare)}`), b.lender.herPaid]).toEqual([herShare, true, 0]);
+    });
+    it('counts nothing for one rented, or leased and not yet paid off', () => {
+      const b = buyerOf(0);
+      trip(b);
+      expect(traded(b)).toBe(0);
+      trip(b);
+      expect([traded(b), b.lender.herPaid]).toEqual([0, 0]);
+    });
+    it('one bought outright counts half its price', () => {
+      const b = buyerOf(HULLS.freighter.price);
+      b.lender.take({ kind: 'shuttle', n: 9 }, 'Scout', 'rented', 1);
+      expect(hullOffer(b, 'freighter', 'owned').buy()).toBe(true);
+      expect([b.lender.herPaid, traded(b)]).toEqual([HULLS.freighter.price, half('freighter')]);
+    });
+    it('one bought with a trade-in counts no more than half its price, of what was paid after it', () => {
+      const b = buyerOf(1e6);
+      for (let i = 0; i < T.lease.start.trips; i++) trip(b);
+      expect(hullOffer(b, 'freighter', 'owned').buy()).toBe(true);
+      expect(b.lender.herPaid).toBe(HULLS.freighter.price - herShare);
+      expect(traded(b)).toBe(half('freighter'));
+    });
+    it('a lease to own paid off counts the fees paid, up to half the price', () => {
+      const b = buyerOf(0);
+      expect(hullOffer(b, 'freighter', 'leaseToOwn').buy()).toBe(true);
+      for (let i = 0; i < HULLS.freighter.lease[1]; i++) trip(b);
+      expect(b.lender.herPaid).toBe(HULLS.freighter.lease[0] * HULLS.freighter.lease[1]);
+      expect(traded(b)).toBe(half('freighter'));
+    });
+    it('a fee not paid counts for nothing until the debt it became is cleared', () => {
+      const b = buyerOf(0), fee = T.lease.start.her;
+      trip(b, 0);
+      for (let i = 1; i < T.lease.start.trips; i++) trip(b, b.lender.fees);
+      expect([b.lender.holding({ kind: 'her' }), b.lender.herPaid < herShare, b.lender.debt > 0]).toEqual(['owned', true, true]);
+      const before = b.lender.herPaid;
+      for (let i = 0; i < 50 && b.lender.debt > 0; i++) trip(b);
+      expect([b.lender.debt, b.lender.herPaid]).toEqual([0, before + fee]);
+    });
+    it('a missed fee paid by the cargo the lender takes counts too', () => {
+      const b = buyerOf(0), hold = new Cargo(Infinity);
+      trip(b, 0);
+      for (let i = 0; i < 400; i++) hold.add({ kind: 'ore', slot: 1 }, 1000);
+      b.lender.seize([hold], b.market, 0);
+      expect([b.lender.debt, b.lender.herPaid]).toEqual([0, T.lease.start.her]);
+    });
+    it('bought out, counts what the lease had paid and the price, and an open bill’s fee once it is paid', () => {
+      const b = buyerOf(HULLS.standard.price);
+      trip(b);
+      b.lender.drawUp({ had: 0, room: 0, t: 0 }, 0);
+      expect(termsOf(b, { kind: 'hull', id: 'standard' })[2]!.buy()).toBe(true);
+      b.market.money = 1e6;
+      b.lender.pay(b.market);
+      expect(b.lender.herPaid).toBe(2 * T.lease.start.her + HULLS.standard.price);
+      expect(traded(b)).toBe(half('standard'));
+    });
+    it('an old bill paid after she was swapped counts nothing for the new one', () => {
+      const b = buyerOf(0);
+      b.lender.drawUp({ had: 0, room: 0, t: 0 }, 0);
+      hullOffer(b, 'freighter', 'leaseToOwn').buy();
+      b.market.money = 1e6;
+      b.lender.pay(b.market);
+      expect(b.lender.herPaid).toBe(0);
+    });
+    it('is kept by a save; a journey saved without it reads as nothing paid', () => {
+      const j = newJourney();
+      j.lender.herPaid = 1234;
+      j.lender.drawUp({ had: 0, room: 0, t: 0 }, 0);
+      const back = decodeJourney(encodeJourney(j)).lender;
+      expect(back).toEqual(j.lender);
+      const o = JSON.parse(new TextDecoder().decode(encodeJourney(j)));
+      delete o.lender.herPaid;
+      delete o.lender.herOwed;
+      delete o.lender.bill.her;
+      const old = decodeJourney(new TextEncoder().encode(JSON.stringify(o))).lender;
+      expect([old.herPaid, old.herOwed, old.bill!.her]).toEqual([0, 0, 0]);
+      expect(() => decodeJourney(new TextEncoder().encode(JSON.stringify({ ...o, lender: { ...o.lender, herPaid: -1 } })))).toThrow('corrupt');
+    });
   });
   it('the bay shows three terms for a hull', () => {
     expect(termsOf(buyerOf(1e6), { kind: 'hull', id: 'carrier' }).map((o) => o?.name)).toEqual(['Carrier, rented', 'Carrier, leased to own', 'Carrier']);

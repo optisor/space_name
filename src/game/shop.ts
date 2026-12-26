@@ -119,15 +119,15 @@ export function buyOutOffer(b: Buyer, n: number): Offer {
 }
 /** Why she can be neither traded nor bought out yet: in no contract before the start is signed, she is not yet yours. */
 const SIGN_FIRST = 'Sign for her first: at your next docking';
-/** cr your owned mothership counts for when you take another. */
-export const tradeIn = (hull: HullId): number => Math.round(HULLS[hull].price * T.lease.tradeIn);
+/** cr your owned mothership counts for when you take another: a share of her price, never more than was paid into her. */
+export const tradeIn = (hull: HullId, paid: number): number => Math.min(Math.round(HULLS[hull].price * T.lease.tradeIn), Math.round(paid));
 /**
  * Her as another mothership (leasing design): rented, leased to own, or bought. Yours goes back: nothing paid on a
- * contract counts. An owned one trades in: off the price when buying, what is over it paid back; else paid to you. A
- * bill already drawn up keeps her old fee; the new one is on the next.
+ * contract counts. An owned one trades in (`tradeIn`): off the price when buying, what is over it paid back; else paid
+ * to you. A bill already drawn up keeps her old fee; the new one is on the next.
  */
 export function hullOffer(b: Buyer, id: HullId, how: Holding): Offer {
-  const H = HULLS[id], cur = b.hull, worth = b.lender.holding({ kind: 'her' }) === 'owned' ? tradeIn(cur) : 0;
+  const H = HULLS[id], cur = b.hull, worth = b.lender.holding({ kind: 'her' }) === 'owned' ? tradeIn(cur, b.lender.herPaid) : 0;
   const cost = how === 'owned' ? Math.max(0, H.price - worth) : how === 'rented' ? H.rent : H.lease[0];
   const back = how === 'owned' ? Math.max(0, worth - H.price) : worth;
   // Signing after a trade would lease her a second time.
@@ -141,6 +141,7 @@ export function hullOffer(b: Buyer, id: HullId, how: Holding): Offer {
       if (why !== null || (how === 'owned' && !b.market.pay(cost))) return false;
       b.lender.release({ kind: 'her' });
       if (how !== 'owned') b.lender.take({ kind: 'her' }, H.name, how, cost, how === 'leaseToOwn' ? H.lease[1] : 0);
+      b.lender.newHer(how === 'owned' ? cost : 0);
       b.market.money += back;
       b.hull = id;
       return true;
@@ -155,6 +156,7 @@ export function buyOutHerOffer(b: Buyer): Offer {
     buy() {
       if (why !== null || !b.market.pay(H.price)) return false;
       b.lender.release({ kind: 'her' });
+      b.lender.herPaid += H.price;
       return true;
     },
   };

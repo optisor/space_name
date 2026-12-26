@@ -19,9 +19,9 @@ export type LineKind = 'fee' | 'fuel' | 'tanks' | 'damage' | 'interest' | 'debt'
 export interface Line { kind: LineKind; text: string; cr: number }
 /**
  * The bill drawn up on docking. `fuel`: t her tank had as she docked, t there was room for, and t put in; `tanks`: lander
- * tanks bought; `paid`: cr paid toward it.
+ * tanks bought; `paid`: cr paid toward it; `her`: cr of her lease to own fee on it not paid yet.
  */
-export interface Bill { lines: Line[]; paid: number; fuel: { had: number; room: number; t: number }; tanks: number }
+export interface Bill { lines: Line[]; paid: number; fuel: { had: number; room: number; t: number }; tanks: number; her: number }
 
 /** kg of fuel in a lander tank: a basic lander's full tank. */
 export const TANK_KG = T.fuelMaker.tankKg;
@@ -57,6 +57,10 @@ export class Lender {
   charges: Line[] = [];
   /** kg of lander fuel in tanks aboard her. */
   landerKg = 0;
+  /** cr paid into the mothership you have, as a lease to own or her price: she trades in for no more. */
+  herPaid = 0;
+  /** cr of her lease to own fees left unpaid and now in the debt: paid into her once the debt is cleared. */
+  herOwed = 0;
   private next = 1;
 
   /** A new journey: her and the basic lander `landerN` leased to own, and tanks for the first trip. */
@@ -117,6 +121,13 @@ export class Lender {
     return true;
   }
 
+  /** She is another now, `paid` cr paid for her: nothing paid or owed on the one before counts. */
+  newHer(paid: number): void {
+    this.herPaid = paid;
+    this.herOwed = 0;
+    if (this.bill) this.bill.her = 0;
+  }
+
   /** cr the fees of one trip come to. */
   get fees(): number {
     return this.contracts.reduce((s, k) => s + k.parts.reduce((t, p) => t + p.fee, 0), 0);
@@ -130,6 +141,7 @@ export class Lender {
   drawUp(fuel: { had: number; room: number; t: number }, tanks: number): string[] {
     const lines: Line[] = [], owned: string[] = [];
     for (const k of this.contracts) for (const p of k.parts) lines.push({ kind: 'fee', text: k.how === 'rented' ? `${p.name}, rented` : `${p.name}, trip ${k.of - k.left + 1} of ${k.of}`, cr: p.fee });
+    const her = this.contracts.filter((k) => k.how === 'leaseToOwn').flatMap((k) => k.parts).reduce((s, p) => s + (p.craft.kind === 'her' ? p.fee : 0), 0);
     for (const k of this.contracts) if (k.how === 'leaseToOwn' && --k.left <= 0) owned.push(...k.parts.map((p) => p.name));
     this.contracts = this.contracts.filter((k) => k.how === 'rented' || k.left > 0);
     lines.push(...this.charges);
@@ -139,7 +151,7 @@ export class Lender {
       if (interest > 0) lines.push({ kind: 'interest', text: `Interest on ${credits(this.debt)}`, cr: interest });
       lines.push({ kind: 'debt', text: `Toward the debt of ${credits(this.debt)}`, cr: this.asked() });
     }
-    this.bill = { lines, paid: 0, fuel: { ...fuel, t: 0 }, tanks: 0 };
+    this.bill = { lines, paid: 0, fuel: { ...fuel, t: 0 }, tanks: 0, her };
     this.away = false;
     this.setFuel(fuel.t);
     this.setTanks(tanks);
@@ -193,11 +205,14 @@ export class Lender {
     return left < SPARE ? 0 : left;
   }
 
-  /** Pays what money there is toward the bill; returns cr paid. */
+  /** Pays what money there is toward the bill, her fee first; returns cr paid. */
   pay(market: Market): number {
     const cr = Math.min(this.due, market.money);
     if (!(cr > 0) || !market.pay(cr)) return 0;
-    this.bill!.paid += cr;
+    const b = this.bill!, her = Math.min(cr, b.her);
+    b.paid += cr;
+    b.her -= her;
+    this.herPaid += her;
     return cr;
   }
 
@@ -233,10 +248,7 @@ export class Lender {
     }
     market.money += Math.max(0, cr - this.debt);
     this.debt = Math.max(0, this.debt - cr);
-    if (this.debt < SPARE) {
-      this.debt = 0;
-      this.misses = 0;
-    }
+    if (this.debt < SPARE) this.clear();
     return cr;
   }
 
@@ -254,17 +266,27 @@ export class Lender {
       this.misses++;
       this.seizeNext = true;
     } else this.misses = 0;
+    // Her fee still unpaid went into the debt; what was written off under 1 cr counts as paid.
+    if (missed) this.herOwed += b.her;
+    else this.herPaid += b.her;
     if (this.debt < SPARE) {
-      this.debt = 0;
-      this.misses = 0;
+      this.clear();
       this.seizeNext = false;
     }
     return missed;
   }
 
+  /** The debt is gone, and with it what was owed on her. */
+  private clear(): void {
+    this.debt = 0;
+    this.misses = 0;
+    this.herPaid += this.herOwed;
+    this.herOwed = 0;
+  }
+
   toJSON(): unknown {
-    const { contracts, debt, misses, bill, away, near, signed, seizeNext, charges, landerKg, next } = this;
-    return { contracts, debt, misses, bill, away, near, signed, seizeNext, charges, landerKg, next };
+    const { contracts, debt, misses, bill, away, near, signed, seizeNext, charges, landerKg, herPaid, herOwed, next } = this;
+    return { contracts, debt, misses, bill, away, near, signed, seizeNext, charges, landerKg, herPaid, herOwed, next };
   }
 
   static fromJSON(j: unknown): Lender {
@@ -321,11 +343,13 @@ export class Lender {
     l.seizeNext = yes(o.seizeNext);
     l.charges = list(o.charges).map(line);
     l.landerKg = cr(o.landerKg);
+    l.herPaid = cr(o.herPaid ?? 0);
+    l.herOwed = cr(o.herOwed ?? 0);
     l.next = whole(o.next);
     if (o.bill !== null) {
-      const b = o.bill as { lines?: unknown; paid?: unknown; fuel?: { had?: unknown; room?: unknown; t?: unknown }; tanks?: unknown } | null;
+      const b = o.bill as { lines?: unknown; paid?: unknown; fuel?: { had?: unknown; room?: unknown; t?: unknown }; tanks?: unknown; her?: unknown } | null;
       if (!b || !b.fuel) throw bad();
-      l.bill = { lines: list(b.lines).map(line), paid: cr(b.paid), fuel: { had: cr(b.fuel.had), room: cr(b.fuel.room), t: cr(b.fuel.t) }, tanks: whole(b.tanks) };
+      l.bill = { lines: list(b.lines).map(line), paid: cr(b.paid), fuel: { had: cr(b.fuel.had), room: cr(b.fuel.room), t: cr(b.fuel.t) }, tanks: whole(b.tanks), her: cr(b.her ?? 0) };
     }
     if (l.contracts.some((k) => k.id >= l.next)) throw bad();
     return l;
