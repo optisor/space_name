@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_ARMS, NO_KIT, NO_STEPS } from '../../src/data/prices';
+import { HER_PART_IDS, HER_PARTS, NO_ARMS, NO_KIT, NO_STEPS } from '../../src/data/prices';
 import { RESOURCES } from '../../src/data/resources';
 import { HULL_IDS, HULLS, SHIP_IDS, SHIPS, type HullId } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
@@ -8,8 +8,7 @@ import { Fleet } from '../../src/game/fleet';
 import { Lender, type Craft } from '../../src/game/lender';
 import { Market } from '../../src/game/market';
 import { STORE_ORES } from '../../src/game/oreNames';
-import { handBackOffer, hullOffer, leaseOffer, type Buyer } from '../../src/game/shop';
-import { waresIn } from '../../src/game/trade';
+import { handBackOffer, hullOffer, leaseOffer, tradeIn, type Buyer } from '../../src/game/shop';
 import { bodyOf, makeBodies } from '../../src/space/system';
 import { trip } from '../space/pilot';
 
@@ -30,15 +29,12 @@ function flights(): { min: number; fuel: number } {
   return { min: median(mins), fuel: median(fuel) };
 }
 
-/** cr `kg` of ore in the play's mix brings, sold at once, the median over the real months. */
+/** cr `kg` of ore in the play's mix brings, sold at once: for each tier the median over its ores (no exotic one), the median over the real months. */
 function worth(kg: number): number {
-  const slots = [0, 1, 2].map((t) => STORE_ORES.findIndex((id) => RESOURCES[id]?.tier === t && !RESOURCES[id].exotic) + 1), out: number[] = [];
+  const tiers = [0, 1, 2].map((t) => STORE_ORES.flatMap((id, i) => (RESOURCES[id]?.tier === t && !RESOURCES[id].exotic ? [i + 1] : []))), out: number[] = [];
   for (let month = 0; month < 1; month += 0.05) {
-    const c = new Cargo(Infinity);
-    slots.forEach((slot, t) => {
-      for (let k = 0; k < Math.round((kg * P.mix[t]) / 1000); k++) c.add({ kind: 'ore', slot }, 1000);
-    });
-    out.push(waresIn([c], Market.begin(month), 0).reduce((s, w) => s + w.all, 0));
+    const m = Market.begin(month);
+    out.push(tiers.reduce((sum, slots, t) => sum + median(slots.map((slot) => m.quote({ kind: 'ore', slot }, Math.round((kg * P.mix[t]) / 1000) * 1000, 0, STORE_ORES))), 0));
   }
   return median(out);
 }
@@ -67,13 +63,18 @@ describe('the lease’s prices against earnings per trip (leasing design, "Price
     expect(HULLS.freighter.price).toBeGreaterThan(HULLS.standard.price);
     expect(HULLS.carrier.price).toBeGreaterThan(HULLS.freighter.price);
   });
+  it('her steps rise within each kind, and no kind’s steps together cost more than a mothership', () => {
+    for (const id of HER_PART_IDS) {
+      const c = HER_PARTS[id].cost;
+      for (let i = 1; i < c.length; i++) expect(c[i], id).toBeGreaterThan(c[i - 1]);
+      // The cheapest hull is the one to hold them to.
+      expect(c.reduce((s, x) => s + x, 0), id).toBeLessThanOrEqual(Math.min(...Object.values(HULLS).map((h) => h.price)));
+    }
+  });
   it('renting a hauler for one trip pays for itself only on a big haul', () => {
     const base = worth(loadKg(SHIPS.basic.holdKg)), half = worth(loadKg(SHIPS.hauler.holdKg / 2)) - base, full = worth(loadKg(SHIPS.hauler.holdKg)) - base;
     expect(SHIPS.hauler.rent).toBeGreaterThan(half);
     expect(SHIPS.hauler.rent).toBeLessThan(full);
-  });
-  it('a lease to own costs more than buying, for every craft', () => {
-    for (const s of [...Object.values(SHIPS), ...Object.values(HULLS)]) expect(s.lease[0] * s.lease[1]).toBeGreaterThan(s.price);
   });
 });
 
@@ -103,7 +104,10 @@ describe('leasing to own and giving it back loses money', () => {
     expect(hullOffer(b, id, 'leaseToOwn').buy()).toBe(true);
     payOff(b, { kind: 'her' });
     expect(hullOffer(b, other, 'rented').buy()).toBe(true);
-    expect(b.market.money).toBeLessThan(MONEY);
+    // The loss is the whole lease less the trade-in.
+    const total = HULLS[id].lease[0] * HULLS[id].lease[1], back = tradeIn(id, total);
+    expect(back).toBeLessThan(total);
+    expect(b.market.money).toBeCloseTo(MONEY - total + back, 6);
   });
   it.each(SHIP_IDS)('the %s: leased to own, paid off; there is nothing to hand back for money', (id) => {
     const b = buyer(MONEY);
@@ -111,7 +115,7 @@ describe('leasing to own and giving it back loses money', () => {
     const n = b.fleet.list.at(-1)!.n;
     payOff(b, { kind: 'shuttle', n });
     expect(handBackOffer(b, n).buy()).toBe(false);
-    expect(b.market.money).toBeLessThan(MONEY);
+    expect(b.market.money).toBeCloseTo(MONEY - SHIPS[id].lease[0] * SHIPS[id].lease[1], 6);
   });
   it('a lease to own comes to 1.3 times the price, and a rent is under a lease’s fee a trip, for every craft', () => {
     for (const s of [...Object.values(SHIPS), ...Object.values(HULLS)]) {

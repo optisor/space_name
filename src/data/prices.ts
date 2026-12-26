@@ -48,13 +48,13 @@ export const whiteArm = (s: Readonly<ArmStep>): boolean => s.next > 0 && s.speed
 
 /** What can be bettered on the mothership, in steps (ships and money design, "The mothership"). */
 export type HerPart = 'hold' | 'tank' | 'engine' | 'bay' | 'autopilot';
-// Scaled with the basic lander’s price, 1,500 to 2,000, to the hundred (balance, 2026-12-26).
+// Scaled with her own price, 40,000 to 24,000 (balance, 2026-12-26).
 export const HER_PARTS: Readonly<Record<HerPart, { name: string; about: string; cost: readonly number[] }>> = {
-  hold: { name: 'Her hold', about: '200 t more', cost: [3300, 8000, 16_000] },
-  tank: { name: 'Her tank', about: '25% more fuel', cost: [2700, 6700, 13_300] },
-  engine: { name: 'Her engine', about: '20% more push', cost: [2700, 6700, 13_300] },
-  bay: { name: 'Her bay', about: 'Room for one more shuttle', cost: [1300, 3300, 6700] },
-  autopilot: { name: 'Her autopilot', about: 'Flies her trips by herself', cost: [16_000] },
+  hold: { name: 'Her hold', about: '200 t more', cost: [1500, 3600, 7200] },
+  tank: { name: 'Her tank', about: '25% more fuel', cost: [1200, 3000, 6000] },
+  engine: { name: 'Her engine', about: '20% more push', cost: [1200, 3000, 6000] },
+  bay: { name: 'Her bay', about: 'Room for one more shuttle', cost: [600, 1500, 3000] },
+  autopilot: { name: 'Her autopilot', about: 'Flies her trips by herself', cost: [7200] },
 };
 export const HER_PART_IDS = Object.keys(HER_PARTS) as HerPart[];
 export type HerSteps = Record<HerPart, number>;

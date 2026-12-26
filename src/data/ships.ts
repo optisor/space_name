@@ -61,11 +61,11 @@ const D = Math.SQRT1_2;
 const pods = (r: number, [y0, y1, w]: [number, number, number]) => ([[1, 1], [-1, 1], [-1, -1], [1, -1]] as const).map(([x, z]) => [x * r * D, z * r * D, y0, y1, w] as const);
 
 /**
- * Prices (balance, 2026-12-26; tests/game/leaseBalance.test.ts), from a trip that brings 1,120 cr and leaves 400 cr after
- * fuel, tanks and the start’s fee. The basic lander is 5 such trips, rounded; the others keep their ratios to it (5/3,
- * 8/3, 4). Rent is 7.6% of the price for every craft: the hauler’s lies between what 180 t and 360 t a trip bring over
- * the basic’s 120 t (529 and 2,003 cr) and, for every craft,
- * under a lease’s fee a trip (the bigger hulls’ is the least, 8.7% of price). A lease to own is 1.3 × the price, over 10 trips.
+ * Prices (balance, 2026-12-26; tests/game/leaseBalance.test.ts), from a trip that brings 1,067 cr and leaves 377 cr after
+ * fuel, tanks and the start’s fee. The basic lander is about 5 such trips; the others keep their ratios to it (5/3,
+ * 8/3, 4). Every craft rents at the hauler’s share
+ * of its price, to the ten: 7.5 to 7.6%. The hauler’s 610 cr lies between what 180 t and 360 t a trip bring over
+ * the basic’s 120 t (505 and 1,910 cr), and each rent is under that craft’s lease fee a trip. A lease to own is 1.3 × the price, over 10 trips.
  */
 export const SHIPS = {
   basic: {
