@@ -152,7 +152,7 @@ describe('the mothership made better', () => {
     expect(HER_PARTS.autopilot.cost).toEqual([12_000]);
     expect(herFrame({ ...NO_STEPS(), autopilot: 1 }).autopilot).toBe(true);
   });
-  it('flies as it was made: more push, burning more for it, and a full bigger tank at the dock', () => {
+  it('flies as it was made: more push, burning more for it, and keeps what is in her tank when she is made another', () => {
     const y = new Voyage([], () => 100), z = new Voyage([], () => 100, 0, HER_MOST), go = { engine: true, pitch: 0, yaw: 0, roll: 0, side: 0, up: 0, back: false };
     expect(z.fuel).toBe(HER_MOST.tank);
     expect(z.reach).toBeGreaterThan(y.reach);
@@ -169,5 +169,8 @@ describe('the mothership made better', () => {
     const back = new Voyage([], () => 0, 0, HER_MOST);
     back.fit(herFrame(NO_STEPS()));
     expect(back.fuel).toBe(T.voyage.fuel);
+    back.fuel = 100;
+    back.fit(HER_MOST);
+    expect(back.fuel).toBe(100);
   });
 });

@@ -123,7 +123,7 @@ describe('the mothership under way', () => {
     y.back();
     expect([y.mode, y.at.id, y.fuel]).toEqual(['orbit', 'ice-1005', 500]);
   });
-  it('docks by herself, full again; the tug brings her there from anywhere in 20 minutes, even off a way that ends on a world', () => {
+  it('docks by herself, the tank as it was; the tug brings her there from anywhere in 20 minutes, even off a way that ends on a world', () => {
     const y = new Voyage([], () => 0);
     y.leave();
     y.fuel = 100;
@@ -131,7 +131,7 @@ describe('the mothership under way', () => {
     run(y, 1);
     near(y, 'station', 10, 0.05);
     run(y, 20);
-    expect([y.mode, y.fuel]).toEqual(['dock', V.fuel]);
+    expect([y.mode, y.fuel]).toEqual(['dock', 100]);
     y.leave();
     near(y, 'moon-1001', 200, 0);
     y.p.x += 60;
@@ -143,7 +143,7 @@ describe('the mothership under way', () => {
       y.warp = 16;
       y.step(0.05, NO_HANDS);
     }
-    expect([y.mode, y.at.id, y.fuel, y.tug]).toEqual(['dock', 'station', V.fuel, null]);
+    expect([y.mode, y.at.id, y.fuel, y.tug]).toEqual(['dock', 'station', 0, null]);
     expect(y.time - t0).toBeCloseTo(V.tug, -1);
   });
   it('runs the clock faster only while she drifts, and back to normal before she must brake', () => {

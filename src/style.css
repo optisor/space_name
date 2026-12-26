@@ -60,6 +60,11 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .bill-lines svg { flex: none; width: 40px; height: 40px; }
 #menu .bill-lines span { flex: 1; }
 #menu .bill-lines b { white-space: nowrap; text-align: right; }
+#menu .bill-ask { display: flex; align-items: center; gap: 12px; padding: 4px 0; font-size: 14px; }
+#menu .bill-ask svg { flex: none; width: 40px; height: 40px; }
+#menu .bill-ask span { flex: 1; }
+#menu .bill-ask button { flex: none; width: 36px; margin: 0; }
+#menu .bill-ask b { min-width: 110px; text-align: center; }
 #menu .bill-sum { font-size: 18px; }
 #menu .bill-sum span { margin-left: 8px; font-size: 13px; }
 #menu .bill .her-does small { display: block; }

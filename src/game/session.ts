@@ -1013,7 +1013,7 @@ export class GameSession {
       this.end(LENDER_TOOK);
       return '';
     }
-    y.fuel += d.fuel;
+    y.fuel = Math.min(y.frame.tank, y.fuel + d.fuel);
     this.saveNow();
     return d.notes.join(' · ');
   }
@@ -1034,8 +1034,13 @@ export class GameSession {
   billWorth(): number {
     return this.market.worthOf([this.station, this.stores, this.lander.hold], this.mothership.time, STORE_ORES);
   }
-  /** Task 7. */
-  billFuel(_t: number): void {}
+  /** Asks the station for `t` of fuel, on top of what she had on docking; only while the bill is unpaid. */
+  billFuel(t: number): void {
+    const b = this.lender.bill;
+    if (!b || b.paid > 0) return;
+    this.voyage.fuel = Math.min(this.voyage.frame.tank, b.fuel.had + this.lender.setFuel(t));
+    this.saveNow();
+  }
   /** Task 8. */
   billTanks(_n: number): void {}
   /** What lies at the station. */
@@ -1251,6 +1256,15 @@ export class GameSession {
     const f = herFrame(this.her);
     this.stores.limitKg = Math.max(f.hold, this.stores.kg());
     this.voyage.fit(f);
+    // A bigger tank bought while the bill is open is filled on it too.
+    const b = this.lender.bill;
+    if (b && b.paid === 0) {
+      const room = Math.max(0, f.tank - b.fuel.had);
+      if (room !== b.fuel.room) {
+        b.fuel.room = room;
+        this.billFuel(room);
+      }
+    }
     this.packsStale = true;
     const n = this.fleet.list.length;
     if (n > this.ships) this.memory.add('did.ship', n - this.ships, this.time);

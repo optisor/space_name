@@ -86,10 +86,11 @@ export class Voyage {
     this.rest();
   }
 
-  /** She was made better at the station: a bigger tank is full. */
+  /** She was made better at the station, or is another: her tank keeps what it has, no more than it takes. */
   fit(frame: HerFrame): void {
     this.frame = frame;
-    if (this.mode === 'dock') this.fuel = this.safe.fuel = frame.tank;
+    this.fuel = Math.min(this.fuel, frame.tank);
+    if (this.mode === 'dock') this.safe.fuel = this.fuel;
   }
 
   get station(): Body {
@@ -111,7 +112,6 @@ export class Voyage {
     this.at = bodyOf(this.bodies, id) ?? this.station;
     this.mode = this.at.R ? 'orbit' : 'dock';
     this.target = this.at.R ? this.station : this.target === this.at ? bodyOf(this.bodies, 'moon-1001')! : this.target;
-    if (!this.at.R) this.fuel = this.frame.tank;
     this.tug = null;
     this.safe = { at: this.at.id, fuel: this.fuel };
     this.rest();

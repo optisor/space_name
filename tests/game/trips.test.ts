@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { herFrame, NO_STEPS } from '../../src/data/prices';
 import { TUNING as T } from '../../src/data/tuning';
 import { Cargo } from '../../src/game/cargo';
 import { Fleet } from '../../src/game/fleet';
@@ -67,6 +68,24 @@ describe('a trip ends at the dock', () => {
     l.contracts[0].left = 1;
     l.undock();
     expect(dockFromTrip(w)!.notes).toContain('The mothership and Basic lander are yours now');
+  });
+});
+
+describe('her tank on the bill', () => {
+  it('fills her tank on docking and puts it on the bill; you can ask for less, down to what she came with', () => {
+    const w = world(new Lender());
+    w.her.fuel = 500;
+    w.lender.away = true;
+    const d = dockFromTrip(w)!;
+    expect(d.fuel).toBe(200);
+    expect(w.lender.bill!.lines.find((l) => l.kind === 'fuel')).toEqual({ kind: 'fuel', text: '200 t of fuel for her tank', cr: Math.round(200 * T.lease.fuel) });
+    expect(w.lender.setFuel(50)).toBe(50);
+  });
+  it('a tow home is free; the fuel put in at the dock is not', () => {
+    const w = world(new Lender());
+    w.her.fuel = 0;
+    w.lender.away = true;
+    expect(dockFromTrip(w)!.fuel).toBe(700);
   });
 });
 
@@ -154,6 +173,53 @@ describe('the session’s trips', () => {
     tugHome();
     expect(s.docked()).toContain('The bill: ');
     expect(s.docked()).toBe('');
+  });
+
+  /** A trip home by the tug with `had` t left in her tank. */
+  const home = (had: number) => {
+    const t = session();
+    t.off();
+    t.farOff();
+    t.y.fuel = had;
+    t.tugHome();
+    return t;
+  };
+
+  it('bills from the fuel she really arrived with, and fills her to her tank', () => {
+    const { s, y } = home(100);
+    expect(y.fuel).toBe(100);
+    s.docked();
+    expect(s.lender.bill!.fuel).toEqual({ had: 100, room: 600, t: 600 });
+    expect(y.fuel).toBe(700);
+  });
+
+  it('never fills her above her tank, and never takes back what she came with', () => {
+    const { s, y } = home(100);
+    s.docked();
+    s.billFuel(50);
+    expect(y.fuel).toBe(150);
+    s.billFuel(-5);
+    expect(y.fuel).toBe(100);
+    // Even a bill that thinks there is more room than there is.
+    s.lender.bill!.fuel.room = 900;
+    s.billFuel(900);
+    expect(y.fuel).toBe(700);
+    s.lender.pay({ money: 1e9, pay: () => true } as unknown as Market);
+    s.billFuel(0);
+    expect(y.fuel).toBe(700);
+  });
+
+  it('fills a bigger tank bought while the bill is open; another purchase leaves what you asked for', () => {
+    const { s, y } = home(100);
+    s.docked();
+    Object.assign(s, { her: NO_STEPS(), ships: 1, refit: () => {} });
+    s.billFuel(50);
+    s.bought();
+    expect([y.fuel, s.lender.bill!.fuel.t]).toEqual([150, 50]);
+    s.her.tank = 1;
+    s.bought();
+    const tank = herFrame(s.her).tank;
+    expect([y.fuel, s.lender.bill!.fuel.room, s.lender.bill!.fuel.t]).toEqual([tank, tank - 100, tank - 100]);
   });
 
   it('draws no bill on a visit to the station that is no docking, as after a night’s sleep', () => {

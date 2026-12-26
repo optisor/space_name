@@ -123,7 +123,7 @@ try {
     voyage: () => session.mothership, cargo: () => session.loads.stores.kg() / 1000, save: () => session.saveNow(),
     shuttle: () => session.fleet.flying,
     bill: () => billLine(session.lender, false),
-    arrived: (at, how) => (at.R ? void mothership(at.type === 'asteroid' ? 'She lies still beside the asteroid' : `She circles ${at.name}`) : station(how === 'tug' ? 'The tug brought her home. The tank is full' : 'The tank is full again')),
+    arrived: (at, how) => (at.R ? void mothership(at.type === 'asteroid' ? 'She lies still beside the asteroid' : `She circles ${at.name}`) : station(how === 'tug' ? 'The tug brought her home' : '')),
     lost, pause: () => {
       space?.hold(true);
       pauseMenu.open();

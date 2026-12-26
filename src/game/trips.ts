@@ -44,7 +44,8 @@ export function dockFromTrip(w: TripWorld): Docked | null {
     l.away = false;
     return { notes, fuel: 0, lost: true };
   }
-  const fresh = !l.signed, owned = l.drawUp({ had: w.her.fuel, room: 0, t: 0 }, 0);
+  // The station fills her on docking and puts it on the bill.
+  const room = Math.max(0, w.her.tank - w.her.fuel), fresh = !l.signed, owned = l.drawUp({ had: w.her.fuel, room, t: room }, 0);
   if (fresh) {
     l.sign(firstLander(w.fleet));
     notes.push(SIGNED);

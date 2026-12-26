@@ -47,6 +47,13 @@ export class BillScreen {
       <button type="button" class="link" data-back>Back</button></div>`;
     root.hidden = false;
     root.classList.add('clear');
+    // Not a label: a click beside the buttons would press the first of them.
+    this.q('[data-asks]').innerHTML = `<div class="bill-ask">${LINE_PICTURES.fuel}<span>Her fuel</span><button type="button" data-fuel="-1">−</button><b data-is="fuel"></b><button type="button" data-fuel="1">+</button></div>`;
+    for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-fuel]')) btn.onclick = () => {
+      // In tenths of her tank; the lender keeps it between none and the room there was.
+      host.fuel(Math.round(host.lender.bill!.fuel.t + Number(btn.dataset.fuel) * 0.1 * host.her().tank));
+      this.draw();
+    };
     this.q('[data-pay]').onclick = () => this.said(host.pay(false));
     this.q('[data-sell]').onclick = () => this.said(host.pay(true));
     this.q('[data-go]').onclick = () => this.onGo();
@@ -71,6 +78,9 @@ export class BillScreen {
     this.q('[data-is="due"]').textContent = due > 0 ? `Due: ${credits(due)}` : 'Paid';
     this.q('[data-is="debt"]').textContent = l.debt > 0 ? `Debt besides: ${credits(l.debt)}` : '';
     this.q('[data-is="worth"]').textContent = worth > 0 ? `Your cargo would bring ${credits(worth)}` : 'No cargo the station buys';
+    const b = l.bill;
+    this.q('[data-is="fuel"]').textContent = b ? `${Math.round(b.fuel.t)} t of ${Math.round(b.fuel.room)}` : '';
+    for (const btn of this.root.querySelectorAll<HTMLButtonElement>('[data-fuel]')) btn.disabled = !b || b.paid > 0;
     this.q<HTMLButtonElement>('[data-pay]').disabled = !(due > 0 && market.money > 0);
     this.q<HTMLButtonElement>('[data-sell]').disabled = !(due > 0 && worth > 0);
     const go = this.q<HTMLButtonElement>('[data-go]');

@@ -61,6 +61,26 @@ describe('the bill screen', () => {
     expect(go).toHaveBeenCalled();
   });
 
+  it('asks less or more of her fuel in tenths of the tank, before paying', () => {
+    const lender = new Lender(), market = new Market(0), fuel = vi.fn((t: number) => lender.setFuel(t));
+    lender.away = true;
+    lender.drawUp({ had: 100, room: 600, t: 600 }, 0);
+    new BillScreen(root, { lender, market, her: () => ({ fuel: 700, tank: 700 }), worth: () => 0, pay: () => '', fuel, tanks: vi.fn() });
+    root.querySelector<HTMLButtonElement>('[data-fuel="-1"]')!.click();
+    expect(fuel).toHaveBeenCalledWith(530);
+    expect(root.querySelector('[data-is="fuel"]')!.textContent).toBe('530 t of 600');
+    // A click beside the buttons asks for nothing.
+    root.querySelector<HTMLElement>('[data-is="fuel"]')!.click();
+    expect(fuel).toHaveBeenCalledTimes(1);
+    root.querySelector<HTMLButtonElement>('[data-fuel="1"]')!.click();
+    expect(fuel).toHaveBeenLastCalledWith(600);
+    lender.bill!.paid = 1;
+    market.money = 0;
+    root.querySelector<HTMLButtonElement>('[data-pay]')!.disabled = false;
+    root.querySelector<HTMLButtonElement>('[data-pay]')!.click();
+    expect([...root.querySelectorAll<HTMLButtonElement>('[data-fuel]')].map((b) => b.disabled)).toEqual([true, true]);
+  });
+
   it('Back goes back', () => {
     const { q, back } = open(0, 0);
     q('[data-back]').click();
