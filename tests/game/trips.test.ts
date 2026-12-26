@@ -10,7 +10,7 @@ import { Fleet } from '../../src/game/fleet';
 import { Laws } from '../../src/game/laws';
 import { Market } from '../../src/game/market';
 import { Memory } from '../../src/game/memory';
-import { Office, OUT_OF_MONEY, packRent, TANK_KG } from '../../src/game/office';
+import { cheapestLander, Office, OUT_OF_MONEY, packRent, TANK_KG } from '../../src/game/office';
 import { GameSession } from '../../src/game/session';
 import { shipOffer } from '../../src/game/shop';
 import { ShipState } from '../../src/game/shipState';
@@ -370,6 +370,62 @@ describe('the shuttle’s fuel on a planet', () => {
     expect(s.end).not.toHaveBeenCalled();
     expect([s.ship.fuel, s.office.landerKg]).toEqual([1, TANK_KG]);
   });
+  /** What a crash on a planet touches, with `money`. */
+  const crashing = (money: number) => {
+    const { s } = session();
+    Object.assign(s, {
+      flying: { flight: { x: 0, y: 0, z: 0, yaw: 0 }, callNext: () => {} }, flyGround: () => 0, lander: { hold: new Cargo(Infinity), locker: new Cargo(Infinity) },
+      groundWork: { thrownOut: () => {} }, base: { setWrecks: () => {}, setLander: () => {}, setPort: () => {} }, crew: { left: 2 },
+      showAboard: () => {}, followShape: () => {}, end: vi.fn(),
+    });
+    s.market.money = money;
+    return s;
+  };
+  const crash = (s: GameSession) => (s as unknown as { crash(deadly: boolean): void }).crash(false);
+
+  it('with no other lander, the office rents the cheapest for the rest of the trip, its rent paid now', () => {
+    const s = crashing(1000), rent = SHIPS[cheapestLander()].rent;
+    crash(s);
+    expect(s.end).not.toHaveBeenCalled();
+    const now = s.fleet.flying;
+    expect([now.id, now.wrecked, s.office.isRented(now.n), s.market.money]).toEqual([cheapestLander(), false, true, 1000 - rent]);
+  });
+
+  it('pays what money does not cover of that rent with ore from her stores', () => {
+    const s = crashing(100), rent = SHIPS[cheapestLander()].rent;
+    for (let i = 0; i < 1000; i++) s.stores.add({ kind: 'ore', slot: 1 }, 1000);
+    const kg = s.stores.kg();
+    crash(s);
+    expect(s.end).not.toHaveBeenCalled();
+    expect(s.stores.kg()).toBeLessThan(kg);
+    expect(s.onMessage).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`rented from the flight office for ${credits(rent)}, .+ of it from ore sold$`)), true);
+  });
+
+  it('docked after that, only the lander sent is left to choose: the wrecked rental went back', () => {
+    const s = crashing(1000);
+    s.office.undock();
+    s.office.near = false;
+    crash(s);
+    const n = s.fleet.flying.n;
+    expect(s.fleet.list.map((x) => x.n)).toEqual([1, n]);
+    s.market.money = 1e6;
+    s.docked();
+    expect([s.fleet.list.map((x) => x.n), s.office.rented, s.fleet.flying.n]).toEqual([[n], [n], n]);
+  });
+
+  it('flies another lander that is there, for nothing', () => {
+    const s = crashing(0);
+    s.fleet.buy('scout', 9, Object.assign(new Market(0), { money: 1e6 }));
+    crash(s);
+    expect([s.fleet.flying.id, s.fleet.list.length]).toEqual(['scout', 2]);
+    expect(s.end).not.toHaveBeenCalled();
+  });
+
+  it('with no money and nothing to sell for the rent, the journey ends', () => {
+    const s = crashing(0);
+    crash(s);
+    expect(s.end).toHaveBeenCalledWith('No lander is left, and there is not the money to rent one.');
+  });
 });
 
 /** A session at the station with what choosing, buying and giving back shuttles touch; the flight not yet paid. */
@@ -500,17 +556,6 @@ describe('the session’s damage to a rented ship', () => {
     expect([s.office.landerKg, s.office.tanks]).toEqual([(T.office.keepTanks - 1) * TANK_KG, 1]);
   });
 
-  it('ends the journey when only a rented wreck is left to bring back and there is no money for a new one', () => {
-    const { s, x } = renting();
-    s.market.money = SHIPS.basic.price - 1;
-    s.fleet.list.splice(0, 1);
-    s.office.goBack(1);
-    // A basic one, whose wreck would be the cheaper thing to bring back.
-    s.fleet.list[0].id = 'basic';
-    x.crash(false);
-    expect(s.end).toHaveBeenCalled();
-    expect(s.market.money).toBe(SHIPS.basic.price - 1);
-  });
 });
 
 describe('another mothership', () => {

@@ -132,7 +132,7 @@ import { newJourney } from './joinGames';
 import { gather, stepLaunchers, type Orbits } from './launcher';
 import { Surveys } from './groundSurvey';
 import { Laws } from './laws';
-import { cannotFly, OUT_OF_MONEY, Office, TANK_KG, type FlightNow } from './office';
+import { cannotFly, cheapestLander, OUT_OF_MONEY, Office, rescue, TANK_KG, type FlightNow } from './office';
 import { eat, isFed, StationLife } from './stationLife';
 import { dockFromTrip, legCharge, wreckCharge } from './trips';
 import type { Grade } from '../data/surveyKinds';
@@ -149,7 +149,7 @@ import { ShipState, type Mark } from './shipState';
 import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId } from '../data/prices';
 import { HULLS, partCost, SHIPS, shipSpec, tankKg as shipTankKg, type HullId } from '../data/ships';
 import { ShuttlePilot, type PilotMode } from './shuttlePilot';
-import { Fleet, type Shuttle } from './fleet';
+import { Fleet } from './fleet';
 import type { Buyer } from './shop';
 import { credits, raise } from './trade';
 import { Flying, type FlightView, type FlyingHost } from './flying';
@@ -313,7 +313,7 @@ const NO_NAME = (): string => '';
 const NO_WEATHER = newWeatherNow();
 /** The most blocks and lumps a wreck throws about; the rest stay in it (flight design). */
 const SPILL = 90;
-const NO_SHUTTLE = 'No shuttle is left, and there is not the money for another.';
+const NO_SHUTTLE = 'No lander is left, and there is not the money to rent one.';
 /** Why a set-down found no ground clear of the base and the lander near the set-down point. */
 const NO_ROOM = 'No room here: step away from the machines and the lander';
 /** What each cockpit screen shows. */
@@ -1378,21 +1378,25 @@ export class GameSession {
   }
 
   /**
-   * The ship is lost: the next one is another of yours, or the cheapest to be had is paid for, with what there is to
-   * sell if the money is short. Returns what to say, or null when there is no other and no paying for one.
+   * The ship is lost: the next one is another that is whole, yours or rented, or the flight office rents the cheapest
+   * lander for the rest of the trip, paid now with money and then with ore to sell (flight office design). Returns what
+   * to say, or null when there is no other and no paying for one.
    */
   private nextShuttle(): string | null {
     const f = this.fleet, m = this.market;
     f.wreck();
-    // A rented wreck is the office's: it is not paid for and brought back.
-    const own = (s: Shuttle) => !this.office.isRented(s.n);
-    const cost = f.cheapest(own), sold = raise(cost, [this.station, this.stores], m, this.mothership.time), got = sold === null ? null : f.replace(1, m, own);
-    if (!got) return null;
-    // One paid for to go on with is not news.
-    this.ships = f.list.filter((s) => !this.office.isRented(s.n)).length;
+    const other = f.whole[0];
+    if (other) {
+      f.active = other.n;
+      this.refit(true);
+      return `${this.office.isRented(other.n) ? 'The rented' : 'Your'} ${SHIPS[other.id].name}`;
+    }
+    const id = cheapestLander(), rent = SHIPS[id].rent, sold = raise(rent, [this.station, this.stores], m, this.mothership.time);
+    if (sold === null || !m.pay(rent)) return null;
+    if (sold) this.sold(sold);
+    if (!rescue(this.office, f)) return null;
     this.refit(true);
-    const name = SHIPS[got.ship.id].name;
-    return got.cost ? `${name} for ${credits(got.cost)}${sold ? `, ${credits(sold)} of it from ore sold` : ''}` : `Your ${name}`;
+    return `${SHIPS[id].name}, rented from the flight office for ${credits(rent)}${sold ? `, ${credits(sold)} of it from ore sold` : ''}`;
   }
   /** The planet open now. */
   get openPlanet(): string | null {
