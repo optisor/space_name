@@ -1085,7 +1085,7 @@ export class Bay {
     switch (t.kind) {
       case 'lender': {
         const bill = this.host.bill();
-        return `<b>The lender</b><p>${esc(bill?.text ?? 'Nothing owed')}</p><u>E: the bill</u>`;
+        return `<b>The lender</b><p>${esc(bill?.text ?? 'Nothing owed')}</p><u>E: the bill and her fuel</u>`;
       }
       case 'desk': return '<b>The scales</b><p>Sell what is in her hold and in your store</p><u>E: sell ore</u>';
       case 'survey': return '<b>Ground surveys</b><p>What may lie in a world\'s ground, how deep, and why</p><u>E: open</u>';

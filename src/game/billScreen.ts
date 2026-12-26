@@ -1,5 +1,5 @@
 import { TUNING as T } from '../data/tuning';
-import type { Lender, LineKind } from './lender';
+import type { Bill, Lender, LineKind } from './lender';
 import type { Market } from './market';
 import { credits } from './trade';
 
@@ -25,10 +25,18 @@ export interface BillHost {
   worth(): number;
   /** Pays the bill from money and then (`sell`) from cargo at the day's price; says what came of it. */
   pay(sell: boolean): string;
-  /** Asks the station for `t` of fuel in her tank, and for `n` lander tanks. */
+  /** Asks on the open bill for `t` of fuel in her tank, and for `n` lander tanks. */
   fuel(t: number): void;
+  /** Buys `t` of fuel for cash at once, when no bill can ask for it; says what came of it. */
+  buy(t: number): string;
   tanks(n: number): void;
 }
+
+/** Less than this of room in her tank is a full tank: it would show as 0 t. */
+const LEAST_T = 0.5;
+
+/** Whether this screen comes before undocking: a bill is due, or there is fuel to be had. */
+export const billFirst = (due: number, her: { fuel: number; tank: number }): boolean => due > 0 || her.tank - her.fuel >= LEAST_T;
 
 /** The lender's bill (leasing design, "The bill"): what it is for, paying it, and the way out, paid or not. */
 export class BillScreen {
@@ -48,10 +56,12 @@ export class BillScreen {
     root.hidden = false;
     root.classList.add('clear');
     // Not a label: a click beside the buttons would press the first of them.
-    this.q('[data-asks]').innerHTML = `<div class="bill-ask">${LINE_PICTURES.fuel}<span>Her fuel</span><button type="button" data-fuel="-1">−</button><b data-is="fuel"></b><button type="button" data-fuel="1">+</button></div>`;
+    this.q('[data-asks]').innerHTML = `<div class="bill-ask">${LINE_PICTURES.fuel}<span><em data-is="how"></em><small data-is="buys"></small></span><button type="button" data-fuel="-1">−</button><b data-is="fuel"></b><button type="button" data-fuel="1">+</button></div>`;
     for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-fuel]')) btn.onclick = () => {
+      const b = this.asking;
+      if (!b) return this.said(host.buy(this.buys()));
       // In tenths of her tank; the lender keeps it between none and the room there was.
-      host.fuel(Math.round(host.lender.bill!.fuel.t + Number(btn.dataset.fuel) * 0.1 * host.her().tank));
+      host.fuel(Math.round(b.fuel.t + Number(btn.dataset.fuel) * 0.1 * host.her().tank));
       this.draw();
     };
     this.q('[data-pay]').onclick = () => this.said(host.pay(false));
@@ -70,17 +80,34 @@ export class BillScreen {
     this.draw();
   }
 
+  /** The open bill, while nothing is paid on it: the fuel row changes what it asks. Else the row sells for cash. */
+  private get asking(): Bill | null {
+    const b = this.host.lender.bill;
+    return b && b.paid === 0 ? b : null;
+  }
+
+  /** t the next cash buy brings: a tenth of her tank, less for the room or the money there is. */
+  private buys(): number {
+    const { fuel, tank } = this.host.her(), t = Math.min(0.1 * tank, tank - fuel, this.host.market.money / T.lease.fuel);
+    return t >= LEAST_T ? t : 0;
+  }
+
   /** Draws it as it stands now. */
   draw(): void {
     const { lender: l, market } = this.host, due = l.due, worth = this.host.worth(), left = T.lease.misses - l.misses - 1;
     this.q('[data-lines]').innerHTML = (l.bill?.lines ?? []).map((x) => `<li>${LINE_PICTURES[x.kind]}<span>${esc(x.text)}</span><b>${credits(x.cr)}</b></li>`).join('') || '<li class="muted">Nothing on it</li>';
     this.q('[data-is="money"]').textContent = credits(market.money);
-    this.q('[data-is="due"]').textContent = due > 0 ? `Due: ${credits(due)}` : 'Paid';
+    this.q('[data-is="due"]').textContent = due > 0 ? `Due: ${credits(due)}` : l.bill ? 'Paid' : 'Nothing due';
     this.q('[data-is="debt"]').textContent = l.debt > 0 ? `Debt besides: ${credits(l.debt)}` : '';
     this.q('[data-is="worth"]').textContent = worth > 0 ? `Your cargo would bring ${credits(worth)}` : 'No cargo the station buys';
-    const b = l.bill;
-    this.q('[data-is="fuel"]').textContent = b ? `${Math.round(b.fuel.t)} t of ${Math.round(b.fuel.room)}` : '';
-    for (const btn of this.root.querySelectorAll<HTMLButtonElement>('[data-fuel]')) btn.disabled = !b || b.paid > 0;
+    const b = this.asking, her = this.host.her(), t = b ? 0 : this.buys(), [less, more] = this.root.querySelectorAll<HTMLButtonElement>('[data-fuel]');
+    this.q('[data-is="how"]').textContent = b ? 'Her fuel, on the bill' : 'Buy her fuel, paid now';
+    this.q('[data-is="buys"]').textContent = t > 0 ? `+${Math.round(t)} t: ${credits(Math.round(t * T.lease.fuel))}` : '';
+    this.q('[data-is="fuel"]').textContent = b ? `${Math.round(b.fuel.t)} t of ${Math.round(b.fuel.room)}` : `${Math.round(her.fuel)} t of ${Math.round(her.tank)}`;
+    // Bought fuel is not sold back.
+    less.hidden = !b;
+    less.disabled = !b || b.fuel.room < LEAST_T;
+    more.disabled = b ? b.fuel.room < LEAST_T : !(t > 0);
     this.q<HTMLButtonElement>('[data-pay]').disabled = !(due > 0 && market.money > 0);
     this.q<HTMLButtonElement>('[data-sell]').disabled = !(due > 0 && worth > 0);
     const go = this.q<HTMLButtonElement>('[data-go]');

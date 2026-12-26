@@ -81,11 +81,18 @@ describe('her tank on the bill', () => {
     expect(w.lender.bill!.lines.find((l) => l.kind === 'fuel')).toEqual({ kind: 'fuel', text: '200 t of fuel for her tank', cr: Math.round(200 * T.lease.fuel) });
     expect(w.lender.setFuel(50)).toBe(50);
   });
-  it('a tow home is free; the fuel put in at the dock is not', () => {
+  it('fills an empty tank, and says on arrival how much went in', () => {
     const w = world(new Lender());
     w.her.fuel = 0;
     w.lender.away = true;
-    expect(dockFromTrip(w)!.fuel).toBe(700);
+    const d = dockFromTrip(w)!;
+    expect(d.fuel).toBe(700);
+    expect(d.notes).toContain('700 t of fuel put in');
+  });
+  it('says nothing of fuel when none went in', () => {
+    const w = world(new Lender());
+    w.lender.away = true;
+    expect(dockFromTrip(w)!.notes.join()).not.toContain('put in');
   });
 });
 
@@ -220,6 +227,62 @@ describe('the session’s trips', () => {
     s.bought();
     const tank = herFrame(s.her).tank;
     expect([y.fuel, s.lender.bill!.fuel.room, s.lender.bill!.fuel.t]).toEqual([tank, tank - 100, tank - 100]);
+  });
+
+  it('puts no charge for the tug on the bill, only the fees and the fuel', () => {
+    const { s } = home(0);
+    s.docked();
+    expect(s.lender.bill!.lines.map((l) => l.kind)).toEqual(['fee', 'fee', 'fuel']);
+  });
+
+  it('leaves her tank as it is when she goes straight back, and draws no bill', () => {
+    const { s, y, step, off } = session();
+    off();
+    y.fuel = 40;
+    y.goBack();
+    y.skip();
+    step();
+    expect([y.mode, s.docked(), y.fuel, s.lender.bill]).toEqual(['dock', '', 40, null]);
+  });
+
+  it('sells fuel for cash with no bill, as much as the tank takes, and counts no trip', () => {
+    const { s, y } = session();
+    y.fuel = 600;
+    s.market.money = 1000;
+    const left = s.lender.contracts[0].left;
+    expect(s.buyFuel(500)).toBe('100 t of fuel bought for 150 cr');
+    expect([y.fuel, s.market.money]).toEqual([700, 850]);
+    expect([s.lender.bill, s.lender.away, s.lender.near, s.lender.contracts[0].left]).toEqual([null, false, false, left]);
+    expect(s.saveNow).toHaveBeenCalled();
+    expect(s.buyFuel(70)).toBe('');
+    expect(s.market.money).toBe(850);
+  });
+
+  it('sells no more than your money pays for, and nothing away from the dock', () => {
+    const { s, y } = session();
+    y.fuel = 0;
+    s.market.money = 30;
+    s.buyFuel(70);
+    expect([y.fuel, s.market.money]).toEqual([20, 0]);
+    expect(s.buyFuel(70)).toBe('');
+    s.market.money = 100;
+    y.leave();
+    expect(s.buyFuel(70)).toBe('');
+    expect([y.fuel, s.market.money]).toEqual([20, 100]);
+  });
+
+  it('sells for cash once anything is paid on the bill, and not before: until then the bill asks for it', () => {
+    const { s, y } = home(100);
+    s.docked();
+    s.billFuel(50);
+    s.market.money = 1000;
+    expect(s.buyFuel(70)).toBe('');
+    s.payBill(false);
+    s.market.money = 1000;
+    const bill = JSON.stringify(s.lender.bill);
+    s.buyFuel(70);
+    expect([y.fuel, s.market.money]).toEqual([220, 895]);
+    expect(JSON.stringify(s.lender.bill)).toBe(bill);
   });
 
   it('draws no bill on a visit to the station that is no docking, as after a night’s sleep', () => {

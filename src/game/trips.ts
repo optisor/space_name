@@ -51,6 +51,7 @@ export function dockFromTrip(w: TripWorld): Docked | null {
     notes.push(SIGNED);
   }
   if (owned.length) notes.push(`${owned.join(' and ')} ${owned.length > 1 ? 'are' : 'is'} yours now`);
+  if (Math.round(l.bill!.fuel.t) > 0) notes.push(`${Math.round(l.bill!.fuel.t)} t of fuel put in`);
   notes.push(l.due > 0 ? `The bill: ${credits(l.due)}, due before you undock` : 'Nothing to pay the lender');
   return { notes, fuel: l.bill!.fuel.t, lost: false };
 }

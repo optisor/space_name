@@ -1041,6 +1041,21 @@ export class GameSession {
     this.voyage.fuel = Math.min(this.voyage.frame.tank, b.fuel.had + this.lender.setFuel(t));
     this.saveNow();
   }
+  /**
+   * Buys `t` of fuel for cash at the dock, no more than her tank takes and your money pays; not while a bill with nothing
+   * paid on it can ask for it instead. No trip and no bill. Returns what to say.
+   */
+  buyFuel(t: number): string {
+    const y = this.mothership, m = this.market, b = this.lender.bill;
+    if (y.mode !== 'dock' || (b && b.paid === 0)) return '';
+    const got = Math.min(t, y.frame.tank - y.fuel, m.money / T.lease.fuel);
+    if (!(got > 0)) return '';
+    const cr = Math.min(m.money, Math.round(got * T.lease.fuel));
+    if (!m.pay(cr)) return '';
+    y.fuel = Math.min(y.frame.tank, y.fuel + got);
+    this.saveNow();
+    return `${Math.round(got)} t of fuel bought for ${credits(cr)}`;
+  }
   /** Task 8. */
   billTanks(_n: number): void {}
   /** What lies at the station. */

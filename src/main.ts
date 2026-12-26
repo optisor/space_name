@@ -11,7 +11,7 @@ import { blobToPlanet } from './blob/planetBlob';
 import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
 import { MAX_MULE_JETS } from './game/muleJets';
-import { BillScreen } from './game/billScreen';
+import { billFirst, BillScreen } from './game/billScreen';
 import { billLine } from './game/lender';
 import { Bay, type CardDeeds, type ListKind } from './game/bay';
 import { BuilderScreen } from './game/builderScreen';
@@ -532,10 +532,11 @@ window.addEventListener('keydown', (e) => {
   walkOn();
 });
 
-/** The keys fly her. From the dock, only once the lender's bill is paid, or you choose to go without (leasing design). */
+/** The keys fly her. From the dock, the lender's bill comes first while it is due or her tank has room; you can always go (leasing design). */
 async function fly(): Promise<void> {
   if (space && session.mothership.mode === 'dock') {
-    if (session.lender.due > 0) return openBill(() => (bay ? bay.enter('ship') : quickList('all')));
+    const y = session.mothership;
+    if (billFirst(session.lender.due, { fuel: y.fuel, tank: y.frame.tank })) return openBill(() => (bay ? bay.enter('ship') : quickList('all')));
     session.undock();
   }
   await flyOff();
@@ -547,7 +548,7 @@ function openBill(back: () => void): void {
   menu.hidden = false;
   const s = new BillScreen(menu, {
     lender: session.lender, market: session.market, her: () => ({ fuel: session.mothership.fuel, tank: session.mothership.frame.tank }), worth: () => session.billWorth(),
-    pay: (sell) => session.payBill(sell), fuel: (t) => session.billFuel(t), tanks: (n) => session.billTanks(n),
+    pay: (sell) => session.payBill(sell), fuel: (t) => session.billFuel(t), buy: (t) => session.buyFuel(t), tanks: (n) => session.billTanks(n),
   });
   walkOn = s.onBack = () => {
     walkOn = null;

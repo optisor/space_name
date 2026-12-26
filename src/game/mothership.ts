@@ -405,7 +405,7 @@ export class StationScreen {
     root.innerHTML = `<div class="panel ship station">
       <div class="ship-top"><h1>Docked at the station</h1>${men(host.crew)}<b class="money" data-is="money"></b>
         <p class="muted" data-note></p><button type="button" class="link" data-leave>Save and leave</button></div>
-      <div class="bill-top"><p class="bill-row" data-bill></p><button type="button" class="her-does" data-bill-open>The lender's bill<small>Pay it before you undock</small></button></div>
+      <div class="bill-top"><p class="bill-row" data-bill></p><button type="button" class="her-does" data-bill-open>The lender's bill<small>Pay it, and see to her fuel</small></button></div>
       <div class="dock-cols">
         <div><h3>In her hold <span class="muted" data-is="hold"></span></h3>${bar('hold')}<div class="tiles" data-stores></div>
           <button type="button" class="her-does" data-all>Unload everything<small>Blocks and ore; equipment stays aboard</small></button></div>

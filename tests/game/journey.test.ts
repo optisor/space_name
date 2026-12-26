@@ -61,6 +61,15 @@ describe('the mothership and the station as saved', () => {
     expect(z.p.distanceTo(y.p)).toBeLessThan(1e-6);
     expect(b.station.kg()).toBe(900);
   });
+  it('keeps the fuel she had when saved at the dock', () => {
+    const j = journeyOf(), y = new Voyage([moon.meta.id], () => 0, 500);
+    y.fuel = 120;
+    j.clock = y.time;
+    j.voyage = y.toRecord();
+    const b = decodeJourney(encodeJourney(j)), z = new Voyage([moon.meta.id], () => 0, b.clock);
+    z.load(b.voyage, b.clock, b.planet);
+    expect([z.mode, z.at.id, z.fuel]).toEqual(['dock', 'station', 120]);
+  });
   it('a journey from before she flew starts at the station, or above the world it is on, and keeps stores over the limit', () => {
     const j = journeyOf();
     j.stores.add({ kind: 'ore', slot: 1 }, 700_000);
