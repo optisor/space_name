@@ -1,5 +1,7 @@
 # Leasing
 
+> **Superseded on 2026-12-26 by [flight-office.md](flight-office.md):** no lender, no lease to own, no debt. What follows is the first design, kept for its history.
+
 The user's answers are in [docs/storyboards/answers/leasing.json](../storyboards/answers/leasing.json) (storyboard
 [leasing-mockup.html](../storyboards/leasing-mockup.html), 2026-12-26). This follows them; the rulings made where they
 left something open are marked **Ruling**.

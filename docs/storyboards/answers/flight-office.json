@@ -1,0 +1,37 @@
+{
+  "board": "flight-office",
+  "answers": [
+    {
+      "question": "Who or what is the flight office?",
+      "pick": "A",
+      "choice": "A: A person at a counter",
+      "note": ""
+    },
+    {
+      "question": "How do you start a new journey?",
+      "pick": "C",
+      "choice": "C: First flight paid",
+      "note": ""
+    },
+    {
+      "question": "A rented ship comes back damaged:",
+      "pick": "A",
+      "choice": "A: Pay for it before the next flight",
+      "note": ""
+    },
+    {
+      "question": "What is rented, per trip?",
+      "pick": "B",
+      "choice": "B: Ready-made packages",
+      "note": "i can rent ether way"
+    },
+    {
+      "question": "Where is the door to the ship?",
+      "pick": "A",
+      "choice": "A: Right next to the office",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-26T15:35:50.729Z"
+}
