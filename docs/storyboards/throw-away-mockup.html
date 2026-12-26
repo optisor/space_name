@@ -1,0 +1,114 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Throwing cargo away</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}.bar button{font-size:13px;padding:6px 12px;background:#243246}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+
+.stage.pic{height:auto}.pic img,.mini.pic img{display:block;width:100%}.mini.pic{height:auto;aspect-ratio:1120/640;overflow:hidden}.mini.far img{transform:scale(2.7);transform-origin:47% 49%}
+.stage.live{height:auto;padding:26px;background:linear-gradient(#8a6410,#6a4c0c)}.stage.live canvas{position:static;display:block;width:min(100%,900px);height:auto;margin:auto;border:12px solid #2c2f36;border-radius:6px;cursor:pointer}
+.say{padding:0 16px 14px;color:#ffd27a;min-height:36px}.icons{display:flex;gap:6px;align-items:center;justify-content:center;height:100%;font:600 15px system-ui;color:#8fe9ff}.icons img{width:64px;height:64px}.icons b{font-size:30px}
+
+.types{display:flex;flex-wrap:wrap;gap:12px;padding:0 16px 18px}.types div{width:150px;background:#0f141c;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center;font-weight:600;font-size:13.5px}.types img{width:110px;height:110px;object-fit:contain}
+.lanes{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 16px}.lane{background:#0f141c;border:1px solid var(--line);border-radius:10px;overflow:hidden}.lane h3{margin:0;padding:10px 14px 0;font-size:15px}.lane canvas{display:block;width:100%}
+</style><style>.mini.film{height:auto;aspect-ratio:880/496;overflow:hidden}.film img,.film canvas{position:static;display:block;width:100%;height:auto}</style></head><body>
+<header><h1>Throwing away what you don’t want in the hold</h1><p>A new Throw away page on the lander’s cargo screen. Try it below, then answer three questions. The pictures were taken in the game with rough models; the final ones will be better.</p></header>
+<main><section class="step wide"><h2>Try it<span class="try">click it</span></h2><p>Click a material to choose it, click again to keep it, then press Throw out.</p><div class="stage live"><canvas id="live" width="960" height="640"></canvas></div><p class="say"></p></section></main>
+<script>
+const BOARD = 'throw-away', main = document.querySelector('main'), IMG = {}, NAME = { iron: 'Iron ore', water: 'Water ore', gold: 'Gold ore', icecrust: 'Ice crust', basalt: 'Basalt', granite: 'Granite', copper: 'Copper ore' };
+for (const k in NAME) { const i = new Image(); i.src = 'capsule-cargo/i-' + k + '.png'; IMG[k] = i; }
+const QUESTIONS = [{"q": "Where does it go when you are on the ground?", "opts": [{"t": "A: Onto a heap beside the lander", "d": "Out of a chute on the far side from the loading port. It stays there, so you can still take something back if you threw out the wrong thing. (My suggestion.)", "m": "<div class=\"mini pic film\"><img data-seq=\"heap\" data-n=\"16\" src=\"throw-away/heap0.jpg\"></div>"}, {"t": "B: Ground to dust, gone for good", "d": "Nothing is left lying about, but a mistake can’t be undone.", "m": "<div class=\"mini pic film\"><img data-seq=\"dust\" data-n=\"16\" src=\"throw-away/dust0.jpg\"></div>"}]}, {"q": "Where can you do it from?", "opts": [{"t": "A: The cargo screen outside", "d": "Only when landed, standing at the loading port.", "m": "<div class=\"mini pic film\"><img src=\"capsule-cargo/where-port.jpg\" style=\"width:100%;height:100%;object-fit:cover\"></div>"}, {"t": "B: There, and from the pilot’s seat too", "d": "Also in the air and in orbit, to get lighter when she is too heavy to climb. What falls out in flight is lost. (My suggestion.)", "m": "<div class=\"mini pic film\"><img data-seq=\"air\" data-n=\"16\" src=\"throw-away/air0.jpg\"></div>"}]}, {"q": "How do you choose what goes?", "opts": [{"t": "A: Pick it each time", "d": "Click what you don’t want, then press Throw out. Next time you pick again.", "m": "<div class=\"mini film\" style=\"aspect-ratio:960/640\"><canvas width=\"960\" height=\"640\" data-k=\"pick\"></canvas></div>"}, {"t": "B: Mark it as junk once", "d": "Click a material to mark it. It goes out now, and from then on whenever more of it comes into the hold. Click again to unmark. (My suggestion.)", "m": "<div class=\"mini film\" style=\"aspect-ratio:960/640\"><canvas width=\"960\" height=\"640\" data-k=\"junk\"></canvas></div>"}]}];
+const FILM = {};
+function play(im, t) {
+  const k = im.dataset.seq, n = +im.dataset.n, f = FILM[k] ?? (FILM[k] = Array.from({ length: n }, (_, i) => { const p = new Image(); p.src = 'throw-away/' + k + i + '.jpg'; return p; }));
+  const s = t % 4.4, p = f[Math.round(s < 2.8 ? s / 2.8 * (n - 1) : n - 1)]; if (p.complete && p.naturalWidth && im.src !== p.src) im.src = p.src;
+}
+const FULL = () => [{ p: 'iron', n: 9, t: 0.7 }, { p: 'basalt', n: 5, t: 2.9 }, { p: 'water', n: 14, t: 0.5 }, { p: 'granite', n: 3, t: 2.7 }, { p: 'gold', n: 1, t: 0.6 }];
+const mass = (l) => l.reduce((n, i) => n + i.n * i.t, 0), place = (k) => [34 + (k % 5) * 100, 134 + Math.floor(k / 5) * 100], out = (k) => [576 + (k % 3) * 100, 134 + Math.floor(k / 3) * 100], BTN = [562, 554, 378, 40];
+/** The Throw away page of the cargo screen; o: on (chosen), junk, hot, press, note, mouse. */
+function screen(c, hold, o) {
+  const x = c.getContext('2d'), T = (t, a, b, n, col = '#e8f6fa', al = 'left', w = 700) => { x.font = `${w} ${n}px system-ui, "Segoe UI", sans-serif`; x.fillStyle = col; x.textAlign = al; x.textBaseline = 'middle'; x.fillText(t, a, b); };
+  const tile = (i, [u, v], hot, bad) => { x.fillStyle = '#132c37'; x.fillRect(u, v, 92, 92); if (!i) return; if (IMG[i.p].complete) x.drawImage(IMG[i.p], u + 8, v + 2, 76, 76); x.fillStyle = '#000b'; x.fillRect(u, v + 66, 92, 26); if (i.n) T('× ' + i.n, u + 84, v + 80, 20, '#fff', 'right'); if (bad) { x.strokeStyle = '#ff7a5c'; x.lineWidth = 5; x.strokeRect(u + 1, v + 1, 90, 90); x.beginPath(); x.moveTo(u + 12, v + 12); x.lineTo(u + 34, v + 34); x.moveTo(u + 34, v + 12); x.lineTo(u + 12, v + 34); x.stroke(); } if (hot) { x.strokeStyle = '#fff'; x.lineWidth = 4; x.strokeRect(u - 1, v - 1, 94, 94); } };
+  x.fillStyle = '#071218'; x.fillRect(0, 0, 960, 640); const kg = mass(hold); x.fillStyle = '#12303a'; x.fillRect(20, 20, 920, 46); x.fillStyle = kg > 36 ? '#c98544' : '#2f8fa8'; x.fillRect(20, 20, 920 * Math.min(1, kg / 40), 46); T('CAPSULE HOLD', 36, 44, 26); T(kg.toFixed(1) + ' of 40 t', 924, 44, 26, '#fff', 'right');
+  const box = (n, a, w, sub) => { x.fillStyle = '#0d2029'; x.fillRect(a, 84, w, 462); x.strokeStyle = '#23505f'; x.lineWidth = 2; x.strokeRect(a, 84, w, 462); T(n, a + 14, 110, 26); T(sub, a + w - 14, 110, 22, '#9bb7c0', 'right', 600); };
+  const going = o.junk ? o.junk.map((p) => ({ p })) : hold.filter((i) => o.on.includes(i.p)); box('Hold', 20, 524, o.junk ? 'click: mark as junk' : 'click: choose'); box(o.junk ? 'Junk' : 'Throw away', 562, 378, o.junk ? 'always goes out' : mass(going).toFixed(1) + ' t');
+  for (let k = 0; k < 20; k++) tile(hold[k], place(k), hold[k] && o.hot === hold[k].p, hold[k] && (o.junk ?? o.on).includes(hold[k].p)); for (let k = 0; k < 12; k++) tile(going[k], out(k));
+  const btn = (t, a, w, col) => { x.fillStyle = col; x.fillRect(a, 554, w, 40); T(t, a + w / 2, 575, 22, '#eafff2', 'center'); }; btn('← Back', 20, 257, '#1f7a4a'); if (!o.junk) btn('Throw out', 562, 378, !going.length ? '#39424c' : o.press ? '#ff7a5c' : '#b4472f');
+  T(o.note ?? '', 20, 616, 22, '#8fe9ff', 'left', 600);
+  if (o.mouse) { const [a, b] = o.mouse; x.fillStyle = '#fff'; x.strokeStyle = '#000'; x.lineWidth = 2; x.beginPath(); x.moveTo(a, b); x.lineTo(a, b + 34); x.lineTo(a + 9, b + 26); x.lineTo(a + 24, b + 25); x.closePath(); x.fill(); x.stroke(); }
+}
+const way = (t, l) => { let a = l[0]; for (const p of l) { if (t < p[0]) { const s = Math.max(0, Math.min(1, (t - a[0]) / (p[0] - a[0]))), e = s * s * (3 - 2 * s); return [a[1] + (p[1] - a[1]) * e, a[2] + (p[2] - a[2]) * e]; } a = p; } return [a[1], a[2]]; };
+function draw(c, now) {
+  const t = now % 9, all = FULL();
+  if (c.dataset.k === 'pick') {
+    const m = way(t, [[0, 470, 420], [1.2, 185, 185], [1.8, 185, 185], [2.8, 385, 185], [3.4, 385, 185], [4.6, 750, 578], [9, 750, 578]]), on = [...(t > 1.4 ? ['basalt'] : []), ...(t > 3 ? ['granite'] : [])], gone = t > 5;
+    let hold = gone ? all.filter((i) => !on.includes(i.p)) : all; if (t > 7) hold = [...hold, { p: 'basalt', n: 1, t: 2.9 }];
+    screen(c, hold, { on: gone ? [] : on, press: t > 4.8 && t < 5.1, mouse: m, note: t > 7 ? 'More basalt came in: pick it again' : gone ? '22.6 t thrown out' : 'Click what you don’t want' });
+  } else {
+    const m = way(t, [[0, 470, 420], [1.2, 185, 185], [1.8, 185, 185], [3.2, 285, 185], [9, 285, 185]]), a = t > 1.4, b = t > 3.5, junk = [...(a ? ['basalt'] : []), ...(b ? ['granite'] : [])], back = t > 6 && t < 7;
+    const hold = all.filter((i) => !(i.p === 'basalt' && t > 2) && !(i.p === 'granite' && t > 4.1)); if (back) hold.push({ p: 'basalt', n: 1, t: 2.9 });
+    screen(c, hold, { junk, mouse: m, note: t > 7 ? 'and went straight out again' : back ? 'More basalt came in' : t > 2 ? 'Basalt goes out' : 'Click what you never want' });
+  }
+}
+{ const c = document.getElementById('live'), say = main.querySelector('.say'); let hold = FULL(), on = [], hot = null, note = 'Click what you don’t want';
+  const show = () => screen(c, hold, { on, hot, note }), at = (e) => { const r = c.getBoundingClientRect(), b = c.clientLeft, k = 960 / c.clientWidth, x = (e.clientX - r.left - b) * k, y = (e.clientY - r.top - b) * k, i = hold.findIndex((_, j) => { const [u, v] = place(j); return x >= u && x < u + 92 && y >= v && y < v + 92; }), g = hold.filter((q) => on.includes(q.p)).findIndex((_, j) => { const [u, v] = out(j); return x >= u && x < u + 92 && y >= v && y < v + 92; }); return { i: i >= 0 ? hold[i].p : g >= 0 ? hold.filter((q) => on.includes(q.p))[g].p : null, go: x >= BTN[0] && y >= BTN[1] && x < BTN[0] + BTN[2] && y < BTN[1] + BTN[3] }; };
+  c.onmousemove = (e) => { hot = at(e).i; show(); };
+  c.onclick = (e) => { const h = at(e); if (h.i) { on = on.includes(h.i) ? on.filter((p) => p !== h.i) : [...on, h.i]; note = NAME[h.i] + (on.includes(h.i) ? ' will go out' : ' stays'); } else if (h.go && on.length) { const t = mass(hold.filter((i) => on.includes(i.p))); hold = hold.filter((i) => !on.includes(i.p)); on = []; note = t.toFixed(1) + ' t thrown out'; say.innerHTML = note + '. <a href="#" style="color:#7ff3ff">Fill the hold again</a>'; say.querySelector('a').onclick = (v) => { v.preventDefault(); hold = FULL(); note = 'Click what you don’t want'; say.textContent = ''; show(); }; } show(); };
+  show(); Promise.all(Object.values(IMG).map((i) => i.decode().catch(() => 0))).then(show); }
+(function tick() { const t = performance.now() / 1000; document.querySelectorAll('canvas[data-k]').forEach((c) => draw(c, t)); document.querySelectorAll('img[data-seq]').forEach((i) => play(i, t)); requestAnimationFrame(tick); })();
+const picks = {}, notes = {};
+QUESTIONS.forEach((q, qi) => {
+  const el = document.createElement('section'); el.className = 'step wide q';
+  el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>${q.many ? 'Pick as many as you like.' : 'Click the one you want.'} Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3>${o.m}<p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note (optional)"></textarea>`;
+  main.appendChild(el);
+  const all = [...el.querySelectorAll('.opt')];
+  all.forEach((o, k) => { o.onclick = () => {
+    const now = picks[qi] ?? [];
+    if (!q.many || q.opts[k].alone) picks[qi] = q.many && now.includes(k) ? [] : [k];
+    else picks[qi] = now.includes(k) ? now.filter((j) => j !== k) : [...now.filter((j) => !q.opts[j].alone), k];
+    all.forEach((x2, j) => x2.classList.toggle('on', picks[qi].includes(j))); el.classList.toggle('done', picks[qi].length > 0); bar();
+  }; });
+  el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+});
+const send = document.createElement('section'); send.className = 'step wide sendbox'; send.id = 'send';
+send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+main.appendChild(send);
+const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+const letters = (a) => [...a].sort().map((k) => String.fromCharCode(65 + k)).join('');
+function bar() {
+  const n = QUESTIONS.filter((q, i) => picks[i]?.length).length, all = n === QUESTIONS.length;
+  const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i]?.length ? letters(picks[i]) : '?'}`).join(', ');
+  send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+  send.querySelector('button').disabled = !all;
+  sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+}
+bar();
+send.querySelector('button').onclick = async () => {
+  const st = send.querySelector('.st');
+  const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letters(picks[i]), choice: picks[i].map((k) => q.opts[k].t).join(' + '), note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+  const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+  try {
+    const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    st.textContent = 'Sent. You can close this page.'; st.className = 'st ok';
+  } catch {
+    try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+    catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+    st.className = 'st warn';
+  }
+};
+</script></body></html>
