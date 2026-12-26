@@ -86,7 +86,7 @@ describe('the shuttles and their parts', () => {
       expect(partCost(id, part, 3)).toBeNull();
     }
     expect(PARTS.steering.cost).toHaveLength(1);
-    expect(shipWorth('basic', { ...NO_PARTS(), engine: 2 })).toBe(1500 + 400 + 900);
-    expect(rebuildCost('basic', NO_PARTS())).toBe(500);
+    expect(shipWorth('basic', { ...NO_PARTS(), engine: 2 })).toBe(SHIPS.basic.price + PARTS.engine.cost[0] + PARTS.engine.cost[1]);
+    expect(rebuildCost('basic', NO_PARTS())).toBe(Math.round(SHIPS.basic.price / 3));
   });
 });

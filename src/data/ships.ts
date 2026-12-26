@@ -60,27 +60,34 @@ export interface ShipSpec {
 const D = Math.SQRT1_2;
 const pods = (r: number, [y0, y1, w]: [number, number, number]) => ([[1, 1], [-1, 1], [-1, -1], [1, -1]] as const).map(([x, z]) => [x * r * D, z * r * D, y0, y1, w] as const);
 
+/**
+ * Prices (balance, 2026-12-26; tests/game/leaseBalance.test.ts), from a trip that brings 1,120 cr and leaves 400 cr after
+ * fuel, tanks and the start’s fee. The basic lander is 5 such trips, rounded; the others keep their ratios to it (5/3,
+ * 8/3, 4). Rent is 7.6% of the price for every craft: the hauler’s lies between what 180 t and 360 t a trip bring over
+ * the basic’s 120 t (529 and 2,003 cr) and, for every craft,
+ * under a lease’s fee a trip (the bigger hulls’ is the least, 8.7% of price). A lease to own is 1.3 × the price, over 10 trips.
+ */
 export const SHIPS = {
   basic: {
-    name: 'Basic lander', about: 'Does a bit of everything', price: 1500, rent: 120, lease: [200, 10], partPrice: 1, seats: 1,
+    name: 'Basic lander', about: 'Does a bit of everything', price: 2000, rent: 150, lease: [260, 10], partPrice: 1, seats: 1,
     mass: 56_000, holdKg: T.gear.holdKg, engine: { min: 5, perG: 2.4 }, tank: 1, legs: 1, steady: false,
     tiltRate: 0.7, turnRate: 0.9, turnEase: 0.12, footOut: 2, height: 4.2,
     shape: { body: [[0.7, 1.2, 0.6, 0.35], [1.2, 2.3, 1.5, 1.5], [2.3, 3.6, 1.4, 1.15], [3.6, 4.2, 1.15, 0]], pods: [], leg: [1.3, 1.9, 0.08], brace: [1.45, 1.25], pipe: [1.45, 1.6], flame: [0.7, 1] },
   },
   scout: {
-    name: 'Scout', about: 'Quick, and goes far on a tank', price: 2500, rent: 180, lease: [320, 10], partPrice: 0.8, seats: 1,
+    name: 'Scout', about: 'Quick, and goes far on a tank', price: 3300, rent: 250, lease: [429, 10], partPrice: 0.8, seats: 1,
     mass: 18_000, holdKg: 10_000, engine: { min: 8, perG: 3.4 }, tank: 2, legs: 1, steady: false,
     tiltRate: 1, turnRate: 1.3, turnEase: 0.09, footOut: 1.7, height: 4.6,
     shape: { body: [[0.55, 1.2, 0.6, 0.3], [1.2, 2, 0.9, 0.75], [2, 3.5, 0.85, 0.55], [3.5, 4.6, 0.55, 0]], pods: [[1.05, 0, 1.3, 2.65, 0.28], [-1.05, 0, 1.3, 2.65, 0.28]], leg: [0.8, 1.6, 0.055], brace: [0.85, 1.25], pipe: [1.25, 1.6], flame: [0.55, 0.75] },
   },
   crew: {
-    name: 'Crew ship', about: 'Four seats: a crash does not kill everyone', price: 4000, rent: 280, lease: [500, 10], partPrice: 1.3, seats: 4,
+    name: 'Crew ship', about: 'Four seats: a crash does not kill everyone', price: 5300, rent: 400, lease: [689, 10], partPrice: 1.3, seats: 4,
     mass: 62_000, holdKg: 30_000, engine: { min: 5, perG: 2.3 }, tank: 1.15, legs: 1.1, steady: false,
     tiltRate: 0.6, turnRate: 0.75, turnEase: 0.15, footOut: 2.9, height: 5.4,
     shape: { body: [[0.8, 1.3, 0.55, 0.3], [1.3, 2.3, 2.1, 2.1], [2.3, 3.7, 2.05, 1.95], [3.7, 5, 1.9, 1.35], [5, 5.4, 1.3, 0.6]], pods: [], leg: [1.9, 1.9, 0.1], brace: [2, 1.4], pipe: [2.05, 1.7], flame: [0.8, 1.1] },
   },
   hauler: {
-    name: 'Hauler', about: 'Three times the load. Slow to turn and to stop', price: 6000, rent: 450, lease: [750, 10], partPrice: 2, seats: 1,
+    name: 'Hauler', about: 'Three times the load. Slow to turn and to stop', price: 8000, rent: 610, lease: [1040, 10], partPrice: 2, seats: 1,
     mass: 110_000, holdKg: 120_000, engine: { min: 6, perG: 2.95 }, tank: 1, legs: 1.1, steady: false,
     tiltRate: 0.42, turnRate: 0.5, turnEase: 0.3, footOut: 3.9, height: 6.45,
     shape: { body: [[0.9, 1.75, 1, 0.5], [1.75, 2.25, 2.4, 2.4], [2.25, 4.65, 1.2, 1.2], [4.65, 5.95, 1.35, 1.05], [5.95, 6.45, 1.05, 0]], pods: pods(2.25, [2.3, 4.6, 1.2]), leg: [2.3, 2.1, 0.13], brace: [2.35, 1.8], pipe: [2.2, 1.95], flame: [0.9, 1.7] },
@@ -110,10 +117,11 @@ export interface HullSpec {
   dry: number;
   places: number;
 }
+/** Prices (balance, 2026-12-26): the standard is 12 basic landers, the freighter 2.25 and the carrier 3.5 of her. Rent and lease as for SHIPS, the standard over 12 trips, the bigger ones over 15. */
 export const HULLS = {
-  standard: { name: 'Mothership', about: 'The one you began with', price: 40_000, rent: 400, lease: [500, 12], size: 1, hold: T.voyage.hold, tank: T.voyage.fuel, push: T.voyage.push, dry: T.voyage.dry, places: 2 },
-  freighter: { name: 'Freighter', about: 'Twice the hold, a bigger tank, a place more', price: 90_000, rent: 900, lease: [1100, 15], size: 1.35, hold: 800_000, tank: 1100, push: 24, dry: 1100, places: 3 },
-  carrier: { name: 'Carrier', about: 'Places for five shuttles', price: 140_000, rent: 1300, lease: [1600, 15], size: 1.5, hold: 600_000, tank: 1200, push: 26, dry: 1300, places: 5 },
+  standard: { name: 'Mothership', about: 'The one you began with', price: 24_000, rent: 1830, lease: [2600, 12], size: 1, hold: T.voyage.hold, tank: T.voyage.fuel, push: T.voyage.push, dry: T.voyage.dry, places: 2 },
+  freighter: { name: 'Freighter', about: 'Twice the hold, a bigger tank, a place more', price: 54_000, rent: 4120, lease: [4680, 15], size: 1.35, hold: 800_000, tank: 1100, push: 24, dry: 1100, places: 3 },
+  carrier: { name: 'Carrier', about: 'Places for five shuttles', price: 84_000, rent: 6410, lease: [7280, 15], size: 1.5, hold: 600_000, tank: 1200, push: 26, dry: 1300, places: 5 },
 } satisfies Record<string, HullSpec>;
 export type HullId = keyof typeof HULLS;
 export const HULL_IDS = Object.keys(HULLS) as HullId[];
@@ -125,12 +133,13 @@ export const PART_IDS: readonly PartId[] = ['engine', 'tank', 'legs', 'hold', 's
 export type Parts = Record<PartId, number>;
 export const NO_PARTS = (): Parts => ({ engine: 0, tank: 0, legs: 0, hold: 0, steering: 0 });
 export interface PartDef { name: string; /** cr of each step on the basic lander. */ cost: readonly number[]; about: string }
+// Scaled with the basic lander’s price, 1,500 to 2,000, to the hundred (balance, 2026-12-26).
 export const PARTS: Readonly<Record<PartId, PartDef>> = {
-  engine: { name: 'Engine', cost: [400, 900, 1800], about: '15% more push' },
-  tank: { name: 'Tank', cost: [400, 900, 1800], about: '25% more fuel' },
-  legs: { name: 'Legs', cost: [400, 900, 1800], about: 'Take a 15% harder landing' },
-  hold: { name: 'Hold', cost: [400, 900, 1800], about: '20% more load' },
-  steering: { name: 'Steering help', cost: [800], about: 'Rights the ship when you let go of the keys' },
+  engine: { name: 'Engine', cost: [500, 1200, 2400], about: '15% more push' },
+  tank: { name: 'Tank', cost: [500, 1200, 2400], about: '25% more fuel' },
+  legs: { name: 'Legs', cost: [500, 1200, 2400], about: 'Take a 15% harder landing' },
+  hold: { name: 'Hold', cost: [500, 1200, 2400], about: '20% more load' },
+  steering: { name: 'Steering help', cost: [1100], about: 'Rights the ship when you let go of the keys' },
 };
 
 /** A ship as it flies with its parts. */

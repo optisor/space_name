@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { HER_PARTS } from '../../src/data/prices';
+import { credits } from '../../src/game/trade';
 import { SPACE_KEYS, spaceAction, type SpaceAction } from '../../src/data/keys';
 import { Cockpit, KEY_CARD } from '../../src/space/cockpit';
 import { SpaceGame, type SpaceHost } from '../../src/space/spaceGame';
@@ -205,7 +207,7 @@ describe('the autopilot', () => {
     begin(false);
     for (const code of ['KeyP', 'KeyO']) {
       press(code);
-      expect(told).toHaveBeenLastCalledWith('The autopilot is sold at the station: 12,000 cr', 3);
+      expect(told).toHaveBeenLastCalledWith(`The autopilot is sold at the station: ${credits(HER_PARTS.autopilot.cost[0])}`, 3);
       expect(flownByIt()).toBe(false);
     }
   });

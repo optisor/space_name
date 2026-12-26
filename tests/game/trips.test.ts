@@ -294,18 +294,19 @@ describe('the session’s trips', () => {
     y.fuel = 600;
     s.market.money = 1000;
     const left = s.lender.contracts[0].left;
-    expect(s.buyFuel(500)).toBe('100 t of fuel bought for 150 cr');
-    expect([y.fuel, s.market.money]).toEqual([700, 850]);
+    const cr = Math.round(100 * T.lease.fuel);
+    expect(s.buyFuel(500)).toBe(`100 t of fuel bought for ${cr} cr`);
+    expect([y.fuel, s.market.money]).toEqual([700, 1000 - cr]);
     expect([s.lender.bill, s.lender.away, s.lender.near, s.lender.contracts[0].left]).toEqual([null, false, false, left]);
     expect(s.saveNow).toHaveBeenCalled();
     expect(s.buyFuel(70)).toBe('');
-    expect(s.market.money).toBe(850);
+    expect(s.market.money).toBe(1000 - cr);
   });
 
   it('sells no more than your money pays for, and nothing away from the dock', () => {
     const { s, y } = session();
     y.fuel = 0;
-    s.market.money = 30;
+    s.market.money = 20 * T.lease.fuel;
     s.buyFuel(70);
     expect([y.fuel, s.market.money]).toEqual([20, 0]);
     expect(s.buyFuel(70)).toBe('');
@@ -325,7 +326,7 @@ describe('the session’s trips', () => {
     s.market.money = 1000;
     const bill = JSON.stringify(s.lender.bill);
     s.buyFuel(70);
-    expect([y.fuel, s.market.money]).toEqual([220, 895]);
+    expect([y.fuel, s.market.money]).toEqual([220, 1000 - Math.round(70 * T.lease.fuel)]);
     expect(JSON.stringify(s.lender.bill)).toBe(bill);
   });
 
@@ -543,6 +544,8 @@ describe('the shuttles you have bought', () => {
 
   it('counts a leased one once its last trip is billed', () => {
     const { s } = shopping();
+    // The start’s own lease is kept running: its lander becoming yours counts too.
+    s.lender.contracts[0].left = 100;
     leaseOffer(s.buyer(), 'scout').buy();
     s.bought();
     for (let i = 0; i < SHIPS.scout.lease[1]; i++) {

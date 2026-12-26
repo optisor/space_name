@@ -939,18 +939,29 @@ export const TUNING = {
   },
   // Leasing (leasing design): cr, t and trips. One lender for everything; set from measured earnings per trip (balance).
   lease: {
-    start: { her: 240, lander: 60, trips: 15 }, // cr a trip for her and for the basic lander in the start's lease to own, and its trips
+    // cr a trip for her and for the basic lander in the start's lease to own, and its trips. A trip is 52.4 min and brings
+    // 1,120 cr (balance, 2026-12-26): 6 trips are 5.2 h, and 520 cr, 4 to 1, leaves 400 of it, over `play.keep`.
+    start: { her: 416, lander: 104, trips: 6 },
     interest: 0.05,          // of the debt, each trip
     debtPart: 0.25,          // share of the debt each bill asks back
     debtLeast: 100,          // cr a bill asks back of a debt at least (all of a smaller one)
     seize: 0.6,              // share of the day's price the lender sells taken cargo at
     misses: 3,               // missed payments in a row that, the debt not cleared, end the journey
-    fuel: 1.5,               // cr a tonne of her fuel at the station
-    tank: 40,                // cr a lander tank: T.fuelMaker.tankKg of fuel
+    fuel: 0.45,              // cr a tonne of her fuel at the station: a trip’s 369 t are 166 cr, 15% of what it brings
+    tank: 19,                // cr a lander tank (T.fuelMaker.tankKg of fuel): a trip’s 1.8 are 34 cr, 3% of what it brings
     keepTanks: 3,            // lander tanks the lender tops you up to on docking, unless you ask for fewer
     startTanks: 3,           // lander tanks aboard a new journey, and the present one when it first reads
     legMend: 0.05,           // share of a rented craft's price a bent leg's mending costs
     tradeIn: 0.5,            // share of its price an owned mothership counts for when you take another
+    // What a trip of play is, for the balance (task 15): checked by timing a trip in the browser.
+    play: {
+      loads: 3,              // lander holds brought up in a trip
+      loadMinutes: 12,       // minutes on the ground for one: down, dig and fill the hold, up
+      tanksPerLoad: 0.6,     // lander tanks a load burns
+      mix: [0.7, 0.25, 0.05] as number[], // the ore brought, by tier: common, uncommon, rare
+      stationMinutes: 4,     // minutes at the station: the bill, selling, buying
+      keep: 0.35,            // share of a trip's earnings the start's fee leaves you, at least
+    },
   },
   // The council's laws (council design): s a proposal hangs, turns a law lasts, laws beside the tax at most, stars for a vote and for proposals.
   laws: {

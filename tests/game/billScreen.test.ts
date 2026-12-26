@@ -97,7 +97,7 @@ describe('the bill screen', () => {
     expect(q('.bill-ask').textContent).toContain('Buy her fuel, paid now');
     expect(q('.bill-ask svg')).not.toBeNull();
     expect(q('[data-fuel="-1"]').hidden).toBe(true);
-    expect([q('[data-is="fuel"]').textContent, q('[data-is="buys"]').textContent]).toEqual(['600 t of 700', '+70 t: 105 cr']);
+    expect([q('[data-is="fuel"]').textContent, q('[data-is="buys"]').textContent]).toEqual(['600 t of 700', `+70 t: ${Math.round(70 * T.lease.fuel)} cr`]);
     q('[data-fuel="1"]').click();
     expect(buy).toHaveBeenLastCalledWith(70);
     expect(q('[data-note]').textContent).toBe('bought');
@@ -107,7 +107,7 @@ describe('the bill screen', () => {
   });
 
   it('offers no more than your money pays for, and nothing with no money or no room', () => {
-    expect(cash(700, 30).q('[data-is="buys"]').textContent).toBe('+20 t: 30 cr');
+    expect(cash(700, 20 * T.lease.fuel).q('[data-is="buys"]').textContent).toBe(`+20 t: ${Math.round(20 * T.lease.fuel)} cr`);
     expect(cash(700, 0).q('[data-fuel="1"]').disabled).toBe(true);
     expect(cash(0, 1000).q('[data-fuel="1"]').disabled).toBe(true);
   });
