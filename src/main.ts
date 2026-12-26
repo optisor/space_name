@@ -12,6 +12,7 @@ import { PLANET_TYPES, type PlanetTypeId } from './data/planetTypes';
 import { TUNING as T } from './data/tuning';
 import { MAX_MULE_JETS } from './game/muleJets';
 import { BillScreen } from './game/billScreen';
+import { billLine } from './game/lender';
 import { Bay, type CardDeeds, type ListKind } from './game/bay';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
@@ -121,6 +122,7 @@ try {
   space = new SpaceGame(app, {
     voyage: () => session.mothership, cargo: () => session.loads.stores.kg() / 1000, save: () => session.saveNow(),
     shuttle: () => session.fleet.flying,
+    bill: () => billLine(session.lender, false),
     arrived: (at, how) => (at.R ? void mothership(at.type === 'asteroid' ? 'She lies still beside the asteroid' : `She circles ${at.name}`) : station(how === 'tug' ? 'The tug brought her home. The tank is full' : 'The tank is full again')),
     lost, pause: () => {
       space?.hold(true);
@@ -415,7 +417,7 @@ function station(note: string): void {
   note = [bill, note, session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
   try {
     bay ??= new Bay(app, {
-      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
+      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), bill: () => billLine(session.lender, true), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
       clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
       talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => guestsNow(session.talking(planetIds)), said: () => session.saveNow(),
       wall: () => ({ stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
@@ -442,7 +444,7 @@ let bay: Bay | null = null;
 let walkOn: ((board?: boolean) => void) | null = null;
 /** Over the station as you stand in it: all there is to do while docked, or what the trader buys. */
 function quickList(what: ListKind, note = ''): void {
-  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, laws: session.laws, rent: () => session.life(planetIds).rentADay };
+  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, laws: session.laws, rent: () => session.life(planetIds).rentADay, bill: () => billLine(session.lender, true) };
   walkOn = bay && ((board = false) => {
     walkOn = null;
     menu.hidden = true;
@@ -450,6 +452,11 @@ function quickList(what: ListKind, note = ''): void {
     if (board) bay?.enter('board');
     else bay?.resume();
   });
+  if (what === 'bill') {
+    // Taken now: the bill screen puts its own way back in `walkOn`.
+    const resume = walkOn;
+    return openBill(() => (resume ? resume() : quickList('all')));
+  }
   if (what === 'survey') {
     const s = new SurveyScreen(menu, { ...surveyHost(planetIds.filter((id) => groundOf(id))), buy: (w, d) => session.buySurvey(w, d) });
     s.onBack = () => (walkOn ? walkOn() : quickList('all'));
@@ -486,6 +493,7 @@ function quickList(what: ListKind, note = ''): void {
   s.onBay = (board) => walkOn?.(board);
   s.onSurvey = () => quickList('survey');
   s.onLaws = () => quickList('laws');
+  s.onBill = () => quickList('bill');
 }
 /** A card of the board, opened in the trading post: what it asks, and whether you want it. */
 function openContract(f: CardFace, does: CardDeeds): void {

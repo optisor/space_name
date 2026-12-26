@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ITEM_PRICES } from '../../src/data/prices';
 import { BUILD_KINDS } from '../../src/data/modules';
 import { PART_IDS, SHIP_IDS } from '../../src/data/ships';
-import { DOOR, HALL, lookedAt, markOn, planBay, RACK, stepIn, type Target } from '../../src/game/bayPlan';
+import { DOOR, HALL, LENDER_AT, lookedAt, markOn, planBay, RACK, stepIn, type Target } from '../../src/game/bayPlan';
 import { Fleet } from '../../src/game/fleet';
 import { Market } from '../../src/game/market';
 
@@ -30,6 +30,15 @@ function canSee(plan: ReturnType<typeof planBay>, t: Target): boolean {
 }
 
 describe('the bay', () => {
+  it('has the lender’s desk by the door, clear of the ships, which takes you to the bill', () => {
+    const plan = planBay(fleetOfAll().list), desk = plan.targets.filter((t) => t.thing.kind === 'lender');
+    expect(desk).toHaveLength(1);
+    const [t] = desk, mid = (i: number) => (t.lo[i] + t.hi[i]) / 2;
+    expect(Math.hypot(mid(0) - LENDER_AT.x, mid(2) - LENDER_AT.z)).toBeLessThan(0.5);
+    expect(Math.hypot(mid(0) - DOOR.x, mid(2) - DOOR.z)).toBeLessThan(20);
+    for (const p of plan.posts) expect(Math.hypot(p.x - LENDER_AT.x, p.z - LENDER_AT.z)).toBeGreaterThan(p.r + 1.2);
+  });
+
   it('shows every ship, item and machine there is a price for', () => {
     const plan = planBay(fleetOfAll().list), kinds = (k: string) => plan.targets.filter((t) => t.thing.kind === k);
     expect(new Set(plan.ships.filter((s) => s.n === null).map((s) => s.id))).toEqual(new Set(SHIP_IDS));

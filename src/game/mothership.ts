@@ -296,7 +296,7 @@ export class Mothership {
   }
 }
 
-export interface StationHost { stores: Cargo; station: Cargo; crew: number; her: HerSelf; market: Market; clock(): number; changed(): void; /** A sale brought so much. */ sold(cr: number): void; work(): JobCard[]; pictures: Pictures; /** cr a day for what lies at the station. */ rent(): number; laws: Laws }
+export interface StationHost { stores: Cargo; station: Cargo; crew: number; her: HerSelf; market: Market; clock(): number; changed(): void; /** A sale brought so much. */ sold(cr: number): void; work(): JobCard[]; pictures: Pictures; /** cr a day for what lies at the station. */ rent(): number; laws: Laws; /** The lender's line: the bill due now, or the next. */ bill(): { text: string; warn: boolean } | null }
 
 /** What the station buys of all there is here, each with its picture and price; `sold`: something was. */
 function drawWares(box: HTMLElement, host: Pick<StationHost, 'stores' | 'station' | 'market' | 'clock' | 'pictures' | 'sold' | 'laws'>, sold: (text: string) => void): void {
@@ -397,6 +397,7 @@ export class StationScreen {
   onBay: (board: boolean) => void = () => {};
   onSurvey: () => void = () => {};
   onLaws: () => void = () => {};
+  onBill: () => void = () => {};
   onAway: () => void = () => {};
   onLeave: () => void = () => {};
 
@@ -404,6 +405,7 @@ export class StationScreen {
     root.innerHTML = `<div class="panel ship station">
       <div class="ship-top"><h1>Docked at the station</h1>${men(host.crew)}<b class="money" data-is="money"></b>
         <p class="muted" data-note></p><button type="button" class="link" data-leave>Save and leave</button></div>
+      <div class="bill-top"><p class="bill-row" data-bill></p><button type="button" class="her-does" data-bill-open>The lender's bill<small>Pay it before you undock</small></button></div>
       <div class="dock-cols">
         <div><h3>In her hold <span class="muted" data-is="hold"></span></h3>${bar('hold')}<div class="tiles" data-stores></div>
           <button type="button" class="her-does" data-all>Unload everything<small>Blocks and ore; equipment stays aboard</small></button></div>
@@ -427,6 +429,7 @@ export class StationScreen {
     this.q<HTMLButtonElement>('[data-away]').onclick = () => this.onAway();
     this.q<HTMLButtonElement>('[data-survey]').onclick = () => this.onSurvey();
     this.q<HTMLButtonElement>('[data-laws]').onclick = () => this.onLaws();
+    this.q<HTMLButtonElement>('[data-bill-open]').onclick = () => this.onBill();
     this.q<HTMLButtonElement>('[data-bay]').onclick = () => this.onBay(false);
     this.q<HTMLButtonElement>('[data-board]').onclick = () => this.onBay(true);
     this.q<HTMLButtonElement>('[data-all]').onclick = () => {
@@ -460,7 +463,9 @@ export class StationScreen {
   }
 
   private wares(): void {
-    const { market } = this.host;
+    const { market } = this.host, bill = this.host.bill(), row = this.q('[data-bill]');
+    row.textContent = bill?.text ?? 'Nothing owed';
+    row.classList.toggle('warn', !!bill?.warn);
     this.q('[data-is="money"]').textContent = credits(market.money);
     this.q('[data-is="month"]').textContent = monthOf(market.day(this.host.clock()));
     this.q('[data-is="tax"]').textContent = taxText(this.host);

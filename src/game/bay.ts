@@ -10,8 +10,9 @@ import { TUNING as T } from '../data/tuning';
 import { buildMothership } from '../space/models';
 import { coatArm } from './armModel';
 import { armSample } from './armSamples';
-import { ARMS_AT, CRATES_AT, DOOR, HALL, HER_AT, HER_Z, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
+import { ARMS_AT, CRATES_AT, DOOR, HALL, HER_AT, HER_Z, LENDER_AT, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
 import { Input, moveInput } from './input';
+import { lenderDesk } from './lenderDesk';
 import { buildMachine } from './itemIcons';
 import { RackSuits } from './rackSuits';
 import { buildItem, disposeGeometry, ModelMaterials } from './itemModels';
@@ -40,7 +41,7 @@ import { TalkPanel } from './talkPanel';
 import { CARD_PX, drawCard, payText, type CardFace, type WorkPictures } from './workCards';
 
 /** The lists one can open while standing in the station. */
-export type ListKind = 'all' | 'trade' | 'survey' | 'shelves' | 'stones' | 'books' | 'laws' | 'dealer';
+export type ListKind = 'all' | 'trade' | 'survey' | 'shelves' | 'stones' | 'books' | 'laws' | 'dealer' | 'bill';
 
 /** What can be done with an opened card; each says what came of it. */
 export interface CardDeeds { take(): string; hand(): string; drop(): string }
@@ -50,6 +51,8 @@ export interface BayHost {
   life(): StationLife;
   laws(): { laws: Laws; clock: number };
   buyer(): Buyer;
+  /** The lender's line: the bill due now, or the next. */
+  bill(): { text: string; warn: boolean } | null;
   /** Another shuttle flies from now on; why not, or null. */
   use(n: number): string | null;
   /** Something was bought: the game takes it up and saves. */
@@ -105,6 +108,7 @@ export class Bay {
   private readonly rack = new RackSuits(this.mats);
   private readonly sun: THREE.DirectionalLight;
   private readonly mule = buildMule();
+  private readonly lender = lenderDesk();
   private readonly herModel = buildMothership();
   /** What changes when something is bought. */
   private readonly shown = new THREE.Group();
@@ -170,7 +174,7 @@ export class Bay {
     this.hud = document.createElement('div');
     this.hud.className = 'bay';
     this.hud.hidden = true;
-    this.hud.innerHTML = '<i class="bay-cross"></i><b class="bay-money"></b><button type="button" class="bay-back">Quick list <small>Tab</small></button><p class="bay-help">W S A D: walk · Shift: run · mouse: look · E: use · Tab: quick list</p><b class="bay-place"></b><p class="bay-note" hidden></p><div class="bay-plate" hidden></div><div class="bay-dark"></div>';
+    this.hud.innerHTML = '<i class="bay-cross"></i><b class="bay-money"></b><b class="bay-bill"></b><button type="button" class="bay-back">Quick list <small>Tab</small></button><p class="bay-help">W S A D: walk · Shift: run · mouse: look · E: use · Tab: quick list</p><b class="bay-place"></b><p class="bay-note" hidden></p><div class="bay-plate" hidden></div><div class="bay-dark"></div>';
     parent.append(this.canvas, this.hud);
     this.hud.querySelector<HTMLButtonElement>('.bay-back')!.onclick = () => this.list('all');
     const s = this.scene;
@@ -296,6 +300,8 @@ export class Bay {
       this.fit(g, 1.15, L.x, L.shelf, L.z + i * L.step);
       this.armModels.push(o);
     });
+    this.lender.root.position.set(LENDER_AT.x, 0, LENDER_AT.z);
+    this.scene.add(this.lender.root);
     // The mule, whose jets are sold.
     this.mule.root.position.set(MULE_AT.x, 0, MULE_AT.z);
     this.mule.root.rotation.y = 0.5;
@@ -502,11 +508,20 @@ export class Bay {
     this.herModel.boxes.forEach((o, i) => (o.visible = i < full));
     this.shopSigns(g);
     this.priceBoard();
+    this.showBill();
     drawWall(this.model.wall, this.host.wall());
     this.model.wallMap.needsUpdate = true;
     this.shadows = true;
     this.plate = '';
     this.showWork();
+  }
+
+  /** The lender's line as it is now, in the corner and on the desk's screen. */
+  private showBill(): void {
+    const bill = this.host.bill(), el = this.hud.querySelector<HTMLElement>('.bay-bill')!;
+    el.textContent = bill?.text ?? '';
+    el.classList.toggle('warn', !!bill?.warn);
+    this.lender.show(bill?.text ?? 'Nothing owed', !!bill?.warn);
   }
 
   private newcomers(): void {
@@ -918,6 +933,7 @@ export class Bay {
     if (!t) return;
     switch (t.kind) {
       case 'desk': return this.list('trade');
+      case 'lender': return this.list('bill');
       case 'survey': return this.list('survey');
       case 'counter': return void (this.minded('mara', 'trade-counter') || this.list('trade'));
       case 'aboard':
@@ -1055,10 +1071,11 @@ export class Bay {
       m.position.set(f.x - Math.sin(f.a) * y, f.y + Math.cos(f.a) * y, (t.lo[2] + t.hi[2]) / 2);
       m.rotation.z = f.a;
     }
-    const key = t ? `${JSON.stringify(t.thing)}${Math.floor(b.market.money)}${t.thing.kind === 'wants' || t.thing.kind === 'laws' ? Math.floor(this.time / 10) : ''}${this.benchOf}${t.thing.kind === 'counter' || t.thing.kind === 'smith' ? this.crowd.isAt('mara', 'trade-counter') || this.crowd.isAt('tomas', 'shop-counter') : ''}` : `none${b.market.money}`;
+    const key = (this.host.bill()?.text ?? '') + (t ? `${JSON.stringify(t.thing)}${Math.floor(b.market.money)}${t.thing.kind === 'wants' || t.thing.kind === 'laws' ? Math.floor(this.time / 10) : ''}${this.benchOf}${t.thing.kind === 'counter' || t.thing.kind === 'smith' ? this.crowd.isAt('mara', 'trade-counter') || this.crowd.isAt('tomas', 'shop-counter') : ''}` : `none${b.market.money}`);
     if (key === this.plate) return;
     this.plate = key;
     this.hud.querySelector('.bay-money')!.textContent = credits(b.market.money);
+    this.showBill();
     const el = this.hud.querySelector<HTMLElement>('.bay-plate')!;
     el.hidden = !t;
     if (t) el.innerHTML = this.plateOf(t.thing, b);
@@ -1066,6 +1083,10 @@ export class Bay {
 
   private plateOf(t: Thing, b: Buyer): string {
     switch (t.kind) {
+      case 'lender': {
+        const bill = this.host.bill();
+        return `<b>The lender</b><p>${esc(bill?.text ?? 'Nothing owed')}</p><u>E: the bill</u>`;
+      }
       case 'desk': return '<b>The scales</b><p>Sell what is in her hold and in your store</p><u>E: sell ore</u>';
       case 'survey': return '<b>Ground surveys</b><p>What may lie in a world\'s ground, how deep, and why</p><u>E: open</u>';
       case 'aboard': return '<b>Your ship</b><p>It takes you over to her, and she undocks</p><u>E: go aboard and fly</u>';
@@ -1134,7 +1155,7 @@ export function lampsAt(hour: number): number {
 const LIFE = T.stationLife;
 const AXIS = new THREE.Vector3(0, 0, 1), EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 /** What is looked at without a frame round it. */
-const PLAIN = new Set<Thing['kind']>(['desk', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'books', 'stage', 'pool', 'door', 'keep']);
+const PLAIN = new Set<Thing['kind']>(['desk', 'lender', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'books', 'stage', 'pool', 'door', 'keep']);
 const pips = (have: number, of: number): string => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('')}</span>`;
 /** A ship's four strengths as bars, against the most any has as bought. */
 function bars(s: ShipSpec): string {

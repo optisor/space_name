@@ -12,6 +12,8 @@ export type Thing =
   | { kind: 'desk' }
   /** The library's screen that sells ground surveys (survey design). */
   | { kind: 'survey' }
+  /** The lender's desk in the bay (leasing design). */
+  | { kind: 'lender' }
   /** In the trading post: a place of the board of work, or one for work you have taken on (contracts design). */
   | { kind: 'card'; slot: number } | { kind: 'job'; n: number }
   /** The door of the shuttle that flies, the way out on foot (station design). */
@@ -66,6 +68,9 @@ export function partBoxes(id: ShipId): { part: PartId; lo: P; hi: P }[] {
   return out;
 }
 
+/** The lender's desk, by the hall's door: you pass it on the way to your ship (leasing design). */
+export const LENDER_AT = { x: 16, z: 12.5 } as const;
+
 /** The hall as it is with these shuttles of yours, those that fly first. */
 export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
   const ships: Stood[] = [], targets: Target[] = [], posts: Post[] = [];
@@ -114,6 +119,8 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
     targets.push({ thing: { kind: 'arm', id, what: 'speed' }, lo: [ARMS_AT.x - 0.45, 0.55, z - half], hi: [ARMS_AT.x + 0.47, 1.03, z + half], reach: 5 });
   });
   targets.push({ thing: { kind: 'jets' }, ...box(MULE_AT.x, 0.8, MULE_AT.z, 1, 0.9, 1.6), reach: 6 });
+  targets.push({ thing: { kind: 'lender' }, ...box(LENDER_AT.x, 1.1, LENDER_AT.z, 1.3, 1.1, 0.6), reach: 6 });
+  rects.push({ x0: LENDER_AT.x - 1.3, x1: LENDER_AT.x + 1.3, z0: LENDER_AT.z - 0.6, z1: LENDER_AT.z + 0.6 });
   return { ships, targets, rects, posts, out: out ?? null };
 }
 

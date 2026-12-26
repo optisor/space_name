@@ -45,6 +45,10 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .her-does:disabled { opacity: 0.5; cursor: default; }
 #menu .her-does small { display: block; margin-top: 2px; color: #8f98ac; font-size: 12px; font-weight: 400; }
 #menu .her-does.away { margin-top: 18px; }
+#menu .station .bill-row { margin: 0; font-size: 14px; color: #ffd27a; }
+#menu .station .bill-row.warn { color: #ff8a7a; }
+#menu .station .bill-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+#menu .station [data-bill-open] { flex: none; width: auto; margin: 0; }
 #menu .hold-bar.full i { background: #ffb36a; }
 #menu .panel.station { width: min(980px, 97vw); margin: auto 0 26px; }
 #menu .dock-cols { display: grid; grid-template-columns: 1fr 1fr 210px; gap: 20px; align-items: start; }
@@ -186,6 +190,9 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .sp-say { position: absolute; left: 50%; top: 44px; width: max-content; max-width: 86%; box-sizing: border-box; padding: 6px 16px; font-size: 17px; text-align: center; background: rgba(0, 0, 0, 0.66); border-radius: 8px; transform: translateX(-50%); }
 .sp-say:empty { display: none; }
 .sp-say.warn { color: #ffb36a; }
+.cockpit-bill { position: absolute; right: 18px; top: 44px; max-width: 240px; padding: 4px 10px; font-size: 13px; text-align: right; color: #ffd27a; background: rgba(0, 0, 0, 0.66); border-radius: 8px; }
+.cockpit-bill.warn { color: #ff8a7a; }
+.cockpit-bill[hidden], .space.film .cockpit-bill { display: none; }
 .sp-back { position: absolute; left: 50%; top: 88px; padding: 6px 18px; color: #04100c; font: inherit; font-size: 15px; background: #7ff3ff; border: 0; border-radius: 8px; transform: translateX(-50%); cursor: pointer; pointer-events: auto; }
 .sp-back[hidden], .space.film .sp-back { display: none; }
 .sp-keys { position: absolute; left: 0; right: 0; top: 18px; color: #9fb0c4; font-size: 12px; font-weight: 500; text-align: center; text-shadow: 0 1px 2px #000; }
@@ -228,6 +235,9 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .bay-plate p + p { margin-top: -4px; color: #ffd27a; }
 .bay-cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; background: #fff; border-radius: 50%; box-shadow: 0 0 3px #000; }
 .bay-money { position: absolute; right: 18px; top: 14px; padding: 6px 12px; font-size: 20px; color: #ffd27a; background: rgba(13, 16, 26, 0.75); border-radius: 8px; }
+.bay-bill { position: absolute; right: 18px; top: 90px; max-width: 300px; padding: 4px 10px; font-size: 13px; text-align: right; color: #ffd27a; background: rgba(13, 16, 26, 0.75); border-radius: 8px; }
+.bay-bill:empty { display: none; }
+.bay-bill.warn { color: #ff8a7a; }
 .bay-back { position: absolute; left: 18px; top: 14px; padding: 7px 16px; color: inherit; font: inherit; background: rgba(13, 16, 26, 0.75); border: 1px solid #3a4360; border-radius: 8px; cursor: pointer; pointer-events: auto; }
 .bay-help { position: absolute; left: 0; right: 0; top: 16px; margin: 0; text-align: center; color: #c4cbd8; font-weight: 500; text-shadow: 0 1px 3px #000; }
 .bay-back small { color: #7ff3ff; font-weight: 600; }

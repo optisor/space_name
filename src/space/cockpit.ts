@@ -87,6 +87,8 @@ export class Cockpit {
   private readonly toLines: Record<'far' | 'closing' | 'pass' | 'in' | 'brake' | 'under', Line>;
   private readonly say: HTMLElement;
   private readonly card: HTMLElement;
+  /** The lender's line (leasing design). */
+  private readonly billEl: HTMLElement;
   private readonly seen: Seen = { x: 0, y: 0, back: false };
   private readonly a: P3 = { x: 0, y: 0, z: 0 };
   private readonly b: P3 = { x: 0, y: 0, z: 0 };
@@ -127,6 +129,8 @@ export class Cockpit {
     this.brake = mark('sp-brake', `${ring}M-7 -7l14 14M7 -7l-14 14`, 'brake');
     this.markBox = el('div', 'sp-marks', r);
     this.say = el('div', 'sp-say', r);
+    this.billEl = el('div', 'cockpit-bill', r);
+    this.billEl.hidden = true;
     el('div', 'sp-keys', r, 'H: all keys · Esc pause');
     const back = (this.backButton = el('button', 'sp-back', r));
     back.type = 'button';
@@ -197,6 +201,13 @@ export class Cockpit {
     this.given.value = 0;
     this.lack.off = null;
     this.chased = null;
+  }
+
+  setBill(line: { text: string; warn: boolean } | null): void {
+    this.billEl.hidden = !line;
+    if (!line) return;
+    setText(this.billEl, line.text);
+    this.billEl.classList.toggle('warn', line.warn);
   }
 
   /** A line over the window for a while. */

@@ -165,6 +165,8 @@ export class Hud {
   /** The work for others on this world, a line each (contracts design). */
   private readonly workBox: HTMLElement;
   private readonly workEls: HTMLElement[] = [];
+  /** The lender's line (leasing design). */
+  private readonly billEl: HTMLElement;
   private readonly packShort: HTMLElement;
   private readonly aimName: HTMLElement;
   /** The survey helmet's reading above the crosshair. */
@@ -249,6 +251,8 @@ export class Hud {
     this.crew = el('div', 'crew', side);
     this.muleEl = el('div', 'mule-state', side);
     this.workBox = el('div', 'work-lines', side);
+    this.billEl = el('div', 'bill-line', side);
+    this.billEl.hidden = true;
     this.packShort = el('div', 'pack-short', side);
     this.onGlass.push(this.gaugesLeft.root, this.gaugesRight.root, slots, this.toolText, this.arrows, side);
     el('div', 'crosshair', b);
@@ -397,6 +401,12 @@ export class Hud {
       setText(e, work[i].text);
       e.classList.toggle('late', work[i].late);
     });
+
+    this.billEl.hidden = !s.bill;
+    if (s.bill) {
+      setText(this.billEl, s.bill.text);
+      this.billEl.classList.toggle('warn', s.bill.warn);
+    }
 
     setText(this.crew, `Crew ${s.crewLeft}${s.hurt ? ' · you are hurt' : ''}`);
     setText(this.muleEl, muleText(s.mule));
