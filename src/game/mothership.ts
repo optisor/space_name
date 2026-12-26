@@ -59,7 +59,12 @@ export interface Pictures { blocks: BlockIcons; ores: OreIcons; items: Icons }
 /** What her screen shows of herself, and may do with her. */
 export interface HerSelf { fuel: number; tank: number; reach: number; addFuel(t: number): void }
 /** One of your shuttles as her screen shows it. */
-export interface ShuttleCard { n: number; name: string; picture: string; holdKg: number; seats: number; wrecked: boolean; flies: boolean }
+/** A shuttle as its card shows it; `rented`: from the lender, so a wreck goes back at the dock and is not mended. */
+export interface ShuttleCard { n: number; name: string; picture: string; holdKg: number; seats: number; wrecked: boolean; flies: boolean; rented: boolean }
+
+/** The small line under a shuttle's card: its hold, or what becomes of its wreck. */
+export const shuttleLine = (s: ShuttleCard): string =>
+  !s.wrecked ? formatMass(s.holdKg) : s.rented ? 'Goes back to the lender at the dock' : 'Wrecked: the station mends it';
 /** One of the crew as her screen shows them; `does`: what their trade gives, or ''. */
 export interface CrewCard { name: string; picture: string; trade: string; does: string; hurt: number; next: boolean }
 export interface MothershipHost {
@@ -297,7 +302,7 @@ export class Mothership {
   private shuttles(): void {
     const list = this.host.shuttles(), box = this.q('[data-shuttles]');
     box.innerHTML = list.map((s) => `<button type="button" class="${s.flies ? 'on' : ''}" ${s.wrecked ? 'disabled' : ''} title="${esc(s.name)} · hold ${formatMass(s.holdKg)}${s.seats > 1 ? ` · ${s.seats} seats` : ''}">
-      ${s.picture ? `<img src="${s.picture}" alt="">` : ''}<b>${esc(s.name)}</b><small>${s.wrecked ? 'Wrecked: the station mends it' : formatMass(s.holdKg)}</small></button>`).join('');
+      ${s.picture ? `<img src="${s.picture}" alt="">` : ''}<b>${esc(s.name)}</b><small>${shuttleLine(s)}</small></button>`).join('');
     box.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => (b.onclick = () => {
       if (list[i].flies) return;
       this.q('[data-note]').textContent = this.host.use(list[i].n) ?? `The ${list[i].name} goes down next. The lander tanks filled it as far as they go.`;
