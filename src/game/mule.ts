@@ -2,7 +2,7 @@ import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { Cargo } from './cargo';
 import { ARM_FOLD, restPose, climbPose, type ClimbPose } from './muleClimb';
-import { ARRIVE, PIVOT, Tracks, accel, cornerSpeed, stopReach, topSpeed, turn, turnRate } from './muleDrive';
+import { ARRIVE, BACK_HOLD, PIVOT, Tracks, accel, cornerSpeed, stopReach, topSpeed, turn, turnRate } from './muleDrive';
 import { PathPlanner, Route, UP, WALK, touchesClimb, type PathGround } from './mulePath';
 import {
   BURIED, CLIMBING, IN_LIFT, JUMPING, MAX_MULE_JETS, MULE_JETS_FITTED, MuleJets, NO_JETS, TIPPED, coolingText, jetFlight, jetPath, jetSpots, jetTier, type JetPoint, type JetTier,
@@ -374,6 +374,12 @@ export class Mule {
   private steerHold = 0;
   /** The first way of this sweep whose turn was refused where it stands; NaN when none. */
   private turnBlocked = NaN;
+  /**
+   * A waypoint behind it whose turn on the spot was refused where it stood (mule path design, 3, narrow places: wedged
+   * between machines and a pit you dug): it reverses to it, turning as it goes, rather than turn round. NaN when none.
+   */
+  private crampX = NaN;
+  private crampZ = NaN;
   /** m left to back straight up to make room for the turn toward backWay (a three-point turn), 0 when not backing. */
   private backLeft = 0;
   private backWay = NaN;
@@ -1078,9 +1084,10 @@ export class Mule {
    * the heading they face (tryWay). It comes to rest `keep` from the point, slowing in time, or with `exit` over 0
    * passes it at that speed (a waypoint on its way). With `edge`, a direct way refused for a drop stops it there instead
    * (EDGE). Every way blocked: it waits muleRetry before trying again. Meanwhile, and once there, it slows to a stop
-   * (coast). A sweep cut short by the budget goes on next step from the heading it stopped at.
+   * (coast). A sweep cut short by the budget goes on next step from the heading it stopped at. `wp`: a waypoint it may
+   * reverse to; `way`: a waypoint of its route (one it cannot turn round to face it reverses to: crampX).
    */
-  private drive(s: Solidity, dt: number, tx: number, tz: number, keep: number, edge: boolean, exit = 0, wp = false): number {
+  private drive(s: Solidity, dt: number, tx: number, tz: number, keep: number, edge: boolean, exit = 0, wp = false, way = wp): number {
     this.drove = true;
     const room = Math.hypot(tx - this.x, tz - this.z) - keep;
     if (room <= 0 || (room <= ARRIVE && this.tracks.speed === 0)) {
@@ -1144,6 +1151,20 @@ export class Mule {
         } else this.steerHold -= Math.hypot(this.x - x0, this.z - z0);
         this.sweep = 0;
         return MOVED;
+      }
+      // A waypoint behind it it could not turn round to face where it stands (no room: between the lander, the builder and
+      // a pit, seen in the browser 2026-12-26) is reversed to from the next step, turning as it goes. The side ways would
+      // carry it forward, away from it, into the corner it is wedged in (the back-off ways, 135° and 180° off the
+      // waypoint, run along its heading): it crept there at 0.1 m/s and stayed stuck.
+      if (i === 0 && way && !back && !Number.isNaN(this.turnBlocked) && room <= G.muleReverse
+        && Math.abs(turn(direct - this.heading - Math.PI)) < BACK_HOLD) {
+        this.crampX = tx;
+        this.crampZ = tz;
+        // The refused turn on the spot is dropped, so the reverse may begin (Tracks.reverse never swaps one under way).
+        this.tracks.stopSpin();
+        this.sweep = 0;
+        this.coast(s, dt);
+        return IDLE;
       }
       if (i === 0 && edge && this.dropSeen) {
         this.retry = G.muleRetry;
@@ -1745,7 +1766,10 @@ export class Mule {
     // from mulePathReach short (where it counts as there), so at a sharp turn it stops there and turns on the spot. A
     // climb's start it drives right to and stops on, the brake going on unbroken into the climb's leg.
     const climb = this.wp + 1 < r.length && r.kind[this.wp + 1] !== WALK;
-    return this.drive(s, t, r.x[this.wp], r.z[this.wp], climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r), this.backTo(r));
+    // A waypoint it could not turn round to face where it stood it reverses to (crampX); another waypoint ends that.
+    const x = r.x[this.wp], z = r.z[this.wp], cramped = Math.hypot(x - this.crampX, z - this.crampZ) <= G.mulePathReach;
+    if (!cramped) this.crampX = this.crampZ = NaN;
+    return this.drive(s, t, x, z, climb ? 0 : G.mulePathReach, false, climb ? 0 : this.exitSpeed(r), cramped || this.backTo(r), true);
   }
 
   /**
@@ -1844,7 +1868,7 @@ export class Mule {
   private lastLeg(s: Solidity, t: number, r: Route): number {
     const i = r.length - 1, close = Math.hypot(r.x[i] - this.x, r.z[i] - this.z) <= G.muleLength;
     // Its end, stopping where it counts as reached (mule tracks design, 2).
-    const res = this.drive(s, t, r.x[i], r.z[i], G.mulePathReach, close);
+    const res = this.drive(s, t, r.x[i], r.z[i], G.mulePathReach, close, 0, false, true);
     return close && !this.out && (res === EDGE || res === IDLE) ? WAIT : res;
   }
 
