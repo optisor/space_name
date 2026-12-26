@@ -3,7 +3,7 @@ import { HULLS, SHIPS } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
 import { Fleet } from '../../src/game/fleet';
 import { Market } from '../../src/game/market';
-import { Office, PACK_IDS, PACKS, packRent, TANK_KG, type FlightNow } from '../../src/game/office';
+import { cannotFly, cheapestFlight, cheapestLander, flightLine, Office, OUT_OF_MONEY, PACK_IDS, PACKS, packRent, rescue, TANK_KG, type FlightNow } from '../../src/game/office';
 
 const O = T.office;
 const money = (cr: number) => {
@@ -193,5 +193,57 @@ describe('the office in a save', () => {
     expect(Office.fromLender({ ...lender, contracts: [], signed: false }, 'standard', [1], false).own).toBe('standard');
     // A shuttle no longer in the fleet is not rented.
     expect(Office.fromLender(lender, 'standard', [1], false).rented).toEqual([]);
+  });
+});
+
+describe('the end: no flight can be paid for (flight office design, "The end")', () => {
+  const cheapRent = () => Math.min(packRent('start'), Math.min(...Object.values(HULLS).map((h) => h.rent)) + Math.min(...Object.values(SHIPS).map((s) => s.rent)));
+
+  it('the cheapest flight: the cheapest way to her and a lander, fuel for the nearest world, one lander tank, what is owed', () => {
+    const { o, f } = start(0);
+    o.landerKg = 0;
+    expect(cheapestFlight(o, f)).toBe(cheapRent() + Math.round(O.leastFuel * O.fuel) + O.tank);
+    o.landerKg = TANK_KG;
+    expect(cheapestFlight(o, { ...f, her: { fuel: 2000, tank: 2000 } })).toBe(cheapRent());
+    o.owed.push({ kind: 'damage', text: 'Basic lander: wrecked', cr: 667 });
+    expect(cheapestFlight(o, { ...f, her: { fuel: 2000, tank: 2000 } })).toBe(cheapRent() + 667);
+  });
+
+  it('what is yours costs nothing: your mothership, and a whole lander that is not rented', () => {
+    const { o, f, fleet } = start(2000);
+    o.landerKg = TANK_KG;
+    o.own = 'standard';
+    expect(cheapestFlight(o, { ...f, her: { fuel: 2000, tank: 2000 } })).toBe(Math.min(...Object.values(SHIPS).map((s) => s.rent)));
+    fleet.buy('scout', 9, money(9000));
+    expect(cheapestFlight(o, { ...f, her: { fuel: 2000, tank: 2000 } })).toBe(0);
+  });
+
+  it('is the end when money and all you may sell fall short of it', () => {
+    const { o, f } = start(0);
+    o.landerKg = 0;
+    const need = cheapestFlight(o, f);
+    expect(OUT_OF_MONEY).toBe('Out of money: no flight can be paid for.');
+    expect(cannotFly(o, f, need - 10, 9)).toBe(true);
+    expect(cannotFly(o, f, need - 10, 10)).toBe(false);
+  });
+});
+
+describe('a wreck far from home', () => {
+  it('rents the cheapest lander for the rest of the trip, when no other flies', () => {
+    const { o, fleet } = start();
+    fleet.wreck();
+    const got = rescue(o, fleet)!;
+    expect(fleet.get(got.n)!.id).toBe(cheapestLander());
+    expect(got.cr).toBe(SHIPS[cheapestLander()].rent);
+    expect([o.isRented(got.n), fleet.flying.n]).toEqual([true, got.n]);
+  });
+});
+
+describe('the corner line in the bay', () => {
+  it('says whether the flight is paid', () => {
+    const o = new Office();
+    expect(flightLine(o, 400)).toEqual({ text: 'Pay for the flight at the office', paid: false });
+    o.paid = true;
+    expect(flightLine(o, 0)).toEqual({ text: 'Flight paid', paid: true });
   });
 });

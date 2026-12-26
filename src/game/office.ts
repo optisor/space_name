@@ -1,4 +1,4 @@
-import { HULLS, isHullId, SHIPS, type HullId, type ShipId } from '../data/ships';
+import { HULL_IDS, HULLS, isHullId, SHIPS, type HullId, type ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import type { Fleet } from './fleet';
 import type { Market } from './market';
@@ -271,3 +271,41 @@ export class Office {
     return o;
   }
 }
+
+/** Why a journey ends at the office or on docking (flight office design, "The end"). */
+export const OUT_OF_MONEY = 'Out of money: no flight can be paid for.';
+
+/** The lander that rents for least. */
+export const cheapestLander = (): ShipId => (Object.keys(SHIPS) as ShipId[]).reduce((a, b) => (SHIPS[b].rent < SHIPS[a].rent ? b : a));
+
+/**
+ * cr of the cheapest flight there is from here: her and a lander, each yours or the cheapest to rent (the start package
+ * when both are rented), fuel for a round trip to the nearest world over what is in her tank, a lander tank unless one is
+ * aboard, and what is owed.
+ */
+export const cheapestFlight = (o: Office, f: FlightNow): number => {
+  const herRent = o.own !== null ? 0 : Math.min(...HULL_IDS.map((h) => HULLS[h].rent));
+  const landerRent = f.fleet.whole.some((s) => !o.isRented(s.n)) ? 0 : SHIPS[cheapestLander()].rent;
+  const craft = herRent > 0 && landerRent > 0 ? Math.min(herRent + landerRent, packRent('start')) : herRent + landerRent;
+  const fuel = Math.round(Math.max(0, O.leastFuel - f.her.fuel) * O.fuel), tank = wholeTanks(o.landerKg) >= 1 ? 0 : O.tank;
+  return craft + fuel + tank + o.owed.reduce((s, l) => s + l.cr, 0);
+};
+/** Whether the journey is over: money and all you may sell (`worth`) do not pay for the cheapest flight. */
+export const cannotFly = (o: Office, f: FlightNow, money: number, worth: number): boolean => money + worth + 1e-6 < cheapestFlight(o, f);
+
+/**
+ * The only shuttle that flew is wrecked far from home: the office sends the cheapest lander, rented for the rest of the
+ * trip (its rent is paid now, by the caller). It comes whatever places her bay has; null only if the fleet gives none.
+ */
+export const rescue = (o: Office, fleet: Fleet): { n: number; cr: number } | null => {
+  const id = cheapestLander(), s = fleet.take(id, Infinity);
+  if (!s) return null;
+  fleet.active = s.n;
+  o.rentIn(s.n);
+  return { n: s.n, cr: SHIPS[id].rent };
+};
+
+/** The corner line in the bay (flight office design): whether the next flight is paid. Nothing on the planet. */
+export interface FlightLine { text: string; paid: boolean }
+export const flightLine = (o: Office, due: number): FlightLine =>
+  o.paid || due <= 0 ? { text: 'Flight paid', paid: true } : { text: 'Pay for the flight at the office', paid: false };
