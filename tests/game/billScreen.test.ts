@@ -152,14 +152,33 @@ describe('the bill screen', () => {
     const lender = new Lender(), market = new Market(0), tanks = vi.fn((n: number) => lender.setTanks(n));
     lender.landerKg = TANK_KG;
     lender.away = true;
-    lender.drawUp({ had: 700, room: 0, t: 0 }, 2);
+    lender.drawUp({ had: 700, room: 0, t: 0 }, 1);
     new BillScreen(root, { lender, market, her: () => ({ fuel: 700, tank: 700 }), worth: () => 0, pay: () => '', fuel: vi.fn(), buy: vi.fn(() => ''), tanks, buyTanks: vi.fn(() => '') });
-    expect(root.querySelector('[data-is="tanks"]')!.textContent).toBe('2 bought · 1 aboard before');
+    expect(T.lease.keepTanks).toBe(3);
+    expect(root.querySelector('[data-is="tanks"]')!.textContent).toBe('1 bought · 1 aboard before');
     root.querySelector<HTMLButtonElement>('[data-tanks="1"]')!.click();
-    expect(tanks).toHaveBeenCalledWith(3);
-    expect(root.querySelector('[data-is="tanks"]')!.textContent).toBe('3 bought · 1 aboard before');
+    expect(tanks).toHaveBeenCalledWith(2);
+    expect(root.querySelector('[data-is="tanks"]')!.textContent).toBe('2 bought · 1 aboard before');
+    // The usual number aboard: the bill asks no more.
+    expect(root.querySelector<HTMLButtonElement>('[data-tanks="1"]')!.disabled).toBe(true);
     root.querySelector<HTMLButtonElement>('[data-tanks="-1"]')!.click();
-    expect(tanks).toHaveBeenLastCalledWith(2);
+    expect(tanks).toHaveBeenLastCalledWith(1);
+    expect(root.querySelector<HTMLButtonElement>('[data-tanks="1"]')!.disabled).toBe(false);
+  });
+
+  it('with money that covers the bill, asking for tanks over and over never opens the way out unpaid', () => {
+    const lender = new Lender(), market = new Market(0), tanks = vi.fn((n: number) => lender.setTanks(n));
+    lender.take({ kind: 'shuttle', n: 2 }, 'Hauler', 'rented', 300);
+    lender.landerKg = 0;
+    lender.away = true;
+    lender.drawUp({ had: 700, room: 0, t: 0 }, 0);
+    market.money = lender.due + T.lease.keepTanks * T.lease.tank;
+    new BillScreen(root, { lender, market, her: () => ({ fuel: 700, tank: 700 }), worth: () => 0, pay: () => '', fuel: vi.fn(), buy: vi.fn(() => ''), tanks, buyTanks: vi.fn(() => '') });
+    const plus = root.querySelector<HTMLButtonElement>('[data-tanks="1"]')!;
+    for (let i = 0; i < 50; i++) plus.onclick!(new MouseEvent('click') as PointerEvent);
+    expect(lender.bill!.tanks).toBe(T.lease.keepTanks);
+    expect(lender.due).toBe(300 + T.lease.keepTanks * T.lease.tank);
+    expect([plus.disabled, root.querySelector<HTMLButtonElement>('[data-go]')!.disabled]).toEqual([true, true]);
   });
 
   it('with no bill, buys lander tanks for cash at once, one a click', () => {

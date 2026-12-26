@@ -73,6 +73,12 @@ describe('the lender’s contracts', () => {
     expect(l.total).toBe(Math.round(400 * L.fuel) + 2 * L.tank);
     expect(l.landerKg).toBe(2 * TANK_KG);
     expect([l.setFuel(100), l.setFuel(900), l.setFuel(-5)]).toEqual([100, 400, 0]);
+    // No more than the usual number aboard, counting those there were before.
+    expect(l.setTanks(99)).toBe(L.keepTanks);
+    l.landerKg += 0.5 * TANK_KG;
+    expect(l.setTanks(99)).toBe(L.keepTanks);
+    expect(l.landerKg).toBe((L.keepTanks + 0.5) * TANK_KG);
+    l.landerKg -= 0.5 * TANK_KG;
     expect(l.setTanks(0)).toBe(0);
     expect([l.landerKg, l.total]).toEqual([0, 0]);
     l.setFuel(400);

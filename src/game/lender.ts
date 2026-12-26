@@ -181,11 +181,20 @@ export class Lender {
     return b.fuel.t;
   }
 
-  /** Asks for `n` lander tanks, none fewer than are still aboard of those bought; only before paying. Returns how many. */
+  /** The most lander tanks the open bill may ask for: up to `keepTanks` whole ones aboard, with those there were before. */
+  get mostTanks(): number {
+    const b = this.bill;
+    return b ? Math.max(0, L.keepTanks - wholeTanks(this.landerKg - b.tanks * TANK_KG)) : 0;
+  }
+
+  /**
+   * Asks for `n` lander tanks, none fewer than are still aboard of those bought and no more than `mostTanks`; only before
+   * paying. Returns how many. More are bought for cash once the bill is paid.
+   */
   setTanks(n: number): number {
     const b = this.bill;
     if (!b || b.paid > 0) return b?.tanks ?? 0;
-    n = Math.max(0, Math.round(n), b.tanks - wholeTanks(this.landerKg));
+    n = Math.max(0, Math.min(Math.round(n), this.mostTanks), b.tanks - wholeTanks(this.landerKg));
     this.landerKg += (n - b.tanks) * TANK_KG;
     b.tanks = n;
     this.line('tanks', `${n} lander tank${n === 1 ? '' : 's'}`, n * L.tank);

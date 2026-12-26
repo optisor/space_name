@@ -117,7 +117,8 @@ export class BillScreen {
     // Bought tanks are not sold back, and one already used stays on the bill.
     less.hidden = !b;
     less.disabled = !b || b.tanks === 0 || whole < 1;
-    more.disabled = !b && !pays;
+    // The bill asks for no more than the usual number aboard; more are bought for cash once it is paid.
+    more.disabled = b ? b.tanks >= l.mostTanks : !pays;
   }
 
   /** t the next cash buy brings: a tenth of her tank, less for the room or the money there is. */
