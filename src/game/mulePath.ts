@@ -107,7 +107,8 @@ const slot = (i: number, k: number): number => (i & (SIDE - 1)) + (k & (SIDE - 1
 const PULL_W = 0.49;
 /**
  * The most cells a check that it could come back up from a climb down floods (escapes): ground with more drivable cells
- * than this, level with the landing, is open ground (16 m²) where it can turn; and the most climbs down it follows on.
+ * than this, level with the landing, is open ground (16 m²) where it can turn; and the most climbs down it follows on:
+ * a way on that goes deeper still is taken to lead out (unknown is yes), so a long stair you can leave is followed.
  */
 const ESCAPE_CELLS = 64;
 const ESCAPE_DEPTH = 8;
@@ -214,6 +215,7 @@ export class PathPlanner {
   /** escapes() as found once a plan for a landing cell (the ground it is to come back up to with it): 1 yes, 2 no. */
   private readonly xseen = new Uint32Array(CELLS);
   private readonly xtop = new Float64Array(CELLS);
+  private readonly xd = new Int8Array(CELLS);
   private readonly xres = new Uint8Array(CELLS);
   private readonly drive = new Uint8Array(CELLS);
   private readonly trail = new Int32Array(CELLS);
@@ -698,7 +700,7 @@ export class PathPlanner {
    * Whether, landed by a climb down along axis `d` at cell (i, k), it could come back up to ground at `top` (mule path
    * design, 3: never trapped). Driving from there over drivable cells it reaches ground within a step of `top`, or a cell
    * with a climb up (a fresh one needs room to turn and a run-up; straight on along `d` from the landing, chained), or a
-   * climb down to ground that escapes so (ESCAPE_DEPTH at most); or there is more drivable ground than ESCAPE_CELLS
+   * climb down to ground that escapes so (past ESCAPE_DEPTH climbs down, taken to); or there is more drivable ground than ESCAPE_CELLS
    * (open ground). A stair of 2 m steps with no room at its foot does not: down its first step it could neither turn nor
    * climb back facing down, and waited there for good after you came back up (seen in the browser, 2026-12-26).
    * Rare (a climb down), so it may read past what ready() read.
@@ -706,10 +708,11 @@ export class PathPlanner {
   private escapes(i: number, k: number, top: number, d: number, depth: number): boolean {
     const first = this.local(i, k);
     if (first < 0 || !this.drivable(i, k)) return false;
-    if (this.xseen[first] === this.stamp && this.xtop[first] === top) return this.xres[first] === 1;
+    if (this.xseen[first] === this.stamp && this.xtop[first] === top && this.xd[first] === d) return this.xres[first] === 1;
     const out = this.flood(first, i, k, top, d, depth);
     this.xseen[first] = this.stamp;
     this.xtop[first] = top;
+    this.xd[first] = d;
     this.xres[first] = out ? 1 : 2;
     return out;
   }
@@ -728,9 +731,10 @@ export class PathPlanner {
         // Straight on from the landing it stands square along d: a chained climb; anywhere else, a fresh one.
         const kind = this.climb(ci, ck, DI[a], DK[a], a === d && (ci - i) * DK[d] === (ck - k) * DI[d]);
         if (kind === UP) out = true;
-        else if (kind === DOWN && depth + 1 < ESCAPE_DEPTH) {
+        else if (kind === DOWN) {
+          // Deeper than it looks: taken to lead out, never read as a trap.
           const e = this.climbEnd;
-          out = this.escapes(ci + DI[a] * e, ck + DK[a] * e, top, a, depth + 1);
+          out = depth + 1 >= ESCAPE_DEPTH || this.escapes(ci + DI[a] * e, ck + DK[a] * e, top, a, depth + 1);
         }
       }
       for (let a = 0; a < 4 && !out; a++) {
