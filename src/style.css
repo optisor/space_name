@@ -258,6 +258,8 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .bay-plate p { margin: 4px 0 8px; color: #a9b0c2; font-weight: 500; }
 .bay-plate u { display: inline-block; padding: 6px 14px; text-decoration: none; color: #06131a; background: #7ff3ff; border-radius: 7px; }
 .bay-plate u.no { color: #ffb06a; background: #2a2f3d; }
+.bay-plate .terms u { display: block; margin-top: 5px; text-align: left; }
+.bay-plate kbd { display: inline-block; min-width: 1.6em; margin-right: 6px; padding: 0 5px; color: #e6edf3; font: inherit; text-align: center; background: #262d38; border: 1px solid #4a5565; border-bottom: 3px solid #0a0d12; border-radius: 5px; }
 .bay-plate .pips { display: block; }
 .bay-plate .pips i { display: inline-block; width: 26px; height: 8px; margin: 7px 2px 3px; background: #2b3442; border-radius: 3px; }
 .bay-plate .pips i.on { background: #4fd27a; }

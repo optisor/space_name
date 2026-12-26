@@ -28,6 +28,15 @@ describe('your shuttles', () => {
     f.active = h.n;
     expect(f.spec.holdKg).toBe(144_000);
   });
+  it('takes a shuttle without paying while there is a place, and lets one go; never the last', () => {
+    const f = Fleet.start();
+    const s = f.take('hauler', 2)!;
+    expect([s.id, f.list.length, f.take('scout', 2)]).toEqual(['hauler', 2, null]);
+    f.active = s.n;
+    expect(f.remove(s.n)).toBe(true);
+    expect([f.list.length, f.flying.id]).toEqual([1, 'basic']);
+    expect(f.remove(f.list[0].n)).toBe(false);
+  });
   it('a lost one is followed by another of yours for nothing', () => {
     const f = Fleet.start(), m = rich(2500), s = f.buy('scout', 2, m)!;
     f.wreck();

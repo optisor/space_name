@@ -18,7 +18,8 @@ import { RackSuits } from './rackSuits';
 import { buildItem, disposeGeometry, ModelMaterials } from './itemModels';
 import { buildLander, buildWreck, setLegs } from './landerModel';
 import { buildMule } from './muleModel';
-import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, shipOffer, type Buyer, type Offer } from './shop';
+import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, shipOffer, termsOf, type Buyer, type Offer } from './shop';
+import { sameCraft } from './lender';
 import { credits } from './trade';
 import { STORE_ORES } from './oreNames';
 import { herPartModel, shipPartModel } from './partModels';
@@ -775,6 +776,7 @@ export class Bay {
     };
     input.onPress = (a) => {
       if (a === 'board') this.use();
+      else if (a === 'belt1' || a === 'belt2' || a === 'belt3') this.term(Number(a.slice(4)) - 1);
       else if (a === 'equipment') this.list('all');
       // The first Esc frees the mouse and is the browser's own; the next one comes here.
       else if (a === 'unfocus' && document.pointerLockElement !== this.canvas) this.list('all');
@@ -971,7 +973,19 @@ export class Bay {
     }
     if (!o.buy()) return this.say(o.why ?? 'That could not be bought', true);
     this.host.bought();
-    this.say(`${o.name} bought for ${credits(o.cost!)}`, false);
+    this.say(o.done ?? `${o.name} bought for ${credits(o.cost!)}`, false);
+    this.refresh();
+  }
+
+  /** 1, 2 or 3 at a craft: one of its terms. */
+  private term(i: number): void {
+    const t = this.target?.thing, o = t && termsOf(this.host.buyer(), t)[i];
+    if (!o) return;
+    if (!o.buy()) return this.say(o.why ?? 'That could not be done', true);
+    // What was looked at may be gone; the next frame looks again.
+    this.target = null;
+    this.host.bought();
+    this.say(o.done ?? `${o.name} bought for ${credits(o.cost!)}`, false);
     this.refresh();
   }
 
@@ -1137,9 +1151,17 @@ export class Bay {
     const o = this.offerAt(t), s = t.kind === 'mine' ? b.fleet.get(t.n)! : null;
     const does = o ? (o.cost === null ? `<u>${esc(o.why!)}</u>` : `<u class="${o.why ? 'no' : ''}">${o.why ? `${credits(o.cost)} · ${esc(o.why)}` : `E: buy for ${credits(o.cost)}`}</u>`)
       : `<u>${s && b.fleet.flying === s ? 'It flies next' : 'E: fly this one next'}</u>`;
-    if (t.kind === 'sale') return `<b>${esc(o!.name)}</b><p>${esc(o!.about)}</p>${bars(SHIPS[t.id])}${does}`;
+    if (t.kind === 'sale') {
+      const trips = SHIPS[t.id].lease[1];
+      return `<b>${esc(o!.name)}</b><p>${esc(o!.about)}</p>${bars(SHIPS[t.id])}${keyRows(termsOf(b, t), ['rent', 'lease to own', 'buy'], [' a trip', ` a trip × ${trips}`, ''])}`;
+    }
     if (s && t.kind === 'mine') {
-      if (!t.part) return `<b>${esc(o?.name ?? SHIPS[s.id].name)}</b>${o ? `<p>${esc(o.about)}</p>` : bars(shipSpec(s.id, s.parts))}${does}`;
+      if (!t.part) {
+        const craft = { kind: 'shuttle', n: s.n } as const, k = b.lender.contractOf(craft);
+        const held = !k ? '' : k.how === 'rented' ? `Rented, ${credits(k.parts.find((x) => sameCraft(x.craft, craft))!.fee)} a trip` : `Leased to own: trip ${k.of - k.left} of ${k.of} paid`;
+        const rows = k ? keyRows(termsOf(b, t), [k.how === 'rented' ? 'hand it back' : 'stop the lease', '', 'buy it outright'], ['', '', '']) : '';
+        return `<b>${esc(o?.name ?? SHIPS[s.id].name)}</b>${held ? `<p>${held}</p>` : ''}${o ? `<p>${esc(o.about)}</p>` : bars(shipSpec(s.id, s.parts))}${does}${rows}`;
+      }
       return `<b>${esc(PARTS[t.part].name)}</b>${pips(s.parts[t.part as PartId], PARTS[t.part].cost.length)}<p>${esc(o!.about)}</p>${does}`;
     }
     const p = t.kind === 'part' ? pips(this.bench().parts[t.part], PARTS[t.part].cost.length) : t.kind === 'her' ? pips(b.her[t.part], HER_PARTS[t.part].cost.length) : t.kind === 'jets' ? pips(b.jets, 3) : t.kind === 'arm' ? pips(b.arms[t.id][t.what], ARM_PRICES[t.id][t.what].length) : '';
@@ -1157,6 +1179,10 @@ const AXIS = new THREE.Vector3(0, 0, 1), EULER = new THREE.Euler(0, 0, 0, 'YXZ')
 /** What is looked at without a frame round it. */
 const PLAIN = new Set<Thing['kind']>(['desk', 'lender', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'books', 'stage', 'pool', 'door', 'keep']);
 const pips = (have: number, of: number): string => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('')}</span>`;
+/** The terms at a craft, a row for each with its key, its price after it. */
+function keyRows(os: (Offer | null)[], verbs: string[], after: string[]): string {
+  return `<div class="terms">${os.map((o, i) => (o ? `<u class="${o.why ? 'no' : ''}"><kbd>${i + 1}</kbd> ${verbs[i]}${o.cost ? ` ${credits(o.cost)}${after[i]}` : ''}${o.why ? ` · ${esc(o.why)}` : ''}</u>` : '')).join('')}</div>`;
+}
 /** A ship's four strengths as bars, against the most any has as bought. */
 function bars(s: ShipSpec): string {
   const all = Object.values(SHIPS) as ShipSpec[], row = (name: string, of: (x: ShipSpec) => number, text: string) => `<label>${name}<i><i style="width:${Math.min(100, (100 * of(s)) / Math.max(...all.map(of)))}%"></i></i><small>${text}</small></label>`;

@@ -52,6 +52,21 @@ export class Fleet {
     if (this.flying.wrecked) this.active = s.n;
     return s;
   }
+  /** One more without paying, rented or leased (leasing design); null when her bay has no place. */
+  take(id: ShipId, places: number): Shuttle | null {
+    if (this.whole.length >= places) return null;
+    const s = this.add(id);
+    if (this.flying.wrecked) this.active = s.n;
+    return s;
+  }
+  /** One goes back to the lender; never the last there is. */
+  remove(n: number): boolean {
+    const i = this.list.findIndex((s) => s.n === n);
+    if (i < 0 || this.list.length <= 1) return false;
+    this.list.splice(i, 1);
+    if (this.active === n) this.active = (this.whole[0] ?? this.list[0]).n;
+    return true;
+  }
   /** Fits the next step of a part; false when there is none or not the money. */
   improve(n: number, part: PartId, market: Market): boolean {
     const s = this.get(n), cost = s && !s.wrecked ? partCost(s.id, part, s.parts[part]) : null;

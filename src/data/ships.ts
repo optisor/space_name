@@ -29,6 +29,9 @@ export interface ShipSpec {
   about: string;
   /** cr, new. */
   price: number;
+  /** cr a trip rented, and cr a trip with the trips it takes leased to own (leasing design). */
+  rent: number;
+  lease: readonly [number, number];
   /** What its parts cost against the basic lander's. */
   partPrice: number;
   /** People it takes down. */
@@ -59,25 +62,25 @@ const pods = (r: number, [y0, y1, w]: [number, number, number]) => ([[1, 1], [-1
 
 export const SHIPS = {
   basic: {
-    name: 'Basic lander', about: 'Does a bit of everything', price: 1500, partPrice: 1, seats: 1,
+    name: 'Basic lander', about: 'Does a bit of everything', price: 1500, rent: 120, lease: [200, 10], partPrice: 1, seats: 1,
     mass: 56_000, holdKg: T.gear.holdKg, engine: { min: 5, perG: 2.4 }, tank: 1, legs: 1, steady: false,
     tiltRate: 0.7, turnRate: 0.9, turnEase: 0.12, footOut: 2, height: 4.2,
     shape: { body: [[0.7, 1.2, 0.6, 0.35], [1.2, 2.3, 1.5, 1.5], [2.3, 3.6, 1.4, 1.15], [3.6, 4.2, 1.15, 0]], pods: [], leg: [1.3, 1.9, 0.08], brace: [1.45, 1.25], pipe: [1.45, 1.6], flame: [0.7, 1] },
   },
   scout: {
-    name: 'Scout', about: 'Quick, and goes far on a tank', price: 2500, partPrice: 0.8, seats: 1,
+    name: 'Scout', about: 'Quick, and goes far on a tank', price: 2500, rent: 180, lease: [320, 10], partPrice: 0.8, seats: 1,
     mass: 18_000, holdKg: 10_000, engine: { min: 8, perG: 3.4 }, tank: 2, legs: 1, steady: false,
     tiltRate: 1, turnRate: 1.3, turnEase: 0.09, footOut: 1.7, height: 4.6,
     shape: { body: [[0.55, 1.2, 0.6, 0.3], [1.2, 2, 0.9, 0.75], [2, 3.5, 0.85, 0.55], [3.5, 4.6, 0.55, 0]], pods: [[1.05, 0, 1.3, 2.65, 0.28], [-1.05, 0, 1.3, 2.65, 0.28]], leg: [0.8, 1.6, 0.055], brace: [0.85, 1.25], pipe: [1.25, 1.6], flame: [0.55, 0.75] },
   },
   crew: {
-    name: 'Crew ship', about: 'Four seats: a crash does not kill everyone', price: 4000, partPrice: 1.3, seats: 4,
+    name: 'Crew ship', about: 'Four seats: a crash does not kill everyone', price: 4000, rent: 280, lease: [500, 10], partPrice: 1.3, seats: 4,
     mass: 62_000, holdKg: 30_000, engine: { min: 5, perG: 2.3 }, tank: 1.15, legs: 1.1, steady: false,
     tiltRate: 0.6, turnRate: 0.75, turnEase: 0.15, footOut: 2.9, height: 5.4,
     shape: { body: [[0.8, 1.3, 0.55, 0.3], [1.3, 2.3, 2.1, 2.1], [2.3, 3.7, 2.05, 1.95], [3.7, 5, 1.9, 1.35], [5, 5.4, 1.3, 0.6]], pods: [], leg: [1.9, 1.9, 0.1], brace: [2, 1.4], pipe: [2.05, 1.7], flame: [0.8, 1.1] },
   },
   hauler: {
-    name: 'Hauler', about: 'Three times the load. Slow to turn and to stop', price: 6000, partPrice: 2, seats: 1,
+    name: 'Hauler', about: 'Three times the load. Slow to turn and to stop', price: 6000, rent: 450, lease: [750, 10], partPrice: 2, seats: 1,
     mass: 110_000, holdKg: 120_000, engine: { min: 6, perG: 2.95 }, tank: 1, legs: 1.1, steady: false,
     tiltRate: 0.42, turnRate: 0.5, turnEase: 0.3, footOut: 3.9, height: 6.45,
     shape: { body: [[0.9, 1.75, 1, 0.5], [1.75, 2.25, 2.4, 2.4], [2.25, 4.65, 1.2, 1.2], [4.65, 5.95, 1.35, 1.05], [5.95, 6.45, 1.05, 0]], pods: pods(2.25, [2.3, 4.6, 1.2]), leg: [2.3, 2.1, 0.13], brace: [2.35, 1.8], pipe: [2.2, 1.95], flame: [0.9, 1.7] },

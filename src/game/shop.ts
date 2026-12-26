@@ -2,15 +2,20 @@ import { ITEMS, type ItemId } from '../data/items';
 import { BUILD_NAMES, type BuildKind } from '../data/modules';
 import { ARM_NAMES, ARM_PRICES, ARM_SPEEDS, HER_PARTS, herFrame, ITEM_PRICES, JET_PRICES, MACHINE_PRICES, type ArmId, type ArmStep, type ArmSteps, type HerPart, type HerSteps, type Kit } from '../data/prices';
 import { partCost, PARTS, rebuildCost, SHIPS, type PartId, type ShipId } from '../data/ships';
+import type { Thing } from './bayPlan';
 import type { Cargo } from './cargo';
 import { isLaser, put } from './equipment';
 import type { Fleet } from './fleet';
+import type { Craft, Lender } from './lender';
 import type { Market } from './market';
+import { credits } from './trade';
 
 /** What the station's shop sells into: all of it is the journey's. */
 export interface Buyer {
   market: Market;
   fleet: Fleet;
+  /** The lender: what is rented and leased (leasing design). */
+  lender: Lender;
   /** Machines to build with, wherever you go. */
   stock: Kit;
   her: HerSteps;
@@ -23,7 +28,11 @@ export interface Buyer {
 }
 
 /** Something there is to buy: `cost` null when there is no more of it to have, and why it cannot be bought now. */
-export interface Offer { name: string; about: string; cost: number | null; why: string | null; buy(): boolean }
+export interface Offer {
+  name: string; about: string; cost: number | null; why: string | null; buy(): boolean;
+  /** What is said once it is done; else "<name> bought for <cost>". */
+  done?: string;
+}
 
 const offer = (b: Buyer, name: string, about: string, cost: number | null, get: () => void, not: string | null = null): Offer => {
   const why = cost === null ? 'The best there is' : not ?? (b.market.money + 1e-6 < cost ? 'Not enough money' : null);
@@ -42,10 +51,67 @@ export function shipOffer(b: Buyer, id: ShipId): Offer {
   const s = SHIPS[id], why = b.fleet.buyRefusal(id, places(b), b.market);
   return { name: s.name, about: s.about, cost: s.price, why, buy: () => why === null && !!b.fleet.buy(id, places(b), b.market) };
 }
+const shuttle = (n: number): Craft => ({ kind: 'shuttle', n });
+const noPlace = (b: Buyer): string | null => (b.fleet.whole.length >= places(b) ? 'No place left in her bay' : null);
+
+export function rentOffer(b: Buyer, id: ShipId): Offer {
+  const s = SHIPS[id], why = noPlace(b);
+  return {
+    name: `${s.name}, rented`, about: 'A fee each trip, on the bill. Hand it back at the station any time; damage to it is yours to pay', cost: s.rent, why, done: `${s.name} rented: ${credits(s.rent)} a trip, on the bill`,
+    buy() {
+      const got = why === null ? b.fleet.take(id, places(b)) : null;
+      if (got) b.lender.take(shuttle(got.n), s.name, 'rented', s.rent);
+      return !!got;
+    },
+  };
+}
+export function leaseOffer(b: Buyer, id: ShipId): Offer {
+  const s = SHIPS[id], [fee, trips] = s.lease, why = noPlace(b);
+  return {
+    name: `${s.name}, leased to own`, about: `${credits(fee)} a trip for ${trips} trips, then it is yours. Stopping hands it back, and nothing paid counts`, cost: fee, why, done: `${s.name} leased to own: ${credits(fee)} a trip for ${trips} trips`,
+    buy() {
+      const got = why === null ? b.fleet.take(id, places(b)) : null;
+      if (got) b.lender.take(shuttle(got.n), s.name, 'leaseToOwn', fee, trips);
+      return !!got;
+    },
+  };
+}
+/** A rented one goes back, or a lease to own stops. The bill already drawn up keeps its fee. */
+export function handBackOffer(b: Buyer, n: number): Offer {
+  const s = b.fleet.get(n)!, name = SHIPS[s.id].name, how = b.lender.holding(shuttle(n));
+  const why = how === 'owned' ? 'It is yours: nothing to hand back' : b.fleet.whole.some((x) => x.n !== n) ? null : 'You need a shuttle that flies';
+  return {
+    name: `${name}: ${how === 'rented' ? 'hand it back' : 'stop the lease'}`, about: how === 'rented' ? 'No more fees from the next trip' : 'It goes back; nothing paid on it counts', cost: 0, why,
+    done: `${name} handed back to the lender`,
+    buy() {
+      if (why !== null || !b.fleet.remove(n)) return false;
+      b.lender.release(shuttle(n));
+      return true;
+    },
+  };
+}
+export function buyOutOffer(b: Buyer, n: number): Offer {
+  const s = b.fleet.get(n)!, price = SHIPS[s.id].price, how = b.lender.holding(shuttle(n));
+  const why = how === 'owned' ? 'It is yours' : s.wrecked ? 'It lies wrecked' : b.market.money + 1e-6 < price ? 'Not enough money' : null;
+  return {
+    name: `${SHIPS[s.id].name}: buy it outright`, about: 'The full price, whatever was paid on it', cost: price, why,
+    buy() {
+      if (why !== null || !b.market.pay(price)) return false;
+      b.lender.release(shuttle(n));
+      return true;
+    },
+  };
+}
+/** What keys 1, 2 and 3 do at a thing: rent, lease to own, buy; for one of yours, hand back or stop the lease, and buy outright. */
+export function termsOf(b: Buyer, t: Thing): (Offer | null)[] {
+  if (t.kind === 'sale') return [rentOffer(b, t.id), leaseOffer(b, t.id), shipOffer(b, t.id)];
+  if (t.kind === 'mine' && !t.part && b.fleet.get(t.n) && b.lender.holding(shuttle(t.n)) !== 'owned') return [handBackOffer(b, t.n), null, buyOutOffer(b, t.n)];
+  return [null, null, null];
+}
 /** The next step of a part of your shuttle `n`. */
 export function partOffer(b: Buyer, n: number, part: PartId): Offer {
   const s = b.fleet.get(n)!, p = PARTS[part], level = s.parts[part], cost = partCost(s.id, part, level);
-  return offer(b, p.cost.length > 1 && cost !== null ? `${p.name} ${level + 1}` : p.name, p.about, cost, () => s.parts[part]++, s.wrecked ? 'It lies wrecked' : null);
+  return offer(b, p.cost.length > 1 && cost !== null ? `${p.name} ${level + 1}` : p.name, p.about, cost, () => s.parts[part]++, s.wrecked ? 'It lies wrecked' : b.lender.holding(shuttle(n)) === 'rented' ? 'Not on a rented ship' : null);
 }
 export function rebuildOffer(b: Buyer, n: number): Offer {
   const s = b.fleet.get(n)!, cost = rebuildCost(s.id, s.parts), why = !s.wrecked ? 'It is whole' : b.fleet.whole.length >= places(b) ? 'No place left in her bay' : b.market.money + 1e-6 < cost ? 'Not enough money' : null;
