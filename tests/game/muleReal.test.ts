@@ -131,4 +131,29 @@ describe('the mule where you really dig', () => {
     // 11.8 s after you stop (round the builder, the pit in the way); before, it never came.
     expect(r.reach).toBeLessThanOrEqual(13);
   });
+
+  // Seen in the browser (2026-12-26): you dig a stair of 2 m steps three deep with no room at its foot, go down it and
+  // come back up and away. It followed you down the first step, where it can neither turn round nor climb back up
+  // facing down (a 2 m step is short of a fresh climb's run-up), and waited there for good. It now never climbs down
+  // where it could not come back up: it waits on top for you, and follows you once you are back up.
+  it('never follows you down a stair it could not come back up, and follows you when you come back', () => {
+    const w = new Site().box(-2, -1, 0, 2, 1).box(-4, -3, 0, 2, 2).box(-6, -5, 0, 2, 3);
+    const m = new Mule(0.5, SURF, 0.8);
+    m.heading = (93 * Math.PI) / 180;
+    const walk = walker(w, [[-5.5, 1.5, 12], [-2.5, 1.5, 0], [0.5, 1.5, 0], [8.5, 1.5, 0]]);
+    let stopped = NaN, last = NaN, waited = false, low = Infinity;
+    for (let t = 0; t < 30; t += DT) {
+      walk.step(DT);
+      m.step(DT, walk.you, w.solid, w.ground);
+      low = Math.min(low, m.y);
+      // You down the stair: it waits on top, beside it, as near you as it can come.
+      if (t > 10 && t < 12) waited ||= m.waiting;
+      if (walk.done() && Number.isNaN(stopped)) stopped = t;
+      if (Math.hypot(m.x - walk.you.x, m.z - walk.you.z) > G.muleFollow + 1.5) last = t;
+    }
+    expect(low).toBeGreaterThan(SURF - 0.1);
+    expect(waited).toBe(true);
+    expect(m.stuck).toBe(false);
+    expect(Math.max(0, last - stopped)).toBeLessThanOrEqual(3);
+  });
 });
