@@ -19,7 +19,7 @@ import { buildItem, disposeGeometry, ModelMaterials } from './itemModels';
 import { buildLander, buildWreck, setLegs } from './landerModel';
 import { buildMule } from './muleModel';
 import { armOffer, herOffer, hullOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, shipOffer, termsOf, tradeIn, type Buyer, type Offer } from './shop';
-import { sameCraft } from './lender';
+import { sameCraft, type Holding } from './lender';
 import { credits } from './trade';
 import { STORE_ORES } from './oreNames';
 import { herPartModel, shipPartModel } from './partModels';
@@ -80,6 +80,12 @@ export interface BayHost {
 }
 /** Where you come in: beside your shuttle, before the board of work, or where you were. */
 export type Arrival = 'ship' | 'board' | 'back';
+/** What the sign over one of your shuttles says: wrecked, or whether it flies next and how you hold it. */
+export function shuttleSign(wrecked: boolean, flies: boolean, how: Holding): string {
+  if (wrecked) return 'Wrecked';
+  const held = how === 'rented' ? 'Rented' : how === 'leaseToOwn' ? 'Leased' : null;
+  return flies ? (held ? `Flies next · ${held}` : 'Flies next') : (held ?? 'Yours');
+}
 export const hourText = (h: number): string => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 const SLEEP = 8 * 3600;
 
@@ -504,8 +510,7 @@ export class Bay {
       const top = (s?.wrecked ? S.height * 0.8 : S.height) + 0.9;
       if (!s) this.sign(S.name, credits(S.price), p.x, top, p.z, 2.6, g, { hung: true });
       else {
-        const how = b.lender.holding({ kind: 'shuttle', n: s.n });
-        this.sign(S.name, s.wrecked ? 'Wrecked' : s === b.fleet.flying ? 'Flies next' : how === 'rented' ? 'Rented' : how === 'leaseToOwn' ? 'Leased' : 'Yours', p.x, top, p.z, 2.6, g, { hung: true, colour: s === b.fleet.flying ? '#4fd27a' : '#e6edf3' });
+        this.sign(S.name, shuttleSign(s.wrecked, s === b.fleet.flying, b.lender.holding({ kind: 'shuttle', n: s.n })), p.x, top, p.z, 2.6, g, { hung: true, colour: s === b.fleet.flying ? '#4fd27a' : '#e6edf3' });
       }
     }
     // A ring on every part there is to better, seen from near.
