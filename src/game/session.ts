@@ -178,8 +178,6 @@ export interface CargoLine {
 export interface HudState {
   /** A heap of thrown-out things is looked at, at hand. */
   heap?: boolean;
-  /** The lender's line in the corner (leasing design); left out or null: none. */
-  bill?: { text: string; warn: boolean } | null;
   /** The view is close to a screen of the world: only messages show over it. */
   closeUp?: boolean;
   /** The sky chip (day and night design, 8): local time and the next sunrise or sunset; null before landing. */
@@ -6553,7 +6551,6 @@ export class GameSession {
       flying: this.flying.up, auto: this.auto?.mode ?? (this.ship.parts.autopilot ? 'can' : null),
       shipWreck: !this.aboard && this.shipWreckNear() >= 0,
       miner: this.minerPrompt(this.screenAimed, !!this.base.hatchNear(this.chest)),
-      bill: billLine(this.lender, false),
       work: this.groundWork.lines().map((l) => ({ text: l.text, late: l.late, to: l.at && this.bearingTo(l.at.x, l.at.z, l.at.y) })),
       pod: this.ship.pod && this.bearingTo(this.ship.pod.x, this.ship.pod.z, this.player.y),
       call: this.callLine(),

@@ -3,7 +3,7 @@ import { ITEM_PRICES } from '../../src/data/prices';
 import { BUILD_KINDS } from '../../src/data/modules';
 import { HULL_IDS, HULLS, PART_IDS, SHIP_IDS } from '../../src/data/ships';
 import { DOOR, HALL, LENDER_AT, lookedAt, markOn, planBay, RACK, stepIn, type Target } from '../../src/game/bayPlan';
-import { shuttleSign } from '../../src/game/bay';
+import { AT_OFFICE, priceLine, shuttleSign } from '../../src/game/bay';
 import { Fleet } from '../../src/game/fleet';
 import { Market } from '../../src/game/market';
 
@@ -117,11 +117,12 @@ describe('the bay', () => {
 
 describe('the sign over a shuttle', () => {
   it('says that it flies next and how it is held, both', () => {
-    expect(shuttleSign(false, true, 'rented')).toBe('Flies next · Rented');
-    expect(shuttleSign(false, true, 'leaseToOwn')).toBe('Flies next · Leased');
-    expect(shuttleSign(false, true, 'owned')).toBe('Flies next');
-    expect(shuttleSign(false, false, 'rented')).toBe('Rented');
-    expect(shuttleSign(false, false, 'owned')).toBe('Yours');
-    expect(shuttleSign(true, true, 'rented')).toBe('Wrecked');
+    expect(shuttleSign(false, true, true)).toBe('Flies next · Rented');
+    expect(shuttleSign(false, true, false)).toBe('Flies next');
+    expect(shuttleSign(false, false, true)).toBe('Rented');
+    expect(shuttleSign(false, false, false)).toBe('Yours');
+    expect(shuttleSign(true, true, true)).toBe('Wrecked');
+    expect(AT_OFFICE).toBe('Rent or buy it at the flight office, by the door to the ship');
+    expect(priceLine(70, 2000)).toBe('Rent 70 cr a trip · buy 2,000 cr');
   });
 });

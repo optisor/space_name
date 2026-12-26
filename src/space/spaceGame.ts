@@ -27,8 +27,6 @@ export interface SpaceHost {
   arrived(at: Body, how: 'self' | 'tug'): void;
   /** She fell onto a world. */
   lost(at: Body): void;
-  /** The lender's line: the next bill and where it is due. */
-  bill(): { text: string; warn: boolean } | null;
   /** Esc while flying. */
   pause(): void;
 }
@@ -51,8 +49,6 @@ export class SpaceGame {
   private token = 0;
   private last = 0;
   private sinceSave = 0;
-  /** s until the lender's line is looked at again. */
-  private billIn = 0;
 
   constructor(host: HTMLElement, private readonly game: SpaceHost) {
     this.view = new SpaceView(host);
@@ -118,7 +114,6 @@ export class SpaceGame {
     this.outside = false;
     this.held.clear();
     this.cockpit.root.hidden = false;
-    this.billIn = 0;
     this.game.save();
   }
 
@@ -269,10 +264,6 @@ export class SpaceGame {
     this.view.draw(dt, y, cargo, !this.outside);
     if (!this.flying) return;
     this.cockpit.update(this.paused ? 0 : dt, y, this.view, cargo, this.outside);
-    if ((this.billIn -= dt) <= 0) {
-      this.billIn = 0.5;
-      this.cockpit.setBill(this.game.bill());
-    }
   }
 
   private step(dt: number, y: Voyage): void {

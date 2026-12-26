@@ -138,15 +138,10 @@ describe('the build bar', () => {
   const shownPieces = (r: HTMLElement) => [...r.querySelectorAll<HTMLElement>('.build-pieces .build-cell')].filter((c) => !c.hidden);
   const name = (c: Element) => c.querySelector('.build-name')?.textContent;
 
-  it('shows the lender’s line in the corner, red after a miss, and nothing without one', () => {
+  it('has no line about money on the planet (flight office design)', () => {
     const { root, hud } = make(null);
-    hud.update({ ...base, bill: { text: 'Next bill 300 cr and fuel, due at the station', warn: false } });
-    const el = root.querySelector<HTMLElement>('.bill-line')!;
-    expect([el.hidden, el.textContent, el.classList.contains('warn')]).toEqual([false, 'Next bill 300 cr and fuel, due at the station', false]);
-    hud.update({ ...base, bill: { text: 'missed 1', warn: true } });
-    expect(el.classList.contains('warn')).toBe(true);
-    hud.update({ ...base, bill: null });
-    expect(el.hidden).toBe(true);
+    hud.update(base);
+    expect(root.querySelector('.bill-line')).toBeNull();
   });
 
   it('is hidden with no build state', () => {
