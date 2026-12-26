@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { HULLS, SHIPS } from '../../src/data/ships';
 import { Bay } from '../../src/game/bay';
-import { BERTH, berthOf, buildMothership, NOSE, noseOf, sizeHer } from '../../src/space/models';
+import { BERTH, berthOf, buildMothership, NOSE, noseOf, PORT, sizeHer, STATION_SCALE, TANK_REACH } from '../../src/space/models';
 import { SpaceView } from '../../src/space/spaceView';
 import type { Body } from '../../src/space/system';
 import type { Voyage } from '../../src/space/voyage';
@@ -22,13 +22,49 @@ describe('her drawn at her size (leasing design)', () => {
   });
 
   it('lies at the station’s port by her side, however wide she is', () => {
-    // The port on the station's arm (`buildStation`, drawn 3.5 times its measures).
-    const port = new THREE.Vector3(0, -34, 66.2).multiplyScalar(3.5), at = new THREE.Vector3();
+    const at = new THREE.Vector3();
     expect(berthOf(1, at).distanceTo(BERTH)).toBeCloseTo(0, 9);
-    const side = BERTH.z - port.z;
-    berthOf(BIG, at);
-    expect(at.y).toBeCloseTo(port.y, 6);
-    expect(at.z - port.z).toBeCloseTo(side * BIG, 6);
+    for (const size of [1, HULLS.freighter.size, BIG]) {
+      berthOf(size, at);
+      // On the port's axis, further out as she is wider.
+      expect(at.x).toBeCloseTo(PORT.x * STATION_SCALE, 9);
+      expect(at.y).toBeCloseTo(PORT.y * STATION_SCALE, 9);
+    }
+    expect(berthOf(BIG, new THREE.Vector3()).z).toBeGreaterThan(BERTH.z);
+  });
+
+  it('docked, nothing of her runs into the port’s ring or its collar, and her nearest tank is just clear of it', () => {
+    // The port in the station's measures, drawn STATION_SCALE times: the ring's front face and how far out it reaches.
+    const front = (PORT.z + PORT.tube) * STATION_SCALE, reach = (PORT.r + PORT.tube) * STATION_SCALE;
+    const collarFront = (PORT.collar.z + PORT.collar.l / 2) * STATION_SCALE;
+    expect(collarFront).toBeLessThan(front);
+    // Her nose along the station's x, her side towards the station (−z); turned about her axis every way a tank can face it.
+    const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0));
+    const her = buildMothership(), v = new THREE.Vector3(), roll = new THREE.Quaternion(), z = new THREE.Vector3(0, 0, 1);
+    for (const size of [1, HULLS.freighter.size, BIG]) {
+      sizeHer(her, size);
+      for (const turn of [0, 1, 2, 3, 0.5]) {
+        her.root.position.copy(berthOf(size, new THREE.Vector3()));
+        her.root.quaternion.setFromRotationMatrix(basis).multiply(roll.setFromAxisAngle(z, (turn * Math.PI) / 2));
+        her.root.updateMatrixWorld(true);
+        let nearest = Infinity;
+        her.hull.traverse((o) => {
+          if (!(o instanceof THREE.Mesh) || o === her.flame) return;
+          const pos = o.geometry.getAttribute('position');
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+            if (Math.hypot(v.x - PORT.x * STATION_SCALE, v.y - PORT.y * STATION_SCALE) <= reach) nearest = Math.min(nearest, v.z - front);
+          }
+        });
+        // Clear of the ring and collar by a small margin; with a tank straight at the port, close enough to be on it.
+        expect(nearest, `size ${size}, turn ${turn}`).toBeGreaterThan(0.2);
+        if (Number.isInteger(turn)) {
+          expect(nearest, `size ${size}, turn ${turn}`).toBeLessThan(1);
+          // The tank that faces the station is what comes nearest.
+          expect(nearest).toBeCloseTo(berthOf(size, v).z - TANK_REACH * size - front, 6);
+        }
+      }
+    }
   });
 
   describe('in space', () => {

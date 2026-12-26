@@ -4,13 +4,13 @@ import { PLANET_TYPES } from '../data/planetTypes';
 import { NO_PARTS, SHIPS, type Parts, type ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { buildLander, setLegs } from '../game/landerModel';
-import { ballRows, berthOf, buildMothership, buildStation, NOSE, noseOf, rock, rockField, sizeHer } from './models';
+import { ballRows, berthOf, buildMothership, buildStation, NOSE, noseOf, rock, rockField, sizeHer, STATION_SCALE } from './models';
 import { jetPower, NOZZLES } from './jets';
 import { posAt, SUN, type Body } from './system';
 import type { Voyage } from './voyage';
 
 /** Scene units in a km, and in a metre of the ship. The station's model is drawn `BIG` times its measures. */
-const K = 10, M = 0.01, BIG = 3.5;
+const K = 10, M = 0.01, BIG = STATION_SCALE;
 /** s the shuttle's docking takes when nobody skips it. */
 export const DOCK_S = 8;
 /** Where the pilot sits: in the bridge, before everything of her. */
