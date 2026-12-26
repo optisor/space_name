@@ -99,6 +99,15 @@ describe('her drawn at her size (leasing design)', () => {
         expect(camera.position.z).toBeCloseTo(-0.58 * size, 9);
       }
     });
+
+    it('the outside view while flying stands as much further back as she is larger', () => {
+      view.setHull(1);
+      view.draw(0, voyage, 0, false);
+      const near = camera.position.clone();
+      view.setHull(BIG);
+      view.draw(0, voyage, 0, false);
+      expect(camera.position.distanceTo(near.clone().multiplyScalar(BIG))).toBeCloseTo(0, 9);
+    });
   });
 
   it('at the window: larger, her nose where it was, and as before at size 1', () => {

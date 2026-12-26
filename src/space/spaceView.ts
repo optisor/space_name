@@ -331,7 +331,8 @@ export class SpaceView {
       cam.position.set(0, 0, SEAT * this.hullSize).applyQuaternion(y.q);
       cam.quaternion.copy(y.q);
     } else if (y.mode === 'fly') {
-      cam.position.set(0.3, 0.72, 3.6).applyQuaternion(y.q);
+      // Behind and over her, as much further out as she is larger.
+      cam.position.set(0.3, 0.72, 3.6).multiplyScalar(this.hullSize).applyQuaternion(y.q);
       cam.quaternion.copy(y.q);
     } else this.film(y);
     // Ahead is over the screens, inside and out.
