@@ -88,11 +88,14 @@ export type ShipId = keyof typeof SHIPS;
 export const SHIP_IDS = Object.keys(SHIPS) as ShipId[];
 export const isShipId = (v: unknown): v is ShipId => typeof v === 'string' && Object.hasOwn(SHIPS, v);
 
-/** What can be bettered on a ship, in steps (ships and money design); steering help is one step. */
-export type PartId = 'engine' | 'tank' | 'legs' | 'hold' | 'steering';
-export const PART_IDS: readonly PartId[] = ['engine', 'tank', 'legs', 'hold', 'steering'];
+/** Where a ship's autopilot sits: how far up, as a share of its height, and how far round from the hatch, rad. */
+export const AUTO_AT = { up: 0.72, round: 1.18 } as const;
+
+/** What can be bettered on a ship, in steps (ships and money design); steering help and the autopilot are one step each. */
+export type PartId = 'engine' | 'tank' | 'legs' | 'hold' | 'steering' | 'autopilot';
+export const PART_IDS: readonly PartId[] = ['engine', 'tank', 'legs', 'hold', 'steering', 'autopilot'];
 export type Parts = Record<PartId, number>;
-export const NO_PARTS = (): Parts => ({ engine: 0, tank: 0, legs: 0, hold: 0, steering: 0 });
+export const NO_PARTS = (): Parts => ({ engine: 0, tank: 0, legs: 0, hold: 0, steering: 0, autopilot: 0 });
 export interface PartDef { name: string; /** cr of each step on the basic lander. */ cost: readonly number[]; about: string }
 export const PARTS: Readonly<Record<PartId, PartDef>> = {
   engine: { name: 'Engine', cost: [400, 900, 1800], about: '15% more push' },
@@ -100,6 +103,7 @@ export const PARTS: Readonly<Record<PartId, PartDef>> = {
   legs: { name: 'Legs', cost: [400, 900, 1800], about: 'Take a 15% harder landing' },
   hold: { name: 'Hold', cost: [400, 900, 1800], about: '20% more load' },
   steering: { name: 'Steering help', cost: [800], about: 'Rights the ship when you let go of the keys' },
+  autopilot: { name: 'Autopilot', cost: [3000], about: 'Flies up to the mothership and down to your place. You sit in it' },
 };
 
 /** A ship as it flies with its parts. */

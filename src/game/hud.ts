@@ -1,3 +1,4 @@
+import type { PilotMode } from './shuttlePilot';
 import { BUILD_GROUPS, BUILD_KINDS, BUILD_NAMES, type BuildKind } from '../data/modules';
 import { TUNING as T } from '../data/tuning';
 import { material } from '../geology/materials';
@@ -90,11 +91,13 @@ export function buildPrompt(phase: MenuPhase, moving = false): string {
  * The prompt line: aboard, what E and a click do; on foot, what E or F would do here, in whatE's order (a piece's screen
  * looked at first, then in a room the hatch).
  */
-export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { shipWreck?: boolean; build?: BuildHud | null; flying?: boolean; mend?: string | null; call?: string | null; miner?: string | null }): string {
+export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { shipWreck?: boolean; build?: BuildHud | null; flying?: boolean; auto?: PilotMode | 'can' | null; mend?: string | null; call?: string | null; miner?: string | null }): string {
   if (s.build) return buildPrompt(s.build.phase, !!s.build.moving);
-  if (s.flying) return 'Space: engine · W S A D: tilt · Q E: turn · V: view';
+  const auto = s.auto ? ' · P O: autopilot' : '';
+  if (s.auto && s.auto !== 'can') return `Autopilot: ${s.auto === 'fast' ? 'fast' : 'saving fuel'} · any flying key: you fly · V: view`;
+  if (s.flying) return `Space: engine · W S A D: tilt · Q E: turn${auto} · V: view`;
   if (s.aboard && s.call) return `${s.call} · E: step out`;
-  if (s.aboard) return 'E: step out · click a screen · hold Space: take off · V: look from outside';
+  if (s.aboard) return `E: step out · click a screen · hold Space: take off${auto} · V: look from outside`;
   if (s.mend) return s.mend;
   if (s.screen && !s.port) return `E: ${s.screen}`;
   if (s.hatch && s.inRoom) return 'E: cycle the hatch';

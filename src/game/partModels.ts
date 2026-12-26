@@ -65,6 +65,12 @@ export function shipPartModel(part: PartId, m: ModelMaterials): THREE.Group {
       put(new THREE.BoxGeometry(1, 0.75, 0.75), 0x5f7d95, 0, 0.4);
       for (const x of [-0.42, 0.42]) put(new THREE.BoxGeometry(0.09, 0.81, 0.81), DARK, x, 0.4);
       put(new THREE.BoxGeometry(0.3, 0.12, 0.05), GOLD, 0, 0.5, 0.39);
+    } else if (part === 'autopilot') {
+      // The mothership's, small: a box that thinks, with a screen and the ring it listens with.
+      put(new THREE.BoxGeometry(0.85, 0.6, 0.6), DARK, 0, 0.32);
+      put(new THREE.BoxGeometry(0.62, 0.34, 0.04), 0x5f7d95, 0, 0.36, 0.3);
+      put(new THREE.BoxGeometry(0.06, 0.25, 0.06), GOLD, 0, 0.72);
+      put(new THREE.TorusGeometry(0.2, 0.035, 8, 24), CYAN, 0, 1.03);
     } else {
       // Four small nozzles round a block, and the wheel that turns inside.
       put(new THREE.BoxGeometry(0.36, 0.36, 0.36), WHITE, 0, 0.6);

@@ -1,7 +1,7 @@
 import type { ItemId } from '../data/items';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { ARM_IDS, type ArmId, type ArmStep, type HerPart } from '../data/prices';
-import { SHIP_IDS, SHIPS, type PartId, type ShipId } from '../data/ships';
+import { AUTO_AT, hullRadiusAt, SHIP_IDS, SHIPS, type PartId, type ShipId } from '../data/ships';
 import type { Shuttle } from './fleet';
 
 /** Something in the bay to walk up to and look at; a part of a shuttle of yours, or (`part` null) all of it. */
@@ -63,6 +63,8 @@ export function partBoxes(id: ShipId): { part: PartId; lo: P; hi: P }[] {
   // The nose, wider than the hull there, or the hull would hide it.
   const y = S.height * 0.86, h = S.height * 0.09, nose = Math.max(...s.body.filter((b) => b[1] > y - h && b[0] < y + h).map((b) => Math.max(b[2], b[3])));
   put('steering', 0, y, 0, nose + 0.05, h);
+  const ay = AUTO_AT.up * S.height, ar = hullRadiusAt(s, ay)! + 0.12;
+  put('autopilot', Math.sin(AUTO_AT.round) * ar, ay, Math.cos(AUTO_AT.round) * ar, 0.3, S.height * 0.045);
   return out;
 }
 

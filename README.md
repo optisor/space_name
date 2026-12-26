@@ -149,6 +149,7 @@ which of them you go on. The old saves are kept beside the new one.
 | V | First person or over the shoulder; aboard, from the seat or from outside the ship |
 | Aboard: hold Space | The engine: take off, and stay up |
 | Flying: W S A D, Q E | Tilt forward, back, left and right; turn left and right. The ship stays tilted until you tilt it back. Small blue jets near the top of the hull fire while it tilts and turns |
+| Aboard: P, O | The lander's autopilot: up to the mothership, or down to the place you chose. P is fast, O saves fuel. Any flying key, or the same key again, gives you the ship back. Sold in the station's workshop, for each shuttle by itself (3,000 cr for the basic lander) |
 | Hold E at a bent leg | Mend it (20 s with a repair kit, 60 s without) |
 | E at a ship's wreck | Take what is in it; an empty wreck is cleared away |
 | Tab | The equipment screen (Tab or Esc closes it) |
@@ -369,6 +370,11 @@ You build dwellings block by block from the planet's own ground. The design is i
   doesn't feed it. Its light is green while it has room and amber when full. Look at it and press E to open its screen; its Contents button opens its column
   on the equipment screen and move stacks between it, your backpack and the mule. Its contents are saved with the
   base. The design is in [docs/design/logistics.md](docs/design/logistics.md), section 3.
+- **Cargo launcher.** A tower of magnet rings, 18 m tall on a 5 × 5 m foot, that shoots cargo up so you need not fly it.
+  Point the end of a belt at its foot: whatever arrives goes into a 10 t pod, and full (or a while after the last thing
+  came) it is shot to the mothership. When she is away or full the pods wait in orbit until she has room. It draws up to
+  20 kW, 1 kWh a tonne, and needs open sky over it. 10,000 cr at the station. The design is in
+  [docs/design/cargo-launcher.md](docs/design/cargo-launcher.md).
 - **Storage yard.** A huge tower arm that stacks what a belt brings into towers of real blocks, 3 × 3 m across and up to
   30 m high: seven places, 1,890 blocks. The kit carries one (build mode, Moving things). It needs a flat 11 × 11 m pad:
   the ghost colours each cell green, red (dig) or yellow (fill). Wire its control post to a network (5 kW while it

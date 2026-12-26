@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { hullRadiusAt, NO_PARTS, SHIPS, type Parts, type ShipId } from '../data/ships';
+import { AUTO_AT, hullRadiusAt, NO_PARTS, SHIPS, type Parts, type ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -109,6 +109,15 @@ function dressParts(g: THREE.Group, id: ShipId, parts: Readonly<Parts>, p: Paint
   if (parts.steering) {
     const y = H * 0.8, r = sideAt(id, y) + 0.06;
     for (let i = 0; i < 4; i++) g.add(cyl(0.05, 0.13, 0.24, Math.cos((i * Math.PI) / 2) * r, y, Math.sin((i * Math.PI) / 2) * r, p.gold));
+  }
+  // The autopilot: a box on the side by the hatch, with the ring it listens with on its face.
+  if (parts.autopilot) {
+    const y = H * AUTO_AT.up, r = sideAt(id, y), at = new THREE.Group(), ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.028, 8, 24), p.gold);
+    ring.position.z = 0.17;
+    at.add(box(0.44, 0.3, 0.3, 0, 0, 0, p.dark), ring);
+    at.position.set(Math.sin(AUTO_AT.round) * (r + 0.08), y, Math.cos(AUTO_AT.round) * (r + 0.08));
+    at.rotation.y = AUTO_AT.round;
+    g.add(at);
   }
 }
 

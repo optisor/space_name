@@ -67,7 +67,7 @@ export class ShipState {
   /** The same for the same ship with the same parts. */
   get key(): string {
     const p = this.parts;
-    return `${this.id} ${p.engine}${p.tank}${p.legs}${p.hold}${p.steering}`;
+    return `${this.id} ${p.engine}${p.tank}${p.legs}${p.hold}${p.steering}${p.autopilot}`;
   }
 
   /** The ship is another one, or the same one better; full and mended. */

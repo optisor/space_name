@@ -5,7 +5,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { escaped, Flight, fuelToLeave, judge, NO_FLIGHT_INPUT, type FlightWorld, type Touch } from '../../src/game/flight';
 import { TestPilot } from './testPilot';
 
-const DT = 1 / 60, ALL: Parts = { engine: 3, tank: 3, legs: 3, hold: 3, steering: 1 };
+const DT = 1 / 60, ALL: Parts = { engine: 3, tank: 3, legs: 3, hold: 3, steering: 1, autopilot: 1 };
 const world = (id: PlanetTypeId, gust: number): FlightWorld => {
   const t = PLANET_TYPES[id];
   return { gravity: t.gravity, air: id === 'storm' || id === 'giant', wind: { x: t.wind * t.windDir[0] * gust, z: t.wind * t.windDir[1] * gust }, solid: (_x, y) => -y, ground: () => 0 };

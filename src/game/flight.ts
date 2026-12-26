@@ -80,7 +80,8 @@ export class Flight {
   x = 0; y = 0; z = 0;
   vx = 0; vy = 0; vz = 0;
   yaw = 0; tiltF = 0; tiltR = 0;
-  private spinF = 0; private spinR = 0; private spinY = 0;
+  /** rad/s it leans ahead, to the right, and turns at. */
+  spinF = 0; spinR = 0; private spinY = 0;
   /** How much each spin is still changing, -1 to 1 of its rate: what the small jets show. */
   readonly steer = { f: 0, r: 0, y: 0 };
   /** The engine, 0 to 1: it takes a moment to come up. */
@@ -181,7 +182,8 @@ export class Flight {
     this.fuel = Math.max(0, this.fuel - (this.throttle * dt) / tankSeconds(S, w.gravity));
     const push = enginePush(S, w.gravity, cargoKg) * this.throttle;
     if (this.landed) {
-      if (push <= w.gravity) return null;
+      // Leaning on a slope it lifts with less: off too soon, it would sink back and lose its engine again.
+      if (push * Math.cos(this.tilt()) <= w.gravity) return null;
       this.landed = false;
     }
     const ease = Math.min(1, dt / S.turnEase);

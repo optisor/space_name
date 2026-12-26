@@ -7,7 +7,7 @@ it is bought for each shuttle.
 ## The launcher
 
 - A machine from the station (`launcher`), built like the others: a 5 × 5 m foot and a tower of magnet rings 18 m tall.
-  It needs open sky over it.
+  It needs open sky over it. It stands square on the belts' grid, so that belts meet its foot.
 - **Feeding.** Any belt whose end points into its foot feeds it, from any side. It takes blocks and ore alike. A fork
   counts it as a store: what the builder lacks still goes to the builder first, then High priority first, then the
   nearest.
@@ -24,5 +24,7 @@ it is bought for each shuttle.
 - A part of a shuttle with one step, bought in the workshop for each one.
 - P flies fast, O saves fuel; any flying key gives the ship back. Only with somebody aboard.
 - On the ground it takes off and flies to the mothership. On the way down it lands on the place chosen, on the base's
-  mark when one is there. In the air with no place chosen it goes up.
+  mark when one is there, or on the nearest flat clear ground when the place is steep or taken. In the air with no place
+  chosen it goes up. It stays 30 m over everything on the way, then comes straight down.
+- It lets go when the ship is down or away. It will not start with a bent leg or without the fuel to get away.
 - It holds the same keys you do: nothing about the ship changes, and a ship it cannot save it cannot save.

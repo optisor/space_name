@@ -21,6 +21,8 @@ export const KEYS = {
   build: ['KeyB'],
   remove: ['KeyX'],
   move: ['KeyM'],
+  autoFast: ['KeyP'],
+  autoSave: ['KeyO'],
 } as const;
 
 export type Action = keyof typeof KEYS;

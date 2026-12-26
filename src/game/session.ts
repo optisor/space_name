@@ -142,7 +142,8 @@ import { ShipAir } from './shipAir';
 import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
 import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId } from '../data/prices';
-import { SHIPS, shipSpec } from '../data/ships';
+import { partCost, SHIPS, shipSpec } from '../data/ships';
+import { ShuttlePilot, type PilotMode } from './shuttlePilot';
 import { Fleet } from './fleet';
 import type { Buyer } from './shop';
 import { credits, raise } from './trade';
@@ -241,6 +242,8 @@ export interface HudState {
   build: BuildHud | null;
   /** At the controls in the air (flight design); left out: no. */
   flying?: boolean;
+  /** How the shuttle's autopilot flies it now; 'can': it has one, at rest. */
+  auto?: PilotMode | 'can' | null;
   /** At the wreck of a ship, which E empties and then clears away. */
   shipWreck?: boolean;
   /** Beside a miner to bring home: what E does; and the work for others here, each with the way to its place. */
@@ -1453,6 +1456,7 @@ export class GameSession {
     this.groundItems.restore(g.groundItems);
     this.setChest();
 
+    this.auto = null;
     this.flying = new Flying(this.ship, this.flyHost, p.meta.landingAreas);
     this.flightScene = new FlightScene((o, k) => s.addObject(o, k), (o) => s.detachObject(o), typeOf(p).surface[2]);
     this.buildShip();
@@ -2376,6 +2380,8 @@ export class GameSession {
       this.showAboard(true);
       return;
     }
+    // The autopilot is asked for on the ground and in the air alike.
+    if (this.aboard && (a === 'autoFast' || a === 'autoSave')) return this.askAuto(a === 'autoFast' ? 'fast' : 'save');
     // At the controls the keys fly the ship and do nothing else.
     if (this.flying.up && a !== 'debug') return;
     if (this.build?.open && this.buildKey(a)) return;
@@ -4620,12 +4626,19 @@ export class GameSession {
       solid: (x, y, z) => this.flySolid(x, y, z),
       ground: (x, z, y) => this.flyGround(x, z, y),
       cargoKg: () => this.lander.hold.kg(), help: () => tradeOf(this.crew.you?.id, 'pilot', 0),
-      clear: (x, z) => !this.shape.covers(x, z, this.ship.spec.footOut + 2) && Math.hypot(this.player.x - x, this.player.z - z) > 9 && Math.hypot(this.mule.x - x, this.mule.z - z) > 6,
+      clear: (x, z) => !this.shape.covers(x, z, this.ship.spec.footOut + 2) && (this.aboard || Math.hypot(this.player.x - x, this.player.z - z) > 9) && Math.hypot(this.mule.x - x, this.mule.z - z) > 6,
       say: (text, warn) => this.onMessage(text, warn),
       tookOff: () => this.tookOff(),
       landed: (t, onMark) => this.landed(t, onMark),
-      wrecked: (t) => this.crash(t.deadly, t),
-      away: () => this.leavePlanet(),
+      // Away or lost, its autopilot's work is done: a new way down begins in your hands.
+      wrecked: (t) => {
+        this.autoOff();
+        this.crash(t.deadly, t);
+      },
+      away: () => {
+        this.autoOff();
+        this.leavePlanet();
+      },
       arrived: () => {
         this.standShip();
         this.onMessage(`${this.ship.spec.name}: down`);
@@ -4654,6 +4667,45 @@ export class GameSession {
     return this.aboard && (this.flying.up ? this.flying.outside : this.peek);
   }
 
+  /** P or O at the shuttle's controls: its autopilot takes it, changes its way, or at the same key again lets it go. */
+  private askAuto(mode: PilotMode): void {
+    if (!this.aboard || this.fade.busy() || this.over) return;
+    const f = this.flying, s = this.ship;
+    if (f.mode !== 'ground' && f.mode !== 'up') return;
+    if (!s.parts.autopilot) return this.onMessage(`An autopilot for this shuttle is sold at the station: ${credits(partCost(s.id, 'autopilot', 0)!)}`);
+    if (this.auto?.mode === mode) return this.autoOff('Autopilot off: you fly');
+    if (this.auto) this.auto.mode = mode;
+    else {
+      if (f.mode === 'ground') {
+        if (s.bent >= 0) return this.onMessage('A leg is bent: mend it before you take off', true);
+        if (f.short) return this.onMessage('There is not enough fuel to get away', true);
+      }
+      this.auto = new ShuttlePilot(mode, s, this.flyHost);
+      // What is held now is no wish to fly it by hand.
+      this.autoHeld = true;
+    }
+    this.onMessage(`Autopilot: ${mode === 'fast' ? 'fast' : 'saving fuel'}, ${this.auto.goal ? 'down to your place' : 'up to the mothership'}`);
+  }
+
+  private autoOff(say = ''): void {
+    this.auto = null;
+    if (say) this.onMessage(say);
+  }
+
+  /** The keys the ship flies by: yours, or its autopilot's until you touch one that flies. */
+  private autoKeys(k: FlightInput): Readonly<FlightInput> {
+    const a = this.auto, f = this.flying;
+    if (!a) return k;
+    const touched = k.engine || !!k.forward || !!k.right || !!k.left;
+    if (!touched) this.autoHeld = false;
+    // Out of the seat, or down, or away: its work is done.
+    if (!this.aboard || (f.mode !== 'ground' && f.mode !== 'up') || (f.mode === 'ground' && (a.goal || f.flight.fuel <= 0))) this.autoOff();
+    else if (touched && !this.autoHeld) this.autoOff('Autopilot off: you fly');
+    return this.auto ? a.fly(f.flight, this.ship, this.flyHost) : k;
+  }
+  private auto: ShuttlePilot | null = null;
+  private autoHeld = false;
+
   private stepFlight(dt: number): void {
     const f = this.flying, k = this.flyKeys, held = this.input?.frameHeld() ?? NO_KEYS, pl = this.player;
     const seated = this.aboard && !this.fade.busy() && !this.focusOn;
@@ -4662,7 +4714,7 @@ export class GameSession {
     k.right = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
     k.left = (held.has('hands') ? 1 : 0) - (held.has('board') ? 1 : 0);
     if (f.up) this.windAt(f.flight.x, f.flight.z, this.flyHost.wind);
-    f.step(dt, k, seated);
+    f.step(dt, this.autoKeys(k), seated || (this.auto !== null && this.aboard));
     this.lander.here = f.here;
     if (f.up) this.followShip();
     if (this.aboard || !held.has('board') || !f.atLeg(pl)) return;
@@ -4981,6 +5033,7 @@ export class GameSession {
     this.chase.pitch = -0.25;
     this.seatLook = { yaw: 0, pitch: 0 };
     this.kitChanged();
+    this.autoOff();
     this.flying.descend(x, z);
     this.nearestSite(x, z);
     this.followShip();
@@ -6205,7 +6258,7 @@ export class GameSession {
       chargeSize: this.chargeSize,
       crewLeft: this.crew.left, hurt: (this.crew.you?.hurt ?? 0) > 0,
       aboard: this.aboard,
-      flying: this.flying.up,
+      flying: this.flying.up, auto: this.auto?.mode ?? (this.ship.parts.autopilot ? 'can' : null),
       shipWreck: !this.aboard && this.shipWreckNear() >= 0,
       miner: this.minerPrompt(this.screenAimed, !!this.base.hatchNear(this.chest)),
       work: this.groundWork.lines().map((l) => ({ text: l.text, late: l.late, to: l.at && this.bearingTo(l.at.x, l.at.z, l.at.y) })),

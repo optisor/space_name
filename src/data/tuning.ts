@@ -49,6 +49,10 @@ export const TUNING = {
     maxTilt: 1.05,           // rad, as far as it leans
     steady: 1.6,             // 1/s a ship with steering help rights itself at
     wind: 0.22,              // share of the wind's push on a person that an empty ship feels
+    // The bought autopilot: how flat a place it looks for and how far off, m from it to look again, m off it may start
+    // straight down at, m it stays over everything on the way, m/s it falls and goes across (fast, saving) at most, m/s
+    // it touches down at, and the share of the engine's spare push it counts on to brake.
+    auto: { slope: 10, search: 60, look: 80, over: 1.5, clear: 30, fall: 45, across: [32, 15], touch: 1.2, brake: 0.55 },
     drag: 0.02,              // 1/s the air of a world with air slows it by
     descentSeconds: 80,      // s a careful way down takes, for the size of the tank
     upCare: 1.25,            // engine a person uses going up, over the least it takes
