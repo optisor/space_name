@@ -391,7 +391,7 @@ const her = (): HerSelf => {
 function aboardHer(note: string): void {
   const y = session.mothership;
   if (y.mode === 'fly') void fly();
-  else if (y.at.R) void mothership(note || 'The shuttle is on her nose, its tank and its air full');
+  else if (y.at.R) void mothership(note || 'The shuttle is on her nose, its air full');
   else station(note);
 }
 

@@ -116,7 +116,8 @@ describe('wrecked rentals', () => {
     w.fleet.wreck();
     l.damaged({ kind: 'shuttle', n: s.n }, 'Hauler: wrecked', wreckCharge('hauler', s.parts));
     l.away = true;
-    dockFromTrip(w);
+    const d = dockFromTrip(w)!;
+    expect(d.notes).toContain('The wrecked Hauler went back to the lender');
     expect(l.bill!.lines.filter((x) => x.kind !== 'fuel' && x.kind !== 'tanks').map((x) => x.cr)).toEqual([300, rebuildCost('hauler', s.parts)]);
     expect([w.fleet.get(s.n), l.contracts]).toEqual([undefined, []]);
   });

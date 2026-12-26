@@ -131,7 +131,7 @@ export function hullOffer(b: Buyer, id: HullId, how: Holding): Offer {
   const cost = how === 'owned' ? Math.max(0, H.price - worth) : how === 'rented' ? H.rent : H.lease[0];
   const back = how === 'owned' ? Math.max(0, worth - H.price) : worth;
   // Signing after a trade would lease her a second time.
-  const why = id === cur ? 'She is this one' : !b.lender.signed ? SIGN_FIRST
+  const why = id === cur ? (b.lender.signed && b.lender.holding({ kind: 'her' }) !== 'owned' ? 'She is this one: 3 buys her outright' : 'She is this one') : !b.lender.signed ? SIGN_FIRST
     : b.fleet.whole.length > herFrame(b.her, id).places ? 'Her bay would be too small for your shuttles' : how === 'owned' && b.market.money + 1e-6 < cost ? 'Not enough money' : null;
   const name = how === 'owned' ? H.name : `${H.name}, ${how === 'rented' ? 'rented' : 'leased to own'}`, counted = worth ? `yours counted for ${credits(worth)}` : '';
   return {

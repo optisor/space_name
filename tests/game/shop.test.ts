@@ -305,7 +305,9 @@ describe('rent, lease to own or buy (leasing design)', () => {
   });
   it('a bigger mothership: rented or leased, yours goes back; bought, an owned one trades in at half', () => {
     const b = buyerOf(1e8);
-    expect(hullOffer(b, 'standard', 'rented').why).toBe('She is this one');
+    // Leased, she is not yet yours: E on her plinth says how to make her so.
+    expect(hullOffer(b, 'standard', 'owned').why).toBe('She is this one: 3 buys her outright');
+    expect(hullOffer(b, 'standard', 'rented').why).toBe('She is this one: 3 buys her outright');
     expect(hullOffer(b, 'freighter', 'rented').buy()).toBe(true);
     expect([b.hull, b.lender.holding({ kind: 'her' }), b.lender.contractOf({ kind: 'her' })!.parts[0].fee]).toEqual(['freighter', 'rented', HULLS.freighter.rent]);
     // The start's lease on the present one ended with nothing counted; the lander's part goes on.

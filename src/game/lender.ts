@@ -396,6 +396,7 @@ export function billLine(l: Lender, docked: boolean): { text: string; warn: bool
   const miss = warn ? ` · missed ${l.misses}: ${left > 0 ? `${left} more and the lender takes her` : 'the lender takes her when you are back, unless the debt is cleared'}` : '';
   const debt = l.debt > 0 ? ` · debt ${credits(l.debt)}` : '';
   if (docked && l.bill) return { text: l.due > 0 ? `Bill due now: ${credits(l.due)}${debt}${miss}` : `Bill paid${debt}${miss}`, warn: warn || l.due > 0 };
+  if (!l.signed) return { text: 'You sign the lease at your next dock', warn: false };
   if (!l.coming && !l.debt) return null;
   return { text: `Next bill ${credits(l.coming)} and fuel, due at the station${debt}${miss}`, warn };
 }

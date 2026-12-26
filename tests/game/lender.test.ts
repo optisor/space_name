@@ -229,6 +229,12 @@ describe('debt', () => {
     expect(c.kg()).toBe(0);
   });
 
+  it('says in the corner of a journey from before leasing that it signs at its next dock', () => {
+    expect(billLine(Lender.present(true), false)).toEqual({ text: 'You sign the lease at your next dock', warn: false });
+    expect(billLine(Lender.present(false), true)).toEqual({ text: 'You sign the lease at your next dock', warn: false });
+    expect(billLine(new Lender(), false)).toBeNull();
+  });
+
   it('says in the corner what the next bill is and where it is due, and turns red after a miss', () => {
     const l = Lender.start(1);
     expect(billLine(l, false)).toEqual({ text: `Next bill ${(L.start.her + L.start.lander).toLocaleString('en-US')} cr and fuel, due at the station`, warn: false });
