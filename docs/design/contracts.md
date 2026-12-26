@@ -16,7 +16,7 @@ market.
 | Where | A board in the station's bay. The user: "I want to expend the station to the point were i can walk around it and interact with npcs" |
 | Kinds | Goods, building, and rescue |
 | Time | Plenty of it; late work pays less, never nothing |
-| Stars | On time earns one, dropping loses one; more stars open bigger, better paid work |
+| Stars | On time fills a part of the next one, giving up takes two parts; more stars open bigger, better paid work |
 | At once | Up to three, "as long as they are all on the same planet" (building and rescue; goods since come from anywhere) |
 | Pay | Mostly money, now and then a thing |
 
@@ -90,7 +90,11 @@ as in one load of water is the full cargo hold of the mathership (in its basic c
 - **Why a fee:** from when goods were a few tonnes and a third over alone was less than the trip is worth. The fee grows with the stars: 60, 120, 250, 500, 1,000, 2,000 cr.
 - **A thing instead of money** on about one card in six: gear, machines, or a part for the shuttle that flies. Late, or
   when that shuttle cannot take the part, its worth is paid in money by the same rule.
-- Stars go from 0 to 5. On time gives one, late none, giving up takes one.
+- Stars go from 0 to 5 and are earned part by part (the user, 2026-12-26: "one star per contract is way too much"; the
+  first easy, the fifth "a none trivial investment of effort"). They take 2, 4, 7, 11 and 16 contracts on time, 40 in all.
+  Late adds nothing. Giving up takes two parts, out of the star before when the next one has fewer.
+- The board shows the next star filling, and an opened contract says what it adds and what giving it up costs. A journey
+  from before keeps its stars; its next one starts empty.
 
 ## Seeing it
 

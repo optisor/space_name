@@ -487,7 +487,7 @@ function quickList(what: ListKind, note = ''): void {
 /** A card of the board, opened in the trading post: what it asks, and whether you want it. */
 function openContract(f: CardFace, does: CardDeeds): void {
   const s = new ContractScreen(menu, f, {
-    pictures: workPictures, money: session.market.money, stars: session.contracts.stars, machines: (k) => session.buyer().stock[k],
+    pictures: workPictures, money: session.market.money, stars: session.contracts.stars, parts: session.contracts.parts, afterDrop: session.contracts.afterDrop(), machines: (k) => session.buyer().stock[k],
     have: (w) => (w.kind === 'goods' ? haveKg(w.good, [session.loads.stores, session.station]) : 0),
   });
   const back = (note = '') => {

@@ -166,7 +166,12 @@ const NO_HURRY = 1e12;
 
 /** Everything handing work over may touch; all of it is the journey's. */
 export interface Client { buyer: Buyer; stores: readonly Cargo[] }
-export interface Paid { cr: number; thing: Thing | null; star: boolean }
+/** `star`: it filled one up. */
+export interface Paid { cr: number; thing: Thing | null; late: boolean; star: boolean }
+/** What people think of you: whole stars, and the parts the next one has (contracts design). */
+export interface Standing { stars: number; parts: number }
+/** Contracts on time the next star takes, or 0 with all of them. */
+export const partsOf = (stars: number): number => C.parts[stars] ?? 0;
 
 const bad = () => new Error('Contracts are corrupt');
 const num = (v: unknown, lo = 0, hi = Infinity): number => {
@@ -181,6 +186,8 @@ const whole = (v: unknown, lo = 0, hi = Infinity): number => {
 /** The work of a journey: its stars, what it has taken on, and which cards are gone from the board. It knows no picture. */
 export class Contracts {
   stars = 0;
+  /** How much of the next star is filled: always less than `partsOf(stars)`, and 0 with all of them. */
+  parts = 0;
   jobs: Job[] = [];
   /** The work of people's stories: apart from the board's, so neither its three places nor its one world count for it. */
   tales: Job[] = [];
@@ -213,12 +220,20 @@ export class Contracts {
     return j;
   }
 
-  /** Gives work up: a star is lost. */
+  /** What giving work up leaves: some parts fewer, out of the star before when the next one has too few. */
+  afterDrop(): Standing {
+    let { stars, parts } = this;
+    parts -= C.giveUp;
+    while (parts < 0 && stars > 0) parts += partsOf(--stars);
+    return { stars, parts: Math.max(0, parts) };
+  }
+
+  /** Gives work up, at that price. */
   drop(id: string): boolean {
     const i = this.jobs.findIndex((j) => j.id === id);
     if (i < 0) return false;
     this.jobs.splice(i, 1);
-    this.stars = Math.max(0, this.stars - 1);
+    Object.assign(this, this.afterDrop());
     return true;
   }
 
@@ -234,7 +249,7 @@ export class Contracts {
     return j.done ? null : 'It is not built yet';
   }
 
-  /** Hands work over: the goods go, the pay comes, on time a star with it. Null, changing nothing, when it is not done. */
+  /** Hands work over: the goods go, the pay comes, on time a part of the next star with it. Null, changing nothing, when it is not done. */
   handOver(id: string, clock: number, to: Client): Paid | null {
     const j = this.jobs.find((k) => k.id === id);
     if (!j || Contracts.missing(j, to.stores)) return null;
@@ -243,8 +258,13 @@ export class Contracts {
     const cr = given ? 0 : Math.round(j.cr * payShare(j, clock));
     to.buyer.market.money += cr;
     this.jobs.splice(this.jobs.indexOf(j), 1);
-    if (!late) this.stars = Math.min(MOST_STARS, this.stars + 1);
-    return { cr, thing: given ? thing : null, star: !late };
+    let star = false;
+    if (!late && this.stars < MOST_STARS && ++this.parts >= partsOf(this.stars)) {
+      this.stars++;
+      this.parts = 0;
+      star = true;
+    }
+    return { cr, thing: given ? thing : null, late, star };
   }
 
   /** A story's work, while it is yours. */
@@ -286,16 +306,18 @@ export class Contracts {
   }
 
   toJSON(): unknown {
-    return { stars: this.stars, jobs: this.jobs, gone: this.gone, tales: this.tales };
+    return { stars: this.stars, parts: this.parts, jobs: this.jobs, gone: this.gone, tales: this.tales };
   }
 
   /** Rebuilds it, checking every field; a save from before there was any work has none. */
   static fromJSON(v: unknown): Contracts {
     const c = new Contracts();
     if (v === undefined) return c;
-    const o = v as { stars?: unknown; jobs?: unknown; gone?: unknown; tales?: unknown } | null;
+    const o = v as { stars?: unknown; parts?: unknown; jobs?: unknown; gone?: unknown; tales?: unknown } | null;
     if (!o || typeof o !== 'object' || !Array.isArray(o.jobs) || !Array.isArray(o.gone) || o.jobs.length > C.most) throw bad();
     c.stars = whole(o.stars, 0, MOST_STARS);
+    // From when every contract gave a whole star: the next one is empty.
+    c.parts = whole(o.parts ?? 0, 0, Math.max(0, partsOf(c.stars) - 1));
     c.jobs = o.jobs.map(jobOf);
     // A journey from before the stories has none.
     if (o.tales !== undefined) {
@@ -397,8 +419,7 @@ function jobOf(v: unknown, id?: unknown): Job {
 // ---------- the desk ----------
 
 /** Where work is given out: the board now, a person later. */
-export interface WorkDesk {
-  stars: number;
+export interface WorkDesk extends Standing {
   /** What each place of the board shows, and why it cannot be taken now, or null. */
   cards: ({ offer: Offer; why: string | null } | null)[];
   /** What was taken on, its pay as it stands, the seconds left (less than 0: late), and what is missing, or null. */
@@ -412,7 +433,7 @@ export interface WorkDesk {
 export function openDesk(c: Contracts, clock: number, to: Client, worlds?: readonly WorldFacts[]): WorkDesk {
   const offers = c.board(to.buyer.market.start, clock, worlds);
   return {
-    stars: c.stars, cards: offers.map((offer) => offer && { offer, why: c.refusal(offer) }),
+    stars: c.stars, parts: c.parts, cards: offers.map((offer) => offer && { offer, why: c.refusal(offer) }),
     jobs: c.jobs.map((job) => ({ job, missing: Contracts.missing(job, to.stores), left: job.due - clock, cr: Math.round(job.cr * payShare(job, clock)) })),
     tales: c.tales.filter((job) => !job.off).map((job) => ({ job, missing: Contracts.missing(job, to.stores) })),
     take: (id) => {

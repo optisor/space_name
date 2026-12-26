@@ -970,6 +970,8 @@ export const TUNING = {
   // Work for others (contracts design).
   contracts: {
     needs: [0, 0, 0, 1, 2, 3, 4, 5], // stars the card in each place of the board asks for
+    parts: [2, 4, 7, 11, 16], // contracts on time that make the first star, the second...: 40 for all five
+    giveUp: 2,                // parts giving one up takes away
     turn: 3600,               // s of the journey's clock a card hangs
     busy: 3,                  // turns the same world has most of the work
     most: 3,                  // taken on at once

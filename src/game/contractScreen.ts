@@ -1,5 +1,5 @@
 import { BUILD_NAMES, WATER_ORE, type BuildKind } from '../data/modules';
-import { amount, goodName, hasPlace, leastKg, loadsIn, LOAD_KG, loadText, thingName, timeText, workName, type Work } from './contracts';
+import { amount, goodName, hasPlace, leastKg, loadsIn, LOAD_KG, loadText, partsOf, thingName, timeText, workName, type Standing, type Work } from './contracts';
 import { credits } from './trade';
 import { css, thingPicture, workPicture, worldColours, worldName, type CardFace, type WorkPictures } from './workCards';
 
@@ -14,10 +14,11 @@ const SAYS: Readonly<Record<string, string>> = {
   Collectors: 'It is for a glass case. Please do not ask what we pay for the case.', Doctors: 'They are alive. They called us an hour ago. Please go.', Haulers: 'We lost a shuttle. The crew is home, the cargo is not.',
 };
 
-export interface ContractHost {
+export interface ContractHost extends Standing {
   pictures: WorkPictures;
   money: number;
-  stars: number;
+  /** What giving a contract up would leave you. */
+  afterDrop: Standing;
   /** kg of a good in her hold and the storehouse; how many of a machine you have. */
   have(w: Work): number;
   machines(k: BuildKind): number;
@@ -56,11 +57,15 @@ export class ContractScreen {
     const needs = needsOf(w, h).map((n) => `<li>${n.picture ? `<img src="${n.picture}" alt="">` : ''}<div><b>${esc(n.text)}</b>${n.have ? `<small>${esc(n.have)}</small><i class="have"><i style="width:${Math.round(n.share * 100)}%"></i></i>` : ''}</div></li>`).join('');
     const time = mine ? fact('Time left', late ? 'Late' : timeText(f.left), late ? 'The pay falls, down to a half' : '') : fact('Time', timeText(o.time), 'From the moment you take it');
     const pay = fact('Pay', o.thing && !late ? `${prize ? `<img src="${prize}" alt="">` : ''}${esc(thingName(o.thing))}` : credits(mine ? f.cr : o.cr), late ? '' : 'Late, it falls to a half');
+    const all = partsOf(h.stars), left = h.afterDrop, falls = left.stars < h.stars, fewer = h.parts - left.parts;
+    const price = falls ? 'lose a star' : fewer > 0 ? `lose ${fewer} part${fewer > 1 ? 's' : ''} of your next star` : '';
+    const star = !all ? fact('Stars', 'You have all five', 'Giving up costs you the fifth')
+      : fact('Your next star', `${h.parts} of ${all} contracts`, `<i class="have"><i style="width:${Math.round((h.parts / all) * 100)}%"></i></i>${late ? 'Late: this one adds nothing' : 'On time, this one adds 1'}${price ? `. Giving up: you ${price}` : ''}`);
     const why = f.kind === 'offer' ? f.why : f.missing;
     root.innerHTML = `<div class="panel ship contract"><div class="ship-top"><h1>${esc(o.who)}</h1><b class="money">${credits(h.money)}</b><p class="muted">${mine ? 'Your contract' : 'A contract on the board'}</p><button type="button" class="link" data-back>Back (Esc)</button></div>
       <div class="deal"><div class="what">${pic ? `<img src="${pic}" alt="">` : ''}</div>
         <div><h2>${esc(big(workName(w)))}</h2><p class="says">“${esc(SAYS[o.who] ?? 'We need it, and we pay for it.')}”</p><h3>What they need</h3><ul>${needs}</ul><p>${HOW[w.kind]}${w.kind === 'goods' && loadsIn(w.kg) ? ` One load is your mothership's hold, full, as she was built: ${amount(LOAD_KG)}. It need not come in one trip.` : ''}${'good' in w && w.good === WATER_ORE ? ' Water ore, ice and ice crust all count, just as you dig them: nothing to melt. Salt-stained ice and ammonia ice do not.' : ''}</p></div>
-        <div class="facts">${time}${pay}${where}${fact('Stars', '+1 on time', `Giving up costs one. You have ${h.stars}`)}</div></div>
+        <div class="facts">${time}${pay}${where}${star}</div></div>
       <div class="ask">${mine
         ? `<p>${why ? esc(why) : 'All of it is here.'}</p><button type="button" class="go" data-hand${why ? ' disabled' : ''}>Hand it over</button><button type="button" data-drop>Give it up</button>`
         : `<p>${why ? esc(why) : 'Do you want to take this contract?'}</p><button type="button" class="go" data-take${why ? ' disabled' : ''}>Yes, take it</button><button type="button" data-no>No, not now</button>`}</div></div>`;
@@ -79,7 +84,7 @@ export class ContractScreen {
     on('[data-drop]', () => {
       if (sure) return this.onDrop();
       sure = true;
-      root.querySelector('[data-drop]')!.textContent = 'Yes, give it up and lose a star';
+      root.querySelector('[data-drop]')!.textContent = `Yes, give it up${price ? ` and ${price}` : ''}`;
     });
   }
 }

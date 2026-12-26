@@ -146,24 +146,47 @@ describe('taking work on', () => {
     expect([0, 1000, 1500, 2000, 99_999].map((t) => payShare(j, t))).toEqual([1, 1, 0.75, 0.5, 0.5]);
   });
 
-  it('gives a star on time, none late, and takes one for giving up, from 0 to 5', () => {
+  it('fills the next star part by part on time, not late, each star slower than the last, up to five', () => {
     const c = new Contracts(), buyer = buyerOf(), s = new Cargo(Infinity), to = { buyer, stores: [s] };
-    lumps(s, 'iron', 100, 1000);
+    lumps(s, 'iron', 300, 1000);
     c.take(card(), 0);
-    expect(c.handOver('1-0-0', 999, to)).toEqual({ cr: 300, thing: null, star: true });
+    expect(c.handOver('1-0-0', 999, to)).toEqual({ cr: 300, thing: null, late: false, star: false });
     c.take(card({ id: '1-1-0' }), 0);
-    expect(c.handOver('1-1-0', 1500, to)).toEqual({ cr: 225, thing: null, star: false });
+    expect(c.handOver('1-1-0', 1500, to)).toEqual({ cr: 225, thing: null, late: true, star: false });
     expect(buyer.market.money).toBe(525);
-    expect(c.stars).toBe(1);
-    c.stars = 5;
-    c.take(card({ id: '1-2-0' }), 0);
-    c.handOver('1-2-0', 0, to);
-    expect(c.stars).toBe(5);
-    for (let i = 0; i < 7; i++) {
-      c.take(card({ id: `1-${i + 3}-0` }), 0);
-      expect(c.drop(`1-${i + 3}-0`)).toBe(true);
+    expect([c.stars, c.parts]).toEqual([0, 1]);
+    const took: number[] = [];
+    for (let n = 2, since = 1; c.stars < 5 && n < 100; n++) {
+      c.take(card({ id: `1-${n}-0` }), 0);
+      since++;
+      if (c.handOver(`1-${n}-0`, 0, to)!.star) {
+        took.push(since);
+        since = 0;
+      }
     }
-    expect(c.stars).toBe(0);
+    expect(took).toEqual([...C.parts]);
+    took.slice(1).forEach((n, i) => expect(n).toBeGreaterThan(took[i]));
+    c.take(card({ id: '1-200-0' }), 0);
+    expect(c.handOver('1-200-0', 0, to)).toMatchObject({ late: false, star: false });
+    expect([c.stars, c.parts]).toEqual([5, 0]);
+  });
+
+  it('takes two parts for giving up, out of the star before if need be, never below nothing', () => {
+    const c = new Contracts();
+    const drop = (stars: number, parts: number) => {
+      Object.assign(c, { stars, parts });
+      c.take(card(), 0);
+      const said = c.afterDrop();
+      expect(c.drop('1-0-0')).toBe(true);
+      expect({ stars: c.stars, parts: c.parts }).toEqual(said);
+      c['gone'].length = 0;
+      return [c.stars, c.parts];
+    };
+    expect(drop(2, 5)).toEqual([2, 3]);
+    expect(drop(2, 2)).toEqual([2, 0]);
+    expect(drop(2, 1)).toEqual([1, C.parts[1] - 1]);
+    expect(drop(5, 0)).toEqual([4, C.parts[4] - 2]);
+    expect(drop(0, 1)).toEqual([0, 0]);
     expect(c.drop('nothing')).toBe(false);
   });
 });
@@ -253,8 +276,8 @@ describe('handing over', () => {
     expect(b.fleet.flying.parts.legs).toBe(1);
     expect(b.market.money).toBe(0);
     b.fleet.flying.parts.legs = 3;
-    expect(run({ kind: 'part', id: 'legs' }, 0)).toMatchObject({ cr: 400, thing: null, star: true });
-    expect(run({ kind: 'machine', id: 'solar', n: 1 }, 2000)).toMatchObject({ cr: 200, thing: null, star: false });
+    expect(run({ kind: 'part', id: 'legs' }, 0)).toMatchObject({ cr: 400, thing: null, late: false });
+    expect(run({ kind: 'machine', id: 'solar', n: 1 }, 2000)).toMatchObject({ cr: 200, thing: null, late: true });
     expect(b.stock.solar).toBe(solar + 1);
     expect(Object.keys(ITEM_PRICES)).toContain('suit2');
   });
@@ -264,6 +287,7 @@ describe('the save', () => {
   it('keeps work in every state, and reads the same again', () => {
     const j = newJourney(0.3), c = j.contracts, states: Work[] = [{ kind: 'miner' }, { kind: 'pad', size: 6, lamps: 4 }, { kind: 'load', good: 'gold', kg: 600 }];
     c.stars = 3;
+    c.parts = 4;
     states.forEach((work, i) => c.take(card({ id: `${i}-4-0`, work, thing: i ? null : { kind: 'part', id: 'hold' } }), 500));
     for (const miner of ['waits', 'walks', 'rides', 'shuttle', 'aboard'] as const) for (const done of [false, true]) {
       Object.assign(c.jobs[0], { miner, at: { x: 100, z: 200.5 }, put: true });
@@ -278,7 +302,10 @@ describe('the save', () => {
     const old = decodeJourney(new TextEncoder().encode(JSON.stringify(o)));
     expect(old.contracts.jobs).toEqual([]);
     expect(old.contracts.stars).toBe(0);
-    for (const bad of [null, { stars: 9, jobs: [], gone: [] }, { stars: 1, jobs: [{}], gone: [] }, { stars: 1, jobs: [], gone: ['x'] }]) expect(() => Contracts.fromJSON(bad)).toThrow('Contracts are corrupt');
+    // From when a contract gave a whole star: they stay, the next one is empty.
+    const before = Contracts.fromJSON({ stars: 3, jobs: [], gone: [] });
+    expect([before.stars, before.parts]).toEqual([3, 0]);
+    for (const bad of [null, { stars: 0, parts: C.parts[0], jobs: [], gone: [] }, { stars: 5, parts: 1, jobs: [], gone: [] }, { stars: 9, jobs: [], gone: [] }, { stars: 1, jobs: [{}], gone: [] }, { stars: 1, jobs: [], gone: ['x'] }]) expect(() => Contracts.fromJSON(bad)).toThrow('Contracts are corrupt');
   });
 });
 

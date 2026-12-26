@@ -1188,7 +1188,7 @@ export class GameSession {
         const kind = this.contracts.jobs.find((j) => j.id === id)?.work.kind, paid = desk.handOver(id);
         if (!paid) return null;
         m.add('did.done', 1, this.time);
-        if (!paid.star) m.add('did.late', 1, this.time);
+        if (paid.late) m.add('did.late', 1, this.time);
         if (kind === 'miner') m.add('did.rescue', 1, this.time);
         return paid;
       },

@@ -28,7 +28,7 @@ import type { Kit } from '../people/kit';
 import { onKit } from '../people/kitNow';
 import { StationModel } from './stationModel';
 import { BOARD, CARDS, cardSpot, DESK_AT, frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, SURVEY_AT, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone } from './stationPlan';
-import { goodName, thingName, timeText, workName, type WorkDesk } from './contracts';
+import { goodName, partsOf, thingName, timeText, workName, type WorkDesk } from './contracts';
 import type { FacePictures } from './faces';
 import { HOMES } from '../data/homes';
 import type { Did, StationLife } from './stationLife';
@@ -674,6 +674,21 @@ export class Bay {
         g.fillStyle = i < this.work.stars ? '#ffd24f' : '#3a5450';
         g.fillText('★', w / 2 + (i - 2) * 66, h / 2 + 20);
       }
+      // The next one fills from its foot, part by part.
+      const { stars, parts } = this.work, all = partsOf(stars);
+      if (all) {
+        const x = w / 2 + (stars - 2) * 66, m = g.measureText('★'), top = h / 2 + 20 - m.actualBoundingBoxAscent, tall = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+        g.save();
+        g.beginPath();
+        g.rect(x - 33, top + tall * (1 - parts / all), 66, tall);
+        g.clip();
+        g.fillStyle = '#ffd24f';
+        g.fillText('★', x, h / 2 + 20);
+        g.restore();
+        g.fillStyle = '#cdd5e4';
+        g.font = "600 26px 'Work Sans', system-ui, sans-serif";
+        g.fillText(`Next star: ${parts} of ${all} contracts`, w / 2, h / 2 + 76);
+      }
       this.starsMap.needsUpdate = true;
     }
   }
@@ -692,8 +707,9 @@ export class Bay {
       hand: () => {
         const p = f.kind === 'job' ? this.host.work().handOver(f.job.id) : null;
         if (!p) return 'Not yet';
+        const after = this.host.work();
         this.host.bought();
-        return `Paid: ${p.thing ? thingName(p.thing) : credits(p.cr)}${p.star ? ' and a star' : '. Late: no star'}`;
+        return `Paid: ${p.thing ? thingName(p.thing) : credits(p.cr)}${p.star ? '. That fills a star!' : p.late ? '. Late: nothing for your next star' : after.stars < 5 ? `. Your next star: ${after.parts} of ${partsOf(after.stars)}` : ''}`;
       },
       drop: () => {
         if (f.kind !== 'job') return '';
