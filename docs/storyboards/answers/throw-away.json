@@ -1,0 +1,25 @@
+{
+  "board": "throw-away",
+  "answers": [
+    {
+      "question": "Where does it go when you are on the ground?",
+      "pick": "A",
+      "choice": "A: Onto a heap beside the lander",
+      "note": ""
+    },
+    {
+      "question": "Where can you do it from?",
+      "pick": "A",
+      "choice": "A: The cargo screen outside",
+      "note": ""
+    },
+    {
+      "question": "How do you choose what goes?",
+      "pick": "B",
+      "choice": "B: Mark it as junk once",
+      "note": "both options NO,no separate menu, just right click on the item and it is out of the inventory, the same for all other inventories\n"
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-26T13:23:26.166Z"
+}

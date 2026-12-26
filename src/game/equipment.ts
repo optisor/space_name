@@ -85,7 +85,7 @@ export function backpackFullText(kg: number, limitKg: number): string {
 export const isLoad = (k: ItemKind): boolean => k.kind !== 'item';
 
 /** The stores blocks and ore move between on the equipment screen (hold design, 1; logistics design, 3). */
-export type LoadPlace = 'locker' | 'hold' | 'storage' | 'backpack' | 'mule';
+export type LoadPlace = 'locker' | 'hold' | 'storage' | 'backpack' | 'mule' | 'heap';
 
 /**
  * One end of a load move (hold design, 1): its cargo; the most one item may weigh to go in at all (`capKg`: for the

@@ -1,7 +1,7 @@
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
 import type { PlanetData } from '../planetgen/generate';
 import { waterOf } from './baseCost';
-import type { Cargo } from './cargo';
+import { Cargo } from './cargo';
 import { resource } from '../data/resources';
 import type { Report } from './groundSurvey';
 import { DescentMap, placeWords, type DescentPlaces } from './descentMap';
@@ -97,8 +97,36 @@ const bar = (key: string) => `<div class="hold-bar" data-bar="${key}"><i></i></d
 const pictureOf = (pictures: Pictures, it: ItemKind): string =>
   it.kind === 'block' ? pictures.blocks[it.material] ?? '' : it.kind === 'item' ? pictures.items[it.id] : pictures.ores[STORE_ORES[it.slot - 1]] ?? '';
 
-/** Fills a box with a picture for each stack; a click moves one, with Shift ten, a right click all of it. */
-function fillTiles<K extends string>(el: HTMLElement, pictures: Pictures, from: { cargo: Cargo; key: K }[], none: string, move: (key: K, i: number, n: number) => void): void {
+/** What a move of any number of a stack asks for. */
+const many = (e: MouseEvent): number => (e.shiftKey ? Infinity : 1);
+const HOW = 'click: move one · Shift: all · right-click: throw it out';
+
+/**
+ * A right click in orbit or at the station (throwing away design): all of a stack goes out into space, for good. Until
+ * something else is said, a button takes it back. Equipment stays aboard.
+ */
+export function throwToSpace(from: Cargo, i: number, note: HTMLElement, changed: () => void): void {
+  const s = from.stacks[i];
+  if (!s) return;
+  if (s.item.kind === 'item') return void (note.textContent = 'Equipment stays aboard.');
+  const out = new Cargo(Infinity), kg = s.kg, name = itemName(s.item, STORE_ORES);
+  from.moveSome(i, s.count, out);
+  changed();
+  note.textContent = `${name}, ${formatMass(kg)}, thrown out into space. `;
+  const b = note.ownerDocument.createElement('button');
+  b.type = 'button';
+  b.className = 'link';
+  b.textContent = 'Take it back';
+  b.onclick = () => {
+    const { left } = out.moveInto(from, true);
+    changed();
+    note.textContent = left ? `No room for ${left} of it.` : 'Taken back.';
+  };
+  note.append(b);
+}
+
+/** Fills a box with a picture for each stack; a click moves one, with Shift all of it, a right click throws it out. */
+function fillTiles<K extends string>(el: HTMLElement, pictures: Pictures, from: { cargo: Cargo; key: K }[], none: string, move: (key: K, i: number, n: number) => void, toss: (cargo: Cargo, i: number) => void): void {
   const list = from.flatMap(({ cargo, key }) => cargo.stacks.map((s, i) => ({ s, i, key })));
   list.sort((x, y) => RANK[x.s.item.kind] - RANK[y.s.item.kind] || itemName(x.s.item, STORE_ORES).localeCompare(itemName(y.s.item, STORE_ORES)));
   el.innerHTML = list.map(({ s }) => {
@@ -107,10 +135,10 @@ function fillTiles<K extends string>(el: HTMLElement, pictures: Pictures, from: 
   }).join('') || `<p class="muted">${none}</p>`;
   el.querySelectorAll<HTMLButtonElement>('button').forEach((b, n) => {
     const { key, i } = list[n];
-    b.onclick = (e) => move(key, i, e.shiftKey ? 10 : 1);
+    b.onclick = (e) => move(key, i, many(e));
     b.oncontextmenu = (e) => {
       e.preventDefault();
-      move(key, i, Infinity);
+      toss(from.find((f) => f.key === key)!.cargo, i);
     };
   });
 }
@@ -169,7 +197,7 @@ export class Mothership {
           <button type="button" class="go" data-go disabled>Go down here</button>
           <h3>Who goes down</h3><div class="crew-cards" data-team></div>
           <h3>Your shuttles</h3><div class="shuttles" data-shuttles></div>
-          <h3>In the stores <span class="muted">click to load · Shift 10 · right-click all</span></h3><div class="tiles" data-stores></div>
+          <h3>In the stores <span class="muted">${HOW}</span></h3><div class="tiles" data-stores></div>
           <h3>On the shuttle <span class="muted" data-is="lander"></span></h3>${bar('lander')}<div class="tiles" data-lander></div>
         </div>
       </div></div>`;
@@ -194,6 +222,11 @@ export class Mothership {
     this.tiles();
     void this.read();
   }
+
+  private readonly toss = (from: Cargo, i: number): void => throwToSpace(from, i, this.q('[data-note]'), () => {
+    this.host.changed();
+    this.tiles();
+  });
 
   private q<E extends HTMLElement = HTMLElement>(s: string): E {
     return this.root.querySelector<E>(s)!;
@@ -246,8 +279,9 @@ export class Mothership {
 
   private tiles(): void {
     const { aboard: a, her, pictures } = this.host, move = (from: 'stores' | 'hold' | 'locker', i: number, n: number) => this.move(from, i, n);
-    fillTiles(this.q('[data-stores]'), pictures, [{ cargo: a.stores, key: 'stores' }], 'Nothing yet. What you bring up in the hold comes here.', move);
-    fillTiles(this.q('[data-lander]'), pictures, [{ cargo: a.hold, key: 'hold' }, { cargo: a.locker, key: 'locker' }], 'Empty', move);
+    const toss = this.toss;
+    fillTiles(this.q('[data-stores]'), pictures, [{ cargo: a.stores, key: 'stores' }], 'Nothing yet. What you bring up in the hold comes here.', move, toss);
+    fillTiles(this.q('[data-lander]'), pictures, [{ cargo: a.hold, key: 'hold' }, { cargo: a.locker, key: 'locker' }], 'Empty', move, toss);
     drawJobs(this.root, this.host.work());
     this.shuttles();
     this.team();
@@ -358,7 +392,7 @@ export class StoreScreen {
       <div class="ship-top"><h1>Storehouse</h1><b class="money" data-is="money"></b><p class="muted" data-note>Rent for what lies here is taken as time goes by, in bed too. Short of money, some of it is sold</p><button type="button" class="link" data-back>Back (Esc)</button></div>
       <div class="store-cols"><div><h3>In her hold <span class="muted" data-is="hold"></span></h3><div class="tiles" data-stores></div><button type="button" class="her-does" data-all>Bring everything here<small>Blocks and ore; equipment stays aboard</small></button></div>
         <div><h3>Here <span class="muted" data-is="station"></span></h3><div class="tiles" data-station></div><p class="rent" data-is="rent"></p></div></div>
-      <p class="muted">Click to move one · Shift 10 · right-click all</p></div>`;
+      <p class="muted">${HOW}</p></div>`;
     root.hidden = false;
     root.classList.add('clear');
     this.q<HTMLButtonElement>('[data-back]').onclick = () => this.onBack();
@@ -369,6 +403,11 @@ export class StoreScreen {
     };
     this.draw();
   }
+  private readonly toss = (from: Cargo, i: number): void => throwToSpace(from, i, this.q('[data-note]'), () => {
+    this.host.changed();
+    this.draw();
+  });
+
   private q<E extends HTMLElement = HTMLElement>(s: string): E {
     return this.root.querySelector<E>(s)!;
   }
@@ -379,8 +418,8 @@ export class StoreScreen {
       changed();
       this.draw();
     };
-    fillTiles(this.q('[data-stores]'), pictures, [{ cargo: stores, key: 'hold' }], 'Empty', move(stores, station));
-    fillTiles(this.q('[data-station]'), pictures, [{ cargo: station, key: 'station' }], 'Nothing yet', move(station, stores));
+    fillTiles(this.q('[data-stores]'), pictures, [{ cargo: stores, key: 'hold' }], 'Empty', move(stores, station), this.toss);
+    fillTiles(this.q('[data-station]'), pictures, [{ cargo: station, key: 'station' }], 'Nothing yet', move(station, stores), this.toss);
     this.q('[data-is="money"]').textContent = credits(market.money);
     this.q('[data-is="hold"]').textContent = formatMass(stores.kg());
     this.q('[data-is="station"]').textContent = formatMass(station.kg());
@@ -408,7 +447,7 @@ export class StationScreen {
         <div><h3>In her hold <span class="muted" data-is="hold"></span></h3>${bar('hold')}<div class="tiles" data-stores></div>
           <button type="button" class="her-does" data-all>Unload everything<small>Blocks and ore; equipment stays aboard</small></button></div>
         <div><h3>At the station <span class="muted" data-is="station"></span></h3><div class="tiles" data-station></div>
-          <p class="muted">Click to move one · Shift 10 · right-click all</p></div>
+          <p class="muted">${HOW}</p></div>
         <div><h3>Her tank <span class="muted" data-is="tank"></span></h3>${bar('tank')}
           <button type="button" class="go" data-bay${onFoot ? '' : ' hidden'}>Walk on<small>Tab or Esc does the same</small></button>
           <button type="button" class="her-does" data-board${onFoot ? '' : ' hidden'}>See the board of work<small>What others at the station will pay for</small></button>
@@ -438,6 +477,11 @@ export class StationScreen {
     this.tiles();
   }
 
+  private readonly toss = (from: Cargo, i: number): void => throwToSpace(from, i, this.q('[data-note]'), () => {
+    this.host.changed();
+    this.tiles();
+  });
+
   private q<E extends HTMLElement = HTMLElement>(s: string): E {
     return this.root.querySelector<E>(s)!;
   }
@@ -450,8 +494,8 @@ export class StationScreen {
       this.host.changed();
       this.tiles();
     };
-    fillTiles(this.q('[data-stores]'), pictures, [{ cargo: stores, key: 'hold' }], 'Empty', move(stores, station));
-    fillTiles(this.q('[data-station]'), pictures, [{ cargo: station, key: 'station' }], 'Nothing yet', move(station, stores));
+    fillTiles(this.q('[data-stores]'), pictures, [{ cargo: stores, key: 'hold' }], 'Empty', move(stores, station), this.toss);
+    fillTiles(this.q('[data-station]'), pictures, [{ cargo: station, key: 'station' }], 'Nothing yet', move(station, stores), this.toss);
     drawHer(this.root, stores, her);
     drawJobs(this.root, this.host.work());
     this.q('[data-is="station"]').textContent = `${formatMass(station.kg())} · ${rentText(this.host.rent())}`;

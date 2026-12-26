@@ -1,6 +1,6 @@
 import { boxAt, cargoHits, hitAt, NEW_UI, type BoxState, type CargoBox, type CargoState, type CargoTile, type CargoUi } from './cargoScreen';
 import type { Cargo } from './cargo';
-import type { LoadFit } from './equipment';
+import type { LoadFit, MoveResult } from './equipment';
 import type { HoldSend } from './holdSend';
 import { formatMass, ofText } from './mass';
 import { heldIn, orderItemKey, sameOrderItem, type OrderItem } from './orders';
@@ -18,6 +18,8 @@ export interface CargoWorld {
   /** How many of a store's stack fit in another, or why none. */
   fit(from: DeskStore, stack: number, to: DeskStore): LoadFit;
   move(from: DeskStore, stack: number, to: DeskStore, n: number): boolean;
+  /** All of a store's stack goes out onto the heap (throwing away design). */
+  throwOut(from: DeskStore, stack: number): MoveResult;
   /** All but what is kept goes into the hold. */
   unload(from: 'backpack' | 'mule'): { moved: number; left: number };
   sending(): HoldSend;
@@ -33,7 +35,7 @@ export interface CargoWorld {
 
 const NO_WAY = 'No belt leads away from here';
 const HINT = {
-  hold: 'Click: move one. Shift-click: all of it. E: step back.',
+  hold: 'Click: move one. Shift-click: all of it. Right-click: throw it out. E: step back.',
   send: 'Click: send one more. Shift-click: all of it. Click what is going out to keep it here.',
 };
 const things = (n: number): string => (n === 1 ? '1 thing' : `${n} things`);
@@ -136,6 +138,21 @@ export class CargoDesk {
     }
   }
 
+  /** A right click: all of what is under it is thrown out; of what is going out by belt, none goes. */
+  toss(x: number, y: number): void {
+    const act = hitAt(cargoHits(this.state(), this.ui), x, y)?.act;
+    if (act?.kind !== 'tile') return;
+    if (act.box === 'out') return this.tile('out', act.tile, true);
+    const from = act.box === 'you' ? 'backpack' : act.box, i = this.stackOf(from, act.tile.item);
+    const r: MoveResult = i < 0 ? { ok: false, why: 'Nothing to throw out' } : this.w.throwOut(from, i);
+    this.say(r.ok ? `${act.tile.name} × ${act.tile.n} thrown out onto the heap` : r.why, !r.ok);
+  }
+
+  private stackOf(from: DeskStore, item: OrderItem): number {
+    const c = from === 'hold' ? this.w.hold() : from === 'mule' ? this.w.mule() : this.w.bag();
+    return c?.stacks.findIndex((s) => s.item.kind !== 'item' && sameOrderItem(s.item, item)) ?? -1;
+  }
+
   private tile(box: CargoBox, t: CargoTile, all: boolean): void {
     if (box === 'out') {
       const s = this.w.sending();
@@ -166,8 +183,7 @@ export class CargoDesk {
   }
 
   private shift(from: DeskStore, item: OrderItem, to: DeskStore, n: number): { n: number; why: string } {
-    const src = from === 'hold' ? this.w.hold() : from === 'mule' ? this.w.mule() : this.w.bag();
-    const i = src?.stacks.findIndex((s) => s.item.kind !== 'item' && sameOrderItem(s.item, item)) ?? -1;
+    const i = this.stackOf(from, item);
     if (i < 0) return { n: 0, why: 'Nothing to move' };
     const f = this.w.fit(from, i, to);
     if (!f.ok) return { n: 0, why: f.why };

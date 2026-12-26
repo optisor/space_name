@@ -110,6 +110,12 @@ function dressParts(g: THREE.Group, id: ShipId, parts: Readonly<Parts>, p: Paint
     const y = H * 0.8, r = sideAt(id, y) + 0.06;
     for (let i = 0; i < 4; i++) g.add(cyl(0.05, 0.13, 0.24, Math.cos((i * Math.PI) / 2) * r, y, Math.sin((i * Math.PI) / 2) * r, p.gold));
   }
+  // The chute what is thrown out leaves by (throwing away design), away from the loading port.
+  {
+    const y = SHIPS[id].shape.pipe[1], r = sideAt(id, y), lip = box(0.5, 0.05, 0.62, -r - 0.38, y - 0.3, 0, p.gold);
+    lip.rotation.z = 0.5;
+    g.add(box(0.36, 0.6, 0.7, -r - 0.08, y, 0, p.dark), lip);
+  }
   // The autopilot: a box on the side by the hatch, with the ring it listens with on its face.
   if (parts.autopilot) {
     const y = H * AUTO_AT.up, r = sideAt(id, y), at = new THREE.Group(), ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.028, 8, 24), p.gold);

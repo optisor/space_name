@@ -7,7 +7,8 @@ import { HoldSend } from '../../src/game/holdSend';
 import type { OrderItem } from '../../src/game/orders';
 
 const ore = (slot: number): OrderItem => ({ kind: 'ore', slot });
-function desk(o: { mule?: boolean; bag?: boolean; ways?: string[] } = {}) {
+function desk(o: { mule?: boolean; bag?: boolean; ways?: string[]; noHeap?: boolean } = {}) {
+  const heap = new Cargo(Infinity);
   const c = { hold: new Cargo(40_000), backpack: new Cargo(60), mule: new Cargo(10_000) }, sending = new HoldSend(), opened = { stores: 0 };
   const w: CargoWorld = {
     hold: () => c.hold, bag: () => (o.bag === false ? null : c.backpack), mule: () => (o.mule === false ? null : c.mule),
@@ -17,9 +18,16 @@ function desk(o: { mule?: boolean; bag?: boolean; ways?: string[] } = {}) {
       return n > 0 ? { ok: true, n, count: s.count, per } : { ok: false, why: `${to} full` };
     },
     move: (from, k, to, n) => c[from].moveSome(k, n, c[to]) === n,
+    throwOut: (from, k) => (o.noHeap ? { ok: false, why: 'No room for a heap here' } : (c[from].moveSome(k, Infinity, heap), { ok: true })),
     unload: (from) => c[from].moveInto(c.hold, false, isLoad),
     sending: () => sending, outClaw: () => null, ways: () => o.ways ?? [], canGoOut: () => true,
     stores: () => opened.stores++, changed: () => {},
+  };
+  const toss = (id: string) => {
+    const h = hits().find((x) => x.id === id)!;
+    d.toss(h.r[0] + h.r[2] / 2, h.r[1] + h.r[3] / 2);
+    d.step(0, d.state());
+    return d.ui.note;
   };
   const d = new CargoDesk(w), hits = () => cargoHits(d.state(), d.ui);
   const press = (id: string, all = false) => {
@@ -28,7 +36,7 @@ function desk(o: { mule?: boolean; bag?: boolean; ways?: string[] } = {}) {
     d.step(0, d.state());
     return d.ui.note;
   };
-  return { c, d, press, hits, sending, opened };
+  return { c, d, press, toss, heap, hits, sending, opened };
 }
 const put = (c: Cargo, slot: number, kg: number, n: number) => {
   for (let i = 0; i < n; i++) c.add(ore(slot) as { kind: 'ore'; slot: number }, kg);
@@ -52,6 +60,23 @@ describe('the cargo screen', () => {
     expect(b.press('hold:ore:1')).toBe('backpack full, and the mule is not near');
     expect(b.c.hold.kg()).toBe(1400);
     expect(b.d.ui.bad).toBe(true);
+  });
+
+  it('throws all of a thing out on a right click, from any box, and nothing when there is no room for it', () => {
+    const { c, toss, heap, d } = desk();
+    put(c.hold, 1, 700, 3);
+    put(c.hold, 2, 20, 1);
+    put(c.mule, 3, 500, 2);
+    expect(toss('hold:ore:1')).toBe('Ore 1 × 3 thrown out onto the heap');
+    toss('mule:ore:3');
+    expect([c.hold.kg(), c.mule.kg(), heap.kg()]).toEqual([20, 0, 3100]);
+    const b = desk({ noHeap: true });
+    put(b.c.hold, 1, 700, 3);
+    expect(b.toss('hold:ore:1')).toBe('No room for a heap here');
+    expect([b.d.ui.bad, b.c.hold.kg()]).toEqual([true, 2100]);
+    // Beside the pictures nothing happens.
+    d.toss(2, 2);
+    expect(c.hold.kg()).toBe(20);
   });
 
   it('puts things in, one at a time or with the buttons, keeping back what is marked', () => {

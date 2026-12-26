@@ -11,7 +11,7 @@ import { itemName } from './pickup';
 import { groundItemAt } from './groundItems';
 
 /** What the equipment screen shows and how a drag resolves (equipment design, 5), without the page. */
-export type StoreId = 'locker' | 'hold' | 'storage' | 'backpack' | 'mule' | 'body';
+export type StoreId = 'locker' | 'hold' | 'storage' | 'backpack' | 'mule' | 'heap' | 'body';
 
 /** A place an item is dragged from or to, by name: the screen holds these, the session resolves them on a drop. */
 export type SpotRef = { kind: 'slot'; owner: 'me' | 'body'; slot: SlotId } | { kind: 'store'; store: StoreId; stack: number };
@@ -60,6 +60,7 @@ export function storeTabs(c: EquipContext): StoreId[] {
   if (c.stores.storage) out.push('storage');
   if (c.stores.backpack) out.push('backpack');
   if (c.stores.mule) out.push('mule');
+  if (c.stores.heap) out.push('heap');
   if (c.body) out.push('body');
   return out;
 }
@@ -176,12 +177,12 @@ export const BODY_LOAD = "A body's load comes home with the body";
 
 /** Each store's name in the screen's words. */
 export const STORE_NAME: Readonly<Record<StoreId, string>> = {
-  locker: 'Locker', hold: 'Hold', storage: 'Storage unit', backpack: 'Backpack', mule: 'Mule', body: 'Body',
+  locker: 'Locker', hold: 'Hold', storage: 'Storage unit', backpack: 'Backpack', mule: 'Mule', heap: 'Heap', body: 'Body',
 };
 
 /** Why a tool, pack or charge may not go in a store that takes only blocks and ore (the hold, a storage unit), or null. */
 export function loadsOnly(s: StoreId): string | null {
-  return s === 'hold' ? 'Only blocks and ore go in the hold' : s === 'storage' ? 'Only blocks and ore go in the storage unit' : null;
+  return s === 'hold' ? 'Only blocks and ore go in the hold' : s === 'storage' ? 'Only blocks and ore go in the storage unit' : s === 'heap' ? 'Only blocks and ore go on the heap' : null;
 }
 
 /**
@@ -221,6 +222,7 @@ export function fitLoad(from: SpotRef, to: StoreId, c: EquipContext): LoadFit {
 /** The status line under a drag over a tab: "Mule: 1.8 of 10 t, 5 fit", or why not. */
 export function fitText(f: LoadFit, to: StoreId, c: EquipContext): string {
   if (!f.ok) return f.why;
+  if (to === 'heap') return 'Onto the heap';
   const cargo = storeCargo(to, c)!, lim = to === 'backpack' ? c.me.stats().backpackKg : cargo.limitKg;
   return `${STORE_NAME[to]}: ${ofText(cargo.kg(), lim)}, ${f.n} ${f.n === 1 ? 'fits' : 'fit'}`;
 }
@@ -285,7 +287,7 @@ export function loadTiles(s: StoreId, c: EquipContext): LoadTile[] {
     out.push({
       ref: { kind: 'store', store: s, stack: i }, item: st.item, count: st.count, kg: st.kg, keep: st.keep,
       commodity: st.item.kind === 'ore' ? c.commodities[st.item.slot - 1] ?? null : null,
-      title: `${name}${st.count > 1 ? ` × ${st.count}` : ''} · ${formatMass(st.kg)}${keep}`,
+      title: `${name}${st.count > 1 ? ` × ${st.count}` : ''} · ${formatMass(st.kg)}${keep}${s === 'heap' || s === 'body' ? '' : ' · right-click: throw it out'}`,
     });
   });
   return out;
@@ -302,6 +304,7 @@ export function fillBar(s: StoreId, c: EquipContext): FillBar | null {
     if (carried > c.suitLimitKg + 1e-9) return { text: `Load ${ofText(carried, c.suitLimitKg, ' / ')}: over the suit's limit`, share: 1, over: true };
     return own > 0 ? { text: `Backpack ${ofText(cargo.kg(), own, ' / ')}`, share: Math.min(1, cargo.kg() / own), over: false } : null;
   }
+  if (s === 'heap') return { text: `Heap ${formatMass(cargo.kg())}`, share: 0, over: false };
   if (s !== 'hold' && s !== 'mule' && s !== 'storage') return null;
   return { text: `${STORE_NAME[s]} ${ofText(cargo.kg(), cargo.limitKg, ' / ')}`, share: Math.min(1, cargo.kg() / cargo.limitKg), over: false };
 }

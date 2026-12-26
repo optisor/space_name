@@ -342,6 +342,8 @@ export class PlanetScene {
   private carvable: CarvableLayer | null = null;
   private seamMat: THREE.MeshStandardMaterial | null = null;
   private dropMesh: THREE.InstancedMesh | null = null;
+  /** The rocks of the heaps of thrown-out things, under the drops' own material so nothing new compiles. */
+  private heapMesh: THREE.InstancedMesh | null = null;
   /** The drops revision the instance colours were last written for, and the colour per material or ore slot. */
   private dropRevision = -1;
   private dropColours = new Map<number, THREE.Color>();
@@ -777,6 +779,7 @@ export class PlanetScene {
     this.farLand = null;
     this.dig = null;
     this.dropMesh = null;
+    this.heapMesh = null;
     this.dropRevision = -1;
     this.dropColours.clear();
     this.decorColours.clear();
@@ -1998,6 +2001,22 @@ export class PlanetScene {
     if (recolour && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
+  /** Draws the rocks of the heaps from now on (throwing away design); past what is drawn at once the last are left out. */
+  setHeapRocks(list: readonly { x: number; y: number; z: number; size: number; turn: number; key: number }[]): void {
+    const mesh = this.heapMesh;
+    if (!mesh || !this.planet) return;
+    const n = (mesh.count = Math.min(list.length, mesh.instanceMatrix.count)), { m, q, at, sc, up } = DROP_SCRATCH;
+    for (let i = 0; i < n; i++) {
+      const r = list[i];
+      up.set(Math.sin(r.turn), 0.4, Math.cos(r.turn)).normalize();
+      mesh.setMatrixAt(i, m.compose(at.set(r.x, r.y, r.z), q.setFromAxisAngle(up, r.turn * 3), sc.set(r.size, r.size * 0.8, r.size * 1.1)));
+      mesh.setColorAt(i, this.dropColour(r.key));
+    }
+    up.set(0, 1, 0);
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
   /** A drop's colour, cached: a material's look for a block (key = material), a commodity's colour for ore (key = −slot). */
   /** The beam's spark colour on a decor kind: its display colour, a rock its world's rock's. */
   private decorColour(kind: number): THREE.Color {
@@ -2041,12 +2060,15 @@ export class PlanetScene {
     this.dropMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), this.curved(new THREE.MeshLambertMaterial()), T.blockDig.maxDrops);
     this.dropMesh.count = 0;
     this.dropMesh.frustumCulled = false;
+    this.heapMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 0), this.dropMesh.material, T.gear.heap.drawn);
+    this.heapMesh.count = 0;
+    this.heapMesh.frustumCulled = false;
     const DO = T.blockDig.dropOutline, ds = size * DO.scale;
     const dropBox = new THREE.EdgesGeometry(new THREE.BoxGeometry(ds, ds, ds));
     this.dropOutline = new THREE.LineSegments(dropBox, this.curved(new THREE.LineBasicMaterial({ color: DO.colour })));
     this.dropOutline.visible = false;
     this.outline.visible = this.faceMark.visible = false;
-    this.scene.add(this.dropOutline, this.outline, this.faceMark, this.dropMesh, this.blastShock, this.blastLight, this.beam.group, this.beam.light);
+    this.scene.add(this.dropOutline, this.outline, this.faceMark, this.dropMesh, this.heapMesh, this.blastShock, this.blastLight, this.beam.group, this.beam.light);
   }
 
   /** For browser checks: the aimed block now, the ground height under the camera and the drops lying. */

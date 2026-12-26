@@ -91,7 +91,7 @@ export function buildPrompt(phase: MenuPhase, moving = false): string {
  * The prompt line: aboard, what E and a click do; on foot, what E or F would do here, in whatE's order (a piece's screen
  * looked at first, then in a room the hatch).
  */
-export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { shipWreck?: boolean; build?: BuildHud | null; flying?: boolean; auto?: PilotMode | 'can' | null; mend?: string | null; call?: string | null; miner?: string | null }): string {
+export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { shipWreck?: boolean; build?: BuildHud | null; flying?: boolean; auto?: PilotMode | 'can' | null; mend?: string | null; call?: string | null; miner?: string | null; heap?: boolean }): string {
   if (s.build) return buildPrompt(s.build.phase, !!s.build.moving);
   const auto = s.auto ? ' · P O: autopilot' : '';
   if (s.auto && s.auto !== 'can') return `Autopilot: ${s.auto === 'fast' ? 'fast' : 'saving fuel'} · any flying key: you fly · V: view`;
@@ -104,6 +104,7 @@ export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' 
   if (s.port) return 'E: the hold';
   if (s.muleTipped) return 'E: right the mule';
   if (s.dusty) return 'E: wipe the dust off the panels';
+  if (s.heap) return 'E: the heap';
   if (s.canBoard) return 'E: board';
   if (s.miner) return s.miner;
   if (s.hatch) return 'E: cycle the hatch';

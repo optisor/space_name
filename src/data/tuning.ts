@@ -433,6 +433,25 @@ export const TUNING = {
     // m kept clear round a machine's, a hatch's or the builder's footprint, and from the lander's middle (its feet
     // stand 2 m out); m from the point a pile may spread to get round them.
     setDown: { gap: 0.6, ahead: 0.8, lift: 0.5, aimUp: 0.1, clear: 0.3, landerClear: 2.4, reach: 6 },
+    // What is thrown out of an inventory (throwing away design): one heap of rock.
+    heap: {
+      density: 1500,          // kg/m³ of loose rock
+      slope: 0.55,            // its height for each m from its middle to its foot
+      radius: [0.35, 2.4],    // m from middle to foot, the least and the most drawn
+      join: 2.6,              // m from a heap's middle within which what is thrown lands on it
+      level: 2.5,             // m up or down past which a heap is another floor's
+      firm: 0.75,             // share of its radius that cannot be walked through
+      reach: 1.6,             // m from its foot within which it is at hand
+      look: 4,                // m from its middle within which E opens it when it is looked at
+      out: 3,                 // m past the ship's feet the chute throws
+      ring: 2.5,              // m farther out when there is no room there
+      turns: [0, 0.5, -0.5, 1, -1, 1.5, -1.5], // rad round the ship from straight away from the loading port, tried in turn
+      ahead: 0.7,             // m from your feet to the foot of a new heap
+      rocks: [4, 70],         // the fewest and the most rocks one is drawn with
+      perRock: 260,           // kg for each rock past the fewest
+      drawn: 420,             // rocks drawn of all heaps together
+      falling: 24, fallSeconds: 0.55, apart: 0.05, // the most rocks seen flying to it, s each takes, s between them
+    },
     packSeconds: 300,        // s of firing at tier 1 on a full pack
     packKWh: 0.5,
     swapSeconds: 2,
